@@ -68,15 +68,51 @@ struct bt_a2dp {
 	uint8_t get_cap_index;
 	enum bt_a2dp_internal_state a2dp_state;
 	uint8_t peer_seps_count;
+	/* Includes A2DP error cleanup after an AVDTP submission returns. */
+	unsigned int active_calls;
+	bool initializing;
 };
 
 static struct bt_a2dp_cb *a2dp_cb;
 /* Connections */
 static struct bt_a2dp connection[CONFIG_BT_MAX_CONN];
+static K_MUTEX_DEFINE(a2dp_lock);
 
 static int bt_a2dp_get_sep_caps(struct bt_a2dp *a2dp);
 
-static struct bt_a2dp *a2dp_get_connection(struct bt_conn *conn)
+static int a2dp_call_get(struct bt_a2dp *a2dp)
+{
+	int err = 0;
+
+	k_mutex_lock(&a2dp_lock, K_FOREVER);
+	if (a2dp->initializing || a2dp->session.br_chan.chan.conn == NULL) {
+		err = -ENOTCONN;
+	} else {
+		a2dp->active_calls++;
+	}
+	k_mutex_unlock(&a2dp_lock);
+
+	return err;
+}
+
+static void a2dp_call_put(struct bt_a2dp *a2dp)
+{
+	k_mutex_lock(&a2dp_lock, K_FOREVER);
+	__ASSERT_NO_MSG(a2dp->active_calls != 0);
+	a2dp->active_calls--;
+	k_mutex_unlock(&a2dp_lock);
+}
+
+static void a2dp_init_complete_locked(struct bt_a2dp *a2dp)
+{
+	if (a2dp->initializing) {
+		__ASSERT_NO_MSG(a2dp->active_calls != 0);
+		a2dp->active_calls--;
+		a2dp->initializing = false;
+	}
+}
+
+static struct bt_a2dp *a2dp_get_connection(struct bt_conn *conn, bool incoming)
 {
 	struct bt_a2dp *a2dp;
 	size_t index;
@@ -86,19 +122,37 @@ static struct bt_a2dp *a2dp_get_connection(struct bt_conn *conn)
 
 	a2dp = &connection[index];
 
+	k_mutex_lock(&a2dp_lock, K_FOREVER);
+	if (a2dp->initializing) {
+		k_mutex_unlock(&a2dp_lock);
+		return NULL;
+	}
+
 	if (a2dp->session.br_chan.chan.conn == NULL) {
 		/* The session release work submitted when the previous
 		 * connection was disconnected may still be pending. Wiping
 		 * a queued work item would corrupt the work queue, so
 		 * reject the object reuse until the work has completed.
 		 */
-		if (k_work_busy_get(&a2dp->session._release_work) != 0) {
+		if (a2dp->active_calls != 0 || k_work_busy_get(&a2dp->session._release_work) != 0) {
+			k_mutex_unlock(&a2dp_lock);
 			return NULL;
 		}
 
 		/* Clean the memory area before returning */
 		(void)memset(a2dp, 0, sizeof(struct bt_a2dp));
+		a2dp->initializing = true;
+		/* Released by the signalling connected/disconnected callback. */
+		a2dp->active_calls++;
+	} else if (incoming && a2dp->session.current_sep == NULL) {
+		k_mutex_unlock(&a2dp_lock);
+		return NULL;
 	}
+	if (!incoming) {
+		/* The connect call may outlive either signalling callback. */
+		a2dp->active_calls++;
+	}
+	k_mutex_unlock(&a2dp_lock);
 
 	return a2dp;
 }
@@ -108,7 +162,10 @@ static void a2dp_connected(struct bt_avdtp *session)
 {
 	struct bt_a2dp *a2dp = A2DP_AVDTP(session);
 
+	k_mutex_lock(&a2dp_lock, K_FOREVER);
+	a2dp_init_complete_locked(a2dp);
 	a2dp->a2dp_state = INTERNAL_STATE_AVDTP_CONNECTED;
+	k_mutex_unlock(&a2dp_lock);
 
 	/* notify a2dp app the connection. */
 	if ((a2dp_cb != NULL) && (a2dp_cb->connected != NULL)) {
@@ -125,6 +182,10 @@ static void a2dp_disconnected(struct bt_avdtp *session)
 	if ((a2dp_cb != NULL) && (a2dp_cb->disconnected != NULL)) {
 		a2dp_cb->disconnected(a2dp);
 	}
+
+	k_mutex_lock(&a2dp_lock, K_FOREVER);
+	a2dp_init_complete_locked(a2dp);
+	k_mutex_unlock(&a2dp_lock);
 }
 
 /* avdtp alloc buf from upper layer */
@@ -678,7 +739,9 @@ static bool bt_a2dp_req_check_busy(struct bt_avdtp_req *req)
 
 static void bt_a2dp_req_clear_busy(struct bt_avdtp_req *req)
 {
+	k_mutex_lock(&a2dp_lock, K_FOREVER);
 	req->func = NULL;
+	k_mutex_unlock(&a2dp_lock);
 }
 
 static void bt_a2dp_ctrl_req_clear_busy(struct bt_a2dp *a2dp)
@@ -696,9 +759,9 @@ static int bt_a2dp_set_config_cb(struct bt_avdtp_req *req, struct net_buf *buf)
 	ep = CONTAINER_OF(SET_CONF_REQ(req)->sep, struct bt_a2dp_ep, sep);
 
 	status = req->status;
-	bt_a2dp_req_clear_busy(req);
 
 	if (ep->stream == NULL) {
+		bt_a2dp_req_clear_busy(req);
 		return -EINVAL;
 	}
 
@@ -715,6 +778,7 @@ static int bt_a2dp_set_config_cb(struct bt_avdtp_req *req, struct net_buf *buf)
 		memcpy(&stream->codec_config.codec_ie[0], param->codec_specific_ie,
 		       param->codec_specific_ie_len);
 	}
+	bt_a2dp_req_clear_busy(req);
 
 	if ((a2dp_cb != NULL) && (a2dp_cb->config_rsp != NULL)) {
 		a2dp_cb->config_rsp(stream, status);
@@ -725,6 +789,20 @@ static int bt_a2dp_set_config_cb(struct bt_avdtp_req *req, struct net_buf *buf)
 		ops->configured(stream);
 	}
 	return 0;
+}
+
+static void a2dp_discovery_complete(struct bt_a2dp *a2dp)
+{
+	struct bt_a2dp_discover_param *param;
+
+	k_mutex_lock(&a2dp_lock, K_FOREVER);
+	param = a2dp->discover_cb_param;
+	a2dp->discover_cb_param = NULL;
+	k_mutex_unlock(&a2dp_lock);
+
+	if (param != NULL && param->cb != NULL) {
+		param->cb(a2dp, NULL, NULL);
+	}
 }
 
 static int bt_a2dp_get_capabilities_cb(struct bt_avdtp_req *req, struct net_buf *buf)
@@ -746,8 +824,7 @@ static int bt_a2dp_get_capabilities_cb(struct bt_avdtp_req *req, struct net_buf 
 	}
 
 	if ((req->status != 0) || (buf == NULL)) {
-		a2dp->discover_cb_param->cb(a2dp, NULL, NULL);
-		a2dp->discover_cb_param = NULL;
+		a2dp_discovery_complete(a2dp);
 		return 0;
 	}
 
@@ -791,8 +868,7 @@ static int bt_a2dp_get_capabilities_cb(struct bt_avdtp_req *req, struct net_buf 
 
 next_discover:
 	if (bt_a2dp_get_sep_caps(a2dp) != 0) {
-		a2dp->discover_cb_param->cb(a2dp, NULL, NULL);
-		a2dp->discover_cb_param = NULL;
+		a2dp_discovery_complete(a2dp);
 	}
 	return 0;
 }
@@ -807,8 +883,14 @@ static int bt_a2dp_get_sep_caps(struct bt_a2dp *a2dp)
 {
 	int err;
 
+	err = a2dp_call_get(a2dp);
+	if (err != 0) {
+		return err;
+	}
+
 	if ((a2dp->discover_cb_param == NULL) || (a2dp->discover_cb_param->cb == NULL)) {
-		return -EINVAL;
+		err = -EINVAL;
+		goto done;
 	}
 
 	if (a2dp->get_cap_index == 0xFFu) {
@@ -842,14 +924,17 @@ static int bt_a2dp_get_sep_caps(struct bt_a2dp *a2dp)
 
 			if (err) {
 				LOG_DBG("AVDTP get codec_cap failed");
-				a2dp->discover_cb_param->cb(a2dp, NULL, NULL);
-				a2dp->discover_cb_param = NULL;
+				a2dp_discovery_complete(a2dp);
 			}
 
-			return 0;
+			err = 0;
+			goto done;
 		}
 	}
-	return -EINVAL;
+	err = -EINVAL;
+done:
+	a2dp_call_put(a2dp);
+	return err;
 }
 
 static int bt_a2dp_discover_cb(struct bt_avdtp_req *req, struct net_buf *buf)
@@ -872,11 +957,7 @@ static int bt_a2dp_discover_cb(struct bt_avdtp_req *req, struct net_buf *buf)
 
 	if ((status == BT_AVDTP_SUCCESS) && (buf != NULL)) {
 		if (a2dp->discover_cb_param->sep_count == 0) {
-			if (a2dp->discover_cb_param->cb != NULL) {
-				a2dp->discover_cb_param->cb(a2dp, NULL, NULL);
-				a2dp->discover_cb_param = NULL;
-			}
-
+			a2dp_discovery_complete(a2dp);
 			return -EINVAL;
 		}
 
@@ -897,16 +978,10 @@ static int bt_a2dp_discover_cb(struct bt_avdtp_req *req, struct net_buf *buf)
 		a2dp->get_cap_index = 0xFFu;
 		if (bt_a2dp_get_sep_caps(a2dp) != 0) {
 			/* the peer_seps' caps is done.*/
-			if (a2dp->discover_cb_param->cb != NULL) {
-				a2dp->discover_cb_param->cb(a2dp, NULL, NULL);
-				a2dp->discover_cb_param = NULL;
-			}
+			a2dp_discovery_complete(a2dp);
 		}
 	} else {
-		if (a2dp->discover_cb_param->cb != NULL) {
-			a2dp->discover_cb_param->cb(a2dp, NULL, NULL);
-			a2dp->discover_cb_param = NULL;
-		}
+		a2dp_discovery_complete(a2dp);
 	}
 
 	return 0;
@@ -920,28 +995,32 @@ int bt_a2dp_discover(struct bt_a2dp *a2dp, struct bt_a2dp_discover_param *param)
 		return -EINVAL;
 	}
 
+	err = a2dp_call_get(a2dp);
+	if (err != 0) {
+		return err;
+	}
+
+	k_mutex_lock(&a2dp_lock, K_FOREVER);
 	if (a2dp->a2dp_state != INTERNAL_STATE_AVDTP_CONNECTED) {
-		return -EIO;
+		err = -EIO;
+	} else if (a2dp->discover_cb_param != NULL ||
+		   bt_a2dp_req_check_busy(&a2dp->discover_param.req)) {
+		err = -EBUSY;
+	} else {
+		a2dp->discover_cb_param = param;
+		bt_a2dp_init_req(&a2dp->discover_param.req, bt_a2dp_discover_cb);
 	}
+	k_mutex_unlock(&a2dp_lock);
 
-	if (a2dp->discover_cb_param != NULL || bt_a2dp_req_check_busy(&a2dp->discover_param.req)) {
-		return -EBUSY;
-	}
-
-	a2dp->discover_cb_param = param;
-	bt_a2dp_init_req(&a2dp->discover_param.req, bt_a2dp_discover_cb);
-
-	err = bt_avdtp_discover(&a2dp->session, &a2dp->discover_param);
-	if (err) {
-		bt_a2dp_req_clear_busy(&a2dp->discover_param.req);
-
-		if (a2dp->discover_cb_param->cb != NULL) {
-			a2dp->discover_cb_param->cb(a2dp, NULL, NULL);
+	if (err == 0) {
+		err = bt_avdtp_discover(&a2dp->session, &a2dp->discover_param);
+		if (err != 0) {
+			bt_a2dp_req_clear_busy(&a2dp->discover_param.req);
+			a2dp_discovery_complete(a2dp);
 		}
-
-		a2dp->discover_cb_param = NULL;
 	}
 
+	a2dp_call_put(a2dp);
 	return err;
 }
 
@@ -992,7 +1071,15 @@ int bt_a2dp_stream_config(struct bt_a2dp *a2dp, struct bt_a2dp_stream *stream,
 		return -EINVAL;
 	}
 
+	err = a2dp_call_get(a2dp);
+	if (err != 0) {
+		return err;
+	}
+
+	k_mutex_lock(&a2dp_lock, K_FOREVER);
 	if (bt_a2dp_req_check_busy(&a2dp->set_config_param.req)) {
+		k_mutex_unlock(&a2dp_lock);
+		a2dp_call_put(a2dp);
 		return -EBUSY;
 	}
 
@@ -1007,12 +1094,14 @@ int bt_a2dp_stream_config(struct bt_a2dp *a2dp, struct bt_a2dp_stream *stream,
 					local_ep->codec_type, &local_ep->sep);
 	a2dp->set_config_param.delay_report = config->delay_report;
 	stream->delay_report = config->delay_report;
+	k_mutex_unlock(&a2dp_lock);
 
 	err = bt_avdtp_set_configuration(&a2dp->session, &a2dp->set_config_param);
 	if (err != 0) {
 		bt_a2dp_req_clear_busy(&a2dp->set_config_param.req);
 	}
 
+	a2dp_call_put(a2dp);
 	return err;
 }
 
@@ -1172,13 +1261,22 @@ static void bt_a2dp_init_ctrl_req(struct bt_avdtp_ctrl_params *ctrl_param, bt_av
 static int bt_a2dp_stream_ctrl_pre(struct bt_a2dp_stream *stream, bt_avdtp_func_t cb)
 {
 	struct bt_a2dp *a2dp;
+	int err;
 
 	if ((stream == NULL) || (stream->local_ep == NULL) || (stream->a2dp == NULL)) {
 		return -EINVAL;
 	}
 
 	a2dp = stream->a2dp;
+	err = a2dp_call_get(a2dp);
+	if (err != 0) {
+		return err;
+	}
+
+	k_mutex_lock(&a2dp_lock, K_FOREVER);
 	if (bt_a2dp_req_check_busy(&a2dp->ctrl_param.req)) {
+		k_mutex_unlock(&a2dp_lock);
+		a2dp_call_put(a2dp);
 		return -EBUSY;
 	}
 
@@ -1187,96 +1285,107 @@ static int bt_a2dp_stream_ctrl_pre(struct bt_a2dp_stream *stream, bt_avdtp_func_
 						    ? stream->remote_ep->sep.sep_info.id
 						    : stream->remote_ep_id;
 	a2dp->ctrl_param.sep = &stream->local_ep->sep;
+	k_mutex_unlock(&a2dp_lock);
 	return 0;
 }
 
 int bt_a2dp_stream_establish(struct bt_a2dp_stream *stream)
 {
 	int err;
-	struct bt_a2dp *a2dp = stream->a2dp;
+	struct bt_a2dp *a2dp;
 
 	err = bt_a2dp_stream_ctrl_pre(stream, bt_a2dp_open_cb);
 	if (err) {
 		return err;
 	}
 
+	a2dp = stream->a2dp;
 	err = bt_avdtp_open(&a2dp->session, &a2dp->ctrl_param);
 	if (err != 0) {
 		bt_a2dp_ctrl_req_clear_busy(a2dp);
 	}
 
+	a2dp_call_put(a2dp);
 	return err;
 }
 
 int bt_a2dp_stream_release(struct bt_a2dp_stream *stream)
 {
 	int err;
-	struct bt_a2dp *a2dp = stream->a2dp;
+	struct bt_a2dp *a2dp;
 
 	err = bt_a2dp_stream_ctrl_pre(stream, bt_a2dp_close_cb);
 	if (err) {
 		return err;
 	}
 
+	a2dp = stream->a2dp;
 	err = bt_avdtp_close(&a2dp->session, &a2dp->ctrl_param);
 	if (err != 0) {
 		bt_a2dp_ctrl_req_clear_busy(a2dp);
 	}
 
+	a2dp_call_put(a2dp);
 	return err;
 }
 
 int bt_a2dp_stream_start(struct bt_a2dp_stream *stream)
 {
 	int err;
-	struct bt_a2dp *a2dp = stream->a2dp;
+	struct bt_a2dp *a2dp;
 
 	err = bt_a2dp_stream_ctrl_pre(stream, bt_a2dp_start_cb);
 	if (err) {
 		return err;
 	}
 
+	a2dp = stream->a2dp;
 	err = bt_avdtp_start(&a2dp->session, &a2dp->ctrl_param);
 	if (err != 0) {
 		bt_a2dp_ctrl_req_clear_busy(a2dp);
 	}
 
+	a2dp_call_put(a2dp);
 	return err;
 }
 
 int bt_a2dp_stream_suspend(struct bt_a2dp_stream *stream)
 {
 	int err;
-	struct bt_a2dp *a2dp = stream->a2dp;
+	struct bt_a2dp *a2dp;
 
 	err = bt_a2dp_stream_ctrl_pre(stream, bt_a2dp_suspend_cb);
 	if (err) {
 		return err;
 	}
 
+	a2dp = stream->a2dp;
 	err = bt_avdtp_suspend(&a2dp->session, &a2dp->ctrl_param);
 	if (err != 0) {
 		bt_a2dp_ctrl_req_clear_busy(a2dp);
 	}
 
+	a2dp_call_put(a2dp);
 	return err;
 }
 
 int bt_a2dp_stream_abort(struct bt_a2dp_stream *stream)
 {
 	int err;
-	struct bt_a2dp *a2dp = stream->a2dp;
+	struct bt_a2dp *a2dp;
 
 	err = bt_a2dp_stream_ctrl_pre(stream, bt_a2dp_abort_cb);
 	if (err) {
 		return err;
 	}
 
+	a2dp = stream->a2dp;
 	err = bt_avdtp_abort(&a2dp->session, &a2dp->ctrl_param);
 	if (err != 0) {
 		bt_a2dp_ctrl_req_clear_busy(a2dp);
 	}
 
+	a2dp_call_put(a2dp);
 	return err;
 }
 
@@ -1284,13 +1393,27 @@ int bt_a2dp_stream_reconfig(struct bt_a2dp_stream *stream, struct bt_a2dp_codec_
 {
 	int err;
 	uint8_t remote_id;
+	struct bt_a2dp *a2dp;
 
 	if ((stream == NULL) || (config == NULL) || (config->codec_config == NULL) ||
 	    (config->codec_config->len > CONFIG_BT_A2DP_CODEC_MAX_IE_LEN)) {
 		return -EINVAL;
 	}
 
-	if (bt_a2dp_req_check_busy(&stream->a2dp->set_config_param.req)) {
+	a2dp = stream->a2dp;
+	if (a2dp == NULL || stream->local_ep == NULL) {
+		return -EINVAL;
+	}
+
+	err = a2dp_call_get(a2dp);
+	if (err != 0) {
+		return err;
+	}
+
+	k_mutex_lock(&a2dp_lock, K_FOREVER);
+	if (bt_a2dp_req_check_busy(&a2dp->set_config_param.req)) {
+		k_mutex_unlock(&a2dp_lock);
+		a2dp_call_put(a2dp);
 		return -EBUSY;
 	}
 
@@ -1299,29 +1422,33 @@ int bt_a2dp_stream_reconfig(struct bt_a2dp_stream *stream, struct bt_a2dp_codec_
 	bt_a2dp_stream_config_set_param(stream->a2dp, config, bt_a2dp_set_config_cb, remote_id,
 					stream->local_ep->sep.sep_info.id,
 					stream->local_ep->codec_type, &stream->local_ep->sep);
-	err = bt_avdtp_reconfigure(&stream->a2dp->session, &stream->a2dp->set_config_param);
+	k_mutex_unlock(&a2dp_lock);
+	err = bt_avdtp_reconfigure(&a2dp->session, &a2dp->set_config_param);
 	if (err != 0) {
-		bt_a2dp_req_clear_busy(&stream->a2dp->set_config_param.req);
+		bt_a2dp_req_clear_busy(&a2dp->set_config_param.req);
 	}
 
+	a2dp_call_put(a2dp);
 	return err;
 }
 
 int bt_a2dp_stream_get_config(struct bt_a2dp_stream *stream)
 {
 	int err;
-	struct bt_a2dp *a2dp = stream->a2dp;
+	struct bt_a2dp *a2dp;
 
 	err = bt_a2dp_stream_ctrl_pre(stream, bt_a2dp_get_config_cb);
 	if (err != 0) {
 		return err;
 	}
 
+	a2dp = stream->a2dp;
 	err = bt_avdtp_get_configuration(&a2dp->session, &a2dp->ctrl_param);
 	if (err != 0) {
 		bt_a2dp_ctrl_req_clear_busy(a2dp);
 	}
 
+	a2dp_call_put(a2dp);
 	return err;
 }
 
@@ -1402,7 +1529,15 @@ int bt_a2dp_stream_delay_report(struct bt_a2dp_stream *stream, uint16_t delay)
 	}
 
 	a2dp = stream->a2dp;
+	err = a2dp_call_get(a2dp);
+	if (err != 0) {
+		return err;
+	}
+
+	k_mutex_lock(&a2dp_lock, K_FOREVER);
 	if (bt_a2dp_req_check_busy(&a2dp->delay_report_param.req)) {
+		k_mutex_unlock(&a2dp_lock);
+		a2dp_call_put(a2dp);
 		return -EBUSY;
 	}
 
@@ -1411,14 +1546,16 @@ int bt_a2dp_stream_delay_report(struct bt_a2dp_stream *stream, uint16_t delay)
 	a2dp->delay_report_param.sep = &stream->local_ep->sep;
 	a2dp->delay_report_param.delay_report = delay;
 	a2dp->delay_report_param.acp_stream_ep_id = stream->remote_ep != NULL
-						    ? stream->remote_ep->sep.sep_info.id
-						    : stream->remote_ep_id;
+							    ? stream->remote_ep->sep.sep_info.id
+							    : stream->remote_ep_id;
+	k_mutex_unlock(&a2dp_lock);
 
 	err = bt_avdtp_delay_report(&a2dp->session, &a2dp->delay_report_param);
 	if (err != 0) {
 		bt_a2dp_req_clear_busy(&a2dp->delay_report_param.req);
 	}
 
+	a2dp_call_put(a2dp);
 	return err;
 }
 #endif
@@ -1494,7 +1631,7 @@ int a2dp_accept(struct bt_conn *conn, struct bt_avdtp **session)
 {
 	struct bt_a2dp *a2dp;
 
-	a2dp = a2dp_get_connection(conn);
+	a2dp = a2dp_get_connection(conn, true);
 	if (!a2dp) {
 		return -ENOMEM;
 	}
@@ -1516,7 +1653,7 @@ struct bt_a2dp *bt_a2dp_connect(struct bt_conn *conn)
 	struct bt_a2dp *a2dp;
 	int err;
 
-	a2dp = a2dp_get_connection(conn);
+	a2dp = a2dp_get_connection(conn, false);
 	if (!a2dp) {
 		LOG_ERR("Cannot allocate memory");
 		return NULL;
@@ -1526,6 +1663,13 @@ struct bt_a2dp *bt_a2dp_connect(struct bt_conn *conn)
 	a2dp->session.ops = &signaling_avdtp_ops;
 
 	err = bt_avdtp_connect(conn, &(a2dp->session));
+	if (err < 0) {
+		/* An immediate failure need not generate a signalling callback. */
+		k_mutex_lock(&a2dp_lock, K_FOREVER);
+		a2dp_init_complete_locked(a2dp);
+		k_mutex_unlock(&a2dp_lock);
+	}
+	a2dp_call_put(a2dp);
 	if (err < 0) {
 		LOG_DBG("AVDTP Connect failed");
 		return NULL;
@@ -1537,8 +1681,17 @@ struct bt_a2dp *bt_a2dp_connect(struct bt_conn *conn)
 
 int bt_a2dp_disconnect(struct bt_a2dp *a2dp)
 {
+	int err;
+
 	__ASSERT_NO_MSG(a2dp);
-	return bt_avdtp_disconnect(&a2dp->session);
+	err = a2dp_call_get(a2dp);
+	if (err != 0) {
+		return err;
+	}
+
+	err = bt_avdtp_disconnect(&a2dp->session);
+	a2dp_call_put(a2dp);
+	return err;
 }
 
 int bt_a2dp_register_ep(struct bt_a2dp_ep *ep, uint8_t media_type, uint8_t sep_type)
