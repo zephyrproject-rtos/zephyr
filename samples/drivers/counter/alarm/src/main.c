@@ -58,6 +58,9 @@ struct counter_alarm_cfg alarm_cfg;
 #define SAMPLE_TIMER DT_NODELABEL(counter0_1)
 #elif defined(CONFIG_COUNTER_AMBIQ)
 #define SAMPLE_TIMER DT_NODELABEL(counter0)
+#elif defined(CONFIG_COUNTER_ARM_TIMER_MEM)
+/* Any enabled memory-mapped timer frame. The sample uses one alarm. */
+#define SAMPLE_TIMER DT_COMPAT_GET_ANY_STATUS_OKAY(arm_armv7_timer_mem_frame)
 #elif defined(CONFIG_COUNTER_SNPS_DW)
 #define SAMPLE_TIMER DT_NODELABEL(timer0)
 #elif defined(CONFIG_COUNTER_TIMER_RPI_PICO)
@@ -132,8 +135,15 @@ static void test_counter_interrupt_fn(const struct device *counter_dev,
 	printk("!!! Alarm !!!\n");
 	printk("Now: %u\n", now_sec);
 
-	/* Set a new alarm with a double length duration */
-	config->ticks = config->ticks * 2U;
+	/*
+	 * Double the period. Past half the counter top value the next
+	 * double would not fit, so start again from the original delay.
+	 */
+	if (config->ticks > (counter_get_top_value(counter_dev) / 2U)) {
+		config->ticks = counter_us_to_ticks(counter_dev, DELAY);
+	} else {
+		config->ticks = config->ticks * 2U;
+	}
 
 	printk("Set alarm in %u sec (%u ticks)\n",
 	       (uint32_t)(counter_ticks_to_us(counter_dev,
