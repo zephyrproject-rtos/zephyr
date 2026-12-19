@@ -229,6 +229,11 @@ Libraries / Subsystems
 
 * Networking
 
+  * Network subsystems can pass :ref:`memref` payloads to
+    :ref:`network events <net_mgmt_listening>` without copying them into the event queue.
+    This supports payloads larger than the queue's fixed copy buffer. Event callbacks
+    borrow the payload, and network management sockets receive a copy.
+
   * ARP: the number of packets queued for an unresolved neighbour is now bounded by
     :kconfig:option:`CONFIG_NET_ARP_PENDING_MAX` (default 3). When the queue is full,
     the oldest queued packet is dropped, so an unreachable neighbour can no longer

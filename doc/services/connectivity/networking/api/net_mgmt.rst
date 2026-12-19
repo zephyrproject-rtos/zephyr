@@ -142,6 +142,13 @@ Or similarly using :c:macro:`NET_MGMT_REGISTER_EVENT_HANDLER`.
    :kconfig:option:`CONFIG_NET_MGMT_EVENT_INFO` is enabled. Otherwise these are
    ``NULL`` and zero.
 
+   Some network subsystems supply :ref:`memref` event data without copying it into
+   the event queue.
+   Treat that data as read-only and copy any information needed beyond the callback
+   before the callback returns. For this data, :c:func:`net_mgmt_event_wait` and
+   :c:func:`net_mgmt_event_wait_on_iface` return a ``NULL`` data pointer and zero length.
+   Network management sockets receive a copy of the payload.
+
 .. code-block:: c
 
 	/*

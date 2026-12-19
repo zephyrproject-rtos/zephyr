@@ -81,6 +81,23 @@ int net_mgmt_event_wait_copy(struct net_if *iface, uint64_t mgmt_event_mask, uin
 			     struct net_if **event_iface, void *buf, size_t *length,
 			     k_timeout_t timeout);
 
+/*
+ * Transfer one reference to a memref allocation to net_mgmt without copying
+ * the payload. Pass the allocation's original payload pointer and a length
+ * greater than zero that fits in the allocation. The notifier must hold a
+ * separate reference to use the payload after this call.
+ *
+ * Static and dynamic callbacks borrow the read-only payload for the duration
+ * of their callback. Waiters with a destination buffer receive a copy.
+ * Waiters that request a pointer receive NULL and zero length.
+ *
+ * net_mgmt releases the transferred reference after all callbacks return,
+ * or before returning if the event is filtered, cannot be queued or is
+ * delivered directly.
+ */
+void net_mgmt_event_notify_owned_info(uint64_t event, struct net_if *iface,
+				      void *owned_info, size_t length);
+
 extern void net_if_init(void);
 extern void net_if_post_init(void);
 extern void net_if_stats_reset(struct net_if *iface);
