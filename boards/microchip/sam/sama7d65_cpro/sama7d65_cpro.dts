@@ -130,12 +130,69 @@
 	};
 };
 
+&gmac1 {
+	pinctrl-0 = <&pinctrl_gmac1_default>;
+	pinctrl-names = "default";
+
+	phy-connection-type = "rgmii";
+	phy-handle = <&gmac1_phy>;
+
+	nvmem-cells = <&eeprom0_eui48>;
+	nvmem-cell-names = "mac_address";
+	status = "okay";
+};
+
+&gmac1_mdio {
+	pinctrl-0 = <&pinctrl_gmac1_mdio_default>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	gmac1_phy: ethernet-phy@1 {
+		compatible = "microchip,vsc8541";
+		reg = <1>;
+
+		int-gpios = <&pioe 3 GPIO_ACTIVE_LOW>;
+
+		microchip,interface-type = "rgmii";
+		status = "okay";
+	};
+};
+
 &pinctrl {
 	pinctrl_flx6_default: flx6_default {
 		group1 {
 			pinmux = <PIN_PD18__FLEXCOM6_IO0>,
 				 <PIN_PD19__FLEXCOM6_IO1>;
 			bias-disable;
+		};
+	};
+
+	pinctrl_gmac1_default: gmac1_default {
+		group1 {
+			pinmux = <PIN_PD22__G1_TX0>,
+				 <PIN_PD23__G1_TX1>,
+				 <PIN_PE0__G1_TX2>,
+				 <PIN_PE1__G1_TX3>,
+				 <PIN_PD27__G1_RX0>,
+				 <PIN_PD28__G1_RX1>,
+				 <PIN_PD30__G1_RX2>,
+				 <PIN_PD31__G1_RX3>,
+				 <PIN_PD21__G1_TXCTL>,
+				 <PIN_PE2__G1_RXCK>,
+				 <PIN_PD24__G1_RXCTL>;
+			bias-disable;
+		};
+
+		gmac1_txck_default {
+			pinmux = <PIN_PD29__G1_REFCK>;
+			bias-pull-up;
+		};
+	};
+
+	pinctrl_gmac1_mdio_default: gmac1_mdio_default {
+		group1 {
+			pinmux = <PIN_PD25__G1_MDC>,
+				 <PIN_PD26__G1_MDIO>;
 		};
 	};
 
