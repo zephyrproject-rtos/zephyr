@@ -351,5 +351,5 @@ const struct rts5912_sha_config cfg_0 = {
 
 static struct rts5912_sha256_context data_0;
 
-DEVICE_DT_INST_DEFINE(0, &rts5912_sha_init, NULL, &data_0, &cfg_0, POST_KERNEL,
+DEVICE_DT_INST_DEFINE(0, rts5912_sha_init, NULL, &data_0, &cfg_0, POST_KERNEL,
 		      CONFIG_CRYPTO_INIT_PRIORITY, (void *)&rts5912_hash_funcs);
