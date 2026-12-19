@@ -50,11 +50,6 @@ static int handle_sequence(const struct bt_mesh_model *model,
 	status = net_buf_simple_add_u8(srv.ctx.sdu, 0);
 	net_buf_simple_add_le16(srv.ctx.sdu, elem);
 
-	srv.ctx.net_idx = ctx->net_idx;
-	srv.ctx.app_idx = ctx->app_idx;
-	srv.ctx.addr = ctx->addr;
-	srv.ctx.initialized = true;
-
 	if (!BT_MESH_ADDR_IS_UNICAST(elem)) {
 		LOG_WRN("Address is not unicast, ignoring.");
 		return -EINVAL;
@@ -68,8 +63,18 @@ static int handle_sequence(const struct bt_mesh_model *model,
 				err);
 			return err;
 		}
+
+		if (msg.len == 0) {
+			LOG_ERR("Empty item in Opcodes Aggregator Sequence message");
+			return -EINVAL;
+		}
 	}
 	net_buf_simple_restore(buf, &state);
+
+	srv.ctx.net_idx = ctx->net_idx;
+	srv.ctx.app_idx = ctx->app_idx;
+	srv.ctx.addr = ctx->addr;
+	srv.ctx.initialized = true;
 
 	if (!bt_mesh_elem_find(elem)) {
 		*status = ACCESS_STATUS_INVALID_ADDRESS;
