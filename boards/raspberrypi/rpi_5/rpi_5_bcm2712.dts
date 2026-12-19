@@ -56,6 +56,15 @@
 		};
 	};
 
+	wl_on: regulator-wl-on {
+		compatible = "regulator-fixed";
+		regulator-name = "wl-on";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		enable-gpios = <&gio 28 GPIO_ACTIVE_HIGH>;
+		startup-delay-us = <150000>;
+	};
+
 	sd_vcc: regulator-sd-vcc {
 		compatible = "regulator-fixed";
 		regulator-name = "vcc-sd";
@@ -90,6 +99,21 @@
 		compatible = "zephyr,sdmmc-disk";
 		disk-name = "SD";
 	};
+};
+
+&sdio2 {
+	bus-width = <4>;
+	max-bus-freq = <25000000>;
+	non-removable;
+	no-1-8-v;
+	vmmc-supply = <&wl_on>;
+	pinctrl-0 = <&sdio2_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&gio {
+	status = "okay";
 };
 
 &gio_aon {
