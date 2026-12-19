@@ -40,6 +40,13 @@ LOG_MODULE_REGISTER(bt_keys);
 
 static struct bt_keys key_pool[CONFIG_BT_MAX_PAIRED];
 
+/* Makes each decision to keep, detach or free a key pool entry of an LE
+ * connection atomic: on the single CPU that Bluetooth requires, no code that
+ * sets conn->le.keys runs during it. clear_ext() blocks, so it runs outside the
+ * lock, on a copy of the entry.
+ */
+static struct k_spinlock pool_lock;
+
 #define BT_KEYS_STORAGE_LEN_COMPAT (BT_KEYS_STORAGE_LEN - sizeof(uint32_t))
 
 /* Configuration version used to detect if the device has configuration flags present in the stored
@@ -72,7 +79,16 @@ static void find_key_in_use(struct bt_conn *conn, void *data)
 	__ASSERT_NO_MSG(conn != NULL);
 	__ASSERT_NO_MSG(data != NULL);
 
-	if (conn->state == BT_CONN_CONNECTED) {
+	/* A connection keeps its entry until it releases it, see bt_keys_detach_conn() */
+	if (conn->le.keys == &key_pool[kdata->id]) {
+		kdata->in_use = true;
+		return;
+	}
+
+	/* A link that is being disconnected can still be encrypted with the
+	 * key of the entry.
+	 */
+	if (conn->state == BT_CONN_CONNECTED || conn->state == BT_CONN_DISCONNECTING) {
 		key = bt_keys_find_addr(conn->id, bt_conn_get_dst(conn));
 		if (key == NULL) {
 			return;
@@ -360,13 +376,12 @@ void bt_keys_add_type(struct bt_keys *keys, enum bt_keys_type type)
 	keys->keys |= type;
 }
 
-void bt_keys_clear(struct bt_keys *keys)
+/* The part of clearing an entry that waits for the Controller or for the
+ * settings backend. The entry stays allocated to its ID and address.
+ */
+static void clear_ext(struct bt_keys *keys)
 {
-	__ASSERT_NO_MSG(keys != NULL);
-
-	LOG_DBG("%s (keys 0x%04x)", bt_addr_le_str(&keys->addr), keys->keys);
-
-	if (keys->state & BT_KEYS_ID_ADDED) {
+	if ((keys->state & BT_KEYS_ID_ADDED) != 0U) {
 		bt_id_del(keys);
 	}
 
@@ -374,8 +389,262 @@ void bt_keys_clear(struct bt_keys *keys)
 		/* Delete stored keys from flash */
 		bt_settings_delete_keys(keys->id, &keys->addr);
 	}
+}
+
+void bt_keys_clear(struct bt_keys *keys)
+{
+	__ASSERT_NO_MSG(keys != NULL);
+
+	LOG_DBG("%s (keys 0x%04x)", bt_addr_le_str(&keys->addr), keys->keys);
+
+	clear_ext(keys);
 
 	(void)memset(keys, 0, sizeof(*keys));
+}
+
+struct keys_user_data {
+	const struct bt_keys *keys;
+	bool found;
+};
+
+static void find_keys_user(struct bt_conn *conn, void *data)
+{
+	struct keys_user_data *kdata = data;
+
+	if (conn->le.keys == kdata->keys) {
+		kdata->found = true;
+	}
+}
+
+/* Whether conn->le.keys of an LE connection points to keys */
+static bool used_by_conn(const struct bt_keys *keys)
+{
+	struct keys_user_data kdata = {
+		.keys = keys,
+		.found = false,
+	};
+
+	bt_conn_foreach(BT_CONN_TYPE_LE, find_keys_user, &kdata);
+
+	return kdata.found;
+}
+
+/* Whether the entry holds a bond: debug keys do not unless they are stored */
+static bool keys_hold_bond(const struct bt_keys *keys)
+{
+	return keys->keys != 0U &&
+	       (IS_ENABLED(CONFIG_BT_STORE_DEBUG_KEYS) || (keys->flags & BT_KEYS_DEBUG) == 0U);
+}
+
+/* An encrypted LE link in these states has yet to release its entry, see bt_keys_detach_conn() */
+static bool conn_keeps_keys(const struct bt_conn *conn)
+{
+	return conn->encrypt != 0U &&
+	       (conn->state == BT_CONN_CONNECTED || conn->state == BT_CONN_DISCONNECTING ||
+		conn->state == BT_CONN_DISCONNECT_COMPLETE);
+}
+
+/* Run clear_ext() on a copy of an entry, without pool_lock. Returns whether it
+ * removed the peer from the resolving list. The entry keeps BT_KEYS_ID_ADDED
+ * until the caller records the removal, so that a rebuild of the list by
+ * id_del() meanwhile adds the peer again.
+ */
+static bool clear_ext_copy(struct bt_keys *copy)
+{
+	bool id_added = (copy->state & BT_KEYS_ID_ADDED) != 0U;
+
+	clear_ext(copy);
+
+	return id_added && (copy->state & BT_KEYS_ID_ADDED) == 0U;
+}
+
+/* Whether the entry is free */
+static bool keys_free(const struct bt_keys *keys)
+{
+	return bt_addr_le_eq(&keys->addr, BT_ADDR_LE_ANY);
+}
+
+/* Whether the entry is still allocated to the peer of the copy */
+static bool keys_match(const struct bt_keys *keys, const struct bt_keys *copy)
+{
+	return keys->id == copy->id && bt_addr_le_eq(&keys->addr, &copy->addr);
+}
+
+/* Clear the keys of an entry that stays allocated to its ID and address */
+static void clear_keys_keep_addr(struct bt_keys *keys)
+{
+	/* The peer can still be on the resolving list: a later clear removes it */
+	keys->state &= BT_KEYS_ID_ADDED;
+	(void)memset(keys->storage_start, 0, BT_KEYS_STORAGE_LEN);
+	keys->cfg_version = STORAGE_CFG_VERSION;
+	sys_put_le24(STORAGE_CFG_FLAGS, keys->cfg_flags);
+}
+
+/* Finish clearing an entry that clear_ext_copy() has cleared by its copy.
+ * Called with pool_lock held.
+ */
+static void clear_commit(struct bt_keys *keys, const struct bt_keys *copy, bool id_removed,
+			 struct bt_conn *conn)
+{
+	/* Freed meanwhile */
+	if (!keys_match(keys, copy)) {
+		return;
+	}
+
+	if (id_removed) {
+		keys->state &= ~BT_KEYS_ID_ADDED;
+	}
+
+	if (conn != NULL && conn_keeps_keys(conn) &&
+	    (conn->le.keys == keys || conn->le.keys == NULL)) {
+		clear_keys_keep_addr(keys);
+		conn->le.keys = keys;
+		return;
+	}
+
+	if (conn != NULL && conn->le.keys == keys) {
+		conn->le.keys = NULL;
+	}
+
+	/* Another LE connection with the peer uses it, and releases it later */
+	if (used_by_conn(keys)) {
+		clear_keys_keep_addr(keys);
+	} else {
+		(void)memset(keys, 0, sizeof(*keys));
+	}
+}
+
+void bt_keys_take_conn(struct bt_conn *conn, uint8_t *id, bt_addr_le_t *addr)
+{
+	k_spinlock_key_t key;
+
+	key = k_spin_lock(&pool_lock);
+
+	if (conn->le.keys != NULL && !keys_free(conn->le.keys)) {
+		*id = conn->le.keys->id;
+		bt_addr_le_copy(addr, &conn->le.keys->addr);
+	}
+
+	conn->le.keys = NULL;
+
+	k_spin_unlock(&pool_lock, key);
+}
+
+bool bt_keys_clear_peer(uint8_t id, const bt_addr_le_t *addr, struct bt_conn *conn)
+{
+	struct bt_keys copy;
+	struct bt_keys *keys;
+	k_spinlock_key_t key;
+	bool id_removed;
+	bool bonded;
+
+	key = k_spin_lock(&pool_lock);
+
+	keys = (conn != NULL) ? conn->le.keys : NULL;
+	if (keys == NULL) {
+		keys = bt_keys_find_addr(id, addr);
+	}
+
+	if (keys == NULL || keys_free(keys)) {
+		k_spin_unlock(&pool_lock, key);
+		return false;
+	}
+
+	bonded = keys->keys != 0U;
+	copy = *keys;
+
+	k_spin_unlock(&pool_lock, key);
+
+	id_removed = clear_ext_copy(&copy);
+
+	key = k_spin_lock(&pool_lock);
+	clear_commit(keys, &copy, id_removed, conn);
+	k_spin_unlock(&pool_lock, key);
+
+	return bonded;
+}
+
+void bt_keys_clear_conn(struct bt_conn *conn)
+{
+	struct bt_keys copy;
+	struct bt_keys *keys;
+	k_spinlock_key_t key;
+	bool id_removed;
+
+	key = k_spin_lock(&pool_lock);
+
+	keys = conn->le.keys;
+	if (keys == NULL || keys_free(keys)) {
+		k_spin_unlock(&pool_lock, key);
+		return;
+	}
+
+	copy = *keys;
+
+	k_spin_unlock(&pool_lock, key);
+
+	id_removed = clear_ext_copy(&copy);
+
+	key = k_spin_lock(&pool_lock);
+	clear_commit(keys, &copy, id_removed, conn);
+	k_spin_unlock(&pool_lock, key);
+}
+
+/* Detach conn->le.keys from its entry, from an entry with a bond only if
+ * bond_too, and free an entry without a bond that no other LE connection uses.
+ */
+static void release(struct bt_conn *conn, bool bond_too)
+{
+	struct bt_keys copy;
+	struct bt_keys *keys;
+	k_spinlock_key_t key;
+	bool id_removed;
+
+	key = k_spin_lock(&pool_lock);
+
+	keys = conn->le.keys;
+	if (keys == NULL || (!bond_too && keys_hold_bond(keys))) {
+		k_spin_unlock(&pool_lock, key);
+		return;
+	}
+
+	conn->le.keys = NULL;
+
+	if (keys_free(keys) || keys_hold_bond(keys) || used_by_conn(keys)) {
+		k_spin_unlock(&pool_lock, key);
+		return;
+	}
+
+	copy = *keys;
+
+	k_spin_unlock(&pool_lock, key);
+
+	id_removed = clear_ext_copy(&copy);
+
+	key = k_spin_lock(&pool_lock);
+
+	/* Unless it was freed, or a connection with the peer uses it, meanwhile */
+	if (keys_match(keys, &copy)) {
+		if (id_removed) {
+			keys->state &= ~BT_KEYS_ID_ADDED;
+		}
+
+		if (!keys_hold_bond(keys) && !used_by_conn(keys)) {
+			(void)memset(keys, 0, sizeof(*keys));
+		}
+	}
+
+	k_spin_unlock(&pool_lock, key);
+}
+
+void bt_keys_release_conn(struct bt_conn *conn)
+{
+	release(conn, false);
+}
+
+void bt_keys_detach_conn(struct bt_conn *conn)
+{
+	release(conn, true);
 }
 
 #if defined(CONFIG_BT_SETTINGS)
@@ -603,7 +872,10 @@ void bt_keys_update_usage(uint8_t id, const bt_addr_le_t *addr)
 
 	LOG_DBG("Aging counter for %s is set to %u", bt_addr_le_str(addr), keys->aging_counter);
 
-	if (IS_ENABLED(CONFIG_BT_KEYS_SAVE_AGING_COUNTER_ON_PAIRING)) {
+	/* An entry without keys is no bond: it is kept only for an encrypted
+	 * link until its teardown, see bt_keys_clear_peer().
+	 */
+	if (IS_ENABLED(CONFIG_BT_KEYS_SAVE_AGING_COUNTER_ON_PAIRING) && keys->keys != 0U) {
 		bt_keys_store(keys);
 	}
 }

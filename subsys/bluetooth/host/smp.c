@@ -123,6 +123,7 @@ enum {
 	SMP_FLAG_CFM_DELAYED,	/* if confirm should be send when TK is valid */
 	SMP_FLAG_ENC_PENDING,	/* if waiting for an encryption change event */
 	SMP_FLAG_ENC_PAIRING_KEY, /* if encrypting with the key from this pairing */
+	SMP_FLAG_PAIRING_KEY_IN_USE, /* if encrypted with the key from this pairing */
 	SMP_FLAG_KEYS_DISTR,	/* if keys distribution phase is in progress */
 	SMP_FLAG_PAIRING,	/* if pairing is in progress */
 	SMP_FLAG_TIMEOUT,	/* if SMP timeout occurred */
@@ -214,6 +215,9 @@ struct bt_smp {
 
 	/* Delayed work for timeout handling */
 	struct k_work_delayable		work;
+
+	/* Disconnects a link that a failed pairing left encrypted */
+	struct k_work_delayable		disconnect_work;
 
 	/* Used Bluetooth authentication callbacks. */
 	atomic_ptr_t			auth_cb;
@@ -1853,19 +1857,40 @@ static uint8_t hci_err_get(enum bt_security_err err)
 	}
 }
 
+static void smp_disconnect_work(struct k_work *work)
+{
+	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
+	struct bt_smp *smp = CONTAINER_OF(dwork, struct bt_smp, disconnect_work);
+	struct bt_conn *conn = smp->chan.chan.conn;
+	int err;
+
+	if (conn->state != BT_CONN_CONNECTED) {
+		return;
+	}
+
+	err = bt_conn_disconnect(conn, BT_HCI_ERR_AUTH_FAIL);
+	if (err != 0) {
+		LOG_ERR("Failed to disconnect (err %d)", err);
+	}
+}
+
 /* Note: This function not only does set the status but also calls smp_reset
  * at the end which clears any flags previously set.
  */
 static void smp_pairing_complete(struct bt_smp *smp, uint8_t status)
 {
 	struct bt_conn *conn = smp->chan.chan.conn;
+	bool key_in_use = atomic_test_bit(smp->flags, SMP_FLAG_PAIRING_KEY_IN_USE);
 
 	LOG_DBG("got status 0x%x", status);
 
-	if (conn->le.keys == NULL) {
-		/* We can get here if the application calls `bt_unpair` in the
-		 * `security_changed` callback.
-		 */
+	/* We can get here if the application calls `bt_unpair` in the
+	 * `security_changed` callback. bt_unpair() clears the entry, which an
+	 * encrypted link keeps in conn->le.keys (see bt_keys_clear_peer()):
+	 * enc_size, which the encryption with the key of the pairing set, is
+	 * then 0, as key distribution does not set it.
+	 */
+	if (conn->le.keys == NULL || (status == 0U && conn->le.keys->enc_size == 0U)) {
 		LOG_WRN("The in-progress pairing has been deleted!");
 		status = BT_SMP_ERR_UNSPECIFIED;
 	}
@@ -1907,13 +1932,15 @@ static void smp_pairing_complete(struct bt_smp *smp, uint8_t status)
 		 * pairing failed during key distribution.
 		 */
 		if (conn->le.keys &&
-		    (!conn->le.keys->enc_size ||
+		    (!conn->le.keys->enc_size || key_in_use ||
 		     atomic_test_bit(smp->flags, SMP_FLAG_KEYS_DISTR))) {
-			bt_keys_clear(conn->le.keys);
-			conn->le.keys = NULL;
+			bt_keys_clear_conn(conn);
 		}
 
-		if (!atomic_test_bit(smp->flags, SMP_FLAG_KEYS_DISTR)) {
+		/* The encryption with the key from this pairing has been
+		 * reported as a security change already.
+		 */
+		if (!atomic_test_bit(smp->flags, SMP_FLAG_KEYS_DISTR) && !key_in_use) {
 			bt_conn_security_changed(conn,
 						 hci_err_get(security_err),
 						 security_err);
@@ -1937,7 +1964,22 @@ static void smp_pairing_complete(struct bt_smp *smp, uint8_t status)
 
 	smp_reset(smp);
 
-	if (conn->state == BT_CONN_CONNECTED && conn->sec_level != conn->required_sec_level) {
+	if (conn->state != BT_CONN_CONNECTED) {
+		return;
+	}
+
+	/* The link stays encrypted with the key of the failed pairing, which
+	 * no bond holds: do not keep it up for a peer that is not paired. A
+	 * disconnection that smp_error() delays for its PDU stays as it is.
+	 */
+	if (status != 0U && key_in_use) {
+		LOG_WRN("Pairing failed with its key in use, disconnecting");
+		(void)bt_work_schedule(&smp->disconnect_work, K_NO_WAIT);
+
+		return;
+	}
+
+	if (conn->sec_level != conn->required_sec_level) {
 		bt_smp_start_security(conn);
 	}
 }
@@ -1984,17 +2026,75 @@ static void smp_send(struct bt_smp *smp, struct net_buf *buf,
 	bt_work_reschedule(&smp->work, SMP_TIMEOUT);
 }
 
-static int smp_error(struct bt_smp *smp, uint8_t reason)
+static int smp_send_pairing_fail(struct bt_smp *smp, uint8_t reason, bt_conn_tx_cb_t cb)
 {
 	struct bt_smp_pairing_fail *rsp;
 	struct net_buf *buf;
+
+	buf = smp_create_pdu(smp, BT_SMP_CMD_PAIRING_FAIL, sizeof(*rsp));
+	if (buf == NULL) {
+		return -ENOBUFS;
+	}
+
+	rsp = net_buf_add(buf, sizeof(*rsp));
+	rsp->reason = reason;
+
+	/* SMP timer is not restarted for PairingFailed so don't use smp_send */
+	if (bt_l2cap_send_pdu(&smp->chan, buf, cb, NULL) != 0) {
+		net_buf_unref(buf);
+	}
+
+	return 0;
+}
+
+static void smp_pairing_fail_sent(struct bt_conn *conn, void *user_data, int err)
+{
+	struct bt_l2cap_chan *chan;
+	struct bt_smp *smp;
+
+	ARG_UNUSED(user_data);
+
+	if (err != 0) {
+		return;
+	}
+
+	chan = bt_l2cap_le_lookup_tx_cid(conn, BT_L2CAP_CID_SMP);
+	if (chan == NULL) {
+		return;
+	}
+
+	smp = CONTAINER_OF(chan, struct bt_smp, chan.chan);
+	(void)bt_work_reschedule(&smp->disconnect_work, K_NO_WAIT);
+}
+
+static int smp_error(struct bt_smp *smp, uint8_t reason)
+{
 	bool remote_already_completed;
+	int err;
 
 	/* By spec, SMP "pairing process" completes successfully when the last
 	 * key to distribute is acknowledged at link-layer.
 	 */
 	remote_already_completed = (atomic_test_bit(smp->flags, SMP_FLAG_KEYS_DISTR) &&
 				    !smp->local_dist && !smp->remote_dist);
+
+	/* With the key from this pairing in use, the link is disconnected once
+	 * the PDU is sent, which a disconnection right away would prevent, and
+	 * at most SMP_TIMEOUT after the failure, also when the PDU waits for a
+	 * buffer or the peer does not take it.
+	 */
+	if (atomic_test_bit(smp->flags, SMP_FLAG_PAIRING_KEY_IN_USE) && !remote_already_completed) {
+		(void)bt_work_schedule(&smp->disconnect_work, SMP_TIMEOUT);
+
+		err = smp_send_pairing_fail(smp, reason, smp_pairing_fail_sent);
+		if (err != 0) {
+			(void)bt_work_reschedule(&smp->disconnect_work, K_NO_WAIT);
+		}
+
+		smp_pairing_complete(smp, reason);
+
+		return err;
+	}
 
 	if (atomic_test_bit(smp->flags, SMP_FLAG_PAIRING) ||
 	    atomic_test_bit(smp->flags, SMP_FLAG_ENC_PENDING) ||
@@ -2016,20 +2116,7 @@ static int smp_error(struct bt_smp *smp, uint8_t reason)
 		return 0;
 	}
 
-	buf = smp_create_pdu(smp, BT_SMP_CMD_PAIRING_FAIL, sizeof(*rsp));
-	if (!buf) {
-		return -ENOBUFS;
-	}
-
-	rsp = net_buf_add(buf, sizeof(*rsp));
-	rsp->reason = reason;
-
-	/* SMP timer is not restarted for PairingFailed so don't use smp_send */
-	if (bt_l2cap_send_pdu(&smp->chan, buf, NULL, NULL)) {
-		net_buf_unref(buf);
-	}
-
-	return 0;
+	return smp_send_pairing_fail(smp, reason, NULL);
 }
 
 static uint8_t smp_send_pairing_random(struct bt_smp *smp)
@@ -4879,6 +4966,7 @@ static void bt_smp_connected(struct bt_l2cap_chan *chan)
 		CONTAINER_OF(chan, struct bt_l2cap_le_chan, chan)->tx.cid);
 
 	k_work_init_delayable(&smp->work, smp_timeout);
+	k_work_init_delayable(&smp->disconnect_work, smp_disconnect_work);
 	smp_reset(smp);
 
 	atomic_ptr_set(&smp->auth_cb, BT_SMP_AUTH_CB_UNINITIALIZED);
@@ -4888,7 +4976,6 @@ static void bt_smp_connected(struct bt_l2cap_chan *chan)
 static void bt_smp_disconnected(struct bt_l2cap_chan *chan)
 {
 	struct bt_smp *smp = CONTAINER_OF(chan, struct bt_smp, chan.chan);
-	struct bt_keys *keys = chan->conn->le.keys;
 
 	LOG_DBG("chan %p cid 0x%04x", chan,
 		CONTAINER_OF(chan, struct bt_l2cap_le_chan, chan)->tx.cid);
@@ -4898,6 +4985,7 @@ static void bt_smp_disconnected(struct bt_l2cap_chan *chan)
 	 * succeed.
 	 */
 	(void)k_work_cancel_delayable(&smp->work);
+	(void)k_work_cancel_delayable(&smp->disconnect_work);
 
 	if (atomic_test_bit(smp->flags, SMP_FLAG_PAIRING) ||
 	    atomic_test_bit(smp->flags, SMP_FLAG_ENC_PENDING) ||
@@ -4906,16 +4994,10 @@ static void bt_smp_disconnected(struct bt_l2cap_chan *chan)
 		smp_pairing_complete(smp, BT_SMP_ERR_UNSPECIFIED);
 	}
 
-	if (keys) {
-		/*
-		 * If debug keys were used for pairing remove them.
-		 * No keys indicate no bonding so free keys storage.
-		 */
-		if (!keys->keys || (!IS_ENABLED(CONFIG_BT_STORE_DEBUG_KEYS) &&
-		    (keys->flags & BT_KEYS_DEBUG))) {
-			bt_keys_clear(keys);
-		}
-	}
+	/* Free the entry if it holds no bond, see bt_keys_release_conn(). This
+	 * comes after smp_pairing_complete(), which can have freed it.
+	 */
+	bt_keys_release_conn(chan->conn);
 
 	/* A DH key calculation may still hold the peer's public key */
 	if (IS_ENABLED(CONFIG_BT_ECC)) {
@@ -5035,7 +5117,8 @@ static void bt_smp_encrypt_change(struct bt_l2cap_chan *chan,
 
 		smp_err = smp_id_add_replace(smp, conn->le.keys);
 		if (smp_err) {
-			smp_pairing_complete(smp, smp_err);
+			smp_error(smp, smp_err);
+			return;
 		}
 	}
 
@@ -5973,6 +6056,8 @@ void bt_smp_update_keys(struct bt_conn *conn)
 	if (!atomic_test_bit(smp->flags, SMP_FLAG_ENC_PAIRING_KEY)) {
 		return;
 	}
+
+	atomic_set_bit(smp->flags, SMP_FLAG_PAIRING_KEY_IN_USE);
 
 	/*
 	 * If link was successfully encrypted cleanup old keys as from now on
