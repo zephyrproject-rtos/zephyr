@@ -1240,6 +1240,10 @@ static int quic_send_stream_fin(struct quic_stream *stream, struct quic_endpoint
 	stream->tx_fin_sent = true;
 	k_mutex_unlock(&stream->tx_lock);
 
+#if defined(CONFIG_NET_TEST)
+	quic_test_fin_stream_id = stream->id;
+#endif
+
 	NET_DBG("[ST:%p/%d] Sent FIN for stream %" PRIu64 " at offset %" PRIu64,
 		stream, quic_get_by_stream(stream), stream->id, stream->bytes_sent);
 
@@ -1920,6 +1924,7 @@ ZTESTABLE_STATIC int quic_stream_recv(struct quic_stream *stream, uint8_t *buf,
 	memcpy(buf, &rx->data[rx->head], to_copy);
 	rx->head += to_copy;
 	rx->read_offset += to_copy;
+	stream->rx_credited += to_copy;
 
 	/* Compact buffer if needed */
 	if (rx->head == rx->tail) {
@@ -1989,32 +1994,42 @@ ZTESTABLE_STATIC int quic_stream_recv(struct quic_stream *stream, uint8_t *buf,
 		}
 	}
 
-	/* Also advance connection-level flow control window */
+	/* Also advance connection-level flow control window, which the
+	 * receive thread grows too when a stream is reset.
+	 */
 	if (ep != NULL) {
-		int conn_threshold;
+		k_spinlock_key_t key = k_spin_lock(&ep->rx_fc.lock);
+		bool over_threshold;
+		bool update;
+		uint64_t max_data;
+		uint64_t max_data_sent;
+		uint64_t conn_threshold;
 
 		ep->rx_fc.max_data += to_copy;
+		max_data = ep->rx_fc.max_data;
+		max_data_sent = ep->rx_fc.max_data_sent;
 
-		conn_threshold = (int)(ep->rx_fc.max_data_sent /
-				       (100 / CONFIG_QUIC_STREAM_RX_WINDOW_UPDATE_THRESHOLD));
+		conn_threshold = max_data_sent /
+				 (uint64_t)(100 / CONFIG_QUIC_STREAM_RX_WINDOW_UPDATE_THRESHOLD);
 
-		if (ep->rx_fc.max_data > (ep->rx_fc.max_data_sent + conn_threshold)) {
-			NET_DBG("[EP:%p/%d] Update conn window: max_data=%" PRIu64
+		over_threshold = max_data > (max_data_sent + conn_threshold);
+		update = over_threshold ||
+			 (buffer_empty && max_data > max_data_sent &&
+			  (max_data - max_data_sent) > rx->size / 2);
+
+		if (update) {
+			ep->rx_fc.max_data_sent = max_data;
+		}
+
+		k_spin_unlock(&ep->rx_fc.lock, key);
+
+		/* Logged and sent with the window lock released */
+		if (update) {
+			NET_DBG("[EP:%p/%d] Update conn window%s: max_data=%" PRIu64
 				" sent=%" PRIu64,
-				ep, quic_get_by_ep(ep), ep->rx_fc.max_data,
-				ep->rx_fc.max_data_sent);
-			ep->rx_fc.max_data_sent = ep->rx_fc.max_data;
+				ep, quic_get_by_ep(ep), over_threshold ? "" : " (buffer empty)",
+				max_data, max_data_sent);
 			quic_send_max_data(ep);
-		} else if (buffer_empty &&
-			   ep->rx_fc.max_data > ep->rx_fc.max_data_sent) {
-			uint64_t unadvertised = ep->rx_fc.max_data -
-						ep->rx_fc.max_data_sent;
-			if (unadvertised > rx->size / 2) {
-				NET_DBG("[EP:%p/%d] Buffer empty, sending conn window update",
-					ep, quic_get_by_ep(ep));
-				ep->rx_fc.max_data_sent = ep->rx_fc.max_data;
-				quic_send_max_data(ep);
-			}
 		}
 	}
 
@@ -2589,11 +2604,39 @@ static int quic_stream_setsockopt_ctx(void *obj, int level, int optname,
 	return 0;
 }
 
+/* Tell the peer to stop sending on a stream that is closed before its final
+ * size is known (RFC 9000 ch. 3.5): it then ends the stream with RESET_STREAM,
+ * and the credit of what it sent since comes back with it. Not when the peer
+ * was told at a shutdown already or cannot send on the stream, nor once the
+ * application closed the connection socket, so that a stream which has to
+ * stay open for the life of the connection can be closed after it.
+ */
+static void quic_stream_close_stop_peer(struct quic_stream *stream, struct quic_endpoint *ep,
+					bool app_closed)
+{
+	bool stop_peer;
+
+	if (app_closed || !ep->crypto.application.initialized ||
+	    quic_stream_id_is_send_only(ep, stream->id)) {
+		return;
+	}
+
+	/* The receive thread sets both as the peer ends or resets the stream */
+	k_mutex_lock(&stream->cond.data_available, K_FOREVER);
+	stop_peer = !stream->final_size_known && !stream->read_closed;
+	k_mutex_unlock(&stream->cond.data_available);
+
+	if (stop_peer) {
+		(void)quic_send_stop_sending(ep, stream->id, stream->stop_sending_error_code);
+	}
+}
+
 static int quic_stream_close_vmeth(void *obj)
 {
 	struct quic_stream *stream = obj;
 	struct quic_endpoint *ep;
 	int sock = stream->sock;
+	bool app_closed;
 	int state;
 
 	NET_DBG("[ST:%p/%d] Closing stream id %" PRIu64 ", sock %d",
@@ -2604,15 +2647,21 @@ static int quic_stream_close_vmeth(void *obj)
 	 */
 	ep = quic_stream_endpoint_get(stream);
 
+	k_mutex_lock(&streams_lock, K_FOREVER);
+	app_closed = stream->conn != NULL && stream->conn->app_closed;
+	k_mutex_unlock(&streams_lock);
+
 	/*
 	 * Send FIN to the peer to cleanly terminate the send side of the stream.
 	 * Skip if:
 	 *   - No endpoint (connection already gone)
+	 *   - The application closed the connection: it ends with its last
+	 *     stream, and the peer is told nothing about the streams
 	 *   - Stream was reset (RESET_STREAM already sent/received)
 	 *   - FIN was already sent (DATA_SENT or DATA_RECVD)
 	 *   - The stream is receive-only, a unidirectional stream of the peer
 	 */
-	if (ep != NULL && ep->crypto.application.initialized &&
+	if (ep != NULL && ep->crypto.application.initialized && !app_closed &&
 	    !quic_stream_id_is_receive_only(ep, stream->id)) {
 		state = quic_stream_get_state(stream);
 
@@ -2627,6 +2676,7 @@ static int quic_stream_close_vmeth(void *obj)
 	}
 
 	if (ep != NULL) {
+		quic_stream_close_stop_peer(stream, ep, app_closed);
 		quic_endpoint_unref(ep);
 	}
 
@@ -3091,6 +3141,7 @@ have_endpoint:
 	stream->local_max_data_sent = stream->local_max_data;
 	stream->fc_bytes_received = 0;
 	stream->highest_offset_received = 0;
+	stream->rx_credited = 0;
 
 	/* Initialize TX flow control from peer transport parameters */
 	if (ep->peer_params.parsed) {

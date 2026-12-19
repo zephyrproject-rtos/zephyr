@@ -725,6 +725,13 @@ struct quic_stream_seq_set {
 	uint8_t gap_count;
 };
 
+/* A stream followed after its close for the data the peer still sends on it */
+struct quic_closed_stream_rx {
+	uint64_t stream_id; /* QUIC_STREAM_ID_UNASSIGNED when the entry is free */
+	uint64_t received;  /* Highest offset received, all of it credited */
+	uint64_t limit;     /* MAX_STREAM_DATA the stream was given */
+};
+
 /**
  * QUIC endpoint information
  */
@@ -931,6 +938,19 @@ struct quic_endpoint {
 		uint64_t max_data;       /* Max data we allow peer to send */
 		uint64_t bytes_received; /* Connection flow-control credit consumed */
 		uint64_t max_data_sent;  /* Last MAX_DATA value we sent */
+		/* Protects max_data and max_data_sent, which the application
+		 * thread grows as it reads and the receive thread as data is
+		 * dropped or streams are reset.
+		 */
+		struct k_spinlock lock;
+		/* Streams closed by the application before their final size
+		 * was known: what the peer still sends on them is charged to
+		 * the connection window by the peer and is credited back here
+		 * as it arrives (RFC 9000 ch. 4.5).
+		 */
+		struct quic_closed_stream_rx closed[CONFIG_QUIC_MAX_STREAMS_BIDI +
+						    CONFIG_QUIC_MAX_STREAMS_UNI];
+		uint16_t closed_next; /* Entry taken over once all are in use */
 	} rx_fc;
 
 #if defined(CONFIG_QUIC_SERVER_ANTI_AMPLIFICATION_LIMIT)
@@ -964,6 +984,11 @@ struct quic_endpoint {
 		uint64_t open_uni;   /* peer-initiated uni  streams currently open */
 		uint64_t total_bidi; /* peer-initiated bidi streams ever opened */
 		uint64_t total_uni;  /* peer-initiated uni  streams ever opened */
+		/* A limit was raised and MAX_STREAMS not sent yet: it goes
+		 * out once the payload that raised it is handled.
+		 */
+		bool max_bidi_pending;
+		bool max_uni_pending;
 		/* Which peer-initiated streams were opened, so that a late
 		 * frame for a closed one does not open it again.
 		 */
@@ -1258,6 +1283,11 @@ __net_socket struct quic_stream {
 	/** RX flow control, highest received stream end offset (offset + len) */
 	uint64_t highest_offset_received;
 
+	/** RX flow control, bytes of the stream handed back to the connection
+	 * window: read by the application, discarded, or never to be read.
+	 */
+	uint64_t rx_credited;
+
 	/** RX flow control, last MAX_STREAM_DATA value we sent */
 	uint64_t local_max_data_sent;
 
@@ -1483,9 +1513,9 @@ __net_socket struct quic_context {
 	bool accept_closed;
 
 	/** The application closed the socket, so the streams it closes are
-	 * released at once instead of waiting for the ACKs of their data.
-	 * Written under streams_lock, where a closed stream is kept, so not a
-	 * bit field.
+	 * released at once instead of waiting for the ACKs of their data,
+	 * and the peer is told nothing about them. Written under
+	 * streams_lock, where a closed stream is kept, so not a bit field.
 	 */
 	bool app_closed;
 
@@ -1536,6 +1566,19 @@ static inline bool quic_stream_id_is_receive_only(const struct quic_endpoint *ep
 static inline bool quic_stream_id_is_local(const struct quic_endpoint *ep, uint64_t stream_id)
 {
 	return ((stream_id & 1U) != 0U) == ep->is_server;
+}
+
+/* The connection credit the peer has left (RFC 9000 ch. 4.1), read under the
+ * lock as the application thread grows the window meanwhile.
+ */
+static inline uint64_t quic_rx_window_left(struct quic_endpoint *ep)
+{
+	k_spinlock_key_t key = k_spin_lock(&ep->rx_fc.lock);
+	uint64_t left = ep->rx_fc.max_data - ep->rx_fc.bytes_received;
+
+	k_spin_unlock(&ep->rx_fc.lock, key);
+
+	return left;
 }
 
 #if defined(CONFIG_QUIC_STATS_HISTORY)
@@ -1807,6 +1850,8 @@ int parse_client_hello(struct quic_tls_context *ctx,
 		       const uint8_t *full_msg, size_t full_msg_len);
 int parse_server_hello(struct quic_tls_context *ctx,
 		       const uint8_t *msg, size_t msg_len);
+void quic_rx_stream_closed(struct quic_endpoint *ep, struct quic_stream *stream);
+void quic_rx_stream_follow(struct quic_endpoint *ep, struct quic_stream *stream);
 int handle_crypto_level_packet(struct quic_endpoint *ep,
 			       enum quic_secret_level level,
 			       const uint8_t *payload,
@@ -1868,6 +1913,9 @@ extern uint64_t quic_test_reset_error_code;
 
 /* Error code of the last CONNECTION_CLOSE sent for a CRYPTO frame */
 extern uint64_t quic_test_crypto_close_code;
+
+/* ID of the last stream that a FIN was sent for */
+extern uint64_t quic_test_fin_stream_id;
 void quic_token_cache_store(const struct net_sockaddr *remote_addr,
 			    const uint8_t *token, size_t token_len);
 size_t quic_token_cache_take(const struct net_sockaddr *remote_addr,
