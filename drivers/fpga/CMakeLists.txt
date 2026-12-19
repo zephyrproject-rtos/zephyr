@@ -13,5 +13,6 @@ zephyr_library_sources_ifdef(CONFIG_ICE40_FPGA_SPI fpga_ice40_spi.c)
 zephyr_library_sources_ifdef(CONFIG_MPFS_FPGA fpga_mpfs.c)
 zephyr_library_sources_ifdef(CONFIG_SLG471X5_FPGA fpga_slg471x5.c)
 zephyr_library_sources_ifdef(CONFIG_SLG47910_FPGA fpga_slg47910.c)
+zephyr_library_sources_ifdef(CONFIG_ZYNQ7000_FPGA fpga_zynq7000.c)
 zephyr_library_sources_ifdef(CONFIG_ZYNQMP_FPGA fpga_zynqmp.c)
 # zephyr-keep-sorted-stop

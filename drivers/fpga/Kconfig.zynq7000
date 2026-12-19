@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config ZYNQ7000_FPGA
+	bool "Xilinx Zynq-7000 DevCfg FPGA manager driver"
+	default y
+	depends on DT_HAS_XLNX_ZYNQ_DEVCFG_1_0_ENABLED
+	select SYSCON
+	select CACHE_MANAGEMENT if DCACHE
+	help
+	  Enable the Xilinx Zynq-7000 Device Configuration (DevCfg) driver that
+	  loads raw, byte-swapped .bin bitstreams into the Programmable Logic
+	  through the PCAP DMA interface. Supply an 8-byte aligned image in
+	  contiguous kernel RAM with a length that is a multiple of 4 bytes.
