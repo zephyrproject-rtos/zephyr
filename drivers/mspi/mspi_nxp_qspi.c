@@ -13,7 +13,8 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 #include "fsl_qspi.h"
-#if defined(CONFIG_SOC_SERIES_MCXE24X) || defined(CONFIG_SOC_SERIES_MCXE31X)
+#if defined(CONFIG_SOC_SERIES_MCXE24X) || defined(CONFIG_SOC_SERIES_MCXE31X) ||                    \
+	defined(CONFIG_SOC_SERIES_MCXE32X)
 #include "fsl_qspi_soc.h"
 #endif
 #include "fsl_clock.h"
@@ -272,7 +273,7 @@ static void mspi_nxp_qspi_soc_configure(QuadSPI_Type *base,
 	QSPI_SocConfigure(base, &cfg);
 	QSPI_Enable(base, true);
 }
-#elif defined(CONFIG_SOC_SERIES_MCXE31X)
+#elif defined(CONFIG_SOC_SERIES_MCXE31X) || defined(CONFIG_SOC_SERIES_MCXE32X)
 static void mspi_nxp_qspi_soc_configure(QuadSPI_Type *base)
 {
 	qspi_delay_chain_config_t cfg = {0};
@@ -338,7 +339,7 @@ static int mspi_nxp_qspi_config(const struct mspi_dt_spec *spec)
 
 #if defined(CONFIG_SOC_SERIES_MCXE24X)
 	mspi_nxp_qspi_soc_configure(base, clock_rate, spec->config.max_freq);
-#elif defined(CONFIG_SOC_SERIES_MCXE31X)
+#elif defined(CONFIG_SOC_SERIES_MCXE31X) || defined(CONFIG_SOC_SERIES_MCXE32X)
 	mspi_nxp_qspi_soc_configure(base);
 #endif
 

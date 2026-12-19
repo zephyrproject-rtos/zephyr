@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: Copyright 2026 NXP
+#
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: frdm_mcxe32b@w25q64/mcxe32b/cpu0
+name: NXP FRDM-MCXE32B (CPU0) with W25Q64
+type: mcu
+arch: arm
+ram: 144
+flash: 3920
+toolchain:
+  - zephyr
+  - gnuarmemb
+supported:
+  - adc
+  - arduino_gpio
+  - can
+  - counter
+  - crc
+  - dma
+  - gpio
+  - hwinfo
+  - i2c
+  - i2s
+  - mspi
+  - netif:eth
+  - ptp_clock
+  - pwm
+  - rtc
+  - spi
+  - watchdog
+  - wuc
+vendor: nxp
