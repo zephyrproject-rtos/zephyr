@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <mem.h>
+
 / {
 	soc {
 		sram: sram@4000000 {
@@ -12,7 +14,8 @@
 
 		peripheral: peripheral@40000000 {
 			ranges = <0x0 0x40000000 0x10000000>,
-				 <0x10000000 0x0 0x3020000>;
+				 <0x10000000 0x0 0x3020000>,
+				 <0x18000000 0x08000000 DT_SIZE_M(128)>;
 		};
 	};
 };

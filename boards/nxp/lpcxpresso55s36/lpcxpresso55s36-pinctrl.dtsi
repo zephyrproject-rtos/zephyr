@@ -38,6 +38,23 @@
 		};
 	};
 
+	pinmux_flexspi: pinmux_flexspi {
+		group0 {
+			pinmux = <FLEXSPI0_DATA0_PIO0_6>,
+				 <FLEXSPI0_DATA1_PIO0_4>,
+				 <FLEXSPI0_DATA2_PIO0_3>,
+				 <FLEXSPI0_DATA3_PIO0_2>,
+				 <FLEXSPI0_DATA4_PIO1_16>,
+				 <FLEXSPI0_DATA5_PIO1_15>,
+				 <FLEXSPI0_DATA6_PIO1_27>,
+				 <FLEXSPI0_DATA7_PIO1_29>,
+				 <FLEXSPI0_DQS_PIO0_25>,
+				 <FLEXSPI0_SCLK_PIO0_19>,
+				 <FLEXSPI0_SS0_N_PIO0_21>;
+			slew-rate = "standard";
+		};
+	};
+
 	pinmux_lpadc0: pinmux_lpadc0 {
 		group0 {
 			pinmux = <ADC0_CH0A_PIO1_9>;
