@@ -38,6 +38,7 @@ LOG_MODULE_REGISTER(net_if, CONFIG_NET_IF_LOG_LEVEL);
 #include "../l2/ethernet/arp.h"
 #include "ipv4.h"
 #include "ipv6.h"
+#include "ipv6_addr_sel.h"
 #include "route_ipv4.h"
 #include "route_ipv6.h"
 #include "tcp_internal.h"
@@ -1448,6 +1449,9 @@ static void ipv6_config_cleanup(struct net_if *iface, struct net_if_ipv6 *ipv6)
 
 	iface_router_rm_all(iface, NET_AF_INET6);
 
+	net_ipv6_addr_sel_known_local_clear(iface);
+	net_ipv6_addr_sel_router_prefix_clear(iface);
+
 	net_ipv6_nbr_clear_cache(iface);
 
 	ipv6_config_defaults_set(ipv6);
@@ -2760,10 +2764,18 @@ struct net_if_addr *net_if_ipv6_addr_add(struct net_if *iface,
 		}
 	}
 
+	if (ifaddr != NULL) {
+		net_ipv6_addr_sel_known_local_sync(iface);
+	}
+
 	return ifaddr;
 
 out:
 	net_if_unlock(iface);
+
+	if (ifaddr != NULL) {
+		net_ipv6_addr_sel_known_local_sync(iface);
+	}
 
 	return ifaddr;
 }
@@ -2819,6 +2831,8 @@ bool net_if_ipv6_addr_rm(struct net_if *iface, const struct net_in6_addr *addr)
 
 out:
 	net_if_unlock(iface);
+
+	net_ipv6_addr_sel_known_local_sync(iface);
 
 	return result;
 }
@@ -4039,6 +4053,42 @@ static bool use_public_address(bool prefer_public, bool is_temporary,
 	return true;
 }
 
+/* An address of a VPN interface is used only for destinations in its own
+ * subnet. Without this, the longest prefix match can pick the tunnel address
+ * for a destination on another network, the VPN peer endpoint included, which
+ * typically is not desired.
+ */
+static bool vpn_addr_outside_subnet(struct net_if *iface, struct net_if_ipv6 *ipv6,
+				    const struct net_in6_addr *addr,
+				    const struct net_in6_addr *dst)
+{
+#if defined(CONFIG_NET_NATIVE_IPV6)
+	struct net_if_ipv6_prefix *prefix;
+	uint8_t match_prefix_len = 64U;
+
+	if (!IS_ENABLED(CONFIG_NET_VPN) ||
+	    net_if_l2(iface) != &NET_L2_GET_NAME(VIRTUAL) ||
+	    (net_virtual_get_iface_capabilities(iface) & VIRTUAL_INTERFACE_VPN) == 0U) {
+		return false;
+	}
+
+	prefix = ipv6_prefix_get(ipv6, addr);
+	if (prefix != NULL) {
+		match_prefix_len = prefix->len;
+	}
+
+	return !net_ipv6_is_prefix((const uint8_t *)addr, (const uint8_t *)dst,
+				   match_prefix_len);
+#else
+	ARG_UNUSED(iface);
+	ARG_UNUSED(ipv6);
+	ARG_UNUSED(addr);
+	ARG_UNUSED(dst);
+
+	return false;
+#endif /* CONFIG_NET_NATIVE_IPV6 */
+}
+
 static struct net_in6_addr *net_if_ipv6_get_best_match(struct net_if *iface,
 						       const struct net_in6_addr *dst,
 						       uint8_t prefix_len, uint8_t *best_so_far,
@@ -4069,34 +4119,11 @@ static struct net_in6_addr *net_if_ipv6_get_best_match(struct net_if *iface,
 			continue;
 		}
 
-		if (IS_ENABLED(CONFIG_NET_VPN) && vpn_subnet_only) {
-			/* An address of a VPN interface is used only for destinations in
-			 * its own subnet. Without this, the longest prefix match can pick
-			 * the tunnel address for a destination on another network, the
-			 * VPN peer endpoint included, which typically is not desired.
-			 */
-#if defined(CONFIG_NET_NATIVE_IPV6)
-			if (net_if_l2(iface) == &NET_L2_GET_NAME(VIRTUAL) &&
-			    (net_virtual_get_iface_capabilities(iface) &
-			     VIRTUAL_INTERFACE_VPN) != 0U) {
-				struct net_if_ipv6_prefix *prefix;
-				uint8_t match_prefix_len = 64U;
-
-				prefix = ipv6_prefix_get(ipv6,
-							 &ipv6->unicast[i].address.in6_addr);
-				if (prefix != NULL) {
-					match_prefix_len = prefix->len;
-				}
-
-				if (!net_ipv6_is_prefix(
-					    (const uint8_t *)&ipv6->unicast[i].address.in6_addr,
-					    (const uint8_t *)dst,
-					    match_prefix_len)) {
-					/* Skip this address as it is no match */
-					continue;
-				}
-			}
-#endif /* CONFIG_NET_NATIVE_IPV6 */
+		if (vpn_subnet_only &&
+		    vpn_addr_outside_subnet(iface, ipv6, &ipv6->unicast[i].address.in6_addr,
+					    dst)) {
+			/* Skip this address as it is no match */
+			continue;
 		}
 
 		len = get_diff_ipv6(dst, &ipv6->unicast[i].address.in6_addr);
@@ -4200,6 +4227,274 @@ out:
 	return src;
 }
 
+#if defined(CONFIG_NET_IPV6_ADDR_SELECTION)
+/* Destination of the source address selection, RFC 6724 ch 5 */
+struct addr_sel_dst {
+	const struct net_in6_addr *addr;
+	/* Next hop to the destination and its interface, or a NULL interface
+	 * if there is no router on the way.
+	 */
+	struct net_in6_addr nexthop;
+	struct net_if *nexthop_iface;
+	/* Length of the on-link prefix of the destination, or 128 */
+	uint8_t prefix_len;
+	uint8_t scope;
+	uint8_t label;
+};
+
+/* Candidate source address, RFC 6724 ch 5 */
+struct addr_sel_src {
+	struct net_if_addr *ifaddr;
+	uint8_t scope;
+	uint8_t label;
+	/* CommonPrefixLen(S, D) of RFC 6724 ch 2.2 */
+	uint8_t prefix_len;
+	bool is_dst;
+	bool is_deprecated;
+	/* The prefix was advertised by the next hop, or by another router */
+	bool by_nexthop;
+	bool by_other_router;
+	/* Temporary if those are preferred, public otherwise (rule 7) */
+	bool is_preferred_kind;
+};
+
+/* Order two candidate source addresses by the rules of RFC 6724 ch 5.
+ * Returns a positive value if a is preferred, a negative value if b is
+ * preferred and 0 if the rules do not order them.
+ */
+static int addr_sel_src_cmp(const struct addr_sel_src *a,
+			    const struct addr_sel_src *b,
+			    const struct addr_sel_dst *dst)
+{
+	/* Rule 1: Prefer same address */
+	if (a->is_dst != b->is_dst) {
+		return a->is_dst ? 1 : -1;
+	}
+
+	/* Rule 2: Prefer appropriate scope */
+	if (a->scope < b->scope) {
+		return a->scope < dst->scope ? -1 : 1;
+	}
+
+	if (b->scope < a->scope) {
+		return b->scope < dst->scope ? 1 : -1;
+	}
+
+	/* Rule 3: Avoid deprecated addresses */
+	if (a->is_deprecated != b->is_deprecated) {
+		return a->is_deprecated ? -1 : 1;
+	}
+
+	/* Rule 4 does not apply as there are no home addresses. Rule 5 holds
+	 * as the candidates come only from the outgoing interface when that
+	 * is known.
+	 */
+
+	/* Rule 5.5: Prefer addresses in a prefix advertised by the next-hop,
+	 * when the other one is in a prefix advertised by a different
+	 * next-hop.
+	 */
+	if (a->by_nexthop && !b->by_nexthop && b->by_other_router) {
+		return 1;
+	}
+
+	if (b->by_nexthop && !a->by_nexthop && a->by_other_router) {
+		return -1;
+	}
+
+	/* Rule 6: Prefer matching label */
+	if ((a->label == dst->label) != (b->label == dst->label)) {
+		return a->label == dst->label ? 1 : -1;
+	}
+
+	/* Rule 7: Prefer temporary addresses, unless public addresses are
+	 * preferred for the interface or the socket.
+	 */
+	if (a->is_preferred_kind != b->is_preferred_kind) {
+		return a->is_preferred_kind ? 1 : -1;
+	}
+
+	/* Rule 8: Use longest matching prefix */
+	if (a->prefix_len != b->prefix_len) {
+		return a->prefix_len > b->prefix_len ? 1 : -1;
+	}
+
+	return 0;
+}
+
+static bool addr_sel_prefer_temporary(struct net_if *iface, int flags)
+{
+	if ((flags & ZSOCK_IPV6_PREFER_SRC_TMP) != 0) {
+		return true;
+	}
+
+	if ((flags & ZSOCK_IPV6_PREFER_SRC_PUBLIC) != 0) {
+		return false;
+	}
+
+	return IS_ENABLED(CONFIG_NET_IPV6_PE) && !iface->pe_prefer_public;
+}
+
+/* Find the next hop to dst, if dst is not on-link and a router is known for
+ * it. The lookup follows the one done when sending.
+ */
+static void addr_sel_find_nexthop(struct net_if *dst_iface, struct addr_sel_dst *dst)
+{
+	struct net_if_router *router = NULL;
+
+	if (!IS_ENABLED(CONFIG_NET_IPV6_ADDR_SELECTION_NEXTHOP) ||
+	    net_ipv6_is_addr_mcast(dst->addr) || net_if_ipv6_addr_onlink(NULL, dst->addr)) {
+		return;
+	}
+
+	if (IS_ENABLED(CONFIG_NET_IPV6_ROUTE)) {
+		struct net_route_entry *route;
+
+		route = net_route_ipv6_lookup(dst_iface, dst->addr);
+		if (route != NULL) {
+			struct net_in6_addr *nexthop = net_route_ipv6_get_nexthop(route);
+
+			if (nexthop != NULL) {
+				net_ipaddr_copy(&dst->nexthop, nexthop);
+				dst->nexthop_iface = route->iface;
+			}
+
+			return;
+		}
+	}
+
+	if (dst_iface != NULL) {
+		router = net_if_ipv6_router_find_default(dst_iface, dst->addr);
+	}
+
+	if (router == NULL) {
+		router = net_if_ipv6_router_find_default(NULL, dst->addr);
+	}
+
+	if (router != NULL) {
+		net_ipaddr_copy(&dst->nexthop, net_if_router_ipv6(router));
+		dst->nexthop_iface = router->iface;
+	}
+}
+
+/* Update best with the most preferred source address of iface for dst */
+static void addr_sel_best_src(struct net_if *iface, const struct addr_sel_dst *dst,
+			      int flags, bool vpn_subnet_only, struct addr_sel_src *best)
+{
+	struct net_if_ipv6 *ipv6;
+	bool prefer_temporary;
+
+	if (!net_if_is_up(iface)) {
+		return;
+	}
+
+	net_if_lock(iface);
+
+	ipv6 = iface->config.ip.ipv6;
+	if (ipv6 == NULL) {
+		goto out;
+	}
+
+	prefer_temporary = addr_sel_prefer_temporary(iface, flags);
+
+	ARRAY_FOR_EACH(ipv6->unicast, i) {
+		struct net_if_addr *ifaddr = &ipv6->unicast[i];
+		const struct net_in6_addr *addr = &ifaddr->address.in6_addr;
+		struct net_if_ipv6_prefix *prefix;
+		struct addr_sel_src cand;
+		uint8_t max_len = NET_IPV6_DEFAULT_PREFIX_LEN;
+		uint8_t diff;
+
+		if (!is_proper_ipv6_address(ifaddr)) {
+			continue;
+		}
+
+		if (vpn_subnet_only && vpn_addr_outside_subnet(iface, ipv6, addr, dst->addr)) {
+			continue;
+		}
+
+		/* Mesh local address can only be selected for the same subnet */
+		diff = get_diff_ipv6(dst->addr, addr);
+		if (ifaddr->is_mesh_local && MIN(diff, dst->prefix_len) < 64U &&
+		    !net_ipv6_is_addr_mcast_mesh(dst->addr)) {
+			continue;
+		}
+
+		prefix = ipv6_prefix_get(ipv6, addr);
+		if (prefix != NULL) {
+			max_len = prefix->len;
+		}
+
+		cand.ifaddr = ifaddr;
+		cand.scope = net_ipv6_addr_sel_scope(addr);
+		net_ipv6_addr_sel_policy(addr, NULL, &cand.label);
+		cand.prefix_len = MIN(diff, max_len);
+		cand.is_dst = net_ipv6_addr_cmp(addr, dst->addr);
+		cand.is_deprecated = ifaddr->addr_state == NET_ADDR_DEPRECATED;
+		cand.is_preferred_kind = ifaddr->is_temporary == prefer_temporary;
+		net_ipv6_addr_sel_router_prefix_match(iface, addr, dst->nexthop_iface,
+						      &dst->nexthop, &cand.by_nexthop,
+						      &cand.by_other_router);
+
+		/* When the rules do not order them, the later address is
+		 * selected as in the longest match selection.
+		 */
+		if (best->ifaddr == NULL || addr_sel_src_cmp(&cand, best, dst) >= 0) {
+			*best = cand;
+		}
+	}
+
+out:
+	net_if_unlock(iface);
+}
+
+static const struct net_in6_addr *addr_sel_select_src(struct net_if *dst_iface,
+						      const struct net_in6_addr *dst,
+						      uint8_t prefix_len, int flags)
+{
+	struct addr_sel_src best = { 0 };
+	struct addr_sel_dst sel_dst = {
+		.addr = dst,
+		.prefix_len = prefix_len,
+		.scope = net_ipv6_addr_sel_scope(dst),
+	};
+
+	net_ipv6_addr_sel_policy(dst, NULL, &sel_dst.label);
+	addr_sel_find_nexthop(dst_iface, &sel_dst);
+
+	if (dst_iface != NULL) {
+		addr_sel_best_src(dst_iface, &sel_dst, flags,
+				  !IS_ENABLED(CONFIG_NET_IPV6_ROUTE), &best);
+	} else {
+		STRUCT_SECTION_FOREACH(net_if, iface) {
+			addr_sel_best_src(iface, &sel_dst, flags, true, &best);
+		}
+	}
+
+	if (best.ifaddr == NULL) {
+		return NULL;
+	}
+
+	NET_DBG("Selected %s dst %s",
+		net_sprint_ipv6_addr(&best.ifaddr->address.in6_addr),
+		net_sprint_ipv6_addr(dst));
+
+	return &best.ifaddr->address.in6_addr;
+}
+#else
+static inline const struct net_in6_addr *addr_sel_select_src(struct net_if *dst_iface,
+							     const struct net_in6_addr *dst,
+							     uint8_t prefix_len, int flags)
+{
+	ARG_UNUSED(dst_iface);
+	ARG_UNUSED(dst);
+	ARG_UNUSED(prefix_len);
+	ARG_UNUSED(flags);
+
+	return NULL;
+}
+#endif /* CONFIG_NET_IPV6_ADDR_SELECTION */
+
 static struct net_if *net_if_ipv6_select_route_iface(const struct net_in6_addr *dst)
 {
 #if defined(CONFIG_NET_IPV6_ROUTE)
@@ -4274,7 +4569,9 @@ const struct net_in6_addr *net_if_ipv6_select_src_addr_hint(struct net_if *dst_i
 		 * interface, a VPN interface address is no candidate outside
 		 * its own subnet.
 		 */
-		if (dst_iface) {
+		if (IS_ENABLED(CONFIG_NET_IPV6_ADDR_SELECTION)) {
+			src = addr_sel_select_src(dst_iface, dst, prefix_len, flags);
+		} else if (dst_iface) {
 			src = net_if_ipv6_get_best_match(dst_iface, dst, prefix_len, &best_match,
 							 flags, !IS_ENABLED(CONFIG_NET_IPV6_ROUTE));
 		} else {
@@ -4450,6 +4747,10 @@ static void iface_ipv6_stop(struct net_if *iface)
 	}
 
 	net_if_unlock(iface);
+
+	/* The link may come back on another network */
+	net_ipv6_addr_sel_known_local_clear(iface);
+	net_ipv6_addr_sel_router_prefix_clear(iface);
 
 	/* Drop cached neighbor entries: their reachability is no longer valid
 	 * once the link is down, so they are re-resolved when it comes back.
@@ -6675,6 +6976,8 @@ static void remove_ipv6_ifaddr(struct net_if *iface,
 					sizeof(struct net_in6_addr));
 out:
 	net_if_unlock(iface);
+
+	net_ipv6_addr_sel_known_local_sync(iface);
 }
 
 static void remove_ipv4_ifaddr(struct net_if *iface,
