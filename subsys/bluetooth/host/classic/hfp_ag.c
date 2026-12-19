@@ -73,6 +73,30 @@ static struct bt_hfp_ag bt_hfp_ag_pool[CONFIG_BT_MAX_CONN];
 
 static struct bt_hfp_ag_cb *bt_ag;
 
+static const struct bt_hfp_ag_native_call_control_cb *native_cc_cb;
+
+/* Native call control command in processing */
+enum {
+	NATIVE_CC_NONE,
+	NATIVE_CC_ATA,
+	NATIVE_CC_CHUP,
+	NATIVE_CC_ATD,
+	NATIVE_CC_BLDN,
+	NATIVE_CC_CHLD,
+	NATIVE_CC_BTRH,
+	NATIVE_CC_CLCC,
+};
+
+/* The AT command values are passed to the application without conversion */
+BUILD_ASSERT(BT_HFP_AG_CHLD_RELEASE_ALL == BT_HFP_CHLD_RELEASE_ALL);
+BUILD_ASSERT(BT_HFP_AG_CHLD_RELEASE_ACTIVE_ACCEPT_OTHER == BT_HFP_CHLD_RELEASE_ACTIVE_ACCEPT_OTHER);
+BUILD_ASSERT(BT_HFP_AG_CHLD_HOLD_ACTIVE_ACCEPT_OTHER == BT_HFP_CALL_HOLD_ACTIVE_ACCEPT_OTHER);
+BUILD_ASSERT(BT_HFP_AG_CHLD_ADD_HELD_CALL == BT_HFP_CALL_ACTIVE_HELD);
+BUILD_ASSERT(BT_HFP_AG_CHLD_EXPLICIT_CALL_TRANSFER == BT_HFP_CALL_QUITE);
+BUILD_ASSERT(BT_HFP_AG_BTRH_ON_HOLD == BT_HFP_BTRH_ON_HOLD);
+BUILD_ASSERT(BT_HFP_AG_BTRH_ACCEPTED == BT_HFP_BTRH_ACCEPTED);
+BUILD_ASSERT(BT_HFP_AG_BTRH_REJECTED == BT_HFP_BTRH_REJECTED);
+
 #define AG_SUPT_FEAT(ag, _feature) ((ag->ag_features & (_feature)) != 0)
 #define HF_SUPT_FEAT(ag, _feature) ((ag->hf_features & (_feature)) != 0)
 #define BOTH_SUPT_FEAT(ag, _hf_feature, _ag_feature) \
@@ -770,10 +794,11 @@ static void bt_hfp_ag_set_call_state(struct bt_hfp_ag_call *call, bt_hfp_call_st
 	}
 }
 
-static void hfp_ag_close_sco(struct bt_hfp_ag *ag)
+static int hfp_ag_close_sco(struct bt_hfp_ag *ag)
 {
 	struct bt_conn *sco;
 	int call_count;
+	int err;
 
 	LOG_DBG("");
 
@@ -782,20 +807,30 @@ static void hfp_ag_close_sco(struct bt_hfp_ag *ag)
 	if (call_count > 0) {
 		LOG_INF("Do not close sco because not all calls are released");
 		hfp_ag_unlock(ag);
-		return;
+		return -EBUSY;
 	}
 
-	sco = atomic_ptr_set(&ag->sco_conn, NULL);
-	if (sco != NULL) {
-		bt_conn_unref(sco);
-		sco = ag->sco_chan.sco;
+	/* No HCI command cancels an SCO setup, keep sco_conn to disconnect it later */
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL) &&
+	    (ag->sco_chan.state == BT_SCO_STATE_CONNECTING)) {
+		LOG_INF("Do not close sco because it is connecting");
+		hfp_ag_unlock(ag);
+		return -EBUSY;
 	}
+
+	/* Hold the reference across bt_conn_disconnect(), the SCO may be released concurrently */
+	sco = atomic_ptr_set(&ag->sco_conn, NULL);
 	hfp_ag_unlock(ag);
 
-	if (sco != NULL) {
-		LOG_DBG("Disconnect sco %p", sco);
-		bt_conn_disconnect(sco, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+	if (sco == NULL) {
+		return -ENOTCONN;
 	}
+
+	LOG_DBG("Disconnect sco %p", sco);
+	err = bt_conn_disconnect(sco, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+	bt_conn_unref(sco);
+
+	return err;
 }
 
 static void ag_reject_call(struct bt_hfp_ag_call *call)
@@ -982,7 +1017,11 @@ static int get_number(struct net_buf *buf, uint32_t *number)
 	skip_space(buf);
 	while (buf->len > 0) {
 		if ((buf->data[0] >= '0') && (buf->data[0] <= '9')) {
-			*number = *number * 10 + buf->data[0] - '0';
+			if (*number >
+			    (UINT32_MAX - (uint32_t)(buf->data[0] - '0')) / 10U) {
+				return -ERANGE;
+			}
+			*number = *number * 10U + (uint32_t)(buf->data[0] - '0');
 			(void)net_buf_pull(buf, 1);
 			err = 0;
 		} else {
@@ -1024,6 +1063,78 @@ static bool is_char(struct net_buf *buf, uint8_t c)
 
 	return found;
 }
+
+#if defined(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)
+static void native_cc_begin(struct bt_hfp_ag *ag, uint8_t cmd)
+{
+	ag->native_cc_cmd = cmd;
+	/* Set before the callback runs, so that a completion from the callback
+	 * or from another thread finds the command pending.
+	 */
+	atomic_set_bit(ag->flags, BT_HFP_AG_NATIVE_CC_PENDING);
+	bt_work_reschedule(&ag->native_cc_work,
+			   K_MSEC(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL_TIMEOUT));
+}
+
+static int native_cc_end(struct bt_hfp_ag *ag, int err)
+{
+	if (err == -EINPROGRESS) {
+		return err;
+	}
+
+	if (!atomic_test_and_clear_bit(ag->flags, BT_HFP_AG_NATIVE_CC_PENDING)) {
+		/* complete() from the callback or the timeout already sent it */
+		LOG_DBG("Final result already sent, callback result %d ignored", err);
+		return -EINPROGRESS;
+	}
+
+	k_work_cancel_delayable(&ag->native_cc_work);
+	ag->native_cc_cmd = NATIVE_CC_NONE;
+
+	if (err != 0) {
+		LOG_DBG("Command rejected by the application (%d)", err);
+	}
+
+	return err;
+}
+
+static void native_cc_reset(struct bt_hfp_ag *ag)
+{
+	k_work_cancel_delayable(&ag->native_cc_work);
+	atomic_clear_bit(ag->flags, BT_HFP_AG_NATIVE_CC_PENDING);
+	ag->native_cc_cmd = NATIVE_CC_NONE;
+}
+
+static bool native_cc_in_progress(const struct bt_hfp_ag *ag)
+{
+	return ag->native_cc_cmd != NATIVE_CC_NONE;
+}
+#else
+static inline void native_cc_begin(struct bt_hfp_ag *ag, uint8_t cmd)
+{
+	ARG_UNUSED(ag);
+	ARG_UNUSED(cmd);
+}
+
+static inline int native_cc_end(struct bt_hfp_ag *ag, int err)
+{
+	ARG_UNUSED(ag);
+
+	return err;
+}
+
+static inline void native_cc_reset(struct bt_hfp_ag *ag)
+{
+	ARG_UNUSED(ag);
+}
+
+static inline bool native_cc_in_progress(const struct bt_hfp_ag *ag)
+{
+	ARG_UNUSED(ag);
+
+	return false;
+}
+#endif /* CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL */
 
 static int bt_hfp_ag_brsf_handler(struct bt_hfp_ag *ag, struct net_buf *buf)
 {
@@ -1167,14 +1278,60 @@ static int bt_hfp_ag_get_ongoing_calls(struct bt_hfp_ag *ag)
 	return err;
 }
 
-static int bt_hfp_ag_notify_cind_value(struct bt_hfp_ag *ag)
+static void hfp_ag_ongoing_call_ind_values(struct bt_hfp_ag *ag, uint8_t *call_value,
+					   uint8_t *call_setup_value, uint8_t *call_held_value)
 {
 	struct bt_hfp_ag_ongoing_call *call;
-	uint8_t call_value = 0;
-	uint8_t call_setup_value = 0;
-	uint8_t call_held_value = 0;
 	uint8_t call_active_count = 0;
 	uint8_t call_held_count = 0;
+
+	*call_value = 0;
+	*call_setup_value = 0;
+
+	for (size_t index = 0; index < ag->ongoing_call_count; index++) {
+		call = &ag->ongoing_calls[index];
+
+		switch (call->status) {
+		case BT_HFP_AG_CALL_STATUS_ACTIVE:
+			*call_value = 1;
+			call_active_count++;
+			break;
+		case BT_HFP_AG_CALL_STATUS_HELD:
+			*call_value = 1;
+			call_held_count++;
+			break;
+		case BT_HFP_AG_CALL_STATUS_DIALING:
+			*call_setup_value = BT_HFP_CALL_SETUP_OUTGOING;
+			break;
+		case BT_HFP_AG_CALL_STATUS_ALERTING:
+			*call_setup_value = BT_HFP_CALL_SETUP_REMOTE_ALERTING;
+			break;
+		case BT_HFP_AG_CALL_STATUS_INCOMING:
+			*call_setup_value = BT_HFP_CALL_SETUP_INCOMING;
+			break;
+		case BT_HFP_AG_CALL_STATUS_WAITING:
+			*call_setup_value = BT_HFP_CALL_SETUP_INCOMING;
+			break;
+		case BT_HFP_AG_CALL_STATUS_INCOMING_HELD:
+			*call_value = 1;
+			break;
+		}
+	}
+
+	if ((call_active_count != 0) && (call_held_count != 0)) {
+		*call_held_value = BT_HFP_CALL_HELD_ACTIVE_HELD;
+	} else if (call_held_count != 0) {
+		*call_held_value = BT_HFP_CALL_HELD_HELD;
+	} else {
+		*call_held_value = BT_HFP_CALL_HELD_NONE;
+	}
+}
+
+static int bt_hfp_ag_notify_cind_value(struct bt_hfp_ag *ag)
+{
+	uint8_t call_value;
+	uint8_t call_setup_value;
+	uint8_t call_held_value;
 
 	if (ag->ongoing_call_count == 0) {
 		return hfp_ag_send_data(ag, NULL, NULL, "\r\n+CIND:%u,%u,%u,%u,%u,%u,%u\r\n",
@@ -1187,43 +1344,7 @@ static int bt_hfp_ag_notify_cind_value(struct bt_hfp_ag *ag)
 					ag->indicator_value[BT_HFP_AG_BATTERY_IND]);
 	}
 
-	for (size_t index = 0; index < ag->ongoing_call_count; index++) {
-		call = &ag->ongoing_calls[index];
-
-		switch (call->status) {
-		case BT_HFP_AG_CALL_STATUS_ACTIVE:
-			call_value = 1;
-			call_active_count++;
-			break;
-		case BT_HFP_AG_CALL_STATUS_HELD:
-			call_value = 1;
-			call_held_count++;
-			break;
-		case BT_HFP_AG_CALL_STATUS_DIALING:
-			call_setup_value = BT_HFP_CALL_SETUP_OUTGOING;
-			break;
-		case BT_HFP_AG_CALL_STATUS_ALERTING:
-			call_setup_value = BT_HFP_CALL_SETUP_REMOTE_ALERTING;
-			break;
-		case BT_HFP_AG_CALL_STATUS_INCOMING:
-			call_setup_value = BT_HFP_CALL_SETUP_INCOMING;
-			break;
-		case BT_HFP_AG_CALL_STATUS_WAITING:
-			call_setup_value = BT_HFP_CALL_SETUP_INCOMING;
-			break;
-		case BT_HFP_AG_CALL_STATUS_INCOMING_HELD:
-			call_value = 1;
-			break;
-		}
-	}
-
-	if ((call_active_count != 0) && (call_held_count != 0)) {
-		call_held_value = BT_HFP_CALL_HELD_ACTIVE_HELD;
-	} else if (call_held_count != 0) {
-		call_held_value = BT_HFP_CALL_HELD_HELD;
-	} else {
-		call_held_value = BT_HFP_CALL_HELD_NONE;
-	}
+	hfp_ag_ongoing_call_ind_values(ag, &call_value, &call_setup_value, &call_held_value);
 
 	return hfp_ag_send_data(ag, NULL, NULL, "\r\n+CIND:%u,%u,%u,%u,%u,%u,%u\r\n",
 				ag->indicator_value[BT_HFP_AG_SERVICE_IND],
@@ -1680,6 +1801,23 @@ static void bt_hfp_ag_notify_ongoing_calls(struct bt_hfp_ag *ag)
 	bool sco_created = false;
 	uint8_t call_setup_value = BT_HFP_CALL_SETUP_NONE;
 
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		uint8_t call_value;
+		uint8_t call_held_value;
+
+		/* The application owns the calls, only keep the indicators as
+		 * the baseline of its later updates.
+		 */
+		hfp_ag_ongoing_call_ind_values(ag, &call_value, &call_setup_value,
+					       &call_held_value);
+		hfp_ag_lock(ag);
+		ag->indicator_value[BT_HFP_AG_CALL_IND] = call_value;
+		ag->indicator_value[BT_HFP_AG_CALL_SETUP_IND] = call_setup_value;
+		ag->indicator_value[BT_HFP_AG_CALL_HELD_IND] = call_held_value;
+		hfp_ag_unlock(ag);
+		return;
+	}
+
 	for (size_t index = 0; index < ag->ongoing_call_count; index++) {
 		ongoing_call = &ag->ongoing_calls[index];
 
@@ -1770,11 +1908,18 @@ static void bt_hfp_ag_slc_connected(struct bt_hfp_ag *ag, void *user_data)
 {
 	ARG_UNUSED(user_data);
 
+	/* Set the baseline call indicators before the connected callback updates them */
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		bt_hfp_ag_notify_ongoing_calls(ag);
+	}
+
 	bt_hfp_ag_set_state(ag, BT_HFP_CONNECTED);
 
 	bt_hfp_ag_set_in_band_ring(ag);
 
-	bt_hfp_ag_notify_ongoing_calls(ag);
+	if (!IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		bt_hfp_ag_notify_ongoing_calls(ag);
+	}
 }
 
 static int bt_hfp_ag_cmer_handler(struct bt_hfp_ag *ag, struct net_buf *buf)
@@ -2215,6 +2360,32 @@ static int bt_hfp_ag_chld_handler(struct bt_hfp_ag *ag, struct net_buf *buf)
 		return -ENOTSUP;
 	}
 
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		if (value <= BT_HFP_CALL_QUITE) {
+			if ((native_cc_cb == NULL) || (native_cc_cb->call_control == NULL)) {
+				return -ENOTSUP;
+			}
+			native_cc_begin(ag, NATIVE_CC_CHLD);
+			return native_cc_end(
+				ag, native_cc_cb->call_control(ag, (enum bt_hfp_ag_chld)value));
+		}
+
+		if (IS_ENABLED(CONFIG_BT_HFP_AG_ECC) && (value < 100) &&
+		    ((value / 10 == BT_HFP_CHLD_RELEASE_ACTIVE_ACCEPT_OTHER) ||
+		     (value / 10 == BT_HFP_CALL_HOLD_ACTIVE_ACCEPT_OTHER)) &&
+		    (value % 10 != 0)) {
+			if ((native_cc_cb == NULL) || (native_cc_cb->call_control_index == NULL)) {
+				return -ENOEXEC;
+			}
+			native_cc_begin(ag, NATIVE_CC_CHLD);
+			return native_cc_end(ag, native_cc_cb->call_control_index(
+							 ag, (enum bt_hfp_ag_chld)(value / 10),
+							 (uint8_t)(value % 10)));
+		}
+
+		return -ENOTSUP;
+	}
+
 	switch (value) {
 	case BT_HFP_CHLD_RELEASE_ALL:
 		return chld_release_all(ag);
@@ -2417,6 +2588,14 @@ static int bt_hfp_ag_chup_handler(struct bt_hfp_ag *ag, struct net_buf *buf)
 		return -ENOTSUP;
 	}
 
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		if ((native_cc_cb == NULL) || (native_cc_cb->hangup == NULL)) {
+			return -ENOTSUP;
+		}
+		native_cc_begin(ag, NATIVE_CC_CHUP);
+		return native_cc_end(ag, native_cc_cb->hangup(ag));
+	}
+
 	call_count = get_none_released_calls(ag);
 
 	if (call_count == 1) {
@@ -2523,6 +2702,14 @@ static int bt_hfp_ag_clcc_handler(struct bt_hfp_ag *ag, struct net_buf *buf)
 
 	if (!is_char(buf, '\r')) {
 		return -ENOTSUP;
+	}
+
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		if ((native_cc_cb == NULL) || (native_cc_cb->clcc == NULL)) {
+			return 0;
+		}
+		native_cc_begin(ag, NATIVE_CC_CLCC);
+		return native_cc_end(ag, native_cc_cb->clcc(ag));
 	}
 
 	active_calls = get_active_calls(ag);
@@ -2653,6 +2840,14 @@ static int bt_hfp_ag_ata_handler(struct bt_hfp_ag *ag, struct net_buf *buf)
 
 	if (!is_char(buf, '\r')) {
 		return -ENOTSUP;
+	}
+
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		if ((native_cc_cb == NULL) || (native_cc_cb->answer == NULL)) {
+			return -ENOTSUP;
+		}
+		native_cc_begin(ag, NATIVE_CC_ATA);
+		return native_cc_end(ag, native_cc_cb->answer(ag));
 	}
 
 	hfp_ag_lock(ag);
@@ -3028,6 +3223,26 @@ static int bt_hfp_ag_atd_handler(struct bt_hfp_ag *ag, struct net_buf *buf)
 		return -ENAMETOOLONG;
 	}
 
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		if (native_cc_cb == NULL) {
+			return -ENOTSUP;
+		}
+
+		if (is_memory_dial) {
+			if (native_cc_cb->memory_dial == NULL) {
+				return -ENOTSUP;
+			}
+			native_cc_begin(ag, NATIVE_CC_ATD);
+			return native_cc_end(ag, native_cc_cb->memory_dial(ag, (const char *)data));
+		}
+
+		if (native_cc_cb->number_call == NULL) {
+			return -ENOTSUP;
+		}
+		native_cc_begin(ag, NATIVE_CC_ATD);
+		return native_cc_end(ag, native_cc_cb->number_call(ag, (const char *)data));
+	}
+
 	if (is_memory_dial) {
 		if ((bt_ag != NULL) && (bt_ag->memory_dial != NULL)) {
 			err = bt_ag->memory_dial(ag, data, &number);
@@ -3059,6 +3274,14 @@ static int bt_hfp_ag_bldn_handler(struct bt_hfp_ag *ag, struct net_buf *buf)
 
 	if (!is_char(buf, '\r')) {
 		return -ENOTSUP;
+	}
+
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		if ((native_cc_cb == NULL) || (native_cc_cb->redial == NULL)) {
+			return -ENOTSUP;
+		}
+		native_cc_begin(ag, NATIVE_CC_BLDN);
+		return native_cc_end(ag, native_cc_cb->redial(ag));
 	}
 
 	if ((bt_ag == NULL) || (bt_ag->redial == NULL)) {
@@ -3265,6 +3488,14 @@ static int bt_hfp_ag_btrh_handler(struct bt_hfp_ag *ag, struct net_buf *buf)
 	struct bt_hfp_ag_call *call;
 
 	if (is_char(buf, '?')) {
+		if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+			if ((native_cc_cb == NULL) || (native_cc_cb->btrh_query == NULL)) {
+				return 0;
+			}
+			native_cc_begin(ag, NATIVE_CC_BTRH);
+			return native_cc_end(ag, native_cc_cb->btrh_query(ag));
+		}
+
 		call = get_call_with_flag(ag, BT_HFP_AG_CALL_INCOMING_HELD);
 		if (call && (call->call_state == BT_HFP_CALL_ACTIVE)) {
 			err = hfp_ag_send_data(ag, NULL, NULL, "\r\n+BTRH:%d\r\n",
@@ -3288,6 +3519,15 @@ static int bt_hfp_ag_btrh_handler(struct bt_hfp_ag *ag, struct net_buf *buf)
 
 	if (!is_char(buf, '\r')) {
 		return -ENOTSUP;
+	}
+
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		if ((action > BT_HFP_BTRH_REJECTED) || (native_cc_cb == NULL) ||
+		    (native_cc_cb->btrh == NULL)) {
+			return -ENOTSUP;
+		}
+		native_cc_begin(ag, NATIVE_CC_BTRH);
+		return native_cc_end(ag, native_cc_cb->btrh(ag, (enum bt_hfp_ag_btrh)action));
 	}
 
 	if (action == BT_HFP_BTRH_ON_HOLD) {
@@ -3535,7 +3775,20 @@ static int bt_hfp_ag_vts_handler(struct bt_hfp_ag *ag, struct net_buf *buf)
 		return -EINVAL;
 	}
 
-	if (!get_active_calls(ag)) {
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		bool active;
+
+		/* The application owns the calls, use the indicators it set */
+		hfp_ag_lock(ag);
+		active = (ag->indicator_value[BT_HFP_AG_CALL_IND] == 1) &&
+			 (ag->indicator_value[BT_HFP_AG_CALL_HELD_IND] != BT_HFP_CALL_HELD_HELD);
+		hfp_ag_unlock(ag);
+
+		if (!active) {
+			LOG_ERR("Not valid ongoing call");
+			return -ENOTSUP;
+		}
+	} else if (!get_active_calls(ag)) {
 		LOG_ERR("Not valid ongoing call");
 		return -ENOTSUP;
 	}
@@ -3667,6 +3920,7 @@ static void hfp_ag_disconnected(struct bt_rfcomm_dlc *dlc)
 
 	k_work_cancel_delayable(&ag->tx_work);
 	k_work_cancel_delayable(&ag->ongoing_call_work);
+	native_cc_reset(ag);
 	k_work_cancel(&ag->slc_work);
 
 	tx = ag_get_tx(ag, &ag->tx_pending);
@@ -3761,6 +4015,19 @@ static int hfp_ag_recv(struct bt_rfcomm_dlc *dlc, struct net_buf *buf)
 	int err = -ENOEXEC;
 
 	LOG_HEXDUMP_DBG(data, len, "Received:");
+
+	if (native_cc_in_progress(ag)) {
+		/* The HF has not waited for the final result of the pending
+		 * command. Reject the new one but leave the AT processing state
+		 * to the pending command, whose completion releases it.
+		 */
+		LOG_WRN("AT command received while a command is pending");
+		err = hfp_ag_at_cmd_ack(ag, -EBUSY);
+		if (err != 0) {
+			LOG_ERR("HFP AG send response err :(%d)", err);
+		}
+		return 0;
+	}
 
 	hfp_ag_preprocess_at_cmd(ag);
 
@@ -4029,6 +4296,53 @@ static void bt_ag_ongoing_call_work(struct k_work *work)
 	bt_ag_send_ok_code(ag);
 }
 
+#if defined(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)
+static void native_cc_timeout_work(struct k_work *work)
+{
+	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
+	struct bt_hfp_ag *ag = CONTAINER_OF(dwork, struct bt_hfp_ag, native_cc_work);
+	int err;
+
+	if (!atomic_test_and_clear_bit(ag->flags, BT_HFP_AG_NATIVE_CC_PENDING)) {
+		return;
+	}
+
+	LOG_WRN("Command %u is not completed in time", ag->native_cc_cmd);
+
+	err = hfp_ag_at_cmd_ack(ag, -ETIMEDOUT);
+	ag->native_cc_cmd = NATIVE_CC_NONE;
+	hfp_ag_postprocess_at_cmd(ag);
+
+	if (err != 0) {
+		LOG_ERR("HFP AG send response err :(%d)", err);
+	}
+}
+
+int bt_hfp_ag_native_call_control_complete(struct bt_hfp_ag *ag, int err)
+{
+	int ret;
+
+	if ((ag == NULL) || (err > 0) || (err == -EINPROGRESS)) {
+		LOG_ERR("Invalid parameters");
+		return -EINVAL;
+	}
+
+	if (!atomic_test_and_clear_bit(ag->flags, BT_HFP_AG_NATIVE_CC_PENDING)) {
+		LOG_DBG("No pending command");
+		return -ESRCH;
+	}
+
+	k_work_cancel_delayable(&ag->native_cc_work);
+
+	ret = hfp_ag_at_cmd_ack(ag, err);
+	/* Keep the command marked in progress until its final result is queued. */
+	ag->native_cc_cmd = NATIVE_CC_NONE;
+	hfp_ag_postprocess_at_cmd(ag);
+
+	return ret;
+}
+#endif /* CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL */
+
 static void bt_ag_slc_work(struct k_work *work)
 {
 	struct bt_hfp_ag *ag = CONTAINER_OF(work, struct bt_hfp_ag, slc_work);
@@ -4257,6 +4571,11 @@ static struct bt_hfp_ag *hfp_ag_create(struct bt_conn *conn)
 	k_work_init_delayable(&ag->tx_work, bt_ag_tx_work);
 	/* Init delay work */
 	k_work_init_delayable(&ag->ongoing_call_work, bt_ag_ongoing_call_work);
+
+#if defined(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)
+	k_work_init_delayable(&ag->native_cc_work, native_cc_timeout_work);
+	ag->native_cc_cmd = NATIVE_CC_NONE;
+#endif /* CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL */
 
 	return ag;
 }
@@ -4498,6 +4817,10 @@ int bt_hfp_ag_remote_incoming(struct bt_hfp_ag *ag, const char *number)
 
 	LOG_DBG("");
 
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		return -ENOTSUP;
+	}
+
 	if (ag == NULL) {
 		return -EINVAL;
 	}
@@ -4582,6 +4905,10 @@ int bt_hfp_ag_hold_incoming(struct bt_hfp_ag_call *call)
 
 	LOG_DBG("");
 
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		return -ENOTSUP;
+	}
+
 	if (call == NULL) {
 		return -EINVAL;
 	}
@@ -4625,6 +4952,10 @@ int bt_hfp_ag_reject(struct bt_hfp_ag_call *call)
 	bt_hfp_call_state_t call_state;
 
 	LOG_DBG("");
+
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		return -ENOTSUP;
+	}
 
 	if (call == NULL) {
 		return -EINVAL;
@@ -4704,6 +5035,10 @@ int bt_hfp_ag_accept(struct bt_hfp_ag_call *call)
 
 	LOG_DBG("");
 
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		return -ENOTSUP;
+	}
+
 	if (call == NULL) {
 		return -EINVAL;
 	}
@@ -4771,6 +5106,10 @@ int bt_hfp_ag_terminate(struct bt_hfp_ag_call *call)
 
 	LOG_DBG("");
 
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		return -ENOTSUP;
+	}
+
 	if (call == NULL) {
 		return -EINVAL;
 	}
@@ -4817,6 +5156,10 @@ int bt_hfp_ag_retrieve(struct bt_hfp_ag_call *call)
 
 	LOG_DBG("");
 
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		return -ENOTSUP;
+	}
+
 	if (call == NULL) {
 		return -EINVAL;
 	}
@@ -4857,6 +5200,10 @@ int bt_hfp_ag_hold(struct bt_hfp_ag_call *call)
 	bt_hfp_call_state_t call_state;
 
 	LOG_DBG("");
+
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		return -ENOTSUP;
+	}
 
 	if (call == NULL) {
 		return -EINVAL;
@@ -4901,6 +5248,10 @@ int bt_hfp_ag_outgoing(struct bt_hfp_ag *ag, const char *number)
 {
 	LOG_DBG("");
 
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		return -ENOTSUP;
+	}
+
 	if (ag == NULL) {
 		return -EINVAL;
 	}
@@ -4934,6 +5285,10 @@ int bt_hfp_ag_remote_ringing(struct bt_hfp_ag_call *call)
 	struct bt_hfp_ag *ag;
 
 	LOG_DBG("");
+
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		return -ENOTSUP;
+	}
 
 	if (call == NULL) {
 		return -EINVAL;
@@ -4970,6 +5325,10 @@ int bt_hfp_ag_remote_reject(struct bt_hfp_ag_call *call)
 	struct bt_hfp_ag *ag;
 
 	LOG_DBG("");
+
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		return -ENOTSUP;
+	}
 
 	if (call == NULL) {
 		return -EINVAL;
@@ -5010,6 +5369,10 @@ int bt_hfp_ag_remote_accept(struct bt_hfp_ag_call *call)
 	struct bt_hfp_ag *ag;
 
 	LOG_DBG("");
+
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		return -ENOTSUP;
+	}
 
 	if (call == NULL) {
 		return -EINVAL;
@@ -5059,6 +5422,10 @@ int bt_hfp_ag_remote_terminate(struct bt_hfp_ag_call *call)
 
 	LOG_DBG("");
 
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		return -ENOTSUP;
+	}
+
 	if (call == NULL) {
 		return -EINVAL;
 	}
@@ -5088,6 +5455,10 @@ int bt_hfp_ag_remote_terminate(struct bt_hfp_ag_call *call)
 
 int bt_hfp_ag_explicit_call_transfer(struct bt_hfp_ag *ag)
 {
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		return -ENOTSUP;
+	}
+
 #if defined(CONFIG_BT_HFP_AG_3WAY_CALL)
 	if (ag == NULL) {
 		return -EINVAL;
@@ -5733,3 +6104,188 @@ failed:
 	bt_ag_send_ok_code(ag);
 	return err;
 }
+
+#if defined(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)
+int bt_hfp_ag_native_call_control_register(const struct bt_hfp_ag_native_call_control_cb *cb)
+{
+	if (cb == NULL) {
+		return -EINVAL;
+	}
+
+	if (native_cc_cb != NULL) {
+		return -EALREADY;
+	}
+
+	native_cc_cb = cb;
+
+	return 0;
+}
+
+static int native_cc_check_connected(struct bt_hfp_ag *ag)
+{
+	int err = 0;
+
+	hfp_ag_lock(ag);
+	if (ag->state != BT_HFP_CONNECTED) {
+		LOG_ERR("AG %p is not connected", ag);
+		err = -ENOTCONN;
+	}
+	hfp_ag_unlock(ag);
+
+	return err;
+}
+
+int bt_hfp_ag_native_call_control_clcc(struct bt_hfp_ag *ag, uint8_t index,
+				       enum bt_hfp_ag_call_dir dir,
+				       enum bt_hfp_ag_call_status status, bool mpty,
+				       const char *number, uint8_t type)
+{
+	bool with_number;
+	int err;
+
+	if ((ag == NULL) || (index == 0) || (dir > BT_HFP_AG_CALL_DIR_INCOMING) ||
+	    (status > BT_HFP_AG_CALL_STATUS_INCOMING_HELD)) {
+		LOG_ERR("Invalid parameters");
+		return -EINVAL;
+	}
+
+	with_number = (number != NULL) && (number[0] != '\0');
+	if (with_number && (strlen(number) > CONFIG_BT_HFP_AG_PHONE_NUMBER_MAX_LEN)) {
+		/* A truncated number would be dialed by the HF as is */
+		LOG_WRN("Number of call %u is too long, omitted", index);
+		with_number = false;
+	}
+
+	err = native_cc_check_connected(ag);
+	if (err != 0) {
+		return err;
+	}
+
+	if (!atomic_test_bit(ag->flags, BT_HFP_AG_NATIVE_CC_PENDING) ||
+	    (ag->native_cc_cmd != NATIVE_CC_CLCC)) {
+		LOG_ERR("AT+CLCC is not in processing");
+		return -ESRCH;
+	}
+
+	if (with_number) {
+		return hfp_ag_send_data(ag, NULL, NULL, "\r\n+CLCC:%u,%u,%u,0,%u,\"%s\",%u\r\n",
+					index, dir, status, mpty ? 1 : 0, number, type);
+	}
+
+	return hfp_ag_send_data(ag, NULL, NULL, "\r\n+CLCC:%u,%u,%u,0,%u\r\n", index, dir, status,
+				mpty ? 1 : 0);
+}
+
+int bt_hfp_ag_native_call_control_set_indicator(struct bt_hfp_ag *ag,
+						enum bt_hfp_ag_indicator index, uint8_t value)
+{
+	int err;
+
+	if (ag == NULL) {
+		LOG_ERR("Invalid parameters");
+		return -EINVAL;
+	}
+
+	switch (index) {
+	case BT_HFP_AG_CALL_IND:
+	case BT_HFP_AG_CALL_SETUP_IND:
+	case BT_HFP_AG_CALL_HELD_IND:
+		if ((ag_ind[(uint8_t)index].min > value) || (ag_ind[(uint8_t)index].max < value)) {
+			LOG_ERR("Invalid value %u of indicator %d", value, index);
+			return -EINVAL;
+		}
+		break;
+	default:
+		LOG_ERR("Invalid indicator %d", index);
+		return -EINVAL;
+	}
+
+	err = native_cc_check_connected(ag);
+	if (err != 0) {
+		return err;
+	}
+
+	/* Always sent, the HF expects a repeated call held indicator after the
+	 * calls are swapped.
+	 */
+	return hfp_ag_force_update_indicator(ag, index, value, NULL, NULL);
+}
+
+int bt_hfp_ag_native_call_control_ring(struct bt_hfp_ag *ag, const char *number, uint8_t type)
+{
+	int err;
+
+	if ((ag == NULL) ||
+	    ((number != NULL) && (strlen(number) > CONFIG_BT_HFP_AG_PHONE_NUMBER_MAX_LEN))) {
+		LOG_ERR("Invalid parameters");
+		return -EINVAL;
+	}
+
+	err = native_cc_check_connected(ag);
+	if (err != 0) {
+		return err;
+	}
+
+	err = hfp_ag_send_data(ag, NULL, NULL, "\r\nRING\r\n");
+	if (err != 0) {
+		return err;
+	}
+
+	if (atomic_test_bit(ag->flags, BT_HFP_AG_CLIP_ENABLE) && (number != NULL) &&
+	    (number[0] != '\0')) {
+		err = hfp_ag_send_data(ag, NULL, NULL, "\r\n+CLIP:\"%s\",%u\r\n", number, type);
+	}
+
+	return err;
+}
+
+int bt_hfp_ag_native_call_control_ccwa(struct bt_hfp_ag *ag, const char *number, uint8_t type)
+{
+	int err;
+
+	if ((ag == NULL) || (number == NULL) || (number[0] == '\0') ||
+	    (strlen(number) > CONFIG_BT_HFP_AG_PHONE_NUMBER_MAX_LEN)) {
+		LOG_ERR("Invalid parameters");
+		return -EINVAL;
+	}
+
+	err = native_cc_check_connected(ag);
+	if (err != 0) {
+		return err;
+	}
+
+	if (!atomic_test_bit(ag->flags, BT_HFP_AG_CCWA_ENABLE)) {
+		LOG_DBG("Call waiting notification is disabled");
+		return -EAGAIN;
+	}
+
+	return hfp_ag_send_data(ag, NULL, NULL, "\r\n+CCWA:\"%s\",%u\r\n", number, type);
+}
+
+int bt_hfp_ag_native_call_control_btrh(struct bt_hfp_ag *ag, enum bt_hfp_ag_btrh state)
+{
+	int err;
+
+	if ((ag == NULL) || (state > BT_HFP_AG_BTRH_REJECTED)) {
+		LOG_ERR("Invalid parameters");
+		return -EINVAL;
+	}
+
+	err = native_cc_check_connected(ag);
+	if (err != 0) {
+		return err;
+	}
+
+	return hfp_ag_send_data(ag, NULL, NULL, "\r\n+BTRH:%u\r\n", state);
+}
+
+int bt_hfp_ag_native_call_control_audio_disconnect(struct bt_hfp_ag *ag)
+{
+	if (ag == NULL) {
+		LOG_ERR("Invalid parameters");
+		return -EINVAL;
+	}
+
+	return hfp_ag_close_sco(ag);
+}
+#endif /* CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL */

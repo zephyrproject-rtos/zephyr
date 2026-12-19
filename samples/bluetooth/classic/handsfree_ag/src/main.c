@@ -25,6 +25,7 @@
 
 #include "pcm.h"
 #include "codec.h"
+#include "native/native_cc.h"
 
 static struct bt_conn *default_conn;
 static struct bt_hfp_ag *hfp_ag;
@@ -60,6 +61,10 @@ static void ag_connected(struct bt_conn *conn, struct bt_hfp_ag *ag)
 static void ag_disconnected(struct bt_hfp_ag *ag)
 {
 	printk("HFP AG disconnected!\n");
+
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		native_cc_reset();
+	}
 }
 
 static void pcm_rx_cb(const uint8_t *data, uint32_t len)
@@ -98,6 +103,10 @@ static void ag_sco_connected(struct bt_hfp_ag *ag, struct bt_conn *sco_conn)
 	printk("AG SCO connected\n");
 	active_sco_conn = bt_conn_ref(sco_conn);
 
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		native_cc_sco_connected(ag);
+	}
+
 	err = bt_conn_get_info(sco_conn, &info);
 	if (err != 0) {
 		printk("Failed to get sco conn %p info\n", sco_conn);
@@ -134,6 +143,10 @@ static void ag_sco_connected(struct bt_hfp_ag *ag, struct bt_conn *sco_conn)
 static void ag_sco_disconnected(struct bt_conn *sco_conn, uint8_t reason)
 {
 	int err;
+
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		native_cc_sco_disconnected();
+	}
 
 	if (active_sco_conn != sco_conn) {
 		return;
@@ -400,6 +413,11 @@ static void discover_work_handler(struct k_work *work)
 
 static void call_connect_work_handler(struct k_work *work)
 {
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		native_cc_start_call(hfp_ag);
+		return;
+	}
+
 #if CONFIG_BT_HFP_AG_CALL_OUTGOING
 	int err;
 
@@ -483,6 +501,10 @@ static void bt_ready(int err)
 	bt_br_discovery_cb_register(&discovery_cb);
 
 	bt_hfp_ag_register(&ag_cb);
+
+	if (IS_ENABLED(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)) {
+		native_cc_init();
+	}
 
 	k_work_init(&discover_work, discover_work_handler);
 

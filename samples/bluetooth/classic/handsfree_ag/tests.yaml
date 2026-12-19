@@ -32,3 +32,24 @@ tests:
       - CONFIG_BUILD_ONLY_NO_BLOBS=y
       - SHIELD=nxp_m2_2el_wifi_bt
     build_only: true
+  sample.bluetooth.classic.handsfree.ag.native_call_control:
+    build_only: true
+    platform_allow:
+      - qemu_cortex_m3
+      - qemu_x86
+    tags: bluetooth
+    integration_platforms:
+      - qemu_cortex_m3
+    extra_configs:
+      - CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL=y
+  sample.bluetooth.classic.handsfree.ag.native_call_control.outgoing:
+    build_only: true
+    platform_allow:
+      - qemu_cortex_m3
+      - qemu_x86
+    tags: bluetooth
+    integration_platforms:
+      - qemu_cortex_m3
+    extra_configs:
+      - CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL=y
+      - CONFIG_BT_HFP_AG_CALL_OUTGOING=y
