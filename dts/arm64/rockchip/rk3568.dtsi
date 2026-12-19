@@ -9,6 +9,7 @@
 #include <freq.h>
 #include <mem.h>
 #include <arm64/armv8-a.dtsi>
+#include <zephyr/dt-bindings/clock/rk3568-cru.h>
 #include <zephyr/dt-bindings/interrupt-controller/arm-gic.h>
 
 / {
@@ -74,6 +75,44 @@
 		#interrupt-cells = <4>;
 		interrupt-controller;
 		status = "okay";
+	};
+
+	pmucru: clock-controller@fdd00000 {
+		compatible = "rockchip,rk3568-pmucru";
+		reg = <0xfdd00000 0x1000>;
+		status = "okay";
+
+		pmucru_clk: clock-controller {
+			compatible = "rockchip,rk3568-pmucru-clk";
+			#clock-cells = <1>;
+			clocks = <&cru_clk PLL_GPLL>, <&cru_clk PLL_CPLL>, <&cru_clk USB480M>;
+			clock-names = "gpll", "cpll", "usb480m";
+			status = "okay";
+		};
+
+		pmucru_rst: reset-controller {
+			compatible = "rockchip,rk3568-pmucru-rst";
+			#reset-cells = <1>;
+			status = "okay";
+		};
+	};
+
+	cru: clock-controller@fdd20000 {
+		compatible = "rockchip,rk3568-cru";
+		reg = <0xfdd20000 0x1000>;
+		status = "okay";
+
+		cru_clk: clock-controller {
+			compatible = "rockchip,rk3568-cru-clk";
+			#clock-cells = <1>;
+			status = "okay";
+		};
+
+		cru_rst: reset-controller {
+			compatible = "rockchip,rk3568-cru-rst";
+			#reset-cells = <1>;
+			status = "okay";
+		};
 	};
 
 	uart2: serial@fe660000 {
