@@ -6189,6 +6189,7 @@ Rust:
     - felipebalbi
     - kurtjd
     - jerrysxie
+    - Dooleweerdt
   files:
     - doc/develop/languages/rust/
     - modules/Kconfig.rust
