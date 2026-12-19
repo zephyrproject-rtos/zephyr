@@ -56,6 +56,24 @@ static sys_slist_t dhcpv6_ifaces = SYS_SLIST_STATIC_INIT(&dhcpv6_ifaces);
 static void dhcpv6_timeout(struct k_work *work);
 static K_WORK_DELAYABLE_DEFINE(dhcpv6_timeout_work, dhcpv6_timeout);
 static struct net_mgmt_event_callback dhcpv6_mgmt_cb;
+#if defined(CONFIG_NET_DHCPV6_DECLINE_ON_DAD_FAILURE)
+static struct net_mgmt_event_callback dhcpv6_dad_cb;
+#endif
+
+/* Network event handlers can run in the thread raising the event, with the
+ * locks it holds for it, while the client raises events and calls into the
+ * interface with lock held. The handlers therefore only record the event
+ * under pending_lock and leave acting on it to dhcpv6_event_work. The leased
+ * address is written under both locks, so that the DAD failure handler can
+ * compare with it under pending_lock.
+ */
+#define DHCPV6_EVENT_IF_DOWN    BIT(0)
+#define DHCPV6_EVENT_IF_UP      BIT(1)
+#define DHCPV6_EVENT_DAD_FAILED BIT(2)
+
+static struct k_spinlock pending_lock;
+static void dhcpv6_event_work_handler(struct k_work *work);
+static K_WORK_DEFINE(dhcpv6_event_work, dhcpv6_event_work_handler);
 
 static void dhcpv6_start(struct net_if *iface, struct net_dhcpv6_params *params,
 			 bool auto_started);
@@ -77,6 +95,39 @@ const char *net_dhcpv6_state_name(enum net_dhcpv6_state state)
 
 	__ASSERT_NO_MSG(state >= 0 && state < ARRAY_SIZE(name));
 	return name[state];
+}
+
+/* A DAD failure reported for the address being replaced no longer concerns
+ * the client.
+ */
+static void dhcpv6_set_addr(struct net_if *iface, const struct net_in6_addr *addr)
+{
+	K_SPINLOCK(&pending_lock) {
+		memcpy(&iface->config.dhcpv6.addr, addr, sizeof(iface->config.dhcpv6.addr));
+		iface->config.dhcpv6.pending_events &= (uint8_t)~DHCPV6_EVENT_DAD_FAILED;
+	}
+}
+
+/* Take events off those pending and return the ones that were. */
+static uint8_t dhcpv6_take_events(struct net_if *iface, uint8_t events)
+{
+	uint8_t taken = 0U;
+
+	K_SPINLOCK(&pending_lock) {
+		taken = iface->config.dhcpv6.pending_events & events;
+		iface->config.dhcpv6.pending_events &= (uint8_t)~events;
+	}
+
+	return taken;
+}
+
+static void dhcpv6_post_events(struct net_if *iface, uint8_t events)
+{
+	K_SPINLOCK(&pending_lock) {
+		iface->config.dhcpv6.pending_events |= events;
+	}
+
+	(void)net_work_submit(&dhcpv6_event_work);
 }
 
 static void dhcpv6_generate_tid(struct net_if *iface)
@@ -2345,7 +2396,7 @@ static int dhcpv6_handle_reply(struct net_if *iface, struct net_pkt *pkt,
 		    ia_na.iaaddr.valid_lifetime == 0) {
 			/* Remove old lease. */
 			net_if_ipv6_addr_rm(iface, &iface->config.dhcpv6.addr);
-			memset(&iface->config.dhcpv6.addr, 0, sizeof(struct net_in6_addr));
+			dhcpv6_set_addr(iface, net_ipv6_unspecified_address());
 			rediscover = true;
 			goto prefix;
 		}
@@ -2360,8 +2411,7 @@ static int dhcpv6_handle_reply(struct net_if *iface, struct net_pkt *pkt,
 			net_if_ipv6_addr_rm(iface, &iface->config.dhcpv6.addr);
 		}
 
-		memcpy(&iface->config.dhcpv6.addr, &ia_na.iaaddr.addr,
-		       sizeof(iface->config.dhcpv6.addr));
+		dhcpv6_set_addr(iface, &ia_na.iaaddr.addr);
 
 		dhcvp6_update_deadlines(iface, now, ia_na.t1, ia_na.t2,
 					ia_na.iaaddr.preferred_lifetime,
@@ -2579,7 +2629,7 @@ static void dhcpv6_remove_lease(struct net_if *iface)
 {
 	if (!net_ipv6_is_addr_unspecified(&iface->config.dhcpv6.addr)) {
 		net_if_ipv6_addr_rm(iface, &iface->config.dhcpv6.addr);
-		memset(&iface->config.dhcpv6.addr, 0, sizeof(iface->config.dhcpv6.addr));
+		dhcpv6_set_addr(iface, net_ipv6_unspecified_address());
 	}
 
 	if (iface->config.dhcpv6.prefix_len != 0) {
@@ -2840,57 +2890,27 @@ static void dhcpv6_timeout(struct k_work *work)
 	}
 }
 
-/* Return true if the address that failed Duplicate Address Detection is the
- * one the DHCPv6 server leased to us. NET_EVENT_IPV6_DAD_FAILED carries the
- * offending address in cb->info (needs CONFIG_NET_MGMT_EVENT_INFO, which
- * NET_DHCPV6_DECLINE_ON_DAD_FAILURE selects). Without a match we must not
- * decline, otherwise a DAD failure on an unrelated address (e.g. a privacy
- * extension address) would needlessly tear down our lease.
+/* Must be invoked with lock held. Returns true if the client acted on an
+ * event.
  */
-static bool dhcpv6_dad_failed_for_lease(struct net_mgmt_event_callback *cb,
-					struct net_if *iface)
+static bool dhcpv6_handle_events(struct net_if *iface)
 {
-#if defined(CONFIG_NET_MGMT_EVENT_INFO)
-	if (cb->info == NULL ||
-	    cb->info_length != sizeof(struct net_in6_addr)) {
-		return false;
-	}
+	bool handled = false;
 
-	return net_ipv6_addr_cmp((const struct net_in6_addr *)cb->info,
-				 &iface->config.dhcpv6.addr);
-#else
-	ARG_UNUSED(cb);
-	ARG_UNUSED(iface);
+	if (dhcpv6_take_events(iface, DHCPV6_EVENT_IF_DOWN) != 0U) {
+		handled = true;
 
-	return false;
-#endif
-}
+		if (iface->config.dhcpv6.auto_started) {
+			/* The next network decides again with its own Router
+			 * Advertisement whether DHCPv6 is needed.
+			 */
+			NET_DBG("Interface %p going down, stopping DHCPv6", iface);
+			dhcpv6_remove_lease(iface);
+			dhcpv6_stop(iface);
 
-static void dhcpv6_iface_event_handler(struct net_mgmt_event_callback *cb,
-				       uint64_t mgmt_event, struct net_if *iface)
-{
-	sys_snode_t *node = NULL;
-
-	k_mutex_lock(&lock, K_FOREVER);
-
-	SYS_SLIST_FOR_EACH_NODE(&dhcpv6_ifaces, node) {
-		if (node == &iface->config.dhcpv6.node) {
-			break;
+			return handled;
 		}
-	}
 
-	if (node == NULL) {
-		goto out;
-	}
-
-	if (mgmt_event == NET_EVENT_IF_DOWN && iface->config.dhcpv6.auto_started) {
-		/* The next network decides again with its own Router
-		 * Advertisement whether DHCPv6 is needed.
-		 */
-		NET_DBG("Interface %p going down, stopping DHCPv6", iface);
-		dhcpv6_remove_lease(iface);
-		dhcpv6_stop(iface);
-	} else if (mgmt_event == NET_EVENT_IF_DOWN) {
 		NET_DBG("Interface %p going down", iface);
 		dhcpv6_set_timeout(iface, UINT64_MAX);
 
@@ -2904,33 +2924,104 @@ static void dhcpv6_iface_event_handler(struct net_mgmt_event_callback *cb,
 						  net_if_get_by_iface(iface),
 						  DNS_SOURCE_DHCPV6);
 		}
-	} else if (mgmt_event == NET_EVENT_IF_UP) {
+	}
+
+	/* An interface that went down again since has nothing to send on. */
+	if (dhcpv6_take_events(iface, DHCPV6_EVENT_IF_UP) != 0U && net_if_is_up(iface)) {
 		NET_DBG("Interface %p coming up", iface);
 		dhcpv6_enter_state(iface, NET_DHCPV6_INIT);
-	} else if (IS_ENABLED(CONFIG_NET_DHCPV6_DECLINE_ON_DAD_FAILURE) &&
-		   mgmt_event == NET_EVENT_IPV6_DAD_FAILED) {
-		/* The address the server leased to us collided on the link.
-		 * Tell the server not to hand it out again, RFC 8415
-		 * ch. 18.2.8, and restart negotiation. Ignore DAD failures for
-		 * any other address on the interface.
-		 */
-		if (iface->config.dhcpv6.params.request_addr &&
-		    iface->config.dhcpv6.state == NET_DHCPV6_BOUND &&
-		    dhcpv6_dad_failed_for_lease(cb, iface)) {
-			NET_DBG("DAD failed, declining lease on iface %p", iface);
-			(void)dhcpv6_send_decline(iface);
-			net_if_ipv6_addr_rm(iface, &iface->config.dhcpv6.addr);
-			memset(&iface->config.dhcpv6.addr, 0,
-			       sizeof(struct net_in6_addr));
-			dhcpv6_enter_state(iface, NET_DHCPV6_SOLICITING);
+		handled = true;
+	}
+
+	/* The address the server leased to us collided on the link. Tell the
+	 * server not to hand it out again, RFC 8415 ch. 18.2.8, and restart
+	 * negotiation.
+	 */
+	if (IS_ENABLED(CONFIG_NET_DHCPV6_DECLINE_ON_DAD_FAILURE) &&
+	    dhcpv6_take_events(iface, DHCPV6_EVENT_DAD_FAILED) != 0U &&
+	    iface->config.dhcpv6.params.request_addr &&
+	    iface->config.dhcpv6.state == NET_DHCPV6_BOUND) {
+		NET_DBG("DAD failed, declining lease on iface %p", iface);
+		(void)dhcpv6_send_decline(iface);
+		net_if_ipv6_addr_rm(iface, &iface->config.dhcpv6.addr);
+		dhcpv6_set_addr(iface, net_ipv6_unspecified_address());
+		dhcpv6_enter_state(iface, NET_DHCPV6_SOLICITING);
+		handled = true;
+	}
+
+	return handled;
+}
+
+static void dhcpv6_event_work_handler(struct k_work *work)
+{
+	struct net_if_dhcpv6 *current, *next;
+	bool handled = false;
+
+	ARG_UNUSED(work);
+
+	k_mutex_lock(&lock, K_FOREVER);
+
+	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&dhcpv6_ifaces, current, next, node) {
+		struct net_if *iface = CONTAINER_OF(
+			CONTAINER_OF(current, struct net_if_config, dhcpv6),
+			struct net_if, config);
+
+		if (dhcpv6_handle_events(iface)) {
+			handled = true;
 		}
 	}
 
-	dhcpv6_reschedule();
+	if (handled) {
+		dhcpv6_reschedule();
+	}
 
-out:
 	k_mutex_unlock(&lock);
 }
+
+static void dhcpv6_iface_event_handler(struct net_mgmt_event_callback *cb,
+				       uint64_t mgmt_event, struct net_if *iface)
+{
+	ARG_UNUSED(cb);
+
+	if (mgmt_event == NET_EVENT_IF_DOWN) {
+		dhcpv6_post_events(iface, DHCPV6_EVENT_IF_DOWN);
+	} else if (mgmt_event == NET_EVENT_IF_UP) {
+		dhcpv6_post_events(iface, DHCPV6_EVENT_IF_UP);
+	}
+}
+
+#if defined(CONFIG_NET_DHCPV6_DECLINE_ON_DAD_FAILURE)
+/* NET_EVENT_IPV6_DAD_FAILED carries the offending address, as
+ * NET_DHCPV6_DECLINE_ON_DAD_FAILURE selects CONFIG_NET_MGMT_EVENT_INFO. A DAD
+ * failure on any other address, a privacy extension address for instance,
+ * must not tear the lease down.
+ */
+static void dhcpv6_dad_event_handler(struct net_mgmt_event_callback *cb,
+				     uint64_t mgmt_event, struct net_if *iface)
+{
+	bool leased = false;
+
+	if (mgmt_event != NET_EVENT_IPV6_DAD_FAILED || cb->info == NULL ||
+	    cb->info_length != sizeof(struct net_in6_addr)) {
+		return;
+	}
+
+	/* Compared and recorded in one go, so that a failure is never
+	 * recorded for an address the client has since moved away from.
+	 */
+	K_SPINLOCK(&pending_lock) {
+		leased = net_ipv6_addr_cmp((const struct net_in6_addr *)cb->info,
+					   &iface->config.dhcpv6.addr);
+		if (leased) {
+			iface->config.dhcpv6.pending_events |= DHCPV6_EVENT_DAD_FAILED;
+		}
+	}
+
+	if (leased) {
+		(void)net_work_submit(&dhcpv6_event_work);
+	}
+}
+#endif /* CONFIG_NET_DHCPV6_DECLINE_ON_DAD_FAILURE */
 
 static int dhcpv6_generate_client_duid(struct net_if *iface)
 {
@@ -2984,6 +3075,9 @@ static void dhcpv6_start(struct net_if *iface, struct net_dhcpv6_params *params,
 	iface->config.dhcpv6.sol_max_rt = DHCPV6_SOL_MAX_RT;
 	iface->config.dhcpv6.inf_max_rt = DHCPV6_INF_MAX_RT;
 	iface->config.dhcpv6.auto_started = auto_started;
+
+	/* Events from before the start are not this client's. */
+	(void)dhcpv6_take_events(iface, UINT8_MAX);
 
 	sys_slist_append(&dhcpv6_ifaces, &iface->config.dhcpv6.node);
 
@@ -3046,6 +3140,7 @@ static void dhcpv6_stop(struct net_if *iface)
 
 		sys_slist_find_and_remove(&dhcpv6_ifaces,
 					  &iface->config.dhcpv6.node);
+		(void)dhcpv6_take_events(iface, UINT8_MAX);
 
 		if (sys_slist_is_empty(&dhcpv6_ifaces)) {
 			(void)k_work_cancel_delayable(&dhcpv6_timeout_work);
@@ -3059,11 +3154,24 @@ static void dhcpv6_stop(struct net_if *iface)
 	net_mgmt_event_notify(NET_EVENT_IPV6_DHCP_STOP, iface);
 }
 
+/* Events still pending were raised before the API call, so they are acted
+ * on before it. Must be invoked with lock held.
+ */
+static void dhcpv6_handle_pending_events(struct net_if *iface)
+{
+	if (iface->config.dhcpv6.state != NET_DHCPV6_DISABLED &&
+	    dhcpv6_handle_events(iface)) {
+		dhcpv6_reschedule();
+	}
+}
+
 /* DHCPv6 public API */
 
 void net_dhcpv6_start(struct net_if *iface, struct net_dhcpv6_params *params)
 {
 	(void)k_mutex_lock(&lock, K_FOREVER);
+
+	dhcpv6_handle_pending_events(iface);
 
 	/* Explicit configuration takes precedence over the automatic one. */
 	if (iface->config.dhcpv6.auto_started) {
@@ -3080,6 +3188,8 @@ void net_dhcpv6_stop(struct net_if *iface)
 {
 	(void)k_mutex_lock(&lock, K_FOREVER);
 
+	dhcpv6_handle_pending_events(iface);
+
 	dhcpv6_stop(iface);
 	iface->config.dhcpv6.auto_start_disabled = true;
 
@@ -3092,6 +3202,8 @@ void net_dhcpv6_restart(struct net_if *iface)
 	bool auto_started;
 
 	(void)k_mutex_lock(&lock, K_FOREVER);
+
+	dhcpv6_handle_pending_events(iface);
 
 	params = iface->config.dhcpv6.params;
 	auto_started = iface->config.dhcpv6.auto_started;
@@ -3159,15 +3271,18 @@ int net_dhcpv6_init(void)
 		return ret;
 	}
 
-	net_mgmt_init_event_callback(&dhcpv6_mgmt_cb, dhcpv6_iface_event_handler,
-				     NET_EVENT_IF_DOWN | NET_EVENT_IF_UP |
-				     (IS_ENABLED(CONFIG_NET_DHCPV6_DECLINE_ON_DAD_FAILURE) ?
-				      NET_EVENT_IPV6_DAD_FAILED : 0));
-
-	/* Registered once, as the handler may stop DHCPv6 while net_mgmt is
-	 * iterating over the callback list.
+	/* A callback only receives events of one layer, so the interface and
+	 * the IPv6 events need one each.
 	 */
+	net_mgmt_init_event_callback(&dhcpv6_mgmt_cb, dhcpv6_iface_event_handler,
+				     NET_EVENT_IF_DOWN | NET_EVENT_IF_UP);
 	net_mgmt_add_event_callback(&dhcpv6_mgmt_cb);
+
+#if defined(CONFIG_NET_DHCPV6_DECLINE_ON_DAD_FAILURE)
+	net_mgmt_init_event_callback(&dhcpv6_dad_cb, dhcpv6_dad_event_handler,
+				     NET_EVENT_IPV6_DAD_FAILED);
+	net_mgmt_add_event_callback(&dhcpv6_dad_cb);
+#endif
 
 	return 0;
 }
