@@ -56,6 +56,11 @@ Available Emulators
   * Note: For :zephyr:board:`native targets <native_sim>` it is also possible to keep the content
     as a file on the host filesystem.
 
+**eSPI emulator**
+  * Emulated eSPI bus. See :ref:`bus emulators <bus_emul>`.
+  * Main Kconfig option: :kconfig:option:`CONFIG_ESPI_EMUL`
+  * DT binding: :dtcompatible:`zephyr,espi-emul-controller`
+
 **External bus and bus connected peripheral emulators**
   * :ref:`Documentation <bus_emul>`
   * Allow emulating external buses like I2C or SPI and peripherals connected to them.
