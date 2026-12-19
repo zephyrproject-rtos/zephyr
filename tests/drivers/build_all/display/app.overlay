@@ -1079,7 +1079,7 @@
 				compatible = "chipone,co5300";
 				reg = <0>;
 				mspi-max-frequency = <30000000>;
-				pixel-format = "rgb565";
+				pixel-format = "rgb565x";
 				width = <466>;
 				height = <466>;
 				status = "okay";
