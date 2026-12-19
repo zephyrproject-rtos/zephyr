@@ -256,8 +256,8 @@ static int mbox0_data_set_all(const struct device *dev, const uint32_t *src)
 		return -EINVAL;
 	}
 
-	for (n = 0; n < (XEC_MBOX_NUM_8BIT_DATA / 4U); n += 4U) {
-		sys_write32(src[n], mregbase + XEC_MBOX_DATA_OFS(n));
+	for (n = 0; n < (XEC_MBOX_NUM_8BIT_DATA / 4U); n++) {
+		sys_write32(src[n], mregbase + XEC_MBOX_DATA_OFS(n * 4U));
 	}
 
 	return 0;
@@ -275,8 +275,8 @@ static int mbox0_data_get_all(const struct device *dev, uint32_t *dest)
 		return -EINVAL;
 	}
 
-	for (n = 0; n < (XEC_MBOX_NUM_8BIT_DATA / 4U); n += 4U) {
-		dest[n] = sys_read32(mregbase + XEC_MBOX_DATA_OFS(n));
+	for (n = 0; n < (XEC_MBOX_NUM_8BIT_DATA / 4U); n++) {
+		dest[n] = sys_read32(mregbase + XEC_MBOX_DATA_OFS(n * 4U));
 	}
 
 	return 0;
@@ -294,11 +294,8 @@ int mchp_xec_espi_pc_mailbox_get(const struct device *dev, uint8_t mbox_idx, uin
 
 	mregbase += XEC_MBOX_DATA_OFS(0);
 
-	for (uint8_t idx = mbox_idx; idx < MCHP_XEC_MAX_MAILBOX_INDEX; idx++) {
-		if (idx >= num_mboxes) {
-			break;
-		}
-
+	for (uint8_t idx = mbox_idx; (idx < MCHP_XEC_MAX_MAILBOX_INDEX) && (nb < num_mboxes);
+	     idx++) {
 		dest[nb++] = sys_read8(mregbase + idx);
 	}
 
@@ -317,12 +314,9 @@ int mchp_xec_espi_pc_mailbox_set(const struct device *dev, uint8_t mbox_idx, uin
 
 	mregbase += XEC_MBOX_DATA_OFS(0);
 
-	for (uint8_t idx = mbox_idx; idx < MCHP_XEC_MAX_MAILBOX_INDEX; idx++) {
-		if (idx >= num_mboxes) {
-			break;
-		}
-
-		sys_write8(src[nb], mregbase + idx);
+	for (uint8_t idx = mbox_idx; (idx < MCHP_XEC_MAX_MAILBOX_INDEX) && (nb < num_mboxes);
+	     idx++) {
+		sys_write8(src[nb++], mregbase + idx);
 	}
 
 	return 0;
@@ -1514,7 +1508,7 @@ static int connect_irq_p80bd0(const struct device *dev)
 {
 	xec_ecia_info_girq_src_clear(xec_p80bd0_cfg.ecia_info);
 
-	IRQ_CONNECT(DT_IRQN(DT_NODELABEL(p80bd0)), DT_IRQ(DT_NODELABEL(acpi_ec1), priority),
+	IRQ_CONNECT(DT_IRQN(DT_NODELABEL(p80bd0)), DT_IRQ(DT_NODELABEL(p80bd0), priority),
 		    p80bd0_isr, DEVICE_DT_GET(DT_NODELABEL(espi0)), 0);
 	irq_enable(DT_IRQN(DT_NODELABEL(p80bd0)));
 
