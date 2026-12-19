@@ -34,6 +34,7 @@ LOG_MODULE_REGISTER(net_test, CONFIG_NET_TCP_LOG_LEVEL);
 #include "net_private.h"
 #include "tcp_internal.h"
 #include "net_stats.h"
+#include "tcp_test.h"
 
 #include <zephyr/ztest.h>
 
@@ -749,10 +750,16 @@ static void seg_release(void)
 	}
 }
 
+int (*tcp_test_tx_hook)(struct net_pkt *pkt);
+
 static int tester_send(const struct device *dev, struct net_pkt *pkt)
 {
 	struct tcphdr th;
 	int ret;
+
+	if (tcp_test_tx_hook != NULL) {
+		return tcp_test_tx_hook(pkt);
+	}
 
 	/* Ignore ICMP explicitly */
 	if (is_icmp_pkt(pkt)) {

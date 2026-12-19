@@ -1470,6 +1470,12 @@ static bool tcp_options_check(struct tcp_options *recv_options, struct tcp_sack_
 
 			recv_options->mss =
 				net_ntohs(UNALIGNED_GET((uint16_t *)(options + 2)));
+			/* An MSS of 0 would leave no room for data, and the
+			 * congestion window derived from it would never open.
+			 */
+			if (recv_options->mss == 0U) {
+				recv_options->mss = 1U;
+			}
 			recv_options->mss_found = true;
 			NET_DBG("MSS=%hu", recv_options->mss);
 			break;
@@ -2635,6 +2641,19 @@ static int tcp_pkt_append(struct net_pkt *pkt, const uint8_t *data, size_t len)
 	NET_ASSERT(len == 0, "Not all bytes written");
 
 	return ret;
+}
+
+/* SND.NXT: the end of what has been sent. Data is sent up to send_max. A
+ * SYN or FIN advances conn->seq without send_max, but is sent only when no
+ * data is queued, so then conn->seq is the end.
+ */
+static uint32_t tcp_snd_nxt(struct tcp *conn)
+{
+	if (conn->send_data_total > 0) {
+		return conn->send_max;
+	}
+
+	return conn->seq;
 }
 
 static bool tcp_window_full(struct tcp *conn)
@@ -4817,7 +4836,8 @@ static enum net_verdict tcp_in(struct tcp *conn, struct net_pkt *pkt,
 
 		/* According to RFC 793, the ACKnum is acceptable if in scope
 		 * SND.UNA =< SEG.ACK =< SND.NXT
-		 * Otherwise, drop the packet and send an ACK back.
+		 * Otherwise, drop the packet and send an ACK back. Data that is
+		 * queued but not sent yet is beyond SND.NXT.
 		 */
 
 		if ((conn->state == TCP_SYN_RECEIVED) || (conn->state == TCP_FIN_WAIT_1) ||
@@ -4827,7 +4847,7 @@ static enum net_verdict tcp_in(struct tcp *conn, struct net_pkt *pkt,
 		}
 
 		if (net_tcp_seq_cmp(th_ack(th), snduna) < 0 ||
-		    net_tcp_seq_cmp(th_ack(th), conn->seq + conn->send_data_total) > 0) {
+		    net_tcp_seq_cmp(th_ack(th), tcp_snd_nxt(conn)) > 0) {
 			net_stats_update_tcp_seg_ackerr(net_pkt_iface(pkt));
 			net_stats_update_tcp_seg_drop(net_pkt_iface(pkt));
 			tcp_out(conn, ACK);
