@@ -145,7 +145,7 @@ void virtiofs_recv_cb(void *opaque, uint32_t used_len)
 }
 
 /* Largest buffer chain built by any of the FUSE requests below. */
-#define VIRTIOFS_MAX_CHAIN_BUFS 4
+#define VIRTIOFS_MAX_CHAIN_BUFS 4U
 
 static int virtiofs_send_receive_checked(const struct device *dev, uint16_t virtq,
 					 struct virtq_buf *bufs, uint16_t bufs_size,
@@ -238,10 +238,16 @@ static uint32_t virtiofs_send_receive(const struct device *dev, uint16_t virtq,
 int virtiofs_init(const struct device *dev, struct fuse_init_out *response)
 {
 	size_t devcfg_len;
-	struct virtio_fs_config *fs_config =
-		virtio_get_device_specific_config(dev, &devcfg_len);
+	struct virtio_fs_config *fs_config;
 	struct fuse_init_req req;
 	int ret = 0;
+
+	if (!device_is_ready(dev)) {
+		LOG_ERR("virtio device is not ready");
+		return -ENODEV;
+	}
+
+	fs_config = virtio_get_device_specific_config(dev, &devcfg_len);
 
 	if (!fs_config) {
 		LOG_ERR("no virtio_fs_config present");
@@ -276,6 +282,12 @@ int virtiofs_init(const struct device *dev, struct fuse_init_out *response)
 	if (ret != 0) {
 		LOG_ERR("failed to initialize fs virtqueues");
 		return ret;
+	}
+
+	if (virtqs[REQUEST_QUEUE].num < VIRTIOFS_MAX_CHAIN_BUFS) {
+		LOG_ERR("request virtqueue too small");
+		virtqs[REQUEST_QUEUE].num = 0U;
+		return -ENOTSUP;
 	}
 
 	virtio_finalize_init(dev);
