@@ -57,6 +57,13 @@ static int peci_npcx_wait_completion(const struct device *dev)
 	struct peci_npcx_data *const data = dev->data;
 	int ret;
 
+	/*
+	 * Reset semaphore before starting a new transaction to prevent the semaphore from remaining
+	 * taken if the previous transaction failed and the transaction done ISR was not triggered
+	 * to give the semaphore (e.g., timeout).
+	 */
+	k_sem_reset(&data->trans_sync_sem);
+
 	ret = k_sem_take(&data->trans_sync_sem, PECI_TIMEOUT);
 	if (ret != 0) {
 		LOG_ERR("%s: Timeout", __func__);
