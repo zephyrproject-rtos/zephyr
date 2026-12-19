@@ -1133,6 +1133,31 @@ def dt_node_parent(kconf, _, path):
 
     return node.parent.path if node.parent else ""
 
+def dt_cpu_path(kconf, name, idx):
+    """
+    This function returns the path to the CPU node at index 'idx', in the
+    order the DT_FOREACH_CPU family of C macros visits them, or an empty
+    string if there is no such node.
+
+    dt_cpu_okay_path only counts CPU nodes whose status is "okay".
+    """
+    if doc_mode or edt is None:
+        return ""
+
+    try:
+        idx = int(idx)
+    except ValueError:
+        return ""
+
+    cpus = edt.cpus
+    if name == "dt_cpu_okay_path":
+        cpus = [node for node in cpus if node.status == "okay"]
+
+    if not 0 <= idx < len(cpus):
+        return ""
+
+    return cpus[idx].path
+
 def dt_gpio_hogs_enabled(kconf, _):
     """
     Return "y" if any GPIO hog node is enabled. Otherwise, return "n".
@@ -1408,6 +1433,8 @@ functions = {
         "dt_node_has_compat": (dt_node_has_compat, 2, 2),
         "dt_nodelabel_path": (dt_nodelabel_path, 1, 1),
         "dt_node_parent": (dt_node_parent, 1, 1),
+        "dt_cpu_path": (dt_cpu_path, 1, 1),
+        "dt_cpu_okay_path": (dt_cpu_path, 1, 1),
         "dt_nodelabel_array_prop_has_val": (dt_nodelabel_array_prop_has_val, 3, 3),
         "dt_node_array_prop_has_val": (dt_node_array_prop_has_val, 3, 3),
         "dt_gpio_hogs_enabled": (dt_gpio_hogs_enabled, 0, 0),
