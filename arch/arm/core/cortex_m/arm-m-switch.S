@@ -42,11 +42,25 @@ SECTION_FUNC(TEXT, z_arm_pendsv)
     tst r1, r2
     bne .L_save
 #endif
+#if defined(CONFIG_ARM_NONSECURE_FIRMWARE)
+    /* EXC_RETURN.S set: the frame is on the Secure stack, not at PSP */
+    mov r1, lr
+    movs r2, #0x40
+    tst r1, r2
+    bne .L_save
+#endif
     ldr r1, [r0, #24]
     ldr r2, =.L_resume_svc
     cmp r1, r2
     beq .L_in_resume
 .L_save:
+#if defined(CONFIG_ARM_STORE_EXC_RETURN)
+    ldr r1, =_kernel
+    ldr r1, [r1, #_kernel_offset_to_current]
+    ldr r2, =_thread_offset_to_mode_exc_return
+    mov r3, lr
+    strb r3, [r1, r2]
+#endif
     subs r0, #32
     stmia r0!, {r4-r7}
     mov r4, r8
@@ -104,8 +118,15 @@ SECTION_FUNC(TEXT, z_arm_pendsv)
     beq 1f
     cpsie i
 1:
-    movs r0, #2
-    mvns r0, r0 /* EXC_RETURN 0xfffffffd: thread mode, PSP */
+#if defined(CONFIG_ARM_STORE_EXC_RETURN)
+    ldr r0, =_kernel
+    ldr r0, [r0, #_kernel_offset_to_current]
+    ldr r1, =_thread_offset_to_mode_exc_return
+    ldrsb r0, [r0, r1]
+#else
+    movs r0, #ARM_M_EXC_RETURN_THREAD_INV
+    mvns r0, r0
+#endif
     bx r0
 
 /*

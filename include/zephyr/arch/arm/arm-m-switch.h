@@ -98,6 +98,12 @@ void arm_m_svc_exit(void);
  */
 static ALWAYS_INLINE void arm_m_switch(void *switch_to, void **switched_from)
 {
+#if defined(CONFIG_USE_SWITCH) && defined(CONFIG_ARM_STORE_EXC_RETURN)
+	/* EXC_RETURN for the basic frame the outgoing thread is saved with */
+	CONTAINER_OF(switched_from, struct k_thread, switch_handle)->arch.mode_exc_return =
+		IS_ENABLED(CONFIG_ARM_NONSECURE_FIRMWARE) ? 0xBC : 0xFD;
+#endif
+
 	register void *r0 __asm__("r0") = switch_to;
 	register void **r1 __asm__("r1") = switched_from;
 

@@ -14,6 +14,15 @@
  * to the lowest of these.
  */
 
+/* Complement of the EXC_RETURN value for thread mode, PSP, basic frame:
+ * 0xffffffbc in Non-secure firmware, 0xfffffffd otherwise
+ */
+#if defined(CONFIG_ARM_NONSECURE_FIRMWARE)
+#define ARM_M_EXC_RETURN_THREAD_INV 0x43
+#else
+#define ARM_M_EXC_RETURN_THREAD_INV 0x2
+#endif
+
 #if defined(CONFIG_USERSPACE) || defined(CONFIG_MPU_STACK_GUARD) || \
 	defined(CONFIG_THREAD_LOCAL_STORAGE) || defined(CONFIG_BUILTIN_STACK_GUARD) || \
 	defined(CONFIG_INSTRUMENT_THREAD_SWITCHING)
@@ -41,8 +50,9 @@
  * switch_in: r0 = switch handle of _current, and with
  * ARM_M_SWITCH_HOOK, r3 = 1 to skip arm_m_switch_hook() when _current
  * did not change, 0 otherwise.
- * Without CONFIG_ARM_STORE_EXC_RETURN, every thread returns with
- * EXC_RETURN 0xfffffffd, which lr already holds if \lr_ok is 1.
+ * Without CONFIG_ARM_STORE_EXC_RETURN, every thread returns with the
+ * EXC_RETURN value for thread mode, PSP and a basic frame, which lr
+ * already holds if \lr_ok is 1.
  * Ends with the exception return.
  */
 .macro switch_in lr_ok
@@ -52,7 +62,7 @@
     ldrsb lr, [r1, #_thread_offset_to_mode_exc_return]
 #else
 .if \lr_ok == 0
-    mvn lr, #2 /* EXC_RETURN 0xfffffffd: thread mode, PSP, basic frame */
+    mvn lr, #ARM_M_EXC_RETURN_THREAD_INV
 .endif
 #endif
 #if defined(CONFIG_FPU_SHARING)

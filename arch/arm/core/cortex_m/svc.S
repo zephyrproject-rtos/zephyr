@@ -88,7 +88,15 @@ SECTION_FUNC(TEXT, z_arm_svc)
     pop {r0, r1}
     mov lr, r1
 #endif
+#if defined(CONFIG_ARM_STORE_EXC_RETURN)
+    ldr r0, =_kernel
+    ldr r0, [r0, #_kernel_offset_to_current]
+    ldr r1, =_thread_offset_to_mode_exc_return
+    ldrsb r0, [r0, r1]
+    bx r0
+#else
     bx lr
+#endif
 .L_not_switch:
 #elif defined(CONFIG_USE_SWITCH)
     /* arch_switch() is SVC _SVC_CALL_CONTEXT_SWITCH from thread mode */
