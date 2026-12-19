@@ -118,8 +118,6 @@ struct uvc_data {
 	struct uvc_format_common_descriptor *last_format_desc;
 	/* Makes sure flushing the stream only happens in one context at a time */
 	struct k_mutex mutex;
-	/* Zero Length packet used to reset a stream when restarted */
-	struct net_buf zlp;
 	/* Byte offset within the currently transmitted video buffer */
 	size_t vbuf_offset;
 	/* Let the different parts of the code know of the current state */
