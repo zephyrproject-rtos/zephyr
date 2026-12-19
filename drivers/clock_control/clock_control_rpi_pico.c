@@ -38,6 +38,7 @@
 #define DIV_INT_BITS     CLOCKS_CLK_GPOUT0_DIV_INT_BITS
 #define DIV_INT_LSB      CLOCKS_CLK_GPOUT0_DIV_INT_LSB
 
+#define PLL_REF_FREQ_MIN 5000000
 #define PLL_VCO_FREQ_MIN 750000000
 #define PLL_VCO_FREQ_MAX 1600000000
 #define PLL_FB_DIV_MIN   16
@@ -684,7 +685,8 @@ int clock_control_rpi_pico_reconfigure(const struct device *dev)
 	/* Configure pll */
 	for (uint32_t i = 0; i < RPI_PICO_PLL_COUNT; i++) {
 		pll_init(plls[i], config->plls_data[i].ref_div,
-			 CLOCK_FREQ_xosc * config->plls_data[i].fb_div,
+			 (CLOCK_FREQ_xosc / config->plls_data[i].ref_div) *
+				 config->plls_data[i].fb_div,
 			 config->plls_data[i].post_div1, config->plls_data[i].post_div2);
 	}
 
@@ -818,6 +820,8 @@ static DEVICE_API(clock_control, clock_control_rpi_pico_api) = {
 	.get_status = clock_control_rpi_pico_get_status,
 };
 
+BUILD_ASSERT((REF_DIV(pll_sys) >= 1) && (CLOCK_FREQ_xosc / REF_DIV(pll_sys) >= PLL_REF_FREQ_MIN),
+	     "pll_sys: clock-div is out of range");
 BUILD_ASSERT((VCO_FREQ(pll_sys) >= PLL_VCO_FREQ_MIN) && (VCO_FREQ(pll_sys) <= PLL_VCO_FREQ_MAX) &&
 		     (VCO_FREQ(pll_sys) >= (CLOCK_FREQ_xosc / REF_DIV(pll_sys) * 16)),
 	     "pll_sys: vco_freq is out of range");
@@ -828,6 +832,8 @@ BUILD_ASSERT((POST_DIV1(pll_sys) >= PLL_POST_DIV_MIN) && (POST_DIV1(pll_sys) <= 
 BUILD_ASSERT((POST_DIV2(pll_sys) >= PLL_POST_DIV_MIN) && (POST_DIV2(pll_sys) <= PLL_POST_DIV_MAX),
 	     "pll_sys: post-div2 is out of range");
 
+BUILD_ASSERT((REF_DIV(pll_usb) >= 1) && (CLOCK_FREQ_xosc / REF_DIV(pll_usb) >= PLL_REF_FREQ_MIN),
+	     "pll_usb: clock-div is out of range");
 BUILD_ASSERT((VCO_FREQ(pll_usb) >= PLL_VCO_FREQ_MIN) && (VCO_FREQ(pll_usb) <= PLL_VCO_FREQ_MAX) &&
 		     (VCO_FREQ(pll_usb) >= (CLOCK_FREQ_xosc / REF_DIV(pll_usb) * 16)),
 	     "pll_usb: vco_freq is out of range");
