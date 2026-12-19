@@ -328,6 +328,12 @@ int bt_le_adv_set_enable_legacy(struct bt_le_ext_adv *adv, bool enable)
 		return err;
 	}
 
+	if (IS_ENABLED(CONFIG_BT_PRIVACY) && enable &&
+	    !atomic_test_bit(adv->flags, BT_ADV_USE_IDENTITY) &&
+	    !atomic_test_bit(adv->flags, BT_ADV_LIMITED)) {
+		bt_id_rpa_role_enabled();
+	}
+
 	return 0;
 }
 
@@ -361,6 +367,12 @@ int bt_le_adv_set_enable_ext(struct bt_le_ext_adv *adv,
 	err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_EXT_ADV_ENABLE, net_buf_take_plain(&buf), NULL);
 	if (err) {
 		return err;
+	}
+
+	if (IS_ENABLED(CONFIG_BT_PRIVACY) && enable &&
+	    !atomic_test_bit(adv->flags, BT_ADV_USE_IDENTITY) &&
+	    !atomic_test_bit(adv->flags, BT_ADV_LIMITED)) {
+		bt_id_rpa_role_enabled();
 	}
 
 	return 0;
@@ -1174,6 +1186,10 @@ static int adv_start_legacy(struct bt_le_ext_adv *adv,
 	 */
 	bt_le_lim_adv_cancel_timeout(adv);
 
+	/* Set before the enable, which starts the RPA timer unless it is set */
+	atomic_set_bit_to(adv->flags, BT_ADV_USE_IDENTITY,
+			  param->options & BT_LE_ADV_OPT_USE_IDENTITY);
+
 	err = bt_le_adv_set_enable(adv, true);
 	if (err) {
 		LOG_ERR("Failed to start advertiser");
@@ -1203,9 +1219,6 @@ static int adv_start_legacy(struct bt_le_ext_adv *adv,
 	atomic_set_bit_to(adv->flags, BT_ADV_CONNECTABLE, param->options & BT_LE_ADV_OPT_CONN);
 
 	atomic_set_bit_to(adv->flags, BT_ADV_SCANNABLE, scannable);
-
-	atomic_set_bit_to(adv->flags, BT_ADV_USE_IDENTITY,
-			  param->options & BT_LE_ADV_OPT_USE_IDENTITY);
 
 	return 0;
 }
