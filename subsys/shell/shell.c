@@ -2149,6 +2149,119 @@ void shell_fprintf_impl(const struct shell *sh, enum shell_vt100_color color, co
 	va_end(args);
 }
 
+/* Wall print to one instance. Unlike z_shell_print(), an instance that is not
+ * active or is in bypass mode is skipped without setting the print_noinit flag,
+ * and the input line is cleared and redrawn as for log output.
+ */
+static void wall_vfprintf(const struct shell *sh, enum shell_vt100_color color, const char *fmt,
+			  va_list args)
+{
+	bool readline_active;
+
+	__ASSERT_NO_MSG(z_flag_cmd_ctx_get(sh) || (k_current_get() != sh->ctx->tid));
+
+	/* Checked before locking as in z_shell_print(): sending a message to a
+	 * non-active shell leads to a dead lock.
+	 */
+	if (state_get(sh) != SHELL_STATE_ACTIVE) {
+		return;
+	}
+
+	if (!z_shell_trylock(sh, SHELL_TX_MTX_TIMEOUT)) {
+		return;
+	}
+
+	if ((state_get(sh) == SHELL_STATE_ACTIVE) && (sh->ctx->bypass == NULL)) {
+		readline_active = (sh->ctx->readline_state == SHELL_READLINE_ACTIVE);
+
+		z_shell_input_line_clear(sh, readline_active);
+		z_shell_vfprintf(sh, color, fmt, args);
+		z_shell_input_line_redraw(sh, readline_active);
+		z_transport_buffer_flush(sh);
+	}
+
+	z_shell_unlock(sh);
+}
+
+void shell_wall_vfprintf(enum shell_vt100_color color, const char *fmt, va_list args)
+{
+	__ASSERT(!k_is_in_isr(), "Thread context required.");
+
+	/* The print may block when a TX buffer is full. */
+	if (!k_can_yield()) {
+		return;
+	}
+
+	STRUCT_SECTION_FOREACH(shell, sh) {
+		va_list args_copy;
+
+		va_copy(args_copy, args);
+		wall_vfprintf(sh, color, fmt, args_copy);
+		va_end(args_copy);
+	}
+}
+
+void shell_wall_fprintf(enum shell_vt100_color color, const char *fmt, ...)
+{
+	va_list args;
+
+	va_start(args, fmt);
+	shell_wall_vfprintf(color, fmt, args);
+	va_end(args);
+}
+
+void shell_wall_fprintf_info(const char *fmt, ...)
+{
+	va_list args;
+
+	va_start(args, fmt);
+	shell_wall_vfprintf(SHELL_INFO, fmt, args);
+	va_end(args);
+}
+
+void shell_wall_fprintf_normal(const char *fmt, ...)
+{
+	va_list args;
+
+	va_start(args, fmt);
+	shell_wall_vfprintf(SHELL_NORMAL, fmt, args);
+	va_end(args);
+}
+
+void shell_wall_fprintf_warn(const char *fmt, ...)
+{
+	va_list args;
+
+	va_start(args, fmt);
+	shell_wall_vfprintf(SHELL_WARNING, fmt, args);
+	va_end(args);
+}
+
+void shell_wall_fprintf_error(const char *fmt, ...)
+{
+	va_list args;
+
+	va_start(args, fmt);
+	shell_wall_vfprintf(SHELL_ERROR, fmt, args);
+	va_end(args);
+}
+
+void shell_wall_hexdump(const uint8_t *data, size_t len)
+{
+	char line[Z_SHELL_HEXDUMP_LINE_SIZE];
+	unsigned int offset = 0U;
+
+	while (len > 0U) {
+		size_t line_len = MIN(len, SHELL_HEXDUMP_BYTES_IN_LINE);
+
+		z_shell_hexdump_line_format(line, sizeof(line), offset, &data[offset], line_len);
+		shell_wall_fprintf_normal("%s\n", line);
+
+		len -= line_len;
+		offset += line_len;
+	}
+}
+
 int shell_prompt_change(const struct shell *sh, const char *prompt)
 {
 #if defined(CONFIG_SHELL_PROMPT_CHANGE) && CONFIG_SHELL_PROMPT_CHANGE

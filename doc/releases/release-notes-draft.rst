@@ -505,6 +505,13 @@ Libraries / Subsystems
     command was run without that argument and its remaining arguments, which usually failed
     with a wrong argument count.
 
+  * Added :c:func:`shell_wall_fprintf`, :c:func:`shell_wall_vfprintf`, :c:func:`shell_wall_hexdump`,
+    the per-color :c:func:`shell_wall_fprintf_info`, :c:func:`shell_wall_fprintf_normal`,
+    :c:func:`shell_wall_fprintf_warn` and :c:func:`shell_wall_fprintf_error`, and the
+    :c:macro:`shell_wall_print`, :c:macro:`shell_wall_info`, :c:macro:`shell_wall_warn` and
+    :c:macro:`shell_wall_error` macros, which print to all active shell instances. They are meant
+    for output from callbacks, which have no shell instance at hand.
+
 * zbus
 
   * Channel operations, observer notifications, subscriber wake-ups and async listener
