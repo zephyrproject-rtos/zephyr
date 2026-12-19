@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+shields:
+  - name: ti_dlp_7970abp
+    full_name: DLP Design DLP-7970ABP (BoosterPack)
+    vendor: ti
+    supported_features:
+      - led

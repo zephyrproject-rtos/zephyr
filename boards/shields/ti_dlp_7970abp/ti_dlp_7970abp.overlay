@@ -1,0 +1,66 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/ {
+	leds_ti_dlp_7970abp: leds-ti-dlp-7970abp {
+		compatible = "gpio-leds";
+
+		led_b_ti_dlp_7970abp: led-b {
+			gpios = <&boosterpack_header 11 GPIO_ACTIVE_HIGH>;
+			label = "DLP-7970ABP ISO14443B";
+		};
+
+		led_a_ti_dlp_7970abp: led-a {
+			gpios = <&boosterpack_header 12 GPIO_ACTIVE_HIGH>;
+			label = "DLP-7970ABP ISO14443A";
+		};
+
+		led_v_ti_dlp_7970abp: led-v {
+			gpios = <&boosterpack_header 13 GPIO_ACTIVE_HIGH>;
+			label = "DLP-7970ABP ISO15693";
+		};
+	};
+
+	ulp_ti_dlp_7970abp: card-presence-detector {
+		compatible = "ti,dlp-7970abp-ulp";
+		transceiver = <&trf7970a_ti_dlp_7970abp>;
+		output-connector = <&boosterpack_header>;
+		output-pin = <2>;
+		status = "disabled";
+	};
+};
+
+&boosterpack_spi {
+	cs-gpios = <&boosterpack_header 9 GPIO_ACTIVE_LOW>;
+	status = "okay";
+
+	trf7970a_ti_dlp_7970abp: nfc@0 {
+		compatible = "ti,trf7970a";
+		reg = <0>;
+		spi-max-frequency = <2000000>;
+		spi-cpha;
+		spi-cs-setup-delay-ns = <200>;
+		spi-cs-hold-delay-ns = <200>;
+		irq-gpios = <&boosterpack_header 18 GPIO_ACTIVE_HIGH>;
+		clock-frequency = <13560000>;
+		/* SPI SCK: module contact 12 to DATA_CLK. */
+		ti,data-clk-gpios = <&boosterpack_header 7 GPIO_ACTIVE_HIGH>;
+		ti,enable-gpios = <&boosterpack_header 10 GPIO_ACTIVE_HIGH>;
+
+		/* Reader SDM/DM1 paths are functionally verified on the tested v4.7 assembly. */
+		/* I/O_2: module contact 21; R18 is a 10 kohm pull-up to connector VCC. */
+		ti,io2-gpios = <&boosterpack_header 6 GPIO_ACTIVE_HIGH>;
+		/* I/O_3: module contact 22; SDM transmit data. */
+		ti,io3-gpios = <&boosterpack_header 19 GPIO_ACTIVE_HIGH>;
+		/* I/O_5: module contact 7; SDM/DM1 bit clock. */
+		ti,io5-gpios = <&boosterpack_header 5 GPIO_ACTIVE_HIGH>;
+		/* SPI MISO: module contact 16 to I/O_6; shared with DM1 data and DM0 samples. */
+		ti,io6-gpios = <&boosterpack_header 14 GPIO_ACTIVE_HIGH>;
+		/* SPI MOSI: module contact 13 to I/O_7. */
+		ti,io7-gpios = <&boosterpack_header 15 GPIO_ACTIVE_HIGH>;
+	};
+};
