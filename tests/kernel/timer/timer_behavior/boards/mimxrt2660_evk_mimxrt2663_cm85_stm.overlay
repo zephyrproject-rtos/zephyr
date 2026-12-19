@@ -1,0 +1,17 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	chosen {
+		zephyr,system-timer = &stm0;
+	};
+};
+
+&stm0 {
+	/* floor(166666666 / 43) = 3875968 Hz, divisible by 128 ticks/s. */
+	prescaler = <42>;
+	status = "okay";
+};
