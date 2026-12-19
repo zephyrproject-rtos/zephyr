@@ -54,6 +54,38 @@ SECTION_FUNC(TEXT, z_arm_pendsv)
     cmp r1, r2
     beq .L_in_resume
 .L_save:
+#if defined(CONFIG_USERSPACE)
+    ldr r1, =_kernel
+    ldr r1, [r1, #_kernel_offset_to_current]
+    /* A thread aborted by an ISR or fault has nothing to save, and its
+     * PSP may be anywhere the thread could write
+     */
+    ldr r2, =_thread_dummy
+    cmp r1, r2
+    beq .L_no_save
+    /* Privileged stores go below the frame: r4-r11, then the frame of
+     * the SVC of arm_m_resume_by_svc() below the switch handle.  A user
+     * thread's stack must hold them and the frame.  The syscall exit path
+     * sets the mode field before CONTROL.nPRIV, with PSP already on the
+     * user stack.
+     */
+    ldr r2, =_thread_offset_to_mode
+    ldr r2, [r1, r2]
+    movs r3, #1
+    tst r2, r3
+    beq 1f
+    ldr r2, =_thread_offset_to_stack_info_start
+    ldr r3, [r1, r2]
+    ldr r2, =_thread_offset_to_stack_info_size
+    ldr r2, [r1, r2]
+    subs r3, r0, r3
+    subs r3, #64 /* wraps around if PSP is below start + 64 */
+    subs r2, #96 /* highest PSP - start - 64 */
+    bcc .L_user_stack_fail
+    cmp r3, r2
+    bhi .L_user_stack_fail
+1:
+#endif
 #if defined(CONFIG_ARM_STORE_EXC_RETURN)
     ldr r1, =_kernel
     ldr r1, [r1, #_kernel_offset_to_current]
@@ -71,6 +103,19 @@ SECTION_FUNC(TEXT, z_arm_pendsv)
     subs r0, #31 /* switch handle, bit 0 set */
     mov r7, r0 /* same handle back: no arm_m_switch_hook() */
     b .L_saved
+#if defined(CONFIG_USERSPACE)
+.L_user_stack_fail:
+    mov r1, lr
+    push {r0, r1}
+    bl arm_m_switch_user_stack_fail
+    pop {r0, r1}
+    mov lr, r1
+.L_no_save:
+    /* Its handle has nothing stored below the frame */
+    subs r0, #31
+    mov r7, r0
+    b .L_saved
+#endif
 .L_in_resume:
     ldr r0, [r0]
     adds r0, #1
@@ -156,6 +201,41 @@ SECTION_FUNC(TEXT, z_arm_pendsv)
     isb
 #endif
     mrs r0, PSP
+#if defined(CONFIG_USERSPACE)
+    ldr r1, =_kernel
+    ldr r1, [r1, #_kernel_offset_to_current]
+    /* A thread aborted by an ISR or fault has nothing to save, and its
+     * PSP may be anywhere the thread could write
+     */
+    ldr r2, =_thread_dummy
+    cmp r1, r2
+    beq .L_no_save
+    /* switch_out stores below the frame with privileged stores, and
+     * lazy FP state preservation writes the frame: a user thread's stack
+     * must hold both.  The syscall exit path sets the mode field before
+     * CONTROL.nPRIV, with PSP already on the user stack.
+     */
+    ldr r2, [r1, #_thread_offset_to_mode]
+    tst r2, #1
+    beq 1f
+    ldr r2, [r1, #_thread_offset_to_stack_info_start]
+    ldr r1, [r1, #_thread_offset_to_stack_info_size]
+    mov r12, #32 /* r4-r11 */
+    mov r3, #64 /* r4-r11 and the basic frame */
+#if defined(CONFIG_FPU_SHARING)
+    tst lr, #_EXC_RETURN_FTYPE_Msk
+    itt eq
+    moveq r12, #96 /* r4-r11 and s16-s31 */
+    moveq r3, #200 /* and the extended frame */
+#endif
+    sub r2, r0, r2
+    sub r2, r2, r12 /* wraps around if PSP is below start + r12 */
+    subs r1, r1, r3 /* highest PSP - start - r12 */
+    bcc .L_user_stack_fail
+    cmp r2, r1
+    bhi .L_user_stack_fail
+1:
+#endif
 #if defined(CONFIG_ARM_STORE_EXC_RETURN)
     ldr r2, =_kernel
     ldr r2, [r2, #_kernel_offset_to_current]
@@ -164,6 +244,7 @@ SECTION_FUNC(TEXT, z_arm_pendsv)
     mov r3, #0
 #endif
     switch_out r0
+.L_saved:
     orr r0, r0, #1 /* resumed by exception return */
 #if defined(ARM_M_SWITCH_HOOK)
     mov r4, r0 /* r4-r11 are saved */
@@ -178,4 +259,18 @@ SECTION_FUNC(TEXT, z_arm_pendsv)
     bl z_get_next_switch_handle
 #endif
     switch_in 0
+
+#if defined(CONFIG_USERSPACE)
+.L_user_stack_fail:
+    push {r0, lr}
+    mov r1, lr
+    bl arm_m_switch_user_stack_fail
+    pop {r0, lr}
+.L_no_save:
+#if defined(ARM_M_SWITCH_HOOK)
+    mov r3, #0
+#endif
+    /* Its handle has nothing stored below the frame */
+    b .L_saved
+#endif
 #endif

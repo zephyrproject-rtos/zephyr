@@ -4,6 +4,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include <string.h>
 #include <zephyr/sys/util.h>
 #include <ksched.h>
 #include <kernel_internal.h>
@@ -34,6 +35,26 @@ uint32_t arm_m_switch_stack_buffer =
 	sizeof(struct switch_frame) - sizeof(struct hw_frame_base) +
 	(IS_ENABLED(CONFIG_FPU_SHARING) ? 16 * sizeof(uint32_t) : 0) +
 	(IS_ENABLED(CONFIG_ARMV6_M_ARMV8_M_BASELINE) ? sizeof(struct hw_frame_base) : 0);
+
+#if defined(CONFIG_USERSPACE)
+/* Called by PendSV when the PSP of a user thread leaves no room within
+ * its stack for the registers PendSV stores below the exception frame.
+ * PendSV doesn't store them, as it does so with privileged stores, and
+ * the thread is aborted.
+ */
+void arm_m_switch_user_stack_fail(const struct hw_frame_base *frame, uint32_t exc_return)
+{
+	struct arch_esf esf = {0};
+
+	memcpy(&esf.basic, frame, sizeof(esf.basic));
+#if defined(CONFIG_EXTRA_EXCEPTION_INFO)
+	esf.extra_info.exc_return = exc_return;
+#else
+	ARG_UNUSED(exc_return);
+#endif
+	z_arm_fatal_error(K_ERR_STACK_CHK_FAIL, &esf);
+}
+#endif
 
 void *arm_m_new_stack(char *base, uint32_t sz, void *entry, void *arg0, void *arg1, void *arg2,
 		      void *arg3)

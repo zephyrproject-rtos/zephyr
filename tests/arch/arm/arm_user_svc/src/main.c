@@ -10,11 +10,14 @@
  * arguments of the context switch SVC would be.  Each SVC must oops the
  * thread without touching the kernel variable.
  *
- * With FP sharing, a user thread returning from a blocking system call
- * must get its own FP registers back, and no thread may see those of
- * another.
+ * A user thread also gets preempted with its SP right above the bottom
+ * of its stack, and aborted by an interrupt there.  PendSV must not
+ * store registers below its stack.  With FP sharing, a user thread
+ * returning from a blocking system call must get its own FP registers
+ * back, and no thread may see those of another.
  */
 
+#include <string.h>
 #include <zephyr/kernel.h>
 #include <zephyr/ztest.h>
 #include <zephyr/ztest_error_hook.h>
@@ -87,6 +90,102 @@ ZTEST(arm_user_svc, test_user_svc_context_switch)
 ZTEST(arm_user_svc, test_user_svc_irq_offload)
 {
 	run_user_svc(user_svc_1);
+}
+
+static ZTEST_BMEM volatile uintptr_t user_stack_start;
+
+static void user_stack_bottom(void *p1, void *p2, void *p3)
+{
+	ztest_set_fault_valid(true);
+
+	while (user_stack_start == 0) {
+	}
+
+	/* The hardware frame fits above stack_info.start, r4-r11 don't */
+	__asm__ volatile("mov sp, %0\n"
+			 "1: b 1b\n" ::"r"(user_stack_start + 32 + 16));
+}
+
+ZTEST(arm_user_svc, test_user_stack_bottom)
+{
+	if (!IS_ENABLED(CONFIG_USE_SWITCH)) {
+		ztest_test_skip();
+	}
+
+	oops_reason = UINT32_MAX;
+	user_stack_start = 0;
+	k_thread_create(&user_thread, user_stack, STACKSZ, user_stack_bottom, NULL, NULL, NULL,
+			K_PRIO_PREEMPT(1), K_USER | K_INHERIT_PERMS, K_NO_WAIT);
+
+	/* Let the thread enter user mode, then preempt it at the bottom of
+	 * its stack when this thread wakes up from k_thread_join()
+	 */
+	k_msleep(10);
+	user_stack_start = user_thread.stack_info.start;
+	(void)k_thread_join(&user_thread, K_MSEC(10));
+	if (k_thread_join(&user_thread, K_NO_WAIT) != 0) {
+		k_thread_abort(&user_thread);
+		ztest_test_fail();
+	}
+
+	zassert_equal(oops_reason, K_ERR_STACK_CHK_FAIL, "reason %u", oops_reason);
+}
+
+/* The user thread runs on sp_stacks[1], and the end of sp_stacks[0]
+ * is kernel memory right below it.
+ */
+static K_THREAD_STACK_ARRAY_DEFINE(sp_stacks, 2, STACKSZ);
+static ZTEST_BMEM volatile uintptr_t abort_sp;
+
+static void user_abort_at_bottom(void *p1, void *p2, void *p3)
+{
+	while (abort_sp == 0) {
+	}
+
+	/* The frame of the interrupt that aborts the thread fits above
+	 * stack_info.start, r4-r11 don't
+	 */
+	__asm__ volatile("movs r4, #0x44\n"
+			 "movs r5, #0x55\n"
+			 "movs r6, #0x66\n"
+			 "movs r7, #0x77\n"
+			 "mov r8, r4\n"
+			 "mov r9, r5\n"
+			 "mov r10, r6\n"
+			 "mov r11, r7\n"
+			 "mov sp, %0\n"
+			 "1: b 1b\n" ::"r"(abort_sp)
+			 : "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11");
+}
+
+static void abort_user_thread(struct k_timer *timer)
+{
+	k_thread_abort(&user_thread);
+}
+
+ZTEST(arm_user_svc, test_user_abort_from_isr)
+{
+	static struct k_timer timer;
+	uint32_t *below;
+
+	abort_sp = 0;
+	k_thread_create(&user_thread, sp_stacks[1], STACKSZ, user_abort_at_bottom, NULL, NULL,
+			NULL, K_PRIO_PREEMPT(1), K_USER | K_INHERIT_PERMS, K_NO_WAIT);
+
+	/* Let the thread enter user mode, then abort it from the timer
+	 * interrupt with its SP right above the bottom of its stack
+	 */
+	k_msleep(10);
+	below = (uint32_t *)user_thread.stack_info.start - 8;
+	memset(below, 0, 8 * sizeof(uint32_t));
+	k_timer_init(&timer, abort_user_thread, NULL);
+	k_timer_start(&timer, K_MSEC(5), K_NO_WAIT);
+	abort_sp = user_thread.stack_info.start + 8 + 32;
+	zassert_equal(k_thread_join(&user_thread, K_MSEC(100)), 0, "not aborted");
+
+	for (int i = 0; i < 8; i++) {
+		zassert_equal(below[i], 0, "word %d below the stack = %#x", i, below[i]);
+	}
 }
 
 #if defined(CONFIG_FPU_SHARING)
