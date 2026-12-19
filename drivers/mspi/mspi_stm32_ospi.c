@@ -1569,6 +1569,7 @@ static int mspi_stm32_ospi_pm_action(const struct device *dev, enum pm_device_ac
 		.mspicfg = MSPI_CONFIG(index),                                                     \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(index),                                     \
 		.mspicfg.num_ce_gpios = ARRAY_SIZE(ce_gpios##index),                               \
+		.mspicfg.ce_group = ce_gpios##index,                                               \
 		.dma_specified = DT_INST_NODE_HAS_PROP(index, dmas),                               \
 		.ospim_clk_port = DT_INST_PROP_OR(index, st_clk_port,                              \
 						   OSPI_INST_NUM(index)),                          \
