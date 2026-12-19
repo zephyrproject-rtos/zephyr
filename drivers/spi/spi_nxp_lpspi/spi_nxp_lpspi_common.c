@@ -138,7 +138,7 @@ int lpspi_pm_start(const struct device *dev)
 		} else if (data->pm.active) {
 			ret = -EBUSY;
 		} else {
-			if (!data->pm.held) {
+			if (data->pm.held_config == NULL) {
 				pm_policy_device_power_lock_get(dev);
 				pm_device_busy_set(dev);
 			}
@@ -165,17 +165,78 @@ bool lpspi_pm_active(const struct device *dev)
 void lpspi_pm_finish(const struct device *dev)
 {
 	struct lpspi_data *data = dev->data;
+	bool put = false;
 
 	K_SPINLOCK(&data->pm.lock) {
 		if (data->pm.active) {
 			data->pm.finishing = false;
 			data->pm.active = false;
-			if (!data->pm.held) {
+			if (data->pm.held_config == NULL) {
+				put = data->pm.hold_ref;
+				data->pm.hold_ref = false;
 				pm_device_busy_clear(dev);
 				pm_policy_device_power_lock_put(dev);
 			}
 		}
 	}
+	if (put) {
+		lpspi_runtime_put(dev);
+	}
+}
+
+#ifndef DT_SPI_CTX_HAS_NO_CS_GPIOS
+static int lpspi_deassert_held_gpio(const struct spi_cs_control *cs)
+{
+	int ret;
+
+	k_busy_wait(cs->delay);
+	ret = gpio_pin_set_dt(&cs->gpio, 0);
+	if (ret != 0) {
+		LOG_ERR("Failed to deassert held GPIO chip select (%d)", ret);
+	}
+	return ret;
+}
+#endif
+
+int lpspi_assert_cs(const struct device *dev, const struct spi_config *owner)
+{
+	struct lpspi_data *data = dev->data;
+	const struct spi_config *cfg = data->ctx.config;
+	bool hold = (cfg->operation & SPI_HOLD_ON_CS) &&
+		    (spi_cs_is_gpio(cfg) ||
+		     SPI_OP_MODE_GET(cfg->operation) == SPI_OP_MODE_CONTROLLER);
+
+#ifndef DT_SPI_CTX_HAS_NO_CS_GPIOS
+	const struct spi_cs_control *held = &data->pm.held_gpio;
+
+	if (data->pm.held_config != NULL && held->cs_is_gpio &&
+	    (!spi_cs_is_gpio(cfg) || held->gpio.port != cfg->cs.gpio.port ||
+	     held->gpio.pin != cfg->cs.gpio.pin || held->gpio.dt_flags != cfg->cs.gpio.dt_flags)) {
+		int ret = lpspi_deassert_held_gpio(held);
+
+		if (ret != 0) {
+			return ret;
+		}
+	}
+#endif
+	if (IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME) && hold && !data->pm.hold_ref) {
+		/* Keep a separate reference after the transfer completes. */
+		int ret = lpspi_runtime_get(dev);
+
+		if (ret != 0) {
+			return ret;
+		}
+		data->pm.hold_ref = true;
+	}
+
+	spi_context_cs_control(&data->ctx, true);
+	data->pm.held_config = hold ? owner : NULL;
+#ifndef DT_SPI_CTX_HAS_NO_CS_GPIOS
+	if (hold) {
+		data->pm.held_gpio = cfg->cs;
+	}
+#endif
+	return 0;
 }
 
 void lpspi_pm_abort(const struct device *dev)
@@ -188,8 +249,15 @@ void lpspi_pm_abort(const struct device *dev)
 	lpspi_reset_hw(base);
 	data->pm.configured = false;
 #ifndef DT_SPI_CTX_HAS_NO_CS_GPIOS
-	_spi_context_cs_control(&data->ctx, false, true);
+	if (data->pm.held_config != NULL && data->pm.held_gpio.cs_is_gpio) {
+		if (lpspi_deassert_held_gpio(&data->pm.held_gpio) != 0) {
+			return;
+		}
+	} else {
+		_spi_context_cs_control(&data->ctx, false, true);
+	}
 #endif
+	data->pm.held_config = NULL;
 }
 
 int lpspi_pm_action(const struct device *dev, enum pm_device_action action)
@@ -213,7 +281,7 @@ int lpspi_pm_action(const struct device *dev, enum pm_device_action action)
 	key = k_spin_lock(&data->pm.lock);
 	switch (action) {
 	case PM_DEVICE_ACTION_SUSPEND:
-		if (data->pm.active || data->pm.held || !lpspi_is_idle(base)) {
+		if (data->pm.active || data->pm.held_config != NULL || !lpspi_is_idle(base)) {
 			ret = -EBUSY;
 			break;
 		}
@@ -290,6 +358,74 @@ int lpspi_pm_action(const struct device *dev, enum pm_device_action action)
 	}
 	return ret;
 }
+
+static int lpspi_pm_release(const struct device *dev, const struct spi_config *spi_cfg)
+{
+	struct lpspi_data *data = dev->data;
+#ifdef CONFIG_MULTITHREADING
+	struct spi_context *ctx = &data->ctx;
+#endif
+	LPSPI_Type *base = (LPSPI_Type *)DEVICE_MMIO_NAMED_GET(dev, reg_base);
+	k_spinlock_key_t key = k_spin_lock(&data->pm.lock);
+	const struct spi_config *held;
+	bool unlock = false;
+	int ret = 0;
+
+	if (data->pm.active) {
+		k_spin_unlock(&data->pm.lock, key);
+		return -EBUSY;
+	}
+
+	held = data->pm.held_config;
+#ifdef CONFIG_MULTITHREADING
+	unlock = (spi_cfg->operation & SPI_LOCK_ON) && ctx->owner == spi_cfg &&
+		 spi_context_configured(ctx, spi_cfg);
+#endif
+	if (held != NULL ? held != spi_cfg : !unlock) {
+		k_spin_unlock(&data->pm.lock, key);
+		LOG_DBG("%s release by a different SPI configuration", dev->name);
+		return -EPERM;
+	}
+	data->pm.active = held != NULL;
+	k_spin_unlock(&data->pm.lock, key);
+
+	if (held != NULL) {
+		unsigned int cycles = LPSPI_PM_MAX_WAIT_CYCLES;
+
+		if (data->pm.configured && (base->CFGR1 & LPSPI_CFGR1_MASTER_MASK)) {
+			base->TCR = data->pm.tcr;
+			while (!lpspi_is_idle(base) && cycles != 0) {
+				cycles--;
+			}
+			if (cycles == 0) {
+				LOG_ERR("Timed out releasing LPSPI chip select");
+				lpspi_pm_abort(dev);
+				ret = -ETIMEDOUT;
+			}
+		}
+#ifndef DT_SPI_CTX_HAS_NO_CS_GPIOS
+		if (ret == 0 && data->pm.held_gpio.cs_is_gpio) {
+			ret = lpspi_deassert_held_gpio(&data->pm.held_gpio);
+		}
+#endif
+		if (ret == 0) {
+			data->pm.held_config = NULL;
+		}
+		lpspi_pm_finish(dev);
+		if (ret != 0) {
+			return ret;
+		}
+	}
+
+	/* CS is already inactive; do not touch GPIO again after dropping the PM lock. */
+#ifdef CONFIG_MULTITHREADING
+	if (unlock) {
+		ctx->owner = NULL;
+		k_sem_give(&ctx->lock);
+	}
+#endif
+	return ret;
+}
 #else
 static int lpspi_pm_action(const struct device *dev, enum pm_device_action action)
 {
@@ -303,6 +439,11 @@ static int lpspi_pm_action(const struct device *dev, enum pm_device_action actio
 
 int spi_lpspi_release(const struct device *dev, const struct spi_config *spi_cfg)
 {
+#ifdef CONFIG_PM_DEVICE
+	if (dev->pm_base != NULL) {
+		return lpspi_pm_release(dev, spi_cfg);
+	}
+#endif
 	struct lpspi_data *data = dev->data;
 	LPSPI_Type *base = (LPSPI_Type *)DEVICE_MMIO_NAMED_GET(dev, reg_base);
 
@@ -592,6 +733,8 @@ int lpspi_configure(const struct device *dev, const struct spi_config *spi_cfg)
 		data->pm.ccr = ccr;
 		data->pm.tcr = tcr;
 		data->pm.configured = true;
+	} else if (dev->pm_base != NULL) {
+		lpspi_pm_abort(dev);
 	} else {
 		data->pm.configured = false;
 	}
