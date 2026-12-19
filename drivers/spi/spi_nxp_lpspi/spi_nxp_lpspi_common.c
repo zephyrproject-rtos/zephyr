@@ -98,6 +98,8 @@ static void lpspi_reset_hw(LPSPI_Type *base)
 	base->CR = 0;
 }
 
+static int lpspi_init_hw(const struct device *dev);
+
 #ifdef CONFIG_PM_DEVICE
 #define LPSPI_PM_MAX_WAIT_CYCLES 10000
 
@@ -105,10 +107,21 @@ int lpspi_pm_action(const struct device *dev, enum pm_device_action action)
 {
 	struct lpspi_data *data = dev->data;
 	LPSPI_Type *base = (LPSPI_Type *)DEVICE_MMIO_NAMED_GET(dev, reg_base);
-	k_spinlock_key_t key = k_spin_lock(&data->pm.lock);
+	k_spinlock_key_t key;
 	unsigned int cycles = LPSPI_PM_MAX_WAIT_CYCLES;
 	int ret = 0;
 
+	if (action == PM_DEVICE_ACTION_TURN_ON && !data->pm.initialized) {
+		ret = lpspi_init_hw(dev);
+		if (ret == 0) {
+			data->pm.cfgr1 = base->CFGR1;
+			data->pm.initialized = true;
+			data->pm.power_lost = false;
+		}
+		return ret;
+	}
+
+	key = k_spin_lock(&data->pm.lock);
 	switch (action) {
 	case PM_DEVICE_ACTION_SUSPEND:
 		if (data->pm.active || data->pm.held || !lpspi_is_idle(base)) {
@@ -135,6 +148,7 @@ int lpspi_pm_action(const struct device *dev, enum pm_device_action action)
 		data->pm.power_lost = true;
 		break;
 	case PM_DEVICE_ACTION_TURN_ON:
+		data->pm.restore_tcr = false;
 		lpspi_reset_hw(base);
 		base->CFGR1 = data->pm.cfgr1;
 		if (base->CFGR1 != data->pm.cfgr1) {
@@ -149,7 +163,7 @@ int lpspi_pm_action(const struct device *dev, enum pm_device_action action)
 		data->pm.power_lost = false;
 		break;
 	case PM_DEVICE_ACTION_RESUME:
-		if (data->pm.power_lost) {
+		if (!data->pm.initialized || data->pm.power_lost) {
 			ret = -EIO;
 			break;
 		}
@@ -187,7 +201,15 @@ int lpspi_pm_action(const struct device *dev, enum pm_device_action action)
 	}
 	return ret;
 }
+#else
+static int lpspi_pm_action(const struct device *dev, enum pm_device_action action)
+{
+	if (action == PM_DEVICE_ACTION_TURN_ON) {
+		return lpspi_init_hw(dev);
+	}
 
+	return action == PM_DEVICE_ACTION_RESUME ? 0 : -ENOTSUP;
+}
 #endif
 
 int spi_lpspi_release(const struct device *dev, const struct spi_config *spi_cfg)
@@ -522,15 +544,12 @@ static int lpspi_module_system_init(const struct device *dev)
 	return 0;
 }
 
-int spi_nxp_init_common(const struct device *dev)
+static int lpspi_init_hw(const struct device *dev)
 {
-	LPSPI_Type *base;
+	LPSPI_Type *base = (LPSPI_Type *)DEVICE_MMIO_NAMED_GET(dev, reg_base);
 	const struct lpspi_config *config = dev->config;
 	struct lpspi_data *data = dev->data;
 	int err = 0;
-
-	DEVICE_MMIO_NAMED_MAP(dev, reg_base, K_MEM_CACHE_NONE | K_MEM_DIRECT_MAP);
-	base = (LPSPI_Type *)DEVICE_MMIO_NAMED_GET(dev, reg_base);
 
 	if (!device_is_ready(config->clock_dev)) {
 		LOG_ERR("clock control device not ready");
@@ -563,27 +582,47 @@ int spi_nxp_init_common(const struct device *dev)
 
 	data->major_version = (base->VERID & LPSPI_VERID_MAJOR_MASK) >> LPSPI_VERID_MAJOR_SHIFT;
 
-	err = spi_context_cs_configure_all(&data->ctx);
-	if (err < 0) {
-		return err;
-	}
-
 	err = pinctrl_apply_state(config->pincfg, PINCTRL_STATE_DEFAULT);
 	if (err) {
+		LOG_ERR("Failed to apply default pinctrl state: %d", err);
 		return err;
 	}
 
 	err = clock_control_get_rate(config->clock_dev, config->clock_subsys, &data->clock_freq);
 	if (err) {
+		LOG_ERR("Failed to get clock rate: %d", err);
 		return err;
 	}
 
-	/* Full software reset */
-	base->CR |= LPSPI_CR_RST_MASK;
-	base->CR |= LPSPI_CR_RRF_MASK | LPSPI_CR_RTF_MASK;
-	base->CR = 0x00U;
+	lpspi_reset_hw(base);
+	if (config->init_controller) {
+		/* Start with active-low native CS on the IRQ backend. */
+		base->CFGR1 = (base->CFGR1 | LPSPI_CFGR1_MASTER_MASK) & ~LPSPI_CFGR1_PCSPOL_MASK;
+	}
+
+	return 0;
+}
+
+int spi_nxp_init_common(const struct device *dev)
+{
+	const struct lpspi_config *config = dev->config;
+	struct lpspi_data *data = dev->data;
+	int ret;
+
+	DEVICE_MMIO_NAMED_MAP(dev, reg_base, K_MEM_CACHE_NONE | K_MEM_DIRECT_MAP);
+	ret = spi_context_cs_configure_all(&data->ctx);
+	if (ret < 0) {
+		return ret;
+	}
+
+#ifdef CONFIG_PM_DEVICE
+	data->pm.suspended = true;
+#endif
+	ret = pm_device_driver_init(dev, lpspi_pm_action);
+	if (ret < 0) {
+		return ret;
+	}
 
 	config->irq_config_func(dev);
-
-	return err;
+	return 0;
 }

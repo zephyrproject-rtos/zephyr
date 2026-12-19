@@ -838,7 +838,7 @@ static DEVICE_API(spi, lpspi_driver_api) = {
 
 #define LPSPI_RTIO_INIT(n)                                                                         \
 	SPI_NXP_LPSPI_COMMON_INIT(n)                                                               \
-	SPI_LPSPI_CONFIG_INIT(n)                                                                   \
+	SPI_LPSPI_CONFIG_INIT(n, false)                                                            \
                                                                                                    \
 	BUILD_ASSERT(DT_INST_PROP(n, tx_fifo_size) == DT_INST_PROP(n, rx_fifo_size),               \
 		     "tx-fifo-size and rx-fifo-size must match for the RTIO SPI driver "           \
