@@ -37,9 +37,9 @@ extern void z_rx_irq_exit(void);
 #define SOC_RX_OFS1 (0xFFFFFFFFUL)
 #endif
 
-#define EXVECT_SECT __attribute__((section(".exvectors")))
-#define RVECT_SECT  __attribute__((section(".rvectors")))
-#define FVECT_SECT  __attribute__((section(".fvectors")))
+#define EXVECT_SECT __attribute__((section(".exvectors"), used))
+#define RVECT_SECT  __attribute__((section(".rvectors"), used))
+#define FVECT_SECT  __attribute__((section(".fvectors"), used))
 
 #define __ISR__ __attribute__((interrupt, naked))
 
