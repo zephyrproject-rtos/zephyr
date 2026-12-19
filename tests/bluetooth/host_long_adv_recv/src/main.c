@@ -56,19 +56,6 @@ static void adv_info_create(struct bt_hci_evt_le_ext_advertising_info *evt, uint
 	evt->length = length;
 }
 
-/* The Controller answers LE Periodic Advertising Create Sync with a Command Status */
-static bool cmd_cb(uint16_t opcode, struct net_buf *buf)
-{
-	ARG_UNUSED(buf);
-
-	if (opcode == BT_HCI_OP_LE_PER_ADV_CREATE_SYNC) {
-		fake_hci_cmd_status(opcode, BT_HCI_ERR_SUCCESS);
-		return true;
-	}
-
-	return false;
-}
-
 /* Semaphore to test if the prop callback was called. */
 static K_SEM_DEFINE(prop_cb_sem, 0, 1);
 
@@ -252,15 +239,11 @@ static void *suite_setup(void)
 		.term = per_adv_sync_term_cb,
 		.recv = per_adv_sync_recv_cb,
 	};
-	static const struct fake_hci_cb cb = {
-		.cmd = cmd_cb,
-	};
 	int err;
 
 	/* Bogus Controller features */
 	(void)memset(fake_hci.features, 0xFF, sizeof(fake_hci.features));
 	(void)memset(fake_hci.le_features, 0xFF, sizeof(fake_hci.le_features));
-	fake_hci_cb_set(&cb);
 
 	zassert_true((bt_enable(NULL) == 0), "bt_enable failed");
 

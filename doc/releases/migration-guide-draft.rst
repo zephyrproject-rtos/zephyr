@@ -1433,6 +1433,23 @@ Bluetooth Host
   :kconfig:option:`CONFIG_BT_CTLR_ISO_TX_BUFFERS` instead of
   :kconfig:option:`CONFIG_BT_CTLR_ISO_TX_BUFFER_SIZE`.
 
+* :c:func:`bt_iso_big_terminate` has changed for a BIG that is not created or synchronized yet:
+
+  * For a BIG that is being created as a broadcaster, it now returns ``-EBUSY`` and sends nothing
+    to the controller. Applications have to wait for the ``started`` callback of
+    :c:struct:`bt_iso_big_cb` (or for its ``stopped`` callback, if the BIG fails to be created)
+    before they terminate the BIG.
+  * For a BIG that is being synchronized to as a receiver, the ``disconnected`` callback of
+    :c:struct:`bt_iso_chan_ops` and the ``stopped`` callback of :c:struct:`bt_iso_big_cb` are no
+    longer called before the function returns. They are called once, with the reason
+    ``BT_HCI_ERR_OP_CANCELLED_BY_HOST``, when the controller reports the synchronization
+    cancelled, which may be after the function has returned. Until the ``stopped`` callback, the
+    BIG and its ISO channels are still in use by the stack. Applications that free or reuse the
+    channels, or that synchronize to a BIG again with them, right after the function has returned
+    have to wait for that callback first.
+
+  A second call for a BIG that is already being terminated now returns ``-EALREADY``.
+
 * :c:func:`bt_conn_auth_cb_register` now returns ``-EEXIST`` when the callbacks structure passed is
   already the registered one. ``-EALREADY`` is still returned when another callbacks structure is
   registered. (:github:`124803`)

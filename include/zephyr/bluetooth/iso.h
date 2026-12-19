@@ -1331,9 +1331,31 @@ int bt_iso_big_create(struct bt_le_ext_adv *padv, struct bt_iso_big_create_param
  * This function cannot be called while in @ref bt_iso_big_cb.started, @ref bt_iso_big_cb.stopped,
  * @ref bt_iso_chan_ops.connected or @ref bt_iso_chan_ops.disconnected callbacks.
  *
+ * A BIG that is being created as a broadcaster cannot be terminated: this function returns -EBUSY
+ * until the BIG has been created, which @ref bt_iso_big_cb.started reports, or has failed to be
+ * created, which @ref bt_iso_big_cb.stopped reports. A BIG that is being synchronized to as a
+ * receiver can be terminated at any time, which cancels the synchronization.
+ *
+ * The @ref bt_iso_big_cb.stopped callback may be called after this function has returned: for a
+ * broadcaster when the controller reports the BIG terminated, and for a receiver that was not
+ * synchronized yet when the controller reports the synchronization cancelled, with the reason
+ * BT_HCI_ERR_OP_CANCELLED_BY_HOST. Until that callback, the BIG and its channels are still in use
+ * by the stack: they shall not be freed, modified or used for another BIG before it.
+ *
+ * If the controller ends the BIG while this function is terminating it, for example when the
+ * synchronization is lost, this function returns an error, and the BIG stops with the reason that
+ * the controller reports unless it has stopped already. In that case, a BIG created from the
+ * @ref bt_iso_big_cb.stopped callback before this function has returned gets another BIG handle
+ * than the one that this function is terminating, or fails with -ENOMEM if no other BIG is free.
+ *
  * @param big    Pointer to the BIG structure.
  *
- * @return 0 in case of success or negative value in case of error.
+ * @retval 0 Success.
+ * @retval -EINVAL @p big is NULL, or is not a BIG in use: it has stopped or was never created.
+ * @retval -EALREADY The BIG is already being terminated.
+ * @retval -EBUSY The BIG is being created as a broadcaster, or one of the callbacks of the BIG or
+ *                of its channels is being called.
+ * @return Other negative values in case of error.
  */
 int bt_iso_big_terminate(struct bt_iso_big *big);
 
