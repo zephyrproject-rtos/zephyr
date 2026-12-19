@@ -50,6 +50,7 @@ struct lpspi_config {
 	uint8_t tx_fifo_size;
 	uint8_t rx_fifo_size;
 	uint8_t irqn;
+	bool init_controller;
 };
 
 struct lpspi_data {
@@ -65,6 +66,7 @@ struct lpspi_data {
 		uint32_t cfgr1;
 		uint32_t ccr;
 		uint32_t tcr;
+		bool initialized;
 		bool configured;
 		bool active;
 		bool held;
@@ -151,13 +153,6 @@ static inline uint8_t tx_fifo_cur_len(LPSPI_Type *base)
  */
 int lpspi_configure(const struct device *dev, const struct spi_config *spi_cfg);
 
-/* Does these things:
- * Set data.dev
- * Check clocks device is ready
- * Configure cs gpio pin if needed
- * Mux pinctrl to lpspi
- * Enable LPSPI IRQ at system level
- */
 int spi_nxp_init_common(const struct device *dev);
 
 /* common api function for now */
@@ -191,7 +186,7 @@ static inline bool lpspi_is_idle(LPSPI_Type *base)
 #define LPSPI_IRQN(n) COND_CODE_1(DT_NODE_HAS_COMPAT(DT_INST_PARENT(n), nxp_lp_flexcomm),	   \
 					(DT_IRQN(DT_INST_PARENT(n))), (DT_INST_IRQN(n)))
 
-#define SPI_LPSPI_CONFIG_INIT(n)                                                              \
+#define SPI_LPSPI_CONFIG_INIT(n, init_as_controller)                                          \
 	static const struct lpspi_config lpspi_config_##n = {                                \
 		DEVICE_MMIO_NAMED_ROM_INIT(reg_base, DT_DRV_INST(n)),                              \
 		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n)),                                \
@@ -200,6 +195,7 @@ static inline bool lpspi_is_idle(LPSPI_Type *base)
 			DT_INST_CLOCKS_HAS_NAME(n, source),                                        \
 			(DT_INST_CLOCKS_CELL_BY_NAME(n, source, name)), (0U)),                     \
 		.irq_config_func = lpspi_config_func_##n,                                          \
+		.init_controller = init_as_controller,                                            \
 		.pcs_sck_delay = DT_INST_PROP_OR(n, pcs_sck_delay, 0),                             \
 		.sck_pcs_delay = DT_INST_PROP_OR(n, sck_pcs_delay, 0),                             \
 		.transfer_delay = DT_INST_PROP_OR(n, transfer_delay, 0),                           \

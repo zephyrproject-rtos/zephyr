@@ -468,7 +468,6 @@ static DEVICE_API(spi, lpspi_driver_api) = {
 
 static int lpspi_init(const struct device *dev)
 {
-	LPSPI_Type *base;
 	struct lpspi_data *data = dev->data;
 	int err = 0;
 
@@ -477,16 +476,6 @@ static int lpspi_init(const struct device *dev)
 		return err;
 	}
 
-	base = (LPSPI_Type *)DEVICE_MMIO_NAMED_GET(dev, reg_base);
-
-	/* Starting config should be controller with active low CS, to make sure
-	 * the CS lines are configured properly at init for the most common use
-	 * cases. This can be changed later on transceive call if user specifies
-	 * different spi configuration.
-	 */
-	base->CFGR1 |= LPSPI_CFGR1_MASTER_MASK;
-	base->CFGR1 &= ~LPSPI_CFGR1_PCSPOL_MASK;
-
 	spi_context_unlock_unconditionally(&data->ctx);
 
 	return 0;
@@ -494,7 +483,7 @@ static int lpspi_init(const struct device *dev)
 
 #define LPSPI_INIT(n)                                                                              \
 	SPI_NXP_LPSPI_COMMON_INIT(n)                                                               \
-	SPI_LPSPI_CONFIG_INIT(n)                                                              \
+	SPI_LPSPI_CONFIG_INIT(n, true)                                                        \
                                                                                                    \
 	static struct lpspi_driver_data lpspi_##n##_driver_data;                                   \
                                                                                                    \
