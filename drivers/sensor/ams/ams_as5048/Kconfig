@@ -11,3 +11,12 @@ config AMS_AS5048
 	help
 	  Enable driver for the AMS AS5048 magnetic rotary encoder. The driver
 	  supports reading the absolute angle via the SPI interface.
+
+config SENSOR_AMS_AS5048_EMUL
+	bool "Emulator for the AMS AS5048 magnetic angle sensor"
+	default y
+	depends on AMS_AS5048
+	depends on EMUL
+	help
+	  Enable the SPI emulator for the AMS AS5048, which lets the driver
+	  run against an emulated sensor without hardware.
