@@ -31,6 +31,7 @@
 
 #include "lll_internal.h"
 #include "lll_tim_internal.h"
+#include "lll_radio.h"
 #include "lll_conn_internal.h"
 
 #include "hal/debug.h"
@@ -128,7 +129,7 @@ static int prepare_cb(struct lll_prepare_param *p)
 	start_us = lll_event_start_get(p, &ticks_ref);
 	window_us = ((EVENT_JITTER_US + EVENT_TICKER_RES_MARGIN_US +
 		      lll->periph.window_widening_event_us) << 1) +
-		    lll->periph.window_size_event_us + addr_us_get(phy_rx);
+		    lll->periph.window_size_event_us + lll_radio_addr_us(phy_rx);
 
 	lll_conn_peripheral_start(lll, chan, start_us, window_us);
 
