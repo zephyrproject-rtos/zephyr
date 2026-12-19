@@ -46,6 +46,15 @@
 	(IEEE802154_PHY_A_TURNAROUND_TIME_DEFAULT + IEEE802154_PHY_SHR_DURATION +                  \
 	 IEEE802154_ACK_FRAME_OCTETS * IEEE802154_PHY_SYMBOLS_PER_OCTET)
 
+/* Allow one extra backoff period for OpenThread, as in the CC1352 OpenThread
+ * radio driver. The shorter window can miss ACKs from some Thread peers.
+ */
+#define CC13XX_CC26XX_RX_ACK_WAIT_SYMBOLS                                                          \
+	(IEEE802154_MAC_ACK_WAIT_DURATION +                                                        \
+	 (IS_ENABLED(CONFIG_NET_L2_OPENTHREAD)                                                     \
+		  ? IEEE802154_MAC_A_UNIT_BACKOFF_PERIOD(IEEE802154_PHY_A_TURNAROUND_TIME_DEFAULT) \
+		  : 0U))
+
 #define CC13XX_CC26XX_RAT_CYCLES_PER_SECOND 4000000
 
 #define CC13XX_CC26XX_NUM_RX_BUF 2
