@@ -44,6 +44,7 @@
 		zephyr,console = &lpuart0;
 		zephyr,shell-uart = &lpuart0;
 		zephyr,canbus = &flexcan1;
+		zephyr,crc = &crc;
 		zephyr,display = &dcif;
 	};
 
@@ -81,6 +82,10 @@
  * baud rate -- and this file says who uses it.
  */
 &ccm {
+	status = "okay";
+};
+
+&crc {
 	status = "okay";
 };
 
