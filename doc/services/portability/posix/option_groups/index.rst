@@ -689,6 +689,21 @@ Enable this option group with :kconfig:option:`CONFIG_POSIX_TIMERS`.
     timer_getoverrun(),yes
     timer_settime(),yes
 
+.. _posix_option_group_xsi_device_io:
+
+XSI_DEVICE_IO
++++++++++++++
+
+Enable this option group with :kconfig:option:`CONFIG_XSI_DEVICE_IO`.
+
+.. csv-table:: XSI_DEVICE_IO
+   :header: API, Supported
+   :widths: 50,10
+
+    fmtmsg(),yes
+    readv(),yes
+    writev(),yes
+
 .. _posix_option_group_xsi_realtime:
 
 XSI_REALTIME
