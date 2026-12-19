@@ -14,7 +14,7 @@
  * @brief Attribute Protocol (ATT)
  * @defgroup bt_att Attribute Protocol (ATT)
  * @since 1.1
- * @version 1.3.0
+ * @version 1.3.1
  * @ingroup bluetooth
  * @{
  */
