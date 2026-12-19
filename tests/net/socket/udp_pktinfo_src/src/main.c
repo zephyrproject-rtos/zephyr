@@ -50,6 +50,10 @@ static const struct net_in_addr other_peer_addr4 = { { { 203, 0, 113, 10 } } };
 static const struct net_in_addr remote_addr4 = { { { 198, 18, 0, 10 } } };
 static const struct net_in_addr gw_addr4 = { { { 192, 0, 2, 254 } } };
 static const struct net_in_addr mcast_addr4 = { { { 224, 0, 1, 187 } } };
+/* Not on the subnet of remote_addr4, but its longest prefix match. */
+static const struct net_in_addr near_remote_addr4 = {{{198, 18, 1, 1}}};
+/* No interface has a link-local address. */
+static const struct net_in_addr ll_peer_addr4 = {{{169, 254, 30, 5}}};
 
 static const struct net_in6_addr my_addr6[] = {
 	{ { { 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x1 } } },
@@ -229,6 +233,7 @@ static void after(void *fixture)
 
 	for (int i = 0; i < ARRAY_SIZE(ifaces); i++) {
 		(void)net_if_ipv4_addr_rm(ifaces[i], &other_addr4);
+		(void)net_if_ipv4_addr_rm(ifaces[i], &near_remote_addr4);
 		net_if_ipv4_set_gw(ifaces[i], net_ipv4_unspecified_address());
 		(void)net_if_ipv6_prefix_rm(ifaces[i], &other_prefix6, 64);
 		(void)net_if_ipv6_prefix_rm(ifaces[i], &prefix6, LONG_PREFIX6_LEN);
@@ -668,7 +673,8 @@ static void sendto_v6(int sock, const struct net_in6_addr *dst_addr)
 }
 
 /* The bound address's interface doesn't have the destination on-link, but
- * the other one does: the destination decides, as without the binding.
+ * the other one does: the destination decides, as without the binding. The
+ * source stays the bound address.
  */
 ZTEST(net_socket_udp_pktinfo_src, test_v4_sendto_bound_addr_onlink_elsewhere)
 {
@@ -684,6 +690,8 @@ ZTEST(net_socket_udp_pktinfo_src, test_v4_sendto_bound_addr_onlink_elsewhere)
 
 		sendto_v4(open_bound_sock(NET_AF_INET, n), &other_peer_addr4);
 		assert_sent_on(other);
+		zassert_mem_equal(sent.src, &my_addr4[n], NET_IPV4_ADDR_SIZE,
+				  "Wrong source address for interface %d", n);
 
 		close_test_sock();
 		zassert_true(net_if_ipv4_addr_rm(ifaces[other], &other_addr4),
@@ -889,6 +897,92 @@ ZTEST(net_socket_udp_pktinfo_src, test_v4_sendto_bound_addr_default_router)
 		close_test_sock();
 	}
 #endif
+}
+
+/* A socket that is neither bound nor connected. */
+static int open_unbound_sock(net_sa_family_t family)
+{
+	int sock = zsock_socket(family, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+
+	zassert_true(sock >= 0, "Cannot create socket (%d)", -errno);
+	test_sock = sock;
+
+	return sock;
+}
+
+/* Without a bound address, sendto() selects the interface and the source
+ * address together. The source is the one that the interface selects for the
+ * destination.
+ */
+ZTEST(net_socket_udp_pktinfo_src, test_v4_sendto_unbound_selects_source)
+{
+	for (int n = 0; n < ARRAY_SIZE(ifaces); n++) {
+		zassert_not_null(net_if_ipv4_addr_add(ifaces[n], &other_addr4, NET_ADDR_MANUAL, 0),
+				 "Cannot add IPv4 address");
+		zassert_true(net_if_ipv4_set_netmask_by_addr(ifaces[n], &other_addr4, &netmask4),
+			     "Cannot set IPv4 netmask");
+
+		sendto_v4(open_unbound_sock(NET_AF_INET), &other_peer_addr4);
+		assert_sent_on(n);
+		zassert_mem_equal(sent.src, &other_addr4, NET_IPV4_ADDR_SIZE,
+				  "Wrong source address for interface %d", n);
+
+		close_test_sock();
+		zassert_true(net_if_ipv4_addr_rm(ifaces[n], &other_addr4),
+			     "Cannot remove IPv4 address");
+	}
+}
+
+/* No interface has a link-local address, so the selection of the interface
+ * finds no source address for a link-local destination. The default interface
+ * is used, and the source is the address that it selects.
+ */
+ZTEST(net_socket_udp_pktinfo_src, test_v4_sendto_unbound_unspecified_fallback)
+{
+	struct net_if *iface = net_if_get_default();
+	const struct net_in_addr *expected = net_if_ipv4_select_src_addr(iface, &ll_peer_addr4);
+
+	zassert_true(
+		net_ipv4_is_addr_unspecified(net_if_ipv4_select_src_addr(NULL, &ll_peer_addr4)),
+		"A source address was found without an interface");
+	zassert_false(net_ipv4_is_addr_unspecified(expected),
+		      "The default interface has no source address");
+
+	sendto_v4(open_unbound_sock(NET_AF_INET), &ll_peer_addr4);
+	zassert_equal_ptr(sent.iface, iface, "Sent on interface %d, expected %d",
+			  net_if_get_by_iface(sent.iface), net_if_get_by_iface(iface));
+	zassert_mem_equal(sent.src, expected, NET_IPV4_ADDR_SIZE, "Wrong source address");
+}
+
+/* No interface has a gateway, so the destination selects the interface and a
+ * source address. The PKTINFO address is on the same interface, and stays the
+ * source.
+ */
+ZTEST(net_socket_udp_pktinfo_src, test_v4_sendmsg_pktinfo_addr_over_best_match)
+{
+	int sock = open_wildcard_sock(NET_AF_INET);
+
+	for (int n = 0; n < ARRAY_SIZE(ifaces); n++) {
+		int ret;
+
+		zassert_not_null(
+			net_if_ipv4_addr_add(ifaces[n], &near_remote_addr4, NET_ADDR_MANUAL, 0),
+			"Cannot add IPv4 address");
+		zassert_true(
+			net_if_ipv4_set_netmask_by_addr(ifaces[n], &near_remote_addr4, &netmask4),
+			"Cannot set IPv4 netmask");
+
+		k_sem_reset(&sent_sem);
+		ret = sendmsg_v4(sock, &remote_addr4, &my_addr4[n], 0U);
+		zassert_equal(ret, sizeof(payload) - 1, "sendmsg failed (%d)", -errno);
+		zassert_ok(k_sem_take(&sent_sem, WAIT_TIME), "Nothing was sent");
+		assert_sent_on(n);
+		zassert_mem_equal(sent.src, &my_addr4[n], NET_IPV4_ADDR_SIZE,
+				  "Wrong source address for interface %d", n);
+
+		zassert_true(net_if_ipv4_addr_rm(ifaces[n], &near_remote_addr4),
+			     "Cannot remove IPv4 address");
+	}
 }
 
 /* On a socket tied to ifaces[n], a PKTINFO index may only name that one. */
