@@ -132,6 +132,64 @@ ZTEST(spi_pm, test_lpspi_active_transfer)
 	zassert_equal(regs->FSR & LPSPI_FSR_TXCOUNT_MASK, 0);
 }
 
+#define GPIO_CS_NODE DT_ALIAS(spi_pm_gpio_cs)
+
+ZTEST(spi_pm, test_lpspi_hold_on_cs)
+{
+	static struct spi_dt_spec held;
+	const struct device *bus = spi_pm_target.bus;
+	int suspend_ret;
+	bool busy;
+
+	held = spi_pm_target;
+	held.config.operation |= SPI_HOLD_ON_CS;
+#if DT_NODE_HAS_STATUS_OKAY(GPIO_CS_NODE)
+	GPIO_Type *const gpio = (GPIO_Type *)DT_REG_ADDR(DT_GPIO_CTLR_BY_IDX(GPIO_CS_NODE,
+									  cs_gpios, 0));
+
+	held.config.cs = (struct spi_cs_control){
+		.gpio = GPIO_DT_SPEC_GET_BY_IDX(GPIO_CS_NODE, cs_gpios, 0),
+		.cs_is_gpio = true,
+	};
+#elif defined(CONFIG_SPI_NXP_LPSPI_CPU_RTIO)
+	ztest_test_skip();
+#endif
+	if (IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME)) {
+		zassert_ok(pm_device_runtime_enable(bus));
+	}
+	spi_pm_check_transfer(&held);
+	busy = pm_device_is_busy(bus);
+#if DT_NODE_HAS_STATUS_OKAY(GPIO_CS_NODE)
+	bool gpio_before = (gpio->PDOR & BIT(held.config.cs.gpio.pin)) != 0;
+#endif
+	struct spi_dt_spec other = held;
+
+	zexpect_equal(spi_release_dt(&other), -EPERM);
+	zexpect_true(pm_device_is_busy(bus));
+#if DT_NODE_HAS_STATUS_OKAY(GPIO_CS_NODE)
+	zexpect_equal((gpio->PDOR & BIT(held.config.cs.gpio.pin)) != 0, gpio_before);
+#endif
+	if (IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME)) {
+		zexpect_equal(pm_device_runtime_usage(bus), 1);
+	}
+	suspend_ret = pm_device_action_run(bus, PM_DEVICE_ACTION_SUSPEND);
+	zassert_ok(spi_release_dt(&held));
+#if DT_NODE_HAS_STATUS_OKAY(GPIO_CS_NODE)
+	zassert_true(gpio_before);
+	zassert_false(gpio->PDOR & BIT(held.config.cs.gpio.pin));
+#endif
+	zassert_true(busy);
+	zassert_equal(suspend_ret, -EBUSY);
+	zassert_false(pm_device_is_busy(bus));
+	if (IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME)) {
+		zassert_equal(pm_device_runtime_usage(bus), 0);
+		zassert_ok(pm_device_runtime_disable(bus));
+	}
+	zassert_ok(pm_device_action_run(bus, PM_DEVICE_ACTION_SUSPEND));
+	zassert_ok(pm_device_action_run(bus, PM_DEVICE_ACTION_RESUME));
+	spi_pm_check_transfer(&spi_pm_target);
+}
+
 ZTEST(spi_pm, test_lpspi_invalid_transfer_releases_pm)
 {
 	struct spi_dt_spec invalid = spi_pm_target;
