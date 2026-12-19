@@ -1,0 +1,37 @@
+# Copyright (c) 2026 Enbo Fan
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Common properties for MagnTek MT6826S / MT6835 magnetic rotary angle
+  encoders over 4-wire SPI (Mode 3, CPOL=1, CPHA=1).
+
+include: [sensor-device.yaml, spi-device.yaml]
+
+properties:
+  rotation-direction:
+    type: string
+    enum:
+      - "ccw"
+      - "cw"
+    description: |
+      Direction of magnet rotation in which the reported angle increases
+      (ROT_DIR bit in register 0x00D: ccw = 0, cw = 1). If omitted, the
+      chip's power-on EEPROM setting is preserved.
+
+  hysteresis:
+    type: int
+    enum: [0, 1, 2, 3, 4, 5, 6, 7]
+    description: |
+      Hysteresis window register code (HYST[2:0] in register 0x00D):
+        0 = 0.022 deg, 1 = 0.044 deg, 2 = 0.088 deg, 3 = 0.176 deg,
+        4 = disabled (0 deg), 5 = 0.003 deg, 6 = 0.006 deg, 7 = 0.011 deg.
+      If omitted, the chip's power-on EEPROM setting is preserved.
+
+  bandwidth:
+    type: int
+    enum: [0, 1, 2, 3, 4, 5, 6, 7]
+    description: |
+      DSP system bandwidth code (BW[2:0] in register 0x011), from 0 (baseline,
+      slowest / lowest noise) to 7 (baseline x 128, fastest). Factory default
+      is 5 (baseline x 32). If omitted, the chip's power-on EEPROM setting is
+      preserved.

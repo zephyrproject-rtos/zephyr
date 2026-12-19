@@ -1,0 +1,20 @@
+# Copyright (c) 2026 Enbo Fan
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  MagnTek MT6835 21-bit high-accuracy magnetic rotary angle encoder over SPI.
+
+  Example:
+    &spi1 {
+      status = "okay";
+
+      encoder: mt6835@0 {
+        compatible = "magntek,mt6835";
+        reg = <0>;
+        spi-max-frequency = <8000000>;
+      };
+    };
+
+compatible: "magntek,mt6835"
+
+include: magntek,mt6835-common.yaml
