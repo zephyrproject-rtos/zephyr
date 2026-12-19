@@ -5,4 +5,8 @@ config TEST_SPI_PM_RUNTIME
 	bool "Exercise consumer-managed SPI runtime PM"
 	depends on PM_DEVICE_RUNTIME
 
+config TEST_SPI_PM_LPSPI
+	bool "Exercise LPSPI-specific power management"
+	depends on SPI_NXP_LPSPI && PM_DEVICE
+
 source "Kconfig.zephyr"

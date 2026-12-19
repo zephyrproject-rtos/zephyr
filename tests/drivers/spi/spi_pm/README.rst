@@ -9,3 +9,13 @@ The ``spi-pm-target`` devicetree alias selects a JEDEC SPI NOR device.
 The fixture reads its ID before and after suspend/resume using the same
 SPI configuration. It does not erase or write flash. FRDM-MCXW70 and
 FRDM-MCXW71 use their on-board NOR and do not require external wiring.
+
+The LPSPI cases additionally check that all four PM actions restore the
+controller after simulated register loss, and that PM cannot suspend a
+controller during a transfer.
+On FRDM-MCXW70 the IRQ case also checks the Deep Sleep policy lock and
+verifies that a timed-out transfer does not leave the controller busy.
+The DMA and GPIO chip-select scenarios append test overlays with
+``EXTRA_DTC_OVERLAY_FILE`` so the board overlay still supplies ``spi-pm-target``.
+The standalone DMA and automatic runtime PM device cases disable the SPI NOR
+driver and issue SPI commands directly.
