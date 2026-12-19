@@ -171,7 +171,9 @@ void yield_worker(void *p1, void *p2, void *p3)
  * - Sleep and verify all threads ran.
  *
  * Expected result:
- * - Every thread runs, confirming yield rotates among equal peers.
+ * - Every thread runs, confirming yield rotates among equal peers: threads
+ *   with equal static priority and equal deadlines are treated as threads of
+ *   equal priority.
  *
  * @ingroup tests_kernel_sched
  *
@@ -276,7 +278,11 @@ ZTEST(suite_deadline, test_unqueued)
 	}
 }
 
-#if (CONFIG_MP_MAX_NUM_CPUS == 1)
+/* The documentation build predefines __DOXYGEN__ so the documented
+ * test below is visible to Doxygen even though CONFIG_MP_MAX_NUM_CPUS
+ * is not defined there.
+ */
+#if (CONFIG_MP_MAX_NUM_CPUS == 1) || defined(__DOXYGEN__)
 static void reschedule_wrapper(const void *param)
 {
 	ARG_UNUSED(param);
