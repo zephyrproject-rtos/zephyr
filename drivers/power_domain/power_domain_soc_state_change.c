@@ -1,11 +1,10 @@
 /*
- * Copyright 2024-25 NXP
+ * Copyright 2024-2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <zephyr/kernel.h>
 #include <zephyr/pm/device.h>
-#include <zephyr/pm/device_runtime.h>
 #include <zephyr/pm/pm.h>
 
 #include <zephyr/logging/log.h>
@@ -22,6 +21,18 @@ struct pd_visitor_context {
 	const struct device *domain;
 	enum pm_device_action action;
 };
+
+static int pd_check_runtime_suspend(const struct device *dev, void *context)
+{
+	const struct pd_visitor_context *visitor_context = context;
+
+	if (dev->pm != NULL && dev->pm_base->domain == visitor_context->domain &&
+	    dev->pm_base->state == PM_DEVICE_STATE_SUSPENDING) {
+		return -EBUSY;
+	}
+
+	return 0;
+}
 
 static int pd_domain_visitor(const struct device *dev, void *context)
 {
@@ -81,14 +92,24 @@ static int pd_pm_action(const struct device *dev, enum pm_device_action action)
 	case PM_DEVICE_ACTION_SUSPEND:
 		LOG_DBG("%s: suspending", dev->name);
 		next = pm_state_next_get(_current_cpu->id);
-		if (next == NULL) {
-			break;
+		if (next == NULL || next->state == PM_STATE_ACTIVE) {
+			/* Only the SoC sleep transition can remove power. */
+			return -ENOTSUP;
 		}
 		state = next->state;
 
 		while (config->onoff_power_states[i] != POWER_DOMAIN_DEVICE_ONOFF_STATE_MARKER) {
 			/* Check if need to do the turn off action for this state */
 			if (state == config->onoff_power_states[i]) {
+				/* TURN_OFF requires a child to be fully suspended. */
+				if (IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME_ASYNC)) {
+					int ret = device_supported_foreach(
+						dev, pd_check_runtime_suspend, &context);
+
+					if (ret < 0) {
+						return ret;
+					}
+				}
 				/* Notify devices on the domain that power is going down */
 				context.action = PM_DEVICE_ACTION_TURN_OFF;
 				(void)device_supported_foreach(dev, pd_domain_visitor, &context);

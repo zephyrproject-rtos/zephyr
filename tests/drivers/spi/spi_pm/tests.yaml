@@ -1,0 +1,88 @@
+# SPDX-FileCopyrightText: Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - drivers
+    - spi
+    - pm
+tests:
+  drivers.spi.pm.device:
+    platform_allow: [frdm_mcxw70/mcxw70ac, frdm_mcxw71/mcxw716c]
+    integration_platforms: [frdm_mcxw70/mcxw70ac]
+  drivers.spi.pm.runtime:
+    platform_allow: [frdm_mcxw70/mcxw70ac, frdm_mcxw71/mcxw716c]
+    integration_platforms: [frdm_mcxw70/mcxw70ac, frdm_mcxw71/mcxw716c]
+    extra_configs:
+      - CONFIG_PM=n
+      - CONFIG_PM_DEVICE_RUNTIME=y
+      - CONFIG_TEST_SPI_PM_RUNTIME=y
+  drivers.spi.pm.runtime_auto:
+    platform_allow: frdm_mcxw70/mcxw70ac
+    integration_platforms: [frdm_mcxw70/mcxw70ac]
+    extra_configs:
+      - CONFIG_FLASH=n
+      - CONFIG_PM=n
+      - CONFIG_PM_DEVICE_RUNTIME=y
+      - CONFIG_PM_DEVICE_RUNTIME_DEFAULT_ENABLE=y
+      - CONFIG_TEST_SPI_PM_RUNTIME=y
+  drivers.spi.pm.disabled:
+    platform_allow: [frdm_mcxw70/mcxw70ac, frdm_mcxw71/mcxw716c]
+    integration_platforms: [frdm_mcxw70/mcxw70ac]
+    extra_configs:
+      - CONFIG_PM=n
+      - CONFIG_PM_DEVICE=n
+  drivers.spi.pm.lpspi:
+    platform_allow: [frdm_mcxw70/mcxw70ac, frdm_mcxw71/mcxw716c]
+    integration_platforms: [frdm_mcxw70/mcxw70ac]
+    extra_configs:
+      - CONFIG_PM_DEVICE_RUNTIME=y
+      - CONFIG_SPI_ASYNC=y
+      - CONFIG_TEST_SPI_PM_LPSPI=y
+      - platform:frdm_mcxw70/mcxw70ac:CONFIG_PM=y
+      - platform:frdm_mcxw70/mcxw70ac:CONFIG_PM_POLICY_CUSTOM=y
+  drivers.spi.pm.lpspi.rtio:
+    platform_allow: frdm_mcxw70/mcxw70ac
+    integration_platforms: [frdm_mcxw70/mcxw70ac]
+    extra_args: EXTRA_DTC_OVERLAY_FILE="w70-gpio-cs.overlay"
+    extra_configs:
+      - CONFIG_PM_DEVICE_RUNTIME=y
+      - CONFIG_SPI_RTIO=y
+      - CONFIG_TEST_SPI_PM_LPSPI=y
+  drivers.spi.pm.lpspi.dma:
+    platform_allow: frdm_mcxw70/mcxw70ac
+    integration_platforms: [frdm_mcxw70/mcxw70ac]
+    extra_args: EXTRA_DTC_OVERLAY_FILE="w70-dma.overlay"
+    extra_configs:
+      - CONFIG_PM_DEVICE_RUNTIME=y
+      - CONFIG_DMA=y
+      - CONFIG_FLASH=n
+      - CONFIG_SPI_ASYNC=y
+      - CONFIG_SPI_NXP_LPSPI_DMA=y
+      - CONFIG_TEST_SPI_PM_LPSPI=y
+  drivers.spi.pm.lpspi.rtio_dma:
+    platform_allow: frdm_mcxw70/mcxw70ac
+    integration_platforms: [frdm_mcxw70/mcxw70ac]
+    extra_args: EXTRA_DTC_OVERLAY_FILE="w70-dma.overlay;w70-gpio-cs.overlay"
+    extra_configs:
+      - CONFIG_PM_DEVICE_RUNTIME=y
+      - CONFIG_DMA=y
+      - CONFIG_DMA_TCD_QUEUE_SIZE=6
+      - CONFIG_SPI_RTIO=y
+      - CONFIG_SPI_NXP_LPSPI_DMA=n
+      - CONFIG_SPI_NXP_LPSPI_RTIO_DMA_OVERRIDE_THRESHOLD=y
+      - CONFIG_SPI_NXP_LPSPI_RTIO_DMA_THRESHOLD=0
+      - CONFIG_TEST_SPI_PM_LPSPI=y
+  drivers.spi.pm.system.nor:
+    platform_allow: frdm_mcxw70/mcxw70ac
+    integration_platforms: [frdm_mcxw70/mcxw70ac]
+    extra_conf_files: [system.conf]
+    extra_configs:
+      - CONFIG_PM_DEVICE_RUNTIME=n
+  drivers.spi.pm.system.nor_runtime:
+    platform_allow: frdm_mcxw70/mcxw70ac
+    integration_platforms: [frdm_mcxw70/mcxw70ac]
+    extra_conf_files: [system.conf]
+    extra_configs:
+      - CONFIG_PM_DEVICE_RUNTIME=y
+      - CONFIG_PM_DEVICE_RUNTIME_DEFAULT_ENABLE=y

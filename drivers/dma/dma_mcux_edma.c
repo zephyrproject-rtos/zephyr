@@ -98,6 +98,7 @@ struct call_back {
 	dma_callback_t dma_callback;
 	struct dma_mcux_channel_transfer_edma_settings transfer_settings;
 	bool busy;
+	bool transfer_done;
 };
 
 struct dma_mcux_edma_data {
@@ -267,14 +268,14 @@ static uint8_t dma_mcux_edma_completed_tcds(edma_handle_t *handle, struct call_b
 	return completed_tcds;
 }
 
-static void nxp_edma_callback(edma_handle_t *handle, void *param, bool transferDone,
+static void nxp_edma_callback(edma_handle_t *handle, void *param, bool transfer_done,
 			      uint32_t tcds)
 {
-	int ret = -EIO;
 	struct call_back *data = (struct call_back *)param;
-	uint32_t channel = dma_mcux_edma_remove_channel_gap(data->dev, handle->channel);
 
 	if (data->transfer_settings.cyclic) {
+		const uint32_t channel =
+			dma_mcux_edma_remove_channel_gap(data->dev, handle->channel);
 		const uint8_t completed_tcds = dma_mcux_edma_completed_tcds(handle, data, channel);
 
 		if (completed_tcds == 0U) {
@@ -285,18 +286,19 @@ static void nxp_edma_callback(edma_handle_t *handle, void *param, bool transferD
 		data->transfer_settings.empty_tcds += completed_tcds;
 		/* In loop mode, DMA is always busy. */
 		data->busy = true;
-		ret = DMA_STATUS_COMPLETE;
 		for (uint8_t i = 0U; i < completed_tcds; i++) {
-			data->dma_callback(data->dev, data->user_data, channel, ret);
+			data->dma_callback(data->dev, data->user_data, channel,
+					   DMA_STATUS_COMPLETE);
 		}
 		return;
-	} else if (transferDone) {
+	}
+
+	data->transfer_done = transfer_done;
+	if (transfer_done) {
 		/* DMA is no longer busy when there are no remaining TCDs to transfer */
 		data->busy = (handle->tcdPool != NULL) && (handle->tcdUsed > 0);
-		ret = DMA_STATUS_COMPLETE;
 	}
 	LOG_DBG("transfer %d", tcds);
-	data->dma_callback(data->dev, data->user_data, channel, ret);
 }
 
 static void dma_mcux_edma_irq_handler(const struct device *dev, uint32_t channel)
@@ -305,9 +307,19 @@ static void dma_mcux_edma_irq_handler(const struct device *dev, uint32_t channel
 	uint32_t flag = EDMA_GetChannelStatusFlags(DEV_BASE(dev), hw_channel);
 
 	if (flag & kEDMA_InterruptFlag) {
+		struct call_back *data = DEV_CHANNEL_DATA(dev, channel);
+		const bool cyclic = data->transfer_settings.cyclic;
+
 		LOG_DBG("IRQ OCCURRED");
 		/* EDMA interrupt flag is cleared here */
-		EDMA_HandleIRQ(DEV_EDMA_HANDLE(dev, channel));
+		EDMA_HandleIRQ(&data->edma_handle);
+		/* The HAL can still clear DONE after its callback. Tell non-cyclic
+		 * clients only after it returns, so they can rearm the channel.
+		 */
+		if (!cyclic && data->dma_callback != NULL) {
+			data->dma_callback(dev, data->user_data, channel,
+					   data->transfer_done ? DMA_STATUS_COMPLETE : -EIO);
+		}
 		LOG_DBG("IRQ DONE");
 	}
 
