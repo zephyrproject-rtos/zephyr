@@ -89,6 +89,17 @@ tests:
     platform_allow:
       - frdm_rw612
       - rd_rw612_bga
+  sample.net.wifi.nxp.frdm_mcxn947.m2_2ll_sdio_spi:
+    build_only: true
+    extra_args:
+      - SHIELD=nxp_adapter_m2_2ll_wifi_bt
+      - EXTRA_CONF_FILE="nxp/arduino_adapter.conf nxp/sdhc_spi.conf"
+      - DTC_OVERLAY_FILE=../../../../boards/nxp/frdm_mcxn947/dts/sdhc_spi.overlay
+    extra_configs:
+      - CONFIG_BUILD_ONLY_NO_BLOBS=y
+    platform_allow: frdm_mcxn947/mcxn947/cpu0
+    integration_platforms:
+      - frdm_mcxn947/mcxn947/cpu0
   sample.net.wifi.nxp.11ac_disabled:
     extra_configs:
       - CONFIG_BUILD_ONLY_NO_BLOBS=y
