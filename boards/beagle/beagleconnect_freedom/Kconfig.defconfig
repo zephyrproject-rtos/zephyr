@@ -1,0 +1,13 @@
+# Copyright (c) 2026 Ayush Singh, BeagleBoard.org Foundation
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_BEAGLECONNECT_FREEDOM
+
+# Must match the MCUboot logical sector size set in sysbuild.cmake, since the
+# secondary slot's hardware sector size (4 KiB) differs from the primary slot's.
+# Only swap using offset needs this on the application side: it places updates
+# one sector into the secondary slot.
+configdefault IMG_CUSTOM_SECTOR_SIZE
+	default 8192 if MCUBOOT_BOOTLOADER_MODE_SWAP_USING_OFFSET
+
+endif # BOARD_BEAGLECONNECT_FREEDOM
