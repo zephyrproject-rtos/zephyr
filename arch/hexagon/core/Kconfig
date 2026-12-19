@@ -55,6 +55,7 @@ config CPU_HAS_HEXAGON_HVX
 config HEXAGON_HVX
 	bool "HVX coprocessor support"
 	depends on CPU_HAS_HEXAGON_HVX
+	depends on MULTITHREADING
 	help
 	  Use Hexagon Vector eXtensions (HVX) from application code, which is
 	  built with -mhvx (other libraries must add it themselves). Any

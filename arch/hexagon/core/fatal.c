@@ -251,7 +251,8 @@ static void z_hexagon_unwind_stack(const struct arch_esf *esf)
 static FUNC_NORETURN void z_hexagon_fatal_error_return(unsigned int reason)
 {
 	/* arch_is_in_isr() tracks IRQ nesting, not exception/machine-check events. */
-	if (!arch_is_in_isr() && z_is_thread_dead(_current)) {
+	if (IS_ENABLED(CONFIG_MULTITHREADING) && !arch_is_in_isr() &&
+	    z_is_thread_dead(_current)) {
 		z_swap_unlocked();
 	}
 
