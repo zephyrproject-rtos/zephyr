@@ -702,6 +702,92 @@ ZTEST(test_mdns_responder, test_external_records_clear)
 				     sizeof(payload_foo_tcp_local));
 }
 
+struct ext_record_walk {
+	const struct dns_sd_rec *seen[EXT_RECORDS_NUM + 1];
+	int count;
+};
+
+static void collect_ext_record(const struct dns_sd_rec *record, void *user_data)
+{
+	struct ext_record_walk *walk = user_data;
+
+	if ((size_t)walk->count < ARRAY_SIZE(walk->seen)) {
+		walk->seen[walk->count] = record;
+	}
+
+	walk->count++;
+}
+
+/* mdns_responder_foreach_ext_record() visits every registered record once, in
+ * the order of the array, and none once they are unregistered.
+ */
+ZTEST(test_mdns_responder, test_foreach_ext_record)
+{
+	struct ext_record_walk walk = {0};
+
+	zassert_equal(mdns_responder_foreach_ext_record(NULL, &walk), -EINVAL,
+		      "A NULL callback must be rejected");
+
+	zassert_equal(mdns_responder_foreach_ext_record(collect_ext_record, &walk), EXT_RECORDS_NUM,
+		      "Wrong number of records reported");
+	zassert_equal(walk.count, EXT_RECORDS_NUM, "Callback not called once per record");
+
+	for (int i = 0; i < EXT_RECORDS_NUM; ++i) {
+		zassert_equal_ptr(walk.seen[i], &records[i], "Record %d out of order", i);
+	}
+
+	zassert_ok(mdns_responder_set_ext_records(NULL, 0),
+		   "Failed to unregister the external records");
+
+	walk = (struct ext_record_walk){0};
+
+	zassert_equal(mdns_responder_foreach_ext_record(collect_ext_record, &walk), 0,
+		      "Records reported after unregistering them");
+	zassert_equal(walk.count, 0, "Callback called with no records registered");
+}
+
+struct ext_record_replace_walk {
+	struct ext_record_walk walk;
+	bool replaced;
+};
+
+static void replace_ext_records(const struct dns_sd_rec *record, void *user_data)
+{
+	struct ext_record_replace_walk *replace = user_data;
+
+	collect_ext_record(record, &replace->walk);
+
+	if (!replace->replaced) {
+		replace->replaced = true;
+		zassert_ok(mdns_responder_set_ext_records(&records[EXT_RECORDS_NUM - 1], 1),
+			   "Failed to replace the external records from the callback");
+	}
+}
+
+/* A callback that replaces the records despite the documentation (the lock is
+ * recursive, so it doesn't deadlock) leaves the walk on the array it started
+ * with, and the next walk sees the new one.
+ */
+ZTEST(test_mdns_responder, test_foreach_ext_record_replaced_by_callback)
+{
+	struct ext_record_replace_walk replace = {0};
+	struct ext_record_walk walk = {0};
+
+	zassert_equal(mdns_responder_foreach_ext_record(replace_ext_records, &replace),
+		      EXT_RECORDS_NUM, "Wrong number of records reported");
+	zassert_equal(replace.walk.count, EXT_RECORDS_NUM, "Callback not called once per record");
+
+	for (int i = 0; i < EXT_RECORDS_NUM; ++i) {
+		zassert_equal_ptr(replace.walk.seen[i], &records[i],
+				  "Record %d not from the array the walk started with", i);
+	}
+
+	zassert_equal(mdns_responder_foreach_ext_record(collect_ext_record, &walk), 1,
+		      "Wrong number of records after the replacement");
+	zassert_equal_ptr(walk.seen[0], &records[EXT_RECORDS_NUM - 1],
+			  "The replacement isn't the registered array");
+}
+
 static void skip_labels(struct net_pkt *pkt)
 {
 	uint8_t label_len;

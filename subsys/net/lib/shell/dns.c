@@ -14,6 +14,7 @@ LOG_MODULE_DECLARE(net_shell);
 #include <zephyr/net/socket.h>
 #include <zephyr/net/dns_resolve.h>
 #include <zephyr/net/dns_sd.h>
+#include <zephyr/net/mdns_responder.h>
 #include "dns/dns_sd.h"
 
 #include "net_shell_private.h"
@@ -355,41 +356,63 @@ static int cmd_net_dns(const struct shell *sh, size_t argc, char *argv[])
 	return 0;
 }
 
+#if defined(CONFIG_DNS_SD)
+struct dns_list_ctx {
+	const struct shell *sh;
+	int n_records;
+};
+
+static void print_dns_sd_record(const struct dns_sd_rec *record, void *user_data)
+{
+#define MAX_PORT_LEN 6
+	struct dns_list_ctx *ctx = user_data;
+	const struct shell *sh = ctx->sh;
+	char buf[MAX_PORT_LEN];
+
+	if (!dns_sd_rec_is_valid(record)) {
+		return;
+	}
+
+	if (ctx->n_records == 0) {
+		PR("     DNS service records\n");
+	}
+
+	++ctx->n_records;
+
+	if (record->port != NULL) {
+		snprintk(buf, sizeof(buf), "%u", net_ntohs(*record->port));
+	}
+
+	PR("[%2d] %s.%s%s%s%s%s%s%s\n",
+	   ctx->n_records,
+	   record->instance != NULL ? record->instance : "",
+	   record->service != NULL ? record->service : "",
+	   record->proto != NULL ? "." : "",
+	   record->proto != NULL ? record->proto : "",
+	   record->domain != NULL ? "." : "",
+	   record->domain != NULL ? record->domain : "",
+	   record->port != NULL ? ":" : "",
+	   record->port != NULL ? buf : "");
+}
+#endif /* CONFIG_DNS_SD */
+
 static int cmd_net_dns_list(const struct shell *sh, size_t argc, char *argv[])
 {
 #if defined(CONFIG_DNS_SD)
-#define MAX_PORT_LEN 6
-	char buf[MAX_PORT_LEN];
-	int n_records = 0;
+	struct dns_list_ctx ctx = {
+		.sh = sh,
+	};
 
 	DNS_SD_FOREACH(record) {
-		if (!dns_sd_rec_is_valid(record)) {
-			continue;
-		}
-
-		if (n_records == 0) {
-			PR("     DNS service records\n");
-		}
-
-		++n_records;
-
-		if (record->port != NULL) {
-			snprintk(buf, sizeof(buf), "%u", net_ntohs(*record->port));
-		}
-
-		PR("[%2d] %s.%s%s%s%s%s%s%s\n",
-		   n_records,
-		   record->instance != NULL ? record->instance : "",
-		   record->service != NULL ? record->service : "",
-		   record->proto != NULL ? "." : "",
-		   record->proto != NULL ? record->proto : "",
-		   record->domain != NULL ? "." : "",
-		   record->domain != NULL ? record->domain : "",
-		   record->port != NULL ? ":" : "",
-		   record->port != NULL ? buf : "");
+		print_dns_sd_record(record, &ctx);
 	}
 
-	if (n_records == 0) {
+#if defined(CONFIG_MDNS_RESPONDER)
+	/* Records an application gave the responder at runtime */
+	(void)mdns_responder_foreach_ext_record(print_dns_sd_record, &ctx);
+#endif
+
+	if (ctx.n_records == 0) {
 		PR("No DNS service records found.\n");
 		return 0;
 	}
