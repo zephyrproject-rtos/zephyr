@@ -42,6 +42,7 @@ extern "C" {
 #define DW_SPI_REG_RX_SAMPLE_DLY	(0xf0)
 
 #define DW_SPI_MIN_SCKDIV		(0x2)
+#define DW_SPI_MAX_SCKDIV               (0xfffe)
 
 /* Register helpers */
 DEFINE_MM_REG_WRITE(ctrlr0, DW_SPI_REG_CTRLR0, 32)

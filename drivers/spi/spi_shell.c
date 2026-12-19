@@ -48,7 +48,18 @@
 struct spi_shell_device {
 	/* Device name. Either a spi bus or a spi device. */
 	const char *name;
-	struct spi_dt_spec spec;
+	/* SPI bus (controller) device. */
+	const struct device *bus;
+	/*
+	 * SPI drivers may compare spi_config pointers to detect a configuration
+	 * change, so a config that was passed to a transfer is never modified.
+	 * New settings are written to the other slot, which then becomes active.
+	 */
+	struct spi_config config[2];
+	/* Index of the active config slot. */
+	uint8_t active;
+	/* True if the active config slot has been passed to a transfer. */
+	bool in_use;
 };
 
 /* Struct used to map a label to a name of the associated spi_shell_device. */
@@ -62,21 +73,19 @@ struct map {
 #define INST_SPI_SHELL_DEVICE_AS_SPI_DEV(node_id)                                                  \
 	{                                                                                          \
 		.name = DEVICE_DT_NAME(node_id),                                                   \
-		.spec = SPI_DT_SPEC_GET(node_id, 0),                                               \
+		.bus = DEVICE_DT_GET(DT_BUS(node_id)),                                             \
+		.config = {SPI_CONFIG_DT(node_id, SPI_OP_MODE_CONTROLLER | SPI_WORD_SET(8))},      \
 	},
 
 #define INST_SPI_SHELL_DEVICE_AS_SPI_DEV_AS_SPI_BUS(dev)                                           \
 	(struct spi_shell_device)                                                                  \
 	{                                                                                          \
 		.name = dev->name,                                                                 \
-		.spec = {                                                                          \
-			.bus = dev,                                                                \
-			.config =                                                                  \
-				{                                                                  \
-					.frequency = 1000000,                                      \
-					.operation = SPI_OP_MODE_CONTROLLER | SPI_WORD_SET(8),     \
-				},                                                                 \
-		},                                                                                 \
+		.bus = dev,                                                                        \
+		.config = {{                                                                       \
+			.frequency = 1000000,                                                      \
+			.operation = SPI_OP_MODE_CONTROLLER | SPI_WORD_SET(8),                     \
+		}},                                                                                \
 	}
 
 #define INST_MAP(nodelabel, node_id)                                                               \
@@ -194,17 +203,17 @@ static int spi_buses_init(void)
 }
 
 /**
- * @brief Find spi_dt_spec by label (either nodelabel or nodename).
+ * @brief Find spi_shell_device by label (either nodelabel or nodename).
  *
  * The label can belong to either a spi bus or a spi device. We first look up the name
  * associated with the given label in the maps array. If the name is found, we then search
- * the spi_shell_devices array for a matching name and return the corresponding spi_dt_spec.
+ * the spi_shell_devices array for a matching name and return the corresponding device.
  *
  * @param[in] label
  *
- * @return Pointer to spi_dt_spec if found, NULL otherwise.
+ * @return Pointer to spi_shell_device if found, NULL otherwise.
  */
-static struct spi_dt_spec *find_spec_by_label(const char *label)
+static struct spi_shell_device *find_device_by_label(const char *label)
 {
 	const char *name = NULL;
 	static bool initialized;
@@ -227,11 +236,34 @@ static struct spi_dt_spec *find_spec_by_label(const char *label)
 
 	for (size_t i = 0; i < num_spi_shell_devices; i++) {
 		if (strcmp(name, spi_shell_devices[i].name) == 0) {
-			return &spi_shell_devices[i].spec;
+			return &spi_shell_devices[i];
 		}
 	}
 
 	return NULL;
+}
+
+/**
+ * @brief Get the spi_config to write new settings to.
+ *
+ * If the active config has been passed to a transfer, copy it to the other slot and make that
+ * slot active, so the next transfer uses a different spi_config pointer.
+ *
+ * @param[in] sdev
+ *
+ * @return Pointer to the active spi_config, which is safe to modify.
+ */
+static struct spi_config *config_for_update(struct spi_shell_device *sdev)
+{
+	if (sdev->in_use) {
+		uint8_t next = (sdev->active == 0U) ? 1U : 0U;
+
+		sdev->config[next] = sdev->config[sdev->active];
+		sdev->active = next;
+		sdev->in_use = false;
+	}
+
+	return &sdev->config[sdev->active];
 }
 
 static void get_gpio_device_name(size_t idx, struct shell_static_entry *entry)
@@ -283,9 +315,9 @@ static int cmd_spi_transceive(const struct shell *ctx, size_t argc, char **argv)
 	uint8_t rx_buffer[MAX_SPI_BYTES] = {0};
 	uint8_t tx_buffer[MAX_SPI_BYTES] = {0};
 
-	struct spi_dt_spec *spec = find_spec_by_label(argv[TXRX_ARGV_SPI_DEV]);
+	struct spi_shell_device *sdev = find_device_by_label(argv[TXRX_ARGV_SPI_DEV]);
 
-	if (spec == NULL) {
+	if (sdev == NULL) {
 		shell_error(ctx, "device %s not found.", argv[TXRX_ARGV_SPI_DEV]);
 		return -ENODEV;
 	}
@@ -302,7 +334,9 @@ static int cmd_spi_transceive(const struct shell *ctx, size_t argc, char **argv)
 	const struct spi_buf_set tx_buf_set = {.buffers = &tx_buffers, .count = 1};
 	const struct spi_buf_set rx_buf_set = {.buffers = &rx_buffers, .count = 1};
 
-	int ret = spi_transceive_dt(spec, &tx_buf_set, &rx_buf_set);
+	sdev->in_use = true;
+
+	int ret = spi_transceive(sdev->bus, &sdev->config[sdev->active], &tx_buf_set, &rx_buf_set);
 
 	if (ret < 0) {
 		shell_error(ctx, "spi_transceive returned %d", ret);
@@ -322,9 +356,10 @@ static int cmd_spi_conf(const struct shell *ctx, size_t argc, char **argv)
 {
 	spi_operation_t operation = SPI_WORD_SET(8) | SPI_OP_MODE_CONTROLLER;
 
-	struct spi_dt_spec *spec = find_spec_by_label(argv[CONF_ARGV_SPI_DEV]);
+	struct spi_shell_device *sdev = find_device_by_label(argv[CONF_ARGV_SPI_DEV]);
+	struct spi_config *config;
 
-	if (spec == NULL) {
+	if (sdev == NULL) {
 		shell_error(ctx, "device %s not found.", argv[CONF_ARGV_SPI_DEV]);
 		return -ENODEV;
 	}
@@ -370,17 +405,21 @@ static int cmd_spi_conf(const struct shell *ctx, size_t argc, char **argv)
 	}
 
 out:
-	spec->config.frequency = frequency;
-	spec->config.operation = operation;
+	config = config_for_update(sdev);
+	config->frequency = frequency;
+	config->operation = operation;
 
 	return 0;
 }
 
 static int cmd_spi_conf_cs(const struct shell *ctx, size_t argc, char **argv)
 {
-	struct spi_dt_spec *spec = find_spec_by_label(argv[CS_ARGV_SPI_DEV]);
+	struct spi_shell_device *sdev = find_device_by_label(argv[CS_ARGV_SPI_DEV]);
+	struct spi_config *config;
+	uint32_t flags = 0U;
+	bool has_flags = false;
 
-	if (spec == NULL) {
+	if (sdev == NULL) {
 		shell_error(ctx, "device %s not found.", argv[CS_ARGV_SPI_DEV]);
 		return -ENODEV;
 	}
@@ -400,20 +439,25 @@ static int cmd_spi_conf_cs(const struct shell *ctx, size_t argc, char **argv)
 		return -EINVAL;
 	}
 
-	spec->config.cs.gpio.port = dev;
-	spec->config.cs.gpio.pin = pin;
-	spec->config.cs.cs_is_gpio = true;
-
 	/* Include flags if provided */
 	if (argc == (CS_ARGV_GPIO_FLAGS + 1)) {
-		uint32_t flags = strtol(argv[CS_ARGV_GPIO_FLAGS], &endptr, 16);
+		flags = strtol(argv[CS_ARGV_GPIO_FLAGS], &endptr, 16);
 
 		if (endptr == argv[CS_ARGV_GPIO_FLAGS]) {
 			shell_error(ctx, "invalid gpio flags: %s", argv[CS_ARGV_GPIO_FLAGS]);
 			return -EINVAL;
 		}
 
-		spec->config.cs.gpio.dt_flags = flags;
+		has_flags = true;
+	}
+
+	config = config_for_update(sdev);
+	config->cs.gpio.port = dev;
+	config->cs.gpio.pin = pin;
+	config->cs.cs_is_gpio = true;
+
+	if (has_flags) {
+		config->cs.gpio.dt_flags = flags;
 	}
 
 	return 0;
