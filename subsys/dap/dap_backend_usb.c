@@ -6,6 +6,7 @@
 
 #include <zephyr/usb/usbd.h>
 #include <zephyr/drivers/usb/udc.h>
+#include <zephyr/drivers/usb/usb_buf.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/dap/dap_link.h>
 
@@ -18,12 +19,15 @@ LOG_MODULE_REGISTER(dap_usb, CONFIG_DAP_LOG_LEVEL);
  * This file implements CMSIS DAP USB backend function using bulk endpoints.
  */
 
+#define DAP_USB_BUF_SIZE MAX(USBD_MAX_BULK_MPS, CONFIG_CMSIS_DAP_USB_FS_PACKET_SIZE)
+
+BUILD_ASSERT(CONFIG_CMSIS_DAP_USB_FS_PACKET_SIZE % 64U == 0U,
+	     "Full-speed CMSIS-DAP packet size must be a multiple of 64");
+
 static uint8_t response_buf[512];
 
-NET_BUF_POOL_FIXED_DEFINE(dap_func_pool,
-			  1, 0, sizeof(struct udc_buf_info), NULL);
-
-UDC_STATIC_BUF_DEFINE(dap_func_buf, 512);
+UDC_BUF_POOL_DEFINE(dap_func_pool, CONFIG_CMSIS_DAP_PACKET_COUNT, DAP_USB_BUF_SIZE,
+		    sizeof(struct udc_buf_info), NULL);
 
 struct dap_func_desc {
 	struct usb_if_descriptor if0;
@@ -58,17 +62,45 @@ static uint8_t dap_func_get_bulk_out(struct usbd_class_data *const c_data)
 	return desc->if0_out_ep.bEndpointAddress;
 }
 
-static uint8_t dap_func_get_bulk_in(struct usbd_class_data *const c_data)
+static const struct usb_ep_descriptor *dap_func_get_bulk_in(struct usbd_class_data *const c_data)
 {
 	struct dap_func_data *data = usbd_class_get_private(c_data);
 	struct usbd_context *uds_ctx = usbd_class_get_ctx(c_data);
 	struct dap_func_desc *desc = data->desc;
 
 	if (usbd_bus_speed(uds_ctx) == USBD_SPEED_HS) {
-		return desc->if0_hs_in_ep.bEndpointAddress;
+		return &desc->if0_hs_in_ep;
 	}
 
-	return desc->if0_in_ep.bEndpointAddress;
+	return &desc->if0_in_ep;
+}
+
+static uint16_t dap_func_packet_size(struct usbd_context *uds_ctx)
+{
+	if (USBD_SUPPORTS_HIGH_SPEED && usbd_bus_speed(uds_ctx) == USBD_SPEED_HS) {
+		return 512U;
+	}
+
+	return CONFIG_CMSIS_DAP_USB_FS_PACKET_SIZE;
+}
+
+static int dap_func_queue_out(struct usbd_class_data *const c_data, struct net_buf *buf)
+{
+	struct usbd_context *uds_ctx = usbd_class_get_ctx(c_data);
+	struct udc_buf_info *bi = udc_get_buf_info(buf);
+	int ret;
+
+	net_buf_reset(buf);
+	buf->size = dap_func_packet_size(uds_ctx);
+	memset(bi, 0, sizeof(*bi));
+	bi->ep = dap_func_get_bulk_out(c_data);
+	ret = usbd_ep_enqueue(c_data, buf);
+	if (ret != 0) {
+		LOG_ERR("Failed to enqueue buffer for ep 0x%02x: %d", bi->ep, ret);
+		usbd_ep_buf_free(uds_ctx, buf);
+	}
+
+	return ret;
 }
 
 static int dap_func_request_handler(struct usbd_class_data *c_data,
@@ -76,41 +108,43 @@ static int dap_func_request_handler(struct usbd_class_data *c_data,
 {
 	struct usbd_context *uds_ctx = usbd_class_get_ctx(c_data);
 	struct dap_func_data *data = usbd_class_get_private(c_data);
-	struct udc_buf_info *bi = NULL;
+	struct udc_buf_info *bi = udc_get_buf_info(buf);
 
-	bi = (struct udc_buf_info *)net_buf_user_data(buf);
 	LOG_DBG("Transfer finished %p -> ep 0x%02x, len %u, err %d",
 		(void *)c_data, bi->ep, buf->len, err);
 
-	if (atomic_test_bit(&data->state, SAMPLE_FUNCTION_ENABLED) && err == 0) {
-		uint8_t ep = bi->ep;
-		size_t len;
-
-		memset(bi, 0, sizeof(struct udc_buf_info));
-		if (ep == dap_func_get_bulk_in(c_data)) {
-			bi->ep = dap_func_get_bulk_out(c_data);
-			net_buf_reset(buf);
-		} else {
-			bi->ep = dap_func_get_bulk_in(c_data);
-
-			len = dap_link_execute_cmd(data->dap_link_ctx,
-						   buf->data, response_buf);
-			net_buf_reset(buf);
-			LOG_DBG("response length %u, starting with [0x%02X, 0x%02X]",
-				len, response_buf[0], response_buf[1]);
-			net_buf_add_mem(buf, response_buf, MIN(len, net_buf_tailroom(buf)));
-		}
-
-		if (usbd_ep_enqueue(c_data, buf)) {
-			LOG_ERR("Failed to enqueue buffer");
-			usbd_ep_buf_free(uds_ctx, buf);
-		}
-	} else {
-		LOG_ERR("Function is disabled or transfer failed");
+	if (!atomic_test_bit(&data->state, SAMPLE_FUNCTION_ENABLED)) {
 		usbd_ep_buf_free(uds_ctx, buf);
+		return 0;
 	}
 
-	return 0;
+	if (err == 0 && USB_EP_DIR_IS_OUT(bi->ep) && buf->len != 0U) {
+		const struct usb_ep_descriptor *ep = dap_func_get_bulk_in(c_data);
+		size_t len = dap_link_execute_cmd(data->dap_link_ctx,
+						   buf->data, response_buf);
+
+		net_buf_reset(buf);
+		LOG_DBG("response length %u, starting with [0x%02X, 0x%02X]",
+			len, response_buf[0], response_buf[1]);
+		net_buf_add_mem(buf, response_buf, MIN(len, net_buf_tailroom(buf)));
+		memset(bi, 0, sizeof(*bi));
+		bi->ep = ep->bEndpointAddress;
+
+		if (buf->len != 0U && buf->len < buf->size &&
+		    buf->len % sys_le16_to_cpu(ep->wMaxPacketSize) == 0U) {
+			udc_ep_buf_set_zlp(buf);
+		}
+
+		int ret = usbd_ep_enqueue(c_data, buf);
+
+		if (ret == 0) {
+			return 0;
+		}
+
+		LOG_ERR("Failed to enqueue buffer for ep 0x%02x: %d", bi->ep, ret);
+	}
+
+	return dap_func_queue_out(c_data, buf);
 }
 
 static const void *dap_func_get_desc(struct usbd_class_data *const c_data,
@@ -125,57 +159,30 @@ static const void *dap_func_get_desc(struct usbd_class_data *const c_data,
 	return data->fs_desc;
 }
 
-struct net_buf *dap_func_buf_alloc(struct usbd_class_data *const c_data,
-				const uint8_t ep)
-{
-	struct usbd_context *uds_ctx = usbd_class_get_ctx(c_data);
-	struct net_buf *buf = NULL;
-	struct udc_buf_info *bi;
-	size_t size;
-
-	if (usbd_bus_speed(uds_ctx) == USBD_SPEED_HS) {
-		size = 512U;
-	} else {
-		size = 64U;
-	}
-
-	buf = net_buf_alloc_with_data(&dap_func_pool, dap_func_buf, size, K_NO_WAIT);
-	net_buf_reset(buf);
-	if (!buf) {
-		return NULL;
-	}
-
-	bi = udc_get_buf_info(buf);
-	memset(bi, 0, sizeof(struct udc_buf_info));
-	bi->ep = ep;
-
-	return buf;
-}
-
 static void dap_func_enable(struct usbd_class_data *const c_data)
 {
 	struct dap_func_data *data = usbd_class_get_private(c_data);
 	struct usbd_context *uds_ctx = usbd_class_get_ctx(c_data);
-	struct net_buf *buf;
 
 	LOG_INF("Configuration enabled");
 
-	if (!atomic_test_and_set_bit(&data->state, SAMPLE_FUNCTION_ENABLED)) {
-		if (usbd_bus_speed(uds_ctx) == USBD_SPEED_HS) {
-			dap_link_set_pkt_size(data->dap_link_ctx, 512);
-		} else {
-			dap_link_set_pkt_size(data->dap_link_ctx, 64);
-		}
+	if (atomic_test_and_set_bit(&data->state, SAMPLE_FUNCTION_ENABLED)) {
+		return;
+	}
 
-		buf = dap_func_buf_alloc(c_data, dap_func_get_bulk_out(c_data));
+	dap_link_set_pkt_size(data->dap_link_ctx, dap_func_packet_size(uds_ctx));
+
+	/* Each buffer stays with its command from USB OUT through USB IN. */
+	for (size_t i = 0; i < CONFIG_CMSIS_DAP_PACKET_COUNT; i++) {
+		struct net_buf *buf = net_buf_alloc_fixed(&dap_func_pool, K_NO_WAIT);
+
 		if (buf == NULL) {
-			LOG_ERR("Failed to allocate buffer");
-			return;
+			/* Buffers awaiting completion can be requeued by the request handler. */
+			break;
 		}
 
-		if (usbd_ep_enqueue(c_data, buf)) {
-			LOG_ERR("Failed to enqueue buffer");
-			usbd_ep_buf_free(uds_ctx, buf);
+		if (dap_func_queue_out(c_data, buf) != 0) {
+			break;
 		}
 	}
 }
