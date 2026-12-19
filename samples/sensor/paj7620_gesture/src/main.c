@@ -54,7 +54,7 @@ static void print_hand_gesture(uint16_t gest_flags)
 	}
 }
 
-#ifdef CONFIG_PAJ7620_TRIGGER_OWN_THREAD
+#ifdef CONFIG_PAJ7620_TRIGGER
 static void trigger_main_loop(const struct device *dev)
 {
 	struct sensor_value data;
