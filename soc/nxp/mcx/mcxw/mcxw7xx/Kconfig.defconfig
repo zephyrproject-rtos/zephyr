@@ -128,11 +128,15 @@ if SOC_MCXW70AC && PM
 configdefault PM_DEVICE
 	default y
 
-configdefault POWER_DOMAIN
-	default y if PM_DEVICE
-
 # The devices are turned back on from the idle thread.
 configdefault IDLE_STACK_SIZE
 	default 640 if PM_DEVICE
 
 endif # SOC_MCXW70AC && PM
+
+if SOC_MCXW70AC && PM_DEVICE
+
+configdefault POWER_DOMAIN
+	default y
+
+endif
