@@ -1748,26 +1748,13 @@ static void conn_state_actions(struct bt_conn *conn, bt_conn_state_t old_state,
 	}
 }
 
-void bt_conn_set_state(struct bt_conn *conn, bt_conn_state_t state)
+/* The part of a transition made under conn_state_lock: the others see the new
+ * state only together with it
+ */
+static void conn_state_change_locked(struct bt_conn *conn, bt_conn_state_t old_state,
+				     bt_conn_state_t state)
 {
-	bt_conn_state_t old_state;
-	k_spinlock_key_t key;
-
-	LOG_DBG("%s -> %s", state2str(conn->state), state2str(state));
-
-	/* Called concurrently from application threads, bt_disable() and the
-	 * Bluetooth workqueue, so the state is checked and changed under a
-	 * lock: only one caller runs the actions of a transition.
-	 */
-	key = k_spin_lock(&conn_state_lock);
-	old_state = conn->state;
 	conn->state = state;
-
-	if (old_state == state) {
-		k_spin_unlock(&conn_state_lock, key);
-		LOG_WRN("no transition %s", state2str(state));
-		return;
-	}
 
 	/* For a connection other than ISO, take a reference for the
 	 * transition out of DISCONNECTED and keep it until the connection is
@@ -1793,9 +1780,54 @@ void bt_conn_set_state(struct bt_conn *conn, bt_conn_state_t state)
 				       K_MSEC(10 * bt_dev.create_param.timeout));
 	}
 #endif /* CONFIG_BT_CENTRAL */
+}
+
+void bt_conn_set_state(struct bt_conn *conn, bt_conn_state_t state)
+{
+	bt_conn_state_t old_state;
+	k_spinlock_key_t key;
+
+	LOG_DBG("%s -> %s", state2str(conn->state), state2str(state));
+
+	/* Called concurrently from application threads, bt_disable() and the
+	 * Bluetooth workqueue, so the state is checked and changed under a
+	 * lock: only one caller runs the actions of a transition.
+	 */
+	key = k_spin_lock(&conn_state_lock);
+	old_state = conn->state;
+	if (old_state == state) {
+		k_spin_unlock(&conn_state_lock, key);
+		LOG_WRN("no transition %s", state2str(state));
+		return;
+	}
+
+	conn_state_change_locked(conn, old_state, state);
 	k_spin_unlock(&conn_state_lock, key);
 
 	conn_state_actions(conn, old_state, state);
+}
+
+bool bt_conn_set_disconnected_if(struct bt_conn *conn, bt_conn_state_t from, uint8_t err)
+{
+	k_spinlock_key_t key;
+
+	__ASSERT_NO_MSG(from != BT_CONN_DISCONNECTED);
+
+	key = k_spin_lock(&conn_state_lock);
+	if (conn->state != from) {
+		k_spin_unlock(&conn_state_lock, key);
+		return false;
+	}
+
+	conn->err = err;
+	conn_state_change_locked(conn, from, BT_CONN_DISCONNECTED);
+	k_spin_unlock(&conn_state_lock, key);
+
+	LOG_DBG("%s -> %s", state2str(from), state2str(BT_CONN_DISCONNECTED));
+
+	conn_state_actions(conn, from, BT_CONN_DISCONNECTED);
+
+	return true;
 }
 
 struct bt_conn *bt_conn_lookup_handle(uint16_t handle, enum bt_conn_type type)
@@ -2926,8 +2958,12 @@ static int send_conn_le_param_update(struct bt_conn *conn,
 }
 
 #if defined(CONFIG_BT_CLASSIC)
+/* Several SCO connections can exist with a peer. One being set up comes first: the Synchronous
+ * Connection Complete event gives only the address.
+ */
 static struct bt_conn *conn_lookup_sco(struct bt_conn *conn)
 {
+	struct bt_conn *found = NULL;
 	int i;
 
 	for (i = 0; i < ARRAY_SIZE(sco_conns); i++) {
@@ -2938,14 +2974,25 @@ static struct bt_conn *conn_lookup_sco(struct bt_conn *conn)
 		}
 
 		/* The type tells that the object has been set up that far */
-		if (bt_conn_is_sco(sco) && sco->sco.acl == conn) {
+		if (!bt_conn_is_sco(sco) || sco->sco.acl != conn) {
+			bt_conn_unref(sco);
+			continue;
+		}
+
+		if (sco->state == BT_CONN_INITIATING) {
+			bt_conn_drop(&found);
 			return sco;
 		}
 
-		bt_conn_unref(sco);
+		if (found != NULL) {
+			bt_conn_unref(sco);
+			continue;
+		}
+
+		found = bt_conn_take(&sco);
 	}
 
-	return NULL;
+	return found;
 }
 #endif /* CONFIG_BT_CLASSIC */
 
@@ -3169,7 +3216,7 @@ struct bt_conn *bt_conn_lookup_addr_br(const bt_addr_t *peer)
 		/* The application can hold a reference to the object of a
 		 * connection that is gone while the peer connects again.
 		 */
-		if (conn->state == BT_CONN_DISCONNECTED) {
+		if (conn->state == BT_CONN_DISCONNECTED || bt_conn_br_setup_abandoned(conn)) {
 			bt_conn_unref(conn);
 			continue;
 		}
