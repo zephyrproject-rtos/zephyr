@@ -120,6 +120,19 @@ static const struct arm_mmu_flat_range mmu_zephyr_ranges[] = {
 	  .attrs = MT_STRONGLY_ORDERED |
 		   MPERM_R | MPERM_W},
 #endif
+#if defined(CONFIG_ARCH_HAS_RAMFUNC_SUPPORT)
+	/* Special RAM area for program text, with the same attributes as the text segment */
+	{ .name  = "zephyr_ramfunc",
+	  .start = (uint32_t)__ramfunc_start,
+	  .end   = (uint32_t)__ramfunc_end,
+	  .attrs = MT_NORMAL | MATTR_SHARED |
+#if defined(CONFIG_GDBSTUB)
+		   MPERM_R | MPERM_X | MPERM_W |
+#else
+		   MPERM_R | MPERM_X |
+#endif
+		   MATTR_CACHE_OUTER_WB_nWA | MATTR_CACHE_INNER_WB_nWA},
+#endif
 };
 
 static bool arm_mmu_l2_map_page(uint32_t va, uint32_t pa,

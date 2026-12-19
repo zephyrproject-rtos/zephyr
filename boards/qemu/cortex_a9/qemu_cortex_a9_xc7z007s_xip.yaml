@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: qemu_cortex_a9/xc7z007s/xip
+name: QEMU Emulation for Cortex-A9 (XIP)
+type: qemu
+simulation:
+  - name: qemu
+arch: arm
+toolchain:
+  - zephyr
+  - gnuarmemb
+ram: 261120
+flash: 262144
+testing:
+  default: true
+  only_tags:
+    - xip
+    - integration
+vendor: xlnx
