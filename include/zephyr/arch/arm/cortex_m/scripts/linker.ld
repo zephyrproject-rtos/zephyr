@@ -192,30 +192,9 @@ GROUP_END(ITCM)
 
 	__text_region_end = .;
 
-#if defined (CONFIG_CPP) || defined(CONFIG_RUST) || defined(CONFIG_ARCH_STACKWALK)
-	SECTION_PROLOGUE(.ARM.extab,,)
-	{
-	/*
-	 * .ARM.extab section containing exception unwinding information.
-	 */
-	*(.ARM.extab* .gnu.linkonce.armextab.*)
-	} GROUP_LINK_IN(ROMABLE_REGION)
+#if !defined(CONFIG_XIP) || !defined(CONFIG_USERSPACE)
+#include <zephyr/arch/arm/cortex_m/scripts/unwind.ld>
 #endif
-
-	SECTION_PROLOGUE(.ARM.exidx,,)
-	{
-	/*
-	 * This section, related to stack and exception unwinding, is placed
-	 * explicitly to prevent it from being shared between multiple regions.
-	 * It  must be defined for gcc to support 64-bit math and avoid
-	 * section overlap.
-	 */
-	__exidx_start = .;
-#if defined (__GCC_LINKER_CMD__) || defined (__LLD_LINKER_CMD__) || defined(__ELD_LINKER_CMD__)
-	*(.ARM.exidx* gnu.linkonce.armexidx.*)
-#endif
-	__exidx_end = .;
-	} GROUP_LINK_IN(ROMABLE_REGION)
 
 	__rodata_region_start = .;
 
@@ -253,6 +232,13 @@ GROUP_END(ITCM)
 	} GROUP_LINK_IN(ROMABLE_REGION)
 
 #include <zephyr/linker/cplusplus-rom.ld>
+
+#if defined(CONFIG_XIP) && defined(CONFIG_USERSPACE)
+	/* The final kobject hash adds unwind records. Place them after ROM
+	 * objects so their prelinked addresses remain valid in the hash.
+	 */
+#include <zephyr/arch/arm/cortex_m/scripts/unwind.ld>
+#endif
 
 #if defined(CONFIG_BUILD_ALIGN_LMA) || !defined(CONFIG_XIP)
     /*
