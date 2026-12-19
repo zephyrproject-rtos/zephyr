@@ -20,7 +20,7 @@
 		#address-cells = <0x00>;
 		#interrupt-cells = <0x02>;
 		riscv,max-priority = <7>;
-		riscv,ndev = <1024>;
+		riscv,ndev = <95>;
 	};
 };
 

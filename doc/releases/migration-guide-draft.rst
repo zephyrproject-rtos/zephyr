@@ -828,6 +828,10 @@ Interrupt Controllers
   the capacity available to later requests, and retrying the same EventIDs returns ``-EBUSY``.
   Published indirect Device table pages also remain reserved after failed device setup.
 
+* The :dtcompatible:`sifive,plic-1.0.0` and :dtcompatible:`andestech,nceplic100` bindings now
+  reject ``riscv,ndev`` values above 1023. Set the property to the number of external interrupt
+  sources supported by the PLIC, excluding reserved interrupt ID 0. (:github:`129757`)
+
 LoRa
 ====
 

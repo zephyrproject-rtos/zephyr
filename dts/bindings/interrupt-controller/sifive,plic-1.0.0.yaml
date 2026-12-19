@@ -10,5 +10,6 @@ include: riscv,plic0.yaml
 properties:
   riscv,ndev:
     type: int
-    description: Number of external interrupts supported
+    max: 1023
+    description: Number of external interrupts supported, excluding reserved ID 0
     required: true
