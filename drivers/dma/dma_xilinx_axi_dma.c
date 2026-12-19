@@ -12,6 +12,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/irq.h>
 #include <zephyr/sys/barrier.h>
+#include <zephyr/sys/device_mmio.h>
 #include <zephyr/sys/sys_io.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/cache.h>
@@ -190,7 +191,7 @@ struct dma_xilinx_axi_dma_data;
 
 /* global configuration per DMA device */
 struct dma_xilinx_axi_dma_config {
-	mm_reg_t reg;
+	DEVICE_MMIO_NAMED_ROM(reg);
 	/* this should always be 2 - one for TX, one for RX */
 	uint32_t channels;
 	void (*irq_configure)(struct dma_xilinx_axi_dma_data *data);
@@ -229,6 +230,7 @@ struct dma_xilinx_axi_dma_channel {
 /* global state for device and array of per-channel states */
 struct dma_xilinx_axi_dma_data {
 	struct dma_context ctx;
+	DEVICE_MMIO_NAMED_RAM(reg);
 	struct dma_xilinx_axi_dma_channel *channels;
 	/* Set by dma_stop(); dma_configure() performs a DMA soft-reset then clears it. */
 	bool needs_dma_soft_reset;
@@ -238,6 +240,9 @@ struct dma_xilinx_axi_dma_data {
 	__aligned(64) struct dma_xilinx_axi_dma_sg_descriptor
 		descriptors_rx[CONFIG_DMA_XILINX_AXI_DMA_SG_DESCRIPTOR_NUM_RX];
 };
+
+#define DEV_CFG(dev)  ((const struct dma_xilinx_axi_dma_config *)(dev)->config)
+#define DEV_DATA(dev) ((struct dma_xilinx_axi_dma_data *)(dev)->data)
 
 /*
  * Bits used in the lock key returned by dma_xilinx_axi_dma_lock_irq() when
@@ -1003,6 +1008,7 @@ static int dma_xilinx_axi_dma_init(const struct device *dev)
 {
 	const struct dma_xilinx_axi_dma_config *cfg = dev->config;
 	struct dma_xilinx_axi_dma_data *data = dev->data;
+	mm_reg_t reg_base;
 
 	if (cfg->channels != XILINX_AXI_DMA_NUM_CHANNELS) {
 		LOG_ERR("Invalid number of configured channels (%" PRIu32
@@ -1011,18 +1017,21 @@ static int dma_xilinx_axi_dma_init(const struct device *dev)
 		return -EINVAL;
 	}
 
+	DEVICE_MMIO_NAMED_MAP(dev, reg, K_MEM_CACHE_NONE);
+	reg_base = DEVICE_MMIO_NAMED_GET(dev, reg);
+
 	data->channels[XILINX_AXI_DMA_TX_CHANNEL_NUM].descriptors = data->descriptors_tx;
 	data->channels[XILINX_AXI_DMA_TX_CHANNEL_NUM].num_descriptors =
 		ARRAY_SIZE(data->descriptors_tx);
 	data->channels[XILINX_AXI_DMA_TX_CHANNEL_NUM].channel_regs =
-		cfg->reg + XILINX_AXI_DMA_MM2S_REG_OFFSET;
+		reg_base + XILINX_AXI_DMA_MM2S_REG_OFFSET;
 	data->channels[XILINX_AXI_DMA_TX_CHANNEL_NUM].direction = MEMORY_TO_PERIPHERAL;
 
 	data->channels[XILINX_AXI_DMA_RX_CHANNEL_NUM].descriptors = data->descriptors_rx;
 	data->channels[XILINX_AXI_DMA_RX_CHANNEL_NUM].num_descriptors =
 		ARRAY_SIZE(data->descriptors_rx);
 	data->channels[XILINX_AXI_DMA_RX_CHANNEL_NUM].channel_regs =
-		cfg->reg + XILINX_AXI_DMA_S2MM_REG_OFFSET;
+		reg_base + XILINX_AXI_DMA_S2MM_REG_OFFSET;
 	data->channels[XILINX_AXI_DMA_RX_CHANNEL_NUM].direction = PERIPHERAL_TO_MEMORY;
 
 	LOG_INF("Soft-resetting the DMA core!");
@@ -1058,7 +1067,7 @@ static int dma_xilinx_axi_dma_init(const struct device *dev)
 		irq_enable(DT_INST_IRQN_BY_IDX(inst, 1));                                          \
 	}                                                                                          \
 	static const struct dma_xilinx_axi_dma_config dma_xilinx_axi_dma##inst##_config = {        \
-		.reg = DT_INST_REG_ADDR(inst),                                                     \
+		DEVICE_MMIO_NAMED_ROM_INIT(reg, DT_DRV_INST(inst)),                                \
 		.channels = DT_INST_PROP(inst, dma_channels),                                      \
 		.irq_configure = dma_xilinx_axi_dma##inst##_irq_configure,                         \
 	};                                                                                         \
