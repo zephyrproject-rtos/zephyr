@@ -20,6 +20,11 @@ Directives
   of the board documented in the current page.
 - ``zephyr:board-supported-runners::`` - Shows a table of supported runners for the board documented
   in the current page.
+- ``zephyr:subsys::`` - Flags a document as being the documentation page for a subsystem.
+- ``zephyr:driver::`` - Flags a document as being the documentation page for a device driver.
+- ``zephyr:interface-ops::`` - Shows the operations of a device driver class and whether each is
+  mandatory.
+- ``zephyr:kconfig-options::`` - Lists Kconfig options, each with an optional explanation.
 
 Roles
 -----
@@ -29,16 +34,21 @@ Roles
 - ``:zephyr:board:`` - References a board.
 - ``:zephyr:board-catalog:`` - References the board catalog page, optionally with filter parameters.
 - ``:zephyr:board-count:`` - Shows the number of boards found in the tree.
+- ``:zephyr:subsys:`` - References a subsystem.
+- ``:zephyr:driver:`` - References the documentation page of a device driver by compatible.
 
 """
 
 import json
+import os
+import re
 import sys
 from collections.abc import Iterable, Iterator
+from functools import cache
 from os import path
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from anytree import ChildResolverError, Node, PreOrderIter, Resolver, search
 from docutils import nodes
@@ -58,7 +68,7 @@ from sphinx.util.parsing import nested_parse_to_nodes
 from sphinx.util.template import SphinxRenderer
 
 from zephyr.doxybridge import DoxygenGroupDirective
-from zephyr.gh_utils import gh_link_get_url
+from zephyr.gh_utils import get_page_prefix, gh_link_get_url
 
 __version__ = "0.2.0"
 
@@ -66,13 +76,272 @@ __version__ = "0.2.0"
 sys.path.insert(0, str(Path(__file__).parents[4] / "scripts/dts/python-devicetree/src"))
 sys.path.insert(0, str(Path(__file__).parents[4] / "scripts/west_commands"))
 sys.path.insert(0, str(Path(__file__).parents[3] / "_scripts"))
+sys.path.insert(0, str(Path(__file__).parents[4] / "scripts/ci"))
 
 import dts_binding_types
+import gen_catalogs
 from gen_boards_catalog import get_catalog
+from get_maintainer import Maintainers
 
 ZEPHYR_BASE = Path(__file__).parents[4]
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 RESOURCES_DIR = Path(__file__).parent / "static"
+
+
+@cache
+def _maintainers() -> Maintainers:
+    return Maintainers(filename=ZEPHYR_BASE / "MAINTAINERS.yml")
+
+
+def _maintainer_areas(rel_path: Path) -> list[dict[str, Any]]:
+    """Return the non-meta MAINTAINERS.yml areas covering a path relative to ZEPHYR_BASE."""
+
+    # path2areas() only matches paths when the current directory is inside the tree
+    original_cwd = os.getcwd()
+    try:
+        os.chdir(ZEPHYR_BASE)
+        areas = _maintainers().path2areas(rel_path)
+    finally:
+        os.chdir(original_cwd)
+
+    return [
+        {
+            "name": area.name,
+            "status": area.status,
+            "maintainers": area.maintainers,
+            "labels": area.labels,
+        }
+        for area in areas
+        if not area.meta
+    ]
+
+
+@cache
+def _api_groups() -> dict[str, dict[str, str]]:
+    """The ``@version`` and ``@since`` tags of the Doxygen groups of the public headers."""
+    groups = {}
+    for header in sorted((ZEPHYR_BASE / "include").rglob("*.h")):
+        text = header.read_text(errors="replace")
+        for m in re.finditer(r"@defgroup\s+(\w+)(.*?)\*/", text, re.S):
+            groups[m.group(1)] = dict(re.findall(r"@(version|since)\s+(\S+)", m.group(2)))
+    return groups
+
+
+def _xref(refdomain: str, reftype: str, target: str) -> addnodes.pending_xref:
+    xref = addnodes.pending_xref(
+        "",
+        refdomain=refdomain,
+        reftype=reftype,
+        reftarget=target,
+        refexplicit=True,
+        refwarn=True,
+    )
+    # long names such as Kconfig options wrap after an underscore, not in the middle of a word
+    literal = nodes.literal()
+    *parts, last = target.split("_")
+    for part in parts:
+        literal += [nodes.Text(f"{part}_"), nodes.raw("", "<wbr>", format="html")]
+    literal += nodes.Text(last)
+    xref += literal
+    return xref
+
+
+def _kconfig_regex_xref(options: list[str], content: nodes.Node) -> addnodes.pending_xref:
+    """A link to the Kconfig options whose names start with one of `options`."""
+    # the Kconfig search page lists every option matching a regex given after "#!"
+    regex = f"^({'|'.join(options)})" if len(options) > 1 else f"^{options[0]}"
+    xref = addnodes.pending_xref(
+        "", refdomain="kconfig", reftype="option-regex", reftarget=regex, refexplicit=True
+    )
+    xref += content
+    return xref
+
+
+def _joined(items: Iterable[nodes.Node], separator: str = ", ") -> list[nodes.Node]:
+    joined = []
+    for item in items:
+        if joined:
+            joined.append(nodes.Text(separator))
+        joined.append(item)
+    return joined
+
+
+def _card(title: str, fields: list[tuple[str, list[nodes.Node]]]) -> nodes.sidebar:
+    """A card in the margin listing facts, styled like the overview card of board pages."""
+    card = nodes.sidebar(classes=["zephyr-overview"])
+    card += nodes.title(text=title)
+    field_list = nodes.field_list()
+    for name, value in fields:
+        body = nodes.field_body("", nodes.paragraph("", "", *value))
+        field_list += nodes.field("", nodes.field_name(text=name), body)
+    card += field_list
+    return card
+
+
+def _area_fields(app: Sphinx, areas: list[dict[str, Any]]) -> list[tuple[str, list[nodes.Node]]]:
+    """The maintainers and open issues of MAINTAINERS.yml areas, and their status unless it is
+    "maintained"."""
+    fields = []
+
+    statuses = dict.fromkeys(
+        area["status"].capitalize() for area in areas if area["status"] not in (None, "maintained")
+    )
+    if statuses:
+        fields.append(("Status", [nodes.Text(", ".join(statuses))]))
+
+    people = dict.fromkeys(person for area in areas for person in area["maintainers"])
+    if people:
+        links = (nodes.reference("", f"@{p}", refuri=f"https://github.com/{p}") for p in people)
+        fields.append(("Maintainers", _joined(links)))
+
+    labels = dict.fromkeys(area["labels"][0] for area in areas if area["labels"])
+    if labels:
+        links = (
+            nodes.reference(
+                "",
+                label,
+                refuri=f"{app.config.gh_link_base_url}/issues?q="
+                + quote(f'is:issue is:open label:"{label}"'),
+            )
+            for label in labels
+        )
+        fields.append(("Issues", _joined(links)))
+
+    return fields
+
+
+def _api_stability(version: str) -> str:
+    """The API lifecycle stage of a Doxygen group ``@version`` (doc/develop/api/overview.rst)."""
+    major, minor = (int(n) for n in version.split(".")[:2])
+    if major >= 1:
+        return "stable"
+    return "experimental" if minor <= 1 else "unstable"
+
+
+def _implementer_page(env: BuildEnvironment) -> str | None:
+    """The ``implementing`` page next to the ``index`` page being read, if any."""
+    directory, _, name = env.docname.rpartition("/")
+    page = f"{directory}/implementing"
+    return page if name == "index" and page in env.found_docs else None
+
+
+def _placed_under_subsystem(docname: str) -> bool:
+    """Whether a subsystem page places the document in its toctree."""
+    return docname.endswith("/implementing") or docname.startswith("drivers/")
+
+
+def _hidden_toctree(env: BuildEnvironment, pages: list[str]) -> nodes.compound:
+    toctree = addnodes.toctree(
+        parent=env.docname,
+        entries=[(None, page) for page in pages],
+        includefiles=pages,
+        maxdepth=1,
+        hidden=True,
+        glob=False,
+        caption=None,
+        titlesonly=False,
+        numbered=0,
+        includehidden=False,
+    )
+    return nodes.compound("", toctree, classes=["toctree-wrapper"])
+
+
+def _replace_with_section(node: nodes.Element, section: nodes.section) -> None:
+    """Replace a directive node by a section holding every sibling node that follows it."""
+    parent = node.parent
+    siblings = parent.children[parent.index(node) + 1 :]
+    section.extend(siblings)
+    node.replace_self(section)
+    for sibling in siblings:
+        parent.remove(sibling)
+
+    if node["description"]:
+        meta_description = nodes.meta()
+        meta_description["name"] = "description"
+        meta_description["content"] = node["description"]
+        node.document += meta_description
+
+
+def _source_link(
+    app: Sphinx, source: str, text: str | None = None, line: int | None = None
+) -> nodes.reference:
+    """A link to a file on GitHub."""
+    url = f"{app.config.gh_link_base_url}/blob/{app.config.gh_link_version}/{source}"
+    if line:
+        url += f"#L{line}"
+    return nodes.reference("", text or source, refuri=url)
+
+
+DRIVER_DIRECTIVE_RE = re.compile(r"^\.\.\s+zephyr:driver::[ \t]+(.+)$", re.M)
+
+
+def _driver_pages(env: BuildEnvironment, api_class: str) -> dict[str, list[str]]:
+    """The compatibles of each driver page whose compatibles are handled by a driver of a class.
+
+    The pages are found by reading the sources of the documents under ``drivers/``, so that a
+    subsystem page can place them in its toctree before they are read.
+    """
+    pages = {}
+    for docname in sorted(env.found_docs):
+        if not docname.startswith("drivers/"):
+            continue
+        m = DRIVER_DIRECTIVE_RE.search(Path(env.doc2path(docname)).read_text(errors="replace"))
+        compatibles = m.group(1).split() if m else []
+        if any(
+            impl.api_class == api_class
+            for compatible in compatibles
+            for impl in gen_catalogs.drivers_by_compatible(compatible)
+        ):
+            pages[docname] = compatibles
+    return pages
+
+
+def _drivers_section(
+    env: BuildEnvironment, subsys_id: str, pages: dict[str, list[str]]
+) -> nodes.section:
+    """A section listing the driver pages of a subsystem, placing them under it in the toctree."""
+    section = nodes.section(ids=[f"{subsys_id}-drivers"])
+    section += nodes.title(text="Drivers")
+    rows = []
+    for compatibles in pages.values():
+        name = addnodes.pending_xref(
+            "", refdomain="zephyr", reftype="driver", reftarget=compatibles[0], refwarn=True
+        )
+        name += nodes.inline(text=compatibles[0])
+        rows.append(
+            [
+                [name],
+                _joined(_xref("std", "dtcompatible", c) for c in compatibles),
+                [DriverDescriptionNode(compatible=compatibles[0])],
+            ]
+        )
+    section += _table(["Driver", "Compatible", "Description"], rows)
+    section += _hidden_toctree(env, list(pages))
+    return section
+
+
+def _table(headers: list[str], rows: list[list[nodes.Node | str]]) -> nodes.table:
+    """A table whose cells are strings or lists of inline nodes."""
+    table = nodes.table(classes=["colwidths-auto"])
+    tgroup = nodes.tgroup(cols=len(headers))
+    table += tgroup
+    tgroup.extend(nodes.colspec() for _ in headers)
+    tgroup += nodes.thead(
+        "", nodes.row("", *(nodes.entry("", nodes.paragraph(text=h)) for h in headers))
+    )
+    tbody = nodes.tbody()
+    for cells in rows:
+        row = nodes.row()
+        for cell in cells:
+            para = (
+                nodes.paragraph(text=cell)
+                if isinstance(cell, str)
+                else nodes.paragraph("", "", *cell)
+            )
+            row += nodes.entry("", para)
+        tbody += row
+    tgroup += tbody
+    return table
 
 
 # Load and parse binding types from text file
@@ -156,6 +425,22 @@ class CodeSampleListingNode(nodes.Element):
 
 
 class BoardNode(nodes.Element):
+    pass
+
+
+class SubsystemNode(nodes.Element):
+    pass
+
+
+class SubsystemImplementerLinkNode(nodes.Element):
+    pass
+
+
+class DriverNode(nodes.Element):
+    pass
+
+
+class DriverDescriptionNode(nodes.Element):
     pass
 
 
@@ -402,6 +687,124 @@ class ConvertBoardNode(SphinxTransform):
                 parent.remove(sibling)
 
 
+class ConvertSubsystemNode(SphinxTransform):
+    default_priority = 100
+
+    def apply(self):
+        for node in list(self.document.findall(SubsystemNode)):
+            if node.parent is not None:
+                self.convert_node(node)
+
+    def convert_node(self, node):
+        """
+        Transforms a `SubsystemNode` into a `nodes.section` named after the subsystem, starting with
+        a link to the implementer page and a card of facts found in the tree.
+
+        Moves all sibling nodes that are after the `SubsystemNode` in the document under this new
+        section, and places the implementer page of the subsystem under it in the toctree.
+        """
+        section = nodes.section(ids=[node["id"]], classes=["subsys"])
+        section += nodes.title(text=node["name"])
+        groups = node["relevant-api"]
+        implementer_page = _implementer_page(self.env)
+
+        fields = []
+        if options := node["kconfig"]:
+            all_options = _kconfig_regex_xref(options, nodes.inline(text="all options"))
+            value = _joined(_xref("kconfig", "option", option) for option in options)
+            value += [nodes.Text(" ("), all_options, nodes.Text(")")]
+            fields.append(("Kconfig", value))
+        for group in groups:
+            api = [_xref("c", "group", group)]
+            if version := _api_groups().get(group, {}).get("version"):
+                stage = _api_stability(version)
+                lifecycle = addnodes.pending_xref(
+                    "",
+                    refdomain="std",
+                    reftype="ref",
+                    reftarget=f"api_lifecycle_{stage}",
+                    refexplicit=True,
+                    refwarn=True,
+                )
+                lifecycle += nodes.inline(text=stage)
+                api += [nodes.Text(f" v{version} ("), lifecycle, nodes.Text(")")]
+            fields.append(("API doc", api))
+        fields += _area_fields(self.app, node["areas"])
+
+        # first, as the button of code sample pages, so that it comes before the card on mobile
+        if implementer_page:
+            section += nodes.paragraph(
+                "", "", SubsystemImplementerLinkNode(docname=implementer_page)
+            )
+        if fields:
+            section += _card("Subsystem Overview", fields)
+
+        _replace_with_section(node, section)
+
+        if node["device-api"] and (drivers := _driver_pages(self.env, node["device-api"])):
+            drivers_section = _drivers_section(self.env, node["id"], drivers)
+            # before the API reference ending the page, if any
+            api_reference = next(
+                (
+                    child
+                    for child in section.children
+                    if isinstance(child, nodes.section) and "api-reference" in child["ids"]
+                ),
+                None,
+            )
+            if api_reference is None:
+                section += drivers_section
+            else:
+                section.insert(section.index(api_reference), drivers_section)
+
+        pages = [implementer_page] if implementer_page else []
+        if pages:
+            section += _hidden_toctree(self.env, pages)
+
+
+class ConvertDriverNode(SphinxTransform):
+    default_priority = 100
+
+    def apply(self):
+        for node in list(self.document.findall(DriverNode)):
+            if node.parent is not None:
+                self.convert_node(node)
+
+    def convert_node(self, node):
+        """
+        Transforms a `DriverNode` into a `nodes.section` named after the driver, starting with a
+        card of facts found in the tree.
+        """
+        section = nodes.section(ids=[node["anchor"]], classes=["driver"])
+        compatibles = _joined(nodes.literal(text=c) for c in node["compatibles"])
+        if node["name"] in node["compatibles"]:
+            section += nodes.title("", "", *compatibles)
+        else:
+            section += nodes.title(
+                "", "", nodes.Text(f"{node['name']} ("), *compatibles, nodes.Text(")")
+            )
+
+        sources = node["sources"]
+        options = node["kconfig"]
+
+        fields = [
+            (
+                "Compatible",
+                _joined(_xref("std", "dtcompatible", c) for c in node["compatibles"]),
+            )
+        ]
+        if options:
+            fields.append(("Kconfig", _joined(_xref("kconfig", "option", o) for o in options)))
+        if sources:
+            links = (_source_link(self.app, s, Path(s).name, line) for s, line in sources.items())
+            fields.append(("Source", _joined(links)))
+        areas = {area["name"]: area for s in sources for area in _maintainer_areas(Path(s))}
+        fields += _area_fields(self.app, list(areas.values()))
+        section += _card("Driver Overview", fields)
+
+        _replace_with_section(node, section)
+
+
 class CodeSampleCategoriesTocPatching(SphinxPostTransform):
     default_priority = 5  # needs to run *before* ReferencesResolver
 
@@ -625,6 +1028,35 @@ class ProcessRelatedCodeSamplesNode(SphinxPostTransform):
                 node.replace_self([])
 
 
+class ProcessSubsystemNodes(SphinxPostTransform):
+    default_priority = 20  # after DoxygenReferencer and ReferencesResolver
+
+    def run(self, **kwargs: Any) -> None:
+        # a card has no room for the "Doxygen" badge of the links to Doxygen groups
+        for card in self.document.findall(nodes.sidebar):
+            if "zephyr-overview" in card["classes"]:
+                for ref in card.findall(nodes.reference):
+                    if "doxygroup" in ref["classes"]:
+                        ref["classes"].remove("doxygroup")
+
+        for node in list(self.document.findall(SubsystemImplementerLinkNode)):
+            # a button of the theme, like the Previous and Next links of the page footer
+            link = nodes.reference(
+                "",
+                "",
+                internal=True,
+                refuri=self.app.builder.get_relative_uri(self.env.docname, node["docname"]),
+                classes=["btn", "btn-neutral"],
+            )
+            link += nodes.inline(classes=["fa", "fa-code"])
+            link += nodes.Text(" " + self.env.titles[node["docname"]].astext())
+            node.replace_self(link)
+
+        for node in list(self.document.findall(DriverDescriptionNode)):
+            driver = self.env.domaindata["zephyr"]["drivers"].get(node["compatible"], {})
+            node.replace_self(nodes.Text(driver.get("description", "")))
+
+
 class CodeSampleDirective(SphinxDirective):
     """
     A directive for creating a code sample node in the Zephyr documentation.
@@ -805,6 +1237,229 @@ class BoardDirective(SphinxDirective):
             board_node["debug_runner"] = board["debug_runner"]
             board_node["maintained"] = board.get("maintained", False)
             return [board_node]
+
+
+class SubsystemDirective(SphinxDirective):
+    """
+    Flags a document as being the documentation page for a subsystem.
+    """
+
+    required_arguments = 1  # ID
+    optional_arguments = 0
+    option_spec = {
+        "name": directives.unchanged,
+        "kconfig": directives.unchanged,
+        "relevant-api": directives.unchanged,
+        "device-api": directives.unchanged,
+    }
+    has_content = True
+
+    def run(self):
+        subsys_id = self.arguments[0]
+        subsystems = self.env.domaindata["zephyr"]["subsystems"]
+
+        if subsys_id in subsystems:
+            logger.warning(
+                f"Subsystem {subsys_id} is already documented in "
+                f"{subsystems[subsys_id]['docname']}.",
+                location=(self.env.docname, self.lineno),
+            )
+            return []
+
+        description = nodes.container()
+        self.state.nested_parse(self.content, self.content_offset, description)
+
+        page_prefix = get_page_prefix(self.env.app, self.env.docname)
+        areas = []
+        if page_prefix is not None:
+            areas = _maintainer_areas(
+                Path(page_prefix) / self.env.doc2path(self.env.docname, False)
+            )
+
+        node = SubsystemNode(
+            id=subsys_id,
+            name=self.options.get("name", subsys_id),
+            description=description.astext(),
+            kconfig=self.options.get("kconfig", "").split(),
+            areas=areas,
+        )
+        node["relevant-api"] = self.options.get("relevant-api", "").split()
+        node["device-api"] = self.options.get("device-api")
+        self.set_source_info(node)
+
+        self.env.get_domain("zephyr").add_subsystem(
+            {
+                "id": subsys_id,
+                "name": node["name"],
+                "description": node["description"],
+                "docname": self.env.docname,
+                "anchor": subsys_id,
+                "device-api": node["device-api"],
+                "kconfig": node["kconfig"],
+            }
+        )
+
+        return [node]
+
+
+class DriverDirective(SphinxDirective):
+    """
+    Flags a document as being the documentation page of the device driver handling one or more
+    devicetree compatibles.
+
+    The page is placed in the toctree of the subsystem page whose ``zephyr:subsys`` directive
+    sets ``:device-api:`` to the class of the driver.
+    """
+
+    required_arguments = 1  # compatible
+    optional_arguments = 10  # other compatibles handled by the same driver
+    option_spec = {
+        "name": directives.unchanged,
+    }
+    has_content = True
+
+    def run(self):
+        compatibles = list(self.arguments)
+        drivers = self.env.domaindata["zephyr"]["drivers"]
+        location = (self.env.docname, self.lineno)
+
+        for compatible in compatibles:
+            if compatible in drivers:
+                logger.warning(
+                    f"Driver for {compatible} is already documented in "
+                    f"{drivers[compatible]['docname']}.",
+                    location=location,
+                )
+                return []
+            if not gen_catalogs.drivers_by_compatible(compatible):
+                logger.warning(
+                    f"No DEVICE_API() implementation handles compatible {compatible}",
+                    location=location,
+                )
+
+        description = nodes.container()
+        self.state.nested_parse(self.content, self.content_offset, description)
+
+        impls = [impl for c in compatibles for impl in gen_catalogs.drivers_by_compatible(c)]
+        sources = {impl.source: impl.line for impl in impls}
+        options = dict.fromkeys(
+            option for source in sources if (option := gen_catalogs.source_kconfig_option(source))
+        )
+
+        node = DriverNode(
+            compatibles=compatibles,
+            name=self.options.get("name", compatibles[0]),
+            description=description.astext(),
+            anchor=nodes.make_id(f"driver-{compatibles[0]}"),
+            sources=sources,
+            kconfig=list(options),
+        )
+        self.set_source_info(node)
+
+        self.env.get_domain("zephyr").add_driver(
+            {
+                "compatibles": compatibles,
+                "api-classes": sorted({impl.api_class for impl in impls}),
+                "name": node["name"],
+                "description": node["description"],
+                "docname": self.env.docname,
+                "anchor": node["anchor"],
+                "kconfig": node["kconfig"],
+            }
+        )
+
+        return [node]
+
+
+class InterfaceOpsDirective(SphinxDirective):
+    """
+    Shows the operations of a device driver class and whether the API requires them.
+    """
+
+    required_arguments = 1  # DEVICE_API class
+    optional_arguments = 0
+    has_content = False
+
+    def run(self):
+        api_class = self.arguments[0]
+
+        ops = gen_catalogs.driver_api_ops(api_class)
+        if not ops:
+            logger.warning(
+                f"No __subsystem struct {api_class}_driver_api found", location=self.get_location()
+            )
+            return []
+
+        status = {True: "Mandatory", False: "Optional", None: ""}
+        rows = []
+        for op in ops:
+            # plain text when Doxygen does not document the struct
+            xref = _xref("c", "member", f"{api_class}_driver_api.{op.name}")
+            xref["refwarn"] = False
+            xref[0] = nodes.literal(text=op.name)
+            rows.append([[xref], status[op.mandatory]])
+        return [_table(["Operation", "Status"], rows)]
+
+
+class KconfigOptionsDirective(SphinxDirective):
+    """
+    Lists Kconfig options, each with the explanation indented under its name or else its prompt.
+
+    On a subsystem or driver page, the list starts with the main Kconfig options of the page and
+    is followed by a link to all the options whose names start with theirs.
+    """
+
+    has_content = True
+
+    def run(self):
+        data = self.env.domaindata["zephyr"]
+        main = next(
+            (
+                obj["kconfig"]
+                for obj in [*data["subsystems"].values(), *data["drivers"].values()]
+                if obj["docname"] == self.env.docname
+            ),
+            [],
+        )
+
+        # option -> (explanation, its offset in the document)
+        explanations: dict[str, tuple[StringList, int]] = {}
+        for i, line in enumerate(self.content):
+            if line and not line[0].isspace():
+                option = line.strip()
+                if option in explanations:
+                    logger.warning(f"{option} is listed twice", location=self.get_location())
+                explanations[option] = (StringList(), self.content_offset + i + 1)
+            elif explanations:
+                explanation = explanations[next(reversed(explanations))][0]
+                explanation.append(line, *self.content.items[i])
+            elif line.strip():
+                logger.warning("Expected a Kconfig option name", location=self.get_location())
+
+        prompts = {}
+        for option in getattr(self.env, "kconfig_db", None) or []:
+            if option["prompt"]:
+                prompts.setdefault(option["name"], option["prompt"])
+
+        # "compact" renders a simple list, whose terms the theme does not style as API entries
+        items = nodes.definition_list(classes=["compact", "kconfig-options"])
+        for option in dict.fromkeys([*main, *explanations]):
+            definition = nodes.definition()
+            explanation, offset = explanations.get(option, (StringList(), 0))
+            if lines := [line for line in explanation if line.strip()]:
+                explanation.trim_left(min(len(line) - len(line.lstrip()) for line in lines))
+                definition += nested_parse_to_nodes(self.state, explanation, offset=offset)
+            elif prompt := prompts.get(option):
+                definition += nodes.paragraph(text=prompt)
+            term = nodes.term("", "", _xref("kconfig", "option", option))
+            items += nodes.definition_list_item("", term, definition)
+
+        result = [items]
+        if main:
+            text = nodes.inline("", "All options starting with ")
+            text += _joined((nodes.literal(text=option) for option in main), " or ")
+            result.append(nodes.paragraph("", "", _kconfig_regex_xref(main, text)))
+        return result
 
 
 class BoardCatalogDirective(SphinxDirective):
@@ -1259,6 +1914,8 @@ class ZephyrDomain(Domain):
         "board": XRefRole(innernodeclass=nodes.inline, warn_dangling=True),
         "board-catalog": XRefRole(innernodeclass=nodes.inline, warn_dangling=False),
         "board-count": BoardCountRole(),
+        "subsys": XRefRole(innernodeclass=nodes.inline, warn_dangling=True),
+        "driver": XRefRole(innernodeclass=nodes.inline, warn_dangling=True),
     }
 
     directives = {
@@ -1269,18 +1926,29 @@ class ZephyrDomain(Domain):
         "board": BoardDirective,
         "board-supported-hw": BoardSupportedHardwareDirective,
         "board-supported-runners": BoardSupportedRunnersDirective,
+        "subsys": SubsystemDirective,
+        "driver": DriverDirective,
+        "interface-ops": InterfaceOpsDirective,
+        "kconfig-options": KconfigOptionsDirective,
     }
 
     object_types: dict[str, ObjType] = {
         "code-sample": ObjType("code sample", "code-sample"),
         "code-sample-category": ObjType("code sample category", "code-sample-category"),
         "board": ObjType("board", "board"),
+        "subsys": ObjType("subsystem", "subsys"),
+        "driver": ObjType("driver", "driver"),
     }
+
+    # domain data of the subsystem documentation objects, per role
+    subsys_data = {"subsys": "subsystems", "driver": "drivers"}
 
     initial_data: dict[str, Any] = {
         "code-samples": {},  # id -> code sample data
         "code-samples-categories": {},  # id -> code sample category data
         "code-samples-categories-tree": Node("samples"),
+        "subsystems": {},  # id -> subsystem data
+        "drivers": {},  # compatible -> driver page data
         # keep track of documents containing special directives
         "has_code_sample_listing": {},  # docname -> bool
         "board_catalog_docname": None,  # docname of the one page containing the board catalog
@@ -1307,6 +1975,11 @@ class ZephyrDomain(Domain):
             if category_data["docname"] != docname
         }
 
+        for key in self.subsys_data.values():
+            self.data[key] = {
+                obj_id: obj for obj_id, obj in self.data[key].items() if obj["docname"] != docname
+            }
+
         # TODO clean up the anytree as well
 
         self.data["has_code_sample_listing"].pop(docname, None)
@@ -1322,6 +1995,8 @@ class ZephyrDomain(Domain):
     def merge_domaindata(self, docnames: list[str], otherdata: dict) -> None:
         self.data["code-samples"].update(otherdata["code-samples"])
         self.data["code-samples-categories"].update(otherdata["code-samples-categories"])
+        for key in self.subsys_data.values():
+            self.data[key].update(otherdata[key])
 
         # self.data["boards"] contains all the boards right from builder-inited time, but it still
         # potentially needs merging since a board's docname property is set by BoardDirective to
@@ -1386,6 +2061,10 @@ class ZephyrDomain(Domain):
                     1,
                 )
 
+        for role, key in self.subsys_data.items():
+            for obj_id, obj in self.data[key].items():
+                yield (obj_id, obj["name"], role, obj["docname"], obj["anchor"], 1)
+
     # used by Sphinx Immaterial theme
     def get_object_synopses(self) -> Iterator[tuple[tuple[str, str], str]]:
         for _, code_sample in self.data["code-samples"].items():
@@ -1394,6 +2073,11 @@ class ZephyrDomain(Domain):
                 code_sample["description"].astext(),
             )
 
+        for key in self.subsys_data.values():
+            for obj in self.data[key].values():
+                if obj.get("description"):
+                    yield ((obj["docname"], obj["anchor"]), obj["description"])
+
     def resolve_xref(self, env, fromdocname, builder, type, target, node, contnode):
         if type == "code-sample":
             elem = self.data["code-samples"].get(target)
@@ -1401,6 +2085,20 @@ class ZephyrDomain(Domain):
             elem = self.data["code-samples-categories"].get(target)
         elif type == "board":
             elem = self.data["boards"].get(target)
+        elif type in self.subsys_data:
+            elem = self.data[self.subsys_data[type]].get(target)
+            if elem is None:
+                return None
+            if not node.get("refexplicit"):
+                contnode = [nodes.Text(elem["name"])]
+            return make_refnode(
+                builder,
+                fromdocname,
+                elem["docname"],
+                elem["anchor"],
+                contnode,
+                elem.get("description"),
+            )
         elif type == "board-catalog":
             catalog_docname = self.data["board_catalog_docname"]
             if catalog_docname is None:
@@ -1436,6 +2134,13 @@ class ZephyrDomain(Domain):
 
     def add_code_sample(self, code_sample):
         self.data["code-samples"][code_sample["id"]] = code_sample
+
+    def add_subsystem(self, subsys):
+        self.data["subsystems"][subsys["id"]] = subsys
+
+    def add_driver(self, driver):
+        for compatible in driver["compatibles"]:
+            self.data["drivers"][compatible] = driver
 
     def add_code_sample_category(self, code_sample_category):
         self.data["code-samples-categories"][code_sample_category["id"]] = code_sample_category
@@ -1530,6 +2235,27 @@ def install_static_assets_as_needed(
         app.add_js_file("js/board.js")
 
 
+def outdated_subsystem_pages(
+    app: Sphinx, env: BuildEnvironment, added: set[str], changed: set[str], removed: set[str]
+) -> list[str]:
+    """Read the subsystem pages again when a page they place in their toctree changes."""
+    if not any(_placed_under_subsystem(docname) for docname in added | changed | removed):
+        return []
+    return [subsys["docname"] for subsys in env.domaindata["zephyr"]["subsystems"].values()]
+
+
+def check_driver_pages(app: Sphinx, env: BuildEnvironment) -> None:
+    data = env.domaindata["zephyr"]
+    classes = {subsys["device-api"] for subsys in data["subsystems"].values()}
+    for driver in {driver["docname"]: driver for driver in data["drivers"].values()}.values():
+        if driver["api-classes"] and not classes & set(driver["api-classes"]):
+            logger.warning(
+                f"Driver page of {driver['compatibles'][0]} has no subsystem page: no "
+                f"zephyr:subsys sets :device-api: to {' or '.join(driver['api-classes'])}",
+                location=driver["docname"],
+            )
+
+
 def load_board_catalog_into_domain(app: Sphinx) -> None:
     board_catalog = get_catalog(
         generate_hw_features=(
@@ -1565,10 +2291,13 @@ def setup(app):
     app.add_transform(ConvertCodeSampleNode)
     app.add_transform(ConvertCodeSampleCategoryNode)
     app.add_transform(ConvertBoardNode)
+    app.add_transform(ConvertSubsystemNode)
+    app.add_transform(ConvertDriverNode)
 
     app.add_post_transform(ProcessCodeSampleListingNode)
     app.add_post_transform(CodeSampleCategoriesTocPatching)
     app.add_post_transform(ProcessRelatedCodeSamplesNode)
+    app.add_post_transform(ProcessSubsystemNodes)
 
     app.connect(
         "builder-inited",
@@ -1578,6 +2307,8 @@ def setup(app):
 
     app.connect("html-page-context", install_static_assets_as_needed)
     app.connect("env-updated", compute_sample_categories_hierarchy)
+    app.connect("env-get-outdated", outdated_subsystem_pages)
+    app.connect("env-check-consistency", check_driver_pages)
 
     # monkey-patching of the DoxygenGroupDirective
     app.add_directive("doxygengroup", CustomDoxygenGroupDirective, override=True)

@@ -2831,7 +2831,7 @@ Documentation Infrastructure:
     - drivers/rtc/
     - include/zephyr/drivers/rtc/
     - tests/drivers/rtc/
-    - doc/hardware/peripherals/rtc.rst
+    - doc/hardware/peripherals/rtc/
     - include/zephyr/drivers/rtc.h
     - tests/drivers/build_all/rtc/
     - dts/bindings/rtc/

@@ -678,6 +678,22 @@ html.writer-html5 .rst-content dl.field-list > dt,
     padding: 0;
 }
 
+/* Kconfig options listed by zephyr:kconfig-options: each long option name gets its own
+   line instead of a narrow grid column. */
+.rst-content dl.simple.kconfig-options {
+    display: block;
+}
+
+.rst-content dl.simple.kconfig-options > dt {
+    font-size: inherit;
+    font-weight: normal;
+    color: inherit;
+}
+
+.rst-content dl.simple.kconfig-options > dd {
+    margin: 2px 0 14px 24px;
+}
+
 /* Entry: dt.sig is Sphinx's marker on every object description, so this covers
    py, cmake, kconfig, c and cpp without a selector per domain. */
 html.writer-html5 .rst-content dl[class]:not(.option-list):not(.field-list):not(.footnote):not(.citation):not(.glossary):not(.simple) > dt.sig {

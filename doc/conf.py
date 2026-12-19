@@ -385,6 +385,7 @@ gh_link_base_url = "https://github.com/zephyrproject-rtos/zephyr"
 gh_link_prefixes = {
     "samples/.*": "",
     "boards/.*": "",
+    "drivers/.*": "",
     "snippets/.*": "",
     ".*": "doc",
 }
@@ -413,6 +414,7 @@ if not SKIP_EXTERNAL_CONTENT:
     external_content_contents += [
         (ZEPHYR_BASE, "boards/**/*.rst"),
         (ZEPHYR_BASE, "boards/**/doc"),
+        (ZEPHYR_BASE, "drivers/**/doc"),
         (ZEPHYR_BASE, "samples/**/*.html"),
         (ZEPHYR_BASE, "samples/**/*.rst"),
         (ZEPHYR_BASE, "samples/**/doc"),

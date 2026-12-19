@@ -278,6 +278,7 @@ REDIRECTS = (
     ('develop/west/workspaces', 'https://docs.zephyrproject.org/west/latest/workspaces.html'),
     ('hardware/peripherals/mipi_dbi', 'hardware/peripherals/display/index'),
     ('hardware/peripherals/mipi_dsi', 'hardware/peripherals/display/index'),
+    ('hardware/peripherals/rtc', 'hardware/peripherals/rtc/index'),
     ('kernel/precision_timing', 'services/precision_timing/index'),
     ('samples/bluetooth/bap_broadcast_assistant/README', 'samples/bluetooth/audio/bap_broadcast_assistant/README'),
     ('samples/bluetooth/bap_broadcast_sink/README', 'samples/bluetooth/audio/bap_broadcast_sink/README'),

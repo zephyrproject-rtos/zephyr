@@ -16,6 +16,7 @@ import re
 import sys
 import textwrap
 from collections import defaultdict
+from functools import cache
 from pathlib import Path
 from typing import NamedTuple
 
@@ -403,6 +404,18 @@ def load_base_binding():
     return edtlib.Binding(os.fspath(base_yaml), base_includes, require_compatible=False,
                           require_description=False)
 
+@cache
+def load_driver_pages():
+    # Compatibles documented by a "zephyr:driver" page under drivers/**/doc, which the
+    # zephyr.domain Sphinx extension resolves with the :zephyr:driver: role.
+
+    driver_directive_pattern = re.compile(r"^\.\.\s+zephyr:driver::[ \t]+(.+)$", re.M)
+    compatibles = set()
+    for page in sorted((ZEPHYR_BASE / "drivers").glob("**/doc/*.rst")):
+        for match in driver_directive_pattern.finditer(page.read_text(encoding="utf-8")):
+            compatibles.update(match.group(1).split())
+    return compatibles
+
 def load_driver_sources():
     driver_sources = {}
     dt_drv_compat_occurrences = defaultdict(list)
@@ -707,7 +720,8 @@ def write_orphans(bindings, base_binding, vnd_lookup, driver_sources, out_dir):
     logging.info('done writing :orphan: files; %d files needed updates',
                  num_written)
 
-def make_sidebar(compatible, vendor_name, vendor_ref_target, driver_path=None):
+def make_sidebar(compatible, vendor_name, vendor_ref_target, driver_path=None,
+                 driver_page=False):
     lines = [
         ".. sidebar:: Overview",
         "",
@@ -716,7 +730,9 @@ def make_sidebar(compatible, vendor_name, vendor_ref_target, driver_path=None):
         f"   :Used in: :zephyr:board-catalog:`List of boards <#compatibles={compatible}>` using",
         "               this compatible",
     ]
-    if driver_path:
+    if driver_page:
+        lines.append(f"   :Driver: :zephyr:driver:`{compatible}`")
+    elif driver_path:
         lines.append(f"   :Driver: :zephyr_file:`{driver_path}`")
     return "\n".join(lines) + "\n"
 
@@ -781,6 +797,7 @@ def print_binding_page(binding, base_names, vnd_lookup, driver_sources,dup_compa
         vendor_name=vendor_name,
         vendor_ref_target=vendor_target,
         driver_path=driver_path,
+        driver_page=compatible in load_driver_pages(),
     )
     print_block(sidebar_content, string_io)
 

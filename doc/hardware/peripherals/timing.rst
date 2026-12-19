@@ -11,5 +11,5 @@ Timers, clocks, watchdogs, and timekeeping primitives.
    clock_control.rst
    clock_monitor.rst
    counter.rst
-   rtc.rst
+   rtc/index.rst
    watchdog.rst

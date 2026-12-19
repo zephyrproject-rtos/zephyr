@@ -67,7 +67,7 @@ Available Emulators
   * Main Kconfig option: :kconfig:option:`CONFIG_FLASH_SIMULATOR`
   * DT binding: :dtcompatible:`zephyr,sim-flash`
   * Note: For native targets it is also possible to keep the content as a file on the host
-    filesystem. Check :ref:`the native_sim flash simulator section <nsim_per_flash_simu>`.
+    filesystem. Check :ref:`flash_simulator`.
 
 **GPIO emulator**
   * Emulated GPIO controllers which can be driven from SW
