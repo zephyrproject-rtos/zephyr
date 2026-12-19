@@ -210,3 +210,18 @@ sy6970@11 {
 		constant-charge-voltage-max-microvolt = <4208000>;
 	};
 };
+
+max20356@12 {
+	compatible = "adi,max20356";
+	reg = <0x12>;
+	int-gpios = <&test_gpio 0 0>;
+	status = "okay";
+
+	charger {
+		compatible = "adi,max20356-charger";
+		constant-charge-current-microamp = <100000>;
+		constant-charge-voltage-microvolt = <4200000>;
+		adi,cc1-enable = <1>;
+		adi,reset-on-chgin-rise;
+	};
+};
