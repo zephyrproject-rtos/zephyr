@@ -13,12 +13,17 @@ description: |
   It configures the source multiplexer and output divider used to route
   an internal clock to the CK_OUT pin.
 
-  Example:
+  The available GD32_CKOUT0SRC_* sources and GD32_CKOUT0_DIV* dividers differ
+  between SoC series, see the clock header of the series in
+  include/zephyr/dt-bindings/clock/.
+
+  Example (<SRC> and <DIV> stand for a source and a divider macro of the
+  series, a complete example is in each board devicetree):
 
     &ckout0 {
-        clocks = <&cctl GD32_CKOUT0SRC_PLLP>;
+        clocks = <&cctl GD32_CKOUT0SRC_<SRC>>;
         clock-names = "clksel";
-        prescaler = <GD32_CKOUT0_DIV4>;
+        prescaler = <GD32_CKOUT0_DIV<DIV>>;
         pinctrl-0 = <&ckout0_default>;
         pinctrl-names = "default";
         status = "okay";
