@@ -550,7 +550,7 @@ int video_get_caps(const struct device *dev, struct video_caps *caps);
  * the next res_cap until the function returns an errno e.g., -EINVAL. For example:
  *
  * @code{.c}
- * struct video_format_cap cap = {.pixelformat = VIDEO_PIX_FMT_RGB565};
+ * struct video_format_cap cap = {.pixelformat = PIX_FMT_RGB565};
  * struct video_format_cap res_cap = {0};
  * uint8_t ind = 0;
  * while (video_transform_cap(dev, &cap, &res_cap, VIDEO_BUF_TYPE_OUTPUT, ind) == 0) {

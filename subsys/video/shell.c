@@ -10,6 +10,7 @@
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/video.h>
+#include <zephyr/pixel/formats.h>
 #include <zephyr/shell/shell.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/sys_getopt.h>
@@ -579,13 +580,13 @@ static int video_shell_print_format_cap(const struct shell *sh, const struct dev
 					enum video_buf_type type,
 					const struct video_format_cap *cap, size_t i)
 {
-	size_t bpp = video_bits_per_pixel(cap->pixelformat);
+	size_t bpp = pix_fmt_bits_per_pixel(cap->pixelformat);
 	size_t size_max = cap->width_max * cap->height_max * bpp / BITS_PER_BYTE;
 	size_t size_min = cap->width_min * cap->height_min * bpp / BITS_PER_BYTE;
 	int ret;
 
 	shell_print(sh, "\t[%u]: '%s' (%u bits per pixel)",
-		    i, VIDEO_FOURCC_TO_STR(cap->pixelformat), bpp);
+		    i, PIX_FMT_FOURCC_TO_STR(cap->pixelformat), bpp);
 
 	if (cap->width_min == cap->width_max && cap->height_min == cap->height_max) {
 		shell_print(sh, "\t\tSize: "
@@ -650,7 +651,7 @@ static int video_shell_set_format(const struct shell *sh, const struct device *d
 		return -EINVAL;
 	}
 
-	fmt.pixelformat = VIDEO_FOURCC_FROM_STR(arg_fourcc);
+	fmt.pixelformat = PIX_FMT_FOURCC_FROM_STR(arg_fourcc);
 
 	fmt.width = strtoul(arg_size, &end_size, 10);
 	if (*end_size != 'x' || fmt.width == 0) {
@@ -666,17 +667,17 @@ static int video_shell_set_format(const struct shell *sh, const struct device *d
 		return -EINVAL;
 	}
 
-	fmt.pitch = fmt.width * video_bits_per_pixel(fmt.pixelformat) / BITS_PER_BYTE;
+	fmt.pitch = fmt.width * pix_fmt_bits_per_pixel(fmt.pixelformat) / BITS_PER_BYTE;
 
 	ret = video_set_format(dev, &fmt);
 	if (ret < 0) {
 		shell_error(sh, "Failed to set the format to '%s' %ux%u on output endpoint",
-			    VIDEO_FOURCC_TO_STR(fmt.pixelformat), fmt.width, fmt.height);
+			    PIX_FMT_FOURCC_TO_STR(fmt.pixelformat), fmt.width, fmt.height);
 		return ret;
 	}
 
 	shell_print(sh, "New format:     '%s' %ux%u (%u bytes per frame)",
-		    VIDEO_FOURCC_TO_STR(fmt.pixelformat), fmt.width, fmt.height,
+		    PIX_FMT_FOURCC_TO_STR(fmt.pixelformat), fmt.width, fmt.height,
 		    fmt.pitch * fmt.height);
 
 	return 0;
@@ -717,7 +718,7 @@ static int cmd_video_format(const struct shell *sh, size_t argc, char **argv)
 	}
 
 	shell_print(sh, "Current format: '%s' %ux%u (%u bytes per frame)",
-		    VIDEO_FOURCC_TO_STR(fmt.pixelformat), fmt.width, fmt.height,
+		    PIX_FMT_FOURCC_TO_STR(fmt.pixelformat), fmt.width, fmt.height,
 		    fmt.pitch * fmt.height);
 
 	switch (argc) {
@@ -1107,7 +1108,7 @@ static void complete_video_format_name(size_t idx, struct shell_static_entry *en
 		return;
 	}
 
-	memcpy(fourcc, VIDEO_FOURCC_TO_STR(pixfmt), sizeof(fourcc));
+	memcpy(fourcc, PIX_FMT_FOURCC_TO_STR(pixfmt), sizeof(fourcc));
 	entry->syntax = fourcc;
 }
 static void complete_video_format_in_name(size_t idx, struct shell_static_entry *entry)
