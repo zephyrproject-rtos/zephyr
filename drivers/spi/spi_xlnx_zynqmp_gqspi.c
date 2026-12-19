@@ -9,6 +9,7 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/spi.h>
 #include "spi_rtio.h"
+#include <zephyr/sys/device_mmio.h>
 #include <zephyr/sys/sys_io.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/irq.h>
@@ -138,7 +139,7 @@ enum xlnx_zynqmp_gqspi_registers {
 #define GQSPI_DATA_DLY_ADJ_LOOPBACK_ENABLE  0xA0000000
 
 struct xlnx_zynqmp_gqspi_config {
-	mm_reg_t base;
+	DEVICE_MMIO_NAMED_ROM(reg);
 	void (*irq_config_func)(const struct device *dev);
 	uint32_t ref_clock_freq;
 	bool shared_data_bus;
@@ -146,24 +147,24 @@ struct xlnx_zynqmp_gqspi_config {
 
 struct xlnx_zynqmp_gqspi_data {
 	struct spi_context ctx;
+	DEVICE_MMIO_NAMED_RAM(reg);
 	uint32_t spi_cfg;
 	struct k_event event;
 };
 
+#define DEV_CFG(dev)  ((const struct xlnx_zynqmp_gqspi_config *)(dev)->config)
+#define DEV_DATA(dev) ((struct xlnx_zynqmp_gqspi_data *)(dev)->data)
+
 static inline uint32_t xlnx_zynqmp_gqspi_read32(const struct device *dev,
 						enum xlnx_zynqmp_gqspi_registers reg)
 {
-	const struct xlnx_zynqmp_gqspi_config *config = dev->config;
-
-	return sys_read32(config->base + (mm_reg_t)reg);
+	return sys_read32(DEVICE_MMIO_NAMED_GET(dev, reg) + (mm_reg_t)reg);
 }
 
 static inline void xlnx_zynqmp_gqspi_write32(const struct device *dev,
 					     enum xlnx_zynqmp_gqspi_registers reg, uint32_t value)
 {
-	const struct xlnx_zynqmp_gqspi_config *config = dev->config;
-
-	sys_write32(value, config->base + (mm_reg_t)reg);
+	sys_write32(value, DEVICE_MMIO_NAMED_GET(dev, reg) + (mm_reg_t)reg);
 }
 
 static void xlnx_zynqmp_gqspi_cs_control(const struct device *dev, bool on)
@@ -561,6 +562,8 @@ static int xlnx_zynqmp_gqspi_init(const struct device *dev)
 	const struct xlnx_zynqmp_gqspi_config *config = dev->config;
 	struct xlnx_zynqmp_gqspi_data *data = dev->data;
 
+	DEVICE_MMIO_NAMED_MAP(dev, reg, K_MEM_CACHE_NONE);
+
 	k_event_init(&data->event);
 
 	/* Ensure that GQSPI (vs. LQSPI) mode is active */
@@ -619,7 +622,7 @@ static DEVICE_API(spi, xlnx_zynqmp_gqspi_driver_api) = {
 	static void xlnx_zynqmp_gqspi_config_func_##n(const struct device *dev);                   \
                                                                                                    \
 	static const struct xlnx_zynqmp_gqspi_config xlnx_zynqmp_gqspi_config_##n = {              \
-		.base = DT_INST_REG_ADDR(n),                                                       \
+		DEVICE_MMIO_NAMED_ROM_INIT(reg, DT_DRV_INST(n)),                                   \
 		.irq_config_func = xlnx_zynqmp_gqspi_config_func_##n,                              \
 		.ref_clock_freq = DT_INST_PROP(n, clock_frequency),                                \
 		.shared_data_bus = DT_INST_NODE_HAS_PROP(n, shared_data_bus)};                     \
