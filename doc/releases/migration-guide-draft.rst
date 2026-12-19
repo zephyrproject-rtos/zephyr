@@ -1541,6 +1541,21 @@ Networking
   handshake stalls can now report ``POLLHUP`` once its session expires
   (:kconfig:option:`CONFIG_NET_SOCKETS_DTLS_TIMEOUT`), not only when the next datagram arrives.
 
+* After :c:func:`zsock_shutdown` with ``ZSOCK_SHUT_RD``, a blocking receive on a datagram or raw
+  socket now returns 0 instead of waiting. With a receive timeout it returned -1 with ``EAGAIN``
+  before.
+
+* Reading ``SO_ERROR`` with :c:func:`zsock_getsockopt` now clears the error of a datagram or raw
+  socket. When an offload driver reports a closed link on such a socket, :c:func:`zsock_poll` no
+  longer returns ``POLLIN`` and ``POLLHUP``, and :c:func:`zsock_recv`, blocking or not, reports
+  the error once and clears it, as reading ``SO_ERROR`` does. A datagram queued before the error
+  is returned first. With ``ZSOCK_MSG_PEEK`` it leaves the error set and reports it only if it is
+  a blocking call. Of several threads blocked in :c:func:`zsock_recv`, one gets the error. If
+  another thread reads the error first, a blocking :c:func:`zsock_recv` waits for the rest of its
+  timeout. With the ESP-AT driver and the eS-WiFi driver, :c:func:`zsock_poll` returns
+  ``POLLERR``, and ``SO_ERROR`` is ``ENOTCONN``. This does not apply to the eS-WiFi sockets of
+  :kconfig:option:`CONFIG_NET_SOCKETS_OFFLOAD`, which are unchanged.
+
 * With :kconfig:option:`CONFIG_NET_SOCKETS_ENABLE_DTLS` and
   :kconfig:option:`CONFIG_MBEDTLS_SSL_SRV_C` enabled, :c:func:`zsock_poll` now has room for one
   more ``struct k_poll_event`` per TLS context

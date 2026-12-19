@@ -4984,7 +4984,9 @@ static int tls_poll_handshake_revents(struct tls_context *ctx, short events, sho
  * handshake deferred by accept(), saying which event of the underlying socket
  * it waits for, so that ztls_poll_update_ctx() reads the event back the same
  * way. The event of a DTLS server's handshake timer is tagged
- * TLS_POLL_TAG_DTLS_TIMER, and the event of any other TLS socket 0.
+ * TLS_POLL_TAG_DTLS_TIMER. The event of any other TLS socket is tagged 0, or
+ * ZSOCK_POLL_TAG_ERROR when its underlying socket has an error pending. These
+ * values and ZSOCK_POLL_TAG_ERROR, in sockets_internal.h, must stay different.
  */
 #define TLS_POLL_TAG_HANDSHAKE_IN  1
 #define TLS_POLL_TAG_HANDSHAKE_OUT 2
@@ -5180,7 +5182,7 @@ static int ztls_poll_prepare_ctx(struct tls_context *ctx,
 #endif
 
 	ret = zvfs_fdtable_call_poll_prepare(vtable, obj, pfd, pev, pev_end);
-	if (*pev != first) {
+	if ((*pev != first) && (first->tag != ZSOCK_POLL_TAG_ERROR)) {
 		first->tag = 0;
 	}
 
