@@ -711,6 +711,10 @@ I2C
   :kconfig:option:`DT_HAS_INFINEON_I2C_ENABLED` must use
   :kconfig:option:`DT_HAS_INFINEON_SCB_I2C_ENABLED` instead.
 
+* :c:func:`i2c_xfer_stats` takes the result of the transfer as a new ``res`` argument and counts
+  a negative result in the new ``transfer_error`` statistic. Out-of-tree code that calls it must
+  pass the result.
+
 I2S
 ===
 

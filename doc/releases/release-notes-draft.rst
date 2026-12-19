@@ -152,6 +152,11 @@ Libraries / Subsystems
   * Added a PSA Protected Storage backend, enabled with
     :kconfig:option:`CONFIG_FIDO2_STORAGE_PSA_PROTECTED_STORAGE`.
 
+* I2C
+
+  * The I2C statistics (:kconfig:option:`CONFIG_I2C_STATS`) count the transfers that returned an
+    error in a new ``transfer_error`` counter, as the SPI statistics already do.
+
 * I2S
 
   * Added :c:func:`i2s_get_state`, which reports the current state of an I2S stream.
