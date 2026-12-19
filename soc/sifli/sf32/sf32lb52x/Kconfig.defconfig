@@ -13,6 +13,13 @@ config SYS_CLOCK_HW_CYCLES_PER_SEC
 config FLASH_BASE_ADDRESS
 	default $(dt_node_reg_addr_by_name_hex,$(DT_CHOSEN_FLASH_PARENT),nor)
 
+# arch/Kconfig derives FLASH_SIZE from the reg entry of zephyr,flash, but the
+# controller-side flash@0 node of the MPI QSPI-NOR controller has no size in
+# its reg. Use the JESD216 "size" property instead, which is expressed in
+# bits, hence the Kb (bits -> kB) unit conversion.
+config FLASH_SIZE
+	default $(dt_node_int_prop_int,$(DT_CHOSEN_FLASH_NODE),size,Kb)
+
 config USE_DT_CODE_PARTITION
 	default y
 

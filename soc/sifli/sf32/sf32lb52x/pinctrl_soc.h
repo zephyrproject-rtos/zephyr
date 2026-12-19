@@ -30,7 +30,10 @@ extern "C" {
  *   - 8: Slew rate on most pads (0=fast, 1=slow); PA39-PA42 repurpose this as
  *        MODE (0=GPIO, 1=I2C)
  *   - 9-10: Drive strength {DS0, DS1} (0-3), DS0 is high bit, default=2 (4mA)
- * - 11-13: Drive strength enum index (0-4 for 2/4/8/12/20 mA)
+ * - 9-11: Drive strength enum index (0-4 for 2/4/8/12/20 mA). Bits 9-10
+ *   alias the raw {DS0, DS1} field above; they are never written back from
+ *   the packed value, the driver programs them from the index instead.
+ * - 12-13: Port (SA, PA, ...)
  * - 14-31: Location, port, pad, PINR register field and offset.
  */
 typedef uint32_t pinctrl_soc_pin_t;
@@ -41,16 +44,17 @@ typedef uint32_t pinctrl_soc_pin_t;
 #define SF32LB_SR_MSK BIT(8U)
 #define SF32LB_DS_MSK GENMASK(10U, 9U)
 
-/* Drive strength enum index position and mask (stored in bits 11-13) */
-#define SF32LB_DS_IDX_POS 11U
-#define SF32LB_DS_IDX_MSK GENMASK(13U, 11U)
+/* Drive strength enum index position and mask (stored in bits 9-11) */
+#define SF32LB_DS_IDX_POS 9U
+#define SF32LB_DS_IDX_MSK GENMASK(11U, 9U)
 
 /*
  * Pin configuration mask for bits that should be modified.
  * Bit 8 is SR on most pads and MODE on PA39-PA42. The pinctrl driver masks it
  * out for PA39-PA42 and handles MODE separately.
  * IS (input-schmitt) is preserved from hardware defaults.
- * DS bits (9-10) are set by driver after mA-to-register conversion.
+ * DS bits (9-10) are set by driver after mA-to-register conversion, and the
+ * drive-strength index in bits 9-11 is never written back to the register.
  */
 #define SF32LB_PINMUX_CFG_MSK                                                                      \
 	(SF32LB_FSEL_MSK | SF32LB_PE_MSK | SF32LB_PS_MSK | SF32LB_IE_MSK | SF32LB_SR_MSK |     \
