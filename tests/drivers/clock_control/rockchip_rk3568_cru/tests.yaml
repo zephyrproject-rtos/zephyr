@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Zifeng Su
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  drivers.clock_control.rockchip_rk3568_cru:
+    tags:
+      - drivers
+      - clock_control
+      - reset
+    platform_allow:
+      - roc_rk3568_pc
+      - rock_3b/rk3568
+      - rock_3b/rk3568/smp
+    integration_platforms:
+      - roc_rk3568_pc
+      - rock_3b/rk3568
+      - rock_3b/rk3568/smp
