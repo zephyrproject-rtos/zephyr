@@ -159,13 +159,9 @@ struct net_buf *bt_buf_get_evt(uint8_t evt, bool discardable, k_timeout_t timeou
 
 static int bt_recv(const struct device *dev, struct net_buf *buf)
 {
-	uint8_t type = buf->data[0];
-
 	ARG_UNUSED(dev);
 
 	LOG_DBG("buf %p len %u", buf, buf->len);
-
-	bt_monitor_send(bt_monitor_opcode(type, BT_MONITOR_RX), buf->data + 1, buf->len - 1);
 
 	k_fifo_put(raw_rx, net_buf_take(&buf));
 
@@ -179,9 +175,6 @@ int bt_send(struct net_buf *buf)
 	}
 
 	LOG_DBG("buf %p type %u len %u", buf, buf->data[0], buf->len);
-
-	bt_monitor_send(bt_monitor_opcode(buf->data[0], BT_MONITOR_TX),
-			buf->data + 1, buf->len - 1);
 
 	return bt_hci_send(bt_dev.hci, buf);
 }
