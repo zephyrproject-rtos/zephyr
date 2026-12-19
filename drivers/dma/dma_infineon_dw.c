@@ -10,6 +10,8 @@
 
 #include <zephyr/cache.h>
 #include <zephyr/drivers/dma.h>
+#include <zephyr/drivers/mux.h>
+#include <zephyr/dt-bindings/mux/infineon-trigmux.h>
 #include <zephyr/irq.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/pm/device.h>
@@ -88,12 +90,23 @@ struct ifx_dw_dma_channel {
 	uint8_t prio;
 };
 
+/* Channels channel to channel + count - 1 are driven by outputs output to output + count - 1 */
+struct ifx_dw_dma_trig_route {
+	uint8_t channel;
+	uint8_t count;
+	uint8_t group;
+	uint8_t output;
+};
+
 struct ifx_dw_dma_config {
 	mm_reg_t base;
 	void (*irq_configure)(void);
 	struct ifx_dw_dma_descr (*descr)[CONFIG_DMA_INFINEON_DESCRIPTOR_COUNT];
+	const struct device *trig_dev;
+	const struct ifx_dw_dma_trig_route *trig;
 	uint16_t irq;
 	uint8_t num_channels;
+	uint8_t trig_count;
 	bool enable_chaining;
 };
 
@@ -138,6 +151,41 @@ static uint32_t ifx_dw_dma_descr_count(const struct ifx_dw_dma_descr *descr)
 	return count;
 }
 
+/* Connect the trigger multiplexer output that drives the trigger input of the channel */
+static int ifx_dw_dma_trig_connect(const struct ifx_dw_dma_config *config, uint32_t channel,
+				   const struct dma_config *cfg)
+{
+	uint32_t cells[2];
+	const struct mux_control control = {.cells = cells, .len = ARRAY_SIZE(cells)};
+	const struct ifx_dw_dma_trig_route *trig = NULL;
+	uint8_t i;
+
+	/* Slot 0 leaves the trigger route of the channel unchanged */
+	if ((cfg->channel_direction == MEMORY_TO_MEMORY) || (cfg->dma_slot == 0U)) {
+		return 0;
+	}
+
+	for (i = 0U; i < config->trig_count; i++) {
+		trig = &config->trig[i];
+		if ((channel >= trig->channel) && (channel < (trig->channel + trig->count))) {
+			break;
+		}
+	}
+
+	if (i == config->trig_count) {
+		return -EINVAL;
+	}
+
+	if (config->trig_dev == NULL) {
+		return -ENODEV;
+	}
+
+	cells[0] = trig->group;
+	cells[1] = trig->output + (channel - trig->channel);
+
+	return mux_control_set(config->trig_dev, &control, cfg->dma_slot | IFX_TRIGMUX_LEVEL);
+}
+
 static int ifx_dw_dma_config(const struct device *dev, uint32_t channel, struct dma_config *cfg)
 {
 	const struct ifx_dw_dma_config *config = dev->config;
@@ -155,6 +203,7 @@ static int ifx_dw_dma_config(const struct device *dev, uint32_t channel, struct 
 	uint32_t src_incr;
 	uint32_t dst_incr;
 	mm_reg_t ch_base;
+	int ret;
 
 	if (channel >= config->num_channels) {
 		return -EINVAL;
@@ -185,6 +234,12 @@ static int ifx_dw_dma_config(const struct device *dev, uint32_t channel, struct 
 	if (count > CONFIG_DMA_INFINEON_DESCRIPTOR_COUNT) {
 		LOG_ERR("Not enough descriptors");
 		return -ENOMEM;
+	}
+
+	ret = ifx_dw_dma_trig_connect(config, channel, cfg);
+	if (ret < 0) {
+		LOG_ERR("Trigger route of channel %u not connected (%d)", channel, ret);
+		return ret;
 	}
 
 	burst >>= size >> 1;
@@ -482,10 +537,53 @@ static DEVICE_API(dma, ifx_dw_dma_api) = {
 	IRQ_CONNECT(DT_INST_IRQN_BY_IDX(n, i), DT_INST_IRQ_BY_IDX(n, i, priority),                 \
 		    ifx_dw_dma_isr_##n, (const void *)(uintptr_t)i, 0)
 
+#define IFX_DW_DMA_HAS_TRIG(n) DT_INST_NODE_HAS_PROP(n, mux_controls)
+
+#define IFX_DW_DMA_TRIG_CHANNEL(i, n) DT_INST_PROP_BY_IDX(n, infineon_trigger_channels, UTIL_X2(i))
+
+#define IFX_DW_DMA_TRIG_COUNT(i, n)                                                                \
+	DT_INST_PROP_BY_IDX(n, infineon_trigger_channels, UTIL_INC(UTIL_X2(i)))
+
+#define IFX_DW_DMA_TRIG(i, n)                                                                      \
+	{                                                                                          \
+		.channel = IFX_DW_DMA_TRIG_CHANNEL(i, n),                                          \
+		.count = IFX_DW_DMA_TRIG_COUNT(i, n),                                              \
+		.group = DT_INST_PHA_BY_IDX(n, mux_controls, i, group),                            \
+		.output = DT_INST_PHA_BY_IDX(n, mux_controls, i, output),                          \
+	}
+
+#define IFX_DW_DMA_TRIG_CHECK(i, n)                                                                \
+	BUILD_ASSERT((IFX_DW_DMA_TRIG_CHANNEL(i, n) + IFX_DW_DMA_TRIG_COUNT(i, n)) <=              \
+			     DT_INST_PROP(n, dma_channels),                                        \
+		     "infineon,trigger-channels exceeds dma-channels");                            \
+	BUILD_ASSERT(DT_SAME_NODE(DT_INST_PHANDLE_BY_IDX(n, mux_controls, i),                      \
+				  DT_INST_PHANDLE_BY_IDX(n, mux_controls, 0)),                     \
+		     "mux-controls entries must use the same trigger multiplexer");
+
+#define IFX_DW_DMA_TRIG_ORDER(i, n)                                                                \
+	BUILD_ASSERT((IFX_DW_DMA_TRIG_CHANNEL(i, n) + IFX_DW_DMA_TRIG_COUNT(i, n)) <=              \
+			     IFX_DW_DMA_TRIG_CHANNEL(UTIL_INC(i), n),                              \
+		     "infineon,trigger-channels must ascend without overlap");
+
+#define IFX_DW_DMA_TRIG_DEV(n)                                                                     \
+	COND_CODE_1(CONFIG_MUX_INFINEON_TRIGMUX,                                                   \
+		    (DEVICE_DT_GET_OR_NULL(DT_INST_PHANDLE_BY_IDX(n, mux_controls, 0))), (NULL))
+
+#define IFX_DW_DMA_TRIG_DEFINE(n)                                                                  \
+	BUILD_ASSERT(DT_INST_PROP_LEN_OR(n, infineon_trigger_channels, 0) ==                       \
+			     (2 * DT_INST_PROP_LEN(n, mux_controls)),                              \
+		     "infineon,trigger-channels needs one pair per mux-controls entry");           \
+	LISTIFY(DT_INST_PROP_LEN(n, mux_controls), IFX_DW_DMA_TRIG_CHECK, (), n)                   \
+	LISTIFY(UTIL_DEC(DT_INST_PROP_LEN(n, mux_controls)), IFX_DW_DMA_TRIG_ORDER, (), n)         \
+	static const struct ifx_dw_dma_trig_route                                                  \
+		ifx_dw_dma_trig_route_##n[] = {                                                    \
+			LISTIFY(DT_INST_PROP_LEN(n, mux_controls), IFX_DW_DMA_TRIG, (,), n)}
+
 #define IFX_DW_DMA_INIT(n)                                                                         \
 	BUILD_ASSERT(DT_INST_PROP(n, dma_channels) == DT_NUM_IRQS(DT_DRV_INST(n)),                 \
 		     "dma-channels must match the number of interrupts");                          \
 	LISTIFY(DT_NUM_IRQS(DT_DRV_INST(n)), IFX_DW_DMA_IRQ_CHECK, (;), n);                        \
+	IF_ENABLED(IFX_DW_DMA_HAS_TRIG(n), (IFX_DW_DMA_TRIG_DEFINE(n);))                           \
                                                                                                    \
 	static void ifx_dw_dma_isr_##n(const void *arg)                                            \
 	{                                                                                          \
@@ -505,8 +603,13 @@ static DEVICE_API(dma, ifx_dw_dma_api) = {
 		.base = DT_INST_REG_ADDR(n),                                                       \
 		.irq_configure = ifx_dw_dma_irq_configure_##n,                                     \
 		.descr = ifx_dw_dma_descr_##n,                                                     \
+		.trig_dev = COND_CODE_1(IFX_DW_DMA_HAS_TRIG(n), (IFX_DW_DMA_TRIG_DEV(n)),          \
+					(NULL)),                                                   \
+		.trig = COND_CODE_1(IFX_DW_DMA_HAS_TRIG(n), (ifx_dw_dma_trig_route_##n),           \
+					(NULL)),                                                   \
 		.irq = DT_INST_IRQN(n),                                                            \
 		.num_channels = DT_INST_PROP(n, dma_channels),                                     \
+		.trig_count = DT_INST_PROP_LEN_OR(n, mux_controls, 0),                             \
 		.enable_chaining = DT_INST_PROP(n, enable_chaining),                               \
 	};                                                                                         \
                                                                                                    \

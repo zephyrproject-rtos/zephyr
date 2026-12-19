@@ -577,6 +577,26 @@ DMA
   that relied on :c:func:`dma_reload` starting the transfer no longer transfers anything and
   waits for a completion callback that never comes.
 
+* :dtcompatible:`infineon,dma` and :dtcompatible:`infineon,datawire-dma` specifiers have a second
+  cell, the slot. On PSOC Control C3, PSOC Edge E84 and TRAVEO T2G CYT4DN, the DMA controller nodes
+  describe which trigger multiplexer outputs drive their channels, and the DMA driver connects the
+  trigger route of a channel from its slot. The UART driver no longer connects these routes itself.
+  Add the slot to every specifier: the number of the input of the peripheral request in the
+  multiplexer group that drives the channel, ``IFX_TRIGMUX_1TO1_ON`` for a channel driven by a
+  one-to-one group, or ``0`` to leave the trigger route of the channel unchanged:
+
+  .. code-block:: devicetree
+
+     &scb5_uart {
+             /* was: dmas = <&dma0 0>, <&dma0 1>; */
+             dmas = <&dma0 0 PSE84_PERI_0_TRIG_IN_MUX_0_SCB_TX_TR_OUT5>,
+                    <&dma0 1 PSE84_PERI_0_TRIG_IN_MUX_0_SCB_RX_TR_OUT5>;
+             dma-names = "tx", "rx";
+     };
+
+  Connecting a route requires the :dtcompatible:`infineon,trigmux` node to be enabled and
+  :kconfig:option:`CONFIG_MUX` to be set.
+
 Entropy
 =======
 

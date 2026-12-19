@@ -9,9 +9,25 @@ title: Infineon DataWire DMA
 description: |
   DataWire (P-DMA) controller for Infineon devices.
 
+  A DMA specifier has two cells: the channel and the slot. On a controller
+  with mux-controls, the slot is the TR_SEL value of the trigger
+  multiplexer output that drives the channel: the number of the input in its
+  group for a multiplexer group, or IFX_TRIGMUX_1TO1_ON for a one-to-one
+  group. A slot of 0 leaves the trigger route of the channel unchanged.
+
+  Example, DW1 of TRAVEO T2G CYT4DN:
+    mux-controls = <&trigmux 2 0>,
+                   <&trigmux IFX_TRIGMUX_1TO1_GROUP(1) 0>,
+                   <&trigmux IFX_TRIGMUX_1TO1_GROUP(1) 52>;
+    infineon,trigger-channels = <0 16>, <16 48>, <68 16>;
+
+  Example, channels 34 and 35 triggered by SCB9 on TRAVEO T2G CYT4DN:
+    dmas = <&dma1 34 IFX_TRIGMUX_1TO1_ON>, <&dma1 35 IFX_TRIGMUX_1TO1_ON>;
+    dma-names = "tx", "rx";
+
 compatible: "infineon,datawire-dma"
 
-include: dma-controller.yaml
+include: [dma-controller.yaml, mux-consumer.yaml]
 
 properties:
   reg:
@@ -24,12 +40,29 @@ properties:
     required: true
 
   "#dma-cells":
-    const: 1
+    const: 2
 
   enable-chaining:
     type: boolean
     description: |
       This property can be used to enable descriptor chaining
 
+  mux-controls:
+    description: |
+      Trigger multiplexer outputs that drive the trigger inputs of the
+      channels: <&trigmux group output>. output is the output that drives
+      the first channel of the infineon,trigger-channels entry at the same
+      index. All entries use the same trigger multiplexer.
+
+  infineon,trigger-channels:
+    type: array
+    description: |
+      Channels driven by each mux-controls entry: <first-channel count>, one
+      entry per mux-controls entry, in ascending channel order without
+      overlap. The count channels from first-channel are driven by
+      consecutive outputs of the group, starting at the output of the
+      mux-controls entry. A channel not listed has no trigger source.
+
 dma-cells:
   - channel
+  - slot

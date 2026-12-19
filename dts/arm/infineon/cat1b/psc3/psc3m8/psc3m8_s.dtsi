@@ -6,14 +6,23 @@
  */
 
 #include <mem.h>
+#include <zephyr/dt-bindings/mux/infineon-trigmux-psc3m8.h>
 #include "psc3m8.cm33.dtsi"
 
 / {
 	soc {
+		trigmux: mux-controller@52008000 {
+			compatible = "infineon,trigmux";
+			reg = <0x52008000 0x8000>;
+			#mux-control-cells = <2>;
+			#mux-state-cells = <3>;
+			status = "disabled";
+		};
+
 		dma0: dw@52180000 {
 			compatible = "infineon,dma";
 			reg = <0x52180000 0x10000>;
-			#dma-cells = <1>;
+			#dma-cells = <2>;
 			dma-channels = <16>;
 			interrupts = <40 4>, /* CH0 */
 				     <41 4>, /* CH1 */
@@ -31,6 +40,8 @@
 				     <53 4>, /* CH13 */
 				     <54 4>, /* CH14 */
 				     <55 4>; /* CH15 */
+			mux-controls = <&trigmux 0 0>;
+			infineon,trigger-channels = <0 16>;
 			status = "disabled";
 		};
 

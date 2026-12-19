@@ -17,6 +17,8 @@
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/dma.h>
 #include <zephyr/drivers/gpio.h>
+#include <zephyr/drivers/mux.h>
+#include <zephyr/dt-bindings/mux/infineon-trigmux.h>
 #include <zephyr/irq.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/cache.h>
@@ -51,11 +53,22 @@ struct ifx_cat1_dma_data {
 	struct ifx_cat1_dma_channel *channels;
 };
 
+/* Channels channel to channel + count - 1 are driven by outputs output to output + count - 1 */
+struct ifx_cat1_dma_trig_route {
+	uint8_t channel;
+	uint8_t count;
+	uint8_t group;
+	uint8_t output;
+};
+
 struct ifx_cat1_dma_config {
 	DW_Type *regs;
 	void (*irq_configure)(void);
+	const struct device *trig_dev;
+	const struct ifx_cat1_dma_trig_route *trig;
 	bool enable_chaining;
 	uint8_t num_channels;
+	uint8_t trig_count;
 };
 
 int ifx_cat1_dma_trig(const struct device *dev, uint32_t channel)
@@ -109,11 +122,47 @@ static int convert_dma_xy_increment_z_to_pdl(uint32_t addr_adj)
 	}
 }
 
+/* Connect the trigger multiplexer output that drives the trigger input of the channel */
+static int ifx_cat1_dma_trig_connect(const struct ifx_cat1_dma_config *cfg, uint32_t channel,
+				     const struct dma_config *config)
+{
+	uint32_t cells[2];
+	const struct mux_control control = {.cells = cells, .len = ARRAY_SIZE(cells)};
+	const struct ifx_cat1_dma_trig_route *trig = NULL;
+	uint8_t i;
+
+	/* Slot 0 leaves the trigger route of the channel unchanged */
+	if ((config->channel_direction == MEMORY_TO_MEMORY) || (config->dma_slot == 0U)) {
+		return 0;
+	}
+
+	for (i = 0U; i < cfg->trig_count; i++) {
+		trig = &cfg->trig[i];
+		if ((channel >= trig->channel) && (channel < (trig->channel + trig->count))) {
+			break;
+		}
+	}
+
+	if (i == cfg->trig_count) {
+		return -EINVAL;
+	}
+
+	if (cfg->trig_dev == NULL) {
+		return -ENODEV;
+	}
+
+	cells[0] = trig->group;
+	cells[1] = trig->output + (channel - trig->channel);
+
+	return mux_control_set(cfg->trig_dev, &control, config->dma_slot | IFX_TRIGMUX_LEVEL);
+}
+
 /* Configure a channel */
 static int ifx_cat1_dma_config(const struct device *dev, uint32_t channel,
 			       struct dma_config *config)
 {
 	cy_en_dma_status_t dma_status;
+	int ret;
 	struct ifx_cat1_dma_data *data = dev->data;
 	const struct ifx_cat1_dma_config *const cfg = dev->config;
 	cy_stc_dma_channel_config_t channel_config = {0u};
@@ -144,6 +193,12 @@ static int ifx_cat1_dma_config(const struct device *dev, uint32_t channel,
 	    config->dest_data_size != 4) {
 		LOG_ERR("dest_data_size must be 1, 2, or 4 (%" PRIu32 ")", config->dest_data_size);
 		return -EINVAL;
+	}
+
+	ret = ifx_cat1_dma_trig_connect(cfg, channel, config);
+	if (ret < 0) {
+		LOG_ERR("Trigger route of channel %u not connected (%d)", channel, ret);
+		return ret;
 	}
 
 	/* Update callback configuration while we have the lock - ISR reads these fields */
@@ -615,14 +670,58 @@ static DEVICE_API(dma, ifx_cat1_dma_api) = {
 		.channel = n,                                                                      \
 	};                                                                                         \
                                                                                                    \
-	IRQ_CONNECT(DT_INST_IRQ_BY_IDX(inst, n, irq), DT_INST_IRQ_BY_IDX(inst, n, priority),       \
-		    ifx_cat1_dma_isr, &irq_context##inst##n, 0);                                   \
+	IRQ_CONNECT(DT_INST_IRQN_BY_IDX(inst, n), DT_INST_IRQ_BY_IDX(inst, n, priority),	   \
+		    ifx_cat1_dma_isr, &irq_context##inst##n, 0);				   \
                                                                                                    \
-	ifx_cat1_dma_channels##inst[n].irq = DT_INST_IRQ_BY_IDX(inst, n, irq);
+	ifx_cat1_dma_channels##inst[n].irq = DT_INST_IRQN_BY_IDX(inst, n);
 
 #define CONFIGURE_ALL_IRQS(inst, n) LISTIFY(n, IRQ_CONFIGURE, (), inst)
 
+#define IFX_CAT1_DMA_HAS_TRIG(n) DT_INST_NODE_HAS_PROP(n, mux_controls)
+
+#define IFX_CAT1_DMA_TRIG_CHANNEL(i, n)                                                            \
+	DT_INST_PROP_BY_IDX(n, infineon_trigger_channels, UTIL_X2(i))
+
+#define IFX_CAT1_DMA_TRIG_COUNT(i, n)                                                              \
+	DT_INST_PROP_BY_IDX(n, infineon_trigger_channels, UTIL_INC(UTIL_X2(i)))
+
+#define IFX_CAT1_DMA_TRIG(i, n)                                                                    \
+	{                                                                                          \
+		.channel = IFX_CAT1_DMA_TRIG_CHANNEL(i, n),                                        \
+		.count = IFX_CAT1_DMA_TRIG_COUNT(i, n),                                            \
+		.group = DT_INST_PHA_BY_IDX(n, mux_controls, i, group),                            \
+		.output = DT_INST_PHA_BY_IDX(n, mux_controls, i, output),                          \
+	}
+
+#define IFX_CAT1_DMA_TRIG_CHECK(i, n)                                                              \
+	BUILD_ASSERT((IFX_CAT1_DMA_TRIG_CHANNEL(i, n) + IFX_CAT1_DMA_TRIG_COUNT(i, n)) <=          \
+			     DT_INST_PROP(n, dma_channels),                                        \
+		     "infineon,trigger-channels exceeds dma-channels");                            \
+	BUILD_ASSERT(DT_SAME_NODE(DT_INST_PHANDLE_BY_IDX(n, mux_controls, i),                      \
+				  DT_INST_PHANDLE_BY_IDX(n, mux_controls, 0)),                     \
+		     "mux-controls entries must use the same trigger multiplexer");
+
+#define IFX_CAT1_DMA_TRIG_ORDER(i, n)                                                              \
+	BUILD_ASSERT((IFX_CAT1_DMA_TRIG_CHANNEL(i, n) + IFX_CAT1_DMA_TRIG_COUNT(i, n)) <=          \
+			     IFX_CAT1_DMA_TRIG_CHANNEL(UTIL_INC(i), n),                            \
+		     "infineon,trigger-channels must ascend without overlap");
+
+#define IFX_CAT1_DMA_TRIG_DEV(n)                                                                   \
+	COND_CODE_1(CONFIG_MUX_INFINEON_TRIGMUX,                                                   \
+		    (DEVICE_DT_GET_OR_NULL(DT_INST_PHANDLE_BY_IDX(n, mux_controls, 0))), (NULL))
+
+#define IFX_CAT1_DMA_TRIG_DEFINE(n)                                                                \
+	BUILD_ASSERT(DT_INST_PROP_LEN_OR(n, infineon_trigger_channels, 0) ==                       \
+			     (2 * DT_INST_PROP_LEN(n, mux_controls)),                              \
+		     "infineon,trigger-channels needs one pair per mux-controls entry");           \
+	LISTIFY(DT_INST_PROP_LEN(n, mux_controls), IFX_CAT1_DMA_TRIG_CHECK, (), n)                 \
+	LISTIFY(UTIL_DEC(DT_INST_PROP_LEN(n, mux_controls)), IFX_CAT1_DMA_TRIG_ORDER, (), n)       \
+	static const struct ifx_cat1_dma_trig_route                                                \
+		ifx_cat1_dma_trig_route##n[] = {                                                   \
+			LISTIFY(DT_INST_PROP_LEN(n, mux_controls), IFX_CAT1_DMA_TRIG, (,), n)}
+
 #define INFINEON_CAT1_DMA_INIT(n)                                                                  \
+	IF_ENABLED(IFX_CAT1_DMA_HAS_TRIG(n), (IFX_CAT1_DMA_TRIG_DEFINE(n);))                       \
                                                                                                    \
 	static void ifx_cat1_dma_irq_configure##n(void);                                           \
                                                                                                    \
@@ -636,8 +735,13 @@ static DEVICE_API(dma, ifx_cat1_dma_api) = {
 	static const struct ifx_cat1_dma_config ifx_cat1_dma_config##n = {                         \
 		.regs = (DW_Type *)DT_INST_REG_ADDR(n),                                            \
 		.irq_configure = ifx_cat1_dma_irq_configure##n,                                    \
+		.trig_dev = COND_CODE_1(IFX_CAT1_DMA_HAS_TRIG(n), (IFX_CAT1_DMA_TRIG_DEV(n)),      \
+					(NULL)),                                                   \
+		.trig = COND_CODE_1(IFX_CAT1_DMA_HAS_TRIG(n), (ifx_cat1_dma_trig_route##n),        \
+					(NULL)),                                                   \
 		.enable_chaining = DT_INST_PROP(n, enable_chaining),                               \
 		.num_channels = DT_INST_PROP(n, dma_channels),                                     \
+		.trig_count = DT_INST_PROP_LEN_OR(n, mux_controls, 0),                             \
 	};                                                                                         \
                                                                                                    \
 	static void ifx_cat1_dma_irq_configure##n(void)                                            \

@@ -7,14 +7,23 @@
 
 #include <mem.h>
 #include <zephyr/dt-bindings/i2c/i2c.h>
+#include <zephyr/dt-bindings/mux/infineon-trigmux-psc3.h>
 #include "psc3.cm33.dtsi"
 
 / {
 	soc {
+		trigmux: mux-controller@42008000 {
+			compatible = "infineon,trigmux";
+			reg = <0x42008000 0x8000>;
+			#mux-control-cells = <2>;
+			#mux-state-cells = <3>;
+			status = "disabled";
+		};
+
 		dma0: dw@42180000 {
 			compatible = "infineon,dma";
 			reg = <0x42180000 0x10000>;
-			#dma-cells = <1>;
+			#dma-cells = <2>;
 			dma-channels = <16>;
 			interrupts = <37 4>, /* CH0 */
 				     <38 4>, /* CH1 */
@@ -32,13 +41,15 @@
 				     <50 4>, /* CH13 */
 				     <51 4>, /* CH14 */
 				     <52 4>; /* CH15 */
+			mux-controls = <&trigmux 0 0>;
+			infineon,trigger-channels = <0 16>;
 			status = "disabled";
 		};
 
 		dma1: dw@42190000 {
 			compatible = "infineon,dma";
 			reg = <0x42190000 0x10000>;
-			#dma-cells = <1>;
+			#dma-cells = <2>;
 			dma-channels = <16>;
 			interrupts = <53 4>, /* CH0 */
 				     <54 4>, /* CH1 */
@@ -56,6 +67,8 @@
 				     <66 4>, /* CH13 */
 				     <67 4>, /* CH14 */
 				     <68 4>; /* CH15 */
+			mux-controls = <&trigmux 1 0>;
+			infineon,trigger-channels = <0 16>;
 			status = "disabled";
 		};
 
