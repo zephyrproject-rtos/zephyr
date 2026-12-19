@@ -895,6 +895,96 @@ ZTEST_USER(arm_interrupt, test_arm_user_interrupt)
 	zassert_false(irq_lock(), "IRQs are shown to be locked\n");
 #endif
 }
+
+#if defined(CONFIG_ARMV6_M_ARMV8_M_BASELINE) || defined(CONFIG_ARMV7_M_ARMV8_M_MAINLINE)
+static int exit_irq;
+
+/* The user thread runs on exit_stacks[1], and the end of exit_stacks[0]
+ * is kernel memory right below it.
+ */
+static K_THREAD_STACK_ARRAY_DEFINE(exit_stacks, 2, 1024);
+static struct k_thread exit_thread;
+static ZTEST_BMEM uintptr_t exit_sp;
+
+static void exit_isr(const void *arg)
+{
+	ARG_UNUSED(arg);
+}
+
+void z_impl_test_arm_user_exit_irq_syscall(void)
+{
+#if defined(CONFIG_FPU_SHARING)
+	/* Kernel FP code sets CONTROL.FPCA */
+	__asm__ volatile("vmov s0, %0" ::"r"(0) : "s0");
+#endif
+	/* With USE_SWITCH, the system call exit unlocks interrupts right
+	 * before it drops privileges, with PSP already on the user stack.
+	 * The interrupt is taken there.
+	 */
+	if (IS_ENABLED(CONFIG_USE_SWITCH)) {
+		(void)arch_irq_lock();
+	}
+	NVIC_SetPendingIRQ(exit_irq);
+}
+
+static inline void z_vrfy_test_arm_user_exit_irq_syscall(void)
+{
+	z_impl_test_arm_user_exit_irq_syscall();
+}
+#include <zephyr/syscalls/test_arm_user_exit_irq_syscall_mrsh.c>
+
+static void exit_irq_user(void *p1, void *p2, void *p3)
+{
+	/* With SP right above the bottom of its stack, the SVC frame
+	 * fills the bottom of the stack.
+	 */
+	__asm__ volatile("mov r4, sp\n"
+			 "mov sp, %0\n"
+			 "mov r6, %1\n"
+			 "svc %2\n"
+			 "mov sp, r4\n" ::"r"(exit_sp),
+			 "r"(K_SYSCALL_TEST_ARM_USER_EXIT_IRQ_SYSCALL), "i"(_SVC_CALL_SYSTEM_CALL)
+			 : "r0", "r1", "r2", "r3", "r4", "r6", "memory");
+}
+
+/**
+ * @brief Test an interrupt taken on system call exit
+ *
+ * The interrupt must not write below the bottom of the user stack.
+ */
+ZTEST(arm_interrupt, test_arm_user_syscall_exit_irq)
+{
+	uint32_t *below;
+
+	for (exit_irq = CONFIG_NUM_IRQS - 1; exit_irq >= 0; exit_irq--) {
+		if (NVIC_GetEnableIRQ(exit_irq) == 0) {
+			NVIC_SetPendingIRQ(exit_irq);
+			if (NVIC_GetPendingIRQ(exit_irq) != 0) {
+				NVIC_ClearPendingIRQ(exit_irq);
+				break;
+			}
+		}
+	}
+	zassert_true(exit_irq >= 0, "No available IRQ line to use in the test");
+	arch_irq_connect_dynamic(exit_irq, 0, exit_isr, NULL, 0);
+	irq_enable(exit_irq);
+
+	k_thread_create(&exit_thread, exit_stacks[1], K_THREAD_STACK_SIZEOF(exit_stacks[1]),
+			exit_irq_user, NULL, NULL, NULL, -1, K_USER, K_FOREVER);
+	exit_sp = exit_thread.stack_info.start + 32;
+	below = (uint32_t *)exit_thread.stack_info.start - 32;
+	for (int i = 0; i < 32; i++) {
+		below[i] = 0;
+	}
+	k_thread_start(&exit_thread);
+	k_thread_join(&exit_thread, K_FOREVER);
+	irq_disable(exit_irq);
+
+	for (int i = 0; i < 32; i++) {
+		zassert_equal(below[i], 0, "word %d below the stack = %#x", i, below[i]);
+	}
+}
+#endif /* CONFIG_ARMV6_M_ARMV8_M_BASELINE || CONFIG_ARMV7_M_ARMV8_M_MAINLINE */
 #else
 ZTEST_USER(arm_interrupt, test_arm_user_interrupt)
 {
