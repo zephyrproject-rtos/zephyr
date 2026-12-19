@@ -383,6 +383,11 @@ static int eth_renesas_ra_tx(const struct device *dev, struct net_pkt *pkt)
 	int ret = 0;
 	uint8_t *tx_buf;
 
+	if (len > NET_ETH_MAX_FRAME_SIZE) {
+		LOG_DBG("TX packet too large");
+		return -EINVAL;
+	}
+
 	tx_buf = data->tx_buf_header[data->tx_buf_idx].buf;
 	data->tx_buf_idx = (data->tx_buf_idx + 1) % (data->tx_buf_num);
 
@@ -393,12 +398,6 @@ static int eth_renesas_ra_tx(const struct device *dev, struct net_pkt *pkt)
 	ret = net_pkt_read(pkt, tx_buf, len);
 	if (ret < 0) {
 		LOG_DBG("Failed to read TX packet");
-		goto tx_end;
-	}
-
-	if (len > NET_ETH_MAX_FRAME_SIZE) {
-		ret = -EINVAL;
-		LOG_DBG("TX packet too large");
 		goto tx_end;
 	}
 
