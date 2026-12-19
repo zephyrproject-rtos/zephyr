@@ -51,7 +51,7 @@ static int set_sai3_audmix_bypass(void)
 }
 #endif
 
-#ifdef CONFIG_I2S_MCUX_SAI
+#if defined(CONFIG_I2S_MCUX_SAI) || defined(CONFIG_AUDIO_DMIC_NXP_MICFIL)
 static int audio_clock_set_rate(struct scmi_protocol *proto, uint32_t id, uint32_t rate)
 {
 	struct scmi_clock_rate_config cfg = {
@@ -74,19 +74,21 @@ static int audio_pll_enable(struct scmi_protocol *proto, uint32_t id, uint32_t r
 	return ret != 0 ? ret : scmi_clock_config_set(proto, &cfg);
 }
 
-static int sai_clock_setup(struct scmi_protocol *proto, uint32_t id)
+#define SAI_CLOCK_ENTRY(node_id) {DT_CLOCKS_CELL(node_id, name), 12288000U},
+#define PDM_CLOCK_ENTRY(node_id) {DT_CLOCKS_CELL(node_id, name), 196608000U},
+
+static int init_audio_clocks(void)
 {
-	int ret = scmi_clock_parent_set(proto, id, IMX952_CLK_AUDIOPLL1);
-
-	return ret != 0 ? ret : audio_clock_set_rate(proto, id, 12288000U);
-}
-
-#define SAI_CLOCK_ID(node_id) DT_CLOCKS_CELL(node_id, name),
-
-static int init_sai_clocks(void)
-{
-	static const uint32_t sai_clock_ids[] = {
-		DT_FOREACH_STATUS_OKAY(nxp_mcux_i2s, SAI_CLOCK_ID)
+	static const struct {
+		uint32_t id;
+		uint32_t rate;
+	} audio_clocks[] = {
+#ifdef CONFIG_I2S_MCUX_SAI
+		DT_FOREACH_STATUS_OKAY(nxp_mcux_i2s, SAI_CLOCK_ENTRY)
+#endif
+#ifdef CONFIG_AUDIO_DMIC_NXP_MICFIL
+		DT_FOREACH_STATUS_OKAY(nxp_micfil, PDM_CLOCK_ENTRY)
+#endif
 	};
 	const struct device *clk_dev = DEVICE_DT_GET(DT_NODELABEL(scmi_clk));
 	struct scmi_protocol *proto = clk_dev->data;
@@ -106,8 +108,13 @@ static int init_sai_clocks(void)
 		return ret;
 	}
 
-	for (size_t i = 0; i != ARRAY_SIZE(sai_clock_ids); i++) {
-		ret = sai_clock_setup(proto, sai_clock_ids[i]);
+	for (size_t i = 0; i < ARRAY_SIZE(audio_clocks); i++) {
+		ret = scmi_clock_parent_set(proto, audio_clocks[i].id, IMX952_CLK_AUDIOPLL1);
+		if (ret != 0) {
+			return ret;
+		}
+
+		ret = audio_clock_set_rate(proto, audio_clocks[i].id, audio_clocks[i].rate);
 		if (ret != 0) {
 			return ret;
 		}
@@ -115,7 +122,7 @@ static int init_sai_clocks(void)
 
 	return 0;
 }
-#endif /* CONFIG_I2S_MCUX_SAI */
+#endif
 
 void soc_early_init_hook(void)
 {
@@ -142,11 +149,11 @@ static int soc_init(void)
 	ret = scmi_nxp_cpu_sleep_mode_set(&cpu_cfg);
 #endif /* CONFIG_NXP_SCMI_CPU_DOMAIN_HELPERS */
 
-#ifdef CONFIG_I2S_MCUX_SAI
+#if defined(CONFIG_I2S_MCUX_SAI) || defined(CONFIG_AUDIO_DMIC_NXP_MICFIL)
 	if (ret == 0) {
-		ret = init_sai_clocks();
+		ret = init_audio_clocks();
 		if (ret != 0) {
-			printk("i.MX952 SAI clock setup failed: %d\n", ret);
+			printk("i.MX952 audio clock setup failed: %d\n", ret);
 		}
 	}
 #endif

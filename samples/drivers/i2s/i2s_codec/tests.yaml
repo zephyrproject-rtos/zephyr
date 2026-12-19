@@ -27,3 +27,15 @@ tests:
       type: one_line
       regex:
         - "start streams"
+  sample.drivers.i2s.codec.imx952_pdm:
+    tags:
+      - i2s
+      - dmic
+    platform_allow:
+      - imx952_evk/mimx9529/m7
+      - imx952_evk/mimx9529/m7/ddr
+    build_only: true
+    extra_dtc_overlay_files:
+      - boards/imx952_evk_pdm.overlay
+    extra_overlay_confs:
+      - boards/imx952_evk_pdm.conf
