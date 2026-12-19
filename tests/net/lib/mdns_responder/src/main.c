@@ -2208,6 +2208,127 @@ ZTEST(test_mdns_responder, test_ipv4_a_query_reverse_name)
 	zexpect_not_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Spurious response");
 }
 
+static const uint8_t zephyr_local_name[] = {
+	6, 'z', 'e', 'p', 'h', 'y', 'r', 5, 'l', 'o', 'c', 'a', 'l', 0,
+};
+
+/* NSEC type bit maps: AAAA, and A with AAAA */
+static const uint8_t nsec_aaaa[] = { 0x00, 0x00, 0x00, 0x08 };
+static const uint8_t nsec_a_aaaa[] = { 0x40, 0x00, 0x00, 0x08 };
+
+static void check_nsec_resp(struct net_pkt *pkt, const uint8_t *bitmap, size_t bitmap_len)
+{
+	struct dns_header resp_header;
+	struct dns_rr resp_record;
+	uint8_t name[sizeof(zephyr_local_name)];
+	uint8_t rdata[DNS_POINTER_SIZE + 2 + sizeof(nsec_aaaa)];
+
+	net_pkt_cursor_init(pkt);
+	net_pkt_set_overwrite(pkt, true);
+	zassert_ok(net_pkt_skip(pkt, NET_IPV6UDPH_LEN), "net_pkt skip failed");
+
+	zassert_ok(net_pkt_read(pkt, &resp_header, sizeof(resp_header)), "net_pkt read failed");
+	zassert_equal(net_ntohs(resp_header.ancount), 1, "Invalid answer count");
+
+	zassert_ok(net_pkt_read(pkt, name, sizeof(name)), "net_pkt read failed");
+	zexpect_mem_equal(name, zephyr_local_name, sizeof(name), "Wrong answer name");
+
+	zassert_ok(net_pkt_read(pkt, &resp_record, sizeof(resp_record)), "net_pkt read failed");
+	zexpect_equal(net_ntohs(resp_record.type), DNS_RR_TYPE_NSEC, "Invalid record type");
+	zexpect_equal(net_ntohs(resp_record.class_), DNS_CLASS_IN | DNS_CLASS_FLUSH,
+		      "Invalid record class");
+	zexpect_equal(net_ntohl(resp_record.ttl), CONFIG_MDNS_RESPONDER_TTL,
+		      "Invalid TTL");
+	zassert_equal(net_ntohs(resp_record.rdlength), DNS_POINTER_SIZE + 2 + bitmap_len,
+		      "Invalid rdlength");
+
+	zassert_ok(net_pkt_read(pkt, rdata, DNS_POINTER_SIZE + 2 + bitmap_len),
+		   "net_pkt read failed");
+	zexpect_equal(rdata[0], NS_CMPRSFLGS, "Invalid next domain name");
+	zexpect_equal(rdata[1], DNS_MSG_HEADER_SIZE, "Invalid next domain name");
+	zexpect_equal(rdata[2], 0, "Not window block 0");
+	zexpect_equal(rdata[3], bitmap_len, "Invalid type bit map length");
+	zexpect_mem_equal(&rdata[4], bitmap, bitmap_len, "Invalid type bit map");
+}
+
+ZTEST(test_mdns_responder, test_nsec_no_ipv4_address)
+{
+	/* The interface has IPv6 addresses only */
+	send_name_query(zephyr_local_name, sizeof(zephyr_local_name), DNS_RR_TYPE_A);
+
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Did not receive a response");
+	check_nsec_resp(response_pkts[0], nsec_aaaa, sizeof(nsec_aaaa));
+}
+
+ZTEST(test_mdns_responder, test_nsec_txt_query)
+{
+	add_extra_addr4();
+
+	send_name_query(zephyr_local_name, sizeof(zephyr_local_name), DNS_RR_TYPE_TXT);
+
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Did not receive a response");
+	check_nsec_resp(response_pkts[0], nsec_a_aaaa, sizeof(nsec_a_aaaa));
+}
+
+ZTEST(test_mdns_responder, test_nsec_legacy_unicast_query)
+{
+	static uint8_t query[] = {
+		/* Header */
+		0x43, 0x21, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		/* zephyr.local */
+		0x06, 0x7a, 0x65, 0x70, 0x68, 0x79, 0x72, 0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00,
+		/* A record */
+		0x00, 0x01, 0x00, 0x01
+	};
+	uint8_t rdata[sizeof(zephyr_local_name) + 2 + sizeof(nsec_aaaa)];
+	uint8_t qtail[DNS_QTYPE_LEN + DNS_QCLASS_LEN];
+	struct dns_header resp_header;
+	struct dns_rr resp_record;
+	uint8_t name[sizeof(zephyr_local_name)];
+	uint8_t ptr[DNS_POINTER_SIZE];
+	struct net_pkt *pkt;
+
+	send_msg_from_port(query, sizeof(query), 45678);
+
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Did not receive a response");
+
+	pkt = response_pkts[0];
+	net_pkt_cursor_init(pkt);
+	net_pkt_set_overwrite(pkt, true);
+	zassert_ok(net_pkt_skip(pkt, NET_IPV6UDPH_LEN), "net_pkt skip failed");
+
+	zassert_ok(net_pkt_read(pkt, &resp_header, sizeof(resp_header)), "net_pkt read failed");
+	zexpect_equal(net_ntohs(resp_header.id), 0x4321, "Invalid identifier");
+	zassert_equal(net_ntohs(resp_header.qdcount), 1, "Invalid question count");
+	zassert_equal(net_ntohs(resp_header.ancount), 1, "Invalid answer count");
+
+	zassert_ok(net_pkt_read(pkt, name, sizeof(name)), "net_pkt read failed");
+	zexpect_mem_equal(name, zephyr_local_name, sizeof(name), "Wrong question name");
+	zassert_ok(net_pkt_read(pkt, qtail, sizeof(qtail)), "net_pkt read failed");
+	zexpect_mem_equal(qtail, &query[sizeof(query) - sizeof(qtail)], sizeof(qtail),
+			  "Wrong question type or class");
+
+	zassert_ok(net_pkt_read(pkt, ptr, sizeof(ptr)), "net_pkt read failed");
+	zexpect_equal(ptr[0], NS_CMPRSFLGS, "Invalid answer name");
+	zexpect_equal(ptr[1], DNS_MSG_HEADER_SIZE, "Invalid answer name");
+
+	zassert_ok(net_pkt_read(pkt, &resp_record, sizeof(resp_record)), "net_pkt read failed");
+	zexpect_equal(net_ntohs(resp_record.type), DNS_RR_TYPE_NSEC, "Invalid record type");
+	zexpect_equal(net_ntohs(resp_record.class_), DNS_CLASS_IN, "Invalid record class");
+	zexpect_true(net_ntohl(resp_record.ttl) <= 10, "Invalid TTL %u",
+		     net_ntohl(resp_record.ttl));
+	zassert_equal(net_ntohs(resp_record.rdlength), sizeof(rdata), "Invalid rdlength");
+
+	zassert_ok(net_pkt_read(pkt, rdata, sizeof(rdata)), "net_pkt read failed");
+	zexpect_mem_equal(rdata, zephyr_local_name, sizeof(zephyr_local_name),
+			  "Invalid next domain name");
+	zexpect_equal(rdata[sizeof(zephyr_local_name)], 0, "Not window block 0");
+	zexpect_equal(rdata[sizeof(zephyr_local_name) + 1], sizeof(nsec_aaaa),
+		      "Invalid type bit map length");
+	zexpect_mem_equal(&rdata[sizeof(zephyr_local_name) + 2], nsec_aaaa, sizeof(nsec_aaaa),
+			  "Invalid type bit map");
+}
+
 static void test_ptrv4(const char *str, const struct net_in_addr *expected)
 {
 	struct net_in_addr actual;
