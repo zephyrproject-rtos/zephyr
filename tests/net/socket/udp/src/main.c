@@ -5971,4 +5971,65 @@ ZTEST(net_socket_udp_close, test_v4_mcast_close_during_delivery)
 		      k_mem_slab_num_free_get(tx), tx_free);
 }
 
+#define NUM_READERS 2U
+#define READERS_BLOCK_MS 50U
+#define READER_TIMEOUT_S 1U
+#define READERS_JOIN_S 3U
+
+static K_THREAD_STACK_ARRAY_DEFINE(reader_stack, NUM_READERS, 2048);
+static struct k_thread reader_thread[NUM_READERS];
+static int reader_ret[NUM_READERS];
+static int reader_errno[NUM_READERS];
+
+static void reader_thread_fn(void *p1, void *p2, void *p3)
+{
+	int idx = POINTER_TO_INT(p1);
+	int sock = POINTER_TO_INT(p2);
+	char buf[1];
+
+	ARG_UNUSED(p3);
+
+	reader_ret[idx] = zsock_recv(sock, buf, sizeof(buf), 0);
+	reader_errno[idx] = errno;
+}
+
+ZTEST(net_socket_udp_close, test_v4_close_wakes_all_readers)
+{
+	struct net_sockaddr_in addr;
+	struct timeval timeo = {
+		.tv_sec = READER_TIMEOUT_S,
+	};
+	int sock;
+	int ret;
+
+	prepare_sock_udp_v4(MY_IPV4_ADDR, SERVER_PORT, &sock, &addr);
+
+	ret = zsock_bind(sock, (struct net_sockaddr *)&addr, sizeof(addr));
+	zassert_ok(ret, "Cannot bind socket (%d)", -errno);
+
+	ret = zsock_setsockopt(sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_RCVTIMEO, &timeo,
+			       sizeof(timeo));
+	zassert_ok(ret, "Cannot set the receive timeout (%d)", -errno);
+
+	for (unsigned int i = 0; i < NUM_READERS; i++) {
+		k_thread_create(&reader_thread[i], reader_stack[i],
+				K_THREAD_STACK_SIZEOF(reader_stack[i]), reader_thread_fn,
+				INT_TO_POINTER(i), INT_TO_POINTER(sock), NULL,
+				K_LOWEST_APPLICATION_THREAD_PRIO, 0, K_NO_WAIT);
+	}
+
+	(void)k_msleep(READERS_BLOCK_MS);
+
+	ret = zsock_close(sock);
+	zassert_ok(ret, "Cannot close socket (%d)", -errno);
+
+	for (unsigned int i = 0; i < NUM_READERS; i++) {
+		ret = k_thread_join(&reader_thread[i], K_SECONDS(READERS_JOIN_S));
+		zassert_ok(ret, "Reader %u did not return", i);
+		zassert_equal(reader_ret[i], -1, "Reader %u returned %d", i, reader_ret[i]);
+		zassert_equal(reader_errno[i], EINTR, "Reader %u got errno %d, expected EINTR",
+			      i, reader_errno[i]);
+	}
+}
+
 ZTEST_SUITE(net_socket_udp_close, NULL, setup, NULL, NULL, NULL);
