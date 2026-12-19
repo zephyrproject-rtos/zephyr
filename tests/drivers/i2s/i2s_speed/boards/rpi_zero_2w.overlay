@@ -1,0 +1,23 @@
+/*
+ * Copyright (c) 2026 Jonathan Elliot Peace <jep@alphabetiq.com>
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Loopback: connect PCM_DOUT (pin 40) to PCM_DIN (pin 38).
+ */
+
+/ {
+	aliases {
+		i2s-rxtx0 = &i2s;
+	};
+};
+
+&dma {
+	status = "okay";
+};
+
+&i2s {
+	pinctrl-0 = <&i2s_gpio18>;
+	pinctrl-names = "default";
+	status = "okay";
+};
