@@ -211,6 +211,29 @@ void z_mem_manage_boot_finish(void);
 bool z_handle_obj_poll_events(sys_dlist_t *events, uint32_t state);
 bool z_handle_obj_poll_events_all(sys_dlist_t *events, uint32_t state);
 
+/**
+ * @brief Unregister the k_poll() events of a dead thread.
+ *
+ * Takes the poll lock, so it must not be called with the scheduler
+ * lock held. Only defined with CONFIG_POLL.
+ *
+ * @param thread Thread marked dead, whose storage is not yet released.
+ */
+void z_poll_thread_abort(struct k_thread *thread);
+
+/**
+ * @brief Check whether a dead thread may have k_poll() events registered.
+ *
+ * Lockless: only valid for a dead thread, which cannot enter k_poll().
+ * Only defined with CONFIG_POLL.
+ *
+ * @param thread Thread marked dead.
+ *
+ * @retval true z_poll_thread_abort() has events to unregister.
+ * @retval false The thread has no k_poll() events registered.
+ */
+bool z_poll_thread_has_events(const struct k_thread *thread);
+
 #ifdef CONFIG_PM
 
 /* When the kernel is about to go idle, it calls this function to notify the

@@ -891,6 +891,11 @@ char *z_setup_new_thread(struct k_thread *new_thread,
 	z_init_thread_base(&new_thread->base, prio, _THREAD_SLEEPING, options);
 	stack_ptr = setup_thread_stack(new_thread, stack, stack_size);
 
+#ifdef CONFIG_POLL
+	/* The abort path reads the poller state of any dead thread */
+	new_thread->poller = (struct z_poller){0};
+#endif /* CONFIG_POLL */
+
 #if Z_MUTEX_PI_ENABLED
 	sys_slist_init(&new_thread->held_mutexes);
 	new_thread->mutex_pended_on = NULL;
@@ -1778,6 +1783,10 @@ void z_thread_abort(struct k_thread *thread)
 
 	if (z_is_thread_dead(thread)) {
 		z_sched_spinlock_unlock(key);
+#ifdef CONFIG_POLL
+		/* An earlier abort may not have finished the cleanup */
+		z_thread_poll_cleanup_finish(thread, !arch_is_in_isr());
+#endif /* CONFIG_POLL */
 		return;
 	}
 
@@ -1808,6 +1817,19 @@ int z_impl_k_thread_join(struct k_thread *thread, k_timeout_t timeout)
 	int ret;
 
 	SYS_PORT_TRACING_OBJ_FUNC_ENTER(k_thread, join, thread, timeout);
+
+#ifdef CONFIG_POLL
+	/* An SMP self-halt may have left the k_poll() events of the dead
+	 * thread registered. Once dead, the thread cannot register more.
+	 */
+	if (z_is_thread_dead(thread) && z_poll_thread_has_events(thread)) {
+		z_sched_spinlock_unlock(key);
+		z_thread_poll_cleanup_finish(thread,
+					     !K_TIMEOUT_EQ(timeout, K_NO_WAIT) &&
+					     !arch_is_in_isr());
+		key = z_sched_spinlock_lock();
+	}
+#endif /* CONFIG_POLL */
 
 	if (z_is_thread_dead(thread) && !z_is_thread_halting(thread)) {
 		z_sched_switch_spin(thread);
