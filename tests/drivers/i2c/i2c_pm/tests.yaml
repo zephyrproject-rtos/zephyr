@@ -1,0 +1,27 @@
+common:
+  tags:
+    - drivers
+    - i2c
+    - pm
+  depends_on: i2c
+  filter: dt_label_compat_enabled("eeprom0", "zephyr,i2c-target-eeprom") and
+          dt_label_compat_enabled("eeprom1", "zephyr,i2c-target-eeprom") and
+          CONFIG_HAS_PM
+  harness: ztest
+  harness_config:
+    fixture: i2c_bus_short
+  platform_allow:
+    - esp32s3_devkitc/esp32s3/procpu
+    - esp32h2_devkitm
+    - esp32p4x_function_ev_board/esp32p4/hpcore
+  integration_platforms:
+    - esp32h2_devkitm
+tests:
+  drivers.i2c.pm: {}
+  drivers.i2c.pm.esp.periph_pd:
+    vendor_allow:
+      - espressif
+    filter: CONFIG_SOC_FAMILY_ESPRESSIF_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP
+    extra_configs:
+      - CONFIG_SOC_FAMILY_ESPRESSIF_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP=y
+      - CONFIG_SOC_FAMILY_ESPRESSIF_SLEEP_POWER_DOWN_FLASH=y
