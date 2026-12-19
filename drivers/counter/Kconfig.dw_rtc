@@ -1,0 +1,11 @@
+# Copyright (c) 2026 Analog Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+config COUNTER_SNPS_DW_RTC
+	bool "Synopsys DesignWare APB RTC counter"
+	default y
+	depends on DT_HAS_SNPS_DW_APB_RTC_ENABLED
+	help
+	  Enable the counter driver for the DesignWare APB RTC. The block
+	  is a 32-bit up counter with one match interrupt. It is not the
+	  DesignWare APB timer.

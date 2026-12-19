@@ -10,6 +10,7 @@ vendor: alif
 toolchain:
   - zephyr
 supported:
+  - counter
   - crc
   - flash
   - gpio

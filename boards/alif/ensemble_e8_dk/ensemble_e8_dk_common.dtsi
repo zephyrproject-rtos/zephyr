@@ -268,3 +268,7 @@ mikrobus_spi: &spi3 {
 &crc0 {
 	status = "okay";
 };
+
+&lprtc {
+	status = "okay";
+};

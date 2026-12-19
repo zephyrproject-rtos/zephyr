@@ -1,0 +1,38 @@
+# Copyright (c) 2026 Analog Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+title: Synopsys DesignWare APB RTC counter
+
+description: |
+  32-bit counter with one match interrupt. The counter ticks from the
+  S32K clock. The APB clock only accesses the registers.
+
+compatible: "snps,dw-apb-rtc"
+
+include: [base.yaml]
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  clocks:
+    required: true
+
+  prescaler:
+    type: int
+    description: |
+      Prescaler value. Zero leaves the prescaler disabled, so the counter
+      ticks at the S32K rate.
+
+  load-value:
+    type: int
+    description: Counter load value written to the load register.
+
+  wrap-enable:
+    type: boolean
+    description: |
+      Wrap when the counter reaches the load value. When absent, the
+      counter runs the full 32-bit range.
