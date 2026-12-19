@@ -157,6 +157,8 @@ void siwx91x_on_join_work(struct k_work *work)
 
 int siwx91x_disconnect(const struct device *dev, struct net_if *iface)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_siwx91x_wifi);
+
 	sl_wifi_interface_t interface = sl_wifi_get_default_interface();
 	struct siwx91x_dev *sidev = dev->data;
 	int ret;
@@ -220,6 +222,8 @@ int siwx91x_connect(const struct device *dev,
 		    struct net_if *iface,
 		    struct wifi_connect_req_params *params)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_siwx91x_wifi);
+
 	sl_wifi_interface_t interface = sl_wifi_get_default_interface();
 	sl_wifi_mfp_mode_t mfp;
 	sl_wifi_client_configuration_t wifi_config = {
