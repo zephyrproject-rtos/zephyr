@@ -768,7 +768,7 @@ static int airoc_join_request(const struct device *dev, const struct wifi_connec
 	if (p->ssid == NULL || p->ssid_length == 0U || p->ssid_length > WIFI_SSID_MAX_LEN) {
 		return -EINVAL;
 	}
-	if (p->band > WIFI_FREQ_BAND_UNKNOWN) {
+	if (p->band > WIFI_FREQ_BAND_MAX && p->band != WIFI_FREQ_BAND_UNKNOWN) {
 		return -EINVAL;
 	}
 	/* Without the option only the SSID goes to the firmware. */
