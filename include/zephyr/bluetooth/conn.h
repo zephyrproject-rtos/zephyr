@@ -2003,9 +2003,13 @@ struct bt_conn_le_create_param {
  *  an earlier connection to the peer, when still referenced, is not used.
  *
  *  The caller gets a new reference to the connection object which must be
- *  released with bt_conn_unref() once done using the object. If
- *  @kconfig{CONFIG_BT_CONN_CHECK_NULL_BEFORE_CREATE} is enabled, this function
- *  will return -EINVAL if dereferenced @p conn is not NULL.
+ *  released with bt_conn_unref() once done using the object.
+ *
+ *  @p *conn must be NULL when the function is called. A @p *conn that is not
+ *  NULL is usually a connection object that the caller still holds a reference
+ *  to, which then leaks. The function logs a warning for such a value.
+ *  If @kconfig{CONFIG_BT_CONN_CHECK_NULL_BEFORE_CREATE} is enabled, it also
+ *  returns -EINVAL and does not change @p *conn.
  *
  *  This uses the General Connection Establishment procedure.
  *
@@ -2013,10 +2017,12 @@ struct bt_conn_le_create_param {
  *  a new LE connection if @kconfig{CONFIG_BT_SCAN_AND_INITIATE_IN_PARALLEL}
  *  is not enabled.
  *
- *  @param[in]  peer         Remote address.
- *  @param[in]  create_param Create connection parameters.
- *  @param[in]  conn_param   Initial connection parameters.
- *  @param[out] conn         Valid connection object on success.
+ *  @param[in]     peer         Remote address.
+ *  @param[in]     create_param Create connection parameters.
+ *  @param[in]     conn_param   Initial connection parameters.
+ *  @param[in,out] conn         @p *conn must be NULL. On success, @p *conn is
+ *                              the new connection object. On failure, it is not
+ *                              changed.
  *
  *  @return Zero on success or (negative) error code on failure.
  */
@@ -2044,16 +2050,22 @@ struct bt_conn_le_create_synced_param {
  *  with Responses (PAwR) train.
  *
  *  The caller gets a new reference to the connection object which must be
- *  released with bt_conn_unref() once done using the object. If
- *  @kconfig{CONFIG_BT_CONN_CHECK_NULL_BEFORE_CREATE} is enabled, this function
- *  will return -EINVAL if dereferenced @p conn is not NULL.
+ *  released with bt_conn_unref() once done using the object.
+ *
+ *  @p *conn must be NULL when the function is called. A @p *conn that is not
+ *  NULL is usually a connection object that the caller still holds a reference
+ *  to, which then leaks. The function logs a warning for such a value.
+ *  If @kconfig{CONFIG_BT_CONN_CHECK_NULL_BEFORE_CREATE} is enabled, it also
+ *  returns -EINVAL and does not change @p *conn.
  *
  *  This uses the Periodic Advertising Connection Procedure.
  *
- *  @param[in]  adv          The adverting set the PAwR advertiser belongs to.
- *  @param[in]  synced_param Create connection parameters.
- *  @param[in]  conn_param   Initial connection parameters.
- *  @param[out] conn         Valid connection object on success.
+ *  @param[in]     adv          The advertising set the PAwR advertiser belongs to.
+ *  @param[in]     synced_param Create connection parameters.
+ *  @param[in]     conn_param   Initial connection parameters.
+ *  @param[in,out] conn         @p *conn must be NULL. On success, @p *conn is
+ *                              the new connection object. On failure, it is not
+ *                              changed.
  *
  *  @return Zero on success or (negative) error code on failure.
  */

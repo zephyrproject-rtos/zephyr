@@ -87,7 +87,7 @@ static void device_found(const bt_addr_le_t *addr, int8_t rssi, uint8_t type,
 			 struct net_buf_simple *ad)
 {
 	struct bt_le_conn_param *param;
-	struct bt_conn *conn;
+	struct bt_conn *conn = NULL;
 	int err;
 
 	err = bt_le_scan_stop();
