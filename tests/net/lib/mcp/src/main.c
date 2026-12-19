@@ -77,6 +77,20 @@ static int send_json_request(struct mcp_transport_binding *binding, uint32_t msg
 	return ret;
 }
 
+/* The parser tokenises the buffer in place, so a literal has to be copied
+ * into writable memory first.
+ */
+static int send_json_literal(struct mcp_transport_binding *binding, uint32_t msg_id,
+			     const char *json)
+{
+	char json_data[512];
+
+	strncpy(json_data, json, sizeof(json_data) - 1);
+	json_data[sizeof(json_data) - 1] = '\0';
+
+	return send_json_request(binding, msg_id, json_data);
+}
+
 static void send_tools_call_request(struct mcp_transport_binding *binding, uint32_t request_id,
 				    const char *tool_name, const char *arguments)
 {
@@ -313,6 +327,37 @@ static int stub_tool_callback_3(enum mcp_tool_event_type event, const char *argu
 	}
 
 	return 0;
+}
+
+/* Remains in its CALL callback until the core asks it to cancel. */
+static K_SEM_DEFINE(pending_tool_cancel_sem, 0, 1);
+static char pending_tool_call_token[UUID_STR_LEN];
+static char pending_tool_cancel_token[UUID_STR_LEN];
+
+static int pending_tool_callback(enum mcp_tool_event_type event, const char *arguments,
+				 const char *execution_token)
+{
+	struct mcp_tool_message cancel_ack = {
+		.type = MCP_USR_TOOL_CANCEL_ACK,
+	};
+
+	ARG_UNUSED(arguments);
+
+	if (event == MCP_TOOL_CANCEL_REQUEST) {
+		mcp_safe_strcpy(pending_tool_cancel_token, sizeof(pending_tool_cancel_token),
+				execution_token);
+		k_sem_give(&pending_tool_cancel_sem);
+		return 0;
+	}
+
+	mcp_safe_strcpy(pending_tool_call_token, sizeof(pending_tool_call_token),
+			execution_token);
+
+	/* The tools/call runs on a request worker: park it there until the
+	 * cancellation under test arrives, then acknowledge it from the worker.
+	 */
+	k_sem_take(&pending_tool_cancel_sem, K_SECONDS(5));
+	return mcp_server_submit_tool_message(server, &cancel_ack, execution_token);
 }
 
 static int test_tool_success_callback(enum mcp_tool_event_type event, const char *arguments,
@@ -1607,6 +1652,62 @@ ZTEST(mcp_server_tests, test_13_tools_call_reply_then_fail)
 	while (-EBUSY == mcp_server_remove_tool(server, "test_reply_then_fail_tool")) {
 	}
 	cleanup_test_tools();
+}
+
+/* A cancellation must reach the tools/call whose id it names, whether that id
+ * is an integer or a string. A cancellation naming an id that does not belong
+ * to the client must be ignored.
+ */
+ZTEST(mcp_server_tests, test_15_cancel_notification_finds_its_request)
+{
+	static const char *const cancellations[] = {
+		"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\","
+		"\"params\":{\"requestId\":3501}}",
+		"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\","
+		"\"params\":{\"requestId\":\"3501\"}}",
+		"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\","
+		"\"params\":{\"requestId\":9999}}",
+	};
+	int ret;
+	struct mcp_tool_record pending_tool = {
+		.metadata = {
+			.name = "test_pending_tool",
+			.input_schema = "{\"type\":\"object\"}",
+		},
+		.callback = pending_tool_callback
+	};
+
+	ret = mcp_server_add_tool(server, &pending_tool);
+	zassert_equal(ret, 0, "pending tool should register");
+
+	/* A cancellation that names an id the client never used is ignored. */
+	pending_tool_cancel_token[0] = '\0';
+	send_tools_call_request(valid_client_binding, 3501, "test_pending_tool", "{}");
+	ret = send_json_literal(valid_client_binding, 3510, cancellations[2]);
+	zassert_equal(ret, 0, "unknown request id should be accepted (error %d)", ret);
+	k_msleep(100);
+	zassert_equal(pending_tool_cancel_token[0], '\0',
+		      "a call must not be cancelled by a foreign request id");
+
+	/* The real cancellation lets the parked worker acknowledge and clean up. */
+	ret = send_json_literal(valid_client_binding, 3511, cancellations[0]);
+	zassert_equal(ret, 0, "integer request id should be accepted (error %d)", ret);
+	k_msleep(200);
+	zassert_equal(strcmp(pending_tool_cancel_token, pending_tool_call_token), 0,
+		      "integer request id must cancel the call it names");
+
+	/* String request id: a fresh call, cancelled the same way. */
+	pending_tool_cancel_token[0] = '\0';
+	send_tools_call_request(valid_client_binding, 3501, "test_pending_tool", "{}");
+	ret = send_json_literal(valid_client_binding, 3512, cancellations[1]);
+	zassert_equal(ret, 0, "string request id should be accepted (error %d)", ret);
+	k_msleep(200);
+	zassert_equal(strcmp(pending_tool_cancel_token, pending_tool_call_token), 0,
+		      "string request id must cancel the call it names");
+
+	while (-EBUSY == mcp_server_remove_tool(server, "test_pending_tool")) {
+		k_msleep(100);
+	}
 }
 
 /*
