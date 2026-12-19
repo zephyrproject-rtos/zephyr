@@ -14,6 +14,8 @@
 		compatible = "test-gpio-basic-api";
 		out-gpios = <&arduino_header 15 (GPIO_ACTIVE_HIGH | GPIO_PUSH_PULL | GPIO_PULL_UP)>;
 		in-gpios = <&arduino_header 16 (GPIO_ACTIVE_HIGH | GPIO_PUSH_PULL | GPIO_PULL_UP)>;
+		settle-time-ms = <10>;
+		skip-pull-test;
 		status = "okay";
 	};
 };

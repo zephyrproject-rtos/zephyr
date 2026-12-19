@@ -1051,6 +1051,18 @@ Expressions
 **Parameters:**
    - ``compat``: The compatible string to match.
 
+``dt_compat_enabled_num(compat, num)``
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+**Purpose:**
+   Checks if exactly ``num`` DT nodes with the specified compatible string (``compat``) are
+   enabled. With ``num`` set to 1, it tells a scenario that adds a node through an overlay apart
+   from a board that already provides one of its own.
+
+**Parameters:**
+   - ``compat``: The compatible string to match.
+   - ``num``: The number of enabled nodes expected.
+
 ``dt_alias_exists(alias)``
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
