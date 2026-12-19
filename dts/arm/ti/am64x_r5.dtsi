@@ -309,6 +309,21 @@
 	interrupt-parent = <&vim>;
 };
 
+&main_eqep0 {
+	interrupts = <0 143 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>;
+	interrupt-parent = <&vim>;
+};
+
+&main_eqep1 {
+	interrupts = <0 144 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>;
+	interrupt-parent = <&vim>;
+};
+
+&main_eqep2 {
+	interrupts = <0 145 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>;
+	interrupt-parent = <&vim>;
+};
+
 &wkup_vtm0 {
 	interrupts = <0 183 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>,
 		     <0 184 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>,
