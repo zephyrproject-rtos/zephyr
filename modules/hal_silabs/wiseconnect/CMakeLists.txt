@@ -311,7 +311,7 @@ if(CONFIG_SILABS_SISDK_SLEEPTIMER)
   )
 endif() # CONFIG_SILABS_SISDK_SLEEPTIMER
 
-if(CONFIG_PM)
+if(CONFIG_PM OR CONFIG_POWEROFF)
   zephyr_library_sources(
     ${WISECONNECT}/components/device/silabs/si91x/mcu/core/chip/src/rsi_ps_ram_func.c
     ${WISECONNECT}/components/device/silabs/si91x/mcu/drivers/peripheral_drivers/src/sl_si91x_m4_ps.c
@@ -322,9 +322,9 @@ if(CONFIG_PM)
   )
   zephyr_compile_definitions(
     SL_SI91X_TICKLESS_MODE
-    SL_SLEEP_TIMER
     SLI_WIRELESS_COMPONENT_PRESENT
   )
+  zephyr_compile_definitions_ifdef(CONFIG_PM SL_SLEEP_TIMER)
   zephyr_code_relocate(FILES
     # if CLOCK_ROMDRIVER_PRESENT is not defined, rsi_pll.c needs to be in RAM for QSPI clock reconfiguration
     ${WISECONNECT}/components/device/silabs/si91x/mcu/drivers/systemlevel/src/rsi_pll.c
@@ -338,4 +338,4 @@ if(CONFIG_PM)
     LOCATION RAM
     NOKEEP
   )
-endif() # CONFIG_PM
+endif() # CONFIG_PM OR CONFIG_POWEROFF
