@@ -1,0 +1,18 @@
+common:
+  tags:
+    - boards
+    - dma
+  filter: CONFIG_DMA_INTEL_ADSP_DPDMA
+  platform_allow:
+    - intel_adsp/ace15_mtpm
+    - intel_adsp/ace30/ptl
+    - intel_adsp/ace30/wcl
+    - intel_adsp/ace40/nvl
+  integration_platforms:
+    - intel_adsp/ace30/ptl
+tests:
+  boards.intel_adsp.dpdma: {}
+  boards.intel_adsp.dpdma.no_pm:
+    extra_configs:
+      - CONFIG_PM_DEVICE=n
+      - CONFIG_PM_DEVICE_RUNTIME=n
