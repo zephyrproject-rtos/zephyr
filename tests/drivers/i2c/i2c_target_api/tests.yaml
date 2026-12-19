@@ -54,6 +54,33 @@ tests:
       - nucleo_h753zi
     extra_configs:
       - CONFIG_APP_DUAL_ROLE_I2C=y
+  drivers.i2c.target_api.dual_role.pm:
+    platform_allow:
+      - lp_mspm0g3507
+      - lp_mspm0g3519
+      - lp_mspm0l2228
+    extra_args:
+      - platform:lp_mspm0:EXTRA_CONF_FILE=boards/lp_mspm0_timer_companion.conf
+      - platform:lp_mspm0:EXTRA_DTC_OVERLAY_FILE=boards/lp_mspm0_pm.overlay
+    extra_configs:
+      - CONFIG_APP_DUAL_ROLE_I2C=y
+      - CONFIG_PM=y
+      - CONFIG_PM_DEVICE=y
+      - CONFIG_PM_DEVICE_RUNTIME=y
+  drivers.i2c.target_api.dual_role.pm.policy:
+    platform_allow:
+      - lp_mspm0g3507
+      - lp_mspm0g3519
+      - lp_mspm0l2228
+    extra_args:
+      - platform:lp_mspm0:EXTRA_CONF_FILE=boards/lp_mspm0_timer_companion.conf
+      - platform:lp_mspm0:EXTRA_DTC_OVERLAY_FILE=boards/lp_mspm0_pm.overlay
+    extra_configs:
+      - CONFIG_APP_DUAL_ROLE_I2C=y
+      - CONFIG_PM=y
+      - CONFIG_PM_DEVICE=y
+      - CONFIG_PM_DEVICE_RUNTIME=y
+      - CONFIG_PM_POLICY_DEVICE_CONSTRAINTS=y
   drivers.i2c.target_api.single_role:
     platform_allow:
       - frdm_ke17z512
@@ -69,6 +96,9 @@ tests:
       - frdm_mcxn947/mcxn947/cpu0
       - it51xxx_evb/it51526aw
       - kit_psc3m6_eval
+      - lp_mspm0g3507
+      - lp_mspm0g3519
+      - lp_mspm0l2228
       - max32655evkit/max32655/m4
       - max32662evkit
       - max32666evkit/max32666/cpu0
@@ -111,6 +141,31 @@ tests:
     integration_platforms:
       - max32690evkit/max32690/m4
       - nrf54l15dk/nrf54l15/cpuapp
+  drivers.i2c.target_api.single_role.pm:
+    platform_allow:
+      - lp_mspm0g3507
+      - lp_mspm0g3519
+      - lp_mspm0l2228
+    extra_args:
+      - platform:lp_mspm0:EXTRA_CONF_FILE=boards/lp_mspm0_timer_companion.conf
+      - platform:lp_mspm0:EXTRA_DTC_OVERLAY_FILE=boards/lp_mspm0_pm.overlay
+    extra_configs:
+      - CONFIG_PM=y
+      - CONFIG_PM_DEVICE=y
+      - CONFIG_PM_DEVICE_RUNTIME=y
+  drivers.i2c.target_api.single_role.pm.policy:
+    platform_allow:
+      - lp_mspm0g3507
+      - lp_mspm0g3519
+      - lp_mspm0l2228
+    extra_args:
+      - platform:lp_mspm0:EXTRA_CONF_FILE=boards/lp_mspm0_timer_companion.conf
+      - platform:lp_mspm0:EXTRA_DTC_OVERLAY_FILE=boards/lp_mspm0_pm.overlay
+    extra_configs:
+      - CONFIG_PM=y
+      - CONFIG_PM_DEVICE=y
+      - CONFIG_PM_DEVICE_RUNTIME=y
+      - CONFIG_PM_POLICY_DEVICE_CONSTRAINTS=y
   drivers.i2c.target_api.dual_role.rtio:
     integration_platforms:
       - nucleo_h753zi
