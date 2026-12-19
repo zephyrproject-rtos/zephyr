@@ -1,0 +1,37 @@
+common:
+  tags:
+    - brownout
+  harness: ztest
+  platform_allow:
+    - esp32_devkitc/esp32/procpu
+    - esp32s2_devkitc
+    - esp32s3_devkitc/esp32s3/procpu
+    - esp32s31_function_coreboard/esp32s31/hpcore
+    - esp8684_devkitm
+    - esp32c3_devkitc
+    - esp32c5_devkitc/esp32c5/hpcore
+    - esp32c6_devkitc/esp32c6/hpcore
+    - esp32c61_devkitc
+    - esp32h2_devkitm
+    - esp32p4x_function_ev_board/esp32p4/hpcore
+tests:
+  boards.espressif.brownout:
+    extra_dtc_overlay_files:
+      - enable.overlay
+  boards.espressif.brownout.custom:
+    extra_dtc_overlay_files:
+      - custom.overlay
+    extra_args:
+      - platform:esp32_devkitc/esp32/procpu:EXTRA_DTC_OVERLAY_FILE="custom_2670mv.overlay"
+      - platform:esp32s2_devkitc:EXTRA_DTC_OVERLAY_FILE="custom_2670mv.overlay"
+      - platform:esp32s3_devkitc/esp32s3/procpu:EXTRA_DTC_OVERLAY_FILE="custom_2670mv.overlay"
+      - platform:esp32s31_function_coreboard/esp32s31/hpcore:EXTRA_DTC_OVERLAY_FILE="custom_2650mv.overlay"
+      - platform:esp8684_devkitm:EXTRA_DTC_OVERLAY_FILE="custom_2760mv.overlay"
+      - platform:esp32c3_devkitc:EXTRA_DTC_OVERLAY_FILE="custom_2760mv.overlay"
+      - platform:esp32c5_devkitc/esp32c5/hpcore:EXTRA_DTC_OVERLAY_FILE="custom_2760mv.overlay"
+      - platform:esp32c6_devkitc/esp32c6/hpcore:EXTRA_DTC_OVERLAY_FILE="custom_2760mv.overlay"
+      - platform:esp32c61_devkitc:EXTRA_DTC_OVERLAY_FILE="custom_2760mv.overlay"
+      - platform:esp32h2_devkitm:EXTRA_DTC_OVERLAY_FILE="custom_2670mv.overlay"
+      - platform:esp32p4x_function_ev_board/esp32p4/hpcore:EXTRA_DTC_OVERLAY_FILE="custom_2520mv.overlay"
+  boards.espressif.brownout.disabled:
+    build_only: true
