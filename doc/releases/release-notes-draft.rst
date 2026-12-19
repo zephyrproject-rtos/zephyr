@@ -133,6 +133,11 @@ Libraries / Subsystems
     server work on BR/EDR connections, over an ATT bearer on the ATT PSM. See
     :ref:`bt_gatt_over_br`.
 
+* DAC
+
+  * :c:func:`dac_read_value` and :c:func:`dac_read_value_dt` for reading back the current value of
+    a DAC channel, on drivers that support it.
+
 * Display
 
   * Display timings can be read and set at runtime with

@@ -461,6 +461,13 @@ Comparator
   :zephyr_file:`tests/drivers/comparator/gpio_loopback` test provides an example of the comparator
   API. (:github:`124232`).
 
+DAC
+===
+
+* The emulated DAC (:dtcompatible:`zephyr,dac-emul`) no longer provides the
+  ``zephyr/drivers/dac/dac_emul.h`` header. Replace calls to ``dac_emul_value_get()`` with
+  :c:func:`dac_read_value`, which takes the same arguments.
+
 DALI
 ====
 
