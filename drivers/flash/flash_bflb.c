@@ -177,7 +177,7 @@ static void flash_bflb_nxip_message_bad_sfdp(uint32_t arg1, uint32_t arg2, uint3
 
 static void flash_bflb_nxip_message_sad_sfdp(uint32_t arg1, uint32_t arg2, uint32_t arg3)
 {
-	LOG_WRN("Serial Flash Discovery Protocol unexpected, code: %u %x", arg1, arg2);
+	LOG_WRN("Serial Flash Discovery Protocol unexpected, code: 0x%x %u", arg1, arg2);
 }
 
 static void flash_bflb_nxip_message_notsup_sfdp(uint32_t arg1, uint32_t arg2, uint32_t arg3)
@@ -219,6 +219,9 @@ static __ramfunc void flash_bflb_nxip_message_set(struct flash_bflb_bank_data *d
 					enum flash_bflb_nxip_message_id id,
 					uint32_t arg1, uint32_t arg2, uint32_t arg3)
 {
+	if (data->nxip_message != 0) {
+		return;
+	}
 	data->nxip_message = id >= NXIP_MSG_MAX ? NXIP_MSG_MAX - 1 : id;
 	data->nxip_message_args[0] = arg1;
 	data->nxip_message_args[1] = arg2;
@@ -2759,8 +2762,8 @@ static __ramfunc int flash_bflb_discovery(struct flash_bflb_bank_data *data, uin
 		}
 
 	} else {
-		flash_bflb_nxip_message_set(data, NXIP_MSG_SAD_SFDP, 1,
-					    JESD216_SFDP_PARAM_ID_BFP, 0);
+		flash_bflb_nxip_message_set(data, NXIP_MSG_SAD_SFDP,
+					    JESD216_SFDP_PARAM_ID_BFP, 1, 0);
 	}
 
 	return ret;
