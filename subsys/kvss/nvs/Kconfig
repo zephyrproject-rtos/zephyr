@@ -29,6 +29,15 @@ config NVS_LOOKUP_CACHE_SIZE
 	  Number of entries in Non-volatile Storage lookup cache.
 	  It is recommended that it be a power of 2.
 
+config NVS_LOOKUP_CACHE_CUSTOM_HASH
+	bool "Non-volatile Storage lookup cache custom hash function"
+	depends on NVS_LOOKUP_CACHE
+	help
+	  Allow providing a custom lookup cache hash function per file system
+	  instance via the lookup_cache_hash field of struct nvs_fs. This lets
+	  NVS users reduce the number of lookup cache collisions if the NVS IDs
+	  are allocated in a known pattern.
+
 config NVS_DATA_CRC
 	bool "Non-volatile Storage CRC protection on the data"
 	help
