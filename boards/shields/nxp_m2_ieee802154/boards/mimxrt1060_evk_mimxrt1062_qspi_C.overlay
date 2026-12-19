@@ -78,7 +78,7 @@
 	status = "okay";
 
 	hdlc_rcp_spi: hdlc_rcp_if_spi@0 {
-		compatible = "spi,hdlc-rcp-if";
+		compatible = "zephyr,hdlc-rcp-if-spi";
 		reg = <0>;
 		spi-max-frequency = <DT_FREQ_M(1)>;
 		int-gpios = <&gpio2 4 GPIO_ACTIVE_LOW>;
