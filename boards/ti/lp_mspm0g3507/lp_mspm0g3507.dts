@@ -8,6 +8,7 @@
 /dts-v1/;
 
 #include <ti/mspm0/g/mspm0g3507.dtsi>
+#include <zephyr/dt-bindings/clock-monitor/mspm0-fcc.h>
 #include <zephyr/dt-bindings/clock/mspm0_clock.h>
 #include <zephyr/dt-bindings/gpio/gpio.h>
 #include <zephyr/dt-bindings/pwm/pwm.h>
@@ -24,6 +25,7 @@
 		rtc = &rtc;
 		sw0 = &btn0;
 		sw1 = &btn1;
+		clock-meter = &fcc;
 	};
 
 	chosen {
@@ -225,4 +227,9 @@
 	pinctrl-0 = <&i2c1_scl_pa17 &i2c1_sda_pa16>;
 	pinctrl-names = "default";
 	status = "disabled";
+};
+
+&fcc {
+	ti,target-clock = <MSPM0_FCC_TARGET_MCLK>;
+	status = "okay";
 };
