@@ -344,6 +344,8 @@ ALIASES               += "driver_ops{1}=\brief \htmlonly <span class=\"mlabel\">
 ALIASES               += "driver_ops_mandatory=\htmlonly<span class=\"op-badge op-req\" title=\"This operation MUST be implemented by the driver.\">REQ</span>\endhtmlonly"
 ALIASES               += "driver_ops_optional=\htmlonly<span class=\"op-badge op-opt\" title=\"This operation MAY optionally be implemented by the driver.\">OPT</span>\endhtmlonly"
 
+ALIASES               += "nonnull=\htmlonly<span class=\"op-badge op-req\" title=\"This parameter MUST not be NULL.\">Non-Null</span>\endhtmlonly"
+
 # Aliases to help document FFF-based fake drivers. \driver_fake takes the
 # interface group, the Kconfig option and the devicetree compatible (escape
 # its comma as \,). \fake_of takes the driver operation the fake stands in
@@ -1280,7 +1282,7 @@ INPUT_FILTER           =
 # need to set EXTENSION_MAPPING for the extension otherwise the files are not
 # properly processed by Doxygen.
 
-FILTER_PATTERNS        =
+FILTER_PATTERNS        = "*.h=@PYTHON_EXECUTABLE@ @DOXY_FILTER_DIR@/doxygen_attr_filter.py"
 
 # If the FILTER_SOURCE_FILES tag is set to YES, the input filter (if set using
 # INPUT_FILTER) will also be used to filter the input files that are used for
