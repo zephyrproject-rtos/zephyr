@@ -760,7 +760,7 @@ static DEVICE_API(dma, dma_bcm2835_driver_api) = {
 	};                                                                     \
                                                                                \
 	DEVICE_DT_INST_DEFINE(n, dma_bcm2835_init, NULL, &dma_bcm2835_data_##n, \
-			      &dma_bcm2835_config_##n, POST_KERNEL,            \
+			      &dma_bcm2835_config_##n, PRE_KERNEL_1,           \
 			      CONFIG_DMA_INIT_PRIORITY, &dma_bcm2835_driver_api);
 
 DT_INST_FOREACH_STATUS_OKAY(DMA_BCM2835_INIT)

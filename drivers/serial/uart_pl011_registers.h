@@ -62,6 +62,16 @@ volatile struct pl011_regs *get_uart(const struct device *dev)
 #define PL011_FBRD_BAUD_DIVFRAC		0x3f
 #define PL011_FBRD_WIDTH		6u
 
+/* PL011 Data register */
+#define PL011_DR_FE		BIT(8)	/* framing error */
+#define PL011_DR_PE		BIT(9)	/* parity error */
+#define PL011_DR_BE		BIT(10)	/* break error */
+#define PL011_DR_OE		BIT(11)	/* overrun error */
+
+/* PL011 DMA control register */
+#define PL011_DMACR_RXDMAE	BIT(0)	/* receive DMA enable */
+#define PL011_DMACR_TXDMAE	BIT(1)	/* transmit DMA enable */
+
 /* PL011 Receive status register / error clear register */
 #define PL011_RSR_ECR_FE	BIT(0)	/* framing error */
 #define PL011_RSR_ECR_PE	BIT(1)	/* parity error */

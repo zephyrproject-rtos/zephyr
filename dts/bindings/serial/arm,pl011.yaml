@@ -8,6 +8,15 @@ properties:
   reg:
     required: true
 
+  dmas:
+    description: |
+      DMA channels for the asynchronous API. Characters are moved through
+      the data register as 32-bit words, and the receive channel runs a
+      cyclic transfer of one word blocks.
+
+  dma-names:
+    description: Names of the DMA channels, "tx" and "rx"
+
   fifo-disable:
     type: boolean
     description: Disable the UART FIFO
