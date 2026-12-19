@@ -1827,6 +1827,13 @@ static int validate_bulk_xfer(const struct uhc_transfer *xfer)
 				net_buf_tail(xfer->buf));
 			return -EINVAL;
 		}
+
+		/* DMA writes each packet whole, even past the end of the buffer */
+		if (size % xfer->mps != 0U) {
+			LOG_ERR("Bulk IN buffer of %u bytes is not a multiple of MPS %u",
+				size, xfer->mps);
+			return -EINVAL;
+		}
 	} else {
 		size = xfer->buf->len;
 
@@ -1881,8 +1888,9 @@ static int validate_interrupt_xfer(const struct uhc_transfer *xfer)
 	}
 
 	/* The buffer must have space for at least one packet. */
-	if (net_buf_tailroom(xfer->buf) == 0) {
-		LOG_ERR("Interrupt IN transfer has no tailroom");
+	if (net_buf_tailroom(xfer->buf) < xfer->mps) {
+		LOG_ERR("Interrupt IN buffer of %zu bytes is smaller than MPS %u",
+			net_buf_tailroom(xfer->buf), xfer->mps);
 		return -ENOMEM;
 	}
 
