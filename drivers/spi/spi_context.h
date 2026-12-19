@@ -469,6 +469,43 @@ static inline void spi_context_unlock_unconditionally(struct spi_context *ctx __
 }
 
 /*
+ * Claims the spi context on behalf of the config passed to the spi_release() driver API.
+ * Returns true if the caller now holds the context lock and the config is the last one
+ * used, false if the release must be ignored. On true, the caller tears down the
+ * hardware and then calls spi_context_unlock_unconditionally().
+ *
+ * The lock is either already held by this config through SPI_LOCK_ON, or it is free and
+ * gets taken here without waiting, so that no other config can lock the context and
+ * reconfigure the hardware before the release is done. A config that neither holds the
+ * lock nor was the last one used cannot release the lock, the CS line or the hardware of
+ * another config.
+ */
+static inline bool spi_context_lock_for_release(struct spi_context *ctx,
+						const struct spi_config *config)
+{
+#ifdef CONFIG_MULTITHREADING
+	if (k_sem_take(&ctx->lock, K_NO_WAIT) != 0) {
+		/* The owner is cleared before the lock is given back, so it can only match
+		 * if this config is the one holding the lock.
+		 */
+		return ctx->owner == config;
+	}
+
+	ctx->owner = config;
+#endif /* CONFIG_MULTITHREADING */
+
+	if (!spi_context_configured(ctx, config)) {
+#ifdef CONFIG_MULTITHREADING
+		ctx->owner = NULL;
+		k_sem_give(&ctx->lock);
+#endif /* CONFIG_MULTITHREADING */
+		return false;
+	}
+
+	return true;
+}
+
+/*
  * Helper function for incrementing buffer pointer.
  * Generally not needed to be used directly by drivers.
  * Use spi_context_update_(tx/rx) instead.
