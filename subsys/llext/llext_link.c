@@ -233,6 +233,12 @@ int llext_lookup_symbol(struct llext_loader *ldr, struct llext *ext, uintptr_t *
 		 */
 		*link_addr = 0;
 	} else if (sym->st_shndx == SHN_UNDEF) {
+		if (name == NULL) {
+			LOG_ERR("Undefined symbol has invalid name index %u",
+				(unsigned int)sym->st_name);
+			return -ENOEXEC;
+		}
+
 		/* If symbol is undefined, then we need to look it up */
 		*link_addr = (uintptr_t)llext_find_sym(NULL, SYM_NAME_OR_SLID(name, sym->st_value));
 
