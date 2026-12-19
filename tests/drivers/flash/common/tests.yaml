@@ -82,9 +82,12 @@ tests:
       - kit_pse84_ai/pse846gps2dbzc4a/m33/ns
       - kit_pse84_ai/pse846gps2dbzc4a/m55
       - stm32h7s78_dk/stm32h7s7xx/ext_flash_app
+    extra_configs:
+      - platform:mimxrt2660_evk/mimxrt2663/cm85:CONFIG_FLASH_JESD216_API=y
     integration_platforms:
       - qemu_x86
       - mimxrt1060_evk/mimxrt1062/qspi
+      - mimxrt2660_evk/mimxrt2663/cm85
       - pic32cz_ca80_cult
   drivers.flash.common.intel_pflash_cfi01:
     platform_allow: qemu_x86
