@@ -22,3 +22,7 @@ config RISCV_ALWAYS_SWITCH_THROUGH_ECALL
 
 config RISCV_NESTED_INTERRUPTS
 	default y
+
+# Save code size on the VPR cores (cpuppr, cpuflpr).
+config IPC_SERVICE_BACKEND_ICBMSG_DEINIT
+	default n

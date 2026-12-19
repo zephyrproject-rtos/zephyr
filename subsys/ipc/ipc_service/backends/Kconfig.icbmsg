@@ -26,9 +26,10 @@ config IPC_SERVICE_BACKEND_ICBMSG_NUM_EP
 
 config IPC_SERVICE_BACKEND_ICBMSG_DEINIT
 	bool "Support closing and deregistering endpoints"
+	default y
 	help
-	  Enable support for closing and deregistering endpoints. Disabled by
-	  by default to reduce the code size.
+	  Enable support for closing and deregistering endpoints. Disabling it
+	  reduces the code size.
 
 config IPC_SERVICE_BACKEND_ICBMSG_SHELL
 	bool "ICBMsg shell commands"
