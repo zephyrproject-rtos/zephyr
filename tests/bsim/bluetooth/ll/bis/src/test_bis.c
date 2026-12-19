@@ -300,7 +300,13 @@ static void create_ll_big(uint8_t big_handle, struct bt_le_ext_adv *adv)
 	uint32_t sdu_interval = 10000; /* us */
 	uint16_t max_latency = 10; /* ms */
 	uint8_t encryption = 0;
-	uint8_t bis_count = 1; /* TODO: Add support for multiple BIS per BIG */
+	/* TODO: Add support for multiple BIS per BIG in the receiver */
+	uint8_t bis_count = CONFIG_BT_CTLR_ADV_ISO_STREAM_MAX;
+	/* More BISes than supported per BIG, within and beyond the stream pool */
+	const uint8_t num_bis_over[] = {
+		bis_count + 1U,
+		MIN(CONFIG_BT_CTLR_ADV_ISO_STREAM_COUNT + 1U, 0x1FU),
+	};
 	uint8_t phy = BIT(1);
 	uint8_t packing = 0;
 	uint8_t framing = 0;
@@ -308,10 +314,25 @@ static void create_ll_big(uint8_t big_handle, struct bt_le_ext_adv *adv)
 	uint8_t rtn = 0;
 	int err;
 
-	printk("Creating LL BIG...");
 	/* Assume that index == handle */
 	adv_handle = bt_le_ext_adv_get_index(adv);
 
+	/* Rejected, also repeatedly, as a rejected command keeps no resources */
+	for (uint8_t i = 0U; i < ARRAY_SIZE(num_bis_over); i++) {
+		printk("Creating LL BIG with %u BISes...", num_bis_over[i]);
+		for (uint8_t j = 0U; j < 16U; j++) {
+			err = ll_big_create(big_handle, adv_handle, num_bis_over[i], sdu_interval,
+					    max_sdu, max_latency, rtn, phy, packing, framing,
+					    encryption, bcode);
+			if (err != BT_HCI_ERR_INSUFFICIENT_RESOURCES) {
+				FAIL("BIG with %u BISes not rejected: %d\n", num_bis_over[i], err);
+				return;
+			}
+		}
+		printk("rejected.\n");
+	}
+
+	printk("Creating LL BIG with %u BISes...", bis_count);
 	err = ll_big_create(big_handle, adv_handle, bis_count, sdu_interval,
 			    max_sdu, max_latency, rtn, phy, packing, framing,
 			    encryption, bcode);

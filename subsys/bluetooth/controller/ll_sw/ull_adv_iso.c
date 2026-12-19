@@ -230,6 +230,13 @@ static uint8_t big_create(uint8_t big_handle, uint8_t adv_handle, uint8_t num_bi
 		}
 	}
 
+	/* Check if Num_BIS exceeds the maximum BISes per BIG supported, the
+	 * per BIS arrays in the LLL context are sized by it.
+	 */
+	if (num_bis > BT_CTLR_ADV_ISO_STREAM_MAX) {
+		return BT_HCI_ERR_INSUFFICIENT_RESOURCES;
+	}
+
 	/* Check if free BISes available */
 	if (mem_free_count_get(stream_free) < num_bis) {
 		return BT_HCI_ERR_MEM_CAPACITY_EXCEEDED;
