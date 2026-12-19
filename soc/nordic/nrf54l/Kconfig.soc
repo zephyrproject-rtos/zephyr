@@ -102,6 +102,30 @@ config SOC_NRF54LM20B_CPUFLPR
 	help
 	  NRF54LM20B CPUFLPR
 
+config SOC_NRF54LS05A
+	bool
+	select SOC_SERIES_NRF54L
+	help
+	  NRF54LS05A
+
+config SOC_NRF54LS05A_CPUAPP
+	bool
+	select SOC_NRF54LS05A
+	help
+	  NRF54LS05A CPUAPP
+
+config SOC_NRF54LS05B
+	bool
+	select SOC_SERIES_NRF54L
+	help
+	  NRF54LS05B
+
+config SOC_NRF54LS05B_CPUAPP
+	bool
+	select SOC_NRF54LS05B
+	help
+	  NRF54LS05B CPUAPP
+
 config SOC_NRF54LV10A
 	bool
 	select SOC_SERIES_NRF54L
@@ -126,4 +150,6 @@ config SOC
 	default "nrf54l15" if SOC_NRF54L15
 	default "nrf54lm20a" if SOC_NRF54LM20A
 	default "nrf54lm20b" if SOC_NRF54LM20B
+	default "nrf54ls05a" if SOC_NRF54LS05A
+	default "nrf54ls05b" if SOC_NRF54LS05B
 	default "nrf54lv10a" if SOC_NRF54LV10A

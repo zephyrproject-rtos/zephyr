@@ -14,3 +14,16 @@ config ENTROPY_NRF_CRACEN_CTR_DRBG
 	  core. This driver cannot be used in conjunction with the nRF security PSA solution, as both
 	  would attempt to use the CRACEN HW exclusively; When that is enabled, the PSA crypto entropy
 	  driver should be selected instead.
+
+config ENTROPY_NRF_CRACEN_TRNG
+	bool "nRF entropy driver based on the CRACEN TRNG"
+	default y
+	depends on DT_HAS_NORDIC_NRF_CRACEN_TRNG_ENABLED
+	depends on NORDIC_CRACEN
+	select ENTROPY_HAS_DRIVER
+	help
+	  This option enables the CRACEN based entropy driver that reads the CRACEN TRNG directly,
+	  for devices whose CRACEN has no CryptoMaster.
+	  Notes: This driver may only be used from one processor core. This driver cannot be used in
+	  conjunction with the nRF security PSA solution, as both would attempt to use the CRACEN HW
+	  exclusively; When that is enabled, the PSA crypto entropy driver should be selected instead.

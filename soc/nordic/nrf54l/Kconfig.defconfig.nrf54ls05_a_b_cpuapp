@@ -1,0 +1,16 @@
+# Nordic Semiconductor nRF54LS05A and nRF54LS05B MCUs
+
+# Copyright (c) 2025 Nordic Semiconductor ASA
+# SPDX-License-Identifier: Apache-2.0
+
+if SOC_NRF54LS05A_CPUAPP || SOC_NRF54LS05B_CPUAPP
+
+# Maximum RRAM write buffer size on nRF54LS05A/B is different from other RRAM devices.
+config NRF_RRAM_WRITE_BUFFER_SIZE
+	default 8
+	range 0 8
+
+config NUM_IRQS
+	default 271
+
+endif # SOC_NRF54LS05A_CPUAPP || SOC_NRF54LS05B_CPUAPP

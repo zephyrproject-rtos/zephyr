@@ -41,6 +41,12 @@ family:
             cpuclusters:
               - name: cpuapp
               - name: cpuflpr
+          - name: nrf54ls05a
+            cpuclusters:
+              - name: cpuapp
+          - name: nrf54ls05b
+            cpuclusters:
+              - name: cpuapp
           - name: nrf54lv10a
             cpuclusters:
               - name: cpuapp
@@ -139,6 +145,10 @@ runners:
               - nrf54lm20b/cpuapp
               - nrf54lm20b/cpuflpr
           - qualifiers:
+              - nrf54ls05a/cpuapp
+          - qualifiers:
+              - nrf54ls05b/cpuapp
+          - qualifiers:
               - nrf54lv10a/cpuapp
               - nrf54lv10a/cpuflpr
           - qualifiers:
@@ -216,6 +226,10 @@ runners:
               - nrf54lm20b/cpuapp
               - nrf54lm20b/cpuflpr
           - qualifiers:
+              - nrf54ls05a/cpuapp
+          - qualifiers:
+              - nrf54ls05b/cpuapp
+          - qualifiers:
               - nrf54lv10a/cpuapp
               - nrf54lv10a/cpuflpr
           - qualifiers:
@@ -283,6 +297,10 @@ runners:
           - qualifiers:
               - nrf54lm20b/cpuapp
               - nrf54lm20b/cpuflpr
+          - qualifiers:
+              - nrf54ls05a/cpuapp
+          - qualifiers:
+              - nrf54ls05b/cpuapp
           - qualifiers:
               - nrf54lv10a/cpuapp
               - nrf54lv10a/cpuflpr

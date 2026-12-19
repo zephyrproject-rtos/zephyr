@@ -1,0 +1,23 @@
+/*
+ * Copyright (c) 2026 Nordic Semiconductor ASA
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include <nordic/nrf54ls05a_cpuapp.dtsi>
+#include "nrf54ls05_a_b_cpuapp_common.dtsi"
+
+/ {
+	compatible = "nordic,nrf54ls05dk_nrf54ls05a-cpuapp";
+	model = "Nordic nRF54LS05 DK nRF54LS05A Application MCU";
+
+	chosen {
+		zephyr,code-partition = &slot0_partition;
+		zephyr,sram = &cpuapp_sram;
+	};
+};
+
+/* Include default memory partition configuration file */
+#include <vendor/nordic/nrf54ls05a_cpuapp_partition.dtsi>
