@@ -471,9 +471,15 @@ zephyr_link_libraries_ifdef(CONFIG_LINKER_USE_RELAX PROPERTY relax)
 # in descending order to minimize padding between these symbols.
 zephyr_link_libraries_ifdef(CONFIG_LINKER_SORT_BY_ALIGNMENT PROPERTY sort_alignment)
 
+# RX prefixes C symbols with an underscore. Match the linker roots to the
+# compiler's spelling so LTO retains the assembly that exports absolute symbols.
+set(abs_sym_prefix "")
+if(CONFIG_RX)
+  set(abs_sym_prefix "_")
+endif()
 toolchain_ld_force_undefined_symbols(
-  _OffsetAbsSyms
-  _ConfigAbsSyms
+  ${abs_sym_prefix}_OffsetAbsSyms
+  ${abs_sym_prefix}_ConfigAbsSyms
 )
 
 if(NOT CONFIG_NATIVE_BUILD)
