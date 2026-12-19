@@ -323,6 +323,58 @@ int mfd_max20356_pfn_status(const struct device *dev, enum max20356_pfn pfn, boo
 int mfd_max20356_mpc_int_route(const struct device *dev, enum max20356_mpc_int_source source,
 			       uint8_t mpc_mask, bool int_enable);
 
+#ifdef CONFIG_WDT_MAX20356
+/**
+ * @brief Feed the watchdog.
+ *
+ * The MAX20356 watchdog is fed by reading Int5 (WDTmr). Any Int5 read feeds it,
+ * including one made with mfd_max20356_reg_read(). Int5 is clear-on-read and
+ * also carries I2cTmoInt, so a feed clears a pending I2cTmoInt without
+ * dispatching it. While the watchdog holds the claim taken with
+ * mfd_max20356_wdt_claim(), INTB handling does not read Int5, so it never feeds
+ * the watchdog in place of the application, and no MAX20356_EVT_MISC callback
+ * is registered that could miss the I2cTmoInt.
+ *
+ * @param dev MAX20356 MFD parent device.
+ *
+ * @retval 0 On success.
+ * @retval -errno Negative errno propagated from the I2C bus.
+ */
+int mfd_max20356_wdt_feed(const struct device *dev);
+
+/**
+ * @brief Claim or release Int5 for the watchdog.
+ *
+ * The watchdog feed reads Int5, which is clear-on-read and backs two event
+ * groups: MAX20356_EVT_WATCHDOG (WDTmr) and MAX20356_EVT_MISC (I2cTmoInt), so
+ * an armed watchdog cannot share them. A claim is refused while a callback is
+ * registered for either group, and masks the Int5 sources in IntMask5.
+ *
+ * The claim saves the I2cTmoIntM bit of IntMask5, and a release writes it back,
+ * so an I2cTmoInt that was unmasked before the claim can assert INTB again.
+ * WDTmrM stays masked after a release. A repeated claim keeps the bit saved by
+ * the first one. If the write fails, the claim is kept and the release can be
+ * retried.
+ *
+ * While claimed, mfd_max20356_add_callback() refuses those two groups with
+ * -EBUSY, including the Int1 and Int4 sources of MAX20356_EVT_MISC, and INTB
+ * handling skips Int5. The other event groups keep working. The claim does not
+ * need trigger support (CONFIG_MFD_MAX20356_TRIGGER); without it, no callback
+ * can exist and a claim only writes IntMask5.
+ *
+ * @param dev MAX20356 MFD parent device.
+ * @param claim True to claim Int5, false to release it.
+ *
+ * @retval 0 On success.
+ * @retval -EBUSY A MAX20356_EVT_WATCHDOG or MAX20356_EVT_MISC callback is
+ *                registered (claim only).
+ * @retval -errno Negative errno from the I2C bus while saving or restoring
+ *                I2cTmoIntM, or while masking the Int5 sources.
+ */
+int mfd_max20356_wdt_claim(const struct device *dev, bool claim);
+
+#endif /* CONFIG_WDT_MAX20356 */
+
 #ifdef CONFIG_MFD_MAX20356_TRIGGER
 /**
  * @brief Register an INTB event callback.
@@ -337,6 +389,8 @@ int mfd_max20356_mpc_int_route(const struct device *dev, enum max20356_mpc_int_s
  *
  * @retval 0 On success.
  * @retval -EINVAL Invalid event or callback.
+ * @retval -EBUSY @p evt is MAX20356_EVT_WATCHDOG or MAX20356_EVT_MISC and the
+ *                watchdog holds Int5 (mfd_max20356_wdt_claim()).
  * @retval -ENOTSUP Trigger support not enabled (CONFIG_MFD_MAX20356_TRIGGER).
  * @retval -errno Negative errno from the I2C bus while unmasking.
  */

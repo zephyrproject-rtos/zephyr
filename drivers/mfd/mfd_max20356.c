@@ -283,6 +283,68 @@ int mfd_max20356_mpc_int_route(const struct device *dev, enum max20356_mpc_int_s
 	return mfd_max20356_reg_update(dev, reg, mask, val);
 }
 
+#ifdef CONFIG_WDT_MAX20356
+int mfd_max20356_wdt_feed(const struct device *dev)
+{
+	uint8_t int5;
+
+	/* Reading Int5 resets the watchdog timer; the value is not needed. */
+	return mfd_max20356_reg_read(dev, MAX20356_REG_INT5, &int5);
+}
+
+int mfd_max20356_wdt_claim(const struct device *dev, bool claim)
+{
+	const uint8_t int5_msk = MAX20356_INTMASK5_WDTMRM_MSK | MAX20356_INTMASK5_I2CTMOINTM_MSK;
+	struct mfd_max20356_data *data = dev->data;
+	uint8_t intmask5;
+	int ret = 0;
+
+	k_mutex_lock(&data->cb_lock, K_FOREVER);
+
+	if (claim) {
+#ifdef CONFIG_MFD_MAX20356_TRIGGER
+		/* Refuse the claim while a callback needs an Int5 source */
+		if (mfd_max20356_int5_cb_registered(dev)) {
+			ret = -EBUSY;
+		}
+#endif /* CONFIG_MFD_MAX20356_TRIGGER */
+
+		/* Save I2cTmoIntM for the release. A repeated claim would read it
+		 * already cleared, so it keeps the first save.
+		 */
+		if ((ret == 0) && !data->wdt_active) {
+			ret = mfd_max20356_reg_read(dev, MAX20356_REG_INTMASK5, &intmask5);
+			if (ret == 0) {
+				data->wdt_i2ctmointm = intmask5 & MAX20356_INTMASK5_I2CTMOINTM_MSK;
+			}
+		}
+
+		/* With Int5 masked, INTB never waits on a status that only a feed clears */
+		if (ret == 0) {
+			ret = mfd_max20356_reg_update(dev, MAX20356_REG_INTMASK5, int5_msk, 0U);
+		}
+
+		if (ret == 0) {
+			data->wdt_active = true;
+		}
+	} else if (data->wdt_active) {
+		/* Restore I2cTmoIntM; WDTmrM stays masked. On failure the claim is kept */
+		ret = mfd_max20356_reg_update(dev, MAX20356_REG_INTMASK5,
+					      MAX20356_INTMASK5_I2CTMOINTM_MSK,
+					      data->wdt_i2ctmointm);
+		if (ret == 0) {
+			data->wdt_active = false;
+		}
+	} else {
+		/* Not claimed: nothing to restore */
+	}
+
+	k_mutex_unlock(&data->cb_lock);
+
+	return ret;
+}
+#endif /* CONFIG_WDT_MAX20356 */
+
 static int mfd_max20356_init_regs(const struct device *dev)
 {
 	const struct mfd_max20356_config *config = dev->config;
@@ -313,6 +375,7 @@ static int mfd_max20356_init(const struct device *dev)
 	int ret;
 
 	k_mutex_init(&data->lock);
+	k_mutex_init(&data->cb_lock);
 
 	if (!i2c_is_ready_dt(&config->i2c)) {
 		LOG_ERR("I2C Bus is not ready");
