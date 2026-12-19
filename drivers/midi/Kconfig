@@ -1,0 +1,24 @@
+# Copyright 2026 Jan-Willem Smaal <usenet@gispen.org>
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig MIDI
+	bool "MIDI device drivers"
+	help
+	  Enable MIDI device driver support.
+
+if MIDI
+
+config MIDI_INIT_PRIORITY
+	int "MIDI device driver init priority"
+	default 80
+	help
+	  Device initialization priority for MIDI drivers. Must be higher
+	  (later) than the underlying transport driver priority.
+
+module = MIDI
+module-str = midi
+source "subsys/logging/Kconfig.template.log_config"
+
+rsource "Kconfig.uart"
+
+endif # MIDI

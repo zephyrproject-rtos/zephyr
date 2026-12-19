@@ -1,0 +1,13 @@
+sample:
+  name: MIDI receive sample
+tests:
+  sample.drivers.midi.receive:
+    build_only: true
+    platform_allow:
+      - qemu_cortex_m3
+      - frdm_mcxe31b
+    integration_platforms:
+      - qemu_cortex_m3
+    tags:
+      - drivers
+      - midi

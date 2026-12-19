@@ -216,6 +216,16 @@ Libraries / Subsystems
   * TF-PSA-Crypto was updated to version 1.1.2. Release notes (including security fixes) can be
     found `here <https://github.com/Mbed-TLS/TF-PSA-Crypto/releases/tag/tf-psa-crypto-1.1.2>`_.
 
+* MIDI
+
+  * Added a transport-independent MIDI 1.0 byte-stream to UMP translation library
+    (:kconfig:option:`CONFIG_MIDI2_MIDI1_UMP`, ``<zephyr/audio/midi1_ump.h>``) supporting
+    running status, interleaved System Real-Time messages, SysEx7 framing, and 14-bit value
+    helpers.
+  * Added a generic MIDI driver API (:kconfig:option:`CONFIG_MIDI`, ``<zephyr/drivers/midi.h>``)
+    and an interrupt-driven UART MIDI 1.0 driver (:dtcompatible:`zephyr,midi-uart`,
+    :kconfig:option:`CONFIG_MIDI_UART`).
+
 * Network buffers
 
   * :c:macro:`NET_BUF_POOL_FIXED_ALIGN_DEFINE` defines a fixed pool whose buffer data is aligned
