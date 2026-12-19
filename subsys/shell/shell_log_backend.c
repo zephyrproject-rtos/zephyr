@@ -198,28 +198,15 @@ static void process_log_msg(const struct shell *sh,
 		} else {
 			z_shell_lock(sh);
 		}
-		if (readline_active) {
-			z_cursor_restore(sh);
-			z_clear_eos(sh);
-		} else if (!z_flag_cmd_ctx_get(sh) && !sh->ctx->bypass) {
-			z_shell_cmd_line_erase(sh);
-		}
+
+		z_shell_input_line_clear(sh, readline_active);
 	}
 
 	log_output_msg_process(log_output, &msg->log, flags);
 
 	if (locked) {
-		if (readline_active) {
-			z_cursor_save(sh);
-			if (sh->ctx->readline_prompt != NULL) {
-				z_shell_fprintf(sh, SHELL_NORMAL, "%s",
-						sh->ctx->readline_prompt);
-			}
-			z_shell_print_cmd(sh);
-			z_shell_op_cursor_position_synchronize(sh);
-		} else if (!z_flag_cmd_ctx_get(sh) && !sh->ctx->bypass) {
-			z_shell_print_prompt_and_cmd(sh);
-		}
+		z_shell_input_line_redraw(sh, readline_active);
+
 		if (k_is_in_isr()) {
 			irq_unlock(key);
 		} else {
