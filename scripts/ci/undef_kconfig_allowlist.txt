@@ -94,8 +94,15 @@ DTD_SPECIAL_CORE  # DT Doctor test fixture symbol
 DTD_UART  # DT Doctor test fixture symbol
 DT_HAS_  # example from doc/build/dts/dt-vs-kconfig.rst
 EFI_LOADER  # U-Boot boards/luckfox/pico_ultra
+EH_TRANSPORT_CP_UART  # ESP hosted FW, in boards/adi/apard32690/doc
+EH_TRANSPORT_CP_UART_BAUDRATE  # ESP hosted FW, in boards/adi/apard32690/doc
+EH_TRANSPORT_CP_UART_PIN_RX  # ESP hosted FW, in boards/adi/apard32690/doc
+EH_TRANSPORT_CP_UART_PIN_TX  # ESP hosted FW, in boards/adi/apard32690/doc
+EH_TRANSPORT_CP_UART_PORT  # ESP hosted FW, in boards/adi/apard32690/doc
 ERR
 ERRNO_STR  # U-Boot boards/luckfox/pico_ultra
+ESPTOOLPY_FLASHSIZE_2MB  # ESP hosted FW, in boards/adi/apard32690/doc
+ESP_CONSOLE_NONE  # ESP hosted FW, in boards/adi/apard32690/doc
 ESP_DIF_LIBRARY  # Referenced in CMake comment
 EXPERIMENTAL
 EXTRA_FIRMWARE_DIR  # Linux, in boards/xtensa/intel_adsp_cavs25/doc
@@ -155,12 +162,15 @@ NORMAL_SLEEP  # #defined by RV32M1 in ext/
 NRF_WIFI_FW_BIN  # Directly passed from CMakeLists.txt
 OPT
 OPT_0
+PARTITION_TABLE_CUSTOM_FILENAME  # ESP hosted FW, in boards/adi/apard32690/doc
 PEDO_THS_MIN
 PROBE  # SOF probe feature, defined in SOF's Kconfig, used in soc/amd/acp_7_x headers
 PSA_H  # This is used in config-psa.h as guard for the header file
 REG1
 REG2
 RIMAGE_SIGNING_SCHEMA  # Optional module
+RINGBUF_PLACE_FUNCTIONS_INTO_FLASH  # ESP hosted FW, in boards/adi/apard32690/doc
+RINGBUF_PLACE_ISR_FUNCTIONS_INTO_FLASH  # ESP hosted FW, in boards/adi/apard32690/doc
 SECURITY_LOADPIN  # Linux, in boards/xtensa/intel_adsp_cavs25/doc
 SEL
 SHIFT
