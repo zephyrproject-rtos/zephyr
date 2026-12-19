@@ -17,6 +17,12 @@ menuconfig SAMPLE_BT_AUDIO_PLAYBACK
 
 if SAMPLE_BT_AUDIO_PLAYBACK
 
+config SAMPLE_BT_AUDIO_PLAYBACK_48KHZ
+	bool "Use a fixed 48 kHz PCM sample rate"
+	help
+	  Upsample 16 and 32 kHz LC3 streams to 48 kHz. This keeps the codec
+	  clocks unchanged when playback shares its audio interface with capture.
+
 choice SAMPLE_BT_AUDIO_PLAYBACK_SINK
 	prompt "LE Audio playback PCM output backend"
 	default SAMPLE_BT_AUDIO_PLAYBACK_SINK_I2S
@@ -73,6 +79,21 @@ config SAMPLE_BT_AUDIO_PLAYBACK_PCM_QUEUE_DEPTH
 
 if SAMPLE_BT_AUDIO_PLAYBACK_SINK_I2S
 
+config SAMPLE_BT_AUDIO_PLAYBACK_CODEC_CLOCK_CONTROLLER
+	bool "Use the codec as the bit and frame clock controller"
+	help
+	  Configure the codec to supply the I2S bit and frame clocks, and the
+	  SoC I2S peripheral to receive them.
+
+config SAMPLE_BT_AUDIO_PLAYBACK_FULL_DUPLEX
+	bool
+	depends on SAMPLE_BT_AUDIO_PLAYBACK_48KHZ
+	help
+	  Enable both codec routes and keep the codec powered when playback
+	  stops. Selected by the capture user, which must configure the shared
+	  interface at boot and use the same PCM format for the lifetime of the
+	  application.
+
 config SAMPLE_BT_AUDIO_PLAYBACK_MCLK_FREQUENCY
 	int "Codec MCLK input frequency in Hz"
 	range 0 $(INT32_MAX)
@@ -97,11 +118,12 @@ config SAMPLE_BT_AUDIO_PLAYBACK_I2S_DMA_BLOCK_COUNT
 	  latency.
 
 config SAMPLE_BT_AUDIO_PLAYBACK_CODEC_VOL_MIN
-	int "Codec output volume at VCS volume 0"
+	int "Codec output volume at the bottom of the VCS range"
 	default 0
 	help
 	  Value written to AUDIO_PROPERTY_OUTPUT_VOLUME when the VCS volume
-	  is 0 (silence). The units and range are codec-specific: WM8962 uses
+	  is 0. Output is also muted at VCS volume 0. The units and range are
+	  codec-specific: WM8962 uses
 	  a 0..127 register, while codecs such as TLV320 express volume in dB
 	  and use a negative range (e.g. -156). The VCS 0..255 scale is mapped
 	  linearly onto CODEC_VOL_MIN..CODEC_VOL_MAX, so boards should set
@@ -115,7 +137,7 @@ config SAMPLE_BT_AUDIO_PLAYBACK_CODEC_VOL_MAX
 	  Value written to AUDIO_PROPERTY_OUTPUT_VOLUME when the VCS volume
 	  is 255 (loudest). See CODEC_VOL_MIN. Defaults to the VCS maximum
 	  (255) for an identity mapping; boards should override it with their
-	  codec's loudest valid setting (e.g. 127 for the WM8962 register).
+	  codec's desired maximum output level (e.g. 121 for 0 dB on WM8962).
 
 endif # SAMPLE_BT_AUDIO_PLAYBACK_SINK_I2S
 
