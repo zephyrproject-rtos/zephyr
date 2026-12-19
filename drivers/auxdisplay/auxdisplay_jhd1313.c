@@ -368,7 +368,7 @@ static DEVICE_API(auxdisplay, auxdisplay_jhd1313_auxdisplay_api) = {
 		.cursor = false,                                                                   \
 		.blinking = false,                                                                 \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(inst, &auxdisplay_jhd1313_initialize, NULL,                          \
+	DEVICE_DT_INST_DEFINE(inst, auxdisplay_jhd1313_initialize, NULL,                           \
 			      &auxdisplay_jhd1313_data_##inst, &auxdisplay_jhd1313_config_##inst,  \
 			      POST_KERNEL, CONFIG_AUXDISPLAY_INIT_PRIORITY,                        \
 			      &auxdisplay_jhd1313_auxdisplay_api);
