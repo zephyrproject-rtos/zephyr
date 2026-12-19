@@ -101,6 +101,7 @@ EXPERIMENTAL
 EXTRA_FIRMWARE_DIR  # Linux, in boards/xtensa/intel_adsp_cavs25/doc
 FFT  # Used as an example in cmake/extensions.cmake
 FLAG  # Used as an example
+FLASH_K4_FLW_OFFSET # consumed by the MCUX SDK flash_k4 driver (hal_nxp)
 FOO
 FOO_LOG_LEVEL
 FOO_SETTING_1
