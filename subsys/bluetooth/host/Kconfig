@@ -134,13 +134,19 @@ if BT_HCI_HOST
 rsource "../mesh/Kconfig"
 rsource "../audio/Kconfig"
 
+# The HCI device lists adv-report-chan-idx in its bt-hci-ext devicetree property
+BT_DT_HCI_EXT_ADV_REPORT_CHAN_IDX := \
+	$(dt_node_array_prop_has_val,$(dt_chosen_path,$(ZEPHYR_BT_HCI)),bt-hci-ext,adv-report-chan-idx)
+
 config BT_BUF_EVT_DISCARDABLE_SIZE
 	int "Maximum supported discardable HCI Event buffer length"
+	range 44 $(UINT8_MAX) if !BT_EXT_ADV && $(BT_DT_HCI_EXT_ADV_REPORT_CHAN_IDX)
 	range 43 $(UINT8_MAX) if !BT_EXT_ADV
 	range 58 $(UINT8_MAX) if BT_EXT_ADV
 	# LE Extended Advertising Report event
 	default $(UINT8_MAX) if BT_CLASSIC
 	# Le Advertising Report event
+	default 44 if !BT_EXT_ADV && $(BT_DT_HCI_EXT_ADV_REPORT_CHAN_IDX)
 	default 43 if !BT_EXT_ADV
 	default 58 if BT_EXT_ADV && BT_MESH
 	default BT_BUF_EVT_RX_SIZE if BT_EXT_ADV
@@ -1025,6 +1031,16 @@ config BT_BACKGROUND_SCAN_WINDOW
 	int "Scan window used for background scanning in 0.625 ms units"
 	default 18
 	range 4 16384
+
+config BT_HCI_ADV_REPORT_CHAN_IDX
+	bool "Channel index in scan receive information"
+	default y if $(BT_DT_HCI_EXT_ADV_REPORT_CHAN_IDX)
+	help
+	  When enabled, the bt_le_scan_recv_info parameter in the scan callback
+	  provides the primary advertising channel index of received legacy
+	  advertising PDUs. The Controller reports it when the HCI device lists
+	  adv-report-chan-idx in its bt-hci-ext devicetree property. The channel
+	  index is UINT8_MAX otherwise, and for extended advertising PDUs.
 
 config BT_EXT_SCAN_BUF_SIZE
 	int "Maximum advertisement report size"

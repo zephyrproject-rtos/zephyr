@@ -366,6 +366,10 @@ struct node_rx_ftr {
 	uint32_t radio_end_us;
 	uint8_t  rssi;
 
+#if defined(CONFIG_BT_CTLR_ADV_REPORT_CHAN_IDX)
+	uint8_t  chan_idx;
+#endif /* CONFIG_BT_CTLR_ADV_REPORT_CHAN_IDX */
+
 #if defined(CONFIG_BT_CTLR_PRIVACY)
 	uint8_t  rl_idx;
 	uint8_t  lrpa_used:1;

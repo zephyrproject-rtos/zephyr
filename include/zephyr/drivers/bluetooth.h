@@ -101,6 +101,45 @@ enum {
 						   (0)))
 #define BT_DT_HCI_QUIRKS_INST_GET(inst) BT_DT_HCI_QUIRKS_GET(DT_DRV_INST(inst))
 
+/** Zephyr extensions of the HCI protocol, listed for an HCI device in its bt-hci-ext property */
+enum {
+	/** The controller appends the primary advertising channel index (37 to 39) of a received
+	 * legacy advertising PDU to its advertising report: one octet after RSSI in LE Advertising
+	 * Report events, and one octet after Data, not counted in Data_Length, in LE Extended
+	 * Advertising Report events of legacy advertising PDUs.
+	 */
+	BT_HCI_EXT_ADV_REPORT_CHAN_IDX = BIT(0),
+};
+
+/** @cond INTERNAL_HIDDEN */
+#define BT_PRIV_HCI_EXT_OR(node_id, prop, idx) \
+	UTIL_CAT(BT_HCI_EXT_, DT_STRING_UPPER_TOKEN_BY_IDX(node_id, prop, idx))
+/** @endcond */
+
+/**
+ * @brief Get the Zephyr HCI extensions that a devicetree node lists in its bt-hci-ext property.
+ *
+ * @param node_id Devicetree node identifier of the HCI device.
+ *
+ * @return The BT_HCI_EXT_* values of the listed extensions ORed together, or 0 when the node
+ *         has no bt-hci-ext property.
+ */
+#define BT_DT_HCI_EXT_GET(node_id) (COND_CODE_1(DT_NODE_HAS_PROP(node_id, bt_hci_ext), \
+						(DT_FOREACH_PROP_ELEM_SEP(node_id, bt_hci_ext, \
+									  BT_PRIV_HCI_EXT_OR, \
+									  (|))), \
+						(0)))
+
+/**
+ * @brief Get the Zephyr HCI extensions that a DT_DRV_COMPAT instance lists in its bt-hci-ext
+ * property.
+ *
+ * @param inst DT_DRV_COMPAT instance number of the HCI device.
+ *
+ * @return See BT_DT_HCI_EXT_GET().
+ */
+#define BT_DT_HCI_EXT_INST_GET(inst) BT_DT_HCI_EXT_GET(DT_DRV_INST(inst))
+
 #define BT_DT_HCI_NAME_GET(node_id) DT_PROP_OR(node_id, bt_hci_name, "HCI")
 #define BT_DT_HCI_NAME_INST_GET(inst) BT_DT_HCI_NAME_GET(DT_DRV_INST(inst))
 
@@ -120,6 +159,8 @@ enum {
 struct bt_hci_driver_config {
 	/** Quirks for this HCI device instance */
 	uint32_t quirks;
+	/** Zephyr HCI extensions (BT_HCI_EXT_*) of this HCI device instance */
+	uint32_t ext;
 };
 
 /**
@@ -130,6 +171,7 @@ struct bt_hci_driver_config {
 #define BT_DT_HCI_DRIVER_CONFIG_GET(node_id)                                                    \
 	{                                                                                       \
 		.quirks = (uint32_t)BT_DT_HCI_QUIRKS_GET(node_id),                                \
+		.ext = (uint32_t)BT_DT_HCI_EXT_GET(node_id),                                      \
 	}
 
 /**

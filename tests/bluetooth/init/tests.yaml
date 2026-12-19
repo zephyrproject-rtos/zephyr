@@ -287,6 +287,15 @@ tests:
     integration_platforms:
       - nrf52840dk/nrf52840
       - nrf51dk/nrf51822
+  bluetooth.init.test_ctlr_observer_adv_report_chan_idx:
+    extra_args:
+      - CONF_FILE=prj_ctlr_observer.conf
+      - DTC_OVERLAY_FILE=adv_report_chan_idx.overlay
+    platform_allow:
+      - nrf52840dk/nrf52840
+      - nrf52dk/nrf52832
+    integration_platforms:
+      - nrf52dk/nrf52832
   bluetooth.init.test_h5:
     extra_args:
       - CONF_FILE=prj_h5.conf
@@ -321,6 +330,15 @@ tests:
       - nrf52840dk/nrf52840
   bluetooth.init.test_scan_ext_fp:
     extra_args: CONF_FILE=prj_scan_ext_fp.conf
+    platform_allow:
+      - qemu_cortex_m3
+      - nrf52840dk/nrf52840
+    integration_platforms:
+      - nrf52840dk/nrf52840
+  bluetooth.init.test_adv_report_chan_idx:
+    extra_configs:
+      - CONFIG_BT_OBSERVER=y
+      - CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX=y
     platform_allow:
       - qemu_cortex_m3
       - nrf52840dk/nrf52840
