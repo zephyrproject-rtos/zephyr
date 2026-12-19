@@ -36,6 +36,7 @@ struct fd_entry {
 	struct k_condvar cond;
 	size_t offset;
 	uint32_t mode;
+	bool sync_init;
 };
 
 #if defined(CONFIG_POSIX_DEVICE_IO)
@@ -55,6 +56,7 @@ static struct fd_entry fdtable[ZVFS_OPEN_SIZE] = {
 		.refcount = ATOMIC_INIT(1),
 		.lock = Z_MUTEX_INITIALIZER(fdtable[0].lock),
 		.cond = Z_CONDVAR_INITIALIZER(fdtable[0].cond),
+		.sync_init = true,
 	},
 	{
 		/* STDOUT */
@@ -62,6 +64,7 @@ static struct fd_entry fdtable[ZVFS_OPEN_SIZE] = {
 		.refcount = ATOMIC_INIT(1),
 		.lock = Z_MUTEX_INITIALIZER(fdtable[1].lock),
 		.cond = Z_CONDVAR_INITIALIZER(fdtable[1].cond),
+		.sync_init = true,
 	},
 	{
 		/* STDERR */
@@ -69,6 +72,7 @@ static struct fd_entry fdtable[ZVFS_OPEN_SIZE] = {
 		.refcount = ATOMIC_INIT(1),
 		.lock = Z_MUTEX_INITIALIZER(fdtable[2].lock),
 		.cond = Z_CONDVAR_INITIALIZER(fdtable[2].cond),
+		.sync_init = true,
 	},
 #else
 	{0},
@@ -226,8 +230,13 @@ int zvfs_reserve_fd(void)
 		fdtable[fd].obj = NULL;
 		fdtable[fd].vtable = NULL;
 		fdtable[fd].offset = 0;
-		k_mutex_init(&fdtable[fd].lock);
-		k_condvar_init(&fdtable[fd].cond);
+
+		/* A user of the previous descriptor may still hold the lock. */
+		if (!fdtable[fd].sync_init) {
+			k_mutex_init(&fdtable[fd].lock);
+			k_condvar_init(&fdtable[fd].cond);
+			fdtable[fd].sync_init = true;
+		}
 	}
 
 	k_mutex_unlock(&fdtable_lock);
