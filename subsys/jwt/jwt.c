@@ -125,12 +125,14 @@ struct jwt_payload {
 	int32_t exp;
 	int32_t iat;
 	const char *aud;
+	const char *sub;
 };
 
-static struct json_obj_descr jwt_payload_desc[] = {
+static const struct json_obj_descr jwt_payload_desc[] = {
 	JSON_OBJ_DESCR_PRIM(struct jwt_payload, aud, JSON_TOK_STRING),
 	JSON_OBJ_DESCR_PRIM(struct jwt_payload, exp, JSON_TOK_NUMBER),
 	JSON_OBJ_DESCR_PRIM(struct jwt_payload, iat, JSON_TOK_NUMBER),
+	JSON_OBJ_DESCR_PRIM(struct jwt_payload, sub, JSON_TOK_STRING),
 };
 
 /*
@@ -162,43 +164,95 @@ static int jwt_add_header(struct jwt_builder *builder)
 	return 0;
 }
 
+int jwt_add_payload_claims(struct jwt_builder *builder, const struct jwt_claims *claims)
+{
+	struct jwt_payload payload = {
+		.exp = claims->expiration_time,
+		.iat = claims->issued_at,
+		.aud = claims->audience,
+		.sub = claims->subject,
+	};
+	struct json_obj_descr descr[ARRAY_SIZE(jwt_payload_desc)];
+	size_t count = 0;
+	int res;
+
+	/* Encode only the selected claims, in the order of jwt_payload_desc. */
+	if (claims->audience != NULL) {
+		descr[count++] = jwt_payload_desc[0];
+	}
+	if ((claims->flags & JWT_CLAIM_EXP) != 0U) {
+		descr[count++] = jwt_payload_desc[1];
+	}
+	if ((claims->flags & JWT_CLAIM_IAT) != 0U) {
+		descr[count++] = jwt_payload_desc[2];
+	}
+	if (claims->subject != NULL) {
+		descr[count++] = jwt_payload_desc[3];
+	}
+
+	base64_outch(builder, '.');
+	res = json_obj_encode(descr, count, &payload, base64_append_bytes, builder);
+
+	base64_flush(builder);
+
+	if (res == 0 && builder->overflowed) {
+		res = -ENOMEM;
+	}
+
+	return res;
+}
+
 int jwt_add_payload(struct jwt_builder *builder,
 		     int32_t exp,
 		     int32_t iat,
 		     const char *aud)
 {
-	struct jwt_payload payload = {
-		.exp = exp,
-		.iat = iat,
-		.aud = aud,
+	const struct jwt_claims claims = {
+		.audience = aud,
+		.expiration_time = exp,
+		.issued_at = iat,
+		.flags = JWT_CLAIM_EXP | JWT_CLAIM_IAT,
 	};
 
-	base64_outch(builder, '.');
-	int res = json_obj_encode(jwt_payload_desc,
-				  ARRAY_SIZE(jwt_payload_desc),
-				  &payload, base64_append_bytes, builder);
+	return jwt_add_payload_claims(builder, &claims);
+}
 
+static int jwt_append_signature(struct jwt_builder *builder, const unsigned char *sig,
+				size_t sig_len)
+{
+	base64_outch(builder, '.');
+	base64_append_bytes((const char *)sig, sig_len, builder);
 	base64_flush(builder);
-	return res;
+
+	return builder->overflowed ? -ENOMEM : 0;
 }
 
 int jwt_sign(struct jwt_builder *builder,
-	     const char *der_key,
-	     size_t der_key_len)
+	     const char *key,
+	     size_t key_len)
 {
 	int ret;
 	unsigned char sig[JWT_SIGNATURE_LEN];
 
-	ret = jwt_sign_impl(builder, der_key, der_key_len, sig, sizeof(sig));
+	ret = jwt_sign_impl(builder, key, key_len, sig, sizeof(sig));
 	if (ret < 0) {
 		return ret;
 	}
 
-	base64_outch(builder, '.');
-	base64_append_bytes(sig, sizeof(sig), builder);
-	base64_flush(builder);
+	return jwt_append_signature(builder, sig, sizeof(sig));
+}
 
-	return builder->overflowed ? -ENOMEM : 0;
+int jwt_sign_psa_key(struct jwt_builder *builder, psa_key_id_t key_id)
+{
+	int ret;
+	unsigned char sig[JWT_SIGNATURE_LEN];
+
+	ret = jwt_sign_key_id_impl(builder, key_id, sig, sizeof(sig));
+	if (ret < 0) {
+		return ret;
+	}
+
+	return jwt_append_signature(builder, sig, sizeof(sig));
 }
 
 int jwt_init_builder(struct jwt_builder *builder,
