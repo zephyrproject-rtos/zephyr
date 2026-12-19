@@ -813,6 +813,57 @@ struct lll_conn *ull_conn_lll_get(uint16_t handle)
 	return &conn->lll;
 }
 
+struct lll_conn *ull_conn_lll_is_valid_get(struct lll_conn *lll)
+{
+	uintptr_t ptr = (uintptr_t)lll;
+	uintptr_t start = (uintptr_t)&conn_pool[0].lll;
+	uintptr_t end = (uintptr_t)&conn_pool[CONFIG_BT_MAX_CONN - 1U].lll;
+
+	if ((ptr < start) || (ptr > end) ||
+	    (((ptr - start) % sizeof(struct ll_conn)) != 0U)) {
+		return NULL;
+	}
+
+	return lll;
+}
+
+bool ull_conn_lll_can_yield(struct lll_conn *lll)
+{
+	uint16_t supervision_expire;
+	uint32_t conn_interval_us;
+	struct ll_conn *conn;
+	uint16_t half_to;
+
+	lll = ull_conn_lll_is_valid_get(lll);
+	if (!lll || (lll->handle >= CONFIG_BT_MAX_CONN) ||
+	    lll->forced || !lll->interval) {
+		return false;
+	}
+
+	conn = CONTAINER_OF(lll, struct ll_conn, lll);
+	if (*(const volatile uint16_t *)&conn->connect_expire != 0U) {
+		/* Never preempt another connection during its 6-event establishment. */
+		return false;
+	}
+
+	supervision_expire = *(const volatile uint16_t *)&conn->supervision_expire;
+	if (supervision_expire == 0U) {
+		/* Healthy connection with recent anchor sync. */
+		return true;
+	}
+
+	if (lll->interval >= BT_HCI_LE_INTERVAL_MIN) {
+		conn_interval_us = lll->interval * CONN_INT_UNIT_US;
+	} else {
+		conn_interval_us = (lll->interval + 1U) * CONN_LOW_LAT_INT_UNIT_US;
+	}
+
+	half_to = RADIO_CONN_EVENTS((conn->supervision_timeout * 10U * USEC_PER_MSEC) >> 1U,
+				    conn_interval_us);
+
+	return supervision_expire > MAX(6U, half_to);
+}
+
 #if defined(CONFIG_BT_CTLR_DATA_LENGTH)
 uint16_t ull_conn_default_tx_octets_get(void)
 {

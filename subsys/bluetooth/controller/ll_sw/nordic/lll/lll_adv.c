@@ -339,6 +339,15 @@ static int is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb)
 			LL_ASSERT_ERR(err >= 0);
 
 			return -EAGAIN;
+		} else if (lll->conn && !lll->conn->periph.cancelled &&
+			   !lll->conn->periph.initiated &&
+			   lll_conn_next_can_yield(next)) {
+			/* Finish only the current channel's ADV_IND TX -> CONNECT_IND RX
+			 * (~0.58 ms) so an unacked CONNECT_IND is not missed, then skip
+			 * remaining channels. Yield immediately to forced/ISO/degraded links.
+			 */
+			lll->chan_map_curr = 0U;
+			return 0;
 #endif /* CONFIG_BT_PERIPHERAL */
 		} else {
 			return -ECANCELED;
