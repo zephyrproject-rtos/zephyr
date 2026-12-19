@@ -29,4 +29,5 @@ supported:
   - spi
   - uart
   - video
+  - watchdog
 vendor: nxp
