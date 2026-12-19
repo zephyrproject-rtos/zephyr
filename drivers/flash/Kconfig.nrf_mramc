@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
-config SOC_FLASH_NRF_MRAMC
+menuconfig SOC_FLASH_NRF_MRAMC
 	bool "Nordic Semiconductor flash driver for MRAM using MRAM Controller"
 	default y
 	depends on DT_HAS_NORDIC_NRF_MRAMC_ENABLED
@@ -16,6 +16,25 @@ config SOC_FLASH_NRF_MRAMC
 	imply MPU_ALLOW_FLASH_WRITE if ARM_MPU
 	help
 	  Enables Nordic Semiconductor flash driver for MRAMC in direct write mode.
+
+if SOC_FLASH_NRF_MRAMC
+
+if !TRUSTED_EXECUTION_NONSECURE
+
+rsource "Kconfig.nrf_radio_sync"
+
+config NRF_MRAMC_SYNC_WORDS_PER_WINDOW
+	int "Maximum MRAM words processed per radio sync execution window"
+	default 4
+	range 1 32
+	depends on !SOC_FLASH_NRF_RADIO_SYNC_NONE
+	help
+	  Maximum number of 16-byte MRAM word write or erase attempts executed
+	  within a single radio synchronization execution window. Larger values
+	  reduce synchronization overhead for bulk operations at the cost of
+	  longer execution windows.
+
+endif
 
 config NRF_MRAMC_REGION_ADDRESS_RESOLUTION
 	hex
@@ -34,10 +53,11 @@ config NRF_MRAMC_MAX_RETRIES
 	int "Maximum number of retries for MRAM write/erase operations"
 	default 20
 	range 1 255
-	depends on SOC_FLASH_NRF_MRAMC
 	help
 	  This option sets the maximum number of retry attempts for MRAM
 	  write and erase operations when verification fails. Each retry
 	  attempts to rewrite or re-erase the data to ensure reliability.
 	  Higher values increase reliability but may impact performance
 	  in case of persistent failures.
+
+endif # SOC_FLASH_NRF_MRAMC

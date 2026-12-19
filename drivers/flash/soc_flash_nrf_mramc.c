@@ -10,6 +10,7 @@
 #include <zephyr/drivers/flash.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/util.h>
 
 #if defined(CONFIG_TRUSTED_EXECUTION_NONSECURE)
 #include "tfm_ioctl_core_api.h"
@@ -17,6 +18,8 @@
 #else
 #include <nrfx_mramc.h>
 #endif
+
+#include "soc_flash_nrf.h"
 
 LOG_MODULE_REGISTER(flash_nrf_mramc, CONFIG_FLASH_LOG_LEVEL);
 
@@ -64,6 +67,21 @@ static struct k_mutex nrf_mramc_mutex;
 #define SYNC_LOCK()
 #define SYNC_UNLOCK()
 #endif /* CONFIG_MULTITHREADING */
+
+#if !defined(CONFIG_SOC_FLASH_NRF_RADIO_SYNC_NONE) && !defined(CONFIG_TRUSTED_EXECUTION_NONSECURE)
+/* Execution windows [us] based on nRF7120 measurements (~69 us max write,
+ * ~30 us max erase per 16-byte word) with safety margin.
+ */
+#define NRF_MRAMC_WRITE_WINDOW_US (80U + (CONFIG_NRF_MRAMC_SYNC_WORDS_PER_WINDOW * 120U))
+#define NRF_MRAMC_ERASE_WINDOW_US (40U + (CONFIG_NRF_MRAMC_SYNC_WORDS_PER_WINDOW * 60U))
+
+struct mramc_sync_context {
+	struct flash_context base;
+	uint8_t retries;
+	uint32_t failed_addr;
+	bool is_erase;
+};
+#endif /* !CONFIG_SOC_FLASH_NRF_RADIO_SYNC_NONE && !CONFIG_TRUSTED_EXECUTION_NONSECURE */
 
 /**
  * @param[in] addr		 Address of mram memory.
@@ -220,6 +238,53 @@ static void nrf_mram_hw_erase_word(uint32_t addr)
 #endif /* !CONFIG_TRUSTED_EXECUTION_NONSECURE */
 
 /**
+ * @brief Performs a single write-and-verify attempt for one MRAM_WORD_SIZE word.
+ *
+ * The secure build uses normal write mode, so the word is erased first if it is
+ * not already erased. The non-secure build has no access to the MRAMC erase and
+ * uses direct write mode, which erases the word itself.
+ *
+ * @param addr  Destination address. Must be aligned to MRAM_WORD_SIZE (16 bytes).
+ * @param data  Pointer to the source data buffer.
+ *
+ * @retval 0    Write succeeded and verified.
+ * @retval -EIO Verification failed.
+ */
+static int nrf_mram_write_word_once(uint32_t addr, void *data)
+{
+#if !defined(CONFIG_TRUSTED_EXECUTION_NONSECURE)
+	if (nrf_mramc_verify_data(addr, NULL, MRAM_WORD_SIZE, true)) {
+		nrf_mram_hw_erase_word(addr);
+		if (!nrf_mramc_verify_data(addr, data, MRAM_WORD_SIZE, false)) {
+			/* The data is the erase value, so the erase was enough. */
+			return 0;
+		}
+	}
+#endif
+
+	nrf_mramc_set_wen(MRAMC_CONFIG_WEN_WRITE);
+
+	/* Check if data address is aligned to 4 bytes */
+	if (((uintptr_t)data % 4) == 0) {
+		uint32_t *mram_start = (uint32_t *)addr;
+		uint32_t *mram_end = mram_start + MRAM_WORD_SIZE / sizeof(uint32_t);
+		uint32_t *data_ptr = (uint32_t *)data;
+
+		/* Aligned: use fast uint32_t copies */
+		while (mram_start < mram_end) {
+			*mram_start++ = *data_ptr++;
+		}
+	} else {
+		/* Not aligned: use memcpy */
+		memcpy((void *)addr, data, MRAM_WORD_SIZE);
+	}
+
+	nrf_mramc_set_wen(MRAMC_CONFIG_WEN_DISABLE);
+
+	return nrf_mramc_verify_data(addr, data, MRAM_WORD_SIZE, false);
+}
+
+/**
  * @brief Writes a word with MRAM_WORD_SIZE to MRAM and verifies the written data.
  *
  * The secure build uses normal write mode, so the word is erased first if it is
@@ -242,36 +307,7 @@ static int nrf_mram_write_and_verify_word(uint32_t addr, void *data)
 	}
 
 	while (retries--) {
-#if !defined(CONFIG_TRUSTED_EXECUTION_NONSECURE)
-		if (nrf_mramc_verify_data(addr, NULL, MRAM_WORD_SIZE, true)) {
-			nrf_mram_hw_erase_word(addr);
-			if (!nrf_mramc_verify_data(addr, data, MRAM_WORD_SIZE, false)) {
-				/* The data is the erase value, so the erase was enough. */
-				return 0;
-			}
-		}
-#endif
-
-		nrf_mramc_set_wen(MRAMC_CONFIG_WEN_WRITE);
-
-		/* Check if data address is aligned to 4 bytes */
-		if (((uintptr_t)data % 4) == 0) {
-			uint32_t *mram_start = (uint32_t *)addr;
-			uint32_t *mram_end = mram_start + MRAM_WORD_SIZE / sizeof(uint32_t);
-			uint32_t *data_ptr = (uint32_t *)data;
-
-			/* Aligned: use fast uint32_t copies */
-			while (mram_start < mram_end) {
-				*mram_start++ = *data_ptr++;
-			}
-		} else {
-			/* Not aligned: use memcpy */
-			memcpy((void *)addr, data, MRAM_WORD_SIZE);
-		}
-
-		nrf_mramc_set_wen(MRAMC_CONFIG_WEN_DISABLE);
-
-		if (!nrf_mramc_verify_data(addr, data, MRAM_WORD_SIZE, false)) {
+		if (!nrf_mram_write_word_once(addr, data)) {
 			return 0;
 		}
 		LOG_ERR("MRAM write verification failed at address 0x%x, retrying... (%u retries "
@@ -282,6 +318,35 @@ static int nrf_mram_write_and_verify_word(uint32_t addr, void *data)
 	LOG_ERR("MRAM write failed at address 0x%x, after %u retries ",
 		addr, retries);
 	return -EIO;
+}
+
+/**
+ * @brief Performs a single erase-and-verify attempt for one MRAM_WORD_SIZE word.
+ *
+ * Uses the MRAMC hardware word erase. The non-secure build writes the erase
+ * value in direct write mode, which erases the word itself.
+ *
+ * @param addr  Destination address. Must be aligned to MRAM_WORD_SIZE (16 bytes).
+ *
+ * @retval 0    Erase succeeded and verified.
+ * @retval -EIO Verification failed.
+ */
+static int nrf_mram_erase_word_once(uint32_t addr)
+{
+#if !defined(CONFIG_TRUSTED_EXECUTION_NONSECURE)
+	nrf_mram_hw_erase_word(addr);
+#else
+	uint32_t *mram_start = (uint32_t *)addr;
+	uint32_t *mram_end = mram_start + MRAM_WORD_SIZE / sizeof(uint32_t);
+
+	nrf_mramc_set_wen(MRAMC_CONFIG_WEN_WRITE);
+	while (mram_start < mram_end) {
+		*mram_start++ = ERASE_VALUE;
+	}
+	nrf_mramc_set_wen(MRAMC_CONFIG_WEN_DISABLE);
+#endif
+
+	return nrf_mramc_verify_data(addr, NULL, MRAM_WORD_SIZE, true);
 }
 
 /**
@@ -305,20 +370,7 @@ static int nrf_mram_erase_and_verify_word(uint32_t addr)
 	}
 
 	while (retries--) {
-#if !defined(CONFIG_TRUSTED_EXECUTION_NONSECURE)
-		nrf_mram_hw_erase_word(addr);
-#else
-		uint32_t *mram_start = (uint32_t *)addr;
-		uint32_t *mram_end = mram_start + MRAM_WORD_SIZE / sizeof(uint32_t);
-
-		nrf_mramc_set_wen(MRAMC_CONFIG_WEN_WRITE);
-		while (mram_start < mram_end) {
-			*mram_start++ = ERASE_VALUE;
-		}
-		nrf_mramc_set_wen(MRAMC_CONFIG_WEN_DISABLE);
-#endif
-
-		if (!nrf_mramc_verify_data(addr, NULL, MRAM_WORD_SIZE, true)) {
+		if (!nrf_mram_erase_word_once(addr)) {
 			return 0;
 		}
 		LOG_ERR("MRAM erase verification failed at address 0x%x, retrying... (%u retries "
@@ -330,6 +382,126 @@ static int nrf_mram_erase_and_verify_word(uint32_t addr)
 		addr, retries);
 	return -EIO;
 }
+
+#if !defined(CONFIG_SOC_FLASH_NRF_RADIO_SYNC_NONE) && !defined(CONFIG_TRUSTED_EXECUTION_NONSECURE)
+static int mramc_word_op(uint32_t flash_addr, uint32_t data_addr, bool is_erase)
+{
+	if (is_erase) {
+		return nrf_mram_erase_word_once(flash_addr);
+	}
+
+	return nrf_mram_write_word_once(flash_addr, (void *)(uintptr_t)data_addr);
+}
+
+static bool mramc_word_matches(uint32_t addr, const uint8_t *src, bool is_erase)
+{
+	return nrf_mramc_verify_data(addr, src, MRAM_WORD_SIZE, is_erase) == 0;
+}
+
+static int mramc_sync_op(void *context)
+{
+	struct mramc_sync_context *m_ctx = CONTAINER_OF(context, struct mramc_sync_context, base);
+	struct flash_context *f_ctx = &m_ctx->base;
+	uint32_t batches = 0U;
+	uint8_t attempts = 0U;
+
+	if (f_ctx->enable_time_limit != 0U) {
+		nrf_flash_sync_get_timestamp_begin();
+	}
+
+	while (f_ctx->len > 0U) {
+		if (mramc_word_op(f_ctx->flash_addr, f_ctx->data_addr, m_ctx->is_erase) == 0) {
+			f_ctx->flash_addr += MRAM_WORD_SIZE;
+			if (!m_ctx->is_erase) {
+				f_ctx->data_addr += MRAM_WORD_SIZE;
+			}
+
+			f_ctx->len -= MRAM_WORD_SIZE;
+			m_ctx->retries = CONFIG_NRF_MRAMC_MAX_RETRIES;
+		} else {
+			m_ctx->retries--;
+			if (m_ctx->retries == 0U) {
+				m_ctx->failed_addr = f_ctx->flash_addr;
+				return -EIO;
+			}
+		}
+
+		attempts++;
+		if ((attempts >= CONFIG_NRF_MRAMC_SYNC_WORDS_PER_WINDOW) && (f_ctx->len > 0U)) {
+			attempts = 0U;
+			batches++;
+
+			if ((f_ctx->enable_time_limit != 0U) &&
+			    nrf_flash_sync_check_time_limit(batches)) {
+				return FLASH_OP_ONGOING;
+			}
+		}
+	}
+
+	return FLASH_OP_DONE;
+}
+
+static int mramc_sync_exec(uint32_t addr, const void *data, size_t len, bool is_erase)
+{
+	const uint8_t *src = data;
+	uint32_t cur = addr;
+	const uint32_t end = addr + len;
+	const uint32_t window_us = is_erase ? NRF_MRAMC_ERASE_WINDOW_US :
+					      NRF_MRAMC_WRITE_WINDOW_US;
+
+	while (cur < end) {
+		while ((cur < end) && mramc_word_matches(cur, src, is_erase)) {
+			cur += MRAM_WORD_SIZE;
+			if (!is_erase) {
+				src += MRAM_WORD_SIZE;
+			}
+		}
+
+		if (cur == end) {
+			break;
+		}
+
+		uint32_t run_addr = cur;
+		const uint8_t *run_src = src;
+
+		while ((cur < end) && !mramc_word_matches(cur, src, is_erase)) {
+			cur += MRAM_WORD_SIZE;
+			if (!is_erase) {
+				src += MRAM_WORD_SIZE;
+			}
+		}
+
+		struct mramc_sync_context ctx = {
+			.base = {
+				.data_addr = is_erase ? 0U : (uint32_t)(uintptr_t)run_src,
+				.flash_addr = run_addr,
+				.len = cur - run_addr,
+				.enable_time_limit = 1U,
+			},
+			.retries = CONFIG_NRF_MRAMC_MAX_RETRIES,
+			.is_erase = is_erase,
+		};
+		struct flash_op_desc op_desc = {
+			.handler = mramc_sync_op,
+			.context = &ctx.base,
+		};
+		int ret;
+
+		nrf_flash_sync_set_context(window_us);
+		ret = nrf_flash_sync_exe(&op_desc);
+		if (ret == -EIO) {
+			LOG_ERR("MRAM %s failed at address 0x%x after %u retries",
+				is_erase ? "erase" : "write", ctx.failed_addr,
+				CONFIG_NRF_MRAMC_MAX_RETRIES);
+		}
+		if (ret != 0) {
+			return ret;
+		}
+	}
+
+	return 0;
+}
+#endif /* !CONFIG_SOC_FLASH_NRF_RADIO_SYNC_NONE && !CONFIG_TRUSTED_EXECUTION_NONSECURE */
 
 static int nrf_mramc_write(const struct device *dev, off_t offset,
 			 const void *data, size_t size)
@@ -351,6 +523,15 @@ static int nrf_mramc_write(const struct device *dev, off_t offset,
 	LOG_DBG("write: %x:%zu", addr, size);
 
 	SYNC_LOCK();
+
+#if !defined(CONFIG_SOC_FLASH_NRF_RADIO_SYNC_NONE) && !defined(CONFIG_TRUSTED_EXECUTION_NONSECURE)
+	if (nrf_flash_sync_is_required()) {
+		int sync_ret = mramc_sync_exec(addr, data, size, false);
+
+		SYNC_UNLOCK();
+		return sync_ret;
+	}
+#endif
 
 	for (uint32_t i = 0; i < size; i += MRAM_WORD_SIZE) {
 		/* Write full 16 bytes word for N iterations */
@@ -385,6 +566,15 @@ static int nrf_mramc_erase(const struct device *dev, off_t offset, size_t size)
 	LOG_DBG("erase: %p:%zu", (void *)addr, size);
 
 	SYNC_LOCK();
+
+#if !defined(CONFIG_SOC_FLASH_NRF_RADIO_SYNC_NONE) && !defined(CONFIG_TRUSTED_EXECUTION_NONSECURE)
+	if (nrf_flash_sync_is_required()) {
+		int sync_ret = mramc_sync_exec(addr, NULL, size, true);
+
+		SYNC_UNLOCK();
+		return sync_ret;
+	}
+#endif
 
 	for (uint32_t i = 0; i < size; i += MRAM_WORD_SIZE) {
 		/* Erase full 16 bytes word for N iterations */
@@ -449,6 +639,14 @@ static int mramc_sys_init(const struct device *dev)
 	int ret = 0;
 
 	SYNC_INIT();
+
+#if !defined(CONFIG_SOC_FLASH_NRF_RADIO_SYNC_NONE) && !defined(CONFIG_TRUSTED_EXECUTION_NONSECURE)
+	ret = nrf_flash_sync_init();
+	if (ret != 0) {
+		LOG_ERR("Failed to initialize flash sync: %d", ret);
+		return ret;
+	}
+#endif
 
 #if defined(CONFIG_TRUSTED_EXECUTION_NONSECURE)
 	/* Initialization of MRAMC driver via secure processing environment */
