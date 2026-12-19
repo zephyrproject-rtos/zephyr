@@ -4,3 +4,5 @@ shield:
   vendor: ftdi
   supported_features:
     - display
+  supported_boards:
+    - nrf52840dk/nrf52840

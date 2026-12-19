@@ -21,6 +21,7 @@ from collections import OrderedDict
 from itertools import islice
 from pathlib import Path
 
+import list_shields
 from twisterlib import ZEPHYR_BASE
 from twisterlib.testsuitedata import RequiredApplication
 
@@ -182,6 +183,7 @@ class TestPlan:
         self.platform_names = []
         self.selected_platforms = []
         self.default_platforms = []
+        self.shields = {}
         self.load_errors = 0
         self.instances: dict[str, TestInstance] = {}
         self.instance_fail_count = 0
@@ -497,6 +499,11 @@ class TestPlan:
         soc_roots = self.env.soc_roots
         arch_roots = self.env.arch_roots
 
+        shield_args = Namespace(board_roots=board_roots)
+        self.shields = {
+            shield.name: shield for shield in list_shields.find_shields(shield_args)
+        }
+
         for platform in generate_platforms(board_roots, soc_roots, arch_roots):
             self.platforms.append(platform)
 
@@ -532,6 +539,8 @@ class TestPlan:
                 p := self.get_platform(d.platform)
             ):
                 d.platform = p.name
+            self._add_mounted_shields(d)
+            self._check_dut_shields(d)
 
     def get_all_tests(self):
         testcases = []
@@ -835,7 +844,11 @@ class TestPlan:
                         continue
                     testsuite_id = testsuite.rsplit('/', 1)[-1]
                     instance = TestInstance(
-                        self.testsuites[testsuite_id], platform, toolchain, self.env.outdir
+                        self.testsuites[testsuite_id],
+                        platform,
+                        toolchain,
+                        self.env.outdir,
+                        cmake_extra_args=self.options.extra_args,
                     )
                     if ts.get("run_id"):
                         instance.run_id = ts.get("run_id")
@@ -927,6 +940,74 @@ class TestPlan:
         if plat.preferred_toolchain:
             return [plat.preferred_toolchain]
         return [self.env.toolchain if self.env.toolchain else "zephyr"]
+
+    def _get_required_shields(self, instance: TestInstance) -> list:
+        """Return the shield metadata of the shields required by the instance."""
+        shields = []
+        for name in instance.required_shields:
+            shield = self.shields.get(name)
+            if shield is None:
+                logger.debug(f"{instance.name}: no metadata found for shield '{name}'")
+                continue
+            shields.append(shield)
+        return shields
+
+    def _effective_supported_features(self, instance: TestInstance) -> set[str]:
+        """Return the platform features extended with the ones of the required shields."""
+        effective = set(instance.platform.supported)
+        for shield in self._get_required_shields(instance):
+            for feature in shield.supported_features or []:
+                effective.update(feature.split(":"))
+        return effective
+
+    @staticmethod
+    def _board_targets(platform: Platform) -> set[str]:
+        """Return the board targets a shield can list in supported_boards for a platform."""
+        targets = {platform.name, *platform.aliases}
+        # A board target listed without revision applies to all board revisions
+        targets.update(re.sub(r"@[^/]+", "", target) for target in list(targets))
+        return targets
+
+    def _add_mounted_shields(self, dut) -> None:
+        """Add the shields given with --mounted-shield to a DUT of the selected platform."""
+        if not self.options.mounted_shield:
+            return
+        # --mounted-shield is only accepted with exactly one platform
+        platform = self.get_platform(self.options.platform[0])
+        if platform is not None and dut.platform == platform.name:
+            # DUTs of the same hardware map entry share the list, do not modify it
+            dut.shields = [*dut.shields, *self.options.mounted_shield]
+
+    def _check_dut_shields(self, dut) -> None:
+        """Warn about mounted shields that do not support the platform of the DUT."""
+        if not dut.shields:
+            return
+        platform = self.get_platform(dut.platform)
+        if platform is None:
+            return
+        targets = self._board_targets(platform)
+        for name in dut.shields:
+            shield = self.shields.get(name)
+            if (
+                shield is not None
+                and shield.supported_boards
+                and not targets.intersection(shield.supported_boards)
+            ):
+                logger.warning(
+                    f"Shield '{name}' of DUT '{dut.id or dut.serial}' does not support "
+                    f"platform '{dut.platform}'"
+                )
+
+    def _validate_required_shields(self, instance: TestInstance) -> None:
+        """Filter the instance out if a required shield does not support its platform."""
+        targets = self._board_targets(instance.platform)
+        for shield in self._get_required_shields(instance):
+            if shield.supported_boards and not targets.intersection(shield.supported_boards):
+                instance.add_filter(
+                    f"Shield '{shield.name}' does not support platform "
+                    f"'{instance.platform.name}'",
+                    Filters.PLATFORM
+                )
 
     def apply_filters(self, **kwargs):
 
@@ -1083,7 +1164,9 @@ class TestPlan:
                     # Discard silently
                     continue
 
-                instance = TestInstance(ts, plat, toolchain, self.env.outdir)
+                instance = TestInstance(
+                    ts, plat, toolchain, self.env.outdir, cmake_extra_args=self.options.extra_args
+                )
                 instance.run = instance.check_runnable(
                     self.options,
                     self.hwm
@@ -1213,8 +1296,11 @@ class TestPlan:
                             Filters.SKIP
                         )
 
+                self._validate_required_shields(instance)
+
                 if ts.depends_on:
-                    dep_intersection = ts.depends_on.intersection(set(plat.supported))
+                    effective_supported = self._effective_supported_features(instance)
+                    dep_intersection = ts.depends_on.intersection(effective_supported)
                     if dep_intersection != set(ts.depends_on):
                         instance.add_filter(
                             f"No hardware support for {set(ts.depends_on)-dep_intersection}",

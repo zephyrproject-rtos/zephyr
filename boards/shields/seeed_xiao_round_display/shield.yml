@@ -7,3 +7,7 @@ shield:
     - input
     - rtc
     - sdhc
+  supported_boards:
+    - xiao_ble/nrf52840
+    - xiao_esp32s3/esp32s3/procpu
+    - xiao_esp32s3/esp32s3/procpu/sense

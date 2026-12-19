@@ -10,8 +10,7 @@ common:
     - display
     - lvgl
     - gui
-  harness_config:
-    fixture: fixture_display
+  harness: none
 tests:
   sample.modules.lvgl.multi_display:
     integration_platforms:

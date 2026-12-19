@@ -7,3 +7,5 @@ shield:
   vendor: m5stack
   supported_features:
     - display
+  supported_boards:
+    - m5stack_atoms3/esp32s3/procpu

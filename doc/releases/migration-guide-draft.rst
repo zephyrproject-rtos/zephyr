@@ -1815,6 +1815,16 @@ Tools
 * The deprecated ``--toolchains`` and ``--no-toolchains`` options of ``west sdk install`` have been
   removed. Use ``--gnu-toolchains`` and ``--no-gnu-toolchains`` instead.
 
+* The ``fixture_display`` fixture of the ``native_sim`` scenarios of the LVGL demos sample, which
+  open an SDL window, is renamed to ``fixture_host_display``.
+
+* With ``--device-testing``, twister now runs test scenarios built with a ``SHIELD`` only on boards
+  that have this shield mounted. List the mounted shields under ``shields`` in the hardware map, or
+  pass them with the new ``--mounted-shield`` option. See :ref:`twister_shields`.
+
+* Twister now filters out test scenarios built with a ``SHIELD`` on platforms that are missing from
+  the ``supported_boards`` of its :file:`shield.yml` file, when this new optional field is set.
+
 
 IPC
 ===

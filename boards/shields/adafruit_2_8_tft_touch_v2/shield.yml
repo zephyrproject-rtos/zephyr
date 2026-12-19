@@ -6,6 +6,12 @@ shields:
       - display
       - input
       - sdhc
+    supported_boards:
+      - disco_l475_iot1/stm32l475xx
+      - lpcxpresso55s69/lpc55s69/cpu0
+      - mimxrt685_evk/mimxrt685s/cm33
+      - nrf52840dk/nrf52840
+      - rd_rw612_bga/rw612
 
   - name: adafruit_2_8_tft_touch_v2_nano
     full_name: Adafruit 2.8" TFT Touch Shield V2 (Nano)
@@ -14,3 +20,5 @@ shields:
       - display
       - input
       - sdhc
+    supported_boards:
+      - arduino_nano_33_ble/nrf52840

@@ -47,9 +47,10 @@ tests:
     # of boards and shields.
     # Note that a given platform can be associated with only one shield here.
     filter: dt_chosen_enabled("zephyr,display")
+    depends_on:
+      - display
     harness: console
     harness_config:
-      fixture: fixture_display
       type: multi_line
       ordered: true
       regex:
@@ -68,6 +69,7 @@ tests:
       - nrf52833dk/nrf52833
       - mimxrt1170_evk/mimxrt1176/cm7
       - mimxrt700_evk/mimxrt798s/cm33_cpu0
+      - nrf5340dk/nrf5340/cpuapp
       - da1469x_dk_pro/da14699
       - stm32h747i_disco/stm32h747xx/m7
       - mimxrt1064_evk/mimxrt1064
@@ -94,7 +96,7 @@ tests:
       - platform:nrf52833dk/nrf52833:SHIELD=st7735r_ada_160x128
       - platform:mimxrt1170_evk/mimxrt1176/cm7:SHIELD=rk055hdmipi4ma0
       - platform:mimxrt700_evk/mimxrt798s/cm33_cpu0:SHIELD=lcd_par_s035_8080
-      - platform:nrf52840dk/nrf52840:SHIELD=max7219_8x8
+      - platform:nrf5340dk/nrf5340/cpuapp:SHIELD=max7219_8x8
       - platform:stm32h757i_eval/stm32h757xx/m7:SHIELD=st_b_lcd40_dsi1_mb1166
       - platform:mimxrt1064_evk/mimxrt1064:SHIELD=rk043fn66hs_ctg
       - platform:frdm_rw612/rw612:SHIELD=lcd_par_s035_spi

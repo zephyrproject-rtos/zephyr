@@ -1865,7 +1865,10 @@ class ProjectBuilder(FilterBuilder):
         """
         if self.instance.handler.type_str == "device":
             hwmgr = HardwareReservationManager(
-                self.env.hwm, self.instance.platform.name, self.testsuite.harness_config
+                self.env.hwm,
+                self.instance.platform.name,
+                self.testsuite.harness_config,
+                required_shields=self.instance.required_shields,
             )
             try:
                 hwmgr.reserve_duts()

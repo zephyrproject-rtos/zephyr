@@ -4,3 +4,5 @@ shield:
   vendor: st
   supported_features:
     - display
+  supported_boards:
+    - stm32l4r9i_disco/stm32l4r9xx
