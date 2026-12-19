@@ -396,9 +396,9 @@ int adc_esp32_dma_read(const struct device *dev, const struct adc_sequence *seq)
 		number_of_samplings = options->extra_samplings + 1;
 	}
 
-	if (seq->buffer_size < (number_of_samplings * sizeof(uint16_t))) {
+	if (seq->buffer_size < (number_of_samplings * adc_pattern_len * sizeof(uint16_t))) {
 		LOG_ERR("buffer size is not enough to store all samples!");
-		return -EINVAL;
+		return -ENOMEM;
 	}
 
 	uint32_t number_of_adc_samples = number_of_samplings * adc_pattern_len;
