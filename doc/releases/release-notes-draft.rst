@@ -605,6 +605,11 @@ Other notable changes
     :kconfig:option:`CONFIG_RISCV_MACHINE_TIMER`) to pin system timer interrupt handling to the boot
     CPU in SMP mode and avoid timeout blackouts when secondary CPUs mask local interrupts.
 
+  * Threads can be created with the CPU mask of the thread that created them by instead of
+    being allowed on all CPUs, with :kconfig:option:`CONFIG_SCHED_CPU_MASK_DEFAULT_INHERIT`. A
+    thread's mask can be widened with :c:func:`k_thread_cpu_mask_enable` while it is not runnable
+    (before it is started, or while it is blocked or suspended).
+
 * NXP
 
   * RW610 and RW612 SoC clock initialization now applies SVC voltage and
