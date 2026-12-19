@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Texas Instruments Incorporated
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  TI AM261x reset and clock module (RCM) clock controller.
+
+  At initialization the driver locks the ti,am261x-pll PLLs, programs their
+  HSDIVIDER outputs and the ti,am261x-clk R5SS and SYS_CLK clocks.
+
+  The clock specifier of a peripheral is built with AM261X_CLK() and selects
+  the peripheral clock, its source clock and its divider. Turning the clock on
+  programs the source select and the divider in MSS_RCM and ungates the
+  clock.
+
+compatible: "ti,am261x-rcm"
+
+include: [clock-controller.yaml, base.yaml]
+
+properties:
+  "#clock-cells":
+    const: 1
+
+  clocks:
+    required: true
+    description: Input clocks, in the order of clock-names.
+
+  clock-names:
+    required: true
+    description: |
+      Crystal, EXT_REFCLK0 pad, wake-up CPU clock, 10 MHz and 32 kHz RC
+      oscillators, and the ti,am261x-clk R5SS and SYS_CLK clocks.
+    enum: [xtal, ext_ref, wucpu, rc10m, rc32k, r5ss, sys]
+
+  ti,top-rcm:
+    type: phandle
+    required: true
+    description: TOP_RCM syscon node with the PLL, R5SS and SYS_CLK registers.
+
+  ti,mss-rcm:
+    type: phandle
+    required: true
+    description: |
+      MSS_RCM syscon node with the peripheral clock source selects, dividers
+      and gates.
+
+clock-cells:
+  - clkid
+
+examples:
+  - |
+    #include <zephyr/dt-bindings/clock/ti_am261x_clock.h>
+
+    &uart0 {
+        clocks = <&rcm AM261X_CLK(UART0, PER_CLKOUT2, 1)>;
+    };
