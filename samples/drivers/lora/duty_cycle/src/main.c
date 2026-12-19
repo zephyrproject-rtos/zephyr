@@ -53,9 +53,6 @@
  *                   sync word NOT found within window
  *                   --> demodulator fails, packet lost
  *
- * Preamble sizing rule (SX126x datasheet 13.1.7):
- *   preamble_time > 2 * rx_period + sleep_period
- *   100 symbols * 8.19 ms = 819 ms > 2 * 50 + 450 = 550 ms  OK
  */
 
 #include <zephyr/device.h>
@@ -85,14 +82,20 @@ BUILD_ASSERT(DT_NODE_HAS_STATUS_OKAY(DEFAULT_RADIO_NODE),
  *
  * The RX window must be long enough for the radio to detect a preamble.
  * At SF10 / BW125 one symbol is ~8.19 ms and the detector needs at
- * least ~2 symbols, so 50 ms (~6 symbols) gives comfortable margin.
+ * least ~2 symbols.
+ * 100 symbols * 8.19 ms = 819 ms
+ * Without StopTimeoutOnPreamble, the timeout is reset to 2 * rx_period + sleep_period
+ * on all radios when a preamble is received.
+ * On Gen3 and 4 radios, StopTimeoutOnPreamble has no effect in duty cycle mode,
+ * so the sync word must be received before that time frame runs out:
  *
- * The sender preamble must satisfy (SX126x datasheet 13.1.7):
- *   preamble_time > 2 * rx_period + sleep_period
- *   100 symbols * 8.19 ms = 819 ms > 2 * 50 + 450 = 550 ms  OK
+ * We chose 120ms and 600ms as a set of safe values, such that 2 * 120 + 600 = 840 > 819.
+ *
+ * Gen3 (LR11xx) and 4 (LR20xx) radios prefer CAD-based detection to avoid that limit,
+ * while Gen1 (SX127x) and 2 (SX126x) may simply enable StopTimeoutOnPreamble.
  */
-#define RX_PERIOD_MS 50
-#define SLEEP_PERIOD_MS 450
+#define RX_PERIOD_MS 120
+#define SLEEP_PERIOD_MS 600
 
 #define MAX_DATA_LEN 255
 #define TX_DATA_LEN 12
