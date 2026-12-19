@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: 2026 Matias Lopez, Iomico
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: adafruit_feather_rp2350/rp2350a/m33_0
+name: Adafruit Feather RP2350 (Cortex-M33)
+type: mcu
+arch: arm
+flash: 8192
+ram: 520
+toolchain:
+  - zephyr
+  - gnuarmemb
+supported:
+  - adc
+  - feather_adc
+  - feather_i2c
+  - feather_serial
+  - feather_spi
+  - gpio
+  - i2c
+  - spi
+  - uart
+  - usbd
+vendor: adafruit
