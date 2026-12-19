@@ -10,7 +10,11 @@ add_subdirectory(${ZEPHYR_BASE}/tests/bsim/babblekit babblekit)
 target_link_libraries(app PRIVATE babblekit)
 
 file(GLOB app_sources src/*.c)
-target_sources(app PRIVATE ${app_sources})
+# The TAK test of gatt/general runs here as well: this image is built without CONFIG_BT_SMP
+target_sources(app PRIVATE
+  ${app_sources}
+  ../general/src/tak_test.c
+)
 
 zephyr_include_directories(
   ${BSIM_COMPONENTS_PATH}/libUtilv1/src/
