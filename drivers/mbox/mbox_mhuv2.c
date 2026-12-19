@@ -17,6 +17,8 @@
 #include "zephyr/sys/util_macro.h"
 #define DT_DRV_COMPAT arm_mhuv2
 
+#include <string.h>
+
 #include <zephyr/drivers/mbox.h>
 #include <zephyr/irq.h>
 #include <zephyr/kernel.h>
@@ -160,7 +162,8 @@ static inline uint32_t mhuv2_slot_of(mbox_channel_id_t id)
  * @brief MHUv2 combined receive interrupt handler.
  *
  * Iterates all hardware channels, checking stat_pend for pending doorbells.
- * Each pending slot's callback is invoked, then the bit is cleared.
+ * Each pending slot's callback is invoked, then the bit is cleared. Channels
+ * polled with mhuv2_recv() stay masked and never reach this handler.
  *
  * @param[in] dev MHUv2 device instance.
  */
@@ -349,6 +352,76 @@ out:
 }
 
 /**
+ * @brief Poll for a doorbell or a single-word payload.
+ *
+ * Reads and clears the pending message of the channel, if there is one. The
+ * channel has to stay masked, so that the interrupt handler does not consume
+ * the message, and a message sent in the meantime stays pending in STAT.
+ *
+ * @param[in]  dev        MHUv2 device instance.
+ * @param[in]  channel_id Flattened doorbell ID, or hardware channel ID for
+ *                        single-word signalling.
+ * @param[out] buf        Buffer for the payload, NULL for doorbells.
+ * @param[in]  size       Size of @p buf, 0 for doorbells.
+ *
+ * @retval 0         Doorbell received.
+ * @retval 4         Single-word payload received.
+ * @retval -EAGAIN   No message is pending.
+ * @retval -EBUSY    A callback is registered, or the channel is enabled.
+ * @retval -EMSGSIZE @p buf or @p size do not match the protocol.
+ * @retval -EINVAL   Invalid channel ID.
+ */
+static int mhuv2_recv(const struct device *dev, mbox_channel_id_t channel_id, void *buf,
+		      size_t size)
+{
+	struct mhuv2_data *data = dev->data;
+	volatile struct mhuv2_recv_channel_reg *recv_ch;
+	uint32_t ch;
+	uint32_t stat_mask;
+	uint32_t stat;
+
+	if (channel_id >= mhuv2_max_channels_get(dev)) {
+		return -EINVAL;
+	}
+
+	if (IS_ENABLED(CONFIG_MBOX_MHUV2_PROTO_DOORBELL)) {
+		if ((buf != NULL) || (size != 0U)) {
+			return -EMSGSIZE;
+		}
+		ch = mhuv2_channel_of(channel_id);
+		stat_mask = BIT(mhuv2_slot_of(channel_id));
+	} else {
+		if ((buf == NULL) || (size < sizeof(uint32_t))) {
+			return -EMSGSIZE;
+		}
+		ch = channel_id;
+		stat_mask = GENMASK(31, 0);
+	}
+
+	recv_ch = &MHUV2_RECV(dev)->channel[ch];
+
+	/* An enabled channel is served by the interrupt handler */
+	if ((data->cb[channel_id] != NULL) || ((recv_ch->mask & stat_mask) != stat_mask)) {
+		return -EBUSY;
+	}
+
+	stat = recv_ch->stat & stat_mask;
+	if (stat == 0U) {
+		return -EAGAIN;
+	}
+
+	recv_ch->stat_clear = stat;
+
+	if (IS_ENABLED(CONFIG_MBOX_MHUV2_PROTO_DOORBELL)) {
+		return 0;
+	}
+
+	memcpy(buf, &stat, sizeof(stat));
+
+	return sizeof(stat);
+}
+
+/**
  * @brief Register a callback for incoming doorbells.
  *
  * @param[in] dev        MHUv2 device instance.
@@ -509,6 +582,7 @@ static DEVICE_API(mbox, mhuv2_driver_api) = {
 	.mtu_get = mhuv2_mtu_get,
 	.max_channels_get = mhuv2_max_channels_get,
 	.set_enabled = mhuv2_set_enabled,
+	.recv = mhuv2_recv,
 };
 
 #define MHUV2_IRQ_CONNECT(inst)                                                 \

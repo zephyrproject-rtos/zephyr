@@ -32,6 +32,16 @@ static inline int z_vrfy_mbox_send(const struct device *dev,
 }
 #include <zephyr/syscalls/mbox_send_mrsh.c>
 
+static inline int z_vrfy_mbox_recv(const struct device *dev, mbox_channel_id_t channel_id,
+				   void *data, size_t size)
+{
+	K_OOPS(K_SYSCALL_DRIVER_MBOX(dev, recv));
+	K_OOPS(K_SYSCALL_MEMORY_WRITE(data, size));
+
+	return z_impl_mbox_recv(dev, channel_id, data, size);
+}
+#include <zephyr/syscalls/mbox_recv_mrsh.c>
+
 static inline int z_vrfy_mbox_mtu_get(const struct device *dev)
 {
 	K_OOPS(K_SYSCALL_DRIVER_MBOX(dev, mtu_get));

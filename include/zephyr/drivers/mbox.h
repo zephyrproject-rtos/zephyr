@@ -18,6 +18,7 @@
 
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
+#include <zephyr/sys/clock.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -27,7 +28,7 @@ extern "C" {
  * @brief Interfaces for mailbox (MBOX) devices.
  * @defgroup mbox_interface MBOX
  * @since 1.0
- * @version 0.8.0
+ * @version 0.9.0
  * @ingroup io_interfaces
  * @{
  *
@@ -75,6 +76,10 @@ extern "C" {
  *  - mbox_send() must have (msg != NULL)
  *  - the callback must be called with (data != NULL)
  *  - The msg content must be the same between sender and receiver
+ *
+ * A message is received either through a callback registered with
+ * mbox_register_callback(), or by polling the channel with mbox_recv(). A
+ * channel uses one of the two at a time.
  *
  */
 
@@ -181,6 +186,20 @@ typedef int (*mbox_send_t)(const struct device *dev,
 			   const struct mbox_msg *msg);
 
 /**
+ * @brief Callback API to poll for an MBOX message
+ *
+ * @param dev MBOX device instance
+ * @param channel_id Channel ID
+ * @param data Buffer for the message, or NULL in signalling mode
+ * @param size Size of @p data in bytes
+ *
+ * @return See the return values for mbox_recv()
+ * @see mbox_recv()
+ */
+typedef int (*mbox_recv_t)(const struct device *dev, mbox_channel_id_t channel_id, void *data,
+			   size_t size);
+
+/**
  * @brief Callback API to get maximum data size
  *
  * @param dev MBOX device instance
@@ -243,6 +262,8 @@ __subsystem struct mbox_driver_api {
 	mbox_max_channels_get_t max_channels_get;
 	/** @driver_ops_optional @copybrief mbox_set_enabled */
 	mbox_set_enabled_t set_enabled;
+	/** @driver_ops_optional @copybrief mbox_recv */
+	mbox_recv_t recv;
 };
 
 /** @} */
@@ -306,6 +327,71 @@ static inline int mbox_send_dt(const struct mbox_dt_spec *spec,
 			       const struct mbox_msg *msg)
 {
 	return mbox_send(spec->dev, spec->channel_id, msg);
+}
+
+/**
+ * @brief Poll an inbound channel for a message.
+ *
+ * Check whether a message or a signal is pending on @p channel_id and, if so,
+ * consume it. This function is a non-blocking call, so it can be used from any
+ * context, including an ISR. To wait for a message, call it repeatedly.
+ *
+ * A channel enabled with mbox_set_enabled(), or with a callback
+ * registered with mbox_register_callback(), cannot be polled.
+ *
+ * A message that arrives while the channel is not polled stays pending as far
+ * as the hardware holds it, and is returned by the next call.
+ *
+ * In signalling mode @p data must be NULL and @p size zero. In data transfer
+ * mode @p size must be at least the value returned by mbox_mtu_get().
+ *
+ * @note api-tags: pre-kernel-ok isr-ok
+ *
+ * @param dev MBOX device instance
+ * @param channel_id MBOX channel identifier
+ * @param data Buffer for the message, or NULL in signalling mode
+ * @param size Size of @p data in bytes
+ *
+ * @retval >=0       Size of the received message in bytes, 0 in signalling
+ *		     mode.
+ * @retval -EAGAIN   No message is pending.
+ * @retval -EBUSY    A callback is registered on the channel, or the channel
+ *		     is enabled.
+ * @retval -EMSGSIZE @p size is smaller than the MTU in data transfer mode,
+ *		     or @p data is not NULL or @p size is not zero in
+ *		     signalling mode.
+ * @retval -EINVAL   Invalid channel, or the channel is not inbound.
+ * @retval -ENOSYS   The driver does not support polling for messages.
+ */
+__syscall int mbox_recv(const struct device *dev, mbox_channel_id_t channel_id, void *data,
+			size_t size);
+
+static inline int z_impl_mbox_recv(const struct device *dev, mbox_channel_id_t channel_id,
+				   void *data, size_t size)
+{
+	const struct mbox_driver_api *api = DEVICE_API_GET(mbox, dev);
+
+	if (api->recv == NULL) {
+		return -ENOSYS;
+	}
+
+	return api->recv(dev, channel_id, data, size);
+}
+
+/**
+ * @brief Poll an inbound channel for a message from a struct mbox_dt_spec.
+ *
+ * @param spec MBOX specification from devicetree
+ * @param data Buffer for the message, or NULL in signalling mode
+ * @param size Size of @p data in bytes
+ *
+ * @note api-tags: pre-kernel-ok isr-ok
+ *
+ * @return See return values for mbox_recv()
+ */
+static inline int mbox_recv_dt(const struct mbox_dt_spec *spec, void *data, size_t size)
+{
+	return mbox_recv(spec->dev, spec->channel_id, data, size);
 }
 
 /**
