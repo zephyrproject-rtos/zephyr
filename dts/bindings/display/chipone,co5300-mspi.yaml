@@ -12,10 +12,11 @@ properties:
     type: string
     required: true
     description: |
-      Initial Pixel format of this controller's output data.
+      Initial Pixel format of this controller's output data. The 16-bit
+      format is sent high byte first.
     enum:
       - "bgr24"
-      - "rgb565"
+      - "rgb565x"
 
   chunk-size:
     type: int
@@ -28,5 +29,5 @@ examples:
     co5300_display: co5300-display@0 {
       /* ... */
 
-      pixel-format = "rgb565";
+      pixel-format = "rgb565x";
     };

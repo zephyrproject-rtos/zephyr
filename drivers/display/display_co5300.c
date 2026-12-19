@@ -53,6 +53,24 @@ typedef int (*co5300_display_write_fn)(const struct device *dev,
 				       const struct display_buffer_descriptor *desc,
 				       const void *buf);
 
+#if DT_ANY_INST_ON_BUS_STATUS_OKAY(mipi_dsi)
+static const pixel_format_t co5300_mipi_dsi_pixel_formats[] = {
+	PIXEL_FORMAT_RGB_565,
+	PIXEL_FORMAT_RGB_888,
+	0,
+};
+#endif
+
+#if DT_ANY_INST_ON_BUS_STATUS_OKAY(mspi) || \
+	DT_ANY_INST_ON_BUS_STATUS_OKAY(spi)
+/* The pixel bytes go out as stored and the panel takes the high byte first */
+static const pixel_format_t co5300_spi_pixel_formats[] = {
+	PIXEL_FORMAT_RGB_565X,
+	PIXEL_FORMAT_RGB_888,
+	0,
+};
+#endif
+
 struct co5300_config {
 #if DT_ANY_INST_ON_BUS_STATUS_OKAY(mipi_dsi)
 	const struct device *mipi_dev;
@@ -73,6 +91,7 @@ struct co5300_config {
 	const struct gpio_dt_spec reset_gpios;
 	const struct gpio_dt_spec tear_effect_gpios;
 	const struct gpio_dt_spec backlight_gpios;
+	const pixel_format_t *pixel_formats;
 	uint16_t panel_width;
 	uint16_t panel_height;
 	bool red_blue_swap;
@@ -416,12 +435,6 @@ static int co5300_set_brightness(const struct device *dev, const uint8_t contras
 	return config->cmd_write(dev, MIPI_DCS_SET_DISPLAY_BRIGHTNESS, &contrast, 1);
 }
 
-static const pixel_format_t co5300_supported_pixel_formats[] = {
-	PIXEL_FORMAT_RGB_565,
-	PIXEL_FORMAT_RGB_888,
-	0,
-};
-
 static void co5300_get_capabilities(const struct device *dev,
 		struct display_capabilities *capabilities)
 {
@@ -430,7 +443,7 @@ static void co5300_get_capabilities(const struct device *dev,
 
 	capabilities->x_resolution = config->panel_width;
 	capabilities->y_resolution = config->panel_height;
-	capabilities->supported_pixel_formats = co5300_supported_pixel_formats;
+	capabilities->supported_pixel_formats = config->pixel_formats;
 
 	capabilities->current_pixel_format = data->pixel_format;
 	capabilities->current_orientation = DISPLAY_ORIENTATION_NORMAL;
@@ -441,12 +454,19 @@ static int co5300_set_pixel_format(const struct device *dev,
 {
 	const struct co5300_config *config = dev->config;
 	struct co5300_data *data = dev->data;
+	struct display_capabilities capabilities;
 	uint8_t cmd_params[2];
 	int ret;
 	uint8_t bytes_per_pixel;
 
+	co5300_get_capabilities(dev, &capabilities);
+	if (!display_is_pixel_format_supported(&capabilities, pixel_format)) {
+		return -ENOTSUP;
+	}
+
 	switch (pixel_format) {
 	case PIXEL_FORMAT_RGB_565:
+	case PIXEL_FORMAT_RGB_565X:
 		bytes_per_pixel = 2U;
 		cmd_params[0] = config->red_blue_swap ? 0 : MIPI_DCS_ADDRESS_MODE_BGR;
 		cmd_params[1] = MIPI_DCS_PIXEL_FORMAT_16BIT;
@@ -746,6 +766,7 @@ static DEVICE_API(display, co5300_api) = {
 	{											\
 		CO5300_CONFIG_COMMON(node_id, co5300_spi_cmd_write,				\
 				     co5300_spi_display_write),					\
+		.pixel_formats = co5300_spi_pixel_formats,					\
 		.spi_bus = SPI_DT_SPEC_INST_GET(node_id, SPI_OP_MODE_CONTROLLER |		\
 							 SPI_WORD_SET(8))			\
 	}
@@ -754,6 +775,7 @@ static DEVICE_API(display, co5300_api) = {
 	{											\
 		CO5300_CONFIG_COMMON(node_id, co5300_mspi_cmd_write,				\
 				     co5300_mspi_display_write),				\
+		.pixel_formats = co5300_spi_pixel_formats,					\
 		.mspi_bus = DEVICE_DT_GET(DT_INST_BUS(node_id)),				\
 		.dev_id = {.dev_idx = DT_INST_REG_ADDR(node_id),},				\
 		.chunk_size = DT_INST_PROP(node_id, chunk_size),				\
@@ -764,6 +786,7 @@ static DEVICE_API(display, co5300_api) = {
 	{											\
 		CO5300_CONFIG_COMMON(node_id, co5300_mipi_dsi_cmd_write,			\
 				     co5300_mipi_dsi_display_write),				\
+		.pixel_formats = co5300_mipi_dsi_pixel_formats,					\
 		.mipi_dev = DEVICE_DT_GET(DT_INST_BUS(node_id)),				\
 		.channel = DT_INST_REG_ADDR(node_id),						\
 		.num_of_lanes = DT_INST_PROP_BY_IDX(node_id, data_lanes, 0),			\
