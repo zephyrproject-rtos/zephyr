@@ -41,6 +41,11 @@
  * - @kconfig{CONFIG_ASSERT_ON_ERRORS} asserts, the guarded block is not run
  * - @kconfig{CONFIG_NO_RUNTIME_CHECKS} checks are omitted at compile time
  *
+ * Because the check can be removed, use it only to reject the misuse of an API by a trusted caller,
+ * such as an invalid argument. Do not use it for the result of an operation, for a state that
+ * occurs in correct code or for data from an untrusted source. @p expr must have no side effects,
+ * as it is not evaluated when the check is removed.
+ *
  * @param expr Error condition expression.
  */
 #if defined(CONFIG_ASSERT_ON_ERRORS)

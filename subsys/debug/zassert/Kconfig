@@ -12,6 +12,9 @@ config ASSERT
 	  Disabling this option will cause all assertions to compile to nothing,
 	  improving performance and system footprint.
 
+	  Assertions report programming defects only. No specified behavior,
+	  error handling or fault response may depend on this option.
+
 config ASSERT_LEVEL
 	int "__ASSERT() level [DEPRECATED]"
 	default 2
