@@ -105,7 +105,7 @@ static int input_cmd_report(const struct shell *sh, size_t argc, char *argv[])
 		return err;
 	}
 
-	input_report(NULL, type, code, value, K_FOREVER);
+	input_report(NULL, type, code, value);
 
 	return 0;
 }
