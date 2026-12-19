@@ -864,21 +864,22 @@ void airoc_auto_count(struct airoc_auto_bss *found, const struct wifi_scan_resul
 }
 
 /*
- * Access points with the same name can differ. Pick the security most of them
- * take, the stronger one on a tie, and return the strongest access point with
- * it, or NULL when none takes a security the driver can use. WPA-PSK cannot
- * have the MFP a join requires.
+ * Access points with the same name can differ. Pick the strongest security any
+ * of them takes, so beacons of a weaker one cannot pull the join down to it,
+ * and return the strongest access point with it, or NULL when none takes a
+ * security the driver can use. WPA-PSK cannot have the MFP a join requires.
  */
 static const struct airoc_auto_bss *airoc_auto_pick(const struct airoc_auto_bss *found,
 						    uint8_t mfp, enum wifi_security_type *security)
 {
 	const struct airoc_auto_bss *best = NULL;
 
+	/* airoc_auto_sec goes from the weakest security to the strongest. */
 	for (size_t i = 0; i < AIROC_AUTO_SECS; i++) {
 		if (mfp == WIFI_MFP_REQUIRED && airoc_auto_sec[i] == WIFI_SECURITY_TYPE_WPA_PSK) {
 			continue;
 		}
-		if (found[i].count > 0U && (best == NULL || found[i].count >= best->count)) {
+		if (found[i].count > 0U) {
 			best = &found[i];
 			*security = airoc_auto_sec[i];
 		}
