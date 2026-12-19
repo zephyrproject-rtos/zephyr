@@ -12,7 +12,8 @@ FRDM-MCXW71 use their on-board NOR and do not require external wiring.
 
 The LPSPI cases additionally check that all four PM actions restore the
 controller after simulated register loss, and that PM cannot suspend a
-controller during a transfer.
+controller during a transfer or while chip select is held. Available
+chip-select modes depend on the selected backend and test fixture.
 On FRDM-MCXW70 the IRQ case also checks the Deep Sleep policy lock and
 verifies that a timed-out transfer does not leave the controller busy.
 The DMA and GPIO chip-select scenarios append test overlays with
