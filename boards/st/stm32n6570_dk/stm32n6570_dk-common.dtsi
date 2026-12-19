@@ -461,6 +461,16 @@ sdhc: &sdmmc2 {
 };
 
 zephyr_udc0: &usbotg_hs1 {
+	/*
+	 * TxFIFO depths in 32-bit words. A high-speed bulk IN endpoint needs
+	 * 256 words (two packets) for full throughput: endpoints 1 and 2 get
+	 * them, so bulk IN runs at full speed also when a class takes endpoint
+	 * 1 for an interrupt endpoint; endpoints 3 and 4 hold one bulk packet.
+	 * The values assume the default RxFIFO size (1018 of 1024 words);
+	 * applications that enlarge it must set their own sizes.
+	 */
+	g-np-tx-fifo-size = <16>;
+	g-tx-fifo-size = <256 256 128 128 16 16 16 16>;
 	status = "okay";
 };
 
