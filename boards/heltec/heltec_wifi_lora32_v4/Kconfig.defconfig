@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_HELTEC_WIFI_LORA32_V4_ESP32S3_PROCPU
+
+configdefault POWER_DOMAIN
+	default y if MULTITHREADING
+
+configdefault REGULATOR
+	default y if LORA
+
+if LVGL
+
+configdefault LV_Z_VDB_SIZE
+	default 64
+
+configdefault LV_Z_DPI_DEF
+	default 149
+
+configdefault LV_Z_COLOR_MONO_HW_INVERSION
+	default y
+
+choice LV_Z_COLOR_FORMAT
+	default LV_Z_COLOR_FORMAT_I1
+endchoice
+
+endif # LVGL
+
+endif # BOARD_HELTEC_WIFI_LORA32_V4_ESP32S3_PROCPU
