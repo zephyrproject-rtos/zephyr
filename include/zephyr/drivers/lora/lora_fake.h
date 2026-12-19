@@ -68,6 +68,10 @@ DECLARE_FAKE_VALUE_FUNC(int, fake_lora_cad_async, const struct device *, lora_ca
 /** @fake_of{lora_driver_api::rssi} */
 DECLARE_FAKE_VALUE_FUNC(int, fake_lora_rssi, const struct device *, int16_t *);
 
+/** @fake_of{lora_driver_api::lbt} */
+DECLARE_FAKE_VALUE_FUNC(int, fake_lora_lbt, const struct device *, uint32_t, uint32_t, int16_t,
+			k_timeout_t);
+
 /** @fake_of{lora_driver_api::recv_duty_cycle} */
 DECLARE_FAKE_VALUE_FUNC(int, fake_lora_recv_duty_cycle, const struct device *, k_timeout_t,
 			k_timeout_t, uint8_t *, uint8_t, k_timeout_t, int16_t *, int8_t *);
