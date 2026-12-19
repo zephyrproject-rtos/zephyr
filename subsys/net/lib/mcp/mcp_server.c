@@ -1697,6 +1697,14 @@ static void mcp_health_monitor_worker(void *ctx, void *arg2, void *arg3)
 				continue;
 			}
 
+			/* A client with a tool call in progress is waiting for that
+			 * call, not idle: its requests are what keep the session
+			 * alive, and the executions have their own timeouts.
+			 */
+			if (client_context->active_request_count > 0) {
+				continue;
+			}
+
 			if (client_context->last_message_timestamp > 0) {
 				idle_duration =
 					current_time - client_context->last_message_timestamp;
