@@ -4,6 +4,7 @@
  */
 
 #include <zephyr/dt-bindings/i2c/i2c.h>
+#include "deferred_i2c.dtsi"
 
 / {
 	aliases {

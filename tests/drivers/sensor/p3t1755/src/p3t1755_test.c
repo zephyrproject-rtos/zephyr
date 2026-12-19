@@ -123,6 +123,14 @@ ZTEST_F(p3t1755, test_read_error_is_propagated)
 	zassert_equal(-EIO, sensor_sample_fetch(fixture->dev));
 }
 
+ZTEST(p3t1755, test_init_with_unready_bus)
+{
+	const struct device *dev = DEVICE_DT_GET(DT_NODELABEL(p3t1755_deferred));
+
+	zassert_equal(device_init(dev), -ENODEV);
+	zassert_false(device_is_ready(dev));
+}
+
 ZTEST_F(p3t1755, test_channel_get_uses_last_sample)
 {
 	struct sensor_value value;
