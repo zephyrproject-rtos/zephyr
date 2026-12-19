@@ -28,6 +28,17 @@ tests:
     platform_allow:
       - stm32h573i_dk
 
+  net.ethernet.build.nxp_enet_rx_shift16:
+    depends_on:
+      - eth
+    filter: dt_compat_enabled("nxp,enet-mac")
+    extra_configs:
+      - CONFIG_ETH_NXP_ENET_RX_SHIFT16=y
+    platform_allow:
+      - frdm_k64f
+      - mimxrt1060_evk/mimxrt1062/qspi
+      - mimxrt1170_evk/mimxrt1176/cm7
+
   net.ethernet.build.dwmac:
     depends_on:
       - eth
