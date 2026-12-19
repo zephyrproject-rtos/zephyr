@@ -79,15 +79,26 @@ struct mpipe_queue {
 	 */
 	char msgq_buffer[(CONFIG_MPIPE_BASE_QUEUE_MAX_SIZE + 2) * sizeof(void *)];
 	/**
+	 * Buffers the queue can still take when it never drops one. The producer
+	 * waits on it, so that the two spare slots of the message queue stay free
+	 * for the sentinels.
+	 */
+	struct k_sem free_slots;
+	/**
 	 * Number of buffers the queue can hold, bounded by
 	 * @kconfig{CONFIG_MPIPE_BASE_QUEUE_MAX_SIZE} and applied on READY -> PAUSED
 	 */
 	uint8_t size;
 	/** Leak policy of a full queue, an @ref mpipe_base_queue_leak */
 	uint8_t leak;
+	/** Pool the element downstream proposed, or NULL (not owned) */
+	struct mpipe_buffer_pool *downstream_pool;
+	/** Config the element downstream proposed, by value or from its pool */
+	struct mpipe_buffer_pool_config downstream_cfg;
 	/**
-	 * Set on PAUSED -> READY: the processing function drops buffers instead of
-	 * enqueuing them, which releases a producer blocked in k_msgq_put().
+	 * Set when the queue is flushed or stopped: the processing function drops
+	 * buffers instead of enqueuing them, and a producer waiting for a slot is
+	 * released.
 	 */
 	atomic_t flushing;
 };
