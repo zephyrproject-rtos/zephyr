@@ -4,9 +4,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <errno.h>
 #include <zephyr/arch/arm/nmi.h>
 #include <zephyr/cache.h>
 #include <bsp_api.h>
+#include <power.h>
+#ifdef CONFIG_SOC_RA_PM_DEEP_STANDBY_IO_PORT_KEEP
+#include <r_lpm.h>
+#endif
 
 extern void NMI_Handler(void);
 
@@ -32,3 +37,12 @@ void soc_late_init_hook(void)
 	R_BSP_SecondaryCoreStart();
 #endif /* CONFIG_SOC_RA_ENABLE_START_SECOND_CORE */
 }
+
+#ifdef CONFIG_SOC_RA_PM_DEEP_STANDBY_IO_PORT_KEEP
+int ra_lpm_io_keep_release(void)
+{
+	fsp_err_t err = R_LPM_IoKeepClear(NULL);
+
+	return (err == FSP_SUCCESS) ? 0 : -ENOTSUP;
+}
+#endif /* CONFIG_SOC_RA_PM_DEEP_STANDBY_IO_PORT_KEEP */
