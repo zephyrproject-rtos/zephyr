@@ -36,7 +36,7 @@ static const struct flash_parameters flash_stm32_parameters = {
 
 K_SEM_DEFINE(flash_busy, 0, 1);
 
-K_MUTEX_DEFINE(fm_mutex);
+K_SEM_DEFINE(fm_sem, 1, 1);
 
 static void flash_callback(FM_FlashOp_Status_t status)
 {
@@ -294,7 +294,7 @@ FM_Cmd_Status_t FM_MutexTake(void)
 {
 	FM_Cmd_Status_t error = FM_OK;
 
-	k_mutex_lock(&fm_mutex, K_FOREVER);
+	k_sem_take(&fm_sem, K_FOREVER);
 	return error;
 }
 
@@ -302,7 +302,7 @@ FM_Cmd_Status_t FM_MutexRelease(void)
 {
 	FM_Cmd_Status_t error = FM_OK;
 
-	k_mutex_unlock(&fm_mutex);
+	k_sem_give(&fm_sem);
 	return error;
 }
 
