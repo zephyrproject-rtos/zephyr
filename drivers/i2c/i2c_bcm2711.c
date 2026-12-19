@@ -471,7 +471,7 @@ static DEVICE_API(i2c, bcm2711_i2c_driver_api) = {
 		.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),                                       \
 		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n)),                                \
 		IF_ENABLED(DT_INST_PHA_HAS_CELL_AT_IDX(n, clocks, 0, id),                          \
-			(.clock_id = DT_INST_CLOCKS_CELL(n, id),))                                 \
+			(.clock_id = (clock_control_subsys_t)DT_INST_CLOCKS_CELL(n, id),))         \
 		IF_ENABLED(CONFIG_I2C_BCM2711_BUS_RECOVERY,                                        \
 		(.scl = GPIO_DT_SPEC_INST_GET_OR(n, scl_gpios, {0}),                               \
 		 .sda = GPIO_DT_SPEC_INST_GET_OR(n, sda_gpios, {0}),))                             \

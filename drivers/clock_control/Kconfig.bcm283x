@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 Muhammad Waleed Badar
+# SPDX-License-Identifier: Apache-2.0
+
+config CLOCK_CONTROL_BCM283X
+	bool "BCM283x clock manager"
+	default y
+	depends on DT_HAS_BRCM_BCM283X_CLOCK_ENABLED || DT_HAS_BRCM_BCM2711_CLOCK_ENABLED
+	help
+	  Enable the driver for the clock manager of the BCM283x and BCM2711.
