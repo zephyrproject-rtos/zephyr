@@ -30,6 +30,45 @@ When building targeting an nrf52 series board with the Zephyr Bluetooth Controll
 use ``-DEXTRA_CONF_FILE=overlay-bt_ll_sw_split.conf`` to enable the required ISO
 feature support.
 
+RT1060 EVK Rev.C with Murata 2EL
+--------------------------------
+
+The board configuration enables ``CONFIG_SAMPLE_BT_AUDIO_PLAYBACK`` and the
+I2S backend. Received LC3 SDUs are queued to the shared playback worker, decoded
+to stereo S16 PCM and sent through SAI1 to WM8962. No mpipe pipeline is used.
+The first started BIS owns playback until it stops; other BISes are received
+but not rendered. Mono audio is duplicated to both output channels.
+
+From the Zephyr repository directory:
+
+.. code-block:: console
+
+   west build -b mimxrt1060_evk@C/mimxrt1062/qspi \
+     -d build/rt1060_native_bap_broadcast_sink \
+     samples/bluetooth/audio/bap_broadcast_sink -- \
+     -DSHIELD=nxp_m2_2el_wifi_bt
+
+The board ``.conf`` selects the native worker, sets ISO RX buffer headroom
+and the WM8962 volume range, and increases the system workqueue stack for
+deferred codec setup. The board ``.overlay`` enables MCLK output; the board
+already supplies the ``i2s-tx0`` alias and ``audio_codec`` node.
+The board configuration also enables PA report reassembly up to 1650 bytes
+and reserves 255 bytes each for BASE codec configuration data and metadata.
+No additional command-line configuration is needed for these buffers.
+USB output and the sample's codec-managed transport remain separate alternatives,
+not simultaneous outputs with the shared playback helper.
+
+Playback starts at VCS volume 200/255, mapped to WM8962 volume 99/127.
+Check loudness before wearing headphones. Controller firmware must support
+LE Audio ISO reception. Firmware is generated as ``zephyr/zephyr.bin`` and
+``zephyr/zephyr.elf`` in the build directory.
+
+The ``sample.bluetooth.audio.bap_broadcast_sink.playback`` scenario builds the
+native path using native_sim's emulated I2S and dummy codec. The
+``sample.bluetooth.audio.bap_broadcast_sink.rt1060_2el.no_blobs`` scenario builds
+the RT1060 path without controller firmware and must not be flashed. Both are
+build-only checks, not tests of Bluetooth reception or analog audio output.
+
 Building for an nrf5340dk
 -------------------------
 
