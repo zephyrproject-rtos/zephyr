@@ -442,10 +442,6 @@
 "./scripts/pylib/twister/twisterlib/size_calc.py" = [
     "BLE001",   # https://docs.astral.sh/ruff/rules/blind-except
 ]
-"./scripts/pylib/twister/twisterlib/testplan.py" = [
-    "BLE001",   # https://docs.astral.sh/ruff/rules/blind-except
-    "F401",     # https://docs.astral.sh/ruff/rules/unused-import
-]
 "./scripts/pylint/checkers/argparse-checker.py" = [
     "F821",     # https://docs.astral.sh/ruff/rules/undefined-name
     "I001",     # https://docs.astral.sh/ruff/rules/unsorted-imports

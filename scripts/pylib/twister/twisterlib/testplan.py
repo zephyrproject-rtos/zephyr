@@ -7,6 +7,7 @@
 # SPDX-License-Identifier: Apache-2.0
 import collections
 import copy
+import functools
 import glob
 import json
 import logging
@@ -16,12 +17,12 @@ import re
 import subprocess
 import sys
 import time
-from argparse import Namespace
 from collections import OrderedDict
 from itertools import islice
 from pathlib import Path
 
 from twisterlib import ZEPHYR_BASE
+from twisterlib.mark_matcher import Expression, ExpressionError, filter_items
 from twisterlib.testsuitedata import RequiredApplication
 
 import snippets
@@ -32,7 +33,6 @@ except ImportError:
     print("Install the anytree module to use the --test-tree option")
 
 import scl
-from devicetree import edtlib  # pylint: disable=unused-import
 from twisterlib.config_parser import TwisterConfigParser
 from twisterlib.environment import TwisterEnv
 from twisterlib.error import TwisterRuntimeError
@@ -149,6 +149,17 @@ class TestConfiguration:
         return levels
 
 
+def _handle_filter_tags_expression_errors(func):
+    @functools.wraps(func)
+    def _inner(*args, **kwargs):
+        try:
+            return func(*args, **kwargs)
+        except ExpressionError as exc:
+            raise SystemExit(f"--tag/--exclude-tag expression error: {exc}") from None
+
+    return _inner
+
+
 class TestPlan:
     __test__ = False  # for pytest to skip this class when collects tests
     config_re = re.compile('(CONFIG_[A-Za-z0-9_]+)[=]\"?([^\"]*)\"?$')
@@ -199,6 +210,21 @@ class TestPlan:
         self.test_config =  None
 
         self.name = "unnamed"
+
+    @property
+    def filter_tags_expression(self) -> str:
+        """Return filter tags expression."""
+        expression = ""
+        tags = " or ".join(self.options.tag or [])
+        exclude_tags = " or ".join(self.options.exclude_tag or [])
+        if tags and not exclude_tags:
+            expression = tags
+        elif tags and exclude_tags:
+            expression = f"({tags}) and not ({exclude_tags})"
+        elif exclude_tags:
+            expression = f"not ({exclude_tags})"
+
+        return expression
 
     def find_subtests(self):
         sub_tests = self.options.sub_test
@@ -280,6 +306,7 @@ class TestPlan:
             self.options.coverage_per_test
         )
 
+    @_handle_filter_tags_expression_errors
     def load(self):
 
         if self.options.report_suffix:
@@ -401,6 +428,7 @@ class TestPlan:
         random.shuffle(temp_list)
         self.instances = OrderedDict(temp_list)
 
+    @_handle_filter_tags_expression_errors
     def report(self):
         if self.options.test_tree:
             self.report_test_tree()
@@ -434,6 +462,7 @@ class TestPlan:
         for t in tags:
             print(f"- {t}")
 
+    @_handle_filter_tags_expression_errors
     def report_test_tree(self):
         tests_list = self.get_tests_list()
 
@@ -533,33 +562,19 @@ class TestPlan:
             ):
                 d.platform = p.name
 
-    def get_all_tests(self):
-        testcases = []
-        for _, ts in self.testsuites.items():
-            for case in ts.testcases:
-                testcases.append(case.name)
+    def get_all_tests(self) -> list[str]:
+        """Return a list of test case names."""
+        testsuites = self.testsuites.values()
+        return [case.name for ts in testsuites for case in ts.testcases]
 
-        return testcases
+    def get_tests_list(self) -> list[str]:
+        """Return a filtered list of test case names."""
+        testsuites: list[TestSuite] = self.testsuites.values()  # type: ignore
 
-    def get_tests_list(self):
-        testcases = []
-        if tag_filter := self.options.tag:
-            for _, ts in self.testsuites.items():
-                if ts.tags.intersection(tag_filter):
-                    for case in ts.testcases:
-                        testcases.append(case.name)
-        else:
-            for _, ts in self.testsuites.items():
-                for case in ts.testcases:
-                    testcases.append(case.name)
+        if self.filter_tags_expression:
+            testsuites = filter_items(testsuites, self.filter_tags_expression)
 
-        if exclude_tag := self.options.exclude_tag:
-            for _, ts in self.testsuites.items():
-                if ts.tags.intersection(exclude_tag):
-                    for case in ts.testcases:
-                        if case.name in testcases:
-                            testcases.remove(case.name)
-        return testcases
+        return [case.name for ts in testsuites for case in ts.testcases]
 
     def _register_testsuite(self, suite: TestSuite) -> None:
         """Add a suite to testsuites, raising on duplicate from a different file."""
@@ -706,7 +721,8 @@ class TestPlan:
 
                         self._register_testsuite(suite)
 
-                except Exception as e:
+                # FIXME: Do not catch blind exception: `Exception`
+                except Exception as e:  # noqa: BLE001
                     logger.error(f"{suite_path}: can't load (skipping): {e!r}")
                     self.load_errors += 1
         return len(self.testsuites)
@@ -936,8 +952,7 @@ class TestPlan:
         exclude_platform = self.options.exclude_platform
         testsuite_filter = self.run_individual_testsuite
         arch_filter = self.options.arch
-        tag_filter = self.options.tag
-        exclude_tag = self.options.exclude_tag
+        filter_tags = Expression.compile(self.filter_tags_expression)
         all_filter = self.options.all
         runnable = (self.options.device_testing or self.options.filter == 'runnable')
         force_toolchain = self.options.force_toolchain
@@ -950,8 +965,7 @@ class TestPlan:
         logger.debug("platform_pattern: " + str(platform_pattern))
         logger.debug("   vendor filter: " + str(vendor_filter))
         logger.debug("     arch_filter: " + str(arch_filter))
-        logger.debug("      tag_filter: " + str(tag_filter))
-        logger.debug("     exclude_tag: " + str(exclude_tag))
+        logger.debug("     tags filter: " + f"{self.filter_tags_expression}")
 
         default_platforms = False
         vendor_platforms = False
@@ -1126,14 +1140,11 @@ class TestPlan:
                 if ts.skip:
                     instance.add_filter("Skip filter", Filters.SKIP)
 
-                if tag_filter and not ts.tags.intersection(tag_filter):
-                    instance.add_filter("Command line testsuite tag filter", Filters.CMD_LINE)
-
                 if slow_only and not ts.slow:
                     instance.add_filter("Not a slow test", Filters.CMD_LINE)
 
-                if exclude_tag and ts.tags.intersection(exclude_tag):
-                    instance.add_filter("Command line testsuite exclude filter", Filters.CMD_LINE)
+                if self.filter_tags_expression and not filter_tags.matches(ts.tags):
+                    instance.add_filter("Command line testsuite filter-tags", Filters.CMD_LINE)
 
                 if testsuite_filter:
                     normalized_f = [os.path.basename(_ts) for _ts in testsuite_filter]
