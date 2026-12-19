@@ -23,6 +23,11 @@ An RTC is a low power device which tracks time using broken-down time.
 It should not be confused with low-power counters which sometimes share
 the same name, acronym, or both.
 
+The RTC API uses :c:struct:`rtc_time`, whose layout can differ from the C library's
+``struct tm``. Do not cast pointers between the two structures. Use
+:c:func:`rtc_time_to_tm` and :c:func:`rtc_time_from_tm` to copy the calendar fields.
+These conversions do not preserve nanoseconds, so keep them separately if needed.
+
 RTCs are usually optimized for low energy consumption and are usually
 kept running even when the system is in a low power state.
 

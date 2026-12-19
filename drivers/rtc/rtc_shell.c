@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2023, Prevas A/S <kim.bondergaard@prevas.dk>
+ * Copyright (c) 2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  *
@@ -21,14 +22,19 @@ static const char format_iso8601[] = "%FT%T";
 static const char format_time[] = "%T";  /* hh:mm:ss */
 static const char format_date[] = " %F"; /* yyyy-mm-dd */
 
-static const char *consume_chars(const char *s, char *dest, unsigned int cnt)
+static const char *consume_digits(const char *s, unsigned int cnt, int *value)
 {
-	if (strlen(s) < cnt) {
-		return NULL;
+	int parsed = 0;
+
+	for (unsigned int i = 0; i < cnt; i++) {
+		if (s[i] < '0' || s[i] > '9') {
+			return NULL;
+		}
+
+		parsed = parsed * 10 + (s[i] - '0');
 	}
 
-	memcpy(dest, s, cnt);
-	dest[cnt] = '\0';
+	*value = parsed;
 
 	return s + cnt;
 }
@@ -41,13 +47,11 @@ static const char *consume_char(const char *s, char ch)
 	return ++s;
 }
 
-static const char *consume_date(const char *s, struct tm *tm_time)
+static const char *consume_date(const char *s, struct rtc_time *rtctime)
 {
-	char year[4 + 1];
-	char month[2 + 1];
-	char day[2 + 1];
+	int year, month, day;
 
-	s = consume_chars(s, year, 4);
+	s = consume_digits(s, 4, &year);
 	if (!s) {
 		return NULL;
 	}
@@ -57,7 +61,7 @@ static const char *consume_date(const char *s, struct tm *tm_time)
 		return NULL;
 	}
 
-	s = consume_chars(s, month, 2);
+	s = consume_digits(s, 2, &month);
 	if (!s) {
 		return NULL;
 	}
@@ -67,25 +71,23 @@ static const char *consume_date(const char *s, struct tm *tm_time)
 		return NULL;
 	}
 
-	s = consume_chars(s, day, 2);
+	s = consume_digits(s, 2, &day);
 	if (!s) {
 		return NULL;
 	}
 
-	tm_time->tm_year = atoi(year) - 1900;
-	tm_time->tm_mon = atoi(month) - 1;
-	tm_time->tm_mday = atoi(day);
+	rtctime->tm_year = year - 1900;
+	rtctime->tm_mon = month - 1;
+	rtctime->tm_mday = day;
 
 	return s;
 }
 
-static const char *consume_time(const char *s, struct tm *tm_time)
+static const char *consume_time(const char *s, struct rtc_time *rtctime)
 {
-	char hour[2 + 1];
-	char minute[2 + 1];
-	char second[2 + 1];
+	int hour, minute, second;
 
-	s = consume_chars(s, hour, 2);
+	s = consume_digits(s, 2, &hour);
 	if (!s) {
 		return NULL;
 	}
@@ -95,7 +97,7 @@ static const char *consume_time(const char *s, struct tm *tm_time)
 		return NULL;
 	}
 
-	s = consume_chars(s, minute, 2);
+	s = consume_digits(s, 2, &minute);
 	if (!s) {
 		return NULL;
 	}
@@ -105,25 +107,22 @@ static const char *consume_time(const char *s, struct tm *tm_time)
 		return NULL;
 	}
 
-	s = consume_chars(s, second, 2);
+	s = consume_digits(s, 2, &second);
 	if (!s) {
 		return NULL;
 	}
 
-	tm_time->tm_hour = atoi(hour);
-	tm_time->tm_min = atoi(minute);
-	tm_time->tm_sec = atoi(second);
+	rtctime->tm_hour = hour;
+	rtctime->tm_min = minute;
+	rtctime->tm_sec = second;
 
 	return s;
 }
 
-static char *strptime(const char *s, const char *format, struct tm *tm_time)
+static const char *parse_time_fields(const char *s, const char *format, struct rtc_time *rtctime)
 {
-	/* Reduced implementation of strptime -
-	 * accepting only the 3 different format strings
-	 */
 	if (!strcmp(format, format_iso8601)) {
-		s = consume_date(s, tm_time);
+		s = consume_date(s, rtctime);
 		if (!s) {
 			return NULL;
 		}
@@ -133,18 +132,13 @@ static char *strptime(const char *s, const char *format, struct tm *tm_time)
 			return NULL;
 		}
 
-		s = consume_time(s, tm_time);
-		if (!s) {
-			return NULL;
-		}
-
-		return (char *)s;
+		return consume_time(s, rtctime);
 
 	} else if (!strcmp(format, format_time)) {
-		return (char *)consume_time(s, tm_time);
+		return consume_time(s, rtctime);
 
 	} else if (!strcmp(format, format_date)) {
-		return (char *)consume_date(s, tm_time);
+		return consume_date(s, rtctime);
 
 	} else {
 		return NULL;
@@ -162,11 +156,11 @@ static const char *get_rtc_format(const char *str)
 	}
 }
 
-static int parse_rtc_time(const char *str, struct tm *tm_time)
+static int parse_rtc_time(const char *str, struct rtc_time *rtctime)
 {
 	const char *format = get_rtc_format(str);
 
-	char *parse_res = strptime(str, format, tm_time);
+	const char *parse_res = parse_time_fields(str, format, rtctime);
 
 	if (!parse_res || *parse_res != '\0') {
 		return -EINVAL;
@@ -175,25 +169,24 @@ static int parse_rtc_time(const char *str, struct tm *tm_time)
 	return 0;
 }
 
-static int derive_wday(const char *str, struct tm *tm_time)
+static int derive_wday(const char *str, struct rtc_time *rtctime)
 {
 	const char *format = get_rtc_format(str);
+	struct tm tm_time;
+	time_t t;
 
 	if (format != format_iso8601 && format != format_date) {
 		return 0;
 	}
 
-	struct tm *volatile local_tm = tm_time;
-	time_t t = timeutil_timegm(local_tm);
+	rtc_time_to_tm(rtctime, &tm_time);
+	t = timeutil_timegm(&tm_time);
 
-	if (t == (time_t)-1) {
+	if (t == (time_t)-1 || gmtime_r(&t, &tm_time) == NULL) {
 		return -EINVAL;
 	}
 
-	struct tm tmp;
-
-	gmtime_r(&t, &tmp);
-	local_tm->tm_wday = tmp.tm_wday;
+	rtctime->tm_wday = tm_time.tm_wday;
 
 	return 0;
 }
@@ -230,13 +223,12 @@ static int cmd_set_alarm(const struct shell *sh, size_t argc, char **argv)
 	}
 
 	struct rtc_time rtctime = {0};
-	struct tm *tm_time = rtc_time_to_tm(&rtctime);
 
 	if (parse_uint16(sh, argv[2], &id) != 0 || parse_uint16(sh, argv[3], &mask) != 0) {
 		return -EINVAL;
 	}
 
-	if (parse_rtc_time(argv[4], tm_time) != 0) {
+	if (parse_rtc_time(argv[4], &rtctime) != 0) {
 		shell_error(sh, "Error in argument format");
 		return -EINVAL;
 	}
@@ -265,7 +257,7 @@ static int cmd_set_alarm(const struct shell *sh, size_t argc, char **argv)
 
 	if (mask & RTC_ALARM_TIME_MASK_WEEKDAY) {
 		/* Derive weekday from parsed datetime */
-		if (derive_wday(argv[4], tm_time) != 0) {
+		if (derive_wday(argv[4], &rtctime) != 0) {
 			shell_error(sh, "Error in time");
 			return -EINVAL;
 		}
@@ -323,11 +315,9 @@ static int cmd_get_alarm(const struct shell *sh, size_t argc, char **argv)
 		return res;
 	}
 
-	struct tm *tm_time = rtc_time_to_tm(&rtctime);
-
 	shell_print(sh, "Alarm %d: %04d-%02d-%02dT%02d:%02d:%02d (mask=0x%x)", id,
-		    tm_time->tm_year + 1900, tm_time->tm_mon + 1, tm_time->tm_mday,
-		    tm_time->tm_hour, tm_time->tm_min, tm_time->tm_sec, mask);
+		    rtctime.tm_year + 1900, rtctime.tm_mon + 1, rtctime.tm_mday,
+		    rtctime.tm_hour, rtctime.tm_min, rtctime.tm_sec, mask);
 
 	return 0;
 }
@@ -410,17 +400,16 @@ static int cmd_set(const struct shell *sh, size_t argc, char **argv)
 	argv++;
 
 	struct rtc_time rtctime = {0};
-	struct tm *tm_time = rtc_time_to_tm(&rtctime);
 
 	(void)rtc_get_time(dev, &rtctime);
 
-	if (parse_rtc_time(argv[1], tm_time) != 0) {
+	if (parse_rtc_time(argv[1], &rtctime) != 0) {
 		shell_error(sh, "Error in argument format");
 		return -EINVAL;
 	}
 
 	/* Derive weekday from parsed datetime */
-	if (derive_wday(argv[1], tm_time) != 0) {
+	if (derive_wday(argv[1], &rtctime) != 0) {
 		shell_error(sh, "Error in time");
 		return -EINVAL;
 	}

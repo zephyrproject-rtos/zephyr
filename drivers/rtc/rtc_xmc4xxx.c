@@ -2,8 +2,11 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * Copyright (c) 2024 Andriy Gelman
+ * Copyright (c) 2026 NXP
  * Author: Andriy Gelman  <andriy.gelman@gmail.com>
  */
+
+#include <time.h>
 
 #include <zephyr/drivers/rtc.h>
 #include <zephyr/logging/log.h>
@@ -33,18 +36,32 @@ struct rtc_xmc4xxx_data {
 #endif
 };
 
+static struct tm rtc_xmc4xxx_calendar_to_tm(const struct rtc_time *timeptr)
+{
+	/* Only the calendar fields used by both the clock and the alarm are required here. */
+	return (struct tm){
+		.tm_sec = timeptr->tm_sec,
+		.tm_min = timeptr->tm_min,
+		.tm_hour = timeptr->tm_hour,
+		.tm_mday = timeptr->tm_mday,
+		.tm_mon = timeptr->tm_mon,
+		.tm_year = timeptr->tm_year,
+	};
+}
+
 static int rtc_xmc4xxx_set_time(const struct device *dev, const struct rtc_time *timeptr)
 {
-	const struct tm *stdtime;
+	struct tm stdtime;
 
 	if (timeptr == NULL) {
 		return -EINVAL;
 	}
 
-	XMC_RTC_Stop();
+	stdtime = rtc_xmc4xxx_calendar_to_tm(timeptr);
+	stdtime.tm_wday = timeptr->tm_wday;
 
-	stdtime = rtc_time_to_tm((struct rtc_time *)timeptr);
-	XMC_RTC_SetTimeStdFormat(stdtime);
+	XMC_RTC_Stop();
+	XMC_RTC_SetTimeStdFormat(&stdtime);
 
 	XMC_RTC_Start();
 
@@ -53,18 +70,18 @@ static int rtc_xmc4xxx_set_time(const struct device *dev, const struct rtc_time 
 
 static int rtc_xmc4xxx_get_time(const struct device *dev, struct rtc_time *timeptr)
 {
-	struct tm *stdtime = rtc_time_to_tm(timeptr);
+	struct tm stdtime = {.tm_yday = -1, .tm_isdst = -1};
 
 	if (!XMC_RTC_IsRunning()) {
 		return -ENODATA;
 	}
 
-	if (stdtime == NULL) {
+	if (timeptr == NULL) {
 		return -EINVAL;
 	}
 
-	XMC_RTC_GetTimeStdFormat(stdtime);
-	timeptr->tm_nsec = 0;
+	XMC_RTC_GetTimeStdFormat(&stdtime);
+	rtc_time_from_tm(&stdtime, timeptr);
 
 	return 0;
 }
@@ -110,7 +127,7 @@ static int rtc_xmc4xxx_alarm_get_supported_fields(const struct device *dev, uint
 static int rtc_xmc4xxx_alarm_set_time(const struct device *dev, uint16_t id, uint16_t mask,
 				      const struct rtc_time *timeptr)
 {
-	const struct tm *stdtime = rtc_time_to_tm((struct rtc_time *)timeptr);
+	struct tm stdtime;
 
 	if (id != 0 || (mask > 0 && timeptr == NULL)) {
 		return -EINVAL;
@@ -126,7 +143,8 @@ static int rtc_xmc4xxx_alarm_set_time(const struct device *dev, uint16_t id, uin
 		return -EINVAL;
 	}
 
-	XMC_RTC_SetAlarmStdFormat(stdtime);
+	stdtime = rtc_xmc4xxx_calendar_to_tm(timeptr);
+	XMC_RTC_SetAlarmStdFormat(&stdtime);
 	XMC_RTC_EnableEvent(XMC_RTC_EVENT_ALARM);
 
 	return 0;
@@ -136,7 +154,7 @@ static int rtc_xmc4xxx_alarm_get_time(const struct device *dev, uint16_t id, uin
 				      struct rtc_time *timeptr)
 {
 	ARG_UNUSED(dev);
-	struct tm *stdtime = rtc_time_to_tm(timeptr);
+	struct tm stdtime;
 
 	if (id != 0 || mask == NULL || timeptr == NULL) {
 		return -EINVAL;
@@ -144,7 +162,13 @@ static int rtc_xmc4xxx_alarm_get_time(const struct device *dev, uint16_t id, uin
 
 	*mask = RTC_XMC4XXX_SUPPORTED_ALARM_MASK;
 
-	XMC_RTC_GetAlarmStdFormat(stdtime);
+	XMC_RTC_GetAlarmStdFormat(&stdtime);
+	timeptr->tm_sec = stdtime.tm_sec;
+	timeptr->tm_min = stdtime.tm_min;
+	timeptr->tm_hour = stdtime.tm_hour;
+	timeptr->tm_mday = stdtime.tm_mday;
+	timeptr->tm_mon = stdtime.tm_mon;
+	timeptr->tm_year = stdtime.tm_year;
 
 	return 0;
 }

@@ -1062,6 +1062,23 @@ PTP Clock
   apply whenever :kconfig:option:`CONFIG_PTP_CLOCK_STM32_HAL` is enabled, even if
   :kconfig:option:`CONFIG_PTP_CLOCK_STM32_HAL_OUTPUT` is disabled. (:github:`121471`)
 
+RTC
+===
+
+* :c:func:`rtc_time_to_tm` no longer returns a cast pointer. Include ``<time.h>`` and declare
+  a separate ``struct tm tm_time``. To pass an RTC time to a library function, first call
+  ``rtc_time_to_tm(&rtctime, &tm_time)``, then pass ``&tm_time`` to the library function.
+  When calling a library function that writes a calendar time, such as ``gmtime_r()``, use
+  ``&tm_time`` as its destination. After a successful call, use :c:func:`rtc_time_from_tm`
+  (``rtc_time_from_tm(&tm_time, &rtctime)``) to copy the result. Set ``tm_nsec`` separately
+  if needed.
+
+  Both helpers require :kconfig:option:`CONFIG_RTC` and read all nine standard calendar fields
+  from the source, so initialize them before calling either helper. For an RTC source, use
+  ``-1`` for an unknown weekday, day of year, or daylight saving status. Do not cast between
+  the two structures.
+  (:github:`129872`)
+
 Sensor
 ======
 

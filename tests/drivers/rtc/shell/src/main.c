@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2023 Prevas A/S
+ * Copyright (c) 2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -64,6 +65,7 @@ static void configure_get_time_mock(int ret_val)
 	get_time_mock.rtc.tm_hour = 12;
 	get_time_mock.rtc.tm_min = 34;
 	get_time_mock.rtc.tm_sec = 56;
+	get_time_mock.rtc.tm_nsec = 123456789;
 
 	rtc_fake_get_time_fake.custom_fake = rtc_fake_get_time_mock;
 }
@@ -136,6 +138,8 @@ ZTEST(rtc_shell, test_rtc_set_date)
 
 	assert_set_time(2022, 5, 17, get_time_mock.rtc.tm_hour, get_time_mock.rtc.tm_min,
 			get_time_mock.rtc.tm_sec);
+	zassert_equal(set_time_mock.rtc.tm_nsec, get_time_mock.rtc.tm_nsec,
+		      "Setting the date must preserve nanoseconds");
 }
 
 ZTEST(rtc_shell, test_rtc_set_time)
@@ -179,6 +183,18 @@ ZTEST(rtc_shell, test_rtc_set_error)
 	err = shell_execute_cmd(sh, "rtc set " FAKE_RTC_NAME " 2022:05:17T23:45:16");
 	zassert_true(err != 0, "failed to execute shell command (err %d)", err);
 	zassert_equal(rtc_fake_get_time_fake.call_count, 1, "get_time not called");
+	zassert_equal(rtc_fake_set_time_fake.call_count, 0, "set_time called");
+}
+
+ZTEST(rtc_shell, test_rtc_set_rejects_non_digits)
+{
+	const struct shell *sh = shell_backend_dummy_get_ptr();
+
+	configure_get_time_mock(0);
+	configure_set_time_mock(0);
+
+	zassert_equal(shell_execute_cmd(sh, "rtc set " FAKE_RTC_NAME " 2022-05-1x"), -EINVAL);
+	zassert_equal(shell_execute_cmd(sh, "rtc set " FAKE_RTC_NAME " 23:4x:16"), -EINVAL);
 	zassert_equal(rtc_fake_set_time_fake.call_count, 0, "set_time called");
 }
 
