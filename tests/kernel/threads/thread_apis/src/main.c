@@ -944,15 +944,14 @@ ZTEST_USER(threads_lifecycle_1cpu, test_thread_busy_wait_user)
 }
 
 #define INT_ARRAY_SIZE 128
-static int large_stack(size_t *space)
+static int __noinline large_stack(size_t *space)
 {
-	/* use "volatile" to protect this variable from being optimized out */
-	volatile int a[INT_ARRAY_SIZE];
+	volatile int buffer[INT_ARRAY_SIZE];
 
-	/* to avoid unused variable error */
-	a[0] = 1;
+	for (size_t i = 0; i < ARRAY_SIZE(buffer); i++) {
+		buffer[i] = 1;
+	}
 	return k_thread_stack_space_get(k_current_get(), space);
-
 }
 
 static int small_stack(size_t *space)
@@ -978,22 +977,31 @@ static int small_stack(size_t *space)
  * - Compare the two figures.
  *
  * Expected result:
- * - The deeper call reports less unused stack space than the shallow one.
+ * - The deeper call does not report more unused stack space.
+ * - With the POSIX guest stack enabled, the deeper call reports strictly
+ *   less unused stack space.
  *
  * @see k_thread_stack_space_get()
  */
 ZTEST_USER(threads_lifecycle, test_thread_stack_space_get_user)
 {
 	size_t a, b;
+	int shallow_ret = small_stack(&a);
+	int deep_ret = large_stack(&b);
 
-	small_stack(&a);
-	large_stack(&b);
-	/* FIXME: Ideally, the follow condition will assert true:
-	 * (a - b) == INT_ARRAY_SIZE * sizeof(int)
-	 * but it is not the case in native_sim, qemu_leon3 and
-	 * qemu_cortex_a53. Relax check condition here
-	 */
-	zassert_true(b <= a);
+	if (IS_ENABLED(CONFIG_NO_UNUSED_STACK_INSPECTION) && (shallow_ret == -ENOTSUP)) {
+		ztest_test_skip();
+		return;
+	}
+
+	zassert_ok(shallow_ret);
+	zassert_ok(deep_ret);
+	zassert_true(b <= a, "Unused stack space grew from %zu to %zu bytes", a, b);
+
+	if (IS_ENABLED(CONFIG_ARCH_POSIX_USE_GUEST_STACK)) {
+		zassert_true(b < a, "Guest stack watermark did not change (%zu bytes)", a);
+		TC_PRINT("Unused guest stack space: %zu -> %zu bytes\n", a, b);
+	}
 }
 
 static void *thread_test_setup(void)

@@ -14,6 +14,15 @@ tests:
     extra_configs:
       - CONFIG_SCHED_SIMPLE=y
       - CONFIG_SCHED_CPU_MASK=y
+  kernel.threads.apis.native_sim_guest_stack:
+    platform_allow: native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    extra_configs:
+      - CONFIG_ARCH_POSIX_USE_GUEST_STACK=y
+      - CONFIG_IDLE_STACK_SIZE=4096
+      - CONFIG_MAIN_STACK_SIZE=4096
+      - CONFIG_TEST_EXTRA_STACK_SIZE=4096
   kernel.threads.apis.pinonly:
     min_flash: 34
     depends_on:
