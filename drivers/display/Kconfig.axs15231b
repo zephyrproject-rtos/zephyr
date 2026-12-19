@@ -1,0 +1,34 @@
+# Copyright (c) 2026 The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config AXS15231B
+	bool "AXS15231B QSPI display driver"
+	depends on DT_HAS_AXS_AXS15231B_ENABLED
+	default y
+	select MSPI
+	help
+	  Driver for the AXS15231B display controller, connected over MSPI in
+	  half-duplex quad mode (QSPI).
+
+if AXS15231B
+
+config AXS15231B_SHADOW_BUFFER
+	bool "Shadow framebuffer for writes at arbitrary positions"
+	default y if !LV_Z_FULL_REFRESH
+	select SHARED_MULTI_HEAP
+	help
+	  The panel QSPI write sequence has no row-address window (CASET
+	  only, vendor parity): RAMWR restarts at y=0 and RAMWRC continues
+	  from the panel's internal pointer, so the driver sends the whole
+	  frame at once. With this option the driver keeps a full-frame
+	  shadow buffer (width x height x 2 bytes, allocated from the shared
+	  multi-heap external region, e.g. PSRAM) and merges every write
+	  into it, sending the complete frame to the panel when a write is
+	  not flagged frame_incomplete. Without it, display_write() accepts
+	  only full-frame writes at (0, 0) with the panel dimensions.
+	  Requires external memory sized for the whole frame. Enabled by
+	  default unless LVGL is configured with LV_Z_FULL_REFRESH, which
+	  re-renders the whole screen every frame and can be streamed
+	  directly.
+
+endif # AXS15231B
