@@ -19,6 +19,12 @@ static struct _timeout slice_timeouts[CONFIG_MP_MAX_NUM_CPUS];
 /* Timeouts can expire on another CPU, so each CPU's flag must be atomic. */
 static atomic_t slice_expired[CONFIG_MP_MAX_NUM_CPUS];
 
+/* Set when z_time_slice() expected a context switch to rearm the slice.
+ * The scheduler consumes it if it ends up keeping _current instead.
+ * Accessed with the scheduler lock held.
+ */
+static bool slice_rearm_pending[CONFIG_MP_MAX_NUM_CPUS];
+
 #ifdef CONFIG_SWAP_NONATOMIC
 /* If z_swap() isn't atomic, then it's possible for a timer interrupt
  * to try to timeslice away _current after it has already pended
@@ -98,11 +104,19 @@ static void slice_reset(int slice_size)
 		(void)z_add_timeout(&slice_timeouts[cpu], slice_timeout, K_TICKS(delay));
 	}
 	(void)atomic_clear(&slice_expired[cpu]);
+	slice_rearm_pending[cpu] = false;
 }
 
 void z_time_slice_reset(struct k_thread *thread)
 {
 	slice_reset(z_time_slice_size(thread));
+}
+
+void z_time_slice_rearm_pending(struct k_thread *curr)
+{
+	if (slice_rearm_pending[_current_cpu->id]) {
+		z_time_slice_reset(curr);
+	}
 }
 
 static ALWAYS_INLINE bool thread_defines_time_slice_size(struct k_thread *thread)
@@ -201,10 +215,14 @@ void z_time_slice(void)
 			 * waiting), no swap will happen and we must rearm
 			 * here. Otherwise the dispatch path will rearm for
 			 * the new thread with slice_expired still set,
-			 * picking up the tick-aligned delay.
+			 * picking up the tick-aligned delay. On SMP another
+			 * CPU can take that thread before the dispatch, so
+			 * leave the rearm pending for the scheduler.
 			 */
 			if (z_sched_slice_keeps_current(curr)) {
 				slice_reset(slice_size);
+			} else {
+				slice_rearm_pending[_current_cpu->id] = true;
 			}
 		}
 	}

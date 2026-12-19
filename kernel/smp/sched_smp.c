@@ -116,6 +116,15 @@ static ALWAYS_INLINE struct k_thread *next_up(void)
 
 	_current_cpu->swap_ok = false;
 
+#ifdef CONFIG_TIMESLICING
+	/* Another CPU may have taken the thread z_time_slice() expected
+	 * this CPU to switch to.
+	 */
+	if (thread == _current) {
+		z_time_slice_rearm_pending(thread);
+	}
+#endif /* CONFIG_TIMESLICING */
+
 	/* If this CPU consumed a different thread, preserve coverage for the
 	 * runnable thread covered by this CPU's reservation.
 	 */
