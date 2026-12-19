@@ -7,28 +7,37 @@
 #define ZEPHYR_KERNEL_INCLUDE_KSPINLOCK_H_
 
 #include <zephyr/spinlock.h>
+#include <zephyr/sys/__assert.h>
 #include <stdbool.h>
 
 extern struct k_spinlock _sched_spinlock;
 
 /**
- * The intent of LOCK_SCHED_SPINLOCK is to lock the scheduler's spinlock for
- * the scope that follows (e.g. LOCK_SCHED_SPINLOCK { ... }). However, on
+ * The intent of LOCK_SCHED_SPINLOCK_NESTED is to lock the scheduler's spinlock for
+ * the scope that follows (e.g. LOCK_SCHED_SPINLOCK_NESTED { ... }). However, on
  * single core systems, the scheduler's spinlock is not needed when the locked
  * region would otherwise be encapsulated by another spinlock (as that spinlock
  * would degenerate into an IRQ lock). For that degenerate case, this macro
- * will expand to nothing.
+ * takes no lock and only asserts that interrupts are already locked.
  */
 #if (CONFIG_MP_MAX_NUM_CPUS == 1)
-#define LOCK_SCHED_SPINLOCK
+static ALWAYS_INLINE bool z_sched_spinlock_outer_lock_held(void)
+{
+	__ASSERT(!arch_cpu_irqs_are_enabled(),
+		 "LOCK_SCHED_SPINLOCK_NESTED used without an outer spinlock");
+	return true;
+}
+
+#define LOCK_SCHED_SPINLOCK_NESTED                                                                 \
+	for (bool __once = z_sched_spinlock_outer_lock_held(); __once; __once = false)
 #else
-#define LOCK_SCHED_SPINLOCK   K_SPINLOCK(&_sched_spinlock)
+#define LOCK_SCHED_SPINLOCK_NESTED K_SPINLOCK(&_sched_spinlock)
 #endif
 
 /**
  * @brief Always lock the scheduler's spinlock for the scope that follows
  *
- * Unlike LOCK_SCHED_SPINLOCK, this macro will always lock the scheduler's
+ * Unlike LOCK_SCHED_SPINLOCK_NESTED, this macro will always lock the scheduler's
  * spinlock--even on single core systems.
  */
 #define Z_SCHED_SPINLOCK K_SPINLOCK(&_sched_spinlock)

@@ -191,7 +191,7 @@ static int32_t held_mutexes_highest_waiter_prio(struct k_thread *thread,
 	sys_snode_t *node;
 	int32_t prio = floor_prio;
 
-	LOCK_SCHED_SPINLOCK {
+	LOCK_SCHED_SPINLOCK_NESTED {
 		SYS_SLIST_FOR_EACH_NODE(&thread->held_mutexes, node) {
 			struct k_mutex *m =
 				CONTAINER_OF(node, struct k_mutex, held_node);
@@ -502,7 +502,7 @@ int z_impl_k_mutex_unlock(struct k_mutex *mutex)
 	 * under the scheduler's spinlock, so a racing in-flight timeout
 	 * handler cannot observe a half-initialized wake-up.
 	 */
-	LOCK_SCHED_SPINLOCK {
+	LOCK_SCHED_SPINLOCK_NESTED {
 		new_owner = z_unpend_first_thread_locked(&mutex->wait_q);
 		mutex->owner = new_owner;
 

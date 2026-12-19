@@ -176,7 +176,7 @@ static inline int put_msg_in_queue(struct k_msgq *msgq, const void *data,
 		 * handler cannot wake the receiver before the message
 		 * has been copied into its buffer.
 		 */
-		LOCK_SCHED_SPINLOCK {
+		LOCK_SCHED_SPINLOCK_NESTED {
 			pending_thread = z_unpend_first_thread_locked(&msgq->wait_q);
 			if (pending_thread != NULL) {
 				/* copy into the receiver's buffer */
@@ -361,7 +361,7 @@ int z_impl_k_msgq_get(struct k_msgq *msgq, void *data, k_timeout_t timeout)
 		 * sender's swap_data and complete the wake before any
 		 * racing in-flight timeout handler can wake the sender.
 		 */
-		LOCK_SCHED_SPINLOCK {
+		LOCK_SCHED_SPINLOCK_NESTED {
 			pending_thread = z_unpend_first_thread_locked(&msgq->wait_q);
 			if (pending_thread != NULL) {
 				SYS_PORT_TRACING_OBJ_FUNC_BLOCKING(k_msgq, get, msgq, timeout);
