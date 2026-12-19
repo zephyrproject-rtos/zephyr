@@ -619,6 +619,12 @@ Other notable changes
     the variant ID register, including the BME690 compensation and the high-range gas
     measurement of both parts.
 
+* STM32
+
+  * STM32 PSA Crypto drivers are not more in experimental state and are enabled by default
+    when :kconfig:option:`CONFIG_MBEDTLS_PSA_CRYPTO_C` is enabled and related device nodes are
+    enabled in the board DT.
+
 ..
   Any more descriptive subsystem or driver changes. Do you really want to write
   a paragraph or is it enough to link to the documentation of the change?
