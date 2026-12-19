@@ -574,6 +574,8 @@ static int memc_flexspi_init(const struct device *dev)
 	flexspi_config_t flexspi_config;
 	uint32_t flash_sizes[kFLEXSPI_PortCount] = { 0 };
 	FLEXSPI_Type *base;
+	unsigned int key = 0;
+	bool xip;
 	int ret;
 	uint8_t i;
 
@@ -708,7 +710,11 @@ FSL_FEATURE_FLEXSPI_SUPPORT_SEPERATE_RXCLKSRC_PORTB
 		flexspi_config.ahbConfig.buffer[i].bufferSize = data->buf_cfg[i].buf_size;
 	}
 
-	if (memc_flexspi_is_running_xip(dev)) {
+	xip = memc_flexspi_is_running_xip(dev);
+	if (xip) {
+		/* Lock IRQs to prevent ISR-triggered NOR XIP fetches. */
+		key = irq_lock();
+
 		/* Save flash sizes- FlexSPI init will reset them */
 		for (i = 0; i < kFLEXSPI_PortCount; i++) {
 			flash_sizes[i] = base->FLSHCR0[i];
@@ -723,7 +729,7 @@ FSL_FEATURE_FLEXSPI_SUPPORT_SEPERATE_RXCLKSRC_PORTB
 		FLEXSPI_AHBCR_ALIGNMENT(data->ahb_boundary);
 #endif
 
-	if (memc_flexspi_is_running_xip(dev)) {
+	if (xip) {
 		/* Restore flash sizes */
 		for (i = 0; i < kFLEXSPI_PortCount; i++) {
 			base->FLSHCR0[i] = flash_sizes[i];
@@ -731,6 +737,8 @@ FSL_FEATURE_FLEXSPI_SUPPORT_SEPERATE_RXCLKSRC_PORTB
 
 		/* Reenable FLEXSPI module */
 		base->MCR0 &= ~FLEXSPI_MCR0_MDIS_MASK;
+
+		irq_unlock(key);
 	}
 
 	return 0;
