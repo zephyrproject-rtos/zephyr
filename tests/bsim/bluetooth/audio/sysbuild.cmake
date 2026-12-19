@@ -13,16 +13,7 @@ if(SB_CONFIG_NET_CORE_IMAGE_HCI_IPC)
     BOARD       ${SB_CONFIG_NET_CORE_BOARD}
   )
 
-  set(${NET_APP}_EXTRA_CONF_FILE
-    ${NET_APP_SRC_DIR}/extra-iso-bt_ll_sw_split.conf;
-    ${APP_DIR}/extra-iso-nrf5340_cpunet-bt_ll_sw_split.conf
-    CACHE INTERNAL ""
-  )
-
   native_simulator_set_child_images(${DEFAULT_IMAGE} ${NET_APP})
 endif()
 
 native_simulator_set_final_executable(${DEFAULT_IMAGE})
-
-
-native_simulator_set_primary_mcu_index(${DEFAULT_IMAGE} ${NET_APP})

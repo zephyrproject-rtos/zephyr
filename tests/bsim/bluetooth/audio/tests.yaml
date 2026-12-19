@@ -5,6 +5,9 @@ common:
   depends_on: bsim
   sysbuild: true
   harness: bsim
+  extra_args:
+    - hci_ipc_EXTRA_CONF_FILE="${ZEPHYR_BASE}/samples/bluetooth/hci_ipc/extra-iso-bt_ll_sw_split.conf;${ZEPHYR_BASE}/tests/bsim/bluetooth/audio/extra-iso-nrf5340_cpunet-bt_ll_sw_split.conf"
+
   platform_allow:
     - nrf52_bsim
     - nrf54l15bsim/nrf54l15/cpuapp

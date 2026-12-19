@@ -11,13 +11,6 @@ if(NOT("${SB_CONFIG_NET_CORE_BOARD}" STREQUAL ""))
     BOARD       ${SB_CONFIG_NET_CORE_BOARD}
   )
 
-  set(${NET_APP}_CONF_FILE
-    ${APP_DIR}/sysbuild/hci_ipc/nrf5340_cpunet_iso_acl_group-bt_ll_sw_split.conf
-    CACHE INTERNAL ""
-  )
-
-  native_simulator_set_primary_mcu_index(${DEFAULT_IMAGE} ${NET_APP})
-
   native_simulator_set_child_images(${DEFAULT_IMAGE} ${NET_APP})
 endif()
 
