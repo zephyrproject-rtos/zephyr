@@ -300,7 +300,6 @@
 		timer: timer@2000a500 {
 			compatible = "bflb,timer";
 			reg = <0x2000a500 0x100>;
-			clocks = <&clk_crystal>;
 			#address-cells = <1>;
 			#size-cells = <0>;
 			status = "disabled";

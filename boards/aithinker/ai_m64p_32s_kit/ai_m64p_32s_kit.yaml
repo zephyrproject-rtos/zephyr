@@ -23,4 +23,5 @@ supported:
   - counter
   - netif:wifi
   - bluetooth
+  - counter
 vendor: bflb
