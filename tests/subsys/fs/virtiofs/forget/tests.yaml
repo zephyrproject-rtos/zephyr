@@ -2,13 +2,12 @@
 # SPDX-License-Identifier: Apache-2.0
 
 tests:
-  filesystem.virtiofs.lookup:
+  filesystem.virtiofs.forget:
+    platform_allow:
+      - qemu_cortex_a53
+      - qemu_x86_64
+    integration_platforms:
+      - qemu_x86_64
     tags:
       - filesystem
       - virtio
-    platform_allow:
-      - native_sim/native/64
-      - qemu_x86_64
-    integration_platforms:
-      - native_sim/native/64
-      - qemu_x86_64
