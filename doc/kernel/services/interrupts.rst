@@ -696,6 +696,11 @@ use nonallocated metadata.
 It also checks SoC-owned C vector objects and compares public function and object identities
 between ``pre1`` and the final ELF,
 with explicit checks for the reserved userspace lookup functions and capacities.
+When the generated debug symbol table grows in a build without userspace, public data
+objects may move with their ELF sections. Read-only data objects may also advance within
+the rodata section by up to its size increase as it gains generated function names.
+Objects in a data section that moves forward and shrinks may keep their offset from the
+section end when less front alignment padding is required.
 
 The Arm Compiler Cortex-M profile enables local declarations by default. IAR, MetaWare,
 XCC, and Xtensa Clang profiles retain the legacy default while allowing local declarations

@@ -24,6 +24,9 @@ def elf_fixture(
     *,
     handler_delta=0,
     argument_delta=0,
+    object_section_name=".objects",
+    object_section_delta=0,
+    object_section_growth=0,
     handler_size=4,
     generated=False,
     residue=None,
@@ -44,6 +47,9 @@ def elf_fixture(
     symbol_sections=None,
     table_data=None,
     table_nobits=False,
+    debug_symtab_size=None,
+    debug_info_offset_delta=0,
+    userspace=False,
 ):
     """Write a minimal executable ELF using the published ELF field layout.
 
@@ -63,7 +69,15 @@ def elf_fixture(
     sections = [
         ("isr_table", 8 if table_nobits else 1, 3, 0x1000, table, len(table), pointer_bytes),
         (".text", 1, 6, 0x2000, bytes(32), 32, 4),
-        (".objects", 1, 3, 0x3000, bytes(32), 32, pointer_bytes),
+        (
+            object_section_name,
+            1,
+            2 if object_section_name == ".rodata" else 3,
+            0x3000 + object_section_delta,
+            bytes(32 + object_section_growth),
+            32 + object_section_growth,
+            pointer_bytes,
+        ),
     ]
     # (name, value, size, binding+type, section-index)
     symbols = [
@@ -72,8 +86,18 @@ def elf_fixture(
         ("entry_first", 0x1000, 0, 0x10, 1),
         ("entry_second", 0x1000 + entry_bytes, 0, 0x10, 1),
         ("handler", 0x2000 + handler_delta, handler_size, 0x12, 2),
-        ("argument", 0x3000 + argument_delta, pointer_bytes, 0x11, 3),
+        ("argument", 0x3000 + object_section_delta + argument_delta, pointer_bytes, 0x11, 3),
     ]
+    if debug_symtab_size is not None:
+        debug_index = len(sections) + 1
+        info_size = 3 * pointer_bytes
+        debug_size = debug_symtab_size + info_size
+        sections.append(("symtab", 1, 2, 0x2800, bytes(debug_size), debug_size, pointer_bytes))
+        symbols.append(("z_symtab_entries", 0x2800, debug_symtab_size, 0x11, debug_index))
+        info_address = 0x2800 + debug_symtab_size + debug_info_offset_delta
+        symbols.append(("z_symtab", info_address, info_size, 0x11, debug_index))
+    if userspace:
+        symbols.append(("CONFIG_USERSPACE", 1, 0, 0x10, 0xFFF1))
     if not empty_table:
         symbols.append(("entry_second_end", 0x1000 + 2 * entry_bytes, 0, 0x10, 1))
         if not omit_first_end:
@@ -387,6 +411,83 @@ def test_rejects_movement_of_common_public_objects(tmp_path, change, suffix):
     code, report = check(tmp_path, manifest_fixture(tmp_path), final, prelinked)
     assert code == 1
     assert any(item["name"] == suffix and not item["passed"] for item in report["checks"])
+
+
+@pytest.mark.parametrize(
+    "change,userspace,failed_check",
+    [
+        ({}, False, None),
+        ({"handler_delta": 4}, False, "stage.handler.value"),
+        ({"argument_delta": 8}, False, "stage.argument.section_offset"),
+        (
+            {"argument_delta": 8, "object_section_growth": 16},
+            False,
+            "stage.argument.section_offset",
+        ),
+        (
+            {"argument_delta": 8, "object_section_growth": 16, "object_section_name": ".rodata"},
+            False,
+            None,
+        ),
+        (
+            {"argument_delta": 16, "object_section_growth": 8, "object_section_name": ".rodata"},
+            False,
+            "stage.argument.section_offset_fits",
+        ),
+        ({}, True, "stage.argument.value"),
+    ],
+)
+def test_generated_debug_symtab_can_move_data_sections(tmp_path, change, userspace, failed_check):
+    prelinked = elf_fixture(
+        tmp_path / "pre1.elf",
+        debug_symtab_size=8,
+        userspace=userspace,
+        object_section_name=change.get("object_section_name", ".objects"),
+    )
+    final = elf_fixture(
+        tmp_path / "final.elf",
+        debug_symtab_size=128,
+        object_section_delta=0x100,
+        userspace=userspace,
+        **change,
+    )
+    code, report = check(tmp_path, manifest_fixture(tmp_path), final, prelinked)
+    assert code == int(failed_check is not None), report
+    if failed_check is not None:
+        assert any(c["name"] == failed_check and not c["passed"] for c in report["checks"])
+
+
+@pytest.mark.parametrize("final_offset,passed", [(0, True), (4, False)])
+def test_debug_symtab_can_reduce_alignment_padding_before_data(tmp_path, final_offset, passed):
+    prelinked = elf_fixture(
+        tmp_path / "pre1.elf", debug_symtab_size=8, object_section_name="datas", argument_delta=8
+    )
+    final = elf_fixture(
+        tmp_path / "final.elf",
+        debug_symtab_size=128,
+        object_section_name="datas",
+        object_section_delta=0x100,
+        object_section_growth=-8,
+        argument_delta=final_offset,
+    )
+    code, report = check(tmp_path, manifest_fixture(tmp_path), final, prelinked)
+    assert code == int(not passed), report
+    assert any(
+        c["name"] == "stage.argument.section_end_offset" and c["passed"] == passed
+        for c in report["checks"]
+    )
+
+
+def test_debug_symtab_metadata_only_moves_by_entry_growth(tmp_path):
+    prelinked = elf_fixture(tmp_path / "pre1.elf", bits=32, debug_symtab_size=4)
+    final = elf_fixture(
+        tmp_path / "final.elf", bits=32, debug_symtab_size=1080, debug_info_offset_delta=4
+    )
+    code, report = check(tmp_path, manifest_fixture(tmp_path, bits=32), final, prelinked)
+    assert code == 1, report
+    assert any(
+        c["name"] == "stage.z_symtab.section_offset" and not c["passed"] for c in report["checks"]
+    )
 
 
 def test_local_symbol_does_not_hide_moved_public_function(tmp_path):
