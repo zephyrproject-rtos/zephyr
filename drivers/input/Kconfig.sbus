@@ -39,6 +39,15 @@ config INPUT_SBUS_SEND_SYNC
 	  Send a sync event (INPUT_EV_SYN) to the input subsystem after each
 	  SBUS frame.
 
+config INPUT_SBUS_REPORT_CONNECTED
+	bool "Report SBUS controller connection state changes"
+	default y
+	help
+	  When enabled, connection and disconnection events are reported
+	  via INPUT_EV_DEVICE with the INPUT_EV_SBUS_CONNECTED event code.
+	  Applications can then react to the remote control being connected
+	  or disconnected.
+
 config INPUT_SBUS_CHANNEL_VALUE_ONE
 	int "Threshold value > for INPUT_EV_KEY value 1"
 	default 1800
