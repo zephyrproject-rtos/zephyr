@@ -7,11 +7,17 @@
  */
 
 #include <zephyr/drivers/counter.h>
+#include <zephyr/irq.h>
 #include <zephyr/ztest.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/pm/device_runtime.h>
 #include <zephyr/pm/policy.h>
+
+#if defined(CONFIG_SOC_SERIES_RW6XX) && defined(CONFIG_TEST_DRIVER_COUNTER_MCUX_LPC_RTC_HIGHRES)
+#include <soc.h>
+#endif
+
 LOG_MODULE_REGISTER(test);
 
 static struct k_sem top_cnt_sem;
@@ -247,7 +253,7 @@ static const struct device *const period_devs[] = {
 #ifdef CONFIG_COUNTER_MCUX_RTC_JDP
 	DEVS_FOR_DT_COMPAT(nxp_rtc_jdp)
 #endif
-#ifdef CONFIG_COUNTER_MCUX_LPC_RTC
+#ifdef CONFIG_COUNTER_MCUX_LPC_RTC_1HZ
 	DEVS_FOR_DT_COMPAT(nxp_lpc_rtc)
 #endif
 #ifdef CONFIG_COUNTER_RTC_STM32
@@ -260,6 +266,11 @@ static const struct device *const period_devs[] = {
 
 #define GUARD_PERIOD_US CONFIG_TEST_GUARD_PERIOD_US
 #define PROCESSING_LIMIT_US CONFIG_TEST_PROCESSING_LIMIT_US
+
+#ifdef CONFIG_TEST_DRIVER_COUNTER_MCUX_LPC_RTC_HIGHRES
+#define LPC_RTC_WAKE_NODE DT_COMPAT_GET_ANY_STATUS_OKAY(nxp_lpc_rtc_highres)
+#define LPC_RTC_SECONDS_NODE DT_PARENT(LPC_RTC_WAKE_NODE)
+#endif
 
 /* clang-format on */
 
@@ -380,6 +391,23 @@ static void top_handler(const struct device *dev, void *user_data)
 	k_sem_give(&top_cnt_sem);
 }
 
+static uint32_t get_top_handler_count(void)
+{
+	return IS_ENABLED(CONFIG_ZERO_LATENCY_IRQS) ? top_cnt : k_sem_count_get(&top_cnt_sem);
+}
+
+static bool counter_needs_relaxed_timing_checks(const struct device *dev)
+{
+#if defined(CONFIG_SOC_SERIES_RW6XX) && defined(CONFIG_TEST_DRIVER_COUNTER_MCUX_LPC_RTC_HIGHRES)
+	/* The RW6xx internal RC32K has no specified frequency tolerance. */
+	return dev == DEVICE_DT_GET(LPC_RTC_WAKE_NODE) &&
+	       (PMU->CLK_AON & PMU_CLK_AON_CLK_32K_AON_MASK) == PMU_CLK_AON_CLK_32K_AON(0U);
+#else
+	ARG_UNUSED(dev);
+	return false;
+#endif
+}
+
 static void test_set_top_value_with_alarm_instance(const struct device *dev)
 {
 	int err;
@@ -418,10 +446,16 @@ static void test_set_top_value_with_alarm_instance(const struct device *dev)
 	zassert_equal(0, err, "%s: Counter failed to set top value (err: %d)",
 			dev->name, err);
 
+	if (counter_needs_relaxed_timing_checks(dev)) {
+		zassert_true(WAIT_FOR(get_top_handler_count() >= 5U, 10U * counter_period_us,
+				      (void)0),
+			     "%s: Fewer than five top callbacks", dev->name);
+		return;
+	}
+
 	k_busy_wait(5.2*counter_period_us);
 
-	top_handler_cnt = IS_ENABLED(CONFIG_ZERO_LATENCY_IRQS) ?
-		top_cnt : k_sem_count_get(&top_cnt_sem);
+	top_handler_cnt = get_top_handler_count();
 	zassert_true(top_handler_cnt == 5U,
 			"%s: Unexpected number of turnarounds (%d).",
 			dev->name, top_handler_cnt);
@@ -916,12 +950,15 @@ ZTEST(counter_basic, test_all_channels)
 static void test_valid_function_without_alarm(const struct device *dev)
 {
 	int err;
+	int start_read_err;
+	int stop_err;
 	uint32_t ticks;
 	uint32_t ticks_expected;
 	uint32_t tick_current;
 	uint32_t ticks_tol;
 	uint32_t wait_for_us;
 	uint32_t freq = counter_get_frequency(dev);
+	bool counts_up = counter_is_counting_up(dev);
 
 	/* For timers which cannot count to at least 2 ms before overflow
 	 * the test is skipped by test_all_instances function because sufficient
@@ -949,37 +986,41 @@ static void test_valid_function_without_alarm(const struct device *dev)
 		ticks_expected = counter_us_to_ticks(dev, wait_for_us);
 	}
 
-	/* Set percentage or 2 ticks tolerance, whichever is greater */
-	ticks_tol = (ticks_expected * CONFIG_TEST_DRIVER_COUNTER_TOLERANCE) / 100;
-	ticks_tol = ticks_tol < 2 ? 2 : ticks_tol;
-
 	err = counter_start(dev);
 	zassert_equal(0, err, "%s: counter failed to start", dev->name);
 
 	/* counter might not start from 0, use current value as offset */
-	counter_get_value(dev, &tick_current);
+	start_read_err = counter_get_value(dev, &tick_current);
 	k_busy_wait(wait_for_us);
 	err = counter_get_value(dev, &ticks);
+	stop_err = counter_stop(dev);
 
-	if (counter_is_counting_up(dev)) {
+	zassert_ok(start_read_err, "%s: could not get initial counter value", dev->name);
+	zassert_ok(err, "%s: could not get counter value", dev->name);
+	zassert_true((stop_err == 0) || (stop_err == -ENOTSUP),
+		     "%s: counter failed to stop (err: %d)", dev->name, stop_err);
+	zassert_true(ticks > 0, "%s: counter did not count", dev->name);
+
+	if (counter_needs_relaxed_timing_checks(dev)) {
+		zassert_true(counts_up ? ticks > tick_current : ticks < tick_current,
+			     "%s: counter did not progress", dev->name);
+		TC_PRINT("%s: checked count direction, not absolute rate\n", dev->name);
+		return;
+	}
+
+	/* Set percentage or 2 ticks tolerance, whichever is greater */
+	ticks_tol = (ticks_expected * CONFIG_TEST_DRIVER_COUNTER_TOLERANCE) / 100;
+	ticks_tol = ticks_tol < 2 ? 2 : ticks_tol;
+
+	if (counts_up) {
 		ticks_expected += tick_current;
 	} else {
 		ticks_expected = tick_current - ticks_expected;
 	}
 
-	zassert_equal(0, err, "%s: could not get counter value", dev->name);
 	zassert_between_inclusive(
 		ticks, ticks_expected > ticks_tol ? ticks_expected - ticks_tol : 0,
 		ticks_expected + ticks_tol, "%s: counter ticks not in tolerance", dev->name);
-
-	/* ticks count is always within ticks_tol for RTC, therefore
-	 * check, if ticks are greater than 0.
-	 */
-	zassert_true((ticks > 0), "%s: counter did not count", dev->name);
-
-	err = counter_stop(dev);
-	zassert_true((err == 0) || (err == -ENOTSUP),
-			"%s: counter failed to stop (err: %d)", dev->name, err);
 }
 
 static bool ms_period_capable(const struct device *dev)
@@ -1012,6 +1053,183 @@ ZTEST(counter_basic, test_valid_function_without_alarm)
 {
 	test_all_instances(test_valid_function_without_alarm, ms_period_capable);
 }
+
+#ifdef CONFIG_TEST_DRIVER_COUNTER_MCUX_LPC_RTC_HIGHRES
+ZTEST(counter_basic, test_lpc_rtc_wake_stop_discards_pending_top)
+{
+	const struct device *const wake = DEVICE_DT_GET(LPC_RTC_WAKE_NODE);
+	const struct counter_top_cfg top_cfg = {
+		.ticks = counter_us_to_ticks(wake, 10U * USEC_PER_MSEC),
+		.callback = top_handler,
+		.user_data = exp_user_data,
+	};
+	const struct counter_top_cfg reset_cfg = {
+		.ticks = counter_get_max_top_value(wake),
+	};
+	uint32_t pending;
+	uint32_t pending_after_stop;
+	uint32_t callbacks;
+	unsigned int key;
+	int start_err;
+	int stop_err;
+
+	k_sem_reset(&top_cnt_sem);
+	top_cnt = 0U;
+	zassert_ok(counter_set_top_value(wake, &top_cfg));
+
+	/* Defer the interrupt until the stop path has handled the pending timeout. */
+	key = irq_lock();
+	start_err = counter_start(wake);
+	k_busy_wait(40U * USEC_PER_MSEC);
+	pending = counter_get_pending_int(wake);
+	stop_err = counter_stop(wake);
+	pending_after_stop = counter_get_pending_int(wake);
+	irq_unlock(key);
+
+	callbacks = get_top_handler_count();
+	zassert_ok(counter_set_top_value(wake, &reset_cfg));
+	zassert_ok(start_err);
+	zassert_ok(stop_err);
+	zassert_not_equal(pending, 0U, "Wake counter did not reach its top");
+	zassert_equal(pending_after_stop, 0U, "Wake timeout still pending after stop");
+	zassert_equal(callbacks, 0U, "Wake callback fired after stop");
+}
+
+#if defined(CONFIG_COUNTER_MCUX_LPC_RTC_1HZ) && \
+	DT_NODE_HAS_COMPAT_STATUS(LPC_RTC_SECONDS_NODE, nxp_lpc_rtc, okay)
+ZTEST(counter_basic, test_lpc_rtc_wake_stop_keeps_seconds_running)
+{
+	const struct device *const wake = DEVICE_DT_GET(LPC_RTC_WAKE_NODE);
+	const struct device *const seconds = DEVICE_DT_GET(LPC_RTC_SECONDS_NODE);
+	uint32_t before;
+	uint32_t after;
+	int stop_err;
+
+	zassert_ok(counter_stop(seconds));
+	zassert_ok(counter_start(wake));
+	zassert_ok(counter_start(seconds));
+	stop_err = counter_stop(seconds);
+	zassert_ok(counter_stop(wake));
+
+	zassert_ok(counter_get_value(seconds, &before));
+	k_busy_wait(2U * USEC_PER_SEC);
+	zassert_ok(counter_get_value(seconds, &after));
+	zassert_ok(counter_stop(seconds));
+	zassert_equal(stop_err, -EBUSY, "Stopping the seconds counter would stop the wake counter");
+	zassert_not_equal(after, before, "Stopping the wake counter stopped the seconds counter");
+}
+
+ZTEST(counter_basic, test_lpc_rtc_wake_start_rejects_stopped_seconds_alarm)
+{
+	const struct device *const wake = DEVICE_DT_GET(LPC_RTC_WAKE_NODE);
+	const struct device *const seconds = DEVICE_DT_GET(LPC_RTC_SECONDS_NODE);
+	const struct counter_alarm_cfg alarm_cfg = {
+		.ticks = 2U,
+		.callback = alarm_handler,
+	};
+	uint32_t callbacks;
+	bool expired;
+	int wake_err;
+
+	k_sem_reset(&alarm_cnt_sem);
+	alarm_cnt = 0U;
+	zassert_ok(counter_start(seconds));
+	zassert_ok(counter_set_channel_alarm(seconds, 0, &alarm_cfg));
+	zassert_ok(counter_stop(seconds));
+
+	wake_err = counter_start(wake);
+	k_busy_wait(3U * USEC_PER_SEC);
+	if (wake_err == 0) {
+		zassert_ok(counter_stop(wake));
+	}
+	zexpect_equal(wake_err, -EBUSY, "Wake counter accepted a stopped 1 Hz alarm");
+	callbacks = IS_ENABLED(CONFIG_ZERO_LATENCY_IRQS) ? alarm_cnt :
+		    k_sem_count_get(&alarm_cnt_sem);
+	zexpect_equal(callbacks, 0U, "1 Hz alarm fired while stopped");
+
+	zassert_ok(counter_start(seconds));
+	expired = WAIT_FOR((IS_ENABLED(CONFIG_ZERO_LATENCY_IRQS) ? alarm_cnt :
+			    k_sem_count_get(&alarm_cnt_sem)) > callbacks,
+			   8U * USEC_PER_SEC, k_msleep(10));
+	if (!expired) {
+		zexpect_ok(counter_cancel_channel_alarm(seconds, 0));
+	}
+	zassert_ok(counter_stop(seconds));
+	zassert_true(expired, "1 Hz alarm did not fire after restarting");
+}
+
+ZTEST(counter_basic, test_lpc_rtc_seconds_alarm_rejected_while_wake_owns_rtc)
+{
+	const struct device *const wake = DEVICE_DT_GET(LPC_RTC_WAKE_NODE);
+	const struct device *const seconds = DEVICE_DT_GET(LPC_RTC_SECONDS_NODE);
+	const struct counter_alarm_cfg alarm_cfg = {
+		.ticks = 2U,
+		.callback = alarm_capable_handler,
+	};
+	int alarm_err;
+
+	zassert_ok(counter_stop(seconds));
+	zassert_ok(counter_start(wake));
+	alarm_err = counter_set_channel_alarm(seconds, 0, &alarm_cfg);
+	if (alarm_err == 0) {
+		zassert_ok(counter_cancel_channel_alarm(seconds, 0));
+	}
+	zexpect_equal(alarm_err, -EBUSY, "1 Hz alarm accepted without starting the 1 Hz counter");
+
+	zexpect_ok(counter_start(seconds));
+	alarm_err = counter_set_channel_alarm(seconds, 0, &alarm_cfg);
+	if (alarm_err == 0) {
+		zexpect_ok(counter_cancel_channel_alarm(seconds, 0));
+	}
+	zassert_ok(counter_stop(wake));
+	zassert_ok(counter_stop(seconds));
+	zassert_ok(alarm_err, "1 Hz alarm rejected after starting the 1 Hz counter");
+}
+
+ZTEST(counter_basic, test_lpc_rtc_wake_start_ignores_cancelled_seconds_alarm)
+{
+	const struct device *const wake = DEVICE_DT_GET(LPC_RTC_WAKE_NODE);
+	const struct device *const seconds = DEVICE_DT_GET(LPC_RTC_SECONDS_NODE);
+	const unsigned int irq = DT_IRQN(LPC_RTC_SECONDS_NODE);
+	const struct counter_alarm_cfg alarm_cfg = {
+		.ticks = 2U,
+		.callback = alarm_capable_handler,
+	};
+	uint32_t stopped_ticks;
+	uint32_t ticks;
+	uint32_t pending = 0U;
+	bool elapsed = false;
+	int start_err;
+	int read_err = 0;
+	int stop_err = 0;
+
+	zassert_ok(counter_start(seconds));
+	zassert_ok(counter_set_channel_alarm(seconds, 0, &alarm_cfg));
+	zassert_ok(counter_stop(seconds));
+	zassert_ok(counter_cancel_channel_alarm(seconds, 0));
+	zassert_ok(counter_get_value(seconds, &stopped_ticks));
+
+	/* Keep the shared ISR from clearing a stale seconds match before we check it. */
+	irq_disable(irq);
+	start_err = counter_start(wake);
+	if (start_err == 0) {
+		/* Wait past the old match to allow the alarm flag to latch. */
+		elapsed = WAIT_FOR((read_err = counter_get_value(seconds, &ticks)) != 0 ||
+				   ticks - stopped_ticks > alarm_cfg.ticks,
+				   8U * USEC_PER_SEC, k_busy_wait(USEC_PER_MSEC));
+		pending = counter_get_pending_int(seconds);
+		stop_err = counter_stop(wake);
+	}
+	irq_enable(irq);
+
+	zassert_ok(start_err);
+	zassert_ok(read_err);
+	zassert_ok(stop_err);
+	zassert_true(elapsed, "1 Hz hardware counter did not reach the old alarm");
+	zassert_equal(pending, 0U, "Cancelled 1 Hz alarm raised an interrupt in wake-only mode");
+}
+#endif
+#endif
 
 /**
  * Test validates if alarm set too late (current tick or current tick + 1)
