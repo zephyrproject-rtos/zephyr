@@ -67,6 +67,14 @@ static uint32_t rx_dummy_data;
 #define IFX_CAT1_SPI_DMA_BURST_SIZE 256
 #endif
 
+#define IFX_CAT1_SPI_NOP_BUF_BYTES (128)
+
+/* Zeros to send for a chunk with neither a TX nor an RX buffer. The PDL
+ * asserts on a transfer with neither buffer, which halts the CPU. Only the
+ * interrupt path uses this; the DMA path has its own dummy words.
+ */
+static const uint32_t nop_tx_buf[IFX_CAT1_SPI_NOP_BUF_BYTES / sizeof(uint32_t)];
+
 typedef void (*ifx_cat1_spi_event_callback_t)(void *callback_arg, uint32_t event);
 
 /* Device config structure */
@@ -304,6 +312,30 @@ static void spi_finish(const struct device *dev, int status)
 #endif /* CONFIG_SPI_ASYNC */
 }
 
+/* Start an interrupt-driven transfer of up to chunk_len frames */
+static cy_rslt_t transfer_chunk_irq(const struct device *dev, size_t chunk_len)
+{
+	struct ifx_cat1_spi_data *const data = dev->data;
+	struct spi_context *ctx = &data->ctx;
+	const uint8_t *tx_buf = ctx->tx_buf;
+	size_t tx_len = spi_context_tx_buf_on(ctx) ? chunk_len : 0;
+	size_t rx_len = spi_context_rx_buf_on(ctx) ? chunk_len : 0;
+
+	if (tx_len == 0 && rx_len == 0) {
+		/* At most one nop_tx_buf of frames, so it is never read past its end. The
+		 * PDL stores frames over 16 bits in 4 bytes, so NHPOT() turns a dfs_value
+		 * of 3 into 4.
+		 */
+		chunk_len = MIN(chunk_len, sizeof(nop_tx_buf) / NHPOT(data->dfs_value));
+		tx_buf = (const uint8_t *)nop_tx_buf;
+		tx_len = chunk_len;
+	}
+
+	data->chunk_len = chunk_len;
+
+	return ifx_cat1_spi_transfer_async(dev, tx_buf, tx_len, ctx->rx_buf, rx_len);
+}
+
 static void transfer_chunk(const struct device *dev)
 {
 	struct ifx_cat1_spi_data *const data = dev->data;
@@ -314,7 +346,6 @@ static void transfer_chunk(const struct device *dev)
 	if (chunk_len == 0) {
 		goto exit;
 	}
-	data->chunk_len = chunk_len;
 
 #ifdef CONFIG_SPI_INFINEON_DMA
 	const struct ifx_cat1_spi_config *const config = dev->config;
@@ -323,9 +354,7 @@ static void transfer_chunk(const struct device *dev)
 
 	if (chunk_len <= Cy_SCB_GetFifoSize(config->reg_addr)) {
 
-		cy_rslt_t result = ifx_cat1_spi_transfer_async(
-			dev, ctx->tx_buf, spi_context_tx_buf_on(ctx) ? chunk_len : 0, ctx->rx_buf,
-			spi_context_rx_buf_on(ctx) ? chunk_len : 0);
+		cy_rslt_t result = transfer_chunk_irq(dev, chunk_len);
 		if (result == CY_RSLT_SUCCESS) {
 			return;
 		}
@@ -354,6 +383,7 @@ static void transfer_chunk(const struct device *dev)
 		}
 
 		dma_rx->blk_cfg.block_size = dma_tx->blk_cfg.block_size = chunk_len;
+		data->chunk_len = chunk_len;
 
 		if (spi_context_rx_buf_on(ctx)) {
 			dma_rx->blk_cfg.dest_address = (uint32_t)ctx->rx_buf;
@@ -394,9 +424,7 @@ static void transfer_chunk(const struct device *dev)
 		}
 	}
 #else
-	cy_rslt_t result = ifx_cat1_spi_transfer_async(
-		dev, ctx->tx_buf, spi_context_tx_buf_on(ctx) ? chunk_len : 0, ctx->rx_buf,
-		spi_context_rx_buf_on(ctx) ? chunk_len : 0);
+	cy_rslt_t result = transfer_chunk_irq(dev, chunk_len);
 	if (result == CY_RSLT_SUCCESS) {
 		return;
 	}
