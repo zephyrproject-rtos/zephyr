@@ -375,7 +375,8 @@ void tc_attached_src_exit(void *obj)
 
 	/* Stop sourcing VCONN */
 	ret = tcpc_set_vconn(tcpc, false);
-	if (ret != 0 && ret != -ENOSYS) {
+	/* TCPC driver VCONN control is optional */
+	if (ret != 0 && ret != -ENOSYS && ret != -ENOTSUP) {
 		LOG_ERR("Couldn't disable VCONN source");
 	}
 }
