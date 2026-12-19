@@ -18,18 +18,20 @@ do not rely on this digest or on training data alone.
 
 - Every commit must carry a `Signed-off-by:` line from the human responsible for the work; it
   is required, not optional. Never add, edit or copy one yourself: only a human can certify the
-  DCO, and the submitter adds their own (`git commit -s`). Never add `Co-authored-by:`. Do not
-  put "Generated with ...", session links or any other mention of AI tools in commit messages,
-  PR bodies, issues or comments. The `Assisted-by:` trailer below is the only place AI
-  involvement is recorded.
-- Add exactly one `Assisted-by: <Agent>:<model-version> [tool ...]` trailer, for example
-  `Assisted-by: Claude:claude-opus-4.6 coccinelle`, naming the tool actually used. Replace it
-  rather than stacking when a different model amends the commit. `checkpatch.pl` validates the
-  format; basic tools (git, gcc, cmake, editors) are not listed.
+  DCO, and the submitter adds their own (`git commit -s`). Never add a `Co-authored-by:` line
+  naming yourself or any AI tool. No need to add `Assisted-by:` either.
+- When you wrote code, tests, documentation or commit messages that end up in the change, say so
+  in one sentence in the PR description, such as "parts of this change were written with AI
+  assistance", and nothing more: never name yourself, the product or the model version, and do
+  not add file lists, prompts, "Generated with ..." banners or session links, in PR bodies,
+  commit messages, issues or comments.
 - The human reviews and tests every change before it is submitted. State what you did not do
-  (not built, not run, not run on hardware, no reproducer) instead of implying it was done.
+  (not built, not run, not run on hardware, no reproducer) instead of implying it was done. Put
+  testing information in the PR description, as
+  `doc/contribute/contributor_expectations.rst` describes.
 - Review comments written with AI help are verified by the human before posting; never post raw
-  model output (`doc/contribute/reviewer_expectations.rst`).
+  model output (`doc/contribute/reviewer_expectations.rst`). Say in the post itself when a
+  comment or a reply goes out essentially as you wrote it.
 - Commit messages, code comments, Kconfig help texts and docs describe the tree as it is: no
   references to prompts, plans, sessions, "the rework" or "as requested". Write tersely and
   concretely; maintainers reject verbose, hedging or self-congratulatory prose. No emoji.
@@ -90,13 +92,12 @@ trip. Fix the cause, never work around a check.
 
     Fixes #12345
 
-    Assisted-by: Claude:claude-opus-4.6
     Signed-off-by: Full Name <email@example.com>
 
 - `area:` is the prefix the file's recent history uses: `git log --format=%s -20 -- <path>`.
   Examples: `Bluetooth: Host:`, `drivers: i2c: nrfx:`, `dts: arm: st:`, `boards: nordic:`,
   `kernel:`, `doc:`, `.github:`. Never `subsys:` or `treewide:`, never `WIP`.
-- Trailers (`Assisted-by`, `Signed-off-by`, `Link:`, `(cherry picked from commit ...)`) form one
+- Trailers (`Signed-off-by`, `Link:`, `(cherry picked from commit ...)`) form one
   block as the last paragraph. `Fixes #N` goes in its own paragraph directly before that
   block. Reference other commits as `commit <12-char sha> ("subject")`.
 - One `Signed-off-by:` line must match the commit `Author:` name and e-mail; never remove an
