@@ -802,6 +802,11 @@ static void dwmac_iface_init(struct net_if *iface)
 			     NET_LINK_ETHERNET);
 	dwmac_set_mac_addr(dev, p->mac_addr, 0);
 
+	/* Each packet buffer is handed to the DMA as it is, one per descriptor
+	 * on 64-bit and two per descriptor otherwise.
+	 */
+	net_if_set_tx_sg_frags(iface, (NB_TX_DESCS - 1) * (IS_ENABLED(CONFIG_64BIT) ? 1 : 2));
+
 	/*
 	 * Configure MAC address filter to
 	 *   - pass unicast packets with our MAC address
