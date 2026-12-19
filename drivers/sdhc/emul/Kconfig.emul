@@ -7,6 +7,7 @@ config SDHC_EMUL
 	depends on DT_HAS_ZEPHYR_SDHC_EMUL_ENABLED
 	depends on !DT_HAS_ZEPHYR_SDHC_EMUL_CONTROLLER_ENABLED
 	select SDHC_SUPPORTS_NATIVE_MODE
+	select SDHC_SUPPORTS_SCATTER_GATHER_TRANSFER
 	help
 	  Standalone software emulator for the SDHC host controller API.
 	  Supports SD, SDHC, SDXC, eMMC, and SDIO card personalities.
@@ -19,6 +20,7 @@ config SDHC_EMUL_CONTROLLER
 	depends on DT_HAS_ZEPHYR_SDHC_EMUL_CONTROLLER_ENABLED
 	depends on !DT_HAS_ZEPHYR_SDHC_EMUL_ENABLED
 	select SDHC_SUPPORTS_NATIVE_MODE
+	select SDHC_SUPPORTS_SCATTER_GATHER_TRANSFER
 	help
 	  SDHC emulation controller using the Zephyr emul framework.
 	  Hosts emulated card peripheral devices as children on the SD bus.
