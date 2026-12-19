@@ -18,12 +18,6 @@ properties:
       - "bgr24"
       - "rgb565x"
 
-  chunk-size:
-    type: int
-    default: 4096
-    description: |
-      Chunk size in bytes to be used for data transfers.
-
 examples:
   - |
     co5300_display: co5300-display@0 {
