@@ -38,7 +38,7 @@
 
 &adc {
 	compatible = "adi,max32-adc-sar", "adi,max32-adc";
-	clock-source = <ADI_MAX32_PRPH_CLK_SRC_PCLK>;
+	clock-source = <ADI_MAX32_PRPH_CLK_SRC_SYSCLK>;
 	clock-divider = <16>;
 	channel-count = <16>;
 	track-count = <4>;
