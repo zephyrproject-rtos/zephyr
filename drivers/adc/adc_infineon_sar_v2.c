@@ -9,6 +9,7 @@
 #include <errno.h>
 #include <zephyr/device.h>
 #include <zephyr/drivers/adc.h>
+#include <zephyr/sys/sys_io.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/drivers/clock_control/clock_control_ifx.h>
@@ -19,16 +20,38 @@ LOG_MODULE_REGISTER(sar_infineon_cat1, CONFIG_ADC_LOG_LEVEL);
 #define ADC_CONTEXT_USES_KERNEL_TIMER
 #include "adc_context.h"
 
-#include <cy_sar2.h>
+#define IFX_SAR_RESOLUTION      12
+#define IFX_SAR_MIN_FREQ_HZ     2000000
+#define IFX_SAR_MAX_FREQ_HZ     26670000
+#define IFX_SAR_MAX_SAMP_CLK    4095
+#define IFX_SAR_MIN_SETTLING_NS 824
 
-#define IFX_SAR_RESOLUTION	12
-#define IFX_SAR_MIN_FREQ_HZ	2000000
-#define IFX_SAR_MAX_FREQ_HZ	26670000
-#define IFX_SAR_MAX_SAMP_CLK	4095
-#define IFX_SAR_MIN_SETTLING_NS	824
+#define IFX_SAR_CTL             0x000U
+#define IFX_SAR_PRECOND_CTL     0x010U
+#define IFX_SAR_CH(ch)          (0x800U + ((ch) * 0x40U))
+
+#define IFX_SAR_CH_TR_CTL       0x00U
+#define IFX_SAR_CH_SAMPLE_CTL   0x04U
+#define IFX_SAR_CH_POST_CTL     0x08U
+#define IFX_SAR_CH_RANGE_CTL    0x0CU
+#define IFX_SAR_CH_INTR         0x10U
+#define IFX_SAR_CH_INTR_MASK    0x18U
+#define IFX_SAR_CH_RESULT       0x24U
+#define IFX_SAR_CH_ENABLE       0x38U
+#define IFX_SAR_CH_TR_CMD       0x3CU
+
+#define IFX_SAR_CTL_INIT        (BIT(31) | BIT(30) | BIT(29) | BIT(10) | BIT(9))
+#define IFX_SAR_TR_CTL_DEFAULT  (3U << 8)
+#define IFX_SAR_TR_CTL_GRP_END  (IFX_SAR_TR_CTL_DEFAULT | BIT(11))
+#define IFX_SAR_PIN_ADDR_MSK    0x3FU
+#define IFX_SAR_SAMPLE_TIME_POS 16U
+#define IFX_SAR_RANGE_DEFAULT   (0xFFFU << 16)
+#define IFX_SAR_INTR_GRP_DONE   BIT(0)
+#define IFX_SAR_INTR_ALL        0x707U
+#define IFX_SAR_RESULT_VALID    BIT(31)
 
 struct ifx_cat1_sar_config {
-	PASS_SAR_Type *base;
+	mm_reg_t base;
 	const struct device *clk_dev;
 	struct ifx_clk_peri clk_info;
 	uint32_t frequency;
@@ -48,38 +71,41 @@ static void ifx_cat1_sar_isr(const struct device *dev)
 {
 	const struct ifx_cat1_sar_config *config = dev->config;
 	struct ifx_cat1_sar_data *data = dev->data;
+	mm_reg_t base = config->base;
 	uint32_t channels = data->ctx.sequence.channels;
-	uint32_t last_ch;
+	uint16_t *buffer = data->buffer;
+	mm_reg_t last;
 	uint32_t ch;
-	uint32_t status;
+	uint32_t result;
 	bool valid = true;
 
 	if (channels == 0U) {
 		return;
 	}
 
-	last_ch = find_msb_set(channels) - 1;
+	last = base + IFX_SAR_CH(find_msb_set(channels) - 1);
 
-	if ((Cy_SAR2_Channel_GetInterruptStatus(config->base, last_ch) &
-	     CY_SAR2_INT_GRP_DONE) == 0U) {
+	if ((sys_read32(last + IFX_SAR_CH_INTR) & IFX_SAR_INTR_GRP_DONE) == 0U) {
 		return;
 	}
 
 	while (channels != 0U) {
-		status = 0U;
-
 		ch = find_lsb_set(channels) - 1;
-		*data->buffer++ = Cy_SAR2_Channel_GetResult(config->base, ch, &status);
-		if ((status & CY_SAR2_STATUS_VALID) == 0U) {
+		result = sys_read32(base + IFX_SAR_CH(ch) + IFX_SAR_CH_RESULT);
+		*buffer++ = (uint16_t)result;
+		if ((result & IFX_SAR_RESULT_VALID) == 0U) {
 			LOG_WRN("Channel %u conversion result not valid", ch);
 			valid = false;
 		}
 		channels &= ~BIT(ch);
 	}
 
-	Cy_SAR2_Channel_ClearInterrupt(config->base, last_ch, CY_SAR2_INT_GRP_DONE);
+	data->buffer = buffer;
 
-	config->base->CH[last_ch].TR_CTL &= ~PASS_SAR_CH_TR_CTL_GROUP_END_Msk;
+	sys_write32(IFX_SAR_INTR_GRP_DONE, last + IFX_SAR_CH_INTR);
+	(void)sys_read32(last + IFX_SAR_CH_INTR);
+
+	sys_write32(IFX_SAR_TR_CTL_DEFAULT, last + IFX_SAR_CH_TR_CTL);
 
 	if (!valid) {
 		adc_context_complete(&data->ctx, -EIO);
@@ -100,10 +126,11 @@ static void adc_context_update_buffer_pointer(struct adc_context *ctx, bool repe
 static void adc_context_start_sampling(struct adc_context *ctx)
 {
 	struct ifx_cat1_sar_data *data = CONTAINER_OF(ctx, struct ifx_cat1_sar_data, ctx);
-	const struct device *dev = data->dev;
-	const struct ifx_cat1_sar_config *config = dev->config;
+	const struct ifx_cat1_sar_config *config = data->dev->config;
+	mm_reg_t base = config->base;
 	uint32_t last_ch;
 	uint32_t first_ch;
+	mm_reg_t ch;
 
 	__ASSERT_NO_MSG(ctx->sequence.channels != 0U);
 
@@ -112,12 +139,12 @@ static void adc_context_start_sampling(struct adc_context *ctx)
 
 	data->repeat_buffer = data->buffer;
 
-	config->base->CH[last_ch].TR_CTL |= PASS_SAR_CH_TR_CTL_GROUP_END_Msk;
+	ch = base + IFX_SAR_CH(last_ch);
+	sys_write32(IFX_SAR_TR_CTL_GRP_END, ch + IFX_SAR_CH_TR_CTL);
+	sys_write32(IFX_SAR_INTR_GRP_DONE, ch + IFX_SAR_CH_INTR);
+	sys_write32(IFX_SAR_INTR_GRP_DONE, ch + IFX_SAR_CH_INTR_MASK);
 
-	Cy_SAR2_Channel_ClearInterrupt(config->base, last_ch, CY_SAR2_INT_GRP_DONE);
-	Cy_SAR2_Channel_SetInterruptMask(config->base, last_ch, CY_SAR2_INT_GRP_DONE);
-
-	Cy_SAR2_Channel_SoftwareTrigger(config->base, first_ch);
+	sys_write32(1U, base + IFX_SAR_CH(first_ch) + IFX_SAR_CH_TR_CMD);
 }
 
 static int ifx_cat1_sar_sample_time(const struct device *dev,
@@ -174,11 +201,10 @@ static int ifx_cat1_sar_channel_setup(const struct device *dev,
 {
 	const struct ifx_cat1_sar_config *config = dev->config;
 	struct ifx_cat1_sar_data *data = dev->data;
-	cy_stc_sar2_channel_config_t cy_ch_cfg = {0};
-	cy_en_sar2_status_t status;
 	uint16_t sample_time = 0;
 	uint8_t channel_id = channel_cfg->channel_id;
-	int ret = 0;
+	mm_reg_t ch;
+	int ret;
 
 	if (channel_id >= config->num_channels) {
 		return -EINVAL;
@@ -201,26 +227,26 @@ static int ifx_cat1_sar_channel_setup(const struct device *dev,
 		return ret;
 	}
 
-	cy_ch_cfg.channelHwEnable = true;
-	cy_ch_cfg.preenptionType = CY_SAR2_PREEMPTION_FINISH_RESUME;
-	cy_ch_cfg.pinAddress = channel_cfg->input_positive;
-	cy_ch_cfg.portAddress = CY_SAR2_PORT_ADDRESS_SARMUX0;
-	cy_ch_cfg.sampleTime = sample_time;
-	cy_ch_cfg.averageCount = 1U;
-	cy_ch_cfg.rangeDetectionMode = CY_SAR2_RANGE_DETECTION_MODE_BELOW_LO;
-	cy_ch_cfg.rangeDetectionLoThreshold = 0U;
-	cy_ch_cfg.rangeDetectionHiThreshold = 0xFFFU;
+	ch = config->base + IFX_SAR_CH(channel_id);
 
 	adc_context_lock(&data->ctx, false, NULL);
-	status = Cy_SAR2_Channel_Init(config->base, channel_id, &cy_ch_cfg);
-	if (status != CY_SAR2_SUCCESS) {
-		ret = -EIO;
-	} else {
-		data->configured_channels |= BIT(channel_id);
-	}
+
+	sys_write32(0U, ch + IFX_SAR_CH_ENABLE);
+	sys_write32(0U, ch + IFX_SAR_CH_INTR_MASK);
+	sys_write32(IFX_SAR_INTR_ALL, ch + IFX_SAR_CH_INTR);
+	sys_write32(IFX_SAR_TR_CTL_DEFAULT, ch + IFX_SAR_CH_TR_CTL);
+	sys_write32((channel_cfg->input_positive & IFX_SAR_PIN_ADDR_MSK) |
+			    ((uint32_t)sample_time << IFX_SAR_SAMPLE_TIME_POS),
+		    ch + IFX_SAR_CH_SAMPLE_CTL);
+	sys_write32(0U, ch + IFX_SAR_CH_POST_CTL);
+	sys_write32(IFX_SAR_RANGE_DEFAULT, ch + IFX_SAR_CH_RANGE_CTL);
+	sys_write32(1U, ch + IFX_SAR_CH_ENABLE);
+
+	data->configured_channels |= BIT(channel_id);
+
 	adc_context_release(&data->ctx, 0);
 
-	return ret;
+	return 0;
 }
 
 static int ifx_cat1_sar_validate_sequence(const struct device *dev,
@@ -314,19 +340,9 @@ static int ifx_cat1_sar_init(const struct device *dev)
 {
 	const struct ifx_cat1_sar_config *config = dev->config;
 	struct ifx_cat1_sar_data *data = dev->data;
+	mm_reg_t base = config->base;
 	uint32_t freq;
 	int ret;
-	const cy_stc_sar2_config_t sar_cfg = {
-		.preconditionTime = 0U,
-		.powerupTime = 0U,
-		.enableIdlePowerDown = false,
-		.msbStretchMode = CY_SAR2_MSB_STRETCH_MODE_2CYCLE,
-		.enableHalfLsbConv = true,
-		.sarMuxEnable = true,
-		.adcEnable = true,
-		.sarIpEnable = true,
-		.channelConfig = {NULL}
-	};
 
 	data->dev = dev;
 
@@ -354,9 +370,8 @@ static int ifx_cat1_sar_init(const struct device *dev)
 		return -EINVAL;
 	}
 
-	if (Cy_SAR2_Init(config->base, &sar_cfg) != CY_SAR2_SUCCESS) {
-		return -EIO;
-	}
+	sys_write32(0U, base + IFX_SAR_PRECOND_CTL);
+	sys_write32(IFX_SAR_CTL_INIT, base + IFX_SAR_CTL);
 
 	config->irq_configure();
 
@@ -391,7 +406,7 @@ static DEVICE_API(adc, ifx_cat1_driver_api) = {
 											\
 	static const struct ifx_cat1_sar_config						\
 		ifx_cat1_sar_cfg_##n = {						\
-		.base = (PASS_SAR_Type *)DT_INST_REG_ADDR(n),				\
+		.base = DT_INST_REG_ADDR(n),						\
 		.irq_configure = ifx_cat1_adc_irq_configure##n,				\
 		.frequency = DT_INST_PROP_OR(n, clock_frequency, IFX_SAR_MAX_FREQ_HZ),	\
 		.num_channels = DT_INST_PROP(n, total_channels),			\
