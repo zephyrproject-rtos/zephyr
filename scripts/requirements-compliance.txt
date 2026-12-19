@@ -3,6 +3,7 @@
 # used by ci/check_compliance
 # zephyr-keep-sorted-start
 clang-format>=15.0.0
+docutils
 gitlint-core
 jsonschema
 junitparser>=4.0.1

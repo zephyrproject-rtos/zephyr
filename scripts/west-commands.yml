@@ -67,6 +67,11 @@ west-commands:
       - name: spdx
         class: ZephyrSpdx
         help: create SPDX bill of materials
+  - file: scripts/west_commands/release.py
+    commands:
+      - name: release
+        class: Release
+        help: manage the release documentation
   - file: scripts/west_commands/blobs.py
     commands:
       - name: blobs
