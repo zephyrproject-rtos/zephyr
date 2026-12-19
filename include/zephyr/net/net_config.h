@@ -211,9 +211,9 @@ struct net_config_ssh_key {
 					      _key_type,		\
 					      _key_bits)		\
 	static struct net_config_ssh_key name = {			\
+		.key_name = _key_name,					\
 		.key_buf = _key_buf_name,				\
 		.key_buf_len = _key_buf_len,				\
-		.key_name = _key_name,					\
 		.key_id = _key_id,					\
 		.key_type = _key_type,					\
 		.key_bits = _key_bits,					\
@@ -241,9 +241,9 @@ struct net_config_ssh_key {
 					     _key_name,			\
 					     _key_id)			\
 	static struct net_config_ssh_key name = {			\
+		.key_name = _key_name,					\
 		.key_buf = _key_buf_name,				\
 		.key_buf_len = _key_buf_len,				\
-		.key_name = _key_name,					\
 		.key_id = _key_id,					\
 		.key_bits = 0,						\
 		.is_private = false,					\
