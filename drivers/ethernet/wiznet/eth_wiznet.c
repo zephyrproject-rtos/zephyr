@@ -28,25 +28,35 @@ int wiznet_command(const struct device *dev, uint8_t cmd)
 {
 	const struct wiznet_config *cfg = dev->config;
 	k_timepoint_t end = sys_timepoint_calc(K_MSEC(WIZNET_CMD_TIMEOUT_MS));
+	struct wiznet_runtime *ctx = dev->data;
 	uint8_t reg;
 	int ret;
+
+	/* The RX thread (RECV) and the senders (SEND) issue commands
+	 * concurrently: a command must not be written before the previous one
+	 * is accepted (Sn_CR back to 0).
+	 */
+	k_mutex_lock(&ctx->cmd_lock, K_FOREVER);
 
 	wiznet_write(dev, cfg->regs->s0_cr, &cmd, 1);
 	while (true) {
 		ret = wiznet_read(dev, cfg->regs->s0_cr, &reg, 1);
 		if (ret < 0) {
-			return ret;
+			break;
 		}
 		if (reg == 0U) {
 			break;
 		}
 		if (sys_timepoint_expired(end)) {
-			return -EIO;
+			ret = -EIO;
+			break;
 		}
 		k_busy_wait(WIZNET_CMD_POLL_DELAY_US);
 	}
 
-	return 0;
+	k_mutex_unlock(&ctx->cmd_lock);
+
+	return ret;
 }
 
 int wiznet_readbuf(const struct device *dev, uint16_t offset, uint8_t *buf, size_t len)

@@ -85,6 +85,7 @@ struct wiznet_runtime {
 	struct gpio_callback gpio_cb;
 	struct k_sem tx_sem;
 	struct k_sem int_sem;
+	struct k_mutex cmd_lock;
 	struct phy_link_state state;
 	uint8_t buf[NET_ETH_MAX_FRAME_SIZE];
 };
@@ -131,6 +132,7 @@ extern const struct ethernet_driver_api wiznet_api;
 	static struct wiznet_runtime wiznet_runtime_##node = {                                     \
 		.tx_sem = Z_SEM_INITIALIZER(wiznet_runtime_##node.tx_sem, 1, UINT_MAX),            \
 		.int_sem = Z_SEM_INITIALIZER(wiznet_runtime_##node.int_sem, 0, UINT_MAX),          \
+		.cmd_lock = Z_MUTEX_INITIALIZER(wiznet_runtime_##node.cmd_lock),                   \
 	};                                                                                         \
 	static const struct wiznet_config wiznet_config_##node = {                                 \
 		.spi = SPI_DT_SPEC_GET(node, SPI_WORD_SET(8)),                                     \
