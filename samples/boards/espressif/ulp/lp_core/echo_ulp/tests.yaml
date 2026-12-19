@@ -6,8 +6,20 @@ tests:
     platform_allow:
       - esp32c6_devkitc/esp32c6/hpcore
       - esp32c5_devkitc/esp32c5/hpcore
-      - esp32p4x_function_ev_board/esp32p4/hpcore
       - esp32s31_function_coreboard/esp32s31/hpcore
     tags:
       - samples
     sysbuild: true
+
+  # P4 MCUboot exceeds the default boot partition with the usual
+  # logging defaults; trim printk/log so the image fits.
+  sample.boards.esp32.ulp.lp_core.echo_ulp.p4:
+    build_only: true
+    platform_allow:
+      - esp32p4x_function_ev_board/esp32p4/hpcore
+    tags:
+      - samples
+    sysbuild: true
+    extra_args:
+      - mcuboot_CONFIG_LOG=n
+      - mcuboot_CONFIG_PRINTK=n
