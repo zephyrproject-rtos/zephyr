@@ -422,7 +422,50 @@ static void test_prepare_tls_connection(net_sa_family_t family)
 	test_work_wait(&test_data.work);
 }
 
-static void test_prepare_dtls_connection(net_sa_family_t family)
+/* A socket family that hands out the next native UDP socket with recvmsg()
+ * removed from its vtable, as offloaded sockets without recvmsg() support do.
+ * It is placed ahead of both the TLS layer and the native sockets, and only
+ * accepts a socket while wrap_next_udp_socket is set.
+ */
+static bool wrap_next_udp_socket;
+static int wrapped_udp_sockets;
+static struct socket_op_vtable no_recvmsg_vtable;
+
+static bool no_recvmsg_is_supported(int family, int type, int proto)
+{
+	return wrap_next_udp_socket && type == NET_SOCK_DGRAM && proto == NET_IPPROTO_UDP;
+}
+
+static int no_recvmsg_socket(int family, int type, int proto)
+{
+	const struct fd_op_vtable *vtable;
+	struct k_mutex *lock;
+	void *obj;
+	int fd;
+
+	wrap_next_udp_socket = false;
+
+	fd = zsock_socket(family, type, proto);
+	if (fd < 0) {
+		return fd;
+	}
+
+	obj = zvfs_get_fd_obj_and_vtable(fd, &vtable, &lock);
+	zassert_not_null(obj, "No object for the native socket");
+
+	no_recvmsg_vtable = *(const struct socket_op_vtable *)vtable;
+	no_recvmsg_vtable.recvmsg = NULL;
+	zvfs_finalize_typed_fd(fd, obj, &no_recvmsg_vtable.fd_vtable, ZVFS_MODE_IFSOCK);
+
+	wrapped_udp_sockets++;
+
+	return fd;
+}
+
+NET_SOCKET_REGISTER(no_recvmsg_udp, 40, NET_AF_UNSPEC, no_recvmsg_is_supported,
+		    no_recvmsg_socket);
+
+static void prepare_dtls_connection(net_sa_family_t family, bool server_without_recvmsg)
 {
 	struct net_sockaddr c_saddr;
 	struct net_sockaddr s_saddr;
@@ -440,6 +483,7 @@ static void test_prepare_dtls_connection(net_sa_family_t family)
 		prepare_sock_dtls_v6(MY_IPV6_ADDR, ANY_PORT, &c_sock,
 				     (struct net_sockaddr_in6 *)&c_saddr,
 				     NET_IPPROTO_DTLS_1_2);
+		wrap_next_udp_socket = server_without_recvmsg;
 		prepare_sock_dtls_v6(MY_IPV6_ADDR, ANY_PORT, &s_sock,
 				     (struct net_sockaddr_in6 *)&s_saddr,
 				     NET_IPPROTO_DTLS_1_2);
@@ -447,6 +491,7 @@ static void test_prepare_dtls_connection(net_sa_family_t family)
 		prepare_sock_dtls_v4(MY_IPV4_ADDR, ANY_PORT, &c_sock,
 				     (struct net_sockaddr_in *)&c_saddr,
 				     NET_IPPROTO_DTLS_1_2);
+		wrap_next_udp_socket = server_without_recvmsg;
 		prepare_sock_dtls_v4(MY_IPV4_ADDR, ANY_PORT, &s_sock,
 				     (struct net_sockaddr_in *)&s_saddr,
 				     NET_IPPROTO_DTLS_1_2);
@@ -480,6 +525,11 @@ static void test_prepare_dtls_connection(net_sa_family_t family)
 	zassert_equal(ret, sizeof(rx_buf), "zsock_recv() failed");
 
 	test_work_wait(&test_data.work);
+}
+
+static void test_prepare_dtls_connection(net_sa_family_t family)
+{
+	prepare_dtls_connection(family, false);
 }
 
 ZTEST(net_socket_tls, test_v4_msg_waitall)
@@ -3176,6 +3226,72 @@ ZTEST(net_socket_tls, test_poll_dtls_pollin)
 
 	/* Small delay for the final alert exchange */
 	k_msleep(10);
+}
+
+/* A DTLS server whose underlying socket has no recvmsg() must still complete
+ * the handshake and exchange data, reading the datagrams with recvfrom().
+ */
+static void test_dtls_server_without_recvmsg(net_sa_family_t family)
+{
+	uint8_t rx_buf[sizeof(TEST_STR_SMALL) - 1];
+	struct send_data test_data = {
+		.data = TEST_STR_SMALL,
+		.datalen = sizeof(TEST_STR_SMALL) - 1
+	};
+	struct zsock_pollfd fds[1];
+	int ret;
+
+	wrapped_udp_sockets = 0;
+
+	prepare_dtls_connection(family, true);
+
+	zassert_equal(wrapped_udp_sockets, 1, "Server socket was not created without recvmsg()");
+
+	test_data.sock = c_sock;
+	test_data.peer_sock = &s_sock;
+	k_work_init_delayable(&test_data.tx_work, send_work_handler);
+	test_work_reschedule(&test_data.tx_work, K_NO_WAIT);
+
+	fds[0].fd = s_sock;
+	fds[0].events = ZSOCK_POLLIN;
+
+	ret = zsock_poll(fds, 1, 100);
+	zassert_equal(ret, 1, "poll() should've report event");
+	zexpect_equal(fds[0].revents, ZSOCK_POLLIN, "No POLLIN event");
+
+	ret = zsock_recv(s_sock, rx_buf, sizeof(rx_buf), ZSOCK_MSG_DONTWAIT);
+	zassert_equal(ret, sizeof(TEST_STR_SMALL) - 1, "zsock_recv() failed");
+	zexpect_mem_equal(rx_buf, TEST_STR_SMALL, ret, "Invalid data received");
+
+	test_work_wait(&test_data.tx_work);
+
+	/* The reply goes out with sendto(), as no local address is known. */
+	ret = zsock_send(s_sock, TEST_STR_SMALL, sizeof(TEST_STR_SMALL) - 1, 0);
+	zassert_equal(ret, sizeof(TEST_STR_SMALL) - 1, "zsock_send() failed");
+
+	fds[0].fd = c_sock;
+
+	ret = zsock_poll(fds, 1, 100);
+	zassert_equal(ret, 1, "poll() should've report event");
+
+	ret = zsock_recv(c_sock, rx_buf, sizeof(rx_buf), ZSOCK_MSG_DONTWAIT);
+	zassert_equal(ret, sizeof(TEST_STR_SMALL) - 1, "zsock_recv() failed");
+	zexpect_mem_equal(rx_buf, TEST_STR_SMALL, ret, "Invalid data received");
+
+	test_sockets_close();
+
+	/* Small delay for the final alert exchange */
+	k_msleep(10);
+}
+
+ZTEST(net_socket_tls, test_v4_dtls_server_without_recvmsg)
+{
+	test_dtls_server_without_recvmsg(NET_AF_INET);
+}
+
+ZTEST(net_socket_tls, test_v6_dtls_server_without_recvmsg)
+{
+	test_dtls_server_without_recvmsg(NET_AF_INET6);
 }
 
 static uint8_t coalesce_buf[512];
