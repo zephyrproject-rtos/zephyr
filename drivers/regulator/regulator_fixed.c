@@ -117,6 +117,20 @@ static int regulator_fixed_init(const struct device *dev)
 	return regulator_common_init(dev, should_enable);
 }
 
+/*
+ * A pre-kernel consumer can take a reference to a supply left on by
+ * firmware. Keep supplies that need another device or a delay at POST_KERNEL,
+ * even when a different supply on the same board is needed early.
+ */
+#define REGULATOR_FIXED_INIT_LEVEL(inst) \
+	COND_CASE_1(DT_INST_NODE_HAS_PROP(inst, enable_gpios), (POST_KERNEL), \
+		    DT_INST_NODE_HAS_PROP(inst, vin_supply), (POST_KERNEL), \
+		    UTIL_BOOL(DT_INST_PROP_OR(inst, startup_delay_us, 0)), (POST_KERNEL), \
+		    UTIL_BOOL(DT_INST_PROP_OR(inst, off_on_delay_us, 0)), (POST_KERNEL), \
+		    UTIL_AND(IS_ENABLED(CONFIG_REGULATOR_FIXED_EARLY_BOOT_SUPPLIES), \
+			     DT_INST_PROP(inst, regulator_boot_on)), (PRE_KERNEL_1), \
+		    (POST_KERNEL))
+
 #define REGULATOR_FIXED_DEFINE(inst)                                              \
 	BUILD_ASSERT(DT_INST_PROP_OR(inst, regulator_min_microvolt, 0) ==         \
 		     DT_INST_PROP_OR(inst, regulator_max_microvolt, 0),           \
@@ -129,7 +143,7 @@ static int regulator_fixed_init(const struct device *dev)
 	};                                                                        \
                                                                                   \
 	DEVICE_DT_INST_DEFINE(inst, regulator_fixed_init, NULL, &data##inst,      \
-			      &config##inst, POST_KERNEL,                         \
+			      &config##inst, REGULATOR_FIXED_INIT_LEVEL(inst),     \
 			      CONFIG_REGULATOR_FIXED_INIT_PRIORITY,               \
 			      &regulator_fixed_api);
 
