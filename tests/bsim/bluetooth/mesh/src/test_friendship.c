@@ -27,6 +27,8 @@ LOG_MODULE_REGISTER(LOG_MODULE_NAME);
 #define WAIT_TIME 70 /*seconds*/
 #define LPN_ADDR_START 0x0003
 #define POLL_TIMEOUT_MS (100 * CONFIG_BT_MESH_LPN_POLL_TIMEOUT)
+#define OFFER_COUNT (CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT / 2)
+#define OFFER_ADDR_START 0x0100
 
 extern enum bst_result_t bst_result;
 
@@ -1305,6 +1307,174 @@ static void test_lpn_clear_proc(void)
 	PASS();
 }
 
+/* Delivers a valid Friend Offer from frnd_addr to the LPN. */
+static int lpn_inject_offer(uint16_t frnd_addr)
+{
+	struct bt_mesh_ctl_friend_offer offer = {
+		.recv_win = 255,
+		.queue_size = 16,
+		.sub_list_size = 3,
+		.rssi = -34,
+		.frnd_counter = sys_cpu_to_be16(0x1234)
+	};
+	struct bt_mesh_net_rx rx = { .ctx.addr = frnd_addr };
+
+	NET_BUF_SIMPLE_DEFINE(buf, sizeof(offer));
+
+	net_buf_simple_add_mem(&buf, &offer, sizeof(offer));
+
+	return bt_mesh_lpn_friend_offer(&rx, &buf);
+}
+
+/* Waits up to timeout_ms for the LPN to enter the given state. */
+static bool lpn_wait_for_state(int state, int64_t timeout_ms)
+{
+	int64_t deadline = k_uptime_get() + timeout_ms;
+
+	while (bt_mesh.lpn.state != state) {
+		if (k_uptime_get() >= deadline) {
+			return false;
+		}
+
+		k_sleep(K_USEC(100));
+	}
+
+	return true;
+}
+
+static bool lpn_wait_for_frnd(int frnd, int64_t timeout_ms)
+{
+	int64_t deadline = k_uptime_get() + timeout_ms;
+
+	while (bt_mesh.lpn.frnd != frnd) {
+		if (k_uptime_get() >= deadline) {
+			return false;
+		}
+
+		k_sleep(K_USEC(100));
+	}
+
+	return true;
+}
+
+/** As an LPN, verify that a second Friend Offer is ignored.
+ *
+ *  After accepting a Friend Offer the LPN queues a Friend Poll and stays in WAIT_OFFER
+ *  until the poll has been transmitted. The friend node's offer is accepted as usual,
+ *  and a second offer from another address is injected inside that window. It must not
+ *  replace the friend.
+ */
+static void test_lpn_second_offer(void)
+{
+	uint16_t first_friend;
+
+	bt_mesh_test_setup();
+	bt_mesh_test_friendship_init(CONFIG_BT_MESH_FRIEND_LPN_COUNT);
+
+	bt_mesh_lpn_set(true);
+
+	/* The friend node's offer is accepted once lpn.frnd is set. */
+	if (!lpn_wait_for_state(BT_MESH_LPN_WAIT_OFFER, 2000)) {
+		FAIL("LPN did not start waiting for an offer");
+		return;
+	}
+
+	if (!lpn_wait_for_frnd(friend_cfg.addr, 2000)) {
+		FAIL("LPN did not accept offer from friend");
+		return;
+	}
+
+	/* The Friend Poll is queued but not transmitted yet. */
+	ASSERT_EQUAL(BT_MESH_LPN_WAIT_OFFER, bt_mesh.lpn.state);
+
+	first_friend = bt_mesh.lpn.frnd;
+	ASSERT_EQUAL(friend_cfg.addr, first_friend);
+
+	ASSERT_EQUAL(0, lpn_inject_offer(other_cfg.addr));
+
+	/* The second offer must not replace the friend. */
+	ASSERT_EQUAL(first_friend, bt_mesh.lpn.frnd);
+
+	/* The friendship is established with the first friend. */
+	ASSERT_OK_MSG(bt_mesh_test_friendship_evt_wait(BT_MESH_TEST_LPN_ESTABLISHED,
+						       K_SECONDS(5)),
+		      "LPN not established");
+	ASSERT_EQUAL(first_friend, bt_mesh.lpn.frnd);
+
+	PASS();
+}
+
+static void test_lpn_offer_cycles(void)
+{
+	bt_mesh_test_setup();
+	bt_mesh_test_friendship_init(CONFIG_BT_MESH_FRIEND_LPN_COUNT);
+
+	for (int i = 0; i < OFFER_COUNT; i++) {
+		bt_mesh_lpn_set(true);
+
+		ASSERT_TRUE_MSG(lpn_wait_for_state(BT_MESH_LPN_WAIT_OFFER, 2000),
+				"Cycle %d: no Friend request", i);
+
+		ASSERT_OK_MSG(lpn_inject_offer(friend_cfg.addr),
+				"Cycle %d: offer failed", i);
+		ASSERT_OK(lpn_inject_offer(other_cfg.addr));
+		ASSERT_EQUAL(BT_MESH_LPN_WAIT_OFFER, bt_mesh.lpn.state);
+		ASSERT_EQUAL(friend_cfg.addr, bt_mesh.lpn.frnd);
+
+		bt_mesh_lpn_set(false);
+
+		ASSERT_EQUAL(BT_MESH_LPN_DISABLED, bt_mesh.lpn.state);
+
+		k_sleep(K_MSEC(200));
+	}
+	PASS();
+}
+
+static void test_lpn_poll_fail(void)
+{
+	static struct bt_mesh_adv *advs[CONFIG_BT_MESH_ADV_BUF_COUNT];
+	size_t count = 0;
+
+	bt_mesh_test_setup();
+	bt_mesh_test_friendship_init(CONFIG_BT_MESH_FRIEND_LPN_COUNT);
+	bt_mesh_lpn_set(true);
+	ASSERT_OK_MSG(bt_mesh_test_friendship_evt_wait(BT_MESH_TEST_LPN_ESTABLISHED,
+						       K_SECONDS(5)), "LPN not established");
+
+	/* Only Friend Polls sent while the buffers are held count. */
+	bt_mesh_test_friendship_evt_clear(BT_MESH_TEST_LPN_POLLED);
+
+	/* Take all local advertising buffers so that the next Friend Poll cannot be sent. */
+	while (count < ARRAY_SIZE(advs)) {
+		advs[count] = bt_mesh_adv_create(BT_MESH_ADV_DATA, BT_MESH_ADV_TAG_LOCAL,
+						 BT_MESH_TRANSMIT(0, 20), K_NO_WAIT);
+		if (advs[count] == NULL) {
+			break;
+		}
+		count++;
+	}
+
+	/* Hold them past the LPN's next poll. */
+	k_sleep(K_MSEC(POLL_TIMEOUT_MS));
+
+	/* Without this the test would not exercise a failing Friend Poll. */
+	ASSERT_FALSE_MSG(bt_mesh_test_friendship_state_check(BT_MESH_TEST_LPN_POLLED),
+			 "The LPN sent a Friend Poll while all local advertising buffers "
+			 "were held, so the poll did not fail\n");
+
+	for (size_t i = 0; i < count; i++) {
+		bt_mesh_adv_unref(advs[i]);
+	}
+
+	ASSERT_OK_MSG(bt_mesh_test_friendship_evt_wait(BT_MESH_TEST_LPN_TERMINATED,
+						       K_SECONDS(5)), "LPN stuck");
+	ASSERT_OK_MSG(bt_mesh_test_friendship_evt_wait(BT_MESH_TEST_LPN_ESTABLISHED,
+						       K_SECONDS(15)), "LPN did not re-establish");
+
+	PASS();
+}
+
+
 #define TEST_CASE(role, name, description)                  \
 	{                                                   \
 		.test_id = "friendship_" #role "_" #name,   \
@@ -1338,6 +1508,9 @@ static const struct bst_test_instance test_connect[] = {
 	TEST_CASE(lpn,    va_collision,     "LPN: receive on virtual addrs with collision"),
 	TEST_CASE(lpn,    clear_cfm,        "LPN: verify Friend Clear Confirm reception"),
 	TEST_CASE(lpn,    clear_proc,       "LPN: trigger Friend Clear Procedure"),
+	TEST_CASE(lpn,    second_offer,     "LPN: ignore second offer"),
+	TEST_CASE(lpn,    offer_cycles,     "LPN: offer cycles cred leak + injected offers"),
+	TEST_CASE(lpn,    poll_fail,	"LPN: poll fails to queue when adv buffer is full"),
 
 	TEST_CASE(other,  msg,              "Other mesh device: message exchange"),
 	TEST_CASE(other,  group,            "Other mesh device: send to group addrs"),
