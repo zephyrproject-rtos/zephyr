@@ -350,6 +350,52 @@ ZTEST(llext, test_reject_malformed_elf)
 	}
 }
 
+ZTEST(llext, test_reject_bad_symbol_names)
+{
+	static uint8_t elf[sizeof(hello_world_ext)] __aligned(8);
+	const elf_ehdr_t *ehdr = (const elf_ehdr_t *)elf;
+	struct llext_buf_loader buf_loader = LLEXT_BUF_LOADER(elf, sizeof(elf));
+	const elf_shdr_t *shdr;
+	const elf_shdr_t *symtab = NULL;
+	const elf_shdr_t *strtab;
+	elf_word symtab_type;
+	elf_sym_t *syms;
+	struct llext *ext = NULL;
+	size_t i;
+	int res;
+
+	memcpy(elf, hello_world_ext, sizeof(elf));
+	symtab_type = ehdr->e_type == ET_DYN ? SHT_DYNSYM : SHT_SYMTAB;
+	shdr = (const elf_shdr_t *)(elf + ehdr->e_shoff);
+	for (i = 0; i < ehdr->e_shnum; i++) {
+		if (shdr[i].sh_type == symtab_type) {
+			symtab = &shdr[i];
+		}
+	}
+	zassert_not_null(symtab, "no symbol table");
+	strtab = &shdr[symtab->sh_link];
+
+	/* Undefined symbol whose name index is past the string table */
+	syms = (elf_sym_t *)(elf + symtab->sh_offset);
+	for (i = 1; i < symtab->sh_size / sizeof(elf_sym_t); i++) {
+		if (syms[i].st_shndx == SHN_UNDEF && syms[i].st_name != 0U) {
+			break;
+		}
+	}
+	zassert_true(i < symtab->sh_size / sizeof(elf_sym_t), "no undefined symbol");
+	syms[i].st_name = strtab->sh_size;
+	res = llext_load(&buf_loader.loader, "bad-sym-name", &ext, NULL);
+	zassert_equal(res, -ENOEXEC, "bad symbol name index should fail, got %d", res);
+	zassert_is_null(ext, "rejected image must not stay loaded");
+
+	/* String table without a terminating NUL */
+	memcpy(elf, hello_world_ext, sizeof(elf));
+	elf[strtab->sh_offset + strtab->sh_size - 1U] = 'x';
+	res = llext_load(&buf_loader.loader, "bad-strtab", &ext, NULL);
+	zassert_equal(res, -ENOEXEC, "unterminated string table should fail, got %d", res);
+	zassert_is_null(ext, "rejected image must not stay loaded");
+}
+
 /* When compiled with CCAC, init_fini's sections are unfixably out of order */
 #if !defined(CONFIG_LLEXT_TYPE_ELF_SHAREDLIB) && !defined(__CCAC__)
 static LLEXT_CONST uint8_t init_fini_ext[] LLEXT_SECT ELF_ALIGN = {
