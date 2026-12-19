@@ -1,0 +1,26 @@
+/* SPDX-FileCopyrightText: Copyright 2026 NXP */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+#include "../app.overlay"
+
+/* Exercise the domain hierarchy without driving pins on the EVK. */
+/ {
+	test_gpio: gpio-emul {
+		compatible = "zephyr,gpio-emul";
+		gpio-controller;
+		#gpio-cells = <2>;
+		ngpios = <3>;
+	};
+};
+
+&test_reg_0 {
+	enable-gpios = <&test_gpio 0 GPIO_ACTIVE_HIGH>;
+};
+
+&test_reg_1 {
+	enable-gpios = <&test_gpio 1 GPIO_ACTIVE_HIGH>;
+};
+
+&test_reg_chained {
+	enable-gpios = <&test_gpio 2 GPIO_ACTIVE_HIGH>;
+};

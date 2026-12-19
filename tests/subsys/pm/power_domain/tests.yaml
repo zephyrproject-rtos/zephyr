@@ -1,12 +1,14 @@
 tests:
   pm.power_domain:
     platform_allow:
+      - mimxrt2660_evk/mimxrt2663/cm85
       - native_sim
     integration_platforms:
       - native_sim
     tags: pm
   pm.power_domain.isr_safe:
     platform_allow:
+      - mimxrt2660_evk/mimxrt2663/cm85
       - native_sim
     integration_platforms:
       - native_sim
