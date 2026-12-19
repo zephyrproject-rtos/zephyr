@@ -187,17 +187,21 @@ static int i3g4250d_init(const struct device *dev)
 		return -EIO;
 	}
 
-	/* Configure filtering chain -  Gyroscope - High Pass */
-	ret = i3g4250d_filter_path_set(ctx, I3G4250D_LPF1_HP_ON_OUT);
+	/* The output path is written in both cases because a warm reset keeps CTRL_REG5 */
+	ret = i3g4250d_filter_path_set(ctx, (cfg->hp_filter_path) ? I3G4250D_LPF1_HP_ON_OUT
+								  : I3G4250D_ONLY_LPF1_ON_OUT);
 	if (ret != 0) {
 		LOG_ERR("Failed setting filter path");
 		return ret;
 	}
 
-	ret = i3g4250d_hp_bandwidth_set(ctx, I3G4250D_HP_LEVEL_3);
-	if (ret != 0) {
-		LOG_ERR("Failed setting high pass");
-		return ret;
+	/* Configure filtering chain -  Gyroscope - High Pass */
+	if (cfg->hp_filter_path) {
+		ret = i3g4250d_hp_bandwidth_set(ctx, I3G4250D_HP_LEVEL_3);
+		if (ret != 0) {
+			LOG_ERR("Failed setting high pass");
+			return ret;
+		}
 	}
 
 	/* Set Output data rate */
@@ -220,16 +224,17 @@ static int i3g4250d_init(const struct device *dev)
 				POST_KERNEL,	\
 				CONFIG_SENSOR_INIT_PRIORITY,	\
 				&i3g4250d_driver_api);
-#define I3G4250D_CONFIG_SPI(inst)	\
-	{	\
-		STMEMSC_CTX_SPI_INCR(&i3g4250d_device_config_##inst.stmemsc_cfg),	\
-		.stmemsc_cfg = {	\
-			.spi = SPI_DT_SPEC_INST_GET(	\
-				inst,	\
-				SPI_OP_MODE_CONTROLLER | SPI_MODE_CPOL | \
-				SPI_MODE_CPHA | SPI_WORD_SET(8) |	\
-				SPI_LINES_SINGLE),	\
-		},	\
+#define I3G4250D_CONFIG_SPI(inst)                                                                  \
+	{                                                                                          \
+		STMEMSC_CTX_SPI_INCR(&i3g4250d_device_config_##inst.stmemsc_cfg),                  \
+		.stmemsc_cfg =                                                                     \
+			{                                                                          \
+				.spi = SPI_DT_SPEC_INST_GET(                                       \
+					inst, SPI_OP_MODE_CONTROLLER | SPI_MODE_CPOL |             \
+						      SPI_MODE_CPHA | SPI_WORD_SET(8) |            \
+						      SPI_LINES_SINGLE),                           \
+			},                                                                         \
+		.hp_filter_path = DT_INST_PROP(inst, hp_filter_path),                              \
 	}
 
 #define I3G4250D_DEFINE_SPI(inst)	\
