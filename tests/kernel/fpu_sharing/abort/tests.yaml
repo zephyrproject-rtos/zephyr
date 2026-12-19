@@ -1,0 +1,9 @@
+tests:
+  kernel.fpu_sharing.abort:
+    arch_allow:
+      - arm64
+    filter: CONFIG_SMP and CONFIG_MP_MAX_NUM_CPUS > 1 and CONFIG_CPU_HAS_FPU
+    tags:
+      - fpu
+      - kernel
+      - smp
