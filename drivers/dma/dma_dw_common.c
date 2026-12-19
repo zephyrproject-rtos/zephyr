@@ -14,6 +14,7 @@
 #include <zephyr/drivers/dma.h>
 #include <zephyr/pm/device.h>
 #include <zephyr/pm/device_runtime.h>
+#include <zephyr/cache.h>
 #include <soc.h>
 #include "dma_dw_common.h"
 
@@ -413,26 +414,29 @@ int dw_dma_config(const struct device *dev, uint32_t channel,
 	 * interrupt is requested at the end of transaction completion or
 	 * at the end of each block.
 	 */
+	dw_write(dev_cfg->base, DW_CLEAR_TFR, DW_CHAN(channel));
+	dw_write(dev_cfg->base, DW_CLEAR_BLOCK, DW_CHAN(channel));
+	dw_write(dev_cfg->base, DW_CLEAR_SRC_TRAN, DW_CHAN(channel));
+	dw_write(dev_cfg->base, DW_CLEAR_DST_TRAN, DW_CHAN(channel));
+	dw_write(dev_cfg->base, DW_CLEAR_ERR, DW_CHAN(channel));
+
 	if (cfg->complete_callback_en) {
 		chan_data->dma_blkcallback = cfg->dma_callback;
 		chan_data->blkuser_data = cfg->user_data;
+		chan_data->dma_tfrcallback = NULL;
+		chan_data->tfruser_data = NULL;
+		dw_write(dev_cfg->base, DW_MASK_TFR, DW_CHAN_MASK(channel));
 		dw_write(dev_cfg->base, DW_MASK_BLOCK, DW_CHAN_UNMASK(channel));
 	} else {
 		chan_data->dma_tfrcallback = cfg->dma_callback;
 		chan_data->tfruser_data = cfg->user_data;
+		chan_data->dma_blkcallback = NULL;
+		chan_data->blkuser_data = NULL;
+		dw_write(dev_cfg->base, DW_MASK_BLOCK, DW_CHAN_MASK(channel));
 		dw_write(dev_cfg->base, DW_MASK_TFR, DW_CHAN_UNMASK(channel));
 	}
 
 	dw_write(dev_cfg->base, DW_MASK_ERR, DW_CHAN_UNMASK(channel));
-
-	/* write interrupt clear registers for the channel
-	 * ClearTfr, ClearBlock, ClearSrcTran, ClearDstTran, ClearErr
-	 */
-	dw_write(dev_cfg->base, DW_CLEAR_TFR, 0x1 << channel);
-	dw_write(dev_cfg->base, DW_CLEAR_BLOCK, 0x1 << channel);
-	dw_write(dev_cfg->base, DW_CLEAR_SRC_TRAN, 0x1 << channel);
-	dw_write(dev_cfg->base, DW_CLEAR_DST_TRAN, 0x1 << channel);
-	dw_write(dev_cfg->base, DW_CLEAR_ERR, 0x1 << channel);
 
 
 out:
@@ -480,6 +484,15 @@ int dw_dma_start(const struct device *dev, uint32_t channel)
 	}
 
 	LOG_INF("%s: channel %d start", dev->name, channel);
+
+	sys_cache_data_flush_range(chan_data->lli, sizeof(struct dw_lli) * chan_data->lli_count);
+
+	/* Clear any pending status before unmasking channel interrupts */
+	dw_write(dev_cfg->base, DW_CLEAR_TFR, DW_CHAN(channel));
+	dw_write(dev_cfg->base, DW_CLEAR_BLOCK, DW_CHAN(channel));
+	dw_write(dev_cfg->base, DW_CLEAR_SRC_TRAN, DW_CHAN(channel));
+	dw_write(dev_cfg->base, DW_CLEAR_DST_TRAN, DW_CHAN(channel));
+	dw_write(dev_cfg->base, DW_CLEAR_ERR, DW_CHAN(channel));
 
 	struct dw_lli *lli = chan_data->lli_current;
 
@@ -538,6 +551,19 @@ int dw_dma_start(const struct device *dev, uint32_t channel)
 			 DW_DSR_DSC(words_per_tfr) | DW_DSR_DSI(words_per_tfr));
 	}
 #endif /* CONFIG_DMA_DW_HW_LLI */
+
+	/* Re-apply channel interrupt masks after PM resume / LLI setup */
+	if (chan_data->dma_blkcallback) {
+		dw_write(dev_cfg->base, DW_MASK_TFR, DW_CHAN_MASK(channel));
+		dw_write(dev_cfg->base, DW_MASK_BLOCK, DW_CHAN_UNMASK(channel));
+	} else if (chan_data->dma_tfrcallback) {
+		dw_write(dev_cfg->base, DW_MASK_BLOCK, DW_CHAN_MASK(channel));
+		dw_write(dev_cfg->base, DW_MASK_TFR, DW_CHAN_UNMASK(channel));
+	} else {
+		dw_write(dev_cfg->base, DW_MASK_BLOCK, DW_CHAN_MASK(channel));
+		dw_write(dev_cfg->base, DW_MASK_TFR, DW_CHAN_MASK(channel));
+	}
+	dw_write(dev_cfg->base, DW_MASK_ERR, DW_CHAN_UNMASK(channel));
 
 	chan_data->state = DW_DMA_ACTIVE;
 
