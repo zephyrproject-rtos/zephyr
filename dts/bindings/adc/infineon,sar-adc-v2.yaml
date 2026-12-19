@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+# SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Infineon SAR ADC, IP version 2
+
+  SAR ADC IP block version 2 (CY_IP_M0S8PASS4A_SAR_VERSION == 2), e.g. on
+  PSOC 4 100S Max. The programming model is the one described by
+  infineon,sar-adc, which must be listed as the fallback compatible so the
+  ADC driver still binds:
+
+    compatible = "infineon,sar-adc-v2", "infineon,sar-adc";
+
+compatible: "infineon,sar-adc-v2"
+
+include: infineon,sar-adc.yaml

@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+# SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Infineon SAR ADC, IP version 4 with the EXPMUX
+
+  SAR ADC IP block version 4 on devices that also have the EXPMUX (expansion
+  GPIO) inputs, e.g. PSOC 4 HVMS 128K. The programming model is the one
+  described by infineon,sar-adc-v4 and infineon,sar-adc, which must be listed
+  as the fallback compatibles so the ADC driver still binds:
+
+    compatible = "infineon,sar-adc-v4-expmux", "infineon,sar-adc-v4",
+                 "infineon,sar-adc";
+
+compatible: "infineon,sar-adc-v4-expmux"
+
+include: infineon,sar-adc-v4.yaml
+
+properties:
+  infineon,expmux-inputs:
+    type: array
+    required: true
+    description: |
+      EXPMUX inputs (0-7) that are bonded out on the package, inputs not listed
+      here are rejected. EXPMUX input n is pin n of GPIO port 3 and its pad is
+      configured as analog through pinctrl, e.g. pinctrl-0 = <&p3_0_sar_expmux_0>;
