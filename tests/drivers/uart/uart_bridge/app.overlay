@@ -1,0 +1,27 @@
+/*
+ * Copyright 2026 Google LLC
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	euart0: uart-emul0 {
+		compatible = "zephyr,uart-emul";
+		rx-fifo-size = <256>;
+		tx-fifo-size = <16>;
+		status = "okay";
+	};
+
+	euart1: uart-emul1 {
+		compatible = "zephyr,uart-emul";
+		rx-fifo-size = <256>;
+		tx-fifo-size = <16>;
+		status = "okay";
+	};
+
+	test_uart_bridge: uart-bridge {
+		compatible = "zephyr,uart-bridge";
+		peers = <&euart0 &euart1>;
+		status = "okay";
+	};
+};
