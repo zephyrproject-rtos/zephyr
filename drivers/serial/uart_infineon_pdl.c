@@ -71,6 +71,8 @@ LOG_MODULE_REGISTER(uart_ifx, CONFIG_UART_LOG_LEVEL);
 #include <zephyr/drivers/dma.h>
 #include <cy_trigmux.h>
 
+#define IFX_UART_RX_TIMEOUT_POLL_DIVISOR 2U
+
 struct ifx_cat1_dma_stream_rx {
 	const struct device *dma_dev;
 	uint32_t dma_channel;
@@ -1343,7 +1345,9 @@ static int ifx_cat1_uart_async_rx_enable(const struct device *dev, uint8_t *rx_d
 
 	/* Configure timeout */
 	if ((timeout != SYS_FOREVER_US) && (timeout != 0)) {
-		k_work_reschedule(&dma_rx->timeout_work, K_USEC(timeout));
+		k_work_reschedule(&dma_rx->timeout_work,
+				  K_USEC((timeout + IFX_UART_RX_TIMEOUT_POLL_DIVISOR - 1U) /
+					 IFX_UART_RX_TIMEOUT_POLL_DIVISOR));
 	}
 
 unlock:
@@ -1409,7 +1413,10 @@ static void dma_callback_rx_rdy(const struct device *dma_dev, void *arg, uint32_
 		async_evt_rx_buf_request(data);
 
 		if ((dma_rx->timeout != SYS_FOREVER_US) && (dma_rx->timeout != 0)) {
-			k_work_reschedule(&dma_rx->timeout_work, K_USEC(dma_rx->timeout));
+			k_work_reschedule(&dma_rx->timeout_work,
+					  K_USEC((dma_rx->timeout +
+						  IFX_UART_RX_TIMEOUT_POLL_DIVISOR - 1U) /
+						 IFX_UART_RX_TIMEOUT_POLL_DIVISOR));
 		}
 
 	} else {
@@ -1458,7 +1465,10 @@ static void ifx_cat1_uart_async_rx_timeout(struct k_work *work)
 	}
 
 	if ((dma_rx->timeout != SYS_FOREVER_US) && (dma_rx->timeout != 0)) {
-		k_work_reschedule(&dma_rx->timeout_work, K_USEC(dma_rx->timeout));
+		k_work_reschedule(&dma_rx->timeout_work,
+				  K_USEC((dma_rx->timeout +
+					  IFX_UART_RX_TIMEOUT_POLL_DIVISOR - 1U) /
+					 IFX_UART_RX_TIMEOUT_POLL_DIVISOR));
 	}
 
 	irq_unlock(key);
@@ -1694,8 +1704,8 @@ static void ifx_cat1_uart_dma_trigmux_connect(const struct device *dev)
 			PERI_0_TRIG_IN_MUX_0_SCB_RX_TR_OUT0 + data->hw_resource.block_num,
 			PERI_0_TRIG_OUT_MUX_0_PDMA0_TR_IN0 + dma_rx->dma_channel, false,
 			TRIGGER_TYPE_LEVEL);
-#elif defined(CONFIG_SOC_DIE_PSC3M6)
-		/* PSC3M6 trigger mux has 6 entries per SCB, so stride is 6. */
+#elif defined(CONFIG_SOC_DIE_PSC3M6) || defined(CONFIG_SOC_DIE_PSC3M8)
+		/* PSC3M6/PSC3M8 trigger mux has 6 entries per SCB, so stride is 6. */
 		Cy_TrigMux_Connect(TRIG_IN_MUX_0_SCB_RX0 + (6 * data->hw_resource.block_num),
 				   TRIG_OUT_MUX_0_PDMA0_TR_IN0 + dma_rx->dma_channel,
 				   false, TRIGGER_TYPE_LEVEL);
@@ -1712,7 +1722,7 @@ static void ifx_cat1_uart_dma_trigmux_connect(const struct device *dev)
 			PERI_0_TRIG_IN_MUX_0_SCB_TX_TR_OUT0 + data->hw_resource.block_num,
 			PERI_0_TRIG_OUT_MUX_0_PDMA0_TR_IN0 + dma_tx->dma_channel, false,
 			TRIGGER_TYPE_EDGE);
-#elif defined(CONFIG_SOC_DIE_PSC3M6)
+#elif defined(CONFIG_SOC_DIE_PSC3M6) || defined(CONFIG_SOC_DIE_PSC3M8)
 		Cy_TrigMux_Connect(TRIG_IN_MUX_0_SCB_TX0 + (6 * data->hw_resource.block_num),
 				   TRIG_OUT_MUX_0_PDMA0_TR_IN0 + dma_tx->dma_channel,
 				   false, TRIGGER_TYPE_EDGE);
