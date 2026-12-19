@@ -86,6 +86,27 @@ config UART_CONSOLE_INPUT_EXPIRED_TIMEOUT
 	  Fixed amount of time which unit is milliseconds to keep the UART
 	  console in use flag true.
 
+if RISCV_S_MODE_EXTERNAL_SBI
+
+config RISCV_SBI_CONSOLE
+	def_bool RISCV_SBI_DBCN_CONSOLE || RISCV_SBI_LEGACY_CONSOLE
+	select CONSOLE_HAS_DRIVER
+
+config RISCV_SBI_DBCN_CONSOLE
+	bool "RISC-V SBI debug console output"
+	help
+	  Probe for the SBI Debug Console extension (DBCN) at startup and use
+	  its write-byte function for console output when available.
+
+config RISCV_SBI_LEGACY_CONSOLE
+	bool "RISC-V SBI legacy console output"
+	help
+	  Use legacy SBI console_putchar when the SBI Base extension reports
+	  it as available. When both consoles are enabled, the Debug Console
+	  extension takes precedence.
+
+endif # RISCV_S_MODE_EXTERNAL_SBI
+
 config JAILHOUSE_DEBUG_CONSOLE
 	bool "Use JAILHOUSE_DEBUG console"
 	select CONSOLE_HAS_DRIVER
