@@ -592,6 +592,175 @@ static void test_srv_caps_no_rsp(void)
 	PASS();
 }
 
+static struct k_sem mock_rsp_sem;
+static struct {
+	uint32_t op;
+	uint8_t status;
+	uint8_t format;
+} mock_rsp;
+
+static int mock_handle_xfer_status(const struct bt_mesh_model *model, struct bt_mesh_msg_ctx *ctx,
+				   struct net_buf_simple *buf)
+{
+	mock_rsp.op = BT_MESH_BLOB_OP_XFER_STATUS;
+	mock_rsp.status = net_buf_simple_pull_u8(buf) & BIT_MASK(4);
+	k_sem_give(&mock_rsp_sem);
+	return 0;
+}
+
+static int mock_handle_block_status(const struct bt_mesh_model *model, struct bt_mesh_msg_ctx *ctx,
+				    struct net_buf_simple *buf)
+{
+	uint8_t status_and_format = net_buf_simple_pull_u8(buf);
+
+	mock_rsp.op = BT_MESH_BLOB_OP_BLOCK_STATUS;
+	mock_rsp.status = status_and_format & BIT_MASK(4);
+	mock_rsp.format = status_and_format >> 6;
+	k_sem_give(&mock_rsp_sem);
+	return 0;
+}
+
+static const struct bt_mesh_model_op mock_cli_op[] = {
+	{ BT_MESH_BLOB_OP_XFER_STATUS, BT_MESH_LEN_MIN(2), mock_handle_xfer_status },
+	{ BT_MESH_BLOB_OP_BLOCK_STATUS, BT_MESH_LEN_MIN(5), mock_handle_block_status },
+	BT_MESH_MODEL_OP_END
+};
+
+static const struct bt_mesh_comp mock_cli_comp = {
+	.elem =
+		(const struct bt_mesh_elem[]){
+			BT_MESH_ELEM(1,
+				     MODEL_LIST(BT_MESH_MODEL_CFG_SRV,
+						BT_MESH_MODEL_CFG_CLI(&cfg_cli),
+						BT_MESH_MODEL_SAR_CFG_SRV,
+						BT_MESH_MODEL_SAR_CFG_CLI(&sar_cfg_cli),
+						BT_MESH_MODEL_CB(BT_MESH_MODEL_ID_BLOB_CLI,
+								 mock_cli_op, NULL, NULL, NULL)),
+				     BT_MESH_MODEL_NONE),
+		},
+	.elem_count = 1,
+};
+
+static void mock_cli_send(uint16_t dst, struct net_buf_simple *buf)
+{
+	const struct bt_mesh_model *mod =
+		bt_mesh_model_find(&mock_cli_comp.elem[0], BT_MESH_MODEL_ID_BLOB_CLI);
+	struct bt_mesh_msg_ctx ctx = {
+		.app_idx = 0,
+		.addr = dst,
+		.send_ttl = BT_MESH_TTL_DEFAULT,
+	};
+
+	ASSERT_OK(bt_mesh_model_send(mod, &ctx, buf, NULL, NULL));
+}
+
+static void mock_xfer_start_send(uint16_t dst, uint32_t size, uint8_t block_size_log,
+				 uint16_t mtu_size)
+{
+	BT_MESH_MODEL_BUF_DEFINE(buf, BT_MESH_BLOB_OP_XFER_START, 16);
+
+	bt_mesh_model_msg_init(&buf, BT_MESH_BLOB_OP_XFER_START);
+	net_buf_simple_add_u8(&buf, BT_MESH_BLOB_XFER_MODE_PUSH << 6);
+	net_buf_simple_add_le64(&buf, 1);
+	net_buf_simple_add_le32(&buf, size);
+	net_buf_simple_add_u8(&buf, block_size_log);
+	net_buf_simple_add_le16(&buf, mtu_size);
+	mock_cli_send(dst, &buf);
+}
+
+static void mock_block_start_send(uint16_t dst, uint16_t chunk_size)
+{
+	BT_MESH_MODEL_BUF_DEFINE(buf, BT_MESH_BLOB_OP_BLOCK_START, 4);
+
+	bt_mesh_model_msg_init(&buf, BT_MESH_BLOB_OP_BLOCK_START);
+	net_buf_simple_add_le16(&buf, 0);
+	net_buf_simple_add_le16(&buf, chunk_size);
+	mock_cli_send(dst, &buf);
+}
+
+static void mock_rsp_expect(uint32_t op, enum bt_mesh_blob_status status)
+{
+	ASSERT_OK_MSG(k_sem_take(&mock_rsp_sem, K_SECONDS(10)), "No response to 0x%x\n", op);
+	ASSERT_EQUAL(op, mock_rsp.op);
+	ASSERT_EQUAL(status, mock_rsp.status);
+}
+
+static void mock_rsp_none_expect(void)
+{
+	ASSERT_TRUE_MSG(k_sem_take(&mock_rsp_sem, K_SECONDS(5)) == -EAGAIN,
+			"Unexpected response 0x%x\n", mock_rsp.op);
+}
+
+/* With the minimum Client MTU Size of 20 octets, MshMBTv1.0 5.3.2 gives a Transfer Max Chunk
+ * Size of 17, a Transfer Max Total Chunks of 112, a Transfer Max Total Blocks of 8, a Transfer
+ * Max Block Size Log of 10 and a Transfer Max BLOB Size of 8192, as long as the server's own
+ * capabilities do not lower them.
+ */
+BUILD_ASSERT(BLOB_BLOCK_SIZE_LOG_MIN < 10 && BLOB_BLOCK_SIZE_LOG_MAX > 10 &&
+	     CONFIG_BT_MESH_BLOB_SIZE_MAX > 8192 && CONFIG_BT_MESH_BLOB_CHUNK_COUNT_MAX >= 112 &&
+	     BLOB_RX_CHUNK_SIZE >= 17,
+	     "The transfer limits test needs the MTU size to be the limiting factor");
+
+static void test_cli_xfer_limits(void)
+{
+	const uint16_t srv_mtu_min = BLOB_CLI_ADDR + 1;
+	const uint16_t srv_chunks_max = BLOB_CLI_ADDR + 2;
+	const uint16_t chunk_size_for_count_max =
+		BIT(BLOB_BLOCK_SIZE_LOG_MAX) / CONFIG_BT_MESH_BLOB_CHUNK_COUNT_MAX;
+
+	bt_mesh_test_cfg_set(NULL, 60);
+	bt_mesh_device_setup(&prov, &mock_cli_comp);
+	blob_cli_prov_and_conf(BLOB_CLI_ADDR);
+
+	k_sem_init(&mock_rsp_sem, 0, 1);
+
+	/* Let the servers configure themselves and wait for the transfer start. */
+	k_sleep(K_SECONDS(2));
+
+	/* Prohibited Client MTU Size and BLOB Size values are ignored. */
+	mock_xfer_start_send(srv_mtu_min, 8192, 10, 0x0005);
+	mock_rsp_none_expect();
+	mock_xfer_start_send(srv_mtu_min, 8192, 10, 0x0013);
+	mock_rsp_none_expect();
+	mock_xfer_start_send(srv_mtu_min, 0, 10, 0x0014);
+	mock_rsp_none_expect();
+
+	/* Each Transfer Start exceeds one limit derived from the minimum Client MTU Size. */
+	mock_xfer_start_send(srv_mtu_min, 8193, 10, 0x0014);
+	mock_rsp_expect(BT_MESH_BLOB_OP_XFER_STATUS, BT_MESH_BLOB_ERR_BLOB_TOO_LARGE);
+	mock_xfer_start_send(srv_mtu_min, BIT(11), 11, 0x0014);
+	mock_rsp_expect(BT_MESH_BLOB_OP_XFER_STATUS, BT_MESH_BLOB_ERR_INVALID_BLOCK_SIZE);
+	mock_xfer_start_send(srv_mtu_min, 8192, 9, 0x0014);
+	mock_rsp_expect(BT_MESH_BLOB_OP_XFER_STATUS, BT_MESH_BLOB_ERR_INVALID_PARAM);
+
+	/* The largest BLOB in the largest blocks fits all the limits. */
+	mock_xfer_start_send(srv_mtu_min, 8192, 10, 0x0014);
+	mock_rsp_expect(BT_MESH_BLOB_OP_XFER_STATUS, BT_MESH_BLOB_SUCCESS);
+
+	mock_block_start_send(srv_mtu_min, 18);
+	mock_rsp_expect(BT_MESH_BLOB_OP_BLOCK_STATUS, BT_MESH_BLOB_ERR_INVALID_CHUNK_SIZE);
+	mock_block_start_send(srv_mtu_min, DIV_ROUND_UP(BIT(10), 112) - 1);
+	mock_rsp_expect(BT_MESH_BLOB_OP_BLOCK_STATUS, BT_MESH_BLOB_ERR_INVALID_CHUNK_SIZE);
+	mock_block_start_send(srv_mtu_min, DIV_ROUND_UP(BIT(10), 112));
+	mock_rsp_expect(BT_MESH_BLOB_OP_BLOCK_STATUS, BT_MESH_BLOB_SUCCESS);
+	ASSERT_EQUAL(BT_MESH_BLOB_CHUNKS_MISSING_ALL, mock_rsp.format);
+
+	/* With the maximum MTU Size, the chunk count is bounded by the server's Max Total Chunks,
+	 * which is the capacity of the missing chunks bitmap.
+	 */
+	mock_xfer_start_send(srv_chunks_max, BIT(BLOB_BLOCK_SIZE_LOG_MAX), BLOB_BLOCK_SIZE_LOG_MAX,
+			     0xffff);
+	mock_rsp_expect(BT_MESH_BLOB_OP_XFER_STATUS, BT_MESH_BLOB_SUCCESS);
+
+	mock_block_start_send(srv_chunks_max, chunk_size_for_count_max - 1);
+	mock_rsp_expect(BT_MESH_BLOB_OP_BLOCK_STATUS, BT_MESH_BLOB_ERR_INVALID_CHUNK_SIZE);
+	mock_block_start_send(srv_chunks_max, chunk_size_for_count_max);
+	mock_rsp_expect(BT_MESH_BLOB_OP_BLOCK_STATUS, BT_MESH_BLOB_SUCCESS);
+	ASSERT_EQUAL(BT_MESH_BLOB_CHUNKS_MISSING_ALL, mock_rsp.format);
+
+	PASS();
+}
+
 static struct k_sem blob_broad_send_sem;
 static bool broadcast_tx_complete_auto;
 
@@ -1774,6 +1943,7 @@ static const struct bst_test_instance test_blob[] = {
 	TEST_CASE(cli, trans_persistency_pull, "Test transfer persistency in Pull mode"),
 	TEST_CASE(cli, fail_on_no_rsp, "BLOB Client end transfer if no targets rsp to Xfer Get"),
 	TEST_CASE(cli, friend_pull, "BLOB Client on friend node completes transfer in pull mode"),
+	TEST_CASE(cli, xfer_limits, "Mock BLOB Client probing server transfer limits"),
 
 	TEST_CASE(srv, caps_standard, "Standard responsive blob server"),
 	TEST_CASE(srv, caps_no_rsp, "Non-responsive blob server"),
