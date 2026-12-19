@@ -79,8 +79,10 @@ Zephyr board options
        west build -b {BOARD qualifier from table above} samples/hello_world -t run
 
    To run the Fixed Virtual Platform simulation tool you must download "FVP model
-   for the Corstone-320 MPS4" from Arm and install it on your host PC. This board
-   has been tested with version 11.27.25 (Sep 24 2024).
+   for the Corstone-320 MPS4" version ``11.32.cs320+3`` from Arm and install it on
+   your host PC. This version uses the MPS4 FPGA-aligned peripheral memory map.
+   Set ``ARMFVP_BIN_PATH`` to the installation's ``bin`` directory. The older
+   ``11.27.25`` model is incompatible with this board's devicetree.
 
    QEMU Usage:
     - N/A.
@@ -89,8 +91,8 @@ Zephyr board options
 
    - Board qualifier must include the variant name as mentioned above.
      ``mps4/corstone315``/ ``mps4/corstone320`` without the variant name is not a valid qualifier.
-   - ``mps4/corstone315/fvp/ns``/ ``mps4/corstone320/fvp/ns`` variant needs latest upstream TF-M release since Zephyr's current
-     TF-M doesn't support Corstone-315 FVP yet.
+   - The ``mps4/corstone315/fvp/ns`` and ``mps4/corstone320/fvp/ns`` variants build
+     TF-M using the revision selected in :zephyr_file:`west.yml`.
 
 Hardware
 ********
