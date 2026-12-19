@@ -226,11 +226,15 @@ config ETH_DWMAC_RX_REFILL_THREAD_PRIORITY
 
 rsource "Kconfig.mcast"
 
+# Workaround for not being able to have commas in macro arguments
+DT_SNPS_FORCE_THRESH_DMA_MODE := snps,force_thresh_dma_mode
+
 config ETH_DWC_ETHER_TX_HW_CHECKSUM
 	bool "Use TX hardware checksum"
 	select NET_TX_CHECKSUM_OFFLOAD_SUPPORTED if NET_L2_ETHERNET
 	depends on !SOC_SERIES_ESP32
 	depends on !SOC_SERIES_ESP32P4
+	depends on !$(dt_compat_any_has_prop,$(DT_COMPAT_SNPS_DWMAC),$(DT_SNPS_FORCE_THRESH_DMA_MODE),True)
 	default y
 	help
 	  Enable transmit checksum offload to enhance throughput

@@ -10,3 +10,5 @@
 - mmc-hs200-1_8v
 - mmc-hs400-1_8v
 - device_type
+- snps,force_thresh_dma_mode
+- snps,force_sf_dma_mode

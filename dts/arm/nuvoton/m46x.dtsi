@@ -199,6 +199,9 @@
 			clocks = <&pcc NUMAKER_EMAC0_MODULE 0 0>;
 			phy-connection-type = "rmii";
 			snps,perfect-filter-entries = <9>;
+			snps,aal;
+			snps,pbl = <4>;
+			snps,fixed-burst;
 			status = "disabled";
 
 			mdio: mdio {
