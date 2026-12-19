@@ -26,6 +26,18 @@ LOG_MODULE_REGISTER(clock_control_xo, CONFIG_CLOCK_CONTROL_LOG_LEVEL);
 #define XO_USER_BT      BIT(0)
 #define XO_USER_GENERIC BIT(1)
 
+/* This is an extension to enum clock_control_status */
+#define CLOCK_CONTROL_STATUS_STARTED (CLOCK_CONTROL_STATUS_UNKNOWN + 1)
+
+typedef struct {
+	common_clock_data_t data;
+#if CONFIG_CLOCK_CONTROL_NRF_ONOFF
+	struct onoff_manager mgr_started;
+	onoff_notify_fn notify_started;
+	uint8_t active_managers;
+#endif
+} xo_clock_data_t;
+
 static atomic_t xo_users;
 
 #ifdef CONFIG_CLOCK_CONTROL_NRF_HFINT_CALIBRATION
@@ -61,94 +73,65 @@ static void nrf54l_errata_30_workaround(void)
 	*((volatile uint32_t *)0x50120864UL) = 0;
 }
 
-#if CONFIG_CLOCK_CONTROL_NRF_HFINT_CALIBRATION_PERIOD
-
-static struct onoff_client hf_cal_cli;
-
-static void calibration_finished_callback(struct onoff_manager *mgr, struct onoff_client *cli,
-					  uint32_t state, int res)
-{
-	(void)onoff_cancel_or_release(mgr, cli);
-}
-
-static void calibration_handler(struct k_timer *timer)
-{
-	nrf_clock_hfclk_t clk_src;
-
-	bool ret = nrfx_clock_xo_running_check(&clk_src);
-
-	if (ret && (clk_src == NRF_CLOCK_HFCLK_HIGH_ACCURACY)) {
-		return;
-	}
-
-	sys_notify_init_callback(&hf_cal_cli.notify, calibration_finished_callback);
-	(void)onoff_request(&((common_clock_data_t *)CLOCK_DEVICE_XO->data)->mgr, &hf_cal_cli);
-}
-
-static K_TIMER_DEFINE(calibration_timer, calibration_handler, NULL);
-
-static int calibration_init(void)
-{
-	k_timer_start(&calibration_timer, K_NO_WAIT,
-		      K_MSEC(CONFIG_CLOCK_CONTROL_NRF_HFINT_CALIBRATION_PERIOD));
-
-	return 0;
-}
-
-SYS_INIT(calibration_init, APPLICATION, 0);
-
-#endif /* CONFIG_CLOCK_CONTROL_NRF_HFINT_CALIBRATION_PERIOD */
-#endif /* CONFIG_CLOCK_CONTROL_NRF_HFINT_CALIBRATION */
-
-static void clkstarted_event_handle(void)
-{
-	if (COMMON_GET_STATUS(((common_clock_data_t *)CLOCK_DEVICE_XO->data)->flags) ==
-	    CLOCK_CONTROL_STATUS_STARTING) {
-		/* Handler is called only if state is set. BT specific API
-		 * does not set this state and does not require handler to
-		 * be called.
-		 */
-#if CONFIG_CLOCK_CONTROL_NRF_HFINT_CALIBRATION
-		if (NRF_ERRATA_DYNAMIC_CHECK(54L, 30)) {
-			nrf54l_errata_30_workaround();
-		}
 #endif
-		common_clkstarted_handle(CLOCK_DEVICE_XO);
+
+void clk_started_event_handle(const struct device *dev)
+{
+	if (((xo_clock_data_t *)dev->data)->notify_started != NULL) {
+		((xo_clock_data_t *)dev->data)
+			->notify_started(&((xo_clock_data_t *)dev->data)->mgr_started, 0);
+		((xo_clock_data_t *)dev->data)->notify_started = NULL;
 	}
+}
+
+static void clk_ready_event_handle(const struct device *dev)
+{
+#if CONFIG_CLOCK_CONTROL_NRF_HFINT_CALIBRATION
+	if (NRF_ERRATA_DYNAMIC_CHECK(54L, 30)) {
+		nrf54l_errata_30_workaround();
+	}
+#endif
+	common_clk_ready_handle(dev);
 }
 
 static void generic_xo_start(void)
 {
-	nrf_clock_hfclk_t type;
-	bool already_started = false;
+	bool clk_ready = false;
+	bool clk_started = false;
+	bool start = true;
+
 	unsigned int key = irq_lock();
 
-	xo_users |= XO_USER_GENERIC;
-	if (xo_users & XO_USER_BT) {
-		(void)nrfx_clock_xo_running_check(&type);
-		if (type == NRF_CLOCK_HFCLK_HIGH_ACCURACY) {
-			already_started = true;
-			/* Set on state in case clock interrupt comes and we
-			 * want to avoid handling that.
-			 */
-			common_set_on_state(&((common_clock_data_t *)CLOCK_DEVICE_XO->data)->flags);
+	if (atomic_or(&xo_users, XO_USER_GENERIC) & XO_USER_BT) {
+
+		start = false;
+
+		switch (common_get_state(CLOCK_DEVICE_XO)) {
+		case CLOCK_CONTROL_STATUS_ON:
+			clk_ready = true;
+		case CLOCK_CONTROL_STATUS_STARTED:
+			clk_started = true;
+			break;
+		default:
+			break;
 		}
 	}
 
 	irq_unlock(key);
 
-	if (already_started) {
-		/* Clock already started by z_nrf_clock_bt_ctlr_hf_request */
-#if CONFIG_CLOCK_CONTROL_NRF_HFINT_CALIBRATION
-		if (NRF_ERRATA_DYNAMIC_CHECK(54L, 30)) {
-			nrf54l_errata_30_workaround();
-		}
-#endif
-		common_clkstarted_handle(CLOCK_DEVICE_XO);
-		return;
+	if (start) {
+		nrfx_clock_xo_start();
 	}
 
-	nrfx_clock_xo_start();
+	if (clk_started) {
+		/* Clock already started by z_nrf_clock_bt_ctlr_hf_request */
+		clk_started_event_handle(CLOCK_DEVICE_XO);
+	}
+
+	if (clk_ready) {
+		/* Clock already started by z_nrf_clock_bt_ctlr_hf_request */
+		clk_ready_event_handle(CLOCK_DEVICE_XO);
+	}
 }
 
 static void generic_xo_stop(void)
@@ -170,35 +153,41 @@ static void generic_xo_stop(void)
 	irq_unlock(key);
 }
 
+static inline void set_started_state(const struct device *dev)
+{
+	atomic_set(&((common_clock_data_t *)dev->data)->state, CLOCK_CONTROL_STATUS_STARTED);
+}
+
 static void clock_event_handler(nrfx_clock_xo_event_type_t event)
 {
+	void (*handler)(const struct device *dev) = NULL;
+	unsigned int key = irq_lock();
+
+	if (common_get_state(CLOCK_DEVICE_XO) == CLOCK_CONTROL_STATUS_OFF) {
+		irq_unlock(key);
+		return;
+	}
+
 	switch (event) {
 #if NRF_CLOCK_HAS_XO_TUNE
 	case NRFX_CLOCK_XO_EVT_XO_TUNED:
-		clkstarted_event_handle();
+		common_set_on_state(CLOCK_DEVICE_XO);
+		handler = &clk_ready_event_handle;
+		break;
+	case NRFX_CLOCK_XO_EVT_HFCLK_STARTED:
+		set_started_state(CLOCK_DEVICE_XO);
+		handler = &clk_started_event_handle;
 		break;
 	case NRFX_CLOCK_XO_EVT_XO_TUNE_ERROR:
 	case NRFX_CLOCK_XO_EVT_XO_TUNE_FAILED:
-		/* No processing needed. */
-		break;
-	case NRFX_CLOCK_XO_EVT_HFCLK_STARTED:
-		/* HFCLK is stable after XOTUNED event.
-		 * HFCLK_STARTED means only that clock has been started.
-		 */
+		/* No processing needed */
 		break;
 #else
 	/* HFCLK started should be used only if tune operation is done implicitly. */
-	case NRFX_CLOCK_XO_EVT_HFCLK_STARTED: {
-		/* Check needed due to anomaly 201:
-		 * HFCLKSTARTED may be generated twice.
-		 */
-		if (COMMON_GET_STATUS(((common_clock_data_t *)CLOCK_DEVICE_XO->data)->flags) ==
-		    CLOCK_CONTROL_STATUS_STARTING) {
-			clkstarted_event_handle();
-		}
-
+	case NRFX_CLOCK_XO_EVT_HFCLK_STARTED:
+		common_set_on_state(CLOCK_DEVICE_XO);
+		handler = &clk_ready_event_handle;
 		break;
-	}
 #endif
 
 #if NRF_CLOCK_HAS_PLL
@@ -206,9 +195,20 @@ static void clock_event_handler(nrfx_clock_xo_event_type_t event)
 		/* No processing needed. */
 		break;
 #endif
-	default:
-		__ASSERT_NO_MSG(0);
-		break;
+	}
+
+	if (atomic_get(&xo_users) == 0) {
+		common_set_off_state(CLOCK_DEVICE_XO);
+	}
+
+	if (!(atomic_get(&xo_users) & XO_USER_GENERIC)) {
+		handler = NULL;
+	}
+
+	irq_unlock(key);
+
+	if (handler != NULL) {
+		handler(CLOCK_DEVICE_XO);
 	}
 }
 
@@ -219,6 +219,7 @@ void z_nrf_clock_bt_ctlr_hf_request(void)
 		return;
 	}
 
+	common_set_starting_state(CLOCK_DEVICE_XO);
 	nrfx_clock_xo_start();
 }
 
@@ -232,6 +233,7 @@ void z_nrf_clock_bt_ctlr_hf_release(void)
 	xo_users &= ~XO_USER_BT;
 	/* Skip stopping if generic is still requesting the clock. */
 	if (!(xo_users & XO_USER_GENERIC)) {
+		common_set_off_state(CLOCK_DEVICE_XO);
 		nrfx_clock_xo_stop();
 	}
 
@@ -245,20 +247,270 @@ uint32_t z_nrf_clock_bt_ctlr_hf_get_startup_time_us(void)
 }
 #endif
 
+#if CONFIG_CLOCK_CONTROL_NRF_ONOFF
+
+static struct onoff_manager *get_manager_from_spec(const struct nrf_clock_spec *spec)
+{
+	if (spec == NULL || spec->precision == NRF_CLOCK_CONTROL_PRECISION_HIGH) {
+		return &((common_clock_data_t *)CLOCK_DEVICE_XO->data)->mgr;
+	} else {
+		return &((xo_clock_data_t *)CLOCK_DEVICE_XO->data)->mgr_started;
+	}
+}
+
+static bool manager_is_high_precision(struct onoff_manager *mgr)
+{
+	return mgr == &((common_clock_data_t *)CLOCK_DEVICE_XO->data)->mgr;
+}
+
+static int merge_clock_and_onoff_states(int reported_state, const struct nrf_clock_spec *spec)
+{
+	/* merged states result table
+	 * columns - secondary_state
+	 * rows - reported_state
+	 *          |  OFF   |  TO_ON  |   ON    | TO_OFF
+	 *   OFF    |  off   |clk_based|clk_based| to_off
+	 *   TO_ON  | to_on  |  to_on  | to_on   | to_on
+	 *   ON     |   on   |    on   |   on    | on
+	 *   TO_OFF | to_off |clk_based|clk_based| to_off
+	 */
+
+	if (reported_state < 0) {
+		return reported_state;
+	}
+
+	unsigned int key = irq_lock();
+
+	int secondary_state;
+	int clock_based_state;
+	uint32_t clk_state = common_get_state(CLOCK_DEVICE_XO);
+	bool high_precision =
+		(spec == NULL) || (spec->precision == NRF_CLOCK_CONTROL_PRECISION_HIGH);
+	if (high_precision) {
+		secondary_state = ((xo_clock_data_t *)CLOCK_DEVICE_XO->data)->mgr_started.flags &
+				  ONOFF_STATE_MASK;
+	} else {
+		secondary_state = ((common_clock_data_t *)CLOCK_DEVICE_XO->data)->mgr.flags &
+				  ONOFF_STATE_MASK;
+	}
+
+	irq_unlock(key);
+
+	switch (clk_state) {
+	case CLOCK_CONTROL_STATUS_OFF:
+		clock_based_state = ONOFF_STATE_OFF;
+		break;
+	case CLOCK_CONTROL_STATUS_STARTING:
+		clock_based_state = ONOFF_STATE_TO_ON;
+		break;
+	case CLOCK_CONTROL_STATUS_STARTED:
+		if (high_precision) {
+			clock_based_state = ONOFF_STATE_TO_ON;
+		} else {
+			clock_based_state = ONOFF_STATE_ON;
+		}
+		break;
+	case CLOCK_CONTROL_STATUS_ON:
+		clock_based_state = ONOFF_STATE_ON;
+		break;
+	default:
+		clock_based_state = ONOFF_STATE_OFF;
+		break;
+	}
+
+	if (reported_state == ONOFF_STATE_OFF) {
+		if ((secondary_state == ONOFF_STATE_ON) || (secondary_state == ONOFF_STATE_TO_ON)) {
+			return clock_based_state;
+		} else {
+			return secondary_state;
+		}
+	} else if (reported_state == ONOFF_STATE_TO_OFF) {
+		if ((secondary_state == ONOFF_STATE_ON) || (secondary_state == ONOFF_STATE_TO_ON)) {
+			return clock_based_state;
+		} else {
+			return ONOFF_STATE_TO_OFF;
+		}
+	}
+
+	return reported_state;
+}
+
+static int api_request(const struct device *dev, const struct nrf_clock_spec *spec,
+		       struct onoff_client *cli)
+{
+	return merge_clock_and_onoff_states(onoff_request(get_manager_from_spec(spec), cli), spec);
+}
+
+static int api_release(const struct device *dev, const struct nrf_clock_spec *spec)
+{
+	return merge_clock_and_onoff_states(onoff_release(get_manager_from_spec(spec)), spec);
+}
+
+static int api_cancel_or_release(const struct device *dev, const struct nrf_clock_spec *spec,
+				 struct onoff_client *cli)
+{
+	return merge_clock_and_onoff_states(
+		onoff_cancel_or_release(get_manager_from_spec(spec), cli), spec);
+}
+
+static void onoff_start(struct onoff_manager *manager, onoff_notify_fn notify)
+{
+	bool start = false;
+	bool call = false;
+	uint32_t state;
+
+	unsigned int key = irq_lock();
+
+	state = common_get_state(CLOCK_DEVICE_XO);
+
+	if (((xo_clock_data_t *)CLOCK_DEVICE_XO->data)->active_managers == 0) {
+		start = true;
+		((common_clock_data_t *)CLOCK_DEVICE_XO->data)->api_call = false;
+
+		common_set_starting_state(CLOCK_DEVICE_XO);
+	} else {
+		call = (state == CLOCK_CONTROL_STATUS_ON) ||
+		       ((state == CLOCK_CONTROL_STATUS_STARTED) &&
+			!manager_is_high_precision(manager));
+	}
+
+	if (!call) {
+		if (manager_is_high_precision(manager)) {
+			((common_clock_data_t *)CLOCK_DEVICE_XO->data)->user_data = notify;
+			((common_clock_data_t *)CLOCK_DEVICE_XO->data)->cb =
+				common_onoff_ready_callback;
+		} else {
+			((xo_clock_data_t *)CLOCK_DEVICE_XO->data)->notify_started = notify;
+		}
+	}
+
+	((xo_clock_data_t *)CLOCK_DEVICE_XO->data)->active_managers++;
+
+	irq_unlock(key);
+
+	if (start) {
+		((common_clock_config_t *)CLOCK_DEVICE_XO->config)->start();
+	}
+
+	if (call) {
+		notify(manager, 0);
+	}
+}
+
+static void onoff_stop(struct onoff_manager *manager, onoff_notify_fn notify)
+{
+	bool stop = false;
+
+	unsigned int key = irq_lock();
+
+	__ASSERT_NO_MSG(((xo_clock_data_t *)CLOCK_DEVICE_XO->data)->active_managers > 0);
+
+	((xo_clock_data_t *)CLOCK_DEVICE_XO->data)->active_managers--;
+	if (((xo_clock_data_t *)CLOCK_DEVICE_XO->data)->active_managers == 0) {
+		stop = true;
+	}
+
+	irq_unlock(key);
+
+	if (stop) {
+		common_stop(CLOCK_DEVICE_XO, false);
+	}
+
+	notify(manager, 0);
+}
+
+#ifdef CONFIG_CLOCK_CONTROL_NRF_HFINT_CALIBRATION
+#if CONFIG_CLOCK_CONTROL_NRF_HFINT_CALIBRATION_PERIOD
+
+static struct onoff_client hf_cal_cli;
+
+static void calibration_finished_callback(struct onoff_manager *mgr, struct onoff_client *cli,
+					  uint32_t state, int res)
+{
+	(void)api_cancel_or_release(CLOCK_DEVICE_XO, NULL, cli);
+}
+
+static void calibration_handler(struct k_timer *timer)
+{
+	nrf_clock_hfclk_t clk_src;
+
+	bool ret = nrfx_clock_xo_running_check(&clk_src);
+
+	if (ret && (clk_src == NRF_CLOCK_HFCLK_HIGH_ACCURACY)) {
+		return;
+	}
+
+	sys_notify_init_callback(&hf_cal_cli.notify, calibration_finished_callback);
+	api_request(CLOCK_DEVICE_XO, NULL, &hf_cal_cli);
+}
+
+static K_TIMER_DEFINE(calibration_timer, calibration_handler, NULL);
+
+static int calibration_init(void)
+{
+	k_timer_start(&calibration_timer, K_NO_WAIT,
+		      K_MSEC(CONFIG_CLOCK_CONTROL_NRF_HFINT_CALIBRATION_PERIOD));
+
+	return 0;
+}
+
+SYS_INIT(calibration_init, APPLICATION, 0);
+
+#endif /* CONFIG_CLOCK_CONTROL_NRF_HFINT_CALIBRATION_PERIOD */
+#endif /* CONFIG_CLOCK_CONTROL_NRF_HFINT_CALIBRATION */
+#endif /* CONFIG_CLOCK_CONTROL_NRF_ONOFF */
+
 static int clk_init(const struct device *dev)
 {
+#if CONFIG_CLOCK_CONTROL_NRF_ONOFF
+	int err;
+	static const struct onoff_transitions transitions = {.start = onoff_start,
+							     .stop = onoff_stop};
+#endif
+
 	if (nrfx_clock_xo_init(clock_event_handler) != 0) {
 		return -EIO;
 	}
 
-	return common_clk_init(dev);
+	((common_clock_data_t *)dev->data)->dev = dev;
+
+	common_connect_irq();
+#if CONFIG_CLOCK_CONTROL_NRF_ONOFF
+	err = onoff_manager_init(&((common_clock_data_t *)CLOCK_DEVICE_XO->data)->mgr,
+				 &transitions);
+	if (err < 0) {
+		return err;
+	}
+
+	err = onoff_manager_init(&((xo_clock_data_t *)CLOCK_DEVICE_XO->data)->mgr_started,
+				 &transitions);
+	if (err < 0) {
+		return err;
+	}
+#endif
+
+	common_set_off_state(dev);
+
+	return 0;
 }
 
 CLOCK_CONTROL_NRF_IRQ_HANDLERS_ITERABLE(clock_control_nrf_xo, &nrfx_clock_xo_irq_handler);
 
-extern struct nrf_clock_control_driver_api common_clock_control_api;
+DEVICE_API(nrf_clock_control, xo_clock_control_api) = {
+	.std_api = {
+		.on = common_api_blocking_start,
+		.off = common_api_stop,
+		.async_on = common_api_start,
+		.get_status = common_api_get_status,
+	},
+#if CONFIG_CLOCK_CONTROL_NRF_ONOFF
+	.request = api_request,
+	.release = api_release,
+	.cancel_or_release = api_cancel_or_release,
+#endif
+};
 
-static common_clock_data_t data;
+static xo_clock_data_t data;
 
 static const common_clock_config_t config = {
 	.start = generic_xo_start,
@@ -266,4 +518,4 @@ static const common_clock_config_t config = {
 };
 
 DEVICE_DT_DEFINE(DT_COMPAT_GET_ANY_STATUS_OKAY(nordic_nrf_clock_xo), clk_init, NULL, &data, &config,
-		 PRE_KERNEL_1, CONFIG_CLOCK_CONTROL_INIT_PRIORITY, &common_clock_control_api);
+		 PRE_KERNEL_1, CONFIG_CLOCK_CONTROL_INIT_PRIORITY, &xo_clock_control_api);
