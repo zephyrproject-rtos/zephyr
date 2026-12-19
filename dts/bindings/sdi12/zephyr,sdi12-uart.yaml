@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 RAKwireless Technology Limited
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  SDI-12 transport over a Zephyr UART.
+
+  The node is a child of the UART that carries the bus. The driver configures
+  the byte frame format itself, so the parent node needs no current-speed,
+  data-bits or parity property. It does need whatever property its own binding
+  offers for signal inversion, unless the level translator inverts instead.
+
+compatible: "zephyr,sdi12-uart"
+
+include: [uart-device.yaml, sdi12-controller.yaml]
+
+properties:
+  break-baud:
+    type: int
+    default: 600
+    description: |
+      Bit rate the break is transmitted at, as one all-zero character. The
+      default is the lowest rate every UART in the tree can reach that still
+      holds the line long enough.
+
+examples:
+  - |
+    #include <zephyr/dt-bindings/gpio/gpio.h>
+
+    &uart0 {
+      status = "okay";
+      tx-invert;
+
+      sdi12: sdi12 {
+        compatible = "zephyr,sdi12-uart";
+        dir-gpios = <&gpio0 4 GPIO_ACTIVE_LOW>;
+        status = "okay";
+      };
+    };

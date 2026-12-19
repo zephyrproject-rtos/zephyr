@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 RAKwireless Technology Limited
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig SDI12_DRIVERS
+	bool "SDI-12 transport drivers"
+	depends on SDI12
+	default y
+	help
+	  Enable SDI-12 transport drivers. A transport carries characters
+	  between the SDI-12 subsystem and the data line.
+
+if SDI12_DRIVERS
+
+module = SDI12_DRIVERS
+module-str = SDI12 transport
+source "subsys/logging/Kconfig.template.log_config"
+
+config SDI12_INIT_PRIORITY
+	int "SDI-12 transport init priority"
+	default 65
+	help
+	  Initialization priority of SDI-12 transport devices. It has to be
+	  greater than the priority of the devices a transport is built on.
+
+config SDI12_UART
+	bool "SDI-12 over a Zephyr UART"
+	depends on DT_HAS_ZEPHYR_SDI12_UART_ENABLED
+	depends on SERIAL && SERIAL_HAS_DRIVER && SERIAL_SUPPORT_INTERRUPT
+	depends on GPIO
+	select UART_INTERRUPT_DRIVEN
+	select UART_USE_RUNTIME_CONFIGURE
+	default y
+	help
+	  Carry the SDI-12 bus over a UART. The UART has to reach 1200 baud
+	  with seven data bits and even parity, and has to accept the lower
+	  bit rate the break is transmitted at.
+
+endif # SDI12_DRIVERS

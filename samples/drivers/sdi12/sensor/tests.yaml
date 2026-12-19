@@ -1,0 +1,18 @@
+sample:
+  name: SDI-12 sensor sample
+  description: Answer the commands of an SDI-12 data recorder as a simulated sensor
+
+common:
+  harness: console
+  tags:
+    - sdi12
+  platform_allow:
+    - rak3312/esp32s3/procpu
+
+tests:
+  sample.drivers.sdi12.sensor:
+    harness_config:
+      type: one_line
+      regex:
+        - "Sensor answering at address .*"
+      fixture: sdi12_bus

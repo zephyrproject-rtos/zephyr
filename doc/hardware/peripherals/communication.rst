@@ -21,5 +21,6 @@ Serial buses (I2C, SPI, UART, CAN) and other communication interfaces.
    ipm.rst
    lin.rst
    mbox.rst
+   sdi12.rst
    w1.rst
    pulse_io.rst

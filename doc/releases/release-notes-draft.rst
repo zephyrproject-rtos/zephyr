@@ -480,6 +480,17 @@ Libraries / Subsystems
   * :ref:`MQTT 5.0 <mqtt_socket_interface>` support in the MQTT client
     (:kconfig:option:`CONFIG_MQTT_VERSION_5_0`) is no longer experimental.
 
+* SDI-12
+
+  * New :ref:`SDI-12 <sdi12_api>` subsystem for the 1200 baud single wire bus used by
+    environmental sensors, implementing both roles of specification version 1.4. A data
+    recorder drives the bus with the basic command set of section 4.4, and a sensor answers
+    those commands on behalf of an application that supplies its identification and
+    measurements. Enable the roles with :kconfig:option:`CONFIG_SDI12_RECORDER` and
+    :kconfig:option:`CONFIG_SDI12_SENSOR`. The line timing lives in a transport driver class,
+    with a first transport over a UART, so a board whose transceiver inverts the line or needs
+    a direction pin is described in devicetree rather than in the protocol code.
+
 * USB Type-C
 
   * Dual-role ports can prefer the Sink role through the Try.SNK and TryWait.SRC states
