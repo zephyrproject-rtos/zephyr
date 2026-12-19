@@ -70,6 +70,7 @@ struct lpspi_data {
 		bool configured;
 		bool active;
 		bool held;
+		bool finishing;
 		bool suspended;
 		bool power_lost;
 		bool restore_tcr;
@@ -160,13 +161,103 @@ int spi_lpspi_release(const struct device *dev, const struct spi_config *spi_cfg
 
 int lpspi_wait_tx_fifo_empty(const struct device *dev);
 
+#ifdef CONFIG_PM_DEVICE_RUNTIME
+int lpspi_runtime_get(const struct device *dev);
+void lpspi_runtime_put(const struct device *dev);
+#else
+static inline int lpspi_runtime_get(const struct device *dev)
+{
+	ARG_UNUSED(dev);
+	return 0;
+}
+
+static inline void lpspi_runtime_put(const struct device *dev)
+{
+	ARG_UNUSED(dev);
+}
+#endif
+
 #ifdef CONFIG_PM_DEVICE
 int lpspi_pm_action(const struct device *dev, enum pm_device_action action);
+int lpspi_pm_start(const struct device *dev);
+void lpspi_pm_finish(const struct device *dev);
+void lpspi_pm_abort(const struct device *dev);
+bool lpspi_pm_active(const struct device *dev);
+#else
+static inline int lpspi_pm_start(const struct device *dev)
+{
+	ARG_UNUSED(dev);
+	return 0;
+}
+
+static inline void lpspi_pm_finish(const struct device *dev)
+{
+	ARG_UNUSED(dev);
+}
+
+static inline void lpspi_pm_abort(const struct device *dev)
+{
+	ARG_UNUSED(dev);
+}
+
+static inline bool lpspi_pm_active(const struct device *dev)
+{
+	ARG_UNUSED(dev);
+	return true;
+}
+
 #endif
 
 static inline bool lpspi_is_idle(LPSPI_Type *base)
 {
 	return tx_fifo_cur_len(base) == 0 && !(base->SR & LPSPI_SR_MBF_MASK);
+}
+
+static inline bool lpspi_pm_finish_pending(const struct device *dev)
+{
+#ifdef CONFIG_PM_DEVICE
+	const struct lpspi_data *data = dev->data;
+
+	return data->pm.finishing;
+#else
+	ARG_UNUSED(dev);
+	return false;
+#endif
+}
+
+static inline bool lpspi_pm_defer_finish(const struct device *dev, LPSPI_Type *base)
+{
+#ifdef CONFIG_PM_DEVICE
+	struct lpspi_data *data = dev->data;
+
+	if (!data->pm.held && !lpspi_is_idle(base)) {
+		/* The final PCS command can still be in the FIFO when the data is done. */
+		data->pm.finishing = true;
+		base->FCR &= ~LPSPI_FCR_TXWATER_MASK;
+		base->IER = LPSPI_IER_TCIE_MASK | LPSPI_IER_TDIE_MASK;
+		return true;
+	}
+#else
+	ARG_UNUSED(dev);
+	ARG_UNUSED(base);
+#endif
+	return false;
+}
+
+static inline bool lpspi_pm_finish_ready(LPSPI_Type *base)
+{
+	if (!lpspi_is_idle(base)) {
+		/* Do not leave a stale completion flag or an empty FIFO interrupt armed. */
+		base->SR = LPSPI_SR_TCF_MASK;
+		if (tx_fifo_cur_len(base) == 0) {
+			base->IER = LPSPI_IER_TCIE_MASK;
+		}
+		if (!lpspi_is_idle(base)) {
+			return false;
+		}
+	}
+	base->IER = 0;
+	return true;
 }
 
 #define SPI_LPSPI_IRQ_FUNC_LP_FLEXCOMM(n)                                                     \

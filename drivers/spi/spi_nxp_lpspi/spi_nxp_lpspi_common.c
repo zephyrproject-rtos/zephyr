@@ -21,6 +21,8 @@
 #define DT_DRV_COMPAT nxp_lpspi
 
 #include <zephyr/logging/log.h>
+#include <zephyr/pm/device_runtime.h>
+#include <zephyr/pm/policy.h>
 LOG_MODULE_REGISTER(spi_lpspi, CONFIG_SPI_LOG_LEVEL);
 
 #include "spi_nxp_lpspi_priv.h"
@@ -100,8 +102,95 @@ static void lpspi_reset_hw(LPSPI_Type *base)
 
 static int lpspi_init_hw(const struct device *dev);
 
+#ifdef CONFIG_PM_DEVICE_RUNTIME
+int lpspi_runtime_get(const struct device *dev)
+{
+	int ret = pm_device_runtime_get(dev);
+
+	if (ret < 0) {
+		LOG_ERR_PM_DEVICE_RUNTIME_GET(dev, ret);
+	}
+	return ret;
+}
+
+void lpspi_runtime_put(const struct device *dev)
+{
+	int ret = k_is_in_isr() ? pm_device_runtime_put_async(dev, K_NO_WAIT)
+				: pm_device_runtime_put(dev);
+
+	if (ret < 0) {
+		LOG_ERR_PM_DEVICE_RUNTIME_PUT(dev, ret);
+	}
+}
+#endif
+
 #ifdef CONFIG_PM_DEVICE
 #define LPSPI_PM_MAX_WAIT_CYCLES 10000
+
+int lpspi_pm_start(const struct device *dev)
+{
+	struct lpspi_data *data = dev->data;
+	int ret = 0;
+
+	K_SPINLOCK(&data->pm.lock) {
+		if (data->pm.suspended) {
+			ret = -EACCES;
+		} else if (data->pm.active) {
+			ret = -EBUSY;
+		} else {
+			if (!data->pm.held) {
+				pm_policy_device_power_lock_get(dev);
+				pm_device_busy_set(dev);
+			}
+			data->pm.active = true;
+		}
+	}
+	if (ret != 0) {
+		LOG_DBG("%s cannot start a transfer (%d)", dev->name, ret);
+	}
+	return ret;
+}
+
+bool lpspi_pm_active(const struct device *dev)
+{
+	struct lpspi_data *data = dev->data;
+	bool active;
+
+	K_SPINLOCK(&data->pm.lock) {
+		active = data->pm.active;
+	}
+	return active;
+}
+
+void lpspi_pm_finish(const struct device *dev)
+{
+	struct lpspi_data *data = dev->data;
+
+	K_SPINLOCK(&data->pm.lock) {
+		if (data->pm.active) {
+			data->pm.finishing = false;
+			data->pm.active = false;
+			if (!data->pm.held) {
+				pm_device_busy_clear(dev);
+				pm_policy_device_power_lock_put(dev);
+			}
+		}
+	}
+}
+
+void lpspi_pm_abort(const struct device *dev)
+{
+	struct lpspi_data *data = dev->data;
+	LPSPI_Type *base = (LPSPI_Type *)DEVICE_MMIO_NAMED_GET(dev, reg_base);
+
+	base->IER = 0;
+	base->DER = 0;
+	lpspi_reset_hw(base);
+	data->pm.configured = false;
+#ifndef DT_SPI_CTX_HAS_NO_CS_GPIOS
+	_spi_context_cs_control(&data->ctx, false, true);
+#endif
+}
 
 int lpspi_pm_action(const struct device *dev, enum pm_device_action action)
 {
