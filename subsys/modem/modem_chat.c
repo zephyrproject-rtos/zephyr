@@ -111,6 +111,15 @@ static void modem_chat_log_received_command(struct modem_chat *chat)
 
 #endif
 
+static void *modem_chat_script_user_data(struct modem_chat *chat)
+{
+	if ((chat->script != NULL) && (chat->script->user_data != NULL)) {
+		return chat->script->user_data;
+	}
+
+	return chat->user_data;
+}
+
 static void modem_chat_script_stop(struct modem_chat *chat, enum modem_chat_script_result result)
 {
 	struct k_sem *sync_waiter = chat->script_stopped_sem;
@@ -146,7 +155,7 @@ static void modem_chat_script_stop(struct modem_chat *chat, enum modem_chat_scri
 				       ? &chat->script->script_chats[script_chat_it]
 				       : NULL;
 	callback = chat->script->callback;
-	user_data = chat->user_data;
+	user_data = modem_chat_script_user_data(chat);
 
 	/* Clear parse_match in case it is stored in the script being stopped */
 	if ((chat->parse_match != NULL) &&
@@ -278,7 +287,8 @@ static void modem_chat_script_next(struct modem_chat *chat, bool initial)
 	script_chat = &chat->script->script_chats[chat->script_chat_it];
 
 #if defined(CONFIG_MODEM_CHAT_COMMANDS_CONDITIONAL)
-	if ((script_chat->run_check != NULL) && !script_chat->run_check(chat->user_data)) {
+	if ((script_chat->run_check != NULL) &&
+	    !script_chat->run_check(modem_chat_script_user_data(chat))) {
 		/* Current chat should be skipped, reschedule work immediately to run next step */
 		LOG_DBG("skipping: %.*s", script_chat->request_size, script_chat->request);
 		modem_work_schedule(&chat->script_send_timeout_work, K_NO_WAIT);
@@ -578,7 +588,8 @@ static void modem_chat_on_command_received_abort(struct modem_chat *chat)
 {
 	/* Callback */
 	if (chat->parse_match->callback != NULL) {
-		chat->parse_match->callback(chat, (char **)chat->argv, chat->argc, chat->user_data);
+		chat->parse_match->callback(chat, (char **)chat->argv, chat->argc,
+					    modem_chat_script_user_data(chat));
 	}
 
 	/* Abort script */
@@ -589,7 +600,8 @@ static void modem_chat_on_command_received_resp(struct modem_chat *chat)
 {
 	/* Callback */
 	if (chat->parse_match->callback != NULL) {
-		chat->parse_match->callback(chat, (char **)chat->argv, chat->argc, chat->user_data);
+		chat->parse_match->callback(chat, (char **)chat->argv, chat->argc,
+					    modem_chat_script_user_data(chat));
 	}
 
 	/* Validate response command is not partial */
@@ -1183,6 +1195,11 @@ void modem_chat_script_set_callback(struct modem_chat_script *script,
 				    modem_chat_script_callback callback)
 {
 	script->callback = callback;
+}
+
+void modem_chat_script_set_user_data(struct modem_chat_script *script, void *user_data)
+{
+	script->user_data = user_data;
 }
 
 void modem_chat_script_set_timeout(struct modem_chat_script *script, uint32_t timeout_s)

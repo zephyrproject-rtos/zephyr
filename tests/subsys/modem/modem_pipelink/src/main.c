@@ -5,6 +5,7 @@
  */
 
 #include <zephyr/kernel.h>
+#include <zephyr/modem/chat.h>
 #include <zephyr/modem/pipe.h>
 #include <zephyr/modem/pipelink.h>
 #include <zephyr/sys/atomic.h>
@@ -22,6 +23,7 @@ static struct modem_pipelink *test_pipelink =
 	MODEM_PIPELINK_DT_GET(TEST_NODE, TEST_PIPELINK_NAME);
 
 static struct modem_pipe test_pipe;
+static const struct modem_chat_script test_setup_script;
 static atomic_t events;
 static uint32_t test_user_data;
 
@@ -65,6 +67,7 @@ static void test_before(void *f)
 
 	modem_pipelink_notify_disconnected(test_pipelink);
 	modem_pipelink_release(test_pipelink);
+	modem_pipelink_set_setup_script(test_pipelink, NULL);
 	test_reset_events();
 }
 
@@ -94,6 +97,24 @@ ZTEST(modem_pipelink, test_connect_attached)
 	modem_pipelink_notify_disconnected(test_pipelink);
 	zassert_false(atomic_test_bit(&events, TEST_EVENTS_CONNECTED_BIT));
 	zassert_false(atomic_test_bit(&events, TEST_EVENTS_DISCONNECTED_BIT));
+}
+
+ZTEST(modem_pipelink, test_setup_script)
+{
+	zassert_is_null(modem_pipelink_get_setup_script(test_pipelink));
+	modem_pipelink_set_setup_script(test_pipelink, &test_setup_script);
+	zassert_equal_ptr(&test_setup_script, modem_pipelink_get_setup_script(test_pipelink));
+
+	/* Setup script is independent of the user and connection state */
+	modem_pipelink_attach(test_pipelink, test_pipelink_callback, &test_user_data);
+	modem_pipelink_notify_connected(test_pipelink);
+	zassert_equal_ptr(&test_setup_script, modem_pipelink_get_setup_script(test_pipelink));
+	modem_pipelink_notify_disconnected(test_pipelink);
+	modem_pipelink_release(test_pipelink);
+	zassert_equal_ptr(&test_setup_script, modem_pipelink_get_setup_script(test_pipelink));
+
+	modem_pipelink_set_setup_script(test_pipelink, NULL);
+	zassert_is_null(modem_pipelink_get_setup_script(test_pipelink));
 }
 
 ZTEST_SUITE(modem_pipelink, NULL, test_setup, test_before, NULL, NULL);

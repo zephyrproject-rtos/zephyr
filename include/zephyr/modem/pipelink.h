@@ -36,6 +36,7 @@ enum modem_pipelink_event {
 
 /** Forward declaration */
 struct modem_pipelink;
+struct modem_chat_script;
 
 /** @endcond */
 
@@ -54,6 +55,7 @@ typedef void (*modem_pipelink_callback)(struct modem_pipelink *link,
 /** Pipelink structure */
 struct modem_pipelink {
 	struct modem_pipe *pipe;
+	const struct modem_chat_script *setup_script;
 	modem_pipelink_callback callback;
 	void *user_data;
 	bool connected;
@@ -89,6 +91,20 @@ bool modem_pipelink_is_connected(struct modem_pipelink *link);
 struct modem_pipe *modem_pipelink_get_pipe(struct modem_pipelink *link);
 
 /**
+ * @brief Get setup script from pipelink
+ *
+ * The setup script configures the channel behind the pipe, and must be run by the
+ * user of the pipelink every time it opens the pipe, before using the pipe for
+ * anything else. The script has no completion callback, and its callbacks receive the
+ * user data of the script rather than of the chat instance it is run with.
+ *
+ * @param link Pipelink instance
+ * @return Pointer to setup script if the pipe requires setup after opening
+ * @retval NULL if the pipe requires no setup
+ */
+const struct modem_chat_script *modem_pipelink_get_setup_script(struct modem_pipelink *link);
+
+/**
  * @brief Clear callback
  * @param link Pipelink instance
  */
@@ -98,6 +114,10 @@ void modem_pipelink_release(struct modem_pipelink *link);
 
 /** Initialize modem pipelink */
 void modem_pipelink_init(struct modem_pipelink *link, struct modem_pipe *pipe);
+
+/** Set script to be run by the user of the pipelink after opening the pipe */
+void modem_pipelink_set_setup_script(struct modem_pipelink *link,
+				     const struct modem_chat_script *script);
 
 /** Notify user of pipelink that pipe has been connected */
 void modem_pipelink_notify_connected(struct modem_pipelink *link);
