@@ -277,6 +277,31 @@ static int lpspi_wait_transfer_complete(const struct device *dev)
 	return 0;
 }
 
+static void lpspi_dma_pm_abort(const struct device *dev)
+{
+	struct spi_nxp_dma_data *dma_data = DEV_DATA(dev)->driver_data;
+
+	lpspi_pm_stop_dma(dev, dma_data->dma_tx.dma_dev, dma_data->dma_tx.channel,
+			 dma_data->dma_rx.dma_dev, dma_data->dma_rx.channel);
+	lpspi_pm_abort(dev);
+}
+
+static void lpspi_dma_complete(const struct device *dev, int status)
+{
+	struct lpspi_data *data = dev->data;
+	struct spi_nxp_dma_data *dma_data = data->driver_data;
+
+	if (IS_ENABLED(CONFIG_PM_DEVICE) && status < 0) {
+		lpspi_dma_pm_abort(dev);
+	} else {
+		spi_context_cs_control(&data->ctx, false);
+	}
+	lpspi_dma_cache_invd_rx(dma_data->rx_bufs);
+	lpspi_pm_finish(dev);
+	lpspi_runtime_put(dev);
+	spi_context_complete(&data->ctx, dev, status);
+}
+
 static void lpspi_dma_callback(const struct device *dev, void *arg, uint32_t channel, int status)
 {
 	/* arg directly holds the spi device */
@@ -289,6 +314,10 @@ static void lpspi_dma_callback(const struct device *dev, void *arg, uint32_t cha
 	struct spi_context *ctx = &data->ctx;
 	char debug_char = (channel == dma_data->dma_tx.channel) ? 'T' : 'R';
 	int ret = 0;
+
+	if (!lpspi_pm_active(spi_dev)) {
+		return;
+	}
 
 	if (status < 0) {
 		ret = status;
@@ -347,8 +376,7 @@ static void lpspi_dma_callback(const struct device *dev, void *arg, uint32_t cha
 				if (dma_data->rx_masked) {
 					dma_data->state = LPSPI_TRANSFER_STATE_RX_TX_DONE;
 					ret = lpspi_wait_transfer_complete(spi_dev);
-					spi_context_cs_control(ctx, false);
-					spi_context_complete(ctx, spi_dev, ret);
+					lpspi_dma_complete(spi_dev, ret);
 					return;
 				}
 				dma_data->state = LPSPI_TRANSFER_STATE_TX_DONE;
@@ -391,12 +419,7 @@ static void lpspi_dma_callback(const struct device *dev, void *arg, uint32_t cha
 		 * transfer straight away
 		 */
 		ret = lpspi_wait_transfer_complete(spi_dev);
-		spi_context_cs_control(ctx, false);
-		/* Not after spi_context_wait_for_completion(), which does not
-		 * wait for an asynchronous transfer
-		 */
-		lpspi_dma_cache_invd_rx(dma_data->rx_bufs);
-		spi_context_complete(ctx, spi_dev, ret);
+		lpspi_dma_complete(spi_dev, ret);
 		break;
 
 	default:
@@ -409,13 +432,7 @@ static void lpspi_dma_callback(const struct device *dev, void *arg, uint32_t cha
 	return;
 error:
 	LOG_ERR("DMA callback error with channel %d.", channel);
-	/* Same ordering as the success path, but without waiting for a bus that
-	 * has already failed
-	 */
-	spi_context_cs_control(ctx, false);
-	/* The DMA may have written part of the RX data before failing */
-	lpspi_dma_cache_invd_rx(dma_data->rx_bufs);
-	spi_context_complete(ctx, spi_dev, ret);
+	lpspi_dma_complete(spi_dev, ret);
 }
 
 /* True if any RX buffer of the set takes data, not only the first one */
@@ -442,16 +459,24 @@ static int transceive_dma(const struct device *dev, const struct spi_config *spi
 	struct lpspi_data *data = dev->data;
 	struct spi_nxp_dma_data *dma_data = (struct spi_nxp_dma_data *)data->driver_data;
 	struct spi_context *ctx = &data->ctx;
-	uint8_t major_ver = (base->VERID & LPSPI_VERID_MAJOR_MASK) >> LPSPI_VERID_MAJOR_SHIFT;
 	int ret;
 
-	/* Check CS hold on feature for DMA mode, it is not supported on some platform. */
-	if ((spi_cfg->operation & SPI_HOLD_ON_CS) && major_ver < 2) {
-		LOG_ERR("SPI CS hold on feature is not supported on this platform.");
-		return -ENOTSUP;
+	spi_context_lock(ctx, asynchronous, cb, userdata, spi_cfg);
+	ret = lpspi_runtime_get(dev);
+	if (ret != 0) {
+		goto unlock;
+	}
+	ret = lpspi_pm_start(dev);
+	if (ret != 0) {
+		goto put;
 	}
 
-	spi_context_lock(ctx, asynchronous, cb, userdata, spi_cfg);
+	/* Check CS hold on feature for DMA mode, it is not supported on some platform. */
+	if ((spi_cfg->operation & SPI_HOLD_ON_CS) && data->major_version < 2) {
+		LOG_ERR("SPI CS hold on feature is not supported on this platform.");
+		ret = -ENOTSUP;
+		goto out;
+	}
 
 	ret = lpspi_configure(dev, spi_cfg);
 	if (ret) {
@@ -495,21 +520,52 @@ static int transceive_dma(const struct device *dev, const struct spi_config *spi
 	/* Load dma block */
 	ret = lpspi_dma_rxtx_load(dev);
 	if (ret <= 0) {
+		if (ret < 0) {
+			lpspi_dma_pm_abort(dev);
+		}
 		goto out;
 	}
 
 	dma_data->state = LPSPI_TRANSFER_STATE_ONGOING;
 	/* Set CS line just before DMA transfer. */
-	spi_context_cs_control(ctx, true);
+	ret = lpspi_assert_cs(dev, spi_cfg);
+	if (ret != 0) {
+		lpspi_pm_stop_dma(dev, dma_data->dma_tx.dma_dev, dma_data->dma_tx.channel,
+				 dma_data->dma_rx.dma_dev, dma_data->dma_rx.channel);
+		goto out;
+	}
 	/* Enable DMA Requests */
 	base->DER |= LPSPI_DER_TDDE_MASK | LPSPI_DER_RDDE_MASK;
 
 	ret = spi_context_wait_for_completion(ctx);
-	if (ret) {
+	if (!IS_ENABLED(CONFIG_PM_DEVICE) && ret != 0) {
 		spi_context_cs_control(ctx, false);
 	}
 
+#ifdef CONFIG_PM_DEVICE
+	if (ret == -ETIMEDOUT) {
+		unsigned int key = irq_lock();
+		bool aborted = lpspi_pm_active(dev);
+
+		if (aborted) {
+			lpspi_dma_pm_abort(dev);
+			lpspi_dma_cache_invd_rx(dma_data->rx_bufs);
+			lpspi_pm_finish(dev);
+		}
+		spi_context_clear_completion(ctx);
+		irq_unlock(key);
+		if (aborted) {
+			goto put;
+		}
+	}
+#endif
+	goto unlock;
+
 out:
+	lpspi_pm_finish(dev);
+put:
+	lpspi_runtime_put(dev);
+unlock:
 	spi_context_release(ctx, ret);
 	return ret;
 }
@@ -600,6 +656,7 @@ static void lpspi_isr(const struct device *dev)
 
 #define LPSPI_DMA_INIT(n)                                                                          \
 	SPI_NXP_LPSPI_COMMON_INIT(n)                                                               \
+	PM_DEVICE_DT_INST_DEFINE(n, lpspi_pm_action);                                              \
 	SPI_LPSPI_CONFIG_INIT(n, false)                                                       \
                                                                                                    \
 	static struct spi_nxp_dma_data lpspi_dma_data##n = {SPI_DMA_CHANNELS(n)};                  \
@@ -607,7 +664,7 @@ static void lpspi_isr(const struct device *dev)
 	static struct lpspi_data lpspi_data_##n = {.driver_data = &lpspi_dma_data##n,        \
 							 SPI_NXP_LPSPI_COMMON_DATA_INIT(n)};       \
                                                                                                    \
-	SPI_DEVICE_DT_INST_DEFINE(n, lpspi_dma_init, NULL, &lpspi_data_##n,                  \
+	SPI_DEVICE_DT_INST_DEFINE(n, lpspi_dma_init, PM_DEVICE_DT_INST_GET(n), &lpspi_data_##n, \
 				  &lpspi_config_##n, POST_KERNEL, CONFIG_SPI_INIT_PRIORITY,     \
 				  &lpspi_dma_driver_api);
 
