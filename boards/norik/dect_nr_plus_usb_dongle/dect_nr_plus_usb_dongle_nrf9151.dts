@@ -7,7 +7,7 @@
 /dts-v1/;
 
 #include <nordic/nrf9151_laca.dtsi>
-#include "dect_nr_plus_usb_dongle_common.dtsi"
+#include "dect_nr_plus_usb_dongle_nrf9151_common.dtsi"
 
 / {
 	chosen {
