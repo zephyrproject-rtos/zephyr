@@ -1,0 +1,25 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/delete-node/ &sram_l;
+/delete-node/ &sram_u;
+
+/ {
+	chosen {
+		zephyr,sram = &sram_all;
+	};
+
+	/* Use the contiguous SRAM_L and SRAM_U banks for the test image. */
+	sram_all: memory@1ffff800 {
+		compatible = "mmio-sram";
+		reg = <0x1ffff800 DT_SIZE_K(8)>;
+	};
+};
+
+&lptmr0 {
+	/delete-property/ prescale-glitch-filter-bypass;
+	prescale-glitch-filter = <4>;
+	status = "okay";
+};

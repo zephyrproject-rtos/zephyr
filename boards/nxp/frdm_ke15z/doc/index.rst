@@ -44,6 +44,16 @@ Serial Port
 
 The KE15 SoC has three UARTs. UART1 is configured for the console.
 
+Power Management
+================
+
+SysTick is the system timer during normal operation. LPTMR can act as its
+low-power companion for wakeup and elapsed-time compensation. LPTMR uses
+the board's 32.768 kHz crystal.
+
+The ``tests/subsys/pm/power_mgmt_soc`` test provides the counter configuration
+and devicetree overlay for testing WAIT, STOP, and partial STOP modes.
+
 Programming and Debugging
 *************************
 
