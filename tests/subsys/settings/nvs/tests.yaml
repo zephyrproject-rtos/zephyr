@@ -6,3 +6,14 @@ tests:
     tags:
       - settings
       - nvs
+  settings.nvs.no_image_overlap_check:
+    build_only: true
+    extra_configs:
+      - CONFIG_SETTINGS_IMAGE_OVERLAP_CHECK=n
+    platform_allow:
+      - nrf52840dk/nrf52840
+    integration_platforms:
+      - nrf52840dk/nrf52840
+    tags:
+      - settings
+      - nvs
