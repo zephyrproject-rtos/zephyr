@@ -634,9 +634,9 @@ int net_context_get(net_sa_family_t family, enum net_sock_type type, uint16_t pr
 			}
 		}
 
-		if (IS_ENABLED(CONFIG_NET_CONTEXT_SYNC_RECV)) {
-			k_sem_init(&contexts[i].recv_data_wait, 1, K_SEM_MAX_LIMIT);
-		}
+#if defined(CONFIG_NET_CONTEXT_SYNC_RECV)
+		k_sem_init(&contexts[i].recv_data_wait, 1, K_SEM_MAX_LIMIT);
+#endif
 
 #if defined(CONFIG_NET_CONTEXT_LINGER)
 		k_sem_init(&contexts[i].linger_sem, 0, 1);
