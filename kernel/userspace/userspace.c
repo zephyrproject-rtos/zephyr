@@ -328,6 +328,17 @@ static bool thread_idx_alloc(uintptr_t *tidx)
 	return ret;
 }
 
+/* Mark a thread index as free in _thread_idx_map[]. Caller must hold
+ * lists_lock, as the update is not atomic.
+ */
+static void thread_idx_map_set(uintptr_t tidx)
+{
+	int base = tidx / NUM_BITS(_thread_idx_map[0]);
+	int offset = tidx % NUM_BITS(_thread_idx_map[0]);
+
+	_thread_idx_map[base] |= BIT(offset);
+}
+
 /**
  * @internal
  *
@@ -353,11 +364,7 @@ static void thread_idx_free(uintptr_t tidx)
 		clear_perms_cb(&obj->kobj, (void *)tidx);
 	}
 
-	/* Figure out which bits to set in _thread_idx_map[] and set it. */
-	int base = tidx / NUM_BITS(_thread_idx_map[0]);
-	int offset = tidx % NUM_BITS(_thread_idx_map[0]);
-
-	_thread_idx_map[base] |= BIT(offset);
+	thread_idx_map_set(tidx);
 
 	k_spin_unlock(&lists_lock, key);
 }
@@ -765,6 +772,16 @@ static void unref_check(struct k_object *ko, uintptr_t index, bool locked)
 		if ((ko->flags & K_OBJ_FLAG_INITIALIZED) != 0U) {
 			(void)z_timer_cleanup((struct k_timer *)ko->name, locked);
 		}
+		break;
+	case K_OBJ_THREAD:
+		/* Give the thread index back, as k_object_free() does, or it
+		 * is lost for good. thread_idx_free() cannot be used here: it
+		 * takes lists_lock, which the caller holds, and frees objects
+		 * on obj_list, which the caller may be walking. Permissions
+		 * still recorded under this index are dropped when
+		 * thread_idx_alloc() hands it out again.
+		 */
+		thread_idx_map_set(ko->data.thread_id);
 		break;
 	default:
 		/* Nothing to do */
