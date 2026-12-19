@@ -1250,6 +1250,14 @@ USB
   argument. Pass ``HID_KEY_MENU`` to preserve the previous report descriptor behavior.
   (:github:`114344`)
 
+* The USB MIDI 2.0 device class API version is now 0.2.0.
+  :c:member:`usbd_midi_ops.ready_cb` has been replaced by
+  :c:member:`usbd_midi_ops.status_changed_cb`, which reports
+  :c:enum:`usbd_midi_status` instead of a boolean.
+  :c:enumerator:`USBD_MIDI_STATUS_MIDI2` is equivalent to the previous
+  ``ready == true`` case. Use :c:func:`usbd_midi_get_status` to query the
+  current status. (:github:`99522`)
+
 Video
 =====
 

@@ -480,6 +480,12 @@ Libraries / Subsystems
   * :ref:`MQTT 5.0 <mqtt_socket_interface>` support in the MQTT client
     (:kconfig:option:`CONFIG_MQTT_VERSION_5_0`) is no longer experimental.
 
+* USB
+
+  * The :ref:`USB MIDI 2.0 device class <usbd_midi2>` also supports hosts that only support
+    USB-MIDI 1.0, for the Group Terminal Blocks that have the ``usb-midi1-compat`` devicetree
+    property.
+
 * USB Type-C
 
   * Dual-role ports can prefer the Sink role through the Try.SNK and TryWait.SRC states

@@ -4271,12 +4271,15 @@ MIDI:
     - samples/subsys/usb/midi/
     - subsys/net/lib/midi2/
     - subsys/usb/device_next/class/Kconfig.midi2
+    - subsys/usb/device_next/class/usbd_midi1.*
     - subsys/usb/device_next/class/usbd_midi2.c
+    - tests/subsys/usb/midi2/
   labels:
     - "area: MIDI"
   tests:
     - sample.net.midi2
     - sample.usb.usb_device_next.midi
+    - usb.midi2
 
 MIPS arch:
   status: odd fixes
