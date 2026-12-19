@@ -28,6 +28,7 @@ LOG_MODULE_REGISTER(tcs3400, CONFIG_SENSOR_LOG_LEVEL);
 #define TCS3400_CONFIG_REG 0x8d
 
 #define TCS3400_CONTROL_REG 0x8f
+#define TCS3400_CONTROL_AGAIN_MASK GENMASK(1, 0)
 
 #define TCS3400_ID_REG 0x92
 #define TCS3400_ID_1 0x90
@@ -191,6 +192,40 @@ static int tcs3400_attr_set(const struct device *dev,
 			return ret;
 		}
 		break;
+	case SENSOR_ATTR_GAIN:
+		if (!IN_RANGE(val->val1, TCS3400_GAIN_1X, TCS3400_GAIN_64X)) {
+			return -EINVAL;
+		}
+		reg_val = FIELD_PREP(TCS3400_CONTROL_AGAIN_MASK, val->val1);
+		ret = i2c_reg_write_byte_dt(&cfg->i2c, TCS3400_CONTROL_REG, reg_val);
+		if (ret) {
+			return ret;
+		}
+		break;
+	default:
+		return -ENOTSUP;
+	}
+
+	return 0;
+}
+
+static int tcs3400_attr_get(const struct device *dev, enum sensor_channel chan,
+			    enum sensor_attribute attr, struct sensor_value *val)
+{
+	const struct tcs3400_config *cfg = dev->config;
+	int ret;
+	/* Raw value of the register holding the attribute */
+	uint8_t reg_val;
+
+	switch (attr) {
+	case SENSOR_ATTR_GAIN:
+		ret = i2c_reg_read_byte_dt(&cfg->i2c, TCS3400_CONTROL_REG, &reg_val);
+		if (ret) {
+			return ret;
+		}
+		val->val1 = FIELD_GET(TCS3400_CONTROL_AGAIN_MASK, reg_val);
+		val->val2 = 0;
+		break;
 	default:
 		return -ENOTSUP;
 	}
@@ -245,6 +280,7 @@ static DEVICE_API(sensor, tcs3400_api) = {
 	.sample_fetch = tcs3400_sample_fetch,
 	.channel_get = tcs3400_channel_get,
 	.attr_set = tcs3400_attr_set,
+	.attr_get = tcs3400_attr_get,
 };
 
 static int tcs3400_init(const struct device *dev)
