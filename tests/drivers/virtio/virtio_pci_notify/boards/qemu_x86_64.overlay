@@ -1,0 +1,9 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* The helper tests need no virtio hardware. */
+&virtio_input_pci {
+	status = "disabled";
+};
