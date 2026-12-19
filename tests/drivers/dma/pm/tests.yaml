@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  drivers.dma.pm:
+    tags:
+      - dma
+      - pm
+    integration_platforms:
+      - da1469x_dk_pro/da14699
+      - lpcxpresso55s69/lpc55s69/cpu0
+      - mimxrt595_evk/mimxrt595s/cm33
+      - mimxrt685_evk/mimxrt685s/cm33
+    filter: dt_nodelabel_enabled("tst_dma0") and not CONFIG_SMP
