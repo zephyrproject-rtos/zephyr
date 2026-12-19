@@ -344,6 +344,12 @@ Boards
   The drivers report an enabled SCB without an enabled mode child, ``clocks`` or ``dmas`` on an
   SCB node, and a legacy compatible on an SCB with an enabled child at build time.
 
+* NXP i.MX8M Plus Cortex-M7: the Kconfig options selecting the code location and the Video PLL
+  initialization have been renamed. ``CONFIG_CODE_ITCM``, ``CONFIG_CODE_DDR`` and
+  ``CONFIG_INIT_VIDEO_PLL`` are deprecated; use :kconfig:option:`CONFIG_SOC_IMX8M_M7_CODE_ITCM`,
+  :kconfig:option:`CONFIG_SOC_IMX8M_M7_CODE_DDR` and
+  :kconfig:option:`CONFIG_SOC_IMX8M_M7_INIT_VIDEO_PLL` instead.
+
 Device Drivers and Devicetree
 *****************************
 
