@@ -58,6 +58,11 @@ KOBJECT_LOOKUP_STUBS = {
     "k_object_find",
     "k_object_wordlist_foreach",
 }
+DEBUG_SYMTAB_ENTRIES = "z_symtab_entries"
+DEBUG_SYMTAB_INFO = "z_symtab"
+DEBUG_SYMTAB_SECTIONS = {"symtab", ".symtab"}
+RODATA_SECTIONS = {"rodata", ".rodata"}
+DATA_SECTIONS = {"data", "datas", ".data"}
 
 
 class InputError(ValueError):
@@ -521,6 +526,7 @@ def check_stages(prelinked, final, manifest, checks):
     checks.equal("stage.endianness", final.elf.little_endian, prelinked.elf.little_endian)
     before = prelinked.public_objects()
     after = final.public_objects()
+    debug_table_grew = generated_debug_table_grew(prelinked, final, before, after)
     common = sorted(before.keys() & after.keys())
     for symbol in common:
         if (
@@ -538,8 +544,16 @@ def check_stages(prelinked, final, manifest, checks):
                 checks,
             )
             continue
-        for field in ("type", "value", "size"):
-            checks.equal(f"stage.{symbol}.{field}", after[symbol][field], before[symbol][field])
+        old, new = before[symbol], after[symbol]
+        label = f"stage.{symbol}"
+        checks.equal(label + ".type", new["type"], old["type"])
+        if debug_table_grew and old["type"] == new["type"] == "STT_OBJECT":
+            check_debug_data_offset(prelinked, final, before, after, symbol, checks)
+            if symbol == DEBUG_SYMTAB_ENTRIES:
+                continue
+        else:
+            checks.equal(label + ".value", new["value"], old["value"])
+        checks.equal(label + ".size", new["size"], old["size"])
     checks.report["stage"] = {
         "public_symbols_compared": len(common),
         "symbols_only_prelinked": sorted(before.keys() - after.keys()),
@@ -555,6 +569,77 @@ def check_stages(prelinked, final, manifest, checks):
             if earlier is not None and later is not None:
                 checks.equal("stage.boundary." + symbol, later["value"], earlier["value"])
     check_capacities(prelinked, final, checks)
+
+
+def check_debug_data_offset(prelinked, final, before, after, symbol, checks):
+    old, new = before[symbol], after[symbol]
+    label = f"stage.{symbol}"
+    # Debug symbol generation snapshots code addresses. Its entries and
+    # names can grow ROM and displace data objects, whose references
+    # are relocated by the linker. Userspace also snapshots object addresses.
+    old_section = prelinked.elf.get_section(old["section"])
+    new_section = final.elf.get_section(new["section"])
+    checks.equal(label + ".section", new_section.name, old_section.name)
+    old_offset = old["value"] - old_section["sh_addr"]
+    new_offset = new["value"] - new_section["sh_addr"]
+    growth = new_section["sh_size"] - old_section["sh_size"]
+    if symbol == DEBUG_SYMTAB_INFO and old_offset != new_offset:
+        old_entries, new_entries = before[DEBUG_SYMTAB_ENTRIES], after[DEBUG_SYMTAB_ENTRIES]
+        # Some linkers put the metadata after the generated entry array.
+        checks.equal(
+            label + ".follows_entries",
+            old["section"] == old_entries["section"]
+            and new["section"] == new_entries["section"]
+            and old["value"] >= old_entries["value"] + old_entries["size"]
+            and new["value"] >= new_entries["value"] + new_entries["size"],
+            True,
+        )
+        checks.equal(
+            label + ".section_offset",
+            new_offset - old_offset,
+            new_entries["size"] - old_entries["size"],
+        )
+    elif (
+        old_section.name in RODATA_SECTIONS
+        and not (old_section["sh_flags"] | new_section["sh_flags"]) & SHF_WRITE
+        and growth > 0
+    ):
+        checks.equal(label + ".section_offset_fits", 0 <= new_offset - old_offset <= growth, True)
+    elif (
+        old_section.name in DATA_SECTIONS
+        and old_offset != new_offset
+        and growth < 0
+        and new_section["sh_addr"] > old_section["sh_addr"]
+    ):
+        # A shifted data section can need less padding before an aligned object.
+        checks.equal(
+            label + ".section_end_offset",
+            new_section["sh_size"] - new_offset,
+            old_section["sh_size"] - old_offset,
+        )
+    else:
+        checks.equal(label + ".section_offset", new_offset, old_offset)
+
+
+def generated_debug_table_grew(prelinked, final, before, after):
+    if (
+        prelinked.unique("CONFIG_USERSPACE") is not None
+        or final.unique("CONFIG_USERSPACE") is not None
+    ):
+        return False
+    stub = before.get(DEBUG_SYMTAB_ENTRIES)
+    generated = after.get(DEBUG_SYMTAB_ENTRIES)
+    return (
+        stub is not None
+        and generated is not None
+        and stub["type"] == generated["type"] == "STT_OBJECT"
+        and prelinked.elf.elfclass // 8 == stub["size"] < generated["size"]
+        and all(
+            (section := image.elf.get_section(record["section"])).name in DEBUG_SYMTAB_SECTIONS
+            and section["sh_flags"] & SHF_ALLOC
+            for image, record in ((prelinked, stub), (final, generated))
+        )
+    )
 
 
 def check_lookup_replacement(prelinked, final, symbol, before, after, checks):
