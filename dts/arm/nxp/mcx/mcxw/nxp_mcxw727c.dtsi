@@ -48,6 +48,11 @@
 		zephyr,memory-region = "SMU2";
 		zephyr,memory-attr = <DT_MEM_ARM(ATTR_MPU_RAM)>;
 
+		/* NBU debug structure written by the NBU fault handlers (nbu_debug_struct_t) */
+		shmem_nbu_dbg: memory@0 {
+			reg = <0x0 0x200>;
+		};
+
 		shmem_fwk: memory@200 {
 			reg = <0x200 0x20>;
 		};

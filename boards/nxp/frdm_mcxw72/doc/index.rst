@@ -150,6 +150,8 @@ should see the following message in the terminal:
    *** Booting Zephyr OS build v3.7.0-xxx-xxxx ***
    Hello World! frdm_mcxw72
 
+.. include:: ../../common/nbu-debug.rst.inc
+
 Entering ISP Mode
 =================
 
