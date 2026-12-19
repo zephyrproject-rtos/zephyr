@@ -1832,3 +1832,8 @@ test_i2c_pac193x: pac193x@ea {
 		microchip,vsense-mode = <PAC193X_UNIPOLAR_FSR>;
 	};
 };
+
+test_i2c_icm42602: icm42602@eb {
+	compatible = "invensense,icm42602", "invensense,icm4268x";
+	reg = <0xeb>;
+};

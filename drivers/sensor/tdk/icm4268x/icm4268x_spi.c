@@ -5,7 +5,7 @@
  */
 
 #include <zephyr/sys/util.h>
-#include "icm4268x_spi.h"
+#include "icm4268x_bus.h"
 #include "icm4268x_reg.h"
 
 static inline int spi_write_register(const struct spi_dt_spec *bus, uint8_t reg, uint8_t data)
@@ -63,38 +63,28 @@ static inline int spi_read_register(const struct spi_dt_spec *bus, uint8_t reg, 
 	return spi_transceive_dt(bus, &tx, &rx);
 }
 
-int icm4268x_spi_read(const struct spi_dt_spec *bus, uint16_t reg, uint8_t *data, size_t len)
+static bool icm4268x_spi_is_ready(const union icm4268x_bus_cfg *bus)
 {
-	int res = 0;
+	return spi_is_ready_dt(&bus->spi);
+}
+
+static int icm4268x_spi_read(const union icm4268x_bus_cfg *bus, uint16_t reg, uint8_t *data,
+			     size_t len)
+{
 	uint8_t address = FIELD_GET(REG_ADDRESS_MASK, reg);
 
-	res = spi_read_register(bus, address, data, len);
-
-	return res;
+	return spi_read_register(&bus->spi, address, data, len);
 }
 
-int icm4268x_spi_update_register(const struct spi_dt_spec *bus, uint16_t reg, uint8_t mask,
-				 uint8_t data)
+static int icm4268x_spi_write(const union icm4268x_bus_cfg *bus, uint16_t reg, uint8_t data)
 {
-	uint8_t temp = 0;
-	int res = icm4268x_spi_read(bus, reg, &temp, 1);
-
-	if (res) {
-		return res;
-	}
-
-	temp &= ~mask;
-	temp |= FIELD_PREP(mask, data);
-
-	return icm4268x_spi_single_write(bus, reg, temp);
-}
-
-int icm4268x_spi_single_write(const struct spi_dt_spec *bus, uint16_t reg, uint8_t data)
-{
-	int res = 0;
 	uint8_t address = FIELD_GET(REG_ADDRESS_MASK, reg);
 
-	res = spi_write_register(bus, address, data);
-
-	return res;
+	return spi_write_register(&bus->spi, address, data);
 }
+
+const struct icm4268x_bus_io icm4268x_bus_io_spi = {
+	.is_ready = icm4268x_spi_is_ready,
+	.read = icm4268x_spi_read,
+	.write = icm4268x_spi_write,
+};

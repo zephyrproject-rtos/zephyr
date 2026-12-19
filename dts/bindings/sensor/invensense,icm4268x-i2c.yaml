@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+title: TDK InvenSense ICM-4268x 6-axis IMU on I2C
+
+description: |
+  Variant nodes on I2C list "invensense,icm4268x" as their last compatible,
+  for example "invensense,icm42688", "invensense,icm4268x"; the variant
+  bindings describe the SPI bus.
+
+compatible: "invensense,icm4268x"
+include: ["invensense,icm4268x-common.yaml", i2c-device.yaml]
