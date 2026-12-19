@@ -29,6 +29,7 @@
 		volt-sensor1 = &vref3;
 		volt-sensor2 = &vddcore;
 		volt-sensor3 = &vbat;
+		watchdog0 = &iwdg;
 	};
 
 	chosen {
@@ -308,6 +309,10 @@
 };
 
 &hash {
+	status = "okay";
+};
+
+&iwdg {
 	status = "okay";
 };
 

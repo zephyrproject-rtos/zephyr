@@ -356,6 +356,14 @@
 			};
 		};
 
+		wwdg: watchdog@40002c00 {
+			compatible = "st,stm32-window-watchdog";
+			reg = <0x40002c00 DT_SIZE_K(1)>;
+			clocks = <&rcc STM32_CLOCK(APB1, 11)>;
+			interrupts = <4 0>;
+			status = "disabled";
+		};
+
 		timers10: timer@40003000 {
 			compatible = "st,stm32-timers";
 			reg = <0x40003000 DT_SIZE_K(1)>;
@@ -1066,6 +1074,13 @@
 				st,backup-regs = <32>;
 				status = "disabled";
 			};
+		};
+
+		iwdg: watchdog@58004800 {
+			compatible = "st,stm32-watchdog";
+			reg = <0x58004800 DT_SIZE_K(1)>;
+			interrupts = <3 0>;
+			status = "disabled";
 		};
 
 		/* AHB4 peripherals */
