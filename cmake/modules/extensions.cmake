@@ -7311,6 +7311,10 @@ function(add_llext_target target_name)
       # Separate pages for W^X, norelro keeps the GOT and .data contiguous
       $<TARGET_PROPERTY:linker,llext_shared_layout>
     )
+    if("${LINKER}" STREQUAL "lld")
+      # The compiler driver default linker is not always lld
+      target_link_options(${llext_lib_target} PRIVATE -fuse-ld=lld)
+    endif()
     get_target_property(llext_shared_supported linker llext_shared_supported)
     # Kconfig cannot see linker properties, so catch a mismatch here.
     # TODO: expose linker capabilities to Kconfig.
