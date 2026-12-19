@@ -42,7 +42,12 @@ static void rtio_executor_op(struct rtio_iodev_sqe *iodev_sqe, int last_result)
 	switch (sqe->op) {
 	case RTIO_OP_CALLBACK:
 		sqe->callback.callback(iodev_sqe->r, sqe, last_result, sqe->callback.arg0);
-		rtio_iodev_sqe_ok(iodev_sqe, 0);
+		if (last_result < 0) {
+			/* Run in a failed chain, so carry the failure on */
+			rtio_iodev_sqe_err(iodev_sqe, last_result);
+		} else {
+			rtio_iodev_sqe_ok(iodev_sqe, 0);
+		}
 		break;
 	case RTIO_OP_AWAIT:
 		rtio_iodev_sqe_await_signal(iodev_sqe, rtio_executor_sqe_signaled, NULL);
@@ -201,24 +206,20 @@ static inline void rtio_executor_handle_multishot(struct rtio_iodev_sqe *iodev_s
 }
 
 /**
- * @brief Handle common logic one-shot items
+ * @brief Complete one link of a chain, with every transaction member in it
  *
- * @param[in] iodev_sqe IODEV SQE that's being marked as finished.
- * @param[in] result The result of the latest request iteration
- * @param[in] is_ok Whether or not the SQE's result was successful
+ * @param[in] curr First submission of the link
+ * @param[in] result Result for the first submission
+ * @param[in] is_ok Whether the link succeeded; if not the other members report -ECANCELED
+ *
+ * @return The first submission of the next link, or NULL if the chain ends here
  */
-static inline void rtio_executor_handle_oneshot(struct rtio_iodev_sqe *iodev_sqe,
-						int last_result, bool is_ok)
+static struct rtio_iodev_sqe *rtio_executor_complete_link(struct rtio_iodev_sqe *curr,
+							  int result, bool is_ok)
 {
-	const bool is_canceled = rtio_iodev_sqe_is_canceled(iodev_sqe);
-	struct rtio_iodev_sqe *curr = iodev_sqe;
-	struct rtio *r = iodev_sqe->r;
+	struct rtio *r = curr->r;
 	uint32_t sqe_flags;
-	int result = last_result;
 
-	/** Single-shot items may be linked as transactions or be chained together.
-	 * Untangle the set of SQEs and act accordingly on each one.
-	 */
 	do {
 		void *userdata = curr->sqe.userdata;
 		uint32_t cqe_flags = rtio_cqe_compute_flags(curr);
@@ -235,27 +236,51 @@ static inline void rtio_executor_handle_oneshot(struct rtio_iodev_sqe *iodev_sqe
 		curr = next;
 
 		if (!is_ok) {
-			/* This is an error path, so cancel any chained SQEs */
+			/* This is an error path, so cancel the rest of the transaction */
 			result = -ECANCELED;
 		}
 	} while (FIELD_GET(RTIO_SQE_TRANSACTION, sqe_flags) == 1);
 
-	/* curr should now be the last sqe in the transaction if that is what completed */
-	if (FIELD_GET(RTIO_SQE_CHAINED, sqe_flags) == 1) {
-		/* A chain cascades failure, so a canceled link stops the ones behind
-		 * it. Cancellation only ever marks the submission its handle names,
-		 * and the mark is carried forward one link at a time here rather than
-		 * by walking the chain from the canceling context, where the entries
-		 * are not owned and may be completed and recycled mid-walk. The
-		 * submission below does not reach the iodev once marked: it completes
-		 * the link with -ECANCELED, which frees it and brings us back here for
-		 * the link after it.
-		 */
-		if (is_canceled) {
-			rtio_iodev_sqe_set_canceled(curr);
-		}
-		rtio_iodev_submit(curr, last_result);
+	return FIELD_GET(RTIO_SQE_CHAINED, sqe_flags) == 1 ? curr : NULL;
+}
+
+/**
+ * @brief Handle common logic one-shot items
+ *
+ * @param[in] iodev_sqe IODEV SQE that's being marked as finished.
+ * @param[in] last_result The result of the latest request iteration
+ * @param[in] is_ok Whether or not the SQE's result was successful
+ */
+static inline void rtio_executor_handle_oneshot(struct rtio_iodev_sqe *iodev_sqe,
+						int last_result, bool is_ok)
+{
+	const bool is_canceled = rtio_iodev_sqe_is_canceled(iodev_sqe);
+	struct rtio_iodev_sqe *next = rtio_executor_complete_link(iodev_sqe, last_result, is_ok);
+
+	if (next == NULL) {
+		return;
 	}
+
+	if (is_canceled) {
+		/* A cancelled submission does not walk the list to cancel subsequent
+		 * submissions, that is left up to the executor such that when a submission
+		 * is detected as cancelled the next in the list is also cancelled.
+		 */
+		rtio_iodev_sqe_set_canceled(next);
+	} else if (!is_ok) {
+		/* A failed link stops the ones behind it, which report -ECANCELED
+		 * without running. A callback still runs, handed the error so it can
+		 * clean up, and then fails with it to carry the failure on.
+		 */
+		while (next != NULL && next->sqe.op != RTIO_OP_CALLBACK) {
+			next = rtio_executor_complete_link(next, -ECANCELED, false);
+		}
+		if (next == NULL) {
+			return;
+		}
+	}
+
+	rtio_iodev_submit(next, last_result);
 }
 
 static inline void rtio_executor_done(struct rtio_iodev_sqe *iodev_sqe, int result, bool is_ok)
