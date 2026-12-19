@@ -11,6 +11,9 @@
 #include <zephyr/kernel/mm/demand_paging.h>
 #endif /* CONFIG_DEMAND_PAGING_THREAD_STATS */
 
+#ifdef CONFIG_SCHED_CBS
+#include <zephyr/kernel/cbs.h>
+#endif
 #include <zephyr/kernel/stats.h>
 #include <zephyr/arch/arch_interface.h>
 
@@ -88,6 +91,9 @@ struct _thread_base {
 
 #ifdef CONFIG_SCHED_DEADLINE
 	int prio_deadline;
+#ifdef CONFIG_SCHED_CBS
+	struct z_cbs_account cbs;
+#endif
 #endif /* CONFIG_SCHED_DEADLINE */
 
 #if defined(CONFIG_SCHED_SCALABLE) || defined(CONFIG_WAITQ_SCALABLE)
