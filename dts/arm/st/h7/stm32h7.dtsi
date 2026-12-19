@@ -802,6 +802,7 @@
 				dmas = <&dmamux1 0 87 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
 				#address-cells = <1>;
 				#size-cells = <0>;
+				dma-names = "tx_rx";
 				status = "disabled";
 			};
 
@@ -810,6 +811,7 @@
 				dmas = <&dmamux1 1 88 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
 				#address-cells = <1>;
 				#size-cells = <0>;
+				dma-names = "tx_rx";
 				status = "disabled";
 			};
 		};

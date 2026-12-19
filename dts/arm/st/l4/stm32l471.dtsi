@@ -294,6 +294,7 @@
 				dmas = <&dma2 1 1 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
 				#address-cells = <1>;
 				#size-cells = <0>;
+				dma-names = "tx_rx";
 				status = "disabled";
 			};
 
@@ -302,6 +303,7 @@
 				dmas = <&dma2 2 1 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
 				#address-cells = <1>;
 				#size-cells = <0>;
+				dma-names = "tx_rx";
 				status = "disabled";
 			};
 		};
@@ -322,6 +324,7 @@
 				dmas = <&dma2 3 1 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
 				#address-cells = <1>;
 				#size-cells = <0>;
+				dma-names = "tx_rx";
 				status = "disabled";
 			};
 
@@ -330,6 +333,7 @@
 				dmas = <&dma2 4 1 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
 				#address-cells = <1>;
 				#size-cells = <0>;
+				dma-names = "tx_rx";
 				status = "disabled";
 			};
 		};

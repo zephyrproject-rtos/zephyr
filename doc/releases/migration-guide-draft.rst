@@ -737,6 +737,12 @@ I2S
   ``i2s_tx0: i2s@e000b000``, replacing the ``i2s_rx`` and ``i2s_tx`` node labels and node
   names. Use the new labels with :c:macro:`DEVICE_DT_GET` instead of the old device names.
 
+* The direction of an STM32 SAI sub-block is now set by :c:func:`i2s_configure` instead of its
+  ``dma-names``. The SoC devicetree names the DMA channel ``"tx_rx"``, which allows either
+  direction. Boards that set ``dma-names`` to ``"tx"`` or ``"rx"`` keep that sub-block in one
+  direction, and configuring the other direction returns ``-EINVAL``. A trigger for a direction
+  other than the configured one also returns ``-EINVAL``.
+
 Input
 =====
 
