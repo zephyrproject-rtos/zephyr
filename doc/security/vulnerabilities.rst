@@ -10507,3 +10507,36 @@ Under embargo until 2026-12-21
 ------------------
 
 Under embargo until 2026-12-21
+
+:cve:`2026-152117`
+------------------
+
+Remote NULL dereference in TCP out-of-order reassembly queue cleanup
+
+In the TCP stack, ``tcp_queue_recv_data()`` trims overlapping data from the out-of-order
+reassembly queue using an offset computed from the last fragment of the chain, but applies it to
+the head fragment. The resulting sequence gap makes ``check_seq_list()`` reject the chain, and the
+queue is freed and set to ``NULL`` while the receive queue cleanup timer stays armed. When the
+timer fires, ``tcp_cleanup_recv_queue()`` dereferences the ``NULL`` queue.
+
+A remote, unauthenticated peer can trigger this with one TCP connection and three out-of-order
+data segments held across ``CONFIG_NET_TCP_RECV_QUEUE_TIMEOUT``, halting the device. The
+dereference is reached on builds with ``CONFIG_NET_TCP_LOG_LEVEL_DBG`` or ``CONFIG_ASSERT``
+enabled; other builds discard the connection's out-of-order data and keep running.
+
+- `Zephyr project bug tracker GHSA-9765-qg6p-7r6w
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-9765-qg6p-7r6w>`_
+
+This has been fixed in main for v4.5.0
+
+- `PR 120538 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120538>`_
+
+- `PR 121906 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121906>`_
+
+- `PR 121907 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121907>`_
+
+- `PR 121908 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121908>`_
