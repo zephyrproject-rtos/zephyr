@@ -721,3 +721,32 @@ ZTEST(hwsim, test_10_timed_connect_late_ap)
 	zexpect_equal(results.status[0], WIFI_STATUS_CONN_SUCCESS, "expected success, got %d",
 		      results.status[0]);
 }
+
+/*
+ * Channel 36 is not in the 2.4 GHz band. The supplicant finds that out only
+ * after it has added the network, and the request must still fail.
+ */
+ZTEST(hwsim, test_11_connect_channel_not_in_band)
+{
+	struct wifi_connect_req_params params = default_ap_params;
+	int ret;
+
+	params.channel = 36;
+
+	ret = net_mgmt(NET_REQUEST_WIFI_CONNECT, iface_sta, &params, sizeof(params));
+	zexpect_equal(ret, -EINVAL, "connect on a channel outside the band returned %d", ret);
+}
+
+/* Fast BSS transition cannot be requested when the supplicant is built without it */
+ZTEST(hwsim, test_12_connect_ft_not_built)
+{
+	struct wifi_connect_req_params params = wpa2_psk_params;
+	int ret;
+
+	Z_TEST_SKIP_IFDEF(CONFIG_IEEE80211R);
+
+	params.ft_used = true;
+
+	ret = net_mgmt(NET_REQUEST_WIFI_CONNECT, iface_sta, &params, sizeof(params));
+	zexpect_equal(ret, -ENOTSUP, "FT connect without IEEE80211R returned %d", ret);
+}
