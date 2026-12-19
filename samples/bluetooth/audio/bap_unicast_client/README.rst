@@ -57,6 +57,27 @@ In that case you can pair this application core image with the
 :zephyr:code-sample:`bluetooth_hci_ipc` sample
 :zephyr_file:`samples/bluetooth/hci_ipc/extra-iso-bt_ll_sw_split.conf` extra configuration.
 
+RT1060 EVK Rev.C with Murata 2EL
+--------------------------------
+
+From the Zephyr repository directory, build with the 2EL shield:
+
+.. code-block:: console
+
+   west build -b mimxrt1060_evk@C/mimxrt1062/qspi \
+     -d build/bap_unicast_client_rt1060evkc_2el \
+     samples/bluetooth/audio/bap_unicast_client -- \
+     -DSHIELD=nxp_m2_2el_wifi_bt
+
+The shield enables FPU and LC3 support for this board. No additional client
+board configuration is required. With LC3 enabled, the sample transmits its
+generated test tone to the server; it does not capture audio from the codec.
+Use controller firmware with LE Audio ISO support.
+
+The ``sample.bluetooth.audio.unicast_client.nxp_m2_2el_wifi_bt.no_blobs``
+scenario checks compilation and linkage without controller firmware. Its output
+must not be flashed and does not verify Bluetooth streaming.
+
 Building for a simulated nrf52_bsim
 -----------------------------------
 
