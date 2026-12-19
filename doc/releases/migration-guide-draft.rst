@@ -1682,6 +1682,17 @@ Networking
   :kconfig:option:`CONFIG_WEBSOCKET_DEDICATED_HEAP`, fails to link. Such applications need to set
   :kconfig:option:`CONFIG_HEAP_MEM_POOL_SIZE`.
 
+* :kconfig:option:`CONFIG_NET_DHCPV4_MAX_REQUESTED_OPTIONS` now counts only the options added
+  with :c:func:`net_dhcpv4_add_option_callback`, on top of the options the DHCPv4 client always
+  requests. Its default has changed from 10 to 7. Applications that set it must subtract the
+  number of options the client requests by itself, which is between 3 and 6, depending on the
+  configuration. (:github:`129926`)
+
+* :kconfig:option:`CONFIG_NET_DHCPV4_OPTION_CALLBACKS_VENDOR_SPECIFIC` no longer selects
+  :kconfig:option:`CONFIG_NET_DHCPV4_OPTION_CALLBACKS`. Applications that use
+  :c:func:`net_dhcpv4_add_option_callback` must enable
+  :kconfig:option:`CONFIG_NET_DHCPV4_OPTION_CALLBACKS` explicitly. (:github:`129926`)
+
 Ethernet
 ========
 

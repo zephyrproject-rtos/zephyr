@@ -90,6 +90,17 @@ static const uint8_t min_req_options[] = {
 	DHCPV4_OPTIONS_DNS_SERVER
 };
 
+#if defined(CONFIG_NET_DHCPV4_OPTION_CALLBACKS)
+#define DHCPV4_REQ_LIST_MAX (CONFIG_NET_DHCPV4_MAX_REQUESTED_OPTIONS + ARRAY_SIZE(min_req_options))
+#else
+#define DHCPV4_REQ_LIST_MAX ARRAY_SIZE(min_req_options)
+#endif
+
+/* The IPv6-Only Preferred option can come on top, the list length is one byte. */
+BUILD_ASSERT(DHCPV4_REQ_LIST_MAX + IS_ENABLED(CONFIG_NET_DHCPV4_OPTION_IPV6_ONLY_PREFERRED) <=
+	     UINT8_MAX,
+	     "Too many DHCPv4 requested options, lower CONFIG_NET_DHCPV4_MAX_REQUESTED_OPTIONS");
+
 /* RFC 1497 [17] */
 static const uint8_t magic_cookie[4] = { 0x63, 0x82, 0x53, 0x63 };
 
@@ -105,9 +116,6 @@ static inline bool dhcpv4_add_cookie(struct net_pkt *pkt)
 }
 
 #if defined(CONFIG_NET_DHCPV4_OPTION_CALLBACKS)
-BUILD_ASSERT(CONFIG_NET_DHCPV4_MAX_REQUESTED_OPTIONS >= ARRAY_SIZE(min_req_options),
-	     "CONFIG_NET_DHCPV4_MAX_REQUESTED_OPTIONS is smaller than the default options");
-
 static void dhcpv4_option_callback_get_unique_types(uint8_t *types)
 {
 	struct net_dhcpv4_option_callback *cb, *tmp;
@@ -125,7 +133,7 @@ static void dhcpv4_option_callback_get_unique_types(uint8_t *types)
 		}
 
 		if (!found) {
-			if (count >= CONFIG_NET_DHCPV4_MAX_REQUESTED_OPTIONS) {
+			if (count >= DHCPV4_REQ_LIST_MAX) {
 				NET_ERR("Too many unique options in callbacks, cannot request "
 					"option %d",
 					cb->option);
@@ -142,7 +150,7 @@ static void dhcpv4_option_callback_get_unique_types(uint8_t *types)
 
 static void dhcpv4_option_callback_count(void)
 {
-	uint8_t types[CONFIG_NET_DHCPV4_MAX_REQUESTED_OPTIONS];
+	uint8_t types[DHCPV4_REQ_LIST_MAX];
 
 	dhcpv4_option_callback_get_unique_types(types);
 }
@@ -201,12 +209,6 @@ static size_t dhcpv4_req_list_set_ipv6_only(uint8_t *list, size_t count, bool ca
 	return out;
 }
 #endif /* CONFIG_NET_DHCPV4_OPTION_IPV6_ONLY_PREFERRED */
-
-#if defined(CONFIG_NET_DHCPV4_OPTION_CALLBACKS)
-#define DHCPV4_REQ_LIST_MAX CONFIG_NET_DHCPV4_MAX_REQUESTED_OPTIONS
-#else
-#define DHCPV4_REQ_LIST_MAX ARRAY_SIZE(min_req_options)
-#endif
 
 /* Add DHCPv4 minimum required options for server to reply.
  * Can be added more if needed.
