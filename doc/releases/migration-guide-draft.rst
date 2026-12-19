@@ -1131,6 +1131,21 @@ Serial
   :kconfig:option:`DT_HAS_INFINEON_UART_ENABLED` must use
   :kconfig:option:`DT_HAS_INFINEON_SCB_UART_ENABLED` instead.
 
+* The TI K3 and AM261x SoCs no longer select :kconfig:option:`CONFIG_UART_NS16550_VARIANT_NS16750`
+  by default. Their UART nodes get the 64-byte FIFO size from the ``fifo-size`` default of
+  :dtcompatible:`ti,am654-uart`. A UART node of these SoCs that lists only ``"ns16550"`` now gets
+  the 16-byte FIFO size of the default variant, unless it sets ``fifo-size``. An image for these
+  SoCs that also drives a 16750 UART must now select that variant itself. (:github:`127279`)
+
+* With :kconfig:option:`CONFIG_UART_NS16550_TI_K3`, the ns16550 driver now uses the TI K3 registers
+  only on nodes compatible with :dtcompatible:`ti,am654-uart`. The option is on by default when such
+  a node is enabled, and off without one. Out-of-tree TI K3 UART nodes that list only ``"ns16550"``
+  must list ``"ti,am654-uart"`` before it. Otherwise the driver no longer selects UART 16x mode in
+  MDR1, so a UART the bootloader did not set up stays disabled. They also need it for the TI K3 auto
+  RTS/CTS flow control, and for :c:func:`uart_fifo_fill` to stop at a full TX FIFO. On a TI K3 node,
+  ``hw-flow-control`` or :c:enumerator:`UART_CFG_FLOW_CTRL_RTS_CTS` now makes the transmitter honour
+  CTS: mux and wire the RTS and CTS pins, or disable flow control. (:github:`127279`)
+
 SPI
 ===
 

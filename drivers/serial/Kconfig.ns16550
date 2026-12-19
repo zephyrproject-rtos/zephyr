@@ -100,11 +100,14 @@ config UART_NS16550_INTEL_XSCALE
 
 config UART_NS16550_TI_K3
 	bool "Add support for NS16550 variant specific to TI K3 SoCs"
+	default y
+	depends on DT_HAS_TI_AM654_UART_ENABLED
 	select PINCTRL
 	help
 	  Enabling this configuration allows the users to use the UART port in
 	  Texas Instruments K3 SoCs by enabling a vendor specific extended register
-	  set.
+	  set. The extended registers are used only on UART nodes compatible with
+	  "ti,am654-uart".
 
 config UART_NS16550_DW8250_DW_APB
 	bool "Synopsys DesignWare 8250"
