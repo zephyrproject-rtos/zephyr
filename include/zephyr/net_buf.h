@@ -1059,7 +1059,7 @@ static inline void net_buf_simple_restore(struct net_buf_simple *buf,
  * @brief Network buffer library
  * @defgroup net_buf Network Buffer Library
  * @since 1.0
- * @version 1.1.0
+ * @version 1.2.0
  * @ingroup os_services
  * @{
  */
@@ -1949,6 +1949,24 @@ static inline void * __must_check net_buf_user_data(const struct net_buf *buf)
  * @return 0 on success or negative error number on failure.
  */
 int net_buf_user_data_copy(struct net_buf *dst, const struct net_buf *src);
+
+/**
+ * @brief Get the simple buffer of a buffer.
+ *
+ * A buffer keeps its data pointer, data length and size in a struct net_buf_simple. This function
+ * returns it for code that takes a simple buffer, such as a parser that saves and restores the
+ * position of the data with net_buf_simple_save() and net_buf_simple_restore(). The simple
+ * buffer is part of @p buf, so a change made through it is a change to @p buf, and it is valid as
+ * long as @p buf is.
+ *
+ * @param buf A valid pointer on a buffer.
+ *
+ * @return The simple buffer of @p buf.
+ */
+static inline struct net_buf_simple *net_buf_to_simple(struct net_buf *buf)
+{
+	return &buf->b;
+}
 
 /**
  * @brief Initialize buffer with the given headroom.
