@@ -146,7 +146,7 @@ static int bbram_mc146818_init(const struct device *dev)
 		.mem_size = DT_INST_PROP(n, size),					\
 	};										\
 	static struct bbram_mc146818_data bbram_data_##n;				\
-	DEVICE_DT_INST_DEFINE(n, &bbram_mc146818_init, NULL,				\
+	DEVICE_DT_INST_DEFINE(n, bbram_mc146818_init, NULL,				\
 				&bbram_data_##n, &bbram_config_##n,			\
 				POST_KERNEL,						\
 				UTIL_INC(CONFIG_MFD_MOTOROLA_MC146818_INIT_PRIORITY),	\
