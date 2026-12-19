@@ -23,6 +23,7 @@
 #include <zephyr/linker/linker-defs.h>
 #include <zephyr/cache.h>
 #include <kernel_internal.h>
+#include <wait_q.h>
 
 #ifdef Z_LIBC_PARTITION_EXISTS
 K_APPMEM_PARTITION_DEFINE(z_libc_partition);
@@ -704,6 +705,52 @@ static int thread_index_get(struct k_thread *thread)
 	return ko->data.thread_id;
 }
 
+#ifdef CONFIG_DYNAMIC_OBJECTS
+/* Whether a thread is still pending on, or polling, an object. Kernel code
+ * can wait on an object without holding permission on it, so this can be
+ * the case after its last permission is gone.
+ */
+static bool obj_has_waiters(struct k_object *ko, bool locked)
+{
+	_wait_q_t *wait_q;
+	sys_dlist_t *poll_events = NULL;
+
+	/* Objects from k_object_alloc() are not zeroed: the wait queue of
+	 * one that was never initialized holds stale heap contents, and no
+	 * thread can wait on it.
+	 */
+	if ((ko->flags & K_OBJ_FLAG_INITIALIZED) == 0U) {
+		return false;
+	}
+
+	switch (ko->type) {
+	case K_OBJ_QUEUE:
+		wait_q = &((struct k_queue *)ko->name)->wait_q;
+#ifdef CONFIG_POLL
+		poll_events = &((struct k_queue *)ko->name)->poll_events;
+#endif /* CONFIG_POLL */
+		break;
+#ifdef CONFIG_EVENTS
+	case K_OBJ_EVENT:
+		wait_q = &((struct k_event *)ko->name)->wait_q;
+		break;
+#endif /* CONFIG_EVENTS */
+	default:
+		return false;
+	}
+
+	if ((poll_events != NULL) && !sys_dlist_is_empty(poll_events)) {
+		return true;
+	}
+
+	if (locked) {
+		return z_waitq_head_locked(wait_q) != NULL;
+	}
+
+	return z_waitq_head(wait_q) != NULL;
+}
+#endif /* CONFIG_DYNAMIC_OBJECTS */
+
 /* Caller must hold lists_lock for the duration of this call so that the
  * sys_dlist_remove() below is mutually exclusive with concurrent
  * obj_list traversal in k_object_wordlist_foreach() on another CPU.
@@ -733,6 +780,15 @@ static void unref_check(struct k_object *ko, uintptr_t index, bool locked)
 		if (ko->perms[i] != 0U) {
 			goto out;
 		}
+	}
+
+	if (obj_has_waiters(ko, locked)) {
+		/* Freeing the object would leave the waiting threads linked
+		 * into freed memory, which a new object can then reuse. Keep
+		 * it until a later pass over it, such as the one made when a
+		 * thread exits, finds it idle.
+		 */
+		goto out;
 	}
 
 	/* This object has no more references. Some objects may have
