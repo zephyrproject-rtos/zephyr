@@ -432,6 +432,10 @@ Clock control
                       <&rcc STM32_SRC_PLL3_Q SPI23_SEL(1)>;
      };
 
+* :kconfig:option:`CONFIG_CLOCK_STM32_N6_PRESERVE_BOOT_CONFIG` is deprecated. Use
+  :kconfig:option:`CONFIG_CLOCK_STM32_CHAINLOAD_SKIP_RECONFIG` instead, which also covers the
+  STM32H5, STM32H7 and STM32H7RS series.
+
 Comparator
 ==========
 
