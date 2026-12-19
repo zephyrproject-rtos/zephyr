@@ -82,13 +82,13 @@ static int i2c_litex_configure(const struct device *dev, uint32_t dev_config)
 	/* Setup speed to use */
 	switch (I2C_SPEED_GET(dev_config)) {
 	case I2C_SPEED_STANDARD:
-		sys_write8(0, config->phy_speed_mode_addr);
+		sys_write32(0, config->phy_speed_mode_addr);
 		break;
 	case I2C_SPEED_FAST:
-		sys_write8(1, config->phy_speed_mode_addr);
+		sys_write32(1, config->phy_speed_mode_addr);
 		break;
 	case I2C_SPEED_FAST_PLUS:
-		sys_write8(2, config->phy_speed_mode_addr);
+		sys_write32(2, config->phy_speed_mode_addr);
 		break;
 	default:
 		k_mutex_unlock(&data->mutex);
@@ -108,7 +108,7 @@ static int i2c_litex_get_config(const struct device *dev, uint32_t *config)
 
 	*config = I2C_MODE_CONTROLLER;
 
-	switch (sys_read8(dev_config->phy_speed_mode_addr)) {
+	switch (sys_read32(dev_config->phy_speed_mode_addr)) {
 	case 0:
 		*config |= I2C_SPEED_SET(I2C_SPEED_STANDARD);
 		break;
@@ -280,7 +280,7 @@ static int i2c_litex_i2c_do_rx(const struct device *dev)
 	uint32_t rxd;
 	uint8_t rx_buf[4] = {0};
 
-	if (sys_read16(config->master_status_addr) & BIT(MASTER_STATUS_NACK_OFFSET)) {
+	if (sys_test_bit(config->master_status_addr, MASTER_STATUS_NACK_OFFSET) != 0) {
 		/* NACK received, clear RX FIFO */
 		(void)sys_read32(config->master_rxtx_addr);
 
@@ -329,26 +329,24 @@ static int i2c_litex_transfer(const struct device *dev, struct i2c_msg *msgs, ui
 	data->context.num_msgs_idx = 0;
 	data->context.buf_idx = 0;
 
-	sys_write8(1, config->master_active_addr);
+	sys_write32(1, config->master_active_addr);
 
 	/* Flush RX buffer */
-	while ((sys_read8(config->master_status_addr) &
-		BIT(MASTER_STATUS_RX_READY_OFFSET))) {
+	while (sys_test_bit(config->master_status_addr, MASTER_STATUS_RX_READY_OFFSET) != 0) {
 		(void)sys_read32(config->master_rxtx_addr);
 	}
 
-	while (!(sys_read8(config->master_status_addr) &
-		BIT(MASTER_STATUS_TX_READY_OFFSET))) {
+	while (sys_test_bit(config->master_status_addr, MASTER_STATUS_TX_READY_OFFSET) == 0) {
 		(void)sys_read32(config->master_rxtx_addr);
 	}
 
 	LOG_DBG("addr: 0x%x", addr);
-	sys_write8((uint8_t)addr, config->master_addr_addr);
+	sys_write32((uint8_t)addr, config->master_addr_addr);
 
 #if I2C_LITEX_ANY_HAS_IRQ
 	if (I2C_LITEX_HAS_IRQ) {
-		sys_write8(BIT(0), config->master_ev_pending_addr);
-		sys_write8(BIT(0), config->master_ev_enable_addr);
+		sys_write32(BIT(0), config->master_ev_pending_addr);
+		sys_write32(BIT(0), config->master_ev_enable_addr);
 		k_sem_reset(&data->sem_rx_ready);
 
 		i2c_litex_i2c_do_tx(dev);
@@ -366,15 +364,15 @@ static int i2c_litex_transfer(const struct device *dev, struct i2c_msg *msgs, ui
 	do {
 		i2c_litex_i2c_do_tx(dev);
 
-		while (!(sys_read8(config->master_status_addr) &
-			BIT(MASTER_STATUS_RX_READY_OFFSET))) {
+		while (sys_test_bit(config->master_status_addr, MASTER_STATUS_RX_READY_OFFSET) ==
+		       0) {
 			/* Wait until RX is ready */
 		}
 
 		ret = i2c_litex_i2c_do_rx(dev);
 	} while ((ret == 0) && next_msg_is_available(&data->context));
 
-	sys_write8(0, config->master_active_addr);
+	sys_write32(0, config->master_active_addr);
 
 	k_mutex_unlock(&data->mutex);
 
@@ -390,23 +388,23 @@ static int i2c_litex_recover_bus(const struct device *dev)
 
 	k_mutex_lock(&data->mutex, K_FOREVER);
 
-	sys_write8(1, config->master_active_addr);
+	sys_write32(1, config->master_active_addr);
 
 	i2c_litex_write_settings(dev, 0, 0, true);
 
-	while (!(sys_read8(config->master_status_addr) & BIT(MASTER_STATUS_TX_READY_OFFSET))) {
+	while (sys_test_bit(config->master_status_addr, MASTER_STATUS_TX_READY_OFFSET) == 0) {
 		/* Wait for TX ready */
 	}
 
 	sys_write32(0, config->master_rxtx_addr);
 
-	while (!(sys_read8(config->master_status_addr) & BIT(MASTER_STATUS_RX_READY_OFFSET))) {
+	while (sys_test_bit(config->master_status_addr, MASTER_STATUS_RX_READY_OFFSET) == 0) {
 		/* Wait for RX data */
 	}
 
 	(void)sys_read32(config->master_rxtx_addr);
 
-	sys_write8(0, config->master_active_addr);
+	sys_write32(0, config->master_active_addr);
 
 	k_mutex_unlock(&data->mutex);
 
@@ -422,17 +420,17 @@ static void i2c_litex_irq_handler(const struct device *dev)
 	struct i2c_litex_litei2c_data *data = dev->data;
 	int ret;
 
-	if (sys_read8(config->master_ev_pending_addr) & BIT(0)) {
+	if (sys_test_bit(config->master_ev_pending_addr, 0) != 0) {
 		ret = i2c_litex_i2c_do_rx(dev);
 
 		/* ack reader irq */
-		sys_write8(BIT(0), config->master_ev_pending_addr);
+		sys_write32(BIT(0), config->master_ev_pending_addr);
 
 		if ((ret == 0) && next_msg_is_available(&data->context)) {
 			i2c_litex_i2c_do_tx(dev);
 		} else {
-			sys_write8(0, config->master_ev_enable_addr);
-			sys_write8(0, config->master_active_addr);
+			sys_write32(0, config->master_ev_enable_addr);
+			sys_write32(0, config->master_active_addr);
 
 			data->ret = ret;
 
@@ -457,7 +455,7 @@ static int i2c_litex_init(const struct device *dev)
 #if I2C_LITEX_ANY_HAS_IRQ
 	if (I2C_LITEX_HAS_IRQ) {
 		/* Disable interrupts initially */
-		sys_write8(0, config->master_ev_enable_addr);
+		sys_write32(0, config->master_ev_enable_addr);
 
 		config->irq_config_func(dev);
 	}
