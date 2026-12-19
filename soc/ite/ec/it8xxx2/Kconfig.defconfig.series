@@ -25,7 +25,7 @@ config NUM_IRQS
 	default 221 if SOC_IT82000BW
 	default 186
 
-config DYNAMIC_INTERRUPTS
+configdefault DYNAMIC_INTERRUPTS
 	default y
 
 config GEN_ISR_TABLES

@@ -8,7 +8,7 @@
 #include <zephyr/linker/sections.h>
 #include <zephyr/device.h>
 
-uint8_t __kinetis_flash_config_section __kinetis_flash_config[] = {
+const uint8_t __kinetis_flash_config_section __kinetis_flash_config[] = {
 	/* Backdoor Comparison Key (unused) */
 	0xFF,
 	0xFF,

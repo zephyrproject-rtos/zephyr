@@ -79,7 +79,9 @@ zephyr_linker(ENTRY ${CONFIG_KERNEL_ENTRY})
 
 zephyr_linker_memory(NAME FLASH    FLAGS rx START ${FLASH_ADDR} SIZE ${FLASH_SIZE})
 zephyr_linker_memory(NAME RAM      FLAGS wx START ${RAM_ADDR}   SIZE ${RAM_SIZE})
-zephyr_linker_memory(NAME IDT_LIST FLAGS wx START 0xFFFF8000    SIZE 2K)
+if(NOT CONFIG_ISR_TABLES_LOCAL_DECLARATION)
+  zephyr_linker_memory(NAME IDT_LIST FLAGS wx START 0xFFFF8000 SIZE 2K)
+endif()
 
 # If ROMSTART relocation is enabled, create a *separate* load/exec memory region
 # for the vector table. This must be separate for armlink,
@@ -128,7 +130,13 @@ if(CONFIG_CORTEX_M_NULL_POINTER_EXCEPTION)
 endif()
 
 zephyr_linker_group(NAME RAM_REGION VMA RAM LMA ROM_REGION)
-zephyr_linker_group(NAME RAM_NOLOAD_REGION VMA RAM LMA RAM SYMBOL SECTION)
+if(LINKER STREQUAL "armlink")
+  # Keep RAM execution regions in one scatter load region so that armlink
+  # places ZI and UNINIT after initialized RAM without allocating load bytes.
+  zephyr_linker_group(NAME RAM_NOLOAD_REGION GROUP RAM_REGION SYMBOL SECTION)
+else()
+  zephyr_linker_group(NAME RAM_NOLOAD_REGION VMA RAM LMA RAM SYMBOL SECTION)
+endif()
 if(CONFIG_ROMSTART_DEPRECATED_SET AND CONFIG_ROMSTART_RELOCATION_ROM)
   zephyr_linker_group(NAME ROMSTART_REGION VMA ROMSTART LMA ROMSTART)
 elseif(DT_CHOSEN_ROMSTART_EXISTS AND CONFIG_ROMSTART_RELOCATION_ROM)
@@ -267,18 +275,7 @@ elseif(CONFIG_CPU_AARCH32_CORTEX_A OR CONFIG_CPU_AARCH32_CORTEX_R)
   set(VECTOR_ALIGN 32)
 endif()
 
-zephyr_linker_section_configure(
-  SECTION .rom_start
-  INPUT ".exc_vector_table*"
-        ".gnu.linkonce.irq_vector_table*"
-        ".vectors"
-  OFFSET ${CONFIG_ROM_START_OFFSET}
-  KEEP FIRST
-  SYMBOLS _vector_start _vector_end
-  ALIGN ${VECTOR_ALIGN}
-  PRIO 50
-  ${vector_table_min_size_arg}
-)
+include(${CMAKE_CURRENT_LIST_DIR}/cortex-m-vectors.cmake)
 
 dt_chosen(chosen_itcm PROPERTY "zephyr,itcm")
 if(DEFINED chosen_itcm)
@@ -298,7 +295,11 @@ if(DEFINED chosen_dtcm)
   dt_node_has_status(status_result PATH ${chosen_dtcm} STATUS okay)
   if(${status_result})
     zephyr_linker_group(NAME DTCM_REGION VMA DTCM LMA ROM_REGION)
-    zephyr_linker_group(NAME DTCM_NOLOAD_REGION VMA DTCM LMA DTCM SYMBOL SECTION)
+    if(LINKER STREQUAL "armlink")
+      zephyr_linker_group(NAME DTCM_NOLOAD_REGION GROUP DTCM_REGION SYMBOL SECTION)
+    else()
+      zephyr_linker_group(NAME DTCM_NOLOAD_REGION VMA DTCM LMA DTCM SYMBOL SECTION)
+    endif()
 
     zephyr_linker_section(NAME .dtcm_bss GROUP DTCM_NOLOAD_REGION ALIGN 4 TYPE BSS)
     zephyr_linker_section(NAME .dtcm_noinit GROUP DTCM_NOLOAD_REGION ALIGN 4 TYPE NOLOAD NOINIT)

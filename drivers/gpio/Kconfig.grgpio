@@ -5,5 +5,7 @@ config GPIO_GRGPIO2
 	bool "GRLIB GRGPIO revision 2"
 	default y
 	depends on DT_HAS_GAISLER_GRGPIO_ENABLED
+	imply DYNAMIC_INTERRUPTS if GEN_SW_ISR_TABLE_ARRAY
 	help
 	  Enable driver for GRLIB GRGPIO revision 2.
+	  GPIO interrupt configuration requires dynamic interrupts.
