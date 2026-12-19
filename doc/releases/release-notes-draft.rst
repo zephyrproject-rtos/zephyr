@@ -472,6 +472,14 @@ Libraries / Subsystems
     each write. :c:macro:`VIDEO_CTRL_FLAG_EXECUTE_ON_WRITE` makes a control with a value, such as
     a relative pan or zoom step, call the driver on each write even when the value does not change.
 
+* Regulators
+
+  * A regulator consumer framework, enabled with :kconfig:option:`CONFIG_REGULATOR_CONSUMER`, lets
+    several drivers share one regulator. It tracks enables per consumer, aggregates the voltage
+    requests of all consumers, supports exclusive ownership and reports the hardware enable status
+    of rails a PMIC turned on before boot. The option is off by default and existing users are not
+    affected. See :ref:`regulator_consumer`.
+
 * Shell
 
   * With :kconfig:option:`CONFIG_SHELL_WILDCARD` enabled, an argument containing ``*`` or ``?``
