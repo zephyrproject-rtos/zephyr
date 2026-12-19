@@ -53,6 +53,12 @@ extern "C" {
 		.tx_dummy             = DT_PROP_OR(mspi_dev, tx_dummy, 0),                        \
 		.read_cmd             = DT_PROP_OR(mspi_dev, read_command, 0),                    \
 		.write_cmd            = DT_PROP_OR(mspi_dev, write_command, 0),                   \
+		.wrap_cmd_enable      = DT_NODE_HAS_PROP(mspi_dev, read_wrap_command) ||          \
+					DT_NODE_HAS_PROP(mspi_dev, write_wrap_command),           \
+		.read_wrap_cmd        = DT_PROP_OR(mspi_dev, read_wrap_command,                   \
+						   DT_PROP_OR(mspi_dev, read_command, 0)),        \
+		.write_wrap_cmd       = DT_PROP_OR(mspi_dev, write_wrap_command,                  \
+						   DT_PROP_OR(mspi_dev, write_command, 0)),       \
 		.cmd_length           = DT_ENUM_IDX_OR(mspi_dev, command_length, 0),              \
 		.addr_length          = DT_ENUM_IDX_OR(mspi_dev, address_length, 0),              \
 		.mem_boundary         = COND_CODE_1(DT_NODE_HAS_PROP(mspi_dev, ce_break_config),  \

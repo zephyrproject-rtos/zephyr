@@ -13,6 +13,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <zephyr/dt-bindings/memory-attr/memory-attr.h>
 
 /*
  * Comp.:
@@ -109,6 +110,57 @@
 #define MMU_REGION_DT_COMPAT_FOREACH_FLAT_ENTRY(compat, attr) \
 	DT_FOREACH_STATUS_OKAY_VARGS(compat, \
 	MMU_REGION_DT_FLAT_ENTRY, attr)
+
+/**
+ * @brief Convert a DT zephyr,memory-attr value to MMU region attributes.
+ *
+ * DT_MEM_CACHEABLE selects write-back, write-allocate Normal memory,
+ * otherwise the memory is Normal non-cacheable. The memory is read / write
+ * and not executable.
+ *
+ * @param dt_attr The DT memory attribute value from zephyr,memory-attr.
+ */
+#define DT_MEM_ATTR_TO_MMU_ATTRS(dt_attr)					\
+	(MT_NORMAL | MATTR_SHARED | MPERM_R | MPERM_W |				\
+	 MATTR_MAY_MAP_L1_SECTION |						\
+	 (((DT_MEM_ATTR_GET(dt_attr) & DT_MEM_CACHEABLE) != 0) ?		\
+		(MATTR_CACHE_OUTER_WB_WA | MATTR_CACHE_INNER_WB_WA) : 0))
+
+/**
+ * @brief Auto generate an mmu region entry from a DT node's zephyr,memory-attr.
+ *
+ * Only nodes with generic memory attributes (DT_MEM_ATTR_MASK) are mapped.
+ * Nodes without zephyr,memory-attr are skipped. Nodes with architecture
+ * specific attributes only, such as the ARM MPU attributes of Cortex-M cores
+ * sharing the devicetree, get an entry of size zero, which maps nothing.
+ *
+ * @param node_id Devicetree node identifier.
+ *
+ * @note This is a wrapper of @ref MMU_REGION_FLAT_ENTRY: only the first reg
+ *       entry of the node is mapped.
+ */
+#define MMU_REGION_DT_FLAT_ENTRY_FROM_DT(node_id)				\
+	IF_ENABLED(DT_NODE_HAS_PROP(node_id, zephyr_memory_attr),		\
+		   (MMU_REGION_FLAT_ENTRY(DT_NODE_FULL_NAME(node_id),		\
+			DT_REG_ADDR(node_id),					\
+			(DT_MEM_ATTR_GET(DT_PROP(node_id, zephyr_memory_attr)) != 0) ? \
+				DT_REG_SIZE(node_id) : 0,			\
+			DT_MEM_ATTR_TO_MMU_ATTRS(DT_PROP(node_id, zephyr_memory_attr))),))
+
+/**
+ * @brief Auto generate mmu region entries for status = "okay" nodes
+ *        of a compatible from their zephyr,memory-attr property
+ *
+ * Example usage:
+ *
+ * @code{.c}
+ *      MMU_REGION_DT_COMPAT_FOREACH_FLAT_ENTRY_FROM_DT(zephyr_memory_region)
+ * @endcode
+ *
+ * @note This is a wrapper of @ref MMU_REGION_DT_FLAT_ENTRY_FROM_DT.
+ */
+#define MMU_REGION_DT_COMPAT_FOREACH_FLAT_ENTRY_FROM_DT(compat) \
+	DT_FOREACH_STATUS_OKAY(compat, MMU_REGION_DT_FLAT_ENTRY_FROM_DT)
 
 /* Region definition data structure */
 struct arm_mmu_region {

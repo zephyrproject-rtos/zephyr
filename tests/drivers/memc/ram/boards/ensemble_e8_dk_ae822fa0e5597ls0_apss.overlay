@@ -1,0 +1,11 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Analog Devices, Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+memc: &ospi_psram {};
+
+/* SRAM1 lies in the kernel virtual address space of the APSS, so it is not mapped */
+&sram1 {
+	status = "disabled";
+};

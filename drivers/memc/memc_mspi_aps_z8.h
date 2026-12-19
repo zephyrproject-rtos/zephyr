@@ -119,4 +119,5 @@ enum memc_aps_version {
 	MEMC_DEFAULT,
 	MEMC_APS256,
 	MEMC_APS6408L,
+	MEMC_APS512XXN,
 };
