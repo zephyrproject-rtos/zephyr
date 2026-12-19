@@ -45,6 +45,19 @@ config NVS_INIT_BAD_MEMORY_REGION
 	  caused by corruption or by providing a non-empty region. This option
 	  ensures a new NVS can be created.
 
+config NVS_ERASED_CHECK_BUF_SIZE
+	int "Buffer size for checking erased flash"
+	default 32
+	range 32 1024
+	help
+	  Size in bytes of the stack buffer that NVS uses to check that a flash
+	  area contains only the erase value. This check runs in nvs_mount()
+	  and after every sector erase, including garbage collection triggered
+	  by nvs_write() or nvs_delete(). A larger buffer needs fewer flash
+	  reads and shortens nvs_mount(). The buffer is allocated on the stack
+	  of the calling thread, adding CONFIG_NVS_ERASED_CHECK_BUF_SIZE - 32
+	  bytes above the 32-byte default. Must be a multiple of 4.
+
 module = NVS
 module-str = nvs
 source "subsys/logging/Kconfig.template.log_config"

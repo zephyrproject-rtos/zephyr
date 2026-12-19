@@ -34,3 +34,10 @@ tests:
   filesystem.nvs.gc_pack:
     extra_args: DTC_OVERLAY_FILE=boards/native_sim_gc_pack.overlay
     platform_allow: native_sim
+  keyvalstorage.nvs.erased_check_buf:
+    extra_args:
+      - CONFIG_NVS_ERASED_CHECK_BUF_SIZE=256
+    platform_allow:
+      - qemu_x86
+      - mps2/an385
+      - native_sim

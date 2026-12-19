@@ -332,8 +332,13 @@ ZTESTABLE_STATIC int nvs_flash_cmp_const(struct nvs_fs *fs, uint32_t addr,
 	int rc;
 	size_t bytes_to_cmp, block_size, i;
 	const uint32_t value32 = (uint32_t)value * 0x01010101U;
-	uint32_t buf[NVS_BLOCK_SIZE / sizeof(uint32_t)];
+	uint32_t buf[NVS_ERASED_CHECK_BUF_SIZE / sizeof(uint32_t)];
 	const uint8_t *buf8 = (const uint8_t *)buf;
+
+	BUILD_ASSERT(NVS_ERASED_CHECK_BUF_SIZE >= NVS_BLOCK_SIZE,
+		     "NVS_ERASED_CHECK_BUF_SIZE must be at least NVS_BLOCK_SIZE");
+	BUILD_ASSERT((NVS_ERASED_CHECK_BUF_SIZE % sizeof(uint32_t)) == 0,
+		     "NVS_ERASED_CHECK_BUF_SIZE must be a multiple of 4");
 
 	block_size =
 		sizeof(buf) & ~(fs->flash_parameters->write_block_size - 1U);

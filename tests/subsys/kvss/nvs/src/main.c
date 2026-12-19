@@ -1196,7 +1196,7 @@ ZTEST_F(nvs, test_nvs_flash_cmp_const)
 
 	erase_val = fixture->fs.flash_parameters->erase_value;
 	wbs = fixture->fs.flash_parameters->write_block_size;
-	block_size = NVS_BLOCK_SIZE & ~(wbs - 1U);
+	block_size = NVS_ERASED_CHECK_BUF_SIZE & ~(wbs - 1U);
 
 	const size_t lengths[] = {
 		1U, 3U, 4U, 5U, block_size - 1U, block_size, block_size + 3U,
