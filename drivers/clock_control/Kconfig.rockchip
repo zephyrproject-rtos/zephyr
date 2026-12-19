@@ -7,3 +7,11 @@ config CLOCK_CONTROL_ROCKCHIP_RK3588
 	depends on DT_HAS_ROCKCHIP_RK3588_CRU_CLK_ENABLED
 	help
 	  Enable clock control for the Rockchip RK3588 CRU.
+
+config CLOCK_CONTROL_ROCKCHIP_RK3568
+	bool "Rockchip RK3568 PMUCRU and CRU clock controller"
+	default y
+	depends on DT_HAS_ROCKCHIP_RK3568_CRU_CLK_ENABLED || \
+		DT_HAS_ROCKCHIP_RK3568_PMUCRU_CLK_ENABLED
+	help
+	  Enable clock control for the Rockchip RK3568 PMUCRU and CRU.
