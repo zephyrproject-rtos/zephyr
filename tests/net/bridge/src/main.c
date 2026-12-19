@@ -44,6 +44,9 @@ struct eth_fake_context {
 	struct net_pkt *sent_pkt;
 	uint8_t mac_address[6];
 	bool promisc_mode;
+	/* The multicast addresses the device was told to listen to */
+	struct net_eth_addr filter[16];
+	bool filter_used[16];
 	/* Destination MAC of the last locally originated IPv4 frame seen on
 	 * this interface, used by the local-TX regression test.
 	 */
@@ -144,7 +147,77 @@ static int eth_fake_send(const struct device *dev,
 static enum ethernet_hw_caps eth_fake_get_capabilities(const struct device *dev,
 						       struct net_if *iface __unused)
 {
-	return ETHERNET_PROMISC_MODE;
+	return ETHERNET_PROMISC_MODE | ETHERNET_HW_FILTERING;
+}
+
+#if defined(NET_ETH_MCAST_FILTER_SUPPORTED)
+/* A driver may hold a lock of its own when it is told about an address, and
+ * read the addresses back elsewhere with that lock held. The L2 must not keep
+ * the addresses locked while it tells the device then, which is checked by
+ * reading them from another thread meanwhile.
+ */
+static K_SEM_DEFINE(filter_read_done, 0, 1);
+static struct net_if *filter_read_iface;
+
+static void filter_read_cb(struct net_if *iface, const struct net_eth_mcast_addr *maddr,
+			   void *user_data)
+{
+	ARG_UNUSED(iface);
+	ARG_UNUSED(maddr);
+	ARG_UNUSED(user_data);
+}
+
+static void filter_read_handler(struct k_work *work)
+{
+	ARG_UNUSED(work);
+
+	net_eth_mcast_addr_foreach(filter_read_iface, filter_read_cb, NULL);
+	k_sem_give(&filter_read_done);
+}
+
+static K_WORK_DEFINE(filter_read_work, filter_read_handler);
+
+static void eth_fake_filter_read(struct eth_fake_context *ctx)
+{
+	filter_read_iface = ctx->iface;
+	k_work_submit(&filter_read_work);
+	zassert_ok(k_sem_take(&filter_read_done, K_SECONDS(1)),
+		   "The addresses are locked while the device is told");
+}
+#else
+static void eth_fake_filter_read(struct eth_fake_context *ctx)
+{
+	ARG_UNUSED(ctx);
+}
+#endif /* NET_ETH_MCAST_FILTER_SUPPORTED */
+
+/* The L2 tells a device once to listen to an address, and once to stop */
+static int eth_fake_filter(struct eth_fake_context *ctx, const struct ethernet_filter *filter)
+{
+	int free_slot = -1;
+
+	eth_fake_filter_read(ctx);
+
+	ARRAY_FOR_EACH(ctx->filter, i) {
+		if (!ctx->filter_used[i]) {
+			free_slot = i;
+			continue;
+		}
+
+		if (memcmp(&ctx->filter[i], &filter->mac_address, sizeof(ctx->filter[i])) == 0) {
+			zassert_false(filter->set, "Address set twice");
+			ctx->filter_used[i] = false;
+			return 0;
+		}
+	}
+
+	zassert_true(filter->set, "Address unset that was not set");
+	zassert_true(free_slot >= 0, "Fake filter is full");
+
+	ctx->filter[free_slot] = filter->mac_address;
+	ctx->filter_used[free_slot] = true;
+
+	return 0;
 }
 
 static int eth_fake_set_config(const struct device *dev,
@@ -163,6 +236,9 @@ static int eth_fake_set_config(const struct device *dev,
 		ctx->promisc_mode = config->promisc_mode;
 
 		break;
+
+	case ETHERNET_CONFIG_TYPE_FILTER:
+		return eth_fake_filter(ctx, &config->filter);
 
 	default:
 		return -ENOTSUP;
@@ -410,6 +486,195 @@ static void test_bridge_link_addr(void)
 		      "bridge link address is not locally administered");
 #endif
 }
+
+#if defined(NET_ETH_MCAST_FILTER_SUPPORTED)
+struct mcast_find {
+	const struct net_eth_addr *addr;
+	int found;
+};
+
+static void mcast_find_cb(struct net_if *iface, const struct net_eth_mcast_addr *maddr,
+			  void *user_data)
+{
+	struct mcast_find *find = user_data;
+
+	ARG_UNUSED(iface);
+
+	if (memcmp(&maddr->addr, find->addr, sizeof(*find->addr)) == 0) {
+		find->found++;
+	}
+}
+
+/* Whether the device of a port was told to listen to a group */
+static bool port_filter_has_group(struct net_if *iface, const struct net_eth_addr *addr)
+{
+	struct eth_fake_context *ctx = net_if_get_device(iface)->data;
+
+	ARRAY_FOR_EACH(ctx->filter, i) {
+		if (ctx->filter_used[i] && memcmp(&ctx->filter[i], addr, sizeof(*addr)) == 0) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/* The device of a port listens to a group, and a driver that reads the groups
+ * of the port back finds it there once, or neither.
+ */
+static void check_port_group(struct net_if *iface, const struct net_eth_addr *addr, bool joined)
+{
+	struct mcast_find find = {.addr = addr};
+
+	net_eth_mcast_addr_foreach(iface, mcast_find_cb, &find);
+
+	zassert_equal(find.found, joined ? 1 : 0, "iface %d: group ..:%02x listed %d times",
+		      net_if_get_by_iface(iface), addr->addr[5], find.found);
+	zassert_equal(port_filter_has_group(iface, addr), joined,
+		      "iface %d: device %slistening to group ..:%02x", net_if_get_by_iface(iface),
+		      joined ? "not " : "", addr->addr[5]);
+}
+
+static void check_ports_group(const struct net_eth_addr *addr, bool joined)
+{
+	for (int i = 0; i < ARRAY_SIZE(fake_iface); i++) {
+		check_port_group(fake_iface[i], addr, joined);
+	}
+}
+
+/* The devices of the ports are told to listen to a group joined on the bridge
+ * interface, once, and to stop when its last user on the bridge leaves it.
+ */
+static void test_bridge_mcast(void)
+{
+	static const struct net_eth_addr group = {.addr = {0x01, 0x00, 0x5e, 0x00, 0x53, 0x01}};
+
+	check_ports_group(&group, false);
+
+	zassert_ok(net_eth_mcast_addr_add(bridge, &group));
+	check_ports_group(&group, true);
+
+	/* A second user of the group */
+	zassert_ok(net_eth_mcast_addr_add(bridge, &group));
+	zassert_ok(net_eth_mcast_addr_rm(bridge, &group));
+	check_ports_group(&group, true);
+
+	zassert_ok(net_eth_mcast_addr_rm(bridge, &group));
+	check_ports_group(&group, false);
+
+	zassert_equal(net_eth_mcast_addr_rm(bridge, &group), -ENOENT);
+
+	/* The group is one of the bridge interface, not of the ports */
+	for (int i = 0; i < ARRAY_SIZE(fake_iface); i++) {
+		zassert_equal(net_eth_mcast_addr_rm(fake_iface[i], &group), -ENOENT);
+	}
+}
+
+/* The device of a port that is added to the bridge is told about the groups of
+ * the bridge interface, and stops listening to them when the port is removed.
+ */
+static void test_bridge_mcast_port(void)
+{
+	static const struct net_eth_addr group = {.addr = {0x01, 0x00, 0x5e, 0x00, 0x53, 0x02}};
+
+	zassert_ok(net_eth_mcast_addr_add(bridge, &group));
+
+	zassert_ok(eth_bridge_iface_remove(bridge, fake_iface[2]));
+	check_port_group(fake_iface[2], &group, false);
+	check_port_group(fake_iface[0], &group, true);
+
+	zassert_ok(eth_bridge_iface_add(bridge, fake_iface[2]));
+	check_ports_group(&group, true);
+
+	zassert_ok(net_eth_mcast_addr_rm(bridge, &group));
+	check_ports_group(&group, false);
+}
+
+/* A group that a port and the bridge interface both listen to is set once on
+ * the device of the port, by the first of them, and unset by the last.
+ */
+static void test_bridge_mcast_port_own(void)
+{
+	static const struct net_eth_addr group = {.addr = {0x01, 0x00, 0x5e, 0x00, 0x53, 0x03}};
+	struct net_if *port = fake_iface[2];
+
+	/* The port first, and the bridge interface the last to leave */
+	zassert_ok(net_eth_mcast_addr_add(port, &group));
+	zassert_ok(net_eth_mcast_addr_add(bridge, &group));
+	check_ports_group(&group, true);
+
+	zassert_ok(net_eth_mcast_addr_rm(port, &group));
+	check_ports_group(&group, true);
+
+	/* The bridge interface first, and the port the last to leave */
+	zassert_ok(net_eth_mcast_addr_add(port, &group));
+	zassert_ok(net_eth_mcast_addr_rm(bridge, &group));
+	check_port_group(port, &group, true);
+	check_port_group(fake_iface[0], &group, false);
+
+	/* The port keeps its own group through leaving and joining the bridge */
+	zassert_ok(net_eth_mcast_addr_add(bridge, &group));
+	zassert_ok(eth_bridge_iface_remove(bridge, port));
+	check_port_group(port, &group, true);
+
+	zassert_ok(eth_bridge_iface_add(bridge, port));
+	check_ports_group(&group, true);
+
+	zassert_ok(net_eth_mcast_addr_rm(bridge, &group));
+	check_port_group(port, &group, true);
+
+	zassert_ok(net_eth_mcast_addr_rm(port, &group));
+	check_ports_group(&group, false);
+}
+
+/* The groups of the bridge interface take no room in the groups of a port */
+static void test_bridge_mcast_port_full(void)
+{
+	static const struct net_eth_addr group = {.addr = {0x01, 0x00, 0x5e, 0x00, 0x53, 0x04}};
+	struct net_eth_addr filler = {.addr = {0x01, 0x00, 0x5e, 0x00, 0x54, 0x00}};
+	struct net_if *port = fake_iface[2];
+	int filled = 0;
+
+	while (net_eth_mcast_addr_add(port, &filler) == 0) {
+		filled++;
+		filler.addr[5]++;
+	}
+
+	zassert_true(filled > 0);
+
+	zassert_ok(net_eth_mcast_addr_add(bridge, &group));
+	check_ports_group(&group, true);
+
+	zassert_ok(eth_bridge_iface_remove(bridge, port));
+	zassert_ok(eth_bridge_iface_add(bridge, port));
+	check_ports_group(&group, true);
+
+	zassert_ok(net_eth_mcast_addr_rm(bridge, &group));
+	check_ports_group(&group, false);
+
+	while (filled-- > 0) {
+		filler.addr[5]--;
+		zassert_ok(net_eth_mcast_addr_rm(port, &filler));
+	}
+}
+
+#if defined(CONFIG_NET_IPV4)
+/* An IPv4 multicast address added to the bridge interface is listened to on
+ * the ports, with its Ethernet multicast address.
+ */
+static void test_bridge_mcast_ipv4(void)
+{
+	struct net_in_addr maddr = {{{224, 0, 1, 187}}};
+	static const struct net_eth_addr group = {.addr = {0x01, 0x00, 0x5e, 0x00, 0x01, 0xbb}};
+
+	zassert_not_null(net_if_ipv4_maddr_add(bridge, &maddr));
+	check_ports_group(&group, true);
+
+	zassert_true(net_if_ipv4_maddr_rm(bridge, &maddr));
+	check_ports_group(&group, false);
+}
+#endif /* CONFIG_NET_IPV4 */
+#endif /* NET_ETH_MCAST_FILTER_SUPPORTED */
 
 /*
  * When the bridge interface owns an IPv4 address it can originate traffic of
@@ -1412,6 +1677,15 @@ ZTEST(net_eth_bridge, test_net_eth_bridge)
 	DBG("With bridging\n");
 	test_setup_bridge();
 	test_bridge_link_addr();
+#if defined(NET_ETH_MCAST_FILTER_SUPPORTED)
+	test_bridge_mcast();
+	test_bridge_mcast_port();
+	test_bridge_mcast_port_own();
+	test_bridge_mcast_port_full();
+#if defined(CONFIG_NET_IPV4)
+	test_bridge_mcast_ipv4();
+#endif
+#endif
 #if defined(CONFIG_NET_IPV4)
 	test_local_ipv4_tx_unicast();
 	test_local_ipv4_tx_unicast_arp_miss();

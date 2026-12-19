@@ -763,6 +763,13 @@ struct ethernet_context {
 #if defined(NET_ETH_MCAST_FILTER_SUPPORTED)
 	/** L2 multicast addresses this interface listens to */
 	struct net_eth_mcast_addr mcast_addrs[NET_ETH_MCAST_FILTER_COUNT];
+
+#if defined(CONFIG_NET_ETHERNET_BRIDGE)
+	/** The bridge interface whose L2 multicast addresses the device of
+	 * this interface listens to as well, as one of its ports
+	 */
+	struct net_if *mcast_bridge;
+#endif
 #endif
 
 	/** Is network carrier up */
@@ -1009,6 +1016,12 @@ typedef void (*net_eth_mcast_addr_cb_t)(struct net_if *iface,
  * address is joined by its first user. A device that has no receive filter
  * passes the group up anyway, so the group is joined in that case too.
  *
+ * A bridge interface has no device of its own. A group joined on it is tracked
+ * for the bridge interface, and the device of each port of the bridge is told
+ * to listen to it, unless the port joined the group itself. In the same way
+ * the device of a port keeps listening to a group that the port leaves while
+ * the bridge interface is joined to it.
+ *
  * This is called by the Ethernet L2 itself when the IP level or a packet
  * socket joins a multicast group. Drivers should not need to call this.
  *
@@ -1043,7 +1056,8 @@ int net_eth_mcast_addr_rm(struct net_if *iface,
  *
  * @details Drivers that reprogram their whole receive filter when they get
  * an ETHERNET_CONFIG_TYPE_FILTER request can use this to find out what the
- * device should listen to. The callback must not join or leave a group.
+ * device should listen to. The callback must not join or leave a group. For
+ * a port of a bridge this includes the addresses of the bridge interface.
  *
  * @param iface Network interface
  * @param cb Callback to call for each multicast address

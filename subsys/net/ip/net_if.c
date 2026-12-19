@@ -26,6 +26,7 @@ LOG_MODULE_REGISTER(net_if, CONFIG_NET_IF_LOG_LEVEL);
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/net_mgmt.h>
 #include <zephyr/net/ethernet.h>
+#include <zephyr/net/ethernet_bridge.h>
 #ifdef CONFIG_WIFI_NM
 #include <zephyr/net/wifi_nm.h>
 #endif
@@ -865,8 +866,9 @@ static int net_if_mcast_ip_addr_update(struct net_if *iface __maybe_unused,
 				       bool add __maybe_unused)
 {
 #if defined(CONFIG_NET_L2_ETHERNET)
-	if (net_if_l2(iface) == &NET_L2_GET_NAME(ETHERNET) ||
-	    net_eth_is_vlan_interface(iface)) {
+	/* A bridge interface passes the group on to its Ethernet ports */
+	if (net_if_l2(iface) == &NET_L2_GET_NAME(ETHERNET) || net_eth_is_vlan_interface(iface) ||
+	    net_eth_is_bridge(iface)) {
 		return net_eth_mcast_ip_addr_update(iface, addr, add);
 	}
 #endif

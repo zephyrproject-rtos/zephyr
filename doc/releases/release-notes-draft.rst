@@ -376,6 +376,8 @@ Libraries / Subsystems
       block them, unless the device also reports the new
       :c:enumerator:`ETHERNET_HW_STP_PORT_STATE` capability and takes the port state and FDB
       flushes from the protocol.
+    * The devices of the ports of a bridge are now told to listen to the multicast groups joined
+      on the bridge interface, so that a port whose device filters multicast passes them up.
 
   * Packet filter
 

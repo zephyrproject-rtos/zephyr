@@ -91,6 +91,21 @@ void net_eth_bridge_foreach(eth_bridge_cb_t cb, void *user_data)
 	net_if_foreach(iface_cb, &br_user_data);
 }
 
+bool net_eth_is_bridge(struct net_if *iface)
+{
+	return iface != NULL && net_if_l2(iface) == &NET_L2_GET_NAME(VIRTUAL) &&
+	       (net_virtual_get_iface_capabilities(iface) & VIRTUAL_INTERFACE_BRIDGE) != 0;
+}
+
+#if defined(NET_ETH_MCAST_FILTER_SUPPORTED)
+struct net_eth_mcast_addr *eth_bridge_mcast_addrs(struct net_if *br)
+{
+	struct eth_bridge_iface_context *ctx = net_if_get_device(br)->data;
+
+	return ctx->mcast_addrs;
+}
+#endif
+
 int eth_bridge_get_index(struct net_if *br)
 {
 	return net_if_get_by_iface(br);
@@ -174,6 +189,13 @@ int eth_bridge_iface_add(struct net_if *br, struct net_if *iface)
 				count++;
 			}
 		}
+	}
+
+	/* The device of the new port listens to what the bridge interface
+	 * listens to
+	 */
+	if (added != SIZE_MAX) {
+		net_eth_mcast_bridge_port_update(br, iface, true);
 	}
 
 	if (IS_ENABLED(CONFIG_NET_ETHERNET_BRIDGE_STP) && added != SIZE_MAX) {
@@ -268,6 +290,8 @@ int eth_bridge_iface_remove(struct net_if *br, struct net_if *iface)
 			eth_ctx->bridge = NULL;
 			eth_ctx->bridge_port = 0U;
 			found = true;
+
+			net_eth_mcast_bridge_port_update(br, iface, false);
 		}
 
 		/* Calculate how many interfaces are added to this bridge */

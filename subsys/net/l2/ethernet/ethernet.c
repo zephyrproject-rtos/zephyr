@@ -29,6 +29,7 @@ LOG_MODULE_REGISTER(net_ethernet, CONFIG_NET_L2_ETHERNET_LOG_LEVEL);
 #include <zephyr/internal/syscall_handler.h>
 
 #include "arp.h"
+#include "bridge/bridge_internal.h"
 #include "eth_stats.h"
 #include "net_private.h"
 #include "ipv6.h"
@@ -295,6 +296,18 @@ static int ethernet_mcast_filter_set(struct net_if *iface,
  */
 static K_MUTEX_DEFINE(mcast_lock);
 
+/* Serializes the changes to the L2 multicast addresses, from the address that
+ * is tracked to the device that is told about it, so that a device hears of
+ * the first user of a group and of the last one in that order. This matters
+ * all the more for a port of a bridge, whose device listens for two.
+ *
+ * It is taken before mcast_lock, which is released again before a device is
+ * told: a driver may take a lock of its own there, and may read the addresses
+ * back with that lock held, which only takes mcast_lock. The addresses do not
+ * change while this lock is held, so its holder reads them without mcast_lock.
+ */
+static K_MUTEX_DEFINE(mcast_update_lock);
+
 /* A VLAN interface has no receive filter of its own, the groups belong to
  * the Ethernet interface it is attached to.
  */
@@ -307,35 +320,138 @@ static struct net_if *ethernet_mcast_iface(struct net_if *iface)
 	return iface;
 }
 
-/* Return the interface context if the L2 multicast addresses of the
- * interface are tracked, NULL otherwise.
+/* Return the L2 multicast addresses that are tracked for the interface, an
+ * array of NET_ETH_MCAST_FILTER_COUNT, or NULL if they are not tracked. A
+ * bridge interface has no device of its own: its addresses are kept by the
+ * bridge, and its ports listen for it.
  */
-static struct ethernet_context *ethernet_mcast_ctx(struct net_if *iface)
+static struct net_eth_mcast_addr *ethernet_mcast_addrs(struct net_if *iface)
 {
+	struct ethernet_context *ctx;
+
+	if (IS_ENABLED(CONFIG_NET_ETHERNET_BRIDGE) && net_eth_is_bridge(iface)) {
+		return eth_bridge_mcast_addrs(iface);
+	}
+
 	if (net_if_l2(iface) != &NET_L2_GET_NAME(ETHERNET)) {
 		return NULL;
 	}
 
-	return net_if_l2_data(iface);
+	ctx = net_if_l2_data(iface);
+
+	return ctx->mcast_addrs;
 }
 
-static struct net_eth_mcast_addr *ethernet_mcast_addr_find(
-	struct ethernet_context *ctx, const struct net_eth_addr *addr)
+static struct net_eth_mcast_addr *ethernet_mcast_addr_find(struct net_eth_mcast_addr *addrs,
+							    const struct net_eth_addr *addr)
 {
-	ARRAY_FOR_EACH_PTR(ctx->mcast_addrs, maddr) {
-		if (maddr->is_used &&
-		    memcmp(&maddr->addr, addr, sizeof(*addr)) == 0) {
-			return maddr;
+	for (size_t i = 0; i < NET_ETH_MCAST_FILTER_COUNT; i++) {
+		if (addrs[i].is_used && memcmp(&addrs[i].addr, addr, sizeof(*addr)) == 0) {
+			return &addrs[i];
 		}
 	}
 
 	return NULL;
 }
 
+/* Return the bridge interface that the Ethernet interface is a port of, as
+ * far as its multicast addresses go, NULL if it is none.
+ */
+static struct net_if *ethernet_mcast_bridge(struct net_if *iface)
+{
+#if defined(CONFIG_NET_ETHERNET_BRIDGE)
+	if (net_if_l2(iface) == &NET_L2_GET_NAME(ETHERNET)) {
+		struct ethernet_context *ctx = net_if_l2_data(iface);
+
+		return ctx->mcast_bridge;
+	}
+#else
+	ARG_UNUSED(iface);
+#endif
+
+	return NULL;
+}
+
+/* The device of a port listens to the groups of the port and to those of its
+ * bridge interface. Tell it about a group of the bridge interface, unless the
+ * port listens to that group for itself. Called with the update lock held.
+ *
+ * A device that refuses the group does not keep the bridge interface from
+ * joining it: the group is tracked, and the other ports listen to it.
+ */
+static void ethernet_mcast_bridge_port_set(struct net_if *port, const struct net_eth_addr *addr,
+					   bool is_joined)
+{
+	int ret;
+
+	if (ethernet_mcast_addr_find(ethernet_mcast_addrs(port), addr) != NULL) {
+		return;
+	}
+
+	ret = ethernet_mcast_filter_set(port, addr, is_joined);
+	if (ret < 0 && ret != -ENOTSUP) {
+		NET_WARN("iface %d (%p) address %s of its bridge not %s (%d)",
+			 net_if_get_by_iface(port), port,
+			 net_sprint_ll_addr(addr->addr, sizeof(*addr)),
+			 is_joined ? "joined" : "left", ret);
+	}
+}
+
+/* A group was joined by its first user on the interface, or left by its last
+ * one: tell the devices that listen for the interface. That is each port of a
+ * bridge interface, and the device of an Ethernet interface, unless that is a
+ * port of a bridge whose interface listens to the group. Called with the
+ * update lock held.
+ */
+static int ethernet_mcast_device_set(struct net_if *iface, const struct net_eth_addr *addr,
+				     bool is_joined)
+{
+	struct net_if *bridge = ethernet_mcast_bridge(iface);
+
+	if (IS_ENABLED(CONFIG_NET_ETHERNET_BRIDGE) && net_eth_is_bridge(iface)) {
+		STRUCT_SECTION_FOREACH(net_if, port) {
+			if (ethernet_mcast_bridge(port) == iface) {
+				ethernet_mcast_bridge_port_set(port, addr, is_joined);
+			}
+		}
+
+		return 0;
+	}
+
+	if (bridge != NULL &&
+	    ethernet_mcast_addr_find(ethernet_mcast_addrs(bridge), addr) != NULL) {
+		return 0;
+	}
+
+	return ethernet_mcast_filter_set(iface, addr, is_joined);
+}
+
+#if defined(CONFIG_NET_ETHERNET_BRIDGE)
+void net_eth_mcast_bridge_port_update(struct net_if *br, struct net_if *port, bool add)
+{
+	struct net_eth_mcast_addr *addrs = ethernet_mcast_addrs(br);
+	struct ethernet_context *ctx = net_if_l2_data(port);
+
+	k_mutex_lock(&mcast_update_lock, K_FOREVER);
+
+	k_mutex_lock(&mcast_lock, K_FOREVER);
+	ctx->mcast_bridge = add ? br : NULL;
+	k_mutex_unlock(&mcast_lock);
+
+	for (size_t i = 0; i < NET_ETH_MCAST_FILTER_COUNT; i++) {
+		if (addrs[i].is_used) {
+			ethernet_mcast_bridge_port_set(port, &addrs[i].addr, add);
+		}
+	}
+
+	k_mutex_unlock(&mcast_update_lock);
+}
+#endif /* CONFIG_NET_ETHERNET_BRIDGE */
+
 int net_eth_mcast_addr_add(struct net_if *iface, const struct net_eth_addr *addr)
 {
 	struct net_eth_mcast_addr *maddr, *free_slot = NULL;
-	struct ethernet_context *ctx;
+	struct net_eth_mcast_addr *addrs;
 	bool program = false;
 	int ret = 0;
 
@@ -348,14 +464,15 @@ int net_eth_mcast_addr_add(struct net_if *iface, const struct net_eth_addr *addr
 		return -ENOTSUP;
 	}
 
-	ctx = ethernet_mcast_ctx(iface);
-	if (ctx == NULL) {
+	addrs = ethernet_mcast_addrs(iface);
+	if (addrs == NULL) {
 		return -ENOTSUP;
 	}
 
+	k_mutex_lock(&mcast_update_lock, K_FOREVER);
 	k_mutex_lock(&mcast_lock, K_FOREVER);
 
-	maddr = ethernet_mcast_addr_find(ctx, addr);
+	maddr = ethernet_mcast_addr_find(addrs, addr);
 	if (maddr != NULL) {
 		atomic_inc(&maddr->atomic_ref);
 
@@ -366,9 +483,9 @@ int net_eth_mcast_addr_add(struct net_if *iface, const struct net_eth_addr *addr
 		goto out;
 	}
 
-	ARRAY_FOR_EACH_PTR(ctx->mcast_addrs, entry) {
-		if (!entry->is_used) {
-			free_slot = entry;
+	for (size_t i = 0; i < NET_ETH_MCAST_FILTER_COUNT; i++) {
+		if (!addrs[i].is_used) {
+			free_slot = &addrs[i];
 			break;
 		}
 	}
@@ -403,7 +520,7 @@ out:
 	k_mutex_unlock(&mcast_lock);
 
 	/* The device is told about the group only when it is joined by the
-	 * first user, and the filter is programmed with the lock released as
+	 * first user, and the filter is programmed with mcast_lock released as
 	 * the driver may block and may want to read the addresses back.
 	 *
 	 * A controller that has no receive filter passes the group up anyway,
@@ -413,9 +530,9 @@ out:
 	 * device later reprograms its filter from it.
 	 */
 	if (program) {
-		ret = ethernet_mcast_filter_set(iface, addr, true);
+		ret = ethernet_mcast_device_set(iface, addr, true);
 		if (ret == -ENOTSUP) {
-			return 0;
+			ret = 0;
 		}
 
 		if (ret < 0) {
@@ -423,13 +540,15 @@ out:
 		}
 	}
 
+	k_mutex_unlock(&mcast_update_lock);
+
 	return ret;
 }
 
 int net_eth_mcast_addr_rm(struct net_if *iface, const struct net_eth_addr *addr)
 {
 	struct net_eth_mcast_addr *maddr;
-	struct ethernet_context *ctx;
+	struct net_eth_mcast_addr *addrs;
 	bool program = false;
 	int ret = 0;
 
@@ -442,14 +561,15 @@ int net_eth_mcast_addr_rm(struct net_if *iface, const struct net_eth_addr *addr)
 		return -ENOTSUP;
 	}
 
-	ctx = ethernet_mcast_ctx(iface);
-	if (ctx == NULL) {
+	addrs = ethernet_mcast_addrs(iface);
+	if (addrs == NULL) {
 		return -ENOTSUP;
 	}
 
+	k_mutex_lock(&mcast_update_lock, K_FOREVER);
 	k_mutex_lock(&mcast_lock, K_FOREVER);
 
-	maddr = ethernet_mcast_addr_find(ctx, addr);
+	maddr = ethernet_mcast_addr_find(addrs, addr);
 	if (maddr == NULL) {
 		/* The group was never joined, so the device was never told
 		 * about it either and there is nothing to unset.
@@ -479,11 +599,13 @@ out:
 	 * and that is not a failure to leave the group.
 	 */
 	if (program) {
-		ret = ethernet_mcast_filter_set(iface, addr, false);
+		ret = ethernet_mcast_device_set(iface, addr, false);
 		if (ret == -ENOTSUP) {
 			ret = 0;
 		}
 	}
+
+	k_mutex_unlock(&mcast_update_lock);
 
 	return ret;
 }
@@ -491,7 +613,8 @@ out:
 void net_eth_mcast_addr_foreach(struct net_if *iface,
 				net_eth_mcast_addr_cb_t cb, void *user_data)
 {
-	struct ethernet_context *ctx;
+	struct net_eth_mcast_addr *addrs, *bridge_addrs = NULL;
+	struct net_if *bridge;
 
 	if (iface == NULL || cb == NULL) {
 		return;
@@ -502,16 +625,29 @@ void net_eth_mcast_addr_foreach(struct net_if *iface,
 		return;
 	}
 
-	ctx = ethernet_mcast_ctx(iface);
-	if (ctx == NULL) {
+	addrs = ethernet_mcast_addrs(iface);
+	if (addrs == NULL) {
 		return;
 	}
 
 	k_mutex_lock(&mcast_lock, K_FOREVER);
 
-	ARRAY_FOR_EACH_PTR(ctx->mcast_addrs, maddr) {
-		if (maddr->is_used) {
-			cb(iface, maddr, user_data);
+	for (size_t i = 0; i < NET_ETH_MCAST_FILTER_COUNT; i++) {
+		if (addrs[i].is_used) {
+			cb(iface, &addrs[i], user_data);
+		}
+	}
+
+	/* A port of a bridge listens to the groups of the bridge interface too */
+	bridge = ethernet_mcast_bridge(iface);
+	if (bridge != NULL) {
+		bridge_addrs = ethernet_mcast_addrs(bridge);
+	}
+
+	for (size_t i = 0; bridge_addrs != NULL && i < NET_ETH_MCAST_FILTER_COUNT; i++) {
+		if (bridge_addrs[i].is_used &&
+		    ethernet_mcast_addr_find(addrs, &bridge_addrs[i].addr) == NULL) {
+			cb(iface, &bridge_addrs[i], user_data);
 		}
 	}
 

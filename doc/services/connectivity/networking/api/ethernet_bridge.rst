@@ -20,6 +20,13 @@ port is put into promiscuous mode, so its driver must support it, unless the por
 user port. The bridge forwards frames once it has two ports, and its interface can then be brought
 up. Give the bridge interface an IP address if the device itself is reached through the bridge.
 
+A bridge interface has no device of its own, so its ports listen for it. A multicast group joined
+on the bridge interface, by the IP level or by a packet socket, is tracked for the bridge interface,
+and the device of each port is told to listen to it on top of the groups of the port itself. A port
+whose device filters multicast then still passes up what the bridge interface listens to. The device
+of a port added later is told about the groups of the bridge interface, and stops listening to them
+when the port is removed from the bridge.
+
 :kconfig:option:`CONFIG_NET_ETHERNET_BRIDGE_COUNT` sets the number of bridges, and
 :kconfig:option:`CONFIG_NET_ETHERNET_BRIDGE_ETH_INTERFACE_COUNT` the number of ports of each.
 The bridge MAC address is random by default, and new on every boot.
