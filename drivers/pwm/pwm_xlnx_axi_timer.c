@@ -9,6 +9,7 @@
 #include <zephyr/arch/cpu.h>
 #include <zephyr/device.h>
 #include <zephyr/drivers/pwm.h>
+#include <zephyr/sys/device_mmio.h>
 #include <zephyr/sys/sys_io.h>
 #include <zephyr/logging/log.h>
 
@@ -40,26 +41,26 @@ LOG_MODULE_REGISTER(xlnx_axi_timer_pwm, CONFIG_PWM_LOG_LEVEL);
 #define TCSR_PWM (TCSR_UDT | TCSR_GENT | TCSR_ARHT | TCSR_PWMA)
 
 struct xlnx_axi_timer_config {
-	mm_reg_t base;
+	DEVICE_MMIO_ROM;
 	uint32_t cycles_max;
 	uint32_t freq;
+};
+
+struct xlnx_axi_timer_data {
+	DEVICE_MMIO_RAM;
 };
 
 static inline uint32_t xlnx_axi_timer_read32(const struct device *dev,
 					     mm_reg_t offset)
 {
-	const struct xlnx_axi_timer_config *config = dev->config;
-
-	return sys_read32(config->base + offset);
+	return sys_read32(DEVICE_MMIO_GET(dev) + offset);
 }
 
 static inline void xlnx_axi_timer_write32(const struct device *dev,
 					  uint32_t value,
 					  mm_reg_t offset)
 {
-	const struct xlnx_axi_timer_config *config = dev->config;
-
-	sys_write32(value, config->base + offset);
+	sys_write32(value, DEVICE_MMIO_GET(dev) + offset);
 }
 
 static int xlnx_axi_timer_set_cycles(const struct device *dev, uint32_t channel,
@@ -172,6 +173,13 @@ static int xlnx_axi_timer_get_cycles_per_sec(const struct device *dev,
 	return 0;
 }
 
+static int xlnx_axi_timer_pwm_init(const struct device *dev)
+{
+	DEVICE_MMIO_MAP(dev, K_MEM_CACHE_NONE);
+
+	return 0;
+}
+
 static DEVICE_API(pwm, xlnx_axi_timer_driver_api) = {
 	.set_cycles = xlnx_axi_timer_set_cycles,
 	.get_cycles_per_sec = xlnx_axi_timer_get_cycles_per_sec,
@@ -189,13 +197,16 @@ static DEVICE_API(pwm, xlnx_axi_timer_driver_api) = {
 				   "xlnx,one-timer-only must be 0 for pwm"); \
 									\
 	static struct xlnx_axi_timer_config xlnx_axi_timer_config_##n = { \
-		.base = DT_INST_REG_ADDR(n),				\
+		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(n)),			\
 		.freq = DT_INST_PROP(n, clock_frequency),		\
 		.cycles_max =						\
 			GENMASK(DT_INST_PROP(n, xlnx_count_width) - 1, 0), \
 	};								\
 									\
-	DEVICE_DT_INST_DEFINE(n, NULL, NULL, NULL,			\
+	static struct xlnx_axi_timer_data xlnx_axi_timer_data_##n;	\
+									\
+	DEVICE_DT_INST_DEFINE(n, xlnx_axi_timer_pwm_init, NULL,		\
+			    &xlnx_axi_timer_data_##n,			\
 			    &xlnx_axi_timer_config_##n,			\
 			    POST_KERNEL,				\
 			    CONFIG_PWM_INIT_PRIORITY,			\
