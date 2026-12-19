@@ -1,0 +1,16 @@
+identifier: taranis_x9dp
+name: FrSky Taranis X9D Plus
+vendor: frsky
+type: mcu
+arch: arm
+toolchain:
+  - zephyr
+  - gnuarmemb
+ram: 128
+flash: 512
+supported:
+  - gpio
+  - pwm
+  - usb_device
+testing:
+  default: true
