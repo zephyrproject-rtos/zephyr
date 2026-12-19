@@ -1,0 +1,11 @@
+# Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# X86_NO_LAZY_FP has no prompt, so it cannot be set from a .conf file. This
+# test needs CONFIG_LAZY_FPU_SHARING (not CONFIG_EAGER_FPU_SHARING) to reach
+# arch_float_enable(), so force it here.
+config X86_NO_LAZY_FP
+	default y
+
+source "Kconfig.zephyr"
