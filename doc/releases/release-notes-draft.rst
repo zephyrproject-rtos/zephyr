@@ -615,6 +615,8 @@ Other notable changes
 
 * Sensors
 
+  * :dtcompatible:`bosch,bma400` now supports I2C for one-shot reads and FIFO streaming.
+
   * :dtcompatible:`bosch,bme680` also supports the BME688 and BME690, detected at runtime from
     the variant ID register, including the BME690 compensation and the high-range gas
     measurement of both parts.

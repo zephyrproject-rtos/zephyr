@@ -1,6 +1,7 @@
 # BMA400 3-axis accelerometer config options
 #
 # Copyright (c) 2026 Luca Gessi
+# SPDX-FileCopyrightText: Copyright 2026 RASNA
 #
 # SPDX-License-Identifier: Apache-2.0
 
@@ -9,6 +10,8 @@ menuconfig BMA400
 	default y
 	depends on DT_HAS_BOSCH_BMA400_ENABLED
 	select SENSOR_ASYNC_API
+	select I2C if $(dt_compat_on_bus,$(DT_COMPAT_BOSCH_BMA400),i2c)
+	select I2C_RTIO if $(dt_compat_on_bus,$(DT_COMPAT_BOSCH_BMA400),i2c)
 	select SPI if $(dt_compat_on_bus,$(DT_COMPAT_BOSCH_BMA400),spi)
 	select SPI_RTIO if $(dt_compat_on_bus,$(DT_COMPAT_BOSCH_BMA400),spi)
 	help

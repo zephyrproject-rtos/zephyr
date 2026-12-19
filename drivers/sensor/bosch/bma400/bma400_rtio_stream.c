@@ -2,6 +2,7 @@
  * Bosch BMA400 3-axis accelerometer driver
  * SPDX-FileCopyrightText: Copyright 2026 Luca Gessi lucagessi90@gmail.com
  * SPDX-FileCopyrightText: Copyright 2026 The Zephyr Project Contributors
+ * SPDX-FileCopyrightText: Copyright 2026 RASNA
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -114,7 +115,15 @@ void bma400_submit_stream(const struct device *sensor, struct rtio_iodev_sqe *io
 		rtio_iodev_sqe_err(canceled_sqe, -ECANCELED);
 	}
 
-	reconfigure = owns_service || new_config.fifo_wm_en != data->cfg.fifo_wm_en ||
+	/*
+	 * A stopped FIFO can keep INT1 asserted. Flush it on a fresh stream so
+	 * the next watermark produces an edge. RTIO resubmits each successful
+	 * capture while stream_busy is still set, before service completion.
+	 */
+	reconfigure = owns_service ||
+		      ((new_config.fifo_wm_en || new_config.fifo_full_en) &&
+		       atomic_get(&data->stream_busy) == 0) ||
+		      new_config.fifo_wm_en != data->cfg.fifo_wm_en ||
 		      new_config.fifo_full_en != data->cfg.fifo_full_en ||
 		      new_config.motion_detection_en != data->cfg.motion_detection_en;
 
@@ -192,7 +201,6 @@ static void bma400_fifo_count_cb(struct rtio *r, const struct rtio_sqe *sqe, int
 {
 	const struct device *dev = arg;
 	struct bma400_data *drv_data = dev->data;
-	struct rtio_iodev *iodev = drv_data->iodev;
 	struct rtio_iodev_sqe *streaming_sqe = drv_data->streaming_sqe;
 	uint16_t fifo_count;
 
@@ -267,13 +275,8 @@ static void bma400_fifo_count_cb(struct rtio *r, const struct rtio_sqe *sqe, int
 		return;
 	}
 
-	uint8_t reg = 0x80 | BMA400_REG_FIFO_DATA;
-	/* reg + dummy byte in SPI */
-	rtio_sqe_prep_tiny_write(write_fifo_count_reg, iodev, RTIO_PRIO_NORM, &reg, 1, NULL);
-	write_fifo_count_reg->flags = RTIO_SQE_TRANSACTION;
-	rtio_sqe_prep_read(read_fifo_count, iodev, RTIO_PRIO_NORM, read_buf, (fifo_count + 1),
-			   NULL);
-	read_fifo_count->flags = RTIO_SQE_CHAINED;
+	bma400_prep_read(dev, write_fifo_count_reg, read_fifo_count, BMA400_REG_FIFO_DATA, read_buf,
+			 fifo_count + 1U);
 
 	rtio_sqe_prep_callback_no_cqe(check_fifo_count, bma400_fifo_complete_cb, arg, NULL);
 
@@ -304,6 +307,7 @@ static void bma400_int_status_cb(struct rtio *r, const struct rtio_sqe *sqe, int
 	const struct device *dev = arg;
 	struct bma400_data *drv_data = dev->data;
 	struct rtio_iodev *iodev = drv_data->iodev;
+	const struct bma400_config *cfg = dev->config;
 	struct rtio_iodev_sqe *streaming_sqe = drv_data->streaming_sqe;
 
 	ARG_UNUSED(sqe);
@@ -376,6 +380,9 @@ static void bma400_int_status_cb(struct rtio *r, const struct rtio_sqe *sqe, int
 				rtio_sqe_prep_tiny_write(write_reset_fifo, iodev, RTIO_PRIO_NORM,
 							 write_buffer, ARRAY_SIZE(write_buffer),
 							 NULL);
+				if (cfg->bus_type == BMA400_BUS_I2C) {
+					write_reset_fifo->iodev_flags |= RTIO_IODEV_I2C_STOP;
+				}
 				write_reset_fifo->flags |= RTIO_SQE_NO_RESPONSE;
 				rtio_submit(r, 0);
 			}
@@ -397,12 +404,8 @@ static void bma400_int_status_cb(struct rtio *r, const struct rtio_sqe *sqe, int
 		return;
 	}
 
-	uint8_t reg = 0x80 | BMA400_REG_FIFO_LENGTH0;
-	/* reg + dummy byte in SPI */
-	rtio_sqe_prep_tiny_write(write_fifo_count_reg, iodev, RTIO_PRIO_NORM, &reg, 1, NULL);
-	write_fifo_count_reg->flags = RTIO_SQE_TRANSACTION;
-	rtio_sqe_prep_read(read_fifo_count, iodev, RTIO_PRIO_NORM, drv_data->read_buf, 3, NULL);
-	read_fifo_count->flags = RTIO_SQE_CHAINED;
+	bma400_prep_read(dev, write_fifo_count_reg, read_fifo_count, BMA400_REG_FIFO_LENGTH0,
+			 drv_data->read_buf, 3);
 
 	rtio_sqe_prep_callback(check_fifo_count, bma400_fifo_count_cb, arg, NULL);
 
@@ -412,7 +415,6 @@ static void bma400_int_status_cb(struct rtio *r, const struct rtio_sqe *sqe, int
 void bma400_stream_event(const struct device *dev)
 {
 	struct bma400_data *drv_data = dev->data;
-	struct rtio_iodev *iodev = drv_data->iodev;
 	struct rtio *r = drv_data->r;
 	uint64_t cycles;
 	int rc;
@@ -461,12 +463,8 @@ void bma400_stream_event(const struct device *dev)
 	}
 
 	/* Read INT source */
-	uint8_t reg = 0x80 | BMA400_REG_INT_STAT0;
-	/* reg + dummy byte in SPI */
-	rtio_sqe_prep_tiny_write(write_int_reg, iodev, RTIO_PRIO_NORM, &reg, 1, NULL);
-	write_int_reg->flags = RTIO_SQE_TRANSACTION;
-	rtio_sqe_prep_read(read_int_reg, iodev, RTIO_PRIO_NORM, drv_data->read_buf, 2, NULL);
-	read_int_reg->flags = RTIO_SQE_CHAINED;
+	bma400_prep_read(dev, write_int_reg, read_int_reg, BMA400_REG_INT_STAT0, drv_data->read_buf,
+			 2);
 
 	rtio_sqe_prep_callback(check_int_status, bma400_int_status_cb, (void *)dev, NULL);
 	rtio_submit(r, 0);
