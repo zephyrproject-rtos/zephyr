@@ -10,6 +10,8 @@
 #include <zephyr/drivers/sdhc/sdhc_emul.h>
 #include <zephyr/sd/sd_spec.h>
 
+#include "sd_ops.h"
+
 #define STACK_SIZE 4096
 
 struct rw_ctx {
@@ -65,6 +67,29 @@ ZTEST(sdmmc_emul, test_inject_acmd41_blocks_init)
 	zassert_not_equal(sd_init(dev, &card), 0, "init should fail");
 	sdhc_emul_clear_fault(dev);
 	zassert_ok(sd_init(dev, &card), "init after clear");
+}
+
+ZTEST(sdmmc_emul, test_spi_cid_read_error)
+{
+	struct sd_card spi_card = {.sdhc = dev, .host_props = {.is_spi = true}};
+	uint32_t cid[4] = {0};
+	int ret;
+
+	zassert_ok(sdhc_emul_set_fault(dev, SD_SEND_CID));
+	ret = card_read_cid(&spi_card, cid);
+	zassert_ok(sdhc_emul_clear_fault(dev));
+	zassert_equal(ret, -EIO, "CID read error should be propagated");
+}
+
+ZTEST(sdmmc_emul, test_spi_csd_read_error)
+{
+	struct sd_card spi_card = {.sdhc = dev, .host_props = {.is_spi = true}};
+	int ret;
+
+	zassert_ok(sdhc_emul_set_fault(dev, SD_SEND_CSD));
+	ret = sdmmc_read_csd(&spi_card);
+	zassert_ok(sdhc_emul_clear_fault(dev));
+	zassert_equal(ret, -EIO, "CSD read error should be propagated");
 }
 
 /* CMD8 errors are retried, then treated as a legacy card. Init still succeeds. */
