@@ -1832,3 +1832,9 @@ test_i2c_pac193x: pac193x@ea {
 		microchip,vsense-mode = <PAC193X_UNIPOLAR_FSR>;
 	};
 };
+
+test_i2c_bmp384: bmp384@eb {
+	compatible = "bosch,bmp384";
+	reg = <0xeb>;
+	int-gpios = <&test_gpio 0 0>;
+};
