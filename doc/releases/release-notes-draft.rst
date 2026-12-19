@@ -579,6 +579,11 @@ Other notable changes
   * :kconfig:option:`CONFIG_BT_PRIVACY` can now be enabled in Broadcaster- and Observer-only builds,
     without :kconfig:option:`CONFIG_BT_SMP`.
 
+* Hardening tool
+
+  * A hardening rule can allow a list of values. A product can use this to accept a finding of the
+    in-tree database, see :ref:`hardening`.
+
 * Hardware information
 
   * NXP RW61x hwinfo reports PM4 wakeup resets as :c:macro:`RESET_LOW_POWER_WAKE`.
