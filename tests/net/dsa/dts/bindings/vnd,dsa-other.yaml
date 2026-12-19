@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: 2026 Basalte bv
+# SPDX-License-Identifier: Apache-2.0
+
+description: Child node of a test DSA switch that is not a port
+
+compatible: "vnd,dsa-other"
+
+include: base.yaml
