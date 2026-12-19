@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config FUEL_GAUGE_BQ27220
+	bool "BQ27220 fuel gauge driver"
+	default y
+	depends on DT_HAS_TI_BQ27220_ENABLED
+	select I2C
+	help
+	  Enable the driver for the Texas Instruments BQ27220 single-cell
+	  CEDV fuel gauge.
+
+config EMUL_BQ27220
+	bool "Emulate a BQ27220 fuel gauge"
+	default y
+	depends on EMUL
+	depends on FUEL_GAUGE_BQ27220
+	help
+	  Emulate the standard commands and the design capacity update of the
+	  BQ27220 so that the driver can be tested without hardware.

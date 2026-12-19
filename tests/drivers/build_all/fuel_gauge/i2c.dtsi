@@ -82,3 +82,9 @@ ltc3337@a {
 	ipeak-milliamp = <100>;
 	status = "okay";
 };
+
+bq27220@b {
+	compatible = "ti,bq27220";
+	reg = <0xb>;
+	status = "okay";
+};

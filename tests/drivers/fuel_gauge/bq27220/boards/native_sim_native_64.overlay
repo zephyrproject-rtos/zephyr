@@ -1,0 +1,13 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&i2c0 {
+	bq27220: bq27220@55 {
+		compatible = "ti,bq27220";
+		reg = <0x55>;
+		charge-full-design-microamp-hours = <2100000>;
+		status = "okay";
+	};
+};
