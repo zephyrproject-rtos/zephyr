@@ -859,6 +859,239 @@ ZTEST(dns_sd, test_dns_sd_handle_service_type_enum_legacy)
 	check_legacy_rsp(actual_len, expected_rsp, sizeof(expected_rsp));
 }
 
+static size_t skip_wire_name(const uint8_t *buf, size_t offset, size_t end)
+{
+	while (offset < end) {
+		uint8_t len = buf[offset];
+
+		if ((len & NS_CMPRSFLGS) == NS_CMPRSFLGS) {
+			zassert_true(offset + 2U <= end, "Truncated compression pointer");
+			return offset + 2U;
+		}
+		offset++;
+		if (len == 0U) {
+			return offset;
+		}
+		zassert_true(offset + len <= end, "Truncated label");
+		offset += len;
+	}
+
+	zassert_unreachable("Unterminated DNS name");
+	return end;
+}
+
+static void check_legacy_wire_sections(const uint8_t *buf, size_t len, size_t question_len,
+				       uint16_t exp_ancount, uint16_t exp_arcount,
+				       bool exp_tc, const uint16_t *exp_types)
+{
+	const struct dns_header *hdr = (const struct dns_header *)buf;
+	size_t offset = sizeof(*hdr) + question_len;
+	uint16_t flags = net_ntohs(hdr->flags);
+	uint16_t total = exp_ancount + exp_arcount;
+
+	zassert_true(len >= offset, "Response shorter than header + question");
+	zassert_equal(net_ntohs(hdr->id), 0x1234, "Wrong DNS ID");
+	zassert_equal(net_ntohs(hdr->qdcount), 1U, "Wrong qdcount");
+	zassert_equal(net_ntohs(hdr->ancount), exp_ancount, "Wrong ancount");
+	zassert_equal(net_ntohs(hdr->nscount), 0U, "Wrong nscount");
+	zassert_equal(net_ntohs(hdr->arcount), exp_arcount, "Wrong arcount");
+	zassert_equal((flags & BIT(9)) != 0U, exp_tc, "Unexpected TC flag (flags=0x%04x)", flags);
+
+	for (uint16_t i = 0U; i < total; i++) {
+		struct dns_rr rr;
+
+		offset = skip_wire_name(buf, offset, len);
+		zassert_true(offset + sizeof(rr) <= len, "Truncated RR %u header", i);
+		memcpy(&rr, &buf[offset], sizeof(rr));
+		offset += sizeof(rr);
+
+		zassert_equal(net_ntohs(rr.class_), DNS_CLASS_IN,
+			      "RR %u has class 0x%04x", i, net_ntohs(rr.class_));
+		zassert_true(net_ntohl(rr.ttl) <= DNS_SD_LEGACY_TTL,
+			     "RR %u TTL %u exceeds legacy max", i, net_ntohl(rr.ttl));
+		if (exp_types != NULL) {
+			zassert_equal(net_ntohs(rr.type), exp_types[i],
+				      "RR %u type %u != expected %u", i,
+				      net_ntohs(rr.type), exp_types[i]);
+		}
+
+		zassert_true(offset + net_ntohs(rr.rdlength) <= len,
+			     "Truncated RR %u rdata", i);
+		offset += net_ntohs(rr.rdlength);
+	}
+
+	zassert_equal(offset, len, "Trailing bytes after parsed records (%zu != %zu)", offset, len);
+}
+
+ZTEST(dns_sd, test_dns_sd_handle_ptr_query_legacy_multiple_instances)
+{
+	DNS_SD_REGISTER_UDP_SERVICE(inst1, "inst1", "_foo", "local", DNS_SD_EMPTY_TXT, 5353);
+	DNS_SD_REGISTER_UDP_SERVICE(inst2, "inst2", "_foo", "local", DNS_SD_EMPTY_TXT, 5354);
+	const struct dns_sd_rec *recs[] = { &inst1, &inst2 };
+	struct net_in_addr addr = {{{192, 0, 2, 10}}};
+	static const uint8_t question[] = {
+		0x04, '_', 'f', 'o', 'o', 0x04, '_', 'u', 'd', 'p',
+		0x05, 'l', 'o', 'c', 'a', 'l', 0x00, 0x00, 0x0c, 0x00, 0x01,
+	};
+	static const uint16_t exp_types[] = {
+		DNS_RR_TYPE_PTR, DNS_RR_TYPE_PTR,
+		DNS_RR_TYPE_TXT, DNS_RR_TYPE_SRV, DNS_RR_TYPE_A,
+		DNS_RR_TYPE_TXT, DNS_RR_TYPE_SRV, DNS_RR_TYPE_A,
+	};
+	const struct dns_sd_legacy_query legacy = write_legacy_question(question, sizeof(question));
+	int len = dns_sd_handle_ptr_query_batch(NULL, recs, ARRAY_SIZE(recs), &addr, NULL,
+						legacy_rsp, sizeof(legacy_rsp), false, &legacy,
+						false);
+
+	zassert_true(len > 0, "Batch PTR encode failed (%d)", len);
+	check_legacy_wire_sections(legacy_rsp, len, sizeof(question), 2U, 6U, false, exp_types);
+}
+
+ZTEST(dns_sd, test_dns_sd_handle_ptr_query_legacy_duplicate_four_tuple)
+{
+	DNS_SD_REGISTER_UDP_SERVICE(dup1, "Zephyr", "_foo", "local", DNS_SD_EMPTY_TXT, 5353);
+	DNS_SD_REGISTER_UDP_SERVICE(dup2, "zephyr", "_foo", "local", DNS_SD_EMPTY_TXT, 5353);
+	const struct dns_sd_rec *recs[] = { &dup1, &dup2 };
+	struct net_in_addr addr = {{{192, 0, 2, 10}}};
+	static const uint8_t question[] = {
+		0x04, '_', 'f', 'o', 'o', 0x04, '_', 'u', 'd', 'p',
+		0x05, 'l', 'o', 'c', 'a', 'l', 0x00, 0x00, 0x0c, 0x00, 0x01,
+	};
+	static const uint16_t exp_types[] = {
+		DNS_RR_TYPE_PTR, DNS_RR_TYPE_TXT, DNS_RR_TYPE_SRV, DNS_RR_TYPE_A,
+	};
+	const struct dns_sd_legacy_query legacy = write_legacy_question(question, sizeof(question));
+	int len = dns_sd_handle_ptr_query_batch(NULL, recs, ARRAY_SIZE(recs), &addr, NULL,
+						legacy_rsp, sizeof(legacy_rsp), false, &legacy,
+						false);
+
+	zassert_true(len > 0, "Batch PTR dedup failed (%d)", len);
+	check_legacy_wire_sections(legacy_rsp, len, sizeof(question), 1U, 3U, false, exp_types);
+}
+
+ZTEST(dns_sd, test_dns_sd_handle_service_type_enum_legacy_multiple)
+{
+	DNS_SD_REGISTER_UDP_SERVICE(svc_coap, "node", "_coap", "local", DNS_SD_EMPTY_TXT, 5683);
+	DNS_SD_REGISTER_UDP_SERVICE(svc_coap2, "node2", "_CoAP", "local", DNS_SD_EMPTY_TXT, 5684);
+	DNS_SD_REGISTER_UDP_SERVICE(svc_mcu, "node", "_mcumgr", "local", DNS_SD_EMPTY_TXT, 1337);
+	const struct dns_sd_rec *recs[] = { &svc_coap, &svc_coap2, &svc_mcu };
+	struct net_in_addr addr = {{{192, 0, 2, 10}}};
+	static const uint8_t question[] = {
+		0x09, '_', 's', 'e', 'r', 'v', 'i', 'c', 'e', 's',
+		0x07, '_', 'd', 'n', 's', '-', 's', 'd',
+		0x04, '_', 'u', 'd', 'p',
+		0x05, 'l', 'o', 'c', 'a', 'l', 0x00, 0x00, 0x0c, 0x00, 0x01,
+	};
+	static const uint16_t exp_types[] = { DNS_RR_TYPE_PTR, DNS_RR_TYPE_PTR };
+	const struct dns_sd_legacy_query legacy = write_legacy_question(question, sizeof(question));
+	int len = dns_sd_handle_service_type_enum_batch(recs, ARRAY_SIZE(recs), &addr, NULL,
+							legacy_rsp, sizeof(legacy_rsp), &legacy,
+							false);
+
+	zassert_true(len > 0, "Batch enum encode failed (%d)", len);
+	check_legacy_wire_sections(legacy_rsp, len, sizeof(question), 2U, 0U, false, exp_types);
+}
+
+ZTEST(dns_sd, test_dns_sd_handle_legacy_truncation_and_additional_overflow)
+{
+	static const char big_txt[] = "\x30x12345678901234567890123456789012345678901234567";
+
+	DNS_SD_REGISTER_UDP_SERVICE(inst_a, "instA", "_foo", "local", DNS_SD_EMPTY_TXT, 5353);
+	DNS_SD_REGISTER_UDP_SERVICE(inst_b, "instB", "_foo", "local", big_txt, 5354);
+	const struct dns_sd_rec *recs[] = { &inst_a, &inst_b };
+	struct net_in_addr addr = {{{192, 0, 2, 10}}};
+	static const uint8_t question[] = {
+		0x04, '_', 'f', 'o', 'o', 0x04, '_', 'u', 'd', 'p',
+		0x05, 'l', 'o', 'c', 'a', 'l', 0x00, 0x00, 0x0c, 0x00, 0x01,
+	};
+	static const uint16_t exp_partial_add[] = {
+		DNS_RR_TYPE_PTR, DNS_RR_TYPE_PTR,
+		DNS_RR_TYPE_TXT, DNS_RR_TYPE_SRV, DNS_RR_TYPE_A,
+	};
+	static const uint16_t exp_trunc_ans[] = { DNS_RR_TYPE_PTR };
+	struct dns_sd_legacy_query legacy;
+	int full_len;
+	int len;
+
+	/* First get full length so we can size tight buffers precisely */
+	legacy = write_legacy_question(question, sizeof(question));
+	full_len = dns_sd_handle_ptr_query_batch(NULL, recs, ARRAY_SIZE(recs), &addr, NULL,
+						 legacy_rsp, sizeof(legacy_rsp), false, &legacy,
+						 false);
+	zassert_true(full_len > 0, "Full batch failed (%d)", full_len);
+
+	/* 1. Fits both PTRs + inst_a [TXT, SRV, A], too small for inst_b's big TXT -> TC=0 */
+	legacy = write_legacy_question(question, sizeof(question));
+	len = dns_sd_handle_ptr_query_batch(NULL, recs, ARRAY_SIZE(recs), &addr, NULL,
+					    legacy_rsp, full_len - 80, false, &legacy, false);
+	zassert_true(len > 0, "Partial additional overflow failed (%d)", len);
+	check_legacy_wire_sections(legacy_rsp, len, sizeof(question), 2U, 3U, false,
+				   exp_partial_add);
+
+	/* 2. Fits 1st PTR (33 hdr+q + 35 PTR1 = 68), too small for 2nd PTR (+20) -> TC=1 */
+	legacy = write_legacy_question(question, sizeof(question));
+	len = dns_sd_handle_ptr_query_batch(NULL, recs, ARRAY_SIZE(recs), &addr, NULL,
+					    legacy_rsp, 80, false, &legacy, false);
+	zassert_true(len > 0, "Answer truncation failed (%d)", len);
+	check_legacy_wire_sections(legacy_rsp, len, sizeof(question), 1U, 0U, true,
+				   exp_trunc_ans);
+
+	/* 3. Caller-signaled truncation sets TC=1 even when records fit */
+	legacy = write_legacy_question(question, sizeof(question));
+	len = dns_sd_handle_ptr_query_batch(NULL, recs, ARRAY_SIZE(recs), &addr, NULL,
+					    legacy_rsp, sizeof(legacy_rsp), false, &legacy, true);
+	zassert_true(len > 0, "Caller truncated flag failed (%d)", len);
+	check_legacy_wire_sections(legacy_rsp, len, sizeof(question), 2U, 6U, true, NULL);
+}
+
+ZTEST(dns_sd, test_dns_sd_handle_legacy_unavailable_and_guards)
+{
+	DNS_SD_REGISTER_UDP_SERVICE(unavail, "down", "_foo", "local", DNS_SD_EMPTY_TXT, 0);
+	DNS_SD_REGISTER_UDP_SERVICE(avail, "up", "_foo", "local", DNS_SD_EMPTY_TXT, 5353);
+	const struct dns_sd_rec *mixed[] = { &unavail, &avail };
+	const struct dns_sd_rec *all_down[] = { &unavail, &unavail };
+	struct net_in_addr addr = {{{192, 0, 2, 10}}};
+	static const uint8_t question[] = {
+		0x04, '_', 'f', 'o', 'o', 0x04, '_', 'u', 'd', 'p',
+		0x05, 'l', 'o', 'c', 'a', 'l', 0x00, 0x00, 0x0c, 0x00, 0x01,
+	};
+	struct dns_sd_legacy_query legacy = write_legacy_question(question, sizeof(question));
+	int len;
+
+	/* Skips unavailable record and encodes the available one */
+	len = dns_sd_handle_ptr_query_batch(NULL, mixed, ARRAY_SIZE(mixed), &addr, NULL,
+					    legacy_rsp, sizeof(legacy_rsp), false, &legacy, false);
+	zassert_true(len > 0, "Mixed batch failed (%d)", len);
+	check_legacy_wire_sections(legacy_rsp, len, sizeof(question), 1U, 3U, false, NULL);
+
+	/* All unavailable returns -EHOSTDOWN */
+	legacy = write_legacy_question(question, sizeof(question));
+	zassert_equal(dns_sd_handle_ptr_query_batch(NULL, all_down, ARRAY_SIZE(all_down),
+						    &addr, NULL, legacy_rsp, sizeof(legacy_rsp),
+						    false, &legacy, false),
+		      -EHOSTDOWN, "");
+
+	/* Invalid argument guards */
+	zassert_equal(dns_sd_handle_ptr_query_batch(NULL, NULL, 1U, &addr, NULL, legacy_rsp,
+						    sizeof(legacy_rsp), false, &legacy, false),
+		      -EINVAL, "");
+	zassert_equal(dns_sd_handle_ptr_query_batch(NULL, mixed, 0U, &addr, NULL, legacy_rsp,
+						    sizeof(legacy_rsp), false, &legacy, false),
+		      -EINVAL, "");
+	zassert_equal(dns_sd_handle_ptr_query_batch(NULL, mixed, ARRAY_SIZE(mixed), &addr, NULL,
+						    legacy_rsp, sizeof(legacy_rsp), false, NULL,
+						    false),
+		      -EINVAL, "");
+	zassert_equal(dns_sd_handle_ptr_query_batch(NULL, mixed, ARRAY_SIZE(mixed), &addr, NULL,
+						    legacy_rsp, sizeof(legacy_rsp), true, &legacy,
+						    false),
+		      -EINVAL, "");
+	zassert_equal(dns_sd_handle_service_type_enum_batch(mixed, ARRAY_SIZE(mixed), &addr, NULL,
+							    legacy_rsp, sizeof(legacy_rsp), NULL,
+							    false),
+		      -EINVAL, "");
+}
+
 /** Test @ref dns_sd_rec_match */
 ZTEST(dns_sd, test_dns_sd_rec_match)
 {

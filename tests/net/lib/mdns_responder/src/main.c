@@ -1123,6 +1123,75 @@ ZTEST(test_mdns_responder, test_legacy_dns_sd_service_type_enum)
 	check_legacy_dns_sd_resp(query, sizeof(query), 1U, 0U);
 }
 
+ZTEST(test_mdns_responder, test_legacy_dns_sd_ptr_query_multiple)
+{
+	static const uint8_t query[] = {
+		/* Header, with an identifier the answer has to repeat */
+		0x51, 0x82, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		/* _foo._udp.local */
+		0x04, 0x5f, 0x66, 0x6f, 0x6f, 0x04, 0x5f, 0x75, 0x64, 0x70, 0x05, 0x6c,
+		0x6f, 0x63, 0x61, 0x6c, 0x00,
+		/* PTR record */
+		0x00, 0x0c, 0x00, 0x01,
+	};
+	struct dns_sd_rec *rec;
+
+	rec = alloc_ext_record("second", "_foo", "_udp", "local", NULL, 0, 5353);
+	zassert_not_null(rec, "Failed to alloc external record");
+
+	/* Two PTR answers, each with TXT, SRV, and two AAAA additional records */
+	check_legacy_dns_sd_resp(query, sizeof(query), 2U, 8U);
+	zassert_equal(k_sem_take(&wait_data, RESPONSE_TIMEOUT), -EAGAIN,
+		      "Legacy PTR query should produce a single response packet");
+}
+
+ZTEST(test_mdns_responder, test_legacy_dns_sd_service_type_enum_multiple)
+{
+	static const uint8_t query[] = {
+		/* Header, with an identifier the answer has to repeat */
+		0x51, 0x83, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		/* _services._dns-sd._udp.local */
+		0x09, 0x5f, 0x73, 0x65, 0x72, 0x76, 0x69, 0x63, 0x65, 0x73,
+		0x07, 0x5f, 0x64, 0x6e, 0x73, 0x2d, 0x73, 0x64,
+		0x04, 0x5f, 0x75, 0x64, 0x70,
+		0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00,
+		/* PTR record */
+		0x00, 0x0c, 0x00, 0x01,
+	};
+
+	zassert_not_null(alloc_ext_record("inst_coap", "_coap", "_udp", "local", NULL, 0, 5353),
+			 "Failed to alloc _coap record");
+	zassert_not_null(alloc_ext_record("inst_mcu", "_mcumgr", "_udp", "local", NULL, 0, 5353),
+			 "Failed to alloc _mcumgr record");
+	zassert_not_null(alloc_ext_record("second", "_foo", "_udp", "local", NULL, 0, 5353),
+			 "Failed to alloc duplicate _foo service type record");
+
+	/* Three distinct service types (_foo._udp deduplicated, _mcumgr._udp, _coap._udp) */
+	check_legacy_dns_sd_resp(query, sizeof(query), 3U, 0U);
+	zassert_equal(k_sem_take(&wait_data, RESPONSE_TIMEOUT), -EAGAIN,
+		      "Legacy service type enum should produce a single response packet");
+}
+
+ZTEST(test_mdns_responder, test_legacy_dns_sd_all_unavailable_no_packet)
+{
+	static const uint8_t query[] = {
+		/* Header */
+		0x51, 0x84, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		/* _ghost._udp.local */
+		0x06, 0x5f, 0x67, 0x68, 0x6f, 0x73, 0x74, 0x04, 0x5f, 0x75, 0x64, 0x70,
+		0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00,
+		/* PTR record */
+		0x00, 0x0c, 0x00, 0x01,
+	};
+
+	zassert_not_null(alloc_ext_record("unavail", "_ghost", "_udp", "local", NULL, 0, 0),
+			 "Failed to alloc unavailable record");
+
+	send_msg_from_port(query, sizeof(query), 45678);
+	zassert_equal(k_sem_take(&wait_data, RESPONSE_TIMEOUT), -EAGAIN,
+		      "Unavailable records should not emit a response packet");
+}
+
 /* zephyr.local, AAAA */
 static const uint8_t rate_limit_query[] = {
 	/* Header */

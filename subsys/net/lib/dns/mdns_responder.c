@@ -947,6 +947,109 @@ static int send_response(int sock,
 			   (struct net_sockaddr *)&dst, dst_len);
 }
 
+static __noinline int send_sd_legacy_batch(struct net_if *iface,
+					   const struct dns_sd_rec *filter,
+					   bool service_type_enum,
+					   enum dns_rr_type qtype,
+					   const struct net_in_addr *addr4,
+					   const struct net_in6_addr *addr6,
+					   struct net_buf *result,
+					   size_t result_size,
+					   const struct dns_sd_legacy_query *legacy)
+{
+	const struct dns_sd_rec *matches[DNS_SD_LEGACY_MAX_RECORDS];
+	const struct dns_sd_rec *record;
+	size_t match_count = 0U;
+	size_t rec_num;
+	size_t ext_rec_num;
+	bool truncated = false;
+	int ret;
+
+	DNS_SD_COUNT(&rec_num);
+
+	k_mutex_lock(&external_records_lock, K_FOREVER);
+
+	ext_rec_num = external_records_count;
+
+	while (rec_num > 0 || ext_rec_num > 0) {
+		bool duplicate = false;
+
+		if (rec_num > 0) {
+			DNS_SD_GET(rec_num - 1, &record);
+			rec_num--;
+		} else {
+			record = &external_records[ext_rec_num - 1];
+			ext_rec_num--;
+		}
+
+		if (!dns_sd_rec_match(record, filter)) {
+			continue;
+		}
+
+		if (dns_sd_service_is_available(record, addr4, addr6) < 0) {
+			continue;
+		}
+
+		for (size_t i = 0U; i < match_count; i++) {
+			if (service_type_enum) {
+				if (strcasecmp(matches[i]->service, record->service) == 0 &&
+				    strcasecmp(matches[i]->proto, record->proto) == 0 &&
+				    strcasecmp(matches[i]->domain, record->domain) == 0) {
+					duplicate = true;
+					break;
+				}
+			} else if (strcasecmp(matches[i]->instance, record->instance) == 0 &&
+				   strcasecmp(matches[i]->service, record->service) == 0 &&
+				   strcasecmp(matches[i]->proto, record->proto) == 0 &&
+				   strcasecmp(matches[i]->domain, record->domain) == 0) {
+				duplicate = true;
+				break;
+			}
+		}
+
+		if (duplicate) {
+			continue;
+		}
+
+		NET_DBG("matched query: %s.%s.%s.%s port: %u",
+			record->instance, record->service,
+			record->proto, record->domain,
+			net_ntohs(*(record->port)));
+
+		if (match_count < ARRAY_SIZE(matches)) {
+			matches[match_count++] = record;
+		} else {
+			truncated = true;
+		}
+	}
+
+	if (match_count == 0U) {
+		k_mutex_unlock(&external_records_lock);
+		return 0;
+	}
+
+	if (service_type_enum) {
+		ret = dns_sd_handle_service_type_enum_batch(matches, match_count,
+							    addr4, addr6,
+							    result->data, result_size,
+							    legacy, truncated);
+	} else {
+		ret = dns_sd_handle_ptr_query_batch(iface, matches, match_count,
+						    addr4, addr6,
+						    result->data, result_size, false,
+						    legacy, truncated);
+	}
+
+	k_mutex_unlock(&external_records_lock);
+
+	if (ret < 0) {
+		NET_DBG("Failed to create DNS-SD %s response (%d)",
+			dns_qtype_to_str(qtype), ret);
+	}
+
+	return ret;
+}
+
 static void send_sd_response(int sock,
 			     net_sa_family_t family,
 			     struct net_sockaddr *src_addr,
@@ -1099,6 +1202,17 @@ static void send_sd_response(int sock,
 	 * so the whole area behind the data pointer is available to it.
 	 */
 	result_size = result->len + net_buf_tailroom(result);
+
+	if (legacy != NULL && (service_type_enum || qtype == DNS_RR_TYPE_PTR)) {
+		ret = send_sd_legacy_batch(iface, &filter, service_type_enum, qtype,
+					   addr4, addr6, result, result_size, legacy);
+		if (ret > 0) {
+			result->len = ret;
+			(void)send_answer(sock, iface, family, min_interval_ms, result->data,
+					  result->len, (struct net_sockaddr *)&dst, dst_len);
+		}
+		return;
+	}
 
 	DNS_SD_COUNT(&rec_num);
 
