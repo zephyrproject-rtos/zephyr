@@ -76,7 +76,7 @@ static inline bool esp32_pin_is_output_capable(uint32_t pin)
 	return ((BIT64(pin) & SOC_GPIO_VALID_OUTPUT_GPIO_MASK) != 0);
 }
 
-static int esp32_pin_apply_config(uint32_t pin, uint32_t flags)
+static int esp32_pin_apply_config(uint32_t pin, uint32_t flags, uint32_t drive_strength)
 {
 	gpio_dev_t *const gpio_base = (gpio_dev_t *)DT_REG_ADDR(DT_NODELABEL(gpio0));
 	int ret = 0;
@@ -125,6 +125,19 @@ static int esp32_pin_apply_config(uint32_t pin, uint32_t flags)
 			gpio_ll_od_enable(gpio_base, pin);
 		} else {
 			gpio_ll_od_disable(gpio_base, pin);
+		}
+
+		if (drive_strength != 0U) {
+			gpio_drive_cap_t cap = (gpio_drive_cap_t)(drive_strength - 1U);
+
+			/* ESP32 RTC pads take drive strength from RTCIO registers. */
+			if (IS_ENABLED(CONFIG_SOC_SERIES_ESP32) && rtc_gpio_is_valid_gpio(pin)) {
+#if SOC_RTCIO_INPUT_OUTPUT_SUPPORTED
+				rtcio_hal_set_drive_capability(rtc_io_num_map[pin], cap);
+#endif
+			} else {
+				gpio_ll_set_drive_capability(gpio_base, pin, cap);
+			}
 		}
 
 		/* Set output pin initial value */
@@ -258,7 +271,7 @@ static int esp32_pin_configure(const uint32_t pin_mux, const uint32_t pin_cfg)
 		}
 	}
 
-	esp32_pin_apply_config(pin_num, flags);
+	esp32_pin_apply_config(pin_num, flags, ESP32_PIN_DRIVE_STRENGTH(pin_cfg));
 
 	if (flags & ESP32_DIR_OUT_FLAG) {
 		esp_rom_gpio_matrix_out(pin_num, sig_out, (flags & ESP32_OUT_INV_FLAG) != 0U, 0);
