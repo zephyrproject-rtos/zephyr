@@ -593,6 +593,13 @@ BeagleBoard Platforms:
   labels:
     - "platform: BeagleBoard"
 
+Bearpi Platforms:
+  status: maintained
+  maintainers:
+    - saodi-seng
+  files:
+    - boards/bearpi/
+
 Benchmarks:
   status: maintained
   meta: true
@@ -3636,6 +3643,18 @@ Hexagon arch:
     - soc/qemu/hexagon/
     - include/zephyr/arch/hexagon/
     - boards/qemu/hexagon/
+
+HiSilicon Platforms:
+  status: maintained
+  maintainers:
+    - saodi-seng
+  files:
+    - drivers/*/*hi3861*
+    - dts/bindings/*/hisilicon,*
+    - dts/riscv/hisilicon/
+    - scripts/west_commands/*/*hi3861*
+    - soc/hisilicon/
+    - tests/drivers/uart/uart_basic_api/*hi3861*
 
 IAR Platforms:
   status: maintained
