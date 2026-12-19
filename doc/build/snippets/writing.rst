@@ -231,6 +231,10 @@ By name
 The above example uses :file:`bar.overlay` when building for board ``bar``, and
 :file:`baz.overlay` when building for ``baz``.
 
+Note the expected format of the board name is ``${BOARD}/${BOARD_QUALIFIERS}``
+(with board qualifiers, or use regex - see below - to match all qualifiers of
+the wanted board).
+
 By regular expression
 =====================
 
