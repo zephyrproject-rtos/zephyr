@@ -27,6 +27,8 @@ board:
 - Two push-buttons: USER and RESET
 - USB Type-C ™ Sink device FS
 
+More information about the board can be found at the `NUCLEO-U5A5ZJ-Q website`_.
+
 Hardware
 ********
 
@@ -314,6 +316,9 @@ Note: Check the ``build/tfm`` directory to ensure that the commands required by 
 
 .. _STM32U5A5ZJ on www.st.com:
    https://www.st.com/en/microcontrollers/stm32u5a5zj.html
+
+.. _NUCLEO-U5A5ZJ-Q website:
+   https://www.st.com/en/evaluation-tools/nucleo-u5a5zj-q.html
 
 .. _STM32U5A5 reference manual:
    https://www.st.com/resource/en/reference_manual/rm0456-stm32u5-series-armbased-32bit-mcus-stmicroelectronics.pdf
