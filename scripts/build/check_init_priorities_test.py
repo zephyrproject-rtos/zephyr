@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 import check_init_priorities
+from elftools.elf.constants import SH_FLAGS
 from elftools.elf.relocation import RelocationSection, Section
 from elftools.elf.sections import SymbolTableSection
 
@@ -53,6 +54,12 @@ class TestPriority(unittest.TestCase):
         self.assertEqual(repr(prio), "<Priority POST_KERNEL 12>")
 
 
+def _mock_section(flags):
+    section = mock.Mock()
+    section.header.sh_flags = flags
+    return section
+
+
 class testZephyrInitLevels(unittest.TestCase):
     """Tests for the ZephyrInitLevels class."""
 
@@ -82,6 +89,7 @@ class testZephyrInitLevels(unittest.TestCase):
         s2.entry.st_shndx = 2
 
         sts.iter_symbols.return_value = [s0, s1, s2]
+        mock_elf.get_section.return_value = _mock_section(SH_FLAGS.SHF_ALLOC)
 
         obj = check_init_priorities.ZephyrInitLevels("", None)
         obj._elf = mock_elf
@@ -120,6 +128,7 @@ class testZephyrInitLevels(unittest.TestCase):
         s2.entry.st_shndx = 2
 
         sts.iter_symbols.return_value = [s0, s1, s2]
+        mock_elf.get_section.return_value = _mock_section(SH_FLAGS.SHF_ALLOC)
 
         obj = check_init_priorities.ZephyrInitLevels("", None)
         obj._elf = mock_elf
@@ -131,6 +140,47 @@ class testZephyrInitLevels(unittest.TestCase):
             {(1, 0x00): ("a", 163, 1), (2, 0x00): ("b", 1, 2), (2, 0x08): ("c", 8, 2)},
         )
         self.assertDictEqual(obj._object_addr, {"a": (1, 0x00), "b": (2, 0x00), "c": (2, 0x08)})
+
+    @mock.patch("check_init_priorities.ZephyrInitLevels.__init__", return_value=None)
+    def test_load_objects_non_alloc(self, mock_zilinit):
+        mock_elf = mock.Mock()
+
+        sts = mock.Mock(spec=SymbolTableSection)
+        mock_elf.iter_sections.return_value = [sts]
+
+        s0 = mock.Mock()
+        s0.name = "a"
+        s0.entry.st_info.type = "STT_OBJECT"
+        s0.entry.st_size = 8
+        s0.entry.st_value = 0xAA
+        s0.entry.st_shndx = 1
+
+        # An offset in a section that is not loaded, equal to the address of "a"
+        s1 = mock.Mock()
+        s1.name = "b"
+        s1.entry.st_info.type = "STT_OBJECT"
+        s1.entry.st_size = 4
+        s1.entry.st_value = 0xAA
+        s1.entry.st_shndx = 2
+
+        s2 = mock.Mock()
+        s2.name = "c"
+        s2.entry.st_info.type = "STT_OBJECT"
+        s2.entry.st_size = 4
+        s2.entry.st_value = 0xCC
+        s2.entry.st_shndx = "SHN_ABS"
+
+        sts.iter_symbols.return_value = [s0, s1, s2]
+        sections = {1: _mock_section(SH_FLAGS.SHF_ALLOC), 2: _mock_section(0)}
+        mock_elf.get_section.side_effect = sections.get
+
+        obj = check_init_priorities.ZephyrInitLevels("", None)
+        obj._elf = mock_elf
+        obj._relocatable = False
+        obj._load_objects()
+
+        self.assertDictEqual(obj._objects, {0xAA: ("a", 8, 1)})
+        self.assertDictEqual(obj._object_addr, {"a": 0xAA})
 
     @mock.patch("check_init_priorities.ZephyrInitLevels.__init__", return_value=None)
     def test_load_level_addr(self, mock_zilinit):
