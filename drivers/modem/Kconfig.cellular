@@ -83,6 +83,67 @@ config MODEM_CELLULAR_ON_DEMAND_CONNECT
 	  initialize (-ENOTSUP), as such a modem dials on registration regardless
 	  of the PPP interface admin state.
 
+choice MODEM_CELLULAR_HANGUP
+	prompt "Data session on hang-up"
+	depends on MODEM_CELLULAR_ON_DEMAND_CONNECT
+	default MODEM_CELLULAR_HANGUP_KEEP_SESSION
+	help
+	  What a hang-up does to the data session once PPP is terminated.
+	  Terminating PPP only ends the link between the host and the modem:
+	  the modem keeps the PDP context active and stays attached, so the
+	  network keeps the session open until its own timers expire.
+
+config MODEM_CELLULAR_HANGUP_KEEP_SESSION
+	bool "Keep the session"
+	help
+	  Only terminate PPP.
+
+config MODEM_CELLULAR_HANGUP_DEACTIVATE
+	bool "Deactivate the PDP context"
+	help
+	  When AT+CGACT? reports the PDP context of the data call active,
+	  deactivate it (AT+CGACT=0,<cid>). If AT+CGACT? still reports it
+	  active, as LTE modems keep the last PDN connection while attached,
+	  detach from the packet domain. The modem stays registered when the
+	  deactivation is enough.
+
+config MODEM_CELLULAR_HANGUP_DETACH
+	bool "Detach from the packet domain"
+	help
+	  When AT+CGACT? reports the PDP context of the data call active,
+	  detach from the packet domain (AT+CGATT=0, or the vendor detach
+	  script).
+
+endchoice
+
+config MODEM_CELLULAR_DETACH_ON_POWER_OFF
+	bool "Detach from the packet domain before powering off"
+	help
+	  Detach from the packet domain (AT+CGATT=0, or the vendor detach
+	  script) before disconnecting CMUX to power the modem off, so that
+	  the network ends the data session at once. The modem is detached
+	  whether it is then shut down by the vendor shutdown script, by the
+	  power key, or left powered when it has neither.
+
+config MODEM_CELLULAR_DETACH_TIMEOUT
+	int "Data session end timeout in seconds"
+	range 1 60
+	default 10
+	help
+	  Time the modem has to answer each command that ends the data
+	  session: AT+CGACT? and AT+CGACT=0,<cid> on hang-up, and the detach
+	  from the packet domain. The hang-up or power-off goes on when one
+	  fails or times out.
+
+config MODEM_CELLULAR_ATTACH_TIMEOUT
+	int "Packet domain attach timeout in seconds"
+	range 1 180
+	default 60
+	help
+	  Time the modem has to answer AT+CGATT=1, which attaches it to the
+	  packet domain again before the first dial after a hang-up detached
+	  it. A failed attach counts as a failed dial.
+
 config MODEM_CELLULAR_INIT_PRIORITY
 	int "Cellular modem driver initialization priority"
 	default 91

@@ -408,6 +408,30 @@ struct modem_pipe *modem_backend_uart_init(struct modem_backend_uart *backend,
 	return &tbackend->uart_pipe.pipe;
 }
 
+#if defined(CONFIG_MODEM_CELLULAR_STATS)
+/* The substitute pipes drop no data */
+uint32_t modem_backend_uart_get_receive_dropped(const struct modem_backend_uart *backend)
+{
+	ARG_UNUSED(backend);
+
+	return 0;
+}
+
+uint32_t modem_cmux_get_frames_dropped(const struct modem_cmux *cmux)
+{
+	ARG_UNUSED(cmux);
+
+	return 0;
+}
+
+uint32_t modem_cmux_get_receive_dropped(const struct modem_cmux *cmux)
+{
+	ARG_UNUSED(cmux);
+
+	return 0;
+}
+#endif
+
 /* ------------------------------------------------------------------------- */
 /* CMUX shim                                                                 */
 /* ------------------------------------------------------------------------- */

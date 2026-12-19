@@ -80,6 +80,8 @@ enum modem_cellular_state {
 	MODEM_CELLULAR_STATE_POWER_OFF_PULSE,
 	MODEM_CELLULAR_STATE_AWAIT_POWER_OFF,
 	MODEM_CELLULAR_STATE_AWAIT_DIAL,
+	MODEM_CELLULAR_STATE_RUN_END_SESSION_SCRIPT,
+	MODEM_CELLULAR_STATE_RUN_ATTACH_SCRIPT,
 };
 
 enum modem_cellular_event {
@@ -233,6 +235,16 @@ struct modem_cellular_data {
 	bool cmux_connect_failed;
 	/** Set once the UART has opened for the CMUX connect attempt. */
 	bool cmux_bus_opened;
+	/** Step the data session end has reached. */
+	uint8_t end_session_step;
+	/** Set when the data session ends before powering off, rather than on hang-up. */
+	bool end_session_power_off;
+	/** Set when the last AT+CGACT? reported the data call's PDP context active. */
+	bool context_active;
+	/** Set once the driver detached the modem from the packet domain; the next dial
+	 * attaches it again first.
+	 */
+	bool detached;
 
 #if defined(CONFIG_MODEM_CELLULAR_STATS)
 	/** Operational statistics, exposed via cellular_get_stats(). */
@@ -282,6 +294,17 @@ struct modem_cellular_config_scripts {
 	const struct modem_chat_script *shutdown;
 	/** Optional script for configuring DLCI channels after opening */
 	const struct modem_chat_script *dlci_setup;
+	/**
+	 * Optional script that detaches the modem from the packet domain, ending the data
+	 * session, when a hang-up or power-off ends it. NULL uses a common script sending
+	 * AT+CGATT=0.
+	 */
+	const struct modem_chat_script *detach;
+	/**
+	 * Optional script that attaches the modem to the packet domain again before the
+	 * first dial that follows a detach. NULL uses a common script sending AT+CGATT=1.
+	 */
+	const struct modem_chat_script *attach;
 };
 
 /**
