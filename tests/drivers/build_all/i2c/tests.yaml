@@ -11,6 +11,17 @@ tests:
   drivers.i2c.build.bus_recovery:
     platform_allow: nucleo_f411re
     extra_args: "CONFIG_I2C=y CONFIG_I2C_BUS_RECOVERY=y CONFIG_GPIO=y"
+  drivers.i2c.build.mux:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim
+    extra_args: DTC_OVERLAY_FILE="i2c_devices.overlay"
+    extra_configs:
+      - CONFIG_GPIO=y
+      - CONFIG_I2C_TCA954X_ROOT_INIT_PRIO=61
+      - CONFIG_I2C_TCA954X_CHANNEL_INIT_PRIO=62
   drivers.i2c.build.virtio:
     platform_allow:
       - qemu_cortex_a53
