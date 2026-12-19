@@ -15,6 +15,11 @@
 
 #include <zephyr/irq.h>
 #include <zephyr/logging/log.h>
+
+#if defined(CONFIG_SOC_SERIES_ESP32S3)
+#include <esp_private/esp_clk_utils.h>
+#endif
+
 LOG_MODULE_DECLARE(clock_control, CONFIG_CLOCK_CONTROL_LOG_LEVEL);
 
 static void esp32_enable_ext_slow_clk(uint8_t slow_clk, bool enable)
@@ -198,7 +203,15 @@ int esp32_cpu_clock_configure(const struct esp32_cpu_clock_config *cpu_cfg)
 
 	unsigned int key = irq_lock();
 
+#if defined(CONFIG_SOC_SERIES_ESP32S3)
+	esp_clk_utils_mspi_speed_mode_sync_before_cpu_freq_switching(cpu_cfg->xtal_freq,
+								     cpu_cfg->xtal_freq);
+#endif
 	rtc_clk_cpu_freq_set_config(&new_config);
+#if defined(CONFIG_SOC_SERIES_ESP32S3)
+	esp_clk_utils_mspi_speed_mode_sync_after_cpu_freq_switching(new_config.source_freq_mhz,
+								    new_config.freq_mhz);
+#endif
 
 	esp_cpu_set_cycle_count((uint64_t)esp_cpu_get_cycle_count() * cpu_cfg->cpu_freq /
 				old_config.freq_mhz);
