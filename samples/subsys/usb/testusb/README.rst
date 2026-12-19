@@ -101,6 +101,20 @@ To run USB tests:
          [100458.773914] usbtest 3-5.3.1:1.2: Linux gadget zero
          [100458.773916] usbtest 3-5.3.1:1.2: full-speed {control in/out iso-in iso-out} tests (+alt)
 
+    .. note::
+       Since Linux commit `00e2071`_, the usbtest driver no longer exposes the
+       ``new_id`` node so the command listed above will not work. As a workaround,
+       **for local testing purposes only**, the sample can be built to use the
+       Gadget Zero VID:PID which usbtest knows about by adding extra configuration
+       options ``CONFIG_SAMPLE_USBD_VID`` and ``CONFIG_SAMPLE_USBD_PID``:
+
+       .. zephyr-app-commands::
+          :zephyr-app: samples/subsys/usb/testusb/
+          :board: nrf5340dk/nrf5340/cpuapp
+          :goals: build flash
+          :gen-args: -DCONFIG_SAMPLE_USBD_VID=0x0525 -DCONFIG_SAMPLE_USBD_PID=0xa4a0
+          :compact:
+
 #. Use the ``testusb`` tool in ``linux/tools/usb`` inside Linux kernel source directory
    to start the tests.
 
@@ -134,3 +148,6 @@ To run USB tests:
 
 .. _"Dynamic USB device IDs" LWN.net article:
    https://lwn.net/Articles/160944/
+
+.. _00e2071:
+   https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=00e2071f6d5621a5ddea311a5e6b143ae6e474af
