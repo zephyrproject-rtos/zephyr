@@ -9,8 +9,10 @@ flash: 1024
 supported:
   - dma
   - gpio
+  - flash
   - hwinfo
   - watchdog
+  - mspi
   - rtc
   - uart
   - gpio

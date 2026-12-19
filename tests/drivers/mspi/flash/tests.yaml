@@ -32,6 +32,7 @@ tests:
       - stm32h735g_disco
       - stm32h7s78_dk
       - nucleo_h7s3l8
+      - lp_mspm33c321a
     integration_platforms:
       - native_sim
       - apollo3p_evb
