@@ -197,10 +197,11 @@ static void flush_owned_fpu(struct k_thread *thread)
 
 			/*
 			 * Wait for it only if this is about the thread
-			 * currently running on this CPU. Otherwise the
-			 * other CPU running some other thread could regain
-			 * ownership the moment it is removed from it and
-			 * we would be stuck here.
+			 * currently running on this CPU, or a dead thread
+			 * whose struct k_thread may be reused once we return.
+			 * Otherwise the other CPU running some other thread
+			 * could regain ownership the moment it is removed
+			 * from it and we would be stuck here.
 			 *
 			 * Also, if this is for the thread running on this
 			 * CPU, then we preemptively flush any live context
@@ -208,7 +209,8 @@ static void flush_owned_fpu(struct k_thread *thread)
 			 * replace it, and this avoids a deadlock where
 			 * two CPUs want to pull each other's FPU context.
 			 */
-			if (thread == _current) {
+			if (thread == _current ||
+			    (thread->base.thread_state & _THREAD_DEAD) != 0U) {
 				arch_flush_local_fpu();
 				while (atomic_ptr_get(&_kernel.cpus[i].arch.fpu_owner) == thread) {
 					barrier_dsync_fence_full();
