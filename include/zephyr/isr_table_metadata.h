@@ -3,6 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/**
+ * @file
+ * @brief Binary layout of local ISR registration records read from the discovery ELF.
+ */
+
 #ifndef ZEPHYR_INCLUDE_ISR_TABLE_METADATA_H_
 #define ZEPHYR_INCLUDE_ISR_TABLE_METADATA_H_
 
