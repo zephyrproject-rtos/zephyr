@@ -23,6 +23,7 @@
 #include <zephyr/linker/linker-defs.h>
 #include <zephyr/spinlock.h>
 #include <zephyr/sys/barrier.h>
+#include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/util.h>
 #include <mmu.h>
 
@@ -31,6 +32,15 @@
 #include "paging.h"
 
 LOG_MODULE_DECLARE(os, CONFIG_KERNEL_LOG_LEVEL);
+
+/*
+ * A64 Load/store register (unprivileged) encoding class (LDTR* / STTR*):
+ * bits[29:24] = 0b111000 (single-register GPR load/store, non-unsigned-offset),
+ * bit[21]     = 0 (excludes register-offset and atomic encodings),
+ * bits[11:10] = 0b10 (unprivileged addressing mode).
+ */
+#define A64_LDST_UNPRIV_MASK  0x3f200c00U
+#define A64_LDST_UNPRIV_VALUE 0x38000800U
 
 static uint64_t xlat_tables[CONFIG_MAX_XLAT_TABLES * Ln_XLAT_NUM_ENTRIES]
 		__aligned(Ln_XLAT_NUM_ENTRIES * sizeof(uint64_t));
@@ -2089,6 +2099,115 @@ static bool do_mem_page_fault(struct arch_esf *esf, uintptr_t virt)
 	return ok;
 }
 
+/* Must be called with xlat_lock held. */
+static bool elr_page_is_resident(uintptr_t elr)
+{
+	uint64_t *table = kernel_ptables.base_xlat_table;
+	unsigned int level = BASE_XLAT_LEVEL;
+	uint64_t desc;
+
+	for (;;) {
+		desc = table[XLAT_TABLE_VA_IDX(elr, level)];
+		if (!is_table_desc(desc, level)) {
+			break;
+		}
+		table = pte_desc_table(desc);
+		level++;
+	}
+
+	if ((desc & PTE_BLOCK_DESC_AF) == 0ULL) {
+		return false;
+	}
+
+	if (level == XLAT_LAST_LEVEL) {
+		return (desc & PTE_DESC_TYPE_MASK) == PTE_PAGE_DESC;
+	}
+
+	return (desc & PTE_DESC_TYPE_MASK) == PTE_BLOCK_DESC;
+}
+
+static bool el1_perm_fault_can_retry(const struct arch_esf *esf)
+{
+	uint32_t insn;
+	k_spinlock_key_t key;
+
+	if ((esf == NULL) || ((esf->elr & 0x3ULL) != 0ULL)) {
+		return false;
+	}
+
+	/*
+	 * Holding z_mm_lock prevents eviction once the page is resident, but
+	 * another CPU may have evicted it or cleared its access flag while
+	 * this CPU waited for the lock. Only decode the instruction when ELR
+	 * resolves to a resident page with AF set. Otherwise return true so
+	 * the retry takes an instruction-fetch fault and pages the code back
+	 * in through the normal path; an STTR* then faults again with ELR
+	 * resident and is rejected here.
+	 *
+	 * Treat unprivileged load/store instructions (LDTR* / STTR*) as
+	 * fatal permission violations, and retry normal EL1 writes that
+	 * raced with another CPU clearing AP_RO.
+	 */
+	key = k_spin_lock(&xlat_lock);
+	if (!elr_page_is_resident((uintptr_t)esf->elr)) {
+		k_spin_unlock(&xlat_lock, key);
+		return true;
+	}
+
+	insn = sys_le32_to_cpu(*(const uint32_t *)(uintptr_t)esf->elr);
+	k_spin_unlock(&xlat_lock, key);
+
+	return (insn & A64_LDST_UNPRIV_MASK) != A64_LDST_UNPRIV_VALUE;
+}
+
+#ifdef CONFIG_USERSPACE
+/* Must be called with z_mm_lock held. */
+static bool read_active_domain_desc(uint64_t active_ttbr0, uintptr_t virt, uint64_t *udesc_out)
+{
+	k_spinlock_key_t key = k_spin_lock(&xlat_lock);
+	struct arm_mmu_ptables *live_pt = (_current != NULL) ? _current->arch.ptables : NULL;
+	uint64_t *upte = NULL;
+	bool active_valid = (live_pt != NULL) && (live_pt->ttbr0 == active_ttbr0);
+
+	if (active_valid) {
+		upte = get_pte_location(live_pt, virt);
+		if (upte != NULL) {
+			*udesc_out = *upte;
+		}
+		k_spin_unlock(&xlat_lock, key);
+		return upte != NULL;
+	}
+	k_spin_unlock(&xlat_lock, key);
+
+	/*
+	 * During a cross-CPU domain migration IPI window, hardware TTBR0_EL1
+	 * can still reference the previous domain while _current->arch.ptables
+	 * already points at the new one. Validate active_ttbr0 against
+	 * domain_list under z_mem_domain_lock -> xlat_lock and read that table.
+	 */
+	k_spinlock_key_t dom_key = k_spin_lock(&z_mem_domain_lock);
+	sys_snode_t *node;
+
+	key = k_spin_lock(&xlat_lock);
+	SYS_SLIST_FOR_EACH_NODE(&domain_list, node) {
+		struct arch_mem_domain *domain = CONTAINER_OF(node, struct arch_mem_domain, node);
+
+		if (domain->ptables.ttbr0 == active_ttbr0) {
+			active_valid = true;
+			upte = get_pte_location(&domain->ptables, virt);
+			if (upte != NULL) {
+				*udesc_out = *upte;
+			}
+			break;
+		}
+	}
+	k_spin_unlock(&xlat_lock, key);
+	k_spin_unlock(&z_mem_domain_lock, dom_key);
+
+	return active_valid && (upte != NULL);
+}
+#endif
+
 /* Called from the fault handler. Returns true if the fault is resolved. */
 bool z_arm64_do_demand_paging(struct arch_esf *esf, uint64_t esr, uint64_t far)
 {
@@ -2096,6 +2215,10 @@ bool z_arm64_do_demand_paging(struct arch_esf *esf, uint64_t esr, uint64_t far)
 	uint64_t *pte, desc;
 	uintptr_t phys;
 	uint64_t ec = GET_ESR_EC(esr);
+
+	if (esf == NULL) {
+		return false;
+	}
 
 	/* filter relevant exceptions */
 	switch (ec) {
@@ -2126,40 +2249,58 @@ bool z_arm64_do_demand_paging(struct arch_esf *esf, uint64_t esr, uint64_t far)
 	bool write = (GET_ESR_ISS(esr) & BIT(6)) != 0; /* WnR */
 	struct k_spinlock *mm_lock = z_mm_lock_get();
 	k_spinlock_key_t mm_key = k_spin_lock(mm_lock);
+	bool has_domain_desc = false;
+	uint64_t domain_desc = 0ULL;
 
 #ifdef CONFIG_USERSPACE
-	if (ec == 0x20 || ec == 0x24) {
-		/*
-		 * An abort from EL0 was raised against the faulting thread's
-		 * own (domain) page tables, so that is where the access must
-		 * be validated: unless the leaf entry there grants EL0 the
-		 * access it attempted, the fault is genuine and the thread
-		 * must not get the page paged in, dirtied or LRU-refreshed on
-		 * its behalf.
-		 *
-		 * Take xlat_lock: sync_domains() may free domain subtables
-		 * on another CPU.
-		 */
-		k_spinlock_key_t key = k_spin_lock(&xlat_lock);
-		uint64_t *upte = get_pte_location(_current->arch.ptables, virt);
-		uint64_t udesc = upte ? *upte : 0;
+	if ((ec == 0x20U) || (ec == 0x24U) || (ec == 0x21U) || ((ec == 0x25U) && write)) {
+		uint64_t active_ttbr0 = read_ttbr0_el1();
+		uint64_t *active_table = (uint64_t *)(uintptr_t)(active_ttbr0 & PTE_PHYSADDR_MASK);
 
-		k_spin_unlock(&xlat_lock, key);
-
-		if (!upte || (udesc & PTE_BLOCK_DESC_AP_ELx) == 0) {
-			/* no EL0 access at all */
+		if (active_table == NULL) {
 			goto out_unlock;
 		}
-		if (ec == 0x20 && (udesc & PTE_BLOCK_DESC_UXN) != 0) {
-			/* page is not executable from EL0 */
+
+		if (active_table != kernel_ptables.base_xlat_table) {
+			uint64_t udesc = 0ULL;
+
+			if (!read_active_domain_desc(active_ttbr0, virt, &udesc) ||
+			    is_free_desc(udesc)) {
+				goto out_unlock;
+			}
+			has_domain_desc = true;
+			domain_desc = udesc;
+
+			if ((ec == 0x20U) || (ec == 0x24U)) {
+				if ((udesc & PTE_BLOCK_DESC_AP_ELx) == 0ULL) {
+					/* no EL0 access at all */
+					goto out_unlock;
+				}
+				if ((ec == 0x20U) && ((udesc & PTE_BLOCK_DESC_UXN) != 0ULL)) {
+					/* page is not executable from EL0 */
+					goto out_unlock;
+				}
+				if ((ec == 0x24U) && write && ((udesc & PTE_SW_WRITABLE) == 0ULL)) {
+					/*
+					 * Read-only for EL0: the dirty path below judges
+					 * writability from the kernel entry.
+					 */
+					goto out_unlock;
+				}
+			} else {
+				if ((ec == 0x21U) && ((udesc & PTE_BLOCK_DESC_PXN) != 0ULL)) {
+					/* page is not executable from EL1 in domain */
+					goto out_unlock;
+				}
+				if ((ec == 0x25U) && write && ((udesc & PTE_SW_WRITABLE) == 0ULL)) {
+					/* read-only for EL1 in domain */
+					goto out_unlock;
+				}
+			}
+		} else if ((ec == 0x20U) || (ec == 0x24U)) {
 			goto out_unlock;
-		}
-		if (ec == 0x24 && write && (udesc & PTE_SW_WRITABLE) == 0) {
-			/*
-			 * Read-only for EL0: the dirty path below judges
-			 * writability from the kernel entry.
-			 */
-			goto out_unlock;
+		} else {
+			/* EL1 faults on kernel_ptables fall through to kernel PTE checks. */
 		}
 	}
 #endif
@@ -2215,8 +2356,13 @@ bool z_arm64_do_demand_paging(struct arch_esf *esf, uint64_t esr, uint64_t far)
 
 	if (!need_af && !need_dirty) {
 		k_spin_unlock(&xlat_lock, xlat_key);
-		if ((ec == 0x25U) && is_perm_fault) {
-			/* Bounded EL1 permission retries are added separately. */
+		if (has_domain_desc &&
+		    (((domain_desc & PTE_DESC_TYPE_MASK) != PTE_PAGE_DESC) ||
+		     ((domain_desc & PTE_BLOCK_DESC_AF) == 0ULL) ||
+		     (write && ((domain_desc & PTE_BLOCK_DESC_AP_RO) != 0ULL)))) {
+			goto out_unlock;
+		}
+		if ((ec == 0x25U) && is_perm_fault && !el1_perm_fault_can_retry(esf)) {
 			goto out_unlock;
 		}
 		k_spin_unlock(mm_lock, mm_key);
