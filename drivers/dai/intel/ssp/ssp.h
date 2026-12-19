@@ -175,4 +175,28 @@ struct dai_intel_ssp {
 	void *priv_data;
 };
 
+#define dai_set_drvdata(dai, data) ((dai)->priv_data = data)
+#define dai_get_drvdata(dai) (dai)->priv_data
+#define dai_get_plat_data(dai) (dai)->ssp_plat_data
+#define dai_get_mn(dai) (dai)->ssp_plat_data->mn_inst
+#define dai_get_ftable(dai) (dai)->ssp_plat_data->ftable
+#define dai_get_fsources(dai) (dai)->ssp_plat_data->fsources
+#define dai_mn_base(dai) (dai)->ssp_plat_data->mn_inst->base
+#define dai_base(dai) (dai)->ssp_plat_data->base
+#define dai_ip_base(dai) (dai)->ssp_plat_data->ip_base
+#define dai_shim_base(dai) (dai)->ssp_plat_data->shim_base
+#define dai_hdamlssp_base(dai) (dai)->ssp_plat_data->hdamlssp_base
+#define dai_i2svss_base(dai) (dai)->ssp_plat_data->i2svss_base
+
+#define DAI_DIR_PLAYBACK 0
+#define DAI_DIR_CAPTURE 1
+#define SSP_ARRAY_INDEX(dir) (dir) == DAI_DIR_RX ? DAI_DIR_CAPTURE : DAI_DIR_PLAYBACK
+
+#define DAI_INTEL_SSP_NUM_INST	DT_NUM_INST_STATUS_OKAY(intel_ssp)
+
+struct dai_intel_ssp_plat_data *ssp_get_device_instance(uint32_t ssp_index);
+int dai_ssp_poll_for_register_delay(uint32_t reg, uint32_t mask, uint32_t val, uint64_t us);
+void dai_ssp_pm_runtime_en_ssp_power(struct dai_intel_ssp *dp, uint32_t ssp_index);
+void dai_ssp_pm_runtime_dis_ssp_power(struct dai_intel_ssp *dp, uint32_t ssp_index);
+
 #endif

@@ -107,7 +107,15 @@ struct ssp_intel_node_ctl {
 struct ssp_intel_sync_ctl {
 	uint32_t sync_denominator;
 	uint32_t count;
+	struct ssp_intel_node_ctl nodes[];
 } __packed;
+
+/* v_index of an I2S gateway node id is (port << 4) | tdm_slot_group */
+#define SSP_V_INDEX_PORT(x)		(((x) >> 4) & 0xF)
+#define SSP_V_INDEX_FIFO(x)		((x) & 0xF)
+
+/* minimal global frame sync rate in Hz */
+#define SSP_SYNC_MIN_DENOMINATOR	125
 
 struct ssp_intel_ext_ctl {
 	uint32_t ext_data;
