@@ -16,6 +16,13 @@ endif # SOC_SERIES_IMXRT266X
 # layout of the image it boots, and SysTick.
 if SOC_SERIES_IMXRT266X_CM85
 
+config COUNTER
+	default y if DT_HAS_NXP_LPTMR_ENABLED
+
+# The idle thread carries the standby configuration and the HAL wakeup masks.
+config IDLE_STACK_SIZE
+	default 1024 if PM
+
 config NUM_IRQS
 	# Highest device IRQ in MIMXRT2663_COMMON.h is MEDIA_FREQME_IRQn = 333.
 	default 334

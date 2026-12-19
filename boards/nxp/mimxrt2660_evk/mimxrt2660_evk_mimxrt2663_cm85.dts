@@ -6,6 +6,8 @@
 
 /dts-v1/;
 
+#include <zephyr/dt-bindings/wuc/wuc_nxp_powercon.h>
+
 /*
  * Non-secure address view (MIMXRT266x without -mcmse). Switch to
  * nxp_rt2663.dtsi once this port builds as secure firmware.
@@ -42,6 +44,7 @@
 		zephyr,itcm = &itcm;
 		zephyr,dtcm = &dtcm;
 		zephyr,console = &lpuart0;
+		zephyr,system-timer-companion = &vbat_lptmr;
 		zephyr,shell-uart = &lpuart0;
 		zephyr,canbus = &flexcan1;
 		zephyr,display = &dcif;
@@ -125,6 +128,16 @@
 };
 
 &flexcan1 {
+	status = "okay";
+};
+
+/* Always-on counter used by SysTick while the core clock is stopped. */
+&vbat_lptmr {
+	clock-frequency = <32768>;
+	run-mode = "free-run";
+	clk-source = <0>;
+	wakeup-source;
+	wakeup-ctrls = <&powercon_wuc NXP_POWERCON_WUC_IRQ_VBAT_LPTMR>;
 	status = "okay";
 };
 

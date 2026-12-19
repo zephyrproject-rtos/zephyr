@@ -607,6 +607,9 @@ Other notable changes
 
 * NXP
 
+  * The Cortex-M85 on the MIMXRT2660-EVK can enter Wait, Sleep and Deep Sleep.
+    The VBAT low-power timer supplies a wakeup alarm while the CPU clock is stopped.
+
   * RW610 and RW612 SoC clock initialization now applies SVC voltage and
     voltage-sensor thresholds before raising the CPU clock, including PM3
     recovery. This applies to all RW6xx boards using the default clock

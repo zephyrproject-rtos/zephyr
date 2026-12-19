@@ -15,6 +15,8 @@ zephyr_sources_ifdef(CONFIG_SOC_SERIES_IMXRT266X_CM85
 # Boards may supply a custom fixed MPU table. DT memory attributes may describe
 # disjoint regions, but must not duplicate mappings in the custom table.
 
+zephyr_sources_ifdef(CONFIG_PM power.c)
+
 zephyr_include_directories(.)
 
 if(CONFIG_SOC_SERIES_IMXRT266X_CM85)
