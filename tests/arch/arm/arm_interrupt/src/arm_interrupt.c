@@ -63,6 +63,7 @@ static inline void irq_controller_clear_pending(unsigned int irq)
 
 static volatile int test_flag;
 static volatile int expected_reason = -1;
+static volatile bool run_isr_oops_msp_validation;
 
 #if defined(CONFIG_ARMV6_M_ARMV8_M_BASELINE) || defined(CONFIG_ARMV7_M_ARMV8_M_MAINLINE)
 /* Used to validate ESF collection during a fault */
@@ -315,6 +316,17 @@ void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf *pEsf)
 		printk("Wrong crash type got %d expected %d\n", reason, expected_reason);
 		k_fatal_halt(reason);
 	}
+
+#if defined(CONFIG_CPU_CORTEX_M) && defined(CONFIG_EXTRA_EXCEPTION_INFO)
+	if (run_isr_oops_msp_validation) {
+		run_isr_oops_msp_validation = false;
+		if (memcmp((void *)pEsf->extra_info.msp, pEsf,
+			   offsetof(struct arch_esf, basic.xpsr)) != 0) {
+			printk("MSP 0x%08x does not hold the ESF\n", pEsf->extra_info.msp);
+			k_fatal_halt(reason);
+		}
+	}
+#endif
 
 #if defined(CONFIG_ARMV6_M_ARMV8_M_BASELINE) || defined(CONFIG_ARMV7_M_ARMV8_M_MAINLINE)
 	if (run_esf_validation) {
@@ -619,6 +631,7 @@ void arm_isr_handler(const void *args)
 	if (test_flag == 1) {
 		/* Intentional Kernel oops */
 		expected_reason = K_ERR_KERNEL_OOPS;
+		run_isr_oops_msp_validation = true;
 		k_oops();
 	} else if (test_flag == 2) {
 		/* Intentional Kernel panic */
