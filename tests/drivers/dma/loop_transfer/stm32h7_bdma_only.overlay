@@ -1,0 +1,23 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Applied on top of the board's vane: BDMA without DMA1/DMA2, so that the
+ * BDMA driver provides the DMA HAL helpers.
+ */
+
+/delete-node/ &dma_test_dmamux1;
+
+&dma1 {
+	status = "disabled";
+};
+
+&dma2 {
+	status = "disabled";
+};
+
+&dmamux1 {
+	status = "disabled";
+};

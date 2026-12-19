@@ -1,20 +1,20 @@
+common:
+  tags:
+    - drivers
+    - dma
+  # The board describes the controllers to test in its vane for the setup.
+  requires:
+    - api: dma
+    - setup: dma.memory-to-memory
 tests:
   drivers.dma.chan_blen_transfer:
-    min_ram: 16
-    depends_on:
-      - dma
-    tags:
-      - dma
+    min_ram: 12
+    filter: dt_compat_enabled("test-dma-memory-to-memory")
     integration_platforms:
       - native_sim
       - native_sim/native/64
-    filter: dt_nodelabel_enabled("tst_dma0") or dt_node_has_prop("/zephyr,user", "dma-test-devs")
   drivers.dma.chan_blen_transfer.mcux_edma_long_block:
-    tags:
-      - dma
-    depends_on:
-      - dma
-    filter: dt_nodelabel_enabled("tst_dma0") and CONFIG_DMA_MCUX_EDMA
+    filter: dt_compat_enabled("test-dma-memory-to-memory") and CONFIG_DMA_MCUX_EDMA
     platform_allow:
       - mimxrt1170_evk@A/mimxrt1176/cm7
     extra_configs:
@@ -23,51 +23,18 @@ tests:
       - CONFIG_DMA_TRANSFER_LONG_BLOCK_SIZE=65534
       - CONFIG_DMA_TRANSFER_LONG_BLOCK_RELOAD=y
       - CONFIG_DMA_TRANSFER_OVERSIZE_BLOCK_SIZE=65535
-  drivers.dma.chan_blen_transfer.low_footprint:
-    tags:
-      - dma
-    min_ram: 12
-    depends_on:
-      - dma
-    filter: dt_nodelabel_enabled("tst_dma0") or dt_node_has_prop("/zephyr,user", "dma-test-devs")
-    platform_allow:
-      - nucleo_c031c6
-      - sam_e54_xpro
-      - pic32cm_jh01_cpro
-      - pic32cm_pl10_cnano
-      - pic32cm_gc00_cpro
-  drivers.dma.ifx_axidmac.chan_blen_transfer:
-    tags:
-      - dma
-    depends_on:
-      - dma
-    filter: dt_nodelabel_enabled("tst_dma0") and CONFIG_DMA_INFINEON_MDMA
-    extra_args: DTC_OVERLAY_FILE="socs/pse8x_axi.overlay"
-    extra_configs:
-      - CONFIG_NOCACHE_MEMORY=y
-    platform_allow:
-      - kit_pse84_ai/pse846gps2dbzc4a/m33
-      - kit_pse84_ai/pse846gps2dbzc4a/m55
-      - kit_pse84_eval/pse846gps2dbzc4a/m33
-      - kit_pse84_eval/pse846gps2dbzc4a/m55
+  # The LPDMA1 in place of the GPDMA1 the vanes of the boards describe.
   drivers.dma.stm32_lpdma.chan_blen_transfer:
-    tags:
-      - dma
-    depends_on:
-      - dma
-    filter: dt_node_has_prop("/zephyr,user", "dma-test-devs")
+    filter: dt_compat_enabled("test-dma-memory-to-memory")
     extra_args:
-      - platform:b_u585i_iot02a/stm32u585xx:DTC_OVERLAY_FILE="boards/stm32u5_lpdma.overlay"
-      - platform:b_u585i_iot02a/stm32u585xx:EXTRA_CONF_FILE="boards/stm32u5_lpdma.conf"
-      - platform:nucleo_u575zi_q/stm32u575xx:DTC_OVERLAY_FILE="boards/stm32u5_lpdma.overlay"
-      - platform:nucleo_u575zi_q/stm32u575xx:EXTRA_CONF_FILE="boards/stm32u5_lpdma.conf"
+      - EXTRA_DTC_OVERLAY_FILE="../common/stm32u5_lpdma.overlay"
     platform_allow:
       - b_u585i_iot02a
       - nucleo_u575zi_q
+  # These test the controller itself, also where the board describes no
+  # memory-to-memory setup on it.
   drivers.dma.chan_blen_transfer.channel_api:
     min_ram: 16
-    tags:
-      - dma
     filter: dt_compat_enabled("nxp,lpc-dma")
     integration_platforms:
       - lpcxpresso55s69/lpc55s69/cpu0
@@ -77,8 +44,6 @@ tests:
       - CONFIG_DMA_TEST_CHANNEL_API=y
   drivers.dma.chan_blen_transfer.channel_api.single_slot:
     min_ram: 16
-    tags:
-      - dma
     filter: dt_compat_enabled("nxp,lpc-dma")
     integration_platforms:
       - lpcxpresso55s69/lpc55s69/cpu0
