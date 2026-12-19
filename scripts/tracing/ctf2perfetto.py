@@ -25,6 +25,7 @@ Usage::
 
     ./ctf2perfetto.py build/tracing.bin -o trace.json
     ./ctf2perfetto.py build/tracing.bin --metadata path/to/metadata
+    ./ctf2perfetto.py ram_tracing.bin --ram-state ram_tracing_state.bin
 """
 
 import argparse
@@ -43,7 +44,7 @@ from trace_viewer import (
     THREAD_SWITCHED_OUT,
     TraceReader,
     parse_metadata,
-    safe_open,
+    read_trace_data,
 )
 
 # Perfetto lanes ("threads") for the subsystems that are not Zephyr threads.
@@ -296,6 +297,10 @@ def main(argv=None):
     )
     ap.add_argument("binary", help="CTF trace binary (e.g. build/tracing.bin or ctf/data)")
     ap.add_argument("--metadata", help="path to TSDL metadata file")
+    ap.add_argument(
+        "--ram-state",
+        help="ram_tracing_state binary dump; reconstruct a circular RAM-backend trace",
+    )
     ap.add_argument("-o", "--output", default="out.json", help="output JSON filename")
     ap.add_argument(
         "--no-timestamp",
@@ -308,8 +313,7 @@ def main(argv=None):
     hdr = HDR_NO_TS if args.no_timestamp else HDR
 
     reader = TraceReader(defs, has_ts=not args.no_timestamp)
-    with safe_open(args.binary, "rb") as fh:
-        raw = fh.read()
+    raw = read_trace_data(args.binary, args.ram_state)
     reader.feed(raw)
     tr = reader.tr
     check_fully_decoded(raw, tr, defs, hdr, meta_path)
