@@ -11,6 +11,7 @@ target_link_libraries(app PRIVATE babblekit)
 target_include_directories(app PRIVATE ../common/)
 
 target_sources(app PRIVATE
+  src/aging_store.c
   src/central.c
   src/utils.c)
 
