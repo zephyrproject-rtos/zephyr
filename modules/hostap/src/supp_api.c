@@ -1134,6 +1134,11 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 			}
 		} else if (params->security == WIFI_SECURITY_TYPE_PSK ||
 			   params->security == WIFI_SECURITY_TYPE_WPA_PSK) {
+			/* SoftAP derives its group cipher from pairwise. */
+			bool wpa2_ap = (params->security ==
+					WIFI_SECURITY_TYPE_PSK) && mode_ap;
+			const char *ciphers = wpa2_ap ? "CCMP" : "TKIP CCMP";
+
 			if (!wpa_cli_cmd_v(psk_format, resp.network_id, psk_null_terminated)) {
 				goto out;
 			}
@@ -1150,11 +1155,13 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 				}
 			}
 
-			if (!wpa_cli_cmd_v("set_network %d group TKIP CCMP", resp.network_id)) {
+			if (!wpa_cli_cmd_v("set_network %d group %s",
+					   resp.network_id, ciphers)) {
 				goto out;
 			}
 
-			if (!wpa_cli_cmd_v("set_network %d pairwise TKIP CCMP", resp.network_id)) {
+			if (!wpa_cli_cmd_v("set_network %d pairwise %s",
+					   resp.network_id, ciphers)) {
 				goto out;
 			}
 		} else if (params->security == WIFI_SECURITY_TYPE_WPA_AUTO_PERSONAL) {
