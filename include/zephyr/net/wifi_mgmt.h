@@ -70,6 +70,18 @@ extern "C" {
 #define WIFI_NAN_RESP_SIZE              512
 #define WIFI_NAN_MAX_SET_PARAM_LEN      32
 #define WIFI_NAN_MAX_SET_VALUE_LEN      256
+/* Maximum binary match-filter size defined by Wi-Fi Aware */
+#define WIFI_NAN_MAX_MATCH_FILTER_LEN   255U
+/* Maximum number of MAC addresses in a service response filter */
+#define WIFI_NAN_MAX_SRF_MAC_COUNT     7
+/* ND-PMK size in bytes */
+#define WIFI_NAN_ND_PMK_LEN             32
+/* "xx:xx:xx:xx:xx:xx" + NUL */
+#define WIFI_NAN_MAC_STR_LEN            18
+/* PBM methods defined by Wi-Fi Aware v4.0 Table 128 (bits 0-8, 14-15). */
+#define WIFI_NAN_PBM_VALID_MASK         0xC1FFU
+/* NAN cipher suite identifiers are represented by their bit positions. */
+#define WIFI_NAN_CIPHER_SUITE_VALID_MASK 0xFFFEU
 #endif /* CONFIG_WIFI_NM_WPA_SUPPLICANT_NAN */
 /** @endcond */
 
@@ -439,6 +451,7 @@ enum {
 	NET_EVENT_WIFI_CMD_NAN_RECEIVE_VAL,
 	NET_EVENT_WIFI_CMD_PMKSA_CACHE_ADDED_VAL,
 	NET_EVENT_WIFI_CMD_PMKSA_CACHE_REMOVED_VAL,
+	NET_EVENT_WIFI_CMD_NAN_BOOTSTRAP_VAL,
 
 	NET_EVENT_WIFI_CMD_MAX,
 };
@@ -503,6 +516,8 @@ enum net_event_wifi_cmd {
 	NET_MGMT_CMD(NET_EVENT_WIFI_CMD_NAN_SUBSCRIBE_TERMINATED),
 	/** Supplicant specific event */
 	NET_MGMT_CMD(NET_EVENT_WIFI_CMD_NAN_RECEIVE),
+	/** NAN bootstrap request or completion */
+	NET_MGMT_CMD(NET_EVENT_WIFI_CMD_NAN_BOOTSTRAP),
 #endif
 };
 
@@ -637,6 +652,10 @@ struct wifi_p2p_device_info {
 /** Event emitted NAN follow-up message is received */
 #define NET_EVENT_WIFI_NAN_RECEIVE				\
 	(NET_WIFI_EVENT | NET_EVENT_WIFI_CMD_NAN_RECEIVE)
+
+/** Event emitted for a NAN bootstrap request or completion */
+#define NET_EVENT_WIFI_NAN_BOOTSTRAP				\
+	(NET_WIFI_EVENT | NET_EVENT_WIFI_CMD_NAN_BOOTSTRAP)
 #endif /* CONFIG_WIFI_NM_WPA_SUPPLICANT_NAN */
 
 /** @brief Wi-Fi version */
@@ -1532,6 +1551,32 @@ struct wifi_nan_receive_event {
 	/** Service Specific Info length */
 	size_t ssi_len;
 };
+
+/** NAN bootstrap event type */
+enum wifi_nan_bootstrap_event_type {
+	/** A peer requested bootstrapping */
+	WIFI_NAN_BOOTSTRAP_REQUEST,
+	/** Bootstrapping succeeded */
+	WIFI_NAN_BOOTSTRAP_SUCCESS,
+	/** Bootstrapping failed */
+	WIFI_NAN_BOOTSTRAP_FAILURE,
+};
+
+/** @brief NAN bootstrap request/completion event details */
+struct wifi_nan_bootstrap_event {
+	/** Peer NAN Management Interface (NMI) MAC address */
+	uint8_t peer_nmi[WIFI_MAC_ADDR_LEN];
+	/** Peer Bootstrap Methods bitmap */
+	uint16_t pbm;
+	/** Bootstrap event type */
+	uint8_t type;
+	/** Local service handle */
+	uint8_t handle;
+	/** Requestor's NAN service instance ID */
+	uint8_t requestor_instance_id;
+	/** Bootstrap failure reason; meaningful for failure events only */
+	uint8_t reason;
+};
 #endif /* CONFIG_WIFI_NM_WPA_SUPPLICANT_NAN */
 
 /** @cond INTERNAL_HIDDEN */
@@ -1556,6 +1601,7 @@ union wifi_mgmt_events {
 	struct wifi_nan_terminated_event nan_publish_terminated;
 	struct wifi_nan_terminated_event nan_subscribe_terminated;
 	struct wifi_nan_receive_event nan_receive;
+	struct wifi_nan_bootstrap_event nan_bootstrap;
 #endif /* CONFIG_WIFI_NM_WPA_SUPPLICANT_NAN */
 };
 
@@ -1839,6 +1885,8 @@ enum wifi_nan_operation {
 	WIFI_NAN_OP_SUBSCRIBE,
 	WIFI_NAN_OP_CANCEL_SUBSCRIBE,
 	WIFI_NAN_OP_TRANSMIT,
+	WIFI_NAN_OP_BOOTSTRAP,
+	WIFI_NAN_OP_BOOTSTRAP_RESET,
 };
 
 /** NAN service protocol types */
@@ -1873,6 +1921,35 @@ struct wifi_nan_publish_params {
 	bool solicited;
 	/* Further Service Discovery (true by default) */
 	bool fsd;
+	/* Synchronized discovery (false by default) */
+	bool sync;
+	/* NAN device discovery via P2P */
+	bool p2p;
+	/* Proximity ranging */
+	bool pr;
+	/* Binary NAN matching filter TLVs; valid until the request returns */
+	const uint8_t *match_filter_tx;
+	uint8_t match_filter_tx_len;
+	const uint8_t *match_filter_rx;
+	uint8_t match_filter_rx_len;
+	/* Restrict discovery to the RSSI close-proximity range */
+	bool close_proximity;
+	/* Pairing Bootstrapping Methods bitmap (Wi-Fi Aware v4.0 Table 128) */
+	uint16_t pbm;
+	/* Bitmask of NAN cipher suite IDs */
+	uint16_t cipher_suites;
+	/* Raw ND-PMK */
+	uint8_t nd_pmk[WIFI_NAN_ND_PMK_LEN];
+	bool nd_pmk_set;
+	/* GTK protection required for group-addressed Data frames */
+	bool gtk_required;
+	/* Request a NAN Data Path */
+	bool data_path;
+	/* Source MAC address override */
+	uint8_t forced_addr[WIFI_MAC_ADDR_LEN];
+	bool forced_addr_set;
+	/* Allow an unsecured service; HostAP emits security_required=0 when true. */
+	bool security_optional;
 };
 
 /* This structure is used to configure nan update publish parameters */
@@ -1900,6 +1977,33 @@ struct wifi_nan_subscribe_params {
 	uint8_t ssi[WIFI_NAN_MAX_SSI_LEN];
 	/* Actual length of SSI data */
 	uint16_t ssi_len;
+	/* Synchronized discovery (false by default) */
+	bool sync;
+	/* NAN device discovery via P2P */
+	bool p2p;
+	/* Proximity ranging */
+	bool pr;
+	/* Binary NAN matching filter TLVs; valid until the request returns */
+	const uint8_t *match_filter_tx;
+	uint8_t match_filter_tx_len;
+	const uint8_t *match_filter_rx;
+	uint8_t match_filter_rx_len;
+	/* Service response filter include flag */
+	bool srf_include;
+	/* MAC addresses for the service response filter */
+	uint8_t srf_mac_list[WIFI_NAN_MAX_SRF_MAC_COUNT][WIFI_MAC_ADDR_LEN];
+	uint8_t srf_mac_count;
+	/* Bloom filter length in octets; if 0, srf_mac_list is used instead */
+	uint8_t srf_bf_len;
+	/* Bloom filter index (0-3) */
+	uint8_t srf_bf_idx;
+	/* Restrict discovery to the RSSI close-proximity range */
+	bool close_proximity;
+	/* Pairing Bootstrapping Methods bitmap (Wi-Fi Aware v4.0 Table 128) */
+	uint16_t pbm;
+	/* Source MAC address override */
+	uint8_t forced_addr[WIFI_MAC_ADDR_LEN];
+	bool forced_addr_set;
 };
 
 /** This structure is used to configure nan transmit parameters */
@@ -1914,6 +2018,20 @@ struct wifi_nan_transmit_params {
 	uint8_t ssi[WIFI_NAN_MAX_SSI_LEN];
 	/* Actual length of SSI data */
 	uint16_t ssi_len;
+};
+
+/** This structure is used to request or reset NAN bootstrapping. */
+struct wifi_nan_bootstrap_params {
+	/** Peer NAN Management Interface (NMI) MAC address */
+	uint8_t peer_nmi[WIFI_MAC_ADDR_LEN];
+	/** Local service handle (required for a bootstrap request) */
+	uint8_t handle;
+	/** Peer service instance ID; zero when unspecified */
+	uint8_t req_instance_id;
+	/** Bootstrap Methods bitmap (required for a bootstrap request) */
+	uint16_t method;
+	/** Authorize this peer's incoming bootstrap request instead of initiating one */
+	bool auth;
 };
 
 /** This structure is used to configure a NAN_SET parameter. */
@@ -1939,6 +2057,8 @@ struct wifi_nan_params {
 		struct wifi_nan_subscribe_params subscribe;
 		/** Transmit parameters */
 		struct wifi_nan_transmit_params transmit;
+		/** Bootstrap request or reset parameters */
+		struct wifi_nan_bootstrap_params bootstrap;
 		/** NAN_SET parameter and value */
 		struct wifi_nan_set_params set;
 		/** For cancel operations */
