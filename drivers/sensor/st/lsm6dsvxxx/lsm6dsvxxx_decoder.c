@@ -92,8 +92,8 @@ static const int8_t gyro_bit_shift[] = {
 static const int8_t temp_bit_shift = 9;
 
 /* transform temperature LSB into micro-Celsius */
-#define SENSOR_TEMP_UCELSIUS(t_lsb) \
-	(int64_t) (25000000LL + (((int64_t)(t_lsb) * 1000000LL) / 355LL))
+#define SENSOR_TEMP_UCELSIUS(t_lsb, sensitivity) \
+	(int64_t) (25000000LL + (((int64_t)(t_lsb) * 1000000LL) / (sensitivity)))
 
 #endif
 
@@ -342,7 +342,7 @@ static int generate_temp_output(const uint8_t *buffer, int count, uint16_t temp_
 		(temp_count - 1) * temp_period_ns[edata->temp_batch_odr];
 
 	t = *(const int16_t *)&buffer[1];
-	t_uC = SENSOR_TEMP_UCELSIUS(t);
+	t_uC = SENSOR_TEMP_UCELSIUS(t, header->cfg->temp_sensitivity);
 
 	out->shift = temp_bit_shift;
 
@@ -698,7 +698,7 @@ static int lsm6dsvxxx_decode_sample(const uint8_t *buffer, struct sensor_chan_sp
 		out->shift = temp_bit_shift;
 
 		/* transform temperature LSB into micro-Celsius */
-		t_uC = SENSOR_TEMP_UCELSIUS(edata->temp);
+		t_uC = SENSOR_TEMP_UCELSIUS(edata->temp, cfg->temp_sensitivity);
 
 		out->readings[0].temperature = Q31_SHIFT_MICROVAL(t_uC, out->shift);
 		*fit = 1;
@@ -757,17 +757,38 @@ static bool lsm6dsvxxx_decoder_has_trigger(const uint8_t *buffer, enum sensor_tr
 	return false;
 }
 
-SENSOR_DECODER_API_DT_DEFINE() = {
-	.get_frame_count = lsm6dsvxxx_decoder_get_frame_count,
-	.get_size_info = lsm6dsvxxx_decoder_get_size_info,
-	.decode = lsm6dsvxxx_decoder_decode,
-	.has_trigger = lsm6dsvxxx_decoder_has_trigger,
-};
+#define LSM6DSVXXX_DECODER_INITIALIZER                                      \
+	{                                                                  \
+		.get_frame_count = lsm6dsvxxx_decoder_get_frame_count,       \
+		.get_size_info = lsm6dsvxxx_decoder_get_size_info,           \
+		.decode = lsm6dsvxxx_decoder_decode,                        \
+		.has_trigger = lsm6dsvxxx_decoder_has_trigger,               \
+	}
+
+#define DT_DRV_COMPAT st_lsm6dsv320x
+SENSOR_DECODER_API_DT_DEFINE() = LSM6DSVXXX_DECODER_INITIALIZER;
+#undef DT_DRV_COMPAT
+
+#define DT_DRV_COMPAT st_lsm6dsv80x
+SENSOR_DECODER_API_DT_DEFINE() = LSM6DSVXXX_DECODER_INITIALIZER;
+#undef DT_DRV_COMPAT
+
+#define DT_DRV_COMPAT st_ism6hg256x
+SENSOR_DECODER_API_DT_DEFINE() = LSM6DSVXXX_DECODER_INITIALIZER;
+#undef DT_DRV_COMPAT
+
+#define DT_DRV_COMPAT st_lsm6dsk320x
+SENSOR_DECODER_API_DT_DEFINE() = LSM6DSVXXX_DECODER_INITIALIZER;
+#undef DT_DRV_COMPAT
+
+#define DT_DRV_COMPAT st_ism6hgk256x
+SENSOR_DECODER_API_DT_DEFINE() = LSM6DSVXXX_DECODER_INITIALIZER;
+#undef DT_DRV_COMPAT
 
 int lsm6dsvxxx_get_decoder(const struct device *dev, const struct sensor_decoder_api **decoder)
 {
 	ARG_UNUSED(dev);
-	*decoder = &SENSOR_DECODER_NAME();
+	*decoder = &st_lsm6dsk320x__decoder_api;
 
 	return 0;
 }

@@ -22,11 +22,14 @@
 #include <zephyr/rtio/regmap.h>
 #include <zephyr/drivers/sensor_clock.h>
 #include <zephyr/pm/device.h>
+#include <zephyr/sys/mpsc_lockfree.h>
 
 #define LSM6DSVXXX_ANY_INST_ON_BUS_STATUS_OKAY(bus) \
 	(DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(st_lsm6dsv320x, bus) ||\
 	 DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(st_lsm6dsv80x, bus)  ||\
-	 DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(st_ism6hg256x, bus))
+	 DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(st_ism6hg256x, bus) ||\
+	 DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(st_lsm6dsk320x, bus) ||\
+	 DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(st_ism6hgk256x, bus))
 
 #if DT_HAS_COMPAT_STATUS_OKAY(st_lsm6dsv320x)
 #include "lsm6dsv320x_reg.h"
@@ -41,6 +44,16 @@
 #if DT_HAS_COMPAT_STATUS_OKAY(st_ism6hg256x)
 #include "ism6hg256x_reg.h"
 #include <zephyr/dt-bindings/sensor/ism6hg256x.h>
+#endif
+
+#if DT_HAS_COMPAT_STATUS_OKAY(st_lsm6dsk320x)
+#include "lsm6dsk320x_reg.h"
+#include <zephyr/dt-bindings/sensor/lsm6dsk320x.h>
+#endif
+
+#if DT_HAS_COMPAT_STATUS_OKAY(st_ism6hgk256x)
+#include "ism6hgk256x_reg.h"
+#include <zephyr/dt-bindings/sensor/ism6hgk256x.h>
 #endif
 
 #if LSM6DSVXXX_ANY_INST_ON_BUS_STATUS_OKAY(i2c)
@@ -144,6 +157,7 @@ struct lsm6dsvxxx_config {
 	uint8_t drdy_pulsed;
 	const int8_t *accel_bit_shift;
 	const int32_t *accel_scaler;
+	uint16_t temp_sensitivity;
 
 #ifdef CONFIG_LSM6DSVXXX_STREAM
 	uint8_t fifo_wtm;
@@ -186,7 +200,21 @@ struct lsm6dsvxxx_ibi_payload {
 	uint8_t mlc_status;
 } __packed;
 
+/*
+ * Pending Sensor SQEs use their intrusive queue node. Only the active
+ * polling request owns a receive buffer and a private bus SQE chain.
+ */
+struct lsm6dsvxxx_polling {
+	struct k_spinlock lock;
+	struct mpsc queue;
+	struct rtio_iodev_sqe *active;
+	bool driving;
+	bool done;
+	int result;
+};
+
 struct lsm6dsvxxx_data {
+	struct lsm6dsvxxx_polling polling;
 	const struct device *dev;
 	int16_t acc[3];
 	uint32_t acc_gain;
