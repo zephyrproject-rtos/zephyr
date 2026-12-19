@@ -554,6 +554,9 @@ Devicetree
   Configure the optional ``cd-gpios`` property in :dtcompatible:`espressif,esp32-sdhc-slot`.
   An optional sleep pinctrl state controls the signal pins while card power is off.
 
+* On NXP i.MX RT266x, peripherals can use ``wakeup-ctrls`` to route wakeup requests
+  through POWERCON independently of interrupt configuration.
+
 * On NXP RW61x, the wakeup routes used by the PM, wireless and RD button
   samples can be configured through ``wakeup-ctrls`` using named wakeup
   source specifiers. Peripheral alarm, interrupt and pin configuration remain separate

@@ -761,6 +761,12 @@
 		status = "okay";
 	};
 
+	powercon_wuc: wakeup-controller@40540000 {
+		compatible = "nxp,powercon-wuc";
+		reg = <0x40540000 0x10000>;
+		#wakeup-ctrl-cells = <1>;
+	};
+
 	freqme0: syscon_freqme: freqme@40590000 {
 		compatible = "nxp,freqme";
 		reg = <0x40590000 0x10>;
