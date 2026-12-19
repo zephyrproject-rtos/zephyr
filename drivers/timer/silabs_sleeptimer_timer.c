@@ -15,6 +15,10 @@
 #include <zephyr/drivers/timer/system_timer.h>
 #include <zephyr/logging/log.h>
 
+#ifdef CONFIG_SOC_FAMILY_SILABS_SIWX91X
+#include <sl_wiseconnect_config.h>
+#endif
+
 #include <sl_sleeptimer.h>
 
 LOG_MODULE_REGISTER(silabs_sleeptimer_timer);

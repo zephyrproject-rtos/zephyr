@@ -1,0 +1,55 @@
+/*
+ * Copyright (c) 2026 Silicon Laboratories Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * This file is generated from sl_wiseconnect_config.h.in by
+ * modules/hal_silabs/wiseconnect/CMakeLists.txt. Do not edit the generated copy.
+ *
+ * WiseConnect configuration for Zephyr. It is pre-included when compiling the
+ * WiseConnect library. Zephyr sources that include WiseConnect headers must
+ * include it explicitly, before the first WiseConnect header, so both sides see
+ * the same configuration.
+ *
+ * Keep these values in sync with
+ * components/device/silabs/si91x/mcu/core/chip/component/siwg917*.slcc
+ */
+
+#ifndef SL_WISECONNECT_CONFIG_H
+#define SL_WISECONNECT_CONFIG_H
+
+/* Device and feature settings. */
+#define SL_SI91X_SI917_RAM_MEM_CONFIG @WC_RAM_MEM_CONFIG@
+#define SLI_SI91X_MCU_COMMON_FLASH_MODE 1
+#define SLI_SI91X_MCU_CONFIG_RADIO_BOARD_VER2 1
+#define SLI_SI91X_MCU_CONFIG_RADIO_BOARD_BASE_VER 1
+#define SLI_SI91X_MCU_INTERFACE 1
+#define SLI_SI91X_ENABLE_OS 1
+#define SLI_SI917 1
+#define SLI_SI917B0 1
+#define SLI_POWER_MANAGER_USE_CRITICAL_IRQ_FOR_PS_API 1
+#define SL_SI91X_ENABLE_LITTLE_ENDIAN 1
+#define SLI_CODE_CLASSIFICATION_DISABLE 1
+#define SL_SI91X_REQUIRES_INTF_PLL 1
+#define SLI_SI91X_MCU_ENABLE_FLASH_BASED_EXECUTION 1
+#define SLI_SI91X_MCU_ENABLE_IPMU_APIS 1
+
+/* Features selected by the Zephyr configuration. */
+#cmakedefine SLI_SI91X_ENABLE_BLE 1
+#cmakedefine ULPSS_CLOCK_ROMDRIVER_PRESENT 1
+#cmakedefine CLOCK_ROMDRIVER_PRESENT 1
+#cmakedefine UDMA_ROMDRIVER_PRESENT 1
+#cmakedefine GPDMA_ROMDRIVER_PRESENT 1
+#cmakedefine RNG_ROMDRIVER_PRESENT 1
+#cmakedefine QSPI_ROMDRIVER_PRESENT 1
+#cmakedefine SLI_SI91X_ENABLE_TWT_FEATURE 1
+#cmakedefine SLI_SI91X_ENABLE_IPV6 1
+#cmakedefine SLI_SI91X_OFFLOAD_NETWORK_STACK 1
+#cmakedefine SLI_SI91X_SOCKETS 1
+#cmakedefine SLI_SI91X_CONFIG_WIFI6_PARAMS 1
+#cmakedefine SL_WIFI_COMPONENT_INCLUDED 1
+#cmakedefine SL_CATALOG_SLEEPTIMER_PRESENT 1
+#cmakedefine SL_SI91X_TICKLESS_MODE 1
+#cmakedefine SL_SLEEP_TIMER 1
+#cmakedefine SLI_WIRELESS_COMPONENT_PRESENT 1
+
+#endif /* SL_WISECONNECT_CONFIG_H */
