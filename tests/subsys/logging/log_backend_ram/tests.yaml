@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - logging
+    - log_backend
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim
+
+tests:
+  logging.backend.ram.retention:
+    extra_configs:
+      - CONFIG_LOG_MODE_DEFERRED=y
+  logging.backend.ram.retention.immediate:
+    extra_configs:
+      - CONFIG_LOG_MODE_IMMEDIATE=y
+  logging.backend.ram.retention.mock:
+    extra_configs:
+      - CONFIG_LOG_MODE_DEFERRED=y
+      - CONFIG_LOG_BACKEND_RAM_MOCK_CONSUMER=y
+      - CONFIG_LOG_BACKEND_RAM_MOCK_CONSUMER_FREE_THRESHOLD=128
+  logging.backend.ram.retention.odd_size:
+    extra_configs:
+      - CONFIG_LOG_MODE_DEFERRED=y
+      - CONFIG_LOG_BACKEND_RAM_BUFFER_SIZE=513
+      - CONFIG_LOG_BACKEND_RAM_STAGING_BUFFER_SIZE=100
