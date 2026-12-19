@@ -95,14 +95,14 @@ void iis3dwb_submit_stream(const struct device *dev, struct rtio_iodev_sqe *iode
 
 	/* Set pin interrupt */
 	if (config->drdy_pin == 1) {
-		iis3dwb_pin_int1_route_t pin_int = {0};
+		iis3dwb_pin_int_route_t pin_int = {0};
 
 		pin_int.fifo_th = (trig_cfg.int_fifo_th) ? 1 : 0;
 		pin_int.fifo_full = (trig_cfg.int_fifo_full) ? 1 : 0;
 		pin_int.drdy_xl = (trig_cfg.int_drdy) ? 1 : 0;
 		iis3dwb_route_int1(dev, pin_int);
 	} else if (config->drdy_pin == 2) {
-		iis3dwb_pin_int2_route_t pin_int = {0};
+		iis3dwb_pin_int_route_t pin_int = {0};
 
 		pin_int.fifo_th = (trig_cfg.int_fifo_th) ? 1 : 0;
 		pin_int.fifo_full = (trig_cfg.int_fifo_full) ? 1 : 0;

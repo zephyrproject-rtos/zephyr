@@ -254,7 +254,7 @@ manifest:
       groups:
         - hal
     - name: hal_st
-      revision: 066d2f481ce6c35a94730a3bc4bd05e9fb0e767c
+      revision: pull/40/head
       path: modules/hal/st
       groups:
         - hal
