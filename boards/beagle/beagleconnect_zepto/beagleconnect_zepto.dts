@@ -33,6 +33,7 @@
 		zephyr,console = &uart0;
 		zephyr,entropy = &trng;
 		zephyr,rtc = &rtc;
+		zephyr,crc = &crc;
 	};
 
 	zephyr,user {
