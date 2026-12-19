@@ -16,4 +16,74 @@ config BT_CTLR_COEX_TICKER
 	  When enabled Coexistence device implementation is included in
 	  the controller. Which abort any radio states, when coex pin is asserted.
 
+config BT_CTLR_COEX_NRF71
+	bool "nRF71 Coexistence Controller client"
+	depends on DT_HAS_NORDIC_NRF71_COEX_ENABLED
+	depends on BT_LL_SW_SPLIT
+	help
+	  Request the radio from the nRF71 Coexistence Controller (COEXC) ahead
+	  of each radio event and release it when the event is done, using the
+	  COEXC RX and TX clients of the short-range radio. Requests are only
+	  sent once coex_nrf71_enable() has enabled the client, until then
+	  the radio is used without arbitration.
+
+	  All radio events request the radio with the normal priority. The radio
+	  events are not aborted when COEXC does not grant or later revokes the
+	  radio, the outcome is counted in the client statistics.
+
+	  With BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER, a BIG event whose radio is
+	  revoked, or granted after its subevent was due, resumes at its next
+	  subevent that can be transmitted on time. A scan event releases a
+	  revoked radio until it is prepared or resumed again, and does not
+	  transmit a scan request while the radio is not granted.
+
+config BT_CTLR_COEX_NRF71_BIG_YIELD
+	bool "BIG events yield after their first transmissions"
+	depends on BT_CTLR_COEX_NRF71
+	depends on BT_CTLR_ADV_ISO
+	help
+	  Once every BIS of a BIG event has transmitted its payloads
+	  BT_CTLR_COEX_NRF71_BIG_YIELD_TX_COUNT times, the BIG event yields
+	  its remaining subevents to Wi-Fi: it lowers its request to
+	  BT_CTLR_COEX_NRF71_BIG_YIELD_PRIORITY, below the Wi-Fi priorities,
+	  and continues to transmit its remaining subevents while Wi-Fi does
+	  not use the radio. A revoked radio is requested again with this
+	  priority. The BIG control subevent is requested with the normal
+	  priority.
+
+config BT_CTLR_COEX_NRF71_BIG_YIELD_TX_COUNT
+	int "Transmissions of each BIS payload before a BIG event yields"
+	depends on BT_CTLR_COEX_NRF71_BIG_YIELD
+	range 1 15
+	default 2
+	help
+	  Number of times every BIS transmits each of its payloads in a BIG
+	  event before the event yields its remaining subevents. A count equal
+	  to or larger than the Immediate Repetition Count of the BIG yields
+	  only the pre-transmission subevents.
+
+config BT_CTLR_COEX_NRF71_BIG_YIELD_PRIORITY
+	int "COEXC priority of the subevents of a yielded BIG event"
+	depends on BT_CTLR_COEX_NRF71_BIG_YIELD
+	range 0 255
+	default 255
+	help
+	  COEXC priority of the RX and TX clients for the remaining
+	  subevents of a BIG event that yielded, lower values are higher
+	  priority. The default, the lowest priority, is below the
+	  priorities of the Wi-Fi clients, so that Wi-Fi activities,
+	  including scanning and association, are granted the radio over
+	  the remaining subevents.
+
+config BT_CTLR_COEX_NRF71_CRITICAL
+	bool "Request BIG events as critical until they yield"
+	depends on BT_CTLR_COEX_NRF71_BIG_YIELD
+	help
+	  Request the subevents of a BIG event with the critical COEXC
+	  priority until the event yields, see
+	  BT_CTLR_COEX_NRF71_BIG_YIELD_TX_COUNT, and with
+	  BT_CTLR_COEX_NRF71_BIG_YIELD_PRIORITY thereafter. All other radio
+	  events use the normal priority, so that Wi-Fi activities with a
+	  higher priority are granted over them.
+
 endif # BT_CTLR_COEX_DRIVERS

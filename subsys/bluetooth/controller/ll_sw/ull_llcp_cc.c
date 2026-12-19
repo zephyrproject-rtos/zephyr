@@ -176,7 +176,7 @@ static void llcp_rp_cc_tx_rsp(struct ll_conn *conn, struct proc_ctx *ctx)
 	 * number of ISO intervals.
 	 */
 	if (delay_conn_events) {
-		uint32_t conn_interval_us = conn->lll.interval * CONN_INT_UNIT_US;
+		uint32_t conn_interval_us = lll_conn_interval_us(&conn->lll);
 		uint32_t iso_interval_us  = ctx->data.cis_create.iso_interval * ISO_INT_UNIT_US;
 		uint8_t  iso_intervals;
 		uint32_t offset_us;
@@ -390,7 +390,7 @@ static uint8_t rp_cc_validate_req(struct ll_conn *conn, struct proc_ctx *ctx,
 	}
 
 	cis_offset_max = sys_get_le24(pdu->llctrl.cis_req.cis_offset_max);
-	if (!IN_RANGE(cis_offset_max, cis_offset_min, conn->lll.interval * CONN_INT_UNIT_US - 1)) {
+	if (!IN_RANGE(cis_offset_max, cis_offset_min, lll_conn_interval_us(&conn->lll) - 1)) {
 		return BT_HCI_ERR_INVALID_LL_PARAM;
 	}
 
@@ -584,7 +584,7 @@ static void rp_cc_state_wait_reply(struct ll_conn *conn, struct proc_ctx *ctx, u
 		break;
 	case RP_CC_EVT_RUN:
 		/* Update 'time' and check for timeout on the Reply */
-		ctx->data.cis_create.host_request_to += (conn->lll.interval * CONN_INT_UNIT_US);
+		ctx->data.cis_create.host_request_to += lll_conn_interval_us(&conn->lll);
 		if (ctx->data.cis_create.host_request_to < conn->connect_accept_to) {
 			break;
 		}

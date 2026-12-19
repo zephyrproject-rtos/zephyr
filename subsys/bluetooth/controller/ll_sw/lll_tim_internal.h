@@ -22,5 +22,9 @@ static inline uint32_t addr_us_get(uint8_t phy)
 		return 24;
 	case BIT(2):
 		return 336;
+#if defined(CONFIG_BT_CTLR_PHY_4M)
+	case BIT(3):
+		return 12;
+#endif /* CONFIG_BT_CTLR_PHY_4M */
 	}
 }

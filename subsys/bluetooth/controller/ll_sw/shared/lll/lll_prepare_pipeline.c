@@ -16,6 +16,8 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/devicetree.h>
 
+#include "hal/ccm.h"
+#include "hal/radio.h"
 #include "hal/ticker.h"
 
 #include "util/mem.h"
@@ -31,11 +33,31 @@
 
 #include "hal/debug.h"
 
+#if defined(HAL_IRQ_PRIO_MAX)
+BUILD_ASSERT((CONFIG_BT_CTLR_LLL_PRIO <= HAL_IRQ_PRIO_MAX) &&
+	     (CONFIG_BT_CTLR_ULL_HIGH_PRIO <= HAL_IRQ_PRIO_MAX) &&
+	     (CONFIG_BT_CTLR_ULL_LOW_PRIO <= HAL_IRQ_PRIO_MAX),
+	     "Controller IRQ priority exceeds the CPU's maximum priority level");
+#endif /* HAL_IRQ_PRIO_MAX */
+
 static struct {
 	struct {
 		void              *param;
 		lll_is_abort_cb_t is_abort_cb;
 		lll_abort_cb_t    abort_cb;
+		uint32_t          ticks_at_expire;
+#if defined(CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER) || \
+	defined(CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER) || \
+	defined(CONFIG_BT_CTLR_CENTRAL_ISO_SLOT_WINDOW_JITTER) || \
+	defined(CONFIG_BT_CTLR_PERIPHERAL_ISO_SLOT_WINDOW_JITTER)
+		uint32_t          ticks_drift;
+#endif /* CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER ||
+	* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER ||
+	* CONFIG_BT_CTLR_CENTRAL_ISO_SLOT_WINDOW_JITTER ||
+	* CONFIG_BT_CTLR_PERIPHERAL_ISO_SLOT_WINDOW_JITTER
+	*/
+		uint32_t          remainder;
+		uint16_t          lazy;
 		uint8_t           has_margin:1;
 	} curr;
 
@@ -47,14 +69,17 @@ static struct {
 #endif /* CONFIG_BT_CTLR_LOW_LAT_ULL_DONE */
 } event;
 
+static inline bool is_done_sync(void);
 #if defined(CONFIG_BT_CTLR_LOW_LAT_ULL_DONE)
 static inline void done_inc(void);
-#endif /* CONFIG_BT_CTLR_LOW_LAT_ULL_DONE */
-static inline bool is_done_sync(void);
-static inline struct lll_event *prepare_dequeue_iter_ready_get(uint8_t *idx);
+#else /* !CONFIG_BT_CTLR_LOW_LAT_ULL_DONE */
+static void mfy_ull_prepare_dequeue(void *param);
+#endif /* !CONFIG_BT_CTLR_LOW_LAT_ULL_DONE */
+static inline bool is_ready_yield(const struct lll_event *ready);
+static inline struct lll_event *prepare_dequeue_iter_ready_get(void **idx);
 static inline struct lll_event *resume_enqueue(lll_is_abort_cb_t is_abort_cb,
 					       lll_abort_cb_t abort_cb, lll_prepare_cb_t resume_cb,
-					       void *param);
+					       void *param, uint32_t ticks_at_expire);
 
 #if !defined(CONFIG_BT_CTLR_LOW_LAT)
 static uint32_t preempt_ticker_start(struct lll_event *first,
@@ -89,24 +114,25 @@ void lll_disable(void *param)
 	}
 	{
 		struct lll_event *next;
-		uint8_t idx;
+		void *idx;
 
-		idx = UINT8_MAX;
+		idx = NULL;
 		next = ull_prepare_dequeue_iter(&idx);
 		while (next) {
 			if (!next->is_aborted &&
 			    (!param || (param == next->prepare_param.param))) {
 				next->is_aborted = 1;
-				next->abort_cb(&next->prepare_param,
-					       next->prepare_param.param);
+				next->abort_cb(&next->prepare_param, NULL);
 
 #if !defined(CONFIG_BT_CTLR_LOW_LAT_ULL_DONE)
 				/* NOTE: abort_cb called lll_done which modifies
 				 *       the prepare pipeline hence re-iterate
 				 *       through the prepare pipeline.
 				 */
-				idx = UINT8_MAX;
+				idx = NULL;
 #endif /* CONFIG_BT_CTLR_LOW_LAT_ULL_DONE */
+			} else if (!idx) {
+				break;
 			}
 
 			next = ull_prepare_dequeue_iter(&idx);
@@ -134,6 +160,11 @@ int lll_prepare_done(void *param)
 #endif /* CONFIG_BT_CTLR_LOW_LAT */
 }
 
+#if !defined(CONFIG_BT_CTLR_LOW_LAT) && !defined(CONFIG_BT_CTLR_LOW_LAT_ULL_DONE)
+/* Prepares are being cancelled while the current event is being aborted */
+static bool is_done_dequeue_defer;
+#endif /* !CONFIG_BT_CTLR_LOW_LAT && !CONFIG_BT_CTLR_LOW_LAT_ULL_DONE */
+
 int lll_done(void *param)
 {
 	struct lll_event *next;
@@ -145,11 +176,12 @@ int lll_done(void *param)
 	LL_ASSERT_ERR(!param || next);
 
 	/* check if current LLL event is done */
-	if (!param) {
+	if (param == NULL) {
 		/* Reset current event instance */
 		LL_ASSERT_ERR(event.curr.abort_cb);
 		event.curr.abort_cb = NULL;
 
+		/* Reset current event param */
 		param = event.curr.param;
 		event.curr.param = NULL;
 
@@ -175,7 +207,21 @@ int lll_done(void *param)
 	}
 
 #if !defined(CONFIG_BT_CTLR_LOW_LAT_ULL_DONE)
-	ull_prepare_dequeue(TICKER_USER_ID_LLL);
+	static memq_link_t link;
+	static struct mayfly mfy = {0, 0, &link, NULL, mfy_ull_prepare_dequeue};
+	bool is_dequeue = true;
+
+#if !defined(CONFIG_BT_CTLR_LOW_LAT)
+	/* A prepare cancelled while the current event is being aborted is dequeued when the
+	 * aborted current event is done, a dequeue before that would only place the ready
+	 * prepare back in the pipeline.
+	 */
+	is_dequeue = !is_done_dequeue_defer || (event.curr.abort_cb == NULL);
+#endif /* !CONFIG_BT_CTLR_LOW_LAT */
+
+	if (is_dequeue) {
+		(void)mayfly_enqueue(TICKER_USER_ID_LLL, TICKER_USER_ID_LLL, 1U, &mfy);
+	}
 #else /* CONFIG_BT_CTLR_LOW_LAT_ULL_DONE */
 	done_inc();
 #endif /* CONFIG_BT_CTLR_LOW_LAT_ULL_DONE */
@@ -222,98 +268,134 @@ bool lll_is_done(void *param, bool *is_resume)
 	return !event.curr.abort_cb;
 }
 
+#if defined(CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER) || \
+	defined(CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER) || \
+	defined(CONFIG_BT_CTLR_CENTRAL_ISO_SLOT_WINDOW_JITTER) || \
+	defined(CONFIG_BT_CTLR_PERIPHERAL_ISO_SLOT_WINDOW_JITTER)
+/* Enqueue the current event back into the prepare pipeline, as a deferred event or as a
+ * resume event, to be resumed using resume_cb after the pending events in the pipeline
+ * have used the radio. The ticks_at_expire is set to ticks_resume after the event anchor,
+ * i.e. ticks_at_expire less ticks_drift, and accounted as drift, placing the deferred event
+ * in the pipeline in the order of its resume time. The caller is responsible for closing
+ * the radio use of the current event, the current event does not generate a done event.
+ *
+ * With is_yield set, the event is enqueued as a normal prepare that a resume prepare in the
+ * pipeline is dequeued before, and the preempt timeout of the event preempts the resume
+ * prepare at the resume time.
+ */
+void lll_defer(lll_prepare_cb_t resume_cb, uint8_t is_resume, uint8_t is_yield,
+	       uint32_t ticks_resume)
+{
+	struct lll_prepare_param prepare_param;
+	struct lll_event *next;
+
+	prepare_param.ticks_at_expire = (event.curr.ticks_at_expire - event.curr.ticks_drift +
+					 ticks_resume) & HAL_TICKER_CNTR_MASK;
+	prepare_param.ticks_drift = ticks_resume;
+	prepare_param.remainder = event.curr.remainder;
+	prepare_param.lazy = event.curr.lazy;
+	prepare_param.force = 0U;
+	prepare_param.defer = (is_yield == 0U) ? 1U : 0U;
+	prepare_param.param = event.curr.param;
+
+	/* Remove parameter assignment from currently active radio event so that done event
+	 * is not generated.
+	 */
+	event.curr.param = NULL;
+
+	/* Enqueue as deferred, resume or yielded event */
+	next = ull_prepare_enqueue(event.curr.is_abort_cb, event.curr.abort_cb,
+				   &prepare_param, resume_cb, is_resume);
+	LL_ASSERT_ERR(next);
+
+#if defined(CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER)
+	next->is_yield = is_yield;
+#else /* !CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER */
+	LL_ASSERT_DBG(is_yield == 0U);
+#endif /* !CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER */
+}
+#endif /* CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER ||
+	* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER ||
+	* CONFIG_BT_CTLR_CENTRAL_ISO_SLOT_WINDOW_JITTER ||
+	* CONFIG_BT_CTLR_PERIPHERAL_ISO_SLOT_WINDOW_JITTER
+	*/
+
+#if defined(CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER)
+/* Check if the preempt timeout of an event is later than the current ticks plus a margin */
+static bool is_preempt_after(const struct lll_event *e, uint32_t ticks_margin)
+{
+	uint32_t ticks_at_preempt;
+	uint32_t ticks_diff;
+	uint32_t ticks_now;
+
+	ticks_at_preempt = e->prepare_param.ticks_at_expire +
+			   HAL_TICKER_US_TO_TICKS(EVENT_OVERHEAD_XTAL_US) -
+			   HAL_TICKER_US_TO_TICKS(EVENT_OVERHEAD_PREEMPT_MIN_US);
+	ticks_now = ticker_ticks_now_get() + ticks_margin;
+
+	ticks_diff = ticker_ticks_diff_get(ticks_at_preempt & HAL_TICKER_CNTR_MASK,
+					   ticks_now & HAL_TICKER_CNTR_MASK);
+
+	return (ticks_diff != 0U) && ((ticks_diff & BIT(HAL_TICKER_CNTR_MSBIT)) == 0U);
+}
+
+/* Check if the preempt timeout of a yielded event is later than the overhead to resume
+ * another event, i.e. another event can use the radio before the yielded event resumes.
+ */
+bool lll_is_yield_early(const struct lll_event *e)
+{
+	return is_preempt_after(e, HAL_TICKER_US_TO_TICKS(EVENT_OVERHEAD_RESUME_US));
+}
+
+/* Check if the preempt timeout of a ready event has expired */
+bool lll_is_preempt_expired(const struct lll_event *e)
+{
+	return !is_preempt_after(e, 0U);
+}
+#endif /* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER */
+
 int lll_prepare_resolve(lll_is_abort_cb_t is_abort_cb, lll_abort_cb_t abort_cb,
 			lll_prepare_cb_t prepare_cb,
 			struct lll_prepare_param *prepare_param,
 			uint8_t is_resume, uint8_t is_dequeue)
 {
-	struct lll_event *ready_short = NULL;
+	struct lll_event *ready_short;
 	struct lll_event *ready;
 	struct lll_event *next;
-	uint8_t idx;
+	void *idx;
 	int err;
 
 	/* Find the ready prepare in the pipeline */
-	idx = UINT8_MAX;
+	idx = NULL;
 	ready = prepare_dequeue_iter_ready_get(&idx);
 
 	/* Find any short prepare */
-	if (ready) {
-		uint32_t ticks_at_preempt_min = prepare_param->ticks_at_expire;
-		uint32_t ticks_at_preempt_next;
-		uint8_t idx_backup = idx;
+	if ((is_resume == 0U) && (ready != NULL)) {
 		uint32_t diff;
 
-		ticks_at_preempt_next = ready->prepare_param.ticks_at_expire;
-		diff = ticker_ticks_diff_get(ticks_at_preempt_min,
-					     ticks_at_preempt_next);
-		/* If the enqueued prepare is a resume or current ready prepare is shorter, then we
-		 * should pick current ready prepare for setting up the prepare timeout.
-		 */
-		if (is_resume || ((diff & BIT(HAL_TICKER_CNTR_MSBIT)) == 0U)) {
-			ticks_at_preempt_min = ticks_at_preempt_next;
-			if (&ready->prepare_param != prepare_param) {
-				/* There is a shorter prepare in the pipeline */
-				ready_short = ready;
-			} else {
-				/* It is the same prepare in the pipeline being enqueued.
-				 * This can happen executing `lll_done()`.
-				 * Hence, we should ignore it being the `first` that setup the
-				 * preempt timeout and also it has already setup the preempt
-				 * timeout, refer to `preempt_ticker_start()` for details.
-				 *
-				 * We also set the `ready` to NULL as it is the same ready, the one
-				 * being enqueued. This help short circuit a related assertion check
-				 * later in this function.
-				 */
-				ready = NULL;
-			}
+		diff = ticker_ticks_diff_get(prepare_param->ticks_at_expire,
+					     ready->prepare_param.ticks_at_expire);
+		if (((is_dequeue == 0U) || (diff != 0U)) &&
+		    ((diff & BIT(HAL_TICKER_CNTR_MSBIT)) == 0U)) {
+			ready_short = ready;
 		} else {
+			ready_short = NULL;
 			ready = NULL;
-			idx_backup = UINT8_MAX;
 		}
-
-		/* Loop and find any short prepare present out-of-order in the prepare pipeline.
-		 *
-		 * NOTE: This loop is O(n), where n is number of items in prepare pipeline present
-		 *       before a short prepare was enqueued in to the FIFO.
-		 *       Use of ordered linked list implementation has show improved lower latencies
-		 *       and less CPU use.
-		 * TODO: Replace use of FIFO for prepare pipeline with ordered linked list
-		 *       implementation.
-		 */
-		do {
-			struct lll_event *ready_next;
-
-			ready_next = prepare_dequeue_iter_ready_get(&idx);
-			if (!ready_next) {
-				break;
-			}
-
-			ticks_at_preempt_next = ready_next->prepare_param.ticks_at_expire;
-			diff = ticker_ticks_diff_get(ticks_at_preempt_next,
-						     ticks_at_preempt_min);
-			if ((diff & BIT(HAL_TICKER_CNTR_MSBIT)) == 0U) {
-				continue;
-			}
-
-			ready_short = ready_next;
-			ticks_at_preempt_min = ticks_at_preempt_next;
-		} while (true);
-
-		idx = idx_backup;
+	} else {
+		ready_short = NULL;
 	}
 
 	/* Current event active or another prepare is ready in the pipeline */
 	if (((is_dequeue == 0U) && (is_done_sync() == 0U)) ||
 	    (event.curr.abort_cb != NULL) ||
 	    (ready_short != NULL) ||
-	    ((ready != NULL) && (is_resume != 0U)) ||
-	    (IS_ENABLED(CONFIG_BT_CTLR_LLL_PREPARE_AT_MARGIN) &&
-	     (prepare_param->defer == 0U) &&
-	     (event.curr.has_margin == 0U))) {
+	    ((ready != NULL) && (is_resume != 0U) && !is_ready_yield(ready)) ||
+	    ((!IS_ENABLED(CONFIG_BT_CTLR_RADIO_TIMER_ISR) || (ready != NULL)) &&
+	     (IS_ENABLED(CONFIG_BT_CTLR_LLL_PREPARE_AT_MARGIN) && (prepare_param->defer == 0U) &&
+	      (event.curr.has_margin == 0U) && (is_resume == 0U)))) {
 #if defined(CONFIG_BT_CTLR_LOW_LAT)
-		lll_prepare_cb_t resume_cb;
+		lll_prepare_cb_t resume_cb = NULL;
 #endif /* CONFIG_BT_CTLR_LOW_LAT */
 
 		if (IS_ENABLED(CONFIG_BT_CTLR_LOW_LAT) && event.curr.param) {
@@ -329,6 +411,12 @@ int lll_prepare_resolve(lll_is_abort_cb_t is_abort_cb, lll_abort_cb_t abort_cb,
 #if !defined(CONFIG_BT_CTLR_LOW_LAT)
 		if (is_resume || prepare_param->defer) {
 			return -EINPROGRESS;
+		}
+
+		if (IS_ENABLED(CONFIG_BT_CTLR_LLL_PREPARE_AT_MARGIN)) {
+			if ((event.curr.abort_cb != NULL) && (event.curr.param != NULL)) {
+				event.curr.has_margin = 0U;
+			}
 		}
 
 		/* Find any short prepare */
@@ -351,11 +439,12 @@ int lll_prepare_resolve(lll_is_abort_cb_t is_abort_cb, lll_abort_cb_t abort_cb,
 			if (!ready->is_aborted) {
 				if (event.curr.param == ready->prepare_param.param) {
 					ready->is_aborted = 1;
-					ready->abort_cb(&ready->prepare_param,
-							ready->prepare_param.param);
+					ready->abort_cb(&ready->prepare_param, NULL);
 				} else {
 					next = ready;
 				}
+			} else if (!idx) {
+				break;
 			}
 
 			ready = ull_prepare_dequeue_iter(&idx);
@@ -377,7 +466,8 @@ int lll_prepare_resolve(lll_is_abort_cb_t is_abort_cb, lll_abort_cb_t abort_cb,
 				event.curr.param = NULL;
 
 				next = resume_enqueue(event.curr.is_abort_cb, event.curr.abort_cb,
-						      resume_cb, curr_param);
+						      resume_cb, curr_param,
+						      event.curr.ticks_at_expire);
 				LL_ASSERT_ERR(next);
 			} else {
 				LL_ASSERT_ERR(err == -ECANCELED);
@@ -388,12 +478,27 @@ int lll_prepare_resolve(lll_is_abort_cb_t is_abort_cb, lll_abort_cb_t abort_cb,
 		return -EINPROGRESS;
 	}
 
-	LL_ASSERT_ERR(!ready || &ready->prepare_param == prepare_param);
+	LL_ASSERT_ERR(!ready || (&ready->prepare_param == prepare_param) ||
+		      ((is_resume != 0U) && is_ready_yield(ready)));
 
 	event.curr.param = prepare_param->param;
+	event.curr.ticks_at_expire = prepare_param->ticks_at_expire;
+#if defined(CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER) || \
+	defined(CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER) || \
+	defined(CONFIG_BT_CTLR_CENTRAL_ISO_SLOT_WINDOW_JITTER) || \
+	defined(CONFIG_BT_CTLR_PERIPHERAL_ISO_SLOT_WINDOW_JITTER)
+	event.curr.ticks_drift = prepare_param->ticks_drift;
+#endif /* CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER ||
+	* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER ||
+	* CONFIG_BT_CTLR_CENTRAL_ISO_SLOT_WINDOW_JITTER ||
+	* CONFIG_BT_CTLR_PERIPHERAL_ISO_SLOT_WINDOW_JITTER
+	*/
+	event.curr.remainder = prepare_param->remainder;
+	event.curr.lazy = prepare_param->lazy;
 	event.curr.is_abort_cb = is_abort_cb;
 	event.curr.abort_cb = abort_cb;
 
+	/* Next prepare needs margin */
 	if (IS_ENABLED(CONFIG_BT_CTLR_LLL_PREPARE_AT_MARGIN)) {
 		event.curr.has_margin = 0U;
 	}
@@ -417,6 +522,7 @@ int lll_prepare_resolve(lll_is_abort_cb_t is_abort_cb, lll_abort_cb_t abort_cb,
 	 */
 
 	/* Find next prepare needing preempt timeout to be setup */
+	idx = NULL;
 	next = prepare_dequeue_iter_ready_get(&idx);
 	if (!next) {
 		return err;
@@ -431,14 +537,6 @@ int lll_prepare_resolve(lll_is_abort_cb_t is_abort_cb, lll_abort_cb_t abort_cb,
 	return err;
 }
 
-#if defined(CONFIG_BT_CTLR_LOW_LAT_ULL_DONE)
-static inline void done_inc(void)
-{
-	event.done.lll_count++;
-	LL_ASSERT_ERR(event.done.lll_count != event.done.ull_count);
-}
-#endif /* CONFIG_BT_CTLR_LOW_LAT_ULL_DONE */
-
 static inline bool is_done_sync(void)
 {
 #if defined(CONFIG_BT_CTLR_LOW_LAT_ULL_DONE)
@@ -448,25 +546,71 @@ static inline bool is_done_sync(void)
 #endif /* !CONFIG_BT_CTLR_LOW_LAT_ULL_DONE */
 }
 
-static inline struct lll_event *prepare_dequeue_iter_ready_get(uint8_t *idx)
+#if defined(CONFIG_BT_CTLR_LOW_LAT_ULL_DONE)
+static inline void done_inc(void)
+{
+	event.done.lll_count++;
+	LL_ASSERT_ERR(event.done.lll_count != event.done.ull_count);
+}
+
+#else /* !CONFIG_BT_CTLR_LOW_LAT_ULL_DONE */
+static void mfy_ull_prepare_dequeue(void *param)
+{
+	ull_prepare_dequeue(TICKER_USER_ID_LLL);
+}
+#endif /* !CONFIG_BT_CTLR_LOW_LAT_ULL_DONE */
+
+/* A yielded event, until its preempt timeout, does not hold back a resume prepare */
+static inline bool is_ready_yield(const struct lll_event *ready)
+{
+#if defined(CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER)
+	return ready->is_yield != 0U;
+#else /* !CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER */
+	ARG_UNUSED(ready);
+
+	return false;
+#endif /* !CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER */
+}
+
+static inline struct lll_event *prepare_dequeue_iter_ready_get(void **idx)
 {
 	struct lll_event *ready;
 
-	do {
+	ready = ull_prepare_dequeue_iter(idx);
+	while ((ready != NULL) && ((ready->is_aborted != 0U) || (ready->is_resume != 0U) ||
+				   (ready->prepare_param.defer != 0U))) {
+		if (!*idx) {
+			ready = NULL;
+			break;
+		}
+
 		ready = ull_prepare_dequeue_iter(idx);
-	} while ((ready != NULL) && ((ready->is_aborted != 0U) || (ready->is_resume != 0U) ||
-				     (ready->prepare_param.defer != 0U)));
+	}
 
 	return ready;
 }
 
 static inline struct lll_event *resume_enqueue(lll_is_abort_cb_t is_abort_cb,
 					       lll_abort_cb_t abort_cb, lll_prepare_cb_t resume_cb,
-					       void *param)
+					       void *param, uint32_t ticks_at_expire)
 {
 	struct lll_prepare_param prepare_param = {0};
 
 	prepare_param.param = param;
+	prepare_param.ticks_at_expire = ticks_at_expire;
+#if defined(CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER) || \
+	defined(CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER) || \
+	defined(CONFIG_BT_CTLR_CENTRAL_ISO_SLOT_WINDOW_JITTER) || \
+	defined(CONFIG_BT_CTLR_PERIPHERAL_ISO_SLOT_WINDOW_JITTER)
+	/* Retain the drift of the current event so that the resume can calculate its offset
+	 * from the event anchor.
+	 */
+	prepare_param.ticks_drift = event.curr.ticks_drift;
+#endif /* CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER ||
+	* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER ||
+	* CONFIG_BT_CTLR_CENTRAL_ISO_SLOT_WINDOW_JITTER ||
+	* CONFIG_BT_CTLR_PERIPHERAL_ISO_SLOT_WINDOW_JITTER
+	*/
 
 	return ull_prepare_enqueue(is_abort_cb, abort_cb, &prepare_param, resume_cb, 1U);
 }
@@ -478,6 +622,34 @@ static uint8_t volatile preempt_stop_req;
 static uint8_t preempt_stop_ack;
 static uint8_t preempt_req;
 static uint8_t volatile preempt_ack;
+static uint8_t volatile preempt_start_resched;
+
+/* Start the preempt timeout of the first ready prepare, requested while a preempt timeout
+ * ticker start was pending.
+ */
+static void preempt_resched(void *param)
+{
+	struct lll_event *ready;
+	uint32_t ret;
+	void *idx;
+
+	ARG_UNUSED(param);
+
+	/* Preempt timeout has expired, or a stop or start is pending */
+	if ((preempt_req == preempt_ack) || (preempt_start_req != preempt_start_ack) ||
+	    (preempt_stop_req != preempt_stop_ack)) {
+		return;
+	}
+
+	idx = NULL;
+	ready = prepare_dequeue_iter_ready_get(&idx);
+	if (ready == NULL) {
+		return;
+	}
+
+	ret = preempt_ticker_start(ready, NULL, ready);
+	LL_ASSERT_ERR((ret == TICKER_STATUS_SUCCESS) || (ret == TICKER_STATUS_BUSY));
+}
 
 static void ticker_stop_op_cb(uint32_t status, void *param)
 {
@@ -516,6 +688,32 @@ static void ticker_start_op_cb(uint32_t status, void *param)
 	 */
 	LL_ASSERT_ERR(preempt_start_req != preempt_start_ack);
 	preempt_start_ack = preempt_start_req;
+
+	/* An earlier preempt timeout was requested while the start was pending */
+	if (preempt_start_resched != 0U) {
+		static memq_link_t link;
+		static struct mayfly mfy = {0, 0, &link, NULL, preempt_resched};
+		uint32_t ret;
+
+		preempt_start_resched = 0U;
+
+		ret = mayfly_enqueue(TICKER_USER_ID_ULL_LOW, TICKER_USER_ID_LLL, 0U, &mfy);
+		LL_ASSERT_ERR(!ret);
+	}
+}
+
+static void isr_radio_tmr_cb(void *param, uint8_t chain)
+{
+	static memq_link_t link;
+	static struct mayfly mfy = {0, 0, &link, NULL, preempt};
+	uint32_t ret;
+
+	LL_ASSERT_ERR(preempt_ack != preempt_req);
+	preempt_ack = preempt_req;
+
+	mfy.param = param;
+	ret = mayfly_enqueue(TICKER_USER_ID_LLL, TICKER_USER_ID_LLL, chain, &mfy);
+	LL_ASSERT_ERR(!ret || chain);
 }
 
 static uint32_t preempt_ticker_start(struct lll_event *first,
@@ -552,14 +750,28 @@ static uint32_t preempt_ticker_start(struct lll_event *first,
 		/* Check for short preempt timeouts */
 		diff = ticker_ticks_diff_get(ticks_at_preempt_new,
 					     ticks_at_preempt);
-		if ((diff & BIT(HAL_TICKER_CNTR_MSBIT)) == 0U) {
+		if ((!IS_ENABLED(CONFIG_BT_CTLR_RADIO_TIMER_ISR) || (diff != 0U)) &&
+		    ((diff & BIT(HAL_TICKER_CNTR_MSBIT)) == 0U)) {
 			return TICKER_STATUS_SUCCESS;
 		}
 
-		/* Stop any scheduled preempt ticker */
-		ret = preempt_ticker_stop();
-		LL_ASSERT_ERR((ret == TICKER_STATUS_SUCCESS) ||
-			      (ret == TICKER_STATUS_BUSY));
+		if (IS_ENABLED(CONFIG_BT_CTLR_RADIO_TIMER_ISR)) {
+			LL_ASSERT_ERR(preempt_ack != preempt_req);
+			preempt_ack = preempt_req;
+		} else if (preempt_start_req != preempt_start_ack) {
+			/* A pending preempt ticker start cannot be stopped, ticker_job processes
+			 * stop operations before start operations. Start the earlier preempt
+			 * timeout when the pending start has been handled.
+			 */
+			preempt_start_resched = 1U;
+
+			return TICKER_STATUS_SUCCESS;
+		} else {
+			/* Stop any scheduled preempt ticker */
+			ret = preempt_ticker_stop();
+			LL_ASSERT_ERR((ret == TICKER_STATUS_SUCCESS) ||
+				      (ret == TICKER_STATUS_BUSY));
+		}
 
 		/* Schedule short preempt timeout */
 		first = next;
@@ -573,6 +785,33 @@ static uint32_t preempt_ticker_start(struct lll_event *first,
 
 		ticks_at_preempt_new = preempt_anchor + preempt_to;
 		ticks_at_preempt_new &= HAL_TICKER_CNTR_MASK;
+	}
+
+	if (IS_ENABLED(CONFIG_BT_CTLR_RADIO_TIMER_ISR)) {
+		uint32_t ticks_at_start = radio_tmr_start_get();
+		uint32_t ticks_offset;
+
+		ticks_at_preempt = ticks_at_preempt_new;
+
+		LL_ASSERT_ERR(preempt_req == preempt_ack);
+		preempt_req++;
+
+		ticks_offset = ticker_ticks_diff_get(ticks_at_preempt_new, ticks_at_start);
+		if ((ticks_offset & BIT(HAL_TICKER_CNTR_MSBIT)) == 0U) {
+			uint32_t offset_us;
+			uint32_t start_us;
+
+			offset_us = HAL_TICKER_TICKS_TO_US(ticks_offset);
+			start_us = radio_tmr_isr_set(offset_us, isr_radio_tmr_cb,
+						     first->prepare_param.param);
+			ARG_UNUSED(start_us);
+		} else {
+			(void)radio_tmr_isr_clear(NULL);
+
+			isr_radio_tmr_cb(first->prepare_param.param, 1U);
+		}
+
+		return TICKER_STATUS_SUCCESS;
 	}
 
 	preempt_start_req++;
@@ -613,8 +852,6 @@ static uint32_t preempt_ticker_stop(void)
 			  TICKER_USER_ID_LLL,
 			  TICKER_ID_LLL_PREEMPT,
 			  ticker_stop_op_cb, NULL);
-	LL_ASSERT_ERR((ret == TICKER_STATUS_SUCCESS) ||
-		      (ret == TICKER_STATUS_BUSY));
 
 	return ret;
 }
@@ -631,17 +868,20 @@ static void preempt_ticker_cb(uint32_t ticks_at_expire, uint32_t ticks_drift,
 	preempt_ack = preempt_req;
 
 	mfy.param = param;
-	ret = mayfly_enqueue(TICKER_USER_ID_ULL_HIGH, TICKER_USER_ID_LLL,
-			     0, &mfy);
+	ret = mayfly_enqueue(TICKER_USER_ID_ULL_HIGH, TICKER_USER_ID_LLL, 0U, &mfy);
 	LL_ASSERT_ERR(!ret);
 }
 
 static void preempt(void *param)
 {
-	lll_prepare_cb_t resume_cb;
+	lll_prepare_cb_t curr_resume_cb;
 	struct lll_event *ready;
-	uint8_t idx;
+	uint8_t is_yield;
+	int err_yield;
+	void *idx;
 	int err;
+
+	is_yield = 0U;
 
 	/* No event to abort */
 	if (!event.curr.abort_cb || !event.curr.param) {
@@ -651,23 +891,24 @@ static void preempt(void *param)
 		 * event.curr.param is NULL. Let us setup the preempt timeout to
 		 * ensure the margin for certain.
 		 */
-		if (IS_ENABLED(CONFIG_BT_CTLR_LLL_PREPARE_AT_MARGIN) &&
-		    (event.curr.abort_cb == NULL)) {
-			/* Previous event is done before the prepare margin for
-			 * the event ready in the pipeline when we are here now.
-			 */
-			event.curr.has_margin = 1U;
+		if (IS_ENABLED(CONFIG_BT_CTLR_LLL_PREPARE_AT_MARGIN)) {
+			if (event.curr.abort_cb == NULL) {
+				/* Previous event is done before the prepare margin for
+				 * the event ready in the pipeline when we are here now.
+				 */
+				LL_ASSERT_DBG(event.curr.has_margin == 0U);
+				event.curr.has_margin = 1U;
 
-			/* Execute the enqueued ready LLL prepare callbacks */
-			ull_prepare_dequeue(TICKER_USER_ID_LLL);
+				/* Execute the enqueued ready LLL prepare callbacks */
+				ull_prepare_dequeue(TICKER_USER_ID_LLL);
+			}
 		}
 
 		return;
 	}
 
-preempt_find_preemptor:
 	/* Find a prepare that is ready and not a resume */
-	idx = UINT8_MAX;
+	idx = NULL;
 	ready = prepare_dequeue_iter_ready_get(&idx);
 	if (!ready) {
 		/* No ready prepare */
@@ -676,139 +917,225 @@ preempt_find_preemptor:
 
 	/* Preemptor not in pipeline */
 	if (ready->prepare_param.param != param) {
-		uint32_t ticks_at_preempt_min = ready->prepare_param.ticks_at_expire;
-		struct lll_event *ready_short = NULL;
-		struct lll_event *ready_next = NULL;
-		struct lll_event *preemptor;
+		uint32_t ret;
 
-		/* Find if the short prepare request in the pipeline */
-		do {
-			uint32_t ticks_at_preempt_next;
-			uint32_t diff;
-
-			preemptor = prepare_dequeue_iter_ready_get(&idx);
-			if (!preemptor) {
-				break;
-			}
-
-			if (!ready_next) {
-				ready_next = preemptor;
-			}
-
-			if (preemptor->prepare_param.param == param) {
-				break;
-			}
-
-			ticks_at_preempt_next = preemptor->prepare_param.ticks_at_expire;
-			diff = ticker_ticks_diff_get(ticks_at_preempt_next,
-						     ticks_at_preempt_min);
-			if ((diff & BIT(HAL_TICKER_CNTR_MSBIT)) == 0U) {
-				continue;
-			}
-
-			ready_short = preemptor;
-			ticks_at_preempt_min = ticks_at_preempt_next;
-		} while (true);
-
-		/* "The" short prepare we were looking for is not in pipeline */
-		if (!preemptor) {
-			uint32_t ret;
-
-			/* Find any short prepare */
-			if (ready_short) {
-				ready = ready_short;
-			}
-
-			/* Start the preempt timeout for (short) ready event */
-			ret = preempt_ticker_start(ready, NULL, ready);
-			LL_ASSERT_ERR((ret == TICKER_STATUS_SUCCESS) ||
-				      (ret == TICKER_STATUS_BUSY));
-
-			return;
-		}
-
-		/* FIXME: Prepare pipeline is not a ordered list implementation,
-		 *        and for short prepare being enqueued, ideally the
-		 *        pipeline has to be implemented as ordered list.
-		 *        Until then a workaround to abort a prepare present
-		 *        before the short prepare being enqueued is implemented
-		 *        below.
-		 *        A proper solution will be to re-design the pipeline
-		 *        as a ordered list, instead of the current FIFO.
-		 */
-
-		/* Abort the prepare that is present before the short prepare */
-		ready->is_aborted = 1;
-		ready->abort_cb(&ready->prepare_param, ready->prepare_param.param);
-
-		/* Abort all events in pipeline before the short prepare */
-		if (preemptor != ready_next) {
-			goto preempt_find_preemptor;
-		}
-
-		/* As the prepare queue has been refreshed due to the call of
-		 * abort_cb which invokes the lll_done, find the latest prepare
-		 */
-		idx = UINT8_MAX;
-		ready = prepare_dequeue_iter_ready_get(&idx);
-		if (!ready) {
-			/* No ready prepare */
-			return;
-		}
-
-		LL_ASSERT_ERR(ready->prepare_param.param == param);
-	}
-
-	if (IS_ENABLED(CONFIG_BT_CTLR_LLL_PREPARE_AT_MARGIN)) {
-		/* Here prepare margin has expired while a previous event is
-		 * active, set the flag and proceed with abort.
-		 */
-		event.curr.has_margin = 1U;
-	}
-
-	/* Check if current event want to continue */
-	err = event.curr.is_abort_cb(ready->prepare_param.param, event.curr.param, &resume_cb);
-	if (!err || (err == -EBUSY)) {
-		if (err == -EBUSY) {
-			uint32_t ret;
-
-			/* Returns -EBUSY when same curr and next ready state/role, do not abort
-			 * same curr and next ready event.
-			 */
-			ready->prepare_param.defer = 1U;
-
-			/* Find next prepare that is ready and not a resume */
-			ready = prepare_dequeue_iter_ready_get(&idx);
-			if (ready == NULL) {
-				/* No ready prepare */
-				return;
-			}
-
-			/* Start the preempt timeout for next ready prepare */
-			ret = preempt_ticker_start(ready, NULL, ready);
-			LL_ASSERT_ERR((ret == TICKER_STATUS_SUCCESS) ||
-				      (ret == TICKER_STATUS_BUSY));
-
-		} else {
-			/* Let preemptor LLL know about the cancelled prepare */
-			ready->is_aborted = 1;
-			ready->abort_cb(&ready->prepare_param, ready->prepare_param.param);
-		}
+		/* Start the preempt timeout for ready event */
+		ret = preempt_ticker_start(ready, NULL, ready);
+		LL_ASSERT_ERR((ret == TICKER_STATUS_SUCCESS) ||
+			      (ret == TICKER_STATUS_BUSY));
 
 		return;
 	}
 
+#if defined(CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER)
+	/* Yielded event is due, it is no more dequeued after resume prepares */
+	is_yield = ready->is_yield;
+	ready->is_yield = 0U;
+#endif /* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER */
+
+	/* Check if current event want to continue */
+	err = event.curr.is_abort_cb(ready->prepare_param.param, event.curr.param, &curr_resume_cb);
+	/* A yielded ready event preempts at its next subevent, or is enqueued back as deferred
+	 * event when the current event does not want to be cancelled or when the yielded event
+	 * does not want to cancel the current event.
+	 */
+	err_yield = 0;
+	if (is_yield != 0U) {
+		if ((err == -EBUSY) || (event.curr.param == ready->prepare_param.param)) {
+			err_yield = -EAGAIN;
+		} else {
+			lll_prepare_cb_t yield_resume_cb = ready->prepare_cb;
+
+			err_yield = ready->is_abort_cb(NULL, ready->prepare_param.param,
+						       &yield_resume_cb);
+			LL_ASSERT_ERR(yield_resume_cb == ready->prepare_cb);
+		}
+
+		if ((err_yield == -EAGAIN) && ((err == -ECANCELED) || (err == -EAGAIN))) {
+			err = 0;
+		}
+	}
+
+	if ((err == 0U) || (err == -EBUSY) || (err == -EINPROGRESS)) {
+		uint32_t ret;
+
+		/* Returns 0 to continue the current event, -EINPROGRESS to resume after the
+		 * preemptor (ready) event. The ready event's prepare callback is passed to its
+		 * is_abort_cb, to be retained or replaced when it is enqueued back as deferred.
+		 */
+		lll_prepare_cb_t ready_resume_cb = ready->prepare_cb;
+
+		/* Check if curr and next ready event are different state/role  */
+		if (event.curr.param != ready->prepare_param.param) {
+			int err_ready;
+
+			/* Check if ready event want to continue, a yielded event resumes unless the
+			 * current event does not want to be cancelled, then the yielded event is
+			 * enqueued back as deferred event.
+			 */
+			if (is_yield != 0U) {
+				err_ready = err_yield;
+			} else {
+				err_ready = ready->is_abort_cb(NULL, ready->prepare_param.param,
+							       &ready_resume_cb);
+			}
+			if ((err_ready == 0U) || (err_ready == -EBUSY) ||
+			    (err_ready == -EINPROGRESS)) {
+				/* Preemptor (ready) event wants to cancel the current event */
+				if (err == -EBUSY) {
+					/* Preemptee does not want to be cancelled */
+					err = 0U;
+
+					goto preempt_cancel_ready;
+
+				} else if (err == -EINPROGRESS) {
+					/* Preemptee wants to continue after the preemptor */
+					err = -EINPROGRESS;
+
+				} else {
+					/* Preemptee be cancelled before preemptor */
+					err = -ECANCELED;
+				}
+
+				goto preempt_cancel_curr;
+			}
+
+			err = err_ready;
+		}
+
+preempt_cancel_ready:
+		if (err == -EBUSY) {
+			/* Returns -EBUSY when ready is not able to abort current event, but wants
+			 * to be deferred.
+			 */
+			ready->prepare_param.defer = 1U;
+
+			goto preempt_start_ready;
+
+		} else if (err == -EAGAIN) {
+			LL_ASSERT_ERR(ready_resume_cb != NULL);
+
+			/* Returns -EAGAIN when ready is not able to abort current event, but wants
+			 * to be enqueued back as deferred event.
+			 */
+			ready->prepare_param.defer = 1U;
+
+			/* We pass both parameters to differentiate between lll_disable and
+			 * -ECANCEL related abort_cb() call, versus -EAGAIN related ready being
+			 * abort_cb() call.
+			 */
+			ready->abort_cb(&ready->prepare_param, ready->prepare_param.param);
+
+			/* Retain the ready event in its place in the pipeline as deferred event,
+			 * an aborted event is released only when the current event is done, the
+			 * pipeline would otherwise exhaust while a long current event defers the
+			 * ready events of successive intervals.
+			 */
+			ready->prepare_cb = ready_resume_cb;
+
+			goto preempt_start_ready;
+
+		} else {
+			/* Returns -ECANCELED by ready, -EINPROGRESS or 0 by curr event */
+			LL_ASSERT_ERR((err == 0) || (err == -ECANCELED) || (err == -EINPROGRESS));
+		}
+
+		/* Let preemptor LLL know about the cancelled prepare */
+		ready->is_aborted = 1;
+		ready->abort_cb(&ready->prepare_param, NULL);
+
+preempt_start_ready:
+		/* Find next prepare that is ready and not a resume */
+		ready = prepare_dequeue_iter_ready_get(&idx);
+		if (ready == NULL) {
+			/* No ready prepare */
+			return;
+		}
+
+		/* Start the preempt timeout for next ready prepare */
+		ret = preempt_ticker_start(ready, NULL, ready);
+		LL_ASSERT_ERR((ret == TICKER_STATUS_SUCCESS) ||
+			      (ret == TICKER_STATUS_BUSY));
+
+		return;
+
+	} else if (err == -EAGAIN) {
+		/* Returns -EAGAIN to be placed back in pipeline as resume event */
+
+	} else {
+		/* Returns -ECANCELED to have current event aborted */
+		LL_ASSERT_ERR(err == -ECANCELED);
+	}
+
+preempt_cancel_curr:
+	if (IS_ENABLED(CONFIG_BT_CTLR_LLL_PREPARE_AT_MARGIN)) {
+		/* Here prepare margin has expired while a previous event is
+		 * active, set the flag and proceed with abort.
+		 */
+		LL_ASSERT_DBG(event.curr.has_margin == 0U);
+		event.curr.has_margin = 1U;
+	}
+
+#if defined(CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER)
+	/* Dequeue the preemptor first when the current event is done, deferred and normal
+	 * prepares placed before it would delay it beyond its event overhead.
+	 */
+	ull_prepare_dequeue_first_set(ready);
+#endif /* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER */
+
 	/* Abort the current event */
 	event.curr.abort_cb(NULL, event.curr.param);
 
-	/* Check if resume requested */
-	if (err == -EAGAIN) {
+	if (err == -EINPROGRESS) {
+		struct lll_prepare_param prepare_param;
+		struct lll_event *next;
+
+		/* Returns -EINPROGRESS when current is aborted but wants to be enqueued back as
+		 * deferred event.
+		 */
+		prepare_param.ticks_at_expire = ready->prepare_param.ticks_at_expire;
+#if defined(CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER) || \
+	defined(CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER) || \
+	defined(CONFIG_BT_CTLR_CENTRAL_ISO_SLOT_WINDOW_JITTER) || \
+	defined(CONFIG_BT_CTLR_PERIPHERAL_ISO_SLOT_WINDOW_JITTER)
+		prepare_param.ticks_drift = event.curr.ticks_drift;
+		prepare_param.ticks_drift +=
+			ticker_ticks_diff_get(ready->prepare_param.ticks_at_expire,
+					      event.curr.ticks_at_expire);
+#endif /* CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER ||
+	* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER ||
+	* CONFIG_BT_CTLR_CENTRAL_ISO_SLOT_WINDOW_JITTER ||
+	* CONFIG_BT_CTLR_PERIPHERAL_ISO_SLOT_WINDOW_JITTER
+	*/
+		prepare_param.remainder = event.curr.remainder;
+		prepare_param.lazy = event.curr.lazy;
+		prepare_param.force = 0U;
+		prepare_param.defer = 1U;
+		prepare_param.param = event.curr.param;
+
+		/* Remove parameter assignment from currently active radio event so that done event
+		 * is not generated.
+		 */
+		event.curr.param = NULL;
+
+		/* Enqueue as deferred event */
+		next = ull_prepare_enqueue(event.curr.is_abort_cb, event.curr.abort_cb,
+					   &prepare_param, curr_resume_cb, 0U);
+		LL_ASSERT_ERR(next);
+
+	} else if (err == -EAGAIN) {
 		lll_is_abort_cb_t is_abort_cb;
+		uint32_t ticks_at_expire;
 		lll_abort_cb_t abort_cb;
-		uint8_t is_resume_abort;
 		struct lll_event *iter;
-		uint8_t iter_idx;
 		void *curr_param;
+		void *iter_idx;
+
+		LL_ASSERT_ERR(curr_resume_cb != NULL);
+
+		if (IS_ENABLED(CONFIG_BT_CTLR_LLL_PREPARE_AT_MARGIN)) {
+			event.curr.has_margin = 0U;
+		}
 
 		/* Remove parameter assignment from currently active radio event so that done event
 		 * is not generated.
@@ -816,47 +1143,43 @@ preempt_find_preemptor:
 		curr_param = event.curr.param;
 		event.curr.param = NULL;
 
-		/* backup is_abort_cb and abort_cb */
+		/* backup is_abort_cb, abort_cb and ticks_at_expire */
 		is_abort_cb = event.curr.is_abort_cb;
 		abort_cb = event.curr.abort_cb;
+		ticks_at_expire = event.curr.ticks_at_expire;
 
-		/* Iterate twice to ensure preempt timeout is setup after all duplicate resume
-		 * events are aborted.
-		 */
-		is_resume_abort = 0U;
-
-preempt_abort_resume:
-		/* Abort any duplicate non-resume, that they get dequeued */
-		iter_idx = UINT8_MAX;
+		/* Abort any duplicates so that they get dequeued */
+#if !defined(CONFIG_BT_CTLR_LOW_LAT_ULL_DONE)
+		is_done_dequeue_defer = true;
+#endif /* !CONFIG_BT_CTLR_LOW_LAT_ULL_DONE */
+		iter_idx = NULL;
 		iter = ull_prepare_dequeue_iter(&iter_idx);
 		while (iter) {
-			if (!iter->is_aborted &&
-			    (is_resume_abort || !iter->is_resume) &&
+			if ((iter->is_aborted == 0U) &&
 			    (curr_param == iter->prepare_param.param)) {
 				iter->is_aborted = 1;
-				iter->abort_cb(&iter->prepare_param,
-					       iter->prepare_param.param);
+				iter->abort_cb(&iter->prepare_param, NULL);
 
 #if !defined(CONFIG_BT_CTLR_LOW_LAT_ULL_DONE)
 				/* NOTE: abort_cb called lll_done which modifies
 				 *       the prepare pipeline hence re-iterate
 				 *       through the prepare pipeline.
 				 */
-				iter_idx = UINT8_MAX;
+				iter_idx = NULL;
 #endif /* CONFIG_BT_CTLR_LOW_LAT_ULL_DONE */
+			} else if (!iter_idx) {
+				break;
 			}
 
 			iter = ull_prepare_dequeue_iter(&iter_idx);
 		}
-
-		if (!is_resume_abort) {
-			is_resume_abort = 1U;
-
-			goto preempt_abort_resume;
-		}
+#if !defined(CONFIG_BT_CTLR_LOW_LAT_ULL_DONE)
+		is_done_dequeue_defer = false;
+#endif /* !CONFIG_BT_CTLR_LOW_LAT_ULL_DONE */
 
 		/* Enqueue as resume event */
-		iter = resume_enqueue(is_abort_cb, abort_cb, resume_cb, curr_param);
+		iter = resume_enqueue(is_abort_cb, abort_cb, curr_resume_cb, curr_param,
+				      ticks_at_expire);
 		LL_ASSERT_ERR(iter);
 	} else {
 		LL_ASSERT_ERR(err == -ECANCELED);

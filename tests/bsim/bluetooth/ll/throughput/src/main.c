@@ -16,6 +16,8 @@
 #include "time_machine.h"
 #include "bstests.h"
 
+#include "babblekit/sync.h"
+
 /* There are 13 iterations of PHY update every 5 seconds, and based on actual
  * simulation COUNT iterations are sufficient to finish these iterations with
  * a stable 2M throughput value to be verified. If Central and Peripheral take
@@ -48,8 +50,15 @@
 #define COUNT_CENTRAL    17000U
 #define COUNT_PERIPHERAL 17600U
 #else /* !CONFIG_BT_USER_PHY_UPDATE */
-#define COUNT_CENTRAL    180000U
-#define COUNT_PERIPHERAL 180000U
+/* Write forever until the Connection Update iterations complete, thereafter a
+ * COUNT_THROUGHPUT number of writes are performed and the throughput measured.
+ * Both devices complete the iterations within a few milliseconds of each
+ * other, hence, neither measurement includes a duration with only one of the
+ * devices writing. The central waits for the peripheral to complete its
+ * measurement before exiting the simulation.
+ */
+#define COUNT_CENTRAL    0U
+#define COUNT_PERIPHERAL 0U
 #endif /* !CONFIG_BT_USER_PHY_UPDATE */
 
 /* Write Throughput calculation:
@@ -100,6 +109,11 @@ static void test_central_main(void)
 {
 	uint32_t write_rate;
 
+	if (!IS_ENABLED(CONFIG_BT_USER_PHY_UPDATE) && (bk_sync_init() != 0)) {
+		FAIL("Failed to initialize sync\n");
+		return;
+	}
+
 	write_rate = central_gatt_write(COUNT_CENTRAL);
 
 	printk("%s: Write Rate = %u bps\n", __func__, write_rate);
@@ -117,8 +131,14 @@ static void test_central_main(void)
 	}
 #endif
 
-	/* Give extra time for peripheral side to finish its iterations */
-	k_sleep(K_SECONDS(1));
+	/* Wait for the peripheral to complete its measurement, otherwise give extra time for
+	 * peripheral side to finish its iterations.
+	 */
+	if (!IS_ENABLED(CONFIG_BT_USER_PHY_UPDATE)) {
+		bk_sync_wait();
+	} else {
+		k_sleep(K_SECONDS(1));
+	}
 
 	bs_trace_silent_exit(0);
 }
@@ -126,6 +146,11 @@ static void test_central_main(void)
 static void test_peripheral_main(void)
 {
 	uint32_t write_rate;
+
+	if (!IS_ENABLED(CONFIG_BT_USER_PHY_UPDATE) && (bk_sync_init() != 0)) {
+		FAIL("Failed to initialize sync\n");
+		return;
+	}
 
 	write_rate = peripheral_gatt_write(COUNT_PERIPHERAL);
 
@@ -143,6 +168,10 @@ static void test_peripheral_main(void)
 		FAIL("Peripheral tests failed\n");
 	}
 #endif
+
+	if (!IS_ENABLED(CONFIG_BT_USER_PHY_UPDATE)) {
+		bk_sync_send();
+	}
 }
 
 static void test_gatt_write_init(void)
