@@ -809,6 +809,26 @@
 				      <12 1>, <13 1>, <14 1>, <15 1>;
 		};
 
+		sdmmc1: sdmmc@58005000 {
+			compatible = "st,stm32-sdmmc";
+			reg = <0x58005000 0x1000>;
+			clocks = <&rcc STM32_CLOCK(AHB6, 16)>;
+			resets = <&rctl STM32_RESET(AHB6, 16)>;
+			interrupts = <GIC_SPI 50 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+			interrupt-names = "event";
+			status = "disabled";
+		};
+
+		sdmmc2: sdmmc@58007000 {
+			compatible = "st,stm32-sdmmc";
+			reg = <0x58007000 0x1000>;
+			clocks = <&rcc STM32_CLOCK(AHB6, 17)>;
+			resets = <&rctl STM32_RESET(AHB6, 17)>;
+			interrupts = <GIC_SPI 108 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+			interrupt-names = "event";
+			status = "disabled";
+		};
+
 		crc: crc1: crc@58009000 {
 			compatible = "st,stm32-crc";
 			reg = <0x58009000 0x1000>;
