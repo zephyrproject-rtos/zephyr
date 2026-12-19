@@ -90,19 +90,28 @@ cd ${EDTT_PATH}
 
 sim_id="${BOARD_TS}_${SIMULATION_ID}"
 
+edtt_transport=()
+edtt_device=()
+if [[ "${EDTT_EVENT_DRIVEN:-0}" == 1 ]]; then
+  edtt_transport+=(--event-driven)
+  edtt_device+=(-edtt-wake-peer=2)
+fi
+
 _Execute ./src/edttool.py -s=${sim_id} -d=2 --transport bsim \
   -T $TEST_MODULE -C $TEST_FILE -v=${VERBOSITY_LEVEL_EDTT} -S -l --low-level-device-nbr=3 \
-  -D=2 -devs 0 1 -RxWait=2.5e3
+  -D=2 -devs 0 1 -RxWait=2.5e3 "${edtt_transport[@]}"
 
 cd ${BSIM_OUT_PATH}/bin
 
 _Execute \
   ${RR_ARGS_1} ./bs_${BOARD_TS}_tests_bsim_bluetooth_ll_edtt_hci_test_app_${PRJ_CONF_1}\
-  -s=${sim_id} -d=0 -v=${VERBOSITY_LEVEL_DEV1} -RealEncryption=1
+  -s=${sim_id} -d=0 -v=${VERBOSITY_LEVEL_DEV1} -RealEncryption=1 \
+  "${edtt_device[@]}"
 
 _Execute \
   ${RR_ARGS_2} ./bs_${BOARD_TS}_tests_bsim_bluetooth_ll_edtt_hci_test_app_${PRJ_CONF_2}\
-  -s=${sim_id} -d=1 -v=${VERBOSITY_LEVEL_DEV2} -RealEncryption=1
+  -s=${sim_id} -d=1 -v=${VERBOSITY_LEVEL_DEV2} -RealEncryption=1 \
+  "${edtt_device[@]}"
 
 _Execute ./bs_2G4_phy_v1 -v=${VERBOSITY_LEVEL_PHY} -s=${sim_id} \
   -D=4 -sim_length=3600e6 -dump_imm $@

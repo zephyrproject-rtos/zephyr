@@ -15,19 +15,28 @@ CWD="$(cd "$(dirname "${BASH_SOURCE[0]}")" ; pwd -P)"
 
 cd ${EDTT_PATH}
 
+edtt_transport=()
+edtt_device=()
+if [[ "${EDTT_EVENT_DRIVEN:-0}" == 1 ]]; then
+  edtt_transport+=(--event-driven)
+  edtt_device+=(-edtt-wake-peer=0)
+fi
+
 Execute ./src/edttool.py -s=${SIMULATION_ID} -d=0 --transport bsim \
   -T gatt_verification -C "${CWD}/gatt.llcp.test_list" -v=${VERBOSITY_LEVEL} \
-   -D=2 -devs 1 2 -RxWait=2.5e3
+   -D=2 -devs 1 2 -RxWait=2.5e3 "${edtt_transport[@]}"
 
 cd ${BSIM_OUT_PATH}/bin
 
 Execute \
  ./bs_${BOARD_TS}_tests_bsim_bluetooth_ll_edtt_hci_test_app_prj_tst_llcp_conf\
-  -s=${SIMULATION_ID} -d=1 -v=${VERBOSITY_LEVEL} -RealEncryption=1
+  -s=${SIMULATION_ID} -d=1 -v=${VERBOSITY_LEVEL} -RealEncryption=1 \
+  "${edtt_device[@]}"
 
 Execute \
  ./bs_${BOARD_TS}_tests_bsim_bluetooth_ll_edtt_gatt_test_app_prj_llcp_conf\
-  -s=${SIMULATION_ID} -d=2 -v=${VERBOSITY_LEVEL} -RealEncryption=1
+  -s=${SIMULATION_ID} -d=2 -v=${VERBOSITY_LEVEL} -RealEncryption=1 \
+  "${edtt_device[@]}"
 
 Execute ./bs_2G4_phy_v1 -v=${VERBOSITY_LEVEL} -s=${SIMULATION_ID} \
   -D=3 -sim_length=3600e6 $@

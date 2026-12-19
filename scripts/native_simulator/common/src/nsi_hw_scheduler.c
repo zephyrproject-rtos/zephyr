@@ -31,6 +31,7 @@ static unsigned int number_of_events;
 
 static unsigned int next_timer_index;
 static uint64_t next_timer_time;
+static void (*before_event)(void);
 
 /* Have we received a SIGTERM or SIGINT */
 static volatile sig_atomic_t signaled_end;
@@ -116,12 +117,36 @@ uint64_t nsi_hws_get_next_event_time(void)
 	return next_timer_time;
 }
 
+/* Include the end of the simulation when finding a safe deadline. */
+uint64_t nsi_hws_get_next_event_time_excluding(const uint64_t *excluded)
+{
+	uint64_t event_time = end_of_time;
+
+	for (unsigned int i = 0; i < number_of_events; i++) {
+		const uint64_t *timer = __nsi_hw_events_start[i].timer;
+
+		if (timer != excluded && *timer < event_time) {
+			event_time = *timer;
+		}
+	}
+
+	return event_time;
+}
+
+void nsi_hws_set_before_event_hook(void (*hook)(void))
+{
+	before_event = hook;
+}
+
 /**
  * Execute the next scheduled HW event
  * (advancing time until that event would trigger)
  */
 void nsi_hws_one_event(void)
 {
+	if (before_event != NULL && !signaled_end) {
+		before_event();
+	}
 	nsi_hws_sleep_until_next_event();
 
 	if (next_timer_index < number_of_events) { /* LCOV_EXCL_BR_LINE */
