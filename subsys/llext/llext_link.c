@@ -143,12 +143,15 @@ void llext_dependency_remove_all(struct llext *ext)
 	unsigned int i;
 
 	for (i = 0; i < ARRAY_SIZE(ext->dependency) && ext->dependency[i]; i++) {
-		/*
-		 * The use-count of dependencies is tightly bound to dependent's
-		 * life cycle, so it shouldn't underrun.
-		 */
-		ext->dependency[i]->use_count--;
-		__ASSERT(ext->dependency[i]->use_count, "LLEXT dependency use-count underrun!");
+		struct llext *dep = ext->dependency[i];
+
+		__ASSERT(dep->use_count != 0U, "LLEXT dependency use-count underrun!");
+		dep->use_count--;
+
+		/* The dependency was unloaded while ext still used it */
+		if (dep->use_count == 0U) {
+			llext_destroy(dep);
+		}
 		/* No need to NULL-ify the pointer - ext is freed after this */
 	}
 }

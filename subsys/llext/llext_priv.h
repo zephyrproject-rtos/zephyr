@@ -56,4 +56,10 @@ int llext_link(struct llext_loader *ldr, struct llext *ext,
 ssize_t llext_file_offset(struct llext_loader *ldr, uintptr_t offset);
 void llext_dependency_remove_all(struct llext *ext);
 
+/*
+ * Extension lifecycle (llext.c)
+ */
+
+void llext_destroy(struct llext *ext);
+
 #endif /* ZEPHYR_SUBSYS_LLEXT_PRIV_H_ */
