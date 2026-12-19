@@ -1,0 +1,12 @@
+# Copyright 2026 NXP
+#
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_MR_NAVQ95B
+
+# Build the Ethernet L2 + NETC VSI driver
+# whenever networking is enabled
+configdefault ETH_DRIVER
+	default y
+
+endif # BOARD_MR_NAVQ95B
