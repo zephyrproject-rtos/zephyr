@@ -7,6 +7,7 @@
 #define ZEPHYR_KERNEL_INCLUDE_KSPINLOCK_H_
 
 #include <zephyr/spinlock.h>
+#include <zephyr/sys/__assert.h>
 #include <stdbool.h>
 
 extern struct k_spinlock _sched_spinlock;
@@ -17,12 +18,24 @@ extern struct k_spinlock _sched_spinlock;
  * single core systems, the scheduler's spinlock is not needed when the locked
  * region would otherwise be encapsulated by another spinlock (as that spinlock
  * would degenerate into an IRQ lock). For that degenerate case, this macro
- * will expand to nothing.
+ * takes no lock. With CONFIG_SPIN_VALIDATE it asserts that interrupts are
+ * already locked. The scope can be left early with K_SPINLOCK_BREAK.
  */
-#if (CONFIG_MP_MAX_NUM_CPUS == 1)
-#define LOCK_SCHED_SPINLOCK
-#else
+#if (CONFIG_MP_MAX_NUM_CPUS > 1)
 #define LOCK_SCHED_SPINLOCK   K_SPINLOCK(&_sched_spinlock)
+#else
+static ALWAYS_INLINE bool z_sched_spinlock_outer_lock_held(void)
+{
+	if (IS_ENABLED(CONFIG_SPIN_VALIDATE)) {
+		__ASSERT(!arch_cpu_irqs_are_enabled(),
+			 "LOCK_SCHED_SPINLOCK used without an outer spinlock");
+	}
+
+	return true;
+}
+
+#define LOCK_SCHED_SPINLOCK                                                                        \
+	for (bool __once = z_sched_spinlock_outer_lock_held(); __once; __once = false)
 #endif
 
 /**
