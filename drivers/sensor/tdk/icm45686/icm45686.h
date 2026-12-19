@@ -86,13 +86,25 @@ struct icm45686_encoded_header {
 	uint8_t gyro_odr;
 };
 
+/** Encoded buffer of a single sample: one-shot reads and data-ready events */
 struct icm45686_encoded_data {
 	struct icm45686_encoded_header header;
-	union {
-		struct icm45686_encoded_payload payload;
-		FLEXIBLE_ARRAY_DECLARE(struct icm45686_encoded_fifo_payload, fifo_payload);
-	};
+	struct icm45686_encoded_payload payload;
 };
+
+/** Encoded buffer of a FIFO read: the header is followed by header.fifo_count frames */
+struct icm45686_encoded_fifo_data {
+	struct icm45686_encoded_header header;
+	struct icm45686_encoded_fifo_payload fifo_payload[];
+};
+
+/* The stream code sizes its buffers as the header plus the data that follows it */
+BUILD_ASSERT(offsetof(struct icm45686_encoded_data, payload) ==
+		     sizeof(struct icm45686_encoded_header),
+	     "The sample must follow the header without padding");
+BUILD_ASSERT(offsetof(struct icm45686_encoded_fifo_data, fifo_payload) ==
+		     sizeof(struct icm45686_encoded_header),
+	     "The FIFO frames must follow the header without padding");
 
 struct icm45686_triggers {
 	struct gpio_callback cb;

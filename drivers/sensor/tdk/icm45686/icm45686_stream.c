@@ -327,9 +327,12 @@ static void icm45686_event_handler(const struct device *dev)
 						 ? FIFO_COUNT_MAX_HIGH_RES
 						 : cfg->settings.fifo_watermark;
 
+		struct icm45686_encoded_fifo_data *fifo_buf =
+			(struct icm45686_encoded_fifo_data *)buf;
+
 		err = icm45686_prep_reg_read_rtio_async(
-			&data->bus, FIFO_DATA | REG_READ_BIT, (uint8_t *)&buf->fifo_payload,
-			buf->header.fifo_count * sizeof(struct icm45686_encoded_fifo_payload),
+			&data->bus, FIFO_DATA | REG_READ_BIT, (uint8_t *)fifo_buf->fifo_payload,
+			fifo_buf->header.fifo_count * sizeof(struct icm45686_encoded_fifo_payload),
 			&data_rd_sqe);
 		if (err < 0) {
 			LOG_ERR("Failed to acquire RTIO SQEs");

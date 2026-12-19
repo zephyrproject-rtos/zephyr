@@ -531,7 +531,7 @@ static int icm566xx_fifo_read_imu_from_packet(const uint8_t *pkt, bool is_accel,
 static int icm566xx_fifo_decode(const uint8_t *buffer, struct sensor_chan_spec chan_spec,
 				uint32_t *fit, uint16_t max_count, void *data_out)
 {
-	struct icm566xx_encoded_data *edata = (struct icm566xx_encoded_data *)buffer;
+	struct icm566xx_encoded_fifo_data *edata = (struct icm566xx_encoded_fifo_data *)buffer;
 	struct icm566xx_encoded_fifo_payload *frame_begin = edata->fifo_payload;
 	int count = 0;
 	int err;
