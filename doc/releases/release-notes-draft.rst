@@ -319,6 +319,9 @@ Libraries / Subsystems
     it into datagrams before they are queued for the network driver. A driver that can split
     such blocks itself declares it with :c:func:`net_if_set_gso_limits`. zperf sends several
     datagrams per call with the ``-g`` option of ``zperf udp upload``, see :ref:`zperf`.
+  * CoAP servers can establish OSCORE security contexts with clients through an EDHOC
+    (:rfc:`9528`) handshake at ``/.well-known/edhoc``, instead of relying on pre-shared OSCORE
+    keys. Contexts derived this way expire when left unused. See :ref:`coap_edhoc_interface`.
   * Added the :ref:`STUN <stun_interface>` library, a codec for the messages of
     :rfc:`8489` with the attributes of ICE (:rfc:`8445`): parsing, building,
     MESSAGE-INTEGRITY, FINGERPRINT and the address attributes. A device finds out

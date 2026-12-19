@@ -2418,6 +2418,14 @@ int coap_check_unsupported_critical_options(const struct coap_packet *cpkt, uint
 			return -ENOTSUP;
 		}
 
+		/* RFC 9668 Section 3.1: the EDHOC option is critical. The combined
+		 * EDHOC + OSCORE request is not supported, so it is unrecognized.
+		 */
+		if (code == COAP_OPTION_EDHOC) {
+			*opt = code;
+			return -ENOTSUP;
+		}
+
 		ARRAY_FOR_EACH(options, i) {
 			if (code != options[i].code) {
 				continue;

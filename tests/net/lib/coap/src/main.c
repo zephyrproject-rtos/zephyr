@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2018 Intel Corporation
+ * Copyright (c) 2026 Siemens AG
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -2772,6 +2773,18 @@ ZTEST(coap, test_critical_option_length_after_other_options)
 
 	zassert_equal(coap_check_unsupported_critical_options(&cpkt, &bad), -ENOTSUP);
 	zassert_equal(bad, COAP_OPTION_ACCEPT);
+}
+
+/* RFC 9668, section 3.1: the EDHOC option is critical and the combined EDHOC
+ * and OSCORE request is not supported.
+ */
+ZTEST(coap, test_critical_option_edhoc)
+{
+	uint16_t bad = 0U;
+
+	zassert_equal(check_critical_option(COAP_METHOD_POST, COAP_OPTION_EDHOC, 0U, &bad),
+		      -ENOTSUP);
+	zassert_equal(bad, COAP_OPTION_EDHOC);
 }
 
 /* RFC 7252, section 5.4.5: a further occurrence of an option that is not

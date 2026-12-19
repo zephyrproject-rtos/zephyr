@@ -1,0 +1,77 @@
+# CoAP EDHOC (RFC 9528) implementation for Zephyr
+
+# Copyright The Zephyr Project Contributors
+# Copyright (c) 2026 Siemens AG
+# SPDX-License-Identifier: Apache-2.0
+
+config COAP_EDHOC
+	bool "EDHOC responder support for the CoAP server (RFC 9528) [EXPERIMENTAL]"
+	depends on COAP_SERVER
+	depends on COAP_OSCORE
+	depends on UEDHOC
+	depends on ZCBOR && ZCBOR_CANONICAL
+	depends on TLS_CREDENTIALS
+	depends on MBEDTLS_X509_CRT_PARSE_C
+	imply COAP_EXTENDED_OPTIONS_LEN
+	select EXPERIMENTAL
+	help
+	  Enable the Ephemeral Diffie-Hellman Over COSE (EDHOC) responder in the
+	  CoAP server. EDHOC is a lightweight authenticated key exchange that
+	  establishes an OSCORE security context between an initiator (client)
+	  and the server.
+
+	  The handshake runs over the /.well-known/edhoc resource, using the
+	  RFC 9528 Appendix A.2 forward message flow (message_1 and message_3
+	  from the initiator, message_2 in the response). The resource is
+	  served and listed in /.well-known/core by OSCORE-enabled CoAP
+	  services. Applications must not define another resource at that path.
+	  Services without OSCORE cannot use the derived context and neither
+	  serve nor advertise it.
+
+	  COAP_EXTENDED_OPTIONS_LEN is implied so that the 13-byte
+	  "rt=core.edhoc" discovery query fits a CoAP option. Without it, such a
+	  query is dropped. The handshake and unfiltered discovery still work.
+
+if COAP_EDHOC
+
+config COAP_EDHOC_MAX_HANDSHAKES
+	int "Maximum number of concurrent EDHOC handshakes"
+	default COAP_OSCORE_MAX_CONTEXTS
+	range 1 255
+	help
+	  Number of EDHOC handshakes that can be in progress at the same time.
+	  When all slots are taken, a new message_1 evicts the oldest
+	  handshake. The EDHOC responder role is device scoped, so these slots
+	  are shared by all CoAP services. Defaults to the maximum number of
+	  OSCORE contexts.
+
+config COAP_EDHOC_SESSION_LIFETIME_MS
+	int "EDHOC session lifetime in milliseconds"
+	default 60000
+	help
+	  Lifetime of a tracked EDHOC session. After this time an incomplete
+	  session is considered expired and its slot may be reused.
+
+config COAP_EDHOC_OSCORE_CTX_LIFETIME_MS
+	int "EDHOC-derived OSCORE context idle lifetime in milliseconds"
+	default 3600000
+	range 1 2147483647
+	help
+	  An OSCORE context derived by EDHOC is added to the pool of
+	  CONFIG_COAP_OSCORE_MAX_CONTEXTS contexts and expires when it has not
+	  verified a request for this long. An expired context no longer
+	  matches requests, and its slot is reused once pending exchanges and
+	  observers have released it. The client then has to run EDHOC again.
+
+config COAP_EDHOC_MAX_CERT_SIZE
+	int "Maximum DER certificate size"
+	default 512
+	range 128 4096
+	help
+	  Upper bound, in bytes, for a DER-encoded X.509 certificate fetched
+	  from TLS credential storage as the responder or trusted initiator
+	  credential. Larger certificates are rejected. Two buffers of this
+	  size, plus the CBOR byte string header, hold the converted CRED_R
+	  and CRED_I values for the lifetime of the configuration.
+
+endif # COAP_EDHOC
