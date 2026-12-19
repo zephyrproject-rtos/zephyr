@@ -1,0 +1,14 @@
+# Copyright (c) 2026 Sacra Systems Private Limited
+#
+# Murata SCL3300 3-axis inclinometer sensor driver
+#
+# SPDX-License-Identifier: Apache-2.0
+
+config SENSOR_SCL3300
+	bool "Murata SCL3300 sensor"
+	default y
+	depends on DT_HAS_MURATA_SCL3300_ENABLED
+	select SPI
+	select SPI_RTIO
+	help
+	  Enables the Murata SCL3300 3-axis inclinometer sensor driver.
