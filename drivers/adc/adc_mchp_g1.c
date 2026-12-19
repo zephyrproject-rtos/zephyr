@@ -1115,7 +1115,7 @@ static DEVICE_API(adc, adc_mchp_api) = {
 #define ADC_MCHP_CONFIG_DEFN(n)                                                                    \
 	static uint8_t calib_map_##n[] = DT_INST_PROP(n, calib_mapping);                           \
 	static void adc_mchp_config_##n(const struct device *dev);                                 \
-	static struct adc_mchp_dev_config adc_mchp_cfg_##n = {                                     \
+	static const struct adc_mchp_dev_config adc_mchp_cfg_##n = {                               \
 		.regs = (adc_registers_t *)DT_INST_REG_ADDR(n),                                    \
 		.config_func = adc_mchp_config_##n,                                                \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),                                         \
