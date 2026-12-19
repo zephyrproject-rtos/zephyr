@@ -179,6 +179,10 @@ static struct quic_endpoint *reset_test_ep(struct quic_endpoint *ep)
 
 	memset(ep, 0, sizeof(*ep));
 	ep->sock = -1;
+	ARRAY_FOR_EACH_PTR(ep->rx_fc.closed, closed) {
+		closed->stream_id = QUIC_STREAM_ID_UNASSIGNED;
+	}
+
 	quic_recovery_init(ep);
 	k_mutex_init(&ep->pending.lock);
 	k_mutex_init(&ep->send_lock);
@@ -7926,6 +7930,10 @@ static int frame_for_stream(struct quic_context *ctx, bool is_server, uint8_t ty
 
 	ep->is_server = is_server;
 
+	/* Room for the stream that a RESET_STREAM of the peer opens */
+	ep->rx_sl.max_bidi = 1;
+	ep->rx_sl.max_uni = 1;
+
 	/* The parser drops a reference when it gives up on the connection */
 	atomic_set(&ep->refcount, 2);
 	sys_slist_append(&ctx->endpoints, &ep->node);
@@ -8084,6 +8092,12 @@ static int frame_for_stream_id(struct quic_context *ctx, bool is_server, uint8_t
 	ep->is_server = is_server;
 	ep->rx_sl.max_bidi = TEST_PEER_STREAM_LIMIT;
 	ep->rx_sl.max_uni = TEST_PEER_STREAM_LIMIT;
+
+	/* The peer used the streams below the last one: a limit leaves no
+	 * more streams unused than the endpoint can remember.
+	 */
+	ep->rx_sl.opened_bidi.next = TEST_PEER_STREAM_LIMIT - 1U;
+	ep->rx_sl.opened_uni.next = TEST_PEER_STREAM_LIMIT - 1U;
 
 	/* The parser drops a reference when it gives up on the connection */
 	atomic_set(&ep->refcount, 2);
@@ -13970,7 +13984,9 @@ ZTEST(net_socket_quic, test_592_peer_reset_stream_reads_as_error)
 	static struct quic_stream test_stream;
 	struct quic_endpoint *ep = reset_test_ep(&test_ep_a);
 	const uint8_t data[] = { 'a', 'b', 'c' };
+	uint8_t resets[4 * 15]; /* Stream IDs 5 to 61 fit a one-byte varint */
 	struct quic_context *ctx;
+	bool ack_only = false;
 	uint8_t buf[8];
 	int sock;
 	int ret;
@@ -13982,6 +13998,7 @@ ZTEST(net_socket_quic, test_592_peer_reset_stream_reads_as_error)
 	 */
 	ep->is_server = false;
 	ep->rx_fc.max_data = 1024;
+	ep->rx_sl.max_bidi = 4; /* Streams 1 to 13 of the server */
 	link_test_stream(&test_stream, ctx, ep, 1);
 	test_stream.rx_buf.size = sizeof(test_stream.rx_buf.data);
 	test_stream.local_max_data = 1024;
@@ -14026,7 +14043,7 @@ ZTEST(net_socket_quic, test_592_peer_reset_stream_reads_as_error)
 
 	/* A valid one is kept, with the error code and the final size of the
 	 * frame, and the bytes up to its final size that never arrived count
-	 * as received.
+	 * as received and are handed back as credit at once.
 	 */
 	test_stream.local_max_data = 0x3f;
 	atomic_set(&test_stream.refcount, 1);
@@ -14042,6 +14059,8 @@ ZTEST(net_socket_quic, test_592_peer_reset_stream_reads_as_error)
 		      "Received up to %" PRIu64, test_stream.highest_offset_received);
 	zassert_equal(ep->rx_fc.bytes_received, 10,
 		      "Connection credit used %" PRIu64, ep->rx_fc.bytes_received);
+	zassert_equal(ep->rx_fc.max_data, 1024 + 10 - sizeof(data),
+		      "Connection credit %" PRIu64, ep->rx_fc.max_data);
 
 	/* A repeat of the frame, which the peer sends until it is
 	 * acknowledged, counts nothing twice.
@@ -14051,6 +14070,8 @@ ZTEST(net_socket_quic, test_592_peer_reset_stream_reads_as_error)
 	zassert_true(ret >= 0, "Payload handling failed (%d)", ret);
 	zassert_equal(ep->rx_fc.bytes_received, 10,
 		      "Connection credit used %" PRIu64, ep->rx_fc.bytes_received);
+	zassert_equal(ep->rx_fc.max_data, 1024 + 10 - sizeof(data),
+		      "Connection credit %" PRIu64 " after a repeated reset", ep->rx_fc.max_data);
 
 	/* The data received before the reset is still read, then the reset
 	 * is reported as an error, not as the end of a complete stream.
@@ -14156,6 +14177,109 @@ ZTEST(net_socket_quic, test_592_peer_reset_stream_reads_as_error)
 	zassert_true(ret >= 0, "Payload handling failed (%d)", ret);
 	unlink_test_stream(&test_stream, ctx);
 
+	/* Data held behind a gap is never read either: a reset credits back
+	 * everything past the contiguous data, and charges what never came.
+	 */
+	ep->rx_fc.max_data = 1024;
+	ep->rx_fc.bytes_received = 0;
+	link_test_stream(&test_stream, ctx, ep, 13);
+	test_stream.rx_buf.size = sizeof(test_stream.rx_buf.data);
+	test_stream.local_max_data = 1024;
+	ret = quic_stream_receive_data(&test_stream, 10, data, sizeof(data), false);
+	zassert_equal(ret, -EAGAIN, "Data behind a gap was not held back (%d)", ret);
+	zassert_equal(ep->rx_fc.bytes_received, 10 + sizeof(data),
+		      "Connection credit used %" PRIu64, ep->rx_fc.bytes_received);
+
+	atomic_set(&test_stream.refcount, 1);
+	ret = reset_stream_for(ep, 13, 0x3f, 20);
+	zassert_true(ret >= 0, "Payload handling failed (%d)", ret);
+	zassert_equal(ep->rx_fc.bytes_received, 20,
+		      "Connection credit used %" PRIu64, ep->rx_fc.bytes_received);
+	zassert_equal(ep->rx_fc.max_data, 1024 + 20,
+		      "Connection credit %" PRIu64, ep->rx_fc.max_data);
+	zassert_equal(test_stream.rx_buf.ooo_count, 0, "Data behind the gap was kept");
+	ret = quic_stream_recv(&test_stream, buf, sizeof(buf), 0);
+	zassert_equal(ret, -1, "Expected an error for a reset stream (%d)", ret);
+	zassert_equal(errno, ECONNRESET, "Expected ECONNRESET for a reset stream (%d)", errno);
+	unlink_test_stream(&test_stream, ctx);
+
+	/* A reset is the first word of a stream the peer never sent data on:
+	 * its final size is held to the limits of such a stream, then the
+	 * stream counts as opened, with its slot free again at once, and the
+	 * final size as received and read, so that a frame for it is late
+	 * and the credit returns.
+	 */
+	ep->rx_sl.max_bidi = 8;
+	ep->rx_fc.bytes_received = 0;
+	ep->rx_fc.max_data = 4 * CONFIG_QUIC_INITIAL_MAX_STREAM_DATA_BIDI_REMOTE;
+	ret = reset_stream_for(ep, 1, 0x3f, CONFIG_QUIC_INITIAL_MAX_STREAM_DATA_BIDI_REMOTE + 1);
+	zassert_equal(ret, -EPROTO,
+		      "RESET_STREAM beyond the stream limit must close the connection (%d)",
+		      ret);
+	zassert_false(stream_seq_was_opened(&ep->rx_sl.opened_bidi, 0),
+		      "A bad RESET_STREAM opened the stream");
+
+	ep->rx_fc.max_data = 1024;
+	ret = reset_stream_for(ep, 1, 0x3f, 20);
+	zassert_true(ret >= 0, "Payload handling failed (%d)", ret);
+	zassert_true(stream_seq_was_opened(&ep->rx_sl.opened_bidi, 0),
+		     "The reset stream does not count as opened");
+	zassert_equal(ep->rx_sl.max_bidi, 9, "The slot of the reset stream is not free again");
+	zassert_equal(ep->rx_fc.bytes_received, 20,
+		      "Connection credit used %" PRIu64, ep->rx_fc.bytes_received);
+	zassert_equal(ep->rx_fc.max_data, 1024 + 20, "Connection credit %" PRIu64,
+		      ep->rx_fc.max_data);
+
+	/* The MAX_DATA and MAX_STREAMS such a reset draws come out of the
+	 * reply budget of the payload: a payload full of them opens the
+	 * streams, but replies no more than the budget allows.
+	 */
+	for (size_t i = 0; i < ARRAY_SIZE(resets); i += 4) {
+		resets[i] = QUIC_FRAME_TYPE_RESET_STREAM;
+		resets[i + 1] = 5 + i; /* Stream 5, 9, 13, ... */
+		resets[i + 2] = 0x3f;
+		resets[i + 3] = 1;
+	}
+
+	quic_test_reply_budget_spent = 0;
+	ret = handle_crypto_level_packet(ep, QUIC_SECRET_LEVEL_APPLICATION, resets,
+					 sizeof(resets), sizeof(resets), &ack_only);
+	zassert_true(ret >= 0, "Payload handling failed (%d)", ret);
+	zassert_equal(ep->rx_sl.max_bidi, 9 + ARRAY_SIZE(resets) / 4,
+		      "Stream limit %" PRIu64 " after the resets", ep->rx_sl.max_bidi);
+	zassert_equal(quic_test_reply_budget_spent, CONFIG_QUIC_MAX_REPLIES_PER_PAYLOAD,
+		      "Expected replies to stop at %d, got %u",
+		      CONFIG_QUIC_MAX_REPLIES_PER_PAYLOAD, quic_test_reply_budget_spent);
+	zassert_true(ARRAY_SIZE(resets) / 2 > CONFIG_QUIC_MAX_REPLIES_PER_PAYLOAD,
+		     "Test payload must draw more replies than the budget allows");
+	zassert_false(ep->rx_sl.max_bidi_pending,
+		      "The limit raised past the budget was not told after the payload");
+
+	/* The MAX_STREAMS replies stop at the budget by themselves: resets
+	 * with a final size of zero, on unidirectional streams, return no
+	 * credit and draw no MAX_DATA.
+	 */
+	for (size_t i = 0; i < ARRAY_SIZE(resets); i += 4) {
+		resets[i + 1] = 3 + i; /* Stream 3, 7, 11, ... */
+		resets[i + 3] = 0;
+	}
+
+	ep->rx_sl.max_uni = ARRAY_SIZE(resets) / 4;
+	ep->rx_fc.max_data_sent = ep->rx_fc.max_data;
+	quic_test_reply_budget_spent = 0;
+	ret = handle_crypto_level_packet(ep, QUIC_SECRET_LEVEL_APPLICATION, resets,
+					 sizeof(resets), sizeof(resets), &ack_only);
+	zassert_true(ret >= 0, "Payload handling failed (%d)", ret);
+	zassert_equal(ep->rx_sl.max_uni, 2 * ARRAY_SIZE(resets) / 4,
+		      "Stream limit %" PRIu64 " after the resets", ep->rx_sl.max_uni);
+	zassert_equal(quic_test_reply_budget_spent, CONFIG_QUIC_MAX_REPLIES_PER_PAYLOAD,
+		      "Expected MAX_STREAMS replies to stop at %d, got %u",
+		      CONFIG_QUIC_MAX_REPLIES_PER_PAYLOAD, quic_test_reply_budget_spent);
+	zassert_true(ARRAY_SIZE(resets) / 4 > CONFIG_QUIC_MAX_REPLIES_PER_PAYLOAD,
+		     "Test payload must draw more MAX_STREAMS than the budget allows");
+	zassert_false(ep->rx_sl.max_uni_pending,
+		      "The limit raised past the budget was not told after the payload");
+
 	ret = quic_connection_close(sock);
 	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
 }
@@ -14203,6 +14327,76 @@ static struct quic_stream *find_stream(uint64_t id, bool is_server)
 	zassert_not_null(lookup.stream, "Stream %" PRIu64 " not found", id);
 
 	return lookup.stream;
+}
+
+/* Streams closed unread give their share of the connection window back:
+ * the client sends several windows of data on streams that the server
+ * closes without a read, and never runs into the window.
+ */
+ZTEST(net_socket_quic, test_596_streams_closed_unread_return_credit)
+{
+	static const uint8_t data[1000];
+	const int rounds = 5 * CONFIG_QUIC_INITIAL_MAX_DATA / sizeof(data);
+	struct reset_test_peers peers;
+	struct quic_endpoint *ep;
+	int ret;
+
+	reset_test_connect(&peers, "127.0.0.1:54377", "127.0.0.1:19977");
+
+	ep = quic_test_sock_endpoint(peers.server_conn);
+	zassert_not_null(ep, "No endpoint for the server connection");
+
+	for (int round = 0; round < rounds; round++) {
+		struct quic_stream *stream;
+		size_t len = sizeof(data);
+
+		if (round == 0) {
+			/* The stream of the connect carries one byte already */
+			len--;
+		} else {
+			/* A stream can be opened as the server releases one */
+			wait_for_revents(peers.client_sock, ZSOCK_POLLOUT, "a stream to open");
+			peers.client_stream = quic_stream_open(peers.client_sock,
+							       QUIC_STREAM_CLIENT,
+							       QUIC_STREAM_BIDIRECTIONAL, 0);
+			zassert_true(peers.client_stream >= 0,
+				     "Round %d: failed to open a client stream (%d)", round,
+				     peers.client_stream);
+		}
+
+		ret = quic_test_send_all(peers.client_stream, data, len);
+		zassert_ok(ret, "Round %d: failed to send on the client stream (%d)", round, ret);
+
+		if (round > 0) {
+			wait_for_revents(peers.server_conn, ZSOCK_POLLIN, "the stream");
+			peers.server_stream = zsock_accept(peers.server_conn, NULL, NULL);
+			zassert_true(peers.server_stream >= 0,
+				     "Round %d: failed to accept the stream (%d)", round, -errno);
+		}
+
+		stream = find_stream(4 * round, true);
+		for (int i = 0; i < 100 && stream->highest_offset_received < sizeof(data); i++) {
+			k_msleep(10);
+		}
+
+		zassert_equal(stream->highest_offset_received, sizeof(data),
+			      "Round %d: %" PRIu64 " bytes reached the server", round,
+			      stream->highest_offset_received);
+
+		/* The window announced for the streams closed so far is ahead
+		 * of the client, which did not have to ask for it.
+		 */
+		zassert_true(ep->rx_fc.bytes_received <= ep->rx_fc.max_data_sent,
+			     "Round %d: %" PRIu64 " bytes received, window announced %" PRIu64,
+			     round, ep->rx_fc.bytes_received, ep->rx_fc.max_data_sent);
+
+		ret = zsock_close(peers.server_stream);
+		zassert_ok(ret, "Round %d: failed to close the server stream (%d)", round, -errno);
+		ret = zsock_close(peers.client_stream);
+		zassert_ok(ret, "Round %d: failed to close the client stream (%d)", round, -errno);
+	}
+
+	reset_test_disconnect(&peers);
 }
 
 ZTEST(net_socket_quic, test_571_reset_stream_carries_final_size)
@@ -14281,6 +14475,195 @@ ZTEST(net_socket_quic, test_571_reset_stream_carries_final_size)
 	zassert_ok(ret, "Failed to close the server stream (%d)", -errno);
 
 	reset_test_disconnect(&peers);
+}
+
+/* A STREAM frame with an offset, as stream_frame_for(), for an endpoint of a
+ * connection: the frame handler looks the connection up.
+ */
+static int stream_frame_at(struct quic_endpoint *ep, struct quic_context *ctx,
+			   uint8_t stream_id, uint8_t offset, const uint8_t *data, uint8_t len,
+			   bool fin)
+{
+	uint8_t payload[12];
+	bool ack_only = false;
+	int ret;
+
+	__ASSERT_NO_MSG(len <= sizeof(payload) - 4);
+
+	payload[0] = (uint8_t)(QUIC_FRAME_TYPE_STREAM_BASE | 0x04 | 0x02 | (fin ? 0x01 : 0x00));
+	payload[1] = stream_id;
+	payload[2] = offset;
+	payload[3] = len;
+
+	if (len > 0U) {
+		memcpy(&payload[4], data, len);
+	}
+
+	atomic_set(&ep->refcount, 2);
+	sys_slist_append(&ctx->endpoints, &ep->node);
+
+	ret = handle_crypto_level_packet(ep, QUIC_SECRET_LEVEL_APPLICATION,
+					 payload, 4 + len, 4 + len, &ack_only);
+
+	(void)sys_slist_find_and_remove(&ctx->endpoints, &ep->node);
+
+	return ret;
+}
+
+/* Whether a closed stream is followed for the data the peer still sends */
+static bool closed_stream_followed(struct quic_endpoint *ep, uint64_t stream_id)
+{
+	ARRAY_FOR_EACH_PTR(ep->rx_fc.closed, closed) {
+		if (closed->stream_id == stream_id) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+ZTEST(net_socket_quic, test_572_closed_stream_returns_credit)
+{
+	static struct quic_stream test_stream;
+	struct quic_endpoint *ep = reset_test_ep(&test_ep_a);
+	const uint8_t data[] = { 'a', 'b', 'c' };
+	struct quic_context *ctx;
+	int sock;
+	int ret;
+
+	ctx = open_test_listener(&sock, "127.0.0.1:54359");
+
+	/* As a client, with data of a stream of the server's in the buffer
+	 * and behind a gap. Closing the stream credits all of it back, and
+	 * the stream is followed for what the peer still sends on it. A
+	 * stream is marked as opened when it is created from a frame.
+	 */
+	ep->is_server = false;
+	ep->rx_fc.max_data = 1024;
+	ep->rx_sl.max_bidi = 3; /* Streams 1 to 9 of the server */
+	link_test_stream(&test_stream, ctx, ep, 1);
+	stream_seq_mark_opened(&ep->rx_sl.opened_bidi, 1 >> 2);
+	test_stream.rx_buf.size = sizeof(test_stream.rx_buf.data);
+	test_stream.local_max_data = 1024;
+	ret = quic_stream_receive_data(&test_stream, 0, data, sizeof(data), false);
+	zassert_ok(ret, "Cannot queue received data (%d)", ret);
+	ret = quic_stream_receive_data(&test_stream, 10, data, sizeof(data), false);
+	zassert_equal(ret, -EAGAIN, "Data behind a gap was not held back (%d)", ret);
+	zassert_equal(ep->rx_fc.bytes_received, 13,
+		      "Connection credit used %" PRIu64, ep->rx_fc.bytes_received);
+
+	test_stream.local_max_data = 16;
+	quic_rx_stream_closed(ep, &test_stream);
+	quic_rx_stream_follow(ep, &test_stream);
+	zassert_equal(ep->rx_fc.max_data, 1024 + 13,
+		      "Connection credit %" PRIu64 " after the close", ep->rx_fc.max_data);
+	zassert_true(closed_stream_followed(ep, 1), "The closed stream is not followed");
+	unlink_test_stream(&test_stream, ctx);
+
+	/* Data that arrives later is credited as the peer charged it, up to
+	 * the highest offset, within the limit the stream had, and a FIN
+	 * ends that.
+	 */
+	ret = stream_frame_at(ep, ctx, 1, 13, data, sizeof(data), false);
+	zassert_true(ret >= 0, "Payload handling failed (%d)", ret);
+	zassert_equal(ep->rx_fc.bytes_received, 16,
+		      "Connection credit used %" PRIu64, ep->rx_fc.bytes_received);
+	zassert_equal(ep->rx_fc.max_data, 1024 + 16,
+		      "Connection credit %" PRIu64 " after late data", ep->rx_fc.max_data);
+
+	ret = stream_frame_at(ep, ctx, 1, 0, data, sizeof(data), false);
+	zassert_true(ret >= 0, "Payload handling failed (%d)", ret);
+	zassert_equal(ep->rx_fc.max_data, 1024 + 16,
+		      "Connection credit %" PRIu64 " after a repeat", ep->rx_fc.max_data);
+
+	ret = stream_frame_at(ep, ctx, 1, 16, data, sizeof(data), false);
+	zassert_equal(ret, -EPROTO,
+		      "Data beyond the stream limit must close the connection (%d)", ret);
+	zassert_equal(ep->rx_fc.max_data, 1024 + 16,
+		      "Connection credit %" PRIu64 " after data beyond the limit",
+		      ep->rx_fc.max_data);
+
+	ret = stream_frame_at(ep, ctx, 1, 16, NULL, 0, true);
+	zassert_true(ret >= 0, "Payload handling failed (%d)", ret);
+	zassert_false(closed_stream_followed(ep, 1), "The ended stream is still followed");
+
+	ret = stream_frame_at(ep, ctx, 1, 16, data, sizeof(data), false);
+	zassert_true(ret >= 0, "Payload handling failed (%d)", ret);
+	zassert_equal(ep->rx_fc.max_data, 1024 + 16,
+		      "Connection credit %" PRIu64 " after data for an ended stream",
+		      ep->rx_fc.max_data);
+
+	/* A RESET_STREAM credits the rest up to its final size, which cannot
+	 * be below the data received nor beyond the limit the stream had.
+	 */
+	ep->rx_fc.max_data = 1024;
+	ep->rx_fc.bytes_received = 0;
+	link_test_stream(&test_stream, ctx, ep, 5);
+	stream_seq_mark_opened(&ep->rx_sl.opened_bidi, 5 >> 2);
+	test_stream.rx_buf.size = sizeof(test_stream.rx_buf.data);
+	test_stream.local_max_data = 1024;
+	ret = quic_stream_receive_data(&test_stream, 0, data, sizeof(data), false);
+	zassert_ok(ret, "Cannot queue received data (%d)", ret);
+	test_stream.local_max_data = 20;
+	quic_rx_stream_closed(ep, &test_stream);
+	quic_rx_stream_follow(ep, &test_stream);
+	unlink_test_stream(&test_stream, ctx);
+
+	ret = reset_stream_for(ep, 5, 0x3f, 1);
+	zassert_equal(ret, -EPROTO,
+		      "RESET_STREAM below the received data must close the connection (%d)",
+		      ret);
+
+	ret = reset_stream_for(ep, 5, 0x3f, 21);
+	zassert_equal(ret, -EPROTO,
+		      "RESET_STREAM beyond the stream limit must close the connection (%d)",
+		      ret);
+	zassert_true(closed_stream_followed(ep, 5), "A bad RESET_STREAM ended the stream");
+
+	ret = reset_stream_for(ep, 5, 0x3f, 20);
+	zassert_true(ret >= 0, "Payload handling failed (%d)", ret);
+	zassert_equal(ep->rx_fc.bytes_received, 20,
+		      "Connection credit used %" PRIu64, ep->rx_fc.bytes_received);
+	zassert_equal(ep->rx_fc.max_data, 1024 + 20,
+		      "Connection credit %" PRIu64 " after a late reset", ep->rx_fc.max_data);
+	zassert_false(closed_stream_followed(ep, 5), "The reset stream is still followed");
+
+	/* Data discarded once the read half is shut down is credited back
+	 * as well, and a reset after that credits what was not already.
+	 */
+	ep->rx_fc.max_data = 1024;
+	ep->rx_fc.bytes_received = 0;
+	link_test_stream(&test_stream, ctx, ep, 9);
+	stream_seq_mark_opened(&ep->rx_sl.opened_bidi, 9 >> 2);
+	test_stream.rx_buf.size = sizeof(test_stream.rx_buf.data);
+	test_stream.local_max_data = 1024;
+	ret = quic_stream_receive_data(&test_stream, 0, data, sizeof(data), false);
+	zassert_ok(ret, "Cannot queue received data (%d)", ret);
+	test_stream.read_closed = true;
+	ret = quic_stream_receive_data(&test_stream, sizeof(data), data, sizeof(data), false);
+	zassert_ok(ret, "Discarding data failed (%d)", ret);
+	zassert_equal(ep->rx_fc.bytes_received, 6,
+		      "Connection credit used %" PRIu64, ep->rx_fc.bytes_received);
+	zassert_equal(ep->rx_fc.max_data, 1024 + 3,
+		      "Connection credit %" PRIu64 " after discarded data", ep->rx_fc.max_data);
+
+	atomic_set(&test_stream.refcount, 1);
+	ret = reset_stream_for(ep, 9, 0x3f, 10);
+	zassert_true(ret >= 0, "Payload handling failed (%d)", ret);
+	zassert_equal(ep->rx_fc.bytes_received, 10,
+		      "Connection credit used %" PRIu64, ep->rx_fc.bytes_received);
+	zassert_equal(ep->rx_fc.max_data, 1024 + 7,
+		      "Connection credit %" PRIu64 " after the reset", ep->rx_fc.max_data);
+
+	quic_rx_stream_closed(ep, &test_stream);
+	quic_rx_stream_follow(ep, &test_stream);
+	zassert_equal(ep->rx_fc.max_data, 1024 + 10,
+		      "Connection credit %" PRIu64 " after the close", ep->rx_fc.max_data);
+	zassert_false(closed_stream_followed(ep, 9), "A stream of known final size is followed");
+	unlink_test_stream(&test_stream, ctx);
+
+	ret = quic_connection_close(sock);
+	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
 }
 
 ZTEST_SUITE(net_socket_quic, NULL, setup, before, after, NULL);
