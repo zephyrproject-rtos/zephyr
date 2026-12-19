@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: 2026 Muhammad Waleed Badar
+# SPDX-License-Identifier: Apache-2.0
+
+config DISPLAY_MSPI_QUAD
+	bool
+	select MSPI
+	help
+	  MSPI transfers for display controllers that take MIPI DCS commands
+	  in the QSPI write framing. Selected by the controller drivers.
+
+config DISPLAY_MSPI_QUAD_TIMEOUT_MS
+	int "QSPI display transfer timeout in milliseconds"
+	depends on DISPLAY_MSPI_QUAD
+	default 100
+	help
+	  Timeout of one MSPI transfer to the display. A controller without
+	  packet-data-limit gets a whole write, up to a full frame, in one
+	  transfer: raise the timeout when the bus clock is slow. Some
+	  controllers reject a timeout above MSPI_COMPLETION_TIMEOUT_TOLERANCE.
