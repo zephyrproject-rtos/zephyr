@@ -5,13 +5,15 @@
  */
 
 /*
- * Context switch macros shared by the SVC of arch_switch() and PendSV.
+ * Context switch macros for PendSV and the SVC of arch_switch().
  *
- * Every context switch happens in one of these two handlers, so a
- * suspended thread is always the exception frame the hardware pushed
- * on its stack, with r4-r11 stored right below it, and s16-s31 below
- * those when the thread has an FP context.  The switch handle points
- * to the lowest of these.
+ * A suspended thread is an exception frame with r4-r11 stored right
+ * below it, and s16-s31 below those when the thread has an FP context.
+ * PendSV saves a thread from the frame the hardware pushed on its stack.
+ * arch_switch() saves a thread in thread mode, in the same format.  The
+ * switch handle points to the lowest of these, with bit 0 set when the
+ * thread needs an exception return to resume: a thread saved by PendSV,
+ * or a new thread.
  */
 
 /* Complement of the EXC_RETURN value for thread mode, PSP, basic frame:
@@ -56,6 +58,8 @@
  * Ends with the exception return.
  */
 .macro switch_in lr_ok
+    and r2, r0, #1 /* clear: saved by arch_switch() */
+    bic r0, r0, #1
 #if defined(CONFIG_ARM_STORE_EXC_RETURN)
     ldr r1, =_kernel
     ldr r1, [r1, #_kernel_offset_to_current]
@@ -91,12 +95,17 @@
 #if defined(ARM_M_SWITCH_HOOK)
     cmp r3, #1
     beq 3f
-    push {r1, lr}
+    push {r2, lr}
     bl arm_m_switch_hook
-    pop {r1, lr}
+    pop {r2, lr}
 3:
 #endif
+    /* arch_switch() returns with interrupts locked: keep the BASEPRI
+     * PendSV set for a thread saved there
+     */
+    cbz r2, 4f
     movs r1, #0
     msr BASEPRI, r1
+4:
     bx lr
 .endm

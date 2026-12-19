@@ -164,6 +164,7 @@ SECTION_FUNC(TEXT, z_arm_pendsv)
     mov r3, #0
 #endif
     switch_out r0
+    orr r0, r0, #1 /* resumed by exception return */
 #if defined(ARM_M_SWITCH_HOOK)
     mov r4, r0 /* r4-r11 are saved */
     push {r3, lr}

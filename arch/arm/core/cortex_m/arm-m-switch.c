@@ -59,10 +59,10 @@ void *arm_m_new_stack(char *base, uint32_t sz, void *entry, void *arg0, void *ar
 	f->hw.pc = (uint32_t)entry & ~1U;
 	f->hw.apsr = 0x01000000;
 
-	/* On Baseline, bit 0 tells arch_switch() to resume the frame by
-	 * exception return, which loads r0-r3
+	/* Bit 0 tells arch_switch() to resume the frame by exception
+	 * return, which loads r0-r3
 	 */
-	return IS_ENABLED(CONFIG_ARMV6_M_ARMV8_M_BASELINE) ? (void *)((uintptr_t)f | 1) : f;
+	return (void *)((uintptr_t)f | 1);
 }
 
 #if defined(CONFIG_USERSPACE) || defined(CONFIG_MPU_STACK_GUARD) ||                               \

@@ -99,7 +99,11 @@ SECTION_FUNC(TEXT, z_arm_svc)
 #endif
 .L_not_switch:
 #elif defined(CONFIG_USE_SWITCH)
-    /* arch_switch() is SVC _SVC_CALL_CONTEXT_SWITCH from thread mode */
+    /* arch_switch() resuming a frame saved by PendSV, or a new thread:
+     * SVC _SVC_CALL_CONTEXT_SWITCH from thread mode, with the stacked r0
+     * holding the switch handle.  arch_switch() already saved the
+     * outgoing thread, so the frame of this SVC is dropped.
+     */
     tst lr, #_EXC_RETURN_SPSEL_Msk
     beq .L_not_switch
     mrs r12, PSP
@@ -113,20 +117,13 @@ SECTION_FUNC(TEXT, z_arm_svc)
     tst r3, #1
     bne .L_not_switch
 #endif
-    /* Arguments from the stacked r0/r1, as r0-r3 may hold another
-     * handler's values if the SVC was tail-chained: r0 = switch handle
-     * of the incoming thread, which is already _current,
-     * r1 = &switch_handle of the outgoing thread.
+    /* r0 from the stack, as it may hold another handler's value if the
+     * SVC was tail-chained
      */
-    ldrd r0, r1, [r12]
+    ldr r0, [r12]
 #if defined(ARM_M_SWITCH_HOOK)
-    mov r3, #0
+    movs r3, #0
 #endif
-#if defined(CONFIG_ARM_STORE_EXC_RETURN)
-    sub r2, r1, #___thread_t_switch_handle_OFFSET
-#endif
-    switch_out r12
-    str r12, [r1]
     switch_in 1
 .L_not_switch:
 #endif

@@ -26,11 +26,17 @@ static struct k_thread *pendsv_next;
 
 static bool my_fn_ran;
 
+/* Any interrupt exit pends PendSV too, as ready_q.cache isn't _current:
+ * only switch when switch_to() asked for it.
+ */
 void *z_get_next_switch_handle(void *interrupted)
 {
+	struct k_thread *next = (pendsv_next != NULL) ? pendsv_next : _current;
+
+	pendsv_next = NULL;
 	_current->switch_handle = interrupted;
-	_current_cpu->current = pendsv_next;
-	return pendsv_next->switch_handle;
+	_current_cpu->current = next;
+	return next->switch_handle;
 }
 
 void z_arm_pendsv(void);
@@ -44,9 +50,14 @@ static void switch_to(struct k_thread *next, bool use_pendsv)
 		__ISB();
 	} else {
 		struct k_thread *prev = _current;
+		/* Like the kernel: arch_switch() is called and returns with
+		 * interrupts locked
+		 */
+		unsigned int key = arch_irq_lock();
 
 		_current_cpu->current = next;
 		arm_m_switch(next->switch_handle, &prev->switch_handle);
+		arch_irq_unlock(key);
 	}
 }
 
