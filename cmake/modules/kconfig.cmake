@@ -463,6 +463,120 @@ if(DEFINED FORCED_CONF_FILE)
   list(APPEND input_configs_flags --forced-input-configs)
 endif()
 
+# Strict Kconfig checking, enabled with KCONFIG_STRICT: an assignment that
+# Kconfig ends up discarding is an error rather than a warning, but only for the
+# configuration of the project the user builds. That is:
+#
+# - Every fragment anywhere below the project directory, the directory given to
+#   'west build' (APP_DIR in a sysbuild build), including its boards/ and socs/
+#   subdirectories, sysbuild/<image>/ directories, and images or snippets that
+#   live inside the project. The build directory is excluded, even when it is
+#   placed inside the project, as it only holds generated fragments.
+#
+# - For the main image and the sysbuild configuration only, the fragments the
+#   user selected with CONF_FILE, EXTRA_CONF_FILE, OVERLAY_CONFIG and
+#   APPLICATION_CONFIG_DIR, wherever they are located. Fragments that snippets
+#   add to EXTRA_CONF_FILE are not included.
+#
+# - Symbols given on the CMake command line as -D<namespace>_<symbol>=<value>,
+#   including <image>_CONFIG_<symbol> in a sysbuild build.
+#
+# - The fragments listed in KCONFIG_STRICT_FILES. Twister uses it for the
+#   testsuite 'extra_configs', which it writes to its build directory.
+#
+# The symbols listed in KCONFIG_STRICT_EXCLUDE_SYMBOLS (without the CONFIG_
+# prefix) keep warning only, wherever they are assigned. Twister uses it for
+# the options it adds to the command line of every build, which not every
+# build can honor.
+#
+# Everything else keeps warning only: board and SoC defconfigs, shields and
+# snippets from outside the project, fragments coming from Zephyr or modules,
+# and the configuration of images taken from outside the project, such as
+# MCUboot without a sysbuild/mcuboot/ directory in the project. Those are shared
+# between projects and build targets, where the same assignment can be both
+# meaningful for one target and discarded for another.
+#
+# Script mode (package_helper.cmake) is exempt as well. It is used to resolve
+# the configuration without building it, most notably by twister to evaluate a
+# testsuite 'filter:' expression on every platform. A test that is about to be
+# filtered out is expected to have assignments that do not take effect there,
+# and the platforms that survive the filter still get the strict checks from
+# the real build that follows.
+zephyr_get(KCONFIG_STRICT SYSBUILD GLOBAL)
+
+set(kconfig_strict_args)
+if(KCONFIG_STRICT AND "--handwritten-input-configs" IN_LIST input_configs_flags
+   AND NOT DEFINED CMAKE_SCRIPT_MODE_FILE)
+  list(APPEND kconfig_strict_args --strict-flip-checks)
+
+  if(KCONFIG_NAMESPACE STREQUAL "SB_CONFIG")
+    # Sysbuild's own configuration (sysbuild.conf)
+    set(kconfig_strict_project_dir ${APP_DIR})
+    set(kconfig_strict_build_dir ${CMAKE_BINARY_DIR})
+    set(kconfig_strict_main_image TRUE)
+  elseif(SYSBUILD)
+    get_property(kconfig_strict_project_dir TARGET sysbuild_cache PROPERTY APP_DIR)
+    get_property(kconfig_strict_build_dir TARGET sysbuild_cache
+                 PROPERTY sysbuild_toplevel_BINARY_DIR
+    )
+    get_property(kconfig_strict_main_image TARGET sysbuild_cache PROPERTY SYSBUILD_MAIN_APP)
+  else()
+    set(kconfig_strict_project_dir ${APPLICATION_SOURCE_DIR})
+    set(kconfig_strict_build_dir ${APPLICATION_BINARY_DIR})
+    set(kconfig_strict_main_image TRUE)
+  endif()
+
+  list(APPEND kconfig_strict_args --strict-scope-dir ${kconfig_strict_project_dir})
+  foreach(dir ${kconfig_strict_build_dir} ${APPLICATION_BINARY_DIR})
+    list(APPEND kconfig_strict_args --strict-exclude-dir ${dir})
+  endforeach()
+
+  if(EXTRA_KCONFIG_OPTIONS_FILE)
+    list(APPEND kconfig_strict_args --strict-cmdline-file ${EXTRA_KCONFIG_OPTIONS_FILE})
+  endif()
+
+  set(kconfig_strict_files)
+  zephyr_get(KCONFIG_STRICT_FILES SYSBUILD GLOBAL)
+  list(APPEND kconfig_strict_files ${KCONFIG_STRICT_FILES})
+
+  if(kconfig_strict_main_image)
+    list(APPEND kconfig_strict_args --strict-scope-dir ${APPLICATION_CONFIG_DIR})
+
+    set(kconfig_strict_snippet_files)
+    zephyr_scope_exists(scope_defined snippets)
+    if(scope_defined)
+      zephyr_get_scoped(kconfig_strict_snippet_files snippets EXTRA_CONF_FILE)
+      zephyr_get_scoped(kconfig_strict_snippet_sb_files snippets SB_EXTRA_CONF_FILE)
+      list(APPEND kconfig_strict_snippet_files ${kconfig_strict_snippet_sb_files})
+    endif()
+
+    # Re-split, as escaped separators can remain inside the list elements.
+    set(kconfig_strict_conf_files ${CONF_FILE_AS_LIST} ${EXTRA_CONF_FILE_AS_LIST})
+    foreach(f ${kconfig_strict_conf_files})
+      if(f IN_LIST kconfig_strict_snippet_files)
+        continue()
+      endif()
+      cmake_path(ABSOLUTE_PATH f BASE_DIRECTORY ${APPLICATION_CONFIG_DIR} NORMALIZE)
+      set(in_build_dir FALSE)
+      if(kconfig_strict_build_dir)
+        cmake_path(IS_PREFIX kconfig_strict_build_dir ${f} NORMALIZE in_build_dir)
+      endif()
+      if(NOT in_build_dir)
+        list(APPEND kconfig_strict_files ${f})
+      endif()
+    endforeach()
+  endif()
+
+  foreach(f ${kconfig_strict_files})
+    list(APPEND kconfig_strict_args --strict-scope-file ${f})
+  endforeach()
+
+  zephyr_get(KCONFIG_STRICT_EXCLUDE_SYMBOLS SYSBUILD GLOBAL)
+  foreach(sym ${KCONFIG_STRICT_EXCLUDE_SYMBOLS})
+    list(APPEND kconfig_strict_args --strict-exclude-symbol ${sym})
+  endforeach()
+endif()
+
 cmake_path(GET AUTOCONF_H PARENT_PATH autoconf_h_path)
 if(NOT EXISTS ${autoconf_h_path})
   file(MAKE_DIRECTORY ${autoconf_h_path})
@@ -482,6 +596,7 @@ execute_process(
   ${kconfig_py_flags}
   --zephyr-base=${ZEPHYR_BASE}
   ${input_configs_flags}
+  ${kconfig_strict_args}
   ${KCONFIG_ROOT}
   ${DOTCONFIG}
   ${AUTOCONF_H}

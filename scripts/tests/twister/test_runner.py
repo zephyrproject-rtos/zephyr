@@ -91,7 +91,7 @@ def runners(project_builder: ProjectBuilder) -> dict:
 
 @mock.patch("os.path.exists")
 def test_projectbuilder_cmake_assemble_args_single(m):
-    # Causes the additional_overlay_path to be appended
+    # Causes the twister overlay paths to be appended
     m.return_value = True
 
     class MockHandler:
@@ -118,8 +118,10 @@ def test_projectbuilder_cmake_assemble_args_single(m):
         "-DCONF_FILE=a.conf;b.conf;c.conf",
         "-DEXTRA_CONF_FILE=d.conf;e.conf;f.conf",
         "-DDTC_OVERLAY_FILE=x.overlay;y.overlay;z.overlay",
+        "-DKCONFIG_STRICT_FILES=/builddir/twister/testsuite_extra.conf",
         "-DOVERLAY_CONFIG=extra_overlay.conf "
-        "/builddir/twister/testsuite_extra.conf",
+        "/builddir/twister/testsuite_extra.conf "
+        "/builddir/twister/twister_extra.conf",
     ])
 
 
@@ -384,6 +386,7 @@ TESTDATA_2_2 = [
       '-B' + os.path.join('build', 'dir'), '-DTC_RUNID=1', '-DTC_NAME=testcase',
       '-DSB_CONFIG_COMPILER_WARNINGS_AS_ERRORS=y',
       '-DSB_CONFIG_DEPRECATED_KCONFIGS_AS_ERRORS=y',
+      '-DKCONFIG_STRICT_EXCLUDE_SYMBOLS=COMPILER_WARNINGS_AS_ERRORS;DEPRECATED_KCONFIGS_AS_ERRORS',
       '-DEXTRA_GEN_EDT_ARGS=--edtlib-Werror', '-Gdummy_generator',
       f'-DPython3_EXECUTABLE={pathlib.Path(sys.executable).as_posix()}',
       '-DZEPHYR_TOOLCHAIN_VARIANT=zephyr',
@@ -401,6 +404,7 @@ TESTDATA_2_2 = [
       '-B' + os.path.join('build', 'dir'), '-DTC_RUNID=1', '-DTC_NAME=testcase',
       '-DSB_CONFIG_COMPILER_WARNINGS_AS_ERRORS=n',
       '-DSB_CONFIG_DEPRECATED_KCONFIGS_AS_ERRORS=n',
+      '-DKCONFIG_STRICT_EXCLUDE_SYMBOLS=COMPILER_WARNINGS_AS_ERRORS;DEPRECATED_KCONFIGS_AS_ERRORS',
       '-DEXTRA_GEN_EDT_ARGS=', '-Gdummy_generator',
       f'-DPython3_EXECUTABLE={pathlib.Path(sys.executable).as_posix()}',
       '-DZEPHYR_TOOLCHAIN_VARIANT=zephyr',
@@ -517,6 +521,36 @@ def test_cmake_run_cmake(
 
     for tc in cmake.instance.testcases:
         assert tc.status == cmake.instance.status
+
+
+def test_cmake_run_cmake_strict_exclude_symbols_merged():
+    process_mock = mock.Mock(returncode=0, communicate=mock.Mock(return_value=(b'', None)))
+    testsuite_mock = mock.Mock()
+    platform_mock = mock.Mock()
+    platform_mock.name = '<platform name>'
+    jobserver_mock = mock.Mock(popen=mock.Mock(return_value=process_mock))
+    instance_mock = mock.Mock(sysbuild=False, toolchain=None, sidecar=None, run=False,
+                              build_time=0)
+    instance_mock.testsuite.required_snippets = []
+
+    cmake = CMake(testsuite_mock, platform_mock, 'src', 'build', jobserver_mock)
+    cmake.instance = instance_mock
+    cmake.options = mock.Mock(disable_warnings_as_errors=False, overflow_as_errors=False)
+    cmake.env = mock.Mock(generator='dummy_generator')
+
+    with mock.patch('sys.platform', 'linux'), \
+         mock.patch('shutil.which', return_value='cmake'), \
+         mock.patch('twisterlib.runner.canonical_zephyr_base', 'zephyr_base'), \
+         mock.patch('builtins.open', mock.mock_open()):
+        cmake.run_cmake(args=['arg1', '-DKCONFIG_STRICT_EXCLUDE_SYMBOLS="FOO;BAR"',
+                              '-DKCONFIG_STRICT_EXCLUDE_SYMBOLS=COMPILER_WARNINGS_AS_ERRORS'])
+
+    cmd = jobserver_mock.popen.call_args.args[0]
+    assert [a for a in cmd if a.startswith('-DKCONFIG_STRICT_EXCLUDE_SYMBOLS=')] == [
+        '-DKCONFIG_STRICT_EXCLUDE_SYMBOLS='
+        'COMPILER_WARNINGS_AS_ERRORS;DEPRECATED_KCONFIGS_AS_ERRORS;FOO;BAR'
+    ]
+    assert 'arg1' in cmd
 
 
 TESTDATA_3 = [
@@ -2372,8 +2406,11 @@ def test_projectbuilder_cmake_assemble_args():
         '-DCONF_FILE=file1.conf;file2.conf',
         '-DEXTRA_CONF_FILE=extrafile1.conf;extrafile2.conf',
         '-DDTC_OVERLAY_FILE=overlay1.dtc;overlay2.dtc',
+        f'-DKCONFIG_STRICT_FILES='
+        f'{os.path.join("build", "dir", "twister", "testsuite_extra.conf")}',
         f'-DOVERLAY_CONFIG=extra_overlay_conf ' \
-        f'{os.path.join("build", "dir", "twister", "testsuite_extra.conf")}'
+        f'{os.path.join("build", "dir", "twister", "testsuite_extra.conf")} ' \
+        f'{os.path.join("build", "dir", "twister", "twister_extra.conf")}'
     ]
 
     assert results == expected_results
@@ -3432,12 +3469,16 @@ TESTDATA_20 = [
     ('dt_dummy(x, y)', ['dts']),
     ('not CONFIG_FOO', ['kconfig']),
     ('dt_dummy and CONFIG_FOO', ['dts', 'kconfig']),
+    ('(CONFIG_FOO > 1) and CONFIG_FOO_SETTING_1 == 0x10', ['kconfig']),
+    ('CONFIG_FOO == "bar"', ['kconfig']),
+    ('ARCH == "arm"', ['full']),
 ]
 
 @pytest.mark.parametrize(
     'filter, expected_result',
     TESTDATA_20,
-    ids=['none', 'full', 'dts', 'kconfig', 'dts+kconfig']
+    ids=['none', 'full', 'dts', 'kconfig', 'dts+kconfig', 'kconfig cmp', 'kconfig str',
+         'full cmp']
 )
 def test_twisterrunner_get_cmake_filter_stages(filter, expected_result):
     result = TwisterRunner.get_cmake_filter_stages(filter, ['not', 'and'])

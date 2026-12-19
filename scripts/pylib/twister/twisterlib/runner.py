@@ -403,6 +403,25 @@ class CMake:
 
         warning_command = 'CONFIG_COMPILER_WARNINGS_AS_ERRORS'
         kconfig_deprecation_command = 'CONFIG_DEPRECATED_KCONFIGS_AS_ERRORS'
+        # Given to every build, so they are exempt from the strict Kconfig
+        # checks: DEPRECATED_KCONFIGS_AS_ERRORS cannot take effect in a
+        # testsuite that turns WARN_DEPRECATED off.
+        strict_exclude_symbols = [
+            c.removeprefix('CONFIG_') for c in (warning_command, kconfig_deprecation_command)
+        ]
+        # A KCONFIG_STRICT_EXCLUDE_SYMBOLS given with --extra-args or in the
+        # testsuite extra_args extends this list instead of replacing it.
+        exclude_arg = '-DKCONFIG_STRICT_EXCLUDE_SYMBOLS='
+        other_args = []
+        for arg in args:
+            if arg.startswith(exclude_arg):
+                strict_exclude_symbols.extend(
+                    s for s in arg.removeprefix(exclude_arg).strip('"').split(';') if s
+                )
+            else:
+                other_args.append(arg)
+        args = other_args
+        strict_exclude_symbols = ';'.join(dict.fromkeys(strict_exclude_symbols))
         if self.instance.sysbuild:
             warning_command = 'SB_' + warning_command
             kconfig_deprecation_command = 'SB_' + kconfig_deprecation_command
@@ -414,6 +433,7 @@ class CMake:
             f'-DTC_NAME={self.instance.testsuite.name}',
             f'-D{warning_command}={warnings_as_errors}',
             f'-D{kconfig_deprecation_command}={warnings_as_errors}',
+            f'-DKCONFIG_STRICT_EXCLUDE_SYMBOLS={strict_exclude_symbols}',
             f'-DEXTRA_GEN_EDT_ARGS={gen_edt_args}',
             f'-G{self.env.generator}',
             f'-DPython3_EXECUTABLE={pathlib.Path(sys.executable).as_posix()}'
@@ -1162,7 +1182,8 @@ class ProjectBuilder(FilterBuilder):
         allow += self.options.keep_artifacts
 
         if self.options.runtime_artifact_cleanup == 'all':
-            allow += [os.path.join('twister', 'testsuite_extra.conf')]
+            allow += [os.path.join('twister', 'testsuite_extra.conf'),
+                      os.path.join('twister', 'twister_extra.conf')]
 
         allow = [os.path.join(self.instance.build_dir, file) for file in allow]
 
@@ -1536,11 +1557,18 @@ class ProjectBuilder(FilterBuilder):
         # merge overlay files into one variable
         overlays = extra_overlay_confs.copy()
 
-        additional_overlay_path = os.path.join(
+        testsuite_overlay_path = os.path.join(
             build_dir, "twister", "testsuite_extra.conf"
         )
-        if os.path.exists(additional_overlay_path):
-            overlays.append(additional_overlay_path)
+        if os.path.exists(testsuite_overlay_path):
+            overlays.append(testsuite_overlay_path)
+            args.append(f"KCONFIG_STRICT_FILES=\"{testsuite_overlay_path}\"")
+
+        twister_overlay_path = os.path.join(
+            build_dir, "twister", "twister_extra.conf"
+        )
+        if os.path.exists(twister_overlay_path):
+            overlays.append(twister_overlay_path)
 
         if overlays:
             args.append(f"OVERLAY_CONFIG=\"{' '.join(overlays)}\"")
@@ -2299,6 +2327,10 @@ class TwisterRunner:
         # Split by whitespaces
         filt = filt.split()
         for expression in filt:
+            if expression in ("==", "!=", "<", ">", "<=", ">=", ":"):
+                continue
+            if re.fullmatch(r'(0x[0-9a-fA-F]+|-?\d+|"[^"]*"|\'[^\']*\')', expression):
+                continue
             if expression.startswith("dt_"):
                 dts_required = True
             elif expression.startswith("CONFIG"):
