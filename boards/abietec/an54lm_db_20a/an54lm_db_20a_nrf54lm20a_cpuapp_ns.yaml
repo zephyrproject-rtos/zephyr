@@ -1,0 +1,23 @@
+identifier: an54lm_db_20a/nrf54lm20a/cpuapp/ns
+name: abietec nRF54lm20-DK-nRF54lm20a-Application-Non-Secure
+type: mcu
+arch: arm
+toolchain:
+  - gnuarmemb
+  - zephyr
+ram: 252
+flash: 1452
+supported:
+  - adc
+  - counter
+  - dmic
+  - gpio
+  - i2c
+  - i2s
+  - pwm
+  - spi
+  - usbd
+  - usbh
+  - watchdog
+vendor: abietec
+sysbuild: true

@@ -1,0 +1,16 @@
+# Copyright (c) 2025 Nordic Semiconductor ASA
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_AN54LM_DB_20A_NRF54LM20A_CPUAPP
+
+config HW_STACK_PROTECTION
+	default ARCH_HAS_STACK_PROTECTION
+
+endif
+
+if BOARD_AN54LM_DB_20A_NRF54LM20A_CPUAPP_NS
+
+config BUILD_WITH_TFM
+	default y
+
+endif
