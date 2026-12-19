@@ -1483,9 +1483,9 @@ __net_socket struct quic_context {
 	bool accept_closed;
 
 	/** The application closed the socket, so the streams it closes are
-	 * released at once instead of waiting for the ACKs of their data.
-	 * Written under streams_lock, where a closed stream is kept, so not a
-	 * bit field.
+	 * released at once instead of waiting for the ACKs of their data,
+	 * and the peer is told nothing about them. Written under
+	 * streams_lock, where a closed stream is kept, so not a bit field.
 	 */
 	bool app_closed;
 
@@ -1868,6 +1868,9 @@ extern uint64_t quic_test_reset_error_code;
 
 /* Error code of the last CONNECTION_CLOSE sent for a CRYPTO frame */
 extern uint64_t quic_test_crypto_close_code;
+
+/* ID of the last stream that a FIN was sent for */
+extern uint64_t quic_test_fin_stream_id;
 void quic_token_cache_store(const struct net_sockaddr *remote_addr,
 			    const uint8_t *token, size_t token_len);
 size_t quic_token_cache_take(const struct net_sockaddr *remote_addr,

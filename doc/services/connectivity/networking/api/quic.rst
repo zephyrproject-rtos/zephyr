@@ -214,6 +214,12 @@ closed with :c:func:`quic_connection_close` or ``zsock_close`` does not wait for
 the data of its streams, whether they were closed before the connection or
 after.
 
+A stream socket closed after the connection socket tells the peer nothing, not
+a FIN either: the connection ends with its last stream, and the
+CONNECTION_CLOSE ends its streams. A stream that a protocol expects to stay
+open for the life of the connection, such as the control stream of HTTP/3, is
+therefore closed only after the connection socket (:rfc:`9114` Section 6.2.1).
+
 :c:func:`quic_connection_close` ends the connection with a CONNECTION_CLOSE
 frame carrying the transport error NO_ERROR (:rfc:`9000` Section 10.2). An
 application protocol that has to report an error of its own sets
