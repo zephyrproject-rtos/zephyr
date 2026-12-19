@@ -8,7 +8,7 @@ Nordic nRF54LM20B chip. This SoC integrates an ultra-low power multiprotocol 2.4
 an MCU with a 128 MHz Arm(R) Cortex(R)-M33 processor. It offers 2 MB RRAM and 512 KB RAM.
 
 The board features a built-in PMIC (Nordic NPM1300) with battery charging support, an RGB LED,
-an LSM6DS3TR-C 6-axis IMU, a USB 2.0 high-speed interface, NFCT, and an external SPI flash
+an LSM6DSV16X 6-axis IMU, a USB 2.0 high-speed interface, NFCT, and an external SPI flash
 (PY25Q128HA, 128 Mbit).
 The XIAO form factor provides 28 pins (D0-D27) with support for GPIO, I2C, SPI, UART, ADC,
 PWM, and more.
@@ -31,7 +31,7 @@ Hardware
   PDM/DMIC, and PWM
 - Built-in PMIC (Nordic NPM1300) with battery charging
 - RGB LED (red, blue, green)
-- LSM6DS3TR-C 6-axis IMU (accelerometer + gyroscope)
+- LSM6DSV16X 6-axis IMU (accelerometer + gyroscope)
 - USB 2.0 high-speed interface
 - NFCT (Near Field Communication)
 - External SPI flash (PY25Q128HA, 128 Mbit)

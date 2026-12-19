@@ -17,7 +17,7 @@
 	};
 
 	aliases {
-		imu0 = &lsm6ds3tr_c;
+		imu0 = &lsm6dsv16x;
 	};
 };
 
@@ -196,10 +196,13 @@ zephyr_uhc0: &usbhs {
 &i2c30 {
 	status = "okay";
 
-	lsm6ds3tr_c: lsm6ds3tr-c@6a {
-		compatible = "st,lsm6dsl";
+	/* IMU BOM change: LSM6DS3TR-C -> LSM6DSV16X. Same I2C address (0x6A)
+	 * and INT1 wiring (P0.06); WHO_AM_I 0x6A -> 0x70.
+	 */
+	lsm6dsv16x: lsm6dsv16x@6a {
+		compatible = "st,lsm6dsv16x";
 		reg = <0x6a>;
-		irq-gpios = <&gpio0 6 GPIO_ACTIVE_HIGH>;
+		int1-gpios = <&gpio0 6 GPIO_ACTIVE_HIGH>;
 		status = "okay";
 	};
 };
