@@ -499,6 +499,12 @@ void sys_trace_thread_info(struct k_thread *thread);
 #define sys_port_trace_k_msgq_put_front_exit(msgq, timeout, ret)                                   \
 	SEGGER_SYSVIEW_RecordEndCall(TID_MSGQ_PUT_FRONT)
 
+#define sys_port_trace_k_msgq_put_overwrite_enter(msgq)                                            \
+	SEGGER_SYSVIEW_RecordU32(TID_MSGQ_PUT_OVERWRITE, (uint32_t)(uintptr_t)msgq)
+
+#define sys_port_trace_k_msgq_put_overwrite_exit(msgq, ret)                                        \
+	SEGGER_SYSVIEW_RecordEndCall(TID_MSGQ_PUT_OVERWRITE)
+
 #define sys_port_trace_k_msgq_get_enter(msgq, timeout)                                             \
 	SEGGER_SYSVIEW_RecordU32x2(TID_MSGQ_GET, (uint32_t)(uintptr_t)msgq, (uint32_t)timeout.ticks)
 

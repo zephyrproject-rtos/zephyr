@@ -151,8 +151,14 @@ int k_msgq_cleanup(struct k_msgq *msgq)
 	return z_msgq_cleanup(msgq, false);
 }
 
+enum msgq_put_mode {
+	MSGQ_PUT_BACK,
+	MSGQ_PUT_FRONT,
+	MSGQ_PUT_OVERWRITE,
+};
+
 static inline int put_msg_in_queue(struct k_msgq *msgq, const void *data,
-			k_timeout_t timeout, bool put_at_back)
+			k_timeout_t timeout, enum msgq_put_mode mode)
 {
 	__ASSERT(!arch_is_in_isr() || K_TIMEOUT_EQ(timeout, K_NO_WAIT), "");
 
@@ -163,10 +169,12 @@ static inline int put_msg_in_queue(struct k_msgq *msgq, const void *data,
 
 	key = k_spin_lock(&msgq->lock);
 
-	if (put_at_back) {
+	if (mode == MSGQ_PUT_BACK) {
 		SYS_PORT_TRACING_OBJ_FUNC_ENTER(k_msgq, put, msgq, timeout);
-	} else {
+	} else if (mode == MSGQ_PUT_FRONT) {
 		SYS_PORT_TRACING_OBJ_FUNC_ENTER(k_msgq, put_front, msgq, timeout);
+	} else {
+		SYS_PORT_TRACING_OBJ_FUNC_ENTER(k_msgq, put_overwrite, msgq);
 	}
 
 	if (msgq->used_msgs < msgq->max_msgs) {
@@ -201,7 +209,7 @@ static inline int put_msg_in_queue(struct k_msgq *msgq, const void *data,
 			 * copy leaves the queue fields alone, so copying last
 			 * saves it re-reading them afterwards.
 			 */
-			if (put_at_back) {
+			if (mode != MSGQ_PUT_FRONT) {
 				/*
 				 * to write a message to the back of the queue,
 				 * take the slot write_ptr points at and
@@ -234,11 +242,29 @@ static inline int put_msg_in_queue(struct k_msgq *msgq, const void *data,
 			resched = msgq_handle_poll_events(msgq);
 		}
 		result = 0;
+	} else if (mode == MSGQ_PUT_OVERWRITE) {
+		/*
+		 * write_ptr and read_ptr both point at the head of the queue:
+		 * replace that message and advance both. Waiting senders keep waiting,
+		 * as no space is freed.
+		 */
+		char *slot = msgq->write_ptr;
+		char *next = slot + msgq->msg_size;
+
+		__ASSERT_NO_MSG(msgq->write_ptr == msgq->read_ptr);
+
+		if (next == msgq->buffer_end) {
+			next = msgq->buffer_start;
+		}
+		msgq->write_ptr = next;
+		msgq->read_ptr = next;
+		(void)memcpy(slot, data, msgq->msg_size);
+		result = 1;
 	} else if (K_TIMEOUT_EQ(timeout, K_NO_WAIT)) {
 		/* don't wait for message space to become available */
 		result = -ENOMSG;
 	} else {
-		if (put_at_back) {
+		if (mode == MSGQ_PUT_BACK) {
 			SYS_PORT_TRACING_OBJ_FUNC_BLOCKING(k_msgq, put, msgq, timeout);
 		} else {
 			SYS_PORT_TRACING_OBJ_FUNC_BLOCKING(k_msgq, put_front, msgq, timeout);
@@ -249,7 +275,7 @@ static inline int put_msg_in_queue(struct k_msgq *msgq, const void *data,
 
 		result = z_pend_curr(&msgq->lock, key, &msgq->wait_q, timeout);
 
-		if (put_at_back) {
+		if (mode == MSGQ_PUT_BACK) {
 			SYS_PORT_TRACING_OBJ_FUNC_EXIT(k_msgq, put, msgq, timeout, result);
 		} else {
 			SYS_PORT_TRACING_OBJ_FUNC_EXIT(k_msgq, put_front, msgq, timeout, result);
@@ -258,10 +284,12 @@ static inline int put_msg_in_queue(struct k_msgq *msgq, const void *data,
 		return result;
 	}
 
-	if (put_at_back) {
+	if (mode == MSGQ_PUT_BACK) {
 		SYS_PORT_TRACING_OBJ_FUNC_EXIT(k_msgq, put, msgq, timeout, result);
-	} else {
+	} else if (mode == MSGQ_PUT_FRONT) {
 		SYS_PORT_TRACING_OBJ_FUNC_EXIT(k_msgq, put_front, msgq, timeout, result);
+	} else {
+		SYS_PORT_TRACING_OBJ_FUNC_EXIT(k_msgq, put_overwrite, msgq, result);
 	}
 
 	if (resched) {
@@ -276,12 +304,17 @@ static inline int put_msg_in_queue(struct k_msgq *msgq, const void *data,
 
 int z_impl_k_msgq_put(struct k_msgq *msgq, const void *data, k_timeout_t timeout)
 {
-	return put_msg_in_queue(msgq, data, timeout, true);
+	return put_msg_in_queue(msgq, data, timeout, MSGQ_PUT_BACK);
 }
 
 int z_impl_k_msgq_put_front(struct k_msgq *msgq, const void *data)
 {
-	return put_msg_in_queue(msgq, data, K_NO_WAIT, false);
+	return put_msg_in_queue(msgq, data, K_NO_WAIT, MSGQ_PUT_FRONT);
+}
+
+int z_impl_k_msgq_put_overwrite(struct k_msgq *msgq, const void *data)
+{
+	return put_msg_in_queue(msgq, data, K_NO_WAIT, MSGQ_PUT_OVERWRITE);
 }
 
 #ifdef CONFIG_USERSPACE
@@ -303,6 +336,15 @@ static inline int z_vrfy_k_msgq_put_front(struct k_msgq *msgq, const void *data)
 	return z_impl_k_msgq_put_front(msgq, data);
 }
 #include <zephyr/syscalls/k_msgq_put_front_mrsh.c>
+
+static inline int z_vrfy_k_msgq_put_overwrite(struct k_msgq *msgq, const void *data)
+{
+	K_OOPS(K_SYSCALL_OBJ(msgq, K_OBJ_MSGQ));
+	K_OOPS(K_SYSCALL_MEMORY_READ(data, msgq->msg_size));
+
+	return z_impl_k_msgq_put_overwrite(msgq, data);
+}
+#include <zephyr/syscalls/k_msgq_put_overwrite_mrsh.c>
 #endif /* CONFIG_USERSPACE */
 
 void z_impl_k_msgq_get_attrs(struct k_msgq *msgq, struct k_msgq_attrs *attrs)

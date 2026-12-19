@@ -169,7 +169,9 @@ extern "C" {
 
 #define TID_SLEEP_TICKS (137u + TID_OFFSET)
 
-/* latest ID is 136 */
+#define TID_MSGQ_PUT_OVERWRITE (138u + TID_OFFSET)
+
+/* latest ID is 138 */
 
 #ifdef __cplusplus
 }
