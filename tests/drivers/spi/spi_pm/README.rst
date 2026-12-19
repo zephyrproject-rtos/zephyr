@@ -16,6 +16,8 @@ controller during a transfer or while chip select is held. Available
 chip-select modes depend on the selected backend and test fixture.
 On FRDM-MCXW70 the IRQ case also checks the Deep Sleep policy lock and
 verifies that a timed-out transfer does not leave the controller busy.
+The native RTIO cases run chained requests with runtime PM enabled, both
+with and without DMA.
 The DMA and GPIO chip-select scenarios append test overlays with
 ``EXTRA_DTC_OVERLAY_FILE`` so the board overlay still supplies ``spi-pm-target``.
 The standalone DMA and automatic runtime PM device cases disable the SPI NOR
