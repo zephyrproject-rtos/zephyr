@@ -774,6 +774,16 @@ Input
   * In the input shell, ``input report`` no longer accepts the optional ``[sync]`` argument; use
     the new ``input sync`` command instead. The event dump log no longer prints a ``SYN`` column.
 
+* Downstream migration checklist:
+
+  * **Driver**: update ``input_report*()`` calls to drop the removed ``sync`` and ``timeout``
+    parameters, call :c:func:`input_sync` after reporting events, and add
+    :c:struct:`input_common_data` as the first member of the driver's data structure.
+  * **Callback**: discard :c:macro:`INPUT_EV_SYN` events if not needed, and check ``evt->type``
+    before ``evt->code`` so ``INPUT_EV_SYN`` / ``INPUT_SYN_REPORT`` is not confused with
+    :c:macro:`INPUT_ABS_X` or :c:macro:`INPUT_REL_X` (see :zephyr_file:`subsys/input/input_keymap.c`
+    for an example).
+
 Interrupt Controllers
 =====================
 
