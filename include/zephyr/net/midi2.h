@@ -235,6 +235,11 @@ struct netmidi2_ep {
 
 /**
  * @brief      Start hosting a network (UDP) Universal MIDI Packet endpoint
+ *
+ * Only one endpoint can be hosted at a time. Starting a second endpoint
+ * replaces the first one in the socket service, and the first endpoint
+ * stops receiving.
+ *
  * @param      ep    The network endpoint to start
  * @return     0 on success, -errno on error
  */
