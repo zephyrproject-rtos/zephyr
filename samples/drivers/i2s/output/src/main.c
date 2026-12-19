@@ -23,13 +23,34 @@ static int16_t data[SAMPLE_NO] = {
 	-20788, -18205, -15447, -12540,  -9512,  -6393,  -3212,     -1,
 };
 
+#if defined(CONFIG_SAMPLE_I2S_FORMAT_PDM)
+#define FORMAT   I2S_FMT_DATA_FORMAT_PDM
+#define CHANNELS 2
+#elif defined(CONFIG_SAMPLE_I2S_FORMAT_PCM_SHORT)
+#define FORMAT   I2S_FMT_DATA_FORMAT_PCM_SHORT
+#define CHANNELS CONFIG_SAMPLE_I2S_CHANNELS
+#elif defined(CONFIG_SAMPLE_I2S_FORMAT_PCM_LONG)
+#define FORMAT   I2S_FMT_DATA_FORMAT_PCM_LONG
+#define CHANNELS CONFIG_SAMPLE_I2S_CHANNELS
+#else
+#define FORMAT   I2S_FMT_DATA_FORMAT_I2S
+#define CHANNELS 2
+#endif
+
 /* Fill buffer with sine wave on left channel, and sine wave shifted by
- * 90 degrees on right channel. "att" represents a power of two to attenuate
- * the samples by
+ * 90 degrees on right channel. With one channel, fill it with the sine wave
+ * only. "att" represents a power of two to attenuate the samples by
  */
 static void fill_buf(int16_t *tx_block, int att)
 {
 	int r_idx;
+
+	if (CHANNELS == 1) {
+		for (int i = 0; i < 2 * SAMPLE_NO; i++) {
+			tx_block[i] = data[i % SAMPLE_NO] / (1 << att);
+		}
+		return;
+	}
 
 	for (int i = 0; i < SAMPLE_NO; i++) {
 		/* Left channel is sine wave */
@@ -70,9 +91,8 @@ int main(void)
 	}
 	/* Configure I2S stream */
 	i2s_cfg.word_size = 16U;
-	i2s_cfg.channels = 2U;
-	i2s_cfg.format = IS_ENABLED(CONFIG_SAMPLE_I2S_FORMAT_PDM) ? I2S_FMT_DATA_FORMAT_PDM
-								  : I2S_FMT_DATA_FORMAT_I2S;
+	i2s_cfg.channels = CHANNELS;
+	i2s_cfg.format = FORMAT;
 	i2s_cfg.frame_clk_freq = CONFIG_SAMPLE_I2S_FRAME_CLK_FREQ;
 	i2s_cfg.block_size = BLOCK_SIZE;
 	i2s_cfg.timeout = 2000;

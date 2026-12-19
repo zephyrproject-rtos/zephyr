@@ -18,6 +18,17 @@ extern struct k_mem_slab tx_mem_slab;
 #define TIMEOUT		2000
 #define FRAME_CLK_FREQ	8000
 
+#if defined(CONFIG_I2S_TEST_FORMAT_PCM_SHORT)
+#define FORMAT   I2S_FMT_DATA_FORMAT_PCM_SHORT
+#define CHANNELS CONFIG_I2S_TEST_CHANNELS
+#elif defined(CONFIG_I2S_TEST_FORMAT_PCM_LONG)
+#define FORMAT   I2S_FMT_DATA_FORMAT_PCM_LONG
+#define CHANNELS CONFIG_I2S_TEST_CHANNELS
+#else
+#define FORMAT   I2S_FMT_DATA_FORMAT_I2S
+#define CHANNELS 2
+#endif
+
 extern int16_t data_l[SAMPLE_NO];
 extern int16_t data_r[SAMPLE_NO];
 
@@ -35,6 +46,11 @@ extern bool dir_both_supported;
 	COND_CODE_1(DT_HAS_ALIAS(i2s_rxtx0), (DT_ALIAS(i2s_rxtx0)), (DT_ALIAS(i2s_rx0)))
 #define I2S_DEV_NODE_TX I2S_DEV_NODE_RX
 #endif
+
+/* A block holds data_l and data_r interleaved. In a one-channel format they are
+ * consecutive frames, so a block stays larger than a typical hardware FIFO and
+ * the test timing does not depend on the number of channels.
+ */
 #define BLOCK_SIZE (2 * sizeof(data_l))
 
 #define NUM_RX_BLOCKS	4

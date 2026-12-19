@@ -46,6 +46,27 @@ config I2S_TEST_ALLOW_VARIABLE_OFFSET
 	  timing variations in the hardware, enable this option to
 	  always recalculate the offset.
 
+config I2S_TEST_FORMAT_PCM_SHORT
+	bool "Use the PCM short frame sync data format"
+	help
+	  Run the test cases with I2S_FMT_DATA_FORMAT_PCM_SHORT instead of
+	  I2S_FMT_DATA_FORMAT_I2S.
+
+config I2S_TEST_FORMAT_PCM_LONG
+	bool "Use the PCM long frame sync data format"
+	help
+	  Run the test cases with I2S_FMT_DATA_FORMAT_PCM_LONG instead of
+	  I2S_FMT_DATA_FORMAT_I2S.
+
+config I2S_TEST_CHANNELS
+	int "Number of words per PCM frame"
+	range 1 2
+	default 2
+	help
+	  Number of words per frame used with the PCM formats. Set it to 1
+	  for a controller that supports one word per PCM frame only. The
+	  I2S format always uses two words per frame.
+
 config I2S_TEST_USE_32_SAMPLES_PER_BLOCK
 	bool "Use 32 samples per block"
 	help

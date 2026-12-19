@@ -38,6 +38,58 @@ tests:
       - phyboard_atlas/mimxrt1176/cm7
     harness_config:
       fixture: gpio_loopback
+  drivers.i2s.gpio_loopback.pcm_short:
+    depends_on:
+      - i2s
+      - gpio
+    tags:
+      - drivers
+      - userspace
+    filter: CONFIG_I2S_TEST_USE_GPIO_LOOPBACK
+    harness: ztest
+    harness_config:
+      fixture: gpio_loopback
+    platform_allow:
+      - ek_ra4l1
+      - ek_ra4m1
+      - ek_ra6m3
+      - ek_ra6m5
+      - ek_ra8d1
+      - ek_ra8d2/r7ka8d2kflcac/cm85
+      - ek_ra8m1
+      - ek_ra8m2/r7ka8m2jflcac/cm85
+      - ek_ra8p1/r7ka8p1kflcac/cm85
+    integration_platforms:
+      - ek_ra8m1
+    extra_configs:
+      - CONFIG_I2S_TEST_FORMAT_PCM_SHORT=y
+      - CONFIG_I2S_TEST_CHANNELS=1
+  drivers.i2s.gpio_loopback.pcm_long:
+    depends_on:
+      - i2s
+      - gpio
+    tags:
+      - drivers
+      - userspace
+    filter: CONFIG_I2S_TEST_USE_GPIO_LOOPBACK
+    harness: ztest
+    harness_config:
+      fixture: gpio_loopback
+    platform_allow:
+      - ek_ra4l1
+      - ek_ra4m1
+      - ek_ra6m3
+      - ek_ra6m5
+      - ek_ra8d1
+      - ek_ra8d2/r7ka8d2kflcac/cm85
+      - ek_ra8m1
+      - ek_ra8m2/r7ka8m2jflcac/cm85
+      - ek_ra8p1/r7ka8p1kflcac/cm85
+    integration_platforms:
+      - ek_ra8m1
+    extra_configs:
+      - CONFIG_I2S_TEST_FORMAT_PCM_LONG=y
+      - CONFIG_I2S_TEST_CHANNELS=1
   drivers.i2s.gpio_loopback.nrf54h:
     depends_on: i2s
     tags:
