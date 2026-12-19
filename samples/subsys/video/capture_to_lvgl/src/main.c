@@ -29,7 +29,7 @@ int main(void)
 	const struct device *display_dev;
 	const struct device *video_dev;
 	struct video_format fmt;
-	struct video_caps caps;
+	struct video_caps caps = {0};
 	enum video_buf_type type = VIDEO_BUF_TYPE_OUTPUT;
 	struct video_selection sel = {
 		.type = VIDEO_BUF_TYPE_OUTPUT,
@@ -132,8 +132,9 @@ int main(void)
 
 	/* Alloc video buffers and enqueue for capture */
 	for (i = 0; i < ARRAY_SIZE(buffers); i++) {
-		buffers[i] = video_buffer_aligned_alloc(fmt.size, CONFIG_VIDEO_BUFFER_POOL_ALIGN,
-							K_NO_WAIT);
+		/* Use the larger of the alignments the driver and the application ask for */
+		buffers[i] = video_buffer_aligned_alloc(
+			fmt.size, MAX(caps.buf_align, CONFIG_VIDEO_BUFFER_POOL_ALIGN), K_NO_WAIT);
 		if (buffers[i] == NULL) {
 			LOG_ERR("Unable to alloc video buffer");
 			return 0;
