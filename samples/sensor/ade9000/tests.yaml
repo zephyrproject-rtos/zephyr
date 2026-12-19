@@ -1,0 +1,20 @@
+sample:
+  name: ADE9000 energy metering sample
+common:
+  tags: sensors
+  depends_on: spi
+  platform_allow:
+    - sam_e70_xplained/same70q21b
+  integration_platforms:
+    - sam_e70_xplained/same70q21b
+  harness: console
+  harness_config:
+    type: multi_line
+    regex:
+      - "VRMS .* V"
+      - "IRMS .* A"
+tests:
+  sample.sensor.ade9000: {}
+  sample.sensor.ade9000.trigger_none:
+    extra_configs:
+      - CONFIG_SENSOR_ADE9000_TRIGGER_NONE=y
