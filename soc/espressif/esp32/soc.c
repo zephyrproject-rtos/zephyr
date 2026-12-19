@@ -14,14 +14,31 @@
 #include <esp_timer.h>
 #include <efuse_virtual.h>
 #include <psram.h>
+#include <soc/interrupts.h>
+#include <esp_cpu.h>
 #include <zephyr/drivers/interrupt_controller/intc_esp32.h>
 #include <zephyr/sys/printk.h>
 
 extern FUNC_NORETURN void z_prep_c(void);
 extern void esp_reset_reason_init(void);
 
+/*
+ * A software reset keeps the interrupt matrix: route every source away, so
+ * that none still points at a CPU interrupt the allocator hands out again.
+ */
+static void IRAM_ATTR core_intr_matrix_clear(void)
+{
+	uint32_t core_id = esp_cpu_get_core_id();
+
+	for (int i = 0; i < ETS_MAX_INTR_SOURCE; i++) {
+		intr_matrix_set(core_id, i, ETS_INVALID_INUM);
+	}
+}
+
 void IRAM_ATTR __esp_platform_app_start(void)
 {
+	core_intr_matrix_clear();
+
 	esp_reset_reason_init();
 
 	esp_timer_early_init();
@@ -52,6 +69,8 @@ void IRAM_ATTR __esp_platform_app_start(void)
 
 void IRAM_ATTR __esp_platform_mcuboot_start(void)
 {
+	core_intr_matrix_clear();
+
 	/* Start Zephyr */
 	z_prep_c();
 
