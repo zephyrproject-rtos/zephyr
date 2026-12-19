@@ -24,6 +24,7 @@ LOG_MODULE_DECLARE(soc, CONFIG_SOC_LOG_LEVEL);
 #define MCXW7_SPC_ADDR (SPC_Type *)DT_REG_ADDR(DT_INST(0, nxp_spc))
 
 #define MCXW7_LPWKUP_DELAY_10MHz (0xAAU)
+#define MCXW7_SPC_RETRY_POLLS 1000U
 
 #ifdef CONFIG_SOC_SERIES_MCXW7XX_SHUTDOWN_UNUSED_RAM
 
@@ -351,7 +352,35 @@ __weak void set_spc_configuration(void)
 	}
 
 	wait_spc_ready();
+	/* Retained voltage detectors prevent the Core LDO from selecting low drive. */
+	if (SPC_GetLowPowerModeVoltageDetectStatus(MCXW7_SPC_ADDR) != 0U) {
+		SPC_EnableLowPowerModeCoreHighVoltageDetect(MCXW7_SPC_ADDR, false);
+		SPC_EnableLowPowerModeCoreLowVoltageDetect(MCXW7_SPC_ADDR, false);
+#if defined(FSL_FEATURE_SPC_HAS_VDD_SYS) && FSL_FEATURE_SPC_HAS_VDD_SYS
+		SPC_EnableLowPowerModeSystemHighVoltageDetect(MCXW7_SPC_ADDR, false);
+		SPC_EnableLowPowerModeSystemLowVoltageDetect(MCXW7_SPC_ADDR, false);
+#endif
+#if defined(FSL_FEATURE_SPC_HAS_VDD1P8_LVD) && FSL_FEATURE_SPC_HAS_VDD1P8_LVD
+		SPC_EnableLowPowerModeVDD1P8LowVoltageDetect(MCXW7_SPC_ADDR, false);
+#endif
+		SPC_EnableLowPowerModeIOHighVoltageDetect(MCXW7_SPC_ADDR, false);
+		SPC_EnableLowPowerModeIOLowVoltageDetect(MCXW7_SPC_ADDR, false);
+	}
+
 	status = SPC_SetLowPowerModeRegulatorsConfig(MCXW7_SPC_ADDR, &low_power_regulator);
+	if (status == kStatus_SPC_Busy) {
+		/*
+		 * A Core LDO drive change can assert BUSY between regulator steps.
+		 * Bound the wait by polls because the system timer is not initialized yet.
+		 */
+		for (uint32_t i = 0U; i < MCXW7_SPC_RETRY_POLLS; i++) {
+			if (!SPC_GetBusyStatusFlag(MCXW7_SPC_ADDR)) {
+				status = SPC_SetLowPowerModeRegulatorsConfig(
+					MCXW7_SPC_ADDR, &low_power_regulator);
+				break;
+			}
+		}
+	}
 	if (status != kStatus_Success) {
 		LOG_ERR("SPC low-power regulator config failed (%d)", status);
 	}
