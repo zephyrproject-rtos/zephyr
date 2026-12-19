@@ -1,0 +1,52 @@
+# Copyright (c) 2026 BayLibre, SAS
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  TI DRV8912-Q1 automotive half-bridge driver with twelve channels.
+
+  Pin N drives output OUT(N+1). Logic 1 ties it to VM, logic 0 ties it to
+  ground and GPIO_DISCONNECTED leaves it floating, as it is after reset. An
+  output configured without an initial level keeps its last level, or logic 0
+  if it was never set.
+
+  The outputs are push-pull only and cannot be read back.
+
+compatible: "ti,drv8912-gpio"
+
+include: [spi-device.yaml, gpio-controller.yaml]
+
+properties:
+  "#gpio-cells":
+    const: 2
+
+  ngpios:
+    type: int
+    required: true
+    const: 12
+    description: Number of half-bridges.
+
+  nsleep-gpios:
+    type: phandle-array
+    description: |
+      Driver enable pin. The device sleeps and ignores the SPI bus while it is
+      low. Without this property, the pin is assumed to be tied high.
+
+  nfault-gpios:
+    type: phandle-array
+    description: |
+      Open-drain fault pin, pulled low while a fault is latched. It needs an
+      external pull-up and the GPIO_ACTIVE_LOW flag.
+
+  overvoltage-protection-millivolt:
+    type: int
+    default: 21000
+    enum:
+      - 21000
+      - 33000
+    description: |
+      Supply overvoltage threshold. A supply above 20 V needs 33000, otherwise
+      the device disables every half-bridge.
+
+gpio-cells:
+  - pin
+  - flags
