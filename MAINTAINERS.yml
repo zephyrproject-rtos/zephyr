@@ -8370,6 +8370,7 @@ Xen Platform:
     - include/zephyr/xen/
     - drivers/xen/
     - arch/arm64/core/xen/
+    - arch/x86/core/xen/
     - soc/xen/
     - boards/xen/
     - dts/bindings/xen/

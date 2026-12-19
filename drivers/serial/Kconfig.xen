@@ -1,6 +1,6 @@
 # Xen hypervisor console via UART setup
 #
-# Copyright (c) 2021-2023 EPAM Systems
+# SPDX-FileCopyrightText: Copyright (c) 2021-2023 EPAM Systems
 # SPDX-License-Identifier: Apache-2.0
 #
 

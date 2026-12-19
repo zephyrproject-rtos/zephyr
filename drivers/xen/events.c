@@ -1,14 +1,15 @@
 /*
- * Copyright (c) 2021-2025 EPAM Systems
- * Copyright (c) 2022 Arm Limited (or its affiliates). All rights reserved.
+ * SPDX-FileCopyrightText: Copyright (c) 2021-2025 EPAM Systems
+ * SPDX-FileCopyrightText: Copyright (c) 2022 Arm Limited (or its affiliates). All rights reserved.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
 
 #include <xen/public/xen.h>
 #include <xen/public/event_channel.h>
+#include <xen/public/hvm/hvm_op.h>
 
-#include <zephyr/arch/arm64/hypercall.h>
+#include <zephyr/xen/hypercall.h>
 #include <zephyr/xen/events.h>
 #include <zephyr/sys/barrier.h>
 
@@ -16,6 +17,8 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/irq.h>
+
+#include <kernel_arch_func.h>
 
 LOG_MODULE_REGISTER(xen_events);
 
@@ -220,7 +223,7 @@ static void process_event(evtchn_port_t port)
 	channel.cb(channel.priv);
 }
 
-static void events_isr(void *data)
+static void events_isr(const void *data)
 {
 	ARG_UNUSED(data);
 
@@ -263,9 +266,40 @@ static void events_isr(void *data)
 	}
 }
 
+#ifdef CONFIG_X86_64
+static int xen_events_connect(void)
+{
+	struct xen_hvm_evtchn_upcall_vector upcall = {
+		.vcpu = 0U,
+	};
+	int vector = z_x86_allocate_vector(4U, -1);
+
+	if (vector < 0) {
+		return -ENOSPC;
+	}
+
+	upcall.vector = (uint8_t)vector;
+	z_x86_vector_connect(upcall.vector, events_isr, NULL);
+
+	return HYPERVISOR_hvm_op(HVMOP_set_evtchn_upcall_vector, &upcall);
+}
+#else
+static int xen_events_connect(void)
+{
+	IRQ_CONNECT(DT_IRQ_BY_IDX(DT_INST(0, xen_xen), 0, irq),
+		DT_IRQ_BY_IDX(DT_INST(0, xen_xen), 0, priority), events_isr,
+		NULL, DT_IRQ_BY_IDX(DT_INST(0, xen_xen), 0, flags));
+
+	irq_enable(DT_IRQ_BY_IDX(DT_INST(0, xen_xen), 0, irq));
+
+	return 0;
+}
+#endif
+
 int xen_events_init(void)
 {
 	int i;
+	int ret;
 
 	if (!HYPERVISOR_shared_info) {
 		/* shared info was not mapped */
@@ -280,11 +314,10 @@ int xen_events_init(void)
 		events_missed[i] = false;
 	}
 
-	IRQ_CONNECT(DT_IRQ_BY_IDX(DT_INST(0, xen_xen), 0, irq),
-		DT_IRQ_BY_IDX(DT_INST(0, xen_xen), 0, priority), events_isr,
-		NULL, DT_IRQ_BY_IDX(DT_INST(0, xen_xen), 0, flags));
-
-	irq_enable(DT_IRQ_BY_IDX(DT_INST(0, xen_xen), 0, irq));
+	ret = xen_events_connect();
+	if (ret != 0) {
+		return ret;
+	}
 
 	LOG_INF("%s: events inited\n", __func__);
 	return 0;

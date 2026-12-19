@@ -1,12 +1,12 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * Copyright (c) 2023 EPAM Systems
+ * SPDX-FileCopyrightText: Copyright (c) 2023 EPAM Systems
  */
 
 #include <xen/public/xen.h>
 #include <xen/public/memory.h>
 
-#include <zephyr/arch/arm64/hypercall.h>
+#include <zephyr/xen/hypercall.h>
 #include <zephyr/xen/generic.h>
 
 #include <zephyr/kernel.h>

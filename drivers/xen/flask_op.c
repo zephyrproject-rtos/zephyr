@@ -6,7 +6,7 @@
 
 #include <zephyr/sys/util.h>
 #include <zephyr/xen/flask.h>
-#include <zephyr/arch/arm64/hypercall.h>
+#include <zephyr/xen/hypercall.h>
 
 static inline int do_flask_op(struct xen_flask_op *op)
 {

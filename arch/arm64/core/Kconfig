@@ -1,7 +1,7 @@
 # ARM64 core configuration options
 
-# Copyright (c) 2019 Carlo Caione <ccaione@baylibre.com>
-# Copyright 2026 Arm Limited and/or its affiliates <open-source-office@arm.com>
+# SPDX-FileCopyrightText: Copyright (c) 2019 Carlo Caione <ccaione@baylibre.com>
+# SPDX-FileCopyrightText: Copyright 2026 Arm Limited and/or its affiliates <open-source-office@arm.com>
 # SPDX-License-Identifier: Apache-2.0
 
 config CPU_CORTEX_A
@@ -302,8 +302,6 @@ config ARMV9_A
 	  ARMv9-A builds on ARMv8-A and introduces additional security,
 	  performance, and machine learning capabilities while maintaining
 	  backward compatibility with ARMv8-A software.
-
-rsource "xen/Kconfig"
 
 endif # CPU_CORTEX_A
 

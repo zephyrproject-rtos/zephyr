@@ -568,6 +568,9 @@ Other notable changes
     interrupts use the interrupt stack, which fixes return address corruption by a nested IRQ
     (:github:`122601`).
 
+  * Zephyr can boot directly as a 64-bit Xen PVH guest with a paravirtual console.
+    See :zephyr:board:`xenvm_x86_64` for the guest configuration.
+
 * Boards
 
   * :zephyr:board:`STM32L496G-DISCO <stm32l496g_disco>` supports the 1.54 inch 240x240 ST7789V TFT
