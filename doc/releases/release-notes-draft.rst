@@ -471,6 +471,15 @@ Libraries / Subsystems
       groups of :rfc:`3418`, the SNMP-MPD-MIB of :rfc:`3412` and, with
       :kconfig:option:`CONFIG_SNMP_FRAMEWORK_MIB`, the SNMP-FRAMEWORK-MIB of :rfc:`3411`.
 
+* PCIe
+
+  * The PCIe endpoint framework of NuttX has been ported, so Zephyr can act as a PCIe endpoint.
+    Endpoint functions are implemented independently of the endpoint controller, through
+    endpoint controller (EPC) and endpoint function (EPF) interfaces that follow NuttX and
+    Linux. Unlike NuttX, the port does not use dynamic allocation. A driver for the QEMU PCIe
+    endpoint controller comes with it, and the :zephyr:code-sample:`pcie-epf-test` sample
+    demonstrates testing a Zephyr endpoint from a Linux host using QEMU.
+
 * PTP Clock
 
   * :c:func:`ptp_clock_adjust_rate` adjusts the clock rate by an offset in scaled parts per
