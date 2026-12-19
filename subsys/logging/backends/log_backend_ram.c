@@ -15,28 +15,49 @@
  * the rule, and mixing the two leaves a dump unable to tell which line came
  * from where.
  *
- * ## Dump layout (what a debugger, monitor or host tool reads)
+ * ## Dump layout (experimental, not a stable ABI yet)
  *
  *   struct log_backend_ram_dump_buffer log_backend_ram_dump
  *
- * Header and data live in one contiguous object, so a tool reads one symbol:
- * the 24-byte header (magic, version, format, reserved, size, input, output,
- * dropped) followed immediately by the data area at byte offset 24. `format`
- * identifies the stored output format (LOG_OUTPUT_TEXT for now; future binary
- * or dictionary formats can use their LOG_OUTPUT_* value). The header is
- * runtime-initialized in .bss.
+ * Header and data live in one contiguous .bss object, so a reader needs one
+ * symbol. All multi-byte fields use the target's byte order. The header is 24
+ * bytes and the data area starts at offset 24:
  *
- * The data area is a power-of-two byte ring holding the formatted text output
- * byte stream as produced by log_output; no record framing or length headers
- * are added. The byte at absolute position `p` sits at `data[p & (size - 1)]`.
- * `input` counts bytes written into the ring, `output` counts bytes retired
- * from its front: when the ring fills up, the oldest bytes are discarded to
- * make room, and a future consumer would advance `output` the same way.
- * `input - output` is the number of retained bytes, read from `output` up to
- * `input`. Because overwriting is byte-granular, `output` may point into the
- * middle of a line; an offline reader can show the raw bytes or skip to the
- * next newline and read from there. `dropped` counts messages dropped by the
- * logging core before they reached this backend.
+ *   offset  size  field
+ *   0       4     magic     LOG_RAM_MAGIC (0x314d524c; "LRM1" on little-endian)
+ *   4       1     version   LOG_RAM_VERSION (3)
+ *   5       1     format    LOG_OUTPUT_TEXT (text output in this version)
+ *   6       2     reserved  zero
+ *   8       4     size      data ring size in bytes (power of two)
+ *   12      4     input     bytes ever written into the ring (wraps modulo 2^32)
+ *   16      4     output    bytes ever retired from the ring front (wraps modulo 2^32)
+ *   20      4     dropped   messages dropped by the logging core (deferred mode)
+ *   24      size  data      power-of-two byte ring
+ *
+ * The data area holds the formatted text output byte stream as produced by
+ * log_output; no record framing or length headers are added. The byte at
+ * absolute stream position `p` is at `data[p & (size - 1)]`. `input` counts
+ * bytes appended to the ring and `output` counts bytes retired from its front:
+ * when the ring is full the oldest bytes are discarded and `output` advances,
+ * and a future consumer advances it the same way. The retained byte count is
+ * `(uint32_t)(input - output)` in the range 0..size; do not compare `input <
+ * output` because both counters wrap modulo 2^32. Retained byte `i`
+ * (0 <= i < retained) is at `data[(output + i) & (size - 1)]`. Overwriting is
+ * byte-granular, so `output` may point into the middle of a line; an offline
+ * reader can show raw bytes or skip to the next newline.
+ *
+ * `dropped` counts messages dropped by the logging core before reaching this
+ * backend, reported through the backend `dropped` callback in deferred mode.
+ * In immediate mode the callback is not registered and the field remains 0.
+ * Ring-overwrite evictions discard bytes and advance `output`; they are not
+ * counted in `dropped`.
+ *
+ * The dump header layout and stream format are experimental and may change
+ * while additional output formats (for example dictionary or compressed
+ * message storage) are added.
+ *
+ * The header and ring are initialized by init() and lazily on first use if
+ * the backend is enabled without calling log_backend_init().
  *
  * ## Concurrency and formatting buffers
  *
@@ -80,12 +101,12 @@ BUILD_ASSERT(LOG_RAM_OUT_BUF_SIZE <= CONFIG_LOG_BACKEND_RAM_BUFFER_SIZE,
 struct log_backend_ram_dump_buffer {
 	uint32_t magic;      /**< LOG_RAM_MAGIC. */
 	uint8_t version;     /**< Header layout version (LOG_RAM_VERSION). */
-	uint8_t format;      /**< Stored output format (LOG_OUTPUT_*). */
+	uint8_t format;      /**< Stored output format (LOG_OUTPUT_TEXT here). */
 	uint8_t reserved[2]; /**< Zero; room for future multi-core/block markers. */
 	uint32_t size;       /**< Data ring size in bytes (power of two). */
-	uint32_t input;      /**< Bytes ever written into the data ring. */
-	uint32_t output;     /**< Bytes ever retired from the data ring front. */
-	uint32_t dropped;    /**< Messages dropped by the logging core. */
+	uint32_t input;      /**< Bytes ever written; wraps modulo 2^32. */
+	uint32_t output;     /**< Bytes ever retired from front; wraps modulo 2^32. */
+	uint32_t dropped;    /**< Logging-core dropped messages (deferred only). */
 	uint8_t data[CONFIG_LOG_BACKEND_RAM_BUFFER_SIZE];
 };
 
@@ -100,17 +121,9 @@ static struct k_spinlock ring_lock;
 static uint8_t log_ram_out_buf[LOG_RAM_OUT_BUF_SIZE];
 #endif
 
-/* Append raw output bytes, dropping the oldest bytes when the ring is full. */
-static void ram_put(const uint8_t *data, size_t len)
+/* Append raw output bytes; caller holds ring_lock and initialized the ring. */
+static void ram_append_locked(const uint8_t *data, size_t len)
 {
-	k_spinlock_key_t key;
-
-	if (len == 0U) {
-		return;
-	}
-
-	key = k_spin_lock(&ring_lock);
-
 	while (len > 0U) {
 		uint32_t space = ring_buf_space_get(&ram_ring);
 		uint32_t chunk;
@@ -134,7 +147,41 @@ static void ram_put(const uint8_t *data, size_t len)
 		data += written;
 		len -= written;
 	}
+}
 
+static void ram_init_locked(void)
+{
+	log_backend_ram_dump.version = LOG_RAM_VERSION;
+	log_backend_ram_dump.format = LOG_OUTPUT_TEXT;
+	log_backend_ram_dump.reserved[0] = 0U;
+	log_backend_ram_dump.reserved[1] = 0U;
+	log_backend_ram_dump.size = CONFIG_LOG_BACKEND_RAM_BUFFER_SIZE;
+	log_backend_ram_dump.input = 0U;
+	log_backend_ram_dump.output = 0U;
+	log_backend_ram_dump.dropped = 0U;
+	ring_buf_init(&ram_ring, CONFIG_LOG_BACKEND_RAM_BUFFER_SIZE, log_backend_ram_dump.data);
+	log_backend_ram_dump.magic = LOG_RAM_MAGIC;
+}
+
+static void ram_ensure_init_locked(void)
+{
+	if (log_backend_ram_dump.magic != LOG_RAM_MAGIC) {
+		ram_init_locked();
+	}
+}
+
+/* Append raw output bytes, dropping the oldest bytes when the ring is full. */
+static void ram_put(const uint8_t *data, size_t len)
+{
+	k_spinlock_key_t key;
+
+	if (len == 0U) {
+		return;
+	}
+
+	key = k_spin_lock(&ring_lock);
+	ram_ensure_init_locked();
+	ram_append_locked(data, len);
 	k_spin_unlock(&ring_lock, key);
 }
 
@@ -154,42 +201,37 @@ static void dropped(const struct log_backend *const backend, uint32_t cnt)
 	ARG_UNUSED(backend);
 
 	key = k_spin_lock(&ring_lock);
+	ram_ensure_init_locked();
 	log_backend_ram_dump.dropped += cnt;
 	k_spin_unlock(&ring_lock, key);
 }
 
 static void init(const struct log_backend *const backend)
 {
+	k_spinlock_key_t key;
+
 	ARG_UNUSED(backend);
 
-	log_backend_ram_dump.magic = LOG_RAM_MAGIC;
-	log_backend_ram_dump.version = LOG_RAM_VERSION;
-	log_backend_ram_dump.format = LOG_OUTPUT_TEXT;
-	log_backend_ram_dump.reserved[0] = 0U;
-	log_backend_ram_dump.reserved[1] = 0U;
-	log_backend_ram_dump.size = CONFIG_LOG_BACKEND_RAM_BUFFER_SIZE;
-	log_backend_ram_dump.input = 0U;
-	log_backend_ram_dump.output = 0U;
-	log_backend_ram_dump.dropped = 0U;
-	ring_buf_init(&ram_ring, CONFIG_LOG_BACKEND_RAM_BUFFER_SIZE, log_backend_ram_dump.data);
+	key = k_spin_lock(&ring_lock);
+	ram_init_locked();
+	k_spin_unlock(&ring_lock, key);
 }
 
 #if defined(CONFIG_ZTEST)
 /* Test-only hooks; not used by the backend itself. */
 void log_backend_ram_test_reset(void)
 {
+	k_spinlock_key_t key;
+
+	key = k_spin_lock(&ring_lock);
 	memset(&log_backend_ram_dump, 0, sizeof(log_backend_ram_dump));
-	init(NULL);
+	ram_init_locked();
+	k_spin_unlock(&ring_lock, key);
 }
 
 void log_backend_ram_test_commit(const uint8_t *payload, size_t len)
 {
 	ram_put(payload, len);
-}
-
-void log_backend_ram_test_dropped(uint32_t cnt)
-{
-	dropped(NULL, cnt);
 }
 #endif
 
@@ -197,7 +239,13 @@ static void panic(const struct log_backend *const backend)
 {
 	ARG_UNUSED(backend);
 
-	/* process() commits synchronously; there is no pending staging state. */
+	/* The backend has no separate queued or export state to flush. In
+	 * deferred mode log_output may still hold the unflushed tail of the
+	 * message being formatted in the static formatting buffer; panic()
+	 * cannot recover it, so a fatal crash can truncate the last message.
+	 * The logging core drains queued messages through process() after
+	 * calling panic().
+	 */
 }
 
 static void process(const struct log_backend *const backend, union log_msg_generic *msg_in)
@@ -221,10 +269,6 @@ static void process(const struct log_backend *const backend, union log_msg_gener
 	uint32_t flags = log_backend_std_get_flags();
 
 	ARG_UNUSED(backend);
-
-	if (IS_ENABLED(CONFIG_LOG_CORE_ID_PREFIX)) {
-		flags |= LOG_OUTPUT_FLAG_CORE;
-	}
 
 	log_output_msg_process(&out, &msg_in->log, flags);
 }
