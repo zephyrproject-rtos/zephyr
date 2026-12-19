@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <stdint.h>
+#include <string.h>
 #include <zephyr/drivers/usb/udc.h>
 #include <zephyr/init.h>
 #include <zephyr/kernel.h>
@@ -25,6 +27,10 @@ BUILD_ASSERT((CONFIG_EC_HOST_CMD_HANDLER_BUFFER_ALIGN % UDC_BUF_ALIGN) == 0, "Bu
 
 #define EP_BULK_SIZE     64U
 #define EP_INT_SIZE      4U
+
+/* Bulk OUT buffers are always enqueued in multiples of EP_BULK_SIZE. */
+BUILD_ASSERT((EP_BULK_SIZE % UDC_BUF_GRANULARITY) == 0,
+	     "Bulk MPS must be a multiple of UDC buffer granularity");
 
 /* Interrupt notifications are written with net_buf_add_le32(). */
 BUILD_ASSERT(EP_INT_SIZE == sizeof(uint32_t), "Interrupt notification size mismatch");
@@ -49,6 +55,7 @@ enum ec_host_cmd_usb_irq_type {
 
 NET_BUF_POOL_DEFINE(ec_host_cmd_ep_pool, 2, 0, sizeof(struct udc_buf_info), NULL);
 UDC_BUF_POOL_DEFINE(int_ep_pool, INT_POOL_SIZE, EP_INT_SIZE, sizeof(struct udc_buf_info), NULL);
+UDC_STATIC_BUF_DEFINE(ec_host_cmd_rx_bounce_buf, EP_BULK_SIZE);
 
 enum ec_host_cmd_usb_state {
 	/*
@@ -348,13 +355,29 @@ static int handle_out_transfer(struct usbd_class_data *const c_data)
 
 	/* Enqueue OUT transfer if we are still receiving. */
 	if (get_usb_state(ctx) == USB_EC_HOST_CMD_STATE_RECEIVING) {
-		if (!IS_UDC_ALIGNED(ctx->rx_ctx->len)) {
-			LOG_ERR("Received unaligned OUT transfer: %zu", ctx->rx_ctx->len);
-			k_work_reschedule(&ctx->reset_work, K_NO_WAIT);
-			return 0;
+		uint8_t *direct_buf = ctx->rx_ctx->buf + ctx->rx_ctx->len;
+		size_t max_direct = MIN(ROUND_DOWN(ctx->rx_ctx->len_max - ctx->rx_ctx->len,
+						   EP_BULK_SIZE),
+					ROUND_DOWN(UINT16_MAX, EP_BULK_SIZE));
+		size_t transfer_size = EP_BULK_SIZE;
+		void *data = ec_host_cmd_rx_bounce_buf;
+
+		/*
+		 * Always enqueue a multiple of EP_BULK_SIZE so UDC DMA never
+		 * receives a sub-MPS OUT buffer, and cap direct DMA to the
+		 * largest packet multiple representable in net_buf::size.
+		 * Use direct DMA into rx_ctx->buf whenever the destination
+		 * pointer is aligned and at least one full packet fits; fall
+		 * back to the packet-sized bounce buffer otherwise.
+		 */
+		if (IS_UDC_ALIGNED(direct_buf) && (max_direct > 0U)) {
+			size_t needed = ROUND_UP(expected_len - ctx->rx_ctx->len, EP_BULK_SIZE);
+
+			transfer_size = MIN(needed, max_direct);
+			data = direct_buf;
 		}
-		if (enqueue_rx_buf(c_data, expected_len - ctx->rx_ctx->len,
-				   ctx->rx_ctx->buf + ctx->rx_ctx->len) != 0) {
+
+		if (enqueue_rx_buf(c_data, transfer_size, data) != 0) {
 			k_work_reschedule(&ctx->reset_work, K_NO_WAIT);
 			return 0;
 		}
@@ -390,6 +413,7 @@ static int ec_host_cmd_request(struct usbd_class_data *const c_data, struct net_
 
 	if (bi->ep == ec_host_cmd_get_out_ep(c_data)) {
 		uint16_t buf_len = buf->len;
+		bool is_bounce = (buf->data == ec_host_cmd_rx_bounce_buf);
 
 		(void)usbd_ep_buf_free(uds_ctx, buf);
 		if (err != 0) {
@@ -418,6 +442,19 @@ static int ec_host_cmd_request(struct usbd_class_data *const c_data, struct net_
 				LOG_ERR("Unexpected transfer in state: %s", state_name[state]);
 				return 0;
 			}
+		}
+
+		if ((ctx->rx_ctx->len > ctx->rx_ctx->len_max) ||
+		    (buf_len > (ctx->rx_ctx->len_max - ctx->rx_ctx->len))) {
+			LOG_ERR("OUT transfer exceeds RX buffer: %zu + %u > %zu",
+				ctx->rx_ctx->len, buf_len, ctx->rx_ctx->len_max);
+			k_work_reschedule(&ctx->reset_work, K_NO_WAIT);
+			return 0;
+		}
+
+		if (is_bounce && (buf_len > 0U)) {
+			memcpy(ctx->rx_ctx->buf + ctx->rx_ctx->len,
+			       ec_host_cmd_rx_bounce_buf, buf_len);
 		}
 
 		ctx->rx_ctx->len += buf_len;
@@ -681,7 +718,36 @@ static int ec_host_cmd_backend_init(const struct ec_host_cmd_backend *backend,
 {
 	struct ec_host_cmd_usb_ctx *ctx = backend->ctx;
 	struct usbd_class_data *const c_data = ctx->c_data;
+	struct net_buf *event_buf;
 	struct net_buf *buf;
+
+	if ((rx_ctx == NULL) || (tx == NULL) || (rx_ctx->buf == NULL) || (tx->buf == NULL)) {
+		LOG_ERR("Buffers not provided");
+		return -EINVAL;
+	}
+
+	if (rx_ctx->len_max < EP_BULK_SIZE) {
+		LOG_ERR("RX buffer too small: %zu < %u", rx_ctx->len_max, EP_BULK_SIZE);
+		return -EINVAL;
+	}
+
+	/* EPs addresses can be changed, but it is updated in the enable procedure. */
+	buf = ec_host_cmd_buf_alloc(ec_host_cmd_get_in_bulk_ep(c_data), tx->len_max, tx->buf);
+	if (buf == NULL) {
+		LOG_ERR("Failed to allocate buf IN");
+		return -ENOMEM;
+	}
+
+	/* The event buffer may be in flight on the INT IN EP, so reuse it on re-init. */
+	event_buf = ctx->usb_int_event_buf;
+	if (event_buf == NULL) {
+		event_buf = ec_host_cmd_buf_alloc_int(ec_host_cmd_get_in_int_ep(c_data));
+		if (event_buf == NULL) {
+			LOG_ERR("Failed to allocate buf IN INT event");
+			net_buf_unref(buf);
+			return -ENOMEM;
+		}
+	}
 
 	ctx->rx_ctx = rx_ctx;
 	ctx->tx_buf = tx;
@@ -693,28 +759,15 @@ static int ec_host_cmd_backend_init(const struct ec_host_cmd_backend *backend,
 	k_work_init_delayable(&ctx->reset_work, ec_host_cmd_reset);
 	k_work_init_delayable(&ctx->wakeup_work, ec_host_cmd_wakeup);
 
-	if ((ctx->rx_ctx->buf == NULL) || (ctx->tx_buf->buf == NULL)) {
-		LOG_ERR("Buffers not provided");
-		return -EINVAL;
-	}
+	/* Publish the new buffers before releasing the Bulk IN buffer being replaced. */
+	struct net_buf *old_tx_buf = ctx->usb_tx_buf;
 
-	/* EPs addresses can be changed, but it is updated in the enable procedure. */
-	buf = ec_host_cmd_buf_alloc(ec_host_cmd_get_in_bulk_ep(c_data), ctx->tx_buf->len_max,
-				    ctx->tx_buf->buf);
-	if (buf == NULL) {
-		LOG_ERR("Failed to allocate buf IN");
-		return -ENOMEM;
-	}
 	ctx->usb_tx_buf = buf;
+	ctx->usb_int_event_buf = event_buf;
 
-	buf = ec_host_cmd_buf_alloc_int(ec_host_cmd_get_in_int_ep(c_data));
-	if (buf == NULL) {
-		LOG_ERR("Failed to allocate buf IN INT event");
-		net_buf_unref(ctx->usb_tx_buf);
-		ctx->usb_tx_buf = NULL;
-		return -ENOMEM;
+	if (old_tx_buf != NULL) {
+		net_buf_unref(old_tx_buf);
 	}
-	ctx->usb_int_event_buf = buf;
 
 	return 0;
 }
