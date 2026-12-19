@@ -18,8 +18,12 @@
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/conn.h>
 #include <zephyr/bluetooth/l2cap.h>
+#if defined(CONFIG_BT_HFP_HF)
 #include <zephyr/bluetooth/classic/hfp_hf.h>
+#endif /* CONFIG_BT_HFP_HF */
+#if defined(CONFIG_BT_HFP_AG)
 #include <zephyr/bluetooth/classic/hfp_ag.h>
+#endif /* CONFIG_BT_HFP_AG */
 
 #include <zephyr/shell/shell.h>
 
