@@ -9,8 +9,7 @@
  * @brief Zephyr CYW20829 driver.
  *
  *  This driver uses btstack-integration asset as hosts platform adaptation layer
- *  (porting layer) for CYW20829. btstack-integration layer implements/
- *  invokes the interfaces defined by BTSTACK to enable communication
+ *  (porting layer) for CYW20829. The porting layer enables communication
  *  with the BT controller by using IPC_BTSS (IPC Bluetooth sub-system interface).
  *  Zephyr CYW20829 driver implements wiced_bt_**** functions requreds for
  *  btstack-integration asset and Zephyr Bluetooth driver interface
@@ -61,11 +60,10 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/logging/log.h>
 
-#include <wiced_bt_stack_platform.h>
-#include <cybt_platform_config.h>
-#include <cybt_platform_trace.h>
-#include <cybt_platform_hci.h>
-#include <cybt_platform_task.h>
+#include <cybt_host_stack.h>
+#include <platform_hci.h>
+#include <platform_interface.h>
+#include <platform_registry.h>
 
 #include <cyabs_rtos.h>
 #include <cybt_result.h>
@@ -89,8 +87,7 @@ enum {
 extern const uint8_t brcm_patchram_buf[];
 extern const int brcm_patch_ram_length;
 
-#define CYBSP_BT_PLATFORM_CFG_SLEEP_MODE_LP_ENABLED (1)
-#define BTM_SET_LOCAL_DEV_ADDR_LENGTH               6
+#define BTM_SET_LOCAL_DEV_ADDR_LENGTH 6
 
 struct cyw208xx_data {
 	/* bt_hci_driver_data must be first */
@@ -111,18 +108,6 @@ static cy_stc_syspm_callback_t cyw208xx_syspm_callback_cfg = {
 	.callbackParams = &cyw208xx_syspm_callback_param,
 	.order = 253u,
 };
-
-/* Extern btstack integration functions */
-extern void host_stack_platform_interface_init(void);
-extern void cybt_platform_hci_wait_for_boot_fully_up(bool is_from_isr);
-extern uint8_t *host_stack_get_acl_to_lower_buffer(wiced_bt_transport_t transport, uint32_t size);
-extern wiced_result_t host_stack_send_acl_to_lower(wiced_bt_transport_t transport, uint8_t *data,
-						   uint16_t len);
-extern wiced_result_t host_stack_send_cmd_to_lower(uint8_t *cmd, uint16_t cmd_len);
-extern wiced_result_t host_stack_send_iso_to_lower(uint8_t *data, uint16_t len);
-extern cybt_result_t cybt_platform_msg_to_bt_task(const uint16_t msg, bool is_from_isr);
-extern void cybt_bttask_deinit(void);
-uint8_t task_queue_utilization(void);
 
 static int cyw208xx_bt_firmware_download(struct cyw208xx_data *hci, const uint8_t *firmware_image,
 					 uint32_t size)
@@ -245,7 +230,7 @@ static int cyw208xx_controller_init(const struct device *dev)
 	}
 
 	/* Waiting when BLE up after firmware launch */
-	cybt_platform_hci_wait_for_boot_fully_up(false);
+	btss_ipc_hci_wait_for_boot_fully_up(false);
 
 	/* Set public address */
 	err = cyw208xx_set_public_addr(dev);
@@ -263,10 +248,19 @@ done:
 
 static int cyw208xx_close(const struct device *dev)
 {
-	/* Send SHUTDOWN event, BT task will release resources and tervinate task */
-	cybt_platform_msg_to_bt_task(BT_EVT_TASK_SHUTDOWN, false);
+	cybt_result_t result;
 
-	cybt_bttask_deinit();
+	ARG_UNUSED(dev);
+
+	/* Send SHUTDOWN event and wait for the BT task to release resources and exit */
+	result = ipc_platform_task_deinit();
+	if (result != CYBT_SUCCESS) {
+		/* The BT task is still running and uses the stack timer, so keep it */
+		LOG_ERR("Failed to stop the platform task (0x%x)", result);
+		return -EIO;
+	}
+
+	platform_deinit();
 
 	k_sem_reset(&cybt_platform_task_init_sem);
 
@@ -276,12 +270,16 @@ static int cyw208xx_close(const struct device *dev)
 static int cyw208xx_open(const struct device *dev)
 {
 	struct cyw208xx_data *hci = dev->data;
+	cybt_result_t result;
 	int err;
 
+	platform_init();
+
 	/* Initialize Bluetooth platform related OS tasks. */
-	err = cybt_platform_task_init((void *)NULL);
-	if (err != CYBT_SUCCESS) {
-		LOG_ERR("Failed to start the platform task (0x%x)", err);
+	result = platform_task_init(NULL);
+	if (result != CYBT_SUCCESS) {
+		LOG_ERR("Failed to start the platform task (0x%x)", result);
+		platform_deinit();
 		return -EIO;
 	}
 
@@ -316,41 +314,44 @@ static int cyw208xx_send_raw(const struct device *dev, const uint8_t *pkt, size_
 
 	switch (pkt[0]) {
 	case BT_HCI_H4_ACL: {
-		uint8_t *bt_msg = host_stack_get_acl_to_lower_buffer(BT_TRANSPORT_LE, data_len);
+		uint8_t *bt_msg = stack_get_acl_to_lower_buffer(BT_TRANSPORT_LE, data_len);
 
+		if (bt_msg == NULL) {
+			LOG_ERR("No lower ACL buffer available (len=%u)", data_len);
+			ret = -ENOMEM;
+			goto done;
+		}
 		memcpy(bt_msg, data, data_len);
-		ret = host_stack_send_acl_to_lower(BT_TRANSPORT_LE, bt_msg, data_len);
+		ret = stack_send_acl_to_lower(BT_TRANSPORT_LE, bt_msg, data_len);
 		break;
 	}
 
 	case BT_HCI_H4_CMD:
-		ret = host_stack_send_cmd_to_lower(data, data_len);
+		ret = stack_send_cmd_to_lower(data, data_len);
 		break;
 
 	case BT_HCI_H4_ISO:
-		ret = host_stack_send_iso_to_lower(data, data_len);
+		ret = stack_send_iso_to_lower(data, data_len);
 		break;
 
 	default:
 		LOG_ERR("Unknown type %u", pkt[0]);
-		ret = EIO;
+		ret = -EIO;
 		goto done;
 	}
 
 	LOG_HEXDUMP_DBG(data, data_len, "Final HCI buffer:");
 
-	if (ret) {
-		LOG_ERR("SPI write error %d", ret);
+	/* The lower layer returns a wiced_result_t */
+	if (ret != WICED_SUCCESS) {
+		LOG_ERR("HCI write error %d", ret);
+		ret = -EIO;
 	}
 
 done:
 	k_sem_give(&hci_sem);
 
-	if (ret != 0) {
-		return -EIO;
-	}
-
-	return 0;
+	return ret;
 }
 
 static int cyw208xx_send(const struct device *dev, struct net_buf *buf)
@@ -379,22 +380,7 @@ static int cyw208xx_hci_init(const struct device *dev)
 {
 	struct cyw208xx_data *hci = dev->data;
 
-	const cybt_platform_config_t cybsp_bt_platform_cfg = {
-		.hci_config = {
-			.hci_transport = CYBT_HCI_IPC,
-			},
-
-		.controller_config = {
-			.sleep_mode = {
-				.sleep_mode_enabled =
-				CYBSP_BT_PLATFORM_CFG_SLEEP_MODE_LP_ENABLED,
-				},
-		}};
-
 	bt_hci_lockstep_init(&hci->lockstep, dev, cyw208xx_send_raw);
-
-	/* Configure platform specific settings for the BT device */
-	cybt_platform_config_init(&cybsp_bt_platform_cfg);
 
 	if (!Cy_SysPm_RegisterCallback(&cyw208xx_syspm_callback_cfg)) {
 		LOG_ERR("Syspm Callback registering failed!");
@@ -403,26 +389,7 @@ static int cyw208xx_hci_init(const struct device *dev)
 	return 0;
 }
 
-/* Implements wiced_bt_**** functions requreds for the btstack-integration asset */
-
-wiced_result_t
-wiced_bt_dev_vendor_specific_command(uint16_t opcode, uint8_t param_len, uint8_t *param_buf,
-				     wiced_bt_dev_vendor_specific_command_complete_cback_t cback)
-
-{
-	/*
-	 * Only here for the btstack-integration asset to link. Its callers are not reached:
-	 * the asset's post stack initialization callback, which would enable the low power
-	 * mode, is never run (cyw208xx_bt_enable_low_power_mode() does that instead), and
-	 * its firmware download is not part of the build.
-	 */
-	ARG_UNUSED(opcode);
-	ARG_UNUSED(param_len);
-	ARG_UNUSED(param_buf);
-	ARG_UNUSED(cback);
-
-	return WICED_BT_UNSUPPORTED;
-}
+/* Implements wiced_bt_**** functions required for the btstack-integration asset */
 
 void wiced_bt_process_hci(hci_packet_type_t pti, uint8_t *data, uint32_t length)
 {
@@ -497,27 +464,18 @@ void wiced_bt_process_isoc_data(uint8_t *data, uint32_t length)
 	wiced_bt_process_hci(HCI_PACKET_TYPE_ISO, data, length);
 }
 
-void wiced_bt_stack_init_internal(wiced_bt_management_cback_t mgmt_cback,
-				  wiced_bt_internal_post_stack_init_cb post_stack_cb,
-				  wiced_bt_internal_stack_evt_handler_cb evt_handler_cb)
+/* btstack-integration hook, called from the BT task once the controller has booted */
+void cybt_core_stack_init(void)
 {
 	k_sem_give(&cybt_platform_task_init_sem);
 }
 
-/* Keep below empty functions, used in the btstack_integration assets for Wiced BT stack. */
-void wiced_bt_stack_indicate_lower_tx_complete(void)
+void cybt_platform_exception_handler(uint16_t code, uint8_t *ptr, uint32_t length)
 {
-	/* NA for Zephyr */
-}
+	ARG_UNUSED(ptr);
+	ARG_UNUSED(length);
 
-void wiced_bt_stack_shutdown(void)
-{
-	/* NA for Zephyr */
-}
-
-void wiced_bt_process_timer(void)
-{
-	/* NA for Zephyr */
+	LOG_ERR("btstack-integration exception 0x%04x", code);
 }
 
 cy_en_syspm_status_t cyw208xx_syspm_callback(cy_stc_syspm_callback_params_t *callbackParams,
@@ -530,7 +488,7 @@ cy_en_syspm_status_t cyw208xx_syspm_callback(cy_stc_syspm_callback_params_t *cal
 	switch (mode) {
 	case CY_SYSPM_CHECK_READY:
 	case CY_SYSPM_BEFORE_TRANSITION: {
-		retVal = (task_queue_utilization() == 0) ? CY_SYSPM_SUCCESS : CY_SYSPM_FAIL;
+		retVal = (ipc_task_queue_utilization() == 0) ? CY_SYSPM_SUCCESS : CY_SYSPM_FAIL;
 		break;
 	}
 
