@@ -1,0 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Swarovski Optik AG & Co. KG
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ADS7142 emulator setup for native_sim/native/64, same as native_sim
+ */
+
+#include "native_sim.overlay"

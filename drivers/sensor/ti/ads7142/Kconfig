@@ -1,0 +1,110 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Swarovski Optik AG & Co. KG
+# SPDX-License-Identifier: Apache-2.0
+
+# ADS7142 Nanopower, Dual-Channel, Programmable Sensor Monitor
+
+menuconfig ADS7142
+	bool "ADS7142 Nanopower Sensor Monitor"
+	depends on DT_HAS_TI_ADS7142_ENABLED
+	default y
+	select I2C
+	help
+	  Enable driver for ADS7142 Nanopower, Dual-Channel, Programmable Sensor Monitor
+
+if ADS7142
+
+choice ADS7142_MODE
+	prompt "Operating mode"
+	default ADS7142_MODE_MANUAL
+	help
+	  Operating mode of the device. Applies to all ADS7142 instances.
+
+config ADS7142_MODE_MANUAL
+	bool "Manual mode"
+	help
+	  Conversions are started by the host in sample_fetch().
+	  Single channel: manual CH0 mode. Dual channel: manual mode
+	  with AUTO sequence. 12-bit results.
+
+config ADS7142_MODE_AUTONOMOUS
+	bool "Autonomous monitoring mode (window comparator)"
+	depends on ADS7142_TRIGGER
+	depends on $(dt_compat_any_has_prop,$(DT_COMPAT_TI_ADS7142),alert-gpios)
+	help
+	  The device converts autonomously and signals threshold
+	  crossings on the ALERT pin (SENSOR_TRIG_THRESHOLD).
+	  Requires alert-gpios and trigger support.
+
+endchoice
+
+choice ADS7142_TRIGGER_MODE
+	prompt "Trigger mode"
+	default ADS7142_TRIGGER_NONE
+	help
+	  How interrupts from the ALERT pin are handled (autonomous mode).
+
+config ADS7142_TRIGGER_NONE
+	bool "No trigger"
+
+config ADS7142_TRIGGER_GLOBAL_THREAD
+	bool "Use global thread"
+	depends on GPIO
+	depends on $(dt_compat_any_has_prop,$(DT_COMPAT_TI_ADS7142),alert-gpios)
+	select ADS7142_TRIGGER
+	help
+	  The ALERT worker runs in the system work queue. It sleeps while
+	  waiting for the device (up to ADS7142_READY_TIMEOUT_US with
+	  busy-gpios, 5.4 ms without), which delays all other work items.
+	  Prefer ADS7142_TRIGGER_OWN_THREAD.
+
+config ADS7142_TRIGGER_OWN_THREAD
+	bool "Use own thread"
+	depends on GPIO
+	depends on $(dt_compat_any_has_prop,$(DT_COMPAT_TI_ADS7142),alert-gpios)
+	select ADS7142_TRIGGER
+
+endchoice
+
+config ADS7142_TRIGGER
+	bool
+
+config ADS7142_THREAD_PRIORITY
+	int "Thread priority"
+	depends on ADS7142_TRIGGER_OWN_THREAD
+	default 10
+	help
+	  Priority of thread used by the driver to handle interrupts.
+
+config ADS7142_THREAD_STACK_SIZE
+	int "Thread stack size"
+	depends on ADS7142_TRIGGER_OWN_THREAD
+	default 1024
+	help
+	  Stack size of thread used by the driver to handle interrupts.
+
+config ADS7142_READY_TIMEOUT_US
+	int "BUSY/RDY timeout [us]"
+	default 10000
+	help
+	  With busy-gpios: maximum time to wait for BUSY/RDY to go low
+	  (offset calibration, sequence abort, alert buffer readout)
+	  before returning -ETIMEDOUT. Must be at least 6000 in
+	  autonomous mode (BUSY stays high ~2.3 ms after an abort).
+	  Without busy-gpios: fixed delay after offset calibration, as
+	  the device provides no status for it. The datasheet does not
+	  specify the calibration time; measure on hardware. Sequence
+	  aborts then wait the datasheet worst case (18 x tLPO max,
+	  5.4 ms) instead.
+
+endif # ADS7142
+
+config EMUL_ADS7142
+	bool "Emulator for the ADS7142"
+	default y
+	depends on ADS7142
+	depends on EMUL
+	depends on GPIO_EMUL
+	help
+	  Enable the I2C emulator for the ADS7142. It drives the ALERT pin
+	  through the GPIO emulator, so the driver can be tested on native_sim
+	  without hardware.
