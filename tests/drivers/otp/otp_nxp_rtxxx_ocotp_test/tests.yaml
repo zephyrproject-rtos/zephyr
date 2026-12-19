@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  drivers.otp.nxp_rtxxx_ocotp:
+    tags:
+      - drivers
+      - otp
+    platform_allow:
+      - mimxrt595_evk/mimxrt595s/cm33
+      - mimxrt685_evk/mimxrt685s/cm33
+      - mimxrt700_evk/mimxrt798s/cm33_cpu0
+    integration_platforms:
+      - mimxrt595_evk/mimxrt595s/cm33
+      - mimxrt685_evk/mimxrt685s/cm33
+      - mimxrt700_evk/mimxrt798s/cm33_cpu0

@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+title: NXP RT6xx OCOTP
+
+description: |
+  NXP RT6xx On-Chip OTP controller. The controller exposes 496 32-bit shadow
+  fuse words. The Zephyr OTP API provides byte-addressed, read-only access to
+  this shadow array.
+
+compatible: "nxp,rt6xx-ocotp"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
