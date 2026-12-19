@@ -1,0 +1,39 @@
+# Copyright (c) 2026 Advanced Micro Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  AMD/Xilinx IOModule - Multi-Function Device
+
+  The IOModule is a composite soft IP peripheral for MicroBlaze containing:
+    - Interrupt Controller (INTC) with internal + external IRQ support
+    - UART (UartLite compatible)
+    - 4x Programmable Interval Timers (PIT)
+    - 4x Fixed Interval Timers (FIT)
+    - 4x General Purpose Input/Output (GPI/GPO)
+
+  All peripherals share a single base address and interrupt line.
+  Child nodes use compatible strings "xlnx,iomodule-intc",
+  "xlnx,iomodule-uart", "xlnx,iomodule-pit", and "xlnx,iomodule-gpio".
+
+compatible: "xlnx,iomodule"
+
+include: [base.yaml]
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  xlnx,intc-intr-size:
+    type: int
+    default: 0
+    min: 0
+    max: 16
+    description: |
+      Number of external interrupt inputs (C_INTC_EXT_INTR) connected to
+      the IOModule interrupt controller. External input n is IOModule
+      interrupt bit 16 + n. Valid range is 0 to 16. A value of 0 means
+      there are no external interrupt inputs, and the external interrupt
+      path is not used. Internal interrupts (UART, PIT, GPI) work either way.

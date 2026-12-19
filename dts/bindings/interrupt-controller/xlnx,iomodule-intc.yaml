@@ -1,0 +1,33 @@
+# Copyright (c) 2026 Advanced Micro Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Xilinx IOModule Interrupt Controller (child of IOModule MFD)
+
+  This is the interrupt controller block within the IOModule.
+  It manages both internal IOModule peripheral interrupts (UART, PIT,
+  FIT, GPI) and up to 16 external interrupt inputs (bits 16-31).
+
+  This node must be a child of an xlnx,iomodule node.
+
+compatible: "xlnx,iomodule-intc"
+
+include: [interrupt-controller.yaml, base.yaml]
+
+interrupt-cells:
+  - irq
+  - priority
+
+properties:
+  "#interrupt-cells":
+    required: true
+    const: 2
+    description: |
+      Number of cells for interrupt specifiers.
+      Cell 0: IOModule external interrupt bit, 16 to 31 (the input is
+      named by its bit, not by its index)
+      Cell 1: interrupt priority (not used by this driver; the IOModule
+      trigger type is fixed in hardware)
+
+  interrupt-controller:
+    required: true
