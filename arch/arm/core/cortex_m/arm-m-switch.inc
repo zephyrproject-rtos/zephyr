@@ -100,6 +100,23 @@
     pop {r2, lr}
 3:
 #endif
+#if defined(CONFIG_ARM_PAC_PER_THREAD)
+    /* After arm_m_switch_hook(), whose PAC used the previous key */
+    ldr r12, =_kernel
+    ldr r12, [r12, #_kernel_offset_to_current]
+    add r12, r12, #_thread_offset_to_pac_keys
+    ldm r12, {r0, r1, r3, r12}
+    msr PAC_KEY_P_0, r0
+    msr PAC_KEY_P_1, r1
+    msr PAC_KEY_P_2, r3
+    msr PAC_KEY_P_3, r12
+#if defined(CONFIG_USERSPACE)
+    msr PAC_KEY_U_0, r0
+    msr PAC_KEY_U_1, r1
+    msr PAC_KEY_U_2, r3
+    msr PAC_KEY_U_3, r12
+#endif
+#endif
     /* arch_switch() returns with interrupts locked: keep the BASEPRI
      * PendSV set for a thread saved there
      */

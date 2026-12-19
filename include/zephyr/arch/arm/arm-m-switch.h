@@ -104,6 +104,14 @@ static ALWAYS_INLINE void arm_m_switch_finish(void *resumed)
 		return;
 	}
 
+#ifdef CONFIG_ARM_PAC_PER_THREAD
+	/* Before any PAC check, as this thread signed with its own key */
+	__set_PAC_KEY_P((uint32_t *)&_current->arch.pac_keys);
+#ifdef CONFIG_USERSPACE
+	__set_PAC_KEY_U((uint32_t *)&_current->arch.pac_keys);
+#endif
+#endif
+
 #if defined(CONFIG_USERSPACE) || defined(CONFIG_MPU_STACK_GUARD)
 	z_arm_configure_dynamic_mpu_regions(_current);
 #endif
