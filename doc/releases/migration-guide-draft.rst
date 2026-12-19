@@ -1388,6 +1388,11 @@ Bluetooth HCI
   previous address layout and changes the generated address on affected devices. Previously bonded
   peers may need to remove the old bond and pair with the device again.
 
+* The common binding of Bluetooth HCI devices, :zephyr_file:`dts/bindings/bluetooth/bt-hci.yaml`,
+  now declares the ``bt-hci`` device class, so the device class check
+  (:kconfig:option:`CONFIG_DEVICE_DT_CLASS_CHECK`) applies to Bluetooth HCI drivers. The binding of
+  an out-of-tree HCI driver has to include ``bt-hci.yaml`` or declare the class itself.
+
 Bluetooth Host
 ==============
 
