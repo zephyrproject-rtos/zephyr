@@ -108,6 +108,28 @@ void tc_run(const struct device *dev, const int32_t dpm_request)
 }
 
 /**
+ * @brief The power role this port supports
+ */
+enum tc_power_role_capability tc_role_cap(const struct device *dev)
+{
+	struct usbc_port_data *data = dev->data;
+
+	return data->role_cap;
+}
+
+/**
+ * @brief Whether this port can toggle between power roles
+ *
+ * CONFIG_USBC_CSM_DRP decides what is compiled in, for every port in the
+ * build. Whether a given port toggles is set per port, by the connector's
+ * power-role.
+ */
+bool tc_is_drp(const struct device *dev)
+{
+	return tc_role_cap(dev) == TC_ROLE_CAP_DRP;
+}
+
+/**
  * @brief Checks if the TC Layer is in an Attached state
  */
 bool tc_is_in_attached_state(const struct device *dev)
@@ -161,23 +183,29 @@ static int tc_init(const struct device *dev)
 	}
 
 #ifdef CONFIG_USBC_CSM_SUPPORTS_SOURCE
-	/* Stop sourcing VBUS by policy callback and/or TCPC */
-	ret = usbc_policy_src_en(dev, tcpc, false);
-	if (ret != 0) {
-		LOG_ERR("Couldn't disable vbus sourcing: %d", ret);
-		return ret;
-	}
+	/*
+	 * A sink-only port in a DRP build has no sourcing to stop, and may have
+	 * no source path or VCONN control at all.
+	 */
+	if (!IS_ENABLED(CONFIG_USBC_CSM_DRP) || tc_role_cap(dev) != TC_ROLE_CAP_SINK) {
+		/* Stop sourcing VBUS by policy callback and/or TCPC */
+		ret = usbc_policy_src_en(dev, tcpc, false);
+		if (ret != 0) {
+			LOG_ERR("Couldn't disable vbus sourcing: %d", ret);
+			return ret;
+		}
 
-	/* Disable VBUS sourcing by the PPC */
-	if (data->ppc != NULL) {
-		ppc_set_src_ctrl(data->ppc, false);
-	}
+		/* Disable VBUS sourcing by the PPC */
+		if (data->ppc != NULL) {
+			ppc_set_src_ctrl(data->ppc, false);
+		}
 
-	/* Stop sourcing VCONN */
-	ret = tcpc_set_vconn(tcpc, false);
-	if (ret != 0 && ret != -ENOTSUP) {
-		LOG_ERR("Couldn't disable vconn: %d", ret);
-		return ret;
+		/* Stop sourcing VCONN */
+		ret = tcpc_set_vconn(tcpc, false);
+		if (ret != 0 && ret != -ENOTSUP) {
+			LOG_ERR("Couldn't disable vconn: %d", ret);
+			return ret;
+		}
 	}
 #endif
 
@@ -186,10 +214,13 @@ static int tc_init(const struct device *dev)
 	/* Check if dead battery support is enabled */
 	bool dead_battery = false;
 
-	ret = tcpc_dead_battery_enabled(tcpc, &dead_battery);
-	if (ret != 0 && ret != -ENOSYS) {
-		LOG_ERR("Couldn't get the dead battery configuration: %d", ret);
-		return ret;
+	/* A source-only port in a DRP build is never powered as a Sink */
+	if (!IS_ENABLED(CONFIG_USBC_CSM_DRP) || tc_role_cap(dev) != TC_ROLE_CAP_SOURCE) {
+		ret = tcpc_dead_battery_enabled(tcpc, &dead_battery);
+		if (ret != 0 && ret != -ENOSYS) {
+			LOG_ERR("Couldn't get the dead battery configuration: %d", ret);
+			return ret;
+		}
 	}
 
 	if (dead_battery) {
@@ -360,9 +391,14 @@ static enum smf_state_result tc_error_recovery_run(void *obj)
 		return SMF_EVENT_PROPAGATE;
 	}
 
-	/* Per USB Type-C spec: Always transition to Unattached.SNK for DRP */
-#ifdef CONFIG_USBC_CSM_SUPPORTS_SINK
-	/* Transition to Unattached.SNK */
+#if defined(CONFIG_USBC_CSM_SUPPORTS_SINK) && defined(CONFIG_USBC_CSM_SUPPORTS_SOURCE)
+	/* A source-only port has no Unattached.SNK to recover into. */
+	if (tc_role_cap(dev) == TC_ROLE_CAP_SOURCE) {
+		tc_set_state(dev, TC_UNATTACHED_SRC_STATE);
+	} else {
+		tc_set_state(dev, TC_UNATTACHED_SNK_STATE);
+	}
+#elif defined(CONFIG_USBC_CSM_SUPPORTS_SINK)
 	tc_set_state(dev, TC_UNATTACHED_SNK_STATE);
 #else
 	/* Transition to Unattached.SRC */
