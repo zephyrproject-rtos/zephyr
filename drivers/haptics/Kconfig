@@ -33,6 +33,8 @@ config HAPTICS_SHELL_BUFFER_SIZE
 	  Size of the buffer in bytes used when streaming samples to a haptic
 	  driver. Note that the buffer is allocated on the stack.
 
+source "drivers/haptics/Kconfig.gpio"
+
 # zephyr-keep-sorted-start
 source "drivers/haptics/cirrus/Kconfig"
 source "drivers/haptics/ti/Kconfig"
