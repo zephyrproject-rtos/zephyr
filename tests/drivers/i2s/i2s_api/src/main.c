@@ -74,8 +74,19 @@ static void before_dir_both(void *fixture)
 	}
 }
 
+static void after_tdm_channel_masking(void *fixture)
+{
+	ARG_UNUSED(fixture);
+
+	if (i2s_trigger(dev_i2s, I2S_DIR_BOTH, I2S_TRIGGER_DROP) != 0) {
+		(void)i2s_trigger(dev_i2s, I2S_DIR_TX, I2S_TRIGGER_DROP);
+	}
+}
+
 ZTEST_SUITE(i2s_loopback, NULL, setup, before, NULL, NULL);
 ZTEST_SUITE(i2s_states, NULL, setup, before, NULL, NULL);
 ZTEST_SUITE(i2s_dir_both_states, NULL, setup, before_dir_both, NULL, NULL);
 ZTEST_SUITE(i2s_dir_both_loopback, NULL, setup, before_dir_both, NULL, NULL);
 ZTEST_SUITE(i2s_errors, NULL, setup, before, NULL, NULL);
+ZTEST_SUITE(tdm_channel_masking, tdm_channel_masking_supported, setup, before_dir_both,
+	    after_tdm_channel_masking, NULL);

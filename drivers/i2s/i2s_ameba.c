@@ -607,6 +607,11 @@ static int i2s_ameba_configure(const struct device *dev, enum i2s_dir dir,
 	}
 
 	/* Validate everything before the stream or the SPORT is touched. */
+	if (i2s_cfg->tdm.channel_disable_mask != 0U) {
+		LOG_ERR("TDM channel masking is not supported");
+		return -EINVAL;
+	}
+
 	if ((i2s_cfg->mem_slab == NULL) || (i2s_cfg->block_size == 0U) ||
 	    (i2s_cfg->block_size > i2s_cfg->mem_slab->info.block_size)) {
 		LOG_ERR("Invalid mem_slab or block_size %zu", i2s_cfg->block_size);
