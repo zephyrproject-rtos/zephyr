@@ -763,7 +763,7 @@ static void le_force_rpa_timeout(void)
 
 #if defined(CONFIG_BT_PRIVACY)
 /* Generate a random IRK for the given identity using bt_rand(). */
-static int bt_gen_irk(uint8_t id)
+int bt_gen_irk(uint8_t id)
 {
 	return bt_rand(&bt_dev.irk[id], sizeof(bt_dev.irk[id]));
 }
@@ -1988,7 +1988,7 @@ int bt_setup_random_id_addr(void)
 		}
 	}
 
-	if (IS_ENABLED(CONFIG_BT_PRIVACY) && IS_ENABLED(CONFIG_BT_SETTINGS)) {
+	if (IS_ENABLED(CONFIG_BT_SETTINGS)) {
 		atomic_set_bit(bt_dev.flags, BT_DEV_STORE_ID);
 	}
 

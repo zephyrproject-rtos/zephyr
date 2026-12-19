@@ -6866,6 +6866,9 @@ int bt_disable(void)
 
 	/* Reset IDs and corresponding keys. */
 	bt_dev.id_count = 0;
+#if defined(CONFIG_BT_SETTINGS) && defined(CONFIG_BT_PRIVACY)
+	(void)memset(bt_dev.irk, 0, sizeof(bt_dev.irk));
+#endif
 #if defined(CONFIG_BT_SMP)
 	bt_dev.le.rl_entries = 0;
 	bt_keys_reset();
