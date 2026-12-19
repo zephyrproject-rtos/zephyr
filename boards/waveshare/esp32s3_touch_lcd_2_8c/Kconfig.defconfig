@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_ESP32S3_TOUCH_LCD_2_8C_ESP32S3_PROCPU
+
+# spi2 CS (SDHC) uses TCA9554 P3, so it needs to init first
+config SPI_INIT_PRIORITY
+	default 75 if SPI
+
+# spi2 CS (SDHC) uses TCA9554, so we need I2C if we use SPI
+config I2C
+	default y if SPI || BUZZER
+
+endif # BOARD_ESP32S3_TOUCH_LCD_2_8C_ESP32S3_PROCPU
