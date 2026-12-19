@@ -16,3 +16,11 @@ tests:
     platform_allow: mikroe_clicker_ra4m1
     extra_args: SHIELD=mikroe_h_bridge_4_click
     depends_on: gpio
+  sample.drivers.stepper.generic.tmc2241:
+    build_only: true
+    tags: stepper
+    platform_allow: nucleo_h563zi
+    depends_on:
+      - gpio
+      - input
+      - spi

@@ -1,0 +1,100 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Analog Devices, Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * TMC2241-EVKIT on the Nucleo-H563ZI, connected through an adapter board that plugs
+ * into the Nucleo's Arduino/Morpho headers and into the evaluation board connector J201.
+ *
+ * Evaluation board J201 pin -> Nucleo Arduino pin -> STM32 pin:
+ *   27 SPI_SCK    -> D13 -> PA5  (board default &spi1 pinctrl)
+ *   29 SPI_MOSI   -> D11 -> PB5  (board default &spi1 pinctrl)
+ *   28 SPI_MISO   -> D12 -> PG9  (board default &spi1 pinctrl)
+ *   24 SPI_CS_DRV -> D7  -> PG12 (overrides the board's default D10/PD14 chip-select)
+ *    8 DRV_EN     -> D35 -> PA3
+ *   38 DIAG0      -> D41 -> PE7
+ *   19 SLEEP      -> D38 -> PE6  (driven high by a hog, low or floating puts the chip to sleep)
+ *   20 UART_EN    -> D39 -> PE12 (driven low by a hog, SPI mode)
+ *    9 IREF_R2    -> D34 -> PE0  (driven high by a hog)
+ *   10 IREF_R3    -> D36 -> PB10 (driven low by a hog)
+ *   17 STEP_INT   -> D37 -> PE15
+ *   18 DIR_INT    -> D32 -> PA0
+ *   23 CLK        -> 16 MHz oscillator on the adapter board, always enabled
+ *
+ * STEP and DIR use the INT inputs of J201. Jumpers J206 and J207 on the evaluation board
+ * must both be in the INT position (pins 1-2), otherwise STEP and DIR do not reach the chip.
+ *
+ * The StallGuard4 values were tuned with a QSH2818-32-07-006 motor and a 12 V supply
+ * limited to 0.5 A, see nucleo_h563zi.conf for the step rate. They need retuning for
+ * another motor, supply or speed.
+ */
+
+/ {
+	aliases {
+		stepper-driver = &tmc2241_stepper_driver;
+		stepper-ctrl = &step_dir_motion_control;
+	};
+
+	step_dir_motion_control: motion-controller {
+		compatible = "zephyr,gpio-step-dir-stepper-ctrl";
+		step-gpios = <&gpioe 15 GPIO_ACTIVE_HIGH>; /* STEP_INT */
+		dir-gpios = <&gpioa 0 GPIO_ACTIVE_HIGH>;   /* DIR_INT */
+		stepper-driver = <&tmc2241_stepper_driver>;
+	};
+};
+
+&gpioe {
+	sleep-hog {
+		gpio-hog;
+		gpios = <6 GPIO_ACTIVE_HIGH>;
+		output-high;
+	};
+
+	uart-en-hog {
+		gpio-hog;
+		gpios = <12 GPIO_ACTIVE_HIGH>;
+		output-low;
+	};
+
+	iref-r2-hog {
+		gpio-hog;
+		gpios = <0 GPIO_ACTIVE_HIGH>;
+		output-high;
+	};
+};
+
+&gpiob {
+	iref-r3-hog {
+		gpio-hog;
+		gpios = <10 GPIO_ACTIVE_HIGH>;
+		output-low;
+	};
+};
+
+&spi1 {
+	cs-gpios = <&gpiog 12 GPIO_ACTIVE_LOW>; /* overrides the board default D10/PD14 */
+
+	tmc2241: tmc2241@0 {
+		compatible = "adi,tmc2241";
+		reg = <0>;
+		spi-max-frequency = <DT_FREQ_M(1)>;
+
+		/* 16 MHz oscillator on the adapter board */
+		clock-frequency = <16000000>;
+		diag0-gpios = <&gpioe 7 GPIO_ACTIVE_HIGH>;
+		en-pwm-mode;
+
+		tmc2241_stepper_driver: stepper-driver {
+			compatible = "adi,tmc5241-stepper-driver";
+			step-width-ns = <1000>; /* STEP high/low time min is tCLK + 20 ns */
+			/* >= measured TSTEP (400 fCLK cycles) at this sample's speed */
+			tcoolthrs = <1000>;
+			/* 12 V/0.5 A: unloaded SG4_RESULT >= 58, stalled 0-6; compared as 2x */
+			sg4-threshold = <15>;
+			en-gpios = <&gpioa 3 GPIO_ACTIVE_LOW>; /* DRV_ENN is active-low */
+			/* 256 at the same step interval gave no usable SG4_RESULT */
+			micro-step-res = <16>;
+			/* unused while en-pwm-mode selects StallGuard4 */
+			stallguard2-threshold = <12>;
+		};
+	};
+};
