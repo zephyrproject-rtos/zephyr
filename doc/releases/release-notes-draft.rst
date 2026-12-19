@@ -460,8 +460,12 @@ Libraries / Subsystems
     * Added an experimental native driver for the Infineon AIROC CYW43439 and CYW55500, enabled
       with :kconfig:option:`CONFIG_WIFI_AIROC_NATIVE`. It talks to the device over SDIO or gSPI
       itself instead of through the Wi-Fi Host Driver library, and is a station with open,
-      WPA-PSK and WPA2-PSK security, and WPA3-SAE on CYW43439. The driver based on the library
-      stays the default.
+      WPA-PSK and WPA2-PSK security, and WPA3-SAE on CYW43439. Optionally, a WPA auto personal
+      join scans for the network and uses the security it offers, and a connect request can
+      name the access point and channel. With :kconfig:option:`CONFIG_WIFI_AIROC_AP` it also
+      runs an open or WPA2-PSK soft access point, also next to the station with
+      :kconfig:option:`CONFIG_WIFI_AIROC_AP_STA`. The driver based on the library stays the
+      default.
 
   * SNMP
 
