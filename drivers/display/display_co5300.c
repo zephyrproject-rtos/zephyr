@@ -28,12 +28,10 @@ LOG_MODULE_REGISTER(co5300, CONFIG_DISPLAY_LOG_LEVEL);
 	DT_ANY_INST_ON_BUS_STATUS_OKAY(spi)
 #define CO5300_SPI_MODE          0xC4
 #define CO5300_SPI_CMD           0x02
-#define CO5300_SPI_WRITE_QUAD    0x32
-#define CO5300_SPI_WRITE_TIMEOUT 100
 #endif
 
 #if DT_ANY_INST_ON_BUS_STATUS_OKAY(mspi)
-#include <zephyr/drivers/mspi.h>
+#include "display_qspi.h"
 #endif
 
 #if DT_ANY_INST_ON_BUS_STATUS_OKAY(spi)
@@ -60,10 +58,7 @@ struct co5300_config {
 	uint16_t num_of_lanes;
 #endif
 #if DT_ANY_INST_ON_BUS_STATUS_OKAY(mspi)
-	const struct device *mspi_bus;
-	struct mspi_dev_id dev_id;
-	uint16_t chunk_size;
-	bool sw_multi_periph;
+	struct display_qspi_config qspi;
 #endif
 #if DT_ANY_INST_ON_BUS_STATUS_OKAY(spi)
 	struct spi_dt_spec spi_bus;
@@ -80,8 +75,7 @@ struct co5300_config {
 
 struct co5300_data {
 #if DT_ANY_INST_ON_BUS_STATUS_OKAY(mspi)
-	struct mspi_dev_cfg mspi_dev_config;
-	struct k_sem lock;
+	struct display_qspi_data qspi;
 #endif
 	pixel_format_t pixel_format;
 	uint8_t bytes_per_pixel;
@@ -173,123 +167,24 @@ static int co5300_mipi_dsi_display_write(const struct device *dev,
 #endif /* DT_ANY_INST_ON_BUS_STATUS_OKAY(mipi_dsi) */
 
 #if DT_ANY_INST_ON_BUS_STATUS_OKAY(mspi)
-static void co5300_mspi_acquire(const struct device *dev, enum mspi_io_mode io_mode)
-{
-	const struct co5300_config *config = dev->config;
-	struct co5300_data *data = dev->data;
-
-	k_sem_take(&data->lock, K_FOREVER);
-
-	if (config->sw_multi_periph) {
-		while (mspi_dev_config(config->mspi_bus, &config->dev_id,
-				       MSPI_DEVICE_CONFIG_ALL, &data->mspi_dev_config)) {
-			;
-		}
-	} else {
-		while (mspi_dev_config(config->mspi_bus, &config->dev_id,
-				       MSPI_DEVICE_CONFIG_NONE, NULL)) {
-			;
-		}
-	}
-
-	if (data->mspi_dev_config.io_mode != io_mode) {
-		data->mspi_dev_config.io_mode = io_mode;
-		while (mspi_dev_config(config->mspi_bus, &config->dev_id,
-				       MSPI_DEVICE_CONFIG_IO_MODE, &data->mspi_dev_config)) {
-			;
-		}
-	}
-}
-
-static void co5300_mspi_release(const struct device *dev)
-{
-	const struct co5300_config *config = dev->config;
-	struct co5300_data *data = dev->data;
-
-	while (mspi_get_channel_status(config->mspi_bus, 0)) {
-		;
-	}
-
-	k_sem_give(&data->lock);
-}
-
-static int co5300_mspi_write_helper(const struct device *dev, enum mspi_io_mode io_mode,
-				    uint8_t cmd, const void *tx_buf, uint32_t tx_len)
-{
-	const struct co5300_config *config = dev->config;
-	struct mspi_xfer_packet pkt = {0};
-	struct mspi_xfer xfer = {0};
-	const uint8_t *framebuf = (const uint8_t *)tx_buf;
-	uint32_t chunk_size;
-	bool cmd_present = true;
-	int ret;
-
-	co5300_mspi_acquire(dev, io_mode);
-
-	xfer.packets = &pkt;
-	xfer.num_packet = 1;
-	xfer.async = false;
-	xfer.timeout = CO5300_SPI_WRITE_TIMEOUT;
-	xfer.priority = 0;
-
-	do {
-		chunk_size = MIN(tx_len, config->chunk_size);
-
-		pkt.dir = MSPI_TX;
-		pkt.data_buf = (uint8_t *)framebuf;
-		pkt.num_bytes = chunk_size;
-
-		if (cmd_present) {
-			if (io_mode == MSPI_IO_MODE_SINGLE) {
-				pkt.cmd = CO5300_SPI_CMD;
-			} else if (io_mode == MSPI_IO_MODE_QUAD_1_1_4) {
-				pkt.cmd = CO5300_SPI_WRITE_QUAD;
-			} else {
-				LOG_ERR("Unsupported IO mode: %d", io_mode);
-				ret = -ENOTSUP;
-				goto release_lock;
-			}
-			pkt.address = (uint32_t)cmd << 8;
-			xfer.cmd_length = 1;
-			xfer.addr_length = 3;
-		} else {
-			pkt.cmd = 0;
-			pkt.address = 0;
-			xfer.cmd_length = 0;
-			xfer.addr_length = 0;
-		}
-
-		xfer.hold_ce = (chunk_size < tx_len);
-		ret = mspi_transceive(config->mspi_bus, &config->dev_id, &xfer);
-		if (ret < 0) {
-			goto release_lock;
-		}
-
-		framebuf += chunk_size;
-		tx_len -= chunk_size;
-		cmd_present = false;
-	} while (tx_len > 0);
-
-release_lock:
-	co5300_mspi_release(dev);
-	return ret;
-}
-
 static int co5300_mspi_cmd_write(const struct device *dev, uint8_t cmd, const void *tx_buf,
 				 uint32_t tx_len)
 {
-	return co5300_mspi_write_helper(dev, MSPI_IO_MODE_SINGLE, cmd, tx_buf, tx_len);
+	const struct co5300_config *config = dev->config;
+	struct co5300_data *data = dev->data;
+
+	return display_qspi_cmd_write(&config->qspi, &data->qspi, cmd, tx_buf, tx_len);
 }
 
 static int co5300_mspi_display_write(const struct device *dev,
 				     const struct display_buffer_descriptor *desc,
 				     const void *buf)
 {
+	const struct co5300_config *config = dev->config;
 	struct co5300_data *data = dev->data;
-	uint32_t framebuf_size = desc->height * desc->width * data->bytes_per_pixel;
+	size_t framebuf_size = (size_t)desc->height * desc->width * data->bytes_per_pixel;
 
-	return co5300_mspi_write_helper(dev, MSPI_IO_MODE_QUAD_1_1_4, MIPI_DCS_WRITE_MEMORY_START,
-					buf, framebuf_size);
+	return display_qspi_pixel_write(&config->qspi, &data->qspi, buf, framebuf_size);
 }
 #endif /* DT_ANY_INST_ON_BUS_STATUS_OKAY(mspi) */
 
@@ -678,12 +573,7 @@ static int co5300_init(const struct device *dev)
 #endif /* DT_ANY_INST_ON_BUS_STATUS_OKAY(mipi_dsi) */
 
 #if DT_ANY_INST_ON_BUS_STATUS_OKAY(mspi)
-	k_sem_init(&data->lock, 1, 1);
-	ret = mspi_dev_config(config->mspi_bus, &config->dev_id,
-			      MSPI_DEVICE_CONFIG_IO_MODE | MSPI_DEVICE_CONFIG_CPP |
-			      MSPI_DEVICE_CONFIG_CE_NUM | MSPI_DEVICE_CONFIG_CE_POL |
-			      MSPI_DEVICE_CONFIG_FREQUENCY,
-			      &data->mspi_dev_config);
+	ret = display_qspi_init(&config->qspi, &data->qspi);
 	if (ret < 0) {
 		LOG_ERR("Failed to configure MSPI device: %d", ret);
 		return ret;
@@ -754,10 +644,7 @@ static DEVICE_API(display, co5300_api) = {
 	{											\
 		CO5300_CONFIG_COMMON(node_id, co5300_mspi_cmd_write,				\
 				     co5300_mspi_display_write),				\
-		.mspi_bus = DEVICE_DT_GET(DT_INST_BUS(node_id)),				\
-		.dev_id = {.dev_idx = DT_INST_REG_ADDR(node_id),},				\
-		.chunk_size = DT_INST_PROP(node_id, chunk_size),				\
-		.sw_multi_periph = DT_PROP(DT_INST_BUS(node_id), software_multiperipheral)      \
+		.qspi = DISPLAY_QSPI_CONFIG_DT(DT_DRV_INST(node_id)),				\
 	}
 
 #define CO5300_CONFIG_MIPI_DSI(node_id)								\
@@ -770,7 +657,7 @@ static DEVICE_API(display, co5300_api) = {
 	}
 
 #define CO5300_DATA_MSPI(node_id)								\
-	.mspi_dev_config = MSPI_DEVICE_CONFIG_DT_INST(node_id)
+	.qspi = DISPLAY_QSPI_DATA_DT(DT_DRV_INST(node_id))
 
 #define CO5300_DEVICE_INIT(node_id)								\
 	static const struct co5300_config co5300_config_##node_id =				\

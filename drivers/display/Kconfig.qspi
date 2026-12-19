@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026 Muhammad Waleed Badar
+# SPDX-License-Identifier: Apache-2.0
+
+config DISPLAY_QSPI
+	bool
+	select MSPI
+	help
+	  MSPI transfers for display controllers that take MIPI DCS commands
+	  in the QSPI write framing. Selected by the controller drivers.
+
+config DISPLAY_QSPI_TIMEOUT_MS
+	int "QSPI display transfer timeout in milliseconds"
+	depends on DISPLAY_QSPI
+	default 100
+	help
+	  Timeout of one MSPI transfer to the display.
