@@ -10,3 +10,10 @@ include: base.yaml
 properties:
   reg:
     required: true
+  clock-frequency:
+    type: int
+    required: true
+    description: |
+      Frequency of the IWDG counter clock in Hz. This is the LSI frequency
+      on SoCs that have an LSI oscillator, and HSI/1024 on the CH32X035
+      which has no LSI.
