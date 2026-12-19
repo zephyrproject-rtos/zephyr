@@ -511,6 +511,14 @@ Libraries / Subsystems
     callbacks can be traced with :kconfig:option:`CONFIG_TRACING_ZBUS`, and the CTF backend
     records them, see :ref:`zbus_tracing`.
 
+* ZMS
+
+  * :c:func:`zms_delete_physical` and :c:func:`zms_delete_physical_hist` erase an entry, or only its
+    old versions, from the flash instead of marking it deleted, including the stale copies left in
+    recycled sectors on devices without erase. Enable them with
+    :kconfig:option:`CONFIG_ZMS_PHYSICAL_DELETE`, see the ZMS documentation and the
+    :zephyr:code-sample:`zms-physical-delete` sample.
+
 Devicetree
 **********
 
