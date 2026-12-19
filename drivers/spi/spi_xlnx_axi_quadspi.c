@@ -9,6 +9,7 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/spi.h>
 #include "spi_rtio.h"
+#include <zephyr/sys/device_mmio.h>
 #include <zephyr/sys/sys_io.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/irq.h>
@@ -84,7 +85,7 @@ LOG_MODULE_REGISTER(xlnx_quadspi, CONFIG_SPI_LOG_LEVEL);
 #define IPIXR_COMMAND_ERROR      BIT(13)
 
 struct xlnx_quadspi_config {
-	mm_reg_t base;
+	DEVICE_MMIO_NAMED_ROM(reg);
 	void (*irq_config_func)(const struct device *dev);
 	uint8_t num_ss_bits;
 	uint8_t num_xfer_bytes;
@@ -96,24 +97,24 @@ struct xlnx_quadspi_config {
 
 struct xlnx_quadspi_data {
 	struct spi_context ctx;
+	DEVICE_MMIO_NAMED_RAM(reg);
 	struct k_event dtr_empty;
 };
+
+#define DEV_CFG(dev)  ((const struct xlnx_quadspi_config *)(dev)->config)
+#define DEV_DATA(dev) ((struct xlnx_quadspi_data *)(dev)->data)
 
 static inline uint32_t xlnx_quadspi_read32(const struct device *dev,
 					   mm_reg_t offset)
 {
-	const struct xlnx_quadspi_config *config = dev->config;
-
-	return sys_read32(config->base + offset);
+	return sys_read32(DEVICE_MMIO_NAMED_GET(dev, reg) + offset);
 }
 
 static inline void xlnx_quadspi_write32(const struct device *dev,
 					uint32_t value,
 					mm_reg_t offset)
 {
-	const struct xlnx_quadspi_config *config = dev->config;
-
-	sys_write32(value, config->base + offset);
+	sys_write32(value, DEVICE_MMIO_NAMED_GET(dev, reg) + offset);
 }
 
 static void xlnx_quadspi_cs_control(const struct device *dev, bool on)
@@ -567,6 +568,8 @@ static int xlnx_quadspi_init(const struct device *dev)
 	const struct xlnx_quadspi_config *config = dev->config;
 	struct xlnx_quadspi_data *data = dev->data;
 
+	DEVICE_MMIO_NAMED_MAP(dev, reg, K_MEM_CACHE_NONE);
+
 	k_event_init(&data->dtr_empty);
 
 	/* Reset controller */
@@ -617,7 +620,7 @@ static DEVICE_API(spi, xlnx_quadspi_driver_api) = {
 	static void xlnx_quadspi_config_func_##n(const struct device *dev);                        \
                                                                                                    \
 	static const struct xlnx_quadspi_config xlnx_quadspi_config_##n = {                        \
-		.base = DT_INST_REG_ADDR(n),                                                       \
+		DEVICE_MMIO_NAMED_ROM_INIT(reg, DT_DRV_INST(n)),                                   \
 		.irq_config_func = xlnx_quadspi_config_func_##n,                                   \
 		.num_ss_bits = DT_INST_PROP(n, xlnx_num_ss_bits),                                  \
 		.num_xfer_bytes = DT_INST_PROP(n, xlnx_num_transfer_bits) / 8,                     \
