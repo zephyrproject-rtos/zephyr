@@ -29,9 +29,9 @@ config CPU_HAS_ANDES_EXECIT
 config RISCV_CUSTOM_CSR_ANDES_EXECIT
 	bool "Andes V5 EXEC.IT extension"
 	depends on CPU_HAS_ANDES_EXECIT
-	depends on RISCV_ISA_EXT_C
 	depends on TOOLCHAIN_SUPPORTS_ANDES_ISA_EXTENSIONS
 	depends on !LINKER_USE_NO_RELAX
+	depends on !SYMTAB
 	help
 	  The EXEC.IT extension (Execution on Instruction Table) generate
 	  a look-up table and replaces suitable 32-bit instructions with
