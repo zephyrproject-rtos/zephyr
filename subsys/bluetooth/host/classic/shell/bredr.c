@@ -2134,6 +2134,39 @@ static int cmd_write_eir_name(const struct shell *sh, size_t argc, char *argv[])
 	return 0;
 }
 
+static int cmd_set_channel_classification(const struct shell *sh, size_t argc, char *argv[])
+{
+	uint8_t bit_map[10] = {0};
+	size_t len = strlen(argv[1]);
+	int err;
+
+	ARG_UNUSED(argc);
+
+	if (len != (sizeof(bit_map) * 2U)) {
+		shell_error(sh, "Invalid channel classification, expected %zu hex digits",
+			    sizeof(bit_map) * 2U);
+		return -ENOEXEC;
+	}
+
+	if (hex2bin(argv[1], len, bit_map, sizeof(bit_map)) != sizeof(bit_map)) {
+		shell_error(sh, "Invalid channel classification, expected %zu hex digits",
+			    sizeof(bit_map) * 2U);
+		return -ENOEXEC;
+	}
+	sys_mem_swap(bit_map, sizeof(bit_map));
+
+	err = bt_br_set_channel_classification(bit_map);
+	if (err != 0) {
+		shell_error(sh, "Failed to set channel classification (err %d)", err);
+		return err;
+	}
+
+	bit_map[9] &= BIT_MASK(7);
+	shell_print(sh, "Channel classification set to:");
+	shell_hexdump(sh, bit_map, sizeof(bit_map));
+	return 0;
+}
+
 static int cmd_default_handler(const struct shell *sh, size_t argc, char **argv)
 {
 	if (argc == 1) {
@@ -2248,6 +2281,9 @@ SHELL_STATIC_SUBCMD_SET_CREATE(br_cmds,
 	SHELL_CMD_ARG(cod-get, NULL, HELP_NONE, cmd_get_class_of_device, 1, 0),
 	SHELL_CMD_ARG(cod-set, NULL, "<cod>", cmd_set_class_of_device, 2, 0),
 	SHELL_CMD_ARG(write-eir-name, NULL, HELP_NONE, cmd_write_eir_name, 1, 0),
+	SHELL_CMD_ARG(set-channel-classification, NULL,
+		      "<channel-classification: XXXXXXXXXXXXXXXXXXXX> (78-0)",
+		      cmd_set_channel_classification, 2, 0),
 	SHELL_SUBCMD_SET_END
 );
 
