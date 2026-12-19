@@ -75,6 +75,36 @@ static void complete(const struct device *dev, int status, void *userdata)
 }
 #endif
 
+#if defined(CONFIG_SPI_NXP_LPSPI_CPU_RTIO) && defined(CONFIG_PM_DEVICE_RUNTIME)
+ZTEST(spi_pm, test_lpspi_rtio_runtime_chain)
+{
+	const struct device *bus = spi_pm_target.bus;
+	uint8_t tx[SPI_PM_LEN] = {SPI_PM_RDID};
+	uint8_t rx[2][SPI_PM_LEN] = {0};
+	struct rtio_cqe cqes[ARRAY_SIZE(rx)];
+	struct rtio_sqe *first = rtio_sqe_acquire(&test_rtio);
+	struct rtio_sqe *second = rtio_sqe_acquire(&test_rtio);
+	int count;
+
+	zassert_not_null(first);
+	zassert_not_null(second);
+	rtio_sqe_prep_transceive(first, &test_iodev, RTIO_PRIO_NORM, tx, rx[0], sizeof(tx), NULL);
+	rtio_sqe_prep_transceive(second, &test_iodev, RTIO_PRIO_NORM, tx, rx[1], sizeof(tx), NULL);
+	first->flags |= RTIO_SQE_CHAINED;
+
+	zassert_ok(pm_device_runtime_enable(bus));
+	zassert_ok(rtio_submit(&test_rtio, 0));
+	count = rtio_cqe_copy_out(&test_rtio, cqes, ARRAY_SIZE(cqes), K_SECONDS(1));
+	zassert_equal(count, ARRAY_SIZE(cqes), "Got %d chained completions", count);
+	for (size_t i = 0; i < ARRAY_SIZE(cqes); i++) {
+		zassert_ok(cqes[i].result);
+		spi_pm_check_reply(rx[i]);
+	}
+	zassert_equal(pm_device_runtime_usage(bus), 0);
+	zassert_ok(pm_device_runtime_disable(bus));
+}
+#endif
+
 ZTEST(spi_pm, test_lpspi_active_transfer)
 {
 	const struct device *bus = spi_pm_target.bus;
@@ -233,5 +263,26 @@ ZTEST(spi_pm, test_lpspi_timeout_releases_pm)
 	zassert_ok(pm_device_action_run(bus, PM_DEVICE_ACTION_SUSPEND));
 	zassert_ok(pm_device_action_run(bus, PM_DEVICE_ACTION_RESUME));
 	spi_pm_check_transfer(&spi_pm_target);
+}
+#endif
+
+#if defined(CONFIG_SPI_NXP_LPSPI_RTIO_DMA) && DT_NODE_HAS_STATUS_OKAY(GPIO_CS_NODE)
+ZTEST(spi_pm, test_lpspi_non_dma_instance)
+{
+	const struct device *bus = DEVICE_DT_GET(GPIO_CS_NODE);
+	LPSPI_Type *const base = (LPSPI_Type *)DT_REG_ADDR(GPIO_CS_NODE);
+	const struct spi_config cfg = {.frequency = 1000000, .operation = SPI_WORD_SET(8)};
+	uint8_t data[SPI_PM_LEN] = {0};
+	const struct spi_buf tx_buf = {.buf = data, .len = sizeof(data)};
+	const struct spi_buf_set tx_set = {.buffers = &tx_buf, .count = 1};
+
+	zassert_true(device_is_ready(bus));
+	zassert_ok(pm_device_action_run(bus, PM_DEVICE_ACTION_SUSPEND));
+	zassert_ok(pm_device_action_run(bus, PM_DEVICE_ACTION_TURN_OFF));
+	zassert_ok(pm_device_action_run(bus, PM_DEVICE_ACTION_TURN_ON));
+	zassert_ok(pm_device_action_run(bus, PM_DEVICE_ACTION_RESUME));
+	zassert_false(base->CR & LPSPI_CR_MEN_MASK);
+	zassert_ok(spi_write(bus, &cfg, &tx_set));
+	zassert_false(pm_device_is_busy(bus));
 }
 #endif
