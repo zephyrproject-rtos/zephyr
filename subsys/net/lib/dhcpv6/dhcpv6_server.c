@@ -23,6 +23,7 @@ LOG_MODULE_REGISTER(net_dhcpv6_server, CONFIG_NET_DHCPV6_SERVER_LOG_LEVEL);
 #include <zephyr/net/net_core.h>
 #include <zephyr/net/net_log.h>
 #include <zephyr/net/mld.h>
+#include <zephyr/sys/objpool.h>
 #include <string.h>
 
 #include "dhcpv6_internal.h"
@@ -50,7 +51,6 @@ static const struct net_in6_addr all_dhcpv6_ra_and_servers = {
 };
 
 struct dhcpv6_server_binding {
-	bool in_use;
 	uint8_t duid[sizeof(struct net_dhcpv6_duid_raw)];
 	uint8_t duid_len;
 
@@ -72,11 +72,12 @@ struct dhcpv6_server_ctx {
 	struct net_dhcpv6_server_params params;
 	struct net_dhcpv6_duid_storage serverid;
 	struct net_conn_handle *conn;
-	struct dhcpv6_server_binding bindings[CONFIG_NET_DHCPV6_SERVER_MAX_LEASES];
 };
 
 /* A single server instance is supported. */
 static struct dhcpv6_server_ctx server_ctx;
+SYS_OBJPOOL_DEFINE_STATIC_CONFIGURABLE(bindings, struct dhcpv6_server_binding,
+				       NET_DHCPV6_SERVER_LEASES);
 static K_MUTEX_DEFINE(server_lock);
 
 /* Parsed representation of an incoming client message. */
@@ -166,22 +167,20 @@ static void dhcpv6_server_generate_serverid(struct net_if *iface)
 
 static void dhcpv6_server_free_binding(struct dhcpv6_server_binding *b);
 
-/* Reclaim the bindings whose lease has expired. Without this the (statically
- * allocated) pool would be exhausted by the first
- * CONFIG_NET_DHCPV6_SERVER_MAX_LEASES clients until the server is restarted.
+/* Reclaim the bindings whose lease has expired. Without this the pool would
+ * be exhausted by the first clients until the server is restarted.
  */
 static void dhcpv6_server_reap_bindings(void)
 {
+	struct dhcpv6_server_binding *b;
 	int64_t now = k_uptime_get();
 
-	ARRAY_FOR_EACH(server_ctx.bindings, i) {
-		struct dhcpv6_server_binding *b = &server_ctx.bindings[i];
-
-		if (!b->in_use || b->expiry == 0 || b->expiry > now) {
+	SYS_OBJPOOL_FOR_EACH(&bindings, b) {
+		if (b->expiry == 0 || b->expiry > now) {
 			continue;
 		}
 
-		NET_DBG("Reclaiming expired DHCPv6 lease %zu", i);
+		NET_DBG("Reclaiming expired DHCPv6 lease %zu", sys_objpool_index(&bindings, b));
 
 		dhcpv6_server_free_binding(b);
 	}
@@ -190,11 +189,10 @@ static void dhcpv6_server_reap_bindings(void)
 static struct dhcpv6_server_binding *
 dhcpv6_server_find_binding(const uint8_t *duid, uint8_t duid_len)
 {
-	ARRAY_FOR_EACH(server_ctx.bindings, i) {
-		struct dhcpv6_server_binding *b = &server_ctx.bindings[i];
+	struct dhcpv6_server_binding *b;
 
-		if (b->in_use && b->duid_len == duid_len &&
-		    memcmp(b->duid, duid, duid_len) == 0) {
+	SYS_OBJPOOL_FOR_EACH(&bindings, b) {
+		if (b->duid_len == duid_len && memcmp(b->duid, duid, duid_len) == 0) {
 			return b;
 		}
 	}
@@ -204,21 +202,21 @@ dhcpv6_server_find_binding(const uint8_t *duid, uint8_t duid_len)
 
 static struct dhcpv6_server_binding *dhcpv6_server_alloc_binding(void)
 {
-	ARRAY_FOR_EACH(server_ctx.bindings, i) {
-		if (!server_ctx.bindings[i].in_use) {
-			memset(&server_ctx.bindings[i], 0,
-			       sizeof(server_ctx.bindings[i]));
-			server_ctx.bindings[i].in_use = true;
-			return &server_ctx.bindings[i];
-		}
-	}
-
-	return NULL;
+	return sys_objpool_alloc(&bindings);
 }
 
 static void dhcpv6_server_free_binding(struct dhcpv6_server_binding *b)
 {
-	memset(b, 0, sizeof(*b));
+	sys_objpool_free(&bindings, b);
+}
+
+static void dhcpv6_server_free_bindings(void)
+{
+	struct dhcpv6_server_binding *b;
+
+	SYS_OBJPOOL_FOR_EACH(&bindings, b) {
+		dhcpv6_server_free_binding(b);
+	}
 }
 
 /* Derive a unique address/prefix for a binding from the configured pool base,
@@ -226,7 +224,7 @@ static void dhcpv6_server_free_binding(struct dhcpv6_server_binding *b)
  */
 static uint8_t dhcpv6_server_binding_index(struct dhcpv6_server_binding *b)
 {
-	return (uint8_t)(b - &server_ctx.bindings[0]);
+	return (uint8_t)sys_objpool_index(&bindings, b);
 }
 
 static void dhcpv6_server_assign_addr(struct dhcpv6_server_binding *b,
@@ -1085,20 +1083,20 @@ int net_dhcpv6_server_start(struct net_if *iface,
 	 */
 	if (params->offer_addr &&
 	    (uint32_t)params->addr.s6_addr[15] +
-	    CONFIG_NET_DHCPV6_SERVER_MAX_LEASES > UINT8_MAX) {
+	    CONFIG_NET_DHCPV6_SERVER_LEASES_OBJPOOL_COUNT > UINT8_MAX) {
 		NET_ERR("IA_NA pool base %s does not have room for %d leases",
 			net_sprint_ipv6_addr(&params->addr),
-			CONFIG_NET_DHCPV6_SERVER_MAX_LEASES);
+			CONFIG_NET_DHCPV6_SERVER_LEASES_OBJPOOL_COUNT);
 		return -EINVAL;
 	}
 
 	if (params->offer_prefix &&
 	    (uint32_t)params->prefix.s6_addr[(params->prefix_len - 1U) / 8U] +
-	    CONFIG_NET_DHCPV6_SERVER_MAX_LEASES - 1U > UINT8_MAX) {
+	    CONFIG_NET_DHCPV6_SERVER_LEASES_OBJPOOL_COUNT - 1U > UINT8_MAX) {
 		NET_ERR("IA_PD pool base %s/%u does not have room for %d "
 			"delegations", net_sprint_ipv6_addr(&params->prefix),
 			params->prefix_len,
-			CONFIG_NET_DHCPV6_SERVER_MAX_LEASES);
+			CONFIG_NET_DHCPV6_SERVER_LEASES_OBJPOOL_COUNT);
 		return -EINVAL;
 	}
 
@@ -1156,6 +1154,7 @@ int net_dhcpv6_server_stop(struct net_if *iface)
 		(void)net_udp_unregister(server_ctx.conn);
 	}
 
+	dhcpv6_server_free_bindings();
 	memset(&server_ctx, 0, sizeof(server_ctx));
 
 	k_mutex_unlock(&server_lock);
@@ -1174,6 +1173,7 @@ int net_dhcpv6_server_foreach_lease(struct net_if *iface,
 				    net_dhcpv6_server_lease_cb_t cb,
 				    void *user_data)
 {
+	struct dhcpv6_server_binding *b;
 	int ret = 0;
 
 	if (cb == NULL) {
@@ -1191,13 +1191,8 @@ int net_dhcpv6_server_foreach_lease(struct net_if *iface,
 	/* Do not report leases that have already expired. */
 	dhcpv6_server_reap_bindings();
 
-	ARRAY_FOR_EACH(server_ctx.bindings, i) {
-		struct dhcpv6_server_binding *b = &server_ctx.bindings[i];
+	SYS_OBJPOOL_FOR_EACH(&bindings, b) {
 		struct net_dhcpv6_server_lease lease;
-
-		if (!b->in_use) {
-			continue;
-		}
 
 		lease.duid = b->duid;
 		lease.duid_len = b->duid_len;

@@ -1480,6 +1480,10 @@ Networking
   than the configured value. On networks using a nonzero PTP domain number, set
   :kconfig:option:`CONFIG_PTP_DOMAIN_NUMBER` to match the network.
 
+* :kconfig:option:`CONFIG_NET_DHCPV6_SERVER_MAX_LEASES` has been deprecated. The leases of the
+  DHCPv6 server are kept in an :ref:`object pool <sys_objpool_api>`, use
+  :kconfig:option:`CONFIG_NET_DHCPV6_SERVER_LEASES_OBJPOOL_COUNT` to set their number.
+
 * The ``ZFD_IOCTL_POLL_PREPARE``, ``ZFD_IOCTL_POLL_UPDATE``, and
   ``ZFD_IOCTL_POLL_OFFLOAD`` requests have been deprecated. Implement ``poll_prepare``,
   ``poll_update``, and ``poll_offload`` in :c:struct:`fd_op_vtable` instead. Out-of-tree ioctl

@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "Object pool test"
+
+source "Kconfig.zephyr"
+
+objpool = TEST
+objpool-str = test objects
+objpool-count = 5
+source "lib/utils/Kconfig.template.objpool"
+
+config HEAP_MEM_POOL_ADD_SIZE_TEST
+	int
+	default 2048 if TEST_OBJPOOL_HEAP
+	default 0

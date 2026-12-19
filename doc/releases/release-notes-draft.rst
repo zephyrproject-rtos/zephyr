@@ -490,6 +490,10 @@ Libraries / Subsystems
   * :c:func:`utf8_is_valid` checks a given number of bytes for well-formed UTF-8
     as defined in :rfc:`3629`; overlong sequences, UTF-16 surrogates and code
     points above U+10FFFF are refused.
+  * :ref:`Object pools <sys_objpool_api>` hand out objects of one type from a bounded set and
+    keep track of the allocated ones, replacing arrays of structures with an "in use" member.
+    A pool stores its objects in a static array or on the system heap; subsystems can leave
+    that choice and the number of objects to the user with a Kconfig template.
 
 * Video
 

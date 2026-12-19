@@ -18,6 +18,7 @@ static void reset_server_ctx(void)
 	struct net_in6_addr base = { { { 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0,
 					 0, 0, 0, 0, 0, 0, 0, 0 } } };
 
+	dhcpv6_server_free_bindings();
 	memset(&server_ctx, 0, sizeof(server_ctx));
 	server_ctx.in_use = true;
 	server_ctx.params.offer_addr = true;
@@ -191,14 +192,14 @@ ZTEST(dhcpv6_server, test_pool_exhaustion)
 
 	reset_server_ctx();
 
-	for (int i = 0; i < CONFIG_NET_DHCPV6_SERVER_MAX_LEASES; i++) {
+	for (int i = 0; i < CONFIG_NET_DHCPV6_SERVER_LEASES_OBJPOOL_COUNT; i++) {
 		b = dhcpv6_server_alloc_binding();
 		zassert_not_null(b, "Binding %d should be available", i);
 	}
 
 	zassert_is_null(dhcpv6_server_alloc_binding(),
 			"Pool must be exhausted after %d leases",
-			CONFIG_NET_DHCPV6_SERVER_MAX_LEASES);
+			CONFIG_NET_DHCPV6_SERVER_LEASES_OBJPOOL_COUNT);
 }
 
 ZTEST(dhcpv6_server, test_expired_bindings_are_reclaimed)
@@ -209,7 +210,7 @@ ZTEST(dhcpv6_server, test_expired_bindings_are_reclaimed)
 	reset_server_ctx();
 
 	/* Fill the pool with leases that have already expired. */
-	for (int i = 0; i < CONFIG_NET_DHCPV6_SERVER_MAX_LEASES; i++) {
+	for (int i = 0; i < CONFIG_NET_DHCPV6_SERVER_LEASES_OBJPOOL_COUNT; i++) {
 		b = dhcpv6_server_alloc_binding();
 		zassert_not_null(b, NULL);
 		b->expiry = now - 1;
@@ -219,7 +220,7 @@ ZTEST(dhcpv6_server, test_expired_bindings_are_reclaimed)
 
 	dhcpv6_server_reap_bindings();
 
-	for (int i = 0; i < CONFIG_NET_DHCPV6_SERVER_MAX_LEASES; i++) {
+	for (int i = 0; i < CONFIG_NET_DHCPV6_SERVER_LEASES_OBJPOOL_COUNT; i++) {
 		zassert_not_null(dhcpv6_server_alloc_binding(),
 				 "Expired lease %d should have been reclaimed", i);
 	}

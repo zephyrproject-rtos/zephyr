@@ -379,6 +379,7 @@ config NET_SOCKETS_OFFLOAD_PRIORITY
 config NET_SOCKETS_OFFLOAD_DISPATCHER
 	bool "Intermediate socket offloading layer"
 	depends on NET_SOCKETS_OFFLOAD
+	select SYS_OBJPOOL
 	help
 	  If enabled, an intermediate socket offloading layer is included
 	  (called socket dispatcher), allowing to select an offloaded network
