@@ -196,6 +196,38 @@ void i2c_stm32_pm_put(const struct device *dev)
 	(void)pm_device_runtime_put(dev);
 }
 
+uint32_t i2c_stm32_dt_speed_config(const struct device *dev)
+{
+	const struct i2c_stm32_config *cfg = dev->config;
+	uint32_t speed = i2c_map_dt_bitrate(cfg->bitrate);
+
+	/* Bitrates without an I2C_SPEED_* code are only known from the devicetree */
+	return (speed != 0U) ? speed : I2C_SPEED_SET(I2C_SPEED_DT);
+}
+
+uint32_t i2c_stm32_get_bitrate(const struct device *dev)
+{
+	const struct i2c_stm32_config *cfg = dev->config;
+	struct i2c_stm32_data *data = dev->data;
+
+	switch (I2C_SPEED_GET(data->dev_config)) {
+	case I2C_SPEED_DT:
+		return cfg->bitrate;
+	case I2C_SPEED_STANDARD:
+		return I2C_BITRATE_STANDARD;
+	case I2C_SPEED_FAST:
+		return I2C_BITRATE_FAST;
+	case I2C_SPEED_FAST_PLUS:
+		return I2C_BITRATE_FAST_PLUS;
+	case I2C_SPEED_HIGH:
+		return I2C_BITRATE_HIGH;
+	case I2C_SPEED_ULTRA:
+		return I2C_BITRATE_ULTRA;
+	default:
+		return 0U;
+	}
+}
+
 int i2c_stm32_runtime_configure(const struct device *dev, uint32_t config)
 {
 	const struct i2c_stm32_config *cfg = dev->config;
