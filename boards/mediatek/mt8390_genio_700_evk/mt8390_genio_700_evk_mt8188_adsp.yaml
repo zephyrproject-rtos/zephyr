@@ -1,5 +1,5 @@
-identifier: mt8365/mt8365/adsp
-name: Mediatek mt8365 Audio DSP
+identifier: mt8390_genio_700_evk/mt8188/adsp
+name: MediaTek Genio 700 EVK Audio DSP
 type: mcu
 arch: xtensa
 toolchain:
