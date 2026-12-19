@@ -275,11 +275,10 @@ static inline void ts_register_tx_event(const struct device *dev,
 	}
 }
 
-static inline void eth_wait_for_ptp_ts(const struct device *dev, struct net_pkt *pkt)
+static inline void eth_wait_for_ptp_ts(const struct device *dev)
 {
 	struct nxp_enet_mac_data *data = dev->data;
 
-	net_pkt_ref(pkt);
 	while (k_sem_take(&data->ptp.ptp_ts_sem, K_MSEC(200)) != 0) {
 		LOG_ERR("error on take PTP semaphore");
 	}
@@ -420,6 +419,8 @@ static int eth_nxp_enet_tx(const struct device *dev, struct net_pkt *pkt)
 	struct nxp_enet_mac_data *data = dev->data;
 	size_t total_len = net_pkt_get_len(pkt);
 	bool frame_is_timestamped;
+	const bool lock_tx = IS_ENABLED(CONFIG_SMP) || (CONFIG_ETH_NXP_ENET_TX_BUFFERS > 1);
+	unsigned int irq_lock_key = 0U;
 	status_t ret;
 
 	if (total_len > NET_ETH_MAX_FRAME_SIZE) {
@@ -439,31 +440,64 @@ static int eth_nxp_enet_tx(const struct device *dev, struct net_pkt *pkt)
 		eth_nxp_enet_clear_tx_chksum(data->tx_frame_buf, total_len);
 	}
 
-	frame_is_timestamped = net_pkt_is_tx_timestamping(pkt);
 #if defined(CONFIG_PTP_CLOCK_NXP_ENET)
 	/*
 	 * Without a running 1588 timer there is no timestamp, and reading the timer when the
 	 * frame is reclaimed would wait forever with interrupts locked
 	 */
-	frame_is_timestamped = frame_is_timestamped && data->ptp.ptp_running;
+	frame_is_timestamped = net_pkt_is_tx_timestamping(pkt) && data->ptp.ptp_running;
+#else
+	/* Without the PTP clock driver no TX timestamp exists and no frame context is released */
+	frame_is_timestamped = false;
 #endif
 
 	/*
-	 * The reclaim callback releases the packet given as frame context. Only a
-	 * timestamped frame gets a reference for it, in eth_wait_for_ptp_ts(), so
-	 * only that frame carries the packet.
+	 * The reclaim callback releases the packet given as frame context, so only
+	 * a timestamped frame carries the packet, with a reference for it. Take
+	 * the reference before the send: the TX interrupt can release it as soon
+	 * as the frame is out.
 	 */
+	if (frame_is_timestamped) {
+		net_pkt_ref(pkt);
+	}
+
+	/*
+	 * With TX reclaim, the TX interrupt changes the same SDK ring state
+	 * (used descriptor count, frame info ring, ring full flag) as
+	 * ENET_SendFrame(), which masks interrupts only around a part of its
+	 * update and only on the local CPU. The interrupt handler runs with
+	 * irq_lock() held, so take the same lock here (k_irq_lock() is its
+	 * namespaced name): it is a global lock on SMP, and it keeps the
+	 * interrupt out of the whole update. A spinlock taken only here would
+	 * not keep the interrupt out. The SDK copies the frame into the TX
+	 * buffer inside ENET_SendFrame(), so the copy is in the locked region.
+	 *
+	 * With one TX buffer on one CPU, no lock is necessary: the previous
+	 * frame is reclaimed before its token comes back, so the interrupt has
+	 * nothing to reclaim during the update, and the DMA starts the new
+	 * frame only at the TDAR write, after the update.
+	 */
+	if (lock_tx) {
+		irq_lock_key = k_irq_lock();
+	}
 	ret = ENET_SendFrame(data->base, &data->enet_handle, data->tx_frame_buf, total_len, RING_ID,
 			     frame_is_timestamped, frame_is_timestamped ? pkt : NULL);
+	if (lock_tx) {
+		k_irq_unlock(irq_lock_key);
+	}
 
 	if (ret != kStatus_Success) {
 		LOG_ERR("ENET_SendFrame error: %d", ret);
-		ENET_ReclaimTxDescriptor(data->base, &data->enet_handle, RING_ID);
+		if (frame_is_timestamped) {
+			net_pkt_unref(pkt);
+		}
+		/* The frame did not go to the ring, so its token goes back here */
+		k_sem_give(&data->tx_buf_sem);
 		return -EIO;
 	}
 
 	if (frame_is_timestamped) {
-		eth_wait_for_ptp_ts(dev, pkt);
+		eth_wait_for_ptp_ts(dev);
 	}
 
 	return 0;
@@ -870,6 +904,17 @@ static void eth_callback(ENET_Type *base, enet_handle_t *handle,
 		k_sem_give(&data->rx_thread_sem);
 		break;
 	case kENET_TxEvent:
+		if (frameinfo == NULL) {
+			/*
+			 * With TX reclaim, an event without frame info comes from an
+			 * interrupt pass that saw a TX buffer flag without a TX frame
+			 * flag. The SDK clears both flags in each pass, so a TX frame
+			 * flag that came in between is lost: reclaim here, and the SDK
+			 * then reports each sent frame with its frame info.
+			 */
+			ENET_ReclaimTxDescriptor(base, handle, RING_ID);
+			break;
+		}
 		ts_register_tx_event(dev, frameinfo);
 		k_sem_give(&data->tx_buf_sem);
 		break;
@@ -1130,8 +1175,17 @@ static int eth_nxp_enet_init(const struct device *dev)
 	data->ptp.enet = &data->enet_handle;
 	nxp_enet_driver_cb(config->ptp_clock, NXP_ENET_PTP_CLOCK,
 				NXP_ENET_MODULE_RESET, &data->ptp);
-	ENET_SetTxReclaim(&data->enet_handle, true, 0);
 #endif
+	/*
+	 * With TX reclaim the SDK reports each sent frame on its own, so the TX
+	 * semaphore gets one token back per frame. Without it, the SDK reports one
+	 * event per interrupt pass, and a pass that finds several sent frames
+	 * returns one token for all of them.
+	 */
+	if (ENET_SetTxReclaim(&data->enet_handle, true, 0) != kStatus_Success) {
+		LOG_ERR("TX reclaim not enabled");
+		return -EIO;
+	}
 
 #if !defined(CONFIG_ETH_NXP_ENET_MULTICAST_FILTER)
 	/*
@@ -1311,17 +1365,16 @@ BUILD_ASSERT(CONFIG_NET_BUF_RX_COUNT >=
 
 #ifdef CONFIG_PTP_CLOCK_NXP_ENET
 #define NXP_ENET_PTP_DEV(n) .ptp_clock = DEVICE_DT_GET(DT_INST_PHANDLE(n, ptp_clock)),
+#else
+#define NXP_ENET_PTP_DEV(n)
+#endif
+
+/* TX reclaim keeps the frame info of each frame in flight */
 #define NXP_ENET_FRAMEINFO_ARRAY(n)							\
 	static enet_frame_info_t							\
 		nxp_enet_##n##_tx_frameinfo_array[CONFIG_ETH_NXP_ENET_TX_BUFFERS];
 #define NXP_ENET_FRAMEINFO(n)	\
 	.txFrameInfo = nxp_enet_##n##_tx_frameinfo_array,
-#else
-#define NXP_ENET_PTP_DEV(n)
-#define NXP_ENET_FRAMEINFO_ARRAY(n)
-#define NXP_ENET_FRAMEINFO(n)	\
-	.txFrameInfo = NULL
-#endif
 
 #define NXP_ENET_NODE_HAS_MAC_ADDR_CHECK(n)						\
 	BUILD_ASSERT(NODE_HAS_VALID_MAC_ADDR(DT_DRV_INST(n)) ||				\
