@@ -792,7 +792,7 @@ static int optee_open_session(const struct device *dev, struct tee_open_session_
 	marg->params[1].attr = OPTEE_MSG_ATTR_TYPE_VALUE_INPUT | OPTEE_MSG_ATTR_META;
 
 	memcpy(&marg->params[0].u.value, arg->uuid, sizeof(arg->uuid));
-	memcpy(&marg->params[1].u.value, arg->uuid, sizeof(arg->clnt_uuid));
+	memcpy(&marg->params[1].u.value, arg->clnt_uuid, sizeof(arg->clnt_uuid));
 
 	marg->params[1].u.value.c = arg->clnt_login;
 
