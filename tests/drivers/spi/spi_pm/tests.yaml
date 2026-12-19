@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - drivers
+    - spi
+    - pm
+tests:
+  drivers.spi.pm.device:
+    platform_allow: [frdm_mcxw70/mcxw70ac, frdm_mcxw71/mcxw716c]
+    integration_platforms: [frdm_mcxw70/mcxw70ac]
+  drivers.spi.pm.runtime:
+    platform_allow: [frdm_mcxw70/mcxw70ac, frdm_mcxw71/mcxw716c]
+    integration_platforms: [frdm_mcxw70/mcxw70ac, frdm_mcxw71/mcxw716c]
+    extra_configs:
+      - CONFIG_PM=n
+      - CONFIG_PM_DEVICE_RUNTIME=y
+      - CONFIG_TEST_SPI_PM_RUNTIME=y
+  drivers.spi.pm.runtime_auto:
+    platform_allow: frdm_mcxw70/mcxw70ac
+    integration_platforms: [frdm_mcxw70/mcxw70ac]
+    extra_configs:
+      - CONFIG_FLASH=n
+      - CONFIG_PM=n
+      - CONFIG_PM_DEVICE_RUNTIME=y
+      - CONFIG_PM_DEVICE_RUNTIME_DEFAULT_ENABLE=y
+      - CONFIG_TEST_SPI_PM_RUNTIME=y
+  drivers.spi.pm.disabled:
+    platform_allow: [frdm_mcxw70/mcxw70ac, frdm_mcxw71/mcxw716c]
+    integration_platforms: [frdm_mcxw70/mcxw70ac]
+    extra_configs:
+      - CONFIG_PM=n
+      - CONFIG_PM_DEVICE=n
