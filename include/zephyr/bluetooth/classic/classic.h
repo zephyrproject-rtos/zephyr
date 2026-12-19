@@ -35,7 +35,7 @@ extern "C" {
  * @brief Generic Access Profile (GAP)
  * @defgroup bt_gap Generic Access Profile (GAP)
  * @since 1.0
- * @version 1.2.0
+ * @version 1.2.1
  * @ingroup bluetooth
  * @{
  */
@@ -242,7 +242,9 @@ typedef enum bt_br_conn_req_rsp (*bt_br_conn_req_func_t)(const bt_addr_t *addr, 
  *               @kconfig{CONFIG_BT_ACCEPT_CONN_AS_CENTRAL} is enabled.
  *               If @p func is provided, the conn_req will be passed to the callback function
  *               for the application to decide whether to accept or reject the connection, and
- *               the desired role for the connection.
+ *               the desired role for the connection. The stack still rejects a request that
+ *               @p func accepts, with Unacceptable BD_ADDR (0x0F), when a connection with the
+ *               peer is up or going down, or a request from it has already been accepted.
  *
  * @return Negative if fail set to requested state or requested state has been
  *         already set. Zero if done successfully.
