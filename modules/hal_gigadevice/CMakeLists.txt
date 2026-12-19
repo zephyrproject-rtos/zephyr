@@ -19,6 +19,16 @@ set(gd32_std_src_dir ${gd32_std_dir}/source)
 
 zephyr_library_named(hal_gigadevice)
 
+  # HAL sources include gd32f30x.h from their own directory, so the Zephyr
+  # wrapper header cannot provide the density macro for them.
+  if(CONFIG_SOC_GD32F303_HD)
+    zephyr_library_compile_definitions(GD32F30X_HD)
+  elseif(CONFIG_SOC_GD32F303_XD)
+    zephyr_library_compile_definitions(GD32F30X_XD)
+  elseif(CONFIG_SOC_GD32F303_CL)
+    zephyr_library_compile_definitions(GD32F30X_CL)
+  endif()
+
 zephyr_compile_definitions(${gd32_soc_uc})
 
 # The header files of GigaDevice firmware are reference HXTAL_VALUE.
@@ -62,6 +72,9 @@ if(${CONFIG_SOC_SERIES_GD32A50X})
 endif()
 
 # Global includes to be used outside hal_gigadevice
+  if(CONFIG_SOC_SERIES_GD32F30X)
+    zephyr_include_directories(${CMAKE_CURRENT_SOURCE_DIR}/include)
+  endif()
 zephyr_include_directories(${gd32_soc_sys_dir}/include)
 zephyr_include_directories(${gd32_std_dir}/include)
 zephyr_include_directories(${ZEPHYR_HAL_GIGADEVICE_MODULE_DIR}/include)
