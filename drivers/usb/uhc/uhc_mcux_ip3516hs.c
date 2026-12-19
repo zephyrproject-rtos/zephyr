@@ -111,7 +111,7 @@ static void uhc_mcux_transfer_callback(void *param, usb_host_transfer_t *transfe
 {
 	const struct device *dev = (const struct device *)param;
 	struct uhc_transfer *const xfer = (struct uhc_transfer *const)(transfer->uhc_xfer);
-	int err = -EIO;
+	int err = -EPROTO;
 
 	if (status == kStatus_USB_Success) {
 		err = 0;
@@ -138,6 +138,8 @@ static void uhc_mcux_transfer_callback(void *param, usb_host_transfer_t *transfe
 
 	if (status == kStatus_USB_TransferStall) {
 		err = -EPIPE;
+	} else if (status == kStatus_USB_TransferCancel) {
+		err = -ECONNRESET;
 	}
 
 	if ((xfer->buf != NULL) && (transfer->transferBuffer != NULL) &&

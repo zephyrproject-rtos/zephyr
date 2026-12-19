@@ -384,6 +384,10 @@ static int vrt_handle_reply(const struct device *dev,
 	case UVB_REPLY_ACK:
 		vrt_hrslt_success(dev, pkt);
 		break;
+	case UVB_REPLY_TIMEOUT:
+		ret = -EPROTO;
+		vrt_xfer_drop_active(dev, ret);
+		break;
 	default:
 		vrt_xfer_drop_active(dev, -EINVAL);
 		ret = -EINVAL;
