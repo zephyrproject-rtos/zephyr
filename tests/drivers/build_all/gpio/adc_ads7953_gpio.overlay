@@ -1,0 +1,48 @@
+/*
+ * Copyright (c) 2026 Jabil Inc.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	test {
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		test_gpio: gpio@deadbeef {
+			compatible = "vnd,gpio";
+			gpio-controller;
+			reg = <0xdeadbeef 0x1000>;
+			#gpio-cells = <2>;
+			status = "okay";
+		};
+
+		test_spi: spi@33334444 {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			compatible = "vnd,spi";
+			reg = <0x33334444 0x1000>;
+			status = "okay";
+			clock-frequency = <2000000>;
+
+			cs-gpios = <&test_gpio 0 0>;
+
+			test_spi_ads7953: ads7953@0 {
+				compatible = "ti,ads7953";
+				status = "okay";
+				spi-max-frequency = <10000000>;
+				reg = <0x00>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+				#io-channel-cells = <1>;
+
+				test_spi_ads7953_gpio: ads7953_gpio {
+					compatible = "ti,ads7953-gpio";
+					gpio-controller;
+					ngpios = <4>;
+					#gpio-cells = <2>;
+				};
+			};
+		};
+	};
+};

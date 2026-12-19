@@ -1,15 +1,18 @@
 /* TI ADS79xx Series ADCs
  *
  * Copyright (c) 2026 James Walmsley <james@fullfat-fs.co.uk>
+ * Copyright (c) 2026 Jabil Inc.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/adc.h>
+#include <zephyr/drivers/adc/ads79xx.h>
 #include <zephyr/drivers/spi.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/kernel.h>
+#include <zephyr/sys/util.h>
 #include <sys/errno.h>
 
 LOG_MODULE_REGISTER(adc_ads79xx, CONFIG_ADC_LOG_LEVEL);
@@ -39,6 +42,8 @@ enum ads79xx_cr_mode {
 #define ADS79xx_CR_OUTPUT_GPIO  BIT(4)
 #define ADS79xx_CR_GPIO_DATA(d) ((d & 0xf) << 0)
 
+#define ADS79XX_GPIO_MAX 3U
+
 struct ads79xx_config {
 	struct spi_dt_spec spi;
 	uint8_t channels;
@@ -57,6 +62,10 @@ struct ads79xx_data {
 
 	struct k_thread thread;
 	struct k_sem sem;
+
+	struct k_mutex gpio_lock;
+	uint8_t gpio_direction;
+	uint8_t gpio_value;
 
 	K_KERNEL_STACK_MEMBER(stack, CONFIG_ADC_ADS79XX_ACQUISITION_THREAD_STACK_SIZE);
 };
@@ -211,10 +220,12 @@ static int ads79xx_prog_auto1_mask(const struct device *dev, uint16_t mask)
 static int ads79xx_set_mode_auto1(const struct device *dev, bool reset_counter)
 {
 	const struct ads79xx_config *cfg = dev->config;
+	const struct ads79xx_data *data = dev->data;
 	uint16_t w;
 	uint16_t rx;
 
-	w = ads79xx_ctrl_auto1(reset_counter, false, (cfg->range == 2), false, 0);
+	w = ads79xx_ctrl_auto1(reset_counter, false, (cfg->range == 2), false,
+			       data->gpio_value & 0x0Fu);
 
 	return ads79xx_spi_transfer(dev, w, &rx);
 }
@@ -334,6 +345,231 @@ static void ads79xx_fail(struct ads79xx_data *data, int err)
 	adc_context_complete(&data->ctx, err);
 }
 
+static inline uint16_t ads79xx_gpio_program_direction_command(uint8_t direction)
+{
+	return ADS79xx_CR_MODE(ADS79xx_CR_MODE_PROGRAM_GPIO) | ((uint16_t)direction & 0x0Fu);
+}
+
+static inline uint16_t ads79xx_gpio_manual_gpio_command(const struct ads79xx_config *cfg,
+							uint8_t gpio_nibble)
+{
+	uint16_t cmd = ADS79xx_CR_MODE(ADS79xx_CR_MODE_MANUAL) | ADS79xx_CR_WRITE |
+		       ADS79xx_CR_OUTPUT_GPIO | ADS79xx_CR_GPIO_DATA(gpio_nibble) |
+		       ADS79xx_CR_CHAN(0);
+
+	if (cfg->range == 2) {
+		cmd |= ADS79xx_CR_RANGE_2X;
+	}
+
+	return cmd;
+}
+
+static int ads79xx_gpio_spi_program_direction(const struct device *dev, uint8_t direction)
+{
+	return ads79xx_spi_transfer(dev, ads79xx_gpio_program_direction_command(direction), NULL);
+}
+
+static int ads79xx_gpio_spi_write_gpio_nibble(const struct device *dev, uint8_t nibble)
+{
+	const struct ads79xx_config *cfg = dev->config;
+	int ret;
+
+	/*
+	 * Manual-mode control register updates (including DI03-00 GPIO output
+	 * levels) are pipelined and take effect on the following SPI frame.
+	 */
+	ret = ads79xx_spi_transfer(dev, ads79xx_gpio_manual_gpio_command(cfg, nibble), NULL);
+	if (ret != 0) {
+		return ret;
+	}
+
+	return ads79xx_spi_transfer(dev, ads79xx_ctrl_continue(), NULL);
+}
+
+static int ads79xx_gpio_spi_read_gpio_nibble(const struct device *dev, uint8_t *nibble_out)
+{
+	const struct ads79xx_config *cfg = dev->config;
+	const struct ads79xx_data *data = dev->data;
+	uint16_t rx = 0;
+	int ret;
+
+	/*
+	 * Frame 1 latches DI04 = 1 (GPIO readback on SDO[15:12]) while
+	 * preserving the cached output levels in DI03-00; its MISO reflects
+	 * the previous frame's mode (e.g. ADC channel address after AUTO-1).
+	 * Frame 2 clocks out the live GPIO3-GPIO0 nibble on SDO[15:12].
+	 */
+	ret = ads79xx_spi_transfer(
+		dev, ads79xx_gpio_manual_gpio_command(cfg, data->gpio_value & 0x0Fu), NULL);
+	if (ret != 0) {
+		return ret;
+	}
+
+	ret = ads79xx_spi_transfer(dev, ads79xx_ctrl_continue(), &rx);
+	if (ret == 0) {
+		*nibble_out = ads79xx_rx_addr(cfg, rx) & 0x0Fu;
+	}
+
+	return ret;
+}
+
+static int ads79xx_gpio_validate_pin(const struct device *dev, uint8_t pin)
+{
+	if (pin > ADS79XX_GPIO_MAX) {
+		LOG_ERR("%s: invalid pin %u", dev->name, pin);
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
+int ads79xx_gpio_set_output(const struct device *dev, uint8_t pin, bool initial_value)
+{
+	struct ads79xx_data *data = dev->data;
+	int ret;
+
+	ret = ads79xx_gpio_validate_pin(dev, pin);
+	if (ret != 0) {
+		return ret;
+	}
+
+	k_mutex_lock(&data->gpio_lock, K_FOREVER);
+	data->gpio_direction |= BIT(pin);
+	WRITE_BIT(data->gpio_value, pin, initial_value);
+
+	ret = ads79xx_gpio_spi_program_direction(dev, data->gpio_direction);
+	if (ret == 0) {
+		ret = ads79xx_gpio_spi_write_gpio_nibble(dev, data->gpio_value & 0x0Fu);
+	}
+	data->auto1_mask = 0;
+	k_mutex_unlock(&data->gpio_lock);
+
+	return ret;
+}
+
+int ads79xx_gpio_set_input(const struct device *dev, uint8_t pin)
+{
+	struct ads79xx_data *data = dev->data;
+	int ret;
+
+	ret = ads79xx_gpio_validate_pin(dev, pin);
+	if (ret != 0) {
+		return ret;
+	}
+
+	k_mutex_lock(&data->gpio_lock, K_FOREVER);
+	data->gpio_direction &= ~BIT(pin);
+	data->gpio_value &= ~BIT(pin);
+	ret = ads79xx_gpio_spi_program_direction(dev, data->gpio_direction);
+	data->auto1_mask = 0;
+	k_mutex_unlock(&data->gpio_lock);
+
+	return ret;
+}
+
+int ads79xx_gpio_deconfigure(const struct device *dev, uint8_t pin)
+{
+	return ads79xx_gpio_set_input(dev, pin);
+}
+
+int ads79xx_gpio_set_pin_value(const struct device *dev, uint8_t pin, bool value)
+{
+	struct ads79xx_data *data = dev->data;
+	int ret;
+
+	ret = ads79xx_gpio_validate_pin(dev, pin);
+	if (ret != 0) {
+		return ret;
+	}
+
+	k_mutex_lock(&data->gpio_lock, K_FOREVER);
+	if ((data->gpio_direction & BIT(pin)) == 0) {
+		LOG_ERR("%s: gpio pin %u not configured as output", dev->name, pin);
+		ret = -EINVAL;
+	} else {
+		WRITE_BIT(data->gpio_value, pin, value);
+		ret = ads79xx_gpio_spi_write_gpio_nibble(dev, data->gpio_value & 0x0Fu);
+		data->auto1_mask = 0;
+	}
+	k_mutex_unlock(&data->gpio_lock);
+
+	return ret;
+}
+
+int ads79xx_gpio_get_pin_value(const struct device *dev, uint8_t pin, bool *out_value)
+{
+	struct ads79xx_data *data = dev->data;
+	uint8_t nibble = 0;
+	int ret;
+
+	ret = ads79xx_gpio_validate_pin(dev, pin);
+	if (ret != 0) {
+		return ret;
+	}
+
+	k_mutex_lock(&data->gpio_lock, K_FOREVER);
+	if ((data->gpio_direction & BIT(pin)) != 0) {
+		LOG_ERR("%s: gpio pin %u not configured as input", dev->name, pin);
+		ret = -EINVAL;
+	} else {
+		ret = ads79xx_gpio_spi_read_gpio_nibble(dev, &nibble);
+		if (ret == 0) {
+			*out_value = (nibble & BIT(pin)) != 0;
+		}
+		data->auto1_mask = 0;
+	}
+	k_mutex_unlock(&data->gpio_lock);
+
+	return ret;
+}
+
+int ads79xx_gpio_port_get_raw(const struct device *dev, gpio_port_value_t *value)
+{
+	struct ads79xx_data *data = dev->data;
+	uint8_t nibble = 0;
+	int ret;
+
+	k_mutex_lock(&data->gpio_lock, K_FOREVER);
+	ret = ads79xx_gpio_spi_read_gpio_nibble(dev, &nibble);
+	if (ret == 0) {
+		*value = nibble;
+	}
+	data->auto1_mask = 0;
+	k_mutex_unlock(&data->gpio_lock);
+
+	return ret;
+}
+
+int ads79xx_gpio_port_set_masked_raw(const struct device *dev, gpio_port_pins_t mask,
+				     gpio_port_value_t value)
+{
+	struct ads79xx_data *data = dev->data;
+	int ret;
+
+	k_mutex_lock(&data->gpio_lock, K_FOREVER);
+	data->gpio_value =
+		(uint8_t)(((data->gpio_value & ~mask) | (mask & value)) & data->gpio_direction);
+	ret = ads79xx_gpio_spi_write_gpio_nibble(dev, data->gpio_value & 0x0Fu);
+	data->auto1_mask = 0;
+	k_mutex_unlock(&data->gpio_lock);
+
+	return ret;
+}
+
+int ads79xx_gpio_port_toggle_bits(const struct device *dev, gpio_port_pins_t pins)
+{
+	struct ads79xx_data *data = dev->data;
+	int ret;
+
+	k_mutex_lock(&data->gpio_lock, K_FOREVER);
+	data->gpio_value = (uint8_t)((data->gpio_value ^ pins) & data->gpio_direction);
+	ret = ads79xx_gpio_spi_write_gpio_nibble(dev, data->gpio_value & 0x0Fu);
+	data->auto1_mask = 0;
+	k_mutex_unlock(&data->gpio_lock);
+
+	return ret;
+}
+
 static void ads79xx_acquisition_thread(void *p1, void *p2, void *p3)
 {
 	ARG_UNUSED(p2);
@@ -346,7 +582,11 @@ static void ads79xx_acquisition_thread(void *p1, void *p2, void *p3)
 	int ret;
 
 	/* Prime the ads79xx */
-	ret = ads79xx_spi_transfer(dev, ads79xx_manual_command(cfg, 0), &dummy);
+	k_mutex_lock(&data->gpio_lock, K_FOREVER);
+	ret = ads79xx_spi_transfer(
+		dev, ads79xx_manual_command(cfg, 0) | ADS79xx_CR_GPIO_DATA(data->gpio_value),
+		&dummy);
+	k_mutex_unlock(&data->gpio_lock);
 	if (ret) {
 		LOG_ERR("SPI transfer failed (err %d)", ret);
 	}
@@ -354,26 +594,28 @@ static void ads79xx_acquisition_thread(void *p1, void *p2, void *p3)
 	while (true) {
 		k_sem_take(&data->sem, K_FOREVER);
 
+		k_mutex_lock(&data->gpio_lock, K_FOREVER);
+
 		if (data->auto1_mask != data->channels) {
 			LOG_DBG("programming auto-1 channel mask");
 			ret = ads79xx_prog_auto1_mask(dev, data->channels);
 			if (ret) {
 				LOG_ERR("failed to configure acquisition (err %d)", ret);
 				ads79xx_fail(data, ret);
-				continue;
+				goto sampling_done;
 			}
 			ret = ads79xx_set_mode_auto1(dev, true);
 			if (ret) {
 				LOG_ERR("failed to enter auto-1 (err %d)", ret);
 				ads79xx_fail(data, ret);
-				continue;
+				goto sampling_done;
 			}
 			/* consume the first frame - its junk. */
 			ret = ads79xx_continue(dev, NULL);
 			if (ret) {
 				LOG_ERR("SPI transfer failed (err %d)", ret);
 				ads79xx_fail(data, ret);
-				continue;
+				goto sampling_done;
 			}
 			data->auto1_mask = data->channels;
 		}
@@ -386,14 +628,16 @@ static void ads79xx_acquisition_thread(void *p1, void *p2, void *p3)
 			if (ret) {
 				LOG_ERR("acquisition failed (err %d)", ret);
 				ads79xx_fail(data, ret);
-				goto acquisition_failed;
+				goto sampling_done;
 			}
 			*data->buffer++ = ads79xx_sample(cfg, rx);
 			LOG_DBG("rx_addr: %d, sample: %d", ads79xx_rx_addr(cfg, rx),
 				ads79xx_sample(cfg, rx));
 		}
 		adc_context_on_sampling_done(&data->ctx, data->dev);
-acquisition_failed:;
+
+sampling_done:
+		k_mutex_unlock(&data->gpio_lock);
 	}
 }
 
@@ -406,6 +650,9 @@ int ads79xx_init(const struct device *dev)
 
 	adc_context_init(&data->ctx);
 	k_sem_init(&data->sem, 0, 1);
+	k_mutex_init(&data->gpio_lock);
+	data->gpio_direction = 0U;
+	data->gpio_value = 0U;
 
 	if (!spi_is_ready_dt(&config->spi)) {
 		LOG_ERR("SPI bus %s not ready", config->spi.bus->name);
