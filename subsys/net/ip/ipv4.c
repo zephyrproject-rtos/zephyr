@@ -420,7 +420,11 @@ enum net_verdict net_ipv4_input(struct net_pkt *pkt)
 		goto drop;
 	}
 
-	if (net_ipv4_is_addr_bcast_raw(net_pkt_iface(pkt), hdr->src)) {
+	/* For a packet that is not looped back, net_ipv4_is_my_addr_raw() above
+	 * has already tested the source against the broadcast addresses of all
+	 * the interfaces, so do it again for a looped back packet only.
+	 */
+	if (net_pkt_is_loopback(pkt) && net_ipv4_is_addr_bcast_raw(net_pkt_iface(pkt), hdr->src)) {
 		NET_DBG("DROP: src addr is %s", "bcast");
 		goto drop;
 	}

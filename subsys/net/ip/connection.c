@@ -576,6 +576,13 @@ static bool conn_are_endpoints_valid(struct net_pkt *pkt, uint8_t family,
 	bool is_my_src_addr;
 	bool is_same_src_and_dst_addr;
 
+	/* End-points with different ports are always valid. Test the ports
+	 * first, as the source address test below locks each interface.
+	 */
+	if (src_port != dst_port) {
+		return true;
+	}
+
 	if (IS_ENABLED(CONFIG_NET_IPV4) && family == NET_AF_INET) {
 		is_my_src_addr = net_ipv4_is_my_addr_raw(ip_hdr->ipv4->src);
 		is_same_src_and_dst_addr = net_ipv4_addr_cmp_raw(
@@ -588,9 +595,7 @@ static bool conn_are_endpoints_valid(struct net_pkt *pkt, uint8_t family,
 		return true;
 	}
 
-	bool is_same_src_and_dst_port = src_port == dst_port;
-	bool are_invalid_endpoints =
-		(is_same_src_and_dst_addr || is_my_src_addr) && is_same_src_and_dst_port;
+	bool are_invalid_endpoints = is_same_src_and_dst_addr || is_my_src_addr;
 
 	return !are_invalid_endpoints;
 }
@@ -1029,9 +1034,6 @@ enum net_verdict net_conn_input(struct net_pkt *pkt,
 	if (IS_ENABLED(CONFIG_NET_IPV4) && pkt_family == NET_AF_INET) {
 		if (net_ipv4_is_addr_mcast_raw(ip_hdr->ipv4->dst)) {
 			is_mcast_pkt = true;
-		} else if (net_if_ipv4_is_addr_bcast_raw(pkt_iface,
-							 ip_hdr->ipv4->dst)) {
-			is_bcast_pkt = true;
 		}
 	} else if (IS_ENABLED(CONFIG_NET_IPV6) && pkt_family == NET_AF_INET6) {
 		is_mcast_pkt = net_ipv6_is_addr_mcast_raw(ip_hdr->ipv6->dst);
@@ -1137,6 +1139,15 @@ enum net_verdict net_conn_input(struct net_pkt *pkt,
 	}
 
 	NET_DBG("No match found.");
+
+	/* Only the error reply below needs to know if the destination is a
+	 * broadcast address: 255.255.255.255 or the subnet broadcast address of
+	 * the receiving interface. The subnet test locks the interface, so do it
+	 * only when no connection matched.
+	 */
+	if (IS_ENABLED(CONFIG_NET_IPV4) && pkt_family == NET_AF_INET && !is_mcast_pkt) {
+		is_bcast_pkt = net_ipv4_is_addr_bcast_raw(pkt_iface, ip_hdr->ipv4->dst);
+	}
 
 	if ((pkt_family == NET_AF_INET || pkt_family == NET_AF_INET6) &&
 	    !(is_mcast_pkt || is_bcast_pkt)) {
