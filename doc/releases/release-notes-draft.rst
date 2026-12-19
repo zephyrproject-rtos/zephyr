@@ -518,6 +518,10 @@ Devicetree
   bits, encoded as one cell (32-bit) or two cells (64-bit, high word first) and read with a scalar
   ``DT_PROP`` macro.
 
+* On the MIMXRT2660-EVK, applications can control the core supply and five LDOs through
+  the regulator API. Boards can describe supply connections and low-power settings in
+  devicetree.
+
 * Counter alarm channels can be referenced from devicetree with a ``counter-alarms`` specifier, for
   counter nodes that set ``#counter-alarm-cells``. A consumer reads it into a
   :c:struct:`counter_alarm_dt_spec` with :c:macro:`COUNTER_ALARM_DT_SPEC_GET` and passes it to

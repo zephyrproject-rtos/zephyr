@@ -1,0 +1,47 @@
+# SPDX-FileCopyrightText: Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+config REGULATOR_NXP_PMU_POWERCON
+	bool "NXP PMU/POWERCON regulator driver"
+	default y
+	select REGULATOR_THREAD_SAFE_REFCNT if MULTITHREADING
+	depends on DT_HAS_NXP_PMU_POWERCON_REGULATOR_ENABLED
+	# SDK local atomic ownership serializes callers on one core.
+	depends on !SMP
+	help
+	  Enable DCDC, LDO_VDD_0V8, LDO_VDD_1V8, LDO_VDDA_1V8, LDOA_0V8
+	  and LDOQ_0V8 through the NXP PMU, POWERCON and CGU.
+	  Configuration, fault-status polling and sensor IRQ recording work
+	  without multithreading.
+
+if REGULATOR_NXP_PMU_POWERCON
+
+config REGULATOR_NXP_PMU_POWERCON_CONTROLLER_INIT_PRIORITY
+	int "PMU/POWERCON controller initialization priority"
+	default 79
+	help
+	  Initialize the shared PMU/POWERCON controller before the individual
+	  regulators at PRE_KERNEL_1. Regulators check that their parent device
+	  is ready. This value must be lower than
+	  REGULATOR_NXP_PMU_POWERCON_REGULATOR_INIT_PRIORITY.
+
+config REGULATOR_NXP_PMU_POWERCON_REGULATOR_INIT_PRIORITY
+	int "PMU output regulator initialization priority"
+	default 80
+	help
+	  Initialize PMU regulators after their fixed input supplies and before
+	  devices that consume their outputs. This value must be higher than
+	  REGULATOR_FIXED_INIT_PRIORITY and lower than
+	  REGULATOR_NXP_PMU_POWERCON_CLOCK_LDO_INIT_PRIORITY. All of these priorities
+	  are at PRE_KERNEL_1 and do not order the earlier SoC clock setup.
+
+config REGULATOR_NXP_PMU_POWERCON_CLOCK_LDO_INIT_PRIORITY
+	int "Clock-source LDO regulator initialization priority"
+	default 81
+	help
+	  Initialize the LDOA and LDOQ clock-source supplies at PRE_KERNEL_1 after their
+	  LDO_VDDA_1V8 input regulator.
+	  These devices acquire a vin-supply reference during initialization,
+	  so REGULATOR_NXP_PMU_POWERCON_REGULATOR_INIT_PRIORITY must be lower.
+
+endif # REGULATOR_NXP_PMU_POWERCON

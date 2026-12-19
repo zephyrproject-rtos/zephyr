@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_MIMXRT2660_EVK_MIMXRT2663_CM85
+
+# The PMU outputs acquire their MP2143DJ supply during pre-kernel init.
+configdefault REGULATOR_FIXED_EARLY_BOOT_SUPPLIES
+	default y if REGULATOR_NXP_PMU_POWERCON
+
+endif
