@@ -1,0 +1,23 @@
+# Copyright (c) 2026 A Blue Thing In The Cloud S.L.U.
+# SPDX-License-Identifier: Apache-2.0
+
+description: Qorvo DW3110 UWB transceiver connected via SPI
+
+compatible: "qorvo,dw3110"
+
+class: dw3110
+
+include: spi-device.yaml
+
+properties:
+  reset-gpios:
+    type: phandle-array
+    required: true
+    description: |
+      Active-low bidirectional reset. Drive low using open drain and release
+      to high impedance; never actively drive the DW3110 reset line high.
+
+  irq-gpios:
+    type: phandle-array
+    required: true
+    description: Interrupt output from the transceiver.
