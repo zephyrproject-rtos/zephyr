@@ -3,7 +3,6 @@
 
 # Enable MPU
 CONFIG_ARM_MPU=y
-CONFIG_NULL_POINTER_EXCEPTION_DETECTION_NONE=y
 
 # Enable TrustZone-M
 CONFIG_ARM_TRUSTZONE_M=y
@@ -28,14 +27,7 @@ CONFIG_GPIO=y
 CONFIG_CACHE_MANAGEMENT=n
 CONFIG_EXTERNAL_CACHE=n
 
-# Start SYSCOUNTER on driver init
-CONFIG_NRF_GRTC_START_SYSCOUNTER=y
-
 # TF-M BL2 is not supported
 CONFIG_TFM_BL2=n
 # Silencing TF-M logging is not supported
 CONFIG_TFM_LOG_LEVEL_SILENCE=n
-
-# The oscillators are configured as secure and cannot be configured
-# from the non-secure application, so nrfx must not touch them.
-CONFIG_NRF_SKIP_CLOCK_CONFIG=y
