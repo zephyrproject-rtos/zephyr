@@ -10,7 +10,8 @@
 
 int pm_cpu_on(unsigned long cpuid, uintptr_t entry_point)
 {
-	struct sbiret ret = sbi_hart_start(_kernel.cpus[cpuid].arch.hartid, entry_point, 0);
+	struct sbiret ret = sbi_hart_start(_kernel.cpus[cpuid].arch.hartid, entry_point,
+					   Z_RISCV_SBI_HSM_OPAQUE_SECONDARY);
 
 	return sbi_err_to_errno(ret.error);
 }

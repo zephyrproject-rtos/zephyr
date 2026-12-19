@@ -25,11 +25,17 @@ static ALWAYS_INLINE _cpu_t *arch_curr_cpu(void)
 #endif
 }
 
+#ifdef CONFIG_RISCV_S_MODE_EXTERNAL_SBI
+extern unsigned long z_riscv_boot_hartid;
+#endif
+
 static ALWAYS_INLINE uint32_t arch_proc_id(void)
 {
 #ifdef CONFIG_RISCV_S_MODE
 #if defined(CONFIG_SMP) || (CONFIG_MP_MAX_NUM_CPUS > 1)
 	return arch_curr_cpu()->arch.hartid;
+#elif defined(CONFIG_RISCV_S_MODE_EXTERNAL_SBI)
+	return z_riscv_boot_hartid;
 #else
 	return CONFIG_RV_BOOT_HART;
 #endif
