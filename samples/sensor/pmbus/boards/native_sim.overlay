@@ -1,0 +1,33 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Linumiz
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	pmbus0: pmbus0 {
+		compatible = "zephyr,pmbus";
+		smbus = <&smbus0>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		pmbus-device@40 {
+			compatible = "zephyr,pmbus-device";
+			reg = <0x40>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			sensor@0 {
+				compatible = "zephyr,pmbus-sensor";
+				reg = <0>;
+			};
+		};
+	};
+
+	smbus0: smbus0 {
+		compatible = "zephyr,smbus-i2c";
+		i2c = <&i2c0>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+	};
+};
