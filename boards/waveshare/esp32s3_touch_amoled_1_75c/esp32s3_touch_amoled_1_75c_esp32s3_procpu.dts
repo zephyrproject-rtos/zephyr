@@ -150,7 +150,7 @@
 		compatible = "chipone,co5300";
 		reg = <0>;
 		spi-max-frequency = <40000000>;
-		pixel-format = "rgb565";
+		pixel-format = "rgb565x";
 		width = <466>;
 		height = <466>;
 		reset-gpios = <&gpio0 1 GPIO_ACTIVE_HIGH>;
