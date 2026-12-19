@@ -886,7 +886,7 @@ static DEVICE_API(dmic, dmic_ops) = {
                                                                                                    \
 	PM_DEVICE_DT_INST_DEFINE(index, ifx_dmic_pm_action);                                       \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(index, &ifx_dmic_init, PM_DEVICE_DT_INST_GET(index),                 \
+	DEVICE_DT_INST_DEFINE(index, ifx_dmic_init, PM_DEVICE_DT_INST_GET(index),                  \
 			      &dmic_data_##index, &dmic_config_##index, POST_KERNEL,               \
 			      CONFIG_KERNEL_INIT_PRIORITY_DEVICE, &dmic_ops);
 
