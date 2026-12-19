@@ -29,13 +29,20 @@ LOG_MODULE_DECLARE(os, CONFIG_KERNEL_LOG_LEVEL);
 
 #if (CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE != 0)
 
-/* Figure out where the malloc variables live */
-# if Z_MALLOC_PARTITION_EXISTS
+/*
+ * With power-of-two MPU regions the arena stays in app shared memory, whose
+ * partitions are laid out by decreasing size to limit alignment padding.
+ * Otherwise the arena is __noinit, since sys_heap_init() initializes it, and
+ * z_malloc_partition covers exactly the arena: HEAP_ALIGN must meet the MMU
+ * or MPU region alignment.
+ */
+# if defined(Z_MALLOC_PARTITION_EXISTS) && defined(CONFIG_MPU_REQUIRES_POWER_OF_TWO_ALIGNMENT)
+#  define MALLOC_PARTITION_IN_APP_SMEM
 K_APPMEM_PARTITION_DEFINE(z_malloc_partition);
 #  define POOL_SECTION Z_GENERIC_SECTION(K_APP_DMEM_SECTION(z_malloc_partition))
 # else
 #  define POOL_SECTION __noinit
-# endif /* CONFIG_USERSPACE */
+# endif
 
 # if defined(CONFIG_MMU) && CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE < 0
 #  define ALLOCATE_HEAP_AT_STARTUP
@@ -62,6 +69,8 @@ K_APPMEM_PARTITION_DEFINE(z_malloc_partition);
 #    elif defined(CONFIG_RISCV)
 #     define HEAP_ALIGN	Z_POW2_CEIL(MAX(MAX(sizeof(double), CONFIG_PMP_GRANULARITY), \
 					   Z_RISCV_STACK_GUARD_SIZE))
+#    elif defined(CONFIG_XTENSA)
+#     define HEAP_ALIGN	XCHAL_MPU_ALIGN
 #    else
 /* Default to 64-bytes; we'll get a run-time error if this doesn't work. */
 #     define HEAP_ALIGN	64
@@ -77,8 +86,6 @@ K_APPMEM_PARTITION_DEFINE(z_malloc_partition);
 #  if CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE > 0
 
 #  define HEAP_STATIC
-
-/* Static allocation of heap in BSS */
 
 #   define HEAP_SIZE	ROUND_UP(CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE, HEAP_ALIGN)
 #   define HEAP_BASE	POINTER_TO_UINT(malloc_arena)
@@ -118,6 +125,19 @@ extern char _heap_sentry[];
 #  endif /* else CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE > 0 */
 
 # endif /* else ALLOCATE_HEAP_AT_STARTUP */
+
+# if defined(Z_MALLOC_PARTITION_EXISTS) && !defined(MALLOC_PARTITION_IN_APP_SMEM)
+#  ifdef HEAP_STATIC
+struct k_mem_partition z_malloc_partition = {
+	.start = HEAP_BASE,
+	.size = HEAP_SIZE,
+	.attr = K_MEM_PARTITION_P_RW_U_RW,
+};
+#  else
+/* Set by malloc_prepare() */
+struct k_mem_partition z_malloc_partition;
+#  endif /* HEAP_STATIC */
+# endif /* Z_MALLOC_PARTITION_EXISTS && !MALLOC_PARTITION_IN_APP_SMEM */
 
 Z_LIBC_DATA static struct sys_heap z_malloc_heap;
 static uintptr_t z_malloc_heap_end;
