@@ -83,6 +83,14 @@ config ZTEST_RETEST_IF_PASSED
 	  may be used as an alternative to manual resets when
 	  attempting to reproduce an intermittent failure.
 
+config ZTEST_XTENSA_SIM_EXIT
+	bool "Exit the Xtensa simulator after reporting test results"
+	depends on SIMULATOR_XTENSA && !ZTEST_SHELL && !ZTEST_RETEST_IF_PASSED
+	help
+	  Terminate the Xtensa simulator after the complete test report and
+	  log flush. Return zero for success and one if a test failed.
+	  Run xt-run with --exit_with_target_code to propagate this status.
+
 config ZTEST_FATAL_HOOK
 	bool "Using a pre-defined fatal handler and hook function"
 	help
