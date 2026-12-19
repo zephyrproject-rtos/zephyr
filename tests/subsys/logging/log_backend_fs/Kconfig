@@ -1,0 +1,17 @@
+# Copyright (c) 2026 The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config TEST_LOG_BACKEND_FS_STARTUP
+	bool "Test how the backend picks up an existing log file at start-up"
+	help
+	  Build the start-up test instead of the default test suite. Before
+	  the first write, the test creates the newest log file with
+	  TEST_LOG_BACKEND_FS_STARTUP_FILE_SIZE bytes, as left behind by an
+	  earlier boot.
+
+config TEST_LOG_BACKEND_FS_STARTUP_FILE_SIZE
+	int "Size of the log file left behind by an earlier boot"
+	depends on TEST_LOG_BACKEND_FS_STARTUP
+	default 64
+
+source "Kconfig.zephyr"

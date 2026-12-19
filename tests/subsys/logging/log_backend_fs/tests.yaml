@@ -24,3 +24,18 @@ tests:
   logging.backend.fs.automounted: {}
   logging.backend.fs.manualmounted:
     extra_args: EXTRA_DTC_OVERLAY_FILE="automount.overlay"
+  logging.backend.fs.startup.partial:
+    extra_args: EXTRA_DTC_OVERLAY_FILE="automount.overlay"
+    extra_configs:
+      - CONFIG_TEST_LOG_BACKEND_FS_STARTUP=y
+      - CONFIG_TEST_LOG_BACKEND_FS_STARTUP_FILE_SIZE=64
+  logging.backend.fs.startup.nearly_full:
+    extra_args: EXTRA_DTC_OVERLAY_FILE="automount.overlay"
+    extra_configs:
+      - CONFIG_TEST_LOG_BACKEND_FS_STARTUP=y
+      - CONFIG_TEST_LOG_BACKEND_FS_STARTUP_FILE_SIZE=124
+  logging.backend.fs.startup.full:
+    extra_args: EXTRA_DTC_OVERLAY_FILE="automount.overlay"
+    extra_configs:
+      - CONFIG_TEST_LOG_BACKEND_FS_STARTUP=y
+      - CONFIG_TEST_LOG_BACKEND_FS_STARTUP_FILE_SIZE=128

@@ -338,6 +338,16 @@ static int allocate_new_file(struct fs_file_t *file)
 		if (rc < 0) {
 			goto out;
 		}
+		/* FS_O_APPEND only moves the position to the end of the file on
+		 * each write; right after fs_open() the position may still be 0
+		 * (e.g. LittleFS, FAT). Seek to the end, so that fs_tell() gives
+		 * the file size here and in the size check before the next write.
+		 */
+		rc = fs_seek(file, 0, FS_SEEK_END);
+		if (rc < 0) {
+			(void)fs_close(file);
+			goto out;
+		}
 		file_size = fs_tell(file);
 		if (IS_ENABLED(CONFIG_LOG_BACKEND_FS_APPEND_TO_NEWEST_FILE) &&
 		    file_size < CONFIG_LOG_BACKEND_FS_FILE_SIZE) {
