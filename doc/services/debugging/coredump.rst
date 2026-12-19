@@ -263,6 +263,13 @@ GDB, instead of in a separate shell.
       (gdb) target remote | ./scripts/coredump/coredump_gdbserver.py --pipe build/zephyr/zephyr.elf coredump.bin
 
 
+Removing Sensitive Data
+-----------------------
+
+An application can implement :c:func:`coredump_pre_dump_hook` to clear or mask
+sensitive data in memory before the dump captures it. The hook runs in fatal
+error context, normally with interrupts locked, before any data is captured.
+
 File Format
 ***********
 
