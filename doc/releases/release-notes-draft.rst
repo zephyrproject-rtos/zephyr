@@ -157,6 +157,12 @@ Libraries / Subsystems
   * Added :c:func:`i2s_get_state`, which reports the current state of an I2S stream.
     Drivers that do not implement it return :c:enumerator:`I2S_STATE_UNKNOWN`.
 
+  * The STM32 I2S driver can receive and transmit on the same I2S instance at the same time, on the
+    STM32C5, STM32H5, STM32H7, STM32H7RS and STM32N6 (the :dtcompatible:`st,stm32h7-i2s`
+    instances). RX and TX have to be configured with the same rate, format and controller or
+    target setting. Both directions can be started together with an ``I2S_DIR_BOTH`` trigger, and
+    each one can be started, stopped, drained or dropped while the other keeps running.
+
 * I3C
 
   * The requested tCAS (clock after START) is configurable through
