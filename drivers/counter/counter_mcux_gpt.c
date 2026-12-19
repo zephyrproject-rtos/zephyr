@@ -11,6 +11,7 @@
 #include <zephyr/drivers/counter.h>
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/irq.h>
+#include <zephyr/spinlock.h>
 #include <fsl_gpt.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/barrier.h>
@@ -70,6 +71,7 @@ struct mcux_gpt_data {
 	gpt_input_operation_mode_t capture_mode[IMX_GPT_N_CAPTURE_CHANNELS];
 	bool capture_single_shot[IMX_GPT_N_CAPTURE_CHANNELS];
 #endif
+	struct k_spinlock lock;
 };
 
 #ifdef CONFIG_COUNTER_CAPTURE
@@ -339,10 +341,12 @@ static int mcux_gpt_disable_capture(const struct device *dev, uint8_t chan_id)
 
 static int mcux_gpt_reset(const struct device *dev)
 {
+	struct mcux_gpt_data *data = dev->data;
 	GPT_Type *base = get_base(dev);
 	bool was_free_run = (base->CR & GPT_CR_FRR_MASK) != 0;
 	uint32_t saved_ir;
 	bool of1_before;
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
 
 	if (was_free_run) {
 		/* Snapshot the OF1 state. */
@@ -378,6 +382,8 @@ static int mcux_gpt_reset(const struct device *dev)
 		/* Restore interrupts. */
 		base->IR = saved_ir;
 	}
+
+	k_spin_unlock(&data->lock, key);
 
 	return 0;
 }
