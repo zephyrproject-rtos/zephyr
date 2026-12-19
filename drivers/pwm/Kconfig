@@ -32,6 +32,16 @@ config PWM_CAPTURE
 	  This option extends the Zephyr PWM API with the ability to capture PWM
 	  period/pulse widths.
 
+config PWM_CAPTURE_MULTIPLE
+	bool "Provide API to capture multiple PWM samples [EXPERIMENTAL]"
+	select EXPERIMENTAL
+	depends on PWM_CAPTURE
+	help
+	  Enable the API to capture multiple PWM samples. The selected PWM driver
+	  and device must support this feature. Drivers may use DMA or other
+	  hardware buffering. The application supplies buffers using
+	  pwm_capture_multiple.
+
 config PWM_EVENT
 	bool "Provide API for PWM event [EXPERIMENTAL]"
 	select EXPERIMENTAL
