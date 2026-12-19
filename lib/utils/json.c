@@ -539,6 +539,24 @@ static int decode_string_buf(const struct json_token *token, char *str, size_t s
 	return 0;
 }
 
+static int decode_string(const struct json_token *token, char **str)
+{
+	size_t escaped_len = token->end - token->start;
+	int ret;
+
+	/* Unescaping never makes a string longer, so it is done in place: the
+	 * terminating NUL goes at most where the closing quote was.
+	 */
+	ret = json_unescape_string(token->start, token->start, escaped_len, escaped_len + 1);
+	if (ret < 0) {
+		return -EINVAL;
+	}
+
+	*str = token->start;
+
+	return 0;
+}
+
 static int decode_int32(const struct json_token *token, int32_t *num)
 {
 	/* FIXME: strtod() is not available in newlib/minimal libc,
@@ -984,10 +1002,7 @@ static int64_t decode_value(struct json_obj *obj,
 	case JSON_TOK_STRING: {
 		char **str = field;
 
-		*value->end = '\0';
-		*str = value->start;
-
-		return 0;
+		return decode_string(value, str);
 	}
 	case JSON_TOK_STRING_BUF: {
 		char *str = field;
@@ -1125,7 +1140,10 @@ static int arr_data_parse(struct json_obj *obj, struct json_obj_token *val)
 
 	while (obj->lex.pos != obj->lex.end) {
 		if (string_state) {
-			if (*obj->lex.pos == JSON_TOK_STRING) {
+			if (*obj->lex.pos == '\\' && obj->lex.pos + 1 != obj->lex.end) {
+				/* Skip the escaped character, which may be a quote */
+				obj->lex.pos++;
+			} else if (*obj->lex.pos == JSON_TOK_STRING) {
 				string_state = false;
 			}
 		} else {
@@ -2106,9 +2124,7 @@ static int64_t decode_mixed_value(struct json_obj *obj,
 	case JSON_TOK_STRING: {
 		char **str_ptr = field;
 
-		*value->end = '\0';
-		*str_ptr = value->start;
-		return 0;
+		return decode_string(value, str_ptr);
 	}
 	case JSON_TOK_STRING_BUF: {
 		char *str_buf = field;

@@ -1745,6 +1745,19 @@ C++
   Applications that define these functions themselves must remove their definitions
   to avoid multiple definition link errors.
 
+JSON
+====
+
+* :c:func:`json_obj_parse`, :c:func:`json_arr_parse` and :c:func:`json_mixed_arr_parse` now
+  decode the escape sequences ``\"``, ``\\``, ``\/``, ``\b``, ``\f``, ``\n``,
+  ``\r`` and ``\t`` in values decoded as ``JSON_TOK_STRING``, as they already did for
+  ``JSON_TOK_STRING_BUF``. The string is unescaped in place in the input buffer, so a value that
+  is decoded and encoded again no longer gains extra backslashes. ``\uXXXX`` sequences are still
+  kept as they are, as for ``JSON_TOK_STRING_BUF``: ``\u0041`` and ``\\u0041`` both decode to the
+  six characters ``\u0041``, so a value with a real ``\uXXXX`` escape gains a backslash when it is
+  encoded again. Remove any unescaping that application code did on such values.
+  (:github:`113669`)
+
 Modbus
 ======
 

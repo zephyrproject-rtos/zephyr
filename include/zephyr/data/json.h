@@ -628,8 +628,14 @@ typedef int (*json_append_bytes_t)(const char *bytes, size_t len,
  *
  * Since this parser is designed for machine-to-machine communications, some
  * liberties were taken to simplify the design:
- * (1) strings are not unescaped (but only valid escape sequences are
- * accepted);
+ * (1) strings are unescaped in place in @a json, so a buffer that strings
+ * were decoded from must not be parsed again. Unicode escape sequences
+ * (backslash, "u" and four hex digits) are not decoded but kept as they
+ * are, so a Unicode escape for "A" and an escaped backslash followed by
+ * "u0041" both decode to the same six characters (backslash, "u0041") and
+ * cannot be told apart. Both are encoded again with an escaped backslash,
+ * so a value with a real Unicode escape gains a backslash in each decode
+ * and encode cycle. JSON_TOK_STRING_BUF values behave the same way;
  * (2) no UTF-8 validation is performed; and
  * (3) only integer numbers are supported (no strtod() in the minimal libc).
  *
@@ -690,8 +696,14 @@ int64_t json_obj_parse(char *json, size_t len,
  *
  * Since this parser is designed for machine-to-machine communications, some
  * liberties were taken to simplify the design:
- * (1) strings are not unescaped (but only valid escape sequences are
- * accepted);
+ * (1) strings are unescaped in place in @a json, so a buffer that strings
+ * were decoded from must not be parsed again. Unicode escape sequences
+ * (backslash, "u" and four hex digits) are not decoded but kept as they
+ * are, so a Unicode escape for "A" and an escaped backslash followed by
+ * "u0041" both decode to the same six characters (backslash, "u0041") and
+ * cannot be told apart. Both are encoded again with an escaped backslash,
+ * so a value with a real Unicode escape gains a backslash in each decode
+ * and encode cycle. JSON_TOK_STRING_BUF values behave the same way;
  * (2) no UTF-8 validation is performed; and
  * (3) only integer numbers are supported (no strtod() in the minimal libc).
  *
