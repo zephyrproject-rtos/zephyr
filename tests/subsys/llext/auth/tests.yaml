@@ -28,3 +28,9 @@ tests:
   llext.auth.permissive:
     extra_configs:
       - CONFIG_LLEXT_AUTH_PERMISSIVE=y
+  llext.auth.shell:
+    build_only: true
+    extra_configs:
+      - CONFIG_SHELL=y
+      - CONFIG_LLEXT_AUTH_SHELL=y
+      - CONFIG_LLEXT_AUTH_SHELL_COMMIT=y

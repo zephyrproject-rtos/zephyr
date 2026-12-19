@@ -133,4 +133,18 @@ config LLEXT_AUTH_PERMISSIVE
 	  hash or signature, are still rejected. Never enable this in
 	  production.
 
+config LLEXT_AUTH_SHELL
+	bool "Shell commands"
+	depends on SHELL
+	select UUID
+	help
+	  Add "llext_auth status", and "llext_auth floors" if
+	  LLEXT_AUTH_FLOOR is enabled.
+
+config LLEXT_AUTH_SHELL_COMMIT
+	bool "Shell commit command"
+	depends on LLEXT_AUTH_SHELL && LLEXT_AUTH_FLOOR
+	help
+	  Add "llext_auth commit <name>".
+
 endif # LLEXT_AUTH

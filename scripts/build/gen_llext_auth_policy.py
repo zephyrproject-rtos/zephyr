@@ -369,6 +369,11 @@ def load_policy(path, cfg, mcuboot_dir):
         raise PolicyError('production must be true or false')
     if production and cfg.get('CONFIG_LLEXT_AUTH_PERMISSIVE') == 'y':
         raise PolicyError('"production: true" with CONFIG_LLEXT_AUTH_PERMISSIVE=y')
+    if production and cfg.get('CONFIG_LLEXT_AUTH_SHELL_COMMIT') == 'y':
+        print(
+            'warning: LLEXT auth policy: "production: true" with CONFIG_LLEXT_AUTH_SHELL_COMMIT=y',
+            file=sys.stderr,
+        )
 
     anchors_in = check_list('anchors', doc.get('anchors', []))
     # LLEXT_AUTH_ANCHOR_NONE is 255
