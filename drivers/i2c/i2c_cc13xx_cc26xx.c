@@ -31,6 +31,8 @@ struct i2c_cc13xx_cc26xx_data {
 	volatile uint32_t error;
 #ifdef CONFIG_I2C_TARGET
 	struct i2c_target_config *target_cfg;
+	/* START seen, first data request of the transfer not yet handled */
+	bool target_start;
 #endif /* I2C_TARGET */
 #ifdef CONFIG_PM
 	Power_NotifyObj postNotify;
@@ -238,6 +240,15 @@ static void i2c_cc13xx_cc26xx_isr(const struct device *dev)
 	target_status = I2CSlaveStatus(base);
 	I2CSlaveIntClear(base, target_int);
 
+	/* The START interrupt fires on the (repeated) start condition, before
+	 * the address is matched, so it usually arrives in an earlier ISR
+	 * invocation than the first DATA interrupt. Remember it until the
+	 * first data request of the transfer.
+	 */
+	if ((target_int & I2C_SLAVE_INT_START) != 0) {
+		data->target_start = true;
+	}
+
 	/* Target R/W requests
 	 *  - TREQ     → Controller is requesting data (target transmit / read request)
 	 *  - RREQ_FBR → Controller is sending data (target receive / write request)
@@ -245,16 +256,13 @@ static void i2c_cc13xx_cc26xx_isr(const struct device *dev)
 	if ((target_int & I2C_SLAVE_INT_DATA) != 0) {
 		/* READ REQUEST (Target → Controller) */
 		if (target_status & I2C_SLAVE_ACT_TREQ) {
-			/* Select callback based on transaction phase:
-			 *  - START flag set  → first byte of read transaction
-			 *  - otherwise       → subsequent bytes
-			 */
-			if (target_int & I2C_SLAVE_INT_START) {
-				/* Start of target read request. */
+			if (data->target_start) {
+				/* First byte of the read transfer. */
+				data->target_start = false;
 				ret = data->target_cfg->callbacks->read_requested(data->target_cfg,
 										  &val);
 			} else {
-				/* Continuation of target read request. */
+				/* Subsequent bytes. */
 				ret = data->target_cfg->callbacks->read_processed(data->target_cfg,
 										  &val);
 			}
@@ -266,11 +274,12 @@ static void i2c_cc13xx_cc26xx_isr(const struct device *dev)
 
 		/* WRITE REQUEST (Controller → Target) */
 		if (target_status & I2C_SLAVE_ACT_RREQ_FBR) {
-			/* On START condition, notify target that a write transaction begins.
-			 * Unlike read_requested(), write_requested() does not return a byte,
-			 * it only signals the start of reception.
+			/* On the first byte after START, notify target that a write
+			 * transaction begins. Unlike read_requested(), write_requested()
+			 * does not return a byte, it only signals the start of reception.
 			 */
-			if (target_int & I2C_SLAVE_INT_START) {
+			if (data->target_start) {
+				data->target_start = false;
 				ret = data->target_cfg->callbacks->write_requested(
 					data->target_cfg);
 			}
@@ -282,6 +291,7 @@ static void i2c_cc13xx_cc26xx_isr(const struct device *dev)
 
 	/* STOP condition. The current transaction has ended. */
 	if (target_int & I2C_SLAVE_INT_STOP) {
+		data->target_start = false;
 		data->target_cfg->callbacks->stop(data->target_cfg);
 	}
 #endif /* I2C_TARGET */
