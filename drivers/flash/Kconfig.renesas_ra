@@ -32,6 +32,29 @@ config FLASH_RENESAS_RA_HP_CHECK_BEFORE_READING
 	  area of the data flash that has been erased but not programmed
 	  are undefined.
 
+config FLASH_RENESAS_RA_HP_DUAL_BANK
+	bool "Code flash dual bank mode"
+	depends on SOC_SERIES_RA4C1 || SOC_SERIES_RA4L1 || SOC_SERIES_RA6E1 || \
+		   SOC_SERIES_RA6M4 || SOC_SERIES_RA6M5 || SOC_SERIES_RA8D1 || \
+		   SOC_SERIES_RA8E1 || SOC_SERIES_RA8M1 || SOC_SERIES_RA8T1
+	select FLASH_HAS_EX_OP
+	select FLASH_EX_OP_ENABLED
+	help
+	  Enable the code flash dual bank mode and the bank swap extended operations
+	  (FLASH_EX_OP_RA_BANK_SWAP and FLASH_EX_OP_RA_BANK_GET).
+
+	  Only the secure BANKSEL_SEC register is used to select the startup bank, the
+	  option-setting memory is programmed with BANKSEL_SEL.BANKSWP = 000b.
+
+	  Selecting this option in an MCUboot image sets DUALSEL.BANKMD to dual mode
+	  in the option-setting memory. The mode is applied when the image is programmed
+	  and is effective after the next reset. The devicetree must describe each bank as
+	  its own flash controller and flash node, see the renesas-ra-dual-bank snippet.
+
+	  Do not enable this option in a regular application without a bootloader that
+	  was built with the same option: the option-setting memory is only written
+	  when the MCUboot image is programmed.
+
 endif # SOC_FLASH_RENESAS_RA_HP
 
 config SOC_FLASH_RENESAS_RA_LP

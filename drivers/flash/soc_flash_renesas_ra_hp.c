@@ -14,6 +14,7 @@
 #include <zephyr/init.h>
 #include <zephyr/irq.h>
 #include <zephyr/drivers/flash.h>
+#include <zephyr/drivers/flash/ra_flash_api_extensions.h>
 #include <zephyr/sys/atomic.h>
 #include <r_flash_hp.h>
 #include <r_flash_api.h>
@@ -58,6 +59,7 @@ struct flash_hp_ra_data {
 #ifdef CONFIG_FLASH_PAGE_LAYOUT
 	struct flash_pages_layout flash_ra_layout[FLASH_HP_MAX_LAYOUT_SIZE];
 	uint8_t num_region;
+	uint32_t total_pages;
 #endif /* CONFIG_FLASH_PAGE_LAYOUT */
 	uint32_t area_address;
 	uint32_t area_size;
@@ -222,23 +224,7 @@ static int flash_ra_erase(const struct device *dev, off_t offset, size_t len)
 	}
 
 	if ((offset + len) == flash_data->area_size) {
-		flash_info_t info;
-		flash_regions_t *regions;
-		uint32_t total_blocks = 0;
-
-		err = R_FLASH_HP_InfoGet(&interface->flash_ctrl, &info);
-		if (err != FSP_SUCCESS) {
-			return -EIO;
-		}
-		regions = (flash_data->flash_region == CODE_FLASH) ? &info.code_flash
-								   : &info.data_flash;
-
-		for (uint32_t i = 0; i < regions->num_regions; i++) {
-			total_blocks += (regions->p_block_array[i].block_section_end_addr -
-					 regions->p_block_array[i].block_section_st_addr + 1) /
-					regions->p_block_array[i].block_size;
-		}
-		page_info_len.index = total_blocks;
+		page_info_len.index = flash_data->total_pages;
 		is_contain_end_block = true;
 	}
 
@@ -417,19 +403,154 @@ static int flash_ra_init(const struct device *dev)
 		regions = &info.code_flash;
 	}
 
-	for (uint32_t i = 0; i < regions->num_regions; i++) {
-		flash_data->flash_ra_layout[i].pages_size = regions->p_block_array[i].block_size;
-		flash_data->flash_ra_layout[i].pages_count =
-			(regions->p_block_array[i].block_section_end_addr -
-			 regions->p_block_array[i].block_section_st_addr + 1) /
-			regions->p_block_array[i].block_size;
-	}
+	flash_data->total_pages = 0;
 
-	flash_data->num_region = regions->num_regions;
+	if (flash_data->flash_region == DATA_FLASH) {
+		for (uint32_t i = 0; i < regions->num_regions; i++) {
+			flash_data->flash_ra_layout[i].pages_size =
+				regions->p_block_array[i].block_size;
+			flash_data->flash_ra_layout[i].pages_count =
+				(regions->p_block_array[i].block_section_end_addr -
+				 regions->p_block_array[i].block_section_st_addr + 1) /
+				regions->p_block_array[i].block_size;
+			flash_data->total_pages += flash_data->flash_ra_layout[i].pages_count;
+		}
+
+		flash_data->num_region = regions->num_regions;
+	} else {
+		/*
+		 * The code flash regions reported by FSP describe a single bank starting at
+		 * address 0 (or the whole array in linear mode). In dual bank mode every bank is
+		 * described by its own devicetree node with the same block structure, so the
+		 * regions are clipped to the size of the node instead of being used as is.
+		 */
+		uint32_t n = 0;
+
+		for (uint32_t i = 0; i < regions->num_regions; i++) {
+			const flash_block_info_t *blk = &regions->p_block_array[i];
+			uint32_t st = blk->block_section_st_addr;
+			uint32_t end = MIN(blk->block_section_end_addr, flash_data->area_size - 1U);
+
+			if ((st > end) || (n >= FLASH_HP_MAX_LAYOUT_SIZE)) {
+				continue;
+			}
+
+			flash_data->flash_ra_layout[n].pages_size = blk->block_size;
+			flash_data->flash_ra_layout[n].pages_count =
+				(end - st + 1U) / blk->block_size;
+			flash_data->total_pages += flash_data->flash_ra_layout[n].pages_count;
+			n++;
+		}
+
+		flash_data->num_region = n;
+	}
 
 #endif /* CONFIG_FLASH_PAGE_LAYOUT */
 	return 0;
 }
+
+#if defined(CONFIG_FLASH_RENESAS_RA_HP_DUAL_BANK)
+
+/*
+ * Option-setting memory registers, see DUALSEL, BANKSEL_SEC and BANKSEL_SEL in the
+ * "Option-Setting Memory" chapter of the hardware manual. The addresses come from the devicetree.
+ *
+ * Only the secure state is supported: BANKSEL_SEL.BANKSWP[2:0] must select BANKSEL_SEC
+ * (value != 111b).
+ */
+#if !DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(option_setting_dualsel)) ||                              \
+	!DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(option_setting_banksel_sec)) ||                      \
+	!DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(option_setting_banksel_sel))
+#error "The option-setting nodes of DUALSEL, BANKSEL_SEC and BANKSEL_SEL are required"
+#endif
+
+#define FLASH_RA_OFS_DUALSEL     DT_REG_ADDR(DT_NODELABEL(option_setting_dualsel))
+#define FLASH_RA_OFS_BANKSEL_SEC DT_REG_ADDR(DT_NODELABEL(option_setting_banksel_sec))
+#define FLASH_RA_OFS_BANKSEL_SEL DT_REG_ADDR(DT_NODELABEL(option_setting_banksel_sel))
+#define FLASH_RA_BANKMD_MASK     0x7U
+#define FLASH_RA_BANKSWP_MASK    0x7U
+
+BUILD_ASSERT(BSP_FEATURE_FLASH_HP_SUPPORTS_DUAL_BANK == 1, "MCU has no dual bank code flash");
+
+static int flash_ra_bank_get(struct flash_ra_bank_info *info)
+{
+	uint32_t dualsel = *(volatile uint32_t *)FLASH_RA_OFS_DUALSEL;
+	uint32_t banksel_sel = *(volatile uint32_t *)FLASH_RA_OFS_BANKSEL_SEL;
+
+	info->dual_mode = (dualsel & FLASH_RA_BANKMD_MASK) != FLASH_RA_BANKMD_MASK;
+
+	if (info->dual_mode && ((banksel_sel & FLASH_RA_BANKSWP_MASK) == FLASH_RA_BANKSWP_MASK)) {
+		LOG_ERR("BANKSEL_SEL.BANKSWP does not select BANKSEL_SEC");
+		return -ENOTSUP;
+	}
+
+	info->bankswp =
+		(uint8_t)(*(volatile uint32_t *)FLASH_RA_OFS_BANKSEL_SEC & FLASH_RA_BANKSWP_MASK);
+
+	return 0;
+}
+
+static int flash_ra_bank_swap(const struct device *dev)
+{
+	struct flash_hp_ra_data *flash_data = dev->data;
+	struct flash_hp_ra_cmd_interface *interface = flash_data->cmd_interface_dev->data;
+	struct flash_ra_bank_info info;
+	fsp_err_t err;
+	int err_get;
+	int key;
+
+	err_get = flash_ra_bank_get(&info);
+	if (err_get != 0) {
+		return err_get;
+	}
+
+	if (!info.dual_mode) {
+		LOG_ERR("Bank swap requires the code flash in dual bank mode");
+		return -ENOTSUP;
+	}
+
+	/* Same restrictions as for the other code flash operations */
+	key = irq_lock();
+	err = R_FLASH_HP_BankSwap(&interface->flash_ctrl);
+	irq_unlock(key);
+
+	switch (err) {
+	case FSP_SUCCESS:
+		return 0;
+	case FSP_ERR_IN_USE:
+		return -EBUSY;
+	case FSP_ERR_INVALID_MODE:
+		return -ENOTSUP;
+	default:
+		LOG_ERR("R_FLASH_HP_BankSwap failed: %d", (int)err);
+		return -EIO;
+	}
+}
+
+static int flash_ra_ex_op(const struct device *dev, uint16_t code, const uintptr_t in, void *out)
+{
+	struct flash_hp_ra_data *flash_data = dev->data;
+
+	ARG_UNUSED(in);
+
+	if (flash_data->flash_region != CODE_FLASH) {
+		return -ENOTSUP;
+	}
+
+	switch (code) {
+	case FLASH_EX_OP_RA_BANK_SWAP:
+		return flash_ra_bank_swap(dev);
+	case FLASH_EX_OP_RA_BANK_GET:
+		if (out == NULL) {
+			return -EINVAL;
+		}
+		return flash_ra_bank_get((struct flash_ra_bank_info *)out);
+	default:
+		return -ENOTSUP;
+	}
+}
+
+#endif /* CONFIG_FLASH_RENESAS_RA_HP_DUAL_BANK */
 
 #if defined(CONFIG_FLASH_RENESAS_RA_HP_BGO)
 #define FLASH_RA_CMD_INTERFACE_IRQ_INIT                                                            \
@@ -484,6 +605,9 @@ static DEVICE_API(flash, flash_ra_api) = {
 	.get_size = flash_ra_get_size,
 #ifdef CONFIG_FLASH_PAGE_LAYOUT
 	.page_layout = flash_ra_page_layout,
+#endif
+#if defined(CONFIG_FLASH_RENESAS_RA_HP_DUAL_BANK)
+	.ex_op = flash_ra_ex_op,
 #endif
 };
 
