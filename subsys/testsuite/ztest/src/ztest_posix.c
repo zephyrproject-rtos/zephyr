@@ -6,6 +6,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <cmdline.h> /* native_sim command line options header */
 #include <soc.h>
 #include <zephyr/tc_util.h>
@@ -154,6 +155,25 @@ void z_ztest_run_all(const void *state, bool shuffle, int suite_iter, int case_i
 	}
 }
 
+/*
+ * Return the next token of *str: skip any characters in skip, then take
+ * characters up to one in stop. Advances *str past the token.
+ */
+static const char *next_token(const char **str, const char *skip, const char *stop, size_t *len)
+{
+	const char *tok = *str + strspn(*str, skip);
+
+	*len = strcspn(tok, stop);
+	*str = tok + *len;
+
+	return (*len > 0) ? tok : NULL;
+}
+
+static bool token_equals(const char *tok, size_t len, const char *name)
+{
+	return (strlen(name) == len) && (strncmp(tok, name, len) == 0);
+}
+
 /**
  * @brief Checks if the test_args contains the suite/test name.
  *
@@ -165,37 +185,41 @@ void z_ztest_run_all(const void *state, bool shuffle, int suite_iter, int case_i
 static bool z_ztest_testargs_contains(const char *suite_name, const char *test_name)
 {
 	bool found = false;
-	char *test_args_local = nsi_host_strdup(test_args);
-	char *suite_test_pair;
-	char *last_suite_test_pair;
-	char *suite_arg;
-	char *test_arg;
-	char *last_arg;
+	const char *args = test_args;
+	const char *suite_test_pair;
+	const char *rest;
+	const char *suite_arg;
+	const char *test_arg;
+	size_t pair_len;
+	size_t suite_len;
+	size_t test_len;
+	size_t extra_len;
 
-	suite_test_pair = strtok_r(test_args_local, ",", &last_suite_test_pair);
+	suite_test_pair = next_token(&args, ",", ",", &pair_len);
 
 	while (suite_test_pair && !found) {
-		suite_arg = strtok_r(suite_test_pair, ":", &last_arg);
-		test_arg = strtok_r(NULL, ":", &last_arg);
+		rest = suite_test_pair;
+		suite_arg = next_token(&rest, ":", ":,", &suite_len);
+		test_arg = next_token(&rest, ":", ":,", &test_len);
 
 		/* Validate format: must be test_suite::* or test_suite::test_case */
-		if (!suite_arg || !test_arg || strtok_r(NULL, ":", &last_arg) != NULL) {
+		if (!suite_arg || !test_arg || next_token(&rest, ":", ":,", &extra_len) != NULL) {
 			/* Invalid format, report error and exit */
 			nsi_print_error_and_exit(
 				"Invalid test argument format '%s'. Expected a set of pairs like"
-				"'suite::test' or 'suite::*', got instead '%s'.\n",
-				test_args, suite_test_pair);
+				"'suite::test' or 'suite::*', got instead '%.*s'.\n",
+				test_args, (int)pair_len, suite_test_pair);
 		}
 
-		found = !strcmp(suite_arg, suite_name);
+		found = token_equals(suite_arg, suite_len, suite_name);
 		if (test_name) {
-			found &= (!strcmp(test_arg, "*") || !strcmp(test_arg, test_name));
+			found &= (token_equals(test_arg, test_len, "*") ||
+				  token_equals(test_arg, test_len, test_name));
 		}
 
-		suite_test_pair = strtok_r(NULL, ",", &last_suite_test_pair);
+		suite_test_pair = next_token(&args, ",", ",", &pair_len);
 	}
 
-	nsi_host_free(test_args_local);
 	return found;
 }
 

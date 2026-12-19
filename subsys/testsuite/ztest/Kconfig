@@ -29,6 +29,8 @@ config ZTEST_SHELL
 	select SHELL_THREAD_PRIORITY_OVERRIDE
 	select GETOPT_LONG
 	select SHELL_GETOPT
+	select POSIX_C_LANG_SUPPORT_R # strtok_r()
+	select POSIX_C_LIB_EXT # strdup()
 	help
 	  Enable shell to manage test execution and selection.
 

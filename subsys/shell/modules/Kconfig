@@ -23,6 +23,7 @@ config DEVICE_SHELL_INIT_CMD
 config DATE_SHELL
 	bool "Date shell"
 	default y if !SHELL_MINIMAL
+	select POSIX_C_LANG_SUPPORT_R if !STD_C23 # gmtime_r()
 	help
 	  This shell provides access to date and time based on Unix time.
 

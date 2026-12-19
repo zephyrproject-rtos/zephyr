@@ -5,6 +5,7 @@
 
 config BT_CTS
 	bool "GATT Current Time service"
+	imply POSIX_C_LANG_SUPPORT_R if !STD_C23 # gmtime_r()
 
 if BT_CTS
 

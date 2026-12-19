@@ -4,6 +4,9 @@
 
 #undef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
 
 #include <stdbool.h>
 #include <string.h>
@@ -16,7 +19,7 @@ ZTEST_SUITE(bt_uuid_to_str, NULL, NULL, NULL, NULL, NULL);
 
 static bool is_null_terminated(char *str, size_t size)
 {
-	return strnlen(str, size) < size;
+	return strnlen_s(str, size) < size;
 }
 
 static void result_is_null_terminated(const struct bt_uuid *uuid)

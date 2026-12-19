@@ -206,6 +206,7 @@ endif # NET_DHCPV6
 config NET_CONFIG_CLOCK_SNTP_INIT
 	bool "Initialize system clock using SNTP on application startup"
 	depends on SNTP
+	select POSIX_C_LANG_SUPPORT_R if !STD_C23 # gmtime_r()
 	help
 	  Perform an SNTP request over networking to get and absolute
 	  wall clock time, and initialize system time from it, so

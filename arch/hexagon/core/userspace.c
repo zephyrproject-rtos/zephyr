@@ -9,6 +9,10 @@
  * @brief Hexagon userspace support
  */
 
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
+
 #include <zephyr/kernel.h>
 #include <zephyr/arch/hexagon/arch.h>
 #include <zephyr/internal/syscall_handler.h>
@@ -126,7 +130,7 @@ size_t arch_user_string_nlen(const char *s, size_t maxsize, int *err_arg)
 {
 	/*
 	 * A zero-length request must never touch *s, matching
-	 * strnlen(s, 0)'s contract of accepting an arbitrary pointer.
+	 * strnlen_s(s, 0)'s contract of accepting an arbitrary pointer.
 	 */
 	if (maxsize == 0) {
 		*err_arg = 0;
@@ -139,7 +143,7 @@ size_t arch_user_string_nlen(const char *s, size_t maxsize, int *err_arg)
 	}
 
 	*err_arg = 0;
-	return strnlen(s, maxsize);
+	return strnlen_s(s, maxsize);
 }
 
 /*

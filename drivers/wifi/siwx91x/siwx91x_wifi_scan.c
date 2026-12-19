@@ -3,6 +3,10 @@
  * Copyright (c) 2024-2025 Silicon Laboratories Inc.
  * SPDX-License-Identifier: Apache-2.0
  */
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
+
 #include <zephyr/logging/log.h>
 #include <zephyr/net/wifi_utils.h>
 
@@ -262,7 +266,7 @@ int siwx91x_scan(const struct device *dev,
 		}
 
 		(void)strncpy(ssid.value, z_scan_config->ssids[i], WIFI_SSID_MAX_LEN);
-		ssid.length = strnlen(z_scan_config->ssids[i], WIFI_SSID_MAX_LEN);
+		ssid.length = strnlen_s(z_scan_config->ssids[i], WIFI_SSID_MAX_LEN);
 	}
 
 	sidev->scan_max_bss_cnt = z_scan_config->max_bss_cnt;

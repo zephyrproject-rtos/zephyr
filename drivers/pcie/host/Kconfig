@@ -76,6 +76,7 @@ config PCIE_PRT
 config PCIE_SHELL
 	bool "PCIe/new PCI Shell"
 	depends on SHELL
+	select POSIX_C_LANG_SUPPORT_R # strtok_r()
 	help
 	  Enable commands for debugging PCI(e) using the built-in shell.
 

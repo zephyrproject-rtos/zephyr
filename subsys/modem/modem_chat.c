@@ -6,6 +6,9 @@
 
 #undef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(modem_chat, CONFIG_MODEM_MODULES_LOG_LEVEL);
@@ -1060,7 +1063,7 @@ int modem_chat_match_set_match(struct modem_chat_match *chat_match, const char *
 {
 	size_t size;
 
-	size = strnlen(match, UINT8_MAX + 1);
+	size = strnlen_s(match, UINT8_MAX + 1);
 
 	if (size == (UINT8_MAX + 1)) {
 		return -ENOMEM;
@@ -1075,7 +1078,7 @@ int modem_chat_match_set_separators(struct modem_chat_match *chat_match, const c
 {
 	size_t size;
 
-	size = strnlen(separators, UINT8_MAX + 1);
+	size = strnlen_s(separators, UINT8_MAX + 1);
 
 	if (size == (UINT8_MAX + 1)) {
 		return -ENOMEM;
@@ -1112,7 +1115,7 @@ int modem_chat_script_chat_set_request(struct modem_chat_script_chat *script_cha
 {
 	size_t size;
 
-	size = strnlen(request, UINT16_MAX + 1);
+	size = strnlen_s(request, UINT16_MAX + 1);
 
 	if (size == (UINT16_MAX + 1)) {
 		return -ENOMEM;

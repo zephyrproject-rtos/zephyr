@@ -96,7 +96,7 @@ config MINIMAL_LIBC
 	depends on MINIMAL_LIBC_SUPPORTED
 	imply COMPILER_FREESTANDING
 	select COMMON_LIBC_ABORT
-	select COMMON_LIBC_STRNLEN
+	select COMMON_LIBC_STRNLEN_S
 	imply COMMON_LIBC_MALLOC
 	imply COMMON_LIBC_CALLOC
 	imply COMMON_LIBC_REALLOCARRAY
@@ -126,6 +126,7 @@ config NEWLIB_LIBC
 	depends on NEWLIB_LIBC_SUPPORTED
 	select NEED_LIBC_MEM_PARTITION
 	select TC_PROVIDES_POSIX_C_LANG_SUPPORT_R
+	select COMMON_LIBC_STRNLEN_S
 	imply POSIX_DEVICE_IO_ALIAS_CLOSE
 	imply POSIX_DEVICE_IO_ALIAS_OPEN
 	imply POSIX_DEVICE_IO_ALIAS_READ
@@ -149,6 +150,8 @@ config ARCMWDT_LIBC
 
 config EXTERNAL_LIBC
 	bool "External C library"
+	select COMMON_LIBC_STRNLEN_S
+	select TC_PROVIDES_POSIX_C_LANG_SUPPORT_R
 	help
 	  Build with external/user provided C library.
 
@@ -156,7 +159,6 @@ config IAR_LIBC
 	bool "IAR C Runtime Library"
 	depends on IAR_LIBC_SUPPORTED
 	depends on "$(ZEPHYR_TOOLCHAIN_VARIANT)" = "iar"
-	select COMMON_LIBC_STRNLEN
 	select COMMON_LIBC_TIME
 	help
 	  Use the full IAR Compiler runtime libraries.

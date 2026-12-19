@@ -17,6 +17,9 @@ extern "C" {
 #endif
 
 extern size_t strnlen(const char *s, size_t maxlen);
+#if defined(__STDC_WANT_LIB_EXT1__) && (__STDC_WANT_LIB_EXT1__ == 1)
+extern size_t strnlen_s(const char *s, size_t maxsize);
+#endif
 
 #ifdef __cplusplus
 }
