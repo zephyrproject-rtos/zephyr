@@ -1,0 +1,64 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - drivers
+    - video
+  harness: ztest
+
+tests:
+  video.encoder.h264.libavc:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+      - qemu_x86
+      - mps2/an521/cpu0
+    integration_platforms:
+      - native_sim/native/64
+    modules:
+      - libavc
+    extra_args:
+      - SNIPPET="video-libavc-enc"
+    extra_configs:
+      - CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE=1572864
+      - CONFIG_ZTEST_STACK_SIZE=32768
+      - CONFIG_MAIN_STACK_SIZE=4096
+  video.encoder.h264.libavc.heap:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+      - qemu_x86
+      - mps2/an521/cpu0
+    integration_platforms:
+      - native_sim/native/64
+    modules:
+      - libavc
+    extra_args:
+      - SNIPPET="video-libavc-enc"
+    extra_configs:
+      - CONFIG_VIDEO_LIBAVC_HEAP_ALLOC=y
+      # Nothing large may come from the C library heap
+      - CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE=16384
+      - CONFIG_ZTEST_STACK_SIZE=32768
+      - CONFIG_MAIN_STACK_SIZE=4096
+  video.encoder.h264.libavc.psram:
+    build_only: true
+    platform_allow:
+      - stm32n6570_dk/stm32n657xx/sb
+    modules:
+      - libavc
+    extra_args:
+      - SNIPPET="video-libavc-enc"
+    extra_configs:
+      - CONFIG_VIDEO_LIBAVC_HEAP_ALLOC=y
+      - CONFIG_VIDEO_LIBAVC_HEAP_ZEPHYR_REGION=y
+      - CONFIG_VIDEO_LIBAVC_HEAP_ZEPHYR_REGION_NAME="PSRAM"
+      - CONFIG_ZTEST_STACK_SIZE=32768
+      - CONFIG_MAIN_STACK_SIZE=4096
+  video.encoder.h264.stm32_venc:
+    platform_allow:
+      - stm32n6570_dk/stm32n657xx/sb
+    integration_platforms:
+      - stm32n6570_dk/stm32n657xx/sb
+    filter: dt_chosen_enabled("zephyr,videoenc")
