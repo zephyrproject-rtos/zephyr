@@ -1,0 +1,11 @@
+tests:
+  drivers.edac.xecc:
+    platform_allow: mimxrt1170_evk@B/mimxrt1176/cm7
+    integration_platforms:
+      - mimxrt1170_evk@B/mimxrt1176/cm7
+    required_snippets:
+      - rt1170-evkb-xecc
+    harness: ztest
+    harness_config:
+      fixture: rt1170_xecc_fused
+    tags: edac

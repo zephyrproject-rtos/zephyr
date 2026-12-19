@@ -1999,6 +1999,7 @@ Documentation Infrastructure:
     - dts/bindings/edac/
     - include/zephyr/drivers/edac.h
     - samples/subsys/edac/
+    - tests/drivers/edac/
     - tests/subsys/edac/
     - doc/hardware/peripherals/edac/
     - include/zephyr/drivers/edac/

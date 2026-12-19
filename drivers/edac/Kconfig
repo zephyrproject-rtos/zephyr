@@ -46,6 +46,15 @@ config EDAC_NXP_MECC
 	  (SEC-DED) ECC functions for On-Chip RAM (OCRAM) access through the
 	  standard EDAC interface.
 
+config EDAC_NXP_XECC
+	bool "NXP XECC EDAC driver"
+	default y
+	depends on DT_HAS_NXP_XECC_ENABLED && SOC_MIMXRT1176_CM7
+	depends on MEMC_NXP_SEMC_SDRAM && ARM_MPU && MEM_ATTR
+	help
+	  Enable single-bit correction and double-bit detection for a reserved
+	  SEMC SDRAM region on the i.MX RT1176.
+
 source "drivers/edac/Kconfig.mcux_erm"
 module = EDAC
 module-str = edac
