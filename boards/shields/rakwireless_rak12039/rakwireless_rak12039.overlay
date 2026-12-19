@@ -1,0 +1,31 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 RAKwireless Technology Limited
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * RAK12039 is a Plantower PMSA003I particulate matter sensor on the
+ * WisBlock IO slot I2C bus. The 7-bit address is 0x12. Connector pin 37
+ * is IO5 and carries the sensor reset, pin 38 is IO6 and carries its
+ * sleep pin; the module pulls both up to the 3.3 V rail. An on-board
+ * boost converter makes the 5 V the sensor needs from the base 3V3_S
+ * rail, which WisBlock IO2 switches. The base leaves that rail disabled;
+ * this shield turns it on.
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/gpio/wisblock-io-slot.h>
+
+&wisblock_3v3_s {
+	status = "okay";
+};
+
+&wisblock_i2c1 {
+	status = "okay";
+
+	pmsa003i_rak12039: pmsa003i@12 {
+		compatible = "plantower,pmsa003i";
+		reg = <0x12>;
+		reset-gpios = <&wisblock_io WISBLOCK_IO_IO5 GPIO_ACTIVE_LOW>;
+		set-gpios = <&wisblock_io WISBLOCK_IO_IO6 GPIO_ACTIVE_HIGH>;
+		power-domains = <&wisblock_3v3_s>;
+	};
+};
