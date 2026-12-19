@@ -453,7 +453,12 @@ _west_blob_list () {
 }
 
 _west_blob_fetch () {
-  _arguments -S "1:west proj:_get_west_projs"
+  local -a opts=(
+  '*--soc[fetch only blobs tagged with this SoC]:soc:'
+  )
+
+  _arguments -S $opts \
+      "1:west proj:_get_west_projs"
 }
 
 _west_blob_clean () {

@@ -99,6 +99,11 @@ properties:
           type: string
         size:
           type: integer
+        socs:
+          type: array
+          minItems: 1
+          items:
+            type: string
       required:
         - path
         - sha256

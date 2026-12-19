@@ -2409,7 +2409,8 @@ endfunction()
    message is printed (level depends on ``REQUIRED`` flag).
 
    ``MODULE module``
-     Verify all blobs in the given module.
+     Verify all blobs in the given module, except the blobs whose ``socs`` entry does not list
+     the SoC being built.
 
    ``FILES file [files...]``
      Verify the specified files.
@@ -2439,8 +2440,14 @@ function(zephyr_blobs_verify)
     return()
   endif()
 
+  if(DEFINED BLOBS_VERIFY_MODULE)
+    set(blobs_list_format "{status} {abspath} {socs}")
+  else()
+    set(blobs_list_format "{status} {abspath}")
+  endif()
+
   execute_process(
-    COMMAND ${WEST} blobs list ${BLOBS_VERIFY_MODULE} --format "{status} {abspath}"
+    COMMAND ${WEST} blobs list ${BLOBS_VERIFY_MODULE} --format "${blobs_list_format}"
     OUTPUT_VARIABLE BLOBS_LIST_OUTPUT
     OUTPUT_STRIP_TRAILING_WHITESPACE
     COMMAND_ERROR_IS_FATAL ANY
@@ -2478,6 +2485,16 @@ function(zephyr_blobs_verify)
       separate_arguments(blob)
       list(GET blob 0 status)
       list(GET blob 1 path)
+      list(LENGTH blob blob_fields)
+
+      if(DEFINED CONFIG_SOC AND blob_fields GREATER 2)
+        list(GET blob 2 socs)
+        string(REPLACE "," ";" socs "${socs}")
+        if(NOT "${socs}" STREQUAL "" AND NOT "${CONFIG_SOC}" IN_LIST socs)
+          message(VERBOSE "Skipping blob \"${path}\", not used by SoC ${CONFIG_SOC}")
+          continue()
+        endif()
+      endif()
 
       message(VERBOSE "Verifying blob \"${path}\"")
 
