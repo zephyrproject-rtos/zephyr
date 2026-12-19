@@ -19,6 +19,7 @@
 #include <zephyr/drivers/dma/dma_stm32.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/bit_rev.h>
+#include <zephyr/sys/byteorder.h>
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(crc_stm32, CONFIG_CRC_LOG_LEVEL);
@@ -229,9 +230,31 @@ static int crc_stm32_update(const struct device *dev, struct crc_ctx *ctx, const
 	} /* else: perform a busy CPU copy */
 #endif /* CONFIG_CRC_STM32_DMA */
 	const uint8_t *buf = buffer;
+	uint32_t reversed;
 
-	for (size_t i = 0; i < bufsize; i++) {
-		LL_CRC_FeedData8(config->base, buf[i]);
+	/* Feed bytes until the buffer is word aligned */
+	while ((bufsize > 0) && !IS_ALIGNED(buf, sizeof(uint32_t))) {
+		LL_CRC_FeedData8(config->base, *buf);
+		buf++;
+		bufsize--;
+	}
+
+	/*
+	 * Words are processed from the most significant byte, swap the byte order so that
+	 * data is processed in memory order. Input bit reversal is applied per byte, so is
+	 * unaffected by the byte swap.
+	 */
+	while (bufsize >= sizeof(uint32_t)) {
+		reversed = BSWAP_32(*(const uint32_t *)buf);
+		LL_CRC_FeedData32(config->base, reversed);
+		buf += sizeof(uint32_t);
+		bufsize -= sizeof(uint32_t);
+	}
+
+	while (bufsize > 0) {
+		LL_CRC_FeedData8(config->base, *buf);
+		buf++;
+		bufsize--;
 	}
 
 	return 0;
