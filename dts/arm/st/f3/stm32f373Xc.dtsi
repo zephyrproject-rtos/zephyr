@@ -8,6 +8,12 @@
 
 / {
 	soc {
+		i2s3: i2s@40003c00 {
+			dmas = <&dma2 2 STM32_DMA_PRIORITY_HIGH>,
+			       <&dma2 1 STM32_DMA_PRIORITY_HIGH>;
+			dma-names = "tx", "rx";
+		};
+
 		dac2: dac@40009800 {
 			compatible = "st,stm32-dac";
 			reg = <0x40009800 0x400>;

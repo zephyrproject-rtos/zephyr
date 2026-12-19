@@ -71,6 +71,12 @@
 			};
 		};
 
+		i2s3: i2s@40003c00 {
+			dmas = <&dma2 2 STM32_DMA_PRIORITY_HIGH>,
+			       <&dma2 1 STM32_DMA_PRIORITY_HIGH>;
+			dma-names = "tx", "rx";
+		};
+
 		uart5: serial@40005000 {
 			compatible = "st,stm32-uart";
 			reg = <0x40005000 0x400>;
