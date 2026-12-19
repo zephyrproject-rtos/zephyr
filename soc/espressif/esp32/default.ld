@@ -841,6 +841,7 @@ SECTIONS
 
   .dram0.end :
   {
+    #include <esp_image_digest.ld>
     __data_end = ABSOLUTE(.);
     _data_end = ABSOLUTE(.);
   } GROUP_DATA_LINK_IN(RAMABLE_REGION, ROMABLE_REGION)
