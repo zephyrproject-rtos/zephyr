@@ -341,6 +341,10 @@ Libraries / Subsystems
     of requests per connection in a synchronous or an asynchronous mode. HTTP/2
     over TCP and TLS is supported in this release.
 
+  * Network MIDI 2.0: the host can serve several endpoints at the same time, each on its own
+    UDP port, up to :kconfig:option:`CONFIG_NETMIDI2_HOST_MAX_ENDPOINTS`. Before, starting a
+    second endpoint stopped the first one from receiving.
+
   * OCPP: the charge point can authenticate to the central system with HTTP Basic
     authentication (:kconfig:option:`CONFIG_OCPP_BASIC_AUTH`), with the credentials set in the
     new :c:struct:`ocpp_basic_auth` member of :c:struct:`ocpp_cs_info`. This is the charge

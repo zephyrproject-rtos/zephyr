@@ -19,9 +19,21 @@ config NETMIDI2_HOST
 
 if NETMIDI2_HOST
 
+config NETMIDI2_HOST_MAX_ENDPOINTS
+	int "Maximum number of endpoints hosted at the same time"
+	default 1
+	range 1 255
+	help
+	  Number of endpoints that netmidi2_host_ep_start() can start. Each
+	  endpoint has its own UDP socket, which takes a file descriptor and
+	  a socket service poll entry, so CONFIG_ZVFS_POLL_MAX and the number
+	  of file descriptors may need to grow with this value.
+
 config NETMIDI2_HOST_MAX_CLIENTS
 	int "Maximum number of clients supported by the Network MIDI2 host"
 	default 5
+	help
+	  Number of client sessions that each hosted endpoint can hold.
 
 config NETMIDI2_HOST_AUTH
 	bool "Support for authentication (shared key or user/password)"
