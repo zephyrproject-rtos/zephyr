@@ -415,6 +415,21 @@ static void esf_unwind(const struct arch_esf *esf)
 }
 #endif /* CONFIG_EXCEPTION_STACK_TRACE */
 
+static void esf_fatal_error(unsigned int reason, struct arch_esf *esf)
+{
+#ifdef CONFIG_EXCEPTION_DEBUG
+	if (esf != NULL) {
+		esf_dump(esf);
+	}
+
+#ifdef CONFIG_EXCEPTION_STACK_TRACE
+	esf_unwind(esf);
+#endif /* CONFIG_EXCEPTION_STACK_TRACE */
+#endif /* CONFIG_EXCEPTION_DEBUG */
+
+	z_fatal_error(reason, esf);
+}
+
 #ifdef CONFIG_ARM64_STACK_PROTECTION
 static bool z_arm64_stack_corruption_check(struct arch_esf *esf, uint64_t esr, uint64_t far)
 {
@@ -659,17 +674,7 @@ static void arm64_fatal_error(unsigned int reason, struct arch_esf *esf, bool al
 		}
 	}
 
-#ifdef CONFIG_EXCEPTION_DEBUG
-	if (esf != NULL) {
-		esf_dump(esf);
-	}
-
-#ifdef CONFIG_EXCEPTION_STACK_TRACE
-	esf_unwind(esf);
-#endif /* CONFIG_EXCEPTION_STACK_TRACE */
-#endif /* CONFIG_EXCEPTION_DEBUG */
-
-	z_fatal_error(reason, esf);
+	esf_fatal_error(reason, esf);
 }
 
 void z_arm64_fatal_error(unsigned int reason, struct arch_esf *esf)
@@ -709,7 +714,8 @@ void z_arm64_do_kernel_oops(struct arch_esf *esf)
 #ifdef CONFIG_USERSPACE
 FUNC_NORETURN void arch_syscall_oops(void *ssf_ptr)
 {
-	z_arm64_fatal_error(K_ERR_KERNEL_OOPS, ssf_ptr);
+	/* raised inside a system call: the syndrome registers hold an earlier exception */
+	esf_fatal_error(K_ERR_KERNEL_OOPS, ssf_ptr);
 	CODE_UNREACHABLE;
 }
 #endif
