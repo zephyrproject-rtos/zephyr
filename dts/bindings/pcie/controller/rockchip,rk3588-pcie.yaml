@@ -1,0 +1,113 @@
+# Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+description: Rockchip RK3588 DesignWare PCIe Root Complex
+
+compatible: "rockchip,rk3588-pcie"
+
+include: [base.yaml, pcie-controller.yaml, pinctrl-device.yaml, reset-device.yaml]
+
+properties:
+  reg:
+    required: true
+    description: |
+      Register windows named pcie_apb (RK3588 PCIe client registers),
+      pcie_dbi (DesignWare DBI) and config (outbound configuration space)
+      are always required. For direct bring-up (when
+      rockchip,firmware-initialized is not set), pipe_phy_grf (ComboPHY
+      PIPE PHY GRF) and combphy (ComboPHY analog registers) are also
+      required.
+
+  reg-names:
+    required: true
+
+  clocks:
+    description: |
+      All clocks of the controller in parent-before-child order. Required
+      only for direct bring-up (when rockchip,firmware-initialized is not
+      set); the driver enables every entry, so the list must be complete.
+
+  clock-names:
+    description: |
+      Required only for direct bring-up (when rockchip,firmware-initialized
+      is not set). Must contain the "ref" entry (ComboPHY 100-MHz reference
+      clock) in addition to the controller clock gates.
+
+  resets:
+    description: |
+      Controller and PHY reset lines. Required only for direct bring-up
+      (when rockchip,firmware-initialized is not set).
+
+  reset-names:
+    description: |
+      Required only for direct bring-up (when rockchip,firmware-initialized
+      is not set). Controller power, PIPE, PHY and PHY APB resets, named
+      "pwr", "pipe", "phy" and "phy-apb".
+
+  reset-gpios:
+    type: phandle-array
+    description: |
+      Optional board-level PERST# GPIO, active when the endpoint is held in
+      reset (typically GPIO_ACTIVE_LOW). Used during direct bring-up (when
+      rockchip,firmware-initialized is not set) to assert and release
+      PERST#.
+
+  msi-parent:
+    type: phandle
+    required: true
+    description: GICv3 ITS receiving the endpoint MSI writes
+
+  ranges:
+    required: true
+    description: |
+      CPU-to-PCI I/O and memory translation ranges, one per outbound iATU
+      window. The I/O range, the 32-bit memory range and the 64-bit memory
+      range are each optional, but at least one is required.
+
+  bus-range:
+    type: array
+    required: true
+    description: |
+      First and last bus number of the hierarchy behind this root complex.
+      Both cells are required.
+
+  num-lanes:
+    type: int
+    required: true
+    description: Number of PCIe lanes of the link
+    enum:
+      - 1
+      - 2
+      - 4
+      - 8
+
+  max-link-speed:
+    type: int
+    default: 2
+    description: Maximum PCIe link speed in generations
+    enum:
+      - 1
+      - 2
+      - 3
+      - 4
+
+  rockchip,firmware-initialized:
+    type: boolean
+    description: |
+      The platform firmware already supplies clocks, PHY setup, reset
+      sequencing, PERST# and a usable link. The driver still configures the
+      root complex, iATU windows and PCI bus.
+
+  rockchip,perst-inactive-ms:
+    type: int
+    default: 200
+    description: |
+      Delay between enabling the LTSSM and releasing PERST#, in
+      milliseconds. Must not exceed 1000.
+
+  rockchip,link-timeout-ms:
+    type: int
+    default: 2000
+    description: |
+      Maximum time to wait for the PCIe data link, in milliseconds. Must not
+      exceed 60000.
