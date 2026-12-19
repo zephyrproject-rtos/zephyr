@@ -19,3 +19,5 @@ if(CONFIG_SETTINGS_TFM_PSA)
   zephyr_library_link_libraries(tfm_api)
 endif()
 zephyr_sources_ifdef(CONFIG_SETTINGS_RETENTION settings_retention.c)
+
+zephyr_linker_sources_ifdef(CONFIG_SETTINGS_IMAGE_OVERLAP_CHECK SECTIONS settings_partition.ld)
