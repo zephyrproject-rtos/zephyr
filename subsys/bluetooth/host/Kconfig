@@ -1026,6 +1026,13 @@ config BT_BACKGROUND_SCAN_WINDOW
 	default 18
 	range 4 16384
 
+config BT_HCI_VS_ADV_REPORT_CHAN_IDX
+	bool "Support Zephyr Vendor Specific HCI LE Advertising Report with Channel Index"
+	help
+	  Zephyr Vendor Specific HCI LE Advertising Report is parsed and the bt_le_scan_recv_info
+	  parameter in the scan callback will provide the channel index the advertising PDU was
+	  received.
+
 config BT_EXT_SCAN_BUF_SIZE
 	int "Maximum advertisement report size"
 	depends on BT_EXT_ADV
