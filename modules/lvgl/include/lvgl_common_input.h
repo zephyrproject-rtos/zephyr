@@ -20,10 +20,19 @@ struct lvgl_common_input_config {
 	const struct device *display_dev;
 };
 
+/* Only the members of lv_indev_data_t that the input devices set, to keep the queues small */
+struct lvgl_input_event {
+	lv_point_t point;
+	uint32_t key;
+	int16_t enc_diff;
+	uint8_t btn_id;
+	lv_indev_state_t state;
+};
+
 struct lvgl_common_input_data {
 	lv_indev_t *indev;
-	lv_indev_data_t pending_event;
-	lv_indev_data_t previous_event;
+	struct lvgl_input_event pending_event;
+	struct lvgl_input_event previous_event;
 };
 
 int lvgl_input_register_driver(lv_indev_type_t indev_type, const struct device *dev);
@@ -38,7 +47,8 @@ int lvgl_init_input_devices(void);
 #define LVGL_INPUT_DEFINE(input_device, lvgl_device, identifier, type, msgq_size, process_evt_cb)  \
 	INPUT_CALLBACK_DEFINE_NAMED(input_device, process_evt_cb, (void *)lvgl_device,             \
 				    process_evt_cb_##identifier);                                  \
-	K_MSGQ_DEFINE_STATIC_TYPE(lvgl_input_msgq_##type##_##identifier, lv_indev_data_t, msgq_size)
+	K_MSGQ_DEFINE_STATIC_TYPE(lvgl_input_msgq_##type##_##identifier, struct lvgl_input_event,  \
+				  msgq_size)
 
 #define LVGL_INPUT_INST_DEFINE(inst, type, msgq_size, process_evt_cb)                              \
 	LVGL_INPUT_DEFINE(LVGL_INPUT_DEVICE(inst), DEVICE_DT_INST_GET(inst), inst, type,           \

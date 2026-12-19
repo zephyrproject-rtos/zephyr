@@ -30,17 +30,22 @@ static void lvgl_input_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 	const struct device *dev = lv_indev_get_user_data(indev);
 	const struct lvgl_common_input_config *cfg = dev->config;
 	struct lvgl_common_input_data *common_data = dev->data;
+	struct lvgl_input_event *event = &common_data->previous_event;
+	int ret;
 
-	if (k_msgq_get(cfg->event_msgq, data, K_NO_WAIT) != 0) {
-		memcpy(data, &common_data->previous_event, sizeof(lv_indev_data_t));
-		if (lv_indev_get_type(indev) == LV_INDEV_TYPE_ENCODER) {
-			data->enc_diff = 0; /* For encoders, clear last movement */
-		}
-		data->continue_reading = false;
-		return;
+	/* If the queue is empty, the previous event is not modified and is reported again */
+	ret = k_msgq_get(cfg->event_msgq, event, K_NO_WAIT);
+
+	data->point = event->point;
+	data->key = event->key;
+	data->enc_diff = event->enc_diff;
+	data->btn_id = event->btn_id;
+	data->state = event->state;
+
+	if (ret != 0 && lv_indev_get_type(indev) == LV_INDEV_TYPE_ENCODER) {
+		data->enc_diff = 0; /* For encoders, clear last movement */
 	}
 
-	memcpy(&common_data->previous_event, data, sizeof(lv_indev_data_t));
 	data->continue_reading = k_msgq_num_used_get(cfg->event_msgq) > 0;
 }
 
