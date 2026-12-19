@@ -6,6 +6,7 @@
 #include <zephyr/ztest.h>
 #include <zephyr/kernel.h>
 #include <ksched.h>
+#include <ksmp.h>
 
 #if CONFIG_MP_MAX_NUM_CPUS < 2
 #error "CPU mask test requires at least two CPUs"
@@ -59,7 +60,7 @@ static uint32_t secondary_ipi_mask(void)
 
 	for (unsigned int i = 1U; i < ncpus; i++) {
 		if (atomic_get(&ipi_count[i]) != 0) {
-			mask |= BIT(i);
+			mask |= cpu_mask_bit(i);
 		}
 	}
 
@@ -236,6 +237,72 @@ ZTEST(cpu_mask, test_cpu_mask_rejects_bad_cpu)
 
 	k_thread_join(tid, K_FOREVER);
 }
+
+#ifndef CONFIG_SCHED_CPU_MASK_PIN_ONLY
+/**
+ * @brief Verify the CPU range variants of the cpu_mask APIs.
+ *
+ * @ingroup kernel_cpu_mask_tests
+ *
+ * @details
+ * k_thread_cpu_mask_enable_range() and k_thread_cpu_mask_disable_range() set
+ * or clear the mask bits of the CPUs first to last, both included, and leave
+ * the other bits alone. A range that is not made of existing CPUs must be
+ * rejected with -EINVAL and leave the mask unchanged. Not available in
+ * PIN_ONLY mode.
+ *
+ * Test steps:
+ * - Create a thread in the K_FOREVER (not-started) state and clear its mask.
+ * - Enable CPUs 0 to 1, then every CPU, then disable CPU 0 to 0.
+ * - Call both APIs with a negative first CPU, a last CPU past the last CPU
+ *   and a first CPU after the last one.
+ *
+ * Expected result:
+ * - The mask has exactly the bits of the CPUs of each range that was applied.
+ * - Every bad range returns -EINVAL and leaves the mask as it was.
+ *
+ * @see k_thread_cpu_mask_enable_range()
+ * @see k_thread_cpu_mask_disable_range()
+ */
+ZTEST(cpu_mask, test_cpu_mask_range)
+{
+	int last = (int)arch_num_cpus() - 1;
+	k_tid_t tid;
+	int prio = k_thread_priority_get(k_current_get()) - 1;
+
+	tid = k_thread_create(&worker_threads[0], worker_stacks[0],
+			      STACK_SIZE, worker_fn,
+			      INT_TO_POINTER(0), NULL, NULL,
+			      prio, 0, K_FOREVER);
+
+	zassert_ok(k_thread_cpu_mask_clear(tid), "clear failed");
+	zassert_equal(tid->base.cpu_mask, 0U, "mask not empty");
+
+	zassert_ok(k_thread_cpu_mask_enable_range(tid, 0, 1), "enable_range(0, 1) failed");
+	zassert_equal(tid->base.cpu_mask, cpu_mask_range(0, 1), "mask is 0x%x",
+		      tid->base.cpu_mask);
+
+	zassert_ok(k_thread_cpu_mask_enable_range(tid, 0, last), "enable_range(all) failed");
+	zassert_equal(tid->base.cpu_mask, cpu_mask_range(0, last), "mask is 0x%x",
+		      tid->base.cpu_mask);
+
+	zassert_ok(k_thread_cpu_mask_disable_range(tid, 0, 0), "disable_range(0, 0) failed");
+	zassert_equal(tid->base.cpu_mask, cpu_mask_range(1, last), "mask is 0x%x",
+		      tid->base.cpu_mask);
+
+	uint32_t before = tid->base.cpu_mask;
+
+	zassert_equal(k_thread_cpu_mask_enable_range(tid, -1, 0), -EINVAL, "enable(-1, 0)");
+	zassert_equal(k_thread_cpu_mask_enable_range(tid, 0, last + 1), -EINVAL, "enable(0, n)");
+	zassert_equal(k_thread_cpu_mask_enable_range(tid, 1, 0), -EINVAL, "enable(1, 0)");
+	zassert_equal(k_thread_cpu_mask_disable_range(tid, -1, 0), -EINVAL, "disable(-1, 0)");
+	zassert_equal(k_thread_cpu_mask_disable_range(tid, 0, last + 1), -EINVAL, "disable(0, n)");
+	zassert_equal(k_thread_cpu_mask_disable_range(tid, 1, 0), -EINVAL, "disable(1, 0)");
+	zassert_equal(tid->base.cpu_mask, before, "a rejected call changed the mask");
+
+	k_thread_abort(tid);
+}
+#endif /* CONFIG_SCHED_CPU_MASK_PIN_ONLY */
 
 /**
  * @brief Verify that a thread with a cleared CPU mask never executes.
@@ -854,7 +921,7 @@ ZTEST(cpu_mask, test_cpu_mask_pin_persists_across_yield)
  * - Start the thread, wait for it to run, and read back its recorded CPU id.
  *
  * Expected result:
- * - The CPU mask is BIT(0) and the thread runs on CPU 0.
+ * - The CPU mask is cpu_mask_bit(0) and the thread runs on CPU 0.
  *
  * @see CONFIG_SCHED_CPU_MASK_DEFAULT_SINGLE_CPU
  */
@@ -875,7 +942,7 @@ ZTEST(cpu_mask, test_cpu_mask_default_single_cpu)
 			      INT_TO_POINTER(0), NULL, NULL,
 			      prio, 0, K_FOREVER);
 
-	zassert_equal(tid->base.cpu_mask, BIT(0),
+	zassert_equal(tid->base.cpu_mask, cpu_mask_bit(0),
 		      "unexpected default CPU mask 0x%x", tid->base.cpu_mask);
 
 	k_thread_start(tid);
@@ -959,7 +1026,7 @@ ZTEST(cpu_mask, test_cpu_mask_default_single_cpu_widen)
  * - Read the CPU mask of the calling (ztest) thread.
  *
  * Expected result:
- * - Both masks are BIT(0).
+ * - Both masks are cpu_mask_bit(0).
  *
  * @see CONFIG_SCHED_CPU_MASK_DEFAULT_SINGLE_CPU
  */
@@ -972,10 +1039,10 @@ ZTEST(cpu_mask, test_cpu_mask_default_single_cpu_early_threads)
 	k_tid_t self = k_current_get();
 	k_tid_t wq = k_work_queue_thread_get(&k_sys_work_q);
 
-	zassert_equal(wq->base.cpu_mask, BIT(0),
+	zassert_equal(wq->base.cpu_mask, cpu_mask_bit(0),
 		      "system workqueue CPU mask 0x%x", wq->base.cpu_mask);
 
-	zassert_equal(self->base.cpu_mask, BIT(0),
+	zassert_equal(self->base.cpu_mask, cpu_mask_bit(0),
 		      "test thread CPU mask 0x%x", self->base.cpu_mask);
 }
 
@@ -1008,7 +1075,7 @@ ZTEST(cpu_mask, test_cpu_mask_default_single_cpu_idle_exempt)
 		struct k_thread *idle_thread = _kernel.cpus[i].idle_thread;
 
 		zassert_not_null(idle_thread, "no idle thread for CPU %u", i);
-		zassert_equal(idle_thread->base.cpu_mask, (uint32_t)-1,
+		zassert_equal(idle_thread->base.cpu_mask, CPU_MASK_ALL,
 			      "idle thread %u CPU mask 0x%x", i,
 			      idle_thread->base.cpu_mask);
 	}
