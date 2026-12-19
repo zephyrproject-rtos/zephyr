@@ -283,7 +283,13 @@ static void wiznet_thread_interrupt(const struct device *dev)
 		}
 
 		while (gpio_pin_get_dt(&cfg->interrupt)) {
-			wiznet_check_for_ir(dev);
+			if (wiznet_check_for_ir(dev) == 0U) {
+				/* INT asserted without any socket event (transient,
+				 * failed read): do not spin in this cooperative
+				 * thread, it would starve the system.
+				 */
+				k_msleep(1);
+			}
 		}
 	} else if (res == -EAGAIN) {
 		cfg->ops->update_link_status(dev);
