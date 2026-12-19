@@ -88,6 +88,7 @@ struct uart_emul_data {
 	struct k_work rx_work;
 	struct k_work rx_disable_work;
 	struct k_work_delayable rx_timeout_work;
+	struct k_work_delayable tx_timeout_work;
 
 	uart_callback_t uart_callback;
 	void *callback_user_data;
@@ -95,6 +96,7 @@ struct uart_emul_data {
 	const uint8_t *tx_buf;
 	size_t tx_buf_len;
 	size_t tx_buf_offset;
+	k_timepoint_t tx_deadline;
 
 	uint8_t *rx_buf;
 	size_t rx_buf_len;
@@ -748,12 +750,19 @@ static void uart_emul_async_tx_handler(struct k_work *work)
 				       tx_buf_len - tx_buf_offset);
 		tx_done = written == (tx_buf_len - tx_buf_offset);
 		if (!tx_done) {
+			k_timeout_t timeout = sys_timepoint_timeout(data->tx_deadline);
+
 			data->tx_buf_offset += written;
+			if (!K_TIMEOUT_EQ(timeout, K_FOREVER)) {
+				(void)k_work_reschedule_for_queue(&uart_emul_work_q,
+								  &data->tx_timeout_work, timeout);
+			}
 			K_SPINLOCK_BREAK;
 		}
 		data->tx_buf = NULL;
 		data->tx_buf_len = 0;
 		data->tx_buf_offset = 0;
+		(void)k_work_cancel_delayable(&data->tx_timeout_work);
 	}
 
 	if (!tx_buf) {
@@ -770,7 +779,7 @@ static void uart_emul_async_tx_handler(struct k_work *work)
 
 	uart_emul_tx_data_ready(dev);
 
-	if ((config->loopback && written) || !written) {
+	if (config->loopback) {
 		/* When using the loopback fixture, just allow to drop all bytes in the ring buffer
 		 * not consumed by tx_data_ready_cb().
 		 */
@@ -778,25 +787,12 @@ static void uart_emul_async_tx_handler(struct k_work *work)
 		uint32_t flushed = uart_emul_flush_tx_data(dev);
 
 		if (flushed) {
-			if (written) {
-				LOG_DBG("Flushed %" PRIu32 " unused bytes from tx buffer", flushed);
-			} else {
-				LOG_WRN("Flushed %" PRIu32
-					" unused bytes from tx buffer to break out of infinite "
-					"loop! Consume or flush the bytes from the tx ring buffer "
-					"in your test case to prevent this!",
-					flushed);
-			}
+			LOG_DBG("Flushed %" PRIu32 " unused bytes from tx buffer", flushed);
 		}
 	}
 
 	if (!tx_done) {
-		/* We are not done yet, yield back into workqueue.
-		 *
-		 * This would basically be an infinite loop when tx_data_ready_cb() does not consume
-		 * the bytes in the tx ring buffer.
-		 */
-		k_work_submit_to_queue(&uart_emul_work_q, &data->tx_work);
+		/* Resumed when uart_emul_get_tx_data() or uart_emul_flush_tx_data() makes room */
 		return;
 	}
 
@@ -910,6 +906,13 @@ static int uart_emul_tx(const struct device *dev, const uint8_t *buf, size_t len
 		data->tx_buf = buf;
 		data->tx_buf_len = len;
 		data->tx_buf_offset = 0;
+		data->tx_deadline = sys_timepoint_calc(K_FOREVER);
+
+		/* The timeout of the UART API applies with flow control only */
+		if ((timeout != SYS_FOREVER_US) &&
+		    (data->cfg.flow_ctrl != UART_CFG_FLOW_CTRL_NONE)) {
+			data->tx_deadline = sys_timepoint_calc(K_USEC(timeout));
+		}
 
 		k_work_submit_to_queue(&uart_emul_work_q, &data->tx_work);
 	}
@@ -917,7 +920,8 @@ static int uart_emul_tx(const struct device *dev, const uint8_t *buf, size_t len
 	return ret;
 }
 
-static int uart_emul_tx_abort(const struct device *dev)
+/* Abort the pending transfer, on a timeout only when its deadline has passed */
+static int uart_emul_tx_stop(const struct device *dev, bool on_timeout)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
@@ -926,6 +930,10 @@ static int uart_emul_tx_abort(const struct device *dev)
 	size_t tx_buf_sent;
 
 	K_SPINLOCK(&data->tx_lock) {
+		if (on_timeout && !sys_timepoint_expired(data->tx_deadline)) {
+			K_SPINLOCK_BREAK;
+		}
+
 		tx_buf = data->tx_buf;
 		tx_buf_sent = data->tx_buf_offset;
 
@@ -933,7 +941,7 @@ static int uart_emul_tx_abort(const struct device *dev)
 		data->tx_buf_len = 0;
 		data->tx_buf_offset = 0;
 
-		k_work_cancel(&data->tx_work);
+		(void)k_work_cancel_delayable(&data->tx_timeout_work);
 	}
 
 	if (!tx_buf) {
@@ -951,6 +959,19 @@ static int uart_emul_tx_abort(const struct device *dev)
 	uart_emul_post_event(dev, &tx_aborted_event);
 
 	return 0;
+}
+
+static int uart_emul_tx_abort(const struct device *dev)
+{
+	return uart_emul_tx_stop(dev, false);
+}
+
+static void uart_emul_async_tx_timeout_handler(struct k_work *_work)
+{
+	struct k_work_delayable *work = k_work_delayable_from_work(_work);
+	struct uart_emul_data *data = CONTAINER_OF(work, struct uart_emul_data, tx_timeout_work);
+
+	(void)uart_emul_tx_stop(data->dev, true);
 }
 
 static int uart_emul_rx_buf_rsp(const struct device *dev, uint8_t *buf, size_t len)
@@ -1162,10 +1183,31 @@ uint32_t uart_emul_get_tx_data(const struct device *dev, uint8_t *data, size_t s
 	struct uart_emul_data *drv_data = dev->data;
 	k_spinlock_key_t key;
 	uint32_t count;
+	__unused bool irq = false;
+	__unused bool tx_pending = false;
 
 	key = k_spin_lock(&drv_data->tx_lock);
+	IF_ENABLED(CONFIG_UART_INTERRUPT_DRIVEN, (
+		irq = drv_data->tx_irq_en && (ring_buf_space_get(drv_data->tx_rb) == 0U);
+	))
+	IF_ENABLED(CONFIG_UART_ASYNC_API, (
+		tx_pending = drv_data->tx_buf != NULL;
+	))
 	count = ring_buf_get(drv_data->tx_rb, data, size);
 	k_spin_unlock(&drv_data->tx_lock, key);
+
+	/* A full FIFO has room again: the TX interrupt is pending */
+	IF_ENABLED(CONFIG_UART_INTERRUPT_DRIVEN, (
+		if (irq && (count > 0U)) {
+			(void)k_work_submit_to_queue(&uart_emul_work_q, &drv_data->irq_work);
+		}
+	))
+	IF_ENABLED(CONFIG_UART_ASYNC_API, (
+		if (tx_pending && (count > 0U)) {
+			(void)k_work_submit_to_queue(&uart_emul_work_q, &drv_data->tx_work);
+		}
+	))
+
 	return count;
 }
 
@@ -1187,11 +1229,32 @@ uint32_t uart_emul_flush_tx_data(const struct device *dev)
 	struct uart_emul_data *drv_data = dev->data;
 	k_spinlock_key_t key;
 	uint32_t count;
+	__unused bool irq = false;
+	__unused bool tx_pending = false;
 
 	key = k_spin_lock(&drv_data->tx_lock);
+	IF_ENABLED(CONFIG_UART_INTERRUPT_DRIVEN, (
+		irq = drv_data->tx_irq_en && (ring_buf_space_get(drv_data->tx_rb) == 0U);
+	))
+	IF_ENABLED(CONFIG_UART_ASYNC_API, (
+		tx_pending = drv_data->tx_buf != NULL;
+	))
 	count = ring_buf_size_get(drv_data->tx_rb);
 	ring_buf_reset(drv_data->tx_rb);
 	k_spin_unlock(&drv_data->tx_lock, key);
+
+	/* A full FIFO has room again: the TX interrupt is pending */
+	IF_ENABLED(CONFIG_UART_INTERRUPT_DRIVEN, (
+		if (irq && (count > 0U)) {
+			(void)k_work_submit_to_queue(&uart_emul_work_q, &drv_data->irq_work);
+		}
+	))
+	IF_ENABLED(CONFIG_UART_ASYNC_API, (
+		if (tx_pending && (count > 0U)) {
+			(void)k_work_submit_to_queue(&uart_emul_work_q, &drv_data->tx_work);
+		}
+	))
+
 	return count;
 }
 
@@ -1314,6 +1377,8 @@ int uart_emul_register(const struct device *dev, struct uart_emul *emul)
 				(.tx_work = Z_WORK_INITIALIZER(uart_emul_async_tx_handler),        \
 				.rx_timeout_work = Z_WORK_DELAYABLE_INITIALIZER(                   \
 					uart_emul_async_rx_timeout_handler),                       \
+				.tx_timeout_work = Z_WORK_DELAYABLE_INITIALIZER(                   \
+					uart_emul_async_tx_timeout_handler),                       \
 				.rx_work = Z_WORK_INITIALIZER(uart_emul_async_rx_handler),         \
 				.rx_disable_work = Z_WORK_INITIALIZER(                             \
 					uart_emul_async_rx_disable_handler),))                     \
