@@ -1,0 +1,9 @@
+/*
+ * Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Board revision 1 (HW ID V6XRT001): BMM350 internal magnetometer. */
+
+#include "vmu_rt1170_bmm350.dtsi"

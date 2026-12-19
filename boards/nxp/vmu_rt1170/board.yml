@@ -2,5 +2,12 @@ board:
   name: vmu_rt1170
   full_name: VMU RT1170
   vendor: nxp
+  revision:
+    format: number
+    default: "0"
+    revisions:
+      - name: "0"
+      - name: "1"
+      - name: "2"
   socs:
     - name: mimxrt1176

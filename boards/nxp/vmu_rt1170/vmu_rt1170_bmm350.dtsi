@@ -1,0 +1,26 @@
+/*
+ * Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Internal magnetometer used from board revision 1 (V6XRT001) onwards:
+ * the BMM150 at 0x10 on LPI2C3 is replaced by a BMM350 at 0x14.
+ */
+
+/ {
+	aliases {
+		magn0 = &bmm350;
+	};
+};
+
+/delete-node/ &bmm150;
+
+&lpi2c3 {
+	bmm350: bmm350@14 {
+		compatible = "bosch,bmm350";
+		reg = <0x14>;
+		status = "okay";
+	};
+};

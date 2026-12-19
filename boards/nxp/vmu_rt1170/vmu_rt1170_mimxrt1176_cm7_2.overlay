@@ -1,0 +1,78 @@
+/*
+ * Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Board revision 2 (HW ID V6XRT002): BMM350 internal magnetometer,
+ * ICM-45686 IMUs on LPSPI1 and LPSPI2 in place of the ICM-42686P and
+ * ICM-42688P, and a BMP390 barometer at 0x77 on LPI2C3 in place of the
+ * BMP388.
+ */
+
+#include <zephyr/dt-bindings/sensor/icm45686.h>
+#include "vmu_rt1170_bmm350.dtsi"
+
+/ {
+	aliases {
+		6dof-motion-drdy0 = &icm45686_0;
+	};
+};
+
+/delete-node/ &icm42686_0;
+/delete-node/ &icm42688_0;
+/delete-node/ &bmp388;
+
+&lpi2c3 {
+	bmp390_1: bmp390@77 {
+		compatible = "bosch,bmp390";
+		reg = <0x77>;
+		odr = "50";
+		osr-press = <4>;
+		osr-temp = <2>;
+		status = "okay";
+	};
+};
+
+&lpspi1 {
+	icm45686_0: icm45686-0@0 {
+		compatible = "invensense,icm45686";
+		reg = <0>;
+		int-gpios = <&gpio3 19 GPIO_ACTIVE_HIGH>;
+		spi-max-frequency = <DT_FREQ_M(20)>;
+		spi-cs-setup-delay-ns = <50>;
+		spi-cs-hold-delay-ns = <50>;
+		spi-interframe-delay-ns = <50>;
+		accel-pwr-mode = <ICM45686_DT_ACCEL_LN>;
+		accel-fs = <ICM45686_DT_ACCEL_FS_2>;
+		accel-odr = <ICM45686_DT_ACCEL_ODR_400>;
+		accel-lpf = <ICM45686_DT_ACCEL_LPF_BW_1_32>;
+		gyro-pwr-mode = <ICM45686_DT_GYRO_LN>;
+		gyro-fs = <ICM45686_DT_GYRO_FS_4000>;
+		gyro-odr = <ICM45686_DT_GYRO_ODR_400>;
+		gyro-lpf = <ICM45686_DT_GYRO_LPF_BW_1_32>;
+		fifo-watermark = <1>;
+	};
+};
+
+&lpspi2 {
+	icm45686_1: icm45686-1@0 {
+		compatible = "invensense,icm45686";
+		reg = <0>;
+		int-gpios = <&gpio2 7 GPIO_ACTIVE_HIGH>;
+		spi-max-frequency = <DT_FREQ_M(20)>;
+		spi-cs-setup-delay-ns = <50>;
+		spi-cs-hold-delay-ns = <50>;
+		spi-interframe-delay-ns = <50>;
+		accel-pwr-mode = <ICM45686_DT_ACCEL_LN>;
+		accel-fs = <ICM45686_DT_ACCEL_FS_2>;
+		accel-odr = <ICM45686_DT_ACCEL_ODR_400>;
+		accel-lpf = <ICM45686_DT_ACCEL_LPF_BW_1_32>;
+		gyro-pwr-mode = <ICM45686_DT_GYRO_LN>;
+		gyro-fs = <ICM45686_DT_GYRO_FS_4000>;
+		gyro-odr = <ICM45686_DT_GYRO_ODR_400>;
+		gyro-lpf = <ICM45686_DT_GYRO_LPF_BW_1_32>;
+		fifo-watermark = <1>;
+	};
+};
