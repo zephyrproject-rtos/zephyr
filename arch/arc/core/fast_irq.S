@@ -23,13 +23,47 @@
 GTEXT(_firq_enter)
 GTEXT(_firq_exit)
 
+#if CONFIG_RGF_NUM_BANKS != 1
+/*
+ * save lp_count, lp_start, lp_end in r22-r24 and r58/r59 in r20/r21
+ * must run before the first C call of the FIRQ
+ */
+.macro _firq_save_unbanked_regs
+	mov r22, lp_count
+	lr r23, [_ARC_V2_LP_START]
+	lr r24, [_ARC_V2_LP_END]
+#ifdef CONFIG_ARC_HAS_ACCL_REGS
+	mov r20, r58
+#ifndef CONFIG_64BIT
+	mov r21, r59
+#endif /* !CONFIG_64BIT */
+#endif
+.endm
+
+/*
+ * restore lp_count, lp_start, lp_end from r22-r24 and r58/r59 from r20/r21
+ * must run after the last C call of the FIRQ
+ */
+.macro _firq_restore_unbanked_regs
+	mov lp_count, r22
+	sr r23, [_ARC_V2_LP_START]
+	sr r24, [_ARC_V2_LP_END]
+#ifdef CONFIG_ARC_HAS_ACCL_REGS
+	mov r58, r20
+#ifndef CONFIG_64BIT
+	mov r59, r21
+#endif /* !CONFIG_64BIT */
+#endif
+.endm
+#endif
+
 /**
  * @brief Work to be done before handing control to a FIRQ ISR
  *
  * The processor switches to a second register bank so registers from the
  * current bank do not have to be preserved yet. The only issue is the LP_START/
- * LP_COUNT/LP_END registers, which are not banked. These can be saved
- * in available callee saved registers.
+ * LP_COUNT/LP_END registers and the r58/r59 accumulator, which are not banked.
+ * These can be saved in available callee saved registers.
  *
  * If all FIRQ ISRs are programmed such that there are no use of the LP
  * registers (ie. no LPcc instruction), and CONFIG_ARC_STACK_CHECKING is
@@ -64,14 +98,7 @@ SECTION_FUNC(TEXT, _firq_enter)
 #endif
 
 #if CONFIG_RGF_NUM_BANKS != 1
-	/*
-	 * Save LP_START/LP_COUNT/LP_END because called handler might use.
-	 * Save these in callee saved registers to avoid using memory.
-	 * These will be saved by the compiler if it needs to spill them.
-	 */
-	mov r23,lp_count
-	lr r24, [_ARC_V2_LP_START]
-	lr r25, [_ARC_V2_LP_END]
+	_firq_save_unbanked_regs
 #endif
 
 	/* check whether irq stack is used */
@@ -133,12 +160,6 @@ firq_nest:
 
 SECTION_FUNC(TEXT, _firq_exit)
 
-#if CONFIG_RGF_NUM_BANKS != 1
-	/* restore lp_count, lp_start, lp_end from r23-r25 */
-	mov lp_count,r23
-	sr r24, [_ARC_V2_LP_START]
-	sr r25, [_ARC_V2_LP_END]
-#endif
 	_dec_int_nest_counter r0, r1
 
 	_check_nest_int_by_irq_act r0, r1
@@ -158,6 +179,9 @@ SECTION_FUNC(TEXT, _firq_exit)
 
 .align 4
 _firq_no_switch:
+#if CONFIG_RGF_NUM_BANKS != 1
+	_firq_restore_unbanked_regs
+#endif
 	/* restore interrupted context' sp */
 	pop sp
 	/*
@@ -171,6 +195,9 @@ _firq_no_switch:
 
 .align 4
 _firq_switch:
+#if CONFIG_RGF_NUM_BANKS != 1
+	_firq_restore_unbanked_regs
+#endif
 	/* restore interrupted context' sp */
 	pop sp
 
@@ -281,18 +308,15 @@ _firq_switch_from_firq:
 
 	_set_misc_regs_irq_switch_from_irq
 
+#ifdef CONFIG_INSTRUMENT_THREAD_SWITCHING
+	bl z_thread_mark_switched_in
+#endif
+	/* no C call is allowed below: it would corrupt the restored registers */
 	_pop_irq_stack_frame
 
 	ld ilink, [sp, -4] /* status32 into ilink */
 	sr ilink, [_ARC_V2_STATUS32_P0]
 	ld ilink, [sp, -8] /* pc into ilink */
 
-#ifdef CONFIG_INSTRUMENT_THREAD_SWITCHING
-	push_s blink
-
-	bl z_thread_mark_switched_in
-
-	pop_s blink
-#endif
 	/* LP registers are already restored, just switch back to bank 0 */
 	rtie
