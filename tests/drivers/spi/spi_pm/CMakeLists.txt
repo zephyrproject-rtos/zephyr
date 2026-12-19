@@ -7,6 +7,8 @@ project(spi_pm)
 
 if(CONFIG_TEST_SPI_PM_LPSPI_DMA_COMPLETION)
   target_sources(app PRIVATE src/lpspi_dma.c)
+elseif(CONFIG_TEST_SPI_PM_SYSTEM)
+  target_sources(app PRIVATE src/system.c)
 else()
   target_sources(app PRIVATE src/device.c)
   target_sources_ifdef(CONFIG_TEST_SPI_PM_LPSPI app PRIVATE src/lpspi.c)

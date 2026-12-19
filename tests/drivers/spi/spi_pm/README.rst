@@ -29,3 +29,11 @@ RAM-backed register model. It verifies that DMA byte completion does not
 release the transfer or its runtime PM reference while external PCS keeps the
 module busy, and that the LPSPI interrupt completes the transfer after PCS is
 released.
+
+The system cases on FRDM-MCXW70 verify the first NOR access after both
+Sleep and Deep Sleep and check that the SPI controller is notified of power
+loss at Deep Sleep entry. Without runtime PM, the test suspends and resumes
+the NOR from the test thread because its PM callbacks make blocking SPI calls.
+With automatic runtime PM, the NOR driver manages its own transitions. This
+case also verifies that Deep Sleep is deferred while the SPI controller is
+still suspending.

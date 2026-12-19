@@ -16,4 +16,8 @@ config TEST_SPI_PM_LPSPI_DMA_COMPLETION
 	depends on SPI_ASYNC
 	depends on SPI_PERIPHERAL
 
+config TEST_SPI_PM_SYSTEM
+	bool "Exercise SPI NOR access across SoC low-power states"
+	depends on PM_DEVICE_SYSTEM_MANAGED && FLASH_JESD216_API
+
 source "Kconfig.zephyr"
