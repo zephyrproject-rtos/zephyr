@@ -620,25 +620,25 @@ static void l2cap_chan_send_req(struct bt_l2cap_chan *chan,
 	bt_work_reschedule(&(BT_L2CAP_LE_CHAN(chan)->rtx_work), timeout);
 }
 
-static int l2cap_le_conn_req(struct bt_l2cap_le_chan *ch)
+/* Allocate an LE Credit Based Connection Request. This may wait for a buffer. */
+static struct net_buf *l2cap_le_conn_req_alloc(void)
 {
-	struct net_buf *buf;
+	return l2cap_create_le_sig_pdu(BT_L2CAP_LE_CONN_REQ, get_ident(),
+				       sizeof(struct bt_l2cap_le_conn_req));
+}
+
+/* Fill and send a request from l2cap_le_conn_req_alloc() */
+static void l2cap_le_conn_req_send(struct bt_l2cap_le_chan *ch, struct net_buf *buf)
+{
+	struct bt_l2cap_sig_hdr *hdr = (struct bt_l2cap_sig_hdr *)buf->data;
 	struct bt_l2cap_le_conn_req *req;
-	uint8_t ident;
-
-	ident = get_ident();
-
-	buf = l2cap_create_le_sig_pdu(BT_L2CAP_LE_CONN_REQ, ident, sizeof(*req));
-	if (!buf) {
-		return -ENOMEM;
-	}
 
 	/* TODO Ident handling/setting should ideally be done in l2cap_chan_send_req after the
 	 * request is successfully sent on the channel but will require special considerations for
-	 * functions such as l2cap_ecred_conn_req and bt_l2cap_ecred_chan_reconfigure where the
+	 * functions such as l2cap_ecred_conn_req_send and bt_l2cap_ecred_chan_reconfigure where the
 	 * ident is set for multiple channels, but the request is only sent on one.
 	 */
-	ch->ident = ident;
+	ch->ident = hdr->ident;
 	ch->pending_req = BT_L2CAP_LE_CONN_REQ;
 
 	req = net_buf_add(buf, sizeof(*req));
@@ -649,8 +649,6 @@ static int l2cap_le_conn_req(struct bt_l2cap_le_chan *ch)
 	req->credits = sys_cpu_to_le16(ch->rx.credits);
 
 	l2cap_chan_send_req(&ch->chan, buf, L2CAP_CONN_TIMEOUT);
-
-	return 0;
 }
 
 #if defined(CONFIG_BT_L2CAP_ECRED)
@@ -704,31 +702,13 @@ static void l2cap_ecred_conn_req_send(struct bt_l2cap_chan **chan, int channels,
 
 	l2cap_chan_send_req(*chan, buf, L2CAP_CONN_TIMEOUT);
 }
-
-static int l2cap_ecred_conn_req(struct bt_l2cap_chan **chan, int channels)
-{
-	struct net_buf *buf;
-
-	if (chan == NULL || channels == 0) {
-		return -EINVAL;
-	}
-
-	buf = bt_l2cap_ecred_conn_req_alloc(channels);
-	if (buf == NULL) {
-		return -ENOMEM;
-	}
-
-	l2cap_ecred_conn_req_send(chan, channels, buf);
-
-	return 0;
-}
 #endif /* defined(CONFIG_BT_L2CAP_ECRED) */
 
 /* Returns true if the channel was released */
 static bool l2cap_le_encrypt_change(struct bt_l2cap_chan *chan, uint8_t status)
 {
-	int err;
 	struct bt_l2cap_le_chan *le = BT_L2CAP_LE_CHAN(chan);
+	struct net_buf *buf;
 
 	/* Skip channels that are not pending waiting for encryption */
 	if (!atomic_test_and_clear_bit(chan->status,
@@ -740,14 +720,35 @@ static bool l2cap_le_encrypt_change(struct bt_l2cap_chan *chan, uint8_t status)
 		goto fail;
 	}
 
+	/* The request is allocated before the host lock is taken, as the
+	 * allocation may wait. A channel that was disconnected while it waited
+	 * for encryption is no longer connecting: it waits for the response to
+	 * its Disconnection Request, whose ident and pending_req a connection
+	 * request would replace.
+	 */
 #if defined(CONFIG_BT_L2CAP_ECRED)
 	if (le->ident) {
 		struct bt_l2cap_chan *echan[BT_L2CAP_ECRED_CHAN_MAX_PER_REQ];
 		struct bt_l2cap_chan *ch;
 		int i = 0;
 
+		buf = bt_l2cap_ecred_conn_req_alloc(BT_L2CAP_ECRED_CHAN_MAX_PER_REQ);
+
+		bt_dev_lock();
+
+		if (le->state != BT_L2CAP_CONNECTING) {
+			bt_dev_unlock();
+			net_buf_drop(&buf);
+
+			return false;
+		}
+
+		/* Identifiers wrap around: a channel of the request that was
+		 * disconnected can have the identifier again
+		 */
 		SYS_SLIST_FOR_EACH_CONTAINER(&chan->conn->channels, ch, node) {
-			if (le->ident == BT_L2CAP_LE_CHAN(ch)->ident) {
+			if (le->ident == BT_L2CAP_LE_CHAN(ch)->ident &&
+			    BT_L2CAP_LE_CHAN(ch)->state == BT_L2CAP_CONNECTING) {
 				__ASSERT(i < BT_L2CAP_ECRED_CHAN_MAX_PER_REQ,
 					 "There can only be BT_L2CAP_ECRED_CHAN_MAX_PER_REQ "
 					 "channels from the same request.");
@@ -756,17 +757,44 @@ static bool l2cap_le_encrypt_change(struct bt_l2cap_chan *chan, uint8_t status)
 			}
 		}
 
-		/* Retry ecred connect */
-		l2cap_ecred_conn_req(echan, i);
+		/* Retry ecred connect. A retry that sends nothing leaves the
+		 * channels to the RTX timeout of this one, at once: it tears
+		 * them all down after the walk over conn->channels in
+		 * bt_l2cap_security_changed(), which their teardown here could
+		 * leave on a freed channel.
+		 */
+		if (buf != NULL) {
+			l2cap_ecred_conn_req_send(echan, i, buf);
+		} else {
+			(void)bt_work_reschedule(&le->rtx_work, K_NO_WAIT);
+		}
+
+		bt_dev_unlock();
+
 		return false;
 	}
 #endif /* defined(CONFIG_BT_L2CAP_ECRED) */
 
-	/* Retry to connect */
-	err = l2cap_le_conn_req(le);
-	if (err) {
+	buf = l2cap_le_conn_req_alloc();
+
+	bt_dev_lock();
+
+	if (le->state != BT_L2CAP_CONNECTING) {
+		bt_dev_unlock();
+		net_buf_drop(&buf);
+
+		return false;
+	}
+
+	if (buf == NULL) {
+		bt_dev_unlock();
 		goto fail;
 	}
+
+	/* Retry to connect */
+	l2cap_le_conn_req_send(le, buf);
+
+	bt_dev_unlock();
 
 	return false;
 fail:
@@ -3359,9 +3387,27 @@ void bt_l2cap_init(void)
 }
 
 #if defined(CONFIG_BT_L2CAP_DYNAMIC_CHANNEL)
+/* Caller must hold the host lock. Whether the channel of a connect is still
+ * on a connected connection and waiting for its request. A disconnection in
+ * progress tears the channel down itself. Compares pointers before reading the
+ * channel: one that a disconnection took off the list may be freed. A channel
+ * that its owner disconnected meanwhile has a Disconnection Request and an RTX
+ * timer of its own, and belongs to that disconnection.
+ */
+static bool l2cap_chan_connecting(struct bt_conn *conn, struct bt_l2cap_chan *chan)
+{
+	BT_DEV_LOCK_ASSERT();
+
+	return conn->state == BT_CONN_CONNECTED &&
+	       sys_slist_find(&conn->channels, &chan->node, NULL) &&
+	       BT_L2CAP_LE_CHAN(chan)->state == BT_L2CAP_CONNECTING;
+}
+
 static int l2cap_le_connect(struct bt_conn *conn, struct bt_l2cap_le_chan *ch,
 			    uint16_t psm)
 {
+	struct net_buf *buf = NULL;
+	bt_security_t required;
 	int err;
 
 	if (psm < L2CAP_LE_PSM_FIXED_START || psm > L2CAP_LE_PSM_DYN_END) {
@@ -3371,35 +3417,80 @@ static int l2cap_le_connect(struct bt_conn *conn, struct bt_l2cap_le_chan *ch,
 	l2cap_chan_tx_init(ch);
 	l2cap_chan_rx_init(ch);
 
+	/* Wait for the request before the channel is added: disconnect
+	 * processing could free the channel while the caller waits with it
+	 * added. A channel that needs more security waits for the request only
+	 * once the security procedure has changed the encryption.
+	 */
+	if (conn->sec_level >= ch->required_sec_level) {
+		buf = l2cap_le_conn_req_alloc();
+		if (buf == NULL) {
+			return -ENOMEM;
+		}
+	}
+
+	bt_dev_lock();
+
+	/* Disconnect processing has removed the channels of the connection
+	 * already, or removes them under the host lock once this one is added
+	 */
+	if (conn->state != BT_CONN_CONNECTED) {
+		bt_dev_unlock();
+		net_buf_drop(&buf);
+
+		return -ENOTCONN;
+	}
+
 	if (!l2cap_chan_add(conn, &ch->chan, l2cap_chan_destroy)) {
+		bt_dev_unlock();
+		net_buf_drop(&buf);
+
 		return -ENOMEM;
 	}
 
 	ch->psm = psm;
 
-	if (conn->sec_level < ch->required_sec_level) {
-		err = bt_conn_set_security(conn, ch->required_sec_level);
-		if (err) {
-			goto fail;
-		}
-
-		atomic_set_bit(ch->chan.status,
-			       BT_L2CAP_STATUS_ENCRYPT_PENDING);
+	if (buf != NULL) {
+		l2cap_le_conn_req_send(ch, buf);
+		bt_dev_unlock();
 
 		return 0;
 	}
 
-	err = l2cap_le_conn_req(ch);
-	if (err) {
-		goto fail;
+	required = ch->required_sec_level;
+
+	bt_dev_unlock();
+
+	err = bt_conn_set_security(conn, required);
+
+	bt_dev_lock();
+
+	/* bt_conn_set_security() can wait for a buffer with the channel added,
+	 * during which a disconnection tears the channel down or takes it over
+	 */
+	if (!l2cap_chan_connecting(conn, &ch->chan)) {
+		bt_dev_unlock();
+
+		return -ECONNRESET;
 	}
 
-	return 0;
+	if (err != 0) {
+		/* Nothing was sent for the channel: it goes back to the caller
+		 * unused, without its disconnected() and released() callbacks
+		 */
+		(void)sys_slist_find_and_remove(&conn->channels, &ch->chan.node);
+		ch->chan.conn = NULL;
+		l2cap_chan_set_state(&ch->chan, BT_L2CAP_DISCONNECTED);
+		bt_dev_unlock();
 
-fail:
-	bt_l2cap_chan_remove(conn, &ch->chan);
-	l2cap_chan_del(&ch->chan);
-	return err;
+		return err;
+	}
+
+	atomic_set_bit(ch->chan.status, BT_L2CAP_STATUS_ENCRYPT_PENDING);
+
+	bt_dev_unlock();
+
+	return 0;
 }
 
 #if defined(CONFIG_BT_L2CAP_ECRED)
@@ -3504,9 +3595,13 @@ int bt_l2cap_ecred_chan_connect_req(struct bt_conn *conn, struct bt_l2cap_chan *
 
 	return 0;
 fail:
-	/* Remove channels added */
+	/* Channels added go back to the caller unused, without their
+	 * disconnected() and released() callbacks
+	 */
 	for (; i >= 0; i--) {
 		bt_l2cap_chan_remove(conn, chan[i]);
+		chan[i]->conn = NULL;
+		l2cap_chan_set_state(chan[i], BT_L2CAP_DISCONNECTED);
 	}
 unref:
 	net_buf_unref(buf);
@@ -3514,9 +3609,37 @@ unref:
 	return err;
 }
 
+/* Caller must hold the host lock. A channel that a disconnection took off the
+ * list may be freed, so its state is read only after it is found on the list.
+ * A channel that is not connected may wait for the response to a connection or
+ * disconnection request, which a reconfiguration request would replace in
+ * ident and pending_req. A connection that is being disconnected keeps its
+ * channels until the Disconnection Complete event, but never transmits the
+ * request.
+ */
+static bool l2cap_chans_connected(struct bt_conn *conn, struct bt_l2cap_chan **chans, size_t count)
+{
+	BT_DEV_LOCK_ASSERT();
+
+	if (conn->state != BT_CONN_CONNECTED) {
+		return false;
+	}
+
+	for (size_t i = 0; i < count; i++) {
+		if (!sys_slist_find(&conn->channels, &chans[i]->node, NULL) ||
+		    BT_L2CAP_LE_CHAN(chans[i])->state != BT_L2CAP_CONNECTED) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
 static struct bt_l2cap_le_chan *l2cap_find_pending_reconf(struct bt_conn *conn)
 {
 	struct bt_l2cap_chan *chan;
+
+	BT_DEV_LOCK_ASSERT();
 
 	SYS_SLIST_FOR_EACH_CONTAINER(&conn->channels, chan, node) {
 		if (BT_L2CAP_LE_CHAN(chan)->pending_rx_mtu) {
@@ -3574,11 +3697,6 @@ int bt_l2cap_ecred_chan_reconfigure(struct bt_l2cap_chan **chans, uint16_t mtu)
 		return -EINVAL;
 	}
 
-	/* allow only 1 request at time */
-	if (l2cap_find_pending_reconf(conn)) {
-		return -EBUSY;
-	}
-
 	ident = get_ident();
 
 	buf = l2cap_create_le_sig_pdu(BT_L2CAP_ECRED_RECONF_REQ,
@@ -3586,6 +3704,24 @@ int bt_l2cap_ecred_chan_reconfigure(struct bt_l2cap_chan **chans, uint16_t mtu)
 				      sizeof(*req) + (i * sizeof(uint16_t)));
 	if (!buf) {
 		return -ENOMEM;
+	}
+
+	/* A disconnection while waiting for the buffer tears the channels down */
+	bt_dev_lock();
+
+	if (!l2cap_chans_connected(conn, chans, (size_t)i)) {
+		bt_dev_unlock();
+		net_buf_unref(buf);
+
+		return -ENOTCONN;
+	}
+
+	/* allow only 1 request at time */
+	if (l2cap_find_pending_reconf(conn) != NULL) {
+		bt_dev_unlock();
+		net_buf_unref(buf);
+
+		return -EBUSY;
 	}
 
 	req = net_buf_add(buf, sizeof(*req));
@@ -3612,6 +3748,8 @@ int bt_l2cap_ecred_chan_reconfigure(struct bt_l2cap_chan **chans, uint16_t mtu)
 	 * supplied array, using the ident field to find them.
 	 */
 	l2cap_chan_send_req(chans[0], buf, L2CAP_CONN_TIMEOUT);
+
+	bt_dev_unlock();
 
 	return 0;
 }
@@ -3666,17 +3804,30 @@ int bt_l2cap_ecred_chan_reconfigure_explicit(struct bt_l2cap_chan **chans, size_
 		return -EINVAL;
 	}
 
-	/* allow only 1 request at time */
-	if (l2cap_find_pending_reconf(conn)) {
-		return -EBUSY;
-	}
-
 	ident = get_ident();
 
 	buf = l2cap_create_le_sig_pdu(BT_L2CAP_ECRED_RECONF_REQ, ident,
 				      sizeof(*req) + (chan_count * sizeof(uint16_t)));
 	if (!buf) {
 		return -ENOMEM;
+	}
+
+	/* A disconnection while waiting for the buffer tears the channels down */
+	bt_dev_lock();
+
+	if (!l2cap_chans_connected(conn, chans, chan_count)) {
+		bt_dev_unlock();
+		net_buf_unref(buf);
+
+		return -ENOTCONN;
+	}
+
+	/* allow only 1 request at time */
+	if (l2cap_find_pending_reconf(conn) != NULL) {
+		bt_dev_unlock();
+		net_buf_unref(buf);
+
+		return -EBUSY;
 	}
 
 	req = net_buf_add(buf, sizeof(*req));
@@ -3700,6 +3851,8 @@ int bt_l2cap_ecred_chan_reconfigure_explicit(struct bt_l2cap_chan **chans, size_
 	 * supplied array, using the ident field to find them.
 	 */
 	l2cap_chan_send_req(chans[0], buf, L2CAP_CONN_TIMEOUT);
+
+	bt_dev_unlock();
 
 	return 0;
 }
