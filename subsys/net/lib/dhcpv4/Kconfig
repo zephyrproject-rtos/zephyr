@@ -215,7 +215,8 @@ config NET_DHCPV4_SERVER_ADDR_LEASE_TIME
 	help
 	  Lease time in seconds for IPv4 addresses assigned by the server.
 	  The lease time determines when the IPv4 address lease expires if the
-	  client does not renew it.
+	  client does not renew it. It is also the longest lease the server
+	  grants: a client may request a shorter lease, but not a longer one.
 
 config NET_DHCPV4_SERVER_ADDR_DECLINE_TIME
 	int "The time IPv4 addresses remains blocked after conflict detection (seconds)"
