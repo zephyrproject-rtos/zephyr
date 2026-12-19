@@ -43,7 +43,7 @@
 	defined(CONFIG_FLASH_STM32_XSPI) || defined(CONFIG_FLASH_RENESAS_RA_OSPI_B) ||             \
 	defined(CONFIG_FLASH_RENESAS_RA_QSPI) || defined(CONFIG_FLASH_RENESAS_RZ_QSPI_XSPI) ||     \
 	defined(CONFIG_FLASH_RENESAS_RZ_QSPI_SPIBSC) ||                                            \
-	defined(CONFIG_FLASH_RENESAS_RZA2M_QSPI_SPIBSC)
+	defined(CONFIG_FLASH_RENESAS_RZA2M_QSPI_SPIBSC) || defined(CONFIG_FLASH_MSPI_NOR)
 #define SPI_FLASH_MULTI_SECTOR_TEST
 #endif
 
