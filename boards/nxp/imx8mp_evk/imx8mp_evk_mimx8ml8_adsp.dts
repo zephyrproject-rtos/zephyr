@@ -21,6 +21,10 @@
 	};
 };
 
+&sram1 {
+	reg = <0x92c00000 DT_SIZE_M(8)>;
+};
+
 &micfil {
 	pinctrl-0 = <&pdm_default>;
 	pinctrl-names = "default";
