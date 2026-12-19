@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2024-2026 Espressif Systems (Shanghai) CO LTD
+ * Copyright (c) 2026 Benjamin DELPY (gentilkiwi) <benjamin@gentilkiwi.com>
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -105,14 +106,14 @@ struct i2s_esp32_stream_data {
 	/* TX: block linked behind mem_block in the DMA chain, if any */
 	void *next_block;
 	size_t next_block_len;
+	size_t rx_offset;
+	uint16_t rx_chunk_size;
 #endif
 	struct k_msgq queue;
 #if !SOC_GDMA_SUPPORTED
 	struct intr_handle_data_t *irq_handle;
 #endif
 	bool dma_pending;
-	uint8_t chunks_rem;
-	uint8_t chunk_idx;
 };
 
 struct i2s_esp32_stream_conf {
@@ -504,45 +505,13 @@ static void IRAM_ATTR i2s_esp32_rx_callback(void *arg)
 #endif /* SOC_GDMA_SUPPORTED */
 
 #if SOC_GDMA_SUPPORTED
-	const i2s_hal_context_t *hal = &(dev_cfg->hal);
-	uint16_t chunk_len;
-
-	if (stream->data->chunks_rem) {
-		uint32_t dst;
-
-		stream->data->chunk_idx++;
-		stream->data->chunks_rem--;
-		if (stream->data->chunks_rem) {
-			chunk_len = I2S_ESP32_DMA_BUFFER_MAX_SIZE;
-		} else {
-			chunk_len = stream->data->mem_block_len % I2S_ESP32_DMA_BUFFER_MAX_SIZE;
-			if (chunk_len == 0) {
-				chunk_len = I2S_ESP32_DMA_BUFFER_MAX_SIZE;
-			}
-		}
-
-		dst = (uint32_t)stream->data->mem_block + (stream->data->chunk_idx *
-							   I2S_ESP32_DMA_BUFFER_MAX_SIZE);
-		err = dma_reload(stream->conf->dma_dev, stream->conf->dma_channel, (uint32_t)NULL,
-				(uint32_t)dst, chunk_len);
+	stream->data->rx_offset += stream->data->rx_chunk_size;
+	if (stream->data->rx_offset < stream->data->mem_block_len) {
+		err = i2s_esp32_restart_dma(dev, I2S_DIR_RX);
 		if (err < 0) {
 			i2s_esp32_set_state(dev, I2S_STATE_ERROR);
-			LOG_DBG("Failed to reload DMA channel: %" PRIu32,
-				stream->conf->dma_channel);
 			goto rx_disable;
 		}
-
-		i2s_ll_rx_set_eof_num(hal->dev, chunk_len);
-
-		err = dma_start(stream->conf->dma_dev, stream->conf->dma_channel);
-		if (err < 0) {
-			i2s_esp32_set_state(dev, I2S_STATE_ERROR);
-			LOG_DBG("Failed to start DMA channel: %" PRIu32, stream->conf->dma_channel);
-			goto rx_disable;
-		}
-
-		stream->data->dma_pending = true;
-
 		return;
 	}
 #endif /* SOC_GDMA_SUPPORTED */
@@ -583,6 +552,9 @@ static void IRAM_ATTR i2s_esp32_rx_callback(void *arg)
 		goto rx_disable;
 	}
 	stream->data->mem_block_len = stream->data->i2s_cfg.block_size;
+#if SOC_GDMA_SUPPORTED
+	stream->data->rx_offset = 0;
+#endif
 
 	err = i2s_esp32_restart_dma(dev, I2S_DIR_RX);
 	if (err < 0) {
@@ -728,6 +700,8 @@ static int IRAM_ATTR i2s_esp32_rx_stop_transfer(const struct device *dev, bool d
 		stream->data->mem_block = NULL;
 	}
 	stream->data->mem_block_len = 0;
+	stream->data->rx_offset = 0;
+	stream->data->rx_chunk_size = 0;
 #else
 	i2s_esp32_legacy_dma_quiesce(dev);
 #endif /* SOC_GDMA_SUPPORTED */
@@ -1226,6 +1200,33 @@ static bool i2s_esp32_try_stop_transfer(const struct device *dev, enum i2s_dir d
 	return at_least_one_dir_with_pending_transfer;
 }
 
+#if SOC_GDMA_SUPPORTED && I2S_ESP32_IS_DIR_EN(rx)
+#if defined(CONFIG_DCACHE_LINE_SIZE)
+#define I2S_ESP32_RX_CACHE_ALIGN MAX(64U, CONFIG_DCACHE_LINE_SIZE)
+#else
+#define I2S_ESP32_RX_CACHE_ALIGN 64U
+#endif
+
+/* The P4 L2 cache line can be wider than CONFIG_DCACHE_LINE_SIZE. */
+#if defined(CONFIG_SOC_ESP32P4_CACHE_L2_LINE_SIZE)
+#define I2S_ESP32_RX_CHUNK_ALIGN \
+	MAX(I2S_ESP32_RX_CACHE_ALIGN, CONFIG_SOC_ESP32P4_CACHE_L2_LINE_SIZE)
+#else
+#define I2S_ESP32_RX_CHUNK_ALIGN I2S_ESP32_RX_CACHE_ALIGN
+#endif
+#define I2S_ESP32_RX_CHUNK_MAX ROUND_DOWN(I2S_ESP32_DMA_BUFFER_MAX_SIZE, I2S_ESP32_RX_CHUNK_ALIGN)
+
+static uint16_t IRAM_ATTR i2s_esp32_rx_chunk_size(size_t remaining)
+{
+	/* Split the last two chunks evenly instead of leaving a tiny final transfer. */
+	if (remaining > I2S_ESP32_RX_CHUNK_MAX && remaining < 2U * I2S_ESP32_RX_CHUNK_MAX) {
+		remaining = ROUND_UP(DIV_ROUND_UP(remaining, 2U), I2S_ESP32_RX_CHUNK_ALIGN);
+	}
+
+	return MIN(remaining, I2S_ESP32_RX_CHUNK_MAX);
+}
+#endif
+
 int IRAM_ATTR i2s_esp32_config_dma(const struct device *dev, enum i2s_dir dir,
 				   const struct i2s_esp32_stream *stream)
 {
@@ -1241,6 +1242,10 @@ int IRAM_ATTR i2s_esp32_config_dma(const struct device *dev, enum i2s_dir dir,
 	dma_blk.block_size = mem_block_size;
 	if (dir == I2S_DIR_RX) {
 #if I2S_ESP32_IS_DIR_EN(rx)
+		/* EOF ends one RX chunk, not the entire application buffer. */
+		stream->data->rx_chunk_size = i2s_esp32_rx_chunk_size(mem_block_size);
+		dma_blk.block_size = stream->data->rx_chunk_size;
+		stream->data->rx_offset = 0;
 		dma_blk.dest_address = mem_block;
 		dma_cfg.channel_direction = PERIPHERAL_TO_MEMORY;
 		dma_cfg.dma_callback = i2s_esp32_rx_callback;
@@ -1358,16 +1363,7 @@ static int i2s_esp32_start_dma(const struct device *dev, enum i2s_dir dir)
 		uint16_t chunk_len;
 
 #if SOC_GDMA_SUPPORTED
-		if (stream->data->mem_block_len < I2S_ESP32_DMA_BUFFER_MAX_SIZE) {
-			chunk_len = stream->data->mem_block_len;
-			stream->data->chunks_rem = 0;
-		} else {
-			chunk_len = I2S_ESP32_DMA_BUFFER_MAX_SIZE;
-			stream->data->chunks_rem = ((stream->data->mem_block_len +
-						     (I2S_ESP32_DMA_BUFFER_MAX_SIZE - 1)) /
-						    I2S_ESP32_DMA_BUFFER_MAX_SIZE) - 1;
-		}
-		stream->data->chunk_idx = 0;
+		chunk_len = stream->data->rx_chunk_size;
 #else
 		chunk_len = stream->data->mem_block_len;
 #endif
@@ -1431,18 +1427,10 @@ static int IRAM_ATTR i2s_esp32_restart_dma(const struct device *dev, enum i2s_di
 
 #if I2S_ESP32_IS_DIR_EN(rx)
 	if (dir == I2S_DIR_RX) {
-		dst = stream->data->mem_block;
-
-		if (stream->data->mem_block_len < I2S_ESP32_DMA_BUFFER_MAX_SIZE) {
-			chunk_len = stream->data->mem_block_len;
-			stream->data->chunks_rem = 0;
-		} else {
-			chunk_len = I2S_ESP32_DMA_BUFFER_MAX_SIZE;
-			stream->data->chunks_rem = ((stream->data->mem_block_len +
-						     (I2S_ESP32_DMA_BUFFER_MAX_SIZE - 1)) /
-						    I2S_ESP32_DMA_BUFFER_MAX_SIZE) - 1;
-		}
-		stream->data->chunk_idx = 0;
+		dst = (uint8_t *)stream->data->mem_block + stream->data->rx_offset;
+		chunk_len = i2s_esp32_rx_chunk_size(stream->data->mem_block_len -
+						  stream->data->rx_offset);
+		stream->data->rx_chunk_size = chunk_len;
 	}
 #endif /* I2S_ESP32_IS_DIR_EN(rx) */
 
