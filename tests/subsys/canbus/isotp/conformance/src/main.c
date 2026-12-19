@@ -1183,6 +1183,53 @@ ZTEST(isotp_conformance, test_receive_cf_too_short)
 	isotp_unbind(&recv_ctx);
 }
 
+
+ZTEST(isotp_conformance, test_uds_shared_rx_filter)
+{
+	static struct isotp_recv_ctx peer_recv_ctx;
+	int ret;
+
+	/* Bind local node on rx_addr (responding on tx_addr) and peer on tx_addr
+	 * (responding on rx_addr), matching UDS physical addressing.
+	 */
+	ret = isotp_bind(&recv_ctx, can_dev, &rx_addr, &tx_addr, &fc_opts, K_NO_WAIT);
+	zassert_equal(ret, ISOTP_N_OK, "Local bind failed [%d]", ret);
+
+	ret = isotp_bind(&peer_recv_ctx, can_dev, &tx_addr, &rx_addr, &fc_opts, K_NO_WAIT);
+	zassert_equal(ret, ISOTP_N_OK, "Peer bind failed [%d]", ret);
+
+	k_sem_reset(&send_compl_sem);
+	/* Local node sends segmented message on tx_addr expecting FC on rx_addr
+	 * (same CAN ID already bound by recv_ctx).
+	 */
+	ret = isotp_send(&send_ctx, can_dev, random_data, DATA_SEND_LENGTH,
+			 &tx_addr, &rx_addr, send_complete_cb, INT_TO_POINTER(ISOTP_N_OK));
+	zassert_equal(ret, ISOTP_N_OK, "Send returned %d", ret);
+
+	zassert_equal(send_ctx.filter_id, recv_ctx.filter_id,
+		      "Sender FC filter should reuse bound RX filter");
+
+	size_t received = 0;
+
+	while (received < DATA_SEND_LENGTH) {
+		memset(data_buf, 0, sizeof(data_buf));
+		ret = isotp_recv(&peer_recv_ctx, data_buf, sizeof(data_buf), K_MSEC(1000));
+		zassert_true(ret > 0, "isotp_recv failed [%d] at offset %zu", ret, received);
+		zassert_true(received + (size_t)ret <= DATA_SEND_LENGTH,
+			     "Received too many bytes (%zu > %d)",
+			     received + (size_t)ret, DATA_SEND_LENGTH);
+		zassert_mem_equal(data_buf, random_data + received, (size_t)ret,
+				  "Received payload mismatch at offset %zu", received);
+		received += (size_t)ret;
+	}
+
+	ret = k_sem_take(&send_compl_sem, K_MSEC(1000));
+	zassert_equal(ret, 0, "Send complete callback not called");
+
+	isotp_unbind(&recv_ctx);
+	isotp_unbind(&peer_recv_ctx);
+}
+
 static bool canfd_predicate(const void *state)
 {
 	ARG_UNUSED(state);

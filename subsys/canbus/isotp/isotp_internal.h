@@ -93,6 +93,9 @@ enum isotp_tx_state {
 struct isotp_global_ctx {
 	sys_slist_t alloc_list;
 	sys_slist_t ff_sf_alloc_list;
+	sys_slist_t recv_list;
+	sys_slist_t send_list;
+	uint32_t next_filter_token;
 };
 
 #ifdef __cplusplus

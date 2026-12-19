@@ -408,6 +408,274 @@ ZTEST(isotp_implementation, test_buffer_allocation_wait)
 	isotp_unbind(&recv_ctx);
 }
 
+
+struct uds_tx_sync {
+	struct k_sem sem;
+	int err;
+};
+
+static void uds_tx_cb(int error_nr, void *arg)
+{
+	struct uds_tx_sync *sync = arg;
+
+	sync->err = error_nr;
+	k_sem_give(&sync->sem);
+}
+
+static void uds_recv_all(struct isotp_recv_ctx *rctx, uint8_t *buf, size_t expected_len)
+{
+	size_t received = 0;
+	int ret;
+
+	while (received < expected_len) {
+		ret = isotp_recv(rctx, buf + received, expected_len - received, K_MSEC(1000));
+		zassert_true(ret > 0, "isotp_recv failed (%d) at offset %zu", ret, received);
+		received += (size_t)ret;
+	}
+
+	zassert_equal(received, expected_len, "Expected %zu bytes, got %zu",
+		      expected_len, received);
+}
+
+static void dummy_can_rx_cb(const struct device *dev, struct can_frame *frame, void *arg)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(frame);
+	ARG_UNUSED(arg);
+}
+
+ZTEST(isotp_implementation, test_uds_shared_rx_filter_full_duplex)
+{
+	const struct isotp_msg_id ecu_rx_addr = { .std_id = 0x7E0 };
+	const struct isotp_msg_id ecu_tx_addr = { .std_id = 0x7E8 };
+	const size_t payload_len = 40;
+	static struct isotp_recv_ctx ecu_rctx;
+	static struct isotp_recv_ctx tester_rctx;
+	static struct isotp_send_ctx ecu_sctx;
+	static struct isotp_send_ctx tester_sctx;
+	struct uds_tx_sync ecu_sync, tester_sync;
+	uint8_t ecu_buf[64] = {0};
+	uint8_t tester_buf[64] = {0};
+	int ret;
+
+	k_sem_init(&ecu_sync.sem, 0, 1);
+	k_sem_init(&tester_sync.sem, 0, 1);
+
+	ret = isotp_bind(&ecu_rctx, can_dev, &ecu_rx_addr, &ecu_tx_addr,
+			 &fc_opts, K_NO_WAIT);
+	zassert_equal(ret, ISOTP_N_OK, "ECU bind failed (%d)", ret);
+
+	ret = isotp_bind(&tester_rctx, can_dev, &ecu_tx_addr, &ecu_rx_addr,
+			 &fc_opts, K_NO_WAIT);
+	zassert_equal(ret, ISOTP_N_OK, "Tester bind failed (%d)", ret);
+
+	/* Start full-duplex segmented transfers sharing 0x7E0 and 0x7E8 */
+	ret = isotp_send(&tester_sctx, can_dev, random_data, payload_len,
+			 &ecu_rx_addr, &ecu_tx_addr, uds_tx_cb, &tester_sync);
+	zassert_equal(ret, ISOTP_N_OK, "Tester send failed (%d)", ret);
+
+	ret = isotp_send(&ecu_sctx, can_dev, random_data + 64, payload_len,
+			 &ecu_tx_addr, &ecu_rx_addr, uds_tx_cb, &ecu_sync);
+	zassert_equal(ret, ISOTP_N_OK, "ECU send failed (%d)", ret);
+
+	ret = k_sem_take(&tester_sync.sem, K_MSEC(1000));
+	zassert_equal(ret, 0, "Tester TX timed out");
+	zassert_equal(tester_sync.err, ISOTP_N_OK, "Tester TX err (%d)", tester_sync.err);
+
+	ret = k_sem_take(&ecu_sync.sem, K_MSEC(1000));
+	zassert_equal(ret, 0, "ECU TX timed out");
+	zassert_equal(ecu_sync.err, ISOTP_N_OK, "ECU TX err (%d)", ecu_sync.err);
+
+	uds_recv_all(&ecu_rctx, ecu_buf, payload_len);
+	zassert_mem_equal(ecu_buf, random_data, payload_len, "ECU payload mismatch");
+
+	uds_recv_all(&tester_rctx, tester_buf, payload_len);
+	zassert_mem_equal(tester_buf, random_data + 64, payload_len, "Tester payload mismatch");
+
+	isotp_unbind(&ecu_rctx);
+	isotp_unbind(&tester_rctx);
+}
+
+ZTEST(isotp_implementation, test_uds_shared_rx_filter_no_extra_hw_slot)
+{
+	const struct isotp_msg_id ecu_rx_addr = { .std_id = 0x7E0 };
+	const struct isotp_msg_id ecu_tx_addr = { .std_id = 0x7E8 };
+	const size_t payload_len = 40;
+	static struct isotp_recv_ctx ecu_rctx;
+	static struct isotp_recv_ctx tester_rctx;
+	static struct isotp_send_ctx ecu_sctx;
+	struct uds_tx_sync ecu_sync;
+	uint8_t tester_buf[64] = {0};
+	int max_filters = can_get_max_filters(can_dev, false);
+	int dummy_ids[64];
+	int dummy_count = 0;
+	int probe_id, ret;
+
+	zassert_true(max_filters >= 2, "Need at least 2 CAN filters (got %d)", max_filters);
+
+	/* Occupy all CAN RX filter slots except 2 (for 0x7E0 and 0x7E8) */
+	while (dummy_count < (max_filters - 2) && dummy_count < ARRAY_SIZE(dummy_ids)) {
+		struct can_filter f = {
+			.id = 0x100U + (uint32_t)dummy_count,
+			.mask = CAN_STD_ID_MASK,
+			.flags = 0U,
+		};
+
+		ret = can_add_rx_filter(can_dev, dummy_can_rx_cb, NULL, &f);
+		zassert_true(ret >= 0, "Failed to add dummy filter %d (%d)", dummy_count, ret);
+		dummy_ids[dummy_count++] = ret;
+	}
+
+	ret = isotp_bind(&ecu_rctx, can_dev, &ecu_rx_addr, &ecu_tx_addr,
+			 &fc_opts, K_NO_WAIT);
+	zassert_equal(ret, ISOTP_N_OK, "ECU bind failed (%d)", ret);
+
+	ret = isotp_bind(&tester_rctx, can_dev, &ecu_tx_addr, &ecu_rx_addr,
+			 &fc_opts, K_NO_WAIT);
+	zassert_equal(ret, ISOTP_N_OK, "Tester bind failed (%d)", ret);
+
+	/* Confirm 0 hardware filter slots remain if max_filters fit in our array */
+	if (max_filters - 2 <= (int)ARRAY_SIZE(dummy_ids)) {
+		struct can_filter extra = {
+			.id = 0x300U,
+			.mask = CAN_STD_ID_MASK,
+			.flags = 0U,
+		};
+
+		probe_id = can_add_rx_filter(can_dev, dummy_can_rx_cb, NULL, &extra);
+		zassert_equal(probe_id, -ENOSPC, "Expected filter bank full, got %d", probe_id);
+	}
+
+	/* Segmented ECU->Tester response MUST reuse ecu_rctx's 0x7E0 filter with 0 free slots */
+	k_sem_init(&ecu_sync.sem, 0, 1);
+	ret = isotp_send(&ecu_sctx, can_dev, random_data, payload_len,
+			 &ecu_tx_addr, &ecu_rx_addr, uds_tx_cb, &ecu_sync);
+	zassert_equal(ret, ISOTP_N_OK, "ECU segmented send failed with 0 free filters (%d)", ret);
+
+	ret = k_sem_take(&ecu_sync.sem, K_MSEC(1000));
+	zassert_equal(ret, 0, "ECU TX timed out");
+	zassert_equal(ecu_sync.err, ISOTP_N_OK, "ECU TX err (%d)", ecu_sync.err);
+
+	uds_recv_all(&tester_rctx, tester_buf, payload_len);
+	zassert_mem_equal(tester_buf, random_data, payload_len, "Tester payload mismatch");
+
+	isotp_unbind(&ecu_rctx);
+	isotp_unbind(&tester_rctx);
+
+	/* Confirm the 2 hardware filter slots were cleanly released */
+	if (max_filters - 2 <= (int)ARRAY_SIZE(dummy_ids)) {
+		struct can_filter check1 = { .id = 0x301U, .mask = CAN_STD_ID_MASK };
+		struct can_filter check2 = { .id = 0x302U, .mask = CAN_STD_ID_MASK };
+		int id1 = can_add_rx_filter(can_dev, dummy_can_rx_cb, NULL, &check1);
+		int id2 = can_add_rx_filter(can_dev, dummy_can_rx_cb, NULL, &check2);
+
+		zassert_true(id1 >= 0 && id2 >= 0, "Filter leak detected (%d, %d)", id1, id2);
+		can_remove_rx_filter(can_dev, id1);
+		can_remove_rx_filter(can_dev, id2);
+	}
+
+	for (int i = 0; i < dummy_count; i++) {
+		can_remove_rx_filter(can_dev, dummy_ids[i]);
+	}
+}
+
+ZTEST(isotp_implementation, test_uds_unbind_while_sending)
+{
+	const struct isotp_msg_id ecu_rx_addr = { .std_id = 0x7E0 };
+	const struct isotp_msg_id ecu_tx_addr = { .std_id = 0x7E8 };
+	const struct isotp_fc_opts slow_fc = { .bs = 2, .stmin = 5 };
+	const size_t payload_len = 40;
+	static struct isotp_recv_ctx ecu_rctx;
+	static struct isotp_recv_ctx tester_rctx;
+	static struct isotp_send_ctx ecu_sctx;
+	struct uds_tx_sync ecu_sync;
+	uint8_t tester_buf[64] = {0};
+	int ret;
+
+	k_sem_init(&ecu_sync.sem, 0, 1);
+
+	ret = isotp_bind(&ecu_rctx, can_dev, &ecu_rx_addr, &ecu_tx_addr,
+			 &slow_fc, K_NO_WAIT);
+	zassert_equal(ret, ISOTP_N_OK, "ECU bind failed (%d)", ret);
+
+	ret = isotp_bind(&tester_rctx, can_dev, &ecu_tx_addr, &ecu_rx_addr,
+			 &slow_fc, K_NO_WAIT);
+	zassert_equal(ret, ISOTP_N_OK, "Tester bind failed (%d)", ret);
+
+	ret = isotp_send(&ecu_sctx, can_dev, random_data, payload_len,
+			 &ecu_tx_addr, &ecu_rx_addr, uds_tx_cb, &ecu_sync);
+	zassert_equal(ret, ISOTP_N_OK, "ECU send failed (%d)", ret);
+
+	/* Unbind ECU RX immediately while segmented TX is still waiting for FC blocks */
+	isotp_unbind(&ecu_rctx);
+
+	/* Drain tester RX so it releases RX pool buffers and continues issuing FC frames */
+	uds_recv_all(&tester_rctx, tester_buf, payload_len);
+	zassert_mem_equal(tester_buf, random_data, payload_len, "Tester payload mismatch");
+
+	ret = k_sem_take(&ecu_sync.sem, K_MSEC(1000));
+	zassert_equal(ret, 0, "ECU TX timed out after rctx unbind");
+	zassert_equal(ecu_sync.err, ISOTP_N_OK, "ECU TX err (%d)", ecu_sync.err);
+
+	isotp_unbind(&tester_rctx);
+}
+
+ZTEST(isotp_implementation, test_ext_addr_shared_rx_filter)
+{
+	const struct isotp_msg_id rx1 = {
+		.std_id = 0x700, .ext_addr = 0x01, .flags = ISOTP_MSG_EXT_ADDR
+	};
+	const struct isotp_msg_id tx1 = {
+		.std_id = 0x701, .ext_addr = 0x11, .flags = ISOTP_MSG_EXT_ADDR
+	};
+	const struct isotp_msg_id rx2 = {
+		.std_id = 0x700, .ext_addr = 0x02, .flags = ISOTP_MSG_EXT_ADDR
+	};
+	const struct isotp_msg_id tx2 = {
+		.std_id = 0x701, .ext_addr = 0x22, .flags = ISOTP_MSG_EXT_ADDR
+	};
+	const size_t payload_len = 30;
+	static struct isotp_recv_ctx rctx1, rctx2;
+	static struct isotp_send_ctx sctx1, sctx2;
+	struct uds_tx_sync sync1, sync2;
+	uint8_t buf1[64] = {0}, buf2[64] = {0};
+	int ret;
+
+	k_sem_init(&sync1.sem, 0, 1);
+	k_sem_init(&sync2.sem, 0, 1);
+
+	ret = isotp_bind(&rctx1, can_dev, &rx1, &tx1, &fc_opts, K_NO_WAIT);
+	zassert_equal(ret, ISOTP_N_OK, "Bind 1 failed (%d)", ret);
+
+	ret = isotp_bind(&rctx2, can_dev, &rx2, &tx2, &fc_opts, K_NO_WAIT);
+	zassert_equal(ret, ISOTP_N_OK, "Bind 2 failed (%d)", ret);
+
+	zassert_equal(rctx1.filter_id, rctx2.filter_id,
+		      "Extended-address receivers on same CAN ID should share one HW filter");
+
+	ret = isotp_send(&sctx1, can_dev, random_data, payload_len,
+			 &rx1, &tx1, uds_tx_cb, &sync1);
+	zassert_equal(ret, ISOTP_N_OK, "Send 1 failed (%d)", ret);
+
+	ret = isotp_send(&sctx2, can_dev, random_data + 32, payload_len,
+			 &rx2, &tx2, uds_tx_cb, &sync2);
+	zassert_equal(ret, ISOTP_N_OK, "Send 2 failed (%d)", ret);
+
+	zassert_equal(k_sem_take(&sync1.sem, K_MSEC(1000)), 0, "Send 1 timed out");
+	zassert_equal(sync1.err, ISOTP_N_OK, "Send 1 err (%d)", sync1.err);
+	zassert_equal(k_sem_take(&sync2.sem, K_MSEC(1000)), 0, "Send 2 timed out");
+	zassert_equal(sync2.err, ISOTP_N_OK, "Send 2 err (%d)", sync2.err);
+
+	uds_recv_all(&rctx1, buf1, payload_len);
+	zassert_mem_equal(buf1, random_data, payload_len, "Recv 1 mismatch");
+
+	uds_recv_all(&rctx2, buf2, payload_len);
+	zassert_mem_equal(buf2, random_data + 32, payload_len, "Recv 2 mismatch");
+
+	isotp_unbind(&rctx1);
+	isotp_unbind(&rctx2);
+}
+
 void *isotp_implementation_setup(void)
 {
 	int ret;
