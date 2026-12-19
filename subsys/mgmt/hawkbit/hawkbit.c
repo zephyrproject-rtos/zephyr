@@ -41,7 +41,11 @@ LOG_MODULE_REGISTER(hawkbit, CONFIG_HAWKBIT_LOG_LEVEL);
 #define RECV_BUFFER_SIZE           640
 #define URL_BUFFER_SIZE            300
 #define SHA256_HASH_SIZE           32
+#if defined(CONFIG_HAWKBIT_RESPONSE_BUFFER_STATIC)
+#define RESPONSE_BUFFER_SIZE       CONFIG_HAWKBIT_RESPONSE_BUFFER_SIZE
+#else
 #define RESPONSE_BUFFER_SIZE       1100
+#endif
 #define DDI_SECURITY_TOKEN_SIZE    32
 #define RANGE_HEADER_SIZE          50
 #define HAWKBIT_RECV_TIMEOUT       (300 * MSEC_PER_SEC)
@@ -153,6 +157,11 @@ struct s_object {
 	struct hawkbit_context hb_context;
 	char device_id[DEVICE_ID_HEX_MAX_SIZE];
 };
+
+#if defined(CONFIG_HAWKBIT_RESPONSE_BUFFER_STATIC)
+/* Only used while probe_sem is held */
+static uint8_t response_buffer[RESPONSE_BUFFER_SIZE];
+#endif
 
 static const struct smf_state hawkbit_states[];
 
@@ -934,7 +943,7 @@ static int response_json_cb(struct http_response *rsp, enum http_final_call fina
 	size_t body_len;
 	size_t new_size;
 	int ret;
-	uint8_t *body_data = NULL, *rsp_tmp = NULL;
+	uint8_t *body_data = NULL;
 
 	if (hb_context->code_status == HAWKBIT_ALLOC_ERROR) {
 		return -ENOMEM;
@@ -950,7 +959,13 @@ static int response_json_cb(struct http_response *rsp, enum http_final_call fina
 
 		new_size = hb_context->dl.downloaded_size + body_len + 1;
 		if (new_size > hb_context->response_data_size) {
-			rsp_tmp = k_realloc(hb_context->response_data, new_size);
+#if defined(CONFIG_HAWKBIT_RESPONSE_BUFFER_STATIC)
+			LOG_ERR("Response buffer too small, need at least %zu bytes", new_size);
+			hb_context->code_status = HAWKBIT_ALLOC_ERROR;
+			return -ENOMEM;
+#else
+			uint8_t *rsp_tmp = k_realloc(hb_context->response_data, new_size);
+
 			if (rsp_tmp == NULL) {
 				LOG_ERR("Failed to realloc memory");
 				hb_context->code_status = HAWKBIT_ALLOC_ERROR;
@@ -959,6 +974,7 @@ static int response_json_cb(struct http_response *rsp, enum http_final_call fina
 
 			hb_context->response_data = rsp_tmp;
 			hb_context->response_data_size = new_size;
+#endif
 		}
 		memcpy(&hb_context->response_data[hb_context->dl.downloaded_size], body_data,
 		       body_len);
@@ -1303,12 +1319,16 @@ static void s_http_start(void *o)
 
 	s->hb_context.response_data_size = RESPONSE_BUFFER_SIZE;
 
+#if defined(CONFIG_HAWKBIT_RESPONSE_BUFFER_STATIC)
+	s->hb_context.response_data = response_buffer;
+#else
 	s->hb_context.response_data = k_malloc(s->hb_context.response_data_size);
 	if (s->hb_context.response_data == NULL) {
 		cleanup_connection(&s->hb_context.sock);
 		s->hb_context.code_status = HAWKBIT_ALLOC_ERROR;
 		smf_set_state(SMF_CTX(s), &hawkbit_states[S_HAWKBIT_TERMINATE]);
 	}
+#endif
 }
 
 static void s_http_end(void *o)
@@ -1316,7 +1336,9 @@ static void s_http_end(void *o)
 	struct s_object *s = (struct s_object *)o;
 
 	cleanup_connection(&s->hb_context.sock);
+#if !defined(CONFIG_HAWKBIT_RESPONSE_BUFFER_STATIC)
 	k_free(s->hb_context.response_data);
+#endif
 }
 
 /*
