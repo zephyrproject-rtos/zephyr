@@ -322,3 +322,11 @@ zephyr_udc0: &usbotg_fs {
 		vfront-porch = <4>;
 	};
 };
+
+&dma1 {
+	status = "okay";
+};
+
+&dma2 {
+	status = "okay";
+};
