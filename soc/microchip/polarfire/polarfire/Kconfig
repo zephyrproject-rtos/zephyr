@@ -20,3 +20,20 @@ config MPFS_HAL
 	depends on SOC_POLARFIRE
 	bool "Microchip Polarfire SOC hardware abstraction layer"
 	select HAS_MPFS_HAL
+
+config SOC_MPFS_HAL_RESET
+	bool "Standalone MPFS startup reset hook"
+	depends on MPFS_HAL
+	select SOC_RESET_HOOK
+	help
+	  Standalone startup for MPFS.
+	  Enables soc_reset_hook(), trap sink, CSR and PMP sanitising on all
+	  harts.
+
+config SOC_MPFS_HAL_EARLY_INIT
+	bool "Standalone MPFS startup early init hook"
+	depends on MPFS_HAL
+	select SOC_EARLY_INIT_HOOK
+	help
+	  Standalone startup for MPFS. Enables soc_early_init_hook(),
+	  L2 cache, NWC init.
