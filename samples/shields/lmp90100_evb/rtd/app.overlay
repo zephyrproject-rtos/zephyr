@@ -1,12 +1,19 @@
 /*
  * Copyright (c) 2019-2024 Vestas Wind Systems A/S
+ * Copyright (c) 2026 Testo SE & Co. KGaA
  *
  * SPDX-License-Identifier: Apache-2.0
  */
 
 / {
-	zephyr,user {
+	/* 3-wire PT100, measured ratiometrically against the 2 kOhm resistor of the EVB */
+	rtd: rtd {
+		compatible = "temperature-sense-rtd";
 		io-channels = <&lmp90100_lmp90100_evb 0>;
+		r-naught-ohms = <100>;
+		alpha-ppm-per-celsius = <3850>;
+		reference-resistor-ohms = <2000>;
+		zephyr,conversion = "callendar-van-dusen";
 	};
 };
 

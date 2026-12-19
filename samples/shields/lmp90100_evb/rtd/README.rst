@@ -11,6 +11,12 @@ of a Resistance Temperature Detector (RTD) sensor using the LMP90100
 Sensor AFE Evaluation Board shield. The sample is designed for use
 with a 3-wire PT100 sensor.
 
+The RTD is described by a :dtcompatible:`temperature-sense-rtd` node,
+which measures its resistance ratiometrically against the 2 kOhm
+reference resistor of the evaluation board and converts it to a
+temperature with the IEC 60751 Callendar-Van Dusen equation. The sample
+reads both values with the sensor API.
+
 Please refer to :ref:`lmp90100_evb_shield` for more information on
 this shield.
 
