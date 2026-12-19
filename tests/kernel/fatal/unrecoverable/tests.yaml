@@ -1,0 +1,35 @@
+common:
+  ignore_faults: true
+  # Halting the system makes some emulators exit with an error.
+  ignore_qemu_crash: true
+  arch_exclude: posix
+  harness: console
+  tags:
+    - kernel
+    - fatal
+tests:
+  kernel.fatal.unrecoverable.panic:
+    harness_config:
+      type: multi_line
+      ordered: true
+      regex:
+        - "Handler returns for reason 4"
+        - "Unrecoverable error, halting system"
+    integration_platforms:
+      - qemu_cortex_m3
+      - qemu_x86
+      - qemu_riscv32
+  kernel.fatal.unrecoverable.isr:
+    # Errors in interrupt context are only identified reliably on Cortex-M.
+    filter: CONFIG_ARCH_HAS_NESTED_EXCEPTION_DETECTION and CONFIG_CPU_CORTEX_M
+    extra_configs:
+      - CONFIG_APP_FATAL_IN_ISR=y
+    harness_config:
+      type: multi_line
+      ordered: true
+      regex:
+        - "Fault during interrupt handling"
+        - "Handler returns for reason 3"
+        - "Unrecoverable error, halting system"
+    integration_platforms:
+      - qemu_cortex_m3

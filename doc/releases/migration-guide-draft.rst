@@ -70,6 +70,11 @@ Kernel
   waiting on it, not only the first. Code that treated a cancel as addressed to one waiter must
   re-check its own condition.
 
+* The kernel now halts the system when :c:func:`k_sys_fatal_error_handler` returns from a kernel
+  panic, or from a fatal error in interrupt context on architectures that detect it, also when
+  :kconfig:option:`CONFIG_ASSERT` is disabled. It used to abort the current thread and continue.
+  A handler that relied on returning for these errors must reset or halt the system itself.
+
 * ``z_clock_hw_cycles_per_sec`` can no longer be assigned. Timer drivers and SoC code that set the
   system timer frequency at run time must call ``z_sys_clock_hw_cycles_per_sec_set()`` instead.
 

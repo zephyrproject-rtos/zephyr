@@ -8,7 +8,6 @@
 
 #include <kernel_internal.h>
 #include <ksmp.h>
-#include <zephyr/sys/__assert.h>
 #include <zephyr/arch/cpu.h>
 #include <zephyr/arch/exception.h>
 #include <zephyr/logging/log_ctrl.h>
@@ -159,7 +158,10 @@ void z_fatal_error(unsigned int reason, const struct arch_esf *esf)
 	/* If the system fatal error handler returns, then kill the faulting
 	 * thread; a policy decision was made not to hang the system.
 	 *
-	 * Policy for fatal errors in ISRs: unconditionally panic.
+	 * A kernel panic and a fatal error in an ISR are not recoverable:
+	 * the state of the kernel cannot be trusted after a panic, and
+	 * the thread that an ISR interrupted is not the cause of the error.
+	 * The system is halted if the handler returns for either of them.
 	 *
 	 * There is one exception to this policy: a stack sentinel
 	 * check may be performed (on behalf of the current thread)
@@ -170,19 +172,23 @@ void z_fatal_error(unsigned int reason, const struct arch_esf *esf)
 	 * not others; e.g. on ARC, x86_64, Xtensa with ASM2, ARM
 	 */
 	if (!IS_ENABLED(CONFIG_TEST)) {
-		__ASSERT(reason != K_ERR_KERNEL_PANIC,
-			 "Attempted to recover from a kernel panic condition");
+		bool unrecoverable = (reason == K_ERR_KERNEL_PANIC);
+
 		/* FIXME: #17656 */
 #if defined(CONFIG_ARCH_HAS_NESTED_EXCEPTION_DETECTION)
-		if ((esf != NULL) && arch_is_in_nested_exception(esf)) {
-#if defined(CONFIG_STACK_SENTINEL)
-			if (reason != K_ERR_STACK_CHK_FAIL) {
-				__ASSERT(0,
-				 "Attempted to recover from a fatal error in ISR");
-			 }
-#endif /* CONFIG_STACK_SENTINEL */
+		if ((esf != NULL) && arch_is_in_nested_exception(esf) &&
+		    !(IS_ENABLED(CONFIG_STACK_SENTINEL) && (reason == K_ERR_STACK_CHK_FAIL))) {
+			unrecoverable = true;
 		}
 #endif /* CONFIG_ARCH_HAS_NESTED_EXCEPTION_DETECTION */
+
+		if (unrecoverable) {
+			LOG_PANIC_PREPARE();
+			z_fatal_pause_cpus();
+			LOG_PANIC();
+			EXCEPTION_DUMP("Unrecoverable error, halting system");
+			arch_system_halt(reason);
+		}
 	} else {
 		/* Test mode */
 #if defined(CONFIG_ARCH_HAS_NESTED_EXCEPTION_DETECTION)

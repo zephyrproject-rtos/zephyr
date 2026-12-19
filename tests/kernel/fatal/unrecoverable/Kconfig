@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "Unrecoverable fatal error test"
+
+source "Kconfig.zephyr"
+
+config APP_FATAL_IN_ISR
+	bool "Raise the fatal error in an interrupt handler"
+	help
+	  Raise a kernel oops from a timer expiry function, which runs in
+	  interrupt context, instead of a kernel panic from a thread.
