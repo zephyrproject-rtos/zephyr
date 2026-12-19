@@ -26,6 +26,7 @@
 #include <zephyr/toolchain.h>
 
 #include "host/shell/bt.h"
+#include "bap_audio.h"
 #include "common/bt_shell_private.h"
 
 static struct bt_vcp_included vcp_included;
@@ -38,6 +39,9 @@ static void vcp_vol_rend_state_cb(struct bt_conn *conn, int err, uint8_t volume,
 		bt_shell_error("VCP state get failed (%d)", err);
 	} else {
 		bt_shell_print("VCP volume %u, mute %u", volume, mute);
+		if (IS_ENABLED(CONFIG_BT_BAP_STREAM)) {
+			bt_shell_audio_volume_changed(volume, mute != BT_VCP_STATE_UNMUTED);
+		}
 	}
 }
 
@@ -233,6 +237,11 @@ static int cmd_vcp_vol_rend_init(const struct shell *sh, size_t argc,
 	if (result) {
 		shell_print(sh, "Fail: %d", result);
 		return result;
+	}
+
+	if (IS_ENABLED(CONFIG_BT_BAP_STREAM)) {
+		bt_shell_audio_volume_changed(vcp_register_param.volume,
+					      vcp_register_param.mute != BT_VCP_STATE_UNMUTED);
 	}
 
 	result = bt_vcp_vol_rend_included_get(&vcp_included);
