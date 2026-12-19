@@ -1,0 +1,171 @@
+# Copyright (c) 2027 Texas Instruments Incorporated
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Texas Instruments Global Security Controller (GSC).
+
+  The optional properties below describe the protection policy that the SoC applies from
+  soc_early_init_hook() when CONFIG_SOC_GSC_POLICY is enabled. A property that is absent
+  applies nothing. Flash and SRAM reset to privileged-only, so their properties list what is
+  opened to unprivileged code. Peripherals reset to unprivileged.
+
+  Hide protection and committing cannot be undone until BOOTRST. Locking can be undone with
+  gsc_unlock_registers() until the group is committed, but it makes the group's registers
+  read-only meanwhile. All three are off by default and are applied only when
+  CONFIG_SOC_GSC_HIDE, CONFIG_SOC_GSC_LOCK and CONFIG_SOC_GSC_COMMIT are
+  enabled.
+
+  Apply order: privilege violation behavior, unprivileged flash, SRAM and peripherals, flash write
+  protection, hide protection, hide enable, VTOR_NS, lock, commit.
+
+  Example:
+
+    &gsc {
+        ti,write-protect-ranges = <0x0 0x8000>;
+        ti,unprivileged-peripherals = "gpio0", "s0u1";
+        ti,lock-groups = "ppc", "fppc";
+    };
+
+compatible: "ti,am13-gsc"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  ti,write-protect-ranges:
+    type: array
+    description: |
+      Pairs of <offset size> in bytes from the start of flash. The sectors are protected against
+      erase and program. The bits are write-1-to-set, so the protection cannot be removed until
+      reset. Offset and size must be multiples of the 2 KB sector size, and a range must stay
+      inside one 256 KB flash bank (checked at build time). Above sector 31 of a bank one
+      hardware bit covers 8 sectors (16 KB), so a range that starts or ends inside such a group
+      also protects the rest of that group.
+
+  ti,hide-ranges:
+    type: array
+    description: |
+      Pairs of <offset size> in bytes from the start of flash. Offset and size must be multiples
+      of the 2 KB sector size, and a range must stay inside one 256 KB flash bank. The hardware
+      takes exact start and end sector numbers, so there is no rounding. At most one range per
+      flash bank (checked at build time). Once hide protection is enabled, any read or execute of
+      a hidden range raises an NMI until BOOTRST. See ti,hide-enable.
+
+  ti,hide-enable:
+    type: boolean
+    description: |
+      Start the hide protection mechanism after the ranges are configured. Without this property
+      the ranges are configured but not enforced. The code that runs from a hidden range must have
+      branched out of it before this takes effect.
+
+  ti,unprivileged-flash-ranges:
+    type: array
+    description: |
+      Pairs of <offset size> in bytes from the start of flash that unprivileged code may access.
+      Offset and size must be multiples of the 2 KB sector size, and a range must stay inside one
+      256 KB flash bank. Above sector 31 of a bank one hardware bit covers 8 sectors (16 KB), and
+      rounding would open more flash than listed, so there the range must start and end on 16 KB
+      boundaries (checked at build time).
+
+  ti,unprivileged-sram-ranges:
+    type: array
+    description: |
+      Pairs of <offset size> in bytes from the start of SRAM that unprivileged code may access.
+      Each 16 KB page is split into chunks of 512, 512, 1024, 2048, 4096, 4096 and 4096 bytes. A
+      range that does not fall on chunk boundaries is rejected when the policy is applied at
+      boot, which halts the system.
+
+  ti,privileged-peripherals:
+    type: string-array
+    description: Peripherals that only privileged code may access.
+    enum:
+      - "adc0"
+      - "adc1"
+      - "adc2"
+      - "pwm0"
+      - "pwm1"
+      - "pwm2"
+      - "pwm3"
+      - "pwm4"
+      - "ecap0"
+      - "ecap1"
+      - "eqep0"
+      - "eqep1"
+      - "eqep2"
+      - "timg4_0"
+      - "timg12_0"
+      - "s0u0"
+      - "s0u1"
+      - "s0u2"
+      - "s1u3"
+      - "s1u4"
+      - "s1u5"
+      - "s0_common"
+      - "s1_common"
+      - "gpio0"
+      - "gpio1"
+      - "gpio2"
+      - "gpio3"
+      - "mcan"
+      - "cmpss0"
+      - "cmpss1"
+      - "cmpss2"
+      - "cmpss3"
+      - "wwdt"
+      - "crc"
+      - "aes"
+      - "iomux"
+      - "debugss"
+      - "keystorectl"
+      - "eam"
+      - "friregs"
+      - "memcfg"
+      - "sysctl"
+      - "dma"
+      - "gsc"
+      - "coproc"
+      - "epi"
+      - "pga0"
+      - "pga1"
+      - "pga2"
+      - "all_xbar_config"
+      - "xbar_input_flags"
+      - "output_xbar_flags"
+
+  ti,privilege-context-protect:
+    type: string-array
+    description: |
+      Sub-blocks for which a privileged access to a non-privileged region raises a violation.
+    enum:
+      - "spc"
+      - "ppc"
+      - "fpc"
+
+  ti,vtor-ns:
+    type: int
+    description: Non-secure vector table address written to GSC_VTOR_NS.
+
+  ti,lock-groups:
+    type: string-array
+    description: Groups to lock after the policy is applied.
+    enum:
+      - "attribviol"
+      - "ppc"
+      - "spc"
+      - "fppc"
+      - "vtor"
+
+  ti,commit-groups:
+    type: string-array
+    description: |
+      Groups whose lock state is committed, permanently until BOOTRST. Every committed group must
+      also be listed in ti,lock-groups (checked at build time), otherwise it would stay unlocked
+      for good.
+    enum:
+      - "attribviol"
+      - "ppc"
+      - "spc"
+      - "fppc"
+      - "vtor"
