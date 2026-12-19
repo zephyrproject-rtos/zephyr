@@ -20,21 +20,33 @@
 
 #include "posix_core.h"
 #include <zephyr/arch/posix/posix_soc_if.h>
+#include <zephyr/arch/posix/posix_trace.h>
 
 #ifdef CONFIG_TRACING
 #include <zephyr/tracing/tracing_macros.h>
 #include <zephyr/tracing/tracing.h>
 #endif
 
-/* Note that in this arch we cheat quite a bit: we use as stack a normal
- * pthreads stack and therefore we ignore the stack size
+/*
+ * The host pthread supplies the call stack. The Zephyr stack object holds
+ * the startup state and, when enabled, the stack sentinel.
  */
 void arch_new_thread(struct k_thread *thread, k_thread_stack_t *stack,
 		     char *stack_ptr, k_thread_entry_t entry,
 		     void *p1, void *p2, void *p3)
 {
-
+	uintptr_t stack_start = (uintptr_t)K_KERNEL_STACK_BUFFER(stack);
+	uintptr_t stack_top = (uintptr_t)stack_ptr;
+	size_t min_size = sizeof(posix_thread_status_t);
 	posix_thread_status_t *thread_status;
+
+	if (IS_ENABLED(CONFIG_STACK_SENTINEL)) {
+		min_size += sizeof(uint32_t);
+	}
+
+	if (stack_top < stack_start || stack_top - stack_start < min_size) {
+		posix_print_error_and_exit("POSIX thread stack is too small for thread state\n");
+	}
 
 	/* We store it in the same place where normal archs store the
 	 * "initial stack frame"
