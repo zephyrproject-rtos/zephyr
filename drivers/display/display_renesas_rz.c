@@ -326,10 +326,12 @@ static int display_init(const struct device *dev)
 		return -EIO;
 	}
 
-	err = gpio_pin_configure_dt(&config->backlight_gpio, GPIO_OUTPUT_ACTIVE);
-	if (err) {
-		LOG_ERR("Backlight GPIO configuration failed");
-		return err;
+	if (config->backlight_gpio.port != NULL) {
+		err = gpio_pin_configure_dt(&config->backlight_gpio, GPIO_OUTPUT_ACTIVE);
+		if (err) {
+			LOG_ERR("Backlight GPIO configuration failed");
+			return err;
+		}
 	}
 
 	config->irq_configure();
@@ -478,7 +480,7 @@ static int display_init(const struct device *dev)
 		.fsp_api = &g_display_on_lcdc,                                                     \
 		IRQ_CONFIGURE_DEFINE(id),                                                          \
 		.pincfg = RENESAS_RZ_LCDC_DEVICE_PINCTRL_GET(id),                                  \
-		.backlight_gpio = GPIO_DT_SPEC_INST_GET_OR(id, backlight_gpios, NULL),             \
+		.backlight_gpio = GPIO_DT_SPEC_INST_GET_OR(id, backlight_gpios, {0}),              \
 		.height = DT_INST_PROP(id, height),                                                \
 		.width = DT_INST_PROP(id, width)};                                                 \
                                                                                                    \
