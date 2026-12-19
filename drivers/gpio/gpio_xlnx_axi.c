@@ -9,6 +9,7 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/irq.h>
+#include <zephyr/sys/device_mmio.h>
 #include <zephyr/sys/sys_io.h>
 
 #include <zephyr/drivers/gpio/gpio_utils.h>
@@ -36,7 +37,7 @@
 struct gpio_xlnx_axi_config {
 	/* gpio_driver_config needs to be first */
 	struct gpio_driver_config common;
-	mm_reg_t base;
+	DEVICE_MMIO_NAMED_ROM(reg);
 	uint8_t channel;
 	bool all_inputs: 1;
 	bool all_outputs: 1;
@@ -49,6 +50,7 @@ struct gpio_xlnx_axi_config {
 struct gpio_xlnx_axi_data {
 	/* gpio_driver_data needs to be first */
 	struct gpio_driver_data common;
+	DEVICE_MMIO_NAMED_RAM(reg);
 	/* Shadow registers for data out and tristate */
 	uint32_t dout;
 	uint32_t tri;
@@ -62,25 +64,31 @@ struct gpio_xlnx_axi_data {
 #endif
 };
 
+#define DEV_CFG(dev)  ((const struct gpio_xlnx_axi_config *)(dev)->config)
+#define DEV_DATA(dev) ((struct gpio_xlnx_axi_data *)(dev)->data)
+
 static inline uint32_t gpio_xlnx_axi_read_data(const struct device *dev)
 {
 	const struct gpio_xlnx_axi_config *config = dev->config;
+	const mm_reg_t base = DEVICE_MMIO_NAMED_GET(dev, reg);
 
-	return sys_read32(config->base + (config->channel * GPIO2_OFFSET) + GPIO_DATA_OFFSET);
+	return sys_read32(base + (config->channel * GPIO2_OFFSET) + GPIO_DATA_OFFSET);
 }
 
 static inline void gpio_xlnx_axi_write_data(const struct device *dev, uint32_t val)
 {
 	const struct gpio_xlnx_axi_config *config = dev->config;
+	const mm_reg_t base = DEVICE_MMIO_NAMED_GET(dev, reg);
 
-	sys_write32(val, config->base + (config->channel * GPIO2_OFFSET) + GPIO_DATA_OFFSET);
+	sys_write32(val, base + (config->channel * GPIO2_OFFSET) + GPIO_DATA_OFFSET);
 }
 
 static inline void gpio_xlnx_axi_write_tri(const struct device *dev, uint32_t val)
 {
 	const struct gpio_xlnx_axi_config *config = dev->config;
+	const mm_reg_t base = DEVICE_MMIO_NAMED_GET(dev, reg);
 
-	sys_write32(val, config->base + (config->channel * GPIO2_OFFSET) + GPIO_TRI_OFFSET);
+	sys_write32(val, base + (config->channel * GPIO2_OFFSET) + GPIO_TRI_OFFSET);
 }
 
 static int gpio_xlnx_axi_pin_configure(const struct device *dev, gpio_pin_t pin, gpio_flags_t flags)
@@ -210,6 +218,7 @@ static int gpio_xlnx_axi_pin_interrupt_configure(const struct device *dev, gpio_
 {
 	const struct gpio_xlnx_axi_config *config = dev->config;
 	struct gpio_xlnx_axi_data *data = dev->data;
+	const mm_reg_t base = DEVICE_MMIO_NAMED_GET(dev, reg);
 	const uint32_t pin_mask = BIT(pin);
 	const uint32_t chan_mask = BIT(config->channel);
 	unsigned int key;
@@ -241,14 +250,14 @@ static int gpio_xlnx_axi_pin_interrupt_configure(const struct device *dev, gpio_
 	/* if there's at least one pin interrupt enabled on the channel, enable the interrupts
 	 * for that entire channel without changing the other channel
 	 */
-	enabled_interrupts = sys_read32(config->base + IPIER_OFFSET);
+	enabled_interrupts = sys_read32(base + IPIER_OFFSET);
 	if (data->rising_edge_interrupts || data->falling_edge_interrupts) {
 		if (!(enabled_interrupts & chan_mask)) {
 			/* Clear any pending interrupts and update last state before enabling
 			 * interrupt
 			 */
-			if (sys_read32(config->base + IPISR_OFFSET) & chan_mask) {
-				sys_write32(chan_mask, config->base + IPISR_OFFSET);
+			if (sys_read32(base + IPISR_OFFSET) & chan_mask) {
+				sys_write32(chan_mask, base + IPISR_OFFSET);
 			}
 			data->previous_data_reading = gpio_xlnx_axi_read_data(dev);
 
@@ -257,7 +266,7 @@ static int gpio_xlnx_axi_pin_interrupt_configure(const struct device *dev, gpio_
 	} else {
 		enabled_interrupts &= ~chan_mask;
 	}
-	sys_write32(enabled_interrupts, config->base + IPIER_OFFSET);
+	sys_write32(enabled_interrupts, base + IPIER_OFFSET);
 
 	irq_unlock(key);
 	return 0;
@@ -283,6 +292,7 @@ static uint32_t gpio_xlnx_axi_get_pending_int(const struct device *dev)
 {
 	const struct gpio_xlnx_axi_config *config = dev->config;
 	struct gpio_xlnx_axi_data *data = dev->data;
+	const mm_reg_t base = DEVICE_MMIO_NAMED_GET(dev, reg);
 	const uint32_t chan_mask = BIT(config->channel);
 	unsigned int key;
 	uint32_t interrupt_flags;
@@ -295,7 +305,7 @@ static uint32_t gpio_xlnx_axi_get_pending_int(const struct device *dev)
 	key = irq_lock();
 
 	/* make sure interrupt was for this channel */
-	interrupt_flags = sys_read32(config->base + IPISR_OFFSET);
+	interrupt_flags = sys_read32(base + IPISR_OFFSET);
 
 	if (!(interrupt_flags & chan_mask)) {
 		irq_unlock(key);
@@ -303,7 +313,7 @@ static uint32_t gpio_xlnx_axi_get_pending_int(const struct device *dev)
 	}
 
 	/* clear pending interrupt for the whole channel */
-	sys_write32(chan_mask, config->base + IPISR_OFFSET);
+	sys_write32(chan_mask, base + IPISR_OFFSET);
 
 	/* find which pins changed and also have an interrupt enabled */
 	current_data = gpio_xlnx_axi_read_data(dev);
@@ -342,24 +352,27 @@ static int gpio_xlnx_axi_init(const struct device *dev)
 {
 	struct gpio_xlnx_axi_data *data = dev->data;
 
+	DEVICE_MMIO_NAMED_MAP(dev, reg, K_MEM_CACHE_NONE);
+
 	gpio_xlnx_axi_write_data(dev, data->dout);
 	gpio_xlnx_axi_write_tri(dev, data->tri);
 
 #if DT_ANY_INST_HAS_PROP_STATUS_OKAY(interrupts)
 	const struct gpio_xlnx_axi_config *config = dev->config;
+	const mm_reg_t base = DEVICE_MMIO_NAMED_GET(dev, reg);
 
 	if (config->irq_config_func != NULL) {
 		/* Note: This is only called for the first channel, even if the second is enabled.
 		 * Need to perform the setup for both channels.
 		 * Disable all interrupts.
 		 */
-		sys_write32(0x0, config->base + IPIER_OFFSET);
+		sys_write32(0x0, base + IPIER_OFFSET);
 
 		/* Clear all pending interrupts */
-		sys_write32(sys_read32(config->base + IPISR_OFFSET), config->base + IPISR_OFFSET);
+		sys_write32(sys_read32(base + IPISR_OFFSET), base + IPISR_OFFSET);
 
 		/* Enable global interrupts for this gpio device */
-		sys_write32(GIER_GIE, config->base + GIER_OFFSET);
+		sys_write32(GIER_GIE, base + GIER_OFFSET);
 
 		config->irq_config_func(dev);
 	}
@@ -402,7 +415,7 @@ static DEVICE_API(gpio, gpio_xlnx_axi_driver_api) = {
 				.port_pin_mask = GPIO_PORT_PIN_MASK_FROM_NGPIOS(                   \
 					DT_INST_PROP_OR(n, xlnx_gpio2_width, MAX_GPIOS)),          \
 			},                                                                         \
-		.base = DT_INST_REG_ADDR(n),                                                       \
+		DEVICE_MMIO_NAMED_ROM_INIT(reg, DT_DRV_INST(n)),                                   \
 		.channel = 1,                                                                      \
 		.all_inputs = DT_INST_PROP_OR(n, xlnx_all_inputs_2, 0),                            \
 		.all_outputs = DT_INST_PROP_OR(n, xlnx_all_outputs_2, 0),                          \
@@ -432,7 +445,7 @@ static DEVICE_API(gpio, gpio_xlnx_axi_driver_api) = {
 				.port_pin_mask = GPIO_PORT_PIN_MASK_FROM_NGPIOS(                   \
 					DT_INST_PROP_OR(n, xlnx_gpio_width, MAX_GPIOS)),           \
 			},                                                                         \
-		.base = DT_INST_REG_ADDR(n),                                                       \
+		DEVICE_MMIO_NAMED_ROM_INIT(reg, DT_DRV_INST(n)),                                   \
 		.channel = 0,                                                                      \
 		.all_inputs = DT_INST_PROP_OR(n, xlnx_all_inputs, 0),                              \
 		.all_outputs = DT_INST_PROP_OR(n, xlnx_all_outputs, 0),                            \
