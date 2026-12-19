@@ -121,20 +121,26 @@ struct log_link {
  * @param _ctx      Context (void *) associated with the link.
  */
 #define LOG_LINK_DEF(_name, _api, _buf_wlen, _ctx) \
-	static uint32_t __aligned(Z_LOG_MSG_ALIGNMENT) _name##_buf32[_buf_wlen]; \
-	static const struct mpsc_pbuf_buffer_config _name##_mpsc_pbuf_config = { \
-		.buf = (uint32_t *)_name##_buf32, \
-		.size = _buf_wlen, \
-		.notify_drop = z_log_notify_drop, \
-		.get_wlen = log_msg_generic_get_wlen, \
-		.flags = IS_ENABLED(CONFIG_LOG_MODE_OVERFLOW) ? \
-			MPSC_PBUF_MODE_OVERWRITE : 0 \
-	}; \
-	COND_CODE_0(_buf_wlen, (), (static STRUCT_SECTION_ITERABLE(log_msg_ptr, \
-								   _name##_log_msg_ptr);)) \
-	static STRUCT_SECTION_ITERABLE_ALTERNATE(log_mpsc_pbuf, \
-						 mpsc_pbuf_buffer, \
-						 _name##_log_mpsc_pbuf); \
+	COND_CODE_0(_buf_wlen, (), ( \
+		BUILD_ASSERT((_buf_wlen) != 0, \
+			     "Use bare 0 to omit log_link buffer"); \
+		static uint32_t __aligned(Z_LOG_MSG_ALIGNMENT) \
+			_name##_buf32[_buf_wlen]; \
+		static const struct mpsc_pbuf_buffer_config \
+			_name##_mpsc_pbuf_config = { \
+			.buf = (uint32_t *)_name##_buf32, \
+			.size = _buf_wlen, \
+			.notify_drop = z_log_notify_drop, \
+			.get_wlen = log_msg_generic_get_wlen, \
+			.flags = IS_ENABLED(CONFIG_LOG_MODE_OVERFLOW) ? \
+				MPSC_PBUF_MODE_OVERWRITE : 0 \
+		}; \
+		static STRUCT_SECTION_ITERABLE(log_msg_ptr, \
+					       _name##_log_msg_ptr); \
+		static STRUCT_SECTION_ITERABLE_ALTERNATE(log_mpsc_pbuf, \
+							 mpsc_pbuf_buffer, \
+							 _name##_log_mpsc_pbuf); \
+	)) \
 	static struct log_link_ctrl_blk _name##_ctrl_blk; \
 	static const STRUCT_SECTION_ITERABLE(log_link, _name) = \
 	{ \
@@ -142,8 +148,9 @@ struct log_link {
 		.name = STRINGIFY(_name), \
 		.ctrl_blk = &_name##_ctrl_blk, \
 		.ctx = _ctx, \
-		.mpsc_pbuf = _buf_wlen ? &_name##_log_mpsc_pbuf : NULL, \
-		.mpsc_pbuf_config = _buf_wlen ? &_name##_mpsc_pbuf_config : NULL \
+		.mpsc_pbuf = COND_CODE_0(_buf_wlen, (NULL), (&_name##_log_mpsc_pbuf)), \
+		.mpsc_pbuf_config = COND_CODE_0(_buf_wlen, (NULL), \
+						(&_name##_mpsc_pbuf_config)) \
 	}
 
 /** @brief Initiate log link.
