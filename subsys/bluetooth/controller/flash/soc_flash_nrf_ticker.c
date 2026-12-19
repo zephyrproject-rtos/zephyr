@@ -38,6 +38,10 @@ static struct {
 	uint32_t ticks_begin;    /* timeslot begin timestamp */
 	uint32_t ticks_previous; /* timeslot previous reference */
 	int result;
+	/* Operation the time slots execute, NULL when none may run. It is on
+	 * the stack of the thread blocked in nrf_flash_sync_exe().
+	 */
+	struct flash_op_desc *op_desc;
 } _ticker_sync_context;
 
 /* semaphore for synchronization of flash operations */
@@ -59,8 +63,12 @@ static void ticker_stop_prepare_cb(uint32_t status, void *param)
 	uint8_t ticker_id;
 	uint32_t ret;
 
-	__ASSERT(status == TICKER_STATUS_SUCCESS,
-		 "Failed to stop prepare ticker.\n");
+	/* The prepare ticker is already stopped when a time slot completes the
+	 * operation while the thread times out waiting for it.
+	 */
+	__ASSERT((status == TICKER_STATUS_SUCCESS ||
+		  status == TICKER_STATUS_FAILURE),
+		 "Failed to stop prepare ticker, ticker job busy.\n");
 
 	/* Get the ticker instance and ticker id for flash operations */
 	ll_timeslice_ticker_id_get(&instance_index, &ticker_id);
@@ -82,10 +90,15 @@ static void time_slot_callback_work(uint32_t ticks_at_expire,
 	struct flash_op_desc *op_desc;
 	int rc;
 
+	op_desc = _ticker_sync_context.op_desc;
+	if (op_desc == NULL) {
+		/* The operation timed out, do not run it */
+		return;
+	}
+
 	__ASSERT(ll_radio_state_is_idle(),
 		 "Radio is on during flash operation.\n");
 
-	op_desc = context;
 	rc = op_desc->handler(op_desc->context);
 	if (rc != FLASH_OP_ONGOING) {
 		uint8_t instance_index;
@@ -103,6 +116,7 @@ static void time_slot_callback_work(uint32_t ticks_at_expire,
 			 "Failed to stop ticker.\n");
 
 		_ticker_sync_context.result = (rc == FLASH_OP_DONE) ? 0 : rc;
+		_ticker_sync_context.op_desc = NULL;
 	}
 }
 
@@ -155,6 +169,11 @@ static void time_slot_callback_abort(uint32_t ticks_at_expire,
 				     uint16_t lazy, uint8_t force,
 				     void *context)
 {
+	if (_ticker_sync_context.op_desc == NULL) {
+		/* The operation timed out, leave the radio alone */
+		return;
+	}
+
 	ll_radio_state_abort();
 
 	time_slot_delay(ticks_at_expire,
@@ -171,6 +190,11 @@ static void time_slot_callback_prepare(uint32_t ticks_at_expire,
 {
 	uint32_t ticks_elapsed;
 	uint32_t ticks_now;
+
+	if (_ticker_sync_context.op_desc == NULL) {
+		/* The operation timed out, request no more time slots */
+		return;
+	}
 
 	/* Skip flash operation if in the past, this can be when requested in the past due to
 	 * flash operations requested too often.
@@ -241,6 +265,8 @@ int nrf_flash_sync_exe(struct flash_op_desc *op_desc)
 	/* Get the ticker instance and ticker id for flash operations */
 	ll_timeslice_ticker_id_get(&instance_index, &ticker_id);
 
+	_ticker_sync_context.op_desc = op_desc;
+
 	/* Start periodic flash operation prepare time slots */
 	ret = ticker_start(instance_index,
 			   3, /* user id for thread mode */
@@ -256,21 +282,43 @@ int nrf_flash_sync_exe(struct flash_op_desc *op_desc)
 			   0, /* lazy, voluntary skips */
 			   HAL_TICKER_US_TO_TICKS(_ticker_sync_context.slot),
 			   time_slot_callback_prepare,
-			   op_desc,
+			   NULL, /* operation is in _ticker_sync_context */
 			   NULL, /* no op callback */
 			   NULL);
 
 	if (ret != TICKER_STATUS_SUCCESS && ret != TICKER_STATUS_BUSY) {
 		/* Failed to enqueue the ticker start operation request */
+		_ticker_sync_context.op_desc = NULL;
 		result = -ECANCELED;
 	} else if (k_sem_take(&sem_sync, K_MSEC(FLASH_TIMEOUT_MS)) != 0) {
-		/* Stop any scheduled jobs, from thread context */
-		ret = ticker_stop(instance_index, 3U, ticker_id, NULL, NULL);
+		/* The descriptor and its context are on the caller's stack and
+		 * are gone once this function returns. Keep the time slots
+		 * from running the operation from here on.
+		 */
+		_ticker_sync_context.op_desc = NULL;
+
+		/* Drop a completion that raced with the timeout, the semaphore
+		 * is given again below.
+		 */
+		k_sem_reset(&sem_sync);
+
+		/* Stop the prepare ticker, from thread context. The callback
+		 * stops the work ticker, which is the one that runs the
+		 * operation, and gives the semaphore when that is done.
+		 */
+		ret = ticker_stop(instance_index, 3U, ticker_id,
+				  ticker_stop_prepare_cb, NULL);
 		__ASSERT((ret == TICKER_STATUS_SUCCESS ||
 			  ret == TICKER_STATUS_BUSY),
 			 "Failed to stop ticker.\n");
 
-		/* wait for operation's complete overrun*/
+		/* Both tickers have to be stopped before the next operation
+		 * starts them again.
+		 */
+		if (ret != TICKER_STATUS_FAILURE) {
+			(void)k_sem_take(&sem_sync, K_FOREVER);
+		}
+
 		result = -ETIMEDOUT;
 	} else {
 		result = _ticker_sync_context.result;
