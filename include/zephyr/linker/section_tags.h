@@ -24,6 +24,14 @@
 #define __shared_sw_isr_table	Z_GENERIC_SECTION(_SHARED_SW_ISR_TABLE_SECTION_NAME)
 #endif /* CONFIG_SHARED_INTERRUPTS */
 
+/*
+ * Data generated from zephyr_pre0.elf for the boot-time ISR table fix-up of
+ * position-independent images. Its size differs between the zephyr_pre0.elf
+ * and final links, so include/zephyr/linker/intlist.ld places it after the
+ * other image sections, where it cannot move anything else.
+ */
+#define __isr_reloc_info	Z_GENERIC_SECTION(.isr_reloc_info)
+
 /* Attribute macros to place code and data into IMR memory */
 #define __imr __in_section_unique(imr)
 #define __imrdata __in_section_unique(imrdata)
