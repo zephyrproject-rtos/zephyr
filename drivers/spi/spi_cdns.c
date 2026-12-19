@@ -434,6 +434,11 @@ static int spi_cdns_configure(const struct device *dev, const struct spi_config 
 		return -ENOTSUP;
 	}
 
+	if (((config->operation & SPI_OP_MODE_PERIPHERAL) == 0U) && (config->frequency == 0U)) {
+		LOG_ERR("Invalid SPI frequency 0");
+		return -EINVAL;
+	}
+
 	data->ctx.config = config;
 	data->config = *config;
 
