@@ -27,7 +27,7 @@ class HardwareReservationManager:
 
     def reserve_duts(self) -> None:
         """Reserve devices for the test instance."""
-        matched_duts = self._get_matched_duts(self.platform, self.harness_config.fixture)
+        matched_duts = self._get_main_duts()
 
         if not self.harness_config.required_devices:
             dut = self.reserve_dut(matched_duts)
@@ -71,9 +71,7 @@ class HardwareReservationManager:
 
     def is_runnable(self) -> bool:
         """Check if the required devices for the test instance are available."""
-        matched_duts = self._get_matched_duts(
-            self.platform, self.harness_config.fixture, raise_exception=False
-        )
+        matched_duts = self._get_main_duts(raise_exception=False)
         if not matched_duts:
             return False
         if self.harness_config.required_devices:
@@ -89,18 +87,39 @@ class HardwareReservationManager:
         fixtures_params = self._get_required_fixtures_params(main_dut)
         for req_dev in self.harness_config.required_devices:
             matched_req_duts = self._get_matched_duts(
-                platform=req_dev.platform or self.platform,
+                platform=self._required_device_platform(req_dev),
                 fixture=req_dev.fixture,
                 exclude_dev_ids=exclude_dev_ids,
                 fixtures_params=fixtures_params,
             )
             req_dut = self.reserve_dut(matched_req_duts)
+            req_dut.pre_programmed = req_dut.pre_programmed or req_dev.pre_programmed
             self.reserved_duts.append(req_dut)
             exclude_dev_ids.add(req_dut.id)
 
+    def _required_device_platform(self, req_dev) -> str | None:
+        if req_dev.platform is not None:
+            return req_dev.platform
+        if req_dev.pre_programmed:
+            return None
+        return self.platform
+
+    def _get_main_duts(self, raise_exception: bool = True) -> list[DUT]:
+        matched_duts = self._get_matched_duts(
+            self.platform,
+            self.harness_config.fixture,
+            raise_exception=False,
+        )
+        matched_duts = [
+            dut for dut in matched_duts if getattr(dut, 'pre_programmed', False) is not True
+        ]
+        if not matched_duts and raise_exception:
+            raise TwisterException(f'No available main DUT for platform {self.platform}')
+        return matched_duts
+
     def _get_matched_duts(
         self,
-        platform: str,
+        platform: str | None,
         fixture: list[str] | None = None,
         exclude_dev_ids: set[str] | None = None,
         fixtures_params: dict | None = None,
@@ -109,7 +128,9 @@ class HardwareReservationManager:
         """Get a list of DUTs that match the specified device and fixture criteria."""
         matched_duts: list[DUT] = []
         for d in self.hwm.duts:
-            if d.platform != platform or (d.serial is None and d.serial_pty is None):
+            if platform is not None and d.platform != platform:
+                continue
+            if d.serial is None and d.serial_pty is None:
                 continue
             if not fixture and d.run_with_fixture_only:
                 continue
@@ -145,7 +166,7 @@ class HardwareReservationManager:
         fixtures_params = self._get_required_fixtures_params(dut)
         for req_dev in self.harness_config.required_devices:
             matched_req_duts = self._get_matched_duts(
-                platform=req_dev.platform or self.platform,
+                platform=self._required_device_platform(req_dev),
                 fixture=req_dev.fixture,
                 exclude_dev_ids=exclude_dev_ids,
                 fixtures_params=fixtures_params,

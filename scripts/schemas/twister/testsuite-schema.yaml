@@ -151,6 +151,8 @@ $defs:
                   type: string
                 path:
                   type: string
+                pre_programmed:
+                  type: boolean
               additionalProperties: false
           ctest_args:
             type: array
