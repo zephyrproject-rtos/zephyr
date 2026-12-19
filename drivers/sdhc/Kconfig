@@ -68,7 +68,7 @@ config SDHC_STANDARD_CORE
 	select SDHC_COMMON
 	help
 	  Selected by host controller driver if hardware is compliant with
-	  the standard of SD Host Controller Simplified Specification.
+	  the standard of SD Host Controller Specification.
 	  With sdhc_standard_host structure variable initialized, the host
 	  controller driver can reuse SDHC standard host driver APIs.
 
