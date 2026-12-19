@@ -110,6 +110,8 @@ BUILD_ASSERT(offsetof(struct nvs_ate, crc8) ==
 #if defined(CONFIG_ZTEST)
 int nvs_flash_al_wrt_streams(struct nvs_fs *fs, uint32_t addr,
 			     const struct nvs_flash_wrt_stream *strm);
+int nvs_flash_cmp_const(struct nvs_fs *fs, uint32_t addr, uint8_t value,
+			size_t len);
 #endif /* CONFIG_ZTEST */
 
 #ifdef __cplusplus
