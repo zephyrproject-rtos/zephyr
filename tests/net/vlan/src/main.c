@@ -1175,6 +1175,76 @@ ZTEST(net_vlan, test_vlan_mcast_filter)
 	zassert_false(eth_filter_data.set, "Filter not disabled");
 }
 
+static void maddr_count_cb(struct net_if *iface, struct net_if_mcast_addr *maddr, void *user_data)
+{
+	int *count = user_data;
+
+	ARG_UNUSED(iface);
+	ARG_UNUSED(maddr);
+
+	(*count)++;
+}
+
+/* The VLAN interfaces of an Ethernet interface all have their multicast
+ * groups tracked for that Ethernet interface. Each of them can still join as
+ * many groups as the IP level lets a network interface join.
+ */
+ZTEST(net_vlan, test_vlan_mcast_filter_stacked)
+{
+	static const uint16_t tags[] = {VLAN_TAG_1, VLAN_TAG_2, VLAN_TAG_3, VLAN_TAG_4};
+	struct net_in6_addr group = {{{0xff, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x01, 0, 0}}};
+	struct net_if *ifaces[1 + ARRAY_SIZE(tags)];
+	bool enabled[ARRAY_SIZE(tags)];
+	int ret;
+
+	if (NET_VLAN_MAX_COUNT < ARRAY_SIZE(tags)) {
+		ztest_test_skip();
+	}
+
+	ifaces[0] = eth_interfaces[0];
+
+	ARRAY_FOR_EACH(tags, i) {
+		ret = net_eth_vlan_enable(eth_interfaces[0], tags[i]);
+		zassert_true(ret == 0 || ret == -EALREADY, "Cannot enable %d (%d)", tags[i], ret);
+		enabled[i] = ret == 0;
+
+		ifaces[1 + i] = net_eth_get_vlan_iface(eth_interfaces[0], tags[i]);
+		zassert_not_null(ifaces[1 + i], "No VLAN interface for %d", tags[i]);
+	}
+
+	/* Groups that differ for every interface, as many as the IP level takes */
+	ARRAY_FOR_EACH(ifaces, i) {
+		int count = 0;
+
+		for (int j = 0; j < CONFIG_NET_IF_MCAST_IPV6_ADDR_COUNT; j++) {
+			group.s6_addr[14] = i;
+			group.s6_addr[15] = j;
+
+			(void)net_if_ipv6_maddr_add(ifaces[i], &group);
+		}
+
+		net_if_ipv6_maddr_foreach(ifaces[i], maddr_count_cb, &count);
+		zexpect_equal(count, CONFIG_NET_IF_MCAST_IPV6_ADDR_COUNT,
+			      "iface %d joined %d groups", net_if_get_by_iface(ifaces[i]), count);
+	}
+
+	ARRAY_FOR_EACH(ifaces, i) {
+		for (int j = 0; j < CONFIG_NET_IF_MCAST_IPV6_ADDR_COUNT; j++) {
+			group.s6_addr[14] = i;
+			group.s6_addr[15] = j;
+
+			(void)net_if_ipv6_maddr_rm(ifaces[i], &group);
+		}
+	}
+
+	ARRAY_FOR_EACH(tags, i) {
+		if (enabled[i]) {
+			ret = net_eth_vlan_disable(eth_interfaces[0], tags[i]);
+			zassert_ok(ret, "Cannot disable %d (%d)", tags[i], ret);
+		}
+	}
+}
+
 static bool add_peer_neighbor(struct net_if *iface, struct net_in6_addr *addr,
 			      uint8_t *lladdr)
 {

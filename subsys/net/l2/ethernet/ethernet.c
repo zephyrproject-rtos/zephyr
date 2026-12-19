@@ -288,12 +288,31 @@ static int ethernet_mcast_filter_set(struct net_if *iface,
 	return api->set_config(dev, iface, ETHERNET_CONFIG_TYPE_FILTER, &cfg);
 }
 
+/* The L2 multicast addresses of all the interfaces come from here: there are
+ * NET_ETH_MCAST_FILTER_COUNT of them for each of the NET_ETH_MCAST_FILTER_IFACES
+ * network interfaces, and an interface that needs more uses the ones that the
+ * others have left.
+ */
+K_MEM_SLAB_DEFINE_STATIC(ethernet_mcast_addr_slab, sizeof(struct net_eth_mcast_addr),
+			 (NET_ETH_MCAST_FILTER_COUNT * NET_ETH_MCAST_FILTER_IFACES),
+			 __alignof__(struct net_eth_mcast_addr));
+
 /* Protects the L2 multicast addresses of every interface. The interface lock
  * is not used for this, as the addresses of a VLAN interface belong to the
  * Ethernet interface it is attached to, and the lock of that interface would
  * have to be taken with the lock of the VLAN interface held.
  */
 static K_MUTEX_DEFINE(mcast_lock);
+
+/* Serializes the changes to the L2 multicast addresses, from the address that
+ * is tracked to the device that is told about it, so that a device hears of
+ * the first user of a group and of the last one in the order they came.
+ *
+ * It is taken before mcast_lock, which is released again before a device is
+ * told: a driver may take a lock of its own there, and may read the addresses
+ * back with that lock held, which only takes mcast_lock.
+ */
+static K_MUTEX_DEFINE(mcast_update_lock);
 
 /* A VLAN interface has no receive filter of its own, the groups belong to
  * the Ethernet interface it is attached to.
@@ -322,9 +341,10 @@ static struct ethernet_context *ethernet_mcast_ctx(struct net_if *iface)
 static struct net_eth_mcast_addr *ethernet_mcast_addr_find(
 	struct ethernet_context *ctx, const struct net_eth_addr *addr)
 {
-	ARRAY_FOR_EACH_PTR(ctx->mcast_addrs, maddr) {
-		if (maddr->is_used &&
-		    memcmp(&maddr->addr, addr, sizeof(*addr)) == 0) {
+	struct net_eth_mcast_addr *maddr;
+
+	SYS_SLIST_FOR_EACH_CONTAINER(&ctx->mcast_addrs, maddr, node) {
+		if (memcmp(&maddr->addr, addr, sizeof(*addr)) == 0) {
 			return maddr;
 		}
 	}
@@ -334,7 +354,7 @@ static struct net_eth_mcast_addr *ethernet_mcast_addr_find(
 
 int net_eth_mcast_addr_add(struct net_if *iface, const struct net_eth_addr *addr)
 {
-	struct net_eth_mcast_addr *maddr, *free_slot = NULL;
+	struct net_eth_mcast_addr *maddr;
 	struct ethernet_context *ctx;
 	bool program = false;
 	int ret = 0;
@@ -353,47 +373,40 @@ int net_eth_mcast_addr_add(struct net_if *iface, const struct net_eth_addr *addr
 		return -ENOTSUP;
 	}
 
+	k_mutex_lock(&mcast_update_lock, K_FOREVER);
 	k_mutex_lock(&mcast_lock, K_FOREVER);
 
 	maddr = ethernet_mcast_addr_find(ctx, addr);
 	if (maddr != NULL) {
-		atomic_inc(&maddr->atomic_ref);
+		maddr->ref++;
 
-		NET_DBG("iface %d (%p) address %s already joined (ref %ld)",
+		NET_DBG("iface %d (%p) address %s already joined (ref %u)",
 			net_if_get_by_iface(iface), iface,
-			net_sprint_ll_addr(addr->addr, sizeof(*addr)),
-			atomic_get(&maddr->atomic_ref));
+			net_sprint_ll_addr(addr->addr, sizeof(*addr)), maddr->ref);
 		goto out;
 	}
 
-	ARRAY_FOR_EACH_PTR(ctx->mcast_addrs, entry) {
-		if (!entry->is_used) {
-			free_slot = entry;
-			break;
-		}
-	}
-
-	if (free_slot == NULL) {
+	if (k_mem_slab_alloc(&ethernet_mcast_addr_slab, (void **)&maddr, K_NO_WAIT) != 0) {
 		/* The address cannot be tracked, so it is not given to the
 		 * device either. Programming it without tracking it would
 		 * break the drivers that reprogram their whole filter from
 		 * net_eth_mcast_addr_foreach(), and the group would be lost
 		 * anyway as soon as another user of the same address leaves.
 		 */
-		NET_ERR("iface %d (%p) out of L2 multicast addresses (%d), "
-			"address %s not joined. Increase "
-			"CONFIG_NET_L2_ETHERNET_MCAST_FILTER_COUNT.",
-			net_if_get_by_iface(iface), iface,
-			NET_ETH_MCAST_FILTER_COUNT,
-			net_sprint_ll_addr(addr->addr, sizeof(*addr)));
+		NET_ERR("Out of L2 multicast addresses, address %s not joined "
+			"on iface %d (%p). Increase "
+			"CONFIG_NET_L2_ETHERNET_MCAST_FILTER_COUNT or "
+			"CONFIG_NET_L2_ETHERNET_MCAST_FILTER_IFACE_COUNT.",
+			net_sprint_ll_addr(addr->addr, sizeof(*addr)), net_if_get_by_iface(iface),
+			iface);
 
 		ret = -ENOMEM;
 		goto out;
 	}
 
-	free_slot->is_used = true;
-	free_slot->addr = *addr;
-	atomic_set(&free_slot->atomic_ref, 1);
+	maddr->addr = *addr;
+	maddr->ref = 1U;
+	sys_slist_append(&ctx->mcast_addrs, &maddr->node);
 	program = true;
 
 	NET_DBG("iface %d (%p) address %s joined", net_if_get_by_iface(iface),
@@ -403,7 +416,7 @@ out:
 	k_mutex_unlock(&mcast_lock);
 
 	/* The device is told about the group only when it is joined by the
-	 * first user, and the filter is programmed with the lock released as
+	 * first user, and the filter is programmed with mcast_lock released as
 	 * the driver may block and may want to read the addresses back.
 	 *
 	 * A controller that has no receive filter passes the group up anyway,
@@ -415,13 +428,15 @@ out:
 	if (program) {
 		ret = ethernet_mcast_filter_set(iface, addr, true);
 		if (ret == -ENOTSUP) {
-			return 0;
+			ret = 0;
 		}
 
 		if (ret < 0) {
 			(void)net_eth_mcast_addr_rm(iface, addr);
 		}
 	}
+
+	k_mutex_unlock(&mcast_update_lock);
 
 	return ret;
 }
@@ -447,6 +462,7 @@ int net_eth_mcast_addr_rm(struct net_if *iface, const struct net_eth_addr *addr)
 		return -ENOTSUP;
 	}
 
+	k_mutex_lock(&mcast_update_lock, K_FOREVER);
 	k_mutex_lock(&mcast_lock, K_FOREVER);
 
 	maddr = ethernet_mcast_addr_find(ctx, addr);
@@ -458,15 +474,16 @@ int net_eth_mcast_addr_rm(struct net_if *iface, const struct net_eth_addr *addr)
 		goto out;
 	}
 
-	if (atomic_dec(&maddr->atomic_ref) > 1) {
-		NET_DBG("iface %d (%p) address %s still in use (ref %ld)",
+	maddr->ref--;
+	if (maddr->ref > 0U) {
+		NET_DBG("iface %d (%p) address %s still in use (ref %u)",
 			net_if_get_by_iface(iface), iface,
-			net_sprint_ll_addr(addr->addr, sizeof(*addr)),
-			atomic_get(&maddr->atomic_ref));
+			net_sprint_ll_addr(addr->addr, sizeof(*addr)), maddr->ref);
 		goto out;
 	}
 
-	maddr->is_used = false;
+	(void)sys_slist_find_and_remove(&ctx->mcast_addrs, &maddr->node);
+	k_mem_slab_free(&ethernet_mcast_addr_slab, maddr);
 	program = true;
 
 	NET_DBG("iface %d (%p) address %s left", net_if_get_by_iface(iface),
@@ -485,12 +502,15 @@ out:
 		}
 	}
 
+	k_mutex_unlock(&mcast_update_lock);
+
 	return ret;
 }
 
 void net_eth_mcast_addr_foreach(struct net_if *iface,
 				net_eth_mcast_addr_cb_t cb, void *user_data)
 {
+	struct net_eth_mcast_addr *maddr;
 	struct ethernet_context *ctx;
 
 	if (iface == NULL || cb == NULL) {
@@ -509,10 +529,8 @@ void net_eth_mcast_addr_foreach(struct net_if *iface,
 
 	k_mutex_lock(&mcast_lock, K_FOREVER);
 
-	ARRAY_FOR_EACH_PTR(ctx->mcast_addrs, maddr) {
-		if (maddr->is_used) {
-			cb(iface, maddr, user_data);
-		}
+	SYS_SLIST_FOR_EACH_CONTAINER(&ctx->mcast_addrs, maddr, node) {
+		cb(iface, maddr, user_data);
 	}
 
 	k_mutex_unlock(&mcast_lock);

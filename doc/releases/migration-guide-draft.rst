@@ -1523,6 +1523,19 @@ Networking
   gets such a frame when it is called before them, which depends on the order the handlers are
   linked in.
 
+* The Ethernet L2 now tracks the link layer multicast addresses of all the Ethernet interfaces in
+  one pool. It has :kconfig:option:`CONFIG_NET_L2_ETHERNET_MCAST_FILTER_COUNT` addresses for each
+  network interface, and an interface that needs more of them uses the ones that the others have
+  left. The VLAN interfaces are counted, so that option no longer has to be raised for them. The
+  Ethernet interfaces are counted from the Ethernet controllers that are enabled in the
+  devicetree, and at least as many interfaces are counted as can have IPv4 or IPv6. Set
+  :kconfig:option:`CONFIG_NET_L2_ETHERNET_MCAST_FILTER_IFACE_COUNT` to the number of Ethernet
+  interfaces if some of them are not in the devicetree and have neither IPv4 nor IPv6, for
+  example when they are defined in the code of an application. A driver that sets its receive filter
+  from :c:func:`net_eth_mcast_addr_foreach` must not expect at most that number of addresses. The
+  ``is_used`` and ``atomic_ref`` members of :c:struct:`net_eth_mcast_addr` are removed, as only
+  the addresses that are joined are given.
+
 * The native network stack runs its timers and deferred work on a dedicated work queue,
   :kconfig:option:`CONFIG_NET_DEDICATED_WORKQUEUE`, which is enabled by default. Code called from
   that work now runs in the ``net_workq`` thread instead of the system work queue: the DNS resolve

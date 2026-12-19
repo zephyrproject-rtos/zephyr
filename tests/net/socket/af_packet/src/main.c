@@ -226,6 +226,21 @@ static enum ethernet_hw_caps eth_fake_get_no_capabilities(const struct device *d
 	return 0;
 }
 
+/* When set, the group that the device is told to leave is joined again from
+ * another thread, before the device has applied the leave.
+ */
+static struct net_if *eth_filter_rejoin_iface;
+static struct net_eth_addr eth_filter_rejoin_addr;
+
+static void eth_filter_rejoin_handler(struct k_work *work)
+{
+	ARG_UNUSED(work);
+
+	(void)net_eth_mcast_addr_add(eth_filter_rejoin_iface, &eth_filter_rejoin_addr);
+}
+
+static K_WORK_DEFINE(eth_filter_rejoin_work, eth_filter_rejoin_handler);
+
 static int eth_fake_set_config(const struct device *dev, struct net_if *iface,
 			       enum ethernet_config_type type,
 			       const struct ethernet_config *config)
@@ -234,6 +249,12 @@ static int eth_fake_set_config(const struct device *dev, struct net_if *iface,
 
 	if (type != ETHERNET_CONFIG_TYPE_FILTER) {
 		return -ENOTSUP;
+	}
+
+	if (eth_filter_rejoin_iface != NULL && !config->filter.set) {
+		eth_filter_rejoin_addr = config->filter.mac_address;
+		k_work_submit(&eth_filter_rejoin_work);
+		k_sleep(K_MSEC(10));
 	}
 
 	eth_filter_data.iface = iface;
@@ -2063,47 +2084,113 @@ ZTEST(socket_packet, test_packet_sock_membership_eth_filter_alias)
 	zassert_false(eth_filter_data.set, "Filter not disabled");
 }
 
-/* An interface can only track so many addresses, and a group that does not
- * fit is not joined at all rather than joined without the reference
+/* A group that is joined again while the device is told to leave it stays
+ * joined, so the device must listen to it in the end.
+ */
+ZTEST(socket_packet, test_packet_sock_membership_eth_filter_rejoin)
+{
+	static const struct net_eth_addr addr = {{0x01, 0x00, 0x5e, 0x00, 0x00, 0x7e}};
+	struct k_work_sync sync;
+
+	zassert_ok(net_eth_mcast_addr_add(ud.first, &addr), "Cannot join the group");
+
+	eth_filter_rejoin_iface = ud.first;
+	zassert_ok(net_eth_mcast_addr_rm(ud.first, &addr), "Cannot leave the group");
+	(void)k_work_flush(&eth_filter_rejoin_work, &sync);
+	eth_filter_rejoin_iface = NULL;
+
+	zexpect_true(eth_filter_data.set, "The device does not listen to a joined group");
+
+	zassert_ok(net_eth_mcast_addr_rm(ud.first, &addr), "Group not joined again");
+	zexpect_false(eth_filter_data.set, "The device still listens to the group");
+}
+
+/* The last byte of the addresses that fill up an interface */
+#define MCAST_ADDR_FILL_FIRST 0x10
+#define MCAST_ADDR_FILL_MAX   0x80
+
+/* Take every address that an interface can track, its own and the ones that
+ * the other interfaces have left, and return how many that are.
+ */
+static int mcast_addr_fill(struct net_if *iface)
+{
+	struct net_eth_addr addr;
+	int filled;
+	int ret;
+
+	memcpy(addr.addr, mcast_lladdr, sizeof(mcast_lladdr));
+
+	for (filled = 0; filled < MCAST_ADDR_FILL_MAX; filled++) {
+		addr.addr[sizeof(mcast_lladdr) - 1] = MCAST_ADDR_FILL_FIRST + filled;
+
+		ret = net_eth_mcast_addr_add(iface, &addr);
+		if (ret == -ENOMEM) {
+			break;
+		}
+
+		zassert_ok(ret, "Cannot add address %d (%d)", filled, ret);
+	}
+
+	zassert_true(filled < MCAST_ADDR_FILL_MAX, "The addresses did not run out");
+	zassert_true(filled >= NET_ETH_MCAST_FILTER_COUNT, "Only %d addresses for an interface",
+		     filled);
+
+	return filled;
+}
+
+static void mcast_addr_empty(struct net_if *iface, int first, int filled)
+{
+	struct net_eth_addr addr;
+	int ret;
+
+	memcpy(addr.addr, mcast_lladdr, sizeof(mcast_lladdr));
+
+	for (int i = first; i < filled; i++) {
+		addr.addr[sizeof(mcast_lladdr) - 1] = MCAST_ADDR_FILL_FIRST + i;
+
+		ret = net_eth_mcast_addr_rm(iface, &addr);
+		zassert_ok(ret, "Cannot remove address %d (%d)", i, ret);
+	}
+}
+
+/* Only so many addresses can be tracked: an interface has the ones it brings
+ * along, and the ones that the other interfaces have left. A group that does
+ * not fit is not joined at all rather than joined without the reference
  * counting.
  */
 ZTEST(socket_packet, test_packet_sock_membership_eth_filter_full)
 {
 	struct net_eth_addr addr;
+	int filled;
 	int ret;
 
 	memset(&eth_filter_data, 0, sizeof(eth_filter_data));
 	memcpy(addr.addr, mcast_lladdr, sizeof(mcast_lladdr));
 
-	for (int i = 0; i < NET_ETH_MCAST_FILTER_COUNT; i++) {
-		addr.addr[sizeof(mcast_lladdr) - 1] = 0x10 + i;
+	filled = mcast_addr_fill(ud.first);
 
-		ret = net_eth_mcast_addr_add(ud.first, &addr);
-		zassert_ok(ret, "Cannot add address %d (%d)", i, ret);
-	}
+	zassert_true(filled > NET_ETH_MCAST_FILTER_COUNT,
+		     "The addresses of the other interfaces were not used");
+	zassert_equal(eth_filter_data.count, filled, "Not all the addresses were programmed");
 
-	zassert_equal(eth_filter_data.count, NET_ETH_MCAST_FILTER_COUNT,
-		      "Not all the addresses were programmed");
-
-	addr.addr[sizeof(mcast_lladdr) - 1] = 0x20;
+	addr.addr[sizeof(mcast_lladdr) - 1] = MCAST_ADDR_FILL_FIRST + MCAST_ADDR_FILL_MAX;
 
 	ret = net_eth_mcast_addr_add(ud.first, &addr);
 	zassert_equal(ret, -ENOMEM, "Address added to a full list (%d)", ret);
-	zassert_equal(eth_filter_data.count, NET_ETH_MCAST_FILTER_COUNT,
-		      "Untracked address programmed");
+	zassert_equal(eth_filter_data.count, filled, "Untracked address programmed");
 
 	ret = net_eth_mcast_addr_rm(ud.first, &addr);
 	zassert_equal(ret, -ENOENT, "Address that was not joined was left (%d)",
 		      ret);
-	zassert_equal(eth_filter_data.count, NET_ETH_MCAST_FILTER_COUNT,
+	zassert_equal(eth_filter_data.count, filled,
 		      "Address that was not joined reached the device");
 
-	for (int i = 0; i < NET_ETH_MCAST_FILTER_COUNT; i++) {
-		addr.addr[sizeof(mcast_lladdr) - 1] = 0x10 + i;
+	mcast_addr_empty(ud.first, 0, filled);
 
-		ret = net_eth_mcast_addr_rm(ud.first, &addr);
-		zassert_ok(ret, "Cannot remove address %d (%d)", i, ret);
-	}
+	/* What an interface has left is there for another one */
+	zassert_equal(mcast_addr_fill(ud.second), filled,
+		      "Not the same addresses for another interface");
+	mcast_addr_empty(ud.second, 0, filled);
 }
 
 /* A device with no receive filter passes the group up anyway, so the join
@@ -2127,31 +2214,23 @@ ZTEST(socket_packet, test_packet_sock_membership_no_hw_filtering)
 	zexpect_equal(eth_filter_data.count, 0, "Device asked to filter");
 }
 
-/* An interface that cannot track another multicast address must say so to the
- * application instead of letting the join look like it succeeded.
+/* When another multicast address cannot be tracked for an interface, the
+ * application must be told instead of letting the join look like it succeeded.
  */
 ZTEST(socket_packet, test_packet_sock_membership_l2_full)
 {
 	struct net_packet_mreq mreq;
-	struct net_eth_addr addr;
 	int filled;
 	int ret;
 
 	setup_packet_socket(&packet_sock_1, NET_SOCK_RAW, net_htons(ETH_P_ALL));
 	mcast_mreq_init(&mreq, ud.first);
 
-	memcpy(addr.addr, mcast_lladdr, sizeof(mcast_lladdr));
-
 	/* Take every address that the interface can track. The group that the
 	 * request asks for is left out so that the socket has to join a new
 	 * one.
 	 */
-	for (filled = 0; filled < NET_ETH_MCAST_FILTER_COUNT; filled++) {
-		addr.addr[sizeof(mcast_lladdr) - 1] = 0x10 + filled;
-
-		ret = net_eth_mcast_addr_add(ud.first, &addr);
-		zassert_ok(ret, "Cannot add address %d (%d)", filled, ret);
-	}
+	filled = mcast_addr_fill(ud.first);
 
 	memset(&eth_filter_data, 0, sizeof(eth_filter_data));
 
@@ -2163,9 +2242,7 @@ ZTEST(socket_packet, test_packet_sock_membership_l2_full)
 	/* Give one address back and try again. This also tells that the failed
 	 * join did not leave an entry behind, as the socket can still take one.
 	 */
-	addr.addr[sizeof(mcast_lladdr) - 1] = 0x10;
-	ret = net_eth_mcast_addr_rm(ud.first, &addr);
-	zassert_ok(ret, "Cannot remove address (%d)", ret);
+	mcast_addr_empty(ud.first, 0, 1);
 
 	memset(&eth_filter_data, 0, sizeof(eth_filter_data));
 
@@ -2176,12 +2253,7 @@ ZTEST(socket_packet, test_packet_sock_membership_l2_full)
 	ret = mcast_membership(packet_sock_1, ZSOCK_PACKET_DROP_MEMBERSHIP, &mreq);
 	zassert_ok(ret, "Cannot drop membership (%d)", errno);
 
-	for (int i = 1; i < filled; i++) {
-		addr.addr[sizeof(mcast_lladdr) - 1] = 0x10 + i;
-
-		ret = net_eth_mcast_addr_rm(ud.first, &addr);
-		zassert_ok(ret, "Cannot remove address %d (%d)", i, ret);
-	}
+	mcast_addr_empty(ud.first, 1, filled);
 }
 
 /* A device that refuses the group must not leave the membership behind, at
