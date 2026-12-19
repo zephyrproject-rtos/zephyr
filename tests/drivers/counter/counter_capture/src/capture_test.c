@@ -91,6 +91,110 @@ static int counter_capture_test_edge(size_t idx, int trigger_level)
  * Per-channel test runners
  ***************************************************************/
 
+#ifdef CONFIG_COUNTER_CAPTURE_MULTIPLE
+#define CAPTURE_MULTIPLE_SAMPLES_PER_HALF 16U
+
+/* DMA reports this two-half buffer one completed half at a time. */
+static uint32_t capture_multiple_ticks[2U * CAPTURE_MULTIPLE_SAMPLES_PER_HALF] __aligned(32);
+
+struct capture_multiple_result {
+	const uint32_t *expected_half;
+	uint32_t samples[CAPTURE_MULTIPLE_SAMPLES_PER_HALF];
+	bool correct_half;
+	size_t count;
+	uint8_t channel;
+	int status;
+};
+
+static void capture_multiple_cb(const struct device *dev, uint8_t chan_id, const uint32_t *ticks,
+				size_t count, int status, void *user_data)
+{
+	struct capture_multiple_result *result = user_data;
+
+	ARG_UNUSED(dev);
+	result->correct_half = (ticks == result->expected_half);
+	result->count = count;
+	result->channel = chan_id;
+	result->status = status;
+	/* Copy the completed half before waking the test thread to inspect it. */
+	if (status == 0 && result->correct_half && count == ARRAY_SIZE(result->samples)) {
+		memcpy(result->samples, ticks, sizeof(result->samples));
+	}
+	k_sem_give(&capture_sem);
+}
+
+static void run_capture_multiple(size_t idx)
+{
+	static struct capture_multiple_result result;
+	const struct counter_capture_dt_spec *spec = &capture_dt_specs[idx];
+	const struct counter_capture_multiple capture_cfg = {
+		.chan_id = spec->chan_id,
+		.flags = COUNTER_CAPTURE_RISING_EDGE | COUNTER_CAPTURE_CONTINUOUS,
+		.ticks = capture_multiple_ticks,
+		.count = ARRAY_SIZE(capture_multiple_ticks),
+		.callback = capture_multiple_cb,
+		.user_data = &result,
+	};
+
+	zassert_ok(trigger_src_set(idx, EDGE_FALLING));
+	zassert_ok(counter_capture_multiple_configure(spec->dev, &capture_cfg));
+	zassert_ok(counter_enable_capture(spec->dev, spec->chan_id));
+
+	for (size_t offset = 0U; offset < ARRAY_SIZE(capture_multiple_ticks);
+	     offset += CAPTURE_MULTIPLE_SAMPLES_PER_HALF) {
+		result.expected_half = &capture_multiple_ticks[offset];
+		for (size_t sample = 0U; sample < CAPTURE_MULTIPLE_SAMPLES_PER_HALF; sample++) {
+			/* Drive low before each rising edge and allow time between transitions. */
+			zassert_ok(trigger_src_set(idx, EDGE_FALLING));
+			k_msleep(1);
+			zassert_ok(trigger_src_set(idx, EDGE_RISING));
+			k_msleep(1);
+		}
+
+		/* Wait for this DMA half, then verify its callback metadata and timestamps. */
+		zassert_ok(k_sem_take(&capture_sem, K_MSEC(100)),
+			   "no callback at offset %zu", offset);
+		zassert_ok(result.status, "DMA capture failed (%d)", result.status);
+		zassert_equal(result.channel, spec->chan_id, "wrong capture channel");
+		zassert_equal(result.count, CAPTURE_MULTIPLE_SAMPLES_PER_HALF,
+			      "wrong sample count");
+		zassert_true(result.correct_half, "wrong buffer half at offset %zu", offset);
+		TC_PRINT("Multiple capture: channel %u, offset %zu, %zu samples, "
+			 "ticks %u..%u\n",
+			 spec->chan_id, offset, result.count, result.samples[0],
+			 result.samples[CAPTURE_MULTIPLE_SAMPLES_PER_HALF - 1U]);
+	}
+	zassert_ok(counter_disable_capture(spec->dev, spec->chan_id));
+}
+
+ZTEST(counter_capture, test_capture_multiple)
+{
+	for (size_t idx = 0U; idx < ARRAY_SIZE(capture_dt_specs); idx++) {
+		run_capture_multiple(idx);
+	}
+}
+
+ZTEST(counter_capture, test_capture_multiple_invalid_config)
+{
+	const struct counter_capture_dt_spec *spec = &capture_dt_specs[0];
+	struct counter_capture_multiple capture_cfg = {
+		.chan_id = spec->chan_id,
+		.flags = COUNTER_CAPTURE_RISING_EDGE | COUNTER_CAPTURE_CONTINUOUS,
+		.ticks = capture_multiple_ticks,
+		.count = ARRAY_SIZE(capture_multiple_ticks),
+	};
+
+	zassert_equal(counter_capture_multiple_configure(spec->dev, NULL), -EINVAL,
+		      "missing configuration accepted");
+	zassert_equal(counter_capture_multiple_configure(spec->dev, &capture_cfg), -EINVAL,
+		      "missing callback accepted");
+	capture_cfg.callback = capture_multiple_cb;
+	capture_cfg.ticks = NULL;
+	zassert_equal(counter_capture_multiple_configure(spec->dev, &capture_cfg), -EINVAL,
+		      "missing timestamp buffer accepted");
+}
+#endif /* CONFIG_COUNTER_CAPTURE_MULTIPLE */
+
 static void run_rising_edge_continuous(size_t idx)
 {
 	const struct counter_capture_dt_spec *spec = &capture_dt_specs[idx];
