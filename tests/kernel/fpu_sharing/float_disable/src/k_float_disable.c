@@ -337,4 +337,63 @@ ZTEST(k_float_disable, test_k_float_disable_irq)
 #endif /* CONFIG_ARM && CONFIG_DYNAMIC_INTERRUPTS */
 }
 
+static void no_fp_thread_entry(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	/* Wait long enough for the test to enable FP mode on us. */
+	k_msleep(100);
+}
+
+/**
+ * @brief Test enabling floating point context preservation at run time
+ *
+ * @details Create a supervisor thread and enable floating point context
+ * preservation for it with k_float_enable(), selecting the register sets
+ * to preserve. On architectures that support the runtime enable the call
+ * succeeds; on architectures where preservation cannot be enabled at run
+ * time it returns -ENOTSUP and the test is skipped. Only lazy FPU
+ * sharing on x86 records the requested register sets in the thread's
+ * options, so the recorded options are checked only there. Some
+ * architectures tag every new thread with K_FP_REGS at creation, so no
+ * assumption is made about the thread's initial options.
+ *
+ * @ingroup kernel_fpsharing_tests
+ * @see k_float_enable()
+ */
+ZTEST(k_float_disable, test_k_float_enable_common)
+{
+	int ret;
+
+	k_thread_priority_set(k_current_get(), PRIORITY);
+
+	k_thread_create(&usr_fp_thread, usr_fp_thread_stack, STACKSIZE, no_fp_thread_entry, NULL,
+			NULL, NULL, PRIORITY, 0, K_NO_WAIT);
+
+	ret = k_float_enable(&usr_fp_thread, K_FP_OPTS);
+
+	if (ret == -ENOTSUP) {
+		/* Runtime enabling is not provided on this configuration. */
+		k_thread_abort(&usr_fp_thread);
+		ztest_test_skip();
+	}
+
+	/** TESTPOINT: enabling preservation for the thread succeeds */
+	zassert_equal(ret, 0, "k_float_enable() failed (%d)", ret);
+
+	if (IS_ENABLED(CONFIG_LAZY_FPU_SHARING)) {
+		/* Only lazy FPU sharing on x86 records the requested register
+		 * sets in the thread's options; other architectures report
+		 * success without updating them.
+		 */
+		/** TESTPOINT: the selected register sets are recorded */
+		zassert_equal(usr_fp_thread.base.user_options & K_FP_OPTS, K_FP_OPTS,
+			      "FP options not set after k_float_enable()");
+	}
+
+	zassert_equal(k_thread_join(&usr_fp_thread, K_MSEC(1000)), 0);
+}
+
 ZTEST_SUITE(k_float_disable, NULL, NULL, NULL, NULL, NULL);
