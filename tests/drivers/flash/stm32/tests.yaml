@@ -80,3 +80,11 @@ tests:
     filter: dt_compat_enabled("st,stm32l5-flash-controller") and
             (dt_label_with_parent_compat_enabled("storage_partition", "fixed-partitions") or
              dt_label_compat_enabled("storage_partition", "zephyr,mapped-partition"))
+  drivers.flash.stm32.u3:
+    platform_allow:
+      - nucleo_u385rg_q
+    extra_configs:
+      - CONFIG_FLASH_STM32_READOUT_PROTECTION=y
+    filter: dt_compat_enabled("st,stm32u3-flash-controller") and
+            (dt_label_with_parent_compat_enabled("storage_partition", "fixed-partitions") or
+             dt_label_compat_enabled("storage_partition", "zephyr,mapped-partition"))
