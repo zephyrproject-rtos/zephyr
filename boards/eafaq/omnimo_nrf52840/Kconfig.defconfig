@@ -1,0 +1,26 @@
+# Omnimo nRF52840 board configuration
+
+# Copyright (c) 2026 eAFAQ
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_OMNIMO_NRF52840
+
+config HW_STACK_PROTECTION
+	default ARCH_HAS_STACK_PROTECTION
+
+# USB identity from the vendor's Arduino board definition (eafaq_boards.txt)
+config USB_DEVICE_VID
+	default 0x1209
+
+config USB_DEVICE_PID
+	default 0xCECE
+
+config USB_DEVICE_MANUFACTURER
+	default "eAFAQ"
+
+config USB_DEVICE_PRODUCT
+	default "Omnimo nRF52840"
+
+source "boards/common/usb/Kconfig.cdc_acm_serial.defconfig"
+
+endif # BOARD_OMNIMO_NRF52840
