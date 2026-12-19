@@ -1545,6 +1545,15 @@ Networking
   ``ENETDOWN``, instead of ``ECONNABORTED`` or ``EIO``. Applications that check for
   ``ECONNABORTED`` or ``EIO`` to detect a broken connection must also handle these errors.
 
+* A send on a TLS socket after ``EAGAIN``, a send timeout, or a short count from
+  :c:func:`zsock_sendmsg` must pass the data that was not reported as sent again, as described in
+  :ref:`secure_sockets_interface`. A send that does not start with the data of the TLS record that
+  Mbed TLS held now fails with ``EINVAL``, the TLS session is reset, and later send and receive
+  calls on the socket fail, normally with ``ECONNABORTED``. Before, the held record went out in
+  place of the new data. A retry that passes more data after the held data now reports only the held
+  data as sent, and the caller then sends the rest. A send of zero bytes while a record is held now
+  returns 0 and does not send the record.
+
 * :c:func:`net_mgmt_event_wait` and :c:func:`net_mgmt_event_wait_on_iface` now return a ``NULL``
   info pointer and a zero info length unless :kconfig:option:`CONFIG_NET_MGMT_EVENT_DIRECT` is
   enabled. The pointer they returned before pointed to the queued copy of the event, which can be

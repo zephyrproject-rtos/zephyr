@@ -17,6 +17,7 @@ LOG_MODULE_REGISTER(net_sock_tls, CONFIG_NET_SOCKETS_LOG_LEVEL);
 #include <zephyr/net/net_log.h>
 #include <zephyr/net/socket.h>
 #include <zephyr/random/random.h>
+#include <zephyr/sys/crc.h>
 #include <zephyr/internal/syscall_handler.h>
 #include <zephyr/sys/fdtable.h>
 
@@ -265,6 +266,18 @@ __net_socket struct tls_context {
 	 * socket event.
 	 */
 	int handshake_want;
+
+	/* Plaintext length of the record that mbed TLS holds after a TLS
+	 * send stopped on WANT_WRITE, 0 when no record is held. mbed TLS only
+	 * flushes that record on the next mbedtls_ssl_write() call, so the
+	 * next send must start with the same data.
+	 */
+	uint16_t tx_held_len;
+
+	/* CRC-32 of the plaintext of the held record, to find a next send
+	 * that does not start with the same data.
+	 */
+	uint32_t tx_held_crc;
 
 	/** TLS specific option values. */
 	struct {
@@ -2312,9 +2325,151 @@ exit:
 	return err;
 }
 
+/* The held length is at most one record payload. */
+BUILD_ASSERT(MBEDTLS_SSL_OUT_CONTENT_LEN <= UINT16_MAX);
+
+/**
+ * @brief Forget the record that mbed TLS held after a TLS send.
+ *
+ * @param ctx TLS context.
+ */
+static void tls_tx_held_clear(struct tls_context *ctx)
+{
+	ctx->tx_held_len = 0U;
+	ctx->tx_held_crc = 0U;
+}
+
+/**
+ * @brief Remember the data of the record that mbed TLS holds after a TLS send
+ *        stopped on WANT_WRITE.
+ *
+ * mbedtls_ssl_write() puts at most one record payload of the data in the
+ * record, and on the next call it only flushes that record, whatever data that
+ * call passes. So the next send must start with the same data.
+ *
+ * Only a WANT_WRITE of ssl_write_real() leaves a record of our data. A
+ * handshake step flushes its output before the handshake is over, so the
+ * handshake must be over before and after the call. If an older record that
+ * this code does not track (an alert, for example) was still held, the data of
+ * this call was not copied; the public API does not show that case, and the
+ * data of this call is then lost. In the other direction, a handshake step can
+ * flush the held record outside this record write: for example after a TLS 1.3
+ * client with MBEDTLS_SSL_SESSION_TICKETS reads a NewSessionTicket, the next
+ * read, or the retry itself, runs a handshake step that flushes it. The state
+ * then stays set, the retry writes a new record with all of its data, and only
+ * the held length is reported: the peer then gets the held data two times, and
+ * the caller sends the data after it again.
+ *
+ * DTLS does not use this state: a datagram is written all or nothing, and a
+ * DTLS server has one session for each peer.
+ *
+ * @param ctx         TLS context.
+ * @param hs_was_over The handshake was over before the call.
+ * @param len         Length of the data of the send call that stopped.
+ */
+static void tls_tx_held_set(struct tls_context *ctx, bool hs_was_over, size_t len)
+{
+	mbedtls_ssl_context *ssl = &ctx->active_session->ssl;
+	int max_payload;
+
+	if (ctx->type != NET_SOCK_STREAM) {
+		return;
+	}
+
+	/* A retry that stops again keeps the state of the first call. */
+	if ((ctx->tx_held_len != 0U) || (len == 0U)) {
+		return;
+	}
+
+	if (!hs_was_over || (mbedtls_ssl_is_handshake_over(ssl) == 0)) {
+		return;
+	}
+
+	max_payload = mbedtls_ssl_get_max_out_record_payload(ssl);
+	if (max_payload <= 0) {
+		return;
+	}
+
+	ctx->tx_held_len = (uint16_t)MIN(len, (size_t)max_payload);
+}
+
+/**
+ * @brief Give the count of a TLS send that mbed TLS completed.
+ *
+ * When a record was held, mbed TLS flushed it and returned the length of this
+ * call, but only the held data went out. Report that length, so that the
+ * caller sends the rest of its data in the next call.
+ *
+ * @param ctx     TLS context.
+ * @param written Return value of mbedtls_ssl_write(), 0 or more.
+ *
+ * @return Number of bytes sent.
+ */
+static ssize_t tls_tx_held_done(struct tls_context *ctx, int written)
+{
+	size_t held_len = ctx->tx_held_len;
+
+	if (held_len == 0U) {
+		return written;
+	}
+
+	tls_tx_held_clear(ctx);
+
+	/* Never more than this call passed. */
+	return MIN((size_t)written, held_len);
+}
+
+/**
+ * @brief Keep the CRC of the held data when a TLS send returns without a count.
+ *
+ * Only the next send call needs the CRC. A blocking send that holds a record
+ * and then completes the flush in the same call does not, so the CRC is
+ * computed when the call returns with a record held, not when the record is
+ * held.
+ *
+ * @param ctx      TLS context.
+ * @param was_held A record was already held when the call started, so its CRC
+ *                 is already kept.
+ * @param buf      Data of the send call.
+ */
+static void tls_tx_held_keep_crc(struct tls_context *ctx, bool was_held, const void *buf)
+{
+	if (was_held || (ctx->tx_held_len == 0U)) {
+		return;
+	}
+
+	ctx->tx_held_crc = crc32_ieee(buf, ctx->tx_held_len);
+}
+
+/**
+ * @brief Test whether a TLS send starts with the data of the held record.
+ *
+ * A CRC-32 finds a caller that passes other data by mistake. It is not a
+ * protection against a caller that wants to cheat the check: the caller is
+ * the application itself.
+ *
+ * @param ctx TLS context with a held record.
+ * @param buf Data of the new send call.
+ * @param len Length of that data.
+ *
+ * @retval true The data starts with the held data.
+ * @retval false The data is shorter or different.
+ */
+static bool tls_tx_held_matches(const struct tls_context *ctx, const void *buf, size_t len)
+{
+	if (len < ctx->tx_held_len) {
+		return false;
+	}
+
+	return crc32_ieee(buf, ctx->tx_held_len) == ctx->tx_held_crc;
+}
+
 static int tls_mbedtls_reset_session(struct tls_context *context)
 {
 	int ret;
+
+	/* A reset drops the held record. */
+	tls_tx_held_clear(context);
 
 	ret = mbedtls_ssl_session_reset(&context->active_session->ssl);
 	if (ret != 0) {
@@ -2339,6 +2494,28 @@ static int tls_mbedtls_reset_session(struct tls_context *context)
 #endif
 
 	return 0;
+}
+
+/**
+ * @brief Drop the held record after a TLS send with other data.
+ *
+ * The caller got no count for the held data and now sends other data, so it
+ * does not count the held data as sent. If the record went out, the peer would
+ * get data that the caller does not know about. Reset the session, as the
+ * other send errors do, so that the record is dropped and the later calls
+ * fail.
+ *
+ * @param ctx TLS context with a held record.
+ */
+static void tls_tx_held_drop(struct tls_context *ctx)
+{
+	NET_DBG("TLS send does not start with the held data, session reset");
+
+	if (tls_mbedtls_reset_session(ctx) != 0) {
+		ctx->error = ENOMEM;
+	} else {
+		ctx->error = ECONNABORTED;
+	}
 }
 
 /* Run the handshake, waiting at most timeout. With unlocked_wait, the waits
@@ -4016,6 +4193,7 @@ static ssize_t send_tls(struct tls_context *ctx, const void *buf, size_t len, in
 {
 	const bool is_block = is_blocking(ctx->sock, flags);
 	k_timeout_t timeout;
+	bool was_held;
 	int ret;
 
 	if (ctx->error != 0) {
@@ -4027,6 +4205,22 @@ static ssize_t send_tls(struct tls_context *ctx, const void *buf, size_t len, in
 		errno = ECONNABORTED;
 		return -1;
 	}
+
+	if ((ctx->tx_held_len != 0U) && (len == 0U)) {
+		/* mbedtls_ssl_write() would flush the held record and return
+		 * 0, so the caller could not know that its data went out, and
+		 * would send it again. Keep the record for the real retry.
+		 */
+		return 0;
+	}
+
+	if ((ctx->tx_held_len != 0U) && !tls_tx_held_matches(ctx, buf, len)) {
+		tls_tx_held_drop(ctx);
+		errno = EINVAL;
+		return -1;
+	}
+
+	was_held = (ctx->tx_held_len != 0U);
 
 	if (!is_block) {
 		timeout = K_NO_WAIT;
@@ -4043,9 +4237,15 @@ static ssize_t send_tls(struct tls_context *ctx, const void *buf, size_t len, in
 	}
 
 	do {
+		bool hs_was_over = (mbedtls_ssl_is_handshake_over(&ctx->active_session->ssl) != 0);
+
 		ret = mbedtls_ssl_write(&ctx->active_session->ssl, buf, len);
 		if (ret >= 0) {
-			return ret;
+			return tls_tx_held_done(ctx, ret);
+		}
+
+		if (ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
+			tls_tx_held_set(ctx, hs_was_over, len);
 		}
 
 		if (ret == MBEDTLS_ERR_SSL_WANT_READ ||
@@ -4094,6 +4294,8 @@ static ssize_t send_tls(struct tls_context *ctx, const void *buf, size_t len, in
 			break;
 		}
 	} while (true);
+
+	tls_tx_held_keep_crc(ctx, was_held, buf);
 
 	return -1;
 }
@@ -4299,11 +4501,9 @@ static ssize_t tls_sendmsg_loop_and_send(struct tls_context *ctx,
 				/* Report the data already written, as send()
 				 * does, so that the caller does not write it
 				 * again. If the write stopped on WANT_WRITE,
-				 * mbed TLS holds a record of the next data.
-				 * The next write only sends that record and
-				 * returns the length that it was given, so
-				 * the next call must pass the same buffers,
-				 * advanced by the returned count.
+				 * mbed TLS holds a record of the next data,
+				 * and the next call must start with that data
+				 * (see send_tls()).
 				 * After an mbed TLS error, ctx->error makes
 				 * the next call fail. Other errors, such as
 				 * EAGAIN or an error from poll(), are not
