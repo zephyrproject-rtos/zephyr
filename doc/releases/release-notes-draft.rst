@@ -550,6 +550,10 @@ Devicetree
   :dtcompatible:`infineon,mxs22scb-1.0`. The register map differs between revisions, so a driver
   can match on these instead of inferring the revision from the SoC.
 
+* On NXP i.MX RT266x, device power management can gate subsystem clocks and prepare
+  devices for power loss. Runtime device power management is enabled by default when
+  device power management is enabled.
+
 * ESP32 SDHC slots support GPIO-based card detection, including GPIOs on external expanders.
   Configure the optional ``cd-gpios`` property in :dtcompatible:`espressif,esp32-sdhc-slot`.
   An optional sleep pinctrl state controls the signal pins while card power is off.

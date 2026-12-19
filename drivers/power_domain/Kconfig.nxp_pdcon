@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+config POWER_DOMAIN_NXP_PDCON
+	bool "NXP PDCON power domain driver"
+	default y
+	depends on DT_HAS_NXP_PDCON_POWER_DOMAIN_ENABLED
+	depends on PM_DEVICE
+	depends on !SMP
+	depends on !(PM_DEVICE_RUNTIME && PM_DEVICE_SYSTEM_MANAGED)
+	# Reverse device dependencies are filtered by the common PM parent.
+	select DEVICE_DEPS
+	select PM_DEVICE_POWER_DOMAIN
+	help
+	  Prepare devices for low-power domain shutdown and control Run root
+	  clocks. Physical supplies remain enabled during Run. Supports
+	  runtime-only or system-only device PM. Providers initialize before
+	  their consumers and use the common runtime PM reference counts. Runtime
+	  auto-enable follows the global default or each device's devicetree flag.
+
+config POWER_DOMAIN_NXP_PDCON_INIT_PRIORITY
+	int "NXP PDCON power domain init priority"
+	default 0
+	range 0 999
+	depends on POWER_DOMAIN_NXP_PDCON
+	help
+	  Initialization priority within PRE_KERNEL_1. Providers must initialize
+	  before their consumers. Devices at the same level and priority follow
+	  their devicetree dependency order.
