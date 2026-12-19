@@ -5,8 +5,9 @@
  */
 
 /*
- * TURN allocation, RFC 8656 sections 7 and 8: the Allocate and Refresh
- * transactions with the long-term credential mechanism of RFC 8489 section 9.2.
+ * TURN allocation, RFC 8656 sections 7 to 11: the Allocate, Refresh and
+ * CreatePermission transactions with the long-term credential mechanism of
+ * RFC 8489 section 9.2, and the Send and Data indications.
  * No sockets and no clock: the caller moves the bytes and tells the time.
  */
 
@@ -55,6 +56,9 @@ LOG_MODULE_REGISTER(net_turn, CONFIG_TURN_LOG_LEVEL);
 /* How many 438 (Stale Nonce) responses in a row a request is sent again after. */
 #define STALE_NONCE_MAX 3U
 
+/* How long a permission lasts: 300 seconds (RFC 8656 section 9). */
+#define PERMISSION_LIFETIME_MS 300000U
+
 BUILD_ASSERT(CONFIG_TURN_USERNAME_MAX_LEN >= STUN_USERHASH_LEN);
 
 /* Can the allocation be made on this server? Its family has to be one this
@@ -80,13 +84,93 @@ static int server_addr_check(const struct net_sockaddr *server)
 	return -EAFNOSUPPORT;
 }
 
-/* End the transaction as failed and keep the reason. */
+/* End the transaction as failed and keep the reason. A CreatePermission
+ * transaction leaves an allocation the server holds in ALLOCATED.
+ */
 static void allocation_set_failed(struct turn_allocation *a, enum turn_allocation_fail why,
 				  uint16_t error_code)
 {
-	a->state = TURN_ALLOCATION_FAILED;
+	if (a->method == TURN_METHOD_CREATE_PERMISSION && a->on_server) {
+		a->state = TURN_ALLOCATION_ALLOCATED;
+	} else {
+		a->state = TURN_ALLOCATION_FAILED;
+	}
 	a->fail = why;
 	a->error_code = error_code;
+}
+
+/* The server holds no allocation any more, and no permission with it. */
+static void allocation_set_gone(struct turn_allocation *a)
+{
+	a->on_server = false;
+	memset(a->permissions, 0, sizeof(a->permissions));
+}
+
+/* Is the IP address of a the one of b? A permission is for an IP address,
+ * whatever the port (RFC 8656 section 9).
+ */
+static bool peer_ip_equal(const struct net_sockaddr *a, const struct net_sockaddr *b)
+{
+	if (a->sa_family != b->sa_family) {
+		return false;
+	}
+	if (IS_ENABLED(CONFIG_NET_IPV4) && a->sa_family == NET_AF_INET) {
+		return net_ipv4_addr_cmp(&net_sin(a)->sin_addr, &net_sin(b)->sin_addr);
+	}
+	if (IS_ENABLED(CONFIG_NET_IPV6) && a->sa_family == NET_AF_INET6) {
+		return net_ipv6_addr_cmp(&net_sin6(a)->sin6_addr, &net_sin6(b)->sin6_addr);
+	}
+	return false;
+}
+
+/* Does the entry hold a permission that has not run out? */
+static bool permission_in_force(const struct turn_permission *p, uint32_t now_ms)
+{
+	return p->peer.ss_family != NET_AF_UNSPEC && (int32_t)(p->expires_ms - now_ms) > 0;
+}
+
+/* Is a permission in force for the IP address of the peer? */
+static bool permitted(const struct turn_allocation *a, const struct net_sockaddr *peer,
+		      uint32_t now_ms)
+{
+	for (size_t i = 0U; i < ARRAY_SIZE(a->permissions); i++) {
+		const struct turn_permission *p = &a->permissions[i];
+
+		if (permission_in_force(p, now_ms) && peer_ip_equal(net_sad(&p->peer), peer)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* Empty the entries whose permission has run out. */
+static void permissions_sweep(struct turn_allocation *a, uint32_t now_ms)
+{
+	for (size_t i = 0U; i < ARRAY_SIZE(a->permissions); i++) {
+		if (!permission_in_force(&a->permissions[i], now_ms)) {
+			memset(&a->permissions[i], 0, sizeof(a->permissions[i]));
+		}
+	}
+}
+
+/* The entry of the IP address of the peer, else an empty one, else NULL. */
+static struct turn_permission *permission_entry(struct turn_allocation *a,
+						const struct net_sockaddr *peer)
+{
+	struct turn_permission *empty = NULL;
+
+	for (size_t i = 0U; i < ARRAY_SIZE(a->permissions); i++) {
+		struct turn_permission *p = &a->permissions[i];
+
+		if (p->peer.ss_family == NET_AF_UNSPEC) {
+			if (empty == NULL) {
+				empty = p;
+			}
+		} else if (peer_ip_equal(net_sad(&p->peer), peer)) {
+			return p;
+		}
+	}
+	return empty;
 }
 
 /* Fill the step with an order to send the request of the transaction. */
@@ -193,9 +277,11 @@ static int request_build(struct turn_allocation *a, const uint8_t txid[STUN_TXID
 	if (a->method == TURN_METHOD_ALLOCATE) {
 		sys_put_be32(REQUESTED_TRANSPORT_UDP, value);
 		(void)stun_add_attr(&req, TURN_ATTR_REQUESTED_TRANSPORT, value, sizeof(value));
-	} else {
+	} else if (a->method == TURN_METHOD_REFRESH) {
 		sys_put_be32(a->req_lifetime_s, value);
 		(void)stun_add_attr(&req, TURN_ATTR_LIFETIME, value, sizeof(value));
+	} else {
+		(void)stun_add_xor_address(&req, TURN_ATTR_XOR_PEER_ADDRESS, net_sad(&a->peer));
 	}
 
 	a->signed_request = a->key_len != 0U;
@@ -233,7 +319,9 @@ static int request_build(struct turn_allocation *a, const uint8_t txid[STUN_TXID
 	return 0;
 }
 
-/* Build the request, start its timer and give it to send. */
+/* Build the request, start its timer and give it to send. Permissions that have
+ * run out are let go here.
+ */
 static int transaction_start(struct turn_allocation *a, const uint8_t txid[STUN_TXID_SIZE],
 			     uint32_t now_ms, struct stun_txn_step *step)
 {
@@ -242,6 +330,8 @@ static int transaction_start(struct turn_allocation *a, const uint8_t txid[STUN_
 	if (rc != 0) {
 		return rc;
 	}
+	permissions_sweep(a, now_ms);
+	a->start_ms = now_ms;
 	a->state = TURN_ALLOCATION_IN_FLIGHT;
 	a->fail = TURN_ALLOCATION_FAIL_NONE;
 	a->error_code = 0U;
@@ -383,6 +473,37 @@ int turn_refresh_start(struct turn_allocation *a, uint32_t lifetime_s,
 	return transaction_start(a, txid, now_ms, step);
 }
 
+int turn_create_permission_start(struct turn_allocation *a, const struct net_sockaddr *peer,
+				 const uint8_t txid[STUN_TXID_SIZE], uint32_t now_ms,
+				 struct stun_txn_step *step)
+{
+	if (step != NULL) {
+		memset(step, 0, sizeof(*step));
+	}
+	if (a == NULL || peer == NULL || txid == NULL || step == NULL) {
+		return -EINVAL;
+	}
+	if (a->state == TURN_ALLOCATION_IN_FLIGHT) {
+		return -EALREADY;
+	}
+	if (a->state != TURN_ALLOCATION_ALLOCATED) {
+		return -EPERM;
+	}
+	/* A peer of the family of the relayed address only (RFC 8656 section 10.1). */
+	if (peer->sa_family != a->relayed.ss_family) {
+		return -EINVAL;
+	}
+	permissions_sweep(a, now_ms);
+	if (permission_entry(a, peer) == NULL) {
+		return -ENOSPC;
+	}
+
+	(void)net_sockaddr_copy(&a->peer, peer);
+	a->method = TURN_METHOD_CREATE_PERMISSION;
+	a->stale_count = 0U;
+	return transaction_start(a, txid, now_ms, step);
+}
+
 int turn_allocation_next_step(struct turn_allocation *a, uint32_t now_ms,
 			      struct stun_txn_step *step)
 {
@@ -401,6 +522,13 @@ int turn_allocation_next_step(struct turn_allocation *a, uint32_t now_ms,
 	case TURN_ALLOCATION_CHALLENGED:
 		return -EACCES;
 	case TURN_ALLOCATION_ALLOCATED:
+		/* A CreatePermission transaction that failed leaves ALLOCATED. */
+		if (a->fail != TURN_ALLOCATION_FAIL_NONE) {
+			step->action = STUN_TXN_FAILED;
+			return 0;
+		}
+		step->action = STUN_TXN_DONE;
+		return 0;
 	case TURN_ALLOCATION_RELEASED:
 		step->action = STUN_TXN_DONE;
 		return 0;
@@ -598,7 +726,7 @@ static void allocate_succeeded(struct turn_allocation *a, const struct stun_msg 
 static void refresh_succeeded(struct turn_allocation *a, const struct stun_msg *msg)
 {
 	if (a->req_lifetime_s == 0U) {
-		a->on_server = false;
+		allocation_set_gone(a);
 		a->lifetime_s = 0U;
 		a->state = TURN_ALLOCATION_RELEASED;
 		return;
@@ -610,11 +738,29 @@ static void refresh_succeeded(struct turn_allocation *a, const struct stun_msg *
 	a->state = TURN_ALLOCATION_ALLOCATED;
 }
 
+/* End a CreatePermission transaction: the permission of the peer runs out 300
+ * seconds after the start of the transaction (RFC 8656 section 9).
+ */
+static void permission_succeeded(struct turn_allocation *a)
+{
+	/* turn_create_permission_start() made sure of an entry, and only this
+	 * transaction fills entries until it ends.
+	 */
+	struct turn_permission *p = permission_entry(a, net_sad(&a->peer));
+
+	if (p != NULL) {
+		(void)net_sockaddr_copy(&p->peer, net_sad(&a->peer));
+		p->expires_ms = a->start_ms + PERMISSION_LIFETIME_MS;
+	}
+	a->state = TURN_ALLOCATION_ALLOCATED;
+}
+
 int turn_allocation_on_datagram(struct turn_allocation *a, const struct net_sockaddr *from,
 				const uint8_t *buf, size_t len)
 {
 	static const uint16_t known[] = {
 		TURN_ATTR_LIFETIME,
+		TURN_ATTR_XOR_PEER_ADDRESS,
 		TURN_ATTR_XOR_RELAYED_ADDRESS,
 		TURN_ATTR_REQUESTED_TRANSPORT,
 		STUN_ATTR_PASSWORD_ALGORITHM,
@@ -704,12 +850,13 @@ int turn_allocation_on_datagram(struct turn_allocation *a, const struct net_sock
 		return 0;
 	}
 	if (cls == STUN_CLASS_ERROR) {
-		/* The allocation a Refresh request is about is gone; for a
-		 * request to delete it that is success (RFC 8656 section 8.3).
+		/* The allocation a request other than Allocate is about is gone
+		 * (RFC 8656 section 5); for a request to delete it that is
+		 * success (RFC 8656 section 8.3).
 		 */
-		if (a->method == TURN_METHOD_REFRESH && error_code == ERROR_ALLOCATION_MISMATCH) {
-			a->on_server = false;
-			if (a->req_lifetime_s == 0U) {
+		if (a->method != TURN_METHOD_ALLOCATE && error_code == ERROR_ALLOCATION_MISMATCH) {
+			allocation_set_gone(a);
+			if (a->method == TURN_METHOD_REFRESH && a->req_lifetime_s == 0U) {
 				a->lifetime_s = 0U;
 				a->state = TURN_ALLOCATION_RELEASED;
 				return 0;
@@ -721,8 +868,90 @@ int turn_allocation_on_datagram(struct turn_allocation *a, const struct net_sock
 
 	if (a->method == TURN_METHOD_ALLOCATE) {
 		allocate_succeeded(a, &msg);
-	} else {
+	} else if (a->method == TURN_METHOD_REFRESH) {
 		refresh_succeeded(a, &msg);
+	} else {
+		permission_succeeded(a);
 	}
+	return 0;
+}
+
+int turn_send_build(const struct turn_allocation *a, const struct net_sockaddr *peer,
+		    const uint8_t *data, size_t data_len, const uint8_t txid[STUN_TXID_SIZE],
+		    uint32_t now_ms, uint8_t *buf, size_t buf_size)
+{
+	uint16_t type = stun_msg_type_compose(TURN_METHOD_SEND, STUN_CLASS_INDICATION);
+	struct stun_builder ind = {0};
+	int rc = 0;
+
+	if (a == NULL || peer == NULL || txid == NULL || buf == NULL) {
+		return -EINVAL;
+	}
+	/* Data only to a peer with a permission (RFC 8656 section 11.1). */
+	if (!permitted(a, peer, now_ms)) {
+		return -EPERM;
+	}
+
+	rc = stun_builder_init(&ind, buf, buf_size, type, txid);
+	if (rc != 0) {
+		return rc;
+	}
+	rc = stun_add_xor_address(&ind, TURN_ATTR_XOR_PEER_ADDRESS, peer);
+	if (rc != 0) {
+		return rc;
+	}
+	rc = stun_add_attr(&ind, TURN_ATTR_DATA, data, data_len);
+	if (rc != 0) {
+		return rc;
+	}
+	return stun_finish_plain(&ind);
+}
+
+int turn_data_parse(const struct turn_allocation *a, const struct net_sockaddr *from,
+		    const uint8_t *buf, size_t len, uint32_t now_ms,
+		    struct net_sockaddr_storage *peer, const uint8_t **data, size_t *data_len)
+{
+	static const uint16_t known[] = {
+		TURN_ATTR_XOR_PEER_ADDRESS,
+		TURN_ATTR_DATA,
+	};
+	uint16_t type = stun_msg_type_compose(TURN_METHOD_DATA, STUN_CLASS_INDICATION);
+	struct net_sockaddr_storage sender = {0};
+	const uint8_t *value = NULL;
+	uint16_t value_len = 0U;
+	struct stun_msg msg = {0};
+
+	if (a == NULL || from == NULL || buf == NULL || peer == NULL || data == NULL ||
+	    data_len == NULL) {
+		return -EINVAL;
+	}
+	if (!stun_has_valid_header(buf, len) || sys_get_be16(buf) != type) {
+		return -ENOENT;
+	}
+	if (!net_sockaddr_cmp(from, net_sad(&a->server))) {
+		return -EACCES;
+	}
+	if (stun_parse(buf, len, &msg) != 0 ||
+	    (msg.has_fingerprint && stun_verify_fingerprint(&msg) != 0)) {
+		return -EBADMSG;
+	}
+
+	/* RFC 8489 section 6.3.2, then RFC 8656 section 11.4: the peer, its
+	 * permission, the data.
+	 */
+	if (stun_unknown_attrs(&msg, known, ARRAY_SIZE(known), NULL, 0U) != 0 ||
+	    stun_get_xor_address(&msg, TURN_ATTR_XOR_PEER_ADDRESS, net_sad(&sender)) != 0) {
+		return -EBADMSG;
+	}
+	if (!permitted(a, net_sad(&sender), now_ms)) {
+		return -EPERM;
+	}
+	if (stun_find_attr(&msg, TURN_ATTR_DATA, &value, &value_len) != 0) {
+		return -EBADMSG;
+	}
+
+	memcpy(peer, &sender, sizeof(*peer));
+	*data = value;
+	*data_len = value_len;
 	return 0;
 }
