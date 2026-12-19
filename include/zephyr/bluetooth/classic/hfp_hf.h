@@ -328,13 +328,14 @@ struct bt_hfp_hf_cb {
 	 *
 	 *  @param hf HFP HF object.
 	 *  @param mode Current mode.
-	 *  @param format Format of the `operator` parameter string.
+	 *  @param format Format of the `name` parameter string.
 	 *                It should be zero.
-	 *  @param operator A string in alphanumeric format
-	 *                  representing the name of the network
-	 *                  operator.
+	 *  @param name A string in alphanumeric format
+	 *              representing the name of the network
+	 *              operator.
 	 */
-	void (*operator)(struct bt_hfp_hf *hf, uint8_t mode, uint8_t format, const char *operator);
+	void (*network_operator)(struct bt_hfp_hf *hf, uint8_t mode, uint8_t format,
+				 const char *name);
 	/** Codec negotiate callback
 	 *
 	 *  If this callback is provided it will be called whenever the

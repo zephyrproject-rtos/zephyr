@@ -1380,6 +1380,12 @@ Bluetooth Classic
   :c:func:`bt_l2cap_br_echo_rsp`. The stack answers a received ECHO request with an ECHO response
   without data, unless a registered ``req`` callback handles it.
 
+* The ``operator`` callback in :c:struct:`bt_hfp_hf_cb` has been renamed to
+  :c:member:`bt_hfp_hf_cb.network_operator` (and its ``operator`` parameter to ``name``) to avoid a
+  C++ keyword collision when including :zephyr_file:`include/zephyr/bluetooth/classic/hfp_hf.h` from
+  C++. Update :c:struct:`bt_hfp_hf_cb` initializers and references from ``operator`` to
+  ``network_operator``.
+
 Bluetooth HCI
 =============
 
