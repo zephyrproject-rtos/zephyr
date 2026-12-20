@@ -1149,7 +1149,8 @@ out:
 int k_usermode_string_copy(char *dst, const char *src, size_t maxlen)
 {
 	size_t actual_len;
-	int ret, err;
+	int ret = 0;
+	int err;
 
 	actual_len = k_usermode_string_nlen(src, maxlen, &err);
 	if (err != 0) {

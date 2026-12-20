@@ -149,7 +149,7 @@ static inline void z_vrfy_k_sem_give(struct k_sem *sem)
 int z_impl_k_sem_take(struct k_sem *sem, k_timeout_t timeout)
 {
 	struct k_spinlock *lock = sem_spinlock_get(sem);
-	int ret;
+	int ret = 0;
 
 	__ASSERT(((arch_is_in_isr() == false) ||
 		  K_TIMEOUT_EQ(timeout, K_NO_WAIT)), "");

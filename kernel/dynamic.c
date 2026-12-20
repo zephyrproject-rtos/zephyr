@@ -35,7 +35,7 @@ SYS_BITARRAY_DEFINE_STATIC(dynamic_ba, BA_SIZE);
 static k_thread_stack_t *z_thread_stack_alloc_pool(size_t size, int flags)
 {
 	int rv;
-	size_t offset;
+	size_t offset = 0U;
 	k_thread_stack_t *stack;
 
 	if (size > CONFIG_DYNAMIC_THREAD_STACK_SIZE) {
