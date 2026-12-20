@@ -191,8 +191,18 @@ struct turn_allocation {
 	/** Seconds the server keeps the allocation for, counted from its last response. */
 	uint32_t lifetime_s;
 	/**
+	 * When the allocation runs out, on the caller's millisecond clock, while it is in
+	 * @ref TURN_ALLOCATION_ALLOCATED. That is turn_allocation::lifetime_s after the start of
+	 * the Allocate or Refresh transaction that last succeeded, 2^31 - 1 milliseconds after it
+	 * at most. The server keeps the allocation at least as long, unless a Refresh
+	 * request that asked for less got no response: the time then stays as it was,
+	 * while the server may have shortened or deleted the allocation.
+	 */
+	uint32_t expires_ms;
+	/**
 	 * Permissions of the allocation. The client counts one in force until its
 	 * turn_permission::expires_ms; the server keeps it at least as long.
+	 * None is in force once turn_allocation::expires_ms has passed.
 	 */
 	struct turn_permission permissions[CONFIG_TURN_MAX_PERMISSIONS];
 

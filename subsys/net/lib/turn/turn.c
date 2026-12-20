@@ -23,6 +23,7 @@
 #include <zephyr/net/turn.h>
 #include <zephyr/sys/base64.h>
 #include <zephyr/sys/byteorder.h>
+#include <zephyr/sys/clock.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/sys/util_utf8.h>
 
@@ -133,6 +134,10 @@ static bool permission_is_active(const struct turn_permission *p, uint32_t now_m
 static bool permitted(const struct turn_allocation *a, const struct net_sockaddr *peer,
 		      uint32_t now_ms)
 {
+	/* None is once the allocation has run out (RFC 8656 section 9). */
+	if ((int32_t)(a->expires_ms - now_ms) <= 0) {
+		return false;
+	}
 	for (size_t i = 0U; i < ARRAY_SIZE(a->permissions); i++) {
 		const struct turn_permission *p = &a->permissions[i];
 
@@ -698,6 +703,14 @@ static bool lifetime_get(const struct stun_msg *msg, uint32_t *lifetime_s)
 	return true;
 }
 
+/* Count the time the allocation runs out from the start of the transaction. The
+ * time is capped at the longest one a 32-bit clock that wraps can be compared with.
+ */
+static void expiry_set(struct turn_allocation *a)
+{
+	a->expires_ms = a->start_ms + MIN(a->lifetime_s, INT32_MAX / MSEC_PER_SEC) * MSEC_PER_SEC;
+}
+
 /* End an Allocate transaction with the allocation the server made
  * (RFC 8656 section 7.3).
  */
@@ -720,6 +733,7 @@ static void allocate_succeeded(struct turn_allocation *a, const struct stun_msg 
 	if (stun_get_xor_mapped_address(msg, net_sad(&a->mapped)) != 0) {
 		memset(&a->mapped, 0, sizeof(a->mapped));
 	}
+	expiry_set(a);
 	a->state = TURN_ALLOCATION_ALLOCATED;
 }
 
@@ -738,6 +752,7 @@ static void refresh_succeeded(struct turn_allocation *a, const struct stun_msg *
 		transaction_failed(a, TURN_ALLOCATION_FAIL_BAD_RESPONSE, 0U);
 		return;
 	}
+	expiry_set(a);
 	a->state = TURN_ALLOCATION_ALLOCATED;
 }
 
