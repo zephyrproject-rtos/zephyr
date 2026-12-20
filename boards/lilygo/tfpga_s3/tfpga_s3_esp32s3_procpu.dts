@@ -6,7 +6,7 @@
 /dts-v1/;
 
 #include <espressif/esp32s3/esp32s3.dtsi>
-#include "tfpga_s3-pinctrl.dtsi"
+#include "tfpga_s3_esp32s3-pinctrl.dtsi"
 #include <espressif/partitions_0x0_amp_16M.dtsi>
 
 / {
@@ -89,7 +89,7 @@
 				regulator-min-microvolt = <1200000>;
 				regulator-init-microvolt = <1200000>;
 				regulator-max-microvolt = <1200000>;
-				regulator-boot-on;
+				regulator-boot-off;
 				status = "okay";
 			};
 
@@ -102,7 +102,7 @@
 				regulator-min-microvolt = <3300000>;
 				regulator-init-microvolt = <3300000>;
 				regulator-max-microvolt = <3300000>;
-				regulator-boot-on;
+				regulator-boot-off;
 				status = "okay";
 			};
 
@@ -111,7 +111,7 @@
 				regulator-min-microvolt = <3300000>;
 				regulator-init-microvolt = <3300000>;
 				regulator-max-microvolt = <3300000>;
-				regulator-boot-on;
+				regulator-boot-off;
 				status = "okay";
 			};
 

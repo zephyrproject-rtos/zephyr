@@ -4,3 +4,4 @@ board:
   vendor: lilygo
   socs:
   - name: esp32s3
+  - name: litex_gw1ns4c_emcu
