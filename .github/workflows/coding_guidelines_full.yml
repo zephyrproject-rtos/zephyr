@@ -14,6 +14,7 @@ concurrency:
 
 jobs:
   coding_guideline_scan:
+    name: Scan ${{ matrix.name }}
     if: github.repository_owner == 'zephyrproject-rtos'
     runs-on:
       group: zephyr-runner-v2-linux-x64-4xlarge
@@ -23,7 +24,19 @@ jobs:
       options: '--entrypoint /bin/bash'
     permissions:
       contents: read
-      security-events: write
+    strategy:
+      fail-fast: false
+      # One build per job. Each entry reaches architecture code and type
+      # conversions that the others do not: a 32-bit board and a 64-bit SMP
+      # board to start with. "name" names the build in the merged report and
+      # must be unique. Every job takes an ECLAIR license of its own for as
+      # long as it runs.
+      matrix:
+        include:
+          - name: qemu_x86
+            board: qemu_x86
+          - name: qemu_cortex_a53
+            board: qemu_cortex_a53/qemu_cortex_a53/smp
     steps:
       - name: Print cloud service information
         run: |
@@ -79,66 +92,70 @@ jobs:
       - name: install-packages
         run: |
           pip install -r scripts/requirements-actions.txt --require-hashes
-          sudo apt-get update
-          sudo apt-get install -y jq
 
       - name: Scan code with Eclair
+        env:
+          NAME: ${{ matrix.name }}
+          BOARD: ${{ matrix.board }}
         run: |
-          #./scripts/twister -j 16 -p qemu_x86  -T samples/synchronization -i --build-only -v  \
-          #  -xZEPHYR_SCA_VARIANT=eclair \
-          #  -xUSE_CCACHE=0 \
-          #  -xECLAIR_REPORTS_SARIF=1 \
-          #  -xECLAIR_RULESET_ZEPHYR_GUIDELINES=ON \
-          #  -xECLAIR_RULESET_FIRST_ANALYSIS=OFF
-
-          # Build one application on one 32-bit and one 64-bit SMP board: each
-          # reaches architecture code and type conversions that the other one
-          # does not. The boards are built one after the other, they share the
-          # ECLAIR license of this job.
           # The log macros use variable length arrays by default, select the
           # variant with fixed-size arrays that CONFIG_MISRA_SANE selects too.
+          # The build directory is part of the path of generated files in the
+          # report, so it carries the name of the build.
           export ZEPHYR_BASE=${PWD}
-          reports=
-          for board in qemu_x86 qemu_cortex_a53/qemu_cortex_a53/smp; do
-            name=${board%%/*}
-            west -v build -p -b ${board} -d build/${name} tests/integration/kernel/ -- \
-              -DZEPHYR_SCA_VARIANT=eclair \
-              -DUSE_CCACHE=0 \
-              -DECLAIR_REPORTS_SARIF=1 \
-              -DECLAIR_RULESET_ZEPHYR_GUIDELINES=ON \
-              -DECLAIR_RULESET_FIRST_ANALYSIS=OFF \
-              -DCONFIG_LOG_USE_VLA=n
-            cp build/${name}/sca/eclair/DIAGNOSTIC.txt DIAGNOSTIC_${name}.txt
-            reports="${reports} ${name}=build/${name}/sca/eclair/reports.sarif"
-          done
+          west -v build -p -b ${BOARD} -d build/${NAME} tests/integration/kernel/ -- \
+            -DZEPHYR_SCA_VARIANT=eclair \
+            -DUSE_CCACHE=0 \
+            -DECLAIR_REPORTS_SARIF=1 \
+            -DECLAIR_RULESET_ZEPHYR_GUIDELINES=ON \
+            -DECLAIR_RULESET_FIRST_ANALYSIS=OFF \
+            -DCONFIG_LOG_USE_VLA=n
 
-          # Merge the reports into one that holds each finding once.
-          python3 scripts/ci/eclair_sarif.py -o results.sarif ${reports}
-          cp results.sarif results_${GITHUB_SHA}.sarif
-          jq --arg basepath "file://${GITHUB_WORKSPACE}/" '
-            .runs[].results[] |= (
-             # Remove partialFingerprints if it exists
-             del(.partialFingerprints)
-             |
-            .locations[]? |= (
-            .physicalLocation.artifactLocation.uri
-            |= if type == "string" then ($basepath + .) else . end
-            )
-            | .relatedLocations[]? |= (
-            .physicalLocation.artifactLocation.uri
-            |= if type == "string" then ($basepath + .) else . end
-            )
-            )
-            ' results.sarif > results_tmp.sarif
-          mv results_tmp.sarif results.sarif
-
-          ver=`git describe`
-          echo "PAYLOAD_VERSION=${ver}" >> $GITHUB_ENV
-          echo "PAYLOAD_DESC=${ver}" >> $GITHUB_ENV
       - name: Clean up
         if: always()
         run: |
           eclair_licman -c 57350
+
+      - name: Upload the report of this build
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eclair-${{ matrix.name }}
+          if-no-files-found: ignore
+          path: |
+            build/${{ matrix.name }}/sca/eclair/DIAGNOSTIC.txt
+            build/${{ matrix.name }}/sca/eclair/reports.sarif
+
+  merge_reports:
+    name: Merge reports
+    needs: coding_guideline_scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+
+      - name: Download the reports of all builds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: eclair-*
+          path: reports
+
+      - name: Merge the reports
+        run: |
+          # One report that holds each finding once, whichever builds have it.
+          reports=
+          for dir in reports/eclair-*; do
+            name=${dir#reports/eclair-}
+            cp ${dir}/DIAGNOSTIC.txt DIAGNOSTIC_${name}.txt
+            reports="${reports} ${name}=${dir}/reports.sarif"
+          done
+          python3 scripts/ci/eclair_sarif.py -o results_${GITHUB_SHA}.sarif ${reports}
 
       - name: Upload SARIF as artifact
         if: always()
