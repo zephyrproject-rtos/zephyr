@@ -513,7 +513,8 @@ static uint64_t *dup_table(uint64_t *src_table, unsigned int level)
 static int privatize_table(uint64_t *dst_table, uint64_t *src_table,
 			   uintptr_t virt, size_t size, unsigned int level)
 {
-	size_t step, level_size = 1ULL << LEVEL_TO_VA_SIZE_SHIFT(level);
+	size_t step = 0U;
+	size_t level_size = 1ULL << LEVEL_TO_VA_SIZE_SHIFT(level);
 	unsigned int i;
 	int ret;
 
@@ -633,7 +634,8 @@ static uint64_t private_attrs_mask(uint64_t private_desc)
 static int globalize_table(uint64_t *dst_table, uint64_t *src_table, uintptr_t virt, size_t size,
 			   unsigned int level, bool preserve_private)
 {
-	size_t step, level_size = 1ULL << LEVEL_TO_VA_SIZE_SHIFT(level);
+	size_t step = 0U;
+	size_t level_size = 1ULL << LEVEL_TO_VA_SIZE_SHIFT(level);
 	unsigned int i;
 	int ret;
 
@@ -1503,7 +1505,7 @@ int arch_mem_domain_init(struct k_mem_domain *domain)
 {
 	struct arm_mmu_ptables *domain_ptables = &domain->arch.ptables;
 	k_spinlock_key_t key;
-	uint16_t asid;
+	uint16_t asid = 0U;
 	uint16_t candidate;
 	bool found = false;
 
@@ -1604,7 +1606,8 @@ int arch_mem_domain_deinit(struct k_mem_domain *domain)
 static int remap_mapping(uint64_t *table, uintptr_t virt, size_t size,
 			 uint64_t attr_desc, unsigned int level)
 {
-	size_t step, level_size = 1ULL << LEVEL_TO_VA_SIZE_SHIFT(level);
+	size_t step = 0U;
+	size_t level_size = 1ULL << LEVEL_TO_VA_SIZE_SHIFT(level);
 	uint64_t *pte, *subtable;
 	int ret;
 
