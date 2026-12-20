@@ -1903,7 +1903,14 @@ static size_t zsock_recv_stream_immediate(struct net_context *ctx, uint8_t **buf
 
 static int zsock_fionread_ctx(struct net_context *ctx)
 {
-	size_t ret = zsock_recv_stream_immediate(ctx, NULL, NULL, 0, 0);
+	size_t ret;
+
+	/* recv_q shares its storage with accept_q */
+	if (net_context_get_state(ctx) == NET_CONTEXT_LISTENING) {
+		return -EINVAL;
+	}
+
+	ret = zsock_recv_stream_immediate(ctx, NULL, NULL, 0, 0);
 
 	return MIN(ret, INT_MAX);
 }
@@ -4051,8 +4058,14 @@ static int sock_ioctl_vmeth(void *obj, unsigned int request, va_list args)
 
 	case ZFD_IOCTL_FIONREAD: {
 		int *avail = va_arg(args, int *);
+		int inq_bytes = zsock_fionread_ctx(obj);
 
-		*avail = zsock_fionread_ctx(obj);
+		if (inq_bytes < 0) {
+			errno = -inq_bytes;
+			return -1;
+		}
+
+		*avail = inq_bytes;
 		return 0;
 	}
 
