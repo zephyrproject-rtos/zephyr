@@ -30,6 +30,9 @@
 
 #define SRAM_BANK_PAGE_NUM   (SRAM_BANK_SIZE / CONFIG_MM_DRV_PAGE_SIZE)
 
+/* Microseconds a bank power change may take before it is treated as failed */
+#define HPSRAM_PWR_TIMEOUT_US	1000
+
 static struct k_spinlock tlb_lock;
 extern struct k_spinlock sys_mm_drv_common_lock;
 
@@ -194,8 +197,8 @@ static int tlb_mmu_unmap_page(uintptr_t va)
 static int sys_mm_drv_hpsram_pwr(uint32_t bank_idx, bool enable, bool non_blocking)
 {
 #if defined(CONFIG_SOC_SERIES_INTEL_ADSP_ACE)
-	if (bank_idx > ace_hpsram_get_bank_count()) {
-		return -1;
+	if (bank_idx >= ace_hpsram_get_bank_count()) {
+		return -EINVAL;
 	}
 
 	HPSRAM_REGS(bank_idx)->HSxPGCTL = !enable;
@@ -204,10 +207,10 @@ static int sys_mm_drv_hpsram_pwr(uint32_t bank_idx, bool enable, bool non_blocki
 		HPSRAM_REGS(bank_idx)->HSxRMCTL = IS_ENABLED(CONFIG_SRAM_RETENTION_MODE);
 	}
 
-	if (!non_blocking) {
-		while (HPSRAM_REGS(bank_idx)->HSxPGISTS == enable) {
-			k_busy_wait(1);
-		}
+	if (!non_blocking &&
+	    !WAIT_FOR(HPSRAM_REGS(bank_idx)->HSxPGISTS != enable, HPSRAM_PWR_TIMEOUT_US,
+		      k_busy_wait(1))) {
+		return -ETIMEDOUT;
 	}
 #endif
 	return 0;
@@ -296,24 +299,24 @@ int sys_mm_drv_map_page(void *virt, uintptr_t phys, uint32_t flags)
 
 	/* Do not replace an existing mapping, its physical page would leak */
 	if (tlb_entries[entry_idx] & TLB_ENABLE_BIT) {
-		k_spin_unlock(&tlb_lock, key);
-		if (UINT_TO_POINTER(phys) == NULL) {
-			sys_mem_blocks_free_contiguous(&L2_PHYS_SRAM_REGION,
-						       UINT_TO_POINTER(pa), 1);
-		}
 		ret = -EFAULT;
-		goto out;
+		goto free_unlock;
+	}
+
+	bank_idx = get_hpsram_bank_idx(pa);
+	if (sys_mm_drv_bank_page_mapped(&hpsram_bank[bank_idx]) == 1) {
+		ret = sys_mm_drv_hpsram_pwr(bank_idx, true, false);
+		if (ret != 0) {
+			/* Do not map a page of a bank that may not be powered */
+			(void)sys_mm_drv_bank_page_unmapped(&hpsram_bank[bank_idx]);
+			goto free_unlock;
+		}
 	}
 
 #ifdef CONFIG_SOC_INTEL_COMM_WIDGET
 	used_pages++;
 	sys_mm_drv_report_page_usage();
 #endif
-
-	bank_idx = get_hpsram_bank_idx(pa);
-	if (sys_mm_drv_bank_page_mapped(&hpsram_bank[bank_idx]) == 1) {
-		sys_mm_drv_hpsram_pwr(bank_idx, true, false);
-	}
 
 	/*
 	 * The address part of the TLB entry takes the lowest
@@ -353,6 +356,13 @@ int sys_mm_drv_map_page(void *virt, uintptr_t phys, uint32_t flags)
 	sys_cache_data_invd_range(virt, CONFIG_MM_DRV_PAGE_SIZE);
 
 	k_spin_unlock(&tlb_lock, key);
+	goto out;
+
+free_unlock:
+	k_spin_unlock(&tlb_lock, key);
+	if (UINT_TO_POINTER(phys) == NULL) {
+		sys_mem_blocks_free_contiguous(&L2_PHYS_SRAM_REGION, UINT_TO_POINTER(pa), 1);
+	}
 
 out:
 	return ret;
@@ -479,8 +489,12 @@ static int sys_mm_drv_unmap_page_wflush(void *virt, bool flush_data)
 		sys_mm_drv_report_page_usage();
 #endif
 
+		/*
+		 * The page is unmapped even if its bank fails to power off,
+		 * report the failure anyway.
+		 */
 		if (sys_mm_drv_bank_page_unmapped(&hpsram_bank[bank_idx]) == SRAM_BANK_PAGE_NUM) {
-			sys_mm_drv_hpsram_pwr(bank_idx, false, false);
+			ret = sys_mm_drv_hpsram_pwr(bank_idx, false, false);
 		}
 	}
 
