@@ -582,6 +582,17 @@ useful diagnostic messages to the user."
 
 
 #
+# Series 22.
+#
+
+-doc_begin="CONTAINER_OF computes the address of the structure that a FILE object
+is a member of from the address of the FILE object. The conversion of the
+pointer is reported, but the FILE object is not accessed through it."
+-config=MC3A2.R22.5,reports+={safe, "any_area(any_loc(any_exp(macro(^CONTAINER_OF$))))"
+}
+-doc_end
+
+#
 # General
 #
 
