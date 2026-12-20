@@ -24,6 +24,7 @@ tests:
     platform_allow:
       - qemu_x86
       - qemu_cortex_a9
+      - qemu_hexagon/qemu_hexagon_virt
     build_only: true
     extra_configs:
       - CONFIG_GDBSTUB_LLDB=y
