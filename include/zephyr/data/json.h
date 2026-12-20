@@ -165,7 +165,8 @@ typedef int (*json_append_bytes_t)(const char *bytes, size_t len,
  * @param field_name_ Field name in the struct
  * @param type_ Token type for JSON value corresponding to a primitive
  * type. Must be one of: JSON_TOK_STRING for strings, JSON_TOK_NUMBER
- * for numbers, JSON_TOK_TRUE (or JSON_TOK_FALSE) for booleans.
+ * for numbers, JSON_TOK_TRUE (or JSON_TOK_FALSE) for booleans, or
+ * JSON_TOK_NULL for a null value. A null value is stored as all zeros.
  *
  * Here's an example of use:
  *

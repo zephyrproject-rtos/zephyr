@@ -1110,6 +1110,74 @@ ZTEST(lib_json_test, test_json_encoding_null)
 	zassert_str_equal(buffer, encoded, "Encoded contents not consistent");
 }
 
+ZTEST(lib_json_test, test_json_parsing_null)
+{
+	char encoded[] = "{\"some_null\":null,"
+			 "\"elements\":[{\"name\":\"Alex Honnold\",\"name_buf\":\"Alex\",\"height\":null},"
+			 "{\"name\":\"Pamela Ojeda\",\"name_buf\":\"Pamela\",\"height\":null}],"
+			 "\"another_null\":null,"
+			 "\"some_array\":[null,null],"
+			 "\"some_non_null_int\":42"
+			 "}";
+	struct test_null decoded = {
+		.some_null = 7,
+		.elements = {
+			[0] = { .height = 180 },
+			[1] = { .height = 151 },
+		},
+		.another_null = 3.5f,
+		.some_array = { true, true },
+		.some_array_len = 99,
+		.some_non_null_int = -1,
+	};
+	int64_t ret;
+
+	ret = json_obj_parse(encoded, strlen(encoded), obj_null_descr,
+			     ARRAY_SIZE(obj_null_descr), &decoded);
+
+	zassert_equal(ret, (1 << ARRAY_SIZE(obj_null_descr)) - 1,
+		      "Not all null fields decoded, got %lld", (long long)ret);
+	zassert_equal(decoded.some_null, 0, "null integer not cleared");
+	zassert_true(decoded.another_null == 0.0f, "null float not cleared");
+	zassert_equal(decoded.num_elements, 2, "object array length");
+	zassert_str_equal(decoded.elements[0].name, "Alex Honnold", NULL);
+	zassert_str_equal(decoded.elements[0].name_buf, "Alex", NULL);
+	zassert_equal(decoded.elements[0].height, 0, "null height not cleared");
+	zassert_str_equal(decoded.elements[1].name, "Pamela Ojeda", NULL);
+	zassert_str_equal(decoded.elements[1].name_buf, "Pamela", NULL);
+	zassert_equal(decoded.elements[1].height, 0, "null height not cleared");
+	zassert_equal(decoded.some_array_len, 2, "null array length");
+	zassert_false(decoded.some_array[0], "null bool not cleared");
+	zassert_false(decoded.some_array[1], "null bool not cleared");
+	zassert_equal(decoded.some_non_null_int, 42, "integer next to null");
+
+	/* An unknown key whose value is null is skipped, like any other unknown value. */
+	{
+		static const struct json_obj_descr only_int[] = {
+			JSON_OBJ_DESCR_PRIM(struct test_null, some_non_null_int,
+					    JSON_TOK_NUMBER),
+		};
+		char extra[] = "{\"extra\":null,\"some_non_null_int\":7}";
+		struct test_null only = {
+			.some_non_null_int = -1,
+		};
+
+		ret = json_obj_parse(extra, strlen(extra), only_int, ARRAY_SIZE(only_int), &only);
+		zassert_equal(ret, 1, "unknown null should be skipped, got %lld", (long long)ret);
+		zassert_equal(only.some_non_null_int, 7, "integer after unknown null");
+	}
+
+	/* null still does not satisfy a field of another type */
+	{
+		char bad[] = "{\"some_non_null_int\":null}";
+		struct test_null bad_val = { 0 };
+
+		ret = json_obj_parse(bad, strlen(bad), obj_null_descr,
+				     ARRAY_SIZE(obj_null_descr), &bad_val);
+		zassert_equal(ret, -EINVAL, "null number must fail, got %lld", (long long)ret);
+	}
+}
+
 ZTEST(lib_json_test, test_json_encoding_array_array)
 {
 	struct obj_array_array obj_array_array_ts = {
@@ -2453,6 +2521,34 @@ ZTEST(lib_json_test, test_json_mixed_arr_encode_null)
 	zassert_str_equal(buffer, encoded, "Encoded contents not consistent");
 }
 
+ZTEST(lib_json_test, test_json_mixed_arr_parse_null)
+{
+	char encoded[] = "[\"msg\",null,{\"nested_int\":42,\"nested_bool\":true,"
+			"\"nested_string\":\"abc\","
+			"\"nested_string_buf\":\"buf\",\"nested_int8\":1,\"nested_uint8\":2,"
+			"\"nested_int64\":3,\"nested_uint64\":4},[10,20,30],\"ok\"]";
+	struct test_mixed_arr pkt = {
+		.dev_id = 99,
+	};
+	int ret;
+
+	ret = json_mixed_arr_parse(encoded, strlen(encoded), test_mixed_arr_null_descr,
+				   ARRAY_SIZE(test_mixed_arr_null_descr), &pkt);
+
+	zassert_equal(ret, 5, "mixed array with null returned %d", ret);
+	zassert_str_equal(pkt.msg_type, "msg", NULL);
+	zassert_equal(pkt.dev_id, 0, "null element not cleared");
+	zassert_equal(pkt.nested.nested_int, 42, NULL);
+	zassert_true(pkt.nested.nested_bool, NULL);
+	zassert_str_equal(pkt.nested.nested_string, "abc", NULL);
+	zassert_str_equal(pkt.nested.nested_string_buf, "buf", NULL);
+	zassert_equal(pkt.arr_len, 3, NULL);
+	zassert_equal(pkt.arr[0], 10, NULL);
+	zassert_equal(pkt.arr[1], 20, NULL);
+	zassert_equal(pkt.arr[2], 30, NULL);
+	zassert_str_equal(pkt.status_buf, "ok", NULL);
+}
+
 ZTEST(lib_json_test, test_json_mixed_arr_empty)
 {
 	struct test_mixed_arr arr = {0};
@@ -3206,6 +3302,24 @@ ZTEST(lib_json_test, test_json_obj_walk_single)
 	zassert_equal(json_obj_next_key_value(&obj, &kv), 0);
 	zassert_true(jkv_key_eq(&kv, "a"), "key mismatch");
 	zassert_equal(kv.value.type, JSON_TOK_NUMBER, "value type mismatch");
+	zassert_true(jtok_span_eq(&kv.value, "1"), "value span mismatch");
+	zassert_equal(json_obj_next_key_value(&obj, &kv), 0);
+	zassert_is_null(kv.key, "expected end of object");
+}
+
+ZTEST(lib_json_test, test_json_obj_walk_null)
+{
+	char payload[] = "{\"a\":null,\"b\":1}";
+	struct json_obj obj;
+	struct json_obj_key_value kv;
+
+	zassert_equal(json_obj_separate_parse_init(&obj, payload, strlen(payload)), 0);
+	zassert_equal(json_obj_next_key_value(&obj, &kv), 0);
+	zassert_true(jkv_key_eq(&kv, "a"), "key mismatch");
+	zassert_equal(kv.value.type, JSON_TOK_NULL, "value type mismatch");
+	zassert_true(jtok_span_eq(&kv.value, "null"), "value span mismatch");
+	zassert_equal(json_obj_next_key_value(&obj, &kv), 0);
+	zassert_true(jkv_key_eq(&kv, "b"), "member after null");
 	zassert_true(jtok_span_eq(&kv.value, "1"), "value span mismatch");
 	zassert_equal(json_obj_next_key_value(&obj, &kv), 0);
 	zassert_is_null(kv.key, "expected end of object");
