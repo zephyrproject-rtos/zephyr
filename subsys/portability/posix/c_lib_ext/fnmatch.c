@@ -97,7 +97,9 @@ static int rangematch_cc(const char **pattern, int ch)
 	}
 
 	/* encode the remaining characters into a 64-bit integer */
-	for (p += 2, key = 0; *p != EOS; ++p) {
+	p += 2;
+	key = 0;
+	for (; *p != EOS; ++p) {
 		if (*(p - 1) == ']') {
 			break;
 		}
