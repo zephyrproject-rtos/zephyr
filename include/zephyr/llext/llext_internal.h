@@ -65,6 +65,18 @@ static inline void *llext_lookup_vma(const struct llext *ext, uintptr_t vma)
 	return (void *)(vma + llext_et_dyn_bias(ext));
 }
 
+/*
+ * Without ET_DYN image support, ET_DYN files (Xtensa shared libraries) are
+ * loaded section by section like ET_REL ones.
+ */
+static inline bool llext_is_sectioned_et_dyn(const struct llext_loader *ldr)
+{
+	return !IS_ENABLED(CONFIG_ARCH_HAS_LLEXT_ET_DYN) && ldr->hdr.e_type == ET_DYN;
+}
+
+/* Loaded address of a VMA in a sectioned ET_DYN file, NULL if not loaded */
+uint8_t *llext_sect_vma_to_addr(struct llext_loader *ldr, struct llext *ext, uintptr_t vma);
+
 
 static inline const char *llext_string(const struct llext_loader *ldr, const struct llext *ext,
 	enum llext_mem mem_idx, unsigned int idx)
@@ -83,6 +95,10 @@ static inline uintptr_t llext_get_reloc_instruction_location(struct llext_loader
 {
 	if (llext_has_et_dyn_image(ext)) {
 		return (uintptr_t)llext_lookup_vma(ext, rela->r_offset);
+	}
+
+	if (llext_is_sectioned_et_dyn(ldr)) {
+		return (uintptr_t)llext_sect_vma_to_addr(ldr, ext, rela->r_offset);
 	}
 
 	return (uintptr_t) llext_loaded_sect_ptr(ldr, ext, shndx) + rela->r_offset;
