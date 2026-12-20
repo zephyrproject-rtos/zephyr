@@ -12,6 +12,7 @@ extern "C" {
 #endif
 
 #include <zephyr/llext/llext.h>
+#include <zephyr/llext/loader.h>
 
 /**
  * @file
@@ -25,9 +26,16 @@ struct llext_elf_sect_map {
 	enum llext_mem mem_idx;
 	size_t offset;
 	bool detached;
+	bool pre_located;
 };
 
 const void *llext_loaded_sect_ptr(struct llext_loader *ldr, struct llext *ext, unsigned int sh_ndx);
+
+/*
+ * Address that relocations against section sh_ndx resolve to. This is the
+ * link address of a pre-located section and the load address otherwise.
+ */
+const void *llext_sect_addr(struct llext_loader *ldr, struct llext *ext, unsigned int sh_ndx);
 
 /*
  * ET_DYN files are loaded as one contiguous image. In this configuration
@@ -78,6 +86,22 @@ static inline uintptr_t llext_get_reloc_instruction_location(struct llext_loader
 	}
 
 	return (uintptr_t) llext_loaded_sect_ptr(ldr, ext, shndx) + rela->r_offset;
+}
+
+/*
+ * Run-time address of the relocated location, used as P by PC-relative
+ * relocations. In a pre-located section this is its link address.
+ */
+static inline uintptr_t llext_get_reloc_link_location(struct llext_loader *ldr,
+						      struct llext *ext,
+						      int shndx,
+						      const elf_rela_t *rela)
+{
+	if (ldr->hdr.e_type == ET_REL) {
+		return (uintptr_t)llext_sect_addr(ldr, ext, shndx) + rela->r_offset;
+	}
+
+	return llext_get_reloc_instruction_location(ldr, ext, shndx, rela);
 }
 
 static inline const char *llext_section_name(const struct llext_loader *ldr,

@@ -113,6 +113,15 @@ const void *llext_loaded_sect_ptr(struct llext_loader *ldr, struct llext *ext, u
 	return (const uint8_t *)ext->mem[mem_idx] + ldr->sect_map[sh_ndx].offset;
 }
 
+const void *llext_sect_addr(struct llext_loader *ldr, struct llext *ext, unsigned int sh_ndx)
+{
+	if (ldr->sect_map[sh_ndx].pre_located) {
+		return (const void *)(uintptr_t)ext->sect_hdrs[sh_ndx].sh_addr;
+	}
+
+	return llext_loaded_sect_ptr(ldr, ext, sh_ndx);
+}
+
 /*
  * Load basic ELF file data
  */
@@ -230,6 +239,7 @@ static int llext_load_elf_data(struct llext_loader *ldr, struct llext *ext)
 		ldr->sect_map[i].mem_idx = LLEXT_MEM_COUNT;
 		ldr->sect_map[i].offset = 0;
 		ldr->sect_map[i].detached = false;
+		ldr->sect_map[i].pre_located = false;
 	}
 
 	ext->sect_hdrs = (elf_shdr_t *)llext_peek(ldr, ldr->hdr.e_shoff);
@@ -513,6 +523,10 @@ static int llext_map_sections(struct llext_loader *ldr, struct llext *ext,
 			ldr->sect_map[i].detached = true;
 			continue;
 		}
+
+		/* A pre-located file may still leave some sections unplaced */
+		ldr->sect_map[i].pre_located = ldr_parm->pre_located && !LLEXT_ET_DYN_IMAGE &&
+					       shdr->sh_addr != 0U;
 
 		if (region->sh_type == SHT_NULL) {
 			/* First section of this type, copy all info to the

@@ -42,6 +42,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 	int ret = 0;
 	uint32_t value;
 	const uintptr_t loc = llext_get_reloc_instruction_location(ldr, ext, shdr->sh_info, rel);
+	const uintptr_t pc = llext_get_reloc_link_location(ldr, ext, shdr->sh_info, rel);
 	uint32_t insn = UNALIGNED_GET((uint32_t *)loc);
 	elf_sym_t sym;
 	uintptr_t sym_base_addr;
@@ -85,7 +86,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 		 * A = addend
 		 * P = relative offset to PCL
 		 */
-		value = (sym_base_addr - (loc & ~0x3)) >> 1;
+		value = (sym_base_addr - (pc & ~0x3)) >> 1;
 
 		insn = ME(insn);
 
@@ -101,7 +102,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 		break;
 	case R_ARC_S25W_PCREL:
 		/* ((S + A) - P) >> 2 */
-		value = (sym_base_addr - (loc & ~0x3)) >> 2;
+		value = (sym_base_addr - (pc & ~0x3)) >> 2;
 
 		insn = ME(insn);
 
