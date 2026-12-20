@@ -37,6 +37,9 @@
 
 -doc_begin="The following function-like macros are used in constant expressions (static initializers, array sizes, static assertions) or in conditions that select an algorithm at compile time, where a function call is not possible or not guaranteed to be folded."
 -config=MC3A2.D4.9,macros+={deliberate,"name(BIT)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(BIT64)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(BIT64_MASK)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(BIT_MASK)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(CLAMP)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(DIV_ROUND_UP)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(FIELD_GET)"}
@@ -47,14 +50,24 @@
 -config=MC3A2.D4.9,macros+={deliberate,"name(K_PRIO_PREEMPT)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(K_TICKS)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(K_TIMEOUT_ABS_TICKS)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(MAX)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(MB)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(MIN)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(POINTER_TO_UINT)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(ROUND_DOWN)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(ROUND_UP)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(SYS_BITMAP_SIZE)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(UINT_TO_POINTER)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(Z_CBPRINTF_PACKAGE_FIRST_RO_STR_CNT_GET)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(Z_DIV64_BIAS)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(Z_DIV64_ILOG2)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(Z_DIV64_LOG2)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(Z_KERNEL_STACK_SIZE_ADJUST)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(Z_SLEEP_IS_SIMPLE)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(Z_SLEEP_MAX_TICKS)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(Z_SLEEP_NO_OVERFLOW)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(Z_THREAD_STACK_SIZE_ADJUST)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(Z_TICK_ABS)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(sys_div64_u32_const)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(sys_mod64_u32_const)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(sys_sdiv64_u32_const)"}
@@ -67,68 +80,31 @@
 -config=MC3A2.D4.9,macros+={deliberate,"name(K_MEM_VIRT_ADDR)"}
 -doc_end
 
+-doc_begin="The following function-like macros are defined in a devicetree binding header, which devicetree sources include as well: the devicetree compiler knows macros only."
+-config=MC3A2.D4.9,macros+={deliberate,"name(PCIE_BDF)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(PCIE_BDF_TO_BUS)"}
+-doc_end
+
 -doc_begin="Vendor HAL headers declare functions with the following names: a function-like macro can coexist with such a declaration, a function definition cannot."
 -config=MC3A2.D4.9,macros+={deliberate,"name(irq_disable)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(irq_is_enabled)"}
 -doc_end
 
 -doc_begin="The expansion of the following function-like macros, or whether they are defined at all, depends on the configuration, the architecture or the toolchain."
+-config=MC3A2.D4.9,macros+={deliberate,"name(DEVICE_MMIO_GET)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(DEVICE_MMIO_MAP)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(IN)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(LOG_CORE_INIT)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(OUT)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(POPCOUNT)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(irq_lock)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(irq_unlock)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(k_fifo_get)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(k_fifo_put)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(k_lifo_get)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(k_lifo_put)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(snprintk)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(z_current_thread_set)"}
--doc_end
-
--doc_begin="For the following function-like macros it should be decided whether substitution with equivalent static inline functions is wanted and feasible."
--config=MC3A2.D4.9,macros+={questionable,"name(ATOMIC_ELEM)"}
--config=MC3A2.D4.9,macros+={questionable,"name(ATOMIC_MASK)"}
--config=MC3A2.D4.9,macros+={questionable,"name(BIT32)"}
--config=MC3A2.D4.9,macros+={questionable,"name(BIT64)"}
--config=MC3A2.D4.9,macros+={questionable,"name(BIT64_MASK)"}
--config=MC3A2.D4.9,macros+={questionable,"name(BIT_MASK)"}
--config=MC3A2.D4.9,macros+={questionable,"name(DEVICE_MMIO_GET)"}
--config=MC3A2.D4.9,macros+={questionable,"name(DEVICE_MMIO_MAP)"}
--config=MC3A2.D4.9,macros+={questionable,"name(DEVICE_MMIO_RAM_PTR)"}
--config=MC3A2.D4.9,macros+={questionable,"name(IN)"}
--config=MC3A2.D4.9,macros+={questionable,"name(LOG_CORE_INIT)"}
--config=MC3A2.D4.9,macros+={questionable,"name(MAX)"}
--config=MC3A2.D4.9,macros+={questionable,"name(MB)"}
--config=MC3A2.D4.9,macros+={questionable,"name(MIN)"}
--config=MC3A2.D4.9,macros+={questionable,"name(OUT)"}
--config=MC3A2.D4.9,macros+={questionable,"name(PCIE_BDF)"}
--config=MC3A2.D4.9,macros+={questionable,"name(PCIE_BDF_TO_BUS)"}
--config=MC3A2.D4.9,macros+={questionable,"name(PCIE_CONF_BAR_64)"}
--config=MC3A2.D4.9,macros+={questionable,"name(PCIE_CONF_BAR_ADDR)"}
--config=MC3A2.D4.9,macros+={questionable,"name(PCIE_CONF_BAR_INVAL_FLAGS)"}
--config=MC3A2.D4.9,macros+={questionable,"name(PCIE_CONF_BAR_IO)"}
--config=MC3A2.D4.9,macros+={questionable,"name(PCIE_CONF_BAR_MEM)"}
--config=MC3A2.D4.9,macros+={questionable,"name(PCIE_CONF_CAPPTR_FIRST)"}
--config=MC3A2.D4.9,macros+={questionable,"name(PCIE_CONF_CAP_ID)"}
--config=MC3A2.D4.9,macros+={questionable,"name(PCIE_CONF_CAP_NEXT)"}
--config=MC3A2.D4.9,macros+={questionable,"name(PCIE_CONF_EXT_CAP_ID)"}
--config=MC3A2.D4.9,macros+={questionable,"name(PCIE_CONF_EXT_CAP_NEXT)"}
--config=MC3A2.D4.9,macros+={questionable,"name(PCIE_CONF_INTR_IRQ)"}
--config=MC3A2.D4.9,macros+={questionable,"name(POINTER_TO_UINT)"}
--config=MC3A2.D4.9,macros+={questionable,"name(ROUND_DOWN)"}
--config=MC3A2.D4.9,macros+={questionable,"name(ROUND_UP)"}
--config=MC3A2.D4.9,macros+={questionable,"name(UINT_TO_POINTER)"}
--config=MC3A2.D4.9,macros+={questionable,"name(Z_BOOT_VIRT_TO_PHYS)"}
--config=MC3A2.D4.9,macros+={questionable,"name(Z_IRQ_TO_INTERRUPT_VECTOR)"}
--config=MC3A2.D4.9,macros+={questionable,"name(Z_KERNEL_STACK_SIZE_ADJUST)"}
--config=MC3A2.D4.9,macros+={questionable,"name(Z_LOG_MSG_ALIGNED_WLEN)"}
--config=MC3A2.D4.9,macros+={questionable,"name(Z_MEM_PHYS_ADDR)"}
--config=MC3A2.D4.9,macros+={questionable,"name(Z_MEM_VIRT_ADDR)"}
--config=MC3A2.D4.9,macros+={questionable,"name(Z_STACK_PTR_ALIGN)"}
--config=MC3A2.D4.9,macros+={questionable,"name(Z_THREAD_STACK_SIZE_ADJUST)"}
--config=MC3A2.D4.9,macros+={questionable,"name(Z_TICK_ABS)"}
--config=MC3A2.D4.9,macros+={questionable,"name(ceiling_fraction)"}
--config=MC3A2.D4.9,macros+={questionable,"name(irq_enable)"}
--config=MC3A2.D4.9,macros+={questionable,"name(irq_lock)"}
--config=MC3A2.D4.9,macros+={questionable,"name(irq_unlock)"}
--config=MC3A2.D4.9,macros+={questionable,"name(k_panic)"}
 -doc_end
 
 -doc="Use of CODE_UNREACHABLE is defensive programming."
