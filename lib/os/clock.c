@@ -129,7 +129,7 @@ void z_impl_sys_clock_getrtoffset(struct timespec *tp)
 }
 
 #ifdef CONFIG_USERSPACE
-void z_vrfy_sys_clock_getrtoffset(struct timespec *tp)
+static inline void z_vrfy_sys_clock_getrtoffset(struct timespec *tp)
 {
 	K_OOPS(K_SYSCALL_MEMORY_WRITE(tp, sizeof(*tp)));
 	z_impl_sys_clock_getrtoffset(tp);
@@ -161,7 +161,7 @@ int z_impl_sys_clock_settime(int clock_id, const struct timespec *tp)
 }
 
 #ifdef CONFIG_USERSPACE
-int z_vrfy_sys_clock_settime(int clock_id, const struct timespec *ts)
+static inline int z_vrfy_sys_clock_settime(int clock_id, const struct timespec *ts)
 {
 	struct timespec ts_copy;
 
@@ -228,8 +228,8 @@ int z_impl_sys_clock_nanosleep(int clock_id, int flags, const struct timespec *r
 }
 
 #ifdef CONFIG_USERSPACE
-int z_vrfy_sys_clock_nanosleep(int clock_id, int flags, const struct timespec *rqtp,
-			       struct timespec *rmtp)
+static inline int z_vrfy_sys_clock_nanosleep(int clock_id, int flags, const struct timespec *rqtp,
+					     struct timespec *rmtp)
 {
 	struct timespec rqtp_copy;
 
