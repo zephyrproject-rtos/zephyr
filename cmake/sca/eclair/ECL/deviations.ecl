@@ -197,6 +197,20 @@ dimension is higher than omitting the dimension."
 -config=MC3A2.R9.5,reports+={deliberate, "any()"}
 -doc_end
 
+-doc_begin="cbvprintf_package() records each string argument in str_ptr_pos,
+str_ptr_arg and str_ptr_prec at index s_idx and then increments s_idx. The loops
+that read these arrays stop below s_idx, so every element they read was written
+first. Initializing the arrays would add a store of all of them to every call."
+-config=MC3A2.R9.1,reports+={safe, "any_area(^use of possibly uninitialized subscripted array.*$&&any_loc(file(^(.*/)?lib/os/cbprintf_packaged\\.c$)))"}
+-doc_end
+
+-doc_begin="In z_cbvprintf_impl() the pointers bps and bpe delimit the part of
+the conversion buffer that a conversion wrote, and in zvfs_poll_internal() pev
+follows the last event that was prepared, so only elements that were written are
+read. Initializing these arrays would add a store of all of them to every call."
+-config=MC3A2.R9.1,reports+={safe, "any_area(^address of uninitialized local variable .* is stored.*$&&any_loc(file(^(.*/)?lib/os/(cbprintf_complete|zvfs/zvfs_poll)\\.c$)))"}
+-doc_end
+
 #
 # Series 10.
 #
