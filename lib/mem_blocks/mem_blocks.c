@@ -15,7 +15,7 @@
 
 static void *alloc_blocks(sys_mem_blocks_t *mem_block, size_t num_blocks)
 {
-	size_t offset;
+	size_t offset = 0U;
 	int r;
 	uint8_t *blk;
 
