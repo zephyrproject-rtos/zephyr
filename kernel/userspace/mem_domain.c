@@ -437,10 +437,17 @@ void z_mem_domain_init_thread(struct k_thread *thread, struct k_thread *parent)
 	 * de-initialized before the new thread is added to it.
 	 */
 	ret = add_thread_locked(parent->mem_domain_info.mem_domain, thread);
-	__ASSERT_NO_MSG(ret == 0);
-	ARG_UNUSED(ret);
 
 	k_spin_unlock(&z_mem_domain_lock, key);
+
+	if (ret != 0) {
+		/* The architecture could not apply the domain to the thread,
+		 * for example because it ran out of page tables. The thread
+		 * must not run without its memory protection.
+		 */
+		LOG_ERR("cannot add thread %p to its memory domain (%d)", thread, ret);
+		k_panic();
+	}
 }
 
 /* Called when thread aborts during teardown tasks. The scheduler's spinlock is held */
@@ -451,10 +458,16 @@ void z_mem_domain_exit_thread(struct k_thread *thread)
 	k_spinlock_key_t key = k_spin_lock(&z_mem_domain_lock);
 
 	ret = remove_thread_locked(thread);
-	__ASSERT_NO_MSG(ret == 0);
-	ARG_UNUSED(ret);
 
 	k_spin_unlock(&z_mem_domain_lock, key);
+
+	if (ret != 0) {
+		/* The mappings of the thread may still be active in the
+		 * domain, which other threads keep using.
+		 */
+		LOG_ERR("cannot remove thread %p from its memory domain (%d)", thread, ret);
+		k_panic();
+	}
 }
 
 int k_mem_domain_add_thread(struct k_mem_domain *domain, k_tid_t thread)
