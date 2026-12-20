@@ -31,6 +31,7 @@ struct gpio_ra_config {
 	const struct gpio_ra_irq_info *irq_info;
 #endif /* CONFIG_RENESAS_RA_EXTERNAL_INTERRUPT */
 	const size_t irq_info_size;
+	const size_t vbatt_pins_len;
 	gpio_pin_t vbatt_pins[];
 };
 
@@ -88,7 +89,7 @@ static int gpio_ra_pin_configure(const struct device *dev, gpio_pin_t pin, gpio_
 	if (config->vbatt_pins[0] != 0xFF) {
 		uint32_t clear = 0;
 
-		for (int i = 0; config->vbatt_pins[i] != '\0'; i++) {
+		for (size_t i = 0; i < config->vbatt_pins_len; i++) {
 			if (config->vbatt_pins[i] == pin) {
 				WRITE_BIT(clear, i, 1);
 			}
@@ -333,19 +334,23 @@ static DEVICE_API(gpio, gpio_ra_drv_api_funcs) = {
 	(DT_FOREACH_PROP_ELEM(node, port_irq_names, GPIO_RA_IRQ_INFO)), ())
 #endif /* CONFIG_RENESAS_RA_EXTERNAL_INTERRUPT */
 
+#define GPIO_RA_IRQ_ENABLED(code) IF_ENABLED(CONFIG_RENESAS_RA_EXTERNAL_INTERRUPT, code)
+
+#define GPIO_RA_IRQ_INFO_FIELD(suffix)                                                             \
+	IF_ENABLED(CONFIG_RENESAS_RA_EXTERNAL_INTERRUPT, (.irq_info = gpio_ra_irq_info_##suffix,))
+
 #define GPIO_DEVICE_INIT(node, port_number, suffix, addr)                                          \
-	IF_ENABLED(CONFIG_RENESAS_RA_EXTERNAL_INTERRUPT, (DECL_PINS_PARAMETER(node);))             \
-	IF_ENABLED(CONFIG_RENESAS_RA_EXTERNAL_INTERRUPT,                                           \
-	(struct gpio_ra_irq_info gpio_ra_irq_info_##suffix[] = {IRQ_INFO_PARAMETER(node)};))	   \
+	GPIO_RA_IRQ_ENABLED((DECL_PINS_PARAMETER(node);))                                          \
+	GPIO_RA_IRQ_ENABLED((struct gpio_ra_irq_info gpio_ra_irq_info_##suffix[] = {               \
+				     IRQ_INFO_PARAMETER(node)};))                                  \
 	static const struct gpio_ra_config gpio_ra_config_##suffix = {                             \
 		.common = GPIO_COMMON_CONFIG_FROM_DT_NODE(node),                                   \
 		.port_num = port_number,                                                           \
 		.port = (R_PORT0_Type *)addr,                                                      \
+		.vbatt_pins_len = DT_PROP_LEN_OR(DT_NODELABEL(ioport##suffix), vbatts_pins, 1),    \
 		.vbatt_pins = DT_PROP_OR(DT_NODELABEL(ioport##suffix), vbatts_pins, {0xFF}),       \
-		IF_ENABLED(CONFIG_RENESAS_RA_EXTERNAL_INTERRUPT,				   \
-		(.irq_info = gpio_ra_irq_info_##suffix,))                                          \
 		.irq_info_size = DT_PROP_LEN_OR(DT_NODELABEL(ioport##suffix), port_irq_names, 0),  \
-	};                                                                                         \
+		GPIO_RA_IRQ_INFO_FIELD(suffix)};                                                   \
 	static struct gpio_ra_data gpio_ra_data_##suffix;                                          \
 	DEVICE_DT_DEFINE(node, NULL, NULL, &gpio_ra_data_##suffix, &gpio_ra_config_##suffix,       \
 			 PRE_KERNEL_1, CONFIG_GPIO_INIT_PRIORITY, &gpio_ra_drv_api_funcs)
