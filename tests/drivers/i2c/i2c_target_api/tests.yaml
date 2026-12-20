@@ -33,6 +33,7 @@ tests:
       - nucleo_l073rz
       - nucleo_l152re
       - nucleo_l476rg
+      - nucleo_l552ze_q
       - nucleo_n657x0_q/stm32n657xx/sb
       - nucleo_u083rc
       - nucleo_u385rg_q
@@ -129,6 +130,7 @@ tests:
       - nucleo_h753zi
       - nucleo_l073rz
       - nucleo_l476rg
+      - nucleo_l552ze_q
       - nucleo_n657x0_q/stm32n657xx/sb
       - nucleo_u083rc
       - nucleo_u385rg_q
