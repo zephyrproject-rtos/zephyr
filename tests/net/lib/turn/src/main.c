@@ -15,6 +15,7 @@
 #include <zephyr/net/stun.h>
 #include <zephyr/net/turn.h>
 #include <zephyr/sys/byteorder.h>
+#include <zephyr/sys/clock.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/ztest.h>
 
@@ -278,6 +279,7 @@ ZTEST(turn, test_allocate_without_credentials)
 	zassert_ok(deliver(&success));
 	zassert_equal(alloc.state, TURN_ALLOCATION_ALLOCATED);
 	zassert_equal(alloc.lifetime_s, 600U);
+	zassert_equal(alloc.expires_ms, 600U * MSEC_PER_SEC);
 	zassert_true(net_sockaddr_cmp(net_sad(&alloc.relayed), net_sad(&relayed)));
 	zassert_true(net_sockaddr_cmp(net_sad(&alloc.mapped), net_sad(&mapped)));
 	zassert_ok(turn_allocation_next_step(&alloc, 0U, &step));
@@ -696,6 +698,56 @@ ZTEST(turn, test_refresh)
 	zassert_equal(alloc.state, TURN_ALLOCATION_ALLOCATED);
 	zassert_equal(alloc.lifetime_s, 1200U);
 	zassert_true(net_sockaddr_cmp(net_sad(&alloc.relayed), net_sad(&relayed)));
+}
+
+/* The allocation runs out its lifetime after the start of the Allocate or
+ * Refresh transaction that last succeeded, on a clock that wraps as well; a
+ * Refresh transaction that failed leaves the time, and a lifetime too long for
+ * the clock is cut.
+ */
+ZTEST(turn, test_allocation_expiry)
+{
+	struct response_spec success = allocate_success(md5_key, sizeof(md5_key), false);
+	const struct response_spec challenge = {.error_code = 401U, .realm = REALM, .nonce = NONCE};
+	struct response_spec refreshed = {
+		.has_lifetime = true,
+		.lifetime_s = 1200U,
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+	const struct response_spec refused = {
+		.error_code = 500U,
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+	const uint32_t near_wrap = UINT32_MAX - 999U;
+	uint32_t expires_ms = 0U;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	zassert_ok(turn_allocate_start(&alloc, net_sad(&server), txid1, "test", 1000U, &step));
+	zassert_ok(deliver(&challenge));
+	zassert_ok(turn_allocation_authenticate(&alloc, USERNAME, PASSWORD, txid2, 7000U, &step));
+	zassert_ok(deliver(&success));
+	zassert_equal(alloc.state, TURN_ALLOCATION_ALLOCATED);
+	zassert_equal(alloc.expires_ms, 7000U + 600U * MSEC_PER_SEC);
+
+	zassert_ok(turn_refresh_start(&alloc, 1200U, txid3, near_wrap, &step));
+	zassert_ok(deliver(&refreshed));
+	zassert_equal(alloc.state, TURN_ALLOCATION_ALLOCATED);
+	zassert_equal(alloc.expires_ms, near_wrap + 1200U * MSEC_PER_SEC);
+	expires_ms = alloc.expires_ms;
+
+	zassert_ok(turn_refresh_start(&alloc, 1200U, txid1, 50000U, &step));
+	zassert_ok(deliver(&refused));
+	zassert_equal(alloc.state, TURN_ALLOCATION_FAILED);
+	zassert_equal(alloc.expires_ms, expires_ms);
+
+	refreshed.lifetime_s = UINT32_MAX;
+	zassert_ok(turn_refresh_start(&alloc, 1200U, txid2, 60000U, &step));
+	zassert_ok(deliver(&refreshed));
+	zassert_equal(alloc.lifetime_s, UINT32_MAX);
+	zassert_equal(alloc.expires_ms, 60000U + (INT32_MAX / MSEC_PER_SEC) * MSEC_PER_SEC);
 }
 
 /* A Refresh request with a lifetime of 0 deletes the allocation, and so does
@@ -1142,6 +1194,7 @@ ZTEST(turn, test_create_permission)
 	zassert_equal(step.action, STUN_TXN_DONE);
 	zassert_true(net_sockaddr_cmp(net_sad(&alloc.permissions[0].peer), net_sad(&peer)));
 	zassert_equal(alloc.permissions[0].expires_ms, 1000U + PERMISSION_LIFETIME_MS);
+	zassert_equal(alloc.expires_ms, 600U * MSEC_PER_SEC);
 
 	addr_set_ipv4(&peer, 10U, 6000U);
 	zassert_ok(turn_create_permission_start(&alloc, net_sad(&peer), txid1, 2000U, &step));
@@ -1722,6 +1775,61 @@ ZTEST(turn, test_data_indication)
 	zassert_ok(turn_data_parse(&alloc, net_sad(&server), response, len, 1000U, &got, &data,
 				   &data_len));
 	zassert_equal(data_len, 0U);
+}
+
+/* A permission is in force only until the allocation runs out: after that no
+ * Send indication is built and no Data indication is taken, and a Refresh
+ * transaction that succeeds brings the permission back.
+ */
+ZTEST(turn, test_permissions_end_with_the_allocation)
+{
+	static const uint8_t txid[STUN_TXID_SIZE] = {5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5};
+	const struct response_spec refreshed = {
+		.has_lifetime = true,
+		.lifetime_s = 600U,
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+	const uint32_t permit_ms = 400U * MSEC_PER_SEC;
+	const uint32_t end_ms = 600U * MSEC_PER_SEC;
+	struct net_sockaddr_storage peer;
+	struct net_sockaddr_storage got;
+	const uint8_t *data = NULL;
+	uint8_t buf[MSG_SIZE] = {0};
+	size_t data_len = 0U;
+	size_t len = 0U;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	addr_set_ipv4(&peer, 10U, 5000U);
+	allocate_md5();
+	zassert_equal(alloc.expires_ms, end_ms);
+	permit(net_sad(&peer), permit_ms);
+	zassert_equal(alloc.permissions[0].expires_ms, permit_ms + PERMISSION_LIFETIME_MS);
+	len = data_indication(&(struct data_spec){
+		.peer = net_sad(&peer),
+		.has_data = true,
+		.data = payload,
+		.data_len = sizeof(payload),
+	});
+
+	zassert_true(turn_send_build(&alloc, net_sad(&peer), payload, sizeof(payload), txid,
+				     end_ms - 1U, buf, sizeof(buf)) > 0);
+	zassert_ok(turn_data_parse(&alloc, net_sad(&server), response, len, end_ms - 1U, &got,
+				   &data, &data_len));
+
+	zassert_equal(turn_send_build(&alloc, net_sad(&peer), payload, sizeof(payload), txid,
+				      end_ms, buf, sizeof(buf)),
+		      -EPERM);
+	zassert_equal(turn_data_parse(&alloc, net_sad(&server), response, len, end_ms, &got, &data,
+				      &data_len),
+		      -EPERM);
+
+	zassert_ok(turn_refresh_start(&alloc, 600U, txid2, end_ms, &step));
+	zassert_ok(deliver(&refreshed));
+	zassert_equal(alloc.state, TURN_ALLOCATION_ALLOCATED);
+	zassert_true(turn_send_build(&alloc, net_sad(&peer), payload, sizeof(payload), txid,
+				     end_ms + 1U, buf, sizeof(buf)) > 0);
 }
 
 /* Data indications that are refused: from elsewhere than the server, without
