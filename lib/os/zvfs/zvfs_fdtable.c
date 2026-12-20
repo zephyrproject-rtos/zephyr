@@ -298,7 +298,7 @@ static bool supports_pread_pwrite(uint32_t mode)
 static ssize_t zvfs_rw(int fd, void *buf, size_t sz, bool is_write, const size_t *from_offset)
 {
 	bool prw;
-	ssize_t res;
+	ssize_t res = 0;
 	const size_t *off;
 
 	if (_check_fd(fd) < 0) {
