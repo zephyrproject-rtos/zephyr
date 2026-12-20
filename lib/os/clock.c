@@ -161,12 +161,12 @@ int z_impl_sys_clock_settime(int clock_id, const struct timespec *tp)
 }
 
 #ifdef CONFIG_USERSPACE
-static inline int z_vrfy_sys_clock_settime(int clock_id, const struct timespec *ts)
+static inline int z_vrfy_sys_clock_settime(int clock_id, const struct timespec *tp)
 {
-	struct timespec ts_copy;
+	struct timespec tp_copy;
 
-	K_OOPS(k_usermode_from_copy(&ts_copy, ts, sizeof(ts_copy)));
-	return z_impl_sys_clock_settime(clock_id, &ts_copy);
+	K_OOPS(k_usermode_from_copy(&tp_copy, tp, sizeof(tp_copy)));
+	return z_impl_sys_clock_settime(clock_id, &tp_copy);
 }
 #include <zephyr/syscalls/sys_clock_settime_mrsh.c>
 #endif /* CONFIG_USERSPACE */
