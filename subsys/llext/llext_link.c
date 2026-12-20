@@ -105,6 +105,17 @@ ssize_t llext_file_offset(struct llext_loader *ldr, uintptr_t offset)
 	return -ENOEXEC;
 }
 
+uint8_t *llext_sect_vma_to_addr(struct llext_loader *ldr, struct llext *ext, uintptr_t vma)
+{
+	ssize_t offset = llext_file_offset(ldr, vma);
+
+	if (offset < 0) {
+		return NULL;
+	}
+
+	return llext_file_offset_to_addr(ldr, ext, offset);
+}
+
 /*
  * We increment use-count every time a new dependent is added, and have to
  * decrement it again, when one is removed. Ideally we should be able to add
@@ -247,7 +258,7 @@ int llext_lookup_symbol(struct llext_loader *ldr, struct llext *ext, uintptr_t *
 		}
 
 		/* An unresolved weak import of a shared library stays NULL. */
-		if (*link_addr == 0 && llext_has_et_dyn_image(ext) &&
+		if (*link_addr == 0 && ldr->hdr.e_type == ET_DYN &&
 		    ELF_ST_BIND(sym->st_info) == STB_WEAK) {
 			return 0;
 		}
@@ -315,8 +326,8 @@ int llext_lookup_symbol(struct llext_loader *ldr, struct llext *ext, uintptr_t *
 		}
 
 		*link_addr = (uintptr_t)sect_base + sym->st_value;
-		/* In an ET_DYN image st_value is a VMA. */
-		if (llext_has_et_dyn_image(ext)) {
+		/* In an ET_DYN file st_value is a VMA */
+		if (ldr->hdr.e_type == ET_DYN) {
 			uintptr_t sh_addr = sym_shdr->sh_addr;
 
 			if ((uintptr_t)sym->st_value < sh_addr) {
@@ -534,9 +545,19 @@ static int llext_link_dynamic(struct llext_loader *ldr, struct llext *ext, elf_s
 			return ret;
 		}
 
-		if (rel.r_offset > (elf_addr)-sizeof(elf_addr) ||
-		    llext_lookup_vma(ext, rel.r_offset) == NULL ||
-		    llext_lookup_vma(ext, rel.r_offset + sizeof(elf_addr) - 1U) == NULL) {
+		if (ELF_R_TYPE(rel.r_info) == 0) {
+			continue;
+		}
+
+		if (!llext_has_et_dyn_image(ext)) {
+			if (llext_sect_vma_to_addr(ldr, ext, rel.r_offset) == NULL) {
+				LOG_WRN("dynamic relocation %zu VMA %#zx is not loaded, skipping",
+					(size_t)j, (size_t)rel.r_offset);
+				continue;
+			}
+		} else if (rel.r_offset > (elf_addr)-sizeof(elf_addr) ||
+			   llext_lookup_vma(ext, rel.r_offset) == NULL ||
+			   llext_lookup_vma(ext, rel.r_offset + sizeof(elf_addr) - 1U) == NULL) {
 			LOG_ERR("dynamic relocation %zu VMA %#zx is outside the image", (size_t)j,
 				(size_t)rel.r_offset);
 			return -ENOEXEC;
@@ -742,7 +763,7 @@ int llext_link(struct llext_loader *ldr, struct llext *ext, const struct llext_l
 			continue;
 		}
 
-		if (llext_has_et_dyn_image(ext)) {
+		if (llext_has_et_dyn_image(ext) || llext_is_sectioned_et_dyn(ldr)) {
 			if ((shdr->sh_flags & SHF_ALLOC) == 0U) {
 				continue;
 			}
