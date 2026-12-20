@@ -251,6 +251,35 @@ constant expressions are required.\""
 }
 -doc_end
 
+-doc_begin="Z_CBPRINTF_STORE_ARG stores an argument of any type at its position
+in the byte buffer of a cbprintf package, through a pointer to the type of the
+argument. Z_CBPRINTF_PACK_ARG2 pads the position to the alignment that
+Z_CBPRINTF_ALIGNMENT gives for the argument before it expands the macro, and the
+buffer of a package is required to be aligned to CBPRINTF_PACKAGE_ALIGNMENT.
+Where a target cannot rely on that, Z_CBPRINTF_VA_STACK_LL_DBL_MEMCPY selects a
+copy by words instead."
+-config=MC3A2.R11.3,reports+={deliberate, "any_area(any_loc(any_exp(macro(^Z_CBPRINTF_STORE_ARG$))))"
+}
+-doc_end
+
+-doc_begin="CONTAINER_OF computes the address of a structure from the address of
+one of its members, with arithmetic on a pointer to char. The result is the
+address of an object of the target type, so it is aligned for that type.
+CONTAINER_OF_VALIDATE checks at build time that the member has the type of the
+pointer."
+-config=MC3A2.R11.3,reports+={deliberate, "any_area(any_loc(any_exp(macro(^CONTAINER_OF$))))"
+}
+-doc_end
+
+-doc_begin="Z_STACK_PTR_TO_FRAME reserves room for an initial stack frame below a
+stack pointer and returns it with the type of the frame. The kernel aligns the
+initial stack pointer of a thread to ARCH_STACK_PTR_ALIGN, which is at least the
+alignment of the frame, and the size of the frame is a multiple of its alignment,
+so the result is aligned for the frame."
+-config=MC3A2.R11.3,reports+={deliberate, "any_area(any_loc(any_exp(macro(^Z_STACK_PTR_TO_FRAME$))))"
+}
+-doc_end
+
 -doc_begin="Conversions from and to integral types are safe, in the assumption that the target type has enough bits to store the value.
 See also Section \"4.7 Arrays and Pointers\" of \"GCC_MANUAL\""
 -config=MC3A2.R11.6,casts+={safe,
