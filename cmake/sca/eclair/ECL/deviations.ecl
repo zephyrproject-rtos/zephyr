@@ -149,6 +149,15 @@ deliberate."
 -config=MC3A2.R8.14,reports+={deliberate, "any_area(any_loc(file(^.*include/zephyr/posix/.*$)))"}
 -doc_end
 
+-doc_begin="The linker script defines the symbols that mark the bounds of the
+regions and sections of the image, of the init levels and of the iterable
+sections. C code declares them as arrays of unknown size: the number of elements
+between two of these symbols is only known when the image is linked."
+-config=MC3A2.R8.11,declarations+={deliberate, "^_.*_list_start$||^_.*_list_end$||^_.*_ext_end$||^__init_.*start$||^__init_end$||loc(top(file(^(.*/)?include/zephyr/linker/(linker-defs|utils)\\.h$)))"}
+-config=MC3A2.R8.11,reports+={deliberate, "any_area(any_loc(any_exp(macro(^(TYPE_SECTION_START_EXTERN|TYPE_SECTION_END_EXTERN|DEVICE_API_IS)$))))"
+}
+-doc_end
+
 #
 # Series 9.
 #
