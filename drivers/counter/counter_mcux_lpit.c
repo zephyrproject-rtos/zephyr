@@ -95,20 +95,22 @@ static int mcux_lpit_set_top_value(const struct device *dev, const struct counte
 	const struct mcux_lpit_config *config = dev->config;
 	struct mcux_lpit_channel_data *data = LPIT_CHANNEL_DATA(dev);
 	uint8_t channel_id = LPIT_CHANNEL_ID(dev);
+	bool running;
 
 	/* Note: The underlying HAL driver function LPIT_SetTimerPeriod() assert(ticks > 2U) */
 	if (cfg->ticks < 2U || cfg->ticks > config->info.max_top_value) {
 		return -EINVAL;
 	}
 
+	running = (config->base->CHANNEL[channel_id].TCTRL & LPIT_TCTRL_T_EN_MASK) != 0U;
+	if (running && (cfg->flags & COUNTER_TOP_CFG_DONT_RESET) != 0U) {
+		return -ENOTSUP;
+	}
+
 	data->top_callback = cfg->callback;
 	data->top_user_data = cfg->user_data;
 
-	if ((config->base->CHANNEL[channel_id].TCTRL & LPIT_TCTRL_T_EN_MASK) != 0) {
-		/* Timer already enabled, check flags before resetting */
-		if ((cfg->flags & COUNTER_TOP_CFG_DONT_RESET) != 0) {
-			return -ENOTSUP;
-		}
+	if (running) {
 		mcux_lpit_stop(dev);
 		LPIT_SetTimerPeriod(config->base, channel_id, cfg->ticks);
 		mcux_lpit_start(dev);
