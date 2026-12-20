@@ -593,8 +593,14 @@ static int llext_link_static(struct llext_loader *ldr, struct llext *ext, elf_sh
 		 * within the target section. Reject an offset at or past
 		 * the section end before applying it. This bounds the
 		 * start of the write; the field width is relocation-type
-		 * specific and left to the per-arch handler.
+		 * specific and left to the per-arch handler. Type 0 is
+		 * R_<arch>_NONE, which writes nothing and may sit at the
+		 * section end.
 		 */
+		if (ELF_R_TYPE(rel.r_info) == 0) {
+			continue;
+		}
+
 		if (rel.r_offset >= tgt_sect_size) {
 			LOG_ERR("relocation r_offset %#zx out of section %d "
 				"(size %#zx)",
