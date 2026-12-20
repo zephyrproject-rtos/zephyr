@@ -185,6 +185,15 @@ static inline void wait_for_thread_to_switch_out(struct k_thread *thread)
 	arch_irq_unlock(key);
 }
 
+static inline uint8_t cpuhold_curr_cpu_id(void)
+{
+	unsigned int key = arch_irq_lock();
+	uint8_t id = arch_curr_cpu()->id;
+
+	arch_irq_unlock(key);
+	return id;
+}
+
 static void cpu_hold(void *arg1, void *arg2, void *arg3);
 
 static void cpuhold_spawn(int slot, struct k_thread *parent, unsigned int idx, unsigned int cpu)
@@ -238,7 +247,7 @@ static void cpu_hold(void *arg1, void *arg2, void *arg3)
 	/* With CPU masks every hold thread is pinned to its own CPU other
 	 * than 0 and can never start on CPU 0, so no respawn is needed.
 	 */
-	if (!IS_ENABLED(CONFIG_SCHED_CPU_MASK) && arch_proc_id() == 0) {
+	if (!IS_ENABLED(CONFIG_SCHED_CPU_MASK) && cpuhold_curr_cpu_id() == 0U) {
 		int i;
 
 		i = find_unused_thread();
