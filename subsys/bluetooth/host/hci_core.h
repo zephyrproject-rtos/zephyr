@@ -524,6 +524,25 @@ struct bt_dev {
 	sys_slist_t		cmd_tx_queue;
 	struct k_spinlock	cmd_lock;
 
+	/* The command deadline, see cmd_deadline_expired() in hci_core.c */
+	struct k_timer		cmd_deadline;
+
+	/* cmd_deadline is running, or it has expired and its handler has not
+	 * finished yet. The remaining time of the timer cannot tell the
+	 * second case from a stopped timer, as both read zero, and new work
+	 * must not restart the deadline in the second case. Protected by
+	 * cmd_lock.
+	 */
+	bool			cmd_deadline_active;
+
+	/* The controller accepts another command: the latest
+	 * Num_HCI_Command_Packets that it sent, in any Command Complete or
+	 * Command Status event, was not zero. Before the first such event
+	 * this is assumed to be true, unless CONFIG_BT_WAIT_NOP makes the
+	 * Host wait for that event, see bt_enable(). Protected by cmd_lock.
+	 */
+	bool			cmd_allowed;
+
 #if defined(CONFIG_BT_CONN)
 	/* cmd_op_queue holds the asynchronous commands that wait for a
 	 * command buffer, and cmd_done_list those whose completion callback
@@ -533,6 +552,21 @@ struct bt_dev {
 	 */
 	sys_slist_t		cmd_op_queue;
 	sys_slist_t		cmd_done_list;
+
+	/* The completion callbacks run from this one work item rather than
+	 * from a work item in each operation, because the kernel still
+	 * accesses a work item after its handler has returned, and by then
+	 * the operation may have been released.
+	 */
+	struct k_work		cmd_done_work;
+
+	/* A freed command buffer that is kept for the operations in
+	 * cmd_op_queue instead of going back to the pool, and whether the
+	 * last buffer that was freed while operations were waiting was kept:
+	 * the next one then goes back to the pool. Protected by cmd_lock.
+	 */
+	struct net_buf		*cmd_op_buf;
+	bool			cmd_op_buf_was_kept;
 #endif /* CONFIG_BT_CONN */
 
 	const struct device *hci;
