@@ -44,7 +44,53 @@ GDATA(_kernel)
  *
  */
 SECTION_FUNC(TEXT, z_arm_svc)
-#if defined(CONFIG_USE_SWITCH)
+#if defined(CONFIG_USE_SWITCH) && defined(CONFIG_ARMV6_M_ARMV8_M_BASELINE)
+    /* arch_switch() resuming a frame saved by PendSV, or a new thread:
+     * SVC _SVC_CALL_CONTEXT_SWITCH from thread mode, with the stacked r0
+     * holding the switch handle, bit 0 cleared.  The frame of this SVC
+     * is dropped.
+     */
+    movs r3, #_EXC_RETURN_SPSEL_Msk
+    mov r2, lr
+    tst r2, r3
+    beq .L_not_switch
+    mrs r1, PSP
+    ldr r3, [r1, #24]
+    subs r3, #2
+    ldrb r3, [r3]
+    cmp r3, #_SVC_CALL_CONTEXT_SWITCH
+    bne .L_not_switch
+#if defined(CONFIG_USERSPACE)
+    /* Only kernel code may switch: user mode gets the oops below */
+    mrs r3, CONTROL
+    movs r2, #1
+    tst r3, r2
+    bne .L_not_switch
+#endif
+    ldr r0, [r1]
+    adds r0, #16
+    ldmia r0!, {r4-r7}
+    mov r8, r4
+    mov r9, r5
+    mov r10, r6
+    mov r11, r7
+    subs r0, #32
+    ldmia r0!, {r4-r7}
+    adds r0, #16
+#if defined(CONFIG_BUILTIN_STACK_GUARD)
+    movs r1, #0
+    msr PSPLIM, r1
+#endif
+    msr PSP, r0
+#if defined(ARM_M_SWITCH_HOOK)
+    push {r0, lr}
+    bl arm_m_switch_hook
+    pop {r0, r1}
+    mov lr, r1
+#endif
+    bx lr
+.L_not_switch:
+#elif defined(CONFIG_USE_SWITCH)
     /* arch_switch() is SVC _SVC_CALL_CONTEXT_SWITCH from thread mode */
     tst lr, #_EXC_RETURN_SPSEL_Msk
     beq .L_not_switch

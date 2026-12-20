@@ -511,6 +511,7 @@ dispatch_syscall:
     mrs r2, CONTROL
     orrs r2, r2, r3
 
+    UNLOCK(r0)
     msr CONTROL, r2
     pop {r2, r3}
 #elif defined(CONFIG_ARMV7_M_ARMV8_M_MAINLINE) \

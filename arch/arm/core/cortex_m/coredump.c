@@ -112,7 +112,7 @@ uintptr_t arch_coredump_stack_ptr_get(const struct k_thread *thread)
 		return z_arm_coredump_fault_sp;
 	}
 #ifdef CONFIG_USE_SWITCH
-	return (uintptr_t)thread->switch_handle;
+	return (uintptr_t)thread->switch_handle & ~1UL;
 #else
 	return thread->callee_saved.psp;
 #endif

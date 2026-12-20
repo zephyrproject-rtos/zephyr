@@ -26,10 +26,14 @@ struct switch_frame {
 	struct hw_frame_base hw;
 };
 
-/* Stack space a switch uses below the exception frame */
+/* Stack space a switch uses below the exception frame.  On Baseline,
+ * the SVC of arm_m_resume_by_svc() stacks its frame below the switch
+ * handle.
+ */
 uint32_t arm_m_switch_stack_buffer =
 	sizeof(struct switch_frame) - sizeof(struct hw_frame_base) +
-	(IS_ENABLED(CONFIG_FPU_SHARING) ? 16 * sizeof(uint32_t) : 0);
+	(IS_ENABLED(CONFIG_FPU_SHARING) ? 16 * sizeof(uint32_t) : 0) +
+	(IS_ENABLED(CONFIG_ARMV6_M_ARMV8_M_BASELINE) ? sizeof(struct hw_frame_base) : 0);
 
 void *arm_m_new_stack(char *base, uint32_t sz, void *entry, void *arg0, void *arg1, void *arg2,
 		      void *arg3)
@@ -54,7 +58,11 @@ void *arm_m_new_stack(char *base, uint32_t sz, void *entry, void *arg0, void *ar
 	f->hw.r3 = (uint32_t)arg3;
 	f->hw.pc = (uint32_t)entry & ~1U;
 	f->hw.apsr = 0x01000000;
-	return f;
+
+	/* On Baseline, bit 0 tells arch_switch() to resume the frame by
+	 * exception return, which loads r0-r3
+	 */
+	return IS_ENABLED(CONFIG_ARMV6_M_ARMV8_M_BASELINE) ? (void *)((uintptr_t)f | 1) : f;
 }
 
 #if defined(CONFIG_USERSPACE) || defined(CONFIG_MPU_STACK_GUARD) ||                               \

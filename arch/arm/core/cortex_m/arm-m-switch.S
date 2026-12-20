@@ -20,6 +20,113 @@ GTEXT(z_arm_pendsv)
  * when returning to thread mode, with the outgoing thread's exception
  * frame on PSP.
  */
+#if defined(CONFIG_ARMV6_M_ARMV8_M_BASELINE)
+/*
+ * Baseline: same frame format as Mainline, stored with the low register
+ * forms of LDM/STM.  Bit 0 of the outgoing switch handle tells
+ * arch_switch() that the frame needs an exception return.
+ */
+SECTION_FUNC(TEXT, z_arm_pendsv)
+    cpsid i
+    mrs r0, PSP
+    /* Interrupted right before the SVC of arm_m_resume_by_svc(): the
+     * stacked r0 is the switch handle being resumed, with bit 0 cleared.
+     * Save that handle instead of this point: resuming this point would
+     * issue the SVC with the privilege level of that thread, which may
+     * be unprivileged.
+     */
+#if defined(CONFIG_USERSPACE)
+    /* A user thread can branch there too: only trust kernel code */
+    mrs r1, CONTROL
+    movs r2, #1
+    tst r1, r2
+    bne .L_save
+#endif
+    ldr r1, [r0, #24]
+    ldr r2, =.L_resume_svc
+    cmp r1, r2
+    beq .L_in_resume
+.L_save:
+    subs r0, #32
+    stmia r0!, {r4-r7}
+    mov r4, r8
+    mov r5, r9
+    mov r6, r10
+    mov r7, r11
+    stmia r0!, {r4-r7}
+    subs r0, #31 /* switch handle, bit 0 set */
+    mov r7, r0 /* same handle back: no arm_m_switch_hook() */
+    b .L_saved
+.L_in_resume:
+    ldr r0, [r0]
+    adds r0, #1
+    /* The resumed thread didn't get arm_m_switch_hook() yet */
+    movs r7, #0
+.L_saved:
+    bl z_get_next_switch_handle
+    mov r6, r0
+    movs r1, #1
+    bics r0, r1
+    adds r0, #32
+#if defined(CONFIG_BUILTIN_STACK_GUARD)
+    /* arm_m_switch_hook() sets the limit of a new _current, and the
+     * same thread keeps its own
+     */
+    cmp r6, r7
+    beq 5f
+    movs r1, #0
+    msr PSPLIM, r1
+5:
+#endif
+    msr PSP, r0
+#if defined(ARM_M_SWITCH_HOOK)
+    cmp r6, r7
+    beq 2f
+    bl arm_m_switch_hook
+2:
+#endif
+    mov r0, r6
+    movs r2, #1
+    ands r2, r0
+    bics r0, r2
+    adds r0, #16
+    ldmia r0!, {r4-r7}
+    mov r8, r4
+    mov r9, r5
+    mov r10, r6
+    mov r11, r7
+    subs r0, #32
+    ldmia r0!, {r4-r7}
+    /* A frame saved by arm_m_switch() resumes in it with interrupts
+     * locked, like any return from arch_switch()
+     */
+    cmp r2, #0
+    beq 1f
+    cpsie i
+1:
+    movs r0, #2
+    mvns r0, r0 /* EXC_RETURN 0xfffffffd: thread mode, PSP */
+    bx r0
+
+/*
+ * arm_m_switch() on Baseline, to resume a frame whose switch handle in
+ * r0 has bit 0 set.  Interrupts are unlocked before the SVC, as an SVC
+ * taken with PRIMASK set escalates to HardFault.  The SVC handler does
+ * the exception return, so this doesn't return.
+ */
+GTEXT(arm_m_resume_by_svc)
+SECTION_FUNC(TEXT, arm_m_resume_by_svc)
+    subs r0, #1
+#if defined(CONFIG_BUILTIN_STACK_GUARD)
+    /* The incoming stack may be below the current limit */
+    movs r1, #0
+    msr PSPLIM, r1
+#endif
+    mov sp, r0
+    cpsie i
+.L_resume_svc:
+    svc #_SVC_CALL_CONTEXT_SWITCH
+#else
 SECTION_FUNC(TEXT, z_arm_pendsv)
     movs r3, #_EXC_IRQ_DEFAULT_PRIO
     msr BASEPRI, r3
@@ -49,3 +156,4 @@ SECTION_FUNC(TEXT, z_arm_pendsv)
     bl z_get_next_switch_handle
 #endif
     switch_in 0
+#endif

@@ -86,6 +86,97 @@ void arm_m_svc_exit(void);
  * @param switch_to     Switch handle for the next thread.
  * @param switched_from Storage location to write the outgoing switch handle.
  */
+#ifdef CONFIG_ARMV6_M_ARMV8_M_BASELINE
+/* Baseline has no BASEPRI, and an SVC taken with PRIMASK set escalates
+ * to HardFault, so the outgoing thread is saved here in thread mode,
+ * with interrupts still locked, in the same frame format.  A frame saved
+ * this way is also restored here, and the incoming thread is set up once
+ * on its own stack, so the stack guard of the outgoing thread covers the
+ * save.  A frame saved by PendSV, or the initial frame of a new thread,
+ * has bit 0 of its switch handle set and needs an exception return,
+ * which arm_m_resume_by_svc() does.
+ */
+static ALWAYS_INLINE void arm_m_switch(void *switch_to, void **switched_from)
+{
+	register void *r0 __asm__("r0") = switch_to;
+	register void **r1 __asm__("r1") = switched_from;
+
+	/* r0 comes back 0 when this thread is resumed here, and nonzero
+	 * when resumed by exception return, from the r0 slot of its frame.
+	 */
+	__asm__ volatile(".syntax unified;"
+			 "sub sp, #32;" /* exception frame */
+			 "str r1, [sp];" /* r0: nonzero */
+			 "ldr r2, 5f;"
+			 "str r2, [sp, #24];" /* PC */
+			 "movs r2, #1;"
+			 "lsls r2, r2, #24;"
+			 "str r2, [sp, #28];" /* xPSR: thumb bit */
+			 "mov r2, r10;"
+			 "mov r3, r11;"
+			 "push {r2, r3};"
+			 "mov r2, r8;"
+			 "mov r3, r9;"
+			 "push {r2, r3};"
+			 "push {r4-r7};"
+			 "mov r2, sp;"
+			 "str r2, [r1];"
+			 "movs r2, #1;"
+			 "tst r0, r2;"
+			 "bne 4f;"
+#ifdef CONFIG_BUILTIN_STACK_GUARD
+			 /* The incoming stack may be below the current limit */
+			 "movs r2, #0;"
+			 "msr PSPLIM, r2;"
+#endif
+			 "mov sp, r0;"
+			 "pop {r4-r7};"
+			 "pop {r2, r3};"
+			 "mov r8, r2;"
+			 "mov r9, r3;"
+			 "pop {r2, r3};"
+			 "mov r10, r2;"
+			 "mov r11, r3;"
+			 "ldr r2, [sp, #24];"
+			 "adds r2, #1;" /* thumb bit for BX */
+			 "add sp, #32;"
+			 "movs r0, #0;"
+			 "bx r2;"
+			 "4:"
+			 "bl arm_m_resume_by_svc;"
+			 ".align 2;"
+			 "5: .word 3f;"
+			 "3:"
+			 : "+r"(r0), "+r"(r1)
+			 :
+			 : "r2", "r3", "r12", "lr", "memory", "cc");
+
+	/* Resumed by exception return: arm_m_switch_hook() did this */
+	if (r0 != NULL) {
+		return;
+	}
+
+#if defined(CONFIG_USERSPACE) || defined(CONFIG_MPU_STACK_GUARD)
+	z_arm_configure_dynamic_mpu_regions(_current);
+#endif
+
+#ifdef CONFIG_THREAD_LOCAL_STORAGE
+	z_arm_tls_ptr = _current->tls;
+#endif
+
+#ifdef CONFIG_BUILTIN_STACK_GUARD
+	extern void configure_builtin_stack_guard(struct k_thread *thread);
+
+	configure_builtin_stack_guard(_current);
+#endif
+
+#ifdef CONFIG_INSTRUMENT_THREAD_SWITCHING
+	extern void z_thread_mark_switched_in(void);
+
+	z_thread_mark_switched_in();
+#endif
+}
+#else
 static ALWAYS_INLINE void arm_m_switch(void *switch_to, void **switched_from)
 {
 	/* The SVC handler suspends this thread in its exception frame,
@@ -100,6 +191,8 @@ static ALWAYS_INLINE void arm_m_switch(void *switch_to, void **switched_from)
 			 : [id] "i"(_SVC_CALL_CONTEXT_SWITCH)
 			 : "memory");
 }
+
+#endif
 
 #ifdef CONFIG_USE_SWITCH
 static ALWAYS_INLINE void arch_switch(void *switch_to, void **switched_from)
