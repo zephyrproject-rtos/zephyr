@@ -317,6 +317,19 @@ static bool cmd_work_pending(void)
 	return bt_dev.sent_cmd != NULL || !sys_slist_is_empty(&bt_dev.cmd_tx_queue);
 }
 
+/* Whether the command path waits for the controller: for the response to the
+ * outstanding command, or for a command credit that a queued command needs.
+ * Called with cmd_lock held.
+ */
+static bool cmd_waits_for_controller(void)
+{
+	if (bt_dev.sent_cmd != NULL) {
+		return true;
+	}
+
+	return !sys_slist_is_empty(&bt_dev.cmd_tx_queue) && !cmd_allowed;
+}
+
 /* Called with cmd_lock held, after the command path has made progress. An
  * expiry that is already running is not waited for: cmd_deadline_expired()
  * detects that the deadline has been restarted or stopped, and returns.
@@ -381,10 +394,11 @@ static void hci_cmd_pool_destroy(struct net_buf *buf)
 		cmd_op_buf_was_kept = kept;
 
 		/* Progress for the operations that wait for a buffer,
-		 * unless a command has been sent and everything waits for
-		 * the controller to respond.
+		 * unless the command path waits for the controller: the
+		 * deadline then measures the controller, and a freed buffer
+		 * brings neither its response nor its command credit.
 		 */
-		if (bt_dev.sent_cmd == NULL) {
+		if (!cmd_waits_for_controller()) {
 			cmd_deadline_restart();
 		}
 	} else {
@@ -860,14 +874,19 @@ static struct net_buf *cmd_sent_take(struct net_buf *buf)
 static void cmd_credit_update(uint8_t ncmd)
 {
 	k_spinlock_key_t key;
+	bool was_waiting;
 	bool has_credit;
 
 	key = k_spin_lock(&bt_dev.cmd_lock);
 
+	was_waiting = cmd_waits_for_controller();
 	cmd_allowed = (ncmd > 0U);
 	has_credit = cmd_allowed && bt_dev.sent_cmd == NULL;
-	if (has_credit) {
-		/* Progress for a queue that was waiting for the credit */
+	if (was_waiting && !cmd_waits_for_controller()) {
+		/* Progress for a queued command that was waiting for the
+		 * credit. A credit that the Host already had, or that no
+		 * queued command was waiting for, is not.
+		 */
 		cmd_deadline_restart();
 	}
 
@@ -1160,7 +1179,7 @@ static void cmd_deadline_expired(struct k_timer *timer)
 		return;
 	}
 
-	if (bt_dev.sent_cmd == NULL && (sys_slist_is_empty(&bt_dev.cmd_tx_queue) || cmd_allowed)) {
+	if (!cmd_waits_for_controller()) {
 		/* The controller is not the cause: no command is
 		 * outstanding, and none is waiting for a credit. What remains
 		 * are operations that got no command buffer, because senders
