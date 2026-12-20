@@ -296,7 +296,7 @@ static void *virt_region_alloc(size_t size, size_t align)
 {
 	uintptr_t dest_addr;
 	size_t alloc_size;
-	size_t offset;
+	size_t offset = 0U;
 	size_t num_bits;
 	int ret;
 
@@ -647,7 +647,7 @@ static inline bool is_unpaged_anon_location(uintptr_t location)
 static int unmap_anon_pages(void *virt, size_t sz)
 {
 	uint8_t *pos;
-	uintptr_t phys;
+	uintptr_t phys = 0U;
 	struct k_mem_page_frame *pf;
 	int ret = 0;
 
@@ -788,7 +788,7 @@ static bool undo_demand_mapped_pages(void *virt, size_t sz)
 
 void *k_mem_map_phys_guard(uintptr_t phys, size_t size, uint32_t flags, bool is_anon)
 {
-	uint8_t *dst;
+	uint8_t *dst = NULL;
 	uint8_t *region;
 	size_t total_size;
 	int ret;
@@ -1048,7 +1048,7 @@ out:
 
 int k_mem_update_flags(void *addr, size_t size, uint32_t flags)
 {
-	uintptr_t phys;
+	uintptr_t phys = 0U;
 	k_spinlock_key_t key;
 	size_t offset;
 	uint8_t *pos;
