@@ -63,6 +63,13 @@ starts a comment nor hides code."
 # Series 4.
 #
 
+-doc_begin="The headers of the C library and of the compiler declare identifiers
+of the implementation, most of them in the reserved name space. Some differ from
+an identifier of Zephyr only by underscores or by case. Zephyr cannot rename the
+identifiers of the toolchain."
+-config=MC3A2.D4.5,reports+={deliberate, "any_area(any_loc(file(kind(system||extern_c_system)||^/.*$)))"}
+-doc_end
+
 -doc_begin="Directive 4.6 is advisory and is not adopted by the project. The
 basic numerical types are used throughout the code base where a specific width
 and signedness is not required (for example return codes, counters, line
