@@ -346,6 +346,16 @@ Z_DIV64_SHIFT(), their difference, is in 0..31 as well."
 -config=MC3A2.R12.2,reports+={safe,"any_area(any_loc(any_exp(macro(name(Z_DIV64_LOG2||Z_DIV64_ZEROS||Z_DIV64_SHIFT)))))"}
 -doc_end
 
+-doc_begin="K_SPINLOCK and the iteration macros below expand to the header of a
+for statement whose clauses have two things to do: release the lock and set the
+flag that ends the block, or advance two objects that are kept in step, the
+frame number and the page frame or the current and the next container. A for
+clause holds one expression, so the comma operator joins them. Its operands are
+assignments and calls whose values are not used."
+-config=MC3A2.R12.3,reports+={deliberate, "any_area(any_loc(any_exp(macro(^(K_SPINLOCK|K_MEM_PAGE_FRAME_FOREACH|SYS_DLIST_FOR_EACH_CONTAINER_SAFE|Z_GENLIST_FOR_EACH_CONTAINER_SAFE)$))))"
+}
+-doc_end
+
 #
 # Series 13
 #
