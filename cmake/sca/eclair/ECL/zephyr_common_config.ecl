@@ -28,14 +28,8 @@
 -config=MC3A2.R10.4,etypes={safe,"any()","preserved_integer_constant()||sibling(rhs,preserved_integer_constant())"}
 -doc_end
 
--doc_begin="Some macros are deliberately compile-time constants due to project configurability."
--macro_selector={const_wrapper_macros,"name(CONSTEXPR)"}
--config=MC3A2.R14.3,statements={safe, "node(if_stmt||conditional_operator)&&child(cond,wrapped(node(paren_expr)&&!macro(const_wrapper_macros), macro(const_wrapper_macros)))"}
--doc_end
-
 -doc_begin="The following function-like macros are not writable as inline functions."
 -config=MC3A2.D4.9,macros+={deliberate,"name(ARG_UNUSED)"}
--config=MC3A2.D4.9,macros+={deliberate,"name(CONSTEXPR)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(compiler_barrier)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(likely)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(unlikely)"}
