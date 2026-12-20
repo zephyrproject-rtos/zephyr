@@ -1795,6 +1795,20 @@ GDB Stub
   regions already define it. Accesses up to and including ``end`` are now allowed. Regions that set
   ``end`` one past their last address must subtract 1.
 
+LLEXT
+=====
+
+* On Xtensa, :kconfig:option:`CONFIG_LLEXT_TYPE_ELF_SHAREDLIB` extensions are now loaded as one
+  contiguous image, like on the other architectures that support shared libraries. They are still
+  loaded section by section with :kconfig:option:`CONFIG_USERSPACE`, on Harvard cores, and with
+  pre-located or detached sections. This has the following effects:
+
+  * With :kconfig:option:`CONFIG_LLEXT_HEAP_MEMBLK`, the image is aligned to its most aligned
+    section, so :kconfig:option:`CONFIG_LLEXT_HEAP_MEMBLK_BLOCK_SIZE` must be at least that
+    alignment. The LLEXT tests use 512 bytes instead of the default 32.
+  * :kconfig:option:`CONFIG_LLEXT_RODATA_NO_RELOC` can no longer be enabled with shared libraries,
+    except on Harvard cores.
+
 Modbus
 ======
 

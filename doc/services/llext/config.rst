@@ -309,13 +309,17 @@ can be set by choosing among the following Kconfig options:
            contiguous memory block, which cannot be split into memory domain
            partitions.
 
+           On Xtensa, the library is loaded section by section instead of as
+           one image with :kconfig:option:`CONFIG_USERSPACE`, on Harvard
+           cores, and when the load uses pre-located or detached sections.
+
            With an MMU, each page of the image gets the permissions of the
            ``PT_LOAD`` segments that cover it.
 
-           On architectures that load shared libraries this way, the loader
-           only accepts the ELF type selected here: a build for shared
+           On architectures that only load shared libraries as one image, the
+           loader only accepts the ELF type selected here. A build for shared
            libraries rejects relocatable files, and the other options reject
-           shared libraries.
+           shared libraries. Xtensa accepts both types with either option.
 
 .. _llext_kconfig_storage:
 
