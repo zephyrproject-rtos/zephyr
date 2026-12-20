@@ -7239,6 +7239,7 @@ function(add_llext_target target_name)
   # Compile the source file using current Zephyr settings but a different
   # set of flags to obtain the desired llext object type.
   set(llext_lib_target ${target_name}_llext_lib)
+  get_target_property(llext_shared_supported linker llext_shared_supported)
   if(CONFIG_LLEXT_TYPE_ELF_OBJECT)
 
     # Create an object library to compile the source file
@@ -7282,9 +7283,11 @@ function(add_llext_target target_name)
       ${LLEXT_APPEND_FLAGS}
     )
 
-  elseif(CONFIG_LLEXT_TYPE_ELF_SHAREDLIB AND NOT CONFIG_ARCH_HAS_LLEXT_ET_DYN)
+  elseif(CONFIG_LLEXT_TYPE_ELF_SHAREDLIB AND CONFIG_ARCH_HAS_LLEXT_ET_DYN_SECTIONS AND
+         NOT llext_shared_supported)
 
-    # Create a shared library
+    # Linkers without LLEXT shared library flags, such as xt-ld, use their
+    # default shared library link.
     add_library(${llext_lib_target} EXCLUDE_FROM_ALL SHARED ${source_files})
     set_target_properties(${llext_lib_target} PROPERTIES
       LIBRARY_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/llext
@@ -7315,7 +7318,6 @@ function(add_llext_target target_name)
       # The compiler driver default linker is not always lld
       target_link_options(${llext_lib_target} PRIVATE -fuse-ld=lld)
     endif()
-    get_target_property(llext_shared_supported linker llext_shared_supported)
     # Kconfig cannot see linker properties, so catch a mismatch here.
     # TODO: expose linker capabilities to Kconfig.
     if(NOT llext_shared_supported)

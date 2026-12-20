@@ -174,6 +174,11 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 	case R_XTENSA_ASM_EXPAND:
 		return 0;
 	case R_XTENSA_RELATIVE:
+		if (llext_has_et_dyn_image(ext)) {
+			update_got_entry(got_entry, read_got_entry(got_entry) + rel->r_addend +
+						    llext_et_dyn_bias(ext));
+			return 0;
+		}
 		return xtensa_relocate_relative(ldr, ext, got_entry);
 	case R_XTENSA_32:
 	case R_XTENSA_GLOB_DAT:
