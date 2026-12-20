@@ -8,3 +8,11 @@ config PINCTRL_ROCKCHIP
 	depends on SOC_RK3588
 	help
 	  Enable the Rockchip RK3588 IOC pin controller.
+
+config PINCTRL_RV1106
+	bool "Rockchip RV1106 pin controller"
+	default y
+	depends on SOC_RV1106_SCR1
+	depends on DT_HAS_ROCKCHIP_RV1106_PINCTRL_ENABLED
+	help
+	  Enable pin multiplexing and pull configuration for the RV1106 MCU.
