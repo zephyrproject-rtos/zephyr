@@ -585,6 +585,19 @@ useful diagnostic messages to the user."
 -config=MC3A2.R20.12,macros+={deliberate, "name(__ASSERT||__ASSERT_NO_MSG||BUILD_ASSERT)"}
 -doc_end
 
+-doc_begin="The build system generates the marshalling function of a system call
+in zephyr/syscalls/<name>_mrsh.c. The function calls the verification function
+of the system call, so the file is included right after the definition of that
+function."
+-config=MC3A2.R20.1,headers+={deliberate, "^<zephyr/syscalls/.*_mrsh\\.c>$"}
+-doc_end
+
+-doc_begin="The build system generates the invocation functions of the system
+calls that a header declares in zephyr/syscalls/<header>.h. They refer to the
+declarations of the header, which includes the generated file at its end."
+-config=MC3A2.R20.1,headers+={deliberate, "^<zephyr/syscalls/.*\\.h>$"}
+-doc_end
+
 #
 # Series 21.
 #
