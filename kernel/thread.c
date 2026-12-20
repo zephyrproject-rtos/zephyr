@@ -1333,12 +1333,12 @@ int z_vrfy_k_thread_stack_space_get(const struct k_thread *thread,
 	K_OOPS(K_SYSCALL_OBJ(thread, K_OBJ_THREAD));
 
 	ret = z_impl_k_thread_stack_space_get(thread, &unused);
-	CHECKIF(ret != 0) {
+	if (ret != 0) {
 		return ret;
 	}
 
 	ret = k_usermode_to_copy(unused_ptr, &unused, sizeof(size_t));
-	CHECKIF(ret != 0) {
+	if (ret != 0) {
 		return ret;
 	}
 
