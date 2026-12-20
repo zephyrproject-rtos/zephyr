@@ -498,8 +498,6 @@ static void init_mem_domain_module(void)
 {
 	int ret;
 
-	ARG_UNUSED(ret);
-
 	max_partitions = arch_mem_domain_max_partitions_get();
 	/*
 	 * max_partitions must be less than or equal to
@@ -510,6 +508,7 @@ static void init_mem_domain_module(void)
 
 	ret = k_mem_domain_init(&k_mem_domain_default, 0, NULL);
 	__ASSERT(ret == 0, "failed to init default mem domain");
+	ARG_UNUSED(ret);
 
 #ifdef Z_LIBC_PARTITION_EXISTS
 	ret = k_mem_domain_add_partition(&k_mem_domain_default,
