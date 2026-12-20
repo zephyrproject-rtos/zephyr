@@ -403,6 +403,15 @@ having no effect at every use of the macro although it complies with the rule."
 -config=MC3A2.R15.7,reports+={safe, "any_area(^.*has no effect.*$&&any_loc(any_exp(macro(^Z_CBPRINTF_PACK_ARG2$))))"}
 -doc_end
 
+-doc_begin="Z_LOG2 and Z_CBPRINTF_STATIC_PACKAGE_GENERIC enclose their body in
+'do ... while (false)' so that they expand to one statement. The body runs once,
+and its break statements leave it early when the message is filtered out or
+cannot be built. There is no iteration that more than one of them could
+terminate."
+-config=MC3A2.R15.4,reports+={deliberate, "any_area(any_loc(any_exp(macro(^(Z_LOG2|Z_CBPRINTF_STATIC_PACKAGE_GENERIC)$))))"
+}
+-doc_end
+
 #
 # Series 16.
 #
