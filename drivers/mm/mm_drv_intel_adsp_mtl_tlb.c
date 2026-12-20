@@ -687,6 +687,62 @@ int sys_mm_drv_remap_region(void *virt_old, size_t size,
 	return sys_mm_drv_simple_remap_region(va_old, size, va_new);
 }
 
+/*
+ * Copy a mapped region into the physical pages at phys_new, mapped at
+ * virt_new, and unmap the old region. The new pages are mapped writable
+ * for the copy and get the permissions of the old pages afterwards, so
+ * read-only regions can be moved too.
+ *
+ * Called with sys_mm_drv_common_lock held.
+ */
+static int move_region_copy(uint8_t *virt_old, size_t size, uint8_t *virt_new,
+			    uintptr_t phys_new)
+{
+	size_t offset;
+	uint32_t flags;
+	int ret;
+
+	for (offset = 0; offset < size; offset += CONFIG_MM_DRV_PAGE_SIZE) {
+		ret = sys_mm_drv_page_flag_get(virt_old + offset, &flags);
+		if (ret == 0) {
+			ret = sys_mm_drv_map_page(virt_new + offset, phys_new + offset,
+						  flags | SYS_MM_MEM_PERM_RW);
+		}
+
+		if (ret != 0) {
+			/* Undo the new mappings, the old region is untouched */
+			while (offset > 0) {
+				offset -= CONFIG_MM_DRV_PAGE_SIZE;
+				(void)sys_mm_drv_unmap_page(virt_new + offset);
+			}
+
+			return ret;
+		}
+	}
+
+	(void)memcpy(virt_new, virt_old, size);
+
+	/* Write the copy back while the new pages are still writable */
+	sys_cache_data_flush_range(virt_new, size);
+
+	for (offset = 0; offset < size; offset += CONFIG_MM_DRV_PAGE_SIZE) {
+		ret = sys_mm_drv_page_flag_get(virt_old + offset, &flags);
+		if (ret == 0 && (flags & SYS_MM_MEM_PERM_RW) == 0) {
+			ret = sys_mm_drv_update_page_flags(virt_new + offset, flags);
+		}
+
+		if (ret == 0) {
+			ret = sys_mm_drv_unmap_page(virt_old + offset);
+		}
+
+		if (ret != 0) {
+			return ret;
+		}
+	}
+
+	return 0;
+}
+
 int sys_mm_drv_move_region(void *virt_old, size_t size, void *virt_new,
 			   uintptr_t phys_new)
 {
@@ -711,9 +767,9 @@ int sys_mm_drv_move_region(void *virt_old, size_t size, void *virt_new,
 	}
 
 	/*
-	 * The function's behavior has been updated to accept
-	 * phys_new == NULL and get the physical addresses from
-	 * the actual TLB instead of from the caller.
+	 * With phys_new the data is copied to the new physical pages, as
+	 * documented. With phys_new == NULL the old physical pages are
+	 * remapped to virt_new instead, keeping their data.
 	 */
 	if (phys_new != POINTER_TO_UINT(NULL) &&
 	    !sys_mm_drv_is_addr_aligned(phys_new)) {
@@ -726,6 +782,11 @@ int sys_mm_drv_move_region(void *virt_old, size_t size, void *virt_new,
 	if (!sys_mm_drv_is_virt_region_mapped(virt_old, size) ||
 	    !sys_mm_drv_is_virt_region_unmapped(virt_new, size)) {
 		ret = -EINVAL;
+		goto unlock_out;
+	}
+
+	if (phys_new != POINTER_TO_UINT(NULL)) {
+		ret = move_region_copy(virt_old, size, virt_new, phys_new);
 		goto unlock_out;
 	}
 
@@ -781,9 +842,10 @@ out:
 	 * make sure the backing physical pages have the new data. The
 	 * old pages were flushed when they were unmapped, and cache
 	 * operations on them now fault where the MMU no longer maps
-	 * them. On errors the new pages may not be mapped either.
+	 * them. On errors the new pages may not be mapped either. A copy
+	 * flushes its new pages itself, before they can become read-only.
 	 */
-	if (ret == 0) {
+	if (ret == 0 && phys_new == POINTER_TO_UINT(NULL)) {
 		sys_cache_data_flush_range(virt_new, size);
 	}
 
