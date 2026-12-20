@@ -1,7 +1,11 @@
 /*
- * Copyright (c) 2024-2025 Espressif Systems (Shanghai) Co., Ltd.
+ * Copyright (c) 2024-2026 Espressif Systems (Shanghai) Co., Ltd.
  *
  * SPDX-License-Identifier: Apache-2.0
+ *
+ * Generated file, do not edit. Change the scheme in hal_espressif and regenerate:
+ *   python3 zephyr/scripts/partitions/esp_genpartition.py
+ *     -s zephyr/scripts/partitions/schemes/amp.yml -b 0x1000 $ZEPHYR_BASE/dts/vendor/espressif
  */
 
 #include <espressif/partitions_0x1000_amp_4M.dtsi>

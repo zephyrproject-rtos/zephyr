@@ -1,10 +1,11 @@
 /*
- * Copyright (c) 2026 Espressif Systems (Shanghai) Co., Ltd.
+ * Copyright (c) 2024-2026 Espressif Systems (Shanghai) Co., Ltd.
  *
  * SPDX-License-Identifier: Apache-2.0
  *
- * ESP32-P4 partition table with 0x2000 boot offset.
- * The ROM reserves the first 2 flash sectors (8KB).
+ * Generated file, do not edit. Change the scheme in hal_espressif and regenerate:
+ *   python3 zephyr/scripts/partitions/esp_genpartition.py
+ *     -s zephyr/scripts/partitions/schemes/default.yml -b 0x2000 $ZEPHYR_BASE/dts/vendor/espressif
  */
 
 &flash0 {
@@ -15,13 +16,13 @@
 
 		boot_partition: partition@2000 {
 			compatible = "zephyr,mapped-partition";
-			reg = <0x2000 DT_SIZE_K(56)>;
+			reg = <0x2000 DT_SIZE_K(112)>;
 			label = "mcuboot";
 		};
 
-		sys_partition: partition@10000 {
+		sys_partition: partition@1e000 {
 			compatible = "zephyr,mapped-partition";
-			reg = <0x10000 DT_SIZE_K(64)>;
+			reg = <0x1e000 DT_SIZE_K(8)>;
 			label = "sys";
 		};
 
