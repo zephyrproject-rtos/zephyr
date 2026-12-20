@@ -319,5 +319,5 @@ static DEVICE_API(rtc, rtc_rpi_pico_driver_api) = {
 #endif /* CONFIG_RTC_ALARM */
 };
 
-DEVICE_DT_INST_DEFINE(0, &rtc_rpi_pico_init, NULL, &rtc_data, NULL, POST_KERNEL,
+DEVICE_DT_INST_DEFINE(0, rtc_rpi_pico_init, NULL, &rtc_data, NULL, POST_KERNEL,
 		      CONFIG_RTC_INIT_PRIORITY, &rtc_rpi_pico_driver_api);
