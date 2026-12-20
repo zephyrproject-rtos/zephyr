@@ -157,3 +157,24 @@ https://docs.zephyrproject.org/latest/contribute/coding_guidelines/index.html"
 -enable=MC3A2.R22.9
 -enable=MC3A2.R22.10
 -doc_end
+
+-doc_begin="Guidelines that are not part of the coding guidelines and for which
+deviations are recorded. They are enabled to see what they report with these
+deviations in place, before deciding whether to adopt the guidelines or to
+remove the deviations."
+-enable=MC3A2.R2.4
+-enable=MC3A2.R2.5
+-enable=MC3A2.R8.7
+-enable=MC3A2.R8.11
+-enable=MC3A2.R8.13
+-enable=MC3A2.R11.1
+-enable=MC3A2.R11.3
+-enable=MC3A2.R12.3
+-enable=MC3A2.R15.1
+-enable=MC3A2.R15.4
+-enable=MC3A2.R15.5
+-enable=MC3A2.R17.8
+-enable=MC3A2.R18.4
+-enable=MC3A2.R18.7
+-enable=MC3A2.R20.1
+-doc_end
