@@ -649,7 +649,7 @@ static void ifx_cat1_dma_isr(struct ifx_cat1_dma_irq_context *irq_context)
 	}
 
 	/* Give callback with error status only if enabled */
-	if (status != 0 && !data->channels[channel].error_callback_dis) {
+	if (status != 0 && data->channels[channel].error_callback_dis) {
 		return;
 	}
 
