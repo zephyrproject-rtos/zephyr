@@ -26,17 +26,27 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
-      # One build per job. Each entry reaches architecture code and type
-      # conversions that the others do not: a 32-bit board and a 64-bit SMP
-      # board to start with. "name" names the build in the merged report and
-      # must be unique. Every job takes an ECLAIR license of its own for as
-      # long as it runs.
+      # One build per job. Each entry reaches code and type conversions that
+      # the others do not: a 32-bit board and a 64-bit SMP board, each with
+      # the kernel integration test and with an application that runs in user
+      # mode, which adds the system call verification and the rest of the
+      # CONFIG_USERSPACE code. "name" names the build in the merged report
+      # and must be unique. Every job takes an ECLAIR license of its own for
+      # as long as it runs.
       matrix:
         include:
           - name: qemu_x86
             board: qemu_x86
+            app: tests/integration/kernel
           - name: qemu_cortex_a53
             board: qemu_cortex_a53/qemu_cortex_a53/smp
+            app: tests/integration/kernel
+          - name: qemu_x86-userspace
+            board: qemu_x86
+            app: samples/userspace/prod_consumer
+          - name: qemu_cortex_a53-userspace
+            board: qemu_cortex_a53/qemu_cortex_a53/smp
+            app: samples/userspace/prod_consumer
     steps:
       - name: Print cloud service information
         run: |
@@ -97,13 +107,14 @@ jobs:
         env:
           NAME: ${{ matrix.name }}
           BOARD: ${{ matrix.board }}
+          APP: ${{ matrix.app }}
         run: |
           # The log macros use variable length arrays by default, select the
           # variant with fixed-size arrays that CONFIG_MISRA_SANE selects too.
           # The build directory is part of the path of generated files in the
           # report, so it carries the name of the build.
           export ZEPHYR_BASE=${PWD}
-          west -v build -p -b ${BOARD} -d build/${NAME} tests/integration/kernel/ -- \
+          west -v build -p -b ${BOARD} -d build/${NAME} ${APP} -- \
             -DZEPHYR_SCA_VARIANT=eclair \
             -DUSE_CCACHE=0 \
             -DECLAIR_REPORTS_SARIF=1 \
