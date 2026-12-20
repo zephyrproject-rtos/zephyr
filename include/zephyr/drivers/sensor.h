@@ -1487,7 +1487,8 @@ static inline int sensor_value_to_fixed_point(uint32_t *val, struct sensor_value
  */
 static inline int sensor_value_from_double(struct sensor_value *val, double inp)
 {
-	if (inp < (double)INT32_MIN || inp > (double)INT32_MAX) {
+	/* Valid range is [-2^31, 2^31). Negated so that NaN is rejected. */
+	if (!(inp >= (double)INT32_MIN && inp < -(double)INT32_MIN)) {
 		return -ERANGE;
 	}
 
@@ -1509,7 +1510,8 @@ static inline int sensor_value_from_double(struct sensor_value *val, double inp)
  */
 static inline int sensor_value_from_float(struct sensor_value *val, float inp)
 {
-	if (inp < (float)INT32_MIN || inp >= (float)INT32_MAX) {
+	/* Valid range is [-2^31, 2^31). Negated so that NaN is rejected. */
+	if (!(inp >= (float)INT32_MIN && inp < -(float)INT32_MIN)) {
 		return -ERANGE;
 	}
 

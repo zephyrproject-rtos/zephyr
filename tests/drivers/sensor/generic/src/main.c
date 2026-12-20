@@ -11,6 +11,8 @@
  * @}
  */
 
+#include <math.h>
+
 #include <zephyr/ztest.h>
 #include "dummy_sensor.h"
 
@@ -372,7 +374,15 @@ ZTEST(sensor_api, test_sensor_unit_conversion)
 	zassert_equal(data.val1, 2147483647, "the data does not match");
 	zassert_equal(data.val2, 0, "the data does not match");
 
+	ret = sensor_value_from_double(&data, 2147483647.5);
+	zassert_equal(ret, 0, "the data does not match");
+	zassert_equal(data.val1, 2147483647, "the data does not match");
+	zassert_equal(data.val2, 500000, "the data does not match");
+
 	ret = sensor_value_from_double(&data, 2147483648.0);
+	zassert_equal(ret, -ERANGE, "range error expected");
+
+	ret = sensor_value_from_double(&data, (double)NAN);
 	zassert_equal(ret, -ERANGE, "range error expected");
 
 	sensor_value_from_float(&data, -2147483648.0f);
@@ -387,6 +397,9 @@ ZTEST(sensor_api, test_sensor_unit_conversion)
 	zassert_equal(data.val2, 0, "the data does not match");
 
 	ret = sensor_value_from_float(&data, 2147483584.0f);
+	zassert_equal(ret, -ERANGE, "range error expected");
+
+	ret = sensor_value_from_float(&data, NAN);
 	zassert_equal(ret, -ERANGE, "range error expected");
 
 #endif
