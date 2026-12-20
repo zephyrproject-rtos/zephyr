@@ -127,7 +127,9 @@ static int buf_file_out(char c, FILE *file)
 
 static int file_out(char c, FILE *file)
 {
-	return char_out((int)(unsigned char)c, file);
+	ARG_UNUSED(file);
+
+	return char_out((int)(unsigned char)c, NULL);
 }
 #endif
 
