@@ -158,6 +158,15 @@ between two of these symbols is only known when the image is linked."
 }
 -doc_end
 
+-doc_begin="Z_CONSTIFY, Z_CBPRINTF_ARG_SIZE, Z_CBPRINTF_STORE_ARG and
+Z_LOG_LOCAL_ARG_CREATE copy an argument of a format string to a local variable
+that takes the type of the argument. The macros accept arguments of any type, so
+they cannot qualify the pointee of an argument that is a pointer, and they never
+write through the copy."
+-config=MC3A2.R8.13,reports+={deliberate, "any_area(any_loc(any_exp(macro(^(Z_CONSTIFY|Z_CBPRINTF_ARG_SIZE|Z_CBPRINTF_STORE_ARG|Z_LOG_LOCAL_ARG_CREATE)$))))"
+}
+-doc_end
+
 #
 # Series 9.
 #
