@@ -79,6 +79,17 @@ if(CONFIG_LLEXT_VENEERS)
   generate_inc_file_for_target(app ${ext_bin} ${ext_inc})
 endif()
 
+if(CONFIG_HEXAGON AND CONFIG_LLEXT_VENEERS)
+  set(ext_bin ${PROJECT_BINARY_DIR}/llext/hexagon_veneer.llext)
+  add_llext_target(hexagon_veneer_ext
+    OUTPUT  ${ext_bin}
+    SOURCES ${PROJECT_SOURCE_DIR}/src/hexagon_veneer_ext.c
+  )
+  generate_inc_file_for_target(app ${ext_bin}
+    ${ZEPHYR_BINARY_DIR}/include/generated/hexagon_veneer.inc
+  )
+endif()
+
 # An extension referencing the thread-local errno, exercising the AArch64
 # local-exec TLS relocations (R_AARCH64_TLSLE_ADD_TPREL_*). Only arm64
 # implements these in arch_elf_relocate(). Local-exec TLS relocations are not

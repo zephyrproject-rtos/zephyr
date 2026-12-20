@@ -1,0 +1,20 @@
+/*
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Keep the top megabyte of RAM out of the image. The veneer test puts a call
+ * target there, more than a branch range away from the extension heap.
+ */
+&sram0 {
+	reg = <0xa0000000 DT_SIZE_M(15)>;
+};
+
+/ {
+	veneer_far: memory@a0f00000 {
+		compatible = "mmio-sram";
+		reg = <0xa0f00000 DT_SIZE_K(4)>;
+	};
+};

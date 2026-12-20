@@ -60,6 +60,12 @@ LOG_MODULE_REGISTER(elf, CONFIG_LLEXT_LOG_LEVEL);
 #define HEXAGON_PARSE_END       0x0000c000U
 #define HEXAGON_IS_DUPLEX(insn) (((insn) & HEXAGON_PARSE_MASK) == 0U)
 
+/* Instruction class 0 holds immext, which is never a duplex */
+#define HEXAGON_IS_IMMEXT(insn) (((insn) & 0xf0000000U) == 0U && !HEXAGON_IS_DUPLEX(insn))
+
+/* A packet holds at most four words */
+#define HEXAGON_PACKET_WORDS 4U
+
 #define HEXAGON_ICLASS_MASK  0xff000000U
 #define HEXAGON_ICLASS(insn) ((insn) & HEXAGON_ICLASS_MASK)
 
@@ -274,6 +280,37 @@ static struct hexagon_veneer *hexagon_veneer_find_or_alloc(struct llext *ext, ui
 	return NULL;
 }
 
+/*
+ * Address of the first word of the packet holding the non-extended instruction at loc.
+ *
+ * The addend of the relocation is the offset of the branch operand plus the offset of loc in its
+ * packet, and says nothing about either alone: it can be negative or exceed the packet size. The
+ * start of the packet is found from the parse bits, looking back no further than lo, the first
+ * word of the section, and no further than the packet size allows.
+ */
+static uintptr_t hexagon_packet_start(uintptr_t loc, uintptr_t lo)
+{
+	uintptr_t pkt = loc;
+
+	while (pkt > lo && loc - pkt < HEXAGON_PACKET_WORDS * sizeof(uint32_t) - sizeof(uint32_t)) {
+		uint32_t prev = sys_get_le32((const uint8_t *)pkt - sizeof(prev));
+
+		if ((prev & HEXAGON_PARSE_MASK) == HEXAGON_PARSE_END || HEXAGON_IS_DUPLEX(prev)) {
+			break;
+		}
+		/*
+		 * An immext extends the word after it, which is then no longer a plain branch.
+		 * Next to one that is not extended it is data, which only looks like an immext.
+		 */
+		if (pkt == loc && HEXAGON_IS_IMMEXT(prev)) {
+			break;
+		}
+		pkt -= sizeof(prev);
+	}
+
+	return pkt;
+}
+
 /* Only R_HEX_B22_PCREL can land outside the +/-8MB range of a call or jump */
 static bool hexagon_needs_veneer(uint32_t type)
 {
@@ -350,7 +387,13 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 #ifdef CONFIG_LLEXT_VENEERS
 		if (type == R_HEX_B22_PCREL && sym.st_shndx == SHN_UNDEF &&
 		    !hexagon_fits(off >> HEXAGON_INSN_SHIFT, field->bits)) {
-			struct hexagon_veneer *veneer = hexagon_veneer_find_or_alloc(ext, val);
+			uintptr_t sect = (uintptr_t)llext_loaded_sect_ptr(ldr, ext, shdr->sh_info);
+			uintptr_t pkt = hexagon_packet_start(loc, sect);
+			struct hexagon_veneer *veneer;
+
+			/* A includes the offset of loc in its packet */
+			val -= (uint32_t)(loc - pkt);
+			veneer = hexagon_veneer_find_or_alloc(ext, val);
 
 			if (veneer == NULL) {
 				LOG_ERR("%s: no veneer left", sym_name);
@@ -358,7 +401,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 			}
 			LOG_DBG("%s: %#x -> veneer %p -> %#x", sym_name, (uint32_t)loc,
 				(void *)veneer, val);
-			off = (int32_t)((uint32_t)(uintptr_t)veneer - (uint32_t)loc);
+			off = (int32_t)((uint32_t)(uintptr_t)veneer - (uint32_t)pkt);
 		}
 #endif
 		if (!IS_ALIGNED(off, BIT(HEXAGON_INSN_SHIFT)) ||
