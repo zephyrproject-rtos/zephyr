@@ -269,9 +269,7 @@ int bt_hci_cmd_send_async(struct bt_hci_cmd_op_fut *req, const struct bt_hci_cmd
  *  what bt_hci_cmd_send_sync() would return. It blocks until the operation has
  *  been handed back, after which the operation belongs to the caller again. It
  *  can be called wherever bt_hci_cmd_send_sync() can be called. That includes
- *  the Bluetooth workqueue and, in a build without
- *  @kconfig{CONFIG_BT_TX_PROCESSOR_THREAD}, the system workqueue, where
- *  waiting only for the future would block the thread that sends the command.
+ *  the Bluetooth workqueue and the system workqueue.
  *
  *  A controller that has stopped responding is handled as in
  *  bt_hci_cmd_send_sync(), with an assertion. bt_hci_cmd_op_status() still

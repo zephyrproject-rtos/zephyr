@@ -912,24 +912,8 @@ static bool cmd_admission_open(void)
 /* The command queue is a plain list protected by a spinlock: nothing ever
  * waits on it, and the lock lets a sender check that the transport is open and
  * queue its command atomically.
- */
-static struct net_buf *cmd_tx_queue_peek(void)
-{
-	k_spinlock_key_t key;
-	sys_snode_t *node;
-
-	key = k_spin_lock(&bt_dev.cmd_lock);
-	node = sys_slist_peek_head(&bt_dev.cmd_tx_queue);
-	k_spin_unlock(&bt_dev.cmd_lock, key);
-
-	if (node == NULL) {
-		return NULL;
-	}
-
-	return CONTAINER_OF(node, struct net_buf, node);
-}
-
-/* Queue a command, unless the transport has been closed. bt_disable()
+ *
+ * Queue a command, unless the transport has been closed. bt_disable()
  * clears BT_DEV_OPEN before it purges the queue, and the purge takes the same
  * lock, so a command is either refused here or found by the purge, which
  * completes it like any other queued command. The same applies to the purge
@@ -1129,11 +1113,6 @@ static void hci_cmd_queue_purge(int err)
 	}
 
 	cmd_ops_purge_complete(&buffered, &ops, err);
-
-	/* A sender in the system workqueue may be waiting for the credit for a
-	 * command that has now been dropped.
-	 */
-	k_sem_give(&bt_dev.ncmd_sem);
 }
 
 /* Complete the command that was on its way to the controller when the HCI
@@ -1576,8 +1555,6 @@ static void cmd_ops_dispatch(void)
 }
 #endif /* CONFIG_BT_CONN */
 
-static bool process_pending_cmd(k_timeout_t timeout);
-
 /* A command timed out while Bluetooth is being enabled, and the Controller
  * has not sent anything since the transport was opened: it is missing,
  * unpowered or does not run HCI. Nothing in the Host depends on the
@@ -1722,43 +1699,6 @@ int bt_hci_cmd_send_sync(uint16_t opcode, struct net_buf *buf,
 		return err;
 	}
 
-	/* TODO: disallow sending sync commands from syswq altogether */
-
-	/* If the commands are processed in the syswq and we are on the
-	 * syswq, then we cannot suspend and wait. We have to send the
-	 * command from the current context.
-	 */
-	if (!IS_ENABLED(CONFIG_BT_TX_PROCESSOR_THREAD) &&
-	    k_current_get() == k_sys_work_q.thread_id) {
-		/* drain the command queue until we get to send the command of interest,
-		 * or a purge completes it instead.
-		 */
-		struct net_buf *cmd = NULL;
-		bool sent;
-
-		do {
-			cmd = cmd_tx_queue_peek();
-			LOG_DBG("process cmd %p want %p", cmd, buf);
-
-			/* Wait for the controller to accept the next command.
-			 * If it never does, the command deadline ends the wait.
-			 * The credit only wakes this thread up: a response may
-			 * have set the allowed count to zero again while the
-			 * command is still queued.
-			 */
-			sent = process_pending_cmd(K_FOREVER);
-
-			if (!cmd_admission_open()) {
-				/* The transport was closed, or the Host gave up on
-				 * the controller, while draining. The purge of the
-				 * queue has completed this command with an error,
-				 * so there is nothing left to send.
-				 */
-				break;
-			}
-		} while (cmd != NULL && (buf != cmd || !sent) && k_sem_count_get(&sync_sem) == 0U);
-	}
-
 	/* Now that we have sent the command, suspend until the LL replies.
 	 * There is no timeout here: the command deadline completes a command
 	 * that gets no response. The wait cannot fail, because nothing resets
@@ -1830,29 +1770,6 @@ int bt_hci_cmd_op_wait(struct bt_hci_cmd_op *op)
 	if (op->kind != CMD_OP_KIND_FUTURE) {
 		__ASSERT_NO_MSG(false);
 		return -EINVAL;
-	}
-
-	if (!IS_ENABLED(CONFIG_BT_TX_PROCESSOR_THREAD) &&
-	    k_current_get() == k_sys_work_q.thread_id) {
-		/* The TX processor runs in this thread, so its command
-		 * processing is done from here until the operation has been
-		 * handed back. Nothing wakes this thread up when a command
-		 * buffer is freed or a command credit is given, so it polls
-		 * with short waits of one millisecond. A wait that times out
-		 * is the normal case: the loop then checks the future again.
-		 */
-		while (bt_future_wait(fut, K_NO_WAIT) != 0) {
-			bool sent;
-
-			bt_dev_lock();
-			cmd_ops_dispatch();
-			sent = process_pending_cmd(K_NO_WAIT);
-			bt_dev_unlock();
-
-			if (!sent) {
-				(void)bt_future_wait(fut, K_MSEC(1));
-			}
-		}
 	}
 
 	/* Every operation is eventually handed back, and nothing resets its
@@ -7185,7 +7102,7 @@ int bt_configure_data_path(uint8_t dir, uint8_t id, uint8_t vs_config_len,
 }
 
 /* Return `true` if a command was processed/sent */
-static bool process_pending_cmd(k_timeout_t timeout)
+static bool process_pending_cmd(void)
 {
 	if (!cmd_admission_open()) {
 		hci_cmd_queue_purge(-EHOSTDOWN);
@@ -7193,7 +7110,7 @@ static bool process_pending_cmd(k_timeout_t timeout)
 	}
 
 	if (!sys_slist_is_empty(&bt_dev.cmd_tx_queue)) {
-		if (k_sem_take(&bt_dev.ncmd_sem, timeout) == 0) {
+		if (k_sem_take(&bt_dev.ncmd_sem, K_NO_WAIT) == 0) {
 			return hci_core_send_cmd();
 		}
 	}
@@ -7222,14 +7139,11 @@ static void tx_processor(struct k_work *item)
 	bt_dev_lock();
 
 	/* The operations get their buffers with the host lock held, which
-	 * their encoders rely on. This happens here and in
-	 * bt_hci_cmd_op_wait(), but not in a synchronous sender that drains
-	 * the command queue from the system workqueue, as that sender does
-	 * not hold the lock.
+	 * their encoders rely on.
 	 */
 	cmd_ops_dispatch();
 
-	if (process_pending_cmd(K_NO_WAIT)) {
+	if (process_pending_cmd()) {
 		/* If we processed a command, let the scheduler run before
 		 * processing another command (or data).
 		 */
@@ -7251,7 +7165,6 @@ exit:
  */
 static K_WORK_DEFINE(tx_work, tx_processor);
 
-#if defined(CONFIG_BT_TX_PROCESSOR_THREAD)
 static K_KERNEL_STACK_DEFINE(bt_tx_processor_stack, CONFIG_BT_TX_PROCESSOR_STACK_SIZE);
 
 /**
@@ -7280,7 +7193,6 @@ static int bt_tx_processor_init(void)
  * initializations competing for CPU time to complete first.
  */
 SYS_INIT(bt_tx_processor_init, POST_KERNEL, 999);
-#endif /* CONFIG_BT_TX_PROCESSOR_THREAD */
 
 /**
  * This function shall not be called before init level APPLICATION.
@@ -7289,7 +7201,6 @@ void bt_tx_irq_raise(void)
 {
 	int __maybe_unused err;
 	LOG_DBG("kick TX");
-#if defined(CONFIG_BT_TX_PROCESSOR_THREAD)
 	err = k_work_submit_to_queue(&bt_tx_processor_workq, &tx_work);
 	__ASSERT(err >= 0, "%d", err);
 	/* Assertions:
@@ -7312,7 +7223,4 @@ void bt_tx_irq_raise(void)
 	 * disabled, the program will recover if bt_tx_irq_raise is
 	 * called again and is successful. No cleanup is needed.
 	 */
-#else
-	k_work_submit(&tx_work);
-#endif
 }

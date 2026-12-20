@@ -11,7 +11,7 @@ tests:
       - bbc_microbit
     integration_platforms:
       - bbc_microbit
-    extra_args: CONF_FILE=prj_minimal.conf
+    extra_args: FILE_SUFFIX=minimal
     tags: bluetooth
   sample.bluetooth.central_hr.bt_ll_sw_split.extended:
     harness: bluetooth
