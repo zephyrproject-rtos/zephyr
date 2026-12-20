@@ -68,6 +68,7 @@ LOG_MODULE_REGISTER(uart_ifx, CONFIG_UART_LOG_LEVEL);
 #define IFX_UART_RTS_RX_FIFO_LEVEL 63UL
 
 #ifdef CONFIG_UART_ASYNC_API
+#include <zephyr/cache.h>
 #include <zephyr/drivers/dma.h>
 
 struct ifx_cat1_dma_stream_rx {
@@ -992,6 +993,9 @@ static int ifx_cat1_uart_async_dma_config_buffer(const struct device *dev, bool 
 	struct ifx_cat1_dma_stream_rx *const dma_rx = &data->async.dma_rx;
 
 	if (tx) {
+		/* Write the data the CPU left in the cache back before the DMA reads it */
+		(void)sys_cache_data_flush_range((void *)dma_tx->buf, dma_tx->buf_len);
+
 		dma_tx->blk_cfg.source_address = (uint32_t)dma_tx->buf;
 		dma_tx->blk_cfg.block_size = dma_tx->buf_len;
 
@@ -1001,6 +1005,9 @@ static int ifx_cat1_uart_async_dma_config_buffer(const struct device *dev, bool 
 			ret = dma_start(dma_tx->dma_dev, dma_tx->dma_channel);
 		}
 	} else {
+		/* Keep dirty lines from being evicted over data written by the DMA */
+		(void)sys_cache_data_flush_and_invd_range(dma_rx->buf, dma_rx->buf_len);
+
 		dma_rx->blk_cfg.dest_address = (uint32_t)dma_rx->buf;
 		dma_rx->blk_cfg.block_size = dma_rx->buf_len;
 
@@ -1202,6 +1209,12 @@ static inline void async_evt_rx_rdy(struct ifx_cat1_uart_data *data)
 	dma_rx->offset = dma_rx->counter;
 
 	if (event.data.rx.len > 0 && async->cb) {
+		/*
+		 * Drop lines the CPU may have fetched while the DMA was writing. Flush
+		 * first so data sharing a cache line with the buffer is not discarded.
+		 */
+		(void)sys_cache_data_flush_and_invd_range(&event.data.rx.buf[event.data.rx.offset],
+							  event.data.rx.len);
 		async->cb(async->uart_dev, &event, async->user_data);
 	}
 }
