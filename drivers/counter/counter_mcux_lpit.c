@@ -157,11 +157,11 @@ static void mcux_lpit_isr(const struct device *dev)
 		/* Clear interrupt flag */
 		LPIT_ClearStatusFlags(config->base, BIT(channel_index));
 
-		struct mcux_lpit_channel_data *data =
-			LPIT_CHANNEL_DATA(config->channels[channel_index]);
+		const struct device *channel = config->channels[channel_index];
+		struct mcux_lpit_channel_data *data = LPIT_CHANNEL_DATA(channel);
 
 		if (data->top_callback != NULL) {
-			data->top_callback(dev, data->top_user_data);
+			data->top_callback(channel, data->top_user_data);
 		}
 	}
 }
