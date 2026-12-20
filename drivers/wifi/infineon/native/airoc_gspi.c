@@ -32,11 +32,13 @@ LOG_MODULE_DECLARE(airoc, CONFIG_WIFI_LOG_LEVEL);
 
 /*
  * Bus setup: 32-bit words, big endian, wake up, 4 bytes of response delay on
- * function 1 reads, interrupt with status. Bit 5 makes the interrupt active high.
+ * function 1 reads (only for devices without per-function delay registers),
+ * interrupt with status. Bit 5 makes the interrupt active high.
  */
 #define GSPI_CTL_SETUP       0x00020483U
 #define GSPI_CTL_INT_HIGH    BIT(5)
-#define GSPI_F1_DELAY        4U
+/* Function 1 response delay in bytes. CYW55500 resets it to 16. */
+#define GSPI_F1_DELAY        COND_CODE_1(CONFIG_CYW55500, (16U), (4U))
 /* Interrupts: FIFO underflow and overflow, command and data error, frame available */
 #define GSPI_INT_CLEAR       0x99U
 #define GSPI_INT_MASK        0xBEU
