@@ -1203,7 +1203,7 @@ static int adxl367_probe(const struct device *dev)
 	}
 
 	if (cfg->wakeup_mode) {
-	ret = adxl367_set_wakeup_mode(dev, true);
+		ret = adxl367_set_wakeup_mode(dev, true);
 		if (ret != 0) {
 			return ret;
 		}
@@ -1398,12 +1398,11 @@ static int adxl367_init(const struct device *dev)
  * bus-specific macro at preprocessor time.
  */
 
-#define ADXL367_DEFINE(inst, chipid)						\
-	BUILD_ASSERT(											\
-		!(DT_INST_PROP(inst, wakeup_mode) &&				\
-		  DT_INST_PROP_OR(inst, fifo_mode, ADXL367_FIFO_DISABLED) !=	\
-		      ADXL367_FIFO_DISABLED),						\
-		"wakeup-mode is incompatible with FIFO");				\
+#define ADXL367_DEFINE(inst, chipid)                                                               \
+	BUILD_ASSERT(!(DT_INST_PROP(inst, wakeup_mode) &&                                          \
+		       DT_INST_PROP_OR(inst, fifo_mode, ADXL367_FIFO_DISABLED) !=                  \
+			       ADXL367_FIFO_DISABLED),                                             \
+		     "wakeup-mode is incompatible with FIFO");                                     \
 	COND_CODE_1(DT_INST_ON_BUS(inst, spi),				\
 		    (ADXL367_DEFINE_SPI(inst, chipid)),				\
 		    (ADXL367_DEFINE_I2C(inst, chipid)))
