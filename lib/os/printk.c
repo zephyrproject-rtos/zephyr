@@ -112,6 +112,25 @@ static int char_out(int c, void *ctx_p)
 	return _char_out(c);
 }
 
+#ifdef CONFIG_PICOLIBC
+/*
+ * Output functions of the type that a FILE takes. The character is passed
+ * on as a non-negative value: char may be signed, and a negative result
+ * makes the C library give up on the rest of the output.
+ */
+static int buf_file_out(char c, FILE *file)
+{
+	struct buf_out_context *ctx = CONTAINER_OF(file, struct buf_out_context, file);
+
+	return buf_char_out((int)(unsigned char)c, ctx);
+}
+
+static int file_out(char c, FILE *file)
+{
+	return char_out((int)(unsigned char)c, file);
+}
+#endif
+
 /*
  * Format straight to the platform's character output hook, through a
  * private unbuffered stream. Never stdout, never the logging subsystem,
@@ -120,8 +139,7 @@ static int char_out(int c, void *ctx_p)
 static void vprintk_core(const char *fmt, va_list ap)
 {
 #ifdef CONFIG_PICOLIBC
-	FILE console = FDEV_SETUP_STREAM((int(*)(char, FILE *))char_out,
-					 NULL, NULL, _FDEV_SETUP_WRITE);
+	FILE console = FDEV_SETUP_STREAM(file_out, NULL, NULL, _FDEV_SETUP_WRITE);
 	(void) vfprintf(&console, fmt, ap);
 #else
 	cbvprintf(char_out, NULL, fmt, ap);
@@ -137,8 +155,7 @@ static void vprintk_user(const char *fmt, va_list ap)
 {
 	struct buf_out_context ctx = {
 #ifdef CONFIG_PICOLIBC
-		.file = FDEV_SETUP_STREAM((int(*)(char, FILE *))buf_char_out,
-					  NULL, NULL, _FDEV_SETUP_WRITE),
+		.file = FDEV_SETUP_STREAM(buf_file_out, NULL, NULL, _FDEV_SETUP_WRITE),
 #else
 		0
 #endif
