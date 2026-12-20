@@ -14,7 +14,7 @@
 		dma0: dw@40180000 {
 			compatible = "infineon,dma";
 			reg = <0x40180000 0x10000>;
-			#dma-cells = <1>;
+			#dma-cells = <2>;
 			dma-channels = <16>;
 			interrupts = <19 4>, /* CH0 */
 				     <20 4>, /* CH1 */
