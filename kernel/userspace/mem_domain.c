@@ -149,8 +149,7 @@ int k_mem_domain_init(struct k_mem_domain *domain, uint8_t num_parts,
 	for (uint32_t i = 0U; i < num_parts; i++) {
 		int ret2 = arch_mem_domain_partition_add(domain, i);
 
-		ARG_UNUSED(ret2);
-		CHECKIF(ret2 != 0) {
+		if (ret2 != 0) {
 			ret = ret2;
 		}
 	}
@@ -221,7 +220,7 @@ static int add_partition_locked(struct k_mem_domain *domain, struct k_mem_partit
 		}
 	}
 
-	CHECKIF(!(p_idx < max_partitions)) {
+	if (!(p_idx < max_partitions)) {
 		LOG_ERR("no free partition slots available");
 		return -ENOSPC;
 	}
@@ -276,7 +275,7 @@ static int remove_partition_locked(struct k_mem_domain *domain, struct k_mem_par
 		}
 	}
 
-	CHECKIF(!(p_idx < max_partitions)) {
+	if (!(p_idx < max_partitions)) {
 		LOG_ERR("no matching partition found");
 		return -ENOENT;
 	}
