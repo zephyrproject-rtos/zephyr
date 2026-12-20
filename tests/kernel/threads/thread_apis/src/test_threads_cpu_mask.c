@@ -41,7 +41,8 @@ void child_fn(void *a, void *b, void *c)
  * - For each pass, create a higher priority thread in the K_FOREVER state and
  *   give it a mask: cleared, all enabled, CPU 0 disabled, or pinned to CPU 0.
  * - Start the thread, yield, and record whether it ran.
- * - Skip the pass that enables more than one CPU when PIN_ONLY is configured.
+ * - Skip the passes that do not leave exactly one CPU in the mask when PIN_ONLY
+ *   is configured.
  *
  * Expected result:
  * - Every mask API returns -EINVAL for the running thread.
@@ -76,8 +77,8 @@ ZTEST(threads_lifecycle_1cpu, test_thread_cpu_mask)
 	zassert_true(ret == -EINVAL, "");
 
 	for (pass = 0; pass < 4; pass++) {
-		if (IS_ENABLED(CONFIG_SCHED_CPU_MASK_PIN_ONLY) && pass == 1) {
-			/* Pass 1 enables more than one CPU in the
+		if (IS_ENABLED(CONFIG_SCHED_CPU_MASK_PIN_ONLY) && pass != 3) {
+			/* Passes 0 to 2 do not leave exactly one CPU in the
 			 * mask, which is illegal when PIN_ONLY
 			 */
 			continue;
