@@ -142,7 +142,8 @@ static int gspi_read(const struct device *dev, uint8_t fn, uint32_t addr, void *
 	if (len > 4U) {
 		return -EINVAL;
 	}
-	ret = gspi_xfer(dev, GSPI_CMD(0, fn, addr, len + delay), NULL, 0, tmp, delay + 4U);
+	/* The response delay is clocked, but not counted in the command length. */
+	ret = gspi_xfer(dev, GSPI_CMD(0, fn, addr, len), NULL, 0, tmp, delay + 4U);
 	memcpy(buf, &tmp[delay], len);
 
 	return ret;
