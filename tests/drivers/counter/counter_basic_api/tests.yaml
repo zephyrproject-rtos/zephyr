@@ -64,6 +64,14 @@ tests:
     timeout: 600
     extra_configs:
       - CONFIG_COUNTER_MCUX_LPTMR_ALARM=y
+  drivers.counter.basic_api.top_reconfiguration:
+    tags:
+      - drivers
+      - counter
+    depends_on: counter
+    platform_allow: frdm_mcxw70/mcxw70ac
+    extra_dtc_overlay_files:
+      - boards/frdm_mcxw70_lpit.overlay
   drivers.counter.basic_api.mcux_wake_timer_alarm:
     tags:
       - drivers
