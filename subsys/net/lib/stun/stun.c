@@ -45,7 +45,6 @@
 LOG_MODULE_REGISTER(net_stun, CONFIG_STUN_LOG_LEVEL);
 
 #define FINGERPRINT_XOR 0x5354554eU
-#define FINGERPRINT_LEN 4U
 
 /* Fields of the message header (RFC 8489 section 5): the type comes first. */
 #define HDR_LENGTH_OFFSET 2U
@@ -73,8 +72,6 @@ LOG_MODULE_REGISTER(net_stun, CONFIG_STUN_LOG_LEVEL);
 #define ADDR_IP_OFFSET         4U
 #define ADDR_FAMILY_VALUE_IPV4 0x01U
 #define ADDR_FAMILY_VALUE_IPV6 0x02U
-#define ADDR_LEN_IPV4          (ADDR_IP_OFFSET + NET_IPV4_ADDR_SIZE)
-#define ADDR_LEN_IPV6          (ADDR_IP_OFFSET + NET_IPV6_ADDR_SIZE)
 
 /* The port is XORed with the top half of the magic cookie (RFC 8489 section 14.2). */
 #define PORT_XOR_KEY ((uint16_t)(STUN_MAGIC_COOKIE >> 16))
@@ -451,12 +448,12 @@ static int address_check(const uint8_t *val, uint16_t addr_len)
 
 	switch (val[ADDR_FAMILY_OFFSET]) {
 	case ADDR_FAMILY_VALUE_IPV4:
-		if (addr_len != ADDR_LEN_IPV4) {
+		if (addr_len != STUN_ADDRESS_IPV4_LEN) {
 			return -EBADMSG;
 		}
 		return 0;
 	case ADDR_FAMILY_VALUE_IPV6:
-		if (addr_len != ADDR_LEN_IPV6) {
+		if (addr_len != STUN_ADDRESS_IPV6_LEN) {
 			return -EBADMSG;
 		}
 		return 0;
@@ -792,7 +789,7 @@ int stun_parse(const uint8_t *buf, size_t len, struct stun_msg *out)
 		}
 
 		if (attr_type == STUN_ATTR_FINGERPRINT) {
-			if (attr_len != FINGERPRINT_LEN) {
+			if (attr_len != STUN_FINGERPRINT_LEN) {
 				LOG_DBG("FINGERPRINT of %u bytes at offset %zu", attr_len,
 					attr_offset);
 				return -EBADMSG;
@@ -1582,7 +1579,7 @@ int stun_add_xor_address(struct stun_builder *builder, uint16_t attr_type,
 	if (addr->sa_family == NET_AF_INET) {
 		const struct net_sockaddr_in *sin4 = net_sin(addr);
 
-		val = attr_reserve(builder, attr_type, ADDR_LEN_IPV4);
+		val = attr_reserve(builder, attr_type, STUN_ADDRESS_IPV4_LEN);
 		if (val == NULL) {
 			return builder->err;
 		}
@@ -1601,7 +1598,7 @@ int stun_add_xor_address(struct stun_builder *builder, uint16_t attr_type,
 	if (addr->sa_family == NET_AF_INET6) {
 		const struct net_sockaddr_in6 *sin6 = net_sin6(addr);
 
-		val = attr_reserve(builder, attr_type, ADDR_LEN_IPV6);
+		val = attr_reserve(builder, attr_type, STUN_ADDRESS_IPV6_LEN);
 		if (val == NULL) {
 			return builder->err;
 		}
@@ -1830,7 +1827,7 @@ int stun_add_fingerprint(struct stun_builder *builder)
 	 * FINGERPRINT, which is what reserving the attribute leaves there.
 	 */
 	attr_offset = builder->msg_len;
-	value = attr_reserve(builder, STUN_ATTR_FINGERPRINT, FINGERPRINT_LEN);
+	value = attr_reserve(builder, STUN_ATTR_FINGERPRINT, STUN_FINGERPRINT_LEN);
 	if (value == NULL) {
 		return builder->err;
 	}

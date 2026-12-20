@@ -58,6 +58,18 @@ extern "C" {
 /** Length of USERHASH, a SHA-256 hash (@rfc{8489,section-14.4}). */
 #define STUN_USERHASH_LEN             32U
 
+/** Length of the FINGERPRINT value, a CRC-32 (@rfc{8489,section-14.7}). */
+#define STUN_FINGERPRINT_LEN            4U
+/** Length of the value of an address attribute with an IPv4 address (@rfc{8489,section-14.1}). */
+#define STUN_ADDRESS_IPV4_LEN           8U
+/** Length of the value of an address attribute with an IPv6 address (@rfc{8489,section-14.1}). */
+#define STUN_ADDRESS_IPV6_LEN           20U
+/**
+ * Length of a PASSWORD-ALGORITHM value, and of an entry of PASSWORD-ALGORITHMS, for an
+ * algorithm without parameters (@rfc{8489,section-14.11}, @rfc{8489,section-14.12}).
+ */
+#define STUN_PASSWORD_ALGORITHM_MIN_LEN 4U
+
 /**
  * Longest USERNAME, SOFTWARE, REALM, NONCE or ERROR-CODE reason phrase the
  * parser accepts, in bytes (@rfc{8489,section-14.3}, @rfc{8489,section-14.8}).
