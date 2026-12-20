@@ -1,4 +1,17 @@
 #
+# Series 1.
+#
+
+-doc_begin="The @ character is not in the basic source character set. The
+generated devicetree header has it in the replacement lists of the
+*_FULL_NAME_UNQUOTED macros, which hold the name of a node to be turned into a
+string, and GTEXT and GDATA have it in directives for the assembler. None of
+these preprocessing tokens is converted to a token of C code, the case for which
+the standard leaves the behavior defined."
+-config=MC3A2.R1.3,reports+={safe, "any_area(^.*not in the standard character set.*$&&any_loc(file(^(.*/)?(zephyr/include/generated/zephyr/devicetree_generated|include/zephyr/toolchain/gcc)\\.h$)))"}
+-doc_end
+
+#
 # Series 2.
 #
 
