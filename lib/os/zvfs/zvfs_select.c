@@ -218,11 +218,11 @@ int z_impl_zvfs_select(int nfds, struct zvfs_fd_set *ZRESTRICT readfds,
 #ifdef CONFIG_USERSPACE
 static int z_vrfy_zvfs_select(int nfds, struct zvfs_fd_set *ZRESTRICT readfds,
 			      struct zvfs_fd_set *ZRESTRICT writefds,
-			      struct zvfs_fd_set *ZRESTRICT exceptfds,
+			      struct zvfs_fd_set *ZRESTRICT errorfds,
 			      const struct timespec *ZRESTRICT timeout,
 			      const void *ZRESTRICT sigmask)
 {
-	struct zvfs_fd_set *readfds_copy = NULL, *writefds_copy = NULL, *exceptfds_copy = NULL;
+	struct zvfs_fd_set *readfds_copy = NULL, *writefds_copy = NULL, *errorfds_copy = NULL;
 	struct timespec *to = NULL;
 	int ret = -1;
 
@@ -244,10 +244,10 @@ static int z_vrfy_zvfs_select(int nfds, struct zvfs_fd_set *ZRESTRICT readfds,
 		}
 	}
 
-	if (exceptfds) {
-		exceptfds_copy =
-			k_usermode_alloc_from_copy((void *)exceptfds, sizeof(struct zvfs_fd_set));
-		if (!exceptfds_copy) {
+	if (errorfds) {
+		errorfds_copy =
+			k_usermode_alloc_from_copy((void *)errorfds, sizeof(struct zvfs_fd_set));
+		if (!errorfds_copy) {
 			errno = ENOMEM;
 			goto out;
 		}
@@ -261,7 +261,7 @@ static int z_vrfy_zvfs_select(int nfds, struct zvfs_fd_set *ZRESTRICT readfds,
 		}
 	}
 
-	ret = z_impl_zvfs_select(nfds, readfds_copy, writefds_copy, exceptfds_copy, to, sigmask);
+	ret = z_impl_zvfs_select(nfds, readfds_copy, writefds_copy, errorfds_copy, to, sigmask);
 
 	if (ret >= 0) {
 		if (readfds_copy) {
@@ -274,8 +274,8 @@ static int z_vrfy_zvfs_select(int nfds, struct zvfs_fd_set *ZRESTRICT readfds,
 					   sizeof(struct zvfs_fd_set));
 		}
 
-		if (exceptfds_copy) {
-			k_usermode_to_copy((void *)exceptfds, exceptfds_copy,
+		if (errorfds_copy) {
+			k_usermode_to_copy((void *)errorfds, errorfds_copy,
 					   sizeof(struct zvfs_fd_set));
 		}
 	}
@@ -284,7 +284,7 @@ out:
 	k_free(to);
 	k_free(readfds_copy);
 	k_free(writefds_copy);
-	k_free(exceptfds_copy);
+	k_free(errorfds_copy);
 
 	return ret;
 }
