@@ -1,0 +1,24 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	zephyr,user {
+		counter-top-reconfiguration-devices = <&lpit_0_channel1>,
+						      <&lpit_0_channel2>;
+	};
+};
+
+&lpit_0 {
+	status = "okay";
+};
+
+&lpit_0_channel1 {
+	status = "okay";
+};
+
+&lpit_0_channel2 {
+	status = "okay";
+};
