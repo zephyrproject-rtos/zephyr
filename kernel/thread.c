@@ -456,7 +456,13 @@ static char *map_thread_stack(struct k_thread *new_thread,
 				K_MEM_PERM_RW | K_MEM_CACHE_WB | K_MEM_MAP_UNINIT,
 				false);
 
-	__ASSERT_NO_MSG((uintptr_t)stack_mapped != 0);
+	if (stack_mapped == NULL) {
+		/* Out of virtual address space or of page tables. The thread
+		 * has no stack to run on.
+		 */
+		LOG_ERR("Could not map stack %p of thread %p", stack, new_thread);
+		k_panic();
+	}
 
 	if (z_stack_is_user_capable(stack)) {
 		geo->buf_start = K_THREAD_STACK_BUFFER(stack_mapped);
