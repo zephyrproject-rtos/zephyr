@@ -14,7 +14,7 @@ dut: &scb4_uart {
 	clocks = <&peri0_group4_16bit_0>;
 	pinctrl-0 = <&p4_3_scb4_uart_tx &p4_2_scb4_uart_rx>;
 	pinctrl-names = "default";
-	dmas = <&dma0 0>, <&dma0 1>;
+	dmas = <&dma0 0 0>, <&dma0 1 0>;
 	dma-names = "tx", "rx";
 	status = "okay";
 };

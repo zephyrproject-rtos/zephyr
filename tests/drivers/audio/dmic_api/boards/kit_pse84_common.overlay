@@ -16,7 +16,7 @@
 	pinctrl-names = "default";
 	clocks = <&peri1_group1_16_5bit_2>;
 
-	dmas = <&dma0 0>;
+	dmas = <&dma0 0 0>;
 	dma-names = "rx";
 	status = "okay";
 };

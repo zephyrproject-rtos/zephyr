@@ -26,7 +26,7 @@ dut: &scb3_uart {
 	pinctrl-0 = <&p6_1_scb3_uart_tx &p6_0_scb3_uart_rx>;
 	pinctrl-names = "default";
 
-	dmas = <&dma0 22>, <&dma0 23>;
+	dmas = <&dma0 22 0>, <&dma0 23 0>;
 	dma-names = "tx", "rx";
 	status = "okay";
 };
