@@ -385,7 +385,8 @@ static bool mbs_fc03_hreg_read(struct modbus_context *ctx)
 	presp = &ctx->tx_adu.data[1];
 	/* Loop through each register requested. */
 	while (reg_qty > 0) {
-		if (reg_addr < MODBUS_FP_EXTENSIONS_ADDR) {
+		if ((reg_addr < MODBUS_FP_EXTENSIONS_ADDR) ||
+		    !IS_ENABLED(CONFIG_MODBUS_FP_EXTENSIONS)) {
 			uint16_t reg;
 
 			/* Read integer register */
@@ -504,7 +505,8 @@ static bool mbs_fc04_inreg_read(struct modbus_context *ctx)
 	presp = &ctx->tx_adu.data[1];
 	/* Loop through each register requested. */
 	while (reg_qty > 0) {
-		if (reg_addr < MODBUS_FP_EXTENSIONS_ADDR) {
+		if ((reg_addr < MODBUS_FP_EXTENSIONS_ADDR) ||
+		    !IS_ENABLED(CONFIG_MODBUS_FP_EXTENSIONS)) {
 			uint16_t reg;
 
 			/* Read integer register */

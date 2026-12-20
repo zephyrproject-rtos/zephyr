@@ -10,10 +10,12 @@
 LOG_MODULE_REGISTER(mbc_test, LOG_LEVEL_INF);
 
 #ifdef CONFIG_MODBUS_CLIENT
-const static uint16_t fp_offset = MB_TEST_FP_OFFSET;
 const static uint8_t node = MB_TEST_NODE_ADDR;
 const static uint16_t offset_oor = 32;
+#ifdef CONFIG_MODBUS_FP_EXTENSIONS
+const static uint16_t fp_offset = MB_TEST_FP_OFFSET;
 const static uint16_t fp_offset_oor = fp_offset + offset_oor;
+#endif
 #define MB_TEST_FC16_HOLDING_REGS_WR	16
 
 static uint8_t client_iface;
@@ -106,8 +108,10 @@ void test_holding_reg(void)
 {
 	uint16_t hr_wr[8] = {0, 2, 1, 3, 5, 4, 7, 6};
 	uint16_t hr_rd[8] = {0};
+#ifdef CONFIG_MODBUS_FP_EXTENSIONS
 	float fhr_wr[4] = {48.56470489501953125, 0.3, 0.2, 0.1};
 	float fhr_rd[4] = {0.0};
+#endif
 	int err;
 
 	/* Test FC06 | FC03 */
@@ -147,6 +151,7 @@ void test_holding_reg(void)
 	zassert_equal(memcmp(hr_wr, hr_rd, sizeof(hr_wr)), 0,
 		      "FC16 verify failed");
 
+#ifdef CONFIG_MODBUS_FP_EXTENSIONS
 	/* Test FC16 | FC03 */
 	for (uint16_t idx = 0; idx < ARRAY_SIZE(fhr_wr); idx++) {
 		err = modbus_write_holding_regs_fp(client_iface,
@@ -195,6 +200,7 @@ void test_holding_reg(void)
 	LOG_HEXDUMP_DBG(fhr_rd, sizeof(fhr_rd), "FC16FP, fhr_rd");
 	zassert_equal(memcmp(fhr_wr, fhr_rd, sizeof(fhr_wr)), 0,
 		      "FC16FP verify failed");
+#endif
 }
 
 void test_diagnostic(void)

@@ -31,3 +31,12 @@ tests:
       - native_sim/native/64
     integration_platforms:
       - native_sim
+  modbus.native_sim.no_fp:
+    tags: modbus
+    extra_configs:
+      - CONFIG_MODBUS_FP_EXTENSIONS=n
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim

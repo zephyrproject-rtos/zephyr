@@ -75,6 +75,11 @@ static int discrete_input_rd(uint16_t addr, bool *state)
 
 static int input_reg_rd(uint16_t addr, uint16_t *reg)
 {
+	if (addr >= UINT16_MAX - 1U) {
+		*reg = addr;
+		return 0;
+	}
+
 	if (addr >= ARRAY_SIZE(holding_reg)) {
 		return -ENOTSUP;
 	}
@@ -103,6 +108,11 @@ static int holding_reg_rd(uint16_t addr, uint16_t *reg)
 {
 	if (IN_RANGE(addr, MB_TEST_LARGE_OFFSET,
 		     MB_TEST_LARGE_OFFSET + MB_TEST_LARGE_QTY - 1)) {
+		*reg = addr;
+		return 0;
+	}
+
+	if (addr >= UINT16_MAX - 1U) {
 		*reg = addr;
 		return 0;
 	}
