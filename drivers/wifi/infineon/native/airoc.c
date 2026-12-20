@@ -417,6 +417,9 @@ static void airoc_die(const struct device *dev)
 		return;
 	}
 	LOG_ERR("device stopped, powered off");
+	if (cfg->bus.api->stop != NULL) {
+		cfg->bus.api->stop(dev);
+	}
 	if (gpio_is_ready_dt(&cfg->reg_on)) {
 		(void)gpio_pin_set_dt(&cfg->reg_on, 0);
 	}
@@ -668,6 +671,7 @@ static void airoc_run(const struct device *dev)
 	struct airoc_req *req;
 	k_timepoint_t wake;
 	uint32_t ev;
+	int ret;
 	bool poll, more, sent;
 
 	for (;;) {
@@ -679,7 +683,12 @@ static void airoc_run(const struct device *dev)
 			if (data->tx.blocked && sys_timepoint_cmp(data->tx.poke_at, wake) < 0) {
 				wake = data->tx.poke_at;
 			}
-			airoc_bus_int_enable(dev);
+			ret = airoc_bus_int_enable(dev);
+			if (ret != 0) {
+				LOG_ERR("cannot arm the device interrupt: %d", ret);
+				airoc_die(dev);
+				return;
+			}
 		}
 		if (data->tx.pkt != NULL && !sys_timepoint_expired(data->tx.pace_at) &&
 		    sys_timepoint_cmp(data->tx.pace_at, wake) < 0) {

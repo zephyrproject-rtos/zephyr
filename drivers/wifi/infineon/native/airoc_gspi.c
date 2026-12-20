@@ -93,18 +93,46 @@ static void gspi_isr(const struct device *port, struct gpio_callback *cb, uint32
 
 	ARG_UNUSED(port);
 	ARG_UNUSED(pins);
-	/* The line stays active until the driver thread has served the device. */
-	(void)gpio_pin_interrupt_configure_dt(&gspi_cfg(dev)->host_wake, GPIO_INT_DISABLE);
 	k_event_post(&data->events, AIROC_EV_IRQ);
 }
 
-static void gspi_int_enable(const struct device *dev)
+static int gspi_int_enable(const struct device *dev)
 {
 	const struct airoc_gspi_config *bus = gspi_cfg(dev);
+	struct airoc_gspi_data *gspi = gspi_bus(dev);
+	struct airoc_data *data = dev->data;
+	int ret;
 
-	gspi_bus(dev)->armed = true;
+	if (gspi->armed) {
+		return 0;
+	}
 	gspi_pin_state(bus, PINCTRL_STATE_HOST_WAKE);
-	(void)gpio_pin_interrupt_configure_dt(&bus->host_wake, GPIO_INT_LEVEL_ACTIVE);
+	ret = gpio_pin_interrupt_configure_dt(&bus->host_wake, GPIO_INT_EDGE_TO_ACTIVE);
+	if (ret != 0) {
+		return ret;
+	}
+	gspi->armed = true;
+	/* The line may have become active before the interrupt was armed. */
+	if (gpio_pin_get_dt(&bus->host_wake) > 0) {
+		k_event_post(&data->events, AIROC_EV_IRQ);
+	}
+
+	return 0;
+}
+
+static void gspi_stop(const struct device *dev)
+{
+	const struct gpio_dt_spec *wake = &gspi_cfg(dev)->host_wake;
+	struct airoc_gspi_data *gspi = gspi_bus(dev);
+
+	if (gpio_is_ready_dt(wake)) {
+		int ret = gpio_pin_interrupt_configure_dt(wake, GPIO_INT_DISABLE);
+
+		if (ret != 0) {
+			LOG_ERR("cannot disable the host wake interrupt: %d", ret);
+		}
+	}
+	gspi->armed = false;
 }
 
 /* Before the chip is set up it swaps the bytes of each half of a word. */
@@ -134,7 +162,8 @@ static int gspi_xfer(const struct device *dev, uint32_t cmd, const void *tx, siz
 		.count = bus->half_duplex ? 1U : 2U,
 	};
 
-	if (gspi->armed) {
+	/* A shared pin carries data now; a dedicated one stays armed to catch every edge. */
+	if (gspi->armed && bus->pins != NULL) {
 		gspi->armed = false;
 		(void)gpio_pin_interrupt_configure_dt(&bus->host_wake, GPIO_INT_DISABLE);
 		gspi_pin_state(bus, PINCTRL_STATE_DEFAULT);
@@ -341,8 +370,17 @@ static int gspi_start(const struct device *dev)
 	if (ret != 0) {
 		return ret;
 	}
+	ret = gspi_enable_eof_latch(dev);
+	if (ret != 0) {
+		return ret;
+	}
+	/* A host wake interrupt that cannot be armed fails the bring-up. */
+	ret = gspi_int_enable(dev);
+	if (ret != 0) {
+		LOG_ERR("cannot arm the host wake interrupt: %d", ret);
+	}
 
-	return gspi_enable_eof_latch(dev);
+	return ret;
 }
 
 /* The status register tells whether a frame waits and how long it is. */
@@ -423,6 +461,7 @@ const struct airoc_bus_api airoc_gspi_api = {
 	.rx_frame = gspi_rx_frame,
 	.tx_frame = gspi_tx_frame,
 	.int_enable = gspi_int_enable,
+	.stop = gspi_stop,
 	/* Function 1 takes at most 64 bytes per gSPI transfer. */
 	.bp_chunk = 64,
 	.watermark = GSPI_WATERMARK,
