@@ -375,8 +375,13 @@ def marshall_defs(func_name, func_type, args):
     decl_arglist = ", ".join([" ".join(argrec) for argrec in args])
     mrsh = f"extern {func_type} z_vrfy_{func_name}({decl_arglist});\n"
 
-    mrsh += f"uintptr_t {mrsh_name}(uintptr_t arg0, uintptr_t arg1, uintptr_t arg2,\n"
-    mrsh += "\t\t" + "uintptr_t arg3, uintptr_t arg4, uintptr_t arg5, void *ssf)\n"
+    mrsh_proto = f"uintptr_t {mrsh_name}(uintptr_t arg0, uintptr_t arg1, uintptr_t arg2,\n"
+    mrsh_proto += "\t\t" + "uintptr_t arg3, uintptr_t arg4, uintptr_t arg5, void *ssf)"
+
+    # The dispatch table is the only user of the function and declares it
+    # on its own, so declare it here to have a prototype at its definition.
+    mrsh += f"extern {mrsh_proto};\n"
+    mrsh += f"{mrsh_proto}\n"
     mrsh += "{\n"
     mrsh += "\t" + "_current->syscall_frame = ssf;\n"
 
