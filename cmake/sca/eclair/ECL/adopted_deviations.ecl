@@ -18,6 +18,10 @@
 -config=MC3A2.R5.4,reports+={relied,adopted_report}
 -doc_end
 
+-doc_begin="The generated interrupt tables take the addresses of the interrupt handlers from the image they are generated for, as integer constants, and convert them to function pointers."
+-config=MC3A2.R11.1,reports+={relied,adopted_report}
+-doc_end
+
 -doc="#include_next is a documented GNU preprocessing directive. See section \"2.7 Wrapper Headers\" of "CPP_MANUAL""
 -config=STD.prepdirc,directives+={safe,"^include_next$"}
 -doc="#warning is a documented GNU preprocessing directive. See section \"5 Diagnostics\" of "CPP_MANUAL""
