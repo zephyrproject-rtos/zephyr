@@ -11,6 +11,13 @@ description: |
 include: sensor-device.yaml
 
 properties:
+  wakeup-mode:
+    type: boolean
+    description: |
+      In this mode the configured ODR is ignored and the device samples at
+      ~12.5 Hz, which also affects activity/inactivity time (counted in
+      samples). Incompatible with low-noise mode and FIFO operation.
+
   odr:
     type: int
     default: 0
