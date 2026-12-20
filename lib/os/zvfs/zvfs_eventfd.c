@@ -168,7 +168,7 @@ static ssize_t zvfs_eventfd_write_op(void *obj, const void *buf, size_t sz)
 
 static int zvfs_eventfd_close_op(void *obj)
 {
-	int ret;
+	int ret = 0;
 	int err;
 	k_spinlock_key_t key;
 	struct k_mutex *lock = NULL;
@@ -317,7 +317,7 @@ static ssize_t zvfs_eventfd_rw_op(void *obj, void *buf, size_t sz,
 			     int (*op)(struct zvfs_eventfd *efd, zvfs_eventfd_t *value))
 {
 	int err;
-	ssize_t ret;
+	ssize_t ret = 0;
 	k_spinlock_key_t key;
 	struct zvfs_eventfd *efd = obj;
 	struct k_mutex *lock = NULL;
@@ -419,7 +419,7 @@ out:
 int zvfs_eventfd(unsigned int initval, int flags)
 {
 	int fd = 1;
-	size_t offset;
+	size_t offset = 0U;
 	struct zvfs_eventfd *efd = NULL;
 
 	if (flags & ~ZVFS_EFD_FLAGS_SET) {
