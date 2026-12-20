@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: lubancat_rv06/rv1106/scr1
+name: EmbedFire LubanCat RV06 (SCR1)
+type: mcu
+arch: riscv
+ram: 256
+toolchain:
+  - zephyr
+supported:
+  - clock_control
+  - interrupt_controller
+  - pinctrl
+  - uart
