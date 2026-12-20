@@ -33,7 +33,7 @@ char **sys_boot_prepare_main_args(int *argc)
 #endif
 
 	while (1) {
-		while (isspace(bootargs[i])) {
+		while (isspace((unsigned char)bootargs[i]) != 0) {
 			i++;
 		}
 
@@ -74,7 +74,7 @@ char **sys_boot_prepare_main_args(int *argc)
 			}
 			i++; /* strip quotes */
 		} else {
-			while (!isspace(bootargs[i])
+			while (isspace((unsigned char)bootargs[i]) == 0
 				&& bootargs[i] != '\0'
 				&& strings_end < (char *)argv_begin) {
 				*strings_end++ = bootargs[i++];
