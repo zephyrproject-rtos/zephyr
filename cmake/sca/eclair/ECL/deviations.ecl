@@ -550,6 +550,7 @@ markers delimit a single contiguous array of objects, so the relational
 comparison is well defined even though the static analyser treats the markers as
 pointers into separate objects."
 -config=MC3A2.R18.3,reports+={safe, "any_area(any_loc(any_exp(text(^.*_list_end.*$))))"}
+-config=MC3A2.R18.3,reports+={safe, "any_area(any_loc(any_exp(macro(^TYPE_SECTION_FOREACH$))))"}
 -doc_end
 
 -doc_begin="Flexible array members are deliberately used and Zephyr developers are aware of the dangers related to them:
