@@ -306,7 +306,7 @@ int llext_lookup_symbol(struct llext_loader *ldr, struct llext *ext, uintptr_t *
 			return 0;
 		}
 
-		const void *sect_base = llext_loaded_sect_ptr(ldr, ext, sym->st_shndx);
+		const void *sect_base = llext_sect_addr(ldr, ext, sym->st_shndx);
 
 		if (sect_base == NULL) {
 			LOG_ERR("cannot apply relocation: symbol section %u is not loaded",

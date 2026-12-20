@@ -117,22 +117,22 @@ enum aarch64_reloc_type {
  * @brief Function computing a relocation (X in AArch64 ELF).
  *
  * @param[in] reloc_type Type of relocation operation.
- * @param[in] loc Address of an opcode to rewrite (P in AArch64 ELF).
+ * @param[in] pc Address the opcode runs at (P in AArch64 ELF).
  * @param[in] sym_base_addr Address of the symbol referenced by relocation (S in AArch64 ELF).
  * @param[in] addend Addend from RELA relocation.
  *
  * @return Result of the relocation operation (X in AArch64 ELF)
  */
-static uint64_t reloc(enum aarch64_reloc_type reloc_type, uintptr_t loc, uintptr_t sym_base_addr,
+static uint64_t reloc(enum aarch64_reloc_type reloc_type, uintptr_t pc, uintptr_t sym_base_addr,
 		      int64_t addend)
 {
 	switch (reloc_type) {
 	case AARCH64_RELOC_TYPE_ABS:
 		return sym_base_addr + addend;
 	case AARCH64_RELOC_TYPE_PREL:
-		return sym_base_addr + addend - loc;
+		return sym_base_addr + addend - pc;
 	case AARCH64_RELOC_TYPE_PAGE:
-		return AARCH64_PAGE(sym_base_addr + addend) - AARCH64_PAGE(loc);
+		return AARCH64_PAGE(sym_base_addr + addend) - AARCH64_PAGE(pc);
 	case AARCH64_RELOC_TYPE_NONE:
 		return 0;
 	}
@@ -145,24 +145,25 @@ static uint64_t reloc(enum aarch64_reloc_type reloc_type, uintptr_t loc, uintptr
  *
  * @param[in] rel Relocation data provided by ELF
  * @param[in] reloc_type Type of relocation operation.
- * @param[in] loc Address of an opcode to rewrite (P in AArch64 ELF).
+ * @param[in] loc Address of an opcode to rewrite.
+ * @param[in] pc Address the opcode runs at (P in AArch64 ELF).
  * @param[in] sym_base_addr Address of the symbol referenced by relocation (S in AArch64 ELF).
  *
  * @retval -ERANGE Relocation value overflow
  * @retval 0 Successful relocation
  */
 static int data_reloc_handler(elf_rela_t *rel, elf_word reloc_type, uintptr_t loc,
-			      uintptr_t sym_base_addr)
+			      uintptr_t pc, uintptr_t sym_base_addr)
 {
 	int64_t x;
 
 	switch (reloc_type) {
 	case R_AARCH64_ABS64:
-		*(int64_t *)loc = reloc(AARCH64_RELOC_TYPE_ABS, loc, sym_base_addr, rel->r_addend);
+		*(int64_t *)loc = reloc(AARCH64_RELOC_TYPE_ABS, pc, sym_base_addr, rel->r_addend);
 		break;
 
 	case R_AARCH64_ABS32:
-		x = reloc(AARCH64_RELOC_TYPE_ABS, loc, sym_base_addr, rel->r_addend);
+		x = reloc(AARCH64_RELOC_TYPE_ABS, pc, sym_base_addr, rel->r_addend);
 		if (x < 0 || x > UINT32_MAX) {
 			return -ERANGE;
 		}
@@ -170,7 +171,7 @@ static int data_reloc_handler(elf_rela_t *rel, elf_word reloc_type, uintptr_t lo
 		break;
 
 	case R_AARCH64_ABS16:
-		x = reloc(AARCH64_RELOC_TYPE_ABS, loc, sym_base_addr, rel->r_addend);
+		x = reloc(AARCH64_RELOC_TYPE_ABS, pc, sym_base_addr, rel->r_addend);
 		if (x < 0 || x > UINT16_MAX) {
 			return -ERANGE;
 		}
@@ -178,11 +179,11 @@ static int data_reloc_handler(elf_rela_t *rel, elf_word reloc_type, uintptr_t lo
 		break;
 
 	case R_AARCH64_PREL64:
-		*(int64_t *)loc = reloc(AARCH64_RELOC_TYPE_PREL, loc, sym_base_addr, rel->r_addend);
+		*(int64_t *)loc = reloc(AARCH64_RELOC_TYPE_PREL, pc, sym_base_addr, rel->r_addend);
 		break;
 
 	case R_AARCH64_PREL32:
-		x = reloc(AARCH64_RELOC_TYPE_PREL, loc, sym_base_addr, rel->r_addend);
+		x = reloc(AARCH64_RELOC_TYPE_PREL, pc, sym_base_addr, rel->r_addend);
 		if (x < INT32_MIN || x > INT32_MAX) {
 			return -ERANGE;
 		}
@@ -190,7 +191,7 @@ static int data_reloc_handler(elf_rela_t *rel, elf_word reloc_type, uintptr_t lo
 		break;
 
 	case R_AARCH64_PREL16:
-		x = reloc(AARCH64_RELOC_TYPE_PREL, loc, sym_base_addr, rel->r_addend);
+		x = reloc(AARCH64_RELOC_TYPE_PREL, pc, sym_base_addr, rel->r_addend);
 		if (x < INT16_MIN || x > INT16_MAX) {
 			return -ERANGE;
 		}
@@ -209,14 +210,15 @@ static int data_reloc_handler(elf_rela_t *rel, elf_word reloc_type, uintptr_t lo
  *
  * @param[in] rel Relocation data provided by ELF
  * @param[in] reloc_type Type of relocation operation.
- * @param[in] loc Address of an opcode to rewrite (P in AArch64 ELF).
+ * @param[in] loc Address of an opcode to rewrite.
+ * @param[in] pc Address the opcode runs at (P in AArch64 ELF).
  * @param[in] sym_base_addr Address of the symbol referenced by relocation (S in AArch64 ELF).
  *
  * @retval -ERANGE Relocation value overflow
  * @retval 0 Successful relocation
  */
 static int movw_reloc_handler(elf_rela_t *rel, elf_word reloc_type, uintptr_t loc,
-			      uintptr_t sym_base_addr)
+			      uintptr_t pc, uintptr_t sym_base_addr)
 {
 	int64_t x;
 	uint64_t imm;
@@ -280,7 +282,7 @@ static int movw_reloc_handler(elf_rela_t *rel, elf_word reloc_type, uintptr_t lo
 		CODE_UNREACHABLE;
 	}
 
-	x = reloc(type, loc, sym_base_addr, rel->r_addend);
+	x = reloc(type, pc, sym_base_addr, rel->r_addend);
 	imm = x >> lsb;
 
 	/* Manipulate opcode for signed relocations. Result depends on sign of immediate value. */
@@ -313,14 +315,15 @@ static int movw_reloc_handler(elf_rela_t *rel, elf_word reloc_type, uintptr_t lo
  *
  * @param[in] rel Relocation data provided by ELF
  * @param[in] reloc_type Type of relocation operation.
- * @param[in] loc Address of an opcode to rewrite (P in AArch64 ELF).
+ * @param[in] loc Address of an opcode to rewrite.
+ * @param[in] pc Address the opcode runs at (P in AArch64 ELF).
  * @param[in] sym_base_addr Address of the symbol referenced by relocation (S in AArch64 ELF).
  *
  * @retval -ERANGE Relocation value overflow
  * @retval 0 Successful relocation
  */
 static int imm_reloc_handler(elf_rela_t *rel, elf_word reloc_type, uintptr_t loc,
-			     uintptr_t sym_base_addr)
+			     uintptr_t pc, uintptr_t sym_base_addr)
 {
 	int lsb = 2;    /* LSB of X to be used */
 	int len;        /* bit length of immediate value */
@@ -400,7 +403,7 @@ static int imm_reloc_handler(elf_rela_t *rel, elf_word reloc_type, uintptr_t loc
 		CODE_UNREACHABLE;
 	}
 
-	x = reloc(type, loc, sym_base_addr, rel->r_addend);
+	x = reloc(type, pc, sym_base_addr, rel->r_addend);
 	x >>= lsb;
 
 	imm = x & BIT_MASK(len);
@@ -526,6 +529,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 	bool overflow_check = true;
 	elf_word reloc_type = ELF_R_TYPE(rel->r_info);
 	const uintptr_t loc = llext_get_reloc_instruction_location(ldr, ext, shdr->sh_info, rel);
+	const uintptr_t pc = llext_get_reloc_link_location(ldr, ext, shdr->sh_info, rel);
 	elf_sym_t sym;
 	uintptr_t sym_base_addr;
 	const char *sym_name;
@@ -559,7 +563,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 	case R_AARCH64_ABS32:
 	case R_AARCH64_PREL16:
 	case R_AARCH64_PREL32:
-		ret = data_reloc_handler(rel, reloc_type, loc, sym_base_addr);
+		ret = data_reloc_handler(rel, reloc_type, loc, pc, sym_base_addr);
 		break;
 
 	case R_AARCH64_MOVW_UABS_G0_NC:
@@ -580,7 +584,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 	case R_AARCH64_MOVW_PREL_G0:
 	case R_AARCH64_MOVW_PREL_G1:
 	case R_AARCH64_MOVW_PREL_G2:
-		ret = movw_reloc_handler(rel, reloc_type, loc, sym_base_addr);
+		ret = movw_reloc_handler(rel, reloc_type, loc, pc, sym_base_addr);
 		break;
 
 	case R_AARCH64_ADD_ABS_LO12_NC:
@@ -594,18 +598,18 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 	case R_AARCH64_ADR_PREL_LO21:
 	case R_AARCH64_TSTBR14:
 	case R_AARCH64_CONDBR19:
-		ret = imm_reloc_handler(rel, reloc_type, loc, sym_base_addr);
+		ret = imm_reloc_handler(rel, reloc_type, loc, pc, sym_base_addr);
 		break;
 
 	case R_AARCH64_ADR_PREL_PG_HI21_NC:
 		overflow_check = false;
 	case R_AARCH64_ADR_PREL_PG_HI21:
-		ret = imm_reloc_handler(rel, reloc_type, loc, sym_base_addr);
+		ret = imm_reloc_handler(rel, reloc_type, loc, pc, sym_base_addr);
 		break;
 
 	case R_AARCH64_CALL26:
 	case R_AARCH64_JUMP26:
-		ret = imm_reloc_handler(rel, reloc_type, loc, sym_base_addr);
+		ret = imm_reloc_handler(rel, reloc_type, loc, pc, sym_base_addr);
 		/* TODO Handle case when address exceeds +/- 128MB */
 		break;
 
