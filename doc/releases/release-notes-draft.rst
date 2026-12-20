@@ -174,6 +174,14 @@ Libraries / Subsystems
     console, semihosting, the IPM console sender, WCH SDI, whisper and the
     Bluetooth monitor, is now LF-only, matching ``printk()``.
 
+* LLEXT
+
+  * Extensions can be loaded as signed MCUboot images with
+    :kconfig:option:`CONFIG_LLEXT_AUTH`. :c:func:`llext_load` then checks the signature against
+    the trust anchors of a build-time Policy File, and enforces each anchor's vendor namespace,
+    security counter, ABI version, extension names and allowed link targets. See
+    :ref:`llext_auth`.
+
 * LoRaWAN
 
   * The native backend now supports the KR920, AS923, US915, RU864 and AU915
