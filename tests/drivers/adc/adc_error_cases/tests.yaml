@@ -42,3 +42,4 @@ tests:
       - rpi_pico
       - rpi_pico2/rp2350a/hazard3_0
       - rpi_pico2/rp2350a/m33_0
+      - rza2m_evk
