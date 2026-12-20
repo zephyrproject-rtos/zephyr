@@ -1155,8 +1155,22 @@ void z_arm_fault(uint32_t msp, uint32_t psp, uint32_t exc_return, _callee_saved_
 
 	z_arm_set_fault_sp(esf, exc_return);
 
+#ifdef ARM_M_SWITCH_OUT_RECORD
+	/* A fault in thread mode while arch_switch() saves a thread belongs
+	 * to that thread, whose stack guard is still set.
+	 */
+	struct k_thread *switched_in = _current;
+
+	if (!nested_exc && (arm_m_switch_out != NULL)) {
+		z_current_thread_set(arm_m_switch_out);
+	}
+#endif
+
 	reason = fault_handle(esf, fault, &recoverable, context.non_secure_esf);
 	if (recoverable) {
+#ifdef ARM_M_SWITCH_OUT_RECORD
+		z_current_thread_set(switched_in);
+#endif
 		return;
 	}
 

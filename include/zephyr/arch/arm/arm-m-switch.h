@@ -93,6 +93,29 @@ static ALWAYS_INLINE void arm_m_switch_save_exc_return(void **switched_from, uin
 #endif
 }
 
+#if defined(CONFIG_USE_SWITCH) &&                                                                  \
+	(defined(CONFIG_MPU_STACK_GUARD) || defined(CONFIG_BUILTIN_STACK_GUARD))
+#define ARM_M_SWITCH_OUT_RECORD
+/* The thread arch_switch() saves on its own stack, set before the save
+ * and cleared by arm_m_switch_hook() or arm_m_switch_finish() before
+ * they set the stack guard of the incoming thread.  _current is already
+ * the incoming thread then, so z_arm_fault() uses this one for a fault
+ * taken from thread mode.
+ */
+extern struct k_thread *arm_m_switch_out;
+
+/* When the SVC frame overflows the stack, the SVC handler runs on a
+ * frame that was not stacked: before the fault handler on ARMv7-M,
+ * after it on ARMv8-M.  This store to the lowest word of that frame
+ * faults in thread mode instead.
+ */
+#define ARM_M_SWITCH_SVC_PROBE \
+	"str r1, [sp, #-32]!\n\t" \
+	"add sp, #32\n\t"
+#else
+#define ARM_M_SWITCH_SVC_PROBE ""
+#endif
+
 /* Run by the incoming thread, on its own stack, at the end of
  * arch_switch().  resumed is NULL when arch_switch() restored the
  * thread.  It is the nonzero r0 of the thread's frame when PendSV
@@ -103,6 +126,10 @@ static ALWAYS_INLINE void arm_m_switch_finish(void *resumed)
 	if (resumed != NULL) {
 		return;
 	}
+
+#ifdef ARM_M_SWITCH_OUT_RECORD
+	arm_m_switch_out = NULL;
+#endif
 
 #ifdef CONFIG_ARM_PAC_PER_THREAD
 	/* Before any PAC check, as this thread signed with its own key */
@@ -343,6 +370,7 @@ static ALWAYS_INLINE void arm_m_switch(void *switch_to, void **switched_from)
 			 ARM_M_SWITCH_FP_CLEAR("r12")
 			 "isb\n"
 			 "10:\n\t"
+			 ARM_M_SWITCH_SVC_PROBE
 			 "svc %[id]\n"
 			 "3:\n\t"
 			 IF_ENABLED(CONFIG_ARM_BTI, ("bti\n"))
@@ -385,6 +413,7 @@ static ALWAYS_INLINE void arm_m_switch(void *switch_to, void **switched_from)
 			 "movs r0, #0\n\t"
 			 "bx r2\n"
 			 "4:\n\t"
+			 ARM_M_SWITCH_SVC_PROBE
 			 "svc %[id]\n"
 			 "3:\n\t"
 			 IF_ENABLED(CONFIG_ARM_BTI, ("bti\n"))
@@ -399,6 +428,9 @@ static ALWAYS_INLINE void arm_m_switch(void *switch_to, void **switched_from)
 #ifdef CONFIG_USE_SWITCH
 static ALWAYS_INLINE void arch_switch(void *switch_to, void **switched_from)
 {
+#ifdef ARM_M_SWITCH_OUT_RECORD
+	arm_m_switch_out = CONTAINER_OF(switched_from, struct k_thread, switch_handle);
+#endif
 	arm_m_switch(switch_to, switched_from);
 }
 #endif

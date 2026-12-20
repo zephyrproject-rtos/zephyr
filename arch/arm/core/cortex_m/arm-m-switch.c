@@ -36,6 +36,10 @@ uint32_t arm_m_switch_stack_buffer =
 	(IS_ENABLED(CONFIG_FPU_SHARING) ? 16 * sizeof(uint32_t) : 0) +
 	(IS_ENABLED(CONFIG_ARMV6_M_ARMV8_M_BASELINE) ? sizeof(struct hw_frame_base) : 0);
 
+#ifdef ARM_M_SWITCH_OUT_RECORD
+struct k_thread *arm_m_switch_out;
+#endif
+
 #if defined(CONFIG_USERSPACE)
 /* Called by PendSV when the PSP of a user thread leaves no room within
  * its stack for the registers PendSV stores below the exception frame.
@@ -94,6 +98,10 @@ void *arm_m_new_stack(char *base, uint32_t sz, void *entry, void *arg0, void *ar
  */
 void arm_m_switch_hook(void)
 {
+#ifdef ARM_M_SWITCH_OUT_RECORD
+	arm_m_switch_out = NULL;
+#endif
+
 #ifdef CONFIG_USERSPACE
 	CONTROL_Type control;
 

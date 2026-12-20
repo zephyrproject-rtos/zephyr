@@ -34,10 +34,12 @@ static volatile uint32_t kernel_word;
 static ZTEST_BMEM uint32_t fake_frame[64];
 
 static volatile unsigned int oops_reason;
+static struct k_thread *volatile oops_thread;
 
 void ztest_post_fatal_error_hook(unsigned int reason, const struct arch_esf *esf)
 {
 	oops_reason = reason;
+	oops_thread = k_current_get();
 }
 
 #define USER_SVC_FN(n)                                                                             \
@@ -187,6 +189,71 @@ ZTEST(arm_user_svc, test_user_abort_from_isr)
 		zassert_equal(below[i], 0, "word %d below the stack = %#x", i, below[i]);
 	}
 }
+
+#if defined(CONFIG_BUILTIN_STACK_GUARD) || defined(CONFIG_MPU_STACK_GUARD)
+static K_THREAD_STACK_DEFINE(yield_stack, STACKSZ);
+static struct k_thread yield_thread;
+static volatile bool yield_done;
+
+static void yield_partner(void *p1, void *p2, void *p3)
+{
+	while (!yield_done) {
+		k_yield();
+	}
+}
+
+static void yield_low(void *p1, void *p2, void *p3)
+{
+	uintptr_t sp = ROUND_DOWN(k_current_get()->stack_info.start + (uintptr_t)p1, 8);
+
+	ztest_set_fault_valid(true);
+#if defined(CONFIG_FPU_SHARING)
+	/* An FP context makes arch_switch() save the most */
+	__asm__ volatile("vmov s0, %0" ::"r"(0) : "s0");
+#endif
+	__asm__ volatile("mov r4, sp\n\t"
+			 "mov sp, %0\n\t"
+			 "bl z_impl_k_yield\n\t"
+			 "mov sp, r4" ::"r"(sp)
+			 : "r0", "r1", "r2", "r3", "r4", "r12", "lr", "memory", "cc");
+	ztest_set_fault_valid(false);
+}
+
+/* A thread calls k_yield() with its SP lower and lower above the bottom
+ * of its stack.  Once its stack overflows, the stack fault must abort
+ * that thread, and not the one it switches to.  The cooperative test
+ * thread starts the threads in creation order.  When the partner runs
+ * first, arch_switch() saved it and restores it in thread mode.
+ * Otherwise the partner is new, and an SVC resumes it.
+ */
+ZTEST(arm_user_svc, test_switch_stack_overflow)
+{
+	for (uint32_t i = 0; i < 128; i++) {
+		uint32_t off = (i % 64) * 8;
+		bool partner_first = i < 64;
+
+		yield_done = false;
+		oops_thread = NULL;
+		if (partner_first) {
+			k_thread_create(&yield_thread, yield_stack, STACKSZ, yield_partner, NULL,
+					NULL, NULL, K_PRIO_PREEMPT(1), 0, K_NO_WAIT);
+		}
+		k_thread_create(&user_thread, user_stack, STACKSZ, yield_low,
+				(void *)(uintptr_t)off, NULL, NULL, K_PRIO_PREEMPT(1), 0,
+				K_NO_WAIT);
+		if (!partner_first) {
+			k_thread_create(&yield_thread, yield_stack, STACKSZ, yield_partner, NULL,
+					NULL, NULL, K_PRIO_PREEMPT(1), 0, K_NO_WAIT);
+		}
+		k_thread_join(&user_thread, K_FOREVER);
+		yield_done = true;
+		zassert_equal(k_thread_join(&yield_thread, K_MSEC(100)), 0, "partner gone");
+		zassert_true(oops_thread == NULL || oops_thread == &user_thread,
+			     "offset %u, partner first %d: fault blamed on %p", off, partner_first,
+			     oops_thread);
+	}
+}
+#endif
 
 #if defined(CONFIG_FPU_SHARING)
 static K_THREAD_STACK_DEFINE(fp_stack, STACKSZ);
