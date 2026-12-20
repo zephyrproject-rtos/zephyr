@@ -2383,12 +2383,12 @@ ZTEST(net_socket_tls, test_send_non_block)
 /* Data of the send that stops with a held record in the held record tests. */
 #define HELD_TEST_STR "BBBB"
 
-/* Fill the window of the peer, then make a TLS send stop on a full window:
- * mbed TLS then holds the record of HELD_TEST_STR. On return the peer has
+/* Fill the window of the peer, then make a TLS send of data stop on a full
+ * window: mbed TLS then holds the record of data. On return the peer has
  * TEST_STR_SMALL unread. With send_timeout, the send that stops is a blocking
  * send that ends on SO_SNDTIMEO, else a send with MSG_DONTWAIT.
  */
-static void held_record_prepare(bool send_timeout)
+static void held_record_prepare_data(bool send_timeout, const char *data)
 {
 	int buf_optval = TLS_RECORD_OVERHEAD + sizeof(TEST_STR_SMALL) - 1;
 	struct timeval timeo_optval = {
@@ -2420,9 +2420,15 @@ static void held_record_prepare(bool send_timeout)
 		flags = 0;
 	}
 
-	ret = zsock_send(c_sock, HELD_TEST_STR, strlen(HELD_TEST_STR), flags);
+	ret = zsock_send(c_sock, data, strlen(data), flags);
 	zassert_equal(ret, -1, "zsock_send() should've failed");
 	zassert_equal(errno, EAGAIN, "Unexpected errno value: %d", errno);
+}
+
+/* As held_record_prepare_data(), with the record of HELD_TEST_STR. */
+static void held_record_prepare(bool send_timeout)
+{
+	held_record_prepare_data(send_timeout, HELD_TEST_STR);
 }
 
 /* The peer must get exactly the expected record now. The timeout, far above
@@ -2510,6 +2516,61 @@ ZTEST(net_socket_tls, test_send_held_record_longer_retry)
 	zassert_equal(ret, 4, "zsock_send() failed (%zd, errno %d)", ret, errno);
 
 	held_record_expect_rx("DDDD");
+	held_record_expect_no_rx();
+
+	test_sockets_close();
+
+	k_sleep(TCP_TEARDOWN_TIMEOUT);
+}
+
+/* A zero-length send that stops on a full window leaves an empty record in
+ * mbed TLS. The next send flushes that record first and then sends its own
+ * data, so the data is not reported as sent without going out.
+ */
+ZTEST(net_socket_tls, test_send_empty_record_pending)
+{
+	struct timeval timeo_optval = {
+		.tv_sec = 0,
+		.tv_usec = 300000,
+	};
+	uint8_t rx_buf[16];
+	ssize_t ret;
+
+	held_record_prepare_data(false, "");
+
+	held_record_expect_rx(TEST_STR_SMALL);
+
+	/* Wait for the window to update. */
+	k_sleep(K_MSEC(10));
+
+	/* The empty record goes out and fills the window again, so mbed TLS
+	 * now holds the record of HELD_TEST_STR.
+	 */
+	ret = zsock_send(c_sock, HELD_TEST_STR, strlen(HELD_TEST_STR), ZSOCK_MSG_DONTWAIT);
+	zassert_equal(ret, -1, "zsock_send() should've failed");
+	zassert_equal(errno, EAGAIN, "Unexpected errno value: %d", errno);
+
+	/* The peer reads the empty record, which gives no data, so the receive
+	 * ends on its timeout.
+	 */
+	ret = zsock_setsockopt(new_sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_RCVTIMEO, &timeo_optval,
+			       sizeof(timeo_optval));
+	zassert_equal(ret, 0, "zsock_setsockopt() failed (%d)", errno);
+
+	ret = zsock_recv(new_sock, rx_buf, sizeof(rx_buf), 0);
+	zassert_equal(ret, -1, "the peer got %zd bytes of an empty record", ret);
+	zassert_equal(errno, EAGAIN, "Unexpected errno value: %d", errno);
+
+	/* Wait for the window to update (min. 100 ms due to silly window
+	 * protection).
+	 */
+	k_sleep(K_MSEC(150));
+
+	ret = zsock_send(c_sock, HELD_TEST_STR, strlen(HELD_TEST_STR), ZSOCK_MSG_DONTWAIT);
+	zassert_equal(ret, strlen(HELD_TEST_STR), "zsock_send() failed (%zd, errno %d)", ret,
+		      errno);
+
+	held_record_expect_rx(HELD_TEST_STR);
 	held_record_expect_no_rx();
 
 	test_sockets_close();
