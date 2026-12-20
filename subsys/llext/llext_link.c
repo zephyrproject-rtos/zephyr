@@ -542,7 +542,7 @@ int llext_link(struct llext_loader *ldr, struct llext *ext)
 			return -ENOEXEC;
 		}
 
-		if (llext_has_et_dyn_image(ext) || llext_is_sectioned_et_dyn(ldr)) {
+		if (llext_has_et_dyn_image(ext) || llext_is_sectioned_et_dyn(ldr, ext)) {
 			if ((shdr->sh_flags & SHF_ALLOC) == 0U) {
 				continue;
 			}

@@ -207,8 +207,9 @@ static int llext_load_elf_data(struct llext_loader *ldr, struct llext *ext)
 		return -ENOEXEC;
 	}
 
-	/* Where ET_DYN files load as one image, the LLEXT_TYPE choice selects the accepted type. */
+	/* Where ET_DYN files only load as one image, LLEXT_TYPE selects the accepted type. */
 	if (IS_ENABLED(CONFIG_ARCH_HAS_LLEXT_ET_DYN) &&
+	    !IS_ENABLED(CONFIG_ARCH_HAS_LLEXT_ET_DYN_SECTIONS) &&
 	    ldr->hdr.e_type != (LLEXT_ET_DYN_IMAGE ? ET_DYN : ET_REL)) {
 		LOG_ERR("ELF file type %x is not the selected LLEXT_TYPE", ldr->hdr.e_type);
 		return -ENOEXEC;
@@ -525,7 +526,8 @@ static int llext_map_sections(struct llext_loader *ldr, struct llext *ext,
 		}
 
 		/* A pre-located file may still leave some sections unplaced */
-		ldr->sect_map[i].pre_located = ldr_parm->pre_located && !LLEXT_ET_DYN_IMAGE &&
+		ldr->sect_map[i].pre_located = ldr_parm->pre_located &&
+					       !llext_et_dyn_as_image(ldr, ldr_parm) &&
 					       shdr->sh_addr != 0U;
 
 		if (region->sh_type == SHT_NULL) {
