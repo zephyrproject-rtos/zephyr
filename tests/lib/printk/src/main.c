@@ -6,6 +6,7 @@
 #include <zephyr/ztest.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/printk.h>
+#include <zephyr/sys/printk-hooks.h>
 #include <zephyr/tc_capture.h>
 
 #define STACK_SIZE (1024 + CONFIG_TEST_EXTRA_STACK_SIZE)
@@ -89,6 +90,35 @@ static void vprintk_unlocked_worker(void *p1, void *p2, void *p3)
 	ARG_UNUSED(p3);
 
 	call_vprintk_unlocked("user %s %d %x\n", "vprintk", -42, 0xdead);
+}
+
+/* UTF-8 text: every byte of a non-ASCII character is above 0x7F */
+#define NON_ASCII_TEXT "caf\xc3\xa9 \xe2\x82\xac"
+
+static char hook_out[64];
+static size_t hook_len;
+
+/*
+ * Records the output instead of printing it: twister fails a test that
+ * writes a byte above 0x7F to the console.
+ */
+static int record_char_out(int c)
+{
+	if (hook_len < (sizeof(hook_out) - 1U)) {
+		hook_out[hook_len] = (char)c;
+		hook_len++;
+	}
+
+	return c;
+}
+
+static void printk_non_ascii_worker(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	printk("user " NON_ASCII_TEXT " %s end\n", NON_ASCII_TEXT);
 }
 
 static void k_str_out_worker(void *p1, void *p2, void *p3)
@@ -324,6 +354,50 @@ ZTEST(lib_printk, test_printk_vprintk_unlocked_user_context_output)
 	tc_capture_clear();
 	run_in_user_thread(vprintk_unlocked_worker);
 	expect_captured("user vprintk -42 dead\n");
+}
+
+/**
+ * @brief Verify that printk() passes on bytes above 0x7F.
+ *
+ * @details
+ * The bytes of a non-ASCII character in UTF-8 text are above 0x7F,
+ * which makes them negative where char is a signed type. The test
+ * prints such text from the format string and from a string argument,
+ * in kernel and in user context, and verifies that these bytes and the
+ * text that follows them reach the character output hook. A hook of
+ * the test records the output, so that it does not reach the console.
+ *
+ * Test steps:
+ * - Install a character output hook that records the output.
+ * - Call printk() from kernel context with non-ASCII text in the
+ *   format string and in a string argument.
+ * - Compare the recorded output to the expected string.
+ * - Repeat with printk() called in a user mode worker thread.
+ * - Restore the previous hook.
+ *
+ * Expected result:
+ * - The whole string is recorded in both contexts.
+ *
+ * @see printk()
+ */
+ZTEST(lib_printk, test_printk_non_ascii_output)
+{
+	printk_hook_fn_t prev_hook = __printk_get_hook();
+
+	__printk_hook_install(record_char_out);
+
+	hook_len = 0U;
+	printk("kernel " NON_ASCII_TEXT " %s end\n", NON_ASCII_TEXT);
+	hook_out[hook_len] = '\0';
+	hook_len = 0U;
+	__printk_hook_install(prev_hook);
+	zassert_str_equal(hook_out, "kernel " NON_ASCII_TEXT " " NON_ASCII_TEXT " end\n");
+
+	__printk_hook_install(record_char_out);
+	run_in_user_thread(printk_non_ascii_worker);
+	hook_out[hook_len] = '\0';
+	__printk_hook_install(prev_hook);
+	zassert_str_equal(hook_out, "user " NON_ASCII_TEXT " " NON_ASCII_TEXT " end\n");
 }
 
 /**
