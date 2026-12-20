@@ -189,9 +189,10 @@ server takes an allocation that came without a challenge as a failure.
 
 In :c:enumerator:`TURN_ALLOCATION_ALLOCATED` the ``relayed`` member is the
 relayed transport address, ``mapped`` the address the server sees the device
-at, as a Binding request would tell it, and ``lifetime_s`` the time the server
-keeps the allocation for. A server may leave the second address out; the member
-is then zeroed.
+at, as a Binding request would tell it, ``lifetime_s`` the time the server
+keeps the allocation for and ``expires_ms`` the time on the clock of the
+application that it runs out. A server may leave the second address out; the
+member is then zeroed.
 
 A datagram is the response only if it comes from the server and carries the
 transaction id of the request in flight. For any other one
@@ -245,9 +246,10 @@ Keeping and deleting the allocation
 The server deletes an allocation when its lifetime runs out, 10 minutes after
 the last Allocate or Refresh transaction unless the server sets another time
 (:rfc:`8656` section 6). The client has no timer for it: the application calls
-:c:func:`turn_refresh_start` before ``lifetime_s`` seconds have passed,
+:c:func:`turn_refresh_start` before its clock reaches ``expires_ms``,
 :rfc:`8656` section 8 suggests a minute before that. The lifetime in the request
-is a wish; the one the server grants is in ``lifetime_s`` after the transaction.
+is a wish; the one the server grants is in ``lifetime_s`` after the transaction,
+and ``expires_ms`` is that long after the start of the transaction.
 
 A lifetime of 0 deletes the allocation and brings it to
 :c:enumerator:`TURN_ALLOCATION_RELEASED`. An application that needs the
@@ -294,6 +296,7 @@ it: the application renews the permissions it needs before they run out. The
 out. An allocation holds :kconfig:option:`CONFIG_TURN_MAX_PERMISSIONS` of them:
 while that many are in force, :c:func:`turn_create_permission_start` returns
 ``-ENOSPC`` for one more IP address. The permissions end with the allocation.
+That is when it is deleted and when its ``expires_ms`` has passed.
 
 :c:func:`turn_send_build` writes a Send indication, which asks the server to
 send data from the relayed address to a peer, and :c:func:`turn_data_parse`
