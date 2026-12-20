@@ -92,7 +92,9 @@ static inline void z_waitq_init(_wait_q_t *w)
 
 static inline struct k_thread *z_waitq_head_locked(_wait_q_t *w)
 {
-	return (struct k_thread *)sys_dlist_peek_head(&w->waitq);
+	struct k_thread *thread = NULL;
+
+	return SYS_DLIST_PEEK_HEAD_CONTAINER(&w->waitq, thread, base.qnode_dlist);
 }
 
 #endif /* !CONFIG_WAITQ_SCALABLE */
