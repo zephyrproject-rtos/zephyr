@@ -70,7 +70,7 @@
 #define RANGE_MATCH   0
 
 /* POSIX character class matching was missing from the BSD version. This was added in 2025 */
-static int rangematch_cc(const char **pattern, int ch)
+static int rangematch_cc(const char **pattern, unsigned char ch)
 {
 	typedef unsigned long long ull;
 
@@ -204,7 +204,7 @@ static int rangematch(const char **pattern, char test, int flags)
 				return RANGE_ERROR;
 			}
 		} else {
-			switch (rangematch_cc(&pat, test)) {
+			switch (rangematch_cc(&pat, (unsigned char)test)) {
 			case RANGE_ERROR:
 				/* not a character class, proceed below */
 				break;
@@ -230,10 +230,6 @@ static int rangematch(const char **pattern, char test, int flags)
 			pat++;
 			if (c2 == EOS) {
 				return RANGE_ERROR;
-			}
-
-			if (flags & FNM_CASEFOLD) {
-				c2 = tolower((int)c2);
 			}
 
 			if (c <= test && test <= c2) {
