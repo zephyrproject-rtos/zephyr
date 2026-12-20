@@ -48,6 +48,8 @@ LOG_MODULE_DECLARE(airoc, CONFIG_WIFI_LOG_LEVEL);
 #define GSPI_CSR_ALP_REQ     0x08U
 #define GSPI_CSR_ALP_OK      0x40U
 #define GSPI_WATERMARK       32U
+/* Frame control register: drop the frame the device is sending */
+#define GSPI_FCTL_RD_TERM    BIT(0)
 
 #define GSPI_CMD(wr, fn, addr, len)                                                                \
 	(((uint32_t)(wr) << 31) | BIT(30) | ((uint32_t)(fn) << 28) | (((addr) & 0x1FFFFU) << 11) | \
@@ -324,13 +326,25 @@ static int gspi_rx_frame(const struct device *dev, uint8_t **frame, size_t *len)
 	}
 	n = GSPI_ST_FRAME_LEN(status);
 	if (n == 0U || (status & GSPI_ST_UNDERFLOW) != 0U) {
-		/* Out of step with the device: make it drop what it holds. */
-		return airoc_reg_write(dev, AIROC_F1_FRAME_CTL, 1);
+		/* Return an error so caller retries. */
+		ret = airoc_reg_write(dev, AIROC_F1_FRAME_CTL, GSPI_FCTL_RD_TERM);
+		return (ret != 0) ? ret : -EIO;
 	}
 	*frame = data->rx_buf;
 	*len = n;
+	ret = gspi_xfer(dev, GSPI_CMD(0, AIROC_F2, 0, n), NULL, 0, data->rx_buf, ROUND_UP(n, 4U));
+	if (ret != 0) {
+		int term;
 
-	return gspi_xfer(dev, GSPI_CMD(0, AIROC_F2, 0, n), NULL, 0, data->rx_buf, ROUND_UP(n, 4U));
+		/* The read may have consumed part of the frame; try to drop it just in case. */
+		*len = 0;
+		term = airoc_reg_write(dev, AIROC_F1_FRAME_CTL, GSPI_FCTL_RD_TERM);
+		if (term != 0) {
+			LOG_ERR("frame terminate failed: %d", term);
+		}
+	}
+
+	return ret;
 }
 
 static int gspi_tx_frame(const struct device *dev, uint8_t *buf, size_t len)

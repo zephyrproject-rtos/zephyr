@@ -26,6 +26,8 @@ LOG_MODULE_REGISTER(airoc, CONFIG_WIFI_LOG_LEVEL);
 #define AIROC_RX_BURST         16
 #define AIROC_TX_BURST         8
 #define AIROC_RX_ERROR_MAX     8U
+/* Wait before a failed bus access is retried without a new interrupt, for the device to recover */
+#define AIROC_RETRY_MS         2
 /*
  * The device interrupt can trail a frame by a millisecond. While a control
  * reply is waited for, frames are looked for this often without it.
@@ -434,6 +436,10 @@ static bool airoc_rx_pass(const struct device *dev)
 			if (++data->rx_errors >= AIROC_RX_ERROR_MAX) {
 				LOG_ERR("%u frame reads failed", data->rx_errors);
 				airoc_die(dev);
+			} else {
+				/* A failed read can leave frames queued so retry. */
+				k_msleep(AIROC_RETRY_MS);
+				k_event_post(&data->events, AIROC_EV_IRQ);
 			}
 			return false;
 		}
