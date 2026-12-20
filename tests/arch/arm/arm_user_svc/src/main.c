@@ -269,6 +269,57 @@ ZTEST(arm_user_svc, test_user_fp_regs)
 		}
 	}
 }
+
+static K_SEM_DEFINE(sem_c, 0, 1);
+static volatile uint32_t spin_done;
+static volatile uint32_t reader_s0;
+
+static void fp_spinner(void *p1, void *p2, void *p3)
+{
+	__asm__ volatile("vmov s0, %0" ::"r"(0xccccccccU) : "s0");
+	while (spin_done == 0U) {
+	}
+}
+
+static void fp_reader(void *p1, void *p2, void *p3)
+{
+	uint32_t s0;
+
+	k_sem_take(&sem_c, K_FOREVER);
+	__asm__ volatile("vmov %0, s0" : "=r"(s0));
+	reader_s0 = s0;
+	spin_done = 1U;
+}
+
+static void fp_wake_reader(struct k_timer *timer)
+{
+	k_sem_give(&sem_c);
+}
+
+/* A thread without FP context, switched in by PendSV in place of a
+ * thread with one, must not see its FP registers
+ */
+ZTEST(arm_user_svc, test_fp_regs_preempted)
+{
+	static struct k_timer timer;
+
+	if (!IS_ENABLED(CONFIG_USE_SWITCH)) {
+		ztest_test_skip();
+	}
+
+	spin_done = 0U;
+	reader_s0 = 0U;
+	k_timer_init(&timer, fp_wake_reader, NULL);
+	k_thread_create(&fp_thread, fp_stack, STACKSZ, fp_reader, NULL, NULL, NULL,
+			K_PRIO_PREEMPT(0), 0, K_NO_WAIT);
+	k_thread_create(&user_thread, user_stack, STACKSZ, fp_spinner, NULL, NULL, NULL,
+			K_PRIO_PREEMPT(1), K_FP_REGS, K_NO_WAIT);
+	k_timer_start(&timer, K_MSEC(5), K_NO_WAIT);
+	k_thread_join(&user_thread, K_FOREVER);
+	k_thread_join(&fp_thread, K_FOREVER);
+
+	zassert_not_equal(reader_s0, 0xccccccccU, "s0 of another thread");
+}
 #endif
 
 ZTEST_SUITE(arm_user_svc, NULL, NULL, NULL, NULL, NULL);

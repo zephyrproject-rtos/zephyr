@@ -31,6 +31,10 @@
 #define ARM_M_SWITCH_HOOK
 #endif
 
+/* FPCCR and its LSPACT bit */
+#define ARM_M_FPCCR        0xE000EF34
+#define ARM_M_FPCCR_LSPACT 0x1
+
 /*
  * switch_out: \sp = PSP, lr = EXC_RETURN of the outgoing thread, and
  * with CONFIG_ARM_STORE_EXC_RETURN, r2 = the outgoing thread.
@@ -75,8 +79,32 @@
     vldmia r0!, {s16-s31}
     b 2f
 1:
-    /* No FP context: don't leak the previous FPSCR */
+    /* No FP context.  An FP instruction executed in this exception, as
+     * the save of an outgoing FP context, sets CONTROL.FPCA: clear the
+     * registers it may have left.  Otherwise, they hold no values of
+     * another thread.
+     */
+    mrs r1, CONTROL
+    tst r1, #_CONTROL_FPCA_Msk
     mov r1, #0
+    beq 6f
+    vmov s0, s1, r1, r1
+    vmov s2, s3, r1, r1
+    vmov s4, s5, r1, r1
+    vmov s6, s7, r1, r1
+    vmov s8, s9, r1, r1
+    vmov s10, s11, r1, r1
+    vmov s12, s13, r1, r1
+    vmov s14, s15, r1, r1
+    vmov s16, s17, r1, r1
+    vmov s18, s19, r1, r1
+    vmov s20, s21, r1, r1
+    vmov s22, s23, r1, r1
+    vmov s24, s25, r1, r1
+    vmov s26, s27, r1, r1
+    vmov s28, s29, r1, r1
+    vmov s30, s31, r1, r1
+6:
     vmsr fpscr, r1
 2:
 #endif

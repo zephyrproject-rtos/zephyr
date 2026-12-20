@@ -267,6 +267,19 @@ SECTION_FUNC(TEXT, z_arm_pendsv)
     bl arm_m_switch_user_stack_fail
     pop {r0, lr}
 .L_no_save:
+#if defined(CONFIG_FPU_SHARING)
+    /* Drop the lazy FP state of the aborted thread, whose frame may be
+     * anywhere, and set CONTROL.FPCA for switch_in to clear its FP
+     * registers
+     */
+    ldr r1, =ARM_M_FPCCR
+    ldr r2, [r1]
+    bic r2, r2, #ARM_M_FPCCR_LSPACT
+    str r2, [r1]
+    mrs r1, CONTROL
+    orr r1, r1, #_CONTROL_FPCA_Msk
+    msr CONTROL, r1
+#endif
 #if defined(ARM_M_SWITCH_HOOK)
     mov r3, #0
 #endif
