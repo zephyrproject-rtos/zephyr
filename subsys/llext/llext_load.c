@@ -1101,13 +1101,12 @@ int do_llext_load(struct llext_loader *ldr, struct llext *ext,
 	}
 
 	/*
-	 * The table of global symbols is only read by the Xtensa linking code
-	 * and, with CONFIG_LLEXT_IMPORT_ALL_GLOBALS, to build the export table;
-	 * debug builds keep it for inspection. Skip it otherwise, as it can be
-	 * large and is allocated when the heap is at its fullest.
+	 * The table of global symbols is only needed to build the export table
+	 * with CONFIG_LLEXT_IMPORT_ALL_GLOBALS. Debug builds keep it for
+	 * inspection. Skip it otherwise, as it can be large and is allocated
+	 * when the heap is at its fullest.
 	 */
-	if (IS_ENABLED(CONFIG_XTENSA) || IS_ENABLED(CONFIG_LLEXT_IMPORT_ALL_GLOBALS) ||
-	    IS_ENABLED(CONFIG_LLEXT_LOG_LEVEL_DBG)) {
+	if (IS_ENABLED(CONFIG_LLEXT_IMPORT_ALL_GLOBALS) || IS_ENABLED(CONFIG_LLEXT_LOG_LEVEL_DBG)) {
 		LOG_DBG("Counting exported symbols...");
 		ret = llext_count_export_syms(ldr, ext);
 		if (ret != 0) {
@@ -1132,7 +1131,7 @@ int do_llext_load(struct llext_loader *ldr, struct llext *ext,
 
 	if (ldr_parm->relocate_local) {
 		LOG_DBG("Linking ELF...");
-		ret = llext_link(ldr, ext, ldr_parm);
+		ret = llext_link(ldr, ext);
 		if (ret != 0) {
 			LOG_ERR("Failed to link, ret %d", ret);
 			goto out;
