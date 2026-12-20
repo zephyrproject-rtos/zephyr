@@ -378,6 +378,13 @@ assignments and calls whose values are not used."
 # Series 13
 #
 
+-doc_begin="K_SYSCALL_VERIFY_MSG is a statement expression that logs a failed
+check and evaluates to the result of the check. The increment operators belong
+to the logging macros it expands, where each one is a statement of its own. The
+tool reports them for the expression that contains the statement expression."
+-config=MC3A2.R13.3,reports+={safe, "any_area(any_loc(any_exp(macro(^K_SYSCALL_VERIFY_MSG$))))"}
+-doc_end
+
 -doc_begin="All developers and reviewers can be safely assumed to be well aware
 of the short-circuit evaluation strategy of such logical operators."
 -config=MC3A2.R13.5,reports+={disapplied,"any()"}
