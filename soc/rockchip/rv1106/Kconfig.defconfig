@@ -1,7 +1,7 @@
 # Copyright 2026 Patryk Koscik
 # SPDX-License-Identifier: Apache-2.0
 
-if SOC_RV1106
+if SOC_RV1106_CA7
 
 config NUM_IRQS
 	default 160
@@ -16,3 +16,50 @@ configdefault UART_NS16550_ACCESS_WORD_ONLY
 	default y
 
 endif # SOC_RV1106
+
+if SOC_RV1106_SCR1
+
+configdefault CLOCK_CONTROL
+	default y
+
+configdefault SYS_CLOCK_HW_CYCLES_PER_SEC
+	default $(dt_node_int_prop_int,/cpus/cpu@0,clock-frequency)
+
+configdefault NUM_IRQS
+	default 156 if RV1106_SCR1_INTMUX
+	default 28
+
+configdefault 2ND_LVL_ISR_TBL_OFFSET
+	default 12
+
+configdefault 2ND_LVL_INTR_00_OFFSET
+	default 11
+
+configdefault MAX_IRQ_PER_AGGREGATOR
+	default 128 if RV1106_SCR1_INTMUX
+	default 16
+
+configdefault MAX_IRQ_PER_2ND_LEVEL_AGGREGATOR
+	default 16
+
+if RV1106_SCR1_INTMUX
+
+configdefault 3RD_LVL_ISR_TBL_OFFSET
+	default 28
+
+# The first IPIC output identifies the shared INTMUX in encoded IRQs.
+configdefault 3RD_LVL_INTR_00_OFFSET
+	default 0
+
+endif # RV1106_SCR1_INTMUX
+
+configdefault RISCV_SOC_INTERRUPT_INIT
+	default y
+
+configdefault RISCV_TRAP_HANDLER_ALIGNMENT
+	default 64
+
+configdefault UART_NS16550_ACCESS_WORD_ONLY
+	default y
+
+endif # SOC_RV1106_SCR1

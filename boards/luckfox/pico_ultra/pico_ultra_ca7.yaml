@@ -1,4 +1,4 @@
-identifier: pico_ultra
+identifier: pico_ultra/rv1106/ca7
 name: Luckfox Pico Ultra
 type: mcu
 arch: arm
