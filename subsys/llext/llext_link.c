@@ -31,20 +31,6 @@ __weak int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_re
 	return -ENOTSUP;
 }
 
-__weak int arch_elf_relocate_local(struct llext_loader *ldr, struct llext *ext,
-				    const elf_rela_t *rel, const elf_sym_t *sym, uint8_t *rel_addr,
-				    const struct llext_load_param *ldr_parm)
-{
-	return -ENOTSUP;
-}
-
-__weak int arch_elf_relocate_global(struct llext_loader *ldr, struct llext *ext,
-				    const elf_rela_t *rel, const elf_sym_t *sym, uint8_t *rel_addr,
-				    const void *link_addr)
-{
-	return -ENOTSUP;
-}
-
 /*
  * Resolve addresses within the copied / merged memory regions tracked by
  * ext->mem[] and ldr->sect_map
@@ -257,9 +243,8 @@ int llext_lookup_symbol(struct llext_loader *ldr, struct llext *ext, uintptr_t *
 			}
 		}
 
-		/* An unresolved weak import of a shared library stays NULL. */
-		if (*link_addr == 0 && ldr->hdr.e_type == ET_DYN &&
-		    ELF_ST_BIND(sym->st_info) == STB_WEAK) {
+		/* An unresolved weak import stays NULL. */
+		if (*link_addr == 0 && ELF_ST_BIND(sym->st_info) == STB_WEAK) {
 			return 0;
 		}
 
@@ -345,184 +330,6 @@ int llext_lookup_symbol(struct llext_loader *ldr, struct llext *ext, uintptr_t *
 	}
 
 	return 0;
-}
-
-static int llext_link_plt(struct llext_loader *ldr, struct llext *ext, elf_shdr_t *shdr,
-			  const struct llext_load_param *ldr_parm, elf_shdr_t *tgt)
-{
-	unsigned int sh_cnt = shdr->sh_size / shdr->sh_entsize;
-	/*
-	 * CPU address where the .text section is stored, we use .text just as a
-	 * reference point
-	 */
-	uint8_t *text = ext->mem[LLEXT_MEM_TEXT];
-	int link_err = 0;
-
-	const char *sect_name = llext_section_name(ldr, ext, shdr);
-
-	if (sect_name == NULL) {
-		LOG_WRN("PLT: out of bounds string table index %u for section name, "
-			"trying to continue",
-			shdr->sh_name);
-	}
-
-	LOG_DBG("Found %p in PLT %u size %zu cnt %u text %p", (void *)sect_name, shdr->sh_type,
-		(size_t)shdr->sh_entsize, sh_cnt, (void *)text);
-
-	const elf_shdr_t *sym_shdr = ldr->sects + LLEXT_MEM_SYMTAB;
-	unsigned int sym_cnt = sym_shdr->sh_size / sym_shdr->sh_entsize;
-
-	for (unsigned int i = 0; i < sh_cnt; i++) {
-		elf_rela_t rela;
-
-		int ret = llext_seek(ldr, shdr->sh_offset + i * shdr->sh_entsize);
-
-		if (!ret) {
-			ret = llext_read(ldr, &rela, sizeof(rela));
-		}
-
-		if (ret != 0) {
-			LOG_WRN("PLT: failed to read RELA #%u, trying to continue", i);
-			continue;
-		}
-
-		/* Index in the symbol table */
-		unsigned int j = ELF_R_SYM(rela.r_info);
-
-		if (j >= sym_cnt) {
-			LOG_WRN("PLT: idx %u >= %u", j, sym_cnt);
-			continue;
-		}
-
-		elf_sym_t sym;
-
-		ret = llext_read_symbol(ldr, ext, &rela, &sym);
-		if (ret != 0) {
-			LOG_WRN("PLT: failed to read symbol table #%u RELA #%u, trying to continue",
-				j, i);
-			continue;
-		}
-
-		uint32_t stt = ELF_ST_TYPE(sym.st_info);
-
-		if (stt != STT_FUNC &&
-		    stt != STT_SECTION &&
-		    stt != STT_OBJECT &&
-		    (stt != STT_NOTYPE || sym.st_shndx != SHN_UNDEF)) {
-			continue;
-		}
-
-		const char *name = llext_symbol_name(ldr, ext, &sym);
-
-		if (name == NULL) {
-			LOG_ERR("PLT: out of bounds string table index %u for symbol name",
-				sym.st_name);
-			link_err = -ENOEXEC;
-			continue;
-		}
-
-		uint8_t *rel_addr = NULL;
-
-		if (tgt) {
-			/* Relocatable / partially linked ELF. */
-			const void *sect_ptr = llext_loaded_sect_ptr(ldr, ext, shdr->sh_info);
-
-			if (!sect_ptr) {
-				LOG_WRN("PLT: section %u not loaded, skipping", shdr->sh_info);
-				continue;
-			}
-
-			if (rela.r_offset >= tgt->sh_size) {
-				/* Type 0 is R_<arch>_NONE, which writes nothing and may
-				 * sit at the section end.
-				 */
-				if (ELF_R_TYPE(rela.r_info) == 0) {
-					continue;
-				}
-				LOG_ERR("PLT: r_offset %#zx out of target section "
-					"(size %#zx)",
-					(size_t)rela.r_offset, (size_t)tgt->sh_size);
-				if (link_err == 0) {
-					link_err = -ENOEXEC;
-				}
-				continue;
-			}
-
-			rel_addr = (uint8_t *)((uintptr_t)sect_ptr + rela.r_offset);
-		} else {
-			/* Shared / dynamically linked ELF */
-			ssize_t offset = llext_file_offset(ldr, rela.r_offset);
-
-			if (offset < 0) {
-				LOG_WRN("Offset %#zx not found in ELF, trying to continue",
-					(size_t)rela.r_offset);
-				continue;
-			}
-
-			rel_addr = llext_file_offset_to_addr(ldr, ext, offset);
-
-			if (rel_addr == NULL) {
-				LOG_WRN("PLT: offset %#zx not mapped to any loaded section, "
-					"skipping",
-					offset);
-				continue;
-			}
-		}
-
-		uint32_t stb = ELF_ST_BIND(sym.st_info);
-		const void *link_addr;
-
-		switch (stb) {
-		case STB_GLOBAL:
-			/* First try the global symbol table */
-			link_addr = llext_find_sym(NULL,
-				SYM_NAME_OR_SLID(name, sym.st_value));
-
-			if (!link_addr) {
-				/* Next try internal tables */
-				link_addr = llext_find_sym(&ext->sym_tab, name);
-			}
-
-			if (!link_addr) {
-				/* Finally try any loaded tables */
-				struct llext *dep;
-
-				link_addr = llext_find_extension_sym(name, &dep);
-				if (link_addr) {
-					llext_dependency_add(ext, dep);
-				}
-			}
-
-			if (!link_addr) {
-				LOG_WRN("PLT: cannot find idx %u name %s", j, name);
-				/* Will fail after reporting all missing symbols */
-				if (!link_err) {
-					link_err = -ENOENT;
-				}
-				break;
-			}
-
-			/* Resolve the symbol */
-			ret = arch_elf_relocate_global(ldr, ext, &rela, &sym, rel_addr, link_addr);
-			if (!link_err) {
-				link_err = ret;
-			}
-			break;
-		case STB_LOCAL:
-			ret = arch_elf_relocate_local(ldr, ext, &rela, &sym, rel_addr, ldr_parm);
-			if (!link_err) {
-				link_err = ret;
-			}
-		}
-
-		if (!link_err) {
-			LOG_DBG("symbol %s relocation @%p r-offset %#zx .text offset %#zx stb %u",
-				name, (void *)rel_addr, (size_t)rela.r_offset,
-				(size_t)ldr->sects[LLEXT_MEM_TEXT].sh_offset, stb);
-		}
-	}
-
-	return link_err;
 }
 
 /* ET_DYN r_offset is a VMA, not an offset into sh_info. */
@@ -682,7 +489,7 @@ static int llext_link_static(struct llext_loader *ldr, struct llext *ext, elf_sh
 	return 0;
 }
 
-int llext_link(struct llext_loader *ldr, struct llext *ext, const struct llext_load_param *ldr_parm)
+int llext_link(struct llext_loader *ldr, struct llext *ext)
 {
 	const char *name;
 	int link_err = 0;
@@ -733,34 +540,6 @@ int llext_link(struct llext_loader *ldr, struct llext *ext, const struct llext_l
 				"for section name",
 				i, shdr->sh_name);
 			return -ENOEXEC;
-		}
-
-		/*
-		 * FIXME: The Xtensa port is currently using a different way of
-		 * handling relocations that ultimately results in separate
-		 * arch-specific code paths. This code should be merged with
-		 * the logic below once the differences are resolved.
-		 */
-		if (IS_ENABLED(CONFIG_XTENSA)) {
-			elf_shdr_t *tgt;
-
-			if (strcmp(name, ".rela.plt") == 0 ||
-			    strcmp(name, ".rela.dyn") == 0) {
-				tgt = NULL;
-			} else {
-				/*
-				 * Entries in .rel.X and .rela.X sections describe references in
-				 * section .X to local or global symbols. They point to entries
-				 * in the symbol table, describing respective symbols
-				 */
-				tgt = ext->sect_hdrs + shdr->sh_info;
-			}
-
-			ret = llext_link_plt(ldr, ext, shdr, ldr_parm, tgt);
-			if (ret < 0) {
-				return ret;
-			}
-			continue;
 		}
 
 		if (llext_has_et_dyn_image(ext) || llext_is_sectioned_et_dyn(ldr)) {

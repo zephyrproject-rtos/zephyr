@@ -36,7 +36,7 @@ config LLEXT_TYPE_ELF_RELOCATABLE
 
 config LLEXT_TYPE_ELF_SHAREDLIB
 	bool "Shared library ELF file"
-	# Xtensa keeps its own shared library loader
+	# Xtensa loads shared libraries section by section
 	depends on XTENSA || \
 		(ARCH_HAS_LLEXT_ET_DYN && TOOLCHAIN_SUPPORTS_LLEXT_ET_DYN && !USERSPACE)
 	help
