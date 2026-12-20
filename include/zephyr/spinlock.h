@@ -334,7 +334,10 @@ static ALWAYS_INLINE void k_spin_unlock(struct k_spinlock *l,
 {
 	ARG_UNUSED(l);
 #ifdef CONFIG_SPIN_VALIDATE
-	__ASSERT(z_spin_unlock_valid(l), "Not my spinlock %p", l);
+	bool valid = z_spin_unlock_valid(l);
+
+	__ASSERT(valid, "Not my spinlock %p", l);
+	ARG_UNUSED(valid);
 
 #if defined(CONFIG_SPIN_LOCK_TIME_LIMIT) && (CONFIG_SPIN_LOCK_TIME_LIMIT != 0)
 	uint32_t delta = sys_clock_cycle_get_32() - l->lock_time;
@@ -392,7 +395,10 @@ static ALWAYS_INLINE void k_spin_release(struct k_spinlock *l)
 {
 	ARG_UNUSED(l);
 #ifdef CONFIG_SPIN_VALIDATE
-	__ASSERT(z_spin_unlock_valid(l), "Not my spinlock %p", l);
+	bool valid = z_spin_unlock_valid(l);
+
+	__ASSERT(valid, "Not my spinlock %p", l);
+	ARG_UNUSED(valid);
 #endif
 #ifdef CONFIG_SMP
 #ifdef CONFIG_TICKET_SPINLOCKS
