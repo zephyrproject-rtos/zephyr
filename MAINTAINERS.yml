@@ -546,6 +546,20 @@ BLIIoT Platforms:
   labels:
     - "platform: BLIIoT"
 
+Baochip Platforms:
+  status: maintained
+  maintainers:
+    - cfriedt
+  files:
+    - boards/baochip/
+    - dts/riscv/baochip/
+    - soc/baochip/
+  files-regex:
+    - .*bao1x.*
+    - .*baochip.*
+  labels:
+    - "platform: Baochip"
+
 Base OS:
   status: maintained
   maintainers:
