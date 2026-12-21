@@ -143,6 +143,20 @@
 					 0x7f>;
 		};
 
+		pdma0: dma@40011800 {
+			compatible = "nuvoton,npcx-pdma";
+			reg = <0x40011800 0x48c>;
+			interrupts = <72 3>;
+			/* PDMA share the same power down bit with GDMA */
+			clocks = <&pcc NPCX_CLOCK_BUS_AHB6 NPCX_PWDWN_CTL3 7>;
+			dma-channels = <9>;
+			dma-requests = <15>;
+			#dma-cells = <3>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
 		/* Wake-up input source mapping for GPIOs in npck6 series */
 		gpio0: gpio@40081000 {
 			wui-maps = <&wui_io00 &wui_io01 &wui_io02 &wui_io03
