@@ -48,7 +48,12 @@
 /** Keep GPIO pin enabled as output */
 #define ESP32_GPIO_PIN_OUT_EN (1 << 12)
 
-/** Keep GPIO pin enabled as input */
+/** Keep GPIO pin enabled as input.
+ *
+ * Note that the pin glitch filter state is not preserved implicitly:
+ * reconfiguring a pin with ESP32_GPIO_PIN_IN_EN without
+ * ESP32_GPIO_PIN_GLITCH_FILTER_EN disables a previously enabled filter.
+ */
 #define ESP32_GPIO_PIN_IN_EN (1 << 13)
 
 /** @} */
@@ -82,6 +87,38 @@
 
 /** Enable GPIO state hold during sleep */
 #define ESP32_GPIO_SLEEP_HOLD_EN (1 << 14)
+
+/** @} */
+
+/**
+ * @name GPIO input pin glitch filter flag
+ *
+ * Enable the fixed hardware pin glitch filter (IO_MUX 2-clock synchronizer
+ * filter) on a GPIO input pin. Because the input is sampled asynchronously
+ * at the active IO_MUX clock rate, pulses shorter than one IO_MUX clock
+ * cycle are guaranteed to be filtered out, pulses of two IO_MUX clock cycles
+ * or longer are guaranteed to pass, and pulses between one and two cycles
+ * depend on the sampling clock phase.
+ *
+ * The driver leaves the shared IO_MUX clock source unchanged so other IO_MUX
+ * consumers are not disturbed. The effective filter window therefore depends
+ * on the currently selected IO_MUX clock (for example, APB at 80 MHz on
+ * ESP32-S2/S3/C3, or the boot-time XTAL clock on SoCs with a selectable
+ * IO_MUX clock such as ESP32-C6/C5/H2/P4/S31).
+ *
+ * Valid when combined with GPIO_INPUT or ESP32_GPIO_PIN_IN_EN; returns
+ * -EINVAL otherwise. Every gpio_pin_configure() call updates the filter state
+ * to match this flag, so omitting it (including when reconfiguring with
+ * GPIO_OUTPUT | ESP32_GPIO_PIN_IN_EN) disables a previously enabled filter.
+ *
+ * Only supported on SoCs with pin glitch filter hardware
+ * (SOC_GPIO_SUPPORT_PIN_GLITCH_FILTER).
+ *
+ * @{
+ */
+
+/** Enable GPIO input pin glitch filter */
+#define ESP32_GPIO_PIN_GLITCH_FILTER_EN (1U << 15)
 
 /** @} */
 

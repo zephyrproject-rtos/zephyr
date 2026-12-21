@@ -56,6 +56,11 @@ static int gpio_esp32_lp_configure(const struct device *dev, gpio_pin_t pin, gpi
 		return -EINVAL;
 	}
 
+	if ((flags & ESP32_GPIO_PIN_GLITCH_FILTER_EN) != 0U) {
+		LOG_ERR("GPIO glitch filter not supported on LP GPIO");
+		return -ENOTSUP;
+	}
+
 	rtcio_hal_function_select(pin, RTCIO_LL_FUNC_RTC);
 
 	if (flags & GPIO_OUTPUT) {

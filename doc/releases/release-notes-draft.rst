@@ -579,6 +579,11 @@ Devicetree
   Configure the optional ``cd-gpios`` property in :dtcompatible:`espressif,esp32-sdhc-slot`.
   An optional sleep pinctrl state controls the signal pins while card power is off.
 
+* Espressif GPIO controllers (:dtcompatible:`espressif,esp32-gpio`) support the hardware
+  ``IO_MUX`` pin glitch filter on SoCs with pin glitch filter hardware via the
+  :c:macro:`ESP32_GPIO_PIN_GLITCH_FILTER_EN` vendor flag, usable from devicetree or at runtime
+  with :c:func:`gpio_pin_configure`.
+
 * On NXP RW61x, the wakeup routes used by the PM, wireless and RD button
   samples can be configured through ``wakeup-ctrls`` using named wakeup
   source specifiers. Peripheral alarm, interrupt and pin configuration remain separate
