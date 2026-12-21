@@ -11,6 +11,13 @@ properties:
   reg:
     required: true
 
+  unit:
+    type: int
+    required: true
+    enum: [0, 1]
+    description: |
+      ADC unit number (0 for S12AD, 1 for S12AD1).
+
   vref-mv:
     type: int
     required: true
