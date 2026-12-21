@@ -436,6 +436,14 @@ Nested interrupts share the Zephyr interrupt stack, and bridged host calls made
 from an interrupt use the original pthread stack.
 The interrupted thread's stack is restored before rescheduling.
 
+The dual-stack tests check the guest, pthread, and interrupt stack ranges.
+They also cover timer wakeup, thread join, and scheduling after a nested
+interrupt. Run them on a Linux host with glibc.
+
+.. code-block:: console
+
+   west twister -T tests/boards/native_sim/dual_stack -p native_sim/native -p native_sim/native/64
+
 When using this architecture, the code is compiled natively for the host system,
 and typically as a 32-bit binary assuming pointer and integer types are 32-bits
 wide.
