@@ -24,7 +24,8 @@ tests:
       - rpmsg
     extra_args:
       - EXTRA_CONF_FILE="overlay-rpmsg-uart.conf"
-      - DTC_OVERLAY_FILE="rpmsg-uart.overlay"
+    extra_dtc_overlay_files:
+      - rpmsg-uart.overlay
   sample.shell.shell_module.usb:
     depends_on: usbd
     tags:
@@ -34,7 +35,8 @@ tests:
     min_ram: 40
     extra_args:
       - EXTRA_CONF_FILE="overlay-usb.conf"
-      - DTC_OVERLAY_FILE="usb.overlay"
+    extra_dtc_overlay_files:
+      - usb.overlay
     integration_platforms:
       - frdm_k64f
   sample.shell.shell_module.minimal:
@@ -74,7 +76,8 @@ tests:
       - posix
     extra_args:
       - EXTRA_CONF_FILE="overlay-bt.conf"
-      - DTC_OVERLAY_FILE="bt.overlay"
+    extra_dtc_overlay_files:
+      - bt.overlay
   sample.shell.shell_module.spp:
     build_only: true
     platform_allow:
