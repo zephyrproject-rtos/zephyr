@@ -216,6 +216,7 @@ static int cdc_ecm_out_start(struct usbd_class_data *const c_data)
 	ep = cdc_ecm_get_bulk_out(c_data);
 	buf = cdc_ecm_buf_alloc(ep);
 	if (buf == NULL) {
+		atomic_clear_bit(&data->state, CDC_ECM_OUT_ENGAGED);
 		return -ENOMEM;
 	}
 
@@ -223,6 +224,7 @@ static int cdc_ecm_out_start(struct usbd_class_data *const c_data)
 	if (ret) {
 		LOG_ERR("Failed to enqueue net_buf for 0x%02x", ep);
 		net_buf_unref(buf);
+		atomic_clear_bit(&data->state, CDC_ECM_OUT_ENGAGED);
 	}
 
 	return  ret;
