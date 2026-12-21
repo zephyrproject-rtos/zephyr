@@ -167,6 +167,12 @@ first, so the common declaration cannot carry the storage class."
 -config=MC3A2.R8.8,reports+={deliberate, "any_area(any_loc(file(^(.*/)?include/zephyr/arch/cache\\.h$)))"}
 -doc_end
 
+-doc_begin="LOG_MODULE_REGISTER() and LOG_MODULE_DECLARE() define the pointers
+to the log data of a module once per file, for every log call of the file. They
+are used at file scope, however many functions of the file log a message."
+-config=MC3A2.R8.9,reports+={deliberate, "any_area(any_loc(any_exp(macro(^Z_LOG_MODULE_DECLARE_LOCAL$))))"}
+-doc_end
+
 -doc_begin="The enumeration constant CBPRINTF_PACKAGE_ARG_TYPE_MAX is the
 implicit upper bound of the argument-type enumeration, and the following
 constant CBPRINTF_PACKAGE_ARG_TYPE_COUNT is deliberately defined to the same
