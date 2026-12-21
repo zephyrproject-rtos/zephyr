@@ -7,3 +7,8 @@ zephyr_sources(
   soc_common_irq.c
   vector.S
   )
+
+# For the controller of a third level interrupt
+set_property(SOURCE soc_common_irq.c TARGET_DIRECTORY zephyr APPEND PROPERTY
+  INCLUDE_DIRECTORIES ${ZEPHYR_BASE}/arch/common/include
+)
