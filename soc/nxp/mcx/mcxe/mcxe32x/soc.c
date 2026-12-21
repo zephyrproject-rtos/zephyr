@@ -10,7 +10,7 @@
 #include <zephyr/cache.h>
 #include "soc.h"
 
-#if defined(CONFIG_SOC_MCXE32B_CPU0)
+#if defined(CONFIG_SOC_MCXE32X_CPU0)
 #include <fsl_power.h>
 #include <fsl_clock.h>
 #if defined(CONFIG_WUC_NXP_S32_WKPU)
@@ -20,7 +20,7 @@
 
 void soc_early_init_hook(void)
 {
-#if defined(CONFIG_SOC_MCXE32B_CPU0)
+#if defined(CONFIG_SOC_MCXE32X_CPU0)
 	if (POWER_ExitFromStandbyMode()) {
 		uint64_t wakeup_sources =
 			(uint64_t)WKPU->WISR | ((uint64_t)WKPU->WISR_64 << 32U);
@@ -46,7 +46,7 @@ void soc_early_init_hook(void)
 #endif
 }
 
-#if defined(CONFIG_SOC_MCXE32B_CPU0)
+#if defined(CONFIG_SOC_MCXE32X_CPU0)
 void soc_late_init_hook(void)
 {
 	if (POWER_ExitFromStandbyMode()) {
