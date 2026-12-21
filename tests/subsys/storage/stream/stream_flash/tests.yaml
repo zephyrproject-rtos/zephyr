@@ -34,7 +34,8 @@ tests:
     integration_platforms:
       - nrf54l15dk/nrf54l15/cpuapp
   storage.stream_flash.dword_wbs:
-    extra_args: DTC_OVERLAY_FILE=unaligned_flush.overlay
+    extra_dtc_overlay_files:
+      - unaligned_flush.overlay
     tags: stream_flash
     integration_platforms:
       - native_sim
