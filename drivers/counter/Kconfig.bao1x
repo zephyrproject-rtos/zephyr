@@ -1,6 +1,16 @@
 # Copyright (c) 2026 Baochip contributors
 # SPDX-License-Identifier: Apache-2.0
 
+config COUNTER_BAO1X_ATIMER
+	bool "Baochip bao1x timer unit counter driver"
+	default y
+	depends on DT_HAS_BAOCHIP_BAO1X_ATIMER_COUNTER_ENABLED
+	select SYSCON
+	help
+	  Counter driver for the two timer units (ATimer) of the Baochip
+	  bao1x, each of which has two 32-bit up counters with a compare
+	  register. A counter runs freely and has one alarm channel.
+
 config COUNTER_BAO1X_TIMER0
 	bool "Baochip bao1x TIMER0 counter driver"
 	default y
