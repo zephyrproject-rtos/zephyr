@@ -8,6 +8,7 @@
 #include <zephyr/ztest.h>
 #include <zephyr/kernel.h>
 #include <zephyr/irq_offload.h>
+#include <kthread.h>
 
 #if CONFIG_MP_MAX_NUM_CPUS < 2
 #error "SMP test requires at least two CPUs!"
@@ -133,6 +134,107 @@ ZTEST(smp_abort, test_smp_thread_abort_deadlock)
 	}
 
 	printk("Done!\n");
+}
+
+#define POLL_NUM_EVENTS      16U
+#define POLL_ABORT_ITERATIONS 100U
+
+/* The last event is always ready: k_poll() returns at once and the thread
+ * keeps running inside k_poll() with the other events registered.
+ */
+static void poll_spin_entry(void *p1, void *p2, void *p3)
+{
+	struct k_poll_event *events = p1;
+	atomic_t *loops = p2;
+
+	ARG_UNUSED(p3);
+
+	while (true) {
+		(void)k_poll(events, POLL_NUM_EVENTS, K_FOREVER);
+		for (unsigned int i = 0U; i < POLL_NUM_EVENTS; i++) {
+			events[i].state = K_POLL_STATE_NOT_READY;
+		}
+		(void)atomic_inc(loops);
+	}
+}
+
+static void join_entry(void *p1, void *p2, void *p3)
+{
+	int *rc = p2;
+
+	ARG_UNUSED(p3);
+
+	*rc = k_thread_join(p1, K_FOREVER);
+}
+
+/**
+ * @brief Verify that aborting a thread running k_poll() on another CPU
+ *        unregisters its events and releases its joiner.
+ *
+ * @ingroup kernel_smp_tests
+ *
+ * @details
+ * A thread aborted while running on another CPU halts itself from the
+ * scheduler, which cannot unregister its k_poll() events; the aborting
+ * thread and the joiners finish that cleanup. A thread repeatedly polls
+ * a never-given semaphore together with an always-ready one, so it is
+ * almost always inside k_poll() with events registered when it is aborted.
+ * A joiner pends on it before the abort. The race is repeated to make
+ * hitting the deferred cleanup likely.
+ *
+ * Expected result:
+ * - The joiner returns 0 and no event is left registered on the semaphore.
+ *
+ * @see k_poll()
+ * @see k_thread_abort()
+ * @see k_thread_join()
+ */
+ZTEST(smp_abort, test_smp_abort_polling_thread)
+{
+	static K_THREAD_STACK_DEFINE(poll_stack, STACK_SIZE);
+	static K_THREAD_STACK_DEFINE(join_stack, STACK_SIZE);
+	static struct k_thread poll_thread;
+	static struct k_thread join_thread;
+	static struct k_poll_event events[POLL_NUM_EVENTS];
+	static struct k_sem busy_sem;
+	static struct k_sem ready_sem;
+	atomic_t loops;
+	int join_rc;
+
+	k_sem_init(&busy_sem, 0U, 1U);
+	k_sem_init(&ready_sem, 1U, 1U);
+
+	for (unsigned int n = 0U; n < POLL_ABORT_ITERATIONS; n++) {
+		for (unsigned int i = 0U; i < (POLL_NUM_EVENTS - 1U); i++) {
+			k_poll_event_init(&events[i], K_POLL_TYPE_SEM_AVAILABLE,
+					  K_POLL_MODE_NOTIFY_ONLY, &busy_sem);
+		}
+		k_poll_event_init(&events[POLL_NUM_EVENTS - 1U], K_POLL_TYPE_SEM_AVAILABLE,
+				  K_POLL_MODE_NOTIFY_ONLY, &ready_sem);
+		atomic_set(&loops, 0);
+		join_rc = -EINVAL;
+
+		(void)k_thread_create(&poll_thread, poll_stack, K_THREAD_STACK_SIZEOF(poll_stack),
+				      poll_spin_entry, events, &loops, NULL, K_PRIO_PREEMPT(10),
+				      0U, K_NO_WAIT);
+		(void)k_thread_create(&join_thread, join_stack, K_THREAD_STACK_SIZEOF(join_stack),
+				      join_entry, &poll_thread, &join_rc, NULL, K_PRIO_PREEMPT(0),
+				      0U, K_NO_WAIT);
+
+		/* The cooperative test thread keeps this CPU: the poller runs
+		 * on another one, where the joiner pends on it.
+		 */
+		while ((atomic_get(&loops) == 0) || !z_is_thread_pending(&join_thread)) {
+			k_busy_wait(10U);
+		}
+
+		k_thread_abort(&poll_thread);
+
+		zassert_ok(k_thread_join(&join_thread, K_MSEC(1000)), "joiner did not return");
+		zassert_ok(join_rc, "joiner returned %d", join_rc);
+		zassert_true(sys_dlist_is_empty(&busy_sem.poll_events),
+			     "aborted poller left events registered");
+	}
 }
 
 ZTEST_SUITE(smp_abort, NULL, NULL, NULL, NULL, NULL);
