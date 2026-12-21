@@ -65,7 +65,7 @@ Variant                                   Description
 ``boards.nrf.rram.radio_sync``            Brings up BLE LL with non-connectable
                                           advertising, routing every flash op
                                           through ``write_op()``. See
-                                          ``overlay-radio_sync.conf`` for the
+                                          ``radio_sync.conf`` for the
                                           rationale behind pinning
                                           ``WRITE_BUFFER_SIZE = 32``.
 
@@ -83,11 +83,11 @@ Default variant:
    west build -b nrf54l15dk/nrf54l15/cpuapp -p always tests/boards/nrf/rram
    west flash
 
-Other variants pull their overlay through ``EXTRA_CONF_FILE``:
+Other variants pass their configuration fragment through ``EXTRA_CONF_FILE``:
 
 .. code-block:: console
 
    west build -b nrf54l15dk/nrf54l15/cpuapp -p always \
        tests/boards/nrf/rram -- \
-       -DEXTRA_CONF_FILE=overlay-radio_sync_skip.conf
+       -DEXTRA_CONF_FILE=radio_sync_skip.conf
    west flash
