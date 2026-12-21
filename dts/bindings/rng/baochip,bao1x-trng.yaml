@@ -1,0 +1,23 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  True random number generator of the security and crypto engine (SCE) of the Baochip
+  bao1x. The first register block holds the registers of the generator, the second the
+  global registers of the engine, and the third the segment of the RAM of the engine
+  that the generator fills (RNGB).
+
+compatible: "baochip,bao1x-trng"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  reg-names:
+    required: true
+
+  interrupts:
+    required: true
+    description: The interrupt of the generator, a pulse at the end of a run
