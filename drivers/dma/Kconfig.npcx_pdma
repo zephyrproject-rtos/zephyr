@@ -1,0 +1,12 @@
+# Copyright (c) 2026 Nuvoton Technology Corporation.
+# SPDX-License-Identifier: Apache-2.0
+
+# NPCX PDMA driver configuration options
+
+config DMA_NPCX_PDMA
+	bool "NPCX PDMA driver"
+	default y
+	depends on DT_HAS_NUVOTON_NPCX_PDMA_ENABLED
+	depends on !DMA_64BIT
+	help
+	  PDMA driver for NPCX series

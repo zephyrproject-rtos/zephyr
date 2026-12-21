@@ -1973,6 +1973,119 @@ struct gdma_reg {
 #define NPCX_DMACTL_GDMAERR              20
 #define NPCX_DMACTL_BUSY_EN              23
 
+/* PDMA (Peripheral DMA) registers */
+/*
+ * Assume the dma-channel = 1 to prevent from build error in case there is no pdma0 node.
+ */
+#define PDMA_CHANNEL_NUM DT_PROP_OR(DT_NODELABEL(pdma0), dma_channels, 1)
+
+/*
+ * Reserved bytes are various because the supported channel numbers could be different each chip
+ * series.
+ */
+#define PDMA_REG_RESERVED_BYTES_1 (0x100 - (sizeof(struct pdma_dsct_reg) * PDMA_CHANNEL_NUM))
+#define PDMA_REG_RESERVED_BYTES_2 (0x400 - 0x100 - sizeof(uint32_t) * PDMA_CHANNEL_NUM)
+
+#define PDMA_SRC_MDL_SEL_REG_NUM   (((PDMA_CHANNEL_NUM) - 1) / 4 + 1)
+#define PDMA_SRC_MDL_SEL_REG_BYTES (sizeof(uint32_t) * PDMA_SRC_MDL_SEL_REG_NUM)
+/* PDMA Description Table Registers Group */
+struct pdma_dsct_reg {
+	/* Descriptor Table Control Register */
+	volatile uint32_t CTL;
+	/* Source Address Register */
+	volatile uint32_t SA;
+	/* Destination Address Register */
+	volatile uint32_t DA;
+	/* Scatter-Gather Descriptor Table Offset Address */
+	volatile uint32_t NEXT;
+};
+
+struct pdma_reg {
+	struct pdma_dsct_reg DSCT[PDMA_CHANNEL_NUM];
+	volatile uint8_t reserved1[PDMA_REG_RESERVED_BYTES_1];
+	/* Current Scatter-Gather Descriptor Table Address */
+	/* 0x100 - sizeof(uint32_t) * PDMA_CHANNEL_NUM */
+	volatile uint32_t CURSCAT[PDMA_CHANNEL_NUM];
+	volatile uint8_t reserved2[PDMA_REG_RESERVED_BYTES_2];
+	/* 0x400: Channel Control Register */
+	volatile uint32_t CHCTL;
+	/* 0x404: Stop Transfer Register */
+	volatile uint32_t STOP;
+	/* 0x408: Software Request Register */
+	volatile uint32_t SWREQ;
+	/* 0x40C: Request Active Flag Register */
+	volatile uint32_t TRGSTS;
+	/* 0x410: Fixed Priority Setting Register */
+	volatile uint32_t PRISET;
+	/* 0x414: Fixed Priority Clear Register */
+	volatile uint32_t PRICLR;
+	/* 0x418: Interrupt Enable Control Register */
+	volatile uint32_t INTEN;
+	/* 0x41C: Interrupt Status Register */
+	volatile uint32_t INTSTS;
+	/* 0x420: Read/Write Target Abort Flag Register */
+	volatile uint32_t ABTSTS;
+	/* 0x424: Transfer Done Flag Register */
+	volatile uint32_t TDSTS;
+	/* 0x428: Transfer Not Align Flag Register */
+	volatile uint32_t ALIGNF;
+	/* 0x42C: Transfer on Active Flag Register */
+	volatile uint32_t TACTSTS;
+	/* 0x430 - 0x43B */
+	volatile uint32_t reserved3[3];
+	/* 0x43C: Scatter-Gather Descriptor Table Base Address Register */
+	volatile uint32_t SCATBA;
+	/* 0x440 - 0x47F */
+	volatile uint32_t reserved4[16];
+	/* 0x480: Source Module Select Register 0 */
+	volatile uint32_t REQSEL[PDMA_SRC_MDL_SEL_REG_NUM];
+};
+
+/* Read/Write Target Abort Interrupt Status Flag */
+#define NPCX_PDMA_INTSTS_ABIF      0
+/* Transfer Done Interrupt Status Flag */
+#define NPCX_PDMA_INTSTS_TDIF      1
+/* Transfer Not Align Status Flag */
+#define NPCX_PDMA_INTSTS_N_ALIGNIF 2
+
+/* PDMA Description Table Control Register fields */
+#define NPCX_PDMA_DSCT_OPMODE    FIELD(0, 2)
+#define NPCX_PDMA_OPMODE_STOP    0
+#define NPCX_PDMA_OPMODE_BASIC   1
+#define NPCX_PDMA_OPMODE_SCATTER 2
+
+/*
+ * 0: Burst Transfer Type
+ * 1: Single Transfer Type
+ */
+#define NPCX_PDMA_DSCT_TXTYPE 2
+
+#define NPCX_PDMA_DSCT_BURSIZE  FIELD(4, 3)
+#define NPCX_PDMA_BURSTSIZE_128 0
+#define NPCX_PDMA_BURSTSIZE_64  1
+#define NPCX_PDMA_BURSTSIZE_32  2
+#define NPCX_PDMA_BURSTSIZE_16  3
+#define NPCX_PDMA_BURSTSIZE_8   4
+#define NPCX_PDMA_BURSTSIZE_4   5
+#define NPCX_PDMA_BURSTSIZE_2   6
+#define NPCX_PDMA_BURSTSIZE_1   7
+
+#define NPCX_PDMA_MAX_BURST_CNT 128
+
+#define NPCX_PDMA_DSCT_TDINTDIS 7
+#define NPCX_PDMA_DSCT_SAINC    FIELD(8, 2)
+#define NPCX_PDMA_DSCT_DAINC    FIELD(10, 2)
+
+#define NPCX_PDMA_DSCT_TXWIDTH  FIELD(12, 2)
+/* PDMA Data Width is 1 byte */
+#define NPCX_PDMA_DATA_WIDTH_1B 0
+/* PDMA Data Width is 2 bytes */
+#define NPCX_PDMA_DATA_WIDTH_2B 1
+/* PDMA Data Width is 4 bytes */
+#define NPCX_PDMA_DATA_WIDTH_4B 2
+
+#define NPCX_PDMA_DSCT_TXCOUNT FIELD(16, 14)
+
 /* BBRM register fields */
 #define NPCX_BKUPSTS_VCC1_STS BIT(5)
 #define NPCX_BKUPSTS_IBBR     BIT(7)
