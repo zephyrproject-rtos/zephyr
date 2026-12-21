@@ -106,3 +106,10 @@ tests:
       - rpi_pico2/rp2350a/m33_0
     extra_args:
       - SNIPPET=rp2xxx-cpu1-xip
+  sample.sysbuild.hello_world.bao1x_vex_bio:
+    # Nothing loads the BIO core's image yet, so only build the pair
+    build_only: true
+    platform_allow:
+      - dabao/bao1x/vex
+    integration_platforms:
+      - dabao/bao1x/vex
