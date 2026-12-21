@@ -16,8 +16,14 @@
 
 #include <timeslicing.h>
 
-/* Absolute tick counter: ticks since boot. */
-static uint64_t curr_tick;
+/* Ticks from boot until the lower 32 bits of the tick counter wrap. */
+#define TICKS_TO_WRAP ((uint64_t)CONFIG_SYS_CLOCK_TICK_WRAP_SEC * CONFIG_SYS_CLOCK_TICKS_PER_SEC)
+
+BUILD_ASSERT(TICKS_TO_WRAP <= UINT32_MAX,
+	     "CONFIG_SYS_CLOCK_TICK_WRAP_SEC does not fit in 32 bits of ticks");
+
+/* Absolute tick counter: ticks since boot, offset by its value at boot. */
+static uint64_t curr_tick = (BIT64(32) - TICKS_TO_WRAP) & UINT32_MAX;
 
 /*
  * The timeout code shall take no locks other than its own (timeout_lock), nor

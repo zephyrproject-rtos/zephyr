@@ -75,7 +75,7 @@ static int timeout_bucket_init(void)
 	}
 	sys_dlist_init(&overflow);
 	bucket_bits = 0U;
-	cursor_base = 0U;
+	cursor_base = curr_tick & ~(uint64_t)BUCKET_MASK;
 
 	return 0;
 }
