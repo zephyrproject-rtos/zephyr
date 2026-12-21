@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Winbond W35T51NW NOR flash.
+
+  Octal DDR mode requires mspi-dqs-enable.
+
+compatible: "winbond,w35t51nw"
+
+include: jedec,nor-mspi.yaml
