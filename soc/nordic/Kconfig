@@ -62,6 +62,7 @@ config NRF_VPR_CODE_C_ARRAY
 	depends on RISCV_CORE_NORDIC_VPR
 	depends on !XIP
 	default y if SOC_NRF54L15_CPUFLPR || SOC_NRF54L10_CPUFLPR || SOC_NRF54L05_CPUFLPR
+	default y if SOC_NRF54LM20A_CPUFLPR || SOC_NRF54LM20B_CPUFLPR
 	help
 	  After the build, convert the zephyr.bin to a C array and store it in
 	  zephyr/include/generated/bin/image.c in the build directory, together
