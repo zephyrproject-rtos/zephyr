@@ -1,0 +1,6 @@
+board:
+  name: stm32f779i_eval
+  full_name: STM32F779I Evaluation
+  vendor: st
+  socs:
+    - name: stm32f779xx
