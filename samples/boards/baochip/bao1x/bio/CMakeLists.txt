@@ -1,0 +1,12 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+cmake_minimum_required(VERSION 3.20.0)
+
+find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
+project(bao1x_bio)
+
+# Sysbuild builds the image of the BIO core before this one
+bao1x_embed_image(app bio_core)
+
+target_sources(app PRIVATE src/main.c)
