@@ -473,6 +473,56 @@ static void sync_big_and_terminate_pending_resync(struct bt_le_per_adv_sync *syn
 	*out_big = resync_big;
 }
 
+/* Terminate the established BIG sync @p big while another BIG sync, created with the same periodic
+ * advertising sync, is pending and its BIGInfo has not been received. The established BIG sync
+ * shall stop once, and the pending one shall still be established.
+ */
+static void terminate_established_while_pending(struct bt_le_per_adv_sync *sync,
+						struct bt_iso_big *big)
+{
+	struct bt_iso_chan *bis_channels[] = {&iso_chans[1]};
+	struct bt_iso_big_sync_param param;
+	struct bt_iso_big *pending_big;
+	int err;
+
+	big_sync_param_init(&param, bis_channels);
+	(void)atomic_set(&big_stopped_cnt, 0);
+	big_stopped_reason = BT_HCI_ERR_SUCCESS;
+	UNSET_FLAG(flag_iso_connected);
+
+	/* Right after a BIGInfo, so that the next one is a periodic advertising interval away */
+	k_sem_reset(&sem_biginfo);
+	err = k_sem_take(&sem_biginfo, RESYNC_WAIT);
+	TEST_ASSERT(err == 0, "No BIGInfo received: %d", err);
+
+	LOG_INF("Creating BIG sync");
+	err = bt_iso_big_sync(sync, &param, &pending_big);
+	TEST_ASSERT(err == 0, "Failed to create BIG sync: %d", err);
+
+	LOG_INF("Terminating BIG sync %p while BIG sync %p is pending", big, pending_big);
+	err = bt_iso_big_terminate(big);
+	TEST_ASSERT(err == 0, "Failed to terminate BIG sync %p while BIG sync %p is pending: %d",
+		    big, pending_big, err);
+	TEST_ASSERT(k_sem_count_get(&sem_biginfo) == 0U,
+		    "BIGInfo received before BIG sync %p was terminated", big);
+
+	k_sleep(TERM_EVT_WAIT);
+	TEST_ASSERT(atomic_get(&big_stopped_cnt) == 1, "BIG %p stopped %ld times for one terminate",
+		    big, (long)atomic_get(&big_stopped_cnt));
+	TEST_ASSERT(big_stopped_reason == BT_HCI_ERR_LOCALHOST_TERM_CONN,
+		    "BIG %p stopped with reason 0x%02x", big, big_stopped_reason);
+
+	WAIT_FOR_FLAG_TIMEOUT(flag_iso_connected, RESYNC_WAIT);
+	TEST_ASSERT(IS_FLAG_SET(flag_iso_connected), "BIG sync %p not established", pending_big);
+	TEST_ASSERT(atomic_get(&big_stopped_cnt) == 1, "BIG sync %p stopped", pending_big);
+
+	err = bt_iso_big_terminate(pending_big);
+	TEST_ASSERT(err == 0, "Failed to terminate BIG sync %p: %d", pending_big, err);
+	k_sleep(TERM_EVT_WAIT);
+	TEST_ASSERT(atomic_get(&big_stopped_cnt) == 2, "BIG %p stopped %ld times for one terminate",
+		    pending_big, (long)atomic_get(&big_stopped_cnt) - 1);
+}
+
 static void test_main_big_sync_term(void)
 {
 	static struct bt_iso_big_cb big_cbs = {
@@ -510,6 +560,9 @@ static void test_main_big_sync_term(void)
 	sync_big_and_terminate_pending_resync(sync, true, &big);
 	sync_big_and_terminate_pending(sync, &iso_chans[1], false);
 	sync_big_and_terminate_pending(sync, &iso_chans[1], true);
+
+	/* Terminate the BIG sync with the first BIG handle while one with the second is pending */
+	terminate_established_while_pending(sync, big);
 
 	bk_sync_send();
 
