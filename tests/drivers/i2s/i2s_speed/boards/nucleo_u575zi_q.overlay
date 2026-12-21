@@ -31,7 +31,6 @@
 	pinctrl-names = "default";
 	mclk-divider = "div-256";
 	fifo-threshold = "empty";
-	dma-names = "tx";
 	status = "okay";
 };
 
@@ -40,6 +39,5 @@
 	pinctrl-names = "default";
 	mclk-divider = "div-256";
 	fifo-threshold = "empty";
-	dma-names = "rx";
 	status = "okay";
 };
