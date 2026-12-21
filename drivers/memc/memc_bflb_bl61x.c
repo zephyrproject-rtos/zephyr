@@ -71,20 +71,11 @@ static void memc_bflb_bl61x_init_psram_clock(const struct device *dev, uint8_t s
 	const struct memc_bflb_bl61x_config *cfg = dev->config;
 	uint32_t tmp;
 
-	/* Turn off clock*/
-	tmp = sys_read32(GLB_BASE + GLB_PSRAM_CFG0_OFFSET);
-	tmp &= GLB_REG_PSRAMB_CLK_EN_UMSK;
-	sys_write32(tmp, GLB_BASE + GLB_PSRAM_CFG0_OFFSET);
-
 	tmp = sys_read32(GLB_BASE + GLB_PSRAM_CFG0_OFFSET);
 	tmp &= GLB_REG_PSRAMB_CLK_SEL_UMSK;
 	tmp &= GLB_REG_PSRAMB_CLK_DIV_UMSK;
 	tmp |= source << GLB_REG_PSRAMB_CLK_SEL_POS;
 	tmp |= (cfg->psram_clock_divider - 1) << GLB_REG_PSRAMB_CLK_DIV_POS;
-	sys_write32(tmp, GLB_BASE + GLB_PSRAM_CFG0_OFFSET);
-
-	/* Turn on clock*/
-	tmp = sys_read32(GLB_BASE + GLB_PSRAM_CFG0_OFFSET);
 	tmp |= GLB_REG_PSRAMB_CLK_EN_MSK;
 	sys_write32(tmp, GLB_BASE + GLB_PSRAM_CFG0_OFFSET);
 }
