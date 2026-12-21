@@ -1,0 +1,30 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Baochip bao1x BIO: four PicoRV32 I/O cores with 4 KiB of RAM each, as the vex core
+  controls them. The first register block holds the control registers, the second
+  the RAM of the four cores, one core after the other. The default state of the pins
+  hands pads to the BIO, with the BAO1X_FUNC_BIO function.
+
+compatible: "baochip,bao1x-bio"
+
+include: [base.yaml, pinctrl-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  reg-names:
+    required: true
+
+  interrupts:
+    required: true
+    description: The four interrupts of the BIO, which follow its events
+
+  clock-frequency:
+    type: int
+    required: true
+    description: |
+      Frequency of the clock of the BIO cores in Hz, which the dividers of the quanta of
+      the cores divide.
