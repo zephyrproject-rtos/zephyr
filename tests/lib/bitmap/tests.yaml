@@ -5,10 +5,7 @@ common:
   tags:
     - lib
     - utilities
-  platform_allow:
-    - native_sim
-    - native_sim/native/64
-  integration_platforms:
+  platform_scope:
     - native_sim
     - native_sim/native/64
 tests:
