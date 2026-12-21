@@ -5,7 +5,11 @@ description: NXP DCIF (Display Controller Interface)
 
 compatible: "nxp,dcif"
 
-include: [lcd-controller.yaml, pinctrl-device.yaml, reset-device.yaml]
+include:
+  - lcd-controller.yaml
+  - nxp,dcif-common.yaml
+  - pinctrl-device.yaml
+  - reset-device.yaml
 
 properties:
   reg:
