@@ -447,9 +447,8 @@ static void port_delay_req_timestamp_cb(struct net_pkt *pkt)
 		return;
 	}
 
-	for (iter = sys_slist_peek_head(&port->delay_req_list);
-	     iter;
-	     iter = sys_slist_peek_next(iter), last = iter) {
+	for (iter = sys_slist_peek_head(&port->delay_req_list); iter != NULL;
+	     last = iter, iter = sys_slist_peek_next(iter)) {
 
 		req =  CONTAINER_OF(iter, struct ptp_msg, node);
 
