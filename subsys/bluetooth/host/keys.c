@@ -41,7 +41,18 @@ LOG_MODULE_REGISTER(bt_keys);
 
 static struct bt_keys key_pool[CONFIG_BT_MAX_PAIRED];
 
-#define STORAGE_CFG_VERSION		17U
+/* Configuration version used to detect if the device has configuration flags present in the stored
+ * keys. Shall be higher than the maximum value of the `enc_size` field (16).
+ */
+#define STORAGE_CFG_VERSION_MIN		17U
+/* The last version of the records with the raw values of the LTKs and the IRK. They are migrated to
+ * the current version, which has the IDs of the PSA keys instead.
+ */
+#define STORAGE_CFG_VERSION_LAST_BEFORE_PSA	17U
+#define STORAGE_CFG_VERSION		18U
+BUILD_ASSERT(STORAGE_CFG_VERSION >= STORAGE_CFG_VERSION_MIN, "STORAGE_CFG_VERSION is too small");
+BUILD_ASSERT(STORAGE_CFG_VERSION > STORAGE_CFG_VERSION_LAST_BEFORE_PSA,
+	     "STORAGE_CFG_VERSION is not newer than STORAGE_CFG_VERSION_LAST_BEFORE_PSA");
 BUILD_ASSERT(STORAGE_CFG_VERSION <= UINT8_MAX, "STORAGE_CFG_VERSION is too large");
 /* Configuration flags for storage. Based on the bt_keys_cfg_flags enum. */
 #define STORAGE_CFG_FLAGS                                                                          \
@@ -239,6 +250,147 @@ static void keys_psa_clear(struct bt_keys *keys)
 	for (size_t i = 0; i < KEYS_SECRET_COUNT; i++) {
 		*secrets[i].psa_id = PSA_KEY_ID_NULL;
 	}
+}
+
+/* The layout of the records of the cfg versions up to STORAGE_CFG_VERSION_LAST_BEFORE_PSA, which
+ * hold the raw values of the LTKs and the IRK. It must match `struct bt_keys` as it was before the
+ * values moved to PSA keys, so it must not be changed.
+ */
+struct bt_ltk_legacy {
+	uint8_t rand[8];
+	uint8_t ediv[2];
+	uint8_t val[16];
+};
+
+struct bt_irk_legacy {
+	uint8_t val[16];
+	bt_addr_t rpa;
+};
+
+struct bt_keys_legacy {
+	uint8_t id;
+	bt_addr_le_t addr;
+	uint8_t state;
+	uint8_t storage_start[0] __aligned(sizeof(void *));
+	uint8_t cfg_version;
+	uint8_t cfg_flags[3];
+	uint8_t enc_size;
+	uint8_t flags;
+	uint16_t keys;
+	struct bt_ltk_legacy ltk;
+	struct bt_irk_legacy irk;
+#if !defined(CONFIG_BT_SMP_SC_PAIR_ONLY)
+	struct bt_ltk_legacy periph_ltk;
+#endif /* CONFIG_BT_SMP_SC_PAIR_ONLY */
+#if (defined(CONFIG_BT_KEYS_OVERWRITE_OLDEST))
+	uint32_t aging_counter;
+#endif /* CONFIG_BT_KEYS_OVERWRITE_OLDEST */
+};
+
+#define BT_KEYS_LEGACY_STORAGE_LEN                                                                 \
+	(sizeof(struct bt_keys_legacy) - offsetof(struct bt_keys_legacy, storage_start))
+/* Either a record without the configuration version and flags, or one without the aging counter */
+#define BT_KEYS_LEGACY_STORAGE_LEN_COMPAT (BT_KEYS_LEGACY_STORAGE_LEN - sizeof(uint32_t))
+
+/* Size of the buffer for a record of any cfg version */
+#define KEYS_RECORD_MAX_LEN MAX(BT_KEYS_STORAGE_LEN, BT_KEYS_LEGACY_STORAGE_LEN)
+
+/* Check the invariants of a legacy record. The configuration flags of a record that did not have
+ * them are only assumed, so a record read with a wrong layout is caught here before its bytes are
+ * imported as keys.
+ */
+static bool keys_legacy_is_sane(const struct bt_keys_legacy *legacy)
+{
+	return (legacy->enc_size <= BT_SMP_MAX_ENC_KEY_SIZE) &&
+	       ((legacy->keys & ~BT_KEYS_ALL) == 0U);
+}
+
+/* Import the raw values of the keys of `legacy` to volatile PSA keys of `keys` */
+static int keys_legacy_secrets_import(struct bt_keys *keys, const struct bt_keys_legacy *legacy)
+{
+	int err = 0;
+
+	if ((keys->keys & (BT_KEYS_LTK | BT_KEYS_LTK_P256)) != 0U) {
+		err = bt_keys_val_import(keys,
+					 (keys->keys & BT_KEYS_LTK_P256) ? BT_KEYS_LTK_P256
+									   : BT_KEYS_LTK,
+					 legacy->ltk.val);
+	}
+
+	if ((err == 0) && ((keys->keys & BT_KEYS_IRK) != 0U)) {
+		err = bt_keys_val_import(keys, BT_KEYS_IRK, legacy->irk.val);
+	}
+
+#if !defined(CONFIG_BT_SMP_SC_PAIR_ONLY)
+	if ((err == 0) && ((keys->keys & BT_KEYS_PERIPH_LTK) != 0U)) {
+		err = bt_keys_val_import(keys, BT_KEYS_PERIPH_LTK, legacy->periph_ltk.val);
+	}
+#endif /* !CONFIG_BT_SMP_SC_PAIR_ONLY */
+
+	return err;
+}
+
+/* Convert `legacy`, of STORAGE_CFG_VERSION_LAST_BEFORE_PSA, to the keys of the current version.
+ *
+ * The PSA keys are volatile. The persistent PSA keys are only created when the record is written,
+ * see keys_commit(): their IDs may be those of the records not loaded yet.
+ *
+ * The version and the config flags of `legacy` must already be checked.
+ *
+ * @retval -EINVAL The record is not usable.
+ */
+static int keys_legacy_to_psa(struct bt_keys *keys, const struct bt_keys_legacy *legacy)
+{
+	int err;
+
+	/* Some Kconfig options can change the size of the keys structure. The flags are checked
+	 * before the fields are used.
+	 */
+	if ((legacy->cfg_version != STORAGE_CFG_VERSION_LAST_BEFORE_PSA) ||
+	    (sys_get_le24(legacy->cfg_flags) != STORAGE_CFG_FLAGS)) {
+		LOG_ERR("Stored keys for %s do not match current config flags or version",
+			bt_addr_le_str(&keys->addr));
+		return -EINVAL;
+	}
+
+	if (!keys_legacy_is_sane(legacy)) {
+		LOG_ERR("Stored keys for %s have invalid contents", bt_addr_le_str(&keys->addr));
+		return -EINVAL;
+	}
+
+	keys->cfg_version = STORAGE_CFG_VERSION;
+	(void)memcpy(keys->cfg_flags, legacy->cfg_flags, sizeof(keys->cfg_flags));
+	keys->enc_size = legacy->enc_size;
+	keys->flags = legacy->flags;
+	keys->keys = legacy->keys;
+	(void)memcpy(keys->ltk.rand, legacy->ltk.rand, sizeof(keys->ltk.rand));
+	(void)memcpy(keys->ltk.ediv, legacy->ltk.ediv, sizeof(keys->ltk.ediv));
+	bt_addr_copy(&keys->irk.rpa, &legacy->irk.rpa);
+#if !defined(CONFIG_BT_SMP_SC_PAIR_ONLY)
+	(void)memcpy(keys->periph_ltk.rand, legacy->periph_ltk.rand, sizeof(keys->periph_ltk.rand));
+	(void)memcpy(keys->periph_ltk.ediv, legacy->periph_ltk.ediv, sizeof(keys->periph_ltk.ediv));
+#endif /* CONFIG_BT_SMP_SC_PAIR_ONLY */
+#if (defined(CONFIG_BT_KEYS_OVERWRITE_OLDEST))
+	keys->aging_counter = legacy->aging_counter;
+#endif /* CONFIG_BT_KEYS_OVERWRITE_OLDEST */
+
+	err = keys_legacy_secrets_import(keys, legacy);
+	if (err != 0) {
+		LOG_ERR("Failed to import the keys of %s to PSA (err %d)",
+			bt_addr_le_str(&keys->addr), err);
+		keys_psa_del(keys);
+		/* -EINVAL is reserved for the records that are not usable */
+		return (err == -EINVAL) ? -EIO : err;
+	}
+
+	return 0;
+}
+
+/* Release `keys` without deleting its record, which can be retried */
+static void keys_release(struct bt_keys *keys)
+{
+	keys_psa_del(keys);
+	(void)memset(keys, 0, sizeof(*keys));
 }
 #endif /* CONFIG_BT_SETTINGS */
 
@@ -669,8 +821,11 @@ static int keys_set(const char *name, size_t len_rd, settings_read_cb read_cb,
 	uint8_t id;
 	ssize_t len;
 	int err;
-	char val[BT_KEYS_STORAGE_LEN];
+	char val[KEYS_RECORD_MAX_LEN];
 	const char *next;
+	struct bt_keys_legacy legacy_keys = { 0 };
+	struct bt_keys_legacy *legacy = &legacy_keys;
+	bool migrate;
 
 	if (!name) {
 		LOG_ERR("Insufficient number of arguments");
@@ -724,15 +879,101 @@ static int keys_set(const char *name, size_t len_rd, settings_read_cb read_cb,
 		LOG_ERR("Failed to allocate keys for %s", bt_addr_le_str(&addr));
 		return -ENOMEM;
 	}
-	/* The older formats store the values of the keys, they cannot be loaded from PSA keys. */
-	if (len != BT_KEYS_STORAGE_LEN) {
-		LOG_ERR("Invalid key length %zd != %zu", len, BT_KEYS_STORAGE_LEN);
+
+	/* A longer record would be truncated by the read and could look like a valid one */
+	if (len_rd > sizeof(val)) {
+		LOG_ERR("Invalid key length %zu > %zu", len_rd, sizeof(val));
 		bt_keys_clear(keys);
 
 		return -EINVAL;
 	}
 
-	memcpy(keys->storage_start, val, len);
+	/* The older formats store the values of the keys, they cannot be loaded from PSA keys. They
+	 * are loaded to `legacy` and migrated below.
+	 */
+	migrate = (len != BT_KEYS_STORAGE_LEN) || ((uint8_t)val[0] != STORAGE_CFG_VERSION);
+	if (!migrate) {
+		memcpy(keys->storage_start, val, len);
+	} else if (len != BT_KEYS_LEGACY_STORAGE_LEN) {
+		if ((uint8_t)val[0] < (uint8_t)STORAGE_CFG_VERSION_MIN &&
+		    len == BT_KEYS_LEGACY_STORAGE_LEN_COMPAT) {
+			/* This check migrates keys without configuration flags to the new format
+			 * granted only the configuration version and flags are missing. Older keys
+			 * are recognized by the first octet being the enc_size field.
+			 */
+			LOG_DBG("Keys for %s do not have configuration flags, adding automatically",
+				bt_addr_le_str(&addr));
+			legacy->cfg_version = STORAGE_CFG_VERSION_LAST_BEFORE_PSA;
+			sys_put_le24(STORAGE_CFG_FLAGS, legacy->cfg_flags);
+			memcpy((char *)legacy + offsetof(struct bt_keys_legacy, enc_size),
+			       val, len);
+		} else if (IS_ENABLED(CONFIG_BT_KEYS_OVERWRITE_OLDEST) &&
+			   len == BT_KEYS_LEGACY_STORAGE_LEN_COMPAT) {
+			/* Load shorter structure for compatibility with old
+			 * records format with no counter.
+			 */
+			LOG_WRN("Keys for %s have no aging counter", bt_addr_le_str(&addr));
+			memcpy(legacy->storage_start, val, len);
+		} else {
+			LOG_ERR("Invalid key length %zd != %zu", len, BT_KEYS_LEGACY_STORAGE_LEN);
+			bt_keys_clear(keys);
+
+			return -EINVAL;
+		}
+	} else if (IS_ENABLED(CONFIG_BT_SMP_SC_PAIR_ONLY) &&
+		   (uint8_t)val[0] < (uint8_t)STORAGE_CFG_VERSION_MIN) {
+		/* Migrate `bt_keys` stored with extra data to the new format in the most common
+		 * scenario where legacy pairing support is disabled. This allows to still properly
+		 * load and use the keys after firmware upgrade.
+		 */
+		size_t load_size = BT_KEYS_LEGACY_STORAGE_LEN_COMPAT;
+
+		if (IS_ENABLED(CONFIG_BT_KEYS_OVERWRITE_OLDEST)) {
+			/* Restoring aging counter is not implemented for this use-case. */
+			LOG_WRN("Skip aging counter - keys for %s", bt_addr_le_str(&addr));
+			/* `aging_counter` is an `uint32_t` */
+			load_size -= sizeof(uint32_t);
+		}
+
+		if (len >= load_size) {
+			LOG_DBG("Adding configuration flags to keys for %s", bt_addr_le_str(&addr));
+			legacy->cfg_version = STORAGE_CFG_VERSION_LAST_BEFORE_PSA;
+			sys_put_le24(STORAGE_CFG_FLAGS, legacy->cfg_flags);
+			(void)memcpy((char *)legacy + offsetof(struct bt_keys_legacy, enc_size),
+				     val, load_size);
+			/* Ensure no unsupported key types are set. */
+			legacy->keys &= (BT_KEYS_IRK | BT_KEYS_LTK_P256);
+			if ((legacy->keys & BT_KEYS_LTK_P256) == 0U) {
+				LOG_WRN("Dropping keys for %s, no SC LTK", bt_addr_le_str(&addr));
+				bt_keys_clear(keys);
+				return -EINVAL;
+			}
+		}
+	} else {
+		memcpy(legacy->storage_start, val, len);
+	}
+
+	if (migrate) {
+		/* The keys are in the current format after this, and their record is rewritten when
+		 * the settings are committed.
+		 */
+		err = keys_legacy_to_psa(keys, legacy);
+		(void)memset(legacy, 0, sizeof(*legacy));
+		(void)memset(val, 0, sizeof(val));
+		if (err == -EINVAL) {
+			bt_keys_clear(keys);
+			return -EINVAL;
+		}
+
+		if (err != 0) {
+			/* The record is kept, so the migration is retried */
+			keys_release(keys);
+			return err;
+		}
+
+		keys->state |= BT_KEYS_PSA_MIGRATED;
+		LOG_INF("Migrated the keys of %s to PSA", bt_addr_le_str(&addr));
+	}
 
 	/* Some Kconfig options can change the size of the keys structure. This check will clear
 	 * the stored keys if the config flags are not matching between firmware updates.
@@ -746,11 +987,15 @@ static int keys_set(const char *name, size_t len_rd, settings_read_cb read_cb,
 		return -EINVAL;
 	}
 
-	err = keys_psa_load(keys);
-	if (err != 0) {
-		LOG_ERR("Unable to load the PSA keys of %s (err %d)", bt_addr_le_str(&addr), err);
-		bt_keys_clear(keys);
-		return -EINVAL;
+	/* The PSA keys of the migrated keys are volatile, they are not loaded */
+	if (!migrate) {
+		err = keys_psa_load(keys);
+		if (err != 0) {
+			LOG_ERR("Unable to load the PSA keys of %s (err %d)", bt_addr_le_str(&addr),
+				err);
+			bt_keys_clear(keys);
+			return -EINVAL;
+		}
 	}
 
 	/* As of Core v6.2, authenticated keys are only valid for OOB or LE SC pairing
@@ -789,8 +1034,37 @@ static void id_add(struct bt_keys *keys, void *user_data)
 	bt_id_pending_keys_update_set(keys, BT_KEYS_ID_PENDING_ADD);
 }
 
+/* Write the record of the keys migrated from an older version, which makes their PSA keys
+ * persistent. It is retried at the next commit if it fails, and the old record is migrated again
+ * at the next boot, as it is only replaced once the new one is written.
+ */
+static void keys_migrated_store(struct bt_keys *keys, void *user_data)
+{
+	int err;
+
+	__ASSERT_NO_MSG(keys != NULL);
+
+	if ((keys->state & BT_KEYS_PSA_MIGRATED) == 0U) {
+		return;
+	}
+
+	err = bt_keys_store(keys);
+	if (err != 0) {
+		LOG_ERR("Failed to store the migrated keys of %s (err %d)",
+			bt_addr_le_str(&keys->addr), err);
+		return;
+	}
+
+	keys->state &= ~BT_KEYS_PSA_MIGRATED;
+}
+
 static int keys_commit(void)
 {
+	/* After all the records are loaded, so the IDs of the persistent PSA keys of the records
+	 * that were already migrated are in use and are not allocated again.
+	 */
+	bt_keys_foreach_type(BT_KEYS_ALL, keys_migrated_store, NULL);
+
 	/* We do this in commit() rather than add() since add() may get
 	 * called multiple times for the same address, especially if
 	 * the keys were already removed.

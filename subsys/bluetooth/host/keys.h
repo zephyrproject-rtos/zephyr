@@ -35,6 +35,10 @@ enum bt_keys_type {
 enum {
 	BT_KEYS_ID_PENDING_ADD = BIT(0),
 	BT_KEYS_ID_ADDED = BIT(2),
+	/* Loaded from a record with the raw values of the keys, which are in volatile PSA keys
+	 * until the record is rewritten. Not stored.
+	 */
+	BT_KEYS_PSA_MIGRATED = BIT(3),
 };
 
 enum {
