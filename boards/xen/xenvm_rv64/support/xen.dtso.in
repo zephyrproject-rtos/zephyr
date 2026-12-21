@@ -1,0 +1,25 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+/plugin/;
+
+&{/chosen} {
+	xen,xen-bootargs = "console=dtuart guest_loglvl=all";
+
+	zephyr {
+		compatible = "xen,domain";
+		cpus = <1>;
+		memory = <0 @RAM_KIB@>;
+		mmu-type = "riscv,sv39";
+		#address-cells = <2>;
+		#size-cells = <2>;
+
+		module@@MODULE_ADDR@ {
+			compatible = "multiboot,kernel", "multiboot,module";
+			reg = <0 0x@MODULE_ADDR@ 0 @MODULE_SIZE@>;
+		};
+	};
+};

@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_XENVM_RV64
+
+config QEMU_ICOUNT_SHIFT
+	default 3 if QEMU_ICOUNT
+
+# Keep the tickless guest's 100 us timer resolution under QEMU.
+config SYS_CLOCK_TICKS_PER_SEC
+	default 10000 if TICKLESS_KERNEL
+
+endif # BOARD_XENVM_RV64

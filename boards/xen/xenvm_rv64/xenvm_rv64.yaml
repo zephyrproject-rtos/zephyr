@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: xenvm_rv64
+name: Xen RV64 DomU on QEMU virt
+type: sim
+arch: riscv
+toolchain:
+  - zephyr
+ram: 131072
+vendor: xen
