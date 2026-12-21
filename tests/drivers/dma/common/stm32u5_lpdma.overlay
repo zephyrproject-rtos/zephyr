@@ -1,0 +1,31 @@
+/*
+ * Copyright (c) 2026 Mario Paja
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Applied on top of the board's vane: test the LPDMA1 instead of the GPDMA1. */
+
+#include <zephyr/dt-bindings/memory-attr/memory-attr-arm.h>
+
+/* The LPDMA1 only accesses this memory, the 16 KB SRAM4 of the SoC. */
+&sram1 {
+	compatible = "zephyr,memory-region", "mmio-sram";
+	zephyr,memory-region = "SRAM4";
+	zephyr,memory-attr = <DT_MEM_ARM(ATTR_MPU_RAM_NOCACHE)>;
+};
+
+&dma_test_gpdma1 {
+	dma = <&lpdma1>;
+	channels = <0 1>;
+	max-transfer-size = <2048>;
+	memory-region = <&sram1>;
+};
+
+&gpdma1 {
+	status = "disabled";
+};
+
+&lpdma1 {
+	status = "okay";
+};
