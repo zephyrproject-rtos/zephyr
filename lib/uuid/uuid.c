@@ -180,7 +180,7 @@ int uuid_from_string(const char data[UUID_STR_LEN], struct uuid *out)
 			continue;
 		}
 		/* Check if the given input is hexadecimal */
-		if (isxdigit((unsigned char)char_i) == 0) {
+		if (isxdigit((int)(unsigned char)char_i) == 0) {
 			return -EINVAL;
 		}
 	}
