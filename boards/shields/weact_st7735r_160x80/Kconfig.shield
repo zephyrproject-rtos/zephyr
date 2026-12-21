@@ -1,0 +1,5 @@
+# Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+config SHIELD_WEACT_ST7735R_160X80
+	def_bool $(shields_list_contains,weact_st7735r_160x80)
