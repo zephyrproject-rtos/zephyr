@@ -1338,6 +1338,12 @@ static inline void z_vrfy___ztest_set_test_phase(enum ztest_phase new_phase)
 	z_impl___ztest_set_test_phase(new_phase);
 }
 #include <zephyr/syscalls/__ztest_set_test_phase_mrsh.c>
+
+static inline void z_vrfy_sys_clock_tick_set(uint64_t tick)
+{
+	z_impl_sys_clock_tick_set(tick);
+}
+#include <zephyr/syscalls/sys_clock_tick_set_mrsh.c>
 #endif /* CONFIG_USERSPACE */
 
 void ztest_verify_all_test_suites_ran(void)

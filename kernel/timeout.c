@@ -494,9 +494,4 @@ void z_impl_sys_clock_tick_set(uint64_t tick)
 {
 	curr_tick = tick;
 }
-
-static inline void z_vrfy_sys_clock_tick_set(uint64_t tick)
-{
-	z_impl_sys_clock_tick_set(tick);
-}
 #endif /* CONFIG_ZTEST */
