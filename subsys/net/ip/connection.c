@@ -986,6 +986,24 @@ static bool conn_input_match(struct net_conn *conn, struct net_pkt *pkt,
 	return true;
 }
 
+/* Give a multicast packet, or a clone of it, to one matching connection.
+ * The packet is freed here if the callback drops it.
+ */
+static void conn_mcast_deliver(struct net_conn *conn, net_conn_cb_t cb, void *user_data,
+			       struct net_pkt *pkt, union net_ip_header *ip_hdr,
+			       union net_proto_header *proto_hdr, struct net_if *iface,
+			       uint8_t proto)
+{
+	NET_DBG("[%p] mcast match found cb %p ud %p", conn, cb, user_data);
+
+	if (cb(conn, pkt, ip_hdr, proto_hdr, user_data) == NET_DROP) {
+		net_stats_update_per_proto_drop(iface, proto);
+		net_pkt_unref(pkt);
+	} else {
+		net_stats_update_per_proto_recv(iface, proto);
+	}
+}
+
 enum net_verdict net_conn_input(struct net_pkt *pkt,
 				union net_ip_header *ip_hdr,
 				uint8_t proto,
@@ -1023,7 +1041,10 @@ enum net_verdict net_conn_input(struct net_pkt *pkt,
 	struct net_conn *best_match = NULL;
 	int16_t best_rank = -1;
 	bool is_mcast_pkt = false;
-	bool mcast_pkt_delivered = false;
+	struct net_conn *mcast_match = NULL;
+	net_conn_cb_t mcast_cb = NULL;
+	void *mcast_user_data = NULL;
+	bool mcast_delivered = false;
 	bool is_bcast_pkt = false;
 	net_conn_cb_t cb = NULL;
 	void *user_data = NULL;
@@ -1042,15 +1063,15 @@ enum net_verdict net_conn_input(struct net_pkt *pkt,
 	k_mutex_lock(&conn_lock, K_FOREVER);
 
 	if (is_mcast_pkt) {
-		/* Deliver a multicast packet to every matching connection, each
-		 * one getting its own clone. Walk the array, not the used list:
-		 * the lock is released around each delivery, as the callback
-		 * takes socket locks that a concurrent close() holds while
-		 * waiting for the connection lock.
+		/* Deliver a multicast packet to every matching connection. Each
+		 * match gets a clone when a later match is found, and the last
+		 * match gets the packet itself (below, after the loop): one
+		 * listener, the common case, needs no clone. Walk the array, not
+		 * the used list: the lock is released around each delivery, as
+		 * the callback takes socket locks that a concurrent close() holds
+		 * while waiting for the connection lock.
 		 */
 		ARRAY_FOR_EACH_PTR(conns, conn) {
-			net_conn_cb_t mcast_cb;
-			void *mcast_user_data;
 			struct net_pkt *mcast_pkt;
 
 			if ((conn->flags & NET_CONN_IN_USE) == 0U ||
@@ -1058,39 +1079,68 @@ enum net_verdict net_conn_input(struct net_pkt *pkt,
 				continue;
 			}
 
+			if (mcast_match != NULL) {
+				k_mutex_unlock(&conn_lock);
+
+				mcast_pkt = net_pkt_clone(
+					pkt, K_MSEC(CONFIG_NET_CONN_PACKET_CLONE_TIMEOUT));
+				if (mcast_pkt == NULL) {
+					k_mutex_lock(&conn_lock, K_FOREVER);
+
+					/* The match that waits gets the packet itself
+					 * (below), this one and the later ones lose it.
+					 * Its slot can have changed while the lock was
+					 * released, so match it again.
+					 */
+					if ((mcast_match->flags & NET_CONN_IN_USE) == 0U ||
+					    !conn_input_match(mcast_match, pkt, ip_hdr, proto,
+							      src_port, dst_port)) {
+						mcast_match = NULL;
+					} else {
+						mcast_cb = mcast_match->cb;
+						mcast_user_data = mcast_match->user_data;
+					}
+
+					/* With no delivery at all, the drop path below
+					 * counts the drop.
+					 */
+					if (mcast_match != NULL || mcast_delivered) {
+						net_stats_update_per_proto_drop(pkt_iface, proto);
+					}
+
+					break;
+				}
+
+				/* The clone does not carry the UDP options surplus length,
+				 * as it shares storage with a TCP field, so copy it here.
+				 */
+				if (IS_ENABLED(CONFIG_NET_UDP_OPTIONS) &&
+				    proto == NET_IPPROTO_UDP) {
+					net_pkt_set_udp_opt_surplus_len(
+						mcast_pkt, net_pkt_udp_opt_surplus_len(pkt));
+				}
+
+				conn_mcast_deliver(mcast_match, mcast_cb, mcast_user_data,
+						   mcast_pkt, ip_hdr, proto_hdr, pkt_iface, proto);
+				mcast_delivered = true;
+				mcast_match = NULL;
+
+				k_mutex_lock(&conn_lock, K_FOREVER);
+
+				/* The slot can have been freed or used again while the
+				 * lock was released, also by the callback above, so
+				 * match it again.
+				 */
+				if ((conn->flags & NET_CONN_IN_USE) == 0U ||
+				    !conn_input_match(conn, pkt, ip_hdr, proto, src_port,
+						      dst_port)) {
+					continue;
+				}
+			}
+
+			mcast_match = conn;
 			mcast_cb = conn->cb;
 			mcast_user_data = conn->user_data;
-
-			k_mutex_unlock(&conn_lock);
-
-			NET_DBG("[%p] mcast match found cb %p ud %p", conn, mcast_cb,
-				mcast_user_data);
-
-			mcast_pkt = net_pkt_clone(
-				pkt, K_MSEC(CONFIG_NET_CONN_PACKET_CLONE_TIMEOUT));
-			if (mcast_pkt == NULL) {
-				goto drop;
-			}
-
-			/* The clone does not carry the UDP options surplus length,
-			 * as it shares storage with a TCP field, so copy it here.
-			 */
-			if (IS_ENABLED(CONFIG_NET_UDP_OPTIONS) && proto == NET_IPPROTO_UDP) {
-				net_pkt_set_udp_opt_surplus_len(mcast_pkt,
-								net_pkt_udp_opt_surplus_len(pkt));
-			}
-
-			if (mcast_cb(conn, mcast_pkt, ip_hdr, proto_hdr, mcast_user_data) ==
-			    NET_DROP) {
-				net_stats_update_per_proto_drop(pkt_iface, proto);
-				net_pkt_unref(mcast_pkt);
-			} else {
-				net_stats_update_per_proto_recv(pkt_iface, proto);
-			}
-
-			mcast_pkt_delivered = true;
-
-			k_mutex_lock(&conn_lock, K_FOREVER);
 		}
 	} else {
 		struct net_conn *conn;
@@ -1115,12 +1165,21 @@ enum net_verdict net_conn_input(struct net_pkt *pkt,
 
 	k_mutex_unlock(&conn_lock);
 
-	if (is_mcast_pkt && mcast_pkt_delivered) {
-		/* As one or more multicast packets
-		 * have already been delivered in the loop above,
-		 * we shall not call the callback again here.
+	if (mcast_match != NULL) {
+		/* The last matching connection gets the packet itself. The packet
+		 * counts as delivered even if this callback drops it, as the
+		 * clones before it may have been taken.
 		 */
+		conn_mcast_deliver(mcast_match, mcast_cb, mcast_user_data, pkt, ip_hdr, proto_hdr,
+				   pkt_iface, proto);
+
+		return NET_OK;
+	}
+
+	if (mcast_delivered) {
+		/* The last match was closed while the lock was released */
 		net_pkt_unref(pkt);
+
 		return NET_OK;
 	}
 
