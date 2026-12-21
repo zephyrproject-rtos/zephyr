@@ -125,7 +125,7 @@ tm_porting_layer_zephyr.c                     Specific porting layer source
 
 2.5. Test execution with Twister tool
 
-When the test suite is executed by Twister it takes parameters from testcase.yaml
+When the test suite is executed by Twister it takes parameters from tests.yaml
 file, in particular:
 
     * check expected benchmark output presence at least three times to collect
@@ -140,7 +140,7 @@ file, in particular:
       it happens e.g. on counters diverged from average; Twister records
       this data in twister.json and recording.csv report files for analysis.
 
-For more details see Twister testcase.yaml documentation and 'harness_config:'
+For more details see Twister tests.yaml documentation and 'harness_config:'
 parameters.
 
 
