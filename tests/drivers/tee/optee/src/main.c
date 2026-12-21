@@ -963,7 +963,6 @@ void cmd_gettime_call(unsigned long a0, unsigned long a1, unsigned long a2, unsi
 #define TICKS 0xDEADBEEF
 #define TEST_SEC 37359285
 #define TEST_NSEC 590000000
-extern void z_vrfy_sys_clock_tick_set(uint64_t tick);
 
 ZTEST(optee_test_suite, test_gettime)
 {
@@ -991,7 +990,7 @@ ZTEST(optee_test_suite, test_gettime)
 	t_call.num = 0;
 	t_call.smc_cb = cmd_gettime_call;
 
-	z_vrfy_sys_clock_tick_set(TICKS);
+	sys_clock_tick_set(TICKS);
 
 	invoke_arg.func = 12;
 	invoke_arg.session = 1;
