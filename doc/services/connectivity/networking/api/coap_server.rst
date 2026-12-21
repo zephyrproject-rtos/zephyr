@@ -223,9 +223,13 @@ of CoAP services. An example using a temperature sensor can look like:
             return;
         }
 
-        coap_resource_notify(&temp_resource);
+        coap_service_notify(&my_service, &temp_resource);
         k_work_reschedule(&temp_work, K_SECONDS(1));
     }
+
+Notify the observers of a resource with :c:func:`coap_service_notify`, which holds the service's
+lock while it calls the resource's ``notify`` callback for each of them, so that the server thread
+doesn't add or remove observers meanwhile. It may be called from any thread but not from an ISR.
 
 CoAP Events
 ***********

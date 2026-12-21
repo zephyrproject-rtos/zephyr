@@ -1395,6 +1395,15 @@ void coap_replies_clear(struct coap_reply *replies, size_t len);
  * @brief Indicates that this resource was updated and that the @a
  * notify callback should be called for every registered observer.
  *
+ * The caller must serialize this call with adding and removing observers of
+ * the resource. For a resource of a CoAP service, use coap_service_notify()
+ * instead, which holds the service's lock while it notifies.
+ *
+ * The callback may remove the observer it was called for, but no other: the
+ * walk would then call it for an observer that is gone. Removing by address
+ * or by token removes the first observer that matches, which may be another
+ * one when a client observes with two tokens or two clients use one token.
+ *
  * @param resource Resource that was updated
  *
  * @return 0 in case of success or negative in case of error.
