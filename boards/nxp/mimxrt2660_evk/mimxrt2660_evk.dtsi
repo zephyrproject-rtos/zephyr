@@ -209,6 +209,9 @@
 };
 
 &lpi2c1 {
+	pinctrl-0 = <&pinmux_lpi2c1>;
+	pinctrl-names = "default";
+
 	/* WM8962 audio codec, J60 at 2-3 connects SAI0 to it. */
 	audio_codec: wm8962@1a {
 		compatible = "wolfson,wm8962";
