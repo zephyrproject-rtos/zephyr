@@ -1,0 +1,20 @@
+/*
+ * Copyright (c) 2026 Analog Devices, Inc.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&rtssx_mhu0 {
+	status = "okay";
+};
+
+/ {
+	mbox-consumer {
+		compatible = "zephyr,mbox-consumer";
+		mboxes = <&rtssx_mhu0 0>, <&rtssx_mhu0 0>;
+		mbox-names = "tx0", "rx0";
+		/* The MHUv2 driver does not check the direction of a channel */
+		bidirectional-channels;
+		mtu = <4>;
+	};
+};
