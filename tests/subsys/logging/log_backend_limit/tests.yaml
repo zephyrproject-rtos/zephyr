@@ -2,6 +2,9 @@ common:
   tags:
     - log_core
     - logging
+  platform_scope:
+    - native_sim
+    - mps2/an385
   integration_platforms:
     - native_sim
 tests:
