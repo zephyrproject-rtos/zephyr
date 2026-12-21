@@ -119,13 +119,18 @@ ZTEST(cmsis_kernel, test_past_delay_until)
 
 ZTEST(cmsis_kernel, test_wrap_delay_until)
 {
-	uint32_t delay_ticks = 10U;
+	uint32_t delay_ticks = k_ms_to_ticks_ceil32(400);
 	uint32_t now, after, deadline;
+	uint32_t start = UINT32_MAX - (delay_ticks / 2U);
+	int64_t uptime = k_uptime_ticks();
 
-	sys_clock_tick_set(UINT32_MAX - (delay_ticks / 2));
+	/* The tick counter starts CONFIG_SYS_CLOCK_TICK_WRAP_SEC seconds before it wraps */
+	zassert_true(uptime < (int64_t)start, "tick counter is already at %lld", uptime);
+	k_sleep(K_TICKS((int64_t)start - uptime));
 
 	now = osKernelGetTickCount();
 	deadline = now + delay_ticks;
+	zassert_true(deadline < now, "deadline does not wrap");
 
 	zassert_equal(osOK, osDelayUntil(deadline),
 		"osDelayUntil should succeed even when tick count is near wrap-around");
