@@ -224,10 +224,12 @@ static DEVICE_API(sdhc, sdhc_emul_ctlr_api) = {
 	.disable_interrupt = sdhc_emul_ctlr_disable_interrupt,
 };
 
+/* Children other than card emulators, such as an SD disk, are not on the emul bus */
 #define EMUL_LINK_AND_COMMA(node_id)                                        \
-	{                                                                   \
-		.dev = DEVICE_DT_GET(node_id),                              \
-	},
+	IF_ENABLED(DT_NODE_HAS_COMPAT(node_id, zephyr_sdhc_emul_card),      \
+		   ({                                                       \
+			.dev = DEVICE_DT_GET(node_id),                      \
+		   },))
 
 #define SDHC_EMUL_CTLR_INIT(n)                                                          \
 	static const struct emul_link_for_bus sdhc_emuls_##n[] = {                       \
