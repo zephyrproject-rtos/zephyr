@@ -40,13 +40,14 @@ uint32_t arm_m_switch_stack_buffer =
 struct k_thread *arm_m_switch_out;
 #endif
 
-#if defined(CONFIG_USERSPACE)
-/* Called by PendSV when the PSP of a user thread leaves no room within
- * its stack for the registers PendSV stores below the exception frame.
- * PendSV doesn't store them, as it does so with privileged stores, and
- * the thread is aborted.
+#if defined(CONFIG_USERSPACE) || defined(CONFIG_BUILTIN_STACK_GUARD) ||                           \
+	(defined(CONFIG_MPU_STACK_GUARD) && defined(CONFIG_ARMV7_M_ARMV8_M_MAINLINE))
+/* Called by PendSV when the stack of the outgoing thread can't hold the
+ * registers PendSV stores below the exception frame.  PendSV doesn't
+ * store them, as it does so with privileged stores, and the thread is
+ * aborted.
  */
-void arm_m_switch_user_stack_fail(const struct hw_frame_base *frame, uint32_t exc_return)
+void arm_m_switch_stack_fail(const struct hw_frame_base *frame, uint32_t exc_return)
 {
 	struct arch_esf esf = {0};
 

@@ -11,8 +11,9 @@
  * thread without touching the kernel variable.
  *
  * A user thread also gets preempted with its SP right above the bottom
- * of its stack, and aborted by an interrupt there.  PendSV must not
- * store registers below its stack.  With FP sharing, a user thread
+ * of its stack, and aborted by an interrupt there.  A kernel thread gets
+ * preempted there too.  PendSV must not store registers below the stack
+ * of either.  With FP sharing, a user thread
  * returning from a blocking system call must get its own FP registers
  * back, and no thread may see those of another.
  */
@@ -251,6 +252,64 @@ ZTEST(arm_user_svc, test_switch_stack_overflow)
 		zassert_true(oops_thread == NULL || oops_thread == &user_thread,
 			     "offset %u, partner first %d: fault blamed on %p", off, partner_first,
 			     oops_thread);
+	}
+}
+#endif
+
+#if defined(CONFIG_BUILTIN_STACK_GUARD) ||                                                         \
+	(defined(CONFIG_MPU_STACK_GUARD) && defined(CONFIG_ARMV7_M_ARMV8_M_MAINLINE))
+static volatile uintptr_t kernel_sp;
+
+static void kernel_stack_bottom(void *p1, void *p2, void *p3)
+{
+	ztest_set_fault_valid(true);
+
+	while (kernel_sp == 0) {
+	}
+
+#if defined(CONFIG_FPU_SHARING)
+	/* An FP context makes PendSV store s16-s31 too */
+	__asm__ volatile("vmov s0, %0" ::"r"(0) : "s0");
+#endif
+	__asm__ volatile("mov sp, %0\n"
+			 "1: b 1b\n" ::"r"(kernel_sp));
+}
+
+/* A kernel thread gets preempted with its SP right above the bottom of
+ * its stack, where the exception frame fits and the registers PendSV
+ * stores below it don't.  The thread must be aborted for a stack
+ * overflow, with nothing stored below its stack.
+ */
+ZTEST(arm_user_svc, test_kernel_stack_bottom)
+{
+	uint32_t *below;
+	uint32_t frame = IS_ENABLED(CONFIG_FPU_SHARING) ? 104 : 32;
+
+	if (!IS_ENABLED(CONFIG_USE_SWITCH)) {
+		ztest_test_skip();
+	}
+
+	oops_reason = UINT32_MAX;
+	oops_thread = NULL;
+	kernel_sp = 0;
+	/* K_FP_REGS gets the MPU stack guard sized for an FP context */
+	k_thread_create(&user_thread, sp_stacks[1], STACKSZ, kernel_stack_bottom, NULL, NULL,
+			NULL, K_PRIO_PREEMPT(1), K_FP_REGS, K_NO_WAIT);
+
+	k_msleep(10);
+	below = (uint32_t *)user_thread.stack_info.start - 24;
+	memset(below, 0, 24 * sizeof(uint32_t));
+	kernel_sp = user_thread.stack_info.start + frame + 8;
+	(void)k_thread_join(&user_thread, K_MSEC(10));
+	if (k_thread_join(&user_thread, K_NO_WAIT) != 0) {
+		k_thread_abort(&user_thread);
+		ztest_test_fail();
+	}
+
+	zassert_equal(oops_reason, K_ERR_STACK_CHK_FAIL, "reason %u", oops_reason);
+	zassert_equal(oops_thread, &user_thread, "fault blamed on %p", oops_thread);
+	for (int i = 0; i < 24; i++) {
+		zassert_equal(below[i], 0, "word %d below the stack = %#x", i, below[i]);
 	}
 }
 #endif

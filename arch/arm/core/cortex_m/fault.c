@@ -1129,6 +1129,21 @@ void z_arm_fault(uint32_t msp, uint32_t psp, uint32_t exc_return, _callee_saved_
 		return;
 	}
 
+#ifdef ARM_M_PENDSV_SAVE_GUARD
+	/* The MPU stack guard of the thread PendSV saves caught a store of
+	 * PendSV below the exception frame of that thread.  PendSV aborts
+	 * the thread instead of saving it.
+	 */
+	/* These labels are code addresses, with the Thumb bit set */
+	if ((fault == 4) && nested_exc &&
+	    (esf->basic.pc >= ((uint32_t)arm_m_pendsv_save & ~1U)) &&
+	    (esf->basic.pc < ((uint32_t)arm_m_pendsv_save_end & ~1U))) {
+		esf->basic.pc = (uint32_t)arm_m_pendsv_save_fail & ~1U;
+		SCB->CFSR = SCB_CFSR_MEMFAULTSR_Msk;
+		return;
+	}
+#endif
+
 #if defined(CONFIG_EXTRA_EXCEPTION_INFO) && defined(CONFIG_ARMV7_M_ARMV8_M_MAINLINE)
 	SCB_Type *scb_ptr;
 

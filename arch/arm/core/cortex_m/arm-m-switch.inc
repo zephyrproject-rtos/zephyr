@@ -31,6 +31,14 @@
 #define ARM_M_SWITCH_HOOK
 #endif
 
+/* PendSV may find that the stack of the outgoing thread can't hold its
+ * save, and then aborts the thread instead of saving it
+ */
+#if defined(CONFIG_USERSPACE) || defined(CONFIG_BUILTIN_STACK_GUARD) || \
+	(defined(CONFIG_MPU_STACK_GUARD) && defined(CONFIG_ARMV7_M_ARMV8_M_MAINLINE))
+#define ARM_M_PENDSV_STACK_FAIL
+#endif
+
 /* FPCCR and its LSPACT bit */
 #define ARM_M_FPCCR        0xE000EF34
 #define ARM_M_FPCCR_LSPACT 0x1

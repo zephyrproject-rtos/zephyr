@@ -116,6 +116,19 @@ extern struct k_thread *arm_m_switch_out;
 #define ARM_M_SWITCH_SVC_PROBE ""
 #endif
 
+#if defined(CONFIG_USE_SWITCH) && defined(CONFIG_MULTITHREADING) &&                               \
+	defined(CONFIG_MPU_STACK_GUARD) && defined(CONFIG_ARMV7_M_ARMV8_M_MAINLINE)
+#define ARM_M_PENDSV_SAVE_GUARD
+/* The stores of PendSV below the exception frame of the thread it
+ * saves, from arm_m_pendsv_save up to arm_m_pendsv_save_end.  When the
+ * MPU stack guard of that thread catches one, z_arm_fault() resumes
+ * PendSV at arm_m_pendsv_save_fail, which aborts the thread instead.
+ */
+extern const char arm_m_pendsv_save[];
+extern const char arm_m_pendsv_save_end[];
+extern const char arm_m_pendsv_save_fail[];
+#endif
+
 /* Run by the incoming thread, on its own stack, at the end of
  * arch_switch().  resumed is NULL when arch_switch() restored the
  * thread.  It is the nonzero r0 of the thread's frame when PendSV

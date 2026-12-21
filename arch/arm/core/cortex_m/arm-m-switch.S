@@ -81,10 +81,20 @@ SECTION_FUNC(TEXT, z_arm_pendsv)
     subs r3, r0, r3
     subs r3, #64 /* wraps around if PSP is below start + 64 */
     subs r2, #96 /* highest PSP - start - 64 */
-    bcc .L_user_stack_fail
+    bcc .L_stack_fail
     cmp r3, r2
-    bhi .L_user_stack_fail
+    bhi .L_stack_fail
 1:
+#endif
+#if defined(CONFIG_BUILTIN_STACK_GUARD)
+    /* PSPLIM doesn't apply to these stores, nor to the frame of the SVC
+     * of arm_m_resume_by_svc(), which must fit above it
+     */
+    mrs r1, PSPLIM
+    mov r2, r0
+    subs r2, #64
+    cmp r2, r1
+    blo .L_stack_fail
 #endif
 #if defined(CONFIG_ARM_STORE_EXC_RETURN)
     ldr r1, =_kernel
@@ -103,11 +113,11 @@ SECTION_FUNC(TEXT, z_arm_pendsv)
     subs r0, #31 /* switch handle, bit 0 set */
     mov r7, r0 /* same handle back: no arm_m_switch_hook() */
     b .L_saved
-#if defined(CONFIG_USERSPACE)
-.L_user_stack_fail:
+#if defined(ARM_M_PENDSV_STACK_FAIL)
+.L_stack_fail:
     mov r1, lr
     push {r0, r1}
-    bl arm_m_switch_user_stack_fail
+    bl arm_m_switch_stack_fail
     pop {r0, r1}
     mov lr, r1
 .L_no_save:
@@ -231,10 +241,24 @@ SECTION_FUNC(TEXT, z_arm_pendsv)
     sub r2, r0, r2
     sub r2, r2, r12 /* wraps around if PSP is below start + r12 */
     subs r1, r1, r3 /* highest PSP - start - r12 */
-    bcc .L_user_stack_fail
+    bcc .L_stack_fail
     cmp r2, r1
-    bhi .L_user_stack_fail
+    bhi .L_stack_fail
 1:
+#endif
+#if defined(CONFIG_BUILTIN_STACK_GUARD)
+    /* PSPLIM doesn't apply to the stores of switch_out, which must fit
+     * above it
+     */
+    mrs r1, PSPLIM
+    sub r2, r0, #32 /* r4-r11 */
+#if defined(CONFIG_FPU_SHARING)
+    tst lr, #_EXC_RETURN_FTYPE_Msk
+    it eq
+    subeq r2, r2, #64 /* s16-s31 */
+#endif
+    cmp r2, r1
+    blo .L_stack_fail
 #endif
 #if defined(CONFIG_ARM_STORE_EXC_RETURN)
     ldr r2, =_kernel
@@ -243,7 +267,15 @@ SECTION_FUNC(TEXT, z_arm_pendsv)
 #if defined(ARM_M_SWITCH_HOOK)
     mov r3, #0
 #endif
+#if defined(CONFIG_MPU_STACK_GUARD)
+GTEXT(arm_m_pendsv_save)
+arm_m_pendsv_save:
+#endif
     switch_out r0
+#if defined(CONFIG_MPU_STACK_GUARD)
+GTEXT(arm_m_pendsv_save_end)
+arm_m_pendsv_save_end:
+#endif
 .L_saved:
     orr r0, r0, #1 /* resumed by exception return */
 #if defined(ARM_M_SWITCH_HOOK)
@@ -260,11 +292,16 @@ SECTION_FUNC(TEXT, z_arm_pendsv)
 #endif
     switch_in 0
 
-#if defined(CONFIG_USERSPACE)
-.L_user_stack_fail:
+#if defined(ARM_M_PENDSV_STACK_FAIL)
+#if defined(CONFIG_MPU_STACK_GUARD)
+GTEXT(arm_m_pendsv_save_fail)
+arm_m_pendsv_save_fail:
+    mrs r0, PSP
+#endif
+.L_stack_fail:
     push {r0, lr}
     mov r1, lr
-    bl arm_m_switch_user_stack_fail
+    bl arm_m_switch_stack_fail
     pop {r0, lr}
 .L_no_save:
 #if defined(CONFIG_FPU_SHARING)
