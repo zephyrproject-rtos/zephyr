@@ -4375,14 +4375,16 @@ static void le_ltk_request(struct net_buf *buf)
 
 static void hci_reset_complete(void)
 {
-	atomic_t flags;
-
 	if (IS_ENABLED(CONFIG_BT_OBSERVER)) {
 		bt_scan_reset();
 	}
 
-	flags = (atomic_get(bt_dev.flags) & BT_DEV_PERSISTENT_FLAGS);
-	atomic_set(bt_dev.flags, flags);
+	/* Clear the other flags in one atomic step. A persistent flag that
+	 * changes in another context at the same time then keeps its new
+	 * value, like BT_DEV_CMD_FAILED, which the command deadline
+	 * (cmd_deadline_expired()) sets from a timer.
+	 */
+	(void)atomic_and(bt_dev.flags, (atomic_val_t)BT_DEV_PERSISTENT_FLAGS);
 }
 
 static void hci_cmd_done(uint16_t opcode, uint8_t status, struct net_buf *evt_buf)
