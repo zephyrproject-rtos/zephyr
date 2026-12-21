@@ -1285,6 +1285,13 @@ static void port_delay_resp_msg_process(struct ptp_port *port, struct ptp_msg *m
 		return;
 	}
 
+	if (!ptp_msg_current_parent(msg)) {
+		/* A Delay_Resp of the previous time transmitter, in flight after a
+		 * change, would give a delay sample that mixes two paths.
+		 */
+		return;
+	}
+
 	if (!ptp_port_id_eq(&msg->delay_resp.req_port_id, &port->port_ds.id)) {
 		/* Message is not meant for this PTP Port */
 		return;

@@ -776,6 +776,7 @@ ZTEST(ptp_port_events, test_event_gen_delay_resp_time_receiver_updates_delay)
 	sys_slist_append(&port.delay_req_list, &req.node);
 
 	init_rx_msg(PTP_MSG_DELAY_RESP, 0x50);
+	fake_parent_ds.port_id = scripted_rx_msg.header.src_port_id;
 	scripted_rx_msg.header.sequence_id = 3;
 	scripted_rx_msg.header.correction = 10 << 16;
 	scripted_rx_msg.header.log_msg_interval = -2;
@@ -806,6 +807,7 @@ static int8_t delay_resp_interval_result(uint8_t flags, int8_t log_msg_interval)
 	sys_slist_append(&port.delay_req_list, &req.node);
 
 	init_rx_msg(PTP_MSG_DELAY_RESP, 0x50);
+	fake_parent_ds.port_id = scripted_rx_msg.header.src_port_id;
 	scripted_rx_msg.header.sequence_id = 3;
 	scripted_rx_msg.header.flags[0] = flags;
 	scripted_rx_msg.header.log_msg_interval = log_msg_interval;
@@ -1603,6 +1605,7 @@ static void feed_delay_resp(struct ptp_port *port)
 					   struct ptp_msg, node);
 
 	init_rx_msg(PTP_MSG_DELAY_RESP, 0x50);
+	fake_parent_ds.port_id = scripted_rx_msg.header.src_port_id;
 	scripted_rx_msg.header.sequence_id = net_ntohs(req->header.sequence_id);
 	scripted_rx_msg.header.flags[0] = PTP_MSG_UNICAST_FLAG;
 	scripted_rx_msg.header.log_msg_interval = 0x7F;
