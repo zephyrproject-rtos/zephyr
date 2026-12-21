@@ -156,9 +156,6 @@ int nxp_wifi_wlan_event_callback(enum wlan_event_reason reason, void *data)
 		LOG_DBG("WLAN: authenticated to nxp_wlan_network");
 		break;
 	case WLAN_REASON_ASSOC_SUCCESS:
-#ifdef CONFIG_WIFI_NM_WPA_SUPPLICANT
-		net_if_dormant_off(g_mlan.netif);
-#endif
 		LOG_DBG("WLAN: associated to nxp_wlan_network");
 #ifdef CONFIG_NET_STATISTICS_WIFI
 		g_mlan.stats.sta_mgmt.beacons_rx = 0;
@@ -2626,6 +2623,21 @@ DEFINE_WIFI_NM_INSTANCE(wifi_sta, &nxp_wifi_sta_mgmt);
 #endif
 
 #if defined(CONFIG_WIFI_NM_WPA_SUPPLICANT)
+static int nxp_wifi_set_supp_port(void *if_priv, int authorized, char *bssid)
+{
+	int ret = wifi_nxp_wpa_supp_set_supp_port(if_priv, authorized, bssid);
+
+	/* The station interface stays dormant from association until the
+	 * supplicant authorizes the port, so DHCP and applications start only
+	 * then. EAPOL is exchanged on the dormant interface.
+	 */
+	if (ret == 0 && authorized) {
+		net_if_dormant_off(g_mlan.netif);
+	}
+
+	return ret;
+}
+
 static const struct zep_wpa_supp_dev_ops nxp_wifi_drv_ops = {
 	.init = wifi_nxp_wpa_supp_dev_init,
 	.deinit                   = wifi_nxp_wpa_supp_dev_deinit,
@@ -2636,7 +2648,7 @@ static const struct zep_wpa_supp_dev_ops nxp_wifi_drv_ops = {
 	.authenticate             = wifi_nxp_wpa_supp_authenticate,
 	.associate                = wifi_nxp_wpa_supp_associate,
 	.set_key                  = wifi_nxp_wpa_supp_set_key,
-	.set_supp_port            = wifi_nxp_wpa_supp_set_supp_port,
+	.set_supp_port            = nxp_wifi_set_supp_port,
 	.signal_poll              = wifi_nxp_wpa_supp_signal_poll,
 	.send_mlme                = wifi_nxp_wpa_supp_send_mlme,
 	.get_wiphy                = wifi_nxp_wpa_supp_get_wiphy,

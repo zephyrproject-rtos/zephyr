@@ -646,7 +646,6 @@ static void airoc_event_handler(whd_event_data_t *event_data)
 	case WLC_E_ASSOC:
 		if (data->is_sta_connected == false) {
 			data->is_sta_connected = true;
-			net_if_dormant_off(airoc_wifi_iface);
 			memset(&event, 0, sizeof(event));
 			event.assoc_info.addr = data->bssid;
 			event.assoc_info.authorized = 0;
@@ -675,7 +674,6 @@ static void airoc_event_handler(whd_event_data_t *event_data)
 		/* Send associated evet to supp, if its not done */
 		if (data->is_sta_connected == false) {
 			data->is_sta_connected = true;
-			net_if_dormant_off(airoc_wifi_iface);
 			memset(&event, 0, sizeof(event));
 			event.assoc_info.addr = data->bssid;
 			event.assoc_info.authorized = 0;
@@ -2151,6 +2149,16 @@ int airoc_wifi_wpa_supp_authenticate(void *if_priv, struct wpa_driver_auth_param
 
 int airoc_wifi_wpa_supp_set_supp_port(void *if_priv, int authorized, char *bssid)
 {
+	struct airoc_wifi_data *data = if_priv;
+
+	/* The interface stays dormant from association until the supplicant
+	 * authorizes the port, so DHCP and applications start only then.
+	 * EAPOL is exchanged on the dormant interface.
+	 */
+	if (authorized) {
+		net_if_dormant_off(data->iface);
+	}
+
 	return WHD_SUCCESS;
 }
 

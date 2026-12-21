@@ -176,12 +176,6 @@ void wifi_drv_event_dispatch(struct wifi_context *ctx, void *buf, size_t len)
 
 		ctx->supplicant_callbacks.assoc_resp(ctx->supplicant_drv_ctx, &event,
 						     WLAN_STATUS_SUCCESS);
-
-		/* Association succeeded: bring the interface out of dormant so
-		 * the data path is usable. The 4-way handshake EAPOL frames are
-		 * sent over l2_packet, which requires the interface to be up.
-		 */
-		net_if_dormant_off(ctx->iface);
 		break;
 	}
 	case EVENT_ASSOC_REJECT: {
@@ -557,12 +551,22 @@ int wifi_drv_set_key(void *if_priv, const unsigned char *ifname, enum wpa_alg al
 int wifi_drv_set_supp_port(void *if_priv, int authorized, char *bssid)
 {
 	struct wifi_context *ctx = if_priv;
+	int ret;
 
 	LOG_DBG("iface %s [%d] dev %s (%p) authorized %d", ctx->name, ctx->if_index,
 		net_if_get_device(ctx->iface)->name, net_if_get_device(ctx->iface),
 		authorized);
 
-	return host_wifi_drv_set_supp_port(ctx->host_context, authorized, bssid);
+	ret = host_wifi_drv_set_supp_port(ctx->host_context, authorized, bssid);
+
+	/* The interface stays dormant from association until the port is
+	 * authorized. EAPOL is exchanged on the dormant interface.
+	 */
+	if (authorized && (ret == 0 || ret == -ENOTSUP)) {
+		net_if_dormant_off(ctx->iface);
+	}
+
+	return ret;
 }
 
 int wifi_drv_signal_poll(void *if_priv, struct wpa_signal_info *si, unsigned char *bssid)
