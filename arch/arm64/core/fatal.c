@@ -631,6 +631,9 @@ static void arm64_fatal_error(unsigned int reason, struct arch_esf *esf, bool al
 			elr = read_elr_el3();
 			break;
 #endif /* CONFIG_ARMV8_R */
+		default:
+			/* The fault registers are not read at other exception levels */
+			break;
 		}
 
 #ifdef CONFIG_ARM64_STACK_PROTECTION

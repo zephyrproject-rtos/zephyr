@@ -862,6 +862,10 @@ static uint64_t get_region_desc(uint32_t attrs)
 		} else {
 			desc |= PTE_BLOCK_DESC_OUTER_SHARE;
 		}
+		break;
+	default:
+		/* No attributes for an unknown memory type */
+		break;
 	}
 
 	/* non-Global bit */
