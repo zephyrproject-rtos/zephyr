@@ -375,7 +375,7 @@ static int edac_synopsys_init(const struct device *dev)
                                                                                                    \
 	static struct edac_synopsys_data xlnx_zynqmp_ddrc_2_40a_data_##n;                          \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &edac_synopsys_init, NULL, &xlnx_zynqmp_ddrc_2_40a_data_##n,      \
+	DEVICE_DT_INST_DEFINE(n, edac_synopsys_init, NULL, &xlnx_zynqmp_ddrc_2_40a_data_##n,       \
 			      &xlnx_zynqmp_ddrc_2_40a_config_##n, POST_KERNEL,                     \
 			      CONFIG_KERNEL_INIT_PRIORITY_DEVICE, &edac_synopsys_api);
 

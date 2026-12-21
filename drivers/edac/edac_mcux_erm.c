@@ -351,5 +351,5 @@ static const struct edac_nxp_config edac_nxp_config_0 = {
 
 static struct edac_nxp_data edac_nxp_data_0;
 
-DEVICE_DT_INST_DEFINE(0, &edac_nxp_init, NULL, &edac_nxp_data_0, &edac_nxp_config_0, POST_KERNEL,
+DEVICE_DT_INST_DEFINE(0, edac_nxp_init, NULL, &edac_nxp_data_0, &edac_nxp_config_0, POST_KERNEL,
 		      CONFIG_KERNEL_INIT_PRIORITY_DEVICE, &edac_nxp_api);
