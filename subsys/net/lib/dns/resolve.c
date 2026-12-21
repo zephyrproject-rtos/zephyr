@@ -2591,6 +2591,36 @@ int dns_resolve_cancel(struct dns_resolve_context *ctx, uint16_t dns_id)
 	return dns_resolve_cancel_with_name(ctx, dns_id, NULL, 0);
 }
 
+int dns_resolve_cancel_with_user_data(struct dns_resolve_context *ctx,
+				      uint16_t dns_id,
+				      const void *user_data)
+{
+	int ret = -ENOENT;
+	int i;
+
+	k_mutex_lock(&ctx->lock, K_FOREVER);
+
+	if (ctx->state == DNS_RESOLVE_CONTEXT_DEACTIVATING) {
+		ret = 0;
+		goto unlock;
+	}
+
+	for (i = 0; i < CONFIG_DNS_NUM_CONCUR_QUERIES; i++) {
+		if (ctx->queries[i].cb != NULL && ctx->queries[i].query != NULL &&
+		    ctx->queries[i].id == dns_id &&
+		    ctx->queries[i].user_data == user_data) {
+			dns_resolve_cancel_slot(ctx, i);
+			ret = 0;
+			break;
+		}
+	}
+
+unlock:
+	k_mutex_unlock(&ctx->lock);
+
+	return ret;
+}
+
 static void query_timeout(struct k_work *work)
 {
 	struct k_work_delayable *dwork = k_work_delayable_from_work(work);

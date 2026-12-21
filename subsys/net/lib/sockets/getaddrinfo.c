@@ -172,11 +172,12 @@ again:
 			 * prevents delayed callbacks from using stack-based state
 			 * after getaddrinfo() returns.
 			 *
-			 * Use name-qualified cancellation so valid resolver-assigned
-			 * id 0 queries (e.g. mDNS) are also canceled without risking
-			 * canceling an unrelated query that happens to use id 0.
+			 * Cancel by the callback data: the id of an mDNS query is
+			 * 0 in all of them, so neither id nor name tells two
+			 * pending lookups of one name apart.
 			 */
-			(void) dns_cancel_addr_info_with_name(host, qtype, ai_state->dns_id);
+			(void)dns_resolve_cancel_with_user_data(dns_resolve_get_default(),
+								ai_state->dns_id, ai_state);
 
 			if (!sys_timepoint_expired(end)) {
 				k_sem_reset(&ai_state->sem);
