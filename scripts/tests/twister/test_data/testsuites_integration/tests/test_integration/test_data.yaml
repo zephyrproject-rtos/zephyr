@@ -5,3 +5,12 @@ tests:
       - demo_board_3
     tags: test_integration
     build_only: true
+  test_integration.check_platform_key:
+    integration_platforms:
+      - demo_board_1
+      - demo_board_2
+      - demo_board_3
+    platform_key:
+      - arch
+    tags: test_integration
+    build_only: true

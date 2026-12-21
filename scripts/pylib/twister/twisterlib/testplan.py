@@ -1138,6 +1138,13 @@ class TestPlan:
             # references to them resolve; they are never assigned tests.
             platform_scope = [plat for plat in platform_scope if plat.twister]
 
+            # A platform may be in the scope more than once, for example as a
+            # default platform that is also an integration platform. Instances
+            # are stored by name, so a second instance of a platform would
+            # replace the first one after platform_key had filtered it as
+            # already covered by that first one.
+            platform_scope = list({plat.name: plat for plat in platform_scope}.values())
+
             # list of instances per testsuite, aka configurations.
             instance_list = []
             # A platform may ask to build every test with more than one
