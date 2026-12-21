@@ -7,7 +7,11 @@ description: |
 
 compatible: "nxp,mipi-dbi-dcif"
 
-include: ["mipi-dbi-controller.yaml", "pinctrl-device.yaml", "reset-device.yaml"]
+include:
+  - mipi-dbi-controller.yaml
+  - nxp,dcif-common.yaml
+  - pinctrl-device.yaml
+  - reset-device.yaml
 
 properties:
   clock-frequency:
