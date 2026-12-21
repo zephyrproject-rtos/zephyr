@@ -17,8 +17,8 @@
 
 #if defined(UART_IS_IOPORT_ACCESS)
 /* Legacy I/O Port Access to a NS16550 UART */
-#define IN(reg)       sys_in8(reg + DT_REG_ADDR(DT_CHOSEN(zephyr_console)))
-#define OUT(reg, val) sys_out8(val, reg + DT_REG_ADDR(DT_CHOSEN(zephyr_console)))
+#define IN(reg)       sys_in8((reg) + DT_REG_ADDR(DT_CHOSEN(zephyr_console)))
+#define OUT(reg, val) sys_out8(val, (reg) + DT_REG_ADDR(DT_CHOSEN(zephyr_console)))
 #elif defined(X86_SOC_EARLY_SERIAL_PCIDEV)
 /* "Modern" mapping of a UART into a PCI MMIO device.  The registers
  * are still bytes, but spaced at a 32 bit stride instead of packed
@@ -37,8 +37,8 @@ static mm_reg_t mmio;
 #else
 #define BASE X86_SOC_EARLY_SERIAL_MMIO8_ADDR
 #endif /* DEVICE_MMIO_IS_IN_RAM */
-#define IN(reg)       sys_read8(BASE + reg)
-#define OUT(reg, val) sys_write8(val, BASE + reg)
+#define IN(reg)       sys_read8(BASE + (reg))
+#define OUT(reg, val) sys_write8(val, BASE + (reg))
 #else
 #error "Unsupported configuration"
 #endif
