@@ -33,6 +33,7 @@
 		data-lanes = <2>;
 		pixel-format = <MIPI_DSI_PIXFMT_RGB888>;
 		init-seq-name = "rtkmipilcdb00000be";
+		bl-gpios = <&renesas_mipi_connector 15 GPIO_ACTIVE_HIGH>;
 		status = "okay";
 	};
 };
@@ -43,7 +44,7 @@
 	input-pixel-format = "rgb565";
 	output-pixel-format = "bgr24";
 
-	backlight-gpios = <&renesas_mipi_connector 15 GPIO_ACTIVE_HIGH>;
+	display-controller = <&ili9806e>;
 	status = "okay";
 
 	display-timings {
