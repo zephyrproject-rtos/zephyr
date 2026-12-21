@@ -130,7 +130,7 @@ static DEVICE_API(lin_transceiver, lin_transceiver_gpio_driver_api) = {
 		LIN_TRANSCEIVER_GPIO_COND(inst, wakeup)                                            \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &lin_transceiver_gpio_init, NULL, NULL,                        \
+	DEVICE_DT_INST_DEFINE(inst, lin_transceiver_gpio_init, NULL, NULL,                         \
 			      &lin_transceiver_gpio_config_##inst, POST_KERNEL,                    \
 			      CONFIG_LIN_TRANSCEIVER_INIT_PRIORITY,                                \
 			      &lin_transceiver_gpio_driver_api);
