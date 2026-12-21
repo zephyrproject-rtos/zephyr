@@ -2565,6 +2565,8 @@
 		compatible = "nxp,dcif";
 		reg = <0x4c200000 0x1000>;
 		interrupts = <317 0>;
+		dma-transaction-size = <128>;
+		dma-payload-size = <256>;
 		clock-names = "gate", "source";
 		clocks = <&media_ccm IMX_CCM_CLK(IMX_CCM_LPCG_MEDIA_DCIF,
 						 IMX_CCM_ROOT_MEDIA_DCPIXEL_FCLK)>,
