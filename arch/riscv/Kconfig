@@ -231,6 +231,16 @@ config RISCV_PRIVILEGED
 	help
 	  Option selected by SoCs implementing the RISC-V privileged ISA.
 
+config RISCV_NO_CSRS
+	bool
+	depends on !MULTITHREADING
+	depends on !GEN_ISR_TABLES
+	help
+	  Hidden option selected by a SoC whose core implements no control and
+	  status registers, so no traps and no interrupts either. The kernel
+	  then uses none, and the SoC provides __start, which sets up the
+	  stack pointer and calls z_prep_c(), in place of __initialize.
+
 config RISCV_SOC_HAS_ISR_STACKING
 	bool
 	depends on !USERSPACE
