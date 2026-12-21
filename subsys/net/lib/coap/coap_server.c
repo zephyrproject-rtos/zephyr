@@ -271,6 +271,70 @@ static int send_oscore_echo_challenge(const struct coap_service *service,
 }
 #endif /* CONFIG_COAP_OSCORE */
 
+/* An observer's registration came in on the request being handled, if any:
+ * its notifications are sent from the same local address and interface.
+ */
+static void coap_service_save_observer_local(const struct coap_service *service,
+					     const struct coap_observer *obs)
+{
+	size_t idx = obs - service->data->observers;
+
+	service->data->observer_local_addr[idx] = service->data->current_local_addr;
+	service->data->observer_local_ifindex[idx] = service->data->current_local_ifindex;
+}
+
+static void coap_service_clear_observer(const struct coap_service *service,
+					struct coap_observer *obs)
+{
+	size_t idx = obs - service->data->observers;
+
+	memset(obs, 0, sizeof(*obs));
+	service->data->observer_local_addr[idx].ss_family = NET_AF_UNSPEC;
+	service->data->observer_local_ifindex[idx] = 0;
+}
+
+/* RFC 7641, section 4.2: a 2.xx notification has an Observe option, any other
+ * notification does not.
+ */
+static bool coap_is_notification(const struct coap_packet *cpkt)
+{
+	uint8_t type = coap_header_get_type(cpkt);
+
+	return coap_get_option_int(cpkt, COAP_OPTION_OBSERVE) >= 0 ||
+	       ((type == COAP_TYPE_CON || type == COAP_TYPE_NON_CON) &&
+		(coap_header_get_code(cpkt) >> 5) >= 4U);
+}
+
+/* The local address and interface to send a message from: those of its
+ * observer's registration for a notification, else those of the request being
+ * handled. Either may be unset, and the OS then picks.
+ */
+static void coap_service_local_endpoint(const struct coap_service *service,
+					const struct coap_packet *cpkt,
+					const struct net_sockaddr *addr,
+					struct net_sockaddr_storage *local_addr, int *local_ifindex)
+{
+	const struct coap_observer *obs = NULL;
+
+	if (addr != NULL && coap_is_notification(cpkt)) {
+		uint8_t token[COAP_TOKEN_MAX_LEN];
+		uint8_t tkl = coap_header_get_token(cpkt, token);
+
+		obs = coap_find_observer(service->data->observers, MAX_OBSERVERS, addr, token,
+					 tkl);
+	}
+
+	if (obs != NULL) {
+		size_t idx = obs - service->data->observers;
+
+		*local_addr = service->data->observer_local_addr[idx];
+		*local_ifindex = service->data->observer_local_ifindex[idx];
+	} else {
+		*local_addr = service->data->current_local_addr;
+		*local_ifindex = service->data->current_local_ifindex;
+	}
+}
+
 static int coap_service_remove_observer(const struct coap_service *service,
 					struct coap_resource *resource,
 					const struct net_sockaddr *addr, const uint8_t *token,
@@ -302,12 +366,12 @@ static int coap_service_remove_observer(const struct coap_service *service,
 	if (resource == NULL) {
 		COAP_SERVICE_FOREACH_RESOURCE(service, it) {
 			if (coap_remove_observer(it, obs)) {
-				memset(obs, 0, sizeof(*obs));
+				coap_service_clear_observer(service, obs);
 				return 1;
 			}
 		}
 	} else if (coap_remove_observer(resource, obs)) {
-		memset(obs, 0, sizeof(*obs));
+		coap_service_clear_observer(service, obs);
 		return 1;
 	}
 
@@ -1334,6 +1398,8 @@ static int coap_service_send_internal(const struct coap_service *service,
 		return -EBADF;
 	}
 
+	coap_service_local_endpoint(service, cpkt, addr, &local_addr, &local_ifindex);
+
 #if defined(CONFIG_COAP_OSCORE)
 	/* RFC 8613 Section 8.3: Protect responses for OSCORE exchanges */
 	struct coap_oscore_context *oscore_ctx = NULL;
@@ -1459,10 +1525,9 @@ static int coap_service_send_internal(const struct coap_service *service,
 		pending->len = send_len;
 
 		/* Save the local address to use if this message needs to be resent. */
-		service->data->pending_local_addr[pending - service->data->pending] =
-			service->data->current_local_addr;
+		service->data->pending_local_addr[pending - service->data->pending] = local_addr;
 		service->data->pending_local_ifindex[pending - service->data->pending] =
-			service->data->current_local_ifindex;
+			local_ifindex;
 
 		coap_pending_cycle(pending);
 
@@ -1483,9 +1548,6 @@ static int coap_service_send_internal(const struct coap_service *service,
 	}
 
 send:
-	local_addr = service->data->current_local_addr;
-	local_ifindex = service->data->current_local_ifindex;
-
 	if (service->data->secure) {
 		local_addr.ss_family = NET_AF_UNSPEC;
 	}
@@ -1633,6 +1695,8 @@ int coap_resource_parse_observe(struct coap_resource *resource, const struct coa
 				}
 			}
 #endif /* CONFIG_COAP_OSCORE */
+			/* The client may have come in on another interface. */
+			coap_service_save_observer_local(service, observer);
 			goto unlock;
 		}
 
@@ -1649,6 +1713,7 @@ int coap_resource_parse_observe(struct coap_resource *resource, const struct coa
 		coap_observer_init(observer, request, addr);
 #endif /* CONFIG_COAP_OSCORE */
 		coap_register_observer(resource, observer);
+		coap_service_save_observer_local(service, observer);
 	} else if (ret == 1) {
 		ret = coap_service_remove_observer(service, resource, addr, token, tkl);
 		if (ret < 0) {
