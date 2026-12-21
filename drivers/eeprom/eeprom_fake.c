@@ -87,7 +87,7 @@ static int fake_eeprom_init(const struct device *dev)
 		.size = DT_INST_PROP(inst, size),				\
 	};									\
 										\
-	DEVICE_DT_INST_DEFINE(inst, &fake_eeprom_init, NULL, NULL,		\
+	DEVICE_DT_INST_DEFINE(inst, fake_eeprom_init, NULL, NULL,		\
 			      &fake_eeprom_config_##inst,			\
 			      POST_KERNEL, CONFIG_EEPROM_INIT_PRIORITY,		\
 			      &fake_eeprom_driver_api);
