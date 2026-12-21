@@ -23,8 +23,7 @@ tests:
     integration_platforms:
       - nrf5340_audio_dk/nrf5340/cpuapp
     extra_args:
-      - DTC_OVERLAY_FILE=boards/nrf5340_audio_dk_nrf5340_cpuapp_nrf21540_ek.overlay
-      - hci_ipc_DTC_OVERLAY_FILE=boards/nrf5340_audio_dk_nrf5340_cpunet_nrf21540_ek.overlay
+      - FILE_SUFFIX=nrf21540_ek
     sysbuild: true
   sample.bluetooth.audio.bap_broadcast_source.bt_ll_sw_split:
     harness: bluetooth
