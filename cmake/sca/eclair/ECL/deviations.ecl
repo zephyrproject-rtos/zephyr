@@ -187,6 +187,13 @@ deliberate."
 -config=MC3A2.R8.14,reports+={deliberate, "any_area(any_loc(file(^.*include/zephyr/posix/.*$)))"}
 -doc_end
 
+-doc_begin="zvfs_select() and zephyr_fwrite() implement select() and fwrite().
+Their parameters keep the 'restrict' qualifier that POSIX and the C standard
+give to the parameters of these functions, and the system call generator
+repeats the declarations in the files it generates."
+-config=MC3A2.R8.14,reports+={deliberate, "any_area(any_loc(file(^(.*/)?(include/zephyr/sys/(fdtable|libc-hooks)\\.h|lib/os/zvfs/zvfs_select\\.c|zephyr/include/generated/zephyr/syscalls/(fdtable|libc-hooks)\\.h|zephyr/include/generated/zephyr/syscalls/zvfs_select_mrsh\\.c)$)))"}
+-doc_end
+
 -doc_begin="The linker script defines the symbols that mark the bounds of the
 regions and sections of the image, of the init levels, of the iterable sections
 and of the application memory partitions. C code declares them as arrays of
