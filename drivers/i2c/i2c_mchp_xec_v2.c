@@ -307,12 +307,14 @@ static uint8_t i2c_sr_read(const struct device *dev)
  * Lost Arbitration in multi-controller scenario.
  * NOTE: WAIT_FOR macro uses kernel timer granularity. Most projects using XEC are configured
  * to use 32KHz for the kernel timer. Granularity is 30.5 microseconds.
+ * The wait yields between polls so that other ready threads of equal or higher priority
+ * can run.
  */
 static int wait_bus_free(const struct device *dev, uint32_t timeout_us)
 {
 	struct i2c_xec_data *const data = dev->data;
 
-	if (!WAIT_FOR(((i2c_sr_read(dev) & BIT(XEC_I2C_SR_NBB_POS)) != 0), timeout_us, NULL)) {
+	if (!WAIT_FOR(((i2c_sr_read(dev) & BIT(XEC_I2C_SR_NBB_POS)) != 0), timeout_us, k_yield())) {
 		data->i2c_error = I2C_XEC_ERR_TMOUT;
 		return -ETIMEDOUT;
 	}
@@ -478,8 +480,9 @@ static int wait_pin_assert(const struct device *dev, uint32_t pin_wait_us)
 
 	data->i2c_error = 0;
 
+	/* Yield between polls; see wait_bus_free() */
 	if (!WAIT_FOR((soc_test_bit8(rb + XEC_I2C_SR_OFS, XEC_I2C_SR_PIN_POS) == 0), pin_wait_us,
-		      NULL)) {
+		      k_yield())) {
 		data->i2c_error = I2C_XEC_ERR_TMOUT;
 		rc = -ETIMEDOUT;
 	}
