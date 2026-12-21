@@ -33,11 +33,13 @@ LOG_MODULE_REGISTER(i2c_xec_v2, CONFIG_I2C_LOG_LEVEL);
 #define EC_OWN_I2C_ADDR 0x7F
 #define RESET_WAIT_US   20
 
-/* I2C timeout is  10 ms (WAIT_INTERVAL * WAIT_COUNT) */
+/* Max wait (us) for the bus to become free before a transaction */
 #define WAIT_INTERVAL_US     10000U
-#define PIN_WAIT_INTERVAL_US 10000U
+/* Max wait (us) for a byte to complete: SMBus tTIMEOUT maximum of 35 ms */
+#define PIN_WAIT_INTERVAL_US 35000U
 
-#define STOP_WAIT_COUNT 500
+/* Max wait (us) for the bus to become free after STOP: SMBus tTIMEOUT maximum */
+#define STOP_WAIT_US    35000U
 #define PIN_CFG_WAIT    50
 
 /* I2C Read/Write bit pos */
@@ -812,13 +814,13 @@ static int ctrl_tx(const struct device *dev, struct i2c_msg *msg, uint16_t addr)
 		}
 
 		if ((data->i2c_status & BIT(XEC_I2C_SR_LRB_AD0_POS)) != 0) { /* NACK? */
-			do_stop(dev, STOP_WAIT_COUNT);
+			do_stop(dev, STOP_WAIT_US);
 			return -EIO;
 		}
 	}
 
 	if ((mflags & I2C_MSG_STOP) != 0) {
-		ret = do_stop(dev, STOP_WAIT_COUNT);
+		ret = do_stop(dev, STOP_WAIT_US);
 	}
 
 	return ret;
@@ -887,7 +889,7 @@ static int ctrl_rx(const struct device *dev, struct i2c_msg *msg, uint16_t addr)
 		if ((mflags & I2C_MSG_STOP) != 0) {
 			data->state = I2C_XEC_STATE_STOPPED;
 			data->read_discard = 0;
-			ret = do_stop(dev, STOP_WAIT_COUNT);
+			ret = do_stop(dev, STOP_WAIT_US);
 		}
 
 		return ret;
@@ -934,7 +936,7 @@ static int ctrl_rx(const struct device *dev, struct i2c_msg *msg, uint16_t addr)
 		data->state = I2C_XEC_STATE_STOPPED;
 		data->read_discard = 0;
 
-		ret = do_stop(dev, STOP_WAIT_COUNT);
+		ret = do_stop(dev, STOP_WAIT_US);
 		if (ret == 0) {
 			/* After instructing I2C controller to genrerate a STOP we must read
 			 * the last byte from the target from I2C.DATA. HW does not generate
