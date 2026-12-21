@@ -447,6 +447,13 @@ static uint32_t get_lines(const struct device *dev)
 	return (uint32_t)i2c_xec_get_lines(rb, &drvcfg->scl_gpio, &drvcfg->sda_gpio);
 }
 
+/* Returns true if stuck line checking is enabled and SCL or SDA is low */
+static bool lines_stuck(const struct device *dev)
+{
+	return IS_ENABLED(CONFIG_I2C_XEC_V2_RECOVER_STUCK_LINES) &&
+	       (get_lines(dev) != I2C_LINES_BOTH_HI);
+}
+
 #ifdef CONFIG_I2C_TARGET
 /*
  * Restart I2C controller as target for ACK of address match.
@@ -730,7 +737,9 @@ static int i2c_xec_v2_recover_bus(const struct device *dev)
 
 	/* reset controller and configure for 100 KHz before recovery attempt */
 	rc = i2c_xec_v2_configure(dev, dev_config);
-	if (rc != 0) {
+
+	/* NBB can report bus free while a target holds SDA low: check the lines too */
+	if ((rc != 0) || IS_ENABLED(CONFIG_I2C_XEC_V2_RECOVER_STUCK_LINES)) {
 		rc = i2c_xec_bus_recovery(rb);
 	}
 
@@ -788,7 +797,7 @@ static int ctrl_tx(const struct device *dev, struct i2c_msg *msg, uint16_t addr)
 		if (data->state == I2C_XEC_STATE_STOPPED) {
 			/* Is bus free and controller ready? */
 			ret = wait_bus_free(dev, WAIT_INTERVAL_US);
-			if (ret != 0) {
+			if ((ret != 0) || lines_stuck(dev)) {
 				ret = i2c_xec_v2_recover_bus(dev);
 				if (ret != 0) {
 					return ret;
@@ -870,6 +879,12 @@ static int ctrl_rx(const struct device *dev, struct i2c_msg *msg, uint16_t addr)
 		if (data->state == I2C_XEC_STATE_STOPPED) {
 			/* Is bus free and controller ready? */
 			ret = wait_bus_free(dev, WAIT_INTERVAL_US);
+			if (IS_ENABLED(CONFIG_I2C_XEC_V2_RECOVER_STUCK_LINES) &&
+			    ((ret != 0) || lines_stuck(dev))) {
+				ret = i2c_xec_v2_recover_bus(dev);
+				/* Controller reset clears read_discard */
+				data->read_discard = 1U;
+			}
 			if (ret != 0) {
 				i2c_xec_reset_config(dev);
 				return ret;
