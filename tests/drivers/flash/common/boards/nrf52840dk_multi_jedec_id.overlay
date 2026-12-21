@@ -1,0 +1,9 @@
+/*
+ * Copyright (c) 2026, PRIMES GmbH
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&mx25r64 {
+	additional-jedec-ids = <0x1f8a01>, <0xef4019>;
+};

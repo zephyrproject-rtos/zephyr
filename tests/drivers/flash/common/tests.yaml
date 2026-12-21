@@ -50,6 +50,13 @@ tests:
       - DTC_OVERLAY_FILE=boards/nrf52840dk_qer_none.overlay
     integration_platforms:
       - nrf52840dk/nrf52840
+  drivers.flash.common.nrf_qspi_nor.multi_jedec_id:
+    build_only: true
+    platform_allow: nrf52840dk/nrf52840
+    extra_args:
+      - DTC_OVERLAY_FILE=boards/nrf52840dk_multi_jedec_id.overlay
+    integration_platforms:
+      - nrf52840dk/nrf52840
   drivers.flash.common.nrf_qspi_nor_4B_addr:
     platform_allow: nrf52840dk/nrf52840
     extra_configs:
