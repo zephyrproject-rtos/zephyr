@@ -1,0 +1,35 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/flash_controller/xspi.h>
+
+/* Use the same XSPI flash configuration in the bootloader and application. */
+&xspi2 {
+	compatible = "st,stm32-xspi";
+	/delete-property/ op-mode;
+	/delete-property/ clock-frequency;
+	/delete-property/ dmas;
+	/delete-property/ dma-names;
+	/delete-property/ st,csbound;
+};
+
+&ext_flash_ctrl {
+	compatible = "st,stm32-xspi-nor";
+	/delete-property/ read-command;
+	/delete-property/ write-command;
+	/delete-property/ rx-dummy;
+	/delete-property/ mspi-max-frequency;
+	/delete-property/ mspi-io-mode;
+	/delete-property/ mspi-data-rate;
+	/delete-property/ mspi-hardware-ce-num;
+	/delete-property/ command-length;
+	/delete-property/ memmap-config;
+	/delete-property/ st,mem-type;
+	ospi-max-frequency = <DT_FREQ_M(50)>;
+	spi-bus-width = <XSPI_OCTO_MODE>;
+	data-rate = <XSPI_DTR_TRANSFER>;
+	four-byte-opcodes;
+};
