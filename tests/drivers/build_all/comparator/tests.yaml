@@ -5,8 +5,8 @@ common:
     - comparator
 tests:
   drivers.comparator.build.silabs_acmp.vsense_avdd:
-    extra_args:
-      - DTC_OVERLAY_FILE="silabs_acmp/vsense_avdd.overlay"
+    extra_dtc_overlay_files:
+      - silabs_acmp/vsense_avdd.overlay
     platform_allow:
       - xg23_rb4210a
       - xg24_dk2601b
@@ -16,8 +16,8 @@ tests:
       - xg29_rb4412a
       - kg100s_rb4332a
   drivers.comparator.build.nrf_comp.diff:
-    extra_args:
-      - DTC_OVERLAY_FILE="nrf_comp/diff.overlay"
+    extra_dtc_overlay_files:
+      - nrf_comp/diff.overlay
     platform_allow:
       - nrf52dk/nrf52810
       - nrf52dk/nrf52832
@@ -33,8 +33,8 @@ tests:
       - nrf52dk/nrf52810
       - nrf5340dk/nrf5340/cpuapp
   drivers.comparator.build.nrf_comp.se_aref:
-    extra_args:
-      - DTC_OVERLAY_FILE="nrf_comp/se_aref.overlay"
+    extra_dtc_overlay_files:
+      - nrf_comp/se_aref.overlay
     platform_allow:
       - nrf52dk/nrf52810
       - nrf52dk/nrf52832
@@ -52,8 +52,8 @@ tests:
       - nrf52dk/nrf52810
       - nrf5340dk/nrf5340/cpuapp
   drivers.comparator.build.nrf_comp.se:
-    extra_args:
-      - DTC_OVERLAY_FILE="nrf_comp/se.overlay"
+    extra_dtc_overlay_files:
+      - nrf_comp/se.overlay
     platform_allow:
       - nrf52dk/nrf52810
       - nrf52dk/nrf52832
@@ -71,8 +71,8 @@ tests:
       - nrf52dk/nrf52810
       - nrf5340dk/nrf5340/cpuapp
   drivers.comparator.build.nrf_lpcomp.ext_ref:
-    extra_args:
-      - DTC_OVERLAY_FILE="nrf_lpcomp/ext_ref.overlay"
+    extra_dtc_overlay_files:
+      - nrf_lpcomp/ext_ref.overlay
     platform_allow:
       - nrf51dk/nrf51822
       - nrf52dk/nrf52832
@@ -88,8 +88,8 @@ tests:
       - nrf7120dk/nrf7120/cpuapp
       - ophelia4ev/nrf54l15/cpuapp
   drivers.comparator.build.nrf_lpcomp.int_ref:
-    extra_args:
-      - DTC_OVERLAY_FILE="nrf_lpcomp/int_ref.overlay"
+    extra_dtc_overlay_files:
+      - nrf_lpcomp/int_ref.overlay
     platform_allow:
       - nrf51dk/nrf51822
       - nrf52dk/nrf52832
@@ -103,25 +103,25 @@ tests:
       - nrf51dk/nrf51822
       - nrf54h20dk/nrf54h20/cpuapp
   drivers.comparator.build.mcux_acmp.mimxrt1176_mux_dac:
-    extra_args:
-      - DTC_OVERLAY_FILE="mcux_acmp/mimxrt1176_mux_dac.overlay"
+    extra_dtc_overlay_files:
+      - mcux_acmp/mimxrt1176_mux_dac.overlay
     platform_allow:
       - mimxrt1170_evk/mimxrt1176/cm4
       - mimxrt1170_evk/mimxrt1176/cm7
   drivers.comparator.build.mcux_acmp.mimxrt1176_mux_mux:
-    extra_args:
-      - DTC_OVERLAY_FILE="mcux_acmp/mimxrt1176_mux_mux.overlay"
+    extra_dtc_overlay_files:
+      - mcux_acmp/mimxrt1176_mux_mux.overlay
     platform_allow:
       - mimxrt1170_evk/mimxrt1176/cm4
       - mimxrt1170_evk/mimxrt1176/cm7
   drivers.comparator.build.mcux_acmp.mke15z7_mux_dac:
-    extra_args:
-      - DTC_OVERLAY_FILE="mcux_acmp/mke15z7_mux_dac.overlay"
+    extra_dtc_overlay_files:
+      - mcux_acmp/mke15z7_mux_dac.overlay
     platform_allow:
       - frdm_ke15z
   drivers.comparator.build.mcux_acmp.mke15z7_mux_mux:
-    extra_args:
-      - DTC_OVERLAY_FILE="mcux_acmp/mke15z7_mux_mux.overlay"
+    extra_dtc_overlay_files:
+      - mcux_acmp/mke15z7_mux_mux.overlay
     platform_allow:
       - frdm_ke15z
   drivers.comparator.build.nxp_cmp:
@@ -129,13 +129,13 @@ tests:
       - frdm_mcxc242
       - frdm_mcxc444
   drivers.comparator.build.nxp_lpacmp.frdm_mcxl255:
-    extra_args:
-      - DTC_OVERLAY_FILE="nxp_lpacmp/frdm_mcxl255.overlay"
+    extra_dtc_overlay_files:
+      - nxp_lpacmp/frdm_mcxl255.overlay
     platform_allow:
       - frdm_mcxl255/mcxl255/cpu0
   drivers.comparator.build.renesas_lvd:
-    extra_args:
-      - DTC_OVERLAY_FILE="renesas_lvd/lvd.overlay"
+    extra_dtc_overlay_files:
+      - renesas_lvd/lvd.overlay
     platform_allow:
       - ek_ra8m1
       - ek_ra8p1/r7ka8p1kflcac/cm85
@@ -148,22 +148,22 @@ tests:
       - kit_pse84_ai/pse846gps2dbzc4a/m33
       - kit_pse84_ai/pse846gps2dbzc4a/m55
   drivers.comparator.build.infineon_hppass_csg.standalone:
-    extra_args:
-      - DTC_OVERLAY_FILE="infineon_hppass_csg/standalone.overlay"
+    extra_dtc_overlay_files:
+      - infineon_hppass_csg/standalone.overlay
     extra_configs:
       - CONFIG_MFD=y
     platform_allow:
       - kit_psc3m5_evk
   drivers.comparator.build.infineon_hppass_csg.psc3m6:
-    extra_args:
-      - DTC_OVERLAY_FILE="infineon_hppass_csg/psc3m6.overlay"
+    extra_dtc_overlay_files:
+      - infineon_hppass_csg/psc3m6.overlay
     extra_configs:
       - CONFIG_MFD=y
     platform_allow:
       - kit_psc3m6_eval/psc3m6ges3ahq1
   drivers.comparator.build.wch_comp.ch5xx:
-    extra_args:
-      - DTC_OVERLAY_FILE="wch_comp/ch5xx.overlay"
+    extra_dtc_overlay_files:
+      - wch_comp/ch5xx.overlay
     platform_allow:
       - nano_ch57x/ch570
       - nano_ch57x/ch572

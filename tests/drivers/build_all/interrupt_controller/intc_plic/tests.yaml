@@ -28,8 +28,8 @@ tests:
     integration_platforms:
       - qemu_riscv32
       - qemu_riscv64
-    extra_args:
-      DTC_OVERLAY_FILE="./app.multi_instance.overlay"
+    extra_dtc_overlay_files:
+      - app.multi_instance.overlay
     extra_configs:
       - CONFIG_NUM_IRQS=116
       - CONFIG_MAX_IRQ_PER_AGGREGATOR=52
