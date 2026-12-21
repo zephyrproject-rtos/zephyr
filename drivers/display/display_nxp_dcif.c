@@ -38,6 +38,7 @@ struct nxp_dcif_config {
 	dcif_dpi_config_t dpi_config;
 	dcif_output_config_t output_config;
 	dcif_layer_panic_config_t panic_config;
+	uint32_t dma_read_config;
 	/* Initial pixel format from devicetree */
 	pixel_format_t init_pixel_format;
 	/* Pointer to first framebuffer */
@@ -58,6 +59,13 @@ struct nxp_dcif_data {
 	/* The next framebuffer contains an unfinished partial update. */
 	bool draw_pending;
 };
+
+static void nxp_dcif_set_layer_stride(const struct nxp_dcif_config *config, uint16_t pitch_bytes)
+{
+	/* The stride field shares one register with transaction and payload size fields. */
+	config->base->L[NXP_DCIF_LAYER].CTRLDESC_L[3] =
+		DCIF_CTRLDESC_L_PITCH(pitch_bytes) | config->dma_read_config;
+}
 
 static void nxp_dcif_flush_rows(uint8_t *row, size_t row_bytes, size_t pitch_bytes, uint16_t height)
 {
@@ -162,7 +170,7 @@ static int nxp_dcif_write(const struct device *dev, const uint16_t x, const uint
 	k_sem_reset(&data->sem);
 
 	/* Set new framebuffer and trigger a shadow load, taking effect at next VSYNC. */
-	DCIF_SetLayerStride(config->base, NXP_DCIF_LAYER, data->pitch_bytes);
+	nxp_dcif_set_layer_stride(config, data->pitch_bytes);
 	DCIF_SetLayerAddr(config->base, NXP_DCIF_LAYER, (uint32_t)data->active_fb);
 	if (data->format == kDCIF_LayerPixelFormatNV12) {
 		DCIF_SetLayerUVAddr(config->base, NXP_DCIF_LAYER,
@@ -446,7 +454,7 @@ static int nxp_dcif_init(const struct device *dev)
 	/* Clear external memory, as it is uninitialized */
 	memset(config->fb_ptr, 0, data->fb_bytes * CONFIG_NXP_DCIF_FB_NUM);
 
-	DCIF_SetLayerStride(config->base, NXP_DCIF_LAYER, data->pitch_bytes);
+	nxp_dcif_set_layer_stride(config, data->pitch_bytes);
 	DCIF_SetLayerAddr(config->base, NXP_DCIF_LAYER, (uint32_t)data->active_fb);
 	if (data->format == kDCIF_LayerPixelFormatNV12) {
 		DCIF_SetLayerUVAddr(config->base, NXP_DCIF_LAYER,
@@ -482,6 +490,9 @@ static DEVICE_API(display, nxp_dcif_api) = {
 #define NXP_DCIF_FRAMEBUFFER(n) nxp_dcif_frame_buffer_##n
 
 #define NXP_DCIF_DEVICE_INIT(n)									\
+	BUILD_ASSERT(DT_INST_PROP(n, dma_payload_size) >=					\
+		     DT_INST_PROP(n, dma_transaction_size),					\
+		     "DCIF DMA payload must be at least as large as a transaction");		\
 	static void nxp_dcif_config_func_##n(const struct device *dev)				\
 	{											\
 		IRQ_CONNECT(DT_INST_IRQN(n), DT_INST_IRQ(n, priority), nxp_dcif_isr,		\
@@ -498,7 +509,7 @@ static DEVICE_API(display, nxp_dcif_api) = {
 		.irq_config_func = nxp_dcif_config_func_##n,					\
 		.pincfg = COND_CODE_1(DT_INST_NODE_HAS_PROP(n, pinctrl_0),			\
 			(PINCTRL_DT_INST_DEV_CONFIG_GET(n)), (NULL)),				\
-		.init_pixel_format = PIX_FMT_DT_INST(n),				\
+		.init_pixel_format = PIX_FMT_DT_INST(n),					\
 		.clock_dev = COND_CODE_1(DT_INST_NODE_HAS_PROP(n, clocks),			\
 					 (DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n))), (NULL)),	\
 		.clock_subsys = COND_CODE_1(							\
@@ -516,6 +527,9 @@ static DEVICE_API(display, nxp_dcif_api) = {
 			.lowLevel = DT_INST_PROP(n, panic_threshold_low),			\
 			.highLevel = DT_INST_PROP(n, panic_threshold_high),			\
 		},										\
+		.dma_read_config =								\
+			DCIF_CTRLDESC_L_T_SIZE(DT_INST_ENUM_IDX(n, dma_transaction_size)) |	\
+			DCIF_CTRLDESC_L_P_SIZE(DT_INST_ENUM_IDX(n, dma_payload_size)),		\
 		.output_config = {								\
 			.interface = kDCIF_OutputDpi,						\
 			.width = DT_INST_PROP(n, width),					\
@@ -543,8 +557,9 @@ static DEVICE_API(display, nxp_dcif_api) = {
 					 : kDCIF_DpiVsyncActiveLow),				\
 			.format = DT_INST_ENUM_IDX(n, data_bus_width),				\
 			.displayMode = kDCIF_DpiNormal,						\
-			.frameFetch = kDCIF_DpiVfpBegin,					\
-			.txFifoFill = kDCIF_DpiVfpBegin,					\
+			/* Align the framebuffer shadow load with the VSYNC interrupt. */	\
+			.frameFetch = kDCIF_DpiVswBegin,					\
+			.txFifoFill = kDCIF_DpiVbpEnd,						\
 			.enableBackground = true,						\
 		},										\
 		.fb_ptr = NXP_DCIF_FRAMEBUFFER(n),						\

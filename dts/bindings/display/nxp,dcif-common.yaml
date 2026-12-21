@@ -1,0 +1,21 @@
+# Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+description: Common framebuffer DMA properties for NXP DCIF in DPI and DBI modes
+
+properties:
+  dma-transaction-size:
+    type: int
+    default: 64
+    enum: [64, 128, 256]
+    description: |
+      Size, in bytes, of each framebuffer DMA read transaction.
+      The default matches the hardware reset value.
+
+  dma-payload-size:
+    type: int
+    default: 64
+    enum: [64, 128, 256, 512]
+    description: |
+      Size, in bytes, of each framebuffer DMA read payload. Must be at
+      least dma-transaction-size. The default matches the hardware reset value.
