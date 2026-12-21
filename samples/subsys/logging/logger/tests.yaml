@@ -42,7 +42,7 @@ tests:
     arch_exclude:
       - posix
     extra_args:
-      - EXTRA_CONF_FILE="overlay-bt.conf"
+      - EXTRA_CONF_FILE="bt.conf"
       - DTC_OVERLAY_FILE="bt.overlay"
 
   sample.logging.usermode:
