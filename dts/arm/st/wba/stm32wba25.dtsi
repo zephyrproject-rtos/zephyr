@@ -8,5 +8,17 @@
 / {
 	soc {
 		compatible = "st,stm32wba25", "st,stm32wba", "simple-bus";
+
+		xspi1: xspi@420d1400 {
+			compatible = "st,stm32wba-xspi-controller",
+				     "st,stm32-xspi-controller";
+			reg = <0x420d1400 0x400>, <0x90000000 DT_SIZE_M(4)>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			clocks = <&rcc STM32_CLOCK(AHB2, 29)>;
+			clock-names = "xspi";
+			interrupts = <65 0>;
+			status = "disabled";
+		};
 	};
 };

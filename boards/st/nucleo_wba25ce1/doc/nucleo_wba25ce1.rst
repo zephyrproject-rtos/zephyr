@@ -23,7 +23,7 @@ platform with a wide choice of specialized shields.
 
 - Three user LEDs
 - Three user and one reset push-buttons
-- 8-pin SOP Quad-SPI NOR flash memory footprint
+- 32-Mbit MX25R3235F Quad-SPI NOR flash
 
 - Board connectors:
 
@@ -206,6 +206,15 @@ Default Zephyr Peripheral Mapping:
 - SPI_3_SCK : PA8 (arduino_spi)
 - SPI_3_MISO : PA10 (arduino_spi)
 - SPI_3_MOSI : PA9 (arduino_spi)
+- XSPI1 : PA2 (NCS), PA15 (CLK), PB3-PB6 (IO0-IO3)
+
+External flash
+--------------
+
+The MX25R3235F is exposed as an MSPI NOR flash device on XSPI1. Its
+``image-1`` flash partition is stored in the external flash and can be used
+as the 384 KiB MCUboot secondary image slot. The internal ``image-0`` slot is
+also 384 KiB, matching the secondary slot size required by MCUboot.
 
 System Clock
 ------------
