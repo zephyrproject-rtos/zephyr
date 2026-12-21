@@ -67,6 +67,11 @@ struct coap_service_data {
 	/* Interface the request came in on, sent back with the local address; 0 if unknown. */
 	int current_local_ifindex;
 	int pending_local_ifindex[CONFIG_COAP_SERVICE_PENDING_MESSAGES];
+	/* Local address and interface of each observer's registration, which its
+	 * notifications are sent from; unset (NET_AF_UNSPEC and 0) lets the OS pick.
+	 */
+	struct net_sockaddr_storage observer_local_addr[CONFIG_COAP_SERVICE_OBSERVERS];
+	int observer_local_ifindex[CONFIG_COAP_SERVICE_OBSERVERS];
 	/* Cached at coap_service_start() so the hot receive path doesn't recompute it. */
 	bool secure;
 	/* Set when the socket agreed to turn on PKTINFO. Some offloaded
