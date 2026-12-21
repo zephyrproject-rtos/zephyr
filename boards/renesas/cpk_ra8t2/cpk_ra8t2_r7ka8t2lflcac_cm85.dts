@@ -21,6 +21,7 @@
 		led0 = &user_led;
 		sw0 = &user_button;
 		sw1 = &carrier_button;
+		sdhc0 = &sdhc0;
 	};
 };
 
@@ -100,4 +101,14 @@
 	interrupts = <8 1>, <9 1>, <10 11>;
 	interrupt-names = "err", "tx", "rx";
 	status = "okay";
+};
+
+&sdhc0 {
+	interrupts = <11 1>, <12 1>, <17 1>, <18 1>;
+	interrupt-names = "accs", "card", "dma-req", "sdio-int";
+	status = "okay";
+
+	sdmmc {
+		status = "okay";
+	};
 };
