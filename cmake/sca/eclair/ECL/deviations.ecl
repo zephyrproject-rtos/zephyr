@@ -602,7 +602,7 @@ omission is deliberate."
 points to a fixed-size iter_stack[Z_MAX_RBTREE_DEPTH] array. The index f->top is
 bounded by the depth of the tree, which never exceeds Z_MAX_RBTREE_DEPTH, so the
 access stays within the array even though the static analyser cannot prove it."
--config=MC3A2.R18.1,reports+={safe, "any_area(context(ancestor_or_self(name(z_rb_foreach_next)&&kind(function))))"}
+-config=MC3A2.R18.1,reports+={safe, "any_area(^.*access of .*struct rbnode.*$&&any_loc(file(^(.*/)?lib/utils/rb\\.c$)))"}
 -doc_end
 
 -doc_begin="Iterating over an iterable linker section compares the iterator
