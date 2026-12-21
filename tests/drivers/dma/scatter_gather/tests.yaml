@@ -51,7 +51,8 @@ tests:
       - drivers
       - dma
     filter: dt_nodelabel_enabled("tst_dma0") and CONFIG_DMA_INFINEON_MDMA
-    extra_args: DTC_OVERLAY_FILE="boards/pse8x_axi.overlay"
+    extra_dtc_overlay_files:
+      - overlays/pse8x_axi.overlay
     extra_configs:
       - CONFIG_NOCACHE_MEMORY=y
       - CONFIG_DMA_INFINEON_MDMA_DESCRIPTOR_COUNT=4
