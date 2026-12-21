@@ -1,0 +1,12 @@
+/*
+ * Copyright (c) 2026 Baochip contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include "dabao_bao1x_bio.dtsi"
+
+/ {
+	model = "Baochip Dabao BIO core 1";
+};

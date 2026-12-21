@@ -1,0 +1,11 @@
+identifier: dabao/bao1x/bio1
+name: Dabao BIO core 1
+type: mcu
+arch: riscv
+toolchain:
+  - zephyr
+ram: 4
+testing:
+  only_tags:
+    - bao1x_bio
+vendor: baochip

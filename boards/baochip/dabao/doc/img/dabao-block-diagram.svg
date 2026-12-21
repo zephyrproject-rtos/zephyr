@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Copyright (c) 2026 Baochip contributors
+  SPDX-License-Identifier: Apache-2.0
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" width="640" height="360"
+     font-family="sans-serif" font-size="12">
+  <title>Block diagram of the Dabao</title>
+  <style>
+    .board { fill: #f4f6f8; stroke: #5a6570; stroke-width: 1.5; }
+    .soc { fill: #ffffff; stroke: #2f6db5; stroke-width: 1.5; }
+    .blk { fill: #e8f0fa; stroke: #2f6db5; stroke-width: 1; }
+    .ext { fill: #ffffff; stroke: #5a6570; stroke-width: 1; }
+    .bus { stroke: #2f6db5; stroke-width: 1.5; fill: none; }
+    .wire { stroke: #5a6570; stroke-width: 1.2; fill: none; }
+    .title { font-weight: bold; }
+    .small { font-size: 10px; fill: #3c4650; }
+  </style>
+
+  <rect class="board" x="8" y="8" width="624" height="344" rx="8"/>
+  <text class="title" x="20" y="28">Dabao</text>
+
+  <!-- The SoC -->
+  <rect class="soc" x="170" y="44" width="300" height="296" rx="6"/>
+  <text class="title" x="182" y="64">bao1x</text>
+
+  <rect class="blk" x="182" y="76" width="130" height="58" rx="4"/>
+  <text x="192" y="96">VexRiscv</text>
+  <text class="small" x="192" y="112">RV32IMAC, Sv32 MMU</text>
+  <text class="small" x="192" y="126">350 MHz</text>
+
+  <rect class="blk" x="328" y="76" width="130" height="58" rx="4"/>
+  <text x="338" y="96">4 BIO cores</text>
+  <text class="small" x="338" y="112">RV32EC, 4 KiB each</text>
+  <text class="small" x="338" y="126">700 MHz</text>
+
+  <path class="bus" d="M 194 150 H 464 V 218 H 247"/>
+  <path class="bus" d="M 247 134 V 150 M 393 134 V 150"/>
+
+  <rect class="blk" x="182" y="166" width="82" height="44" rx="4"/>
+  <text x="192" y="185">RRAM</text>
+  <text class="small" x="192" y="200">4 MiB</text>
+
+  <rect class="blk" x="274" y="166" width="82" height="44" rx="4"/>
+  <text x="284" y="185">SRAM</text>
+  <text class="small" x="284" y="200">2 MiB</text>
+
+  <rect class="blk" x="366" y="166" width="92" height="44" rx="4"/>
+  <text x="376" y="185">IFRAM</text>
+  <text class="small" x="376" y="200">256 KiB</text>
+
+  <path class="bus" d="M 223 150 V 166 M 315 150 V 166 M 412 150 V 166"/>
+
+  <rect class="blk" x="182" y="226" width="130" height="44" rx="4"/>
+  <text x="192" y="245">uDMA</text>
+  <text class="small" x="192" y="260">UART, SPI, I2C, ADC</text>
+
+  <rect class="blk" x="328" y="226" width="130" height="44" rx="4"/>
+  <text x="338" y="245">Timers, interrupts</text>
+  <text class="small" x="338" y="260">TickTimer, 20 banks</text>
+
+  <rect class="blk" x="182" y="284" width="276" height="44" rx="4"/>
+  <text x="192" y="303">IOX</text>
+  <text class="small" x="192" y="318">pin functions, GPIO, pins of the BIO</text>
+
+  <path class="bus" d="M 247 218 V 226 M 393 218 V 226"/>
+  <path class="bus" d="M 247 270 V 284"/>
+
+  <!-- On the board -->
+  <rect class="ext" x="24" y="60" width="122" height="44" rx="4"/>
+  <text x="34" y="79">USB-C</text>
+  <text class="small" x="34" y="94">power, boot1</text>
+  <path class="wire" d="M 146 82 H 170"/>
+
+  <rect class="ext" x="24" y="120" width="122" height="44" rx="4"/>
+  <text x="34" y="139">Regulators</text>
+  <text class="small" x="34" y="154">3.3 V, 0.85 V</text>
+
+  <rect class="ext" x="24" y="180" width="122" height="44" rx="4"/>
+  <text x="34" y="199">Crystal</text>
+  <text class="small" x="34" y="214">48 MHz</text>
+  <path class="wire" d="M 146 202 H 170"/>
+
+  <rect class="ext" x="24" y="240" width="122" height="60" rx="4"/>
+  <text x="34" y="259">Buttons</text>
+  <text class="small" x="34" y="274">RESET</text>
+  <text class="small" x="34" y="288">PROG (PC13)</text>
+  <path class="wire" d="M 146 270 H 170"/>
+
+  <rect class="ext" x="486" y="60" width="138" height="268" rx="4"/>
+  <text x="496" y="79">Header</text>
+  <text class="small" x="496" y="96">40 pins</text>
+  <text class="small" x="496" y="120">UART2: PB14, PB13</text>
+  <text class="small" x="496" y="136">BIO 1–5: PB1–PB5</text>
+  <text class="small" x="496" y="152">BIO 11–14: PB11–PB14</text>
+  <text class="small" x="496" y="168">BIO 16–19: PC0–PC3</text>
+  <text class="small" x="496" y="184">BIO 23–29: PC7–PC13</text>
+  <text class="small" x="496" y="208">SPI, QSPI, I2C, PWM,</text>
+  <text class="small" x="496" y="222">SD card, ADC</text>
+  <text class="small" x="496" y="246">RUN (reset), ON (3.3 V)</text>
+  <path class="wire" d="M 458 306 H 486"/>
+</svg>
