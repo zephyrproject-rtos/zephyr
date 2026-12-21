@@ -53,8 +53,8 @@ jobs:
       image: ghcr.io/zephyrproject-rtos/ci:v0.29.4
     timeout-minutes: 30
     env:
-      CPULLVM_VERSION: '22.1.1'
-      CPULLVM_SHA256: eb8544e61ffdd1bc8abbd5f13b65d272eb54e12f9ae9079c4431c4928d1d1129
+      CPULLVM_VERSION: '23.1.1'
+      CPULLVM_SHA256: 06ac99aaddad8567f6195196a50256e4126a2f6a52e1d3b7ae264d7398d063eb
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
