@@ -1156,10 +1156,11 @@ static void i2c_xec_v2_isr(const struct device *dev)
 		sys_clear_bit(rb + XEC_I2C_CFG_OFS, XEC_I2C_CFG_IDLE_IEN_POS);
 
 		if ((status & BIT(XEC_I2C_SR_NBB_POS)) != 0) {
+			/* Re-arm before stop_cb so that a new START is ACKed */
+			restart_target(dev);
 			if ((tcbs != NULL) && (tcbs->stop != NULL)) {
 				tcbs->stop(tcfg);
 			}
-			restart_target(dev);
 #ifdef CONFIG_PM_DEVICE
 			i2c_xec_pm_policy_state_lock_put(data, I2C_XEC_PM_POLICY_STATE_TARGET_FLAG);
 #endif
