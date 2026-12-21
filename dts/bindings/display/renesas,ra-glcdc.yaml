@@ -27,6 +27,13 @@ properties:
     required: true
     description: name of each interrupt
 
+  display-controller:
+    type: phandle
+    dependency-mode: ignore
+    description: |
+      Phandle of the display's controller. When provided, it's used to forward some of the
+      configuration calls (e.g. blanking on/off) sent to the GLCDC device.
+
   backlight-gpios:
     type: phandle-array
     description: |
