@@ -86,7 +86,7 @@ class SPDX3Serializer:
         self.tool = None  # Tool element for createdUsing
         self.creator_agent = None  # SoftwareAgent for createdBy
         self.author_agent = None  # Organization for createdBy (the SBOM author)
-        self.organizations = {}  # organization name -> shared Organization element
+        self.organizations = {}  # organization slug -> shared Organization element
         self.creation_info = None
         self.documents = {}  # doc_name -> SpdxDocument
 
@@ -196,23 +196,29 @@ class SPDX3Serializer:
     def _get_organization(self, name: str):
         """Return a shared Organization element for ``name``, creating it once.
 
-        Organizations are deduplicated by name so a supplier that is also the SBOM
-        author (or supplies many packages) is emitted as a single Agent that every
-        reference points at. Returns ``None`` when ``name`` is empty.
+        Organizations are deduplicated by normalized name, so a supplier that is
+        also the SBOM author (or supplies many packages) is emitted as a single Agent
+        that every reference points at, even when the names differ in case.
+        Returns ``None`` when ``name`` is empty.
         """
         if not name:
             return None
-        agent = self.organizations.get(name)
+        slug = self._organization_slug(name)
+        agent = self.organizations.get(slug)
         if agent is None:
             namespace = self.sbom_data.namespace_prefix.rstrip("/")
-            slug = normalize_spdx_name(name).lower().replace(" ", "-")
             agent = spdx.Organization()
             agent._id = f"{namespace}/agents/{slug}"
             agent.name = name
             agent.creationInfo = self.creation_info._id
             self.elements.append(agent)
-            self.organizations[name] = agent
+            self.organizations[slug] = agent
         return agent
+
+    @staticmethod
+    def _organization_slug(name: str) -> str:
+        """Slug of the ID of the Organization element named ``name``."""
+        return normalize_spdx_name(name).lower().replace(" ", "-")
 
     # ---- SPDX 3.0 Build profile -------------------------------------------------
 
@@ -946,7 +952,8 @@ class SPDX3Serializer:
         if self.author_agent:
             element_ids.add(self.author_agent._id)
         for component in components:
-            supplier_agent = self.organizations.get(component.supplier)
+            slug = self._organization_slug(component.supplier) if component.supplier else None
+            supplier_agent = self.organizations.get(slug)
             if supplier_agent:
                 element_ids.add(supplier_agent._id)
         data_license = self._create_license_expression("CC0-1.0")
