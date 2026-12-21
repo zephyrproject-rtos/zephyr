@@ -373,6 +373,15 @@
 				spi-max-frequency = <0>;
 				#io-channel-cells = <1>;
 			};
+
+			test_spi_dacx0501: dacx0501@1b {
+				compatible = "ti,dacx0501";
+				reg = <0x1b>;
+				spi-max-frequency = <0>;
+				resolution = <16>;
+				voltage-reference = "internal";
+				output-gain = "mul2";
+			};
 		};
 
 		test_gpio: gpio@deadbeef {

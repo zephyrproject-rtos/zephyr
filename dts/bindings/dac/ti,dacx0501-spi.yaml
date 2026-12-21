@@ -1,0 +1,40 @@
+# Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  TI DACx0501 12 to 16 bit DAC series for DAC60501, DAC70501 and DAC80501 devices,
+  on an SPI bus (SPI2C pin low, sampled at power-up).
+
+  The SPI interface is write-only: the DEVICE_ID and STATUS registers cannot be
+  read. The resolution comes from the resolution property, and a reference alarm
+  (REF-ALARM) is not detected.
+
+  SCLK runs at up to 50 MHz.
+
+compatible: "ti,dacx0501"
+
+include: ["spi-device.yaml", "ti,dacx0501-common.yaml"]
+
+properties:
+  resolution:
+    type: int
+    required: true
+    enum:
+      - 12
+      - 14
+      - 16
+    description: |
+      DAC resolution in bits: 12 for the DAC60501, 14 for the DAC70501 and 16 for
+      the DAC80501.
+
+examples:
+  - |
+    /* VDD=5V, internal reference */
+    dac80501: dac80501@0 {
+      compatible = "ti,dacx0501";
+      reg = <0>;
+      spi-max-frequency = <10000000>;
+      resolution = <16>;
+      voltage-reference = "internal";
+      output-gain = "mul2";
+    };
