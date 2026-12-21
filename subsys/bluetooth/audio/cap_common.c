@@ -174,6 +174,29 @@ bool bt_cap_common_proc_is_done(void)
 	return active_proc.proc_done_cnt == active_proc.proc_cnt;
 }
 
+#if defined(CONFIG_BT_CAP_INITIATOR_UNICAST)
+bool bt_cap_common_initiator_proc_ready_to_complete(void)
+{
+	if (bt_cap_common_subproc_is_type(BT_CAP_COMMON_SUBPROC_TYPE_START)) {
+		/* Sink ASEs transition to Streaming without a CAP-issued operation, so
+		 * update_proc_done_cnt() counts them even though proc_initiated_cnt only
+		 * counts the Receiver Start Ready operations issued for Source ASEs.
+		 * bt_cap_common_proc_all_handled() can therefore never become true here;
+		 * check for streams with an operation still pending instead.
+		 */
+		for (size_t i = 0U; i < active_proc.proc_cnt; i++) {
+			if (active_proc.proc_param.initiator[i].in_progress) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	return bt_cap_common_proc_all_handled();
+}
+#endif /* CONFIG_BT_CAP_INITIATOR_UNICAST */
+
 void bt_cap_common_abort_proc(struct bt_conn *conn, int err)
 {
 	if (bt_cap_common_proc_is_aborted()) {
@@ -313,7 +336,7 @@ static void bt_cap_common_disconnected(struct bt_conn *conn, uint8_t reason)
 				}
 			}
 
-			if (bt_cap_common_proc_all_handled()) {
+			if (bt_cap_common_initiator_proc_ready_to_complete()) {
 				cap_initiator_unicast_audio_proc_complete(active_proc_ptr);
 				return;
 			}
