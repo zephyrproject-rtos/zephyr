@@ -32,6 +32,10 @@ tests:
       - websocket
     extra_configs:
       - CONFIG_WEBSOCKET_DEDICATED_HEAP=y
+      # The library adds nothing to the kernel heap with its own heap, but
+      # the test calls k_thread_system_pool_assign(), which exists only
+      # with a kernel heap. Keep the old size.
+      - CONFIG_HEAP_MEM_POOL_SIZE=1500
   net.socket.websocket.loopback:
     min_ram: 32
     tags:
