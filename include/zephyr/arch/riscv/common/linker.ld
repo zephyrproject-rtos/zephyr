@@ -254,6 +254,15 @@ SECTIONS
 		. = ALIGN(0x1000);
 #endif
 	} GROUP_LINK_IN(ROMABLE_REGION)
+#elif defined(CONFIG_RISCV_MMU)
+	/*
+	 * The MMU maps the ROM region and the RAM region with different
+	 * permissions, page by page, so they must not share a page.
+	 */
+	SECTION_PROLOGUE(rom_mmu_padding,,)
+	{
+		. = ALIGN(CONFIG_MMU_PAGE_SIZE);
+	} GROUP_LINK_IN(ROMABLE_REGION)
 #endif /* CONFIG_RISCV_PMP */
 
 	__rom_region_end = .;
