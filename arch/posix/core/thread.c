@@ -19,6 +19,7 @@
 #include <ksched.h>
 
 #include "posix_core.h"
+#include "posix_guest_stack.h"
 #include <zephyr/arch/posix/posix_soc_if.h>
 
 #ifdef CONFIG_TRACING
@@ -26,8 +27,17 @@
 #include <zephyr/tracing/tracing.h>
 #endif
 
-/* Note that in this arch we cheat quite a bit: we use as stack a normal
- * pthreads stack and therefore we ignore the stack size
+#ifdef CONFIG_ARCH_POSIX_USE_GUEST_STACK
+static uintptr_t posix_guest_stack_base(const struct k_thread *thread)
+{
+	return thread->stack_info.start + (IS_ENABLED(CONFIG_STACK_SENTINEL) ?
+					  sizeof(uint32_t) : 0U);
+}
+#endif
+
+/*
+ * The POSIX thread state lives at the top of the Zephyr stack object.
+ * The default backend executes on the pthread stack.
  */
 void arch_new_thread(struct k_thread *thread, k_thread_stack_t *stack,
 		     char *stack_ptr, k_thread_entry_t entry,
@@ -35,6 +45,15 @@ void arch_new_thread(struct k_thread *thread, k_thread_stack_t *stack,
 {
 
 	posix_thread_status_t *thread_status;
+
+#ifdef CONFIG_ARCH_POSIX_USE_GUEST_STACK
+	uintptr_t base = posix_guest_stack_base(thread);
+
+	if ((uintptr_t)stack_ptr <= base ||
+	    (uintptr_t)stack_ptr - base <= sizeof(posix_thread_status_t)) {
+		posix_print_error_and_exit("Zephyr stack is too small for POSIX thread state\n");
+	}
+#endif
 
 	/* We store it in the same place where normal archs store the
 	 * "initial stack frame"
@@ -117,11 +136,25 @@ int arch_thread_name_set(struct k_thread *thread, const char *str)
 	return 0;
 }
 
+static void posix_guest_thread_entry(void *arg)
+{
+	posix_thread_status_t *status = arg;
+
+	posix_irq_full_unlock();
+	z_thread_entry(status->entry_point, status->arg1, status->arg2, status->arg3);
+}
+
 void posix_arch_thread_entry(void *pa_thread_status)
 {
-	posix_thread_status_t *ptr = pa_thread_status;
-	posix_irq_full_unlock();
-	z_thread_entry(ptr->entry_point, ptr->arg1, ptr->arg2, ptr->arg3);
+#ifdef CONFIG_ARCH_POSIX_USE_GUEST_STACK
+	/* The main thread enters here before post-kernel initialization. */
+	uintptr_t base = posix_guest_stack_base(_current);
+
+	posix_run_on_guest_stack((void *)base, (uintptr_t)pa_thread_status - base,
+				 posix_guest_thread_entry, pa_thread_status);
+#else
+	posix_guest_thread_entry(pa_thread_status);
+#endif
 }
 
 #if defined(CONFIG_FPU) && defined(CONFIG_FPU_SHARING)

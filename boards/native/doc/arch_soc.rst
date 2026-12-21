@@ -401,10 +401,40 @@ using NCT, blocks and unblocks the corresponding pthreads.
 This architecture provides the same interface to the Kernel as other
 architectures and is therefore transparent for the application.
 
-Note that all threads use a normal Linux pthread stack, and do not use
-the Zephyr thread stack allocation for their call stacks or automatic
-variables. The Zephyr stacks (which are allocated in "static memory") are
-only used by the POSIX architecture to keep thread bookkeeping data.
+By default, thread code and its automatic variables use a Linux pthread stack.
+The Zephyr stack object holds the POSIX thread state.
+With :kconfig:option:`ARCH_POSIX_USE_GUEST_STACK`, threads use their Zephyr stack
+objects and simulated interrupts use the dedicated Zephyr interrupt stack. This
+lets the kernel measure each thread's stack high-water mark separately from ISR
+stack use. Simulator handoffs and host services routed through the stack bridge
+execute on the original pthread stack.
+
+Put ``__hostcall`` before a runner function's prototype to generate its host stack
+wrapper. The generator scans registered headers as text. Each marked prototype
+and the types it uses must be visible whenever its header is included. Use named
+parameters, a typedef for a function pointer parameter, and a ``va_list`` entry
+point for variadic arguments.
+
+Register a header by appending its absolute path to the ``HOSTCALL_HEADERS``
+property of the ``native_simulator`` target. For optional code, register the
+header under the same CMake condition that adds its runner implementation.
+
+.. code-block:: cmake
+
+   target_sources(native_simulator INTERFACE optional_host.c)
+   set_property(TARGET native_simulator APPEND PROPERTY HOSTCALL_HEADERS
+     "${CMAKE_CURRENT_SOURCE_DIR}/optional_host.h"
+   )
+
+Before the final link, ``objcopy`` redirects imports of marked functions in
+the guest image to their generated wrappers using ``--redefine-sym``. Each
+wrapper calls the original runner function through a strong reference, so a
+call to a missing runner implementation produces a link error. Calls from
+runner objects resolve directly to the original function.
+
+Nested interrupts share the Zephyr interrupt stack, and bridged host calls made
+from an interrupt use the original pthread stack.
+The interrupted thread's stack is restored before rescheduling.
 
 When using this architecture, the code is compiled natively for the host system,
 and typically as a 32-bit binary assuming pointer and integer types are 32-bits
