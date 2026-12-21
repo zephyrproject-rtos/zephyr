@@ -22,6 +22,7 @@ LOG_MODULE_REGISTER(net_ipv4_test, CONFIG_NET_IPV4_LOG_LEVEL);
 #include <zephyr/net/net_pkt.h>
 #include <zephyr/net/net_core.h>
 #include <zephyr/net/net_if.h>
+#include <zephyr/net/icmp.h>
 #include <zephyr/net/socket.h>
 #include <zephyr/sys/byteorder.h>
 #include <net_private.h>
@@ -135,12 +136,61 @@ static const unsigned char ipv4_udp_do_not_frag[] = {
 	0x00, 0x00, 0x00, 0x00,
 };
 
+/* IPv4 header options: Router Alert, copied into every fragment, and
+ * Record Route, only in the first one, padded with End of Option List.
+ */
+static const unsigned char ipv4_opts[] = {
+	0x94, 0x04, 0x00, 0x00,
+	0x07, 0x07, 0x04, 0x00, 0x00, 0x00, 0x00,
+	0x00,
+};
+
+/* Options carried by the fragments after the first one */
+static const unsigned char ipv4_opts_copied[] = {
+	0x94, 0x04, 0x00, 0x00,
+};
+
+/* Record Route, only in the first fragment, and Loose Source and Record
+ * Route with one address, copied into every fragment. LSRR is 7 bytes,
+ * so the copied options need one byte of End of Option List padding.
+ */
+static const unsigned char ipv4_opts_lsrr[] = {
+	0x07, 0x07, 0x04, 0x00, 0x00, 0x00, 0x00,
+	0x83, 0x07, 0x04, 0xc0, 0xa8, 0x08, 0x02,
+	0x00, 0x00,
+};
+
+static const unsigned char ipv4_opts_lsrr_copied[] = {
+	0x83, 0x07, 0x04, 0xc0, 0xa8, 0x08, 0x02,
+	0x00,
+};
+
+#define IPV4_OPTS_HDR_LEN (NET_IPV4H_LEN + sizeof(ipv4_opts))
+#define IPV4_OPTS_SRC_PORT 4353
+#define IPV4_OPTS_DST_PORT 25349
+
 enum {
 	TEST_UDP,
 	TEST_TCP,
 	TEST_SINGLE_FRAGMENT,
 	TEST_NO_FRAGMENT,
+	TEST_UDP_OPTIONS,
+	TEST_OPTIONS_WIRE,
 };
+
+/* Options expected in the first fragment and in the later ones */
+static const uint8_t *exp_opts;
+static size_t exp_opts_len;
+static const uint8_t *exp_opts_copied;
+static size_t exp_opts_copied_len;
+
+/* Payload of the fragments sent in a TEST_OPTIONS_WIRE test, at its
+ * fragment offset.
+ */
+static uint8_t wire_payload[IPV4_TEST_PACKET_SIZE + 64];
+
+/* The payload as it was before the fragmentation, with a zero L4 checksum */
+static uint8_t wire_expected[IPV4_TEST_PACKET_SIZE + 64];
 
 static struct net_if *iface1;
 
@@ -261,6 +311,71 @@ static void race_worker_fn(void *a, void *b, void *c)
 	(void)net_ipv4_handle_fragment_hdr(race_final_frag, &race_final_hdr);
 }
 
+/* Ones' complement sum of data, added to sum */
+static uint16_t inet_sum(uint32_t sum, const uint8_t *data, size_t len)
+{
+	size_t i;
+
+	for (i = 0; i + 1U < len; i += 2U) {
+		sum += sys_get_be16(&data[i]);
+	}
+
+	if (i < len) {
+		sum += (uint32_t)data[i] << 8;
+	}
+
+	while (sum > 0xffffU) {
+		sum = (sum & 0xffffU) + (sum >> 16);
+	}
+
+	return sum;
+}
+
+static uint16_t ipv4_hdr_sum(const uint8_t *hdr, size_t len)
+{
+	return inet_sum(0U, hdr, len);
+}
+
+/* Checks a fragment of a datagram that carries exp_opts */
+static void check_ipv4_options_fragment(struct net_pkt *pkt, uint16_t current_length,
+					bool final)
+{
+	uint8_t hdr[NET_IPV4H_LEN + NET_IPV4_HDR_OPTNS_MAX_LEN];
+	const struct net_ipv4_hdr *ipv4 = (const struct net_ipv4_hdr *)hdr;
+	uint16_t offset;
+	size_t hdr_len;
+
+	net_pkt_cursor_init(pkt);
+	zassert_ok(net_pkt_read(pkt, hdr, NET_IPV4H_LEN));
+
+	hdr_len = (ipv4->vhl & NET_IPV4_IHL_MASK) * 4U;
+	offset = sys_get_be16(ipv4->offset);
+
+	zassert_equal((offset & NET_IPV4_FRAGH_OFFSET_MASK) * 8U, current_length,
+		      "IPv4 fragment offset mismatch");
+	zassert_equal((offset & NET_IPV4_MORE_FRAG_MASK) == 0U, final,
+		      "IPv4 more fragments flag mismatch");
+	zassert_equal(net_ntohs(ipv4->len), net_pkt_get_len(pkt),
+		      "IPv4 header length mismatch");
+
+	if (current_length == 0U) {
+		zassert_equal(hdr_len, NET_IPV4H_LEN + exp_opts_len, "First fragment IHL mismatch");
+		zassert_ok(net_pkt_read(pkt, hdr + NET_IPV4H_LEN, exp_opts_len));
+		zassert_mem_equal(hdr + NET_IPV4H_LEN, exp_opts, exp_opts_len,
+				  "First fragment options mismatch");
+	} else {
+		zassert_equal(hdr_len, NET_IPV4H_LEN + exp_opts_copied_len,
+			      "Fragment IHL mismatch");
+		zassert_ok(net_pkt_read(pkt, hdr + NET_IPV4H_LEN, exp_opts_copied_len));
+		zassert_mem_equal(hdr + NET_IPV4H_LEN, exp_opts_copied, exp_opts_copied_len,
+				  "Fragment options mismatch");
+	}
+
+	zassert_equal(ipv4_hdr_sum(hdr, hdr_len), 0xffffU, "IPv4 header checksum mismatch");
+
+	net_pkt_cursor_init(pkt);
+}
+
 /* Checks all IPv4 headers against expected values */
 static void check_ipv4_fragment_header(struct net_pkt *pkt, const uint8_t *orig_hdr, uint16_t id,
 				       uint16_t current_length, bool final)
@@ -315,6 +430,7 @@ static int sender_iface(const struct device *dev, struct net_pkt *pkt)
 	uint16_t buf_port_src;
 	uint16_t buf_port_dst;
 	uint16_t offset;
+	uint16_t hdr_len;
 
 	if (!pkt->buffer) {
 		LOG_ERR("No data to send!");
@@ -343,23 +459,53 @@ static int sender_iface(const struct device *dev, struct net_pkt *pkt)
 			/* Check ID is 0 for non-fragmented packets and non-0 for fragmented
 			 * packets
 			 */
-			if (active_test == TEST_UDP || active_test == TEST_TCP) {
+			if (active_test == TEST_UDP || active_test == TEST_TCP ||
+			    active_test == TEST_UDP_OPTIONS || active_test == TEST_OPTIONS_WIRE) {
 				zassert_not_equal(pkt_id, 0, "IPv4 header ID should not be 0");
 			} else if (active_test == TEST_SINGLE_FRAGMENT) {
 				zassert_equal(pkt_id, 0, "IPv4 header ID should be 0");
 			}
 		}
 
-		last_packet = ((pkt_recv_size + net_pkt_get_len(pkt)) >= pkt_recv_expected_size ?
-			      true : false);
-		check_ipv4_fragment_header(pkt, (active_test == TEST_UDP ? ipv4_udp :
-					   (active_test == TEST_TCP ? ipv4_tcp :
-					   ipv4_icmp_reassembly_time)), pkt_id, pkt_recv_size,
-					   last_packet);
-		pkt_recv_size += net_pkt_get_len(pkt) - NET_IPV4H_LEN;
+		hdr_len = (NET_IPV4_HDR(pkt)->vhl & NET_IPV4_IHL_MASK) * 4U;
+
+		if (active_test == TEST_UDP_OPTIONS || active_test == TEST_OPTIONS_WIRE) {
+			/* The expected size counts the payload only */
+			last_packet = pkt_recv_size + net_pkt_get_len(pkt) - hdr_len >=
+				      pkt_recv_expected_size;
+			check_ipv4_options_fragment(pkt, pkt_recv_size, last_packet);
+		} else {
+			last_packet = ((pkt_recv_size + net_pkt_get_len(pkt)) >=
+				       pkt_recv_expected_size ? true : false);
+			check_ipv4_fragment_header(pkt, (active_test == TEST_UDP ? ipv4_udp :
+						   (active_test == TEST_TCP ? ipv4_tcp :
+						   ipv4_icmp_reassembly_time)), pkt_id,
+						   pkt_recv_size, last_packet);
+		}
+
+		if (active_test == TEST_OPTIONS_WIRE) {
+			size_t len = net_pkt_get_len(pkt) - hdr_len;
+
+			/* Keep the payload to check the L4 checksum over the
+			 * whole datagram, and do not loop the fragment back.
+			 */
+			zassert_true(pkt_recv_size + len <= sizeof(wire_payload),
+				     "Fragment past the end of the datagram");
+			net_pkt_cursor_init(pkt);
+			net_pkt_set_overwrite(pkt, true);
+			zassert_ok(net_pkt_skip(pkt, hdr_len));
+			zassert_ok(net_pkt_read(pkt, &wire_payload[pkt_recv_size], len));
+			net_pkt_cursor_init(pkt);
+		}
+
+		pkt_recv_size += net_pkt_get_len(pkt) - hdr_len;
 
 		if (last_packet) {
 			last_packet_received = true;
+		}
+
+		if (active_test == TEST_OPTIONS_WIRE) {
+			goto no_duplicate;
 		}
 
 		if (active_test == TEST_SINGLE_FRAGMENT) {
@@ -396,12 +542,12 @@ static int sender_iface(const struct device *dev, struct net_pkt *pkt)
 		if (offset == 0) {
 			/* Offset is 0, flip ports of packet */
 			net_pkt_cursor_init(recv_pkt);
-			net_pkt_skip(recv_pkt, NET_IPV4H_LEN);
+			net_pkt_skip(recv_pkt, hdr_len);
 			net_pkt_read_be16(recv_pkt, &buf_port_src);
 			net_pkt_read_be16(recv_pkt, &buf_port_dst);
 
 			net_pkt_cursor_init(recv_pkt);
-			net_pkt_skip(recv_pkt, NET_IPV4H_LEN);
+			net_pkt_skip(recv_pkt, hdr_len);
 			net_pkt_write_be16(recv_pkt, buf_port_dst);
 			net_pkt_write_be16(recv_pkt, buf_port_src);
 		}
@@ -603,8 +749,57 @@ static enum net_verdict tcp_data_received(struct net_conn *conn, struct net_pkt 
 	return NET_OK;
 }
 
+/* Receives the reassembled datagrams that carry ipv4_opts */
+static enum net_verdict udp_opts_data_received(struct net_conn *conn, struct net_pkt *pkt,
+					       union net_ip_header *ip_hdr,
+					       union net_proto_header *proto_hdr,
+					       void *user_data)
+{
+	const struct net_ipv4_hdr *hdr = NET_IPV4_HDR(pkt);
+	uint8_t opts[sizeof(ipv4_opts)];
+	uint8_t data[sizeof(test_tmp_buf)];
+	struct net_udp_hdr udp;
+	size_t data_len;
+	size_t i;
+
+	++upper_layer_packet_count;
+	upper_layer_total_size += net_pkt_get_len(pkt);
+
+	zassert_equal(hdr->vhl, 0x40 | (IPV4_OPTS_HDR_LEN / 4U), "IPv4 header vhl mismatch");
+	zassert_equal(net_ntohs(hdr->len), net_pkt_get_len(pkt), "IPv4 header length mismatch");
+	zassert_equal(sys_get_be16(hdr->offset), 0U, "IPv4 fragment offset mismatch");
+
+	net_pkt_cursor_init(pkt);
+	net_pkt_set_overwrite(pkt, true);
+	zassert_ok(net_pkt_skip(pkt, NET_IPV4H_LEN));
+	zassert_ok(net_pkt_read(pkt, opts, sizeof(opts)));
+	zassert_mem_equal(opts, ipv4_opts, sizeof(ipv4_opts), "IPv4 header options mismatch");
+
+	/* A reassembled datagram had its UDP checksum verified, unless the
+	 * checksum is missing.
+	 */
+	zassert_ok(net_pkt_read(pkt, &udp, sizeof(udp)));
+	zassert_not_equal(udp.chksum, 0U, "UDP checksum missing");
+
+	/* The UDP data repeats test_tmp_buf */
+	data_len = net_pkt_get_len(pkt) - IPV4_OPTS_HDR_LEN - NET_UDPH_LEN;
+
+	for (i = 0; i < data_len; i += sizeof(data)) {
+		size_t len = MIN(sizeof(data), data_len - i);
+
+		zassert_ok(net_pkt_read(pkt, data, len));
+		zassert_mem_equal(data, test_tmp_buf, len, "UDP data mismatch at %zu", i);
+	}
+
+	net_pkt_unref(pkt);
+
+	k_sem_give(&wait_received_data);
+
+	return NET_OK;
+}
+
 static void setup_udp_handler(const struct net_in_addr *raddr, const struct net_in_addr *laddr,
-			      uint16_t remote_port, uint16_t local_port)
+			      uint16_t remote_port, uint16_t local_port, net_conn_cb_t cb)
 {
 	static struct net_conn_handle *handle;
 	struct net_sockaddr remote_addr = { 0 };
@@ -619,7 +814,7 @@ static void setup_udp_handler(const struct net_in_addr *raddr, const struct net_
 
 	ret = net_udp_register(NET_AF_INET, &local_addr, &remote_addr,
 			       local_port, remote_port, NULL,
-			       udp_data_received, NULL, &handle);
+			       cb, NULL, &handle);
 
 	zassert_equal(ret, 0, "Cannot register UDP connection");
 }
@@ -645,6 +840,607 @@ static void setup_tcp_handler(const struct net_in_addr *raddr, const struct net_
 	zassert_equal(ret, 0, "Cannot register TCP connection");
 }
 
+/* Payload sums of received fragments (CONFIG_NET_PKT_RX_PAYLOAD_SUM): each
+ * fragment comes with the sum of its IP payload, as a network driver would
+ * give it, and the reassembly must verify the UDP or ICMPv4 checksum from
+ * these sums. A wrong sum on good data must make the datagram drop, and good
+ * sums on changed data must not, which shows that the payload was not read.
+ */
+#define RX_SUM_SRC_PORT 4400
+#define RX_SUM_DST_PORT 4401
+/* Payload bytes in each fragment but the last, a multiple of 8 */
+#define RX_SUM_FRAG_LEN 64
+/* Data of the test datagrams: 4 fragments, the last one with an odd length */
+#define RX_SUM_DATA_LEN (3 * RX_SUM_FRAG_LEN + 29)
+#define RX_SUM_MAX_LEN  (NET_UDPH_LEN + RX_SUM_DATA_LEN + 8)
+#define RX_SUM_WAIT     K_MSEC(500)
+/* No fragment gets this treatment */
+#define RX_SUM_NONE     -1
+
+static K_SEM_DEFINE(rx_sum_received, 0, UINT_MAX);
+static struct net_icmp_ctx rx_sum_icmp_ctx;
+
+/* The datagram as the sender made it, and as it is sent */
+static uint8_t rx_sum_dgram[RX_SUM_MAX_LEN];
+static uint8_t rx_sum_wire[RX_SUM_MAX_LEN];
+static size_t rx_sum_dgram_len;
+static uint16_t rx_sum_id = 0x5100;
+
+static enum net_verdict rx_sum_udp_received(struct net_conn *conn, struct net_pkt *pkt,
+					    union net_ip_header *ip_hdr,
+					    union net_proto_header *proto_hdr, void *user_data)
+{
+	net_pkt_unref(pkt);
+	k_sem_give(&rx_sum_received);
+
+	return NET_OK;
+}
+
+static enum net_verdict rx_sum_icmp_received(struct net_icmp_ctx *ctx, struct net_pkt *pkt,
+					     struct net_icmp_ip_hdr *hdr,
+					     struct net_icmp_hdr *icmp_hdr, void *user_data)
+{
+	k_sem_give(&rx_sum_received);
+
+	return NET_OK;
+}
+
+static void rx_sum_setup(void)
+{
+	if (!IS_ENABLED(CONFIG_NET_PKT_RX_PAYLOAD_SUM)) {
+		return;
+	}
+
+	/* From my_addr2:RX_SUM_SRC_PORT to my_addr1:RX_SUM_DST_PORT */
+	setup_udp_handler(&my_addr1, &my_addr2, RX_SUM_DST_PORT, RX_SUM_SRC_PORT,
+			  rx_sum_udp_received);
+	zassert_ok(net_icmp_init_ctx(&rx_sum_icmp_ctx, NET_AF_INET, NET_ICMPV4_ECHO_REPLY, 0,
+				     rx_sum_icmp_received));
+}
+
+/* A UDP datagram with data_len bytes of data and its checksum, then
+ * surplus zero bytes after the UDP length (an RFC 9868 options area).
+ */
+static void rx_sum_make_udp(size_t data_len, size_t surplus)
+{
+	size_t udp_len = NET_UDPH_LEN + data_len;
+	uint16_t sum;
+
+	memset(rx_sum_dgram, 0, sizeof(rx_sum_dgram));
+	sys_put_be16(RX_SUM_SRC_PORT, &rx_sum_dgram[0]);
+	sys_put_be16(RX_SUM_DST_PORT, &rx_sum_dgram[2]);
+	sys_put_be16(udp_len, &rx_sum_dgram[4]);
+	generate_dummy_data(&rx_sum_dgram[NET_UDPH_LEN], data_len);
+
+	sum = inet_sum(NET_IPPROTO_UDP + udp_len, my_addr2.s4_addr, sizeof(my_addr2));
+	sum = inet_sum(sum, my_addr1.s4_addr, sizeof(my_addr1));
+	sum = ~inet_sum(sum, rx_sum_dgram, udp_len);
+	sys_put_be16((sum == 0U) ? 0xffffU : sum, &rx_sum_dgram[6]);
+
+	rx_sum_dgram_len = udp_len + surplus;
+	memcpy(rx_sum_wire, rx_sum_dgram, rx_sum_dgram_len);
+}
+
+/* An ICMPv4 Echo Reply with data_len bytes of data and its checksum */
+static void rx_sum_make_icmp(size_t data_len)
+{
+	size_t len = sizeof(struct net_icmp_hdr) + 4U + data_len;
+
+	memset(rx_sum_dgram, 0, sizeof(rx_sum_dgram));
+	rx_sum_dgram[0] = NET_ICMPV4_ECHO_REPLY;
+	sys_put_be16(0x1234, &rx_sum_dgram[4]);
+	sys_put_be16(1U, &rx_sum_dgram[6]);
+	generate_dummy_data(&rx_sum_dgram[8], data_len);
+	sys_put_be16(~inet_sum(0U, rx_sum_dgram, len), &rx_sum_dgram[2]);
+
+	rx_sum_dgram_len = len;
+	memcpy(rx_sum_wire, rx_sum_dgram, rx_sum_dgram_len);
+}
+
+/* One fragment of rx_sum_wire, with the payload sum of the same bytes of
+ * rx_sum_dgram (wrong if bad_sum), or no sum. opts_len bytes of IPv4 header
+ * options (a multiple of 4) follow the header; the sum does not include them,
+ * as a MAC gives the sum of the IP payload only.
+ */
+static struct net_pkt *rx_sum_make_fragment(uint8_t proto, size_t offset, size_t len, bool more,
+					    bool has_sum, bool bad_sum, const uint8_t *opts,
+					    size_t opts_len)
+{
+	struct net_ipv4_hdr hdr = {0};
+	size_t hdr_len = NET_IPV4H_LEN + opts_len;
+	struct net_pkt *pkt;
+	uint16_t sum;
+
+	pkt = net_pkt_rx_alloc_with_buffer(iface1, hdr_len + len, NET_AF_INET, proto,
+					   ALLOC_TIMEOUT);
+	zassert_not_null(pkt, "Packet creation failed");
+
+	hdr.vhl = 0x40 | (hdr_len / 4U);
+	hdr.ttl = 64;
+	hdr.proto = proto;
+	hdr.len = net_htons(hdr_len + len);
+	sys_put_be16(rx_sum_id, hdr.id);
+	sys_put_be16((offset / 8U) | (more ? NET_IPV4_MORE_FRAG_MASK : 0U), hdr.offset);
+	net_ipv4_addr_copy_raw(hdr.src, my_addr2.s4_addr);
+	net_ipv4_addr_copy_raw(hdr.dst, my_addr1.s4_addr);
+	sum = ipv4_hdr_sum((uint8_t *)&hdr, sizeof(hdr));
+	hdr.chksum = net_htons(~inet_sum(sum, opts, opts_len));
+
+	zassert_ok(net_pkt_write(pkt, &hdr, sizeof(hdr)));
+	if (opts_len > 0U) {
+		zassert_ok(net_pkt_write(pkt, opts, opts_len));
+	}
+	zassert_ok(net_pkt_write(pkt, &rx_sum_wire[offset], len));
+	net_pkt_cursor_init(pkt);
+	net_pkt_set_iface(pkt, iface1);
+
+	if (has_sum) {
+		sum = inet_sum(0U, &rx_sum_dgram[offset], len);
+		net_pkt_set_rx_payload_sum(pkt, bad_sum ? (sum ^ 0x0101U) : sum);
+	}
+
+	return pkt;
+}
+
+/* Sends rx_sum_wire in fragments, in order or in reverse order. The fragment
+ * with the number no_sum gets no sum, the one with the number bad_sum a wrong
+ * one, all others their sum. Returns true if the datagram is delivered.
+ */
+static bool rx_sum_send(uint8_t proto, int no_sum, int bad_sum, bool reverse)
+{
+	int count = DIV_ROUND_UP(rx_sum_dgram_len, RX_SUM_FRAG_LEN);
+	int i;
+
+	k_sem_reset(&rx_sum_received);
+	rx_sum_id++;
+
+	for (i = 0; i < count; i++) {
+		int n = reverse ? (count - 1 - i) : i;
+		size_t offset = (size_t)n * RX_SUM_FRAG_LEN;
+		size_t len = MIN(RX_SUM_FRAG_LEN, rx_sum_dgram_len - offset);
+		struct net_pkt *pkt;
+
+		pkt = rx_sum_make_fragment(proto, offset, len, (n + 1) < count, n != no_sum,
+					   n == bad_sum, NULL, 0U);
+		zassert_ok(net_recv_data(iface1, pkt), "Cannot receive data");
+	}
+
+	return k_sem_take(&rx_sum_received, RX_SUM_WAIT) == 0;
+}
+
+/* Sends rx_sum_wire in fragments, in order. Fragment n gets sums[n], whatever
+ * the sum of its bytes is. Returns true if the datagram is delivered.
+ */
+static bool rx_sum_send_sums(uint8_t proto, const uint16_t *sums, size_t count)
+{
+	size_t n;
+
+	zassert_equal(count, DIV_ROUND_UP(rx_sum_dgram_len, RX_SUM_FRAG_LEN),
+		      "One sum for each fragment");
+
+	k_sem_reset(&rx_sum_received);
+	rx_sum_id++;
+
+	for (n = 0; n < count; n++) {
+		size_t offset = n * RX_SUM_FRAG_LEN;
+		size_t len = MIN(RX_SUM_FRAG_LEN, rx_sum_dgram_len - offset);
+		struct net_pkt *pkt;
+
+		pkt = rx_sum_make_fragment(proto, offset, len, (n + 1U) < count, false, false, NULL,
+					   0U);
+		net_pkt_set_rx_payload_sum(pkt, sums[n]);
+		zassert_ok(net_recv_data(iface1, pkt), "Cannot receive data");
+	}
+
+	return k_sem_take(&rx_sum_received, RX_SUM_WAIT) == 0;
+}
+
+/* Sends the fragments first to last of rx_sum_wire with the current ID. Each
+ * fragment gets the sum of the same bytes of rx_sum_dgram.
+ */
+static void rx_sum_send_fragments(uint8_t proto, int first, int last)
+{
+	int count = DIV_ROUND_UP(rx_sum_dgram_len, RX_SUM_FRAG_LEN);
+	int n;
+
+	for (n = first; n <= last; n++) {
+		size_t offset = (size_t)n * RX_SUM_FRAG_LEN;
+		size_t len = MIN(RX_SUM_FRAG_LEN, rx_sum_dgram_len - offset);
+		struct net_pkt *pkt;
+
+		pkt = rx_sum_make_fragment(proto, offset, len, (n + 1) < count, true, false, NULL,
+					   0U);
+		zassert_ok(net_recv_data(iface1, pkt), "Cannot receive data");
+	}
+}
+
+/* Sends rx_sum_wire as UDP fragments with IPv4 header options, as a sender
+ * copies them: ipv4_opts in the first fragment, ipv4_opts_copied in the
+ * others. The fragment with the number bad_sum gets a wrong sum, all others
+ * their sum. Returns true if the datagram is delivered.
+ */
+static bool rx_sum_send_opts(int bad_sum)
+{
+	int count = DIV_ROUND_UP(rx_sum_dgram_len, RX_SUM_FRAG_LEN);
+	int n;
+
+	k_sem_reset(&rx_sum_received);
+	rx_sum_id++;
+
+	for (n = 0; n < count; n++) {
+		size_t offset = (size_t)n * RX_SUM_FRAG_LEN;
+		size_t len = MIN(RX_SUM_FRAG_LEN, rx_sum_dgram_len - offset);
+		const uint8_t *opts = (n == 0) ? ipv4_opts : ipv4_opts_copied;
+		size_t opts_len = (n == 0) ? sizeof(ipv4_opts) : sizeof(ipv4_opts_copied);
+		struct net_pkt *pkt;
+
+		pkt = rx_sum_make_fragment(NET_IPPROTO_UDP, offset, len, (n + 1) < count, true,
+					   n == bad_sum, opts, opts_len);
+		zassert_ok(net_recv_data(iface1, pkt), "Cannot receive data");
+	}
+
+	return k_sem_take(&rx_sum_received, RX_SUM_WAIT) == 0;
+}
+
+/* Joins two UDP datagrams with the same IPv4 ID, as after a lost or late
+ * fragment and an ID wrap: fragment stale_frag of a datagram with
+ * stale_data_len bytes of data waits in the reassembly slot, then fragments
+ * new_first to new_last of a datagram with new_data_len bytes complete it.
+ * If change_stale, one data byte of the stale fragment is changed. Each
+ * fragment has the right sum of its own bytes, so the check from the sums
+ * must give what a read of the joined bytes gives. Returns true if a
+ * datagram is delivered.
+ */
+static bool rx_sum_send_mixed(size_t stale_data_len, int stale_frag, bool change_stale,
+			      size_t new_data_len, int new_first, int new_last)
+{
+	size_t change_at = (size_t)stale_frag * RX_SUM_FRAG_LEN + NET_UDPH_LEN;
+	size_t new_udp_len = NET_UDPH_LEN + new_data_len;
+	bool delivered;
+	uint8_t slots = 0U;
+
+	k_sem_reset(&rx_sum_received);
+	rx_sum_id++;
+
+	rx_sum_make_udp(stale_data_len, 0U);
+	zassert_true(change_at < rx_sum_dgram_len, "Changed byte outside the datagram");
+	if (change_stale) {
+		rx_sum_dgram[change_at] ^= 0xff;
+		rx_sum_wire[change_at] ^= 0xff;
+	}
+
+	/* Stale bytes after the end of the new datagram are 0: they add nothing
+	 * to the sum, so only the length of the joined datagram is different.
+	 */
+	if (rx_sum_dgram_len > new_udp_len) {
+		memset(&rx_sum_dgram[new_udp_len], 0, rx_sum_dgram_len - new_udp_len);
+		memset(&rx_sum_wire[new_udp_len], 0, rx_sum_dgram_len - new_udp_len);
+	}
+
+	rx_sum_send_fragments(NET_IPPROTO_UDP, stale_frag, stale_frag);
+
+	rx_sum_make_udp(new_data_len, 0U);
+	rx_sum_send_fragments(NET_IPPROTO_UDP, new_first, new_last);
+
+	delivered = k_sem_take(&rx_sum_received, RX_SUM_WAIT) == 0;
+
+	/* The reassembly completed, also for a drop: no fragment waits */
+	net_ipv4_frag_foreach(reassembly_foreach_cb, &slots);
+	zassert_equal(slots, 0U, "Reassembly slot still in use");
+
+	return delivered;
+}
+
+ZTEST(net_ipv4_fragment, test_rx_payload_sum_udp)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_PKT_RX_PAYLOAD_SUM);
+
+	rx_sum_make_udp(RX_SUM_DATA_LEN, 0U);
+	zassert_true(rx_sum_send(NET_IPPROTO_UDP, RX_SUM_NONE, RX_SUM_NONE, false),
+		     "Datagram with good sums not delivered");
+	zassert_false(rx_sum_send(NET_IPPROTO_UDP, RX_SUM_NONE, 1, false),
+		      "Datagram with a wrong sum delivered");
+	zassert_false(rx_sum_send(NET_IPPROTO_UDP, RX_SUM_NONE, 3, false),
+		      "Datagram with a wrong sum on the odd last fragment delivered");
+
+	/* The sums are of the data as sent: the payload must not be read */
+	rx_sum_wire[NET_UDPH_LEN + RX_SUM_FRAG_LEN] ^= 0xff;
+	zassert_true(rx_sum_send(NET_IPPROTO_UDP, RX_SUM_NONE, RX_SUM_NONE, false),
+		     "Payload read although all fragments had a sum");
+}
+
+ZTEST(net_ipv4_fragment, test_rx_payload_sum_out_of_order)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_PKT_RX_PAYLOAD_SUM);
+
+	rx_sum_make_udp(RX_SUM_DATA_LEN, 0U);
+	zassert_true(rx_sum_send(NET_IPPROTO_UDP, RX_SUM_NONE, RX_SUM_NONE, true),
+		     "Reversed datagram with good sums not delivered");
+	zassert_false(rx_sum_send(NET_IPPROTO_UDP, RX_SUM_NONE, 0, true),
+		      "Reversed datagram with a wrong sum delivered");
+
+	rx_sum_wire[NET_UDPH_LEN] ^= 0xff;
+	zassert_true(rx_sum_send(NET_IPPROTO_UDP, RX_SUM_NONE, RX_SUM_NONE, true),
+		     "Payload read although all fragments had a sum");
+}
+
+ZTEST(net_ipv4_fragment, test_rx_payload_sum_fallback)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_PKT_RX_PAYLOAD_SUM);
+
+	/* One fragment without a sum: the payload is checked in software, the
+	 * wrong sum of another fragment does not count.
+	 */
+	rx_sum_make_udp(RX_SUM_DATA_LEN, 0U);
+	zassert_true(rx_sum_send(NET_IPPROTO_UDP, 3, 1, false),
+		     "Datagram without the last sum not delivered");
+	zassert_true(rx_sum_send(NET_IPPROTO_UDP, 0, 2, false),
+		     "Datagram without the first sum not delivered");
+
+	rx_sum_wire[NET_UDPH_LEN + 2 * RX_SUM_FRAG_LEN] ^= 0xff;
+	zassert_false(rx_sum_send(NET_IPPROTO_UDP, 1, RX_SUM_NONE, false),
+		      "Changed datagram without a sum delivered");
+}
+
+ZTEST(net_ipv4_fragment, test_rx_payload_sum_mixed)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_PKT_RX_PAYLOAD_SUM);
+
+	/* Same bytes in the stale fragment: the joined datagram is good */
+	zassert_true(rx_sum_send_mixed(RX_SUM_DATA_LEN, 3, false, RX_SUM_DATA_LEN, 0, 2),
+		     "Good datagram with a stale last fragment not delivered");
+	zassert_true(rx_sum_send_mixed(RX_SUM_DATA_LEN, 0, false, RX_SUM_DATA_LEN, 1, 3),
+		     "Good datagram with a stale first fragment not delivered");
+
+	/* Other bytes in the stale fragment: the total of the sums must show it */
+	zassert_false(rx_sum_send_mixed(RX_SUM_DATA_LEN, 3, true, RX_SUM_DATA_LEN, 0, 2),
+		      "Datagram with a changed stale last fragment delivered");
+	zassert_false(rx_sum_send_mixed(RX_SUM_DATA_LEN, 0, true, RX_SUM_DATA_LEN, 1, 3),
+		      "Datagram with a changed stale first fragment delivered");
+
+	/* A stale last fragment one byte shorter: net_udp_input() drops the
+	 * datagram for its UDP length before the checksum check.
+	 */
+	zassert_false(rx_sum_send_mixed(RX_SUM_DATA_LEN, 3, false, RX_SUM_DATA_LEN + 1U, 0, 2),
+		      "Datagram shorter than its UDP length delivered");
+
+	/* A stale last fragment one byte longer, the extra byte 0. With UDP
+	 * options the extra byte is an options area (not checked here). Else
+	 * the read path, net_calc_chksum(), takes the IPv4 payload length for
+	 * the pseudo header, one more than the sender's UDP length, and drops
+	 * the datagram. The sum path must do the same.
+	 */
+	if (!IS_ENABLED(CONFIG_NET_UDP_OPTIONS)) {
+		zassert_false(
+			rx_sum_send_mixed(RX_SUM_DATA_LEN + 1U, 3, false, RX_SUM_DATA_LEN, 0, 2),
+			"Sum path and read path differ on a datagram longer than its UDP length");
+	}
+}
+
+ZTEST(net_ipv4_fragment, test_rx_payload_sum_icmp)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_PKT_RX_PAYLOAD_SUM);
+
+	rx_sum_make_icmp(RX_SUM_DATA_LEN);
+	zassert_true(rx_sum_send(NET_IPPROTO_ICMP, RX_SUM_NONE, RX_SUM_NONE, false),
+		     "ICMP message with good sums not delivered");
+	zassert_false(rx_sum_send(NET_IPPROTO_ICMP, RX_SUM_NONE, 2, false),
+		      "ICMP message with a wrong sum delivered");
+
+	rx_sum_wire[8] ^= 0xff;
+	zassert_true(rx_sum_send(NET_IPPROTO_ICMP, RX_SUM_NONE, RX_SUM_NONE, false),
+		     "Payload read although all fragments had a sum");
+}
+
+ZTEST(net_ipv4_fragment, test_rx_payload_sum_udp_options)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_PKT_RX_PAYLOAD_SUM);
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_UDP_OPTIONS);
+
+	/* The sums cover the options area, the UDP checksum does not: the
+	 * checksum must come from the payload, so a wrong sum does not count.
+	 */
+	rx_sum_make_udp(RX_SUM_DATA_LEN - 8, 8U);
+	zassert_true(rx_sum_send(NET_IPPROTO_UDP, RX_SUM_NONE, RX_SUM_NONE, false),
+		     "Datagram with options not delivered");
+	zassert_true(rx_sum_send(NET_IPPROTO_UDP, RX_SUM_NONE, 1, false),
+		     "Datagram with options checked from the sums");
+}
+
+ZTEST(net_ipv4_fragment, test_rx_payload_sum_ipv4_options)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_PKT_RX_PAYLOAD_SUM);
+
+	/* The reassembled packet keeps the IPv4 options of the first fragment.
+	 * The UDP pseudo header length must not count them and, with UDP
+	 * options on, they must not look like a UDP options area.
+	 */
+	rx_sum_make_udp(RX_SUM_DATA_LEN, 0U);
+	zassert_true(rx_sum_send_opts(RX_SUM_NONE),
+		     "Datagram with IPv4 options and good sums not delivered");
+	zassert_false(rx_sum_send_opts(1), "Datagram with IPv4 options and a wrong sum delivered");
+
+	rx_sum_wire[NET_UDPH_LEN + RX_SUM_FRAG_LEN] ^= 0xff;
+	zassert_true(rx_sum_send_opts(RX_SUM_NONE),
+		     "Payload read although all fragments with IPv4 options had a sum");
+}
+
+/* UDP length of the single packets of the vector tests */
+#define RX_SUM_VECTOR_LEN 308
+
+/* A reassembled IPv4 packet of UDP protocol, RX_SUM_VECTOR_LEN bytes after the
+ * IPv4 header. The first two bytes are first_word, all others zero, so the
+ * payload sum is first_word. The UDP header is not checked here.
+ */
+static struct net_pkt *rx_sum_vector_pkt(const uint8_t *src, const uint8_t *dst,
+					 uint16_t first_word)
+{
+	struct net_ipv4_hdr hdr = {0};
+	uint8_t l4[RX_SUM_VECTOR_LEN] = {0};
+	struct net_pkt *pkt;
+
+	pkt = net_pkt_rx_alloc_with_buffer(iface1, NET_IPV4H_LEN + sizeof(l4), NET_AF_INET,
+					   NET_IPPROTO_UDP, ALLOC_TIMEOUT);
+	zassert_not_null(pkt, "Packet creation failed");
+
+	hdr.vhl = 0x45;
+	hdr.proto = NET_IPPROTO_UDP;
+	sys_put_be16(NET_IPV4H_LEN + sizeof(l4), (uint8_t *)&hdr.len);
+	net_ipv4_addr_copy_raw(hdr.src, src);
+	net_ipv4_addr_copy_raw(hdr.dst, dst);
+	sys_put_be16(first_word, l4);
+	zassert_ok(net_pkt_write(pkt, &hdr, sizeof(hdr)));
+	zassert_ok(net_pkt_write(pkt, l4, sizeof(l4)));
+	net_pkt_set_family(pkt, NET_AF_INET);
+	net_pkt_set_ip_hdr_len(pkt, NET_IPV4H_LEN);
+	net_pkt_set_ipv4_opts_len(pkt, 0);
+	net_pkt_set_ip_reassembled(pkt, true);
+	net_pkt_cursor_init(pkt);
+
+	return pkt;
+}
+
+/* The UDP pseudo header sum of a vector packet, as the test computes it */
+static uint16_t rx_sum_vector_pseudo(const uint8_t *src, const uint8_t *dst)
+{
+	uint16_t sum = inet_sum(NET_IPPROTO_UDP + RX_SUM_VECTOR_LEN, src, 4U);
+
+	return inet_sum(sum, dst, 4U);
+}
+
+/* Pseudo header 0xf111 and payload sum 0x0eee give 0xffff, as seen on an
+ * i.MX RT1175 ENET_1G for a UDP datagram from 192.168.55.1 to 192.168.55.122
+ * with UDP length 308. The payload bytes here are made up to give that sum.
+ */
+ZTEST(net_ipv4_fragment, test_rx_payload_sum_vector)
+{
+	static const uint8_t src[] = {192, 168, 55, 1};
+	static const uint8_t dst[] = {192, 168, 55, 122};
+	struct net_pkt *pkt;
+	uint16_t chksum = 0xdead;
+	uint16_t sum;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_PKT_RX_PAYLOAD_SUM);
+
+	zassert_equal(rx_sum_vector_pseudo(src, dst), 0xf111, "Wrong vector pseudo header");
+	pkt = rx_sum_vector_pkt(src, dst, 0x0eee);
+
+	/* The software sum of these bytes agrees */
+	zassert_ok(net_calc_verify_chksum_udp(pkt, &chksum));
+	zassert_equal(chksum, 0U, "Vector does not verify in software");
+
+	net_pkt_set_rx_payload_sum(pkt, 0x0eee);
+	zassert_ok(net_calc_verify_chksum_udp(pkt, &chksum));
+	zassert_equal(chksum, 0U, "Vector does not verify from the sum");
+	zassert_false(net_pkt_rx_payload_sum(pkt, &sum), "Sum still valid after its use");
+
+	/* The byte swapped sum must fail: no swap between the domains */
+	net_pkt_set_rx_payload_sum(pkt, 0xee0e);
+	zassert_ok(net_calc_verify_chksum_udp(pkt, &chksum));
+	zassert_not_equal(chksum, 0U, "Byte swapped sum verifies");
+
+	/* A packet that is not reassembled ignores the sum */
+	net_pkt_set_ip_reassembled(pkt, false);
+	net_pkt_set_rx_payload_sum(pkt, 0xee0e);
+	zassert_ok(net_calc_verify_chksum_udp(pkt, &chksum));
+	zassert_equal(chksum, 0U, "Sum used on a packet that is not reassembled");
+
+	net_pkt_unref(pkt);
+}
+
+/* Checks a vector packet with payload sum first_word first in software, then
+ * from the sum, and returns the result of the check from the sum. The two
+ * checks must agree, and the software check must give expect_ok.
+ */
+static bool rx_sum_vector_check(const uint8_t *src, const uint8_t *dst, uint16_t first_word,
+				bool expect_ok)
+{
+	struct net_pkt *pkt = rx_sum_vector_pkt(src, dst, first_word);
+	uint16_t sw_chksum = 0xdead;
+	uint16_t chksum = 0xdead;
+
+	zassert_ok(net_calc_verify_chksum_udp(pkt, &sw_chksum));
+	zassert_equal(sw_chksum == 0U, expect_ok, "Software check of 0x%04x: 0x%04x", first_word,
+		      sw_chksum);
+
+	net_pkt_set_rx_payload_sum(pkt, first_word);
+	zassert_ok(net_calc_verify_chksum_udp(pkt, &chksum));
+	net_pkt_unref(pkt);
+
+	return chksum == 0U;
+}
+
+/* The pseudo header and the payload sum must add with the end-around carry */
+ZTEST(net_ipv4_fragment, test_rx_payload_sum_carry)
+{
+	static const uint8_t src[] = {192, 168, 55, 1};
+	static const uint8_t dst[] = {192, 168, 55, 122};
+	/* With src, this destination gives the pseudo header 0xffff */
+	static const uint8_t dst_ffff[] = {192, 168, 70, 104};
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_PKT_RX_PAYLOAD_SUM);
+
+	/* 0xf111 + 0x0eef = 0x10000, which is 0x0001 after the carry: bad */
+	zassert_equal(rx_sum_vector_pseudo(src, dst), 0xf111, "Wrong pseudo header");
+	zassert_false(rx_sum_vector_check(src, dst, 0x0eef, false),
+		      "Sum 0x10000 verifies: carry lost");
+
+	/* 0xffff + 0xffff = 0x1fffe, which is 0xffff after the carry: good */
+	zassert_equal(rx_sum_vector_pseudo(src, dst_ffff), 0xffff, "Wrong pseudo header");
+	zassert_true(rx_sum_vector_check(src, dst_ffff, 0xffff, true),
+		     "Sum 0x1fffe does not verify: carry lost");
+}
+
+/* The total of the fragment sums must fold twice. One fold of 0x1ffff gives
+ * 0x10000, which is 0x0000 in 16 bits, not 0x0001. A second fold is needed
+ * only when the folded total is less than the number of fragments, so the
+ * test needs a small total. ICMPv4 has no pseudo header: its datagram is
+ * good only if the total is a zero (0x0000 or 0xffff), so a total of 0x0001
+ * that becomes 0x0000 makes a bad datagram look good. For UDP the pseudo
+ * header of the test addresses fixes the total of a good datagram.
+ */
+ZTEST(net_ipv4_fragment, test_rx_payload_sum_fold)
+{
+	uint16_t sums[] = {0xffff, 0xffff, 0x0000};
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_PKT_RX_PAYLOAD_SUM);
+
+	/* Three fragments: 64, 64 and 5 bytes */
+	rx_sum_make_icmp(2 * RX_SUM_FRAG_LEN + 5 - 8);
+
+	/* 0xffff + 0xffff + 0x0000 = 0x1fffe, which is 0xffff: good */
+	zassert_true(rx_sum_send_sums(NET_IPPROTO_ICMP, sums, ARRAY_SIZE(sums)),
+		     "ICMP message with the total 0xffff not delivered");
+
+	/* 0xffff + 0xffff + 0x0001 = 0x1ffff, which is 0x0001: bad */
+	sums[2] = 0x0001;
+	zassert_false(rx_sum_send_sums(NET_IPPROTO_ICMP, sums, ARRAY_SIZE(sums)),
+		      "ICMP message with the total 0x0001 delivered: one fold only");
+}
+
+ZTEST(net_ipv4_fragment, test_rx_payload_sum_clone)
+{
+	struct net_pkt *pkt;
+	struct net_pkt *clone;
+	uint16_t sum = 0U;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_PKT_RX_PAYLOAD_SUM);
+
+	pkt = net_pkt_alloc_with_buffer(iface1, sizeof(ipv4_udp), NET_AF_INET, NET_IPPROTO_UDP,
+					K_NO_WAIT);
+	zassert_not_null(pkt, "Packet creation failed");
+	zassert_false(net_pkt_rx_payload_sum(pkt, &sum), "New packet has a sum");
+
+	net_pkt_set_rx_payload_sum(pkt, 0x1234);
+	clone = net_pkt_clone(pkt, K_NO_WAIT);
+	zassert_not_null(clone, "Packet clone failed");
+	zassert_true(net_pkt_rx_payload_sum(clone, &sum), "Clone lost the sum");
+	zassert_equal(sum, 0x1234, "Clone has another sum");
+
+	net_pkt_unref(clone);
+	net_pkt_unref(pkt);
+}
+
 static void *test_setup(void)
 {
 	struct net_if_addr *ifaddr;
@@ -667,11 +1463,15 @@ static void *test_setup(void)
 	net_if_up(iface1);
 
 	/* Setup TCP and UDP connections */
-	setup_udp_handler(&my_addr1, &my_addr2, 4352, 25348);
+	setup_udp_handler(&my_addr1, &my_addr2, 4352, 25348, udp_data_received);
+	setup_udp_handler(&my_addr1, &my_addr2, IPV4_OPTS_SRC_PORT, IPV4_OPTS_DST_PORT,
+			  udp_opts_data_received);
 	setup_tcp_handler(&my_addr1, &my_addr2, 4092, 19551);
 
 	/* Generate test data */
 	generate_dummy_data(test_tmp_buf, sizeof(test_tmp_buf));
+
+	rx_sum_setup();
 
 	return NULL;
 }
@@ -818,6 +1618,387 @@ ZTEST(net_ipv4_fragment, test_tcp)
 		      "Expected data received size mismatch at upper layers");
 	zassert_equal(pkt_recv_expected_size, (pkt_recv_size + NET_IPV4H_LEN),
 		      "Packet size mismatch");
+}
+
+/* Build a UDP datagram that carries ipv4_opts and data_len bytes of
+ * test_tmp_buf, with the UDP checksum calculated.
+ */
+static struct net_pkt *make_udp_options_pkt(const struct net_in_addr *src,
+					    const struct net_in_addr *dst,
+					    uint16_t src_port, uint16_t dst_port,
+					    size_t data_len)
+{
+	struct net_ipv4_hdr hdr = { 0 };
+	struct net_udp_hdr udp = { 0 };
+	struct net_pkt *pkt;
+	uint16_t chksum = 0;
+	size_t i;
+
+	pkt = net_pkt_alloc_with_buffer(iface1, IPV4_OPTS_HDR_LEN + NET_UDPH_LEN + data_len,
+					NET_AF_INET, NET_IPPROTO_UDP, ALLOC_TIMEOUT);
+	zassert_not_null(pkt, "Packet creation failed");
+
+	hdr.vhl = 0x40 | (IPV4_OPTS_HDR_LEN / 4U);
+	hdr.ttl = 64;
+	hdr.proto = NET_IPPROTO_UDP;
+	hdr.len = net_htons(IPV4_OPTS_HDR_LEN + NET_UDPH_LEN + data_len);
+	net_ipv4_addr_copy_raw(hdr.src, src->s4_addr);
+	net_ipv4_addr_copy_raw(hdr.dst, dst->s4_addr);
+	udp.src_port = net_htons(src_port);
+	udp.dst_port = net_htons(dst_port);
+
+	zassert_ok(net_pkt_write(pkt, &hdr, sizeof(hdr)));
+	zassert_ok(net_pkt_write(pkt, ipv4_opts, sizeof(ipv4_opts)));
+	zassert_ok(net_pkt_write(pkt, &udp, sizeof(udp)));
+
+	for (i = 0; i < data_len; i += sizeof(test_tmp_buf)) {
+		zassert_ok(net_pkt_write(pkt, test_tmp_buf,
+					 MIN(sizeof(test_tmp_buf), data_len - i)));
+	}
+
+	net_pkt_set_iface(pkt, iface1);
+	net_pkt_set_family(pkt, NET_AF_INET);
+	net_pkt_set_ip_hdr_len(pkt, NET_IPV4H_LEN);
+	net_pkt_set_ipv4_opts_len(pkt, sizeof(ipv4_opts));
+
+	zassert_ok(net_calc_chksum_ipv4(pkt, &chksum));
+	NET_IPV4_HDR(pkt)->chksum = chksum;
+
+	net_pkt_cursor_init(pkt);
+	net_pkt_set_overwrite(pkt, true);
+	zassert_ok(net_pkt_skip(pkt, IPV4_OPTS_HDR_LEN));
+	zassert_ok(net_udp_finalize(pkt, true));
+	net_pkt_cursor_init(pkt);
+
+	return pkt;
+}
+
+ZTEST(net_ipv4_fragment, test_udp_options)
+{
+	struct net_pkt *pkt;
+	uint16_t packet_len;
+	int ret;
+
+	active_test = TEST_UDP_OPTIONS;
+	test_started = true;
+
+	pkt = make_udp_options_pkt(&my_addr1, &my_addr2, IPV4_OPTS_SRC_PORT,
+				   IPV4_OPTS_DST_PORT, IPV4_TEST_PACKET_SIZE);
+	packet_len = net_pkt_get_len(pkt);
+
+	/* Leave the UDP checksum to the fragmentation, as when the interface
+	 * would offload it.
+	 */
+	net_pkt_set_overwrite(pkt, true);
+	zassert_ok(net_pkt_skip(pkt, IPV4_OPTS_HDR_LEN + offsetof(struct net_udp_hdr, chksum)));
+	zassert_ok(net_pkt_write_be16(pkt, 0U));
+	net_pkt_cursor_init(pkt);
+	net_pkt_set_chksum_done(pkt, false);
+	pkt_recv_expected_size = packet_len - IPV4_OPTS_HDR_LEN;
+
+	ret = net_send_data(pkt);
+	zassert_equal(ret, 0, "Packet send failure");
+
+	zassert_equal(k_sem_take(&wait_data, WAIT_TIME), 0,
+		      "Timeout waiting for packet to be sent");
+	zassert_equal(k_sem_take(&wait_received_data, WAIT_TIME), 0,
+		      "Timeout waiting for packet to be received");
+
+	/* The first fragment carries all the options, the other three only
+	 * Router Alert.
+	 */
+	k_sleep(K_SECONDS(1));
+	zassert_equal(lower_layer_packet_count, 4, "Expected 4 packets at lower layers");
+	zassert_equal(upper_layer_packet_count, 1, "Expected 1 packet at upper layers");
+	zassert_equal(last_packet_received, 1, "Expected last packet");
+	zassert_equal(lower_layer_total_size,
+		      packet_len + 3 * (NET_IPV4H_LEN + sizeof(ipv4_opts_copied)),
+		      "Expected data send size mismatch at lower layers");
+	zassert_equal(upper_layer_total_size, packet_len,
+		      "Expected data received size mismatch at upper layers");
+	zassert_equal(pkt_recv_size, pkt_recv_expected_size, "Packet size mismatch");
+}
+
+static void recv_options_fragment(const uint8_t *dgram, uint16_t offset, uint16_t payload_len,
+				  bool more)
+{
+	struct net_ipv4_hdr hdr;
+	struct net_pkt *pkt;
+	const uint8_t *opts;
+	size_t opts_len;
+	uint16_t chksum = 0;
+	uint16_t flags;
+
+	if (offset == 0U) {
+		opts = ipv4_opts;
+		opts_len = sizeof(ipv4_opts);
+	} else {
+		opts = ipv4_opts_copied;
+		opts_len = sizeof(ipv4_opts_copied);
+	}
+
+	pkt = net_pkt_rx_alloc_with_buffer(iface1, NET_IPV4H_LEN + opts_len + payload_len,
+					   NET_AF_INET, NET_IPPROTO_UDP, ALLOC_TIMEOUT);
+	zassert_not_null(pkt, "Packet creation failed");
+
+	memcpy(&hdr, dgram, sizeof(hdr));
+	hdr.vhl = 0x40 | ((NET_IPV4H_LEN + opts_len) / 4U);
+	hdr.len = net_htons(NET_IPV4H_LEN + opts_len + payload_len);
+	hdr.id[0] = 0x5a;
+	hdr.id[1] = 0xa5;
+	flags = offset / 8U;
+	if (more) {
+		flags |= NET_IPV4_MORE_FRAG_MASK;
+	}
+	sys_put_be16(flags, hdr.offset);
+	hdr.chksum = 0U;
+
+	zassert_ok(net_pkt_write(pkt, &hdr, sizeof(hdr)));
+	zassert_ok(net_pkt_write(pkt, opts, opts_len));
+	zassert_ok(net_pkt_write(pkt, dgram + IPV4_OPTS_HDR_LEN + offset, payload_len));
+
+	net_pkt_set_family(pkt, NET_AF_INET);
+	net_pkt_set_ip_hdr_len(pkt, NET_IPV4H_LEN);
+	net_pkt_set_ipv4_opts_len(pkt, opts_len);
+	zassert_ok(net_calc_chksum_ipv4(pkt, &chksum));
+	NET_IPV4_HDR(pkt)->chksum = chksum;
+
+	net_pkt_cursor_init(pkt);
+	zassert_equal(net_recv_data(iface1, pkt), 0, "Cannot receive data");
+}
+
+/* Fragments that carry IPv4 header options are reassembled into the
+ * original datagram.
+ */
+ZTEST(net_ipv4_fragment, test_reassembly_options)
+{
+	uint8_t dgram[IPV4_OPTS_HDR_LEN + NET_UDPH_LEN + 200];
+	struct net_pkt *pkt;
+
+	/* The datagram as the remote end sends it */
+	pkt = make_udp_options_pkt(&my_addr2, &my_addr1, IPV4_OPTS_DST_PORT,
+				   IPV4_OPTS_SRC_PORT, sizeof(dgram) - IPV4_OPTS_HDR_LEN -
+				   NET_UDPH_LEN);
+	zassert_equal(net_pkt_get_len(pkt), sizeof(dgram));
+	zassert_ok(net_pkt_read(pkt, dgram, sizeof(dgram)));
+	net_pkt_unref(pkt);
+
+	recv_options_fragment(dgram, 0, 64, true);
+	recv_options_fragment(dgram, 64, 64, true);
+	recv_options_fragment(dgram, 128, sizeof(dgram) - IPV4_OPTS_HDR_LEN - 128, false);
+
+	zassert_equal(k_sem_take(&wait_received_data, WAIT_TIME), 0,
+		      "Datagram with options not reassembled");
+	zassert_equal(upper_layer_packet_count, 1, "Expected 1 packet at upper layers");
+	zassert_equal(upper_layer_total_size, sizeof(dgram),
+		      "Expected data received size mismatch at upper layers");
+}
+
+/* Build a datagram from my_addr1 to my_addr2 that carries the given header
+ * options and an ICMP, TCP or UDP header followed by data_len bytes of
+ * test_tmp_buf. The L4 checksum is left to the fragmentation.
+ */
+static struct net_pkt *make_l4_options_pkt(uint8_t proto, const uint8_t *opts,
+					   size_t opts_len, size_t data_len)
+{
+	size_t hdr_len = NET_IPV4H_LEN + opts_len;
+	struct net_ipv4_hdr hdr = { 0 };
+	struct net_icmp_hdr icmp = { 0 };
+	struct net_tcp_hdr tcp = { 0 };
+	struct net_udp_hdr udp = { 0 };
+	const void *l4_hdr;
+	size_t l4_hdr_len;
+	struct net_pkt *pkt;
+	uint16_t chksum = 0;
+	size_t i;
+
+	switch (proto) {
+	case NET_IPPROTO_ICMP:
+		icmp.type = NET_ICMPV4_ECHO_REQUEST;
+		l4_hdr = &icmp;
+		l4_hdr_len = sizeof(icmp);
+		break;
+	case NET_IPPROTO_TCP:
+		tcp.src_port = net_htons(IPV4_OPTS_SRC_PORT);
+		tcp.dst_port = net_htons(IPV4_OPTS_DST_PORT);
+		tcp.offset = (NET_TCPH_LEN / 4U) << 4;
+		tcp.flags = 0x18; /* PSH and ACK */
+		sys_put_be16(1024, tcp.wnd);
+		l4_hdr = &tcp;
+		l4_hdr_len = sizeof(tcp);
+		break;
+	default:
+		udp.src_port = net_htons(IPV4_OPTS_SRC_PORT);
+		udp.dst_port = net_htons(IPV4_OPTS_DST_PORT);
+		udp.len = net_htons(NET_UDPH_LEN + data_len);
+		l4_hdr = &udp;
+		l4_hdr_len = sizeof(udp);
+		break;
+	}
+
+	pkt = net_pkt_alloc_with_buffer(iface1, hdr_len + l4_hdr_len + data_len,
+					NET_AF_INET, proto, ALLOC_TIMEOUT);
+	zassert_not_null(pkt, "Packet creation failed");
+
+	hdr.vhl = 0x40 | (hdr_len / 4U);
+	hdr.ttl = 64;
+	hdr.proto = proto;
+	hdr.len = net_htons(hdr_len + l4_hdr_len + data_len);
+	net_ipv4_addr_copy_raw(hdr.src, my_addr1.s4_addr);
+	net_ipv4_addr_copy_raw(hdr.dst, my_addr2.s4_addr);
+
+	zassert_ok(net_pkt_write(pkt, &hdr, sizeof(hdr)));
+	zassert_ok(net_pkt_write(pkt, opts, opts_len));
+	zassert_ok(net_pkt_write(pkt, l4_hdr, l4_hdr_len));
+
+	for (i = 0; i < data_len; i += sizeof(test_tmp_buf)) {
+		zassert_ok(net_pkt_write(pkt, test_tmp_buf,
+					 MIN(sizeof(test_tmp_buf), data_len - i)));
+	}
+
+	net_pkt_set_iface(pkt, iface1);
+	net_pkt_set_family(pkt, NET_AF_INET);
+	net_pkt_set_ip_hdr_len(pkt, NET_IPV4H_LEN);
+	net_pkt_set_ipv4_opts_len(pkt, opts_len);
+
+	zassert_ok(net_calc_chksum_ipv4(pkt, &chksum));
+	NET_IPV4_HDR(pkt)->chksum = chksum;
+
+	net_pkt_cursor_init(pkt);
+	net_pkt_set_overwrite(pkt, true);
+	zassert_true(l4_hdr_len + data_len <= sizeof(wire_expected), "Datagram too long");
+	zassert_ok(net_pkt_skip(pkt, hdr_len));
+	zassert_ok(net_pkt_read(pkt, wire_expected, l4_hdr_len + data_len));
+
+	net_pkt_cursor_init(pkt);
+	net_pkt_set_chksum_done(pkt, false);
+
+	return pkt;
+}
+
+/* Send a datagram with header options whose L4 checksum is left to the
+ * fragmentation. Check the options of every fragment, and that the payload
+ * of all the fragments is the original one with a valid L4 checksum in the
+ * L4 header.
+ */
+static void send_options_datagram(uint8_t proto, const uint8_t *opts, size_t opts_len,
+				  const uint8_t *copied, size_t copied_len)
+{
+	size_t fit_len = ROUND_DOWN(NET_IPV4_MTU - NET_IPV4H_LEN - opts_len, 8U);
+	struct net_pkt *pkt;
+	uint32_t sum = 0U;
+	size_t chksum_offset;
+	size_t len;
+
+	exp_opts = opts;
+	exp_opts_len = opts_len;
+	exp_opts_copied = copied;
+	exp_opts_copied_len = copied_len;
+
+	active_test = TEST_OPTIONS_WIRE;
+	test_started = true;
+
+	pkt = make_l4_options_pkt(proto, opts, opts_len, IPV4_TEST_PACKET_SIZE);
+	len = net_pkt_get_len(pkt) - NET_IPV4H_LEN - opts_len;
+	pkt_recv_expected_size = len;
+
+	zassert_ok(net_send_data(pkt), "Packet send failure");
+	zassert_equal(k_sem_take(&wait_data, WAIT_TIME), 0,
+		      "Timeout waiting for packet to be sent");
+	k_sleep(K_MSEC(100));
+
+	zexpect_true(last_packet_received, "Expected last packet");
+	zexpect_equal(lower_layer_packet_count, DIV_ROUND_UP(len, fit_len),
+		      "Fragment count mismatch");
+	zassert_equal(pkt_recv_size, len, "Payload size mismatch");
+
+	/* ICMP has no pseudo header */
+	if (proto != NET_IPPROTO_ICMP) {
+		sum = inet_sum(0U, my_addr1.s4_addr, sizeof(my_addr1));
+		sum = inet_sum(sum, my_addr2.s4_addr, sizeof(my_addr2));
+		sum += proto + len;
+	}
+
+	zexpect_equal(inet_sum(sum, wire_payload, len), 0xffffU, "L4 checksum mismatch");
+
+	/* The checksum went into the L4 header and nowhere else */
+	switch (proto) {
+	case NET_IPPROTO_ICMP:
+		chksum_offset = offsetof(struct net_icmp_hdr, chksum);
+		break;
+	case NET_IPPROTO_TCP:
+		chksum_offset = offsetof(struct net_tcp_hdr, chksum);
+		break;
+	default:
+		chksum_offset = offsetof(struct net_udp_hdr, chksum);
+		break;
+	}
+
+	zexpect_not_equal(sys_get_be16(&wire_payload[chksum_offset]), 0U, "L4 checksum missing");
+	sys_put_be16(0U, &wire_payload[chksum_offset]);
+	zexpect_mem_equal(wire_payload, wire_expected, len, "L4 payload mismatch");
+}
+
+ZTEST(net_ipv4_fragment, test_icmp_options_chksum)
+{
+	send_options_datagram(NET_IPPROTO_ICMP, ipv4_opts, sizeof(ipv4_opts),
+			      ipv4_opts_copied, sizeof(ipv4_opts_copied));
+}
+
+ZTEST(net_ipv4_fragment, test_tcp_options_chksum)
+{
+	send_options_datagram(NET_IPPROTO_TCP, ipv4_opts, sizeof(ipv4_opts),
+			      ipv4_opts_copied, sizeof(ipv4_opts_copied));
+}
+
+/* The copied options that are not a multiple of 4 bytes are padded with
+ * End of Option List.
+ */
+ZTEST(net_ipv4_fragment, test_copied_options_padding)
+{
+	send_options_datagram(NET_IPPROTO_UDP, ipv4_opts_lsrr, sizeof(ipv4_opts_lsrr),
+			      ipv4_opts_lsrr_copied, sizeof(ipv4_opts_lsrr_copied));
+}
+
+/* A datagram whose header options cannot be parsed is not fragmented */
+ZTEST(net_ipv4_fragment, test_malformed_options_not_fragmented)
+{
+	/* Option type in the last byte, without a length */
+	static const uint8_t truncated[] = { 0x01, 0x01, 0x01, 0x83 };
+	/* Option length below the minimum of 2 */
+	static const uint8_t too_short[] = { 0x83, 0x00, 0x00, 0x00 };
+	/* Option length past the end of the header */
+	static const uint8_t too_long[] = {
+		0x83, 0xff, 0x04, 0xc0, 0xa8, 0x08, 0x02, 0x00,
+	};
+	static const struct {
+		const uint8_t *opts;
+		size_t len;
+	} cases[] = {
+		{ truncated, sizeof(truncated) },
+		{ too_short, sizeof(too_short) },
+		{ too_long, sizeof(too_long) },
+	};
+
+	active_test = TEST_OPTIONS_WIRE;
+	test_started = true;
+
+	for (size_t i = 0; i < ARRAY_SIZE(cases); i++) {
+		struct net_pkt *pkt;
+		int ret;
+
+		pkt = make_l4_options_pkt(NET_IPPROTO_UDP, cases[i].opts, cases[i].len,
+					  IPV4_TEST_PACKET_SIZE);
+
+		ret = net_ipv4_send_fragmented_pkt(iface1, pkt, net_pkt_get_len(pkt),
+						   NET_IPV4_MTU);
+		zexpect_equal(ret, -EINVAL, "Case %zu fragmented (%d)", i, ret);
+
+		net_pkt_unref(pkt);
+	}
+
+	k_sleep(K_MSEC(100));
+	zexpect_equal(lower_layer_packet_count, 0, "Fragments sent");
 }
 
 /* Test inserting only 1 fragment and ensuring that it is removed after the timeout elapses */
@@ -1218,6 +2399,11 @@ static void test_pre(void *ptr)
 	pkt_id = 0;
 	pkt_recv_size = 0;
 	pkt_recv_expected_size = 0;
+
+	exp_opts = ipv4_opts;
+	exp_opts_len = sizeof(ipv4_opts);
+	exp_opts_copied = ipv4_opts_copied;
+	exp_opts_copied_len = sizeof(ipv4_opts_copied);
 }
 
 ZTEST_SUITE(net_ipv4_fragment, NULL, test_setup, test_pre, NULL, NULL);

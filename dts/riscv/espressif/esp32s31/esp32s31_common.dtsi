@@ -89,6 +89,11 @@
 		status = "disabled";
 	};
 
+	ieee802154: ieee802154 {
+		compatible = "espressif,esp32-ieee802154";
+		status = "disabled";
+	};
+
 	ana_cmpr0: ana_cmpr0 {
 		compatible = "espressif,esp32-ana-cmpr";
 		unit = <0>;
@@ -156,6 +161,29 @@
 			dma-channels = <6>;
 			dma-buf-addr-alignment = <32>;
 			status = "disabled";
+		};
+
+		eth: eth@20350000 {
+			compatible = "espressif,esp32-eth", "snps,dwmac";
+			reg = <0x20350000 0x4000>;
+			interrupts = <SBD_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
+			interrupt-parent = <&intc>;
+			clocks = <&clock ESP32_EMAC_MODULE>,
+				 <&clock ESP32_EMAC_PTP_MODULE>;
+			clock-names = "mac", "ptp";
+			snps,perfect-filter-entries = <9>;
+			status = "disabled";
+
+			mdio: mdio {
+				compatible = "snps,dwmac-mdio";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			ptp_clock: ptp-clock {
+				compatible = "snps,dwmac-ptp-clock";
+			};
 		};
 
 		rmt: rmt@20355000 {
@@ -335,6 +363,7 @@
 		systimer0: systimer@20399000 {
 			compatible = "espressif,esp32-systimer";
 			reg = <0x20399000 DT_SIZE_K(4)>;
+			clock-frequency = <DT_FREQ_M(16)>;
 			interrupts = <SYSTIMER_TARGET0_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
 			interrupt-parent = <&intc>;
 			status = "okay";
@@ -511,10 +540,28 @@
 			status = "disabled";
 		};
 
+		touch: touch@20816000 {
+			compatible = "espressif,esp32-touch";
+			reg = <0x20816000 0x1000 0x20705000 0x1000>;
+			interrupts = <LP_TOUCH_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
+			interrupt-parent = <&intc>;
+			status = "disabled";
+		};
+
 		coretemp: coretemp@20818000 {
 			compatible = "espressif,esp32-temp";
 			reg = <0x20818000 0x4>;
 			friendly-name = "coretemp";
+			status = "disabled";
+		};
+
+		dac: dac@2081a000 {
+			compatible = "espressif,esp32-dac";
+			reg = <0x2081a000 0x400>;
+			interrupts = <LP_DAC_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
+			interrupt-parent = <&intc>;
+			clocks = <&clock ESP32_LP_DAC_MODULE>;
+			#io-channel-cells = <1>;
 			status = "disabled";
 		};
 

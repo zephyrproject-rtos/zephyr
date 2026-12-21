@@ -486,6 +486,8 @@ int eic_mchp_config_interrupt(struct eic_config_params *eic_pin_config)
 
 static int eic_mchp_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct eic_mchp_dev_cfg *eic_cfg = dev->config;
 	int ret_val;
 
@@ -528,6 +530,8 @@ static int eic_mchp_init(const struct device *dev)
 
 static void eic_mchp_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct eic_mchp_dev_cfg *eic_cfg = dev->config;
 	struct eic_mchp_dev_data *eic_data = dev->data;
 	uint16_t eic_int_flag = eic_cfg->regs->EIC_INTFLAG;

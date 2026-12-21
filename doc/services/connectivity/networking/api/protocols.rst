@@ -11,6 +11,7 @@ Protocols
    coap_client
    coap_server
    coap_oscore
+   eap_peer
    ftp_client
    http_client
    http_client_multiprotocol
@@ -21,6 +22,8 @@ Protocols
    mqtt_sn
    ocpp
    rtp
+   snmp
    stun
    tftp
+   turn
    latmon

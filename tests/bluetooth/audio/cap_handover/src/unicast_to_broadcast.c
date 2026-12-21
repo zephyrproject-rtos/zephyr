@@ -272,12 +272,16 @@ static void cap_handover_unicast_to_broadcast_test_suite_after(void *f)
 	if (mock_unicast_to_broadcast_complete_cb_fake.arg3_history[0] != NULL) {
 		struct bt_cap_broadcast_source *broadcast_source =
 			mock_unicast_to_broadcast_complete_cb_fake.arg3_history[0];
+		bool can_delete;
 
 		err = bt_cap_initiator_broadcast_audio_stop(broadcast_source);
-		zassert_true(err == 0 || err == -EALREADY || err == -EBADMSG,
-			     "Unexpected error: %d", err);
-		err = bt_cap_initiator_broadcast_audio_delete(broadcast_source);
-		zassert_true(err == 0, "Unexpected error: %d", err);
+		can_delete = err == 0 || err == -EALREADY || err == -EBADMSG;
+		zassert_true(can_delete, "Unexpected error: %d", err);
+
+		if (can_delete) {
+			err = bt_cap_initiator_broadcast_audio_delete(broadcast_source);
+			zassert_true(err == 0, "Unexpected error: %d", err);
+		}
 	}
 }
 

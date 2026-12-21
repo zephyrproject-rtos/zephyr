@@ -1273,7 +1273,7 @@ static DEVICE_API(led, grow_r502a_leds_api) = {
 #define GROW_R502A_INIT(index)									\
 	static struct grow_r502a_data grow_r502a_data_##index;					\
 												\
-	static struct grow_r502a_config grow_r502a_config_##index = {				\
+	static const struct grow_r502a_config grow_r502a_config_##index = {			\
 		.dev = DEVICE_DT_GET(DT_INST_BUS(index)),					\
 		.comm_addr = DT_INST_REG_ADDR(index),						\
 		IF_ENABLED(CONFIG_GROW_R502A_GPIO_POWER,					\

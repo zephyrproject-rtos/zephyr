@@ -138,7 +138,7 @@ static int flashdisk_init_runtime(struct flashdisk_data *ctx,
 		}
 
 		if (offset != ctx->offset + ctx->size) {
-			LOG_ERR("Last page crossess disk %s boundary",
+			LOG_ERR("Last page crosses disk %s boundary",
 				ctx->info.name);
 			return -EINVAL;
 		}

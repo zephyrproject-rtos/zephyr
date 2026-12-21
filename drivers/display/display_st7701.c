@@ -704,7 +704,7 @@ static int st7701_init(const struct device *dev)
 		.dsi_pixel_format = DT_INST_PROP(inst, pixel_format),                              \
 	};                                                                                         \
 	PM_DEVICE_DT_INST_DEFINE(inst, st7701_pm_action);                                          \
-	DEVICE_DT_INST_DEFINE(inst, &st7701_init, PM_DEVICE_DT_INST_GET(inst), &st7701_data_##inst,\
+	DEVICE_DT_INST_DEFINE(inst, st7701_init, PM_DEVICE_DT_INST_GET(inst), &st7701_data_##inst, \
 			      &st7701_config_##inst, POST_KERNEL,                                  \
 			      CONFIG_DISPLAY_INIT_PRIORITY, &st7701_api);
 

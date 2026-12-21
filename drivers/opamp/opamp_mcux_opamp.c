@@ -339,7 +339,7 @@ static int mcux_opamp_configure(const struct device *dev)
 	return 0;
 }
 
-int mcux_opamp_init(const struct device *dev)
+static int mcux_opamp_init(const struct device *dev)
 {
 	const struct mcux_opamp_config *config = dev->config;
 

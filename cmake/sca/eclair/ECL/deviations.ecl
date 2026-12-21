@@ -49,6 +49,13 @@ they are not instances of commented-out code."
 -config=MC3A2.R3.1,reports+={safe, "first_area(text(^.*https?://.*$))"}
 -doc_end
 
+-doc_begin="A '//' on a continuation line of a block comment annotates a usage
+example in the API documentation, typically with the value that an expression
+expands to. The comment is delimited by '/*' and '*/', so the sequence neither
+starts a comment nor hides code."
+-config=MC3A2.R3.1,reports+={safe, "first_area(^.*//.*$&&text(^\\s*\\*.*//.*$))"}
+-doc_end
+
 #
 # Series 4.
 #
@@ -84,7 +91,7 @@ a resource-operation sequence are therefore deliberate and safe."
 conform to the directive."
 -config=MC3A2.D4.10,reports+={safe, "first_area(text(^/\\* This file is intended to be included multiple times\\. \\*/$, begin-4))"}
 -config=MC3A2.D4.10,reports+={safe, "first_area(text(^/\\* Generated file, do not edit! \\*/$, begin-3))"}
--config=MC3A2.D4.10,reports+={safe, "all_area(all_loc(file(^zephyr/build/zephyr/include/generated/autoconf\\.h$)))"}
+-config=MC3A2.D4.10,reports+={safe, "all_area(all_loc(file(^(.*/)?zephyr/include/generated/zephyr/autoconf\\.h$)))"}
 -doc_end
 
 -doc_begin="Including multiple times a .c file is safe because every function or data item
@@ -131,6 +138,13 @@ in specifications, manuals, and algorithm descriptions."
 -doc_begin="Allow pointers of non-character type as long as the pointee is
 const-qualified."
 -config=MC3A2.R7.4,same_pointee=false
+-doc_end
+
+-doc_begin="Z_ARGIFY() gives a cbprintf() or log argument the type it has after the
+default conversions, so that a copy of it can be measured and stored in a package.
+A string literal passed as argument, the format string included, is only read
+through that copy."
+-config=MC3A2.R7.4,reports+={safe,"any_area(any_loc(any_exp(macro(name(Z_ARGIFY)))))"}
 -doc_end
 
 #
@@ -335,6 +349,15 @@ disapplying the rule does not lose coverage of the dangerous cases."
 -config=MC3A2.R12.1,reports+={disapplied,"any()"}
 -doc_end
 
+-doc_begin="The shift counts of the reciprocal macros in <zephyr/sys/div64.h> come
+from __builtin_clz() and __builtin_ctz(), whose result range the tool does not
+model. Z_DIV64_LOG2() counts the leading zeros of a 32-bit value that has bit 0
+set, so it is in 0..31. Z_DIV64_ZEROS() counts the trailing zeros of a value that
+has bit Z_DIV64_LOG2() set, so it is not above Z_DIV64_LOG2(), and
+Z_DIV64_SHIFT(), their difference, is in 0..31 as well."
+-config=MC3A2.R12.2,reports+={safe,"any_area(any_loc(any_exp(macro(name(Z_DIV64_LOG2||Z_DIV64_ZEROS||Z_DIV64_SHIFT)))))"}
+-doc_end
+
 #
 # Series 13
 #
@@ -375,6 +398,17 @@ activity."
 constant with assigned value 0 act as false and the other ones as true,
 therefore have the same behavior of a boolean"
 -config=MC3A2.R14.4,etypes+={deliberate, "stmt(child(cond,child(expr,ref(^<?domain>?::is_dying$))))","src_type(enum)"}
+-doc_end
+
+#
+# Series 15.
+#
+
+-doc_begin="Z_CBPRINTF_PACK_ARG2 terminates its if ... else if chains with an else
+clause that only holds a comment saying why no action is taken. A comment in a
+macro definition is not part of the expansion, so the clause is reported as
+having no effect at every use of the macro although it complies with the rule."
+-config=MC3A2.R15.7,reports+={safe, "any_area(^.*has no effect.*$&&any_loc(any_exp(macro(^Z_CBPRINTF_PACK_ARG2$))))"}
 -doc_end
 
 #
@@ -513,11 +547,27 @@ in assignments; (5) as initializers, possibly designated, in initializer lists;
 {safe, "context(skip(parent(__expr_non_syntactic_contexts), is(lower||upper)&&parent(node(case_stmt))))"}
 -doc_end
 
--doc_begin="Violations involving the __config_enabled macros cannot be fixed without
-breaking the macro's logic; furthermore, the macro is only ever used in the context
-of the IS_ENABLED or STATIC_IF/STATIC_IF_NOT macros, so it always receives a literal
-0 or 1 as input, posing no risk to safety."
--config=MC3A2.R20.7,reports+={safe, "any_area(any_loc(any_exp(macro(^___config_enabled$))))"}
+-doc_begin="Z_IS_ENABLED3 selects the literal 0 or 1 that IS_ENABLED() expands to.
+COND_CODE_1() and related macros paste that result to another token, so it cannot
+be enclosed in parentheses, and a single integer literal poses no operator
+precedence risk."
+-config=MC3A2.R20.7,macros+={safe, "^Z_IS_ENABLED3$"}
+-doc_end
+
+-doc_begin="The following macros implement conditional expansion and iteration in
+the preprocessor (COND_CODE_1(), FOR_EACH() and related). Their parameters are
+arbitrary token sequences, such as code fragments, declarations or the names of
+other macros, that are forwarded unchanged and are not necessarily expressions:
+enclosing them in parentheses would change or break the expansion."
+-config=MC3A2.R20.7,macros+={deliberate, "^(COND_CODE_[01]|Z_COND_CODE_[01]|__COND_CODE|__GET_ARG2_DEBRACKET)$"}
+-config=MC3A2.R20.7,macros+={deliberate, "^(Z_GET_ARG_[0-9]+|UTIL_CHECK_N|NUM_VA_ARGS_LESS_1_IMPL|Z_BYPASS)$"}
+-config=MC3A2.R20.7,macros+={deliberate, "^(Z_FOR_LOOP_[0-9]+|Z_FOR_EACH_ENGINE|Z_FOR_EACH_(IDX_|FIXED_ARG_)?EXEC|(Z_)?FOR_EACH_FIXED_ARG)$"}
+-doc_end
+
+-doc_begin="The fn argument of the devicetree FOREACH macros is the name of a
+function-like macro that is invoked for each node, property or instance.
+Enclosing it in parentheses would prevent its expansion."
+-config=MC3A2.R20.7,macros+={deliberate, "^DT_.*FOREACH.*$"}
 -doc_end
 
 -doc_begin="To avoid compromising readability, the macros alternative_(v)?call[0-9] are allowed

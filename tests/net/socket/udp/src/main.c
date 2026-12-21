@@ -3953,6 +3953,81 @@ ZTEST(net_socket_udp, test_v6_address_removal)
 			net_sprint_ipv6_addr(&my_addr1));
 }
 
+static void send_recv_peer_v6(int client_sock, const struct net_sockaddr_in6 *dst, int server_sock,
+			      struct net_sockaddr_in6 *peer)
+{
+	net_socklen_t addrlen = sizeof(*peer);
+	ssize_t ret;
+
+	ret = zsock_sendto(client_sock, TEST_STR_SMALL, strlen(TEST_STR_SMALL), 0,
+			   (const struct net_sockaddr *)dst, sizeof(*dst));
+	zassert_equal(ret, strlen(TEST_STR_SMALL), "sendto failed (%d)", errno);
+
+	k_msleep(100);
+
+	/* Poison the result, as stack garbage would be */
+	(void)memset(peer, 0xff, sizeof(*peer));
+	ret = zsock_recvfrom(server_sock, rx_buf, sizeof(rx_buf), ZSOCK_MSG_DONTWAIT,
+			     (struct net_sockaddr *)peer, &addrlen);
+	zassert_equal(ret, strlen(TEST_STR_SMALL), "recvfrom failed (%d)", errno);
+	zassert_equal(addrlen, sizeof(*peer), "unexpected addrlen");
+	zassert_equal(peer->sin6_family, NET_AF_INET6, "unexpected family");
+}
+
+ZTEST(net_socket_udp, test_v6_recvfrom_scope_id)
+{
+	const struct net_in6_addr ll_addr = {
+		{{0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x5c}}};
+	const int lo_index = net_if_get_by_iface(lo0);
+	struct net_sockaddr_in6 server_addr = {
+		.sin6_family = NET_AF_INET6,
+		.sin6_port = net_htons(SERVER_PORT),
+		.sin6_addr = NET_IN6ADDR_ANY_INIT,
+	};
+	struct net_sockaddr_in6 dst = server_addr;
+	struct net_sockaddr_in6 peer;
+	struct net_if_addr *ifaddr;
+	int client_sock;
+	int server_sock;
+	int ret;
+
+	ifaddr = net_if_ipv6_addr_add(lo0, &ll_addr, NET_ADDR_MANUAL, 0);
+	zassert_not_null(ifaddr, "Cannot add %s", net_sprint_ipv6_addr(&ll_addr));
+
+	server_sock = zsock_socket(NET_AF_INET6, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(server_sock >= 0, "socket open failed");
+	client_sock = zsock_socket(NET_AF_INET6, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(client_sock >= 0, "socket open failed");
+
+	ret = zsock_bind(server_sock, (struct net_sockaddr *)&server_addr, sizeof(server_addr));
+	zassert_equal(ret, 0, "bind failed (%d)", errno);
+
+	/* A link-local peer carries the receiving interface as its zone */
+	dst.sin6_addr = ll_addr;
+	dst.sin6_scope_id = (uint8_t)lo_index;
+	send_recv_peer_v6(client_sock, &dst, server_sock, &peer);
+	zassert_true(net_ipv6_addr_cmp(&peer.sin6_addr, &ll_addr), "unexpected peer %s",
+		     net_sprint_ipv6_addr(&peer.sin6_addr));
+	zassert_equal(peer.sin6_scope_id, lo_index,
+		      "link-local peer scope id %" PRIu8 ", expected %d", peer.sin6_scope_id,
+		      lo_index);
+
+	/* Any other peer has no zone */
+	dst.sin6_addr = (struct net_in6_addr)NET_IN6ADDR_LOOPBACK_INIT;
+	dst.sin6_scope_id = 0U;
+	send_recv_peer_v6(client_sock, &dst, server_sock, &peer);
+	zassert_true(net_ipv6_is_addr_loopback(&peer.sin6_addr), "unexpected peer %s",
+		     net_sprint_ipv6_addr(&peer.sin6_addr));
+	zassert_equal(peer.sin6_scope_id, 0U, "loopback peer scope id %" PRIu8 ", expected 0",
+		      peer.sin6_scope_id);
+
+	ret = zsock_close(client_sock);
+	zassert_equal(ret, 0, "close failed");
+	ret = zsock_close(server_sock);
+	zassert_equal(ret, 0, "close failed");
+	zassert_true(net_if_ipv6_addr_rm(lo0, &ll_addr), "Cannot remove address");
+}
+
 static void check_ipv6_address_preferences(struct net_if *iface,
 					   uint16_t preference,
 					   const struct net_in6_addr *addr,
@@ -5623,6 +5698,157 @@ static void *setup(void)
 	(void)sys_sem_init(&wait_data, 0, 1);
 
 	return NULL;
+}
+
+/* A datagram from a socket that is neither bound nor connected comes from an
+ * ephemeral port, and the reply to that port reaches the socket.
+ */
+static void check_sendmsg_unbound(int client_sock, int server_sock,
+				  struct net_sockaddr *server_addr,
+				  net_socklen_t server_addrlen)
+{
+	struct net_sockaddr_storage client_addr = { 0 };
+	net_socklen_t client_addrlen = sizeof(client_addr);
+	struct net_iovec io_vector = {
+		.iov_base = TEST_STR_SMALL,
+		.iov_len = STRLEN(TEST_STR_SMALL),
+	};
+	struct net_msghdr msg = {
+		.msg_name = server_addr,
+		.msg_namelen = server_addrlen,
+		.msg_iov = &io_vector,
+		.msg_iovlen = 1,
+	};
+	struct zsock_pollfd pfd = {
+		.events = ZSOCK_POLLIN,
+	};
+	char buf[10];
+	ssize_t len;
+	int rv;
+
+	rv = zsock_bind(server_sock, server_addr, server_addrlen);
+	zassert_ok(rv, "server bind failed (%d)", errno);
+
+	len = zsock_sendmsg(client_sock, &msg, 0);
+	zassert_equal(len, STRLEN(TEST_STR_SMALL), "sendmsg failed (%d)", errno);
+
+	pfd.fd = server_sock;
+	rv = zsock_poll(&pfd, 1, 1000);
+	zassert_equal(rv, 1, "The datagram was not received");
+
+	clear_buf(buf);
+	len = zsock_recvfrom(server_sock, buf, sizeof(buf), 0, net_sad(&client_addr),
+			     &client_addrlen);
+	zassert_equal(len, STRLEN(TEST_STR_SMALL), "Invalid recv len");
+	zassert_mem_equal(buf, BUF_AND_SIZE(TEST_STR_SMALL), "Wrong data");
+	zassert_not_equal(net_sin(net_sad(&client_addr))->sin_port, 0,
+			  "The datagram has no source port");
+
+	len = zsock_sendto(server_sock, TEST_STR_SMALL, STRLEN(TEST_STR_SMALL), 0,
+			   net_sad(&client_addr), client_addrlen);
+	zassert_equal(len, STRLEN(TEST_STR_SMALL), "Reply failed (%d)", errno);
+
+	pfd.fd = client_sock;
+	rv = zsock_poll(&pfd, 1, 1000);
+	zassert_equal(rv, 1, "The reply was not received");
+
+	clear_buf(buf);
+	len = zsock_recv(client_sock, buf, sizeof(buf), 0);
+	zassert_equal(len, STRLEN(TEST_STR_SMALL), "Invalid recv len");
+	zassert_mem_equal(buf, BUF_AND_SIZE(TEST_STR_SMALL), "Wrong data");
+
+	rv = zsock_close(client_sock);
+	zassert_ok(rv, "close failed");
+	rv = zsock_close(server_sock);
+	zassert_ok(rv, "close failed");
+}
+
+ZTEST_USER(net_socket_udp, test_v4_sendmsg_unbound)
+{
+	struct net_sockaddr_in client_addr;
+	struct net_sockaddr_in server_addr;
+	int client_sock;
+	int server_sock;
+
+	prepare_sock_udp_v4(MY_IPV4_ADDR, ANY_PORT, &client_sock, &client_addr);
+	prepare_sock_udp_v4(MY_IPV4_ADDR, SERVER_PORT, &server_sock, &server_addr);
+
+	check_sendmsg_unbound(client_sock, server_sock, (struct net_sockaddr *)&server_addr,
+			      sizeof(server_addr));
+}
+
+ZTEST_USER(net_socket_udp, test_v6_sendmsg_unbound)
+{
+	struct net_sockaddr_in6 client_addr;
+	struct net_sockaddr_in6 server_addr;
+	int client_sock;
+	int server_sock;
+
+	prepare_sock_udp_v6(MY_IPV6_ADDR, ANY_PORT, &client_sock, &client_addr);
+	prepare_sock_udp_v6(MY_IPV6_ADDR, SERVER_PORT, &server_sock, &server_addr);
+
+	check_sendmsg_unbound(client_sock, server_sock, (struct net_sockaddr *)&server_addr,
+			      sizeof(server_addr));
+}
+
+/* The same for a context that is used without a socket */
+static void check_context_sendto_unbound(int server_sock, const struct net_sockaddr *server_addr,
+					 net_socklen_t server_addrlen)
+{
+	struct net_sockaddr_storage client_addr = { 0 };
+	net_socklen_t client_addrlen = sizeof(client_addr);
+	struct zsock_pollfd pfd = {
+		.fd = server_sock,
+		.events = ZSOCK_POLLIN,
+	};
+	struct net_context *ctx;
+	char buf[10];
+	ssize_t len;
+	int rv;
+
+	rv = zsock_bind(server_sock, server_addr, server_addrlen);
+	zassert_ok(rv, "server bind failed (%d)", errno);
+
+	rv = net_context_get(server_addr->sa_family, NET_SOCK_DGRAM, NET_IPPROTO_UDP, &ctx);
+	zassert_ok(rv, "Cannot get a context (%d)", rv);
+
+	rv = net_context_sendto(ctx, TEST_STR_SMALL, STRLEN(TEST_STR_SMALL), server_addr,
+				server_addrlen, NULL, K_NO_WAIT, NULL);
+	zexpect_equal(rv, STRLEN(TEST_STR_SMALL), "sendto failed (%d)", rv);
+
+	rv = zsock_poll(&pfd, 1, 1000);
+	zassert_equal(rv, 1, "The datagram was not received");
+
+	len = zsock_recvfrom(server_sock, buf, sizeof(buf), 0, net_sad(&client_addr),
+			     &client_addrlen);
+	zexpect_equal(len, STRLEN(TEST_STR_SMALL), "Invalid recv len");
+	zexpect_not_equal(net_sin(net_sad(&client_addr))->sin_port, 0,
+			  "The datagram has no source port");
+
+	rv = net_context_put(ctx);
+	zexpect_ok(rv, "Cannot release the context (%d)", rv);
+	rv = zsock_close(server_sock);
+	zexpect_ok(rv, "close failed");
+}
+
+ZTEST(net_socket_udp, test_v4_context_sendto_unbound)
+{
+	struct net_sockaddr_in server_addr;
+	int server_sock;
+
+	prepare_sock_udp_v4(MY_IPV4_ADDR, SERVER_PORT, &server_sock, &server_addr);
+	check_context_sendto_unbound(server_sock, (struct net_sockaddr *)&server_addr,
+				     sizeof(server_addr));
+}
+
+ZTEST(net_socket_udp, test_v6_context_sendto_unbound)
+{
+	struct net_sockaddr_in6 server_addr;
+	int server_sock;
+
+	prepare_sock_udp_v6(MY_IPV6_ADDR, SERVER_PORT, &server_sock, &server_addr);
+	check_context_sendto_unbound(server_sock, (struct net_sockaddr *)&server_addr,
+				     sizeof(server_addr));
 }
 
 ZTEST_SUITE(net_socket_udp, NULL, setup, NULL, after, NULL);

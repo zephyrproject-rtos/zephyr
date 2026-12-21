@@ -52,9 +52,9 @@ add_executable(testbinary ${SOURCES})
 add_library(test_interface INTERFACE)
 target_link_libraries(testbinary PRIVATE test_interface)
 
-set(KOBJ_TYPES_H_TARGET kobj_types_h_target)
+find_package(Deprecated COMPONENTS target_vars)
 include(${ZEPHYR_BASE}/cmake/kobj.cmake)
-add_dependencies(test_interface ${KOBJ_TYPES_H_TARGET})
+add_dependencies(test_interface kobj_types_h_target)
 gen_kobject_list_headers(GEN_DIR_OUT_VAR KOBJ_GEN_DIR)
 
 # Generates empty header files to build

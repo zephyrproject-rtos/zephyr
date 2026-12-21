@@ -3,20 +3,49 @@
 
 config ZEPHYR_XENLIB_MODULE
 	bool
-
-config XENLIB
-	bool "xenlib library"
-	depends on ZEPHYR_XENLIB_MODULE
-	depends on XEN
 	help
-	  xenlib library
+	  Indicates that the xenlib module is available.
+	  Used as a dependency by Xen support (CONFIG_XEN).
 
-if XENLIB
+if XEN
 
 config XEN_STORE_COMMON
 	bool
 	help
 	  Common code for handling xenstore.
+
+config XEN_STORE_CLIENT
+	bool "XenStore client"
+	depends on !XEN_STORE_SRV
+	select XEN_STORE_COMMON
+	select XEN_EVENTS
+	help
+	  Enable the XenStore client used by guest domains to access the
+	  XenStore service through the shared Xen ring.
+
+if XEN_STORE_CLIENT
+
+config XEN_STORE_CLIENT_WORKQ_PRIORITY
+	int "XenStore client response thread priority"
+	default 0
+	help
+	  Thread priority for processing XenStore responses.
+
+config XEN_STORE_CLIENT_WORKQ_STACK_SIZE
+	int "XenStore client response thread stack size"
+	default 32768
+	help
+	  Stack size for the XenStore response thread.
+
+config XEN_STORE_CLIENT_MAX_OUTSTANDING_REQUESTS
+	int "Maximum number of outstanding XenStore requests"
+	default 64
+	range 1 1024
+	help
+	  Maximum combined number of requests waiting for a response and
+	  timed-out request identifiers waiting for a late response.
+
+endif # XEN_STORE_CLIENT
 
 config XEN_STORE_SRV
 	bool "XenStore server"
@@ -49,6 +78,7 @@ config PARTIAL_DEVICE_TREE_SIZE
 
 config XEN_DOMAIN_MANAGEMENT
 	bool "Xen Domain Management"
+	select CACHE_MANAGEMENT if DCACHE
 	help
 	  Enable domain management library. This library allows you
 	  to create, destroy and manage xen domains.
@@ -157,4 +187,4 @@ config XEN_DOM0LESS_BOOT
 
 	  This is EXPERIMENTAL and depends on work in Xen mainline.
 
-endif # XENLIB
+endif # XEN

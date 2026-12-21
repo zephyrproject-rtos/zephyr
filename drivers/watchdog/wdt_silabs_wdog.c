@@ -298,7 +298,7 @@ static DEVICE_API(wdt, wdt_silabs_driver_api) = {
 	};                                                                                         \
 	static struct wdt_silabs_data wdt_silabs_data_##index;                                     \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(index, &wdt_silabs_init, NULL, &wdt_silabs_data_##index,             \
+	DEVICE_DT_INST_DEFINE(index, wdt_silabs_init, NULL, &wdt_silabs_data_##index,              \
 			      &wdt_silabs_config_##index, POST_KERNEL,                             \
 			      CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &wdt_silabs_driver_api);
 

@@ -15,6 +15,8 @@
 #include <zephyr/irq.h>
 LOG_MODULE_REGISTER(nxp_gau_dac);
 
+#define NXP_GAU_DAC_RESOLUTION 10U
+
 struct nxp_gau_dac_config {
 	DAC_Type *base;
 	dac_conversion_rate_t conversion_rate : 2;
@@ -40,7 +42,7 @@ static int nxp_gau_dac_channel_setup(const struct device *dev,
 	dac_channel_config_t dac_channel_config = {0};
 	bool use_internal = true;
 
-	if (channel_cfg->resolution != 10) {
+	if (channel_cfg->resolution != NXP_GAU_DAC_RESOLUTION) {
 		LOG_ERR("DAC only support 10 bit resolution");
 		return -EINVAL;
 	}
@@ -73,6 +75,11 @@ static int nxp_gau_dac_write_value(const struct device *dev,
 				uint8_t channel, uint32_t value)
 {
 	const struct nxp_gau_dac_config *config = dev->config;
+
+	if (value >= BIT(NXP_GAU_DAC_RESOLUTION)) {
+		LOG_ERR("DAC value %u out of range", value);
+		return -EINVAL;
+	}
 
 	DAC_SetChannelData(config->base,
 			(uint32_t)convert_channel_id(channel),

@@ -30,6 +30,12 @@ if(CONFIG_BT_CONN)
   )
 endif()
 
+if(CONFIG_BT_CTLR_LE_ENC)
+  zephyr_library_sources(
+    "lll/lll_ccm.c"
+  )
+endif()
+
 if(CONFIG_BT_PERIPHERAL)
   zephyr_library_sources(
     "lll/lll_peripheral.c"

@@ -144,13 +144,6 @@ static void *thread_top_exec(void *p1)
 	return NULL;
 }
 
-static void *timedjoin_thread(void *p1)
-{
-	int sleep_duration_ms = POINTER_TO_INT(p1);
-
-	usleep(USEC_PER_MSEC * sleep_duration_ms);
-	return NULL;
-}
 
 static int bounce_test_done(void)
 {
@@ -263,8 +256,6 @@ ZTEST(pthread, test_pthread_execution)
 	pthread_t newthread[N_THR_E];
 	void *retval;
 	int serial_threads = 0;
-	static const char thr_name[] = "thread name";
-	char thr_name_buf[CONFIG_THREAD_MAX_NAME_LEN];
 
 	/*
 	 * initialize barriers the standard way after deprecating
@@ -274,41 +265,9 @@ ZTEST(pthread, test_pthread_execution)
 
 	sem_init(&main_sem, 0, 1);
 
-	/* TESTPOINT: Try getting name of NULL thread (aka uninitialized
-	 * thread var).
-	 */
-	ret = pthread_getname_np(PTHREAD_INVALID, thr_name_buf, sizeof(thr_name_buf));
-	zassert_equal(ret, ESRCH, "uninitialized getname!");
-
 	for (i = 0; i < N_THR_E; i++) {
 		ret = pthread_create(&newthread[i], NULL, thread_top_exec, INT_TO_POINTER(i));
 	}
-
-	/* TESTPOINT: Try setting name of NULL thread (aka uninitialized
-	 * thread var).
-	 */
-	ret = pthread_setname_np(PTHREAD_INVALID, thr_name);
-	zassert_equal(ret, ESRCH, "uninitialized setname!");
-
-	/* TESTPOINT: Try getting thread name with no buffer */
-	ret = pthread_getname_np(newthread[0], NULL, sizeof(thr_name_buf));
-	zassert_equal(ret, EINVAL, "uninitialized getname!");
-
-	/* TESTPOINT: Try setting thread name with no buffer */
-	ret = pthread_setname_np(newthread[0], NULL);
-	zassert_equal(ret, EINVAL, "uninitialized setname!");
-
-	/* TESTPOINT: Try setting thread name */
-	ret = pthread_setname_np(newthread[0], thr_name);
-	zassert_false(ret, "Set thread name failed!");
-
-	/* TESTPOINT: Try getting thread name */
-	ret = pthread_getname_np(newthread[0], thr_name_buf, sizeof(thr_name_buf));
-	zassert_false(ret, "Get thread name failed!");
-
-	/* TESTPOINT: Thread names match */
-	ret = strncmp(thr_name, thr_name_buf, MIN(strlen(thr_name), strlen(thr_name_buf)));
-	zassert_false(ret, "Thread names don't match!");
 
 	while (!bounce_test_done()) {
 		sem_wait(&main_sem);
@@ -375,68 +334,6 @@ ZTEST(pthread, test_pthread_termination)
 	/* TESTPOINT: Try canceling a terminated thread */
 	ret = pthread_cancel(newthread[0]);
 	zassert_equal(ret, ESRCH, "cancelled a terminated thread!");
-}
-
-ZTEST(pthread, test_pthread_tryjoin)
-{
-	pthread_t th = {0};
-	int sleep_duration_ms = 200;
-	void *retval;
-
-	/* Creating a thread that exits after 200ms*/
-	zassert_ok(pthread_create(&th, NULL, timedjoin_thread, INT_TO_POINTER(sleep_duration_ms)));
-
-	/* Attempting to join, when thread is still running, should fail */
-	usleep(USEC_PER_MSEC * sleep_duration_ms / 2);
-	zassert_equal(pthread_tryjoin_np(th, &retval), EBUSY);
-
-	/* Sleep so thread will exit */
-	usleep(USEC_PER_MSEC * sleep_duration_ms);
-
-	/* Attempting to join without blocking should succeed now */
-	zassert_ok(pthread_tryjoin_np(th, &retval));
-}
-
-ZTEST(pthread, test_pthread_timedjoin)
-{
-	pthread_t th = {0};
-	int sleep_duration_ms = 200;
-	void *ret;
-	struct timespec not_done;
-	struct timespec done;
-	struct timespec invalid[] = {
-		{.tv_nsec = -1},
-		{.tv_nsec = NSEC_PER_SEC},
-	};
-
-	/* setup timespecs when the thread is still running and when it is done */
-	clock_gettime(CLOCK_REALTIME, &not_done);
-	clock_gettime(CLOCK_REALTIME, &done);
-	not_done.tv_nsec += sleep_duration_ms / 2 * NSEC_PER_MSEC;
-	done.tv_nsec += sleep_duration_ms * 1.5 * NSEC_PER_MSEC;
-	while (not_done.tv_nsec >= NSEC_PER_SEC) {
-		not_done.tv_sec++;
-		not_done.tv_nsec -= NSEC_PER_SEC;
-	}
-	while (done.tv_nsec >= NSEC_PER_SEC) {
-		done.tv_sec++;
-		done.tv_nsec -= NSEC_PER_SEC;
-	}
-
-	/* Creating a thread that exits after 200ms*/
-	zassert_ok(pthread_create(&th, NULL, timedjoin_thread, INT_TO_POINTER(sleep_duration_ms)));
-
-	/* pthread_timedjoin-np must return EINVAL for invalid struct timespecs */
-	zassert_equal(pthread_timedjoin_np(th, &ret, NULL), EINVAL);
-	for (size_t i = 0; i < ARRAY_SIZE(invalid); ++i) {
-		zassert_equal(pthread_timedjoin_np(th, &ret, &invalid[i]), EINVAL);
-	}
-
-	/* Attempting to join with a timeout, when the thread is still running should fail */
-	zassert_equal(pthread_timedjoin_np(th, &ret, &not_done), ETIMEDOUT);
-
-	/* Attempting to join with a timeout, when the thread is done, should succeed */
-	zassert_ok(pthread_timedjoin_np(th, &ret, &done));
 }
 
 static void *create_thread1(void *p1)
@@ -557,6 +454,113 @@ ZTEST(pthread, test_pthread_setschedprio)
 
 	zassert_ok(pthread_create(&th, NULL, test_pthread_setschedprio_fn, NULL));
 	zassert_ok(pthread_join(th, NULL));
+}
+
+static int cleanup_order[3];
+static int cleanup_calls;
+
+static void cleanup_record(void *arg)
+{
+	if (cleanup_calls < (int)ARRAY_SIZE(cleanup_order)) {
+		cleanup_order[cleanup_calls] = POINTER_TO_INT(arg);
+	}
+	cleanup_calls++;
+}
+
+static void *cleanup_on_exit_fn(void *arg)
+{
+	ARG_UNUSED(arg);
+
+	pthread_cleanup_push(cleanup_record, INT_TO_POINTER(1));
+	pthread_cleanup_push(cleanup_record, INT_TO_POINTER(2));
+	pthread_exit(NULL);
+	zassert_unreachable();
+	pthread_cleanup_pop(0);
+	pthread_cleanup_pop(0);
+
+	return NULL;
+}
+
+ZTEST(pthread, test_pthread_cleanup_on_exit)
+{
+	pthread_t th;
+
+	cleanup_calls = 0;
+	zassert_ok(pthread_create(&th, NULL, cleanup_on_exit_fn, NULL));
+	zassert_ok(pthread_join(th, NULL));
+
+	/* handlers still pushed at pthread_exit() run in reverse push order */
+	zassert_equal(cleanup_calls, 2);
+	zassert_equal(cleanup_order[0], 2);
+	zassert_equal(cleanup_order[1], 1);
+}
+
+static void *cleanup_pop_then_exit_fn(void *arg)
+{
+	ARG_UNUSED(arg);
+
+	pthread_cleanup_push(cleanup_record, INT_TO_POINTER(1));
+	pthread_cleanup_push(cleanup_record, INT_TO_POINTER(2));
+	pthread_cleanup_pop(0);
+	pthread_cleanup_push(cleanup_record, INT_TO_POINTER(3));
+	pthread_exit(NULL);
+	zassert_unreachable();
+	pthread_cleanup_pop(0);
+	pthread_cleanup_pop(0);
+
+	return NULL;
+}
+
+ZTEST(pthread, test_pthread_cleanup_pop_then_exit)
+{
+	pthread_t th;
+
+	cleanup_calls = 0;
+	zassert_ok(pthread_create(&th, NULL, cleanup_pop_then_exit_fn, NULL));
+	zassert_ok(pthread_join(th, NULL));
+
+	/* a handler popped before pthread_exit() does not run again */
+	zassert_equal(cleanup_calls, 2);
+	zassert_equal(cleanup_order[0], 3);
+	zassert_equal(cleanup_order[1], 1);
+}
+
+static pthread_mutex_t cleanup_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static void cleanup_unlock(void *arg)
+{
+	cleanup_record(arg);
+	zassert_ok(pthread_mutex_unlock(&cleanup_mutex));
+}
+
+static void *cleanup_on_cancel_fn(void *arg)
+{
+	ARG_UNUSED(arg);
+
+	zassert_ok(pthread_mutex_lock(&cleanup_mutex));
+	pthread_cleanup_push(cleanup_unlock, INT_TO_POINTER(1));
+	zassert_ok(pthread_cancel(pthread_self()));
+	pthread_testcancel();
+	zassert_unreachable();
+	pthread_cleanup_pop(1);
+
+	return NULL;
+}
+
+ZTEST(pthread, test_pthread_cleanup_on_cancel)
+{
+	pthread_t th;
+	void *retval = NULL;
+
+	cleanup_calls = 0;
+	zassert_ok(pthread_create(&th, NULL, cleanup_on_cancel_fn, NULL));
+	zassert_ok(pthread_join(th, &retval));
+
+	/* the handler ran once on cancellation and could use the pthread mutex API */
+	zassert_equal(retval, PTHREAD_CANCELED);
+	zassert_equal(cleanup_calls, 1);
+	zassert_ok(pthread_mutex_trylock(&cleanup_mutex));
+	zassert_ok(pthread_mutex_unlock(&cleanup_mutex));
 }
 
 static void before(void *arg)

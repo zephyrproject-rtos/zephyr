@@ -1048,7 +1048,7 @@ static int rm68200_init(const struct device *dev)
 		.channel = DT_INST_REG_ADDR(id),				\
 	};									\
 	DEVICE_DT_INST_DEFINE(id,						\
-			    &rm68200_init,					\
+			    rm68200_init,					\
 			    NULL,						\
 			    NULL,						\
 			    &rm68200_config_##id,				\

@@ -43,6 +43,7 @@ import xml.etree.ElementTree as ET
 from collections import defaultdict
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from urllib.parse import urlparse
 
 HERE = Path(__file__).parent.resolve()
 ZEPHYR_BASE = Path(os.environ.get("ZEPHYR_BASE", HERE.parent.parent)).resolve()
@@ -640,14 +641,25 @@ def git(*args, cwd=ZEPHYR_BASE) -> str:
     ).stdout.strip()
 
 
+def resolve_commit(rev: str) -> str:
+    """Resolve a git revision to a validated 40-character commit SHA."""
+    if not re.fullmatch(r"[\w@][\w./^~@{}-]*", rev, re.ASCII):
+        raise ValueError(f"invalid git revision: {rev!r}")
+    sha = git("rev-parse", "--verify", "--end-of-options", f"{rev}^{{commit}}")
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise ValueError(f"unexpected commit SHA for {rev!r}: {sha!r}")
+    return sha
+
+
 @contextlib.contextmanager
 def checkout(rev: str) -> Iterator[Path]:
     if rev == ".":
         yield ZEPHYR_BASE
         return
+    sha = resolve_commit(rev)
     with tempfile.TemporaryDirectory(prefix="inventory_worktree_") as td:
         log(f"checking out {rev} in {td}")
-        git("worktree", "add", "--detach", "--quiet", td, rev)
+        git("worktree", "add", "--detach", "--quiet", td, sha)
         try:
             yield Path(td)
         finally:
@@ -680,7 +692,7 @@ def cache_file(cache_dir: Path, sha: str, name: str) -> Path:
 
 
 def snapshot(rev: str, names: list[str], cache_dir: Path | None) -> dict[str, dict]:
-    sha = None if rev == "." else git("rev-parse", f"{rev}^{{commit}}")
+    sha = None if rev == "." else resolve_commit(rev)
     out: dict[str, dict] = {}
     missing = []
     for name in names:
@@ -823,11 +835,16 @@ def detect_renames(
             if token:
                 index[token[0]].append((key, token[1]))
 
+    start_sha = resolve_commit("HEAD" if start == "." else start)
+    start_ref = "." if start == "." else start_sha
+    end_sha = resolve_commit("HEAD" if end == "." else end)
+    end_ref = "." if end == "." else end_sha
+
     def same_definition(old_key: str, new_key: str) -> bool:
         old_loc, new_loc = old[old_key][field], new[new_key][field]
         if old_loc == new_loc:
             return True
-        return not exists_at(end, old_loc) and not exists_at(start, new_loc)
+        return not exists_at(end_ref, old_loc) and not exists_at(start_ref, new_loc)
 
     renames: list[tuple[str, str]] = []
     paired_old: set[str] = set()
@@ -866,9 +883,9 @@ def detect_renames(
                 yield re.sub(pattern, "\0", line[1:]).strip(), token
 
     log(f"looking for renamed {category} in {start}..{end}")
-    revisions = f"{start}..{'HEAD' if end == '.' else end}"
+    revisions = f"{start_sha}..{end_sha}"
     proc = subprocess.Popen(
-        ["git", "log", "-p", "--format=commit %H", revisions, "--", *paths],
+        ["git", "log", "-p", "--format=commit %H", "--end-of-options", revisions, "--", *paths],
         cwd=ZEPHYR_BASE,
         stdout=subprocess.PIPE,
         text=True,
@@ -1221,7 +1238,12 @@ def render_modules(old, new, vendors, rst: Rst, d: Diff) -> dict:
         if o == n:
             continue
         item = f"{module_link(new[k], k)}: ``{o[:12]}`` -> ``{n[:12]}``"
-        if "github.com/" in new[k]["url"] and all(re.fullmatch(r"[0-9a-f]{40}", r) for r in (o, n)):
+        parsed_url = urlparse(new[k]["url"])
+        if (
+            parsed_url.scheme in ("http", "https")
+            and parsed_url.hostname == "github.com"
+            and all(re.fullmatch(r"[0-9a-f]{40}", rev) for rev in (o, n))
+        ):
             item += f" (`diff <{new[k]['url']}/compare/{o}...{n}>`__)"
         items.append(item)
     rst.bullets(items)
@@ -1244,7 +1266,7 @@ CATEGORIES = {
 def describe(rev: str) -> str:
     if rev == ".":
         return "working tree"
-    return git("rev-parse", "--short=12", f"{rev}^{{commit}}")
+    return resolve_commit(rev)[:12]
 
 
 def render(start: str, end: str, old: dict, new: dict, names: list[str], outdir: Path, title: str):

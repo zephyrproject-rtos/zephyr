@@ -1,0 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* RT118E has the same devicetree-visible peripheral instances as RT1184. */
+#include <nxp/imxrt/imxrt118x/nxp_rt1184_cm33_ns.dtsi>

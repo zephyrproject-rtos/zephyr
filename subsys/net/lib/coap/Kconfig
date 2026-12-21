@@ -164,6 +164,7 @@ config COAP_CLIENT_MAX_PATH_LENGTH
 config COAP_CLIENT_MAX_EXTRA_OPTIONS
 	int "Maximum number of application-provided extra CoAP options"
 	default 2
+	range 2 16 if COAP_CLIENT_TCP
 	range 1 16
 
 config COAP_CLIENT_STACK_SIZE

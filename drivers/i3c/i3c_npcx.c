@@ -3218,8 +3218,8 @@ static DEVICE_API(i3c, npcx_i3c_driver_api) = {
 		.config_target.supported_hdr = false,                                              \
 		.target_config = NULL,                                                             \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(id, npcx_i3c_init, NULL, &npcx_i3c_data_##id, &npcx_i3c_config_##id, \
-			      POST_KERNEL, CONFIG_I3C_CONTROLLER_INIT_PRIORITY,                    \
-			      &npcx_i3c_driver_api);
+	I3C_CONTROLLER_DT_INST_DEFINE(id, npcx_i3c_init, NULL, &npcx_i3c_data_##id,                \
+				      &npcx_i3c_config_##id, POST_KERNEL,                          \
+				      CONFIG_I3C_CONTROLLER_INIT_PRIORITY, &npcx_i3c_driver_api);
 
 DT_INST_FOREACH_STATUS_OKAY(I3C_NPCX_DEVICE)

@@ -13,6 +13,7 @@ zephyr_linker_section(NAME  .stab.index ADDRESS 0)
 zephyr_linker_section(NAME  .stab.indexstr ADDRESS 0)
 zephyr_linker_section(NAME  .gnu.build.attributes ADDRESS 0)
 zephyr_linker_section(NAME  .comment ADDRESS 0)
+zephyr_linker_section(NAME  .stack_sizes ADDRESS 0)
 
 # DWARF debug sections.
 # Symbols in the DWARF debugging sections are relative to the beginning

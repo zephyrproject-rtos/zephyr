@@ -12,7 +12,50 @@
 
 #include <alif/ensemble/common/ensemble_common.dtsi>
 
+/ {
+	chosen {
+		alif,secure-cpu-mhu = &secpu_mhu0;
+	};
+};
+
 &soc {
+	apss_mhu0: mhu@40000000 {
+		compatible = "arm,mhuv2";
+		reg = <0x40000000 0x1000>, <0x40010000 0x1000>;
+		reg-names = "recv", "send";
+		#mbox-cells = <1>;
+		status = "disabled";
+	};
+
+	apss_mhu1: mhu@40020000 {
+		compatible = "arm,mhuv2";
+		reg = <0x40020000 0x1000>, <0x40030000 0x1000>;
+		reg-names = "recv", "send";
+		#mbox-cells = <1>;
+		status = "disabled";
+	};
+
+	/*
+	 * These MHU instances route from the RTSS-HP to RTSS-HE on
+	 * the RTSS-HP, and from the RTSS-HE to RTSS-HP on the
+	 * RTSS-HE.
+	 */
+	rtssx_mhu0: mhu@40080000 {
+		compatible = "arm,mhuv2";
+		reg = <0x40080000 0x1000>, <0x40090000 0x1000>;
+		reg-names = "recv", "send";
+		#mbox-cells = <1>;
+		status = "disabled";
+	};
+
+	rtssx_mhu1: mhu@400a0000 {
+		compatible = "arm,mhuv2";
+		reg = <0x400a0000 0x1000>, <0x400b0000 0x1000>;
+		reg-names = "recv", "send";
+		#mbox-cells = <1>;
+		status = "disabled";
+	};
+
 	lptimer2: timer@42001028 {
 		compatible = "snps,dw-timers";
 		reg = <0x42001028 0x14>;
@@ -72,6 +115,13 @@
 		max-xfer-size = <32>;
 		#address-cells = <1>;
 		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	crc1: crc@48108000 {
+		compatible = "alif,crc";
+		reg = <0x48108000 0x1000>;
+		clocks = <&clockctrl ALIF_CRC_SYST_HCLK>;
 		status = "disabled";
 	};
 
@@ -197,6 +247,34 @@
 			erase-block-size = <4096>;
 			write-block-size = <16>;
 		};
+	};
+
+	ospi0: mspi@83001000 {
+		compatible = "alif,ensemble-ospi", "snps,designware-ssi";
+		reg = <0x83001000 0x1000>, <0x83000000 0x1000>;
+		reg-names = "wrapper", "core";
+		clocks = <&clockctrl ALIF_OSPI0_SYST_ACLK>;
+		clock-frequency = <DT_FREQ_M(400)>;
+		fifo-depth = <256>;
+		packet-data-limit = <65536>;
+		no-clock-stretching;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	ospi1: mspi@83003000 {
+		compatible = "alif,ensemble-ospi", "snps,designware-ssi";
+		reg = <0x83003000 0x1000>, <0x83002000 0x1000>;
+		reg-names = "wrapper", "core";
+		clocks = <&clockctrl ALIF_OSPI1_SYST_ACLK>;
+		clock-frequency = <DT_FREQ_M(400)>;
+		fifo-depth = <256>;
+		packet-data-limit = <65536>;
+		no-clock-stretching;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
 	};
 };
 

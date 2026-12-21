@@ -782,7 +782,7 @@ static DEVICE_API(ethphy, mc_ksz8081_phy_api) = {
 										\
 	static struct mc_ksz8081_data mc_ksz8081_##n##_data;			\
 										\
-	DEVICE_DT_INST_DEFINE(n, &phy_mc_ksz8081_init, NULL,			\
+	DEVICE_DT_INST_DEFINE(n, phy_mc_ksz8081_init, NULL,			\
 			&mc_ksz8081_##n##_data, &mc_ksz8081_##n##_config,	\
 			POST_KERNEL, CONFIG_PHY_INIT_PRIORITY,			\
 			&mc_ksz8081_phy_api);

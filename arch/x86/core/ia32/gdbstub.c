@@ -13,6 +13,37 @@
 
 static struct gdb_ctx debug_ctx;
 
+#define GDB_NUM_SW_BREAKPOINTS 16
+#define X86_INT3               0xccU
+
+/* Z and z packet type of a software breakpoint */
+#define GDB_SW_BREAKPOINT      0U
+
+/* int3 is in memory only while the target runs */
+static struct {
+	uintptr_t addr;
+	uint8_t insn;
+} sw_breakpoints[GDB_NUM_SW_BREAKPOINTS];
+
+static void sw_breakpoints_insert(void)
+{
+	ARRAY_FOR_EACH_PTR(sw_breakpoints, bp) {
+		if (bp->addr != 0U) {
+			bp->insn = *(uint8_t *)bp->addr;
+			*(uint8_t *)bp->addr = X86_INT3;
+		}
+	}
+}
+
+static void sw_breakpoints_remove(void)
+{
+	ARRAY_FOR_EACH_PTR(sw_breakpoints, bp) {
+		if (bp->addr != 0U) {
+			*(uint8_t *)bp->addr = bp->insn;
+		}
+	}
+}
+
 /**
  * Currently we just handle vectors 1 and 3 but lets keep it generic
  * to be able to notify other exceptions in the future
@@ -99,7 +130,19 @@ static void z_gdb_interrupt(unsigned int vector, struct arch_esf *esf)
 	debug_ctx.registers[GDB_FS] = esf->fs;
 	debug_ctx.registers[GDB_GS] = esf->gs;
 
+	/* Report a hit at the breakpoint address, not after the int3 */
+	if (vector == IV_BREAKPOINT) {
+		ARRAY_FOR_EACH_PTR(sw_breakpoints, bp) {
+			if (bp->addr == (esf->eip - sizeof(bp->insn))) {
+				debug_ctx.registers[GDB_PC] = bp->addr;
+				break;
+			}
+		}
+	}
+
+	sw_breakpoints_remove();
 	z_gdb_main_loop(&debug_ctx);
+	sw_breakpoints_insert();
 
 	esf->eax = debug_ctx.registers[GDB_EAX];
 	esf->ecx = debug_ctx.registers[GDB_ECX];
@@ -210,6 +253,147 @@ size_t arch_gdb_reg_writeone(struct gdb_ctx *ctx, uint8_t *hex, size_t hexlen,
 	}
 
 	return ret;
+}
+
+/* i386 System V psABI DWARF register numbers */
+enum x86_dwarf_reg {
+	X86_DWARF_EAX = 0,
+	X86_DWARF_ECX,
+	X86_DWARF_EDX,
+	X86_DWARF_EBX,
+	X86_DWARF_ESP,
+	X86_DWARF_EBP,
+	X86_DWARF_ESI,
+	X86_DWARF_EDI,
+	X86_DWARF_EIP,
+	X86_DWARF_EFLAGS,
+	X86_DWARF_ES = 40,
+	X86_DWARF_CS,
+	X86_DWARF_SS,
+	X86_DWARF_DS,
+	X86_DWARF_FS,
+	X86_DWARF_GS,
+};
+
+size_t arch_gdb_reg_info(uint32_t regno, char *buf, size_t buflen)
+{
+	static const struct {
+		const char *name;
+		const char *generic;
+		enum x86_dwarf_reg dwarf;
+	} regs[GDB_STUB_NUM_REGISTERS] = {
+		[GDB_EAX] = {"eax", NULL, X86_DWARF_EAX},
+		[GDB_ECX] = {"ecx", NULL, X86_DWARF_ECX},
+		[GDB_EDX] = {"edx", NULL, X86_DWARF_EDX},
+		[GDB_EBX] = {"ebx", NULL, X86_DWARF_EBX},
+		[GDB_ESP] = {"esp", "sp", X86_DWARF_ESP},
+		[GDB_EBP] = {"ebp", "fp", X86_DWARF_EBP},
+		[GDB_ESI] = {"esi", NULL, X86_DWARF_ESI},
+		[GDB_EDI] = {"edi", NULL, X86_DWARF_EDI},
+		[GDB_PC] = {"eip", "pc", X86_DWARF_EIP},
+		[GDB_EFLAGS] = {"eflags", "flags", X86_DWARF_EFLAGS},
+		[GDB_CS] = {"cs", NULL, X86_DWARF_CS},
+		[GDB_SS] = {"ss", NULL, X86_DWARF_SS},
+		[GDB_DS] = {"ds", NULL, X86_DWARF_DS},
+		[GDB_ES] = {"es", NULL, X86_DWARF_ES},
+		[GDB_FS] = {"fs", NULL, X86_DWARF_FS},
+		[GDB_GS] = {"gs", NULL, X86_DWARF_GS},
+	};
+	const size_t size = sizeof(debug_ctx.registers[0]);
+	int len;
+
+	if (regno >= GDB_STUB_NUM_REGISTERS) {
+		return 0;
+	}
+
+	len = snprintf(buf, buflen,
+		       "name:%s;bitsize:%zu;offset:%zu;encoding:uint;format:hex;"
+		       "set:General Purpose Registers;dwarf:%d;ehframe:%d;%s%s%s",
+		       regs[regno].name, size * BITS_PER_BYTE, regno * size, regs[regno].dwarf,
+		       regs[regno].dwarf, (regs[regno].generic != NULL) ? "generic:" : "",
+		       (regs[regno].generic != NULL) ? regs[regno].generic : "",
+		       (regs[regno].generic != NULL) ? ";" : "");
+
+	return ((len < 0) || ((size_t)len >= buflen)) ? 0 : (size_t)len;
+}
+
+size_t arch_gdb_host_info(char *buf, size_t buflen)
+{
+	static const char triple[] = "i386-unknown-unknown-elf";
+	static const char key[] = "triple:";
+	size_t n = sizeof(key) - 1;
+	size_t hex;
+	int len;
+
+	if (buflen <= n) {
+		return 0;
+	}
+
+	memcpy(buf, key, n);
+	hex = bin2hex((const uint8_t *)triple, sizeof(triple) - 1, buf + n, buflen - n);
+	if (hex == 0) {
+		return 0;
+	}
+
+	n += hex;
+	len = snprintf(buf + n, buflen - n, ";ptrsize:%zu;endian:little;", sizeof(void *));
+
+	return ((len < 0) || ((size_t)len >= (buflen - n))) ? 0 : (n + (size_t)len);
+}
+
+int arch_gdb_add_breakpoint(struct gdb_ctx *ctx, uint8_t type,
+			    uintptr_t addr, uint32_t kind)
+{
+	uintptr_t *slot = NULL;
+
+	ARG_UNUSED(ctx);
+	ARG_UNUSED(kind);
+
+	if ((type != GDB_SW_BREAKPOINT) || (addr == 0U)) {
+		return -2;
+	}
+
+	ARRAY_FOR_EACH_PTR(sw_breakpoints, bp) {
+		if (bp->addr == addr) {
+			return 0;
+		}
+
+		if ((slot == NULL) && (bp->addr == 0U)) {
+			slot = &bp->addr;
+		}
+	}
+
+	if (slot == NULL) {
+		return -1;
+	}
+
+	*slot = addr;
+	return 0;
+}
+
+int arch_gdb_remove_breakpoint(struct gdb_ctx *ctx, uint8_t type,
+			       uintptr_t addr, uint32_t kind)
+{
+	ARG_UNUSED(ctx);
+	ARG_UNUSED(kind);
+
+	if (type != GDB_SW_BREAKPOINT) {
+		return -2;
+	}
+
+	ARRAY_FOR_EACH_PTR(sw_breakpoints, bp) {
+		if (bp->addr == addr) {
+			bp->addr = 0U;
+			return 0;
+		}
+	}
+
+	return -1;
+}
+
+void arch_gdb_detach(void)
+{
+	(void)memset(sw_breakpoints, 0, sizeof(sw_breakpoints));
 }
 
 static __used void z_gdb_debug_isr(struct arch_esf *esf)

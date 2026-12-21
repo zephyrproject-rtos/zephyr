@@ -1566,10 +1566,15 @@ void ull_lp_past_offset_calc_reply(struct ll_conn *conn, uint32_t offset_us,
 		ctx->data.periodic_sync.offset_us = offset_us;
 #endif /* CONFIG_BT_PERIPHERAL */
 
-		ctx->data.periodic_sync.sync_conn_event_count =
-			ull_conn_event_counter_at_prepare(conn) - 1U;
+		/* NOTE: This is called in ULL_LOW context after the connection ticker
+		 *       callback has incremented conn->event_counter by (lazy + 1), hence
+		 *       ull_conn_event_counter_at_prepare() would count the skipped
+		 *       connection events twice. The offset_us is relative to the
+		 *       prepared connection event, i.e. conn->event_counter - 1.
+		 */
+		ctx->data.periodic_sync.sync_conn_event_count = conn->event_counter - 1U;
 		ctx->data.periodic_sync.conn_event_count =
-			ull_conn_event_counter_at_prepare(conn) + conn_event_offset - 1U;
+			conn->event_counter + conn_event_offset - 1U;
 
 		ctx->data.periodic_sync.sync_info.evt_cntr = pa_event_counter;
 

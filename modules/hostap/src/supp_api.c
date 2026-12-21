@@ -83,6 +83,8 @@ extern struct k_work_q *get_workq(void);
 struct wpa_supp_api_ctrl {
 	struct net_if *iface;
 	enum requested_ops requested_op;
+	/* Reported instead of a plain timeout, WIFI_STATUS_CONN_SUCCESS if none */
+	enum wifi_conn_status deferred_conn_status;
 	enum status_thread_state status_thread_state;
 	int connection_timeout; /* in seconds */
 	struct k_work_sync sync;
@@ -177,6 +179,7 @@ static int wait_for_disconnect_complete(struct net_if *iface)
 	int ret = 0;
 	int attempts = 0;
 	struct wpa_supplicant *wpa_s = get_wpa_s_handle(iface);
+	enum wpa_states state;
 	unsigned int max_attempts = DISCONNECT_TIMEOUT_MS / WPA_SUPP_STATE_POLLING_MS;
 
 	if (!wpa_s) {
@@ -185,7 +188,17 @@ static int wait_for_disconnect_complete(struct net_if *iface)
 		goto out;
 	}
 
-	while (wpa_s->wpa_state != WPA_DISCONNECTED) {
+	while (true) {
+		/* The interface can be removed while waiting, which frees wpa_s */
+		k_mutex_lock(&wpa_supplicant_mutex, K_FOREVER);
+		wpa_s = get_wpa_s_handle(iface);
+		state = (wpa_s != NULL) ? wpa_s->wpa_state : WPA_INTERFACE_DISABLED;
+		k_mutex_unlock(&wpa_supplicant_mutex);
+
+		/* Removing the interface also ends the connection */
+		if ((state == WPA_DISCONNECTED) || (state == WPA_INTERFACE_DISABLED)) {
+			break;
+		}
 		if (attempts++ > max_attempts) {
 			ret = -ETIMEDOUT;
 			wpa_printf(MSG_WARNING, "Failed to disconnect from network");
@@ -242,9 +255,61 @@ static void supp_shell_connect_status(struct k_work *work)
 	}
 out:
 	seconds_counter = 0;
+	ctrl->deferred_conn_status = WIFI_STATUS_CONN_SUCCESS;
 
 	ctrl->status_thread_state = STATUS_THREAD_STOPPED;
 	k_mutex_unlock(&wpa_supplicant_mutex);
+}
+
+/*
+ * The helpers below run in the supplicant thread and must not take
+ * wpa_supplicant_mutex: API calls hold it across synchronous wpa_cli requests
+ * to that thread.
+ */
+static bool supp_connect_pending(struct wpa_supplicant *wpa_s)
+{
+	struct wpa_supp_api_ctrl *ctrl = &wpas_api_ctrl;
+
+	return ctrl->requested_op == CONNECT && ctrl->iface != NULL &&
+	       ctrl->iface == net_if_get_by_index(net_if_get_by_name(wpa_s->ifname)) &&
+	       k_work_delayable_busy_get(&wpa_supp_status_work) != 0;
+}
+
+void supplicant_notify_ap_not_found(void *ctx)
+{
+	struct wpa_supplicant *wpa_s = ctx;
+	struct wifi_status status = {
+		.conn_status = WIFI_STATUS_CONN_AP_NOT_FOUND,
+	};
+
+	if (wpa_s == NULL || !supp_connect_pending(wpa_s)) {
+		wpa_printf(MSG_DEBUG, "No connect request pending, AP not found not reported");
+		return;
+	}
+
+	/* A timed connect keeps scanning, report only its final outcome */
+	if (wpas_api_ctrl.connection_timeout > 0) {
+		wpas_api_ctrl.deferred_conn_status = WIFI_STATUS_CONN_AP_NOT_FOUND;
+		return;
+	}
+
+	/* A missed scan is not a rejection, so a reject code left by an earlier attempt in
+	 * this connect must not replace it.
+	 */
+	supplicant_send_wifi_mgmt_event(wpa_s->ifname, NET_EVENT_WIFI_CMD_CONNECT_RESULT, &status,
+					sizeof(status));
+}
+
+void supplicant_connect_result_sent(void *status, size_t len)
+{
+	struct wifi_status *result = status;
+
+	if (wpas_api_ctrl.deferred_conn_status != WIFI_STATUS_CONN_SUCCESS &&
+	    len == sizeof(*result) && result->conn_status == WIFI_STATUS_CONN_TIMEOUT) {
+		result->conn_status = wpas_api_ctrl.deferred_conn_status;
+	}
+
+	wpas_api_ctrl.deferred_conn_status = WIFI_STATUS_CONN_SUCCESS;
 }
 
 static struct hostapd_hw_modes *get_mode_by_band(struct wpa_supplicant *wpa_s, uint8_t band)
@@ -321,6 +386,14 @@ static int wpa_supp_band_chan_compat(struct wpa_supplicant *wpa_s, uint8_t band,
 
 static inline void wpa_supp_restart_status_work(void)
 {
+	/* Serializes users of the shared flush sync object. Callers may run
+	 * concurrently (e.g. a STA disconnect and an AP disable), and must not
+	 * hold wpa_supplicant_mutex as the status work takes it.
+	 */
+	static K_MUTEX_DEFINE(restart_lock);
+
+	k_mutex_lock(&restart_lock, K_FOREVER);
+
 	/* Terminate synchronously */
 	wpas_api_ctrl.terminate = true;
 	k_work_flush_delayable(&wpa_supp_status_work, &wpas_api_ctrl.sync);
@@ -328,6 +401,8 @@ static inline void wpa_supp_restart_status_work(void)
 
 	/* Start afresh */
 	k_work_reschedule_for_queue(get_workq(), &wpa_supp_status_work, K_MSEC(10));
+
+	k_mutex_unlock(&restart_lock);
 }
 
 static inline int chan_to_freq(int chan)
@@ -1616,24 +1691,44 @@ out:
 	wpa_supp_restart_status_work();
 
 	ret = wait_for_disconnect_complete(iface);
+
+	k_mutex_lock(&wpa_supplicant_mutex, K_FOREVER);
+
+	/* The interface can be removed from the supplicant while waiting (e.g. it was
+	 * brought down), which frees wpa_s and its control connection.
+	 */
+	wpa_s = get_wpa_s_handle(iface);
+	if (wpa_s != NULL) {
+#ifdef CONFIG_WIFI_NM_WPA_SUPPLICANT_CRYPTO_ENTERPRISE
+		wpas_remove_certs(wpa_s);
+#endif
+
+		if (!wpa_cli_cmd_v("remove_network all")) {
+			wpa_printf(MSG_ERROR, "Failed to remove all networks");
+		}
+
+		/* Restore ap_scan to default value before notifying, as a handler can
+		 * enable the AP again.
+		 */
+		if (is_ap) {
+			wpa_s->conf->ap_scan = 1;
+		}
+	}
+
+	k_mutex_unlock(&wpa_supplicant_mutex);
+
+	/* Notify without the mutex held, as event handlers can call back into the
+	 * supplicant, which flushes the status work that takes the mutex.
+	 */
 #ifdef CONFIG_AP
 	if (is_ap) {
-		supplicant_send_wifi_mgmt_ap_status(wpa_s,
-			NET_EVENT_WIFI_CMD_AP_DISABLE_RESULT,
-			ret == 0 ? WIFI_STATUS_AP_SUCCESS : WIFI_STATUS_AP_FAIL);
+		wifi_mgmt_raise_ap_disable_result_event(iface, ret == 0 ? WIFI_STATUS_AP_SUCCESS
+									: WIFI_STATUS_AP_FAIL);
 	} else {
 #else
 	{
 #endif /* CONFIG_AP */
 		wifi_mgmt_raise_disconnect_complete_event(iface, ret);
-	}
-
-#ifdef CONFIG_WIFI_NM_WPA_SUPPLICANT_CRYPTO_ENTERPRISE
-	wpas_remove_certs(wpa_s);
-#endif
-
-	if (!wpa_cli_cmd_v("remove_network all")) {
-		wpa_printf(MSG_ERROR, "Failed to remove all networks");
 	}
 
 	return ret;
@@ -1691,6 +1786,7 @@ int supplicant_connect(const struct device *dev __unused, struct net_if *iface,
 	}
 
 	wpas_api_ctrl.iface = iface;
+	wpas_api_ctrl.deferred_conn_status = WIFI_STATUS_CONN_SUCCESS;
 	wpas_api_ctrl.requested_op = CONNECT;
 	wpas_api_ctrl.connection_timeout = params->timeout;
 #if defined(CONFIG_WIFI_MGMT_PMKSA_IMPORT)
@@ -1868,7 +1964,10 @@ int supplicant_status(const struct device *dev __unused, struct net_if *iface,
 		status->iface_mode = get_iface_mode(ssid->mode);
 
 		if (wpa_s->connection_set == 1) {
-			status->link_mode = wpa_s->connection_he ? WIFI_6 :
+			status->link_mode = wpa_s->connection_eht ? WIFI_7 :
+					(wpa_s->connection_he && is_6ghz_freq(wpa_s->assoc_freq)) ?
+						WIFI_6E :
+					wpa_s->connection_he ? WIFI_6 :
 					wpa_s->connection_vht ? WIFI_5 :
 					wpa_s->connection_ht ? WIFI_4 :
 					wpa_s->connection_g ? WIFI_3 :
@@ -2759,25 +2858,22 @@ int supplicant_ap_disable(const struct device *dev __unused, struct net_if *ifac
 	int ret = -1;
 
 	k_mutex_lock(&wpa_supplicant_mutex, K_FOREVER);
-
 	wpa_s = get_wpa_s_handle(iface);
+	k_mutex_unlock(&wpa_supplicant_mutex);
 	if (!wpa_s) {
-		ret = -1;
-		goto out;
+		return -1;
 	}
 
+	/* Must be called without the mutex held: it synchronously flushes the
+	 * status work, which itself takes the mutex.
+	 */
 	ret = wpas_disconnect_network(iface, WPAS_MODE_AP);
 	if (ret) {
 		wpa_printf(MSG_ERROR, "Failed to disconnect from network");
-		goto out;
+		return ret;
 	}
 
-	/* Restore ap_scan to default value */
-	wpa_s->conf->ap_scan = 1;
-
-out:
-	k_mutex_unlock(&wpa_supplicant_mutex);
-	return ret;
+	return 0;
 }
 
 int supplicant_ap_sta_disconnect(const struct device *dev __unused,

@@ -190,7 +190,7 @@ struct net_udp_hdr *net_udp_input(struct net_pkt *pkt,
 
 	if (IS_ENABLED(CONFIG_NET_IPV4) && net_pkt_family(pkt) == NET_AF_INET) {
 		uint16_t ipv4_total_len = net_ntohs(NET_IPV4_HDR(pkt)->len);
-		uint16_t ipv4_hdr_len = net_pkt_ip_hdr_len(pkt);
+		uint16_t ipv4_hdr_len = net_pkt_ip_hdr_len(pkt) + net_pkt_ipv4_opts_len(pkt);
 
 		if (ipv4_total_len < ipv4_hdr_len) {
 			NET_DBG("DROP: Invalid IPv4 total length");

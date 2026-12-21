@@ -120,6 +120,16 @@ static sys_slist_t mcast_monitor_callbacks;
 #if defined(CONFIG_NET_PKT_TIMESTAMP_THREAD)
 
 K_KERNEL_STACK_DEFINE(tx_ts_stack, CONFIG_NET_PKT_TIMESTAMP_STACK_SIZE);
+
+#if defined(CONFIG_NET_PKT_TIMESTAMP_THREAD_PRIO_CUSTOM)
+#define TX_TS_THREAD_PRIO CONFIG_NET_PKT_TIMESTAMP_THREAD_PRIO
+BUILD_ASSERT(TX_TS_THREAD_PRIO >= K_HIGHEST_THREAD_PRIO &&
+	     TX_TS_THREAD_PRIO <= K_LOWEST_APPLICATION_THREAD_PRIO,
+	     "CONFIG_NET_PKT_TIMESTAMP_THREAD_PRIO is not a valid thread priority");
+#else
+#define TX_TS_THREAD_PRIO K_PRIO_COOP(1)
+#endif
+
 K_FIFO_DEFINE(tx_ts_queue);
 
 static struct k_thread tx_thread_ts;
@@ -1257,11 +1267,13 @@ void net_if_mcast_monitor(struct net_if *iface,
 #endif /* CONFIG_NET_NATIVE_IPV4 || CONFIG_NET_NATIVE_IPV6 */
 
 #if defined(CONFIG_NET_IPV6) || defined(CONFIG_NET_IPV4_ACD)
-/* A valid address is preferred while added and deprecated once removed. */
+/* A valid address is preferred while added and its preferred lifetime has
+ * not ended, deprecated otherwise.
+ */
 static inline void ifaddr_set_valid(struct net_if_addr *ifaddr)
 {
-	ifaddr->addr_state = ifaddr->is_added ? NET_ADDR_PREFERRED :
-						NET_ADDR_DEPRECATED;
+	ifaddr->addr_state = (ifaddr->is_added && !ifaddr->is_deprecated) ?
+				     NET_ADDR_PREFERRED : NET_ADDR_DEPRECATED;
 }
 #endif /* CONFIG_NET_IPV6 || CONFIG_NET_IPV4_ACD */
 
@@ -2548,6 +2560,44 @@ void net_if_ipv6_addr_update_lifetime(struct net_if_addr *ifaddr,
 	net_if_unlock(iface);
 }
 
+void net_if_ipv6_addr_set_deprecated_locked(struct net_if *iface, struct net_if_addr *ifaddr,
+					    bool deprecated)
+{
+	enum net_addr_state old_state = ifaddr->addr_state;
+
+	ifaddr->is_deprecated = deprecated;
+
+	/* An address in DAD gets its state when DAD completes. */
+	if (old_state == NET_ADDR_TENTATIVE) {
+		return;
+	}
+
+	ifaddr_set_valid(ifaddr);
+
+	if (old_state == NET_ADDR_PREFERRED && ifaddr->addr_state == NET_ADDR_DEPRECATED) {
+		NET_DBG("IPv6 address %s is deprecated",
+			net_sprint_ipv6_addr(&ifaddr->address.in6_addr));
+
+		net_mgmt_event_notify_with_info(NET_EVENT_IPV6_ADDR_DEPRECATED, iface,
+						&ifaddr->address.in6_addr,
+						sizeof(struct net_in6_addr));
+	}
+}
+
+void net_if_ipv6_addr_set_deprecated(struct net_if_addr *ifaddr, bool deprecated)
+{
+	struct net_if *iface;
+
+	iface = ipv6_ifaddr_iface_lock(ifaddr);
+	if (iface == NULL) {
+		return;
+	}
+
+	net_if_ipv6_addr_set_deprecated_locked(iface, ifaddr, deprecated);
+
+	net_if_unlock(iface);
+}
+
 static struct net_if_addr *ipv6_addr_find(struct net_if *iface,
 					  const struct net_in6_addr *addr)
 {
@@ -2576,6 +2626,7 @@ static inline void net_if_addr_init(struct net_if_addr *ifaddr,
 	ifaddr->is_used = true;
 	ifaddr->is_added = true;
 	ifaddr->is_temporary = false;
+	ifaddr->is_deprecated = false;
 	ifaddr->address.family = NET_AF_INET6;
 	ifaddr->addr_type = addr_type;
 	ifaddr->atomic_ref = ATOMIC_INIT(1);
@@ -2628,7 +2679,7 @@ struct net_if_addr *net_if_ipv6_addr_add(struct net_if *iface,
 			 * in DAD stays tentative until DAD completes.
 			 */
 			if (ifaddr->addr_state == NET_ADDR_DEPRECATED) {
-				ifaddr->addr_state = NET_ADDR_PREFERRED;
+				ifaddr_set_valid(ifaddr);
 			}
 		}
 
@@ -3299,6 +3350,25 @@ static void prefix_timer_remove(struct net_if_ipv6_prefix *ifprefix)
 	k_mutex_unlock(&global_lock);
 }
 
+void net_if_ipv6_prefix_timeout(struct net_if *iface, const struct net_in6_addr *prefix,
+				uint8_t len)
+{
+	struct net_if_ipv6_prefix *ifprefix;
+
+	net_if_lock(iface);
+
+	/* Looked up with the lock held, so that the prefix cannot expire or
+	 * its slot be given to another prefix before it is timed out.
+	 */
+	ifprefix = net_if_ipv6_prefix_lookup(iface, prefix, len);
+	if (ifprefix != NULL) {
+		prefix_timer_remove(ifprefix);
+		prefix_lifetime_expired(ifprefix);
+	}
+
+	net_if_unlock(iface);
+}
+
 static void prefix_lifetime_timeout(struct k_work *work)
 {
 	uint32_t next_update = UINT32_MAX;
@@ -3598,7 +3668,7 @@ struct net_if_ipv6_prefix *net_if_ipv6_prefix_lookup(struct net_if *iface,
 	}
 
 	ARRAY_FOR_EACH(ipv6->prefix, i) {
-		if (!ipv6->prefix[i].is_used) {
+		if (!ipv6->prefix[i].is_used || ipv6->prefix[i].len != len) {
 			continue;
 		}
 
@@ -6828,7 +6898,7 @@ void net_if_call_link_cb(struct net_if *iface, struct net_linkaddr *lladdr,
 	k_mutex_unlock(&global_lock);
 }
 
-#if defined(CONFIG_NET_CHECKSUM_OFFLOAD)
+#if defined(CONFIG_NET_RX_CHECKSUM_OFFLOAD) || defined(CONFIG_NET_TX_CHECKSUM_OFFLOAD)
 static bool need_calc_checksum(struct net_if *iface, enum ethernet_hw_caps caps,
 			      enum net_if_checksum_type chksum_type)
 {
@@ -6869,16 +6939,21 @@ static bool need_calc_checksum(struct net_if *iface, enum ethernet_hw_caps caps,
 	return !((config.chksum_support & chksum_type) == chksum_type);
 }
 
+#endif /* CONFIG_NET_RX_CHECKSUM_OFFLOAD || CONFIG_NET_TX_CHECKSUM_OFFLOAD */
+
+#if defined(CONFIG_NET_TX_CHECKSUM_OFFLOAD)
 bool net_if_need_calc_tx_checksum(struct net_if *iface, enum net_if_checksum_type chksum_type)
 {
 	return need_calc_checksum(iface, ETHERNET_HW_TX_CHKSUM_OFFLOAD, chksum_type);
 }
+#endif /* CONFIG_NET_TX_CHECKSUM_OFFLOAD */
 
+#if defined(CONFIG_NET_RX_CHECKSUM_OFFLOAD)
 bool net_if_need_calc_rx_checksum(struct net_if *iface, enum net_if_checksum_type chksum_type)
 {
 	return need_calc_checksum(iface, ETHERNET_HW_RX_CHKSUM_OFFLOAD, chksum_type);
 }
-#endif /* CONFIG_NET_CHECKSUM_OFFLOAD */
+#endif /* CONFIG_NET_RX_CHECKSUM_OFFLOAD */
 
 int net_if_get_by_iface(struct net_if *iface)
 {
@@ -7745,7 +7820,7 @@ void net_if_init(void)
 	k_thread_create(&tx_thread_ts, tx_ts_stack,
 			K_KERNEL_STACK_SIZEOF(tx_ts_stack),
 			net_tx_ts_thread,
-			NULL, NULL, NULL, K_PRIO_COOP(1), 0, K_NO_WAIT);
+			NULL, NULL, NULL, TX_TS_THREAD_PRIO, 0, K_NO_WAIT);
 	k_thread_name_set(&tx_thread_ts, "tx_tstamp");
 #endif /* CONFIG_NET_PKT_TIMESTAMP_THREAD */
 

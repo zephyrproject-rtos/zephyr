@@ -16,9 +16,8 @@
 
 &wkpu {
 	status = "okay";
+};
 
-	wkpu_wuc: wakeup-controller {
-		compatible = "nxp,s32-wkpu-wuc";
-		#wakeup-ctrl-cells = <1>;
-	};
+&wkpu_wuc {
+	status = "okay";
 };

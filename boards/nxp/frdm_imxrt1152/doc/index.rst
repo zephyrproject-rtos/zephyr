@@ -39,6 +39,16 @@ Serial Port
 The i.MX RT1152 SoC has 9 LPUART interfaces. LPUART1 is configured as the
 debug console, routed to the MCU-Link virtual COM port.
 
+Flash Memory
+============
+
+The 64 MiB W25Q512NW NOR flash on FlexSPI1 supports execute-in-place
+and runtime flash access. The default partition layout reserves space
+for MCUboot, two application images and storage. Flash and filesystem
+tests use the storage area without overwriting the application images.
+Applications built for MCUboot are linked into the primary image slot
+(``image-0``).
+
 Programming and Debugging
 *************************
 

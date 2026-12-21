@@ -9,6 +9,7 @@
 #include <zephyr/drivers/sensor.h>
 #include <zephyr/drivers/adc.h>
 #include <zephyr/dt-bindings/adc/stm32_adc.h>
+#include <zephyr/linker/section_tags.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/pm/device_runtime.h>
 #include <stm32_ll_adc.h>
@@ -27,16 +28,18 @@ struct stm32_vbat_data {
 	ADC_TypeDef *adc_base;
 	struct adc_sequence adc_seq;
 	struct k_mutex mutex;
-	int16_t sample_buffer;
 	int16_t raw; /* raw adc Sensor value */
 };
 
 struct stm32_vbat_config {
 	int ratio;
+	/* Must be in non-cacheable memory when ADC uses DMA */
+	int16_t *sample_buffer;
 };
 
 static int stm32_vbat_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	const struct stm32_vbat_config *cfg = dev->config;
 	struct stm32_vbat_data *data = dev->data;
 	struct adc_sequence *sp = &data->adc_seq;
 	int rc;
@@ -59,7 +62,7 @@ static int stm32_vbat_sample_fetch(const struct device *dev, enum sensor_channel
 
 	rc = adc_read(data->adc, sp);
 	if (rc == 0) {
-		data->raw = data->sample_buffer;
+		data->raw = *cfg->sample_buffer;
 	}
 
 unlock:
@@ -93,6 +96,7 @@ static DEVICE_API(sensor, stm32_vbat_driver_api) = {
 
 static int stm32_vbat_init(const struct device *dev)
 {
+	const struct stm32_vbat_config *cfg = dev->config;
 	struct stm32_vbat_data *data = dev->data;
 	struct adc_sequence *asp = &data->adc_seq;
 
@@ -110,8 +114,8 @@ static int stm32_vbat_init(const struct device *dev)
 
 	*asp = (struct adc_sequence){
 		.channels = BIT(data->adc_cfg.channel_id),
-		.buffer = &data->sample_buffer,
-		.buffer_size = sizeof(data->sample_buffer),
+		.buffer = cfg->sample_buffer,
+		.buffer_size = sizeof(*cfg->sample_buffer),
 		.resolution = 12U,
 #ifdef CONFIG_STM32_VBAT_INJECTED
 		.priority = 1,
@@ -156,8 +160,11 @@ static int stm32_vbat_init(const struct device *dev)
 		},										\
 	};											\
 												\
+	static int16_t CONCAT(stm32_vbat_sample_buffer_, ord) __nocache;			\
+												\
 	static const struct stm32_vbat_config CONCAT(stm32_vbat_dev_config_, ord) = {		\
 		.ratio = DT_PROP_OR(node_id, ratio, 1),						\
+		.sample_buffer = &CONCAT(stm32_vbat_sample_buffer_, ord),			\
 	};											\
 												\
 	SENSOR_DEVICE_DT_DEFINE(node_id, stm32_vbat_init, NULL,					\

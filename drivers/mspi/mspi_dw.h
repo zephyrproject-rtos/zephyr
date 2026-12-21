@@ -53,10 +53,10 @@
 #define RXFTLR_RFT_MASK		GENMASK(7, 0)
 
 /* TXFLR - Transmit FIFO Level Register */
-#define TXFLR_TXTFL_MASK	GENMASK(7, 0)
+#define TXFLR_TXTFL_MASK	GENMASK(8, 0)
 
 /* RXFLR - Receive FIFO Level Register */
-#define RXFLR_RXTFL_MASK	GENMASK(7, 0)
+#define RXFLR_RXTFL_MASK	GENMASK(8, 0)
 
 /* SR - Status Register */
 #define SR_BUSY_BIT	        BIT(0)

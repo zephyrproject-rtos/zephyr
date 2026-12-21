@@ -18,6 +18,9 @@ zephyr_library_sources(
 
 zephyr_library_sources_ifdef(CONFIG_THREAD_LOCAL_STORAGE tls.c)
 zephyr_library_sources_ifdef(CONFIG_IRQ_OFFLOAD irq_offload.c)
+if(CONFIG_SMP OR CONFIG_MP_MAX_NUM_CPUS GREATER 1)
+  zephyr_library_sources(smp.c smp_start.S)
+endif()
 
 zephyr_library_sources_ifdef(CONFIG_HW_STACK_PROTECTION stack_protect.c)
 zephyr_library_sources_ifdef(CONFIG_PM power.c)
@@ -25,6 +28,7 @@ zephyr_library_sources_ifdef(CONFIG_ARCH_STACKWALK stacktrace.c)
 zephyr_library_sources_ifdef(CONFIG_DEBUG_COREDUMP coredump.c)
 zephyr_library_sources_ifdef(CONFIG_TIMING_FUNCTIONS timing.c)
 zephyr_library_sources_ifdef(CONFIG_LLEXT elf.c)
+zephyr_library_sources_ifdef(CONFIG_CACHE_MANAGEMENT cache.c)
 
 zephyr_library_sources_ifdef(CONFIG_HEXAGON_HVX hvx.c hvx_context.S)
 set_source_files_properties(hvx_context.S PROPERTIES

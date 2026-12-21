@@ -26,3 +26,9 @@ tests:
       - qemu_x86
     extra_configs:
       - CONFIG_QUIC_MAX_IDLE_TIMEOUT=1000
+  net.quic.connect_timeout:
+    platform_allow:
+      - native_sim
+      - qemu_x86
+    extra_configs:
+      - CONFIG_QUIC_CONNECT_TIMEOUT=5000

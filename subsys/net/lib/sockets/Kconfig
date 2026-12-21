@@ -73,12 +73,14 @@ config NET_SOCKETS_DNS_PREFER_IPV4
 	  ones regardless of family.
 
 config HEAP_MEM_POOL_ADD_SIZE_GETADDRINFO
-	# Defaults to heap memory needed for a single getaddrinfo() call in
-	# a default configuration on 64-bit platform
+	# Defaults to the heap memory a single getaddrinfo() system call needs
+	# in a default configuration on a 64-bit platform: its results, 120
+	# bytes an entry, the copies of the host and service strings, 64 bytes
+	# each, and the heap's bookkeeping
 	int
-	default 520 if DNS_RESOLVER && DNS_RESOLVER_AI_MAX_ENTRIES >= 4
-	default 280
-	depends on DNS_RESOLVER || NET_IP
+	default 768 if DNS_RESOLVER_AI_MAX_ENTRIES >= 4
+	default 512
+	depends on DNS_RESOLVER && USERSPACE
 
 config NET_SOCKET_MAX_SEND_WAIT
 	int "Max time in milliseconds waiting for a send command"
@@ -133,6 +135,7 @@ config NET_SOCKETS_SERVICE_STACK_SIZE
 	int "Stack size for the thread handling socket services"
 	default 2400 if QUIC
 	default 2400 if NET_DHCPV4_SERVER
+	default 2400 if SNMP
 	default 2048 if NET_ZPERF_SERVER
 	default 1536 if MDNS_RESPONDER
 	default 1200
@@ -328,6 +331,19 @@ config NET_SOCKETS_TLS_CERT_VERIFY_CALLBACK
 	  This option controls whether TLS_CERT_VERIFY_CALLBACK TLS socket option
 	  is available to use. It allows to register a certificate verification
 	  callback, which is called by the TLS backend during the TLS handshake.
+
+config NET_SOCKETS_TLS_TRUSTED_CA_CALLBACK
+	bool "TLS trusted CA callback support"
+	depends on NET_SOCKETS_SOCKOPT_TLS
+	depends on MBEDTLS_X509_CRT_PARSE_C
+	select MBEDTLS_X509_TRUSTED_CERTIFICATE_CALLBACK
+	help
+	  This option controls whether TLS_TRUSTED_CA_CALLBACK TLS socket option
+	  is available to use. It allows to register a callback that the TLS
+	  backend asks for the trusted CA certificates during the handshake,
+	  instead of parsing the CA certificates of the socket's security tags
+	  into every socket. This saves memory with a large set of CA
+	  certificates.
 
 config NET_SOCKETS_TEST_SESSION_CACHE
 	bool "Provide access to test functions for session cache management"

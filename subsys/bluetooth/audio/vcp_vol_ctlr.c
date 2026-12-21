@@ -361,6 +361,25 @@ static void vcp_vol_ctlr_write_vcs_cp_cb(struct bt_conn *conn, uint8_t err,
 }
 
 #if defined(CONFIG_BT_VCP_VOL_CTLR_VOCS) || defined(CONFIG_BT_VCP_VOL_CTLR_AICS)
+static int vcs_discover_next_include(struct bt_vcp_vol_ctlr *vol_ctlr)
+{
+	struct bt_gatt_discover_params *params = &vol_ctlr->discover_params;
+
+	/* vcs_discover_include_func() left the start handle at the include. If the include is the
+	 * last attribute of the service, nothing is left to discover.
+	 */
+	if (params->start_handle == params->end_handle) {
+		vcp_vol_ctlr_discover_complete(vol_ctlr, 0);
+
+		return 0;
+	}
+
+	/* Continue discovery of included services after the include */
+	params->start_handle++;
+
+	return bt_gatt_discover(vol_ctlr->conn, params);
+}
+
 static uint8_t vcs_discover_include_func(struct bt_conn *conn,
 					 const struct bt_gatt_attr *attr,
 					 struct bt_gatt_discover_params *params)
@@ -407,10 +426,10 @@ static uint8_t vcs_discover_include_func(struct bt_conn *conn,
 				.end_handle = include->end_handle,
 			};
 
-			/* Update discover params so we can continue where we
-			 * left off after bt_aics_discover
+			/* Update discover params so we can continue after the
+			 * include once bt_aics_discover() is done
 			 */
-			vol_ctlr->discover_params.start_handle = attr->handle + 1;
+			vol_ctlr->discover_params.start_handle = attr->handle;
 
 			inst_idx = vol_ctlr->aics_inst_cnt++;
 			err = bt_aics_discover(conn,
@@ -432,10 +451,10 @@ static uint8_t vcs_discover_include_func(struct bt_conn *conn,
 				.end_handle = include->end_handle,
 			};
 
-			/* Update discover params so we can continue where we
-			 * left off after bt_vocs_discover
+			/* Update discover params so we can continue after the
+			 * include once bt_vocs_discover() is done
 			 */
-			vol_ctlr->discover_params.start_handle = attr->handle + 1;
+			vol_ctlr->discover_params.start_handle = attr->handle;
 
 			inst_idx = vol_ctlr->vocs_inst_cnt++;
 			err = bt_vocs_discover(conn,
@@ -507,8 +526,12 @@ static uint8_t vcs_discover_func(struct bt_conn *conn,
 		} else if (bt_uuid_cmp(chrc->uuid, BT_UUID_VCS_FLAGS) == 0) {
 			LOG_DBG("Volume Flags");
 			vol_ctlr->vol_flag_handle = chrc->value_handle;
-			sub_params = &vol_ctlr->vol_flag_sub_params;
-			sub_params->disc_params = &vol_ctlr->vol_flag_sub_disc_params;
+
+			/* Notify is optional for Volume Flags */
+			if ((chrc->properties & BT_GATT_CHRC_NOTIFY) != 0U) {
+				sub_params = &vol_ctlr->vol_flag_sub_params;
+				sub_params->disc_params = &vol_ctlr->vol_flag_sub_disc_params;
+			}
 		}
 
 		if (sub_params != NULL) {
@@ -562,6 +585,13 @@ static uint8_t primary_discover_func(struct bt_conn *conn,
 
 		LOG_DBG("Primary discover complete");
 		prim_service = (struct bt_gatt_service_val *)attr->user_data;
+
+		if (attr->handle == prim_service->end_handle) {
+			LOG_WRN("VCS without characteristics");
+			vcp_vol_ctlr_discover_complete(vol_ctlr, -EBADMSG);
+
+			return BT_GATT_ITER_STOP;
+		}
 
 		vol_ctlr->start_handle = attr->handle + 1;
 		vol_ctlr->end_handle = prim_service->end_handle;
@@ -713,8 +743,7 @@ static void vcp_vol_ctlr_aics_discover_cb(struct bt_aics *inst, int err)
 	}
 
 	if (err == 0) {
-		/* Continue discovery of included services */
-		err = bt_gatt_discover(vol_ctlr->conn, &vol_ctlr->discover_params);
+		err = vcs_discover_next_include(vol_ctlr);
 	}
 
 	if (err != 0) {
@@ -845,8 +874,7 @@ static void vcp_vol_ctlr_vocs_discover_cb(struct bt_vocs *inst, int err)
 	}
 
 	if (err == 0) {
-		/* Continue discovery of included services */
-		err = bt_gatt_discover(vol_ctlr->conn, &vol_ctlr->discover_params);
+		err = vcs_discover_next_include(vol_ctlr);
 	}
 
 	if (err != 0) {

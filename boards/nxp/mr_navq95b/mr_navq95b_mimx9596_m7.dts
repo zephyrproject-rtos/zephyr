@@ -15,6 +15,10 @@
 	compatible = "nxp,navq95";
 	model = "NXP MR-NavQ95B";
 
+	aliases {
+		watchdog0 = &wdog5;
+	};
+
 	chosen {
 		/* TCM */
 		zephyr,flash = &itcm;
@@ -53,7 +57,7 @@
 		ranges = <0x0 0x28000000 DT_SIZE_M(64)>;
 		/* MX25UM51345G is 64MB, 512MBit flash part */
 		size = <DT_SIZE_M(64*8)>;
-		spi-max-frequency = <DT_FREQ_M(120)>;
+		spi-max-frequency = <DT_FREQ_M(200)>;
 		jedec-id = [c2 81 3a];
 		cs-interval = <2>;
 
@@ -258,5 +262,9 @@
 &enetc2_vsi1 {
 	zephyr,random-mac-address;
 	zephyr,mac-address-prefix = [00 04 9f];
+	status = "okay";
+};
+
+&wdog5 {
 	status = "okay";
 };

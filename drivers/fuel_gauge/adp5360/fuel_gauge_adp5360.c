@@ -711,7 +711,7 @@ static DEVICE_API(fuel_gauge, fuel_gauge_adp5360_driver_api) = {
 		.fuel_gauge_enable = DT_INST_PROP(inst, fuel_gauge_enable),                        \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &fuel_gauge_adp5360_init, NULL, NULL,                          \
+	DEVICE_DT_INST_DEFINE(inst, fuel_gauge_adp5360_init, NULL, NULL,                           \
 			      &fuel_gauge_adp5360_config_##inst, POST_KERNEL,                      \
 			      CONFIG_FUEL_GAUGE_ADP5360_INIT_PRIORITY,                             \
 			      &fuel_gauge_adp5360_driver_api);

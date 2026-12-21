@@ -133,8 +133,8 @@ static inline unsigned int z_impl_sys_clock_hw_cycles_per_sec_runtime_get(void)
  * @retval false Use algorithm preventing overflow of intermediate value.
  */
 #define z_tmcvt_use_fast_algo(from_hz, to_hz) \
-	((DIV_ROUND_UP(CONFIG_SYS_CLOCK_MAX_TIMEOUT_DAYS * 24ULL * 3600ULL * from_hz, \
-			   UINT32_MAX) * to_hz) <= UINT32_MAX)
+	((DIV_ROUND_UP(CONFIG_SYS_CLOCK_MAX_TIMEOUT_DAYS * 24ULL * 3600ULL * (from_hz), \
+			   UINT32_MAX) * (to_hz)) <= UINT32_MAX)
 
 /* Time converter generator gadget.  Selects from one of three
  * conversion algorithms: ones that take advantage when the

@@ -7,6 +7,7 @@
 #include "server_internal.h"
 #include <zephyr/logging/log.h>
 #include <zephyr/net/http/service.h>
+#include <zephyr/net/net_context.h>
 #include <zephyr/net/net_core.h>
 #include <zephyr/net/net_ip.h>
 #include <zephyr/net/net_log.h>
@@ -27,6 +28,7 @@ LOG_MODULE_REGISTER(net_test, CONFIG_NET_SOCKETS_LOG_LEVEL);
 
 #define BUFFER_SIZE 256
 #define SERVER_PORT 8000
+#define PLAIN_SERVER_PORT 8001
 
 enum tls_tag {
 	/** The Certificate Authority public key */
@@ -45,6 +47,11 @@ static const sec_tag_t server_tag_list_verify[] = {
 static uint16_t test_http_service_port = SERVER_PORT;
 HTTPS_SERVICE_DEFINE(test_http_service, MY_IPV4_ADDR, &test_http_service_port, 2, 10, NULL, NULL,
 		     NULL, server_tag_list_verify, sizeof(server_tag_list_verify));
+
+/* A service without TLS, for the send timeout of a TCP socket */
+static uint16_t test_plain_service_port = PLAIN_SERVER_PORT;
+HTTP_SERVICE_DEFINE(test_plain_service, MY_IPV4_ADDR, &test_plain_service_port, 1, 10, NULL, NULL,
+		    NULL);
 
 static const unsigned char ca[] = {
 #include "ca.inc"
@@ -123,6 +130,57 @@ struct http_resource_detail_static index_html_gz_resource_detail = {
 
 HTTP_RESOURCE_DEFINE(index_html_gz_resource, test_http_service, "/",
 		     &index_html_gz_resource_detail);
+
+/* Larger than the receive window of the client and the send window of the
+ * server together, so that the server send cannot end while the client does
+ * not read.
+ */
+static const uint8_t large_body[16384];
+
+struct http_resource_detail_static large_resource_detail = {
+	.common = {
+			.type = HTTP_RESOURCE_TYPE_STATIC,
+			.bitmask_of_supported_http_methods = BIT(HTTP_GET),
+		},
+	.static_data = large_body,
+	.static_data_len = sizeof(large_body),
+};
+
+HTTP_RESOURCE_DEFINE(large_resource, test_http_service, "/large", &large_resource_detail);
+HTTP_RESOURCE_DEFINE(large_plain_resource, test_plain_service, "/large", &large_resource_detail);
+
+/* Open a TLS connection to the server and complete the handshake */
+static int tls_client_connect(void)
+{
+	static const sec_tag_t sec_tag_list_verify_none[] = {
+		CA_CERTIFICATE_TAG,
+	};
+	struct net_sockaddr_in sa = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(SERVER_PORT),
+	};
+	int fd;
+	int ret;
+
+	fd = zsock_socket(NET_AF_INET, NET_SOCK_STREAM, NET_IPPROTO_TLS_1_2);
+	zassert_not_equal(fd, -1, "failed to create client socket (%d)", errno);
+
+	ret = zsock_setsockopt(fd, ZSOCK_SOL_TLS, ZSOCK_TLS_SEC_TAG_LIST, sec_tag_list_verify_none,
+			       sizeof(sec_tag_list_verify_none));
+	zassert_not_equal(ret, -1, "failed to set TLS_SEC_TAG_LIST (%d)", errno);
+
+	ret = zsock_setsockopt(fd, ZSOCK_SOL_TLS, ZSOCK_TLS_HOSTNAME, "zephyr.local",
+			       sizeof("zephyr.local"));
+	zassert_not_equal(ret, -1, "failed to set TLS_HOSTNAME (%d)", errno);
+
+	ret = zsock_inet_pton(NET_AF_INET, MY_IPV4_ADDR, &sa.sin_addr.s_addr);
+	zassert_equal(ret, 1, "inet_pton() failed to convert %s", MY_IPV4_ADDR);
+
+	ret = zsock_connect(fd, (struct net_sockaddr *)&sa, sizeof(sa));
+	zassert_not_equal(ret, -1, "failed to connect (%d)", errno);
+
+	return fd;
+}
 
 static void https_get_index(void)
 {
@@ -263,6 +321,441 @@ ZTEST(framework_tests_tls, test_tls_silent_client)
 	zassert_ok(http_server_stop(), "Failed to stop the server");
 }
 
+struct connection_count {
+	uint16_t port;
+	int count;
+};
+
+static void count_server_connection(struct net_context *ctx, void *user_data)
+{
+	struct connection_count *connections = user_data;
+
+	if ((net_context_get_type(ctx) == NET_SOCK_STREAM) &&
+	    (net_context_get_state(ctx) != NET_CONTEXT_LISTENING) &&
+	    (net_sin(&ctx->local)->sin_port == net_htons(connections->port))) {
+		connections->count++;
+	}
+}
+
+/* Server side TCP connections on a port, the listener excluded */
+static int server_connections(uint16_t port)
+{
+	struct connection_count connections = {
+		.port = port,
+	};
+
+	net_context_foreach(count_server_connection, &connections);
+
+	return connections.count;
+}
+
+/* Wait until no server side TCP connection is left on port. The TCP work
+ * queue releases the server context after the reset went out, so the count
+ * can need some time.
+ */
+static int wait_for_no_connections(uint16_t port)
+{
+	k_timepoint_t end = sys_timepoint_calc(K_SECONDS(1));
+	int count = server_connections(port);
+
+	while ((count != 0) && !sys_timepoint_expired(end)) {
+		k_msleep(10);
+		count = server_connections(port);
+	}
+
+	return count;
+}
+
+/* Wait until the connection of fd is reset, for at most timeout */
+static int wait_for_reset(int fd, k_timeout_t timeout)
+{
+	k_timepoint_t end = sys_timepoint_calc(timeout);
+	net_socklen_t optlen;
+	int sock_err = 0;
+	int ret;
+
+	while ((sock_err != ECONNRESET) && !sys_timepoint_expired(end)) {
+		k_msleep(100);
+		optlen = sizeof(sock_err);
+		ret = zsock_getsockopt(fd, ZSOCK_SOL_SOCKET, ZSOCK_SO_ERROR, &sock_err, &optlen);
+		zassert_ok(ret, "getsockopt(SO_ERROR) failed (%d)", errno);
+	}
+
+	return sock_err;
+}
+
+/* A client asks for a response larger than its receive window and then does
+ * not read. The server send to it must time out, so that the server resets
+ * the connection and accepts the next client.
+ */
+ZTEST(framework_tests_tls, test_tls_client_not_reading)
+{
+	static const char request_large[] = "GET /large HTTP/1.1\r\n"
+					    "Host: 127.0.0.1:8080\r\n"
+					    "\r\n";
+	static const char request_root[] = "GET / HTTP/1.1\r\n"
+					   "Host: 127.0.0.1:8080\r\n"
+					   "\r\n";
+	static const char response_start[] = "HTTP/1.1 200";
+	struct zsock_timeval tv = {
+		.tv_sec = 2,
+	};
+	char buf[sizeof(response_start) - 1];
+	int sock_err;
+	int stalled_fd;
+	int second_fd;
+	int ret;
+
+	zassert_ok(http_server_start(), "Failed to start the server");
+
+	stalled_fd = tls_client_connect();
+	ret = zsock_send(stalled_fd, request_large, sizeof(request_large) - 1, 0);
+	zassert_equal(ret, sizeof(request_large) - 1, "send() failed (%d)", errno);
+
+	/* stalled_fd does not read: its receive window fills, and the server
+	 * waits in its send until the send timeout. Then the server resets the
+	 * connection; a graceful close would keep it while data is queued, and
+	 * send no reset.
+	 */
+	sock_err = wait_for_reset(stalled_fd,
+				  K_SECONDS(CONFIG_HTTP_SERVER_CLIENT_INACTIVITY_TIMEOUT + 3));
+	zassert_equal(sock_err, ECONNRESET, "the stalled connection was not reset (%d)", sock_err);
+	zassert_equal(wait_for_no_connections(SERVER_PORT), 0,
+		      "the stalled connection is still open");
+
+	second_fd = tls_client_connect();
+	ret = zsock_setsockopt(second_fd, ZSOCK_SOL_SOCKET, ZSOCK_SO_RCVTIMEO, &tv, sizeof(tv));
+	zassert_ok(ret, "failed to set the timeout (%d)", errno);
+
+	ret = zsock_send(second_fd, request_root, sizeof(request_root) - 1, 0);
+	zassert_equal(ret, sizeof(request_root) - 1, "send() failed (%d)", errno);
+
+	ret = zsock_recv(second_fd, buf, sizeof(buf), ZSOCK_MSG_WAITALL);
+	zassert_equal(ret, sizeof(buf), "no answer to the second client (%d, errno %d)", ret,
+		      errno);
+	zassert_mem_equal(buf, response_start, sizeof(buf), "unexpected response");
+
+	ret = zsock_close(second_fd);
+	zassert_not_equal(ret, -1, "close() failed on the second fd (%d)", errno);
+
+	ret = zsock_close(stalled_fd);
+	zassert_not_equal(ret, -1, "close() failed on the stalled fd (%d)", errno);
+
+	zassert_ok(http_server_stop(), "Failed to stop the server");
+}
+
+/* The same as test_tls_client_not_reading, on a TCP socket without TLS. The
+ * test configuration has no CONFIG_NET_CONTEXT_SNDTIMEO, so the send does not
+ * use SO_SNDTIMEO: it fails with ENOBUFS after CONFIG_NET_SOCKET_MAX_SEND_WAIT,
+ * which the server also takes as a send timeout.
+ */
+ZTEST(framework_tests_tls, test_tcp_client_not_reading)
+{
+	static const char request_large[] = "GET /large HTTP/1.1\r\n"
+					    "Host: 127.0.0.1:8081\r\n"
+					    "\r\n";
+	struct net_sockaddr_in sa = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(PLAIN_SERVER_PORT),
+	};
+	int send_wait_ms = MAX(CONFIG_HTTP_SERVER_CLIENT_INACTIVITY_TIMEOUT * MSEC_PER_SEC,
+			       CONFIG_NET_SOCKET_MAX_SEND_WAIT);
+	int sock_err;
+	int fd;
+	int ret;
+
+	zassert_ok(http_server_start(), "Failed to start the server");
+
+	fd = zsock_socket(NET_AF_INET, NET_SOCK_STREAM, NET_IPPROTO_TCP);
+	zassert_not_equal(fd, -1, "failed to create client socket (%d)", errno);
+
+	ret = zsock_inet_pton(NET_AF_INET, MY_IPV4_ADDR, &sa.sin_addr.s_addr);
+	zassert_equal(ret, 1, "inet_pton() failed to convert %s", MY_IPV4_ADDR);
+
+	ret = zsock_connect(fd, (struct net_sockaddr *)&sa, sizeof(sa));
+	zassert_not_equal(ret, -1, "failed to connect (%d)", errno);
+
+	ret = zsock_send(fd, request_large, sizeof(request_large) - 1, 0);
+	zassert_equal(ret, sizeof(request_large) - 1, "send() failed (%d)", errno);
+
+	/* fd does not read, so the server send must time out and reset */
+	sock_err = wait_for_reset(fd, K_MSEC(send_wait_ms + 3 * MSEC_PER_SEC));
+	zassert_equal(sock_err, ECONNRESET, "the stalled connection was not reset (%d)", sock_err);
+	zassert_equal(wait_for_no_connections(PLAIN_SERVER_PORT), 0,
+		      "the stalled connection is still open");
+
+	ret = zsock_close(fd);
+	zassert_not_equal(ret, -1, "close() failed (%d)", errno);
+
+	zassert_ok(http_server_stop(), "Failed to stop the server");
+}
+
+/* Much larger than the TCP windows, so that a client that reads slowly needs a
+ * long time to take it.
+ */
+static const uint8_t huge_body[65536];
+
+struct http_resource_detail_static huge_resource_detail = {
+	.common = {
+			.type = HTTP_RESOURCE_TYPE_STATIC,
+			.bitmask_of_supported_http_methods = BIT(HTTP_GET),
+		},
+	.static_data = huge_body,
+	.static_data_len = sizeof(huge_body),
+};
+
+HTTP_RESOURCE_DEFINE(huge_resource, test_http_service, "/huge", &huge_resource_detail);
+HTTP_RESOURCE_DEFINE(huge_plain_resource, test_plain_service, "/huge", &huge_resource_detail);
+
+/* Give the whole huge body in one chunk. The server sends a dynamic response
+ * with http_server_sendall_iov().
+ */
+static int huge_dynamic_cb(struct http_client_ctx *client, enum http_transaction_status status,
+			   const struct http_request_ctx *request_ctx,
+			   struct http_response_ctx *response_ctx, void *user_data)
+{
+	if (status == HTTP_SERVER_REQUEST_DATA_FINAL) {
+		response_ctx->body = huge_body;
+		response_ctx->body_len = sizeof(huge_body);
+		response_ctx->final_chunk = true;
+	}
+
+	return 0;
+}
+
+struct http_resource_detail_dynamic huge_dynamic_resource_detail = {
+	.common = {
+			.type = HTTP_RESOURCE_TYPE_DYNAMIC,
+			.bitmask_of_supported_http_methods = BIT(HTTP_GET),
+		},
+	.cb = huge_dynamic_cb,
+};
+
+HTTP_RESOURCE_DEFINE(huge_dynamic_resource, test_http_service, "/huge_dynamic",
+		     &huge_dynamic_resource_detail);
+
+/* A dynamic resource records the client that uses it, so each service gets a
+ * resource detail of its own.
+ */
+struct http_resource_detail_dynamic huge_dynamic_plain_resource_detail = {
+	.common = {
+			.type = HTTP_RESOURCE_TYPE_DYNAMIC,
+			.bitmask_of_supported_http_methods = BIT(HTTP_GET),
+		},
+	.cb = huge_dynamic_cb,
+};
+
+HTTP_RESOURCE_DEFINE(huge_dynamic_plain_resource, test_plain_service, "/huge_dynamic",
+		     &huge_dynamic_plain_resource_detail);
+
+/* The slow client takes SLOW_READ_SIZE bytes every SLOW_READ_INTERVAL_MS. Each
+ * read lets a send of the server go on well before the send timeout, but the
+ * huge body takes more than a minute.
+ */
+#define SLOW_READ_SIZE        1024
+#define SLOW_READ_INTERVAL_MS 1000
+
+/* The longest time that one send of the server can wait */
+#define INACTIVITY_TIMEOUT_MS (CONFIG_HTTP_SERVER_CLIENT_INACTIVITY_TIMEOUT * MSEC_PER_SEC)
+#define SEND_WAIT_MAX_MS      MAX(INACTIVITY_TIMEOUT_MS, CONFIG_NET_SOCKET_MAX_SEND_WAIT)
+
+/* The server must drop the slow client in this time */
+#define SLOW_CLIENT_DROP_MS                                                                        \
+	(CONFIG_HTTP_SERVER_RESPONSE_SEND_TIMEOUT * MSEC_PER_SEC + SEND_WAIT_MAX_MS +              \
+	 2 * SLOW_READ_INTERVAL_MS)
+
+/* Open a TCP connection to the service without TLS */
+static int plain_client_connect(void)
+{
+	struct net_sockaddr_in sa = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(PLAIN_SERVER_PORT),
+	};
+	int fd;
+	int ret;
+
+	fd = zsock_socket(NET_AF_INET, NET_SOCK_STREAM, NET_IPPROTO_TCP);
+	zassert_not_equal(fd, -1, "failed to create client socket (%d)", errno);
+
+	ret = zsock_inet_pton(NET_AF_INET, MY_IPV4_ADDR, &sa.sin_addr.s_addr);
+	zassert_equal(ret, 1, "inet_pton() failed to convert %s", MY_IPV4_ADDR);
+
+	ret = zsock_connect(fd, (struct net_sockaddr *)&sa, sizeof(sa));
+	zassert_not_equal(ret, -1, "failed to connect (%d)", errno);
+
+	return fd;
+}
+
+/* Client sockets of the tests of a client that reads slowly. A failed
+ * assertion can leave them open, so after() closes them.
+ */
+static int slow_client_fd = -1;
+static int other_client_fd = -1;
+
+/* Close the socket in *fd if it is open */
+static void close_client_fd(int *fd)
+{
+	if (*fd >= 0) {
+		(void)zsock_close(*fd);
+		*fd = -1;
+	}
+}
+
+/* The start of the answer to the other client */
+static const char other_answer[] = "HTTP/1.1 404";
+
+struct slow_read_result {
+	/* Error of the slow client socket, ECONNRESET after a reset */
+	int slow_err;
+	/* The other client got the start of the expected answer */
+	bool other_answered;
+};
+
+/* Read slowly from slow_fd until its connection fails, and wait for the answer
+ * on other_fd, for at most timeout.
+ */
+static void read_slowly(int slow_fd, int other_fd, k_timeout_t timeout,
+			struct slow_read_result *result)
+{
+	static uint8_t buf[SLOW_READ_SIZE];
+	char answer[sizeof(other_answer) - 1];
+	k_timepoint_t end = sys_timepoint_calc(timeout);
+	size_t answer_len = 0;
+	net_socklen_t optlen;
+	int ret;
+
+	memset(result, 0, sizeof(*result));
+
+	while (!sys_timepoint_expired(end)) {
+		k_msleep(SLOW_READ_INTERVAL_MS);
+
+		/* The start of the answer can come in more than one part */
+		if (answer_len < sizeof(answer)) {
+			ret = zsock_recv(other_fd, &answer[answer_len], sizeof(answer) - answer_len,
+					 ZSOCK_MSG_DONTWAIT);
+			if (ret > 0) {
+				answer_len += ret;
+			}
+
+			result->other_answered =
+				(answer_len == sizeof(answer)) &&
+				(memcmp(answer, other_answer, sizeof(answer)) == 0);
+		}
+
+		if (result->slow_err == 0) {
+			optlen = sizeof(result->slow_err);
+			ret = zsock_getsockopt(slow_fd, ZSOCK_SOL_SOCKET, ZSOCK_SO_ERROR,
+					       &result->slow_err, &optlen);
+			zassert_ok(ret, "getsockopt(SO_ERROR) failed (%d)", errno);
+		}
+
+		if (result->slow_err == 0) {
+			ret = zsock_recv(slow_fd, buf, sizeof(buf), ZSOCK_MSG_DONTWAIT);
+			if ((ret < 0) && (errno != EAGAIN)) {
+				result->slow_err = errno;
+			}
+		}
+
+		if ((result->slow_err != 0) && result->other_answered) {
+			break;
+		}
+	}
+}
+
+/* A client asks for a large response and then takes a little data before each
+ * send timeout. The server must drop it after
+ * CONFIG_HTTP_SERVER_RESPONSE_SEND_TIMEOUT, and answer another client.
+ * Without the limit, the slow client keeps the server for the whole response.
+ */
+static void check_client_reading_slowly(uint16_t port, const char *path)
+{
+	static const char request_missing[] = "GET /missing HTTP/1.1\r\n"
+					      "Host: 127.0.0.1:8001\r\n"
+					      "\r\n";
+	struct slow_read_result result;
+	char request[64];
+	int ret;
+
+	ret = snprintk(request, sizeof(request), "GET %s HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+		       path);
+	zassert_true((ret > 0) && (ret < sizeof(request)), "request too long");
+
+	ret = zsock_send(slow_client_fd, request, strlen(request), 0);
+	zassert_equal(ret, strlen(request), "send() failed (%d)", errno);
+
+	/* The service without TLS answers this client when the server thread is
+	 * free again. That service takes one client at a time, so in the tests
+	 * without TLS the server accepts this client only after it drops the
+	 * slow client.
+	 */
+	other_client_fd = plain_client_connect();
+	ret = zsock_send(other_client_fd, request_missing, sizeof(request_missing) - 1, 0);
+	zassert_equal(ret, sizeof(request_missing) - 1, "send() failed (%d)", errno);
+
+	read_slowly(slow_client_fd, other_client_fd, K_MSEC(SLOW_CLIENT_DROP_MS), &result);
+
+	ret = zsock_close(other_client_fd);
+	other_client_fd = -1;
+	zassert_not_equal(ret, -1, "close() failed on the other fd (%d)", errno);
+
+	ret = zsock_close(slow_client_fd);
+	slow_client_fd = -1;
+	zassert_not_equal(ret, -1, "close() failed on the slow fd (%d)", errno);
+
+	zassert_equal(result.slow_err, ECONNRESET, "the slow client was not reset (%d)",
+		      result.slow_err);
+	zassert_true(result.other_answered, "no answer to the other client");
+	zassert_equal(wait_for_no_connections(port), 0, "the slow connection is still open");
+}
+
+ZTEST(framework_tests_tls, test_tls_client_reading_slowly)
+{
+	zassert_ok(http_server_start(), "Failed to start the server");
+
+	slow_client_fd = tls_client_connect();
+	check_client_reading_slowly(SERVER_PORT, "/huge");
+
+	zassert_ok(http_server_stop(), "Failed to stop the server");
+}
+
+/* The same as test_tls_client_reading_slowly, for a dynamic response, which
+ * the server sends with sendmsg(). Over TLS one such call writes many records,
+ * so this also needs one send timeout for the whole call.
+ */
+ZTEST(framework_tests_tls, test_tls_client_reading_slowly_dynamic)
+{
+	zassert_ok(http_server_start(), "Failed to start the server");
+
+	slow_client_fd = tls_client_connect();
+	check_client_reading_slowly(SERVER_PORT, "/huge_dynamic");
+
+	zassert_ok(http_server_stop(), "Failed to stop the server");
+}
+
+/* The same as test_tls_client_reading_slowly, on a TCP socket without TLS */
+ZTEST(framework_tests_tls, test_tcp_client_reading_slowly)
+{
+	zassert_ok(http_server_start(), "Failed to start the server");
+
+	slow_client_fd = plain_client_connect();
+	check_client_reading_slowly(PLAIN_SERVER_PORT, "/huge");
+
+	zassert_ok(http_server_stop(), "Failed to stop the server");
+}
+
+/* The same as test_tls_client_reading_slowly_dynamic, on a TCP socket without
+ * TLS
+ */
+ZTEST(framework_tests_tls, test_tcp_client_reading_slowly_dynamic)
+{
+	zassert_ok(http_server_start(), "Failed to start the server");
+
+	slow_client_fd = plain_client_connect();
+	check_client_reading_slowly(PLAIN_SERVER_PORT, "/huge_dynamic");
+
+	zassert_ok(http_server_stop(), "Failed to stop the server");
+}
+
 static void *setup(void)
 {
 	int ret;
@@ -298,4 +791,16 @@ static void *setup(void)
 	return NULL;
 }
 
-ZTEST_SUITE(framework_tests_tls, NULL, setup, NULL, NULL, NULL);
+/* Stop the server also after a failed test, so that the next test can start
+ * it again. Also close the client sockets that a failed test left open.
+ */
+static void after(void *fixture)
+{
+	ARG_UNUSED(fixture);
+
+	close_client_fd(&slow_client_fd);
+	close_client_fd(&other_client_fd);
+	(void)http_server_stop();
+}
+
+ZTEST_SUITE(framework_tests_tls, NULL, setup, NULL, after, NULL);

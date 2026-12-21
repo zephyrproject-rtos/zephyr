@@ -12,11 +12,27 @@
 		zephyr,sram = &dram;
 	};
 
+	aliases {
+		sdhc0 = &sdhci;
+	};
+
 	dram: memory@10000000 {
 		compatible = "mmio-sram";
 		reg = <0x10000000 DT_SIZE_M(128)>;
 		device_type = "memory";
 	};
+};
+
+&pinctrl {
+	status = "okay";
+};
+
+&sdhci {
+	status = "okay";
+};
+
+&emmc_disk {
+	status = "okay";
 };
 
 &uart2 {

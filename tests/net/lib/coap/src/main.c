@@ -1198,6 +1198,38 @@ ZTEST(coap, test_tcp_control_block2_number_out_of_range)
 		      "Block context was updated from a refused option");
 }
 
+ZTEST(coap, test_tcp_append_block2_option_numbering)
+{
+	static const struct {
+		enum coap_block_size size;
+		uint32_t current;
+		uint32_t num;
+	} cases[] = {
+		{COAP_BLOCK_16, 48, 3},
+		{COAP_BLOCK_256, 768, 3},
+		{COAP_BLOCK_1024, 2048, 2},
+		{COAP_BLOCK_BERT, 2048, 2},
+	};
+
+	for (int i = 0; i < ARRAY_SIZE(cases); i++) {
+		struct coap_block_context ctx;
+		struct coap_packet req;
+		uint8_t data[64];
+		int r;
+
+		zassert_ok(coap_tcp_packet_init(&req, data, sizeof(data), 0, NULL,
+						COAP_METHOD_GET));
+		zassert_ok(coap_block_transfer_init(&ctx, cases[i].size, 0));
+		ctx.current = cases[i].current;
+
+		r = coap_tcp_append_block2_option(&req, &ctx);
+		zassert_ok(r, "Could not append Block2 option");
+		zassert_equal(coap_get_option_int(&req, COAP_OPTION_BLOCK2),
+			      (cases[i].num << 4) | cases[i].size,
+			      "Wrong Block2 option for case %d", i);
+	}
+}
+
 ZTEST(coap, test_block2_request_more_bit_ignored)
 {
 	struct coap_block_context ctx;
@@ -2795,6 +2827,54 @@ ZTEST(coap, test_critical_option_repeated)
 			zexpect_equal(bad, option, "wrong option reported for %u", option);
 		}
 	}
+}
+
+/* RFC 7252, section 5.4.6: options with an odd number are critical */
+ZTEST(coap, test_find_unrecognized_critical_option)
+{
+	/* 65000 and 65001 are from the range reserved for experiments */
+	static const uint16_t recognized[] = { 65001, COAP_OPTION_BLOCK2, COAP_OPTION_URI_PATH };
+	static const uint8_t payload[] = "payload";
+	struct coap_packet built, cpkt;
+	uint8_t buf[64];
+	uint16_t opt = 0U;
+
+	zassert_ok(coap_packet_init(&built, buf, sizeof(buf), COAP_VERSION_1, COAP_TYPE_CON, 0,
+				    NULL, COAP_METHOD_GET, 0x1234));
+	zassert_ok(coap_find_unrecognized_critical_option(&built, NULL, 0, &opt),
+		   "Option found in a packet without options");
+
+	zassert_ok(coap_packet_append_option(&built, COAP_OPTION_ETAG, "e", 1));
+	zassert_ok(coap_packet_append_option(&built, COAP_OPTION_URI_PATH, "a", 1));
+	zassert_ok(coap_packet_append_option(&built, COAP_OPTION_URI_PATH, "b", 1));
+	zassert_ok(coap_append_option_int(&built, COAP_OPTION_BLOCK2, 6));
+	zassert_ok(coap_packet_append_option(&built, 65000, "x", 1));
+	zassert_ok(coap_packet_append_option(&built, 65001, "y", 1));
+	zassert_ok(coap_packet_append_payload_marker(&built));
+	zassert_ok(coap_packet_append_payload(&built, payload, sizeof(payload)));
+
+	zassert_ok(coap_packet_parse(&cpkt, buf, built.offset, NULL, 0));
+
+	zassert_ok(coap_find_unrecognized_critical_option(&cpkt, recognized,
+							  ARRAY_SIZE(recognized), &opt),
+		   "Recognized or elective option reported");
+
+	/* The first unrecognized critical option of the packet is reported */
+	zassert_equal(coap_find_unrecognized_critical_option(&cpkt, recognized, 2, &opt),
+		      -ENOTSUP);
+	zassert_equal(opt, COAP_OPTION_URI_PATH);
+	zassert_equal(coap_find_unrecognized_critical_option(&cpkt, &recognized[1], 2, &opt),
+		      -ENOTSUP);
+	zassert_equal(opt, 65001);
+	zassert_equal(coap_find_unrecognized_critical_option(&cpkt, &recognized[2], 1, &opt),
+		      -ENOTSUP);
+	zassert_equal(opt, COAP_OPTION_BLOCK2);
+	zassert_equal(coap_find_unrecognized_critical_option(&cpkt, NULL, 0, &opt), -ENOTSUP);
+	zassert_equal(opt, COAP_OPTION_URI_PATH);
+
+	zassert_equal(coap_find_unrecognized_critical_option(NULL, NULL, 0, &opt), -EINVAL);
+	zassert_equal(coap_find_unrecognized_critical_option(&cpkt, NULL, 0, NULL), -EINVAL);
+	zassert_equal(coap_find_unrecognized_critical_option(&cpkt, NULL, 1, &opt), -EINVAL);
 }
 
 ZTEST_SUITE(coap, NULL, NULL, NULL, NULL, NULL);

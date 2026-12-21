@@ -30,6 +30,7 @@
 		led0 = &led0;
 		rtc = &rtc;
 		watchdog0 = &wdt0;
+		dmic0 = &dmic_dev;
 	};
 
 	leds {
@@ -195,6 +196,24 @@ zephyr_udc0: &usbd {
 
 &vreg {
 	status = "okay";
+};
+
+&dma {
+	status = "okay";
+};
+
+&pio0 {
+	status = "okay";
+
+	dmic_dev: pdm {
+		compatible = "raspberrypi,rp2040-pdm";
+		pinctrl-0 = <&pdm_default>;
+		pinctrl-names = "default";
+		clocks = <&clocks RPI_PICO_CLKID_CLK_SYS>;
+		dmas = <&dma 0 0 0>;
+		dma-names = "rx";
+		status = "okay";
+	};
 };
 
 /* Aliases for Arduino compatibility */

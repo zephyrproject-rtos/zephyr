@@ -8,6 +8,7 @@
 #include <zephyr/arch/riscv/irq.h>
 #include <zephyr/autoconf.h>
 #include <riscv/csr_clic.h>
+#include <pie_context.inc>
 
 /*
  * The per-context interrupt threshold CSR mintthresh (0x347) only exists on
@@ -54,9 +55,16 @@ SECTION_FUNC(exception.other, __soc_save_context)
 	csrr t0, 0x347
 	sw t0, __soc_esf_t_mintthresh_OFFSET(a0)
 #endif
+#ifdef CONFIG_RISCV_CUSTOM_ESPRESSIF_PIE_SHARING
+	__esp_pie_save_context a0, t0
+#endif
 	ret
 
 SECTION_FUNC(exception.other, __soc_restore_context)
+
+#ifdef CONFIG_RISCV_CUSTOM_ESPRESSIF_PIE_SHARING
+	__esp_pie_restore_context a0, t0, t1
+#endif
 
 #ifdef SOC_HAS_MINTTHRESH
 	/* Restore mintthresh (CSR 0x347) for the resumed context. */

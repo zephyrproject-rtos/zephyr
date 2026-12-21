@@ -386,13 +386,6 @@
 		interrupts = <97 1>;
 		status = "okay";
 	};
-
-	tstmr_0: timer@199000 {
-		compatible = "nxp,tstmr";
-		reg = <0x199000 0x8>;
-		clock-frequency = <DT_FREQ_M(1)>;
-		status = "disabled";
-	};
 };
 
 &pbridge1 {
@@ -569,6 +562,13 @@
 		clocks = <&clk_ctrl MCXW_CLOCK(0x208, MCXW_CLK_IP_MUX_NONE,
 					       MCXW_CLK_DIV_NONE,
 					       MCXW_CLK_MODE_ENABLED_LP_STALL)>;
+	};
+
+	tstmr_0: timer@19000 {
+		compatible = "nxp,tstmr";
+		reg = <0x19000 0x8>;
+		clock-frequency = <DT_FREQ_M(1)>;
+		status = "disabled";
 	};
 
 	ewm_0: ewm@1c000 {

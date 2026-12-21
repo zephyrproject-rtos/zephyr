@@ -53,8 +53,10 @@ static void double_tap_deferred(struct k_work *work)
 		return;
 	}
 
-	input_report_key(dev, cfg->single_tap_codes[entry->index], 1, true, K_FOREVER);
-	input_report_key(dev, cfg->single_tap_codes[entry->index], 0, true, K_FOREVER);
+	input_report_key(dev, cfg->single_tap_codes[entry->index], 1);
+	input_sync(dev);
+	input_report_key(dev, cfg->single_tap_codes[entry->index], 0);
+	input_sync(dev);
 }
 
 static void double_tap_cb(struct input_event *evt, void *user_data)
@@ -83,8 +85,10 @@ static void double_tap_cb(struct input_event *evt, void *user_data)
 	if (evt->value) {
 		if (atomic_set(&entry->first_tap, FIRST_TAP_IDLE) != FIRST_TAP_IDLE) {
 			k_work_cancel_delayable(&entry->work);
-			input_report_key(dev, cfg->double_tap_codes[i], 1, true, K_FOREVER);
-			input_report_key(dev, cfg->double_tap_codes[i], 0, true, K_FOREVER);
+			input_report_key(dev, cfg->double_tap_codes[i], 1);
+			input_sync(dev);
+			input_report_key(dev, cfg->double_tap_codes[i], 0);
+			input_sync(dev);
 		} else {
 			atomic_set(&entry->first_tap, FIRST_TAP_PRESSED);
 			input_work_schedule(&entry->work, K_MSEC(cfg->double_tap_delay_ms));

@@ -5,7 +5,7 @@ Overview
 
 ESP32-P4X-Function-EV-Board is an evaluation board from Espressif built around the
 ESP32-P4 SoC, a high-performance dual-core RISC-V MCU. The board pairs the bare
-SoC with 16 MB of on-board flash and 8 MB of external PSRAM, and exposes USB
+SoC with 16 MB of on-board flash and 32 MB of in-package PSRAM, and exposes USB
 Serial/JTAG, MIPI CSI/DSI, SD card and expansion headers for application
 development. For more information, check `ESP32-P4X-Function-EV-Board`_.
 
@@ -22,7 +22,7 @@ Hardware
 ESP32-P4X-Function-EV-Board ships with:
 
 - ESP32-P4 SoC (silicon revision v3.1) paired with 16 MB on-board flash and
-  8 MB external PSRAM
+  32 MB in-package PSRAM
 - USB-C connector wired to the on-chip USB Serial/JTAG controller
 - MIPI CSI camera connector
 - MIPI DSI display connector

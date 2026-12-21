@@ -145,8 +145,8 @@ satisfied and not sooner.
 
 A list of pollers is offered on each semaphore or FIFO and as many events
 can wait in it as the app wants.
-Notice that the waiters will be served in first-come-first-serve order,
-not in priority order.
+Notice that the waiters will be served in priority order, and in
+first-come-first-serve order among waiters of equal priority.
 
 In case of success, :c:func:`k_poll` returns 0. If it times out, it returns
 -:c:macro:`EAGAIN`.
@@ -351,11 +351,10 @@ waits on multiple kinds of kernel objects and handles polling timeouts.
 
 .. note::
     Because objects are only signaled if no other thread is waiting for them to
-    become available and only one thread can poll on a specific object, polling
-    is best used when objects are not subject of contention between multiple
-    threads, basically when a single thread operates as a main "server" or
-    "dispatcher" for multiple objects and is the only one trying to acquire
-    these objects.
+    become available, polling is best used when objects are not subject of
+    contention between multiple threads, basically when a single thread
+    operates as a main "server" or "dispatcher" for multiple objects and is
+    the only one trying to acquire these objects.
 
 Configuration Options
 *********************

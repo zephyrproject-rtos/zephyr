@@ -18,6 +18,8 @@
 #define SHT4X_HEATER_POWER_IDX_MAX	3
 #define SHT4X_HEATER_DURATION_IDX_MAX	2
 
+#define SHT4X_REPEATABILITY_HIGH_IDX	2
+
 /*
  * CRC parameters were taken from the
  * "Checksum Calculation" section of the datasheet.
@@ -65,7 +67,7 @@ static const int8_t heater_cmd[SHT4X_HEATER_POWER_IDX_MAX][SHT4X_HEATER_DURATION
 };
 
 static const uint32_t heater_wait_ms[SHT4X_HEATER_DURATION_IDX_MAX] = {
-	1000, 100
+	1100, 110
 };
 
 #endif /* ZEPHYR_DRIVERS_SENSOR_SHT4X_SHT4X_H_ */

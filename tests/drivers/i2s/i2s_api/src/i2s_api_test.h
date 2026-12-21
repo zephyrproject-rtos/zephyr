@@ -37,6 +37,11 @@ extern bool dir_both_supported;
 #endif
 #define BLOCK_SIZE (2 * sizeof(data_l))
 
+#define I2S_TEST_CLK_OPTS_EXTRA \
+	(IS_ENABLED(CONFIG_TEST_I2S_BIT_CLK_GATED) ? I2S_OPT_BIT_CLK_GATED : 0)
+#define I2S_API_TEST_OPTS (I2S_OPT_FRAME_CLK_CONTROLLER | I2S_OPT_BIT_CLK_CONTROLLER | \
+			   I2S_TEST_CLK_OPTS_EXTRA)
+
 #define NUM_RX_BLOCKS	4
 #define NUM_TX_BLOCKS	4
 

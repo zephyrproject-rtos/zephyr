@@ -9,6 +9,9 @@ measurement backends are available, selected with the ``CPU_LOAD_BACKEND`` Kconf
 Scheduler runtime statistics
    :kconfig:option:`CONFIG_CPU_LOAD_BACKEND_RUNTIME_STATS` derives the load from the scheduler
    per-CPU runtime statistics. It is portable across architectures and supports multiple CPUs.
+   Like the :ref:`thread runtime statistics <thread_runtime_stats>`, it does not fully count the
+   time spent in interrupt context, so it can show a lower load than the idle hook backend when
+   that time is significant.
 
 Architecture idle hooks
    :kconfig:option:`CONFIG_CPU_LOAD_BACKEND_IDLE_HOOK` measures the load using the architecture

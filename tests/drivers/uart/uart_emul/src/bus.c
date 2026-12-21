@@ -32,6 +32,9 @@ struct uart_emul_fixture {
 #endif /* CONFIG_UART_INTERRUPT_DRIVEN */
 #ifdef CONFIG_UART_ASYNC_API
 	struct k_event async_events;
+	uint8_t *rx_events[5];
+	size_t rx_event_count;
+	bool rx_pending_only;
 #endif /* CONFIG_UART_ASYNC_API */
 };
 
@@ -375,6 +378,94 @@ ZTEST_F(uart_emul, test_async_rx_buffer_release)
 	zexpect_true(uart_emul_wait_for_event(fixture, UART_RX_RDY));
 	zexpect_true(uart_emul_wait_for_event(fixture, UART_RX_DISABLED),
 		     "UART_RX_DISABLED event expected");
+}
+
+static void uart_emul_callback_rx_disable(const struct device *dev, struct uart_event *evt,
+					  void *user_data)
+{
+	struct uart_emul_fixture *fixture = user_data;
+
+	zassert_not_null(evt);
+
+	switch (evt->type) {
+	case UART_TX_DONE:
+	case UART_RX_RDY:
+		break;
+	case UART_RX_BUF_RELEASED:
+		zassert_not_null(evt->data.rx_buf.buf);
+		zassert_true(fixture->rx_event_count < ARRAY_SIZE(fixture->rx_events));
+
+		fixture->rx_events[fixture->rx_event_count++] = evt->data.rx_buf.buf;
+
+		if (fixture->rx_pending_only && evt->data.rx_buf.buf == fixture->rx_content) {
+			zexpect_ok(uart_rx_disable(dev));
+
+			/* Complete the stop before switching RX buffers */
+			zexpect_ok(uart_rx_enable(dev, &fixture->rx_content[1],
+						  sizeof(fixture->rx_content[1]), SYS_FOREVER_US));
+
+			fixture->rx_pending_only = false;
+			zexpect_ok(uart_rx_disable(dev));
+		}
+		break;
+	case UART_TX_ABORTED:
+		break;
+	case UART_RX_BUF_REQUEST:
+		zexpect_ok(uart_rx_buf_rsp(dev, fixture->tx_content, SAMPLE_DATA_SIZE));
+		if (!fixture->rx_pending_only) {
+			zexpect_ok(uart_rx_disable(dev));
+		}
+		break;
+	case UART_RX_DISABLED:
+		zassert_true(fixture->rx_event_count < ARRAY_SIZE(fixture->rx_events));
+		fixture->rx_events[fixture->rx_event_count++] = NULL;
+
+		if (!fixture->rx_pending_only) {
+			k_event_post(&fixture->async_events, ((uint32_t)1 << evt->type));
+		}
+		break;
+	case UART_RX_STOPPED:
+		break;
+	default:
+		break;
+	}
+}
+
+static void test_rx_disable(struct uart_emul_fixture *fixture, bool pending_only)
+{
+	uint8_t *expected[] = {
+		fixture->rx_content, fixture->tx_content, NULL, &fixture->rx_content[1], NULL,
+	};
+
+	size_t rx_len = pending_only ? SAMPLE_DATA_SIZE : 1;
+
+	fixture->rx_event_count = 0;
+	fixture->rx_pending_only = pending_only;
+
+	zassert_ok(uart_callback_set(fixture->dev, uart_emul_callback_rx_disable, fixture));
+
+	zassert_ok(uart_rx_enable(fixture->dev, fixture->rx_content, sizeof(fixture->rx_content),
+				  SYS_FOREVER_US));
+
+	zassert_equal(uart_emul_put_rx_data(fixture->dev, fixture->sample_data, rx_len), rx_len);
+
+	zassert_true(uart_emul_wait_for_event(fixture, UART_RX_DISABLED));
+
+	zassert_equal(fixture->rx_event_count, pending_only ? 5U : 3U);
+
+	for (size_t i = 0; i < fixture->rx_event_count; ++i) {
+		zassert_equal_ptr(fixture->rx_events[i], expected[i]);
+	}
+}
+
+ZTEST_F(uart_emul, test_async_rx_disable_active_pending)
+{
+	test_rx_disable(fixture, false);
+}
+
+ZTEST_F(uart_emul, test_async_rx_disable_disable_pending_only)
+{
+	test_rx_disable(fixture, true);
 }
 #endif /* CONFIG_UART_ASYNC_API */
 

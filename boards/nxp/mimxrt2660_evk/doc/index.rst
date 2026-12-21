@@ -39,21 +39,29 @@ For more information about the i.MX RT266x SoC and this board, see the
 Memory Layout
 =============
 
-This board executes in place from external flash and uses external RAM:
+Code executes in place from the XSPI0 NOR flash. By default, ``zephyr,sram``
+selects the 32 MiB XSPI1 PSRAM through the last-level cache (LLC) at
+``0x88000000``. Clock initialization uses ITCM for code and DTCM for its
+temporary stack while the XSPI controllers are unavailable.
 
-- ``zephyr,flash`` is the 64 MB XSPI0 NOR flash; code runs in place from it.
-- ``zephyr,sram`` is the 32 MB XSPI1 PSRAM; ``.data``, ``.bss`` and the kernel
-  stacks and heap live there.
-- ITCM holds the clock bring-up window code, and a scratch stack in the DTCM
-  carries the window itself: reprogramming the PLLs requires parking both XSPI
-  controllers, so for as long as the window is open neither the code nor the
-  stack it runs on may be in external memory. Nothing else has to move, so an
-  application keeps the full PSRAM for its own stacks and heap and the TCMs stay
-  free for it to use.
+To use all 768 KiB of on-chip SRAM instead, set ``zephyr,sram = &sys_sram;``
+in the devicetree ``chosen`` node. Keep all three banks fully enabled and do
+not place objects in their individual linker sections. To use just one bank,
+select ``&sram0``, ``&sram1``, or ``&sram2`` instead.
 
-The boot ROM initializes both memories from the boot header before this image
-runs -- the flash configuration block for the NOR and the external memory
-configuration data for the PSRAM.
+For DMA buffers in PSRAM, use the same LLC-window address for both the CPU
+and DMA. The direct window at ``0x80000000`` reaches the same storage; it is
+not extra RAM. With :kconfig:option:`CONFIG_NOCACHE_MEMORY`, the nocache
+section follows the chosen RAM and bypasses the CPU's L1 cache. In PSRAM it
+remains cacheable in the LLC. Other cacheable DMA buffers still require L1
+cache maintenance.
+
+SoC initialization enables Cortex-M85 branch prediction, matching the
+MCUXpresso SDK configuration, before enabling the L1 caches. This avoids the
+benchmark instruction-fetch fault observed with branch prediction disabled,
+without limiting the NOR port's outstanding reads. Both L1 caches and the
+PSRAM's write-back policy remain enabled. DMA buffers in cacheable PSRAM
+still require L1 cache maintenance.
 
 .. note::
    This SoC's boot ROM uses a container-based (AHAB) image format and does not
@@ -119,6 +127,9 @@ Connections and I/Os
 +-----------+-----------------+------------------------------------+
 | User SW   | WAKE GPIO0 0    | PIO1_0 (WAKE_SS_BTN)               |
 +-----------+-----------------+------------------------------------+
+| CAN1      | FlexCAN1 TX, RX | PIO2_16, PIO2_17 (TJA1040 U44,     |
+|           |                 | J74; J82 at 2-3)                   |
++-----------+-----------------+------------------------------------+
 | XSPI0     | SCLK0, SS0_N,   | PIO6_0, PIO6_1, PIO6_2..PIO6_5     |
 |           | DATA0..DATA3    | (quad; the flash is not wired      |
 |           |                 | octal on this board)               |
@@ -134,6 +145,11 @@ Connections and I/Os
 | GPIO test | VBAT GPIO0 2,   | PIO0_2 (J51 pin 2),                |
 |           | VBAT GPIO0 3    | PIO0_3 (J51 pin 3)                 |
 +-----------+-----------------+------------------------------------+
+| LPADC0    | ADC0 CH0A input | PIO3_0 (ball R2), J94 pin 13       |
+|           |                 | Input range 0-1.8 V                |
++-----------+-----------------+------------------------------------+
+| LPDAC     | DAC_OUT         | ball L5, test point TP29           |
++-----------+-----------------+------------------------------------+
 
 The debug console runs at 115200 8N1 on the MCU-Link virtual COM port.
 
@@ -142,6 +158,23 @@ and U34 analog switches, which select the LCD by default: move J53 to 1-2 to
 route them to LPSPI0. The board has no SPI target, so ``spi_loopback`` also needs
 J56 pin 5 (SDO) shorted to J56 pin 6 (SDI). ``gpio_basic_api`` needs J51 pin 2
 shorted to pin 3; no jumper change is required for those pads.
+
+SRAMC Expansion Interface
+=========================
+
+J73 is a reserved SRAMC connector. The board pinctrl defines DA00..DA15 on
+PIO5_1..PIO5_16, CS0# on PIO5_0, WE# on PIO5_17, OE# on PIO5_18, ADV# on
+PIO5_19 and WAIT0 on PIO5_20. LB# and UB# are not routed to J73.
+
+On revision C1, the SRAMC routing resistors are unpopulated, and these PIO5
+pads connect to the XSPI1 PSRAM by default. Using J73 requires hardware rework
+and an external SRAM device. The SRAMC controller is disabled by default to
+preserve the boot-initialized PSRAM used for application data, stacks and heap.
+Hardware use also requires a memory layout that does not depend on that PSRAM.
+
+The :zephyr_file:`tests/drivers/build_all/memc` overlay enables SRAMC and
+supplies a hypothetical external SRAM and timings for compilation only.
+It must not be run with the default PSRAM memory layout.
 
 System Clock
 ============
@@ -190,7 +223,7 @@ LPUART0 uses PERI3 divided by 5 (80 MHz):
                                            IMX_CCM_MUX_LPUART0_PERI3, 5, 1)>;
    };
 
-Only the LPUART driver reads that second entry today. A peripheral whose driver does
+Only the LPUART and LPADC drivers read that second entry today. A peripheral whose driver does
 not yet apply it keeps its root at the reset value, so adding the entry alone changes
 nothing for LPSPI, LPI2C or the others.
 

@@ -53,6 +53,9 @@ struct eth_fake_context {
 	 * cache-miss variant of the local-TX regression test).
 	 */
 	bool arp_seen;
+	/* Destination MAC of the last IPv6 UDP frame seen on this interface */
+	struct net_eth_addr last_ipv6_dst;
+	bool last_ipv6_seen;
 };
 
 static void eth_fake_iface_init(struct net_if *iface)
@@ -96,6 +99,21 @@ static int eth_fake_send(const struct device *dev,
 
 	if (eth_hdr->type == net_htons(NET_ETH_PTYPE_ARP)) {
 		ctx->arp_seen = true;
+		return 0;
+	}
+
+	if (eth_hdr->type == net_htons(NET_ETH_PTYPE_IPV6)) {
+		struct net_ipv6_hdr ip_hdr;
+
+		/* Only the test's UDP frames, not the stack's own ND/MLD traffic */
+		net_pkt_set_overwrite(pkt, true);
+		net_pkt_cursor_init(pkt);
+		if (net_pkt_skip(pkt, sizeof(*eth_hdr)) == 0 &&
+		    net_pkt_read(pkt, &ip_hdr, sizeof(ip_hdr)) == 0 &&
+		    ip_hdr.nexthdr == NET_IPPROTO_UDP) {
+			memcpy(&ctx->last_ipv6_dst, &eth_hdr->dst, sizeof(ctx->last_ipv6_dst));
+			ctx->last_ipv6_seen = true;
+		}
 		return 0;
 	}
 
@@ -670,6 +688,70 @@ static void test_local_unicast_delivered_to_bridge(void)
 	check_free_packet_count();
 }
 #endif /* CONFIG_NET_IPV4 */
+
+#if defined(CONFIG_NET_IPV6)
+/* Locally originated IPv6 multicast must leave the member ports with its
+ * 33:33:xx:xx:xx:xx MAC, not broadcast: the ports see the family reset to
+ * AF_UNSPEC, so the Ethernet layer does not map the address itself.
+ */
+static void test_local_ipv6_tx_mcast(void)
+{
+	const struct net_eth_addr expected = {
+		.addr = { 0x33, 0x33, 0x00, 0x00, 0x00, 0x01 }
+	};
+	static uint8_t payload[] = { 'p', 'i', 'n', 'g' };
+	struct net_ipv6_hdr ip_hdr = { 0 };
+	struct net_in6_addr dst;
+	bool checked = false;
+	struct net_pkt *pkt;
+	int i, ret;
+
+	for (i = 0; i < 3; i++) {
+		eth_fake_data[i].last_ipv6_seen = false;
+	}
+
+	pkt = net_pkt_alloc_with_buffer(bridge, sizeof(ip_hdr) + sizeof(payload),
+					NET_AF_INET6, NET_IPPROTO_UDP, K_FOREVER);
+	zassert_not_null(pkt, "");
+
+	net_ipv6_addr_create_ll_allnodes_mcast(&dst);
+	ip_hdr.vtc = 0x60;
+	ip_hdr.len = net_htons(sizeof(payload));
+	ip_hdr.nexthdr = NET_IPPROTO_UDP;
+	ip_hdr.hop_limit = 1;
+	net_ipv6_addr_copy_raw(ip_hdr.dst, (uint8_t *)&dst);
+
+	ret = net_pkt_write(pkt, &ip_hdr, sizeof(ip_hdr));
+	zassert_equal(ret, 0, "");
+	ret = net_pkt_write(pkt, payload, sizeof(payload));
+	zassert_equal(ret, 0, "");
+
+	net_pkt_cursor_init(pkt);
+	net_pkt_set_family(pkt, NET_AF_INET6);
+	net_pkt_set_ll_proto_type(pkt, NET_ETH_PTYPE_IPV6);
+
+	net_if_queue_tx(bridge, pkt);
+
+	/* give time to the processing threads to run */
+	k_sleep(K_MSEC(100));
+
+	for (i = 0; i < 3; i++) {
+		if (!eth_fake_data[i].last_ipv6_seen) {
+			continue;
+		}
+
+		checked = true;
+
+		zassert_mem_equal(&eth_fake_data[i].last_ipv6_dst, &expected, sizeof(expected),
+				  "iface %d: wrong IPv6 frame dst MAC",
+				  net_if_get_by_iface(eth_fake_data[i].iface));
+	}
+
+	zassert_true(checked, "no IPv6 frame egressed any member port");
+
+	check_free_packet_count();
+}
+#endif /* CONFIG_NET_IPV6 */
 
 static void test_recv_with_bridge(void)
 {
@@ -1335,6 +1417,9 @@ ZTEST(net_eth_bridge, test_net_eth_bridge)
 	test_local_ipv4_tx_unicast_arp_miss();
 	test_local_ipv4_tx_bcast_mcast();
 	test_local_unicast_delivered_to_bridge();
+#endif
+#if defined(CONFIG_NET_IPV6)
+	test_local_ipv6_tx_mcast();
 #endif
 	test_recv_with_bridge();
 	test_recv_no_forwarding_port();

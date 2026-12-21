@@ -310,6 +310,8 @@ static inline int mss_spi_hw_mode_set(const struct mss_spi_config *cfg, unsigned
 
 static void mss_spi_interrupt(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mss_spi_config *cfg = dev->config;
 	struct mss_spi_data *data = dev->data;
 	struct spi_context *ctx = &data->ctx;
@@ -325,6 +327,8 @@ static void mss_spi_interrupt(const struct device *dev)
 
 static int mss_spi_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mss_spi_config *cfg = dev->config;
 	struct mss_spi_data *data = dev->data;
 
@@ -417,6 +421,7 @@ static int mss_spi_transceive_blocking(const struct device *dev, const struct sp
 				       const struct spi_buf_set *tx_bufs,
 				       const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	return mss_spi_transceive(dev, spi_cfg, tx_bufs, rx_bufs, false, NULL, NULL);
 }
@@ -427,6 +432,8 @@ static int mss_spi_transceive_async(const struct device *dev, const struct spi_c
 				    const struct spi_buf_set *rx_bufs, spi_callback_t cb,
 				    void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return mss_spi_transceive(dev, spi_cfg, tx_bufs, rx_bufs, true, cb, userdata);
 }
 #endif /* CONFIG_SPI_ASYNC */

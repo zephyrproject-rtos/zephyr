@@ -1494,10 +1494,12 @@ static bool select_iface_from_peer(struct net_context *context)
 /* With the addresses checked, check_ip() turns packets to the host itself
  * around before they reach L2, so they need no next hop.
  */
-static bool ipv4_dst_is_turned_around(const struct net_in_addr *dst)
+static bool ipv4_dst_is_turned_around(struct net_if *iface, const struct net_in_addr *dst)
 {
 	return IS_ENABLED(CONFIG_NET_IP_ADDR_CHECK) &&
-	       (net_ipv4_is_addr_loopback(dst) || net_ipv4_is_my_addr(dst));
+	       (net_ipv4_is_addr_loopback(dst) ||
+		(!net_ipv4_is_addr_bcast(iface, dst) &&
+		 net_if_ipv4_addr_lookup(dst, NULL) != NULL));
 }
 
 /* Check whether the socket may not send to the address because it is a
@@ -1727,7 +1729,7 @@ int net_context_connect(struct net_context *context,
 		}
 		if (addr4->sin_addr.s_addr != NET_INADDR_ANY && iface != NULL &&
 		    !net_if_is_ip_offloaded(iface) &&
-		    !ipv4_dst_is_turned_around(&addr4->sin_addr)) {
+		    !ipv4_dst_is_turned_around(iface, &addr4->sin_addr)) {
 			const struct net_in_addr *src;
 
 			if (laddr != NULL &&
@@ -2752,8 +2754,13 @@ static bool is_dst_onlink(struct net_if *iface, net_sa_family_t family, const vo
 	if (IS_ENABLED(CONFIG_NET_IPV4) && family == NET_AF_INET) {
 		const struct net_in_addr *dst4 = dst;
 
+		/* A subnet broadcast address matches net_if_ipv4_addr_mask_cmp() below.
+		 * The limited broadcast address is on-link only with the native IPv4
+		 * stack, as in net_ipv4_is_addr_bcast().
+		 */
 		if (net_ipv4_is_addr_mcast(dst4) || net_ipv4_is_ll_addr(dst4) ||
-		    net_ipv4_is_addr_bcast(iface, dst4)) {
+		    (IS_ENABLED(CONFIG_NET_NATIVE_IPV4) &&
+		     net_ipv4_addr_cmp(dst4, net_ipv4_broadcast_address()))) {
 			return true;
 		}
 
@@ -2919,6 +2926,11 @@ static int context_setup_udp_packet(struct net_context *context,
 	unsigned int ifindex = 0U;
 	bool have_src = get_msg_src_addr_hint(msg, family, &src6, &src4, &ifindex);
 
+	ret = bind_default(context);
+	if (ret < 0) {
+		return ret;
+	}
+
 	if (IS_ENABLED(CONFIG_NET_IPV6) && family == NET_AF_INET6) {
 		struct net_sockaddr_in6 *addr6 = (struct net_sockaddr_in6 *)dst_addr;
 
@@ -2957,11 +2969,6 @@ static int context_setup_udp_packet(struct net_context *context,
 	}
 
 	if (ret < 0) {
-		return ret;
-	}
-
-	ret = bind_default(context);
-	if (ret) {
 		return ret;
 	}
 
@@ -4413,7 +4420,7 @@ static void udp_dplpmtud_kick(struct net_context *context)
 		/* Another transport is probing the shared per-destination entry
 		 * (RFC 9869 coexistence); back off and re-check later.
 		 */
-		(void)k_work_reschedule(timer,
+		(void)net_work_reschedule(timer,
 			K_MSEC(CONFIG_NET_UDP_OPTIONS_DPLPMTUD_PROBE_TIMEOUT_MS));
 		return;
 	}
@@ -4423,19 +4430,19 @@ static void udp_dplpmtud_kick(struct net_context *context)
 		/* Search complete (or nothing to do): schedule a periodic raise
 		 * probe to detect a later PMTU increase.
 		 */
-		(void)k_work_reschedule(timer,
+		(void)net_work_reschedule(timer,
 			K_MSEC(CONFIG_NET_UDP_OPTIONS_DPLPMTUD_RAISE_TIMEOUT_MS));
 		return;
 	}
 
 	ret = net_dplpmtud_on_path_probe_sent(path, (uint16_t)size);
 	if (ret == -EALREADY) {
-		(void)k_work_reschedule(timer,
+		(void)net_work_reschedule(timer,
 			K_MSEC(CONFIG_NET_UDP_OPTIONS_DPLPMTUD_PROBE_TIMEOUT_MS));
 		return;
 	} else if (ret == -EMSGSIZE) {
 		net_dplpmtud_set_path_max_plpmtu(path, (uint16_t)(size - 1));
-		(void)k_work_reschedule(timer, K_NO_WAIT);
+		(void)net_work_reschedule(timer, K_NO_WAIT);
 		return;
 	} else if (ret < 0) {
 		return;
@@ -4464,7 +4471,7 @@ static void udp_dplpmtud_kick(struct net_context *context)
 			net_dplpmtud_set_path_max_plpmtu(path, (uint16_t)(size - 1));
 		}
 
-		(void)k_work_reschedule(timer,
+		(void)net_work_reschedule(timer,
 			K_MSEC(CONFIG_NET_UDP_OPTIONS_DPLPMTUD_PROBE_TIMEOUT_MS));
 		return;
 	}
@@ -4472,7 +4479,7 @@ static void udp_dplpmtud_kick(struct net_context *context)
 	context->options.udp_opt.dplpmtud.token = token;
 	context->options.udp_opt.dplpmtud.probe_size = (uint16_t)size;
 
-	(void)k_work_reschedule(timer,
+	(void)net_work_reschedule(timer,
 		K_MSEC(CONFIG_NET_UDP_OPTIONS_DPLPMTUD_PROBE_TIMEOUT_MS));
 }
 
@@ -4663,8 +4670,8 @@ static void context_udp_dplpmtud_rx(struct net_context *context,
 		/* Launch the next probe from the timer work rather than
 		 * transmitting synchronously in the RX path.
 		 */
-		(void)k_work_reschedule(&context->options.udp_opt.dplpmtud.timer,
-					K_NO_WAIT);
+		(void)net_work_reschedule(&context->options.udp_opt.dplpmtud.timer,
+					  K_NO_WAIT);
 	}
 
 	/* Responder: echo a received REQ token back as RES, unless the
@@ -4676,7 +4683,7 @@ static void context_udp_dplpmtud_rx(struct net_context *context,
 	    udp_dplpmtud_echo_allowed(context)) {
 		if (udp_dplpmtud_stash_echo(context, ip_hdr, proto_hdr,
 					    info.req_token) == 0) {
-			(void)k_work_submit(
+			(void)net_work_submit(
 				&context->options.udp_opt.dplpmtud.echo_work);
 		}
 	}

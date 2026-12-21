@@ -357,7 +357,7 @@ static int clic_init(const struct device *dev)
 #define CLIC_INTC_DEVICE_INIT(n)                                                                   \
 	CLIC_INTC_DATA_INIT(n)                                                                     \
 	CLIC_INTC_CONFIG_INIT(n)                                                                   \
-	DEVICE_DT_INST_DEFINE(n, &clic_init, NULL, &clic_data_##n, &clic_config_##n, PRE_KERNEL_1, \
+	DEVICE_DT_INST_DEFINE(n, clic_init, NULL, &clic_data_##n, &clic_config_##n, PRE_KERNEL_1,  \
 			      CONFIG_INTC_INIT_PRIORITY, NULL);
 
 DT_INST_FOREACH_STATUS_OKAY(CLIC_INTC_DEVICE_INIT)

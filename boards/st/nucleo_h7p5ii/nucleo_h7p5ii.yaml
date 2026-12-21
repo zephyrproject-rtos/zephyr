@@ -14,8 +14,12 @@ supported:
   - arduino_gpio
   - arduino_i2c
   - arduino_spi
+  - can
+  - crc
+  - entropy
   - gpio
   - i2c
+  - rtc
   - spi
   - uart
 vendor: st

@@ -318,6 +318,8 @@ struct flash_bflb_pad_cfg {
 	uint8_t             read_delay;
 	bool                clock_invert;
 	bool                rx_clock_invert;
+	uint8_t             manual_read_delay;
+	bool                manual_rx_clock_invert;
 	uint8_t             dod;
 	uint8_t             did;
 	uint8_t             csd;
@@ -342,6 +344,8 @@ struct flash_bflb_device_cfg {
 	uint8_t                            jedec_id[3];
 	uint32_t                          *init_seq;
 	size_t                             init_seq_len;
+	uint32_t                          *init_seq_delays;
+	size_t                             init_seq_delays_len;
 	uint8_t                           *quirk_bytes_write;
 	size_t                             quirk_bytes_write_len;
 	uint8_t                           *quirk_bytes_read;

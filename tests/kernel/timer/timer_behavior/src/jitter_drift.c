@@ -224,11 +224,12 @@ static void do_test_using(void (*sample_collection_fn)(void), const char *mechan
 		(double)CONFIG_TIMER_TEST_PERIOD * (double)sys_clock_hw_cycles_per_sec()
 		/ 1000000.0;
 	/*
-	 * Expected period drift(us) due to round up/down errors during the
-	 * conversion between ticks, cycles and delay.
+	 * Expected period drift(us) from rounding the period to whole ticks.
+	 * A tick lasts HW/ticks cycles on average, even when that is not a
+	 * whole number.
 	 */
-	uint32_t cyc_per_tick = sys_clock_hw_cycles_per_sec()
-				/ CONFIG_SYS_CLOCK_TICKS_PER_SEC;
+	double cyc_per_tick = (double)sys_clock_hw_cycles_per_sec()
+			      / CONFIG_SYS_CLOCK_TICKS_PER_SEC;
 	double expected_period_drift = ((double)actual_timeout.ticks * cyc_per_tick
 		- expected_period) / sys_clock_hw_cycles_per_sec() * 1000000;
 	double expected_time_drift_us = expected_period_drift
@@ -375,6 +376,16 @@ static void do_test_using(void (*sample_collection_fn)(void), const char *mechan
 		     time_diff_us_abs, test_period);
 }
 
+/**
+ * @brief Measure jitter and drift of a periodic timer
+ *
+ * @details Collect expiry samples from a periodic timer using its built-in
+ * auto-restart and verify the jitter and drift relative to the configured
+ * period stay within expected bounds.
+ *
+ * @ingroup kernel_timer_tests
+ * @see k_timer_start()
+ */
 ZTEST(timer_jitter_drift, test_jitter_drift_timer_period)
 {
 	TC_PRINT("periodic timer behavior test using built-in restart mechanism\n");
@@ -389,6 +400,16 @@ ZTEST(timer_jitter_drift, test_jitter_drift_timer_period)
 	do_test_using(collect_timer_period_time_samples, "builtin");
 }
 
+/**
+ * @brief Measure jitter and drift of a timer restarted with a delay
+ *
+ * @details Collect expiry samples by explicitly restarting the timer with a
+ * delay each period and verify the jitter and drift relative to the configured
+ * period stay within expected bounds.
+ *
+ * @ingroup kernel_timer_tests
+ * @see k_timer_start()
+ */
 ZTEST(timer_jitter_drift, test_jitter_drift_timer_startdelay)
 {
 	TC_PRINT("periodic timer behavior test using explicit start with delay\n");

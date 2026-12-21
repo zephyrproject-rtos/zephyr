@@ -161,10 +161,6 @@
 	};
 
 	soc {
-		sram0: memory@20000000 {
-			compatible = "mmio-sram";
-		};
-
 		vref0: vref@40030000 {
 			compatible = "ti,mspm0-vref";
 			reg = <0x40030000 0x2000>;
@@ -276,7 +272,6 @@
 			reg = <0x4042a000 0x2000>;
 			interrupts = <31 0>;
 			#dma-cells = <2>;
-			dma-channels = <7>;
 			status = "disabled";
 		};
 

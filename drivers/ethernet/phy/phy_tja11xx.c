@@ -227,7 +227,7 @@ static DEVICE_API(ethphy, phy_tja11xx_api) = {
 	static struct phy_tja11xx_data phy_tja11xx_data_##n = {                                    \
 		.sem = Z_SEM_INITIALIZER(phy_tja11xx_data_##n.sem, 1, 1),                          \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(n, &phy_tja11xx_init, NULL, &phy_tja11xx_data_##n,                   \
+	DEVICE_DT_INST_DEFINE(n, phy_tja11xx_init, NULL, &phy_tja11xx_data_##n,                    \
 				&phy_tja11xx_config_##n, POST_KERNEL, CONFIG_PHY_INIT_PRIORITY,    \
 				&phy_tja11xx_api);
 

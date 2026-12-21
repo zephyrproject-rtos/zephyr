@@ -25,8 +25,6 @@
 
 LOG_MODULE_REGISTER(display_esp32_dsi, CONFIG_DISPLAY_LOG_LEVEL);
 
-#define DISPLAY_ESP32_DSI_GDMA_CLK_TIMEOUT_US 1000
-
 /* A caller that renders into its own frames alternates between them, so each
  * one needs a link list item of its own. Rewriting a single shared item points
  * the scanout at the next frame while the panel is still reading the previous
@@ -334,17 +332,6 @@ static int display_esp32_dsi_dma_setup(const struct device *dev)
 	struct display_esp32_dsi_data *data = dev->data;
 	dw_gdma_dev_t *dma = DW_GDMA_LL_GET_HW(0);
 	uint8_t ch = data->dma_channel;
-
-	dw_gdma_ll_enable_bus_clock(0, true);
-	if (!WAIT_FOR(dw_gdma_ll_is_bus_clock_enabled(0), DISPLAY_ESP32_DSI_GDMA_CLK_TIMEOUT_US,
-		      k_busy_wait(1))) {
-		LOG_ERR("GDMA bus clock did not come up");
-		return -ETIMEDOUT;
-	}
-	dw_gdma_ll_reset(dma);
-
-	dw_gdma_ll_enable_controller(dma, true);
-	dw_gdma_ll_enable_intr_global(dma, true);
 
 	dw_gdma_ll_channel_enable(dma, ch, false);
 
@@ -959,7 +946,7 @@ static int display_esp32_dsi_unregister_event_cb(const struct device *dev, uint3
 	k_spinlock_key_t key;
 
 	if (reg_handle != 1) {
-		return -EINVAL;
+		return -EPERM;
 	}
 
 	key = k_spin_lock(&data->lock);
@@ -1025,7 +1012,7 @@ static int display_esp32_dsi_init(const struct device *dev)
 	static const struct device *const display_esp32_dsi_panels_##inst[] = {                    \
 		DISPLAY_ESP32_DSI_PANEL(inst)};                                                    \
 	static const pixel_format_t esp32_dsi_supported_formats_##inst[] = {                       \
-		DT_INST_PROP(inst, pixel_format), 0};                                              \
+		PIX_FMT_DT_INST(inst), 0};                                                         \
 	static const struct display_esp32_dsi_config display_esp32_dsi_config_##inst = {           \
 		.dma_channel = DT_INST_PROP(inst, dma_channel),                                    \
 		.irq_source = DT_INST_IRQ_BY_IDX(inst, 0, irq),                                    \
@@ -1036,7 +1023,7 @@ static int display_esp32_dsi_init(const struct device *dev)
 				 : NULL,                                                           \
 		.width = DT_INST_PROP(inst, width),                                                \
 		.height = DT_INST_PROP(inst, height),                                              \
-		.pixel_format = DT_INST_PROP(inst, pixel_format),                                  \
+		.pixel_format = PIX_FMT_DT_INST(inst),                                             \
 		.supported_pixel_formats = esp32_dsi_supported_formats_##inst,                     \
 	};                                                                                         \
 	DEVICE_DT_INST_DEFINE(inst, display_esp32_dsi_init, NULL, &display_esp32_dsi_data_##inst,  \

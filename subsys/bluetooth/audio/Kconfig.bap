@@ -80,7 +80,7 @@ config BT_AUDIO_CODEC_CAP_MAX_METADATA_SIZE
 
 if BT_BAP_UNICAST_CLIENT
 config BT_BAP_UNICAST_CLIENT_GROUP_COUNT
-	int "Basic Audio Unicast Group count"
+	int "Unicast Client group count"
 	default BT_ISO_MAX_CIG
 	range 1 BT_ISO_MAX_CIG
 	help
@@ -88,7 +88,7 @@ config BT_BAP_UNICAST_CLIENT_GROUP_COUNT
 	  the unicast client.
 
 config BT_BAP_UNICAST_CLIENT_GROUP_CIS_COUNT
-	int "Basic Audio Profile Unicast Group Connected Isochronous Stream (CIS) count"
+	int "Unicast Client group CIS count"
 	depends on BT_BAP_UNICAST_CLIENT_GROUP_COUNT > 0
 	default 1
 	range 1 BT_ISO_MAX_CHAN if BT_ISO_MAX_CHAN < 31
@@ -99,7 +99,7 @@ config BT_BAP_UNICAST_CLIENT_GROUP_CIS_COUNT
 	  BAP audio streams per group may be up to twice of this value.
 
 config BT_BAP_UNICAST_CLIENT_ASE_SNK_COUNT
-	int "Basic Audio Profile ASE Sink count"
+	int "Unicast Client ASE Sink count"
 	default 2
 	range 0 $(UINT8_MAX)
 	help
@@ -107,7 +107,7 @@ config BT_BAP_UNICAST_CLIENT_ASE_SNK_COUNT
 	  instances for Basic Audio Profile on a per connection basis.
 
 config BT_BAP_UNICAST_CLIENT_ASE_SRC_COUNT
-	int "Basic Audio Profile ASE Source count"
+	int "Unicast Client ASE Source count"
 	default 2
 	range 0 $(UINT8_MAX)
 	help
@@ -122,7 +122,7 @@ config BT_BAP_UNICAST_CLIENT_ASE_SRC
 
 endif # BT_BAP_UNICAST_CLIENT
 
-config BT_BAP_BROADCAST_SOURCE
+menuconfig BT_BAP_BROADCAST_SOURCE
 	bool "Bluetooth Broadcast Source Audio Support"
 	depends on BT_ISO_BROADCASTER
 	depends on BT_AUDIO_CODEC_CFG_MAX_DATA_SIZE >= 19 # Minimum requirement for LC3 per BAP
@@ -132,7 +132,7 @@ config BT_BAP_BROADCAST_SOURCE
 if BT_BAP_BROADCAST_SOURCE
 
 config BT_BAP_BROADCAST_SRC_SUBGROUP_COUNT
-	int "Basic Audio Broadcast Source subgroup count"
+	int "Subgroup count"
 	default 1
 	range 1 BT_ISO_MAX_CHAN if BT_ISO_MAX_CHAN < 31
 	range 1 31
@@ -141,7 +141,7 @@ config BT_BAP_BROADCAST_SRC_SUBGROUP_COUNT
 	  to support.
 
 config BT_BAP_BROADCAST_SRC_COUNT
-	int "Basic Audio Broadcaster source count"
+	int "Source count"
 	default 1
 	range 1 BT_ISO_MAX_BIG
 	help
@@ -151,7 +151,7 @@ config BT_BAP_BROADCAST_SRC_COUNT
 
 
 config BT_BAP_BROADCAST_SRC_STREAM_COUNT
-	int "Basic Audio Broadcast Source Stream count"
+	int "Stream count"
 	default 1
 	range 1 BT_ISO_MAX_CHAN if BT_ISO_MAX_CHAN < 31
 	range 1 31
@@ -161,7 +161,7 @@ config BT_BAP_BROADCAST_SRC_STREAM_COUNT
 
 endif # BT_BAP_BROADCAST_SOURCE
 
-config BT_BAP_BROADCAST_SINK
+menuconfig BT_BAP_BROADCAST_SINK
 	bool "Bluetooth Broadcast Sink Audio Support"
 	depends on BT_ISO_SYNC_RECEIVER
 	depends on BT_PAC_SNK
@@ -175,7 +175,7 @@ config BT_BAP_BROADCAST_SINK
 if BT_BAP_BROADCAST_SINK
 
 config BT_BAP_BROADCAST_SNK_SUBGROUP_COUNT
-	int "Basic Audio Profile Broadcast Sink subgroup count"
+	int "Subgroup count"
 	default BT_BAP_BASS_MAX_SUBGROUPS
 	range 1 BT_BAP_BASS_MAX_SUBGROUPS
 	help
@@ -183,7 +183,7 @@ config BT_BAP_BROADCAST_SNK_SUBGROUP_COUNT
 	  to support.
 
 config BT_BAP_BROADCAST_SNK_COUNT
-	int "Basic Audio Broadcaster Sink count"
+	int "Sink count"
 	default 1
 	range 0 BT_ISO_MAX_BIG
 	help
@@ -192,7 +192,7 @@ config BT_BAP_BROADCAST_SNK_COUNT
 	  (up to BT_BAP_BROADCAST_SNK_STREAM_COUNT per broadcast sink).
 
 config BT_BAP_BROADCAST_SNK_STREAM_COUNT
-	int "Basic Audio Broadcast Sink Stream count"
+	int "Stream count"
 	depends on BT_BAP_BROADCAST_SNK_COUNT > 0
 	default 1
 	range 1 BT_ISO_MAX_CHAN if BT_ISO_MAX_CHAN < 31
@@ -203,7 +203,7 @@ config BT_BAP_BROADCAST_SNK_STREAM_COUNT
 
 endif # BT_BAP_BROADCAST_SINK
 
-config BT_BAP_SCAN_DELEGATOR
+menuconfig BT_BAP_SCAN_DELEGATOR
 	bool "Basic Audio Profile Scan Delegator role support"
 	depends on BT_EXT_ADV
 	depends on BT_PER_ADV_SYNC
@@ -219,7 +219,7 @@ config BT_BAP_SCAN_DELEGATOR
 if BT_BAP_SCAN_DELEGATOR
 
 config BT_BAP_SCAN_DELEGATOR_RECV_STATE_COUNT
-	int "Scan Delegator Receive State Count"
+	int "Receive State Count"
 	default 1
 	range 1 3
 	help
@@ -238,7 +238,7 @@ config BT_BAP_SCAN_DELEGATOR_BUF_TIMEOUT
 
 endif # BT_BAP_SCAN_DELEGATOR
 
-config BT_BAP_BROADCAST_ASSISTANT
+menuconfig BT_BAP_BROADCAST_ASSISTANT
 	bool "Basic Audio Profile Broadcast Assistant role support"
 	depends on BT_EXT_ADV
 	depends on BT_PER_ADV_SYNC
@@ -255,7 +255,7 @@ config BT_BAP_BROADCAST_ASSISTANT
 if BT_BAP_BROADCAST_ASSISTANT
 
 config BT_BAP_BROADCAST_ASSISTANT_RECV_STATE_COUNT
-	int "Broadcast Assistant Max Receive State Count"
+	int "Max Receive State Count"
 	default 1
 	range 1 $(UINT8_MAX)
 	help

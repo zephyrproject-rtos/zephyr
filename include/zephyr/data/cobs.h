@@ -96,7 +96,7 @@ extern "C" {
  */
 static inline size_t cobs_max_encoded_len(size_t decoded_size, uint32_t flags)
 {
-	size_t len = decoded_size + decoded_size / 254U + 1U;
+	size_t len = (decoded_size == 0U) ? 1U : decoded_size + DIV_ROUND_UP(decoded_size, 254U);
 
 	if ((flags & COBS_FLAG_TRAILING_DELIMITER) != 0U) {
 		len++;

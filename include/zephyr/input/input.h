@@ -33,10 +33,22 @@
 #include <zephyr/kernel.h>
 #include <zephyr/kernel/dedicated_workq.h>
 #include <zephyr/sys/iterable_sections.h>
+#include <zephyr/sys/util.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/**
+ * @brief Common input driver data.
+ *
+ * This structure **must** be placed first in every input driver's data
+ * structure.
+ */
+struct input_common_data {
+	/** True if an event has been reported since the last sync. */
+	bool sync_pending;
+};
 
 /**
  * @brief Input event structure.
@@ -48,13 +60,12 @@ extern "C" {
 struct input_event {
 	/** Device generating the event or NULL. */
 	const struct device *dev;
-	/** Sync flag. */
-	uint8_t sync;
 	/** Event type (see @ref INPUT_EV_CODES). */
 	uint8_t type;
 	/**
-	 * Event code (see @ref INPUT_KEY_CODES, @ref INPUT_BTN_CODES,
-	 * @ref INPUT_ABS_CODES, @ref INPUT_REL_CODES, @ref INPUT_MSC_CODES).
+	 * Event code (see @ref INPUT_SYN_CODES, @ref INPUT_KEY_CODES,
+	 * @ref INPUT_BTN_CODES, @ref INPUT_ABS_CODES, @ref INPUT_REL_CODES,
+	 * @ref INPUT_MSC_CODES).
 	 */
 	uint16_t code;
 	/** Event value. */
@@ -69,10 +80,10 @@ struct input_event {
  *
  * @param dev Device generating the event or NULL.
  * @param type Event type (see @ref INPUT_EV_CODES).
- * @param code Event code (see @ref INPUT_KEY_CODES, @ref INPUT_BTN_CODES,
- *        @ref INPUT_ABS_CODES, @ref INPUT_REL_CODES, @ref INPUT_MSC_CODES).
+ * @param code Event code (see @ref INPUT_SYN_CODES, @ref INPUT_KEY_CODES,
+ *        @ref INPUT_BTN_CODES, @ref INPUT_ABS_CODES, @ref INPUT_REL_CODES,
+ *        @ref INPUT_MSC_CODES).
  * @param value Event value.
- * @param sync Set the synchronization bit for the event.
  * @param timeout Timeout for reporting the event, ignored if
  *                @kconfig{CONFIG_INPUT_MODE_SYNCHRONOUS} is used.
  * @retval 0 if the message has been processed.
@@ -80,44 +91,63 @@ struct input_event {
  *         message failed to be enqueued.
  */
 int input_report(const struct device *dev,
-		 uint8_t type, uint16_t code, int32_t value, bool sync,
+		 uint8_t type, uint16_t code, int32_t value,
 		 k_timeout_t timeout);
 
 /**
  * @brief Report a new @ref INPUT_EV_KEY input event, note that value is
- * converted to either 0 or 1.
+ * converted to either 0 or 1. Uses @ref K_FOREVER as timeout.
  *
  * @see input_report() for more details.
  */
 static inline int input_report_key(const struct device *dev,
-				   uint16_t code, int32_t value, bool sync,
-				   k_timeout_t timeout)
+				   uint16_t code, int32_t value)
 {
-	return input_report(dev, INPUT_EV_KEY, code, !!value, sync, timeout);
+	return input_report(dev, INPUT_EV_KEY, code, !!value, K_FOREVER);
 }
 
 /**
- * @brief Report a new @ref INPUT_EV_REL input event.
+ * @brief Report a new @ref INPUT_EV_REL input event. Uses @ref K_FOREVER as
+ * timeout.
  *
  * @see input_report() for more details.
  */
 static inline int input_report_rel(const struct device *dev,
-				   uint16_t code, int32_t value, bool sync,
-				   k_timeout_t timeout)
+				   uint16_t code, int32_t value)
 {
-	return input_report(dev, INPUT_EV_REL, code, value, sync, timeout);
+	return input_report(dev, INPUT_EV_REL, code, value, K_FOREVER);
 }
 
 /**
- * @brief Report a new @ref INPUT_EV_ABS input event.
+ * @brief Report a new @ref INPUT_EV_ABS input event. Uses @ref K_FOREVER as
+ * timeout.
  *
  * @see input_report() for more details.
  */
 static inline int input_report_abs(const struct device *dev,
-				   uint16_t code, int32_t value, bool sync,
-				   k_timeout_t timeout)
+				   uint16_t code, int32_t value)
 {
-	return input_report(dev, INPUT_EV_ABS, code, value, sync, timeout);
+	return input_report(dev, INPUT_EV_ABS, code, value, K_FOREVER);
+}
+
+/**
+ * @brief Report a new @ref INPUT_EV_SYN synchronization event.
+ *
+ * Indicates that the device reached a stable state and marks the end of a
+ * group of related input events. If @p dev has a driver data structure
+ * starting with @ref input_common_data, the sync event is skipped
+ * automatically if no event has been reported since the last sync. This is a
+ * no-op when @kconfig{CONFIG_INPUT_SYNC} is disabled.
+ *
+ * @see input_report() for more details.
+ */
+static inline int input_sync(const struct device *dev)
+{
+	if (!IS_ENABLED(CONFIG_INPUT_SYNC)) {
+		return 0;
+	}
+
+	return input_report(dev, INPUT_EV_SYN, INPUT_SYN_REPORT, 0, K_FOREVER);
 }
 
 /**

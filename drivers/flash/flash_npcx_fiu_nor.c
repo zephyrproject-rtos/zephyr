@@ -7,6 +7,7 @@
 #define DT_DRV_COMPAT nuvoton_npcx_fiu_nor
 
 #include <zephyr/kernel.h>
+#include <zephyr/device.h>
 #include <zephyr/drivers/flash.h>
 #include <zephyr/drivers/flash/npcx_flash_api_ex.h>
 #include <zephyr/drivers/pinctrl.h>
@@ -233,6 +234,8 @@ unlock_wr_sts_regs:
 #if defined(CONFIG_FLASH_JESD216_API)
 static int flash_npcx_nor_read_jedec_id(const struct device *dev, uint8_t *id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	const struct flash_npcx_nor_config *config = dev->config;
 
@@ -258,6 +261,8 @@ unlock_rd_jedec_id:
 static int flash_npcx_nor_read_sfdp(const struct device *dev, off_t addr,
 				    void *data, size_t size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	const struct flash_npcx_nor_config *config = dev->config;
 	uint8_t sfdp_addr[4];
@@ -298,6 +303,8 @@ static void flash_npcx_nor_pages_layout(const struct device *dev,
 					const struct flash_pages_layout **layout,
 					size_t *layout_size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct flash_npcx_nor_config *config = dev->config;
 
 	*layout = &config->layout;
@@ -308,6 +315,8 @@ static void flash_npcx_nor_pages_layout(const struct device *dev,
 static int flash_npcx_nor_read(const struct device *dev, off_t addr,
 				 void *data, size_t size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct flash_npcx_nor_config *config = dev->config;
 	struct flash_npcx_nor_data *dev_data = dev->data;
 	int ret = 0;
@@ -336,6 +345,8 @@ static int flash_npcx_nor_read(const struct device *dev, off_t addr,
 
 static int flash_npcx_nor_erase(const struct device *dev, off_t addr, size_t size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct flash_npcx_nor_config *config = dev->config;
 	int ret;
 
@@ -402,6 +413,8 @@ unlock_nor_erase:
 static int flash_npcx_nor_write(const struct device *dev, off_t addr,
 				  const void *data, size_t size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct flash_npcx_nor_config *config = dev->config;
 	uint8_t *tx_buf = (uint8_t *)data;
 	int ret;
@@ -584,6 +597,8 @@ static int flash_npcx_nor_ex_exec_gdma(const struct device *dev,
 static int flash_npcx_nor_ex_op(const struct device *dev, uint16_t code,
 				const uintptr_t in, void *out)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #ifdef CONFIG_USERSPACE
 	bool syscall_trap = z_syscall_trap();
 #endif
@@ -693,6 +708,8 @@ static DEVICE_API(flash, flash_npcx_nor_driver_api) = {
 
 static int flash_npcx_nor_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct flash_npcx_nor_config *config = dev->config;
 	int ret;
 

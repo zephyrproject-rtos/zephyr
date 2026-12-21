@@ -2168,6 +2168,11 @@ static bool valid_cig_param(const struct bt_iso_cig_param *param, bool advanced,
 		return false;
 	}
 
+	if (!IN_RANGE(param->sca, BT_GAP_SCA_UNKNOWN, BT_GAP_SCA_0_20)) {
+		LOG_DBG("Invalid SCA parameter: %d", param->sca);
+		return false;
+	}
+
 	if (param->num_cis > BT_ISO_MAX_GROUP_ISO_COUNT ||
 	    param->num_cis > CONFIG_BT_ISO_MAX_CHAN) {
 		LOG_DBG("num_cis (%u) shall be lower than: %u", param->num_cis,

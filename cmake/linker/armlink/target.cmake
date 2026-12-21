@@ -42,7 +42,7 @@ macro(configure_linker_script linker_script_gen linker_pass_define)
       ${STEERING_C_ARG}
       -DOUT_FILE=${CMAKE_CURRENT_BINARY_DIR}/${linker_script_gen}
       -P ${ZEPHYR_BASE}/cmake/linker/armlink/scatter_script.cmake
-    DEPENDS ${DEVICE_API_LD_TARGET}
+    DEPENDS device_api_ld_target
             ${cmake_linker_script_settings}
   )
 
@@ -77,7 +77,7 @@ function(toolchain_ld_link_elf)
     --map --list=${TOOLCHAIN_LD_LINK_ELF_OUTPUT_MAP}
     ${ZEPHYR_LIBS_OBJECTS}
     kernel
-    $<TARGET_OBJECTS:${OFFSETS_LIB}>
+    $<TARGET_OBJECTS:offsets>
     --library_type=microlib
     --entry=$<TARGET_PROPERTY:linker,ENTRY>
     "--keep=\"*.o(.init_*)\""

@@ -186,7 +186,9 @@ static uint32_t config_baudrate(uint32_t rate)
 	err = uart_config_get(rx_dev, &config);
 	zassert_equal(err, 0, "Unexpected err:%d", err);
 
-	config.flow_ctrl = UART_CFG_FLOW_CTRL_RTS_CTS;
+	config.flow_ctrl = IS_ENABLED(CONFIG_UART_ELEMENTARY_NO_FLOW_CTRL)
+				   ? UART_CFG_FLOW_CTRL_NONE
+				   : UART_CFG_FLOW_CTRL_RTS_CTS;
 	baudrate = config.baudrate;
 	config.baudrate = rate;
 

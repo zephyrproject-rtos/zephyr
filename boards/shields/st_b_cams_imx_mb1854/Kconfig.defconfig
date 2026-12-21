@@ -3,6 +3,8 @@
 # Copyright (c) 2025 STMicroelectronics
 # SPDX-License-Identifier: Apache-2.0
 
+if SHIELD_ST_B_CAMS_IMX_MB1854
+
 configdefault VIDEO_STM32_DCMIPP_SENSOR_PIXEL_FORMAT
 	default "pRAA"
 
@@ -19,3 +21,5 @@ configdefault GPIO
 # Increase the I2C TIMEOUT DELAY due to large VL53L5CX init sequence
 configdefault I2C_TRANSFER_TIMEOUT_MS
 	default 1000 if SENSOR
+
+endif # SHIELD_ST_B_CAMS_IMX_MB1854

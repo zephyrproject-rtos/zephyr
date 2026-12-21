@@ -9,7 +9,6 @@
 #include <espressif/esp32s3/esp32s3.dtsi>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 #include <espressif/partitions_0x0_amp_16M.dtsi>
-#include <zephyr/dt-bindings/display/panel.h>
 #include "esp32s3_box3-pinctrl.dtsi"
 
 / {
@@ -19,6 +18,7 @@
 	aliases {
 		watchdog0 = &wdt0;
 		sw0 = &button0;
+		i2s-tx0 = &i2s0;
 	};
 
 	chosen {
@@ -40,12 +40,25 @@
 			label = "BOOT Button";
 			zephyr,code = <INPUT_KEY_0>;
 		};
+
+		button1: button_1 {
+			gpios = <&gpio0 1 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+			label = "Mute status";
+			zephyr,code = <INPUT_KEY_1>;
+		};
 	};
 
 	lcd_backlight_en: lcd_backlight_en {
 		compatible = "regulator-fixed";
 		regulator-name = "lcd_backlight_enable";
 		enable-gpios = <&gpio1 15 GPIO_ACTIVE_HIGH>;
+		regulator-boot-on;
+	};
+
+	speaker_pa_en: speaker-pa-en {
+		compatible = "regulator-fixed";
+		regulator-name = "speaker_pa_enable";
+		enable-gpios = <&gpio1 14 GPIO_ACTIVE_HIGH>;
 		regulator-boot-on;
 	};
 
@@ -63,7 +76,7 @@
 			reg = <0>;
 			mipi-max-frequency = <20000000>;
 			vin-supply = <&lcd_backlight_en>;
-			pixel-format = <PANEL_PIXEL_FORMAT_RGB_565>;
+			pixel-format = "rgb565";
 			width = <320>;
 			height = <240>;
 			rotation = <180>;
@@ -101,6 +114,12 @@
 	pinctrl-names = "default";
 	status = "okay";
 
+	audio_codec: es8311: es8311@18 {
+		compatible = "everest,es8311";
+		reg = <0x18>;
+		status = "okay";
+	};
+
 	gt911: gt911@5d {
 		compatible = "goodix,gt911";
 		reg = <0x5d>;
@@ -108,6 +127,12 @@
 		alt-addr = <0x14>;
 		status = "okay";
 	};
+};
+
+&i2s0 {
+	pinctrl-0 = <&i2s0_default>;
+	pinctrl-names = "default";
+	status = "okay";
 };
 
 &gpio0 {

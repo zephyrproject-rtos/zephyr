@@ -968,13 +968,16 @@ int stm32_clock_control_init(const struct device *dev)
 	/* Disable unused clocks that are enabled (e.g. by bootloader or as wakeup source).
 	 * These will not be enabled, unless the MCU uses them for PM wakeup purposes.
 	 */
-	if (!IS_ENABLED(STM32_MSIS_ENABLED) &&
-	    (stm32_reg_read_bits(&RCC->CR, RCC_CR_MSISON) != 0U)) {
+	if (!IS_ENABLED(STM32_MSIS_ENABLED)) {
 		LL_RCC_MSIS_Disable();
 	}
 
-	if (!IS_ENABLED(STM32_HSI_ENABLED) && (stm32_reg_read_bits(&RCC->CR, RCC_CR_HSION) != 0U)) {
+	if (!IS_ENABLED(STM32_HSI_ENABLED)) {
 		LL_RCC_HSI_Disable();
+	}
+
+	if (!IS_ENABLED(STM32_MSIK_ENABLED)) {
+		LL_RCC_MSIK_Disable();
 	}
 #endif
 

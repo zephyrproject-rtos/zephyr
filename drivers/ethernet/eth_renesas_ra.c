@@ -492,7 +492,7 @@ static struct eth_renesas_ra_buf_header eth_0_txb_header[] = {
 
 #define ETHER_RA_INIT(idx)                                                                         \
 	PINCTRL_DT_INST_DEFINE(0);                                                                 \
-	static struct renesas_ra_eth_config eth_0_config = {                                       \
+	static const struct renesas_ra_eth_config eth_0_config = {                                 \
 		.p_cfg = &g_ether0_cfg,                                                            \
 		.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(0),                                       \
 		.clk_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(0)),                                  \

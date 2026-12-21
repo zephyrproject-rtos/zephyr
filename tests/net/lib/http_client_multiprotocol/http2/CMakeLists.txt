@@ -5,7 +5,8 @@ find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(http_client_multiprotocol_http2)
 
 file(GLOB app_sources src/*.c)
-target_sources(app PRIVATE ${app_sources})
+target_sources(app PRIVATE ${app_sources} ../common/common.c)
+target_include_directories(app PRIVATE ../common)
 
 if(CONFIG_TLS_CREDENTIALS)
   set(gen_dir ${ZEPHYR_BINARY_DIR}/include/generated/)

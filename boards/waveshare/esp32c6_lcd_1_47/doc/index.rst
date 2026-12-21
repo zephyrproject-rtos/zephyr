@@ -15,7 +15,7 @@ The Waveshare ESP32-C6-LCD-1.47 board is based on the ESP32-C6 SoC and
 includes the following features:
 
 - 1.47" LCD display (172x320, ST7789 driver)
-- On-board RGB LED (WS2812, GPIO8 via SPI)
+- On-board RGB LED (WS2812, GPIO8 via I2S)
 - USB Type-C connector for power and programming
 - 4 MB SPI flash
 

@@ -17,8 +17,9 @@
 
 	chosen {
 		zephyr,sram = &ddr1;
-		zephyr,console = &uart1;
-		zephyr,shell-uart = &uart1;
+		zephyr,romstart = &atcm;
+		zephyr,console = &rpmsg0;
+		zephyr,shell-uart = &rpmsg0;
 		zephyr,ipc = &ipc0;
 		zephyr,ipc_shm = &ddr0;
 	};
@@ -31,8 +32,13 @@
 
 	ipc0: ipc {
 		compatible = "zephyr,mbox-ipm";
-		mboxes = <&mbox3 0>, <&mbox3 1>;
+		mboxes = <&main_mbox3 0>, <&main_mbox3 1>;
 		mbox-names = "tx", "rx";
+	};
+
+	rpmsg0: rpmsg0 {
+		compatible = "rpmsg-uart";
+		status = "okay";
 	};
 
 	ddr0: memory@a2000000 {
@@ -53,13 +59,6 @@
 	};
 };
 
-&uart1 {
-	pinctrl-0 = <&uart1_tx_default &uart1_rx_default>;
-	pinctrl-names = "default";
-	current-speed = <115200>;
-	status = "okay";
-};
-
-&spinlock0 {
+&main_spinlock0 {
 	status = "okay";
 };

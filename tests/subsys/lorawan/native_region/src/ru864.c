@@ -108,7 +108,7 @@ ZTEST(lorawan_ru864_region, test_datarates)
 	int8_t power;
 
 	for (uint8_t dr = 0; dr < RU864_DR_COUNT; dr++) {
-		zassert_ok(ru864->validate_dr(dr));
+		zassert_ok(lwan_region_validate_dr(ru864, dr));
 		zassert_ok(ru864->get_tx_params(dr, 0, &p, &power));
 	}
 
@@ -117,7 +117,7 @@ ZTEST(lorawan_ru864_region, test_datarates)
 	 * here, so nothing above DR6 is accepted.
 	 */
 	for (uint8_t dr = RU864_DR_COUNT; dr < 16; dr++) {
-		zassert_equal(ru864->validate_dr(dr), -EINVAL, "DR%u accepted", dr);
+		zassert_equal(lwan_region_validate_dr(ru864, dr), -EINVAL, "DR%u accepted", dr);
 	}
 
 	zassert_ok(ru864->get_tx_params(0, 0, &p, &power));
@@ -151,13 +151,13 @@ ZTEST(lorawan_ru864_region, test_tx_power)
 
 	/* Index 0 is MaxEIRP at 16 dBm and each step drops 2 dB (Table 105). */
 	for (uint8_t idx = 0; idx <= 7; idx++) {
-		zassert_ok(ru864->validate_tx_power(idx));
+		zassert_ok(lwan_region_validate_tx_power(ru864, idx));
 		zassert_ok(ru864->get_tx_params(0, idx, &p, &power));
 		zassert_equal(power, 16 - 2 * idx, "index %u", idx);
 	}
 
 	for (uint8_t idx = 8; idx < 16; idx++) {
-		zassert_equal(ru864->validate_tx_power(idx), -EINVAL, "index %u", idx);
+		zassert_equal(lwan_region_validate_tx_power(ru864, idx), -EINVAL, "index %u", idx);
 	}
 }
 
@@ -190,7 +190,7 @@ ZTEST(lorawan_ru864_region, test_receive_windows)
 
 			zassert_ok(ru864->get_rx1_params(RU864_FREQ_CH0, dr, off, &freq, &p),
 				   "DR%u offset %u", dr, off);
-			zassert_ok(ru864->get_rx2_params(expect, &freq, &want));
+			zassert_ok(lwan_region_rx2_params(ru864, expect, &freq, &want));
 			zassert_equal(p.sf, want.sf, "DR%u offset %u", dr, off);
 			zassert_equal(p.bw, want.bw, "DR%u offset %u", dr, off);
 		}
@@ -210,7 +210,7 @@ ZTEST(lorawan_ru864_region, test_rx2_defaults_to_dr0)
 	struct lwan_dr_params p;
 	uint32_t freq;
 
-	zassert_ok(ru864->get_rx2_params(0, &freq, &p));
+	zassert_ok(lwan_region_rx2_params(ru864, 0, &freq, &p));
 	zassert_equal(freq, RU864_FREQ_CH1, "RX2 is fixed at 869.1 MHz");
 	zassert_equal(p.sf, SF_12, "DR0 is SF12/125 kHz");
 
@@ -220,16 +220,18 @@ ZTEST(lorawan_ru864_region, test_rx2_defaults_to_dr0)
 	 */
 	zassert_equal(ru864->default_rx2_dr, 0);
 
-	zassert_equal(ru864->get_rx2_params(RU864_DR_COUNT, &freq, &p), -EINVAL);
+	zassert_equal(lwan_region_rx2_params(ru864, RU864_DR_COUNT, &freq, &p), -EINVAL);
 }
 
 ZTEST(lorawan_ru864_region, test_downlink_settings)
 {
-	zassert_ok(ru864->validate_dl_settings(0, 0));
-	zassert_ok(ru864->validate_dl_settings(RU864_MAX_RX1_DR_OFFSET, RU864_DR_COUNT - 1));
+	zassert_ok(lwan_region_validate_dl_settings(ru864, 0, 0));
+	zassert_ok(lwan_region_validate_dl_settings(ru864, RU864_MAX_RX1_DR_OFFSET,
+						    RU864_DR_COUNT - 1));
 
-	zassert_equal(ru864->validate_dl_settings(RU864_MAX_RX1_DR_OFFSET + 1, 0), -EINVAL);
-	zassert_equal(ru864->validate_dl_settings(0, RU864_DR_COUNT), -EINVAL);
+	zassert_equal(lwan_region_validate_dl_settings(ru864, RU864_MAX_RX1_DR_OFFSET + 1, 0),
+		      -EINVAL);
+	zassert_equal(lwan_region_validate_dl_settings(ru864, 0, RU864_DR_COUNT), -EINVAL);
 }
 
 ZTEST(lorawan_ru864_region, test_cflist_adds_channels)

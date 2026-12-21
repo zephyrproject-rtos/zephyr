@@ -365,7 +365,7 @@ static struct mcux_snvs_data mcux_snvs_data_0;
 
 static void mcux_snvs_irq_config_0(const struct device *dev);
 
-static struct mcux_snvs_config mcux_snvs_config_0 = {
+static const struct mcux_snvs_config mcux_snvs_config_0 = {
 	.info = {
 		.max_top_value = 0,
 		.freq = 1,

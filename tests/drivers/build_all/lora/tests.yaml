@@ -52,6 +52,17 @@ tests:
     platform_allow:
       - native_sim
       - native_sim/native/64
+  sample.drivers.lora.build.sx1262.native.pm:
+    build_only: true
+    extra_args: DTC_OVERLAY_FILE="sx1262.overlay"
+    extra_configs:
+      - CONFIG_SPI=y
+      - CONFIG_LORA_MODULE_BACKEND_NATIVE=y
+      - CONFIG_PM_DEVICE=y
+      - CONFIG_PM_DEVICE_RUNTIME=y
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
   sample.drivers.lora.build.lr1121.native:
     build_only: true
     extra_args: DTC_OVERLAY_FILE="lr1121.overlay"
@@ -76,5 +87,17 @@ tests:
     build_only: true
     extra_configs:
       - CONFIG_LORA_MODULE_BACKEND_NATIVE=y
+    platform_allow:
+      - nucleo_wl55jc
+  sample.drivers.lora.build.stm32wl.native.pm:
+    tags:
+      - lora
+      - drivers
+    build_only: true
+    extra_configs:
+      - CONFIG_LORA_MODULE_BACKEND_NATIVE=y
+      - CONFIG_PM=y
+      - CONFIG_PM_DEVICE=y
+      - CONFIG_PM_DEVICE_RUNTIME=y
     platform_allow:
       - nucleo_wl55jc

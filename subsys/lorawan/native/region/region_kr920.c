@@ -8,11 +8,9 @@
  */
 
 #include <zephyr/kernel.h>
-#include <zephyr/random/random.h>
-#include <zephyr/sys/byteorder.h>
 #include <string.h>
 
-#include "region.h"
+#include "dynamic_plan.h"
 #include <lorawan.h>
 
 #include <zephyr/logging/log.h>
@@ -48,6 +46,13 @@ LOG_MODULE_REGISTER(lorawan_native_kr920, CONFIG_LORAWAN_LOG_LEVEL);
 
 /* KR920 mandatory default channels */
 #define KR920_DEFAULT_CH_COUNT 3
+
+/*
+ * Join-Requests go out on the three default channels, which Table 79 opens to
+ * DR0 through DR5. DR0 is the slowest and so reaches furthest, and the band
+ * carries no dwell time (3.11.3) to argue for anything faster.
+ */
+#define KR920_JOIN_DR 0
 
 /* Highest datarate a KR920 channel carries */
 #define KR920_CH_MAX_DR 5
@@ -174,90 +179,19 @@ static int kr920_get_rx1_params(uint32_t tx_freq, uint8_t tx_dr, uint8_t offset,
 	return 0;
 }
 
-static int kr920_get_rx2_params(uint8_t dr, uint32_t *freq, struct lwan_dr_params *p)
-{
-	if (dr >= KR920_DR_COUNT) {
-		return -EINVAL;
-	}
-
-	*freq = KR920_RX2_FREQ;
-	*p = kr920_dr_table[dr];
-	return 0;
-}
-
 #define KR920_MAX_RX1_DR_OFFSET 5
 
-static int kr920_validate_dl_settings(uint8_t rx1_dr_offset, uint8_t rx2_datarate)
-{
-	if (rx1_dr_offset > KR920_MAX_RX1_DR_OFFSET) {
-		return -EINVAL;
-	}
-
-	if (rx2_datarate >= KR920_DR_COUNT) {
-		return -EINVAL;
-	}
-
-	return 0;
-}
+static const struct lwan_dynamic_plan kr920_plan = {
+	.default_ch_count = KR920_DEFAULT_CH_COUNT,
+	.ch_max_dr = KR920_CH_MAX_DR,
+	.freq_min = KR920_FREQ_MIN,
+	.freq_max = KR920_FREQ_MAX,
+};
 
 static int kr920_apply_cflist(const uint8_t cflist[LWAN_CFLIST_SIZE], struct lwan_channel *ch,
 			      size_t *count)
 {
-	uint8_t cflist_type;
-	size_t cflist_end;
-
-	cflist_type = cflist[LWAN_CFLIST_TYPE_OFFSET];
-
-	if (cflist_type != LWAN_CFLIST_TYPE_FREQ) {
-		LOG_WRN("Unsupported CFList type: %u", cflist_type);
-		return 0;
-	}
-
-	/*
-	 * CFList type 0: 5 frequencies encoded as 3-byte little-endian
-	 * values (in units of 100 Hz).
-	 */
-	for (int i = 0; i < LWAN_CFLIST_ENTRIES; i++) {
-		uint32_t freq;
-		size_t idx = KR920_DEFAULT_CH_COUNT + i;
-
-		if (idx >= LWAN_MAX_CHANNELS) {
-			break;
-		}
-
-		freq = sys_get_le24(&cflist[i * 3]);
-		freq *= LWAN_CFLIST_FREQ_STEP_HZ;
-
-		if (freq == 0) {
-			ch[idx] = (struct lwan_channel){0};
-			continue;
-		}
-
-		if (freq < KR920_FREQ_MIN || freq > KR920_FREQ_MAX) {
-			LOG_WRN("CFList frequency %u Hz outside the plan", freq);
-			ch[idx] = (struct lwan_channel){0};
-			continue;
-		}
-
-		ch[idx] = (struct lwan_channel){
-			.frequency = freq,
-			.min_dr = 0,
-			.max_dr = KR920_CH_MAX_DR,
-			.enabled = true,
-		};
-	}
-
-	/* Extend count to cover all CFList slots so disabled entries are visible */
-	cflist_end = KR920_DEFAULT_CH_COUNT + LWAN_CFLIST_ENTRIES;
-
-	if (cflist_end > LWAN_MAX_CHANNELS) {
-		cflist_end = LWAN_MAX_CHANNELS;
-	}
-	if (*count < cflist_end) {
-		*count = cflist_end;
-	}
-
-	return 0;
+	return lwan_dynamic_apply_cflist(&kr920_plan, cflist, ch, count);
 }
 
 /*
@@ -274,24 +208,6 @@ static int kr920_apply_cflist(const uint8_t cflist[LWAN_CFLIST_SIZE], struct lwa
 #define KR920_CH_MASK_BANK_SIZE   16
 #define KR920_CH_MASK_BLOCK_SIZE  8
 #define KR920_CH_MASK_BLOCK_COUNT 10
-
-static int kr920_validate_dr(uint8_t dr)
-{
-	if (dr >= KR920_DR_COUNT) {
-		return -EINVAL;
-	}
-
-	return 0;
-}
-
-static int kr920_validate_tx_power(uint8_t tx_power_idx)
-{
-	if (tx_power_idx > KR920_MAX_TX_POWER_IDX) {
-		return -EINVAL;
-	}
-
-	return 0;
-}
 
 /*
  * Resolve one bit of the request onto a channel index, or SIZE_MAX when the
@@ -438,63 +354,21 @@ static int kr920_apply_adr_channel_mask(struct lwan_channel *ch, size_t count, u
 static int kr920_select_data_channel(const struct lwan_channel *ch, size_t count, uint8_t dr,
 				     uint32_t *freq, int32_t *delay_ms)
 {
-	uint8_t enabled[LWAN_MAX_CHANNELS];
-	uint8_t enabled_count = 0;
-	uint8_t idx;
-
-	ARG_UNUSED(delay_ms);
-
-	for (size_t i = 0; i < count; i++) {
-		if (!ch[i].enabled || ch[i].frequency == 0 || dr < ch[i].min_dr ||
-		    dr > ch[i].max_dr) {
-			continue;
-		}
-
-		enabled[enabled_count++] = i;
-	}
-
-	if (enabled_count == 0) {
-		return -ENOENT;
-	}
-
-	idx = enabled[sys_rand8_get() % enabled_count];
-
-	*freq = ch[idx].frequency;
-
-	return 0;
+	return lwan_dynamic_select_channel(ch, count, LWAN_MAX_CHANNELS, dr, NULL, freq, delay_ms);
 }
 
 static int kr920_select_join_channel(const struct lwan_channel *ch, size_t count, uint32_t *freq,
 				     uint8_t *dr, int32_t *delay_ms)
 {
-	uint8_t enabled[KR920_DEFAULT_CH_COUNT];
-	uint8_t enabled_count = 0;
-	uint8_t idx;
+	int ret;
 
-	ARG_UNUSED(delay_ms);
-
-	/*
-	 * For join requests, only the 3 default channels
-	 * (922.1, 922.3, 922.5) may be used, at DR0-DR5.
-	 * Select randomly among enabled default channels.
-	 */
-	for (size_t i = 0; i < MIN(count, (size_t)KR920_DEFAULT_CH_COUNT); i++) {
-		if (!ch[i].enabled) {
-			continue;
-		}
-
-		enabled[enabled_count++] = i;
+	ret = lwan_dynamic_select_channel(ch, count, KR920_DEFAULT_CH_COUNT, KR920_JOIN_DR, NULL,
+					  freq, delay_ms);
+	if (ret != 0) {
+		return ret;
 	}
 
-	if (enabled_count == 0) {
-		return -ENOENT;
-	}
-
-	idx = enabled[sys_rand8_get() % enabled_count];
-
-	*freq = ch[idx].frequency;
-	/* Use DR0 for join requests (maximum range) */
-	*dr = 0;
+	*dr = KR920_JOIN_DR;
 
 	return 0;
 }
@@ -508,17 +382,19 @@ static void kr920_record_tx(uint32_t freq, uint32_t airtime_ms)
 }
 
 const struct lwan_region_ops kr920_ops = {
+	.ul_dr_count = KR920_DR_COUNT,
+	.max_tx_power_idx = KR920_MAX_TX_POWER_IDX,
+	.max_rx1_dr_offset = KR920_MAX_RX1_DR_OFFSET,
+	.rx2_freq = KR920_RX2_FREQ,
+	.dl_dr_table = kr920_dr_table,
+	.dl_dr_count = KR920_DR_COUNT,
 	.get_default_channels = kr920_get_default_channels,
 	.get_tx_params = kr920_get_tx_params,
 	.clamp_tx_power = kr920_clamp_tx_power,
 	.get_lbt_params = kr920_get_lbt_params,
 	.max_lbt_retries = KR920_LBT_MAX_RETRIES,
 	.get_rx1_params = kr920_get_rx1_params,
-	.get_rx2_params = kr920_get_rx2_params,
-	.validate_dl_settings = kr920_validate_dl_settings,
 	.apply_cflist = kr920_apply_cflist,
-	.validate_dr = kr920_validate_dr,
-	.validate_tx_power = kr920_validate_tx_power,
 	.apply_adr_channel_mask = kr920_apply_adr_channel_mask,
 	.select_join_channel = kr920_select_join_channel,
 	.select_data_channel = kr920_select_data_channel,

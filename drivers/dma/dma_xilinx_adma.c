@@ -405,13 +405,14 @@ static int dma_xilinx_adma_stop(const struct device *dev, uint32_t channel)
 static int dma_xilinx_adma_get_status(const struct device *dev, uint32_t channel,
 				      struct dma_status *stat)
 {
+	const struct dma_xilinx_adma_config *cfg = dev->config;
 	struct dma_xilinx_adma_data *data = dev->data;
 	volatile struct dma_xilinx_adma_registers *reg =
 		(struct dma_xilinx_adma_registers *)DEVICE_MMIO_GET(dev);
 	k_spinlock_key_t key;
 	uint32_t status;
 
-	if (!stat) {
+	if (channel != cfg->channel_id || !stat) {
 		return -EINVAL;
 	}
 
@@ -726,7 +727,7 @@ static int dma_xilinx_adma_init(const struct device *dev)
 		.ctx = {.magic = DMA_MAGIC, .atomic = NULL},                                       \
 		.dma_desc_pool = &desc_pool_##n,                                                   \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(n, &dma_xilinx_adma_init, NULL, &dma_xilinx_adma##n##_data,          \
+	DEVICE_DT_INST_DEFINE(n, dma_xilinx_adma_init, NULL, &dma_xilinx_adma##n##_data,           \
 			      &dma_xilinx_adma##n##_config, POST_KERNEL, CONFIG_DMA_INIT_PRIORITY, \
 			      &dma_xilinx_adma_driver_api);
 

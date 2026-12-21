@@ -69,3 +69,10 @@
 		};
 	};
 };
+
+&dma {
+	dma-channels = <7>;
+	gather-mode;
+	ti,num-full-channels = <3>;
+	status = "okay";
+};

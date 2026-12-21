@@ -323,7 +323,7 @@ static DEVICE_API(wdt, mcux_wdog32_api) = {
                                                                                                    \
 	static struct mcux_wdog32_data mcux_wdog32_data_##id;                                      \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(id, &mcux_wdog32_init, NULL, &mcux_wdog32_data_##id,                 \
+	DEVICE_DT_INST_DEFINE(id, mcux_wdog32_init, NULL, &mcux_wdog32_data_##id,                  \
 			      &mcux_wdog32_config_##id, POST_KERNEL,                               \
 			      CONFIG_KERNEL_INIT_PRIORITY_DEVICE, &mcux_wdog32_api);               \
                                                                                                    \

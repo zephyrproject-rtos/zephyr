@@ -55,6 +55,216 @@
 			reg-names = "pmc", "cdcg";
 		};
 
+		gpio0: gpio@40081000 {
+			compatible = "nuvoton,npcm-gpio";
+			reg = <0x40081000 0x2000>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <8>;
+			nuvoton,scfg = <&scfg>;
+		};
+
+		pwm1: pwm@40082000 {
+			compatible = "nuvoton,npcm-pwm";
+			reg = <0x40082000 0x1000>;
+			clocks = <&pcc NPCM_CLOCK_PWM_B>;
+			#pwm-cells = <3>;
+			status = "disabled";
+		};
+
+		gpio1: gpio@40083000 {
+			compatible = "nuvoton,npcm-gpio";
+			reg = <0x40083000 0x2000>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <8>;
+			nuvoton,scfg = <&scfg>;
+		};
+
+		pwm2: pwm@40084000 {
+			compatible = "nuvoton,npcm-pwm";
+			reg = <0x40084000 0x1000>;
+			clocks = <&pcc NPCM_CLOCK_PWM_C>;
+			#pwm-cells = <3>;
+			status = "disabled";
+		};
+
+		gpio2: gpio@40085000 {
+			compatible = "nuvoton,npcm-gpio";
+			reg = <0x40085000 0x2000>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <8>;
+			nuvoton,scfg = <&scfg>;
+		};
+
+		gpio3: gpio@40087000 {
+			compatible = "nuvoton,npcm-gpio";
+			reg = <0x40087000 0x2000>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <8>;
+			nuvoton,scfg = <&scfg>;
+		};
+
+		pwm4: pwm@40088000 {
+			compatible = "nuvoton,npcm-pwm";
+			reg = <0x40088000 0x1000>;
+			clocks = <&pcc NPCM_CLOCK_PWM_E>;
+			#pwm-cells = <3>;
+			status = "disabled";
+		};
+
+		gpio4: gpio@40089000 {
+			compatible = "nuvoton,npcm-gpio";
+			reg = <0x40089000 0x2000>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <8>;
+			nuvoton,scfg = <&scfg>;
+		};
+
+		pwm5: pwm@4008a000 {
+			compatible = "nuvoton,npcm-pwm";
+			reg = <0x4008a000 0x1000>;
+			clocks = <&pcc NPCM_CLOCK_PWM_F>;
+			#pwm-cells = <3>;
+			status = "disabled";
+		};
+
+		gpio5: gpio@4008b000 {
+			compatible = "nuvoton,npcm-gpio";
+			reg = <0x4008b000 0x2000>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <8>;
+			nuvoton,scfg = <&scfg>;
+		};
+
+		pwm6: pwm@4008c000 {
+			compatible = "nuvoton,npcm-pwm";
+			reg = <0x4008c000 0x1000>;
+			clocks = <&pcc NPCM_CLOCK_PWM_G>;
+			#pwm-cells = <3>;
+			status = "disabled";
+		};
+
+		gpio6: gpio@4008d000 {
+			compatible = "nuvoton,npcm-gpio";
+			reg = <0x4008d000 0x2000>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <8>;
+			nuvoton,scfg = <&scfg>;
+		};
+
+		pwm7: pwm@4008e000 {
+			compatible = "nuvoton,npcm-pwm";
+			reg = <0x4008e000 0x1000>;
+			clocks = <&pcc NPCM_CLOCK_PWM_H>;
+			#pwm-cells = <3>;
+			status = "disabled";
+		};
+
+		gpio7: gpio@4008f000 {
+			compatible = "nuvoton,npcm-gpio";
+			reg = <0x4008f000 0x2000>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <8>;
+			nuvoton,scfg = <&scfg>;
+		};
+
+		pwm8: pwm@40090000 {
+			compatible = "nuvoton,npcm-pwm";
+			reg = <0x40090000 0x1000>;
+			clocks = <&pcc NPCM_CLOCK_PWM_I>;
+			#pwm-cells = <3>;
+			status = "disabled";
+		};
+
+		gpio8: gpio@40091000 {
+			compatible = "nuvoton,npcm-gpio";
+			reg = <0x40091000 0x2000>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <8>;
+			nuvoton,scfg = <&scfg>;
+		};
+
+		pwm9: pwm@40092000 {
+			compatible = "nuvoton,npcm-pwm";
+			reg = <0x40092000 0x1000>;
+			clocks = <&pcc NPCM_CLOCK_PWM_J>;
+			#pwm-cells = <3>;
+			status = "disabled";
+		};
+
+		gpio9: gpio@40093000 {
+			compatible = "nuvoton,npcm-gpio";
+			reg = <0x40093000 0x2000>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <8>;
+			nuvoton,scfg = <&scfg>;
+		};
+
+		gpioa: gpio@40095000 {
+			compatible = "nuvoton,npcm-gpio";
+			reg = <0x40095000 0x2000>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <8>;
+			nuvoton,scfg = <&scfg>;
+		};
+
+		gpiob: gpio@40097000 {
+			compatible = "nuvoton,npcm-gpio";
+			reg = <0x40097000 0x2000>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <8>;
+			nuvoton,scfg = <&scfg>;
+		};
+
+		gpioc: gpio@40099000 {
+			compatible = "nuvoton,npcm-gpio";
+			reg = <0x40099000 0x2000>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <8>;
+			nuvoton,scfg = <&scfg>;
+		};
+
+		gpiod: gpio@4009b000 {
+			compatible = "nuvoton,npcm-gpio";
+			reg = <0x4009b000 0x2000>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <8>;
+			nuvoton,scfg = <&scfg>;
+		};
+
+		gpioe: gpio@4009d000 {
+			compatible = "nuvoton,npcm-gpio";
+			reg = <0x4009d000 0x2000>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <8>;
+			gpio-reserved-ranges = <7 1>;
+			nuvoton,scfg = <&scfg>;
+		};
+
+		gpiof: gpio@4009f000 {
+			compatible = "nuvoton,npcm-gpio";
+			reg = <0x4009f000 0x2000>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <8>;
+			gpio-reserved-ranges = <4 4>;
+			nuvoton,scfg = <&scfg>;
+		};
+
 		timer1: timer@400b0000 {
 			compatible = "nuvoton,npcm-itim32";
 			reg = <0x400b0000 0x2000>;
@@ -129,6 +339,48 @@
 			/* System Configuration (SCFG) */
 			reg = <0x400c3000 0x1000>;
 			reg-io-width = <1>;
+		};
+
+		uart1: serial@400c4000 {
+			compatible = "nuvoton,npcm-uart";
+			reg = <0x400c4000 0x100>;
+			interrupts = <23 3>;
+			clocks = <&pcc NPCM_CLOCK_UART>;
+			status = "disabled";
+		};
+
+		uart2: serial@400c4200 {
+			compatible = "nuvoton,npcm-uart";
+			reg = <0x400c4200 0x100>;
+			interrupts = <76 3>;
+			clocks = <&pcc NPCM_CLOCK_UART2>;
+			status = "disabled";
+		};
+
+		uart3: serial@400c4400 {
+			compatible = "nuvoton,npcm-uart";
+			reg = <0x400c4400 0x100>;
+			interrupts = <77 3>;
+			clocks = <&pcc NPCM_CLOCK_UART3>;
+			status = "disabled";
+		};
+
+		uart4: serial@400c4600 {
+			compatible = "nuvoton,npcm-uart";
+			reg = <0x400c4600 0x100>;
+			interrupts = <78 3>;
+			clocks = <&pcc NPCM_CLOCK_UART4>;
+			status = "disabled";
+		};
+
+		dsadc: adc@400d1100 {
+			compatible = "nuvoton,npcm-adc";
+			reg = <0x400d1100 0xf00>;
+			interrupts = <21 3>;
+			clocks = <&pcc NPCM_CLOCK_ADC>;
+			vref-mv = <4096>;
+			#io-channel-cells = <1>;
+			status = "disabled";
 		};
 
 		twd0: watchdog@400d8000 {

@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+# SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# The Wi-Fi driver built on the Wi-Fi Host Driver library allocates from the heap.
+config HEAP_MEM_POOL_ADD_SIZE_BOARD
+	int
+	default 15000 if WIFI_AIROC_WHD
+	default 0

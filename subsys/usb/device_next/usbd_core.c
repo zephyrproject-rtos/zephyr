@@ -55,6 +55,7 @@ static void event_handler_ep_request(struct usbd_context *const uds_ctx)
 	k_spinlock_key_t key;
 	struct net_buf *buf;
 	sys_snode_t *node;
+	uint8_t ep;
 	int ret;
 
 	while (!sys_slist_is_empty(&uds_ctx->ep_events)) {
@@ -68,15 +69,16 @@ static void event_handler_ep_request(struct usbd_context *const uds_ctx)
 		}
 
 		bi = udc_get_buf_info(buf);
-		if (USB_EP_GET_IDX(bi->ep) == 0) {
+		ep = bi->ep;
+		if (USB_EP_GET_IDX(ep) == 0) {
 			ret = usbd_handle_ctrl_xfer(uds_ctx, buf, bi->err);
 		} else {
 			ret = usbd_class_handle_xfer(uds_ctx, buf, bi->err);
 		}
 
 		if (ret) {
-			LOG_DBG("Transfer result %d, ep 0x%02x, buf %p",
-				ret, bi->ep, (void *)buf);
+			LOG_ERR("ep 0x%02x transfer completion callback failed (%d)",
+				ep, ret);
 		}
 	}
 }

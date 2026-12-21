@@ -22,6 +22,7 @@
 		led2 = &blue_led;
 		pwm-led0 = &red_pwm_led;
 		pwm-led1 = &blue_pwm_led;
+		rtc = &rtc;
 		sw0 = &user_button;
 		volt-sensor0 = &vref1;
 		volt-sensor2 = &vref3;
@@ -88,6 +89,11 @@
 &clk_hse {
 	clock-frequency = <DT_FREQ_M(24)>;
 	hse-bypass;
+	status = "okay";
+};
+
+&clk_hsi48 {
+	/* Used by RNG as kernel clock */
 	status = "okay";
 };
 
@@ -266,7 +272,7 @@
 /* ADC3 - used by analog sensors */
 &adc34_common {
 	/* All ADCs share clocks - this must match adc12_common */
-	clocks = <&rcc STM32_CLOCK(AHB3, 24)>,
+	clocks = <&rcc STM32_CLOCK(AHB3, 25)>,
 		 <&rcc (STM32_SRC_HCLK3 | STM32_CLOCK_DIV(4)) ADC_SEL(0)>,
 		 <&rcc (STM32_SRC_HCLK3 | STM32_CLOCK_DIV(4)) ADCDIV(2)>;
 	clock-names = "adcx", "adc_ker", "adc_pre";
@@ -282,5 +288,24 @@
 };
 
 &vddcore {
+	status = "okay";
+};
+
+/* Other internal peripherals */
+&crc {
+	status = "okay";
+};
+
+&hash {
+	status = "okay";
+};
+
+&rng {
+	status = "okay";
+};
+
+&rtc {
+	clocks = <&rcc STM32_CLOCK(APB4, 16)>,
+		 <&rcc STM32_SRC_LSE RTC_SEL(1)>;
 	status = "okay";
 };

@@ -413,8 +413,7 @@ void i2c_stm32_dma_rx_cb(const struct device *dma_dev __unused, void *user_data 
 	IF_ENABLED(DT_INST_DMAS_HAS_NAME(index, dir),						\
 		(.dma_##dir##_cfg = {								\
 			.dma_slot = STM32_DT_INST_DMA_SLOT(index, dir),				\
-			.channel_direction = STM32_DMA_CONFIG_DIRECTION(			\
-				STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),			\
+			.channel_direction = src##_TO_##dest,					\
 			.cyclic =  STM32_DMA_CONFIG_CYCLIC(					\
 				STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),			\
 			.channel_priority = STM32_DMA_CONFIG_PRIORITY(				\

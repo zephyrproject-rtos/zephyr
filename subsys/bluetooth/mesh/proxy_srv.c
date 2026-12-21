@@ -967,7 +967,7 @@ static int proxy_gatt_service_register(void)
 	}
 
 	if (service_registered) {
-		return -EBUSY;
+		return -EALREADY;
 	}
 
 	err = bt_gatt_service_register(&proxy_svc);
@@ -994,7 +994,7 @@ int bt_mesh_proxy_gatt_enable(void)
 	LOG_DBG("");
 
 	err = proxy_gatt_service_register();
-	if (err) {
+	if (err != 0 && err != -EALREADY) {
 		return err;
 	}
 
@@ -1023,15 +1023,21 @@ void bt_mesh_proxy_gatt_disconnect(void)
 
 int bt_mesh_proxy_gatt_disable(void)
 {
+	int err;
+
 	LOG_DBG("");
 
 	if (!service_registered) {
 		return -EALREADY;
 	}
 
+	err = bt_gatt_service_unregister(&proxy_svc);
+	if (err != 0 && err != -ENOENT) {
+		return err;
+	}
+
 	bt_mesh_proxy_gatt_disconnect();
 
-	bt_gatt_service_unregister(&proxy_svc);
 	service_registered = false;
 
 	return 0;
@@ -1128,9 +1134,12 @@ static void gatt_connected(struct bt_conn *conn, uint8_t conn_err)
 	struct bt_conn_info info;
 	int err;
 
+	/* The service can still be registered on a node that is not provisioned,
+	 * if unregistering it was refused when the node was reset.
+	 */
 	err = bt_conn_get_info(conn, &info);
 	if (err || info.role != BT_CONN_ROLE_PERIPHERAL || !service_registered ||
-	    info.id != BT_ID_DEFAULT) {
+	    info.id != BT_ID_DEFAULT || !bt_mesh_is_provisioned()) {
 		return;
 	}
 
@@ -1180,16 +1189,19 @@ static void gatt_disconnected(struct bt_conn *conn, uint8_t reason)
 		return;
 	}
 
-	if (!service_registered && bt_mesh_is_provisioned()) {
-		(void)proxy_gatt_service_register();
-		adv_restart_pending = true;
-		return;
-	}
-
 	client = find_client(conn);
 	if (client->cli) {
 		bt_mesh_proxy_role_cleanup(client->cli);
 		client->cli = NULL;
+		adv_restart_pending = true;
+	}
+
+	/* PB-GATT to Proxy hand-over after provisioning. While suspended,
+	 * bt_mesh_resume() registers the service.
+	 */
+	if (!service_registered && bt_mesh_is_provisioned() &&
+	    !atomic_test_bit(bt_mesh.flags, BT_MESH_SUSPENDED)) {
+		(void)proxy_gatt_service_register();
 		adv_restart_pending = true;
 	}
 }

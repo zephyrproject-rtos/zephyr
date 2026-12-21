@@ -9,7 +9,6 @@
 #include <st/h7/stm32h7s7l8hxh-pinctrl.dtsi>
 #include "arduino_r3_connector.dtsi"
 #include "stmod_connector.dtsi"
-#include <zephyr/dt-bindings/display/panel.h>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 
 /*
@@ -91,6 +90,7 @@
 		volt-sensor0 = &vref;
 		volt-sensor1 = &vbat;
 		volt-sensor2 = &vddcore;
+		sdhc0 = &sdhc;
 		spi-flash0 = &mx66uw1g45;
 		rtc = &rtc;
 	};
@@ -160,8 +160,34 @@
 	div-m = <12>;
 	mul-n = <271>;
 	div-q = <2>;
+	/* PLL2.S = 542MHz / 6 = 90.33MHz, SDMMC1 kernel clock */
+	div-s = <6>;
 	clocks = <&clk_hse>;
 	status = "okay";
+};
+
+sdhc: &sdmmc1 {
+	pinctrl-0 = <&sdmmc1_d0_pc8 &sdmmc1_d1_pc9
+		     &sdmmc1_d2_pc10 &sdmmc1_d3_pc11
+		     &sdmmc1_ck_pc12 &sdmmc1_cmd_pd2>;
+	clocks = <&rcc STM32_CLOCK(AHB5, 8)>,
+		 <&rcc STM32_SRC_PLL2_S SDMMC_SEL(0)>;
+	pinctrl-names = "default";
+	disk-name = "SD";
+	bus-width = <4>;
+	/* PLL2.S (~90.3MHz) / (2 * 2) = ~22.6MHz bus clock for the legacy driver */
+	clk-div = <2>;
+	hw-flow-control;
+	min-bus-freq = <DT_FREQ_K(400)>;
+	max-bus-freq = <DT_FREQ_M(208)>;
+	cd-gpios = <&gpiom 14 GPIO_ACTIVE_LOW>;
+	status = "okay";
+
+	sdmmc {
+		compatible = "zephyr,sdmmc-disk";
+		disk-name = "SD";
+		status = "okay";
+	};
 };
 
 &pll3 {
@@ -404,8 +430,8 @@ st_cam_i2c: &i2c1 {
 		     &xspim_p2_dqs0_pn0>;
 	pinctrl-names = "default";
 
-	dmas = <&hpdma1 0 3 STM32_DMA_PERIPH_TX
-		&hpdma1 1 3 STM32_DMA_PERIPH_RX>;
+	dmas = <&hpdma1 0 3 STM32_DMA_DEFAULT
+		&hpdma1 1 3 STM32_DMA_DEFAULT>;
 	dma-names = "tx", "rx";
 	st,csbound = <0>;
 
@@ -524,7 +550,7 @@ zephyr_udc0: &usb1 {};
 
 	width = <800>;
 	height = <480>;
-	pixel-format = <PANEL_PIXEL_FORMAT_RGB_888>;
+	pixel-format = "bgr24";
 
 	def-back-color-red = <0xff>;
 	def-back-color-green = <0xff>;

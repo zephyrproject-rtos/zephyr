@@ -108,6 +108,77 @@ ZTEST_USER(dynamic_thread_stack, test_dynamic_thread_stack_userspace_dyn_obj)
 }
 
 /**
+ * @brief Verify that a user thread can be created on a thread object whose
+ *        memory is not zeroed.
+ *
+ * @ingroup kernel_thread_tests
+ *
+ * @details
+ * k_object_alloc() does not zero the memory of the objects it returns, so a
+ * dynamically allocated thread object can hold whatever the heap memory held
+ * before. k_thread_create() must initialize every field of the thread that
+ * the kernel and the architecture read, rather than rely on it being zero.
+ * Reusing heap memory only leaves stale data in some of the fields some of
+ * the time, so the thread object is filled with a non-zero pattern instead.
+ * Skipped unless userspace is enabled and heap allocation is the preferred
+ * allocator.
+ *
+ * Test steps:
+ * - Allocate a thread object and a user-mode thread stack.
+ * - Fill the thread object with a non-zero pattern.
+ * - Create and start a user thread on them.
+ * - Join the thread with a timeout and check its flag.
+ * - Free the stack.
+ *
+ * Expected result:
+ * - The thread runs and sets its flag, and the stack is freed without error.
+ *
+ * @see k_object_alloc()
+ * @see k_thread_create()
+ */
+ZTEST(dynamic_thread_stack, test_dynamic_thread_stack_user_dyn_obj_unzeroed)
+{
+	/* Without userspace, k_object_alloc() is a stub returning NULL, which
+	 * the compiler rejects as the destination of memset().
+	 */
+#ifdef CONFIG_USERSPACE
+	k_tid_t tid;
+	struct k_thread *th;
+	k_thread_stack_t *stack;
+
+	if (!IS_ENABLED(CONFIG_DYNAMIC_THREAD_PREFER_ALLOC)) {
+		ztest_test_skip();
+	}
+
+	if (!IS_ENABLED(CONFIG_DYNAMIC_THREAD_ALLOC)) {
+		ztest_test_skip();
+	}
+
+	stack = k_thread_stack_alloc(CONFIG_DYNAMIC_THREAD_STACK_SIZE, K_USER);
+	zassert_not_null(stack);
+
+	th = k_object_alloc(K_OBJ_THREAD);
+	zassert_not_null(th);
+
+	/* The kernel object metadata is kept outside the thread object */
+	(void)memset(th, 0xa5, sizeof(*th));
+
+	tflag[0] = false;
+	tid = k_thread_create(th, stack, CONFIG_DYNAMIC_THREAD_STACK_SIZE, func,
+			      &tflag[0], NULL, NULL, 0,
+			      K_USER | K_INHERIT_PERMS, K_NO_WAIT);
+
+	zassert_not_null(tid);
+
+	zassert_ok(k_thread_join(tid, K_MSEC(TIMEOUT_MS)));
+	zassert_true(tflag[0]);
+	zassert_ok(k_thread_stack_free(stack));
+#else
+	ztest_test_skip();
+#endif
+}
+
+/**
  * @brief Verify that the thread stack pool serves and reclaims every slot.
  *
  * @ingroup kernel_thread_tests
@@ -254,6 +325,63 @@ ZTEST(dynamic_thread_stack, test_dynamic_thread_stack_alloc)
 	}
 }
 
+K_SEM_DEFINE(in_use_sem, 0, 1);
+
+static void in_use_func(void *arg1, void *arg2, void *arg3)
+{
+	ARG_UNUSED(arg2);
+	ARG_UNUSED(arg3);
+
+	k_sem_take((struct k_sem *)arg1, K_FOREVER);
+}
+
+/**
+ * @brief Verify that a stack used by a live thread cannot be freed.
+ *
+ * @ingroup kernel_thread_tests
+ *
+ * @details
+ * k_thread_stack_free() must refuse to free a stack while a thread that is
+ * not dead still runs on it. With a stack guard or memory mapped stacks the
+ * thread-writable area does not start at the stack object, so the check has
+ * to match the stack object itself. Skipped when no dynamic stack can be
+ * allocated.
+ *
+ * Test steps:
+ * - Allocate a stack and start a thread on it that blocks on a semaphore.
+ * - Try to free the stack while the thread is blocked.
+ * - Release the thread, join it and free the stack.
+ *
+ * Expected result:
+ * - Freeing the stack of the live thread fails with -EBUSY, and freeing it
+ *   after the thread has exited succeeds.
+ *
+ * @see k_thread_stack_free()
+ * @see k_thread_stack_alloc()
+ */
+ZTEST(dynamic_thread_stack, test_dynamic_thread_stack_free_in_use)
+{
+	static struct k_thread th;
+	k_thread_stack_t *stack;
+	k_tid_t tid;
+
+	stack = k_thread_stack_alloc(CONFIG_DYNAMIC_THREAD_STACK_SIZE,
+				     IS_ENABLED(CONFIG_USERSPACE) ? K_USER : 0);
+	if (stack == NULL) {
+		ztest_test_skip();
+	}
+
+	tid = k_thread_create(&th, stack, CONFIG_DYNAMIC_THREAD_STACK_SIZE, in_use_func,
+			      &in_use_sem, NULL, NULL, 0, 0, K_NO_WAIT);
+
+	zassert_equal(k_thread_stack_free(stack), -EBUSY, "stack %p of a live thread was freed",
+		      stack);
+
+	k_sem_give(&in_use_sem);
+	zassert_ok(k_thread_join(tid, K_MSEC(TIMEOUT_MS)));
+	zassert_ok(k_thread_stack_free(stack));
+}
+
 /** @brief Reject dynamically allocated kernel stacks with overflowing sizes. */
 ZTEST(dynamic_thread_stack, test_dynamic_thread_stack_size_overflow)
 {
@@ -265,6 +393,30 @@ ZTEST(dynamic_thread_stack, test_dynamic_thread_stack_size_overflow)
 
 	stack = k_thread_stack_alloc(SIZE_MAX, 0);
 	zassert_is_null(stack, "overflowing stack size must be rejected");
+}
+
+/**
+ * @brief Verify that freeing a NULL thread stack is rejected.
+ *
+ * @ingroup kernel_thread_tests
+ *
+ * @details
+ * k_thread_stack_free() must return -EINVAL for a NULL stack in every
+ * configuration, rather than silently succeeding when heap allocation is
+ * enabled and failing otherwise.
+ *
+ * Test steps:
+ * - Call k_thread_stack_free() with NULL from a supervisor thread.
+ *
+ * Expected result:
+ * - The call returns -EINVAL.
+ *
+ * @see k_thread_stack_free()
+ */
+ZTEST(dynamic_thread_stack, test_dynamic_thread_stack_free_null)
+{
+	zassert_equal(k_thread_stack_free(NULL), -EINVAL,
+		      "freeing a NULL stack must return -EINVAL");
 }
 
 K_SEM_DEFINE(perm_sem, 0, 1);

@@ -66,6 +66,7 @@ struct mcux_flexcan_config {
 
 	const struct device *clock_dev;
 	clock_control_subsys_t clock_subsys;
+	clock_control_subsys_t clock_cfg;
 	uint32_t clk_source;
 	uint32_t number_of_mb;
 	uint32_t rx_mb;
@@ -135,6 +136,7 @@ static void mcux_flexcan_set_bit_timing_registers(const struct device *dev,
 	const struct mcux_flexcan_config *config = dev->config;
 #ifdef CONFIG_CAN_MCUX_FLEXCAN_FD
 	struct mcux_flexcan_data *data = dev->data;
+	can_mode_t mode = data->common.mode;
 #endif /* CONFIG_CAN_MCUX_FLEXCAN_FD */
 	CAN_Type *base = get_base(dev);
 	uint32_t reg;
@@ -181,11 +183,15 @@ static void mcux_flexcan_set_bit_timing_registers(const struct device *dev,
 			      FIELD_PREP(CAN_FDCBT_FPROPSEG_MASK, timing_data->prop_seg);
 			base->FDCBT = reg;
 
-			/* Configure TDC (Transmitter Delay Compensation) for CAN FD */
+			/*
+			 * Configure TDC (Transmitter Delay Compensation) for CAN FD
+			 * Transceiver Delay Compensation must be disabled in loopback mode
+			 */
 			reg = base->FDCTRL;
-			reg &= ~(CAN_FDCTRL_TDCOFF_MASK);
+			reg &= ~(CAN_FDCTRL_TDCOFF_MASK | CAN_FDCTRL_TDCEN_MASK);
 			reg |= FIELD_PREP(CAN_FDCTRL_TDCOFF_MASK,
 					  CAN_CALC_TDCO((&data->timing_data), 1U, 31U));
+			reg |= ((mode & CAN_MODE_LOOPBACK) != 0U) ? 0U : CAN_FDCTRL_TDCEN_MASK;
 			base->FDCTRL = reg;
 		}
 #endif /* CONFIG_CAN_MCUX_FLEXCAN_FD */
@@ -229,11 +235,16 @@ static void mcux_flexcan_set_bit_timing_registers(const struct device *dev,
 			      FIELD_PREP(CAN_EDCBT_DTSEG2_MASK, timing_data->phase_seg2 - 1U);
 			base->EDCBT = reg;
 
-			/* Configure TDC (Transmitter Delay Compensation) for CAN FD */
+			/*
+			 * Configure TDC (Transmitter Delay Compensation) for CAN FD
+			 * Transceiver Delay Compensation must be disabled in loopback mode
+			 */
 			reg = base->ETDC;
-			reg &= ~(CAN_ETDC_ETDCOFF_MASK | CAN_ETDC_TDMDIS_MASK);
+			reg &= ~(CAN_ETDC_ETDCOFF_MASK | CAN_ETDC_TDMDIS_MASK |
+				 CAN_ETDC_ETDCEN_MASK);
 			reg |= FIELD_PREP(CAN_ETDC_ETDCOFF_MASK,
 					  CAN_CALC_TDCO((&data->timing_data), 1U, 127U));
+			reg |= ((mode & CAN_MODE_LOOPBACK) != 0U) ? 0U : CAN_ETDC_ETDCEN_MASK;
 			base->ETDC = reg;
 		}
 #endif /* CONFIG_CAN_MCUX_FLEXCAN_FD */
@@ -510,33 +521,6 @@ static int mcux_flexcan_stop(const struct device *dev)
 	return 0;
 }
 
-#ifdef CONFIG_CAN_MCUX_FLEXCAN_FD
-static void mcux_flexcan_set_tdc(const struct device *dev, can_mode_t mode)
-{
-	const struct mcux_flexcan_config *config = dev->config;
-	CAN_Type *base = get_base(dev);
-
-	/* Transceiver Delay Compensation must be disabled in loopback mode */
-	if (config->timing_registers == CAN_FLEXCAN_TIMING_REGISTERS_ENCBT) {
-#ifdef CAN_ETDC_ETDCEN_MASK
-		if ((mode & CAN_MODE_LOOPBACK) != 0) {
-			base->ETDC &= ~(CAN_ETDC_ETDCEN_MASK);
-		} else {
-			base->ETDC |= CAN_ETDC_ETDCEN_MASK;
-		}
-#endif /* CAN_ETDC_ETDCEN_MASK */
-	} else {
-#ifdef CAN_FDCTRL_TDCEN_MASK
-		if ((mode & CAN_MODE_LOOPBACK) != 0) {
-			base->FDCTRL &= ~(CAN_FDCTRL_TDCEN_MASK);
-		} else {
-			base->FDCTRL |= CAN_FDCTRL_TDCEN_MASK;
-		}
-#endif /* CAN_FDCTRL_TDCEN_MASK */
-	}
-}
-#endif /* CONFIG_CAN_MCUX_FLEXCAN_FD */
-
 static int mcux_flexcan_set_mode(const struct device *dev, can_mode_t mode)
 {
 	can_mode_t supported = CAN_MODE_LOOPBACK | CAN_MODE_LISTENONLY | CAN_MODE_3_SAMPLES;
@@ -614,8 +598,6 @@ static int mcux_flexcan_set_mode(const struct device *dev, can_mode_t mode)
 		if ((mode & CAN_MODE_FD) != 0) {
 			/* Enable CAN FD mode */
 			mcr |= CAN_MCR_FDEN_MASK;
-
-			mcux_flexcan_set_tdc(dev, mode);
 		} else {
 			/* Disable CAN FD mode */
 			mcr &= ~(CAN_MCR_FDEN_MASK);
@@ -1265,6 +1247,8 @@ static int mcux_flexcan_init(const struct device *dev)
 {
 	const struct mcux_flexcan_config *config = dev->config;
 	struct mcux_flexcan_data *data = dev->data;
+	clock_control_subsys_t clock_cfg =
+		config->clock_cfg != NULL ? config->clock_cfg : config->clock_subsys;
 	CAN_Type *base;
 	flexcan_config_t flexcan_config;
 	uint32_t clock_freq;
@@ -1282,14 +1266,10 @@ static int mcux_flexcan_init(const struct device *dev)
 		return -ENODEV;
 	}
 
-	err = clock_control_configure(config->clock_dev, config->clock_subsys, NULL);
-	if (err) {
-		/* Check if error is due to lack of support */
-		if (err != -ENOSYS) {
-			/* Real error occurred */
-			LOG_ERR("Failed to configure clock: %d", err);
-			return err;
-		}
+	err = clock_control_configure(config->clock_dev, clock_cfg, NULL);
+	if (err && (config->clock_cfg != NULL || err != -ENOSYS)) {
+		LOG_ERR("Failed to configure clock: %d", err);
+		return err;
 	}
 
 #if FSL_SDK_DISABLE_DRIVER_CLOCK_CONTROL
@@ -1570,7 +1550,8 @@ static DEVICE_API(can, mcux_flexcan_api_encbt) __maybe_unused = {
 	.clock_subsys = (clock_control_subsys_t)DT_INST_CLOCKS_CELL(id, name),	\
 	.clk_source = 0U
 
-#define FLEXCAN_INST_CLOCKS(id)							\
+#define FLEXCAN_INST_CLOCKS(id)                                                                    \
+	.clock_cfg = (clock_control_subsys_t)DT_INST_PHA_BY_NAME_OR(id, clocks, source, name, 0),  \
 	COND_CODE_1(DT_INST_NODE_HAS_PROP(id, clk_source),			\
 		(FLEXCAN_INST_CLOCKS_FROM_CLK_SOURCE(id)),			\
 		(FLEXCAN_INST_CLOCKS_NO_CLK_SOURCE(id)))

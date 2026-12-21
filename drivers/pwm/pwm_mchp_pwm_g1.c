@@ -292,7 +292,7 @@ static DEVICE_API(pwm, mchp_pwm_driver_api) = {
 	static struct mchp_pwm_data mchp_pwm_data_##inst;					\
 												\
 	DEVICE_DT_INST_DEFINE(inst,								\
-			      &mchp_pwm_init, NULL,						\
+			      mchp_pwm_init, NULL,						\
 			      &mchp_pwm_data_##inst,						\
 			      &mchp_pwm_config_##inst,						\
 			      POST_KERNEL,							\

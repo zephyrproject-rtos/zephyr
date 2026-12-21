@@ -86,7 +86,7 @@ static void expect_pos(const struct device *dev, uint32_t x, uint32_t y,
 			uint32_t expect_abs_x, uint32_t expect_abs_y)
 {
 	reset_capture();
-	input_touchscreen_report_pos(dev, x, y, K_FOREVER);
+	input_touchscreen_report_pos(dev, x, y);
 	zassert_equal(captured_value(INPUT_ABS_X), expect_abs_x);
 	zassert_equal(captured_value(INPUT_ABS_Y), expect_abs_y);
 }

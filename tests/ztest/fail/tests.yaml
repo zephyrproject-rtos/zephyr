@@ -16,6 +16,10 @@ tests:
     type: unit
     extra_configs:
       - CONFIG_ZTEST_FAIL_TEST_ASSERT_AFTER=y
+  testing.fail.unit.assert_setup:
+    type: unit
+    extra_configs:
+      - CONFIG_ZTEST_FAIL_TEST_ASSERT_SETUP=y
   testing.fail.unit.assert_teardown:
     type: unit
     extra_configs:
@@ -39,6 +43,9 @@ tests:
   testing.fail.zephyr.assert_after:
     extra_configs:
       - CONFIG_ZTEST_FAIL_TEST_ASSERT_AFTER=y
+  testing.fail.zephyr.assert_setup:
+    extra_configs:
+      - CONFIG_ZTEST_FAIL_TEST_ASSERT_SETUP=y
   testing.fail.zephyr.assert_teardown:
     extra_configs:
       - CONFIG_ZTEST_FAIL_TEST_ASSERT_TEARDOWN=y

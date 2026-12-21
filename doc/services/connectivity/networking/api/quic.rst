@@ -104,7 +104,24 @@ sends a request, and reads the response.
 The peer limits how many streams of each type may be opened on the connection
 (:rfc:`9000` Section 4.6). Once that many were opened, :c:func:`quic_stream_open`
 fails with ``-EAGAIN`` until the peer raises the limit with a MAX_STREAMS frame,
-which it typically does as streams are closed.
+which it typically does as streams are closed. ``zsock_poll()`` reports
+``ZSOCK_POLLOUT`` on the connection socket when a bidirectional stream can be
+opened, so an application waits for that before it tries again. The limit of
+unidirectional streams is not reported by ``zsock_poll()``.
+
+.. code-block:: c
+
+   struct zsock_pollfd pfd = {
+      .fd = conn_sock,
+      .events = ZSOCK_POLLOUT,
+   };
+
+   while ((stream_sock = quic_stream_open(conn_sock, QUIC_STREAM_CLIENT,
+                                          QUIC_STREAM_BIDIRECTIONAL, 0)) == -EAGAIN) {
+      if (zsock_poll(&pfd, 1, timeout_ms) <= 0 || (pfd.revents & ZSOCK_POLLHUP)) {
+         break;
+      }
+   }
 
 
 **Step 4: Transfer Data**
@@ -187,6 +204,15 @@ socket of a server.
 
 Closing a Connection
 --------------------
+
+Closing a stream socket with :c:func:`quic_stream_close` or ``zsock_close``
+ends the sending part of the stream with a FIN. The data and the FIN are sent
+again until the peer acknowledges them (:rfc:`9000` Section 3.1), and the
+stream holds its slot of the stream pool until then. A STOP_SENDING from the
+peer ends the wait early, and so does the end of the connection: a connection
+closed with :c:func:`quic_connection_close` or ``zsock_close`` does not wait for
+the data of its streams, whether they were closed before the connection or
+after.
 
 :c:func:`quic_connection_close` ends the connection with a CONNECTION_CLOSE
 frame carrying the transport error NO_ERROR (:rfc:`9000` Section 10.2). An
@@ -646,10 +672,13 @@ Timeout Options
        Recommended values: 5000 ms (loopback), 10000 ms (LAN),
        30000 ms (WAN).
    * - :kconfig:option:`CONFIG_QUIC_CONNECT_TIMEOUT`
-     - 3000
-     - Milliseconds to wait for the handshake to complete before the
-       ``connect()`` call fails.  Should be at least 10x the expected
-       RTT to accommodate packet loss during the handshake.
+     - 30000
+     - Milliseconds a handshake may take.  A client's first
+       :c:func:`quic_stream_open` fails when its handshake has not
+       completed in this time, and a server closes an incoming
+       connection whose handshake has not completed.  Should be at least
+       10x the expected RTT to accommodate packet loss during the
+       handshake.
    * - :kconfig:option:`CONFIG_QUIC_MAX_PTO_TIMEOUT_MS`
      - 10000
      - Upper bound on the exponential PTO backoff in milliseconds.

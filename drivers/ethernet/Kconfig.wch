@@ -6,6 +6,7 @@ menuconfig ETH_WCH
 	default y
 	depends on DT_HAS_WCH_ETHERNET_ENABLED
 	select ETH_PHY_DRIVER
+	select NET_RX_CHECKSUM_OFFLOAD_SUPPORTED if NET_L2_ETHERNET
 	help
 	  Enable WCH Ethernet driver. It is available for
 	  all the CH32V307 and CH32V317 MCUs
@@ -30,10 +31,11 @@ config ETH_WCH_HAL_RX_THREAD_PRIO
 	  especially under high load.
 
 config ETH_WCH_HW_CHECKSUM
-	bool "Use TX and RX hardware checksum"
+	bool "Use RX hardware checksum"
+	depends on NET_RX_CHECKSUM_OFFLOAD
 	default y
 	help
-	  Enable receive and transmit checksum offload to enhance throughput
+	  Enable receive checksum offload to enhance throughput
 	  performances.
 
 config ETH_WCH_MULTICAST_FILTER

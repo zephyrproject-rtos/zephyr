@@ -41,6 +41,7 @@ struct bdma_stm32_config {
 	bool support_m2m;
 	uint32_t base;
 	uint32_t max_channels;
+	const uint16_t *irq_numbers;
 #ifdef CONFIG_DMAMUX_STM32
 	uint8_t offset; /* position in the list of bdmamux channel list */
 #endif

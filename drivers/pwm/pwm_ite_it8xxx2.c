@@ -182,7 +182,7 @@ static int pwm_it8xxx2_set_cycles(const struct device *dev,
 			 */
 			if (cxcprs != 0) {
 				actual_freq = ((uint32_t) pwm_clk_src) / (ctr + 1) / cxcprs;
-				if (abs(actual_freq - target_freq) < deviation) {
+				if (abs((int)(actual_freq - target_freq)) < deviation) {
 					/* CxCPRS[15:0] = cxcprs - 1 */
 					cxcprs--;
 					break;
@@ -314,7 +314,7 @@ static DEVICE_API(pwm, pwm_it8xxx2_api) = {
 	static struct pwm_it8xxx2_data pwm_it8xxx2_data_##inst;                         \
 											\
 	DEVICE_DT_INST_DEFINE(inst,							\
-			      &pwm_it8xxx2_init,					\
+			      pwm_it8xxx2_init,						\
 			      NULL,							\
 			      &pwm_it8xxx2_data_##inst,					\
 			      &pwm_it8xxx2_cfg_##inst,					\

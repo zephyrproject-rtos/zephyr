@@ -24,6 +24,7 @@ LOG_MODULE_REGISTER(net_ipv4, CONFIG_NET_IPV4_LOG_LEVEL);
 #include "connection.h"
 #include "net_stats.h"
 #include "icmpv4.h"
+#include "igmp.h"
 #include "udp_internal.h"
 #include "tcp_internal.h"
 #include "dhcpv4/dhcpv4_internal.h"
@@ -336,6 +337,9 @@ enum net_verdict net_ipv4_input(struct net_pkt *pkt)
 	NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(icmp_access, struct net_icmp_hdr);
 	NET_PKT_DATA_ACCESS_DEFINE(udp_access, struct net_udp_hdr);
 	NET_PKT_DATA_ACCESS_DEFINE(tcp_access, struct net_tcp_hdr);
+#if defined(CONFIG_NET_IPV4_IGMP)
+	NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(igmp_access, struct net_igmp_hdr);
+#endif
 	int real_len = net_pkt_get_len(pkt);
 	enum net_verdict verdict = NET_DROP;
 	union net_proto_header proto_hdr;
@@ -396,6 +400,17 @@ enum net_verdict net_ipv4_input(struct net_pkt *pkt)
 		goto drop;
 	} else if (real_len > pkt_len) {
 		net_pkt_update_length(pkt, pkt_len);
+
+		/* The payload sum of a reassembled packet covers the bytes cut
+		 * here. This occurs only when the reassembled datagram is longer
+		 * than 65535 bytes, so that its total length wrapped. The sum that
+		 * a device gives a fragment stops at the IPv4 total length (see
+		 * net_pkt_set_rx_payload_sum()), so a fragment with link layer
+		 * padding keeps its sum.
+		 */
+		if (net_pkt_is_ip_reassembled(pkt)) {
+			net_pkt_clear_rx_payload_sum(pkt);
+		}
 	}
 
 	if (!net_pkt_is_loopback(pkt)) {
@@ -524,11 +539,11 @@ enum net_verdict net_ipv4_input(struct net_pkt *pkt)
 		break;
 #if defined(CONFIG_NET_IPV4_IGMP)
 	case NET_IPPROTO_IGMP:
-		verdict = net_ipv4_igmp_input(pkt, hdr);
-		if (verdict == NET_DROP) {
-			goto drop;
+		proto_hdr.igmp = net_ipv4_igmp_input(pkt, &igmp_access);
+		if (proto_hdr.igmp) {
+			verdict = NET_OK;
 		}
-		return verdict;
+		break;
 #endif
 	case NET_IPPROTO_TCP:
 		proto_hdr.tcp = net_tcp_input(pkt, &tcp_access);
@@ -560,6 +575,9 @@ enum net_verdict net_ipv4_input(struct net_pkt *pkt)
 		net_pkt_pull(pkt, net_pkt_ip_hdr_len(pkt) +
 			     net_pkt_ipv4_opts_len(pkt));
 
+		/* A payload sum of the outer packet would cover the inner header */
+		net_pkt_clear_rx_payload_sum(pkt);
+
 		tunnel_iface = net_ipip_get_virtual_interface(net_pkt_iface(pkt));
 		if (tunnel_iface != NULL && net_if_l2(tunnel_iface)->recv != NULL) {
 			return net_if_l2(tunnel_iface)->recv(net_pkt_iface(pkt), pkt);
@@ -567,6 +585,12 @@ enum net_verdict net_ipv4_input(struct net_pkt *pkt)
 	}
 #endif
 	}
+
+	/* The transport input above used the payload sum, or does not use it
+	 * (TCP, IGMP, UDP without a checksum). Clear it before the packet goes
+	 * up, so that no later check takes a sum that may no longer agree.
+	 */
+	net_pkt_clear_rx_payload_sum(pkt);
 
 	if (verdict == NET_DROP) {
 		goto drop;
@@ -580,6 +604,8 @@ enum net_verdict net_ipv4_input(struct net_pkt *pkt)
 
 	if (hdr->proto == NET_IPPROTO_ICMP) {
 		verdict = net_icmpv4_process(pkt, hdr, proto_hdr.icmp);
+	} else if (IS_ENABLED(CONFIG_NET_IPV4_IGMP) && hdr->proto == NET_IPPROTO_IGMP) {
+		verdict = net_ipv4_igmp_process(pkt, hdr, proto_hdr.igmp);
 	} else {
 		verdict = net_conn_input(pkt, &ip, hdr->proto, &proto_hdr);
 	}
@@ -615,7 +641,12 @@ bool net_ipv4_has_next_hop(struct net_if *iface, const struct net_in_addr *src,
 		return true;
 	}
 
-	if (net_ipv4_is_addr_mcast(dst) || net_ipv4_is_addr_bcast(iface, dst)) {
+	/* A subnet broadcast address of iface is in the subnet of the iface
+	 * address that it comes from, so net_if_ipv4_addr_mask_cmp() below
+	 * accepts it. Only the limited broadcast address needs a check here.
+	 */
+	if (net_ipv4_is_addr_mcast(dst) ||
+	    net_ipv4_addr_cmp(dst, net_ipv4_broadcast_address())) {
 		return true;
 	}
 

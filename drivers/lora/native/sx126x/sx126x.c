@@ -7,6 +7,7 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/lora.h>
 #include <zephyr/pm/device.h>
+#include <zephyr/pm/device_runtime.h>
 #include <zephyr/sys/byteorder.h>
 
 #include "sx126x.h"
@@ -65,22 +66,22 @@ static int bandwidth_to_hz(enum lora_signal_bandwidth bw, uint32_t *bw_hz)
 {
 	switch (bw) {
 	case BW_7_KHZ:
-		*bw_hz = 7810;
+		*bw_hz = 7812;
 		return 0;
 	case BW_10_KHZ:
-		*bw_hz = 10420;
+		*bw_hz = 10417;
 		return 0;
 	case BW_15_KHZ:
-		*bw_hz = 15630;
+		*bw_hz = 15625;
 		return 0;
 	case BW_20_KHZ:
-		*bw_hz = 20830;
+		*bw_hz = 20833;
 		return 0;
 	case BW_31_KHZ:
 		*bw_hz = 31250;
 		return 0;
 	case BW_41_KHZ:
-		*bw_hz = 41670;
+		*bw_hz = 41667;
 		return 0;
 	case BW_62_KHZ:
 		*bw_hz = 62500;
@@ -529,6 +530,10 @@ static int sx126x_add_reg_to_retention(const struct device *dev, uint16_t addr)
 	}
 
 	n = buf[0];
+	if (n > SX126X_MAX_RETENTION_REGS) {
+		LOG_ERR("Invalid retention list count %u", n);
+		return -EIO;
+	}
 
 	for (uint8_t i = 0; i < n; i++) {
 		if (sys_get_be16(&buf[1 + 2 * i]) == addr) {
@@ -713,39 +718,27 @@ static int sx126x_reconnect_rf_gpios(const struct device *dev)
 
 	return 0;
 }
-#endif /* CONFIG_PM_DEVICE */
 
-static int sx126x_set_sleep(const struct device *dev)
+static void sx126x_suspend(const struct device *dev)
 {
-	uint8_t cfg = SX126X_SLEEP_WARM_START;
-
-	if (!IS_ENABLED(CONFIG_LORA_SX126X_NATIVE_SLEEP)) {
-		sx126x_set_rf_path(dev, false, false);
-		return 0;
-	}
+	const uint8_t cfg = SX126X_SLEEP_WARM_START;
+	int ret;
 
 	/* Disable DIO1 interrupt during sleep */
-	sx126x_hal_set_dio1_callback(dev, NULL);
+	(void)sx126x_hal_set_dio1_callback(dev, NULL);
 
-	sx126x_set_rf_path(dev, false, false);
+	sx126x_disconnect_rf_gpios(dev);
 
-	return sx126x_hal_write_cmd(dev, SX126X_CMD_SET_SLEEP, &cfg, 1);
+	ret = sx126x_hal_write_cmd(dev, SX126X_CMD_SET_SLEEP, &cfg, 1);
+	if (ret < 0) {
+		LOG_ERR("Sleep failed: %d", ret);
+	}
 }
 
-static int sx126x_ensure_ready(const struct device *dev)
+static int sx126x_resume(const struct device *dev)
 {
 	const struct sx126x_hal_config *config = dev->config;
 	int ret;
-
-	/* Re-enable DIO1 interrupt */
-	ret = sx126x_hal_set_dio1_callback(dev, lora_radio_irq);
-	if (ret < 0) {
-		return ret;
-	}
-
-	if (!IS_ENABLED(CONFIG_LORA_SX126X_NATIVE_SLEEP)) {
-		return 0;
-	}
 
 	/*
 	 * Wake the chip from sleep by sending GET_STATUS. The NSS edge
@@ -761,10 +754,26 @@ static int sx126x_ensure_ready(const struct device *dev)
 
 	/* Clear TCXO startup errors before starting a new radio operation. */
 	if (config->dio3_tcxo_enable) {
-		return sx126x_clear_device_errors(dev);
+		ret = sx126x_clear_device_errors(dev);
+		if (ret < 0) {
+			return ret;
+		}
 	}
 
-	return 0;
+	ret = sx126x_reconnect_rf_gpios(dev);
+	if (ret < 0) {
+		return ret;
+	}
+
+	/* Re-enable DIO1 interrupt */
+	return sx126x_hal_set_dio1_callback(dev, lora_radio_irq);
+}
+#endif /* CONFIG_PM_DEVICE */
+
+/* Leave the RF path off once an operation is over */
+static void sx126x_idle(const struct device *dev)
+{
+	sx126x_set_rf_path(dev, false, false);
 }
 
 /* Take the radio out of the operation it is busy with */
@@ -1098,9 +1107,9 @@ static const struct lora_radio_ops sx126x_radio_ops = {
 	.irq_tx_done = SX126X_IRQ_TX_DONE,
 	.irq_rx_done = SX126X_IRQ_RX_DONE,
 	.irq_timeout = SX126X_IRQ_RX_TX_TIMEOUT,
-	.sleeps = IS_ENABLED(CONFIG_LORA_SX126X_NATIVE_SLEEP),
-	.wake = sx126x_ensure_ready,
-	.sleep = sx126x_set_sleep,
+	/* SetRx with the continuous timeout stays in RX after each packet */
+	.rx_continuous = true,
+	.idle = sx126x_idle,
 	.stop = sx126x_stop,
 	.irq_get = sx126x_get_and_clear_irq,
 	.irq_rearm = sx126x_hal_dio1_irq_enable,
@@ -1135,12 +1144,18 @@ static DEVICE_API(lora, sx126x_lora_api) = {
 static int sx126x_pm_action(const struct device *dev,
 			    enum pm_device_action action)
 {
+	/* System PM asks from the idle thread, which cannot wait for the bus */
+	if (!k_can_yield()) {
+		return -ENOTSUP;
+	}
+
 	switch (action) {
 	case PM_DEVICE_ACTION_SUSPEND:
-		sx126x_disconnect_rf_gpios(dev);
+		sx126x_suspend(dev);
+		/* Done even if the radio did not take it: a failure is never retried */
 		return 0;
 	case PM_DEVICE_ACTION_RESUME:
-		return sx126x_reconnect_rf_gpios(dev);
+		return sx126x_resume(dev);
 	default:
 		return -ENOTSUP;
 	}
@@ -1176,20 +1191,15 @@ static int sx126x_init(const struct device *dev)
 	}
 
 	/*
-	 * Place the radio into sleep mode upon boot.
-	 * The required lora_config call before transmission or reception
-	 * will wake the radio. It is automatically placed back into sleep
-	 * mode upon TX or RX completion.
+	 * Under device runtime PM the radio sleeps from here on, except
+	 * while an operation or the application holds a reference on it.
 	 */
-	if (IS_ENABLED(CONFIG_LORA_SX126X_NATIVE_SLEEP)) {
-		ret = sx126x_set_sleep(dev);
-		if (ret < 0) {
-			LOG_ERR("Initial sleep failed: %d", ret);
-			return ret;
-		}
+	ret = pm_device_runtime_enable(dev);
+	if (ret < 0) {
+		LOG_ERR("Runtime PM enable failed: %d", ret);
 	}
 
-	return 0;
+	return ret;
 }
 
 /*

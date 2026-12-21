@@ -416,8 +416,12 @@ static void coredump_flash_backend_start(void)
 
 	ret = partition_open();
 
-	if (ret == 0) {
-		/* Erase whole flash partition */
+	if ((ret == 0) && !IS_ENABLED(CONFIG_STREAM_FLASH_ERASE)) {
+		/*
+		 * Erase whole flash partition. With CONFIG_STREAM_FLASH_ERASE
+		 * the stream erases each page before writing to it, so only
+		 * the pages the dump uses are erased.
+		 */
 		ret = flash_area_flatten(backend_ctx.flash_area, 0,
 					 backend_ctx.flash_area->fa_size);
 	}

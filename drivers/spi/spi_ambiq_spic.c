@@ -99,6 +99,8 @@ static void spi_ambiq_reset(const struct device *dev)
 
 static void spi_ambiq_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t ui32Status;
 	struct spi_ambiq_data *data = dev->data;
 
@@ -314,9 +316,7 @@ static int spi_ambiq_xfer(const struct device *dev, const struct spi_config *con
 
 	while (1) {
 		if (spi_context_tx_buf_on(ctx) && spi_context_rx_buf_on(ctx)) {
-			if (ctx->rx_buf == ctx->tx_buf) {
-				spi_context_update_rx(ctx, 1, ctx->rx_len);
-			} else if (!(config->operation & SPI_HALF_DUPLEX)) {
+			if (!(config->operation & SPI_HALF_DUPLEX)) {
 				ret = spi_ambiq_xfer_full_duplex(dev);
 				if (ret != 0) {
 					spi_ambiq_reset(dev);
@@ -364,6 +364,8 @@ static int spi_ambiq_transceive(const struct device *dev, const struct spi_confi
 				const struct spi_buf_set *tx_bufs,
 				const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_ambiq_data *data = dev->data;
 	int pm_ret;
 	int ret = 0;
@@ -422,6 +424,8 @@ xfer_end:
 
 static int spi_ambiq_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_ambiq_data *data = dev->data;
 	am_hal_iom_status_t iom_status;
 	int ret;
@@ -464,6 +468,8 @@ static DEVICE_API(spi, spi_ambiq_driver_api) = {
 
 static int spi_ambiq_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_ambiq_data *data = dev->data;
 	const struct spi_ambiq_config *cfg = dev->config;
 	int ret = 0;
@@ -501,6 +507,8 @@ end:
 #ifdef CONFIG_PM_DEVICE
 static int spi_ambiq_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_ambiq_config *cfg = dev->config;
 	struct spi_ambiq_data *data = dev->data;
 	int err;

@@ -12,8 +12,7 @@
 	};
 };
 
-i2c0: &scb0 {
-	compatible = "infineon,i2c";
+i2c0: &scb0_i2c {
 	#address-cells = <1>;
 	#size-cells = <0>;
 	pinctrl-0 = <&p0_2_scb0_i2c_scl &p0_3_scb0_i2c_sda>;

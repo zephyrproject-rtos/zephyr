@@ -13,9 +13,12 @@ toolchain:
   - zephyr
   - gnuarmemb
 supported:
+  - dma
+  - can
   - gpio
   - uart
   - clock_control
   - pinctrl
   - spi
+  - watchdog
 vendor: infineon

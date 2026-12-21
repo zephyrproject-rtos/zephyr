@@ -197,7 +197,8 @@ int video_transfer_buffer(const struct device *src, const struct device *sink,
 
 int video_set_signal(const struct device *dev, struct k_poll_signal *sig)
 {
-	if (dev == NULL || sig == NULL) {
+	/* sig == NULL is valid: it unregisters the current signal */
+	if (dev == NULL) {
 		return -EINVAL;
 	}
 

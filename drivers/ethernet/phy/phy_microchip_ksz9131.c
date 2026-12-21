@@ -765,7 +765,7 @@ static DEVICE_API(ethphy, mchp_ksz9131_phy_api) = {
 	static struct mchp_ksz9131_data mchp_ksz9131_##n##_data;		\
 										\
 	DEVICE_DT_INST_DEFINE(n,						\
-			      &phy_mchp_ksz9131_init,				\
+			      phy_mchp_ksz9131_init,				\
 			      NULL,						\
 			      &mchp_ksz9131_##n##_data,				\
 			      &mchp_ksz9131_##n##_config,			\

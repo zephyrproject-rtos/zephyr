@@ -20,6 +20,7 @@
  */
 
 #include <zephyr/device.h>
+#include <zephyr/input/input.h>
 #include <zephyr/kernel.h>
 #include <zephyr/pm/device.h>
 #include <zephyr/sys/atomic.h>
@@ -253,6 +254,9 @@ struct input_kbd_matrix_common_config {
  * This structure **must** be placed first in the driver's data structure.
  */
 struct input_kbd_matrix_common_data {
+	/** Common input driver data. */
+	struct input_common_data common;
+
 	/* Track previous cycles, used for debouncing. */
 	uint32_t scan_clk_cycle[INPUT_KBD_MATRIX_SCAN_OCURRENCES];
 	uint8_t scan_cycles_idx;

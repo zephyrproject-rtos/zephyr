@@ -264,6 +264,8 @@ void z_arm_on_enter_cpu_idle_prepare(void)
 
 		if (rtc_pretick_cc_val != nrf_rtc_cc_get(NRF_RTC1, RTC1_PRETICK_CC_CHAN)) {
 			/* The CC for pretick needs to be updated. */
+			nrf_rtc_event_enable(NRF_RTC1,
+					     NRF_RTC_CHANNEL_INT_MASK(RTC1_PRETICK_CC_CHAN));
 			rtc_pretick_finish_previous();
 			nrf_rtc_cc_set(NRF_RTC1, RTC1_PRETICK_CC_CHAN, rtc_pretick_cc_val);
 

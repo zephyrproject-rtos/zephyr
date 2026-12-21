@@ -51,6 +51,8 @@ struct mcux_lpi2c_config {
 	void (*irq_config_func)(const struct device *dev);
 	uint32_t bitrate;
 	uint32_t bus_idle_timeout_ns;
+	uint32_t scl_glitch_filter_ns;
+	uint32_t sda_glitch_filter_ns;
 	const struct pinctrl_dev_config *pincfg;
 	struct reset_dt_spec reset;
 #ifdef CONFIG_I2C_MCUX_LPI2C_BUS_RECOVERY
@@ -427,8 +429,6 @@ static int mcux_lpi2c_target_register(const struct device *dev,
 	lpi2c_slave_config_t target_cfg;
 	uint32_t clock_freq;
 
-	LPI2C_MasterDeinit(base);
-
 	/* Get the clock frequency */
 	if (clock_control_get_rate(config->clock_dev, config->clock_subsys,
 				   &clock_freq)) {
@@ -442,6 +442,8 @@ static int mcux_lpi2c_target_register(const struct device *dev,
 	if (data->target_attached) {
 		return -EBUSY;
 	}
+
+	LPI2C_MasterDeinit(base);
 
 	data->target_attached = true;
 	data->target_cfg = target_config;
@@ -540,6 +542,8 @@ static int mcux_lpi2c_resume(const struct device *dev)
 
 static int mcux_lpi2c_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 
 	switch (action) {
@@ -620,6 +624,8 @@ static int mcux_lpi2c_init(const struct device *dev)
 
 	LPI2C_MasterGetDefaultConfig(&controller_config);
 	controller_config.busIdleTimeout_ns = config->bus_idle_timeout_ns;
+	controller_config.sclGlitchFilterWidth_ns = config->scl_glitch_filter_ns;
+	controller_config.sdaGlitchFilterWidth_ns = config->sda_glitch_filter_ns;
 	LPI2C_MasterInit(base, &controller_config, clock_freq);
 	LPI2C_MasterTransferCreateHandle(base, &data->handle,
 					 mcux_lpi2c_controller_transfer_callback,
@@ -701,6 +707,14 @@ static DEVICE_API(i2c, mcux_lpi2c_driver_api) = {
 		I2C_MCUX_LPI2C_IRQ_SETUP_FUNC(n);			\
 	}								\
 									\
+	/* The SDK holds the filter widths in uint8_t */		\
+	BUILD_ASSERT(DT_INST_PROP(n, scl_glitch_filter_ns) <=		\
+		     UINT8_MAX,						\
+		     "LPI2C SCL glitch filter width over 255 ns");	\
+	BUILD_ASSERT(DT_INST_PROP(n, sda_glitch_filter_ns) <=		\
+		     UINT8_MAX,						\
+		     "LPI2C SDA glitch filter width over 255 ns");	\
+									\
 	static const struct mcux_lpi2c_config mcux_lpi2c_config_##n = {	\
 		DEVICE_MMIO_NAMED_ROM_INIT(reg_base, DT_DRV_INST(n)),	\
 		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n)),	\
@@ -721,6 +735,10 @@ static DEVICE_API(i2c, mcux_lpi2c_driver_api) = {
 		.bus_idle_timeout_ns =					\
 			UTIL_AND(DT_INST_NODE_HAS_PROP(n, bus_idle_timeout),\
 				 DT_INST_PROP(n, bus_idle_timeout)),	\
+		.scl_glitch_filter_ns =					\
+			DT_INST_PROP(n, scl_glitch_filter_ns),		\
+		.sda_glitch_filter_ns =					\
+			DT_INST_PROP(n, sda_glitch_filter_ns),		\
 	};								\
 									\
 	static struct mcux_lpi2c_data mcux_lpi2c_data_##n;		\

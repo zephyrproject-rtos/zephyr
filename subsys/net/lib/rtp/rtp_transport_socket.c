@@ -312,6 +312,32 @@ unlock:
 	return ret;
 }
 
+static int rtp_socket_set_dscp(int fd, net_sa_family_t family, uint8_t dscp)
+{
+	/* DSCP is the upper 6 bits of the IPv4 ToS and IPv6 traffic class bytes */
+	uint8_t tos = dscp << 2;
+	int ret;
+
+	if (family == NET_AF_INET6) {
+		ret = zsock_setsockopt(fd, NET_IPPROTO_IPV6, ZSOCK_IPV6_TCLASS, &tos, sizeof(tos));
+	} else {
+		ret = zsock_setsockopt(fd, NET_IPPROTO_IP, ZSOCK_IP_TOS, &tos, sizeof(tos));
+	}
+
+	if (ret == 0 && IS_ENABLED(CONFIG_NET_CONTEXT_PRIORITY)) {
+		/* With this option the IP stack takes the packet priority from
+		 * the socket priority, not from the DSCP: set the one the DSCP
+		 * maps to.
+		 */
+		uint8_t priority = dscp >> 3;
+
+		ret = zsock_setsockopt(fd, ZSOCK_SOL_SOCKET, ZSOCK_SO_PRIORITY, &priority,
+				       sizeof(priority));
+	}
+
+	return ret;
+}
+
 int rtp_transport_socket_start_tx(struct rtp_session *session)
 {
 	struct net_sockaddr_storage *sock_addr = &session->rtp_context.sock_addr;
@@ -402,6 +428,15 @@ int rtp_transport_socket_start_tx(struct rtp_session *session)
 	default:
 		NET_DBG("Family %s not supported", net_family2str(sock_addr->ss_family));
 		return -ENOTSUP;
+	}
+
+	/* A new socket has DSCP 0 */
+	if (session->rtp_context.dscp != 0) {
+		ret = rtp_socket_set_dscp(fd, sock_addr->ss_family, session->rtp_context.dscp);
+		if (ret < 0) {
+			NET_DBG("Failed to set DSCP (%d)", errno);
+			goto close;
+		}
 	}
 
 	session->transport.socket_tx_fd = fd;

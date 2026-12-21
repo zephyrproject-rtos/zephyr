@@ -34,6 +34,8 @@
 #define GPIO_POLARITY31_16 0x13A0 /* Polarity 31 to 16 */
 #define GPIO_FASTWAKE      0x1404 /* Fast wake enable */
 
+#define PINCTRL_BASE DT_REG_ADDR(DT_COMPAT_GET_ANY_STATUS_OKAY(ti_mspm0_pinctrl))
+
 #define GPIO_MSPM0_PWREN_KEY_UNLOCK_W        0x26000000U
 #define GPIO_MSPM0_PWREN_ENABLE_ENABLE       0x00000001U
 #define GPIO_MSPM0_RSTCTL_KEY_UNLOCK_W       0xB1000000U
@@ -324,15 +326,36 @@ static int gpio_mspm0_port_get_direction(const struct device *port, gpio_port_pi
 {
 	const struct gpio_mspm0_config *config = port->config;
 	uint32_t doe = sys_read32(config->base + GPIO_DOE31_0);
+	gpio_port_pins_t in = 0U;
+	gpio_port_pins_t out = 0U;
 
 	map &= config->common.port_pin_mask;
 
+	/*
+	 * DOE alone cannot tell an input from a disconnected pin, so use the
+	 * pad's input enable (INENA) bit in PINCM to identify inputs.
+	 */
+	for (gpio_pin_t pin = 0; pin < 32U && (map >> pin) != 0U; pin++) {
+		uint32_t pinmux = config->pinmux[pin];
+
+		if (!(map & BIT(pin)) || pinmux == 0U) {
+			continue;
+		}
+
+		if (sys_read32(MSPM0_PINCM_ADDR(PINCTRL_BASE, MSPM0_PINCM(pinmux))) &
+		    BIT(MSP_GPIO_INPUT_ENABLE)) {
+			in |= BIT(pin);
+		}
+	}
+
+	out = map & doe;
+
 	if (inputs != NULL) {
-		*inputs = map & ~doe;
+		*inputs = in;
 	}
 
 	if (outputs != NULL) {
-		*outputs = map & doe;
+		*outputs = out;
 	}
 
 	return 0;

@@ -41,7 +41,8 @@ static void longpress_deferred(struct k_work *work)
 
 	code = cfg->long_codes[entry->index];
 
-	input_report_key(dev, code, 1, true, K_FOREVER);
+	input_report_key(dev, code, 1);
+	input_sync(dev);
 
 	entry->long_fired = true;
 }
@@ -75,10 +76,13 @@ static void longpress_cb(struct input_event *evt, void *user_data)
 	} else {
 		k_work_cancel_delayable(&entry->work);
 		if (entry->long_fired) {
-			input_report_key(dev, cfg->long_codes[i], 0, true, K_FOREVER);
+			input_report_key(dev, cfg->long_codes[i], 0);
+			input_sync(dev);
 		} else if (cfg->short_codes != NULL) {
-			input_report_key(dev, cfg->short_codes[i], 1, true, K_FOREVER);
-			input_report_key(dev, cfg->short_codes[i], 0, true, K_FOREVER);
+			input_report_key(dev, cfg->short_codes[i], 1);
+			input_sync(dev);
+			input_report_key(dev, cfg->short_codes[i], 0);
+			input_sync(dev);
 		}
 	}
 }

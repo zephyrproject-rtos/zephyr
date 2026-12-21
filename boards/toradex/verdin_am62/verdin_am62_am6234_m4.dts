@@ -13,10 +13,10 @@
 	model = "Toradex Verdin AM62";
 
 	chosen {
-		zephyr,console = &uart0;
+		zephyr,console = &mcu_uart0;
 		zephyr,ipc = &ipc0;
 		zephyr,ipc_shm = &ddr0;
-		zephyr,shell-uart = &uart0;
+		zephyr,shell-uart = &mcu_uart0;
 		zephyr,sram = &sram0;
 		zephyr,sram1 = &ddr1;
 	};
@@ -30,7 +30,7 @@
 
 	ipc0: ipc {
 		compatible = "zephyr,mbox-ipm";
-		mboxes = <&mbox0 0>, <&mbox0 1>;
+		mboxes = <&main_mbox0 0>, <&main_mbox0 1>;
 		mbox-names = "tx", "rx";
 	};
 
@@ -52,10 +52,6 @@
 	};
 };
 
-&mbox0 {
-	status = "okay";
-};
-
 &pinctrl {
 	mcu_uart0_rx_default: mcu_uart0_rx_default {
 		pinmux = <K3_PINMUX(0x0014, PIN_INPUT, MUX_MODE_0)>;
@@ -66,7 +62,7 @@
 	};
 };
 
-&uart0 {
+&mcu_uart0 {
 	current-speed = <115200>;
 	pinctrl-0 = <&mcu_uart0_rx_default &mcu_uart0_tx_default>;
 	pinctrl-names = "default";

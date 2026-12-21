@@ -28,6 +28,7 @@
 #define NET_ICMPV4_BAD_IP_HEADER_LENGTH  2 /* Bad length field */
 
 #define NET_ICMPV4_UNUSED_LEN 4
+#define NET_ICMPV4_ERROR_DATA_LEN 8 /* Data octets quoted in an error */
 
 struct net_icmpv4_echo_req {
 	uint16_t identifier;

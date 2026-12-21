@@ -1,0 +1,23 @@
+/*
+ * Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include "frdm_mcxa577.dts"
+
+/ {
+	model = "NXP FRDM_MCXA577 board, QSPI variant";
+
+	chosen {
+		zephyr,flash = &w25q64jvssiq;
+		zephyr,flash-controller = &ext_flash_ctrl;
+		/delete-property/ zephyr,code-partition;
+	};
+};
+
+&w25q64jvssiq {
+	/delete-node/ partitions;
+};

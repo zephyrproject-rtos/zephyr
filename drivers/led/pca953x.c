@@ -58,9 +58,9 @@ struct pca953x_config {
 
 struct pca953x_data {
 	/* run-time bookkeeping for the two PWM engines */
-	uint8_t pwm_val[PCA953X_ENGINES];      /* duty (0-255) programmed into PWMx         */
-	uint8_t psc_val[PCA953X_ENGINES];      /* prescaler programmed into PSCx            */
-	uint8_t engine_users[PCA953X_ENGINES]; /* bitmask of LEDs using engine 0 / 1        */
+	uint8_t pwm_val[PCA953X_ENGINES];       /* duty (0-255) programmed into PWMx        */
+	uint8_t psc_val[PCA953X_ENGINES];       /* prescaler programmed into PSCx           */
+	uint16_t engine_users[PCA953X_ENGINES]; /* bitmask of LEDs using engine 0 / 1       */
 };
 
 /**
@@ -441,7 +441,7 @@ static DEVICE_API(led, pca953x_led_api) = {
 		.reset_gpio = GPIO_DT_SPEC_INST_GET_OR(id, reset_gpios, {0})};                     \
 	static struct pca953x_data dev_name##_##id##_data;                                         \
 	PM_DEVICE_DT_INST_DEFINE(id, pca953x_pm_action);                                           \
-	DEVICE_DT_INST_DEFINE(id, &pca953x_led_init, PM_DEVICE_DT_INST_GET(id),                    \
+	DEVICE_DT_INST_DEFINE(id, pca953x_led_init, PM_DEVICE_DT_INST_GET(id),                     \
 			      &dev_name##_##id##_data, &dev_name##_##id##_cfg, POST_KERNEL,        \
 			      CONFIG_LED_INIT_PRIORITY, &pca953x_led_api);
 

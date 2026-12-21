@@ -117,7 +117,9 @@ to the pool):
 
 1. **Incoming requests**: The server automatically verifies and decrypts OSCORE-protected
    requests (:rfc:`8613` Section 8.2). Resource handlers receive decrypted CoAP messages
-   with Inner options visible.
+   with Inner options visible. :c:member:`coap_packet.oscore_ctx` of the request is the
+   context that protected it, the one ``coap_oscore_context_add()`` returned, and ``NULL``
+   for a request without OSCORE.
 
 2. **Outgoing responses**: The server automatically OSCORE-protects responses and
    notifications that originate from an OSCORE exchange (:rfc:`8613` Section 8.3).
@@ -129,7 +131,11 @@ to the pool):
       On a mixed service (OSCORE and non-OSCORE clients), sending a synchronous response
       after the exchange cache entry has expired will result in a plaintext response.
    - **Observe notifications** are protected based on the observer's stored OSCORE
-      state, which lives for the duration of the observation.
+      state, which lives for the duration of the observation. The registration itself
+      is a request like any other: it takes an exchange cache entry until its response
+      is sent, and it is answered with 5.03 Service Unavailable when the cache is full.
+      The response to a registration that added no observer, because the resource is
+      not observable or all observers are in use, is protected through that entry.
    - **Deferred (separate) responses**, produced after the request handler has
       returned, are matched against the per-service exchange cache and protected
       when a matching entry is found. These entries expire after
@@ -144,14 +150,17 @@ to the pool):
     - Decryption failure → 4.00 Bad Request
 
 4. **Required OSCORE**: If the service is defined with the ``_oscore_required`` argument
-    set to true, unprotected requests are rejected with 4.01 Unauthorized.
+    set to true, unprotected requests are rejected with 4.01 Unauthorized. On a mixed
+    service, a resource with :c:member:`coap_resource.oscore_required` set rejects them
+    the same way, while the other resources serve them.
 
 5. **Fail-closed behavior**: If OSCORE protection of a response fails, the server
    does not fall back to sending a plaintext response. On an OSCORE-required
    service, an outgoing response that cannot be matched to any OSCORE state is
    also dropped rather than sent in the clear. Observe notifications are never
    downgraded. On a mixed service, any response (synchronous or deferred) whose
-   exchange cache entry has expired can no longer be matched and is sent unprotected.
+   exchange cache entry has expired can no longer be matched and is sent unprotected,
+   unless it is sent with ``coap_resource_send()`` for a resource that requires OSCORE.
    In practice this affects deferred (separate) responses, because a synchronous
    response is matched against an entry that was just created while the request was
    handled (see item 2 and :kconfig:option:`CONFIG_COAP_OSCORE_EXCHANGE_LIFETIME_MS`).
@@ -168,7 +177,9 @@ Known Limitations
    carries sensitive data, define it as OSCORE-required (pass the ``_oscore_required``
    argument as true, e.g. via :c:macro:`COAP_SERVICE_DEFINE_OSCORE`) instead of running
    a mixed service. An OSCORE-required service rejects unprotected requests and drops
-   responses that cannot be protected, so it never downgrades to plaintext.
+   responses that cannot be protected, so it never downgrades to plaintext. On a mixed
+   service, set :c:member:`coap_resource.oscore_required` on the resources that carry
+   sensitive data and send their responses with ``coap_resource_send()``.
 
 Security Context Derivation
 ============================

@@ -9,6 +9,7 @@
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/hwinfo.h>
 #include <zephyr/drivers/syscon.h>
+#include <zephyr/sys/byteorder.h>
 #include <string.h>
 
 /*
@@ -23,20 +24,6 @@
 #define MSPM0_FACTORYREGION_TRACEID_OFS  0x00U
 #define MSPM0_FACTORYREGION_DEVICEID_OFS 0x04U
 #define MSPM0_FACTORYREGION_USERID_OFS   0x08U
-
-/* DEVICEID[31:0] packed fields */
-#define MSPM0_DEVICEID_MANUFACTURER_MASK	0x00000FFEU
-#define MSPM0_DEVICEID_MANUFACTURER_OFS		1U
-#define MSPM0_DEVICEID_PARTNUM_MASK		0x0FFFF000U
-#define MSPM0_DEVICEID_PARTNUM_OFS		12U
-#define MSPM0_DEVICEID_VERSION_MASK		0xF0000000U
-#define MSPM0_DEVICEID_VERSION_OFS		28U
-
-/* USERID[31:0] packed fields */
-#define MSPM0_USERID_PART_MASK		0x0000FFFFU
-#define MSPM0_USERID_PART_OFS		0U
-#define MSPM0_USERID_VARIANT_MASK	0x00FF0000U
-#define MSPM0_USERID_VARIANT_OFS	16U
 
 /*
  * SYSCTL RSTCAUSE - records the cause of the last reset.
@@ -79,56 +66,30 @@ static const struct device *const factoryregion_dev =
 
 ssize_t z_impl_hwinfo_get_device_id(uint8_t *buffer, size_t length)
 {
-	struct mspm0_device_id {
-		uint16_t manufacturer;
-		uint16_t partnum;
-		uint8_t version;
-		uint32_t traceid;
-		uint16_t user_partnum;
-		uint8_t user_var;
+	/* TRACEID first: DEVICEID and USERID are the same on every part of a SKU */
+	static const uint32_t offsets[] = {
+		MSPM0_FACTORYREGION_TRACEID_OFS,
+		MSPM0_FACTORYREGION_DEVICEID_OFS,
+		MSPM0_FACTORYREGION_USERID_OFS,
 	};
-
-	struct mspm0_device_id info = {0};
-	uint32_t deviceid;
-	uint32_t userid;
+	uint8_t id[ARRAY_SIZE(offsets) * sizeof(uint32_t)];
+	uint32_t val;
 	int ret;
 
 	if (!device_is_ready(factoryregion_dev)) {
 		return -ENODEV;
 	}
 
-	ret = syscon_read_reg(factoryregion_dev, MSPM0_FACTORYREGION_TRACEID_OFS,
-			      &info.traceid);
-	if (ret < 0) {
-		return ret;
+	for (size_t i = 0U; i < ARRAY_SIZE(offsets); i++) {
+		ret = syscon_read_reg(factoryregion_dev, offsets[i], &val);
+		if (ret < 0) {
+			return ret;
+		}
+		sys_put_be32(val, &id[i * sizeof(uint32_t)]);
 	}
 
-	ret = syscon_read_reg(factoryregion_dev, MSPM0_FACTORYREGION_DEVICEID_OFS,
-			      &deviceid);
-	if (ret < 0) {
-		return ret;
-	}
-	info.manufacturer = (uint16_t)((deviceid & MSPM0_DEVICEID_MANUFACTURER_MASK) >>
-				       MSPM0_DEVICEID_MANUFACTURER_OFS);
-	info.partnum      = (uint16_t)((deviceid & MSPM0_DEVICEID_PARTNUM_MASK) >>
-				       MSPM0_DEVICEID_PARTNUM_OFS);
-	info.version      = (uint8_t)((deviceid & MSPM0_DEVICEID_VERSION_MASK) >>
-				      MSPM0_DEVICEID_VERSION_OFS);
-
-	ret = syscon_read_reg(factoryregion_dev, MSPM0_FACTORYREGION_USERID_OFS,
-			      &userid);
-	if (ret < 0) {
-		return ret;
-	}
-	info.user_partnum = (uint16_t)((userid & MSPM0_USERID_PART_MASK) >>
-				       MSPM0_USERID_PART_OFS);
-	info.user_var     = (uint8_t)((userid & MSPM0_USERID_VARIANT_MASK) >>
-				      MSPM0_USERID_VARIANT_OFS);
-
-	if (length > sizeof(info)) {
-		length = sizeof(info);
-	}
-	memcpy(buffer, &info, length);
+	length = MIN(length, sizeof(id));
+	memcpy(buffer, id, length);
 
 	return (ssize_t)length;
 }

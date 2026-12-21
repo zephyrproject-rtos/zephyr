@@ -1466,6 +1466,63 @@ ZTEST(net_socket_tcp, test_v4_recvmsg_peek_empty_iovec)
 	k_sleep(TCP_TEARDOWN_TIMEOUT);
 }
 
+/* recvmsg() must skip zero-length iovecs on a non-blocking stream socket
+ * instead of returning -EAGAIN. Runs in kernel mode, as the recvmsg() syscall
+ * verifier rejects zero-length iovecs.
+ */
+ZTEST(net_socket_tcp, test_v4_recvmsg_nonblocking_empty_iovec)
+{
+	int c_sock;
+	int s_sock;
+	int new_sock;
+	struct net_sockaddr_in c_saddr;
+	struct net_sockaddr_in s_saddr;
+	struct zsock_pollfd poll_fd;
+	const size_t len = sizeof(TEST_STR_SMALL) - 1;
+	char buf[sizeof(TEST_STR_SMALL)] = { 0 };
+	struct net_iovec io_vector[3] = {
+		{ .iov_base = NULL, .iov_len = 0 },
+		{ .iov_base = buf, .iov_len = len },
+		{ .iov_base = NULL, .iov_len = 0 },
+	};
+	struct net_msghdr msg = {
+		.msg_iov = io_vector,
+		.msg_iovlen = ARRAY_SIZE(io_vector),
+	};
+	ssize_t ret;
+
+	prepare_sock_tcp_v4(MY_IPV4_ADDR, ANY_PORT, &c_sock, &c_saddr);
+	prepare_sock_tcp_v4(MY_IPV4_ADDR, SERVER_PORT, &s_sock, &s_saddr);
+
+	test_bind(s_sock, (struct net_sockaddr *)&s_saddr, sizeof(s_saddr));
+	test_listen(s_sock);
+
+	test_connect(c_sock, (struct net_sockaddr *)&s_saddr, sizeof(s_saddr));
+	test_send(c_sock, TEST_STR_SMALL, len, 0);
+
+	test_accept(s_sock, &new_sock, NULL, NULL);
+	test_fcntl(new_sock, ZVFS_F_SETFL, ZVFS_O_NONBLOCK);
+
+	poll_fd.fd = new_sock;
+	poll_fd.events = ZSOCK_POLLIN;
+	zassert_equal(zsock_poll(&poll_fd, 1, 500), 1, "poll failed");
+
+	ret = zsock_recvmsg(new_sock, &msg, 0);
+	zassert_equal(ret, len, "Unexpected length %zd", ret);
+	zassert_mem_equal(buf, TEST_STR_SMALL, len, "Wrong data");
+	zassert_equal(msg.msg_iovlen, ARRAY_SIZE(io_vector),
+		      "recvmsg should not modify msg_iovlen");
+	zassert_equal(msg.msg_iov[0].iov_len, 0, "recvmsg modified iov[0] length");
+	zassert_equal(msg.msg_iov[1].iov_len, len, "recvmsg modified iov[1] length");
+	zassert_equal(msg.msg_iov[2].iov_len, 0, "recvmsg modified iov[2] length");
+
+	test_close(new_sock);
+	test_close(s_sock);
+	test_close(c_sock);
+
+	k_sleep(TCP_TEARDOWN_TIMEOUT);
+}
+
 void _test_recv_enotconn(int c_sock, int s_sock)
 {
 	char rx_buf[1] = {0};

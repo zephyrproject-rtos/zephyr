@@ -14,6 +14,7 @@ extern "C" {
 #define NDS_MMISC_CTL                0x7D0
 #define NDS_MILMB                    0x7C0
 #define NDS_MDLMB                    0x7C1
+#define NDS_MSAVESTATUS              0x7D6
 #define NDS_MCACHE_CTL               0x7CA
 #define NDS_MXSTATUS                 0x7C4
 #define NDS_MCCTLBEGINADDR           0x7CB
@@ -46,6 +47,13 @@ extern "C" {
 #define NDS_MCACHE_CTL_DC_WAROUND_4  0x2000
 #define NDS_MCACHE_CTL_DC_COHEN      0x80000
 #define NDS_MCACHE_CTL_DC_COHSTA     0x100000
+
+/* Fields of the mxstatus CSR */
+#define NDS_MXSTATUS_TYP             0xC0
+#define NDS_MXSTATUS_TYP_INTERRUPT   0x40
+
+/* Fields of the msavestatus CSR */
+#define MSAVESTATUS_MPP1_MASK        (0x3 << 1)
 
 /* Control and Status Registers (CSRs) available for Andes V5 PMA */
 #define NDS_PMACFG0                  0xBC0

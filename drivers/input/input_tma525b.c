@@ -81,6 +81,7 @@ struct tma525b_config {
 
 /* TMA525B runtime data */
 struct tma525b_data {
+	struct input_common_data common;
 	const struct device *dev;
 	struct k_work work;
 	uint8_t touch_buf[TMA525B_TOUCH_DATA_LEN];
@@ -157,17 +158,18 @@ static int tma525b_process(const struct device *dev)
 		}
 
 		if (CONFIG_INPUT_TMA525B_MAX_TOUCH_POINTS > 1) {
-			input_report_abs(dev, INPUT_ABS_MT_SLOT, touch_id, true, K_FOREVER);
+			input_report_abs(dev, INPUT_ABS_MT_SLOT, touch_id);
 		}
 
-		input_touchscreen_report_pos(dev, x, y, K_FOREVER);
+		input_touchscreen_report_pos(dev, x, y);
 
 		/* Report touch state based on event type */
 		if (event == TOUCH_DOWN || event == TOUCH_CONTACT) {
-			input_report_key(dev, INPUT_BTN_TOUCH, 1, true, K_FOREVER);
+			input_report_key(dev, INPUT_BTN_TOUCH, 1);
 		} else if (event == TOUCH_UP) {
-			input_report_key(dev, INPUT_BTN_TOUCH, 0, true, K_FOREVER);
+			input_report_key(dev, INPUT_BTN_TOUCH, 0);
 		}
+		input_sync(dev);
 
 		/* Store current touch for tracking */
 		data->prev_touches[i].id = touch_id;
@@ -191,12 +193,12 @@ static int tma525b_process(const struct device *dev)
 		/* If previous touch not found, report release */
 		if (!touch_found) {
 			if (CONFIG_INPUT_TMA525B_MAX_TOUCH_POINTS > 1) {
-				input_report_abs(dev, INPUT_ABS_MT_SLOT, data->prev_touches[i].id,
-						 true, K_FOREVER);
+				input_report_abs(dev, INPUT_ABS_MT_SLOT, data->prev_touches[i].id);
 			}
 			input_touchscreen_report_pos(dev, data->prev_touches[i].x,
-						     data->prev_touches[i].y, K_FOREVER);
-			input_report_key(dev, INPUT_BTN_TOUCH, 0, true, K_FOREVER);
+						     data->prev_touches[i].y);
+			input_report_key(dev, INPUT_BTN_TOUCH, 0);
+			input_sync(dev);
 		}
 	}
 

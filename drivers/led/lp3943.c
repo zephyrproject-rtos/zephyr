@@ -231,6 +231,6 @@ static DEVICE_API(led, lp3943_led_api) = {
 	.off = lp3943_led_off,
 };
 
-DEVICE_DT_INST_DEFINE(0, &lp3943_led_init, NULL, NULL,
+DEVICE_DT_INST_DEFINE(0, lp3943_led_init, NULL, NULL,
 		      &lp3943_led_config, POST_KERNEL, CONFIG_LED_INIT_PRIORITY,
 		      &lp3943_led_api);

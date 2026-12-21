@@ -16,7 +16,7 @@
  * @brief Interfaces for sensors.
  * @defgroup sensor_interface Sensor
  * @since 1.2
- * @version 1.0.0
+ * @version 1.0.1
  * @ingroup io_interfaces
  * @{
  *
@@ -946,12 +946,19 @@ static inline int sensor_trigger_set(const struct device *dev,
  * @param dev Pointer to the sensor device
  *
  * @return 0 if successful, negative errno code if failure.
+ * @retval -ENOSYS Driver does not implement the operation.
  */
 __syscall int sensor_sample_fetch(const struct device *dev);
 
 static inline int z_impl_sensor_sample_fetch(const struct device *dev)
 {
-	return DEVICE_API_GET(sensor, dev)->sample_fetch(dev, SENSOR_CHAN_ALL);
+	const struct sensor_driver_api *api = DEVICE_API_GET(sensor, dev);
+
+	if (api->sample_fetch == NULL) {
+		return -ENOSYS;
+	}
+
+	return api->sample_fetch(dev, SENSOR_CHAN_ALL);
 }
 
 /**
@@ -974,6 +981,7 @@ static inline int z_impl_sensor_sample_fetch(const struct device *dev)
  * @param type The channel that needs updated
  *
  * @return 0 if successful, negative errno code if failure.
+ * @retval -ENOSYS Driver does not implement the operation.
  */
 __syscall int sensor_sample_fetch_chan(const struct device *dev,
 				       enum sensor_channel type);
@@ -981,7 +989,13 @@ __syscall int sensor_sample_fetch_chan(const struct device *dev,
 static inline int z_impl_sensor_sample_fetch_chan(const struct device *dev,
 						  enum sensor_channel type)
 {
-	return DEVICE_API_GET(sensor, dev)->sample_fetch(dev, type);
+	const struct sensor_driver_api *api = DEVICE_API_GET(sensor, dev);
+
+	if (api->sample_fetch == NULL) {
+		return -ENOSYS;
+	}
+
+	return api->sample_fetch(dev, type);
 }
 
 /**
@@ -1004,6 +1018,7 @@ static inline int z_impl_sensor_sample_fetch_chan(const struct device *dev,
  * @param val Where to store the value
  *
  * @return 0 if successful, negative errno code if failure.
+ * @retval -ENOSYS Driver does not implement the operation.
  */
 __syscall int sensor_channel_get(const struct device *dev,
 				 enum sensor_channel chan,
@@ -1013,7 +1028,13 @@ static inline int z_impl_sensor_channel_get(const struct device *dev,
 					    enum sensor_channel chan,
 					    struct sensor_value *val)
 {
-	return DEVICE_API_GET(sensor, dev)->channel_get(dev, chan, val);
+	const struct sensor_driver_api *api = DEVICE_API_GET(sensor, dev);
+
+	if (api->channel_get == NULL) {
+		return -ENOSYS;
+	}
+
+	return api->channel_get(dev, chan, val);
 }
 
 #if defined(CONFIG_SENSOR_ASYNC_API) || defined(__DOXYGEN__)
@@ -1514,22 +1535,27 @@ static inline int sensor_value_from_float(struct sensor_value *val, float inp)
 static inline int sensor_value_from_fixed_point(struct sensor_value *val, uint32_t inp, uint8_t m,
 						uint8_t n, bool is_signed)
 {
-	uint8_t num_bits = m + n + (is_signed ? 1U : 0U);
+	const uint8_t int_bits = m + (is_signed ? 1U : 0U);
+	bool neg;
 
-	if (m > 31 || !IN_RANGE(n, 1, 32) || !IN_RANGE(num_bits, 1, 32)) {
+	if (m > 31 || n == 0 || int_bits + n > 32) {
 		return -EINVAL;
 	}
 
-	inp &= BIT64_MASK(num_bits);
+	inp <<= 32 - int_bits - n;
+	neg = is_signed && (inp & BIT(31)) != 0;
 
-	int64_t inp_int64 = is_signed ? sign_extend_64((uint64_t)inp, m + n) : (int64_t)inp;
+	if (neg) {
+		inp = 0U - inp;
+	}
 
-	val->val1 = arithmetic_shift_right(inp_int64 + (inp_int64 < 0 ? BIT64_MASK(n) : 0), n);
+	val->val1 = (int32_t)((inp >> 1) >> (31 - int_bits));
+	val->val2 = (int32_t)(((uint64_t)(inp << int_bits) * 1000000U) >> 32);
 
-	inp_int64 -= ((int64_t)val->val1 << n);
-	inp_int64 *= 1000000LL;
-
-	val->val2 = arithmetic_shift_right(inp_int64 + (inp_int64 < 0 ? BIT64_MASK(n) : 0), n);
+	if (neg) {
+		val->val1 = -val->val1;
+		val->val2 = -val->val2;
+	}
 
 	return 0;
 }

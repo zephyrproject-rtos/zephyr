@@ -56,6 +56,7 @@ struct gpio_keys_config {
 };
 
 struct gpio_keys_data {
+	struct input_common_data common;
 #ifdef CONFIG_PM_DEVICE
 	atomic_t suspended;
 #endif
@@ -87,7 +88,7 @@ static void gpio_keys_poll_pin(const struct device *dev, int key_index)
 		pin_data->cb_data.pin_state = new_pressed;
 		LOG_DBG("Report event %s %d, code=%d", dev->name, new_pressed,
 			pin_cfg->zephyr_code);
-		input_report_key(dev, pin_cfg->zephyr_code, new_pressed, true, K_FOREVER);
+		input_report_key(dev, pin_cfg->zephyr_code, new_pressed);
 	}
 }
 
@@ -110,6 +111,8 @@ static __maybe_unused void gpio_keys_poll_pins(struct k_work *work)
 		gpio_keys_poll_pin(dev, i);
 	}
 
+	input_sync(dev);
+
 	input_work_reschedule(dwork, K_MSEC(cfg->debounce_interval_ms));
 }
 
@@ -131,6 +134,7 @@ static __maybe_unused void gpio_keys_change_deferred(struct k_work *work)
 #endif
 
 	gpio_keys_poll_pin(dev, key_index);
+	input_sync(dev);
 }
 
 static void gpio_keys_interrupt(const struct device *dev, struct gpio_callback *cbdata,

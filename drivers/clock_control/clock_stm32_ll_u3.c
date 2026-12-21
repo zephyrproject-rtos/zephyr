@@ -660,6 +660,24 @@ int stm32_clock_control_init(const struct device *dev)
 	return -ENOTSUP;
 #endif
 
+	/* MSIS is on after reset. The EPOD booster runs from MSIS and must keep its clock. */
+	if (!IS_ENABLED(STM32_MSIS_ENABLED) && (LL_PWR_IsEnabledEPODBooster() == 0U)) {
+		LL_RCC_MSIS_Disable();
+	}
+
+#ifdef CONFIG_PM
+	/* Disable unused clocks that are enabled (e.g. by bootloader or as wakeup source).
+	 * These will not be enabled, unless the MCU uses them for PM wakeup purposes.
+	 */
+	if (!IS_ENABLED(STM32_HSI_ENABLED)) {
+		LL_RCC_HSI_Disable();
+	}
+
+	if (!IS_ENABLED(STM32_MSIK_ENABLED)) {
+		LL_RCC_MSIK_Disable();
+	}
+#endif
+
 	/* Set FLASH latency */
 	/* If freq not increased, set flash latency after all clock setting */
 	if (old_hclk_freq >= CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC) {

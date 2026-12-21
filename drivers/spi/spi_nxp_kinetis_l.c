@@ -129,6 +129,8 @@ static int spi_nxp_kinetis_l_transceive(const struct device *dev, const struct s
 					const struct spi_buf_set *tx_bufs,
 					const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_nxp_kinetis_l_config *cfg = dev->config;
 	struct spi_nxp_kinetis_l_data *data = dev->data;
 	SPI_Type *base = cfg->base;
@@ -184,6 +186,8 @@ static int spi_nxp_kinetis_l_transceive(const struct device *dev, const struct s
 
 static int spi_nxp_kinetis_l_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_nxp_kinetis_l_data *data = dev->data;
 
 	spi_context_unlock_unconditionally(&data->context);
@@ -198,6 +202,8 @@ static DEVICE_API(spi, spi_nxp_kinetis_l_api) = {
 
 static int spi_nxp_kinetis_l_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_nxp_kinetis_l_config *dev_config = dev->config;
 	struct spi_nxp_kinetis_l_data *data = dev->data;
 	int error;

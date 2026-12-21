@@ -7,6 +7,7 @@ add_subdirectory_ifdef(CONFIG_ETHOS_U ethos_u)
 add_subdirectory_ifdef(CONFIG_FT800 ft8xx)
 add_subdirectory_ifdef(CONFIG_GROVE_LCD_RGB grove_lcd_rgb)
 add_subdirectory_ifdef(CONFIG_IT51XXX_PSA_CRYPTO it51xxx_psa_crypto)
+add_subdirectory_ifdef(CONFIG_LITEX_SOC_CTRL litex)
 add_subdirectory_ifdef(CONFIG_MCUX_FLEXIO mcux_flexio)
 add_subdirectory_ifdef(CONFIG_MISC_MAX2221X max2221x)
 add_subdirectory_ifdef(CONFIG_NORDIC_CRACEN nordic_cracen)
@@ -21,7 +22,6 @@ add_subdirectory_ifdef(CONFIG_RENESAS_RA_EXTERNAL_INTERRUPT renesas_ra_external_
 add_subdirectory_ifdef(CONFIG_RENESAS_RX_DTC renesas_rx_dtc)
 add_subdirectory_ifdef(CONFIG_RENESAS_RX_EXTERNAL_INTERRUPT renesas_rx_external_interrupt)
 add_subdirectory_ifdef(CONFIG_TI_TDP2004 ti_tdp2004)
-add_subdirectory_ifdef(CONFIG_TI_UNICOMM ti_unicomm)
 add_subdirectory_ifdef(CONFIG_TMC6460 tmc6460)
 # zephyr-keep-sorted-stop
 

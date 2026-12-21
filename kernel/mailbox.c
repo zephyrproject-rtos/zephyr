@@ -53,7 +53,7 @@ static inline void mbox_async_alloc(struct k_mbox_async **async)
 /* free an asynchronous message descriptor */
 static inline void mbox_async_free(struct k_mbox_async *async)
 {
-	k_stack_push(&async_msg_free, (stack_data_t)async);
+	(void)k_stack_push(&async_msg_free, (stack_data_t)async);
 }
 
 /*
@@ -80,7 +80,7 @@ static void init_mbox_module(void)
 
 	for (i = 0; i < CONFIG_NUM_MBOX_ASYNC_MSGS; i++) {
 		z_init_thread_base(&async_msg[i].thread, 0, _THREAD_DUMMY, 0);
-		k_stack_push(&async_msg_free, (stack_data_t)&async_msg[i]);
+		(void)k_stack_push(&async_msg_free, (stack_data_t)&async_msg[i]);
 	}
 
 	/* Complete initialization of statically defined mailboxes. */

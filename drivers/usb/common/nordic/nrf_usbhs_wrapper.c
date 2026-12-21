@@ -11,6 +11,7 @@
 #include <zephyr/drivers/regulator.h>
 #include <nrf_usbhs_phy_config.h>
 #include <nrf_usbhs_wrapper.h>
+#include <nrfx.h>
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(usbhs, LOG_LEVEL_NONE);

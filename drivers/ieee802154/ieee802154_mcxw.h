@@ -53,6 +53,7 @@ typedef enum mcxw_radio_state {
 	RADIO_STATE_SLEEP = 1,
 	RADIO_STATE_RECEIVE = 2,
 	RADIO_STATE_TRANSMIT = 3,
+	RADIO_STATE_CCA = 4,
 	RADIO_STATE_INVALID = 255,
 } mcxw_radio_state;
 

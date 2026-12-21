@@ -147,4 +147,66 @@ ZTEST(ptp_msg_pool, test_message_with_all_tlv_containers_is_accepted)
 	ptp_msg_unref(msg);
 }
 
+/* A MANAGEMENT_ERROR_STATUS TLV added with ptp_msg_add_tlv() is serialized by
+ * ptp_msg_pre_send(), accepted by ptp_msg_post_recv(), and its container is
+ * returned to the pool.
+ */
+ZTEST(ptp_msg_pool, test_msg_add_tlv_pre_send_releases_container)
+{
+	struct ptp_tlv_container *containers[TLV_POOL_SIZE + 1];
+	struct ptp_port port = {0};
+	struct ptp_tlv_mgmt_err *mgmt_err;
+	struct ptp_msg *msg;
+	struct ptp_tlv *tlv;
+	size_t tlv_len = offsetof(struct ptp_tlv_mgmt_err, display_data);
+	uint16_t val_len = tlv_len - sizeof(struct ptp_tlv);
+	uint16_t wire_len = sizeof(struct ptp_management_msg) + tlv_len;
+
+	msg = ptp_msg_alloc();
+	zassert_not_null(msg, "message not allocated");
+
+	msg->header.type_major_sdo_id = PTP_MSG_MANAGEMENT;
+	msg->header.version = PTP_VERSION;
+	msg->header.msg_length = sizeof(struct ptp_management_msg);
+
+	tlv = ptp_msg_add_tlv(msg, tlv_len);
+	zassert_not_null(tlv, "TLV not added");
+
+	mgmt_err = (struct ptp_tlv_mgmt_err *)tlv;
+	mgmt_err->type = PTP_TLV_TYPE_MANAGEMENT_ERROR_STATUS;
+	mgmt_err->length = val_len;
+	mgmt_err->err_id = PTP_MGMT_ERR_NOT_SUPPORTED;
+	mgmt_err->id = PTP_MGMT_CLOCK_DESCRIPTION;
+
+	ptp_msg_pre_send(msg);
+	zassert_true(sys_slist_is_empty(&msg->tlvs),
+		     "TLV container was not detached by ptp_msg_pre_send()");
+	zassert_equal(msg->header.msg_length, net_htons(wire_len),
+		      "message length was not converted to network byte order");
+	zassert_equal(mgmt_err->type, net_htons(PTP_TLV_TYPE_MANAGEMENT_ERROR_STATUS),
+		      "TLV type was not converted to network byte order");
+	zassert_equal(mgmt_err->length, net_htons(val_len),
+		      "TLV length was not converted to network byte order");
+	zassert_equal(mgmt_err->err_id, net_htons(PTP_MGMT_ERR_NOT_SUPPORTED),
+		      "management error ID was not converted to network byte order");
+	zassert_equal(mgmt_err->id, net_htons(PTP_MGMT_CLOCK_DESCRIPTION),
+		      "management ID was not converted to network byte order");
+
+	zassert_ok(ptp_msg_post_recv(&port, msg, wire_len),
+		   "serialized MANAGEMENT_ERROR_STATUS reply should be accepted");
+	zassert_equal(mgmt_err->type, PTP_TLV_TYPE_MANAGEMENT_ERROR_STATUS,
+		      "TLV type was not restored to host byte order");
+	zassert_equal(mgmt_err->length, val_len, "TLV length was not restored to host byte order");
+	zassert_equal(mgmt_err->err_id, PTP_MGMT_ERR_NOT_SUPPORTED,
+		      "management error ID was not restored to host byte order");
+	zassert_equal(mgmt_err->id, PTP_MGMT_CLOCK_DESCRIPTION,
+		      "management ID was not restored to host byte order");
+
+	ptp_msg_unref(msg);
+
+	zassert_equal(take_tlv_containers(containers, ARRAY_SIZE(containers)), TLV_POOL_SIZE,
+		      "the TLV container was not released");
+	free_tlv_containers(containers, TLV_POOL_SIZE);
+}
+
 ZTEST_SUITE(ptp_msg_pool, NULL, NULL, NULL, NULL, NULL);

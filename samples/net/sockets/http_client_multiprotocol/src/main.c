@@ -32,6 +32,13 @@ static const sec_tag_t sec_tag_list[] = {
 #define SERVER_PORT "8080"
 #endif /* CONFIG_NET_SOCKETS_SOCKOPT_TLS */
 
+/* HTTP/2 when the client is built with it, HTTP/1.1 otherwise. */
+#if defined(CONFIG_HTTP_CLIENT_VERSION_2)
+#define HTTP_VERSION HTTP_CLIENT_VERSION_2
+#else
+#define HTTP_VERSION HTTP_CLIENT_VERSION_1_1
+#endif
+
 #define SERVER_ADDR CONFIG_NET_CONFIG_PEER_IPV4_ADDR
 #define REQUEST_TIMEOUT_MS 5000
 #define UPLOAD_CHUNK 128
@@ -178,14 +185,17 @@ static int run_sync(struct http_client *client)
 	return http_client_disconnect(client);
 }
 
-/* An asynchronous session: the requests are sent back to back and their
- * responses arrive through the callback, interleaved on one connection.
+/* An asynchronous session: the responses arrive through the callback. Over
+ * HTTP/2 the requests are sent back to back and their responses are
+ * interleaved on one connection; HTTP/1.1 carries one request at a time, so
+ * each one waits for the response to the one before.
  */
 static int run_async(struct http_client *client)
 {
 	static const char *const urls[] = { "/index.html", "/", "/missing.html" };
 	struct http_client_request requests[ARRAY_SIZE(urls)] = { 0 };
 	struct transaction t[ARRAY_SIZE(urls)];
+	bool multiplexed = (HTTP_VERSION != HTTP_CLIENT_VERSION_1_1);
 	int ret;
 
 	ret = connect_session(client, true);
@@ -205,9 +215,13 @@ static int run_async(struct http_client *client)
 			LOG_ERR("async GET %s failed, err %d", urls[i], ret);
 			k_sem_give(&t[i].done);
 		}
+
+		if (!multiplexed) {
+			k_sem_take(&t[i].done, K_FOREVER);
+		}
 	}
 
-	for (size_t i = 0; i < ARRAY_SIZE(urls); i++) {
+	for (size_t i = 0; multiplexed && i < ARRAY_SIZE(urls); i++) {
 		k_sem_take(&t[i].done, K_FOREVER);
 	}
 
@@ -243,9 +257,9 @@ int main(void)
 		return ret;
 	}
 
-	ret = http_client_init_tls(&client, HTTP_CLIENT_VERSION_2, &ctx);
+	ret = http_client_init_tls(&client, HTTP_VERSION, &ctx);
 #else
-	ret = http_client_init_tcp(&client, HTTP_CLIENT_VERSION_2, &ctx);
+	ret = http_client_init_tcp(&client, HTTP_VERSION, &ctx);
 #endif
 	if (ret != 0) {
 		LOG_ERR("Failed to initialize the HTTP client, err %d", ret);

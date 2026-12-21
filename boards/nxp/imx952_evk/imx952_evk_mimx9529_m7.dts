@@ -9,12 +9,14 @@
 #include <nxp/imx/nxp_imx952_m7.dtsi>
 #include "imx952_evk-pinctrl.dtsi"
 #include <dt-bindings/mipi_dsi/mipi_dsi.h>
+#include <zephyr/dt-bindings/gpio/gpio.h>
 
 / {
 	compatible = "nxp,imx952_evk";
 	model = "NXP i.MX952 EVK board";
 
 	aliases {
+		i2s-tx0 = &sai3_2;
 		watchdog0 = &wdog5;
 	};
 
@@ -28,10 +30,46 @@
 	};
 };
 
+&lpi2c4 {
+	pinctrl-0 = <&lpi2c4_default>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	audio_codec: wm8962@1a {
+		compatible = "wolfson,wm8962";
+		reg = <0x1a>;
+		clocks = <&scmi_clk IMX952_CLK_SAI3>;
+		clock-names = "mclk";
+		clock-source = "MCLK";
+	};
+
+	gpio_exp0: gpio@21 {
+		compatible = "nxp,pcal6408";
+		reg = <0x21>;
+		gpio-controller;
+		#gpio-cells = <2>;
+		ngpios = <8>;
+
+		audio-power-hog {
+			gpio-hog;
+			gpios = <1 GPIO_ACTIVE_HIGH>;
+			output-high;
+			line-name = "AUD_PWREN";
+		};
+	};
+};
+
 &lpuart3 {
 	current-speed = <115200>;
 	pinctrl-0 = <&lpuart3_default>;
 	pinctrl-names = "default";
+	status = "okay";
+};
+
+&sai3_2 {
+	pinctrl-0 = <&sai3_default>;
+	pinctrl-names = "default";
+	mclk-output;
 	status = "okay";
 };
 

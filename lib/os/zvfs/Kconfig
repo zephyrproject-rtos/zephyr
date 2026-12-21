@@ -26,8 +26,9 @@ if ZVFS_FDTABLE
 config ZVFS_DEFAULT_FILE_VMETHODS
 	bool "ZVFS default virtual methods for files"
 	help
-	  Provide typical file operations, which can be referenced in a struct fd_op_vtable
-	  and subsequently called by ZVFS functions.
+	  Provide zvfs_open() and the typical file operations it binds to file descriptors,
+	  which can also be referenced in a struct fd_op_vtable and subsequently called by
+	  ZVFS functions.
 
 endif
 

@@ -38,6 +38,11 @@ BUILD_ASSERT((sizeof(struct mgmt_event_entry) % sizeof(uint32_t)) == 0,
 struct mgmt_event_wait {
 	struct k_sem sync_call;
 	struct net_if *iface;
+#ifdef CONFIG_NET_MGMT_EVENT_INFO
+	/* Buffer the event info is copied to before the waiter is woken */
+	void *info_buf;
+	size_t info_buf_len;
+#endif /* CONFIG_NET_MGMT_EVENT_INFO */
 };
 
 static K_MUTEX_DEFINE(net_mgmt_callback_lock);
@@ -64,8 +69,17 @@ static K_MUTEX_DEFINE(net_mgmt_event_lock);
 static struct mgmt_event_entry new_event;
 K_MSGQ_DEFINE_STATIC_TYPE(event_msgq, struct mgmt_event_entry, CONFIG_NET_MGMT_EVENT_QUEUE_SIZE);
 
-static struct k_work_q *mgmt_work_q = COND_CODE_1(CONFIG_NET_MGMT_EVENT_SYSTEM_WORKQUEUE,
-	(&k_sys_work_q), (&mgmt_work_q_obj));
+/* The work queue that delivers the events */
+static struct k_work_q *mgmt_work_q_get(void)
+{
+#if defined(CONFIG_NET_MGMT_EVENT_NET_WORKQUEUE)
+	return net_work_queue_get();
+#elif defined(CONFIG_NET_MGMT_EVENT_SYSTEM_WORKQUEUE)
+	return &k_sys_work_q;
+#else
+	return &mgmt_work_q_obj;
+#endif
+}
 
 static void mgmt_event_work_handler(struct k_work *work);
 static K_WORK_DEFINE(mgmt_work, mgmt_event_work_handler);
@@ -77,6 +91,8 @@ static uint64_t mgmt_current_event;
 static inline void mgmt_push_event(uint64_t mgmt_event, struct net_if *iface,
 				   const void *info, size_t length)
 {
+	k_timeout_t timeout = K_MSEC(CONFIG_NET_MGMT_EVENT_QUEUE_TIMEOUT);
+
 #ifndef CONFIG_NET_MGMT_EVENT_INFO
 	ARG_UNUSED(info);
 	ARG_UNUSED(length);
@@ -104,8 +120,14 @@ static inline void mgmt_push_event(uint64_t mgmt_event, struct net_if *iface,
 	new_event.event = mgmt_event;
 	new_event.iface = iface;
 
-	if (k_msgq_put(&event_msgq, &new_event,
-		K_MSEC(CONFIG_NET_MGMT_EVENT_QUEUE_TIMEOUT)) != 0) {
+	/* Only the thread of the work queue that delivers the events makes
+	 * room in the queue, so it does not wait for room itself.
+	 */
+	if (k_work_queue_thread_get(mgmt_work_q_get()) == k_current_get()) {
+		timeout = K_NO_WAIT;
+	}
+
+	if (k_msgq_put(&event_msgq, &new_event, timeout) != 0) {
 		NET_WARN("Failure to push event (0x%" PRIx64 "), "
 			 "handling (0x%" PRIx64 ", %s), "
 			 "try increasing the 'CONFIG_NET_MGMT_EVENT_QUEUE_SIZE' "
@@ -117,7 +139,7 @@ static inline void mgmt_push_event(uint64_t mgmt_event, struct net_if *iface,
 
 	(void)k_mutex_unlock(&net_mgmt_event_lock);
 
-	k_work_submit_to_queue(mgmt_work_q, &mgmt_work);
+	k_work_submit_to_queue(mgmt_work_q_get(), &mgmt_work);
 }
 
 static void mgmt_event_work_handler(struct k_work *work)
@@ -195,9 +217,32 @@ static inline bool mgmt_is_event_handled(uint64_t mgmt_event)
 		 NET_MGMT_GET_COMMAND(mgmt_event)));
 }
 
+#ifdef CONFIG_NET_MGMT_EVENT_INFO
+/* Called with net_mgmt_callback_lock held and before the waiter is woken,
+ * so the waiter cannot return while its buffer is written.
+ */
+static void mgmt_event_wait_copy_info(struct mgmt_event_wait *sync_data,
+				      struct net_mgmt_event_callback *cb)
+{
+	if (sync_data->info_buf != NULL) {
+		if (cb->info != NULL) {
+			memcpy(sync_data->info_buf, cb->info,
+			       MIN(cb->info_length, sync_data->info_buf_len));
+		}
+
+		cb->info = NULL;
+	} else if (IS_ENABLED(CONFIG_NET_MGMT_EVENT_QUEUE)) {
+		/* The info is in the worker's copy of the event, which can be
+		 * reused before the waiter runs.
+		 */
+		cb->info = NULL;
+		cb->info_length = 0;
+	}
+}
+#endif /* CONFIG_NET_MGMT_EVENT_INFO */
+
 static inline void mgmt_run_slist_callbacks(const struct mgmt_event_entry * const mgmt_event)
 {
-	sys_snode_t *prev = NULL;
 	struct net_mgmt_event_callback *cb, *tmp;
 
 	/* Readable layer code is starting from 1, thus the increment */
@@ -242,8 +287,11 @@ static inline void mgmt_run_slist_callbacks(const struct mgmt_event_entry * cons
 
 			cb->raised_event = mgmt_event->event;
 			sync_data->iface = mgmt_event->iface;
+#ifdef CONFIG_NET_MGMT_EVENT_INFO
+			mgmt_event_wait_copy_info(sync_data, cb);
+#endif /* CONFIG_NET_MGMT_EVENT_INFO */
 
-			sys_slist_remove(&event_callbacks, prev, &cb->node);
+			(void)sys_slist_find_and_remove(&event_callbacks, &cb->node);
 
 			k_sem_give(cb->sync_call);
 		} else {
@@ -251,12 +299,11 @@ static inline void mgmt_run_slist_callbacks(const struct mgmt_event_entry * cons
 				cb, cb->handler);
 
 			cb->handler(cb, mgmt_event->event, mgmt_event->iface);
-			prev = &cb->node;
 		}
 	}
 
 #ifdef CONFIG_NET_DEBUG_MGMT_EVENT_STACK
-	log_stack_usage(mgmt_work_q->thread_id);
+	log_stack_usage(mgmt_work_q_get()->thread_id);
 #endif
 }
 
@@ -312,7 +359,7 @@ bool net_mgmt_is_event_context(void)
 
 #if defined(CONFIG_NET_MGMT_EVENT_QUEUE)
 	/* Any work item on the queue that delivers events, also outside callbacks */
-	if (k_work_queue_thread_get(mgmt_work_q) == self) {
+	if (k_work_queue_thread_get(mgmt_work_q_get()) == self) {
 		return true;
 	}
 #endif
@@ -325,11 +372,16 @@ static int mgmt_event_wait_call(struct net_if *iface,
 				uint64_t *raised_event,
 				struct net_if **event_iface,
 				const void **info,
+				void *info_buf,
 				size_t *info_length,
 				k_timeout_t timeout)
 {
 	struct mgmt_event_wait sync_data = {
 		.sync_call = Z_SEM_INITIALIZER(sync_data.sync_call, 0, 1),
+#ifdef CONFIG_NET_MGMT_EVENT_INFO
+		.info_buf = info_buf,
+		.info_buf_len = info_buf != NULL ? *info_length : 0,
+#endif /* CONFIG_NET_MGMT_EVENT_INFO */
 	};
 	struct net_mgmt_event_callback sync = {
 		.sync_call = &sync_data.sync_call,
@@ -370,6 +422,12 @@ static int mgmt_event_wait_call(struct net_if *iface,
 		if (info_length) {
 			*info_length = sync.info_length;
 		}
+	} else if (info_buf != NULL) {
+		*info_length = sync.info_length;
+	}
+#else
+	if (info_buf != NULL) {
+		*info_length = 0;
 	}
 #endif /* CONFIG_NET_MGMT_EVENT_INFO */
 
@@ -427,7 +485,7 @@ int net_mgmt_event_wait(uint64_t mgmt_event_mask,
 			k_timeout_t timeout)
 {
 	return mgmt_event_wait_call(NULL, mgmt_event_mask,
-				    raised_event, iface, info, info_length,
+				    raised_event, iface, info, NULL, info_length,
 				    timeout);
 }
 
@@ -442,8 +500,20 @@ int net_mgmt_event_wait_on_iface(struct net_if *iface,
 	NET_ASSERT(iface);
 
 	return mgmt_event_wait_call(iface, mgmt_event_mask,
-				    raised_event, NULL, info, info_length,
+				    raised_event, NULL, info, NULL, info_length,
 				    timeout);
+}
+
+int net_mgmt_event_wait_copy(struct net_if *iface, uint64_t mgmt_event_mask,
+			     uint64_t *raised_event, struct net_if **event_iface,
+			     void *buf, size_t *length, k_timeout_t timeout)
+{
+	NET_ASSERT(iface == NULL || NET_MGMT_ON_IFACE(mgmt_event_mask));
+	NET_ASSERT(buf != NULL);
+	NET_ASSERT(length != NULL);
+
+	return mgmt_event_wait_call(iface, mgmt_event_mask, raised_event, event_iface,
+				    NULL, buf, length, timeout);
 }
 
 void net_mgmt_event_init(void)

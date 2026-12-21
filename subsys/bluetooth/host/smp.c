@@ -122,6 +122,7 @@ enum pairing_method {
 enum {
 	SMP_FLAG_CFM_DELAYED,	/* if confirm should be send when TK is valid */
 	SMP_FLAG_ENC_PENDING,	/* if waiting for an encryption change event */
+	SMP_FLAG_ENC_PAIRING_KEY, /* if encrypting with the key from this pairing */
 	SMP_FLAG_KEYS_DISTR,	/* if keys distribution phase is in progress */
 	SMP_FLAG_PAIRING,	/* if pairing is in progress */
 	SMP_FLAG_TIMEOUT,	/* if SMP timeout occurred */
@@ -477,6 +478,7 @@ static enum bt_security_err security_err_get(uint8_t smp_err)
 	case BT_SMP_ERR_REPEATED_ATTEMPTS:
 	case BT_SMP_ERR_BREDR_PAIRING_IN_PROGRESS:
 	case BT_SMP_ERR_CROSS_TRANSP_NOT_ALLOWED:
+	case BT_SMP_ERR_BUSY:
 		return BT_SECURITY_ERR_PAIR_NOT_ALLOWED;
 	case BT_SMP_ERR_INVALID_PARAMS:
 		return BT_SECURITY_ERR_INVALID_PARAM;
@@ -563,6 +565,7 @@ const char *bt_smp_err_to_str(uint8_t smp_err)
 		SMP_ERR(BT_SMP_ERR_BREDR_PAIRING_IN_PROGRESS),
 		SMP_ERR(BT_SMP_ERR_CROSS_TRANSP_NOT_ALLOWED),
 		SMP_ERR(BT_SMP_ERR_KEY_REJECTED),
+		SMP_ERR(BT_SMP_ERR_BUSY),
 	};
 
 	if (smp_err < ARRAY_SIZE(mapping_table) && mapping_table[smp_err]) {
@@ -2556,6 +2559,7 @@ static uint8_t legacy_pairing_random(struct bt_smp *smp)
 			return BT_SMP_ERR_UNSPECIFIED;
 		}
 
+		atomic_set_bit(smp->flags, SMP_FLAG_ENC_PAIRING_KEY);
 		atomic_set_bit(smp->flags, SMP_FLAG_ENC_PENDING);
 
 		if (IS_ENABLED(CONFIG_BT_SMP_USB_HCI_CTLR_WORKAROUND)) {
@@ -2919,6 +2923,22 @@ static struct bt_smp *smp_chan_get(struct bt_conn *conn)
 	return CONTAINER_OF(chan, struct bt_smp, chan.chan);
 }
 
+bool bt_smp_pairing_in_progress(struct bt_conn *conn)
+{
+	struct bt_smp *smp;
+
+	if (!bt_conn_is_le(conn)) {
+		return false;
+	}
+
+	smp = smp_chan_get(conn);
+	if (smp == NULL) {
+		return false;
+	}
+
+	return atomic_test_bit(smp->flags, SMP_FLAG_PAIRING);
+}
+
 bool bt_smp_request_ltk(struct bt_conn *conn, uint64_t rand, uint16_t ediv, uint8_t *ltk)
 {
 	struct bt_smp *smp;
@@ -2948,6 +2968,7 @@ bool bt_smp_request_ltk(struct bt_conn *conn, uint64_t rand, uint16_t ediv, uint
 				     BT_SMP_MAX_ENC_KEY_SIZE - enc_size);
 		}
 
+		atomic_set_bit(smp->flags, SMP_FLAG_ENC_PAIRING_KEY);
 		atomic_set_bit(smp->flags, SMP_FLAG_ENC_PENDING);
 		return true;
 	}
@@ -3106,6 +3127,16 @@ static uint8_t smp_pairing_req(struct bt_smp *smp, struct net_buf *buf)
 		return BT_SMP_ERR_ENC_KEY_SIZE;
 	}
 
+	/* Before a key entry is attached to the connection: smp_pairing_complete() takes one back
+	 * only from a pairing that has started, which this one does not.
+	 */
+	if (IS_ENABLED(CONFIG_BT_BONDING_REQUIRED) &&
+	    !(latch_bondable(smp) && (req->auth_req & BT_SMP_AUTH_BONDING) != 0U)) {
+		/* Reject pairing req if not both intend to bond */
+		LOG_DBG("Bonding required");
+		return BT_SMP_ERR_UNSPECIFIED;
+	}
+
 	if (!conn->le.keys) {
 		conn->le.keys = bt_keys_get_addr(conn->id, &conn->le.dst);
 		if (!conn->le.keys) {
@@ -3163,10 +3194,6 @@ static uint8_t smp_pairing_req(struct bt_smp *smp, struct net_buf *buf)
 	if ((rsp->auth_req & BT_SMP_AUTH_BONDING) &&
 	    (req->auth_req & BT_SMP_AUTH_BONDING)) {
 		atomic_set_bit(smp->flags, SMP_FLAG_BOND);
-	} else if (IS_ENABLED(CONFIG_BT_BONDING_REQUIRED)) {
-		/* Reject pairing req if not both intend to bond */
-		LOG_DBG("Bonding required");
-		return BT_SMP_ERR_UNSPECIFIED;
 	} else {
 		rsp->init_key_dist = 0;
 		rsp->resp_key_dist = 0;
@@ -4595,6 +4622,7 @@ static uint8_t smp_dhkey_check(struct bt_smp *smp, struct net_buf *buf)
 			return BT_SMP_ERR_UNSPECIFIED;
 		}
 
+		atomic_set_bit(smp->flags, SMP_FLAG_ENC_PAIRING_KEY);
 		atomic_set_bit(smp->flags, SMP_FLAG_ENC_PENDING);
 
 		if (IS_ENABLED(CONFIG_BT_SMP_USB_HCI_CTLR_WORKAROUND)) {
@@ -4703,6 +4731,29 @@ static bool is_in_pairing_procedure(struct bt_smp *smp)
 	return atomic_test_bit(smp->flags, SMP_FLAG_PAIRING);
 }
 
+static void smp_pairing_not_supported(struct bt_smp *smp)
+{
+	struct bt_smp_pairing_fail *rsp;
+	struct bt_smp_hdr *hdr;
+	struct net_buf *buf;
+
+	/* Not smp_create_pdu(): it marks the SMP context as timed out when it gets no buffer */
+	buf = bt_l2cap_create_pdu_timeout(NULL, 0, SMP_TIMEOUT);
+	if (buf == NULL) {
+		return;
+	}
+
+	hdr = net_buf_add(buf, sizeof(*hdr));
+	hdr->code = BT_SMP_CMD_PAIRING_FAIL;
+
+	rsp = net_buf_add(buf, sizeof(*rsp));
+	rsp->reason = BT_SMP_ERR_PAIRING_NOTSUPP;
+
+	if (bt_l2cap_send_pdu(&smp->chan, buf, NULL, NULL) != 0) {
+		net_buf_unref(buf);
+	}
+}
+
 static int bt_smp_recv(struct bt_l2cap_chan *chan, struct net_buf *buf)
 {
 	struct bt_smp *smp = CONTAINER_OF(chan, struct bt_smp, chan.chan);
@@ -4734,6 +4785,17 @@ static int bt_smp_recv(struct bt_l2cap_chan *chan, struct net_buf *buf)
 	 */
 	if (hdr->code >= ARRAY_SIZE(handlers)) {
 		LOG_WRN("Received reserved SMP code 0x%02x", hdr->code);
+		return 0;
+	}
+
+	/* Core 7.0 Vol 3 Part C 10.6.2.1 and 10.6.2.2: the non-paired security model rejects a
+	 * Security Request and a Pairing Request as a device without pairing does.
+	 */
+	if (bt_conn_le_non_paired(chan->conn)) {
+		if (hdr->code != BT_SMP_CMD_PAIRING_FAIL) {
+			smp_pairing_not_supported(smp);
+		}
+
 		return 0;
 	}
 
@@ -4884,6 +4946,7 @@ static void bt_smp_encrypt_change(struct bt_l2cap_chan *chan,
 {
 	struct bt_smp *smp = CONTAINER_OF(chan, struct bt_smp, chan.chan);
 	struct bt_conn *conn = chan->conn;
+	bool uses_pairing_key;
 
 	LOG_DBG("chan %p conn %p handle %u encrypt 0x%02x hci status 0x%02x %s", chan, conn,
 		conn->handle, conn->encrypt, hci_status, bt_hci_err_to_str(hci_status));
@@ -4896,8 +4959,15 @@ static void bt_smp_encrypt_change(struct bt_l2cap_chan *chan,
 		return;
 	}
 
+	/* Only an encryption with the key from this pairing concerns the
+	 * pairing: its failure fails the pairing and its success ends phase 2.
+	 * Any other encryption of the link while pairing, such as one with a
+	 * key stored by an earlier pairing, leaves the pairing as it is.
+	 */
+	uses_pairing_key = atomic_test_and_clear_bit(smp->flags, SMP_FLAG_ENC_PAIRING_KEY);
+
 	if (hci_status) {
-		if (atomic_test_bit(smp->flags, SMP_FLAG_PAIRING)) {
+		if (uses_pairing_key) {
 			uint8_t smp_err = smp_err_get(
 				bt_security_err_get(hci_status));
 
@@ -4919,6 +4989,10 @@ static void bt_smp_encrypt_change(struct bt_l2cap_chan *chan,
 	 */
 	if (!atomic_test_bit(smp->flags, SMP_FLAG_PAIRING)) {
 		smp_reset(smp);
+		return;
+	}
+
+	if (!uses_pairing_key) {
 		return;
 	}
 
@@ -5842,6 +5916,13 @@ int bt_smp_auth_pairing_confirm(struct bt_conn *conn)
 
 int bt_smp_start_security(struct bt_conn *conn)
 {
+	/* bt_conn_set_security() and smp_pairing_complete() get here without looking again: the
+	 * connection may have entered the non-paired security model since they decided.
+	 */
+	if (bt_conn_le_non_paired(conn)) {
+		return -EPERM;
+	}
+
 	switch (conn->role) {
 #if defined(CONFIG_BT_CENTRAL)
 	case BT_HCI_ROLE_CENTRAL:
@@ -5901,7 +5982,11 @@ void bt_smp_update_keys(struct bt_conn *conn)
 		return;
 	}
 
-	if (!atomic_test_bit(smp->flags, SMP_FLAG_PAIRING)) {
+	/* The keys and their properties below come from this pairing, so they
+	 * apply only once the link is encrypted with the key it generated. This
+	 * is set only during pairing, when that key is handed to the controller.
+	 */
+	if (!atomic_test_bit(smp->flags, SMP_FLAG_ENC_PAIRING_KEY)) {
 		return;
 	}
 

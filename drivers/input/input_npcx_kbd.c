@@ -9,6 +9,7 @@
 
 #include "soc_miwu.h"
 
+#include <zephyr/device.h>
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/input/input_kbd_matrix.h>
@@ -49,6 +50,8 @@ INPUT_KBD_STRUCT_CHECK(struct npcx_kbd_config, struct npcx_kbd_data);
 /* Keyboard scan local functions */
 static void npcx_kbd_ksi_isr(const struct device *dev, struct npcx_wui *wui)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	ARG_UNUSED(wui);
 
 	input_kbd_matrix_poll_start(dev);
@@ -56,6 +59,8 @@ static void npcx_kbd_ksi_isr(const struct device *dev, struct npcx_wui *wui)
 
 static void npcx_kbd_set_detect_mode(const struct device *dev, bool enabled)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct npcx_kbd_config *const config = dev->config;
 	const struct input_kbd_matrix_common_config *common = &config->common;
 
@@ -72,6 +77,8 @@ static void npcx_kbd_set_detect_mode(const struct device *dev, bool enabled)
 
 static void npcx_kbd_drive_column(const struct device *dev, int col)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct npcx_kbd_config *config = dev->config;
 	const struct input_kbd_matrix_common_config *common = &config->common;
 	struct kbs_reg *const inst = config->base;
@@ -104,6 +111,8 @@ static void npcx_kbd_drive_column(const struct device *dev, int col)
 
 static kbd_row_t npcx_kbd_read_row(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct npcx_kbd_config *config = dev->config;
 	const struct input_kbd_matrix_common_config *common = &config->common;
 	struct kbs_reg *const inst = config->base;
@@ -138,6 +147,8 @@ static void npcx_kbd_init_ksi_wui_callback(const struct device *dev,
 
 static int npcx_kbd_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct device *clk_dev = DEVICE_DT_GET(NPCX_CLK_CTRL_NODE);
 	const struct npcx_kbd_config *const config = dev->config;
 	const struct input_kbd_matrix_common_config *common = &config->common;

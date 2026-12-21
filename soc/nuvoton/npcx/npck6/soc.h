@@ -70,14 +70,6 @@ static inline uint32_t npcx_devalt_offset(uint32_t n)
 /* NPCK6 SCFG register fields */
 #define NPCK_DEV_CTL3_WP_IF 3
 
-/* NPCK6 GLUE register fields */
-#define NPCX_EPURST_CTL_EPUR1_AHI 0
-#define NPCX_EPURST_CTL_EPUR1_EN  1
-#define NPCX_EPURST_CTL_EPUR2_AHI 2
-#define NPCX_EPURST_CTL_EPUR2_EN  3
-#define NPCX_EPURST_CTL_EPUR_LK   7
-#define NPCX_EPURST_EPUR_DBC      FIELD(0, 5)
-
 /* NPCK6 TWD register fields */
 #define NPCX_T0CSR_T0EN 6
 

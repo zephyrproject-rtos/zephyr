@@ -1036,6 +1036,26 @@ static void set_userspace_blocker(bool set)
 #endif /* CONFIG_USERSPACE && CONFIG_PMP_DATA_EXECUTION_PREVENTION */
 
 #ifdef CONFIG_PMP_KERNEL_MODE_DYNAMIC
+#if defined(CONFIG_PMP_STACK_GUARD) && defined(CONFIG_MULTITHREADING)
+/**
+ * @brief Start address of the stack guard of a thread.
+ */
+uintptr_t z_riscv_pmp_stack_guard_start(struct k_thread *thread)
+{
+#ifdef CONFIG_USERSPACE
+	if (thread->arch.priv_stack_start != 0) {
+		return thread->arch.priv_stack_start;
+	}
+
+	if (z_stack_is_user_capable(thread->stack_obj)) {
+		return thread->stack_info.start - K_THREAD_STACK_RESERVED;
+	}
+#endif /* CONFIG_USERSPACE */
+
+	return thread->stack_info.start - K_KERNEL_STACK_RESERVED;
+}
+#endif /* CONFIG_PMP_STACK_GUARD && CONFIG_MULTITHREADING */
+
 /**
  * @brief Prepare the PMP kernelmode content for given thread.
  *
@@ -1046,20 +1066,9 @@ void z_riscv_pmp_kernelmode_prepare(struct k_thread *thread)
 	unsigned int index = z_riscv_pmp_thread_init(M_MODE, PMP_M_MODE(thread));
 
 #if defined(CONFIG_PMP_STACK_GUARD) && defined(CONFIG_MULTITHREADING)
-	uintptr_t stack_bottom;
-
 	/* make the bottom addresses of our stack inaccessible */
-	stack_bottom = thread->stack_info.start - K_KERNEL_STACK_RESERVED;
-#ifdef CONFIG_USERSPACE
-	if (thread->arch.priv_stack_start != 0) {
-		stack_bottom = thread->arch.priv_stack_start;
-	} else if (z_stack_is_user_capable(thread->stack_obj)) {
-		stack_bottom = thread->stack_info.start - K_THREAD_STACK_RESERVED;
-	}
-#endif /* CONFIG_USERSPACE */
-	set_pmp_entry(&index, PMP_NONE,
-		      stack_bottom, Z_RISCV_STACK_GUARD_SIZE,
-		      PMP_M_MODE(thread));
+	set_pmp_entry(&index, PMP_NONE, z_riscv_pmp_stack_guard_start(thread),
+		      Z_RISCV_STACK_GUARD_SIZE, PMP_M_MODE(thread));
 #endif /* CONFIG_PMP_STACK_GUARD */
 
 #ifdef CONFIG_PMP_KERNEL_MODE_DYNAMIC_CATCHALL

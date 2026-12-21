@@ -10,3 +10,4 @@ supported:
   - pwm
   - spi
   - i2c
+  - display

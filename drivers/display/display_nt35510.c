@@ -467,7 +467,7 @@ static DEVICE_API(display, nt35510_api) = {
 		.pixel_format = DT_INST_PROP(n, pixel_format),                                     \
 	};                                                                                         \
 	PM_DEVICE_DT_INST_DEFINE(n, nt35510_pm_action);                                            \
-	DEVICE_DT_INST_DEFINE(n, &nt35510_init, PM_DEVICE_DT_INST_GET(n), &nt35510_data_##n,       \
+	DEVICE_DT_INST_DEFINE(n, nt35510_init, PM_DEVICE_DT_INST_GET(n), &nt35510_data_##n,        \
 			      &nt35510_config_##n, POST_KERNEL,                                    \
 			      CONFIG_DISPLAY_NT35510_INIT_PRIORITY, &nt35510_api);
 

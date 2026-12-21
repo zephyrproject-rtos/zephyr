@@ -17,6 +17,7 @@ supported:
   - can
   - counter
   - crc
+  - dma
   - gpio
   - hwinfo
   - i2c
@@ -26,5 +27,6 @@ supported:
   - pwm
   - rtc
   - spi
+  - watchdog
   - wuc
 vendor: nxp

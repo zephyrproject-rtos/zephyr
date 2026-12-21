@@ -456,12 +456,12 @@ int bt_id_set_adv_private_addr(struct bt_le_ext_adv *adv, uint32_t options)
 		bt_addr_le_t addr;
 
 		err = bt_addr_le_create_nrpa(&addr);
-		if (err != 0) {
-			return err;
+		if (err == 0) {
+			err = bt_id_set_adv_random_addr(adv, &addr.a);
 		}
 
-		err = bt_id_set_adv_random_addr(adv, &addr.a);
-		if (err == 0 && !atomic_test_bit(adv->flags, BT_ADV_LIMITED)) {
+		/* Also after a failure: the next rotation retries a paused set */
+		if (!atomic_test_bit(adv->flags, BT_ADV_LIMITED)) {
 			le_rpa_timeout_submit();
 		}
 
@@ -494,12 +494,19 @@ int bt_id_set_adv_private_addr(struct bt_le_ext_adv *adv, uint32_t options)
 			return err;
 		}
 
+		/* A scan limited by timeout keeps BT_DEV_RPA_VALID set, also
+		 * when the RPA timer is not running.
+		 */
+		if (!atomic_test_bit(adv->flags, BT_ADV_LIMITED)) {
+			le_rpa_timeout_submit();
+		}
+
 		err = bt_id_set_adv_random_addr(adv, &bt_dev.random_addr);
 		if (!err) {
 			atomic_set_bit(adv->flags, BT_ADV_RPA_VALID);
 		}
 
-		return 0;
+		return err;
 	}
 
 	err = adv_rpa_get(adv, &rpa);
@@ -594,13 +601,20 @@ static void adv_pause_rpa(struct bt_le_ext_adv *adv, void *data)
 	    !atomic_test_bit(adv->flags, BT_ADV_USE_IDENTITY)) {
 		int err;
 
+		/* Set before the command: a stop while it is pending cancels the resume */
+		atomic_set_bit(adv->flags, BT_ADV_PAUSED_FOR_RPA_UPDATE);
+
 		err = bt_le_adv_set_enable_ext(adv, false, NULL);
 		if (err) {
 			LOG_ERR("Failed to disable advertising (err %d)", err);
 		}
 
-		atomic_set_bit(adv->flags, BT_ADV_RPA_UPDATE);
 		*adv_enabled = true;
+	} else if (atomic_test_bit(adv->flags, BT_ADV_PAUSED_FOR_RPA_UPDATE)) {
+		/* Still paused since an earlier RPA update failed */
+		*adv_enabled = true;
+	} else {
+		/* Not advertising, or with an address that this rotation does not change */
 	}
 }
 
@@ -624,27 +638,35 @@ static bool le_adv_rpa_timeout(void)
 
 static void adv_enable_rpa(struct bt_le_ext_adv *adv, void *data)
 {
-	if (atomic_test_and_clear_bit(adv->flags, BT_ADV_RPA_UPDATE)) {
-		int err;
+	int err;
 
-		err = bt_id_set_adv_private_addr(adv, adv->options);
-		if (err) {
-			LOG_WRN("Failed to update advertiser RPA address (%d)", err);
-
-			if (IS_ENABLED(CONFIG_BT_DECISION_BASED_ADV_FILTERING) &&
-			    IS_ENABLED(CONFIG_BT_BROADCASTER) && bt_le_decision_tag_in_use(adv)) {
-				LOG_ERR("Advertising set with a Resolvable Tag left disabled");
-				bt_le_adv_free_conn(adv);
-				return;
-			}
-		}
-
-		err = bt_le_adv_set_enable_ext(adv, true, NULL);
-		if (err) {
-			LOG_ERR("Failed to enable advertising (err %d)", err);
-			bt_le_adv_free_conn(adv);
-		}
+	if (!atomic_test_bit(adv->flags, BT_ADV_PAUSED_FOR_RPA_UPDATE)) {
+		return;
 	}
+
+	err = bt_id_set_adv_private_addr(adv, adv->options);
+	if (err != 0) {
+		/* Resuming with the old RPA would advertise it with the data
+		 * the rpa_expired callback set for the new one. Stay paused
+		 * and retry at the next RPA rotation.
+		 */
+		LOG_ERR("Failed to update advertiser RPA address (%d)", err);
+		return;
+	}
+
+	/* Cleared if the application stopped the set meanwhile */
+	if (!atomic_test_bit(adv->flags, BT_ADV_PAUSED_FOR_RPA_UPDATE)) {
+		return;
+	}
+
+	/* The flag stays set during the command: a stop while it is pending cancels the retry */
+	err = bt_le_adv_set_enable_ext(adv, true, NULL);
+	if (err != 0) {
+		LOG_ERR("Failed to enable advertising (err %d)", err);
+		return;
+	}
+
+	atomic_clear_bit(adv->flags, BT_ADV_PAUSED_FOR_RPA_UPDATE);
 }
 
 static void le_update_private_addr(void)

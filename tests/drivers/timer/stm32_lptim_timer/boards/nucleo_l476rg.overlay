@@ -1,0 +1,11 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * LSI / 16 = 2000 Hz. SYS_CLOCK_TICKS_PER_SEC then defaults to 2000,
+ * so one LPTIM count is one kernel tick.
+ */
+
+&lptim1 {
+	st,prescaler = <16>;
+};

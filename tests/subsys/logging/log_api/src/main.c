@@ -526,6 +526,30 @@ ZTEST(test_log_api, test_log_arguments)
 	process_and_validate(false, false);
 }
 
+/*
+ * Transient stack strings passed through a const char * must be copied inline
+ * in deferred mode even when CONFIG_LOG_MSG_APPEND_RO_STRING_LOC is enabled.
+ */
+ZTEST(test_log_api, test_log_transient_const_str)
+{
+	char stack_buf[] = "hello";
+	const char *transient = stack_buf;
+	log_timestamp_t exp_timestamp = TIMESTAMP_INIT_VAL;
+
+	if (!IS_ENABLED(CONFIG_LOG_MODE_DEFERRED)) {
+		ztest_test_skip();
+	}
+
+	log_setup(false);
+
+	MOCK_LOG_FRONT_BACKEND_RECORD("val ro hello");
+	LOG_INF("val %s %s", "ro", transient);
+	/* Overwrite before deferred processing to catch stored pointers. */
+	memcpy(stack_buf, "XXXXX", sizeof(stack_buf) - 1);
+
+	process_and_validate(false, false);
+}
+
 /* Function comes from the file which is part of test module. It is
  * expected that logs coming from it will have same source_id as current
  * module (this file).
@@ -841,6 +865,35 @@ ZTEST(test_log_api, test_log_wrn_once)
 	log_wrn_once_run(2);
 
 	process_and_validate(false, false);
+}
+
+static bool is_in_log_strings(const char *str)
+{
+	TYPE_SECTION_START_EXTERN(char, log_strings);
+	TYPE_SECTION_END_EXTERN(char, log_strings);
+
+	for (const char *s = TYPE_SECTION_START(log_strings); s < TYPE_SECTION_END(log_strings);
+	     s += strlen(s) + 1) {
+		if (strcmp(s, str) == 0) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/* Only strings of log calls that are linked in shall be kept in the log strings section. */
+ZTEST(test_log_api, test_log_strings_unused_function)
+{
+	/* The CMake linker script generator keeps all log strings. */
+	if (!IS_ENABLED(CONFIG_LOG_FMT_SECTION) || IS_ENABLED(CONFIG_LOG_FMT_SECTION_STRIP) ||
+	    IS_ENABLED(CONFIG_CMAKE_LINKER_GENERATOR)) {
+		ztest_test_skip();
+	}
+
+	zassert_true(is_in_log_strings(TEST_INLINE_ERR_MSG),
+		     "String of a linked function not found");
+	zassert_false(is_in_log_strings(TEST_UNUSED_MSG), "String of an unused function kept");
 }
 
 ZTEST(test_log_api, test_log_override_level)

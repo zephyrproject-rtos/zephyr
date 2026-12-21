@@ -55,8 +55,7 @@ zephyr_udc0: &usbhs {
 	status = "okay";
 };
 
-uart2: &scb2 {
-	compatible = "infineon,uart";
+uart2: &scb2_uart {
 	current-speed = <115200>;
 
 	clocks = <&peri0_group1_16bit_1>;
@@ -71,8 +70,7 @@ uart2: &scb2 {
 	status = "okay";
 };
 
-i2c0: &scb0 {
-	compatible = "infineon,i2c";
+i2c0: &scb0_i2c {
 	#address-cells = <1>;
 	#size-cells = <0>;
 	clocks = <&peri0_group1_16bit_3>;

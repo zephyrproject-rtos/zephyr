@@ -190,8 +190,7 @@ static int prepare_rx(struct ec_host_cmd_spi_ctx *hc_spi);
 	.dma_cfg =                                                                                 \
 		{                                                                                  \
 			.dma_slot = DT_DMAS_CELL_BY_NAME(id, dir, slot),                           \
-			.channel_direction = STM32_DMA_CONFIG_DIRECTION(                           \
-				DT_DMAS_CELL_BY_NAME(id, dir, channel_config)),                    \
+			.channel_direction = src_dev##_TO_##dest_dev,                              \
 			.source_data_size = STM32_DMA_CONFIG_##src_dev##_DATA_SIZE(                \
 				DT_DMAS_CELL_BY_NAME(id, dir, channel_config)),                    \
 			.dest_data_size = STM32_DMA_CONFIG_##dest_dev##_DATA_SIZE(                 \

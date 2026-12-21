@@ -74,6 +74,10 @@ LOG_MODULE_REGISTER(net_test, CONFIG_NET_SOCKETS_LOG_LEVEL);
  *     only. The L2 header is removed from the data:
  *     - test_dgram_sock_recv_proto_match
  *     - test_dgram_sock_recv_proto_mismatch
+ *     A frame of an EtherType other than IPv4 or IPv6 is not given to the IP stack, whatever
+ *     its payload:
+ *     - test_dgram_sock_recv_non_ip_handled
+ *     - test_dgram_sock_recv_non_ip_unregistered
  *
  *   * (NET_AF_PACKET, NET_SOCK_RAW, net_htons(ETH_P_ALL)) - The packet is received for all
  *    protocols. The L2 header is not removed from the data:
@@ -831,6 +835,58 @@ ZTEST(socket_packet, test_raw_experimental_dormant)
 	test_send_dormant(NET_SOCK_RAW, TEST_ETH_P_EXPERIMENTAL);
 }
 
+/* An EtherType that no L3 handler is registered for */
+#define TEST_ETH_P_UNREGISTERED 0x88b6
+
+/* Send an IPv4/UDP datagram for the UDP socket in a frame of another EtherType. The frame
+ * is for the packet sockets of that protocol only.
+ */
+static void test_recv_non_ip_ethertype(uint16_t proto)
+{
+	struct net_sockaddr_in udp_addr;
+	struct net_sockaddr_ll dst;
+	uint16_t len;
+	int ret;
+	int error;
+
+	prepare_udp_socket(&udp_sock_1, &udp_addr, DST_PORT);
+	prepare_packet_socket(&packet_sock_1, ud.second, NET_SOCK_RAW, 0);
+	prepare_packet_socket(&packet_sock_2, ud.first, NET_SOCK_DGRAM, net_htons(proto));
+
+	prepare_test_packet(NET_SOCK_RAW, ETH_P_IP, lladdr2, lladdr1, &len);
+	((struct net_eth_hdr *)tx_buf)->type = net_htons(proto);
+	prepare_test_dst_lladdr(&dst, proto, lladdr1, ud.second);
+
+	ret = zsock_sendto(packet_sock_1, tx_buf, len, 0, (struct net_sockaddr *)&dst,
+			   sizeof(dst));
+	zassert_equal(ret, len, "Cannot send the frame (%d)", -errno);
+
+	ret = zsock_recv(packet_sock_2, rx_buf, sizeof(rx_buf), 0);
+	zexpect_equal(ret, len - sizeof(struct net_eth_hdr),
+		      "Packet socket received %d (%d)", ret, -errno);
+	zexpect_mem_equal(rx_buf, tx_buf + sizeof(struct net_eth_hdr),
+			  len - sizeof(struct net_eth_hdr));
+
+	ret = zsock_recv(udp_sock_1, rx_buf, sizeof(rx_buf), 0);
+	error = errno;
+	zexpect_equal(ret, -1, "Frame of EtherType 0x%04x received as IP", proto);
+	zexpect_equal(error, EAGAIN);
+}
+
+ZTEST(socket_packet, test_dgram_sock_recv_non_ip_handled)
+{
+	test_recv_non_ip_ethertype(TEST_ETH_P_EXPERIMENTAL);
+}
+
+ZTEST(socket_packet, test_dgram_sock_recv_non_ip_unregistered)
+{
+	if (!IS_ENABLED(CONFIG_NET_ETHERNET_FORWARD_UNRECOGNISED_ETHERTYPE)) {
+		ztest_test_skip();
+	}
+
+	test_recv_non_ip_ethertype(TEST_ETH_P_UNREGISTERED);
+}
+
 static void test_sendto_common(int sock_type, int proto, bool do_bind,
 			       int custom_dst_iface, bool set_dst_addr,
 			       bool success)
@@ -1132,6 +1188,94 @@ ZTEST(socket_packet, test_raw_sock_recv_proto_wildcard)
 {
 	test_recv_common(NET_SOCK_RAW, ETH_P_ALL, true);
 }
+
+#if defined(CONFIG_NET_STATISTICS_RAW) && defined(CONFIG_NET_STATISTICS_PER_INTERFACE)
+static atomic_t released_pkts;
+static struct net_pkt *released_pkt;
+static struct net_pkt *reused_pkt;
+
+static void releasing_recv_cb(struct net_context *ctx, struct net_pkt *pkt,
+			      union net_ip_header *ip_hdr,
+			      union net_proto_header *proto_hdr, int status,
+			      void *user_data)
+{
+	ARG_UNUSED(ctx);
+	ARG_UNUSED(ip_hdr);
+	ARG_UNUSED(proto_hdr);
+	ARG_UNUSED(status);
+	ARG_UNUSED(user_data);
+
+	if (pkt == NULL) {
+		return;
+	}
+
+	net_pkt_unref(pkt);
+
+	if (atomic_inc(&released_pkts) == 0) {
+		/* Take the released packet slot, as the next allocation would */
+		released_pkt = pkt;
+		reused_pkt = net_pkt_rx_alloc(K_NO_WAIT);
+	}
+}
+
+/* A packet socket reader can take a packet from the receive queue and
+ * release it before delivery to the socket has returned, and the packet
+ * slot can then be allocated again. The receive statistics must still
+ * count the length of the delivered packet. The receive callback here
+ * releases the packet and allocates a new one itself, which leaves
+ * delivery in the same state without depending on thread scheduling.
+ */
+ZTEST(socket_packet, test_raw_sock_recv_stats_released_pkt)
+{
+	struct net_stats_raw *stats = &ud.first->stats.raw;
+	struct net_sockaddr_ll ll_dst;
+	struct net_context *ctx;
+	net_stats_t recv_before;
+	uint64_t bytes_before;
+	bool slot_reused;
+	uint16_t pkt_len;
+	int ret;
+
+	setup_packet_socket(&packet_sock_1, NET_SOCK_RAW, 0);
+	prepare_test_packet(NET_SOCK_RAW, TEST_ETH_P_EXPERIMENTAL, lladdr2, lladdr1,
+			    &pkt_len);
+	prepare_test_dst_lladdr(&ll_dst, TEST_ETH_P_EXPERIMENTAL, lladdr1, ud.second);
+	prepare_packet_socket(&packet_sock_2, ud.first, NET_SOCK_RAW, net_htons(ETH_P_ALL));
+
+	ctx = zvfs_get_fd_obj(packet_sock_2, NULL, 0);
+	zassert_not_null(ctx, "No context for socket %d", packet_sock_2);
+
+	ret = net_context_recv(ctx, releasing_recv_cb, K_NO_WAIT, NULL);
+	zassert_ok(ret, "Cannot set the receive callback (%d)", ret);
+
+	atomic_set(&released_pkts, 0);
+	released_pkt = NULL;
+	reused_pkt = NULL;
+	recv_before = stats->recv;
+	bytes_before = stats->bytes.received;
+
+	ret = zsock_sendto(packet_sock_1, tx_buf, pkt_len, 0,
+			   (struct net_sockaddr *)&ll_dst,
+			   sizeof(struct net_sockaddr_ll));
+	zassert_equal(ret, pkt_len, "Failed to send (%d)", errno);
+
+	zassert_true(WAIT_FOR(stats->recv != recv_before, USEC_PER_SEC, k_msleep(1)),
+		     "Packet not counted as received");
+	slot_reused = (reused_pkt == released_pkt);
+	if (reused_pkt != NULL) {
+		net_pkt_unref(reused_pkt);
+		reused_pkt = NULL;
+	}
+
+	zassert_equal(atomic_get(&released_pkts), 1, "Packet not delivered to the socket");
+	zassert_true(slot_reused, "Released packet slot not reused");
+	zexpect_equal(stats->recv - recv_before, 1, "Unexpected receive count %u",
+		      stats->recv - recv_before);
+	zexpect_equal(stats->bytes.received - bytes_before, pkt_len,
+		      "Received bytes %llu, expected %u",
+		      (unsigned long long)(stats->bytes.received - bytes_before), pkt_len);
+}
+#endif /* CONFIG_NET_STATISTICS_RAW && CONFIG_NET_STATISTICS_PER_INTERFACE */
 
 static void validate_recvfrom_addr(struct net_sockaddr_ll *ll_rx, net_socklen_t addrlen,
 				   int iface, uint8_t *lladdr)

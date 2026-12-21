@@ -1,5 +1,6 @@
 /*
  * Copyright 2023 Meta
+ * Copyright 2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -17,7 +18,6 @@
 #define SECONDS_AFTER 1
 
 #define RTC_TEST_START_TIME (Y2K_STAMP - SECONDS_BEFORE)
-#define RTC_TEST_STOP_TIME (Y2K_STAMP + SECONDS_AFTER)
 
 static const struct device *rtc = DEVICE_DT_GET(DT_ALIAS(rtc));
 
@@ -32,17 +32,12 @@ ZTEST(rtc_api, test_y2k)
 		{.tm_isdst = -1, .tm_nsec = 0},
 		{.tm_isdst = -1, .tm_nsec = 0},
 	};
-	struct tm *const tm[2] = {
-		(struct tm *const)&rtm[0],
-		(struct tm *const)&rtm[1],
-	};
-	const time_t t[] = {
-		[Y99] = RTC_TEST_START_TIME,
-		[Y2K] = RTC_TEST_STOP_TIME,
-	};
+	struct tm tm_time;
+	const time_t t = RTC_TEST_START_TIME;
 
 	/* Party like it's 1999 */
-	zassert_not_null(gmtime_r(&t[Y99], tm[Y99]));
+	zassert_not_null(gmtime_r(&t, &tm_time));
+	rtc_time_from_tm(&tm_time, &rtm[Y99]);
 
 	int ret = rtc_set_time(rtc, &rtm[Y99]);
 

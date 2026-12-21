@@ -1,4 +1,4 @@
-# Copyright 2020, 2025 NXP
+# Copyright 2020, 2025-2026 NXP
 # SPDX-License-Identifier: Apache-2.0
 
 # MCUX TPM PWM
@@ -11,6 +11,8 @@ config PWM_MCUX_TPM
 	select PINCTRL
 	help
 	  Enable the MCUX TPM PWM driver.
+	  PWM capture uses channel pairs on devices with combine mode,
+	  and individual channels on devices without combine mode.
 
 config PWM_CAPTURE_MCUX_TPM_FILTER_VALUE
 	int "MCUX TPM PWM capture filter value"
@@ -21,3 +23,4 @@ config PWM_CAPTURE_MCUX_TPM_FILTER_VALUE
 	  PWM capture filter value for channels.
 	  The filter is disabled when the value is zero, otherwise
 	  the filter is configured as (CHxFVAL * 4) clock cycles.
+	  Set this value to zero on devices that do not support TPM combine mode.

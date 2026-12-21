@@ -2760,7 +2760,7 @@ static int ifx_autanalog_sar_get_decoder(const struct device *dev,
 		.pdl_adc_seq_hs_cfg = ifx_sar_hs_seq_pdl_##n,                                      \
 		.pdl_adc_seq_lp_cfg = ifx_sar_lp_seq_pdl_##n,                                      \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(n, &ifx_autanalog_sar_adc_init, NULL,                                \
+	DEVICE_DT_INST_DEFINE(n, ifx_autanalog_sar_adc_init, NULL,                                 \
 			      &ifx_autanalog_sar_adc_data_##n, &ifx_autanalog_sar_adc_config_##n,  \
 			      POST_KERNEL, CONFIG_ADC_INIT_PRIORITY,                               \
 			      &ifx_autanalog_sar_adc_api_##n);                                     \

@@ -118,7 +118,7 @@ static entity_type_t id_type(struct usbd_class_data *const c_data, uint8_t id)
 	const struct device *dev = usbd_class_get_private(c_data);
 	const struct uac2_cfg *cfg = dev->config;
 
-	if ((id - 1) < cfg->num_entities) {
+	if ((id != 0) && (id <= cfg->num_entities)) {
 		return cfg->entity_types[id - 1];
 	}
 

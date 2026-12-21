@@ -85,8 +85,9 @@ static int cmd_csip_set_member_register(const struct shell *sh, size_t argc, cha
 			  0x22, 0xfd, 0xa1, 0x21, 0x09, 0x7d, 0x7d, 0x45 },
 		.cb = &csip_set_member_cbs,
 	};
+	size_t argn = 1U;
 
-	for (size_t argn = 1U; argn < argc; argn++) {
+	while (argn < argc) {
 		const char *arg = argv[argn];
 		if (strcmp(arg, "size") == 0) {
 			unsigned long set_size;
@@ -158,6 +159,8 @@ static int cmd_csip_set_member_register(const struct shell *sh, size_t argc, cha
 			shell_help(sh);
 			return SHELL_CMD_HELP_PRINTED;
 		}
+
+		argn++;
 	}
 
 	err = bt_csip_set_member_register(&param, &svc_inst);

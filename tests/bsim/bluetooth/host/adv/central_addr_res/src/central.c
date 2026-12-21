@@ -5,6 +5,7 @@
  */
 
 #include <zephyr/kernel.h>
+#include <zephyr/settings/settings.h>
 
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/conn.h>
@@ -96,6 +97,9 @@ static void test_central(void)
 
 	err = bt_enable(NULL);
 	TEST_ASSERT(err == 0, "bt_enable failed (%d)", err);
+
+	err = settings_load();
+	TEST_ASSERT(err == 0, "settings_load failed (%d)", err);
 
 	err = bt_le_scan_start(BT_LE_SCAN_PASSIVE, device_found);
 	TEST_ASSERT(err == 0, "bt_le_scan_start failed (%d)", err);

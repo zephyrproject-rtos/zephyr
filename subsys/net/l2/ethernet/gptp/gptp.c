@@ -225,6 +225,14 @@ static void gptp_handle_msg(struct net_pkt *pkt)
 		break;
 
 	case GPTP_PATH_DELAY_RESP_MESSAGE:
+		/* A static time transmitter sends no Pdelay_Req and does not
+		 * run the PdelayReq state machine, which releases this buffer.
+		 */
+		if (IS_ENABLED(CONFIG_NET_GPTP_STATIC_TIME_TRANSMITTER)) {
+			GPTP_STATS_INC(port, rx_ptp_packet_discard_count);
+			break;
+		}
+
 		if (GPTP_CHECK_LEN(pkt, GPTP_PDELAY_RESP_LEN)) {
 			NET_WARN("Invalid length for %s packet "
 				 "should have %zd bytes but has %zd bytes",
@@ -250,12 +258,15 @@ static void gptp_handle_msg(struct net_pkt *pkt)
 		break;
 
 	case GPTP_FOLLOWUP_MESSAGE:
-		if (GPTP_CHECK_LEN(pkt, GPTP_FOLLOW_UP_LEN)) {
+		/*
+		 * Some devices append extra data/padding after the mandatory
+		 * Follow_Up information TLV. Only the mandatory part is parsed
+		 * below, so reject only packets that are too short.
+		 */
+		if (GPTP_PACKET_LEN(pkt) < GPTP_FOLLOW_UP_LEN) {
 			NET_WARN("Invalid length for %s packet "
-				 "should have %zd bytes but has %zd bytes",
-				 "FOLLOWUP",
-				 GPTP_FOLLOW_UP_LEN,
-				 GPTP_PACKET_LEN(pkt));
+				 "should have at least %zd bytes but has %zd bytes",
+				 "FOLLOWUP", GPTP_FOLLOW_UP_LEN, GPTP_PACKET_LEN(pkt));
 			GPTP_STATS_INC(port, rx_ptp_packet_discard_count);
 			break;
 		}
@@ -276,6 +287,11 @@ static void gptp_handle_msg(struct net_pkt *pkt)
 		break;
 
 	case GPTP_PATH_DELAY_FOLLOWUP_MESSAGE:
+		if (IS_ENABLED(CONFIG_NET_GPTP_STATIC_TIME_TRANSMITTER)) {
+			GPTP_STATS_INC(port, rx_ptp_packet_discard_count);
+			break;
+		}
+
 		if (GPTP_CHECK_LEN(pkt, GPTP_PDELAY_RESP_FUP_LEN)) {
 			NET_WARN("Invalid length for %s packet "
 				 "should have %zd bytes but has %zd bytes",

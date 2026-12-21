@@ -7,8 +7,7 @@
 
 #include "kit_psoc4_hvms_64k_lite-pinctrl.dtsi"
 
-uart1: &scb1 {
-	compatible = "infineon,uart";
+uart1: &scb1_uart {
 	current-speed = <115200>;
 	clocks = <&peri_clk_div0>;
 	pinctrl-0 = <&p5_0_scb1_uart_tx &p5_1_scb1_uart_rx>;

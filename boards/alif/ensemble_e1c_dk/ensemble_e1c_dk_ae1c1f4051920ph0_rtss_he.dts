@@ -15,6 +15,7 @@
 	compatible = "alif,ensemble-e1c-dk-ae1c1f4051920ph0-rtss-he";
 
 	chosen {
+		zephyr,crc = &crc0;
 		zephyr,flash = &mram;
 		zephyr,sram = &dtcm;
 		zephyr,console = &uart2;
@@ -141,3 +142,7 @@
 };
 
 mikrobus_i2c: &i2c1 {};
+
+&crc0 {
+	status = "okay";
+};

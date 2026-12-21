@@ -437,7 +437,7 @@ static int hx8379c_init(const struct device *dev)
 		.vbp = DT_PROP(DT_INST_CHILD(inst, display_timings), vback_porch),	\
 		.vfp = DT_PROP(DT_INST_CHILD(inst, display_timings), vfront_porch),	\
 	};										\
-	DEVICE_DT_INST_DEFINE(inst, &hx8379c_init, NULL,				\
+	DEVICE_DT_INST_DEFINE(inst, hx8379c_init, NULL,					\
 			    NULL, &hx8379c_config_##inst, POST_KERNEL,			\
 			    CONFIG_DISPLAY_HX8379C_INIT_PRIORITY, &hx8379c_api);
 

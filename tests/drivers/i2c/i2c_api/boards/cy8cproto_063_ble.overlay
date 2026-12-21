@@ -12,8 +12,7 @@
 	};
 };
 
-i2c1: &scb1 {
-	compatible = "infineon,i2c";
+i2c1: &scb1_i2c {
 	pinctrl-0 = <&p10_0_scb1_i2c_scl &p10_1_scb1_i2c_sda>;
 	pinctrl-names = "default";
 

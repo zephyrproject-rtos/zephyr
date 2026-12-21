@@ -29,6 +29,7 @@ struct quic_reply_budget {
 uint16_t quic_test_reply_budget_spent;
 uint64_t quic_test_reset_final_size;
 uint64_t quic_test_reset_error_code;
+uint64_t quic_test_crypto_close_code;
 #endif
 
 static bool quic_reply_budget_take(struct quic_reply_budget *budget)
@@ -77,11 +78,18 @@ static int quic_handle_crypto_frame_error(struct quic_endpoint *ep, int ret)
 
 	switch (ret) {
 	/* Transport-level errors kept as-is. -EPROTO covers a CRYPTO overlap
-	 * mismatch and a prohibited TLS KeyUpdate (RFC 9001 Section 6).
+	 * mismatch.
 	 */
 	case -EPROTO:
 		error_code = QUIC_ERROR_PROTOCOL_VIOLATION;
 		reason = "CRYPTO protocol violation";
+		break;
+	/* -ENOMSG is a handshake message that must not arrive, such as a
+	 * TLS KeyUpdate (RFC 9001 Section 6).
+	 */
+	case -ENOMSG:
+		error_code = QUIC_ERROR_CRYPTO_BASE + QUIC_CRYPTO_ERROR_UNEXPECTED_MESSAGE;
+		reason = "unexpected message";
 		break;
 	case -ENOMEM:
 		error_code = QUIC_ERROR_CRYPTO_BUFFER_EXCEEDED;
@@ -125,6 +133,10 @@ static int quic_handle_crypto_frame_error(struct quic_endpoint *ep, int ret)
 		 */
 		return ret;
 	}
+
+#if defined(CONFIG_NET_TEST)
+	quic_test_crypto_close_code = error_code;
+#endif
 
 	return quic_send_frame_close(ep, QUIC_FRAME_TYPE_CRYPTO, error_code, reason);
 }
@@ -572,6 +584,7 @@ static int handle_reset_stream_frame(struct quic_endpoint *ep,
 				     const uint8_t *buf, size_t len)
 {
 	uint64_t stream_id, error_code, final_size;
+	uint64_t unreceived;
 	struct quic_stream *stream;
 	int pos = 1;
 	int ret;
@@ -611,34 +624,107 @@ static int handle_reset_stream_frame(struct quic_endpoint *ep,
 		return ret;
 	}
 
-	/*
-	 * Wake any thread blocked in quic_stream_recv() so it gets
-	 * -ECONNRESET rather than blocking forever. Also mark the stream's
-	 * read half as closed so future recv() calls return immediately.
-	 */
 	stream = quic_find_stream_by_id(ep, stream_id);
-	if (stream != NULL) {
-		/* Keep the code of the first reset for the application, which
-		 * reads it with ZSOCK_QUIC_SO_STREAM_PEER_RESET_CODE. A repeat
-		 * carries the same content (RFC 9000 ch. 13.3).
+	if (stream == NULL) {
+		/* A stream of ours that was never opened cannot be reset, as
+		 * it cannot take a STREAM or STOP_SENDING frame (RFC 9000
+		 * ch. 19.5, 19.8). One that is not found otherwise was closed
+		 * already.
 		 */
-		if (atomic_get(&stream->peer_reset_received) == 0) {
-			stream->peer_reset_error_code = error_code;
-			atomic_set(&stream->peer_reset_received, 1);
+		if (quic_stream_id_is_local(ep, stream_id)) {
+			struct quic_context *conn = quic_find_context(ep);
+
+			if (conn != NULL &&
+			    (stream_id >> 2) >= *quic_stream_id_counter(conn, stream_id)) {
+				NET_DBG("[EP:%p/%d] RESET_STREAM for stream %" PRIu64
+					" that was never opened",
+					ep, quic_get_by_ep(ep), stream_id);
+				quic_endpoint_send_connection_close(
+					ep, QUIC_ERROR_STREAM_STATE_ERROR,
+					"RESET_STREAM for a stream that was never opened");
+				return -EPROTO;
+			}
 		}
 
-		stream->read_closed = true;
-		stream->rx_buf.fin_received = true;  /* unblocks the wait loop */
-
-		k_poll_signal_raise(&stream->recv.signal, 0);
-		k_condvar_signal(&stream->cond.recv);
-
-		NET_DBG("[ST:%p/%d] RESET_STREAM: woke blocked readers on "
-			"stream %" PRIu64, stream, quic_get_by_stream(stream),
-			stream_id);
-
-		quic_stream_unref(stream);
+		return pos;
 	}
+
+	k_mutex_lock(&stream->cond.data_available, K_FOREVER);
+
+	/* RFC 9000 ch. 4.5: the final size cannot be below the data received
+	 * on the stream already, nor differ from a final size known already.
+	 */
+	if (final_size < stream->highest_offset_received ||
+	    (stream->final_size_known && final_size != stream->peer_final_size)) {
+		NET_DBG("[ST:%p/%d] RESET_STREAM final size %" PRIu64
+			" against %" PRIu64 " bytes received, final size %" PRIu64,
+			stream, quic_get_by_stream(stream), final_size,
+			stream->highest_offset_received,
+			stream->final_size_known ? stream->peer_final_size : 0U);
+		k_mutex_unlock(&stream->cond.data_available);
+		quic_endpoint_send_connection_close(ep, QUIC_ERROR_FINAL_SIZE_ERROR,
+						    "RESET_STREAM changes the final size");
+		quic_stream_unref(stream);
+		return -EPROTO;
+	}
+
+	/* A repeat of a RESET_STREAM taken already, sent again by a peer
+	 * that did not see it acknowledged: all of it was accounted for the
+	 * first time.
+	 */
+	if (atomic_get(&stream->peer_reset_received) != 0) {
+		k_mutex_unlock(&stream->cond.data_available);
+		quic_stream_unref(stream);
+		return pos;
+	}
+
+	/* RFC 9000 ch. 4.5: the final size counts against the flow control
+	 * limits like data would. The bytes between the data received and
+	 * the final size were never charged.
+	 */
+	unreceived = final_size - stream->highest_offset_received;
+	if (final_size > stream->local_max_data ||
+	    unreceived > ep->rx_fc.max_data - ep->rx_fc.bytes_received) {
+		NET_DBG("[ST:%p/%d] RESET_STREAM final size %" PRIu64
+			" exceeds flow control",
+			stream, quic_get_by_stream(stream), final_size);
+		k_mutex_unlock(&stream->cond.data_available);
+		quic_endpoint_send_connection_close(ep, QUIC_ERROR_FLOW_CONTROL_ERROR,
+						    "RESET_STREAM final size exceeds "
+						    "flow control");
+		quic_stream_unref(stream);
+		return -EPROTO;
+	}
+
+	stream->highest_offset_received = final_size;
+	stream->fc_bytes_received += unreceived;
+	ep->rx_fc.bytes_received += unreceived;
+
+	/* Keep the code of the reset for the application, which reads it
+	 * with ZSOCK_QUIC_SO_STREAM_PEER_RESET_CODE.
+	 */
+	stream->peer_reset_error_code = error_code;
+	stream->peer_final_size = final_size;
+	stream->final_size_known = true;
+	atomic_set(&stream->peer_reset_received, 1);
+
+	/*
+	 * Mark the read half as closed, so that data still in flight is
+	 * dropped, and wake any thread blocked in quic_stream_recv() so it
+	 * reads the reset rather than blocking forever.
+	 */
+	stream->read_closed = true;
+	stream->rx_buf.fin_received = true;  /* unblocks the wait loop */
+
+	k_poll_signal_raise(&stream->recv.signal, 0);
+	k_condvar_signal(&stream->cond.recv);
+	k_mutex_unlock(&stream->cond.data_available);
+
+	NET_DBG("[ST:%p/%d] RESET_STREAM: woke blocked readers on "
+		"stream %" PRIu64, stream, quic_get_by_stream(stream),
+		stream_id);
+
+	quic_stream_unref(stream);
 
 	return pos;
 }
@@ -915,6 +1001,14 @@ static int handle_stop_sending_frame(struct quic_endpoint *ep,
 	}
 
 	if (stream != NULL) {
+		/* A stream the application closed waited for the ACKs of
+		 * data that is not sent again after the reset (RFC 9000
+		 * ch. 19.4).
+		 */
+		if (quic_stream_kept_end(stream)) {
+			quic_stream_unref(stream);
+		}
+
 		quic_stream_unref(stream);
 	}
 
@@ -1104,12 +1198,29 @@ static int handle_max_streams_frame(struct quic_endpoint *ep, int frame_type,
 
 	pos += ret;
 
+	/* RFC 9000 ch. 19.11: a limit above 2^60 "MUST be treated as a
+	 * connection error of type FRAME_ENCODING_ERROR"
+	 */
+	if (max_streams > QUIC_MAX_STREAMS_LIMIT) {
+		NET_DBG("[EP:%p/%d] MAX_STREAMS: limit %" PRIu64 " too large",
+			ep, quic_get_by_ep(ep), max_streams);
+		return -EINVAL;
+	}
+
 	if (frame_type == QUIC_FRAME_TYPE_MAX_STREAMS_BIDI) {
 		if (max_streams > ep->peer_params.max_streams_bidi) {
+			struct quic_context *ctx;
+
 			NET_DBG("[EP:%p/%d] MAX_STREAMS_BIDI: %" PRIu64 " -> %" PRIu64,
 				ep, quic_get_by_ep(ep), ep->peer_params.max_streams_bidi,
 				max_streams);
 			ep->peer_params.max_streams_bidi = max_streams;
+
+			/* Wake a poll() that waits for a stream to open */
+			ctx = quic_find_context(ep);
+			if (ctx != NULL) {
+				k_poll_signal_raise(&ctx->stream_credit, 0);
+			}
 		} else {
 			NET_DBG("[EP:%p/%d] MAX_STREAMS_BIDI: %" PRIu64 " (no change)",
 				ep, quic_get_by_ep(ep), max_streams);
@@ -1406,6 +1517,13 @@ static int handle_streams_blocked_frame(struct quic_endpoint *ep,
 
 	NET_DBG("[EP:%p/%d] STREAMS_BLOCKED: limit=%" PRIu64,
 		ep, quic_get_by_ep(ep), max_streams);
+
+	/* RFC 9000 ch. 19.14: a limit above 2^60 "MUST be treated as a
+	 * connection error of type STREAM_LIMIT_ERROR or FRAME_ENCODING_ERROR"
+	 */
+	if (max_streams > QUIC_MAX_STREAMS_LIMIT) {
+		return -EINVAL;
+	}
 
 	/*
 	 * Only extend the peer's stream credit if we have free pool slots.

@@ -18,6 +18,7 @@ LOG_MODULE_REGISTER(net_tc, CONFIG_NET_TC_LOG_LEVEL);
 #include "net_private.h"
 #include "net_stats.h"
 #include "net_tc_mapping.h"
+#include "gro.h"
 
 #if NET_TC_RX_EFFECTIVE_COUNT > 1
 #define NET_TC_RX_SLOTS (CONFIG_NET_PKT_RX_COUNT / NET_TC_RX_EFFECTIVE_COUNT)
@@ -59,6 +60,9 @@ static struct net_traffic_class tx_classes[NET_TC_TX_COUNT];
 
 #if NET_TC_RX_COUNT > 0
 static struct net_traffic_class rx_classes[NET_TC_RX_COUNT];
+#if defined(CONFIG_NET_GRO)
+static struct net_gro rx_gro[NET_TC_RX_COUNT];
+#endif
 #endif
 
 enum net_verdict net_tc_try_submit_to_tx_queue(uint8_t tc, struct net_pkt *pkt,
@@ -256,15 +260,15 @@ static void net_tc_rx_stats_priority_setup(struct net_if *iface,
 #if NET_TC_RX_COUNT > 0
 static void tc_rx_handler(void *p1, void *p2, void *p3)
 {
-	ARG_UNUSED(p3);
-
 	struct k_fifo *fifo = p1;
+	struct net_gro *gro = p3;
 #if NET_TC_RX_EFFECTIVE_COUNT > 1
 	struct k_sem *fifo_slot = p2;
 #else
 	ARG_UNUSED(p2);
 #endif
 	struct net_pkt *pkt;
+	uint32_t taken = 0U;
 
 	while (1) {
 		pkt = k_fifo_get(fifo, K_FOREVER);
@@ -276,7 +280,26 @@ static void tc_rx_handler(void *p1, void *p2, void *p3)
 		k_sem_give(fifo_slot);
 #endif
 
-		net_process_rx_packet(pkt);
+		/* A packet that arrives alone, with nothing held, has nothing
+		 * to be merged with, so it skips coalescing.
+		 */
+		if (IS_ENABLED(CONFIG_NET_GRO) && (!net_gro_idle(gro) || !k_fifo_is_empty(fifo))) {
+			net_process_rx_packet_gro(pkt, gro);
+		} else {
+			net_process_rx_packet_gro(pkt, NULL);
+		}
+
+		/* The end of a burst passes on what coalescing held back. So
+		 * does a budget of packets, as other traffic can keep the
+		 * queue from becoming empty.
+		 */
+		if (IS_ENABLED(CONFIG_NET_GRO)) {
+			taken++;
+			if (k_fifo_is_empty(fifo) || taken >= NET_GRO_BUDGET) {
+				net_gro_flush(gro);
+				taken = 0U;
+			}
+		}
 	}
 }
 #endif
@@ -408,7 +431,11 @@ void net_tc_rx_init(void)
 #else
 				      NULL,
 #endif
+#if defined(CONFIG_NET_GRO)
+				      &rx_gro[i],
+#else
 				      NULL,
+#endif
 				      priority, 0, K_FOREVER);
 		if (!tid) {
 			NET_ERR("Cannot create TC handler thread %d", i);

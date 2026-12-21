@@ -298,11 +298,11 @@ ZTEST(i2c_controller_to_sensor, test_i2c_controlled_sensor_operation)
 			 */
 			zassert_true(
 				(temperature / 100 >= 5) && (temperature / 100 <= 55),
-				"Temperature is outside of the allowed range for labroatory use");
+				"Temperature is outside of the allowed range for laboratory use");
 			zassert_true((pressure / 100 >= 700) && (pressure / 100 <= 1300),
-				     "Pressure is outside of the allowed range for labroatory use");
+				     "Pressure is outside of the allowed range for laboratory use");
 			zassert_true((humidity / 1000 >= 10) && (humidity / 1000 <= 90),
-				     "Humidity is outside of the allowed range for labroatory use");
+				     "Humidity is outside of the allowed range for laboratory use");
 			measurements_left--;
 		}
 		k_sleep(K_MSEC(SLEEP_TIME_MS));

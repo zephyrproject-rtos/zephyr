@@ -1075,6 +1075,8 @@ static void spi_max32_iodev_complete(const struct device *dev, int status)
 
 static void api_iodev_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max32_spi_data *data = dev->data;
 	struct spi_rtio *rtio_ctx = data->rtio_ctx;
 
@@ -1091,6 +1093,8 @@ static void api_iodev_submit(const struct device *dev, struct rtio_iodev_sqe *io
 static int api_transceive(const struct device *dev, const struct spi_config *config,
 			  const struct spi_buf_set *tx_bufs, const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #if defined(CONFIG_SPI_MAX32_DMA) && !defined(CONFIG_SPI_MAX32_RTIO)
 	if (spi_max32_has_dma_channels(dev)) {
 		return transceive_dma(dev, config, tx_bufs, rx_bufs, false, NULL, NULL);
@@ -1105,6 +1109,8 @@ static int api_transceive_async(const struct device *dev, const struct spi_confi
 				const struct spi_buf_set *rx_bufs, spi_callback_t cb,
 				void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #ifdef CONFIG_SPI_MAX32_DMA
 	if (spi_max32_has_dma_channels(dev)) {
 		return transceive_dma(dev, config, tx_bufs, rx_bufs, true, cb, userdata);
@@ -1189,6 +1195,8 @@ void spi_max32_async_work_handler(struct k_work *work)
 
 static void spi_max32_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct max32_spi_config *cfg = dev->config;
 	struct max32_spi_data *data = dev->data;
 	mxc_spi_regs_t *spi = cfg->regs;
@@ -1263,6 +1271,8 @@ static void spi_max32_isr(const struct device *dev)
 
 static int api_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max32_spi_data *data = dev->data;
 	struct spi_context *ctx = &data->ctx;
 
@@ -1318,6 +1328,8 @@ static int spi_max32_pm_suspend(const struct max32_spi_config *const cfg)
 
 static int spi_max32_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	const struct max32_spi_config *cfg = dev->config;
 
@@ -1345,6 +1357,8 @@ static int spi_max32_pm_action(const struct device *dev, enum pm_device_action a
 
 static int spi_max32_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 	const struct max32_spi_config *const cfg = dev->config;
 	mxc_spi_regs_t *regs = cfg->regs;

@@ -242,6 +242,11 @@ static int spi_bflb_configure_freqs(const struct device *dev, const struct spi_c
 	uint32_t tmp;
 	uint32_t tmpb;
 	uint32_t clkdiv = 0;
+
+	if (config->frequency == 0U) {
+		return -EINVAL;
+	}
+
 #if defined(CONFIG_SOC_SERIES_BL616CL)
 	const struct device *clock_ctrl =  DEVICE_DT_GET_ANY(bflb_clock_controller);
 
@@ -545,6 +550,8 @@ static int spi_bflb_transceive_sync(const struct device *dev,
 					const struct spi_buf_set *tx_bufs,
 					const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int rc;
 	uint32_t tmp;
 	const struct spi_bflb_cfg *cfg = dev->config;
@@ -627,6 +634,8 @@ out:
 
 static int spi_bflb_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int rc = 0;
 	const struct spi_bflb_cfg *cfg = dev->config;
 	struct spi_bflb_data *data = dev->data;
@@ -663,6 +672,8 @@ static int spi_bflb_init(const struct device *dev)
 #ifdef CONFIG_DEVICE_DEINIT_SUPPORT
 static int spi_bflb_deinit(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_bflb_cfg *cfg = dev->config;
 	uint32_t tmp;
 
@@ -722,6 +733,8 @@ static int spi_bflb_deinit(const struct device *dev)
 static int spi_bflb_release(const struct device *dev,
 		       const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_bflb_data *data = dev->data;
 
 	spi_context_unlock_unconditionally(&data->ctx);
@@ -730,6 +743,8 @@ static int spi_bflb_release(const struct device *dev,
 
 static void spi_bflb_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_bflb_cfg *config = dev->config;
 	uint32_t tmp;
 

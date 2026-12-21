@@ -453,7 +453,7 @@ static int phy_lan8742_init(const struct device *dev)
 #define PHY_LAN8742_DEVICE(n)                                                                     \
 	PHY_LAN8742_CONFIG(n);                                                                    \
 	PHY_LAN8742_DATA(n);                                                                      \
-	DEVICE_DT_INST_DEFINE(n, &phy_lan8742_init, NULL, &phy_lan8742_dev_data_##n,              \
+	DEVICE_DT_INST_DEFINE(n, phy_lan8742_init, NULL, &phy_lan8742_dev_data_##n,               \
 			      &phy_lan8742_dev_config_##n, POST_KERNEL, CONFIG_PHY_INIT_PRIORITY, \
 			      &phy_lan8742_driver_api);
 

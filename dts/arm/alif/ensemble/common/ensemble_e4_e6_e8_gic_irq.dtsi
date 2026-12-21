@@ -138,3 +138,13 @@
 	interrupt-parent = <&gic>;
 	interrupts = <GIC_SPI 462 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
 };
+
+&ospi0 {
+	interrupt-parent = <&gic>;
+	interrupts = <GIC_SPI 21 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+};
+
+&ospi1 {
+	interrupt-parent = <&gic>;
+	interrupts = <GIC_SPI 22 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+};

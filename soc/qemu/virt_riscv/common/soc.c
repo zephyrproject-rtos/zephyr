@@ -49,9 +49,7 @@ void sys_arch_reboot(int type)
  */
 void z_sys_poweroff(void)
 {
-	(void)sbi_ecall(SBI_SRST_RESET_TYPE_SHUTDOWN, SBI_SRST_RESET_REASON_NONE,
-			0, 0, 0, 0, SBI_FUNC_SYSTEM_RESET, SBI_EXT_SRST);
-
+	(void)sbi_system_reset(SBI_SRST_RESET_TYPE_SHUTDOWN, SBI_SRST_RESET_REASON_NONE);
 	CODE_UNREACHABLE;
 }
 #else

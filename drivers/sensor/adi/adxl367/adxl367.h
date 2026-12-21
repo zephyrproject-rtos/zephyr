@@ -72,6 +72,14 @@
 #define ADXL367_EX_ADC_H	0x16u  /* Extended ADC data [13:6] */
 #define ADXL367_EX_ADC_L	0x17u  /* Extended ADC data [5:0] */
 #define ADXL367_I2C_FIFO_DATA	0x18u  /* I2C FIFO Data address */
+
+/* Longest single I2C read issued by the stream code (common 8-bit controller length limit). */
+#define ADXL367_I2C_MAX_READ_LEN	255U
+/* The FIFO holds at most 512 16-bit samples. */
+#define ADXL367_FIFO_MAX_BYTES		1024U
+/* Command write + read per chunk, plus the completion callback. */
+#define ADXL367_I2C_RTIO_SQ_SIZE \
+	(2U * DIV_ROUND_UP(ADXL367_FIFO_MAX_BYTES, ADXL367_I2C_MAX_READ_LEN) + 1U)
 #define ADXL367_SOFT_RESET	0x1Fu  /* Software reset register */
 #define ADXL367_THRESH_ACT_H	0x20u  /* Activity Threshold [12:6] */
 #define ADXL367_THRESH_ACT_L	0x21u  /* Activity Threshold [5:0] */
@@ -111,6 +119,13 @@
 #define ADXL367_AXIS_MASK	0x43u  /* Axis Mask Register */
 #define ADXL367_STATUS_COPY	0x44u  /* Status Copy Register */
 #define ADXL367_STATUS2		0x45u  /* Status 2 Register */
+#define ADXL367_PED_STEP_CNT_H	0x47u  /* Pedometer Step Count [15:8] (ADXL366) */
+#define ADXL367_PED_STEP_CNT_L	0x48u  /* Pedometer Step Count [7:0] (ADXL366) */
+#define ADXL367_PED_CTL		0x49u  /* Pedometer Control (ADXL366) */
+#define ADXL367_PED_THRESH_H	0x4Au  /* Pedometer Threshold [14:8] (ADXL366) */
+#define ADXL367_PED_THRESH_L	0x4Bu  /* Pedometer Threshold [7:0] (ADXL366) */
+#define ADXL367_PED_SENS_H	0x4Cu  /* Pedometer Sensitivity [14:8] (ADXL366) */
+#define ADXL367_PED_SENS_L	0x4Du  /* Pedometer Sensitivity [7:0] (ADXL366) */
 
 #define ADXL367_DEVID_VAL	0xADu  /* Analog Devices accelerometer ID */
 #define ADXL367_MST_DEVID_VAL	0x1Du  /* Analog Devices MEMS device ID */
@@ -142,6 +157,16 @@
 #define ADXL367_ACT_INACT_CTL_INACT_EN_MSK		BIT(2)
 #define ADXL367_ACT_INACT_CTL_ACT_REF_MSK		BIT(1)
 #define ADXL367_ACT_INACT_CTL_ACT_EN_MSK		BIT(0)
+
+/* ADXL367_PED_CTL (ADXL366) */
+#define ADXL367_PED_CTL_RESET_STEP_MSK			BIT(2)
+#define ADXL367_PED_CTL_EN_MSK				BIT(0)
+
+/* ADXL367_PED_THRESH_H / ADXL367_PED_SENS_H high-byte field (bits [14:8]) */
+#define ADXL367_PED_HIGH_MSK				GENMASK(6, 0)
+
+/* Largest pedometer threshold or sensitivity value (15 bits) */
+#define ADXL367_PED_LEVEL_MAX				0x7FFF
 
 /* ADXL367_ACT_INACT_CTL_INACT_EN options */
 #define ADXL367_NO_INACTIVITY_DETECTION_ENABLED		0x0
@@ -336,6 +361,7 @@ struct adxl367_transfer_function {
 struct adxl367_data {
 	struct adxl367_xyz_accel_data sample;
 	int16_t temp_val;
+	uint16_t steps;
 	const struct adxl367_transfer_function *hw_tf;
 	struct adxl367_fifo_config fifo_config;
 	enum adxl367_act_proc_mode act_proc_mode;
@@ -381,6 +407,7 @@ struct adxl367_dev_config {
 	struct spi_dt_spec spi;
 #endif /* ADXL367_BUS_SPI */
 	int (*bus_init)(const struct device *dev);
+	bool is_i2c;
 
 #ifdef CONFIG_ADXL367_TRIGGER
 	struct gpio_dt_spec interrupt;

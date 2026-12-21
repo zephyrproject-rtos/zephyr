@@ -189,6 +189,8 @@ static int spi_litex_transceive(const struct device *dev, const struct spi_confi
 				const struct spi_buf_set *tx_bufs,
 				const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_litex_data *dev_data = dev->data;
 	uint16_t control = 0;
 	int ret = 0;
@@ -214,6 +216,8 @@ static int spi_litex_transceive_async(const struct device *dev, const struct spi
 
 static int spi_litex_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_litex_cfg *dev_config = dev->config;
 
 	if (!(sys_read8(dev_config->status_addr) & BIT(0))) {
@@ -239,7 +243,7 @@ static DEVICE_API(spi, spi_litex_api) = {
 		SPI_CONTEXT_INIT_LOCK(spi_litex_data_##n, ctx),                                    \
 		SPI_CONTEXT_INIT_SYNC(spi_litex_data_##n, ctx),                                    \
 	};                                                                                         \
-	static struct spi_litex_cfg spi_litex_cfg_##n = {                                          \
+	static const struct spi_litex_cfg spi_litex_cfg_##n = {                                    \
 		.control_addr = DT_INST_REG_ADDR_BY_NAME(n, control),                              \
 		.status_addr = DT_INST_REG_ADDR_BY_NAME(n, status),                                \
 		.mosi_addr = DT_INST_REG_ADDR_BY_NAME(n, mosi),                                    \

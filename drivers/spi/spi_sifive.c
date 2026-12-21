@@ -174,9 +174,11 @@ static void spi_sifive_xfer(const struct device *dev, const bool hw_cs_control)
 
 static int spi_sifive_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int err;
 #ifdef CONFIG_PINCTRL
-	struct spi_sifive_cfg *cfg = (struct spi_sifive_cfg *)dev->config;
+	const struct spi_sifive_cfg *cfg = dev->config;
 #endif
 	/* Disable SPI Flash mode */
 	sys_clear_bit(SPI_REG(dev, REG_FCTRL), SF_FCTRL_EN);
@@ -203,6 +205,8 @@ static int spi_sifive_transceive(const struct device *dev,
 			  const struct spi_buf_set *tx_bufs,
 			  const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int rc = 0;
 	bool hw_cs_control = false;
 
@@ -266,6 +270,8 @@ static int spi_sifive_transceive(const struct device *dev,
 static int spi_sifive_release(const struct device *dev,
 		       const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	spi_context_unlock_unconditionally(&SPI_DATA(dev)->ctx);
 	return 0;
 }
@@ -287,7 +293,7 @@ static DEVICE_API(spi, spi_sifive_api) = {
 		SPI_CONTEXT_INIT_SYNC(spi_sifive_data_##n, ctx), \
 		SPI_CONTEXT_CS_GPIOS_INITIALIZE(DT_DRV_INST(n), ctx)	\
 	}; \
-	static struct spi_sifive_cfg spi_sifive_cfg_##n = { \
+	static const struct spi_sifive_cfg spi_sifive_cfg_##n = { \
 		.base = DT_INST_REG_ADDR_BY_NAME(n, control), \
 		.f_sys = SIFIVE_PERIPHERAL_CLOCK_FREQUENCY, \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n), \

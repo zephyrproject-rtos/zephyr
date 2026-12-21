@@ -109,3 +109,13 @@ if(NOT COMMAND compiler_set_linker_properties)
   endfunction()
 
 endif()
+
+if(CONFIG_LLEXT_BUILD_PIC AND CONFIG_ARCH_HAS_LLEXT_ET_DYN AND
+   NOT "-fPIC" IN_LIST LLEXT_APPEND_FLAGS)
+  list(APPEND LLEXT_APPEND_FLAGS -fPIC)
+endif()
+
+# Shared library calls go through the PLT.
+if(CONFIG_LLEXT_TYPE_ELF_SHAREDLIB AND CONFIG_ARCH_HAS_LLEXT_ET_DYN)
+  list(REMOVE_ITEM LLEXT_APPEND_FLAGS -mlong-calls)
+endif()

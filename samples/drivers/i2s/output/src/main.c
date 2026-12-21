@@ -73,7 +73,7 @@ int main(void)
 	i2s_cfg.channels = 2U;
 	i2s_cfg.format = IS_ENABLED(CONFIG_SAMPLE_I2S_FORMAT_PDM) ? I2S_FMT_DATA_FORMAT_PDM
 								  : I2S_FMT_DATA_FORMAT_I2S;
-	i2s_cfg.frame_clk_freq = 44100;
+	i2s_cfg.frame_clk_freq = CONFIG_SAMPLE_I2S_FRAME_CLK_FREQ;
 	i2s_cfg.block_size = BLOCK_SIZE;
 	i2s_cfg.timeout = 2000;
 	/* Configure the Transmit port as Controller */

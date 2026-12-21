@@ -77,7 +77,7 @@ static void bearer_provider_name_cb(struct bt_ccp_call_control_client_bearer *be
 	zassert_not_null(user_data);
 	zassert_true(strlen(name) < CONFIG_BT_TBS_MAX_PROVIDER_NAME_LENGTH);
 	zassert_true(strlen(fixture->bearer_name) == 0U); /* expect only a single call */
-	utf8_lcpy(fixture->bearer_name, name, CONFIG_BT_TBS_MAX_PROVIDER_NAME_LENGTH);
+	utf8_lcpy(fixture->bearer_name, name, sizeof(fixture->bearer_name));
 }
 
 static void bearer_uci_cb(struct bt_ccp_call_control_client_bearer *bearer, int err,
@@ -93,7 +93,7 @@ static void bearer_uci_cb(struct bt_ccp_call_control_client_bearer *bearer, int 
 	zassert_true(strlen(uci) < BT_TBS_MAX_UCI_SIZE);
 	zassert_true(strlen(fixture->bearer_uci) == 0U); /* expect only a single call */
 
-	utf8_lcpy(fixture->bearer_uci, uci, BT_TBS_MAX_UCI_SIZE);
+	utf8_lcpy(fixture->bearer_uci, uci, sizeof(fixture->bearer_uci));
 }
 
 static void bearer_tech_cb(struct bt_ccp_call_control_client_bearer *bearer, int err,

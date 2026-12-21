@@ -354,6 +354,8 @@ int npcm_miwu_manage_callback(struct miwu_callback *cb, bool set)
 
 static int intc_miwu_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct intc_miwu_config *config = dev->config;
 	const uintptr_t base = config->base;
 

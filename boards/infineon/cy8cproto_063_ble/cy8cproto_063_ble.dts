@@ -80,8 +80,7 @@
 	status = "okay";
 };
 
-uart5: &scb5 {
-	compatible = "infineon,uart";
+uart5: &scb5_uart {
 	current-speed = <115200>;
 
 	/* UART pins */

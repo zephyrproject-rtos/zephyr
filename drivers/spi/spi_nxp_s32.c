@@ -464,6 +464,8 @@ static int spi_nxp_s32_transceive(const struct device *dev,
 				const struct spi_buf_set *tx_bufs,
 				const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, spi_cfg, tx_bufs, rx_bufs, false, NULL, NULL);
 }
 #ifdef CONFIG_SPI_ASYNC
@@ -474,6 +476,8 @@ static int spi_nxp_s32_transceive_async(const struct device *dev,
 				spi_callback_t callback,
 				void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, spi_cfg, tx_bufs, rx_bufs, true, callback, userdata);
 }
 #endif /* CONFIG_SPI_ASYNC */
@@ -481,6 +485,8 @@ static int spi_nxp_s32_transceive_async(const struct device *dev,
 static int spi_nxp_s32_release(const struct device *dev,
 				const struct spi_config *spi_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_nxp_s32_data *data = dev->data;
 
 	(void)spi_cfg;
@@ -492,6 +498,8 @@ static int spi_nxp_s32_release(const struct device *dev,
 
 static int spi_nxp_s32_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_nxp_s32_config *config = dev->config;
 	struct spi_nxp_s32_data *data = dev->data;
 	uint32_t clock_rate;
@@ -567,6 +575,8 @@ static int spi_nxp_s32_init(const struct device *dev)
 #ifdef CONFIG_NXP_S32_SPI_INTERRUPT
 void spi_nxp_s32_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_nxp_s32_config *config = dev->config;
 
 	Spi_Ip_IrqHandler(config->spi_hw_cfg->Instance);

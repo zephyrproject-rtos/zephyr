@@ -74,6 +74,41 @@ static uint16_t vnd_app_key_idx = 0x000f;
 /* Model send data */
 #define MODEL_BOUNDS_MAX 100
 
+#if defined(CONFIG_BT_MESH_COMP_PAGE_2)
+/* Ambient Light Sensor NLC Profile Identifier, for the Composition Data Page 2 */
+#define NLC_PROFILE_ID_AMBIENT_LIGHT_SENSOR 0x1600
+
+static int sensor_setup_srv_init(const struct bt_mesh_model *setup_srv_model)
+{
+	/* PTS requires the Sensor Server and the Sensor Setup Server to both
+	 * advertise Corresponding_Group_ID_Present=1 in Composition Data Page 1,
+	 * or the MESH/NODE/CFG/COMP/BV-01-C Test Case fails. This init callback
+	 * makes these two models correspond to each other, so they end up in one
+	 * Corresponding Group.
+	 */
+
+	const struct bt_mesh_model *srv_model;
+	int err;
+
+	srv_model = bt_mesh_model_find(bt_mesh_model_elem(setup_srv_model),
+				       BT_MESH_MODEL_ID_SENSOR_SRV);
+	if (!srv_model) {
+		return -ENOENT;
+	}
+
+	err = bt_mesh_model_extend(setup_srv_model, srv_model);
+	if (err) {
+		return err;
+	}
+
+	return bt_mesh_model_correspond(setup_srv_model, srv_model);
+}
+
+static const struct bt_mesh_model_cb sensor_setup_srv_cb = {
+	.init = sensor_setup_srv_init,
+};
+#endif
+
 #if defined(CONFIG_BT_MESH_BLOB_SRV) || defined(CONFIG_BT_MESH_BLOB_CLI)
 /* BLOB Model data*/
 static uint8_t blob_rx_sum;
@@ -1010,6 +1045,18 @@ static const struct bt_mesh_model primary_models[] = {
 #if defined(CONFIG_BT_MESH_BRG_CFG_CLI)
 	BT_MESH_MODEL_BRG_CFG_CLI(&brg_cfg_cli),
 #endif
+#if defined(CONFIG_BT_MESH_COMP_PAGE_2)
+	/* MESH/NODE/CFG/COMP/BV-01-C Test Case requires the IUT to provide Models
+	 * while a Profile is declared within registered Composition Data Page 2.
+	 * In a case of Ambient Light Sensor NLC Profile (0x1600), the Sensor Server
+	 * Model and the Sensor Setup Server Model must be presented and available
+	 * within Composition Data Page 0, and their relations must be listed within
+	 * Composition Data Page 1.
+	 */
+	BT_MESH_MODEL(BT_MESH_MODEL_ID_SENSOR_SRV, BT_MESH_MODEL_NO_OPS, NULL, NULL),
+	BT_MESH_MODEL_CB(BT_MESH_MODEL_ID_SENSOR_SETUP_SRV, BT_MESH_MODEL_NO_OPS, NULL, NULL,
+			 &sensor_setup_srv_cb),
+#endif
 
 };
 
@@ -1078,6 +1125,14 @@ static const struct bt_mesh_model primary_models_alt[] = {
 #endif
 #if defined(CONFIG_BT_MESH_BRG_CFG_CLI)
 	BT_MESH_MODEL_BRG_CFG_CLI(&brg_cfg_cli),
+#endif
+#if defined(CONFIG_BT_MESH_COMP_PAGE_2)
+	/* Alternative Models.
+	 * Check the comments in the primary_models[] to know the purpose.
+	 */
+	BT_MESH_MODEL(BT_MESH_MODEL_ID_SENSOR_SRV, BT_MESH_MODEL_NO_OPS, NULL, NULL),
+	BT_MESH_MODEL_CB(BT_MESH_MODEL_ID_SENSOR_SETUP_SRV, BT_MESH_MODEL_NO_OPS, NULL, NULL,
+			 &sensor_setup_srv_cb),
 #endif
 
 };
@@ -1289,7 +1344,7 @@ static const struct bt_mesh_comp comp_alt = {
 static const uint8_t cmp2_elem_offset[1] = {0};
 
 static const struct bt_mesh_comp2_record comp_rec = {
-	.id = 0x1600,
+	.id = NLC_PROFILE_ID_AMBIENT_LIGHT_SENSOR,
 	.version.x = 1,
 	.version.y = 0,
 	.version.z = 0,

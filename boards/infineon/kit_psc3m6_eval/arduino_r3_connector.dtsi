@@ -53,8 +53,7 @@ arduino_serial: &uart4 {};
  * SCB2 on D11 (MOSI), D12 (MISO) and D13 (SCK).  Left disabled; a shield
  * enables it and supplies the chip select, normally on D10.
  */
-arduino_spi: &scb2 {
-	compatible = "infineon,spi";
+arduino_spi: &scb2_spi {
 	#address-cells = <1>;
 	#size-cells = <0>;
 

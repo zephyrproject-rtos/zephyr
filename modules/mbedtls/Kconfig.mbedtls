@@ -322,4 +322,12 @@ config MBEDTLS_X509_RSASSA_PSS_SUPPORT
 	  Enable verification of X.509 certificates signed with
 	  the RSASSA-PSS algorithm.
 
+config MBEDTLS_X509_TRUSTED_CERTIFICATE_CALLBACK
+	bool "X.509 trusted certificate callback"
+	depends on MBEDTLS_X509_CRT_PARSE_C
+	help
+	  Enable mbedtls_x509_crt_verify_with_ca_cb() and mbedtls_ssl_conf_ca_cb(),
+	  which take the trusted certificates from a callback instead of a list
+	  of parsed certificates. Useful with a large set of trusted certificates.
+
 endmenu # Mbed TLS configuration

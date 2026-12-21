@@ -29,8 +29,7 @@
 
 /* NOR flash variant additions */
 
-spi5: &scb5 {
-	compatible = "infineon,spi";
+spi5: &scb5_spi {
 	#address-cells = <1>;
 	#size-cells = <0>;
 

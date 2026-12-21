@@ -10,7 +10,6 @@
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 #include <zephyr/dt-bindings/memory-controller/stm32-fmc-nor-psram.h>
 #include <zephyr/dt-bindings/mipi_dbi/mipi_dbi.h>
-#include <zephyr/dt-bindings/display/panel.h>
 
 / {
 	leds {
@@ -40,6 +39,7 @@
 	aliases {
 		die-temp0 = &die_temp;
 		ext-nor0 = &ext_flash_ctrl;
+		sdhc0 = &sdhc;
 		volt-sensor0 = &vref;
 		volt-sensor1 = &vbat;
 	};
@@ -106,7 +106,7 @@
 					vdvs = <0x20>;
 					mdac = <0x00>;
 					gamma = <0x01>;
-					pixel-format = <PANEL_PIXEL_FORMAT_RGB_565X>;
+					pixel-format = "rgb565x";
 					lcm = <0x2c>;
 					porch-param = [0c 0c 00 33 33];
 					cmd2en-param = [5a 69 02 00];
@@ -329,7 +329,7 @@ zephyr_udc0: &usb {
 	status = "okay";
 };
 
-&sdmmc1 {
+sdhc: &sdmmc1 {
 	disk-name = "SD";
 	pinctrl-0 = <&sdmmc1_d0_pc8
 		     &sdmmc1_d1_pc9
@@ -341,7 +341,19 @@ zephyr_udc0: &usb {
 	pinctrl-names = "default";
 	idma;
 	cd-gpios = <&gpiof 2 GPIO_ACTIVE_LOW>;
+	bus-width = <4>;
+	/* 48MHz / (2 * 1) = 24MHz bus clock for the legacy driver */
+	clk-div = <1>;
+	hw-flow-control;
+	min-bus-freq = <DT_FREQ_K(400)>;
+	max-bus-freq = <DT_FREQ_M(208)>;
 	status = "okay";
+
+	sdmmc {
+		compatible = "zephyr,sdmmc-disk";
+		disk-name = "SD";
+		status = "okay";
+	};
 };
 
 &vref {

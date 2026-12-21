@@ -501,6 +501,9 @@ static int accept_new_client(int server_fd)
 	int new_socket;
 	net_socklen_t addrlen;
 	struct net_sockaddr_storage sa;
+	struct zsock_timeval send_timeout = {
+		.tv_sec = CONFIG_HTTP_SERVER_CLIENT_INACTIVITY_TIMEOUT,
+	};
 
 	memset(&sa, 0, sizeof(sa));
 	addrlen = sizeof(sa);
@@ -517,6 +520,15 @@ static int accept_new_client(int server_fd)
 				     &(int){1}, sizeof(int)) < 0) {
 			LOG_DBG("[%d] failed to set TCP_NODELAY (%d)", new_socket, errno);
 		}
+	}
+
+	/* A client that stops reading must not keep the server thread in a
+	 * send forever. The inactivity timer cannot stop such a send: it only
+	 * shuts down the receive side of the socket.
+	 */
+	if (zsock_setsockopt(new_socket, ZSOCK_SOL_SOCKET, ZSOCK_SO_SNDTIMEO, &send_timeout,
+			     sizeof(send_timeout)) < 0) {
+		LOG_DBG("[%d] failed to set SO_SNDTIMEO (%d)", new_socket, errno);
 	}
 
 	const char * const addrstr =
@@ -561,42 +573,47 @@ static void close_all_sockets(struct http_server_ctx *ctx)
 	}
 }
 
-static void client_release_resources(struct http_client_ctx *client)
+static void release_dynamic_resource(struct http_client_ctx *client,
+				     struct http_resource_detail *detail)
 {
-	struct http_resource_detail *detail;
 	struct http_resource_detail_dynamic *dynamic_detail;
 	struct http_request_ctx request_ctx;
-	struct http_response_ctx response_ctx;
+	struct http_response_ctx response_ctx = { 0 };
 
+	if (detail == NULL || detail->type != HTTP_RESOURCE_TYPE_DYNAMIC) {
+		return;
+	}
+
+	dynamic_detail = (struct http_resource_detail_dynamic *)detail;
+
+	if (dynamic_detail->holder != client) {
+		return;
+	}
+
+	/* If the client still holds the resource at this point,
+	 * it means the transaction was not complete. Release
+	 * the resource and notify application.
+	 */
+	dynamic_detail->holder = NULL;
+
+	if (dynamic_detail->cb == NULL) {
+		return;
+	}
+
+	populate_request_ctx(&request_ctx, NULL, 0, NULL);
+
+	dynamic_detail->cb(client, HTTP_SERVER_TRANSACTION_ABORTED, &request_ctx, &response_ctx,
+			   dynamic_detail->user_data);
+}
+
+static void client_release_resources(struct http_client_ctx *client)
+{
 	HTTP_SERVICE_FOREACH(service) {
 		HTTP_SERVICE_FOREACH_RESOURCE(service, resource) {
-			detail = resource->detail;
-
-			if (detail->type != HTTP_RESOURCE_TYPE_DYNAMIC) {
-				continue;
-			}
-
-			dynamic_detail = (struct http_resource_detail_dynamic *)detail;
-
-			if (dynamic_detail->holder != client) {
-				continue;
-			}
-
-			/* If the client still holds the resource at this point,
-			 * it means the transaction was not complete. Release
-			 * the resource and notify application.
-			 */
-			dynamic_detail->holder = NULL;
-
-			if (dynamic_detail->cb == NULL) {
-				continue;
-			}
-
-			populate_request_ctx(&request_ctx, NULL, 0, NULL);
-
-			dynamic_detail->cb(client, HTTP_SERVER_TRANSACTION_ABORTED, &request_ctx,
-					   &response_ctx, dynamic_detail->user_data);
+			release_dynamic_resource(client, resource->detail);
 		}
+
+		release_dynamic_resource(client, service->res_fallback);
 	}
 }
 
@@ -776,6 +793,8 @@ static void init_client_ctx(struct http_client_ctx *client, const struct http_se
 	client->hpack_table_missed = false;
 	client->send_window_size = HTTP2_INITIAL_WINDOW_SIZE;
 	client->peer_initial_window_size = HTTP2_INITIAL_WINDOW_SIZE;
+	client->send_timed_out = false;
+	client->send_wait_ticks = 0;
 
 	if (IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_3)) {
 		client->is_h3 = false;
@@ -1343,10 +1362,15 @@ static void handle_http_data(struct http_server_ctx *ctx, int i)
 	client->data_len += ret;
 	http_client_timer_restart(client);
 
+	/* The time limit of the sends applies to the answer to this data */
+	client->send_wait_ticks = 0;
+
 	ret = handle_http_request(client);
 	if (ret < 0 && ret != -EAGAIN) {
 		if (ret == -ENOTCONN) {
 			LOG_DBG("Client closed connection while handling request");
+		} else if (client->send_timed_out) {
+			LOG_DBG("Client did not take the response in time (%d)", ret);
 		} else {
 			LOG_ERR("HTTP request handling error (%d)", ret);
 		}
@@ -1979,13 +2003,89 @@ void http_server_get_content_type_from_extension(char *url, char *content_type,
 	}
 }
 
+/* Map a send that timed out to -ETIMEDOUT and mark the client, so that the
+ * client is closed with no 500 response. Make that close abortive (SO_LINGER
+ * with a zero time), so that the connections of peers that keep a zero window
+ * do not pile up. A send times out with EAGAIN after SO_SNDTIMEO, or, on a TCP
+ * socket without TLS, with ENOBUFS after CONFIG_NET_SOCKET_MAX_SEND_WAIT. On a
+ * TLS socket ENOBUFS means that no network buffer was free. HTTP/3 stream
+ * errors are returned unchanged.
+ */
+static int handle_send_error(struct http_client_ctx *client, int err)
+{
+	static const struct net_linger abort_on_close = {
+		.l_onoff = 1,
+		.l_linger = 0,
+	};
+	bool timeout = (err == EAGAIN);
+
+	if (IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_3) && client->is_h3) {
+		return -err;
+	}
+
+	if ((err == ENOBUFS) && (client->service != NULL)) {
+		bool is_tls = COND_CODE_1(CONFIG_NET_SOCKETS_SOCKOPT_TLS,
+					  (client->service->sec_tag_list != NULL), (false));
+
+		timeout = !is_tls;
+	}
+
+	if (!timeout) {
+		return -err;
+	}
+
+	client->send_timed_out = true;
+
+	(void)zsock_setsockopt(client->fd, ZSOCK_SOL_SOCKET, ZSOCK_SO_LINGER, &abort_on_close,
+			       sizeof(abort_on_close));
+
+	return -ETIMEDOUT;
+}
+
+/* Fail the next send when the server has already waited in sends for
+ * CONFIG_HTTP_SERVER_RESPONSE_SEND_TIMEOUT to answer the data that the client
+ * sent last. The send timeout of the socket starts again for each send, so
+ * without this limit a client that takes a little data before each send
+ * timeout keeps the server thread for as long as the response lasts. The check
+ * comes before a send: a send that has started can still wait for the send
+ * timeout of the socket. HTTP/3 streams do not use this limit.
+ */
+static int check_send_wait(struct http_client_ctx *client)
+{
+	const int64_t limit_ticks = k_sec_to_ticks_ceil64(CONFIG_HTTP_SERVER_RESPONSE_SEND_TIMEOUT);
+
+	if ((CONFIG_HTTP_SERVER_RESPONSE_SEND_TIMEOUT == 0) ||
+	    (IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_3) && client->is_h3) ||
+	    (client->send_wait_ticks < limit_ticks)) {
+		return 0;
+	}
+
+	return handle_send_error(client, EAGAIN);
+}
+
 int http_server_sendall(struct http_client_ctx *client, const void *buf, size_t len)
 {
 	while (len) {
-		ssize_t out_len = zsock_send(client->fd, buf, len, 0);
+		ssize_t out_len;
+		int ret;
+
+		ret = check_send_wait(client);
+		if (ret < 0) {
+			return ret;
+		}
+
+		/* With no limit, do not read the uptime around the send */
+		if (CONFIG_HTTP_SERVER_RESPONSE_SEND_TIMEOUT == 0) {
+			out_len = zsock_send(client->fd, buf, len, 0);
+		} else {
+			int64_t send_start = k_uptime_ticks();
+
+			out_len = zsock_send(client->fd, buf, len, 0);
+			client->send_wait_ticks += k_uptime_ticks() - send_start;
+		}
 
 		if (out_len < 0) {
-			return -errno;
+			return handle_send_error(client, errno);
 		}
 
 		buf = (const char *)buf + out_len;
@@ -2021,19 +2121,35 @@ int http_server_sendall_iov(struct http_client_ctx *client, struct net_iovec *io
 	}
 
 	while (msg.msg_iovlen > 0) {
-		ssize_t out_len = zsock_sendmsg(client->fd, &msg, 0);
+		ssize_t out_len;
+		int ret;
+
+		ret = check_send_wait(client);
+		if (ret < 0) {
+			return ret;
+		}
+
+		/* With no limit, do not read the uptime around the send */
+		if (CONFIG_HTTP_SERVER_RESPONSE_SEND_TIMEOUT == 0) {
+			out_len = zsock_sendmsg(client->fd, &msg, 0);
+		} else {
+			int64_t send_start = k_uptime_ticks();
+
+			out_len = zsock_sendmsg(client->fd, &msg, 0);
+			client->send_wait_ticks += k_uptime_ticks() - send_start;
+		}
 
 		if (out_len < 0) {
 			if (errno != EOPNOTSUPP && errno != ENOTSUP) {
-				return -errno;
+				return handle_send_error(client, errno);
 			}
 
 			/* The socket does not support sendmsg(), send the remaining
 			 * buffers one by one instead.
 			 */
 			for (size_t i = 0; i < msg.msg_iovlen; i++) {
-				int ret = http_server_sendall(client, msg.msg_iov[i].iov_base,
-							      msg.msg_iov[i].iov_len);
+				ret = http_server_sendall(client, msg.msg_iov[i].iov_base,
+							  msg.msg_iov[i].iov_len);
 
 				if (ret < 0) {
 					return ret;

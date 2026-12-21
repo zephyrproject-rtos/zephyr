@@ -238,6 +238,11 @@ if(CONFIG_COAP_SERVER)
   zephyr_iterable_section(NAME coap_service KVMA RAM_REGION GROUP RODATA_REGION)
 endif()
 
+if(CONFIG_SNMP)
+  zephyr_iterable_section(NAME snmp_object KVMA RAM_REGION GROUP RODATA_REGION)
+  zephyr_iterable_section(NAME snmp_capability KVMA RAM_REGION GROUP RODATA_REGION)
+endif()
+
 if(CONFIG_NET_MGMT)
   zephyr_iterable_section(NAME net_mgmt_event_static_handler KVMA RAM_REGION GROUP RODATA_REGION)
 endif()

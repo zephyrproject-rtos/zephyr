@@ -224,7 +224,7 @@ static DEVICE_API(display, rm692c9_api) = {
 		.bl_gpio = GPIO_DT_SPEC_INST_GET_OR(id, bl_gpios, {0}),                            \
 		.num_of_lanes = DT_INST_PROP_BY_IDX(id, data_lanes, 0),                            \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(id, &rm692c9_init, NULL, NULL, &rm692c9_config_##id, POST_KERNEL,    \
+	DEVICE_DT_INST_DEFINE(id, rm692c9_init, NULL, NULL, &rm692c9_config_##id, POST_KERNEL,     \
 			      CONFIG_DISPLAY_INIT_PRIORITY, &rm692c9_api);
 
 DT_INST_FOREACH_STATUS_OKAY(RM692C9_CONTROLLER)

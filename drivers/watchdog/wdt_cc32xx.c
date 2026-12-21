@@ -190,7 +190,7 @@ static DEVICE_API(wdt, wdt_cc32xx_api) = {
 	};									 \
 										 \
 	DEVICE_DT_INST_DEFINE(index,						 \
-			      &wdt_cc32xx_init, NULL,				 \
+			      wdt_cc32xx_init, NULL,				 \
 			      &wdt_cc32xx_data_##index, &wdt_cc32xx_cfg_##index, \
 			      POST_KERNEL, CONFIG_KERNEL_INIT_PRIORITY_DEFAULT,	 \
 			      &wdt_cc32xx_api);

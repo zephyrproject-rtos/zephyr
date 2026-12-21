@@ -1,0 +1,88 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+# SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Infineon I2C mode for an SCB
+
+  This is a child of an "infineon,scb" node. The parent holds the block's
+  registers, interrupt and peripheral clock destination (clk-dst). This node
+  holds the pins, the peripheral clock divider ('clocks') and the I2C
+  settings. Enabling it selects I2C mode for the parent SCB; at most one mode
+  child of an SCB may be enabled.
+
+compatible: "infineon,scb-i2c"
+
+include:
+  - name: i2c-controller.yaml
+  - name: pinctrl-device.yaml
+
+properties:
+  pinctrl-0:
+    description: |
+      PORT pin configuration for SCL, SDA signals.
+      We expect that the phandles will reference pinctrl nodes. These
+      nodes will have a nodelabel that matches the Infineon SoC Pinctrl
+      defines and have following
+      format: p<port>_<pin>_<peripheral inst>_<signal>.
+
+      Examples:
+        pinctrl-0 = <&p6_0_scb3_i2c_scl &p6_1_scb3_i2c_sda>;
+    required: true
+
+  pinctrl-names:
+    required: true
+
+  clock-frequency:
+    type: int
+    description: |
+      Frequency that the I2C bus runs
+
+  scl-gpios:
+    type: phandle-array
+    description: |
+      GPIO to which the I2C SCL signal is routed. This is only needed for I2C bus recovery
+      support.
+
+  sda-gpios:
+    type: phandle-array
+    description: |
+      GPIO to which the I2C SDA signal is routed. This is only needed for I2C bus recovery
+      support.
+
+  infineon,rx-fifo-disable:
+    type: boolean
+    description: |
+      Receive byte by byte in controller mode instead of using the RX FIFO.
+      A late interrupt handler then stretches SCL rather than letting the
+      hardware acknowledge bytes past the end of the buffer, at the cost of
+      one interrupt per received byte. Reads are not merged into a single
+      addressed transaction while this is set.
+
+examples:
+  - |
+    /* Example devicetree configuration with vl53l0x Time-of-Flight (ToF)
+       ranging sensor connected on the bus */
+    i2c3: &scb3_i2c {
+        status = "okay";
+
+        pinctrl-0 = <&p6_0_scb3_i2c_scl &p6_1_scb3_i2c_sda>;
+        pinctrl-names = "default";
+
+        vl53l0x@29 {
+          compatible = "st,vl53l0x";
+          reg = <0x29>;
+        };
+    };
+
+    /* The associated pinctrl nodes need to be configured as open-drain and input-enable */
+    &p6_0_scb3_i2c_scl {
+      drive-open-drain;
+      input-enable;
+    };
+
+    &p6_1_scb3_i2c_sda {
+      drive-open-drain;
+      input-enable;
+    };

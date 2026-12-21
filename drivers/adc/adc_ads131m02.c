@@ -494,7 +494,7 @@ static int ads131m02_read(const struct device *dev,
 	adc_context_lock(&data->ctx, false, NULL);
 	ret = ads131m02_adc_start_read(dev, seq, false);
 
-	while (ret == 0 && k_sem_take(&data->ctx.sync, K_NO_WAIT) != 0) {
+	while (k_sem_take(&data->ctx.sync, K_NO_WAIT) != 0 && ret == 0) {
 		ret = ads131m02_perform_read(dev, seq);
 	}
 

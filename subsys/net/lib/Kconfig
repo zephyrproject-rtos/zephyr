@@ -7,6 +7,8 @@ source "subsys/net/lib/coap/Kconfig"
 
 source "subsys/net/lib/dns/Kconfig"
 
+source "subsys/net/lib/eap/Kconfig"
+
 source "subsys/net/lib/ftp/Kconfig"
 
 source "subsys/net/lib/latmon/Kconfig"
@@ -39,7 +41,11 @@ source "subsys/net/lib/ocpp/Kconfig"
 
 source "subsys/net/lib/quic/Kconfig"
 
+source "subsys/net/lib/snmp/Kconfig"
+
 source "subsys/net/lib/stun/Kconfig"
+
+source "subsys/net/lib/turn/Kconfig"
 
 endmenu
 

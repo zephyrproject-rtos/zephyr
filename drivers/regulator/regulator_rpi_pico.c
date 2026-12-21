@@ -149,11 +149,20 @@ static int regulator_rpi_pico_set_mode(const struct device *dev, regulator_mode_
 {
 	const struct regulator_rpi_pico_config *config = dev->config;
 
+#ifdef CONFIG_SOC_SERIES_RP2350
+	config->reg->vreg_ctrl |= REG_VALIN(POWMAN_VREG_CTRL_UNLOCK_BITS);
+	regulator_rpi_pico_wait_powman(dev);
+#endif
+
 	if (mode & REGULATOR_RPI_PICO_MODE_HI_Z) {
 		config->reg->vreg |= REG_VALIN(REGULATOR_RPI_PICO_MODE_HI_Z);
 	} else {
 		config->reg->vreg = REG_VALIN(config->reg->vreg & ~REGULATOR_RPI_PICO_MODE_HI_Z);
 	}
+
+#ifdef CONFIG_SOC_SERIES_RP2350
+	regulator_rpi_pico_wait_powman(dev);
+#endif
 
 	return 0;
 }
@@ -198,7 +207,7 @@ static DEVICE_API(regulator, api) = {
 	static struct regulator_rpi_pico_data data_##inst;                                         \
                                                                                                    \
 	static const struct regulator_rpi_pico_config config_##inst = {                            \
-		.common = REGULATOR_DT_COMMON_CONFIG_INIT(inst),                                   \
+		.common = REGULATOR_DT_INST_COMMON_CONFIG_INIT(inst),                              \
 		.reg = (REG_PICO_TYPE * const)DT_INST_REG_ADDR(inst),                              \
 		.brown_out_detection = DT_INST_PROP(inst, raspberrypi_brown_out_detection),        \
 		.brown_out_threshold = DT_INST_ENUM_IDX(inst, raspberrypi_brown_out_threshold),    \

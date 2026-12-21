@@ -851,7 +851,7 @@ static DEVICE_API(adc, mspm0_driver_api) = {
 		ADC_CONTEXT_INIT_SYNC(adc_mspm0_data_##index, ctx),                                \
 		.channel_cfg = adc_mspm0_channel_cfg_##index,                                      \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(index, &adc_mspm0_init, NULL, &adc_mspm0_data_##index,               \
+	DEVICE_DT_INST_DEFINE(index, adc_mspm0_init, NULL, &adc_mspm0_data_##index,                \
 			      &adc_mspm0_cfg_##index, POST_KERNEL, CONFIG_ADC_INIT_PRIORITY,       \
 			      &mspm0_driver_api);						   \
 

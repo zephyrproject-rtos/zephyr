@@ -8,7 +8,11 @@ endif()
 
 if(CONFIG_NXP_WIFI_FW_DEBUG)
   set(CONFIG_MCUX_COMPONENT_component.mflash_offchip ON)
-  set(CONFIG_MCUX_COMPONENT_driver.flexspi ON)
+  if(CONFIG_DT_HAS_NXP_XSPI_ENABLED)
+    set(CONFIG_MCUX_COMPONENT_driver.xspi ON)
+  else()
+    set(CONFIG_MCUX_COMPONENT_driver.flexspi ON)
+  endif()
 endif()
 
 if(CONFIG_NXP_FW_LOADER AND NOT CONFIG_BUILD_WITH_TFM)
@@ -28,6 +32,10 @@ if(${MCUX_DEVICE} MATCHES "RW61")
     set(CONFIG_MCUX_COMPONENT_component.mflash_offchip ON)
   endif()
 
+endif()
+
+if(CONFIG_SSCP_MU_THREAD_SAFE)
+  set(CONFIG_USE_component_osa_zephyr ON)
 endif()
 
 if(CONFIG_USB_DEVICE_DRIVER OR CONFIG_UDC_DRIVER OR CONFIG_UHC_DRIVER OR CONFIG_BT)
@@ -108,4 +116,11 @@ if(${MCUX_DEVICE} MATCHES "MIMXRT1062")
   add_subdirectory(${MCUX_SDK_NG_DIR}/components/flash/mflash/evkcmimxrt1060
     ${CMAKE_CURRENT_BINARY_DIR}/flash/mflash
     )
+endif()
+
+if(CONFIG_BOARD_MIMXRT2660_EVK AND CONFIG_WIFI_NXP)
+  add_subdirectory(
+    ${MCUX_SDK_NG_DIR}/components/flash/mflash/mimxrt2660evk
+    ${CMAKE_CURRENT_BINARY_DIR}/flash/mflash
+  )
 endif()

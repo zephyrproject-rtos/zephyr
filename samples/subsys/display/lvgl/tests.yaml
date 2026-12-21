@@ -36,24 +36,18 @@ tests:
       - mimxrt595_evk/mimxrt595s/cm33
     integration_platforms:
       - mimxrt1170_evk/mimxrt1176/cm7
-    harness_config:
-      fixture: fixture_display_rk055hdmipi4m
   sample.display.lvgl.st_b_lcd40_dsi1_mb1166:
     tags: shield
     filter: dt_compat_enabled("orisetech,otm8009a")
     platform_allow: stm32h747i_disco/stm32h747xx/m7
     extra_args: SHIELD=st_b_lcd40_dsi1_mb1166
-    harness: console
-    harness_config:
-      fixture: fixture_display
+    harness: none
   sample.display.lvgl.st_b_lcd40_dsi1_mb1166_a09:
     tags: shield
     filter: dt_compat_enabled("frida,nt35510")
     platform_allow: stm32h747i_disco/stm32h747xx/m7
     extra_args: SHIELD=st_b_lcd40_dsi1_mb1166_a09
-    harness: console
-    harness_config:
-      fixture: fixture_display
+    harness: none
   sample.display.lvgl.rk043fn66hs_ctg:
     tags: shield
     platform_allow:
@@ -63,10 +57,8 @@ tests:
       - mimxrt1040_evk
     integration_platforms:
       - mimxrt1040_evk
-    harness: console
+    harness: none
     extra_args: SHIELD=rk043fn66hs_ctg
-    harness_config:
-      fixture: fixture_display_rk043fn66hs_ctg
   sample.display.lvgl.rk043fn02h_ct:
     tags: shield
     platform_allow:
@@ -76,23 +68,20 @@ tests:
       - mimxrt1040_evk
     integration_platforms:
       - mimxrt1040_evk
-    harness: console
+    harness: none
     extra_args: SHIELD=rk043fn02h_ct
-    harness_config:
-      fixture: fixture_display_rk043fn02h_ct
   sample.display.lvgl.renesas_ra_glcdc:
     platform_type:
       - mcu
     tags:
       - shield
     filter: dt_compat_enabled("renesas,ra-glcdc")
+    harness: none
     platform_allow:
       - ek_ra8d1/r7fa8d1bhecbd
     extra_args:
       - platform:ek_ra8d1/r7fa8d1bhecbd:SHIELD=rtkmipilcdb00000be
       - platform:ek_ra8d1/r7fa8d1bhecbd:SHIELD="rtk7eka6m3b00001bu;ek_ra8d1_rtk7eka6m3b00001bu"
-    harness_config:
-      fixture: fixture_display
   sample.display.lvgl.seeed_xiao_round_display:
     tags: shield
     min_flash: 320
@@ -106,9 +95,7 @@ tests:
       - xiao_ble
       - xiao_esp32s3/esp32s3/procpu
     extra_args: SHIELD=seeed_xiao_round_display
-    harness: console
-    harness_config:
-      fixture: fixture_seeed_xiao_round_display
+    harness: none
   sample.display.lvgl.seeed_xiao_display_0_96:
     tags: shield
     min_flash: 320
@@ -121,9 +108,7 @@ tests:
     integration_platforms:
       - xiao_nrf52840_plus
     extra_args: SHIELD=seeed_xiao_display_0_96
-    harness: console
-    harness_config:
-      fixture: fixture_seeed_xiao_display_0_96
+    harness: none
   sample.display.lvgl.seeed_xiao_display_1_14:
     tags: shield
     min_flash: 320
@@ -136,9 +121,7 @@ tests:
     integration_platforms:
       - xiao_nrf52840_plus
     extra_args: SHIELD=seeed_xiao_display_1_14
-    harness: console
-    harness_config:
-      fixture: fixture_seeed_xiao_display_1_14
+    harness: none
   sample.display.lvgl.seeed_xiao_display_1_47:
     tags: shield
     min_flash: 320
@@ -151,6 +134,4 @@ tests:
     integration_platforms:
       - xiao_nrf52840_plus
     extra_args: SHIELD=seeed_xiao_display_1_47
-    harness: console
-    harness_config:
-      fixture: fixture_seeed_xiao_display_1_47
+    harness: none

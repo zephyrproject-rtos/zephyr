@@ -396,6 +396,9 @@ static size_t test_modem_ppp_wrap_ppp_frame(uint8_t *wrapped, const uint8_t *fra
 /*************************************************************************************************/
 static void *test_modem_ppp_setup(void)
 {
+	k_mutex_init(&test_iface.lock);
+	k_mutex_init(&test_iface.tx_lock);
+
 	/*
 	 * Manually run internal init function which would normally be performed by kernel as
 	 * result of using the macro MODEM_PPP_DEFINE()

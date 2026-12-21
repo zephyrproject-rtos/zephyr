@@ -592,6 +592,49 @@ config SHELL_TELNET_SEND_TIMEOUT
 	  This option can be used to modify the duration of the timer that kick
 	  in when a line buffer is not empty but did not yet meet the line feed.
 
+menuconfig SHELL_TELNET_KEEPALIVE
+	bool "TCP keepalive on the telnet client connection"
+	depends on NET_TCP_KEEPALIVE
+	help
+	  Enable TCP keepalive (SO_KEEPALIVE) on each accepted telnet client
+	  connection. Because the telnet backend serves a single client, a peer
+	  that disappears without closing the connection can hold the session
+	  indefinitely when no other traffic triggers connection termination.
+
+	  With the default settings, an unresponsive peer normally releases the
+	  client slot about 45 seconds after the last activity, while a
+	  reachable idle client stays connected. Shorter timers increase probe
+	  traffic and may disconnect clients during brief network outages. If
+	  the socket provider rejects an option, the connection remains usable
+	  but recovery may take longer or may not occur.
+
+if SHELL_TELNET_KEEPALIVE
+
+config SHELL_TELNET_KEEPALIVE_IDLE
+	int "Idle time before the first keepalive probe (s)"
+	default 30
+	range 1 86400
+	help
+	  Time in seconds a telnet client connection must remain idle before
+	  TCP starts sending keepalive probes.
+
+config SHELL_TELNET_KEEPALIVE_INTVL
+	int "Interval between keepalive probes (s)"
+	default 5
+	range 1 3600
+	help
+	  Time in seconds between individual TCP keepalive probes.
+
+config SHELL_TELNET_KEEPALIVE_CNT
+	int "Number of unanswered probes before dropping the connection"
+	default 3
+	range 2 100
+	help
+	  Maximum number of unanswered TCP keepalive probes before the
+	  connection is closed.
+
+endif # SHELL_TELNET_KEEPALIVE
+
 config SHELL_TELNET_SUPPORT_COMMAND
 	bool "Add support for telnet commands (IAC) [EXPERIMENTAL]"
 	select EXPERIMENTAL
@@ -722,6 +765,19 @@ config SHELL_WEBSOCKET_SEND_TIMEOUT
 	help
 	  This option can be used to modify the duration of the timer that kick
 	  in when a line buffer is not empty but did not yet meet the line feed.
+
+config SHELL_WEBSOCKET_TX_TIMEOUT
+	int "Websocket frame send timeout"
+	default 5000
+	range 1 60000
+	help
+	  Maximum time a shell output writer may spend delivering one line to
+	  the network stack before the WebSocket frame is considered lost. The
+	  connection is closed when this deadline expires, so that the shell and
+	  the socket service are not blocked for the whole socket send timeout.
+	  Keep this well above the TCP retransmission backoff: a slow but healthy
+	  peer must not lose the connection because a single line took long to
+	  drain.
 
 module = SHELL_WEBSOCKET
 default-timeout = 100

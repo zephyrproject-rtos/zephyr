@@ -14,6 +14,7 @@ extern "C" {
 #endif
 
 void test_func(void);
+void test_func_unused(void);
 void test_func2(void);
 
 #ifdef __cplusplus
@@ -25,6 +26,7 @@ void test_func2(void);
 
 #define TEST_DBG_MSG "debug"
 #define TEST_ERR_MSG "test"
+#define TEST_UNUSED_MSG "log in a function that is not linked"
 
 static inline void test_inline_func(void)
 {

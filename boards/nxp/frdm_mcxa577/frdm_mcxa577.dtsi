@@ -242,7 +242,7 @@
 	rx-clock-source = <1>;
 	status = "okay";
 
-	/* WINBOND W25Q64JV flash memory */
+	/* Winbond W25Q64JVSSIQ flash memory */
 	ext_flash_ctrl: flash-controller@0 {
 		compatible = "nxp,imx-flexspi-nor";
 		reg = <0>;
@@ -261,7 +261,7 @@
 		#size-cells = <1>;
 		status = "okay";
 
-		w25q64: flash@0 {
+		w25q64: w25q64jvssiq: flash@0 {
 			compatible = "soc-nv-flash";
 			reg = <0x0 DT_SIZE_M(8)>;
 			ranges;

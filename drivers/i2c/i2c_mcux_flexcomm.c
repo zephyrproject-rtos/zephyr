@@ -671,6 +671,8 @@ static int mcux_flexcomm_init_common(const struct device *dev)
 
 static int i2c_mcux_flexcomm_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_flexcomm_config *config = dev->config;
 	int error;
 

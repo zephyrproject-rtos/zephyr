@@ -272,6 +272,8 @@ static int ictx53xx_init(const struct device *dev)
 	inv_ict_id_t id;
 	int rc = 0;
 
+	k_mutex_init(&data->bus.mutex);
+
 	ict_serif.context = (struct device *)dev;
 	ict_serif.read_reg = inv_io_hal_read_reg;
 	ict_serif.write_reg = inv_io_hal_write_reg;
@@ -337,7 +339,6 @@ static int ictx53xx_init(const struct device *dev)
 		data->mode = INV_ICT_MODE_CTRL_REG_MODE_SLEEP;
 	}
 
-	k_mutex_init(&data->bus.mutex);
 #ifdef CONFIG_SENSOR_ASYNC_API
 	/* init work for fetching after measurement has completed */
 	k_work_init_delayable(&data->work_ctx.async_fetch_work,

@@ -1012,6 +1012,10 @@ static int udc_rpi_pico_disable(const struct device *dev)
 	}
 
 	config->irq_disable_func(dev);
+
+	/* Remove the pull-up on DP so that the host sees the device disconnect */
+	sie_dp_pullup(dev, false);
+
 	LOG_DBG("Disable device %p", dev);
 
 	return 0;

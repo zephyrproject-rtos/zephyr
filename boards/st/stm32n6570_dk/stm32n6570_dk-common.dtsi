@@ -6,7 +6,6 @@
 
 #include <st/n6/stm32n657X0.dtsi>
 #include <st/n6/stm32n657x0hxq-pinctrl.dtsi>
-#include <zephyr/dt-bindings/display/panel.h>
 #include <zephyr/dt-bindings/flash_controller/xspi.h>
 #include <zephyr/dt-bindings/gpio/raspberrypi-csi-connector.h>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
@@ -35,6 +34,7 @@
 		led0 = &green_led_1;
 		led1 = &red_led_2;
 		rtc = &rtc;
+		sdhc0 = &sdhc;
 		sw0 = &user_button;
 		watchdog0 = &iwdg;
 		volt-sensor0 = &vbat;
@@ -297,6 +297,11 @@
 	timg-prescaler = <2>;
 };
 
+&pwr {
+	power-supply = "external-source";
+	st,external-control-gpios = <&gpiof 4 GPIO_ACTIVE_HIGH>;
+};
+
 &iocell {
 	status = "okay";
 
@@ -367,7 +372,7 @@ csi_i2c: &i2c1 {
 	status = "okay";
 };
 
-&sdmmc2 {
+sdhc: &sdmmc2 {
 	clocks = <&rcc STM32_CLOCK(AHB5, 7)>,
 		 <&rcc STM32_SRC_IC4 SDMMC2_SEL(2)>;
 	pinctrl-0 = <&sdmmc2_d0_pc4 &sdmmc2_d1_pc5
@@ -375,10 +380,21 @@ csi_i2c: &i2c1 {
 		     &sdmmc2_ck_pc2 &sdmmc2_cmd_pc3>;
 	pinctrl-names = "default";
 	bus-width = <4>;
+	/* IC4 (48MHz) / (2 * 1) = 24MHz bus clock for the legacy driver */
+	clk-div = <1>;
+	hw-flow-control;
+	min-bus-freq = <DT_FREQ_K(400)>;
+	max-bus-freq = <DT_FREQ_M(208)>;
 	cd-gpios = <&gpion 12 GPIO_ACTIVE_LOW>;
 	pwr-gpios = <&gpioq 7 GPIO_ACTIVE_HIGH>;
 	disk-name = "SD";
 	status = "okay";
+
+	sdmmc {
+		compatible = "zephyr,sdmmc-disk";
+		disk-name = "SD";
+		status = "okay";
+	};
 };
 
 &spi5 {
@@ -629,7 +645,7 @@ zephyr_udc0: &usbotg_hs1 {
 
 	width = <800>;
 	height = <480>;
-	pixel-format = <PANEL_PIXEL_FORMAT_RGB_888>;
+	pixel-format = "bgr24";
 
 	def-back-color-red = <0xff>;
 	def-back-color-green = <0xff>;

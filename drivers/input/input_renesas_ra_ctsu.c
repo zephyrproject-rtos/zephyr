@@ -336,7 +336,8 @@ __maybe_unused static void ctsu_renesas_ra_button_cb(const struct device *dev, v
 	const struct ctsu_device_cfg *cfg = dev->config;
 	const bool *p_pressed = data;
 
-	input_report_key(dev, cfg->event_code, *p_pressed, false, K_NO_WAIT);
+	input_report_key(dev, cfg->event_code, *p_pressed);
+	input_sync(dev);
 }
 
 __maybe_unused static void ctsu_renesas_ra_slider_cb(const struct device *dev, void *data)
@@ -344,7 +345,8 @@ __maybe_unused static void ctsu_renesas_ra_slider_cb(const struct device *dev, v
 	const struct ctsu_device_cfg *cfg = dev->config;
 	uint16_t *p_data = data;
 
-	input_report_abs(dev, cfg->event_code, *p_data, false, K_NO_WAIT);
+	input_report_abs(dev, cfg->event_code, *p_data);
+	input_sync(dev);
 }
 
 #define ctsu_renesas_ra_wheel_cb ctsu_renesas_ra_slider_cb
