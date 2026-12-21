@@ -1,0 +1,24 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Hash block of the security and crypto engine (SCE) of the Baochip bao1x, of whose
+  functions Zephyr uses SHA-256 and SHA-512. The first register block holds the
+  registers of the hash block, the second the global registers of the engine, and the
+  third the segments of the RAM of the engine that the block takes its constants, its
+  keys and its message from and puts its results in (LKEY to SOB).
+
+compatible: "baochip,bao1x-hash"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  reg-names:
+    required: true
+
+  interrupts:
+    required: true
+    description: The interrupt of the block, a pulse at the end of a function
