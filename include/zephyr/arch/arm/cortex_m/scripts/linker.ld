@@ -91,6 +91,11 @@ _region_min_align = 4;
 
 #include <zephyr/linker/linker-devnull.h>
 
+#if ROM_SIZE < 0
+#undef ROM_SIZE
+#define ROM_SIZE 0
+#endif
+
 MEMORY
     {
 #if defined(CONFIG_ROMSTART_DEPRECATED_SET) && defined(CONFIG_ROMSTART_RELOCATION_ROM)
