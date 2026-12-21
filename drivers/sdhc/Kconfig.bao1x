@@ -1,0 +1,28 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config SDHC_BAO1X
+	bool "Baochip bao1x SD host controller driver"
+	default y
+	depends on DT_HAS_BAOCHIP_BAO1X_SDHC_ENABLED
+	select SDHC_SUPPORTS_NATIVE_MODE
+	select CLOCK_CONTROL
+	select EVENTS
+	select PINCTRL
+	select RESET
+	help
+	  Enable the driver for the SD host controller of the uDMA of the
+	  Baochip bao1x.
+
+if SDHC_BAO1X
+
+config SDHC_BAO1X_BUFFER_SIZE
+	int "Size of the buffer for data blocks"
+	default 4096
+	range 512 65536
+	help
+	  Size in bytes of the buffer in the IFRAM that the uDMA moves data
+	  blocks through. A transfer of more blocks than it holds is split
+	  into several commands.
+
+endif # SDHC_BAO1X
