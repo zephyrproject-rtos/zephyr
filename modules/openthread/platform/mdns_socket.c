@@ -96,7 +96,12 @@ static otError set_listening_enable(otInstance *instance, bool enable, uint32_t 
 	if (enable) {
 		SuccessOrExit(error = mdns_socket_init_v6(ail_iface_idx));
 #if defined(CONFIG_OPENTHREAD_ZEPHYR_BORDER_ROUTER_IPV4)
-		SuccessOrExit(error = mdns_socket_init_v4(ail_iface_idx));
+		error = mdns_socket_init_v4(ail_iface_idx);
+		if (error != OT_ERROR_NONE) {
+			/* Do not leave the IPv6 socket open when enabling fails */
+			(void)mdns_socket_deinit();
+			ExitNow();
+		}
 #endif /* CONFIG_OPENTHREAD_ZEPHYR_BORDER_ROUTER_IPV4 */
 
 		mdns_plat_monitor_interface(net_if_get_by_index(ail_iface_idx));
