@@ -193,6 +193,14 @@ write through the copy."
 }
 -doc_end
 
+-doc_begin="is_null_no_warn() compares a pointer with NULL where the compiler
+would warn about a direct comparison. Its parameter is not a pointer to const on
+purpose: GCC assumes that such a function reads the object and warns about the
+use of an uninitialized object (-Wmaybe-uninitialized) when the caller passes
+memory that it has not written yet."
+-config=MC3A2.R8.13,reports+={deliberate, "any_area(^.*parameter definition .*p.* should be changed to .*const void\\*.*$&&any_loc(file(^(.*/)?include/zephyr/sys/util\\.h$)))"}
+-doc_end
+
 #
 # Series 9.
 #
