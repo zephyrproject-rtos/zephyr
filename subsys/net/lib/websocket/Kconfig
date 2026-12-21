@@ -41,6 +41,15 @@ config WEBSOCKET_DEDICATED_HEAP_SIZE
 	help
 	  Size of the dedicated websocket heap (in bytes).
 
+config HEAP_MEM_POOL_ADD_SIZE_WEBSOCKET
+	int "Kernel heap size that the websocket library adds"
+	depends on !WEBSOCKET_DEDICATED_HEAP
+	default 1500
+	help
+	  Kernel heap size (in bytes) that the websocket library adds. A
+	  client needs the largest payload that it sends in one frame, once
+	  for each connection that sends at the same time.
+
 module = NET_WEBSOCKET
 module-dep = NET_LOG
 module-str = Log level for Websocket
