@@ -110,40 +110,40 @@ static int rangematch_cc(const char **pattern, unsigned char ch)
 
 	switch (key) {
 	case FNM_CC5('a', 'l', 'n', 'u', 'm'):
-		ret = !isalnum(ch);
+		ret = !isalnum((int)ch);
 		break;
 	case FNM_CC5('a', 'l', 'p', 'h', 'a'):
-		ret = !isalpha(ch);
+		ret = !isalpha((int)ch);
 		break;
 	case FNM_CC5('b', 'l', 'a', 'n', 'k'):
-		ret = !isblank(ch);
+		ret = !isblank((int)ch);
 		break;
 	case FNM_CC5('c', 'n', 't', 'r', 'l'):
-		ret = !iscntrl(ch);
+		ret = !iscntrl((int)ch);
 		break;
 	case FNM_CC5('d', 'i', 'g', 'i', 't'):
-		ret = !isdigit(ch);
+		ret = !isdigit((int)ch);
 		break;
 	case FNM_CC5('g', 'r', 'a', 'p', 'h'):
-		ret = !isgraph(ch);
+		ret = !isgraph((int)ch);
 		break;
 	case FNM_CC5('l', 'o', 'w', 'e', 'r'):
-		ret = !islower(ch);
+		ret = !islower((int)ch);
 		break;
 	case FNM_CC5('p', 'r', 'i', 'n', 't'):
-		ret = !isprint(ch);
+		ret = !isprint((int)ch);
 		break;
 	case FNM_CC5('p', 'u', 'n', 'c', 't'):
-		ret = !ispunct(ch);
+		ret = !ispunct((int)ch);
 		break;
 	case FNM_CC5('s', 'p', 'a', 'c', 'e'):
-		ret = !isspace(ch);
+		ret = !isspace((int)ch);
 		break;
 	case FNM_CC5('u', 'p', 'p', 'e', 'r'):
-		ret = !isupper(ch);
+		ret = !isupper((int)ch);
 		break;
 	case FNM_CC6('x', 'd', 'i', 'g', 'i', 't'):
-		ret = !isxdigit(ch);
+		ret = !isxdigit((int)ch);
 		break;
 	default:
 		return RANGE_ERROR;
@@ -155,8 +155,8 @@ static int rangematch_cc(const char **pattern, unsigned char ch)
 
 static inline char foldcase(char ch, int flags)
 {
-	if (((flags & FNM_CASEFOLD) != 0) && (isupper((unsigned char)ch) != 0)) {
-		return (char)tolower((unsigned char)ch);
+	if (((flags & FNM_CASEFOLD) != 0) && (isupper((int)(unsigned char)ch) != 0)) {
+		return (char)tolower((int)(unsigned char)ch);
 	}
 
 	return ch;
