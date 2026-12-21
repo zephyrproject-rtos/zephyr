@@ -74,6 +74,11 @@ struct h3_conn_ctx {
 	int local_qpack_encoder_stream;
 	int local_qpack_decoder_stream;
 
+#if defined(CONFIG_HTTP_SERVER_VERSION_3)
+	/* Request streams left open when the client is closed */
+	int request_streams[HTTP3_SERVER_MAX_STREAMS];
+#endif
+
 	/* Buffered peer unidirectional stream data */
 	struct h3_uni_stream_rx_ctx peer_control_rx;
 	struct h3_uni_stream_rx_ctx peer_qpack_encoder_rx;
@@ -97,9 +102,11 @@ int h3_handle_control_stream(struct http_client_ctx *client, int fd);
 int h3_handle_qpack_encoder_stream(struct http_client_ctx *client, int fd);
 int h3_handle_qpack_decoder_stream(struct http_client_ctx *client, int fd);
 struct http_client_ctx *h3_find_client(int conn_sock, int *idx);
-int h3_client_cleanup(struct http_client_ctx *client,
-		      struct zsock_pollfd fds[],
-		      int max_fds_count);
+struct h3_conn_ctx *h3_client_cleanup(struct http_client_ctx *client,
+				      struct zsock_pollfd fds[],
+				      int max_fds_count);
+void h3_conn_release(struct h3_conn_ctx *ctx);
+bool h3_is_connection_error(int err);
 int h3_handle_uni_stream_data(struct http_client_ctx *client, int fd);
 bool h3_is_unidirectional_stream(int fd);
 struct http_client_ctx *h3_find_client_for_uni_stream(int fd);

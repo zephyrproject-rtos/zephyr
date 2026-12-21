@@ -14205,6 +14205,43 @@ static struct quic_stream *find_stream(uint64_t id, bool is_server)
 	return lookup.stream;
 }
 
+/* Once the connection socket is closed, closing its streams tells the peer
+ * nothing: the connection ends with the last of them.
+ */
+ZTEST(net_socket_quic, test_573_stream_closed_after_connection_is_silent)
+{
+	struct reset_test_peers peers;
+	struct quic_stream *stream;
+	uint64_t stream_id;
+	int ret;
+
+	reset_test_connect(&peers, "127.0.0.1:54369", "127.0.0.1:19969");
+
+	ret = quic_stream_get_id(peers.client_stream, &stream_id);
+	zassert_ok(ret, "Failed to get the stream id (%d)", ret);
+	stream = find_stream(stream_id, false);
+	zassert_not_null(stream, "The client stream was not found");
+
+	ret = quic_connection_close(peers.server_conn);
+	zassert_ok(ret, "Failed to close the server connection (%d)", ret);
+	ret = zsock_close(peers.server_stream);
+	zassert_ok(ret, "Failed to close the server stream (%d)", -errno);
+
+	for (int i = 0; i < 100 && stream->ep != NULL; i++) {
+		k_msleep(10);
+	}
+
+	zassert_is_null(stream->ep, "The connection was not closed");
+	zassert_false(stream->final_size_known, "The client was sent a FIN");
+
+	ret = zsock_close(peers.client_stream);
+	zassert_ok(ret, "Failed to close the client stream (%d)", -errno);
+	ret = quic_connection_close(peers.client_sock);
+	zassert_ok(ret, "Failed to close the client connection (%d)", ret);
+	ret = quic_connection_close(peers.server_sock);
+	zassert_ok(ret, "Failed to close the server socket (%d)", ret);
+}
+
 ZTEST(net_socket_quic, test_571_reset_stream_carries_final_size)
 {
 	/* Stream 0, error code 0x3f and a final size of one byte */
