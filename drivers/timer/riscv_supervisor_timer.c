@@ -43,6 +43,16 @@ static uint64_t stime(void)
 #define TIMER_CORE_BACKEND_COMPARE_ORDERED
 #define TIMER_CORE_COUNTER_WIDTH 64
 
+/*
+ * Xen converts SBI deadlines to signed 64-bit nanoseconds since boot.
+ * A distant deadline can overflow this conversion and appear overdue,
+ * triggering an immediate interrupt each time Zephyr rearms the timer.
+ *
+ * Limit each interval to UINT32_MAX seconds to leave over half the
+ * range for Xen's uptime. The timer core splits longer waits.
+ */
+#define TIMER_CORE_ALARM_MAX_CYCLES ((uint64_t)UINT32_MAX * TIMER_CORE_CYCLES_PER_SEC)
+
 static inline uint64_t timer_driver_cycle_get(void)
 {
 	return stime();
