@@ -10,10 +10,15 @@ zephyr_library_sources(
   irq_manage.c
   prep_c.c
   reboot.c
-  reset.S
   switch.S
   thread.c
 )
+
+# __initialize sets the core up through its CSRs. A SoC whose core has none
+# starts the kernel itself.
+if(NOT CONFIG_RISCV_NO_CSRS)
+  zephyr_library_sources(reset.S)
+endif()
 
 if((CONFIG_MP_MAX_NUM_CPUS GREATER 1) OR (CONFIG_SMP))
   zephyr_library_sources(smp.c)

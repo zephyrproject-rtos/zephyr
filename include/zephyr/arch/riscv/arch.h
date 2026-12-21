@@ -349,6 +349,13 @@ static ALWAYS_INLINE void z_riscv_status_clear(unsigned long val)
 	csr_clear(RV_STATUS_CSR, val);
 }
 
+#ifdef CONFIG_RISCV_SOC_HAS_CUSTOM_IRQ_LOCK_OPS
+/* Provided by the SoC */
+unsigned int z_soc_irq_lock(void);
+void z_soc_irq_unlock(unsigned int key);
+bool z_soc_irq_unlocked(unsigned int key);
+#endif
+
 /*
  * use atomic instruction csrrc to lock global irq
  * csrrc: atomic read and clear bits in CSR register

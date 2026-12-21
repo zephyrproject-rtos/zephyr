@@ -36,7 +36,9 @@ FUNC_NORETURN void z_irq_spurious(const void *unused)
 
 	ARG_UNUSED(unused);
 
-#ifdef CONFIG_RISCV_S_MODE
+#if defined(CONFIG_RISCV_NO_CSRS)
+	cause = 0;
+#elif defined(CONFIG_RISCV_S_MODE)
 	cause = csr_read(scause);
 #else
 	cause = csr_read(mcause);
