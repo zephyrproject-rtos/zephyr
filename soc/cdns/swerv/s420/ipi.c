@@ -28,6 +28,7 @@ void arch_sched_directed_ipi(uint32_t cpu_bitmap)
 	for (unsigned int i = 0; i < num_cpus; i++) {
 		if ((i != id) && _kernel.cpus[i].arch.online && ((cpu_bitmap & BIT(i)) != 0)) {
 			atomic_set_bit(&cpu_pending_ipi[i], IPI_SCHED);
+			__asm__ volatile("fence w, o" ::: "memory");
 			MSIP(_kernel.cpus[i].arch.hartid) = 1;
 		}
 	}
@@ -40,6 +41,7 @@ static void sched_ipi_handler(const void *unused)
 	ARG_UNUSED(unused);
 
 	MSIP(csr_read(mhartid)) = 0;
+	__asm__ volatile("fence o, rw" ::: "memory");
 
 	atomic_val_t pending_ipi = atomic_clear(&cpu_pending_ipi[_current_cpu->id]);
 
