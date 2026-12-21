@@ -108,6 +108,7 @@ azoteq	Azoteq (Pty) Ltd
 azw	Shenzhen AZW Technology Co., Ltd.
 baikal	BAIKAL ELECTRONICS, JSC
 bananapi	BIPAI KEJI LIMITED
+baochip	Baochip SoC family
 barth	Barth Elektronik GmbH
 bbc	BBC
 bcdevices	Blue Clover Devices
