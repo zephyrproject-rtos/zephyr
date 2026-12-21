@@ -60,7 +60,9 @@ static inline void rpi_pico_dma_channel_clear_error_flags(const struct device *d
 {
 	const struct dma_rpi_pico_config *cfg = dev->config;
 
-	((dma_hw_t *)cfg->reg)->ch[channel].al1_ctrl &= ~DMA_INT_ERROR_FLAGS;
+	/* READ_ERROR and WRITE_ERROR are cleared by writing one to them. */
+	((dma_hw_t *)cfg->reg)->ch[channel].al1_ctrl |=
+		DMA_CH0_CTRL_TRIG_READ_ERROR_BITS | DMA_CH0_CTRL_TRIG_WRITE_ERROR_BITS;
 }
 
 static inline uint32_t rpi_pico_dma_channel_get_error_flags(const struct device *dev,
