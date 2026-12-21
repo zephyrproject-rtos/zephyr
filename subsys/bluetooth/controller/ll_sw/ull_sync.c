@@ -1450,6 +1450,11 @@ void ull_sync_chm_update(uint8_t sync_handle, uint8_t *acad, uint8_t acad_len)
 
 	/* Find the Channel Map Update Indication */
 	do {
+		/* Both the length and the type octets must be in the ACAD */
+		if (acad_len < PDU_ADV_DATA_HEADER_SIZE) {
+			return;
+		}
+
 		/* Pick the length and find the Channel Map Update Indication */
 		ad_len = acad[PDU_ADV_DATA_HEADER_LEN_OFFSET];
 		if (ad_len &&
@@ -1470,8 +1475,10 @@ void ull_sync_chm_update(uint8_t sync_handle, uint8_t *acad, uint8_t acad_len)
 		acad += ad_len;
 	} while (acad_len);
 
-	/* Validate the size of the Channel Map Update Indication */
-	if (ad_len != (sizeof(*chm_upd_ind) + 1U)) {
+	/* Validate the size of the Channel Map Update Indication, and that it
+	 * fits, with its length octet, in the remaining ACAD.
+	 */
+	if ((ad_len != (sizeof(*chm_upd_ind) + 1U)) || (ad_len >= acad_len)) {
 		return;
 	}
 
