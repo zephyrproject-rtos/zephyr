@@ -617,7 +617,7 @@ static int imx219_init(const struct device *dev)
 		.input_clk_hz = DT_INST_PROP_BY_PHANDLE(n, clocks, clock_frequency),               \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &imx219_init, NULL, &imx219_data_##n, &imx219_cfg_##n,            \
+	DEVICE_DT_INST_DEFINE(n, imx219_init, NULL, &imx219_data_##n, &imx219_cfg_##n,             \
 			      POST_KERNEL, CONFIG_VIDEO_INIT_PRIORITY, &imx219_driver_api);        \
                                                                                                    \
 	VIDEO_DEVICE_DEFINE(imx219_##n, DEVICE_DT_INST_GET(n), NULL);

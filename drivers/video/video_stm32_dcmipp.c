@@ -1975,7 +1975,7 @@ static void stm32_dcmipp_csi_isr(const struct device *dev)
 		.dcmipp = &stm32_dcmipp_data_##inst,					\
 	};										\
 											\
-	DEVICE_DT_DEFINE(node_id, &stm32_dcmipp_pipe_init, NULL,			\
+	DEVICE_DT_DEFINE(node_id, stm32_dcmipp_pipe_init, NULL,			\
 			 &stm32_dcmipp_pipe_##node_id,					\
 			 &stm32_dcmipp_config_##inst,					\
 			 POST_KERNEL, CONFIG_VIDEO_STM32_DCMIPP_INIT_PRIORITY,			\
@@ -2071,7 +2071,7 @@ static void stm32_dcmipp_csi_isr(const struct device *dev)
 						    DCMIPP_PCKPOLARITY_FALLING,			\
 	};											\
 												\
-	DEVICE_DT_INST_DEFINE(inst, &stm32_dcmipp_init,						\
+	DEVICE_DT_INST_DEFINE(inst, stm32_dcmipp_init,						\
 		    NULL, &stm32_dcmipp_data_##inst,						\
 		    &stm32_dcmipp_config_##inst,						\
 		    POST_KERNEL, CONFIG_VIDEO_STM32_DCMIPP_INIT_PRIORITY,			\

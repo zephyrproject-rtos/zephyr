@@ -825,7 +825,7 @@ static int imx335_init(const struct device *dev)
 		.input_clk = DT_INST_PROP_BY_PHANDLE(n, clocks, clock_frequency),		\
 	};											\
 												\
-	DEVICE_DT_INST_DEFINE(n, &imx335_init, NULL, &imx335_data_##n, &imx335_cfg_##n,		\
+	DEVICE_DT_INST_DEFINE(n, imx335_init, NULL, &imx335_data_##n, &imx335_cfg_##n,		\
 			      POST_KERNEL, CONFIG_VIDEO_INIT_PRIORITY, &imx335_driver_api);	\
 												\
 	VIDEO_DEVICE_DEFINE(imx335_##n, DEVICE_DT_INST_GET(n), NULL);

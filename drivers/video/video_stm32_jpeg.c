@@ -628,7 +628,7 @@ static void stm32_jpeg_isr(const struct device *dev)
 		.reset_jpeg = RESET_DT_SPEC_INST_GET_BY_IDX(n, 0),                                 \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &stm32_jpeg_init, NULL, &stm32_jpeg_data_##n,                     \
+	DEVICE_DT_INST_DEFINE(n, stm32_jpeg_init, NULL, &stm32_jpeg_data_##n,                      \
 			      &stm32_jpeg_config_##n, POST_KERNEL, CONFIG_VIDEO_INIT_PRIORITY,     \
 			      &stm32_jpeg_driver_api);                                             \
                                                                                                    \

@@ -1474,7 +1474,7 @@ static int ov5640_init(const struct device *dev)
 		OV5640_GET_POWERDOWN_GPIO(n)                                                       \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &ov5640_init, NULL, &ov5640_data_##n, &ov5640_cfg_##n,            \
+	DEVICE_DT_INST_DEFINE(n, ov5640_init, NULL, &ov5640_data_##n, &ov5640_cfg_##n,             \
 			      POST_KERNEL, CONFIG_VIDEO_INIT_PRIORITY, &ov5640_driver_api);        \
                                                                                                    \
 	VIDEO_DEVICE_DEFINE(ov5640_##n, DEVICE_DT_INST_GET(n), NULL);

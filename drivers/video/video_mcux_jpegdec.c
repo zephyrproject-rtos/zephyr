@@ -633,7 +633,7 @@ static void mcux_jpegdec_isr(const struct device *dev)
 			((clock_control_subsys_t)DT_INST_CLOCKS_CELL(n, name)),			\
 			((clock_control_subsys_t)0U)),						\
 	};											\
-	DEVICE_DT_INST_DEFINE(n, &mcux_jpegdec_init, NULL, &mcux_jpegdec_data_##n,		\
+	DEVICE_DT_INST_DEFINE(n, mcux_jpegdec_init, NULL, &mcux_jpegdec_data_##n,		\
 		&mcux_jpegdec_config_##n, POST_KERNEL, CONFIG_VIDEO_INIT_PRIORITY,		\
 		&mcux_jpegdec_driver_api);							\
 	VIDEO_DEVICE_DEFINE(jpegdec_##n, DEVICE_DT_INST_GET(n), NULL);

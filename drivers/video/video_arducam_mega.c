@@ -1319,7 +1319,7 @@ static int arducam_mega_init(const struct device *dev)
 		},                                                                                 \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &arducam_mega_init, NULL, &arducam_mega_data_##inst,           \
+	DEVICE_DT_INST_DEFINE(inst, arducam_mega_init, NULL, &arducam_mega_data_##inst,            \
 			      &arducam_mega_cfg_##inst, POST_KERNEL, CONFIG_VIDEO_INIT_PRIORITY,   \
 			      &arducam_mega_driver_api);                                           \
                                                                                                    \
