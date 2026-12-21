@@ -257,11 +257,12 @@ uint8_t ll_big_sync_terminate(uint8_t big_handle, void **rx)
 		return BT_HCI_ERR_UNKNOWN_ADV_IDENTIFIER;
 	}
 
+	/* Cancel the synchronization if the BIGInfo has not been received.
+	 * Once it has been, the periodic advertising sync may be used to
+	 * create another BIG sync, which does not prevent terminating this one.
+	 */
 	sync = sync_iso->sync;
-	if (sync && sync->iso.sync_iso) {
-		if (sync->iso.sync_iso != sync_iso) {
-			return BT_HCI_ERR_CMD_DISALLOWED;
-		}
+	if ((sync != NULL) && (sync->iso.sync_iso == sync_iso)) {
 		sync->iso.sync_iso = NULL;
 
 		*rx = sync_iso_create_cancel(sync_iso);
