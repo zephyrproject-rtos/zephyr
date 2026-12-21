@@ -225,6 +225,13 @@ memory that it has not written yet."
 # Series 9.
 #
 
+-doc_begin="K_OBJ_TYPE_INITIALIZER() takes the permanent object ranges of an
+object type as variable arguments, up to K_OBJ_TYPE_MAX_RANGES of them. The
+ranges that are not given are zero-initialized on purpose: a stride of zero
+marks the end of the ranges of the type."
+-config=MC3A2.R9.3,reports+={deliberate, "any_area(any_loc(any_exp(macro(^K_OBJ_TYPE_INITIALIZER$))))"}
+-doc_end
+
 -doc_begin="The possibility of committing mistakes by specifying an explicit
 dimension is higher than omitting the dimension."
 -config=MC3A2.R9.5,reports+={deliberate, "any()"}
