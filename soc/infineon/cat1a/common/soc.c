@@ -59,3 +59,21 @@ void soc_early_init_hook(void)
 	/* Initializes the system */
 	SystemInit();
 }
+
+#if defined(CONFIG_SOC_FAMILY_PSOC6) && defined(CONFIG_CPU_CORTEX_M4) &&                           \
+	defined(CONFIG_CORTEX_M_SYSTICK) &&                                                        \
+	!DT_PROP(DT_NODELABEL(systick), external_clock_source) &&                                  \
+	DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(clk_hf0)) &&                                          \
+	DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(clk_fast)) &&                                         \
+	DT_NODE_HAS_PROP(DT_CLOCKS_CTLR(DT_NODELABEL(clk_hf0)), clock_frequency)
+
+#define CLK_FAST_HZ                                                                                \
+	(DT_PROP(DT_CLOCKS_CTLR(DT_NODELABEL(clk_hf0)), clock_frequency) /                         \
+	 DT_PROP(DT_NODELABEL(clk_hf0), clock_div) / DT_PROP(DT_NODELABEL(clk_fast), clock_div))
+
+BUILD_ASSERT(CLK_FAST_HZ == CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC,
+	     "CPU clock from devicetree (clk_hf0 source / clk_hf0 clock-div / "
+	     "clk_fast clock-div) does not match CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC; "
+	     "update timebase-frequency in the /cpus node to match the clock tree");
+
+#endif /* CONFIG_SOC_FAMILY_PSOC6 && CONFIG_CPU_CORTEX_M4 && CONFIG_CORTEX_M_SYSTICK && ... */
