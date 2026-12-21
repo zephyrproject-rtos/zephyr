@@ -44,6 +44,9 @@ static int convert_freq_to_divider(int freq);
 #define MXC_SDHC_LIB_CMD23 0x171A
 #define MXC_SDHC_LIB_CMD24 0x183E
 #define MXC_SDHC_LIB_CMD25 0x193E
+#define MXC_SDHC_LIB_CMD32 0x201A
+#define MXC_SDHC_LIB_CMD33 0x211A
+#define MXC_SDHC_LIB_CMD38 0x261B
 #define MXC_SDHC_LIB_CMD55 0x371A
 
 /* Application commands (SD Card) which are prefixed by CMD55 */
@@ -412,10 +415,16 @@ static int cmd_opcode_converter(int opcode, unsigned int *cmd)
 	case SD_APP_SEND_SCR:
 		*cmd = MXC_SDHC_LIB_ACMD51;
 		break;
-		/* todo: below are not defined in msdk, support might be added later */
 	case SD_ERASE_BLOCK_START:
+		*cmd = MXC_SDHC_LIB_CMD32;
+		break;
 	case SD_ERASE_BLOCK_END:
+		*cmd = MXC_SDHC_LIB_CMD33;
+		break;
 	case SD_ERASE_BLOCK_OPERATION:
+		*cmd = MXC_SDHC_LIB_CMD38;
+		break;
+		/* todo: below are not defined in msdk, support might be added later */
 	case SDIO_RW_DIRECT:
 	case SD_SEND_TUNING_BLOCK:
 	case SD_GO_INACTIVE_STATE:
