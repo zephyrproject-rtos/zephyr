@@ -173,13 +173,28 @@ BUILD_ASSERT(LONG_RSP_SIZE > CONFIG_BT_BUF_EVT_RX_SIZE);
 #define TEST_OP_SLOW_SEND BT_OP(BT_OGF_VS, 0x03fe)
 #define SLOW_SEND_TIME    K_MSEC(50)
 
+/* The event buffers of the Host are too small for the long response, so the
+ * driver hands it over in a buffer of its own.
+ */
+#define LONG_RSP_EVT_SIZE BT_BUF_EVT_SIZE(sizeof(struct bt_hci_evt_cmd_complete) + LONG_RSP_SIZE)
+
+NET_BUF_POOL_FIXED_DEFINE(long_rsp_pool, 1, LONG_RSP_EVT_SIZE, 0, NULL);
+
 static void long_rsp(struct net_buf *buf, struct net_buf **evt, uint8_t len, uint16_t opcode)
 {
+	struct bt_hci_evt_cmd_complete *cc;
 	struct bt_hci_evt_cc_status *rp;
 
 	ARG_UNUSED(buf);
 
-	rp = cmd_complete(evt, len, opcode);
+	*evt = net_buf_alloc(&long_rsp_pool, K_FOREVER);
+	net_buf_add_u8(*evt, BT_HCI_H4_EVT);
+	evt_create(*evt, BT_HCI_EVT_CMD_COMPLETE, sizeof(*cc) + len);
+	cc = net_buf_add(*evt, sizeof(*cc));
+	cc->ncmd = 1U;
+	cc->opcode = sys_cpu_to_le16(opcode);
+
+	rp = net_buf_add(*evt, len);
 	(void)memset(rp, 0xAA, len);
 	rp->status = BT_HCI_ERR_SUCCESS;
 }

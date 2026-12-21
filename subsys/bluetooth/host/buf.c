@@ -19,6 +19,7 @@
 #include <zephyr/net_buf.h>
 #include <zephyr/sys/__assert.h>
 #include <zephyr/sys/atomic.h>
+#include <zephyr/sys/util.h>
 #include <zephyr/sys/util_macro.h>
 #include <zephyr/sys/clock.h>
 
@@ -40,12 +41,23 @@ LOG_MODULE_REGISTER(bt_buf, CONFIG_BT_LOG_LEVEL);
 #define RX_USER_DATA_SIZE 0
 #endif
 
-/* Events have a length field of 1 byte. This size fits all events.
- *
- * It's true that we don't put all kinds of events there (yet). However, the
- * command complete event has an arbitrary payload, depending on opcode.
+/* The largest number of handles in a Number Of Completed Packets event: one for
+ * each connection and each ISO channel.
  */
-#define SYNC_EVT_SIZE (BT_BUF_RESERVE + BT_HCI_EVT_HDR_SIZE + 255)
+#define NUM_COMPLETED_HANDLES                                                                      \
+	(COND_CODE_1(CONFIG_BT_CONN, (CONFIG_BT_MAX_CONN), (0)) +                                  \
+	 COND_CODE_1(CONFIG_BT_ISO, (CONFIG_BT_ISO_MAX_CHAN), (0)))
+
+#define NUM_COMPLETED_EVT_LEN                                                                      \
+	MIN(UINT8_MAX, sizeof(struct bt_hci_evt_num_completed_packets) +                           \
+			       NUM_COMPLETED_HANDLES * sizeof(struct bt_hci_handle_count))
+
+/* The size of the events that use sync_evt_pool. CONFIG_BT_BUF_EVT_RX_SIZE is the
+ * largest event that the Host is configured to receive, Command Complete and
+ * Command Status events included. A Number Of Completed Packets event can be
+ * longer than that, as its length depends on the number of connections.
+ */
+#define SYNC_EVT_SIZE MAX(BT_BUF_EVT_RX_SIZE, BT_BUF_EVT_SIZE(NUM_COMPLETED_EVT_LEN))
 
 static atomic_ptr_t buf_rx_freed_cb;
 
