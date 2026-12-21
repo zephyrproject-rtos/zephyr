@@ -1,0 +1,59 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Baochip bao1x timer unit (ATimer).
+
+  Two 32-bit up counters, each with a compare register, an 8-bit prescaler
+  and the choice between the clock of the bus and a slower reference clock.
+  The bao1x has one unit in the domain of the SoC and one in the always-on
+  domain. Each counter is a child node:
+
+    atimer: timer@40043000 {
+      compatible = "baochip,bao1x-atimer";
+      reg = <0x40043000 0x28>;
+      clock-frequency = <43750000>;
+      reference-clock-frequency = <48000>;
+      #address-cells = <1>;
+      #size-cells = <0>;
+
+      atimer_lo: counter@0 {
+        compatible = "baochip,bao1x-atimer-counter";
+        reg = <0>;
+        interrupt-parent = <&irqarray2>;
+        interrupts = <11>;
+      };
+    };
+
+compatible: "baochip,bao1x-atimer"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  clock-frequency:
+    type: int
+    description: |
+      Rate of the clock of the bus of the unit, in Hz, which a counter
+      counts unless it counts the reference clock
+
+  reference-clock-frequency:
+    type: int
+    description: Rate of the reference clock of the unit, in Hz
+
+  baochip,ao-sysctrl:
+    type: phandle
+    description: |
+      The system controller of the always-on domain, for the unit of that
+      domain, whose interrupt reaches the CPU through the interrupt enable
+      register of that controller.
+
+  "#address-cells":
+    required: true
+    const: 1
+
+  "#size-cells":
+    required: true
+    const: 0
