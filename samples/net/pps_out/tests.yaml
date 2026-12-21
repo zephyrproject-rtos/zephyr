@@ -17,8 +17,10 @@ common:
 tests:
   sample.net.pps_out:
     platform_allow:
+      - frdm_mcxn947/mcxn947/cpu0
       - nucleo_h563zi
     integration_platforms:
+      - frdm_mcxn947/mcxn947/cpu0
       - nucleo_h563zi
   sample.net.pps_out.native_train:
     platform_allow:
