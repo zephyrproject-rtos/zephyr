@@ -274,6 +274,14 @@ SECTIONS
 
 	. = RAM_BASE;
 	_image_ram_start = .;
+
+#if defined(CONFIG_XIP) && defined(CONFIG_MMU)
+	/*
+	 * Code runs in place from non-volatile memory, so the image that the
+	 * kernel maps starts with its RAM. RAM_BASE is page-aligned.
+	 */
+	z_mapped_start = .;
+#endif
 /* Located in generated directory. This file is populated by the
  * zephyr_linker_sources() Cmake function.
  */
