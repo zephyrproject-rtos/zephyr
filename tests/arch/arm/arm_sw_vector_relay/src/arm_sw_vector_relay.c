@@ -7,6 +7,7 @@
 #include <zephyr/ztest.h>
 #include <zephyr/linker/linker-defs.h>
 #include <zephyr/internal/syscall_handler.h>
+#include <zephyr/sys/util.h>
 #include <zephyr/toolchain.h>
 
 #include <cmsis_core.h>
@@ -15,6 +16,26 @@ extern uint32_t _vector_table;
 extern uint32_t __vector_relay_handler;
 extern uint32_t _vector_table_pointer;
 
+static bool is_reserved_core_vector(int32_t vector)
+{
+	switch (vector) {
+	case 8:
+	case 9:
+	case 10:
+	case 13:
+		return true;
+	case 4: /* MemManage */
+	case 5: /* BusFault */
+	case 6: /* UsageFault */
+	case 12: /* DebugMonitor */
+		return IS_ENABLED(CONFIG_ARMV6_M_ARMV8_M_BASELINE);
+	case 7: /* SecureFault is present only on Mainline with the Security Extension. */
+		return IS_ENABLED(CONFIG_ARMV6_M_ARMV8_M_BASELINE) ||
+		       !IS_ENABLED(CONFIG_ARMV8_M_SE);
+	default:
+		return false;
+	}
+}
 
 /**
  * @brief Test the ARM Software Vector Relay functionality.
@@ -27,13 +48,17 @@ ZTEST(arm_sw_vector_relay, test_arm_sw_vector_relay)
 	uint32_t vector_relay_table_addr = (uint32_t)&__vector_relay_table;
 	uint32_t vector_relay_handler_func = (uint32_t)&__vector_relay_handler;
 
-	/* Verify that the vector relay table entries (except first two
-	 * entries for MSP and ResetHandler) point to the relay handling
-	 * function.
+	/*
+	 * Verify that entries other than initial MSP, ResetHandler and
+	 * architecturally reserved core slots point to the relay handler.
 	 */
 	const uint32_t *vector_relay_table_addr_val = (uint32_t *)(vector_relay_table_addr);
 
 	for (int i = 2; i < 16 + CONFIG_NUM_IRQS; i++) {
+		if (is_reserved_core_vector(i)) {
+			continue;
+		}
+
 		zassert_true(vector_relay_table_addr_val[i] == vector_relay_handler_func,
 			     "vector relay table not pointing to the relay handler: 0x%x, 0x%x\n",
 			     vector_relay_table_addr_val[i], vector_relay_handler_func);
