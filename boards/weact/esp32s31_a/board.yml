@@ -1,0 +1,9 @@
+# Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+board:
+  name: weact_esp32s31_a
+  full_name: WeAct ESP32-S31-A
+  vendor: weact
+  socs:
+    - name: esp32s31
