@@ -1,0 +1,11 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config WDT_BAO1X
+	bool "Baochip bao1x watchdog driver"
+	default y
+	depends on DT_HAS_BAOCHIP_BAO1X_WDT_ENABLED
+	help
+	  Driver for the watchdog of the Baochip bao1x, a 32-bit down counter
+	  that raises an interrupt when it reaches zero and resets the chip
+	  when it reaches zero again with the interrupt still raised.

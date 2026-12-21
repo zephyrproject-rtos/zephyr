@@ -1,0 +1,26 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Baochip bao1x watchdog.
+
+  A 32-bit down counter that raises an interrupt when it reaches zero,
+  starts again, and resets the chip when it reaches zero with the
+  interrupt still raised. Its registers are those of the watchdog of the
+  Arm Cortex-M System Design Kit.
+
+compatible: "baochip,bao1x-wdt"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  clock-frequency:
+    type: int
+    required: true
+    description: Rate of the clock that the watchdog counts, in Hz
