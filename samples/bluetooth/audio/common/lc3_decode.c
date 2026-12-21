@@ -14,12 +14,15 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <zephyr/bluetooth/audio/audio.h>
+#include <zephyr/bluetooth/hci_types.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/net_buf.h>
 
 #include <lc3.h>
 
 #include <lc3_decode.h>
+#include <audio_playback.h>
 #include <pcm_sink.h>
 
 LOG_MODULE_DECLARE(sample_bt_audio_playback, CONFIG_SAMPLE_BT_AUDIO_PLAYBACK_LOG_LEVEL);
@@ -32,6 +35,66 @@ struct lc3_decoder_ctx {
 	lc3_decoder_t decoder;
 };
 static struct lc3_decoder_ctx decoders[SAMPLE_BT_AUDIO_PCM_SINK_MAX_CHAN];
+
+int sample_bt_audio_playback_parse_codec_cfg(const struct bt_audio_codec_cfg *codec,
+					     struct sample_bt_audio_pcm_cfg *cfg)
+{
+	enum bt_audio_location allocation;
+	int ret;
+
+	if (codec == NULL || cfg == NULL || codec->id != BT_HCI_CODING_FORMAT_LC3) {
+		return -EINVAL;
+	}
+
+	ret = bt_audio_codec_cfg_get_freq(codec);
+	if (ret < 0) {
+		return ret;
+	}
+	ret = bt_audio_codec_cfg_freq_to_freq_hz(ret);
+	if (ret != 8000 && ret != 16000 && ret != 24000 && ret != 32000 && ret != 48000) {
+		return -ENOTSUP;
+	}
+	cfg->freq_hz = ret;
+
+	ret = bt_audio_codec_cfg_get_frame_dur(codec);
+	if (ret < 0) {
+		return ret;
+	}
+	ret = bt_audio_codec_cfg_frame_dur_to_frame_dur_us(ret);
+	if (ret != 7500 && ret != 10000) {
+		return -ENOTSUP;
+	}
+	cfg->frame_duration_us = ret;
+
+	ret = bt_audio_codec_cfg_get_octets_per_frame(codec);
+	if (ret < 0) {
+		return ret;
+	}
+	if (ret < 30 || ret > 155) {
+		return -ENOTSUP;
+	}
+	cfg->octets_per_frame = ret;
+
+	ret = bt_audio_codec_cfg_get_frame_blocks_per_sdu(codec, true);
+	if (ret < 0) {
+		return ret;
+	}
+	if (ret != 1) {
+		return -ENOTSUP;
+	}
+	cfg->frame_blocks_per_sdu = ret;
+
+	ret = bt_audio_codec_cfg_get_chan_allocation(codec, &allocation, true);
+	if (ret != 0) {
+		return ret;
+	}
+	cfg->chan_cnt = bt_audio_get_chan_count(allocation);
+	if (cfg->chan_cnt == 0 || cfg->chan_cnt > SAMPLE_BT_AUDIO_PCM_SINK_MAX_CHAN) {
+		return -ENOTSUP;
+	}
+
+	return 0;
+}
 
 int sample_bt_audio_lc3_decode_setup(uint32_t freq_hz, uint32_t frame_duration_us,
 				     uint8_t chan_cnt)
