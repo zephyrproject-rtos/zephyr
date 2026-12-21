@@ -18,6 +18,7 @@ supported:
   - dma
   - gpio
   - i2s
+  - netif:eth
   - pwm
   - uart
   - watchdog
