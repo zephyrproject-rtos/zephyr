@@ -735,10 +735,9 @@ static int hawkbit_parse_deployment(struct hawkbit_context *hb_context, struct h
 
 	hb_context->dl.file_size = artifact->size;
 
-	if (hb_context->dl.file_size > SLOT1_SIZE) {
-		LOG_ERR("Artifact file size too big (got %d, max is %d)", hb_context->dl.file_size,
-			SLOT1_SIZE);
-		return -ENOSPC;
+	if (!IN_RANGE(hb_context->dl.file_size, 1, SLOT1_SIZE)) {
+		LOG_ERR("Invalid artifact file size (got %d)", hb_context->dl.file_size);
+		return -EINVAL;
 	}
 
 	/*
@@ -1016,6 +1015,12 @@ static void response_download_cb(struct http_response *rsp, enum http_final_call
 	}
 
 	if (!rsp->body_found) {
+		return;
+	}
+
+	if (hb_context->dl.file_size <= 0) {
+		LOG_ERR("Invalid artifact file size (got %d)", hb_context->dl.file_size);
+		hb_context->code_status = HAWKBIT_DOWNLOAD_ERROR;
 		return;
 	}
 

@@ -400,6 +400,17 @@ enum net_verdict net_ipv4_input(struct net_pkt *pkt)
 		goto drop;
 	} else if (real_len > pkt_len) {
 		net_pkt_update_length(pkt, pkt_len);
+
+		/* The payload sum of a reassembled packet covers the bytes cut
+		 * here. This occurs only when the reassembled datagram is longer
+		 * than 65535 bytes, so that its total length wrapped. The sum that
+		 * a device gives a fragment stops at the IPv4 total length (see
+		 * net_pkt_set_rx_payload_sum()), so a fragment with link layer
+		 * padding keeps its sum.
+		 */
+		if (net_pkt_is_ip_reassembled(pkt)) {
+			net_pkt_clear_rx_payload_sum(pkt);
+		}
 	}
 
 	if (!net_pkt_is_loopback(pkt)) {
@@ -564,6 +575,9 @@ enum net_verdict net_ipv4_input(struct net_pkt *pkt)
 		net_pkt_pull(pkt, net_pkt_ip_hdr_len(pkt) +
 			     net_pkt_ipv4_opts_len(pkt));
 
+		/* A payload sum of the outer packet would cover the inner header */
+		net_pkt_clear_rx_payload_sum(pkt);
+
 		tunnel_iface = net_ipip_get_virtual_interface(net_pkt_iface(pkt));
 		if (tunnel_iface != NULL && net_if_l2(tunnel_iface)->recv != NULL) {
 			return net_if_l2(tunnel_iface)->recv(net_pkt_iface(pkt), pkt);
@@ -571,6 +585,12 @@ enum net_verdict net_ipv4_input(struct net_pkt *pkt)
 	}
 #endif
 	}
+
+	/* The transport input above used the payload sum, or does not use it
+	 * (TCP, IGMP, UDP without a checksum). Clear it before the packet goes
+	 * up, so that no later check takes a sum that may no longer agree.
+	 */
+	net_pkt_clear_rx_payload_sum(pkt);
 
 	if (verdict == NET_DROP) {
 		goto drop;

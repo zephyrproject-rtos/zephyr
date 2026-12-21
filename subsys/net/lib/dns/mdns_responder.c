@@ -2984,6 +2984,32 @@ int mdns_responder_set_ext_records(const struct dns_sd_rec *records, size_t coun
 	return 0;
 }
 
+int mdns_responder_foreach_ext_record(mdns_responder_ext_record_cb_t cb, void *user_data)
+{
+	const struct dns_sd_rec *records;
+	size_t count;
+
+	if (cb == NULL) {
+		return -EINVAL;
+	}
+
+	k_mutex_lock(&external_records_lock, K_FOREVER);
+
+	/* The lock is recursive, so a callback could still replace the records:
+	 * stay on the array the walk started with.
+	 */
+	records = external_records;
+	count = external_records_count;
+
+	for (size_t i = 0; i < count; i++) {
+		cb(&records[i], user_data);
+	}
+
+	k_mutex_unlock(&external_records_lock);
+
+	return count;
+}
+
 void mdns_init_responder(void)
 {
 	(void)mdns_responder_init();

@@ -88,10 +88,10 @@ tests:
       - platform:mimxrt1170_evk@A/mimxrt1176/cm7:SHIELD=rk055hdmipi4ma0
       - platform:mimxrt2660_evk/mimxrt2663/cm85:SHIELD=rk055hdmipi4ma0
       - platform:da1469x_dk_pro/da14699:DTC_OVERLAY_FILE=da1469x_dk_pro_mipi_dbi.overlay
-      - platform:nrf52840dk/nrf52840:SHIELD=max7219_8x8
+      - platform:nrf5340dk/nrf5340/cpuapp:SHIELD=max7219_8x8
       - platform:stm32h747i_disco/stm32h747xx/m7:SHIELD=st_b_lcd40_dsi1_mb1166
       - platform:mimxrt1064_evk/mimxrt1064:SHIELD=rk043fn66hs_ctg
-      - platform:mimxrt1060_evk/mimxrt1062:SHIELD=rk043fn66hs_ctg
+      - platform:mimxrt1060_evk/mimxrt1062/qspi:SHIELD=rk043fn66hs_ctg
       - platform:mimxrt1050_evk/mimxrt1052:SHIELD=rk043fn66hs_ctg
       - platform:mimxrt1040_evk/mimxrt1042:SHIELD=rk043fn66hs_ctg
       - platform:frdm_mcxn947/mcxn947/cpu0:SHIELD=lcd_par_s035_8080
@@ -101,7 +101,7 @@ tests:
       - platform:frdm_mcxa156/mcxa156:SHIELD=lcd_par_s035_8080
       - platform:frdm_mcxa577/mcxa577:SHIELD=lcd_par_s035_8080
       - platform:frdm_rw612/rw612:SHIELD=lcd_par_s035_spi
-      - platform:ek_ra8d1:SHIELD=rtkmipilcdb00000be
+      - platform:aik_ra8d1/r7fa8d1bhecbd:SHIELD=rtkmipilcdb00000be
       - platform:ek_ra8d1:SHIELD="rtk7eka6m3b00001bu;ek_ra8d1_rtk7eka6m3b00001bu"
       - platform:nucleo_g071rb/stm32g071xx:SHIELD=x_nucleo_gfx01m2
       - platform:mimxrt700_evk/mimxrt798s/cm33_cpu0:SHIELD=zc143ac72mipi

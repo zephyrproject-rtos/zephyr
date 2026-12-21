@@ -1077,6 +1077,15 @@ static void test_virtual_recv_data_from_tunnel(int remote_ip,
 	net_pkt_cursor_init(outer);
 
 	if (peer_addr.sa_family == NET_AF_INET) {
+#if defined(CONFIG_NET_PKT_RX_PAYLOAD_SUM)
+		/* As if the outer packet were reassembled, with a payload sum
+		 * that is wrong for the inner packet: the decapsulation must
+		 * clear it, else the inner UDP check takes it and drops the
+		 * packet.
+		 */
+		net_pkt_set_ip_reassembled(outer, true);
+		net_pkt_set_rx_payload_sum(outer, 0x1234);
+#endif
 		verdict = net_ipv4_input(outer);
 	} else {
 		verdict = net_ipv6_input(outer);

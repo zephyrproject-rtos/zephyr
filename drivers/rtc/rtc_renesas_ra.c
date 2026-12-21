@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2025 Renesas Electronics Corporation
+ * Copyright (c) 2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -20,6 +21,7 @@
 
 #include "rtc_utils.h"
 #include <stdlib.h>
+#include <time.h>
 
 LOG_MODULE_REGISTER(renesas_ra_rtc, CONFIG_RTC_LOG_LEVEL);
 
@@ -202,7 +204,17 @@ static int rtc_renesas_ra_set_time(const struct device *dev, const struct rtc_ti
 		return -EINVAL;
 	}
 
-	fsp_err = R_RTC_CalendarTimeSet(&data->fsp_ctrl, (struct tm *const)timeptr);
+	struct tm tm_time = {
+		.tm_sec = timeptr->tm_sec,
+		.tm_min = timeptr->tm_min,
+		.tm_hour = timeptr->tm_hour,
+		.tm_mday = timeptr->tm_mday,
+		.tm_mon = timeptr->tm_mon,
+		.tm_year = timeptr->tm_year,
+		.tm_wday = timeptr->tm_wday,
+	};
+
+	fsp_err = R_RTC_CalendarTimeSet(&data->fsp_ctrl, &tm_time);
 	if (fsp_err != FSP_SUCCESS) {
 		LOG_ERR("Time set operation was not successful.");
 		return -EIO;
@@ -216,6 +228,7 @@ static int rtc_renesas_ra_get_time(const struct device *dev, struct rtc_time *ti
 	struct rtc_renesas_ra_data *data = dev->data;
 	fsp_err_t fsp_err;
 	rtc_info_t rtc_info;
+	struct tm tm_time = {.tm_yday = -1, .tm_isdst = -1};
 
 	if (timeptr == NULL) {
 		LOG_ERR("Pointer provided to store the requested time is NULL");
@@ -232,15 +245,12 @@ static int rtc_renesas_ra_get_time(const struct device *dev, struct rtc_time *ti
 		return -ENODATA;
 	}
 
-	fsp_err = R_RTC_CalendarTimeGet(&data->fsp_ctrl, rtc_time_to_tm(timeptr));
+	fsp_err = R_RTC_CalendarTimeGet(&data->fsp_ctrl, &tm_time);
 	if (fsp_err != FSP_SUCCESS) {
 		return -EIO;
 	}
 
-	/* value for unsupported fields */
-	timeptr->tm_yday = -1;
-	timeptr->tm_isdst = -1;
-	timeptr->tm_nsec = 0;
+	rtc_time_from_tm(&tm_time, timeptr);
 
 	return 0;
 }

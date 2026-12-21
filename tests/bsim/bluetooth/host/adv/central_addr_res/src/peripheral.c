@@ -7,6 +7,7 @@
 #include <errno.h>
 
 #include <zephyr/kernel.h>
+#include <zephyr/settings/settings.h>
 
 #include <zephyr/bluetooth/addr.h>
 #include <zephyr/bluetooth/bluetooth.h>
@@ -78,6 +79,24 @@ static void bond_addr_cb(const struct bt_bond_info *info, void *user_data)
 	bt_addr_le_copy(addr, &info->addr);
 }
 
+static int count_key_records(const char *key, size_t len,
+			     settings_read_cb read_cb, void *cb_arg,
+			     void *param)
+{
+	unsigned int *count = param;
+
+	ARG_UNUSED(key);
+	ARG_UNUSED(read_cb);
+	ARG_UNUSED(cb_arg);
+
+	/* Count live records only, not deleted entries. */
+	if (len > 0) {
+		(*count)++;
+	}
+
+	return 0;
+}
+
 static void test_peripheral(bool expect_car_support)
 {
 	const struct bt_data ad[] = {
@@ -87,6 +106,7 @@ static void test_peripheral(bool expect_car_support)
 	enum bt_le_addr_res_support support;
 	struct bt_le_adv_param param;
 	struct bt_le_ext_adv *adv;
+	unsigned int key_count = 0;
 	int err;
 
 	bt_conn_cb_register(&conn_callbacks);
@@ -96,6 +116,9 @@ static void test_peripheral(bool expect_car_support)
 
 	err = bt_enable(NULL);
 	TEST_ASSERT(err == 0, "bt_enable failed (%d)", err);
+
+	err = settings_load();
+	TEST_ASSERT(err == 0, "settings_load failed (%d)", err);
 
 	err = bt_le_adv_start(BT_LE_ADV_CONN_FAST_1, ad, ARRAY_SIZE(ad), NULL, 0);
 	TEST_ASSERT(err == 0, "bt_le_adv_start failed (%d)", err);
@@ -109,6 +132,16 @@ static void test_peripheral(bool expect_car_support)
 		    "Unexpected address resolution support %d reported", read_support);
 
 	WAIT_FOR_FLAG_UNSET(flag_connected);
+
+	/* One bond must leave exactly one persistent key record. A record
+	 * stored under the peer's RPA during pairing would leave a duplicate.
+	 */
+	err = settings_load_subtree_direct("bt/keys", count_key_records,
+					  &key_count);
+	TEST_ASSERT(err == 0, "Loading bt/keys failed (%d)", err);
+	TEST_ASSERT(key_count == 1,
+		    "Expected one persistent bond record, found %u",
+		    key_count);
 
 	bt_foreach_bond(BT_ID_DEFAULT, bond_addr_cb, &peer);
 	TEST_ASSERT(!bt_addr_le_eq(&peer, BT_ADDR_LE_ANY), "No bond found");

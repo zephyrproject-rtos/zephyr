@@ -29,9 +29,12 @@ tests:
       - CONF_FILE="prj_nor.conf"
       - FILE_SUFFIX="nor"
     timeout: 300
+    harness_config:
+      fixture: external_flash
     platform_allow:
       - nrf54l15dk/nrf54l15/cpuapp
       - nrf7120dk/nrf7120/cpuapp
+      - nrf7120dk/nrf7120e/cpuapp
   filesystem.fat.ram.api:
     platform_allow:
       - native_sim
@@ -62,6 +65,8 @@ tests:
       - EXTRA_DTC_OVERLAY_FILE="ramdisk.overlay"
   filesystem.fat.memc_ram.api:
     filter: dt_compat_enabled("zephyr,memc-ram-disk") and CONFIG_DISK_DRIVER_MEMC_RAM
+    harness_config:
+      fixture: external_flash
     integration_platforms:
       - nrf7120dk/nrf7120/cpuapp
     extra_args:

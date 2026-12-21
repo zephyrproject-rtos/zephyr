@@ -282,7 +282,7 @@ static DEVICE_API(w1, w1_serial_driver_api) = {
 		.od_reset_baud = DT_INST_PROP(inst, overdrive_reset_baud),                         \
 	};                                                                                         \
 	static struct w1_serial_data w1_serial_data_##inst = {};                                   \
-	DEVICE_DT_INST_DEFINE(inst, &w1_serial_init, NULL, &w1_serial_data_##inst,                 \
+	DEVICE_DT_INST_DEFINE(inst, w1_serial_init, NULL, &w1_serial_data_##inst,                  \
 			      &w1_serial_cfg_##inst, POST_KERNEL, CONFIG_W1_INIT_PRIORITY,         \
 			      &w1_serial_driver_api);
 

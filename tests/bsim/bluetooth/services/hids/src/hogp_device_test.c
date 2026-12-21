@@ -417,24 +417,22 @@ static struct bt_gatt_attr duplicate_id_attrs[] = {
 			   &malformed_feature),
 };
 
-/* A Report declaration with value handle 0. The GATT server would replace 0 in a struct
- * bt_gatt_chrc with the handle after the declaration, so the declaration value is given as is.
- */
-static const uint8_t zero_handle_chrc[] = {
+/* A Report declaration with a value handle past the end of the HID Service */
+static const uint8_t value_handle_chrc[] = {
 	BT_GATT_CHRC_READ,
-	BT_BYTES_LIST_LE16(0x0000U),
+	BT_BYTES_LIST_LE16(BT_ATT_LAST_ATTRIBUTE_HANDLE),
 	BT_UUID_16_ENCODE(BT_UUID_HIDS_REPORT_VAL),
 };
-static struct bt_data zero_handle_decl = {
-	.data_len = sizeof(zero_handle_chrc),
-	.data = zero_handle_chrc,
+static struct bt_data value_handle_decl = {
+	.data_len = sizeof(value_handle_chrc),
+	.data = value_handle_chrc,
 };
-static struct bt_gatt_attr zero_handle_attrs[] = {
+static struct bt_gatt_attr value_handle_attrs[] = {
 	BT_GATT_PRIMARY_SERVICE(BT_UUID_HIDS),
 	MALFORMED_REPORT_MAP,
 	MALFORMED_HID_INFO,
 	BT_GATT_ATTRIBUTE(BT_UUID_GATT_CHRC, BT_GATT_PERM_READ, malformed_read, NULL,
-			  &zero_handle_decl),
+			  &value_handle_decl),
 	BT_GATT_ATTRIBUTE(BT_UUID_HIDS_REPORT, BT_GATT_PERM_READ, malformed_read, NULL,
 			  &malformed_input),
 	BT_GATT_DESCRIPTOR(BT_UUID_HIDS_REPORT_REF, BT_GATT_PERM_READ, malformed_read, NULL,
@@ -505,7 +503,7 @@ static struct bt_gatt_service malformed_services[] = {
 	BT_GATT_SERVICE(report_last_attrs),
 	BT_GATT_SERVICE(duplicate_attrs),
 	BT_GATT_SERVICE(duplicate_id_attrs),
-	BT_GATT_SERVICE(zero_handle_attrs),
+	BT_GATT_SERVICE(value_handle_attrs),
 	BT_GATT_SERVICE(ccc_refused_attrs),
 };
 

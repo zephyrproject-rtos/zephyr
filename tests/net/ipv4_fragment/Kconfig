@@ -1,0 +1,15 @@
+# Private config options for the IPv4 fragment test application
+
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "IPv4 fragment test application"
+
+config TEST_IPV4_FRAGMENT_RX_PAYLOAD_SUM
+	bool "Payload sums of received packets"
+	select NET_PKT_RX_PAYLOAD_SUM
+	help
+	  Turn on the payload sum of received packets, which a network driver
+	  selects, to test its use by the IPv4 reassembly.
+
+source "Kconfig.zephyr"

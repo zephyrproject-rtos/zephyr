@@ -861,7 +861,7 @@ void bt_hci_link_mode_change(struct net_buf *buf)
 		return;
 	}
 
-	LOG_DBG("hdl 0x%x mode %d intervel %d", handle, evt->mode, interval);
+	LOG_DBG("hdl 0x%x mode %d interval %d", handle, evt->mode, interval);
 
 	conn->br.mode = evt->mode;
 	bt_conn_notify_mode_changed(conn, evt->mode, interval);
