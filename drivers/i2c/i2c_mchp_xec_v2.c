@@ -982,7 +982,8 @@ static int i2c_xec_v2_transfer(const struct device *dev, struct i2c_msg *msgs, u
 		if (ret != 0) {
 			data->state = I2C_XEC_STATE_STOPPED;
 			data->read_discard = 0;
-			LOG_ERR("i2x_xfr: flags: %x error: %d", m->flags, ret);
+			LOG_ERR("i2x_xfr: target=0x%02x flags: %x error: %d", addr & 0x7FU,
+				m->flags, ret);
 			break;
 		}
 	}
