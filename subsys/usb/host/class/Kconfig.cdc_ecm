@@ -3,9 +3,9 @@
 
 config USBH_CDC_ECM_CLASS
 	bool "USB Communication Device Class (ECM) support [EXPERIMENTAL]"
-	depends on NETWORKING
+	depends on NETWORKING && NET_HOTPLUG
 	select EXPERIMENTAL
-	select NET_L2_ETHERNET
+	depends on NET_L2_ETHERNET
 	help
 	  USB Host Communication Device Class - Ethernet Control Model (CDC-ECM)
 	  implementation.

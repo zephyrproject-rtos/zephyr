@@ -119,7 +119,8 @@ struct cdc_ecm_host_data {
 	atomic_t flags;
 	struct usb_device *udev;
 	struct cdc_ecm_descriptors desc;
-	struct net_if *iface;
+	struct net_if *const iface;
+	struct net_eth_addr mac;
 	struct net_buf_pool *const ctrl_pool;
 	struct net_buf_pool *const rx_pool;
 	struct net_buf_pool *const tx_pool;
@@ -1701,7 +1702,6 @@ static int usbh_cdc_ecm_probe(struct usbh_class_data *const c_data, struct usb_d
 	struct cdc_ecm_host_data *const host_data = c_data->priv;
 	const struct cdc_ecm_comm_descriptors *const comm = &host_data->desc.comm;
 	const struct cdc_ecm_data_descriptors *const data = &host_data->desc.data;
-	struct net_eth_addr eth_mac;
 	uint16_t max_segment_size;
 	uint16_t mc_filters;
 	int ret;
@@ -1738,26 +1738,8 @@ static int usbh_cdc_ecm_probe(struct usbh_class_data *const c_data, struct usb_d
 	}
 
 	/* Device filters directed frames by this MAC, so reject if it cannot be read. */
-	ret = get_mac_address(host_data, &eth_mac);
+	ret = get_mac_address(host_data, &host_data->mac);
 	if (ret != 0) {
-		goto cleanup;
-	}
-
-	/*
-	 * net_if_set_link_addr() takes the interface lock, which net_if_up()/net_if_down()
-	 * hold while calling eth_start()/eth_stop(), so unlock here. usbh_cdc_ecm_probe() and
-	 * usbh_cdc_ecm_removed() are serialized.
-	 */
-
-	k_mutex_unlock(&host_data->mutex);
-
-	ret = net_if_set_link_addr(host_data->iface, eth_mac.addr, NET_ETH_ADDR_LEN,
-				   NET_LINK_ETHERNET);
-
-	k_mutex_lock(&host_data->mutex, K_FOREVER);
-
-	if (ret != 0) {
-		LOG_ERR("Failed to set MAC address: %d", ret);
 		goto cleanup;
 	}
 
@@ -1773,16 +1755,26 @@ static int usbh_cdc_ecm_probe(struct usbh_class_data *const c_data, struct usb_d
 		comm->ep_in->bEndpointAddress, data->iface->bInterfaceNumber,
 		data->iface->bAlternateSetting, data->ep_in->bEndpointAddress,
 		data->ep_out->bEndpointAddress, data->ep_out->wMaxPacketSize & 0x7FF,
-		eth_mac.addr[0], eth_mac.addr[1], eth_mac.addr[2], eth_mac.addr[3], eth_mac.addr[4],
-		eth_mac.addr[5], max_segment_size, mc_filters & 0x7FFF,
+		host_data->mac.addr[0], host_data->mac.addr[1], host_data->mac.addr[2],
+		host_data->mac.addr[3], host_data->mac.addr[4], host_data->mac.addr[5],
+		max_segment_size, mc_filters & 0x7FFF,
 		((mc_filters & BIT(15)) != 0) ? "imperfect" : "perfect");
 
-	/* Use ADMIN_UP, not net_if_is_admin_up(): NET_IF_UP is published after eth_start(). */
-	if (atomic_test_bit(&host_data->flags, CDC_ECM_DEVICE_FLAG_ADMIN_UP)) {
-		ret = enable_function(host_data);
-		if (ret != 0) {
-			goto cleanup;
-		}
+	/*
+	 * The net_if layer of the network stack brings the interface up when it
+	 * handles NET_EVENT_IF_REGISTERED. net_if_up() holds the interface
+	 * lock while it calls eth_start(), so unlock the class mutex here.
+	 */
+
+	k_mutex_unlock(&host_data->mutex);
+
+	ret = net_if_register(host_data->iface);
+
+	k_mutex_lock(&host_data->mutex, K_FOREVER);
+
+	if (ret != 0) {
+		LOG_ERR("Failed to register the interface: %d", ret);
+		goto cleanup;
 	}
 
 	k_mutex_unlock(&host_data->mutex);
@@ -1802,33 +1794,41 @@ cleanup:
 static int usbh_cdc_ecm_removed(struct usbh_class_data *const c_data)
 {
 	struct cdc_ecm_host_data *const host_data = c_data->priv;
+	int ret;
+
+	/*
+	 * Clear CDC_ECM_DEVICE_FLAG_CONNECTED first, so that eth_stop() and
+	 * disable_function() do not send requests to the device.
+	 */
+
+	k_mutex_lock(&host_data->mutex, K_FOREVER);
+	atomic_clear_bit(&host_data->flags, CDC_ECM_DEVICE_FLAG_CONNECTED);
+	k_mutex_unlock(&host_data->mutex);
+
+	net_eth_carrier_off(host_data->iface);
+
+	/*
+	 * net_if_unregister() takes the interface down and calls eth_stop(),
+	 * so do not hold the class mutex.
+	 */
+	ret = net_if_unregister(host_data->iface);
+	if (ret != 0) {
+		LOG_ERR("Failed to unregister the interface: %d", ret);
+	}
 
 	k_mutex_lock(&host_data->mutex, K_FOREVER);
 
 	/*
-	 * Clear CDC_ECM_DEVICE_FLAG_CONNECTED first so disable_function() skips
-	 * usbh_device_interface_set() for the gone device; disable_function() then clears
-	 * CDC_ECM_DEVICE_FLAG_FORWARDING and stops transfers, so late completion callbacks
-	 * only release their resources.
+	 * The network stack calls eth_stop() only for an interface that is
+	 * up. Disable the function here in case it did not.
 	 */
-
-	atomic_clear_bit(&host_data->flags, CDC_ECM_DEVICE_FLAG_CONNECTED);
-
 	disable_function(host_data);
 
 	reset_states(host_data);
 
-	LOG_INF("Device removed from net interface %d", net_if_get_by_iface(host_data->iface));
+	LOG_INF("Device removed");
 
 	k_mutex_unlock(&host_data->mutex);
-
-	/*
-	 * Bring the carrier down last: after disable_function() clears
-	 * CDC_ECM_DEVICE_FLAG_FORWARDING, notifications no longer update carrier; this off
-	 * overrides updates already submitted before teardown.
-	 */
-
-	net_eth_carrier_off(host_data->iface);
 
 	return 0;
 }
@@ -1837,17 +1837,10 @@ static void eth_iface_init(struct net_if *iface)
 {
 	const struct device *const dev = net_if_get_device(iface);
 	struct cdc_ecm_host_data *const host_data = dev->data;
-	uint8_t mac_addr[NET_ETH_ADDR_LEN];
 
-	k_mutex_lock(&host_data->mutex, K_FOREVER);
-	host_data->iface = iface;
-	k_mutex_unlock(&host_data->mutex);
-
-	gen_random_mac(mac_addr, 0x00, 0x00, 0x00);
-	net_if_set_link_addr(iface, mac_addr, NET_ETH_ADDR_LEN, NET_LINK_ETHERNET);
+	net_if_set_link_addr(iface, host_data->mac.addr, NET_ETH_ADDR_LEN, NET_LINK_ETHERNET);
 
 	ethernet_init(iface);
-	net_if_carrier_off(iface);
 }
 
 static int eth_start(const struct device *dev, struct net_if *iface)
@@ -1888,9 +1881,7 @@ static int eth_stop(const struct device *dev, struct net_if *iface)
 
 	atomic_clear_bit(&host_data->flags, CDC_ECM_DEVICE_FLAG_ADMIN_UP);
 
-	if (atomic_test_bit(&host_data->flags, CDC_ECM_DEVICE_FLAG_CONNECTED)) {
-		disable_function(host_data);
-	}
+	disable_function(host_data);
 
 	k_mutex_unlock(&host_data->mutex);
 
@@ -2050,7 +2041,12 @@ static const struct usbh_class_filter cdc_ecm_filters[] = {
 	USB_BUF_POOL_DEFINE(cdc_ecm_zlp_pool_##x, CDC_ECM_ZLP_POOL_COUNT, CDC_ECM_ZLP_BUF_SIZE,    \
 			    CDC_ECM_DATA_XFER_SLOT_UD_SIZE, NULL);                                 \
                                                                                                    \
+	DEVICE_DECLARE(usbh_cdc_ecm_##x);                                                          \
+	NET_IF_HOTPLUGGABLE(usbh_cdc_ecm_##x, 0, ETHERNET_L2, NET_L2_GET_CTX_TYPE(ETHERNET_L2),    \
+			    NET_ETH_MTU);                                                          \
+                                                                                                   \
 	static struct cdc_ecm_host_data cdc_ecm_host_data_##x = {                                  \
+		.iface = NET_IF_GET(usbh_cdc_ecm_##x, 0),                                          \
 		.mutex = Z_MUTEX_INITIALIZER(cdc_ecm_host_data_##x.mutex),                         \
 		.xfer_mutex = Z_MUTEX_INITIALIZER(cdc_ecm_host_data_##x.xfer_mutex),               \
 		.flags = ATOMIC_INIT(0),                                                           \
@@ -2060,9 +2056,9 @@ static const struct usbh_class_filter cdc_ecm_filters[] = {
 		.zlp_pool = &cdc_ecm_zlp_pool_##x,                                                 \
 	};                                                                                         \
                                                                                                    \
-	ETH_NET_DEVICE_INIT(usbh_cdc_ecm_##x, CONFIG_USBH_CDC_ECM_ETH_DRV_NAME #x, NULL, NULL,     \
-			    &cdc_ecm_host_data_##x, NULL, CONFIG_ETH_INIT_PRIORITY, &eth_api,      \
-			    NET_ETH_MTU);                                                          \
+	DEVICE_DEFINE(usbh_cdc_ecm_##x, CONFIG_USBH_CDC_ECM_ETH_DRV_NAME #x, NULL, NULL,           \
+		      &cdc_ecm_host_data_##x, NULL, POST_KERNEL, CONFIG_ETH_INIT_PRIORITY,         \
+		      &eth_api);                                                                   \
                                                                                                    \
 	USBH_DEFINE_CLASS(cdc_ecm_c_data_##x, &usbh_cdc_ecm_api, &cdc_ecm_host_data_##x,           \
 			  cdc_ecm_filters)
