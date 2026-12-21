@@ -1,0 +1,16 @@
+common:
+  tags:
+    - drivers
+    - ptp_clock
+    - ethernet
+    - ptp
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim/native/64
+tests:
+  drivers.ptp_clock.nxp_enet_qos_output: {}
+  drivers.ptp_clock.nxp_enet_qos_output.disabled:
+    extra_args:
+      - TEST_NXP_OUTPUT_DISABLED=ON
