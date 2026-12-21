@@ -1144,6 +1144,15 @@ static int h3_send_data_frame(struct http_client_ctx *client,
 	return 0;
 }
 
+/* The code the peer is given when it is asked to stop sending on the
+ * stream (RFC 9114 ch. 8.1).
+ */
+static void h3_set_stop_sending_code(int fd, uint64_t code)
+{
+	(void)zsock_setsockopt(fd, ZSOCK_SOL_QUIC, ZSOCK_QUIC_SO_STOP_SENDING_CODE, &code,
+			       sizeof(code));
+}
+
 /**
  * Signal end-of-response on the current request stream.
  *
@@ -1160,11 +1169,8 @@ static int h3_end_response(struct http_client_ctx *client)
 	 * erroneously send DATA frames after the HEADERS.
 	 */
 	int ret;
-	uint64_t stop_code = H3_NO_ERROR;
 
-	(void)zsock_setsockopt(client->fd, ZSOCK_SOL_QUIC,
-			       ZSOCK_QUIC_SO_STOP_SENDING_CODE,
-			       &stop_code, sizeof(stop_code));
+	h3_set_stop_sending_code(client->fd, H3_NO_ERROR);
 
 	ret = zsock_shutdown(client->fd, ZSOCK_SHUT_RDWR);
 	if (ret < 0) {
@@ -2547,6 +2553,14 @@ int h3_open_uni_streams(struct http_client_ctx *client, int quic_sock)
 	return 0;
 }
 
+/* Whether an error from the HTTP/3 code is a negated HTTP/3 error code,
+ * which ends the connection, rather than an errno value.
+ */
+bool h3_is_connection_error(int err)
+{
+	return err <= -H3_NO_ERROR && err >= -H3_VERSION_FALLBACK;
+}
+
 /**
  * Identify and register an incoming unidirectional stream.
  *
@@ -2638,7 +2652,10 @@ int h3_identify_uni_stream(struct http_client_ctx *client, int fd)
 		return H3_STREAM_IGNORED;
 
 	default:
-		/* Unknown stream types MUST be ignored per RFC 9114 */
+		/* Unknown stream types MUST be ignored per RFC 9114. The
+		 * stream carries H3_STREAM_CREATION_ERROR for its abort
+		 * (ch. 6.2).
+		 */
 		LOG_DBG("[%p] H3: Unknown uni stream type 0x%llx", client, stream_type);
 		zsock_close(fd);
 		return H3_STREAM_IGNORED;
@@ -2936,6 +2953,12 @@ static int handle_accepted_stream(struct http_client_ctx *client,
 		LOG_DBG("[%p] H3: Accepted peer unidirectional stream (fd=%d)", client,
 			stream_sock);
 
+		/* The code of a stream rejected before it was taken into use.
+		 * A critical stream is never stopped, so it keeps the code
+		 * unused.
+		 */
+		h3_set_stop_sending_code(stream_sock, H3_STREAM_CREATION_ERROR);
+
 		if (client == NULL) {
 			/* No client context yet, close and let it reconnect */
 			zsock_close(stream_sock);
@@ -3044,6 +3067,11 @@ int accept_h3_stream(int h3_conn_sock, int *stream_sock)
 			return -ENOENT;
 		}
 
+		/* A request stream stopped before the request ended is
+		 * cancelled, unless the response says otherwise.
+		 */
+		h3_set_stop_sending_code(new_socket, H3_REQUEST_CANCELLED);
+
 		ret = handle_accepted_stream(client, h3_conn_sock,
 					     new_socket,
 					     &addr, addrlen, idx);
@@ -3079,91 +3107,128 @@ static void remove_from_polled(int fd,
 	}
 }
 
-int h3_client_cleanup(struct http_client_ctx *client,
-		      struct zsock_pollfd fds[],
-		      int max_fds_count)
+/* The first stage of closing a client, with the connection still up: every
+ * fd of the connection is taken out of the polled set, and the request
+ * streams are handed over to the context. The context is returned for
+ * h3_conn_release(), which cannot find it any more once the connection is
+ * closed.
+ */
+struct h3_conn_ctx *h3_client_cleanup(struct http_client_ctx *client,
+				      struct zsock_pollfd fds[],
+				      int max_fds_count)
 {
 	struct h3_conn_ctx *ctx;
 
 	ctx = h3_get_conn_ctx(client);
+	if (ctx != NULL && !ctx->initialized) {
+		/* A free context handed out by the lookup, the client has none */
+		h3_conn_ctx_fds[ARRAY_INDEX(h3_conn_contexts, ctx)] = -1;
+		ctx = NULL;
+	}
+
 	if (ctx == NULL) {
 		LOG_DBG("[%p] H3 connection context not found", client);
 	} else {
-		if (ctx->peer_control_stream >= 0) {
-			remove_from_polled(ctx->peer_control_stream,
-					   fds, max_fds_count);
-			(void)zsock_close(ctx->peer_control_stream);
-			ctx->peer_control_stream = INVALID_SOCK;
-			ctx->peer_control_rx.data_len = 0;
-		}
+		remove_from_polled(ctx->peer_control_stream, fds, max_fds_count);
+		remove_from_polled(ctx->peer_qpack_encoder_stream, fds, max_fds_count);
+		remove_from_polled(ctx->peer_qpack_decoder_stream, fds, max_fds_count);
+		remove_from_polled(ctx->local_control_stream, fds, max_fds_count);
+		remove_from_polled(ctx->local_qpack_encoder_stream, fds, max_fds_count);
+		remove_from_polled(ctx->local_qpack_decoder_stream, fds, max_fds_count);
 
-		if (ctx->peer_qpack_encoder_stream >= 0) {
-			remove_from_polled(ctx->peer_qpack_encoder_stream,
-					   fds, max_fds_count);
-			(void)zsock_close(ctx->peer_qpack_encoder_stream);
-			ctx->peer_qpack_encoder_stream = INVALID_SOCK;
-			ctx->peer_qpack_encoder_rx.data_len = 0;
-		}
-
-		if (ctx->peer_qpack_decoder_stream >= 0) {
-			remove_from_polled(ctx->peer_qpack_decoder_stream,
-					   fds, max_fds_count);
-			(void)zsock_close(ctx->peer_qpack_decoder_stream);
-			ctx->peer_qpack_decoder_stream = INVALID_SOCK;
-			ctx->peer_qpack_decoder_rx.data_len = 0;
-		}
-
-		if (ctx->local_control_stream >= 0) {
-			remove_from_polled(ctx->local_control_stream,
-					   fds, max_fds_count);
-			(void)zsock_close(ctx->local_control_stream);
-			ctx->local_control_stream = INVALID_SOCK;
-		}
-
-		if (ctx->local_qpack_encoder_stream >= 0) {
-			remove_from_polled(ctx->local_qpack_encoder_stream,
-					   fds, max_fds_count);
-			(void)zsock_close(ctx->local_qpack_encoder_stream);
-			ctx->local_qpack_encoder_stream = INVALID_SOCK;
-		}
-
-		if (ctx->local_qpack_decoder_stream >= 0) {
-			remove_from_polled(ctx->local_qpack_decoder_stream,
-					   fds, max_fds_count);
-			(void)zsock_close(ctx->local_qpack_decoder_stream);
-			ctx->local_qpack_decoder_stream = INVALID_SOCK;
-		}
-
-		/*
-		 * Close all bidi request stream fds tracked in stream_sock[].
-		 * This triggers quic_stream_close_vmeth() -> quic_stream_unref()
-		 * which is the only path that returns QUIC stream pool slots.
-		 * Without this, leaked streams prevent new connections from
-		 * opening streams (STREAMS_BLOCKED with pool full).
+		/* The request streams tracked in stream_sock[] are closed by
+		 * h3_conn_release(), which returns them to the QUIC stream
+		 * pool. Closed here, each would end with a FIN, and the peer
+		 * would take a response cut short for a complete one.
 		 */
 		for (int j = 0; j < ARRAY_SIZE(client->h3.stream_sock); j++) {
 			int sfd = client->h3.stream_sock[j];
 
+			ctx->request_streams[j] = INVALID_SOCK;
 			if (sfd == INVALID_SOCK) {
 				continue;
 			}
 
 			remove_from_polled(sfd, fds, max_fds_count);
-			(void)zsock_close(sfd);
 			client->h3.stream_sock[j] = INVALID_SOCK;
 			client->h3.headers_sent[j] = false;
 			memset(&client->h3.streams[j], 0,
 			       sizeof(client->h3.streams[j]));
 
-			LOG_DBG("[%p] H3: closed stream fd %d on cleanup", client, sfd);
+			/* A critical stream of the peer is tracked here as well
+			 * until data arrives on it, and is closed as one.
+			 */
+			if (sfd == ctx->peer_control_stream ||
+			    sfd == ctx->peer_qpack_encoder_stream ||
+			    sfd == ctx->peer_qpack_decoder_stream) {
+				continue;
+			}
+
+			ctx->request_streams[j] = sfd;
+
+			LOG_DBG("[%p] H3: stream fd %d left for the release", client, sfd);
 		}
 
-		ctx->initialized = false;
+		/* The fd of the connection can be given to a new one as soon
+		 * as it is closed, which must not find this context. It stays
+		 * taken until h3_conn_release().
+		 */
+		h3_conn_ctx_fds[ARRAY_INDEX(h3_conn_contexts, ctx)] = -1;
 	}
 
 	remove_from_polled(client->h3.conn_sock, fds, max_fds_count);
 
-	return 0;
+	return ctx;
+}
+
+/* The second stage, once the connection is closed: its streams, for which
+ * nothing is sent any more. A critical stream closed while the connection is
+ * up is a connection error for the peer (RFC 9114 ch. 6.2.1), and a request
+ * stream would end with a FIN.
+ */
+void h3_conn_release(struct h3_conn_ctx *ctx)
+{
+	ARRAY_FOR_EACH(ctx->request_streams, i) {
+		if (ctx->request_streams[i] != INVALID_SOCK) {
+			(void)zsock_close(ctx->request_streams[i]);
+			ctx->request_streams[i] = INVALID_SOCK;
+		}
+	}
+
+	if (ctx->peer_control_stream >= 0) {
+		(void)zsock_close(ctx->peer_control_stream);
+		ctx->peer_control_stream = INVALID_SOCK;
+		ctx->peer_control_rx.data_len = 0;
+	}
+
+	if (ctx->peer_qpack_encoder_stream >= 0) {
+		(void)zsock_close(ctx->peer_qpack_encoder_stream);
+		ctx->peer_qpack_encoder_stream = INVALID_SOCK;
+		ctx->peer_qpack_encoder_rx.data_len = 0;
+	}
+
+	if (ctx->peer_qpack_decoder_stream >= 0) {
+		(void)zsock_close(ctx->peer_qpack_decoder_stream);
+		ctx->peer_qpack_decoder_stream = INVALID_SOCK;
+		ctx->peer_qpack_decoder_rx.data_len = 0;
+	}
+
+	if (ctx->local_control_stream >= 0) {
+		(void)zsock_close(ctx->local_control_stream);
+		ctx->local_control_stream = INVALID_SOCK;
+	}
+
+	if (ctx->local_qpack_encoder_stream >= 0) {
+		(void)zsock_close(ctx->local_qpack_encoder_stream);
+		ctx->local_qpack_encoder_stream = INVALID_SOCK;
+	}
+
+	if (ctx->local_qpack_decoder_stream >= 0) {
+		(void)zsock_close(ctx->local_qpack_decoder_stream);
+		ctx->local_qpack_decoder_stream = INVALID_SOCK;
+	}
+
+	ctx->initialized = false;
 }
 
 struct http_client_ctx *h3_find_client_for_uni_stream(int fd)
@@ -3171,7 +3236,8 @@ struct http_client_ctx *h3_find_client_for_uni_stream(int fd)
 	for (int i = 0; i < CONFIG_HTTP_SERVER_MAX_CLIENTS; i++) {
 		struct h3_conn_ctx *ctx = &h3_conn_contexts[i];
 
-		if (!ctx->initialized) {
+		/* A context that is being released has no connection */
+		if (!ctx->initialized || h3_conn_ctx_fds[i] < 0) {
 			continue;
 		}
 

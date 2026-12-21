@@ -22,6 +22,12 @@
 
 #include "certificate.h"
 
+/* Error code of the last RESET_STREAM the QUIC stack built */
+extern uint64_t quic_test_reset_error_code;
+
+/* ID of the last stream the QUIC stack sent a FIN for */
+extern uint64_t quic_test_fin_stream_id;
+
 #define SERVER_IPV4_ADDR "127.0.0.1"
 #define SERVER_PORT 18443
 #define ALT_SVC_DISABLED_PORT 18444
@@ -43,6 +49,14 @@
 #define H3_UNI_STREAM_PUSH 0x01
 #define H3_UNI_STREAM_QPACK_ENCODER 0x02
 #define H3_UNI_STREAM_QPACK_DECODER 0x03
+
+/* HTTP/3 error codes (RFC 9114 ch. 8.1) */
+#define H3_CLOSED_CRITICAL_STREAM 0x0104
+#define H3_FRAME_UNEXPECTED 0x0105
+#define H3_SETTINGS_ERROR 0x0109
+
+/* For a close that tells no HTTP/3 error code */
+#define H3_NO_CODE 0
 
 #define QPACK_STATIC_PATH_SLASH 1
 #define QPACK_STATIC_METHOD_GET 17
@@ -1229,8 +1243,17 @@ static void http_server_h3_before(void *fixture)
 	connect_h3_client(NULL);
 }
 
+/* The connection goes first: closing the server's control and QPACK streams
+ * while it is up would ask the server to stop sending on them, which closes
+ * a critical stream (RFC 9114 ch. 6.2.1).
+ */
 static void close_h3_client(void)
 {
+	if (client_conn_fd >= 0) {
+		(void)quic_connection_close(client_conn_fd);
+		client_conn_fd = -1;
+	}
+
 	for (size_t i = 0; i < tracked_stream_count; i++) {
 		if (tracked_stream_fds[i] < 0) {
 			continue;
@@ -1240,11 +1263,6 @@ static void close_h3_client(void)
 	}
 
 	tracked_stream_count = 0;
-
-	if (client_conn_fd >= 0) {
-		(void)quic_connection_close(client_conn_fd);
-		client_conn_fd = -1;
-	}
 
 	k_msleep(100);
 }
@@ -1777,8 +1795,8 @@ static int start_h3_session_with_control_data(const uint8_t *data, size_t len)
 	return control_fd;
 }
 
-/* The server gave up on the connection and still serves a new one */
-static void expect_connection_closed_and_server_alive(void)
+/* The server gave up on the connection */
+static void expect_connection_closed(void)
 {
 	int64_t end = k_uptime_get() + RECV_TIMEOUT_S * MSEC_PER_SEC;
 	struct zsock_pollfd pfd = {
@@ -1802,6 +1820,32 @@ static void expect_connection_closed_and_server_alive(void)
 
 	zassert_true((pfd.revents & ZSOCK_POLLHUP) != 0,
 		     "Connection was not closed (0x%x)", pfd.revents);
+}
+
+/* The server closed the connection for a connection error of HTTP/3, which
+ * it tells with the code in an application close (RFC 9114 ch. 8)
+ */
+static void expect_connection_error(uint64_t code)
+{
+	struct quic_peer_close peer_close = { 0 };
+	net_socklen_t optlen = sizeof(peer_close);
+	int ret;
+
+	expect_connection_closed();
+
+	ret = zsock_getsockopt(client_conn_fd, ZSOCK_SOL_QUIC, ZSOCK_QUIC_SO_PEER_CLOSE,
+			       &peer_close, &optlen);
+	zassert_ok(ret, "Failed to read the peer close (%d)", errno);
+	zassert_true(peer_close.application, "Expected an application close");
+	zassert_equal(peer_close.error_code, code,
+		      "Error code 0x%" PRIx64 ", expected 0x%" PRIx64,
+		      peer_close.error_code, code);
+}
+
+/* As above, and the server still serves a new connection */
+static void expect_connection_error_and_server_alive(uint64_t code)
+{
+	expect_connection_error(code);
 
 	close_h3_client();
 
@@ -1829,7 +1873,7 @@ ZTEST(server_h3_tests, test_h3_closed_control_stream_closes_connection)
 
 	end_client_stream(control_fd);
 
-	expect_connection_closed_and_server_alive();
+	expect_connection_error_and_server_alive(H3_CLOSED_CRITICAL_STREAM);
 }
 
 ZTEST(server_h3_tests, test_h3_closed_qpack_stream_closes_connection)
@@ -1845,7 +1889,7 @@ ZTEST(server_h3_tests, test_h3_closed_qpack_stream_closes_connection)
 
 	end_client_stream(qpack_fd);
 
-	expect_connection_closed_and_server_alive();
+	expect_connection_error_and_server_alive(H3_CLOSED_CRITICAL_STREAM);
 }
 
 ZTEST(server_h3_tests, test_h3_malformed_settings_closes_connection)
@@ -1855,7 +1899,70 @@ ZTEST(server_h3_tests, test_h3_malformed_settings_closes_connection)
 
 	(void)send_control_stream_data(settings, sizeof(settings));
 
-	expect_connection_closed_and_server_alive();
+	expect_connection_error_and_server_alive(H3_SETTINGS_ERROR);
+}
+
+ZTEST(server_h3_tests, test_h3_server_close_leaves_critical_streams_alone)
+{
+	/* A setting identifier without its value */
+	static const uint8_t settings[] = { H3_FRAME_SETTINGS, 0x01, 0x01 };
+
+	/* No stream has this ID and no error code this value. A FIN for a
+	 * stream of the server would replace the first, and the RESET_STREAM
+	 * that the client answers a STOP_SENDING with the second.
+	 */
+	quic_test_fin_stream_id = UINT64_MAX;
+	quic_test_reset_error_code = UINT64_MAX;
+
+	(void)send_control_stream_data(settings, sizeof(settings));
+
+	expect_connection_closed();
+
+	zassert_equal(quic_test_fin_stream_id, UINT64_MAX,
+		      "A FIN was sent for stream %" PRIu64, quic_test_fin_stream_id);
+	zassert_equal(quic_test_reset_error_code, UINT64_MAX,
+		      "Server stopped a critical stream (0x%" PRIx64 ")",
+		      quic_test_reset_error_code);
+}
+
+/* A server close with a response under way: the request stream gets no FIN,
+ * which would make the part sent so far look like the whole response.
+ */
+ZTEST(server_h3_tests, test_h3_server_close_ends_no_request_stream)
+{
+	/* A setting identifier without its value */
+	static const uint8_t settings[] = { H3_FRAME_SETTINGS, 0x01, 0x01 };
+	static const uint8_t payload[] = "chunk";
+	uint8_t response[MAX_RESPONSE_SIZE];
+	uint8_t data_frame[64];
+	uint8_t headers[32];
+	int stream_fd;
+	size_t len;
+	int ret;
+
+	stream_fd = open_client_stream(QUIC_STREAM_BIDIRECTIONAL);
+	len = build_headers_frame(headers, HTTP_POST, "/streaming");
+	send_all(stream_fd, headers, len);
+	len = build_data_frame(data_frame, payload, sizeof(payload) - 1);
+	send_all(stream_fd, data_frame, len);
+
+	/* The first part of the response, with more to come */
+	wait_for_socket_event(stream_fd, ZSOCK_POLLIN, RECV_TIMEOUT_S * MSEC_PER_SEC,
+			      "the start of the response");
+	ret = zsock_recv(stream_fd, response, sizeof(response), 0);
+	zassert_true(ret > 0, "No response on the request stream (%d)", errno);
+
+	quic_test_fin_stream_id = UINT64_MAX;
+
+	(void)send_control_stream_data(settings, sizeof(settings));
+
+	expect_connection_closed();
+
+	zassert_equal(quic_test_fin_stream_id, UINT64_MAX,
+		      "A FIN was sent for stream %" PRIu64, quic_test_fin_stream_id);
+
+	/* The streams of the closed connection are free for a new one */
+	expect_connection_error_and_server_alive(H3_SETTINGS_ERROR);
 }
 
 ZTEST(server_h3_tests, test_h3_client_goaway_keeps_connection)
@@ -1879,7 +1986,7 @@ ZTEST(server_h3_tests, test_h3_client_goaway_keeps_connection)
 	 */
 	end_client_stream(control_fd);
 
-	expect_connection_closed_and_server_alive();
+	expect_connection_error_and_server_alive(H3_CLOSED_CRITICAL_STREAM);
 }
 
 ZTEST(server_h3_tests, test_h3_get_captures_request_headers)
@@ -2332,7 +2439,8 @@ ZTEST(server_h3_tests, test_http1_alt_svc_is_service_scoped)
  * the server closes the connection and keeps running.
  */
 static void expect_request_stream_frame_closes_connection(const uint8_t *frame,
-							  size_t frame_len)
+							  size_t frame_len,
+							  uint64_t code)
 {
 	struct zsock_pollfd pfd;
 	uint8_t buf[8];
@@ -2356,18 +2464,12 @@ static void expect_request_stream_frame_closes_connection(const uint8_t *frame,
 	ret = zsock_recv(stream_fd, buf, sizeof(buf), 0);
 	zassert_true(ret <= 0, "Unexpected response data after frame 0x%02x (%d)", frame[0], ret);
 
-	/* The whole connection must be closed, not only the request stream:
-	 * the connection socket reports that the peer hung up.
-	 */
-	pfd.fd = client_conn_fd;
-	pfd.events = ZSOCK_POLLIN;
-	pfd.revents = 0;
-	ret = zsock_poll(&pfd, 1, RECV_TIMEOUT_S * MSEC_PER_SEC);
-	zassert_true(ret > 0, "Connection not closed after frame 0x%02x on request stream",
-		     frame[0]);
-	zassert_true((pfd.revents & ZSOCK_POLLHUP) != 0,
-		     "Connection still open after frame 0x%02x on request stream (0x%x)",
-		     frame[0], pfd.revents);
+	/* The whole connection must be closed, not only the request stream */
+	if (code == H3_NO_CODE) {
+		expect_connection_closed();
+	} else {
+		expect_connection_error(code);
+	}
 
 	/* Tear down this connection and confirm the server survived by
 	 * serving a fresh connection.
@@ -2384,35 +2486,35 @@ ZTEST(server_h3_tests, test_h3_goaway_on_request_stream_is_connection_error)
 {
 	static const uint8_t frame[] = { H3_FRAME_GOAWAY, 0x01, 0x00 };
 
-	expect_request_stream_frame_closes_connection(frame, sizeof(frame));
+	expect_request_stream_frame_closes_connection(frame, sizeof(frame), H3_FRAME_UNEXPECTED);
 }
 
 ZTEST(server_h3_tests, test_h3_settings_on_request_stream_is_connection_error)
 {
 	static const uint8_t frame[] = { H3_FRAME_SETTINGS, 0x00 };
 
-	expect_request_stream_frame_closes_connection(frame, sizeof(frame));
+	expect_request_stream_frame_closes_connection(frame, sizeof(frame), H3_FRAME_UNEXPECTED);
 }
 
 ZTEST(server_h3_tests, test_h3_cancel_push_on_request_stream_is_connection_error)
 {
 	static const uint8_t frame[] = { H3_FRAME_CANCEL_PUSH, 0x01, 0x00 };
 
-	expect_request_stream_frame_closes_connection(frame, sizeof(frame));
+	expect_request_stream_frame_closes_connection(frame, sizeof(frame), H3_FRAME_UNEXPECTED);
 }
 
 ZTEST(server_h3_tests, test_h3_max_push_id_on_request_stream_is_connection_error)
 {
 	static const uint8_t frame[] = { H3_FRAME_MAX_PUSH_ID, 0x01, 0x00 };
 
-	expect_request_stream_frame_closes_connection(frame, sizeof(frame));
+	expect_request_stream_frame_closes_connection(frame, sizeof(frame), H3_FRAME_UNEXPECTED);
 }
 
 ZTEST(server_h3_tests, test_h3_push_promise_on_request_stream_is_connection_error)
 {
 	static const uint8_t frame[] = { H3_FRAME_PUSH_PROMISE, 0x01, 0x00 };
 
-	expect_request_stream_frame_closes_connection(frame, sizeof(frame));
+	expect_request_stream_frame_closes_connection(frame, sizeof(frame), H3_FRAME_UNEXPECTED);
 }
 
 /* The server offers no dynamic table, so a field section must not refer to it
@@ -2429,7 +2531,7 @@ ZTEST(server_h3_tests, test_h3_dynamic_table_reference_is_connection_error)
 		0x80,                            /* indexed, dynamic table, index 0 */
 	};
 
-	expect_request_stream_frame_closes_connection(frame, sizeof(frame));
+	expect_request_stream_frame_closes_connection(frame, sizeof(frame), H3_NO_CODE);
 }
 
 ZTEST(server_h3_tests, test_h3_required_insert_count_is_connection_error)
@@ -2442,7 +2544,7 @@ ZTEST(server_h3_tests, test_h3_required_insert_count_is_connection_error)
 		0xc0U | QPACK_STATIC_PATH_SLASH,
 	};
 
-	expect_request_stream_frame_closes_connection(frame, sizeof(frame));
+	expect_request_stream_frame_closes_connection(frame, sizeof(frame), H3_NO_CODE);
 }
 
 ZTEST_SUITE(server_h3_function_tests, NULL, NULL, NULL, NULL, NULL);
