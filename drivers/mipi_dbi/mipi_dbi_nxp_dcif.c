@@ -37,6 +37,7 @@ struct mcux_dcif_dbi_config {
 	const struct device *clock_dev;
 	clock_control_subsys_t clock_subsys;
 	dcif_dbi_config_t dbi_config;
+	uint32_t dma_read_config;
 	uint16_t width;
 	uint16_t height;
 	const struct pinctrl_dev_config *pincfg;
@@ -328,7 +329,9 @@ static int mipi_dbi_dcif_write_display(const struct device *dev,
 		return -EINVAL;
 	}
 
-	DCIF_SetLayerStride(config->base, NXP_DCIF_DBI_LAYER, bytes_per_pixel * desc->pitch);
+	/* The DMA read sizes share the layer stride register. */
+	config->base->L[NXP_DCIF_DBI_LAYER].CTRLDESC_L[3] =
+		DCIF_CTRLDESC_L_PITCH(bytes_per_pixel * desc->pitch) | config->dma_read_config;
 	DCIF_SetLayerAddr(config->base, NXP_DCIF_DBI_LAYER, (uint32_t)framebuf);
 
 	if (pixfmt == PIXEL_FORMAT_NV12) {
@@ -435,6 +438,9 @@ static DEVICE_API(mipi_dbi, mcux_dcif_dbi_api) = {
 };
 
 #define MCUX_DCIF_DBI_DEVICE_INIT(n)							\
+	BUILD_ASSERT(DT_INST_PROP(n, dma_payload_size) >=				\
+		     DT_INST_PROP(n, dma_transaction_size),				\
+		     "DCIF DMA payload must be at least as large as a transaction");	\
 	static void mcux_dcif_dbi_config_func_##n(const struct device *dev)		\
 	{										\
 		IRQ_CONNECT(DT_INST_IRQN(n),						\
@@ -457,6 +463,10 @@ static DEVICE_API(mipi_dbi, mcux_dcif_dbi_api) = {
 		.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),				\
 		.reset_ctl = RESET_DT_SPEC_INST_GET_OR(n, {0}),				\
 		.reset = GPIO_DT_SPEC_INST_GET_OR(n, reset_gpios, {0}),			\
+		.dma_read_config =							\
+			DCIF_CTRLDESC_L_T_SIZE(						\
+				DT_INST_ENUM_IDX(n, dma_transaction_size)) |		\
+			DCIF_CTRLDESC_L_P_SIZE(DT_INST_ENUM_IDX(n, dma_payload_size)),	\
 		.dbi_config = {								\
 			.type = kDCIF_DbiTypeA_FixedE,					\
 			.format = kDCIF_DbiOutD8RGB332,					\
