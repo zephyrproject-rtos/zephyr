@@ -426,52 +426,53 @@ static const uint8_t *inputs[] = {test1, test2, test3, test4, test5, test6, test
 static const size_t in_lens[] = {sizeof(test1), sizeof(test2), sizeof(test3), sizeof(test4),
 				 sizeof(test5), sizeof(test6), sizeof(test7)};
 
-ZTEST(crypto_hash, test_sha224)
+ZTEST(crypto_hash_sha, test_sha224)
 {
 	run_vector_set(CRYPTO_HASH_ALGO_SHA224, 28, inputs, in_lens,
 		       (const uint8_t *const *)sha224_results_ptrs, 7);
 }
 
-ZTEST(crypto_hash, test_sha256)
+ZTEST(crypto_hash_sha, test_sha256)
 {
 	run_vector_set(CRYPTO_HASH_ALGO_SHA256, 32, inputs, in_lens,
 		       (const uint8_t *const *)sha256_results_ptrs, 7);
 }
 
-ZTEST(crypto_hash, test_sha384)
+ZTEST(crypto_hash_sha, test_sha384)
 {
 	run_vector_set(CRYPTO_HASH_ALGO_SHA384, 48, inputs, in_lens,
 		       (const uint8_t *const *)sha384_results_ptrs, 7);
 }
 
-ZTEST(crypto_hash, test_sha512)
+ZTEST(crypto_hash_sha, test_sha512)
 {
 	run_vector_set(CRYPTO_HASH_ALGO_SHA512, 64, inputs, in_lens,
 		       (const uint8_t *const *)sha512_results_ptrs, 7);
 }
 
-ZTEST(crypto_hash, test_sha3_224)
+ZTEST(crypto_hash_sha3, test_sha3_224)
 {
 	run_vector_set(CRYPTO_HASH_ALGO_SHA3_224, 28, inputs, in_lens,
 		       (const uint8_t *const *)sha3_224_results_ptrs, 7);
 }
 
-ZTEST(crypto_hash, test_sha3_256)
+ZTEST(crypto_hash_sha3, test_sha3_256)
 {
 	run_vector_set(CRYPTO_HASH_ALGO_SHA3_256, 32, inputs, in_lens,
 		       (const uint8_t *const *)sha3_256_results_ptrs, 7);
 }
 
-ZTEST(crypto_hash, test_sha3_384)
+ZTEST(crypto_hash_sha3, test_sha3_384)
 {
 	run_vector_set(CRYPTO_HASH_ALGO_SHA3_384, 48, inputs, in_lens,
 		       (const uint8_t *const *)sha3_384_results_ptrs, 7);
 }
 
-ZTEST(crypto_hash, test_sha3_512)
+ZTEST(crypto_hash_sha3, test_sha3_512)
 {
 	run_vector_set(CRYPTO_HASH_ALGO_SHA3_512, 64, inputs, in_lens,
 		       (const uint8_t *const *)sha3_512_results_ptrs, 7);
 }
 
-ZTEST_SUITE(crypto_hash, NULL, NULL, NULL, NULL, NULL);
+ZTEST_SUITE(crypto_hash_sha, NULL, NULL, NULL, NULL, NULL);
+ZTEST_SUITE(crypto_hash_sha3, NULL, NULL, NULL, NULL, NULL);
