@@ -3947,6 +3947,36 @@ ZTEST(net_socket_tls, test_poll_recv_on_netif_down)
 	k_sleep(TCP_TEARDOWN_TIMEOUT);
 }
 
+/* A fatal receive error while a record is held resets the session, so the
+ * retry of the send fails at once and does not flush the held record to the
+ * session that failed.
+ */
+ZTEST(net_socket_tls, test_send_held_record_after_recv_error)
+{
+	struct net_if *iface = net_if_get_default();
+	uint8_t rx_buf;
+	ssize_t ret;
+
+	held_record_prepare(false);
+
+	zassert_ok(net_if_down(iface), "Failed to bring the interface down");
+
+	/* recv() reports the error of the underlying socket */
+	ret = zsock_recv(c_sock, &rx_buf, sizeof(rx_buf), ZSOCK_MSG_DONTWAIT);
+	zassert_equal(ret, -1, "zsock_recv() should've failed");
+	zassert_equal(errno, ENETRESET, "Unexpected errno value: %d", errno);
+
+	test_netif_up(iface);
+
+	ret = zsock_send(c_sock, HELD_TEST_STR, strlen(HELD_TEST_STR), ZSOCK_MSG_DONTWAIT);
+	zassert_equal(ret, -1, "zsock_send() should've failed");
+	zassert_equal(errno, ECONNABORTED, "Unexpected errno value: %d", errno);
+
+	test_sockets_close();
+
+	k_sleep(TCP_TEARDOWN_TIMEOUT);
+}
+
 ZTEST(net_socket_tls, test_send_on_netif_down)
 {
 	struct net_if *iface = net_if_get_default();
