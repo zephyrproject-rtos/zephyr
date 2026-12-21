@@ -1768,9 +1768,12 @@ Networking
   user thread. An image with IP networking used to get a kernel heap of at least 280 bytes from
   that option alone. One that sets no :kconfig:option:`CONFIG_HEAP_MEM_POOL_SIZE` and enables
   nothing else that adds to the kernel heap now has none, and code that calls ``k_malloc()``
-  regardless, such as the websocket client without
-  :kconfig:option:`CONFIG_WEBSOCKET_DEDICATED_HEAP`, fails to link. Such applications need to set
-  :kconfig:option:`CONFIG_HEAP_MEM_POOL_SIZE`.
+  regardless fails to link. Such applications need to set
+  :kconfig:option:`CONFIG_HEAP_MEM_POOL_SIZE`. The websocket library declares its own need: without
+  :kconfig:option:`CONFIG_WEBSOCKET_DEDICATED_HEAP`, it adds
+  :kconfig:option:`CONFIG_HEAP_MEM_POOL_ADD_SIZE_WEBSOCKET` (1500 bytes by default) to the kernel
+  heap. An application that sets :kconfig:option:`CONFIG_HEAP_MEM_POOL_SIZE` below the new sum of
+  the declared needs gets a CMake warning, and its kernel heap gets the sum.
 
 * :kconfig:option:`CONFIG_NET_DHCPV4_MAX_REQUESTED_OPTIONS` now counts only the options added
   with :c:func:`net_dhcpv4_add_option_callback`, on top of the options the DHCPv4 client always
