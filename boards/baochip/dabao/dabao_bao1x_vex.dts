@@ -1,0 +1,298 @@
+/*
+ * Copyright (c) 2026 Baochip contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include <baochip/bao1x_vex.dtsi>
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+#include <zephyr/dt-bindings/i2c/i2c.h>
+#include <zephyr/dt-bindings/pinctrl/bao1x-pinctrl.h>
+
+/ {
+	model = "Baochip Dabao";
+	compatible = "baochip,dabao";
+
+	chosen {
+		zephyr,console = &uart2;
+		zephyr,shell-uart = &uart2;
+		zephyr,sram = &sram;
+		zephyr,flash = &rram;
+		zephyr,code-partition = &code_partition;
+		zephyr,entropy = &sce_trng;
+		zephyr,crypto-hash = &sce_hash;
+	};
+
+	aliases {
+		sdhc0 = &sdhc;
+		sw0 = &prog_button;
+		watchdog0 = &wdt;
+	};
+
+	buttons {
+		compatible = "gpio-keys";
+
+		/* PROG, which boot1 reads after a reset */
+		prog_button: button_0 {
+			label = "PROG";
+			gpios = <&gpioc 13 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+			zephyr,code = <INPUT_KEY_0>;
+		};
+	};
+};
+
+&rram {
+	partitions {
+		ranges;
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		/* boot0 and boot1, which checks, flashes and starts images */
+		boot_partition: partition@0 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x0 0x60000>;
+			label = "boot";
+			read-only;
+		};
+
+		/* The signature block of the image, which the signing tool adds */
+		signature_partition: partition@60000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x60000 0x300>;
+			label = "signature";
+			read-only;
+		};
+
+		code_partition: partition@60300 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x60300 0xffd00>;
+			label = "code";
+			read-only;
+		};
+	};
+};
+
+&pinctrl {
+	/* The console, on PB14 (TX) and PB13 (RX) */
+	uart2_default: uart2_default {
+		group1 {
+			pinmux = <BAO1X_PINMUX(BAO1X_PORT_B, 14, BAO1X_FUNC_AF1)>;
+			output-enable;
+		};
+
+		group2 {
+			pinmux = <BAO1X_PINMUX(BAO1X_PORT_B, 13, BAO1X_FUNC_AF1)>;
+			input-enable;
+			bias-pull-up;
+		};
+	};
+
+	/*
+	 * The SD host with one data line: CLK, CMD and DAT0 on PC0, PC1 and PC2. DAT2 and
+	 * DAT3 are not on the header.
+	 */
+	sdhc_default: sdhc_default {
+		group1 {
+			pinmux = <BAO1X_PINMUX(BAO1X_PORT_C, 0, BAO1X_FUNC_AF1)>;
+			output-enable;
+		};
+
+		group2 {
+			pinmux = <BAO1X_PINMUX(BAO1X_PORT_C, 1, BAO1X_FUNC_AF1)>,
+				 <BAO1X_PINMUX(BAO1X_PORT_C, 2, BAO1X_FUNC_AF1)>;
+			input-enable;
+			bias-pull-up;
+		};
+	};
+
+	/* On PB11 (SCL) and PB12 (SDA) */
+	i2c0_default: i2c0_default {
+		group1 {
+			pinmux = <BAO1X_PINMUX(BAO1X_PORT_B, 11, BAO1X_FUNC_AF1)>,
+				 <BAO1X_PINMUX(BAO1X_PORT_B, 12, BAO1X_FUNC_AF1)>;
+			bias-pull-up;
+		};
+	};
+
+	/*
+	 * Input 0 of the ADC is PA4, which is wired to PC9 on one pin of the header:
+	 * neither may pull it up
+	 */
+	adc_default: adc_default {
+		group1 {
+			pinmux = <BAO1X_PINMUX(BAO1X_PORT_A, 4, BAO1X_FUNC_GPIO)>,
+				 <BAO1X_PINMUX(BAO1X_PORT_C, 9, BAO1X_FUNC_GPIO)>;
+			input-enable;
+		};
+	};
+
+	/*
+	 * On PC11 (SCK), PC7 (SDO), PC8 (SDI) and PC12 (CS0), which the SD card interface
+	 * can use instead
+	 */
+	spi1_default: spi1_default {
+		group1 {
+			pinmux = <BAO1X_PINMUX(BAO1X_PORT_C, 11, BAO1X_FUNC_AF1)>,
+				 <BAO1X_PINMUX(BAO1X_PORT_C, 7, BAO1X_FUNC_AF1)>,
+				 <BAO1X_PINMUX(BAO1X_PORT_C, 12, BAO1X_FUNC_AF1)>;
+			output-enable;
+		};
+
+		group2 {
+			pinmux = <BAO1X_PINMUX(BAO1X_PORT_C, 8, BAO1X_FUNC_AF1)>;
+			input-enable;
+			bias-pull-up;
+		};
+	};
+
+	/* On PC0 (SCK), PC1 (SDO), PC2 (SDI) and PC3 (CS0) */
+	spi2_default: spi2_default {
+		group1 {
+			pinmux = <BAO1X_PINMUX(BAO1X_PORT_C, 0, BAO1X_FUNC_AF2)>,
+				 <BAO1X_PINMUX(BAO1X_PORT_C, 1, BAO1X_FUNC_AF2)>,
+				 <BAO1X_PINMUX(BAO1X_PORT_C, 3, BAO1X_FUNC_AF2)>;
+			output-enable;
+		};
+
+		group2 {
+			pinmux = <BAO1X_PINMUX(BAO1X_PORT_C, 2, BAO1X_FUNC_AF2)>;
+			input-enable;
+			bias-pull-up;
+		};
+	};
+
+	/* PWM1[1] to PWM1[3], on PB1, PB2 and PB3 */
+	pwm1_default: pwm1_default {
+		group1 {
+			pinmux = <BAO1X_PINMUX(BAO1X_PORT_B, 1, BAO1X_FUNC_AF3)>,
+				 <BAO1X_PINMUX(BAO1X_PORT_B, 2, BAO1X_FUNC_AF3)>,
+				 <BAO1X_PINMUX(BAO1X_PORT_B, 3, BAO1X_FUNC_AF3)>;
+			output-enable;
+		};
+	};
+
+	/*
+	 * PWM2[0] to PWM2[3], on PC0 to PC3, which
+	 * SPI2 and the SD card have as well. The PWM takes them once they
+	 * are in its pinctrl-0.
+	 */
+	pwm2_default: pwm2_default {
+		group1 {
+			pinmux = <BAO1X_PINMUX(BAO1X_PORT_C, 0, BAO1X_FUNC_AF3)>,
+				 <BAO1X_PINMUX(BAO1X_PORT_C, 1, BAO1X_FUNC_AF3)>,
+				 <BAO1X_PINMUX(BAO1X_PORT_C, 2, BAO1X_FUNC_AF3)>,
+				 <BAO1X_PINMUX(BAO1X_PORT_C, 3, BAO1X_FUNC_AF3)>;
+			output-enable;
+		};
+	};
+};
+
+&uart2 {
+	current-speed = <115200>;
+	pinctrl-0 = <&uart2_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+/* A socket for a card on the header needs this node and the disk below it enabled */
+&sdhc {
+	bus-width = <1>;
+	pinctrl-0 = <&sdhc_default>;
+	pinctrl-names = "default";
+
+	sdmmc: sdmmc {
+		compatible = "zephyr,sdmmc-disk";
+		disk-name = "SD";
+		status = "disabled";
+	};
+};
+
+/*
+ * PC13, the PROG pin, also has the board hold D+ and D- low: the driver uses it to
+ * disconnect from the host, which boot1 leaves connected.
+ */
+zephyr_udc0: &usb {
+	se0-gpios = <&gpioc 13 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+	status = "okay";
+};
+
+/* Of the inputs, only input 0 is on the header. Channel 4 is the temperature sensor. */
+&adc {
+	pinctrl-0 = <&adc_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&i2c0 {
+	clock-frequency = <I2C_BITRATE_STANDARD>;
+	pinctrl-0 = <&i2c0_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+/* The header has pins of ports B and C */
+&gpiob {
+	status = "okay";
+};
+
+&gpioc {
+	status = "okay";
+};
+
+/* Shares its pins with the SD card interface */
+&spi1 {
+	pinctrl-0 = <&spi1_default>;
+	pinctrl-names = "default";
+};
+
+&spi2 {
+	pinctrl-0 = <&spi2_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+/* boot1 leaves FCLK, the clock of the BIO, at the frequency of ACLK */
+&bio {
+	clock-frequency = <350000000>;
+};
+
+&sce_hash {
+	status = "okay";
+};
+
+&sce_aes {
+	status = "okay";
+};
+
+&sce_pke {
+	status = "okay";
+};
+
+&sce_trng {
+	status = "okay";
+};
+
+&timer0 {
+	status = "okay";
+};
+
+&wdt {
+	status = "okay";
+};
+
+&atimer_lo {
+	status = "okay";
+};
+
+&atimer_hi {
+	status = "okay";
+};
+
+/* Channels 5 to 7 are PWM1[1] to PWM1[3], channels 8 to 11 PWM2[0] to PWM2[3] */
+&pwm {
+	pinctrl-0 = <&pwm1_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};

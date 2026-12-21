@@ -1,0 +1,328 @@
+// Copyright (c) 2026 Baochip contributors
+// SPDX-License-Identifier: Apache-2.0
+//
+// The Baochip bao1x, as far as Zephyr uses it.
+
+// Only the vex core has the memory of the SoC on its bus. The BIO cores reach it through
+// bio_dma.
+rram: Memory.MappedMemory @ sysbus new Bus.BusPointRegistration { address: 0x60000000; cpu: cpu }
+    size: 0x400000
+
+sram: Memory.MappedMemory @ sysbus new Bus.BusPointRegistration { address: 0x61000000; cpu: cpu }
+    size: 0x200000
+
+// The RAM of the peripherals, which the uDMA reaches
+ifram0: Memory.MappedMemory @ sysbus 0x50000000
+    size: 0x20000
+
+ifram1: Memory.MappedMemory @ sysbus 0x50020000
+    size: 0x20000
+
+// The VexRiscv model has the external interrupt array and its mask and pending
+// CSRs built in. As on the chip, there is no CLINT.
+cpu: CPU.VexRiscv @ sysbus
+    cpuType: "rv32imac_zicsr_zifencei"
+    privilegedArchitecture: PrivilegedArchitecture.Priv1_12
+
+// The system timer. As on the chip, its alarm is on input 20 of the
+// interrupt array. The chip feeds one array to both the machine and the
+// supervisor mask, while the model has a separate set of inputs for the
+// supervisor mask, starting at 1000.
+ticktimer: Timers.Bao1xTickTimer @ sysbus 0xe001b000
+    frequency: 350000000
+    -> cpu@20 | cpu@1020
+    preinit:
+        include @bao1x_ticktimer.cs
+
+// TIMER0 of the CPU cluster, on input 30 of the interrupt array. It is the timer of
+// LiteX without the uptime registers, which the model has from 0x20 on.
+timer0: Timers.LiteX_Timer_CSR32 @ sysbus 0xe001c000
+    frequency: 350000000
+    -> cpu@30 | cpu@1030
+
+// The twenty banks of interrupts. Bank n is on input n of the interrupt array.
+irqarray0: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0004000
+    -> cpu@0 | cpu@1000
+    preinit:
+        include @bao1x_irqarray.cs
+
+irqarray1: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0005000
+    -> cpu@1 | cpu@1001
+
+irqarray2: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0010000
+    -> cpu@2 | cpu@1002
+
+irqarray3: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0011000
+    -> cpu@3 | cpu@1003
+
+irqarray4: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0012000
+    -> cpu@4 | cpu@1004
+
+irqarray5: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0013000
+    -> cpu@5 | cpu@1005
+
+irqarray6: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0014000
+    -> cpu@6 | cpu@1006
+
+irqarray7: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0015000
+    -> cpu@7 | cpu@1007
+
+irqarray8: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0016000
+    -> cpu@8 | cpu@1008
+
+irqarray9: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0017000
+    -> cpu@9 | cpu@1009
+
+irqarray10: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0006000
+    -> cpu@10 | cpu@1010
+
+irqarray11: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0007000
+    -> cpu@11 | cpu@1011
+
+irqarray12: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0008000
+    -> cpu@12 | cpu@1012
+
+irqarray13: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0009000
+    -> cpu@13 | cpu@1013
+
+irqarray14: Miscellaneous.Bao1xIrqArray @ sysbus 0xe000a000
+    -> cpu@14 | cpu@1014
+
+irqarray15: Miscellaneous.Bao1xIrqArray @ sysbus 0xe000b000
+    -> cpu@15 | cpu@1015
+
+irqarray16: Miscellaneous.Bao1xIrqArray @ sysbus 0xe000c000
+    -> cpu@16 | cpu@1016
+
+irqarray17: Miscellaneous.Bao1xIrqArray @ sysbus 0xe000d000
+    -> cpu@17 | cpu@1017
+
+irqarray18: Miscellaneous.Bao1xIrqArray @ sysbus 0xe000e000
+    -> cpu@18 | cpu@1018
+
+irqarray19: Miscellaneous.Bao1xIrqArray @ sysbus 0xe000f000
+    -> cpu@19 | cpu@1019
+
+// The uDMA: its clock gates and the resets of its peripherals, of which output n is
+// that of peripheral n, and its UARTs, which send from the IFRAM
+udma_ctrl: Miscellaneous.Bao1xUdmaCtrl @ sysbus 0x50100000
+    preinit:
+        include @bao1x_udma.cs
+
+uart0: UART.Bao1xUart @ sysbus 0x50101000
+    frequency: 99800000
+    RxIRQ -> irqarray5@0
+    TxIRQ -> irqarray5@1
+    RxCharIRQ -> irqarray5@2
+    ErrorIRQ -> irqarray5@3
+    preinit:
+        include @bao1x_uart.cs
+
+uart2: UART.Bao1xUart @ sysbus 0x50103000
+    frequency: 99800000
+    RxIRQ -> irqarray5@8
+    TxIRQ -> irqarray5@9
+    RxCharIRQ -> irqarray5@10
+    ErrorIRQ -> irqarray5@11
+
+// The SD host of the uDMA, which has no card unless one is attached
+sdhc: SD.Bao1xSdio @ sysbus 0x5010d000
+    frequency: 99800000
+    RxIRQ -> irqarray8@0
+    TxIRQ -> irqarray8@1
+    EotIRQ -> irqarray8@2
+    ErrIRQ -> irqarray8@3
+    preinit:
+        include @bao1x_sdio.cs
+
+// The ADC of the uDMA. The voltages of its pins are set from the monitor.
+adc: Analog.Bao1xAdc @ sysbus 0x50114000
+    frequency: 99800000
+    IRQ -> irqarray8@9
+    preinit:
+        include @bao1x_adc.cs
+
+// The IOX: the functions of the pins, the GPIO and its interrupts. Pads 0 to 95 are
+// PA0 to PF15. It gives the pads of ports B and C to the pins of the BIO.
+iox: GPIOPort.Bao1xIox @ sysbus 0x5012f000
+    IRQ -> irqarray10@0
+    [96-127] -> bio@[0-31]
+    preinit:
+        include @bao1x_iox.cs
+
+// The SPI masters of the uDMA. A device at 0 to 3 is on that chip select, and a
+// device at 4 + n on the pin of the GPIO that drives input n of the master.
+spi1: SPI.Bao1xSpim @ sysbus 0x50106000
+    RxIRQ -> irqarray6@4
+    TxIRQ -> irqarray6@5
+    CmdIRQ -> irqarray6@6
+    EotIRQ -> irqarray6@7
+    preinit:
+        include @bao1x_spim.cs
+
+spi2: SPI.Bao1xSpim @ sysbus 0x50107000
+    RxIRQ -> irqarray6@8
+    TxIRQ -> irqarray6@9
+    CmdIRQ -> irqarray6@10
+    EotIRQ -> irqarray6@11
+
+// The I2C master of the uDMA
+i2c0: I2C.Bao1xI2c @ sysbus 0x50109000
+    RxIRQ -> irqarray7@0
+    TxIRQ -> irqarray7@1
+    CmdIRQ -> irqarray7@2
+    EotIRQ -> irqarray7@3
+    NackIRQ -> irqarray12@8
+    ErrIRQ -> irqarray12@12
+    preinit:
+        include @bao1x_i2c.cs
+
+// The clock generator, with the internal oscillator and the crystal
+cgu: Miscellaneous.Bao1x_CGU @ sysbus 0x40040000
+    preinit:
+        include @bao1x_cgu.cs
+
+// The watchdog of the SoC, on PCLK
+wdt: Timers.Bao1x_Watchdog @ sysbus 0x40041000
+    frequency: 43750000
+    -> irqarray2@13
+    preinit:
+        include @bao1x_wdt.cs
+
+// The timer unit of the SoC, on PCLK. Its reference clock is the 48 MHz clock of the
+// system divided by 1000.
+atimer: Timers.Bao1x_ATimer @ sysbus 0x40043000
+    frequency: 43750000
+    referenceFrequency: 48000
+    IRQ0 -> irqarray2@11
+    IRQ1 -> irqarray2@12
+    preinit:
+        include @bao1x_atimer.cs
+
+// The always-on domain: its system controller, which gathers the interrupts of its
+// devices, its RTC on the 32 kHz clock, and its timer unit, whose reference clock is the
+// 32 kHz clock divided by 32. The rate of the clock of its bus is not known, and the
+// model takes the 32 kHz clock for it.
+rtc: Timers.Bao1x_RTC @ sysbus 0x40061000
+    frequency: 32768
+    -> ao_sysctrl@1
+    preinit:
+        include @bao1x_ao.cs
+
+ao_sysctrl: Miscellaneous.Bao1x_AO_Sysctrl @ sysbus 0x40060000
+    rtc: rtc
+    -> irqarray2@14
+
+atimer_ao: Timers.Bao1x_ATimer @ sysbus 0x40063000
+    frequency: 32768
+    referenceFrequency: 1024
+    IRQ0 -> ao_sysctrl@2
+    IRQ1 -> ao_sysctrl@2
+
+// The four timers of the PWM, on PCLK, and their events
+pwm: Timers.Bao1x_PWM @ sysbus 0x50120000
+    frequency: 43750000
+    lowSpeedFrequency: 48000000
+    IRQ0 -> irqarray9@12
+    IRQ1 -> irqarray9@13
+    IRQ2 -> irqarray9@14
+    IRQ3 -> irqarray9@15
+    preinit:
+        include @bao1x_pwm.cs
+
+// The four BIO cores. Each runs from private RAM at address 0, which the vex
+// core reaches from 0x50125000 on, and stays halted until the vex core enables
+// it. A core is a plain RV32IMC core, and the BIO gives it the I/O registers
+// that a BIO core has in place of x16 to x31, for the instructions that the BIO
+// knows.
+bio0: CPU.RiscV32 @ sysbus
+    cpuType: "rv32imc_zicsr"
+    hartId: 1
+    timeProvider: empty
+    init:
+        IsHalted true
+
+bio0_ram: Memory.MappedMemory @ {
+        sysbus 0x50125000;
+        sysbus new Bus.BusPointRegistration { address: 0x0; cpu: bio0 }
+    }
+    size: 0x1000
+
+bio1: CPU.RiscV32 @ sysbus
+    cpuType: "rv32imc_zicsr"
+    hartId: 2
+    timeProvider: empty
+    init:
+        IsHalted true
+
+bio1_ram: Memory.MappedMemory @ {
+        sysbus 0x50126000;
+        sysbus new Bus.BusPointRegistration { address: 0x0; cpu: bio1 }
+    }
+    size: 0x1000
+
+bio2: CPU.RiscV32 @ sysbus
+    cpuType: "rv32imc_zicsr"
+    hartId: 3
+    timeProvider: empty
+    init:
+        IsHalted true
+
+bio2_ram: Memory.MappedMemory @ {
+        sysbus 0x50127000;
+        sysbus new Bus.BusPointRegistration { address: 0x0; cpu: bio2 }
+    }
+    size: 0x1000
+
+bio3: CPU.RiscV32 @ sysbus
+    cpuType: "rv32imc_zicsr"
+    hartId: 4
+    timeProvider: empty
+    init:
+        IsHalted true
+
+bio3_ram: Memory.MappedMemory @ {
+        sysbus 0x50128000;
+        sysbus new Bus.BusPointRegistration { address: 0x0; cpu: bio3 }
+    }
+    size: 0x1000
+
+bio: Miscellaneous.Bao1xBio @ sysbus 0x50124000
+    frequency: 700000000
+    core0: bio0
+    core1: bio1
+    core2: bio2
+    core3: bio3
+    IRQ0 -> irqarray18@0
+    IRQ1 -> irqarray18@1
+    IRQ2 -> irqarray18@2
+    IRQ3 -> irqarray18@3
+    [0-63] -> iox@[96-159]
+    preinit:
+        include @bao1x_bio.cs
+
+// The memory and the peripherals of the SoC as the BIO cores reach them
+bio_dma: Miscellaneous.Bao1xBioDma @ {
+        sysbus new Bus.BusPointRegistration { address: 0x40000000; cpu: bio0 };
+        sysbus new Bus.BusPointRegistration { address: 0x40000000; cpu: bio1 };
+        sysbus new Bus.BusPointRegistration { address: 0x40000000; cpu: bio2 };
+        sysbus new Bus.BusPointRegistration { address: 0x40000000; cpu: bio3 }
+    }
+    bio: bio
+    host: cpu
+
+// The security and crypto engine: its RAM, and its DMA, hash, public key, AES, random
+// number and ALU blocks. Each block pulses its interrupt when it is done.
+sce: Miscellaneous.Bao1x_SCE @ sysbus 0x40020000
+    host: cpu
+    TrngIRQ -> irqarray3@0
+    AesIRQ -> irqarray3@1
+    PkeIRQ -> irqarray3@2
+    HashIRQ -> irqarray3@3
+    AluIRQ -> irqarray3@4
+    IchIRQ -> irqarray3@5
+    SchIRQ -> irqarray3@6
+    XchIRQ -> irqarray3@7
+    ErrorIRQ -> irqarray13@1
+    preinit:
+        include @bao1x_sce.cs

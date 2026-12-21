@@ -1,0 +1,34 @@
+/*
+ * Copyright (c) 2026 Baochip contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include <baochip/bao1x_bio.dtsi>
+
+/ {
+	model = "Baochip Dabao BIO core";
+	compatible = "baochip,bao1x-bio-core";
+
+	chosen {
+		zephyr,sram = &bio_ram;
+		zephyr,ram-console = &bio_console;
+	};
+};
+
+/*
+ * The last 128 bytes of the RAM are the console, at an address that the vex
+ * core knows.
+ */
+&bio_ram {
+	reg = <0x0 0xf80>;
+};
+
+&soc {
+	bio_console: memory@f80 {
+		compatible = "zephyr,memory-region";
+		reg = <0xf80 0x80>;
+		zephyr,memory-region = "CONSOLE";
+	};
+};
