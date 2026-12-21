@@ -1831,6 +1831,8 @@ int dns_validate_msg(struct dns_resolve_context *ctx,
 		     uint16_t *query_hash,
 		     int recv_server_idx)
 {
+	/* A reply given to several queries is cached once, for the first one */
+	bool add_to_cache __maybe_unused = *query_idx < 0;
 	uint32_t ttl; /* RR ttl, so far it is not passed to caller */
 	struct dns_addrinfo info = {0};
 	int items;
@@ -2008,8 +2010,10 @@ int dns_validate_msg(struct dns_resolve_context *ctx,
 		case DNS_RESPONSE_SRV:
 		case DNS_RESPONSE_DATA:
 #ifdef CONFIG_DNS_RESOLVER_CACHE
-			dns_cache_add(&dns_cache,
-				ctx->queries[*query_idx].query, &info, ttl);
+			if (add_to_cache) {
+				dns_cache_add(&dns_cache, ctx->queries[*query_idx].query, &info,
+					      ttl);
+			}
 #endif /* CONFIG_DNS_RESOLVER_CACHE */
 			items++;
 			break;
@@ -2082,19 +2086,25 @@ quit:
 	return ret;
 }
 
-/* Must be invoked with context lock held */
-static int dns_read(struct dns_resolve_context *ctx,
-		    struct net_buf *dns_data, size_t buf_len,
-		    uint16_t *dns_id,
-		    struct net_buf *dns_cname,
-		    uint16_t *query_hash,
-		    int recv_server_idx)
+/* Handle a reply for one pending query. The slot is looked up from the reply
+ * when query_idx is negative, else the reply is handled for that slot.
+ * The slot the reply was handled for is returned in *slot_idx.
+ *
+ * Must be invoked with context lock held
+ */
+static int dns_read_slot(struct dns_resolve_context *ctx,
+			 struct net_buf *dns_data, size_t buf_len,
+			 uint16_t *dns_id,
+			 struct net_buf *dns_cname,
+			 uint16_t *query_hash,
+			 int recv_server_idx,
+			 int query_idx,
+			 int *slot_idx)
 {
 	/* Helper struct to track the dns msg received from the server */
 	struct dns_msg_t dns_msg;
 	int data_len;
 	int ret;
-	int query_idx = -1;
 
 	data_len = MIN(buf_len, DNS_RESOLVER_MAX_BUF_SIZE);
 
@@ -2103,6 +2113,7 @@ static int dns_read(struct dns_resolve_context *ctx,
 
 	ret = dns_validate_msg(ctx, &dns_msg, dns_id, &query_idx,
 			       dns_cname, query_hash, recv_server_idx);
+	*slot_idx = query_idx;
 
 	if (ret == DNS_REPLY_WRONG_SERVER) {
 		/* Reply arrived on a server socket we did not query for this
@@ -2164,6 +2175,49 @@ static int dns_read(struct dns_resolve_context *ctx,
 	}
 
 	return 0;
+}
+
+/* Must be invoked with context lock held */
+static int dns_read(struct dns_resolve_context *ctx,
+		    struct net_buf *dns_data, size_t buf_len,
+		    uint16_t *dns_id,
+		    struct net_buf *dns_cname,
+		    uint16_t *query_hash,
+		    int recv_server_idx)
+{
+	int first_idx = -1;
+	int idx;
+	int ret;
+
+	ret = dns_read_slot(ctx, dns_data, buf_len, dns_id, dns_cname, query_hash,
+			    recv_server_idx, -1, &first_idx);
+
+	/* The id of an mDNS query and of its reply is 0, so the reply is
+	 * matched by the name only. Several pending queries of one name all
+	 * asked for this answer: give it to each of them, not only to the
+	 * first one found.
+	 *
+	 * Do not wait for a second reply for the second query. The replies are
+	 * multicast and a responder must not multicast a record again within a
+	 * second (RFC 6762 ch. 6), so two queries sent shortly after each other
+	 * normally get one reply. Without this the second query would run into
+	 * its timeout.
+	 */
+	if (ret == 0 && *dns_id == 0 && first_idx >= 0) {
+		for (int i = 0; i < CONFIG_DNS_NUM_CONCUR_QUERIES; i++) {
+			if (i == first_idx ||
+			    ctx->queries[i].cb == NULL || ctx->queries[i].query == NULL ||
+			    ctx->queries[i].id != 0 ||
+			    ctx->queries[i].query_hash != *query_hash) {
+				continue;
+			}
+
+			(void)dns_read_slot(ctx, dns_data, buf_len, dns_id, dns_cname,
+					    query_hash, recv_server_idx, i, &idx);
+		}
+	}
+
+	return ret;
 }
 
 static int set_ttl_hop_limit(int sock, int level, int option, int new_limit)
