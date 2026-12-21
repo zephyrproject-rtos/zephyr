@@ -164,6 +164,14 @@ static int runtime_suspend(const struct device *dev, bool async,
 	}
 	ret = 0;
 
+	/*
+	 * A power domain may already have suspended the device while a runtime
+	 * reference was held.
+	 */
+	if (pm->base.state == PM_DEVICE_STATE_SUSPENDED) {
+		goto release_domain;
+	}
+
 	if (async) {
 		/* queue suspend */
 #ifdef CONFIG_PM_DEVICE_RUNTIME_ASYNC
@@ -174,6 +182,7 @@ static int runtime_suspend(const struct device *dev, bool async,
 		(void)k_work_schedule_for_queue(&pm_device_runtime_wq, &pm->work, delay);
 #endif /* CONFIG_PM_DEVICE_RUNTIME_USE_SYSTEM_WQ */
 #endif /* CONFIG_PM_DEVICE_RUNTIME_ASYNC */
+		goto unlock;
 	} else {
 		/* suspend now */
 		ret = pm->base.action_cb(pm->dev, PM_DEVICE_ACTION_SUSPEND);
@@ -183,12 +192,13 @@ static int runtime_suspend(const struct device *dev, bool async,
 		}
 
 		pm->base.state = PM_DEVICE_STATE_SUSPENDED;
+	}
 
-		/* Now put the domain */
-		if (atomic_test_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_PD_CLAIMED)) {
-			(void)pm_device_runtime_put(PM_DOMAIN(dev->pm_base));
-			atomic_clear_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_PD_CLAIMED);
-		}
+release_domain:
+	/* Now put the domain */
+	if (atomic_test_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_PD_CLAIMED)) {
+		(void)pm_device_runtime_put(PM_DOMAIN(dev->pm_base));
+		atomic_clear_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_PD_CLAIMED);
 	}
 
 unlock:
@@ -413,7 +423,7 @@ end:
 
 static int put_sync_locked(const struct device *dev)
 {
-	int ret;
+	int ret = 0;
 	struct pm_device_isr *pm = dev->pm_isr;
 	uint32_t flags = pm->base.flags;
 
@@ -423,12 +433,14 @@ static int put_sync_locked(const struct device *dev)
 
 	pm->base.usage--;
 	if (pm->base.usage == 0U) {
-		ret = pm->base.action_cb(dev, PM_DEVICE_ACTION_SUSPEND);
-		if (ret < 0) {
-			pm->base.usage++;
-			return ret;
+		if (pm->base.state != PM_DEVICE_STATE_SUSPENDED) {
+			ret = pm->base.action_cb(dev, PM_DEVICE_ACTION_SUSPEND);
+			if (ret < 0) {
+				pm->base.usage++;
+				return ret;
+			}
+			pm->base.state = PM_DEVICE_STATE_SUSPENDED;
 		}
-		pm->base.state = PM_DEVICE_STATE_SUSPENDED;
 
 		if (flags & BIT(PM_DEVICE_FLAG_PD_CLAIMED)) {
 			const struct device *domain = PM_DOMAIN(&pm->base);

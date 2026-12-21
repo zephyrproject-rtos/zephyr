@@ -11,6 +11,7 @@
 
 #define TEST_DEV DT_NODELABEL(test_dev_soc_state_change)
 #define TEST_ROLLBACK_DEV DT_NODELABEL(test_rollback_dev_soc_state_change)
+#define TEST_ISR_DEV DT_NODELABEL(test_isr_dev_soc_state_change)
 
 static int testing_domain_on_notitication;
 static int testing_domain_off_notitication;
@@ -19,6 +20,7 @@ static int testing_dev_resume;
 static bool testing_dev_fail_turn_on;
 static int testing_suspend_error;
 static int testing_state_entries;
+static int testing_isr_dev_actions;
 
 void pm_state_set(enum pm_state state, uint8_t substate_id)
 {
@@ -104,6 +106,19 @@ PM_DEVICE_DT_DEFINE(TEST_ROLLBACK_DEV, dev_pm_action);
 DEVICE_DT_DEFINE(TEST_ROLLBACK_DEV, NULL, PM_DEVICE_DT_GET(TEST_ROLLBACK_DEV), NULL, NULL,
 		 PRE_KERNEL_1, CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, NULL);
 
+static int isr_dev_pm_action(const struct device *dev, enum pm_device_action action)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(action);
+
+	testing_isr_dev_actions++;
+	return 0;
+}
+
+PM_DEVICE_DT_DEFINE(TEST_ISR_DEV, isr_dev_pm_action, PM_DEVICE_ISR_SAFE);
+DEVICE_DT_DEFINE(TEST_ISR_DEV, NULL, PM_DEVICE_DT_GET(TEST_ISR_DEV), NULL, NULL, PRE_KERNEL_1,
+		 CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, NULL);
+
 static void check_resumed(int expected)
 {
 	const struct device *dev = DEVICE_DT_GET(TEST_DEV);
@@ -182,6 +197,7 @@ ZTEST(power_domain_soc_state_change_1cpu, test_power_domain_soc_state_change)
 	const struct device *dev = DEVICE_DT_GET(TEST_DEV);
 	const struct device *rollback_dev = DEVICE_DT_GET(TEST_ROLLBACK_DEV);
 	enum pm_device_state device_state;
+	int suspend_count;
 	uint8_t num_states;
 
 	num_states = pm_state_cpu_get_all(_current_cpu->id, &cpu_states);
@@ -214,7 +230,16 @@ ZTEST(power_domain_soc_state_change_1cpu, test_power_domain_soc_state_change)
 	check_child_suspend_rejected(cpu_states, num_states, dev, rollback_dev, -EBUSY);
 	check_child_suspend_rejected(cpu_states, num_states, dev, rollback_dev, -ENOTSUP);
 
-	zassert_ok(pm_device_runtime_put(dev));
+	testing_dev_suspend = 0;
+	testing_dev_resume = 0;
+	zassert_true(atomic_test_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_PD_CLAIMED));
+	zassert_ok(pm_device_action_run(dev, PM_DEVICE_ACTION_SUSPEND));
+	suspend_count = testing_dev_suspend;
+	zassert_ok(pm_device_runtime_put_async(dev, K_NO_WAIT));
+	k_msleep(10);
+	zassert_equal(testing_dev_suspend, suspend_count,
+		      "async put repeated an existing suspend");
+	zassert_false(atomic_test_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_PD_CLAIMED));
 	zassert_ok(pm_device_runtime_put(rollback_dev));
 	zassert_ok(pm_device_runtime_disable(rollback_dev));
 	zassert_ok(pm_device_runtime_disable(dev));
@@ -248,15 +273,51 @@ ZTEST(power_domain_soc_state_change_1cpu, test_power_domain_soc_state_change)
 	zassert_equal(testing_domain_off_notitication, 2);
 	check_resumed(2);
 
+	zassert_ok(pm_device_runtime_enable(dev));
+	zassert_ok(pm_device_runtime_get(dev));
 	testing_dev_fail_turn_on = true;
 
 	state = &cpu_states[2];
-	/* Sleep to transition to STATE: STANDBY */
-	k_usleep(state->min_residency_us + state->exit_latency_us);
+	force_state_once(cpu_states, num_states, state);
 
 	zassert_equal(testing_domain_on_notitication, 3);
 	zassert_equal(testing_domain_off_notitication, 3);
-	check_not_resumed(3, 2);
+	check_not_resumed(4, 3);
+	zassert_equal(pm_device_runtime_usage(dev), 1);
+	zassert_true(atomic_test_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_TURN_ON_FAILED));
+
+	testing_dev_fail_turn_on = false;
+	suspend_count = testing_dev_suspend;
+	zassert_ok(pm_device_runtime_put(dev));
+	zassert_equal(testing_dev_suspend, suspend_count,
+		      "put repeated suspend after failed turn on");
+	zassert_equal(pm_device_runtime_usage(dev), 0);
+	zassert_true(atomic_test_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_TURN_ON_FAILED));
+
+	zassert_ok(pm_device_action_run(dev, PM_DEVICE_ACTION_TURN_OFF));
+	zassert_ok(pm_device_action_run(dev, PM_DEVICE_ACTION_TURN_ON));
+	zassert_ok(pm_device_runtime_disable(dev));
+}
+
+ZTEST(power_domain_soc_state_change_1cpu, test_isr_safe_put_after_external_suspend)
+{
+	const struct device *dev = DEVICE_DT_GET(TEST_ISR_DEV);
+	enum pm_device_state state;
+	int action_count;
+
+	zassert_ok(pm_device_runtime_enable(dev));
+	zassert_ok(pm_device_runtime_get(dev));
+	zassert_ok(pm_device_action_run(dev, PM_DEVICE_ACTION_SUSPEND));
+	action_count = testing_isr_dev_actions;
+
+	zassert_ok(pm_device_runtime_put(dev));
+	zassert_equal(testing_isr_dev_actions, action_count,
+		      "ISR-safe put repeated an existing suspend");
+	zassert_equal(pm_device_runtime_usage(dev), 0);
+	zassert_ok(pm_device_state_get(dev, &state));
+	zassert_equal(state, PM_DEVICE_STATE_SUSPENDED);
+
+	zassert_ok(pm_device_runtime_disable(dev));
 }
 
 ZTEST_SUITE(power_domain_soc_state_change_1cpu, NULL, NULL, ztest_simple_1cpu_before,

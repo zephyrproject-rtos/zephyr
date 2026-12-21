@@ -45,6 +45,11 @@
 		power-domains = <&test_soc_state_domain>;
 		status = "okay";
 	};
+
+	test_isr_dev_soc_state_change: test_isr_dev_soc_state_change {
+		compatible = "test-device-pm";
+		status = "okay";
+	};
 };
 
 &cpu0 {
