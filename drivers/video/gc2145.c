@@ -1420,7 +1420,7 @@ static int gc2145_init(const struct device *dev)
 				       VIDEO_BUS_TYPE_PARALLEL),				\
 	};											\
 												\
-	DEVICE_DT_INST_DEFINE(n, &gc2145_init, NULL, &gc2145_data_##n, &gc2145_cfg_##n,		\
+	DEVICE_DT_INST_DEFINE(n, gc2145_init, NULL, &gc2145_data_##n, &gc2145_cfg_##n,		\
 			      POST_KERNEL, CONFIG_VIDEO_INIT_PRIORITY, &gc2145_driver_api);	\
 												\
 	VIDEO_DEVICE_DEFINE(gc2145_##n, DEVICE_DT_INST_GET(n), NULL);

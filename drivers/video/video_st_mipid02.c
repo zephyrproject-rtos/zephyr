@@ -445,7 +445,7 @@ static int mipid02_init(const struct device *dev)
 					MIPID02_MODE_REG2_PCLK_INV : 0),			\
 	};											\
 												\
-	DEVICE_DT_INST_DEFINE(n, &mipid02_init, NULL, &mipid02_data_##n, &mipid02_cfg_##n,	\
+	DEVICE_DT_INST_DEFINE(n, mipid02_init, NULL, &mipid02_data_##n, &mipid02_cfg_##n,	\
 			      POST_KERNEL, CONFIG_VIDEO_INIT_PRIORITY, &mipid02_driver_api);	\
 												\
 	VIDEO_DEVICE_DEFINE(mipid02_##n, DEVICE_DT_INST_GET(n), NULL);

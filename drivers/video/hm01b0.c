@@ -608,7 +608,7 @@ static int hm01b0_init(const struct device *dev)
 			[HM01B0_CTRL_VFLIP] = {.id = VIDEO_CID_VFLIP},                             \
 		},                                                                                 \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(inst, &hm01b0_init, NULL, &hm01b0_data_##inst,                    \
+	DEVICE_DT_INST_DEFINE(inst, hm01b0_init, NULL, &hm01b0_data_##inst,                     \
 			      &hm01b0_config_##inst, POST_KERNEL, CONFIG_VIDEO_INIT_PRIORITY,   \
 			      &hm01b0_driver_api);                                              \
 	VIDEO_DEVICE_DEFINE(hm01b0_##inst, DEVICE_DT_INST_GET(inst), NULL);

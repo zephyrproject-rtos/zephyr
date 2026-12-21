@@ -722,7 +722,7 @@ static int video_stm32_dcmi_init(const struct device *dev)
 	return err;
 }
 
-DEVICE_DT_INST_DEFINE(0, &video_stm32_dcmi_init,
+DEVICE_DT_INST_DEFINE(0, video_stm32_dcmi_init,
 		    NULL, &video_stm32_dcmi_data_0,
 		    &video_stm32_dcmi_config_0,
 		    POST_KERNEL, CONFIG_VIDEO_INIT_PRIORITY,
