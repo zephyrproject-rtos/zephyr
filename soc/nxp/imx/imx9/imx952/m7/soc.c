@@ -14,6 +14,8 @@
 #include <zephyr/drivers/firmware/scmi/power.h>
 #include <zephyr/drivers/firmware/scmi/util.h>
 #include <zephyr/dt-bindings/clock/imx952_clock.h>
+#include <zephyr/dt-bindings/power/imx952_power.h>
+#include <zephyr/kernel.h>
 #include <zephyr/sys/printk.h>
 #include <soc.h>
 
@@ -117,6 +119,57 @@ static int init_sai_clocks(void)
 }
 #endif /* CONFIG_I2S_MCUX_SAI */
 
+#if defined(CONFIG_ETH_NXP_IMX_NETC)
+static int init_netc(void)
+{
+	const struct device *clk_dev = DEVICE_DT_GET(DT_NODELABEL(scmi_clk));
+	struct scmi_protocol *proto = clk_dev->data;
+	struct scmi_power_state_config power_cfg = {
+		.domain_id = IMX952_PD_NETC,
+		.power_state = SCMI_POWER_STATE_GENERIC_ON,
+	};
+	struct scmi_clock_rate_config rate_cfg = {
+		.clk_id = IMX952_CLK_ENETREF,
+		.flags = SCMI_CLK_RATE_SET_FLAGS_ROUNDS_AUTO,
+		.rate = {250000000U, 0},
+	};
+	struct scmi_clock_config clk_cfg = {
+		.clk_id = IMX952_CLK_ENETREF,
+		.attributes = SCMI_CLK_CONFIG_ENABLE_DISABLE(1),
+	};
+	uint32_t state;
+	int ret;
+
+	if (!device_is_ready(clk_dev)) {
+		return -ENODEV;
+	}
+
+	ret = scmi_power_state_set(&power_cfg);
+	if (ret != 0) {
+		return ret;
+	}
+
+	for (int i = 0; i < 1000; i++) {
+		ret = scmi_power_state_get(IMX952_PD_NETC, &state);
+		if (ret != 0) {
+			return ret;
+		}
+		if (state == SCMI_POWER_STATE_GENERIC_ON) {
+			ret = scmi_clock_parent_set(proto, IMX952_CLK_ENETREF,
+						    IMX952_CLK_SYSPLL1_PFD0);
+			if (ret != 0) {
+				return ret;
+			}
+			ret = scmi_clock_rate_set(proto, &rate_cfg);
+			return ret != 0 ? ret : scmi_clock_config_set(proto, &clk_cfg);
+		}
+		k_busy_wait(10);
+	}
+
+	return -ETIMEDOUT;
+}
+#endif
+
 void soc_early_init_hook(void)
 {
 #ifdef CONFIG_CACHE_MANAGEMENT
@@ -141,6 +194,15 @@ static int soc_init(void)
 
 	ret = scmi_nxp_cpu_sleep_mode_set(&cpu_cfg);
 #endif /* CONFIG_NXP_SCMI_CPU_DOMAIN_HELPERS */
+
+#if defined(CONFIG_ETH_NXP_IMX_NETC)
+	if (ret == 0) {
+		ret = init_netc();
+		if (ret != 0) {
+			printk("i.MX952 NETC power/clock setup failed: %d\n", ret);
+		}
+	}
+#endif
 
 #ifdef CONFIG_I2S_MCUX_SAI
 	if (ret == 0) {
