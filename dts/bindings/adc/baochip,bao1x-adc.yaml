@@ -1,0 +1,43 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  ADC of the uDMA of the Baochip bao1x
+
+  A 10-bit successive approximation converter, whose reference is the
+  bandgap. Channels 0 to 3 convert the voltage of pins PA4 to PA7, which
+  must be between 0.3 V and 1.0 V for the accuracy that the chip is specified
+  for. Channel 4 converts the voltage of the temperature sensor.
+
+  The uDMA stores each result in a buffer, which must be in the IFRAM:
+  memory-regions refers to the IFRAM that holds it.
+
+compatible: "baochip,bao1x-adc"
+
+include: [adc-controller.yaml, pinctrl-device.yaml, memory-region.yaml]
+
+properties:
+  reg:
+    required: true
+
+  clocks:
+    required: true
+
+  interrupts:
+    required: true
+
+  memory-regions:
+    required: true
+
+  vref-mv:
+    type: int
+    default: 1208
+    description: |
+      Voltage of the bandgap in millivolts. The default is the typical value
+      of the chip.
+
+  "#io-channel-cells":
+    const: 1
+
+io-channel-cells:
+  - input
