@@ -116,6 +116,7 @@ LOG_MODULE_REGISTER(uart_ns16550, CONFIG_UART_LOG_LEVEL);
 #define IER_TBE 0x02   /* transmit bit enable */
 #define IER_LSR 0x04   /* line status interrupts */
 #define IER_MSI 0x08   /* modem status interrupts */
+#define IER_RTOIE 0x10 /* receiver time-out interrupt (XScale) */
 #define IER_UUE 0x40   /* UART Unit Enable (XScale) */
 
 /* equates for interrupt identification register */
@@ -199,6 +200,14 @@ LOG_MODULE_REGISTER(uart_ns16550, CONFIG_UART_LOG_LEVEL);
 #define FCR_FIFO_4 0x40  /* 4 bytes in RCVR FIFO */
 #define FCR_FIFO_8 0x80  /* 8 bytes in RCVR FIFO */
 #define FCR_FIFO_14 0xC0 /* 14 bytes in RCVR FIFO */
+
+/* XScale/PXA RCVR FIFO interrupt levels: FCR[7:6] encodes 1/8/16/32
+ * bytes (the 16550 encoding above is 1/4/8/14)
+ */
+#define FCR_XSCALE_FIFO_1 0x00  /* 1 byte in RCVR FIFO */
+#define FCR_XSCALE_FIFO_8 0x40  /* 8 bytes in RCVR FIFO */
+#define FCR_XSCALE_FIFO_16 0x80 /* 16 bytes in RCVR FIFO */
+#define FCR_XSCALE_FIFO_32 0xC0 /* 32 bytes in RCVR FIFO */
 
 /*
  * UART NS16750 supports 64 bytes FIFO, which can be enabled
@@ -811,14 +820,25 @@ static int ns16550_configure(const struct device *dev, const struct uart_config 
 	/* Disable the FIFOs: interrupt per character. */
 	ns16550_outbyte(dev_cfg, FCR(dev), 0);
 #else
+#if defined(CONFIG_UART_NS16550_INTEL_XSCALE)
+	/* XScale/PXA encodes the RCVR trigger level as 1/8/16/32 bytes. */
+	ns16550_outbyte(dev_cfg, FCR(dev),
+			FCR_FIFO | FCR_MODE0 | FCR_XSCALE_FIFO_8 |
+			FCR_RCVRCLR | FCR_XMITCLR);
+#else
 	ns16550_outbyte(dev_cfg, FCR(dev),
 			FCR_FIFO | FCR_MODE0 | FCR_FIFO_8 | FCR_RCVRCLR | FCR_XMITCLR
 #ifdef CONFIG_UART_NS16550_VARIANT_NS16750
 			| FCR_FIFO_64
 #endif
 			);
+#endif /* CONFIG_UART_NS16550_INTEL_XSCALE */
 #endif /* CONFIG_UART_NS16550_VARIANT_NS16450 */
 
+#if defined(CONFIG_UART_NS16550_INTEL_XSCALE)
+	/* XScale/PXA UART has a 64-byte FIFO. */
+	dev_data->fifo_size = 64;
+#else
 	if ((ns16550_inbyte(dev_cfg, IIR(dev)) & IIR_FE) == IIR_FE) {
 #ifdef CONFIG_UART_NS16550_VARIANT_NS16750
 		dev_data->fifo_size = 64;
@@ -830,6 +850,7 @@ static int ns16550_configure(const struct device *dev, const struct uart_config 
 	} else {
 		dev_data->fifo_size = 1;
 	}
+#endif /* CONFIG_UART_NS16550_INTEL_XSCALE */
 
 	/* clear the port */
 	(void)ns16550_read_char(dev, &c);
@@ -1371,8 +1392,14 @@ static void uart_ns16550_irq_rx_enable(const struct device *dev)
 	struct uart_ns16550_dev_data *data = dev->data;
 	const struct uart_ns16550_dev_config * const dev_cfg = dev->config;
 	k_spinlock_key_t key = k_spin_lock(&data->lock);
+	uint8_t ier = ns16550_inbyte(dev_cfg, IER(dev)) | IER_RXRDY;
 
-	ns16550_outbyte(dev_cfg, IER(dev), ns16550_inbyte(dev_cfg, IER(dev)) | IER_RXRDY);
+#if defined(CONFIG_UART_NS16550_INTEL_XSCALE)
+	/* XScale/PXA: receiver time-out interrupt reports a partial FIFO. */
+	ier |= IER_RTOIE;
+#endif
+
+	ns16550_outbyte(dev_cfg, IER(dev), ier);
 
 	k_spin_unlock(&data->lock, key);
 }
@@ -1389,9 +1416,13 @@ static void uart_ns16550_irq_rx_disable(const struct device *dev)
 	struct uart_ns16550_dev_data *data = dev->data;
 	const struct uart_ns16550_dev_config * const dev_cfg = dev->config;
 	k_spinlock_key_t key = k_spin_lock(&data->lock);
+	uint8_t ier = ns16550_inbyte(dev_cfg, IER(dev)) & ~IER_RXRDY;
 
-	ns16550_outbyte(dev_cfg, IER(dev),
-			ns16550_inbyte(dev_cfg, IER(dev)) & (~IER_RXRDY));
+#if defined(CONFIG_UART_NS16550_INTEL_XSCALE)
+	ier &= ~IER_RTOIE;
+#endif
+
+	ns16550_outbyte(dev_cfg, IER(dev), ier);
 
 	k_spin_unlock(&data->lock, key);
 }
