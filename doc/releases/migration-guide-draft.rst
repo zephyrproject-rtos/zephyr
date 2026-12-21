@@ -1835,6 +1835,10 @@ Tools
 * The ``fixture_display`` fixture of the ``native_sim`` scenarios of the LVGL demos sample, which
   open an SDL window, is renamed to ``fixture_host_display``.
 
+* The ``fixture_display`` and ``fixture_display_g1120b0mipi`` fixtures of the ``display_check``
+  test are renamed to ``fixture_display_capture``, as its scenarios use the ``display_capture``
+  harness, which needs a camera pointed at the display.
+
 
 IPC
 ===
