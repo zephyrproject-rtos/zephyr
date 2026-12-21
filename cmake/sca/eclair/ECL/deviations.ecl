@@ -160,6 +160,13 @@ definition is compiled-out or optimized-out by the compiler)"
 -config=MC3A2.R8.6,reports+={deliberate, "first_area(^.*has no definition$)"}
 -doc_end
 
+-doc_begin="include/zephyr/arch/cache.h declares the cache functions that an
+architecture provides, once for all architectures. An architecture may define
+some of them as static inline functions in its own header, which is included
+first, so the common declaration cannot carry the storage class."
+-config=MC3A2.R8.8,reports+={deliberate, "any_area(any_loc(file(^(.*/)?include/zephyr/arch/cache\\.h$)))"}
+-doc_end
+
 -doc_begin="The enumeration constant CBPRINTF_PACKAGE_ARG_TYPE_MAX is the
 implicit upper bound of the argument-type enumeration, and the following
 constant CBPRINTF_PACKAGE_ARG_TYPE_COUNT is deliberately defined to the same
