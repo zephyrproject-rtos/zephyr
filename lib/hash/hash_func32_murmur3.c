@@ -21,7 +21,7 @@ static inline uint32_t murmur_32_scramble(uint32_t k)
 
 #define _LOOP(_GET) \
 	for (; n >= sizeof(uint32_t); n -= sizeof(uint32_t), str += sizeof(uint32_t)) { \
-		k =  _GET; \
+		k =  (_GET); \
 		h ^= murmur_32_scramble(k); \
 		h = (h << 13) | (h >> 19); \
 		h = h * 5 + 0xe6546b64U; \
