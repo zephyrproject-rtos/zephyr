@@ -19,7 +19,8 @@ Key Features
 - Board connectors
 
   - Camera (8 bit) connector
-  - ST7735 TFT-LCD 160 x 80 pixels (RGB565 3-SPI)
+  - Optional ST7735 TFT-LCD 160 x 80 pixels (RGB565 3-SPI) module
+    (supported through the :ref:`weact_st7735r_160x80` shield)
   - microSD card
   - USB Type-C Connector
   - SWD header for external debugger
@@ -94,6 +95,19 @@ The MiniSTM32H750 Core board is configured as follows
 - QuadSPI CLK/NCS/IO0/IO1/IO2/IO3 : PB2/PB6/PD11/PD12/PE2/PD13 (NOR Flash memory)
 - SDMMC1 CLK/DCMD/CD/D0/D1/D2/D3 : PC12/PD2/PD4/PC8/PC9/PC10/PC11 (microSD card)
 - USB DM/DP : PA11/PA12
+
+Display
+=======
+
+The optional ST7735R TFT-LCD 160 x 80 module is supported through the
+:ref:`weact_st7735r_160x80` shield. Build with ``--shield weact_st7735r_160x80``
+to enable it, for example:
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/drivers/display
+   :board: mini_stm32h750
+   :shield: weact_st7735r_160x80
+   :goals: build
 
 System Clock
 ============

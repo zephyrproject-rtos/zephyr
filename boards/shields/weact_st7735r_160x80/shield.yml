@@ -1,0 +1,6 @@
+shield:
+  name: weact_st7735r_160x80
+  full_name: WeAct Studio ST7735R 160x80 TFT LCD
+  vendor: weact
+  supported_features:
+    - display
