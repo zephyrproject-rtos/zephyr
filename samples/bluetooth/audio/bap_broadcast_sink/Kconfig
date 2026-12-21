@@ -102,3 +102,8 @@ config INFO_REPORTING_INTERVAL
 source "samples/subsys/usb/common/Kconfig.sample_usbd"
 
 source "Kconfig.zephyr"
+
+configdefault SAMPLE_BT_AUDIO_PLAYBACK
+	default n if USE_USB_AUDIO_OUTPUT || USE_CODEC_AUDIO_OUTPUT
+
+rsource "../common/Kconfig"
