@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  drivers.sensor.ina219:
+    tags:
+      - drivers
+      - sensor
+    platform_allow:
+      - native_sim
+    timeout: 30
