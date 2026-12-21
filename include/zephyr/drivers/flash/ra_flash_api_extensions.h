@@ -29,7 +29,7 @@ enum ra_ex_ops {
 	/**
 	 * Reset Flash device (at QPI(4-4-4) mode).
 	 */
-	QSPI_FLASH_EX_OP_EXIT_QPI = 1,
+	QSPI_FLASH_EX_OP_EXIT_QPI = FLASH_EX_OP_VENDOR_BASE,
 };
 
 /**
