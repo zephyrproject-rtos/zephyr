@@ -450,6 +450,7 @@ class TestSuite(StatusMixin):
         self.yamlfile = suite_path
         self.testcases: list[TestCase] = []
         self.integration_platforms = []
+        self.platform_scope = []
 
         self.ztest_suite_names = []
 

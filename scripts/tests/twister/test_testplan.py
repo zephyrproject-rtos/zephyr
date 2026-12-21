@@ -317,6 +317,66 @@ def test_integration_platforms_scope(class_testplan, test_data,
     assert selected == expected_platforms
 
 
+# A scenario with platform_scope is built on those platforms whenever twister
+# selects the platforms, and on any platform that an option or the test
+# configuration asks for.
+#
+# The check_platform_scope scenario declares platform_scope: [demo_board_2],
+# which is x86 and not a default platform; demo_board_1 and demo_board_3 are arm
+# and default. check_scope_and_integration_platforms adds
+# integration_platforms: [demo_board_3] to that.
+@pytest.mark.parametrize("scenario, options, config, expected_platforms", [
+    ('check_platform_scope', {}, {}, {'demo_board_2'}),
+    ('check_platform_scope', {'all': True}, {}, {'demo_board_2'}),
+    ('check_platform_scope', {'integration': True}, {}, {'demo_board_2'}),
+    ('check_platform_scope', {'platform': ['demo_board_1']}, {}, {'demo_board_1'}),
+    ('check_platform_scope', {'arch': ['arm']}, {}, {'demo_board_1', 'demo_board_3'}),
+    ('check_platform_scope', {'platform_filter': 'arch == "arm"'}, {},
+     {'demo_board_1', 'demo_board_3'}),
+    ('check_platform_scope', {'integration': True, 'arch': ['arm']}, {},
+     {'demo_board_1', 'demo_board_3'}),
+    ('check_platform_scope', {},
+     {'override_default_platforms': True, 'default_platforms': ['demo_board_1']},
+     {'demo_board_1'}),
+    ('check_platform_scope', {}, {'increased_platform_scope': False},
+     {'demo_board_1', 'demo_board_3'}),
+    ('check_scope_and_integration_platforms', {}, {}, {'demo_board_2', 'demo_board_3'}),
+    ('check_scope_and_integration_platforms', {'integration': True}, {}, {'demo_board_3'}),
+    ('check_scope_and_integration_platforms', {},
+     {'options': {'integration_mode': ['test_integration.']}}, {'demo_board_3'}),
+], ids=[
+    "default", "all", "integration", "platform", "arch", "platform_filter",
+    "integration_arch", "config_default_platforms", "config_no_increased_scope",
+    "both_default", "both_integration", "both_integration_mode",
+])
+def test_platform_scope(class_testplan, test_data, scenario, options, config, expected_platforms):
+    plan = class_testplan
+
+    for attribute, value in config.items():
+        setattr(plan.test_config, attribute, value)
+
+    plan.env.board_roots = [os.path.abspath(os.path.join(test_data, "board_config"))]
+    plan.add_configurations()
+
+    plan.env.test_roots = [
+        os.path.join(test_data, "testsuites_integration", "tests"),
+    ]
+    plan.TEST_DEFINITION_FILENAME = ['test_data.yaml']
+    plan.add_testsuites()
+
+    for option, value in options.items():
+        setattr(plan.options, option, value)
+    plan.apply_filters()
+
+    selected = {
+        inst.platform.name.split('/')[0]
+        for key, inst in plan.instances.items()
+        if f'test_integration.{scenario}' in key
+        and inst.status != TwisterStatus.FILTER
+    }
+    assert selected == expected_platforms
+
+
 def get_testsuite_for_given_test(plan: TestPlan, testname: str) -> TestSuite | None:
     """ Helper function to get testsuite object for a given testname"""
     for _, testsuite in plan.testsuites.items():
@@ -2100,6 +2160,7 @@ def test_testplan_custom_board_revision_apply_filters(class_testplan, test_data)
     suite.integration_platforms = ['my_board@rev_b']
     suite.platform_allow = ['my_board@rev_b']
     suite.platform_exclude = []
+    suite.platform_scope = []
     suite.harness_config = mock.Mock(required_devices=[])
     suite.required_applications = []
 

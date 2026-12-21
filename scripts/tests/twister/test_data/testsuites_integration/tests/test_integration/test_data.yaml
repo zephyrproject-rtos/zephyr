@@ -5,3 +5,15 @@ tests:
       - demo_board_3
     tags: test_integration
     build_only: true
+  test_integration.check_platform_scope:
+    platform_scope:
+      - demo_board_2
+    tags: test_integration
+    build_only: true
+  test_integration.check_scope_and_integration_platforms:
+    platform_scope:
+      - demo_board_2
+    integration_platforms:
+      - demo_board_3
+    tags: test_integration
+    build_only: true
