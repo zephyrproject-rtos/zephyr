@@ -649,6 +649,12 @@ Other notable changes
     the variant ID register, including the BME690 compensation and the high-range gas
     measurement of both parts.
 
+* Twister
+
+  * A test scenario can set ``platform_scope`` to name the platforms it is built on when twister
+    selects the platforms, including with ``--all``. Unlike ``platform_allow``, it does not exclude
+    the scenario from a platform requested on the command line. See :ref:`test_config_args`.
+
 ..
   Any more descriptive subsystem or driver changes. Do you really want to write
   a paragraph or is it enough to link to the documentation of the change?
