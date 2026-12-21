@@ -120,7 +120,41 @@ struct _irq_parent_entry {
  * `CONFIG_3RD_LVL_INTR_*_OFFSET` of aggregator i if third level aggregator
  */
 #define Z_AGGREGATOR_IRQ_KCONFIG_BY_ALVL(l, i)                                                     \
-	CONCAT(CONFIG_, CONCAT(Z_STR_L, l), _LVL_INTR_0, i, _OFFSET)
+	CONCAT(CONFIG_, CONCAT(Z_STR_L, l), _LVL_INTR_, UTIL_CAT(Z_AGGREGATOR_IDX_, i), _OFFSET)
+
+/* The index of an aggregator as its Kconfig symbols spell it, in two digits */
+#define Z_AGGREGATOR_IDX_0 00
+#define Z_AGGREGATOR_IDX_1 01
+#define Z_AGGREGATOR_IDX_2 02
+#define Z_AGGREGATOR_IDX_3 03
+#define Z_AGGREGATOR_IDX_4 04
+#define Z_AGGREGATOR_IDX_5 05
+#define Z_AGGREGATOR_IDX_6 06
+#define Z_AGGREGATOR_IDX_7 07
+#define Z_AGGREGATOR_IDX_8 08
+#define Z_AGGREGATOR_IDX_9 09
+#define Z_AGGREGATOR_IDX_10 10
+#define Z_AGGREGATOR_IDX_11 11
+#define Z_AGGREGATOR_IDX_12 12
+#define Z_AGGREGATOR_IDX_13 13
+#define Z_AGGREGATOR_IDX_14 14
+#define Z_AGGREGATOR_IDX_15 15
+#define Z_AGGREGATOR_IDX_16 16
+#define Z_AGGREGATOR_IDX_17 17
+#define Z_AGGREGATOR_IDX_18 18
+#define Z_AGGREGATOR_IDX_19 19
+#define Z_AGGREGATOR_IDX_20 20
+#define Z_AGGREGATOR_IDX_21 21
+#define Z_AGGREGATOR_IDX_22 22
+#define Z_AGGREGATOR_IDX_23 23
+#define Z_AGGREGATOR_IDX_24 24
+#define Z_AGGREGATOR_IDX_25 25
+#define Z_AGGREGATOR_IDX_26 26
+#define Z_AGGREGATOR_IDX_27 27
+#define Z_AGGREGATOR_IDX_28 28
+#define Z_AGGREGATOR_IDX_29 29
+#define Z_AGGREGATOR_IDX_30 30
+#define Z_AGGREGATOR_IDX_31 31
 
 /**
  * @brief Check whether an aggregator has the IRQ line of an interrupt controller
