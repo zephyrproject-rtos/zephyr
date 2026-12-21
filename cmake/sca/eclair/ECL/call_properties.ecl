@@ -61,13 +61,6 @@
 -doc_begin="These macros are designed to evaluate to either 0 or 1."
 -call_properties+={"macro(name(UTIL_NOT))",{"data_kind(0=int_bool)"}}
 -call_properties+={"macro(name(IS_ENABLED))",{"data_kind(0=int_bool)"}}
--call_properties+={"decl(name(isspace))",{"data_kind(0=int_bool)"}}
--call_properties+={"macro(name(isdigit))",{"data_kind(0=int_bool)"}}
--call_properties+={"decl(name(isdigit))",{"data_kind(0=int_bool)"}}
--call_properties+={"macro(name(isalpha))",{"data_kind(0=int_bool)"}}
--call_properties+={"decl(name(isalpha))",{"data_kind(0=int_bool)"}}
--call_properties+={"macro(name(isupper))",{"data_kind(0=int_bool)"}}
--call_properties+={"decl(name(isupper))",{"data_kind(0=int_bool)"}}
 -doc_end
 
 -doc="__builtin_alloca cannot interfere with other effects."
