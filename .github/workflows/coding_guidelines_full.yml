@@ -120,9 +120,13 @@ jobs:
           # The license client of ECLAIR fails now and then in the first
           # analysis processes of a build, which fails the build. The analysis
           # of a build cannot be completed later, so build from scratch again.
+          # A build can also stop making progress without any diagnostic, so
+          # it is stopped after an hour, about twice the longest build, and
+          # started again.
           export ZEPHYR_BASE=${PWD}
           attempt=1
-          until west -v build -p -b ${BOARD} -d build/${NAME} ${APP} -- \
+          until timeout -k 1m 60m \
+            west -v build -p -b ${BOARD} -d build/${NAME} ${APP} -- \
             -DZEPHYR_SCA_VARIANT=eclair \
             -DUSE_CCACHE=0 \
             -DECLAIR_REPORTS_SARIF=1 \
@@ -131,7 +135,12 @@ jobs:
             -DCONFIG_LOG_USE_VLA=n \
             ${ARGS}
           do
-            if [ ${attempt} -ge 3 ] ||
+            status=$?
+            if [ ${attempt} -ge 3 ]; then
+              exit 1
+            fi
+            # timeout exits with 124, or with 137 when it had to kill the build
+            if [ ${status} -ne 124 ] && [ ${status} -ne 137 ] &&
                ! grep -q "Sentinel HASP" build/${NAME}/sca/eclair/DIAGNOSTIC.txt; then
               exit 1
             fi
