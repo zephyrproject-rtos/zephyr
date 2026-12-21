@@ -10,4 +10,6 @@ config SOC_SERIES_MCXW2XX
 	select CPU_HAS_ARM_MPU
 	select CPU_HAS_FPU
 	select ARMV8_M_DSP
+	select HAS_MCUX_CASPER
+	select HAS_MCUX_HASHCRYPT
 	select HAS_PM
