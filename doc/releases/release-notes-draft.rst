@@ -241,6 +241,8 @@ Libraries / Subsystems
   * CoAP: :c:func:`coap_find_unrecognized_critical_option` finds the first critical option of
     a message that is not in a list of recognized ones, so that the message can be rejected
     as :rfc:`7252` requires.
+  * CoAP server: :c:func:`coap_service_notify` notifies the observers of a resource of a service
+    from any thread, under the service's lock (see the :ref:`migration guide<migration_4.6>`).
   * :kconfig:option:`CONFIG_NET_DHCPV6_START_ON_RA` starts the DHCPv6 client
     automatically from the M and O flags of received Router Advertisements, in
     stateful mode with the M flag and in stateless mode (Information-request

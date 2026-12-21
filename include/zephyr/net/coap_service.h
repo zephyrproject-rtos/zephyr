@@ -415,6 +415,28 @@ int coap_resource_send(const struct coap_resource *resource, const struct coap_p
 		       const struct coap_transmission_parameters *params);
 
 /**
+ * @brief Notify the observers of a resource of a service.
+ *
+ * Calls the resource's @a notify callback for every registered observer, as
+ * coap_resource_notify() does, under the service's lock, so that the server
+ * thread does not add or remove observers meanwhile. It may be called from any
+ * thread, including a resource handler, but not from an ISR.
+ *
+ * The callbacks may send (coap_resource_send()) and may remove the observer
+ * they were called for, but no other one, and must not wait for the server
+ * thread. Do not call this function while holding a lock that a resource
+ * handler takes: the handlers run under the same lock.
+ *
+ * @param service Service that owns the resource
+ * @param resource Resource that was updated
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL The resource does not belong to the service.
+ * @retval -ENOENT The resource has no notify callback.
+ */
+int coap_service_notify(const struct coap_service *service, struct coap_resource *resource);
+
+/**
  * @brief Parse a CoAP observe request for the provided @p resource .
  *
  * @note This function is suitable for a @p resource defined with @ref COAP_RESOURCE_DEFINE.

@@ -1601,6 +1601,12 @@ Networking
   observation. Applications that handled such an option of a response in their callback no longer
   receive the response.
 
+* Applications that notify the observers of a resource of a CoAP service should call
+  :c:func:`coap_service_notify` instead of :c:func:`coap_resource_notify`. The CoAP server thread
+  adds and removes observers, and only :c:func:`coap_service_notify` holds the service's lock
+  meanwhile, so with :c:func:`coap_resource_notify` an observer removed during the walk could end
+  it, and the observers after it were not notified.
+
 * Network interface driver APIs are now device API classes. Out-of-tree network drivers must define
   their API instances with :c:macro:`DEVICE_API` and use the renamed structs:
 
