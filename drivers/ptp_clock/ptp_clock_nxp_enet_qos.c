@@ -117,10 +117,9 @@ static int ptp_clock_nxp_enet_qos_adjust(const struct device *dev, int increment
 		/* ADDSUB = 0: add */
 		ns_update = (uint32_t)increment & ENET_MAC_SYSTEM_TIME_NANOSECONDS_UPDATE_TSSS_MASK;
 	} else {
-		/* ADDSUB = 1: subtract */
-		ns_update = ((uint32_t)(-increment) &
-			     ENET_MAC_SYSTEM_TIME_NANOSECONDS_UPDATE_TSSS_MASK) |
-			    ENET_MAC_SYSTEM_TIME_NANOSECONDS_UPDATE_ADDSUB_MASK;
+		/* In digital rollover mode ADDSUB borrows one whole second. */
+		ns_update = ENET_MAC_SYSTEM_TIME_NANOSECONDS_UPDATE_ADDSUB_MASK |
+			    (uint32_t)((int32_t)NSEC_PER_SEC + increment);
 	}
 
 	k_mutex_lock(&data->ptp_mutex, K_FOREVER);
