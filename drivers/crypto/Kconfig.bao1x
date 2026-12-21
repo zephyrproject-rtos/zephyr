@@ -18,3 +18,20 @@ config CRYPTO_BAO1X_AES_MAX_SESSION
 	help
 	  The number of cipher sessions that can be open at a time. Each
 	  holds a copy of its key.
+
+config CRYPTO_BAO1X_HASH
+	bool "Baochip bao1x hash driver"
+	default y
+	depends on DT_HAS_BAOCHIP_BAO1X_HASH_ENABLED
+	help
+	  Driver for the hash block of the security and crypto engine (SCE) of
+	  the Baochip bao1x: SHA-224, SHA-256, SHA-384 and SHA-512.
+
+config CRYPTO_BAO1X_HASH_MAX_SESSION
+	int "Maximum number of hash sessions"
+	default 2
+	range 1 32
+	depends on CRYPTO_BAO1X_HASH
+	help
+	  The number of hash sessions that can be open at a time. Each holds
+	  the state of its hash and a block of its message.
