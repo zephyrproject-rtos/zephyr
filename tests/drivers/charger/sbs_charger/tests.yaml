@@ -11,7 +11,8 @@ tests:
     filter: dt_compat_enabled("sbs,sbs-charger")
     extra_args:
       - CONF_FILE="prj.conf;boards/emulated_board.conf"
-      - DTC_OVERLAY_FILE="boards/emulated_board.overlay"
+    extra_dtc_overlay_files:
+      - overlays/emulated_board.overlay
     platform_exclude:
       - qemu_cortex_a53
       - qemu_cortex_a53/qemu_cortex_a53/smp
@@ -35,4 +36,5 @@ tests:
       - qemu_cortex_a53
     extra_args:
       - CONF_FILE="prj.conf;boards/qemu_cortex_a53.conf"
-      - DTC_OVERLAY_FILE="boards/qemu_cortex_a53.overlay"
+    extra_dtc_overlay_files:
+      - overlays/qemu_cortex_a53.overlay
