@@ -1411,6 +1411,31 @@ ZTEST(ptp_port_events, test_disable_resets_pdelay_measurement_state)
 	stop_port_timers(&port);
 }
 
+ZTEST(ptp_port_events, test_disable_releases_all_pending_delay_requests)
+{
+	struct ptp_port port;
+	struct ptp_msg *req;
+
+	init_port(&port, PTP_PS_TIME_RECEIVER);
+	port.port_ds.enable = true;
+	port.state_machine = disabled_state_machine;
+
+	/* Delay_Req messages without a Delay_Resp, for example after a link loss */
+	for (int i = 0; i < 3; i++) {
+		req = ptp_msg_alloc();
+		zassert_not_null(req, "test message pool is empty");
+		sys_slist_append(&port.delay_req_list, &req->node);
+	}
+	msg_unref_calls = 0;
+
+	ptp_port_event_handle(&port, PTP_EVT_DESIGNATED_DISABLED, false);
+
+	zassert_true(sys_slist_is_empty(&port.delay_req_list),
+		     "every pending Delay_Req should be removed");
+	zassert_equal(msg_unref_calls, 3, "every pending Delay_Req should be released");
+	stop_port_timers(&port);
+}
+
 ZTEST(ptp_port_events, test_timer_qualification_timeout)
 {
 	struct ptp_port port;
