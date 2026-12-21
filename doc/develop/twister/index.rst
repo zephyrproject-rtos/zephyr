@@ -358,7 +358,7 @@ Test Scenario, Test Suite, and Test Case names must follow to these basic rules:
    of **at least three sections** delimited with a dot (``.``):
 
    * **Ztest tests**:
-     a Test Scenario identifier from the corresponding ``testcase.yaml`` file,
+     a Test Scenario identifier from the corresponding ``tests.yaml`` file,
      a Ztest suite name, and a Ztest test name:
      ``<Test Scenario identifier>.<Ztest suite name>.<Ztest test name>``
 
@@ -657,7 +657,7 @@ sysbuild: <True|False> (default False)
     in tests requiring sysbuild support being skipped.
 
 harness: <string>
-    A harness keyword in the ``testcase.yaml`` file identifies a Twister
+    A harness keyword in the ``tests.yaml`` file identifies a Twister
     harness needed to run a test successfully. A harness is a feature of
     Twister and implemented by Twister, some harnesses are defined as
     placeholders and have no implementation yet.
