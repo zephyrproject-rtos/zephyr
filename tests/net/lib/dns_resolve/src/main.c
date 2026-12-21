@@ -1865,6 +1865,75 @@ ZTEST(dns_resolve, test_dns_query_ipv6_numeric)
 #define MDNS_IPV4_ADDR "224.0.0.251:5353"
 #define MDNS_IPV6_ADDR "[ff02::fb]:5353"
 
+struct same_name_reply {
+	int answers;
+	int done;
+};
+
+static void same_name_reply_cb(enum dns_resolve_status status,
+			       struct dns_addrinfo *info,
+			       void *user_data)
+{
+	struct same_name_reply *reply = user_data;
+
+	if (status == DNS_EAI_INPROGRESS) {
+		reply->answers++;
+	} else if (status == DNS_EAI_ALLDONE) {
+		reply->done++;
+	}
+}
+
+/* An mDNS reply has id 0 and is matched to a pending query by the id and the
+ * name hash only, so with two pending lookups of one name both match.
+ * Whoever asked for the name must get the answer.
+ */
+ZTEST(dns_resolve, test_mdns_reply_reaches_all_lookups_of_same_name)
+{
+	struct dns_resolve_context *ctx = dns_resolve_get_default();
+	struct same_name_reply lookup_a = {0};
+	struct same_name_reply lookup_b = {0};
+	int mdns_server = -1;
+	uint16_t id;
+	int ret;
+
+	if (!IS_ENABLED(CONFIG_MDNS_RESOLVER) || CONFIG_DNS_NUM_CONCUR_QUERIES < 2) {
+		ztest_test_skip();
+		return;
+	}
+
+	ARRAY_FOR_EACH(ctx->servers, i) {
+		if (ctx->servers[i].sock >= 0 && ctx->servers[i].is_mdns) {
+			mdns_server = i;
+			break;
+		}
+	}
+	zassert_true(mdns_server >= 0, "No active mDNS server");
+
+	timeout_query = true;
+
+	ret = dns_get_addr_info(NAME_MDNS, DNS_QUERY_TYPE_A, &id, same_name_reply_cb,
+				&lookup_a, DNS_TIMEOUT);
+	zassert_equal(ret, 0, "Cannot create lookup A");
+	ret = dns_get_addr_info(NAME_MDNS, DNS_QUERY_TYPE_A, &id, same_name_reply_cb,
+				&lookup_b, DNS_TIMEOUT);
+	zassert_equal(ret, 0, "Cannot create lookup B");
+
+	inject_success_dns_response(ctx, mdns_server, 0, NAME_MDNS, DNS_QUERY_TYPE_A);
+	k_msleep(THREAD_SLEEP);
+
+	zexpect_equal(lookup_a.answers, 1, "Lookup A got %d answers", lookup_a.answers);
+	zexpect_equal(lookup_a.done, 1, "Lookup A ended %d times", lookup_a.done);
+	zexpect_equal(lookup_b.answers, 1, "Lookup B got %d answers", lookup_b.answers);
+	zexpect_equal(lookup_b.done, 1, "Lookup B ended %d times", lookup_b.done);
+
+	/* Do not leave the lookups pending for the next tests */
+	while (dns_cancel_addr_info(0) == 0) {
+	}
+
+	timeout_query = false;
+	verify_cancelled();
+}
+
 ZTEST(dns_resolve, test_mdns_ipv4_igmp_group)
 {
 	struct net_if_mcast_addr *maddr;
