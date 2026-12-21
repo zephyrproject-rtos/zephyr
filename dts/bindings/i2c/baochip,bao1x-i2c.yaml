@@ -1,0 +1,44 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  I2C controller of the uDMA of the Baochip bao1x
+
+  The uDMA moves the commands and the data of the controller through
+  buffers, which must be in the IFRAM: memory-regions refers to the IFRAM
+  that holds them.
+
+compatible: "baochip,bao1x-i2c"
+
+include: [i2c-controller.yaml, pinctrl-device.yaml, memory-region.yaml]
+
+properties:
+  reg:
+    required: true
+
+  interrupts-extended:
+    required: true
+    description: |
+      The events of the receive channel, of the transmit channel and of the
+      command channel of the uDMA, of the end of a transfer, of a byte that
+      was not acknowledged, and of the bus getting busy or of a lost
+      arbitration. They are in two banks of interrupts.
+
+  interrupt-names:
+    required: true
+    description: |
+      Must hold "eot" for the end of a transfer and "nack" for a byte that
+      was not acknowledged. The other events are "rx", "tx", "cmd" and
+      "err".
+
+  clocks:
+    required: true
+
+  pinctrl-0:
+    required: true
+
+  pinctrl-names:
+    required: true
+
+  memory-regions:
+    required: true
