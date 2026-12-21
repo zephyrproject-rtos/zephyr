@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Polar Electro Oy
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Power domain that is on only while all the domains in a group are on.
+
+  Use it for a device that needs more than one power domain, because Zephyr
+  power management uses only the first entry of power-domains. The device
+  lists only this domain in its power-domains property.
+
+  The domains in power-domain-group turn on in list order and turn off in
+  reverse order. See the power domain documentation for the details.
+
+  Example:
+
+    pd_group: power-domain-group {
+        compatible = "zephyr,power-domain-group";
+        power-domain-group = <&pd_core &pd_io &pd_led>;
+        #power-domain-cells = <0>;
+        zephyr,pm-device-runtime-auto;
+    };
+
+    sensor {
+        power-domains = <&pd_group>;
+    };
+
+compatible: "zephyr,power-domain-group"
+
+include: power-domain.yaml
+
+properties:
+  power-domain-group:
+    type: phandles
+    required: true
+    description: |
+      Power domains that must all be on. They are requested in this order and
+      released in the reverse order. At most 32 domains.
+
+  "#power-domain-cells":
+    const: 0

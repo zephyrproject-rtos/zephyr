@@ -18,6 +18,29 @@ config POWER_DOMAIN_INIT_PRIORITY
 	help
 	  Power domain initialization priority.
 
+config POWER_DOMAIN_GROUP
+	bool "Power domain that groups other power domains"
+	default y
+	depends on DT_HAS_ZEPHYR_POWER_DOMAIN_GROUP_ENABLED
+	select DEVICE_DEPS
+	help
+	  Power domain that is on only while all the power domains in its
+	  group are on. Use it for devices that need more than one power
+	  domain. The group holds members that use device runtime PM with a
+	  runtime PM reference. It suspends and resumes the other members
+	  directly.
+
+if POWER_DOMAIN_GROUP
+
+config POWER_DOMAIN_GROUP_INIT_PRIORITY
+	int "Power domain group init priority"
+	default POWER_DOMAIN_INIT_PRIORITY
+	help
+	  Power domain group initialization priority. It must be the same as
+	  or after the priority of the domains in the group.
+
+endif # POWER_DOMAIN_GROUP
+
 config POWER_DOMAIN_GPIO
 	bool "GPIO controlled power domain"
 	default y
