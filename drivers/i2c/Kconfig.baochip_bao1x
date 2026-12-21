@@ -1,0 +1,34 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config I2C_BAOCHIP_BAO1X
+	bool "Baochip bao1x I2C controller driver"
+	default y
+	depends on DT_HAS_BAOCHIP_BAO1X_I2C_ENABLED
+	depends on CLOCK_CONTROL
+	select PINCTRL
+	help
+	  Interrupt driven driver for the I2C controllers of the uDMA of the
+	  Baochip bao1x.
+
+if I2C_BAOCHIP_BAO1X
+
+config I2C_BAOCHIP_BAO1X_BUF_SIZE
+	int "Size of the transmit and of the receive buffer in the IFRAM"
+	default 256
+	range 1 4096
+	help
+	  The uDMA only reaches the IFRAM, so each controller copies what it
+	  writes and reads through two buffers of this many bytes there. A
+	  message that is longer goes in pieces of this size, between which
+	  the controller holds the clock line low.
+
+config I2C_BAOCHIP_BAO1X_TIMEOUT_MS
+	int "Time that a target may stretch the clock for"
+	default 500
+	help
+	  Time in milliseconds that a piece of a transfer may take beyond the
+	  time of its bits, before the transfer fails: a start with an
+	  address, or up to I2C_BAOCHIP_BAO1X_BUF_SIZE bytes of a message.
+
+endif # I2C_BAOCHIP_BAO1X
