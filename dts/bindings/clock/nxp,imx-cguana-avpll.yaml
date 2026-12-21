@@ -20,7 +20,7 @@ description: |
 
 compatible: "nxp,imx-cguana-avpll"
 
-include: [base.yaml]
+include: [base.yaml, power.yaml]
 
 properties:
   reg:

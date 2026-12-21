@@ -20,7 +20,7 @@ description: |
 
 compatible: "nxp,imx-cguana-core-pll"
 
-include: [base.yaml, fixed-clock.yaml]
+include: [base.yaml, fixed-clock.yaml, power.yaml]
 
 properties:
   reg:
