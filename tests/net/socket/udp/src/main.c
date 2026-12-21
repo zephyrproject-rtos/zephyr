@@ -3468,9 +3468,9 @@ static void udp_opt_mcast_check_listener(int sock, const char *name, uint16_t md
 	zexpect_equal(mds_rx, mds_tx, "%s: UDP MDS value mismatch", name);
 }
 
-/* Every listener of a multicast datagram gets its own clone of the packet.
- * Each clone must keep the UDP options surplus area out of the user data and
- * still report the options.
+/* Every listener of a multicast datagram gets the packet: a clone, or the
+ * packet itself for the last listener. Each one must keep the UDP options
+ * surplus area out of the user data and still report the options.
  */
 ZTEST(net_socket_udp, test_udp_options_mcast_each_listener)
 {
