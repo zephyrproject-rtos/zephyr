@@ -23,7 +23,7 @@ tests:
       - uart
       - rpmsg
     extra_args:
-      - EXTRA_CONF_FILE="overlay-rpmsg-uart.conf"
+      - EXTRA_CONF_FILE="rpmsg-uart.conf"
       - DTC_OVERLAY_FILE="rpmsg-uart.overlay"
   sample.shell.shell_module.usb:
     depends_on: usbd
@@ -33,7 +33,7 @@ tests:
     harness: keyboard
     min_ram: 40
     extra_args:
-      - EXTRA_CONF_FILE="overlay-usb.conf"
+      - EXTRA_CONF_FILE="usb.conf"
       - DTC_OVERLAY_FILE="usb.overlay"
     integration_platforms:
       - frdm_k64f
@@ -73,7 +73,7 @@ tests:
     arch_exclude:
       - posix
     extra_args:
-      - EXTRA_CONF_FILE="overlay-bt.conf"
+      - EXTRA_CONF_FILE="bt.conf"
       - DTC_OVERLAY_FILE="bt.overlay"
   sample.shell.shell_module.spp:
     build_only: true
