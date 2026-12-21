@@ -4,4 +4,12 @@
 config LORAWAN
 	bool "Override without dependencies"
 
+config TEST_JOIN_AIRTIME_MS
+	int "Airtime of each simulated join request in milliseconds"
+	range 1 1999
+	default 100
+	help
+	  The join backoff periods count from boot, so a build simulates the
+	  join requests of one airtime.
+
 source "Kconfig.zephyr"
