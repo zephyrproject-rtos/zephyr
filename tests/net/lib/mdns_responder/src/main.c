@@ -2053,17 +2053,19 @@ static void mh_check_aaaa_on_iface(struct net_pkt *pkt, struct net_if *expect,
 }
 
 /*
- * Inject a raw IPv6/UDP mDNS query on iface as if received from the network.
+ * Inject a raw IPv6/UDP datagram on iface as if received from the network.
  * The packet is handed to net_recv_data() on that interface.
  */
-static void mh_send_query(struct net_if *iface, const struct net_in6_addr *src,
-			  const struct net_in6_addr *dst, const uint8_t *data, size_t len)
+static void send_udp6(struct net_if *iface, const struct net_in6_addr *src,
+		      const struct net_in6_addr *dst, uint16_t src_port, uint16_t dst_port,
+		      const uint8_t *data, size_t len)
 {
 	struct net_pkt *pkt;
 	uint8_t v6_buf[40];
 	uint16_t payload_len = len + NET_UDPH_LEN;
 
-	pkt = net_pkt_alloc_with_buffer(iface, NET_IPV6UDPH_LEN + len, NET_AF_UNSPEC, 0, K_FOREVER);
+	pkt = net_pkt_rx_alloc_with_buffer(iface, NET_IPV6UDPH_LEN + len, NET_AF_UNSPEC, 0,
+					   K_FOREVER);
 	zassert_not_null(pkt, "PKT is null");
 
 	memset(v6_buf, 0, sizeof(v6_buf));
@@ -2077,12 +2079,19 @@ static void mh_send_query(struct net_if *iface, const struct net_in6_addr *src,
 	zassert_ok(net_pkt_write_be16(pkt, payload_len), "pkt write for v6 payload len failed");
 	zassert_ok(net_pkt_write(pkt, &v6_buf[6], sizeof(v6_buf) - 6),
 		   "pkt write for v6 rest failed");
-	zassert_ok(net_pkt_write_be16(pkt, 5353), "pkt write for UDP src port failed");
-	zassert_ok(net_pkt_write_be16(pkt, 5353), "pkt write for UDP dst port failed");
+	zassert_ok(net_pkt_write_be16(pkt, src_port), "pkt write for UDP src port failed");
+	zassert_ok(net_pkt_write_be16(pkt, dst_port), "pkt write for UDP dst port failed");
 	zassert_ok(net_pkt_write_be16(pkt, payload_len), "pkt write for UDP length failed");
 	zassert_ok(net_pkt_write_be16(pkt, 0), "pkt write for UDP checksum failed");
 	zassert_ok(net_pkt_write(pkt, data, len), "net_pkt_write() for data failed");
 	zassert_ok(net_recv_data(iface, pkt), "net_recv_data() failed");
+}
+
+/* Inject a raw IPv6/UDP mDNS query from port 5353 on iface */
+static void mh_send_query(struct net_if *iface, const struct net_in6_addr *src,
+			  const struct net_in6_addr *dst, const uint8_t *data, size_t len)
+{
+	send_udp6(iface, src, dst, 5353, 5353, data, len);
 }
 
 /*
@@ -2150,6 +2159,105 @@ ZTEST(test_mdns_responder, test_multihomed_aaaa_on_recv_iface)
 
 	mh_reset_capture();
 }
+
+#if defined(CONFIG_MDNS_RESOLVER) && !defined(CONFIG_DNS_RESOLVER_AUTO_INIT)
+struct peer_lookup {
+	struct k_sem answered;
+	struct k_sem done;
+	struct net_in6_addr addr;
+};
+
+static struct peer_lookup peer_result;
+
+static void peer_lookup_cb(enum dns_resolve_status status, struct dns_addrinfo *info,
+			   void *user_data)
+{
+	struct peer_lookup *lookup = user_data;
+
+	if (status == DNS_EAI_INPROGRESS && info != NULL && info->ai_family == NET_AF_INET6) {
+		net_ipaddr_copy(&lookup->addr, &net_sin6(&info->ai_addr)->sin6_addr);
+		k_sem_give(&lookup->answered);
+		return;
+	}
+
+	k_sem_give(&lookup->done);
+}
+
+/* Source port of a query sent from a port other than 5353, 0 if none was */
+static uint16_t sent_query_src_port(void)
+{
+	for (size_t i = 0; i < responses_count; i++) {
+		struct net_udp_hdr *udp = net_udp_get_hdr(response_pkts[i], NULL);
+
+		if (udp != NULL && net_ntohs(udp->dst_port) == 5353U &&
+		    net_ntohs(udp->src_port) != 5353U) {
+			return net_ntohs(udp->src_port);
+		}
+	}
+
+	return 0;
+}
+
+/*
+ * A resolver started after the responder shares port 5353 with it, but sends
+ * its queries from a port of its own. Responders answer a query from a port
+ * other than 5353 by unicast to that port (RFC 6762 6.7), so the resolver has
+ * to read it, or the lookup fails and every answer keeps a received packet.
+ */
+ZTEST(test_mdns_responder, test_resolver_started_after_responder)
+{
+	/* peer.local, AAAA 2001:db8::99, id 0 and the question as in the query */
+	static const uint8_t answer[] = {
+		0x00, 0x00, 0x84, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00,
+		0x04, 'p', 'e', 'e', 'r', 0x05, 'l', 'o', 'c', 'a', 'l', 0x00,
+		0x00, 0x1c, 0x00, 0x01,
+		0xc0, 0x0c, 0x00, 0x1c, 0x00, 0x01, 0x00, 0x00, 0x00, 0x78, 0x00, 0x10,
+		0x20, 0x01, 0x0d, 0xb8, 0x00, 0x00, 0x00, 0x00,
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x99,
+	};
+	static const struct net_in6_addr peer_addr = { { { 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0,
+							   0, 0, 0, 0, 0, 0, 0, 0x99 } } };
+	static const char * const servers[] = { "[ff02::fb]:5353", NULL };
+	struct dns_resolve_context *ctx = dns_resolve_get_default();
+	struct k_mem_slab *rx, *tx;
+	struct net_buf_pool *rx_data, *tx_data;
+	uint32_t rx_free;
+	uint16_t port;
+	uint16_t id;
+
+	zassert_ok(dns_resolve_init(ctx, (const char **)servers, NULL),
+		   "Cannot start the resolver");
+
+	/* The responder took port 5353 at boot */
+	zassert_true(ctx->servers[0].dispatcher.paired,
+		     "The resolver does not share port 5353 with the responder");
+
+	k_sem_init(&peer_result.answered, 0, 1);
+	k_sem_init(&peer_result.done, 0, 1);
+	memset(&peer_result.addr, 0, sizeof(peer_result.addr));
+
+	zassert_ok(dns_resolve_name(ctx, "peer.local", DNS_QUERY_TYPE_AAAA, &id, peer_lookup_cb,
+				    &peer_result, 2000),
+		   "Cannot start the lookup");
+
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "The query was not sent");
+	port = sent_query_src_port();
+	zassert_not_equal(port, 0, "No query from a port of the resolver's own");
+
+	net_pkt_get_info(&rx, &tx, &rx_data, &tx_data);
+	rx_free = k_mem_slab_num_free_get(rx);
+
+	send_udp6(iface1, &sender_ll_addr, &ll_addr, 5353, port, answer, sizeof(answer));
+
+	zexpect_ok(k_sem_take(&peer_result.answered, K_SECONDS(1)),
+		   "The answer to the query's port was not read");
+	zexpect_true(net_ipv6_addr_cmp(&peer_result.addr, &peer_addr), "Wrong address");
+	zexpect_ok(k_sem_take(&peer_result.done, K_SECONDS(1)), "The lookup did not end");
+	zexpect_equal(k_mem_slab_num_free_get(rx), rx_free, "The answer still holds its packet");
+
+	zassert_ok(dns_resolve_close(ctx), "Cannot stop the resolver");
+}
+#endif /* CONFIG_MDNS_RESOLVER && !CONFIG_DNS_RESOLVER_AUTO_INIT */
 
 static void add_extra_addr4(void)
 {
