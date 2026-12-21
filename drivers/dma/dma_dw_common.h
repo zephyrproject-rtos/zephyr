@@ -278,6 +278,8 @@ int dw_dma_reload(const struct device *dev, uint32_t channel,
 
 int dw_dma_start(const struct device *dev, uint32_t channel);
 
+bool dw_dma_is_enabled(const struct device *dev, uint32_t channel);
+
 int dw_dma_stop(const struct device *dev, uint32_t channel);
 
 int dw_dma_suspend(const struct device *dev, uint32_t channel);

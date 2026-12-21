@@ -172,7 +172,13 @@ static int intel_adsp_gpdma_start(const struct device *dev, uint32_t channel)
 #if CONFIG_PM_DEVICE && CONFIG_SOC_SERIES_INTEL_ADSP_ACE
 	bool first_use = false;
 	enum pm_device_state state;
+#endif
 
+	if (channel >= DW_CHAN_COUNT) {
+		return -EINVAL;
+	}
+
+#if CONFIG_PM_DEVICE && CONFIG_SOC_SERIES_INTEL_ADSP_ACE
 	/* We need to power-up device before using it. So in case of a GPDMA, we need to check if
 	 * the current instance is already active, and if not, we let the power manager know that
 	 * we want to use it.
@@ -188,12 +194,18 @@ static int intel_adsp_gpdma_start(const struct device *dev, uint32_t channel)
 	}
 #endif
 
+	if (dw_dma_is_enabled(dev, channel)) {
+		LOG_WRN("%s: channel %u already started", dev->name, channel);
+		goto out;
+	}
+
 	intel_adsp_gpdma_llp_enable(dev, channel);
 	ret = dw_dma_start(dev, channel);
 	if (ret != 0) {
 		intel_adsp_gpdma_llp_disable(dev, channel);
 	}
 
+out:
 #if CONFIG_PM_DEVICE && CONFIG_SOC_SERIES_INTEL_ADSP_ACE
 	/* Device usage is counted by the calls of dw_dma_start and dw_dma_stop. For the first use,
 	 * we need to make sure that the pm_device_runtime_get and pm_device_runtime_put functions
@@ -209,8 +221,22 @@ static int intel_adsp_gpdma_start(const struct device *dev, uint32_t channel)
 
 static int intel_adsp_gpdma_stop(const struct device *dev, uint32_t channel)
 {
-	int ret = dw_dma_stop(dev, channel);
+	struct intel_adsp_gpdma_data *const gpdma_data = dev->data;
+	struct dw_dma_chan_data *chan_data;
+	int ret;
 
+	if (channel >= DW_CHAN_COUNT) {
+		return -EINVAL;
+	}
+
+	chan_data = &gpdma_data->dw_data.chan[channel];
+	if (chan_data->state != DW_DMA_ACTIVE &&
+	    chan_data->state != DW_DMA_SUSPENDED) {
+		LOG_DBG("%s: channel %u already stopped", dev->name, channel);
+		return 0;
+	}
+
+	ret = dw_dma_stop(dev, channel);
 	if (ret == 0) {
 		intel_adsp_gpdma_llp_disable(dev, channel);
 	}
