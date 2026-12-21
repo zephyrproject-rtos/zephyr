@@ -8,6 +8,7 @@ config ADC_AD74115H
 	select MFD
 	select SPI
 	select GPIO if $(dt_compat_any_has_prop,$(DT_COMPAT_ADI_AD74115H),reset-gpios)
+	select GPIO if $(dt_compat_any_has_prop,$(DT_COMPAT_ADI_AD74115H),adc-rdy-gpios)
 	help
 	  Enable the ADC driver for the Analog Devices AD74115H software
 	  configurable input/output.

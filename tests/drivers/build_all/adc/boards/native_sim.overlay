@@ -790,6 +790,7 @@
 				reg = <0x3f>;
 				spi-max-frequency = <0>;
 				reset-gpios = <&test_gpio 0 0>;
+				adc-rdy-gpios = <&test_gpio 0 0>;
 				adi,ch-func = <3>;
 
 				test_spi_ad74115h_adc: adc-controller {

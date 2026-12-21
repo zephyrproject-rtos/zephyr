@@ -12,7 +12,8 @@
  * - voltage input: 0 V to 12 V across the screw terminals,
  * - current input: 0 V to 2.5 V across the 100 ohm sense resistor (0 mA to 25 mA),
  * - resistance and RTD input: a code relative to the 2100 ohm reference resistor.
- * Conversions are started in single conversion mode and polled.
+ * Conversions are started in single conversion mode. The driver waits for the
+ * ADC_RDY pin when it is wired, and polls the status register otherwise.
  */
 
 #define DT_DRV_COMPAT adi_ad74115h_adc
@@ -20,6 +21,7 @@
 #include <errno.h>
 
 #include <zephyr/drivers/adc.h>
+#include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/mfd/ad74115h.h>
 #include <zephyr/dt-bindings/mfd/ad74115h.h>
 #include <zephyr/kernel.h>
@@ -47,12 +49,15 @@ LOG_MODULE_REGISTER(adc_ad74115h, CONFIG_ADC_LOG_LEVEL);
 
 struct adc_ad74115h_config {
 	const struct device *mfd_dev;
+	struct gpio_dt_spec rdy_gpio;
 	bool rtd_4_wire;
 	uint8_t rtd_current;
 };
 
 struct adc_ad74115h_data {
 	struct k_mutex lock;
+	struct k_sem rdy_sem;
+	struct gpio_callback rdy_cb;
 };
 
 static int adc_ad74115h_channel_setup(const struct device *dev,
@@ -86,26 +91,32 @@ static int adc_ad74115h_channel_setup(const struct device *dev,
 	return 0;
 }
 
-static int adc_ad74115h_convert(const struct device *dev, uint16_t *result)
+static void adc_ad74115h_rdy_handler(const struct device *port, struct gpio_callback *cb,
+				     uint32_t pins)
+{
+	struct adc_ad74115h_data *data = CONTAINER_OF(cb, struct adc_ad74115h_data, rdy_cb);
+
+	ARG_UNUSED(port);
+	ARG_UNUSED(pins);
+
+	k_sem_give(&data->rdy_sem);
+}
+
+static int adc_ad74115h_wait_ready(const struct device *dev)
 {
 	const struct adc_ad74115h_config *config = dev->config;
+	struct adc_ad74115h_data *data = dev->data;
 	int64_t timeout = k_uptime_get() + AD74115H_CONV_TIMEOUT_MS;
 	uint16_t status;
 	int ret;
 
-	/* ADC_DATA_RDY is write-1-to-clear and not cleared by a new conversion */
-	ret = mfd_ad74115h_reg_write(config->mfd_dev, AD74115H_REG_LIVE_STATUS,
-				     AD74115H_ADC_DATA_RDY);
-	if (ret != 0) {
-		return ret;
-	}
+	if (config->rdy_gpio.port != NULL) {
+		if (k_sem_take(&data->rdy_sem, K_MSEC(AD74115H_CONV_TIMEOUT_MS)) != 0) {
+			LOG_ERR("conversion timed out");
+			return -ETIMEDOUT;
+		}
 
-	ret = mfd_ad74115h_reg_write(
-		config->mfd_dev, AD74115H_REG_ADC_CONV_CTRL,
-		FIELD_PREP(AD74115H_ADC_CONV_SEQ_MASK, AD74115H_CONV_SEQ_SINGLE) |
-			AD74115H_ADC_CONV1_EN);
-	if (ret != 0) {
-		return ret;
+		return 0;
 	}
 
 	do {
@@ -122,12 +133,46 @@ static int adc_ad74115h_convert(const struct device *dev, uint16_t *result)
 		return -ETIMEDOUT;
 	}
 
+	return 0;
+}
+
+static int adc_ad74115h_convert(const struct device *dev, uint16_t *result)
+{
+	const struct adc_ad74115h_config *config = dev->config;
+	struct adc_ad74115h_data *data = dev->data;
+	int ret;
+
+	/*
+	 * ADC_DATA_RDY is write-1-to-clear and not cleared by a new conversion.
+	 * Clearing it also releases the ADC_RDY pin.
+	 */
+	ret = mfd_ad74115h_reg_write(config->mfd_dev, AD74115H_REG_LIVE_STATUS,
+				     AD74115H_ADC_DATA_RDY);
+	if (ret != 0) {
+		return ret;
+	}
+
+	k_sem_reset(&data->rdy_sem);
+
+	ret = mfd_ad74115h_reg_write(
+		config->mfd_dev, AD74115H_REG_ADC_CONV_CTRL,
+		FIELD_PREP(AD74115H_ADC_CONV_SEQ_MASK, AD74115H_CONV_SEQ_SINGLE) |
+			AD74115H_ADC_CONV1_EN);
+	if (ret != 0) {
+		return ret;
+	}
+
+	ret = adc_ad74115h_wait_ready(dev);
+	if (ret != 0) {
+		return ret;
+	}
+
 	ret = mfd_ad74115h_reg_read(config->mfd_dev, AD74115H_REG_ADC_RESULT1, result);
 	if (ret != 0) {
 		return ret;
 	}
 
-	LOG_DBG("LIVE_STATUS 0x%04x ADC_RESULT1 0x%04x", status, *result);
+	LOG_DBG("ADC_RESULT1 0x%04x", *result);
 
 	return mfd_ad74115h_reg_write(
 		config->mfd_dev, AD74115H_REG_ADC_CONV_CTRL,
@@ -217,6 +262,32 @@ static int adc_ad74115h_rtd_setup(const struct device *dev)
 		FIELD_PREP(AD74115H_ADC_CONFIG_CONV1_MUX_MASK, AD74115H_CONV1_MUX_EXT2_EXT1));
 }
 
+static int adc_ad74115h_rdy_setup(const struct device *dev)
+{
+	const struct adc_ad74115h_config *config = dev->config;
+	struct adc_ad74115h_data *data = dev->data;
+	int ret;
+
+	if (!gpio_is_ready_dt(&config->rdy_gpio)) {
+		LOG_ERR_DEVICE_NOT_READY(config->rdy_gpio.port);
+		return -ENODEV;
+	}
+
+	ret = gpio_pin_configure_dt(&config->rdy_gpio, GPIO_INPUT);
+	if (ret != 0) {
+		return ret;
+	}
+
+	gpio_init_callback(&data->rdy_cb, adc_ad74115h_rdy_handler, BIT(config->rdy_gpio.pin));
+
+	ret = gpio_add_callback_dt(&config->rdy_gpio, &data->rdy_cb);
+	if (ret != 0) {
+		return ret;
+	}
+
+	return gpio_pin_interrupt_configure_dt(&config->rdy_gpio, GPIO_INT_EDGE_TO_ACTIVE);
+}
+
 static int adc_ad74115h_init(const struct device *dev)
 {
 	const struct adc_ad74115h_config *config = dev->config;
@@ -225,6 +296,7 @@ static int adc_ad74115h_init(const struct device *dev)
 	int ret;
 
 	k_mutex_init(&data->lock);
+	k_sem_init(&data->rdy_sem, 0, 1);
 
 	if (!device_is_ready(config->mfd_dev)) {
 		LOG_ERR_DEVICE_NOT_READY(config->mfd_dev);
@@ -261,6 +333,14 @@ static int adc_ad74115h_init(const struct device *dev)
 		}
 	}
 
+	if (config->rdy_gpio.port != NULL) {
+		ret = adc_ad74115h_rdy_setup(dev);
+		if (ret != 0) {
+			LOG_ERR("ADC_RDY GPIO configuration failed (%d)", ret);
+			return ret;
+		}
+	}
+
 	return 0;
 }
 
@@ -273,6 +353,7 @@ static DEVICE_API(adc, adc_ad74115h_api) = {
 #define ADC_AD74115H_DEFINE(inst)                                                                  \
 	static const struct adc_ad74115h_config adc_ad74115h_config_##inst = {                     \
 		.mfd_dev = DEVICE_DT_GET(DT_INST_PARENT(inst)),                                    \
+		.rdy_gpio = GPIO_DT_SPEC_GET_OR(DT_INST_PARENT(inst), adc_rdy_gpios, {0}),         \
 		.rtd_4_wire = DT_INST_PROP(inst, adi_4_wire_rtd),                                  \
 		.rtd_current = DT_INST_ENUM_IDX(inst, adi_rtd_excitation_current_microamp),        \
 	};                                                                                         \

@@ -23,6 +23,13 @@ properties:
       GPIO connected to the active-low RESET pin. A software reset is used
       when this property is not present.
 
+  adc-rdy-gpios:
+    type: phandle-array
+    description: |
+      GPIO connected to the active-low ADC_RDY pin. The ADC waits for this
+      pin to signal the end of a conversion. The ADC polls the status
+      register when this property is not present.
+
   adi,ch-func:
     type: int
     required: true
