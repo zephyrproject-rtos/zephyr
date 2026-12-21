@@ -1,0 +1,25 @@
+tests:
+  pm.power_domain.group:
+    tags:
+      - pm
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim
+  pm.power_domain.group.no_runtime:
+    tags:
+      - pm
+    platform_allow:
+      - native_sim
+    extra_configs:
+      - CONFIG_PM_DEVICE_RUNTIME=n
+  pm.power_domain.group.no_pm_device:
+    tags:
+      - pm
+    platform_allow:
+      - native_sim
+    extra_configs:
+      - CONFIG_PM_DEVICE=n
+      - CONFIG_PM_DEVICE_RUNTIME=n
+      - CONFIG_PM_DEVICE_POWER_DOMAIN=n
