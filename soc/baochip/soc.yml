@@ -1,0 +1,12 @@
+family:
+- name: baochip
+  series:
+  - name: bao1x
+    socs:
+    - name: bao1x
+      cpuclusters:
+      - name: vex
+      - name: bio0
+      - name: bio1
+      - name: bio2
+      - name: bio3

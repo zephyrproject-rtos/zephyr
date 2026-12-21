@@ -1,0 +1,62 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config SOC_BAO1X
+	select RISCV
+
+config SOC_BAO1X_VEX
+	select RISCV_PRIVILEGED
+	select INCLUDE_RESET_VECTOR
+	select RISCV_SOC_HAS_GP_RELATIVE_ADDRESSING
+	select ARCH_HAS_CUSTOM_CPU_IDLE
+	select ARCH_HAS_CUSTOM_CPU_ATOMIC_IDLE
+
+# A BIO core is a PicoRV32 with no CSRs, no interrupts and no privileged
+# architecture: it runs without threads, and nothing can preempt it.
+config SOC_BAO1X_BIO
+	select RISCV_NO_CSRS
+	# The core implements neither of these, and no code may use them. They
+	# make the toolchain link its RV32E libraries, which it only has for
+	# ISA strings that name both.
+	select RISCV_ISA_EXT_ZICSR
+	select RISCV_ISA_EXT_ZIFENCEI
+	select RISCV_SOC_HAS_CUSTOM_IRQ_LOCK_OPS
+	select ARCH_HAS_CUSTOM_CPU_IDLE
+	select ARCH_HAS_CUSTOM_CPU_ATOMIC_IDLE
+
+if SOC_BAO1X_VEX
+
+config BAO1X_SIGNED_UF2
+	bool "Signed UF2 file for boot1"
+	default y
+	depends on XIP
+	help
+	  Sign the binary with the development key of boot1 and make a UF2
+	  file of it, zephyr.signed.uf2, for the flashing tools of the Dabao
+	  SDK. The build needs dabao-sign-and-uf2, of the dabao-sdk-tools
+	  Python package, and makes no file without it.
+
+config BAO1X_UF2_FAMILY_ID
+	hex "UF2 family ID of the bao1x"
+	default 0xa7d76373
+	depends on BAO1X_SIGNED_UF2
+
+endif # SOC_BAO1X_VEX
+
+if SOC_BAO1X_BIO
+
+config BAO1X_BIO_ERRATUM_PATCH_SIZE
+	int "Room for the replacements of instructions that trip the BIO erratum, in bytes"
+	default 128
+	range 0 2048
+	help
+	  A BIO core reads the registers that the fields of an instruction
+	  name even where the instruction has an immediate value in those
+	  bits, and its registers x16 to x31 are I/O ports: such an
+	  instruction can wait for a quantum or take a word from a FIFO.
+	  The build replaces each of them in the binary with a jump to
+	  instructions that do the same without these bits, which need
+	  this much of the RAM of the core. The build fails when they need
+	  more.
+
+endif # SOC_BAO1X_BIO
