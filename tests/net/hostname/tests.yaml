@@ -4,6 +4,10 @@ common:
     - net
     - hostname
   depends_on: netif
+  platform_scope:
+    - native_sim
+    - qemu_x86
+    - mps2/an385
 tests:
   net.hostname:
     extra_configs:
