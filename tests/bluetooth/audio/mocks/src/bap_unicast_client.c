@@ -37,6 +37,9 @@ static struct bt_bap_unicast_group bap_unicast_group;
 static const struct bt_bap_stream *disable_err_stream;
 static int disable_err;
 static bool started_before_connected;
+static const struct bt_bap_stream *start_rsp_code_stream;
+static enum bt_bap_ascs_rsp_code start_rsp_code = BT_BAP_ASCS_RSP_CODE_SUCCESS;
+static bool defer_sink_started;
 
 static struct unicast_client {
 #if CONFIG_BT_BAP_UNICAST_CLIENT_ASE_SNK_COUNT > 0
@@ -57,6 +60,18 @@ void mock_bap_unicast_client_set_disable_err(const struct bt_bap_stream *stream,
 void mock_bap_unicast_client_set_started_before_connected(bool enabled)
 {
 	started_before_connected = enabled;
+}
+
+void mock_bap_unicast_client_set_start_rsp_code(const struct bt_bap_stream *stream,
+						enum bt_bap_ascs_rsp_code rsp_code)
+{
+	start_rsp_code_stream = stream;
+	start_rsp_code = rsp_code;
+}
+
+void mock_bap_unicast_client_set_defer_sink_started(bool enabled)
+{
+	defer_sink_started = enabled;
 }
 
 bool bt_bap_unicast_client_has_ep(const struct bt_bap_ep *ep)
@@ -330,6 +345,11 @@ static void mock_sink_stream_started(struct bt_bap_stream *stream)
 	}
 }
 
+void mock_bap_unicast_client_trigger_sink_started(struct bt_bap_stream *stream)
+{
+	mock_sink_stream_started(stream);
+}
+
 int bt_bap_unicast_client_connect(struct bt_bap_stream *stream)
 {
 	struct bt_bap_ep *ep;
@@ -348,7 +368,7 @@ int bt_bap_unicast_client_connect(struct bt_bap_stream *stream)
 		return -EINVAL;
 	}
 
-	if (ep->dir == BT_AUDIO_DIR_SINK && started_before_connected) {
+	if (ep->dir == BT_AUDIO_DIR_SINK && started_before_connected && !defer_sink_started) {
 		/* Mock the server notification arriving before the CIS connected event. */
 		mock_sink_stream_started(stream);
 	}
@@ -358,7 +378,7 @@ int bt_bap_unicast_client_connect(struct bt_bap_stream *stream)
 		stream->ops->connected(stream);
 	}
 
-	if (ep->dir == BT_AUDIO_DIR_SINK && !started_before_connected) {
+	if (ep->dir == BT_AUDIO_DIR_SINK && !started_before_connected && !defer_sink_started) {
 		/* Mocking that the unicast server automatically starts the stream */
 		mock_sink_stream_started(stream);
 	}
@@ -369,6 +389,7 @@ int bt_bap_unicast_client_connect(struct bt_bap_stream *stream)
 int bt_bap_unicast_client_start(struct bt_bap_stream *stream)
 {
 	struct bt_bap_unicast_client_cb *listener, *next;
+	enum bt_bap_ascs_rsp_code rsp_code = BT_BAP_ASCS_RSP_CODE_SUCCESS;
 
 	/* As per the ASCS spec, only source streams can be started by the client */
 	if (stream == NULL || stream->ep == NULL || stream->ep->dir == BT_AUDIO_DIR_SINK) {
@@ -382,11 +403,22 @@ int bt_bap_unicast_client_start(struct bt_bap_stream *stream)
 		return -EINVAL;
 	}
 
+	if (stream == start_rsp_code_stream) {
+		start_rsp_code_stream = NULL;
+		rsp_code = start_rsp_code;
+	}
+
 	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&unicast_client_cbs, listener, next, _node) {
 		if (listener->start != NULL) {
-			listener->start(stream, BT_BAP_ASCS_RSP_CODE_SUCCESS,
-					BT_BAP_ASCS_REASON_NONE);
+			listener->start(stream, rsp_code, BT_BAP_ASCS_REASON_NONE);
 		}
+	}
+
+	if (rsp_code != BT_BAP_ASCS_RSP_CODE_SUCCESS) {
+		/* The ASE stays wherever it was; there is no state change notification for a
+		 * rejected control point operation.
+		 */
+		return 0;
 	}
 
 	stream->ep->state = BT_BAP_EP_STATE_STREAMING;

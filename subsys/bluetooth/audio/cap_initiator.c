@@ -902,8 +902,7 @@ get_next_proc_param(struct bt_cap_common_proc *active_proc)
 		case BT_CAP_COMMON_SUBPROC_TYPE_START:
 			__ASSERT_NO_MSG(active_proc->proc_type == BT_CAP_COMMON_PROC_TYPE_START);
 
-			if (state == BT_BAP_EP_STATE_ENABLING) {
-				/* TODO: Add check for connected */
+			if (state == BT_BAP_EP_STATE_ENABLING && !proc_param->start.started) {
 				return proc_param;
 			}
 			break;
@@ -1448,7 +1447,7 @@ cap_initiator_unicast_subproc_complete_and_continue(const struct bt_cap_common_p
 	}
 
 	if (bt_cap_common_proc_is_aborted()) {
-		__ASSERT(bt_cap_common_proc_all_handled(),
+		__ASSERT(bt_cap_common_initiator_proc_ready_to_complete(),
 			 "CAP procedure is aborted but not all subprocs were handled after "
 			 "subproc_complete: %u != %u",
 			 active_proc->proc_done_cnt, active_proc->proc_cnt);
@@ -1544,7 +1543,7 @@ void bt_cap_initiator_cp_cb(struct bt_cap_stream *cap_stream, enum bt_bap_ascs_r
 		bt_cap_common_abort_proc(cap_stream->bap_stream.conn, -EACCES);
 
 		if (bt_cap_common_proc_is_aborted()) {
-			if (bt_cap_common_proc_all_handled()) {
+			if (bt_cap_common_initiator_proc_ready_to_complete()) {
 				cap_initiator_unicast_audio_proc_complete(active_proc);
 			} else {
 				bt_cap_common_unlock_proc();
@@ -2230,7 +2229,9 @@ void bt_cap_initiator_connected(struct bt_cap_stream *cap_stream)
 
 	bap_stream = &proc_param->stream->bap_stream;
 	if (stream_is_dir(bap_stream, BT_AUDIO_DIR_SOURCE)) {
+		active_proc->proc_initiated_cnt++;
 		proc_param->in_progress = true;
+		proc_param->start.started = true;
 		active_proc->subproc_initiated = true;
 
 		err = bt_bap_stream_start(bap_stream);
@@ -2239,6 +2240,18 @@ void bt_cap_initiator_connected(struct bt_cap_stream *cap_stream)
 
 			bt_cap_common_abort_proc(bap_stream->conn, err);
 			cap_initiator_unicast_audio_proc_complete(active_proc);
+
+			return;
+		}
+
+		if (!bt_cap_common_proc_is_active()) {
+			/* bt_bap_stream_start() invoked the ASCS response callback
+			 * synchronously and a nested call already completed the
+			 * procedure. That only released its own nested lock; this
+			 * frame's own recursive lock is still held and must still be
+			 * released, but active_proc itself is no longer valid to touch.
+			 */
+			bt_cap_common_unlock_proc();
 
 			return;
 		}
@@ -2286,7 +2299,7 @@ void bt_cap_initiator_started(struct bt_cap_stream *cap_stream)
 	}
 
 	if (bt_cap_common_proc_is_aborted()) {
-		if (bt_cap_common_proc_all_handled()) {
+		if (bt_cap_common_initiator_proc_ready_to_complete()) {
 			cap_initiator_unicast_audio_proc_complete(active_proc);
 		} else {
 			bt_cap_common_unlock_proc();
@@ -2319,7 +2332,9 @@ void bt_cap_initiator_started(struct bt_cap_stream *cap_stream)
 		if (stream_is_dir(next_bap_stream, BT_AUDIO_DIR_SOURCE)) {
 			int err;
 
+			active_proc->proc_initiated_cnt++;
 			proc_param->in_progress = true;
+			proc_param->start.started = true;
 			active_proc->subproc_initiated = true;
 
 			err = bt_bap_stream_start(next_bap_stream);
@@ -2332,6 +2347,19 @@ void bt_cap_initiator_started(struct bt_cap_stream *cap_stream)
 				 */
 				bt_cap_common_abort_proc(next_bap_stream->conn, err);
 				cap_initiator_unicast_audio_proc_complete(active_proc);
+
+				return;
+			}
+
+			if (!bt_cap_common_proc_is_active()) {
+				/* bt_bap_stream_start() invoked the ASCS response callback
+				 * synchronously and a nested call already completed the
+				 * procedure. That only released its own nested lock; this
+				 * frame's own recursive lock is still held and must still
+				 * be released, but active_proc itself is no longer valid
+				 * to touch.
+				 */
+				bt_cap_common_unlock_proc();
 
 				return;
 			}
