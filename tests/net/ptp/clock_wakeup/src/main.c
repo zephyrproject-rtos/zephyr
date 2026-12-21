@@ -825,13 +825,13 @@ ZTEST(ptp_clock_wakeup, test_time_transmitter_change_forgets_last_sample)
 	first.dataset.sender.port_number = 1;
 	second.dataset.sender.port_number = 2;
 
-	clock_selected_tt_update(&first);
+	clock_selected_tt_update(&first, false);
 	ptp_clk.sync_servo_last_t1 = 123U;
 
-	clock_selected_tt_update(&first);
+	clock_selected_tt_update(&first, false);
 	zassert_equal(ptp_clk.sync_servo_last_t1, 123U, "same time transmitter: keep the sample");
 
-	clock_selected_tt_update(&second);
+	clock_selected_tt_update(&second, false);
 	zassert_equal(ptp_clk.sync_servo_last_t1, 0U,
 		      "new time transmitter: its origin timestamps are another time base");
 }

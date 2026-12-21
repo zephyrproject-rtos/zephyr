@@ -110,6 +110,8 @@ struct ptp_clock {
 	struct {
 		struct ptp_port_id sender;
 		ptp_clk_id grandmaster;
+		/* Local port that receives the selected time transmitter */
+		struct ptp_port_id receiver;
 		bool valid;
 	} selected_tt;
 	bool			    pollfd_valid;
@@ -184,18 +186,38 @@ static bool clock_selected_tt_matches(const struct ptp_foreign_tt_clock *best)
 {
 	return ptp_clk.selected_tt.valid &&
 	       ptp_port_id_eq(&ptp_clk.selected_tt.sender, &best->dataset.sender) &&
-	       ptp_clock_id_eq(&ptp_clk.selected_tt.grandmaster, &best->dataset.clk_id);
+	       ptp_clock_id_eq(&ptp_clk.selected_tt.grandmaster, &best->dataset.clk_id) &&
+	       ptp_port_id_eq(&ptp_clk.selected_tt.receiver, &best->dataset.receiver);
 }
 
-static void clock_selected_tt_update(const struct ptp_foreign_tt_clock *best)
+static void clock_servo_restart(void);
+
+static void clock_selected_tt_update(const struct ptp_foreign_tt_clock *best, bool receiver_entered)
 {
-	if (!clock_selected_tt_matches(best)) {
-		/* Origin timestamps of another time transmitter are another time base */
-		ptp_clk.sync_servo_last_t1 = 0U;
+	/* A port that becomes a time receiver again, after a loss of the time
+	 * transmitter or a fault of the port, can reach the same time transmitter
+	 * through another path, so the state of the previous path is not used again.
+	 */
+	if (!clock_selected_tt_matches(best) || receiver_entered) {
+		/* The E2E path delay and its timestamps belong to the previous path
+		 * (time transmitter or receiver port). With no mean delay, the PHC is
+		 * not disciplined until a delay sample of the new path is valid.
+		 */
+		memset(&ptp_clk.timestamp, 0, sizeof(ptp_clk.timestamp));
+		ptp_clk.current_ds.mean_delay = 0;
+		/* Do not keep the rate correction of the last offset of the previous
+		 * path: it makes the first delay samples of the new path wrong by half
+		 * of that rate times the time from the Sync to the Delay_Req, and with
+		 * no mean delay no Sync can correct it. The restart also clears the
+		 * origin time of the last servo sample, which is in the time base of
+		 * the previous time transmitter.
+		 */
+		clock_servo_restart();
 	}
 
 	ptp_clk.selected_tt.sender = best->dataset.sender;
 	ptp_clk.selected_tt.grandmaster = best->dataset.clk_id;
+	ptp_clk.selected_tt.receiver = best->dataset.receiver;
 	ptp_clk.selected_tt.valid = true;
 }
 
@@ -441,6 +463,7 @@ void ptp_clock_handle_state_decision_evt(void)
 	struct ptp_foreign_tt_clock *best = NULL, *foreign;
 	struct ptp_port *port;
 	bool receiver_selected = false;
+	bool receiver_entered = false;
 	bool tt_changed;
 
 	if (!ptp_clk.state_decision_event) {
@@ -469,6 +492,8 @@ void ptp_clock_handle_state_decision_evt(void)
 		     !clock_selected_tt_matches(best);
 
 	SYS_SLIST_FOR_EACH_CONTAINER(&ptp_clk.ports_list, port, node) {
+		/* Read before the event below changes it */
+		enum ptp_port_state prev_state = port->port_ds.state;
 		enum ptp_port_state state;
 		enum ptp_port_event event;
 
@@ -487,6 +512,8 @@ void ptp_clock_handle_state_decision_evt(void)
 			break;
 		case PTP_PS_TIME_RECEIVER:
 			receiver_selected = true;
+			receiver_entered = prev_state != PTP_PS_TIME_RECEIVER &&
+					   prev_state != PTP_PS_UNCALIBRATED;
 			clock_update_time_receiver();
 			event = PTP_EVT_RS_TIME_RECEIVER;
 			break;
@@ -501,8 +528,12 @@ void ptp_clock_handle_state_decision_evt(void)
 		ptp_port_event_handle(port, event, tt_changed && state == PTP_PS_TIME_RECEIVER);
 	}
 
+	/* With no time receiver port, the identity of the selected time transmitter
+	 * stays, so that it is not a change for the port when it comes back, and
+	 * the PHC rate stays for the holdover.
+	 */
 	if (receiver_selected) {
-		clock_selected_tt_update(best);
+		clock_selected_tt_update(best, receiver_entered);
 	}
 
 	ptp_clk.state_decision_event = false;
@@ -645,20 +676,58 @@ int ptp_clock_management_msg_process(struct ptp_port *port, struct ptp_msg *msg)
 	return state_decision_required;
 }
 
+static void clock_servo_clear_lock(void)
+{
+	ptp_clk.sync_servo_last_t1 = 0U;
+	ptp_clk.sync_servo_lock_samples = 0;
+	ptp_clk.sync_servo_outlier_samples = 0;
+	ptp_clk.sync_servo_locked = false;
+}
+
 static void clock_servo_reset(void)
 {
 	int ret;
 
 	precision_pi_reset(&ptp_clk.pi);
-	ptp_clk.sync_servo_last_t1 = 0U;
-	ptp_clk.sync_servo_lock_samples = 0;
-	ptp_clk.sync_servo_outlier_samples = 0;
-	ptp_clk.sync_servo_locked = false;
+	clock_servo_clear_lock();
 
 	ret = precision_clock_adjust_rate(precision_clock_ptp_get(&ptp_clk.precision_clock), 0);
 	if (ret < 0) {
 		LOG_WRN_RATELIMIT("Failed to reset PHC rate to nominal (err %d)", ret);
 	}
+}
+
+/* Start the servo again for a new path.
+ *
+ * The integral term of a locked servo is its estimate of the frequency error
+ * of the local clock. It does not depend on the path and is almost the same for
+ * another time transmitter. Keep it, and apply it as the rate, so that the PHC
+ * does not drift by this error until the new path is valid. Before the lock,
+ * the integral term can still hold a large part of the correction of the first
+ * offset, so start at the nominal rate.
+ */
+static void clock_servo_restart(void)
+{
+	int64_t scaled_ppm;
+	int ret;
+
+	if (!ptp_clk.sync_servo_locked) {
+		clock_servo_reset();
+		return;
+	}
+
+	ret = precision_clock_ppb_to_scaled_ppm(ptp_clk.pi.integral, &scaled_ppm);
+	if (ret == 0) {
+		ret = precision_clock_adjust_rate(precision_clock_ptp_get(&ptp_clk.precision_clock),
+						  scaled_ppm);
+	}
+	if (ret < 0) {
+		LOG_WRN_RATELIMIT("Failed to keep the learned PHC rate (err %d)", ret);
+		clock_servo_reset();
+		return;
+	}
+
+	clock_servo_clear_lock();
 }
 
 static void clock_servo_update_lock(int64_t offset)
