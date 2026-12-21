@@ -1690,10 +1690,16 @@ class DT:
                 if match:
                     tok_id = _T.NUM
                     num_s = match.group(1)
-                    tok_val = int(num_s,
-                                  16 if num_s.startswith(("0x", "0X")) else
-                                  8 if num_s[0] == "0" else
-                                  10)
+                    if num_s.startswith(("0x", "0X")):
+                        tok_val = int(num_s, 16)
+                    elif num_s[0] == "0":
+                        try:
+                            tok_val = int(num_s, 8)
+                        except ValueError:
+                            self._tok_i = match.start()
+                            self._parse_error(f"invalid octal literal '{num_s}'")
+                    else:
+                        tok_val = int(num_s)
 
             elif self._lexer_state is _EXPECT_PROPNODENAME:
                 match = _propnodename_re.match(self._file_contents,
