@@ -37,6 +37,12 @@ void soc_early_init_hook(void)
 	if (DT_NODE_HAS_STATUS(DT_NODELABEL(uart3), okay) && DT_NODE_HAS_STATUS(CCU_NODE, okay)) {
 		const mem_addr_t reg = DT_REG_ADDR(CCU_NODE) + UART3_BUS_CTRL_OFFSET;
 
-		sys_set_bits(reg, UART3_BUS_RESET_DEASSERT | UART3_BUS_GATE);
+		/* Release reset before enabling the APB clock. */
+		sys_set_bits(reg, UART3_BUS_RESET_DEASSERT);
+
+		/* NS16550 skips clock control when an overlay supplies a fixed rate. */
+		if (DT_NODE_HAS_PROP(DT_NODELABEL(uart3), clock_frequency)) {
+			sys_set_bits(reg, UART3_BUS_GATE);
+		}
 	}
 }

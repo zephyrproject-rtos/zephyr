@@ -44,5 +44,4 @@
 
 &uart0 {
 	interrupts = <GIC_SPI 2 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
-	clock-frequency = <24000000>;
 };
