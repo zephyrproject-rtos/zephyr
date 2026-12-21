@@ -716,23 +716,23 @@ recov_exit:
 static int i2c_xec_v2_recover_bus(const struct device *dev)
 {
 	const struct i2c_xec_config *drvcfg = dev->config;
+	struct i2c_xec_data *const data = dev->data;
 	mm_reg_t rb = drvcfg->base_addr;
 	uint32_t dev_config = I2C_SPEED_SET(I2C_SPEED_STANDARD) | I2C_MODE_CONTROLLER;
+	uint32_t saved_config = data->dev_config;
+	int restore_rc = 0;
 	int rc = 0;
 
 	/* reset controller and configure for 100 KHz before recovery attempt */
 	rc = i2c_xec_v2_configure(dev, dev_config);
 	if (rc != 0) {
 		rc = i2c_xec_bus_recovery(rb);
-		if (rc != 0) {
-			return rc;
-		}
 	}
 
-	/* reconfigure controller at previous speed setting */
-	rc = i2c_xec_reset_config(dev);
+	/* Reset after bit-bang mode and restore the previous speed, even on failure */
+	restore_rc = i2c_xec_v2_configure(dev, saved_config);
 
-	return rc;
+	return (rc != 0) ? rc : restore_rc;
 }
 
 static int do_stop(const struct device *dev, uint32_t nwait)
