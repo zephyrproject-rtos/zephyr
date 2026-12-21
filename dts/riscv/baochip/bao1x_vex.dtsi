@@ -1,0 +1,8 @@
+/*
+ * Copyright (c) 2026 Baochip contributors
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * The vex CPU cluster of the bao1x: the VexRiscv, which runs Zephyr with the MMU.
+ */
+
+#include "bao1x.dtsi"

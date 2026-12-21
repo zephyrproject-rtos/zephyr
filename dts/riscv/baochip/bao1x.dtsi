@@ -1,0 +1,717 @@
+/*
+ * Copyright (c) 2026 Baochip contributors
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Baochip bao1x SoC (LiteX / VexRiscv AXI4, RV32IMAC Sv32).
+ */
+
+#include <mem.h>
+#include <zephyr/dt-bindings/clock/bao1x-cgu.h>
+
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 {
+			clock-frequency = <350000000>;
+			compatible = "litex,vexriscv-standard", "spinalhdl,vexriscv", "riscv";
+			device_type = "cpu";
+			reg = <0>;
+			riscv,isa-base = "rv32i";
+			riscv,isa-extensions = "i", "m", "a", "c", "zicsr", "zifencei";
+			riscv,privilege-modes = "m", "s", "u";
+			mmu-type = "riscv,sv32";
+			status = "okay";
+
+			hlic: interrupt-controller {
+				compatible = "riscv,cpu-intc";
+				#address-cells = <0>;
+				#interrupt-cells = <1>;
+				interrupt-controller;
+			};
+		};
+	};
+
+	/* The internal oscillator */
+	osc32m: osc32m {
+		compatible = "fixed-clock";
+		clock-frequency = <32000000>;
+		#clock-cells = <0>;
+	};
+
+	/* The crystal, which the USB PHY needs at 48 MHz */
+	xtal48m: xtal48m {
+		compatible = "fixed-clock";
+		clock-frequency = <48000000>;
+		#clock-cells = <0>;
+	};
+
+	/* Non-volatile memory, from which code runs in place */
+	rram: flash@60000000 {
+		compatible = "soc-nv-flash";
+		reg = <0x60000000 DT_SIZE_M(4)>;
+		ranges = <0x0 0x60000000 DT_SIZE_M(4)>;
+		#address-cells = <1>;
+		#size-cells = <1>;
+	};
+
+	sram: memory@61000000 {
+		compatible = "mmio-sram";
+		reg = <0x61000000 DT_SIZE_M(2)>;
+	};
+
+	/* The RAM of the peripherals, the only memory that the uDMA reaches */
+	ifram0: memory@50000000 {
+		compatible = "zephyr,memory-region", "mmio-sram";
+		reg = <0x50000000 DT_SIZE_K(128)>;
+		zephyr,memory-region = "IFRAM0";
+		#memory-region-cells = <0>;
+	};
+
+	ifram1: memory@50020000 {
+		compatible = "zephyr,memory-region", "mmio-sram";
+		reg = <0x50020000 DT_SIZE_K(128)>;
+		zephyr,memory-region = "IFRAM1";
+		#memory-region-cells = <0>;
+	};
+
+	soc {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		compatible = "baochip,bao1x", "simple-bus";
+		ranges;
+
+		/*
+		 * External interrupt array of the VexRiscv. reg holds the numbers of
+		 * the CSRs that mask and report the 32 inputs, for M-mode and S-mode.
+		 * The CPU has no CLINT: its timer and software interrupt inputs are
+		 * tied low.
+		 */
+		intc0: interrupt-controller@bc0 {
+			compatible = "spinalhdl,vexriscv-intc";
+			reg = <0xbc0 0x1>, <0xfc0 0x1>, <0x9c0 0x1>, <0xdc0 0x1>;
+			reg-names = "m_irq_mask", "m_irq_pending",
+				    "s_irq_mask", "s_irq_pending";
+			interrupts-extended = <&hlic 11>, <&hlic 9>;
+			interrupt-controller;
+			#address-cells = <0>;
+			#interrupt-cells = <1>;
+		};
+
+		/* The gates of the clocks of the uDMA peripherals */
+		udma_clk: clock-controller@50100000 {
+			compatible = "baochip,bao1x-udma-clock";
+			reg = <0x50100000 0x4>;
+			clock-frequency = <99800000>;
+			#clock-cells = <1>;
+		};
+
+		/* The resets of the uDMA peripherals. The cell is the bit of the clock gate. */
+		udma_rst: reset-controller@50100008 {
+			compatible = "baochip,bao1x-udma-reset";
+			reg = <0x50100008 0x4>;
+			#reset-cells = <1>;
+		};
+
+		uart0: serial@50101000 {
+			compatible = "baochip,bao1x-uart";
+			reg = <0x50101000 0x1000>;
+			interrupt-parent = <&irqarray5>;
+			interrupts = <0>, <1>, <2>, <3>;
+			interrupt-names = "rx", "tx", "rx-char", "err";
+			clocks = <&udma_clk 0>;
+			memory-regions = <&ifram0>;
+			status = "disabled";
+		};
+
+		uart2: serial@50103000 {
+			compatible = "baochip,bao1x-uart";
+			reg = <0x50103000 0x1000>;
+			interrupt-parent = <&irqarray5>;
+			interrupts = <8>, <9>, <10>, <11>;
+			interrupt-names = "rx", "tx", "rx-char", "err";
+			clocks = <&udma_clk 2>;
+			memory-regions = <&ifram0>;
+			status = "disabled";
+		};
+
+		/* The SD host, which moves data blocks through a buffer in the IFRAM */
+		sdhc: sdhc@5010d000 {
+			compatible = "baochip,bao1x-sdhc";
+			reg = <0x5010d000 0x1000>;
+			clocks = <&udma_clk 12>;
+			resets = <&udma_rst 12>;
+			interrupt-parent = <&irqarray8>;
+			interrupts = <0>, <1>, <2>, <3>;
+			interrupt-names = "rx", "tx", "eot", "err";
+			memory-regions = <&ifram0>;
+			max-bus-freq = <50000000>;
+			min-bus-freq = <400000>;
+			status = "disabled";
+		};
+
+		/* Channels 0 to 3 are pins PA4 to PA7, channel 4 the temperature sensor */
+		adc: adc@50114000 {
+			compatible = "baochip,bao1x-adc";
+			reg = <0x50114000 0x1000>;
+			clocks = <&udma_clk 19>;
+			interrupt-parent = <&irqarray8>;
+			interrupts = <9>;
+			memory-regions = <&ifram0>;
+			#io-channel-cells = <1>;
+			status = "disabled";
+		};
+
+		spi1: spi@50106000 {
+			compatible = "baochip,bao1x-spi";
+			reg = <0x50106000 0x1000>;
+			interrupt-parent = <&irqarray6>;
+			interrupts = <4>, <5>, <6>, <7>;
+			interrupt-names = "rx", "tx", "cmd", "eot";
+			clocks = <&udma_clk 5>;
+			memory-regions = <&ifram0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		spi2: spi@50107000 {
+			compatible = "baochip,bao1x-spi";
+			reg = <0x50107000 0x1000>;
+			interrupt-parent = <&irqarray6>;
+			interrupts = <8>, <9>, <10>, <11>;
+			interrupt-names = "rx", "tx", "cmd", "eot";
+			clocks = <&udma_clk 6>;
+			memory-regions = <&ifram0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		i2c0: i2c@50109000 {
+			compatible = "baochip,bao1x-i2c";
+			reg = <0x50109000 0x1000>;
+			interrupts-extended = <&irqarray7 0>, <&irqarray7 1>,
+					      <&irqarray7 2>, <&irqarray7 3>,
+					      <&irqarray12 8>, <&irqarray12 12>;
+			interrupt-names = "rx", "tx", "cmd", "eot", "nack", "err";
+			clocks = <&udma_clk 8>;
+			memory-regions = <&ifram0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		/*
+		 * The IOX: the functions of the pins, and ports A to F of the GPIO,
+		 * which share eight interrupts, each for any one pin.
+		 */
+		iox: iox@5012f000 {
+			compatible = "baochip,bao1x-iox";
+			reg = <0x5012f000 0x1000>;
+			interrupt-parent = <&irqarray10>;
+			interrupts = <0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			pinctrl: pinctrl {
+				compatible = "baochip,bao1x-pinctrl";
+			};
+
+			gpioa: gpio@0 {
+				compatible = "baochip,bao1x-gpio";
+				reg = <0>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				ngpios = <16>;
+				status = "disabled";
+			};
+
+			gpiob: gpio@1 {
+				compatible = "baochip,bao1x-gpio";
+				reg = <1>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				ngpios = <16>;
+				status = "disabled";
+			};
+
+			gpioc: gpio@2 {
+				compatible = "baochip,bao1x-gpio";
+				reg = <2>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				ngpios = <16>;
+				status = "disabled";
+			};
+
+			gpiod: gpio@3 {
+				compatible = "baochip,bao1x-gpio";
+				reg = <3>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				ngpios = <16>;
+				status = "disabled";
+			};
+
+			gpioe: gpio@4 {
+				compatible = "baochip,bao1x-gpio";
+				reg = <4>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				ngpios = <16>;
+				status = "disabled";
+			};
+
+			gpiof: gpio@5 {
+				compatible = "baochip,bao1x-gpio";
+				reg = <5>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				ngpios = <10>;
+				status = "disabled";
+			};
+		};
+
+		/*
+		 * The system timer. TIMER0 of the CPU cluster counts on the CPU
+		 * clock, which stops in WFI, so it could not wake the CPU.
+		 */
+		ticktimer: timer@e001b000 {
+			compatible = "baochip,bao1x-ticktimer";
+			reg = <0xe001b000 0x24>;
+			interrupt-parent = <&intc0>;
+			interrupts = <20>;
+		};
+
+		/*
+		 * A down counter on the clock of the CPU, which stops while the
+		 * CPU waits for an interrupt
+		 */
+		timer0: counter@e001c000 {
+			compatible = "baochip,bao1x-timer0";
+			reg = <0xe001c000 0x20>;
+			interrupt-parent = <&intc0>;
+			interrupts = <30>;
+			clock-frequency = <350000000>;
+			status = "disabled";
+		};
+
+		/*
+		 * Twenty banks of sixteen interrupts each. Bank n drives input n of
+		 * the external interrupt array. Many sources appear in more than one
+		 * bank.
+		 */
+		/* MDMA, BIO */
+		irqarray0: interrupt-controller@e0004000 {
+			compatible = "baochip,bao1x-irqarray";
+			reg = <0xe0004000 0x18>;
+			interrupt-parent = <&intc0>;
+			interrupts = <0>;
+			interrupt-controller;
+			#address-cells = <0>;
+			#interrupt-cells = <1>;
+		};
+
+		/* USB */
+		irqarray1: interrupt-controller@e0005000 {
+			compatible = "baochip,bao1x-irqarray";
+			reg = <0xe0005000 0x18>;
+			interrupt-parent = <&intc0>;
+			interrupts = <1>;
+			interrupt-controller;
+			#address-cells = <0>;
+			#interrupt-cells = <1>;
+		};
+
+		/* IOX, USB, SDDC, BIO */
+		irqarray10: interrupt-controller@e0006000 {
+			compatible = "baochip,bao1x-irqarray";
+			reg = <0xe0006000 0x18>;
+			interrupt-parent = <&intc0>;
+			interrupts = <10>;
+			interrupt-controller;
+			#address-cells = <0>;
+			#interrupt-cells = <1>;
+		};
+
+		/* I2S */
+		irqarray11: interrupt-controller@e0007000 {
+			compatible = "baochip,bao1x-irqarray";
+			reg = <0xe0007000 0x18>;
+			interrupt-parent = <&intc0>;
+			interrupts = <11>;
+			interrupt-controller;
+			#address-cells = <0>;
+			#interrupt-cells = <1>;
+		};
+
+		/* I2C errors */
+		irqarray12: interrupt-controller@e0008000 {
+			compatible = "baochip,bao1x-irqarray";
+			reg = <0xe0008000 0x18>;
+			interrupt-parent = <&intc0>;
+			interrupts = <12>;
+			interrupt-controller;
+			#address-cells = <0>;
+			#interrupt-cells = <1>;
+		};
+
+		/* Bus and SCE errors */
+		irqarray13: interrupt-controller@e0009000 {
+			compatible = "baochip,bao1x-irqarray";
+			reg = <0xe0009000 0x18>;
+			interrupt-parent = <&intc0>;
+			interrupts = <13>;
+			interrupt-controller;
+			#address-cells = <0>;
+			#interrupt-cells = <1>;
+		};
+
+		/* UART2, UART3, TRNG */
+		irqarray14: interrupt-controller@e000a000 {
+			compatible = "baochip,bao1x-irqarray";
+			reg = <0xe000a000 0x18>;
+			interrupt-parent = <&intc0>;
+			interrupts = <14>;
+			interrupt-controller;
+			#address-cells = <0>;
+			#interrupt-cells = <1>;
+		};
+
+		/* Security sensors */
+		irqarray15: interrupt-controller@e000b000 {
+			compatible = "baochip,bao1x-irqarray";
+			reg = <0xe000b000 0x18>;
+			interrupt-parent = <&intc0>;
+			interrupts = <15>;
+			interrupt-controller;
+			#address-cells = <0>;
+			#interrupt-cells = <1>;
+		};
+
+		/* Camera, I2S, SPI master */
+		irqarray16: interrupt-controller@e000c000 {
+			compatible = "baochip,bao1x-irqarray";
+			reg = <0xe000c000 0x18>;
+			interrupt-parent = <&intc0>;
+			interrupts = <16>;
+			interrupt-controller;
+			#address-cells = <0>;
+			#interrupt-cells = <1>;
+		};
+
+		/* I2C1, BIO, QFC, ADC */
+		irqarray17: interrupt-controller@e000d000 {
+			compatible = "baochip,bao1x-irqarray";
+			reg = <0xe000d000 0x18>;
+			interrupt-parent = <&intc0>;
+			interrupts = <17>;
+			interrupt-controller;
+			#address-cells = <0>;
+			#interrupt-cells = <1>;
+		};
+
+		/* BIO, I2C2, I2C errors */
+		irqarray18: interrupt-controller@e000e000 {
+			compatible = "baochip,bao1x-irqarray";
+			reg = <0xe000e000 0x18>;
+			interrupt-parent = <&intc0>;
+			interrupts = <18>;
+			interrupt-controller;
+			#address-cells = <0>;
+			#interrupt-cells = <1>;
+		};
+
+		/* Mailbox, BIO, SDIO */
+		irqarray19: interrupt-controller@e000f000 {
+			compatible = "baochip,bao1x-irqarray";
+			reg = <0xe000f000 0x18>;
+			interrupt-parent = <&intc0>;
+			interrupts = <19>;
+			interrupt-controller;
+			#address-cells = <0>;
+			#interrupt-cells = <1>;
+		};
+
+		/* QFC, MDMA, mailbox, AO wakeup */
+		irqarray2: interrupt-controller@e0010000 {
+			compatible = "baochip,bao1x-irqarray";
+			reg = <0xe0010000 0x18>;
+			interrupt-parent = <&intc0>;
+			interrupts = <2>;
+			interrupt-controller;
+			#address-cells = <0>;
+			#interrupt-cells = <1>;
+		};
+
+		/* Crypto */
+		irqarray3: interrupt-controller@e0011000 {
+			compatible = "baochip,bao1x-irqarray";
+			reg = <0xe0011000 0x18>;
+			interrupt-parent = <&intc0>;
+			interrupts = <3>;
+			interrupt-controller;
+			#address-cells = <0>;
+			#interrupt-cells = <1>;
+		};
+
+		/* Crypto */
+		irqarray4: interrupt-controller@e0012000 {
+			compatible = "baochip,bao1x-irqarray";
+			reg = <0xe0012000 0x18>;
+			interrupt-parent = <&intc0>;
+			interrupts = <4>;
+			interrupt-controller;
+			#address-cells = <0>;
+			#interrupt-cells = <1>;
+		};
+
+		/* UART */
+		irqarray5: interrupt-controller@e0013000 {
+			compatible = "baochip,bao1x-irqarray";
+			reg = <0xe0013000 0x18>;
+			interrupt-parent = <&intc0>;
+			interrupts = <5>;
+			interrupt-controller;
+			#address-cells = <0>;
+			#interrupt-cells = <1>;
+		};
+
+		/* SPI master */
+		irqarray6: interrupt-controller@e0014000 {
+			compatible = "baochip,bao1x-irqarray";
+			reg = <0xe0014000 0x18>;
+			interrupt-parent = <&intc0>;
+			interrupts = <6>;
+			interrupt-controller;
+			#address-cells = <0>;
+			#interrupt-cells = <1>;
+		};
+
+		/* I2C */
+		irqarray7: interrupt-controller@e0015000 {
+			compatible = "baochip,bao1x-irqarray";
+			reg = <0xe0015000 0x18>;
+			interrupt-parent = <&intc0>;
+			interrupts = <7>;
+			interrupt-controller;
+			#address-cells = <0>;
+			#interrupt-cells = <1>;
+		};
+
+		/* SDIO, ADC */
+		irqarray8: interrupt-controller@e0016000 {
+			compatible = "baochip,bao1x-irqarray";
+			reg = <0xe0016000 0x18>;
+			interrupt-parent = <&intc0>;
+			interrupts = <8>;
+			interrupt-controller;
+			#address-cells = <0>;
+			#interrupt-cells = <1>;
+		};
+
+		/* SCIF, SPI slave, PWM */
+		irqarray9: interrupt-controller@e0017000 {
+			compatible = "baochip,bao1x-irqarray";
+			reg = <0xe0017000 0x18>;
+			interrupt-parent = <&intc0>;
+			interrupts = <9>;
+			interrupt-controller;
+			#address-cells = <0>;
+			#interrupt-cells = <1>;
+		};
+
+		/* The clock generator, with the PLL that boot1 sets up */
+		cgu: clock-controller@40040000 {
+			compatible = "baochip,bao1x-cgu";
+			reg = <0x40040000 0xc0>;
+			clocks = <&osc32m>, <&xtal48m>;
+			#clock-cells = <1>;
+		};
+
+		/* Counts PCLK, an eighth of the clock of the CPU */
+		wdt: watchdog@40041000 {
+			compatible = "baochip,bao1x-wdt";
+			reg = <0x40041000 0x1000>;
+			interrupt-parent = <&irqarray2>;
+			interrupts = <13>;
+			clock-frequency = <43750000>;
+			status = "disabled";
+		};
+
+		/*
+		 * The timer unit of the SoC, on PCLK. Its reference clock is the
+		 * 48 MHz clock of the system divided by 1000.
+		 */
+		atimer: timer@40043000 {
+			compatible = "baochip,bao1x-atimer";
+			reg = <0x40043000 0x28>;
+			clock-frequency = <43750000>;
+			reference-clock-frequency = <48000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			atimer_lo: counter@0 {
+				compatible = "baochip,bao1x-atimer-counter";
+				reg = <0>;
+				interrupt-parent = <&irqarray2>;
+				interrupts = <11>;
+				status = "disabled";
+			};
+
+			atimer_hi: counter@1 {
+				compatible = "baochip,bao1x-atimer-counter";
+				reg = <1>;
+				interrupt-parent = <&irqarray2>;
+				interrupts = <12>;
+				status = "disabled";
+			};
+		};
+
+		/*
+		 * The system controller of the always-on domain: its power, its
+		 * clocks, and the interrupts of its devices that reach the CPU
+		 */
+		ao_sysctrl: syscon@40060000 {
+			compatible = "syscon";
+			reg = <0x40060000 0x1000>;
+			reg-io-width = <4>;
+		};
+
+		/*
+		 * The devices of the always-on domain have one interrupt, which
+		 * more than one of them can only use with shared interrupts.
+		 */
+		rtc: counter@40061000 {
+			compatible = "baochip,bao1x-rtc";
+			reg = <0x40061000 0x20>;
+			interrupt-parent = <&irqarray2>;
+			interrupts = <14>;
+			baochip,ao-sysctrl = <&ao_sysctrl>;
+			status = "disabled";
+		};
+
+		/*
+		 * The timer unit of the always-on domain. Its reference clock is
+		 * the 32 kHz clock of that domain divided by 32.
+		 */
+		atimer_ao: timer@40063000 {
+			compatible = "baochip,bao1x-atimer";
+			reg = <0x40063000 0x28>;
+			reference-clock-frequency = <1024>;
+			baochip,ao-sysctrl = <&ao_sysctrl>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			atimer_ao_lo: counter@0 {
+				compatible = "baochip,bao1x-atimer-counter";
+				reg = <0>;
+				interrupt-parent = <&irqarray2>;
+				interrupts = <14>;
+				baochip,reference-clock;
+				status = "disabled";
+			};
+
+			atimer_ao_hi: counter@1 {
+				compatible = "baochip,bao1x-atimer-counter";
+				reg = <1>;
+				interrupt-parent = <&irqarray2>;
+				interrupts = <14>;
+				baochip,reference-clock;
+				status = "disabled";
+			};
+		};
+
+		/* The USB device controller, whose rings and buffers must be in the IFRAM */
+		usb: usb@50202000 {
+			compatible = "baochip,bao1x-udc";
+			reg = <0x50202000 0x1000>;
+			interrupt-parent = <&irqarray1>;
+			interrupts = <0>;
+			memory-regions = <&ifram0>;
+			num-bidir-endpoints = <5>;
+			maximum-speed = "high-speed";
+			status = "disabled";
+		};
+
+		/*
+		 * Four timers of four outputs each, on PCLK. The interrupts are
+		 * the events of the timers.
+		 */
+		pwm: pwm@50120000 {
+			compatible = "baochip,bao1x-pwm";
+			reg = <0x50120000 0x150>;
+			interrupt-parent = <&irqarray9>;
+			interrupts = <12>, <13>, <14>, <15>;
+			clock-frequency = <43750000>;
+			#pwm-cells = <3>;
+			status = "disabled";
+		};
+
+		/*
+		 * The control registers of the four BIO cores, and the 4 KiB of
+		 * RAM that each of them runs from.
+		 */
+		bio: bio@50124000 {
+			compatible = "baochip,bao1x-bio";
+			reg = <0x50124000 0x1000>, <0x50125000 0x4000>;
+			reg-names = "ctrl", "ram";
+			interrupt-parent = <&irqarray18>;
+			interrupts = <0>, <1>, <2>, <3>;
+
+			/* One channel for each of the four FIFOs */
+			bio_mbox: mbox {
+				compatible = "baochip,bao1x-bio-mbox";
+				#mbox-cells = <1>;
+			};
+		};
+
+		/*
+		 * The blocks of the security and crypto engine (SCE). Each has its
+		 * own registers, shares the global registers of the engine, and
+		 * takes its operands from and puts its results in segments of the
+		 * RAM of the engine.
+		 */
+		sce_hash: crypto@4002b000 {
+			compatible = "baochip,bao1x-hash";
+			reg = <0x4002b000 0x1000>, <0x40028000 0x1000>, <0x40020000 0x800>;
+			reg-names = "hash", "ctrl", "ram";
+			interrupt-parent = <&irqarray3>;
+			interrupts = <3>;
+			status = "disabled";
+		};
+
+		/* The public key engine, which clears the RAM of the SCE for every operation */
+		sce_pke: crypto@4002c000 {
+			compatible = "baochip,bao1x-pke";
+			reg = <0x4002c000 0x1000>, <0x40028000 0x1000>, <0x40029000 0x1000>,
+			      <0x40020800 0x1000>;
+			reg-names = "pke", "ctrl", "sdma", "ram";
+			clocks = <&cgu BAO1X_CGU_PKECLK>;
+			status = "disabled";
+		};
+
+		sce_aes: crypto@4002d000 {
+			compatible = "baochip,bao1x-aes";
+			reg = <0x4002d000 0x1000>, <0x40028000 0x1000>, <0x40021c00 0x300>;
+			reg-names = "aes", "ctrl", "ram";
+			interrupt-parent = <&irqarray3>;
+			interrupts = <1>;
+			status = "disabled";
+		};
+
+		sce_trng: rng@4002e000 {
+			compatible = "baochip,bao1x-trng";
+			reg = <0x4002e000 0x1000>, <0x40028000 0x1000>, <0x40022300 0x400>;
+			reg-names = "trng", "ctrl", "buf";
+			interrupt-parent = <&irqarray3>;
+			interrupts = <0>;
+			status = "disabled";
+		};
+	};
+};
