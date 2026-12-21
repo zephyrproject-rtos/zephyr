@@ -1,0 +1,26 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Baochip bao1x TIMER0.
+
+  A 32-bit down counter of the CPU cluster, the timer core of LiteX with
+  32-bit registers and without the uptime counter. It counts cycles of the
+  CPU clock, takes its reload value after zero and has an event for zero.
+  Its clock stops while the CPU waits for an interrupt.
+
+compatible: "baochip,bao1x-timer0"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  clock-frequency:
+    type: int
+    required: true
+    description: Rate of the clock of the CPU, which the timer counts, in Hz

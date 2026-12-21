@@ -1,0 +1,11 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config COUNTER_BAO1X_TIMER0
+	bool "Baochip bao1x TIMER0 counter driver"
+	default y
+	depends on DT_HAS_BAOCHIP_BAO1X_TIMER0_ENABLED
+	help
+	  Counter driver for TIMER0 of the Baochip bao1x, a 32-bit down
+	  counter on the clock of the CPU that reloads at zero. It has no
+	  compare register, so the counter has a top value but no alarms.
