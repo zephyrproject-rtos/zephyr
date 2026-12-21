@@ -64,3 +64,10 @@ tests:
     extra_configs:
       - CONFIG_DNS_RESOLVER_QUERY_ALL_AVAILABLE_SERVERS=y
       - CONFIG_DNS_NUM_CONCUR_QUERIES=2
+  net.mdns.resolve.concurrent:
+    extra_configs:
+      - CONFIG_MDNS_RESOLVER=y
+      - CONFIG_MDNS_RESPONDER=n
+      - CONFIG_NET_IPV6_MLD=y
+      - CONFIG_NET_IPV4_IGMP=y
+      - CONFIG_DNS_NUM_CONCUR_QUERIES=2
