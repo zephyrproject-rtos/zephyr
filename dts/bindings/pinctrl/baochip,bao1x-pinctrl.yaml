@@ -1,0 +1,53 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+title: Baochip bao1x pin controller
+
+description: |
+  The part of the IOX of the Baochip bao1x that selects the function of
+  each pin of ports A to F: GPIO, one of three alternate functions, or for
+  pins of ports B and C, a pin of the BIO. It is a child of the node of the
+  IOX.
+
+  Each child node configures pins, for example the console of a board:
+
+    #include <zephyr/dt-bindings/pinctrl/bao1x-pinctrl.h>
+
+    &pinctrl {
+      uart2_default: uart2_default {
+        group1 {
+          pinmux = <BAO1X_PINMUX(BAO1X_PORT_B, 14, BAO1X_FUNC_AF1)>;
+          output-enable;
+        };
+        group2 {
+          pinmux = <BAO1X_PINMUX(BAO1X_PORT_B, 13, BAO1X_FUNC_AF1)>;
+          input-enable;
+          bias-pull-up;
+        };
+      };
+    };
+
+compatible: "baochip,bao1x-pinctrl"
+
+include: base.yaml
+
+child-binding:
+  description: A state of the pins of a device
+
+  child-binding:
+    description: A group of pins with the same configuration
+
+    include:
+      - name: pincfg-node.yaml
+        property-allowlist:
+          - bias-pull-up
+          - input-enable
+          - output-enable
+
+    properties:
+      pinmux:
+        required: true
+        type: array
+        description: |
+          Pins and their functions, each made with BAO1X_PINMUX() of
+          zephyr/dt-bindings/pinctrl/bao1x-pinctrl.h.
