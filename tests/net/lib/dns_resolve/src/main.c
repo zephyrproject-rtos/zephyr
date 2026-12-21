@@ -896,6 +896,96 @@ ZTEST(dns_resolve, test_dns_close_cancels_pending_query)
 	verify_cancelled();
 }
 
+struct same_name_lookup {
+	int canceled;
+	int other;
+};
+
+static void same_name_cb(enum dns_resolve_status status,
+			 struct dns_addrinfo *info,
+			 void *user_data)
+{
+	struct same_name_lookup *lookup = user_data;
+
+	if (status == DNS_EAI_CANCELED) {
+		lookup->canceled++;
+	} else {
+		lookup->other++;
+	}
+}
+
+/* Every mDNS query has id 0, so two pending lookups of one name share the id
+ * and the name. A caller that cancels its own lookup (as getaddrinfo() does
+ * when its wait expires) must not end up cancelling the other one and leave
+ * its own live, with its callback data pointing at a frame that is gone.
+ */
+ZTEST(dns_resolve, test_mdns_cancel_own_lookup_of_same_name)
+{
+	struct dns_resolve_context *ctx = dns_resolve_get_default();
+	struct same_name_lookup unrelated = { 0 };
+	struct same_name_lookup lookup_a = { 0 };
+	struct same_name_lookup lookup_b = { 0 };
+	uint16_t unrelated_id = 0;
+	uint16_t id;
+	int ret;
+	int i;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_MDNS_RESOLVER);
+	if (CONFIG_DNS_NUM_CONCUR_QUERIES < 2) {
+		ztest_test_skip();
+		return;
+	}
+
+	/* The lookups point to this stack frame: check with zexpect, so that a
+	 * failed check does not end the test before they are cancelled.
+	 */
+	timeout_query = true;
+
+	/* Slot 0 is taken by an unrelated query, so lookup A gets slot 1 */
+	ret = dns_get_addr_info(NAME4, DNS_QUERY_TYPE_A, &unrelated_id,
+				same_name_cb, &unrelated, DNS_TIMEOUT);
+	zexpect_equal(ret, 0, "Cannot create the unrelated query");
+	zexpect_equal(get_slot_by_id(ctx, unrelated_id), 0,
+		      "Unrelated query not in slot 0");
+
+	ret = dns_get_addr_info(NAME_MDNS, DNS_QUERY_TYPE_A, &id, same_name_cb,
+				&lookup_a, DNS_TIMEOUT);
+	zexpect_equal(ret, 0, "Cannot create lookup A");
+	zexpect_equal(id, 0, "mDNS query id is not 0");
+
+	/* Free slot 0 and let lookup B of the same name take it */
+	ret = dns_cancel_addr_info_with_name(NAME4, DNS_QUERY_TYPE_A,
+					     unrelated_id);
+	zexpect_equal(ret, 0, "Cannot cancel the unrelated query");
+	zexpect_equal(unrelated.canceled, 1, "Unrelated query not cancelled");
+
+	ret = dns_get_addr_info(NAME_MDNS, DNS_QUERY_TYPE_A, &id, same_name_cb,
+				&lookup_b, DNS_TIMEOUT);
+	zexpect_equal(ret, 0, "Cannot create lookup B");
+	zexpect_equal(ctx->queries[0].user_data, &lookup_b, "B is not in slot 0");
+	zexpect_equal(ctx->queries[1].user_data, &lookup_a, "A is not in slot 1");
+
+	/* A gives up, the way getaddrinfo() does it */
+	(void)dns_resolve_cancel_with_user_data(ctx, 0, &lookup_a);
+
+	zexpect_equal(lookup_a.canceled, 1, "Lookup A was not cancelled");
+	zexpect_equal(lookup_b.canceled, 0, "Lookup B was cancelled by A's cancel");
+
+	for (i = 0; i < CONFIG_DNS_NUM_CONCUR_QUERIES; i++) {
+		zexpect_false(ctx->queries[i].cb != NULL &&
+			      ctx->queries[i].user_data == &lookup_a,
+			      "Slot %d still holds lookup A", i);
+	}
+
+	/* Do not leave a query that points to this stack frame */
+	(void)dns_resolve_cancel_with_user_data(ctx, unrelated_id, &unrelated);
+	(void)dns_resolve_cancel_with_user_data(ctx, 0, &lookup_a);
+	(void)dns_resolve_cancel_with_user_data(ctx, 0, &lookup_b);
+
+	timeout_query = false;
+	verify_cancelled();
+}
+
 ZTEST(dns_resolve, test_dns_query_ipv6_cancel)
 {
 	int expected_status = DNS_EAI_CANCELED;
