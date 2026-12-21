@@ -1017,13 +1017,11 @@ static void port_delay_req_cleanup(struct ptp_port *port)
 
 static void port_clear_delay_req(struct ptp_port *port)
 {
-	sys_snode_t *prev = NULL;
-	struct ptp_msg *msg;
+	sys_snode_t *node;
 
-	SYS_SLIST_FOR_EACH_CONTAINER(&port->delay_req_list, msg, node) {
-		ptp_msg_unref(msg);
-		sys_slist_remove(&port->delay_req_list, prev, &msg->node);
-		prev = &msg->node;
+	/* Take each message out of the list before it is released */
+	while ((node = sys_slist_get(&port->delay_req_list)) != NULL) {
+		ptp_msg_unref(CONTAINER_OF(node, struct ptp_msg, node));
 	}
 }
 
