@@ -22,3 +22,6 @@ CONFIG_SPI_NXP_LPSPI_DMA=n
 CONFIG_SPI_NXP_LPSPI_CPU_RTIO=y
 
 CONFIG_TICKLESS_KERNEL=n
+
+# The BMI08X driver does not build without the sensor async API
+CONFIG_SENSOR_ASYNC_API=y
