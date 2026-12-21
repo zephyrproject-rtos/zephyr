@@ -11,6 +11,7 @@ target_sources(app PRIVATE
   src/test_connect1.c
   src/test_connect2.c
   src/test_scan_window.c
+  src/test_dual_role_setup.c
 )
 
 if(CONFIG_BT_CTLR_CONN_META)
