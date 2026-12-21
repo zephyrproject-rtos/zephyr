@@ -54,6 +54,24 @@
 				};
 			};
 
+			test_i2c_ltc2606: ltc2606@10 {
+				compatible = "lltc,ltc2606";
+				reg = <0x10>;
+				#io-channel-cells = <1>;
+			};
+
+			test_i2c_ltc2616: ltc2616@11 {
+				compatible = "lltc,ltc2616";
+				reg = <0x11>;
+				#io-channel-cells = <1>;
+			};
+
+			test_i2c_ltc2626: ltc2626@12 {
+				compatible = "lltc,ltc2626";
+				reg = <0x12>;
+				#io-channel-cells = <1>;
+			};
+
 			test_ad5691: ad5691@4a {
 				compatible = "adi,ad5691";
 				reg = <0x4a>;
