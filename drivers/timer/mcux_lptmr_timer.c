@@ -6,6 +6,7 @@
  */
 
 #include <zephyr/init.h>
+#include <zephyr/drivers/clock_control.h>
 #include <zephyr/drivers/timer/system_timer.h>
 #include <zephyr/devicetree.h>
 #include <zephyr/kernel.h>
@@ -124,6 +125,23 @@ static int sys_clock_driver_init(void)
 {
 	lptmr_config_t config;
 	const struct wuc_dt_spec wuc = WUC_DT_SPEC_GET_OR(LPTMR_NODE, {0});
+
+#if DT_CLOCKS_HAS_NAME(LPTMR_NODE, source)
+	const struct device *clock_dev =
+		DEVICE_DT_GET(DT_CLOCKS_CTLR_BY_NAME(LPTMR_NODE, source));
+	clock_control_subsys_t clock_cfg = (clock_control_subsys_t)
+		DT_CLOCKS_CELL_BY_NAME(LPTMR_NODE, source, name);
+	int err;
+
+	if (!device_is_ready(clock_dev)) {
+		return -ENODEV;
+	}
+
+	err = clock_control_configure(clock_dev, clock_cfg, NULL);
+	if (err != 0) {
+		return err;
+	}
+#endif
 
 	if ((wuc.dev != NULL) && (wuc_enable_wakeup_source_dt(&wuc) != 0)) {
 		return -EIO;

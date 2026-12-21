@@ -16,6 +16,7 @@ flash: 65536
 supported:
   - adc
   - can
+  - counter
   - dac
   - display
   - dma
