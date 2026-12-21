@@ -142,3 +142,4 @@ set(rak11720/apollo3_blue_DEPRECATED
 set(rak11720_DEPRECATED
     rak11722
 )
+set(arduino_uno_q_DEPRECATED arduino_uno_q/stm32u585xx)
