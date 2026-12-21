@@ -974,6 +974,25 @@ config RISCV_S_MODE_EXTERNAL_SBI
 
 endchoice # RISCV_S_MODE_SBI
 
+config RISCV_S_MODE_INTERNAL_SBI_PMP
+	bool "Open the PMP for S-mode"
+	default y
+	depends on RISCV_S_MODE_INTERNAL_SBI
+	help
+	  Have the built-in SBI set up a PMP entry that lets S-mode access all
+	  memory, as a core with PMP denies S-mode any access by default.
+	  Disable this for a core without PMP on which an access to the PMP
+	  CSRs is an illegal instruction.
+
+config RISCV_S_MODE_INTERNAL_SBI_COUNTEREN
+	bool "Let S-mode read the counters"
+	default y
+	depends on RISCV_S_MODE_INTERNAL_SBI
+	help
+	  Have the built-in SBI set mcounteren, so that S-mode can read the
+	  cycle, time and instret counters. Disable this for a core without
+	  mcounteren on which an access to it is an illegal instruction.
+
 config RISCV_M_MODE_STACK_SIZE
 	int "M-mode SBI handler stack size (bytes)"
 	default 256
