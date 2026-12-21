@@ -542,7 +542,7 @@ static const bt_addr_le_t migration_peers[] = {
 /* Must match the host's STORAGE_CFG_VERSION. If the host bumps it, this
  * test fails loudly - update this constant.
  */
-#define STORAGE_CFG_VERSION_CURRENT 17U
+#define STORAGE_CFG_VERSION_CURRENT 18U
 
 static uint8_t migration_key_fill(const bt_addr_le_t *addr)
 {

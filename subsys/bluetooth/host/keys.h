@@ -37,6 +37,10 @@ enum bt_keys_type {
 enum {
 	BT_KEYS_ID_PENDING_ADD = BIT(0),
 	BT_KEYS_ID_ADDED = BIT(2),
+	/* Loaded from a record with the raw values of the keys, which are in volatile PSA keys
+	 * until the record is rewritten. Not stored.
+	 */
+	BT_KEYS_PSA_MIGRATED = BIT(3),
 };
 
 enum {
@@ -72,11 +76,6 @@ struct bt_irk {
 	/* Cache for `bt_keys_find_irk`. Not reliable as "current RPA"! */
 	bt_addr_t rpa;
 };
-
-static inline bool bt_irk_eq(struct bt_irk const *a, struct bt_irk const *b)
-{
-	return util_memeq(a->val, b->val, sizeof(a->val));
-}
 
 struct bt_keys {
 	uint8_t id;
