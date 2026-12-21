@@ -2378,9 +2378,12 @@ static void tls_tx_held_clear(struct tls_context *ctx)
  *
  * mbedtls_ssl_is_handshake_over() is also true in the TLS 1.3
  * NewSessionTicket states. A client in these states only reads, and stops on
- * WANT_WRITE only for an alert, which ends in a session reset. A server
- * writes its tickets in them, but this code sets no ticket write callback, so
- * a server does not send tickets.
+ * WANT_WRITE only for an alert. The held length is then wrong, because no
+ * record of the data was written. When the alert is sent, the next call gets
+ * the fatal error of the step: send_tls() and the poll data check then reset
+ * the session, and recv_tls() drops the held record. A server writes its
+ * tickets in these states, but this code sets no ticket write callback, so a
+ * server does not send tickets.
  *
  * A handshake step can also flush the held record before the retry, for
  * example after a TLS 1.3 client with MBEDTLS_SSL_SESSION_TICKETS reads a
@@ -2517,20 +2520,22 @@ static int tls_mbedtls_reset_session(struct tls_context *context)
 }
 
 /**
- * @brief Drop the held record after a TLS send with other data.
+ * @brief Drop the held record with a session reset.
  *
- * The caller got no count for the held data and now sends other data, so it
- * does not count the held data as sent. If the record went out, the peer would
- * get data that the caller does not know about. Reset the session, as the
- * other send errors do, so that the record is dropped and the later calls
- * fail.
+ * After a TLS send with other data: the caller got no count for the held data
+ * and now sends other data, so it does not count the held data as sent. If the
+ * record went out, the peer would get data that the caller does not know about.
+ *
+ * After a fatal error of a TLS receive: the session cannot be used, and the
+ * held length can be wrong (see tls_tx_held_set()).
+ *
+ * Reset the session, as after a fatal send error, so that the record is
+ * dropped and the later calls fail.
  *
  * @param ctx TLS context with a held record.
  */
 static void tls_tx_held_drop(struct tls_context *ctx)
 {
-	NET_DBG("TLS send does not start with the held data, session reset");
-
 	if (tls_mbedtls_reset_session(ctx) != 0) {
 		ctx->error = ENOMEM;
 	} else {
@@ -4237,6 +4242,7 @@ static ssize_t send_tls(struct tls_context *ctx, const void *buf, size_t len, in
 	}
 
 	if ((ctx->tx_held_len != 0U) && !tls_tx_held_matches(ctx, buf, len)) {
+		NET_DBG("TLS send does not start with the held data, session reset");
 		tls_tx_held_drop(ctx);
 		errno = EINVAL;
 		return -1;
@@ -4724,6 +4730,17 @@ static ssize_t recv_tls(struct tls_context *ctx, void *buf,
 
 				NET_DBG("TLS recv error: -%x", -ret);
 				ret = sock_err != 0 ? -sock_err : -EIO;
+
+				/* The session cannot be used after a fatal
+				 * error, so drop a held record as a fatal send
+				 * error does. The read can also have flushed an
+				 * alert that a send left held: the held length
+				 * is then wrong, and a retry would report data
+				 * that never went out.
+				 */
+				if (ctx->tx_held_len != 0U) {
+					tls_tx_held_drop(ctx);
+				}
 			}
 
 err:
