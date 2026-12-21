@@ -6,10 +6,10 @@
 &pinctrl {
 	spi0_default_alt: spi0_default_alt {
 		group1 {
-			/* MISO MOSI RSPCK SSL */
-			psels = <RA_PSEL(RA_PSEL_SPI, 7, 0)>,
-				<RA_PSEL(RA_PSEL_SPI, 7, 1)>,
-				<RA_PSEL(RA_PSEL_SPI, 7, 2)>;
+			/* MISO MOSI RSPCK (chip select is a GPIO) */
+			psels = <RA_PSEL(RA_PSEL_SPI, 3, 13)>,
+				<RA_PSEL(RA_PSEL_SPI, 2, 2)>,
+				<RA_PSEL(RA_PSEL_SPI, 2, 3)>;
 		};
 	};
 
@@ -24,7 +24,11 @@
 	};
 };
 
-&ioport7 {
+&ioport2 {
+	status = "okay";
+};
+
+&ioport3 {
 	status = "okay";
 };
 
@@ -37,7 +41,7 @@
 	tx-dtc;
 	pinctrl-0 = <&spi0_default_alt>;
 	pinctrl-names = "default";
-	cs-gpios = <&ioport7 3 GPIO_ACTIVE_LOW>;
+	cs-gpios = <&ioport2 4 GPIO_ACTIVE_LOW>;
 	status = "okay";
 
 	dut_spi_dt: test-spi-dev@0 {
