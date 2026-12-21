@@ -1,0 +1,103 @@
+/*
+ * Copyright (c) 2026 Baochip contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include <baochip/bao1x_vex.dtsi>
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+#include <zephyr/dt-bindings/i2c/i2c.h>
+#include <zephyr/dt-bindings/pinctrl/bao1x-pinctrl.h>
+
+/ {
+	model = "Baochip Dabao";
+	compatible = "baochip,dabao";
+
+	chosen {
+		zephyr,console = &uart2;
+		zephyr,shell-uart = &uart2;
+		zephyr,sram = &sram;
+		zephyr,flash = &rram;
+		zephyr,code-partition = &code_partition;
+	};
+
+	aliases {
+		sw0 = &prog_button;
+	};
+
+	buttons {
+		compatible = "gpio-keys";
+
+		/* PROG, which boot1 reads after a reset */
+		prog_button: button_0 {
+			label = "PROG";
+			gpios = <&gpioc 13 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+			zephyr,code = <INPUT_KEY_0>;
+		};
+	};
+};
+
+&rram {
+	partitions {
+		ranges;
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		/* boot0 and boot1, which checks, flashes and starts images */
+		boot_partition: partition@0 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x0 0x60000>;
+			label = "boot";
+			read-only;
+		};
+
+		/* The signature block of the image, which the signing tool adds */
+		signature_partition: partition@60000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x60000 0x300>;
+			label = "signature";
+			read-only;
+		};
+
+		code_partition: partition@60300 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x60300 0xffd00>;
+			label = "code";
+			read-only;
+		};
+	};
+};
+
+&pinctrl {
+	/* The console, on PB14 (TX) and PB13 (RX) */
+	uart2_default: uart2_default {
+		group1 {
+			pinmux = <BAO1X_PINMUX(BAO1X_PORT_B, 14, BAO1X_FUNC_AF1)>;
+			output-enable;
+		};
+
+		group2 {
+			pinmux = <BAO1X_PINMUX(BAO1X_PORT_B, 13, BAO1X_FUNC_AF1)>;
+			input-enable;
+			bias-pull-up;
+		};
+	};
+};
+
+&uart2 {
+	current-speed = <115200>;
+	pinctrl-0 = <&uart2_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+/* The header has pins of ports B and C */
+&gpiob {
+	status = "okay";
+};
+
+&gpioc {
+	status = "okay";
+};

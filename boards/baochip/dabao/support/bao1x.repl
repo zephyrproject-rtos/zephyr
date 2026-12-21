@@ -1,0 +1,125 @@
+// Copyright (c) 2026 Baochip contributors
+// SPDX-License-Identifier: Apache-2.0
+//
+// The Baochip bao1x, as far as Zephyr uses it.
+
+rram: Memory.MappedMemory @ sysbus 0x60000000
+    size: 0x400000
+
+sram: Memory.MappedMemory @ sysbus 0x61000000
+    size: 0x200000
+
+// The RAM of the peripherals, which the uDMA reaches
+ifram0: Memory.MappedMemory @ sysbus 0x50000000
+    size: 0x20000
+
+ifram1: Memory.MappedMemory @ sysbus 0x50020000
+    size: 0x20000
+
+// The VexRiscv model has the external interrupt array and its mask and pending
+// CSRs built in. As on the chip, there is no CLINT.
+cpu: CPU.VexRiscv @ sysbus
+    cpuType: "rv32imac_zicsr_zifencei"
+    privilegedArchitecture: PrivilegedArchitecture.Priv1_12
+
+// The system timer. As on the chip, its alarm is on input 20 of the
+// interrupt array. The chip feeds one array to both the machine and the
+// supervisor mask, while the model has a separate set of inputs for the
+// supervisor mask, starting at 1000.
+ticktimer: Timers.Bao1xTickTimer @ sysbus 0xe001b000
+    frequency: 350000000
+    -> cpu@20 | cpu@1020
+    preinit:
+        include @bao1x_ticktimer.cs
+
+// The twenty banks of interrupts. Bank n is on input n of the interrupt array.
+irqarray0: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0004000
+    -> cpu@0 | cpu@1000
+    preinit:
+        include @bao1x_irqarray.cs
+
+irqarray1: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0005000
+    -> cpu@1 | cpu@1001
+
+irqarray2: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0010000
+    -> cpu@2 | cpu@1002
+
+irqarray3: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0011000
+    -> cpu@3 | cpu@1003
+
+irqarray4: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0012000
+    -> cpu@4 | cpu@1004
+
+irqarray5: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0013000
+    -> cpu@5 | cpu@1005
+
+irqarray6: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0014000
+    -> cpu@6 | cpu@1006
+
+irqarray7: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0015000
+    -> cpu@7 | cpu@1007
+
+irqarray8: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0016000
+    -> cpu@8 | cpu@1008
+
+irqarray9: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0017000
+    -> cpu@9 | cpu@1009
+
+irqarray10: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0006000
+    -> cpu@10 | cpu@1010
+
+irqarray11: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0007000
+    -> cpu@11 | cpu@1011
+
+irqarray12: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0008000
+    -> cpu@12 | cpu@1012
+
+irqarray13: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0009000
+    -> cpu@13 | cpu@1013
+
+irqarray14: Miscellaneous.Bao1xIrqArray @ sysbus 0xe000a000
+    -> cpu@14 | cpu@1014
+
+irqarray15: Miscellaneous.Bao1xIrqArray @ sysbus 0xe000b000
+    -> cpu@15 | cpu@1015
+
+irqarray16: Miscellaneous.Bao1xIrqArray @ sysbus 0xe000c000
+    -> cpu@16 | cpu@1016
+
+irqarray17: Miscellaneous.Bao1xIrqArray @ sysbus 0xe000d000
+    -> cpu@17 | cpu@1017
+
+irqarray18: Miscellaneous.Bao1xIrqArray @ sysbus 0xe000e000
+    -> cpu@18 | cpu@1018
+
+irqarray19: Miscellaneous.Bao1xIrqArray @ sysbus 0xe000f000
+    -> cpu@19 | cpu@1019
+
+// The uDMA: its clock gates and the resets of its peripherals, of which output n is
+// that of peripheral n, and its UARTs, which send from the IFRAM
+udma_ctrl: Miscellaneous.Bao1xUdmaCtrl @ sysbus 0x50100000
+    preinit:
+        include @bao1x_udma.cs
+
+uart0: UART.Bao1xUart @ sysbus 0x50101000
+    frequency: 99800000
+    RxIRQ -> irqarray5@0
+    TxIRQ -> irqarray5@1
+    RxCharIRQ -> irqarray5@2
+    ErrorIRQ -> irqarray5@3
+    preinit:
+        include @bao1x_uart.cs
+
+uart2: UART.Bao1xUart @ sysbus 0x50103000
+    frequency: 99800000
+    RxIRQ -> irqarray5@8
+    TxIRQ -> irqarray5@9
+    RxCharIRQ -> irqarray5@10
+    ErrorIRQ -> irqarray5@11
+
+// The IOX: the functions of the pins, the GPIO and its interrupts. Pads 0 to 95 are
+// PA0 to PF15.
+iox: GPIOPort.Bao1xIox @ sysbus 0x5012f000
+    IRQ -> irqarray10@0
+    preinit:
+        include @bao1x_iox.cs
