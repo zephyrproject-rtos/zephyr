@@ -1,0 +1,24 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  AES block of the security and crypto engine (SCE) of the Baochip bao1x: AES-128,
+  AES-192 and AES-256 in the ECB, CBC, CTR, CFB and OFB modes. The first register block
+  holds the registers of the AES block, the second the global registers of the engine,
+  and the third the segments of the RAM of the engine that the block takes its key and
+  its input from and puts its output in (AKEY, AIB and AOB).
+
+compatible: "baochip,bao1x-aes"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  reg-names:
+    required: true
+
+  interrupts:
+    required: true
+    description: The interrupt of the block, a pulse at the end of a function
