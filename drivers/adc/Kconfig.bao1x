@@ -1,0 +1,12 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config ADC_BAO1X
+	bool "Baochip bao1x ADC driver"
+	default y
+	depends on DT_HAS_BAOCHIP_BAO1X_ADC_ENABLED
+	select PINCTRL
+	help
+	  Enable the driver for the ADC of the uDMA of the Baochip bao1x: a
+	  10-bit converter of the voltage of one of four pins or of the
+	  temperature sensor, with the bandgap as reference.
