@@ -49,4 +49,25 @@
 			drive-strength = "medium";
 		};
 	};
+
+	sdhc0_default: sdhc0-default {
+		group1 {
+			psels = <RA_PSEL(RA_PSEL_SDHI, 13, 4)>, /* SD0CMD */
+				<RA_PSEL(RA_PSEL_SDHI, 13, 3)>, /* SD0DAT0 */
+				<RA_PSEL(RA_PSEL_SDHI, 13, 2)>, /* SD0DAT1 */
+				<RA_PSEL(RA_PSEL_SDHI, 13, 1)>, /* SD0DAT2 */
+				<RA_PSEL(RA_PSEL_SDHI, 1, 11)>; /* SD0DAT3 */
+			drive-strength = "high";
+		};
+
+		group2 {
+			psels = <RA_PSEL(RA_PSEL_SDHI, 13, 5)>; /* SD0CLK */
+			drive-strength = "highspeed-high";
+		};
+
+		group3 {
+			psels = <RA_PSEL(RA_PSEL_SDHI, 13, 7)>; /* SD0CD */
+			bias-pull-up;
+		};
+	};
 };

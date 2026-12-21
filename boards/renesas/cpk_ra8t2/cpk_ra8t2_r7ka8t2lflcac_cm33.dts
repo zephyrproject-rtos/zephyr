@@ -36,3 +36,8 @@
 		status = "okay";
 	};
 };
+
+&sdhc0 {
+	interrupts = <46 1>, <47 1>, <48 1>, <49 1>;
+	interrupt-names = "accs", "card", "dma-req", "sdio-int";
+};
