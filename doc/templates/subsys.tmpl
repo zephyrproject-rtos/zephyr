@@ -1,0 +1,41 @@
+.. zephyr:subsys:: a_unique_id_for_the_subsystem
+   :name: A descriptive short name for the subsystem
+   :kconfig: space-separated list of the Kconfig options that enable the subsystem
+   :relevant-api: space-separated list of Doxygen groups of the subsystem's public API
+   :device-api: DEVICE_API class of the drivers of the subsystem, if any
+
+   One or two sentences describing what the subsystem provides. This text is not rendered on the
+   page; it is used for link tooltips and search results.
+
+.. Keep the sections below in this order and drop the ones that do not apply. Material for the
+   people who write drivers or backends goes in an implementing.rst page next to this one, titled
+   "Implementing <Name> Drivers" or "Implementing <Name> Backends".
+
+Overview
+********
+[What the subsystem does, which problem it solves and when to use it]
+
+Concepts
+********
+[The objects, terms and data flow a user must know before reading the API]
+
+Configuration
+*************
+[The devicetree nodes that matter most, and the Kconfig options. The list starts with the options
+of the kconfig option above; add the others that matter, with an explanation when their prompt is
+not enough]
+
+.. zephyr:kconfig-options::
+
+   CONFIG_<OPTION>
+      [What it changes and when to set it]
+
+Usage
+*****
+[Short how-to sections for the common tasks. Reference code samples with the :zephyr:code-sample:
+role instead of repeating them]
+
+API Reference
+*************
+
+.. doxygengroup:: the_doxygen_group_of_the_subsystem

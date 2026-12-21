@@ -1,0 +1,25 @@
+.. zephyr:driver:: vendor,device [other compatibles handled by the same driver]
+   :name: Human-readable name of the driver
+
+   One sentence on the hardware the driver supports. Used in the driver list of the subsystem
+   page, link tooltips and search results.
+
+.. Place the page next to the driver sources, in drivers/<class>/doc/<driver>.rst. Document what
+   neither the binding nor the API reference says, and drop the sections that do not apply.
+
+Overview
+********
+[What the hardware block does, and how it differs between the SoCs or parts the driver supports]
+
+Configuration
+*************
+[The devicetree properties of the driver that need more than their description in the binding]
+
+.. zephyr:kconfig-options::
+
+   CONFIG_<OPTION>
+      [What it changes and when to set it]
+
+Limitations
+***********
+[Optional operations the driver does not support, and the error code it returns for them]

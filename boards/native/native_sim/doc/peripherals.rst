@@ -535,22 +535,8 @@ Some more information can be found in :ref:`the emulators page <emul_eeprom_simu
 Flash simulator
 ===============
 
-The flash simulator can also be used in the native targets. In these, you have the option to keep
-the flash content in a binary file on the host filesystem or in RAM. The behavior of the flash
-device can be configured through the native_sim board devicetree or Kconfig settings under
-:kconfig:option:`CONFIG_FLASH_SIMULATOR`.
-
-By default the binary data is located in the file :file:`flash.bin` in the current
-working directory. The location of this file can be changed through the
-command line parameter ``--flash``. The flash data will be stored in raw format
-and the file will be truncated to match the size specified in the devicetree
-configuration. If the file does not exist, the driver creates it; otherwise, the existing file is
-used.
-
-Some more information can be found in :ref:`the emulators page <emul_flash_simu_brief>`.
-
-The flash content can be accessed from the host system, as explained in the
-:ref:`Host (FUSE) filesystem access <native_fuse_flash>` section.
+The :ref:`flash simulator <flash_simulator>` can also be used in the native targets, where it
+can keep the flash content in a binary file on the host filesystem.
 
 .. _nsim_per_input:
 

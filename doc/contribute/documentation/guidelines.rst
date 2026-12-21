@@ -1515,6 +1515,123 @@ Boards
       produce a complete table. If disabled, a warning message will be shown instead of the runners
       tables.
 
+Subsystems and drivers
+======================
+
+A subsystem page starts with :rst:dir:`zephyr:subsys`. The page for the people who write drivers or
+backends for the subsystem is an :file:`implementing.rst` next to the subsystem's :file:`index.rst`,
+titled "Implementing <Name> Drivers", or "Implementing <Name> Backends" for a subsystem with
+backends. The page of a device driver lives next to its sources, in :file:`drivers/<class>/doc/`.
+The subsystem page places both under it in the navigation, so they need no toctree entry. Start
+new pages from :zephyr_file:`doc/templates/subsys.tmpl` and
+:zephyr_file:`doc/templates/driver.tmpl`.
+
+.. rst:directive:: .. zephyr:subsys:: id
+
+   This directive is used at the beginning of a document to indicate it is the main documentation
+   page for a subsystem. It replaces the page title, which is set from the ``name`` option.
+
+   For example::
+
+      .. zephyr:subsys:: rtc
+         :name: Real-Time Clock (RTC)
+         :kconfig: CONFIG_RTC
+         :relevant-api: rtc_interface
+         :device-api: rtc
+
+         An RTC is a low power device which tracks time using broken-down time.
+
+   The content of the directive is used as the description of the subsystem, for link tooltips and
+   the page's meta description.
+
+   An overview card shows the main Kconfig options, with a link to all the options sharing their
+   prefix, the API with the lifecycle stage that the ``@version`` of its Doxygen group gives, and
+   the maintainers and open issues of the :file:`MAINTAINERS.yml` areas covering the page, with
+   their status when it is not maintained. A button under the title links to the implementer page.
+
+   .. rubric:: Options
+
+   .. rst:directive:option:: name
+      :type: text
+
+      Indicates the human-readable name of the subsystem.
+
+   .. rst:directive:option:: kconfig
+      :type: text
+
+      Optional space-separated list of the main Kconfig options of the subsystem, such as the one
+      enabling it.
+
+   .. rst:directive:option:: relevant-api
+      :type: text
+
+      Optional space-separated list of Doxygen group names of the subsystem's public API.
+
+   .. rst:directive:option:: device-api
+      :type: text
+
+      Optional :c:macro:`DEVICE_API` class of the drivers of the subsystem, such as ``rtc``. A
+      Drivers section, before the API Reference section of the subsystem page, lists the pages of
+      these drivers and places them under it.
+
+.. rst:role:: zephyr:subsys
+
+   This role is used to reference a subsystem documented using :rst:dir:`zephyr:subsys`.
+
+   For example::
+
+      Check out :zephyr:subsys:`rtc` for more information.
+
+.. rst:directive:: .. zephyr:driver:: compatible [compatible ...]
+
+   This directive is used at the beginning of the page of the device driver handling the given
+   devicetree compatibles. It replaces the page title with the ``name`` option followed by the
+   compatibles, and its content is used as the description of the driver.
+
+   For example::
+
+      .. zephyr:driver:: zephyr,rtc-emul
+         :name: RTC emulated device
+
+         The emulated RTC device fully implements the RTC API.
+
+   An overview card shows the compatibles, the Kconfig option and the source files of the driver,
+   found from the ``DT_DRV_COMPAT`` and :c:macro:`DEVICE_API` definitions in the tree, and the
+   maintainers and open issues of the :file:`MAINTAINERS.yml` areas covering these files. The page
+   is listed with its description in the Drivers section of the subsystem page whose
+   ``device-api`` option is the class of the driver, and the devicetree binding pages of the
+   compatibles link to it.
+
+.. rst:role:: zephyr:driver
+
+   This role is used to reference the page of the driver handling a compatible.
+
+.. rst:directive:: .. zephyr:interface-ops:: class
+
+   This directive shows a table of the operations of the driver API of a :c:macro:`DEVICE_API`
+   class: each operation, linked to its member of the driver API struct, and whether the
+   ``@driver_ops_mandatory`` or ``@driver_ops_optional`` tag of the member makes it mandatory. Use
+   it on implementer pages instead of a hand-written list of operations.
+
+.. rst:directive:: .. zephyr:kconfig-options::
+
+   This directive lists Kconfig options, each with the explanation indented under its name or,
+   without one, its prompt. Use it in the configuration section of subsystem and driver pages,
+   and explain the options that need more than their prompt.
+
+   For example::
+
+      .. zephyr:kconfig-options::
+
+         CONFIG_RTC_ALARM
+            Adds the alarm functions, such as :c:func:`rtc_alarm_set_time`.
+
+         CONFIG_RTC_UPDATE
+
+   On a subsystem or driver page, the list starts with the main Kconfig options of the page, from
+   the ``kconfig`` option of :rst:dir:`zephyr:subsys` or the Kconfig option of the driver, and is
+   followed by a link to all the options whose names start with theirs.
+
 Accessibility Guidelines
 ************************
 
