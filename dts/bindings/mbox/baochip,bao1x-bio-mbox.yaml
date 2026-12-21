@@ -1,0 +1,19 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  The four FIFOs that the BIO cores of the Baochip bao1x and its vex core share, as a
+  mailbox of the vex core. Channel n is FIFO n and carries words of 32 bits. A word that
+  one side puts into a FIFO goes to whichever side takes one out first, so a channel is
+  used in one direction only: the vex core either sends on it or enables it for
+  reception. The node is a child of the BIO node.
+
+  For reception the driver takes interrupt 3 of the BIO and, for channel n, FIFO event
+  2n + 1, which leaves the other three interrupts and FIFO event 2n to the application.
+
+compatible: "baochip,bao1x-bio-mbox"
+
+include: [base.yaml, mailbox-controller.yaml]
+
+mbox-cells:
+  - channel
