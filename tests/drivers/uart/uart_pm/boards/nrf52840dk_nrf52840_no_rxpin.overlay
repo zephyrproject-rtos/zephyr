@@ -1,0 +1,7 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include "nrf52840dk_nrf52840.overlay"
+#include "../nrf_rx_disable.overlay"

@@ -18,10 +18,10 @@ tests:
       fixture: gpio_loopback
     depends_on: gpio
     extra_args:
-      - platform:lpcxpresso55s69/lpc55s69/cpu0:"DTC_OVERLAY_FILE=nxp/dut_flexcomm2.overlay"
-      - platform:mimxrt685_evk/mimxrt685s/cm33:"DTC_OVERLAY_FILE=nxp/dut_flexcomm4.overlay"
-      - platform:mimxrt595_evk/mimxrt595s/cm33:"DTC_OVERLAY_FILE=nxp/dut_flexcomm12.overlay"
-      - platform:frdm_rw612/rw612:"DTC_OVERLAY_FILE=nxp/dut_lpc_flexcomm0.overlay"
+      - platform:lpcxpresso55s69/lpc55s69/cpu0:FILE_SUFFIX=uart_async
+      - platform:mimxrt685_evk/mimxrt685s/cm33:FILE_SUFFIX=uart_async
+      - platform:mimxrt595_evk/mimxrt595s/cm33:FILE_SUFFIX=uart_async
+      - platform:frdm_rw612/rw612:FILE_SUFFIX=uart_async
   drivers.uart.wide:
     filter: CONFIG_SERIAL_SUPPORT_ASYNC and not CONFIG_UART_MCUX_LPUART
     harness: ztest
@@ -46,13 +46,15 @@ tests:
     harness_config:
       fixture: gpio_loopback
     depends_on: gpio
-    extra_args: DTC_OVERLAY_FILE="boards/nrf52840dk_nrf52840.overlay;boards/nrf_uart.overlay"
+    extra_args:
+      - FILE_SUFFIX=nrf_uart
     integration_platforms:
       - nrf52840dk/nrf52840
   drivers.uart.async_api.rtt:
     filter: CONFIG_SERIAL_SUPPORT_ASYNC and CONFIG_HAS_SEGGER_RTT
       and not CONFIG_UART_MCUX_LPUART and not CONFIG_UART_MCUX_FLEXCOMM
-    extra_args: DTC_OVERLAY_FILE=boards/segger_rtt.overlay
+    extra_dtc_overlay_files:
+      - overlays/segger_rtt.overlay
     extra_configs:
       - CONFIG_USE_SEGGER_RTT=y
       - CONFIG_UART_RTT=y
@@ -72,25 +74,25 @@ tests:
       - CONFIG_USERSPACE=n
       - CONFIG_TEST_USERSPACE=n
     extra_args:
-      - platform:frdm_k82f/mk82f25615:"DTC_OVERLAY_FILE=nxp/dut_lpuart0_loopback.overlay"
-      - platform:frdm_ke15z/mke15z7:"DTC_OVERLAY_FILE=nxp/dut_lpuart0_loopback.overlay"
-      - platform:frdm_ke17z/mke17z7:"DTC_OVERLAY_FILE=nxp/dut_lpuart2_loopback.overlay"
-      - platform:frdm_ke17z512/mke17z9:"DTC_OVERLAY_FILE=nxp/dut_lpuart0_loopback.overlay"
-      - platform:frdm_mcxa156/mcxa156:"DTC_OVERLAY_FILE=nxp/dut_lpuart1.overlay"
-      - platform:frdm_mcxe247/mcxe247:"DTC_OVERLAY_FILE=nxp/dut_lpuart1.overlay"
-      - platform:frdm_mcxa153/mcxa153:"DTC_OVERLAY_FILE=nxp/dut_lpuart2_loopback.overlay;nxp/enable_edma0.overlay"
-      - platform:frdm_mcxa346/mcxa346:"DTC_OVERLAY_FILE=nxp/dut_lpuart3_loopback.overlay;nxp/enable_edma0.overlay"
-      - platform:frdm_mcxa266/mcxa266:"DTC_OVERLAY_FILE=nxp/dut_lpuart3_loopback.overlay;nxp/enable_edma0.overlay"
-      - platform:frdm_mcxa366/mcxa366:"DTC_OVERLAY_FILE=nxp/dut_lpuart3_loopback.overlay;nxp/enable_edma0.overlay"
-      - platform:frdm_mcxa577/mcxa577:"DTC_OVERLAY_FILE=nxp/dut_lpuart2_loopback.overlay;nxp/enable_edma0.overlay"
-      - platform:mimxrt1160_evk/mimxrt1166/cm4:"DTC_OVERLAY_FILE=nxp/dut_lpuart2_loopback.overlay"
-      - platform:mimxrt1170_evk@A/mimxrt1176/cm4:"DTC_OVERLAY_FILE=nxp/dut_lpuart2_loopback.overlay"
-      - platform:mimxrt1170_evk@B/mimxrt1176/cm4:"DTC_OVERLAY_FILE=nxp/dut_lpuart2_loopback.overlay"
-      - platform:frdm_mcxn236/mcxn236:"DTC_OVERLAY_FILE=nxp/dut_flexcomm2_lpuart2.overlay"
-      - platform:frdm_mcxn947/mcxn947/cpu0:"DTC_OVERLAY_FILE=nxp/dut_flexcomm2_lpuart2.overlay"
-      - platform:frdm_mcxn947/mcxn947/cpu0/qspi:"DTC_OVERLAY_FILE=nxp/dut_flexcomm2_lpuart2.overlay"
-      - platform:frdm_mcxw72/mcxw727c:"DTC_OVERLAY_FILE=nxp/dut_lpuart0_loopback.overlay"
-      - platform:frdm_mcxw71/mcxw716c:"DTC_OVERLAY_FILE=nxp/dut_lpuart0_loopback.overlay"
+      - platform:frdm_k82f/mk82f25615:FILE_SUFFIX=uart_async
+      - platform:frdm_ke15z/mke15z7:FILE_SUFFIX=uart_async
+      - platform:frdm_ke17z/mke17z7:FILE_SUFFIX=uart_async
+      - platform:frdm_ke17z512/mke17z9:FILE_SUFFIX=uart_async
+      - platform:frdm_mcxa156/mcxa156:FILE_SUFFIX=uart_async
+      - platform:frdm_mcxe247/mcxe247:FILE_SUFFIX=uart_async
+      - platform:frdm_mcxa153/mcxa153:FILE_SUFFIX=uart_async
+      - platform:frdm_mcxa346/mcxa346:FILE_SUFFIX=uart_async
+      - platform:frdm_mcxa266/mcxa266:FILE_SUFFIX=uart_async
+      - platform:frdm_mcxa366/mcxa366:FILE_SUFFIX=uart_async
+      - platform:frdm_mcxa577/mcxa577:FILE_SUFFIX=uart_async
+      - platform:mimxrt1160_evk/mimxrt1166/cm4:FILE_SUFFIX=uart_async
+      - platform:mimxrt1170_evk@A/mimxrt1176/cm4:FILE_SUFFIX=uart_async
+      - platform:mimxrt1170_evk@B/mimxrt1176/cm4:FILE_SUFFIX=uart_async
+      - platform:frdm_mcxn236/mcxn236:FILE_SUFFIX=uart_async
+      - platform:frdm_mcxn947/mcxn947/cpu0:FILE_SUFFIX=uart_async
+      - platform:frdm_mcxn947/mcxn947/cpu0/qspi:FILE_SUFFIX=uart_async
+      - platform:frdm_mcxw72/mcxw727c:FILE_SUFFIX=uart_async
+      - platform:frdm_mcxw71/mcxw716c:FILE_SUFFIX=uart_async
   drivers.uart.async_api.lpuart.rt_nocache:
     filter: CONFIG_SERIAL_SUPPORT_ASYNC and CONFIG_UART_MCUX_LPUART and CONFIG_CPU_HAS_DCACHE
     harness: ztest
@@ -101,24 +103,24 @@ tests:
       - CONFIG_USERSPACE=n
       - CONFIG_TEST_USERSPACE=n
     extra_args:
-      - platform:mimxrt1010_evk/mimxrt1011:"DTC_OVERLAY_FILE=nxp/dut_lpuart4_loopback.overlay"
-      - platform:mimxrt1015_evk/mimxrt1015:"DTC_OVERLAY_FILE=nxp/dut_lpuart4_loopback.overlay"
-      - platform:mimxrt1020_evk/mimxrt1021:"DTC_OVERLAY_FILE=nxp/dut_lpuart2_loopback.overlay"
-      - platform:mimxrt1024_evk/mimxrt1024:"DTC_OVERLAY_FILE=nxp/dut_lpuart2_loopback.overlay"
-      - platform:mimxrt1160_evk/mimxrt1166/cm7:"DTC_OVERLAY_FILE=nxp/dut_lpuart2_loopback.overlay"
-      - platform:mimxrt1170_evk@A/mimxrt1176/cm7:"DTC_OVERLAY_FILE=nxp/dut_lpuart2_loopback.overlay"
-      - platform:mimxrt1170_evk@B/mimxrt1176/cm7:"DTC_OVERLAY_FILE=nxp/dut_lpuart2_loopback.overlay"
-      - platform:frdm_imxrt1152/mimxrt1152:"DTC_OVERLAY_FILE=nxp/dut_lpuart8_loopback.overlay;nxp/enable_edma0.overlay"
-      - platform:vmu_rt1170/mimxrt1176/cm7:"DTC_OVERLAY_FILE=nxp/dut_lpuart4_loopback.overlay"
-      - platform:mimxrt1180_evk/mimxrt1189/cm33:"DTC_OVERLAY_FILE=nxp/dut_lpuart3_loopback.overlay"
-      - platform:mimxrt1050_evk/mimxrt1052/hyperflash:"DTC_OVERLAY_FILE=nxp/dut_lpuart3_loopback.overlay"
-      - platform:mimxrt1060_evk/mimxrt1062/hyperflash:"DTC_OVERLAY_FILE=nxp/dut_lpuart3_loopback.overlay"
-      - platform:mimxrt1060_evk@A/mimxrt1062/qspi:"DTC_OVERLAY_FILE=nxp/dut_lpuart3_loopback.overlay"
-      - platform:mimxrt1060_evk@B/mimxrt1062/qspi:"DTC_OVERLAY_FILE=nxp/dut_lpuart3_loopback.overlay"
-      - platform:mimxrt1060_evk@C/mimxrt1062/qspi:"DTC_OVERLAY_FILE=nxp/dut_lpuart3_loopback.overlay"
-      - platform:mimxrt1064_evk/mimxrt1064:"DTC_OVERLAY_FILE=nxp/dut_lpuart3_loopback.overlay"
-      - platform:frdm_mcxe31b/mcxe31b:"DTC_OVERLAY_FILE=nxp/dut_lpuart2_loopback.overlay"
-      - platform:mimxrt2660_evk/mimxrt2663/cm85:"DTC_OVERLAY_FILE=nxp/dut_lpuart2_loopback.overlay"
+      - platform:mimxrt1010_evk/mimxrt1011:FILE_SUFFIX=uart_async
+      - platform:mimxrt1015_evk/mimxrt1015:FILE_SUFFIX=uart_async
+      - platform:mimxrt1020_evk/mimxrt1021:FILE_SUFFIX=uart_async
+      - platform:mimxrt1024_evk/mimxrt1024:FILE_SUFFIX=uart_async
+      - platform:mimxrt1160_evk/mimxrt1166/cm7:FILE_SUFFIX=uart_async
+      - platform:mimxrt1170_evk@A/mimxrt1176/cm7:FILE_SUFFIX=uart_async
+      - platform:mimxrt1170_evk@B/mimxrt1176/cm7:FILE_SUFFIX=uart_async
+      - platform:frdm_imxrt1152/mimxrt1152:FILE_SUFFIX=uart_async
+      - platform:vmu_rt1170/mimxrt1176/cm7:FILE_SUFFIX=uart_async
+      - platform:mimxrt1180_evk/mimxrt1189/cm33:FILE_SUFFIX=uart_async
+      - platform:mimxrt1050_evk/mimxrt1052/hyperflash:FILE_SUFFIX=uart_async
+      - platform:mimxrt1060_evk/mimxrt1062/hyperflash:FILE_SUFFIX=uart_async
+      - platform:mimxrt1060_evk@A/mimxrt1062/qspi:FILE_SUFFIX=uart_async
+      - platform:mimxrt1060_evk@B/mimxrt1062/qspi:FILE_SUFFIX=uart_async
+      - platform:mimxrt1060_evk@C/mimxrt1062/qspi:FILE_SUFFIX=uart_async
+      - platform:mimxrt1064_evk/mimxrt1064:FILE_SUFFIX=uart_async
+      - platform:frdm_mcxe31b/mcxe31b:FILE_SUFFIX=uart_async
+      - platform:mimxrt2660_evk/mimxrt2663/cm85:FILE_SUFFIX=uart_async
   drivers.uart.async_api.sam0:
     filter: CONFIG_SERIAL_SUPPORT_ASYNC and CONFIG_SOC_FAMILY_ATMEL_SAM0
     platform_allow:
@@ -155,8 +157,8 @@ tests:
     platform_allow:
       - nucleo_f746zg
     extra_args:
-      - DTC_OVERLAY_FILE="boards/nucleo_f746zg.overlay;boards/nucleo_f746zg_nocachemem.overlay"
       - EXTRA_CONF_FILE=stm32_nocache_mem_dt.conf
+      - FILE_SUFFIX=nocachemem
     extra_configs:
       - CONFIG_TEST_USERSPACE=n
   drivers.uart.async_api.nocache_mem_dt.nucleo_h723zg:
@@ -168,8 +170,8 @@ tests:
     platform_allow:
       - nucleo_h723zg
     extra_args:
-      - DTC_OVERLAY_FILE="boards/nucleo_h723zg.overlay;boards/nucleo_h723zg_nocachemem.overlay"
       - EXTRA_CONF_FILE=stm32_nocache_mem_dt.conf
+      - FILE_SUFFIX=nocachemem
   drivers.uart.async_api.stm32_oversampling_8:
     # Baud rate above fCK / 16, requires oversampling by 8
     harness: ztest
@@ -180,8 +182,7 @@ tests:
       - nucleo_f429zi
       - nucleo_f446re
     extra_args:
-      - platform:nucleo_f429zi:"DTC_OVERLAY_FILE=boards/nucleo_f429zi.overlay;boards/nucleo_f429zi_oversampling_8.overlay"
-      - platform:nucleo_f446re:"DTC_OVERLAY_FILE=boards/nucleo_f446re.overlay;boards/nucleo_f446re_oversampling_8.overlay"
+      - FILE_SUFFIX=oversampling_8
   drivers.uart.async_api.mchp:
     filter: CONFIG_SERIAL_SUPPORT_ASYNC
     platform_allow:
