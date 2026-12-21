@@ -7,6 +7,7 @@
 #define ZEPHYR_DRIVERS_USB_UDC_DWC3_RK3588_H
 
 #include <zephyr/drivers/syscon.h>
+#include <zephyr/drivers/clock_control.h>
 
 /* USBDPPHY GRF register offsets */
 #define USBDPPHY_GRF_CON1    0x0004
@@ -27,7 +28,7 @@
 /* USB2PHY GRF bit definitions */
 #define USB2PHY_GRF_WRITE_ENABLE_SHIFT  16
 #define USB2PHY_GRF_SIDDQ               BIT(13)
-#define USB2PHY_GRFPHY_SUS_ENABLE_SHIFT 11
+#define USB2PHY_GRFPHY_SUS_ENABLE_SHIFT 8
 
 struct udc_dwc3_rk3588_data {
 	const struct device *usb2phy_grf;
@@ -71,7 +72,7 @@ static int rk3588_usb2_phy_init(const struct device *usb2phy_grf)
 	int ret;
 	uint32_t val;
 
-	ret = rk3588_usb2phy_tuning(usb2phy_grf);
+	ret = 0 && rk3588_usb2phy_tuning(usb2phy_grf);
 	if (ret < 0) {
 		return ret;
 	}
