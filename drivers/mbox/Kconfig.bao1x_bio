@@ -1,0 +1,12 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config MBOX_BAO1X_BIO
+	bool "Baochip bao1x BIO FIFO MBOX driver"
+	default y
+	depends on DT_HAS_BAOCHIP_BAO1X_BIO_MBOX_ENABLED
+	depends on BAO1X_BIO
+	help
+	  Exchange words with the BIO cores of the bao1x through their FIFOs,
+	  one channel for each FIFO. The driver takes the last interrupt of
+	  the BIO and the second FIFO event of each FIFO.
