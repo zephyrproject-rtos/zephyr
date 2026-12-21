@@ -2,7 +2,7 @@ common:
   depends_on: netif
 tests:
   net.icmpv6:
-    min_ram: 16
+    min_ram: 24
     tags:
       - net
       - icmpv6
