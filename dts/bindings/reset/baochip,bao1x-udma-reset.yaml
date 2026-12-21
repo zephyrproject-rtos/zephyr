@@ -1,0 +1,23 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Resets of the uDMA peripherals of the Baochip bao1x
+
+  One register holds a bit for each peripheral of the uDMA, which is in
+  reset while its bit is set. The cell of a reset is the number of the bit,
+  which is that of the clock gate of the peripheral.
+
+compatible: "baochip,bao1x-udma-reset"
+
+include: [base.yaml, reset-controller.yaml]
+
+properties:
+  reg:
+    required: true
+
+  "#reset-cells":
+    const: 1
+
+reset-cells:
+  - id
