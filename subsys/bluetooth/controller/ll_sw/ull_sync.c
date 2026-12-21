@@ -1631,6 +1631,7 @@ static struct ll_sync_set *ull_sync_create(uint8_t sid, uint16_t timeout, uint16
 
 #if defined(CONFIG_BT_CTLR_SYNC_ISO)
 	sync->enc = 0U;
+	sync->num_bis = 0U;
 #endif /* CONFIG_BT_CTLR_SYNC_ISO */
 
 	/* NOTE: Use timeout not zero to represent sync context used for sync

@@ -56,6 +56,7 @@
 #include "ull_sync_iso_internal.h"
 #include "ull_df_internal.h"
 
+#include <zephyr/bluetooth/gap.h>
 #include <zephyr/bluetooth/hci_types.h>
 
 #include <soc.h>
@@ -212,6 +213,38 @@ static void anon_allow_set(struct node_rx_ftr *ftr, const struct ll_scan_set *sc
 	ARG_UNUSED(scan);
 #endif /* CONFIG_BT_CTLR_FILTER_ACCEPT_LIST */
 }
+
+#if defined(CONFIG_BT_CTLR_SYNC_ISO)
+/* Find the BIGInfo entry in the ACAD, NULL if there is no complete one */
+static uint8_t *acad_big_info_get(uint8_t *acad, uint8_t acad_len)
+{
+	while (acad_len >= PDU_ADV_DATA_HEADER_SIZE) {
+		const uint8_t len = acad[PDU_ADV_DATA_HEADER_LEN_OFFSET];
+
+		/* The entry, with its length octet, must fit the remaining ACAD */
+		if (len >= acad_len) {
+			return NULL;
+		}
+
+		if ((len >= PDU_ADV_DATA_HEADER_TYPE_SIZE) &&
+		    (acad[PDU_ADV_DATA_HEADER_TYPE_OFFSET] == BT_DATA_BIG_INFO)) {
+			const uint8_t bi_size = len - PDU_ADV_DATA_HEADER_TYPE_SIZE;
+
+			if ((bi_size != PDU_BIG_INFO_CLEARTEXT_SIZE) &&
+			    (bi_size != PDU_BIG_INFO_ENCRYPTED_SIZE)) {
+				return NULL;
+			}
+
+			return acad;
+		}
+
+		acad += len + PDU_ADV_DATA_HEADER_LEN_SIZE;
+		acad_len -= len + PDU_ADV_DATA_HEADER_LEN_SIZE;
+	}
+
+	return NULL;
+}
+#endif /* CONFIG_BT_CTLR_SYNC_ISO */
 
 #if !defined(CONFIG_BT_CTLR_SCAN_AUX_USE_CHAINS)
 void ull_scan_aux_setup(memq_link_t *link, struct node_rx_pdu *rx)
@@ -635,20 +668,26 @@ void ull_scan_aux_setup(memq_link_t *link, struct node_rx_pdu *rx)
 		ull_sync_chm_update(rx->hdr.handle, ptr, acad_len);
 
 #if defined(CONFIG_BT_CTLR_SYNC_ISO)
-		struct ll_sync_set *sync_set;
-		struct pdu_big_info *bi;
-		uint8_t bi_size;
+		uint8_t *bi_ad;
 
-		sync_set = HDR_LLL2ULL(sync_lll);
+		/* Not every periodic advertising PDU carries the BIGInfo */
+		bi_ad = acad_big_info_get(ptr, acad_len);
+		if (bi_ad) {
+			struct pdu_big_info *bi;
+			struct ll_sync_set *sync_set;
+			uint8_t bi_size;
 
-		/* Provide encryption information for BIG sync creation */
-		bi_size = ptr[PDU_ADV_DATA_HEADER_LEN_OFFSET] -
-			  PDU_ADV_DATA_HEADER_TYPE_SIZE;
-		sync_set->enc = (bi_size == PDU_BIG_INFO_ENCRYPTED_SIZE);
+			sync_set = HDR_LLL2ULL(sync_lll);
 
-		/* Store number of BISes in the BIG */
-		bi = (void *)&ptr[PDU_ADV_DATA_HEADER_DATA_OFFSET];
-		sync_set->num_bis = PDU_BIG_INFO_NUM_BIS_GET(bi);
+			/* Provide encryption information for BIG sync creation */
+			bi_size = bi_ad[PDU_ADV_DATA_HEADER_LEN_OFFSET] -
+				  PDU_ADV_DATA_HEADER_TYPE_SIZE;
+			sync_set->enc = (bi_size == PDU_BIG_INFO_ENCRYPTED_SIZE);
+
+			/* Store number of BISes in the BIG */
+			bi = (void *)&bi_ad[PDU_ADV_DATA_HEADER_DATA_OFFSET];
+			sync_set->num_bis = PDU_BIG_INFO_NUM_BIS_GET(bi);
+		}
 
 		/* Broadcast ISO synchronize */
 		if (sync_iso) {
@@ -2110,20 +2149,26 @@ void ull_scan_aux_setup(memq_link_t *link, struct node_rx_pdu *rx)
 		ull_sync_chm_update(rx->hdr.handle, ptr, acad_len);
 
 #if defined(CONFIG_BT_CTLR_SYNC_ISO)
-		struct ll_sync_set *sync_set;
-		struct pdu_big_info *bi;
-		uint8_t bi_size;
+		uint8_t *bi_ad;
 
-		sync_set = HDR_LLL2ULL(sync_lll);
+		/* Not every periodic advertising PDU carries the BIGInfo */
+		bi_ad = acad_big_info_get(ptr, acad_len);
+		if (bi_ad) {
+			struct pdu_big_info *bi;
+			struct ll_sync_set *sync_set;
+			uint8_t bi_size;
 
-		/* Provide encryption information for BIG sync creation */
-		bi_size = ptr[PDU_ADV_DATA_HEADER_LEN_OFFSET] -
-			  PDU_ADV_DATA_HEADER_TYPE_SIZE;
-		sync_set->enc = (bi_size == PDU_BIG_INFO_ENCRYPTED_SIZE);
+			sync_set = HDR_LLL2ULL(sync_lll);
 
-		/* Store number of BISes in the BIG */
-		bi = (void *)&ptr[PDU_ADV_DATA_HEADER_DATA_OFFSET];
-		sync_set->num_bis = PDU_BIG_INFO_NUM_BIS_GET(bi);
+			/* Provide encryption information for BIG sync creation */
+			bi_size = bi_ad[PDU_ADV_DATA_HEADER_LEN_OFFSET] -
+				  PDU_ADV_DATA_HEADER_TYPE_SIZE;
+			sync_set->enc = (bi_size == PDU_BIG_INFO_ENCRYPTED_SIZE);
+
+			/* Store number of BISes in the BIG */
+			bi = (void *)&bi_ad[PDU_ADV_DATA_HEADER_DATA_OFFSET];
+			sync_set->num_bis = PDU_BIG_INFO_NUM_BIS_GET(bi);
+		}
 
 		/* Broadcast ISO synchronize */
 		if (sync_iso) {
