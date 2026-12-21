@@ -76,6 +76,10 @@ Kernel
 Boards
 ******
 
+* On NXP i.MX RT266x, enabling :kconfig:option:`CONFIG_PM_DEVICE` now enables runtime
+  device power management by default. Applications using system-managed device power
+  management with PDCON should set :kconfig:option:`CONFIG_PM_DEVICE_RUNTIME` to ``n``.
+
 * RW610 and RW612 SoCs using the default ``clock_init()`` now apply SVC
   voltage settings on cold boot and PM3 recovery. Applications or board code
   that configure custom BUCK levels must account for the SVC configuration
