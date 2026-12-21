@@ -202,6 +202,10 @@ $defs:
           type: string
       platform_exclude: {}
       platform_allow: {}
+      platform_scope:
+        type: array
+        items:
+          type: string
       platform_type:
         type: array
         items:

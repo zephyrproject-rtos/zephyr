@@ -601,6 +601,9 @@ class TestPlan:
         suite.integration_platforms = self.verify_platforms_existence(
             suite.integration_platforms,
             f"integration_platforms in {suite.name}")
+        suite.platform_scope = self.verify_platforms_existence(
+            suite.platform_scope,
+            f"platform_scope in {suite.name}")
         suite.platform_exclude = self.verify_platforms_existence(
             suite.platform_exclude,
             f"platform_exclude in {suite.name}")
@@ -1070,6 +1073,17 @@ class TestPlan:
         else:
             platforms = self.platforms
 
+        # No option names platforms or a class of platforms: twister selects
+        # them, the default platforms or, with --all, all of them. A test
+        # configuration that replaces the default platforms, or that turns off
+        # increased_platform_scope, names the platforms of a run as well.
+        twister_selects_platforms = not (
+            platform_filter or platform_pattern or platform_expr_filter or emu_filter
+            or vendor_filter or arch_filter
+        ) and self.test_config.increased_platform_scope and (
+            all_filter or not self.test_config.override_default_platforms
+        )
+
         # test configuration options
         test_config_options = self.test_config.options
         integration_mode_list = test_config_options.get('integration_mode', [])
@@ -1084,6 +1098,15 @@ class TestPlan:
             else:
                 _integration_platforms = []
 
+            # A scenario that sets platform_scope replaces the platforms twister
+            # would select on its own, and stands in for integration_platforms
+            # when the scenario has none. Platforms requested on the command
+            # line or set by the test configuration are not affected.
+            scenario_scope = False
+            integration_mode = bool(ts.integration_platforms) and any(
+                ts.id.startswith(i) for i in integration_mode_list
+            )
+
             if (ts.build_on_all and not platform_filter and not platform_pattern and
                 self.test_config.increased_platform_scope):
                 # if build_on_all is set, we build on all platforms
@@ -1091,10 +1114,15 @@ class TestPlan:
             elif ts.integration_platforms and self.options.integration:
                 # if integration is set, we build on integration platforms
                 platform_scope = _integration_platforms
+            elif ts.platform_scope and twister_selects_platforms and not integration_mode:
+                scenario_scope = True
+                platform_scope = list(dict.fromkeys(
+                    self._get_platforms_by_names(ts.platform_scope) + _integration_platforms
+                ))
             elif ts.integration_platforms and not platform_filter and not platform_pattern:
                 # if integration platforms are set, we build on those and integration mode is set
                 # for this test suite, we build on integration platforms
-                if any(ts.id.startswith(i) for i in integration_mode_list):
+                if integration_mode:
                     platform_scope = _integration_platforms
                 else:
                     platform_scope = platforms + _integration_platforms
@@ -1399,7 +1427,9 @@ class TestPlan:
 
             # if twister was launched with no platform options at all, we
             # take all default platforms
-            if default_platforms and not ts.build_on_all and not integration:
+            if scenario_scope:
+                self.add_instances(instance_list)
+            elif default_platforms and not ts.build_on_all and not integration:
                 if ts.platform_allow:
                     _default_p = set(self.default_platforms)
                     _platform_allow = set(ts.platform_allow)
