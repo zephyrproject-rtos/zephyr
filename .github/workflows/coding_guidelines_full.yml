@@ -118,8 +118,13 @@ jobs:
           # variant with fixed-size arrays that CONFIG_MISRA_SANE selects too.
           # The build directory is part of the path of generated files in the
           # report, so it carries the name of the build.
+          #
+          # The license client of ECLAIR fails now and then in the first
+          # analysis processes of a build, which fails the build. The analysis
+          # of a build cannot be completed later, so build from scratch again.
           export ZEPHYR_BASE=${PWD}
-          west -v build -p -b ${BOARD} -d build/${NAME} ${APP} -- \
+          attempt=1
+          until west -v build -p -b ${BOARD} -d build/${NAME} ${APP} -- \
             -DZEPHYR_SCA_VARIANT=eclair \
             -DUSE_CCACHE=0 \
             -DECLAIR_REPORTS_SARIF=1 \
@@ -127,6 +132,13 @@ jobs:
             -DECLAIR_RULESET_FIRST_ANALYSIS=OFF \
             -DCONFIG_LOG_USE_VLA=n \
             ${ARGS}
+          do
+            if [ ${attempt} -ge 3 ] ||
+               ! grep -q "Sentinel HASP" build/${NAME}/sca/eclair/DIAGNOSTIC.txt; then
+              exit 1
+            fi
+            attempt=$((attempt + 1))
+          done
 
       - name: Clean up
         if: always()
