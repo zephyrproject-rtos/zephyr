@@ -240,11 +240,12 @@ static DEVICE_API(wdt, wdt_api) = {
 		.irq_source = DT_IRQ_BY_IDX(DT_NODELABEL(wdt##idx), 0, irq),	\
 		.irq_priority = DT_IRQ_BY_IDX(DT_NODELABEL(wdt##idx), 0, priority),	\
 		.irq_flags = DT_IRQ_BY_IDX(DT_NODELABEL(wdt##idx), 0, flags),	\
-		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(idx)), \
-		.clock_subsys = (clock_control_subsys_t)DT_INST_CLOCKS_CELL(idx, offset), \
+		.clock_dev = DEVICE_DT_GET(DT_CLOCKS_CTLR(DT_NODELABEL(wdt##idx))), \
+		.clock_subsys = (clock_control_subsys_t)DT_CLOCKS_CELL(DT_NODELABEL(wdt##idx), \
+								       offset), \
 	};									   \
 										   \
-	DEVICE_DT_INST_DEFINE(idx,						   \
+	DEVICE_DT_DEFINE(DT_NODELABEL(wdt##idx), \
 			      wdt_esp32_init,					   \
 			      NULL,						   \
 			      &wdt##idx##_data,					   \
