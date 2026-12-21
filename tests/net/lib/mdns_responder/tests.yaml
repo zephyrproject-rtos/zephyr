@@ -42,3 +42,10 @@ tests:
     extra_configs:
       # One remembered answer, so a new answer evicts it.
       - CONFIG_MDNS_RESPONDER_RATE_LIMIT_SIZE=1
+  net.mdns.resolver_after_responder:
+    min_ram: 21
+    extra_configs:
+      # The test starts the resolver once the responder has port 5353.
+      - CONFIG_DNS_RESOLVER=y
+      - CONFIG_MDNS_RESOLVER=y
+      - CONFIG_DNS_RESOLVER_AUTO_INIT=n

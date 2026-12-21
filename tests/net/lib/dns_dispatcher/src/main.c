@@ -536,11 +536,10 @@ static void paired_unreg_fn(void *p1, void *p2, void *p3)
 	atomic_set(&paired_unreg_returned, 1);
 }
 
-/* Deliver a minimal DNS answer (QR set, rcode 0) to the pair port on
- * iface1. The responder socket receives it, and an answer is not the
- * responder's to handle, so the dispatcher delegates it to the pair.
+/* Deliver a minimal DNS answer (QR set, rcode 0) to the given port on
+ * iface1.
  */
-static void inject_dns_answer(void)
+static void inject_dns_answer_to(uint16_t port)
 {
 	static const uint8_t answer[] = { 0x12, 0x34, 0x81, 0x80, 0, 0, 0, 0, 0, 0, 0, 0 };
 	struct net_in6_addr src = { { { 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0,
@@ -551,13 +550,21 @@ static void inject_dns_answer(void)
 					K_FOREVER);
 	zassert_not_null(pkt, "cannot allocate the answer");
 	zassert_ok(net_ipv6_create(pkt, &src, &my_addr1), "cannot create the IPv6 header");
-	zassert_ok(net_udp_create(pkt, net_htons(TEST_DNS_PAIR_PORT + 1),
-				  net_htons(TEST_DNS_PAIR_PORT)),
+	zassert_ok(net_udp_create(pkt, net_htons(TEST_DNS_PAIR_PORT + 1), net_htons(port)),
 		   "cannot create the UDP header");
 	zassert_ok(net_pkt_write(pkt, answer, sizeof(answer)), "cannot write the answer");
 	net_pkt_cursor_init(pkt);
 	net_ipv6_finalize(pkt, NET_IPPROTO_UDP);
 	zassert_ok(net_recv_data(iface1, pkt), "cannot deliver the answer");
+}
+
+/* Deliver the answer to the pair port. The responder socket receives it,
+ * and an answer is not the responder's to handle, so the dispatcher
+ * delegates it to the pair.
+ */
+static void inject_dns_answer(void)
+{
+	inject_dns_answer_to(TEST_DNS_PAIR_PORT);
 }
 
 ZTEST(dns_dispatcher, test_unregister_waits_for_paired_dispatch)
@@ -833,6 +840,238 @@ ZTEST(dns_dispatcher, test_register_paired_twice)
 	pair_resv.sock = -1;
 }
 
+/* A resolver that shares its port with a responder sends its queries from
+ * its own socket, and the answers come back to that socket's port by
+ * unicast. The socket has to stay polled as long as the resolver has it,
+ * also once the other server of the resolver, which registered their
+ * shared service first, is gone.
+ */
+NET_SOCKET_SERVICE_SYNC_DEFINE_STATIC(sibling_svc, dns_dispatcher_svc_handler, 2);
+
+static struct dns_socket_dispatcher sibling_unpaired;
+static struct dns_socket_dispatcher sibling_paired;
+static struct dns_socket_dispatcher other_ctx_resv;
+static struct zsock_pollfd sibling_fds[2];
+static struct zsock_pollfd other_ctx_fds[1];
+static K_SEM_DEFINE(sibling_cb_sem, 0, 1);
+static K_SEM_DEFINE(other_ctx_cb_sem, 0, 1);
+
+static int sibling_cb(struct dns_socket_dispatcher *ctx, int sock, struct net_sockaddr *addr,
+		      size_t addrlen, struct net_buf *buf, size_t len)
+{
+	ARG_UNUSED(sock);
+	ARG_UNUSED(addr);
+	ARG_UNUSED(addrlen);
+	ARG_UNUSED(buf);
+	ARG_UNUSED(len);
+
+	if (ctx == &sibling_paired) {
+		k_sem_give(&sibling_cb_sem);
+	} else if (ctx == &other_ctx_resv) {
+		k_sem_give(&other_ctx_cb_sem);
+	}
+
+	return 0;
+}
+
+/* Like the servers of one resolver: one array of descriptors, one service */
+static void sibling_setup(struct dns_socket_dispatcher *d, int sock, uint16_t port)
+{
+	memset(d, 0, sizeof(*d));
+	d->type = DNS_SOCKET_RESOLVER;
+	d->sock = sock;
+	d->cb = sibling_cb;
+	d->fds = sibling_fds;
+	d->fds_len = ARRAY_SIZE(sibling_fds);
+	d->svc = &sibling_svc;
+	net_sin6(&d->local_addr)->sin6_family = NET_AF_INET6;
+	net_sin6(&d->local_addr)->sin6_port = net_htons(port);
+}
+
+/* Send a query from the socket, which binds it to a port of its own, and
+ * return that port.
+ */
+static uint16_t send_mdns_query(int sock)
+{
+	static const uint8_t query[] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+	struct net_sockaddr_in6 mdns = {
+		.sin6_family = NET_AF_INET6,
+		.sin6_port = net_htons(TEST_DNS_PAIR_PORT),
+		.sin6_addr = { { { 0xff, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xfb } } },
+	};
+	struct net_sockaddr_in6 local = { 0 };
+	net_socklen_t local_len = sizeof(local);
+	int ret;
+
+	ret = zsock_sendto(sock, query, sizeof(query), 0, (struct net_sockaddr *)&mdns,
+			   sizeof(mdns));
+	zassert_equal(ret, sizeof(query), "cannot send the query (%d)", -errno);
+	zassert_ok(zsock_getsockname(sock, (struct net_sockaddr *)&local, &local_len),
+		   "cannot get the query's source port (%d)", -errno);
+
+	return net_ntohs(local.sin6_port);
+}
+
+static void paired_resolver_polled_run(bool restart_responder)
+{
+	int iface_idx = net_if_get_by_iface(iface1);
+	int resp_sock = pair_create_socket();
+	int unpaired_sock = pair_create_socket();
+	int paired_sock = pair_create_socket();
+	uint16_t port;
+	int ret;
+
+	pair_setup(&pair_resp, DNS_SOCKET_RESPONDER, iface_idx, resp_sock, &pair_resp_fd);
+	ret = dns_dispatcher_register(&pair_resp);
+	zassert_ok(ret, "responder register failed (%d)", ret);
+
+	/* The first server has a port of its own, the second shares the
+	 * responder's.
+	 */
+	sibling_fds[0].fd = unpaired_sock;
+	sibling_fds[0].events = ZSOCK_POLLIN;
+	sibling_fds[1].fd = -1;
+	sibling_setup(&sibling_unpaired, unpaired_sock, 0);
+	ret = dns_dispatcher_register(&sibling_unpaired);
+	zassert_ok(ret, "unpaired resolver register failed (%d)", ret);
+
+	sibling_fds[1].fd = paired_sock;
+	sibling_fds[1].events = ZSOCK_POLLIN;
+	sibling_setup(&sibling_paired, paired_sock, TEST_DNS_PAIR_PORT);
+	ret = dns_dispatcher_register(&sibling_paired);
+	zassert_ok(ret, "paired resolver register failed (%d)", ret);
+	zassert_equal(pair_resp.pair, &sibling_paired, "resolver did not pair with the responder");
+
+	port = send_mdns_query(paired_sock);
+
+	k_sem_reset(&sibling_cb_sem);
+	inject_dns_answer_to(port);
+	zexpect_ok(k_sem_take(&sibling_cb_sem, K_SECONDS(2)),
+		   "the answer to the resolver's own port was not dispatched");
+
+	if (restart_responder) {
+		/* As mdns_responder_disable_iface() and
+		 * mdns_responder_enable_iface() do it. The responder comes
+		 * back on a new socket and does not point to the resolver.
+		 */
+		ret = dns_dispatcher_unregister(&pair_resp);
+		zassert_ok(ret, "responder unregister failed (%d)", ret);
+		(void)zsock_close(resp_sock);
+
+		resp_sock = pair_create_socket();
+		pair_setup(&pair_resp, DNS_SOCKET_RESPONDER, iface_idx, resp_sock, &pair_resp_fd);
+		ret = dns_dispatcher_register(&pair_resp);
+		zassert_ok(ret, "responder register after the restart failed (%d)", ret);
+	}
+
+	/* The other server goes away, as dns_server_close() does it */
+	sibling_fds[0].fd = -1;
+	ret = dns_dispatcher_unregister(&sibling_unpaired);
+	zexpect_ok(ret, "unpaired resolver unregister failed (%d)", ret);
+	(void)zsock_close(unpaired_sock);
+
+	k_sem_reset(&sibling_cb_sem);
+	inject_dns_answer_to(port);
+	zexpect_ok(k_sem_take(&sibling_cb_sem, K_SECONDS(2)),
+		   "the answer was not dispatched once the other server was gone");
+
+	sibling_fds[1].fd = -1;
+	ret = dns_dispatcher_unregister(&sibling_paired);
+	zexpect_ok(ret, "paired resolver unregister failed (%d)", ret);
+	(void)zsock_close(paired_sock);
+	ret = dns_dispatcher_unregister(&pair_resp);
+	zexpect_ok(ret, "responder unregister failed (%d)", ret);
+	(void)zsock_close(resp_sock);
+	pair_resp_fd.fd = -1;
+	memset(&pair_resp, 0, sizeof(pair_resp));
+	pair_resp.sock = -1;
+}
+
+ZTEST(dns_dispatcher, test_paired_resolver_socket_is_polled)
+{
+	paired_resolver_polled_run(false);
+}
+
+/* A responder that is unregistered and registered again does not pair with
+ * the resolver again, so the resolver has to be found without it.
+ */
+ZTEST(dns_dispatcher, test_paired_resolver_polled_after_responder_restart)
+{
+	paired_resolver_polled_run(true);
+}
+
+/* Resolver contexts share one socket service. Pairing the resolver of one
+ * context adds its socket to the service, and the sockets of another
+ * context must stay polled.
+ */
+ZTEST(dns_dispatcher, test_paired_resolver_keeps_other_context_polled)
+{
+	int iface_idx = net_if_get_by_iface(iface1);
+	int resp_sock = pair_create_socket();
+	int other_sock = pair_create_socket();
+	int paired_sock = pair_create_socket();
+	uint16_t other_port;
+	uint16_t port;
+	int ret;
+
+	pair_setup(&pair_resp, DNS_SOCKET_RESPONDER, iface_idx, resp_sock, &pair_resp_fd);
+	ret = dns_dispatcher_register(&pair_resp);
+	zassert_ok(ret, "responder register failed (%d)", ret);
+
+	/* A server of the other context, with its own array of descriptors
+	 * and a port of its own
+	 */
+	memset(&other_ctx_resv, 0, sizeof(other_ctx_resv));
+	other_ctx_resv.type = DNS_SOCKET_RESOLVER;
+	other_ctx_resv.sock = other_sock;
+	other_ctx_resv.cb = sibling_cb;
+	other_ctx_resv.fds = other_ctx_fds;
+	other_ctx_resv.fds_len = ARRAY_SIZE(other_ctx_fds);
+	other_ctx_resv.svc = &sibling_svc;
+	net_sin6(&other_ctx_resv.local_addr)->sin6_family = NET_AF_INET6;
+	other_ctx_fds[0].fd = other_sock;
+	other_ctx_fds[0].events = ZSOCK_POLLIN;
+	ret = dns_dispatcher_register(&other_ctx_resv);
+	zassert_ok(ret, "other context register failed (%d)", ret);
+	other_port = net_ntohs(net_sin6(&other_ctx_resv.local_addr)->sin6_port);
+	zassert_not_equal(other_port, 0, "the other context's port is not known");
+
+	/* The server of this context shares the responder's port */
+	sibling_fds[0].fd = paired_sock;
+	sibling_fds[0].events = ZSOCK_POLLIN;
+	sibling_fds[1].fd = -1;
+	sibling_setup(&sibling_paired, paired_sock, TEST_DNS_PAIR_PORT);
+	ret = dns_dispatcher_register(&sibling_paired);
+	zassert_ok(ret, "paired resolver register failed (%d)", ret);
+	zassert_equal(pair_resp.pair, &sibling_paired, "resolver did not pair with the responder");
+
+	port = send_mdns_query(paired_sock);
+
+	k_sem_reset(&other_ctx_cb_sem);
+	inject_dns_answer_to(other_port);
+	zexpect_ok(k_sem_take(&other_ctx_cb_sem, K_SECONDS(2)),
+		   "the other context's answer was not dispatched");
+
+	k_sem_reset(&sibling_cb_sem);
+	inject_dns_answer_to(port);
+	zexpect_ok(k_sem_take(&sibling_cb_sem, K_SECONDS(2)),
+		   "the answer to the paired resolver's own port was not dispatched");
+
+	sibling_fds[0].fd = -1;
+	ret = dns_dispatcher_unregister(&sibling_paired);
+	zexpect_ok(ret, "paired resolver unregister failed (%d)", ret);
+	(void)zsock_close(paired_sock);
+	other_ctx_fds[0].fd = -1;
+	ret = dns_dispatcher_unregister(&other_ctx_resv);
+	zexpect_ok(ret, "other context unregister failed (%d)", ret);
+	(void)zsock_close(other_sock);
+	ret = dns_dispatcher_unregister(&pair_resp);
+	zexpect_ok(ret, "responder unregister failed (%d)", ret);
+	(void)zsock_close(resp_sock);
+	pair_resp_fd.fd = -1;
+	memset(&pair_resp, 0, sizeof(pair_resp));
+	pair_resp.sock = -1;
+}
 
 /* Registration claims a dispatch table slot for every descriptor in the
  * context's fds array, as the resolver's shared array makes it do for
