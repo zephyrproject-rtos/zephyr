@@ -1,4 +1,4 @@
-identifier: arduino_uno_q
+identifier: arduino_uno_q/stm32u585xx
 name: Arduino UNO Q
 type: mcu
 arch: arm

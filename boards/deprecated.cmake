@@ -148,3 +148,4 @@ set(rak11160/stm32wle5xx_DEPRECATED
 set(rak11160_DEPRECATED
     rak11162
 )
+set(arduino_uno_q_DEPRECATED arduino_uno_q/stm32u585xx)
