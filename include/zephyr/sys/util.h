@@ -590,7 +590,7 @@ static inline bool is_power_of_two(unsigned int x)
  * @param p Pointer to check
  * @return true if @p p is equal to ``NULL``, false otherwise
  */
-static ALWAYS_INLINE bool is_null_no_warn(const void *p)
+static ALWAYS_INLINE bool is_null_no_warn(void *p)
 {
 	return p == NULL;
 }
