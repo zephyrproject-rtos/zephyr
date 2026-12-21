@@ -918,6 +918,21 @@ config SYS_CLOCK_MAX_TIMEOUT_DAYS
 	  algorithm is selected for conversion if maximum timeout represented in
 	  source frequency domain multiplied by target frequency fits in 64 bits.
 
+config SYS_CLOCK_TICK_WRAP_SEC
+	int "Seconds from boot until the 32-bit tick count wraps"
+	depends on SYS_CLOCK_EXISTS
+	range 0 3600
+	default 0
+	help
+	  Start the kernel tick counter this many seconds before its lower 32
+	  bits wrap, instead of at zero. Code that keeps the tick count or the
+	  uptime in 32 bits then meets the wraparound shortly after boot rather
+	  than after days or months of run time, which lets a test reach it.
+
+	  With a non-zero value the uptime reported by k_uptime_ticks(),
+	  k_uptime_get() and the other uptime APIs starts at the corresponding
+	  offset rather than at zero.
+
 config BUSYWAIT_CPU_LOOPS_PER_USEC
 	int "Number of CPU loops per microsecond for crude busy looping"
 	depends on !SYS_CLOCK_EXISTS && !ARCH_HAS_CUSTOM_BUSY_WAIT
