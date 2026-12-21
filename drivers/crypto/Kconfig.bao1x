@@ -1,0 +1,20 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config CRYPTO_BAO1X_AES
+	bool "Baochip bao1x AES driver"
+	default y
+	depends on DT_HAS_BAOCHIP_BAO1X_AES_ENABLED
+	help
+	  Driver for the AES block of the security and crypto engine (SCE) of
+	  the Baochip bao1x: AES-128, AES-192 and AES-256 in the ECB, CBC,
+	  CTR, CFB and OFB modes.
+
+config CRYPTO_BAO1X_AES_MAX_SESSION
+	int "Maximum number of AES sessions"
+	default 2
+	range 1 32
+	depends on CRYPTO_BAO1X_AES
+	help
+	  The number of cipher sessions that can be open at a time. Each
+	  holds a copy of its key.
