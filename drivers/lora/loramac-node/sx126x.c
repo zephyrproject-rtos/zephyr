@@ -489,6 +489,6 @@ static DEVICE_API(lora, sx126x_lora_api) = {
 	.rssi = sx12xx_lora_rssi,
 };
 
-DEVICE_DT_INST_DEFINE(0, &sx126x_lora_init, NULL, &dev_data,
+DEVICE_DT_INST_DEFINE(0, sx126x_lora_init, NULL, &dev_data,
 		      &dev_config, POST_KERNEL, CONFIG_LORA_INIT_PRIORITY,
 		      &sx126x_lora_api);
