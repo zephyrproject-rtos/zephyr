@@ -104,7 +104,7 @@ BUILD_ASSERT(sizeof(intptr_t) == sizeof(long));
 
 #ifdef CONFIG_POLL
 #define Z_POLL_EVENT_OBJ_INIT(obj) \
-	.poll_events = SYS_DLIST_STATIC_INIT(&obj.poll_events),
+	.poll_events = SYS_DLIST_STATIC_INIT(&(obj).poll_events),
 #define Z_DECL_POLL_EVENT sys_dlist_t poll_events;
 #else
 #define Z_POLL_EVENT_OBJ_INIT(obj)
@@ -1902,7 +1902,7 @@ struct k_timer_observer {
 	.timeout = { \
 		.fn = z_timer_expiration_handler, \
 	}, \
-	.wait_q = Z_WAIT_Q_INIT(&obj.wait_q), \
+	.wait_q = Z_WAIT_Q_INIT(&(obj).wait_q), \
 	.expiry_fn = expiry, \
 	.stop_fn = stop, \
 	.period = {}, \
@@ -2373,9 +2373,9 @@ struct k_queue {
  */
 #define Z_QUEUE_INITIALIZER(obj) \
 	{ \
-	.data_q = SYS_SFLIST_STATIC_INIT(&obj.data_q), \
+	.data_q = SYS_SFLIST_STATIC_INIT(&(obj).data_q), \
 	.lock = { }, \
-	.wait_q = Z_WAIT_Q_INIT(&obj.wait_q),	\
+	.wait_q = Z_WAIT_Q_INIT(&(obj).wait_q),	\
 	Z_POLL_EVENT_OBJ_INIT(obj)		\
 	}
 /**
@@ -2882,7 +2882,7 @@ struct k_event {
  */
 #define Z_EVENT_INITIALIZER(obj) \
 	{ \
-	.wait_q = Z_WAIT_Q_INIT(&obj.wait_q), \
+	.wait_q = Z_WAIT_Q_INIT(&(obj).wait_q), \
 	.events = 0, \
 	.lock = {}, \
 	}
@@ -3135,7 +3135,7 @@ struct k_fifo {
  */
 #define Z_FIFO_INITIALIZER(obj) \
 	{ \
-	._queue = Z_QUEUE_INITIALIZER(obj._queue) \
+	._queue = Z_QUEUE_INITIALIZER((obj)._queue) \
 	}
 /**
  * INTERNAL_HIDDEN @endcond
@@ -3458,7 +3458,7 @@ struct k_lifo {
  */
 #define Z_LIFO_INITIALIZER(obj) \
 	{ \
-	._queue = Z_QUEUE_INITIALIZER(obj._queue) \
+	._queue = Z_QUEUE_INITIALIZER((obj)._queue) \
 	}
 /**
  * INTERNAL_HIDDEN @endcond
@@ -3947,7 +3947,7 @@ struct k_condvar {
  */
 #define Z_CONDVAR_INITIALIZER(obj)                                             \
 	{                                                                      \
-		.wait_q = Z_WAIT_Q_INIT(&obj.wait_q),                          \
+		.wait_q = Z_WAIT_Q_INIT(&(obj).wait_q),                          \
 	}
 /**
  * INTERNAL_HIDDEN @endcond
@@ -5593,7 +5593,7 @@ struct k_msgq {
  */
 #define Z_MSGQ_INITIALIZER(obj, q_buffer, q_msg_size, q_max_msgs) \
 	{ \
-	.wait_q = Z_WAIT_Q_INIT(&obj.wait_q), \
+	.wait_q = Z_WAIT_Q_INIT(&(obj).wait_q), \
 	.lock = {}, \
 	.msg_size = q_msg_size, \
 	.max_msgs = q_max_msgs, \
@@ -5996,8 +5996,8 @@ struct k_mbox {
  */
 #define Z_MBOX_INITIALIZER(obj) \
 	{ \
-	.tx_msg_queue = Z_WAIT_Q_INIT(&obj.tx_msg_queue), \
-	.rx_msg_queue = Z_WAIT_Q_INIT(&obj.rx_msg_queue), \
+	.tx_msg_queue = Z_WAIT_Q_INIT(&(obj).tx_msg_queue), \
+	.rx_msg_queue = Z_WAIT_Q_INIT(&(obj).rx_msg_queue), \
 	}
 /**
  * INTERNAL_HIDDEN @endcond
@@ -6160,8 +6160,8 @@ struct k_pipe {
 {								\
 	.waiting = 0,						\
 	.buf = RING_BUF_INIT(pipe_buffer, pipe_buffer_size),	\
-	.data = Z_WAIT_Q_INIT(&obj.data),			\
-	.space = Z_WAIT_Q_INIT(&obj.space),			\
+	.data = Z_WAIT_Q_INIT(&(obj).data),			\
+	.space = Z_WAIT_Q_INIT(&(obj).space),			\
 	.flags = PIPE_FLAG_OPEN,				\
 	Z_POLL_EVENT_OBJ_INIT(obj)				\
 }
@@ -7172,7 +7172,7 @@ struct k_poll_signal {
  */
 #define K_POLL_SIGNAL_INITIALIZER(obj) \
 	{ \
-	.poll_events = SYS_DLIST_STATIC_INIT(&obj.poll_events), \
+	.poll_events = SYS_DLIST_STATIC_INIT(&(obj).poll_events), \
 	.signaled = 0, \
 	.result = 0, \
 	}
