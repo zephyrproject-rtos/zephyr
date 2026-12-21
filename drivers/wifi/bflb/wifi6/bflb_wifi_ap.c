@@ -531,6 +531,7 @@ int bflb_wpa_supp_deinit_ap(void *if_priv)
 	}
 
 	ctx->wdev->ap_enabled = false;
+	net_if_dormant_on(ctx->wdev->iface);
 	net_if_carrier_off(ctx->wdev->iface);
 
 	LOG_DBG("AP stopped");

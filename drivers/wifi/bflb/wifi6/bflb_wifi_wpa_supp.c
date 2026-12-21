@@ -382,8 +382,9 @@ static void assoc_resp_work_handler(struct k_work *work)
 		return;
 	}
 
-	/* Bring the interface up before notifying hostap -- hostap will
-	 * immediately start the 4WHS which requires L2 to be ready.
+	/* Turn the carrier on before notifying hostap -- hostap will
+	 * immediately start the 4WHS which requires L2 to be ready. The
+	 * interface stays dormant until hostap authorizes the port.
 	 * The blob calls bridge_sta_connect before posting
 	 * WL80211_EVT_STA_CONNECTED, so carrier_on may not have run yet.
 	 */
@@ -1150,6 +1151,8 @@ static int bflb_wpa_supp_set_supp_port(void *if_priv, int authorized, char *bssi
 				}
 			}
 		}
+
+		net_if_dormant_off(ctx->wdev->iface);
 	} else {
 		wl80211_glb.link_up = 0;
 	}
