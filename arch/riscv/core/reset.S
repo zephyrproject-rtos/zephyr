@@ -165,6 +165,7 @@ aa_loop:
 	li t0, (MIP_SSIP | MIP_STIP | MIP_SEIP)
 	csrw mideleg, t0
 
+#ifdef CONFIG_RISCV_S_MODE_INTERNAL_SBI_PMP
 	/* PMP entry 0: NAPOT, RWX, covers all memory so S-mode can
 	* access everything
 	*/
@@ -172,6 +173,7 @@ aa_loop:
 	csrw pmpaddr0, t0
 	li t0, (PMP_NAPOT | PMP_R | PMP_W | PMP_X)
 	csrw pmpcfg0, t0
+#endif /* CONFIG_RISCV_S_MODE_INTERNAL_SBI_PMP */
 
 #ifdef CONFIG_RISCV_LANDING_PADS
 	li t0, MENVCFG_LPE
@@ -182,9 +184,11 @@ aa_loop:
 	la t0, m_mode_stack_top
 	csrw mscratch, t0
 
+#ifdef CONFIG_RISCV_S_MODE_INTERNAL_SBI_COUNTEREN
 	/* Allow S-mode to read cycle, time and instret counters */
 	li t0, (COUNTEREN_CY | COUNTEREN_TM | COUNTEREN_IR)
 	csrw mcounteren, t0
+#endif /* CONFIG_RISCV_S_MODE_INTERNAL_SBI_COUNTEREN */
 
 #ifdef CONFIG_RISCV_ISA_EXT_ZKR
 	/* Allow S-mode to access the Zkr seed CSR */
