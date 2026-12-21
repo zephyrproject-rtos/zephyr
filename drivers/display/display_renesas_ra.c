@@ -21,6 +21,7 @@ LOG_MODULE_REGISTER(display_renesas_ra, CONFIG_DISPLAY_LOG_LEVEL);
 struct display_ra_config {
 	const struct pinctrl_dev_config *pincfg;
 	const struct gpio_dt_spec backlight_gpio;
+	const struct device *display_controller;
 	const struct device *clock_dev;
 	struct clock_control_ra_subsys_cfg clock_glcdc_subsys;
 	uint16_t height;
@@ -172,29 +173,61 @@ static int ra_display_read(const struct device *dev, const uint16_t x, const uin
 static int ra_display_blanking_on(const struct device *dev)
 {
 	const struct display_ra_config *config = dev->config;
+	const struct device *display_dev = config->display_controller;
 	int ret = 0;
+
+	if (!display_dev && !config->backlight_gpio.port) {
+		return -ENOSYS;
+	}
 
 	if (config->backlight_gpio.port != NULL) {
 		ret = gpio_pin_set_dt(&config->backlight_gpio, 0);
-	} else {
-		ret = -ENOTSUP;
+		if (ret < 0) {
+			return ret;
+		}
 	}
 
-	return ret;
+	/* Panel controller's phandle is not passed */
+	if (!display_dev) {
+		return 0;
+	}
+
+	if (!device_is_ready(display_dev)) {
+		LOG_ERR("Display device %s not ready", display_dev->name);
+		return -ENODEV;
+	}
+
+	return display_blanking_on(display_dev);
 }
 
 static int ra_display_blanking_off(const struct device *dev)
 {
 	const struct display_ra_config *config = dev->config;
+	const struct device *display_dev = config->display_controller;
 	int ret = 0;
+
+	if (!display_dev && !config->backlight_gpio.port) {
+		return -ENOSYS;
+	}
 
 	if (config->backlight_gpio.port != NULL) {
 		ret = gpio_pin_set_dt(&config->backlight_gpio, 1);
-	} else {
-		ret = -ENOTSUP;
+		if (ret < 0) {
+			return ret;
+		}
 	}
 
-	return ret;
+	/* Panel controller's phandle is not passed */
+	if (!display_dev) {
+		return 0;
+	}
+
+	if (!device_is_ready(display_dev)) {
+		LOG_ERR("Display device %s not ready", display_dev->name);
+		return -ENODEV;
+	}
+
+	return display_blanking_off(display_dev);
 }
 
 static const pixel_format_t ra_display_supported_pixel_formats[] = {
@@ -436,6 +469,10 @@ static int display_init(const struct device *dev)
 	COND_CODE_1(DT_INST_NODE_HAS_PROP(n, pinctrl_0), (PINCTRL_DT_INST_DEV_CONFIG_GET(n)),      \
 		    (NULL))
 
+#define RENESAS_RA_GLCDC_DISPLAY_CONTROLLER_GET(n)                                                 \
+	COND_CODE_1(DT_INST_NODE_HAS_PROP(n, display_controller),                                  \
+		    (DEVICE_DT_GET(DT_INST_PHANDLE(n, display_controller))), (NULL))
+
 #define RENESAS_RA_DEVICE_INIT(id)                                                                 \
 	RENESAS_RA_GLCDC_DEVICE_PINCTRL_INIT(id);                                                  \
 	IRQ_CONFIGURE_FUNC(id)                                                                     \
@@ -493,7 +530,8 @@ static int display_init(const struct device *dev)
 	static const struct display_ra_config ra_config##id = {                                    \
 		IRQ_CONFIGURE_DEFINE(id),                                                          \
 		.pincfg = RENESAS_RA_GLCDC_DEVICE_PINCTRL_GET(id),                                 \
-		.backlight_gpio = GPIO_DT_SPEC_INST_GET_OR(id, backlight_gpios, {0}),             \
+		.backlight_gpio = GPIO_DT_SPEC_INST_GET_OR(id, backlight_gpios, {0}),              \
+		.display_controller = RENESAS_RA_GLCDC_DISPLAY_CONTROLLER_GET(id),                 \
 		.height = DT_INST_PROP(id, height),                                                \
 		.width = DT_INST_PROP(id, width),                                                  \
 		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(id)),                               \
