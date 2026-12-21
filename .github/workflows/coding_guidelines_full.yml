@@ -92,7 +92,9 @@ jobs:
           s3-access-key-id: ${{ secrets.TOOLDIST_ACCESS_KEY }}
           s3-secret-access-key: ${{ secrets.TOOLDIST_SECRET_ACCESS_KEY }}
           license-server: ${{ secrets.TOOLDIST_ECLAIR_LICENSE_SERVER }}
-          license-key-ttl: 480
+          # The key has to stay detached for the whole scan, the clean up
+          # step returns it earlier.
+          license-key-ttl: 3600
 
       - name: Set Up Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
