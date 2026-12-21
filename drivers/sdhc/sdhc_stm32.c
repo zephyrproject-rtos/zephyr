@@ -41,6 +41,11 @@ BUILD_ASSERT((CONFIG_SDHC_BUFFER_ALIGNMENT % sizeof(uint32_t)) == 0U);
 #define SDHC_STM32_IDMA_SET_BUFFER(instance, addr) ((instance)->IDMABASE0 = (uint32_t)(addr))
 #endif
 
+/* Software data timeout (ms), missing from some STM32Cube LL SDMMC headers */
+#ifndef SDMMC_SWDATATIMEOUT
+#define SDMMC_SWDATATIMEOUT SDMMC_DATATIMEOUT
+#endif
+
 /* SDMMC data error flags */
 #define SDMMC_DATA_ERROR_FLAGS                                                                     \
 	(SDMMC_FLAG_DTIMEOUT | SDMMC_FLAG_DCRCFAIL | SDMMC_FLAG_RXOVERR | SDMMC_FLAG_TXUNDERR)
