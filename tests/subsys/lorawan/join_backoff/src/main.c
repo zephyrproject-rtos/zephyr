@@ -25,8 +25,8 @@ static void run_join_request_timeline(uint16_t join_airtime)
 	uint32_t later_period_2_airtime = 0U;
 	uint32_t tx_time_ms;
 
-	/* Reset local uptime */
-	sys_clock_tick_set(0);
+	/* The backoff periods count from boot */
+	zassert_true(k_uptime_get() < (int64_t)MSEC_PER_SEC, "Timeline does not start at boot");
 
 	while (true) {
 		/* Backoff before each join request, as required by the public API. */
@@ -60,19 +60,9 @@ static void run_join_request_timeline(uint16_t join_airtime)
 		     "Second 24 hours had %u milliseconds of airtime", later_period_2_airtime);
 }
 
-ZTEST(lorawan_join_backoff, test_join_duty_cycle_100ms)
+ZTEST(lorawan_join_backoff, test_join_duty_cycle)
 {
-	run_join_request_timeline(100U);
-}
-
-ZTEST(lorawan_join_backoff, test_join_duty_cycle_1000ms)
-{
-	run_join_request_timeline(1000U);
-}
-
-ZTEST(lorawan_join_backoff, test_join_duty_cycle_1600ms)
-{
-	run_join_request_timeline(1600U);
+	run_join_request_timeline(CONFIG_TEST_JOIN_AIRTIME_MS);
 }
 
 static void *join_backoff_test_setup(void)
