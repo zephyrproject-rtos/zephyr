@@ -56,6 +56,10 @@ LOG_MODULE_DECLARE(airoc, CONFIG_WIFI_LOG_LEVEL);
 #define GSPI_F1_GPIO_OUTPUT  0x10006U
 #define GSPI_EOF_LATCH_EN    BIT(7)
 #define GSPI_EOF_LATCH_REV   24U
+/* Bus core workaround register and its revision 31 gSPI bit. */
+#define GSPI_WAR_REG         0x1E4U
+#define GSPI_WAR_BIT9        BIT(9)
+#define GSPI_WAR_BIT9_REV    31U
 
 #define GSPI_CMD(wr, fn, addr, len)                                                                \
 	(((uint32_t)(wr) << 31) | BIT(30) | ((uint32_t)(fn) << 28) | (((addr) & 0x1FFFFU) << 11) | \
@@ -304,9 +308,31 @@ static int gspi_enable_eof_latch(const struct device *dev)
 	return ret;
 }
 
+/* Set before the firmware sends frames: avoids an RX stall on bus core revision 31. */
+static int gspi_enable_war(const struct device *dev)
+{
+	uint32_t addr = AIROC_BUS_CORE + GSPI_WAR_REG;
+	uint32_t val;
+	int ret;
+
+	if (AIROC_SDIOD_REV != GSPI_WAR_BIT9_REV) {
+		return 0;
+	}
+	ret = airoc_bp_read32(dev, addr, &val);
+	if (ret == 0) {
+		ret = airoc_bp_write32(dev, addr, val | GSPI_WAR_BIT9);
+	}
+
+	return ret;
+}
+
 static int gspi_start(const struct device *dev)
 {
-	int ret = 0;
+	int ret = gspi_enable_war(dev);
+
+	if (ret != 0) {
+		return ret;
+	}
 
 	/* The firmware turns function 2 on once it runs. */
 	if (!WAIT_FOR(gspi_f2_ready(dev, &ret), 3 * USEC_PER_SEC, k_msleep(1))) {
