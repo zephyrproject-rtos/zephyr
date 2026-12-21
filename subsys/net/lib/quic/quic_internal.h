@@ -185,10 +185,16 @@ struct quic_sent_pkt_info {
 
 	/* RESET_STREAM frame carried by this packet, sent again from the
 	 * values below when the packet is lost, until one RESET_STREAM for
-	 * the stream is acknowledged. A packet carries either this or a
-	 * STREAM frame.
+	 * the stream is acknowledged. A packet carries one of the frames
+	 * recorded here.
 	 */
 	bool has_reset_stream;
+
+	/* STOP_SENDING frame carried by this packet, sent again from the
+	 * values below when the packet is lost, until the peer resets the
+	 * stream or one STOP_SENDING for the stream is acknowledged.
+	 */
+	bool has_stop_sending;
 
 	uint64_t stream_id;
 
@@ -205,6 +211,9 @@ struct quic_sent_pkt_info {
 			uint64_t reset_final_size;
 			uint64_t reset_error_code;
 		};
+
+		/* When has_stop_sending is true */
+		uint64_t stop_sending_error_code;
 	};
 };
 
