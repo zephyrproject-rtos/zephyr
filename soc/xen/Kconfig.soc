@@ -4,5 +4,9 @@
 config SOC_XENVM
 	bool
 
+config SOC_XENVM_RISCV64
+	bool
+
 config SOC
 	default "xenvm" if SOC_XENVM
+	default "xenvm_riscv64" if SOC_XENVM_RISCV64

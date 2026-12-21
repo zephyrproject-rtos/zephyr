@@ -14,4 +14,15 @@ config SYS_CLOCK_HW_CYCLES_PER_SEC
 config KERNEL_VM_SIZE
 	default 0x2000000
 
-endif
+endif # SOC_XENVM
+
+if SOC_XENVM_RISCV64
+
+# The guest only uses hart-local interrupts.
+config NUM_IRQS
+	default 16
+
+config SYS_CLOCK_HW_CYCLES_PER_SEC
+	default $(dt_node_int_prop_int,/cpus,timebase-frequency)
+
+endif # SOC_XENVM_RISCV64
