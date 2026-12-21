@@ -124,13 +124,12 @@ static void memc_bflb_bl61x_init_psram_clock(const struct device *dev, uint8_t s
 				    ((cfg->psram_clock_divider - 1) << GLB_REG_PSRAMB_CLK_DIV_POS);
 	const uint32_t clock_enable = GLB_REG_PSRAMB_CLK_EN_MSK;
 
-	sys_clear_bits(clock_reg, clock_enable);
 #endif
 
 	tmp = sys_read32(clock_reg);
 	tmp &= ~clock_mask;
+	tmp |= clock_enable;
 	sys_write32(tmp | clock_bits, clock_reg);
-	sys_set_bits(clock_reg, clock_enable);
 }
 
 /* This initializes internal pins that are not exposed via pinctrl */
