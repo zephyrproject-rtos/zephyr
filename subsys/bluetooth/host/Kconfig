@@ -91,6 +91,7 @@ config BT_TX_PROCESSOR_STACK_SIZE
 	int "TX processor thread stack size"
 	default 4096 if ARM64
 	default 2048 if NO_OPTIMIZATIONS
+	default 1536 if BT_LL_SW_SPLIT && BT_CTLR_BROADCAST_ISO_ENC
 	default 1024
 	help
 	  Size of the TX processor thread stack. How much stack is needed depends on which
