@@ -20,6 +20,7 @@ struct mcux_lpc_rtc_data {
 	void *alarm_user_data;
 	void *top_user_data;
 	uint32_t value;
+	bool owns_rtc_enable;
 };
 
 struct mcux_lpc_rtc_config {
@@ -32,8 +33,31 @@ struct mcux_lpc_rtc_config {
 };
 
 #if CONFIG_COUNTER_MCUX_LPC_RTC_HIGHRES
-static int mcux_lpc_rtc_highres_start(const struct device *dev);
+static void mcux_lpc_rtc_highres_isr(const struct device *dev);
 #endif
+
+static inline void mcux_lpc_rtc_update_ctrl(RTC_Type *base, uint32_t set, uint32_t clear)
+{
+	/* Acknowledge only the write-one-to-clear flags explicitly included in set. */
+	uint32_t ctrl = base->CTRL & ~(RTC_CTRL_ALARM1HZ_MASK | RTC_CTRL_WAKE1KHZ_MASK);
+
+#ifdef RTC_CTRL_OFD_MASK
+	ctrl &= ~RTC_CTRL_OFD_MASK;
+#endif
+
+	base->CTRL = (ctrl & ~clear) | set;
+}
+
+static inline bool mcux_lpc_rtc_highres_is_running(RTC_Type *base)
+{
+	const uint32_t enables = RTC_CTRL_RTC_EN_MASK | RTC_CTRL_RTC1KHZ_EN_MASK;
+
+	return (base->CTRL & enables) == enables;
+}
+
+#if CONFIG_COUNTER_MCUX_LPC_RTC_1HZ
+
+#define DT_DRV_COMPAT nxp_lpc_rtc
 
 static void mcux_lpc_rtc_isr(const struct device *dev)
 {
@@ -43,6 +67,8 @@ static void mcux_lpc_rtc_isr(const struct device *dev)
 	struct mcux_lpc_rtc_data *data = dev->data;
 	counter_alarm_callback_t cb;
 	uint32_t current = RTC_GetSecondsTimerCount(config->base);
+	uint32_t pending;
+	unsigned int key;
 
 	LOG_DBG("Current time is %d ticks", current);
 
@@ -53,42 +79,44 @@ static void mcux_lpc_rtc_isr(const struct device *dev)
 		cb(dev, 0, current, data->alarm_user_data);
 	}
 
-	if (data->top_callback) {
-		data->top_callback(dev, data->top_user_data);
-	}
-
 	/*
 	 * Clear any conditions to ack the IRQ
 	 *
 	 * callback may have already reset the alarm flag if a new
 	 * alarm value was programmed to the TAR
 	 */
-	if (RTC_GetStatusFlags(config->base) & RTC_CTRL_ALARM1HZ_MASK) {
-		RTC_ClearStatusFlags(config->base, kRTC_AlarmFlag);
+	key = irq_lock();
+	pending = RTC_GetStatusFlags(config->base) &
+		  (RTC_CTRL_ALARM1HZ_MASK |
+		   (config->rtc_dev == NULL ? RTC_CTRL_WAKE1KHZ_MASK : 0U));
+	if (pending != 0U) {
+		mcux_lpc_rtc_update_ctrl(config->base, pending, 0U);
 	}
+	irq_unlock(key);
 
-	/* Check if the Wake counter interrupt was set */
-	if (RTC_GetStatusFlags(config->base) & RTC_CTRL_WAKE1KHZ_MASK) {
-		RTC_ClearStatusFlags(config->base, kRTC_WakeupFlag);
 #if CONFIG_COUNTER_MCUX_LPC_RTC_HIGHRES
-		if (config->base->CTRL & RTC_CTRL_RTC1KHZ_EN_MASK) {
-			mcux_lpc_rtc_highres_start(dev);
-		}
-#endif
+	if (config->rtc_dev != NULL) {
+		mcux_lpc_rtc_highres_isr(config->rtc_dev);
 	}
+#endif
 }
-
-#if CONFIG_COUNTER_MCUX_LPC_RTC_1HZ
-
-#define DT_DRV_COMPAT nxp_lpc_rtc
 
 static int mcux_lpc_rtc_start(const struct device *dev)
 {
 	const struct counter_config_info *info = dev->config;
 	const struct mcux_lpc_rtc_config *config =
 		CONTAINER_OF(info, struct mcux_lpc_rtc_config, info);
+	unsigned int key = irq_lock();
 
-	RTC_EnableTimer(config->base, true);
+	if (config->rtc_dev != NULL) {
+		struct mcux_lpc_rtc_data *highres_data = config->rtc_dev->data;
+
+		/* Keep the shared RTC clock running when the wake counter stops. */
+		highres_data->owns_rtc_enable = false;
+	}
+
+	mcux_lpc_rtc_update_ctrl(config->base, RTC_CTRL_RTC_EN_MASK, 0U);
+	irq_unlock(key);
 
 	return 0;
 }
@@ -98,8 +126,16 @@ static int mcux_lpc_rtc_stop(const struct device *dev)
 	const struct counter_config_info *info = dev->config;
 	const struct mcux_lpc_rtc_config *config =
 		CONTAINER_OF(info, struct mcux_lpc_rtc_config, info);
+	unsigned int key = irq_lock();
 
-	RTC_EnableTimer(config->base, false);
+	if (config->rtc_dev != NULL && mcux_lpc_rtc_highres_is_running(config->base)) {
+		/* The seconds counter cannot stop without stopping the wake counter. */
+		irq_unlock(key);
+		return -EBUSY;
+	}
+
+	mcux_lpc_rtc_update_ctrl(config->base, RTC_CTRL_ALARM1HZ_MASK, RTC_CTRL_RTC_EN_MASK);
+	irq_unlock(key);
 
 	return 0;
 }
@@ -127,22 +163,26 @@ static int mcux_lpc_rtc_set_alarm(const struct device *dev, uint8_t chan_id,
 	const struct counter_config_info *info = dev->config;
 	const struct mcux_lpc_rtc_config *config =
 		CONTAINER_OF(info, struct mcux_lpc_rtc_config, info);
+	const struct mcux_lpc_rtc_data *highres_data =
+		config->rtc_dev != NULL ? config->rtc_dev->data : NULL;
 	struct mcux_lpc_rtc_data *data = dev->data;
-
 	uint32_t ticks = alarm_cfg->ticks;
-	uint32_t current = mcux_lpc_rtc_read(dev);
-
-	LOG_DBG("Current time is %d ticks", current);
+	uint32_t current;
+	unsigned int key;
 
 	if (chan_id != 0U) {
 		LOG_ERR("Invalid channel id");
 		return -EINVAL;
 	}
 
-	if (data->alarm_callback != NULL) {
+	key = irq_lock();
+	if (data->alarm_callback != NULL ||
+	    (highres_data != NULL && highres_data->owns_rtc_enable)) {
+		irq_unlock(key);
 		return -EBUSY;
 	}
 
+	current = mcux_lpc_rtc_read(dev);
 	if ((alarm_cfg->flags & COUNTER_ALARM_CFG_ABSOLUTE) == 0) {
 		/*
 		 * A relative alarm cannot be late by definition, so the
@@ -155,6 +195,7 @@ static int mcux_lpc_rtc_set_alarm(const struct device *dev, uint8_t chan_id,
 		 * equal the match value, so an absolute target at or before
 		 * the current time can never match. Report it as late.
 		 */
+		irq_unlock(key);
 		LOG_ERR("Absolute alarm was set too late");
 		return -ETIME;
 	}
@@ -163,6 +204,9 @@ static int mcux_lpc_rtc_set_alarm(const struct device *dev, uint8_t chan_id,
 	data->alarm_user_data = alarm_cfg->user_data;
 
 	RTC_SetSecondsTimerMatch(config->base, ticks);
+	irq_unlock(key);
+
+	LOG_DBG("Current time is %d ticks", current);
 	LOG_DBG("Alarm set to %d ticks", ticks);
 
 	return 0;
@@ -294,34 +338,78 @@ DT_INST_FOREACH_STATUS_OKAY(COUNTER_LPC_RTC_DEVICE)
 #undef DT_DRV_COMPAT
 #define DT_DRV_COMPAT nxp_lpc_rtc_highres
 
-static int mcux_lpc_rtc_highres_start(const struct device *dev)
+static void mcux_lpc_rtc_highres_reload(const struct device *dev, RTC_Type *base)
+{
+	/* The WAKE register must not be written while the counter is counting. */
+	mcux_lpc_rtc_update_ctrl(base, RTC_CTRL_WAKE1KHZ_MASK, RTC_CTRL_RTC1KHZ_EN_MASK);
+	base->WAKE = RTC_WAKE_VAL(counter_get_top_value(dev));
+	mcux_lpc_rtc_update_ctrl(base, RTC_CTRL_RTC1KHZ_EN_MASK, 0U);
+}
+
+static void mcux_lpc_rtc_highres_isr(const struct device *dev)
 {
 	const struct counter_config_info *info = dev->config;
 	const struct mcux_lpc_rtc_config *config =
 		CONTAINER_OF(info, struct mcux_lpc_rtc_config, info);
 	struct mcux_lpc_rtc_data *data = dev->data;
+	counter_top_callback_t callback = NULL;
+	void *user_data = NULL;
+	unsigned int key = irq_lock();
+	uint32_t pending = RTC_GetStatusFlags(config->base) &
+			   (RTC_CTRL_WAKE1KHZ_MASK |
+			    (config->rtc_dev == NULL ? RTC_CTRL_ALARM1HZ_MASK : 0U));
 
-	if (config->rtc_dev) {
-		/* We have another RTC driver enabled, check if RTC is enabled */
-		if ((config->base->CTRL & RTC_CTRL_RTC_EN_MASK) == 0) {
-			/* RTC is not enabled and we do not turn it on as it will effect
-			 * the RTC counter value thereby affecting the RTC counter drivers
-			 */
-			LOG_ERR("RTC Wake counter cannot be started as RTC is not enabled.");
-			return -EINVAL;
-		}
-	} else {
-		if ((config->base->CTRL & RTC_CTRL_RTC_EN_MASK) == 0) {
-			RTC_EnableTimer(config->base, true);
-		}
+	if ((pending & RTC_CTRL_WAKE1KHZ_MASK) != 0U &&
+	    mcux_lpc_rtc_highres_is_running(config->base)) {
+		mcux_lpc_rtc_highres_reload(dev, config->base);
+		pending &= ~RTC_CTRL_WAKE1KHZ_MASK;
+		callback = data->top_callback;
+		user_data = data->top_user_data;
 	}
 
-	if (data->value == 0) {
-		/* Start from the max value */
-		RTC_SetWakeupCount(config->base, counter_get_top_value(dev));
-	} else {
-		RTC_SetWakeupCount(config->base, data->value);
+	if (pending != 0U) {
+		mcux_lpc_rtc_update_ctrl(config->base, pending, 0U);
 	}
+	irq_unlock(key);
+
+	if (callback != NULL) {
+		callback(dev, user_data);
+	}
+}
+
+static int mcux_lpc_rtc_highres_start(const struct device *dev)
+{
+	const struct counter_config_info *info = dev->config;
+	const struct mcux_lpc_rtc_config *config =
+		CONTAINER_OF(info, struct mcux_lpc_rtc_config, info);
+	const struct mcux_lpc_rtc_data *seconds_data =
+		config->rtc_dev != NULL ? config->rtc_dev->data : NULL;
+	struct mcux_lpc_rtc_data *data = dev->data;
+	unsigned int key = irq_lock();
+
+	/* The 1 kHz counter needs the master enable even when the 1 Hz device is stopped. */
+	if ((config->base->CTRL & RTC_CTRL_RTC_EN_MASK) == 0U) {
+		uint32_t set = RTC_CTRL_RTC_EN_MASK;
+
+		if (seconds_data != NULL) {
+			/* Do not restart an armed alarm on the stopped 1 Hz counter. */
+			if (seconds_data->alarm_callback != NULL) {
+				irq_unlock(key);
+				return -EBUSY;
+			}
+
+			/* Move the stale match behind the stopped count. */
+			RTC_SetSecondsTimerMatch(config->base,
+						 RTC_GetSecondsTimerCount(config->base) - 1U);
+			set |= RTC_CTRL_ALARM1HZ_MASK;
+		}
+
+		mcux_lpc_rtc_update_ctrl(config->base, set, 0U);
+		data->owns_rtc_enable = true;
+	}
+
+	mcux_lpc_rtc_highres_reload(dev, config->base);
+	irq_unlock(key);
 
 	return 0;
 }
@@ -331,13 +419,17 @@ static int mcux_lpc_rtc_highres_stop(const struct device *dev)
 	const struct counter_config_info *info = dev->config;
 	const struct mcux_lpc_rtc_config *config =
 		CONTAINER_OF(info, struct mcux_lpc_rtc_config, info);
+	struct mcux_lpc_rtc_data *data = dev->data;
+	uint32_t clear = RTC_CTRL_RTC1KHZ_EN_MASK;
+	unsigned int key = irq_lock();
 
-	config->base->CTRL &= ~RTC_CTRL_RTC1KHZ_EN_MASK;
-
-	if (config->rtc_dev == NULL) {
-		/* Disable RTC as no other driver is using it */
-		RTC_EnableTimer(config->base, false);
+	if (config->rtc_dev == NULL || data->owns_rtc_enable) {
+		clear |= RTC_CTRL_RTC_EN_MASK;
+		data->owns_rtc_enable = false;
 	}
+
+	mcux_lpc_rtc_update_ctrl(config->base, RTC_CTRL_WAKE1KHZ_MASK, clear);
+	irq_unlock(key);
 
 	return 0;
 }
@@ -378,18 +470,21 @@ static int mcux_lpc_rtc_highres_set_top_value(const struct device *dev,
 	const struct mcux_lpc_rtc_config *config =
 		CONTAINER_OF(info, struct mcux_lpc_rtc_config, info);
 	struct mcux_lpc_rtc_data *data = dev->data;
+	unsigned int key;
 
 	if (cfg->flags & COUNTER_TOP_CFG_DONT_RESET) {
 		return -ENOTSUP;
 	}
 
+	key = irq_lock();
 	data->value = cfg->ticks;
 	data->top_callback = cfg->callback;
 	data->top_user_data = cfg->user_data;
 
-	if (config->base->CTRL & RTC_CTRL_RTC1KHZ_EN_MASK) {
-		return mcux_lpc_rtc_highres_start(dev);
+	if (mcux_lpc_rtc_highres_is_running(config->base)) {
+		mcux_lpc_rtc_highres_reload(dev, config->base);
 	}
+	irq_unlock(key);
 
 	return 0;
 }
@@ -489,7 +584,7 @@ static DEVICE_API(counter, mcux_rtc_highres_driver_api) = {
 		COND_CODE_1(COUNTER_LPC_RTC_HIGHRES_HAS_SECONDS_COUNTER(id), (), (		\
 		IRQ_CONNECT(DT_IRQN(DT_INST_PARENT(id)),                                           \
 			DT_IRQ(DT_INST_PARENT(id), priority),                                      \
-			mcux_lpc_rtc_isr,                                                          \
+			mcux_lpc_rtc_highres_isr,                                                  \
 			DEVICE_DT_INST_GET(id), 0);                                                \
 		irq_enable(DT_IRQN(DT_INST_PARENT(id)));                                           \
 		IF_ENABLED(CONFIG_PM, (                                                            \
