@@ -447,6 +447,7 @@ static inline off_t zvfs_lseek_wrap(int fd, int cmd, ...)
 			fdtable[fd].offset = res;
 			break;
 		default:
+			/* Other file types keep no offset */
 			break;
 		}
 	}

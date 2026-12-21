@@ -73,6 +73,7 @@ static inline uint32_t sys_hash32_identity(const void *str, size_t n)
 	case sizeof(uint64_t):
 		return (uint32_t)(*(uint64_t *)str);
 	default:
+		/* Rejected by the assertion below */
 		break;
 	}
 
