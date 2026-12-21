@@ -1159,6 +1159,8 @@ static void modem_cellular_idle_event_handler(struct modem_cellular_data *data,
 
 	switch (evt) {
 	case MODEM_CELLULAR_EVENT_RESUME:
+		k_sem_take(&data->suspended_sem, K_NO_WAIT);
+		data->suspend_pending = false;
 		data->power_on_skipped = false;
 
 		if (config->autostarts || config->vendor->common->force_autostart) {
@@ -1210,11 +1212,10 @@ static int modem_cellular_on_idle_state_leave(struct modem_cellular_data *data)
 	const bool powered = modem_cellular_gpio_is_enabled(&config->status_gpio)
 				     ? modem_cellular_modem_is_powered(config)
 				     : !modem_cellular_gpio_is_enabled(&config->power_gpio);
-	const bool baudrate_kept = data->baudrate_kept && powered &&
+	const bool baudrate_kept = data->baudrate_kept && powered && !data->init_script_failed &&
 				   !(modem_cellular_gpio_is_enabled(&config->reset_gpio) &&
 				     config->hold_reset_on_suspend);
 
-	k_sem_take(&data->suspended_sem, K_NO_WAIT);
 	data->baudrate_kept = false;
 
 	/* Revert to original baudrate if we have changed it. Boots that skip the power-on
@@ -1269,7 +1270,7 @@ static void modem_cellular_reset_pulse_event_handler(struct modem_cellular_data 
 		break;
 
 	case MODEM_CELLULAR_EVENT_SUSPEND:
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_IDLE);
+		data->suspend_pending = true;
 		break;
 
 	default:
@@ -1313,7 +1314,7 @@ static void modem_cellular_await_reset_event_handler(struct modem_cellular_data 
 		break;
 
 	case MODEM_CELLULAR_EVENT_SUSPEND:
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_IDLE);
+		data->suspend_pending = true;
 		break;
 
 	default:
@@ -1350,7 +1351,7 @@ static void modem_cellular_power_on_pulse_event_handler(struct modem_cellular_da
 		break;
 
 	case MODEM_CELLULAR_EVENT_SUSPEND:
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_IDLE);
+		data->suspend_pending = true;
 		break;
 
 	default:
@@ -1399,7 +1400,7 @@ static void modem_cellular_await_power_on_event_handler(struct modem_cellular_da
 		break;
 
 	case MODEM_CELLULAR_EVENT_SUSPEND:
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_IDLE);
+		data->suspend_pending = true;
 		break;
 
 	default:
@@ -1458,7 +1459,7 @@ static void modem_cellular_set_baudrate_event_handler(struct modem_cellular_data
 		break;
 
 	case MODEM_CELLULAR_EVENT_SUSPEND:
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_IDLE);
+		data->suspend_pending = true;
 		break;
 
 	default:
@@ -1495,12 +1496,25 @@ static void modem_cellular_recovery_event_handler(struct modem_cellular_data *da
 	const struct modem_cellular_config *config = data->dev->config;
 
 	switch (evt) {
+	case MODEM_CELLULAR_EVENT_CMUX_DISCONNECTED:
+		/* Now disconnected, continue recovery restart */
+		__fallthrough;
 	case MODEM_CELLULAR_EVENT_TIMEOUT:
+		/* If CMUX was connected, try disconnecting it first */
+		if (modem_cmux_disconnect_async(&data->cmux) == 0) {
+			/* Wait for MODEM_CELLULAR_EVENT_CMUX_DISCONNECTED event above */
+			break;
+		}
 		/* Release CMUX if attached so the UART pipe reattaches cleanly on the
 		 * next connect attempt. No-op when CMUX is not attached.
 		 */
 		modem_cmux_release(&data->cmux);
-		data->cmux_connect_failed = false;
+
+		if (data->suspend_pending) {
+			modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
+			break;
+		}
+
 		/* The power cycle below loses the registration and any active context */
 		modem_cellular_clear_registration_status(data);
 
@@ -1510,17 +1524,13 @@ static void modem_cellular_recovery_event_handler(struct modem_cellular_data *da
 		} else if (modem_cellular_gpio_is_enabled(&config->power_gpio)) {
 			modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_POWER_ON_PULSE);
 		} else {
-			modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_IDLE);
+			/* Without reset or power GPIO, we can only try shutdown script */
+			modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
 		}
 		break;
 
 	case MODEM_CELLULAR_EVENT_SUSPEND:
-		if (data->cmux_connect_failed) {
-			/* Still powered and likely in CMUX mode, as when suspended mid connect */
-			modem_cellular_connect_cmux_power_off(data);
-			break;
-		}
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_IDLE);
+		data->suspend_pending = true;
 		break;
 
 	default:
@@ -1538,6 +1548,12 @@ static void modem_cellular_enter_recovery_state(struct modem_cellular_data *data
 {
 	IF_ENABLED(CONFIG_MODEM_CELLULAR_STATS, (data->stats.recoveries += 1));
 
+	/* A suspend is waiting for the boot to settle, so shut down instead of retrying */
+	if (data->suspend_pending) {
+		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
+		return;
+	}
+
 	/* Bound the recovery loop: a persistent fault parks in IDLE once the
 	 * attempt budget is spent, instead of resetting forever. A zero budget
 	 * disables the cap.
@@ -1546,7 +1562,7 @@ static void modem_cellular_enter_recovery_state(struct modem_cellular_data *data
 	    data->recovery_count >= CONFIG_MODEM_CELLULAR_MAX_RECOVERIES) {
 		LOG_WRN("Recovery attempts exhausted (%u), suspending", data->recovery_count);
 		data->recovery_count = 0;
-		modem_cellular_delegate_event(data, MODEM_CELLULAR_EVENT_SUSPEND);
+		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
 		return;
 	}
 
@@ -1611,11 +1627,8 @@ static void modem_cellular_run_init_script_event_handler(struct modem_cellular_d
 		break;
 
 	case MODEM_CELLULAR_EVENT_SUSPEND:
-		/* The modem is left powered, at the baudrate the init script is sent at, unless
-		 * the script failed at it and this is the suspend of exhausted recoveries.
-		 */
-		data->baudrate_kept = !data->init_script_failed;
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_IDLE);
+		/* Suspend is deferred until CMUX is connected, then the modem is shut down */
+		data->suspend_pending = true;
 		break;
 
 	case MODEM_CELLULAR_EVENT_SCRIPT_FAILED:
@@ -1643,7 +1656,6 @@ static int modem_cellular_on_connect_cmux_state_enter(struct modem_cellular_data
 	 * Allow modem to switch bus into CMUX mode. Some modems disable UART RX while
 	 * switching, resulting in UART RX errors as bus is no longer pulled up by modem.
 	 */
-	data->suspend_pending = false;
 	data->cmux_connect_failed = false;
 	data->cmux_bus_opened = false;
 	/* Drop any DLCI2 pipe from a previous session, it is reassigned once DLCI2 opens */
@@ -1654,24 +1666,13 @@ static int modem_cellular_on_connect_cmux_state_enter(struct modem_cellular_data
 
 static void modem_cellular_connect_cmux_power_off(struct modem_cellular_data *data)
 {
-	const struct modem_cellular_config *config = data->dev->config;
-
 	modem_cmux_release(&data->cmux);
-	if (modem_cellular_gpio_is_enabled(&config->power_gpio)) {
-		/* The modem is likely still in CMUX mode, where the shutdown
-		 * script would only time out, so go straight to the power key.
-		 */
-		modem_cellular_begin_power_off_pulse(data);
-	} else if (data->cmux_bus_opened) {
-		/* Without a power key the shutdown script over the UART is
-		 * the only way left to power the modem down.
+	if (data->cmux_bus_opened) {
+		/* If CMUX failed to open, revert back to AT channel and try shutdown script.
 		 */
 		data->cmd_pipe = data->uart_pipe;
-		modem_cellular_begin_shutdown(data);
-	} else {
-		/* The UART failed to open, so there is no way to reach the modem */
-		modem_cellular_begin_power_off_pulse(data);
 	}
+	modem_cellular_begin_shutdown(data);
 }
 
 static void modem_cellular_connect_cmux_failed(struct modem_cellular_data *data)
@@ -1684,6 +1685,12 @@ static void modem_cellular_connect_cmux_failed(struct modem_cellular_data *data)
 	 * the one queued when recovery attempts are exhausted) must not be deferred.
 	 */
 	data->cmux_connect_failed = true;
+	if (data->cmux_bus_opened) {
+		/* If CMUX failed to open, revert back to AT channel
+		 */
+		data->cmd_pipe = data->uart_pipe;
+		modem_cmux_release(&data->cmux);
+	}
 	modem_cellular_enter_recovery_state(data);
 }
 
@@ -1727,10 +1734,6 @@ static void modem_cellular_connect_cmux_event_handler(struct modem_cellular_data
 		break;
 
 	case MODEM_CELLULAR_EVENT_SUSPEND:
-		if (data->cmux_connect_failed) {
-			modem_cellular_connect_cmux_power_off(data);
-			break;
-		}
 		/* The UART is closed until the CMUX connect starts, leaving no channel for
 		 * the shutdown script. Power off once the connect attempt settles instead.
 		 */
@@ -2520,8 +2523,18 @@ static int modem_cellular_on_await_ppp_dead_state_leave(struct modem_cellular_da
 
 static int modem_cellular_on_init_power_off_state_enter(struct modem_cellular_data *data)
 {
-	modem_cmux_disconnect_async(&data->cmux);
-	modem_cellular_start_timer(data, K_MSEC(2000));
+	if (modem_cmux_disconnect_async(&data->cmux) == 0) {
+		modem_cellular_start_timer(data, K_MSEC(2000));
+		return 0;
+	}
+
+	/* CMUX is not connected, so there is nothing to disconnect. Unless the UART failed
+	 * to open, it is the command channel for the shutdown script.
+	 */
+	if (data->cmux_bus_opened || !data->cmux_connect_failed) {
+		data->cmd_pipe = data->uart_pipe;
+	}
+	modem_cellular_start_timer(data, K_NO_WAIT);
 	return 0;
 }
 
@@ -2600,6 +2613,10 @@ static void modem_cellular_run_shutdown_script_event_handler(struct modem_cellul
 		break;
 
 	case MODEM_CELLULAR_EVENT_SCRIPT_SUCCESS:
+		/* The modem answered at the current baudrate, and unless it lost power it
+		 * keeps listening at it.
+		 */
+		data->baudrate_kept = true;
 		modem_pipe_close_async(data->uart_pipe);
 		data->cmd_pipe = NULL;
 		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_IDLE);

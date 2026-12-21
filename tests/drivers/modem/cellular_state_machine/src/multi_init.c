@@ -86,10 +86,13 @@ ZTEST(modem_cellular_multi_init, test_resume_restarts_sequence)
 	ok(TEST_BACKEND_PIPE_UART);
 	expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_MULTI_INIT_2_CMD);
 
-	/* The init scripts have not finished, so the modem is powered off without the shutdown
-	 * script
-	 */
+	/* The suspend waits for the init scripts to finish, then runs the shutdown script */
 	start_suspend(modem_multi_init);
+	ok(TEST_BACKEND_PIPE_UART);
+	expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_MULTI_INIT_3_CMD);
+	ok(TEST_BACKEND_PIPE_UART);
+	expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_SHUTDOWN_CMD);
+	ok(TEST_BACKEND_PIPE_UART);
 	finish_suspend(modem_multi_init);
 	expect_no_line(K_MSEC(100));
 

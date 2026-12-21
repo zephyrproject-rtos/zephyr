@@ -365,6 +365,31 @@ void suspend_and_shutdown(const struct device *dev)
 	finish_suspend(dev);
 }
 
+void suspend_during_boot(const struct device *dev, enum boot_step from)
+{
+	zassert_true(from <= BOOT_INIT, "step %d is past the init script", from);
+
+	start_suspend(dev);
+
+	/* Steps before @p from have already consumed their command */
+	if (test_backend_has_set_baudrate_script(dev)) {
+		if (from < BOOT_SET_BAUDRATE) {
+			expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_SET_BAUDRATE_CMD);
+		}
+		if (from <= BOOT_SET_BAUDRATE) {
+			ok(TEST_BACKEND_PIPE_UART);
+		}
+	}
+	if (from < BOOT_INIT) {
+		expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_INIT_CMD);
+	}
+	answer_init(dev, BOOT_INIT);
+
+	expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_SHUTDOWN_CMD);
+	ok(TEST_BACKEND_PIPE_UART);
+	finish_suspend(dev);
+}
+
 static void halt_all_modems(void)
 {
 	for (size_t i = 0; i < ARRAY_SIZE(modems); i++) {

@@ -181,9 +181,8 @@ ZTEST(modem_cellular_gpio, test_hold_on_suspend)
 	expect_no_edge();
 
 	/* Reasserted on suspend */
-	zassert_ok(modem_cellular_pm_action(modem_hold, PM_DEVICE_ACTION_SUSPEND),
-		   "suspend failed");
-	expect_edge(GPIO_ROLE_RESET, 1, TEST_BACKEND_STATE_AT);
+	suspend_during_boot(modem_hold, BOOT_SET_BAUDRATE);
+	expect_edge(GPIO_ROLE_RESET, 1, TEST_BACKEND_STATE_OFF);
 	expect_no_edge();
 
 	/* Released again on resume, before the power key and the UART */
@@ -204,8 +203,7 @@ ZTEST(modem_cellular_gpio, test_toggle_on_resume)
 	expect_no_edge();
 
 	/* Untouched on suspend */
-	zassert_ok(modem_cellular_pm_action(modem_resume, PM_DEVICE_ACTION_SUSPEND),
-		   "suspend failed");
+	suspend_during_boot(modem_resume, BOOT_SET_BAUDRATE);
 	expect_no_edge();
 
 	/* Pulsed again on resume, before the power key and the UART */
@@ -376,8 +374,7 @@ ZTEST(modem_cellular_gpio, test_status_powered_resume_keeps_baudrate)
 	boot_modem(modem_status);
 	advance_to(modem_status, BOOT_INIT);
 
-	start_suspend(modem_status);
-	finish_suspend(modem_status);
+	suspend_during_boot(modem_status, BOOT_INIT);
 	zassert_ok(modem_cellular_pm_action(modem_status, PM_DEVICE_ACTION_RESUME));
 
 	expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_SET_BAUDRATE_CMD);
@@ -415,6 +412,9 @@ ZTEST(modem_cellular_gpio, test_status_powered_resume_after_exhausted_recoveries
 		expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_INIT_CMD);
 		respond_error(TEST_BACKEND_PIPE_UART);
 	}
+	/* Exhausted recoveries power the modem off with the shutdown script */
+	expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_SHUTDOWN_CMD);
+	ok(TEST_BACKEND_PIPE_UART);
 	expect_state(modem_status, TEST_BACKEND_STATE_OFF);
 	/* Recovery power cycles are covered elsewhere */
 	k_msgq_purge(&gpio_edges);
