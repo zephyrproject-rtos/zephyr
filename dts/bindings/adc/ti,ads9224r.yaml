@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: TI ADS9224R dual, 16-bit, 3 MSPS simultaneous-sampling SAR ADC
+
+compatible: "ti,ads9224r"
+
+include: ti,ads92x4r-base.yaml
