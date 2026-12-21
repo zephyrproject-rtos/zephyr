@@ -9,7 +9,8 @@ tests:
     filter: dt_compat_enabled("sbs,sbs-gauge-new-api")
     extra_args:
       - CONF_FILE="prj.conf;boards/emulated_board.conf"
-      - DTC_OVERLAY_FILE="boards/emulated_board.overlay"
+    extra_dtc_overlay_files:
+      - overlays/emulated_board.overlay
     platform_exclude:
       - hifive_unmatched/fu740/s7
       - hifive_unmatched/fu740/u74
@@ -41,14 +42,15 @@ tests:
       - qemu_cortex_a53
     extra_args:
       - CONF_FILE="prj.conf;boards/qemu_cortex_a53.conf"
-      - DTC_OVERLAY_FILE="boards/qemu_cortex_a53.overlay"
+    extra_dtc_overlay_files:
+      - overlays/qemu_cortex_a53.overlay
   drivers.fuel_gauge.sbs_gauge_new_api.emulated.cutoff:
     tags:
       - drivers
       - fuel_gauge
     filter: dt_compat_enabled("sbs,sbs-gauge-new-api")
-    extra_args:
-      - DTC_OVERLAY_FILE="boards/emulated_board_cutoff.overlay"
+    extra_dtc_overlay_files:
+      - overlays/emulated_board_cutoff.overlay
     extra_configs:
       - CONFIG_EMUL=y
       - CONFIG_TEST_SBS_CUTOFF_EXTENSION=y
