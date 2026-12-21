@@ -26,6 +26,13 @@ LOG_MODULE_REGISTER(net_icmpv6, CONFIG_NET_ICMPV6_LOG_LEVEL);
 
 #define PKT_WAIT_TIME K_SECONDS(1)
 
+/* RFC 4443 ch. 2.4 (c), an ICMPv6 error message must not exceed the minimum
+ * IPv6 MTU. CONFIG_NET_IPV6_MTU can be larger than that.
+ */
+#define ICMPV6_ERROR_MAX_LEN 1280U
+#define ICMPV6_ERROR_MAX_COPY_LEN (ICMPV6_ERROR_MAX_LEN - sizeof(struct net_ipv6_hdr) - \
+				   sizeof(struct net_icmp_hdr) - NET_ICMPV6_UNUSED_LEN)
+
 const char *net_icmpv6_type2str(int icmpv6_type)
 {
 	switch (icmpv6_type) {
@@ -216,6 +223,7 @@ int net_icmpv6_send_error(struct net_pkt *orig, uint8_t type, uint8_t code,
 	struct net_ipv6_hdr *ip_hdr;
 	const struct net_in6_addr *src;
 	struct net_pkt *pkt;
+	size_t available;
 	size_t copy_len;
 	int ret;
 
@@ -271,6 +279,9 @@ int net_icmpv6_send_error(struct net_pkt *orig, uint8_t type, uint8_t code,
 			sizeof(struct net_tcp_hdr);
 	} else {
 		copy_len = net_pkt_get_len(orig);
+		if (copy_len > ICMPV6_ERROR_MAX_COPY_LEN) {
+			copy_len = ICMPV6_ERROR_MAX_COPY_LEN;
+		}
 	}
 
 	pkt = net_pkt_alloc_with_buffer(iface,
@@ -346,7 +357,10 @@ int net_icmpv6_send_error(struct net_pkt *orig, uint8_t type, uint8_t code,
 	/* Allocator might not have been able to allocate all requested space,
 	 * so let's copy as much as we can.
 	 */
-	copy_len = net_pkt_available_buffer(pkt);
+	available = net_pkt_available_buffer(pkt);
+	if (copy_len > available) {
+		copy_len = available;
+	}
 
 	if (err || net_pkt_copy(pkt, orig, copy_len)) {
 		goto drop;
