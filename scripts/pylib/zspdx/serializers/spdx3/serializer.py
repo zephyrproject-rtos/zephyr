@@ -131,6 +131,7 @@ class SPDX3Serializer:
             ComponentPurpose.LIBRARY: spdx.software_SoftwarePurpose.library,
             ComponentPurpose.SOURCE: spdx.software_SoftwarePurpose.source,
             ComponentPurpose.FILE: spdx.software_SoftwarePurpose.file,
+            ComponentPurpose.FIRMWARE: spdx.software_SoftwarePurpose.firmware,
         }
         return purpose_map.get(purpose, spdx.software_SoftwarePurpose.library)
 

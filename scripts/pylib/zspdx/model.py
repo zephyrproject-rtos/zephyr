@@ -24,6 +24,7 @@ class ComponentPurpose(StrEnum):
     LIBRARY = "LIBRARY"
     SOURCE = "SOURCE"
     FILE = "FILE"
+    FIRMWARE = "FIRMWARE"
 
 
 class RelationshipType(StrEnum):
