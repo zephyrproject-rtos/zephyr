@@ -42,7 +42,7 @@ LOG_MODULE_REGISTER(net_test, CONFIG_DNS_RESOLVER_LOG_LEVEL);
 
 extern void dns_dispatcher_svc_handler(struct net_socket_service_event *pev);
 
-NET_SOCKET_SERVICE_SYNC_DEFINE_STATIC(test_pair_svc, dns_dispatcher_svc_handler, 1);
+NET_SOCKET_SERVICE_SYNC_DEFINE_STATIC(test_pair_svc, dns_dispatcher_svc_handler, 2);
 
 static int test_dispatch_cb(struct dns_socket_dispatcher *ctx, int sock,
 			    struct net_sockaddr *addr, size_t addrlen,
@@ -566,8 +566,9 @@ ZTEST(dns_dispatcher, test_unregister_waits_for_paired_dispatch)
 	int sock = pair_create_socket();
 	int ret;
 
-	/* One socket for both: the paired context has no socket service of
-	 * its own, so everything arrives through the responder's.
+	/* One socket for both, whose dispatch slot the responder claims
+	 * first: the answer is dispatched on the responder, which delegates
+	 * it to the resolver.
 	 */
 	pair_setup(&pair_resp, DNS_SOCKET_RESPONDER, iface_idx, sock, &pair_resp_fd);
 	ret = dns_dispatcher_register(&pair_resp);

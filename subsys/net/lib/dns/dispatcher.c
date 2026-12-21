@@ -417,6 +417,36 @@ int dns_dispatcher_register(struct dns_socket_dispatcher *ctx)
 			}
 		}
 
+		/* A resolver sends its queries from its own socket, which is
+		 * not bound to the shared port, and a reply to a query from
+		 * another port comes back to that port by unicast (mDNS
+		 * legacy unicast, RFC 6762 ch. 6.7). Add the socket to its
+		 * service, or those replies are never read and each keeps its
+		 * received packet. Add only this socket: resolver contexts
+		 * share one service, and registering the whole array of this
+		 * context would stop the polling of another context's sockets.
+		 */
+		if (ctx->type == DNS_SOCKET_RESOLVER) {
+			struct zsock_pollfd pfd = {
+				.fd = ctx->sock,
+				.events = ZSOCK_POLLIN,
+			};
+
+			ret = net_socket_service_register_single_fd(ctx->svc, &pfd,
+								    &dispatch_table);
+			if (ret == -EEXIST) {
+				/* Already polled, for example as the socket of
+				 * the context it pairs with.
+				 */
+				ret = 0;
+			}
+
+			if (ret < 0) {
+				NET_DBG("Cannot register socket service (%d)", ret);
+				goto out;
+			}
+		}
+
 		entry->pair = ctx;
 		ctx->paired = true;
 
@@ -566,6 +596,25 @@ int dns_dispatcher_unregister(struct dns_socket_dispatcher *ctx)
 		if (entry->svc == svc) {
 			ret = net_socket_service_register(entry->svc, entry->fds,
 							  entry->fds_len,
+							  &dispatch_table);
+			goto out;
+		}
+	}
+
+	/* The socket of a resolver paired with a responder is polled by this
+	 * service too (see dns_dispatcher_register()), but the resolver is not
+	 * on the list, and no responder on it may point to the resolver any
+	 * more: one that was unregistered and registered again, as
+	 * mdns_responder_disable_iface() and mdns_responder_enable_iface() do,
+	 * does not pair with it again. The resolver keeps its slot in the
+	 * dispatch table, so find it there.
+	 */
+	ARRAY_FOR_EACH(dispatch_table, i) {
+		entry = dispatch_table[i].ctx;
+
+		if (entry != NULL && entry->paired && entry->type == DNS_SOCKET_RESOLVER &&
+		    entry->svc == svc) {
+			ret = net_socket_service_register(svc, entry->fds, entry->fds_len,
 							  &dispatch_table);
 			goto out;
 		}
