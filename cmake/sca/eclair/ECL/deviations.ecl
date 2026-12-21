@@ -706,6 +706,13 @@ pointer is reported, but the FILE object is not accessed through it."
 }
 -doc_end
 
+-doc_begin="zvfs_fdopen() returns the address of an entry of the file descriptor
+table as the stream, and zvfs_fileno() converts a stream back to find its file
+descriptor. The conversion of the pointer is reported, but no FILE object is
+accessed through it."
+-config=MC3A2.R22.5,reports+={deliberate, "any_area(any_loc(file(^(.*/)?lib/os/zvfs/zvfs_fdtable\\.c$)))"}
+-doc_end
+
 #
 # General
 #
