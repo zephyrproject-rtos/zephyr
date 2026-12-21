@@ -24,9 +24,8 @@ LOG_MODULE_DECLARE(net_snmp, CONFIG_SNMP_LOG_LEVEL);
 #include "snmp_storage.h"
 #include "snmp_transport.h"
 
-/* One listening socket per enabled address family. The IPv6 socket keeps
- * the default IPV6_V6ONLY setting so that it does not collide with the IPv4
- * one.
+/* One listening socket per enabled address family. The IPv6 socket sets
+ * IPV6_V6ONLY so that it does not collide with the IPv4 one.
  */
 #define SOCKET_COUNT (IS_ENABLED(CONFIG_NET_IPV4) + IS_ENABLED(CONFIG_NET_IPV6))
 
@@ -330,6 +329,11 @@ static int open_socket(net_sa_family_t family, const struct net_sockaddr *addr,
 		ret = -errno;
 		LOG_ERR("Socket error %d", ret);
 		return ret;
+	}
+
+	if (family == NET_AF_INET6 &&
+	    zsock_setsockopt(sock, NET_IPPROTO_IPV6, ZSOCK_IPV6_V6ONLY, &on, sizeof(on)) < 0) {
+		LOG_WRN("IPV6_V6ONLY unavailable %d", -errno);
 	}
 
 	if (zsock_bind(sock, addr, addrlen) < 0) {
