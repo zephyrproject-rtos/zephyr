@@ -1,0 +1,22 @@
+# Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: weact_esp32s31_a/esp32s31/lpcore
+name: WeAct Studio ESP32-S31-A LP Core
+vendor: weact
+type: mcu
+arch: riscv
+toolchain:
+  - zephyr
+supported:
+  - cpu
+  - uart
+  - serial
+testing:
+  only_tags:
+    - introduction
+  ignore_tags:
+    - kernel
+    - posix
+    - chre
+    - cpp
