@@ -142,6 +142,11 @@ through that copy."
 -config=MC3A2.R7.4,reports+={safe,"any_area(any_loc(any_exp(macro(name(Z_ARGIFY)))))"}
 -doc_end
 
+-doc_begin="Z_LOG_MSG_STACK_CREATE() casts the format string to void * only to compare
+it with NULL through is_null_no_warn(), which does not access the string."
+-config=MC3A2.R7.4,reports+={safe,"any_area(any_loc(any_exp(macro(name(Z_LOG_MSG_STACK_CREATE)))))"}
+-doc_end
+
 #
 # Series 8.
 #
