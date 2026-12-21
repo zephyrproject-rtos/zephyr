@@ -1,3 +1,11 @@
+common:
+  platform_scope:
+    - native_sim
+    - native_sim/native/64
+    - qemu_x86
+    - mps2/an385
+    - qemu_riscv64
+    - qemu_malta/qemu_malta/be
 tests:
   libraries.net_buf.buf:
     min_ram: 16
