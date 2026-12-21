@@ -62,6 +62,20 @@ static inline int riscv_relocation_fits(long long jump_target, long long max_dis
 	return 0;
 }
 
+/*
+ * The upper immediate of a U+I-type pair holds the value rounded up by 0x800,
+ * compensating for the sign-extended lower 12 bits. On RV64 the rounded value
+ * must fit in 32 signed bits; on RV32 the result wraps and always fits.
+ */
+static inline int riscv_hi20_fits(long long value, elf_word reloc_type)
+{
+	if (IS_ENABLED(CONFIG_64BIT)) {
+		value += 0x800;
+	}
+
+	return riscv_relocation_fits(value, RISCV_MAX_JUMP_DISTANCE_U_PLUS_I_TYPE, reloc_type);
+}
+
 static size_t riscv_last_rel_idx;
 
 /**
@@ -342,8 +356,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 			UNALIGNED_PUT(modified_operand, loc32);
 		}
 
-		return riscv_relocation_fits(jump_target, RISCV_MAX_JUMP_DISTANCE_U_PLUS_I_TYPE,
-					     reloc_type);
+		return riscv_hi20_fits(jump_target, reloc_type);
 	case R_RISCV_PCREL_LO12_I:
 		/*
 		 * Jump target is resolved in llext_riscv_find_sym_pcrel in llext_link.c
@@ -382,8 +395,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 		modified_operand = R_RISCV_CLEAR_UTYPE_IMM8(modified_operand);
 		modified_operand = R_RISCV_SET_UTYPE_IMM8(modified_operand, imm8);
 		UNALIGNED_PUT(modified_operand, loc32);
-		return riscv_relocation_fits(jump_target, RISCV_MAX_JUMP_DISTANCE_U_PLUS_I_TYPE,
-					     reloc_type);
+		return riscv_hi20_fits(jump_target, reloc_type);
 	case R_RISCV_LO12_I:
 		modified_operand = UNALIGNED_GET(loc32);
 		jump_target = sym_base_addr + rel->r_addend; /* S + A */
