@@ -340,10 +340,9 @@ static int adc_rx_init(const struct device *dev)
 #define IRQ_CONFIGURE_FUNC(idx)                                                                    \
 	static void adc_rx_configure_func_##idx(void)                                              \
 	{                                                                                          \
-		IRQ_CONNECT(DT_INST_IRQ_BY_NAME(idx, s12adi0, irq),                                \
-			    DT_INST_IRQ_BY_NAME(idx, s12adi0, priority), adc_rx_isr,               \
+		IRQ_CONNECT(DT_INST_IRQN(idx), DT_INST_IRQ(idx, priority), adc_rx_isr,             \
 			    DEVICE_DT_INST_GET(idx), 0);                                           \
-		irq_enable(DT_INST_IRQ_BY_NAME(idx, s12adi0, irq));                                \
+		irq_enable(DT_INST_IRQN(idx));                                                     \
 	}
 
 #define IRQ_CONFIGURE_DEFINE(idx) .irq_configure = adc_rx_configure_func_##idx
@@ -381,7 +380,7 @@ static int adc_rx_init(const struct device *dev)
 		ADC_CONTEXT_INIT_TIMER(adc_rx_data_##idx, ctx),                                    \
 		ADC_CONTEXT_INIT_LOCK(adc_rx_data_##idx, ctx),                                     \
 		ADC_CONTEXT_INIT_SYNC(adc_rx_data_##idx, ctx),                                     \
-		.unit_id = idx,                                                                    \
+		.unit_id = DT_INST_PROP(idx, unit),                                                \
 		.p_regs = (struct st_s12ad *)DT_INST_REG_ADDR(idx),                                \
 		.dev = DEVICE_DT_INST_GET(idx),                                                    \
 		.adc_config = {.alignment = ADC_ALIGN_RIGHT,                                       \
