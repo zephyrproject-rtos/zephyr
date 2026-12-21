@@ -83,21 +83,21 @@ config 2ND_LEVEL_INTERRUPT_BITS
 prev-level-num = 1
 cur-level-num = 2
 cur-level = 2ND
-aggregator = 0
+aggregator = 00
 rsource "Kconfig.multilevel.aggregator_template"
-aggregator = 1
+aggregator = 01
 rsource "Kconfig.multilevel.aggregator_template"
-aggregator = 2
+aggregator = 02
 rsource "Kconfig.multilevel.aggregator_template"
-aggregator = 3
+aggregator = 03
 rsource "Kconfig.multilevel.aggregator_template"
-aggregator = 4
+aggregator = 04
 rsource "Kconfig.multilevel.aggregator_template"
-aggregator = 5
+aggregator = 05
 rsource "Kconfig.multilevel.aggregator_template"
-aggregator = 6
+aggregator = 06
 rsource "Kconfig.multilevel.aggregator_template"
-aggregator = 7
+aggregator = 07
 rsource "Kconfig.multilevel.aggregator_template"
 
 config 3RD_LEVEL_INTERRUPTS
@@ -109,7 +109,7 @@ config 3RD_LEVEL_INTERRUPTS
 
 config NUM_3RD_LEVEL_AGGREGATORS
 	int "Total number of third level interrupt aggregators"
-	range 1 8
+	range 1 32
 	default 1
 	depends on 3RD_LEVEL_INTERRUPTS
 	help
@@ -146,21 +146,69 @@ config 3RD_LEVEL_INTERRUPT_BITS
 prev-level-num = 2
 cur-level-num = 3
 cur-level = 3RD
-aggregator = 0
+aggregator = 00
 rsource "Kconfig.multilevel.aggregator_template"
-aggregator = 1
+aggregator = 01
 rsource "Kconfig.multilevel.aggregator_template"
-aggregator = 2
+aggregator = 02
 rsource "Kconfig.multilevel.aggregator_template"
-aggregator = 3
+aggregator = 03
 rsource "Kconfig.multilevel.aggregator_template"
-aggregator = 4
+aggregator = 04
 rsource "Kconfig.multilevel.aggregator_template"
-aggregator = 5
+aggregator = 05
 rsource "Kconfig.multilevel.aggregator_template"
-aggregator = 6
+aggregator = 06
 rsource "Kconfig.multilevel.aggregator_template"
-aggregator = 7
+aggregator = 07
+rsource "Kconfig.multilevel.aggregator_template"
+aggregator = 08
+rsource "Kconfig.multilevel.aggregator_template"
+aggregator = 09
+rsource "Kconfig.multilevel.aggregator_template"
+aggregator = 10
+rsource "Kconfig.multilevel.aggregator_template"
+aggregator = 11
+rsource "Kconfig.multilevel.aggregator_template"
+aggregator = 12
+rsource "Kconfig.multilevel.aggregator_template"
+aggregator = 13
+rsource "Kconfig.multilevel.aggregator_template"
+aggregator = 14
+rsource "Kconfig.multilevel.aggregator_template"
+aggregator = 15
+rsource "Kconfig.multilevel.aggregator_template"
+aggregator = 16
+rsource "Kconfig.multilevel.aggregator_template"
+aggregator = 17
+rsource "Kconfig.multilevel.aggregator_template"
+aggregator = 18
+rsource "Kconfig.multilevel.aggregator_template"
+aggregator = 19
+rsource "Kconfig.multilevel.aggregator_template"
+aggregator = 20
+rsource "Kconfig.multilevel.aggregator_template"
+aggregator = 21
+rsource "Kconfig.multilevel.aggregator_template"
+aggregator = 22
+rsource "Kconfig.multilevel.aggregator_template"
+aggregator = 23
+rsource "Kconfig.multilevel.aggregator_template"
+aggregator = 24
+rsource "Kconfig.multilevel.aggregator_template"
+aggregator = 25
+rsource "Kconfig.multilevel.aggregator_template"
+aggregator = 26
+rsource "Kconfig.multilevel.aggregator_template"
+aggregator = 27
+rsource "Kconfig.multilevel.aggregator_template"
+aggregator = 28
+rsource "Kconfig.multilevel.aggregator_template"
+aggregator = 29
+rsource "Kconfig.multilevel.aggregator_template"
+aggregator = 30
+rsource "Kconfig.multilevel.aggregator_template"
+aggregator = 31
 rsource "Kconfig.multilevel.aggregator_template"
 
 endif
