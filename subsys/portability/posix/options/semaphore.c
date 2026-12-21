@@ -91,7 +91,13 @@ int sem_destroy(sem_t *semaphore)
 		return -1;
 	}
 
-	if (z_waitq_head(&semaphore->wait_q) != NULL) {
+	struct k_thread *thread = NULL;
+
+	Z_SCHED_SPINLOCK {
+		thread = z_waitq_head_locked(&semaphore->wait_q);
+	}
+
+	if (thread != NULL) {
 		errno = EBUSY;
 		return -1;
 	}
