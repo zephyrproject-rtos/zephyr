@@ -51,7 +51,7 @@ test_multislot_stress         ``write_op()`` reentry across radio time
 Variants
 ********
 
-Defined in ``testcase.yaml``:
+Defined in ``tests.yaml``:
 
 ========================================  ==========================================
 Variant                                   Description

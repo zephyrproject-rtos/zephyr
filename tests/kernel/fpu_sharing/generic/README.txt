@@ -44,7 +44,7 @@ Advanced:
 Depending upon the board's speed, the frequency of test output may range
 from every few seconds to every few minutes. The speed of the test can be
 controlled through PI_NUM_ITERATIONS (see the per-arch defaults in
-testcase.yaml). Lowering this value increases the test's speed, at the
+tests.yaml). Lowering this value increases the test's speed, at the
 expense of the calculation's precision:
 
     west build -b qemu_x86 tests/kernel/fpu_sharing/generic \
