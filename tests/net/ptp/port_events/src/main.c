@@ -1553,6 +1553,45 @@ ZTEST(ptp_port_events, test_timer_time_receiver_delay_success_and_failure)
 	stop_port_timers(&port);
 }
 
+ZTEST(ptp_port_events, test_failed_delay_req_timestamp_removes_only_that_request)
+{
+	struct ptp_port port;
+	struct ptp_msg *first, *second, *third;
+	enum ptp_port_event send_events[3];
+
+	init_port(&port, PTP_PS_TIME_RECEIVER);
+	for (size_t i = 0; i < ARRAY_SIZE(send_events); i++) {
+		atomic_set_bit(&port.timeouts, PTP_PORT_TIMER_DELAY_TO);
+		send_events[i] = ptp_port_timer_event_gen(&port, &port.timers.delay);
+	}
+	/* The port is on the stack: stop its timers before an assert can end the test */
+	stop_port_timers(&port);
+
+	for (size_t i = 0; i < ARRAY_SIZE(send_events); i++) {
+		zassert_equal(send_events[i], PTP_EVT_NONE, "Delay_Req not sent");
+	}
+	zassert_equal(sys_slist_len(&port.delay_req_list), 3, "three Delay_Req should be pending");
+
+	first = CONTAINER_OF(sys_slist_peek_head(&port.delay_req_list), struct ptp_msg, node);
+	second = CONTAINER_OF(sys_slist_peek_next(&first->node), struct ptp_msg, node);
+	third = CONTAINER_OF(sys_slist_peek_next(&second->node), struct ptp_msg, node);
+
+	/* The driver gives no TX timestamp for the second Delay_Req */
+	init_timestamp_msg(PTP_MSG_DELAY_REQ, &port, 0);
+	scripted_timestamp_msg.header.sequence_id = second->header.sequence_id;
+	msg_unref_calls = 0;
+	fire_timestamp_cb(&port, UINT64_MAX, 0);
+
+	zassert_equal(msg_unref_calls, 1,
+		      "only the Delay_Req without a timestamp should be released");
+	zassert_equal_ptr(sys_slist_peek_head(&port.delay_req_list), &first->node,
+			  "first Delay_Req should stay at the head");
+	zassert_equal_ptr(sys_slist_peek_next(&first->node), &third->node,
+			  "second Delay_Req should be unlinked from the list");
+	zassert_equal_ptr(sys_slist_peek_tail(&port.delay_req_list), &third->node,
+			  "third Delay_Req should stay at the tail");
+}
+
 ZTEST(ptp_port_events, test_management_response_unsupported_id_unrefs_msg)
 {
 	struct ptp_port port;
