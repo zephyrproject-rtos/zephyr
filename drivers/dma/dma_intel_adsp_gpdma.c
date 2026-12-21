@@ -120,8 +120,7 @@ static inline void intel_adsp_gpdma_llp_disable(const struct device *dev,
 	uint32_t val;
 
 	val = dw_read(dev_cfg->shim, GPDMA_CHLLPC_OFFSET(channel));
-	dw_write(dev_cfg->shim, GPDMA_CHLLPC_OFFSET(channel),
-		 val | GPDMA_CHLLPC_EN);
+	dw_write(dev_cfg->shim, GPDMA_CHLLPC_OFFSET(channel), val & ~GPDMA_CHLLPC_EN);
 #endif
 }
 
