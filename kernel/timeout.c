@@ -285,7 +285,15 @@ void z_timeout_wait_inflight_spin(const struct _timeout *to)
 	 */
 	while (((uintptr_t)*(struct _timeout *volatile *)&inflight_timeout &
 		~INFLIGHT_SUPERSEDED_BIT) == (uintptr_t)to) {
-		arch_nop();
+		/* The handler may be waiting, through a third CPU, for this
+		 * one to act on an IPI, e.g. to flush its FPU. This CPU may
+		 * not take IPIs here, so poll for them, which has to be done
+		 * with interrupts masked.
+		 */
+		unsigned int key = arch_irq_lock();
+
+		arch_spin_relax();
+		arch_irq_unlock(key);
 	}
 }
 
