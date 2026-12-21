@@ -247,12 +247,27 @@ static int api_configure(const struct device *dev, const struct uart_config *uar
 
 	/*
 	 *  Set stop bit
+	 *  Besides 1 stop bit the hardware has a single option, which sends 2 stop bits,
+	 *  or 1.5 stop bits when the character size is 5 bits. Only accept the combinations
+	 *  that match what is actually sent. 0.5 stop bits are not available.
 	 */
-	if (uart_cfg->stop_bits == UART_CFG_STOP_BITS_1) {
+	switch (uart_cfg->stop_bits) {
+	case UART_CFG_STOP_BITS_1:
 		err = MXC_UART_SetStopBits(regs, MXC_UART_STOP_1);
-	} else if (uart_cfg->stop_bits == UART_CFG_STOP_BITS_2) {
+		break;
+	case UART_CFG_STOP_BITS_1_5:
+		if (uart_cfg->data_bits != UART_CFG_DATA_BITS_5) {
+			return -ENOTSUP;
+		}
 		err = MXC_UART_SetStopBits(regs, MXC_UART_STOP_2);
-	} else {
+		break;
+	case UART_CFG_STOP_BITS_2:
+		if (uart_cfg->data_bits == UART_CFG_DATA_BITS_5) {
+			return -ENOTSUP;
+		}
+		err = MXC_UART_SetStopBits(regs, MXC_UART_STOP_2);
+		break;
+	default:
 		return -ENOTSUP;
 	}
 	if (err < 0) {
