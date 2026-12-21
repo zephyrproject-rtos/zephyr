@@ -139,6 +139,7 @@ static enum test_case_no {
 	TEST_CLIENT_SACK = 36,
 	TEST_CLIENT_CWND = 37,
 	TEST_SERVER_GRO = 38,
+	TEST_SERVER_NO_SYN_PROBE = 39,
 } test_case_no;
 
 static enum test_state t_state;
@@ -176,6 +177,7 @@ static void handle_server_ack_validation_test(struct net_pkt *pkt);
 static void handle_server_fin_ack_after_data_test(net_sa_family_t af, struct tcphdr *th);
 static void handle_server_ack_at_window_edge_test(struct tcphdr *th);
 static void handle_server_gro(struct tcphdr *th);
+static void handle_no_syn_probe(struct tcphdr *th);
 
 static void verify_flags(struct tcphdr *th, uint8_t flags,
 			 const char *fun, int line)
@@ -912,6 +914,9 @@ static int tester_send(const struct device *dev, struct net_pkt *pkt)
 		break;
 	case TEST_SERVER_GRO:
 		handle_server_gro(&th);
+		break;
+	case TEST_SERVER_NO_SYN_PROBE:
+		handle_no_syn_probe(&th);
 		break;
 	case TEST_TCP_PKT_LINEARIZE_FRAG_CHAIN:
 		/* Ignore RST/response TX while exercising tcp_pkt_linearize(). */
@@ -6312,6 +6317,279 @@ ZTEST(net_tcp, test_server_rst_on_listening_port_no_active_connection)
 	test_sem_take(K_MSEC(100), __LINE__);
 
 	net_context_put(ctx);
+}
+
+/* Why a connect cannot build its SYN: no TX packet left, or no source
+ * address because the interface has no IPv4 address yet.
+ */
+enum no_syn_cause {
+	NO_SYN_TX_PKTS,
+	NO_SYN_NO_ADDRESS,
+};
+
+#define NO_SYN_STACK_SIZE 4096
+#define NO_SYN_PRIO       K_PRIO_PREEMPT(5)
+
+static struct net_pkt *no_syn_pkts[CONFIG_NET_PKT_TX_COUNT];
+static size_t no_syn_pkt_count;
+static K_THREAD_STACK_DEFINE(no_syn_closer_stack, NO_SYN_STACK_SIZE);
+static K_THREAD_STACK_DEFINE(no_syn_listener_stack, NO_SYN_STACK_SIZE);
+static struct k_thread no_syn_closer_thread;
+static struct k_thread no_syn_listener_thread;
+static K_SEM_DEFINE(no_syn_listener_go, 0, 1);
+static struct net_context *no_syn_listener_ctx;
+static int no_syn_listener_ret;
+static int no_syn_connect_ret;
+static int no_syn_released;
+static uint8_t no_syn_probe_flags;
+
+static void no_syn_begin(enum no_syn_cause cause)
+{
+	if (cause == NO_SYN_NO_ADDRESS) {
+		(void)net_if_ipv4_addr_rm(net_iface, &my_addr);
+		return;
+	}
+
+	no_syn_pkt_count = 0U;
+	while (no_syn_pkt_count < ARRAY_SIZE(no_syn_pkts)) {
+		no_syn_pkts[no_syn_pkt_count] = net_pkt_alloc(K_NO_WAIT);
+		if (no_syn_pkts[no_syn_pkt_count] == NULL) {
+			break;
+		}
+
+		no_syn_pkt_count++;
+	}
+}
+
+static void no_syn_end(enum no_syn_cause cause)
+{
+	if (cause == NO_SYN_NO_ADDRESS) {
+		(void)net_if_ipv4_addr_add(net_iface, &my_addr, NET_ADDR_MANUAL, 0);
+		return;
+	}
+
+	while (no_syn_pkt_count > 0U) {
+		net_pkt_unref(no_syn_pkts[--no_syn_pkt_count]);
+	}
+}
+
+/* Connect to the peer while no SYN can be built */
+static int no_syn_connect(struct net_context *ctx, enum no_syn_cause cause)
+{
+	int ret;
+
+	no_syn_begin(cause);
+	ret = net_context_connect(ctx, (struct net_sockaddr *)&peer_addr_s,
+				  sizeof(struct net_sockaddr_in), NULL, K_MSEC(100), NULL);
+	no_syn_end(cause);
+
+	return ret;
+}
+
+static void no_syn_conn_released(struct tcp *conn, void *user_data)
+{
+	ARG_UNUSED(conn);
+	ARG_UNUSED(user_data);
+
+	no_syn_released++;
+}
+
+static void no_syn_unrefs_once(enum no_syn_cause cause)
+{
+	struct net_context *ctx;
+	atomic_val_t ref_count;
+	struct tcp *conn;
+	int ret;
+
+	zassert_ok(net_context_get(NET_AF_INET, NET_SOCK_STREAM, NET_IPPROTO_TCP, &ctx),
+		   "Failed to get net_context");
+	net_context_ref(ctx);
+
+	ret = no_syn_connect(ctx, cause);
+	zassert_true(ret < 0, "Connect without a SYN returned %d", ret);
+	zassert_not_null(net_if_ipv4_addr_lookup(&my_addr, NULL), "Address not restored");
+
+	conn = ctx->tcp;
+	zassert_equal(conn->state, TCP_LISTEN, "SYN sent");
+	zexpect_false(conn->in_connect, "Failed connect still in progress");
+	zexpect_equal(atomic_get(&conn->ref_count), 1, "%ld references after the connect",
+		      (long)atomic_get(&conn->ref_count));
+
+	no_syn_released = 0;
+	tcp_install_close_cb(ctx, no_syn_conn_released, NULL);
+
+	/* The release cannot run between the unrefs */
+	k_sched_lock();
+	net_context_put(ctx);
+	ref_count = atomic_get(&conn->ref_count);
+	k_sched_unlock();
+
+	k_msleep(10);
+
+	zexpect_equal(ref_count, 0, "Connection unreffed %ld times on close",
+		      (long)(1 - ref_count));
+	zexpect_equal(no_syn_released, 1, "Connection released %d times", no_syn_released);
+}
+
+/* Test case scenario IPv4
+ *   take all TX packets, connect: no SYN can be built, connect fails,
+ *   close: the connection is unreffed once.
+ */
+ZTEST(net_tcp, test_client_no_syn_tx_pkts_unrefs_once)
+{
+	no_syn_unrefs_once(NO_SYN_TX_PKTS);
+}
+
+/* Test case scenario IPv4
+ *   remove the IPv4 address, connect: no source address for the SYN,
+ *   connect fails, close: the connection is unreffed once.
+ */
+ZTEST(net_tcp, test_client_no_syn_no_address_unrefs_once)
+{
+	no_syn_unrefs_once(NO_SYN_NO_ADDRESS);
+}
+
+static void no_syn_listener(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	k_sem_take(&no_syn_listener_go, K_FOREVER);
+
+	no_syn_listener_ret = net_context_get(NET_AF_INET, NET_SOCK_STREAM, NET_IPPROTO_TCP,
+					      &no_syn_listener_ctx);
+	if (no_syn_listener_ret < 0) {
+		return;
+	}
+
+	net_context_ref(no_syn_listener_ctx);
+
+	no_syn_listener_ret =
+		net_context_bind(no_syn_listener_ctx, (struct net_sockaddr *)&my_addr_s,
+				 sizeof(struct net_sockaddr_in));
+	if (no_syn_listener_ret < 0) {
+		return;
+	}
+
+	no_syn_listener_ret = net_context_listen(no_syn_listener_ctx, 1);
+	if (no_syn_listener_ret < 0) {
+		return;
+	}
+
+	no_syn_listener_ret =
+		net_context_accept(no_syn_listener_ctx, dummy_accept_cb, K_NO_WAIT, NULL);
+}
+
+static void no_syn_closer(void *p1, void *p2, void *p3)
+{
+	enum no_syn_cause cause = POINTER_TO_INT(p1);
+	struct net_context *ctx;
+
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	no_syn_connect_ret = net_context_get(NET_AF_INET, NET_SOCK_STREAM, NET_IPPROTO_TCP, &ctx);
+	if (no_syn_connect_ret < 0) {
+		k_sem_give(&no_syn_listener_go);
+		return;
+	}
+
+	net_context_ref(ctx);
+
+	no_syn_connect_ret = no_syn_connect(ctx, cause);
+
+	/* Readies a thread of the same priority, which does not run yet */
+	k_sem_give(&no_syn_listener_go);
+
+	net_context_put(ctx);
+}
+
+static void handle_no_syn_probe(struct tcphdr *th)
+{
+	/* Only the reply to the SYN */
+	if (no_syn_probe_flags == 0U) {
+		no_syn_probe_flags = th->th_flags;
+		test_sem_give();
+	}
+}
+
+/* When the closer closes, the TCP work queue releases its connection while
+ * net_tcp_put() runs. The closer waits behind the listener after giving up
+ * the connection lock (priority inheritance), so the listener's connection
+ * takes the freed slot before net_tcp_put() returns.
+ */
+static void no_syn_keeps_listener(enum no_syn_cause cause)
+{
+	struct net_pkt *pkt;
+
+	no_syn_listener_ctx = NULL;
+	no_syn_listener_ret = -EINPROGRESS;
+	k_sem_reset(&no_syn_listener_go);
+
+	/* Two application threads of the same priority */
+	k_thread_create(&no_syn_listener_thread, no_syn_listener_stack,
+			K_THREAD_STACK_SIZEOF(no_syn_listener_stack), no_syn_listener, NULL, NULL,
+			NULL, NO_SYN_PRIO, 0, K_NO_WAIT);
+	k_thread_create(&no_syn_closer_thread, no_syn_closer_stack,
+			K_THREAD_STACK_SIZEOF(no_syn_closer_stack), no_syn_closer,
+			INT_TO_POINTER(cause), NULL, NULL, NO_SYN_PRIO, 0, K_NO_WAIT);
+
+	zassert_ok(k_thread_join(&no_syn_closer_thread, K_SECONDS(1)), "Closer did not end");
+	zassert_ok(k_thread_join(&no_syn_listener_thread, K_SECONDS(1)), "Listener did not end");
+
+	zassert_true(no_syn_connect_ret < 0, "Connect without a SYN returned %d",
+		     no_syn_connect_ret);
+	zassert_not_null(net_if_ipv4_addr_lookup(&my_addr, NULL), "Address not restored");
+	zassert_ok(no_syn_listener_ret, "Listener setup failed");
+	zexpect_not_null(no_syn_listener_ctx->tcp, "Listener lost its connection");
+
+	/* A SYN to the listening port gets a SYN ACK */
+	test_case_no = TEST_SERVER_NO_SYN_PROBE;
+	seq = ack = 0;
+	no_syn_probe_flags = 0U;
+	k_sem_reset(&test_sem);
+
+	pkt = prepare_syn_packet(NET_AF_INET, net_htons(MY_PORT), net_htons(PEER_PORT));
+	zassert_not_null(pkt, "Failed to prepare SYN");
+	zassert_ok(net_recv_data(net_iface, pkt), "Failed to send SYN");
+	test_sem_take(K_MSEC(100), __LINE__);
+
+	zexpect_equal(no_syn_probe_flags, SYN | ACK, "Listener answered a SYN with flags 0x%02x",
+		      no_syn_probe_flags);
+
+	if (no_syn_probe_flags == (SYN | ACK)) {
+		/* Abort the half-open connection */
+		seq++;
+		pkt = prepare_rst_packet(NET_AF_INET, net_htons(MY_PORT), net_htons(PEER_PORT));
+		zassert_not_null(pkt, "Failed to prepare RST");
+		zassert_ok(net_recv_data(net_iface, pkt), "Failed to send RST");
+		k_msleep(10);
+	}
+
+	net_context_put(no_syn_listener_ctx);
+}
+
+/* Test case scenario IPv4
+ *   thread A: connect while all TX packets are taken (no SYN), wake
+ *   thread B, close;
+ *   thread B (same priority as A): listen;
+ *   send SYN to the listening port, expect SYN ACK.
+ */
+ZTEST(net_tcp, test_client_no_syn_tx_pkts_keeps_listener)
+{
+	no_syn_keeps_listener(NO_SYN_TX_PKTS);
+}
+
+/* Test case scenario IPv4
+ *   thread A: connect without an IPv4 address (no SYN), wake thread B,
+ *   close;
+ *   thread B (same priority as A): listen;
+ *   send SYN to the listening port, expect SYN ACK.
+ */
+ZTEST(net_tcp, test_client_no_syn_no_address_keeps_listener)
+{
+	no_syn_keeps_listener(NO_SYN_NO_ADDRESS);
 }
 
 /* Test case scenario
