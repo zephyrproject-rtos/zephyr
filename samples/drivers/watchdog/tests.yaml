@@ -44,7 +44,8 @@ tests:
       - raytac_an54lq_db_15/nrf54l15/cpuapp/ns
       - raytac_an54lv_db_15/nrf54l15/cpuapp/ns
   sample.drivers.watchdog.stm32_wwdg:
-    extra_args: DTC_OVERLAY_FILE=boards/stm32_wwdg.overlay
+    extra_args:
+      - FILE_SUFFIX=stm32_wwdg
     filter: dt_compat_enabled("st,stm32-window-watchdog")
     platform_allow:
       - b_u585i_iot02a
@@ -68,7 +69,8 @@ tests:
     integration_platforms:
       - nucleo_f103rb
   sample.drivers.watchdog.stm32h7_wwdg:
-    extra_args: DTC_OVERLAY_FILE=boards/stm32h7_wwdg.overlay
+    extra_args:
+      - FILE_SUFFIX=stm32h7_wwdg
     filter: dt_compat_enabled("st,stm32-window-watchdog")
     # filter CONFIG_SOC_SERIES_STM32H7X and dt_compat_enabled
     # seems to ignore extra_args
@@ -86,7 +88,8 @@ tests:
     integration_platforms:
       - nucleo_h753zi
   sample.drivers.watchdog.stm32_iwdg:
-    extra_args: DTC_OVERLAY_FILE=boards/stm32_iwdg.overlay
+    extra_args:
+      - FILE_SUFFIX=stm32_iwdg
     filter: dt_compat_enabled("st,stm32-watchdog")
     platform_allow:
       - b_u585i_iot02a
@@ -112,7 +115,8 @@ tests:
     integration_platforms:
       - nucleo_f103rb
   sample.drivers.watchdog.stm32_iwdg_ewi:
-    extra_args: DTC_OVERLAY_FILE=boards/stm32_iwdg.overlay
+    extra_args:
+      - FILE_SUFFIX=stm32_iwdg
     filter: dt_compat_enabled("st,stm32-watchdog")
     extra_configs:
       - CONFIG_IWDG_STM32_EARLY_WAKEUP=y
@@ -128,7 +132,8 @@ tests:
       - nucleo_wba55cg
   sample.drivers.watchdog.gd32_fwdgt:
     filter: dt_compat_enabled("gd,gd32-fwdgt")
-    extra_args: DTC_OVERLAY_FILE=boards/gd32_fwdgt.overlay
+    extra_args:
+      - FILE_SUFFIX=gd32_fwdgt
     platform_allow:
       - gd32e103v_eval
       - gd32e507v_start
@@ -144,7 +149,8 @@ tests:
       - gd32e103v_eval
   sample.drivers.watchdog.gd32_wwdgt:
     filter: dt_compat_enabled("gd,gd32-wwdgt")
-    extra_args: DTC_OVERLAY_FILE=boards/gd32_wwdgt.overlay
+    extra_args:
+      - FILE_SUFFIX=gd32_wwdgt
     platform_allow:
       - gd32e103v_eval
       - gd32e507v_start
