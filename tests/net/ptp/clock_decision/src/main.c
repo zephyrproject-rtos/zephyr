@@ -7,6 +7,8 @@
 #include <string.h>
 
 #include <zephyr/kernel.h>
+#include <zephyr/precision_timing/precision_clock.h>
+#include <zephyr/precision_timing/precision_pi.h>
 #include <zephyr/ztest.h>
 
 #include "btca.h"
@@ -132,10 +134,42 @@ void ptp_port_event_handle(struct ptp_port *port, enum ptp_port_event event, boo
 
 	zassert_not_null(ctx, "missing context for port");
 
+	/* The port goes to the decided state, as the state machine does */
+	port->port_ds.state = ctx->decision;
 	ctx->event_calls++;
 	ctx->last_event = event;
 	ctx->last_tt_diff = tt_diff;
 	total_event_calls++;
+}
+
+/* Servo reset of clock.c, without the precision timing library */
+static int servo_reset_calls;
+static int64_t last_rate_scaled_ppm;
+
+void precision_pi_reset(struct precision_pi *pi)
+{
+	pi->integral = 0.0;
+	servo_reset_calls++;
+}
+
+int precision_clock_ppb_to_scaled_ppm(double ppb, int64_t *scaled_ppm)
+{
+	ARG_UNUSED(ppb);
+	ARG_UNUSED(scaled_ppm);
+
+	/* The servo never locks here, so it has no learned rate to keep */
+	ztest_test_fail();
+
+	return -ENOTSUP;
+}
+
+int precision_clock_adjust_rate(const struct precision_clock *precision_clk, int64_t scaled_ppm)
+{
+	ARG_UNUSED(precision_clk);
+
+	last_rate_scaled_ppm = scaled_ppm;
+
+	return 0;
 }
 
 static struct ptp_default_ds *clock_default_ds_mut(void)
@@ -276,6 +310,9 @@ static void reset_clock_decision_state(void)
 	/* Force state-decision flag and best pointer into a known cleared state. */
 	ptp_clock_state_decision_req();
 	ptp_clock_handle_state_decision_evt();
+
+	servo_reset_calls = 0;
+	last_rate_scaled_ppm = INT64_MAX;
 }
 
 static void clock_decision_before(void *fixture)
