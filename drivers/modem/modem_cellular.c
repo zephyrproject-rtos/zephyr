@@ -3655,6 +3655,16 @@ int modem_cellular_init(const struct device *dev)
 							&dlci2_config);
 	}
 
+	if (config->vendor->common->scripts.dlci_setup != NULL) {
+		/* Users of the user pipes run the script with their own chat instance. Drop the
+		 * completion callback, which belongs to the driver state machine, and keep the
+		 * driver state reachable from the other callbacks of the script.
+		 */
+		data->user_pipe_setup_script = *config->vendor->common->scripts.dlci_setup;
+		modem_chat_script_set_callback(&data->user_pipe_setup_script, NULL);
+		modem_chat_script_set_user_data(&data->user_pipe_setup_script, data);
+	}
+
 	for (uint8_t i = 0; i < config->user_pipes_size; i++) {
 		struct modem_cellular_user_pipe *user_pipe = &config->user_pipes[i];
 		const struct modem_cmux_dlci_config user_dlci_config = {
@@ -3667,6 +3677,10 @@ int modem_cellular_init(const struct device *dev)
 						       &user_dlci_config);
 
 		modem_pipelink_init(user_pipe->pipelink, user_pipe->pipe);
+		if (config->vendor->common->scripts.dlci_setup != NULL) {
+			modem_pipelink_set_setup_script(user_pipe->pipelink,
+							&data->user_pipe_setup_script);
+		}
 	}
 
 	{

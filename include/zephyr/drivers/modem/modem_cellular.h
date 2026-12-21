@@ -184,6 +184,7 @@ struct modem_cellular_data {
 	char apn_buf[MODEM_CELLULAR_MAX_APN_CMDS][MODEM_CELLULAR_APN_BUF_SIZE];
 
 	struct modem_chat_script board_init_script;
+	struct modem_chat_script user_pipe_setup_script;
 
 	struct net_mgmt_event_callback net_mgmt_event_callback;
 #if defined(CONFIG_MODEM_CELLULAR_ON_DEMAND_CONNECT)
@@ -280,7 +281,14 @@ struct modem_cellular_config_scripts {
 	const struct modem_chat_script *periodic;
 	/** Optional script that prepares the modem for power-off. */
 	const struct modem_chat_script *shutdown;
-	/** Optional script for configuring DLCI channels after opening */
+	/**
+	 * Optional script for configuring AT command channels after opening.
+	 *
+	 * Run on DLCI1 and DLCI2 before anything else, and provided to the users of the user
+	 * pipes through their pipelink. Users run a copy of the script with their own chat
+	 * instance, without the completion callback, and with the script user data set to the
+	 * driver data so match callbacks and run checks behave as on DLCI1 and DLCI2.
+	 */
 	const struct modem_chat_script *dlci_setup;
 };
 

@@ -114,9 +114,12 @@ static void on_error(struct modem_chat *cmd, char **argv, uint16_t argc, void *u
 	clone_args(argv, argc);
 }
 
+static void *rdy_user_data;
+
 static void on_rdy(struct modem_chat *cmd, char **argv, uint16_t argc, void *user_data)
 {
 	atomic_set_bit(&callback_called, MODEM_CHAT_UTEST_ON_RDY_CALLED_BIT);
+	rdy_user_data = user_data;
 	clone_args(argv, argc);
 }
 
@@ -330,6 +333,36 @@ static const char cmgl_response_0[] = "+CMGL: 1,1,,50\r\n";
 static const char cmgl_response_1[] = "07911326060032F064A9542954\r\n";
 
 /*************************************************************************************************/
+/*                              Script overriding the user data                                  */
+/*************************************************************************************************/
+static uint32_t script_user_data = 0x7341;
+static void *match_user_data;
+
+static void on_user_data_match(struct modem_chat *chat, char **argv, uint16_t argc, void *user_data)
+{
+	match_user_data = user_data;
+}
+
+MODEM_CHAT_MATCH_DEFINE(user_data_ok_match, "OK", "", on_user_data_match);
+MODEM_CHAT_MATCHES_DEFINE(user_data_abort_matches,
+			  MODEM_CHAT_MATCH("ERROR", "", on_user_data_match));
+
+MODEM_CHAT_SCRIPT_CMDS_DEFINE(script_user_data_cmds,
+			      MODEM_CHAT_SCRIPT_CMD_RESP("AT", user_data_ok_match),
+			      MODEM_CHAT_SCRIPT_CMD_RESP("AT", user_data_ok_match));
+
+static const struct modem_chat_script script_user_data_override = {
+	.name = "script_user_data_override",
+	.script_chats = script_user_data_cmds,
+	.script_chats_size = ARRAY_SIZE(script_user_data_cmds),
+	.abort_matches = user_data_abort_matches,
+	.abort_matches_size = ARRAY_SIZE(user_data_abort_matches),
+	.callback = on_script_result,
+	.timeout = 4,
+	.user_data = &script_user_data,
+};
+
+/*************************************************************************************************/
 /*                                         Test setup                                            */
 /*************************************************************************************************/
 static void *test_modem_chat_setup(void)
@@ -373,6 +406,9 @@ static void test_modem_chat_before(void *f)
 	observed_pipe = NULL;
 	observed_user_data = NULL;
 	script_result_script_chat = NULL;
+	script_result_user_data = NULL;
+	match_user_data = NULL;
+	rdy_user_data = NULL;
 	restart_script_result = MODEM_CHAT_SCRIPT_RESULT_TIMEOUT;
 	restart_script_run_ret = -EALREADY;
 
@@ -1091,5 +1127,91 @@ ZTEST(modem_chat, test_script_skip_chats)
 /*************************************************************************************************/
 /*                                         Test suite                                            */
 /*************************************************************************************************/
+ZTEST(modem_chat, test_script_user_data_override)
+{
+	zassert_ok(modem_chat_script_run(&cmd, &script_user_data_override));
+	k_msleep(100);
+	modem_backend_mock_get(&mock, buffer, ARRAY_SIZE(buffer));
+	zassert_mem_equal(buffer, "AT\r", sizeof("AT\r") - 1);
+
+	/* Response matches receive the script user data, unsolicited matches the chat's */
+	modem_backend_mock_put(&mock, "RDY\r\n", sizeof("RDY\r\n") - 1);
+	modem_backend_mock_put(&mock, ok_response, sizeof(ok_response) - 1);
+	k_msleep(100);
+	zassert_equal_ptr(&cmd_user_data, rdy_user_data);
+	zassert_equal_ptr(&script_user_data, match_user_data);
+
+	modem_backend_mock_get(&mock, buffer, ARRAY_SIZE(buffer));
+	zassert_mem_equal(buffer, "AT\r", sizeof("AT\r") - 1);
+	modem_backend_mock_put(&mock, ok_response, sizeof(ok_response) - 1);
+	k_msleep(100);
+	zassert_equal(MODEM_CHAT_SCRIPT_RESULT_SUCCESS, script_result);
+	zassert_equal_ptr(&script_user_data, script_result_user_data);
+
+	/* Abort matches also receive the script user data */
+	match_user_data = NULL;
+	zassert_ok(modem_chat_script_run(&cmd, &script_user_data_override));
+	k_msleep(100);
+	modem_backend_mock_get(&mock, buffer, ARRAY_SIZE(buffer));
+	modem_backend_mock_put(&mock, "ERROR\r\n", sizeof("ERROR\r\n") - 1);
+	k_msleep(100);
+	zassert_equal(MODEM_CHAT_SCRIPT_RESULT_ABORT, script_result);
+	zassert_equal_ptr(&script_user_data, match_user_data);
+	zassert_equal_ptr(&script_user_data, script_result_user_data);
+
+	/* Scripts without user data still use the chat user data */
+	zassert_ok(modem_chat_script_run(&cmd, &script_echo));
+	k_msleep(100);
+	modem_backend_mock_get(&mock, buffer, ARRAY_SIZE(buffer));
+	modem_backend_mock_put(&mock, at_echo_data, sizeof(at_echo_data));
+	k_msleep(100);
+	zassert_equal(MODEM_CHAT_SCRIPT_RESULT_SUCCESS, script_result);
+	zassert_equal_ptr(&cmd_user_data, script_result_user_data);
+}
+
+#if defined(CONFIG_MODEM_CHAT_COMMANDS_CONDITIONAL)
+static void *run_check_user_data;
+
+static bool test_chat_run_record(void *user_data)
+{
+	run_check_user_data = user_data;
+	return false;
+}
+
+MODEM_CHAT_SCRIPT_CMDS_DEFINE(script_user_data_cond_cmds,
+			      MODEM_CHAT_SCRIPT_CMD_RESP_COND("SKIP", ok_match,
+							      test_chat_run_record),
+			      MODEM_CHAT_SCRIPT_CMD_RESP("AT", ok_match));
+
+static const struct modem_chat_script script_user_data_cond = {
+	.name = "script_user_data_cond",
+	.script_chats = script_user_data_cond_cmds,
+	.script_chats_size = ARRAY_SIZE(script_user_data_cond_cmds),
+	.abort_matches = abort_matches,
+	.abort_matches_size = ARRAY_SIZE(abort_matches),
+	.callback = on_script_result,
+	.timeout = 4,
+	.user_data = &script_user_data,
+};
+#endif
+
+ZTEST(modem_chat, test_script_user_data_run_check)
+{
+#if defined(CONFIG_MODEM_CHAT_COMMANDS_CONDITIONAL)
+	run_check_user_data = NULL;
+	zassert_ok(modem_chat_script_run(&cmd, &script_user_data_cond));
+	k_msleep(100);
+	zassert_equal_ptr(&script_user_data, run_check_user_data);
+
+	modem_backend_mock_get(&mock, buffer, ARRAY_SIZE(buffer));
+	zassert_mem_equal(buffer, "AT\r", sizeof("AT\r") - 1);
+	modem_backend_mock_put(&mock, ok_response, sizeof(ok_response) - 1);
+	k_msleep(100);
+	zassert_equal(MODEM_CHAT_SCRIPT_RESULT_SUCCESS, script_result);
+#else
+	ztest_test_skip();
+#endif
+}
+
 ZTEST_SUITE(modem_chat, NULL, test_modem_chat_setup, test_modem_chat_before, test_modem_chat_after,
 	    NULL);
