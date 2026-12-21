@@ -1,0 +1,18 @@
+identifier: esp32c5_mini_kit/esp32c5/hpcore
+name: ESP32-C5-MINI-KIT HP Core
+vendor: waveshare
+type: mcu
+arch: riscv
+toolchain:
+  - zephyr
+supported:
+  - adc
+  - gpio
+  - watchdog
+  - uart
+  - spi
+  - entropy
+  - i2c
+  - netif:openthread
+  - netif:wifi
+  - pulse_io
