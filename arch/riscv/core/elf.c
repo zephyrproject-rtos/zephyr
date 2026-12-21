@@ -316,10 +316,10 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 		modified_operand = UNALIGNED_GET(loc32);
 		jump_target = sym_base_addr + rel->r_addend - loc; /* S + A - P */
 		imm8 = jump_target;
-		/* bit 12 of the immediate goes to I-type instruction and might
+		/* bit 11 of the immediate goes to I-type instruction and might
 		 * change the sign of the number
 		 */
-		/* in order to avoid that, we add 1 to the upper immediate if bit 12 is one */
+		/* in order to avoid that, we add 1 to the upper immediate if bit 11 is one */
 		/* see RISC-V la pseudo instruction */
 		imm8 += imm8 & 0x800;
 
@@ -372,10 +372,10 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 		jump_target = sym_base_addr + rel->r_addend; /* S + A */
 		modified_operand = UNALIGNED_GET(loc32);
 		imm8 = jump_target;
-		/* bit 12 of the immediate goes to I-type instruction and might
+		/* bit 11 of the immediate goes to I-type instruction and might
 		 * change the sign of the number
 		 */
-		/* in order to avoid that, we add 1 to the upper immediate if bit 12 is one*/
+		/* in order to avoid that, we add 1 to the upper immediate if bit 11 is one*/
 		/* see RISC-V la pseudo instruction */
 		original_imm8 = imm8;
 		imm8 += imm8 & 0x800;
