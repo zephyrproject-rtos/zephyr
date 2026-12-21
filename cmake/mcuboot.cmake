@@ -275,12 +275,18 @@ function(zephyr_mcuboot_tasks)
 
     if(CONFIG_MCUBOOT_BOOTLOADER_MODE_RAM_LOAD OR CONFIG_MCUBOOT_BOOTLOADER_MODE_RAM_LOAD_WITH_REVERT)
       list(APPEND byproducts ${output}.slot1.signed.hex)
+      set(BYPRODUCT_SLOT1_KERNEL_SIGNED_ENCRYPTED_HEX_NAME "${output}.slot1.signed.hex"
+        CACHE FILEPATH "Signed slot 1 kernel hex file" FORCE
+      )
       set_property(GLOBAL APPEND PROPERTY extra_post_build_commands COMMAND
                    ${imgtool_sign} ${imgtool_args_alt_slot} ${output}.hex
                    ${output}.slot1.signed.hex)
 
       if(CONFIG_MCUBOOT_GENERATE_CONFIRMED_IMAGE)
         list(APPEND byproducts ${output}.slot1.signed.confirmed.hex)
+        set(BYPRODUCT_SLOT1_KERNEL_SIGNED_ENCRYPTED_HEX_NAME "${output}.slot1.signed.confirmed.hex"
+          CACHE FILEPATH "Signed and confirmed slot 1 kernel hex file" FORCE
+        )
         set_property(GLOBAL APPEND PROPERTY extra_post_build_commands COMMAND
                      ${imgtool_sign} ${imgtool_args_alt_slot} --pad --confirm ${output}.hex
                      ${output}.slot1.signed.confirmed.hex)
@@ -288,6 +294,9 @@ function(zephyr_mcuboot_tasks)
 
       if(NOT "${keyfile_enc}" STREQUAL "")
         list(APPEND byproducts ${output}.slot1.signed.encrypted.hex)
+        set(BYPRODUCT_SLOT1_KERNEL_SIGNED_ENCRYPTED_HEX_NAME "${output}.signed.encrypted.hex"
+          CACHE FILEPATH "Signed and encrypted slot 1 kernel hex file" FORCE
+        )
         set_property(GLOBAL APPEND PROPERTY extra_post_build_commands COMMAND
                      ${imgtool_sign} ${imgtool_args_alt_slot} --encrypt "${keyfile_enc}"
                      ${output}.hex ${output}.slot1.signed.encrypted.hex)
