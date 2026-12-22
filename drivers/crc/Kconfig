@@ -112,4 +112,10 @@ config CRC_DRIVER_HAS_CRC32_MPEG2
 	help
 	  CRC driver has CRC32 MPEG-2 computation
 
+config CRC_DRIVER_ARCH
+	bool
+	help
+	  Hidden option selected by architectural CRC drivers that provide
+	  z_arch_crc_dev without a devicetree node.
+
 endif # CRC_DEVICE
