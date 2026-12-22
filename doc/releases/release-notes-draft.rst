@@ -339,8 +339,8 @@ Libraries / Subsystems
   * Added the :ref:`TURN <turn_interface>` client (:rfc:`8656`), which makes, refreshes
     and deletes an allocation of a relayed address on a TURN server over UDP, with the
     long-term credentials of :rfc:`8489`, and exchanges data with peers through that
-    address in Send and Data indications. It does no I/O: the application owns the
-    socket.
+    address in Send and Data indications or over channels. It does no I/O: the
+    application owns the socket.
 
   * QUIC: an application can reset the sending part of a stream with an application error
     code, and read the code the peer reset a stream with, through the
