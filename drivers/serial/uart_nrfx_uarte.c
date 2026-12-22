@@ -51,8 +51,8 @@ LOG_MODULE_REGISTER(uart_nrfx_uarte, CONFIG_UART_LOG_LEVEL);
 	NRFX_FOREACH_PRESENT(UARTE, f, sep, off_code, __VA_ARGS__)
 
 /* Determine if any instance is using interrupt driven API. */
-#define IS_INT_DRIVEN(unused, prefix, i, _) \
-	(IS_ENABLED(CONFIG_HAS_HW_NRF_UARTE##prefix##i) && \
+#define IS_INT_DRIVEN(unused, prefix, i, _)                                                        \
+	(IS_ENABLED(CONFIG_HAS_HW_NRF_UARTE##prefix##i) &&                                         \
 	 IS_ENABLED(CONFIG_UART_##prefix##i##_INTERRUPT_DRIVEN))
 
 #if UARTE_FOR_EACH_INSTANCE(IS_INT_DRIVEN, (||), (0))
@@ -60,8 +60,8 @@ LOG_MODULE_REGISTER(uart_nrfx_uarte, CONFIG_UART_LOG_LEVEL);
 #endif
 
 /* Determine if any instance is not using asynchronous API. */
-#define IS_NOT_ASYNC(unused, prefix, i, _) \
-	(IS_ENABLED(CONFIG_HAS_HW_NRF_UARTE##prefix##i) && \
+#define IS_NOT_ASYNC(unused, prefix, i, _)                                                         \
+	(IS_ENABLED(CONFIG_HAS_HW_NRF_UARTE##prefix##i) &&                                         \
 	 !IS_ENABLED(CONFIG_UART_##prefix##i##_ASYNC))
 
 #if UARTE_FOR_EACH_INSTANCE(IS_NOT_ASYNC, (||), (0))
@@ -69,8 +69,8 @@ LOG_MODULE_REGISTER(uart_nrfx_uarte, CONFIG_UART_LOG_LEVEL);
 #endif
 
 /* Determine if any instance is using asynchronous API. */
-#define IS_ASYNC(unused, prefix, i, _) \
-	(IS_ENABLED(CONFIG_HAS_HW_NRF_UARTE##prefix##i) && \
+#define IS_ASYNC(unused, prefix, i, _)                                                             \
+	(IS_ENABLED(CONFIG_HAS_HW_NRF_UARTE##prefix##i) &&                                         \
 	 IS_ENABLED(CONFIG_UART_##prefix##i##_ASYNC))
 
 #if UARTE_FOR_EACH_INSTANCE(IS_ASYNC, (||), (0))
@@ -80,13 +80,13 @@ LOG_MODULE_REGISTER(uart_nrfx_uarte, CONFIG_UART_LOG_LEVEL);
 /* Set a flag that is used for code that is shared between bytes counting methods
  * on legacy and new platforms.
  */
-#if	defined(CONFIG_UARTE_NRFX_UARTE_COUNT_BYTES_WITH_TIMER) || \
+#if	defined(CONFIG_UARTE_NRFX_UARTE_COUNT_BYTES_WITH_TIMER) ||                                 \
 	defined(CONFIG_UARTE_NRFX_UARTE_COUNT_BYTES_WITH_TIMER_LEGACY)
 #define COUNT_BYTES_WITH_TIMER_COMMON 1
 #endif
 
 /* Determine if any instance is using enhanced poll_out feature. */
-#define IS_ENHANCED_POLL_OUT(unused, prefix, i, _) \
+#define IS_ENHANCED_POLL_OUT(unused, prefix, i, _)                                                 \
 	IS_ENABLED(CONFIG_UART_##prefix##i##_ENHANCED_POLL_OUT)
 
 #if UARTE_FOR_EACH_INSTANCE(IS_ENHANCED_POLL_OUT, (||), (0))
@@ -97,12 +97,12 @@ LOG_MODULE_REGISTER(uart_nrfx_uarte, CONFIG_UART_LOG_LEVEL);
 #define INSTANCE_PRESENT(unused, prefix, i, prop) 1
 
 /* Driver supports case when all or none instances support that HW feature. */
-#if	(UARTE_FOR_EACH_INSTANCE(INSTANCE_PROP, (+), (0), endtx_stoptx_supported)) == \
+#if	(UARTE_FOR_EACH_INSTANCE(INSTANCE_PROP, (+), (0), endtx_stoptx_supported)) ==              \
 	(UARTE_FOR_EACH_INSTANCE(INSTANCE_PRESENT, (+), (0), endtx_stoptx_supported))
 #define UARTE_HAS_ENDTX_STOPTX_SHORT 1
 #endif
 
-#if	(UARTE_FOR_EACH_INSTANCE(INSTANCE_PROP, (+), (0), frame_timeout_supported)) == \
+#if	(UARTE_FOR_EACH_INSTANCE(INSTANCE_PROP, (+), (0), frame_timeout_supported)) ==             \
 	(UARTE_FOR_EACH_INSTANCE(INSTANCE_PRESENT, (+), (0), frame_timeout_supported))
 #define UARTE_HAS_FRAME_TIMEOUT 1
 #endif
@@ -142,9 +142,9 @@ BUILD_ASSERT(NRF_UARTE_HAS_FRAMETIMEOUT_DMAEND_SHORT,
 #define UARTE_ANY_LOW_POWER 1
 #endif
 
-#define INSTANCE_IS_HIGH_SPEED(unused, prefix, idx, _) \
-	COND_CODE_1(DT_NODE_HAS_STATUS_OKAY(UARTE(prefix##idx)),				\
-	    ((NRF_PERIPH_GET_FREQUENCY(UARTE(prefix##idx)) > NRF_UARTE_BASE_FREQUENCY_16MHZ)),	\
+#define INSTANCE_IS_HIGH_SPEED(unused, prefix, idx, _)                                             \
+	COND_CODE_1(DT_NODE_HAS_STATUS_OKAY(UARTE(prefix##idx)),                                   \
+	    ((NRF_PERIPH_GET_FREQUENCY(UARTE(prefix##idx)) > NRF_UARTE_BASE_FREQUENCY_16MHZ)),     \
 	    (0))
 
 /* Macro determines if there is any high speed instance (instance that is driven using
@@ -339,49 +339,49 @@ struct uarte_nrfx_data {
  * to use this approach because for constant input it can calculate nrf setting
  * at compile time.
  */
-#define NRF_BAUDRATE(baudrate) ((baudrate) == 300 ? 0x00014000 :\
-	(baudrate) == 600    ? 0x00027000 :			\
-	(baudrate) == 1200   ? NRF_UARTE_BAUDRATE_1200 :	\
-	(baudrate) == 2400   ? NRF_UARTE_BAUDRATE_2400 :	\
-	(baudrate) == 4800   ? NRF_UARTE_BAUDRATE_4800 :	\
-	(baudrate) == 9600   ? NRF_UARTE_BAUDRATE_9600 :	\
-	(baudrate) == 14400  ? NRF_UARTE_BAUDRATE_14400 :	\
-	(baudrate) == 19200  ? NRF_UARTE_BAUDRATE_19200 :	\
-	(baudrate) == 28800  ? NRF_UARTE_BAUDRATE_28800 :	\
-	(baudrate) == 31250  ? NRF_UARTE_BAUDRATE_31250 :	\
-	(baudrate) == 38400  ? NRF_UARTE_BAUDRATE_38400 :	\
-	(baudrate) == 56000  ? NRF_UARTE_BAUDRATE_56000 :	\
-	(baudrate) == 57600  ? NRF_UARTE_BAUDRATE_57600 :	\
-	(baudrate) == 76800  ? NRF_UARTE_BAUDRATE_76800 :	\
-	(baudrate) == 115200 ? NRF_UARTE_BAUDRATE_115200 :	\
-	(baudrate) == 230400 ? NRF_UARTE_BAUDRATE_230400 :	\
-	(baudrate) == 250000 ? NRF_UARTE_BAUDRATE_250000 :	\
-	(baudrate) == 460800 ? NRF_UARTE_BAUDRATE_460800 :	\
-	(baudrate) == 921600 ? NRF_UARTE_BAUDRATE_921600 :	\
+#define NRF_BAUDRATE(baudrate) ((baudrate) == 300 ? 0x00014000 :                                   \
+	(baudrate) == 600    ? 0x00027000 :                                                        \
+	(baudrate) == 1200   ? NRF_UARTE_BAUDRATE_1200 :                                           \
+	(baudrate) == 2400   ? NRF_UARTE_BAUDRATE_2400 :                                           \
+	(baudrate) == 4800   ? NRF_UARTE_BAUDRATE_4800 :                                           \
+	(baudrate) == 9600   ? NRF_UARTE_BAUDRATE_9600 :                                           \
+	(baudrate) == 14400  ? NRF_UARTE_BAUDRATE_14400 :                                          \
+	(baudrate) == 19200  ? NRF_UARTE_BAUDRATE_19200 :                                          \
+	(baudrate) == 28800  ? NRF_UARTE_BAUDRATE_28800 :                                          \
+	(baudrate) == 31250  ? NRF_UARTE_BAUDRATE_31250 :                                          \
+	(baudrate) == 38400  ? NRF_UARTE_BAUDRATE_38400 :                                          \
+	(baudrate) == 56000  ? NRF_UARTE_BAUDRATE_56000 :                                          \
+	(baudrate) == 57600  ? NRF_UARTE_BAUDRATE_57600 :                                          \
+	(baudrate) == 76800  ? NRF_UARTE_BAUDRATE_76800 :                                          \
+	(baudrate) == 115200 ? NRF_UARTE_BAUDRATE_115200 :                                         \
+	(baudrate) == 230400 ? NRF_UARTE_BAUDRATE_230400 :                                         \
+	(baudrate) == 250000 ? NRF_UARTE_BAUDRATE_250000 :                                         \
+	(baudrate) == 460800 ? NRF_UARTE_BAUDRATE_460800 :                                         \
+	(baudrate) == 921600 ? NRF_UARTE_BAUDRATE_921600 :                                         \
 	(baudrate) == 1000000 ? NRF_UARTE_BAUDRATE_1000000 : 0)
 
 /* Convert Zephyr data bits enum to HAL enum. Use 8 bit data size first as it is the most common. */
-#define DATABITS_TO_NRF_FRAMESIZE(data_bits)					\
-	((data_bits) == UART_CFG_DATA_BITS_8 ? NRF_UARTE_FRAME_SIZE_8_BIT :	\
-	 (data_bits) == UART_CFG_DATA_BITS_5 ? NRF_UARTE_FRAME_SIZE_5_BIT :	\
-	 (data_bits) == UART_CFG_DATA_BITS_6 ? NRF_UARTE_FRAME_SIZE_6_BIT :	\
-	 (data_bits) == UART_CFG_DATA_BITS_7 ? NRF_UARTE_FRAME_SIZE_7_BIT :	\
+#define DATABITS_TO_NRF_FRAMESIZE(data_bits)                                                       \
+	((data_bits) == UART_CFG_DATA_BITS_8 ? NRF_UARTE_FRAME_SIZE_8_BIT :                        \
+	 (data_bits) == UART_CFG_DATA_BITS_5 ? NRF_UARTE_FRAME_SIZE_5_BIT :                        \
+	 (data_bits) == UART_CFG_DATA_BITS_6 ? NRF_UARTE_FRAME_SIZE_6_BIT :                        \
+	 (data_bits) == UART_CFG_DATA_BITS_7 ? NRF_UARTE_FRAME_SIZE_7_BIT :                        \
 	 NRF_UARTE_FRAME_SIZE_9_BIT)
 
 #define UARTE_MIN_BUF_SWAP_LEN 10
 
-#define UARTE_US_TO_BYTES(baudrate) \
-	DIV_ROUND_UP(\
+#define UARTE_US_TO_BYTES(baudrate)                                                                \
+	DIV_ROUND_UP(                                                                              \
 		((uint32_t)CONFIG_UART_NRFX_UARTE_BOUNCE_BUF_SWAP_LATENCY * (uint32_t)baudrate),   \
-		10000000U) \
+		10000000U)                                                                         \
 
 #define UARTE_BUF_SWAP_LEN(bounce_buf_len, baudrate)                                               \
 	((bounce_buf_len) -                                                                        \
 	 MIN(bounce_buf_len, MAX(UARTE_MIN_BUF_SWAP_LEN, UARTE_US_TO_BYTES(baudrate))))
 
-#define LOW_POWER_ENABLED(_config) \
-	(IS_ENABLED(UARTE_ANY_LOW_POWER) && \
-	 !IS_ENABLED(CONFIG_PM_DEVICE) && \
+#define LOW_POWER_ENABLED(_config)                                                                 \
+	(IS_ENABLED(UARTE_ANY_LOW_POWER) &&                                                        \
+	 !IS_ENABLED(CONFIG_PM_DEVICE) &&                                                          \
 	 (_config->flags & UARTE_CFG_FLAG_LOW_POWER))
 
 /**
@@ -428,15 +428,15 @@ struct uarte_nrfx_config {
 };
 
 /* Determine if instance is using an approach with counting bytes with TIMER (legacy). */
-#define IS_CBWT_LEGACY(dev)								\
-	COND_CODE_1(CONFIG_UARTE_NRFX_UARTE_COUNT_BYTES_WITH_TIMER_LEGACY,		\
-		((((const struct uarte_nrfx_config *)dev->config)->timer_regs != NULL)),\
+#define IS_CBWT_LEGACY(dev)                                                                        \
+	COND_CODE_1(CONFIG_UARTE_NRFX_UARTE_COUNT_BYTES_WITH_TIMER_LEGACY,                         \
+		((((const struct uarte_nrfx_config *)dev->config)->timer_regs != NULL)),           \
 		(false))
 
 /* Determine if instance is using an approach with counting bytes with TIMER (cbwt). */
-#define IS_CBWT(dev)									\
-	COND_CODE_1(CONFIG_UARTE_NRFX_UARTE_COUNT_BYTES_WITH_TIMER,			\
-		((((const struct uarte_nrfx_config *)dev->config)->timer_regs != NULL)),\
+#define IS_CBWT(dev)                                                                               \
+	COND_CODE_1(CONFIG_UARTE_NRFX_UARTE_COUNT_BYTES_WITH_TIMER,                                \
+		((((const struct uarte_nrfx_config *)dev->config)->timer_regs != NULL)),           \
 		(false))
 
 static inline NRF_UARTE_Type *get_uarte_instance(const struct device *dev)
@@ -1275,7 +1275,7 @@ static bool update_usr_buf(const struct device *dev, uint32_t len, bool notify_a
 static void prepare_bounce_buf(const struct device *dev, uint8_t *buf,
 			       size_t swap_len, size_t len)
 {
-	#define UARTE_MAGIC_BYTE32 ((UARTE_MAGIC_BYTE << 24) | (UARTE_MAGIC_BYTE << 16) | \
+	#define UARTE_MAGIC_BYTE32 ((UARTE_MAGIC_BYTE << 24) | (UARTE_MAGIC_BYTE << 16) |          \
 				    (UARTE_MAGIC_BYTE << 8) | UARTE_MAGIC_BYTE)
 	#define UARTE_SWAP_THR 8
 
@@ -2239,11 +2239,11 @@ static void rx_timeout(struct k_timer *timer)
 #endif /* UARTE_HAS_FRAME_TIMEOUT */
 }
 
-#define UARTE_ERROR_FROM_MASK(mask)					\
-	((mask) & NRF_UARTE_ERROR_OVERRUN_MASK ? UART_ERROR_OVERRUN	\
-	 : (mask) & NRF_UARTE_ERROR_PARITY_MASK ? UART_ERROR_PARITY	\
-	 : (mask) & NRF_UARTE_ERROR_FRAMING_MASK ? UART_ERROR_FRAMING	\
-	 : (mask) & NRF_UARTE_ERROR_BREAK_MASK ? UART_BREAK		\
+#define UARTE_ERROR_FROM_MASK(mask)                                                                \
+	((mask) & NRF_UARTE_ERROR_OVERRUN_MASK ? UART_ERROR_OVERRUN                                \
+	 : (mask) & NRF_UARTE_ERROR_PARITY_MASK ? UART_ERROR_PARITY                                \
+	 : (mask) & NRF_UARTE_ERROR_FRAMING_MASK ? UART_ERROR_FRAMING                              \
+	 : (mask) & NRF_UARTE_ERROR_BREAK_MASK ? UART_BREAK                                        \
 	 : 0)
 
 static void error_isr(const struct device *dev)
@@ -3347,115 +3347,115 @@ static int uarte_instance_deinit(const struct device *dev)
 
 #define UARTE_TIMER_IRQ_PRIO(idx) DT_IRQ(DT_PHANDLE(UARTE(idx), timer), priority)
 
-#define UARTE_IS_CBWT(idx)                                                         \
-	UTIL_AND(IS_ENABLED(CONFIG_UART_##idx##_COUNT_BYTES_WITH_TIMER),           \
+#define UARTE_IS_CBWT(idx)                                                                         \
+	UTIL_AND(IS_ENABLED(CONFIG_UART_##idx##_COUNT_BYTES_WITH_TIMER),                           \
 		 IS_ENABLED(CONFIG_UARTE_NRFX_UARTE_COUNT_BYTES_WITH_TIMER))
 
-#define UARTE_IS_CBWT_LEGACY(idx)                                                  \
-	UTIL_AND(IS_ENABLED(CONFIG_UART_##idx##_COUNT_BYTES_WITH_TIMER_LEGACY),    \
+#define UARTE_IS_CBWT_LEGACY(idx)                                                                  \
+	UTIL_AND(IS_ENABLED(CONFIG_UART_##idx##_COUNT_BYTES_WITH_TIMER_LEGACY),                    \
 		 IS_ENABLED(CONFIG_UARTE_NRFX_UARTE_COUNT_BYTES_WITH_TIMER_LEGACY))
 
-#define UARTE_USE_TIMER_PROP(idx)                                                  \
-	COND_CODE_1(UTIL_OR(UARTE_IS_CBWT(idx), UARTE_IS_CBWT_LEGACY(idx)),        \
+#define UARTE_USE_TIMER_PROP(idx)                                                                  \
+	COND_CODE_1(UTIL_OR(UARTE_IS_CBWT(idx), UARTE_IS_CBWT_LEGACY(idx)),                        \
 		    (UARTE_HAS_PROP(idx, timer)), (0))
 
-#define UARTE_COUNT_BYTES_WITH_TIMER_COMMON_CONFIG(idx)                            \
-	.timer_regs = COND_CODE_1(UARTE_USE_TIMER_PROP(idx),                       \
-		(UARTE_TIMER_REG(DT_PHANDLE(UARTE(idx), timer))),                  \
-		(NULL)),                                                           \
+#define UARTE_COUNT_BYTES_WITH_TIMER_COMMON_CONFIG(idx)                                            \
+	.timer_regs = COND_CODE_1(UARTE_USE_TIMER_PROP(idx),                                       \
+		(UARTE_TIMER_REG(DT_PHANDLE(UARTE(idx), timer))),                                  \
+		(NULL)),                                                                           \
 	.uarte_irqn = DT_IRQN(UARTE(idx)),
 
-#define UARTE_COUNT_BYTES_WITH_TIMER_CONFIG(idx)					\
-	IF_ENABLED(UARTE_IS_CBWT(idx),							\
-		(.timer_irqn = UARTE_TIMER_IRQN(idx),					\
-		 .bounce_buf = {							\
-			uart##idx##_bounce_buf,						\
-			&uart##idx##_bounce_buf[sizeof(uart##idx##_bounce_buf) / 2]	\
-		 },									\
-		 .bounce_buf_len = sizeof(uart##idx##_bounce_buf) / 2,			\
-		 .bounce_buf_swap_len = UARTE_BUF_SWAP_LEN(sizeof(uart##idx##_bounce_buf) / 2,\
-				UARTE_PROP(idx, current_speed)),	\
+#define UARTE_COUNT_BYTES_WITH_TIMER_CONFIG(idx)                                                   \
+	IF_ENABLED(UARTE_IS_CBWT(idx),                                                             \
+		(.timer_irqn = UARTE_TIMER_IRQN(idx),                                              \
+		 .bounce_buf = {                                                                   \
+			uart##idx##_bounce_buf,                                                    \
+			&uart##idx##_bounce_buf[sizeof(uart##idx##_bounce_buf) / 2]                \
+		 },                                                                                \
+		 .bounce_buf_len = sizeof(uart##idx##_bounce_buf) / 2,                             \
+		 .bounce_buf_swap_len = UARTE_BUF_SWAP_LEN(sizeof(uart##idx##_bounce_buf) / 2,     \
+				UARTE_PROP(idx, current_speed)),                                   \
 		 .cbwt_data = &uart##idx##_bounce_data,))
 
-#define UARTE_COUNT_BYTES_WITH_TIMER_VALIDATE_CONFIG(idx) \
+#define UARTE_COUNT_BYTES_WITH_TIMER_VALIDATE_CONFIG(idx)                                          \
 	__ASSERT_NO_MSG(UARTE_TIMER_IRQ_PRIO(idx) == DT_IRQ(UARTE(idx), priority))
 
-#define UARTE_TIMER_IRQ_CONNECT(idx, func)						\
-	IF_ENABLED(UARTE_IS_CBWT(idx),							\
-		(UARTE_COUNT_BYTES_WITH_TIMER_VALIDATE_CONFIG(idx);			\
-		 IRQ_CONNECT(UARTE_TIMER_IRQN(idx), UARTE_TIMER_IRQ_PRIO(idx), func,	\
-			     DEVICE_DT_GET(UARTE(idx)), 0);				\
+#define UARTE_TIMER_IRQ_CONNECT(idx, func)                                                         \
+	IF_ENABLED(UARTE_IS_CBWT(idx),                                                             \
+		(UARTE_COUNT_BYTES_WITH_TIMER_VALIDATE_CONFIG(idx);                                \
+		 IRQ_CONNECT(UARTE_TIMER_IRQN(idx), UARTE_TIMER_IRQ_PRIO(idx), func,               \
+			     DEVICE_DT_GET(UARTE(idx)), 0);                                        \
 		 irq_enable(UARTE_TIMER_IRQN(idx));))
 
 /* Macro sets flag to indicate that uart use different interrupt priority than the system clock. */
-#define UARTE_HAS_VAR_PRIO(idx)									\
-	COND_CODE_1(UARTE_IS_CBWT(idx),								\
-		   (((DT_IRQ(UARTE(idx), priority) != DT_IRQ(DT_NODELABEL(grtc), priority)) ?	\
+#define UARTE_HAS_VAR_PRIO(idx)                                                                    \
+	COND_CODE_1(UARTE_IS_CBWT(idx),                                                            \
+		   (((DT_IRQ(UARTE(idx), priority) != DT_IRQ(DT_NODELABEL(grtc), priority)) ?      \
 		    UARTE_CFG_FLAG_VAR_IRQ : 0)), (0))
 
 
-#define UARTE_GET_ISR(idx) \
+#define UARTE_GET_ISR(idx)                                                                         \
 	COND_CODE_1(CONFIG_UART_##idx##_ASYNC, (uarte_nrfx_isr_async), (uarte_nrfx_isr_int))
 
 /* Declare interrupt handler for direct ISR. */
-#define UARTE_DIRECT_ISR_DECLARE(idx)					       \
-	IF_ENABLED(CONFIG_UART_NRFX_UARTE_DIRECT_ISR, (			       \
-		ISR_DIRECT_DECLARE(uarte_##idx##_direct_isr)		       \
-		{							       \
-			ISR_DIRECT_PM();				       \
-			UARTE_GET_ISR(idx)(DEVICE_DT_GET(UARTE(idx)));	       \
-			return 1;					       \
-		}							       \
+#define UARTE_DIRECT_ISR_DECLARE(idx)                                                              \
+	IF_ENABLED(CONFIG_UART_NRFX_UARTE_DIRECT_ISR, (                                            \
+		ISR_DIRECT_DECLARE(uarte_##idx##_direct_isr)                                       \
+		{                                                                                  \
+			ISR_DIRECT_PM();                                                           \
+			UARTE_GET_ISR(idx)(DEVICE_DT_GET(UARTE(idx)));                             \
+			return 1;                                                                  \
+		}                                                                                  \
 		))
 
 /* Depending on configuration standard or direct IRQ is connected. */
-#define UARTE_IRQ_CONNECT(idx, irqn, prio)						\
-	COND_CODE_1(CONFIG_UART_NRFX_UARTE_NO_IRQ, (),					\
-		(COND_CODE_1(CONFIG_UART_NRFX_UARTE_DIRECT_ISR,				\
-		    (IRQ_DIRECT_CONNECT(irqn, prio, uarte_##idx##_direct_isr, 0)),	\
-		    (IRQ_CONNECT(irqn, prio, UARTE_GET_ISR(idx),			\
+#define UARTE_IRQ_CONNECT(idx, irqn, prio)                                                         \
+	COND_CODE_1(CONFIG_UART_NRFX_UARTE_NO_IRQ, (),                                             \
+		(COND_CODE_1(CONFIG_UART_NRFX_UARTE_DIRECT_ISR,                                    \
+		    (IRQ_DIRECT_CONNECT(irqn, prio, uarte_##idx##_direct_isr, 0)),                 \
+		    (IRQ_CONNECT(irqn, prio, UARTE_GET_ISR(idx),                                   \
 				 DEVICE_DT_GET(UARTE(idx)), 0)))))
 
-#define UARTE_IRQ_CONFIGURE(idx)							   \
-	do {										   \
-		UARTE_IRQ_CONNECT(idx, DT_IRQN(UARTE(idx)), DT_IRQ(UARTE(idx), priority)); \
-		irq_enable(DT_IRQN(UARTE(idx)));					   \
-		UARTE_TIMER_IRQ_CONNECT(idx, timer_isr)					   \
+#define UARTE_IRQ_CONFIGURE(idx)                                                                   \
+	do {                                                                                       \
+		UARTE_IRQ_CONNECT(idx, DT_IRQN(UARTE(idx)), DT_IRQ(UARTE(idx), priority));         \
+		irq_enable(DT_IRQN(UARTE(idx)));                                                   \
+		UARTE_TIMER_IRQ_CONNECT(idx, timer_isr)                                            \
 	} while (false)
 
 /* Low power mode is used when disable_rx is not defined or in async mode if
  * kconfig option is enabled.
  */
-#define USE_LOW_POWER(idx)						       \
-	COND_CODE_1(CONFIG_PM_DEVICE, (0),				       \
-		(((!UARTE_PROP(idx, disable_rx) &&			       \
-		COND_CODE_1(CONFIG_UART_##idx##_ASYNC,			       \
-			(!IS_ENABLED(CONFIG_UART_##idx##_NRF_ASYNC_LOW_POWER)),\
+#define USE_LOW_POWER(idx)                                                                         \
+	COND_CODE_1(CONFIG_PM_DEVICE, (0),                                                         \
+		(((!UARTE_PROP(idx, disable_rx) &&                                                 \
+		COND_CODE_1(CONFIG_UART_##idx##_ASYNC,                                             \
+			(!IS_ENABLED(CONFIG_UART_##idx##_NRF_ASYNC_LOW_POWER)),                    \
 			(1))) ? 0 : UARTE_CFG_FLAG_LOW_POWER)))
 
-#define UARTE_DISABLE_RX_INIT(node_id) \
+#define UARTE_DISABLE_RX_INIT(node_id)                                                             \
 	.disable_rx = DT_PROP(node_id, disable_rx)
 
-#define _NRF_DT_FRAMESIZE(data_bits) ((data_bits) == 5 ? NRF_UARTE_FRAME_SIZE_5_BIT :	\
-		(data_bits) == 6 ? NRF_UARTE_FRAME_SIZE_6_BIT :				\
-		(data_bits) == 7 ? NRF_UARTE_FRAME_SIZE_7_BIT :				\
+#define _NRF_DT_FRAMESIZE(data_bits) ((data_bits) == 5 ? NRF_UARTE_FRAME_SIZE_5_BIT :              \
+		(data_bits) == 6 ? NRF_UARTE_FRAME_SIZE_6_BIT :                                    \
+		(data_bits) == 7 ? NRF_UARTE_FRAME_SIZE_7_BIT :                                    \
 		(data_bits) == 8 ? NRF_UARTE_FRAME_SIZE_8_BIT : NRF_UARTE_FRAME_SIZE_9_BIT)
 
 /* Convert DT numeric value to HAL enum. */
-#define NRF_DT_FRAMESIZE(idx)							\
-	COND_CODE_1(UARTE_HAS_PROP(idx, data_bits),				\
-		    (_NRF_DT_FRAMESIZE(UARTE_PROP(idx, data_bits))),		\
+#define NRF_DT_FRAMESIZE(idx)                                                                      \
+	COND_CODE_1(UARTE_HAS_PROP(idx, data_bits),                                                \
+		    (_NRF_DT_FRAMESIZE(UARTE_PROP(idx, data_bits))),                               \
 		    (NRF_UARTE_FRAME_SIZE_8_BIT))
 
-#define _CFG_DATA_BITS(data_bits) ((data_bits) == 5 ? UART_CFG_DATA_BITS_5 :	\
-		(data_bits) == 6 ? UART_CFG_DATA_BITS_6 :			\
-		(data_bits) == 7 ? UART_CFG_DATA_BITS_7 :			\
+#define _CFG_DATA_BITS(data_bits) ((data_bits) == 5 ? UART_CFG_DATA_BITS_5 :                       \
+		(data_bits) == 6 ? UART_CFG_DATA_BITS_6 :                                          \
+		(data_bits) == 7 ? UART_CFG_DATA_BITS_7 :                                          \
 		(data_bits) == 8 ? UART_CFG_DATA_BITS_8 : UART_CFG_DATA_BITS_9)
 
 /* Convert DT numeric value used for data bits to enum specified in the API. */
-#define CFG_DATA_BITS(idx)								\
-	COND_CODE_1(UTIL_AND(NRF_UARTE_HAS_FRAME_SIZE, UARTE_HAS_PROP(idx, data_bits)),	\
-		    (_CFG_DATA_BITS(UARTE_PROP(idx, data_bits))),			\
+#define CFG_DATA_BITS(idx)                                                                         \
+	COND_CODE_1(UTIL_AND(NRF_UARTE_HAS_FRAME_SIZE, UARTE_HAS_PROP(idx, data_bits)),            \
+		    (_CFG_DATA_BITS(UARTE_PROP(idx, data_bits))),                                  \
 		    (UART_CFG_DATA_BITS_8))
 
 /* Get frequency divider that is used to adjust the BAUDRATE value. */
@@ -3476,32 +3476,32 @@ static int uarte_instance_deinit(const struct device *dev)
 			    UARTE_PROP(idx, current_speed))
 
 /* Macro for setting nRF specific configuration structures. */
-#define UARTE_NRF_CONFIG(idx) {							\
-		.hwfc = (UARTE_PROP(idx, hw_flow_control) ==			\
-			UART_CFG_FLOW_CTRL_RTS_CTS) ?				\
-			NRF_UARTE_HWFC_ENABLED : NRF_UARTE_HWFC_DISABLED,	\
-		.parity = IS_ENABLED(CONFIG_UART_##idx##_NRF_PARITY_BIT) ?	\
-			NRF_UARTE_PARITY_INCLUDED : NRF_UARTE_PARITY_EXCLUDED,	\
-		IF_ENABLED(UARTE_HAS_STOP_CONFIG, (.stop = NRF_UARTE_STOP_ONE,))\
-		IF_ENABLED(UARTE_ODD_PARITY_ALLOWED,				\
-			(.paritytype = NRF_UARTE_PARITYTYPE_EVEN,))		\
-		IF_ENABLED(UARTE_HAS_FRAME_TIMEOUT,				\
-			(.frame_timeout = NRF_UARTE_FRAME_TIMEOUT_EN,))		\
-		IF_ENABLED(NRF_UARTE_HAS_FRAME_SIZE,				\
-			(.frame_size = NRF_DT_FRAMESIZE(idx),))			\
+#define UARTE_NRF_CONFIG(idx) {                                                                    \
+		.hwfc = (UARTE_PROP(idx, hw_flow_control) ==                                       \
+			UART_CFG_FLOW_CTRL_RTS_CTS) ?                                              \
+			NRF_UARTE_HWFC_ENABLED : NRF_UARTE_HWFC_DISABLED,                          \
+		.parity = IS_ENABLED(CONFIG_UART_##idx##_NRF_PARITY_BIT) ?                         \
+			NRF_UARTE_PARITY_INCLUDED : NRF_UARTE_PARITY_EXCLUDED,                     \
+		IF_ENABLED(UARTE_HAS_STOP_CONFIG, (.stop = NRF_UARTE_STOP_ONE,))                   \
+		IF_ENABLED(UARTE_ODD_PARITY_ALLOWED,                                               \
+			(.paritytype = NRF_UARTE_PARITYTYPE_EVEN,))                                \
+		IF_ENABLED(UARTE_HAS_FRAME_TIMEOUT,                                                \
+			(.frame_timeout = NRF_UARTE_FRAME_TIMEOUT_EN,))                            \
+		IF_ENABLED(NRF_UARTE_HAS_FRAME_SIZE,                                               \
+			(.frame_size = NRF_DT_FRAMESIZE(idx),))                                    \
 	}
 
 /* Macro for setting zephyr specific configuration structures. */
-#define UARTE_CONFIG(idx) {						       \
-		.baudrate = UARTE_PROP(idx, current_speed),		       \
-		.data_bits = CFG_DATA_BITS(idx),			       \
-		.stop_bits = UART_CFG_STOP_BITS_1,			       \
-		.parity = IS_ENABLED(CONFIG_UART_##idx##_NRF_PARITY_BIT)       \
-			  ? UART_CFG_PARITY_EVEN			       \
-			  : UART_CFG_PARITY_NONE,			       \
-		.flow_ctrl = UARTE_PROP(idx, hw_flow_control)		       \
-			     ? UART_CFG_FLOW_CTRL_RTS_CTS		       \
-			     : UART_CFG_FLOW_CTRL_NONE,			       \
+#define UARTE_CONFIG(idx) {                                                                        \
+		.baudrate = UARTE_PROP(idx, current_speed),                                        \
+		.data_bits = CFG_DATA_BITS(idx),                                                   \
+		.stop_bits = UART_CFG_STOP_BITS_1,                                                 \
+		.parity = IS_ENABLED(CONFIG_UART_##idx##_NRF_PARITY_BIT)                           \
+			  ? UART_CFG_PARITY_EVEN                                                   \
+			  : UART_CFG_PARITY_NONE,                                                  \
+		.flow_ctrl = UARTE_PROP(idx, hw_flow_control)                                      \
+			     ? UART_CFG_FLOW_CTRL_RTS_CTS                                          \
+			     : UART_CFG_FLOW_CTRL_NONE,                                            \
 	}
 
 /* Macro determines if PM actions are interrupt safe.
@@ -3510,18 +3510,10 @@ static int uarte_instance_deinit(const struct device *dev)
  *
  * Macro must resolve to a literal 1 or 0.
  */
-#define UARTE_PM_ISR_SAFE(idx)						       \
-	COND_CODE_1(							       \
-		CONFIG_UART_##idx##_ASYNC,				       \
-		(PM_DEVICE_ISR_SAFE),					       \
-		(							       \
-			COND_CODE_1(					       \
-				UARTE_PROP(idx, disable_rx),		       \
-				(PM_DEVICE_ISR_SAFE),			       \
-				(0)					       \
-			)						       \
-		)							       \
-	)
+#define UARTE_PM_ISR_SAFE(idx)                                                                     \
+	COND_CODE_1(CONFIG_UART_##idx##_ASYNC,                                                     \
+		(PM_DEVICE_ISR_SAFE),                                                              \
+		(COND_CODE_1(UARTE_PROP(idx, disable_rx), (PM_DEVICE_ISR_SAFE),(0))))              \
 
 /* If UARTE instance is using GPPI during the initialization and GPPI is using
  * Ironside then that instance needs to be initialized once Ironside and GPPI is
@@ -3530,141 +3522,130 @@ static int uarte_instance_deinit(const struct device *dev)
  *
  * Macro determines if delayed initialization needs to be applied.
  */
-#define UARTE_INIT_AFTER_GPPI(idx)							\
-	COND_CODE_1(UARTE_IS_CBWT(idx),							\
-		    (UTIL_OR(IS_ENABLED(CONFIG_GPPI_EXT_ALLOCATOR_CLI),			\
-			     UTIL_AND(IS_ENABLED(CONFIG_NRFX_GPPI_SD2PPI_GLOBAL),	\
+#define UARTE_INIT_AFTER_GPPI(idx)                                                                 \
+	COND_CODE_1(UARTE_IS_CBWT(idx),                                                            \
+		    (UTIL_OR(IS_ENABLED(CONFIG_GPPI_EXT_ALLOCATOR_CLI),                            \
+			     UTIL_AND(IS_ENABLED(CONFIG_NRFX_GPPI_SD2PPI_GLOBAL),                  \
 				      IS_ENABLED(CONFIG_IRONSIDE_SE_CALL)))), (0))
 
 /* Init phase is delayed to POST_KERNEL if it relies on Ironside+GPPI being ready. */
-#define UARTE_INIT_PHASE(idx)						       \
+#define UARTE_INIT_PHASE(idx)                                                                      \
 	COND_CODE_1(UARTE_INIT_AFTER_GPPI(idx), (POST_KERNEL), (PRE_KERNEL_1))
 
-#define UARTE_INIT_BASE_PRIO COND_CODE_1(CONFIG_GPPI_EXT_ALLOCATOR_CLI,			\
-			(UTIL_INC(UTIL_INC(CONFIG_IPC_SERVICE_REG_BACKEND_PRIORITY))),	\
+#define UARTE_INIT_BASE_PRIO COND_CODE_1(CONFIG_GPPI_EXT_ALLOCATOR_CLI,                            \
+			(UTIL_INC(UTIL_INC(CONFIG_IPC_SERVICE_REG_BACKEND_PRIORITY))),             \
 			(UTIL_INC(UTIL_INC(CONFIG_IRONSIDE_SE_CALL_INIT_PRIORITY))))
 
 /* If delayed initialization is used then init priority is derived from Ironside
  * communication initialization priority or GPPI external allocator backend priority.
  */
-#define UARTE_INIT_PRIO(idx)								\
-	COND_CODE_1(UARTE_INIT_AFTER_GPPI(idx),						\
-		   (UARTE_INIT_BASE_PRIO),						\
+#define UARTE_INIT_PRIO(idx)                                                                       \
+	COND_CODE_1(UARTE_INIT_AFTER_GPPI(idx),                                                    \
+		   (UARTE_INIT_BASE_PRIO),                                                         \
 		   (CONFIG_SERIAL_INIT_PRIORITY))
 
-#define UART_NRF_UARTE_DEVICE(idx)					       \
-	NRF_DT_CHECK_NODE_HAS_PINCTRL_SLEEP(UARTE(idx));		       \
-	NRF_DT_CHECK_NODE_HAS_REQUIRED_MEMORY_REGIONS(UARTE(idx));	       \
-	UARTE_INT_DRIVEN(idx);						       \
-	PINCTRL_DT_DEFINE(UARTE(idx));					       \
-	IF_ENABLED(CONFIG_UART_##idx##_ASYNC, (				       \
-		IF_ENABLED(UARTE_IS_CBWT(idx),				       \
-		(BUILD_ASSERT(CONFIG_UART_NRFX_UARTE_BOUNCE_BUF_LEN % 8 == 0,  \
-			"bounce buffer length must be multiple of 8");	       \
-		static uint8_t uart##idx##_bounce_buf[CONFIG_UART_NRFX_UARTE_BOUNCE_BUF_LEN] \
-			DMM_MEMORY_SECTION(UARTE(idx)) __aligned(4);	       \
-		BUILD_ASSERT(UARTE_BUF_SWAP_LEN(sizeof(uart##idx##_bounce_buf) / 2,\
-				UARTE_PROP(idx, current_speed)) >              \
-			     (sizeof(uart##idx##_bounce_buf) / 4),             \
-			     "Increase CONFIG_UART_NRFX_UARTE_BOUNCE_BUF_LEN or "\
-			     "reduce CONFIG_UART_NRFX_UARTE_BOUNCE_BUF_SWAP_LATENCY");   \
-		static struct uarte_async_rx_cbwt uart##idx##_bounce_data;     \
-		  ))							       \
-		static uint8_t						       \
-			uarte##idx##_tx_cache[CONFIG_UART_ASYNC_TX_CACHE_SIZE] \
-			DMM_MEMORY_SECTION(UARTE(idx));			       \
-		static uint8_t uarte##idx##_flush_buf[UARTE_HW_RX_FIFO_SIZE]   \
-			DMM_MEMORY_SECTION(UARTE(idx));			       \
-		struct uarte_async_cb uarte##idx##_async;))		       \
-	static uint8_t uarte##idx##_poll_out_byte DMM_MEMORY_SECTION(UARTE(idx));\
-	static uint8_t uarte##idx##_poll_in_byte DMM_MEMORY_SECTION(UARTE(idx)); \
-	static struct uarte_nrfx_data uarte_##idx##_data = {		       \
-		IF_ENABLED(CONFIG_UART_USE_RUNTIME_CONFIGURE,		       \
-				(.uart_config = UARTE_CONFIG(idx),))	       \
-		IF_ENABLED(CONFIG_UART_##idx##_ASYNC,			       \
-			    (.async = &uarte##idx##_async,))		       \
-		IF_ENABLED(CONFIG_UART_##idx##_INTERRUPT_DRIVEN,	       \
-			    (.int_driven = &uarte##idx##_int_driven,))	       \
-	};								       \
-	COND_CODE_1(CONFIG_UART_USE_RUNTIME_CONFIGURE,			       \
-		(BUILD_ASSERT(UARTE_PROP(idx, current_speed) <=		       \
-			      UARTE_PROP(idx, max_speed),		       \
-			      "current-speed exceeds max-speed");),	       \
-		(BUILD_ASSERT(UARTE_GET_BAUDRATE(idx) > 0,		       \
-			      "Unsupported baudrate");))		       \
-	static MAYBE_CONST struct uarte_nrfx_config uarte_##idx##z_config = {  \
-		COND_CODE_1(CONFIG_UART_USE_RUNTIME_CONFIGURE,		       \
-			(.clock_freq = NRF_PERIPH_GET_FREQUENCY(UARTE(idx)),   \
-			.max_baudrate = UARTE_PROP(idx, max_speed),	       \
-			.use_baudrate_formula = !UARTE_PROP(idx, current_speed_is_enum),),\
-		    (IF_ENABLED(UARTE_HAS_FRAME_TIMEOUT,		       \
-			(.baudrate = UARTE_PROP(idx, current_speed),))	       \
-		     .nrf_baudrate = UARTE_GET_BAUDRATE(idx),		       \
-		     .hw_config = UARTE_NRF_CONFIG(idx),))		       \
-		.pcfg = PINCTRL_DT_DEV_CONFIG_GET(UARTE(idx)),		       \
-		.uarte_regs = _CONCAT(NRF_UARTE, idx),                         \
-		IF_ENABLED(CONFIG_HAS_NORDIC_DMM,			       \
-				(.mem_reg = DMM_DEV_TO_REG(UARTE(idx)),))      \
-		.flags =						       \
-			(IS_ENABLED(CONFIG_UART_##idx##_ENHANCED_POLL_OUT) ?   \
-				UARTE_CFG_FLAG_PPI_ENDTX : 0) |		       \
-			(!IS_ENABLED(CONFIG_HAS_NORDIC_DMM) ? 0 :	       \
-			  (UARTE_IS_CACHEABLE(idx) ?			       \
-				UARTE_CFG_FLAG_CACHEABLE : 0)) |	       \
-			((IS_ENABLED(UARTE_BAUDRATE_RETENTION_WORKAROUND) &&   \
-			  UARTE_IS_CACHEABLE(idx)) ?			       \
-			   UARTE_CFG_FLAG_VOLATILE_BAUDRATE : 0) |	       \
-			UARTE_HAS_VAR_PRIO(idx) |			       \
-			USE_LOW_POWER(idx),				       \
-		UARTE_DISABLE_RX_INIT(UARTE(idx)),			       \
-		.poll_out_byte = &uarte##idx##_poll_out_byte,		       \
-		.poll_in_byte = &uarte##idx##_poll_in_byte,		       \
-		IF_ENABLED(CONFIG_UART_##idx##_ASYNC,			       \
-				(.tx_cache = uarte##idx##_tx_cache,	       \
-				 .rx_flush_buf = uarte##idx##_flush_buf,))     \
-		IF_ENABLED(CONFIG_UARTE_NRFX_UARTE_COUNT_BYTES_WITH_TIMER,     \
-			(UARTE_COUNT_BYTES_WITH_TIMER_CONFIG(idx)))	       \
-		IF_ENABLED(COUNT_BYTES_WITH_TIMER_COMMON,		       \
-			(UARTE_COUNT_BYTES_WITH_TIMER_COMMON_CONFIG(idx)))     \
-	};								       \
-	UARTE_DIRECT_ISR_DECLARE(idx)					       \
-	static int uarte_##idx##_init(const struct device *dev)		       \
-	{								       \
-		UARTE_IRQ_CONFIGURE(idx);				       \
-		return uarte_instance_init(				       \
-			dev,						       \
-			IS_ENABLED(CONFIG_UART_##idx##_INTERRUPT_DRIVEN));     \
-	}								       \
-									       \
-	PM_DEVICE_DT_DEFINE(UARTE(idx), uarte_nrfx_pm_action,		       \
-			    UARTE_PM_ISR_SAFE(idx));			       \
-									       \
-	DEVICE_DT_DEINIT_DEFINE(UARTE(idx),				       \
-		      uarte_##idx##_init,				       \
-		      uarte_instance_deinit,				       \
-		      PM_DEVICE_DT_GET(UARTE(idx)),			       \
-		      &uarte_##idx##_data,				       \
-		      &uarte_##idx##z_config,				       \
-		      UARTE_INIT_PHASE(idx),				       \
-		      UARTE_INIT_PRIO(idx),				       \
+#define UART_NRF_UARTE_DEVICE(idx)                                                                 \
+	NRF_DT_CHECK_NODE_HAS_PINCTRL_SLEEP(UARTE(idx));                                           \
+	NRF_DT_CHECK_NODE_HAS_REQUIRED_MEMORY_REGIONS(UARTE(idx));                                 \
+	UARTE_INT_DRIVEN(idx);                                                                     \
+	PINCTRL_DT_DEFINE(UARTE(idx));                                                             \
+	IF_ENABLED(CONFIG_UART_##idx##_ASYNC, (                                                    \
+		IF_ENABLED(UARTE_IS_CBWT(idx),                                                     \
+		(BUILD_ASSERT(CONFIG_UART_NRFX_UARTE_BOUNCE_BUF_LEN % 8 == 0,                      \
+			"bounce buffer length must be multiple of 8");                             \
+		static uint8_t uart##idx##_bounce_buf[CONFIG_UART_NRFX_UARTE_BOUNCE_BUF_LEN]       \
+			DMM_MEMORY_SECTION(UARTE(idx)) __aligned(4);                               \
+		BUILD_ASSERT(UARTE_BUF_SWAP_LEN(sizeof(uart##idx##_bounce_buf) / 2,                \
+				UARTE_PROP(idx, current_speed)) >                                  \
+			     (sizeof(uart##idx##_bounce_buf) / 4),                                 \
+			     "Increase CONFIG_UART_NRFX_UARTE_BOUNCE_BUF_LEN or "                  \
+			     "reduce CONFIG_UART_NRFX_UARTE_BOUNCE_BUF_SWAP_LATENCY");             \
+		static struct uarte_async_rx_cbwt uart##idx##_bounce_data;                         \
+		  ))                                                                               \
+		static uint8_t uarte##idx##_tx_cache[CONFIG_UART_ASYNC_TX_CACHE_SIZE]              \
+			DMM_MEMORY_SECTION(UARTE(idx));                                            \
+		static uint8_t uarte##idx##_flush_buf[UARTE_HW_RX_FIFO_SIZE]                       \
+			DMM_MEMORY_SECTION(UARTE(idx));                                            \
+		struct uarte_async_cb uarte##idx##_async;))                                        \
+	static uint8_t uarte##idx##_poll_out_byte DMM_MEMORY_SECTION(UARTE(idx));                  \
+	static uint8_t uarte##idx##_poll_in_byte DMM_MEMORY_SECTION(UARTE(idx));                   \
+	static struct uarte_nrfx_data uarte_##idx##_data = {                                       \
+		IF_ENABLED(CONFIG_UART_USE_RUNTIME_CONFIGURE, (.uart_config = UARTE_CONFIG(idx),)) \
+		IF_ENABLED(CONFIG_UART_##idx##_ASYNC, (.async = &uarte##idx##_async,))             \
+		IF_ENABLED(CONFIG_UART_##idx##_INTERRUPT_DRIVEN,                                   \
+			    (.int_driven = &uarte##idx##_int_driven,))                             \
+	};                                                                                         \
+	COND_CODE_1(CONFIG_UART_USE_RUNTIME_CONFIGURE,                                             \
+		(BUILD_ASSERT(UARTE_PROP(idx, current_speed) <= UARTE_PROP(idx, max_speed),        \
+			      "current-speed exceeds max-speed");),                                \
+		(BUILD_ASSERT(UARTE_GET_BAUDRATE(idx) > 0, "Unsupported baudrate");))              \
+	static MAYBE_CONST struct uarte_nrfx_config uarte_##idx##z_config = {                      \
+		COND_CODE_1(CONFIG_UART_USE_RUNTIME_CONFIGURE,                                     \
+			(.clock_freq = NRF_PERIPH_GET_FREQUENCY(UARTE(idx)),                       \
+			.max_baudrate = UARTE_PROP(idx, max_speed),                                \
+			.use_baudrate_formula = !UARTE_PROP(idx, current_speed_is_enum),),         \
+		    (IF_ENABLED(UARTE_HAS_FRAME_TIMEOUT,                                           \
+			(.baudrate = UARTE_PROP(idx, current_speed),))                             \
+		     .nrf_baudrate = UARTE_GET_BAUDRATE(idx),                                      \
+		     .hw_config = UARTE_NRF_CONFIG(idx),))                                         \
+		.pcfg = PINCTRL_DT_DEV_CONFIG_GET(UARTE(idx)),                                     \
+		.uarte_regs = _CONCAT(NRF_UARTE, idx),                                             \
+		IF_ENABLED(CONFIG_HAS_NORDIC_DMM, (.mem_reg = DMM_DEV_TO_REG(UARTE(idx)),))        \
+		.flags =                                                                           \
+			(IS_ENABLED(CONFIG_UART_##idx##_ENHANCED_POLL_OUT) ?                       \
+				UARTE_CFG_FLAG_PPI_ENDTX : 0) |                                    \
+			(!IS_ENABLED(CONFIG_HAS_NORDIC_DMM) ? 0 :                                  \
+			  (UARTE_IS_CACHEABLE(idx) ? UARTE_CFG_FLAG_CACHEABLE : 0)) |              \
+			((IS_ENABLED(UARTE_BAUDRATE_RETENTION_WORKAROUND) &&                       \
+			  UARTE_IS_CACHEABLE(idx)) ? UARTE_CFG_FLAG_VOLATILE_BAUDRATE : 0) |       \
+			UARTE_HAS_VAR_PRIO(idx) |                                                  \
+			USE_LOW_POWER(idx),                                                        \
+		UARTE_DISABLE_RX_INIT(UARTE(idx)),                                                 \
+		.poll_out_byte = &uarte##idx##_poll_out_byte,                                      \
+		.poll_in_byte = &uarte##idx##_poll_in_byte,                                        \
+		IF_ENABLED(CONFIG_UART_##idx##_ASYNC,                                              \
+				(.tx_cache = uarte##idx##_tx_cache,                                \
+				 .rx_flush_buf = uarte##idx##_flush_buf,))                         \
+		IF_ENABLED(CONFIG_UARTE_NRFX_UARTE_COUNT_BYTES_WITH_TIMER,                         \
+			(UARTE_COUNT_BYTES_WITH_TIMER_CONFIG(idx)))                                \
+		IF_ENABLED(COUNT_BYTES_WITH_TIMER_COMMON,                                          \
+			(UARTE_COUNT_BYTES_WITH_TIMER_COMMON_CONFIG(idx)))                         \
+	};                                                                                         \
+	UARTE_DIRECT_ISR_DECLARE(idx)                                                              \
+	static int uarte_##idx##_init(const struct device *dev)                                    \
+	{                                                                                          \
+		UARTE_IRQ_CONFIGURE(idx);                                                          \
+		return uarte_instance_init(dev, IS_ENABLED(CONFIG_UART_##idx##_INTERRUPT_DRIVEN)); \
+	}                                                                                          \
+                                                                                                   \
+	PM_DEVICE_DT_DEFINE(UARTE(idx), uarte_nrfx_pm_action, UARTE_PM_ISR_SAFE(idx));             \
+                                                                                                   \
+	DEVICE_DT_DEINIT_DEFINE(UARTE(idx),                                                        \
+		      uarte_##idx##_init,                                                          \
+		      uarte_instance_deinit,                                                       \
+		      PM_DEVICE_DT_GET(UARTE(idx)),                                                \
+		      &uarte_##idx##_data,                                                         \
+		      &uarte_##idx##z_config,                                                      \
+		      UARTE_INIT_PHASE(idx),                                                       \
+		      UARTE_INIT_PRIO(idx),                                                        \
 		      &uart_nrfx_uarte_driver_api)
 
-#define UARTE_INT_DRIVEN(idx)						       \
-	IF_ENABLED(CONFIG_UART_##idx##_INTERRUPT_DRIVEN,		       \
-		(static uint8_t uarte##idx##_tx_buffer			       \
-			[MIN(CONFIG_UART_##idx##_NRF_TX_BUFFER_SIZE,	       \
-			     BIT_MASK(UARTE##idx##_EASYDMA_MAXCNT_SIZE))]      \
-			DMM_MEMORY_SECTION(UARTE(idx));			       \
-		 static struct uarte_nrfx_int_driven			       \
-			uarte##idx##_int_driven = {			       \
-				.tx_buffer = uarte##idx##_tx_buffer,	       \
-				.tx_buff_size = sizeof(uarte##idx##_tx_buffer),\
+#define UARTE_INT_DRIVEN(idx)                                                                      \
+	IF_ENABLED(CONFIG_UART_##idx##_INTERRUPT_DRIVEN,                                           \
+		(static uint8_t uarte##idx##_tx_buffer                                             \
+			[MIN(CONFIG_UART_##idx##_NRF_TX_BUFFER_SIZE,                               \
+			     BIT_MASK(UARTE##idx##_EASYDMA_MAXCNT_SIZE))]                          \
+			DMM_MEMORY_SECTION(UARTE(idx));                                            \
+		 static struct uarte_nrfx_int_driven                                               \
+			uarte##idx##_int_driven = {                                                \
+				.tx_buffer = uarte##idx##_tx_buffer,                               \
+				.tx_buff_size = sizeof(uarte##idx##_tx_buffer),                    \
 			};))
 
 #define UART_NRF_UARTE_DEVICE_DEFINE(idx) UART_NRF_UARTE_DEVICE(idx);
 #define UART_NRF_UARTE_DEVICE_SKIP(idx)
-#define COND_UART_NRF_UARTE_DEVICE(unused, prefix, i, _) \
-	COND_CODE_1(CONFIG_HAS_HW_NRF_UARTE##prefix##i, \
+#define COND_UART_NRF_UARTE_DEVICE(unused, prefix, i, _)                                           \
+	COND_CODE_1(CONFIG_HAS_HW_NRF_UARTE##prefix##i,                                            \
 		    (UART_NRF_UARTE_DEVICE_DEFINE), (UART_NRF_UARTE_DEVICE_SKIP))(prefix##i)
 
 UARTE_FOR_EACH_INSTANCE(COND_UART_NRF_UARTE_DEVICE, (), ())
