@@ -23,6 +23,11 @@
  * @{
  */
 
+#include <stdbool.h>
+#include <stdint.h>
+
+#include <zephyr/net/net_ip.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -41,6 +46,65 @@ enum ice_candidate_type {
 	/** Relayed: an address on a TURN server. */
 	ICE_CANDIDATE_RELAYED,
 };
+
+/** A candidate, as the agents exchange it (@rfc{8445,section-5.3}). */
+struct ice_candidate {
+	/** Type. */
+	enum ice_candidate_type type;
+	/** Transport address. */
+	struct net_sockaddr_storage addr;
+	/** Priority, 1 to 2^31 - 1 (@rfc{8445,section-5.1.2}). */
+	uint32_t priority;
+	/** Foundation, 1 to 32 characters and a null character. */
+	char foundation[ICE_FOUNDATION_MAX_LEN + 1U];
+};
+
+/** @cond INTERNAL_HIDDEN */
+
+/* A local candidate: it is on the socket number base. */
+struct ice_local_candidate {
+	enum ice_candidate_type type;
+	struct net_sockaddr_storage addr;
+	uint32_t priority;
+	uint8_t base;
+};
+
+/* A candidate pair of the checklist (RFC 8445 section 6.1.2.6). */
+struct ice_pair {
+	uint8_t local;
+	uint8_t remote;
+	uint8_t state;
+	/* In a pair whose check succeeded, the valid pair the check produced. */
+	uint8_t valid_pair;
+	/* The pair is in the valid list. */
+	bool valid: 1;
+	/* The nominated flag of a valid pair. */
+	bool nominated: 1;
+	/* The pair is in the triggered-check queue. */
+	bool queued: 1;
+	/* The next check of the pair nominates the valid pair it produces. */
+	bool nominate: 1;
+	/* A check of the pair has been started. */
+	bool checked: 1;
+};
+
+/* The checklist of the data stream, its candidates and its valid list. */
+struct ice_checklist {
+	struct ice_local_candidate locals[CONFIG_ICE_MAX_LOCAL_CANDIDATES];
+	struct ice_candidate remotes[CONFIG_ICE_MAX_REMOTE_CANDIDATES];
+	struct ice_pair pairs[CONFIG_ICE_MAX_PAIRS];
+	/* The triggered-check queue: pair numbers, the oldest first. */
+	uint8_t queue[CONFIG_ICE_MAX_PAIRS];
+	uint8_t local_count;
+	uint8_t remote_count;
+	uint8_t pair_count;
+	uint8_t queue_count;
+	bool controlling;
+	bool concluded;
+	bool nomination_failed;
+};
+
+/** @endcond */
 
 #ifdef __cplusplus
 }

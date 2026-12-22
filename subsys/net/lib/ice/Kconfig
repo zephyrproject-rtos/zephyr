@@ -12,4 +12,30 @@ menuconfig ICE
 
 if ICE
 
+config ICE_MAX_LOCAL_CANDIDATES
+	int "Local candidates of an agent"
+	default 8
+	range 1 64
+	help
+	  How many local candidates an agent holds: the ones it gathers
+	  and the peer-reflexive ones it learns from its checks.
+
+config ICE_MAX_REMOTE_CANDIDATES
+	int "Remote candidates of an agent"
+	default 8
+	range 1 64
+	help
+	  How many candidates of the peer an agent holds: the ones the
+	  application gives it and the peer-reflexive ones it learns from
+	  the checks of the peer.
+
+config ICE_MAX_PAIRS
+	int "Candidate pairs of an agent"
+	default 16
+	range 1 254
+	help
+	  The limit of RFC 8445 section 6.1.2.5 on the candidate pairs an
+	  agent checks. When more pairs form, the ones of the lowest
+	  priority are left out.
+
 endif # ICE
