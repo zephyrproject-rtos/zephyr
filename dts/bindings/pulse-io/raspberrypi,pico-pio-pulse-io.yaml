@@ -1,0 +1,60 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+title: Raspberry Pi Pico PIO pulse_io transmitter
+
+description: |
+  A PIO state machine exposed through the pulse_io API as one TX-only
+  channel in SYMBOL mode. The node is a child of a raspberrypi,pico-pio
+  node. The output pin is the first pin of the "pulse_pins" group of the
+  "default" pinctrl state; the symbols reach the state machine through
+  a DMA channel.
+
+compatible: "raspberrypi,pico-pio-pulse-io"
+
+include: [base.yaml, pulse-io-controller.yaml, "raspberrypi,pico-pio-device.yaml"]
+
+properties:
+  pinctrl-0:
+    required: true
+
+  pinctrl-names:
+    required: true
+
+  dmas:
+    required: true
+    description: |
+      DMA channel specifier that feeds the PIO TX FIFO. Only the channel
+      cell is used. The slot and channel-config cells are ignored; the
+      driver derives the request from the state machine.
+
+  dma-names:
+    required: true
+    description: The name of the DMA channel specifier, must be "tx".
+
+examples:
+  - |
+    &pinctrl {
+        pio1_pulse_default: pio1_pulse_default {
+            pulse_pins {
+                pinmux = <PIO1_P2>;
+            };
+        };
+    };
+
+    &dma {
+        status = "okay";
+    };
+
+    &pio1 {
+        status = "okay";
+
+        pulse_io0: pulse-io {
+            compatible = "raspberrypi,pico-pio-pulse-io";
+            #pulse-io-cells = <1>;
+            pinctrl-0 = <&pio1_pulse_default>;
+            pinctrl-names = "default";
+            dmas = <&dma 0 0 0>;
+            dma-names = "tx";
+        };
+    };
