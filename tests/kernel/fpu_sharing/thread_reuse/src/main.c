@@ -177,4 +177,72 @@ ZTEST(fpu_thread_reuse, test_reuse_repeatedly)
 	}
 }
 
+#if defined(CONFIG_TRACING_USER) && !defined(CONFIG_SMP)
+static atomic_t retake_armed;
+static atomic_t retake_hits;
+
+/*
+ * Runs on every context switch, still in the outgoing thread. On the last
+ * switch of a dying thread this is after arch_coprocessors_disable() released
+ * its FPU ownership, so a single FP access here, such as float math in a
+ * tracing backend, traps and makes the dead thread the FPU owner again. The
+ * pattern is loaded only to make a leak to the next thread observable.
+ */
+void sys_trace_thread_switched_out_user(void)
+{
+	if (atomic_get(&retake_armed) == 0 || k_current_get() != &reused_thread ||
+	    (reused_thread.base.thread_state & _THREAD_DEAD) == 0U) {
+		return;
+	}
+
+	load_all_fp_regs(&pattern);
+	ctrl_write(CTRL_DIRTY);
+	atomic_inc(&retake_hits);
+}
+
+/* Let reused_thread dirty the FPU and exit, touching the FPU once more while dying. */
+static void run_dying_fp_user(void)
+{
+	atomic_clear(&retake_hits);
+	atomic_set(&retake_armed, 1);
+
+	k_thread_create(&reused_thread, reused_stack, K_THREAD_STACK_SIZEOF(reused_stack),
+			dirty_entry, NULL, NULL, NULL, PRIORITY, K_FP_REGS, K_NO_WAIT);
+	zassert_ok(k_thread_join(&reused_thread, K_SECONDS(5)));
+
+	atomic_clear(&retake_armed);
+	zassert_equal(atomic_get(&retake_hits), 1,
+		      "switched_out hook did not run in the dying thread");
+}
+
+/** A dead thread that touches the FPU after the drop must not leak it to its successor. */
+ZTEST(fpu_thread_reuse, test_dead_thread_fp_access_new_thread)
+{
+	run_dying_fp_user();
+	run_observer();
+}
+
+/** A dead thread that touches the FPU after the drop must not be saved into later. */
+ZTEST(fpu_thread_reuse, test_dead_thread_fp_access_other_data)
+{
+	uint8_t *storage = (uint8_t *)&reused_thread;
+	size_t changed_bytes = 0;
+
+	run_dying_fp_user();
+
+	memset(storage, 0x5a, sizeof(reused_thread));
+
+	/* FP access from this thread flushes whatever owner the FPU still has */
+	(void)ctrl_read();
+
+	for (size_t i = 0; i < sizeof(reused_thread); i++) {
+		changed_bytes += (storage[i] != 0x5a) ? 1 : 0;
+	}
+	memset(storage, 0, sizeof(reused_thread));
+
+	zassert_equal(changed_bytes, 0, "%zu bytes of the dead thread object changed",
+		      changed_bytes);
+}
+#endif /* CONFIG_TRACING_USER && !CONFIG_SMP */
+
 ZTEST_SUITE(fpu_thread_reuse, NULL, suite_setup, NULL, NULL, NULL);
