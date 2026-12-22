@@ -13,4 +13,5 @@ zephyr_library_sources_ifdef(CONFIG_PULSE_IO_ESP32_RMT
 )
 zephyr_library_sources_ifdef(CONFIG_PULSE_IO_LOOPBACK pulse_io_loopback.c)
 zephyr_library_sources_ifdef(CONFIG_PULSE_IO_NRF_PWM pulse_io_nrf_pwm.c)
+zephyr_library_sources_ifdef(CONFIG_PULSE_IO_RPI_PICO_PIO pulse_io_rpi_pico_pio.c)
 zephyr_library_sources_ifdef(CONFIG_USERSPACE pulse_io_handlers.c)

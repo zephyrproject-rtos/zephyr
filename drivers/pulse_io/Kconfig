@@ -26,6 +26,7 @@ source "subsys/logging/Kconfig.template.log_config"
 source "drivers/pulse_io/Kconfig.esp32"
 source "drivers/pulse_io/Kconfig.loopback"
 source "drivers/pulse_io/Kconfig.nrf_pwm"
+source "drivers/pulse_io/Kconfig.rpi_pico_pio"
 # zephyr-keep-sorted-stop
 
 endif # PULSE_IO

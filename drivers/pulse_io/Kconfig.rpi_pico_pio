@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config PULSE_IO_RPI_PICO_PIO
+	bool "Raspberry Pi Pico PIO Pulse IO backend"
+	default y
+	depends on DT_HAS_RASPBERRYPI_PICO_PIO_PULSE_IO_ENABLED
+	depends on PIO_RPI_PICO
+	select DMA
+	help
+	  Enable the Pulse IO backend on a Raspberry Pi RP2040/RP2350 PIO
+	  state machine. It transmits SYMBOL mode streams on one line,
+	  one PIO TX FIFO word per symbol, fed by DMA.
+
+config PULSE_IO_RPI_PICO_PIO_BUF_WORDS
+	int "Transmit buffer size of the Raspberry Pi Pico PIO backend, in words"
+	depends on PULSE_IO_RPI_PICO_PIO
+	default 1024
+	range 3 268435455
+	help
+	  Size of the static per-instance DMA buffer in 32-bit words, idle
+	  terminator word included. One word is one symbol, so:
+
+	    SYMBOL mode: BUF_WORDS - 1 symbols
+
+	  A request that does not fit fails with -ENOMEM. The upper limit is the
+	  28-bit DMA transfer count.
