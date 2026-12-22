@@ -515,6 +515,8 @@ static void bt_iso_chan_disconnected(struct bt_iso_chan *chan, uint8_t reason)
 
 #if defined(CONFIG_BT_ISO_TX)
 	struct net_buf *buf;
+	k_spinlock_key_t key;
+	bool tx_completed;
 
 	/* What is still queued has not been sent in full */
 	while ((buf = k_fifo_get(&chan->iso->iso.txq, K_NO_WAIT))) {
@@ -531,8 +533,11 @@ static void bt_iso_chan_disconnected(struct bt_iso_chan *chan, uint8_t reason)
 	 * none, and neither does a CIS that bt_iso_reset() takes down. None can be added
 	 * once the state is set above.
 	 */
-	if (!sys_slist_is_empty(&chan->iso->tx_complete) ||
-	    k_work_busy_get(&chan->iso->tx_complete_work) != 0) {
+	key = k_spin_lock(&chan->iso->tx_lock);
+	tx_completed = !sys_slist_is_empty(&chan->iso->tx_complete);
+	k_spin_unlock(&chan->iso->tx_lock, key);
+
+	if (tx_completed || k_work_busy_get(&chan->iso->tx_complete_work) != 0) {
 		bt_conn_tx_notify(chan->iso, true);
 	}
 #endif /* CONFIG_BT_ISO_TX */
