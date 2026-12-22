@@ -417,7 +417,7 @@ static DEVICE_API(mipi_dbi, mcux_dcnano_lcdif_dbi_api) = {
 		},									\
 	};										\
 	DEVICE_DT_INST_DEFINE(n,							\
-		&mcux_dcnano_lcdif_dbi_init,						\
+		mcux_dcnano_lcdif_dbi_init,						\
 		NULL,									\
 		&mcux_dcnano_lcdif_dbi_data_##n,					\
 		&mcux_dcnano_lcdif_dbi_config_##n,					\

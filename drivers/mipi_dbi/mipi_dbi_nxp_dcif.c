@@ -480,7 +480,7 @@ static DEVICE_API(mipi_dbi, mcux_dcif_dbi_api) = {
 		},									\
 	};										\
 	DEVICE_DT_INST_DEFINE(n,							\
-		&mcux_dcif_dbi_init,							\
+		mcux_dcif_dbi_init,							\
 		NULL,									\
 		&mcux_dcif_dbi_data_##n,						\
 		&mcux_dcif_dbi_config_##n,						\
