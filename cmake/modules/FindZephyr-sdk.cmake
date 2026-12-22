@@ -83,9 +83,29 @@ if((${ZEPHYR_TOOLCHAIN_VARIANT} MATCHES "^zephyr/?") OR
     # explicitly selected, but incompatible, SDK results in a clear error
     # instead of silently falling back to another SDK found elsewhere (for
     # example in the CMake package registry).
+    #
+    # Look it up quietly first so that, when the SDK installed there is not
+    # compatible with this Zephyr tree, the installed version can be reported
+    # in an actionable error instead of the generic find_package() mismatch or,
+    # worse, cryptic compile errors once an unsupported SDK is used. The SDK's
+    # own Zephyr-sdkConfigVersion.cmake remains the authority on compatibility.
     find_package(Zephyr-sdk ${Zephyr-sdk_FIND_VERSION_COMPLETE}
-                 REQUIRED QUIET CONFIG HINTS ${ZEPHYR_SDK_INSTALL_DIR} NO_DEFAULT_PATH
+                 QUIET CONFIG HINTS ${ZEPHYR_SDK_INSTALL_DIR} NO_DEFAULT_PATH
     )
+    if(NOT Zephyr-sdk_FOUND)
+      set(zephyr_sdk_installed_version "unknown")
+      if(EXISTS ${ZEPHYR_SDK_INSTALL_DIR}/sdk_version)
+        file(READ ${ZEPHYR_SDK_INSTALL_DIR}/sdk_version zephyr_sdk_installed_version)
+        string(STRIP "${zephyr_sdk_installed_version}" zephyr_sdk_installed_version)
+      endif()
+      message(FATAL_ERROR
+        "The Zephyr SDK ${zephyr_sdk_installed_version} installed in "
+        "'${ZEPHYR_SDK_INSTALL_DIR}' is not compatible with this Zephyr tree, "
+        "which requires Zephyr SDK ${Zephyr-sdk_FIND_VERSION_COMPLETE}. Install a "
+        "compatible Zephyr SDK and/or update ZEPHYR_SDK_INSTALL_DIR. See "
+        "https://docs.zephyrproject.org/latest/develop/toolchains/zephyr_sdk.html"
+      )
+    endif()
     if(DEFINED ZEPHYR_CURRENT_TOOLCHAIN_VARIANT)
       set(ZEPHYR_TOOLCHAIN_VARIANT ${ZEPHYR_CURRENT_TOOLCHAIN_VARIANT})
     endif()
@@ -160,6 +180,23 @@ if((${ZEPHYR_TOOLCHAIN_VARIANT} MATCHES "^zephyr/?") OR
       endforeach()
 
       if(NOT ${Zephyr-sdk_FOUND})
+        # No compatible Zephyr SDK was found. When SDKs are installed but none
+        # satisfy this Zephyr tree, name the newest one found and the required
+        # version so the user knows to install a compatible SDK, rather than
+        # only reporting the generic find_package() mismatch. The per-SDK
+        # Zephyr-sdkConfigVersion.cmake remains the authority on compatibility.
+        if(Zephyr-sdk_CONSIDERED_VERSIONS)
+          list(GET Zephyr-sdk_CONSIDERED_VERSIONS 0 zephyr_sdk_newest_version)
+          message(FATAL_ERROR
+            "The newest Zephyr SDK found on this system is "
+            "${zephyr_sdk_newest_version}, which is not compatible with this "
+            "Zephyr tree. This Zephyr tree requires Zephyr SDK "
+            "${Zephyr-sdk_FIND_VERSION_COMPLETE}. Install a compatible Zephyr "
+            "SDK. See "
+            "https://docs.zephyrproject.org/latest/develop/toolchains/zephyr_sdk.html"
+          )
+        endif()
+
         # This means no compatible Zephyr SDK versions were found, set the version
         # back to the minimum version so that it is displayed in the error text.
         find_package(Zephyr-sdk ${Zephyr-sdk_FIND_VERSION_COMPLETE} REQUIRED CONFIG PATHS ${zephyr_sdk_search_paths})
