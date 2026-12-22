@@ -85,6 +85,16 @@ config AARCH32_ARMV8_A
 	  based on a Memory Management Unit (MMU) and supports the A32 and T32
 	  instruction sets.
 
+config ARMV8_A_CRC
+	bool
+	depends on AARCH32_ARMV8_A
+	select ARCH_HAS_CRC if LITTLE_ENDIAN
+	help
+	  This option signifies the use of an ARMv8-A processor implementation
+	  supporting the CRC32 instructions (FEAT_CRC32) in the AArch32
+	  execution state. FEAT_CRC32 is optional in ARMv8.0-A and mandatory
+	  from ARMv8.1-A.
+
 config AARCH32_ARMV8_A_MONITOR_INIT
 	bool "Perform Monitor mode initialization at reset"
 	depends on AARCH32_ARMV8_A
