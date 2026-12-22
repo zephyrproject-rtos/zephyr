@@ -57,7 +57,7 @@ struct ptp_clock_nxp_enet_qos_config {
 	const struct pinctrl_dev_config *pincfg;
 	struct gpio_dt_spec output_gpio;
 	const struct device *mux_dev;
-	const struct mux_state *mux_state;
+	const struct mux_state *pps_mux_state;
 #endif
 };
 
@@ -617,7 +617,7 @@ static int ptp_clock_nxp_enet_qos_init(const struct device *dev)
 		return -ENODEV;
 	}
 
-	ret = mux_state_apply(config->mux_dev, config->mux_state);
+	ret = mux_state_apply(config->mux_dev, config->pps_mux_state);
 	if (ret < 0) {
 		LOG_ERR("Failed to route ENET PPS0 to EXT_TRIG0: %d", ret);
 		return ret;
@@ -724,7 +724,7 @@ static DEVICE_API(ptp_clock, ptp_clock_nxp_enet_qos_api) = {
 	.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),                                               \
 	.output_gpio = GPIO_DT_SPEC_INST_GET(n, output_gpios),                                     \
 	.mux_dev = MUX_STATE_DT_DEV_GET(DT_DRV_INST(n)),                                           \
-	.mux_state = MUX_STATE_DT_GET(DT_DRV_INST(n)),
+	.pps_mux_state = MUX_STATE_DT_GET(DT_DRV_INST(n)),
 #else
 #define PTP_CLOCK_NXP_ENET_QOS_OUTPUT_DEFINE(n)
 #define PTP_CLOCK_NXP_ENET_QOS_OUTPUT_CONFIG(n)
