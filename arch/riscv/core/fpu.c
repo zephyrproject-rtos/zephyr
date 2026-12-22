@@ -8,6 +8,7 @@
 #include <zephyr/kernel.h>
 #include <kernel_arch_interface.h>
 #include <zephyr/sys/atomic.h>
+#include <kthread.h>
 
 /* to be found in fpu.S */
 extern void z_riscv_fpu_save(struct z_riscv_fp_context *saved_fp_context);
@@ -313,12 +314,18 @@ void z_riscv_fpu_trap(struct arch_esf *esf)
 	/* save current owner's content  if any */
 	arch_flush_local_fpu();
 
-	if (_current->arch.exception_depth > 0) {
+	if (_current->arch.exception_depth > 0 || z_is_thread_dead(_current)) {
 		/*
-		 * We were already in exception when the FPU access trapped.
-		 * We give it access and prevent any further IRQ recursion
-		 * by disabling IRQs as we wouldn't be able to preserve the
-		 * interrupted exception's FPU context.
+		 * We were already in exception when the FPU access trapped,
+		 * or _current is dead. We give it access and prevent any
+		 * further IRQ recursion by disabling IRQs as we wouldn't be
+		 * able to preserve the interrupted exception's FPU context.
+		 *
+		 * A dead _current still runs until it switches away for the
+		 * last time, after arch_coprocessors_disable() released
+		 * its FPU ownership. It must not become the owner again:
+		 * its thread object may be reused once it has switched
+		 * away.
 		 */
 		esf->mstatus &= ~RV_STATUS_PIE;
 
