@@ -1,0 +1,22 @@
+# Armv8 CRC32 instruction driver configuration options
+
+# Copyright (c) 2026 Nokia
+# SPDX-License-Identifier: Apache-2.0
+
+config CRC_ARMV8
+	bool "Armv8 CRC32 instruction driver"
+	default y if !USERSPACE
+	depends on ARMV8_A_CRC
+	depends on LITTLE_ENDIAN
+	depends on !$(dt_chosen_enabled,$(DT_CHOSEN_Z_CRC))
+	select CRC_DRIVER_ARCH
+	select CRC_DRIVER_HAS_CRC32_IEEE
+	select CRC_DRIVER_HAS_CRC32_C
+	help
+	  Enable CRC32 (IEEE) and CRC32C (Castagnoli) computation with the
+	  Armv8 CRC extension (FEAT_CRC32) instructions, in the AArch64 and
+	  AArch32 execution states.
+
+	  The SoC selects ARMV8_A_CRC when its CPUs implement FEAT_CRC32.
+	  The instructions process data bytes in little-endian order, so
+	  big-endian builds are not supported.
