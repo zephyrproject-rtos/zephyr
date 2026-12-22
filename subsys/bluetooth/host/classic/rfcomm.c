@@ -487,10 +487,34 @@ static void rfcomm_session_disconn_req(struct bt_rfcomm_session *session)
 	bt_work_reschedule(&session->rtx_work, K_NO_WAIT);
 }
 
+static void rfcomm_session_send_sabm(struct bt_rfcomm_session *session)
+{
+	int err;
+
+	if (session->state != BT_RFCOMM_STATE_CONNECTING) {
+		return;
+	}
+
+	err = rfcomm_send_sabm(session, 0);
+	if (err == 0) {
+		(void)k_work_cancel_delayable(&session->retry_timeout_work);
+		return;
+	}
+
+	if (err == -ENOBUFS) {
+		atomic_set_bit(&session->flags, RFCOMM_SESSION_FLAG_SABM);
+		(void)bt_work_schedule(&session->retry_timeout_work, RFCOMM_RETRY_TIMEOUT);
+		(void)bt_work_schedule(&session->retry_work, RFCOMM_RETRY_INTERVAL);
+		return;
+	}
+
+	LOG_ERR("Failed to send sabm on session %p (%d)", session, err);
+	rfcomm_session_disconn_req(session);
+}
+
 static void rfcomm_connected(struct bt_l2cap_chan *chan)
 {
 	struct bt_rfcomm_session *session = RFCOMM_SESSION(chan);
-	int err;
 
 	LOG_DBG("Session %p", session);
 
@@ -501,7 +525,8 @@ static void rfcomm_connected(struct bt_l2cap_chan *chan)
 		LOG_ERR("Invalid RFCOMM session MTU %u < %u", session->mtu,
 			BT_RFCOMM_OVERHEAD_SIZE + RFCOMM_MIN_MTU);
 
-		goto disconnect;
+		rfcomm_session_disconn_req(session);
+		return;
 	}
 
 	/* Discount the overhead size from the L2CAP MTU.
@@ -514,17 +539,7 @@ static void rfcomm_connected(struct bt_l2cap_chan *chan)
 	 */
 	session->mtu -= BT_RFCOMM_OVERHEAD_SIZE;
 
-	if (session->state == BT_RFCOMM_STATE_CONNECTING) {
-		err = rfcomm_send_sabm(session, 0);
-		if (err != 0) {
-			LOG_ERR("Failed to send sabm on session %p (%d)", session, err);
-			goto disconnect;
-		}
-	}
-	return;
-
-disconnect:
-	rfcomm_session_disconn_req(session);
+	rfcomm_session_send_sabm(session);
 }
 
 static void rfcomm_disconnected(struct bt_l2cap_chan *chan)
@@ -1235,6 +1250,31 @@ static int rfcomm_dlc_send_pn_rsp(struct bt_rfcomm_dlc *dlc)
 	return err;
 }
 
+static int rfcomm_dlc_send_sabm(struct bt_rfcomm_dlc *dlc)
+{
+	int err;
+
+	if (dlc->state != BT_RFCOMM_STATE_CONNECTING) {
+		return -EINVAL;
+	}
+
+	err = rfcomm_send_sabm(dlc->session, dlc->dlci);
+	if (err == 0) {
+		(void)k_work_cancel_delayable(&dlc->retry_timeout_work);
+		return 0;
+	}
+
+	if (err == -ENOBUFS) {
+		atomic_set_bit(&dlc->flags, RFCOMM_FLAG_SABM);
+		(void)bt_work_schedule(&dlc->retry_timeout_work, RFCOMM_RETRY_TIMEOUT);
+		(void)bt_work_schedule(&dlc->tx_work, RFCOMM_RETRY_INTERVAL);
+		return 0;
+	}
+
+	LOG_ERR("Failed to send sabm on DLC %p (%d)", dlc, err);
+	return err;
+}
+
 static int rfcomm_dlc_start(struct bt_rfcomm_dlc *dlc)
 {
 	enum security_result result;
@@ -1592,6 +1632,13 @@ static void rfcomm_dlc_retry(struct bt_rfcomm_dlc *dlc)
 
 	if (atomic_test_and_clear_bit(&dlc->flags, RFCOMM_FLAG_PN_REQ)) {
 		err = rfcomm_dlc_send_pn_req(dlc);
+		if (err != 0) {
+			goto failed;
+		}
+	}
+
+	if (atomic_test_and_clear_bit(&dlc->flags, RFCOMM_FLAG_SABM)) {
+		err = rfcomm_dlc_send_sabm(dlc);
 		if (err != 0) {
 			goto failed;
 		}
@@ -2013,27 +2060,6 @@ static void rfcomm_handle_test(struct bt_rfcomm_session *session, struct net_buf
 	}
 }
 
-static void rfcomm_dlc_connect(struct bt_rfcomm_session *session, struct bt_rfcomm_dlc *dlc)
-{
-	int err;
-	uint8_t state;
-
-	state = dlc->state;
-	dlc->state = BT_RFCOMM_STATE_CONNECTING;
-	err = rfcomm_send_sabm(session, dlc->dlci);
-	if (err == 0) {
-		return;
-	}
-
-	LOG_ERR("Failed to send sabm on DLC %p (%d)", dlc, err);
-
-	dlc->state = state;
-	err = rfcomm_dlc_close(dlc);
-	if (err != 0) {
-		LOG_ERR("Failed to close DLC %p state %u (%d)", dlc, state, err);
-	}
-}
-
 static void rfcomm_handle_pn(struct bt_rfcomm_session *session,
 			     struct net_buf *buf, uint8_t cr)
 {
@@ -2123,7 +2149,14 @@ static void rfcomm_handle_pn(struct bt_rfcomm_session *session,
 				session->cfc = BT_RFCOMM_CFC_NOT_SUPPORTED;
 			}
 
-			rfcomm_dlc_connect(session, dlc);
+			dlc->state = BT_RFCOMM_STATE_CONNECTING;
+			err = rfcomm_dlc_send_sabm(dlc);
+			if (err != 0) {
+				err = rfcomm_dlc_close(dlc);
+				if (err != 0) {
+					LOG_ERR("Failed to close DLC %p (%d)", dlc, err);
+				}
+			}
 		}
 	}
 }
@@ -2524,6 +2557,13 @@ static void rfcomm_session_rtx_timeout(struct k_work *work)
 	LOG_WRN("session %p state %d timeout", session, session->state);
 
 	switch (session->state) {
+	case BT_RFCOMM_STATE_CONNECTING:
+		/* The SABM could not be sent. rfcomm_disconnected() ends the DLCs. */
+		atomic_clear_bit(&session->flags, RFCOMM_SESSION_FLAG_SABM);
+		if (bt_l2cap_chan_disconnect(&session->br_chan.chan) < 0) {
+			LOG_ERR("Failed to disconnect RFCOMM session %p", session);
+		}
+		break;
 	case BT_RFCOMM_STATE_CONNECTED:
 		rfcomm_session_disconnect(session);
 		break;
@@ -2546,6 +2586,10 @@ static void rfcomm_session_retry_handler(struct k_work *work)
 		 * left for the timeout to act on.
 		 */
 		return;
+	}
+
+	if (atomic_test_and_clear_bit(&session->flags, RFCOMM_SESSION_FLAG_SABM)) {
+		rfcomm_session_send_sabm(session);
 	}
 
 	if (atomic_test_and_clear_bit(&session->flags, RFCOMM_SESSION_FLAG_FC_ON_REQ)) {
