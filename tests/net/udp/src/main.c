@@ -1182,4 +1182,191 @@ ZTEST(udp_fn_tests, test_udp_opt_apc_passthrough)
 }
 #endif /* CONFIG_NET_UDP_OPTIONS */
 
-ZTEST_SUITE(udp_fn_tests, NULL, NULL, NULL, NULL, NULL);
+/* Multicast delivery to two listeners of one group */
+
+#define MCAST_TEST_PORT 4243
+
+static const struct net_in_addr mcast_group = {{{239, 0, 2, 1}}};
+static struct net_conn_handle *mcast_handles[2];
+static atomic_t mcast_calls;
+static atomic_t mcast_seen; /* bit n: the listener with user data n was called */
+static int mcast_unregister_ret;
+static struct k_sem mcast_sem;
+static struct net_pkt *mcast_held[CONFIG_NET_PKT_TX_COUNT];
+static size_t mcast_held_count;
+
+static enum net_verdict mcast_count(struct net_conn *conn, struct net_pkt *pkt,
+				    union net_ip_header *ip_hdr, union net_proto_header *proto_hdr,
+				    void *user_data)
+{
+	(void)atomic_inc(&mcast_calls);
+	(void)atomic_or(&mcast_seen, BIT(POINTER_TO_INT(user_data)));
+	net_pkt_unref(pkt);
+	k_sem_give(&mcast_sem);
+
+	return NET_OK;
+}
+
+/* Close the other listener of the group, as an application can do in its callback.
+ * It runs in the RX path: the test thread checks the result.
+ */
+static enum net_verdict mcast_close_other(struct net_conn *conn, struct net_pkt *pkt,
+					  union net_ip_header *ip_hdr,
+					  union net_proto_header *proto_hdr, void *user_data)
+{
+	int other = (POINTER_TO_INT(user_data) == 0) ? 1 : 0;
+
+	if (mcast_handles[other] != NULL) {
+		mcast_unregister_ret = net_udp_unregister(mcast_handles[other]);
+		mcast_handles[other] = NULL;
+	}
+
+	return mcast_count(conn, pkt, ip_hdr, proto_hdr, user_data);
+}
+
+static void mcast_unregister_all(void)
+{
+	ARRAY_FOR_EACH(mcast_handles, i) {
+		if (mcast_handles[i] != NULL) {
+			(void)net_udp_unregister(mcast_handles[i]);
+			mcast_handles[i] = NULL;
+		}
+	}
+}
+
+/* Join the group and register two listeners that both match it */
+static struct net_if *mcast_setup(net_conn_cb_t cb)
+{
+	struct net_sockaddr_in group_addr = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(MCAST_TEST_PORT),
+	};
+	struct net_if *iface = net_if_get_default();
+	struct net_if_mcast_addr *maddr;
+	int ret;
+
+	mcast_unregister_all();
+	k_sem_init(&mcast_sem, 0, UINT_MAX);
+	atomic_set(&mcast_calls, 0);
+	atomic_set(&mcast_seen, 0);
+	mcast_unregister_ret = 0;
+
+	maddr = net_if_ipv4_maddr_lookup(&mcast_group, &iface);
+	if (maddr == NULL) {
+		maddr = net_if_ipv4_maddr_add(iface, &mcast_group);
+		zassert_not_null(maddr, "cannot add the group");
+	}
+	net_if_ipv4_maddr_join(iface, maddr);
+
+	/* One listener bound to the group, one to any address */
+	net_ipaddr_copy(&group_addr.sin_addr, &mcast_group);
+	ret = net_udp_register(NET_AF_INET, NULL, (struct net_sockaddr *)&group_addr, 0,
+			       MCAST_TEST_PORT, NULL, cb, INT_TO_POINTER(0), &mcast_handles[0]);
+	zassert_ok(ret, "register 0 failed (%d)", ret);
+
+	ret = net_udp_register(NET_AF_INET, NULL, NULL, 0, MCAST_TEST_PORT, NULL, cb,
+			       INT_TO_POINTER(1), &mcast_handles[1]);
+	zassert_ok(ret, "register 1 failed (%d)", ret);
+
+	return iface;
+}
+
+static void mcast_teardown(struct net_if *iface)
+{
+	struct net_if_mcast_addr *maddr;
+
+	mcast_unregister_all();
+
+	maddr = net_if_ipv4_maddr_lookup(&mcast_group, &iface);
+	if (maddr != NULL) {
+		net_if_ipv4_maddr_leave(iface, maddr);
+		(void)net_if_ipv4_maddr_rm(iface, &mcast_group);
+	}
+}
+
+static struct net_pkt *mcast_build(struct net_if *iface)
+{
+	struct net_in_addr peer = {{{192, 0, 2, 9}}};
+	struct net_pkt *pkt;
+
+	pkt = net_pkt_alloc_with_buffer(iface, sizeof(payload), NET_AF_INET, NET_IPPROTO_UDP,
+					K_SECONDS(1));
+	zassert_not_null(pkt, "Out of mem");
+
+	zassert_ok(net_ipv4_create(pkt, &peer, &mcast_group), "IPv4 header");
+	zassert_ok(net_udp_create(pkt, net_htons(1234), net_htons(MCAST_TEST_PORT)), "UDP header");
+	zassert_ok(net_pkt_write(pkt, payload, sizeof(payload)), "payload");
+
+	net_pkt_cursor_init(pkt);
+	net_ipv4_finalize(pkt, NET_IPPROTO_UDP);
+
+	return pkt;
+}
+
+ZTEST(udp_fn_tests, test_udp_mcast_two_listeners)
+{
+	struct net_if *iface = mcast_setup(mcast_count);
+
+	zassert_ok(net_recv_data(iface, mcast_build(iface)), "recv failed");
+
+	zassert_ok(k_sem_take(&mcast_sem, TIMEOUT), "no listener was called");
+	zassert_ok(k_sem_take(&mcast_sem, TIMEOUT), "one listener was not called");
+	zassert_equal(atomic_get(&mcast_calls), 2, "%ld calls", atomic_get(&mcast_calls));
+	zassert_equal(atomic_get(&mcast_seen), BIT(0) | BIT(1), "listeners called 0x%lx",
+		      atomic_get(&mcast_seen));
+}
+
+ZTEST(udp_fn_tests, test_udp_mcast_listener_closed_by_other_callback)
+{
+	struct net_if *iface = mcast_setup(mcast_close_other);
+
+	zassert_ok(net_recv_data(iface, mcast_build(iface)), "recv failed");
+
+	zassert_ok(k_sem_take(&mcast_sem, TIMEOUT), "no listener was called");
+
+	/* The first callback closed the other listener: it must not be called */
+	zassert_equal(k_sem_take(&mcast_sem, TIMEOUT), -EAGAIN, "closed listener was called");
+	zassert_equal(atomic_get(&mcast_calls), 1, "%ld calls", atomic_get(&mcast_calls));
+	zassert_ok(mcast_unregister_ret, "unregister failed (%d)", mcast_unregister_ret);
+}
+
+ZTEST(udp_fn_tests, test_udp_mcast_clone_failure_still_delivers)
+{
+	struct net_if *iface = mcast_setup(mcast_count);
+	struct net_pkt *pkt = mcast_build(iface);
+
+	/* Take all free packets of the slab of pkt, so the clone for the first match
+	 * fails. udp_fn_after() gives them back, also when an assertion fails.
+	 */
+	while (mcast_held_count < ARRAY_SIZE(mcast_held)) {
+		mcast_held[mcast_held_count] = net_pkt_alloc(K_NO_WAIT);
+		if (mcast_held[mcast_held_count] == NULL) {
+			break;
+		}
+		mcast_held_count++;
+	}
+
+	zassert_ok(net_recv_data(iface, pkt), "recv failed");
+
+	/* The clone fails after CONFIG_NET_CONN_PACKET_CLONE_TIMEOUT. The match that
+	 * waits for its delivery needs no clone: it gets the packet itself.
+	 */
+	zassert_ok(k_sem_take(&mcast_sem, K_SECONDS(1)), "no listener was called");
+	zassert_equal(k_sem_take(&mcast_sem, TIMEOUT), -EAGAIN, "second delivery");
+	zassert_equal(atomic_get(&mcast_calls), 1, "%ld calls", atomic_get(&mcast_calls));
+}
+
+/* Clean up the multicast tests, also after a failed assertion */
+static void udp_fn_after(void *fixture)
+{
+	ARG_UNUSED(fixture);
+
+	for (size_t i = 0; i < mcast_held_count; i++) {
+		net_pkt_unref(mcast_held[i]);
+	}
+	mcast_held_count = 0;
+
+	mcast_teardown(net_if_get_default());
+}
+
+ZTEST_SUITE(udp_fn_tests, NULL, NULL, NULL, udp_fn_after, NULL);
