@@ -236,16 +236,15 @@ enum k_fatal_error_reason_arch {
 /**
  * @brief Define alignment of an MPU guard
  *
- * Minimum alignment of the start address of an MPU guard, depending on
- * whether the MPU architecture enforces a size (and power-of-two) alignment
- * requirement.
+ * Minimum alignment of the start address of an MPU guard. The guard is
+ * carved out of the bottom of the thread stack object, so the object has to
+ * align with the widest guard that can end up programmed there, which is the
+ * FP-sized one in shared FP registers mode. An MPU that derives regions from
+ * a power-of-two size aligned to itself (PMSAv6/PMSAv7) cannot express a
+ * guard at a base that is not aligned to that guard.
  */
-#if defined(CONFIG_MPU_REQUIRES_POWER_OF_TWO_ALIGNMENT)
 #define Z_MPU_GUARD_ALIGN (MAX(MPU_GUARD_ALIGN_AND_SIZE, \
 	MPU_GUARD_ALIGN_AND_SIZE_FLOAT))
-#else
-#define Z_MPU_GUARD_ALIGN MPU_GUARD_ALIGN_AND_SIZE
-#endif
 
 #if defined(CONFIG_USERSPACE) && \
 	defined(CONFIG_MPU_REQUIRES_POWER_OF_TWO_ALIGNMENT)
