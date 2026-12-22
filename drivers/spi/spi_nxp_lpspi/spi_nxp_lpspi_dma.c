@@ -288,8 +288,13 @@ static void lpspi_dma_pm_abort(const struct device *dev)
 
 static void lpspi_dma_complete(const struct device *dev, int status)
 {
+	LPSPI_Type *base = (LPSPI_Type *)DEVICE_MMIO_NAMED_GET(dev, reg_base);
 	struct lpspi_data *data = dev->data;
 	struct spi_nxp_dma_data *dma_data = data->driver_data;
+
+	if (status == 0 && lpspi_pm_defer_finish(dev, base)) {
+		return;
+	}
 
 	if (IS_ENABLED(CONFIG_PM_DEVICE) && status < 0) {
 		lpspi_dma_pm_abort(dev);
@@ -631,7 +636,14 @@ static DEVICE_API(spi, lpspi_dma_driver_api) = {
 
 static void lpspi_isr(const struct device *dev)
 {
-	/* ISR not used for DMA based LPSPI driver */
+	LPSPI_Type *base = (LPSPI_Type *)DEVICE_MMIO_NAMED_GET(dev, reg_base);
+
+	if (!lpspi_pm_active(dev)) {
+		return;
+	}
+	if (lpspi_pm_finish_pending(dev) && lpspi_pm_finish_ready(base)) {
+		lpspi_dma_complete(dev, 0);
+	}
 }
 
 #define LPSPI_DMA_COMMON_CFG(n)			\

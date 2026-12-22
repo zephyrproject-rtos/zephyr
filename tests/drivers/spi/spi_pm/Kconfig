@@ -9,6 +9,13 @@ config TEST_SPI_PM_LPSPI
 	bool "Exercise LPSPI-specific power management"
 	depends on SPI_NXP_LPSPI && PM_DEVICE
 
+config TEST_SPI_PM_LPSPI_DMA_COMPLETION
+	bool "Exercise LPSPI DMA peripheral completion"
+	depends on SPI_NXP_LPSPI
+	depends on PM_DEVICE_RUNTIME
+	depends on SPI_ASYNC
+	depends on SPI_PERIPHERAL
+
 config TEST_SPI_PM_SYSTEM
 	bool "Exercise SPI NOR access across SoC low-power states"
 	depends on PM_DEVICE_SYSTEM_MANAGED && FLASH_JESD216_API

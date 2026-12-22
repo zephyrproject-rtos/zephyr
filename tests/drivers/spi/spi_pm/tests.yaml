@@ -60,6 +60,16 @@ tests:
       - CONFIG_SPI_ASYNC=y
       - CONFIG_SPI_NXP_LPSPI_DMA=y
       - CONFIG_TEST_SPI_PM_LPSPI=y
+  drivers.spi.pm.lpspi.dma_peripheral_completion:
+    platform_allow: frdm_mcxw70/mcxw70ac
+    integration_platforms: [frdm_mcxw70/mcxw70ac]
+    extra_configs:
+      - CONFIG_PM=n
+      - CONFIG_PM_DEVICE_RUNTIME=y
+      - CONFIG_FLASH=n
+      - CONFIG_SPI_ASYNC=y
+      - CONFIG_SPI_PERIPHERAL=y
+      - CONFIG_TEST_SPI_PM_LPSPI_DMA_COMPLETION=y
   drivers.spi.pm.lpspi.rtio_dma:
     platform_allow: frdm_mcxw70/mcxw70ac
     integration_platforms: [frdm_mcxw70/mcxw70ac]

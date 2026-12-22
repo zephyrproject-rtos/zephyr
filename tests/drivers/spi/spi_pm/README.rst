@@ -23,6 +23,12 @@ The DMA and GPIO chip-select scenarios append test overlays with
 The standalone DMA and automatic runtime PM device cases disable the SPI NOR
 driver and issue SPI commands directly.
 
+The standalone DMA peripheral-completion case includes the driver in a
+RAM-backed register model. It verifies that DMA byte completion does not
+release the transfer or its runtime PM reference while external PCS keeps the
+module busy, and that the LPSPI interrupt completes the transfer after PCS is
+released.
+
 The system cases on FRDM-MCXW70 verify the first NOR access after both
 Sleep and Deep Sleep and check that the SPI controller is notified of power
 loss at Deep Sleep entry. Without runtime PM, the test suspends and resumes
