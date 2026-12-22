@@ -46,6 +46,11 @@ zephyr_include_directories(${hal_wifi_dir}/WHD/${whd_wifi_ver}/resources/resourc
 # common/inc
 zephyr_include_directories(${hal_wifi_dir}/WHD/COMMON/inc)
 
+# whd_resources.c includes a CMSIS header, which exists only for Arm
+if(NOT CONFIG_ARM)
+  zephyr_library_include_directories(compat)
+endif()
+
 # common/src
 zephyr_library_sources(${hal_wifi_dir}/WHD/COMMON/src/whd_bus_common.c)
 zephyr_library_sources(${hal_wifi_dir}/WHD/COMMON/src/whd_cdc_bdc.c)
