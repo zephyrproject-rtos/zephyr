@@ -446,6 +446,55 @@ ZTEST(regset_target_lib, test_i2c_buf_mode)
 	zassert_equal(test_buf_no_api[1], 0xb1U);
 	zassert_equal(test_buf_no_api[2], 0xb2U);
 }
+
+ZTEST(regset_target_lib, test_i2c_buf_mode_bounds)
+{
+	const uint8_t expected_wrap[TEST_BUF_SIZE] = { 3U, 4U, 5U, 6U, 7U, 8U, 9U, 10U };
+	const uint8_t expected_empty[TEST_BUF_SIZE] = { 0 };
+	struct i2c_target_config *cfg = fake_i2c_bus_data.target_cfg;
+	const struct i2c_target_callbacks *cb = cfg->callbacks;
+	/* Offset 0xfe is 6 modulo TEST_BUF_SIZE */
+	uint8_t offset_frame[] = { 0xfeU, 0x10U };
+	uint8_t long_frame[] = { 0xfeU, 1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U, 9U, 10U };
+	uint8_t short_frame[] = { 0x01U };
+	uint8_t *read_ptr = NULL;
+	uint32_t read_len = 0U;
+
+	/* Out of range offset with custom write callback */
+	cb->buf_write_received(cfg, offset_frame, sizeof(offset_frame));
+	zassert_ok(cb->stop(cfg));
+	zassert_equal(test_data_8bit.last_write_offset, 6);
+	zassert_equal(test_buf_8bit[6], 0x10U);
+
+	/* Out of range offset followed by a read */
+	cb->buf_write_received(cfg, offset_frame, 1U);
+	zassert_ok(cb->buf_read_requested(cfg, &read_ptr, &read_len));
+	zassert_equal_ptr(read_ptr, &test_buf_8bit[6]);
+	zassert_equal(read_len, TEST_BUF_SIZE - 6U);
+	zassert_ok(cb->stop(cfg));
+
+	/* Out of range offset and more data than the buffer holds, no callbacks */
+	zassert_ok(i2c_target_driver_unregister(dev_8bit));
+	zassert_ok(i2c_target_driver_register(dev_no_api));
+	cfg = fake_i2c_bus_data.target_cfg;
+	cb = cfg->callbacks;
+
+	cb->buf_write_received(cfg, long_frame, sizeof(long_frame));
+	zassert_ok(cb->stop(cfg));
+	zassert_mem_equal(test_buf_no_api, expected_wrap, TEST_BUF_SIZE);
+
+	/* Frame shorter than the address width */
+	zassert_ok(i2c_target_driver_unregister(dev_no_api));
+	zassert_ok(i2c_target_driver_register(dev_16bit));
+	cfg = fake_i2c_bus_data.target_cfg;
+	cb = cfg->callbacks;
+
+	cb->buf_write_received(cfg, short_frame, sizeof(short_frame));
+	zassert_ok(cb->stop(cfg));
+	zassert_equal(test_data_16bit.write_cnt, 0U);
+	zassert_equal(test_data_16bit.changed_cnt, 0U);
+	zassert_mem_equal(test_buf_16bit, expected_empty, TEST_BUF_SIZE);
+}
 #endif /* CONFIG_I2C_TARGET_BUFFER_MODE */
 
 ZTEST_SUITE(regset_target_lib, NULL, NULL, regset_before, NULL, NULL);
