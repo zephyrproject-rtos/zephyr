@@ -1170,7 +1170,7 @@ static DEVICE_API(ieee802154_radio, rf2xx_radio_api) = {
 #define IEEE802154_RF2XX_RAW_DEVICE_INIT(n)	   \
 	DEVICE_DT_INST_DEFINE(			   \
 		n,				   \
-		&rf2xx_init,			   \
+		rf2xx_init,			   \
 		NULL,				   \
 		&rf2xx_ctx_data_##n,		   \
 		&rf2xx_ctx_config_##n,		   \
@@ -1181,7 +1181,7 @@ static DEVICE_API(ieee802154_radio, rf2xx_radio_api) = {
 #define IEEE802154_RF2XX_NET_DEVICE_INIT(n)	   \
 	NET_DEVICE_DT_INST_DEFINE(		   \
 		n,				   \
-		&rf2xx_init,			   \
+		rf2xx_init,			   \
 		NULL,				   \
 		&rf2xx_ctx_data_##n,		   \
 		&rf2xx_ctx_config_##n,		   \
