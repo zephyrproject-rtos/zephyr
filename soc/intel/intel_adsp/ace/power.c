@@ -20,6 +20,7 @@
 #include <zephyr/drivers/mm/mm_drv_intel_adsp_mtl_tlb.h>
 #include <zephyr/drivers/timer/system_timer.h>
 #include <mem_window.h>
+#include <intel_adsp_hda.h>
 
 #define LPSRAM_MAGIC_VALUE      0x13579BDF
 #define LPSCTL_BATTR_MASK       GENMASK(16, 12)
@@ -48,6 +49,17 @@ __imr void power_init(void)
 			sys_cache_cached_ptr_get(&adsp_pending_buffer),
 			sizeof(adsp_pending_buffer));
 #endif /* CONFIG_SOC_ACE15_MTPM */
+}
+
+static struct k_spinlock svcfg_lock;
+
+void intel_adsp_svcfg_update(uint32_t clear, uint32_t set)
+{
+	k_spinlock_key_t key = k_spin_lock(&svcfg_lock);
+
+	ACE_DfPMCCH.svcfg = (ACE_DfPMCCH.svcfg & ~clear) | set;
+
+	k_spin_unlock(&svcfg_lock, key);
 }
 
 #ifdef CONFIG_PM
