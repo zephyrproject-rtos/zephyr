@@ -20,6 +20,7 @@
 
 #include <zephyr/ztest.h>
 #include <zephyr/kernel.h>
+#include <zephyr/sys/atomic.h>
 
 #if defined(CONFIG_RISCV)
 #include "float_regs_riscv_gcc.h"
@@ -176,5 +177,112 @@ ZTEST(fpu_thread_reuse, test_reuse_repeatedly)
 		run_observer();
 	}
 }
+
+#if defined(CONFIG_SMP) && (CONFIG_MP_MAX_NUM_CPUS > 1) && defined(CONFIG_SCHED_CPU_MASK)
+static struct k_thread blocker_thread;
+static K_THREAD_STACK_DEFINE(blocker_stack, STACK_SIZE);
+static struct k_thread driver_thread;
+static K_THREAD_STACK_DEFINE(driver_stack, STACK_SIZE);
+static atomic_t irqs_locked;
+static atomic_t unlock_irqs;
+static size_t changed;
+
+/* Keep IRQs locked on CPU 1 until told otherwise. */
+static void blocker_entry(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	unsigned int key = arch_irq_lock();
+
+	atomic_set(&irqs_locked, 1);
+	while (atomic_get(&unlock_irqs) == 0) {
+		arch_nop();
+	}
+	arch_irq_unlock(key);
+}
+
+static void create_pinned(struct k_thread *t, k_thread_stack_t *stack,
+			  k_thread_entry_t entry, void *p1, int cpu, uint32_t options)
+{
+	k_thread_create(t, stack, STACK_SIZE, entry, p1, NULL, NULL, PRIORITY, options,
+			K_FOREVER);
+	zassert_ok(k_thread_cpu_pin(t, cpu));
+}
+
+/* Runs on CPU 0. */
+static void driver_entry(void *p1, void *p2, void *p3)
+{
+	bool new_thread = (p1 != NULL);
+	uint8_t *storage = (uint8_t *)&reused_thread;
+
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	/* use the FPU on CPU 1 */
+	create_pinned(&reused_thread, reused_stack, dirty_entry, (void *)1, 1, K_FP_REGS);
+	k_thread_start(&reused_thread);
+	zassert_ok(k_sem_take(&dirty_sem, K_SECONDS(5)));
+
+	create_pinned(&blocker_thread, blocker_stack, blocker_entry, NULL, 1, 0);
+	k_thread_start(&blocker_thread);
+	while (atomic_get(&irqs_locked) == 0) {
+		arch_nop();
+	}
+
+	k_thread_abort(&reused_thread);
+	zassert_ok(k_thread_join(&reused_thread, K_SECONDS(5)));
+
+	/* reuse the object while CPU 1 has IRQs locked */
+	if (new_thread) {
+		create_pinned(&reused_thread, reused_stack, observe_entry, NULL, 0, K_FP_REGS);
+	} else {
+		memset(storage, 0x5a, sizeof(reused_thread));
+	}
+
+	atomic_set(&unlock_irqs, 1);
+	zassert_ok(k_thread_join(&blocker_thread, K_SECONDS(5)));
+
+	if (new_thread) {
+		k_thread_start(&reused_thread);
+		zassert_ok(k_thread_join(&reused_thread, K_SECONDS(5)));
+	} else {
+		for (size_t i = 0; i < sizeof(reused_thread); i++) {
+			changed += (storage[i] != 0x5a) ? 1 : 0;
+		}
+		memset(storage, 0, sizeof(reused_thread));
+	}
+}
+
+static void run_driver(bool new_thread)
+{
+	atomic_clear(&irqs_locked);
+	atomic_clear(&unlock_irqs);
+	changed = 0;
+	memset(&observed, 0xff, sizeof(observed));
+	ctrl_observed = UINT64_MAX;
+	div_result = 0.0f;
+
+	create_pinned(&driver_thread, driver_stack, driver_entry, (void *)(uintptr_t)new_thread,
+		      0, 0);
+	k_thread_start(&driver_thread);
+	zassert_ok(k_thread_join(&driver_thread, K_SECONDS(10)));
+}
+
+/** The object is reused for a thread on a different CPU. */
+ZTEST(fpu_thread_reuse, test_reuse_on_other_cpu)
+{
+	run_driver(true);
+	check_new_thread_is_clean();
+}
+
+/** The object is reused for something else than a thread. */
+ZTEST(fpu_thread_reuse, test_reuse_for_other_data)
+{
+	run_driver(false);
+	zassert_equal(changed, 0, "%zu bytes changed", changed);
+}
+#endif /* CONFIG_SMP && CONFIG_MP_MAX_NUM_CPUS > 1 && CONFIG_SCHED_CPU_MASK */
 
 ZTEST_SUITE(fpu_thread_reuse, NULL, suite_setup, NULL, NULL, NULL);
