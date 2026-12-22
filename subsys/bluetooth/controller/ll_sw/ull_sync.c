@@ -357,7 +357,7 @@ void ull_sync_setup_from_sync_transfer(struct ll_conn *conn, uint16_t service_da
 		da = DIV_ROUND_UP(da * (uint64_t)event_delta, USEC_PER_SEC);
 
 		db = (uint64_t)(local_sca_ppm + lll_clock_ppm_get(sender_sca)) * conn_interval_us;
-		db = DIV_ROUND_UP(db * (uint64_t)(conn->llcp.prep.event_counter -
+		db = DIV_ROUND_UP(db * (uint16_t)(conn->llcp.prep.event_counter -
 						  sync_conn_event_count), USEC_PER_SEC);
 
 		d = DIV_ROUND_UP((da + db) * (USEC_PER_SEC + local_sca_ppm +
