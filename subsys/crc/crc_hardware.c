@@ -16,14 +16,12 @@ LOG_MODULE_REGISTER(crc, CONFIG_CRC_LOG_LEVEL);
  */
 #define CRC32C_XOR_OUT 0xFFFFFFFFUL
 
-static const struct device *const crc_dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_crc));
-
-static int crc_operation(const struct device *const dev, struct crc_ctx *ctx, const uint8_t *src,
-			 size_t len)
+static __maybe_unused int crc_operation(struct crc_ctx *ctx, const uint8_t *src, size_t len)
 {
+	const struct device *const crc_dev = crc_get_default_device();
 	int ret;
 
-	if (!device_is_ready((crc_dev))) {
+	if ((crc_dev == NULL) || !device_is_ready(crc_dev)) {
 		return -ENODEV;
 	}
 
@@ -65,7 +63,7 @@ uint8_t crc4(const uint8_t *src, size_t len, uint8_t polynomial, uint8_t initial
 		.reversed = flag_reversed,
 	};
 
-	ret = crc_operation(crc_dev, &ctx, src, len);
+	ret = crc_operation(&ctx, src, len);
 	if (ret != 0) {
 		LOG_ERR("CRC operation failed: %d", ret);
 		return 0;
@@ -87,7 +85,7 @@ uint8_t crc4_ti(uint8_t seed, const uint8_t *src, size_t len)
 		.reversed = 0,
 	};
 
-	ret = crc_operation(crc_dev, &ctx, src, len);
+	ret = crc_operation(&ctx, src, len);
 	if (ret != 0) {
 		LOG_ERR("CRC operation failed: %d", ret);
 		return 0;
@@ -109,7 +107,7 @@ uint8_t crc7_be(uint8_t seed, const uint8_t *src, size_t len)
 		.reversed = 0,
 	};
 
-	ret = crc_operation(crc_dev, &ctx, src, len);
+	ret = crc_operation(&ctx, src, len);
 	if (ret != 0) {
 		LOG_ERR("CRC operation failed: %d", ret);
 		return 0;
@@ -137,7 +135,7 @@ uint8_t crc8(const uint8_t *src, size_t len, uint8_t polynomial, uint8_t initial
 		ctx.reversed = CRC_FLAG_REVERSE_OUTPUT | CRC_FLAG_REVERSE_INPUT;
 	}
 
-	ret = crc_operation(crc_dev, &ctx, src, len);
+	ret = crc_operation(&ctx, src, len);
 	if (ret != 0) {
 		LOG_ERR("CRC operation failed: %d", ret);
 		return 0;
@@ -158,7 +156,7 @@ uint8_t crc8_rohc(uint8_t initial_value, const void *buf, size_t len)
 		.reversed = CRC_FLAG_REVERSE_OUTPUT | CRC_FLAG_REVERSE_INPUT,
 	};
 
-	ret = crc_operation(crc_dev, &ctx, buf, len);
+	ret = crc_operation(&ctx, buf, len);
 	if (ret != 0) {
 		LOG_ERR("CRC operation failed: %d", ret);
 		return 0;
@@ -180,7 +178,7 @@ uint8_t crc8_ccitt(uint8_t initial_value, const void *buf, size_t len)
 		.reversed = 0,
 	};
 
-	ret = crc_operation(crc_dev, &ctx, buf, len);
+	ret = crc_operation(&ctx, buf, len);
 	if (ret != 0) {
 		LOG_ERR("CRC operation failed: %d", ret);
 		return 0;
@@ -202,7 +200,7 @@ uint16_t crc16(uint16_t poly, uint16_t seed, const uint8_t *src, size_t len)
 		.reversed = 0,
 	};
 
-	ret = crc_operation(crc_dev, &ctx, src, len);
+	ret = crc_operation(&ctx, src, len);
 	if (ret != 0) {
 		LOG_ERR("CRC operation failed: %d", ret);
 		return 0;
@@ -224,7 +222,7 @@ uint16_t crc16_reflect(uint16_t poly, uint16_t seed, const uint8_t *src, size_t 
 		.reversed = CRC_FLAG_REVERSE_OUTPUT | CRC_FLAG_REVERSE_INPUT,
 	};
 
-	ret = crc_operation(crc_dev, &ctx, src, len);
+	ret = crc_operation(&ctx, src, len);
 	if (ret != 0) {
 		LOG_ERR("CRC operation failed: %d", ret);
 		return 0;
@@ -245,7 +243,7 @@ uint16_t crc16_ccitt(uint16_t seed, const uint8_t *src, size_t len)
 		.reversed = CRC_FLAG_REVERSE_OUTPUT | CRC_FLAG_REVERSE_INPUT,
 	};
 
-	ret = crc_operation(crc_dev, &ctx, src, len);
+	ret = crc_operation(&ctx, src, len);
 	if (ret != 0) {
 		LOG_ERR("CRC operation failed: %d", ret);
 		return 0;
@@ -267,7 +265,7 @@ uint16_t crc16_itu_t(uint16_t seed, const uint8_t *src, size_t len)
 		.reversed = 0,
 	};
 
-	ret = crc_operation(crc_dev, &ctx, src, len);
+	ret = crc_operation(&ctx, src, len);
 	if (ret != 0) {
 		LOG_ERR("CRC operation failed: %d", ret);
 		return 0;
@@ -289,7 +287,7 @@ uint32_t crc24_pgp_update(uint32_t crc, const uint8_t *data, size_t len)
 		.reversed = 0,
 	};
 
-	ret = crc_operation(crc_dev, &ctx, data, len);
+	ret = crc_operation(&ctx, data, len);
 	if (ret != 0) {
 		LOG_ERR("CRC operation failed: %d", ret);
 		return 0;
@@ -320,7 +318,7 @@ uint32_t crc32_c(uint32_t crc, const uint8_t *buf, size_t len, bool first_pkt, b
 		.reversed = CRC_FLAG_REVERSE_OUTPUT | CRC_FLAG_REVERSE_INPUT,
 	};
 
-	ret = crc_operation(crc_dev, &ctx, buf, len);
+	ret = crc_operation(&ctx, buf, len);
 	if (ret != 0) {
 		LOG_ERR("CRC operation failed: %d", ret);
 		return 0;
@@ -344,7 +342,7 @@ uint32_t crc32_ieee_update(uint32_t crc, const uint8_t *buf, size_t len)
 		.reversed = CRC_FLAG_REVERSE_OUTPUT | CRC_FLAG_REVERSE_INPUT,
 	};
 
-	ret = crc_operation(crc_dev, &ctx, buf, len);
+	ret = crc_operation(&ctx, buf, len);
 	if (ret != 0) {
 		LOG_ERR("CRC operation failed: %d", ret);
 		return 0;
@@ -371,7 +369,7 @@ uint32_t crc32_k_4_2_update(uint32_t crc, const uint8_t *const data, const size_
 		.reversed = 0,
 	};
 
-	ret = crc_operation(crc_dev, &ctx, data, len);
+	ret = crc_operation(&ctx, data, len);
 	if (ret != 0) {
 		LOG_ERR("CRC operation failed: %d", ret);
 		return 0;
@@ -393,7 +391,7 @@ uint32_t crc32_mpeg2_update(uint32_t crc, const uint8_t *data, size_t len)
 		.reversed = 0,
 	};
 
-	ret = crc_operation(crc_dev, &ctx, data, len);
+	ret = crc_operation(&ctx, data, len);
 	if (ret != 0) {
 		LOG_ERR("CRC operation failed: %d", ret);
 		return 0;
