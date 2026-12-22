@@ -56,8 +56,8 @@ Below is an example of building and flashing the :zephyr:code-sample:`blinky` ap
 Using MCUboot
 =============
 
-The ``pico_plus2/rp2350b/m33_0/mcuboot`` board target divides the flash for use
-with :ref:`MCUboot <mcuboot>`:
+The ``pico_plus2/rp2350b/m33_0/mcuboot`` and ``pico_plus2/rp2350b/hazard3_0/mcuboot``
+board targets divide the flash for use with :ref:`MCUboot <mcuboot>`:
 
 +---------------+------------+----------+
 | Partition     | Offset     | Size     |
@@ -84,7 +84,7 @@ together:
 
 .. note::
 
-   Do not use the ``uf2`` runner with this board target. The UF2 file of the
+   Do not use the ``uf2`` runner with these board targets. The UF2 file of the
    application is made from the unsigned image, which MCUboot does not boot.
 
 .. target-notes::
