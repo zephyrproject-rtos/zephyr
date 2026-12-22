@@ -19,10 +19,7 @@ if(CMAKE_C_COMPILER_ID STREQUAL "Clang"
   OR CMAKE_C_COMPILER_ID STREQUAL "IntelLLVM")
   zephyr_compile_options(-Qunused-arguments)
 
-  zephyr_cc_option(
-    -m32
-    -gdwarf-2
-    )
+  zephyr_cc_option(-m32)
 endif()
 
 if(CONFIG_X86_MMX)
