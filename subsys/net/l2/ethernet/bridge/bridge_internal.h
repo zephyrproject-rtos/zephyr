@@ -58,6 +58,42 @@ static inline bool eth_bridge_port_is_forwarding(struct net_if *iface)
 	return eth_bridge_port_get_state(iface) == ETH_BRIDGE_PORT_STATE_FORWARDING;
 }
 
+#if defined(NET_ETH_MCAST_FILTER_SUPPORTED)
+/**
+ * @brief Get the L2 multicast groups joined on a bridge interface
+ *
+ * The groups are tracked by the Ethernet L2 like those of an Ethernet
+ * interface, see net_eth_mcast_addr_add(), and are protected by its lock.
+ *
+ * @param br Bridge interface
+ *
+ * @return An array of NET_ETH_MCAST_FILTER_COUNT addresses
+ */
+struct net_eth_mcast_addr *eth_bridge_mcast_addrs(struct net_if *br);
+
+/**
+ * @brief Tell the Ethernet L2 that a port was added to or removed from a bridge
+ *
+ * The device of a port listens to the L2 multicast groups of the bridge
+ * interface on top of those of the port itself. It is told about the groups of
+ * the bridge interface here, and about those joined or left later as long as
+ * it is a port. Implemented by the Ethernet L2.
+ *
+ * @param br Bridge interface
+ * @param port Ethernet interface of the port
+ * @param add True if the port was added, false if it is removed
+ */
+void net_eth_mcast_bridge_port_update(struct net_if *br, struct net_if *port, bool add);
+#else
+static inline void net_eth_mcast_bridge_port_update(struct net_if *br, struct net_if *port,
+						     bool add)
+{
+	ARG_UNUSED(br);
+	ARG_UNUSED(port);
+	ARG_UNUSED(add);
+}
+#endif /* NET_ETH_MCAST_FILTER_SUPPORTED */
+
 /**
  * @brief Learn the port of a source MAC address
  *
