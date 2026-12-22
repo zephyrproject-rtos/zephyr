@@ -28,6 +28,25 @@
 #define FP_GUARD_EXTRA_SIZE	0
 #endif
 
+#if defined(CONFIG_MPU_STACK_GUARD) && defined(CONFIG_FPU_SHARING)
+#ifdef CONFIG_EXTRA_EXCEPTION_INFO
+#define STACKED_EXTRA_INFO_SIZE	(sizeof(struct __extra_esf_info) + \
+				 sizeof(_callee_saved_t))
+#else
+#define STACKED_EXTRA_INFO_SIZE	0
+#endif
+/*
+ * Exception entry stacks the basic frame, the FP context and the extra
+ * information below the lowest legitimate stack pointer, into the guard. A
+ * guard shorter than that frame leaves part of the frame in the object
+ * below the thread stack instead of faulting.
+ */
+BUILD_ASSERT(MPU_GUARD_ALIGN_AND_SIZE_FLOAT >=
+	     SIZEOF_FIELD(struct arch_esf, basic) + sizeof(struct __fpu_sf) +
+	     STACKED_EXTRA_INFO_SIZE,
+	     "FP MPU stack guard is shorter than the exception stack frame");
+#endif
+
 #ifndef EXC_RETURN_FTYPE
 /* bit [4] allocate stack for floating-point context: 0=done 1=skipped  */
 #define EXC_RETURN_FTYPE           (0x00000010UL)
