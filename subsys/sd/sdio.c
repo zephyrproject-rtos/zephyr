@@ -58,9 +58,8 @@ static int sdio_send_ocr(struct sd_card *card, uint32_t ocr)
 				/* Card is not a supported SD device */
 				return -ENOTSUP;
 			}
-			/* Card has IO present, return zero to
-			 * indicate SDIO card
-			 */
+			/* Save probed OCR and return zero to indicate SDIO card */
+			card->ocr = cmd.response[0U];
 			return 0;
 		}
 		/* Check to see if card is busy with power up */
@@ -282,8 +281,8 @@ static int sdio_read_cccr(struct sd_card *card)
 			card->cccr_flags |= SDIO_SUPPORT_HS;
 		}
 	}
-	if (cccr_ver >= SDIO_CCCR_CCCR_REV_3_00 &&
-		(card->flags & SD_1800MV_FLAG)) {
+	if (IS_ENABLED(CONFIG_SD_UHS_PROTOCOL) && cccr_ver >= SDIO_CCCR_CCCR_REV_3_00 &&
+	    (card->flags & SD_1800MV_FLAG)) {
 		/* Read UHS properties */
 		ret = sdio_io_rw_direct(card, SDIO_IO_READ, SDIO_FUNC_NUM_0,
 			SDIO_CCCR_UHS, 0, &data);
@@ -572,22 +571,41 @@ int sdio_card_init(struct sd_card *card)
 {
 	int ret;
 	uint32_t ocr_arg = 0U;
+	uint32_t host_ocr = 0U;
 	uint32_t cid[4] = {0};
 
-	/* Probe card with SDIO OCR CM5 */
+	/* Probe card with SDIO OCR CMD5 */
+	card->ocr = 0U;
 	ret = sdio_send_ocr(card, ocr_arg);
 	if (ret) {
 		return ret;
 	}
 	/* Card responded to CMD5, type is SDIO */
 	card->type = CARD_SDIO;
-	/* Set voltage window */
-	if (card->host_props.host_caps.vol_300_support) {
-		ocr_arg |= SD_OCR_VDD29_30FLAG;
+	/* Build host voltage window from capabilities */
+	if (card->host_props.host_caps.vol_330_support != 0U) {
+		host_ocr |= (SD_OCR_VDD32_33FLAG | SD_OCR_VDD33_34FLAG);
 	}
-	ocr_arg |= (SD_OCR_VDD32_33FLAG | SD_OCR_VDD33_34FLAG);
+	if (card->host_props.host_caps.vol_300_support != 0U) {
+		host_ocr |= (SD_OCR_VDD29_30FLAG | SD_OCR_VDD30_31FLAG);
+	}
+	/*
+	 * Start from the probed card OCR and mask to host-supported VDD
+	 * windows. When host_ocr == 0U (e.g., a fixed-1.8V host advertising no
+	 * 3.x VDD window), the probed card OCR window is retained unmodified
+	 * because SDIO OCR has no 1.8V VDD bit and sending a zero VDD mask is
+	 * treated as a probe.
+	 */
+	ocr_arg = card->ocr & SDIO_IO_OCR_MASK;
+	if (host_ocr != 0U) {
+		ocr_arg &= host_ocr;
+		if (ocr_arg == 0U) {
+			LOG_ERR("No common SDIO voltage window");
+			return -ENOTSUP;
+		}
+	}
 	if (IS_ENABLED(CONFIG_SDHC_SUPPORTS_NATIVE_MODE) &&
-		card->host_props.host_caps.vol_180_support) {
+	    card->host_props.host_caps.vol_180_support) {
 		/* See if the card also supports 1.8V */
 		ocr_arg |= SD_OCR_SWITCH_18_REQ_FLAG;
 	}
@@ -595,9 +613,19 @@ int sdio_card_init(struct sd_card *card)
 	if (ret) {
 		return ret;
 	}
-	if (card->ocr & SD_OCR_SWITCH_18_ACCEPT_FLAG) {
+	if (card->bus_io.signal_voltage == SD_VOL_1_8_V) {
+		/*
+		 * Per SDIO Simplified Specification Version 3.00, section 3.1.2:
+		 * If the bus is already operating at 1.8V, the card clears S18A
+		 * in its R4 response because no voltage switch is required.
+		 * Mark 1.8V signalling support directly.
+		 */
+		card->flags |= SD_1800MV_FLAG;
+	} else if (card->ocr & SD_OCR_SWITCH_18_ACCEPT_FLAG) {
 		LOG_DBG("Card supports 1.8V signalling");
 		card->flags |= SD_1800MV_FLAG;
+	} else {
+		/* Card does not support 1.8V signalling */
 	}
 	/* Check OCR voltage window */
 	if (card->ocr & SD_OCR_VDD29_30FLAG) {
