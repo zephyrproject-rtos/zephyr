@@ -388,9 +388,19 @@ static void settle(void)
 	drain_bt_workq();
 }
 
-/* Return the local public key requested by bt_enable() or by an earlier test once it is published,
- * or NULL if it is not within ECC_TIMEOUT. Polled, as waiting for it with bt_pub_key_gen() would
- * request a key when there is none.
+/* Request the local public key, unless there is one or this has requested it already */
+static int pub_key_request(void)
+{
+	static struct bt_pub_key_cb cb;
+	int err;
+
+	err = bt_pub_key_gen(&cb);
+
+	return (err == -EALREADY) ? 0 : err;
+}
+
+/* Return the local public key requested by the test once it is published, or NULL if it is not
+ * within ECC_TIMEOUT.
  */
 static const uint8_t *wait_for_pub_key(void)
 {
@@ -462,6 +472,7 @@ static void before(void *fixture)
 	seen.key = false;
 	seen.on_bt_workq = false;
 
+	zassert_ok(pub_key_request());
 	zassert_not_null(wait_for_pub_key(), "Local public key not generated");
 }
 
@@ -499,12 +510,9 @@ static ZTEST(host_ecc_context, test_pub_key_delivered_on_bt_workq)
 	int enable_err;
 	int gen_err;
 
-	/* Registered while the key requested by the enable is generated */
 	disable_err = bt_disable();
-	(void)atomic_set(&keygen.hold, 1);
 	enable_err = bt_enable(NULL);
 	gen_err = bt_pub_key_gen(&cb);
-	keygen_release();
 
 	zassert_ok(disable_err);
 	zassert_ok(enable_err);
@@ -562,9 +570,8 @@ static ZTEST(host_ecc_context, test_pub_key_delivery_after_disable)
 	k_work_init(&blocker.work, workq_blocker_handler);
 	k_sem_init(&blocker.release, 0, 1);
 
-	/* The key requested by the enable is generated while the other threads run, and its
-	 * delivery waits behind the blocker. Nothing is asserted before the releases, which a
-	 * failed assertion would skip.
+	/* The key is generated while the other threads run, and its delivery waits behind the
+	 * blocker. Nothing is asserted before the releases, which a failed assertion would skip.
 	 */
 	disable_err[0] = bt_disable();
 	(void)atomic_set(&keygen.hold, 1);
@@ -591,11 +598,12 @@ static ZTEST(host_ecc_context, test_pub_key_delivery_after_disable)
 	zassert_is_null(bt_pub_key_get(), "Public key published after the disable");
 
 	zassert_ok(bt_enable(NULL));
+	zassert_ok(pub_key_request());
 	zassert_not_null(wait_for_pub_key(), "No public key after the enable");
 }
 
-/* A DH Key calculation still pending when bt_disable() comes does not keep the next bt_enable()
- * from generating a new public key.
+/* A DH Key calculation still pending when bt_disable() comes does not keep a new public key from
+ * being generated after the next bt_enable().
  */
 static ZTEST(host_ecc_context, test_pub_key_after_disable_during_dh_key)
 {
@@ -604,6 +612,7 @@ static ZTEST(host_ecc_context, test_pub_key_after_disable_during_dh_key)
 	const uint8_t *key;
 	int disable_err;
 	int enable_err;
+	int gen_err;
 	int dh_err;
 
 	(void)memcpy(old_key, bt_pub_key_get(), sizeof(old_key));
@@ -618,6 +627,7 @@ static ZTEST(host_ecc_context, test_pub_key_after_disable_during_dh_key)
 	dh_err = bt_dh_key_gen(old_key, record_call);
 	disable_err = bt_disable();
 	enable_err = bt_enable(NULL);
+	gen_err = pub_key_request();
 
 	k_sem_give(&blocker.release);
 	settle();
@@ -626,13 +636,14 @@ static ZTEST(host_ecc_context, test_pub_key_after_disable_during_dh_key)
 	zassert_ok(dh_err);
 	zassert_ok(disable_err);
 	zassert_ok(enable_err);
+	zassert_ok(gen_err);
 	zassert_not_null(key, "No public key after the enable");
 	zassert_false(util_memeq(key, old_key, sizeof(old_key)),
 		      "Public key of the previous enable kept");
 }
 
-/* A generation queued before bt_disable() can still be running when the next bt_enable() requests
- * a key, which queues it once more. The key published for that request must stay.
+/* A generation queued before bt_disable() can still be running when a key is requested after the
+ * next bt_enable(), which queues it once more. The key published for that request must stay.
  */
 static ZTEST(host_ecc_context, test_pub_key_kept_after_queued_again)
 {
@@ -640,36 +651,38 @@ static ZTEST(host_ecc_context, test_pub_key_kept_after_queued_again)
 	static struct workq_blocker blocker;
 	int disable_err[2];
 	int enable_err[2];
-	int gen_err;
+	int gen_err[2];
 
 	k_work_init(&blocker.work, workq_blocker_handler);
 	k_sem_init(&blocker.release, 0, 1);
 	zassert_equal(ecc_workq_submit(&blocker.work), 1, "Work item not queued");
 
-	/* The generation requested by the enable waits behind the blocker, and the disable ends its
-	 * request. Nothing is asserted before the releases, which a failed assertion would skip.
+	/* The generation waits behind the blocker, and the disable ends its request. Nothing is
+	 * asserted before the releases, which a failed assertion would skip.
 	 */
 	disable_err[0] = bt_disable();
 	enable_err[0] = bt_enable(NULL);
+	gen_err[0] = pub_key_request();
 	disable_err[1] = bt_disable();
 
-	/* The generation queued by the first enable gets to run, and is held if it starts: it can
-	 * still be running when the key is requested again.
+	/* The generation requested first gets to run, and is held if it starts: it can still be
+	 * running when the key is requested again.
 	 */
 	(void)atomic_set(&keygen.hold, 1);
 	k_sem_give(&blocker.release);
 	run_other_threads();
 	enable_err[1] = bt_enable(NULL);
-	gen_err = bt_pub_key_gen(&cb);
+	gen_err[1] = bt_pub_key_gen(&cb);
 
 	keygen_release();
 	settle();
 
 	zassert_ok(disable_err[0]);
 	zassert_ok(enable_err[0]);
+	zassert_ok(gen_err[0]);
 	zassert_ok(disable_err[1]);
 	zassert_ok(enable_err[1]);
-	zassert_ok(gen_err);
+	zassert_ok(gen_err[1]);
 	zassert_equal(seen.calls, 1U, "Public key callback called %u times", seen.calls);
 	zassert_true(seen.key, "No public key");
 	zassert_not_null(bt_pub_key_get(), "No public key published");
@@ -699,8 +712,8 @@ static void hold_delivery(const uint8_t key[BT_PUB_KEY_LEN])
 	__ASSERT_NO_MSG(err == 0);
 }
 
-/* OOB data asked for after bt_disable() and bt_enable(), before the new key is there, waits for it
- * instead of being made with the previous one.
+/* OOB data asked for after bt_disable() and bt_enable() waits for a new key instead of being made
+ * with the previous one.
  */
 static ZTEST(host_ecc_context, test_oob_data_waits_for_new_pub_key)
 {
@@ -716,11 +729,8 @@ static ZTEST(host_ecc_context, test_oob_data_waits_for_new_pub_key)
 	disable_err = bt_disable();
 	(void)atomic_set(&keygen.hold, 1);
 	enable_err = bt_enable(NULL);
-	entered_err = k_sem_take(&keygen.entered, ECC_TIMEOUT);
-
-	/* The OOB thread asks for the data while the generation is held */
 	start_err = oob_start(0);
-	run_other_threads();
+	entered_err = k_sem_take(&keygen.entered, ECC_TIMEOUT);
 	keygen_release();
 
 	join_err = k_thread_join(&oob_threads[0], ECC_TIMEOUT);
@@ -754,8 +764,8 @@ static void oob_request_handler(struct k_work *work)
 	k_sem_give(&req->done);
 }
 
-/* OOB data asked for on the Bluetooth workqueue while the new key is generated is refused at once:
- * the key is delivered on that workqueue, so a wait for it there could only time out.
+/* OOB data asked for on the Bluetooth workqueue without a key is refused at once: the key is
+ * delivered on that workqueue, so a wait for it there could only time out.
  */
 static ZTEST(host_ecc_context, test_oob_data_on_bt_workq_without_key)
 {
@@ -773,9 +783,9 @@ static ZTEST(host_ecc_context, test_oob_data_on_bt_workq_without_key)
 	disable_err = bt_disable();
 	(void)atomic_set(&keygen.hold, 1);
 	enable_err = bt_enable(NULL);
-	entered_err = k_sem_take(&keygen.entered, ECC_TIMEOUT);
 	submit_ret = bt_work_submit(&req.work);
 	done_err = k_sem_take(&req.done, ECC_TIMEOUT);
+	entered_err = k_sem_take(&keygen.entered, ECC_TIMEOUT);
 	keygen_release();
 	settle();
 
@@ -805,14 +815,10 @@ static ZTEST(host_ecc_context, test_oob_data_while_pub_key_delivered)
 	k_sem_init(&delivery.entered, 0, 1);
 	k_sem_init(&delivery.release, 0, 1);
 
-	/* A failed generation leaves SMP without a key */
 	disable_err = bt_disable();
-	(void)atomic_set(&keygen.fail, 1);
 	enable_err = bt_enable(NULL);
-	settle();
 	zassert_ok(disable_err);
 	zassert_ok(enable_err);
-	zassert_is_null(bt_pub_key_get(), "Public key generated");
 
 	/* The first caller requests a new key and waits for it, and the delivery of the key is
 	 * held after its publication. Nothing is asserted before the releases, which a failed
@@ -861,10 +867,13 @@ static ZTEST(host_ecc_context, test_oob_data_while_pub_key_delivered)
 }
 
 /* smp.c is built with its bt_pub_key_get() calls renamed to this function (see CMakeLists.txt):
- * when armed and there is no key, the key is generated and delivered before SMP gets the NULL it
- * read.
+ * when armed for a thread and there is no key, the key is generated and delivered before SMP gets
+ * the NULL it read in that thread.
  */
-static atomic_t delivery_after_get;
+static struct {
+	atomic_t armed;
+	k_tid_t thread;
+} delivery_after_get;
 
 const uint8_t *test_bt_pub_key_get(void);
 
@@ -872,9 +881,11 @@ const uint8_t *test_bt_pub_key_get(void)
 {
 	const uint8_t *key = bt_pub_key_get();
 
-	if (key == NULL && atomic_cas(&delivery_after_get, 1, 0)) {
-		keygen_release();
-		k_sleep(K_MSEC(10));
+	if (key == NULL && delivery_after_get.thread == k_current_get()) {
+		if (atomic_cas(&delivery_after_get.armed, 1, 0)) {
+			keygen_release();
+			run_other_threads();
+		}
 	}
 
 	return key;
@@ -1015,30 +1026,26 @@ static void pairing_reset(void)
 	test_conn = NULL;
 }
 
-/* Gets connected as peripheral and starts the security procedure, delivering
- * the key while it starts if asked
- */
-static void pairing_connect(struct pairing_errs *errs, bool deliver_during_start)
+/* Gets connected as peripheral and starts the security procedure */
+static void pairing_connect(struct pairing_errs *errs)
 {
 	errs->adv = bt_le_adv_start(BT_LE_ADV_CONN_FAST_1, NULL, 0, NULL, 0);
 	inject_conn_complete(BT_HCI_ROLE_PERIPHERAL);
 	(void)k_sem_take(&connected_sem, ECC_TIMEOUT);
 
-	atomic_set(&delivery_after_get, deliver_during_start ? 1 : 0);
 	errs->sec =
 		(test_conn != NULL) ? bt_conn_set_security(test_conn, BT_SECURITY_L2) : -ENOTCONN;
-	atomic_clear(&delivery_after_get);
 }
 
-/* Re-enables with the key generation held, then connects */
-static void pairing_start(struct pairing_errs *errs, bool deliver_during_start)
+/* Re-enables, which leaves no key and holds its generation, then connects */
+static void pairing_start(struct pairing_errs *errs)
 {
 	pairing_reset();
 
 	errs->disable = bt_disable();
 	atomic_set(&keygen.hold, 1);
 	errs->enable = bt_enable(NULL);
-	pairing_connect(errs, deliver_during_start);
+	pairing_connect(errs);
 }
 
 static void pairing_end(void)
@@ -1064,44 +1071,15 @@ static void pairing_assert_started(const struct pairing_errs *errs)
 		     "No Security Request sent");
 }
 
-/* A pairing started while the key of an enable is generated sends the key once
- * it is there, also when the key arrives while the pairing is being started.
- * Nothing is asserted before the end of the pairing, which a failed assertion
- * would skip.
+/* A security procedure of a peripheral needs no key until the central starts a pairing. A pairing
+ * that reaches the public key exchange before the key is there waits for it instead of sending the
+ * one of the previous enable.
  */
-static ZTEST(host_ecc_context, test_pairing_started_during_pub_key_delivery)
+static ZTEST(host_ecc_context, test_pairing_waits_for_pub_key)
 {
 	struct pairing_errs errs;
 	const uint8_t *key;
-	bool rsp_sent;
-	bool pkey_sent;
-
-	pairing_start(&errs, true);
-	keygen_release();
-	settle();
-
-	inject_smp(BT_SMP_CMD_PAIRING_REQ, &pairing_req, sizeof(pairing_req));
-	rsp_sent = smp_sent(BT_SMP_CMD_PAIRING_RSP);
-	inject_smp(BT_SMP_CMD_PUBLIC_KEY, central_pkey, sizeof(central_pkey));
-	pkey_sent = smp_sent(BT_SMP_CMD_PUBLIC_KEY);
-
-	pairing_end();
-	key = bt_pub_key_get();
-
-	pairing_assert_started(&errs);
-	zassert_true(rsp_sent, "No Pairing Response sent");
-	zassert_true(pkey_sent, "Public key not sent");
-	zassert_not_null(key, "No public key published");
-	zassert_mem_equal(smp_tx.pkey, key, BT_PUB_KEY_LEN, "Another public key sent");
-}
-
-/* A pairing that reaches the public key exchange before the key of a re-enable
- * is there waits for that key instead of sending the previous one.
- */
-static ZTEST(host_ecc_context, test_pairing_waits_for_pub_key_of_enable)
-{
-	struct pairing_errs errs;
-	const uint8_t *key;
+	bool requested_early;
 	bool pkey_sent;
 
 	/* With the generation on the system workqueue, holding it also holds
@@ -1109,7 +1087,12 @@ static ZTEST(host_ecc_context, test_pairing_waits_for_pub_key_of_enable)
 	 */
 	Z_TEST_SKIP_IFNDEF(CONFIG_BT_LONG_WQ);
 
-	pairing_start(&errs, false);
+	/* Nothing is asserted before the end of the pairing, which a failed
+	 * assertion would skip.
+	 */
+	pairing_start(&errs);
+	run_other_threads();
+	requested_early = (k_sem_count_get(&keygen.entered) != 0U);
 
 	inject_smp(BT_SMP_CMD_PAIRING_REQ, &pairing_req, sizeof(pairing_req));
 	inject_smp(BT_SMP_CMD_PUBLIC_KEY, central_pkey, sizeof(central_pkey));
@@ -1119,10 +1102,11 @@ static ZTEST(host_ecc_context, test_pairing_waits_for_pub_key_of_enable)
 	settle();
 	pkey_sent = smp_sent(BT_SMP_CMD_PUBLIC_KEY);
 
-	pairing_end();
 	key = bt_pub_key_get();
+	pairing_end();
 
 	pairing_assert_started(&errs);
+	zassert_false(requested_early, "Public key generated before the pairing");
 	zassert_true(atomic_test_bit(&smp_tx.codes, BT_SMP_CMD_PAIRING_RSP),
 		     "No Pairing Response sent");
 	zassert_true(pkey_sent, "Public key not sent");
@@ -1149,14 +1133,14 @@ static ZTEST(host_ecc_context, test_pairing_with_pub_key_from_before_enable)
 	gen_err = bt_pub_key_gen(&cb);
 	settle();
 	errs.enable = bt_enable(NULL);
-	pairing_connect(&errs, false);
+	pairing_connect(&errs);
 
 	inject_smp(BT_SMP_CMD_PAIRING_REQ, &pairing_req, sizeof(pairing_req));
 	inject_smp(BT_SMP_CMD_PUBLIC_KEY, central_pkey, sizeof(central_pkey));
 	pkey_sent = smp_sent(BT_SMP_CMD_PUBLIC_KEY);
 
-	pairing_end();
 	key = bt_pub_key_get();
+	pairing_end();
 
 	zassert_ok(gen_err);
 	zassert_true(seen.key, "No key generated after the disable");
@@ -1165,30 +1149,6 @@ static ZTEST(host_ecc_context, test_pairing_with_pub_key_from_before_enable)
 	zassert_not_null(key, "No public key published");
 	zassert_mem_equal(smp_tx.pkey, key, BT_PUB_KEY_LEN, "Another public key sent");
 }
-
-/* smp.c is built with its z_impl_atomic_or() calls renamed to this function (see CMakeLists.txt):
- * when armed for a thread, the key is generated and delivered just before the next atomic OR of
- * SMP in that thread.
- */
-static struct {
-	atomic_t armed;
-	k_tid_t thread;
-} delivery_before_or;
-
-#if defined(CONFIG_TEST_ATOMIC_OPERATIONS_C)
-atomic_val_t test_z_impl_atomic_or(atomic_t *target, atomic_val_t value);
-
-atomic_val_t test_z_impl_atomic_or(atomic_t *target, atomic_val_t value)
-{
-	if (delivery_before_or.thread == k_current_get() &&
-	    atomic_cas(&delivery_before_or.armed, 1, 0)) {
-		keygen_release();
-		k_sleep(K_MSEC(10));
-	}
-
-	return z_impl_atomic_or(target, value);
-}
-#endif /* CONFIG_TEST_ATOMIC_OPERATIONS_C */
 
 static K_SEM_DEFINE(pairing_confirm_sem, 0, 1);
 
@@ -1205,9 +1165,9 @@ static void auth_cancel_cb(struct bt_conn *conn)
 }
 
 /* As central, a Just Works pairing that the peripheral requested and that the
- * application confirms while the key of an enable is generated sends the key
- * once it is there, also when the key arrives during the confirmation. The
- * confirmation exists only with legacy pairing enabled.
+ * application confirms while the key is generated sends the key once it is
+ * there, also when the key arrives during the confirmation. The confirmation
+ * exists only with legacy pairing enabled.
  */
 static ZTEST(host_ecc_context, test_pairing_confirm_during_pub_key_delivery)
 {
@@ -1229,7 +1189,6 @@ static ZTEST(host_ecc_context, test_pairing_confirm_during_pub_key_delivery)
 	bool pkey_sent;
 
 	Z_TEST_SKIP_IFDEF(CONFIG_BT_SMP_SC_PAIR_ONLY);
-	Z_TEST_SKIP_IFNDEF(CONFIG_TEST_ATOMIC_OPERATIONS_C);
 
 	pairing_reset();
 	k_sem_reset(&pairing_confirm_sem);
@@ -1253,17 +1212,17 @@ static ZTEST(host_ecc_context, test_pairing_confirm_during_pub_key_delivery)
 	inject_smp(BT_SMP_CMD_PAIRING_RSP, &pairing_req, sizeof(pairing_req));
 	confirm_requested = k_sem_take(&pairing_confirm_sem, ECC_TIMEOUT);
 
-	delivery_before_or.thread = k_current_get();
-	atomic_set(&delivery_before_or.armed, 1);
+	delivery_after_get.thread = k_current_get();
+	(void)atomic_set(&delivery_after_get.armed, 1);
 	confirm_err = (test_conn != NULL) ? bt_conn_auth_pairing_confirm(test_conn) : -ENOTCONN;
-	atomic_clear(&delivery_before_or.armed);
+	(void)atomic_clear(&delivery_after_get.armed);
 	keygen_release();
 	settle();
 	pkey_sent = smp_sent(BT_SMP_CMD_PUBLIC_KEY);
 
+	key = bt_pub_key_get();
 	pairing_end();
 	(void)bt_conn_auth_cb_register(NULL);
-	key = bt_pub_key_get();
 
 	zassert_ok(disable_err);
 	zassert_ok(enable_err);

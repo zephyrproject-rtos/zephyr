@@ -2990,12 +2990,20 @@ struct bt_le_oob {
  * @note This function randomly generates cryptographic material used in the pairing process, and
  *       should be called again for each new pairing process.
  *
+ * @note The LE Secure Connections OOB data needs a public key. If there is none yet, it is
+ *       generated and the function waits for it. The function cannot wait on the Bluetooth
+ *       workqueue, where most callbacks run, nor, without @kconfig{CONFIG_BT_LONG_WQ}, on the
+ *       system workqueue: there it returns -EAGAIN until the key has been generated. Use
+ *       @ref bt_id_get to only get the identity address.
+ *
  * @param[in]  id  Local identity handle (typically @ref BT_ID_DEFAULT). Corresponds to the identity
  *                 address this function will be called for.
  * @param[out] oob LE OOB information
  *
- * @return Zero on success or error code otherwise, positive in case of
- *         protocol error or negative (POSIX) in case of stack internal error.
+ * @retval 0 Success
+ * @retval -EAGAIN Bluetooth is not ready, or the public key is not available yet
+ * @return Other error code, positive in case of protocol error or negative (POSIX) in case of
+ *         stack internal error.
  */
 int bt_le_oob_get_local(uint8_t id, struct bt_le_oob *oob);
 
@@ -3020,11 +3028,19 @@ int bt_le_oob_get_local(uint8_t id, struct bt_le_oob *oob);
  * @note This function randomly generates cryptographic material used in the pairing process, and
  *       should be called again for each new pairing process.
  *
+ * @note The LE Secure Connections OOB data needs a public key. If there is none yet, it is
+ *       generated and the function waits for it. The function cannot wait on the Bluetooth
+ *       workqueue, where most callbacks run, nor, without @kconfig{CONFIG_BT_LONG_WQ}, on the
+ *       system workqueue: there it returns -EAGAIN until the key has been generated. Use
+ *       @ref bt_le_ext_adv_get_info to only get the address.
+ *
  * @param[in]  adv The advertising set object
  * @param[out] oob LE OOB information
  *
- * @return Zero on success or error code otherwise, positive in case
- * of protocol error or negative (POSIX) in case of stack internal error.
+ * @retval 0 Success
+ * @retval -EAGAIN Bluetooth is not ready, or the public key is not available yet
+ * @return Other error code, positive in case of protocol error or negative (POSIX) in case of
+ *         stack internal error.
  */
 int bt_le_ext_adv_oob_get_local(struct bt_le_ext_adv *adv,
 				struct bt_le_oob *oob);
