@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 
+from domains import Domains
 from twisterlib.error import TwisterRuntimeError
 
 logger = logging.getLogger('twister')
@@ -100,7 +101,8 @@ class SizeCalculator:
     def __init__(self, elf_filename: str,\
         extra_sections: list[str],\
         buildlog_filepath: str = '',\
-        generate_warning: bool = True):
+        generate_warning: bool = True,\
+        domains: Domains | None = None):
         """Constructor
 
         @param elf_filename (str) Path to the output binary
@@ -114,6 +116,9 @@ class SizeCalculator:
         @param generate_warning (bool, default: True) Twister should
             (or not) warning about missing the information about
             footprint.
+        @param domains (Domains | None, default: None) Domains of a
+            sysbuild build. The footprint is read from the part of
+            build.log that belongs to the default domain.
         """
         self.elf_filename = elf_filename
         self.buildlog_filename = buildlog_filepath
@@ -125,6 +130,7 @@ class SizeCalculator:
         self.extra_sections = extra_sections
         self.is_xip = True
         self.generate_warning = generate_warning
+        self.domains = domains
 
         self._calculate_sizes()
 
@@ -292,6 +298,30 @@ class SizeCalculator:
             file_content = []
         return file_content
 
+    def _get_default_domain_lines(self, file_content: list[str]) -> list[str]:
+        """Get the lines that the build step of the default domain wrote to build.log.
+
+        Sysbuild builds the domains one after the other, and each of them prints its own
+        memory footprint. The last one can belong to another image, like MCUboot.
+
+        @param file_content (list[str]) Content of build.log.
+        @return Lines of the default domain, empty if it has no build step (list[str])
+        """
+        # Images can have external projects of their own, which are no domains.
+        names = {domain.name for domain in self.domains.get_domains()}
+        default_name = self.domains.get_default_domain().name
+        result = []
+        in_default_domain = False
+        for line in file_content:
+            step = re.match(pattern=r"\[.+\] Performing build step for '(.+)'", string=line)
+            if step and step[1] in names:
+                in_default_domain = step[1] == default_name
+                if in_default_domain:
+                    result = []
+            if in_default_domain:
+                result.append(line)
+        return result
+
     def _find_offset_of_last_pattern_occurrence(self, file_content: list[str]) -> int:
         """Find the offset from which the information about the memory footprint is read.
 
@@ -421,6 +451,14 @@ class SizeCalculator:
         @return Table with information about memory usage (list[list[str]])
         """
         file_content = self._get_buildlog_file_content()
+        if self.domains and file_content:
+            file_content = self._get_default_domain_lines(file_content)
+            if not file_content:
+                logger.warning(
+                    msg="Build step of the default sysbuild domain is not found."
+                       f" Please check file {self.buildlog_filename}."
+                )
+                return [[]]
         data_line_start_idx = self._find_offset_of_last_pattern_occurrence(
             file_content=file_content
         )

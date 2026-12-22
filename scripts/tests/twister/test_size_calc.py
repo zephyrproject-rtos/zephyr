@@ -8,6 +8,7 @@ Tests for the build.log side of size_calc.py
 from unittest import mock
 
 import pytest
+from domains import Domains
 from twisterlib.size_calc import SizeCalculator
 
 HEADER = 'Memory region         Used Size  Region Size  %age Used'
@@ -29,7 +30,7 @@ def make_log(tmp_path, lines):
     return log
 
 
-def calculator(tmp_path, lines):
+def calculator(tmp_path, lines, domains=None):
     """A SizeCalculator that read the given build log and no ELF.
 
     _calculate_sizes() always analyses the ELF, to report unrecognised
@@ -37,7 +38,23 @@ def calculator(tmp_path, lines):
     """
     log = make_log(tmp_path, lines)
     with mock.patch.object(SizeCalculator, '_analyze_elf_file'):
-        return SizeCalculator('dummy.elf', [], str(log), generate_warning=False)
+        return SizeCalculator('dummy.elf', [], str(log), generate_warning=False, domains=domains)
+
+
+def sysbuild_domains(*names, default='app'):
+    return Domains(
+        {
+            'default': default,
+            'build_dir': 'build',
+            'domains': [{'name': name, 'build_dir': f'build/{name}'} for name in names],
+        }
+    )
+
+
+def build_step(name, rom, status='[1/9]'):
+    """The part of a sysbuild build.log that one image writes."""
+    report = [ln.replace('12345', str(rom)) for ln in REPORT]
+    return [f"{status} Performing build step for '{name}'"] + PREAMBLE + report
 
 
 def bare():
@@ -247,3 +264,55 @@ class TestFootprintFromBuildLog:
             calc = SizeCalculator('dummy.elf', [], str(other), generate_warning=False)
 
         assert calc.get_used_rom() == 0
+
+
+class TestFootprintOfSysbuild:
+    """The footprint is the one of the default domain, like the ELF file."""
+
+    @pytest.mark.parametrize('order', [('app', 'mcuboot'), ('mcuboot', 'app')])
+    def test_the_order_of_the_images_does_not_matter(self, tmp_path, order):
+        rom = {'app': 55555, 'mcuboot': 22222}
+        log = [line for name in order for line in build_step(name, rom[name])]
+
+        calc = calculator(tmp_path, log, sysbuild_domains('app', 'mcuboot'))
+
+        assert calc.get_used_rom() == 55555
+        assert calc.get_available_rom() == 256 * 1024
+        assert calc.get_used_ram() == 4096
+
+    def test_the_progress_of_make_is_understood(self, tmp_path):
+        log = build_step('app', 55555, '[ 50%]') + build_step('mcuboot', 22222, '[100%]')
+
+        calc = calculator(tmp_path, log, sysbuild_domains('app', 'mcuboot'))
+
+        assert calc.get_used_rom() == 55555
+
+    def test_an_external_project_of_an_image_is_no_domain(self, tmp_path):
+        """The image prints its table after the one of its external project."""
+        log = (
+            ["[1/9] Performing build step for 'app'"]
+            + build_step('tfm', 33333)
+            + [ln.replace('12345', '55555') for ln in REPORT]
+            + build_step('mcuboot', 22222)
+        )
+
+        calc = calculator(tmp_path, log, sysbuild_domains('app', 'mcuboot'))
+
+        assert calc.get_used_rom() == 55555
+
+    def test_the_last_build_of_the_default_domain_counts(self, tmp_path):
+        log = build_step('app', 44444) + build_step('mcuboot', 22222) + build_step('app', 55555)
+
+        calc = calculator(tmp_path, log, sysbuild_domains('app', 'mcuboot'))
+
+        assert calc.get_used_rom() == 55555
+
+    def test_no_report_of_another_image_is_taken(self, tmp_path, caplog):
+        """Zeros are visible as missing data, the values of MCUboot are not."""
+        calc = calculator(
+            tmp_path, build_step('mcuboot', 22222), sysbuild_domains('app', 'mcuboot')
+        )
+
+        assert calc.get_used_rom() == 0
+        assert calc.get_available_rom() == 0
+        assert 'Build step of the default sysbuild domain is not found.' in caplog.text

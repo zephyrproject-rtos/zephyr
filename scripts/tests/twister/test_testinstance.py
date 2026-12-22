@@ -610,14 +610,19 @@ TESTDATA_6 = [
     (False, ''),
 ]
 
+@pytest.mark.parametrize('sysbuild', [True, False])
 @pytest.mark.parametrize('from_buildlog, expected_buildlog_filepath', TESTDATA_6)
 @pytest.mark.parametrize('testinstance', [{'testsuite_kind': 'tests'}], indirect=True)
-def test_testinstance_calculate_sizes(testinstance, from_buildlog, expected_buildlog_filepath):
+def test_testinstance_calculate_sizes(
+    testinstance, from_buildlog, expected_buildlog_filepath, sysbuild
+):
     expected_elf_filepath = 'dummy.elf'
     expected_extra_sections = []
     expected_warning = True
     testinstance.get_elf_file = mock.Mock(return_value='dummy.elf')
     testinstance.get_buildlog_file = mock.Mock(return_value='build.log')
+    testinstance.sysbuild = sysbuild
+    testinstance.domains = mock.Mock()
 
     sc_mock = mock.Mock()
     mock_sc = mock.Mock(return_value=sc_mock)
@@ -630,7 +635,8 @@ def test_testinstance_calculate_sizes(testinstance, from_buildlog, expected_buil
         elf_filename=expected_elf_filepath,
         extra_sections=expected_extra_sections,
         buildlog_filepath=expected_buildlog_filepath,
-        generate_warning=expected_warning
+        generate_warning=expected_warning,
+        domains=testinstance.domains if sysbuild else None
     )
 
 

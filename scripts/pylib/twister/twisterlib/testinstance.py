@@ -451,7 +451,8 @@ class TestInstance(StatusMixin):
         return SizeCalculator(elf_filename=elf_filepath,
                             extra_sections=self.testsuite.extra_sections,
                             buildlog_filepath=buildlog_filepath,
-                            generate_warning=generate_warning)
+                            generate_warning=generate_warning,
+                            domains=self.domains if self.sysbuild else None)
 
     def get_elf_file(self) -> str:
 
