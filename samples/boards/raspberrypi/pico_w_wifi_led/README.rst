@@ -19,6 +19,7 @@ This sample requires a board with an Infineon CYW43439 WiFi chip:
 
 - Raspberry Pi Pico W (``rpi_pico/rp2040/w``)
 - Raspberry Pi Pico 2 W (``rpi_pico2/rp2350a/m33_0/w``)
+- Pimoroni Pico Plus 2 W (``pico_plus2/rp2350b/m33_0/w``)
 
 Building and Running
 ********************
