@@ -186,7 +186,6 @@ static int gt911_process(const struct device *dev)
 
 		input_touchscreen_report_pos(dev, col, row);
 		input_report_key(dev, INPUT_BTN_TOUCH, 1);
-		input_sync(dev);
 	}
 
 	/* release events */
@@ -209,9 +208,9 @@ static int gt911_process(const struct device *dev)
 			      data->prev_point_reg[i].low_x;
 			input_touchscreen_report_pos(dev, col, row);
 			input_report_key(dev, INPUT_BTN_TOUCH, 0);
-			input_sync(dev);
 		}
 	}
+	input_sync(dev);
 
 	memcpy(data->prev_point_reg, point_reg, sizeof(point_reg));
 	data->prev_points = points;

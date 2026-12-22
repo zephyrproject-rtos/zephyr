@@ -756,6 +756,10 @@ Input
   :c:func:`input_touchscreen_report_pos`. These helpers now default to :c:macro:`K_FOREVER`.
   Callers that require an explicit timeout must use :c:func:`input_report`.
 
+* The GT911, FT5336, and TMA525B multi-touch drivers now call :c:func:`input_sync` once after
+  reporting all active and released contacts in a scan. Input callbacks that process contacts
+  individually should continue until :c:macro:`INPUT_SYN_REPORT` before consuming a full scan.
+
 * Synchronization is now reported as a separate event (:c:macro:`INPUT_EV_SYN` with code
   :c:macro:`INPUT_SYN_REPORT`) instead of a ``sync`` field on :c:struct:`input_event`:
 
