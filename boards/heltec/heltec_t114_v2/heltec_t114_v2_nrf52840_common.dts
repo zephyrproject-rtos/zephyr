@@ -148,6 +148,10 @@
 	};
 };
 
+&reg1 {
+	regulator-initial-mode = <NRF5X_REG_MODE_DCDC>;
+};
+
 &adc {
 	#address-cells = <1>;
 	#size-cells = <0>;
