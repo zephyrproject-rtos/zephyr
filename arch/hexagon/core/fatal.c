@@ -265,6 +265,9 @@ FUNC_NORETURN void z_hexagon_fatal_error(unsigned int reason)
 	/* Our allocframe holds the caller's fp and lr, with its sp just above. */
 	const uint32_t *frame = __builtin_frame_address(0);
 
+	/* Entered by a call, not a trap: interrupts can still be enabled. */
+	(void)arch_irq_lock();
+
 	z_hexagon_get_current_esf(&esf);
 	esf.r31_lr = (uint32_t)(uintptr_t)__builtin_return_address(0);
 	/*
