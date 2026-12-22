@@ -352,7 +352,7 @@ static DEVICE_API(gpio, gpio_max14917_api) = {
                                                                                                    \
 	static struct max14917_data max14917_##id##_data;                                          \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(id, &gpio_max14917_init, NULL, &max14917_##id##_data,                \
+	DEVICE_DT_INST_DEFINE(id, gpio_max14917_init, NULL, &max14917_##id##_data,                 \
 			      &max14917_##id##_cfg, POST_KERNEL,                                   \
 			      CONFIG_GPIO_MAX14917_INIT_PRIORITY, &gpio_max14917_api);
 
