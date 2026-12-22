@@ -9,3 +9,16 @@ tests:
     tags:
       - kernel
       - mpu
+  arch.xtensa.mpu_reset_table.mpu_lock:
+    # Builds the reset vector's MPU table code for a core with XCHAL_MPU_LOCK
+    arch_allow: xtensa
+    platform_allow:
+      - mt8196/mt8196/adsp
+    integration_platforms:
+      - mt8196/mt8196/adsp
+    build_only: true
+    extra_configs:
+      - CONFIG_XTENSA_RESET_VECTOR=y
+    tags:
+      - kernel
+      - mpu

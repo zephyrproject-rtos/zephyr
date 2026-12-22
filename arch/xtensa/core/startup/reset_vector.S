@@ -425,7 +425,7 @@ _ResetHandler:
 	beqz	a3, .Lno_user_mpu
 	l32i	a3, a3, 0
 	beqz	a3, .Lno_user_mpu
-	mpu_write_map	a2, a3, a12, a13, a14, a15
+	mpu_write_map	a2, a3, a8, a9, a10, a11, a12, a13, a14, a15
 	j	.Lno_default_mpu
 
 .Lno_user_mpu:
