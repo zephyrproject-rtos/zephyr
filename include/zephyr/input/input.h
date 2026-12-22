@@ -139,6 +139,9 @@ static inline int input_report_abs(const struct device *dev,
  * automatically if no event has been reported since the last sync. This is a
  * no-op when @kconfig{CONFIG_INPUT_SYNC} is disabled.
  *
+ * Multi-touch drivers should report all contact slots, positions, and states
+ * for a scan before calling this function once to end the scan.
+ *
  * @see input_report() for more details.
  */
 static inline int input_sync(const struct device *dev)

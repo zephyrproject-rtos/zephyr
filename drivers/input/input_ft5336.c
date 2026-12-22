@@ -112,7 +112,6 @@ static void ft5336_report_touch(const struct device *dev, const struct ft5336_to
 
 	input_touchscreen_report_pos(dev, point->col, point->row);
 	input_report_key(dev, INPUT_BTN_TOUCH, pressed ? 1 : 0);
-	input_sync(dev);
 }
 
 static int ft5336_process(const struct device *dev)
@@ -193,6 +192,7 @@ static int ft5336_process(const struct device *dev)
 			ft5336_report_touch(dev, &data->prev_points[i], false);
 		}
 	}
+	input_sync(dev);
 
 	memcpy(data->prev_points, cur_points, count * sizeof(cur_points[0]));
 	data->prev_count = count;
