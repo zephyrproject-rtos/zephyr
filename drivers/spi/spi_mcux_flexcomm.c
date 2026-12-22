@@ -61,6 +61,7 @@ struct spi_mcux_config {
 #define SPI_MCUX_FLEXCOMM_DMA_TX_DONE_FLAG	0x04
 #define SPI_MCUX_FLEXCOMM_DMA_DONE_FLAG		\
 	(SPI_MCUX_FLEXCOMM_DMA_RX_DONE_FLAG | SPI_MCUX_FLEXCOMM_DMA_TX_DONE_FLAG)
+#define SPI_MCUX_FLEXCOMM_DMA_COMPLETE_FLAG 0x08
 
 struct stream {
 	const struct device *dma_dev;
@@ -341,45 +342,49 @@ static void spi_mcux_dma_callback(const struct device *dev, void *arg,
 	const struct device *spi_dev = arg;
 	struct spi_mcux_data *data = spi_dev->data;
 	struct spi_context *ctx = &data->ctx;
+	int ret = 0;
 
 	/* The first argument is the DMA device; the SPI device is passed as arg. */
 	ARG_UNUSED(dev);
 
 	if (status < 0) {
 		LOG_ERR("DMA callback error with channel %d.", channel);
-		data->status_flags |= SPI_MCUX_FLEXCOMM_DMA_ERROR_FLAG;
+		ret = status;
+	} else if (channel == data->dma_tx.channel) {
+		/* this part of the transfer ends */
+		data->status_flags |= SPI_MCUX_FLEXCOMM_DMA_TX_DONE_FLAG;
+		return;
+	} else if (channel == data->dma_rx.channel) {
+		/* The RX DMA interrupt will trigger once all of the data is transferred, so
+		 * we use that to call context complete.
+		 */
+		data->status_flags |= SPI_MCUX_FLEXCOMM_DMA_RX_DONE_FLAG;
 	} else {
-		/* identify the origin of this callback */
-		if (channel == data->dma_tx.channel) {
-			/* this part of the transfer ends */
-			data->status_flags |= SPI_MCUX_FLEXCOMM_DMA_TX_DONE_FLAG;
-		} else if (channel == data->dma_rx.channel) {
-			/* The RX DMA interrupt will trigger once all of the data is transferred, so
-			 * we use that to call context complete.
-			 */
-			data->status_flags |= SPI_MCUX_FLEXCOMM_DMA_RX_DONE_FLAG;
-			spi_context_cs_control(ctx, false);
-			spi_context_complete(ctx, spi_dev, 0);
-#ifdef CONFIG_SPI_ASYNC
-			/* For synchronous transfers the caller releases the power lock. */
-			if (ctx->asynchronous) {
-				pm_policy_device_power_lock_put(spi_dev);
-			}
-#endif
-		} else {
-			LOG_ERR("DMA callback channel %d is not valid.",
-								channel);
-			data->status_flags |= SPI_MCUX_FLEXCOMM_DMA_ERROR_FLAG;
-			spi_context_cs_control(ctx, false);
-			spi_context_complete(ctx, spi_dev, -EIO);
-#ifdef CONFIG_SPI_ASYNC
-			/* For synchronous transfers the caller releases the power lock. */
-			if (ctx->asynchronous) {
-				pm_policy_device_power_lock_put(spi_dev);
-			}
-#endif
-		}
+		LOG_ERR("DMA callback channel %d is not valid.", channel);
+		ret = -EIO;
 	}
+
+	/* TX and RX callbacks may both report an error, and a late callback may
+	 * arrive after the transfer was already completed.
+	 */
+	if (data->status_flags & SPI_MCUX_FLEXCOMM_DMA_COMPLETE_FLAG) {
+		return;
+	}
+	data->status_flags |= SPI_MCUX_FLEXCOMM_DMA_COMPLETE_FLAG;
+
+	if (ret < 0) {
+		data->status_flags |= SPI_MCUX_FLEXCOMM_DMA_ERROR_FLAG;
+	}
+
+	spi_context_cs_control(ctx, false);
+	spi_context_complete(ctx, spi_dev, ret);
+
+#ifdef CONFIG_SPI_ASYNC
+	/* For synchronous transfers the caller releases the power lock. */
+	if (ctx->asynchronous) {
+		pm_policy_device_power_lock_put(spi_dev);
+	}
+#endif
 }
 
 static uint32_t spi_mcux_get_tx_word(uint32_t value, const struct spi_config *spi_cfg,
