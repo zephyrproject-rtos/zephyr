@@ -1273,7 +1273,7 @@ ZTEST(coap_oscore, test_oscore_mixed_sync_and_plaintext)
 
 /*
  * An OSCORE observation must get OSCORE-protected notifications, both the initial
- * response and asynchronous ones triggered by coap_resource_notify(). After
+ * response and asynchronous ones triggered by coap_service_notify(). After
  * deregistration no further notifications are produced.
  */
 ZTEST(coap_oscore, test_oscore_observe_notifications_encrypted)
@@ -1317,8 +1317,8 @@ ZTEST(coap_oscore, test_oscore_observe_notifications_encrypted)
 		     "Initial notification must carry the Observe option");
 
 	/* Asynchronous notification must be OSCORE-protected. */
-	ret = coap_resource_notify(&oscore_observe_resource);
-	zassert_ok(ret, "coap_resource_notify failed (%d)", ret);
+	ret = coap_service_notify(&oscore_secure_service, &oscore_observe_resource);
+	zassert_ok(ret, "coap_service_notify failed (%d)", ret);
 
 	inner_len = sizeof(innerbuf);
 	ret = oscore_recv_verify(sock, LONG_TIMEOUT, client_ctx, innerbuf, &inner_len, &inner);
@@ -1338,8 +1338,8 @@ ZTEST(coap_oscore, test_oscore_observe_notifications_encrypted)
 	zassert_ok(ret, "Deregister response verify/parse failed (%d)", ret);
 
 	/* No further notifications once the observation is gone. */
-	ret = coap_resource_notify(&oscore_observe_resource);
-	zassert_ok(ret, "coap_resource_notify after deregister failed (%d)", ret);
+	ret = coap_service_notify(&oscore_secure_service, &oscore_observe_resource);
+	zassert_ok(ret, "coap_service_notify after deregister failed (%d)", ret);
 	ret = oscore_recv(sock, SHORT_TIMEOUT, innerbuf, sizeof(innerbuf));
 	zassert_equal(ret, -ETIMEDOUT, "No notification expected after deregister (%d)", ret);
 
@@ -1383,8 +1383,8 @@ ZTEST(coap_oscore, test_oscore_observe_plaintext_not_encrypted)
 		      "Plaintext observer must get a plaintext initial notification");
 
 	/* Asynchronous notification must also be plaintext. */
-	ret = coap_resource_notify(&oscore_mixed_observe_resource);
-	zassert_ok(ret, "coap_resource_notify failed (%d)", ret);
+	ret = coap_service_notify(&oscore_mixed_service, &oscore_mixed_observe_resource);
+	zassert_ok(ret, "coap_service_notify failed (%d)", ret);
 	ret = oscore_recv(sock, LONG_TIMEOUT, recvbuf, sizeof(recvbuf));
 	zassert_true(ret > 0, "Timed out waiting for async notification (%d)", ret);
 	ret = coap_packet_parse(&rsp, recvbuf, ret, NULL, 0);
@@ -2146,8 +2146,8 @@ ZTEST(coap_oscore, test_oscore_ssn_persisted_to_nvm)
 		     "Initial notification must carry the Observe option");
 
 	/* Asynchronous notification must be OSCORE-protected. */
-	ret = coap_resource_notify(&oscore_observe_resource);
-	zassert_ok(ret, "coap_resource_notify failed (%d)", ret);
+	ret = coap_service_notify(&oscore_secure_service, &oscore_observe_resource);
+	zassert_ok(ret, "coap_service_notify failed (%d)", ret);
 
 	inner_len = sizeof(innerbuf);
 	ret = oscore_recv_verify(sock, LONG_TIMEOUT, client_ctx, innerbuf, &inner_len, &inner);
@@ -2167,8 +2167,8 @@ ZTEST(coap_oscore, test_oscore_ssn_persisted_to_nvm)
 	zassert_ok(ret, "Deregister response verify/parse failed (%d)", ret);
 
 	/* No further notifications once the observation is gone. */
-	ret = coap_resource_notify(&oscore_observe_resource);
-	zassert_ok(ret, "coap_resource_notify after deregister failed (%d)", ret);
+	ret = coap_service_notify(&oscore_secure_service, &oscore_observe_resource);
+	zassert_ok(ret, "coap_service_notify after deregister failed (%d)", ret);
 	ret = oscore_recv(sock, SHORT_TIMEOUT, innerbuf, sizeof(innerbuf));
 	zassert_equal(ret, -ETIMEDOUT, "No notification expected after deregister (%d)", ret);
 
@@ -2556,7 +2556,7 @@ ZTEST(coap_oscore, test_oscore_multi_client_unknown_kid_rejected)
 
 /*
  * Two clients observe the same resource concurrently. A single
- * coap_resource_notify() fans out one notification per observer, each protected
+ * coap_service_notify() fans out one notification per observer, each protected
  * with that observer's own context (observer->oscore_ctx).
  */
 ZTEST(coap_oscore, test_oscore_multi_client_observe_notifications)
@@ -2623,8 +2623,8 @@ ZTEST(coap_oscore, test_oscore_multi_client_observe_notifications)
 		     "Client B initial notification must carry the Observe option");
 
 	/* One notify fans out one protected notification per observer. */
-	ret = coap_resource_notify(&oscore_observe_resource);
-	zassert_ok(ret, "coap_resource_notify failed (%d)", ret);
+	ret = coap_service_notify(&oscore_secure_service, &oscore_observe_resource);
+	zassert_ok(ret, "coap_service_notify failed (%d)", ret);
 
 	inner_len = sizeof(innerbuf);
 	ret = oscore_recv_verify(sock_a, LONG_TIMEOUT, client_a, innerbuf, &inner_len, &inner);
@@ -2737,8 +2737,8 @@ ZTEST(coap_oscore, test_oscore_multi_client_observe_independent_deregister)
 	zassert_ok(ret, "Client A deregister response failed (%d)", ret);
 
 	/* Only client B still observes. */
-	ret = coap_resource_notify(&oscore_observe_resource);
-	zassert_ok(ret, "coap_resource_notify failed (%d)", ret);
+	ret = coap_service_notify(&oscore_secure_service, &oscore_observe_resource);
+	zassert_ok(ret, "coap_service_notify failed (%d)", ret);
 
 	inner_len = sizeof(innerbuf);
 	ret = oscore_recv_verify(sock_b, LONG_TIMEOUT, client_b, innerbuf, &inner_len, &inner);
