@@ -1,7 +1,9 @@
 # Copyright 2022-2023 NXP
 # SPDX-License-Identifier: Apache-2.0
 
-description: NXP i.MX eLCDIF (Enhanced LCD Interface) controller
+description: |
+  NXP i.MX eLCDIF (Enhanced LCD Interface) controller.
+  Pin control is optional when the output is routed internally to MIPI DSI.
 
 compatible: "nxp,imx-elcdif"
 
