@@ -357,7 +357,7 @@ void ull_sync_setup_from_sync_transfer(struct ll_conn *conn, uint16_t service_da
 		da = DIV_ROUND_UP(da * (uint64_t)event_delta, USEC_PER_SEC);
 
 		db = (uint64_t)(local_sca_ppm + lll_clock_ppm_get(sender_sca)) * conn_interval_us;
-		db = DIV_ROUND_UP(db * (uint64_t)(ull_conn_event_counter(conn) -
+		db = DIV_ROUND_UP(db * (uint64_t)(conn->llcp.prep.event_counter -
 						  sync_conn_event_count), USEC_PER_SEC);
 
 		d = DIV_ROUND_UP((da + db) * (USEC_PER_SEC + local_sca_ppm +
@@ -1921,7 +1921,6 @@ void ull_sync_transfer_received(struct ll_conn *conn, uint16_t service_data,
 				uint8_t addr_resolved)
 {
 	struct ll_sync_set *sync;
-	uint16_t conn_evt_current;
 	uint8_t rx_enable;
 	uint8_t nodups;
 
@@ -1958,13 +1957,15 @@ void ull_sync_transfer_received(struct ll_conn *conn, uint16_t service_data,
 	memcpy(sync->peer_id_addr, adv_addr, BDADDR_SIZE);
 	sync->lll.phy = phy;
 
-	conn_evt_current = ull_conn_event_counter(conn);
-
 	/* LLCP should have ensured this holds */
-	LL_ASSERT_DBG(sync_conn_event_count != conn_evt_current);
+	LL_ASSERT_DBG(sync_conn_event_count != ull_conn_event_counter(conn));
 
+	/* The sync is started relative to conn->llcp.prep.ticks_at_expire. While the previous
+	 * connection event is still ongoing, ull_conn_event_counter() returns the counter of that
+	 * event instead of the counter of the event that ticks_at_expire belongs to.
+	 */
 	ull_sync_setup_from_sync_transfer(conn, service_data, sync, si,
-					  conn_event_count - conn_evt_current,
+					  conn_event_count - conn->llcp.prep.event_counter,
 					  last_pa_event_counter, sync_conn_event_count,
 					  sca);
 }
