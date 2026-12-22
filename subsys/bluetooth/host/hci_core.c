@@ -1992,37 +1992,7 @@ static void hci_num_completed_packets(struct net_buf *buf)
 			continue;
 		}
 
-		while (count--) {
-			sys_snode_t *node;
-			unsigned int key;
-
-			/* move the next TX context from the `pending` list to
-			 * the `complete` list.
-			 */
-			node = sys_slist_get(&conn->tx_pending);
-
-			if (!node) {
-				LOG_ERR("packets count mismatch");
-				__ASSERT_NO_MSG(0);
-				break;
-			}
-
-			k_sem_give(bt_conn_get_pkts(conn));
-
-			/* The `complete` list is consumed from another context,
-			 * which uses the same lock.
-			 */
-			key = irq_lock();
-			sys_slist_append(&conn->tx_complete, node);
-			irq_unlock(key);
-
-			/* align the `pending` value */
-			__ASSERT_NO_MSG(atomic_get(&conn->in_ll));
-			atomic_dec(&conn->in_ll);
-
-			/* TX context free + callback happens in there */
-			bt_conn_tx_notify(conn, false);
-		}
+		bt_conn_tx_complete(conn, count);
 
 		bt_conn_unref(conn);
 	}

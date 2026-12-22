@@ -303,6 +303,9 @@ struct bt_conn {
 
 	struct net_buf		*rx;
 
+	/* Serializes access to both TX lists. */
+	struct k_spinlock	tx_lock;
+
 	/* Pending TX that are awaiting the NCP event. len(tx_pending) == in_ll */
 	sys_slist_t		tx_pending;
 
@@ -716,3 +719,6 @@ void bt_conn_tx_processor(void);
  * - unref the conn when popping the conn from the slist
  */
 void bt_conn_data_ready(struct bt_conn *conn);
+
+/* CONN TX complete process */
+void bt_conn_tx_complete(struct bt_conn *conn, uint16_t count);
