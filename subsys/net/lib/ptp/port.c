@@ -2316,6 +2316,7 @@ void ptp_port_free_foreign_tts(struct ptp_port *port)
 int ptp_port_update_current_time_transmitter(struct ptp_port *port, struct ptp_msg *msg)
 {
 	struct ptp_foreign_tt_clock *foreign = port->best;
+	enum ptp_port_state state = ptp_port_state(port);
 	struct ptp_msg *last = NULL;
 	int diff = 0;
 
@@ -2329,6 +2330,11 @@ int ptp_port_update_current_time_transmitter(struct ptp_port *port, struct ptp_m
 	 * might have been replaced by the address of a Transparent Clock.
 	 */
 	port_hybrid_tt_addr_update(port, msg);
+
+	/* The parent might send from another address than at the time it was selected. */
+	if (state == PTP_PS_TIME_RECEIVER || state == PTP_PS_UNCALIBRATED) {
+		ptp_clock_parent_addr_update(msg);
+	}
 
 	foreign_clock_cleanup(foreign);
 

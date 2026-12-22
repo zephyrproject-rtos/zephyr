@@ -193,6 +193,16 @@ const struct ptp_default_ds *ptp_clock_default_ds(void);
 const struct ptp_parent_ds *ptp_clock_parent_ds(void);
 
 /**
+ * @brief Function updating the protocol address of the Parent dataset from an Announce message.
+ *
+ * @note The address is the one the message was sent from. A message that is not
+ * from the PTP Port of the Parent dataset is ignored.
+ *
+ * @param[in] msg Pointer to the received Announce message.
+ */
+void ptp_clock_parent_addr_update(const struct ptp_msg *msg);
+
+/**
  * @brief Function for getting PTP Clock Current dataset.
  *
  * @return Pointer to the structure representing PTP Clock instance's Current dataset.
