@@ -7,8 +7,9 @@
 /*
  * Pulse IO backend on a Raspberry Pi RP2040/RP2350 PIO state machine.
  *
- * One devicetree node is one channel (index 0), TX only, SYMBOL mode.
- * Every symbol becomes one 32-bit word for the PIO TX FIFO:
+ * One devicetree node is one channel (index 0), TX only, SYMBOL and CELL mode.
+ * Every symbol (or every non-empty half of a cell) becomes one 32-bit word for
+ * the PIO TX FIFO:
  *
  *   bit 0       line level
  *   bits 31..1  loop count x
@@ -105,9 +106,12 @@ struct pio_tx_data {
 	bool canceled;
 	bool configured;
 	bool idle_high;
+	bool cell_mode;
 	volatile int dma_status;
 	uint32_t resolution_hz;
 	uint32_t clk_hz;
+	uint32_t cell_period;
+	uint32_t period_cycles;
 	uint32_t offset;
 	size_t sm;
 };
@@ -302,15 +306,20 @@ static int pio_tx_get_capabilities(const struct device *dev, struct pulse_io_cap
 	 * The tick limits follow from the 31-bit count. max_duration_ticks is the
 	 * limit at the finest tick (one cycle per tick); at a coarser configured
 	 * resolution the real limit shrinks by the cycles per tick. max_tick_ns is
-	 * a resolution of 1 Hz.
+	 * a resolution of 1 Hz. tx_max_streaming is the frame length that fits
+	 * in every advertised mode: a CELL frame needs up to two words per
+	 * cell, so (buf_words - 1) / 2 holds in both. It is the guaranteed
+	 * value common to SYMBOL and CELL mode; SYMBOL mode accepts up to
+	 * buf_words - 1 symbols (more fails with -ENOMEM).
 	 */
 	*caps = (struct pulse_io_caps){
 		.tx_min_chunk_symbols = PIO_TX_FIFO_DEPTH,
-		.tx_max_streaming = config->buf_words - 1U,
-		.modes = PULSE_IO_MODE_SYMBOL,
+		.tx_max_streaming = (config->buf_words - 1U) / 2U,
+		.modes = PULSE_IO_MODE_SYMBOL | PULSE_IO_MODE_CELL,
 		.min_tick_ns = DIV_ROUND_UP(NSEC_PER_SEC, clk_hz),
 		.max_tick_ns = NSEC_PER_SEC,
 		.max_duration_ticks = PIO_TX_MAX_COUNT,
+		.cell_duty_bits = 16,
 		.tx_loop_max = 0,
 		.tx_channel_mask = BIT(0),
 		.num_channels = 1,
@@ -385,13 +394,14 @@ static int pio_tx_channel_configure(const struct device *dev, struct pulse_io_ch
 {
 	struct pio_tx_data *data = dev->data;
 	uint32_t clk_hz = clock_get_hz(clk_sys);
+	uint64_t period_cycles;
 	int ret;
 
 	if (!channel_valid(dev, chan)) {
 		return -EINVAL;
 	}
 
-	if ((cfg->mode != PULSE_IO_MODE_SYMBOL) ||
+	if (((cfg->mode != PULSE_IO_MODE_SYMBOL) && (cfg->mode != PULSE_IO_MODE_CELL)) ||
 	    (cfg->dir != PULSE_IO_DIR_TX) || cfg->carrier_en) {
 		return -ENOTSUP;
 	}
@@ -404,8 +414,20 @@ static int pio_tx_channel_configure(const struct device *dev, struct pulse_io_ch
 
 	k_mutex_lock(&data->lock, K_FOREVER);
 
+	period_cycles = ticks_to_cycles(cfg->cell_period_ticks, clk_hz, cfg->resolution_hz);
+
+	if ((cfg->mode == PULSE_IO_MODE_CELL) &&
+	    ((period_cycles < PIO_TX_OVERHEAD_CYCLES) || (period_cycles > PIO_TX_MAX_COUNT))) {
+		LOG_ERR("cell period of %u ticks is out of range", cfg->cell_period_ticks);
+		k_mutex_unlock(&data->lock);
+		return -EINVAL;
+	}
+
 	data->resolution_hz = cfg->resolution_hz;
 	data->clk_hz = clk_hz;
+	data->period_cycles = (uint32_t)period_cycles;
+	data->cell_mode = (cfg->mode == PULSE_IO_MODE_CELL);
+	data->cell_period = cfg->cell_period_ticks;
 	data->idle_high = cfg->idle_high;
 	ret = sm_restore_idle(dev);
 	data->configured = (ret == 0);
@@ -438,6 +460,52 @@ static int symbols_to_words(const struct pio_tx_data *data, uint32_t *buf,
 	}
 
 	*words = count;
+
+	return 0;
+}
+
+/*
+ * One cell is the high half (duty ticks) followed by the low half
+ * (period - duty ticks), absolute levels; the level field is not used. The
+ * high half is round(duty) cycles and the low half is round(period) minus
+ * that, so every cell lasts exactly round(period) cycles whatever the
+ * rounding of the halves. A half of length zero makes no word, and equal
+ * levels from neighbouring cells are not merged. A non-empty half the program
+ * cannot time makes the frame invalid.
+ */
+static int cells_to_words(const struct pio_tx_data *data, uint32_t *buf,
+			  const struct pulse_cell *cells, size_t count, size_t *words)
+{
+	size_t n = 0;
+
+	for (size_t i = 0; i < count; i++) {
+		uint32_t duty = cells[i].duty;
+		uint64_t high = 0;
+		uint64_t low;
+		uint32_t x;
+
+		if (duty > data->cell_period) {
+			return -EINVAL;
+		}
+
+		if (duty != 0U) {
+			high = ticks_to_cycles(duty, data->clk_hz, data->resolution_hz);
+			if (!cycles_to_count(high, &x)) {
+				return -EINVAL;
+			}
+			buf[n++] = make_word(x, 1U);
+		}
+
+		low = (uint64_t)data->period_cycles - high;
+		if (low != 0U) {
+			if (!cycles_to_count(low, &x)) {
+				return -EINVAL;
+			}
+			buf[n++] = make_word(x, 0U);
+		}
+	}
+
+	*words = n;
 
 	return 0;
 }
@@ -486,14 +554,24 @@ static int pio_tx_transmit_sync(const struct device *dev, struct pulse_io_channe
 	/*
 	 * The whole frame is converted and checked into the driver buffer before
 	 * the DMA or the pin is touched, so a bad frame leaves the line alone.
-	 * The pulse_symbol bitfields are not copied.
+	 * The pulse_symbol and pulse_cell bitfields are not copied.
 	 */
-	if (req->count > (config->buf_words - 1U)) {
-		ret = -ENOMEM;
-		goto out;
-	}
+	if (data->cell_mode) {
+		/* Worst case two words per cell (high and low half), plus the terminator. */
+		if (req->count > (config->buf_words - 1U) / 2U) {
+			ret = -ENOMEM;
+			goto out;
+		}
 
-	ret = symbols_to_words(data, config->buf, req->symbols, req->count, &words);
+		ret = cells_to_words(data, config->buf, req->cells, req->count, &words);
+	} else {
+		if (req->count > (config->buf_words - 1U)) {
+			ret = -ENOMEM;
+			goto out;
+		}
+
+		ret = symbols_to_words(data, config->buf, req->symbols, req->count, &words);
+	}
 
 	if (ret != 0) {
 		goto out;

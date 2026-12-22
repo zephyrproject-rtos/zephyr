@@ -9,8 +9,8 @@ config PULSE_IO_RPI_PICO_PIO
 	select DMA
 	help
 	  Enable the Pulse IO backend on a Raspberry Pi RP2040/RP2350 PIO
-	  state machine. It transmits SYMBOL mode streams on one line,
-	  one PIO TX FIFO word per symbol, fed by DMA.
+	  state machine. It transmits SYMBOL and CELL mode streams on one line,
+	  one PIO TX FIFO word per symbol (or per cell half), fed by DMA.
 
 config PULSE_IO_RPI_PICO_PIO_BUF_WORDS
 	int "Transmit buffer size of the Raspberry Pi Pico PIO backend, in words"
@@ -19,9 +19,19 @@ config PULSE_IO_RPI_PICO_PIO_BUF_WORDS
 	range 3 268435455
 	help
 	  Size of the static per-instance DMA buffer in 32-bit words, idle
-	  terminator word included. One word is one symbol, so:
+	  terminator word included. One word is one symbol, or one non-empty
+	  half of a cell, so:
 
 	    SYMBOL mode: BUF_WORDS - 1 symbols
+	    CELL mode:   (BUF_WORDS - 1) / 2 cells (worst case, two words each)
 
 	  A request that does not fit fails with -ENOMEM. The upper limit is the
 	  28-bit DMA transfer count.
+
+	  CELL frames of ws2812-pulse-io take 8 cells per color byte, so the
+	  default of 1024 words (511 cells) holds 21 RGB LEDs. Raise this value
+	  for longer strips: N RGB LEDs need 48 * N + 1 words.
+
+	  The tx_max_streaming capability reports (BUF_WORDS - 1) / 2, the frame
+	  length that fits in both modes. SYMBOL mode accepts nearly twice as many
+	  symbols.

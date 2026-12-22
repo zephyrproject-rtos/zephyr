@@ -5,7 +5,7 @@ title: Raspberry Pi Pico PIO pulse_io transmitter
 
 description: |
   A PIO state machine exposed through the pulse_io API as one TX-only
-  channel in SYMBOL mode. The node is a child of a raspberrypi,pico-pio
+  channel in SYMBOL or CELL mode. The node is a child of a raspberrypi,pico-pio
   node. The output pin is the first pin of the "pulse_pins" group of the
   "default" pinctrl state; the symbols reach the state machine through
   a DMA channel.
