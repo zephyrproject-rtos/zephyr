@@ -21,8 +21,8 @@ password.
 
 The TURN client makes, refreshes and deletes an allocation over UDP, answers
 the server's request for credentials, installs the permissions of peers and
-exchanges data with them in Send and Data indications. The channels of TURN are
-not part of it, see :ref:`turn_limitations`.
+exchanges data with them, in Send and Data indications or over channels. What
+is not part of it is listed in :ref:`turn_limitations`.
 
 The client does no I/O and has no clock, as the Binding transaction of the STUN
 library: the application sends what it is told to send, feeds in what it
@@ -66,6 +66,11 @@ Permissions
    :kconfig:option:`CONFIG_TURN_MAX_PERMISSIONS`, 4 by default: the IP addresses
    of peers an allocation holds permissions for at a time. The option sets the
    size of :c:struct:`turn_allocation` as well.
+
+Channels
+   :kconfig:option:`CONFIG_TURN_MAX_CHANNELS`, 4 by default: the peers an
+   allocation holds channel bindings for at a time. The option sets the size of
+   :c:struct:`turn_allocation` as well.
 
 Address families
    :kconfig:option:`CONFIG_NET_IPV4` and :kconfig:option:`CONFIG_NET_IPV6`, for
@@ -375,22 +380,104 @@ client takes one from the address of the server only, and whoever can send a
 datagram with that address can pass data for that of a peer: the protocol that
 runs over the relay protects itself.
 
+.. _turn_channels:
+
+Channels
+========
+
+A channel carries the data of one peer in ChannelData messages, which add 4
+bytes to the data where a Send indication adds 44 or more (:rfc:`8656`
+section 12).
+:c:func:`turn_channel_bind_start` starts the ChannelBind transaction that binds
+a channel to the address and port of a peer. The client takes the number of the
+channel: entry ``i`` of the ``channels`` member of the allocation is the channel
+``TURN_CHANNEL_NUMBER_MIN + i``, and the application names the peer only. The
+transaction installs or refreshes the permission of the peer as well, and ends
+as a CreatePermission transaction does.
+
+A binding lasts 600 seconds, counted from the start of its transaction, and the
+same call for the same peer renews it. Its permission lasts 300 seconds as any
+other, so a peer that is to be heard is bound, or permitted, again within that
+time. The bindings end with the allocation, as the permissions do.
+
+:c:func:`turn_channel_data_build` writes a ChannelData message for a peer with
+a binding in force, and :c:func:`turn_channel_data_parse` reads one of the
+server. Once a channel is bound, the server sends the data of that peer in
+ChannelData messages; the application may still send to it with
+:c:func:`turn_send_build`. Both functions return ``-EPERM`` unless the binding
+and the permission of the peer are in force. This ``on_datagram()`` takes the
+place of the one above:
+
+.. code-block:: c
+
+   int send_on_channel(const struct net_sockaddr *peer, const uint8_t *data, size_t data_len)
+   {
+           static uint8_t buf[TURN_CHANNEL_DATA_HEADER_SIZE + 1200];
+           int len;
+
+           len = turn_channel_data_build(&alloc, peer, data, data_len, k_uptime_get_32(), buf,
+                                         sizeof(buf));
+           if (len < 0) {
+                   return len;
+           }
+           send_datagram(buf, (size_t)len);
+           return 0;
+   }
+
+   /* A datagram of the server: data on a channel, data in an indication, or a response. */
+   void on_datagram(const struct net_sockaddr *from, const uint8_t *buf, size_t len)
+   {
+           struct net_sockaddr_storage peer;
+           uint32_t now_ms = k_uptime_get_32();
+           const uint8_t *data;
+           size_t data_len;
+           int rc;
+
+           rc = turn_channel_data_parse(&alloc, from, buf, len, now_ms, &peer, &data, &data_len);
+           if (rc == -ENOENT) {
+                   rc = turn_data_parse(&alloc, from, buf, len, now_ms, &peer, &data, &data_len);
+           }
+           if (rc == 0) {
+                   on_peer_data(net_sad(&peer), data, data_len);
+           } else if (rc == -ENOENT) {
+                   (void)turn_allocation_on_datagram(&alloc, from, buf, len);
+           }
+   }
+
+:c:func:`turn_channel_data_parse` returns ``-ENOENT`` for a datagram whose
+first byte is not one of a channel number, 64 to 79. A ChannelData message has
+no integrity check either, and the client takes it from the address of the
+server only. Data that arrives on a channel before its ChannelBind transaction
+has succeeded is refused, where :rfc:`8656` section 12 would have it taken.
+
+An allocation holds :kconfig:option:`CONFIG_TURN_MAX_CHANNELS` peers. An entry
+keeps its peer for 300 seconds after the binding has run out, and in that time
+:c:func:`turn_channel_bind_start` binds that peer only to that channel and
+returns ``-ENOSPC`` for another peer if no entry is empty (:rfc:`8656`
+section 12). The client counts both times from the start of the transaction.
+
 Failures
 ========
 
 In :c:enumerator:`TURN_ALLOCATION_FAILED` the ``fail`` member tells why and
 ``error_code`` has the code of the server's error response, if there was one.
 
-A CreatePermission transaction that fails leaves the allocation in
-:c:enumerator:`TURN_ALLOCATION_ALLOCATED`, with the relayed address and the
-permissions as they were. :c:func:`turn_allocation_next_step` returns
+A CreatePermission or ChannelBind transaction that fails leaves the allocation
+in :c:enumerator:`TURN_ALLOCATION_ALLOCATED`, with the relayed address, the
+permissions and the channel bindings as they were. :c:func:`turn_allocation_next_step` returns
 ``STUN_TXN_FAILED`` for it, and ``fail`` and ``error_code`` tell why until the
 next transaction starts. A 403 (Forbidden) error is the server refusing the
 peer (:rfc:`8656` section 10.2).
 
-A 437 (Allocation Mismatch) error to a Refresh or a CreatePermission request
-tells that the server has the allocation no longer. Its permissions are gone
-and it is in :c:enumerator:`TURN_ALLOCATION_FAILED`, or in
+A ChannelBind transaction that the server does not answer leaves the entries as
+they were, although the server may have made or refreshed the binding. A 400
+(Bad Request) error to a later ChannelBind request tells that the client and
+the server no longer agree on the channels: the allocation is best deleted and
+made again (:rfc:`8656` section 12.3).
+
+A 437 (Allocation Mismatch) error to a Refresh, a CreatePermission or a
+ChannelBind request tells that the server has the allocation no longer. Its
+permissions and channel bindings are gone and it is in :c:enumerator:`TURN_ALLOCATION_FAILED`, or in
 :c:enumerator:`TURN_ALLOCATION_RELEASED` if the request was to delete it.
 
 A second 401 error, to a request that carried credentials, is
@@ -410,13 +497,14 @@ Limitations
 
 The following is not part of the client:
 
-* Channels (ChannelBind, ChannelData): data goes in Send and Data indications.
+* ChannelData messages before the ChannelBind transaction has succeeded.
 * More than one peer in a CreatePermission request.
 * The ICMP attribute: a Data indication that reports an ICMP packet in place of
   data is refused.
 * Sockets. The application owns the socket, resolves the name of the server and
   calls the client when a datagram or the time of a step has come.
-* The refresh timers of the allocation and of its permissions.
+* The refresh timers of the allocation, of its permissions and of its channel
+  bindings.
 * TCP, TLS and DTLS between the client and the server.
 * The choice of the address family of the relayed address
   (REQUESTED-ADDRESS-FAMILY, ADDITIONAL-ADDRESS-FAMILY), EVEN-PORT,
