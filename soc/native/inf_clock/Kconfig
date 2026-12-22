@@ -55,4 +55,11 @@ config NATIVE_SIMULATOR_STATIC_LINKING
 
 	  Static linking depends on all required libraries being available as static libraries.
 
+config NATIVE_SIMULATOR_PREFER_REAL_TIME
+	bool
+	help
+	  Selected by drivers that interact with something running in real
+	  time.
+	  The board may honor it and default to run in real time.
+
 endif # SOC_POSIX
