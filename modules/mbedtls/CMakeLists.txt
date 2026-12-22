@@ -94,6 +94,7 @@ if(CONFIG_MBEDTLS)
     if(CONFIG_TF_PSA_CRYPTO_BUILTIN)
       target_include_directories(psa_crypto_interface INTERFACE
         $<TARGET_PROPERTY:tfpsacrypto,INTERFACE_INCLUDE_DIRECTORIES>
+        $<$<BOOL:${CONFIG_MBEDTLS_THREADING_ZEPHYR}>:${CMAKE_CURRENT_LIST_DIR}/include/threading_alt>
       )
 
       # Add some support for legacy crypto that unfortunately is still required
@@ -111,6 +112,9 @@ if(CONFIG_MBEDTLS)
     )
     list_append_ifdef(CONFIG_MBEDTLS_SHELL zephyr_mbedtls_src
       ${CMAKE_CURRENT_LIST_DIR}/shell.c
+    )
+    list_append_ifdef(CONFIG_MBEDTLS_THREADING_ZEPHYR zephyr_mbedtls_src
+      ${CMAKE_CURRENT_LIST_DIR}/zephyr_threading.c
     )
     if(zephyr_mbedtls_src)
       zephyr_library()
