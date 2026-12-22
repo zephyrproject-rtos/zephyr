@@ -20,7 +20,7 @@
 
 	chosen {
 		zephyr,sram = &sram_m7_0;
-		zephyr,flash = &code_flash0;
+		zephyr,flash = &code_flash_large;
 		zephyr,dtcm = &dtcm;
 		zephyr,itcm = &itcm;
 		zephyr,code-partition = &m7_0_partition;
