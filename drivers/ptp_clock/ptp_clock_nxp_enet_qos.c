@@ -263,7 +263,7 @@ static DEVICE_API(ptp_clock, ptp_clock_nxp_enet_qos_api) = {
                                                                                                    \
 	static struct ptp_clock_nxp_enet_qos_data ptp_clock_nxp_enet_qos_##n##_data;               \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &ptp_clock_nxp_enet_qos_init, NULL,                               \
+	DEVICE_DT_INST_DEFINE(n, ptp_clock_nxp_enet_qos_init, NULL,                                \
 			      &ptp_clock_nxp_enet_qos_##n##_data,                                  \
 			      &ptp_clock_nxp_enet_qos_##n##_config, POST_KERNEL,                   \
 			      CONFIG_PTP_CLOCK_INIT_PRIORITY, &ptp_clock_nxp_enet_qos_api);
