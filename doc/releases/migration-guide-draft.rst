@@ -315,6 +315,11 @@ Boards
   :file:`st/n6/stm32n6_ns.dtsi`, since it only remaps peripheral and internal RAM ranges that are
   common to the whole STM32N6 family. Out-of-tree boards including it must update their include.
 
+* On :zephyr:board:`heltec_t114_v2`, the ``adc_control`` node and the ``adc-control`` alias have
+  been removed. The battery divider and its switch on P0.06 are now described by the ``vbatt``
+  :dtcompatible:`voltage-divider` node. Applications that drove the switch through the alias must
+  read the battery voltage through ``vbatt`` or use its ``power-gpios`` property.
+
 * The following board name aliases, deprecated in v4.4, have been removed. Build for the board
   target the alias used to redirect to instead:
 
