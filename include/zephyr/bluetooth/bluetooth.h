@@ -2988,7 +2988,8 @@ struct bt_le_oob {
  *       - Advertiser is enabled with @ref BT_LE_ADV_OPT_USE_NRPA.
  *
  * @note This function randomly generates cryptographic material used in the pairing process, and
- *       should be called again for each new pairing process.
+ *       should be called again for each new pairing process: the LE Secure Connections OOB data
+ *       cannot be used anymore once a pairing with any device has ended, successfully or not.
  *
  * @note The LE Secure Connections OOB data needs a public key. If there is none yet, it is
  *       generated and the function waits for it. The function cannot wait on the Bluetooth
@@ -3026,7 +3027,8 @@ int bt_le_oob_get_local(uint8_t id, struct bt_le_oob *oob);
  *       - Creating a connection in progress, wait for the connected callback.
  *
  * @note This function randomly generates cryptographic material used in the pairing process, and
- *       should be called again for each new pairing process.
+ *       should be called again for each new pairing process: the LE Secure Connections OOB data
+ *       cannot be used anymore once a pairing with any device has ended, successfully or not.
  *
  * @note The LE Secure Connections OOB data needs a public key. If there is none yet, it is
  *       generated and the function waits for it. The function cannot wait on the Bluetooth

@@ -126,6 +126,7 @@ enum {
 	SMP_FLAG_PAIRING,	/* if pairing is in progress */
 	SMP_FLAG_TIMEOUT,	/* if SMP timeout occurred */
 	SMP_FLAG_SC,		/* if LE Secure Connections is used */
+	SMP_FLAG_PKEY_USE,	/* if the pairing uses the local Public Key */
 	SMP_FLAG_PKEY_SEND,	/* if should send Public Key when available */
 	SMP_FLAG_DHKEY_PENDING,	/* if waiting for local DHKey */
 	SMP_FLAG_DHKEY_GEN,     /* if generating DHKey */
@@ -1804,9 +1805,41 @@ int bt_smp_br_send_pairing_req(struct bt_conn *conn)
 }
 #endif /* CONFIG_BT_CLASSIC */
 
+/* Drop the local public key when the last pairing that uses it ends: Core 7.0 Vol 3 Part H 2.3.6
+ * requires a new one after every pairing. Pairings that overlap use the same key.
+ */
+static void smp_pub_key_release(struct bt_smp *smp)
+{
+	bool in_use = false;
+
+	if (!IS_ENABLED(CONFIG_BT_ECC)) {
+		return;
+	}
+
+	bt_dev_lock();
+
+	if (atomic_test_and_clear_bit(smp->flags, SMP_FLAG_PKEY_USE)) {
+		ARRAY_FOR_EACH_PTR(bt_smp_pool, other) {
+			/* An application thread that is starting a pairing can set the flag after
+			 * the disconnection has cleared the context.
+			 */
+			in_use = in_use || (other->chan.chan.conn != NULL &&
+					    atomic_test_bit(other->flags, SMP_FLAG_PKEY_USE));
+		}
+
+		if (!in_use) {
+			bt_pub_key_drop();
+		}
+	}
+
+	bt_dev_unlock();
+}
+
 static void smp_reset(struct bt_smp *smp)
 {
 	struct bt_conn *conn = smp->chan.chan.conn;
+
+	smp_pub_key_release(smp);
 
 	/* Clear flags first in case canceling of timeout fails. The SMP context
 	 * shall be marked as timed out in that case.
@@ -1859,6 +1892,9 @@ static uint8_t hci_err_get(enum bt_security_err err)
 static void smp_pairing_complete(struct bt_smp *smp, uint8_t status)
 {
 	struct bt_conn *conn = smp->chan.chan.conn;
+
+	/* Before the callbacks, which may ask for the OOB data of the next pairing */
+	smp_pub_key_release(smp);
 
 	LOG_DBG("got status 0x%x", status);
 
@@ -2806,6 +2842,17 @@ static void smp_pub_key_request(void)
 	}
 }
 
+/* Request the local public key for a pairing that starts. It stays until smp_pub_key_release(). */
+static void smp_pub_key_use(struct bt_smp *smp)
+{
+	/* Not while smp_pub_key_release() looks for a pairing that uses the key */
+	bt_dev_lock();
+	atomic_set_bit(smp->flags, SMP_FLAG_PKEY_USE);
+	bt_dev_unlock();
+
+	smp_pub_key_request();
+}
+
 /* Whether a pairing can send the local public key now. If not, bt_smp_pkey_ready() continues the
  * pairing once the key has been generated.
  */
@@ -3252,7 +3299,7 @@ static uint8_t smp_pairing_req(struct bt_smp *smp, struct net_buf *buf)
 		}
 	}
 
-	smp_pub_key_request();
+	smp_pub_key_use(smp);
 
 	if (!IS_ENABLED(CONFIG_BT_SMP_SC_PAIR_ONLY) &&
 	    smp->method == JUST_WORKS &&
@@ -3369,7 +3416,7 @@ static int smp_send_pairing_req(struct bt_conn *conn)
 	 * while the peer responds.
 	 */
 	if ((req->auth_req & BT_SMP_AUTH_SC) != 0U) {
-		smp_pub_key_request();
+		smp_pub_key_use(smp);
 	}
 
 	/* At this point is it unknown if pairing will be legacy or LE SC so
@@ -4943,6 +4990,9 @@ static void bt_smp_disconnected(struct bt_l2cap_chan *chan)
 		}
 	}
 
+	/* An application thread may have been starting a pairing, without SMP_FLAG_PAIRING yet */
+	smp_pub_key_release(smp);
+
 	/* A DH key calculation may still hold the peer's public key */
 	if (IS_ENABLED(CONFIG_BT_ECC)) {
 		bt_dh_key_gen_release(smp->pkey);
@@ -5646,6 +5696,7 @@ int bt_smp_le_oob_set_tk(struct bt_conn *conn, const uint8_t *tk)
 
 int bt_smp_le_oob_generate_sc_data(struct bt_le_oob_sc_data *le_sc_oob)
 {
+	uint8_t pkey_x[BT_PUB_KEY_COORD_LEN];
 	const uint8_t *pkey;
 	int err;
 
@@ -5703,17 +5754,23 @@ int bt_smp_le_oob_generate_sc_data(struct bt_le_oob_sc_data *le_sc_oob)
 
 				return err;
 			}
-
-			pkey = bt_pub_key_get();
 		}
 
 		err = k_mutex_unlock(&pub_key_gen.lock);
 		__ASSERT_NO_MSG(err == 0);
+	}
 
-		/* The generation failed */
-		if (pkey == NULL) {
-			return -EAGAIN;
-		}
+	/* A pairing that ends can drop the key at any point, and the next one replaces it */
+	bt_dev_lock();
+	pkey = bt_pub_key_get();
+	if (pkey != NULL) {
+		(void)memcpy(pkey_x, pkey, sizeof(pkey_x));
+	}
+	bt_dev_unlock();
+
+	if (pkey == NULL) {
+		/* The generation failed, or the key has been dropped already */
+		return -EAGAIN;
 	}
 
 	if (IS_ENABLED(CONFIG_BT_OOB_DATA_FIXED)) {
@@ -5730,7 +5787,7 @@ int bt_smp_le_oob_generate_sc_data(struct bt_le_oob_sc_data *le_sc_oob)
 		}
 	}
 
-	err = bt_crypto_f4(pkey, pkey, le_sc_oob->r, 0, le_sc_oob->c);
+	err = bt_crypto_f4(pkey_x, pkey_x, le_sc_oob->r, 0, le_sc_oob->c);
 	if (err) {
 		return err;
 	}

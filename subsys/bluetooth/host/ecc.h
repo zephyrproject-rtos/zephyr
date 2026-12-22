@@ -66,12 +66,13 @@ bool bt_pub_key_is_valid(const uint8_t key[BT_PUB_KEY_LEN]);
 /*  @brief Generate a new Public Key.
  *
  *  Generate a new ECC Public Key, unless there is one: a key is kept until
- *  bt_pub_key_hci_disrupted(), as pairings and OOB data may be using it, and
- *  is read with bt_pub_key_get(). Provided cb must persists until callback
- *  is called. Callee adds the callback structure to a linked list. Registering
- *  multiple callbacks requires multiple calls to bt_pub_key_gen() and separate
- *  callback structures. The linked list is cleared before the registered
- *  callbacks are called, so that they can request a key again.
+ *  bt_pub_key_drop() or bt_pub_key_hci_disrupted(), as pairings and OOB data
+ *  may be using it, and is read with bt_pub_key_get(). Provided cb must
+ *  persists until callback is called. Callee adds the callback structure to a
+ *  linked list. Registering multiple callbacks requires multiple calls to
+ *  bt_pub_key_gen() and separate callback structures. The linked list is
+ *  cleared before the registered callbacks are called, so that they can
+ *  request a key again.
  *
  *  @param cb Callback to notify the new key.
  *
@@ -80,6 +81,13 @@ bool bt_pub_key_is_valid(const uint8_t key[BT_PUB_KEY_LEN]);
  *  @retval -EINVAL @p cb is NULL.
  */
 int bt_pub_key_gen(struct bt_pub_key_cb *cb);
+
+/*  @brief Drop the Public Key.
+ *
+ *  The next bt_pub_key_gen() generates a new key. A generation in progress is
+ *  not affected.
+ */
+void bt_pub_key_drop(void);
 
 /*  @brief Cleanup public key callbacks when HCI is disrupted.
  *

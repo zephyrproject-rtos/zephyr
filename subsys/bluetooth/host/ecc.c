@@ -471,8 +471,8 @@ int bt_pub_key_gen(struct bt_pub_key_cb *new_cb)
 	bt_dev_lock();
 
 	if (atomic_test_bit(bt_dev.flags, BT_DEV_HAS_PUB_KEY)) {
-		/* Kept until bt_pub_key_hci_disrupted(): pairings and OOB data
-		 * may be using it.
+		/* Kept until bt_pub_key_drop() or bt_pub_key_hci_disrupted():
+		 * pairings and OOB data may be using it.
 		 */
 		bt_dev_unlock();
 		return -EALREADY;
@@ -493,9 +493,9 @@ int bt_pub_key_gen(struct bt_pub_key_cb *new_cb)
 		return 0;
 	}
 
-	/* A DH Key calculation still pending from before bt_disable()
-	 * shares the key storage: dh_key_ready() starts the generation once
-	 * the calculation has been delivered.
+	/* A DH Key calculation still pending from before the previous key was
+	 * dropped shares the key storage: dh_key_ready() starts the generation
+	 * once the calculation has been delivered.
 	 */
 	start = !atomic_test_bit(flags, PENDING_DHKEY);
 	bt_dev_unlock();
@@ -505,6 +505,16 @@ int bt_pub_key_gen(struct bt_pub_key_cb *new_cb)
 	}
 
 	return 0;
+}
+
+void bt_pub_key_drop(void)
+{
+	/* A calculation that still uses the private key delays the next
+	 * generation, see bt_pub_key_gen().
+	 */
+	bt_dev_lock();
+	atomic_clear_bit(bt_dev.flags, BT_DEV_HAS_PUB_KEY);
+	bt_dev_unlock();
 }
 
 void bt_pub_key_hci_disrupted(void)
