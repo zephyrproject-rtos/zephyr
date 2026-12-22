@@ -711,7 +711,7 @@ static DEVICE_API(mipi_dbi, mipi_dbi_lcdif_driver_api) = {
 			},))								\
 	};										\
 	DEVICE_DT_INST_DEFINE(n,							\
-		&flexio_lcdif_init,							\
+		flexio_lcdif_init,							\
 		NULL,									\
 		&mcux_flexio_lcdif_data_##n,						\
 		&mcux_flexio_lcdif_config_##n,						\
