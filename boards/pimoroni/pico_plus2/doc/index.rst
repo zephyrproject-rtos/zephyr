@@ -49,6 +49,9 @@ The PSRAM is mapped at address ``0x11000000`` when :kconfig:option:`CONFIG_MEMC`
 :kconfig:option:`CONFIG_SHARED_MULTI_HEAP`, applications can allocate from it with
 :c:func:`shared_multi_heap_alloc` and the :c:enumerator:`SMH_REG_ATTR_EXTERNAL` attribute.
 
+On the Hazard3 cores, atomic instructions work only in the SRAM. An atomic operation on the PSRAM, such
+as :c:func:`atomic_inc`, causes a Store/AMO access fault, so keep atomic variables in the SRAM.
+
 Programming and Debugging
 *************************
 
