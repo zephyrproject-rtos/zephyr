@@ -6386,6 +6386,15 @@ static int hci_init(void)
 		}
 	}
 #endif
+#if defined(CONFIG_BT_CLASSIC)
+	/* After any vendor BD_ADDR write, so this is the address used on air. */
+	if (BT_FEAT_BREDR(bt_dev.features)) {
+		err = bt_br_read_bd_addr();
+		if (err != 0) {
+			LOG_WRN("Failed to read BR/EDR address (%d)", err);
+		}
+	}
+#endif
 	err = bt_id_init();
 	if (err) {
 		return err;
