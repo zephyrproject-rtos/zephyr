@@ -136,6 +136,13 @@ void finish_suspend(const struct device *dev);
 /* Suspend @p dev, answering the shutdown script */
 void suspend_and_shutdown(const struct device *dev);
 
+/*
+ * Suspend @p dev while it is booting and has reached @p from, which must not be later than
+ * BOOT_INIT. The suspend waits for the boot to reach CMUX, so finish the remaining steps
+ * and answer the shutdown script.
+ */
+void suspend_during_boot(const struct device *dev, enum boot_step from);
+
 /* Suite hooks shared by every suite in this application */
 void *modem_test_setup(void);
 void modem_test_before(void *fixture);

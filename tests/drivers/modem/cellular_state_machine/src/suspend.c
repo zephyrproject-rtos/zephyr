@@ -9,6 +9,8 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/gpio/gpio_emul.h>
 #include <zephyr/drivers/modem/modem_cellular.h>
+#include <zephyr/pm/device.h>
+#include <zephyr/pm/device_runtime.h>
 #include <modem_cellular_test.h>
 #include <zephyr/ztest.h>
 
@@ -37,10 +39,24 @@ static void suspend_from(enum boot_step target, bool shutdown_script)
 	modem_restart(modem_slow);
 	advance_to(modem_slow, target);
 
+	if (target <= BOOT_INIT) {
+		/* The suspend waits for the boot to reach CMUX, then runs the shutdown script */
+		suspend_during_boot(modem_slow, target);
+		finish_clean_suspend(modem_slow);
+		return;
+	}
+
 	start_suspend(modem_slow);
-	if (shutdown_script) {
+	if (target == BOOT_RECOVERY) {
+		/* The modem does not answer, so the power key is the last resort */
+		expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_SHUTDOWN_CMD);
+		respond_error(TEST_BACKEND_PIPE_UART);
+		expect_gpio(test_backend_power_gpio(modem_slow), 1);
+	} else if (shutdown_script) {
 		expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_SHUTDOWN_CMD);
 		ok(TEST_BACKEND_PIPE_UART);
+	} else {
+		/* No shutdown script expected */
 	}
 	finish_clean_suspend(modem_slow);
 }
@@ -68,14 +84,14 @@ static void expect_stays_idle(const struct device *dev)
 	expect_no_line(K_NO_WAIT);
 }
 
-/* The init script failed, so the modem is not answering and is left as it is */
+/* The init script failed, so the modem is not answering: the shutdown script fails too */
 ZTEST(modem_cellular_suspend, test_from_recovery)
 {
 	suspend_from(BOOT_RECOVERY, false);
 	expect_stays_idle(modem_slow);
 }
 
-/* The modem is likely still in CMUX mode, so power it off as test_from_connect_cmux_failed */
+/* The modem is likely still in CMUX mode, so the shutdown script fails and the power key is used */
 ZTEST(modem_cellular_suspend, test_from_recovery_after_cmux_failure)
 {
 	modem_restart(modem_slow);
@@ -83,6 +99,8 @@ ZTEST(modem_cellular_suspend, test_from_recovery_after_cmux_failure)
 	test_backend_cmux_connect_finish(false);
 
 	start_suspend(modem_slow);
+	expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_SHUTDOWN_CMD);
+	respond_error(TEST_BACKEND_PIPE_UART);
 	expect_gpio(test_backend_power_gpio(modem_slow), 1);
 	finish_clean_suspend(modem_slow);
 	expect_stays_idle(modem_slow);
@@ -110,7 +128,7 @@ ZTEST(modem_cellular_suspend, test_resume_from_init_keeps_baudrate_no_gpios)
 	modem_restart(modem_no_power);
 	advance_to(modem_no_power, BOOT_INIT);
 
-	start_suspend(modem_no_power);
+	suspend_during_boot(modem_no_power, BOOT_INIT);
 	finish_clean_suspend(modem_no_power);
 	zassert_ok(modem_cellular_pm_action(modem_no_power, PM_DEVICE_ACTION_RESUME),
 		   "resume failed");
@@ -189,7 +207,7 @@ ZTEST(modem_cellular_suspend, test_cmux_connect_failure)
 	expect_gpio(test_backend_power_gpio(modem_slow), 1);
 }
 
-/* A suspend waiting on a failed CMUX connect powers off with the power key */
+/* A suspend waiting on a failed CMUX connect tries the shutdown script, then the power key */
 ZTEST(modem_cellular_suspend, test_from_connect_cmux_failed)
 {
 	modem_restart(modem_slow);
@@ -197,6 +215,8 @@ ZTEST(modem_cellular_suspend, test_from_connect_cmux_failed)
 
 	start_suspend(modem_slow);
 	test_backend_cmux_connect_finish(false);
+	expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_SHUTDOWN_CMD);
+	respond_error(TEST_BACKEND_PIPE_UART);
 	expect_gpio(test_backend_power_gpio(modem_slow), 1);
 	finish_clean_suspend(modem_slow);
 }
@@ -326,6 +346,52 @@ ZTEST(modem_cellular_suspend, test_from_power_off_released)
 
 	start_suspend(modem_slow);
 	finish_clean_suspend(modem_slow);
+}
+
+/* A put right after a get must not cut the boot short, it waits for the CMUX and then
+ * runs the shutdown script
+ */
+ZTEST(modem_cellular_suspend, test_runtime_put_async_after_get)
+{
+	enum pm_device_state state;
+
+	/* Leave the driver idle, so enabling runtime PM does not block on a suspend */
+	suspend_from(BOOT_LINK_UP, true);
+
+	zassert_ok(pm_device_runtime_enable(modem_slow), "runtime PM enable failed");
+
+	zassert_ok(pm_device_runtime_get(modem_slow), "get failed");
+
+	zassert_ok(pm_device_runtime_put_async(modem_slow, K_NO_WAIT), "put failed");
+	flush_driver_events();
+	advance_to(modem_slow, BOOT_CMUX_PENDING);
+	test_backend_cmux_connect_finish(true);
+
+	expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_SHUTDOWN_CMD);
+	ok(TEST_BACKEND_PIPE_UART);
+	expect_state(modem_slow, TEST_BACKEND_STATE_OFF);
+
+	/* The device only counts as suspended once the driver has returned */
+	zassert_true(WAIT_FOR(pm_device_state_get(modem_slow, &state) == 0 &&
+				      state == PM_DEVICE_STATE_SUSPENDED,
+			      2000000, k_msleep(1)),
+		     "device never reached the suspended state");
+	expect_no_line(K_MSEC(100));
+
+	zassert_ok(pm_device_runtime_disable(modem_slow), "runtime PM disable failed");
+}
+
+/* Without the put the modem must not shut down, e.g. because of a stale pending suspend */
+ZTEST(modem_cellular_suspend, test_runtime_get_without_put_keeps_running)
+{
+	suspend_from(BOOT_LINK_UP, true);
+	zassert_ok(pm_device_runtime_enable(modem_slow), "runtime PM enable failed");
+
+	zassert_ok(pm_device_runtime_get(modem_slow), "get failed");
+	/* The APN is kept from the previous boot, so the boot runs on without waiting for it */
+	advance_to(modem_slow, BOOT_DLCI2_SETUP);
+
+	zassert_ok(pm_device_runtime_disable(modem_slow), "runtime PM disable failed");
 }
 
 ZTEST_SUITE(modem_cellular_suspend, NULL, modem_test_setup, modem_test_before, modem_test_after,

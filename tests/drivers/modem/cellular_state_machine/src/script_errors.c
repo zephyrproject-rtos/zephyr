@@ -129,6 +129,8 @@ ZTEST(modem_cellular_script_errors, test_init_exhausts_recoveries)
 	/* Parked in idle rather than resetting forever */
 	expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_INIT_CMD);
 	respond_error(TEST_BACKEND_PIPE_UART);
+	expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_SHUTDOWN_CMD);
+	ok(TEST_BACKEND_PIPE_UART);
 	expect_event(CELLULAR_EVENT_MODEM_SUSPENDED);
 	expect_state(modem, TEST_BACKEND_STATE_OFF);
 	expect_no_line(K_MSEC(CONFIG_MODEM_CELLULAR_RECOVERY_BACKOFF_MS * 2));

@@ -220,17 +220,17 @@ struct modem_cellular_data {
 	 * the modem already powered; the init script then confirms it responds.
 	 */
 	bool power_on_skipped;
-	/** Set when suspended during the init script, which leaves the modem powered at the
-	 * UART's current baudrate; a resume that finds it still powered keeps that baudrate.
+	/** Set when the modem was shut down by the shutdown script, which leaves it powered at
+	 * the UART's current baudrate; a resume that finds it still powered keeps that baudrate.
 	 */
 	bool baudrate_kept;
 	/** Set when the init script failed, so the modem did not respond at the current
-	 * baudrate; a suspend that follows, when recoveries are exhausted, does not keep it.
+	 * baudrate; the UART baudrate is then restored when the modem next starts.
 	 */
 	bool init_script_failed;
 	/** Set when a suspend arrives while CMUX is connecting; acted on once it settles. */
 	bool suspend_pending;
-	/** Set when the CMUX connect attempt has failed; a suspend is then acted on at once. */
+	/** Set when the CMUX connect attempt has failed, so the modem may still be in CMUX mode. */
 	bool cmux_connect_failed;
 	/** Set once the UART has opened for the CMUX connect attempt. */
 	bool cmux_bus_opened;
