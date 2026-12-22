@@ -4802,9 +4802,13 @@ static void bt_smp_pkey_ready(const uint8_t *pkey)
 
 	pub_key_ready_notify();
 
-	if (!pkey) {
+	if (pkey == NULL) {
 		LOG_WRN("Public key not available");
-		return;
+
+		if (!atomic_test_bit(bt_dev.flags, BT_DEV_READY)) {
+			/* bt_disable() ends the pairings together with their connections */
+			return;
+		}
 	}
 
 	for (i = 0; i < ARRAY_SIZE(bt_smp_pool); i++) {
@@ -4812,6 +4816,11 @@ static void bt_smp_pkey_ready(const uint8_t *pkey)
 		uint8_t err;
 
 		if (!atomic_test_and_clear_bit(smp->flags, SMP_FLAG_PKEY_SEND)) {
+			continue;
+		}
+
+		if (pkey == NULL) {
+			(void)smp_error(smp, BT_SMP_ERR_UNSPECIFIED);
 			continue;
 		}
 

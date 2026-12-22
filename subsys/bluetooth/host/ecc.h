@@ -70,9 +70,8 @@ bool bt_pub_key_is_valid(const uint8_t key[BT_PUB_KEY_LEN]);
  *  is read with bt_pub_key_get(). Provided cb must persists until callback
  *  is called. Callee adds the callback structure to a linked list. Registering
  *  multiple callbacks requires multiple calls to bt_pub_key_gen() and separate
- *  callback structures. This method cannot be called directly from result
- *  callback. After calling all the registered callbacks the linked list
- *  is cleared.
+ *  callback structures. The linked list is cleared before the registered
+ *  callbacks are called, so that they can request a key again.
  *
  *  @param cb Callback to notify the new key.
  *
