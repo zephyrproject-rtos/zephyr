@@ -200,7 +200,7 @@ static DEVICE_API(comparator, comparator_wch_driver_api) = {
 		.nref_voltage_mv = DT_INST_ENUM_IDX(idx, nref_voltage),                            \
 		.irq_config_func = comparator_wch_irq_config_func_##idx,                           \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(idx, &comparator_wch_init, NULL, &comparator_wch_##idx##_data,       \
+	DEVICE_DT_INST_DEFINE(idx, comparator_wch_init, NULL, &comparator_wch_##idx##_data,        \
 			      &comparator_wch_##idx##_config, PRE_KERNEL_1,                        \
 			      CONFIG_COMPARATOR_INIT_PRIORITY, &comparator_wch_driver_api);
 

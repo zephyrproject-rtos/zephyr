@@ -169,7 +169,7 @@ static int comparator_ifx_ptcomp_init(const struct device *dev)
 		.initial_negative_mux = (uint8_t)DT_INST_PROP(n, negative_mux),                    \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &comparator_ifx_ptcomp_init, NULL,                                \
+	DEVICE_DT_INST_DEFINE(n, comparator_ifx_ptcomp_init, NULL,                                 \
 			      &comparator_ifx_ptcomp_data_##n, &comparator_ifx_ptcomp_config_##n,  \
 			      POST_KERNEL,                                                         \
 			      CONFIG_COMPARATOR_INFINEON_AUTANALOG_PTCOMP_INIT_PRIORITY,           \
