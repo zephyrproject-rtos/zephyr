@@ -116,7 +116,9 @@ void dw_dma_isr(const struct device *dev)
 		 * could safely occur in the callback via dma_config
 		 * and dma_start
 		 */
-		chan_data->state = DW_DMA_IDLE;
+		K_SPINLOCK(&dev_data->lock) {
+			chan_data->state = DW_DMA_IDLE;
+		}
 
 		if (chan_data->dma_tfrcallback) {
 			LOG_DBG("%s: Dispatching transfer callback for channel %d", dev->name,
@@ -511,7 +513,9 @@ int dw_dma_start(const struct device *dev, uint32_t channel)
 			goto out;
 		}
 
-		chan_data->pm_held = true;
+		K_SPINLOCK(&dev_data->lock) {
+			chan_data->pm_held = true;
+		}
 	}
 
 	LOG_INF("%s: channel %d start", dev->name, channel);
@@ -574,10 +578,12 @@ int dw_dma_start(const struct device *dev, uint32_t channel)
 	}
 #endif /* CONFIG_DMA_DW_HW_LLI */
 
-	chan_data->state = DW_DMA_ACTIVE;
+	K_SPINLOCK(&dev_data->lock) {
+		chan_data->state = DW_DMA_ACTIVE;
 
-	/* enable the channel */
-	dw_write(dev_cfg->base, DW_DMA_CHAN_EN, DW_CHAN_UNMASK(channel));
+		/* enable the channel */
+		dw_write(dev_cfg->base, DW_DMA_CHAN_EN, DW_CHAN_UNMASK(channel));
+	}
 
 out:
 	return ret;
@@ -589,6 +595,7 @@ int dw_dma_stop(const struct device *dev, uint32_t channel)
 	struct dw_dma_dev_data *dev_data = dev->data;
 	struct dw_dma_chan_data *chan_data = &dev_data->chan[channel];
 	enum pm_device_state pm_state;
+	bool put = false;
 	int ret = 0;
 
 	if (channel >= DW_CHAN_COUNT) {
@@ -614,8 +621,10 @@ int dw_dma_stop(const struct device *dev, uint32_t channel)
 		 * it had been stopped so the channel can be configured again and
 		 * the reference taken in dw_dma_start() is dropped.
 		 */
-		if (chan_data->state == DW_DMA_ACTIVE) {
-			chan_data->state = DW_DMA_IDLE;
+		K_SPINLOCK(&dev_data->lock) {
+			if (chan_data->state == DW_DMA_ACTIVE) {
+				chan_data->state = DW_DMA_IDLE;
+			}
 		}
 		goto release;
 	}
@@ -660,7 +669,9 @@ int dw_dma_stop(const struct device *dev, uint32_t channel)
 		return -ETIMEDOUT;
 	}
 
-	chan_data->state = DW_DMA_IDLE;
+	K_SPINLOCK(&dev_data->lock) {
+		chan_data->state = DW_DMA_IDLE;
+	}
 
 release:
 #if CONFIG_DMA_DW_HW_LLI
@@ -678,8 +689,12 @@ release:
 		sys_cache_data_flush_and_invd_range(chan_data->lli, lli_size);
 	}
 #endif
-	if (chan_data->pm_held) {
+	K_SPINLOCK(&dev_data->lock) {
+		put = chan_data->pm_held;
 		chan_data->pm_held = false;
+	}
+
+	if (put) {
 		ret = pm_device_runtime_put(dev);
 	}
 out:

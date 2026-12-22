@@ -9,6 +9,7 @@
 
 #include <zephyr/sys/atomic.h>
 #include <zephyr/drivers/dma.h>
+#include <zephyr/spinlock.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -263,6 +264,9 @@ struct dw_dma_dev_data {
 	struct dw_drv_plat_data *channel_data;
 	struct dw_dma_chan_data chan[DW_CHAN_COUNT];
 	struct dw_lli_pool lli_pool[DW_CHAN_COUNT];
+
+	/* protects the channel states and runtime PM references */
+	struct k_spinlock lock;
 
 	/* largest transfer width supported by the controller in bytes, 0 means 4 */
 	uint32_t max_data_size;
