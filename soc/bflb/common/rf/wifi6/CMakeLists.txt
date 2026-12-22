@@ -8,3 +8,4 @@ zephyr_sources(
 )
 
 zephyr_linker_sources(SECTIONS sections.ld)
+zephyr_code_relocate(FILES ${ZEPHYR_BASE}/kernel/timeout.c LOCATION RAM NOKEEP)
