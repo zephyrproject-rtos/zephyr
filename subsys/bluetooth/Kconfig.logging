@@ -135,7 +135,7 @@ endif # BT_BAP_STREAM
 
 if BT_BAP_BASE
 module = BT_BAP_BASE
-module-str = Bluetooth Basic Audio Profile Broadcast Audio Source Endpoint
+module-str = Bluetooth Basic Audio Profile BASE
 source "subsys/logging/Kconfig.template.log_config_inherit"
 endif # BT_BAP_BASE
 
