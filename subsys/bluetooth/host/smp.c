@@ -1972,6 +1972,26 @@ static void smp_disconnect_work(struct k_work *work)
 	}
 }
 
+/* Stop waiting for the encryption with the key of this pairing, if the controller
+ * has the key and the event with the outcome is still to come. encrypt_change()
+ * and encrypt_key_refresh_complete() ignore that event.
+ */
+static bool smp_enc_give_up(struct bt_smp *smp)
+{
+	struct bt_conn *conn = smp->chan.chan.conn;
+
+	if (atomic_test_bit(smp->flags, SMP_FLAG_PAIRING_KEY_IN_USE) ||
+	    !atomic_test_bit(smp->flags, SMP_FLAG_ENC_PAIRING_KEY)) {
+		return false;
+	}
+
+	atomic_set_bit(conn->flags, BT_CONN_LE_PAIRING_ENC_FAILED);
+	atomic_clear_bit(smp->flags, SMP_FLAG_ENC_PAIRING_KEY);
+	atomic_clear_bit(smp->flags, SMP_FLAG_ENC_PENDING);
+
+	return true;
+}
+
 /* Note: This function not only does set the status but also calls smp_reset
  * at the end which clears any flags previously set.
  */
@@ -1979,6 +1999,7 @@ static void smp_pairing_complete(struct bt_smp *smp, uint8_t status)
 {
 	struct bt_conn *conn = smp->chan.chan.conn;
 	bool key_in_use = atomic_test_bit(smp->flags, SMP_FLAG_PAIRING_KEY_IN_USE);
+	bool key_pending = false;
 
 	LOG_DBG("got status 0x%x", status);
 
@@ -2029,13 +2050,26 @@ static void smp_pairing_complete(struct bt_smp *smp, uint8_t status)
 	} else {
 		enum bt_security_err security_err = security_err_get(status);
 
-		/* Clear the key pool entry in case of pairing failure if the
-		 * keys already existed before the pairing procedure or the
-		 * pairing failed during key distribution.
+		bool keys_replaced = key_in_use;
+
+		/* bt_smp_encrypt_change(), which bt_conn_security_changed()
+		 * calls below, must not take this failure for the outcome of
+		 * an encryption that is pending.
 		 */
-		if (conn->le.keys &&
-		    (!conn->le.keys->enc_size || key_in_use ||
-		     atomic_test_bit(smp->flags, SMP_FLAG_KEYS_DISTR))) {
+		key_pending = smp_enc_give_up(smp);
+
+		/* The peer can distribute its keys before the event */
+		if (IS_ENABLED(CONFIG_BT_SMP_USB_HCI_CTLR_WORKAROUND)) {
+			keys_replaced = keys_replaced || key_pending ||
+					atomic_test_bit(smp->flags, SMP_FLAG_KEYS_DISTR);
+		}
+
+		/* Clear the key pool entry in case of pairing failure if there
+		 * were no keys before the pairing procedure, or if the pairing
+		 * has replaced them.
+		 */
+		if (conn->le.keys != NULL &&
+		    (conn->le.keys->enc_size == 0U || keys_replaced)) {
 			bt_keys_clear_conn(conn);
 		}
 
@@ -2070,11 +2104,12 @@ static void smp_pairing_complete(struct bt_smp *smp, uint8_t status)
 		return;
 	}
 
-	/* The link stays encrypted with the key of the failed pairing, which
-	 * no bond holds: do not keep it up for a peer that is not paired. A
-	 * disconnection that smp_error() delays for its PDU stays as it is.
+	/* The link stays encrypted with the key of the failed pairing, or is
+	 * about to be, and no bond holds that key: do not keep it up for a
+	 * peer that is not paired. A disconnection that smp_error() delays for
+	 * its PDU stays as it is.
 	 */
-	if (status != 0U && key_in_use) {
+	if (status != 0U && (key_in_use || key_pending)) {
 		LOG_WRN("Pairing failed with its key in use, disconnecting");
 		(void)bt_work_schedule(&smp->disconnect_work, K_NO_WAIT);
 
@@ -2182,12 +2217,14 @@ static int smp_error(struct bt_smp *smp, uint8_t reason)
 	remote_already_completed = (atomic_test_bit(smp->flags, SMP_FLAG_KEYS_DISTR) &&
 				    !smp->local_dist && !smp->remote_dist);
 
-	/* With the key from this pairing in use, the link is disconnected once
-	 * the PDU is sent, which a disconnection right away would prevent, and
-	 * at most SMP_TIMEOUT after the failure, also when the PDU waits for a
-	 * buffer or the peer does not take it.
+	/* Once the controller has the key from this pairing, the link is
+	 * disconnected when the PDU is sent, which a disconnection right away
+	 * would prevent, and at most SMP_TIMEOUT after the failure, also when
+	 * the PDU waits for a buffer or the peer does not take it.
 	 */
-	if (atomic_test_bit(smp->flags, SMP_FLAG_PAIRING_KEY_IN_USE) && !remote_already_completed) {
+	if ((atomic_test_bit(smp->flags, SMP_FLAG_PAIRING_KEY_IN_USE) ||
+	     atomic_test_bit(smp->flags, SMP_FLAG_ENC_PAIRING_KEY)) &&
+	    !remote_already_completed) {
 		(void)bt_work_schedule(&smp->disconnect_work, SMP_TIMEOUT);
 
 		err = smp_send_pairing_fail(smp, reason, smp_pairing_fail_sent);

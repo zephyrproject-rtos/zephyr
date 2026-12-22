@@ -3815,6 +3815,15 @@ static void encrypt_change(uint16_t handle, uint8_t status, uint8_t encrypt, uin
 		return;
 	}
 
+	/* The pairing that gave the controller the key has failed meanwhile. The failure has been
+	 * reported and the link is being disconnected (smp_pairing_complete()), so the connection
+	 * keeps the security level that it had.
+	 */
+	if (atomic_test_and_clear_bit(conn->flags, BT_CONN_LE_PAIRING_ENC_FAILED)) {
+		bt_conn_unref(conn);
+		return;
+	}
+
 	if (status) {
 		bt_conn_le_tak_enc_done(conn);
 		bt_conn_security_changed(conn, status,
@@ -3936,6 +3945,12 @@ static void encrypt_key_refresh_complete(uint16_t handle, uint8_t status, uint8_
 	conn = bt_conn_lookup_handle(handle, BT_CONN_TYPE_ALL);
 	if (!conn) {
 		LOG_ERR("Unable to look up conn with handle %u", handle);
+		return;
+	}
+
+	/* See encrypt_change() */
+	if (atomic_test_and_clear_bit(conn->flags, BT_CONN_LE_PAIRING_ENC_FAILED)) {
+		bt_conn_unref(conn);
 		return;
 	}
 
