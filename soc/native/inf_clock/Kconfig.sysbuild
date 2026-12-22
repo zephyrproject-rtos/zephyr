@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Nordic Semiconductor ASA
+
+config NATIVE_SIMULATOR_PRIMARY_MCU_INDEX
+	int
+	depends on SOC_POSIX

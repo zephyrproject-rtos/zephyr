@@ -30,6 +30,7 @@ config NATIVE_SIMULATOR_PRIMARY_MCU_INDEX
 	  This MCU will for example have its tests command line parameters presented
 	  without any prefix. Note that an MCU being primary does not imply it will be
 	  the first one to boot, or even that it will boot automatically.
+	  Note: This setting must match in all images used in a multi MCU build.
 
 config NATIVE_SIMULATOR_EXTRA_IMAGE_PATHS
 	string "Other cores images to include"
