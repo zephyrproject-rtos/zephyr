@@ -137,7 +137,7 @@
 			#address-cells = <1>;
 			#size-cells = <1>;
 
-			code_flash0: flash@10000000 {
+			code_flash0: code_flash_large: flash@10000000 {
 				compatible = "soc-nv-flash";
 				reg = <0x10000000 DT_SIZE_K(6336)>;
 				ranges = <0x0 0x10000000 DT_SIZE_K(6336)>;
