@@ -39,6 +39,11 @@ tests:
       - ek_ra6m4
     extra_args:
       - DTC_OVERLAY_FILE="./boards/${BOARD}_sci_i2c.overlay"
+  drivers.i2c.msp432p4xx.build:
+    build_only: true
+    filter: dt_alias_exists("i2c-0") and CONFIG_I2C_MSP432P4XX
+    platform_allow:
+      - msp_exp432p401r_launchxl
   drivers.i2c.stm32.interrupt_disabled:
     depends_on:
       - arduino_i2c
