@@ -216,6 +216,12 @@ Libraries / Subsystems
   * TF-PSA-Crypto was updated to version 1.1.2. Release notes (including security fixes) can be
     found `here <https://github.com/Mbed-TLS/TF-PSA-Crypto/releases/tag/tf-psa-crypto-1.1.2>`_.
 
+* MSPI
+
+  * A memory mapped region can serve wrapping bursts, such as cache line fills, with the
+    wrapping commands of the memory, set in :c:struct:`mspi_dev_cfg` or with the
+    ``read-wrap-command`` and ``write-wrap-command`` devicetree properties.
+
 * Network buffers
 
   * :c:macro:`NET_BUF_POOL_FIXED_ALIGN_DEFINE` defines a fixed pool whose buffer data is aligned
