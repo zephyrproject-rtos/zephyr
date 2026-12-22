@@ -1,0 +1,43 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * One PIO state machine as the pulse_io backend, output on GP4. The test does
+ * not need a wire: the backend is transmit only.
+ */
+
+&pinctrl {
+	pio0_pulse_io: pio0_pulse_io {
+		pulse_pins {
+			pinmux = <PIO0_P4>;
+			/* The test reads the pad back. */
+			input-enable;
+		};
+	};
+};
+
+&dma {
+	status = "okay";
+};
+
+&pio0 {
+	status = "okay";
+
+	pulse_io0: pulse_io {
+		compatible = "raspberrypi,pico-pio-pulse-io";
+		#pulse-io-cells = <1>;
+		pinctrl-0 = <&pio0_pulse_io>;
+		pinctrl-names = "default";
+		dmas = <&dma 0 0 0>;
+		dma-names = "tx";
+		status = "okay";
+	};
+};
+
+/* The board routes i2c0 to GP4/GP5. */
+&i2c0 {
+	status = "disabled";
+};
