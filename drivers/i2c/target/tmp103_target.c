@@ -109,7 +109,7 @@ static const struct regset_target_lib_api tmp103_target_api = {
 		.sensor_dev = DEVICE_DT_GET_OR_NULL(DT_INST_PHANDLE(inst, sensor)),	\
 	};										\
 											\
-	DEVICE_DT_INST_DEFINE(inst, &tmp103_target_init, NULL,				\
+	DEVICE_DT_INST_DEFINE(inst, tmp103_target_init, NULL,				\
 			      &tmp103_target_##inst##_dev_data,				\
 			      &tmp103_target_##inst##_cfg,				\
 			      POST_KERNEL, CONFIG_I2C_TARGET_INIT_PRIORITY,		\

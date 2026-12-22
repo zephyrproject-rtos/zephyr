@@ -401,7 +401,7 @@ static int i2c_kb1200_init(const struct device *dev)
 		.clock_freq = DT_INST_PROP(inst, clock_frequency),                                 \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(inst),                                      \
 	};                                                                                         \
-	I2C_DEVICE_DT_INST_DEFINE(inst, &i2c_kb1200_init, NULL, &i2c_kb1200_data_##inst,           \
+	I2C_DEVICE_DT_INST_DEFINE(inst, i2c_kb1200_init, NULL, &i2c_kb1200_data_##inst,            \
 				  &i2c_kb1200_config_##inst, PRE_KERNEL_1,                         \
 				  CONFIG_KERNEL_INIT_PRIORITY_DEVICE, &i2c_kb1200_api);
 
