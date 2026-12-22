@@ -11,10 +11,6 @@ zephyr_include_directories(
   ${ZEPHYR_BASE}/subsys/testsuite/ztest/include
 )
 
-if(DEFINED TC_RUNID)
-  zephyr_compile_definitions(TC_RUNID=${TC_RUNID})
-endif()
-
 zephyr_library()
 
 # For strtok_r() and strdup()
@@ -38,3 +34,11 @@ else()
 endif()
 
 add_subdirectory_ifdef(CONFIG_ZTEST_BENCHMARK benchmark)
+
+# TC_RUNID can change on every twister run.
+# define it in its own library, to avoid cache churn.
+zephyr_library_named(ztest_runid)
+zephyr_library_sources(src/tc_runid.c)
+if(DEFINED TC_RUNID)
+  zephyr_library_compile_definitions(TC_RUNID=${TC_RUNID})
+endif()

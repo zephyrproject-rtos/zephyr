@@ -33,9 +33,9 @@
  * @def TC_PRINT_RUNID
  * @brief Report a Run ID
  *
- * When the CPP symbol \c TC_RUNID is defined (for example, from the
- * compile environment), print the defined string ``RunID:
- * <TC_RUNID>`` when called (TC_END_REPORT() will also call it).
+ * When ztest is built with the CPP symbol \c TC_RUNID defined (for
+ * example, passed to CMake by twister), print the defined string
+ * ``RunID: <TC_RUNID>`` when called (TC_END_REPORT() will also call it).
  *
  * This is used mainly when automating the execution and running of
  * multiple test cases, to verify that the expected image is being
@@ -54,14 +54,14 @@
  * tells a log parser that the device restarted and that the pending
  * output is stale, without depending on the optional boot banner.
  *
- * Prints ``RunID started: <TC_RUNID>`` when \c TC_RUNID is defined,
- * nothing otherwise.
+ * Prints ``RunID started: <TC_RUNID>`` when ztest is built with
+ * \c TC_RUNID defined, nothing otherwise.
  */
-#define TC_STR_HELPER(x) #x
-#define TC_STR(x) TC_STR_HELPER(x)
-#ifdef TC_RUNID
-#define TC_PRINT_RUNID PRINT_DATA("RunID: " TC_STR(TC_RUNID) "\n")
-#define TC_PRINT_RUNID_START PRINT_DATA("RunID started: " TC_STR(TC_RUNID) "\n")
+#ifdef CONFIG_ZTEST
+EXTERN_C void tc_print_runid(void);
+EXTERN_C void tc_print_runid_start(void);
+#define TC_PRINT_RUNID       tc_print_runid()
+#define TC_PRINT_RUNID_START tc_print_runid_start()
 #else
 #define TC_PRINT_RUNID do {} while (false)
 #define TC_PRINT_RUNID_START do {} while (false)
