@@ -3828,7 +3828,7 @@ ZTEST(stun, test_txn_timer_schedule)
 	const uint32_t fail_at = T0 + BINDING_SCHEDULE_MS;
 	struct stun_txn_timer timer = {0};
 
-	stun_txn_timer_start(&timer, T0);
+	zassert_ok(stun_txn_timer_start(&timer, T0, NULL));
 	zassert_equal(timer.attempt, 1U);
 	zassert_equal(timer.deadline_ms, T0 + binding_wait_after(1U));
 
@@ -3861,7 +3861,7 @@ ZTEST(stun, test_txn_timer_late_caller_and_clock)
 
 	zassert_equal(stun_txn_timer_refresh(&timer, T0), STUN_TXN_TIMER_TIMEOUT);
 
-	stun_txn_timer_start(&timer, T0);
+	zassert_ok(stun_txn_timer_start(&timer, T0, NULL));
 	if (BINDING_RC > 1U) {
 		zassert_equal(stun_txn_timer_refresh(&timer, late), STUN_TXN_TIMER_RETRANSMIT);
 		zassert_equal(timer.deadline_ms, late + binding_wait_after(2U));
@@ -3869,7 +3869,7 @@ ZTEST(stun, test_txn_timer_late_caller_and_clock)
 		zassert_equal(stun_txn_timer_refresh(&timer, late), STUN_TXN_TIMER_TIMEOUT);
 	}
 
-	stun_txn_timer_start(&timer, near_wrap);
+	zassert_ok(stun_txn_timer_start(&timer, near_wrap, NULL));
 	zassert_equal(timer.deadline_ms, near_wrap + binding_wait_after(1U));
 	zassert_equal(stun_txn_timer_refresh(&timer, near_wrap + 1U), STUN_TXN_TIMER_WAIT);
 	zassert_equal(stun_txn_timer_refresh(&timer, near_wrap + binding_wait_after(1U) - 1U),

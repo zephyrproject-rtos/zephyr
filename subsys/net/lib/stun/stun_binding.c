@@ -100,13 +100,16 @@ int stun_binding_start(struct stun_binding *b, const struct net_sockaddr *server
 	}
 
 	b->req_len = (size_t)rc;
+	rc = stun_txn_timer_start(&b->timer, now_ms, NULL);
+	if (rc != 0) {
+		return rc;
+	}
 	memcpy(b->req, msg, b->req_len);
 	(void)net_sockaddr_copy(&b->server, server);
 	memset(&b->mapped, 0, sizeof(b->mapped));
 	b->state = STUN_BINDING_IN_FLIGHT;
 	b->fail = STUN_BINDING_FAIL_NONE;
 	b->error_code = 0U;
-	stun_txn_timer_start(&b->timer, now_ms);
 	step_set_send(b, step);
 	return 0;
 }
