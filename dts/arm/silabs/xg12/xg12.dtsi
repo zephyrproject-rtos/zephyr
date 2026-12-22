@@ -92,7 +92,7 @@
 			status = "disabled";
 		};
 
-		gpio: gpio@4000a400 {
+		gpio: gpio@4000a000 {
 			compatible = "silabs,gecko-gpio";
 			reg = <0x4000a000 0x1000>;
 
