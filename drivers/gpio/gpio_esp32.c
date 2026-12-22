@@ -17,7 +17,6 @@
 #include <hal/gpio_ll.h>
 #include <esp_attr.h>
 #include <esp_sleep.h>
-#include <esp_system.h>
 #include <hal/rtc_io_hal.h>
 #include <esp_private/io_mux.h>
 #if defined(CONFIG_PM) || defined(CONFIG_POWEROFF)
@@ -314,7 +313,7 @@ static int IRAM_ATTR gpio_esp32_config(const struct device *dev, gpio_pin_t pin,
 #if CONFIG_PM
 	bool hold_en = (flags & ESP32_GPIO_SLEEP_HOLD_EN);
 
-	/* Enable pin pad state hold while in low power mode */
+	/* Enable pin pad state hold while in light sleep */
 	esp32_sleep_gpio_hold_config(io_pin, hold_en);
 #endif
 
@@ -576,19 +575,6 @@ static int gpio_esp32_sys_init(void)
 	if (esp_sleep_startup_init() != ESP_OK) {
 		return -EIO;
 	}
-#endif
-
-#if defined(CONFIG_PM)
-	if (esp_reset_reason() == ESP_RST_DEEPSLEEP) {
-		/* Coming back from deep sleep, we need to release hold state for the
-		 * pins that were not held by application before entering sleep.
-		 */
-		esp32_sleep_gpio_restore();
-	}
-
-#if !SOC_GPIO_SUPPORT_HOLD_SINGLE_IO_IN_DSLP
-	gpio_deep_sleep_hold_en();
-#endif
 #endif
 
 	return 0;
