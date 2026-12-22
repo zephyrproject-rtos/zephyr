@@ -144,6 +144,11 @@ bool bt_smp_request_ltk(struct bt_conn *conn, uint64_t rand, uint16_t ediv,
 
 void bt_smp_update_keys(struct bt_conn *conn);
 
+/* Keep a pairing in progress from encrypting the link and storing keys, for
+ * bt_unpair(), which disconnects the link
+ */
+void bt_smp_pairing_delete(struct bt_conn *conn);
+
 bool bt_smp_pairing_in_progress(struct bt_conn *conn);
 
 bool bt_smp_br_supported(void);

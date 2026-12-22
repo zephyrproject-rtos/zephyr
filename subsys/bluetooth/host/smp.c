@@ -1985,6 +1985,7 @@ static bool smp_enc_give_up(struct bt_smp *smp)
 		return false;
 	}
 
+	/* First, as the event can preempt an application thread in bt_unpair() */
 	atomic_set_bit(conn->flags, BT_CONN_LE_PAIRING_ENC_FAILED);
 	atomic_clear_bit(smp->flags, SMP_FLAG_ENC_PAIRING_KEY);
 	atomic_clear_bit(smp->flags, SMP_FLAG_ENC_PENDING);
@@ -3149,6 +3150,33 @@ static struct bt_smp *smp_chan_get(struct bt_conn *conn)
 	}
 
 	return CONTAINER_OF(chan, struct bt_smp, chan.chan);
+}
+
+void bt_smp_pairing_delete(struct bt_conn *conn)
+{
+	struct bt_l2cap_chan *chan;
+	struct bt_smp *smp;
+
+	/* Not smp_chan_get(): there is no channel before the link is up and once it is gone */
+	chan = bt_l2cap_le_lookup_rx_cid(conn, BT_L2CAP_CID_SMP);
+	if (chan == NULL) {
+		return;
+	}
+
+	smp = CONTAINER_OF(chan, struct bt_smp, chan.chan);
+	if (!atomic_test_bit(smp->flags, SMP_FLAG_PAIRING)) {
+		return;
+	}
+
+	/* The next PDU of the peer fails the pairing, if one comes before the
+	 * link is gone.
+	 */
+	atomic_set(smp->allowed_cmds, 0);
+
+	if (!smp_enc_give_up(smp)) {
+		/* bt_smp_request_ltk() gives out the key only with this flag */
+		atomic_clear_bit(smp->flags, SMP_FLAG_ENC_PENDING);
+	}
 }
 
 bool bt_smp_pairing_in_progress(struct bt_conn *conn)

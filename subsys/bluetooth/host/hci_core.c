@@ -3663,6 +3663,7 @@ static void unpair(uint8_t id, const bt_addr_le_t *addr)
 		 * link keeps it.
 		 */
 		if (IS_ENABLED(CONFIG_BT_SMP)) {
+			bt_smp_pairing_delete(conn);
 			bt_keys_take_conn(conn, &keys_id, &keys_addr);
 		}
 
