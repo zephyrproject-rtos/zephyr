@@ -12,6 +12,7 @@
 #include <zephyr/usb/class/usbd_midi2.h>
 #include <zephyr/usb/usbd.h>
 
+#include "usbd_midi1.h"
 #include "usbd_uac2_macros.h"
 
 #include <zephyr/logging/log.h>
@@ -22,8 +23,6 @@ LOG_MODULE_REGISTER(usbd_midi2, CONFIG_USBD_MIDI2_LOG_LEVEL);
 
 UDC_BUF_POOL_DEFINE(usbd_midi_buf_pool, DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT) * 2, 512U,
 		    sizeof(struct udc_buf_info), NULL);
-
-#define MIDI_QUEUE_SIZE 64
 
 /* midi20 A.1 MS Class-Specific Interface Descriptor Types */
 #define CS_GR_TRM_BLOCK	0x26
@@ -52,6 +51,14 @@ UDC_BUF_POOL_DEFINE(usbd_midi_buf_pool, DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT) *
 #define MIDI_2_0			0x11
 #define MIDI_2_0_JRTS			0x12
 
+/* midi10 A.1 MS Class-Specific Interface Descriptor Subtypes */
+#define MIDI_IN_JACK	0x02
+#define MIDI_OUT_JACK	0x03
+
+/* midi10 A.3 MS MIDI IN and OUT Jack Types */
+#define JACK_EMBEDDED	0x01
+#define JACK_EXTERNAL	0x02
+
 /* midi20: B.2.2 Class-specific AC Interface Descriptor */
 struct usb_midi_cs_ac_header_descriptor {
 	uint8_t bLength;
@@ -70,6 +77,38 @@ struct usb_midi_header_descriptor {
 	uint8_t bDescriptorSubtype;
 	uint16_t bcdMSC;
 	uint16_t wTotalLength;
+} __packed;
+
+/* midi10 6.1.2.2 MIDI IN Jack Descriptor */
+struct usb_midi1_in_jack_descriptor {
+	uint8_t bLength;
+	uint8_t bDescriptorType;
+	uint8_t bDescriptorSubtype;
+	uint8_t bJackType;
+	uint8_t bJackID;
+	uint8_t iJack;
+} __packed;
+
+/* midi10 6.1.2.3 MIDI OUT Jack Descriptor, with one input pin */
+struct usb_midi1_out_jack_descriptor {
+	uint8_t bLength;
+	uint8_t bDescriptorType;
+	uint8_t bDescriptorSubtype;
+	uint8_t bJackType;
+	uint8_t bJackID;
+	uint8_t bNrInputPins;
+	uint8_t baSourceID1;
+	uint8_t baSourcePin1;
+	uint8_t iJack;
+} __packed;
+
+/* midi10 6.2.2 Class-Specific MS Bulk Data Endpoint Descriptor */
+struct usb_midi1_cs_endpoint_descriptor {
+	uint8_t bLength;
+	uint8_t bDescriptorType;
+	uint8_t bDescriptorSubtype;
+	uint8_t bNumEmbMIDIJack;
+	uint8_t baAssocJackID[16];
 } __packed;
 
 /* midi20 5.3.2 Class-Specific MIDI Streaming Data Endpoint Descriptor */
@@ -111,15 +150,17 @@ struct usbd_midi_descriptors {
 	struct usb_if_descriptor if0_std;
 	struct usb_midi_cs_ac_header_descriptor if0_cs;
 
-	/* Empty MidiStreaming 1.0 on altsetting 0 */
+	/* MidiStreaming 1.0 on altsetting 0. The jack descriptors are constant
+	 * and defined separately for each Group Terminal Block.
+	 */
 	struct usb_if_descriptor if1_0_std;
 	struct usb_midi_header_descriptor if1_0_ms_header;
 	struct usb_ep_descriptor if1_0_out_ep_fs;
 	struct usb_ep_descriptor if1_0_out_ep_hs;
-	struct usb_midi_cs_endpoint_descriptor if1_0_cs_out_ep;
+	struct usb_midi1_cs_endpoint_descriptor if1_0_cs_out_ep;
 	struct usb_ep_descriptor if1_0_in_ep_fs;
 	struct usb_ep_descriptor if1_0_in_ep_hs;
-	struct usb_midi_cs_endpoint_descriptor if1_0_cs_in_ep;
+	struct usb_midi1_cs_endpoint_descriptor if1_0_cs_in_ep;
 
 	/* MidiStreaming 2.0 on altsetting 1 */
 	struct usb_if_descriptor if1_1_std;
@@ -145,6 +186,13 @@ struct usbd_midi_config {
 	struct usb_desc_header const *const *hs_descs;
 	/* Group Terminal Block names, NULL for a block without a label */
 	struct usbd_desc_node *const *grptrm_names;
+	/* MIDI 2.0 group of each USB-MIDI 1.0 cable, indexed by cable number */
+	const uint8_t *midi1_out_groups;
+	const uint8_t *midi1_in_groups;
+	uint8_t n_midi1_out_cables;
+	uint8_t n_midi1_in_cables;
+	/* SysEx state of each USB-MIDI 1.0 IN cable */
+	struct usbd_midi1_sysex *midi1_sysex;
 };
 
 /* Device driver data */
@@ -152,11 +200,83 @@ struct usbd_midi_data {
 	struct usbd_class_data *class_data;
 	struct k_work rx_work;
 	struct k_work tx_work;
-	uint8_t tx_queue_buf[MIDI_QUEUE_SIZE];
+	/* Set while a buffer is enqueued on the bulk OUT endpoint */
+	atomic_t rx_enqueued;
+	uint8_t tx_queue_buf[CONFIG_USBD_MIDI2_TX_QUEUE_SIZE];
 	struct ring_buf tx_queue;
 	uint8_t altsetting;
+	enum usbd_midi_status status;
 	struct usbd_midi_ops ops;
 };
+
+static void usbd_midi_set_status(const struct device *dev, const enum usbd_midi_status status)
+{
+	struct usbd_midi_data *data = dev->data;
+
+	if (data->status == status) {
+		return;
+	}
+
+	data->status = status;
+	if (data->ops.status_changed_cb) {
+		data->ops.status_changed_cb(dev, status);
+	}
+}
+
+/* Report the status that corresponds to the active alternate */
+static void usbd_midi_set_enabled(const struct device *dev)
+{
+	struct usbd_midi_data *data = dev->data;
+
+	if (data->altsetting == MIDI2_ALTERNATE) {
+		usbd_midi_set_status(dev, USBD_MIDI_STATUS_MIDI2);
+	} else {
+		usbd_midi_set_status(dev, USBD_MIDI_STATUS_MIDI1);
+	}
+}
+
+/* Drop the data that is not sent yet */
+static void usbd_midi_tx_reset(const struct device *dev)
+{
+	const struct usbd_midi_config *config = dev->config;
+	struct usbd_midi_data *data = dev->data;
+
+	ring_buf_reset(&data->tx_queue);
+	for (size_t i = 0; i < config->n_midi1_in_cables; i++) {
+		config->midi1_sysex[i].len = 0;
+	}
+}
+
+static void usbd_midi1_recv(const struct device *dev, struct net_buf *const buf)
+{
+	const struct usbd_midi_config *config = dev->config;
+	struct usbd_midi_data *data = dev->data;
+	struct midi_ump ump;
+
+	LOG_HEXDUMP_DBG(buf->data, buf->len, "MIDI1 - Rx DATA");
+	while (buf->len >= USBD_MIDI1_EVENT_SIZE) {
+		const uint8_t *event = net_buf_pull_mem(buf, USBD_MIDI1_EVENT_SIZE);
+		const uint8_t cable = USBD_MIDI1_EVENT_CN(event);
+
+		if (cable >= config->n_midi1_out_cables) {
+			LOG_DBG("No Group Terminal Block for cable %u", cable);
+			continue;
+		}
+
+		if (usbd_midi1_event_to_ump(event, config->midi1_out_groups[cable], &ump)) {
+			LOG_HEXDUMP_DBG(event, USBD_MIDI1_EVENT_SIZE, "Invalid event packet");
+			continue;
+		}
+
+		if (data->ops.rx_packet_cb) {
+			data->ops.rx_packet_cb(dev, ump);
+		}
+	}
+
+	if (buf->len) {
+		LOG_HEXDUMP_WRN(buf->data, buf->len, "Trailing data in Rx buffer");
+	}
+}
 
 static void usbd_midi2_recv(const struct device *dev, struct net_buf *const buf)
 {
@@ -199,7 +319,12 @@ static int usbd_midi_class_request(struct usbd_class_data *const class_data,
 		LOG_ERR("Transfer error %d", err);
 	}
 	if (USB_EP_DIR_IS_OUT(info->ep)) {
-		usbd_midi2_recv(dev, buf);
+		if (data->altsetting == MIDI2_ALTERNATE) {
+			usbd_midi2_recv(dev, buf);
+		} else {
+			usbd_midi1_recv(dev, buf);
+		}
+		atomic_clear(&data->rx_enqueued);
 		k_work_submit(&data->rx_work);
 	} else {
 		LOG_HEXDUMP_DBG(buf->data, buf->len, "Tx DATA complete");
@@ -215,7 +340,6 @@ static void usbd_midi_class_update(struct usbd_class_data *const class_data,
 				   const uint8_t iface, const uint8_t alternate)
 {
 	const struct device *dev = usbd_class_get_private(class_data);
-	bool ready = false;
 	struct usbd_midi_data *data = dev->data;
 
 	LOG_DBG("update for %s: if=%u, alt=%u", dev->name, iface, alternate);
@@ -223,18 +347,18 @@ static void usbd_midi_class_update(struct usbd_class_data *const class_data,
 	switch (alternate) {
 	case MIDI1_ALTERNATE:
 		data->altsetting = MIDI1_ALTERNATE;
-		LOG_WRN("%s set USB-MIDI1.0 altsetting (not implemented !)", dev->name);
+		LOG_INF("%s set USB-MIDI1.0 altsetting", dev->name);
 		break;
 	case MIDI2_ALTERNATE:
 		data->altsetting = MIDI2_ALTERNATE;
-		ready = true;
 		LOG_INF("%s set USB-MIDI2.0 altsetting", dev->name);
 		break;
 	}
 
-	if (data->ops.ready_cb) {
-		data->ops.ready_cb(dev, ready);
-	}
+	/* Drop the data queued for the previous alternate */
+	usbd_midi_tx_reset(dev);
+
+	usbd_midi_set_enabled(dev);
 }
 
 static void usbd_midi_class_enable(struct usbd_class_data *const class_data)
@@ -242,9 +366,7 @@ static void usbd_midi_class_enable(struct usbd_class_data *const class_data)
 	const struct device *dev = usbd_class_get_private(class_data);
 	struct usbd_midi_data *data = dev->data;
 
-	if (data->altsetting == MIDI2_ALTERNATE && data->ops.ready_cb) {
-		data->ops.ready_cb(dev, true);
-	}
+	usbd_midi_set_enabled(dev);
 
 	LOG_DBG("Enable %s", dev->name);
 	k_work_submit(&data->rx_work);
@@ -255,12 +377,14 @@ static void usbd_midi_class_disable(struct usbd_class_data *const class_data)
 	const struct device *dev = usbd_class_get_private(class_data);
 	struct usbd_midi_data *data = dev->data;
 
-	if (data->ops.ready_cb) {
-		data->ops.ready_cb(dev, false);
-	}
+	usbd_midi_set_status(dev, USBD_MIDI_STATUS_DISABLED);
 
 	LOG_DBG("Disable %s", dev->name);
 	k_work_cancel(&data->rx_work);
+
+	/* The default alternate is active when the host configures the device */
+	data->altsetting = MIDI1_ALTERNATE;
+	usbd_midi_tx_reset(dev);
 }
 
 static void usbd_midi_class_suspended(struct usbd_class_data *const class_data)
@@ -268,9 +392,7 @@ static void usbd_midi_class_suspended(struct usbd_class_data *const class_data)
 	const struct device *dev = usbd_class_get_private(class_data);
 	struct usbd_midi_data *data = dev->data;
 
-	if (data->ops.ready_cb) {
-		data->ops.ready_cb(dev, false);
-	}
+	usbd_midi_set_status(dev, USBD_MIDI_STATUS_DISABLED);
 
 	LOG_DBG("Suspend %s", dev->name);
 	k_work_cancel(&data->rx_work);
@@ -281,9 +403,7 @@ static void usbd_midi_class_resumed(struct usbd_class_data *const class_data)
 	const struct device *dev = usbd_class_get_private(class_data);
 	struct usbd_midi_data *data = dev->data;
 
-	if (data->altsetting == MIDI2_ALTERNATE && data->ops.ready_cb) {
-		data->ops.ready_cb(dev, true);
-	}
+	usbd_midi_set_enabled(dev);
 
 	LOG_DBG("Resume %s", dev->name);
 	k_work_submit(&data->rx_work);
@@ -342,6 +462,9 @@ static int usbd_midi_class_init(struct usbd_class_data *const class_data)
 	struct usbd_midi_descriptors *desc = config->desc;
 
 	LOG_DBG("Init %s device class", dev->name);
+
+	/* Interface numbers are assigned by the stack before this call */
+	desc->if0_cs.baInterfaceNr1 = desc->if1_0_std.bInterfaceNumber;
 
 	for (size_t i = 0; i < ARRAY_SIZE(desc->grptrm_blocks); i++) {
 		struct usbd_desc_node *name = config->grptrm_names[i];
@@ -438,9 +561,14 @@ static void usbd_midi_rx_work(struct k_work *work)
 	struct net_buf *buf;
 	int ret;
 
+	if (atomic_set(&data->rx_enqueued, 1) != 0) {
+		return;
+	}
+
 	buf = usbd_midi_buf_alloc(usbd_midi_get_bulk_out(data->class_data));
 	if (buf == NULL) {
 		LOG_WRN("Unable to allocate Rx net_buf");
+		atomic_clear(&data->rx_enqueued);
 		return;
 	}
 
@@ -449,6 +577,7 @@ static void usbd_midi_rx_work(struct k_work *work)
 	if (ret) {
 		LOG_ERR("Failed to enqueue Rx net_buf -> %d", ret);
 		net_buf_unref(buf);
+		atomic_clear(&data->rx_enqueued);
 	}
 }
 
@@ -479,9 +608,50 @@ static int usbd_midi_preinit(const struct device *dev)
 	struct usbd_midi_data *data = dev->data;
 
 	LOG_DBG("Init device %s", dev->name);
-	ring_buf_init(&data->tx_queue, MIDI_QUEUE_SIZE, data->tx_queue_buf);
+	ring_buf_init(&data->tx_queue, CONFIG_USBD_MIDI2_TX_QUEUE_SIZE, data->tx_queue_buf);
 	k_work_init(&data->rx_work, usbd_midi_rx_work);
 	k_work_init(&data->tx_work, usbd_midi_tx_work);
+
+	return 0;
+}
+
+static int usbd_midi1_send(const struct device *dev, const struct midi_ump *const ump)
+{
+	const struct usbd_midi_config *config = dev->config;
+	struct usbd_midi_data *data = dev->data;
+	uint8_t events[USBD_MIDI1_MAX_EVENTS * USBD_MIDI1_EVENT_SIZE];
+	struct usbd_midi1_sysex sysex;
+	uint8_t cable = 0;
+	size_t buflen;
+	int ret;
+
+	while (cable < config->n_midi1_in_cables &&
+	       config->midi1_in_groups[cable] != UMP_GROUP(*ump)) {
+		cable++;
+	}
+
+	if (cable == config->n_midi1_in_cables) {
+		LOG_DBG("No USB-MIDI1.0 cable for group %u", UMP_GROUP(*ump));
+		return -ENOTSUP;
+	}
+
+	sysex = config->midi1_sysex[cable];
+	ret = usbd_midi1_ump_to_events(ump, cable, &sysex, events);
+	if (ret < 0) {
+		return ret;
+	}
+
+	buflen = ret * USBD_MIDI1_EVENT_SIZE;
+	if (buflen > ring_buf_space_get(&data->tx_queue)) {
+		LOG_WRN("Not enough space in tx queue");
+		return -ENOBUFS;
+	}
+
+	config->midi1_sysex[cable] = sysex;
+	if (buflen > 0) {
+		ring_buf_put(&data->tx_queue, events, buflen);
+		k_work_submit(&data->tx_work);
+	}
 
 	return 0;
 }
@@ -494,9 +664,13 @@ int usbd_midi_send(const struct device *dev, const struct midi_ump ump)
 	uint32_t word;
 
 	LOG_DBG("Send MT=%X group=%X", UMP_MT(ump), UMP_GROUP(ump));
-	if (data->altsetting != MIDI2_ALTERNATE) {
-		LOG_WRN("MIDI2.0 is not enabled");
+	if (data->status == USBD_MIDI_STATUS_DISABLED) {
+		LOG_WRN("USB-MIDI is not enabled");
 		return -EIO;
+	}
+
+	if (data->altsetting == MIDI1_ALTERNATE) {
+		return usbd_midi1_send(dev, &ump);
 	}
 
 	if (buflen > ring_buf_space_get(&data->tx_queue)) {
@@ -524,6 +698,13 @@ void usbd_midi_set_ops(const struct device *dev, const struct usbd_midi_ops *ops
 	}
 
 	LOG_DBG("Set ops for %s to %p", dev->name, ops);
+}
+
+enum usbd_midi_status usbd_midi_get_status(const struct device *dev)
+{
+	const struct usbd_midi_data *data = dev->data;
+
+	return data->status;
 }
 
 /* Group Terminal Block unique identification number, type and protocol
@@ -574,7 +755,10 @@ void usbd_midi_set_ops(const struct device *dev, const struct usbd_midi_ops *ops
 	BUILD_ASSERT(DT_REG_ADDR(node) < 16,                               \
 		     "Group Terminal Block address must be within 0..15"); \
 	BUILD_ASSERT(DT_REG_ADDR(node) + DT_REG_SIZE(node) <= 16,          \
-		     "Too many Group Terminals in this Block");
+		     "Too many Group Terminals in this Block");            \
+	BUILD_ASSERT(!DT_PROP(node, usb_midi1_compat) ||                   \
+			     DT_REG_SIZE(node) == 1,                       \
+		     "usb-midi1-compat requires exactly one Group Terminal");
 
 #define USBD_MIDI_VALIDATE_INSTANCE(n) \
 	DT_INST_FOREACH_CHILD(n, USBD_MIDI_VALIDATE_GRPTRM_BLOCK)
@@ -614,12 +798,100 @@ void usbd_midi_set_ops(const struct device *dev, const struct usbd_midi_ops *ops
 		DT_INST_FOREACH_CHILD_SEP(n, USBD_MIDI2_GRPTRM_NAME_OR_NULL, (,))       \
 	}
 
+/* USB-MIDI 1.0 jacks of a Group Terminal Block with usb-midi1-compat. An output
+ * or bidirectional block has an embedded IN jack connected to an external OUT
+ * jack. An input or bidirectional block has an external IN jack connected to an
+ * embedded OUT jack.
+ */
+#define MIDI1_EMB_IN_JACK_ID(node)	(4 * DT_NODE_CHILD_IDX(node) + 1)
+#define MIDI1_EXT_OUT_JACK_ID(node)	(4 * DT_NODE_CHILD_IDX(node) + 2)
+#define MIDI1_EXT_IN_JACK_ID(node)	(4 * DT_NODE_CHILD_IDX(node) + 3)
+#define MIDI1_EMB_OUT_JACK_ID(node)	(4 * DT_NODE_CHILD_IDX(node) + 4)
+
+#define MIDI1_JACK(name, node) _CONCAT(usbd_midi1_##name##_, DT_DEP_ORD(node))
+
+/* Expands to the remaining arguments if the block has usb-midi1-compat, and is
+ * bidirectional or of the given terminal type; otherwise empty
+ */
+#define MIDI1_IF_COMPAT(node, ttype, ...)                                      \
+	IF_ENABLED(UTIL_AND(DT_PROP(node, usb_midi1_compat),                   \
+		UTIL_OR(DT_ENUM_HAS_VALUE(node, terminal_type, bidirectional), \
+			DT_ENUM_HAS_VALUE(node, terminal_type, ttype))),       \
+		(__VA_ARGS__))
+
+#define MIDI1_EMB_IN_JACK_ID_SEP(node) \
+	MIDI1_IF_COMPAT(node, output_only, MIDI1_EMB_IN_JACK_ID(node),)
+#define MIDI1_EMB_OUT_JACK_ID_SEP(node) \
+	MIDI1_IF_COMPAT(node, input_only, MIDI1_EMB_OUT_JACK_ID(node),)
+
+/* Embedded jacks of each endpoint, in the order of the cable numbers */
+#define MIDI1_OUT_EP_JACK_IDS(n) DT_INST_FOREACH_CHILD(n, MIDI1_EMB_IN_JACK_ID_SEP)
+#define MIDI1_IN_EP_JACK_IDS(n)  DT_INST_FOREACH_CHILD(n, MIDI1_EMB_OUT_JACK_ID_SEP)
+
+#define N_MIDI1_OUT_CABLES(n) sizeof((uint8_t[]){MIDI1_OUT_EP_JACK_IDS(n)})
+#define N_MIDI1_IN_CABLES(n)  sizeof((uint8_t[]){MIDI1_IN_EP_JACK_IDS(n)})
+
+/* MIDI 2.0 group of each cable, in the order of the cable numbers */
+#define MIDI1_OUT_CABLE_GROUP_SEP(node) \
+	MIDI1_IF_COMPAT(node, output_only, DT_REG_ADDR(node),)
+#define MIDI1_IN_CABLE_GROUP_SEP(node) \
+	MIDI1_IF_COMPAT(node, input_only, DT_REG_ADDR(node),)
+
+#define USBD_MIDI1_DEFINE_IN_JACK(name, jack_type, jack_id)                     \
+	static const struct usb_midi1_in_jack_descriptor name = {               \
+		.bLength = sizeof(struct usb_midi1_in_jack_descriptor),         \
+		.bDescriptorType = USB_DESC_CS_INTERFACE,                       \
+		.bDescriptorSubtype = MIDI_IN_JACK,                             \
+		.bJackType = jack_type,                                         \
+		.bJackID = jack_id,                                             \
+	};
+
+#define USBD_MIDI1_DEFINE_OUT_JACK(name, jack_type, jack_id, source_id)         \
+	static const struct usb_midi1_out_jack_descriptor name = {              \
+		.bLength = sizeof(struct usb_midi1_out_jack_descriptor),        \
+		.bDescriptorType = USB_DESC_CS_INTERFACE,                       \
+		.bDescriptorSubtype = MIDI_OUT_JACK,                            \
+		.bJackType = jack_type,                                         \
+		.bJackID = jack_id,                                             \
+		.bNrInputPins = 1,                                              \
+		.baSourceID1 = source_id,                                       \
+		.baSourcePin1 = 1,                                              \
+	};
+
+#define USBD_MIDI1_DEFINE_JACKS(node)                                                   \
+	MIDI1_IF_COMPAT(node, output_only,                                              \
+		USBD_MIDI1_DEFINE_IN_JACK(MIDI1_JACK(emb_in, node), JACK_EMBEDDED,      \
+					  MIDI1_EMB_IN_JACK_ID(node))                   \
+		USBD_MIDI1_DEFINE_OUT_JACK(MIDI1_JACK(ext_out, node), JACK_EXTERNAL,    \
+					   MIDI1_EXT_OUT_JACK_ID(node),                 \
+					   MIDI1_EMB_IN_JACK_ID(node)))                 \
+	MIDI1_IF_COMPAT(node, input_only,                                               \
+		USBD_MIDI1_DEFINE_IN_JACK(MIDI1_JACK(ext_in, node), JACK_EXTERNAL,      \
+					  MIDI1_EXT_IN_JACK_ID(node))                   \
+		USBD_MIDI1_DEFINE_OUT_JACK(MIDI1_JACK(emb_out, node), JACK_EMBEDDED,    \
+					   MIDI1_EMB_OUT_JACK_ID(node),                 \
+					   MIDI1_EXT_IN_JACK_ID(node)))
+
+#define USBD_MIDI1_JACK_PTRS(node)                                              \
+	MIDI1_IF_COMPAT(node, output_only,                                      \
+		(struct usb_desc_header *)&MIDI1_JACK(emb_in, node),            \
+		(struct usb_desc_header *)&MIDI1_JACK(ext_out, node),)          \
+	MIDI1_IF_COMPAT(node, input_only,                                       \
+		(struct usb_desc_header *)&MIDI1_JACK(ext_in, node),            \
+		(struct usb_desc_header *)&MIDI1_JACK(emb_out, node),)
+
+#define USBD_MIDI1_JACKS_LEN(n)                              \
+	((N_MIDI1_OUT_CABLES(n) + N_MIDI1_IN_CABLES(n))      \
+	 * (sizeof(struct usb_midi1_in_jack_descriptor)      \
+	    + sizeof(struct usb_midi1_out_jack_descriptor)))
+
 #define USBD_MIDI2_GRPTRM_TOTAL_LEN(n)                    \
 	sizeof(struct usb_midi_grptrm_header_descriptor)  \
 	+ DT_INST_CHILD_NUM_STATUS_OKAY(n)                \
 	* sizeof(struct usb_midi_grptrm_block_descriptor)
 
 #define USBD_MIDI_DEFINE_DESCRIPTORS(n)                                                  \
+	DT_INST_FOREACH_CHILD(n, USBD_MIDI1_DEFINE_JACKS)                                \
 	static struct usbd_midi_descriptors usbd_midi_desc_##n = {                       \
 		.iad = {                                                                 \
 			.bLength = sizeof(struct usb_association_descriptor),            \
@@ -663,7 +935,9 @@ void usbd_midi_set_ops(const struct device *dev, const struct usbd_midi_ops *ops
 			.bcdMSC = sys_cpu_to_le16(0x0100),                               \
 			.wTotalLength = sys_cpu_to_le16(                                 \
 				sizeof(struct usb_midi_header_descriptor)                \
+				+ USBD_MIDI1_JACKS_LEN(n)                                \
 				+ 2 * (sizeof(struct usb_ep_descriptor) + 4)             \
+				+ N_MIDI1_OUT_CABLES(n) + N_MIDI1_IN_CABLES(n)           \
 			),                                                               \
 		},                                                                       \
 		.if1_0_out_ep_fs = {                                                     \
@@ -681,10 +955,11 @@ void usbd_midi_set_ops(const struct device *dev, const struct usbd_midi_ops *ops
 			.wMaxPacketSize = sys_cpu_to_le16(512U),                         \
 		},                                                                       \
 		.if1_0_cs_out_ep = {                                                     \
-			.bLength = 4,                                                    \
+			.bLength = 4 + N_MIDI1_OUT_CABLES(n),                            \
 			.bDescriptorType = USB_DESC_CS_ENDPOINT,                         \
 			.bDescriptorSubtype = MS_GENERAL,                                \
-			.bNumGrpTrmBlock = 0,                                            \
+			.bNumEmbMIDIJack = N_MIDI1_OUT_CABLES(n),                        \
+			.baAssocJackID = {MIDI1_OUT_EP_JACK_IDS(n)},                     \
 		},                                                                       \
 		.if1_0_in_ep_fs = {                                                      \
 			.bLength = sizeof(struct usb_ep_descriptor),                     \
@@ -701,10 +976,11 @@ void usbd_midi_set_ops(const struct device *dev, const struct usbd_midi_ops *ops
 			.wMaxPacketSize = sys_cpu_to_le16(512U),                         \
 		},                                                                       \
 		.if1_0_cs_in_ep = {                                                      \
-			.bLength = 4,                                                    \
+			.bLength = 4 + N_MIDI1_IN_CABLES(n),                             \
 			.bDescriptorType = USB_DESC_CS_ENDPOINT,                         \
 			.bDescriptorSubtype = MS_GENERAL,                                \
-			.bNumGrpTrmBlock = 0,                                            \
+			.bNumEmbMIDIJack = N_MIDI1_IN_CABLES(n),                         \
+			.baAssocJackID = {MIDI1_IN_EP_JACK_IDS(n)},                      \
 		},                                                                       \
 		.if1_1_std = {                                                           \
 			.bLength = sizeof(struct usb_if_descriptor),                     \
@@ -785,6 +1061,7 @@ void usbd_midi_set_ops(const struct device *dev, const struct usbd_midi_ops *ops
 		(struct usb_desc_header *)&usbd_midi_desc_##n.if0_cs,                    \
 		(struct usb_desc_header *)&usbd_midi_desc_##n.if1_0_std,                 \
 		(struct usb_desc_header *)&usbd_midi_desc_##n.if1_0_ms_header,           \
+		DT_INST_FOREACH_CHILD(n, USBD_MIDI1_JACK_PTRS)                           \
 		(struct usb_desc_header *)&usbd_midi_desc_##n.if1_0_out_ep_fs,           \
 		(struct usb_desc_header *)&usbd_midi_desc_##n.if1_0_cs_out_ep,           \
 		(struct usb_desc_header *)&usbd_midi_desc_##n.if1_0_in_ep_fs,            \
@@ -803,6 +1080,7 @@ void usbd_midi_set_ops(const struct device *dev, const struct usbd_midi_ops *ops
 		(struct usb_desc_header *)&usbd_midi_desc_##n.if0_cs,                    \
 		(struct usb_desc_header *)&usbd_midi_desc_##n.if1_0_std,                 \
 		(struct usb_desc_header *)&usbd_midi_desc_##n.if1_0_ms_header,           \
+		DT_INST_FOREACH_CHILD(n, USBD_MIDI1_JACK_PTRS)                           \
 		(struct usb_desc_header *)&usbd_midi_desc_##n.if1_0_out_ep_hs,           \
 		(struct usb_desc_header *)&usbd_midi_desc_##n.if1_0_cs_out_ep,           \
 		(struct usb_desc_header *)&usbd_midi_desc_##n.if1_0_in_ep_hs,            \
@@ -820,6 +1098,14 @@ void usbd_midi_set_ops(const struct device *dev, const struct usbd_midi_ops *ops
 	USBD_MIDI_VALIDATE_INSTANCE(n)                                       \
 	USBD_MIDI_DEFINE_DESCRIPTORS(n);                                     \
 	USBD_MIDI_DEFINE_GRPTRM_NAMES(n);                                    \
+	static const uint8_t usbd_midi1_out_groups_##n[] = {                 \
+		DT_INST_FOREACH_CHILD(n, MIDI1_OUT_CABLE_GROUP_SEP)          \
+	};                                                                   \
+	static const uint8_t usbd_midi1_in_groups_##n[] = {                  \
+		DT_INST_FOREACH_CHILD(n, MIDI1_IN_CABLE_GROUP_SEP)           \
+	};                                                                   \
+	static struct usbd_midi1_sysex                                       \
+		usbd_midi1_sysex_##n[N_MIDI1_IN_CABLES(n)];                  \
 	USBD_DEFINE_CLASS(midi_##n, &usbd_midi_class_api,                    \
 			  (void *)DEVICE_DT_GET(DT_DRV_INST(n)), NULL);      \
 	static const struct usbd_midi_config usbd_midi_config_##n = {        \
@@ -827,6 +1113,11 @@ void usbd_midi_set_ops(const struct device *dev, const struct usbd_midi_ops *ops
 		.fs_descs = usbd_midi_desc_array_fs_##n,                     \
 		.hs_descs = usbd_midi_desc_array_hs_##n,                     \
 		.grptrm_names = usbd_midi_grptrm_names_##n,                  \
+		.midi1_out_groups = usbd_midi1_out_groups_##n,               \
+		.midi1_in_groups = usbd_midi1_in_groups_##n,                 \
+		.n_midi1_out_cables = N_MIDI1_OUT_CABLES(n),                 \
+		.n_midi1_in_cables = N_MIDI1_IN_CABLES(n),                   \
+		.midi1_sysex = usbd_midi1_sysex_##n,                         \
 	};                                                                   \
 	static struct usbd_midi_data usbd_midi_data_##n = {                  \
 		.class_data = &midi_##n,                                     \

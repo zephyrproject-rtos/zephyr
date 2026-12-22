@@ -16,6 +16,7 @@
 			reg = <0 1>;
 			protocol = "midi1-up-to-128b";
 			label = "MIDI-IN-OUT";
+			usb-midi1-compat;
 		};
 	};
 };
