@@ -13,6 +13,7 @@
 			reg = <1>;
 			device_type = "cpu";
 			clock-frequency = <1000000>;
+			cpu-power-states = <&idle>;
 		};
 	};
 };
