@@ -1,5 +1,8 @@
 name: Coding Guidelines Scanning
 on:
+  push:
+    branches:
+      - collab-sca
   schedule:
     - cron: '50 20 * * *'
 
