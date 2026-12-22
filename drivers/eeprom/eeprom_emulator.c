@@ -59,6 +59,7 @@
 
 #include <zephyr/drivers/eeprom.h>
 #include <zephyr/drivers/flash.h>
+#include <zephyr/storage/flash_map.h>
 #include <zephyr/kernel.h>
 #define LOG_LEVEL CONFIG_EEPROM_LOG_LEVEL
 #include <zephyr/logging/log.h>
@@ -813,7 +814,7 @@ static DEVICE_API(eeprom, eeprom_emu_api) = {
 			), \
 		.readonly = EEPROM_EMU_READ_ONLY(n), \
 		.page_size = DT_INST_PROP(n, pagesize), \
-		.flash_offset = DT_REG_ADDR(EEPROM_PARTITION(n)), \
+		.flash_offset = PARTITION_NODE_OFFSET(EEPROM_PARTITION(n)), \
 		.flash_size = DT_REG_SIZE(EEPROM_PARTITION(n)), \
 		.partitionerase = DT_INST_PROP(n, partition_erase), \
 		.flash_cbs = PART_CBS(EEPROM_PARTITION(n), \
