@@ -75,7 +75,7 @@ The following tools are required:
 * ``west`` build tool and Zephyr Python dependencies (see Step 5)
 * LLVM/Clang cross-compiler for Hexagon (see below)
 * QEMU with Hexagon support (see below)
-* Hexagon hypervisor ``loadlinux`` boot loader (see below)
+* Hexagon hypervisor ``loadlinux`` boot loader (included in the toolchain)
 
 Step 1: Install the Hexagon LLVM Toolchain
 ==========================================
@@ -144,10 +144,14 @@ select it over the bundled one:
 
    $ export QEMU_BIN_PATH="$PWD"
 
-Step 3: Install the Hexagon SDK
-================================
+Step 3: Install the Hexagon SDK (Optional)
+==========================================
 
-The ``loadlinux`` bootloader requires the Hexagon SDK, which provides
+The toolchain installed in Step 1 includes a ``loadlinux`` boot loader, and
+the build system uses it by default. Steps 3 and 4 are only needed to build
+your own.
+
+Building ``loadlinux`` requires the Hexagon SDK, which provides
 ``hexagon-clang`` and related tools. Download and extract the SDK tarball:
 
 .. code-block:: console
@@ -164,16 +168,14 @@ Verify the SDK toolchain is accessible:
 
    $ hexagon-clang --version
 
-Step 4: Build the Hexagon Hypervisor Boot Loader
-=================================================
+Step 4: Build the Hexagon Hypervisor Boot Loader (Optional)
+===========================================================
 
 Zephyr must run as a guest under the Hexagon VM (H2) hypervisor. The
 ``loadlinux`` binary from the hypervisor repository is used as the QEMU
 ``-bios`` argument; it then loads and boots the Zephyr ELF.
 
-Clone the hypervisor repository and check out the required tag. Cloning
-it directly into ``$ZEPHYR_BASE`` lets the Zephyr build system find
-``loadlinux`` automatically:
+Clone the hypervisor repository and check out the required tag:
 
 .. code-block:: console
 
@@ -203,11 +205,14 @@ the correct paths before invoking make:
    $ make -C linux USE_PKW=0 ARCHV=$ARCHV NO_LOAD=1 \
          NULL_ANGEL_TRAP=1 LINUX_LINK_ADDR=0xa0000000 loadlinux
 
-The resulting ``linux/loadlinux`` is passed to QEMU via the ``-bios`` flag.
-The Zephyr build system looks for it at
-``$ZEPHYR_BASE/hexagon-hypervisor/linux/loadlinux`` by default. You can
-override this path by setting the ``HEXAGON_H2_LOADLINUX`` environment
-variable or passing ``-DHEXAGON_H2_LOADLINUX=<path>`` to CMake.
+To use the resulting ``linux/loadlinux`` instead of the one from the
+toolchain, set the ``HEXAGON_H2_LOADLINUX`` environment variable to its path
+or pass ``-DHEXAGON_H2_LOADLINUX=<path>`` to CMake. Build it for v73, the CPU
+the board emulates.
+
+Set ``HEXAGON_H2_LOADLINUX`` to an empty string to run QEMU without ``-bios``,
+for example when a custom QEMU loads its own firmware. QEMU in LLVM 23.1.6 does
+not load any by default.
 
 Step 5: Set Up the Zephyr Environment
 ======================================
@@ -262,24 +267,23 @@ runtime loading by the hypervisor.
 Running
 =======
 
-If ``loadlinux`` is present at the default path, you can run with:
+Run the application with:
 
 .. code-block:: console
 
    $ west build -t run
 
-To run manually, pass the path to your QEMU binary and the ``loadlinux``
-boot loader explicitly:
+To run manually, pass the CPU and the ``loadlinux`` boot loader explicitly:
 
 .. code-block:: console
 
    $ qemu-system-hexagon \
-       -machine virt -nographic -m 4G \
-       -bios path/to/hexagon-hypervisor/linux/loadlinux \
+       -machine virt -cpu v73 -nographic -m 4G \
+       -bios hexagon_loadlinux_v73 \
        -device loader,file=build/zephyr/zephyr.elf
 
-Replace ``path/to/hexagon-hypervisor/linux/loadlinux`` with the actual path
-to the ``loadlinux`` binary obtained in Step 3.
+QEMU from the toolchain finds ``hexagon_loadlinux_v73`` by name. For a
+different QEMU, pass the path to the file.
 
 Exit QEMU by pressing :kbd:`CTRL+A` :kbd:`x`.
 
@@ -302,8 +306,8 @@ connection on port 1234:
 .. code-block:: console
 
    $ qemu-system-hexagon \
-       -machine virt -nographic -m 4G \
-       -bios path/to/hexagon-hypervisor/linux/loadlinux \
+       -machine virt -cpu v73 -nographic -m 4G \
+       -bios hexagon_loadlinux_v73 \
        -device loader,file=build/zephyr/zephyr.elf \
        -s -S
 
