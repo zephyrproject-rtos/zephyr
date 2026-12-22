@@ -31,6 +31,7 @@ on:
       - 'lib/libc/armstdc/**'
       - 'scripts/build/**'
       - 'scripts/ci/run_isr_table_armclang.py'
+      - 'scripts/requirements-actions.txt'
       - 'west.yml'
       - 'SDK_VERSION'
       - 'tests/arch/common/isr_table_runtime/**'
@@ -52,7 +53,7 @@ jobs:
     runs-on:
       group: zephyr-runner-v2-linux-x64-4xlarge
     container:
-      image: ghcr.io/zephyrproject-rtos/ci:v0.29.4
+      image: ghcr.io/zephyrproject-rtos/ci:v0.30.0
     timeout-minutes: 30
     env:
       ARM_COMPILER_SHA256: 55cdfa20b2588ea52222d9f836258b0e01c220251ddf46d39605939ce07e9117
@@ -66,6 +67,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Install Python test dependencies
+        run: pip install -r scripts/requirements-actions.txt --require-hashes
 
       - name: Install fixed Arm Compiler release
         shell: bash
