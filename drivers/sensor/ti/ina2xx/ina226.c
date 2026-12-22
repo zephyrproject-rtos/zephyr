@@ -76,7 +76,7 @@ static DEVICE_API(sensor, ina226_driver_api) = {
 		.channels = &ina226_channels,                             \
 	};                                                            \
 	SENSOR_DEVICE_DT_INST_DEFINE(inst,                            \
-				     &ina2xx_init,                                \
+				     ina2xx_init,                                 \
 				     NULL,                                        \
 				     &ina226_data_##inst,                         \
 				     &ina226_config_##inst,                       \

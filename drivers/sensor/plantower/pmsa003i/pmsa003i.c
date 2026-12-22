@@ -261,7 +261,7 @@ static int pmsa003i_init(const struct device *dev)
 		.set_gpio = GPIO_DT_SPEC_INST_GET_OR(inst, set_gpios, {0}),                        \
 	};                                                                                         \
                                                                                                    \
-	SENSOR_DEVICE_DT_INST_DEFINE(inst, &pmsa003i_init, NULL, &pmsa003i_data_##inst,            \
+	SENSOR_DEVICE_DT_INST_DEFINE(inst, pmsa003i_init, NULL, &pmsa003i_data_##inst,             \
 				     &pmsa003i_config_##inst, POST_KERNEL,                         \
 				     CONFIG_SENSOR_INIT_PRIORITY, &pmsa003i_api);
 

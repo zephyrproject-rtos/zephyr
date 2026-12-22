@@ -935,7 +935,7 @@ static DEVICE_API(sensor, bq274xx_battery_driver_api) = {
 										\
 	PM_BQ274XX_DT_INST_DEFINE(index, bq274xx_pm_action);			\
 										\
-	SENSOR_DEVICE_DT_INST_DEFINE(index, &bq274xx_gauge_init,		\
+	SENSOR_DEVICE_DT_INST_DEFINE(index, bq274xx_gauge_init,			\
 			    PM_BQ274XX_DT_INST_GET(index),			\
 			    &bq274xx_driver_##index,				\
 			    &bq274xx_config_##index, POST_KERNEL,		\

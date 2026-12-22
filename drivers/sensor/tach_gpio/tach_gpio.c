@@ -157,7 +157,7 @@ static int tach_gpio_init(const struct device *dev)
 		.pulses_per_round = DT_INST_PROP(n, pulses_per_round),                             \
 	};                                                                                         \
                                                                                                    \
-	SENSOR_DEVICE_DT_INST_DEFINE(n, &tach_gpio_init, NULL, &tach_gpio_data_##n,                \
+	SENSOR_DEVICE_DT_INST_DEFINE(n, tach_gpio_init, NULL, &tach_gpio_data_##n,                 \
 				     &tach_gpio_config_##n, POST_KERNEL,                           \
 				     CONFIG_SENSOR_INIT_PRIORITY, &tach_gpio_api);
 

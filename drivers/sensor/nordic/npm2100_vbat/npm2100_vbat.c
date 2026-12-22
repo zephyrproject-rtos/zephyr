@@ -557,7 +557,7 @@ static DEVICE_API(sensor, npm2100_vbat_battery_driver_api) = {
 	};                                                                                         \
                                                                                                    \
 	SENSOR_DEVICE_DT_INST_DEFINE(                                                              \
-		n, &npm2100_vbat_init, NULL, &npm2100_vbat_data_##n, &npm2100_vbat_config_##n,     \
+		n, npm2100_vbat_init, NULL, &npm2100_vbat_data_##n, &npm2100_vbat_config_##n,      \
 		POST_KERNEL, CONFIG_SENSOR_INIT_PRIORITY, &npm2100_vbat_battery_driver_api);
 
 DT_INST_FOREACH_STATUS_OKAY(NPM2100_VBAT_INIT)

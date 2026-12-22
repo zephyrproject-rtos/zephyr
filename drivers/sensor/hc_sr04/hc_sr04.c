@@ -186,7 +186,7 @@ static DEVICE_API(sensor, hcsr04_driver_api) = {
 		.echo_timeout = K_MSEC(DT_INST_PROP(index, echo_timeout_ms)),     \
 	};                                                                            \
                                                                                       \
-	SENSOR_DEVICE_DT_INST_DEFINE(index, &hcsr04_init, NULL, &hcsr04_data_##index, \
+	SENSOR_DEVICE_DT_INST_DEFINE(index, hcsr04_init, NULL, &hcsr04_data_##index,  \
 				&hcsr04_config_##index, POST_KERNEL,                  \
 				CONFIG_SENSOR_INIT_PRIORITY, &hcsr04_driver_api);     \
 

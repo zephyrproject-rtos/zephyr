@@ -334,7 +334,7 @@ static struct pzem004t_data pzem004t_data_##inst = {                            
 	.modbus_address = PZEM004T_DEFAULT_MODBUS_ADDRESS,                                 \
 };                                                                                         \
 											   \
-SENSOR_DEVICE_DT_INST_DEFINE(inst, &pzem004t_init, NULL, &pzem004t_data_##inst,            \
+SENSOR_DEVICE_DT_INST_DEFINE(inst, pzem004t_init, NULL, &pzem004t_data_##inst,             \
 				 &pzem004t_config_##inst, POST_KERNEL,                     \
 				 CONFIG_SENSOR_INIT_PRIORITY, &pzem004t_api);
 

@@ -1283,7 +1283,7 @@ static DEVICE_API(led, grow_r502a_leds_api) = {
 		(.int_gpios = GPIO_DT_SPEC_INST_GET_OR(index, int_gpios, {}),))			\
 	};											\
 												\
-	DEVICE_DT_INST_DEFINE(index, &grow_r502a_init, NULL, &grow_r502a_data_##index,		\
+	DEVICE_DT_INST_DEFINE(index, grow_r502a_init, NULL, &grow_r502a_data_##index,		\
 				&grow_r502a_config_##index, POST_KERNEL,			\
 				CONFIG_SENSOR_INIT_PRIORITY, &grow_r502a_api);			\
 
