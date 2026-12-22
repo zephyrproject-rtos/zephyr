@@ -128,15 +128,14 @@ void arch_new_thread(struct k_thread *thread, k_thread_stack_t *stack,
 	}
 #endif /* CONFIG_USERSPACE */
 #if FP_GUARD_EXTRA_SIZE > 0
-	if ((thread->base.user_options & K_FP_REGS) != 0) {
-		/* Larger guard needed due to lazy stacking of FP regs may
-		 * overshoot the guard area without writing anything. We
-		 * carve it out of the stack buffer as-needed instead of
-		 * unconditionally reserving it.
-		 */
-		thread->stack_info.start += FP_GUARD_EXTRA_SIZE;
-		thread->stack_info.size -= FP_GUARD_EXTRA_SIZE;
-	}
+	/* Exception entry stacks the FP context below the basic frame for
+	 * every thread, so every thread needs the FP-sized guard, not only
+	 * the ones tagged K_FP_REGS. Carve it out of the stack buffer here,
+	 * once, so that the guard which gets programmed can never be
+	 * narrower than the region this thread's exception frame reaches.
+	 */
+	thread->stack_info.start += FP_GUARD_EXTRA_SIZE;
+	thread->stack_info.size -= FP_GUARD_EXTRA_SIZE;
 #endif /* FP_GUARD_EXTRA_SIZE */
 #endif /* CONFIG_MPU_STACK_GUARD */
 
@@ -147,9 +146,7 @@ void arch_new_thread(struct k_thread *thread, k_thread_stack_t *stack,
 	thread->arch.mode_exc_return = DEFAULT_EXC_RETURN;
 #endif
 #if FP_GUARD_EXTRA_SIZE > 0
-	if ((thread->base.user_options & K_FP_REGS) != 0) {
-		thread->arch.mode |= Z_ARM_MODE_MPU_GUARD_FLOAT_Msk;
-	}
+	thread->arch.mode |= Z_ARM_MODE_MPU_GUARD_FLOAT_Msk;
 #endif
 #endif
 
