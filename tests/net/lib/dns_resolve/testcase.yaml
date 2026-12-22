@@ -29,3 +29,6 @@ tests:
       - CONFIG_NET_IPV4=y
       - CONFIG_NET_SOCKETS_DNS_TIMEOUT=5
       - CONFIG_ZTEST_STACK_SIZE=1280
+  net.dns.resolve.packet_forwarding:
+    extra_configs:
+      - CONFIG_DNS_RESOLVER_PACKET_FORWARDING=y
