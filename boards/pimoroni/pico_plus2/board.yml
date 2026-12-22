@@ -6,4 +6,6 @@ board:
   - name: rp2350b
     variants:
     - name: mcuboot
+      cpucluster: hazard3_0
+    - name: mcuboot
       cpucluster: m33_0
