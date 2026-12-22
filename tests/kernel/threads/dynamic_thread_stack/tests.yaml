@@ -3,21 +3,21 @@ common:
     - kernel
     - security
   min_ram: 32
-  integration_platforms:
-    - qemu_x86
-    - qemu_x86/atom/nommu
-    - qemu_x86_64
-    - qemu_cortex_a53
-    - qemu_cortex_a53/qemu_cortex_a53/smp
-    - qemu_cortex_m3
-    - qemu_riscv32
-    - qemu_riscv32e
-    - qemu_riscv64
-    - qemu_riscv64/qemu_virt_riscv64/smp
 
 # Permutations of (pool | alloc | user)
 tests:
   kernel.threads.dynamic_thread.stack.no_pool.no_alloc.no_user:
+    integration_platforms: &default_platforms
+      - qemu_x86
+      - qemu_x86/atom/nommu
+      - qemu_x86_64
+      - qemu_cortex_a53
+      - qemu_cortex_a53/qemu_cortex_a53/smp
+      - qemu_cortex_m3
+      - qemu_riscv32
+      - qemu_riscv32e
+      - qemu_riscv64
+      - qemu_riscv64/qemu_virt_riscv64/smp
     extra_configs:
       # 000
       - CONFIG_DYNAMIC_THREAD_POOL_SIZE=0
@@ -29,12 +29,14 @@ tests:
     # forcing CONFIG_USERSPACE=y on a board without USERSPACE_SUPPORTED
     # trips a build-time _Bool[0] assertion.
     platform_exclude: rpi_zero_2w
+    integration_platforms: *default_platforms
     extra_configs:
       # 001
       - CONFIG_DYNAMIC_THREAD_POOL_SIZE=0
       - CONFIG_DYNAMIC_THREAD_ALLOC=n
       - CONFIG_USERSPACE=y
   kernel.threads.dynamic_thread.stack.no_pool.alloc.no_user:
+    integration_platforms: *default_platforms
     extra_configs:
       # 010
       - CONFIG_DYNAMIC_THREAD_POOL_SIZE=0
@@ -42,6 +44,7 @@ tests:
       - CONFIG_DYNAMIC_THREAD_PREFER_ALLOC=y
       - CONFIG_USERSPACE=n
   kernel.threads.dynamic_thread.stack.no_pool.alloc.user:
+    integration_platforms: *default_platforms
     tags: userspace
     # See kernel.threads.dynamic_thread.stack.no_pool.no_alloc.user above.
     platform_exclude: rpi_zero_2w
@@ -55,12 +58,14 @@ tests:
       - CONFIG_DYNAMIC_THREAD_PREFER_ALLOC=y
       - CONFIG_USERSPACE=y
   kernel.threads.dynamic_thread.stack.pool.no_alloc.no_user:
+    integration_platforms: *default_platforms
     extra_configs:
       # 100
       - CONFIG_DYNAMIC_THREAD_POOL_SIZE=2
       - CONFIG_DYNAMIC_THREAD_ALLOC=n
       - CONFIG_USERSPACE=n
   kernel.threads.dynamic_thread.stack.pool.no_alloc.user:
+    integration_platforms: *default_platforms
     tags: userspace
     # See kernel.threads.dynamic_thread.stack.no_pool.no_alloc.user above.
     platform_exclude: rpi_zero_2w
@@ -70,6 +75,7 @@ tests:
       - CONFIG_DYNAMIC_THREAD_ALLOC=n
       - CONFIG_USERSPACE=y
   kernel.threads.dynamic_thread.stack.pool.alloc.no_user:
+    integration_platforms: *default_platforms
     extra_configs:
       # 110
       - CONFIG_DYNAMIC_THREAD_PREFER_ALLOC=y
@@ -80,6 +86,13 @@ tests:
     # With a stack guard, the thread-writable area does not start at the
     # stack object. test_dynamic_thread_stack_free_in_use covers that case.
     filter: CONFIG_ARCH_HAS_STACK_PROTECTION
+    integration_platforms:
+      - qemu_x86
+      - qemu_x86_64
+      - qemu_riscv32
+      - qemu_riscv32e
+      - qemu_riscv64
+      - qemu_riscv64/qemu_virt_riscv64/smp
     extra_configs:
       - CONFIG_DYNAMIC_THREAD_PREFER_ALLOC=y
       - CONFIG_DYNAMIC_THREAD_POOL_SIZE=2
@@ -92,6 +105,7 @@ tests:
     platform_exclude: rpi_zero_2w
     # See kernel.threads.dynamic_thread.stack.no_pool.alloc.user.
     ignore_faults: true
+    integration_platforms: *default_platforms
     extra_configs:
       # 111
       - CONFIG_DYNAMIC_THREAD_PREFER_ALLOC=y
