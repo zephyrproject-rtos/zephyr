@@ -51,6 +51,8 @@ struct uhc_vrt_data {
 	struct k_timer sof_timer;
 	uint16_t frame_number;
 	uint8_t req;
+	/* A request is on the bus, the reply to it has not been handled */
+	bool busy;
 };
 
 enum uhc_vrt_event_type {
@@ -211,6 +213,26 @@ static void vrt_assemble_frame(const struct device *dev)
 	sys_dlist_init(&frame->list);
 	frame->ptr = NULL;
 	frame->count = 0;
+
+	if (priv->last_xfer != NULL) {
+		struct uhc_transfer *const xfer = priv->last_xfer;
+
+		/*
+		 * The transfer in progress keeps a slot in the new frame: a NACK
+		 * moves it back to the list, and its endpoint is not scheduled
+		 * a second time.
+		 */
+		if (xfer->interval != 0U && xfer->start_frame == priv->frame_number) {
+			xfer->start_frame = priv->frame_number + xfer->interval;
+		}
+
+		bm |= BIT(get_xfer_ep_idx(xfer->ep));
+		frame->slots[n].xfer = xfer;
+		frame->ptr = &frame->slots[n].node;
+		frame->count++;
+		n++;
+	}
+
 	key = irq_lock();
 
 	/* TODO: add periodic transfers up to 90% */
@@ -253,6 +275,12 @@ static int vrt_schedule_frame(const struct device *dev)
 	struct uhc_vrt_data *const priv = uhc_get_private(dev);
 	struct uhc_vrt_frame *const frame = &priv->frame;
 	struct uhc_vrt_slot *slot;
+	int ret;
+
+	if (priv->busy) {
+		/* The next request follows the reply to the last one */
+		return 0;
+	}
 
 	if (priv->last_xfer == NULL) {
 		if (frame->count >= FRAME_MAX_TRANSFERS) {
@@ -274,10 +302,14 @@ static int vrt_schedule_frame(const struct device *dev)
 	}
 
 	if (USB_EP_GET_IDX(priv->last_xfer->ep) == 0) {
-		return vrt_xfer_control(dev, priv->last_xfer);
+		ret = vrt_xfer_control(dev, priv->last_xfer);
+	} else {
+		ret = vrt_xfer_bulk(dev, priv->last_xfer);
 	}
 
-	return vrt_xfer_bulk(dev, priv->last_xfer);
+	priv->busy = (ret == 0);
+
+	return ret;
 }
 
 static void vrt_hrslt_success(const struct device *dev,
@@ -354,6 +386,7 @@ static void vrt_xfer_drop_active(const struct device *dev, int err)
 	if (priv->last_xfer) {
 		uhc_xfer_return(dev, priv->last_xfer, err);
 		priv->last_xfer = NULL;
+		priv->busy = false;
 	}
 }
 
@@ -364,6 +397,8 @@ static int vrt_handle_reply(const struct device *dev,
 	struct uhc_vrt_frame *const frame = &priv->frame;
 	struct uhc_transfer *const xfer = priv->last_xfer;
 	int ret = 0;
+
+	priv->busy = false;
 
 	if (xfer == NULL) {
 		LOG_ERR("No transfers to handle");
