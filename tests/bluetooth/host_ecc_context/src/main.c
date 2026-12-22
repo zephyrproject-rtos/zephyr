@@ -162,6 +162,7 @@ static void cmd_handle(const struct device *dev, struct net_buf *cmd)
 static struct {
 	struct k_sem sent;
 	atomic_t codes;
+	atomic_t fail_cnt;
 	uint8_t pkey[BT_PUB_KEY_LEN];
 	uint8_t pdu[80];
 	size_t len;
@@ -220,6 +221,10 @@ static void acl_handle(struct net_buf *acl)
 
 		if (code == BT_SMP_CMD_PUBLIC_KEY && smp_tx.len == 5U + BT_PUB_KEY_LEN) {
 			(void)memcpy(smp_tx.pkey, &smp_tx.pdu[5], BT_PUB_KEY_LEN);
+		}
+
+		if (code == BT_SMP_CMD_PAIRING_FAIL) {
+			(void)atomic_inc(&smp_tx.fail_cnt);
 		}
 
 		atomic_set_bit(&smp_tx.codes, code);
@@ -292,7 +297,7 @@ psa_status_t test_psa_generate_key(const psa_key_attributes_t *attributes,
 psa_status_t test_psa_generate_key(const psa_key_attributes_t *attributes,
 				   mbedtls_svc_key_id_t *key)
 {
-	if (atomic_cas(&keygen.fail, 1, 0)) {
+	if (atomic_get(&keygen.fail) != 0) {
 		return PSA_ERROR_INSUFFICIENT_MEMORY;
 	}
 
@@ -523,7 +528,7 @@ static ZTEST(host_ecc_context, test_pub_key_delivered_on_bt_workq)
 	zassert_true(seen.on_bt_workq, "Public key not delivered on the Bluetooth workqueue");
 }
 
-/* A published key stays until bt_disable(): pairings and OOB data may be using it. */
+/* A published key stays until it is dropped: pairings and OOB data may be using it. */
 static ZTEST(host_ecc_context, test_pub_key_gen_keeps_key)
 {
 	static struct bt_pub_key_cb cb = { .func = record_call };
@@ -764,10 +769,10 @@ static void oob_request_handler(struct k_work *work)
 	k_sem_give(&req->done);
 }
 
-/* OOB data asked for on the Bluetooth workqueue without a key is refused at once: the key is
- * delivered on that workqueue, so a wait for it there could only time out.
+/* OOB data asked for without a key on a workqueue that generates or delivers the key is refused at
+ * once: a wait for the key there could only time out.
  */
-static ZTEST(host_ecc_context, test_oob_data_on_bt_workq_without_key)
+static void oob_data_on_workq_without_key(int (*submit)(struct k_work *work))
 {
 	static struct oob_request req;
 	int entered_err;
@@ -783,7 +788,7 @@ static ZTEST(host_ecc_context, test_oob_data_on_bt_workq_without_key)
 	disable_err = bt_disable();
 	(void)atomic_set(&keygen.hold, 1);
 	enable_err = bt_enable(NULL);
-	submit_ret = bt_work_submit(&req.work);
+	submit_ret = submit(&req.work);
 	done_err = k_sem_take(&req.done, ECC_TIMEOUT);
 	entered_err = k_sem_take(&keygen.entered, ECC_TIMEOUT);
 	keygen_release();
@@ -791,10 +796,22 @@ static ZTEST(host_ecc_context, test_oob_data_on_bt_workq_without_key)
 
 	zassert_ok(disable_err);
 	zassert_ok(enable_err);
-	zassert_ok(entered_err, "No key generation");
 	zassert_equal(submit_ret, 1, "Work item not queued");
-	zassert_ok(done_err, "OOB data request waited on the Bluetooth workqueue");
+	zassert_ok(done_err, "OOB data request waited on the workqueue");
+	zassert_ok(entered_err, "No key generation");
 	zassert_equal(req.err, -EAGAIN, "OOB data: %d", req.err);
+}
+
+static ZTEST(host_ecc_context, test_oob_data_on_bt_workq_without_key)
+{
+	oob_data_on_workq_without_key(bt_work_submit);
+}
+
+static ZTEST(host_ecc_context, test_oob_data_on_system_workq_without_key)
+{
+	Z_TEST_SKIP_IFDEF(CONFIG_BT_LONG_WQ);
+
+	oob_data_on_workq_without_key(k_work_submit);
 }
 
 /* OOB data asked for after a new key has been published but before SMP has been told is made with
@@ -891,9 +908,11 @@ const uint8_t *test_bt_pub_key_get(void)
 	return key;
 }
 
-#define CONN_HANDLE 0x0001
+#define CONN_HANDLE 0x0001U
 
 static struct bt_conn *test_conn;
+/* The handle of the connection that the injected events and PDUs belong to */
+static uint16_t conn_handle = CONN_HANDLE;
 static K_SEM_DEFINE(connected_sem, 0, 1);
 static K_SEM_DEFINE(disconnected_sem, 0, 1);
 
@@ -936,9 +955,10 @@ static void inject_conn_complete(uint8_t role)
 
 	mev->subevent = BT_HCI_EVT_LE_CONN_COMPLETE;
 	cc->status = BT_HCI_ERR_SUCCESS;
-	cc->handle = sys_cpu_to_le16(CONN_HANDLE);
+	cc->handle = sys_cpu_to_le16(conn_handle);
 	cc->role = role;
 	bt_addr_le_copy(&cc->peer_addr, &peer_addr);
+	cc->peer_addr.a.val[0] += (uint8_t)(conn_handle - CONN_HANDLE);
 	cc->interval = sys_cpu_to_le16(24U);
 	cc->latency = 0U;
 	cc->supv_timeout = sys_cpu_to_le16(400U);
@@ -955,8 +975,25 @@ static void inject_disconn_complete(void)
 	evt_create(buf, BT_HCI_EVT_DISCONN_COMPLETE, sizeof(*dc));
 	dc = net_buf_add(buf, sizeof(*dc));
 	dc->status = BT_HCI_ERR_SUCCESS;
-	dc->handle = sys_cpu_to_le16(CONN_HANDLE);
+	dc->handle = sys_cpu_to_le16(conn_handle);
 	dc->reason = BT_HCI_ERR_REMOTE_USER_TERM_CONN;
+
+	bt_hci_recv(DEVICE_DT_GET(DT_DRV_INST(0)), buf);
+}
+
+/* The central starts the encryption with the key of a pairing */
+static void inject_ltk_request(void)
+{
+	struct net_buf *buf = bt_buf_get_evt(BT_HCI_EVT_LE_META_EVENT, false, K_FOREVER);
+	struct bt_hci_evt_le_ltk_request *req;
+	struct bt_hci_evt_le_meta_event *mev;
+
+	evt_create(buf, BT_HCI_EVT_LE_META_EVENT, sizeof(*mev) + sizeof(*req));
+	mev = net_buf_add(buf, sizeof(*mev));
+	mev->subevent = BT_HCI_EVT_LE_LTK_REQUEST;
+	req = net_buf_add(buf, sizeof(*req));
+	(void)memset(req, 0, sizeof(*req));
+	req->handle = sys_cpu_to_le16(conn_handle);
 
 	bt_hci_recv(DEVICE_DT_GET(DT_DRV_INST(0)), buf);
 }
@@ -968,7 +1005,7 @@ static void inject_smp(uint8_t code, const void *data, uint16_t len)
 	struct bt_hci_acl_hdr *hdr;
 
 	hdr = net_buf_add(buf, sizeof(*hdr));
-	hdr->handle = sys_cpu_to_le16(bt_acl_handle_pack(CONN_HANDLE, BT_ACL_START));
+	hdr->handle = sys_cpu_to_le16(bt_acl_handle_pack(conn_handle, BT_ACL_START));
 	hdr->len = sys_cpu_to_le16(4U + 1U + len);
 	net_buf_add_le16(buf, 1U + len);
 	net_buf_add_le16(buf, BT_L2CAP_CID_SMP);
@@ -1021,6 +1058,7 @@ static void pairing_reset(void)
 {
 	k_sem_init(&smp_tx.sent, 0, K_SEM_MAX_LIMIT);
 	atomic_clear(&smp_tx.codes);
+	(void)atomic_clear(&smp_tx.fail_cnt);
 	(void)memset(smp_tx.pkey, 0, sizeof(smp_tx.pkey));
 	smp_tx.len = 0U;
 	test_conn = NULL;
@@ -1061,12 +1099,17 @@ static void pairing_end(void)
 	}
 }
 
-static void pairing_assert_started(const struct pairing_errs *errs)
+static void pairing_assert_ok(const struct pairing_errs *errs)
 {
 	zassert_ok(errs->disable);
 	zassert_ok(errs->enable);
 	zassert_ok(errs->adv);
 	zassert_ok(errs->sec);
+}
+
+static void pairing_assert_started(const struct pairing_errs *errs)
+{
+	pairing_assert_ok(errs);
 	zassert_true(atomic_test_bit(&smp_tx.codes, BT_SMP_CMD_SECURITY_REQUEST),
 		     "No Security Request sent");
 }
@@ -1150,6 +1193,119 @@ static ZTEST(host_ecc_context, test_pairing_with_pub_key_from_before_enable)
 	zassert_mem_equal(smp_tx.pkey, key, BT_PUB_KEY_LEN, "Another public key sent");
 }
 
+/* Sends the Pairing Request and the public key of the central, and gets the key sent back */
+static bool pairing_exchange_pub_keys(uint8_t key[BT_PUB_KEY_LEN])
+{
+	bool sent;
+
+	inject_smp(BT_SMP_CMD_PAIRING_REQ, &pairing_req, sizeof(pairing_req));
+	settle();
+	inject_smp(BT_SMP_CMD_PUBLIC_KEY, central_pkey, sizeof(central_pkey));
+	settle();
+	sent = smp_sent(BT_SMP_CMD_PUBLIC_KEY);
+
+	(void)memcpy(key, smp_tx.pkey, BT_PUB_KEY_LEN);
+	(void)atomic_clear(&smp_tx.codes);
+
+	return sent;
+}
+
+static void pairing_fail_by_peer(void)
+{
+	static const struct bt_smp_pairing_fail fail = {
+		.reason = BT_SMP_ERR_UNSPECIFIED,
+	};
+
+	inject_smp(BT_SMP_CMD_PAIRING_FAIL, &fail, sizeof(fail));
+	settle();
+}
+
+/* A pairing fails when no key can be generated for it, instead of waiting for the SMP timeout */
+static ZTEST(host_ecc_context, test_pairing_fails_without_pub_key)
+{
+	uint8_t key[BT_PUB_KEY_LEN];
+	struct pairing_errs errs;
+	bool fail_sent;
+	bool pkey_sent[2];
+
+	/* Nothing is asserted before the end of the pairing, which a failed
+	 * assertion would skip.
+	 */
+	pairing_start(&errs);
+	keygen_release();
+	(void)atomic_set(&keygen.fail, 1);
+	inject_smp(BT_SMP_CMD_PAIRING_REQ, &pairing_req, sizeof(pairing_req));
+	/* The generation fails before the public key exchange, which requests the key again */
+	run_other_threads();
+	inject_smp(BT_SMP_CMD_PUBLIC_KEY, central_pkey, sizeof(central_pkey));
+	fail_sent = smp_sent(BT_SMP_CMD_PAIRING_FAIL);
+	pkey_sent[0] = atomic_test_bit(&smp_tx.codes, BT_SMP_CMD_PUBLIC_KEY);
+
+	(void)atomic_clear(&keygen.fail);
+	pkey_sent[1] = pairing_exchange_pub_keys(key);
+
+	pairing_end();
+
+	pairing_assert_ok(&errs);
+	zassert_true(fail_sent, "No Pairing Failed sent");
+	zassert_false(pkey_sent[0], "Public key sent without a key");
+	zassert_true(pkey_sent[1], "Public key of the second pairing not sent");
+}
+
+/* Each pairing uses a new key, also after one that the peer ended with Pairing Failed or by
+ * starting the encryption too early. Pairings that overlap use the same key, which stays until the
+ * last of them ends.
+ */
+static ZTEST(host_ecc_context, test_new_pub_key_after_pairing)
+{
+	uint8_t keys[4][BT_PUB_KEY_LEN];
+	struct pairing_errs errs[2];
+	struct bt_conn *first_conn;
+	bool pkey_sent[4];
+	bool kept_in_use;
+	bool dropped;
+
+	/* Nothing is asserted before the end of the pairings, which a failed
+	 * assertion would skip.
+	 */
+	pairing_start(&errs[0]);
+	keygen_release();
+	pkey_sent[0] = pairing_exchange_pub_keys(keys[0]);
+	pairing_fail_by_peer();
+	pkey_sent[1] = pairing_exchange_pub_keys(keys[1]);
+	inject_ltk_request();
+	settle();
+	pkey_sent[2] = pairing_exchange_pub_keys(keys[2]);
+
+	/* The pairing of a second connection starts and ends during that of the first */
+	first_conn = test_conn;
+	conn_handle++;
+	errs[1] = errs[0];
+	pairing_connect(&errs[1]);
+	pkey_sent[3] = pairing_exchange_pub_keys(keys[3]);
+	pairing_end();
+	kept_in_use = (bt_pub_key_get() != NULL);
+
+	conn_handle--;
+	test_conn = first_conn;
+	pairing_fail_by_peer();
+	dropped = (bt_pub_key_get() == NULL);
+	pairing_end();
+
+	pairing_assert_ok(&errs[0]);
+	pairing_assert_ok(&errs[1]);
+	ARRAY_FOR_EACH(pkey_sent, i) {
+		zassert_true(pkey_sent[i], "Public key %zu not sent", i);
+	}
+	zassert_false(util_memeq(keys[0], keys[1], sizeof(keys[0])),
+		      "Public key used again after Pairing Failed");
+	zassert_false(util_memeq(keys[1], keys[2], sizeof(keys[1])),
+		      "Public key used again after an LTK request");
+	zassert_mem_equal(keys[2], keys[3], sizeof(keys[2]), "Public key replaced while in use");
+	zassert_true(kept_in_use, "Public key dropped while in use");
+	zassert_true(dropped, "Public key kept after the last pairing");
+}
+
 static K_SEM_DEFINE(pairing_confirm_sem, 0, 1);
 
 static void pairing_confirm_cb(struct bt_conn *conn)
@@ -1162,6 +1318,56 @@ static void pairing_confirm_cb(struct bt_conn *conn)
 static void auth_cancel_cb(struct bt_conn *conn)
 {
 	ARG_UNUSED(conn);
+}
+
+static int passkey_cancel_err;
+
+static void passkey_entry_cancel_cb(struct bt_conn *conn)
+{
+	passkey_cancel_err = bt_conn_auth_cancel(conn);
+}
+
+/* A pairing that the application cancels when asked for the passkey, which is in the middle of the
+ * public key exchange, ends there: the peer gets a single Pairing Failed.
+ */
+static ZTEST(host_ecc_context, test_pairing_cancelled_in_passkey_entry)
+{
+	static const struct bt_conn_auth_cb auth_cb = {
+		.passkey_entry = passkey_entry_cancel_cb,
+		.cancel = auth_cancel_cb,
+	};
+	static const struct bt_smp_pairing passkey_req = {
+		.io_capability = BT_SMP_IO_DISPLAY_ONLY,
+		.oob_flag = BT_SMP_OOB_NOT_PRESENT,
+		.auth_req = BT_SMP_AUTH_SC | BT_SMP_AUTH_MITM,
+		.max_key_size = BT_SMP_MAX_ENC_KEY_SIZE,
+	};
+	struct pairing_errs errs;
+	atomic_val_t fail_cnt;
+	int auth_err[2];
+
+	/* Nothing is asserted before the end of the pairing, which a failed
+	 * assertion would skip.
+	 */
+	passkey_cancel_err = -EAGAIN;
+	auth_err[0] = bt_conn_auth_cb_register(&auth_cb);
+	pairing_start(&errs);
+	keygen_release();
+	inject_smp(BT_SMP_CMD_PAIRING_REQ, &passkey_req, sizeof(passkey_req));
+	settle();
+	inject_smp(BT_SMP_CMD_PUBLIC_KEY, central_pkey, sizeof(central_pkey));
+	settle();
+	run_other_threads();
+	fail_cnt = atomic_get(&smp_tx.fail_cnt);
+
+	pairing_end();
+	auth_err[1] = bt_conn_auth_cb_register(NULL);
+
+	zassert_ok(auth_err[0]);
+	zassert_ok(auth_err[1]);
+	pairing_assert_ok(&errs);
+	zassert_ok(passkey_cancel_err, "Pairing not cancelled: %d", passkey_cancel_err);
+	zassert_equal(fail_cnt, 1, "%ld Pairing Failed sent", (long)fail_cnt);
 }
 
 /* As central, a Just Works pairing that the peripheral requested and that the
