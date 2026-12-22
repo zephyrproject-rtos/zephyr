@@ -1,0 +1,18 @@
+common:
+  tags:
+    - bluetooth
+  platform_allow:
+    - native_sim
+  harness: ztest
+  timeout: 120
+  sidecar: bumble
+tests:
+  bluetooth.classic.bumble.pan:
+    sidecar_config:
+      bumble:
+        addresses:
+          - "00:00:01:00:00:01"
+          - "00:00:01:00:00:02"
+        devices:
+          - '--peer_bd_address={addr1} -test=pan_panu::test_01_sdp_data_reconnect'
+          - '--peer_bd_address={addr0} -test=pan_nap::test_01_sdp_data_reconnect'
