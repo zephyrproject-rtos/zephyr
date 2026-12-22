@@ -3787,8 +3787,8 @@ static DEVICE_API(i3c, api) = {
 			(.common.ctrl_config.scl.i3c = DT_INST_PROP(n, i3c_scl_hz),                \
 			.common.ctrl_config.scl.i2c = DT_INST_PROP(n, i2c_scl_hz),))               \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(n, cdns_i3c_bus_init, NULL, &i3c_data_##n, &i3c_config_##n,          \
-			      POST_KERNEL, CONFIG_I3C_CONTROLLER_INIT_PRIORITY, &api);             \
+	I3C_CONTROLLER_DT_INST_DEFINE(n, cdns_i3c_bus_init, NULL, &i3c_data_##n, &i3c_config_##n,  \
+				      POST_KERNEL, CONFIG_I3C_CONTROLLER_INIT_PRIORITY, &api);     \
 	static void cdns_i3c_config_func_##n(const struct device *dev)                             \
 	{                                                                                          \
 		IRQ_CONNECT(DT_INST_IRQN(n), DT_INST_IRQ(n, priority), cdns_i3c_irq_handler,       \
