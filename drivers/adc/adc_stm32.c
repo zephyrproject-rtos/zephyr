@@ -968,6 +968,7 @@ static void adc_stm32_calibration_delay(const struct device *dev)
 
 	if (clock_control_get_rate(clk, (clock_control_subsys_t)&clk_cfg->pclken, &adc_rate) < 0) {
 		LOG_ERR("ADC clock rate get error.");
+		return;
 	}
 
 	if (adc_rate == 0) {
