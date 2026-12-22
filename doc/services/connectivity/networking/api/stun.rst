@@ -103,13 +103,16 @@ Binding transaction and socket client
    requests carry in SOFTWARE.
 
 Retransmission schedule
-   The parameters of :rfc:`8489` section 6.2.1 for every transaction of the
-   build: :kconfig:option:`CONFIG_STUN_RTO_MS`, the initial retransmission
-   timeout (500 ms by default, 500 to 60000),
+   The parameters of :rfc:`8489` section 6.2.1 a transaction has unless it is
+   started with its own: :kconfig:option:`CONFIG_STUN_RTO_MS`, the initial
+   retransmission timeout (500 ms by default, 500 to 60000),
    :kconfig:option:`CONFIG_STUN_MAX_TRANSMITS`, Rc, the number of times the
    request is sent (7 by default, 1 to 16), and
    :kconfig:option:`CONFIG_STUN_FINAL_WAIT_RTO`, Rm, the wait after the last
-   transmission in initial timeouts (16 by default, 1 to 255).
+   transmission in initial timeouts (16 by default, 1 to 255). A request the
+   caller runs on the retransmission timer can have its own:
+   :c:func:`stun_txn_timer_start` takes them in a
+   :c:struct:`stun_txn_timer_params`, within the same ranges.
 
 Shell commands
    :kconfig:option:`CONFIG_STUN_SHELL`, with
@@ -421,9 +424,9 @@ The following is not part of the library:
   that carries USERNAME and MESSAGE-INTEGRITY, such as an ICE connectivity
   check, is built with the codec and retransmitted by the application on the
   schedule of :c:struct:`stun_txn_timer`.
-* Retransmission parameters of a single transaction. The initial timeout, Rc
-  and Rm are set with Kconfig options only, for all the transactions of the
-  build; a transaction cannot be started with its own, and the timeout is
+* Retransmission parameters of a single Binding transaction. Its initial
+  timeout, Rc and Rm are those of the Kconfig options; only a request run on
+  :c:struct:`stun_txn_timer` can be started with its own. The timeout is
   neither measured nor remembered per server.
 * ICE and TURN. The codec has the attributes of ICE; :c:func:`stun_add_attr` and
   :c:func:`stun_find_attr` carry those of other STUN usages as raw values, and
