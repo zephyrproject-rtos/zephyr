@@ -84,14 +84,21 @@ static void oops_entry(void *p1, void *p2, void *p3)
  */
 ZTEST(fatal_message_capture, test_fatal_message_capture)
 {
+	int ret;
+
 	tc_capture_start();
 
 	k_thread_create(&crash_thread, crash_stack, K_THREAD_STACK_SIZEOF(crash_stack), oops_entry,
 			NULL, NULL, NULL, K_PRIO_COOP(PRIORITY), 0, K_NO_WAIT);
-	k_thread_abort(&crash_thread);
+	/*
+	 * On SMP this thread can resume on another CPU while crash_thread is
+	 * still running: wait for the fatal path to terminate it.
+	 */
+	ret = k_thread_join(&crash_thread, K_FOREVER);
 
 	tc_capture_stop();
 
+	zassert_ok(ret, "crash thread join failed (%d)", ret);
 	zassert_true(tc_capture_contains(EXPECTED_DUMP_STR), "fatal path did not emit \"%s\"",
 		     EXPECTED_DUMP_STR);
 	zassert_equal(expected_reason, -1, "fatal handler did not observe K_ERR_KERNEL_OOPS");
