@@ -73,17 +73,17 @@ static precision_time_t hardware_time(void)
 	       registers.MAC_SYSTEM_TIME_NANOSECONDS;
 }
 
-static void hardware_time_set(precision_time_t time)
+static void hardware_time_set(precision_time_t time_ns)
 {
-	registers.MAC_SYSTEM_TIME_SECONDS = time / NSEC_PER_SEC;
-	registers.MAC_SYSTEM_TIME_NANOSECONDS = time % NSEC_PER_SEC;
+	registers.MAC_SYSTEM_TIME_SECONDS = time_ns / NSEC_PER_SEC;
+	registers.MAC_SYSTEM_TIME_NANOSECONDS = time_ns % NSEC_PER_SEC;
 }
 
 size_t enet_qos_test_control_index(void)
 {
 	uint32_t control = registers.control[0];
 	uint32_t update = registers.MAC_SYSTEM_TIME_NANOSECONDS_UPDATE;
-	precision_time_t time;
+	precision_time_t time_ns;
 
 	/* Emulate command completion on the next access, without replacing set()
 	 * or adjust(). GPIO state is observed at the phase-register commit, so a
@@ -94,21 +94,21 @@ size_t enet_qos_test_control_index(void)
 		phase_updates++;
 		phase_updated_while_routed = pad_routed;
 		if ((control & ENET_MAC_TIMESTAMP_CONTROL_TSINIT_MASK) != 0U) {
-			time = (precision_time_t)registers.MAC_SYSTEM_TIME_SECONDS_UPDATE *
-				       NSEC_PER_SEC +
-			       (update & ENET_MAC_SYSTEM_TIME_NANOSECONDS_UPDATE_TSSS_MASK);
+			time_ns = (precision_time_t)registers.MAC_SYSTEM_TIME_SECONDS_UPDATE *
+					  NSEC_PER_SEC +
+				  (update & ENET_MAC_SYSTEM_TIME_NANOSECONDS_UPDATE_TSSS_MASK);
 		} else {
 			/*
 			 * In digital rollover mode the field adds a fraction of a
 			 * second. ADDSUB borrows one second, not the raw fraction.
 			 */
-			time = hardware_time() +
-			       (update & ENET_MAC_SYSTEM_TIME_NANOSECONDS_UPDATE_TSSS_MASK);
+			time_ns = hardware_time() +
+				  (update & ENET_MAC_SYSTEM_TIME_NANOSECONDS_UPDATE_TSSS_MASK);
 			if ((update & ENET_MAC_SYSTEM_TIME_NANOSECONDS_UPDATE_ADDSUB_MASK) != 0U) {
-				time -= NSEC_PER_SEC;
+				time_ns -= NSEC_PER_SEC;
 			}
 		}
-		hardware_time_set(time);
+		hardware_time_set(time_ns);
 	}
 	registers.control[0] &=
 		~(ENET_MAC_TIMESTAMP_CONTROL_TSINIT_MASK | ENET_MAC_TIMESTAMP_CONTROL_TSUPDT_MASK |
@@ -167,7 +167,7 @@ ZTEST(nxp_enet_qos_provider, test_irq_locked_access_during_phase_transaction)
 	int set_ret;
 	int adjust_ret;
 	int rate_ret;
-	struct net_ptp_time time;
+	struct net_ptp_time ptp_time;
 	unsigned int key;
 	int ret;
 
@@ -177,7 +177,7 @@ ZTEST(nxp_enet_qos_provider, test_irq_locked_access_during_phase_transaction)
 			hold_phase_mutex, NULL, NULL, NULL, K_PRIO_PREEMPT(0), 0, K_NO_WAIT);
 	zassert_ok(k_sem_take(&mutex_held, K_SECONDS(1)));
 	key = irq_lock();
-	ret = ptp_clock_get(&clock_device, &time);
+	ret = ptp_clock_get(&clock_device, &ptp_time);
 	set_ret = ptp_clock_set(&clock_device, &target);
 	adjust_ret = ptp_clock_adjust(&clock_device, NSEC_PER_MSEC);
 	rate_ret = ptp_clock_adjust_rate(&clock_device, PTP_CLOCK_SCALED_PPM_ONE);
@@ -186,8 +186,8 @@ ZTEST(nxp_enet_qos_provider, test_irq_locked_access_during_phase_transaction)
 	zassert_ok(k_thread_join(&helper_thread, K_SECONDS(1)));
 	helper_thread_active = false;
 	zassert_ok(ret);
-	zassert_equal(time.second, 4);
-	zassert_equal(time.nanosecond, 123 * NSEC_PER_MSEC);
+	zassert_equal(ptp_time.second, 4);
+	zassert_equal(ptp_time.nanosecond, 123 * NSEC_PER_MSEC);
 	zassert_equal(set_ret, -EBUSY);
 	zassert_equal(adjust_ret, -EBUSY);
 	zassert_equal(rate_ret, -EBUSY);
@@ -320,11 +320,11 @@ static void run_pending_work(void)
 	zassert_true(k_work_flush_delayable(&clock_data.output_work, &sync));
 }
 
-static void set_time(precision_time_t time, int expected_result)
+static void set_time(precision_time_t time_ns, int expected_result)
 {
 	struct net_ptp_time ptp_time = {
-		.second = time / NSEC_PER_SEC,
-		.nanosecond = time % NSEC_PER_SEC,
+		.second = time_ns / NSEC_PER_SEC,
+		.nanosecond = time_ns % NSEC_PER_SEC,
 	};
 
 	zassert_equal(ptp_clock_set(&clock_device, &ptp_time), expected_result);
@@ -498,16 +498,16 @@ ZTEST(nxp_enet_qos_provider, test_adjust_forward_routes_against_updated_phc)
 static void missed_target_on_phase_update(bool absolute)
 {
 	struct precision_clock_ptp_adapter adapter;
-	const struct precision_clock *clock;
+	const struct precision_clock *clk;
 
 	precision_clock_ptp_init(&adapter, &clock_device);
-	clock = precision_clock_ptp_get(&adapter);
+	clk = precision_clock_ptp_get(&adapter);
 	hardware_time_set(4750 * (precision_time_t)NSEC_PER_MSEC);
 	zassert_ok(start_output());
 	if (absolute) {
-		zassert_ok(precision_clock_set(clock, 5100 * (precision_time_t)NSEC_PER_MSEC));
+		zassert_ok(precision_clock_set(clk, 5100 * (precision_time_t)NSEC_PER_MSEC));
 	} else {
-		zassert_ok(precision_clock_adjust_phase(clock, 350 * NSEC_PER_MSEC));
+		zassert_ok(precision_clock_adjust_phase(clk, 350 * NSEC_PER_MSEC));
 	}
 	zassert_false(phase_updated_while_routed);
 	/* Rearming failed, but the PHC phase update itself has already committed. */
