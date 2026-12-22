@@ -1475,7 +1475,6 @@ int net_wlan_init(void)
 				     NET_LINK_ETHERNET);
 		ethernet_init(g_uap.netif);
 #endif
-		net_wlan_init_done = 1;
 #if defined(CONFIG_WIFI_STA_AUTO_DHCPV4) && !defined(CONFIG_WIFI_NM_WPA_SUPPLICANT)
 		status = OSA_TimerCreate((osa_timer_handle_t)dhcp_timer, MSEC_TO_TICK(DHCP_TIMEOUT),
 					 &dhcp_timer_cb, NULL, KOSA_TimerOnce,
@@ -1485,6 +1484,7 @@ int net_wlan_init(void)
 			return -WM_FAIL;
 		}
 #endif
+		net_wlan_init_done = 1;
 	}
 
 	setup_mgmt_events();
