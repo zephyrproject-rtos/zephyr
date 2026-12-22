@@ -228,7 +228,9 @@ struct modem_cellular_data {
 	 * baudrate; a suspend that follows, when recoveries are exhausted, does not keep it.
 	 */
 	bool init_script_failed;
-	/** Set when a suspend arrives while CMUX is connecting; acted on once it settles. */
+	/** Deadline for retrying an unreadable status pin before a startup shutdown pulse. */
+	int64_t startup_status_deadline;
+	/** Set when a suspend must wait for power-on or a CMUX connection to complete. */
 	bool suspend_pending;
 	/** Set when the CMUX connect attempt has failed; a suspend is then acted on at once. */
 	bool cmux_connect_failed;
@@ -323,8 +325,12 @@ struct modem_cellular_vendor_config_common {
 	uint16_t baudrate_update_delay_ms;
 	/** Delay between de-asserting the reset pin and pulsing the power pin, in milliseconds */
 	uint16_t reset_power_on_delay_ms;
-	/** Duration of the modem power-key pulse, in milliseconds. */
+	/** Duration of the modem power-on pulse, in milliseconds. */
 	uint16_t power_pulse_duration_ms;
+	/** Duration of the modem power-off pulse, in milliseconds. If unset, use
+	 * @c power_pulse_duration_ms.
+	 */
+	uint16_t power_off_pulse_duration_ms;
 	/** Duration of the modem reset pulse, in milliseconds. */
 	uint16_t reset_pulse_duration_ms;
 	/** Timeout for the modem to revert from CMUX to AT mode after a CMUX disconnect, in
@@ -338,6 +344,8 @@ struct modem_cellular_vendor_config_common {
 	uint16_t shutdown_time_ms;
 	/** Force autostart regardless of the devicetree @c autostarts property. */
 	bool force_autostart;
+	/** Complete power-on, then use the power key to suspend during early startup. */
+	bool power_off_on_startup_suspend;
 };
 
 /**

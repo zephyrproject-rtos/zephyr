@@ -1,0 +1,26 @@
+/*
+ * Copyright The Zephyr Project Contributors
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * An nRF93M1 on an emulated UART, its power key on native_sim's emulated GPIO.
+ */
+
+/ {
+	modem_uart: uart-emul {
+		compatible = "zephyr,uart-emul";
+		current-speed = <115200>;
+		rx-fifo-size = <4096>;
+		tx-fifo-size = <4096>;
+		zephyr,pm-device-runtime-auto;
+		status = "okay";
+
+		modem: modem {
+			compatible = "nordic,nrf93m1";
+			mdm-power-gpios = <&gpio0 0 GPIO_ACTIVE_LOW>;
+			target-baudrate = <921600>;
+			zephyr,pm-device-runtime-auto;
+			status = "okay";
+		};
+	};
+};

@@ -172,11 +172,13 @@ static const struct modem_cellular_vendor_config_common nrf93m1_vendor = {
 	.baudrate_update_delay_ms = 300,
 	.reset_power_on_delay_ms = 500,
 	.power_pulse_duration_ms = 100,
+	.power_off_pulse_duration_ms = 650,
 	.reset_pulse_duration_ms = 500,
 	/* In practice RDY event short circuits this timeout */
 	.cmux_disconnect_timeout_ms = 3000,
 	.startup_time_ms = 5000,
 	.shutdown_time_ms = 1000,
+	.power_off_on_startup_suspend = true,
 };
 
 #define MODEM_CELLULAR_DEVICE_NORDIC_NRF93M1(inst)                                                 \
