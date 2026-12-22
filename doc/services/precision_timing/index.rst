@@ -198,6 +198,43 @@ or runtime support. Output providers use the public
 :c:struct:`precision_clock_output_status` directly; the PTP adapter needs neither
 duplicate structures nor member-by-member conversions.
 
+The MCXN947 ENET QoS provider exposes one fixed 1 Hz output when
+:kconfig:option:`CONFIG_PTP_CLOCK_NXP_ENET_QOS_OUTPUT` is enabled. Only the
+provider-default hardware pulse width is supported; its physical width requires
+measurement and is not established by the PHC accumulator-update frequency.
+The selected pin route is opt-in because the pad can be shared with other
+peripherals.
+
+Before its accepted first edge, ``set()`` and ``adjust()`` hold the output low
+before changing the PHC phase, then re-evaluate routing against that same first
+edge. A backward step therefore cannot expose an earlier legacy PPS pulse.
+After the first edge, a negative ``adjust()`` briefly holds the pin low to
+prevent an extra pulse during the subtraction, then restores the running
+output. Stepping back across a whole second can still repeat that second's
+pulse. Absolute sets, nonnegative adjustments and rate changes leave a
+running route enabled.
+
+If less than one millisecond remains before a routed first edge, the driver
+returns ``-EAGAIN`` without changing the PHC or the route. A failure to hold
+the pin low also rejects the phase update. Once the PHC has changed, the
+clock operation succeeds even if the original PPS target can no longer be
+met or the running route cannot be restored. In that case the output becomes
+unconfigured so the PPS service can rearm it. If driving the pad low fails,
+the configuration and fault remain visible until stop succeeds.
+
+Public ``get()`` remains a nonblocking hardware register observation with or
+without scheduled output. The PTP API does not restrict reads to thread context,
+and gPTP event capture reads with interrupts locked. Output routing and PHC phase
+updates are serialized internally. A clock update with interrupts locked returns
+``-EBUSY`` rather than waiting for a competing operation. A public read is not
+serialized against a concurrent phase update.
+
+Native-simulator tests exercise the actual provider's routing decisions, phase
+updates, work cancellation, and cleanup ownership using register and pin-control
+test doubles. They do not establish physical pulse width, glitch-free pin
+switching, or absence of premature edges on MCXN947. Those properties require
+measurements on the selected board route before hardware validation is claimed.
+
 Autonomous PPS output
 *********************
 
