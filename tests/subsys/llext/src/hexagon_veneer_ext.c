@@ -21,6 +21,7 @@ int jump_second_below(int x);
 int jump_third_below(int x);
 int jump_first_below(int x);
 int jump_after_data_above(int x);
+int jump_after_insn_data(int x);
 
 #define FUNC(name, body)                                                                           \
 	".p2align 4\n"                                                                             \
@@ -62,7 +63,18 @@ __asm__(".text\n"
 	".type jump_after_data_above, @function\n"
 	"jump_after_data_above:\n"
 	"{ jump veneer_far_mid+8 }\n"
-	".size jump_after_data_above, . - jump_after_data_above\n");
+	".size jump_after_data_above, . - jump_after_data_above\n"
+	/*
+	 * Data that reads as an ordinary instruction in the middle of a packet. Only the symbol,
+	 * which has to be global to survive stripping, shows where the packet starts.
+	 */
+	".p2align 4\n"
+	".word 0x12344000\n"
+	".global jump_after_insn_data\n"
+	".type jump_after_insn_data, @function\n"
+	"jump_after_insn_data:\n"
+	"{ jump veneer_far_target }\n"
+	".size jump_after_insn_data, . - jump_after_insn_data\n");
 /* clang-format on */
 
 void test_entry(void)
@@ -74,5 +86,6 @@ void test_entry(void)
 	zassert_equal(jump_second_below(5), 6);
 	zassert_equal(jump_third_below(6), 7);
 	zassert_equal(jump_after_data_above(7), 8);
+	zassert_equal(jump_after_insn_data(8), 9);
 }
 EXPORT_SYMBOL(test_entry);

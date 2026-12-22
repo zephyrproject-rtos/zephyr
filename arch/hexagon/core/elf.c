@@ -281,12 +281,44 @@ static struct hexagon_veneer *hexagon_veneer_find_or_alloc(struct llext *ext, ui
 }
 
 /*
+ * Offset of the last symbol at or before offset in section shndx, or zero without one. A packet
+ * cannot have a label inside it, so none starts before this and ends after it.
+ */
+static int hexagon_symbol_before(struct llext_loader *ldr, struct llext *ext, unsigned int shndx,
+				 size_t offset, size_t *start)
+{
+	size_t count = ldr->sects[LLEXT_MEM_SYMTAB].sh_size / sizeof(elf_sym_t);
+
+	*start = 0;
+
+	for (size_t i = 1; i < count; i++) {
+		/* llext_read_symbol() takes the index from a relocation */
+		const elf_rela_t rel = {.r_info = i << 8};
+		elf_sym_t sym;
+		int ret = llext_read_symbol(ldr, ext, &rel, &sym);
+
+		if (ret != 0) {
+			return ret;
+		}
+
+		if (sym.st_shndx == shndx && sym.st_value <= offset && sym.st_value > *start) {
+			*start = sym.st_value;
+		}
+	}
+
+	return 0;
+}
+
+/*
  * Address of the first word of the packet holding the non-extended instruction at loc.
  *
  * The addend of the relocation is the offset of the branch operand plus the offset of loc in its
  * packet, and says nothing about either alone: it can be negative or exceed the packet size. The
- * start of the packet is found from the parse bits, looking back no further than lo, the first
- * word of the section, and no further than the packet size allows.
+ * start of the packet is found from the parse bits, looking back no further than lo, the closest
+ * known start of a packet, and no further than the packet size allows.
+ *
+ * Data between lo and the packet whose parse bits read as the middle of a packet is taken as part
+ * of it. Neither the bytes nor the addend can tell the two apart.
  */
 static uintptr_t hexagon_packet_start(uintptr_t loc, uintptr_t lo)
 {
@@ -388,8 +420,15 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 		if (type == R_HEX_B22_PCREL && sym.st_shndx == SHN_UNDEF &&
 		    !hexagon_fits(off >> HEXAGON_INSN_SHIFT, field->bits)) {
 			uintptr_t sect = (uintptr_t)llext_loaded_sect_ptr(ldr, ext, shdr->sh_info);
-			uintptr_t pkt = hexagon_packet_start(loc, sect);
 			struct hexagon_veneer *veneer;
+			uintptr_t pkt;
+			size_t start;
+
+			ret = hexagon_symbol_before(ldr, ext, shdr->sh_info, rel->r_offset, &start);
+			if (ret != 0) {
+				return ret;
+			}
+			pkt = hexagon_packet_start(loc, sect + start);
 
 			/* A includes the offset of loc in its packet */
 			val -= (uint32_t)(loc - pkt);
