@@ -4,9 +4,11 @@ board:
   vendor: heltec
   revision:
     format: major.minor.patch
-    default: "3.0.0"
+    default: "4.3.0"
     exact: true
     revisions:
       - name: "3.0.0"
+      - name: "4.2.0"
+      - name: "4.3.0"
   socs:
     - name: esp32s3
