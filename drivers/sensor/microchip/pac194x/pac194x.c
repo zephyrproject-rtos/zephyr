@@ -634,7 +634,7 @@ static int pac194x_attr_set(const struct device *dev,
 	switch ((int)attr) {
 	case SENSOR_ATTR_SAMPLING_FREQUENCY:
 		mode = freq_to_mode(mode);
-		/* fallthrough */
+		__fallthrough;
 	case SENSOR_ATTR_SAMPLING_FREQUENCY_RAW:
 		if (chan != SENSOR_CHAN_ALL) {
 			return -ENOTSUP;
