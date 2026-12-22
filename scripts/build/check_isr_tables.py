@@ -571,6 +571,23 @@ def check_stages(prelinked, final, manifest, checks):
     check_capacities(prelinked, final, checks)
 
 
+def data_padding(image, section, obj):
+    # Some linker scripts align __data_start inside the output section.
+    start = image.unique("__data_start")
+    align = image.unique("_region_min_align")
+    if not start or start["section"] != obj["section"] or not align:
+        return None
+    if not section["sh_flags"] & SHF_WRITE or not align["value"]:
+        return None
+    base = section["sh_addr"]
+    padding = -base % align["value"]
+    if start["value"] != base + padding or not (
+        start["value"] <= obj["value"] <= base + section["sh_size"] - obj["size"]
+    ):
+        return None
+    return padding
+
+
 def check_debug_data_offset(prelinked, final, before, after, symbol, checks):
     old, new = before[symbol], after[symbol]
     label = f"stage.{symbol}"
@@ -608,10 +625,19 @@ def check_debug_data_offset(prelinked, final, before, after, symbol, checks):
     elif (
         old_section.name in DATA_SECTIONS
         and old_offset != new_offset
-        and growth < 0
+        and growth != 0
         and new_section["sh_addr"] > old_section["sh_addr"]
     ):
-        # A shifted data section can need less padding before an aligned object.
+        # Crossing an alignment boundary can increase the padding. Only
+        # accept growth accounted for entirely by the linker before the data.
+        if growth > 0:
+            old_padding = data_padding(prelinked, old_section, old)
+            new_padding = data_padding(final, new_section, new)
+            checks.equal(
+                label + ".data_padding",
+                old_padding is not None and new_padding == old_padding + growth,
+                True,
+            )
         checks.equal(
             label + ".section_end_offset",
             new_section["sh_size"] - new_offset,

@@ -27,6 +27,7 @@ def elf_fixture(
     object_section_name=".objects",
     object_section_delta=0,
     object_section_growth=0,
+    data_start=None,
     handler_size=4,
     generated=False,
     residue=None,
@@ -88,6 +89,9 @@ def elf_fixture(
         ("handler", 0x2000 + handler_delta, handler_size, 0x12, 2),
         ("argument", 0x3000 + object_section_delta + argument_delta, pointer_bytes, 0x11, 3),
     ]
+    if data_start is not None:
+        symbols.append(("__data_start", data_start, 0, 0x10, 3))
+        symbols.append(("_region_min_align", 4096, 0, 0x10, 0xFFF1))
     if debug_symtab_size is not None:
         debug_index = len(sections) + 1
         info_size = 3 * pointer_bytes
@@ -476,6 +480,48 @@ def test_debug_symtab_can_reduce_alignment_padding_before_data(tmp_path, final_o
         c["name"] == "stage.argument.section_end_offset" and c["passed"] == passed
         for c in report["checks"]
     )
+
+
+@pytest.mark.parametrize(
+    "data_start,move,extra,passed",
+    [
+        (0x7000, 0, 0, True),
+        (0x7000, 8, 0, False),
+        (0x7000, 0, 8, False),
+        (0x7008, 8, 8, False),
+        (None, 0, 0, False),
+    ],
+)
+def test_debug_symtab_can_increase_data_alignment_padding(
+    tmp_path, data_start, move, extra, passed
+):
+    # The A53 SMP stack unwind test crosses a page boundary when symtab grows.
+    old_padding = 0x4000 - 0x3E40
+    new_padding = 0x7000 - 0x6140
+    prelinked = elf_fixture(
+        tmp_path / "pre1.elf",
+        debug_symtab_size=8,
+        object_section_name="datas",
+        object_section_delta=0x3E40 - 0x3000,
+        object_section_growth=old_padding,
+        argument_delta=old_padding,
+        data_start=0x4000,
+    )
+    final = elf_fixture(
+        tmp_path / "final.elf",
+        debug_symtab_size=128,
+        object_section_name="datas",
+        object_section_delta=0x6140 - 0x3000,
+        object_section_growth=new_padding + extra,
+        argument_delta=new_padding + move,
+        data_start=data_start,
+    )
+    code, report = check(tmp_path, manifest_fixture(tmp_path), final, prelinked)
+    assert code == int(not passed), report
+    if not passed:
+        assert any(
+            c["name"].startswith("stage.argument.") and not c["passed"] for c in report["checks"]
+        )
 
 
 def test_debug_symtab_metadata_only_moves_by_entry_growth(tmp_path):
