@@ -877,6 +877,12 @@ static int db_hash_setup(struct gen_hash_state *state, uint8_t *key)
 	psa_key_attributes_t key_attr = PSA_KEY_ATTRIBUTES_INIT;
 	psa_status_t ret;
 
+	ret = psa_crypto_init();
+	if (ret != PSA_SUCCESS) {
+		LOG_ERR("psa_crypto_init() failed %d", ret);
+		return -EIO;
+	}
+
 	psa_set_key_type(&key_attr, PSA_KEY_TYPE_AES);
 	psa_set_key_bits(&key_attr, 128);
 	psa_set_key_usage_flags(&key_attr, PSA_KEY_USAGE_SIGN_MESSAGE);

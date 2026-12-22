@@ -108,6 +108,12 @@ bool bt_pub_key_is_valid(const uint8_t key[BT_PUB_KEY_LEN])
 	psa_status_t ret;
 	psa_key_id_t handle;
 
+	ret = psa_crypto_init();
+	if (ret != PSA_SUCCESS) {
+		LOG_ERR("psa_crypto_init() failed %d", ret);
+		return false;
+	}
+
 	psa_set_key_type(&attr, PSA_KEY_TYPE_ECC_PUBLIC_KEY(PSA_ECC_FAMILY_SECP_R1));
 	psa_set_key_bits(&attr, 256);
 	psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_DERIVE);
@@ -152,6 +158,13 @@ static void generate_pub_key(struct k_work *work)
 	bt_dev_lock();
 	disruptions = pub_key_disruptions;
 	bt_dev_unlock();
+
+	ret = psa_crypto_init();
+	if (ret != PSA_SUCCESS) {
+		LOG_ERR("psa_crypto_init() failed %d", ret);
+		err = BT_HCI_ERR_UNSPECIFIED;
+		goto done;
+	}
 
 	set_key_attributes(&attr);
 
@@ -256,6 +269,13 @@ static void generate_dh_key(struct k_work *work)
 
 	if (remote_pk_le == NULL) {
 		err = -ECANCELED;
+		goto exit;
+	}
+
+	ret = psa_crypto_init();
+	if (ret != PSA_SUCCESS) {
+		LOG_ERR("psa_crypto_init() failed %d", ret);
+		err = -EIO;
 		goto exit;
 	}
 

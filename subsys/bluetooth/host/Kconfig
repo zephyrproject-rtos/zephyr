@@ -1246,8 +1246,6 @@ config BT_HOST_CCM
 	imply MBEDTLS_AES_ROM_TABLES if PSA_CRYPTO_PROVIDER_MBEDTLS
 	help
 	  Enables AES-CCM in the Bluetooth host using the PSA Crypto AEAD API.
-	  PSA Crypto must be initialized before the first call; with Mbed TLS
-	  as the provider, MBEDTLS_INIT does that at boot.
 
 config BT_PER_ADV_SYNC_BUF_SIZE
 	int "Maximum periodic advertising report size"
