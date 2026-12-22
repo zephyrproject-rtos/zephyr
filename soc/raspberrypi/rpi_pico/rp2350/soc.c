@@ -12,6 +12,27 @@
  * for the Raspberry Pi RP235xx (RP2350A, RP2350B, RP2354A, RP2354B).
  */
 
+#if defined(CONFIG_RISCV) && defined(CONFIG_REBOOT)
+#include <hardware/structs/psm.h>
+#include <hardware/structs/watchdog.h>
+#include <zephyr/toolchain.h>
+
+/* RISC-V has no standard way to reset the system. Use the watchdog, as the pico-sdk does. */
+void sys_arch_reboot(int type)
+{
+	ARG_UNUSED(type);
+
+	hw_clear_bits(&watchdog_hw->ctrl, WATCHDOG_CTRL_ENABLE_BITS);
+	/* Reset everything apart from the oscillators. */
+	hw_set_bits(&psm_hw->wdsel, PSM_WDSEL_BITS & ~(PSM_WDSEL_ROSC_BITS | PSM_WDSEL_XOSC_BITS));
+	hw_set_bits(&watchdog_hw->ctrl, WATCHDOG_CTRL_TRIGGER_BITS);
+
+	for (;;) {
+		/* Wait for the reset. */
+	}
+}
+#endif /* CONFIG_RISCV && CONFIG_REBOOT */
+
 #if CONFIG_SOC_RESET_HOOK
 #include <pico/runtime_init.h>
 #if CONFIG_RISCV
