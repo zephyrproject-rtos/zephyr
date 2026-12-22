@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config MEMC_RP2350_QMI_PSRAM
+	bool "RP2350 QMI PSRAM driver"
+	default y
+	depends on DT_HAS_RASPBERRYPI_RP2350_QMI_PSRAM_ENABLED
+	select PICOSDK_USE_PSRAM
+	select PINCTRL
+	help
+	  Enable the driver for a PSRAM on the second chip select of the RP2350
+	  QSPI memory interface (QMI). The PSRAM is memory-mapped. With
+	  CONFIG_SHARED_MULTI_HEAP, the driver adds it to the shared multi-heap
+	  as external memory.

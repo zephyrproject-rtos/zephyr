@@ -634,6 +634,12 @@ Other notable changes
     :kconfig:option:`CONFIG_RISCV_MACHINE_TIMER`) to pin system timer interrupt handling to the boot
     CPU in SMP mode and avoid timeout blackouts when secondary CPUs mask local interrupts.
 
+* Memory controllers
+
+  * A PSRAM on the second chip select of the RP2350 QSPI memory interface can be used as
+    memory-mapped RAM and as the external memory of the shared multi-heap, see
+    :dtcompatible:`raspberrypi,rp2350-qmi-psram`. It stays accessible after flash writes.
+
 * NXP
 
   * RW610 and RW612 SoC clock initialization now applies SVC voltage and
