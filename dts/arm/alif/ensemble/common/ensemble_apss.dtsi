@@ -111,6 +111,7 @@
 			interrupts = <GIC_SPI 9 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>,
 				     <GIC_SPI 10 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
 			interrupt-names = "send", "recv";
+			transport-protocol = "single-word";
 			/* Used by SE services, so always enabled */
 			status = "okay";
 		};

@@ -161,6 +161,7 @@
 			reg = <0x40040000 0x1000>, <0x40050000 0x1000>;
 			reg-names = "recv", "send";
 			#mbox-cells = <1>;
+			transport-protocol = "single-word";
 			/* Used by SE services, so always enabled */
 			status = "okay";
 		};
