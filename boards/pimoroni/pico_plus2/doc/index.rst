@@ -7,6 +7,11 @@ The `Pimoroni Pico Plus 2`_ is a compact and versatile board featuring the Raspb
 It includes USB Type-C, Qwiic/STEMMA QT connectors, SP/CE connectors, a debug connector,
 a reset button, and a BOOT button.
 
+The `Pimoroni Pico Plus 2 W`_ also has a Raspberry Pi Radio Module 2 (Infineon CYW43439) for Wi-Fi.
+It is the ``w`` variant of the board, ``pico_plus2/rp2350b/m33_0/w``. Its LED is connected to pin 0 of
+the radio module (``&cyw43_gpio 0``) and works only when Wi-Fi is enabled, so the variant has no
+``led0`` alias and does not support :zephyr:code-sample:`blinky`.
+
 Hardware
 ********
 
@@ -59,10 +64,29 @@ Below is an example of building and flashing the :zephyr:code-sample:`blinky` ap
    :goals: build flash
    :flash-args: --openocd /usr/local/bin/openocd
 
+Wi-Fi
+=====
+
+The CYW43439 of the Pico Plus 2 W needs firmware blobs. Fetch them once per workspace, before you
+build an application that uses Wi-Fi:
+
+.. code-block:: console
+
+   west blobs fetch hal_infineon
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/net/wifi/shell
+   :board: pico_plus2/rp2350b/m33_0/w
+   :goals: build flash
+   :flash-args: --openocd /usr/local/bin/openocd
+
 .. target-notes::
 
 .. _Pimoroni Pico Plus 2:
   https://shop.pimoroni.com/products/pimoroni-pico-plus-2
+
+.. _Pimoroni Pico Plus 2 W:
+  https://shop.pimoroni.com/products/pimoroni-pico-plus-2-w
 
 .. _Raspberry Pi Debug Probe:
    https://www.raspberrypi.com/documentation/microcontrollers/debug-probe.html
