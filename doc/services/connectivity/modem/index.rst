@@ -231,9 +231,13 @@ When the modem dials the default PDP context itself
 (cid 0). It stays active while the modem is attached and only a detach
 ends it, so both choices detach without querying it first.
 
+:kconfig:option:`CONFIG_MODEM_CELLULAR_DETACH_ON_POWER_OFF` detaches
+before the modem is powered off, whether the shutdown script, the power
+key or neither then powers it down.
+
 The detach and attach use ``AT+CGATT`` unless the vendor configuration
 provides its own ``detach`` and ``attach`` scripts. A failed or timed out
-step does not stop the hang-up.
+step does not stop the hang-up or the power-off.
 
 Shutdown
 ---------

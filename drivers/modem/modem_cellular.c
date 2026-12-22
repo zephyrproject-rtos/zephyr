@@ -1181,6 +1181,19 @@ static void modem_cellular_begin_shutdown(struct modem_cellular_data *data)
 	modem_cellular_begin_power_off_pulse(data);
 }
 
+/* Power off from a state with CMUX connected, first detaching if so configured */
+static void modem_cellular_begin_power_off(struct modem_cellular_data *data)
+{
+	if (IS_ENABLED(CONFIG_MODEM_CELLULAR_DETACH_ON_POWER_OFF) && !data->detached) {
+		data->end_session_power_off = true;
+		data->end_session_step = MODEM_CELLULAR_END_SESSION_DETACH;
+		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_RUN_END_SESSION_SCRIPT);
+		return;
+	}
+
+	modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
+}
+
 /* Wait for the next dial once PPP is terminated, first ending the session if so configured */
 static void modem_cellular_hang_up(struct modem_cellular_data *data)
 {
@@ -2034,7 +2047,7 @@ static void modem_cellular_wait_for_apn_event_handler(struct modem_cellular_data
 		break;
 
 	case MODEM_CELLULAR_EVENT_SUSPEND:
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
+		modem_cellular_begin_power_off(data);
 		break;
 
 	default:
@@ -2098,7 +2111,7 @@ static void modem_cellular_run_board_init_script_event_handler(struct modem_cell
 		}
 		break;
 	case MODEM_CELLULAR_EVENT_SUSPEND:
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
+		modem_cellular_begin_power_off(data);
 		break;
 	default:
 		break;
@@ -2134,7 +2147,7 @@ static void modem_cellular_run_apn_script_event_handler(struct modem_cellular_da
 		}
 		break;
 	case MODEM_CELLULAR_EVENT_SUSPEND:
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
+		modem_cellular_begin_power_off(data);
 		break;
 	case MODEM_CELLULAR_EVENT_RING:
 		modem_pipe_open_async(data->uart_pipe);
@@ -2174,7 +2187,7 @@ static void modem_cellular_run_network_script_event_handler(struct modem_cellula
 		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_AWAIT_REGISTERED);
 		break;
 	case MODEM_CELLULAR_EVENT_SUSPEND:
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
+		modem_cellular_begin_power_off(data);
 		break;
 	case MODEM_CELLULAR_EVENT_RING:
 		modem_pipe_open_async(data->uart_pipe);
@@ -2292,7 +2305,7 @@ static void modem_cellular_await_dial_event_handler(struct modem_cellular_data *
 		break;
 
 	case MODEM_CELLULAR_EVENT_SUSPEND:
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
+		modem_cellular_begin_power_off(data);
 		break;
 	case MODEM_CELLULAR_EVENT_RING:
 		modem_pipe_open_async(data->uart_pipe);
@@ -2360,7 +2373,9 @@ static void modem_cellular_run_dial_script_event_handler(struct modem_cellular_d
 		break;
 
 	case MODEM_CELLULAR_EVENT_SUSPEND:
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
+		/* Abandon the dial, which runs on DLCI2 */
+		modem_chat_release(&data->chat);
+		modem_cellular_begin_power_off(data);
 		break;
 	case MODEM_CELLULAR_EVENT_RING:
 		LOG_DBG("RING received!");
@@ -2500,7 +2515,7 @@ static void modem_cellular_await_registered_event_handler(struct modem_cellular_
 		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_AWAIT_PPP_DEAD);
 		break;
 	case MODEM_CELLULAR_EVENT_SUSPEND:
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
+		modem_cellular_begin_power_off(data);
 		break;
 	case MODEM_CELLULAR_EVENT_RING:
 		LOG_DBG("RING received!");
@@ -2601,7 +2616,7 @@ static void modem_cellular_registered_event_handler(struct modem_cellular_data *
 	case MODEM_CELLULAR_EVENT_SUSPEND:
 		modem_chat_release(&data->chat);
 		modem_ppp_release(config->ppp);
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
+		modem_cellular_begin_power_off(data);
 		break;
 	case MODEM_CELLULAR_EVENT_RING:
 		LOG_DBG("RING received!");
@@ -2658,7 +2673,7 @@ static void modem_cellular_await_ppp_dead_event_handler(struct modem_cellular_da
 		}
 		break;
 	case MODEM_CELLULAR_EVENT_SUSPEND:
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
+		modem_cellular_begin_power_off(data);
 		break;
 	default:
 		break;
@@ -2865,9 +2880,11 @@ static enum modem_cellular_end_session_step
 modem_cellular_end_session_next(const struct modem_cellular_data *data,
 				enum modem_cellular_end_session_step step, bool succeeded)
 {
-	/* Powering off ends the session anyway */
+	/* Powering off ends the session anyway, so only a detach is left to run */
 	if (data->end_session_power_off) {
-		return MODEM_CELLULAR_END_SESSION_DONE;
+		return (IS_ENABLED(CONFIG_MODEM_CELLULAR_DETACH_ON_POWER_OFF) && !data->detached)
+			       ? MODEM_CELLULAR_END_SESSION_DETACH
+			       : MODEM_CELLULAR_END_SESSION_DONE;
 	}
 
 	switch (step) {
@@ -2942,6 +2959,15 @@ static void modem_cellular_run_end_session_script_event_handler(struct modem_cel
 
 	switch (evt) {
 	case MODEM_CELLULAR_EVENT_TIMEOUT:
+		/*
+		 * No step runs while the timer is pending, so a suspend handled meanwhile leaves
+		 * only the detach to run. A pending detach already marked the modem detached.
+		 */
+		if (data->end_session_power_off &&
+		    data->end_session_step != MODEM_CELLULAR_END_SESSION_DETACH) {
+			data->end_session_step = modem_cellular_end_session_next(
+				data, data->end_session_step, false);
+		}
 		modem_cellular_end_session_run_step(data);
 		break;
 	case MODEM_CELLULAR_EVENT_SCRIPT_FAILED:
@@ -2954,7 +2980,7 @@ static void modem_cellular_run_end_session_script_event_handler(struct modem_cel
 		modem_cellular_end_session_run_step(data);
 		break;
 	case MODEM_CELLULAR_EVENT_SUSPEND:
-		/* Acted on once the running step completes */
+		/* Acted on when the next step is chosen */
 		data->end_session_power_off = true;
 		break;
 	case MODEM_CELLULAR_EVENT_RING:
@@ -3016,7 +3042,10 @@ static void modem_cellular_run_attach_script_event_handler(struct modem_cellular
 		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_AWAIT_DIAL);
 		break;
 	case MODEM_CELLULAR_EVENT_SUSPEND:
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
+		/* The attach may have taken effect, so treat the modem as attached */
+		modem_chat_release(&data->chat);
+		data->detached = false;
+		modem_cellular_begin_power_off(data);
 		break;
 	case MODEM_CELLULAR_EVENT_RING:
 		modem_pipe_open_async(data->uart_pipe);
@@ -3738,8 +3767,9 @@ DEVICE_API(cellular, modem_cellular_api) = {
 };
 
 /*
- * Longest a suspend can take: a running data session end step, the CMUX disconnect, the
- * shutdown script, the power key pulse when the script fails, and the modem shutdown time.
+ * Longest a suspend can take: a running data session end step, the detach before powering off,
+ * the CMUX disconnect, the shutdown script, the power key pulse when the script fails, and the
+ * modem shutdown time.
  */
 static k_timeout_t modem_cellular_suspend_timeout(const struct modem_cellular_config *config)
 {
@@ -3749,6 +3779,10 @@ static k_timeout_t modem_cellular_suspend_timeout(const struct modem_cellular_co
 	if (IS_ENABLED(CONFIG_MODEM_CELLULAR_HANGUP_DEACTIVATE) ||
 	    IS_ENABLED(CONFIG_MODEM_CELLULAR_HANGUP_DETACH)) {
 		timeout_ms += CONFIG_MODEM_CELLULAR_DETACH_TIMEOUT * MSEC_PER_SEC;
+	}
+
+	if (IS_ENABLED(CONFIG_MODEM_CELLULAR_DETACH_ON_POWER_OFF)) {
+		timeout_ms += modem_cellular_detach_script(config)->timeout * MSEC_PER_SEC;
 	}
 
 	/* See the CMUX disconnected event in the init power off state */

@@ -119,14 +119,24 @@ config MODEM_CELLULAR_HANGUP_DETACH
 
 endchoice
 
+config MODEM_CELLULAR_DETACH_ON_POWER_OFF
+	bool "Detach from the packet domain before powering off"
+	help
+	  Detach from the packet domain (AT+CGATT=0, or the vendor detach
+	  script) before disconnecting CMUX to power the modem off, so that
+	  the network ends the data session at once. The modem is detached
+	  whether it is then shut down by the vendor shutdown script, by the
+	  power key, or left powered when it has neither.
+
 config MODEM_CELLULAR_DETACH_TIMEOUT
 	int "Data session end timeout in seconds"
 	range 1 60
 	default 10
 	help
 	  Time the modem has to answer each command that ends the data
-	  session on hang-up: AT+CGACT?, AT+CGACT=0,<cid> and the detach from
-	  the packet domain. The hang-up goes on when one fails or times out.
+	  session: AT+CGACT? and AT+CGACT=0,<cid> on hang-up, and the detach
+	  from the packet domain. The hang-up or power-off goes on when one
+	  fails or times out.
 
 config MODEM_CELLULAR_ATTACH_TIMEOUT
 	int "Packet domain attach timeout in seconds"
