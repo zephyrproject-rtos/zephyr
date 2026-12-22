@@ -871,7 +871,7 @@ New Boards
 
 * Chengdu Heltec Automation Technology Co., Ltd.
 
-   * :zephyr:board:`heltec_wifi_lora32_v3` (``heltec_wifi_lora32_v3``)
+   * :zephyr:board:`heltec_wifi_lora32` (``heltec_wifi_lora32_v3``)
    * :zephyr:board:`heltec_wireless_tracker` (``heltec_wireless_tracker``)
 
 * Cirrus Logic, Inc.

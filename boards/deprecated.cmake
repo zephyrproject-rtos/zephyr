@@ -142,3 +142,9 @@ set(rak11720/apollo3_blue_DEPRECATED
 set(rak11720_DEPRECATED
     rak11722
 )
+set(heltec_wifi_lora32_v3/esp32s3/procpu_DEPRECATED
+    heltec_wifi_lora32@3.0.0/esp32s3/procpu
+)
+set(heltec_wifi_lora32_v3/esp32s3/appcpu_DEPRECATED
+    heltec_wifi_lora32@3.0.0/esp32s3/appcpu
+)

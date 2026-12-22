@@ -338,6 +338,11 @@ Boards
   The drivers report an enabled SCB without an enabled mode child, ``clocks`` or ``dmas`` on an
   SCB node, and a legacy compatible on an SCB with an enabled child at build time.
 
+* The Heltec WiFi LoRa 32 (V3) board ``heltec_wifi_lora32_v3`` is now revision ``3.0.0`` of
+  :zephyr:board:`heltec_wifi_lora32`. The old board name is deprecated: build for
+  ``heltec_wifi_lora32@3.0.0/esp32s3/procpu`` or ``heltec_wifi_lora32@3.0.0/esp32s3/appcpu``
+  instead, and rename the application's board overlays and configuration files to match.
+
 Device Drivers and Devicetree
 *****************************
 

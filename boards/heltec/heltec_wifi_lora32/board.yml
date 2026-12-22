@@ -1,0 +1,12 @@
+board:
+  name: heltec_wifi_lora32
+  full_name: WiFi LoRa 32
+  vendor: heltec
+  revision:
+    format: major.minor.patch
+    default: "3.0.0"
+    exact: true
+    revisions:
+      - name: "3.0.0"
+  socs:
+    - name: esp32s3

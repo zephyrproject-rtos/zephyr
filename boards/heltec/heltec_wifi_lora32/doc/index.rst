@@ -1,4 +1,4 @@
-.. zephyr:board:: heltec_wifi_lora32_v3
+.. zephyr:board:: heltec_wifi_lora32
 
 Overview
 ********

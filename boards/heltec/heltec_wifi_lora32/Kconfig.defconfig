@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-if BOARD_HELTEC_WIFI_LORA32_V3_ESP32S3_PROCPU
+if BOARD_HELTEC_WIFI_LORA32_ESP32S3_PROCPU
 
 config POWER_DOMAIN
 	default y
@@ -26,4 +26,4 @@ endchoice
 
 endif # LVGL
 
-endif # BOARD_HELTEC_WIFI_LORA32_V3_ESP32S3_PROCPU
+endif # BOARD_HELTEC_WIFI_LORA32_ESP32S3_PROCPU
