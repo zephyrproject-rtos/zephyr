@@ -82,6 +82,77 @@ LOG_MODULE_REGISTER(LOG_MODULE_NAME);
 #define NXP_ENET_RX_BUFF_SIZE ETH_NXP_ENET_BUFFER_SIZE
 #endif
 
+#ifdef CONFIG_ETH_NXP_ENET_TX_SEND_ZERO_COPY
+/* Bytes of a zero-copy frame copied into the driver buffer of its slot */
+#define NXP_ENET_TX_HDR_COPY_LEN     128
+/*
+ * A frame at or below this length is copied whole into one descriptor. Each
+ * zero-copy descriptor adds a cache clean and a descriptor setup, which is not
+ * worth it to save a small copy.
+ */
+#define NXP_ENET_TX_COPY_BELOW       256
+/*
+ * Descriptors one frame can take. One descriptor of the ring always stays
+ * unused, see eth_nxp_enet_init().
+ */
+#define NXP_ENET_TX_FRAME_BDS_MAX    MIN(4, CONFIG_ETH_NXP_ENET_TX_BUFFERS - 1)
+/* Longest IPv4 header: IHL is a 4-bit count of 32-bit words */
+#define NXP_ENET_TX_IPV4_HDR_MAX_LEN (0x0fU * 4U)
+/*
+ * End of the farthest checksum field that eth_nxp_enet_clear_tx_chksum()
+ * clears: the TCP checksum after an 802.1Q tag and the longest IPv4 header.
+ */
+#define NXP_ENET_TX_CHKSUM_END                                                                     \
+	(sizeof(struct net_eth_vlan_hdr) + NXP_ENET_TX_IPV4_HDR_MAX_LEN +                          \
+	 offsetof(struct net_tcp_hdr, chksum) + sizeof(uint16_t))
+
+/*
+ * Start address alignment, in bytes, of a buffer that the DMA reads in
+ * place. A frame with a part at another address is copied.
+ *
+ * The RT1170 reference manual (rev. 5, Table 60-36) gives no rule for the
+ * TX data buffer pointer of either MAC: only "for optimal performance" an
+ * address divisible by 64. The notes of enet_buffer_config_t in the SDK
+ * say: "for the internal DMA requirements, the buffers have a corresponding
+ * alignment requirements. [...] The aligned transmit and receive data buffer
+ * start address must be evenly divisible by ENET_BUFF_ALIGNMENT." (64 on the
+ * RT1170). These notes are for the buffers that the SDK owns. Linux
+ * (fec_main.c, tx_align) sends a fragment at any address on a MAC with
+ * FEC_QUIRK_HAS_MULTI_QUEUES, and copies a fragment that is not 16-byte
+ * aligned on other MACs. This driver does the same: 1 for a multi-queue MAC
+ * (ENET_1G of the RT11xx), 16 for a single-queue MAC. The value 16 comes
+ * from Linux, not from a manual.
+ *
+ * Hardware test on the ENET_1G of the RT1176: frames with 3 DMA parts of 63
+ * or 64 bytes, at each start offset 0-63 from a 64-byte boundary, went out
+ * correct byte for byte, with no DMA bus error (EIR[EBERR]). No
+ * single-queue MAC is tested.
+ *
+ * The SDK feature macro compares the base address, so it is not a
+ * preprocessor constant: the driver evaluates it once per MAC at init. An
+ * unknown base gives -1, which is not above 1. Without the macro the driver
+ * takes the conservative value for all MACs.
+ */
+#define NXP_ENET_TX_ZC_ALIGN_MULTI_QUEUE  1U
+#define NXP_ENET_TX_ZC_ALIGN_SINGLE_QUEUE 16U
+#ifdef FSL_FEATURE_ENET_INSTANCE_QUEUEn
+#define NXP_ENET_TX_ZC_ALIGN(base)                                                                 \
+	((FSL_FEATURE_ENET_INSTANCE_QUEUEn(base) > 1) ? NXP_ENET_TX_ZC_ALIGN_MULTI_QUEUE           \
+						      : NXP_ENET_TX_ZC_ALIGN_SINGLE_QUEUE)
+#else
+#define NXP_ENET_TX_ZC_ALIGN(base) NXP_ENET_TX_ZC_ALIGN_SINGLE_QUEUE
+#endif
+
+/* A frame in flight. Slot i uses TX buffer i for the bytes the driver copies. */
+struct nxp_enet_tx_slot {
+	/* Held until the frame is reclaimed, NULL for a copied frame without timestamp */
+	struct net_pkt *pkt;
+	/* Descriptors the frame takes, given back when it is reclaimed */
+	uint8_t bd_count;
+	bool timestamped;
+};
+#endif /* CONFIG_ETH_NXP_ENET_TX_SEND_ZERO_COPY */
+
 enum mac_address_source {
 	MAC_ADDR_SOURCE_UNIQUE,
 	MAC_ADDR_SOURCE_FUSED,
@@ -115,7 +186,21 @@ struct nxp_enet_mac_data {
 	struct net_if *iface;
 	uint8_t mac_addr[6];
 	enet_handle_t enet_handle;
+#ifdef CONFIG_ETH_NXP_ENET_TX_SEND_ZERO_COPY
+	struct nxp_enet_tx_slot tx_slots[CONFIG_ETH_NXP_ENET_TX_BUFFERS];
+	/* Driver buffers of the slots: the header or the whole frame */
+	uint8_t (*tx_bufs)[ETH_NXP_ENET_BUFFER_SIZE];
+	/* Descriptors free for new frames, given back by the TX reclaim */
+	atomic_t tx_free_bds;
+	/* Given at each reclaim, for the sender that waits for descriptors */
+	struct k_sem tx_reclaim_sem;
+	/* Slot of the next frame. Only the sender uses it. */
+	uint8_t tx_slot_head;
+	/* NXP_ENET_TX_ZC_ALIGN() - 1 of this MAC, set at init */
+	uint8_t tx_zc_align_mask;
+#else
 	struct k_sem tx_buf_sem;
+#endif
 	struct k_work rx_work;
 	struct k_work_delayable rx_resume_work;
 	const struct device *dev;
@@ -126,7 +211,9 @@ struct nxp_enet_mac_data {
 #ifdef CONFIG_PTP_CLOCK_NXP_ENET
 	struct nxp_enet_ptp_data ptp;
 #endif
+#ifndef CONFIG_ETH_NXP_ENET_TX_SEND_ZERO_COPY
 	uint8_t *tx_frame_buf;
+#endif
 #ifndef CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY
 	uint8_t *rx_frame_buf;
 #endif
@@ -251,6 +338,8 @@ static inline struct net_if *get_iface(struct nxp_enet_mac_data *data)
 }
 
 #if defined(CONFIG_PTP_CLOCK_NXP_ENET)
+/* Zero-copy TX releases its frames in eth_nxp_enet_tx_reclaim() instead */
+#ifndef CONFIG_ETH_NXP_ENET_TX_SEND_ZERO_COPY
 static inline void ts_register_tx_event(const struct device *dev,
 					 enet_frame_info_t *frameinfo)
 {
@@ -274,19 +363,48 @@ static inline void ts_register_tx_event(const struct device *dev,
 		net_pkt_unref(pkt);
 	}
 }
+#endif /* !CONFIG_ETH_NXP_ENET_TX_SEND_ZERO_COPY */
 
-static inline void eth_wait_for_ptp_ts(const struct device *dev, struct net_pkt *pkt)
+static inline void eth_wait_for_ptp_ts(const struct device *dev)
 {
 	struct nxp_enet_mac_data *data = dev->data;
 
-	net_pkt_ref(pkt);
 	while (k_sem_take(&data->ptp.ptp_ts_sem, K_MSEC(200)) != 0) {
 		LOG_ERR("error on take PTP semaphore");
 	}
 }
+
+#ifdef CONFIG_ETH_NXP_ENET_TX_SEND_ZERO_COPY
+/**
+ * @brief Give the TX timestamp of a reclaimed frame to the stack (zero-copy TX)
+ *
+ * Runs in the TX interrupt. The SDK reports a timestamp for each frame sent
+ * with one, but the sender waits in eth_wait_for_ptp_ts() for every
+ * timestamped frame, so give the semaphore in all cases.
+ *
+ * @param dev ENET MAC device.
+ * @param pkt Packet of the frame. The slot holds a reference to it.
+ * @param frameinfo Frame info of the SDK reclaim.
+ */
+static inline void eth_nxp_enet_tx_timestamp(const struct device *dev, struct net_pkt *pkt,
+					     const enet_frame_info_t *frameinfo)
+{
+	struct nxp_enet_mac_data *data = dev->data;
+
+	if (frameinfo->isTsAvail) {
+		pkt->timestamp.nanosecond = frameinfo->timeStamp.nanosecond;
+		pkt->timestamp.second = frameinfo->timeStamp.second;
+		/* It takes its own reference for the TX timestamp thread */
+		net_if_add_tx_timestamp(pkt);
+	}
+
+	k_sem_give(&data->ptp.ptp_ts_sem);
+}
+#endif /* CONFIG_ETH_NXP_ENET_TX_SEND_ZERO_COPY */
 #else
 #define ts_register_tx_event(...)
 #define eth_wait_for_ptp_ts(...)
+#define eth_nxp_enet_tx_timestamp(...)
 #endif /* CONFIG_PTP_CLOCK_NXP_ENET */
 
 #ifdef CONFIG_PTP_CLOCK_NXP_ENET
@@ -413,6 +531,261 @@ static void eth_nxp_enet_clear_tx_chksum(uint8_t *frame, size_t len)
 	}
 }
 
+#ifdef CONFIG_ETH_NXP_ENET_TX_SEND_ZERO_COPY
+/**
+ * @brief List the parts of a frame after its first NXP_ENET_TX_HDR_COPY_LEN bytes
+ *
+ * Each buffer with data after those bytes gives one part. Empty buffers, and
+ * buffers that end within those bytes, give none. A part can be 1 byte long:
+ * neither the reference manual nor the SDK gives a smallest TX buffer.
+ *
+ * @param pkt Frame to send. Only read.
+ * @param parts Array for the parts.
+ * @param max_parts Number of entries of @p parts.
+ * @param align_mask Start address alignment of a part minus 1, see
+ *        NXP_ENET_TX_ZC_ALIGN().
+ *
+ * @return Number of parts, or 0 when the frame has more than @p max_parts
+ *         parts or a part at an address that is not aligned.
+ */
+static size_t eth_nxp_enet_tx_plan(struct net_pkt *pkt, enet_buffer_struct_t *parts,
+				   size_t max_parts, uintptr_t align_mask)
+{
+	size_t skip = NXP_ENET_TX_HDR_COPY_LEN;
+	size_t count = 0;
+
+	NET_PKT_FRAG_FOR_EACH(pkt, frag) {
+		size_t off = MIN(skip, frag->len);
+		uint8_t *start = frag->data + off;
+
+		skip -= off;
+		if (off == frag->len) {
+			continue;
+		}
+
+		if (count == max_parts) {
+			return 0;
+		}
+
+		if (((uintptr_t)start & align_mask) != 0U) {
+			return 0;
+		}
+
+		parts[count].buffer = start;
+		parts[count].length = frag->len - off;
+		count++;
+	}
+
+	return count;
+}
+
+/**
+ * @brief Wait until @p count TX descriptors are free and take them
+ *
+ * The interface TX lock lets one thread at a time send on the interface (the
+ * driver does not set NET_IF_NO_TX_LOCK), and the TX interrupt only adds
+ * descriptors, so the count does not drop between the check and the take.
+ *
+ * @param data Driver data.
+ * @param count Descriptors of the frame.
+ */
+static void eth_nxp_enet_tx_take_bds(struct nxp_enet_mac_data *data, atomic_val_t count)
+{
+	while (atomic_get(&data->tx_free_bds) < count) {
+		(void)k_sem_take(&data->tx_reclaim_sem, K_FOREVER);
+	}
+
+	(void)atomic_sub(&data->tx_free_bds, count);
+}
+
+/**
+ * @brief Give a frame to the DMA in the slot at the head
+ *
+ * The slot takes its reference to the packet before the descriptors are
+ * ready, because the TX interrupt can reclaim the frame as soon as it is out.
+ * A zero-copy frame holds the packet for its buffers, and a timestamped frame
+ * for its timestamp. A copied frame without timestamp holds nothing: the
+ * reference of the caller covers the copy.
+ *
+ * @param data Driver data.
+ * @param pkt Frame to send.
+ * @param frame SDK frame with its buffer list. Its descriptors are taken.
+ * @param zero_copy True when the DMA reads buffers of @p pkt.
+ * @param timestamped True when the frame gets a TX timestamp.
+ *
+ * @return 0, or -EIO when the SDK refused the frame. Then the descriptors are
+ *         free again and the slot holds no reference.
+ */
+static int eth_nxp_enet_tx_start(struct nxp_enet_mac_data *data, struct net_pkt *pkt,
+				 enet_tx_frame_struct_t *frame, bool zero_copy, bool timestamped)
+{
+	struct nxp_enet_tx_slot *slot = &data->tx_slots[data->tx_slot_head];
+	unsigned int irq_lock_key;
+	status_t status;
+
+	slot->pkt = (zero_copy || timestamped) ? net_pkt_ref(pkt) : NULL;
+	slot->bd_count = (uint8_t)frame->txBuffNum;
+	slot->timestamped = timestamped;
+	frame->context = slot;
+#ifdef ENET_ENHANCEDBUFFERDESCRIPTOR_MODE
+	/*
+	 * The SDK writes these flags into each descriptor of the frame. Without
+	 * INT an enhanced descriptor sets no TX frame interrupt, and the frame is
+	 * never reclaimed. The checksum flags stay off: TACC inserts them.
+	 */
+	frame->txConfig.intEnable = true;
+	frame->txConfig.tsEnable = timestamped;
+#endif
+
+	/*
+	 * ENET_StartTxFrame() here and ENET_ReclaimTxDescriptor() in the TX
+	 * interrupt both change the descriptor count and the frame info ring of
+	 * the SDK with read-modify-write. The SDK masks interrupts only around
+	 * the count update, and only on the local core. The interrupt handler
+	 * runs under irq_lock(), which on SMP is one lock for all cores, so the
+	 * same lock here keeps the two apart. On one core it also keeps the
+	 * interrupt out between the ready flag of a descriptor and the count
+	 * update: a reclaim there stops before that descriptor, and the frame
+	 * then waits for the next TX interrupt. Only the SDK call is in the
+	 * lock, but that call also cleans the data cache of each buffer of the
+	 * frame and writes TDAR.
+	 */
+	irq_lock_key = irq_lock();
+	status = ENET_StartTxFrame(data->base, &data->enet_handle, frame, RING_ID);
+	irq_unlock(irq_lock_key);
+	if (status != kStatus_Success) {
+		/* Not expected with the descriptors taken. The ring has nothing of the frame. */
+		LOG_ERR("ENET_StartTxFrame error: %d", status);
+		if (slot->pkt != NULL) {
+			net_pkt_unref(slot->pkt);
+			slot->pkt = NULL;
+		}
+		(void)atomic_add(&data->tx_free_bds, frame->txBuffNum);
+		return -EIO;
+	}
+
+	/*
+	 * Only a frame in the ring moves the head. At most T - 1 frames are in
+	 * flight, each on its own descriptors, and the SDK reclaims them in order,
+	 * so the frame sent T frames ago, in the next slot, is reclaimed.
+	 */
+	data->tx_slot_head = (data->tx_slot_head + 1U) % CONFIG_ETH_NXP_ENET_TX_BUFFERS;
+
+	return 0;
+}
+
+/**
+ * @brief Release a sent frame, in the TX interrupt
+ *
+ * With TX reclaim the SDK calls this once for each frame, in the order of
+ * sending, with the slot of the frame as context.
+ *
+ * @param dev ENET MAC device.
+ * @param frameinfo Frame info of the SDK reclaim.
+ */
+static void eth_nxp_enet_tx_reclaim(const struct device *dev, enet_frame_info_t *frameinfo)
+{
+	struct nxp_enet_mac_data *data = dev->data;
+	struct nxp_enet_tx_slot *slot = frameinfo->context;
+
+	if (slot->timestamped) {
+		eth_nxp_enet_tx_timestamp(dev, slot->pkt, frameinfo);
+	}
+
+	if (slot->pkt != NULL) {
+		net_pkt_unref(slot->pkt);
+		slot->pkt = NULL;
+	}
+
+	(void)atomic_add(&data->tx_free_bds, slot->bd_count);
+	k_sem_give(&data->tx_reclaim_sem);
+}
+
+/**
+ * @brief Send a frame, with zero copy when it is large and in few buffers
+ *
+ * The first NXP_ENET_TX_HDR_COPY_LEN bytes go into the driver buffer of the
+ * slot, where the checksum fields are cleared. The whole frame goes there
+ * when it is small, in too many buffers, or has a buffer at an address that
+ * is not aligned to NXP_ENET_TX_ZC_ALIGN(). The driver never writes into the
+ * packet: TCP segments can be views of the send queue. The rest of a
+ * zero-copy frame goes to the DMA from the buffers of the packet.
+ *
+ * @param dev ENET MAC device.
+ * @param pkt Frame to send.
+ *
+ * @return 0 on success, -EMSGSIZE for a frame above the MAC limit, or a
+ *         negative errno when the frame is not sent.
+ */
+static int eth_nxp_enet_tx(const struct device *dev, struct net_pkt *pkt)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	struct nxp_enet_mac_data *data = dev->data;
+	enet_buffer_struct_t bds[NXP_ENET_TX_FRAME_BDS_MAX];
+	enet_tx_frame_struct_t frame = {.txBuffArray = bds};
+	size_t len = net_pkt_get_len(pkt);
+	size_t parts = 0;
+	size_t copy_len;
+	uint8_t *slot_buf;
+	bool frame_is_timestamped;
+	int ret;
+
+	/* RCR[MAX_FL] - 4 is below the slot buffer size, so a copied frame fits */
+	if (len > ENET_FRAME_TX_LEN_LIMITATION(data->base)) {
+		return -EMSGSIZE;
+	}
+
+	if (len > NXP_ENET_TX_COPY_BELOW) {
+		parts = eth_nxp_enet_tx_plan(pkt, &bds[1], NXP_ENET_TX_FRAME_BDS_MAX - 1,
+					     data->tx_zc_align_mask);
+	}
+
+	/* Without parts the frame is copied whole into one descriptor */
+	copy_len = (parts == 0U) ? len : NXP_ENET_TX_HDR_COPY_LEN;
+	frame.txBuffNum = 1U + parts;
+
+	eth_nxp_enet_tx_take_bds(data, frame.txBuffNum);
+	slot_buf = data->tx_bufs[data->tx_slot_head];
+
+	/* The parts start at the first buffer, so the copy starts there too */
+	net_pkt_cursor_init(pkt);
+	ret = net_pkt_read(pkt, slot_buf, copy_len);
+	if (ret != 0) {
+		(void)atomic_add(&data->tx_free_bds, frame.txBuffNum);
+		return ret;
+	}
+
+	if (IS_ENABLED(CONFIG_ETH_NXP_ENET_HW_ACCELERATION)) {
+		eth_nxp_enet_clear_tx_chksum(slot_buf, copy_len);
+	}
+
+	bds[0].buffer = slot_buf;
+	bds[0].length = (uint16_t)copy_len;
+
+#if defined(CONFIG_PTP_CLOCK_NXP_ENET)
+	/*
+	 * Without a running 1588 timer there is no timestamp, and reading the timer when the
+	 * frame is reclaimed would wait forever with interrupts locked
+	 */
+	frame_is_timestamped = net_pkt_is_tx_timestamping(pkt) && data->ptp.ptp_running;
+#else
+	/* Without the PTP clock driver no TX timestamp exists */
+	frame_is_timestamped = false;
+#endif
+
+	ret = eth_nxp_enet_tx_start(data, pkt, &frame, parts != 0U, frame_is_timestamped);
+	if (ret != 0) {
+		return ret;
+	}
+
+	if (frame_is_timestamped) {
+		eth_wait_for_ptp_ts(dev);
+	}
+
+	return 0;
+}
+#else /* CONFIG_ETH_NXP_ENET_TX_SEND_ZERO_COPY */
 static int eth_nxp_enet_tx(const struct device *dev, struct net_pkt *pkt)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
@@ -420,6 +793,8 @@ static int eth_nxp_enet_tx(const struct device *dev, struct net_pkt *pkt)
 	struct nxp_enet_mac_data *data = dev->data;
 	size_t total_len = net_pkt_get_len(pkt);
 	bool frame_is_timestamped;
+	const bool lock_tx = IS_ENABLED(CONFIG_SMP) || (CONFIG_ETH_NXP_ENET_TX_BUFFERS > 1);
+	unsigned int irq_lock_key = 0U;
 	status_t ret;
 
 	if (total_len > NET_ETH_MAX_FRAME_SIZE) {
@@ -439,35 +814,69 @@ static int eth_nxp_enet_tx(const struct device *dev, struct net_pkt *pkt)
 		eth_nxp_enet_clear_tx_chksum(data->tx_frame_buf, total_len);
 	}
 
-	frame_is_timestamped = net_pkt_is_tx_timestamping(pkt);
 #if defined(CONFIG_PTP_CLOCK_NXP_ENET)
 	/*
 	 * Without a running 1588 timer there is no timestamp, and reading the timer when the
 	 * frame is reclaimed would wait forever with interrupts locked
 	 */
-	frame_is_timestamped = frame_is_timestamped && data->ptp.ptp_running;
+	frame_is_timestamped = net_pkt_is_tx_timestamping(pkt) && data->ptp.ptp_running;
+#else
+	/* Without the PTP clock driver no TX timestamp exists and no frame context is released */
+	frame_is_timestamped = false;
 #endif
 
 	/*
-	 * The reclaim callback releases the packet given as frame context. Only a
-	 * timestamped frame gets a reference for it, in eth_wait_for_ptp_ts(), so
-	 * only that frame carries the packet.
+	 * The reclaim callback releases the packet given as frame context, so only
+	 * a timestamped frame carries the packet, with a reference for it. Take
+	 * the reference before the send: the TX interrupt can release it as soon
+	 * as the frame is out.
 	 */
+	if (frame_is_timestamped) {
+		net_pkt_ref(pkt);
+	}
+
+	/*
+	 * With TX reclaim, the TX interrupt changes the same SDK ring state
+	 * (used descriptor count, frame info ring, ring full flag) as
+	 * ENET_SendFrame(), which masks interrupts only around a part of its
+	 * update and only on the local CPU. The interrupt handler runs with
+	 * irq_lock() held, so take the same lock here (k_irq_lock() is its
+	 * namespaced name): it is a global lock on SMP, and it keeps the
+	 * interrupt out of the whole update. A spinlock taken only here would
+	 * not keep the interrupt out. The SDK copies the frame into the TX
+	 * buffer inside ENET_SendFrame(), so the copy is in the locked region.
+	 *
+	 * With one TX buffer on one CPU, no lock is necessary: the previous
+	 * frame is reclaimed before its token comes back, so the interrupt has
+	 * nothing to reclaim during the update, and the DMA starts the new
+	 * frame only at the TDAR write, after the update.
+	 */
+	if (lock_tx) {
+		irq_lock_key = k_irq_lock();
+	}
 	ret = ENET_SendFrame(data->base, &data->enet_handle, data->tx_frame_buf, total_len, RING_ID,
 			     frame_is_timestamped, frame_is_timestamped ? pkt : NULL);
+	if (lock_tx) {
+		k_irq_unlock(irq_lock_key);
+	}
 
 	if (ret != kStatus_Success) {
 		LOG_ERR("ENET_SendFrame error: %d", ret);
-		ENET_ReclaimTxDescriptor(data->base, &data->enet_handle, RING_ID);
+		if (frame_is_timestamped) {
+			net_pkt_unref(pkt);
+		}
+		/* The frame did not go to the ring, so its token goes back here */
+		k_sem_give(&data->tx_buf_sem);
 		return -EIO;
 	}
 
 	if (frame_is_timestamped) {
-		eth_wait_for_ptp_ts(dev, pkt);
+		eth_wait_for_ptp_ts(dev);
 	}
 
 	return 0;
 }
+#endif /* CONFIG_ETH_NXP_ENET_TX_SEND_ZERO_COPY */
 
 static enum ethernet_hw_caps eth_nxp_enet_get_capabilities(const struct device *dev,
 							   struct net_if *iface __unused)
@@ -830,8 +1239,24 @@ static void eth_nxp_enet_iface_init(struct net_if *iface)
 	ethernet_init(iface);
 	net_if_carrier_off(iface);
 
+#ifdef CONFIG_ETH_NXP_ENET_TX_SEND_ZERO_COPY
+	/*
+	 * A frame takes up to this many descriptors: one for its copied first
+	 * bytes, and one for each buffer with data after them. A packet of this
+	 * many buffers whose first buffer ends within the copied bytes, as the
+	 * link layer header buffer does, is not copied. A packet in more buffers
+	 * is copied.
+	 *
+	 * A packet with a buffer that is not aligned to NXP_ENET_TX_ZC_ALIGN()
+	 * is also copied, once, into the driver buffer. That is no more than the
+	 * copy the stack does when it does not send views, so the count is also
+	 * set for a MAC that needs aligned buffers.
+	 */
+	net_if_set_tx_sg_frags(iface, NXP_ENET_TX_FRAME_BDS_MAX);
+#else
 	/* Each packet is copied into the TX frame buffer before it is sent */
 	net_if_set_tx_sg_frags(iface, NET_IF_TX_SG_FRAGS_UNLIMITED);
+#endif
 
 	phy_link_callback_set(config->phy_dev, nxp_enet_phy_cb, (void *)dev);
 
@@ -870,8 +1295,23 @@ static void eth_callback(ENET_Type *base, enet_handle_t *handle,
 		k_sem_give(&data->rx_thread_sem);
 		break;
 	case kENET_TxEvent:
+		if (frameinfo == NULL) {
+			/*
+			 * With TX reclaim, an event without frame info comes from an
+			 * interrupt pass that saw a TX buffer flag without a TX frame
+			 * flag. The SDK clears both flags in each pass, so a TX frame
+			 * flag that came in between is lost: reclaim here, and the SDK
+			 * then reports each sent frame with its frame info.
+			 */
+			ENET_ReclaimTxDescriptor(base, handle, RING_ID);
+			break;
+		}
+#ifdef CONFIG_ETH_NXP_ENET_TX_SEND_ZERO_COPY
+		eth_nxp_enet_tx_reclaim(dev, frameinfo);
+#else
 		ts_register_tx_event(dev, frameinfo);
 		k_sem_give(&data->tx_buf_sem);
+#endif
 		break;
 	case kENET_TimeStampEvent:
 		/* Reset periodic timer to default value. */
@@ -1020,8 +1460,25 @@ static int eth_nxp_enet_init(const struct device *dev)
 	k_mutex_init(&data->rx_frame_buf_mutex);
 #endif
 	k_sem_init(&data->rx_thread_sem, 0, CONFIG_ETH_NXP_ENET_RX_BUFFERS);
+#ifdef CONFIG_ETH_NXP_ENET_TX_SEND_ZERO_COPY
+	k_sem_init(&data->tx_reclaim_sem, 0, 1);
+	/*
+	 * One descriptor stays unused, as a defensive margin. The SDK does not
+	 * need it: it counts the used descriptors and has a full flag for its
+	 * frame info ring, so all T descriptors could be in use. But
+	 * ENET_StartTxFrame() sets that flag outside its interrupt mask, and the
+	 * TX reclaim clears it. Now the irq_lock() in eth_nxp_enet_tx_start()
+	 * keeps the two apart. With at most T - 1 frames in flight the SDK never
+	 * sets the flag, so the frame info ring cannot stay marked full if that
+	 * lock changes. The margin costs one descriptor and one TX buffer
+	 * (ETH_NXP_ENET_BUFFER_SIZE bytes) for each MAC.
+	 */
+	atomic_set(&data->tx_free_bds, CONFIG_ETH_NXP_ENET_TX_BUFFERS - 1);
+	data->tx_zc_align_mask = (uint8_t)(NXP_ENET_TX_ZC_ALIGN(data->base) - 1U);
+#else
 	k_sem_init(&data->tx_buf_sem,
 		   CONFIG_ETH_NXP_ENET_TX_BUFFERS, CONFIG_ETH_NXP_ENET_TX_BUFFERS);
+#endif
 #if defined(CONFIG_PTP_CLOCK_NXP_ENET)
 	k_sem_init(&data->ptp.ptp_ts_sem, 0, 1);
 #endif
@@ -1130,8 +1587,19 @@ static int eth_nxp_enet_init(const struct device *dev)
 	data->ptp.enet = &data->enet_handle;
 	nxp_enet_driver_cb(config->ptp_clock, NXP_ENET_PTP_CLOCK,
 				NXP_ENET_MODULE_RESET, &data->ptp);
-	ENET_SetTxReclaim(&data->enet_handle, true, 0);
 #endif
+	/*
+	 * With TX reclaim the SDK reports each sent frame on its own, so the TX
+	 * semaphore gets one token back per frame. With zero-copy TX there is no
+	 * TX semaphore: each frame gives back its descriptors and releases its
+	 * packet instead. Without TX reclaim, the SDK reports one event per
+	 * interrupt pass, and a pass that finds several sent frames returns one
+	 * token for all of them.
+	 */
+	if (ENET_SetTxReclaim(&data->enet_handle, true, 0) != kStatus_Success) {
+		LOG_ERR("TX reclaim not enabled");
+		return -EIO;
+	}
 
 #if !defined(CONFIG_ETH_NXP_ENET_MULTICAST_FILTER)
 	/*
@@ -1296,6 +1764,40 @@ BUILD_ASSERT(CONFIG_NET_BUF_RX_COUNT >=
 	     "one more frame, so the pool needs that many for each enabled MAC");
 #endif /* CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY */
 
+/*
+ * Zero-copy TX gives the SDK the buffer of each descriptor with the frame,
+ * so the SDK gets no TX buffers. The driver keeps one buffer per slot for the
+ * bytes it copies, and needs no frame buffer. The DMA reads network buffers,
+ * so cache maintenance has to be on.
+ */
+#ifdef CONFIG_ETH_NXP_ENET_TX_SEND_ZERO_COPY
+#define NXP_ENET_TX_BUFFER_ALIGN(n) NULL
+#define NXP_ENET_TX_FRAME_BUF_DECL(n)
+#define NXP_ENET_TX_FRAME_BUF_INIT(n) .tx_bufs = nxp_enet_##n##_tx_buffer,
+#define NXP_ENET_TX_CACHE_MAINTAIN(n) true
+#else
+#define NXP_ENET_TX_BUFFER_ALIGN(n) nxp_enet_##n##_tx_buffer[0]
+#define NXP_ENET_TX_FRAME_BUF_DECL(n)                                                              \
+	static _nxp_enet_driver_buffer_section uint8_t                                             \
+		nxp_enet_##n##_tx_frame_buf[NET_ETH_MAX_FRAME_SIZE];
+#define NXP_ENET_TX_FRAME_BUF_INIT(n) .tx_frame_buf = nxp_enet_##n##_tx_frame_buf,
+#define NXP_ENET_TX_CACHE_MAINTAIN(n) NXP_ENET_CACHE_MAINTAIN(n)
+#endif
+
+#ifdef CONFIG_ETH_NXP_ENET_TX_SEND_ZERO_COPY
+BUILD_ASSERT(CONFIG_ETH_NXP_ENET_TX_BUFFERS >= 2,
+	     "one TX descriptor always stays unused, so the ring needs two");
+BUILD_ASSERT(NXP_ENET_TX_HDR_COPY_LEN >= NXP_ENET_TX_CHKSUM_END,
+	     "the copied first bytes have to hold every checksum field the "
+	     "driver clears");
+BUILD_ASSERT(NXP_ENET_TX_HDR_COPY_LEN <= NXP_ENET_TX_COPY_BELOW,
+	     "a zero-copy frame has to be longer than its copied first bytes");
+BUILD_ASSERT(NXP_ENET_TX_COPY_BELOW <= ETH_NXP_ENET_BUFFER_SIZE,
+	     "a small frame is copied whole into the TX buffer of its slot");
+BUILD_ASSERT(ETH_NXP_ENET_BUFFER_SIZE >= ETH_NXP_ENET_MAX_FRAMELEN,
+	     "a frame in too many buffers is copied whole into the TX buffer "
+	     "of its slot");
+#endif /* CONFIG_ETH_NXP_ENET_TX_SEND_ZERO_COPY */
 
 #define NXP_ENET_PHY_MODE(node_id)							\
 	DT_ENUM_HAS_VALUE(node_id, phy_connection_type, mii) ? NXP_ENET_MII_MODE :	\
@@ -1311,17 +1813,16 @@ BUILD_ASSERT(CONFIG_NET_BUF_RX_COUNT >=
 
 #ifdef CONFIG_PTP_CLOCK_NXP_ENET
 #define NXP_ENET_PTP_DEV(n) .ptp_clock = DEVICE_DT_GET(DT_INST_PHANDLE(n, ptp_clock)),
+#else
+#define NXP_ENET_PTP_DEV(n)
+#endif
+
+/* TX reclaim keeps the frame info of each frame in flight */
 #define NXP_ENET_FRAMEINFO_ARRAY(n)							\
 	static enet_frame_info_t							\
 		nxp_enet_##n##_tx_frameinfo_array[CONFIG_ETH_NXP_ENET_TX_BUFFERS];
 #define NXP_ENET_FRAMEINFO(n)	\
 	.txFrameInfo = nxp_enet_##n##_tx_frameinfo_array,
-#else
-#define NXP_ENET_PTP_DEV(n)
-#define NXP_ENET_FRAMEINFO_ARRAY(n)
-#define NXP_ENET_FRAMEINFO(n)	\
-	.txFrameInfo = NULL
-#endif
 
 #define NXP_ENET_NODE_HAS_MAC_ADDR_CHECK(n)						\
 	BUILD_ASSERT(NODE_HAS_VALID_MAC_ADDR(DT_DRV_INST(n)) ||				\
@@ -1379,9 +1880,9 @@ BUILD_ASSERT(CONFIG_NET_BUF_RX_COUNT >=
 				.rxBdStartAddrAlign = nxp_enet_##n##_rx_buffer_desc,	\
 				.txBdStartAddrAlign = nxp_enet_##n##_tx_buffer_desc,	\
 				.rxBufferAlign = NXP_ENET_RX_BUFFER_ALIGN(n),		\
-				.txBufferAlign = nxp_enet_##n##_tx_buffer[0],		\
+				.txBufferAlign = NXP_ENET_TX_BUFFER_ALIGN(n),		\
 				.rxMaintainEnable = NXP_ENET_CACHE_MAINTAIN(n),		\
-				.txMaintainEnable = NXP_ENET_CACHE_MAINTAIN(n),		\
+				.txMaintainEnable = NXP_ENET_TX_CACHE_MAINTAIN(n),	\
 				NXP_ENET_FRAMEINFO(n)					\
 			}},								\
 			.phy_mode = NXP_ENET_PHY_MODE(DT_DRV_INST(n)),			\
@@ -1392,12 +1893,11 @@ BUILD_ASSERT(CONFIG_NET_BUF_RX_COUNT >=
 			.mac_addr_source = NXP_ENET_MAC_ADDR_SOURCE(n),			\
 		};									\
 											\
-		static _nxp_enet_driver_buffer_section uint8_t				\
-			nxp_enet_##n##_tx_frame_buf[NET_ETH_MAX_FRAME_SIZE];		\
+		NXP_ENET_TX_FRAME_BUF_DECL(n)						\
 		NXP_ENET_RX_FRAME_BUF_DECL(n)						\
 											\
 		struct nxp_enet_mac_data nxp_enet_##n##_data = {			\
-			.tx_frame_buf = nxp_enet_##n##_tx_frame_buf,			\
+			NXP_ENET_TX_FRAME_BUF_INIT(n)					\
 			NXP_ENET_RX_FRAME_BUF_INIT(n)					\
 			.dev = DEVICE_DT_INST_GET(n),					\
 		};									\

@@ -28,6 +28,43 @@ tests:
     platform_allow:
       - stm32h573i_dk
 
+  # mimxrt1170_evk has a multi-queue MAC and a single-queue MAC, mimxrt1060_evk only
+  # a single-queue MAC
+  net.ethernet.build.nxp_enet_tx_zero_copy:
+    depends_on:
+      - eth
+    filter: dt_compat_enabled("nxp,enet-mac")
+    extra_configs:
+      - CONFIG_ETH_NXP_ENET_TX_SEND_ZERO_COPY=y
+    platform_allow:
+      - mimxrt1170_evk@B/mimxrt1176/cm7
+      - mimxrt1060_evk@B/mimxrt1062/qspi
+
+  # The PTP clock driver turns on the enhanced descriptors. The driver gives
+  # the TX timestamps to the stack, so this needs the Ethernet L2.
+  net.ethernet.build.nxp_enet_tx_zero_copy.ptp:
+    depends_on:
+      - eth
+    filter: dt_compat_enabled("nxp,enet-ptp-clock")
+    extra_configs:
+      - CONFIG_ETH_NXP_ENET_TX_SEND_ZERO_COPY=y
+      - CONFIG_ETH_DRIVER_RAW_MODE=n
+      - CONFIG_NET_L2_ETHERNET=y
+      - CONFIG_PTP_CLOCK=y
+    platform_allow:
+      - mimxrt1170_evk@B/mimxrt1176/cm7
+
+  # The smallest ring: a frame takes one descriptor and is always copied
+  net.ethernet.build.nxp_enet_tx_zero_copy.min_ring:
+    depends_on:
+      - eth
+    filter: dt_compat_enabled("nxp,enet-mac")
+    extra_configs:
+      - CONFIG_ETH_NXP_ENET_TX_SEND_ZERO_COPY=y
+      - CONFIG_ETH_NXP_ENET_TX_BUFFERS=2
+    platform_allow:
+      - mimxrt1170_evk@B/mimxrt1176/cm7
+
   net.ethernet.build.dwmac:
     depends_on:
       - eth
