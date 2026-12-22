@@ -34,21 +34,57 @@ static int pd_check_runtime_suspend(const struct device *dev, void *context)
 	return 0;
 }
 
+static bool pd_device_on_domain(const struct device *dev, const struct device *domain)
+{
+	return dev->pm != NULL && dev->pm_base->domain == domain;
+}
+
+static int pd_domain_suspend_visitor(const struct device *dev, void *context)
+{
+	const struct pd_visitor_context *visitor_context = context;
+	int ret;
+
+	if (!pd_device_on_domain(dev, visitor_context->domain) ||
+	    dev->pm_base->state != PM_DEVICE_STATE_ACTIVE) {
+		return 0;
+	}
+
+	ret = pm_device_action_run(dev, PM_DEVICE_ACTION_SUSPEND);
+	if (ret < 0) {
+		return ret;
+	}
+
+	atomic_set_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_PD_SUSPENDED);
+	return 0;
+}
+
+static int pd_domain_rollback_visitor(const struct device *dev, void *context)
+{
+	const struct pd_visitor_context *visitor_context = context;
+	int ret;
+
+	if (!pd_device_on_domain(dev, visitor_context->domain) ||
+	    !atomic_test_and_clear_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_PD_SUSPENDED)) {
+		return 0;
+	}
+
+	ret = pm_device_action_run(dev, PM_DEVICE_ACTION_RESUME);
+	if (ret < 0) {
+		LOG_ERR("%s: failed to roll back suspend (%d)", dev->name, ret);
+	}
+
+	return 0;
+}
+
 static int pd_domain_visitor(const struct device *dev, void *context)
 {
 	struct pd_visitor_context *visitor_context = context;
 
 	/* Only run action if the device is on the specified domain */
-	if (!dev->pm || (dev->pm_base->domain != visitor_context->domain)) {
+	if (!pd_device_on_domain(dev, visitor_context->domain)) {
 		return 0;
 	}
 
-	/* In case device is active, first suspend it before turning it off */
-	if ((visitor_context->action == PM_DEVICE_ACTION_TURN_OFF) &&
-	    (dev->pm_base->state == PM_DEVICE_STATE_ACTIVE)) {
-		(void)pm_device_action_run(dev, PM_DEVICE_ACTION_SUSPEND);
-		atomic_set_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_PD_SUSPENDED);
-	}
 	(void)pm_device_action_run(dev, visitor_context->action);
 
 	/* Resume devices the domain suspended above; the system sweep that
@@ -101,14 +137,25 @@ static int pd_pm_action(const struct device *dev, enum pm_device_action action)
 		while (config->onoff_power_states[i] != POWER_DOMAIN_DEVICE_ONOFF_STATE_MARKER) {
 			/* Check if need to do the turn off action for this state */
 			if (state == config->onoff_power_states[i]) {
+				int ret;
+
 				/* TURN_OFF requires a child to be fully suspended. */
 				if (IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME_ASYNC)) {
-					int ret = device_supported_foreach(
+					ret = device_supported_foreach(
 						dev, pd_check_runtime_suspend, &context);
 
 					if (ret < 0) {
 						return ret;
 					}
+				}
+				/* Suspend every active child before notifying any of power loss. */
+				ret = device_supported_foreach(dev, pd_domain_suspend_visitor,
+							       &context);
+				if (ret < 0) {
+					/* Restore only the children suspended by this pass. */
+					(void)device_supported_foreach(
+						dev, pd_domain_rollback_visitor, &context);
+					return ret;
 				}
 				/* Notify devices on the domain that power is going down */
 				context.action = PM_DEVICE_ACTION_TURN_OFF;
