@@ -3732,6 +3732,23 @@ void bt_conn_security_changed(struct bt_conn *conn, uint8_t hci_err,
 #endif
 }
 
+#if defined(CONFIG_BT_SMP)
+/* An L2CAP channel (l2cap_le_connect()) or an ATT request (att_error_rsp())
+ * that needs security waits for the outcome of a start that is under way in
+ * another thread. No HCI event follows a start that has failed, so tell them
+ * here, unless another start or a procedure of the peer is under way: its
+ * outcome is still to come, and reaches them as well.
+ */
+void bt_conn_security_start_failed(struct bt_conn *conn)
+{
+	/* Not bt_l2cap_security_changed(): it invokes the encrypt_change
+	 * callback of every channel, and there was no change or procedure.
+	 */
+	bt_l2cap_security_start_failed(conn);
+	bt_att_security_start_failed(conn);
+}
+#endif /* CONFIG_BT_SMP */
+
 static int start_security(struct bt_conn *conn)
 {
 	if (bt_conn_is_br(conn)) {

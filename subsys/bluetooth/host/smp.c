@@ -138,6 +138,7 @@ enum {
 	SMP_FLAG_SC_DEBUG_KEY,	/* if Secure Connection are using debug key */
 	SMP_FLAG_SEC_REQ,	/* if Security Request was sent/received */
 	SMP_FLAG_STARTING,	/* if a local start of pairing or encryption is under way */
+	SMP_FLAG_START_FAILED,	/* if those who wait for a start are to be told that it failed */
 	SMP_FLAG_DHCHECK_WAIT,	/* if waiting for remote DHCheck (as periph) */
 	SMP_FLAG_DERIVE_LK,	/* if Link Key should be derived */
 	SMP_FLAG_BR_CONNECTED,	/* if BR/EDR channel is connected */
@@ -216,9 +217,13 @@ struct bt_smp {
 	/* Delayed work for timeout handling */
 	struct k_work_delayable		work;
 
-	/* Keys whose transmission completed, handled by the work item */
+	/* Keys whose transmission completed, handled by deferred_work */
 	atomic_t			sent_dist;
-	struct k_work			sent_work;
+
+	/* What other threads leave to the Bluetooth workqueue: sent_dist and
+	 * SMP_FLAG_START_FAILED
+	 */
+	struct k_work			deferred_work;
 
 	/* Used Bluetooth authentication callbacks. */
 	atomic_ptr_t			auth_cb;
@@ -741,11 +746,6 @@ static void smp_sent_process(struct bt_smp *smp)
 	}
 }
 
-static void smp_sent_work(struct k_work *work)
-{
-	smp_sent_process(CONTAINER_OF(work, struct bt_smp, sent_work));
-}
-
 #if defined(CONFIG_BT_CLASSIC)
 static void smp_pairing_br_complete(struct bt_smp_br *smp, uint8_t status);
 
@@ -791,7 +791,7 @@ static void sent_work_cancel_sync(struct k_work *work)
 void bt_smp_cancel_sent_work_sync(void)
 {
 	ARRAY_FOR_EACH_PTR(bt_smp_pool, smp) {
-		sent_work_cancel_sync(&smp->sent_work);
+		sent_work_cancel_sync(&smp->deferred_work);
 	}
 
 #if defined(CONFIG_BT_CLASSIC)
@@ -820,9 +820,9 @@ static void smp_key_sent(struct bt_conn *conn, uint8_t dist_complete)
 		smp = CONTAINER_OF(chan, struct bt_smp, chan.chan);
 		(void)atomic_or(&smp->sent_dist, dist_complete);
 
-		err = bt_work_submit(&smp->sent_work);
+		err = bt_work_submit(&smp->deferred_work);
 		if (err < 0) {
-			LOG_ERR("Failed to submit the sent work (err %d)", err);
+			LOG_ERR("Failed to submit the deferred work (err %d)", err);
 		}
 
 		return;
@@ -1921,9 +1921,10 @@ static void smp_reset(struct bt_smp *smp)
 
 	/* Clear flags first in case canceling of timeout fails. The SMP context
 	 * shall be marked as timed out in that case. SMP_FLAG_STARTING is kept:
-	 * only the start that holds it gives it up, see smp_start_claim().
+	 * only the start that holds it gives it up, see smp_start_claim(). So is
+	 * SMP_FLAG_START_FAILED, for smp_deferred_work().
 	 */
-	(void)atomic_and(smp->flags, BIT(SMP_FLAG_STARTING));
+	(void)atomic_and(smp->flags, BIT(SMP_FLAG_STARTING) | BIT(SMP_FLAG_START_FAILED));
 
 	/* If canceling fails the timeout handler will set the timeout flag and
 	 * mark the it as timed out. No new pairing procedures shall be started
@@ -2883,8 +2884,10 @@ static int smp_init(struct bt_smp *smp)
 	 * smp_start_claim(), and SMP_FLAG_SEC_REQ tells the handler of a peer's
 	 * Pairing Request that the pairing answers a Security Request of this
 	 * device, so the flags are cleared without ever dropping them.
+	 * SMP_FLAG_START_FAILED is kept as in smp_reset().
 	 */
-	(void)atomic_and(smp->flags, BIT(SMP_FLAG_SEC_REQ) | BIT(SMP_FLAG_STARTING));
+	(void)atomic_and(smp->flags, BIT(SMP_FLAG_SEC_REQ) | BIT(SMP_FLAG_STARTING) |
+				     BIT(SMP_FLAG_START_FAILED));
 
 	/* A DH key calculation of an earlier pairing may still hold the peer's
 	 * public key, which is cleared below
@@ -3183,6 +3186,48 @@ static int smp_start_claim(struct bt_smp *smp)
 	return 0;
 }
 
+static void smp_deferred_work(struct k_work *work)
+{
+	struct bt_smp *smp = CONTAINER_OF(work, struct bt_smp, deferred_work);
+
+	smp_sent_process(smp);
+
+	if (atomic_test_and_clear_bit(smp->flags, SMP_FLAG_START_FAILED)) {
+		bt_conn_security_start_failed(smp->chan.chan.conn);
+	}
+}
+
+/* Gives up the claim (smp_start_claim()) of a start that has failed. Those who
+ * wait for its outcome are told on the Bluetooth workqueue, where the outcome
+ * of security is handled otherwise too: channels are released and ATT requests
+ * completed for it. After a disconnection nobody waits any more.
+ */
+static void smp_start_fail(struct bt_smp *smp, struct bt_conn *conn)
+{
+	const bool lost = smp_conn_lost(smp, conn);
+	int err;
+
+	atomic_clear_bit(smp->flags, SMP_FLAG_STARTING);
+
+	if (lost) {
+		return;
+	}
+
+	/* A Security Request that the peer sent during the start has been
+	 * ignored, and smp_init() allows none. Allow the next one.
+	 */
+	if (IS_ENABLED(CONFIG_BT_CENTRAL) && conn->role == BT_HCI_ROLE_CENTRAL) {
+		atomic_set_bit(smp->allowed_cmds, BT_SMP_CMD_SECURITY_REQUEST);
+	}
+
+	atomic_set_bit(smp->flags, SMP_FLAG_START_FAILED);
+
+	err = bt_work_submit(&smp->deferred_work);
+	if (err < 0) {
+		LOG_ERR("Failed to submit the deferred work (err %d)", err);
+	}
+}
+
 #if defined(CONFIG_BT_PERIPHERAL)
 static int smp_send_security_req(struct bt_conn *conn, bt_security_t sec, bool force_pair)
 {
@@ -3301,7 +3346,11 @@ static int smp_send_security_req(struct bt_conn *conn, bt_security_t sec, bool f
 		/* Taken over by the procedure of the peer, or the level is reached */
 	}
 
-	atomic_clear_bit(smp->flags, SMP_FLAG_STARTING);
+	if ((err != 0) && (err != -EBUSY)) {
+		smp_start_fail(smp, conn);
+	} else {
+		atomic_clear_bit(smp->flags, SMP_FLAG_STARTING);
+	}
 
 	k_sched_unlock();
 	bt_dev_unlock();
@@ -3314,7 +3363,7 @@ static int smp_send_security_req(struct bt_conn *conn, bt_security_t sec, bool f
 
 not_sent:
 	conn->required_sec_level = conn->sec_level;
-	atomic_clear_bit(smp->flags, SMP_FLAG_STARTING);
+	smp_start_fail(smp, conn);
 
 	return err;
 }
@@ -4575,7 +4624,7 @@ static uint8_t smp_security_request(struct bt_smp *smp, struct net_buf *buf)
 
 	err = smp_start_enc(smp);
 	if (err < 0) {
-		atomic_clear_bit(smp->flags, SMP_FLAG_STARTING);
+		smp_start_fail(smp, conn);
 		LOG_ERR("Failed to start encryption");
 		return BT_SMP_ERR_UNSPECIFIED;
 	}
@@ -4584,7 +4633,7 @@ static uint8_t smp_security_request(struct bt_smp *smp, struct net_buf *buf)
 pair:
 	err = smp_send_pairing_req(conn);
 	if (err < 0) {
-		atomic_clear_bit(smp->flags, SMP_FLAG_STARTING);
+		smp_start_fail(smp, conn);
 		return BT_SMP_ERR_UNSPECIFIED;
 	}
 
@@ -5159,7 +5208,7 @@ static void bt_smp_connected(struct bt_l2cap_chan *chan)
 		CONTAINER_OF(chan, struct bt_l2cap_le_chan, chan)->tx.cid);
 
 	k_work_init_delayable(&smp->work, smp_timeout);
-	k_work_init(&smp->sent_work, smp_sent_work);
+	k_work_init(&smp->deferred_work, smp_deferred_work);
 	smp_reset(smp);
 
 	atomic_ptr_set(&smp->auth_cb, BT_SMP_AUTH_CB_UNINITIALIZED);
@@ -5180,7 +5229,7 @@ static void bt_smp_disconnected(struct bt_l2cap_chan *chan)
 	 * succeed.
 	 */
 	(void)k_work_cancel_delayable(&smp->work);
-	(void)k_work_cancel(&smp->sent_work);
+	(void)k_work_cancel(&smp->deferred_work);
 
 	if (atomic_test_bit(smp->flags, SMP_FLAG_PAIRING) ||
 	    atomic_test_bit(smp->flags, SMP_FLAG_ENC_PENDING) ||
@@ -6230,7 +6279,7 @@ static int smp_start_security(struct bt_conn *conn, bt_security_t sec, bool forc
 
 		if (err != 0) {
 			conn->required_sec_level = conn->sec_level;
-			atomic_clear_bit(smp->flags, SMP_FLAG_STARTING);
+			smp_start_fail(smp, conn);
 		}
 
 		return err;

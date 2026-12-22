@@ -807,6 +807,24 @@ void bt_l2cap_security_changed(struct bt_conn *conn, uint8_t hci_status)
 	}
 }
 
+void bt_l2cap_security_start_failed(struct bt_conn *conn)
+{
+#if defined(CONFIG_BT_L2CAP_DYNAMIC_CHANNEL)
+	struct bt_l2cap_chan *chan, *next;
+
+	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&conn->channels, chan, next, node) {
+		/* The released callback of a channel can start security again */
+		if (bt_smp_security_in_progress(conn)) {
+			return;
+		}
+
+		(void)l2cap_le_encrypt_change(chan, BT_HCI_ERR_UNSPECIFIED);
+	}
+#else
+	ARG_UNUSED(conn);
+#endif /* CONFIG_BT_L2CAP_DYNAMIC_CHANNEL */
+}
+
 struct net_buf *bt_l2cap_create_pdu_timeout(struct net_buf_pool *pool,
 					    size_t reserve,
 					    k_timeout_t timeout)
