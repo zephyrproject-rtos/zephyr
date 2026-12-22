@@ -311,6 +311,13 @@ static int driver_send(const struct device *dev, struct net_buf *buf)
 	ARG_UNUSED(dev);
 
 	type = net_buf_pull_u8(buf);
+	if ((type == BT_HCI_H4_ACL) && (test_cb != NULL) && (test_cb->acl != NULL)) {
+		test_cb->acl(buf);
+		net_buf_unref(buf);
+
+		return 0;
+	}
+
 	zassert_equal(type, BT_HCI_H4_CMD, "Unexpected packet type %u", type);
 
 	hdr = net_buf_pull_mem(buf, sizeof(*hdr));
