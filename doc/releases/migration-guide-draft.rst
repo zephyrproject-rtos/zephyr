@@ -669,6 +669,17 @@ GPIO
   ``GPIO_INT_WAKEUP`` must enable :kconfig:option:`CONFIG_WUC`,
   otherwise the interrupt configuration returns ``-ENOTSUP``.
 
+* On Espressif SoCs, ``ESP32_GPIO_SLEEP_HOLD_EN`` and the ``sleep-hold-en``
+  pinctrl property no longer hold a pin across deep sleep or
+  :c:func:`sys_poweroff`, since that hold cannot cover the whole sleep
+  cycle and the pad can glitch before the application drives it again.
+  Call ``gpio_hold_en()`` before power-off and ``gpio_hold_dis()`` after
+  the pin is configured and driven again on wake. Both come from
+  ``<driver/gpio.h>`` and take the SoC GPIO number, which is the pin
+  plus 32 for pins on ``gpio1``. ESP32, ESP32-S2, ESP32-S3, ESP32-C2 and
+  ESP32-C3 also need ``gpio_deep_sleep_hold_en()`` for a digital pad.
+  (:github:`128671`)
+
 Hardware Information
 ====================
 
