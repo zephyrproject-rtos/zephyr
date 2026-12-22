@@ -162,6 +162,77 @@ Connection lifecycle
 The driver is built around an internal state machine that progresses
 through the following phases:
 
+.. mermaid::
+   :align: center
+   :caption: Cellular modem driver state machine.
+   :alt: State diagram of the cellular modem driver. From idle, a resume runs the reset
+         and power-on pulses, the baudrate script and the init script, then connects CMUX
+         and moves through the connected states from opening the DLCI channels to the
+         registered state. Failures during start-up go through a recovery state that retries.
+         A suspend, or exhausted recoveries, disconnects CMUX, runs the shutdown script,
+         falls back to the power-off pulse and returns to idle.
+
+   ---
+   config:
+     state:
+       useMaxWidth: false
+   ---
+   stateDiagram-v2
+       [*] --> Idle
+
+       Idle --> ResetPulse : resume, reset on resume
+       Idle --> PowerOnPulse : resume, modem unpowered
+       Idle --> AwaitPowerOn : resume, autostart
+       Idle --> SetBaudrate : resume, modem powered
+       ResetPulse --> AwaitReset
+       AwaitReset --> PowerOnPulse
+       PowerOnPulse --> AwaitPowerOn
+       AwaitPowerOn --> SetBaudrate : baudrate script defined
+       AwaitPowerOn --> RunInitScript
+       SetBaudrate --> RunInitScript
+
+       RunInitScript --> ConnectCmux : init script succeeded
+       RunInitScript --> PowerOnPulse : no answer, power-on was skipped
+       RunInitScript --> Recovery : init script failed
+       ConnectCmux --> Connected : CMUX connected
+       ConnectCmux --> Recovery : CMUX connect failed
+
+       Recovery --> ResetPulse : backoff elapsed, reset on recovery
+       Recovery --> PowerOnPulse : backoff elapsed
+
+       state Connected {
+           [*] --> OpenDlci1
+           OpenDlci1 --> OpenDlci2
+           OpenDlci2 --> RunBoardInitScript
+           RunBoardInitScript --> WaitForApn
+           WaitForApn --> RunApnScript : APN set
+           RunApnScript --> RunNetworkScript
+           RunNetworkScript --> AwaitRegistered
+           AwaitRegistered --> RunDialScript : registered
+           RunDialScript --> Registered
+           Registered --> AwaitPppDead : PPP or CMUX lost
+           AwaitPppDead --> RunDialScript : PPP dead
+       }
+
+       Connected --> Recovery : periodic scripts failed
+       ConnectCmux --> InitPowerOff : suspend pending
+       Connected --> InitPowerOff : suspend or script failure
+       Recovery --> InitPowerOff : suspend or recoveries exhausted
+
+       InitPowerOff --> RunShutdownScript : CMUX disconnected
+       RunShutdownScript --> Idle : shutdown script succeeded
+       RunShutdownScript --> PowerOffPulse : shutdown script failed
+       PowerOffPulse --> AwaitPowerOff
+       AwaitPowerOff --> Idle
+
+A suspend request that arrives while the modem is still starting up (from
+the reset pulse up to and including the init script) does not interrupt
+the sequence. It is recorded and acted on once CMUX is connected, so that
+the shutdown script always has a command channel to run on. For brevity,
+the diagram does not show the optional ``AwaitDial`` state used by
+:kconfig:option:`CONFIG_MODEM_CELLULAR_ON_DEMAND_CONNECT`, nor the
+transitions from the intermediate states to the shutdown sequence.
+
 Power-on and hardware reset
 ----------------------------
 
@@ -209,9 +280,11 @@ registration status.
 Shutdown
 ---------
 
-The driver runs a shutdown script and pulses the power-off GPIO to
-cleanly power down the modem. The state machine returns to the idle
-state.
+The driver disconnects CMUX, runs the shutdown script and, if the script
+fails and a power GPIO is defined, pulses it to power down the modem. The
+state machine then returns to the idle state. If the modem has not yet
+finished starting up when the suspend is requested, the shutdown waits
+until CMUX is connected.
 
 Adding support for a new modem
 ==============================
