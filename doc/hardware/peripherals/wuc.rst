@@ -23,13 +23,19 @@ Example Devicetree fragment:
 .. code-block:: devicetree
 
    wuc0: wakeup-controller@40000000 {
-       compatible = "nxp,mcx-wuc";
+       compatible = "nxp,wuc-wuu";
        reg = <0x40000000 0x1000>;
+       interrupts = <18 0>;
        #wakeup-ctrl-cells = <1>;
    };
 
-   button0: button@0 {
-       wakeup-ctrls = <&wuc0 10>;
+   buttons {
+       compatible = "gpio-keys";
+
+       button0: button_0 {
+           gpios = <&gpio0 0 GPIO_ACTIVE_LOW>;
+           wakeup-ctrls = <&wuc0 10>;
+       };
    };
 
 Basic Operation
