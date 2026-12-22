@@ -36,6 +36,12 @@ Supported Features
 You can use peripherals that are made by using the PIO.
 See :ref:`rpi_pico_pio_based_features`
 
+PSRAM
+=====
+
+The PSRAM is mapped at address ``0x11000000`` when :kconfig:option:`CONFIG_MEMC` is enabled. With
+:kconfig:option:`CONFIG_SHARED_MULTI_HEAP`, applications can allocate from it with
+:c:func:`shared_multi_heap_alloc` and the :c:enumerator:`SMH_REG_ATTR_EXTERNAL` attribute.
 
 Programming and Debugging
 *************************

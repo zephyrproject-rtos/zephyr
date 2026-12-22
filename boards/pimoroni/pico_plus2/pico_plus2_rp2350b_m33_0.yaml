@@ -15,6 +15,7 @@ supported:
   - gpio
   - hwinfo
   - i2c
+  - memc
   - pico_gpio
   - pico_i2c
   - pico_serial
