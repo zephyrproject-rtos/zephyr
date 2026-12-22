@@ -82,27 +82,28 @@ Step 1: Install the Hexagon LLVM Toolchain
 
 Download the pre-built LLVM cross-compiler for Hexagon from the
 `toolchain_for_hexagon releases page
-<https://github.com/quic/toolchain_for_hexagon/releases/tag/v22.1.4_>`_.
+<https://github.com/quic/toolchain_for_hexagon/releases>`_. Use LLVM 23 or
+newer, see :ref:`toolchain_hexagon`.
 
 The recommended asset for Ubuntu 22.04 and later x86_64 hosts is:
 
 .. code-block:: console
 
-   clang+llvm-22.1.4-cross-hexagon-unknown-linux-musl.tar.zst
+   clang+llvm-23.1.6-cross-hexagon-unknown-linux-musl.tar.zst
 
 Download and extract it to a directory of your choice, for example
 ``/opt/hexagon-toolchain``:
 
 .. code-block:: console
 
-   $ wget https://artifacts.codelinaro.org/artifactory/codelinaro-toolchain-for-hexagon/22.1.4_/clang+llvm-22.1.4-cross-hexagon-unknown-linux-musl.tar.zst
+   $ wget https://artifacts.codelinaro.org/artifactory/codelinaro-toolchain-for-hexagon/23.1.6/clang+llvm-23.1.6-cross-hexagon-unknown-linux-musl.tar.zst
    $ mkdir -p /opt/hexagon-toolchain
-   $ tar -xf clang+llvm-22.1.4-cross-hexagon-unknown-linux-musl.tar.zst \
+   $ tar -xf clang+llvm-23.1.6-cross-hexagon-unknown-linux-musl.tar.zst \
          -C /opt/hexagon-toolchain --strip-components=2
 
 .. note::
 
-   The tarball contains an ``x86_64-linux-gnu/`` subdirectory at its top
+   The tarball contains an ``x86_64-ubuntu-22.04/`` subdirectory at its top
    level.  ``--strip-components=2`` strips both the archive name prefix and
    that subdirectory so that ``bin/clang`` lands directly under the install
    directory.
