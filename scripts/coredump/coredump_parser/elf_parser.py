@@ -167,24 +167,27 @@ class CoredumpElfFile:
                 # Store segment of kernel_thread_info_offsets
                 info_offsets_symbol = _kernel_thread_info_offsets[0]
                 if (
-                    info_offsets_symbol['st_value'] >= seg['p_vaddr']
-                    and info_offsets_symbol['st_value'] < seg['p_vaddr'] + seg['p_filesz']
+                    seg['p_vaddr']
+                    <= info_offsets_symbol['st_value']
+                    < seg['p_vaddr'] + seg['p_filesz']
                 ):
                     kernel_thread_info_offsets_segment = seg
 
                 # Store segment of kernel_thread_info_num_offsets
                 num_offsets_symbol = _kernel_thread_info_num_offsets[0]
                 if (
-                    num_offsets_symbol['st_value'] >= seg['p_vaddr']
-                    and num_offsets_symbol['st_value'] < seg['p_vaddr'] + seg['p_filesz']
+                    seg['p_vaddr']
+                    <= num_offsets_symbol['st_value']
+                    < seg['p_vaddr'] + seg['p_filesz']
                 ):
                     kernel_thread_info_num_offsets_segment = seg
 
                 # Read and store size_t size
                 size_t_size_symbol = _kernel_thread_info_size_t_size[0]
                 if (
-                    size_t_size_symbol['st_value'] >= seg['p_vaddr']
-                    and size_t_size_symbol['st_value'] < seg['p_vaddr'] + seg['p_filesz']
+                    seg['p_vaddr']
+                    <= size_t_size_symbol['st_value']
+                    < seg['p_vaddr'] + seg['p_filesz']
                 ):
                     offset = size_t_size_symbol['st_value'] - seg['p_vaddr'] + seg['p_offset']
                     self.elf.stream.seek(offset)
