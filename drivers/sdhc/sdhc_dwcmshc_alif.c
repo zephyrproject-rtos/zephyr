@@ -33,6 +33,8 @@ static int alif_dwcmshc_init(const struct device *dev)
 {
 	const struct sdhc_dwcmshc_host_config *config = dev->config;
 	const struct alif_dwcmshc_config *plat_config = config->platform_config;
+	struct sdhc_standard_host_common_data *data = DEV_DATA(dev);
+	uint64_t caps;
 	int ret;
 
 	/* Setup pin control and clocks */
@@ -81,6 +83,21 @@ static int alif_dwcmshc_init(const struct device *dev)
 		LOG_ERR("vqmmc regulator not ready");
 		return -ENODEV;
 	}
+
+	/* Map SDHC registers before we attempt MMIO read */
+	sdhc_standard_host_init(dev);
+
+	/* On E8 silicon, the SDMMC controller receives a 100MHz BCLK, but the
+	 * input clock divider operates as BCLK/N rather than the standard
+	 * BCLK/2N that the DWC MSHC expects. Report an input clock of 2x the
+	 * actual BCLK to get a valid clock setting
+	 */
+
+	caps = sdhc_standard_read64(dev, SDHC_REG_CAPABILITIES);
+	data->base_clock_hz =
+		MHZ(((caps & SDHC_REG_CAPABILITIES_BCF_MASK) >>
+		SDHC_REG_CAPABILITIES_BCF_SHIFT) * 2U);
+
 
 	return 0;
 }
@@ -145,49 +162,13 @@ static int alif_dwcmshc_get_card_present(const struct device *dev)
 		       : 0;
 }
 
-static int alif_dwcmshc_set_clock(const struct device *dev, uint32_t tgt_clock)
-{
-	struct sdhc_dwcmshc_host *host = sdhc_dwcmshc_get_host(dev);
-	uint32_t clk_div;
-	uint32_t input_clk = host->max_clk;
-	uint16_t clk;
-	int ret;
-
-	if (sdhc_dwcmshc_wait_inhibit_clear(
-		    dev, SDHC_REG_PRESENT_STATE_CMD_INHIBIT | SDHC_REG_PRESENT_STATE_DAT_INHIBIT,
-		    K_USEC(DWCMSHC_CMD_INHIBIT_TIMEOUT_US)) != 0) {
-		LOG_ERR("clock change to %u blocked, present=0x%08x", tgt_clock,
-			sdhc_standard_read32(dev, SDHC_REG_PRESENT_STATE));
-		return -EBUSY;
-	}
-
-	sdhc_standard_write16(dev, SDHC_REG_CLOCK_CTRL, 0U);
-	if (tgt_clock == 0U) {
-		LOG_DBG("clock disabled");
-		return 0;
-	}
-
-	/* On E8 silicon, the SDMMC controller receives a 100MHz BCLK, but the
-	 * input clock divider operates as BCLK/N rather than the standard
-	 * BCLK/2N that the DWC MSHC expects. Report an input clock of 2x the
-	 * actual BCLK to get a valid clock setting
-	 */
-	clk = sdhc_dwcmshc_calc_clk(host, input_clk * 2U, tgt_clock, &clk_div);
-
-	ret = sdhc_dwcmshc_enable_clk(dev, clk);
-	if (ret == 0) {
-		LOG_DBG("clock request=%u input=%u div=%u ctrl=0x%04x", tgt_clock, input_clk,
-			clk_div, sdhc_standard_read16(dev, SDHC_REG_CLOCK_CTRL));
-	}
-
-	return ret;
-}
-
 const static struct sdhc_dwcmshc_ops alif_mshc_ops = {.init = alif_dwcmshc_init,
-						      .set_ios_post = alif_dwcmshc_set_ios_post,
-						      .get_card_present =
-							      alif_dwcmshc_get_card_present,
-						      .set_clock = alif_dwcmshc_set_clock};
+						      .set_ios_post = alif_dwcmshc_set_ios_post};
+
+const static struct sdhc_standard_host_ops alif_standard_ops = {
+	.set_timing = sdhc_dwcmshc_set_timing,
+	.get_card_present = alif_dwcmshc_get_card_present
+};
 
 static DEVICE_API(sdhc, alif_dwcmshc_api) = {
 	.reset = sdhc_dwcmshc_reset,
@@ -224,7 +205,8 @@ static DEVICE_API(sdhc, alif_dwcmshc_api) = {
 	};                                                                                         \
                                                                                                    \
 	static const struct sdhc_dwcmshc_host_config alif_dwcmshc_config_##n = {                   \
-		.standard = SDHC_STANDARD_COMMON_CONFIG_DT_INIT(DT_DRV_INST(n), NULL),             \
+		.standard = SDHC_STANDARD_COMMON_CONFIG_DT_INIT(DT_DRV_INST(n),                    \
+				&alif_standard_ops),                                               \
 		.non_removable = DT_INST_PROP(n, non_removable),                                   \
 		.ops = &alif_mshc_ops,                                                             \
 		.platform_config = &alif_dwcmshc_platform_config_##n,                              \
