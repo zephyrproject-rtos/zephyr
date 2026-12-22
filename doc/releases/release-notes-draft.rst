@@ -223,6 +223,18 @@ Libraries / Subsystems
     running status, interleaved System Real-Time messages, SysEx7 framing, and 14-bit value
     helpers.
 
+* Modem
+
+  * :ref:`Cellular modems <cellular-modem>` can have several SIM slots, described by a
+    :dtcompatible:`modem-sims` child node of the modem and switched through the
+    :ref:`MUX API <mux_api>`, for example by a :dtcompatible:`gpio-mux`.
+    :c:func:`cellular_get_sim_slots` reports the slots and :c:func:`cellular_select_sim`
+    selects the active one. The ``modem_cellular`` driver switches the SIM slot while the
+    modem is suspended, or, for the Quectel BG9x and SIMCom A76xx, while it runs: it
+    detaches from the packet domain, deactivates the SIM interface, switches the slot and
+    connects again. Modems with several SIM interfaces, such as the SIMCom A76xx, select the
+    slot themselves.
+
 * Network buffers
 
   * :c:macro:`NET_BUF_POOL_FIXED_ALIGN_DEFINE` defines a fixed pool whose buffer data is aligned
