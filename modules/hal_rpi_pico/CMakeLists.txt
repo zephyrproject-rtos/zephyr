@@ -116,6 +116,18 @@ if(CONFIG_HAS_RPI_PICO)
           ${rp2_common_dir}/hardware_flash/include
           ${rp2_common_dir}/hardware_xip_cache/include)
 
+  zephyr_library_sources_ifdef(CONFIG_PICOSDK_USE_PSRAM
+          ${rp2_common_dir}/hardware_psram/psram.c)
+  zephyr_include_directories_ifdef(CONFIG_PICOSDK_USE_PSRAM
+          ${rp2_common_dir}/hardware_psram/include)
+
+  # Zephyr drivers set up the PSRAM, not the pico-sdk runtime.
+  set_source_files_properties(
+    ${rp2_common_dir}/hardware_psram/psram.c
+    PROPERTIES
+    COMPILE_DEFINITIONS PICO_RUNTIME_NO_INIT_PSRAM=1
+  )
+
   zephyr_include_directories_ifdef(CONFIG_PICOSDK_USE_PWM
           ${rp2_common_dir}/hardware_pwm/include)
 
