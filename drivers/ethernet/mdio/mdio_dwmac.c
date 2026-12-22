@@ -280,15 +280,9 @@ static int dwmac_mdio_read_c45(const struct device *dev, uint8_t prtad, uint8_t 
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
-	int ret;
-
-	ret = dwmac_mdio_transfer(dev, prtad, devad, DWMAC_MDIO_OP_READ,
-				  FIELD_PREP(MAC_MDIO_DATA_RA, regad), NULL, true);
-	if (ret == 0) {
-		ret = dwmac_mdio_transfer(dev, prtad, devad, DWMAC_MDIO_OP_READ, 0U, data, true);
-	}
-
-	return ret;
+	/* The MAC sends the address frame itself, using the RA field */
+	return dwmac_mdio_transfer(dev, prtad, devad, DWMAC_MDIO_OP_READ,
+				   FIELD_PREP(MAC_MDIO_DATA_RA, regad), data, true);
 }
 
 static int dwmac_mdio_write_c45(const struct device *dev, uint8_t prtad, uint8_t devad,
@@ -296,16 +290,11 @@ static int dwmac_mdio_write_c45(const struct device *dev, uint8_t prtad, uint8_t
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
-	int ret;
-
-	ret = dwmac_mdio_transfer(dev, prtad, devad, DWMAC_MDIO_OP_WRITE,
-				  FIELD_PREP(MAC_MDIO_DATA_RA, regad), NULL, true);
-	if (ret == 0) {
-		ret = dwmac_mdio_transfer(dev, prtad, devad, DWMAC_MDIO_OP_WRITE,
-					  FIELD_PREP(MAC_MDIO_DATA_GD, data), NULL, true);
-	}
-
-	return ret;
+	/* The MAC sends the address frame itself, using the RA field */
+	return dwmac_mdio_transfer(dev, prtad, devad, DWMAC_MDIO_OP_WRITE,
+				   FIELD_PREP(MAC_MDIO_DATA_RA, regad) |
+					   FIELD_PREP(MAC_MDIO_DATA_GD, data),
+				   NULL, true);
 }
 
 /*
