@@ -7,6 +7,17 @@ tests:
     integration_platforms:
       - native_sim
     tags: usb
+  usb.device_next.full_speed:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+      - qemu_cortex_m3
+    integration_platforms:
+      - native_sim
+    tags: usb
+    extra_configs:
+      - CONFIG_UDC_DRIVER_HIGH_SPEED_SUPPORT_ENABLED=n
+      - CONFIG_USBD_MAX_SPEED_FULL=y
   usb.device_next.build_all:
     platform_allow:
       - native_sim
