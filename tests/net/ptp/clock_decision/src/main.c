@@ -13,6 +13,7 @@
 #include "clock.h"
 #include "msg.h"
 #include "port.h"
+#include "transport.h"
 
 #define MAX_TRACKED_PORTS 16
 
@@ -184,6 +185,52 @@ static void init_announce_msg(struct ptp_msg *msg, uint8_t gm_seed, uint8_t prio
 	msg->announce.gm_clk_quality.offset_scaled_log_variance = 0x1234;
 
 	set_clk_id(&msg->announce.gm_id, gm_seed);
+}
+
+static void set_announce_src_ipv4(struct ptp_msg *msg, const uint8_t *addr)
+{
+	struct net_sockaddr_in *addr4 = (struct net_sockaddr_in *)&msg->addr;
+
+	memset(&msg->addr, 0, sizeof(msg->addr));
+	addr4->sin_family = NET_AF_INET;
+	addr4->sin_port = net_htons(320);
+	memcpy(&addr4->sin_addr, addr, NET_IPV4_ADDR_SIZE);
+}
+
+static void set_announce_src_ipv6(struct ptp_msg *msg, const uint8_t *addr)
+{
+	struct net_sockaddr_in6 *addr6 = (struct net_sockaddr_in6 *)&msg->addr;
+
+	memset(&msg->addr, 0, sizeof(msg->addr));
+	addr6->sin6_family = NET_AF_INET6;
+	addr6->sin6_port = net_htons(320);
+	memcpy(&addr6->sin6_addr, addr, NET_IPV6_ADDR_SIZE);
+}
+
+static void set_announce_src_mac(struct ptp_msg *msg, const uint8_t *addr)
+{
+	struct net_sockaddr_ll *ll_addr = (struct net_sockaddr_ll *)&msg->addr;
+
+	memset(&msg->addr, 0, sizeof(msg->addr));
+	ll_addr->sll_family = NET_AF_PACKET;
+	ll_addr->sll_protocol = net_htons(NET_ETH_PTYPE_PTP);
+	ll_addr->sll_ifindex = 1;
+	ll_addr->sll_halen = NET_ETH_ADDR_LEN;
+	memcpy(ll_addr->sll_addr, addr, NET_ETH_ADDR_LEN);
+}
+
+static void assert_parent_addr(uint16_t protocol, const uint8_t *addr, uint16_t addr_len)
+{
+	static const uint8_t unused[PTP_PORT_ADDR_LEN_MAX];
+	const struct ptp_port_addr_storage *parent = &ptp_clock_parent_ds()->protocol_addr;
+
+	zassert_equal(parent->protocol, protocol, "parent protocol mismatch");
+	zassert_equal(parent->addr_len, addr_len, "parent address length mismatch");
+	if (addr_len > 0U) {
+		zassert_mem_equal(parent->address, addr, addr_len, "parent address mismatch");
+	}
+	zassert_mem_equal(&parent->address[addr_len], unused, sizeof(unused) - addr_len,
+			  "octets after the parent address should be 0");
 }
 
 static struct foreign_desc make_foreign_desc(uint8_t sender_seed, uint16_t sender_port_num,
@@ -431,6 +478,9 @@ ZTEST(ptp_clock_decision, test_grand_master_update_path)
 	cds->mean_delay = 0xBBBB;
 	tpds->current_utc_offset = 1;
 	tpds->flags = 0xFF;
+	pds->protocol_addr.protocol = PTP_NET_PROTOCOL_IEEE_802_3;
+	pds->protocol_addr.addr_len = NET_ETH_ADDR_LEN;
+	memset(pds->protocol_addr.address, 0xEE, sizeof(pds->protocol_addr.address));
 
 	ptp_clock_state_decision_req();
 	ptp_clock_handle_state_decision_evt();
@@ -448,6 +498,8 @@ ZTEST(ptp_clock_decision, test_grand_master_update_path)
 			  "clock quality mismatch");
 	zassert_equal(pds->gm_priority1, dds->priority1, "priority1 mismatch");
 	zassert_equal(pds->gm_priority2, dds->priority2, "priority2 mismatch");
+	/* The Grandmaster has no parent: the protocol of the PTP Instance, no address */
+	assert_parent_addr(PTP_NET_PROTOCOL_UDP_IPv6, NULL, 0);
 
 	zassert_equal(tpds->current_utc_offset, 37, "UTC offset should be forced to 37");
 	zassert_equal(tpds->flags, 0, "time properties flags should reset");
@@ -485,6 +537,140 @@ ZTEST(ptp_clock_decision, test_time_receiver_update_path)
 		      "UTC offset mismatch");
 	zassert_equal(tpds->flags, msg.header.flags[1], "time_prop flags mismatch");
 	assert_single_event(&port, PTP_EVT_RS_TIME_RECEIVER);
+}
+
+static void select_parent(struct ptp_port *port, struct ptp_foreign_tt_clock *foreign,
+			  struct ptp_msg *msg, uint8_t sender_seed)
+{
+	init_foreign(foreign, port, make_foreign_desc(sender_seed, 7, 120, 100, 6), msg);
+	msg->header.src_port_id = foreign->dataset.sender;
+	map_port(port, PTP_PS_TIME_RECEIVER, foreign);
+
+	ptp_clock_state_decision_req();
+	ptp_clock_handle_state_decision_evt();
+}
+
+ZTEST(ptp_clock_decision, test_parent_addr_is_announce_source_ipv4)
+{
+	static const uint8_t addr[NET_IPV4_ADDR_SIZE] = {192, 168, 100, 2};
+	struct ptp_port port;
+	struct ptp_foreign_tt_clock foreign;
+	struct ptp_msg msg;
+
+	init_announce_msg(&msg, 0x80, 111, 112, 6, 44, 0x5A);
+	set_announce_src_ipv4(&msg, addr);
+	init_port(&port, 0x41, 1);
+	select_parent(&port, &foreign, &msg, 0x55);
+
+	assert_parent_addr(PTP_NET_PROTOCOL_UDP_IPv4, addr, sizeof(addr));
+}
+
+ZTEST(ptp_clock_decision, test_parent_addr_is_announce_source_ipv6)
+{
+	static const uint8_t addr[NET_IPV6_ADDR_SIZE] = {
+		0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0x02, 0x11, 0x22, 0xff, 0xfe, 0x33, 0x44, 0x55};
+	struct ptp_port port;
+	struct ptp_foreign_tt_clock foreign;
+	struct ptp_msg msg;
+
+	init_announce_msg(&msg, 0x80, 111, 112, 6, 44, 0x5A);
+	set_announce_src_ipv6(&msg, addr);
+	init_port(&port, 0x41, 1);
+	select_parent(&port, &foreign, &msg, 0x55);
+
+	assert_parent_addr(PTP_NET_PROTOCOL_UDP_IPv6, addr, sizeof(addr));
+}
+
+ZTEST(ptp_clock_decision, test_parent_addr_is_announce_source_mac)
+{
+	static const uint8_t addr[NET_ETH_ADDR_LEN] = {0x02, 0x11, 0x22, 0x33, 0x44, 0x55};
+	struct ptp_port port;
+	struct ptp_foreign_tt_clock foreign;
+	struct ptp_msg msg;
+
+	init_announce_msg(&msg, 0x80, 111, 112, 6, 44, 0x5A);
+	set_announce_src_mac(&msg, addr);
+	init_port(&port, 0x41, 1);
+	select_parent(&port, &foreign, &msg, 0x55);
+
+	assert_parent_addr(PTP_NET_PROTOCOL_IEEE_802_3, addr, sizeof(addr));
+}
+
+ZTEST(ptp_clock_decision, test_parent_addr_of_unknown_family_is_none)
+{
+	struct ptp_port port;
+	struct ptp_foreign_tt_clock foreign;
+	struct ptp_msg msg;
+
+	/* The source address of the message is all 0, no address family */
+	init_announce_msg(&msg, 0x80, 111, 112, 6, 44, 0x5A);
+	init_port(&port, 0x41, 1);
+	select_parent(&port, &foreign, &msg, 0x55);
+
+	assert_parent_addr(PTP_NET_PROTOCOL_UDP_IPv6, NULL, 0);
+}
+
+ZTEST(ptp_clock_decision, test_parent_addr_follows_parent)
+{
+	static const uint8_t addr_a[NET_IPV6_ADDR_SIZE] = {0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0,
+							   0,    0,    0,    0,    0, 0, 0, 0x0a};
+	static const uint8_t addr_b[NET_IPV4_ADDR_SIZE] = {10, 0, 0, 11};
+	struct ptp_port port;
+	struct ptp_foreign_tt_clock foreign_a;
+	struct ptp_foreign_tt_clock foreign_b;
+	struct ptp_msg msg_a;
+	struct ptp_msg msg_b;
+
+	init_port(&port, 0x41, 1);
+
+	init_announce_msg(&msg_a, 0x80, 111, 112, 6, 44, 0x5A);
+	set_announce_src_ipv6(&msg_a, addr_a);
+	select_parent(&port, &foreign_a, &msg_a, 0x55);
+	assert_parent_addr(PTP_NET_PROTOCOL_UDP_IPv6, addr_a, sizeof(addr_a));
+
+	/* A shorter address leaves nothing of the longer one behind */
+	init_announce_msg(&msg_b, 0x90, 111, 112, 6, 44, 0x5A);
+	set_announce_src_ipv4(&msg_b, addr_b);
+	select_parent(&port, &foreign_b, &msg_b, 0x66);
+	assert_parent_addr(PTP_NET_PROTOCOL_UDP_IPv4, addr_b, sizeof(addr_b));
+
+	/* Without a time transmitter the PTP Instance is the Grandmaster */
+	map_port(&port, PTP_PS_GRAND_MASTER, NULL);
+	ptp_clock_state_decision_req();
+	ptp_clock_handle_state_decision_evt();
+	assert_parent_addr(PTP_NET_PROTOCOL_UDP_IPv6, NULL, 0);
+}
+
+ZTEST(ptp_clock_decision, test_parent_addr_update_from_parent_announce)
+{
+	static const uint8_t addr[NET_IPV4_ADDR_SIZE] = {192, 168, 100, 2};
+	static const uint8_t addr_new[NET_IPV4_ADDR_SIZE] = {192, 168, 100, 77};
+	static const uint8_t addr_other[NET_IPV4_ADDR_SIZE] = {192, 168, 100, 99};
+	struct ptp_port port;
+	struct ptp_foreign_tt_clock foreign;
+	struct ptp_msg msg;
+	struct ptp_msg next;
+	struct ptp_msg other;
+
+	init_announce_msg(&msg, 0x80, 111, 112, 6, 44, 0x5A);
+	set_announce_src_ipv4(&msg, addr);
+	init_port(&port, 0x41, 1);
+	select_parent(&port, &foreign, &msg, 0x55);
+
+	/* An Announce message of another PTP Port does not change the address */
+	init_announce_msg(&other, 0x80, 111, 112, 6, 44, 0x5A);
+	set_announce_src_ipv4(&other, addr_other);
+	other.header.src_port_id = foreign.dataset.sender;
+	other.header.src_port_id.port_number++;
+	ptp_clock_parent_addr_update(&other);
+	assert_parent_addr(PTP_NET_PROTOCOL_UDP_IPv4, addr, sizeof(addr));
+
+	/* The parent sends from another address */
+	init_announce_msg(&next, 0x80, 111, 112, 6, 44, 0x5A);
+	set_announce_src_ipv4(&next, addr_new);
+	next.header.src_port_id = foreign.dataset.sender;
+	ptp_clock_parent_addr_update(&next);
+	assert_parent_addr(PTP_NET_PROTOCOL_UDP_IPv4, addr_new, sizeof(addr_new));
 }
 
 ZTEST(ptp_clock_decision, test_same_transmitter_reappearing_does_not_report_tt_diff)

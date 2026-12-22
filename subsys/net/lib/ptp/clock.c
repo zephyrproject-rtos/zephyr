@@ -277,6 +277,64 @@ static int clock_management_set(struct ptp_port *port,
 	return send_resp ? ptp_port_management_resp(port, req, tlv) : 0;
 }
 
+/* Protocol of the PTP Instance, the networkProtocol of IEEE 1588-2019 7.4.1 */
+static uint16_t clock_net_protocol(void)
+{
+	if (IS_ENABLED(CONFIG_PTP_UDP_IPV4_PROTOCOL)) {
+		return PTP_NET_PROTOCOL_UDP_IPv4;
+	}
+
+	if (IS_ENABLED(CONFIG_PTP_UDP_IPV6_PROTOCOL)) {
+		return PTP_NET_PROTOCOL_UDP_IPv6;
+	}
+
+	return PTP_NET_PROTOCOL_IEEE_802_3;
+}
+
+/* Without a parent there is no address in parentDS.protocolAddress. */
+static void clock_parent_addr_clear(void)
+{
+	struct ptp_port_addr_storage *parent = &ptp_clk.parent_ds.protocol_addr;
+
+	memset(parent, 0, sizeof(*parent));
+	parent->protocol = clock_net_protocol();
+}
+
+/* parentDS.protocolAddress (IEEE 1588-2019 8.2.3.10) is the address of the PTP Port
+ * that issues the Sync messages. That is the PTP Port of parentDS.parentPortIdentity,
+ * so the address is taken from where that one comes from, an Announce message of the
+ * parent: the source address of a Sync or Follow_Up message might be the address of
+ * a Transparent Clock.
+ */
+static void clock_parent_addr_set(const struct ptp_msg *msg)
+{
+	const struct net_sockaddr *addr = net_sad(&msg->addr);
+	const struct net_sockaddr_ll *ll_addr = (const struct net_sockaddr_ll *)addr;
+	struct ptp_port_addr_storage parent = {.protocol = clock_net_protocol()};
+
+	switch (addr->sa_family) {
+	case NET_AF_INET:
+		parent.protocol = PTP_NET_PROTOCOL_UDP_IPv4;
+		parent.addr_len = NET_IPV4_ADDR_SIZE;
+		memcpy(parent.address, &net_sin(addr)->sin_addr, NET_IPV4_ADDR_SIZE);
+		break;
+	case NET_AF_INET6:
+		parent.protocol = PTP_NET_PROTOCOL_UDP_IPv6;
+		parent.addr_len = NET_IPV6_ADDR_SIZE;
+		memcpy(parent.address, &net_sin6(addr)->sin6_addr, NET_IPV6_ADDR_SIZE);
+		break;
+	case NET_AF_PACKET:
+		parent.protocol = PTP_NET_PROTOCOL_IEEE_802_3;
+		parent.addr_len = MIN(ll_addr->sll_halen, sizeof(ll_addr->sll_addr));
+		memcpy(parent.address, ll_addr->sll_addr, parent.addr_len);
+		break;
+	default:
+		break;
+	}
+
+	ptp_clk.parent_ds.protocol_addr = parent;
+}
+
 static void clock_update_grandmaster(void)
 {
 	memset(&ptp_clk.current_ds, 0, sizeof(struct ptp_current_ds));
@@ -291,6 +349,7 @@ static void clock_update_grandmaster(void)
 	ptp_clk.parent_ds.gm_clk_quality = ptp_clk.default_ds.clk_quality;
 	ptp_clk.parent_ds.gm_priority1 = ptp_clk.default_ds.priority1;
 	ptp_clk.parent_ds.gm_priority2 = ptp_clk.default_ds.priority2;
+	clock_parent_addr_clear();
 
 	ptp_clk.time_prop_ds.current_utc_offset = 37; /* IEEE 1588-2019 9.4 */
 	ptp_clk.time_prop_ds.time_src = ptp_clk.time_src;
@@ -312,6 +371,7 @@ static void clock_update_time_receiver(void)
 	ptp_clk.parent_ds.gm_clk_quality = best_msg->announce.gm_clk_quality;
 	ptp_clk.parent_ds.gm_priority1 = best_msg->announce.gm_priority1;
 	ptp_clk.parent_ds.gm_priority2 = best_msg->announce.gm_priority2;
+	clock_parent_addr_set(best_msg);
 
 	ptp_clk.time_prop_ds.current_utc_offset = best_msg->announce.current_utc_offset;
 	ptp_clk.time_prop_ds.flags = best_msg->header.flags[1];
@@ -1031,6 +1091,15 @@ const struct ptp_default_ds *ptp_clock_default_ds(void)
 const struct ptp_parent_ds *ptp_clock_parent_ds(void)
 {
 	return &ptp_clk.parent_ds;
+}
+
+void ptp_clock_parent_addr_update(const struct ptp_msg *msg)
+{
+	if (!ptp_port_id_eq(&ptp_clk.parent_ds.port_id, &msg->header.src_port_id)) {
+		return;
+	}
+
+	clock_parent_addr_set(msg);
 }
 
 const struct ptp_current_ds *ptp_clock_current_ds(void)
