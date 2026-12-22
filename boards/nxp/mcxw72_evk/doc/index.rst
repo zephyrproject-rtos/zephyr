@@ -133,6 +133,8 @@ should see the following message in the terminal:
    *** Booting Zephyr OS build v3.7.0-xxx-xxxx ***
    Hello World! mcxw72_evk
 
+.. include:: ../../common/nbu-debug.rst.inc
+
 Bluetooth
 =========
 

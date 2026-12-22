@@ -43,6 +43,11 @@ config SYS_CLOCK_HW_CYCLES_PER_SEC
 config MCUX_FLASH_K4_API
 	default y
 
+# NBU state check before low power entry (power.c custom PM policy).
+choice PM_POLICY
+	default PM_POLICY_CUSTOM if SOC_VENDOR_NXP_NBU_DEBUG
+endchoice
+
 if BT_MESH_BLOB_IO_FLASH
 
 # MCXW7x internal flash is ECC-protected with a 16-byte phrase (write block)
