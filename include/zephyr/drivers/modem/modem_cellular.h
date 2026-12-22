@@ -334,15 +334,17 @@ struct modem_cellular_config_scripts {
 	 * Optional script that deactivates the SIM interface with the modem running, for
 	 * example with @c AT+CFUN=0. With it, the SIM slot can be switched without
 	 * suspending the modem: the driver detaches from the packet domain, runs this
-	 * script, switches the slot, runs @c sim_activate and connects again.
+	 * script, switches the slot, runs @c sim_activate and connects again. Requires
+	 * @c sim_activate: an instance with SIM slots fails to initialize without it.
 	 */
 	const struct modem_chat_script *sim_deactivate;
 	/**
-	 * Optional script that activates the SIM interface again once the slot is switched,
-	 * and may read the identity of the new SIM, for example with @c AT+CFUN=4 and
-	 * @c AT+CIMI. It must leave the radio off; the network or dial script turns it on.
-	 * It also runs at power-up when the select command of @ref
-	 * modem_cellular_sim_select_config switched the SIM interface after the init script.
+	 * Script that activates the SIM interface again once the slot is switched, and may
+	 * read the identity of the new SIM, for example with @c AT+CFUN=4 and @c AT+CIMI. It
+	 * must leave the radio off; the network or dial script turns it on. Required with
+	 * @c sim_deactivate, optional otherwise. It also runs at power-up when the select
+	 * command of @ref modem_cellular_sim_select_config switched the SIM interface after
+	 * the init script.
 	 */
 	const struct modem_chat_script *sim_activate;
 };

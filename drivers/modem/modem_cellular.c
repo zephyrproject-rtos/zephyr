@@ -4460,6 +4460,14 @@ static int modem_cellular_init_sim_slots(struct modem_cellular_data *data,
 	data->sim_slot_active = NULL;
 	data->sim_slot_modem = -1;
 
+	/* A switch with the modem running activates the SIM interface it deactivated again */
+	if ((config->sim_slots_size > 0U) &&
+	    (config->vendor->common->scripts.sim_deactivate != NULL) &&
+	    (config->vendor->common->scripts.sim_activate == NULL)) {
+		LOG_ERR("SIM interface deactivated, but not activated again, by the modem driver");
+		return -ENOTSUP;
+	}
+
 	if (modem_cellular_modem_selects_sim(config)) {
 		if (config->vendor->common->sim_select.select_cmd == NULL) {
 			LOG_ERR("SIM slots without mux-states, but the modem cannot select them");

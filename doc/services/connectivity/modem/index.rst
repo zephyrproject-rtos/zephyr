@@ -447,9 +447,10 @@ switches the SIM slot at once. A suspend during the power-up leaves the modem po
    cellular_set_apn(modem, "apn.of.the.second.operator");
    pm_device_action_run(modem, PM_DEVICE_ACTION_RESUME);
 
-A modem driver that provides the ``sim_deactivate`` script of
+A modem driver that provides the ``sim_deactivate`` and ``sim_activate`` scripts of
 :c:struct:`modem_cellular_config_scripts` also switches the SIM slot of a running modem, without
-powering it off. :c:func:`cellular_select_sim` then requests the switch, which the driver runs
+powering it off. An instance with SIM slots fails to initialize with ``-ENOTSUP`` if its driver
+provides ``sim_deactivate`` without ``sim_activate``. :c:func:`cellular_select_sim` then requests the switch, which the driver runs
 as soon as the modem is waiting for an APN, waiting to dial, or registered:
 
 #. It detaches from the packet domain (``AT+CGATT=0``), which ends the data call, and waits for
@@ -460,7 +461,7 @@ as soon as the modem is waiting for an APN, waiting to dial, or registered:
    If the MUX fails, it routes the modem back to the previous slot, and powers the modem off if
    that fails too. If the modem refuses the selection without reporting its SIM interface, the
    modem stays on the previous slot.
-#. It runs the optional ``sim_activate`` script, for example ``AT+CFUN=4`` followed by reads
+#. It runs the ``sim_activate`` script, for example ``AT+CFUN=4`` followed by reads
    of the ICCID and IMSI. The script runs again, up to 10 times a second apart, while it fails,
    for example while the SIM initializes.
 #. It configures the APN and connects again.
