@@ -1490,6 +1490,15 @@ static int modem_cellular_on_recovery_state_enter(struct modem_cellular_data *da
 	return 0;
 }
 
+static void modem_cellular_cmux_cleanup(struct modem_cellular_data *data)
+{
+	const struct modem_cellular_config *config = data->dev->config;
+
+	modem_cellular_notify_user_pipes_disconnected(data);
+	modem_chat_release(&data->chat);
+	modem_ppp_release(config->ppp);
+}
+
 static void modem_cellular_recovery_event_handler(struct modem_cellular_data *data,
 						  enum modem_cellular_event evt)
 {
@@ -1505,9 +1514,11 @@ static void modem_cellular_recovery_event_handler(struct modem_cellular_data *da
 			/* Wait for MODEM_CELLULAR_EVENT_CMUX_DISCONNECTED event above */
 			break;
 		}
-		/* Release CMUX if attached so the UART pipe reattaches cleanly on the
-		 * next connect attempt. No-op when CMUX is not attached.
+		/* Drop everything that was running on top of CMUX, then release it so the
+		 * UART pipe reattaches cleanly on the next connect attempt. No-op when
+		 * CMUX is not attached.
 		 */
+		modem_cellular_cmux_cleanup(data);
 		modem_cmux_release(&data->cmux);
 
 		if (data->suspend_pending) {
@@ -1520,9 +1531,30 @@ static void modem_cellular_recovery_event_handler(struct modem_cellular_data *da
 
 		if (modem_cellular_gpio_is_enabled(&config->reset_gpio) &&
 		    config->reset_on_recovery) {
+			data->power_on_skipped = false;
 			modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_RESET_PULSE);
 		} else if (modem_cellular_gpio_is_enabled(&config->power_gpio)) {
-			modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_POWER_ON_PULSE);
+			if (!data->power_on_skipped) {
+				modem_cellular_enter_state(data,
+							   MODEM_CELLULAR_STATE_POWER_ON_PULSE);
+				break;
+			}
+
+			/* The modem is still running, see modem_cellular_restart(). Pulsing
+			 * the power key would toggle it off, so restart the bring-up at the
+			 * baudrate the modem powers up with. The init script confirms that
+			 * the modem responds, and powers it on if it does not.
+			 */
+			if (data->original_baudrate != 0U) {
+				modem_cellular_baudrate_update(data, data->original_baudrate);
+			}
+			if ((config->vendor->instance != NULL) &&
+			    (config->vendor->instance->set_baudrate != NULL)) {
+				modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_SET_BAUDRATE);
+			} else {
+				modem_cellular_enter_state(data,
+							   MODEM_CELLULAR_STATE_RUN_INIT_SCRIPT);
+			}
 		} else {
 			/* Without reset or power GPIO, we can only try shutdown script */
 			modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
@@ -1572,6 +1604,18 @@ static void modem_cellular_enter_recovery_state(struct modem_cellular_data *data
 	}
 
 	modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_RECOVERY);
+}
+
+/* Restart a modem that is connected but stopped responding to the periodic scripts. Recovery
+ * disconnects CMUX first. A modem that is still powered is not power cycled with the power key.
+ */
+static void modem_cellular_restart(struct modem_cellular_data *data)
+{
+	const struct modem_cellular_config *config = data->dev->config;
+
+	data->power_on_skipped = modem_cellular_gpio_is_enabled(&config->power_gpio) &&
+				 modem_cellular_modem_is_powered(config);
+	modem_cellular_enter_recovery_state(data);
 }
 
 static void modem_cellular_run_init_script_event_handler(struct modem_cellular_data *data,
@@ -2094,8 +2138,7 @@ static void modem_cellular_await_dial_event_handler(struct modem_cellular_data *
 	case MODEM_CELLULAR_EVENT_SCRIPT_FAILED:
 		modem_cellular_script_failed(data);
 		if (modem_cellular_is_script_retry_exceeded(data)) {
-			modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_IDLE);
-			modem_cellular_delegate_event(data, MODEM_CELLULAR_EVENT_RESUME);
+			modem_cellular_restart(data);
 		} else if (!modem_cellular_await_dial_try_dial(data)) {
 			modem_cellular_start_timer(data, MODEM_CELLULAR_PERIODIC_SCRIPT_TIMEOUT);
 		}
@@ -2291,8 +2334,7 @@ static void modem_cellular_await_registered_event_handler(struct modem_cellular_
 	case MODEM_CELLULAR_EVENT_SCRIPT_FAILED:
 		modem_cellular_script_failed(data);
 		if (modem_cellular_is_script_retry_exceeded(data)) {
-			modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_IDLE);
-			modem_cellular_delegate_event(data, MODEM_CELLULAR_EVENT_RESUME);
+			modem_cellular_restart(data);
 		} else if (!modem_cellular_await_registered_try_next(data)) {
 			modem_cellular_start_timer(data, MODEM_CELLULAR_PERIODIC_SCRIPT_TIMEOUT);
 		}
@@ -2389,8 +2431,7 @@ static void modem_cellular_registered_event_handler(struct modem_cellular_data *
 		modem_cellular_script_failed(data);
 		if (modem_cellular_is_script_retry_exceeded(data)) {
 			net_if_carrier_off(modem_ppp_get_iface(config->ppp));
-			modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_IDLE);
-			modem_cellular_delegate_event(data, MODEM_CELLULAR_EVENT_RESUME);
+			modem_cellular_restart(data);
 			LOG_WRN("Maximum script failures reached, restarting modem");
 		} else {
 			modem_cellular_start_timer(data, MODEM_CELLULAR_PERIODIC_SCRIPT_TIMEOUT);
@@ -2536,15 +2577,6 @@ static int modem_cellular_on_init_power_off_state_enter(struct modem_cellular_da
 	}
 	modem_cellular_start_timer(data, K_NO_WAIT);
 	return 0;
-}
-
-static void modem_cellular_cmux_cleanup(struct modem_cellular_data *data)
-{
-	const struct modem_cellular_config *config = data->dev->config;
-
-	modem_cellular_notify_user_pipes_disconnected(data);
-	modem_chat_release(&data->chat);
-	modem_ppp_release(config->ppp);
 }
 
 static void modem_cellular_init_power_off_event_handler(struct modem_cellular_data *data,
