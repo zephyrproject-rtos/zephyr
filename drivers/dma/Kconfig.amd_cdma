@@ -10,4 +10,17 @@ config DMA_AMD_CDMA
 	select CACHE_MANAGEMENT if DCACHE
 	help
 	  DMA driver for the AMD AXI Central DMA (CDMA) IP. Only memory to
-	  memory transfers of a single block in simple mode are supported.
+	  memory transfers are supported. Transfers of more than one block
+	  need an IP built with scatter-gather support.
+
+if DMA_AMD_CDMA
+
+config DMA_AMD_CDMA_SG_DESCRIPTORS
+	int "Scatter-gather descriptors per controller"
+	default 32
+	range 1 255
+	help
+	  Number of 64 byte hardware descriptors reserved for each controller,
+	  which is the maximum number of blocks in a transfer.
+
+endif # DMA_AMD_CDMA
