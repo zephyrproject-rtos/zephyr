@@ -2,18 +2,8 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-zephyr_compile_options(
-  -mips32
-  ${TOOLCHAIN_C_FLAGS}
-)
-
 zephyr_sources(
   vector.S
-)
-
-zephyr_ld_options(
-  -mips32
-  ${TOOLCHAIN_LD_FLAGS}
 )
 
 zephyr_include_directories(.)

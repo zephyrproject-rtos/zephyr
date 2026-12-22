@@ -11,6 +11,9 @@ else()
   list(APPEND TOOLCHAIN_LD_FLAGS -EL)
 endif()
 
+list(APPEND TOOLCHAIN_C_FLAGS  -mips32)
+list(APPEND TOOLCHAIN_LD_FLAGS -mips32)
+
 list(APPEND TOOLCHAIN_C_FLAGS  -msoft-float)
 list(APPEND TOOLCHAIN_LD_FLAGS -msoft-float)
 
