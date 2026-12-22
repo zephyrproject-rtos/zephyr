@@ -10,6 +10,7 @@
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/flash.h>
+#include <zephyr/cache.h>
 
 #include <r_flash_api.h>
 #include <r_mram.h>
@@ -65,6 +66,19 @@ static struct mram_renesas_ra_controller_data mram_controller_data = {
 		     .p_callback = NULL},
 };
 
+static void mram_renesas_ra_invalidate_dcache(uintptr_t addr, size_t size)
+{
+	size_t line_size = sys_cache_data_line_size_get();
+
+	if (IS_ENABLED(CONFIG_DCACHE) && IS_ENABLED(CONFIG_CACHE_MANAGEMENT) && (line_size > 0U) &&
+	    (size > 0U)) {
+		uintptr_t start = ROUND_DOWN(addr, line_size);
+		uintptr_t end = ROUND_UP(addr + size, line_size);
+
+		(void)sys_cache_data_invd_range((void *)start, end - start);
+	}
+}
+
 static bool mram_renesas_ra_valid_range(const struct mram_renesas_ra_controller_config *mram_cfg,
 					off_t offset, size_t len)
 {
@@ -119,6 +133,10 @@ static int mram_renesas_ra_write(const struct device *dev, off_t offset, const v
 
 	err = R_MRAM_Write(&mram_data->ctrl, (uint32_t)data,
 			   (uint32_t)(offset + mram_cfg->start_address), len);
+	if (err == FSP_SUCCESS) {
+		mram_renesas_ra_invalidate_dcache(
+			(uintptr_t)mram_cfg->start_address + (uintptr_t)offset, len);
+	}
 
 	k_mutex_unlock(&mram_data->code_mram_mtx);
 
@@ -150,6 +168,11 @@ static int mram_renesas_ra_erase(const struct device *dev, off_t offset, size_t 
 
 	err = R_MRAM_Erase(&mram_data->ctrl, (uint32_t)(offset + mram_cfg->start_address),
 			   block_num);
+	if (err == FSP_SUCCESS) {
+		mram_renesas_ra_invalidate_dcache(
+			(uintptr_t)mram_cfg->start_address + (uintptr_t)offset,
+			(size_t)block_num * mram_cfg->erase_block_size);
+	}
 
 	k_mutex_unlock(&mram_data->code_mram_mtx);
 

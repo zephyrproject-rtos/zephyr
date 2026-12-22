@@ -76,6 +76,11 @@ Kernel
 Boards
 ******
 
+* Renesas RA8 Cortex-M85 cores now enable cache management by default. To keep this change
+  from turning on the data cache, RA8E1, RA8M1, and RA8T1 now disable it by default.
+  Applications that rely on the data cache on these three series must set
+  :kconfig:option:`CONFIG_DCACHE` to ``y``.
+
 * RW610 and RW612 SoCs using the default ``clock_init()`` now apply SVC
   voltage settings on cold boot and PM3 recovery. Applications or board code
   that configure custom BUCK levels must account for the SVC configuration
