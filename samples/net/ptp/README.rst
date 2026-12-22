@@ -90,6 +90,7 @@ Example of ``net ptp`` output as a grandmaster:
     Parent/GM dataset:
     grandmaster   : 02:00:00:FF:FE:00:00:01 (p1=128 p2=128 class=248 acc=0xfe)
     parent port   : 02:00:00:FF:FE:00:00:01-0
+    parent address: none
     UTC offset    : 37
 
     Best foreign transmitter : none
@@ -151,6 +152,7 @@ Example of ``net ptp`` output as a time receiver:
       Parent/GM dataset:
       grandmaster   : 02:00:00:FF:FE:00:00:10 (p1=128 p2=128 class=6 acc=0x21)
       parent port   : 02:00:00:FF:FE:00:00:20-2
+      parent address: 192.0.2.20
       UTC offset    : 37
 
       Best foreign transmitter : 02:00:00:FF:FE:00:00:20-2 (records=2)
