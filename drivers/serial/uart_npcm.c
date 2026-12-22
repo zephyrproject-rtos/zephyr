@@ -6,9 +6,7 @@
 
 #define DT_DRV_COMPAT nuvoton_npcm_uart
 
-#include <zephyr/sys/__assert.h>
 #include <zephyr/devicetree.h>
-#include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/drivers/uart.h>
 #include <zephyr/drivers/clock_control.h>
@@ -74,8 +72,6 @@ struct uart_reg {
 #define NPCM_USTAT_FE        1
 #define NPCM_USTAT_DOE       2
 #define NPCM_USTAT_ERR       3
-#define NPCM_USTAT_BKD       4
-#define NPCM_USTAT_RB9       5
 #define NPCM_USTAT_RX_ERRORS (BIT(NPCM_USTAT_PE) | BIT(NPCM_USTAT_FE) | BIT(NPCM_USTAT_DOE))
 #define NPCM_USTAT_XMIP      6
 #define NPCM_UFRS_CHAR_FIELD GENMASK(1, 0)
@@ -84,7 +80,6 @@ struct uart_reg {
 #define NPCM_UFRS_CHAR_7BITS 1U
 #define NPCM_UFRS_CHAR_9BITS 2U
 #define NPCM_UFRS_STP        2
-#define NPCM_UFRS_XB9        3
 #define NPCM_UFRS_PSEL_FIELD GENMASK(5, 4)
 /* UFRS.PSEL: 00=odd, 01=even, 10=mark, 11=space. */
 #define NPCM_UFRS_PSEL_ODD   0U
@@ -98,7 +93,6 @@ struct uart_reg {
 #define NPCM_UFCTRL_RXFTH_FIELD  GENMASK(7, 6)
 #define NPCM_UFCTRL_RXFTH_1_BYTE 0U
 #define NPCM_UFCTRL_FIFOEN       0
-#define NPCM_UFCTRL_EXTLOOPBACK  1
 #define NPCM_UTXFLV_TFL          GENMASK(4, 0)
 #define NPCM_URXFLV_RFL          GENMASK(4, 0)
 
@@ -164,6 +158,7 @@ static inline void npcm_reg_clr_bits(uint8_t *reg, uint8_t bits)
 struct uart_npcm_config {
 	struct uart_reg *base;
 	/* clock configuration */
+	const struct device *clk_dev;
 	uint32_t clk_cfg;
 	/* pinmux configuration */
 	const struct pinctrl_dev_config *pcfg;
@@ -209,7 +204,7 @@ static uint8_t uart_npcm_read_ustat(const struct device *dev)
 }
 
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
-static int uart_npcm_tx_fifo_ready(const struct device *dev)
+static bool uart_npcm_tx_fifo_ready(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
@@ -217,11 +212,11 @@ static int uart_npcm_tx_fifo_ready(const struct device *dev)
 	struct uart_reg *const inst = config->base;
 
 	/* True if the Tx FIFO contains some space available */
-	return !(GET_FIELD(NPCM_REG_READ(&inst->UTXFLV), NPCM_UTXFLV_TFL) >= 16);
+	return GET_FIELD(NPCM_REG_READ(&inst->UTXFLV), NPCM_UTXFLV_TFL) < NPCM_UART_FIFO_DEPTH;
 }
 #endif
 
-static int uart_npcm_rx_fifo_available(const struct device *dev)
+static bool uart_npcm_rx_fifo_available(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
@@ -229,7 +224,7 @@ static int uart_npcm_rx_fifo_available(const struct device *dev)
 	struct uart_reg *const inst = config->base;
 
 	/* True if at least one byte is in the Rx FIFO */
-	return !(GET_FIELD(NPCM_REG_READ(&inst->URXFLV), NPCM_URXFLV_RFL) == 0);
+	return GET_FIELD(NPCM_REG_READ(&inst->URXFLV), NPCM_URXFLV_RFL) != 0U;
 }
 
 static __maybe_unused void uart_npcm_dis_all_tx_interrupts(const struct device *dev)
@@ -383,7 +378,7 @@ static int uart_npcm_irq_tx_ready(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
-	return uart_npcm_tx_fifo_ready(dev) && uart_npcm_irq_tx_is_enabled(dev);
+	return (uart_npcm_tx_fifo_ready(dev) && uart_npcm_irq_tx_is_enabled(dev)) ? 1 : 0;
 }
 
 static void uart_npcm_irq_rx_enable(const struct device *dev)
@@ -426,7 +421,7 @@ static int uart_npcm_irq_rx_ready(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
-	return uart_npcm_rx_fifo_available(dev);
+	return uart_npcm_rx_fifo_available(dev) ? 1 : 0;
 }
 
 static void uart_npcm_irq_err_enable(const struct device *dev)
@@ -476,9 +471,11 @@ static int uart_npcm_irq_is_pending(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
-	return uart_npcm_irq_tx_ready(dev) ||
-	       (uart_npcm_irq_rx_ready(dev) && uart_npcm_irq_rx_is_enabled(dev)) ||
-	       (uart_npcm_irq_err_pending(dev) && uart_npcm_irq_err_is_enabled(dev));
+	bool pending = (uart_npcm_tx_fifo_ready(dev) && uart_npcm_irq_tx_is_enabled(dev)) ||
+		       (uart_npcm_rx_fifo_available(dev) && uart_npcm_irq_rx_is_enabled(dev)) ||
+		       (uart_npcm_irq_err_pending(dev) && uart_npcm_irq_err_is_enabled(dev));
+
+	return pending ? 1 : 0;
 }
 
 static void uart_npcm_irq_update(const struct device *dev)
@@ -513,7 +510,7 @@ static void uart_npcm_isr(const struct device *dev)
 	cb_data = data->user_data;
 	k_spin_unlock(&data->lock, key);
 
-	if (cb) {
+	if (cb != NULL) {
 		cb(dev, cb_data);
 	}
 }
@@ -526,7 +523,7 @@ static int uart_npcm_poll_in(const struct device *dev, unsigned char *c)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
-	return uart_npcm_fifo_read(dev, c, 1) ? 0 : -1;
+	return (uart_npcm_fifo_read(dev, c, 1) != 0) ? 0 : -1;
 }
 
 /*
@@ -540,7 +537,7 @@ static void uart_npcm_poll_out(const struct device *dev, unsigned char c)
 	const struct uart_npcm_config *const config = dev->config;
 	struct uart_reg *const inst = config->base;
 
-	while (!uart_npcm_fifo_fill(dev, &c, 1)) {
+	while (uart_npcm_fifo_fill(dev, &c, 1) == 0) {
 		continue;
 	}
 
@@ -723,7 +720,7 @@ static int uart_npcm_configure(const struct device *dev, const struct uart_confi
 	const struct uart_npcm_config *const config = dev->config;
 	struct uart_npcm_data *const data = dev->data;
 	struct uart_reg *const inst = config->base;
-	const struct device *const clk_dev = DEVICE_DT_GET(DT_NODELABEL(pcc));
+	const struct device *const clk_dev = config->clk_dev;
 	uint32_t uart_rate;
 	uint8_t mode_reg = NPCM_REG_READ(&inst->UFRS);
 	int ret;
@@ -986,7 +983,7 @@ static int uart_npcm_init(const struct device *dev)
 
 	const struct uart_npcm_config *const config = dev->config;
 	struct uart_npcm_data *const data = dev->data;
-	const struct device *const clk_dev = DEVICE_DT_GET(DT_NODELABEL(pcc));
+	const struct device *const clk_dev = config->clk_dev;
 	uint32_t uart_rate;
 	int ret;
 
@@ -1053,23 +1050,13 @@ static inline bool uart_npcm_device_is_transmitting(const struct device *dev)
 	return !uart_npcm_tx_idle(dev);
 }
 
-static inline int uart_npcm_get_power_state(const struct device *dev, uint32_t *state)
-{
-	DEVICE_DT_INST_ASSUME_ANY(dev);
-
-	const struct uart_npcm_data *const data = dev->data;
-
-	*state = data->pm_state;
-	return 0;
-}
-
 static inline int uart_npcm_set_power_state(const struct device *dev, uint32_t next_state)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	const struct uart_npcm_config *const config = dev->config;
 	struct uart_npcm_data *const data = dev->data;
-	const struct device *const clk_dev = DEVICE_DT_GET(DT_NODELABEL(pcc));
+	const struct device *const clk_dev = config->clk_dev;
 	uint32_t prev_state = data->pm_state;
 	int ret = 0;
 
@@ -1245,6 +1232,7 @@ static int uart_npcm_pm_action(const struct device *dev, enum pm_device_action a
 #define NPCM_UART_CONFIG_INIT(inst)                                                                \
 	static const struct uart_npcm_config uart_npcm_cfg_##inst = {                              \
 		.base = (struct uart_reg *)DT_INST_REG_ADDR(inst),                                 \
+		.clk_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(inst)),                               \
 		.clk_cfg = DT_INST_PHA(inst, clocks, clk_id),                                      \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(inst),                                      \
 		NPCM_UART_IRQ_CONFIG_FUNC_INIT(inst)}
