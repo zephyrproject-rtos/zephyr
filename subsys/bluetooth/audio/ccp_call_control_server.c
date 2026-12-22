@@ -140,6 +140,19 @@ static bool valid_uri_schemes(const char *uri_schemes, size_t *uri_schemes_len)
 	return true;
 }
 
+static int convert_tbs_err_if_unexpected(const char *fn, const int expected_errs[],
+					 size_t expected_errs_len, int err)
+{
+	for (size_t i = 0; i < expected_errs_len; i++) {
+		if (expected_errs[i] == err) {
+			return err;
+		}
+	}
+
+	LOG_DBG("Unexpected return value from %s: %d", fn, err);
+	return -ENOEXEC;
+}
+
 int bt_ccp_call_control_server_register_bearer(const struct bt_tbs_register_param *param,
 					       struct bt_ccp_call_control_server_bearer **bearer)
 {
@@ -178,15 +191,12 @@ int bt_ccp_call_control_server_register_bearer(const struct bt_tbs_register_para
 	} else {
 		ret = bt_tbs_register_bearer(param);
 		if (ret < 0) {
+			const int expected_errs[] = {-EINVAL, -EALREADY, -EAGAIN, -ENOMEM};
+
 			LOG_DBG("Failed to register TBS bearer: %d", ret);
 
-			/* Return known errors or change to -ENOEXEC */
-			if (!(ret == -EINVAL || ret == -EALREADY || ret == -EAGAIN ||
-			      ret == -ENOMEM)) {
-				LOG_DBG("Unexpected return value from bt_tbs_register_bearer: %d",
-					ret);
-				ret = -ENOEXEC;
-			}
+			ret = convert_tbs_err_if_unexpected("bt_tbs_register_bearer", expected_errs,
+							    ARRAY_SIZE(expected_errs), ret);
 		} else {
 			free_bearer->registered = true;
 			free_bearer->tbs_index = (uint8_t)ret;
@@ -231,13 +241,11 @@ int bt_ccp_call_control_server_unregister_bearer(struct bt_ccp_call_control_serv
 		if (ret == 0) {
 			bearer->registered = false;
 		} else {
-			/* Return known errors or change to -ENOEXEC */
-			if (!(ret == -EINVAL || ret == -EAGAIN)) {
-				LOG_DBG("Unexpected return value from "
-					"bt_tbs_unregister_bearer: %d",
-					ret);
-				ret = -ENOEXEC;
-			}
+			const int expected_errs[] = {-EINVAL, -EAGAIN};
+
+			ret = convert_tbs_err_if_unexpected("bt_tbs_unregister_bearer",
+							    expected_errs,
+							    ARRAY_SIZE(expected_errs), ret);
 		}
 	}
 
@@ -284,13 +292,11 @@ int bt_ccp_call_control_server_set_bearer_provider_name(
 				(void)utf8_lcpy(bearer->provider_name, name,
 						sizeof(bearer->provider_name));
 			} else {
-				/* Return known errors or change to -ENOEXEC */
-				if (!(ret == -EINVAL || ret == -EBUSY)) {
-					LOG_DBG("Unexpected return value from "
-						"bt_tbs_set_bearer_provider_name: %d",
-						ret);
-					ret = -ENOEXEC;
-				}
+				const int expected_errs[] = {-EINVAL, -EBUSY};
+
+				ret = convert_tbs_err_if_unexpected(
+					"bt_tbs_set_bearer_provider_name", expected_errs,
+					ARRAY_SIZE(expected_errs), ret);
 			}
 		} else {
 			ret = 0;
@@ -405,13 +411,11 @@ int bt_ccp_call_control_server_set_bearer_tech(struct bt_ccp_call_control_server
 		if (ret == 0) {
 			bearer->bearer_tech = tech;
 		} else {
-			/* Return known errors or change to -ENOEXEC */
-			if (!(ret == -EINVAL || ret == -EBUSY)) {
-				LOG_DBG("Unexpected return value from "
-					"bt_tbs_set_bearer_technology: %d",
-					ret);
-				ret = -ENOEXEC;
-			}
+			const int expected_errs[] = {-EINVAL, -EBUSY};
+
+			ret = convert_tbs_err_if_unexpected("bt_tbs_set_bearer_technology",
+							    expected_errs,
+							    ARRAY_SIZE(expected_errs), ret);
 		}
 	}
 
@@ -491,13 +495,11 @@ int bt_ccp_call_control_server_set_bearer_uri_schemes(
 			(void)memcpy(bearer->uri_schemes, uri_schemes, uri_schemes_len);
 			bearer->uri_schemes[uri_schemes_len] = '\0';
 		} else {
-			/* Return known errors or change to -ENOEXEC */
-			if (!(ret == -EINVAL || ret == -EBUSY)) {
-				LOG_DBG("Unexpected return value from "
-					"bt_tbs_set_uri_scheme_list: %d",
-					ret);
-				ret = -ENOEXEC;
-			}
+			const int expected_errs[] = {-EINVAL, -EBUSY};
+
+			ret = convert_tbs_err_if_unexpected("bt_tbs_set_uri_scheme_list",
+							    expected_errs,
+							    ARRAY_SIZE(expected_errs), ret);
 		}
 	}
 
