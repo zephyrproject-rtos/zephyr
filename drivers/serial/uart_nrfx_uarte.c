@@ -179,7 +179,7 @@ BUILD_ASSERT(NRF_UARTE_HAS_FRAMETIMEOUT_DMAEND_SHORT,
 /* Channel used to get compare event when bounce buffer need to be switched. */
 #define UARTE_TIMER_BUF_SWITCH_CH 2
 /* Magic byte that is used to fill the buffer. */
-#define UARTE_MAGIC_BYTE 0xAA
+#define UARTE_MAGIC_BYTE 0xAAU
 
 #ifdef UARTE_ANY_ASYNC
 
@@ -371,10 +371,13 @@ struct uarte_nrfx_data {
 #define UARTE_MIN_BUF_SWAP_LEN 10
 
 #define UARTE_US_TO_BYTES(baudrate) \
-	DIV_ROUND_UP((CONFIG_UART_NRFX_UARTE_BOUNCE_BUF_SWAP_LATENCY * baudrate), 10000000)
+	DIV_ROUND_UP(\
+		((uint32_t)CONFIG_UART_NRFX_UARTE_BOUNCE_BUF_SWAP_LATENCY * (uint32_t)baudrate),   \
+		10000000U) \
 
-#define UARTE_BUF_SWAP_LEN(bounce_buf_len, baudrate) \
-	((bounce_buf_len) - MAX(UARTE_MIN_BUF_SWAP_LEN, UARTE_US_TO_BYTES(baudrate)))
+#define UARTE_BUF_SWAP_LEN(bounce_buf_len, baudrate)                                               \
+	((bounce_buf_len) -                                                                        \
+	 MIN(bounce_buf_len, MAX(UARTE_MIN_BUF_SWAP_LEN, UARTE_US_TO_BYTES(baudrate))))
 
 #define LOW_POWER_ENABLED(_config) \
 	(IS_ENABLED(UARTE_ANY_LOW_POWER) && \
@@ -615,6 +618,10 @@ static int baudrate_set(const struct device *dev, uint32_t baudrate)
 
 		cbwt_data->bounce_buf_swap_len = UARTE_BUF_SWAP_LEN(config->bounce_buf_len,
 								 baudrate);
+		if (cbwt_data->bounce_buf_swap_len < (config->bounce_buf_len / 2)) {
+			LOG_ERR("Increase bounce buffer size");
+			return -EINVAL;
+		}
 	}
 #endif
 
@@ -3539,6 +3546,11 @@ static int uarte_instance_deinit(const struct device *dev)
 		IF_ENABLED(UARTE_IS_CBWT(idx),				       \
 		(static uint8_t uart##idx##_bounce_buf[CONFIG_UART_NRFX_UARTE_BOUNCE_BUF_LEN] \
 			DMM_MEMORY_SECTION(UARTE(idx));			       \
+		BUILD_ASSERT(UARTE_BUF_SWAP_LEN(sizeof(uart##idx##_bounce_buf) / 2,\
+				UARTE_PROP(idx, current_speed)) >              \
+			     (sizeof(uart##idx##_bounce_buf) / 4),             \
+			     "Increase CONFIG_UART_NRFX_UARTE_BOUNCE_BUF_LEN or "\
+			     "reduce CONFIG_UART_NRFX_UARTE_BOUNCE_BUF_SWAP_LATENCY");   \
 		static struct uarte_async_rx_cbwt uart##idx##_bounce_data;     \
 		  ))							       \
 		static uint8_t						       \
