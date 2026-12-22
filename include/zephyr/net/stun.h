@@ -183,13 +183,19 @@ enum stun_class {
 /**
  * @name Error codes
  *
- * @rfc{8489,section-14.8}.
+ * @rfc{8489,section-14.8}; Role Conflict is of @rfc{8445,section-7.3.1.1}.
  * @{
  */
+/** Bad Request. */
+#define STUN_ERROR_BAD_REQUEST     400U
 /** Unauthenticated. */
 #define STUN_ERROR_UNAUTHENTICATED 401U
+/** Unknown Attribute. */
+#define STUN_ERROR_UNKNOWN_ATTRIBUTE 420U
 /** Stale Nonce. */
 #define STUN_ERROR_STALE_NONCE     438U
+/** Role Conflict. */
+#define STUN_ERROR_ROLE_CONFLICT   487U
 /** @} */
 
 /**
