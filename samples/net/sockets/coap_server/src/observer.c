@@ -122,6 +122,9 @@ static void obs_notify(struct coap_resource *resource,
 				 observer->token, observer->tkl, false);
 }
 
+/* Defined in main.c */
+extern const struct coap_service coap_server;
+
 static const char * const obs_path[] = { "obs", NULL };
 COAP_RESOURCE_DEFINE(obs, coap_server,
 {
@@ -134,7 +137,7 @@ static void update_counter(struct k_work *work)
 {
 	obs_counter++;
 
-	coap_resource_notify(&obs);
+	coap_service_notify(&coap_server, &obs);
 
 	k_work_reschedule(&obs_work, K_SECONDS(5));
 }
