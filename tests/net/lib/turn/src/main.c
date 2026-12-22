@@ -2057,3 +2057,698 @@ ZTEST(turn, test_data_indication_ipv6_peer)
 				      &data_len),
 		      IS_ENABLED(CONFIG_NET_IPV6) ? -EPERM : -EBADMSG);
 }
+
+/* Channels as RFC 8656 numbers them: the tests write and read them under these
+ * numbers, not under the names of turn.h.
+ */
+#define WIRE_METHOD_CHANNEL_BIND 0x009U
+#define WIRE_ATTR_CHANNEL_NUMBER 0x000CU
+#define WIRE_CHANNEL_FIRST       0x4000U
+/* How long a channel binding lasts and how long after that its entry keeps its
+ * peer, in milliseconds (RFC 8656 section 12).
+ */
+#define CHANNEL_LIFETIME_MS      600000U
+#define CHANNEL_REUSE_WAIT_MS    300000U
+
+/* Bind a channel to the peer, the transaction starting at now_ms. */
+static void bind_channel(const struct net_sockaddr *peer, uint32_t now_ms)
+{
+	const struct response_spec bound = {
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+
+	zassert_ok(turn_channel_bind_start(&alloc, peer, txid3, now_ms, &step));
+	zassert_ok(deliver(&bound));
+	zassert_equal(alloc.fail, TURN_ALLOCATION_FAIL_NONE);
+}
+
+/* Write a ChannelData message of the server into the response buffer, with
+ * pad_len bytes after the data. Returns the length of the datagram.
+ */
+static size_t channel_data(uint16_t number, const uint8_t *data, uint16_t data_len, size_t pad_len)
+{
+	sys_put_be16(number, response);
+	sys_put_be16(data_len, response + 2U);
+	memcpy(response + 4U, data, data_len);
+	memset(response + 4U + data_len, 0, pad_len);
+	return 4U + data_len + pad_len;
+}
+
+/* A channel for a peer: the request carries the number of the first entry, the
+ * address and port of the peer and the credentials, and the success response
+ * puts the peer into the entry for 600 seconds and its permission into the
+ * table for 300 seconds, both from the start of the transaction. Another port
+ * of the same IP address gets the next channel and the same permission; the
+ * first peer keeps its channel when it is bound again. A success response that
+ * carries CHANNEL-NUMBER is taken.
+ */
+ZTEST(turn, test_channel_bind)
+{
+	static const uint8_t first[] = {0x40, 0x00, 0x00, 0x00};
+	static const uint8_t second[] = {0x40, 0x01, 0x00, 0x00};
+	struct net_sockaddr_storage peer_a;
+	struct net_sockaddr_storage peer_b;
+	struct net_sockaddr_storage got;
+	const uint8_t *value = NULL;
+	uint16_t value_len = 0U;
+	struct stun_msg m = {0};
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	addr_set_ipv4(&peer_a, 10U, 5000U);
+	addr_set_ipv4(&peer_b, 10U, 6000U);
+	allocate_md5();
+	zassert_ok(turn_channel_bind_start(&alloc, net_sad(&peer_a), txid3, 1000U, &step));
+	zassert_equal(alloc.state, TURN_ALLOCATION_IN_FLIGHT);
+	zassert_equal(step.action, STUN_TXN_SEND);
+	zassert_ok(stun_parse(step.tx, step.tx_len, &m));
+	zassert_equal(m.type, stun_msg_type_compose(WIRE_METHOD_CHANNEL_BIND, STUN_CLASS_REQUEST));
+	zassert_ok(stun_find_attr(&m, WIRE_ATTR_CHANNEL_NUMBER, &value, &value_len));
+	zassert_mem_equal(value, first, sizeof(first));
+	zassert_equal(value_len, sizeof(first));
+	zassert_ok(stun_get_xor_address(&m, TURN_ATTR_XOR_PEER_ADDRESS, net_sad(&got)));
+	zassert_true(net_sockaddr_cmp(net_sad(&got), net_sad(&peer_a)));
+	zassert_ok(stun_verify_integrity(&m, md5_key, sizeof(md5_key)));
+	zassert_equal(alloc.channels[0].peer.ss_family, NET_AF_UNSPEC);
+
+	zassert_ok(deliver(&(struct response_spec){.key = md5_key, .key_len = sizeof(md5_key)}));
+	zassert_equal(alloc.state, TURN_ALLOCATION_ALLOCATED);
+	zassert_ok(turn_allocation_next_step(&alloc, 1000U, &step));
+	zassert_equal(step.action, STUN_TXN_DONE);
+	zassert_true(net_sockaddr_cmp(net_sad(&alloc.channels[0].peer), net_sad(&peer_a)));
+	zassert_equal(alloc.channels[0].expires_ms, 1000U + CHANNEL_LIFETIME_MS);
+	zassert_true(net_sockaddr_cmp(net_sad(&alloc.permissions[0].peer), net_sad(&peer_a)));
+	zassert_equal(alloc.permissions[0].expires_ms, 1000U + PERMISSION_LIFETIME_MS);
+
+	zassert_ok(turn_channel_bind_start(&alloc, net_sad(&peer_b), txid1, 2000U, &step));
+	zassert_true(request_has(WIRE_ATTR_CHANNEL_NUMBER, &value, &value_len));
+	zassert_mem_equal(value, second, sizeof(second));
+	zassert_ok(deliver(&(struct response_spec){.key = md5_key, .key_len = sizeof(md5_key)}));
+	zassert_true(net_sockaddr_cmp(net_sad(&alloc.channels[1].peer), net_sad(&peer_b)));
+	zassert_equal(alloc.channels[1].expires_ms, 2000U + CHANNEL_LIFETIME_MS);
+	zassert_equal(alloc.permissions[0].expires_ms, 2000U + PERMISSION_LIFETIME_MS);
+	zassert_equal(alloc.permissions[1].peer.ss_family, NET_AF_UNSPEC);
+
+	zassert_ok(turn_channel_bind_start(&alloc, net_sad(&peer_a), txid2, 3000U, &step));
+	zassert_true(request_has(WIRE_ATTR_CHANNEL_NUMBER, &value, &value_len));
+	zassert_mem_equal(value, first, sizeof(first));
+	zassert_ok(deliver(&(struct response_spec){
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+		.extra_attr = WIRE_ATTR_CHANNEL_NUMBER,
+	}));
+	zassert_equal(alloc.fail, TURN_ALLOCATION_FAIL_NONE);
+	zassert_equal(alloc.channels[0].expires_ms, 3000U + CHANNEL_LIFETIME_MS);
+	zassert_equal(alloc.channels[1].expires_ms, 2000U + CHANNEL_LIFETIME_MS);
+}
+
+/* A refused binding and a timeout leave the allocation in ALLOCATED, without
+ * an entry and without a permission: the step and fail tell the outcome. A 437
+ * means the allocation is gone with its channel bindings.
+ */
+ZTEST(turn, test_channel_bind_fails)
+{
+	const struct response_spec bad_request = {
+		.error_code = 400U,
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+	const struct response_spec mismatch = {
+		.error_code = 437U,
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+	struct net_sockaddr_storage peer_a;
+	struct net_sockaddr_storage peer_b;
+	uint32_t now_ms = 0U;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	addr_set_ipv4(&peer_a, 10U, 5000U);
+	addr_set_ipv4(&peer_b, 11U, 5000U);
+	allocate_md5();
+	bind_channel(net_sad(&peer_a), 0U);
+
+	zassert_ok(turn_channel_bind_start(&alloc, net_sad(&peer_b), txid1, 0U, &step));
+	zassert_ok(deliver(&bad_request));
+	zassert_equal(alloc.state, TURN_ALLOCATION_ALLOCATED);
+	zassert_equal(alloc.fail, TURN_ALLOCATION_FAIL_ERROR_RESPONSE);
+	zassert_equal(alloc.error_code, 400U);
+	zassert_ok(turn_allocation_next_step(&alloc, 0U, &step));
+	zassert_equal(step.action, STUN_TXN_FAILED);
+	zassert_true(net_sockaddr_cmp(net_sad(&alloc.channels[0].peer), net_sad(&peer_a)));
+	zassert_equal(alloc.channels[1].peer.ss_family, NET_AF_UNSPEC);
+	zassert_equal(alloc.permissions[1].peer.ss_family, NET_AF_UNSPEC);
+
+	zassert_ok(turn_channel_bind_start(&alloc, net_sad(&peer_b), txid1, now_ms, &step));
+	for (int i = 0; i < 100 && alloc.state == TURN_ALLOCATION_IN_FLIGHT; i++) {
+		zassert_ok(turn_allocation_next_step(&alloc, now_ms, &step));
+		if (step.action == STUN_TXN_WAIT) {
+			now_ms = step.wait_until_ms;
+		}
+	}
+	zassert_equal(alloc.state, TURN_ALLOCATION_ALLOCATED);
+	zassert_equal(alloc.fail, TURN_ALLOCATION_FAIL_TIMEOUT);
+	zassert_equal(step.action, STUN_TXN_FAILED);
+	zassert_equal(alloc.channels[1].peer.ss_family, NET_AF_UNSPEC);
+	zassert_equal(alloc.permissions[1].peer.ss_family, NET_AF_UNSPEC);
+
+	zassert_ok(turn_channel_bind_start(&alloc, net_sad(&peer_b), txid1, now_ms, &step));
+	zassert_ok(deliver(&mismatch));
+	zassert_equal(alloc.state, TURN_ALLOCATION_FAILED);
+	zassert_equal(alloc.error_code, 437U);
+	zassert_equal(alloc.channels[0].peer.ss_family, NET_AF_UNSPEC);
+	zassert_equal(alloc.permissions[0].peer.ss_family, NET_AF_UNSPEC);
+	zassert_equal(turn_channel_bind_start(&alloc, net_sad(&peer_a), txid3, now_ms, &step),
+		      -EPERM);
+}
+
+/* A 438 to a ChannelBind request: the same request, with the channel and the
+ * peer, goes out again with the new nonce, and the binding counts from that
+ * one.
+ */
+ZTEST(turn, test_channel_bind_stale_nonce)
+{
+	static const uint8_t second[] = {0x40, 0x01, 0x00, 0x00};
+	const struct response_spec stale = {
+		.error_code = 438U,
+		.realm = REALM,
+		.nonce = "a-new-nonce-of-the-server",
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+	struct net_sockaddr_storage peer_a;
+	struct net_sockaddr_storage peer_b;
+	struct net_sockaddr_storage got;
+	const uint8_t *value = NULL;
+	uint16_t value_len = 0U;
+	struct stun_msg m = {0};
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	addr_set_ipv4(&peer_a, 10U, 5000U);
+	addr_set_ipv4(&peer_b, 11U, 5000U);
+	allocate_md5();
+	bind_channel(net_sad(&peer_a), 0U);
+	zassert_ok(turn_channel_bind_start(&alloc, net_sad(&peer_b), txid3, 1000U, &step));
+	zassert_ok(deliver(&stale));
+	zassert_equal(alloc.state, TURN_ALLOCATION_CHALLENGED);
+	zassert_ok(turn_allocation_authenticate(&alloc, NULL, NULL, txid1, 5000U, &step));
+	zassert_ok(stun_parse(step.tx, step.tx_len, &m));
+	zassert_equal(m.type, stun_msg_type_compose(WIRE_METHOD_CHANNEL_BIND, STUN_CLASS_REQUEST));
+	zassert_ok(stun_find_attr(&m, WIRE_ATTR_CHANNEL_NUMBER, &value, &value_len));
+	zassert_mem_equal(value, second, sizeof(second));
+	zassert_ok(stun_get_xor_address(&m, TURN_ATTR_XOR_PEER_ADDRESS, net_sad(&got)));
+	zassert_true(net_sockaddr_cmp(net_sad(&got), net_sad(&peer_b)));
+	zassert_ok(deliver(&(struct response_spec){.key = md5_key, .key_len = sizeof(md5_key)}));
+	zassert_equal(alloc.state, TURN_ALLOCATION_ALLOCATED);
+	zassert_true(net_sockaddr_cmp(net_sad(&alloc.channels[1].peer), net_sad(&peer_b)));
+	zassert_equal(alloc.channels[1].expires_ms, 5000U + CHANNEL_LIFETIME_MS);
+	zassert_equal(alloc.permissions[1].expires_ms, 5000U + PERMISSION_LIFETIME_MS);
+}
+
+/* A full table takes no other peer, also while a binding that has run out
+ * keeps its entry: for 300 seconds only its own peer is bound again, to the
+ * same channel. After that the entry and its channel go to another peer. A
+ * peer whose IP address finds no room among the permissions is not bound.
+ */
+ZTEST(turn, test_channel_entries)
+{
+	static const uint8_t first[] = {0x40, 0x00, 0x00, 0x00};
+	const uint32_t free_ms = CHANNEL_LIFETIME_MS + CHANNEL_REUSE_WAIT_MS;
+	struct net_sockaddr_storage peer;
+	struct net_sockaddr_storage other;
+	const uint8_t *value = NULL;
+	uint16_t value_len = 0U;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	allocate_md5();
+	for (uint16_t i = 0U; i < CONFIG_TURN_MAX_CHANNELS; i++) {
+		addr_set_ipv4(&peer, 10U, 5000U + i);
+		bind_channel(net_sad(&peer), 0U);
+	}
+	addr_set_ipv4(&other, 10U, 9000U);
+	zassert_equal(turn_channel_bind_start(&alloc, net_sad(&other), txid3, 1000U, &step),
+		      -ENOSPC);
+	zassert_equal(alloc.state, TURN_ALLOCATION_ALLOCATED);
+	zassert_equal(turn_channel_bind_start(&alloc, net_sad(&other), txid3, free_ms - 1U, &step),
+		      -ENOSPC);
+
+	addr_set_ipv4(&peer, 10U, 5000U);
+	zassert_ok(turn_channel_bind_start(&alloc, net_sad(&peer), txid3, free_ms - 1U, &step));
+	zassert_true(request_has(WIRE_ATTR_CHANNEL_NUMBER, &value, &value_len));
+	zassert_mem_equal(value, first, sizeof(first));
+	zassert_ok(deliver(&(struct response_spec){.key = md5_key, .key_len = sizeof(md5_key)}));
+	zassert_equal(alloc.channels[0].expires_ms, free_ms - 1U + CHANNEL_LIFETIME_MS);
+
+	zassert_ok(turn_channel_bind_start(&alloc, net_sad(&other), txid3, free_ms, &step));
+	zassert_true(request_has(WIRE_ATTR_CHANNEL_NUMBER, &value, &value_len));
+	zassert_equal(sys_get_be16(value), WIRE_CHANNEL_FIRST + 1U);
+	zassert_ok(deliver(&(struct response_spec){.key = md5_key, .key_len = sizeof(md5_key)}));
+	zassert_true(net_sockaddr_cmp(net_sad(&alloc.channels[1].peer), net_sad(&other)));
+
+	memset(&alloc, 0, sizeof(alloc));
+	allocate_md5();
+	for (uint8_t i = 0U; i < CONFIG_TURN_MAX_PERMISSIONS; i++) {
+		addr_set_ipv4(&peer, 10U + i, 5000U);
+		permit(net_sad(&peer), 0U);
+	}
+	addr_set_ipv4(&other, 100U, 5000U);
+	zassert_equal(turn_channel_bind_start(&alloc, net_sad(&other), txid3, 1000U, &step),
+		      -ENOSPC);
+	zassert_equal(alloc.channels[0].peer.ss_family, NET_AF_UNSPEC);
+}
+
+/* Arguments a ChannelBind request cannot take are refused, and deleting the
+ * allocation lets its channel bindings go.
+ */
+ZTEST(turn, test_channel_bind_arguments)
+{
+	const struct response_spec released = {
+		.has_lifetime = true,
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+	struct net_sockaddr_storage peer;
+	struct net_sockaddr_in6 peer6 = {.sin6_family = NET_AF_INET6, .sin6_port = 1U};
+	struct stun_txn_step other = {0};
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	addr_set_ipv4(&peer, 10U, 5000U);
+	zassert_equal(turn_channel_bind_start(&alloc, net_sad(&peer), txid3, 0U, &step), -EPERM);
+	allocate_md5();
+	zassert_equal(turn_channel_bind_start(NULL, net_sad(&peer), txid3, 0U, &step), -EINVAL);
+	zassert_equal(turn_channel_bind_start(&alloc, NULL, txid3, 0U, &step), -EINVAL);
+	zassert_equal(turn_channel_bind_start(&alloc, net_sad(&peer), NULL, 0U, &step), -EINVAL);
+	zassert_equal(turn_channel_bind_start(&alloc, net_sad(&peer), txid3, 0U, NULL), -EINVAL);
+	zassert_equal(turn_channel_bind_start(&alloc, (struct net_sockaddr *)&peer6, txid3, 0U,
+					      &step),
+		      -EINVAL);
+
+	zassert_ok(turn_channel_bind_start(&alloc, net_sad(&peer), txid3, 0U, &step));
+	zassert_equal(turn_channel_bind_start(&alloc, net_sad(&peer), txid3, 0U, &other),
+		      -EALREADY);
+	zassert_ok(deliver(&(struct response_spec){.key = md5_key, .key_len = sizeof(md5_key)}));
+
+	zassert_ok(turn_refresh_start(&alloc, 0U, txid2, 0U, &step));
+	zassert_ok(deliver(&released));
+	zassert_equal(alloc.state, TURN_ALLOCATION_RELEASED);
+	zassert_equal(alloc.channels[0].peer.ss_family, NET_AF_UNSPEC);
+	zassert_equal(turn_channel_bind_start(&alloc, net_sad(&peer), txid3, 0U, &step), -EPERM);
+}
+
+/* A ChannelData message to the peer of a channel: the number, the length and
+ * the data, without padding. One is built for the address and port the channel
+ * is bound to only, with or without data, and with a transaction in flight.
+ */
+ZTEST(turn, test_channel_data_build)
+{
+	static const uint8_t message[] = {0x40, 0x01, 0x00, 0x05, 'h', 'e', 'l', 'l', 'o'};
+	static const uint8_t empty[] = {0x40, 0x01, 0x00, 0x00};
+	struct net_sockaddr_storage peer_a;
+	struct net_sockaddr_storage peer_b;
+	struct net_sockaddr_storage unbound;
+	uint8_t buf[sizeof(message) + 1U];
+	int len = 0;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	addr_set_ipv4(&peer_a, 10U, 5000U);
+	addr_set_ipv4(&peer_b, 10U, 6000U);
+	addr_set_ipv4(&unbound, 10U, 7000U);
+	allocate_md5();
+	zassert_equal(turn_channel_data_build(&alloc, net_sad(&peer_b), payload, sizeof(payload),
+					      0U, buf, sizeof(buf)),
+		      -EPERM);
+	bind_channel(net_sad(&peer_a), 0U);
+	bind_channel(net_sad(&peer_b), 0U);
+
+	memset(buf, 0xAA, sizeof(buf));
+	len = turn_channel_data_build(&alloc, net_sad(&peer_b), payload, sizeof(payload), 0U, buf,
+				      sizeof(buf));
+	zassert_equal(len, sizeof(message));
+	zassert_mem_equal(buf, message, sizeof(message));
+	zassert_equal(buf[sizeof(message)], 0xAA);
+
+	len = turn_channel_data_build(&alloc, net_sad(&peer_b), NULL, 0U, 0U, buf, sizeof(buf));
+	zassert_equal(len, sizeof(empty));
+	zassert_mem_equal(buf, empty, sizeof(empty));
+
+	zassert_equal(turn_channel_data_build(&alloc, net_sad(&unbound), payload, sizeof(payload),
+					      0U, buf, sizeof(buf)),
+		      -EPERM);
+	zassert_equal(turn_channel_data_build(&alloc, net_sad(&peer_b), payload, sizeof(payload),
+					      0U, buf, sizeof(message) - 1U),
+		      -EMSGSIZE);
+	zassert_equal(turn_channel_data_build(&alloc, net_sad(&peer_b), payload, sizeof(payload),
+					      0U, buf, 3U),
+		      -EMSGSIZE);
+	zassert_equal(turn_channel_data_build(&alloc, net_sad(&peer_b), payload, sizeof(payload),
+					      0U, buf, sizeof(message)),
+		      sizeof(message));
+
+	zassert_equal(turn_channel_data_build(NULL, net_sad(&peer_b), payload, sizeof(payload), 0U,
+					      buf, sizeof(buf)),
+		      -EINVAL);
+	zassert_equal(turn_channel_data_build(&alloc, NULL, payload, sizeof(payload), 0U, buf,
+					      sizeof(buf)),
+		      -EINVAL);
+	zassert_equal(turn_channel_data_build(&alloc, net_sad(&peer_b), payload, sizeof(payload),
+					      0U, NULL, sizeof(buf)),
+		      -EINVAL);
+	zassert_equal(turn_channel_data_build(&alloc, net_sad(&peer_b), NULL, 1U, 0U, buf,
+					      sizeof(buf)),
+		      -EINVAL);
+	zassert_equal(turn_channel_data_build(&alloc, net_sad(&peer_b), payload, 65536U, 0U, buf,
+					      sizeof(buf)),
+		      -EINVAL);
+
+	zassert_ok(turn_refresh_start(&alloc, 600U, txid2, 0U, &step));
+	zassert_equal(turn_channel_data_build(&alloc, net_sad(&peer_b), payload, sizeof(payload),
+					      0U, buf, sizeof(buf)),
+		      sizeof(message));
+}
+
+/* A ChannelData message of the server gives the peer of its channel and the
+ * data, with or without bytes after the data. One that is not from the server,
+ * is cut short, or is on a channel without a binding is refused, and so is one
+ * that arrives before the ChannelBind transaction has succeeded.
+ */
+ZTEST(turn, test_channel_data_parse)
+{
+	struct net_sockaddr_storage peer_a;
+	struct net_sockaddr_storage peer_b;
+	struct net_sockaddr_storage elsewhere;
+	struct net_sockaddr_storage got;
+	const uint8_t *data = NULL;
+	size_t data_len = 0U;
+	size_t len = 0U;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	addr_set_ipv4(&peer_a, 10U, 5000U);
+	addr_set_ipv4(&peer_b, 11U, 6000U);
+	addr_set_ipv4(&elsewhere, 9U, 3478U);
+	allocate_md5();
+	bind_channel(net_sad(&peer_a), 0U);
+
+	zassert_ok(turn_channel_bind_start(&alloc, net_sad(&peer_b), txid1, 0U, &step));
+	len = channel_data(WIRE_CHANNEL_FIRST + 1U, payload, sizeof(payload), 0U);
+	zassert_equal(turn_channel_data_parse(&alloc, net_sad(&server), response, len, 0U, &got,
+					      &data, &data_len),
+		      -EPERM);
+	zassert_ok(deliver(&(struct response_spec){.key = md5_key, .key_len = sizeof(md5_key)}));
+
+	len = channel_data(WIRE_CHANNEL_FIRST + 1U, payload, sizeof(payload), 0U);
+	zassert_ok(turn_channel_data_parse(&alloc, net_sad(&server), response, len, 0U, &got,
+					   &data, &data_len));
+	zassert_true(net_sockaddr_cmp(net_sad(&got), net_sad(&peer_b)));
+	zassert_equal(data_len, sizeof(payload));
+	zassert_mem_equal(data, payload, sizeof(payload));
+	zassert_equal_ptr(data, response + 4U);
+
+	len = channel_data(WIRE_CHANNEL_FIRST, payload, sizeof(payload), 3U);
+	zassert_ok(turn_channel_data_parse(&alloc, net_sad(&server), response, len, 0U, &got,
+					   &data, &data_len));
+	zassert_true(net_sockaddr_cmp(net_sad(&got), net_sad(&peer_a)));
+	zassert_equal(data_len, sizeof(payload));
+
+	len = channel_data(WIRE_CHANNEL_FIRST, payload, 0U, 0U);
+	zassert_ok(turn_channel_data_parse(&alloc, net_sad(&server), response, len, 0U, &got,
+					   &data, &data_len));
+	zassert_equal(data_len, 0U);
+
+	len = channel_data(WIRE_CHANNEL_FIRST, payload, sizeof(payload), 0U);
+	zassert_equal(turn_channel_data_parse(&alloc, net_sad(&elsewhere), response, len, 0U, &got,
+					      &data, &data_len),
+		      -EACCES);
+	zassert_equal(turn_channel_data_parse(&alloc, net_sad(&server), response, len - 1U, 0U,
+					      &got, &data, &data_len),
+		      -EBADMSG);
+	zassert_equal(turn_channel_data_parse(&alloc, net_sad(&server), response, 3U, 0U, &got,
+					      &data, &data_len),
+		      -EBADMSG);
+	zassert_equal(turn_channel_data_parse(&alloc, net_sad(&server), response, 0U, 0U, &got,
+					      &data, &data_len),
+		      -ENOENT);
+
+	len = channel_data(WIRE_CHANNEL_FIRST + 2U, payload, sizeof(payload), 0U);
+	zassert_equal(turn_channel_data_parse(&alloc, net_sad(&server), response, len, 0U, &got,
+					      &data, &data_len),
+		      -EPERM);
+	len = channel_data(0x4FFFU, payload, sizeof(payload), 0U);
+	zassert_equal(turn_channel_data_parse(&alloc, net_sad(&server), response, len, 0U, &got,
+					      &data, &data_len),
+		      -EPERM);
+	len = channel_data(0x5000U, payload, sizeof(payload), 0U);
+	zassert_equal(turn_channel_data_parse(&alloc, net_sad(&server), response, len, 0U, &got,
+					      &data, &data_len),
+		      -ENOENT);
+	len = channel_data(0x3FFFU, payload, sizeof(payload), 0U);
+	zassert_equal(turn_channel_data_parse(&alloc, net_sad(&server), response, len, 0U, &got,
+					      &data, &data_len),
+		      -ENOENT);
+
+	len = channel_data(WIRE_CHANNEL_FIRST, payload, sizeof(payload), 0U);
+	zassert_equal(turn_channel_data_parse(NULL, net_sad(&server), response, len, 0U, &got,
+					      &data, &data_len),
+		      -EINVAL);
+	zassert_equal(turn_channel_data_parse(&alloc, NULL, response, len, 0U, &got, &data,
+					      &data_len),
+		      -EINVAL);
+	zassert_equal(turn_channel_data_parse(&alloc, net_sad(&server), NULL, len, 0U, &got, &data,
+					      &data_len),
+		      -EINVAL);
+	zassert_equal(turn_channel_data_parse(&alloc, net_sad(&server), response, len, 0U, NULL,
+					      &data, &data_len),
+		      -EINVAL);
+	zassert_equal(turn_channel_data_parse(&alloc, net_sad(&server), response, len, 0U, &got,
+					      NULL, &data_len),
+		      -EINVAL);
+	zassert_equal(turn_channel_data_parse(&alloc, net_sad(&server), response, len, 0U, &got,
+					      &data, NULL),
+		      -EINVAL);
+}
+
+/* The data of a channel passes while its binding, the permission of its peer
+ * and the allocation are all in force. A ChannelBind transaction refreshes the
+ * first two, a CreatePermission transaction the permission alone.
+ */
+ZTEST(turn, test_channel_runs_out)
+{
+	static const uint8_t txid[STUN_TXID_SIZE] = {5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5};
+	const struct response_spec refreshed = {
+		.has_lifetime = true,
+		.lifetime_s = 3600U,
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+	const uint32_t permit_ms = 400U * MSEC_PER_SEC;
+	struct net_sockaddr_storage peer;
+	struct net_sockaddr_storage got;
+	const uint8_t *data = NULL;
+	uint8_t buf[MSG_SIZE] = {0};
+	size_t data_len = 0U;
+	size_t len = 0U;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	addr_set_ipv4(&peer, 10U, 5000U);
+	allocate_md5();
+	zassert_equal(alloc.expires_ms, 600U * MSEC_PER_SEC);
+	bind_channel(net_sad(&peer), 0U);
+	len = channel_data(WIRE_CHANNEL_FIRST, payload, sizeof(payload), 0U);
+
+	/* The permission of the peer runs out before the binding. */
+	zassert_true(turn_channel_data_build(&alloc, net_sad(&peer), payload, sizeof(payload),
+					     PERMISSION_LIFETIME_MS - 1U, buf, sizeof(buf)) > 0);
+	zassert_ok(turn_channel_data_parse(&alloc, net_sad(&server), response, len,
+					   PERMISSION_LIFETIME_MS - 1U, &got, &data, &data_len));
+	zassert_equal(turn_channel_data_build(&alloc, net_sad(&peer), payload, sizeof(payload),
+					      PERMISSION_LIFETIME_MS, buf, sizeof(buf)),
+		      -EPERM);
+	zassert_equal(turn_channel_data_parse(&alloc, net_sad(&server), response, len,
+					      PERMISSION_LIFETIME_MS, &got, &data, &data_len),
+		      -EPERM);
+
+	/* The allocation runs out with the binding and a new permission in force. */
+	permit(net_sad(&peer), permit_ms);
+	zassert_true(turn_channel_data_build(&alloc, net_sad(&peer), payload, sizeof(payload),
+					     alloc.expires_ms - 1U, buf, sizeof(buf)) > 0);
+	zassert_ok(turn_refresh_start(&alloc, 3600U, txid2, alloc.expires_ms - 1U, &step));
+	zassert_ok(deliver(&refreshed));
+	len = channel_data(WIRE_CHANNEL_FIRST, payload, sizeof(payload), 0U);
+
+	/* The binding runs out with the permission and the allocation in force. */
+	zassert_true(turn_channel_data_build(&alloc, net_sad(&peer), payload, sizeof(payload),
+					     CHANNEL_LIFETIME_MS - 1U, buf, sizeof(buf)) > 0);
+	zassert_ok(turn_channel_data_parse(&alloc, net_sad(&server), response, len,
+					   CHANNEL_LIFETIME_MS - 1U, &got, &data, &data_len));
+	zassert_equal(turn_channel_data_build(&alloc, net_sad(&peer), payload, sizeof(payload),
+					      CHANNEL_LIFETIME_MS, buf, sizeof(buf)),
+		      -EPERM);
+	zassert_equal(turn_channel_data_parse(&alloc, net_sad(&server), response, len,
+					      CHANNEL_LIFETIME_MS, &got, &data, &data_len),
+		      -EPERM);
+	zassert_true(turn_send_build(&alloc, net_sad(&peer), payload, sizeof(payload), txid,
+				     CHANNEL_LIFETIME_MS, buf, sizeof(buf)) > 0);
+
+	/* Bound again, the channel carries data for 600 seconds more. */
+	bind_channel(net_sad(&peer), CHANNEL_LIFETIME_MS);
+	len = channel_data(WIRE_CHANNEL_FIRST, payload, sizeof(payload), 0U);
+	zassert_true(turn_channel_data_build(&alloc, net_sad(&peer), payload, sizeof(payload),
+					     CHANNEL_LIFETIME_MS + 1U, buf, sizeof(buf)) > 0);
+	zassert_ok(turn_channel_data_parse(&alloc, net_sad(&server), response, len,
+					   CHANNEL_LIFETIME_MS + 1U, &got, &data, &data_len));
+}
+
+/* The channels end with the allocation: once it has run out, no ChannelData
+ * message is built or taken, and a Refresh transaction that succeeds brings
+ * the binding back.
+ */
+ZTEST(turn, test_channels_end_with_the_allocation)
+{
+	const struct response_spec refreshed = {
+		.has_lifetime = true,
+		.lifetime_s = 600U,
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+	const uint32_t bind_ms = 400U * MSEC_PER_SEC;
+	const uint32_t end_ms = 600U * MSEC_PER_SEC;
+	struct net_sockaddr_storage peer;
+	struct net_sockaddr_storage got;
+	const uint8_t *data = NULL;
+	uint8_t buf[MSG_SIZE] = {0};
+	size_t data_len = 0U;
+	size_t len = 0U;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	addr_set_ipv4(&peer, 10U, 5000U);
+	allocate_md5();
+	zassert_equal(alloc.expires_ms, end_ms);
+	bind_channel(net_sad(&peer), bind_ms);
+	len = channel_data(WIRE_CHANNEL_FIRST, payload, sizeof(payload), 0U);
+
+	zassert_true(turn_channel_data_build(&alloc, net_sad(&peer), payload, sizeof(payload),
+					     end_ms - 1U, buf, sizeof(buf)) > 0);
+	zassert_ok(turn_channel_data_parse(&alloc, net_sad(&server), response, len, end_ms - 1U,
+					   &got, &data, &data_len));
+	zassert_equal(turn_channel_data_build(&alloc, net_sad(&peer), payload, sizeof(payload),
+					      end_ms, buf, sizeof(buf)),
+		      -EPERM);
+	zassert_equal(turn_channel_data_parse(&alloc, net_sad(&server), response, len, end_ms,
+					      &got, &data, &data_len),
+		      -EPERM);
+
+	zassert_ok(turn_refresh_start(&alloc, 600U, txid2, end_ms, &step));
+	zassert_ok(deliver(&refreshed));
+	zassert_true(turn_channel_data_build(&alloc, net_sad(&peer), payload, sizeof(payload),
+					     end_ms, buf, sizeof(buf)) > 0);
+	len = channel_data(WIRE_CHANNEL_FIRST, payload, sizeof(payload), 0U);
+	zassert_ok(turn_channel_data_parse(&alloc, net_sad(&server), response, len, end_ms, &got,
+					   &data, &data_len));
+}
+
+/* A ChannelData message is no Data indication and no response, and neither of
+ * those is a ChannelData message: each parser returns -ENOENT for what is not
+ * its own.
+ */
+ZTEST(turn, test_channel_datagram_routing)
+{
+	const struct response_spec refreshed = {
+		.has_lifetime = true,
+		.lifetime_s = 600U,
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+	struct net_sockaddr_storage peer;
+	struct net_sockaddr_storage got;
+	const uint8_t *data = NULL;
+	size_t data_len = 0U;
+	size_t len = 0U;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	addr_set_ipv4(&peer, 10U, 5000U);
+	allocate_md5();
+	bind_channel(net_sad(&peer), 0U);
+
+	zassert_ok(turn_refresh_start(&alloc, 600U, txid2, 0U, &step));
+	len = channel_data(WIRE_CHANNEL_FIRST, payload, sizeof(payload), 0U);
+	zassert_ok(turn_channel_data_parse(&alloc, net_sad(&server), response, len, 0U, &got,
+					   &data, &data_len));
+	zassert_equal(turn_data_parse(&alloc, net_sad(&server), response, len, 0U, &got, &data,
+				      &data_len),
+		      -ENOENT);
+	zassert_equal(turn_allocation_on_datagram(&alloc, net_sad(&server), response, len),
+		      -ENOENT);
+	zassert_equal(alloc.state, TURN_ALLOCATION_IN_FLIGHT);
+
+	len = data_indication(&(struct data_spec){
+		.peer = net_sad(&peer), .has_data = true, .data = payload,
+		.data_len = sizeof(payload),
+	});
+	zassert_equal(turn_channel_data_parse(&alloc, net_sad(&server), response, len, 0U, &got,
+					      &data, &data_len),
+		      -ENOENT);
+	zassert_ok(turn_data_parse(&alloc, net_sad(&server), response, len, 0U, &got, &data,
+				   &data_len));
+
+	len = respond(&refreshed);
+	zassert_equal(turn_channel_data_parse(&alloc, net_sad(&server), response, len, 0U, &got,
+					      &data, &data_len),
+		      -ENOENT);
+	zassert_ok(turn_allocation_on_datagram(&alloc, net_sad(&server), response, len));
+	zassert_equal(alloc.state, TURN_ALLOCATION_ALLOCATED);
+}
+
+/* A channel for an IPv6 peer on an IPv6 relayed address: the request, the
+ * message to the peer and the one from it.
+ */
+ZTEST(turn, test_channel_ipv6)
+{
+	struct response_spec success = allocate_success(md5_key, sizeof(md5_key), false);
+	struct net_sockaddr_in6 relayed6;
+	struct net_sockaddr_in6 peer6;
+	struct net_sockaddr_storage peer4;
+	struct net_sockaddr_storage got;
+	const uint8_t *data = NULL;
+	uint8_t buf[MSG_SIZE] = {0};
+	struct stun_msg m = {0};
+	size_t data_len = 0U;
+	size_t len = 0U;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_IPV6);
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	addr_set_ipv6(&relayed6, 2U, 49152U);
+	addr_set_ipv6(&peer6, 10U, 5000U);
+	addr_set_ipv4(&peer4, 10U, 5000U);
+	success.relayed = (const struct net_sockaddr *)&relayed6;
+	allocate_until_authenticated(NONCE, NULL, 0U);
+	zassert_ok(deliver(&success));
+
+	zassert_equal(turn_channel_bind_start(&alloc, net_sad(&peer4), txid3, 0U, &step), -EINVAL);
+	zassert_ok(turn_channel_bind_start(&alloc, (const struct net_sockaddr *)&peer6, txid3, 0U,
+					   &step));
+	zassert_ok(stun_parse(step.tx, step.tx_len, &m));
+	zassert_ok(stun_get_xor_address(&m, TURN_ATTR_XOR_PEER_ADDRESS, net_sad(&got)));
+	zassert_true(net_sockaddr_cmp(net_sad(&got), (const struct net_sockaddr *)&peer6));
+	zassert_ok(deliver(&(struct response_spec){.key = md5_key, .key_len = sizeof(md5_key)}));
+	zassert_true(net_sockaddr_cmp(net_sad(&alloc.channels[0].peer),
+				      (const struct net_sockaddr *)&peer6));
+
+	zassert_equal(turn_channel_data_build(&alloc, (const struct net_sockaddr *)&peer6, payload,
+					      sizeof(payload), 0U, buf, sizeof(buf)),
+		      4 + sizeof(payload));
+	len = channel_data(WIRE_CHANNEL_FIRST, payload, sizeof(payload), 0U);
+	zassert_ok(turn_channel_data_parse(&alloc, net_sad(&server), response, len, 0U, &got,
+					   &data, &data_len));
+	zassert_true(net_sockaddr_cmp(net_sad(&got), (const struct net_sockaddr *)&peer6));
+	zassert_equal(data_len, sizeof(payload));
+}
