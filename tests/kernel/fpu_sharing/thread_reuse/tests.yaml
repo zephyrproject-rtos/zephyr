@@ -16,3 +16,12 @@ tests:
     extra_configs:
       - CONFIG_SMP=y
       - CONFIG_MP_MAX_NUM_CPUS=2
+  kernel.fpu_sharing.thread_reuse.dead_thread_fp_access:
+    platform_allow:
+      - qemu_riscv32
+      - qemu_riscv64
+    integration_platforms:
+      - qemu_riscv32
+    extra_configs:
+      - CONFIG_TRACING=y
+      - CONFIG_TRACING_USER=y
