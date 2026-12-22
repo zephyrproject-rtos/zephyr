@@ -153,6 +153,26 @@ static void port_hybrid_tt_addr_invalidate(struct ptp_port *port)
 	port_hybrid_fallback_reset(port);
 }
 
+static void port_hybrid_tt_addr_from_best(struct ptp_port *port)
+{
+	struct ptp_msg *last = NULL;
+
+	/* The Announce that made a timeTransmitter the best one came before its
+	 * selection, so port_announce_msg_process() did not take its address.
+	 * Take it from the latest Announce of its record.
+	 */
+	if (port->best != NULL) {
+		last = (struct ptp_msg *)k_fifo_peek_tail(&port->best->messages);
+	}
+
+	if (last == NULL) {
+		port_hybrid_tt_addr_invalidate(port);
+		return;
+	}
+
+	port_hybrid_tt_addr_update(port, last);
+}
+
 static void port_hybrid_delay_resp_received(struct ptp_port *port __maybe_unused)
 {
 #if !defined(CONFIG_PTP_NETWORK_MODE_HYBRID_NO_FALLBACK)
@@ -198,6 +218,10 @@ static void port_hybrid_tt_addr_update(struct ptp_port *port __unused, struct pt
 }
 
 static void port_hybrid_tt_addr_invalidate(struct ptp_port *port __unused)
+{
+}
+
+static void port_hybrid_tt_addr_from_best(struct ptp_port *port __unused)
 {
 }
 
@@ -1998,6 +2022,28 @@ enum ptp_port_event ptp_port_event_gen(struct ptp_port *port, int idx)
 	return event;
 }
 
+/**
+ * @brief Forget the time receiver state that can belong to another time transmitter.
+ *
+ * A cached Sync or Follow_Up of the previous time transmitter could pair with
+ * a message of the new one that has the same sequence ID. In hybrid mode,
+ * unicast Delay_Req messages must go to the selected time transmitter.
+ * Pending Delay_Req messages stay: a Delay_Resp is accepted only from the
+ * parent.
+ *
+ * @param port Port that becomes a time receiver, or whose selected time
+ *             transmitter changed while it stays a time receiver.
+ */
+static void port_time_receiver_restart(struct ptp_port *port)
+{
+	if (port->last_sync_fup != NULL) {
+		ptp_msg_unref(port->last_sync_fup);
+		port->last_sync_fup = NULL;
+	}
+
+	port_hybrid_tt_addr_from_best(port);
+}
+
 void ptp_port_event_handle(struct ptp_port *port, enum ptp_port_event event, bool tt_diff)
 {
 	const struct ptp_current_ds *cds = ptp_clock_current_ds();
@@ -2013,6 +2059,17 @@ void ptp_port_event_handle(struct ptp_port *port, enum ptp_port_event event, boo
 		 * not advertise it.
 		 */
 		port->port_ds.log_sync_interval = CONFIG_PTP_SYNC_LOG_INTERVAL;
+		/* The Delay_Req interval learned so far also belongs to the previous
+		 * time transmitter. The clock has no mean delay for the new path, so
+		 * the first Delay_Req does not wait for the rest of the old interval.
+		 */
+		port->port_ds.log_min_delay_req_interval = CONFIG_PTP_MIN_DELAY_REQ_LOG_INTERVAL;
+		if (port->port_ds.delay_mechanism == PTP_DM_E2E) {
+			port_timer_set_timeout_random(&port->timers.delay, 0, 2,
+						      port->port_ds.log_min_delay_req_interval);
+		}
+		/* The port can stay a time receiver, with no state change below */
+		port_time_receiver_restart(port);
 	}
 
 	if (!port_state_update(port, event, tt_diff)) {
@@ -2068,6 +2125,8 @@ void ptp_port_event_handle(struct ptp_port *port, enum ptp_port_event event, boo
 		port_hybrid_tt_addr_invalidate(port);
 		__fallthrough;
 	case PTP_PS_TIME_RECEIVER:
+		/* The port was not a time receiver: its cache can be from an earlier time */
+		port_time_receiver_restart(port);
 		port_timer_set_timeout_random(&port->timers.announce,
 					      port->port_ds.announce_receipt_timeout,
 					      1,
