@@ -35,6 +35,10 @@ properties:
       property is ignored, and the fractional divisor is recomputed dynamically
       on every baud rate change.
 
+  fifo-size:
+    type: int
+    description: Size of FIFO
+
   io-mapped:
     type: boolean
     description: specify registers are IO mapped or memory mapped
