@@ -10,6 +10,7 @@
 #include "st_morpho_connector.dtsi"
 
 #include <zephyr/dt-bindings/input/input-event-codes.h>
+#include <zephyr/dt-bindings/usb-c/pd.h>
 
 / {
 	compatible = "st,stm32h7p5ii-nucleo";
@@ -25,6 +26,7 @@
 		pwm-led2 = &blue_pwm_led;
 		sw0 = &user_button;
 		rtc = &rtc;
+		usbc-port0 = &usb1_port;
 		volt-sensor0 = &vref1;
 		volt-sensor1 = &vref3;
 		volt-sensor2 = &vddcore;
@@ -67,6 +69,17 @@
 		};
 	};
 
+	ports {
+		usb1_port: usbc-port {
+			compatible = "usb-c-connector";
+			tcpc = <&ucpd1>;
+			vbus = <&usb1_vbus>;
+			data-role = "device";
+			power-role = "sink";
+			sink-pdos = <PDO_FIXED(5000, 500, PDO_FIXED_USB_COMM)>;
+		};
+	};
+
 	pwmleds {
 		compatible = "pwm-leds";
 
@@ -81,6 +94,14 @@
 		blue_pwm_led: led_2_pwm {
 			pwms = <&pwm10 1 PWM_MSEC(20) PWM_POLARITY_NORMAL>;
 		};
+	};
+
+	/* VBUS on USB1 Type-C port (CN13) */
+	usb1_vbus: vbus-usb1 {
+		compatible = "zephyr,usb-c-vbus-adc";
+		io-channels = <&adc4 17>;
+		output-ohms = <100000>;
+		full-ohms = <(68000 + 100000)>;
 	};
 };
 
@@ -255,9 +276,63 @@
 	status = "okay";
 };
 
+/* User USB1 port and associated peripherals */
+zephyr_udc0: &usbotg_fs {
+	pinctrl-0 = <&otg_fs_dm_pa11 &otg_fs_dp_pa12>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&ucpd1 {
+	pinctrl-0 = <&ucpd1_cc1_pa8 &ucpd1_cc2_pa9>;
+	pinctrl-names = "default";
+	dead-battery;
+	status = "okay";
+};
+
+&gpiof {
+	/*
+	 * Pull /DB pin of the on-board TCPP01-M12 high to disable
+	 * dead-battery mode and allow CCx signals to pass through.
+	 * This is necessary to use the UCPD1 peripheral.
+	 */
+	tcpp01-dbn-hog {
+		gpio-hog;
+		gpios = <5 GPIO_ACTIVE_HIGH>;
+		output-high;
+	};
+};
+
+/* ADC4 - used for VBUS_DETECT */
+&adc34_common {
+	/* adc_ker_ck = HCLK/4 = 260 MHz / 4 = 65 MHz (must not exceed 80 MHz) */
+	clocks = <&rcc STM32_CLOCK(AHB3, 25)>,
+		 <&rcc (STM32_SRC_HCLK3 | STM32_CLOCK_DIV(4)) ADC_SEL(0)>,
+		 <&rcc (STM32_SRC_HCLK3 | STM32_CLOCK_DIV(4)) ADCDIV(2)>;
+	clock-names = "adcx", "adc_ker", "adc_pre";
+	status = "okay";
+};
+
+&adc4 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	pinctrl-0 = <&adc4_inp17_pe9>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	channel@11 {
+		reg = <17>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,resolution = <12>;
+		zephyr,oversampling = <1>;
+	};
+};
+
 /* ADC1 - used by analog sensors */
 &adc12_common {
-	/* adc_ker_ck = HCLK/4 = 260 MHz / 4 = 65 MHz (must not exceed 80 MHz) */
+	/* All ADCs share clocks - this must match adc34_common */
 	clocks = <&rcc STM32_CLOCK(AHB3, 24)>,
 		 <&rcc (STM32_SRC_HCLK3 | STM32_CLOCK_DIV(4)) ADC_SEL(0)>,
 		 <&rcc (STM32_SRC_HCLK3 | STM32_CLOCK_DIV(4)) ADCDIV(2)>;
@@ -282,15 +357,6 @@
 };
 
 /* ADC3 - used by analog sensors */
-&adc34_common {
-	/* All ADCs share clocks - this must match adc12_common */
-	clocks = <&rcc STM32_CLOCK(AHB3, 25)>,
-		 <&rcc (STM32_SRC_HCLK3 | STM32_CLOCK_DIV(4)) ADC_SEL(0)>,
-		 <&rcc (STM32_SRC_HCLK3 | STM32_CLOCK_DIV(4)) ADCDIV(2)>;
-	clock-names = "adcx", "adc_ker", "adc_pre";
-	status = "okay";
-};
-
 &adc3 {
 	status = "okay";
 };
