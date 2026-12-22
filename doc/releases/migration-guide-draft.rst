@@ -601,6 +601,10 @@ Display
      * - ``PANEL_PIXEL_FORMAT_NV12``
        - ``"nv12"``
 
+* The ``chunk-size`` property of :dtcompatible:`chipone,co5300` on the MSPI bus is removed. The
+  driver splits long data by the ``packet-data-limit`` property of the MSPI controller, so set
+  that property on the controller node instead. Without it the data is no longer split.
+
 DMA
 ===
 
