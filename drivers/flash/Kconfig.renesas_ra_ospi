@@ -13,5 +13,6 @@ config FLASH_RENESAS_RA_OSPI_B
 	select USE_RA_FSP_OSPI_B_NOR_FLASH
 	select FLASH_JESD216
 	select PINCTRL
+	select CACHE_MANAGEMENT if DCACHE
 	help
 	  Enable Octal-SPI Nor flash driver for RA series
