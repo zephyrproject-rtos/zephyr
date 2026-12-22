@@ -291,7 +291,7 @@ static int dwc_mipi_dsi_init(const struct device *dev)
 	};                                                                                         \
                                                                                                    \
 	static struct dwc_mipi_dsi_data mipi_dsi_data_##id;                                        \
-	DEVICE_DT_INST_DEFINE(id, &dwc_mipi_dsi_init, NULL, &mipi_dsi_data_##id,                   \
+	DEVICE_DT_INST_DEFINE(id, dwc_mipi_dsi_init, NULL, &mipi_dsi_data_##id,                    \
 			      &mipi_dsi_config_##id, POST_KERNEL, CONFIG_MIPI_DSI_INIT_PRIORITY,   \
 			      &dsi_dwc_api);
 

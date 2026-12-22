@@ -666,7 +666,7 @@ static int mipi_dsi_stm32_pm_action(const struct device *dev, enum pm_device_act
 		},										\
 	};											\
 	PM_DEVICE_DT_INST_DEFINE(inst, mipi_dsi_stm32_pm_action);				\
-	DEVICE_DT_INST_DEFINE(inst, &mipi_dsi_stm32_init, PM_DEVICE_DT_INST_GET(inst),		\
+	DEVICE_DT_INST_DEFINE(inst, mipi_dsi_stm32_init, PM_DEVICE_DT_INST_GET(inst),		\
 			      &stm32_dsi_data_##inst, &stm32_dsi_config_##inst,			\
 			      POST_KERNEL, CONFIG_MIPI_DSI_INIT_PRIORITY, &dsi_stm32_api);
 
