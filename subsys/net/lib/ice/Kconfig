@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-FileCopyrightText: Copyright (c) 2026 Kirill Shypachov
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig ICE
+	bool "ICE agent [EXPERIMENTAL]"
+	depends on STUN
+	select EXPERIMENTAL
+	help
+	  ICE agent as defined in RFC 8445, for one data stream with one
+	  component over UDP.
+
+if ICE
+
+endif # ICE
