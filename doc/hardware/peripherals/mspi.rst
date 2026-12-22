@@ -132,13 +132,10 @@ The mspi controller's bindings should reference mspi-controller.yaml as one of t
             #size-cells = <0x0>;
 
             clock-frequency = <0x17d7840>;
-            op-mode = "MSPI_CONTROLLER";
+            op-mode = "MSPI_OP_MODE_CONTROLLER";
             duplex = "MSPI_HALF_DUPLEX";
             ce-gpios = <&gpio0 0x5 0x1>, <&gpio0 0x12 0x1>;
             dqs-support;
-
-            pinctrl-0 = <&pinmux-mspi0>;
-            pinctrl-names = "default";
    };
 
 Here is an example for defining an MSPI device in device tree:
@@ -150,18 +147,17 @@ The mspi device's bindings should reference mspi-device.yaml as one of the base.
 
             mspi_dev0: mspi_dev0@0 {
                      status = "okay";
-                     compatible = "zephyr,mspi-emul-device";
+                     compatible = "zephyr,emul-device-mspi";
 
                      reg = <0x0>;
-                     size = <0x10000>;
 
                      mspi-max-frequency = <0x2dc6c00>;
                      mspi-io-mode = "MSPI_IO_MODE_QUAD";
                      mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
                      mspi-hardware-ce-num = <0x0>;
-                     read-instruction = <0xb>;
-                     write-instruction = <0x2>;
-                     instruction-length = "INSTR_1_BYTE";
+                     read-command = <0xb>;
+                     write-command = <0x2>;
+                     command-length = "INSTR_1_BYTE";
                      address-length = "ADDR_4_BYTE";
                      rx-dummy = <0x8>;
                      tx-dummy = <0x0>;
