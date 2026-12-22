@@ -54,11 +54,9 @@ static void serial_esp32_usb_isr(void *arg);
 
 static int serial_esp32_usb_poll_in(const struct device *dev, unsigned char *p_char)
 {
-	if (!usb_serial_jtag_ll_rxfifo_data_available()) {
+	if (usb_serial_jtag_ll_read_rxfifo(p_char, 1) != 1) {
 		return -1;
 	}
-
-	usb_serial_jtag_ll_read_rxfifo(p_char, 1);
 
 	return 0;
 }
@@ -261,6 +259,16 @@ static void IRAM_ATTR serial_esp32_usb_isr(void *arg)
 	 * not recover the data.
 	 */
 	if ((uart_intr_status & USB_SERIAL_JTAG_INTR_BUS_RESET) != 0U) {
+		/* Unread OUT data leaves stale bytes in the RX FIFO and the
+		 * data available flag set. Only a controller reset clears both.
+		 */
+		if (usb_serial_jtag_ll_rxfifo_data_available() != 0) {
+			uint32_t ena_mask = usb_serial_jtag_ll_get_intr_ena_status();
+
+			usb_serial_jtag_ll_reset_register();
+			usb_serial_jtag_ll_ena_intr_mask(ena_mask);
+		}
+
 		usb_serial_jtag_ll_clr_intsts_mask(USB_SERIAL_JTAG_INTR_TOKEN_REC_IN_EP1);
 		usb_serial_jtag_ll_ena_intr_mask(USB_SERIAL_JTAG_INTR_TOKEN_REC_IN_EP1);
 	}
