@@ -1,5 +1,5 @@
 /*
- * Copyright 2025 NXP
+ * Copyright 2025-2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -67,6 +67,10 @@ struct nxp_sar_adc_data {
 	 * and arrays having lower complexity.
 	 */
 	uint8_t logical_to_hw[32];
+	/* Sample duration (CTRn[INPSAMP]) used by each configured logical channel. */
+	uint8_t sample_cycles[32];
+	/* Sample duration of each channel group at driver initialization. */
+	uint8_t default_sample_cycles[3];
 #if IS_ENABLED(CONFIG_ADC_NXP_SAR_ADC_INTERRUPT)
 	struct k_sem done;
 #endif
@@ -250,6 +254,87 @@ static inline uint16_t nxp_sar_adc_read_cdata(const struct nxp_sar_adc_config *c
 	return 0U;
 }
 
+/*
+ * Sample duration register (CTRn[INPSAMP]) of a channel group, shared by all
+ * channels of the group (0: precision, 1: standard and internal, 2: external).
+ */
+static uint8_t nxp_sar_adc_get_sample_cycles(ADC_Type *base, uint32_t group)
+{
+	switch (group) {
+	case 0U:
+		return (uint8_t)(base->CTR0 & ADC_CTR0_INPSAMP_MASK);
+	case 1U:
+		return (uint8_t)(base->CTR1 & ADC_CTR1_INPSAMP_MASK);
+#if NXP_SAR_ADC_HAS_GROUP2_REGS && defined(ADC_CTR2_INPSAMP_MASK)
+	case 2U:
+		return (uint8_t)(base->CTR2 & ADC_CTR2_INPSAMP_MASK);
+#endif /* NXP_SAR_ADC_HAS_GROUP2_REGS && ADC_CTR2_INPSAMP_MASK */
+	default:
+		return 0U;
+	}
+}
+
+static void nxp_sar_adc_set_sample_cycles(ADC_Type *base, uint32_t group, uint8_t cycles)
+{
+	switch (group) {
+	case 0U:
+		base->CTR0 = (base->CTR0 & ~ADC_CTR0_INPSAMP_MASK) | ADC_CTR0_INPSAMP(cycles);
+		break;
+	case 1U:
+		base->CTR1 = (base->CTR1 & ~ADC_CTR1_INPSAMP_MASK) | ADC_CTR1_INPSAMP(cycles);
+		break;
+#if NXP_SAR_ADC_HAS_GROUP2_REGS && defined(ADC_CTR2_INPSAMP_MASK)
+	case 2U:
+		base->CTR2 = (base->CTR2 & ~ADC_CTR2_INPSAMP_MASK) | ADC_CTR2_INPSAMP(cycles);
+		break;
+#endif /* NXP_SAR_ADC_HAS_GROUP2_REGS && ADC_CTR2_INPSAMP_MASK */
+	default:
+		break;
+	}
+}
+
+/*
+ * Program the sample duration of each channel group used by the sequence.
+ * Channels of the same group share the register, so they must request the
+ * same duration.
+ */
+static int nxp_sar_adc_program_sample_cycles(const struct device *dev, uint32_t logical_mask)
+{
+	const struct nxp_sar_adc_config *config = dev->config;
+	const struct nxp_sar_adc_data *data = dev->data;
+	uint8_t group_cycles[ARRAY_SIZE(data->default_sample_cycles)] = {0};
+	uint8_t group_channel[ARRAY_SIZE(data->default_sample_cycles)] = {0};
+
+	for (uint8_t ch = 0U; ch < ARRAY_SIZE(data->logical_to_hw); ch++) {
+		if ((logical_mask & BIT(ch)) == 0U) {
+			continue;
+		}
+
+		uint32_t group = NXP_SAR_ADC_REGINDEX(data->logical_to_hw[ch]);
+
+		if (group >= ARRAY_SIZE(group_cycles)) {
+			return -EINVAL;
+		}
+
+		if (group_cycles[group] == 0U) {
+			group_cycles[group] = data->sample_cycles[ch];
+			group_channel[group] = ch;
+		} else if (group_cycles[group] != data->sample_cycles[ch]) {
+			LOG_ERR("channels %u and %u share a sample time register but request "
+				"different acquisition times", group_channel[group], ch);
+			return -EINVAL;
+		}
+	}
+
+	for (uint32_t group = 0U; group < ARRAY_SIZE(group_cycles); group++) {
+		if (group_cycles[group] != 0U) {
+			nxp_sar_adc_set_sample_cycles(config->base, group, group_cycles[group]);
+		}
+	}
+
+	return 0;
+}
+
 /* Setup HW channel chain based on sequence->channels bit mask, and then
  * start context sampling.
  *
@@ -279,6 +364,12 @@ static void adc_context_start_sampling(struct adc_context *ctx)
 	/* Build HW conversion chain. */
 	err = nxp_sar_adc_build_hw_conversion_chain(dev, sequence->channels,
 				&ncmr0, &ncmr1, &ncmr2, &enabled_channels);
+	if (err != 0) {
+		adc_context_complete(ctx, err);
+		return;
+	}
+
+	err = nxp_sar_adc_program_sample_cycles(dev, sequence->channels);
 	if (err != 0) {
 		adc_context_complete(ctx, err);
 		return;
@@ -423,6 +514,77 @@ static int nxp_sar_adc_read(const struct device *dev, const struct adc_sequence 
 	return nxp_sar_adc_read_async(dev, sequence, NULL);
 }
 
+/* Valid range of the CTRn[INPSAMP] sample duration, in conversion clock cycles. */
+#define NXP_SAR_ADC_INPSAMP_MIN		8U
+#define NXP_SAR_ADC_INPSAMP_MAX		0xFFU
+
+/* Convert a Zephyr acquisition time to a sample duration in conversion clock cycles. */
+static int nxp_sar_adc_acq_time_to_cycles(const struct device *dev, uint16_t acq_time,
+					  uint32_t *cycles)
+{
+	const struct nxp_sar_adc_config *config = dev->config;
+	uint32_t value = ADC_ACQ_TIME_VALUE(acq_time);
+	uint32_t clock_rate;
+	uint64_t divisor;
+
+	switch (ADC_ACQ_TIME_UNIT(acq_time)) {
+	case ADC_ACQ_TIME_TICKS:
+		*cycles = value;
+		return 0;
+	case ADC_ACQ_TIME_MICROSECONDS:
+		divisor = USEC_PER_SEC;
+		break;
+	case ADC_ACQ_TIME_NANOSECONDS:
+		divisor = NSEC_PER_SEC;
+		break;
+	default:
+		return -EINVAL;
+	}
+
+	if (clock_control_get_rate(config->clock_dev, config->clock_subsys, &clock_rate) != 0) {
+		return -EIO;
+	}
+
+	/* Conversion clock = module clock / (1 << ADCLKSEL), where implemented. */
+	if (NXP_SAR_ADC_MCR_ADCLKSEL_MASK != 0U) {
+		clock_rate >>= config->conv_clk_freq_div_factor;
+	}
+
+	*cycles = (uint32_t)DIV_ROUND_UP((uint64_t)clock_rate * value, divisor);
+
+	return 0;
+}
+
+/*
+ * Sample duration requested by a channel of the given group. ADC_ACQ_TIME_DEFAULT
+ * selects the group setting at driver initialization (hardware default).
+ */
+static int nxp_sar_adc_resolve_sample_cycles(const struct device *dev, uint32_t group,
+					     uint16_t acq_time, uint8_t *cycles)
+{
+	const struct nxp_sar_adc_data *data = dev->data;
+	uint32_t value;
+	int err;
+
+	if (acq_time == ADC_ACQ_TIME_DEFAULT) {
+		*cycles = data->default_sample_cycles[group];
+		return 0;
+	}
+
+	err = nxp_sar_adc_acq_time_to_cycles(dev, acq_time, &value);
+	if (err != 0) {
+		return err;
+	}
+
+	if (value > NXP_SAR_ADC_INPSAMP_MAX) {
+		return -EINVAL;
+	}
+
+	*cycles = (uint8_t)MAX(value, NXP_SAR_ADC_INPSAMP_MIN);
+
+	return 0;
+}
+
 /* Configure an ADC channel from a struct 'adc_dt_spec'. Mapping from logical
  * channel_id to HW channel is done here.
  */
@@ -434,14 +596,16 @@ static int nxp_sar_adc_channel_setup(const struct device *dev,
 	uint8_t hw_ch = channel_cfg->input_positive;
 	uint8_t max_groups = config->has_external_channels ? 3U : 2U;
 	uint8_t max_hw_channel = (uint8_t)(max_groups * 32U - 1U);
+	uint32_t group;
+	uint8_t cycles;
+	int err;
 
 	if (channel_cfg->channel_id >= 32U) {
 		LOG_ERR("channel %u out of range", channel_cfg->channel_id);
 		return -EINVAL;
 	}
 
-	if ((channel_cfg->acquisition_time != ADC_ACQ_TIME_DEFAULT) ||
-	    (channel_cfg->reference != ADC_REF_VDD_1) ||
+	if ((channel_cfg->reference != ADC_REF_VDD_1) ||
 	    (channel_cfg->gain != ADC_GAIN_1) ||
 	    (channel_cfg->differential)) {
 		LOG_ERR("channel %u configuration not supported", channel_cfg->channel_id);
@@ -453,7 +617,21 @@ static int nxp_sar_adc_channel_setup(const struct device *dev,
 		return -EINVAL;
 	}
 
+	group = NXP_SAR_ADC_REGINDEX(hw_ch);
+
+	err = nxp_sar_adc_resolve_sample_cycles(dev, group, channel_cfg->acquisition_time,
+						&cycles);
+	if (err != 0) {
+		LOG_ERR("channel %u acquisition time not supported", channel_cfg->channel_id);
+		return err;
+	}
+
+	/*
+	 * The sample duration register is programmed for each read, from the
+	 * channels in the sequence, so only store the channel setting here.
+	 */
 	data->logical_to_hw[channel_cfg->channel_id] = hw_ch;
+	data->sample_cycles[channel_cfg->channel_id] = cycles;
 	data->configured_channels |= BIT(channel_cfg->channel_id);
 
 	return 0;
@@ -515,6 +693,11 @@ static int nxp_sar_adc_init(const struct device *dev)
 	data->configured_channels = 0U;
 	for (uint8_t i = 0U; i < ARRAY_SIZE(data->logical_to_hw); i++) {
 		data->logical_to_hw[i] = NXP_SAR_ADC_INVALID_HW_CH;
+	}
+	for (uint8_t group = 0U; group < ARRAY_SIZE(data->default_sample_cycles); group++) {
+		/* The hardware uses at least the minimum duration. */
+		data->default_sample_cycles[group] =
+			MAX(nxp_sar_adc_get_sample_cycles(base, group), NXP_SAR_ADC_INPSAMP_MIN);
 	}
 	adc_context_init(&data->ctx);
 	adc_context_unlock_unconditionally(&data->ctx);
