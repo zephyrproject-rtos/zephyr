@@ -3885,6 +3885,93 @@ ZTEST(stun, test_txn_timer_late_caller_and_clock)
 	}
 }
 
+/* A timer started with parameters of its own follows them and not the
+ * configured ones, and the next start without any is back on the configured
+ * ones.
+ */
+ZTEST(stun, test_txn_timer_params)
+{
+	const struct stun_txn_timer_params params = {
+		.rto_ms = 2U * BINDING_RTO_MS,
+		.max_transmits = 3U,
+		.final_wait_rto = 4U,
+	};
+	/* Transmissions 2 and 3 come one and three initial timeouts after the first. */
+	const uint32_t second_at = T0 + params.rto_ms;
+	const uint32_t third_at = T0 + 3U * params.rto_ms;
+	const uint32_t fail_at = third_at + params.final_wait_rto * params.rto_ms;
+	struct stun_txn_timer timer = {0};
+
+	zassert_ok(stun_txn_timer_start(&timer, T0, &params));
+	zassert_equal(timer.deadline_ms, second_at);
+	zassert_equal(stun_txn_timer_refresh(&timer, second_at - 1U), STUN_TXN_TIMER_WAIT);
+	zassert_equal(stun_txn_timer_refresh(&timer, second_at), STUN_TXN_TIMER_RETRANSMIT);
+	zassert_equal(timer.deadline_ms, third_at);
+	zassert_equal(stun_txn_timer_refresh(&timer, third_at), STUN_TXN_TIMER_RETRANSMIT);
+	zassert_equal(timer.attempt, params.max_transmits);
+	zassert_equal(timer.deadline_ms, fail_at);
+	zassert_equal(stun_txn_timer_refresh(&timer, fail_at - 1U), STUN_TXN_TIMER_WAIT);
+	zassert_equal(stun_txn_timer_refresh(&timer, fail_at), STUN_TXN_TIMER_TIMEOUT);
+
+	zassert_ok(stun_txn_timer_start(&timer, T0, NULL));
+	zassert_equal(timer.deadline_ms, T0 + binding_wait_after(1U));
+}
+
+/* The ends of the ranges are taken: the smallest parameters give one
+ * transmission and one initial timeout of wait, the largest ones a first
+ * interval of the largest initial timeout.
+ */
+ZTEST(stun, test_txn_timer_params_limits)
+{
+	const struct stun_txn_timer_params smallest = {
+		.rto_ms = 500U,
+		.max_transmits = 1U,
+		.final_wait_rto = 1U,
+	};
+	const struct stun_txn_timer_params largest = {
+		.rto_ms = 60000U,
+		.max_transmits = 16U,
+		.final_wait_rto = 255U,
+	};
+	struct stun_txn_timer timer = {0};
+
+	zassert_ok(stun_txn_timer_start(&timer, T0, &smallest));
+	zassert_equal(timer.deadline_ms, T0 + smallest.rto_ms);
+	zassert_equal(stun_txn_timer_refresh(&timer, T0 + smallest.rto_ms - 1U),
+		      STUN_TXN_TIMER_WAIT);
+	zassert_equal(stun_txn_timer_refresh(&timer, T0 + smallest.rto_ms),
+		      STUN_TXN_TIMER_TIMEOUT);
+
+	zassert_ok(stun_txn_timer_start(&timer, T0, &largest));
+	zassert_equal(timer.deadline_ms, T0 + largest.rto_ms);
+	zassert_equal(stun_txn_timer_refresh(&timer, T0 + largest.rto_ms),
+		      STUN_TXN_TIMER_RETRANSMIT);
+	zassert_equal(timer.deadline_ms, T0 + 3U * largest.rto_ms);
+}
+
+/* A parameter outside its range is refused, and the timer stays as it was. */
+ZTEST(stun, test_txn_timer_params_refused)
+{
+	const struct stun_txn_timer_params refused[] = {
+		{.rto_ms = 499U, .max_transmits = 7U, .final_wait_rto = 16U},
+		{.rto_ms = 60001U, .max_transmits = 7U, .final_wait_rto = 16U},
+		{.rto_ms = 500U, .max_transmits = 0U, .final_wait_rto = 16U},
+		{.rto_ms = 500U, .max_transmits = 17U, .final_wait_rto = 16U},
+		{.rto_ms = 500U, .max_transmits = 7U, .final_wait_rto = 0U},
+	};
+	struct stun_txn_timer timer = {0};
+	struct stun_txn_timer before;
+
+	zassert_ok(stun_txn_timer_start(&timer, T0, NULL));
+	memcpy(&before, &timer, sizeof(before));
+
+	ARRAY_FOR_EACH(refused, i) {
+		zassert_equal(stun_txn_timer_start(&timer, T0 + 1U, &refused[i]), -EINVAL,
+			      "parameters %zu", i);
+		zassert_mem_equal(&timer, &before, sizeof(timer), "parameters %zu", i);
+	}
+}
+
 /*---------------------------------- TEST BINDING TRANSACTION ----------------------------------- */
 
 /* The Binding transaction (RFC 8489 section 6): the request, the retransmission
