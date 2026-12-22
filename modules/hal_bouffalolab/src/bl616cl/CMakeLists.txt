@@ -55,10 +55,6 @@ if((CONFIG_BT_BFLB_BL616CL OR CONFIG_WIFI_BFLB) AND NOT CONFIG_BUILD_ONLY_NO_BLO
     # WiFi blobs are fat LTO objects with incompatible IR; disable LTO at link time
     zephyr_link_libraries($<TARGET_PROPERTY:compiler,prohibit_lto>)
 
-    zephyr_code_relocate(FILES
-      ${ZEPHYR_BASE}/kernel/timeout.c
-    LOCATION RAM NOKEEP)
-
     blob_objcopy(libwl80211.a "${BLOBS_DIR}/libwl80211_bl616cl.a" ${BLOBS_OBJCOPY_ARGS})
     blob_objcopy(libmacsw.a "${BLOBS_DIR}/libmacsw_bl616cl.a" ${BLOBS_OBJCOPY_ARGS})
     blob_objcopy(${MACSW_CFG_LIB} "${BLOBS_DIR}/${MACSW_CFG_LIB}" ${BLOBS_OBJCOPY_ARGS})
