@@ -41,12 +41,23 @@
 #endif
 
 #if defined(CONFIG_FLASH_USES_MAPPED_PARTITION)
-#if defined(CONFIG_XIP)
+#if defined(CONFIG_MAPPED_PARTITION_EXECUTION)
+#define ROM_ADDR DT_REG_ADDR_BY_NAME(DT_CHOSEN(zephyr_code_partition), execution)
+#elif defined(CONFIG_XIP)
 #define ROM_ADDR (DT_REG_ADDR(DT_CHOSEN(zephyr_code_partition)))
 #else
 #define ROM_ADDR RAM_ADDR
 #endif
+
+/* ROM_SIZE is also used in #if expressions, so select the smaller size here. */
+#if defined(CONFIG_MAPPED_PARTITION_EXECUTION) && \
+	DT_REG_SIZE_BY_NAME(DT_CHOSEN(zephyr_code_partition), execution) < \
+	DT_REG_SIZE(DT_CHOSEN(zephyr_code_partition))
+#define ROM_SIZE \
+	(DT_REG_SIZE_BY_NAME(DT_CHOSEN(zephyr_code_partition), execution) - ROM_END_OFFSET)
+#else
 #define ROM_SIZE (DT_REG_SIZE(DT_CHOSEN(zephyr_code_partition)) - ROM_END_OFFSET)
+#endif
 #else
 #if !defined(CONFIG_XIP) && (CONFIG_FLASH_SIZE == 0)
 #define ROM_ADDR RAM_ADDR

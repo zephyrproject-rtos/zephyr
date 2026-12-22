@@ -90,7 +90,8 @@ config HAS_FLASH_LOAD_OFFSET
 DT_CHOSEN_Z_CODE_PARTITION := zephyr,code-partition
 DT_CHOSEN_Z_FLASH := zephyr,flash
 DT_COMPAT_Z_MAPPED_PARTITION := zephyr,mapped-partition
-DT_HAS_MAPPED_PARTITION := $(dt_node_has_compat,$(dt_chosen_path,$(DT_CHOSEN_Z_CODE_PARTITION)),$(DT_COMPAT_Z_MAPPED_PARTITION))
+DT_CODE_PARTITION_PATH := $(dt_chosen_path,$(DT_CHOSEN_Z_CODE_PARTITION))
+DT_HAS_MAPPED_PARTITION := $(dt_node_has_compat,$(DT_CODE_PARTITION_PATH),$(DT_COMPAT_Z_MAPPED_PARTITION))
 
 if HAS_FLASH_LOAD_OFFSET || $(DT_HAS_MAPPED_PARTITION)
 
@@ -111,6 +112,17 @@ config FLASH_USES_MAPPED_PARTITION
 	  zephyr,mapped-partition compatible, this is to allow ease of migration from
 	  fixed-partitions and should not be relied upon outside of the zephyr build system and
 	  will be removed in future.
+
+config MAPPED_PARTITION_EXECUTION
+	bool "Link at the mapped partition's execution address [EXPERIMENTAL]"
+	depends on FLASH_USES_MAPPED_PARTITION
+	depends on $(dt_node_array_prop_has_val,$(DT_CODE_PARTITION_PATH),reg-names,execution)
+	depends on CPU_CORTEX_M && XIP && !HAVE_CUSTOM_LINKER_SCRIPT
+	select EXPERIMENTAL
+	help
+	  Enable this when the bootloader remaps the chosen code partition
+	  before executing it. Link the image at the address of the execution
+	  entry and limit its size to the smaller of the two regions.
 
 config FLASH_CODE_PARTITION_USING_FIXED_PARTITIONS
 	bool
