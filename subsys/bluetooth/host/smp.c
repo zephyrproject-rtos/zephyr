@@ -3682,6 +3682,10 @@ static uint8_t smp_dhkey_generate(struct bt_smp *smp)
 	err = bt_dh_key_gen(smp->pkey, bt_smp_dhkey_ready);
 	if (err) {
 		atomic_clear_bit(smp->flags, SMP_FLAG_DHKEY_GEN);
+		/* Also if the pairing has ended: bt_smp_dhkey_ready() tries again until no pairing
+		 * has the flag
+		 */
+		atomic_clear_bit(smp->flags, SMP_FLAG_DHKEY_PENDING);
 
 		LOG_ERR("Failed to generate DHKey");
 		return BT_SMP_ERR_UNSPECIFIED;
@@ -4325,6 +4329,11 @@ __maybe_unused static uint8_t generate_dhkey(struct bt_smp *smp)
 {
 	if (IS_ENABLED(CONFIG_BT_SMP_OOB_LEGACY_PAIR_ONLY)) {
 		return BT_SMP_ERR_UNSPECIFIED;
+	}
+
+	if (!atomic_test_bit(smp->flags, SMP_FLAG_SC)) {
+		/* The application ended the pairing in a callback, such as passkey_entry() */
+		return 0;
 	}
 
 	atomic_set_bit(smp->flags, SMP_FLAG_DHKEY_PENDING);
