@@ -178,11 +178,14 @@ static bool pl011_is_readable(const struct device *dev)
 {
 	struct pl011_data *data = dev->data;
 	volatile struct pl011_regs *uart = get_uart(dev);
-	uint32_t cr = uart->cr;
+	uint32_t cr;
 
-	if (!data->sbsa &&
-	    (!(cr & PL011_CR_UARTEN) || !(cr & PL011_CR_RXE))) {
-		return false;
+	/* An SBSA UART has no UARTCR */
+	if (!data->sbsa) {
+		cr = uart->cr;
+		if (!(cr & PL011_CR_UARTEN) || !(cr & PL011_CR_RXE)) {
+			return false;
+		}
 	}
 
 	return (uart->fr & PL011_FR_RXFE) == 0U;
@@ -446,7 +449,8 @@ static void pl011_irq_tx_enable(const struct device *dev)
 	 */
 	while (uart->imsc & PL011_IMSC_TXIM) {
 		/* If CTS flow control is enabled and CTS is blocking, exit loop */
-		if ((uart->cr & PL011_CR_CTSEn) && !(uart->fr & PL011_FR_CTS)) {
+		if (!data->sbsa && (uart->cr & PL011_CR_CTSEn) &&
+		    !(uart->fr & PL011_FR_CTS)) {
 			/* clear software flag to allow TX enable to be called again */
 			data->sw_call_txdrdy = true;
 			/* Enable CTS interrupt to resume when CTS clears */
