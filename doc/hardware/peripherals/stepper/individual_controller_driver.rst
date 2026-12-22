@@ -10,13 +10,13 @@ controller:
 
     / {
         aliases {
-            stepper_driver = &tmc2209
-            stepper_ctrl = &step_dir_motion_control;
+            stepper-driver = &tmc2209;
+            stepper-ctrl = &step_dir_motion_control;
         };
 
         tmc2209: tmc2209 {
             compatible = "adi,tmc2209";
-            enable-gpios = <&gpioa 6 GPIO_ACTIVE_HIGH>;
+            en-gpios = <&gpioa 6 GPIO_ACTIVE_HIGH>;
             m0-gpios = <&gpiob 0 GPIO_ACTIVE_HIGH>;
             m1-gpios = <&gpioa 7 GPIO_ACTIVE_HIGH>;
         };
