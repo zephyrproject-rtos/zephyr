@@ -1280,7 +1280,7 @@ static int airoc_iface_status(const struct device *dev,
 
 		status->rssi = (int)bss_info.RSSI;
 
-		status->ssid_len = bss_info.SSID_len;
+		status->ssid_len = MIN(bss_info.SSID_len, WIFI_SSID_MAX_LEN);
 		strncpy(status->ssid, bss_info.SSID, status->ssid_len);
 
 		status->security = convert_whd_security_to_zephyr(security_info);
