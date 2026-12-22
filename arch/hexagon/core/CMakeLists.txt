@@ -8,6 +8,7 @@ zephyr_library_sources(
   event_handlers.S
   switch.S
   prep_c.c
+  reboot.c
   thread.c
   cpu_idle.c
   fatal.c
