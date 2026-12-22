@@ -227,7 +227,7 @@ static int gpio_sn74hc595_init(const struct device *dev)
 		.num_registers = DT_INST_PROP(n, ngpios) / BITS_PER_BYTE,                          \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_DEFINE(DT_DRV_INST(n), &gpio_sn74hc595_init, NULL, &sn74hc595_data_##n,          \
+	DEVICE_DT_DEFINE(DT_DRV_INST(n), gpio_sn74hc595_init, NULL, &sn74hc595_data_##n,           \
 			 &sn74hc595_config_##n, POST_KERNEL, CONFIG_GPIO_SN74HC595_INIT_PRIORITY,  \
 			 &gpio_sn74hc595_drv_api_funcs);
 

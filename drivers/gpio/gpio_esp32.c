@@ -660,7 +660,7 @@ static DEVICE_API(gpio, gpio_esp32_driver_api) = {
 		.gpio_base = (gpio_dev_t *)DT_REG_ADDR(DT_NODELABEL(gpio0)),                       \
 		.gpio_port = _id};                                                                 \
 	PM_DEVICE_DT_INST_DEFINE(_id, gpio_esp32_pm_action);                                       \
-	DEVICE_DT_INST_DEFINE(_id, &gpio_esp32_init, PM_DEVICE_DT_INST_GET(_id), &gpio_data_##_id, \
+	DEVICE_DT_INST_DEFINE(_id, gpio_esp32_init, PM_DEVICE_DT_INST_GET(_id), &gpio_data_##_id,  \
 			      &gpio_config_##_id, PRE_KERNEL_1, CONFIG_GPIO_INIT_PRIORITY,         \
 			      &gpio_esp32_driver_api);
 
