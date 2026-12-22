@@ -1068,7 +1068,7 @@ static void tx_stream_disable(struct stream *stream, const struct device *dev)
 			   (I2S_DMA_CHANNEL_INIT(index, tx, MEMORY, PERIPHERAL))),\
 	};									\
 	DEVICE_DT_INST_DEFINE(index,						\
-			      &i2s_stm32_initialize, NULL,			\
+			      i2s_stm32_initialize, NULL,			\
 			      &i2s_stm32_data_##index,				\
 			      &i2s_stm32_config_##index, POST_KERNEL,		\
 			      CONFIG_I2S_INIT_PRIORITY, &i2s_stm32_driver_api);	\

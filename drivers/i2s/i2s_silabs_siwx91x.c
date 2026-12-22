@@ -959,7 +959,7 @@ static DEVICE_API(i2s, i2s_siwx91x_driver_api) = {
 		.channel_group = DT_INST_PROP(inst, silabs_channel_group),                         \
 	};                                                                                         \
 	PM_DEVICE_DT_INST_DEFINE(inst, i2s_siwx91x_pm_action);                                     \
-	DEVICE_DT_INST_DEFINE(inst, &i2s_siwx91x_init, PM_DEVICE_DT_INST_GET(inst),                \
+	DEVICE_DT_INST_DEFINE(inst, i2s_siwx91x_init, PM_DEVICE_DT_INST_GET(inst),                 \
 			      &i2s_data_##inst, &i2s_config_##inst, POST_KERNEL,                   \
 			      CONFIG_I2S_INIT_PRIORITY, &i2s_siwx91x_driver_api);
 

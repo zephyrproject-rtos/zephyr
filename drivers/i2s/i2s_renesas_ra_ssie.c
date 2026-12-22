@@ -1341,7 +1341,7 @@ static DEVICE_API(i2s, i2s_renesas_ra_drv_api) = {
 			    .p_transfer_rx = NULL},                                                \
 		SSIE_DTC_INIT(index)};                                                             \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(index, &i2s_renesas_ra_ssie_init, NULL,                              \
+	DEVICE_DT_INST_DEFINE(index, i2s_renesas_ra_ssie_init, NULL,                               \
 			      &renesas_ra_ssie_data_##index, &renesas_ra_ssie_config_##index,      \
 			      POST_KERNEL, CONFIG_I2S_INIT_PRIORITY, &i2s_renesas_ra_drv_api);
 
