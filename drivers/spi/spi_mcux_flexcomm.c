@@ -759,7 +759,8 @@ static int transceive_dma(const struct device *dev,
 
 		ret = spi_mcux_transfer_one_word(dev, spi_cfg);
 		if (ret) {
-			return ret;
+			spi_context_cs_control(ctx, false);
+			goto out;
 		}
 
 		spi_context_update_tx(ctx, data->word_size_bytes, data->transfer_len);
