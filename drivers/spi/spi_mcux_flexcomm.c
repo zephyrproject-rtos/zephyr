@@ -61,6 +61,7 @@ struct spi_mcux_config {
 #define SPI_MCUX_FLEXCOMM_DMA_TX_DONE_FLAG	0x04
 #define SPI_MCUX_FLEXCOMM_DMA_DONE_FLAG		\
 	(SPI_MCUX_FLEXCOMM_DMA_RX_DONE_FLAG | SPI_MCUX_FLEXCOMM_DMA_TX_DONE_FLAG)
+#define SPI_MCUX_FLEXCOMM_DMA_COMPLETE_FLAG 0x08U
 
 struct stream {
 	const struct device *dma_dev;
@@ -333,6 +334,15 @@ static int spi_mcux_configure(const struct device *dev,
 /* Dummy buffer used as a sink when rc buf is null */
 static uint32_t dummy_rx_buffer;
 
+static void spi_mcux_dma_stop(const struct stream *dma_stream)
+{
+	int ret = dma_stop(dma_stream->dma_dev, dma_stream->channel);
+
+	if (ret != 0) {
+		LOG_ERR("Failed to stop DMA channel %u: %d", dma_stream->channel, ret);
+	}
+}
+
 /* This function is executed in the interrupt context */
 static void spi_mcux_dma_callback(const struct device *dev, void *arg,
 			 uint32_t channel, int status)
@@ -345,44 +355,58 @@ static void spi_mcux_dma_callback(const struct device *dev, void *arg,
 	/* Completion can release the context to another transfer. */
 	const bool asynchronous = ctx->asynchronous;
 #endif
+	int ret = 0;
 
 	ARG_UNUSED(dev);
 
 	if (status < 0) {
 		LOG_ERR("DMA callback error with channel %d.", channel);
-		data->status_flags |= SPI_MCUX_FLEXCOMM_DMA_ERROR_FLAG;
+		ret = status;
+	} else if (channel == data->dma_tx.channel) {
+		/* this part of the transfer ends */
+		data->status_flags |= SPI_MCUX_FLEXCOMM_DMA_TX_DONE_FLAG;
+		return;
+	} else if (channel == data->dma_rx.channel) {
+		/* The RX DMA interrupt will trigger once all of the data is transferred, so
+		 * we use that to call context complete.
+		 */
+		data->status_flags |= SPI_MCUX_FLEXCOMM_DMA_RX_DONE_FLAG;
 	} else {
-		/* identify the origin of this callback */
-		if (channel == data->dma_tx.channel) {
-			/* this part of the transfer ends */
-			data->status_flags |= SPI_MCUX_FLEXCOMM_DMA_TX_DONE_FLAG;
-		} else if (channel == data->dma_rx.channel) {
-			/* The RX DMA interrupt will trigger once all of the data is transferred, so
-			 * we use that to call context complete.
-			 */
-			data->status_flags |= SPI_MCUX_FLEXCOMM_DMA_RX_DONE_FLAG;
-			spi_context_cs_control(ctx, false);
-			spi_context_complete(ctx, spi_dev, 0);
-#ifdef CONFIG_SPI_ASYNC
-			/* For synchronous transfers the caller releases the power lock. */
-			if (asynchronous) {
-				pm_policy_device_power_lock_put(spi_dev);
-			}
-#endif
-		} else {
-			LOG_ERR("DMA callback channel %d is not valid.",
-								channel);
-			data->status_flags |= SPI_MCUX_FLEXCOMM_DMA_ERROR_FLAG;
-			spi_context_cs_control(ctx, false);
-			spi_context_complete(ctx, spi_dev, -EIO);
-#ifdef CONFIG_SPI_ASYNC
-			/* For synchronous transfers the caller releases the power lock. */
-			if (asynchronous) {
-				pm_policy_device_power_lock_put(spi_dev);
-			}
-#endif
+		LOG_ERR("DMA callback channel %u is not valid.", channel);
+		ret = -EIO;
+	}
+
+	/* TX and RX callbacks may both report an error, and a late callback may
+	 * arrive after the transfer was already completed.
+	 */
+	if ((data->status_flags & SPI_MCUX_FLEXCOMM_DMA_COMPLETE_FLAG) != 0U) {
+		return;
+	}
+	data->status_flags |= SPI_MCUX_FLEXCOMM_DMA_COMPLETE_FLAG;
+
+	if (ret < 0) {
+		const struct spi_mcux_config *config = spi_dev->config;
+
+		data->status_flags |= SPI_MCUX_FLEXCOMM_DMA_ERROR_FLAG;
+		/* The other channel may still access the caller's buffers. */
+		config->base->FIFOCFG &= ~(SPI_FIFOCFG_DMATX_MASK | SPI_FIFOCFG_DMARX_MASK);
+		spi_mcux_dma_stop(&data->dma_tx);
+		spi_mcux_dma_stop(&data->dma_rx);
+		/* DMA may have stopped before the final word carrying EOT. */
+		if (!spi_context_is_peripheral(ctx)) {
+			config->base->STAT = SPI_STAT_ENDTRANSFER_MASK;
 		}
 	}
+
+	spi_context_cs_control(ctx, false);
+	spi_context_complete(ctx, spi_dev, ret);
+
+#ifdef CONFIG_SPI_ASYNC
+	/* For synchronous transfers the caller releases the power lock. */
+	if (asynchronous) {
+		pm_policy_device_power_lock_put(spi_dev);
+	}
+#endif
 }
 
 static uint32_t spi_mcux_get_tx_word(uint32_t value, const struct spi_config *spi_cfg,
@@ -642,6 +666,7 @@ static int spi_mcux_dma_transfer(const struct device *dev, const struct spi_conf
 	ret = spi_mcux_dma_tx_start(dev, spi_cfg);
 	if (ret) {
 		LOG_ERR("could not start dma tx: %d", ret);
+		spi_mcux_dma_stop(&data->dma_rx);
 		return -EIO;
 	}
 	return EXIT_SUCCESS;
