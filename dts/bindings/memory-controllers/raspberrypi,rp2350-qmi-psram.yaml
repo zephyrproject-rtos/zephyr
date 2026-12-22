@@ -1,0 +1,71 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+title: RP2350 QMI PSRAM
+
+description: |
+  Quad SPI PSRAM, such as the APS6404L, on the second chip select of the RP2350
+  QSPI memory interface (QMI). It is memory-mapped at 0x11000000 and accessed
+  through the XIP cache.
+
+  The node is a child of the QMI node. Its pin control state selects the
+  chip select pin:
+
+    #include <freq.h>
+    #include <mem.h>
+
+    &pinctrl {
+      qmi_cs1_default: qmi_cs1_default {
+        group1 {
+          pinmux = <XIP_CS1_P47>;
+        };
+      };
+    };
+
+    &qmi {
+      psram: psram@11000000 {
+        compatible = "raspberrypi,rp2350-qmi-psram";
+        reg = <0x11000000 DT_SIZE_M(8)>;
+        max-frequency = <DT_FREQ_M(133)>;
+        max-select-ns = <8000>;
+        min-deselect-ns = <18>;
+        pinctrl-0 = <&qmi_cs1_default>;
+        pinctrl-names = "default";
+      };
+    };
+
+compatible: "raspberrypi,rp2350-qmi-psram"
+
+include: [base.yaml, pinctrl-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  pinctrl-0:
+    required: true
+
+  pinctrl-names:
+    required: true
+
+  max-frequency:
+    type: int
+    required: true
+    description: |
+      Maximum clock frequency of the PSRAM in Hz. The clock is the system clock
+      divided by the smallest integer that does not exceed this frequency.
+
+  max-select-ns:
+    type: int
+    required: true
+    description: |
+      Maximum time that the chip select can stay asserted, in nanoseconds. The
+      PSRAM refreshes its cells only while it is deselected. PSRAM datasheets
+      call this time tCEM.
+
+  min-deselect-ns:
+    type: int
+    required: true
+    description: |
+      Minimum time that the chip select stays deasserted between two transfers,
+      in nanoseconds. PSRAM datasheets call this time tCPH.
