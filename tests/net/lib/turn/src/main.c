@@ -1464,7 +1464,7 @@ ZTEST(turn, test_create_permission_ipv6)
 		      -EINVAL);
 }
 
-/* The largest request fits: CreatePermission for an IPv6 peer with SOFTWARE of
+/* The largest request fits: ChannelBind for an IPv6 peer with SOFTWARE of
  * 96 bytes, the longest user name, realm and nonce, a PASSWORD-ALGORITHMS value
  * of 16 bytes and the SHA-256 key fills the request buffer exactly.
  */
@@ -1512,8 +1512,8 @@ ZTEST(turn, test_largest_request)
 	zassert_ok(deliver(&success));
 	zassert_equal(alloc.state, TURN_ALLOCATION_ALLOCATED);
 
-	zassert_ok(turn_create_permission_start(&alloc, (const struct net_sockaddr *)&peer6, txid3,
-						0U, &step));
+	zassert_ok(turn_channel_bind_start(&alloc, (const struct net_sockaddr *)&peer6, txid3, 0U,
+					   &step));
 	zassert_equal(step.tx_len, TURN_REQUEST_SIZE);
 	zassert_ok(deliver(&permitted));
 	zassert_equal(alloc.fail, TURN_ALLOCATION_FAIL_NONE);
