@@ -1322,6 +1322,8 @@ Timers
   ``qcom,hvm-timer`` devicetree node, and the ``CONFIG_HEXAGON_TIMER_IRQ`` Kconfig option has been
   removed. Remove the option from application configurations and set ``interrupts`` on the timer
   node to use a non-default vIRQ.
+  On ``qemu_hexagon``, the timer node has moved from ``/soc/gpt@ab000000`` to ``/soc/timer``:
+  update overlays that target it.
 
 USB
 ===
