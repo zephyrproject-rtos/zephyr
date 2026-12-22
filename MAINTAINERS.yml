@@ -3625,8 +3625,8 @@ Hexagon arch:
     - dkalowsk
   files:
     - dts/bindings/*/qcom*hexagon*
-    - dts/bindings/interrupt-controller/qcom,hvm-pic.yaml
-    - dts/bindings/timer/qcom,hvm-timer.yaml
+    - dts/bindings/*/qcom,hvm-*
+    - dts/hexagon/
     - arch/hexagon/
     - cmake/compiler/clang/target_hexagon.cmake
     - cmake/toolchain/hexagon/
@@ -3636,6 +3636,7 @@ Hexagon arch:
     - drivers/*/hexagon_*.h
     - soc/qemu/hexagon/
     - include/zephyr/arch/hexagon/
+    - include/zephyr/dt-bindings/*/qcom-hvm*
     - boards/qemu/hexagon/
 
 IAR Platforms:
