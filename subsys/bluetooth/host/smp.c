@@ -5636,9 +5636,11 @@ int bt_smp_le_oob_generate_sc_data(struct bt_le_oob_sc_data *le_sc_oob)
 
 		pkey = bt_pub_key_get();
 		if (pkey == NULL) {
-			if (bt_is_work_thread()) {
-				/* The key is delivered on this thread, so waiting for it here
-				 * could only time out.
+			if (bt_is_work_thread() ||
+			    (!IS_ENABLED(CONFIG_BT_LONG_WQ) &&
+			     k_current_get() == k_work_queue_thread_get(&k_sys_work_q))) {
+				/* The key is generated or delivered on this thread, so waiting for
+				 * it here could only time out.
 				 */
 				__maybe_unused int mutex_err;
 
