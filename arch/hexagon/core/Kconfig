@@ -69,6 +69,7 @@ if CPU_HAS_MMU
 
 config HEXAGON_MMU
 	bool "Hexagon MMU Support"
+	depends on $(dt_nodelabel_exists,hvm_kernel)
 	select MMU
 	select KERNEL_DIRECT_MAP
 	select SRAM_REGION_PERMISSIONS
