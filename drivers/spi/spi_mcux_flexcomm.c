@@ -342,6 +342,9 @@ static void spi_mcux_dma_callback(const struct device *dev, void *arg,
 	struct spi_mcux_data *data = spi_dev->data;
 	struct spi_context *ctx = &data->ctx;
 
+	/* The first argument is the DMA device; the SPI device is passed as arg. */
+	ARG_UNUSED(dev);
+
 	if (status < 0) {
 		LOG_ERR("DMA callback error with channel %d.", channel);
 		data->status_flags |= SPI_MCUX_FLEXCOMM_DMA_ERROR_FLAG;
@@ -357,14 +360,24 @@ static void spi_mcux_dma_callback(const struct device *dev, void *arg,
 			data->status_flags |= SPI_MCUX_FLEXCOMM_DMA_RX_DONE_FLAG;
 			spi_context_cs_control(ctx, false);
 			spi_context_complete(ctx, spi_dev, 0);
-			pm_policy_device_power_lock_put(dev);
+#ifdef CONFIG_SPI_ASYNC
+			/* For synchronous transfers the caller releases the power lock. */
+			if (ctx->asynchronous) {
+				pm_policy_device_power_lock_put(spi_dev);
+			}
+#endif
 		} else {
 			LOG_ERR("DMA callback channel %d is not valid.",
 								channel);
 			data->status_flags |= SPI_MCUX_FLEXCOMM_DMA_ERROR_FLAG;
 			spi_context_cs_control(ctx, false);
 			spi_context_complete(ctx, spi_dev, -EIO);
-			pm_policy_device_power_lock_put(dev);
+#ifdef CONFIG_SPI_ASYNC
+			/* For synchronous transfers the caller releases the power lock. */
+			if (ctx->asynchronous) {
+				pm_policy_device_power_lock_put(spi_dev);
+			}
+#endif
 		}
 	}
 }
