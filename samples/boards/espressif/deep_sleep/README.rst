@@ -26,6 +26,13 @@ The following wake up sources are demonstrated in this example:
 The target SoC will always repeat the following: enable Timer as wake-up source,
 deep sleep for CONFIG_EXAMPLE_WAKEUP_TIME_SEC seconds, and wake up.
 
+A pad, chosen per SoC in the overlay, is driven high and held with
+``gpio_hold_en()``. On chips where that call does not hold a digital pad
+through deep sleep, ``gpio_deep_sleep_hold_en()`` is called as well. This
+keeps the pin stable through deep sleep, reset, and startup. After wake the
+pin is configured and driven again before ``gpio_hold_dis()``, and the hold
+is enabled again before the next deep sleep.
+
 Requirements
 ************
 
@@ -66,4 +73,5 @@ sample below is for GPIO2.
 
    Wake up from GPIO 2
    Enabling timer wakeup, 5s
+   GPIO 5 held high across deep sleep
    Powering off

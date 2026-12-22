@@ -3,6 +3,8 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include <driver/gpio.h>
+
 #include <zephyr/kernel.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/retained_mem.h>
@@ -23,6 +25,17 @@
 
 static const struct gpio_dt_spec wake_gpios[] = {
 	DT_FOREACH_PROP_ELEM(WAKE_GPIOS, gpios, BUILD_GPIO_SPEC)};
+
+static const struct gpio_dt_spec hold_pin =
+	GPIO_DT_SPEC_GET(DT_PATH(zephyr_user), hold_gpios);
+
+#if DT_NODE_EXISTS(DT_NODELABEL(gpio1))
+#define HOLD_PIN_OFFSET                                                                            \
+	(DT_SAME_NODE(DT_GPIO_CTLR(DT_PATH(zephyr_user), hold_gpios), DT_NODELABEL(gpio1)) ? 32    \
+											   : 0)
+#else
+#define HOLD_PIN_OFFSET 0
+#endif
 
 static esp_sleep_wakeup_cause_t get_wakeup_cause(void)
 {
@@ -101,6 +114,39 @@ static void print_counter(__maybe_unused esp_sleep_wakeup_cause_t sleep_wakeup_c
 #endif /* CONFIG_RETAINED_MEM */
 }
 
+static int release_and_hold_pin(void)
+{
+	uint32_t pad = hold_pin.pin + HOLD_PIN_OFFSET;
+
+	/* After a deep sleep wake the pad is still latched. Drive the pin,
+	 * then release the hold so that drive takes effect.
+	 */
+	if (gpio_pin_configure_dt(&hold_pin, GPIO_OUTPUT_ACTIVE) != 0) {
+		printk("Failed to configure hold pin %u\n", pad);
+		return -EIO;
+	}
+
+	if (gpio_hold_dis(pad) != 0) {
+		printk("Failed to release hold on pin %u. Please check pin hold capability\n",
+		       pad);
+		return -EIO;
+	}
+
+	if (gpio_hold_en(pad) != 0) {
+		printk("Failed to hold pin %u. Please check pin hold capability\n", pad);
+		return -EIO;
+	}
+
+#if !defined(SOC_GPIO_SUPPORT_HOLD_SINGLE_IO_IN_DSLP)
+	/* This chip cannot hold one pad on its own in deep sleep. */
+	gpio_deep_sleep_hold_en();
+#endif
+
+	printk("GPIO %u held high across deep sleep\n", pad);
+
+	return 0;
+}
+
 int main(void)
 {
 	esp_sleep_wakeup_cause_t sleep_wakeup_cause = get_wakeup_cause();
@@ -155,6 +201,10 @@ int main(void)
 	 * must be programmed by application.
 	 */
 	esp_sleep_enable_timer_wakeup(wakeup_time_sec * 1000000);
+
+	if (release_and_hold_pin() != 0) {
+		return 0;
+	}
 
 	printk("Powering off\n");
 	sys_poweroff();
