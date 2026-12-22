@@ -2,6 +2,9 @@
 # Copyright 2025 NXP
 # SPDX-License-Identifier: Apache-2.0
 
+# Also used by subsys/crc/Kconfig, which is sourced after this file.
+DT_CHOSEN_Z_CRC := zephyr,crc
+
 menuconfig CRC_DRIVER
 	bool "Cyclic Redundancy Check (CRC) drivers"
 	help
@@ -23,6 +26,7 @@ config CRC_DRIVER_INIT_PRIORITY
 # zephyr-keep-sorted-start
 source "drivers/crc/Kconfig.alif"
 source "drivers/crc/Kconfig.ambiq"
+source "drivers/crc/Kconfig.armv8"
 source "drivers/crc/Kconfig.mspm0"
 source "drivers/crc/Kconfig.nxp"
 source "drivers/crc/Kconfig.renesas_ra"
