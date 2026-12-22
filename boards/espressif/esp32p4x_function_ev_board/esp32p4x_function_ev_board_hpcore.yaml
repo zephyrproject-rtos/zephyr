@@ -23,6 +23,7 @@ supported:
   - sdhc
   - spi
   - uart
+  - usbd
   - usbh
   - video
   - watchdog
