@@ -220,6 +220,9 @@ struct bt_smp {
 	atomic_t			sent_dist;
 	struct k_work			sent_work;
 
+	/* Tells those who wait for the outcome of a start that it has failed */
+	struct k_work			start_failed_work;
+
 	/* Used Bluetooth authentication callbacks. */
 	atomic_ptr_t			auth_cb;
 
@@ -3179,6 +3182,44 @@ static int smp_start_claim(struct bt_smp *smp)
 	return 0;
 }
 
+/* An L2CAP channel (l2cap_le_connect()) or an ATT request (att_error_rsp())
+ * that needs security waits for the outcome of a start that is under way in
+ * another thread. No HCI event follows a start that has failed, so tell them
+ * here, unless another start or a procedure of the peer is under way: its
+ * outcome is still to come, and reaches them as well.
+ */
+static void smp_start_failed_work(struct k_work *work)
+{
+	struct bt_smp *smp = CONTAINER_OF(work, struct bt_smp, start_failed_work);
+	struct bt_conn *conn = smp->chan.chan.conn;
+
+	if (!bt_smp_security_in_progress(conn)) {
+		bt_conn_security_start_failed(conn);
+	}
+}
+
+/* Gives up the claim (smp_start_claim()) of a start that has failed. Those who
+ * wait for its outcome are told on the Bluetooth workqueue, where the outcome
+ * of security is handled otherwise too: channels are released and ATT requests
+ * completed for it. After a disconnection nobody waits any more.
+ */
+static void smp_start_fail(struct bt_smp *smp, struct bt_conn *conn)
+{
+	const bool lost = smp_conn_lost(smp, conn);
+	int err;
+
+	atomic_clear_bit(smp->flags, SMP_FLAG_STARTING);
+
+	if (lost) {
+		return;
+	}
+
+	err = bt_work_submit(&smp->start_failed_work);
+	if (err < 0) {
+		LOG_ERR("Failed to submit the start failed work (err %d)", err);
+	}
+}
+
 #if defined(CONFIG_BT_PERIPHERAL)
 static int smp_send_security_req(struct bt_conn *conn, bt_security_t sec, bool force_pair)
 {
@@ -3297,7 +3338,11 @@ static int smp_send_security_req(struct bt_conn *conn, bt_security_t sec, bool f
 		/* Taken over by the procedure of the peer, or the level is reached */
 	}
 
-	atomic_clear_bit(smp->flags, SMP_FLAG_STARTING);
+	if ((err != 0) && (err != -EBUSY)) {
+		smp_start_fail(smp, conn);
+	} else {
+		atomic_clear_bit(smp->flags, SMP_FLAG_STARTING);
+	}
 
 	k_sched_unlock();
 	bt_dev_unlock();
@@ -3310,7 +3355,7 @@ static int smp_send_security_req(struct bt_conn *conn, bt_security_t sec, bool f
 
 not_sent:
 	conn->required_sec_level = conn->sec_level;
-	atomic_clear_bit(smp->flags, SMP_FLAG_STARTING);
+	smp_start_fail(smp, conn);
 
 	return err;
 }
@@ -4571,7 +4616,7 @@ static uint8_t smp_security_request(struct bt_smp *smp, struct net_buf *buf)
 
 	err = smp_start_enc(smp);
 	if (err < 0) {
-		atomic_clear_bit(smp->flags, SMP_FLAG_STARTING);
+		smp_start_fail(smp, conn);
 		LOG_ERR("Failed to start encryption");
 		return BT_SMP_ERR_UNSPECIFIED;
 	}
@@ -4580,7 +4625,7 @@ static uint8_t smp_security_request(struct bt_smp *smp, struct net_buf *buf)
 pair:
 	err = smp_send_pairing_req(conn);
 	if (err < 0) {
-		atomic_clear_bit(smp->flags, SMP_FLAG_STARTING);
+		smp_start_fail(smp, conn);
 		return BT_SMP_ERR_UNSPECIFIED;
 	}
 
@@ -5156,6 +5201,7 @@ static void bt_smp_connected(struct bt_l2cap_chan *chan)
 
 	k_work_init_delayable(&smp->work, smp_timeout);
 	k_work_init(&smp->sent_work, smp_sent_work);
+	k_work_init(&smp->start_failed_work, smp_start_failed_work);
 	smp_reset(smp);
 
 	atomic_ptr_set(&smp->auth_cb, BT_SMP_AUTH_CB_UNINITIALIZED);
@@ -5177,6 +5223,7 @@ static void bt_smp_disconnected(struct bt_l2cap_chan *chan)
 	 */
 	(void)k_work_cancel_delayable(&smp->work);
 	(void)k_work_cancel(&smp->sent_work);
+	(void)k_work_cancel(&smp->start_failed_work);
 
 	if (atomic_test_bit(smp->flags, SMP_FLAG_PAIRING) ||
 	    atomic_test_bit(smp->flags, SMP_FLAG_ENC_PENDING) ||
@@ -6226,7 +6273,7 @@ static int smp_start_security(struct bt_conn *conn, bt_security_t sec, bool forc
 
 		if (err != 0) {
 			conn->required_sec_level = conn->sec_level;
-			atomic_clear_bit(smp->flags, SMP_FLAG_STARTING);
+			smp_start_fail(smp, conn);
 		}
 
 		return err;

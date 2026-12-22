@@ -3732,6 +3732,17 @@ void bt_conn_security_changed(struct bt_conn *conn, uint8_t hci_err,
 #endif
 }
 
+#if defined(CONFIG_BT_SMP)
+void bt_conn_security_start_failed(struct bt_conn *conn)
+{
+	/* Not bt_l2cap_security_changed(): it invokes the encrypt_change
+	 * callback of every channel, and there was no change or procedure.
+	 */
+	bt_l2cap_security_start_failed(conn);
+	bt_att_security_start_failed(conn);
+}
+#endif /* CONFIG_BT_SMP */
+
 static int start_security(struct bt_conn *conn)
 {
 	if (bt_conn_is_br(conn)) {

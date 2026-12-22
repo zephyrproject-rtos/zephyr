@@ -337,6 +337,9 @@ struct bt_att_req *bt_att_find_req_by_user_data(struct bt_conn *conn, const void
 /* Checks if only the fixed ATT channel is connected */
 bool bt_att_fixed_chan_only(struct bt_conn *conn);
 
+/* End the requests that wait for a security start that has failed */
+void bt_att_security_start_failed(struct bt_conn *conn);
+
 /* Clear the out of sync flag on all channels */
 void bt_att_clear_out_of_sync_sent(struct bt_conn *conn);
 
