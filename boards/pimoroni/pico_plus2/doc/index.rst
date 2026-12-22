@@ -8,9 +8,10 @@ It includes USB Type-C, Qwiic/STEMMA QT connectors, SP/CE connectors, a debug co
 a reset button, and a BOOT button.
 
 The `Pimoroni Pico Plus 2 W`_ also has a Raspberry Pi Radio Module 2 (Infineon CYW43439) for Wi-Fi.
-It is the ``w`` variant of the board, ``pico_plus2/rp2350b/m33_0/w``. Its LED is connected to pin 0 of
-the radio module (``&cyw43_gpio 0``) and works only when Wi-Fi is enabled, so the variant has no
-``led0`` alias and does not support :zephyr:code-sample:`blinky`.
+It is the ``w`` variant of the board: ``pico_plus2/rp2350b/m33_0/w`` for the Cortex-M33 cores and
+``pico_plus2/rp2350b/hazard3_0/w`` for the Hazard3 cores. Its LED is connected to pin 0 of the radio
+module (``&cyw43_gpio 0``) and works only when Wi-Fi is enabled, so the variant has no ``led0`` alias
+and does not support :zephyr:code-sample:`blinky`.
 
 Hardware
 ********
