@@ -122,8 +122,8 @@ extern uintptr_t z_hdlr_%s(uintptr_t arg1, uintptr_t arg2, uintptr_t arg3,
 
 weak_template = """
 __weak ALIAS_OF(handler_no_syscall)
-uintptr_t %s(uintptr_t arg1, uintptr_t arg2, uintptr_t arg3,
-         uintptr_t arg4, uintptr_t arg5, uintptr_t arg6, void *ssf);
+uintptr_t %s(uintptr_t arg0, uintptr_t arg1, uintptr_t arg2,
+         uintptr_t arg3, uintptr_t arg4, uintptr_t arg5, void *ssf);
 """
 
 # defines a macro wrapper which supersedes the syscall when used
@@ -571,7 +571,7 @@ def main():
         )
 
         # The "noweak" ones just get a regular declaration
-        noweak_args = ", ".join([f"uintptr_t arg{i + 1}" for i in range(6)]) + ", void *ssf"
+        noweak_args = ", ".join([f"uintptr_t arg{i}" for i in range(6)]) + ", void *ssf"
         weak_defines += "\n".join([f"extern uintptr_t {s}({noweak_args});" for s in noweak])
 
         fp.write(table_template % (weak_defines, ",\n\t".join(table_entries)))
