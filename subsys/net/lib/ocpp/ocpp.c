@@ -31,6 +31,11 @@ static K_KERNEL_STACK_DEFINE(ocpp_wsreader_stack, CONFIG_OCPP_WSREADER_THREAD_ST
 K_MSGQ_DEFINE_STATIC(ocpp_iq, OCPP_INTERNAL_MSG_SIZE, CONFIG_OCPP_INTERNAL_MSGQ_CNT,
 		     sizeof(uint32_t));
 
+/* ocpp_init() and the internal session allocate these from the kernel heap */
+BUILD_ASSERT(K_HEAP_MEM_POOL_SIZE >= sizeof(struct ocpp_info) + sizeof(struct ocpp_cp_info) +
+				     sizeof(struct ocpp_session),
+	     "Kernel heap too small, increase CONFIG_HEAP_MEM_POOL_ADD_SIZE_OCPP");
+
 struct ocpp_info *gctx;
 
 static struct ocpp_msg_table pdu_msg_table[] = {
