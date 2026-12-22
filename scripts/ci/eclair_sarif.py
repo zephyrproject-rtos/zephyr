@@ -15,6 +15,10 @@ report of every other build. Results are the same finding when they agree in
 The first such result is kept. Its occurrenceCount is the number of results
 that it stands for and its "builds" property names the builds that have it.
 
+The build directory of a build is expected to be build/NAME. A file in it is
+compared by its path below that directory, so a finding in a generated file is
+one finding when several builds generate the same file.
+
 Usage:
     python3 scripts/ci/eclair_sarif.py -o OUTPUT NAME=REPORT [NAME=REPORT ...]
 """
@@ -39,12 +43,15 @@ PROJECT = re.compile(r"^<project .*>$")
 MACRO = re.compile(r"\s*\[expanded from macro ‘[^’]*’\]\((\d+)\)")
 
 
-def position(location):
+def position(location, build_dir):
     """Return the file and the source range of a SARIF location."""
     physical = location["physicalLocation"]
     region = physical.get("region", {})
+    uri = PROJECT.sub("<project>", physical["artifactLocation"]["uri"])
+    if uri.startswith(build_dir):
+        uri = "<build>/" + uri[len(build_dir) :]
     return (
-        PROJECT.sub("<project>", physical["artifactLocation"]["uri"]),
+        uri,
         region.get("startLine"),
         region.get("startColumn"),
         region.get("endLine"),
@@ -52,7 +59,7 @@ def position(location):
     )
 
 
-def finding_key(result):
+def finding_key(result, build_dir):
     """Return a key that is equal for all the results of one finding."""
     lines = result["message"]["text"].split("\n")
     macro = None
@@ -60,12 +67,12 @@ def finding_key(result):
     if match:
         related = {loc.get("id"): loc for loc in result.get("relatedLocations", [])}
         target = related.get(int(match.group(1)))
-        macro = position(target) if target else None
+        macro = position(target, build_dir) if target else None
 
     return (
         result["ruleId"],
         tuple(result.get("properties", {}).get("tags", [])),
-        tuple(position(loc) for loc in result.get("locations", [])),
+        tuple(position(loc, build_dir) for loc in result.get("locations", [])),
         macro,
         VARIANT.sub("", lines[0]),
     )
@@ -78,13 +85,14 @@ def merge(reports):
     driver = {}
 
     for name, sarif in reports:
+        build_dir = f"build/{name}/"
         for run in sarif["runs"]:
             driver = driver or run["tool"]["driver"]
             for rule in run["tool"]["driver"].get("rules", []):
                 rules.setdefault(rule["id"], rule)
 
             for result in run.get("results", []):
-                kept = findings.setdefault(finding_key(result), result)
+                kept = findings.setdefault(finding_key(result, build_dir), result)
                 if kept is result:
                     result["occurrenceCount"] = 0
                     result.setdefault("properties", {})["builds"] = []
