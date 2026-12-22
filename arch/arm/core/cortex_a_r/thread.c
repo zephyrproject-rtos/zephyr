@@ -203,54 +203,6 @@ void arch_new_thread(struct k_thread *thread, k_thread_stack_t *stack,
 #if defined(CONFIG_MPU_STACK_GUARD) && defined(CONFIG_FPU) \
 	&& defined(CONFIG_FPU_SHARING)
 
-static inline void z_arm_thread_stack_info_adjust(struct k_thread *thread,
-	bool use_large_guard)
-{
-	if (use_large_guard) {
-		/* Switch to use a large MPU guard if not already. */
-		if ((thread->arch.mode &
-			Z_ARM_MODE_MPU_GUARD_FLOAT_Msk) == 0) {
-			/* Default guard size is used. Update required. */
-			thread->arch.mode |= Z_ARM_MODE_MPU_GUARD_FLOAT_Msk;
-#if defined(CONFIG_USERSPACE)
-			if (thread->arch.priv_stack_start) {
-				/* User thread */
-				thread->arch.priv_stack_start +=
-					FP_GUARD_EXTRA_SIZE;
-			} else
-#endif /* CONFIG_USERSPACE */
-			{
-				/* Privileged thread */
-				thread->stack_info.start +=
-					FP_GUARD_EXTRA_SIZE;
-				thread->stack_info.size -=
-					FP_GUARD_EXTRA_SIZE;
-			}
-		}
-	} else {
-		/* Switch to use the default MPU guard size if not already. */
-		if ((thread->arch.mode &
-			Z_ARM_MODE_MPU_GUARD_FLOAT_Msk) != 0) {
-			/* Large guard size is used. Update required. */
-			thread->arch.mode &= ~Z_ARM_MODE_MPU_GUARD_FLOAT_Msk;
-#if defined(CONFIG_USERSPACE)
-			if (thread->arch.priv_stack_start) {
-				/* User thread */
-				thread->arch.priv_stack_start -=
-					FP_GUARD_EXTRA_SIZE;
-			} else
-#endif /* CONFIG_USERSPACE */
-			{
-				/* Privileged thread */
-				thread->stack_info.start -=
-					FP_GUARD_EXTRA_SIZE;
-				thread->stack_info.size +=
-					FP_GUARD_EXTRA_SIZE;
-			}
-		}
-	}
-}
-
 /*
  * Report the MPU stack guard size for a thread.
  *
@@ -291,10 +243,8 @@ FUNC_NORETURN void arch_user_mode_enter(k_thread_entry_t user_entry,
 	 * which accounted for memory borrowed from the thread stack.
 	 */
 #if FP_GUARD_EXTRA_SIZE > 0
-	if ((_current->arch.mode & Z_ARM_MODE_MPU_GUARD_FLOAT_Msk) != 0) {
-		_current->stack_info.start -= FP_GUARD_EXTRA_SIZE;
-		_current->stack_info.size += FP_GUARD_EXTRA_SIZE;
-	}
+	_current->stack_info.start -= FP_GUARD_EXTRA_SIZE;
+	_current->stack_info.size += FP_GUARD_EXTRA_SIZE;
 #endif /* FP_GUARD_EXTRA_SIZE */
 	_current->stack_info.start -= MPU_GUARD_ALIGN_AND_SIZE;
 	_current->stack_info.size += MPU_GUARD_ALIGN_AND_SIZE;
