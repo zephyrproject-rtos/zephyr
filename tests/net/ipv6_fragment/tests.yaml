@@ -11,3 +11,15 @@ tests:
   net.ipv6.fragment.with_pmtu:
     extra_configs:
       - CONFIG_NET_IPV6_PMTU=y
+  net.ipv6.fragment.oversized:
+    platform_allow: native_sim
+    extra_configs:
+      - CONFIG_NET_IPV6_PMTU=n
+      - CONFIG_NET_BUF_DATA_SIZE=256
+      - CONFIG_NET_BUF_RX_COUNT=320
+      - CONFIG_NET_PKT_RX_COUNT=60
+      - CONFIG_NET_IPV6_FRAGMENT_MAX_PKT=50
+      - CONFIG_NET_STATISTICS=y
+      - CONFIG_NET_STATISTICS_IPV6=y
+      - CONFIG_NET_STATISTICS_USER_API=y
+      - CONFIG_NET_MGMT=y
