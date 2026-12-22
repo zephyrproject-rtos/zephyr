@@ -183,7 +183,7 @@ Here is an example for defining a I3C controller in device tree:
            reg = <0x10000 0x1000>;
            interrupts = <0x1F 0x0>;
 
-           pinctrl-0 = <&pinmux-i3c>;
+           pinctrl-0 = <&pinmux_i3c>;
            pinctrl-names = "default";
 
            i2c-scl-hz = <400000>;
@@ -192,7 +192,7 @@ Here is an example for defining a I3C controller in device tree:
 
            status = "okay";
 
-           i3c-dev0: i3c-dev0@420000ABCD12345678 {
+           i3c_dev0: i3c-dev0@420000ABCD12345678 {
                    compatible = "vendor,i3c-dev";
 
                    reg = <0x42 0xABCD 0x12345678>;
@@ -200,7 +200,7 @@ Here is an example for defining a I3C controller in device tree:
                    status = "okay";
            };
 
-           i2c-dev0: i2c-dev0@380000000000000050 {
+           i2c_dev0: i2c-dev0@380000000000000050 {
                    compatible = "vendor-i2c-dev";
 
                    reg = <0x38 0x0 0x50>;
@@ -340,7 +340,7 @@ adding an intermediate node in the device tree:
            <... I3C controller related properties ...>
            <... Nodes of I3C devices, if any ...>
 
-           i2c-dev0: i2c-dev0@420000000000000050 {
+           i2c_dev0: i2c-dev0@420000000000000050 {
                    compatible = "vendor-i2c-dev";
 
                    reg = <0x42 0x0 0x50>;
