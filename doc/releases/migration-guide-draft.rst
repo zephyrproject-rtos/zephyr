@@ -1271,6 +1271,11 @@ Timers
   now uses the generic system timer core, which keeps the match value at least 16 timer cycles
   ahead of the counter. Remove the option from application and board configurations.
 
+* The Hexagon HVM timer driver now takes its vIRQ from the ``interrupts`` property of the
+  ``qcom,hvm-timer`` devicetree node, and the ``CONFIG_HEXAGON_TIMER_IRQ`` Kconfig option has been
+  removed. Remove the option from application configurations and set ``interrupts`` on the timer
+  node to use a non-default vIRQ.
+
 USB
 ===
 
