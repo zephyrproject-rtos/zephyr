@@ -53,6 +53,40 @@ Below is an example of building and flashing the :zephyr:code-sample:`blinky` ap
    :goals: build flash
    :flash-args: --openocd /usr/local/bin/openocd
 
+Using MCUboot
+=============
+
+The ``pico_plus2/rp2350b/m33_0/mcuboot`` board target divides the flash for use
+with :ref:`MCUboot <mcuboot>`:
+
++---------------+------------+----------+
+| Partition     | Offset     | Size     |
++===============+============+==========+
+| MCUboot       | 0x000000   | 64 KB    |
++---------------+------------+----------+
+| Image slot 0  | 0x010000   | 2 MB     |
++---------------+------------+----------+
+| Image slot 1  | 0x210000   | 2 MB     |
++---------------+------------+----------+
+| Storage       | 0x410000   | 11.94 MB |
++---------------+------------+----------+
+
+Use :ref:`sysbuild` to build and flash the bootloader and a signed application
+together:
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/basic/blinky
+   :board: pico_plus2/rp2350b/m33_0/mcuboot
+   :west-args: --sysbuild
+   :gen-args: -DSB_CONFIG_BOOTLOADER_MCUBOOT=y
+   :goals: build flash
+   :flash-args: --openocd /usr/local/bin/openocd
+
+.. note::
+
+   Do not use the ``uf2`` runner with this board target. The UF2 file of the
+   application is made from the unsigned image, which MCUboot does not boot.
+
 .. target-notes::
 
 .. _Pimoroni Pico Plus 2:
