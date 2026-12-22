@@ -415,6 +415,10 @@ static int transaction_start(struct turn_allocation *a, const uint8_t txid[STUN_
 	if (rc != 0) {
 		return rc;
 	}
+	rc = stun_txn_timer_start(&a->timer, now_ms, NULL);
+	if (rc != 0) {
+		return rc;
+	}
 	permissions_sweep(a, now_ms);
 	channels_sweep(a, now_ms);
 	a->start_ms = now_ms;
@@ -422,7 +426,6 @@ static int transaction_start(struct turn_allocation *a, const uint8_t txid[STUN_
 	a->fail = TURN_ALLOCATION_FAIL_NONE;
 	a->error_code = 0U;
 	a->integrity_failed = false;
-	stun_txn_timer_start(&a->timer, now_ms);
 	step_set_send(a, step);
 	return 0;
 }
