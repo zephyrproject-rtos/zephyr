@@ -217,6 +217,10 @@ struct udc_stm32_config {
 	uint32_t dram_size;
 	/* Bitmap tracking which USB SRAM words are allocated */
 	sys_bitarray_t *sram_bitmap;
+	/* TxFIFO depth of IN endpoint 0 in words, 0 = one max-size packet */
+	uint16_t ep0_txfifo_words;
+	/* TxFIFO depths of IN endpoints 1..n in words, NULL = allocate on enable */
+	const uint16_t *txfifo_words;
 	/* IRQ_CONNECT() per-instance wrapper */
 	void (*irq_connect)(void);
 	/* Global USB interrupt IRQn */
@@ -1035,6 +1039,19 @@ static inline void otg_set_rxfifo_size(stm32_pcd_handle_t *hpcd, uint16_t size)
 	stm32_reg_write(&otg->grxfsiz, usb_dwc2_set_grxfsiz(size));
 }
 
+/*
+ * RxFIFO size in words. In addition to the user-provided baseline, RxFIFO
+ * should fit:
+ *	- Global OUT NAK (1 word)
+ *	- Received packet information (1 word)
+ *	- Transfer complete status information (2 words per OUT endpoint)
+ *
+ * Align user-provided baseline up to 32-bit word size then
+ * add this "fixed" overhead to obtain the final RxFIFO size.
+ */
+#define UDC_STM32_OTG_RXFIFO_WORDS(num_eps)							\
+	(DIV_ROUND_UP(CONFIG_UDC_STM32_OTG_RXFIFO_BASELINE_SIZE, 4U) + 2U + 2U * (num_eps))
+
 static void udc_stm32_mem_init(const struct device *dev)
 {
 	struct udc_stm32_data *priv = udc_get_private(dev);
@@ -1053,18 +1070,7 @@ static void udc_stm32_mem_init(const struct device *dev)
 	 */
 	(void)sys_bitarray_clear_region(cfg->sram_bitmap, cfg->sram_bitmap->num_bits, 0);
 
-	/*
-	 * In addition to the user-provided baseline, RxFIFO should fit:
-	 *	- Global OUT NAK (1 word)
-	 *	- Received packet information (1 word)
-	 *	- Transfer complete status information (2 words per OUT endpoint)
-	 *
-	 * Align user-provided baseline up to 32-bit word size then
-	 * add this "fixed" overhead to obtain the final RxFIFO size.
-	 */
-	rxfifo_size = DIV_ROUND_UP(CONFIG_UDC_STM32_OTG_RXFIFO_BASELINE_SIZE, 4U);
-	rxfifo_size += 2U; /* Global OUT NAK and Rx packet info */
-	rxfifo_size += 2U * cfg->num_endpoints;
+	rxfifo_size = UDC_STM32_OTG_RXFIFO_WORDS(cfg->num_endpoints);
 
 	LOG_DBG("RxFIFO size: %uB", rxfifo_size * 4U);
 
@@ -1077,16 +1083,34 @@ static void udc_stm32_mem_init(const struct device *dev)
 
 	/*
 	 * Configure the EP0 TxFIFO and mark its space as reserved.
-	 * The EP0 TxFIFO is located right after the RxFIFO and
-	 * large enough to hold one bMaxPacketSize0-sized packet.
+	 * The EP0 TxFIFO is located right after the RxFIFO and holds
+	 * g-np-tx-fifo-size words, or one bMaxPacketSize0-sized packet.
 	 */
-	ep0_words = DIV_ROUND_UP(UDC_STM32_EP0_MAX_PACKET_SIZE, 4U);
+	ep0_words = cfg->ep0_txfifo_words;
+	if (ep0_words == 0U) {
+		ep0_words = DIV_ROUND_UP(UDC_STM32_EP0_MAX_PACKET_SIZE, 4U);
+	}
 	otg_set_ep_txfifo_cfg(&priv->pcd, 0, rxfifo_size, ep0_words);
 	(void)sys_bitarray_set_region(cfg->sram_bitmap, ep0_words, rxfifo_size);
 
-	/* Release every IN-endpoint TxFIFO. */
-	for (unsigned int i = 1U; i < cfg->num_endpoints; i++) {
-		otg_set_ep_txfifo_cfg(&priv->pcd, i, 0U, 0U);
+	if (cfg->txfifo_words != NULL) {
+		/*
+		 * Fixed TxFIFO sizes were provided in DTS: apply static configuration
+		 * once here during initialization. The first non-control TxFIFO comes
+		 * after the RxFIFO and EP0 TxFIFO; others follow back to back.
+		 */
+		uint16_t txfifo_addr = rxfifo_size + ep0_words, txfifo_size;
+
+		for (unsigned int i = 1U; i < cfg->num_endpoints; i++) {
+			txfifo_size = cfg->txfifo_words[i - 1U];
+			otg_set_ep_txfifo_cfg(&priv->pcd, i, txfifo_addr, txfifo_size);
+			txfifo_addr += txfifo_size;
+		}
+	} else {
+		/* Release every IN-endpoint TxFIFO; they are allocated on enable. */
+		for (unsigned int i = 1U; i < cfg->num_endpoints; i++) {
+			otg_set_ep_txfifo_cfg(&priv->pcd, i, 0U, 0U);
+		}
 	}
 }
 
@@ -1103,6 +1127,11 @@ static int udc_stm32_ep_mem_config(const struct device *dev,
 	int ret;
 
 	if (!USB_EP_DIR_IS_IN(ep_cfg->addr) || idx == 0U) {
+		return 0;
+	}
+
+	if (cfg->txfifo_words != NULL) {
+		/* TxFIFOs are fixed at init; the endpoint caps keep packets within them */
 		return 0;
 	}
 
@@ -1712,6 +1741,7 @@ static int udc_stm32_driver_preinit(const struct device *dev)
 	struct udc_stm32_data *priv = udc_get_private(dev);
 	const struct udc_stm32_config *cfg = dev->config;
 	struct udc_data *data = dev->data;
+	const uint32_t bulk_mps = (cfg->selected_speed == STM32_PCD_SPEED_HS) ? 512U : 8U;
 	int err;
 
 	for (unsigned int i = 0; i < cfg->num_endpoints; i++) {
@@ -1733,6 +1763,18 @@ static int udc_stm32_driver_preinit(const struct device *dev)
 		udc_stm32_init_ep_addr_caps(cfg->in_eps + i, USB_EP_DIR_IN | i);
 		if (i == 0) {
 			cfg->in_eps[i].caps.mps = UDC_STM32_EP0_MAX_PACKET_SIZE;
+		} else if (cfg->txfifo_words != NULL) {
+			/* Fixed TxFIFO: offer only packets that fit, as udc_dwc2 does */
+			const uint32_t fifo_bytes = cfg->txfifo_words[i - 1U] * 4U;
+
+			cfg->in_eps[i].caps.mps = MIN(fifo_bytes, cfg->ep_mps);
+
+			/*
+			 * Advertise bulk capability only if endpoint can fit
+			 * the minimum bulk size allowed by the Specification.
+			 * udc_dwc2 does the same; the stack does not check it.
+			 */
+			cfg->in_eps[i].caps.bulk = (fifo_bytes >= bulk_mps);
 		} else {
 			cfg->in_eps[i].caps.mps = cfg->ep_mps;
 		}
@@ -1804,6 +1846,30 @@ static int udc_stm32_driver_preinit(const struct device *dev)
 	return 0;
 }
 
+/* RxFIFO + EP0 TxFIFO + IN-endpoint TxFIFOs from devicetree, in words */
+#define UDC_STM32_OTG_FIFO_WORDS(node_id)							\
+	(UDC_STM32_OTG_RXFIFO_WORDS(DT_PROP(node_id, num_bidir_endpoints)) +			\
+	 DT_PROP(node_id, g_np_tx_fifo_size) +							\
+	 (DT_FOREACH_PROP_ELEM_SEP(node_id, g_tx_fifo_size, DT_PROP_BY_IDX, (+))))
+
+/* TxFIFO depths of IN endpoints 1..n, if set in devicetree */
+#define UDC_STM32_TXFIFO_DEFINE(node_id, ord)							\
+	BUILD_ASSERT(DT_NODE_HAS_PROP(node_id, g_np_tx_fifo_size) ==				\
+		     DT_NODE_HAS_PROP(node_id, g_tx_fifo_size),					\
+		     "g-np-tx-fifo-size and g-tx-fifo-size must be set together");		\
+	IF_ENABLED(DT_NODE_HAS_PROP(node_id, g_tx_fifo_size), (				\
+	BUILD_ASSERT(UDC_STM32_OTG_FIFO_WORDS(node_id) <= DT_PROP(node_id, ram_size) / 4U,	\
+		     "RxFIFO, g-np-tx-fifo-size and g-tx-fifo-size exceed ram-size");		\
+	BUILD_ASSERT(DT_PROP_LEN(node_id, g_tx_fifo_size) ==					\
+		     DT_PROP(node_id, num_bidir_endpoints) - 1,					\
+		     "g-tx-fifo-size needs one entry per IN endpoint (num-bidir-endpoints - 1)");\
+	static const uint16_t CONCAT(udc, ord, _txfifo_words)[] =				\
+		DT_PROP(node_id, g_tx_fifo_size);))
+
+#define UDC_STM32_TXFIFO_GET(node_id, ord)							\
+	COND_CODE_1(DT_NODE_HAS_PROP(node_id, g_tx_fifo_size),				\
+		    (CONCAT(udc, ord, _txfifo_words)), (NULL))
+
 /*
  * Note the usage of device ordinals to create per-instance symbol
  * names, whereas most other STM32 drivers use the "instance number"
@@ -1827,6 +1893,8 @@ static int udc_stm32_driver_preinit(const struct device *dev)
 	SYS_BITARRAY_DEFINE_STATIC(CONCAT(udc, ord, _sram_ba),					\
 				   DT_PROP(node_id, ram_size) / 4U);				\
 												\
+	UDC_STM32_TXFIFO_DEFINE(node_id, ord)							\
+												\
 	static struct udc_data CONCAT(udc, ord, _data) = {					\
 		.mutex = Z_MUTEX_INITIALIZER(CONCAT(udc, ord, _data).mutex),			\
 		.priv = &CONCAT(udc, ord, _priv),						\
@@ -1849,6 +1917,8 @@ static int udc_stm32_driver_preinit(const struct device *dev)
 		.num_endpoints = DT_PROP(node_id, num_bidir_endpoints),				\
 		.dram_size = DT_PROP(node_id, ram_size),					\
 		.sram_bitmap = &CONCAT(udc, ord, _sram_ba),					\
+		.ep0_txfifo_words = DT_PROP_OR(node_id, g_np_tx_fifo_size, 0),			\
+		.txfifo_words = UDC_STM32_TXFIFO_GET(node_id, ord),				\
 		.irq_connect = &CONCAT(udc, ord, _irq_connect),					\
 		.irqn = DT_IRQ_BY_NAME(node_id, _irq_name, irq),				\
 		.pclken = (struct stm32_pclken *)&CONCAT(udc, ord, _pclken),			\
