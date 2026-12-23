@@ -203,6 +203,37 @@ jobs:
             DIAGNOSTIC_*.txt
             results_*.sarif
 
+      - name: Set up Python
+        if: vars.CODING_GUIDELINES_ES_INDEX != ''
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: 3.12
+          cache: pip
+          cache-dependency-path: scripts/requirements-actions.txt
+
+      - name: Install Python packages
+        if: vars.CODING_GUIDELINES_ES_INDEX != ''
+        run: |
+          pip install -r scripts/requirements-actions.txt --require-hashes
+
+      - name: Upload the findings to Elasticsearch
+        if: vars.CODING_GUIDELINES_ES_INDEX != ''
+        env:
+          ELASTICSEARCH_KEY: ${{ secrets.ELASTICSEARCH_KEY }}
+          ELASTICSEARCH_SERVER: "https://elasticsearch.zephyrproject.io:443"
+          ELASTICSEARCH_INDEX: ${{ vars.CODING_GUIDELINES_ES_INDEX }}
+        run: |
+          # One document per finding of the merged report. The branch and the
+          # event tell the nightly scans of main from the scans of a push.
+          python3 scripts/ci/upload_sarif_es.py \
+            --index ${ELASTICSEARCH_INDEX} \
+            --run-id ${GITHUB_RUN_ID} \
+            --run-attempt ${GITHUB_RUN_ATTEMPT} \
+            --run-workflow coding-guidelines:${GITHUB_EVENT_NAME} \
+            --run-branch ${GITHUB_REF_NAME} \
+            --commit ${GITHUB_SHA} \
+            results_${GITHUB_SHA}.sarif
+
       - name: Summarize SARIF results
         if: always()
         run: |
