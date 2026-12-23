@@ -7,12 +7,16 @@
 #include <errno.h>
 
 #include <zephyr/device.h>
+#include <zephyr/init.h>
 #include <zephyr/kernel.h>
+#include <zephyr/logging/log.h>
 #include <zephyr/spinlock.h>
 #include <zephyr/sys/util.h>
 
 #include <adsp_clk.h>
 #include <adsp_shim.h>
+
+LOG_MODULE_REGISTER(adsp_clk, CONFIG_SOC_LOG_LEVEL);
 
 static struct adsp_cpu_clock_info platform_cpu_clocks[CONFIG_MP_MAX_NUM_CPUS];
 static struct k_spinlock lock;
@@ -127,6 +131,41 @@ uint32_t adsp_clock_cpu_source_frequency(enum adsp_cpu_clock_source source)
 		return 0U;
 	}
 }
+
+/* Report what hardware declares and how it differs from the build values. Warnings,
+ * so that the report passes the log filters of the development builds that enable
+ * the option.
+ */
+static int adsp_clock_caps_log(void)
+{
+	uint32_t xtal = adsp_clock_cpu_source_frequency(ADSP_CPU_CLOCK_SOURCE_XTAL);
+	uint32_t ipll = adsp_clock_cpu_source_frequency(ADSP_CPU_CLOCK_SOURCE_IPLL);
+	uint32_t xtal_build = DT_PROP(DT_NODELABEL(sysclk), clock_frequency);
+
+	LOG_WRN("clock caps: PMCCAP %#x XOSCCF %#x", ACE_DfPMCCU.dfpmccap, ACE_DfPMCCU.dfxosccf);
+	LOG_WRN("clock caps: XTAL %u Hz, WoV RO %u Hz, IPLL %u Hz", xtal,
+		adsp_clock_cpu_source_frequency(ADSP_CPU_CLOCK_SOURCE_WOVCRO), ipll);
+
+	if (xtal == 0U) {
+		LOG_WRN("clock caps: XTAL not declared, using the build value %u Hz", xtal_build);
+	} else if (xtal != xtal_build) {
+		LOG_WRN("clock caps: XTAL %u Hz used, build value is %u Hz", xtal, xtal_build);
+	}
+
+#if DT_NODE_EXISTS(DT_NODELABEL(ipllclk))
+	uint32_t ipll_build = DT_PROP(DT_NODELABEL(ipllclk), clock_frequency);
+
+	/* Informative only, the build value is always used for the integrated PLL */
+	if (ipll != 0U && ipll != ipll_build) {
+		LOG_WRN("clock caps: IPLL declared as %u Hz, build value %u Hz is used",
+			ipll, ipll_build);
+	}
+#endif
+
+	return 0;
+}
+
+SYS_INIT(adsp_clock_caps_log, APPLICATION, CONFIG_APPLICATION_INIT_PRIORITY);
 #endif /* CONFIG_ADSP_CLOCK_HW_CAPS */
 
 struct adsp_clock_source_desc adsp_clk_src_info[ADSP_CLOCK_SOURCE_COUNT] = {

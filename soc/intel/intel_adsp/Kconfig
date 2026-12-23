@@ -112,6 +112,9 @@ config ADSP_CLOCK_HW_CAPS
 	  Only the XTAL frequency is used. The frequency declared for the
 	  integrated PLL does not match the real clock on all targets.
 
+	  The declared frequencies and their differences from the build
+	  values are logged at boot.
+
 	  Meant for development. Leave disabled in production, where the
 	  clock frequencies are known when building.
 
