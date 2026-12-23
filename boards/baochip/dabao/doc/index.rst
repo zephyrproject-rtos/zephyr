@@ -46,7 +46,8 @@ Supported Features
 .. zephyr:board-supported-hw::
 
 The ``dabao/bao1x/bio`` target is the image of a BIO core. It is built with :ref:`sysbuild`
-next to an image for ``dabao/bao1x/vex``.
+next to an image for ``dabao/bao1x/vex``, which loads it with the BIO driver, see
+:zephyr:code-sample-category:`baochip`.
 
 A BIO core reads the registers that the fields of an instruction name even where the
 instruction has an immediate value in those bits, and its registers x16 to x31 are I/O
@@ -148,7 +149,7 @@ at reset and power-up and holding PROG during a reset returns to boot1.
 Emulation
 =========
 
-Renode emulates the bao1x:
+Renode emulates the bao1x with its four BIO cores:
 
 .. zephyr-app-commands::
    :zephyr-app: samples/hello_world

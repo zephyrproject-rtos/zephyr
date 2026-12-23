@@ -3,10 +3,12 @@
 //
 // The Baochip bao1x, as far as Zephyr uses it.
 
-rram: Memory.MappedMemory @ sysbus 0x60000000
+// Only the vex core has the memory of the SoC on its bus. The BIO cores reach it through
+// bio_dma.
+rram: Memory.MappedMemory @ sysbus new Bus.BusPointRegistration { address: 0x60000000; cpu: cpu }
     size: 0x400000
 
-sram: Memory.MappedMemory @ sysbus 0x61000000
+sram: Memory.MappedMemory @ sysbus new Bus.BusPointRegistration { address: 0x61000000; cpu: cpu }
     size: 0x200000
 
 // The RAM of the peripherals, which the uDMA reaches
@@ -118,8 +120,90 @@ uart2: UART.Bao1xUart @ sysbus 0x50103000
     ErrorIRQ -> irqarray5@11
 
 // The IOX: the functions of the pins, the GPIO and its interrupts. Pads 0 to 95 are
-// PA0 to PF15.
+// PA0 to PF15. It gives the pads of ports B and C to the pins of the BIO.
 iox: GPIOPort.Bao1xIox @ sysbus 0x5012f000
     IRQ -> irqarray10@0
+    [96-127] -> bio@[0-31]
     preinit:
         include @bao1x_iox.cs
+
+// The four BIO cores. Each runs from private RAM at address 0, which the vex
+// core reaches from 0x50125000 on, and stays halted until the vex core enables
+// it. A core is a plain RV32IMC core, and the BIO gives it the I/O registers
+// that a BIO core has in place of x16 to x31, for the instructions that the BIO
+// knows.
+bio0: CPU.RiscV32 @ sysbus
+    cpuType: "rv32imc_zicsr"
+    hartId: 1
+    timeProvider: empty
+    init:
+        IsHalted true
+
+bio0_ram: Memory.MappedMemory @ {
+        sysbus 0x50125000;
+        sysbus new Bus.BusPointRegistration { address: 0x0; cpu: bio0 }
+    }
+    size: 0x1000
+
+bio1: CPU.RiscV32 @ sysbus
+    cpuType: "rv32imc_zicsr"
+    hartId: 2
+    timeProvider: empty
+    init:
+        IsHalted true
+
+bio1_ram: Memory.MappedMemory @ {
+        sysbus 0x50126000;
+        sysbus new Bus.BusPointRegistration { address: 0x0; cpu: bio1 }
+    }
+    size: 0x1000
+
+bio2: CPU.RiscV32 @ sysbus
+    cpuType: "rv32imc_zicsr"
+    hartId: 3
+    timeProvider: empty
+    init:
+        IsHalted true
+
+bio2_ram: Memory.MappedMemory @ {
+        sysbus 0x50127000;
+        sysbus new Bus.BusPointRegistration { address: 0x0; cpu: bio2 }
+    }
+    size: 0x1000
+
+bio3: CPU.RiscV32 @ sysbus
+    cpuType: "rv32imc_zicsr"
+    hartId: 4
+    timeProvider: empty
+    init:
+        IsHalted true
+
+bio3_ram: Memory.MappedMemory @ {
+        sysbus 0x50128000;
+        sysbus new Bus.BusPointRegistration { address: 0x0; cpu: bio3 }
+    }
+    size: 0x1000
+
+bio: Miscellaneous.Bao1xBio @ sysbus 0x50124000
+    frequency: 700000000
+    core0: bio0
+    core1: bio1
+    core2: bio2
+    core3: bio3
+    IRQ0 -> irqarray18@0
+    IRQ1 -> irqarray18@1
+    IRQ2 -> irqarray18@2
+    IRQ3 -> irqarray18@3
+    [0-63] -> iox@[96-159]
+    preinit:
+        include @bao1x_bio.cs
+
+// The memory and the peripherals of the SoC as the BIO cores reach them
+bio_dma: Miscellaneous.Bao1xBioDma @ {
+        sysbus new Bus.BusPointRegistration { address: 0x40000000; cpu: bio0 };
+        sysbus new Bus.BusPointRegistration { address: 0x40000000; cpu: bio1 };
+        sysbus new Bus.BusPointRegistration { address: 0x40000000; cpu: bio2 };
+        sysbus new Bus.BusPointRegistration { address: 0x40000000; cpu: bio3 }
+    }
+    bio: bio
+    host: cpu

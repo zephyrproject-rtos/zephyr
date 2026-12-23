@@ -2,13 +2,16 @@
 # SPDX-License-Identifier: Apache-2.0
 
 :name: Dabao
-:description: Run Zephyr on the Dabao
+:description: Run Zephyr on the Dabao, with the bao1x and its four BIO cores
 
 $name?="dabao"
 
 using sysbus
 mach create $name
 machine LoadPlatformDescription $ORIGIN/dabao.repl
+
+# The BIO cores wait for quanta of tens of microseconds
+emulation SetGlobalQuantum "0.00001"
 
 showAnalyzer sysbus.uart2
 cpu PerformanceInMips 100
