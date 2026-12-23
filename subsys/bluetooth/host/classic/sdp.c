@@ -924,11 +924,14 @@ static uint32_t copy_attribute(const struct bt_sdp_data_elem *elem, struct net_b
 		if (seq_size == 1U) {
 			net_buf_simple_add_u8(&attr_buf, *((const uint8_t *)elem->data));
 		} else if (seq_size == 2U) {
-			net_buf_simple_add_be16(&attr_buf, *((const uint16_t *)elem->data));
+			net_buf_simple_add_be16(&attr_buf,
+						UNALIGNED_GET((const uint16_t *)elem->data));
 		} else if (seq_size == 4U) {
-			net_buf_simple_add_be32(&attr_buf, *((const uint32_t *)elem->data));
+			net_buf_simple_add_be32(&attr_buf,
+						UNALIGNED_GET((const uint32_t *)elem->data));
 		} else if (seq_size == 8U) {
-			net_buf_simple_add_be64(&attr_buf, *((const uint64_t *)elem->data));
+			net_buf_simple_add_be64(&attr_buf,
+						UNALIGNED_GET((const uint64_t *)elem->data));
 		} else {
 			__ASSERT(seq_size == 0x10, "Invalid sequence size");
 
