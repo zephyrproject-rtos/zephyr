@@ -488,16 +488,21 @@ uint8_t ll_rl_crpa_get(bt_addr_le_t *id_addr, bt_addr_t *crpa)
 
 uint8_t ll_rl_lrpa_get(bt_addr_le_t *id_addr, bt_addr_t *lrpa)
 {
+	const bt_addr_t *local_rpa;
 	uint8_t i;
 
-	/* find the device and return the local RPA */
+	/* find the device and return the local RPA. A device without a local IRK
+	 * has none, and the others have none until ull_filter_rpa_update().
+	 */
 	i = ull_filter_rl_find(id_addr->type, id_addr->a.val, NULL);
-	if (i < ARRAY_SIZE(rl)) {
-		bt_addr_copy(lrpa, rl[i].local_rpa);
-		return 0;
+	local_rpa = ull_filter_lll_lrpa_get(i);
+	if (local_rpa == NULL) {
+		return BT_HCI_ERR_UNKNOWN_CONN_ID;
 	}
 
-	return BT_HCI_ERR_UNKNOWN_CONN_ID;
+	bt_addr_copy(lrpa, local_rpa);
+
+	return 0;
 }
 
 uint8_t ll_rl_enable(uint8_t enable)
