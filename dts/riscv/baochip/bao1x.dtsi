@@ -117,6 +117,20 @@
 			status = "disabled";
 		};
 
+		i2c0: i2c@50109000 {
+			compatible = "baochip,bao1x-i2c";
+			reg = <0x50109000 0x1000>;
+			interrupts-extended = <&irqarray7 0>, <&irqarray7 1>,
+					      <&irqarray7 2>, <&irqarray7 3>,
+					      <&irqarray12 8>, <&irqarray12 12>;
+			interrupt-names = "rx", "tx", "cmd", "eot", "nack", "err";
+			clocks = <&udma_clk 8>;
+			memory-regions = <&ifram0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
 		/*
 		 * The IOX: the functions of the pins, and ports A to F of the GPIO,
 		 * which share eight interrupts, each for any one pin.
