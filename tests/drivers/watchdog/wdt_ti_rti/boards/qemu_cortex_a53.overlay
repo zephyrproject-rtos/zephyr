@@ -1,0 +1,110 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <mem.h>
+
+&sram0 {
+	reg = <0x0 0x40000000 0x0 (DT_SIZE_M(128) - DT_SIZE_K(64))>;
+};
+
+/ {
+	clk_25mhz: clk-25mhz {
+		compatible = "fixed-clock";
+		clock-frequency = <25000000>;
+		#clock-cells = <0>;
+	};
+
+	clk_3mhz: clk-3mhz {
+		compatible = "fixed-clock";
+		clock-frequency = <3000000>;
+		#clock-cells = <0>;
+	};
+
+	clk_not_ready: clk-not-ready {
+		compatible = "fixed-clock";
+		clock-frequency = <25000000>;
+		#clock-cells = <0>;
+		zephyr,deferred-init;
+	};
+
+	firmware {
+		scmi {
+			compatible = "arm,scmi-smc";
+			shmem = <&scmi_shmem0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			arm,smc-id = <0x82000010>;
+
+			scmi_clk: protocol@14 {
+				compatible = "arm,scmi-clock";
+				reg = <0x14>;
+				#clock-cells = <1>;
+			};
+		};
+	};
+
+	scmi_shmem0: memory@47ff0000 {
+		compatible = "arm,scmi-shmem";
+		reg = <0x0 0x47ff0000 0x0 0x80>;
+	};
+
+	rti_scmi: watchdog@47ff1000 {
+		compatible = "ti,j7-rti-wdt";
+		reg = <0x0 0x47ff1000 0x0 0x100>;
+		clocks = <&scmi_clk 277>;
+		reset-capable;
+		ti,assigned-clocks = <&scmi_clk 277>;
+		ti,assigned-clock-parents = <&scmi_clk 274>;
+		zephyr,deferred-init;
+	};
+
+	rti_refused: watchdog@47ff2000 {
+		compatible = "ti,j7-rti-wdt";
+		reg = <0x0 0x47ff2000 0x0 0x100>;
+		clocks = <&scmi_clk 283>;
+		reset-capable;
+		ti,assigned-clocks = <&scmi_clk 283>;
+		ti,assigned-clock-parents = <&scmi_clk 280>;
+		zephyr,deferred-init;
+	};
+
+	rti_25mhz: watchdog@47ff3000 {
+		compatible = "ti,j7-rti-wdt";
+		reg = <0x0 0x47ff3000 0x0 0x100>;
+		clocks = <&clk_25mhz>;
+		reset-capable;
+	};
+
+	rti_3mhz: watchdog@47ff4000 {
+		compatible = "ti,j7-rti-wdt";
+		reg = <0x0 0x47ff4000 0x0 0x100>;
+		clocks = <&clk_3mhz>;
+		reset-capable;
+	};
+
+	rti_clk_not_ready: watchdog@47ff5000 {
+		compatible = "ti,j7-rti-wdt";
+		reg = <0x0 0x47ff5000 0x0 0x100>;
+		clocks = <&clk_not_ready>;
+		reset-capable;
+		zephyr,deferred-init;
+	};
+
+	rti_rate_error: watchdog@47ff6000 {
+		compatible = "ti,j7-rti-wdt";
+		reg = <0x0 0x47ff6000 0x0 0x100>;
+		clocks = <&scmi_clk 1>;
+		reset-capable;
+		zephyr,deferred-init;
+	};
+
+	rti_rate_zero: watchdog@47ff7000 {
+		compatible = "ti,j7-rti-wdt";
+		reg = <0x0 0x47ff7000 0x0 0x100>;
+		clocks = <&scmi_clk 2>;
+		reset-capable;
+		zephyr,deferred-init;
+	};
+};
