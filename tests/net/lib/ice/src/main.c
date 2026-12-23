@@ -1300,4 +1300,975 @@ ZTEST(ice, test_check_indication)
 	zassert_equal(ice_check_parse(&left_cred, buf, len, &msg), -EBADMSG);
 }
 
+/*--------------------------------------- TEST AGENT ------------------------------------------- */
+
+#define LEFT  0
+#define RIGHT 1
+
+/* Tiebreakers: the left agent wins a role conflict. */
+#define LEFT_TIEBREAKER  2U
+#define RIGHT_TIEBREAKER 1U
+
+/* Two agents, each with one socket, and the network between them. A datagram
+ * reaches the agent it is sent to at the address the network shows that agent
+ * at, which behind a NAT is not the address of its host candidate. The agent
+ * that receives a check answers at once, and the answer is not lost.
+ */
+struct net_sim {
+	struct ice_agent agent[2];
+	struct net_sockaddr_storage host[2];
+	struct net_sockaddr_storage seen_as[2];
+	uint32_t now_ms;
+	/* How many of the next datagrams of the agent the network loses. */
+	uint32_t lose[2];
+	/* Datagrams the agent sent of its own, the lost ones included. */
+	uint32_t sent[2];
+};
+
+static bool same_addr4(const struct net_sockaddr_storage *a, const struct net_sockaddr_storage *b)
+{
+	const struct net_sockaddr_in *a4 = (const struct net_sockaddr_in *)a;
+	const struct net_sockaddr_in *b4 = (const struct net_sockaddr_in *)b;
+
+	return a4->sin_family == b4->sin_family && a4->sin_port == b4->sin_port &&
+	       a4->sin_addr.s_addr == b4->sin_addr.s_addr;
+}
+
+static void sim_init(struct net_sim *sim, bool left_controlling, bool right_controlling)
+{
+	memset(sim, 0, sizeof(*sim));
+	sim->host[LEFT] = sa4("192.0.2.1", CANDIDATE_PORT);
+	sim->host[RIGHT] = sa4("198.51.100.1", CANDIDATE_PORT);
+	sim->seen_as[LEFT] = sim->host[LEFT];
+	sim->seen_as[RIGHT] = sim->host[RIGHT];
+
+	zassert_ok(ice_agent_init(&sim->agent[LEFT], left_controlling, LEFT_TIEBREAKER,
+				  left_cred.local_ufrag, left_cred.local_password));
+	zassert_ok(ice_agent_init(&sim->agent[RIGHT], right_controlling, RIGHT_TIEBREAKER,
+				  right_cred.local_ufrag, right_cred.local_password));
+	zassert_equal(ice_agent_add_local_candidate(&sim->agent[LEFT], 0U,
+						    net_sad(&sim->host[LEFT])), 0);
+	zassert_equal(ice_agent_add_local_candidate(&sim->agent[RIGHT], 0U,
+						    net_sad(&sim->host[RIGHT])), 0);
+}
+
+/* Give an agent the credentials and the candidates of the other one. */
+static void sim_signal(struct net_sim *sim, int to)
+{
+	const struct ice_credentials *cred = to == LEFT ? &left_cred : &right_cred;
+	struct ice_candidate candidate;
+
+	zassert_ok(ice_agent_set_remote_credentials(&sim->agent[to], cred->remote_ufrag,
+						    cred->remote_password));
+	for (uint8_t i = 0U; ice_agent_local_candidate(&sim->agent[1 - to], i, &candidate) == 0;
+	     i++) {
+		zassert_true(ice_agent_add_remote_candidate(&sim->agent[to], &candidate) >= 0);
+	}
+}
+
+/* Carry a datagram of an agent to the other one, and the reply back. */
+static void sim_deliver(struct net_sim *sim, int from, const struct net_sockaddr_storage *to,
+			const uint8_t *buf, size_t len)
+{
+	const int peer = 1 - from;
+	uint8_t reply[ICE_AGENT_MSG_SIZE];
+	uint8_t unused[ICE_AGENT_MSG_SIZE];
+	struct ice_rx rx;
+
+	sim->sent[from]++;
+	if (sim->lose[from] > 0U) {
+		sim->lose[from]--;
+		return;
+	}
+	if (!same_addr4(to, &sim->seen_as[peer])) {
+		return;
+	}
+	if (ice_agent_on_datagram(&sim->agent[peer], 0U, net_sad(&sim->seen_as[from]), buf, len,
+				  sim->now_ms, reply, sizeof(reply), &rx) != 0 ||
+	    rx.action != ICE_RX_REPLY) {
+		return;
+	}
+	zassert_ok(ice_agent_on_datagram(&sim->agent[from], 0U, net_sad(to), reply, rx.reply_len,
+					 sim->now_ms, unused, sizeof(unused), &rx));
+	zassert_equal(rx.action, ICE_RX_NONE);
+}
+
+/* Let time pass until until_ms: each agent sends what it has to, the agent
+ * number first before the other one.
+ */
+static void sim_run(struct net_sim *sim, uint32_t until_ms, int first)
+{
+	uint8_t buf[ICE_AGENT_MSG_SIZE];
+	struct ice_step step;
+
+	for (;;) {
+		uint32_t next_ms;
+		bool sent;
+
+		do {
+			sent = false;
+			next_ms = until_ms;
+			for (int n = 0; n < 2; n++) {
+				const int i = n == 0 ? first : 1 - first;
+
+				for (;;) {
+					zassert_ok(ice_agent_next_step(&sim->agent[i], sim->now_ms,
+								       buf, sizeof(buf), &step));
+					if (step.action != ICE_STEP_SEND) {
+						break;
+					}
+					sim_deliver(sim, i, &step.to, buf, step.len);
+					sent = true;
+				}
+				if (step.action == ICE_STEP_WAIT) {
+					const uint32_t at_ms = step.wait_until_ms;
+
+					zassert_true((int32_t)(at_ms - sim->now_ms) > 0);
+					if ((int32_t)(at_ms - next_ms) < 0) {
+						next_ms = at_ms;
+					}
+				} else {
+					zassert_equal(step.action, ICE_STEP_IDLE);
+				}
+			}
+		} while (sent);
+
+		sim->now_ms = next_ms;
+		if (next_ms == until_ms) {
+			return;
+		}
+	}
+}
+
+/* Where the agent sends its data to, as a number of an agent, or -1. */
+static int sim_route(struct net_sim *sim, int agent)
+{
+	struct net_sockaddr_storage to;
+	uint8_t base = UINT8_MAX;
+
+	if (ice_agent_data_route(&sim->agent[agent], sim->now_ms, &base, &to) != 0) {
+		return -1;
+	}
+	zassert_equal(base, 0U);
+	return same_addr4(&to, &sim->seen_as[LEFT]) ? LEFT
+	       : same_addr4(&to, &sim->seen_as[RIGHT]) ? RIGHT : -1;
+}
+
+/* Two agents that reach each other at their host candidates conclude with one
+ * check each and the check that nominates, 50 ms after the first one. The clock
+ * wraps around meanwhile.
+ */
+ZTEST(ice, test_agent_completes)
+{
+	struct net_sim sim;
+	struct ice_candidate candidate;
+
+	sim_init(&sim, true, false);
+	sim.now_ms = UINT32_MAX - 20U;
+
+	zassert_ok(ice_agent_local_candidate(&sim.agent[LEFT], 0U, &candidate));
+	zassert_equal(candidate.type, ICE_CANDIDATE_HOST);
+	zassert_true(same_addr4(&candidate.addr, &sim.host[LEFT]));
+	zassert_equal(candidate.priority, PRIORITY(126U, LOCAL_PREF_MAX));
+	zassert_true(strlen(candidate.foundation) > 0U);
+	zassert_equal(ice_agent_local_candidate(&sim.agent[LEFT], 1U, &candidate), -ENOENT);
+
+	zassert_equal(sim_route(&sim, LEFT), -1);
+	sim_signal(&sim, LEFT);
+	sim_signal(&sim, RIGHT);
+
+	sim_run(&sim, sim.now_ms + 40U, LEFT);
+	zassert_equal(ice_agent_state(&sim.agent[LEFT]), ICE_AGENT_RUNNING);
+	zassert_equal(ice_agent_state(&sim.agent[RIGHT]), ICE_AGENT_RUNNING);
+	zassert_equal(sim_route(&sim, LEFT), RIGHT);
+
+	sim_run(&sim, sim.now_ms + 20U, LEFT);
+	zassert_equal(ice_agent_state(&sim.agent[LEFT]), ICE_AGENT_COMPLETED);
+	zassert_equal(ice_agent_state(&sim.agent[RIGHT]), ICE_AGENT_COMPLETED);
+	zassert_true(ice_agent_is_controlling(&sim.agent[LEFT]));
+	zassert_false(ice_agent_is_controlling(&sim.agent[RIGHT]));
+	zassert_equal(sim_route(&sim, LEFT), RIGHT);
+	zassert_equal(sim_route(&sim, RIGHT), LEFT);
+	zassert_equal(sim.sent[LEFT], 2U);
+	zassert_equal(sim.sent[RIGHT], 1U);
+}
+
+/* Two agents that start in the same role end in different ones, the agent with
+ * the larger tiebreaker as the controlling one, whichever of them sends the
+ * first check (RFC 8445 sections 7.2.5.1 and 7.3.1.1).
+ */
+ZTEST(ice, test_agent_role_conflict)
+{
+	static const bool roles[] = {true, false};
+	static const int firsts[] = {LEFT, RIGHT};
+
+	ARRAY_FOR_EACH(roles, r) {
+		ARRAY_FOR_EACH(firsts, f) {
+			struct net_sim sim;
+
+			sim_init(&sim, roles[r], roles[r]);
+			sim_signal(&sim, LEFT);
+			sim_signal(&sim, RIGHT);
+			sim_run(&sim, 1000U, firsts[f]);
+
+			zassert_equal(ice_agent_state(&sim.agent[LEFT]), ICE_AGENT_COMPLETED,
+				      "roles %d first %d", r, f);
+			zassert_equal(ice_agent_state(&sim.agent[RIGHT]), ICE_AGENT_COMPLETED,
+				      "roles %d first %d", r, f);
+			zassert_true(ice_agent_is_controlling(&sim.agent[LEFT]));
+			zassert_false(ice_agent_is_controlling(&sim.agent[RIGHT]));
+			zassert_equal(sim_route(&sim, LEFT), RIGHT);
+			zassert_equal(sim_route(&sim, RIGHT), LEFT);
+		}
+	}
+}
+
+/* A check that gets lost is sent again after 500 ms and after 1000 ms more. An
+ * agent that does not have the credentials of the peer answers its checks and
+ * starts none; once it has them it makes the check the peer asked to nominate
+ * with, and concludes (RFC 8445 section 7.3.1.5).
+ */
+ZTEST(ice, test_agent_lost_checks_and_late_credentials)
+{
+	struct net_sim sim;
+
+	sim_init(&sim, true, false);
+	sim_signal(&sim, LEFT);
+	sim.lose[LEFT] = 2U;
+
+	sim_run(&sim, 1400U, LEFT);
+	zassert_equal(sim.sent[LEFT], 2U);
+	zassert_equal(ice_agent_state(&sim.agent[LEFT]), ICE_AGENT_RUNNING);
+
+	sim_run(&sim, 2000U, LEFT);
+	zassert_equal(sim.sent[LEFT], 4U);
+	zassert_equal(ice_agent_state(&sim.agent[LEFT]), ICE_AGENT_COMPLETED);
+	zassert_equal(ice_agent_state(&sim.agent[RIGHT]), ICE_AGENT_RUNNING);
+	zassert_equal(sim.sent[RIGHT], 0U);
+	zassert_equal(sim_route(&sim, RIGHT), -1);
+
+	sim_signal(&sim, RIGHT);
+	sim_run(&sim, 2100U, LEFT);
+	zassert_equal(sim.sent[RIGHT], 1U);
+	zassert_equal(ice_agent_state(&sim.agent[RIGHT]), ICE_AGENT_COMPLETED);
+	zassert_equal(sim_route(&sim, RIGHT), LEFT);
+}
+
+/* An agent behind a NAT: its host candidate cannot be reached. The peer learns
+ * the address of the NAT from the check of the agent, and the agent from the
+ * response, as peer-reflexive candidates (RFC 8445 sections 7.2.5.3.1 and
+ * 7.3.1.3), and the pairs with them are the selected ones.
+ */
+ZTEST(ice, test_agent_behind_nat)
+{
+	struct net_sim sim;
+	struct ice_candidate candidate;
+
+	sim_init(&sim, true, false);
+	sim.seen_as[LEFT] = sa4("203.0.113.9", REFLEXIVE_PORT);
+	sim_signal(&sim, LEFT);
+	sim_signal(&sim, RIGHT);
+
+	sim_run(&sim, 1000U, RIGHT);
+	zassert_equal(ice_agent_state(&sim.agent[LEFT]), ICE_AGENT_COMPLETED);
+	zassert_equal(ice_agent_state(&sim.agent[RIGHT]), ICE_AGENT_COMPLETED);
+	zassert_equal(sim_route(&sim, LEFT), RIGHT);
+	zassert_equal(sim_route(&sim, RIGHT), LEFT);
+
+	zassert_ok(ice_agent_local_candidate(&sim.agent[LEFT], 1U, &candidate));
+	zassert_equal(candidate.type, ICE_CANDIDATE_PEER_REFLEXIVE);
+	zassert_true(same_addr4(&candidate.addr, &sim.seen_as[LEFT]));
+	zassert_equal(candidate.priority, PRIORITY(110U, LOCAL_PREF_MAX));
+
+	/* The check to the host candidate was in flight when the agents concluded:
+	 * it is cancelled and not sent again (RFC 8445 section 8.1.2).
+	 */
+	zassert_equal(sim.sent[RIGHT], 2U);
+	sim_run(&sim, 14000U, RIGHT);
+	zassert_equal(sim.sent[RIGHT], 2U);
+	zassert_equal(sim.sent[LEFT], 2U);
+}
+
+/* A check that gets no answer is sent CONFIG_ICE_CHECK_MAX_TRANSMITS times and
+ * fails 39.5 s after the first one; with its only pair failed the agent has
+ * failed and has nothing more to do.
+ */
+ZTEST(ice, test_agent_no_answer)
+{
+	struct net_sim sim;
+	uint8_t buf[ICE_AGENT_MSG_SIZE];
+	struct ice_step step;
+
+	sim_init(&sim, true, false);
+	sim_signal(&sim, LEFT);
+	sim.lose[LEFT] = UINT32_MAX;
+
+	sim_run(&sim, 39400U, LEFT);
+	zassert_equal(sim.sent[LEFT], CONFIG_ICE_CHECK_MAX_TRANSMITS);
+	zassert_equal(ice_agent_state(&sim.agent[LEFT]), ICE_AGENT_RUNNING);
+
+	sim_run(&sim, 39600U, LEFT);
+	zassert_equal(sim.sent[LEFT], CONFIG_ICE_CHECK_MAX_TRANSMITS);
+	zassert_equal(ice_agent_state(&sim.agent[LEFT]), ICE_AGENT_FAILED);
+	zassert_ok(ice_agent_next_step(&sim.agent[LEFT], sim.now_ms, buf, sizeof(buf), &step));
+	zassert_equal(step.action, ICE_STEP_IDLE);
+}
+
+/* While every transaction is in flight the agent starts no check; the pairs
+ * that wait are checked when the first checks have timed out.
+ */
+ZTEST(ice, test_agent_transactions_full)
+{
+	static const char *const ips[] = {
+		"203.0.113.1", "203.0.113.2", "203.0.113.3", "203.0.113.4", "203.0.113.5",
+	};
+	static const char *const foundations[] = {"a", "b", "c", "d", "e"};
+	struct net_sim sim;
+
+	BUILD_ASSERT(ARRAY_SIZE(ips) > CONFIG_ICE_MAX_TRANSACTIONS);
+
+	sim_init(&sim, true, false);
+	zassert_ok(ice_agent_set_remote_credentials(&sim.agent[LEFT], left_cred.remote_ufrag,
+						    left_cred.remote_password));
+	ARRAY_FOR_EACH(ips, i) {
+		const struct ice_candidate c = remote_candidate(
+			ICE_CANDIDATE_HOST, ips[i], (uint16_t)(LOCAL_PREF_MAX - i), foundations[i]);
+
+		zassert_equal(ice_agent_add_remote_candidate(&sim.agent[LEFT], &c), (int)i);
+	}
+
+	sim_run(&sim, 400U, LEFT);
+	zassert_equal(sim.sent[LEFT], CONFIG_ICE_MAX_TRANSACTIONS);
+
+	sim_run(&sim, 600000U, LEFT);
+	zassert_equal(sim.sent[LEFT], ARRAY_SIZE(ips) * CONFIG_ICE_CHECK_MAX_TRANSMITS);
+	zassert_equal(ice_agent_state(&sim.agent[LEFT]), ICE_AGENT_FAILED);
+}
+
+/* Once a pair is selected the agent sends a Binding indication when the pair
+ * has carried nothing for 15 s, and data the application sends puts it off
+ * (RFC 8445 section 11). A datagram that is no STUN message is data if it comes
+ * from a candidate of the peer.
+ */
+ZTEST(ice, test_agent_keepalive_and_data)
+{
+	static const uint8_t data[] = {0x80, 0x01, 0x02, 0x03};
+	const struct net_sockaddr_storage stranger = sa4("203.0.113.77", CANDIDATE_PORT);
+	struct net_sim sim;
+	uint8_t buf[ICE_AGENT_MSG_SIZE];
+	struct ice_check_msg msg;
+	struct ice_step step;
+	struct ice_rx rx;
+
+	sim_init(&sim, true, false);
+	sim_signal(&sim, LEFT);
+	sim_signal(&sim, RIGHT);
+	sim_run(&sim, 100U, LEFT);
+	zassert_equal(ice_agent_state(&sim.agent[LEFT]), ICE_AGENT_COMPLETED);
+
+	zassert_ok(ice_agent_on_datagram(&sim.agent[LEFT], 0U, net_sad(&sim.host[RIGHT]), data,
+					 sizeof(data), sim.now_ms, buf, sizeof(buf), &rx));
+	zassert_equal(rx.action, ICE_RX_DATA);
+	zassert_equal(ice_agent_on_datagram(&sim.agent[LEFT], 0U, net_sad(&stranger), data,
+					    sizeof(data), sim.now_ms, buf, sizeof(buf), &rx),
+		      -ENOENT);
+
+	/* Both concluded at 50 ms. */
+	sim_run(&sim, 15000U, LEFT);
+	zassert_equal(sim.sent[LEFT], 2U);
+	zassert_equal(sim.sent[RIGHT], 1U);
+	zassert_ok(ice_agent_next_step(&sim.agent[LEFT], sim.now_ms, buf, sizeof(buf), &step));
+	zassert_equal(step.action, ICE_STEP_WAIT);
+	zassert_equal(step.wait_until_ms, 15050U);
+
+	sim.now_ms = 15050U;
+	zassert_ok(ice_agent_next_step(&sim.agent[LEFT], sim.now_ms, buf, sizeof(buf), &step));
+	zassert_equal(step.action, ICE_STEP_SEND);
+	zassert_equal(step.base, 0U);
+	zassert_true(same_addr4(&step.to, &sim.host[RIGHT]));
+	zassert_ok(ice_check_parse(&right_cred, buf, step.len, &msg));
+	zassert_equal(msg.kind, ICE_CHECK_INDICATION);
+	zassert_ok(ice_agent_on_datagram(&sim.agent[RIGHT], 0U, net_sad(&sim.host[LEFT]), buf,
+					 step.len, sim.now_ms, buf, sizeof(buf), &rx));
+	zassert_equal(rx.action, ICE_RX_NONE);
+
+	sim_run(&sim, 16000U, LEFT);
+	zassert_equal(sim.sent[LEFT], 2U);
+	zassert_equal(sim.sent[RIGHT], 2U);
+
+	/* The left agent sent a keepalive at 15050 ms and sends data at 29000 ms. */
+	sim_run(&sim, 29000U, LEFT);
+	zassert_equal(sim_route(&sim, LEFT), RIGHT);
+	sim_run(&sim, 31000U, LEFT);
+	zassert_equal(sim.sent[LEFT], 2U);
+	zassert_equal(sim.sent[RIGHT], 3U);
+	sim_run(&sim, 44100U, LEFT);
+	zassert_equal(sim.sent[LEFT], 3U);
+}
+
+/* The checks of a controlling agent whose peer only answers, as a lite agent
+ * does: the first one carries the role and no USE-CANDIDATE, the second one, 50
+ * ms later, nominates the pair (RFC 8445 section 8.1.1). A response to no check
+ * of the agent is not taken.
+ */
+ZTEST(ice, test_agent_peer_that_only_answers)
+{
+	struct net_sim sim;
+	uint8_t buf[ICE_AGENT_MSG_SIZE];
+	uint8_t reply[ICE_AGENT_MSG_SIZE];
+	struct ice_check_msg msg;
+	struct ice_step step;
+	struct ice_rx rx;
+	int len;
+
+	sim_init(&sim, true, false);
+	sim_signal(&sim, LEFT);
+
+	for (int check = 0; check < 2; check++) {
+		zassert_ok(ice_agent_next_step(&sim.agent[LEFT], sim.now_ms, buf, sizeof(buf),
+					       &step));
+		zassert_equal(step.action, ICE_STEP_SEND);
+		zassert_true(same_addr4(&step.to, &sim.host[RIGHT]));
+		zassert_ok(ice_check_parse(&right_cred, buf, step.len, &msg));
+		zassert_equal(msg.kind, ICE_CHECK_REQUEST);
+		zassert_true(msg.has_role);
+		zassert_true(msg.controlling);
+		zassert_equal(msg.tiebreaker, LEFT_TIEBREAKER);
+		zassert_equal(msg.priority, PRIORITY(110U, LOCAL_PREF_MAX));
+		zassert_equal(msg.use_candidate, check == 1);
+
+		len = ice_check_success_build(&right_cred, &msg, net_sad(&sim.host[LEFT]), reply,
+					      sizeof(reply));
+		zassert_true(len > 0);
+		if (check == 0) {
+			/* The response with another transaction id. */
+			struct ice_check_msg other = msg;
+			uint8_t wrong[ICE_AGENT_MSG_SIZE];
+			int wrong_len;
+
+			other.txid[0] ^= 0xffU;
+			wrong_len = ice_check_success_build(&right_cred, &other,
+							    net_sad(&sim.host[LEFT]), wrong,
+							    sizeof(wrong));
+			zassert_true(wrong_len > 0);
+			zassert_equal(ice_agent_on_datagram(&sim.agent[LEFT], 0U,
+							    net_sad(&sim.host[RIGHT]), wrong,
+							    (size_t)wrong_len, sim.now_ms, buf,
+							    sizeof(buf), &rx),
+				      -ENOENT);
+		}
+		zassert_ok(ice_agent_on_datagram(&sim.agent[LEFT], 0U, net_sad(&sim.host[RIGHT]),
+						 reply, (size_t)len, sim.now_ms, buf, sizeof(buf),
+						 &rx));
+		zassert_equal(rx.action, ICE_RX_NONE);
+
+		if (check == 0) {
+			zassert_equal(ice_agent_state(&sim.agent[LEFT]), ICE_AGENT_RUNNING);
+			zassert_ok(ice_agent_next_step(&sim.agent[LEFT], sim.now_ms, buf,
+						       sizeof(buf), &step));
+			zassert_equal(step.action, ICE_STEP_WAIT);
+			zassert_equal(step.wait_until_ms, 50U);
+			sim.now_ms = step.wait_until_ms;
+		}
+	}
+	zassert_equal(ice_agent_state(&sim.agent[LEFT]), ICE_AGENT_COMPLETED);
+}
+
+/* A response that comes from another address than the check went to fails the
+ * pair (RFC 8445 section 7.2.5.2.1).
+ */
+ZTEST(ice, test_agent_response_from_elsewhere)
+{
+	const struct net_sockaddr_storage elsewhere = sa4("198.51.100.1", CANDIDATE_PORT + 1U);
+	struct net_sim sim;
+	uint8_t buf[ICE_AGENT_MSG_SIZE];
+	uint8_t reply[ICE_AGENT_MSG_SIZE];
+	struct ice_check_msg msg;
+	struct ice_step step;
+	struct ice_rx rx;
+	int len;
+
+	sim_init(&sim, true, false);
+	sim_signal(&sim, LEFT);
+
+	zassert_ok(ice_agent_next_step(&sim.agent[LEFT], sim.now_ms, buf, sizeof(buf), &step));
+	zassert_equal(step.action, ICE_STEP_SEND);
+	zassert_ok(ice_check_parse(&right_cred, buf, step.len, &msg));
+	len = ice_check_success_build(&right_cred, &msg, net_sad(&sim.host[LEFT]), reply,
+				      sizeof(reply));
+	zassert_true(len > 0);
+
+	zassert_ok(ice_agent_on_datagram(&sim.agent[LEFT], 0U, net_sad(&elsewhere), reply,
+					 (size_t)len, sim.now_ms, buf, sizeof(buf), &rx));
+	zassert_equal(ice_agent_state(&sim.agent[LEFT]), ICE_AGENT_FAILED);
+}
+
+/* A controlled agent whose peer sends USE-CANDIDATE with its first check, as an
+ * agent of RFC 5245 does: the agent answers, makes its own check without
+ * USE-CANDIDATE, and concludes when that check succeeds (RFC 8445 section
+ * 7.3.1.5).
+ */
+ZTEST(ice, test_agent_peer_nominates_at_once)
+{
+	struct net_sim sim;
+	uint8_t buf[ICE_AGENT_MSG_SIZE];
+	uint8_t reply[ICE_AGENT_MSG_SIZE];
+	struct ice_check_msg msg;
+	struct ice_step step;
+	struct ice_rx rx;
+	int len;
+
+	sim_init(&sim, true, false);
+	sim_signal(&sim, RIGHT);
+
+	len = ice_check_request_build(&left_cred, &left_request, buf, sizeof(buf));
+	zassert_true(len > 0);
+	zassert_ok(ice_agent_on_datagram(&sim.agent[RIGHT], 0U, net_sad(&sim.host[LEFT]), buf,
+					 (size_t)len, sim.now_ms, reply, sizeof(reply), &rx));
+	zassert_equal(rx.action, ICE_RX_REPLY);
+	zassert_ok(ice_check_parse(&left_cred, reply, rx.reply_len, &msg));
+	zassert_equal(msg.kind, ICE_CHECK_SUCCESS);
+	zassert_true(same_addr4(&msg.mapped, &sim.host[LEFT]));
+	zassert_equal(ice_agent_state(&sim.agent[RIGHT]), ICE_AGENT_RUNNING);
+
+	zassert_ok(ice_agent_next_step(&sim.agent[RIGHT], sim.now_ms, buf, sizeof(buf), &step));
+	zassert_equal(step.action, ICE_STEP_SEND);
+	zassert_ok(ice_check_parse(&left_cred, buf, step.len, &msg));
+	zassert_equal(msg.kind, ICE_CHECK_REQUEST);
+	zassert_false(msg.controlling);
+	zassert_equal(msg.tiebreaker, RIGHT_TIEBREAKER);
+	zassert_false(msg.use_candidate);
+
+	len = ice_check_success_build(&left_cred, &msg, net_sad(&sim.host[RIGHT]), reply,
+				      sizeof(reply));
+	zassert_true(len > 0);
+	zassert_ok(ice_agent_on_datagram(&sim.agent[RIGHT], 0U, net_sad(&sim.host[LEFT]), reply,
+					 (size_t)len, sim.now_ms, buf, sizeof(buf), &rx));
+	zassert_equal(ice_agent_state(&sim.agent[RIGHT]), ICE_AGENT_COMPLETED);
+	zassert_equal(sim_route(&sim, RIGHT), LEFT);
+}
+
+/* A controlling agent takes no nomination from its peer: after a check of the
+ * peer with USE-CANDIDATE its own first check nominates nothing.
+ */
+ZTEST(ice, test_agent_use_candidate_of_a_controlled_peer)
+{
+	const struct ice_check_request request = {
+		.txid = {0x0c, 0x0b, 0x0a, 0x09, 0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01},
+		.priority = PRIORITY(110U, LOCAL_PREF_MAX),
+		.controlling = false,
+		.tiebreaker = RIGHT_TIEBREAKER,
+		.use_candidate = true,
+	};
+	struct net_sim sim;
+	uint8_t buf[ICE_AGENT_MSG_SIZE];
+	uint8_t reply[ICE_AGENT_MSG_SIZE];
+	struct ice_check_msg msg;
+	struct ice_step step;
+	struct ice_rx rx;
+	int len;
+
+	sim_init(&sim, true, false);
+	sim_signal(&sim, LEFT);
+
+	len = ice_check_request_build(&right_cred, &request, buf, sizeof(buf));
+	zassert_true(len > 0);
+	zassert_ok(ice_agent_on_datagram(&sim.agent[LEFT], 0U, net_sad(&sim.host[RIGHT]), buf,
+					 (size_t)len, sim.now_ms, reply, sizeof(reply), &rx));
+	zassert_equal(rx.action, ICE_RX_REPLY);
+
+	zassert_ok(ice_agent_next_step(&sim.agent[LEFT], sim.now_ms, buf, sizeof(buf), &step));
+	zassert_equal(step.action, ICE_STEP_SEND);
+	zassert_ok(ice_check_parse(&right_cred, buf, step.len, &msg));
+	zassert_false(msg.use_candidate);
+
+	len = ice_check_success_build(&right_cred, &msg, net_sad(&sim.host[LEFT]), reply,
+				      sizeof(reply));
+	zassert_true(len > 0);
+	zassert_ok(ice_agent_on_datagram(&sim.agent[LEFT], 0U, net_sad(&sim.host[RIGHT]), reply,
+					 (size_t)len, sim.now_ms, buf, sizeof(buf), &rx));
+	zassert_equal(ice_agent_state(&sim.agent[LEFT]), ICE_AGENT_RUNNING);
+}
+
+/* The next datagram the agent sends now, a check, as its peer reads it. */
+static void agent_sends(struct net_sim *sim, int agent, uint8_t *buf, struct ice_step *step,
+			struct ice_check_msg *check)
+{
+	zassert_ok(ice_agent_next_step(&sim->agent[agent], sim->now_ms, buf, ICE_AGENT_MSG_SIZE,
+				       step));
+	zassert_equal(step->action, ICE_STEP_SEND);
+	zassert_ok(ice_check_parse(agent == LEFT ? &right_cred : &left_cred, buf, step->len,
+				   check));
+	zassert_equal(check->kind, ICE_CHECK_REQUEST);
+}
+
+/* The peer answers a check of the agent, with an error if code is not 0, and
+ * the answer arrives on the socket. Returns what the agent makes of it.
+ */
+static int agent_gets_answer(struct net_sim *sim, int agent, uint8_t base,
+			     const struct ice_check_msg *check, uint16_t code)
+{
+	const struct ice_credentials *peer = agent == LEFT ? &right_cred : &left_cred;
+	uint8_t answer[ICE_AGENT_MSG_SIZE];
+	uint8_t unused[ICE_AGENT_MSG_SIZE];
+	struct ice_candidate local;
+	struct ice_rx rx;
+	int len;
+
+	if (code == 0U) {
+		/* In the tests the host candidate of a socket has its number. */
+		zassert_ok(ice_agent_local_candidate(&sim->agent[agent], base, &local));
+		len = ice_check_success_build(peer, check, net_sad(&local.addr), answer,
+					      sizeof(answer));
+	} else {
+		len = ice_check_error_build(peer, check, code, answer, sizeof(answer));
+	}
+	zassert_true(len > 0);
+	return ice_agent_on_datagram(&sim->agent[agent], base, net_sad(&sim->host[1 - agent]),
+				     answer, (size_t)len, sim->now_ms, unused, sizeof(unused), &rx);
+}
+
+/* A check of the peer, which has the other role, arrives on the socket of the
+ * agent. Returns what the agent makes of it.
+ */
+static int agent_gets_check(struct net_sim *sim, int agent, uint8_t base)
+{
+	static uint8_t count;
+	const struct ice_check_request request = {
+		.txid = {0xaa, count},
+		.priority = PRIORITY(110U, LOCAL_PREF_MAX),
+		.controlling = !ice_agent_is_controlling(&sim->agent[agent]),
+		.tiebreaker = agent == LEFT ? RIGHT_TIEBREAKER : LEFT_TIEBREAKER,
+	};
+	uint8_t buf[ICE_AGENT_MSG_SIZE];
+	uint8_t reply[ICE_AGENT_MSG_SIZE];
+	struct ice_rx rx;
+	int len;
+	int rc;
+
+	count++;
+	len = ice_check_request_build(agent == LEFT ? &right_cred : &left_cred, &request, buf,
+				      sizeof(buf));
+	zassert_true(len > 0);
+	rc = ice_agent_on_datagram(&sim->agent[agent], base, net_sad(&sim->host[1 - agent]), buf,
+				   (size_t)len, sim->now_ms, reply, sizeof(reply), &rx);
+	if (rc == 0) {
+		zassert_equal(rx.action, ICE_RX_REPLY);
+	}
+	return rc;
+}
+
+/* A 487 response makes the agent take the other role and a new tiebreaker, and
+ * make the check again with them (RFC 8445 section 7.2.5.1).
+ */
+ZTEST(ice, test_agent_role_conflict_response)
+{
+	struct net_sim sim;
+	uint8_t buf[ICE_AGENT_MSG_SIZE];
+	struct ice_check_msg first;
+	struct ice_check_msg second;
+	struct ice_step step;
+
+	sim_init(&sim, true, false);
+	sim_signal(&sim, LEFT);
+
+	agent_sends(&sim, LEFT, buf, &step, &first);
+	zassert_ok(agent_gets_answer(&sim, LEFT, 0U, &first, STUN_ERROR_ROLE_CONFLICT));
+	zassert_false(ice_agent_is_controlling(&sim.agent[LEFT]));
+	zassert_equal(ice_agent_state(&sim.agent[LEFT]), ICE_AGENT_RUNNING);
+
+	sim.now_ms = 50U;
+	agent_sends(&sim, LEFT, buf, &step, &second);
+	zassert_false(second.controlling);
+	zassert_not_equal(second.tiebreaker, LEFT_TIEBREAKER);
+	zassert_true(memcmp(second.txid, first.txid, sizeof(first.txid)) != 0);
+
+	zassert_equal(agent_gets_answer(&sim, LEFT, 0U, &first, STUN_ERROR_ROLE_CONFLICT), -ENOENT);
+	zassert_false(ice_agent_is_controlling(&sim.agent[LEFT]));
+}
+
+/* An error response to a check that a check of the peer has cancelled changes
+ * nothing, not the role either; another error than 487 to a check in flight
+ * fails its pair (RFC 8445 sections 7.2.5.2.4 and 7.3.1.4).
+ */
+ZTEST(ice, test_agent_error_responses)
+{
+	struct net_sim sim;
+	uint8_t buf[ICE_AGENT_MSG_SIZE];
+	struct ice_check_msg first;
+	struct ice_check_msg second;
+	struct ice_step step;
+
+	sim_init(&sim, true, false);
+	sim_signal(&sim, LEFT);
+
+	agent_sends(&sim, LEFT, buf, &step, &first);
+	zassert_ok(agent_gets_check(&sim, LEFT, 0U));
+	zassert_ok(agent_gets_answer(&sim, LEFT, 0U, &first, STUN_ERROR_ROLE_CONFLICT));
+	zassert_true(ice_agent_is_controlling(&sim.agent[LEFT]));
+	zassert_equal(ice_agent_state(&sim.agent[LEFT]), ICE_AGENT_RUNNING);
+
+	sim.now_ms = 50U;
+	agent_sends(&sim, LEFT, buf, &step, &second);
+	zassert_true(second.controlling);
+	zassert_ok(agent_gets_answer(&sim, LEFT, 0U, &second, STUN_ERROR_BAD_REQUEST));
+	zassert_equal(ice_agent_state(&sim.agent[LEFT]), ICE_AGENT_FAILED);
+}
+
+/* An agent with two sockets sends each check on the socket of its local
+ * candidate, takes a response only on the socket the check went out of, and
+ * answers a check of the peer for the candidate of the socket it arrived on.
+ */
+ZTEST(ice, test_agent_two_sockets)
+{
+	const struct net_sockaddr_storage second_host = sa4("192.0.2.2", CANDIDATE_PORT);
+	struct net_sim sim;
+	uint8_t buf[ICE_AGENT_MSG_SIZE];
+	struct ice_check_msg check;
+	struct ice_step step;
+
+	sim_init(&sim, true, false);
+	zassert_equal(ice_agent_add_local_candidate(&sim.agent[LEFT], 1U, net_sad(&second_host)),
+		      1);
+	sim_signal(&sim, LEFT);
+
+	agent_sends(&sim, LEFT, buf, &step, &check);
+	zassert_equal(step.base, 0U);
+	zassert_equal(check.priority, PRIORITY(110U, LOCAL_PREF_MAX));
+
+	sim.now_ms = 50U;
+	agent_sends(&sim, LEFT, buf, &step, &check);
+	zassert_equal(step.base, 1U);
+	zassert_equal(check.priority, PRIORITY(110U, LOCAL_PREF_MAX - 1U));
+
+	/* The response on the other socket fails the pair and ends the check. */
+	zassert_ok(agent_gets_answer(&sim, LEFT, 0U, &check, 0U));
+	zassert_equal(agent_gets_answer(&sim, LEFT, 1U, &check, 0U), -ENOENT);
+	zassert_equal(sim_route(&sim, LEFT), -1);
+
+	/* A check of the peer on the second socket has its pair checked again. */
+	zassert_ok(agent_gets_check(&sim, LEFT, 1U));
+	sim.now_ms = 100U;
+	agent_sends(&sim, LEFT, buf, &step, &check);
+	zassert_equal(step.base, 1U);
+
+	zassert_equal(agent_gets_check(&sim, LEFT, 2U), -ENOENT);
+}
+
+/* While the check of a pair of a higher priority is in flight, the controlling
+ * agent does not nominate the valid pair it has. It nominates the better pair
+ * when that one answers, and nominates one pair (RFC 8445 section 8.1.1).
+ */
+ZTEST(ice, test_agent_waits_for_a_better_pair)
+{
+	const struct net_sockaddr_storage second_host = sa4("192.0.2.2", CANDIDATE_PORT);
+	struct net_sim sim;
+	uint8_t buf[ICE_AGENT_MSG_SIZE];
+	struct net_sockaddr_storage to;
+	struct ice_check_msg preferred;
+	struct ice_check_msg other;
+	struct ice_check_msg nomination;
+	struct ice_step step;
+	uint8_t base;
+
+	sim_init(&sim, true, false);
+	zassert_equal(ice_agent_add_local_candidate(&sim.agent[LEFT], 1U, net_sad(&second_host)),
+		      1);
+	sim_signal(&sim, LEFT);
+
+	agent_sends(&sim, LEFT, buf, &step, &preferred);
+	sim.now_ms = 50U;
+	agent_sends(&sim, LEFT, buf, &step, &other);
+	zassert_ok(agent_gets_answer(&sim, LEFT, 1U, &other, 0U));
+
+	/* Nothing to send: the data goes by the valid pair meanwhile. */
+	sim.now_ms = 100U;
+	zassert_ok(ice_agent_next_step(&sim.agent[LEFT], sim.now_ms, buf, sizeof(buf), &step));
+	zassert_equal(step.action, ICE_STEP_WAIT);
+	zassert_ok(ice_agent_data_route(&sim.agent[LEFT], sim.now_ms, &base, &to));
+	zassert_equal(base, 1U);
+
+	zassert_ok(agent_gets_answer(&sim, LEFT, 0U, &preferred, 0U));
+	agent_sends(&sim, LEFT, buf, &step, &nomination);
+	zassert_equal(step.base, 0U);
+	zassert_true(nomination.use_candidate);
+
+	sim.now_ms = 150U;
+	zassert_ok(ice_agent_next_step(&sim.agent[LEFT], sim.now_ms, buf, sizeof(buf), &step));
+	zassert_equal(step.action, ICE_STEP_WAIT);
+
+	zassert_ok(agent_gets_answer(&sim, LEFT, 0U, &nomination, 0U));
+	zassert_equal(ice_agent_state(&sim.agent[LEFT]), ICE_AGENT_COMPLETED);
+	zassert_ok(ice_agent_data_route(&sim.agent[LEFT], sim.now_ms, &base, &to));
+	zassert_equal(base, 0U);
+}
+
+/* The controlling agent does not wait for a pair of a lower priority. */
+ZTEST(ice, test_agent_does_not_wait_for_a_worse_pair)
+{
+	const struct net_sockaddr_storage second_host = sa4("192.0.2.2", CANDIDATE_PORT);
+	struct net_sim sim;
+	uint8_t buf[ICE_AGENT_MSG_SIZE];
+	struct ice_check_msg preferred;
+	struct ice_check_msg other;
+	struct ice_step step;
+
+	sim_init(&sim, true, false);
+	zassert_equal(ice_agent_add_local_candidate(&sim.agent[LEFT], 1U, net_sad(&second_host)),
+		      1);
+	sim_signal(&sim, LEFT);
+
+	agent_sends(&sim, LEFT, buf, &step, &preferred);
+	sim.now_ms = 50U;
+	agent_sends(&sim, LEFT, buf, &step, &other);
+	zassert_ok(agent_gets_answer(&sim, LEFT, 0U, &preferred, 0U));
+
+	sim.now_ms = 100U;
+	agent_sends(&sim, LEFT, buf, &step, &preferred);
+	zassert_equal(step.base, 0U);
+	zassert_true(preferred.use_candidate);
+}
+
+/* When the pair of a higher priority gets no answer, the controlling agent
+ * nominates the valid pair it has CONFIG_ICE_NOMINATION_WAIT_MS after that pair
+ * became valid, and wakes up for it.
+ */
+ZTEST(ice, test_agent_nominates_after_the_wait)
+{
+	const struct net_sockaddr_storage second_host = sa4("192.0.2.2", CANDIDATE_PORT);
+	const uint32_t valid_ms = 50U;
+	const uint32_t nominate_ms = valid_ms + CONFIG_ICE_NOMINATION_WAIT_MS;
+	struct net_sim sim;
+	uint8_t buf[ICE_AGENT_MSG_SIZE];
+	struct ice_check_msg check;
+	struct ice_step step;
+
+	sim_init(&sim, true, false);
+	zassert_equal(ice_agent_add_local_candidate(&sim.agent[LEFT], 1U, net_sad(&second_host)),
+		      1);
+	sim_signal(&sim, LEFT);
+
+	agent_sends(&sim, LEFT, buf, &step, &check);
+	sim.now_ms = valid_ms;
+	agent_sends(&sim, LEFT, buf, &step, &check);
+	zassert_ok(agent_gets_answer(&sim, LEFT, 1U, &check, 0U));
+
+	/* Until then the agent only sends the check of the better pair again. */
+	for (;;) {
+		zassert_ok(ice_agent_next_step(&sim.agent[LEFT], sim.now_ms, buf, sizeof(buf),
+					       &step));
+		if (step.action == ICE_STEP_SEND) {
+			zassert_ok(ice_check_parse(&right_cred, buf, step.len, &check));
+			zassert_equal(step.base, 0U);
+			zassert_false(check.use_candidate);
+			continue;
+		}
+		zassert_equal(step.action, ICE_STEP_WAIT);
+		if (step.wait_until_ms == nominate_ms) {
+			break;
+		}
+		zassert_true(step.wait_until_ms < nominate_ms);
+		sim.now_ms = step.wait_until_ms;
+	}
+
+	sim.now_ms = nominate_ms - 1U;
+	zassert_ok(ice_agent_next_step(&sim.agent[LEFT], sim.now_ms, buf, sizeof(buf), &step));
+	zassert_equal(step.action, ICE_STEP_WAIT);
+	zassert_equal(step.wait_until_ms, nominate_ms);
+
+	sim.now_ms = nominate_ms;
+	agent_sends(&sim, LEFT, buf, &step, &check);
+	zassert_equal(step.base, 1U);
+	zassert_true(check.use_candidate);
+
+	zassert_ok(agent_gets_answer(&sim, LEFT, 1U, &check, 0U));
+	zassert_equal(ice_agent_state(&sim.agent[LEFT]), ICE_AGENT_COMPLETED);
+}
+
+/* A check of the peer that arrives while the check that nominates is in flight
+ * cancels it; the check that takes its place nominates (RFC 8445 section
+ * 7.3.1.4), and the cancelled one is not sent again.
+ */
+ZTEST(ice, test_agent_nomination_survives_a_check_of_the_peer)
+{
+	struct net_sim sim;
+	uint8_t buf[ICE_AGENT_MSG_SIZE];
+	struct ice_check_msg check;
+	struct ice_step step;
+
+	sim_init(&sim, true, false);
+	sim_signal(&sim, LEFT);
+
+	agent_sends(&sim, LEFT, buf, &step, &check);
+	zassert_ok(agent_gets_answer(&sim, LEFT, 0U, &check, 0U));
+
+	sim.now_ms = 50U;
+	agent_sends(&sim, LEFT, buf, &step, &check);
+	zassert_true(check.use_candidate);
+	zassert_ok(agent_gets_check(&sim, LEFT, 0U));
+
+	sim.now_ms = 100U;
+	agent_sends(&sim, LEFT, buf, &step, &check);
+	zassert_true(check.use_candidate);
+
+	/* The cancelled check would be sent again at 550 ms, the new one at 600 ms. */
+	sim.now_ms = 560U;
+	zassert_ok(ice_agent_next_step(&sim.agent[LEFT], sim.now_ms, buf, sizeof(buf), &step));
+	zassert_equal(step.action, ICE_STEP_WAIT);
+	zassert_equal(step.wait_until_ms, 600U);
+
+	zassert_ok(agent_gets_answer(&sim, LEFT, 0U, &check, 0U));
+	zassert_equal(ice_agent_state(&sim.agent[LEFT]), ICE_AGENT_COMPLETED);
+}
+
+/* Cancelled checks keep their transactions until they time out. When every
+ * transaction is in use, a new check takes one of a cancelled check.
+ */
+ZTEST(ice, test_agent_cancelled_checks_make_room)
+{
+	struct net_sim sim;
+	uint8_t buf[ICE_AGENT_MSG_SIZE];
+	struct ice_check_msg check;
+	struct ice_step step;
+
+	sim_init(&sim, true, false);
+	sim_signal(&sim, LEFT);
+
+	for (uint32_t i = 0U; i <= CONFIG_ICE_MAX_TRANSACTIONS; i++) {
+		sim.now_ms = 50U * i;
+		agent_sends(&sim, LEFT, buf, &step, &check);
+		zassert_ok(agent_gets_check(&sim, LEFT, 0U));
+	}
+}
+
+/* What the calls of an agent refuse. */
+ZTEST(ice, test_agent_arguments)
+{
+	const struct net_sockaddr_storage addr = sa4("192.0.2.1", CANDIDATE_PORT);
+	struct ice_agent a;
+	uint8_t buf[ICE_AGENT_MSG_SIZE];
+	struct ice_step step;
+	struct ice_rx rx;
+
+	zassert_equal(ice_agent_init(&a, true, 1U, "abc", left_cred.local_password), -EINVAL);
+	zassert_equal(ice_agent_init(&a, true, 1U, left_cred.local_ufrag, "21-characters-are-few"),
+		      -EINVAL);
+	zassert_equal(ice_agent_init(NULL, true, 1U, left_cred.local_ufrag,
+				     left_cred.local_password), -EINVAL);
+	zassert_ok(ice_agent_init(&a, true, 1U, left_cred.local_ufrag, left_cred.local_password));
+
+	zassert_equal(ice_agent_set_remote_credentials(&a, "", "password"), -EINVAL);
+	zassert_equal(ice_agent_set_remote_credentials(&a, "ufrag", ""), -EINVAL);
+	zassert_ok(ice_agent_set_remote_credentials(&a, "ufrag", "password"));
+	zassert_equal(ice_agent_set_remote_credentials(&a, "ufrag", "password"), -EALREADY);
+
+	zassert_equal(ice_agent_next_step(&a, 0U, buf, sizeof(buf) - 1U, &step), -EMSGSIZE);
+	zassert_equal(step.action, ICE_STEP_NONE);
+	zassert_ok(ice_agent_next_step(&a, 0U, buf, sizeof(buf), &step));
+	zassert_equal(step.action, ICE_STEP_IDLE);
+
+	zassert_equal(ice_agent_on_datagram(&a, 0U, net_sad(&addr), buf, sizeof(buf), 0U, buf,
+					    sizeof(buf) - 1U, &rx), -EMSGSIZE);
+}
+
 ZTEST_SUITE(ice, NULL, NULL, NULL, NULL, NULL);
