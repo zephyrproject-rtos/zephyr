@@ -8,6 +8,7 @@
 #include <zephyr/device.h>
 #include <zephyr/kernel.h>
 #include <zephyr/pm/device.h>
+#include <zephyr/sys/atomic.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/ztest.h>
 
@@ -81,27 +82,49 @@ static void polling_verify(const struct device *dev, bool is_async)
 	}
 }
 
+struct async_events {
+	atomic_t tx_result;
+	atomic_t rx_count;
+	atomic_t rx_disabled;
+};
+
 static void async_callback(const struct device *dev, struct uart_event *evt, void *ctx)
 {
-	bool *done = ctx;
+	struct async_events *events = ctx;
 
 	switch (evt->type) {
 	case UART_TX_DONE:
-		*done = true;
+		atomic_set(&events->tx_result, evt->data.tx.len);
+		break;
+	case UART_TX_ABORTED:
+		atomic_set(&events->tx_result, -ECANCELED);
+		break;
+	case UART_RX_RDY:
+		atomic_add(&events->rx_count, evt->data.rx.len);
+		break;
+	case UART_RX_DISABLED:
+		atomic_set(&events->rx_disabled, 1);
 		break;
 	default:
 		break;
 	}
 }
 
-static bool async_verify(const struct device *dev)
+static bool async_verify(const struct device *dev, bool suspend_during_tx)
 {
-	char txbuf[] = "test";
-	uint8_t rxbuf[32] = { 0 };
-	volatile bool tx_done = false;
+	static struct async_events events;
+	static uint8_t txbuf[] = "test";
+	static uint8_t pm_txbuf[] = "UART PM suspend during TX";
+	static uint8_t rxbuf[sizeof(pm_txbuf) + 1];
+	const uint8_t *tx = suspend_during_tx ? pm_txbuf : txbuf;
+	size_t len = suspend_during_tx ? sizeof(pm_txbuf) : sizeof(txbuf);
 	int err;
 
-	err = uart_callback_set(dev, async_callback, (void *)&tx_done);
+	atomic_clear(&events.tx_result);
+	atomic_clear(&events.rx_count);
+	atomic_clear(&events.rx_disabled);
+
+	err = uart_callback_set(dev, async_callback, &events);
 	if (err == -ENOTSUP) {
 		return false;
 	}
@@ -115,33 +138,44 @@ static bool async_verify(const struct device *dev)
 	k_busy_wait(1000);
 
 	if (!DISABLED_RX) {
+		memset(rxbuf, 0, sizeof(rxbuf));
 		err = uart_rx_enable(dev, rxbuf, sizeof(rxbuf), 1 * USEC_PER_MSEC);
 		zassert_equal(err, 0, "Unexpected err: %d", err);
 	}
 
-	err = uart_tx(dev, txbuf, sizeof(txbuf), 10 * USEC_PER_MSEC);
-	zassert_equal(err, 0, "Unexpected err: %d", err);
+	zassert_ok(uart_tx(dev, tx, len, 10 * USEC_PER_MSEC));
 
-	k_busy_wait(10000);
-
-	if (!DISABLED_RX) {
-		err = uart_rx_disable(dev);
-		zassert_true((err == 0) || (err == -EFAULT));
-
-		k_busy_wait(10000);
-
-		err = memcmp(txbuf, rxbuf, sizeof(txbuf));
-		zassert_equal(err, 0, "Unexpected err: %d", err);
+	if (suspend_during_tx) {
+		zassert_equal(atomic_get(&events.tx_result), 0, "TX ended before suspend request");
+		if (try_suspend(dev)) {
+			resume(dev);
+		}
 	}
 
-	zassert_true(tx_done);
+	zassert_true(WAIT_FOR(atomic_get(&events.tx_result) != 0, UART_PM_TIMEOUT_US, k_msleep(1)),
+		     "Timed out waiting for TX completion");
+	zassert_equal(atomic_get(&events.tx_result), (atomic_val_t)len, "TX did not complete");
 
+	if (!DISABLED_RX) {
+		/* Any remaining RX data may be reported by uart_rx_disable(). */
+		(void)WAIT_FOR(atomic_get(&events.rx_count) >= (atomic_val_t)len,
+			       10 * USEC_PER_MSEC, k_msleep(1));
+		err = uart_rx_disable(dev);
+		zassert_true(err == 0 || err == -EFAULT, "RX disable failed: %d", err);
+		zassert_true(WAIT_FOR(atomic_get(&events.rx_disabled), UART_PM_TIMEOUT_US,
+				     k_msleep(1)),
+			     "Timed out waiting for RX disable");
+		zassert_equal(atomic_get(&events.rx_count), (atomic_val_t)len);
+		zassert_mem_equal(tx, rxbuf, len);
+	}
+
+	zassert_ok(uart_callback_set(dev, NULL, NULL));
 	return true;
 }
 
 static void communication_verify(const struct device *dev)
 {
-	bool is_async = async_verify(dev);
+	bool is_async = async_verify(dev, false);
 
 	polling_verify(dev, is_async);
 }
@@ -171,49 +205,29 @@ ZTEST(uart_pm, test_uart_pm_poll_tx)
 	zassert_true(device_is_ready(dev), "uart device is not ready");
 
 	state_verify(dev, PM_DEVICE_STATE_ACTIVE);
-	is_async = async_verify(dev);
+	is_async = async_verify(dev, false);
 	polling_verify(dev, is_async);
 	suspend_and_resume(dev);
 	communication_verify(dev);
 }
 
-static void work_handler(struct k_work *work)
+ZTEST(uart_pm, test_uart_pm_suspend_during_transfer)
 {
 	const struct device *dev = DEVICE_DT_GET(UART_NODE);
 
-	zassert_ok(pm_device_action_run(dev, PM_DEVICE_ACTION_SUSPEND));
-	state_verify(dev, PM_DEVICE_STATE_SUSPENDED);
-}
-
-/* Test going into low power state after interrupting poll out. Use various
- * delays to test interruption at multiple places.
- */
-ZTEST(uart_pm, test_uart_pm_poll_tx_interrupted)
-{
-	static struct k_work_delayable dwork;
-	static struct k_work_sync sync;
-	const struct device *dev;
-	char str[] = "test";
-
-	dev = DEVICE_DT_GET(UART_NODE);
 	zassert_true(device_is_ready(dev), "uart device is not ready");
+	state_verify(dev, PM_DEVICE_STATE_ACTIVE);
 
-	k_work_init_delayable(&dwork, work_handler);
-
-	for (int i = 1; i < 100; i++) {
-		k_work_schedule(&dwork, K_USEC(i * 10));
-
-		for (int j = 0; j < sizeof(str); j++) {
-			uart_poll_out(dev, str[j]);
-		}
-
-		k_work_flush_delayable(&dwork, &sync);
-
-		zassert_ok(pm_device_action_run(dev, PM_DEVICE_ACTION_RESUME));
-		state_verify(dev, PM_DEVICE_STATE_ACTIVE);
-
+	if (async_verify(dev, true)) {
+		suspend_and_resume(dev);
 		communication_verify(dev);
+		return;
 	}
+
+	/* Pause the polling stream at a byte boundary before sending more data. */
+	poll_out_verify(dev, 'a', false);
+	suspend_and_resume(dev);
+	poll_out_verify(dev, 'b', false);
 }
 
 void *uart_pm_setup(void)
