@@ -20,6 +20,7 @@ tests:
     toolchain_exclude:
       - zephyr/gnu
       - zephyr/llvm
+      - hexagon
     extra_args: CONF_FILE=prj_newlib.conf
     filter: TOOLCHAIN_HAS_NEWLIB == 1
     min_ram: 16
@@ -29,6 +30,7 @@ tests:
     toolchain_exclude:
       - zephyr/gnu
       - zephyr/llvm
+      - hexagon
     extra_args: CONF_FILE=prj_newlibnano.conf
     filter: CONFIG_HAS_NEWLIB_LIBC_NANO
     tags:

@@ -46,6 +46,7 @@ tests:
     toolchain_exclude:
       - zephyr/gnu
       - zephyr/llvm
+      - hexagon
     filter: CONFIG_NEWLIB_LIBC_SUPPORTED
     arch_exclude:
       - posix
@@ -54,9 +55,12 @@ tests:
     extra_configs:
       - CONFIG_NEWLIB_LIBC=y
   libraries.libc.c11_threads.newlib_nano:
+    arch_exclude:
+      - posix
     toolchain_exclude:
       - zephyr/gnu
       - zephyr/llvm
+      - hexagon
     filter: CONFIG_NEWLIB_LIBC_SUPPORTED and CONFIG_HAS_NEWLIB_LIBC_NANO
     tags: newlib
     extra_configs:
