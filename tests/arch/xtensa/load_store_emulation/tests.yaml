@@ -2,5 +2,7 @@ tests:
   arch.xtensa.load_store_emulation:
     arch_allow: xtensa
     filter: CONFIG_SOC_ESP32
+    integration_platforms:
+      - esp32_devkitc/esp32/procpu
     tags:
       - kernel
