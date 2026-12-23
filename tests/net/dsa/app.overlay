@@ -55,6 +55,7 @@
 			compatible = "zephyr,dsa-port";
 			reg = <2>;
 			ethernet = <&conduit>;
+			phy-connection-type = "rgmii-id";
 		};
 	};
 

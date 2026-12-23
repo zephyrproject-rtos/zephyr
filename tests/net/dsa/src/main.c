@@ -295,6 +295,15 @@ ZTEST(net_dsa, test_switch_ports)
 	zassert_is_null(dsa_user_get_iface(conduit, PORT_CPU));
 }
 
+ZTEST(net_dsa, test_port_phy_conn_type)
+{
+	const struct dsa_port_config *user_config = port_dev(PORT_USER_FIRST)->config;
+	const struct dsa_port_config *cpu_config = port_dev(PORT_CPU)->config;
+
+	zassert_equal(user_config->phy_conn_type, DSA_PHY_CONN_TYPE_NONE);
+	zassert_equal(cpu_config->phy_conn_type, ETHERNET_PHY_CONN_TYPE_RGMII_ID);
+}
+
 ZTEST(net_dsa, test_xmit)
 {
 	check_xmit(PORT_USER_FIRST, FRAME_LEN);
