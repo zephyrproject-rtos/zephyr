@@ -84,7 +84,22 @@ static K_CONDVAR_DEFINE(conn_mgr_mon_ready_gained);
  */
 static struct net_if *conn_mgr_mon_get_if_by_index(int index)
 {
-	return net_if_get_by_index(index + 1);
+	struct net_if *iface;
+	size_t count;
+
+	NET_IFACE_COUNT(&count);
+
+	if (index < 0 || index >= count) {
+		return NULL;
+	}
+
+	/* net_if_get_by_index() returns NULL for an unregistered iface. The
+	 * monitor thread runs after net_if_unregister() and must still name
+	 * the iface that went down in the disconnect events.
+	 */
+	STRUCT_SECTION_GET(net_if, index, &iface);
+
+	return iface;
 }
 
 /**

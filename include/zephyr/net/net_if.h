@@ -270,6 +270,9 @@ struct net_if_ipv6_prefix {
 	uint8_t is_advertised : 1;
 
 	uint8_t _unused : 5;
+
+	/** The lifetime ran out and the expiry is not handled yet */
+	bool lifetime_expired;
 };
 
 /**
@@ -356,6 +359,17 @@ enum net_if_flag {
 	NET_IF_NO_TX_LOCK,
 
 /** @cond INTERNAL_HIDDEN */
+	/** Set by the thread that delivers operational state notifications. */
+	NET_IF_OPER_NOTIFYING,
+
+	/** Set when the state changes while a notification is delivered, so a
+	 *  down and up cycle in that time is replayed.
+	 */
+	NET_IF_OPER_CHANGED,
+
+	/** The interface is not registered. */
+	NET_IF_UNREGISTERED,
+
 	/* Total number of flags - must be at the end of the enum */
 	NET_IF_NUM_FLAGS
 /** @endcond */
@@ -452,6 +466,9 @@ struct net_if_ipv6 {
 
 	/** RS count */
 	uint8_t rs_count;
+
+	/** Set when router solicitation starts and cleared when it is stopped */
+	bool rs_active;
 #endif
 
 	/** IPv6 hop limit */
@@ -937,6 +954,12 @@ struct net_if {
 	/** Mutex used when sending data */
 	struct k_mutex tx_lock;
 
+	/** Number of threads that are using this network interface */
+	atomic_t users;
+
+	/** Given when the last user of an unregistered interface leaves */
+	struct k_sem users_done;
+
 	/** Network interface specific flags */
 	/** Enable IPv6 privacy extension (@rfc{8981}), this is enabled
 	 * by default if PE support is enabled in configuration.
@@ -1085,6 +1108,22 @@ static inline bool net_if_flag_is_set(struct net_if *iface,
 }
 
 /**
+ * @brief Check if a network interface is registered
+ *
+ * @param iface Pointer to network interface
+ *
+ * @return True if the interface is registered, false otherwise.
+ */
+static inline bool net_if_is_registered(struct net_if *iface)
+{
+	if (iface == NULL) {
+		return false;
+	}
+
+	return !net_if_flag_is_set(iface, NET_IF_UNREGISTERED);
+}
+
+/**
  * @brief Set an operational state on an interface
  *
  * @param iface Pointer to network interface
@@ -1123,6 +1162,10 @@ static inline enum net_if_oper_state net_if_oper_state(struct net_if *iface)
 {
 	if (iface == NULL) {
 		return NET_IF_OPER_UNKNOWN;
+	}
+
+	if (!net_if_is_registered(iface)) {
+		return NET_IF_OPER_NOTPRESENT;
 	}
 
 	return iface->if_dev->oper_state;
@@ -3563,7 +3606,7 @@ static inline bool net_if_need_calc_tx_checksum(struct net_if *iface,
  *
  * @param index Interface index
  *
- * @return Pointer to interface or NULL if not found.
+ * @return Pointer to interface or NULL if not found or not registered.
  */
 __syscall struct net_if *net_if_get_by_index(int index);
 
@@ -3586,7 +3629,7 @@ int net_if_get_by_iface(struct net_if *iface);
 typedef void (*net_if_cb_t)(struct net_if *iface, void *user_data);
 
 /**
- * @brief Go through all the network interfaces and call callback
+ * @brief Go through all the registered network interfaces and call callback
  * for each interface.
  *
  * @param cb User-supplied callback function to call
@@ -3595,11 +3638,94 @@ typedef void (*net_if_cb_t)(struct net_if *iface, void *user_data);
 void net_if_foreach(net_if_cb_t cb, void *user_data);
 
 /**
+ * @brief Register a hotpluggable network interface
+ *
+ * Only the driver of the interface must call this function, when its
+ * device appears. An application must not call it.
+ *
+ * Run the driver init of an interface created with NET_IF_HOTPLUGGABLE(),
+ * give it a default name and make it visible to lookups and iterators.
+ * Raise NET_EVENT_IF_REGISTERED. The stack brings the interface up when it
+ * handles this event, unless NET_IF_NO_AUTO_START is set. The interface is
+ * not up yet when this function returns. A failure to bring it up is not
+ * reported, use net_if_up() to try again.
+ *
+ * The device must be initialized and the network stack must be running.
+ * The interface is not registered while the driver init runs, so the init
+ * must not bring the interface up. Unregistering does not reset the MTU, so
+ * a driver whose device MTU differs from the one given to
+ * NET_IF_HOTPLUGGABLE() sets it in its init.
+ *
+ * This function blocks, so do not call it from an ISR, a net_mgmt callback,
+ * the net_mgmt work queue or the RX and TX path. Calls are serialized.
+ *
+ * @param iface Pointer to network interface
+ *
+ * @retval 0 Interface is registered
+ * @retval -ENODEV Device is not ready
+ * @retval -EALREADY Interface is already registered
+ * @retval -EDEADLK Called from a net_mgmt callback or the net_mgmt work queue
+ * @retval -ENOTSUP CONFIG_NET_HOTPLUG is not enabled
+ */
+int net_if_register(struct net_if *iface);
+
+/**
+ * @brief Unregister a hotpluggable network interface
+ *
+ * Only the driver of the interface must call this function, when its
+ * device is gone. An application must not call it. To stop using an
+ * interface, call net_if_down().
+ *
+ * Before calling this function, the driver reports that the carrier is
+ * lost, as for a pulled cable. An Ethernet driver calls
+ * net_eth_carrier_off() for this, because the Ethernet L2 keeps its own
+ * carrier state. Other drivers call net_if_carrier_off(). This function
+ * leaves the carrier and dormant state as they are.
+ *
+ * Stop DHCP, detach virtual interfaces and a bridge port, take the
+ * interface down and release its IP configuration. Then move the network
+ * contexts that are not bound to the interface to the default interface
+ * and wait until no thread uses the interface any more. The interface can
+ * be registered again afterwards. If it was the default interface, the
+ * default falls back to the first registered interface and is not restored
+ * by net_if_register(). NET_EVENT_IF_UNREGISTERING is raised before the
+ * interface is torn down.
+ *
+ * The interface goes down even if the L2 fails to disable the device.
+ * The driver de-initializes the device after this function returns.
+ * Users of a virtual interface attached to this interface, for example
+ * network capture, must stop using it, as it is detached and down.
+ *
+ * The interface is not registered while this function runs, so it cannot be
+ * brought up again. The function waits until the threads that use the
+ * interface have left it, so a driver send function must return even if
+ * the device is gone. The same holds for the stop function of the device,
+ * which takes the interface down, and for the VLAN setup function, which is
+ * called to detach a VLAN interface.
+ *
+ * This function blocks, so do not call it from an ISR, a net_mgmt callback,
+ * the net_mgmt work queue or the RX and TX path. Calls are serialized with
+ * net_if_register().
+ *
+ * @param iface Pointer to network interface
+ *
+ * @retval 0 Interface is unregistered
+ * @retval -EALREADY Interface is not registered
+ * @retval -EDEADLK Called from a net_mgmt callback or the net_mgmt work queue
+ * @retval -ENOTSUP CONFIG_NET_HOTPLUG is not enabled
+ */
+int net_if_unregister(struct net_if *iface);
+
+/**
  * @brief Bring interface up
  *
  * @param iface Pointer to network interface
  *
- * @return 0 on success
+ * @retval 0 Interface is up
+ * @retval -ENODEV Interface is not registered
+ * @retval -EALREADY Interface is already up
+ * @retval -ENXIO Device is not ready
+ * @retval <0 Error from the L2 enable function
  */
 int net_if_up(struct net_if *iface);
 
@@ -3975,16 +4101,20 @@ int net_if_get_name(struct net_if *iface, char *buf, int len);
  * @return 0 name is set correctly
  *         -ENOTSUP interface name support is disabled
  *         -EINVAL if invalid parameters are given,
- *         -ENAMETOOLONG if name is too long
+ *         -ENAMETOOLONG if name is too long,
+ *         -EALREADY if another interface has this name
  */
 int net_if_set_name(struct net_if *iface, const char *buf);
 
 /**
  * @brief Get interface index according to its name
  *
- * @param name Name of the network interface
+ * @param name Name of the network interface, which must match the whole name
  *
- * @return Interface index
+ * @retval >0 Interface index
+ * @retval -EINVAL @p name is NULL
+ * @retval -ENOENT No registered interface has this name
+ * @retval -ENOTSUP Interface names are not enabled
  */
 int net_if_get_by_name(const char *name);
 
@@ -4032,13 +4162,13 @@ extern int net_stats_prometheus_scrape(struct prometheus_collector *collector,
 				       void *user_data);
 #endif /* CONFIG_NET_STATISTICS_VIA_PROMETHEUS */
 
-#define NET_IF_INIT(dev_id, sfx, _l2, _mtu)				\
+#define NET_IF_INIT(dev_id, sfx, _l2, _mtu, _flags)			\
 	static STRUCT_SECTION_ITERABLE(net_if_dev,			\
 				NET_IF_DEV_GET_NAME(dev_id, sfx)) = {	\
 		.dev = &(DEVICE_NAME_GET(dev_id)),			\
 		.l2 = &(NET_L2_GET_NAME(_l2)),				\
 		.l2_data = &(NET_L2_GET_DATA(dev_id, sfx)),		\
-		.flags = {BIT(NET_IF_LOWER_UP)},			\
+		.flags = {_flags},					\
 		.mtu = _mtu,						\
 	};								\
 	static STRUCT_SECTION_ITERABLE(net_if,				\
@@ -4096,7 +4226,7 @@ extern int net_stats_prometheus_scrape(struct prometheus_collector *collector,
 #define Z_NET_DEVICE_IF_INIT_INSTANCE(dev_id, instance, l2,		\
 				      l2_ctx_type, mtu)			\
 	NET_L2_DATA_INIT(dev_id, instance, l2_ctx_type);		\
-	NET_IF_INIT(dev_id, instance, l2, mtu)
+	NET_IF_INIT(dev_id, instance, l2, mtu, BIT(NET_IF_LOWER_UP))
 
 #define Z_NET_DEVICE_INIT_INSTANCE(node_id, dev_id, name, instance,	\
 				   init_fn, pm, data, config, prio,	\
@@ -4200,6 +4330,24 @@ extern int net_stats_prometheus_scrape(struct prometheus_collector *collector,
  */
 #define NET_DEVICE_DT_INST_ADD_IFACE(inst, ...) \
 	NET_DEVICE_DT_ADD_IFACE(DT_DRV_INST(inst), __VA_ARGS__)
+
+/**
+ * @brief Create a network interface for a device that may be absent at boot
+ *
+ * The interface is not initialized at boot and lookups and iterators do not
+ * return it until net_if_register() registers it, which needs
+ * CONFIG_NET_HOTPLUG. It starts without carrier, so the driver calls
+ * net_if_carrier_on() when the link is up. The driver defines the device.
+ *
+ * @param dev_id Network device id.
+ * @param sfx Instance identifier.
+ * @param l2 Network L2 layer for this network interface.
+ * @param l2_ctx_type Type of L2 context data.
+ * @param mtu Maximum transfer unit in bytes for this network interface.
+ */
+#define NET_IF_HOTPLUGGABLE(dev_id, sfx, l2, l2_ctx_type, mtu)		\
+	NET_L2_DATA_INIT(dev_id, sfx, l2_ctx_type);			\
+	NET_IF_INIT(dev_id, sfx, l2, mtu, BIT(NET_IF_UNREGISTERED))
 
 /**
  * @brief Like NET_DEVICE_INIT but taking metadata from a devicetree node.

@@ -917,6 +917,10 @@ int net_context_bind(struct net_context *context, const struct net_sockaddr *add
 	NET_ASSERT(addr);
 	NET_ASSERT(PART_OF_ARRAY(contexts, context));
 
+	if ((context->flags & NET_CONTEXT_IFACE_REMOVED) != 0U) {
+		return -ENODEV;
+	}
+
 	/* If we already have connection handler, then it effectively
 	 * means that it's already bound to an interface/port, and we
 	 * don't support rebinding connection to new address/port in
@@ -1296,6 +1300,10 @@ int net_context_listen(struct net_context *context, int backlog)
 		return -EBADF;
 	}
 
+	if ((context->flags & NET_CONTEXT_IFACE_REMOVED) != 0U) {
+		return -ENODEV;
+	}
+
 	if (IS_ENABLED(CONFIG_NET_OFFLOAD) &&
 	    net_if_is_ip_offloaded(net_context_get_iface(context))) {
 		return net_offload_listen(net_context_get_iface(context),
@@ -1556,6 +1564,11 @@ int net_context_connect(struct net_context *context,
 
 	if (!net_context_is_used(context)) {
 		ret = -EBADF;
+		goto unlock;
+	}
+
+	if ((context->flags & NET_CONTEXT_IFACE_REMOVED) != 0U) {
+		ret = -ENODEV;
 		goto unlock;
 	}
 
@@ -1822,6 +1835,10 @@ int net_context_accept(struct net_context *context,
 
 	if (!net_context_is_used(context)) {
 		return -EBADF;
+	}
+
+	if ((context->flags & NET_CONTEXT_IFACE_REMOVED) != 0U) {
+		return -ENODEV;
 	}
 
 	k_mutex_lock(&context->lock, K_FOREVER);
@@ -2367,6 +2384,10 @@ static int get_context_mcast_ifindex(struct net_context *context,
 				iface = net_if_get_default();
 			}
 
+			if (iface == NULL) {
+				return -ENOENT;
+			}
+
 			if (IS_ENABLED(CONFIG_NET_IPV6) && family == NET_AF_INET6) {
 				if (!net_if_flag_is_set(iface, NET_IF_IPV6)) {
 					return -EPROTOTYPE;
@@ -2857,6 +2878,10 @@ static struct net_if *get_route_iface(struct net_if *iface, net_sa_family_t fami
 static struct net_if *get_gateway_iface(net_sa_family_t family, const void *dst)
 {
 	STRUCT_SECTION_FOREACH(net_if, tmp) {
+		if (!net_if_is_registered(tmp)) {
+			continue;
+		}
+
 		if (has_gateway(tmp, family, dst)) {
 			return tmp;
 		}
@@ -3570,6 +3595,10 @@ static int context_sendto(struct net_context *context,
 #endif
 
 	NET_ASSERT(PART_OF_ARRAY(contexts, context));
+
+	if ((context->flags & NET_CONTEXT_IFACE_REMOVED) != 0U) {
+		return -ENODEV;
+	}
 
 	if (!net_context_is_used(context)) {
 		return -EBADF;
@@ -4966,6 +4995,13 @@ int net_context_recv(struct net_context *context,
 
 	if (!net_context_is_used(context)) {
 		return -EBADF;
+	}
+
+	/* A socket cancels its callback with a NULL call when it shuts down.
+	 * Let that call pass.
+	 */
+	if (cb != NULL && (context->flags & NET_CONTEXT_IFACE_REMOVED) != 0U) {
+		return -ENODEV;
 	}
 
 	k_mutex_lock(&context->lock, K_FOREVER);
@@ -6391,6 +6427,112 @@ void net_context_foreach(net_context_cb_t cb, void *user_data)
 	}
 
 	k_sem_give(&contexts_lock);
+}
+
+/* Packet and CAN sockets are bound to an interface by its number in bind(),
+ * without NET_CONTEXT_BOUND_TO_IFACE. A packet socket bound to number 0 gets
+ * the packets of all interfaces. An IP offloaded context holds the state of
+ * its device, so it cannot move to another interface.
+ */
+static bool context_is_pinned(struct net_context *context)
+{
+	net_sa_family_t family = net_context_get_family(context);
+
+	if (net_context_is_bound_to_iface(context)) {
+		return true;
+	}
+
+	if (IS_ENABLED(CONFIG_NET_OFFLOAD) &&
+	    net_if_is_ip_offloaded(net_context_get_iface(context))) {
+		return true;
+	}
+
+	if (IS_ENABLED(CONFIG_NET_SOCKETS_PACKET) && family == NET_AF_PACKET) {
+		return net_context_is_local_addr_set(context) &&
+		       ((struct net_sockaddr_ll *)&context->local)->sll_ifindex != 0;
+	}
+
+	return IS_ENABLED(CONFIG_NET_SOCKETS_CAN) && family == NET_AF_CAN;
+}
+
+struct iface_removed {
+	struct net_if *iface;
+	/* The contexts whose readers have to be woken */
+	ATOMIC_DEFINE(wake, NET_MAX_CONTEXT);
+};
+
+static void context_iface_removed(struct net_context *context, void *user_data)
+{
+	struct iface_removed *removed = user_data;
+	struct net_if *iface = removed->iface;
+	net_sa_family_t family = net_context_get_family(context);
+	struct net_if *def;
+
+	if (net_context_get_iface(context) != iface) {
+		return;
+	}
+
+	if (context_is_pinned(context)) {
+		context->flags |= NET_CONTEXT_IFACE_REMOVED;
+
+		/* The TCP contexts were closed before, and that wakes them */
+		if (context->recv_cb != NULL &&
+		    net_context_get_type(context) != NET_SOCK_STREAM) {
+			atomic_set_bit(removed->wake, context - contexts);
+		}
+
+		return;
+	}
+
+	/* The interface of the other families was chosen by the application. */
+	if (family != NET_AF_INET && family != NET_AF_INET6) {
+		return;
+	}
+
+	def = net_if_get_default();
+	if (def != NULL) {
+		net_context_set_iface(context, def);
+	}
+}
+
+void net_context_iface_removed(struct net_if *iface)
+{
+	struct iface_removed removed = { .iface = iface };
+
+	net_tcp_close_all_for_iface(iface);
+
+	net_context_foreach(context_iface_removed, &removed);
+
+	/* A thread may be blocked in recv() or poll() on a context that was
+	 * flagged. A call with no packet and an error wakes it. The receive
+	 * callback of a socket takes the lock of the socket, and a socket call
+	 * takes that lock before the lock of the context. So call it with no
+	 * context lock held, as the RX path does.
+	 */
+	for (int i = 0; i < NET_MAX_CONTEXT; i++) {
+		struct net_context *context = &contexts[i];
+		net_context_recv_cb_t recv_cb = NULL;
+		void *user_data = NULL;
+
+		if (!atomic_test_bit(removed.wake, i)) {
+			continue;
+		}
+
+		k_mutex_lock(&context->lock, K_FOREVER);
+
+		if (net_context_is_used(context) &&
+		    (context->flags & NET_CONTEXT_IFACE_REMOVED) != 0U &&
+		    net_context_get_iface(context) == iface) {
+			recv_cb = context->recv_cb;
+			user_data = context->user_data;
+		}
+
+		k_mutex_unlock(&context->lock);
+
+		if (recv_cb != NULL) {
+			recv_cb(context, NULL, NULL, NULL, -ENODEV, user_data);
+		}
+	}
 }
 
 const char *net_context_state(struct net_context *context)

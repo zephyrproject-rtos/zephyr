@@ -89,6 +89,15 @@ int net_route_ipv4_del_by_nexthop(struct net_if *iface,
 				  const struct net_in_addr *nexthop);
 
 /**
+ * @brief Delete all routes that go through a network interface.
+ *
+ * @param iface Network interface to use.
+ *
+ * @return number of routes deleted
+ */
+int net_route_ipv4_del_by_iface(struct net_if *iface);
+
+/**
  * @brief Update the route lifetime.
  *
  * @param route Pointer to routing entry.

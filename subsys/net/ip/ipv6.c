@@ -1156,8 +1156,14 @@ int net_ipv6_addr_generate_iid(struct net_if *iface,
 	struct net_in6_addr tmp_addr;
 	uint8_t if_index;
 
-	if_index = (iface == NULL) ? net_if_get_by_iface(net_if_get_default())
-		: net_if_get_by_iface(iface);
+	if (iface == NULL) {
+		iface = net_if_get_default();
+		if (iface == NULL) {
+			return -ENOENT;
+		}
+	}
+
+	if_index = net_if_get_by_iface(iface);
 
 	if (IS_ENABLED(CONFIG_NET_IPV6_IID_STABLE)) {
 		struct net_in6_addr tmp_prefix = { 0 };

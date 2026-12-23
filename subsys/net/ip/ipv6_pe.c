@@ -657,23 +657,18 @@ int net_ipv6_pe_filter_foreach(net_ipv6_pe_filter_cb_t cb, void *user_data)
 #endif
 }
 
-struct deprecated_work {
-	struct k_work_delayable work;
+static struct {
 	struct net_if *iface;
 	struct net_in6_addr addr;
-};
-
-static struct deprecated_work trigger_deprecated_event;
+} deprecated_event;
 
 static void send_deprecated_event(struct k_work *work)
 {
-	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
-	struct deprecated_work *dw = CONTAINER_OF(dwork,
-						  struct deprecated_work,
-						  work);
+	ARG_UNUSED(work);
 
 	net_mgmt_event_notify_with_info(NET_EVENT_IPV6_ADDR_DEPRECATED,
-					dw->iface, &dw->addr,
+					deprecated_event.iface,
+					&deprecated_event.addr,
 					sizeof(struct net_in6_addr));
 }
 
@@ -718,6 +713,8 @@ static uint32_t ipv6_pe_public_lifetime(const struct net_if_ipv6 *ipv6,
 
 	return 0U;
 }
+
+static K_WORK_DELAYABLE_DEFINE(trigger_deprecated_event, send_deprecated_event);
 
 static void renewal_cb(struct net_if *iface, void *user_data)
 {
@@ -780,17 +777,17 @@ static void renewal_cb(struct net_if *iface, void *user_data)
 		 * somewhere. Currently this does not look like worth fixing.
 		 * Print a warning if there is a work already pending.
 		 */
-		if (k_work_delayable_is_pending(&trigger_deprecated_event.work)) {
+		if (k_work_delayable_is_pending(&trigger_deprecated_event)) {
 			NET_WARN("Work already pending for deprecated event sending.");
 		}
 
-		trigger_deprecated_event.iface = iface;
-		memcpy(&trigger_deprecated_event.addr,
+		deprecated_event.iface = iface;
+		memcpy(&deprecated_event.addr,
 		       &ipv6->unicast[i].address.in6_addr,
 		       sizeof(struct net_in6_addr));
 
 		/* 500ms should be enough for DAD to pass */
-		net_work_schedule(&trigger_deprecated_event.work, K_MSEC(500));
+		net_work_schedule(&trigger_deprecated_event, K_MSEC(500));
 	}
 
 out:
@@ -862,9 +859,6 @@ int net_ipv6_pe_init(struct net_if *iface)
 	iface->pe_prefer_public =
 		IS_ENABLED(CONFIG_NET_IPV6_PE_PREFER_PUBLIC_ADDRESSES) ?
 		true : false;
-
-	k_work_init_delayable(&trigger_deprecated_event.work,
-			      send_deprecated_event);
 
 out:
 	NET_DBG("pe %s prefer %s lifetime %d sec",

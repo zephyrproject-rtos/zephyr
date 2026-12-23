@@ -40,6 +40,8 @@ enum {
 	NET_EVENT_IF_CMD_UP_VAL,
 	NET_EVENT_IF_CMD_ADMIN_DOWN_VAL,
 	NET_EVENT_IF_CMD_ADMIN_UP_VAL,
+	NET_EVENT_IF_CMD_REGISTERED_VAL,
+	NET_EVENT_IF_CMD_UNREGISTERING_VAL,
 
 	NET_EVENT_IF_CMD_MAX
 };
@@ -52,6 +54,8 @@ enum net_event_if_cmd {
 	NET_MGMT_CMD(NET_EVENT_IF_CMD_UP),
 	NET_MGMT_CMD(NET_EVENT_IF_CMD_ADMIN_DOWN),
 	NET_MGMT_CMD(NET_EVENT_IF_CMD_ADMIN_UP),
+	NET_MGMT_CMD(NET_EVENT_IF_CMD_REGISTERED),
+	NET_MGMT_CMD(NET_EVENT_IF_CMD_UNREGISTERING),
 };
 
 /* Packet socket (L2) events */
@@ -277,6 +281,24 @@ enum net_event_l4_cmd {
 /** Event emitted when the network interface goes up manually. */
 #define NET_EVENT_IF_ADMIN_UP					\
 	(NET_EVENT_IF_BASE | NET_EVENT_IF_CMD_ADMIN_UP)
+
+/**
+ * Event emitted when a hotpluggable network interface is registered.
+ * The event is queued, so the interface may be unregistered again when it
+ * is delivered. A handler can check this with net_if_is_registered().
+ */
+#define NET_EVENT_IF_REGISTERED					\
+	(NET_EVENT_IF_BASE | NET_EVENT_IF_CMD_REGISTERED)
+
+/**
+ * Event emitted when a hotpluggable network interface is being unregistered.
+ * The interface is already not registered when the event is delivered, so
+ * a lookup by index or name does not find it. A handler must use the
+ * interface pointer passed to it. NET_EVENT_IF_ADMIN_DOWN follows if the
+ * interface was up.
+ */
+#define NET_EVENT_IF_UNREGISTERING				\
+	(NET_EVENT_IF_BASE | NET_EVENT_IF_CMD_UNREGISTERING)
 
 /** Event emitted when a packet socket multicast group membership is added. */
 #define NET_EVENT_PACKET_MCAST_MEMBERSHIP_ADD				\

@@ -26,6 +26,7 @@ LOG_MODULE_REGISTER(net_if, CONFIG_NET_IF_LOG_LEVEL);
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/net_mgmt.h>
 #include <zephyr/net/ethernet.h>
+#include <zephyr/net/ethernet_bridge.h>
 #ifdef CONFIG_WIFI_NM
 #include <zephyr/net/wifi_nm.h>
 #endif
@@ -38,6 +39,7 @@ LOG_MODULE_REGISTER(net_if, CONFIG_NET_IF_LOG_LEVEL);
 #include "../l2/ethernet/arp.h"
 #include "ipv4.h"
 #include "ipv6.h"
+#include "6lo.h"
 #include "route_ipv4.h"
 #include "route_ipv6.h"
 #include "tcp_internal.h"
@@ -197,6 +199,10 @@ struct net_if *z_impl_net_if_get_by_index(int index)
 		return NULL;
 	}
 
+	if (!net_if_is_registered(&_net_if_list_start[index - 1])) {
+		return NULL;
+	}
+
 	return &_net_if_list_start[index - 1];
 }
 
@@ -306,7 +312,8 @@ static void net_if_tx(struct net_if *iface, struct net_pkt *pkt)
 		segs = net_gso_segment_count(pkt);
 	}
 
-	if (net_if_flag_is_set(iface, NET_IF_LOWER_UP)) {
+	/* A packet can be queued before the interface is unregistered. */
+	if (net_if_is_registered(iface) && net_if_flag_is_set(iface, NET_IF_LOWER_UP)) {
 		if (IS_ENABLED(CONFIG_NET_PKT_TXTIME_STATS) ||
 		    IS_ENABLED(CONFIG_TRACING_NET_CORE)) {
 			pkt_priority = net_pkt_priority(pkt);
@@ -387,6 +394,7 @@ static void net_if_tx(struct net_if *iface, struct net_pkt *pkt)
 	}
 }
 
+/* The interface of the packet must not be unregistered while this runs. */
 void net_process_tx_packet(struct net_pkt *pkt)
 {
 	struct net_if *iface;
@@ -421,6 +429,10 @@ void net_if_try_queue_tx(struct net_if *iface, struct net_pkt *pkt, k_timeout_t 
 	NET_DBG("TC %d with prio %d pkt %p", tc, prio, pkt);
 #endif
 
+	if (!net_if_users_get(iface)) {
+		goto drop;
+	}
+
 	/* For highest priority packet, skip the TX queue and push directly to
 	 * the driver. Also if there are no TX queue/thread, push the packet
 	 * directly to the driver.
@@ -428,8 +440,10 @@ void net_if_try_queue_tx(struct net_if *iface, struct net_pkt *pkt, k_timeout_t 
 	if (net_tc_tx_is_immediate(tc, prio)) {
 		net_pkt_set_tx_stats_tick(pkt, k_cycle_get_32());
 		net_if_tx(net_pkt_iface(pkt), pkt);
+		net_if_users_put(iface);
 	} else {
 		if (net_tc_try_submit_to_tx_queue(tc, pkt, timeout) != NET_OK) {
+			net_if_users_put(iface);
 			goto drop;
 		}
 #if defined(CONFIG_NET_POWER_MANAGEMENT)
@@ -482,12 +496,6 @@ static inline void init_iface(struct net_if *iface)
 	const struct net_if_driver_api *api;
 
 	NET_ASSERT(dev != NULL);
-
-	/* The interface stays in the list when its device is not ready, and
-	 * code that walks all interfaces still takes these locks.
-	 */
-	k_mutex_init(&iface->lock);
-	k_mutex_init(&iface->tx_lock);
 
 	if (!device_is_ready(dev)) {
 		NET_ERR("Iface %p device not ready", iface);
@@ -597,8 +605,11 @@ enum net_verdict net_if_try_send_data_err(struct net_if *iface, struct net_pkt *
 	enum net_verdict verdict = NET_OK;
 	net_sa_family_t family;
 	int status = -EIO;
+	bool in_use;
 
-	if (!net_if_flag_is_set(iface, NET_IF_LOWER_UP) ||
+	in_use = net_if_users_get(iface);
+
+	if (!in_use || !net_if_flag_is_set(iface, NET_IF_LOWER_UP) ||
 	    net_if_flag_is_set(iface, NET_IF_SUSPENDED)) {
 		/* Drop packet if interface is not up */
 		NET_DBG("iface %d is down", net_if_get_by_iface(iface));
@@ -716,6 +727,10 @@ done:
 		}
 	}
 
+	if (in_use) {
+		net_if_users_put(iface);
+	}
+
 	return verdict;
 }
 
@@ -746,6 +761,10 @@ int net_if_set_link_addr_locked(struct net_if *iface,
 struct net_if *net_if_get_by_link_addr(struct net_linkaddr *ll_addr)
 {
 	STRUCT_SECTION_FOREACH(net_if, iface) {
+		if (!net_if_is_registered(iface)) {
+			continue;
+		}
+
 		net_if_lock(iface);
 		if (!memcmp(net_if_get_link_addr(iface)->addr, ll_addr->addr,
 			    ll_addr->len)) {
@@ -761,6 +780,10 @@ struct net_if *net_if_get_by_link_addr(struct net_linkaddr *ll_addr)
 struct net_if *net_if_lookup_by_dev(const struct device *dev)
 {
 	STRUCT_SECTION_FOREACH(net_if, iface) {
+		if (!net_if_is_registered(iface)) {
+			continue;
+		}
+
 		if (net_if_get_device(iface) == dev) {
 			return iface;
 		}
@@ -777,14 +800,16 @@ void net_if_set_default(struct net_if *iface)
 struct net_if *net_if_get_default(void)
 {
 	struct net_if *iface = NULL;
+	struct net_if *def;
 
 	if (&_net_if_list_start[0] == &_net_if_list_end[0]) {
 		NET_WARN("No default interface found!");
 		return NULL;
 	}
 
-	if (default_iface != NULL) {
-		return default_iface;
+	def = default_iface;
+	if (def != NULL && net_if_is_registered(def)) {
+		return def;
 	}
 
 #if defined(CONFIG_NET_DEFAULT_IF_ETHERNET)
@@ -814,12 +839,26 @@ struct net_if *net_if_get_default(void)
 #if defined(CONFIG_NET_DEFAULT_IF_WIFI)
 	iface = net_if_get_first_wifi();
 #endif
-	return iface ? iface : _net_if_list_start;
+	if (iface != NULL) {
+		return iface;
+	}
+
+	STRUCT_SECTION_FOREACH(net_if, tmp) {
+		if (net_if_is_registered(tmp)) {
+			return tmp;
+		}
+	}
+
+	return NULL;
 }
 
 struct net_if *net_if_get_first_by_type(const struct net_l2 *l2)
 {
 	STRUCT_SECTION_FOREACH(net_if, iface) {
+		if (!net_if_is_registered(iface)) {
+			continue;
+		}
+
 		if (IS_ENABLED(CONFIG_NET_OFFLOAD) &&
 		    !l2 && net_if_offload(iface)) {
 			return iface;
@@ -836,6 +875,10 @@ struct net_if *net_if_get_first_by_type(const struct net_l2 *l2)
 struct net_if *net_if_get_first_up(void)
 {
 	STRUCT_SECTION_FOREACH(net_if, iface) {
+		if (!net_if_is_registered(iface)) {
+			continue;
+		}
+
 		if (net_if_flag_is_set(iface, NET_IF_UP)) {
 			return iface;
 		}
@@ -1321,6 +1364,12 @@ int net_if_config_ipv6_get(struct net_if *iface, struct net_if_ipv6 **ipv6)
 		goto out;
 	}
 
+	/* An interface that is not registered does not get a config */
+	if (!net_if_is_registered(iface)) {
+		ret = -ENODEV;
+		goto out;
+	}
+
 	k_mutex_lock(&global_lock, K_FOREVER);
 
 	for (i = 0; i < ARRAY_SIZE(ipv6_addresses); i++) {
@@ -1360,9 +1409,13 @@ static void ipv6_config_defaults_set(struct net_if_ipv6 *ipv6)
 
 	IF_ENABLED(CONFIG_NET_IPV6_ND, (ipv6->rs_start = 0));
 	IF_ENABLED(CONFIG_NET_IPV6_ND, (ipv6->rs_count = 0));
+	IF_ENABLED(CONFIG_NET_IPV6_ND, (ipv6->rs_active = false));
 	IF_ENABLED(CONFIG_NET_IPV6_IID_STABLE, (ipv6->iid = NULL));
 	IF_ENABLED(CONFIG_NET_IPV6_IID_STABLE, (ipv6->network_counter = 0));
 	IF_ENABLED(CONFIG_NET_IPV6_PE, (ipv6->desync_factor = 0));
+	IF_ENABLED(CONFIG_NET_IPV6_ND_RA_TX, (ipv6->is_router = false));
+	IF_ENABLED(CONFIG_NET_IPV6_ND_RA_TX, (ipv6->ra_pending_at = 0));
+	IF_ENABLED(CONFIG_NET_IPV6_ND_RA_TX, (ipv6->ra_last_sent = 0));
 
 #if defined(CONFIG_NET_IPV6_MLD)
 	ipv6->mld_general_timeout = sys_timepoint_calc(K_FOREVER);
@@ -1447,6 +1500,10 @@ static void ipv6_config_cleanup(struct net_if *iface, struct net_if_ipv6 *ipv6)
 	ipv6_maddr_rm_all(iface, ipv6);
 
 	iface_router_rm_all(iface, NET_AF_INET6);
+
+	if (IS_ENABLED(CONFIG_NET_6LO_CONTEXT)) {
+		net_6lo_iface_removed(iface);
+	}
 
 	net_ipv6_nbr_clear_cache(iface);
 
@@ -1702,6 +1759,16 @@ static void dad_queue(struct net_if_addr *ifaddr)
 	ifaddr->dad_start = k_uptime_get_32();
 
 	k_mutex_lock(&global_lock, K_FOREVER);
+
+	/* The address can be released while its timer is handled. The release
+	 * clears is_used before it takes this lock to unlink the node, so either
+	 * this sees the release or the release unlinks what is added here.
+	 */
+	if (!ifaddr->is_used) {
+		k_mutex_unlock(&global_lock);
+		return;
+	}
+
 	sys_slist_find_and_remove(&active_dad_timers, &ifaddr->dad_node);
 	sys_slist_append(&active_dad_timers, &ifaddr->dad_node);
 	k_mutex_unlock(&global_lock);
@@ -1712,128 +1779,139 @@ static void dad_queue(struct net_if_addr *ifaddr)
 	}
 }
 
+static void dad_expired(struct net_if_addr *ifaddr)
+{
+	struct net_if *iface;
+
+	/* The address can be removed while this runs without the lock, as
+	 * the entry has already left active_dad_timers, which is where
+	 * net_if_ipv6_addr_rm() looks for it. Leave a freed slot alone
+	 * rather than working on it or putting it back on the timer list.
+	 * It can also be freed after this check, so the places that change
+	 * the address look again.
+	 */
+	if (!ifaddr->is_used) {
+		return;
+	}
+
+	iface = net_if_get_by_index(ifaddr->ifindex);
+
+	if (ifaddr->dad_tx_failures > 0U) {
+		/* Nothing was ever asked, so nothing has answered and
+		 * the address is no more known to be unique than it was
+		 * to start with. Ask again.
+		 */
+		if (iface != NULL &&
+		    net_ipv6_start_dad(iface, ifaddr) == 0) {
+			ifaddr->dad_tx_failures = 0U;
+			dad_queue(ifaddr);
+			return;
+		}
+
+		/* A solicitation that was built but could not be sent
+		 * leaves an entry for our own address in the
+		 * neighbour cache, and nothing reclaims an incomplete
+		 * one: only stale entries are evicted, and the reply
+		 * timer is armed only for a solicitation that has a
+		 * packet pending behind it. A failure would cost a
+		 * cache slot for good, and a cache with no slot left
+		 * is one of the two ways the send fails to begin
+		 * with.
+		 */
+		if (iface != NULL) {
+			net_ipv6_nbr_rm(iface,
+					&ifaddr->address.in6_addr);
+		}
+
+		ifaddr->dad_tx_failures++;
+
+		if (ifaddr->dad_tx_failures < DAD_MAX_TX_FAILURES) {
+			dad_queue(ifaddr);
+			return;
+		}
+
+		NET_ERR("Cannot send DAD query for %s at interface %d, "
+			"leaving it tentative",
+			net_sprint_ipv6_addr(&ifaddr->address.in6_addr),
+			ifaddr->ifindex);
+		return;
+	}
+
+	NET_DBG("DAD succeeded for %s at interface %d",
+		net_sprint_ipv6_addr(&ifaddr->address.in6_addr),
+		ifaddr->ifindex);
+
+	if (iface == NULL) {
+		return;
+	}
+
+	net_if_lock(iface);
+
+	if (!ifaddr->is_used) {
+		net_if_unlock(iface);
+		return;
+	}
+
+	ifaddr_set_valid(ifaddr);
+	net_if_unlock(iface);
+
+	net_mgmt_event_notify_with_info(NET_EVENT_IPV6_DAD_SUCCEED,
+					iface,
+					&ifaddr->address.in6_addr,
+					sizeof(struct net_in6_addr));
+
+	/* The address gets added to neighbor cache which is not
+	 * needed in this case as the address is our own one.
+	 */
+	net_ipv6_nbr_rm(iface, &ifaddr->address.in6_addr);
+
+	/* Multicast groups joined so far were reported with the
+	 * unspecified source, RFC 3810 ch 5.2.13.
+	 */
+	if (net_ipv6_is_ll_addr(&ifaddr->address.in6_addr)) {
+		net_ipv6_mld_report_all(iface);
+	}
+}
+
 static void dad_timeout(struct k_work *work)
 {
-	uint32_t current_time = k_uptime_get_32();
-	struct net_if_addr *ifaddr, *next;
-	int32_t delay = -1;
-	sys_slist_t expired_list;
+	struct net_if_addr *ifaddr, *expired;
+	int32_t delay;
 
 	ARG_UNUSED(work);
 
-	sys_slist_init(&expired_list);
+	/* Handle one address at a time. An address that waits on a private
+	 * list would cut the list short when its timer is started again, as
+	 * that changes the link to the next entry.
+	 */
+	do {
+		uint32_t current_time = k_uptime_get_32();
 
-	k_mutex_lock(&global_lock, K_FOREVER);
+		expired = NULL;
 
-	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&active_dad_timers,
-					  ifaddr, next, dad_node) {
-		/* DAD entries are ordered by construction.  Stop when
-		 * we find one that hasn't expired.
+		k_mutex_lock(&global_lock, K_FOREVER);
+
+		/* DAD entries are ordered by construction.  Only the first one
+		 * can have expired.
 		 */
-		delay = (int32_t)(ifaddr->dad_start +
-				  DAD_TIMEOUT - current_time);
-		if (delay > 0) {
-			break;
-		}
-
-		/* Removing the ifaddr from active_dad_timers list */
-		sys_slist_remove(&active_dad_timers, NULL, &ifaddr->dad_node);
-		sys_slist_append(&expired_list, &ifaddr->dad_node);
-
-		ifaddr = NULL;
-	}
-
-	if ((ifaddr != NULL) && (delay > 0)) {
-		net_work_reschedule(&dad_timer, K_MSEC((uint32_t)delay));
-	}
-
-	k_mutex_unlock(&global_lock);
-
-	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&expired_list, ifaddr, next, dad_node) {
-		struct net_if *iface;
-
-		/* The address can be removed while its entry waits here, as
-		 * this runs without the lock and the entry has already left
-		 * active_dad_timers, which is where net_if_ipv6_addr_rm()
-		 * looks for it. Leave a freed slot alone rather than working
-		 * on it or putting it back on the timer list.
-		 */
-		if (!ifaddr->is_used) {
-			continue;
-		}
-
-		iface = net_if_get_by_index(ifaddr->ifindex);
-
-		if (ifaddr->dad_tx_failures > 0U) {
-			/* Nothing was ever asked, so nothing has answered and
-			 * the address is no more known to be unique than it was
-			 * to start with. Ask again.
-			 */
-			if (iface != NULL &&
-			    net_ipv6_start_dad(iface, ifaddr) == 0) {
-				ifaddr->dad_tx_failures = 0U;
-				dad_queue(ifaddr);
-				continue;
+		ifaddr = SYS_SLIST_PEEK_HEAD_CONTAINER(&active_dad_timers, ifaddr, dad_node);
+		if (ifaddr != NULL) {
+			delay = (int32_t)(ifaddr->dad_start + DAD_TIMEOUT - current_time);
+			if (delay > 0) {
+				net_work_reschedule(&dad_timer, K_MSEC((uint32_t)delay));
+			} else {
+				/* Removing the ifaddr from active_dad_timers list */
+				sys_slist_remove(&active_dad_timers, NULL, &ifaddr->dad_node);
+				expired = ifaddr;
 			}
-
-			/* A solicitation that was built but could not be sent
-			 * leaves an entry for our own address in the
-			 * neighbour cache, and nothing reclaims an incomplete
-			 * one: only stale entries are evicted, and the reply
-			 * timer is armed only for a solicitation that has a
-			 * packet pending behind it. A failure would cost a
-			 * cache slot for good, and a cache with no slot left
-			 * is one of the two ways the send fails to begin
-			 * with.
-			 */
-			if (iface != NULL) {
-				net_ipv6_nbr_rm(iface,
-						&ifaddr->address.in6_addr);
-			}
-
-			ifaddr->dad_tx_failures++;
-
-			if (ifaddr->dad_tx_failures < DAD_MAX_TX_FAILURES) {
-				dad_queue(ifaddr);
-				continue;
-			}
-
-			NET_ERR("Cannot send DAD query for %s at interface %d, "
-				"leaving it tentative",
-				net_sprint_ipv6_addr(&ifaddr->address.in6_addr),
-				ifaddr->ifindex);
-			continue;
 		}
 
-		NET_DBG("DAD succeeded for %s at interface %d",
-			net_sprint_ipv6_addr(&ifaddr->address.in6_addr),
-			ifaddr->ifindex);
+		k_mutex_unlock(&global_lock);
 
-		if (iface == NULL) {
-			continue;
+		if (expired != NULL) {
+			dad_expired(expired);
 		}
-
-		net_if_lock(iface);
-		ifaddr_set_valid(ifaddr);
-		net_if_unlock(iface);
-
-		net_mgmt_event_notify_with_info(NET_EVENT_IPV6_DAD_SUCCEED,
-						iface,
-						&ifaddr->address.in6_addr,
-						sizeof(struct net_in6_addr));
-
-		/* The address gets added to neighbor cache which is not
-		 * needed in this case as the address is our own one.
-		 */
-		net_ipv6_nbr_rm(iface, &ifaddr->address.in6_addr);
-
-		/* Multicast groups joined so far were reported with the
-		 * unspecified source, RFC 3810 ch 5.2.13.
-		 */
-		if (net_ipv6_is_ll_addr(&ifaddr->address.in6_addr)) {
-			net_ipv6_mld_report_all(iface);
-		}
-	}
+	} while (expired != NULL);
 }
 
 void net_if_ipv6_start_dad(struct net_if *iface,
@@ -2001,67 +2079,118 @@ static inline void iface_ipv6_dad_init(void)
 #define RS_TIMEOUT (CONFIG_NET_IPV6_RS_TIMEOUT * MSEC_PER_SEC)
 #define RS_COUNT 3
 
-static void rs_timeout(struct k_work *work)
+/* The interface lock is not held while the packet is sent, so net_if_stop_rs()
+ * can run at any time. Check rs_active before sending and again before the
+ * interface is put back on the list of active timers.
+ */
+static void rs_send(struct net_if *iface, struct net_if_ipv6 *ipv6)
 {
-	uint32_t current_time = k_uptime_get_32();
-	struct net_if_ipv6 *ipv6, *next;
-	int32_t delay = -1;
-	sys_slist_t expired_list;
+	if (!ipv6->rs_active || net_if_flag_is_set(iface, NET_IF_IPV6_NO_ND)) {
+		return;
+	}
 
-	ARG_UNUSED(work);
+	NET_DBG("Starting ND/RS for iface %d", net_if_get_by_iface(iface));
 
-	sys_slist_init(&expired_list);
+	if (!net_ipv6_start_rs(iface)) {
+		ipv6->rs_start = k_uptime_get_32();
 
-	k_mutex_lock(&global_lock, K_FOREVER);
+		k_mutex_lock(&global_lock, K_FOREVER);
 
-	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&active_rs_timers,
-					  ipv6, next, rs_node) {
-		/* RS entries are ordered by construction.  Stop when
-		 * we find one that hasn't expired.
-		 */
-		delay = (int32_t)(ipv6->rs_start + RS_TIMEOUT - current_time);
-		if (delay > 0) {
-			break;
+		if (!ipv6->rs_active) {
+			k_mutex_unlock(&global_lock);
+			return;
 		}
 
-		/* Removing the ipv6 from active_rs_timers list */
-		sys_slist_remove(&active_rs_timers, NULL, &ipv6->rs_node);
-		sys_slist_append(&expired_list, &ipv6->rs_node);
+		/* Make sure that the RS timer is not in the list twice */
+		(void)sys_slist_find_and_remove(&active_rs_timers, &ipv6->rs_node);
+		sys_slist_append(&active_rs_timers, &ipv6->rs_node);
 
-		ipv6 = NULL;
+		k_mutex_unlock(&global_lock);
+
+		/* FUTURE: use schedule, not reschedule. */
+		if (!k_work_delayable_remaining_get(&rs_timer)) {
+			net_work_reschedule(&rs_timer, K_MSEC(RS_TIMEOUT));
+		}
+	}
+}
+
+/* rs_send() puts the node back on active_rs_timers. */
+static void rs_expired(struct net_if_ipv6 *ipv6)
+{
+	struct net_if *iface = NULL;
+
+	/* net_if_stop_rs() can run now, and the config can be released. Count
+	 * only while the solicitations are active.
+	 */
+	k_mutex_lock(&global_lock, K_FOREVER);
+
+	if (!ipv6->rs_active) {
+		k_mutex_unlock(&global_lock);
+		return;
 	}
 
-	if ((ipv6 != NULL) && (delay > 0)) {
-		net_work_reschedule(&rs_timer, K_MSEC(ipv6->rs_start +
-						      RS_TIMEOUT - current_time));
-	}
+	/* Did not receive RA yet. */
+	ipv6->rs_count++;
 
 	k_mutex_unlock(&global_lock);
 
-	/* net_if_start_rs() puts the node back on active_rs_timers. */
-	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&expired_list, ipv6, next, rs_node) {
-		struct net_if *iface = NULL;
-
-		/* Did not receive RA yet. */
-		ipv6->rs_count++;
-
-		STRUCT_SECTION_FOREACH(net_if, tmp) {
-			if (tmp->config.ip.ipv6 == ipv6) {
-				iface = tmp;
-				break;
-			}
-		}
-
-		if (iface) {
-			NET_DBG("RS no respond iface %d count %d",
-				net_if_get_by_iface(iface), ipv6->rs_count);
-			if (ipv6->rs_count < RS_COUNT) {
-				net_if_start_rs(iface);
-			}
-		} else {
-			NET_DBG("Interface IPv6 config %p not found", ipv6);
+	STRUCT_SECTION_FOREACH(net_if, tmp) {
+		if (tmp->config.ip.ipv6 == ipv6) {
+			iface = tmp;
+			break;
 		}
 	}
+
+	if (iface) {
+		NET_DBG("RS no respond iface %d count %d",
+			net_if_get_by_iface(iface), ipv6->rs_count);
+		if (ipv6->rs_count < RS_COUNT) {
+			rs_send(iface, ipv6);
+		}
+	} else {
+		NET_DBG("Interface IPv6 config %p not found", ipv6);
+	}
+}
+
+static void rs_timeout(struct k_work *work)
+{
+	struct net_if_ipv6 *ipv6, *expired;
+	int32_t delay;
+
+	ARG_UNUSED(work);
+
+	/* Handle one entry at a time. An entry that waits on a private list
+	 * would cut the list short when its timer is started again, as that
+	 * changes the link to the next entry.
+	 */
+	do {
+		uint32_t current_time = k_uptime_get_32();
+
+		expired = NULL;
+
+		k_mutex_lock(&global_lock, K_FOREVER);
+
+		/* RS entries are ordered by construction.  Only the first one
+		 * can have expired.
+		 */
+		ipv6 = SYS_SLIST_PEEK_HEAD_CONTAINER(&active_rs_timers, ipv6, rs_node);
+		if (ipv6 != NULL) {
+			delay = (int32_t)(ipv6->rs_start + RS_TIMEOUT - current_time);
+			if (delay > 0) {
+				net_work_reschedule(&rs_timer, K_MSEC(delay));
+			} else {
+				/* Removing the ipv6 from active_rs_timers list */
+				sys_slist_remove(&active_rs_timers, NULL, &ipv6->rs_node);
+				expired = ipv6;
+			}
+		}
+
+		k_mutex_unlock(&global_lock);
+
+		if (expired != NULL) {
+			rs_expired(expired);
+		}
+	} while (expired != NULL);
 }
 
 void net_if_start_rs(struct net_if *iface)
@@ -2079,26 +2208,11 @@ void net_if_start_rs(struct net_if *iface)
 		goto out;
 	}
 
+	ipv6->rs_active = true;
+
 	net_if_unlock(iface);
 
-	NET_DBG("Starting ND/RS for iface %d", net_if_get_by_iface(iface));
-
-	if (!net_ipv6_start_rs(iface)) {
-		ipv6->rs_start = k_uptime_get_32();
-
-		k_mutex_lock(&global_lock, K_FOREVER);
-
-		/* Make sure that the RS timer is not in the list twice */
-		(void)sys_slist_find_and_remove(&active_rs_timers, &ipv6->rs_node);
-		sys_slist_append(&active_rs_timers, &ipv6->rs_node);
-
-		k_mutex_unlock(&global_lock);
-
-		/* FUTURE: use schedule, not reschedule. */
-		if (!k_work_delayable_remaining_get(&rs_timer)) {
-			net_work_reschedule(&rs_timer, K_MSEC(RS_TIMEOUT));
-		}
-	}
+	rs_send(iface, ipv6);
 
 	return;
 out:
@@ -2119,6 +2233,7 @@ void net_if_stop_rs(struct net_if *iface)
 	NET_DBG("Stopping ND/RS for iface %d", net_if_get_by_iface(iface));
 
 	k_mutex_lock(&global_lock, K_FOREVER);
+	ipv6->rs_active = false;
 	sys_slist_find_and_remove(&active_rs_timers, &ipv6->rs_node);
 	k_mutex_unlock(&global_lock);
 
@@ -2282,71 +2397,90 @@ out:
 static void address_expired(struct net_if_addr *ifaddr)
 {
 	struct net_if *iface;
+	bool expired;
 
 	NET_DBG("IPv6 address %s is expired",
 		net_sprint_ipv6_addr(&ifaddr->address.in6_addr));
 
 	iface = ipv6_ifaddr_iface_lock(ifaddr);
-	if (iface != NULL) {
-		net_if_ipv6_addr_rm(iface, &ifaddr->address.in6_addr);
-		net_if_unlock(iface);
+	if (iface == NULL) {
+		return;
 	}
+
+	/* The address can be removed, replaced or refreshed after its timer
+	 * expired. A refreshed address is back on the timer list, and a
+	 * replacement either is on it too or has no lifetime limit.
+	 */
+	k_mutex_lock(&global_lock, K_FOREVER);
+	expired = ifaddr->is_used && !ifaddr->is_infinite &&
+		  !sys_slist_find(&active_address_lifetime_timers,
+				  &ifaddr->lifetime.node, NULL);
+	k_mutex_unlock(&global_lock);
+
+	if (expired) {
+		net_if_ipv6_addr_rm(iface, &ifaddr->address.in6_addr);
+	}
+
+	net_if_unlock(iface);
 }
 
 static void address_lifetime_timeout(struct k_work *work)
 {
-	uint32_t next_update = UINT32_MAX;
-	uint32_t current_time = k_uptime_get_32();
-	struct net_if_addr *current, *next;
-	sys_slist_t expired_list;
+	struct net_if_addr *current, *next, *expired;
+	uint32_t next_update;
 
 	ARG_UNUSED(work);
 
-	sys_slist_init(&expired_list);
-
-	k_mutex_lock(&global_lock, K_FOREVER);
-
-	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&active_address_lifetime_timers,
-					  current, next, lifetime.node) {
-		struct net_timeout *timeout = &current->lifetime;
-		uint32_t this_update = net_timeout_evaluate(timeout,
-							     current_time);
-
-		if (this_update == 0U) {
-			sys_slist_find_and_remove(
-				&active_address_lifetime_timers,
-				&current->lifetime.node);
-			net_timeout_set(&current->lifetime, 0, 0);
-			sys_slist_append(&expired_list,
-					 &current->lifetime.node);
-			continue;
-		}
-
-		if (this_update < next_update) {
-			next_update = this_update;
-		}
-
-		if (current == next) {
-			break;
-		}
-	}
-
-	if (next_update != UINT32_MAX) {
-		NET_DBG("Waiting for %d ms", (int32_t)next_update);
-
-		net_work_reschedule(&address_lifetime_timer, K_MSEC(next_update));
-	}
-
-	k_mutex_unlock(&global_lock);
-
 	/* address_expired() calls net_if_ipv6_addr_rm(), which takes the
 	 * interface lock. That lock is acquired before this one elsewhere, so
-	 * the removals must happen with this lock released.
+	 * the removals must happen with this lock released. Handle one address
+	 * at a time, so that no address waits on a private list where a
+	 * refresh of its timer would cut the list short.
 	 */
-	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&expired_list, current, next,
-					  lifetime.node) {
-		address_expired(current);
-	}
+	do {
+		uint32_t current_time = k_uptime_get_32();
+
+		expired = NULL;
+		next_update = UINT32_MAX;
+
+		k_mutex_lock(&global_lock, K_FOREVER);
+
+		SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&active_address_lifetime_timers,
+						  current, next, lifetime.node) {
+			struct net_timeout *timeout = &current->lifetime;
+			uint32_t this_update = net_timeout_evaluate(timeout,
+								     current_time);
+
+			if (this_update == 0U) {
+				sys_slist_find_and_remove(
+					&active_address_lifetime_timers,
+					&current->lifetime.node);
+				net_timeout_set(&current->lifetime, 0, 0);
+				expired = current;
+				break;
+			}
+
+			if (this_update < next_update) {
+				next_update = this_update;
+			}
+
+			if (current == next) {
+				break;
+			}
+		}
+
+		if (expired == NULL && next_update != UINT32_MAX) {
+			NET_DBG("Waiting for %d ms", (int32_t)next_update);
+
+			net_work_reschedule(&address_lifetime_timer, K_MSEC(next_update));
+		}
+
+		k_mutex_unlock(&global_lock);
+
+		if (expired != NULL) {
+			address_expired(expired);
+		}
+	} while (expired != NULL);
 }
 
 #if defined(CONFIG_NET_TEST)
@@ -3305,7 +3439,28 @@ static void remove_prefix_addresses(struct net_if *iface,
 
 static void prefix_lifetime_expired(struct net_if_ipv6_prefix *ifprefix)
 {
-	net_if_lock(ifprefix->iface);
+	struct net_if *iface = ifprefix->iface;
+	bool expired;
+
+	/* The interface is cleared when its config is released */
+	if (iface == NULL) {
+		return;
+	}
+
+	net_if_lock(iface);
+
+	/* The prefix can be removed, replaced or refreshed after its timer
+	 * expired. All of them clear lifetime_expired, so only a prefix that
+	 * still waits for its expiry is handled.
+	 */
+	k_mutex_lock(&global_lock, K_FOREVER);
+	expired = ifprefix->lifetime_expired;
+	ifprefix->lifetime_expired = false;
+	k_mutex_unlock(&global_lock);
+
+	if (!expired) {
+		goto out;
+	}
 
 	NET_DBG("Prefix %s/%d expired",
 		net_sprint_ipv6_addr(&ifprefix->prefix),
@@ -3324,14 +3479,15 @@ static void prefix_lifetime_expired(struct net_if_ipv6_prefix *ifprefix)
 		info.lifetime = 0;
 
 		net_mgmt_event_notify_with_info(NET_EVENT_IPV6_PREFIX_DEL,
-						ifprefix->iface,
+						iface,
 						(const void *) &info,
 						sizeof(struct net_event_ipv6_prefix));
 	} else {
-		net_mgmt_event_notify(NET_EVENT_IPV6_PREFIX_DEL, ifprefix->iface);
+		net_mgmt_event_notify(NET_EVENT_IPV6_PREFIX_DEL, iface);
 	}
 
-	net_if_unlock(ifprefix->iface);
+out:
+	net_if_unlock(iface);
 }
 
 static void prefix_timer_remove(struct net_if_ipv6_prefix *ifprefix)
@@ -3346,6 +3502,7 @@ static void prefix_timer_remove(struct net_if_ipv6_prefix *ifprefix)
 				  &ifprefix->lifetime.node);
 
 	net_timeout_set(&ifprefix->lifetime, 0, 0);
+	ifprefix->lifetime_expired = false;
 
 	k_mutex_unlock(&global_lock);
 }
@@ -3363,6 +3520,12 @@ void net_if_ipv6_prefix_timeout(struct net_if *iface, const struct net_in6_addr 
 	ifprefix = net_if_ipv6_prefix_lookup(iface, prefix, len);
 	if (ifprefix != NULL) {
 		prefix_timer_remove(ifprefix);
+
+		/* The prefix times out now, not when its timer would fire */
+		k_mutex_lock(&global_lock, K_FOREVER);
+		ifprefix->lifetime_expired = true;
+		k_mutex_unlock(&global_lock);
+
 		prefix_lifetime_expired(ifprefix);
 	}
 
@@ -3371,50 +3534,57 @@ void net_if_ipv6_prefix_timeout(struct net_if *iface, const struct net_in6_addr 
 
 static void prefix_lifetime_timeout(struct k_work *work)
 {
-	uint32_t next_update = UINT32_MAX;
-	uint32_t current_time = k_uptime_get_32();
-	struct net_if_ipv6_prefix *current, *next;
-	sys_slist_t expired_list;
+	struct net_if_ipv6_prefix *current, *next, *expired;
+	uint32_t next_update;
 
 	ARG_UNUSED(work);
 
-	sys_slist_init(&expired_list);
+	/* Handle one prefix at a time, with the lock released. A prefix that
+	 * waits on a private list would cut the list short when its timer is
+	 * refreshed, as that changes the link to the next entry.
+	 */
+	do {
+		uint32_t current_time = k_uptime_get_32();
 
-	k_mutex_lock(&global_lock, K_FOREVER);
+		expired = NULL;
+		next_update = UINT32_MAX;
 
-	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&active_prefix_lifetime_timers,
-					  current, next, lifetime.node) {
-		struct net_timeout *timeout = &current->lifetime;
-		uint32_t this_update = net_timeout_evaluate(timeout,
-							    current_time);
+		k_mutex_lock(&global_lock, K_FOREVER);
 
-		if (this_update == 0U) {
-			sys_slist_find_and_remove(
-				&active_prefix_lifetime_timers,
-				&current->lifetime.node);
-			sys_slist_append(&expired_list,
-					 &current->lifetime.node);
-			continue;
+		SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&active_prefix_lifetime_timers,
+						  current, next, lifetime.node) {
+			struct net_timeout *timeout = &current->lifetime;
+			uint32_t this_update = net_timeout_evaluate(timeout,
+								    current_time);
+
+			if (this_update == 0U) {
+				sys_slist_find_and_remove(
+					&active_prefix_lifetime_timers,
+					&current->lifetime.node);
+				current->lifetime_expired = true;
+				expired = current;
+				break;
+			}
+
+			if (this_update < next_update) {
+				next_update = this_update;
+			}
+
+			if (current == next) {
+				break;
+			}
 		}
 
-		if (this_update < next_update) {
-			next_update = this_update;
+		if (expired == NULL && next_update != UINT32_MAX) {
+			net_work_reschedule(&prefix_lifetime_timer, K_MSEC(next_update));
 		}
 
-		if (current == next) {
-			break;
+		k_mutex_unlock(&global_lock);
+
+		if (expired != NULL) {
+			prefix_lifetime_expired(expired);
 		}
-	}
-
-	if (next_update != UINT32_MAX) {
-		net_work_reschedule(&prefix_lifetime_timer, K_MSEC(next_update));
-	}
-
-	k_mutex_unlock(&global_lock);
-
-	SYS_SLIST_FOR_EACH_CONTAINER(&expired_list, current, lifetime.node) {
-		prefix_lifetime_expired(current);
-	}
+	} while (expired != NULL);
 }
 
 static void prefix_start_timer(struct net_if_ipv6_prefix *ifprefix,
@@ -3428,6 +3598,7 @@ static void prefix_start_timer(struct net_if_ipv6_prefix *ifprefix,
 			 &ifprefix->lifetime.node);
 
 	net_timeout_set(&ifprefix->lifetime, lifetime, k_uptime_get_32());
+	ifprefix->lifetime_expired = false;
 	net_work_reschedule(&prefix_lifetime_timer, K_NO_WAIT);
 
 	k_mutex_unlock(&global_lock);
@@ -3492,6 +3663,13 @@ static void net_if_ipv6_prefix_init(struct net_if *iface,
 	ifprefix->len = len;
 	ifprefix->iface = iface;
 	net_ipaddr_copy(&ifprefix->prefix, addr);
+
+	/* The expiry of the prefix that used the slot before does not apply to
+	 * the new one, which has no timer yet.
+	 */
+	k_mutex_lock(&global_lock, K_FOREVER);
+	ifprefix->lifetime_expired = false;
+	k_mutex_unlock(&global_lock);
 
 	if (lifetime == NET_IPV6_ND_INFINITE_LIFETIME) {
 		ifprefix->is_infinite = true;
@@ -4293,9 +4471,13 @@ const struct net_in6_addr *net_if_ipv6_select_src_addr_hint(struct net_if *dst_i
 		if (dst_iface) {
 			src = net_if_ipv6_get_ll(dst_iface, NET_ADDR_PREFERRED);
 		} else {
-			struct net_in6_addr *addr;
+			struct net_in6_addr *addr = NULL;
+			struct net_if *def = net_if_get_default();
 
-			addr = net_if_ipv6_get_ll(net_if_get_default(), NET_ADDR_PREFERRED);
+			if (def != NULL) {
+				addr = net_if_ipv6_get_ll(def, NET_ADDR_PREFERRED);
+			}
+
 			if (addr) {
 				src = addr;
 				goto out;
@@ -4537,6 +4719,12 @@ int net_if_config_ipv4_get(struct net_if *iface, struct net_if_ipv4 **ipv4)
 		goto out;
 	}
 
+	/* An interface that is not registered does not get a config */
+	if (!net_if_is_registered(iface)) {
+		ret = -ENODEV;
+		goto out;
+	}
+
 	k_mutex_lock(&global_lock, K_FOREVER);
 
 	ARRAY_FOR_EACH(ipv4_addresses, i) {
@@ -4637,6 +4825,10 @@ static void ipv4_config_cleanup(struct net_if *iface, struct net_if_ipv4 *ipv4)
 	ipv4_maddr_rm_all(iface, ipv4);
 
 	iface_router_rm_all(iface, NET_AF_INET);
+
+	if (IS_ENABLED(CONFIG_NET_IPV4_ROUTE)) {
+		(void)net_route_ipv4_del_by_iface(iface);
+	}
 
 	ipv4->gw.s_addr = 0;
 
@@ -6988,6 +7180,10 @@ int net_if_get_by_iface(struct net_if *iface)
 void net_if_foreach(net_if_cb_t cb, void *user_data)
 {
 	STRUCT_SECTION_FOREACH(net_if, iface) {
+		if (!net_if_is_registered(iface)) {
+			continue;
+		}
+
 		cb(iface, user_data);
 	}
 }
@@ -7068,10 +7264,23 @@ static void notify_iface_down(struct net_if *iface)
 	}
 
 	if (IS_ENABLED(CONFIG_NET_NATIVE_TCP)) {
-		net_tcp_close_all_for_iface(iface);
+		if (IS_ENABLED(CONFIG_NET_TCP_PRESERVE_CONTEXT_STATE_ON_IFACE_DOWN)) {
+			NET_INFO("Not closing TCP connections at interface down");
+		} else {
+			net_tcp_close_all_for_iface(iface);
+		}
 	}
 
 	net_if_lock(iface);
+}
+
+static void notify_oper_state(struct net_if *iface, const bool up)
+{
+	if (up) {
+		notify_iface_up(iface);
+	} else {
+		notify_iface_down(iface);
+	}
 }
 
 const char *net_if_oper_state2str(enum net_if_oper_state state)
@@ -7102,6 +7311,7 @@ static void update_operational_state(struct net_if *iface)
 {
 	enum net_if_oper_state prev_state = iface->if_dev->oper_state;
 	enum net_if_oper_state new_state = NET_IF_OPER_UNKNOWN;
+	bool notified_up, is_up, changed;
 
 	if (!net_if_is_admin_up(iface)) {
 		new_state = NET_IF_OPER_DOWN;
@@ -7141,15 +7351,45 @@ exit:
 		net_if_is_carrier_ok(iface) ? "ON" : "OFF",
 		net_if_is_dormant(iface) ? "ON" : "OFF");
 
-	if (net_if_oper_state(iface) == NET_IF_OPER_UP) {
-		if (prev_state != NET_IF_OPER_UP) {
-			notify_iface_up(iface);
+	/* The notify functions release the lock while they run. Another thread may
+	 * be inside one of them right now. It reads the operational state again
+	 * before it finishes, so it also delivers this change. Do not start a second
+	 * notification here, because the two would run at the same time.
+	 */
+	if (net_if_flag_test_and_set(iface, NET_IF_OPER_NOTIFYING)) {
+		/* Tell the running thread about the change, even if the state is
+		 * back to what it has delivered by the time it looks again.
+		 */
+		if ((prev_state == NET_IF_OPER_UP) != (new_state == NET_IF_OPER_UP)) {
+			net_if_flag_set(iface, NET_IF_OPER_CHANGED);
 		}
-	} else {
-		if (prev_state == NET_IF_OPER_UP) {
-			notify_iface_down(iface);
-		}
+
+		return;
 	}
+
+	notified_up = (prev_state == NET_IF_OPER_UP);
+
+	while (true) {
+		changed = net_if_flag_test_and_clear(iface, NET_IF_OPER_CHANGED);
+		is_up = (net_if_oper_state(iface) == NET_IF_OPER_UP);
+
+		if (is_up == notified_up) {
+			if (!changed || !is_up) {
+				break;
+			}
+
+			/* The interface went down and came back while the last
+			 * notification was running. The services are still running
+			 * with the old state, so stop them and start them again.
+			 */
+			notify_oper_state(iface, !is_up);
+		}
+
+		notify_oper_state(iface, is_up);
+		notified_up = is_up;
+	}
+
+	net_if_flag_clear(iface, NET_IF_OPER_NOTIFYING);
 }
 
 static void init_igmp(struct net_if *iface)
@@ -7175,6 +7415,11 @@ int net_if_up(struct net_if *iface)
 	NET_DBG("iface %d (%p)", net_if_get_by_iface(iface), iface);
 
 	net_if_lock(iface);
+
+	if (!net_if_is_registered(iface)) {
+		status = -ENODEV;
+		goto out;
+	}
 
 	if (net_if_flag_is_set(iface, NET_IF_UP)) {
 		status = -EALREADY;
@@ -7220,7 +7465,7 @@ out:
 	return status;
 }
 
-int net_if_down(struct net_if *iface)
+static int iface_down(struct net_if *iface, bool force)
 {
 	int status = 0;
 
@@ -7244,7 +7489,14 @@ int net_if_down(struct net_if *iface)
 	/* Notify L2 to disable the interface */
 	status = net_if_l2(iface)->enable(iface, false);
 	if (status < 0) {
-		goto out;
+		if (!force) {
+			goto out;
+		}
+
+		/* The device may be gone, so the interface goes down anyway */
+		NET_DBG("Cannot disable interface %d (%d)",
+			net_if_get_by_iface(iface), status);
+		status = 0;
 	}
 
 done:
@@ -7256,6 +7508,11 @@ out:
 	net_if_unlock(iface);
 
 	return status;
+}
+
+int net_if_down(struct net_if *iface)
+{
+	return iface_down(iface, false);
 }
 
 void net_if_carrier_on(struct net_if *iface)
@@ -7574,6 +7831,10 @@ bool net_if_is_ethernet(struct net_if *iface)
 struct net_if *net_if_get_first_ethernet(void)
 {
 	STRUCT_SECTION_FOREACH(net_if, iface) {
+		if (!net_if_is_registered(iface)) {
+			continue;
+		}
+
 		if (net_if_is_ethernet(iface)) {
 			return iface;
 		}
@@ -7598,6 +7859,10 @@ bool net_if_is_wifi(struct net_if *iface)
 struct net_if *net_if_get_first_wifi(void)
 {
 	STRUCT_SECTION_FOREACH(net_if, iface) {
+		if (!net_if_is_registered(iface)) {
+			continue;
+		}
+
 		if (net_if_is_wifi(iface)) {
 			return iface;
 		}
@@ -7608,6 +7873,10 @@ struct net_if *net_if_get_first_wifi(void)
 struct net_if *net_if_get_wifi_sta(void)
 {
 	STRUCT_SECTION_FOREACH(net_if, iface) {
+		if (!net_if_is_registered(iface)) {
+			continue;
+		}
+
 		if (net_if_is_wifi(iface)
 #ifdef CONFIG_WIFI_NM
 			&& wifi_nm_iface_is_sta(iface)
@@ -7624,6 +7893,10 @@ struct net_if *net_if_get_wifi_sta(void)
 struct net_if *net_if_get_wifi_sap(void)
 {
 	STRUCT_SECTION_FOREACH(net_if, iface) {
+		if (!net_if_is_registered(iface)) {
+			continue;
+		}
+
 		if (net_if_is_wifi(iface)
 #ifdef CONFIG_WIFI_NM
 			&& wifi_nm_iface_is_sap(iface)
@@ -7641,6 +7914,10 @@ struct net_if *net_if_get_wifi_nan(void)
 {
 #ifdef CONFIG_WIFI_NM
 	STRUCT_SECTION_FOREACH(net_if, iface) {
+		if (!net_if_is_registered(iface)) {
+			continue;
+		}
+
 		if (net_if_is_wifi(iface) &&
 		    (wifi_nm_get_type_iface(iface) & BIT(WIFI_TYPE_NAN)) != 0U) {
 			return iface;
@@ -7659,13 +7936,18 @@ int net_if_get_name(struct net_if *iface, char *buf, int len)
 		return -EINVAL;
 	}
 
+	k_mutex_lock(&global_lock, K_FOREVER);
+
 	name_len = strlen(net_if_get_config(iface)->name);
 	if (name_len >= len) {
+		k_mutex_unlock(&global_lock);
 		return -ERANGE;
 	}
 
 	/* Copy string and null terminator */
 	memcpy(buf, net_if_get_config(iface)->name, name_len + 1);
+
+	k_mutex_unlock(&global_lock);
 
 	return name_len;
 #else
@@ -7687,6 +7969,8 @@ int net_if_set_name(struct net_if *iface, const char *buf)
 		return -ENAMETOOLONG;
 	}
 
+	k_mutex_lock(&global_lock, K_FOREVER);
+
 	STRUCT_SECTION_FOREACH(net_if, iface_check) {
 		if (iface_check == iface) {
 			continue;
@@ -7695,12 +7979,15 @@ int net_if_set_name(struct net_if *iface, const char *buf)
 		if (memcmp(net_if_get_config(iface_check)->name,
 			   buf,
 			   name_len + 1) == 0) {
+			k_mutex_unlock(&global_lock);
 			return -EALREADY;
 		}
 	}
 
 	/* Copy string and null terminator */
 	memcpy(net_if_get_config(iface)->name, buf, name_len + 1);
+
+	k_mutex_unlock(&global_lock);
 
 	return 0;
 #else
@@ -7711,17 +7998,29 @@ int net_if_set_name(struct net_if *iface, const char *buf)
 int net_if_get_by_name(const char *name)
 {
 #if defined(CONFIG_NET_INTERFACE_NAME)
+	int ret = -ENOENT;
+
 	if (name == NULL) {
 		return -EINVAL;
 	}
 
+	k_mutex_lock(&global_lock, K_FOREVER);
+
 	STRUCT_SECTION_FOREACH(net_if, iface) {
-		if (strncmp(net_if_get_config(iface)->name, name, strlen(name)) == 0) {
-			return net_if_get_by_iface(iface);
+		if (!net_if_is_registered(iface)) {
+			continue;
+		}
+
+		if (strncmp(net_if_get_config(iface)->name, name,
+			    sizeof(net_if_get_config(iface)->name)) == 0) {
+			ret = net_if_get_by_iface(iface);
+			break;
 		}
 	}
 
-	return -ENOENT;
+	k_mutex_unlock(&global_lock);
+
+	return ret;
 #else
 	return -ENOTSUP;
 #endif
@@ -7731,62 +8030,303 @@ int net_if_get_by_name(const char *name)
 static void set_default_name(struct net_if *iface)
 {
 	char name[CONFIG_NET_INTERFACE_NAME_LEN + 1];
+	const char *prefix;
+	int if_count;
 	int ret;
+	uint8_t n;
 
 	if (net_if_is_wifi(iface)) {
-		static int count;
-
-		snprintk(name, sizeof(name), "wlan%d", count++);
-
+		prefix = "wlan";
 	} else if (IS_ENABLED(CONFIG_NET_L2_ETHERNET) &&
 		   (net_if_l2(iface) == &NET_L2_GET_NAME(ETHERNET))) {
-		static int count;
-
-		snprintk(name, sizeof(name), "eth%d", count++);
+		prefix = "eth";
 	} else if (IS_ENABLED(CONFIG_NET_L2_IEEE802154) &&
 		   (net_if_l2(iface) == &NET_L2_GET_NAME(IEEE802154))) {
-		static int count;
-
-		snprintk(name, sizeof(name), "ieee%d", count++);
+		prefix = "ieee";
 	} else if (IS_ENABLED(CONFIG_NET_L2_DUMMY) &&
 		   (net_if_l2(iface) == &NET_L2_GET_NAME(DUMMY))) {
-		static int count;
-
-		snprintk(name, sizeof(name), "dummy%d", count++);
+		prefix = "dummy";
 	} else if (IS_ENABLED(CONFIG_NET_L2_CANBUS_RAW) &&
 		   (net_if_l2(iface) == &NET_L2_GET_NAME(CANBUS_RAW))) {
-		static int count;
-
-		snprintk(name, sizeof(name), "can%d", count++);
+		prefix = "can";
 	} else if (IS_ENABLED(CONFIG_NET_L2_PPP) &&
 		   (net_if_l2(iface) == &NET_L2_GET_NAME(PPP))) {
-		static int count;
-
-		snprintk(name, sizeof(name) - 1, "ppp%d", count++);
+		prefix = "ppp";
 	} else if (IS_ENABLED(CONFIG_NET_L2_OPENTHREAD) &&
 		   (net_if_l2(iface) == &NET_L2_GET_NAME(OPENTHREAD))) {
-		static int count;
-
-		snprintk(name, sizeof(name), "thread%d", count++);
+		prefix = "thread";
 	} else if (IS_ENABLED(CONFIG_NET_VLAN) &&
 		   (net_if_l2(iface) == &NET_L2_GET_NAME(VIRTUAL)) &&
 		   net_eth_is_vlan_interface(iface)) {
-		static int count;
-
-		snprintk(name, sizeof(name), "vlan%d", count++);
+		prefix = "vlan";
 	} else {
-		static int count;
-
-		snprintk(name, sizeof(name), "net%d", count++);
+		prefix = "net";
 	}
 
-	ret = net_if_set_name(iface, name);
+	NET_IFACE_COUNT(&if_count);
+
+	/* Another interface can already have the name, so try the next number.
+	 * A long prefix can cut the number off, so the name can repeat. Every
+	 * other interface blocks at most one name, which bounds the loop.
+	 */
+	for (n = 0; n <= MIN(if_count, UINT8_MAX - 1); n++) {
+		snprintk(name, sizeof(name), "%s%d", prefix, n);
+
+		ret = net_if_set_name(iface, name);
+		if (ret != -EALREADY) {
+			break;
+		}
+	}
+
 	if (ret < 0) {
 		NET_WARN("Cannot set default name for interface %d (%p) (%d)",
 			 net_if_get_by_iface(iface), iface, ret);
 	}
 }
 #endif /* CONFIG_NET_INTERFACE_NAME */
+
+void net_if_users_put(struct net_if *iface)
+{
+	if (atomic_dec(&iface->users) == 1 && !net_if_is_registered(iface)) {
+		k_sem_give(&iface->users_done);
+	}
+}
+
+bool net_if_users_get(struct net_if *iface)
+{
+	/* Raise the count first and read the flag second. If the interface is
+	 * being unregistered at the same time, then either net_if_users_wait()
+	 * sees this thread in the count and waits for it, or this thread sees
+	 * that the interface is not registered, lowers the count again and
+	 * returns false. Reading the flag first could miss both.
+	 */
+	(void)atomic_inc(&iface->users);
+
+	if (!net_if_is_registered(iface)) {
+		net_if_users_put(iface);
+
+		return false;
+	}
+
+	return true;
+}
+
+void net_if_users_wait(struct net_if *iface)
+{
+	k_sem_reset(&iface->users_done);
+
+	while (atomic_get(&iface->users) != 0) {
+		k_sem_take(&iface->users_done, K_FOREVER);
+	}
+}
+
+#if defined(CONFIG_NET_HOTPLUG)
+static K_MUTEX_DEFINE(registration_lock);
+
+int net_if_register(struct net_if *iface)
+{
+	int ret = 0;
+
+	NET_ASSERT(iface != NULL);
+
+	if (net_mgmt_is_event_context()) {
+		return -EDEADLK;
+	}
+
+	k_mutex_lock(&registration_lock, K_FOREVER);
+
+	if (!device_is_ready(net_if_get_device(iface))) {
+		ret = -ENODEV;
+		goto out;
+	}
+
+	if (net_if_is_registered(iface)) {
+		ret = -EALREADY;
+		goto out;
+	}
+
+	init_iface(iface);
+
+#if defined(CONFIG_NET_INTERFACE_NAME)
+	if (net_if_get_config(iface)->name[0] == '\0') {
+		set_default_name(iface);
+	}
+#endif
+
+	net_stats_prometheus_init(iface);
+
+	net_if_flag_clear(iface, NET_IF_UNREGISTERED);
+
+	net_mgmt_event_notify(NET_EVENT_IF_REGISTERED, iface);
+
+out:
+	k_mutex_unlock(&registration_lock);
+
+	return ret;
+}
+
+/* The driver does not decide when its interface goes up. The stack does it
+ * after the event is delivered, as net_if_post_init() does at boot. An
+ * interface that was unregistered in the meantime stays down.
+ */
+static void if_registered_handler(uint64_t event, struct net_if *iface,
+				  void *info, size_t info_length, void *user_data)
+{
+	ARG_UNUSED(event);
+	ARG_UNUSED(info);
+	ARG_UNUSED(info_length);
+	ARG_UNUSED(user_data);
+
+	if (net_if_flag_is_set(iface, NET_IF_NO_AUTO_START)) {
+		return;
+	}
+
+	(void)net_if_up(iface);
+}
+
+NET_MGMT_REGISTER_EVENT_HANDLER(if_registered, NET_EVENT_IF_REGISTERED,
+				if_registered_handler, NULL);
+
+/* Detach what is attached to the interface and what it is attached to */
+static void iface_detach(struct net_if *iface)
+{
+#if defined(CONFIG_NET_L2_VIRTUAL)
+	struct virtual_interface_context *vctx, *tmp;
+
+	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&iface->config.virtual_interfaces,
+					  vctx, tmp, node) {
+		struct net_if *virtual_iface = vctx->virtual_iface;
+
+		if (IS_ENABLED(CONFIG_NET_VLAN) &&
+		    net_eth_is_vlan_interface(virtual_iface)) {
+			(void)net_eth_vlan_disable(iface,
+						   net_eth_get_vlan_tag(virtual_iface));
+		} else {
+			(void)net_virtual_interface_attach(virtual_iface, NULL);
+		}
+	}
+
+	if (net_if_l2(iface) == &NET_L2_GET_NAME(VIRTUAL) &&
+	    net_virtual_get_iface(iface) != NULL) {
+		(void)net_virtual_interface_attach(iface, NULL);
+	}
+#endif
+
+#if defined(CONFIG_NET_ETHERNET_BRIDGE)
+	if (net_if_l2(iface) == &NET_L2_GET_NAME(ETHERNET)) {
+		struct ethernet_context *eth_ctx = net_if_l2_data(iface);
+
+		if (eth_ctx->bridge != NULL) {
+			(void)eth_bridge_iface_remove(eth_ctx->bridge, iface);
+		}
+	}
+#endif
+}
+
+int net_if_unregister(struct net_if *iface)
+{
+	int ret = 0;
+
+	NET_ASSERT(iface != NULL);
+
+	if (net_mgmt_is_event_context()) {
+		return -EDEADLK;
+	}
+
+	k_mutex_lock(&registration_lock, K_FOREVER);
+
+	if (!net_if_is_registered(iface)) {
+		ret = -EALREADY;
+		goto out;
+	}
+
+	net_if_lock(iface);
+	net_if_flag_set(iface, NET_IF_UNREGISTERED);
+	net_if_unlock(iface);
+
+	net_mgmt_event_notify(NET_EVENT_IF_UNREGISTERING, iface);
+
+	if (IS_ENABLED(CONFIG_NET_DHCPV4)) {
+		net_dhcpv4_iface_removed(iface);
+	}
+
+	if (IS_ENABLED(CONFIG_NET_DHCPV6)) {
+		net_dhcpv6_iface_removed(iface);
+	}
+
+	if (IS_ENABLED(CONFIG_NET_IPV6_RA_RDNSS)) {
+		net_ipv6_nd_rdnss_clear(iface);
+	}
+
+	iface_detach(iface);
+
+	(void)iface_down(iface, true);
+
+	if (IS_ENABLED(CONFIG_NET_IPV4)) {
+		(void)net_if_config_ipv4_put(iface);
+	}
+
+	if (IS_ENABLED(CONFIG_NET_IPV6)) {
+		(void)net_if_config_ipv6_put(iface);
+	}
+
+	net_arp_iface_removed(iface);
+
+	if (IS_ENABLED(CONFIG_NET_PROMISCUOUS_MODE)) {
+		net_promisc_iface_removed(iface);
+	}
+
+#if defined(CONFIG_NET_POWER_MANAGEMENT)
+	/* Reset the power management state */
+	(void)net_if_resume(iface);
+#endif
+
+	/* Deliver the events about the interface going down before it is gone */
+	(void)net_mgmt_event_barrier();
+
+	k_mutex_lock(&global_lock, K_FOREVER);
+
+	if (default_iface == iface) {
+		default_iface = NULL;
+	}
+
+#if defined(CONFIG_NET_INTERFACE_NAME)
+	net_if_get_config(iface)->name[0] = '\0';
+#endif
+
+	k_mutex_unlock(&global_lock);
+
+	if (IS_ENABLED(CONFIG_NET_CONTEXT)) {
+		net_context_iface_removed(iface);
+	}
+
+	net_if_users_wait(iface);
+
+#if defined(CONFIG_NET_STATISTICS_PER_INTERFACE)
+	/* The counters belong to the device that is gone */
+	memset(&iface->stats, 0, sizeof(iface->stats));
+#endif
+
+out:
+	k_mutex_unlock(&registration_lock);
+
+	return ret;
+}
+#else
+int net_if_register(struct net_if *iface)
+{
+	ARG_UNUSED(iface);
+
+	return -ENOTSUP;
+}
+
+int net_if_unregister(struct net_if *iface)
+{
+	ARG_UNUSED(iface);
+
+	return -ENOTSUP;
+}
+#endif /* CONFIG_NET_HOTPLUG */
 
 void net_if_init(void)
 {
@@ -7801,6 +8341,19 @@ void net_if_init(void)
 	STRUCT_SECTION_FOREACH(net_if, iface) {
 
 		NET_ASSERT(iface->if_dev != NULL);
+
+		/* The interface stays in the list when its device is not ready, and
+		 * code that walks all interfaces still takes these locks.
+		 */
+		k_mutex_init(&iface->lock);
+		k_mutex_init(&iface->tx_lock);
+		k_sem_init(&iface->users_done, 0, 1);
+
+		/* The slot is counted, the rest is done when it is registered. */
+		if (!net_if_is_registered(iface)) {
+			if_count++;
+			continue;
+		}
 
 		init_iface(iface);
 
@@ -7855,7 +8408,8 @@ void net_if_post_init(void)
 
 	/* After TX is running, attempt to bring the interface up */
 	STRUCT_SECTION_FOREACH(net_if, iface) {
-		if (!net_if_flag_is_set(iface, NET_IF_NO_AUTO_START)) {
+		if (net_if_is_registered(iface) &&
+		    !net_if_flag_is_set(iface, NET_IF_NO_AUTO_START)) {
 			net_if_up(iface);
 		}
 	}

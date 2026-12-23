@@ -79,6 +79,16 @@ void net_6lo_set_context(struct net_if *iface,
 #endif
 
 /**
+ *  @brief Drop the context information learned for an interface
+ *
+ *  @details Called for an interface that is being removed, as the contexts
+ *  belong to the network the interface was in.
+ *
+ *  @param iface Network interface
+ */
+void net_6lo_iface_removed(struct net_if *iface);
+
+/**
  *  @brief Return the header size difference after uncompression
  *
  * @details This will do a dry-run on uncompressing the headers.

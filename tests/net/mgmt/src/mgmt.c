@@ -697,4 +697,103 @@ ZTEST(mgmt_fn_test_suite, test_mgmt_notify_from_callback_does_not_wait)
 }
 #endif /* CONFIG_NET_MGMT_EVENT_QUEUE */
 
+static K_SEM_DEFINE(barrier_entered, 0, 1);
+static K_SEM_DEFINE(barrier_release, 0, 1);
+static K_SEM_DEFINE(barrier_done, 0, 1);
+static int barrier_ret;
+
+static void barrier_event_handler(struct net_mgmt_event_callback *cb,
+				  uint64_t mgmt_event, struct net_if *iface)
+{
+	ARG_UNUSED(cb);
+	ARG_UNUSED(mgmt_event);
+	ARG_UNUSED(iface);
+
+	k_sem_give(&barrier_entered);
+	k_sem_take(&barrier_release, K_FOREVER);
+}
+
+static void barrier_thread(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	barrier_ret = net_mgmt_event_barrier();
+	k_sem_give(&barrier_done);
+}
+
+static void barrier_notify_thread(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	/* Without the event queue this blocks until the callback returns */
+	net_mgmt_event_notify(NET_EVENT_IPV6_ADDR_ADD, NULL);
+}
+
+ZTEST(mgmt_fn_test_suite, test_mgmt_event_barrier)
+{
+	static K_THREAD_STACK_DEFINE(barrier_stack, 1024 + CONFIG_TEST_EXTRA_STACK_SIZE);
+	static K_THREAD_STACK_DEFINE(notify_stack, 1024 + CONFIG_TEST_EXTRA_STACK_SIZE);
+	static struct k_thread barrier_thread_data;
+	static struct k_thread notify_thread_data;
+	static struct net_mgmt_event_callback cb;
+
+	net_mgmt_init_event_callback(&cb, barrier_event_handler, NET_EVENT_IPV6_ADDR_ADD);
+	net_mgmt_add_event_callback(&cb);
+
+	k_sem_reset(&barrier_entered);
+	k_sem_reset(&barrier_release);
+	k_sem_reset(&barrier_done);
+
+	k_thread_create(&notify_thread_data, notify_stack,
+			K_THREAD_STACK_SIZEOF(notify_stack), barrier_notify_thread,
+			NULL, NULL, NULL, K_PRIO_PREEMPT(8), 0, K_NO_WAIT);
+	zassert_ok(k_sem_take(&barrier_entered, K_SECONDS(1)), "Callback is not running");
+
+	k_thread_create(&barrier_thread_data, barrier_stack,
+			K_THREAD_STACK_SIZEOF(barrier_stack), barrier_thread,
+			NULL, NULL, NULL, K_PRIO_PREEMPT(8), 0, K_NO_WAIT);
+	zassert_equal(k_sem_take(&barrier_done, K_MSEC(100)), -EAGAIN,
+		      "Barrier returned while the callback was running");
+
+	k_sem_give(&barrier_release);
+	zassert_ok(k_sem_take(&barrier_done, K_SECONDS(1)), "Barrier did not return");
+	zassert_equal(barrier_ret, 0, "Wrong barrier return value");
+
+	net_mgmt_del_event_callback(&cb);
+	k_thread_join(&notify_thread_data, K_SECONDS(1));
+	k_thread_join(&barrier_thread_data, K_SECONDS(1));
+}
+
+static void barrier_deadlock_handler(struct net_mgmt_event_callback *cb,
+				     uint64_t mgmt_event, struct net_if *iface)
+{
+	ARG_UNUSED(cb);
+	ARG_UNUSED(mgmt_event);
+	ARG_UNUSED(iface);
+
+	barrier_ret = net_mgmt_event_barrier();
+	k_sem_give(&barrier_done);
+}
+
+ZTEST(mgmt_fn_test_suite, test_mgmt_event_barrier_in_callback)
+{
+	static struct net_mgmt_event_callback cb;
+
+	net_mgmt_init_event_callback(&cb, barrier_deadlock_handler,
+				     NET_EVENT_IPV6_ADDR_ADD);
+	net_mgmt_add_event_callback(&cb);
+	k_sem_reset(&barrier_done);
+
+	net_mgmt_event_notify(NET_EVENT_IPV6_ADDR_ADD, NULL);
+
+	zassert_ok(k_sem_take(&barrier_done, K_SECONDS(1)), "Callback did not run");
+	zassert_equal(barrier_ret, -EDEADLK, "Wrong barrier return value");
+
+	net_mgmt_del_event_callback(&cb);
+}
+
 ZTEST_SUITE(mgmt_fn_test_suite, NULL, NULL, NULL, NULL, NULL);

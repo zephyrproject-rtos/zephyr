@@ -453,6 +453,10 @@ static int wg_send_keepalive(struct wg_iface_context *ctx,
 		target_iface = net_if_get_default();
 	}
 
+	if (target_iface == NULL) {
+		return -ENODEV;
+	}
+
 	pkt = net_pkt_alloc_with_buffer(target_iface,
 					0,
 					peer->endpoint.ss_family,
@@ -1409,6 +1413,11 @@ static int interface_send(struct net_if *iface, struct net_pkt *pkt)
 	} else {
 		iface = net_if_get_by_index(ctx->wg_ctx->ifindex);
 
+		if (iface == NULL) {
+			net_buf_unref(buf);
+			return -ENODEV;
+		}
+
 		if (IS_ENABLED(CONFIG_NET_IPV6) && peer->endpoint.ss_family == NET_AF_INET6) {
 			const struct net_in6_addr *src;
 
@@ -1800,6 +1809,10 @@ static int wg_send_handshake_init(struct wg_iface_context *ctx,
 	/* No point in sending the packet to the same interface */
 	if (iface == target_iface) {
 		target_iface = net_if_get_default();
+	}
+
+	if (target_iface == NULL) {
+		return -ENODEV;
 	}
 
 	ret = create_packet(target_iface, addr, net_sad(&peer->endpoint), (uint8_t *)packet,

@@ -203,6 +203,63 @@ NET_DEVICE_INIT_INSTANCE(net_iface3_test,
 			 _ETH_L2_CTX_TYPE,
 			 127);
 
+static int hotplug_init_count;
+static int hotplug_stop_status;
+
+static K_SEM_DEFINE(hotplug_entered, 0, 1);
+static K_SEM_DEFINE(hotplug_release, 0, 1);
+static bool hotplug_block_init;
+static bool hotplug_block_send;
+
+static void hotplug_block(void)
+{
+	k_sem_give(&hotplug_entered);
+	(void)k_sem_take(&hotplug_release, K_SECONDS(5));
+}
+
+static void hotplug_iface_init(struct net_if *iface)
+{
+	hotplug_init_count++;
+
+	if (hotplug_block_init) {
+		hotplug_block();
+	}
+}
+
+static int hotplug_send(const struct device *dev, struct net_pkt *pkt)
+{
+	if (hotplug_block_send) {
+		hotplug_block();
+	}
+
+	return 0;
+}
+
+static int hotplug_stop(const struct device *dev)
+{
+	return hotplug_stop_status;
+}
+
+static int hotplug_dev_fail(const struct device *dev)
+{
+	return -ENODEV;
+}
+
+static DEVICE_API(dummy, hotplug_api) = {
+	.iface_api.init = hotplug_iface_init,
+	.send = hotplug_send,
+	.stop = hotplug_stop,
+};
+
+DEVICE_DEFINE(hotplug_dev, "hotplug", NULL, NULL, NULL, NULL, POST_KERNEL,
+	      CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &hotplug_api);
+
+DEVICE_DEFINE(hotplug_dev_nodev, "hotplug_nodev", hotplug_dev_fail, NULL, NULL, NULL,
+	      POST_KERNEL, CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &hotplug_api);
+
+NET_IF_HOTPLUGGABLE(hotplug_dev, 0, _ETH_L2_LAYER, _ETH_L2_CTX_TYPE, 127);
+NET_IF_HOTPLUGGABLE(hotplug_dev_nodev, 0, _ETH_L2_LAYER, _ETH_L2_CTX_TYPE, 127);
+
 struct eth_fake_context {
 	struct net_if *iface;
 	uint8_t mac_address[6];
@@ -1644,6 +1701,12 @@ ZTEST(net_iface, test_interface_name)
 	ret = net_if_get_by_name(name);
 	zassert_equal(ret, net_if_get_by_iface(iface), "Unexpected value (%d) returned", ret);
 
+	ret = net_if_get_by_name("abc");
+	zassert_equal(ret, net_if_get_by_iface(iface2), "Unexpected value (%d) returned", ret);
+
+	ret = net_if_get_by_name("ab");
+	zassert_equal(ret, -ENOENT, "Unexpected value (%d) returned", ret);
+
 	ret = net_if_get_by_name("ENOENT");
 	zassert_equal(ret, -ENOENT, "Unexpected value (%d) returned", ret);
 #else
@@ -1899,6 +1962,20 @@ ZTEST(net_iface, test_ipv4_config_put)
 	net_if_up(iface3);
 }
 
+ZTEST(net_iface, test_default_unregistered)
+{
+	net_if_set_default(iface3);
+
+	zassert_equal(net_if_get_default(), iface3, "Default interface was not used");
+
+	net_if_flag_set(iface3, NET_IF_UNREGISTERED);
+
+	zassert_not_equal(net_if_get_default(), iface3, "Unregistered default used");
+
+	net_if_flag_clear(iface3, NET_IF_UNREGISTERED);
+	net_if_set_default(NULL);
+}
+
 ZTEST(net_iface, test_device_api_classes)
 {
 	const struct device *dummy_dev = net_if_get_device(iface1);
@@ -1911,6 +1988,562 @@ ZTEST(net_iface, test_device_api_classes)
 	zassert_true(DEVICE_API_IS(net_if, eth_dev));
 	zassert_true(DEVICE_API_IS(ethernet, eth_dev));
 	zassert_false(DEVICE_API_IS(dummy, eth_dev));
+}
+
+static K_SEM_DEFINE(user_entered, 0, 1);
+static atomic_t user_left;
+
+static void hold_interface(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	zassert_true(net_if_users_get(p1),
+		     "Cannot use a registered interface");
+	k_sem_give(&user_entered);
+
+	k_sleep(K_MSEC(100));
+
+	atomic_set(&user_left, 1);
+	net_if_users_put(p1);
+}
+
+ZTEST(net_iface, test_users)
+{
+	static K_THREAD_STACK_DEFINE(user_stack, 1024);
+	static struct k_thread user_thread;
+
+	zassert_true(net_if_users_get(iface1),
+		     "Cannot use a registered interface");
+	zassert_equal(atomic_get(&iface1->users), 1, "Wrong number of users");
+	net_if_users_put(iface1);
+	zassert_equal(atomic_get(&iface1->users), 0, "Wrong number of users");
+
+	net_if_flag_set(iface1, NET_IF_UNREGISTERED);
+
+	zassert_false(net_if_users_get(iface1),
+		      "Used an interface that is not registered");
+	zassert_equal(atomic_get(&iface1->users), 0, "Wrong number of users");
+
+	net_if_flag_clear(iface1, NET_IF_UNREGISTERED);
+
+	atomic_set(&user_left, 0);
+	k_thread_create(&user_thread, user_stack,
+			K_THREAD_STACK_SIZEOF(user_stack),
+			hold_interface, iface1, NULL, NULL,
+			K_PRIO_PREEMPT(8), 0, K_NO_WAIT);
+	zassert_equal(k_sem_take(&user_entered, K_SECONDS(1)), 0, "User did not start");
+
+	net_if_flag_set(iface1, NET_IF_UNREGISTERED);
+	net_if_users_wait(iface1);
+
+	zassert_equal(atomic_get(&user_left), 1,
+		      "Returned while the interface was in use");
+	zassert_equal(atomic_get(&iface1->users), 0, "Wrong number of users");
+
+	net_if_flag_clear(iface1, NET_IF_UNREGISTERED);
+	k_thread_join(&user_thread, K_FOREVER);
+}
+
+static void count_ifaces(struct net_if *iface, void *user_data)
+{
+	int *count = user_data;
+
+	(*count)++;
+}
+
+ZTEST(net_iface, test_hotpluggable)
+{
+	struct net_if *nodev = NET_IF_GET(hotplug_dev_nodev, 0);
+	struct net_if *hotplug = NET_IF_GET(hotplug_dev, 0);
+	int count = 0;
+	int total;
+
+	hotplug_stop_status = 0;
+
+	NET_IFACE_COUNT(&total);
+
+	net_if_foreach(count_ifaces, &count);
+
+	zassert_equal(hotplug_init_count, 0, "Unregistered interface initialized");
+	zassert_false(net_if_is_registered(hotplug), "Interface is registered");
+	zassert_false(net_if_flag_is_set(hotplug, NET_IF_LOWER_UP), "Carrier is set");
+	zassert_equal(count, total - 2, "Iterator returned an unregistered interface");
+	zassert_is_null(net_if_get_by_index(net_if_get_by_iface(hotplug)),
+			"Lookup returned the unregistered interface");
+	zassert_equal(net_if_get_config(hotplug)->name[0], '\0', "Interface has a name");
+
+	zassert_equal(net_if_register(nodev), -ENODEV, "Registered without device");
+	zassert_false(net_if_is_registered(nodev), "Interface is registered");
+
+	zassert_equal(net_if_register(iface1), -EALREADY, "Registered twice");
+
+	zassert_equal(net_if_up(hotplug), -ENODEV, "Unregistered interface is up");
+
+	zassert_equal(net_if_unregister(hotplug), -EALREADY, "Unregistered twice");
+
+	net_if_flag_set(hotplug, NET_IF_NO_AUTO_START);
+
+	zassert_equal(net_if_register(hotplug), 0, "Cannot register");
+	zassert_equal(hotplug_init_count, 1, "Driver init did not run once");
+	zassert_true(net_if_is_registered(hotplug), "Interface is not registered");
+	zassert_equal(net_if_get_by_index(net_if_get_by_iface(hotplug)), hotplug,
+		      "Lookup did not return the registered interface");
+	zassert_not_equal(net_if_get_config(hotplug)->name[0], '\0', "No name");
+	zassert_false(net_if_is_admin_up(hotplug), "Interface is up without auto start");
+
+	count = 0;
+	net_if_foreach(count_ifaces, &count);
+	zassert_equal(count, total - 1, "Iterator skipped the registered interface");
+
+	zassert_equal(net_if_register(hotplug), -EALREADY, "Registered twice");
+	zassert_equal(hotplug_init_count, 1, "Driver init ran again");
+
+	zassert_equal(net_if_unregister(hotplug), 0, "Cannot unregister");
+	zassert_false(net_if_is_registered(hotplug), "Interface is registered");
+	zassert_equal(net_if_up(hotplug), -ENODEV, "Unregistered interface is up");
+	zassert_is_null(net_if_get_by_index(net_if_get_by_iface(hotplug)),
+			"Lookup returned the unregistered interface");
+	zassert_equal(net_if_get_config(hotplug)->name[0], '\0', "Interface has a name");
+
+	net_if_flag_clear(hotplug, NET_IF_NO_AUTO_START);
+
+	zassert_equal(net_if_register(hotplug), 0, "Cannot register again");
+	zassert_equal(hotplug_init_count, 2, "Driver init did not run again");
+
+	/* The stack brings the interface up when it handles the registered event */
+	zassert_equal(net_mgmt_event_barrier(), 0, "Events not delivered");
+	zassert_true(net_if_is_admin_up(hotplug), "Interface is not up with auto start");
+
+	hotplug_stop_status = -EIO;
+
+	zassert_equal(net_if_unregister(hotplug), 0, "Cannot unregister");
+	zassert_false(net_if_flag_is_set(hotplug, NET_IF_UP), "Interface is up");
+	zassert_false(net_if_is_registered(hotplug), "Interface is registered");
+
+	hotplug_stop_status = 0;
+}
+
+static uint64_t hotplug_events[8];
+static size_t hotplug_event_count;
+
+static void hotplug_event_handler(struct net_mgmt_event_callback *cb,
+				  uint64_t event, struct net_if *iface)
+{
+	if (iface != NET_IF_GET(hotplug_dev, 0) ||
+	    hotplug_event_count >= ARRAY_SIZE(hotplug_events)) {
+		return;
+	}
+
+	hotplug_events[hotplug_event_count++] = event;
+}
+
+static void hotplug_events_check(const uint64_t *expected, size_t count)
+{
+	zassert_equal(hotplug_event_count, count, "Wrong number of events");
+
+	for (size_t i = 0; i < count; i++) {
+		zassert_equal(hotplug_events[i], expected[i], "Wrong event %zu", i);
+	}
+}
+
+ZTEST(net_iface, test_hotpluggable_events)
+{
+	static const uint64_t no_auto_start[] = {
+		NET_EVENT_IF_REGISTERED,
+		NET_EVENT_IF_UNREGISTERING,
+	};
+	static const uint64_t auto_start[] = {
+		NET_EVENT_IF_REGISTERED,
+		NET_EVENT_IF_ADMIN_UP,
+		NET_EVENT_IF_UNREGISTERING,
+		NET_EVENT_IF_ADMIN_DOWN,
+	};
+	static struct net_mgmt_event_callback hotplug_event_cb;
+	struct net_if *hotplug = NET_IF_GET(hotplug_dev, 0);
+
+	zassert_false(net_if_is_registered(hotplug), "Interface is registered");
+
+	net_mgmt_init_event_callback(&hotplug_event_cb, hotplug_event_handler,
+				     NET_EVENT_IF_REGISTERED |
+				     NET_EVENT_IF_UNREGISTERING |
+				     NET_EVENT_IF_ADMIN_UP |
+				     NET_EVENT_IF_ADMIN_DOWN);
+	net_mgmt_add_event_callback(&hotplug_event_cb);
+
+	/* The interface is never up, so unregistering raises no down event */
+	hotplug_event_count = 0;
+	net_if_flag_set(hotplug, NET_IF_NO_AUTO_START);
+
+	zassert_equal(net_if_register(hotplug), 0, "Cannot register");
+	zassert_equal(net_if_unregister(hotplug), 0, "Cannot unregister");
+
+	hotplug_events_check(no_auto_start, ARRAY_SIZE(no_auto_start));
+
+	hotplug_event_count = 0;
+	net_if_flag_clear(hotplug, NET_IF_NO_AUTO_START);
+
+	zassert_equal(net_if_register(hotplug), 0, "Cannot register");
+	zassert_equal(net_mgmt_event_barrier(), 0, "Events not delivered");
+	zassert_equal(net_if_unregister(hotplug), 0, "Cannot unregister");
+
+	hotplug_events_check(auto_start, ARRAY_SIZE(auto_start));
+
+	net_mgmt_del_event_callback(&hotplug_event_cb);
+}
+
+static struct net_pkt *alloc_rx_pkt(void)
+{
+	static const uint8_t data[] = { 't', 'e', 's', 't', '\0' };
+	struct net_pkt *pkt;
+
+	pkt = net_pkt_rx_alloc_with_buffer(iface1, sizeof(data), NET_AF_UNSPEC,
+					   0, K_FOREVER);
+	zassert_not_null(pkt, "Cannot allocate pkt");
+	zassert_equal(net_pkt_write(pkt, data, sizeof(data)), 0,
+		      "Cannot write pkt");
+
+	return pkt;
+}
+
+ZTEST(net_iface, test_recv_data_users)
+{
+	struct net_pkt *pkt;
+	atomic_val_t users;
+	int ret;
+
+	pkt = alloc_rx_pkt();
+
+	/* Keep the RX thread from running, so that the packet stays queued. */
+	k_sched_lock();
+	ret = net_recv_data(iface1, pkt);
+	users = atomic_get(&iface1->users);
+	k_sched_unlock();
+
+	zassert_equal(ret, 0, "Cannot receive data (%d)", ret);
+
+	/* The scheduler lock does not stop a thread on another CPU. Without an
+	 * RX thread the packet is processed before net_recv_data() returns.
+	 */
+	if (!IS_ENABLED(CONFIG_SMP)) {
+		zassert_equal(users, CONFIG_NET_TC_RX_COUNT > 0 ? 1 : 0,
+			      "Wrong number of users while the packet is queued");
+	}
+
+	/* The RX thread uses the interface while it processes the packet, so
+	 * give it time to finish.
+	 */
+	k_msleep(WAIT_TIME);
+
+	zassert_equal(atomic_get(&iface1->users), 0, "Wrong number of users");
+
+	pkt = alloc_rx_pkt();
+	net_if_flag_set(iface1, NET_IF_UNREGISTERED);
+	ret = net_recv_data(iface1, pkt);
+	net_if_flag_clear(iface1, NET_IF_UNREGISTERED);
+
+	zassert_equal(ret, -ENETDOWN, "Received data (%d)", ret);
+	zassert_equal(atomic_get(&iface1->users), 0, "Wrong number of users");
+
+	net_pkt_unref(pkt);
+}
+
+ZTEST(net_iface, test_process_rx_users)
+{
+	struct net_pkt *pkt;
+
+	pkt = alloc_rx_pkt();
+	net_pkt_ref(pkt);
+
+	net_if_flag_set(iface1, NET_IF_UNREGISTERED);
+	net_process_rx_packet(pkt);
+	net_if_flag_clear(iface1, NET_IF_UNREGISTERED);
+
+	zassert_equal(atomic_get(&pkt->atomic_ref), 1, "Pkt was not dropped");
+	zassert_equal(atomic_get(&iface1->users), 0, "Wrong number of users");
+
+	net_pkt_unref(pkt);
+
+	net_process_rx_packet(alloc_rx_pkt());
+	zassert_equal(atomic_get(&iface1->users), 0, "Wrong number of users");
+}
+
+static struct net_pkt *alloc_tx_pkt(struct net_if *iface)
+{
+	static const uint8_t data[] = { 't', 'e', 's', 't', '\0' };
+	struct net_pkt *pkt;
+
+	pkt = net_pkt_alloc_with_buffer(iface, sizeof(data), NET_AF_UNSPEC, 0,
+					K_FOREVER);
+	zassert_not_null(pkt, "Cannot allocate pkt");
+	zassert_equal(net_pkt_write(pkt, data, sizeof(data)), 0,
+		      "Cannot write pkt");
+	net_pkt_cursor_init(pkt);
+
+	return pkt;
+}
+
+ZTEST(net_iface, test_send_data_users)
+{
+	struct net_pkt *pkt;
+	atomic_val_t users;
+	int ret;
+
+	pkt = alloc_tx_pkt(iface1);
+	net_if_flag_set(iface1, NET_IF_UNREGISTERED);
+	ret = net_send_data(pkt);
+	net_if_flag_clear(iface1, NET_IF_UNREGISTERED);
+
+	zassert_true(ret < 0, "Sent data (%d)", ret);
+	zassert_not_equal(k_sem_take(&wait_data, K_MSEC(WAIT_TIME)), 0,
+			  "Driver was called");
+	zassert_equal(atomic_get(&iface1->users), 0, "Wrong number of users");
+
+	net_pkt_unref(pkt);
+
+	pkt = alloc_tx_pkt(iface1);
+
+	/* Keep the TX thread from running, so that the packet stays queued. */
+	k_sched_lock();
+	ret = net_send_data(pkt);
+	users = atomic_get(&iface1->users);
+	k_sched_unlock();
+
+	zassert_equal(ret, 0, "Cannot send data (%d)", ret);
+
+	/* The scheduler lock does not stop a thread on another CPU. Without a
+	 * TX thread the packet is sent before net_send_data() returns.
+	 */
+	if (!IS_ENABLED(CONFIG_SMP)) {
+		zassert_equal(users, CONFIG_NET_TC_TX_COUNT > 0 ? 1 : 0,
+			      "Wrong number of users while the packet is queued");
+	}
+
+	zassert_equal(k_sem_take(&wait_data, K_MSEC(WAIT_TIME)), 0,
+		      "Driver was not called");
+
+	/* The TX thread uses the interface until it has sent the packet. */
+	k_msleep(WAIT_TIME);
+
+	zassert_equal(atomic_get(&iface1->users), 0, "Wrong number of users");
+}
+
+ZTEST(net_iface, test_queue_tx_users)
+{
+	struct net_pkt *pkt;
+
+	pkt = alloc_tx_pkt(iface1);
+	net_pkt_ref(pkt);
+
+	net_if_flag_set(iface1, NET_IF_UNREGISTERED);
+	net_if_try_queue_tx(iface1, pkt, K_NO_WAIT);
+	net_if_flag_clear(iface1, NET_IF_UNREGISTERED);
+
+	zassert_equal(atomic_get(&pkt->atomic_ref), 1, "Pkt was not dropped");
+	zassert_not_equal(k_sem_take(&wait_data, K_MSEC(WAIT_TIME)), 0,
+			  "Driver was called");
+	zassert_equal(atomic_get(&iface1->users), 0, "Wrong number of users");
+
+	net_pkt_unref(pkt);
+}
+
+ZTEST(net_iface, test_process_tx_users)
+{
+	struct net_pkt *pkt;
+
+	pkt = alloc_tx_pkt(iface1);
+	net_pkt_ref(pkt);
+
+	net_if_flag_set(iface1, NET_IF_UNREGISTERED);
+	net_process_tx_packet(pkt);
+	net_if_flag_clear(iface1, NET_IF_UNREGISTERED);
+
+	zassert_equal(atomic_get(&pkt->atomic_ref), 1, "Pkt was not dropped");
+	zassert_not_equal(k_sem_take(&wait_data, K_NO_WAIT), 0,
+			  "Driver was called");
+	zassert_equal(atomic_get(&iface1->users), 0, "Wrong number of users");
+
+	net_pkt_unref(pkt);
+}
+
+static K_SEM_DEFINE(hotplug_returned, 0, 1);
+static K_THREAD_STACK_ARRAY_DEFINE(hotplug_stack, 2, 1024);
+static struct k_thread hotplug_thread[2];
+static int hotplug_ret[2];
+
+static void hotplug_start(int idx, k_thread_entry_t fn, void *arg)
+{
+	k_thread_create(&hotplug_thread[idx], hotplug_stack[idx],
+			K_THREAD_STACK_SIZEOF(hotplug_stack[idx]), fn, arg,
+			NULL, NULL, K_PRIO_PREEMPT(8), 0, K_NO_WAIT);
+}
+
+static void hotplug_send_fn(void *p1, void *p2, void *p3)
+{
+	hotplug_ret[0] = net_send_data(p1);
+}
+
+static void hotplug_register_fn(void *p1, void *p2, void *p3)
+{
+	hotplug_ret[0] = net_if_register(p1);
+}
+
+static void hotplug_unregister_fn(void *p1, void *p2, void *p3)
+{
+	hotplug_ret[1] = net_if_unregister(p1);
+	k_sem_give(&hotplug_returned);
+}
+
+ZTEST(net_iface, test_hotpluggable_unregister_waits)
+{
+	struct net_if *hotplug = NET_IF_GET(hotplug_dev, 0);
+	struct net_pkt *pkt;
+
+	zassert_equal(net_if_register(hotplug), 0, "Cannot register");
+	net_if_carrier_on(hotplug);
+
+	pkt = alloc_tx_pkt(hotplug);
+	hotplug_block_send = true;
+	hotplug_start(0, hotplug_send_fn, pkt);
+
+	zassert_equal(k_sem_take(&hotplug_entered, K_SECONDS(1)), 0,
+		      "Driver was not called");
+
+	hotplug_start(1, hotplug_unregister_fn, hotplug);
+
+	/* The packet in the driver keeps the interface in use */
+	zassert_not_equal(k_sem_take(&hotplug_returned, K_MSEC(WAIT_TIME)), 0,
+			  "Unregistered while the interface was in use");
+	zassert_false(net_if_is_registered(hotplug), "Interface is registered");
+	zassert_false(net_if_users_get(hotplug),
+		      "Used an interface that is not registered");
+
+	k_sem_give(&hotplug_release);
+
+	zassert_equal(k_sem_take(&hotplug_returned, K_SECONDS(1)), 0,
+		      "Unregister did not return");
+	zassert_equal(hotplug_ret[0], 0, "Cannot send data (%d)", hotplug_ret[0]);
+	zassert_equal(hotplug_ret[1], 0, "Cannot unregister (%d)", hotplug_ret[1]);
+	zassert_equal(atomic_get(&hotplug->users), 0, "Wrong number of users");
+
+	hotplug_block_send = false;
+	zassert_equal(k_thread_join(&hotplug_thread[0], K_SECONDS(1)), 0,
+		      "Send did not end");
+	zassert_equal(k_thread_join(&hotplug_thread[1], K_SECONDS(1)), 0,
+		      "Unregister did not end");
+}
+
+ZTEST(net_iface, test_hotpluggable_serialized)
+{
+	struct net_if *hotplug = NET_IF_GET(hotplug_dev, 0);
+
+	hotplug_block_init = true;
+	hotplug_start(0, hotplug_register_fn, hotplug);
+
+	zassert_equal(k_sem_take(&hotplug_entered, K_SECONDS(1)), 0,
+		      "Driver was not called");
+
+	hotplug_start(1, hotplug_unregister_fn, hotplug);
+
+	/* Without the lock the interface would count as not registered */
+	zassert_not_equal(k_sem_take(&hotplug_returned, K_MSEC(WAIT_TIME)), 0,
+			  "Unregistered while the interface was registering");
+
+	k_sem_give(&hotplug_release);
+
+	zassert_equal(k_sem_take(&hotplug_returned, K_SECONDS(1)), 0,
+		      "Unregister did not return");
+	zassert_equal(hotplug_ret[0], 0, "Cannot register (%d)", hotplug_ret[0]);
+	zassert_equal(hotplug_ret[1], 0, "Cannot unregister (%d)", hotplug_ret[1]);
+	zassert_false(net_if_is_registered(hotplug), "Interface is registered");
+
+	hotplug_block_init = false;
+	zassert_equal(k_thread_join(&hotplug_thread[0], K_SECONDS(1)), 0,
+		      "Register did not end");
+	zassert_equal(k_thread_join(&hotplug_thread[1], K_SECONDS(1)), 0,
+		      "Unregister did not end");
+}
+
+static K_SEM_DEFINE(hotplug_called, 0, 2);
+
+static void hotplug_deadlock_handler(struct net_mgmt_event_callback *cb,
+				     uint64_t event, struct net_if *iface)
+{
+	if (iface != NET_IF_GET(hotplug_dev, 0)) {
+		return;
+	}
+
+	if (event == NET_EVENT_IF_REGISTERED) {
+		hotplug_ret[0] = net_if_unregister(iface);
+	} else {
+		hotplug_ret[1] = net_if_register(iface);
+	}
+
+	k_sem_give(&hotplug_called);
+}
+
+ZTEST(net_iface, test_hotpluggable_callback)
+{
+	static struct net_mgmt_event_callback hotplug_deadlock_cb;
+	struct net_if *hotplug = NET_IF_GET(hotplug_dev, 0);
+
+	net_mgmt_init_event_callback(&hotplug_deadlock_cb, hotplug_deadlock_handler,
+				     NET_EVENT_IF_REGISTERED |
+				     NET_EVENT_IF_UNREGISTERING);
+	net_mgmt_add_event_callback(&hotplug_deadlock_cb);
+
+	zassert_equal(net_if_register(hotplug), 0, "Cannot register");
+	zassert_equal(net_if_unregister(hotplug), 0, "Cannot unregister");
+
+	zassert_equal(k_sem_take(&hotplug_called, K_MSEC(WAIT_TIME)), 0,
+		      "No registered event");
+	zassert_equal(k_sem_take(&hotplug_called, K_MSEC(WAIT_TIME)), 0,
+		      "No unregistering event");
+	zassert_equal(hotplug_ret[0], -EDEADLK, "Unregistered from a callback (%d)",
+		      hotplug_ret[0]);
+	zassert_equal(hotplug_ret[1], -EDEADLK, "Registered from a callback (%d)",
+		      hotplug_ret[1]);
+
+	net_mgmt_del_event_callback(&hotplug_deadlock_cb);
+}
+
+static int hotplug_recv_status;
+static struct net_pkt *hotplug_recv_pkt;
+
+static void hotplug_recv_cb(struct net_context *context, struct net_pkt *pkt,
+			    union net_ip_header *ip_hdr,
+			    union net_proto_header *proto_hdr,
+			    int status, void *user_data)
+{
+	hotplug_recv_status = status;
+	hotplug_recv_pkt = pkt;
+	k_sem_give(&hotplug_called);
+}
+
+ZTEST(net_iface, test_hotpluggable_context_wakeup)
+{
+	struct net_if *hotplug = NET_IF_GET(hotplug_dev, 0);
+	struct net_context *context;
+
+	zassert_equal(net_if_register(hotplug), 0, "Cannot register");
+	zassert_equal(net_context_get(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP, &context),
+		      0, "Cannot get a context");
+	net_context_bind_iface(context, hotplug);
+	zassert_equal(net_context_recv(context, hotplug_recv_cb, K_NO_WAIT, NULL), 0,
+		      "Cannot receive");
+
+	hotplug_recv_status = 0;
+	hotplug_recv_pkt = NULL;
+	k_sem_reset(&hotplug_called);
+
+	zassert_equal(net_if_unregister(hotplug), 0, "Cannot unregister");
+
+	zassert_equal(k_sem_take(&hotplug_called, K_MSEC(WAIT_TIME)), 0,
+		      "The receive callback did not run");
+	zassert_equal(hotplug_recv_status, -ENODEV, "Wrong status (%d)", hotplug_recv_status);
+	zassert_is_null(hotplug_recv_pkt, "The callback got a packet");
+
+	net_context_put(context);
 }
 
 ZTEST_SUITE(net_iface, NULL, iface_setup, NULL, NULL, iface_teardown);

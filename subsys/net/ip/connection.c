@@ -607,6 +607,10 @@ static bool is_iface_matching(struct net_conn *conn, struct net_pkt *pkt)
 		return true;
 	}
 
+	if ((conn->context->flags & NET_CONTEXT_IFACE_REMOVED) != 0U) {
+		return false;
+	}
+
 	if (!net_context_is_bound_to_iface(conn->context)) {
 		return true;
 	}

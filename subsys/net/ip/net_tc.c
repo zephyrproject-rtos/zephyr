@@ -269,6 +269,7 @@ static void tc_rx_handler(void *p1, void *p2, void *p3)
 #endif
 	struct net_pkt *pkt;
 	uint32_t taken = 0U;
+	struct net_if *iface;
 
 	while (1) {
 		pkt = k_fifo_get(fifo, K_FOREVER);
@@ -280,6 +281,8 @@ static void tc_rx_handler(void *p1, void *p2, void *p3)
 		k_sem_give(fifo_slot);
 #endif
 
+		iface = net_pkt_iface(pkt);
+
 		/* A packet that arrives alone, with nothing held, has nothing
 		 * to be merged with, so it skips coalescing.
 		 */
@@ -288,6 +291,9 @@ static void tc_rx_handler(void *p1, void *p2, void *p3)
 		} else {
 			net_process_rx_packet_gro(pkt, NULL);
 		}
+
+		/* The user was taken when the packet was queued. */
+		net_if_users_put(iface);
 
 		/* The end of a burst passes on what coalescing held back. So
 		 * does a budget of packets, as other traffic can keep the
@@ -316,6 +322,7 @@ static void tc_tx_handler(void *p1, void *p2, void *p3)
 	ARG_UNUSED(p2);
 #endif
 	struct net_pkt *pkt;
+	struct net_if *iface;
 
 	while (1) {
 		pkt = k_fifo_get(fifo, K_FOREVER);
@@ -327,7 +334,12 @@ static void tc_tx_handler(void *p1, void *p2, void *p3)
 		k_sem_give(fifo_slot);
 #endif
 
+		iface = net_pkt_iface(pkt);
+
 		net_process_tx_packet(pkt);
+
+		/* The user was taken when the packet was queued. */
+		net_if_users_put(iface);
 	}
 }
 #endif

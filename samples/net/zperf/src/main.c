@@ -12,7 +12,12 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/usb/usbd.h>
+#include <zephyr/usb/usbh.h>
 #include <zephyr/net/net_config.h>
+#include <zephyr/net/net_event.h>
+#include <zephyr/net/net_if.h>
+#include <zephyr/net/net_mgmt.h>
+#include <zephyr/net/zperf.h>
 
 LOG_MODULE_REGISTER(zperf, CONFIG_NET_ZPERF_LOG_LEVEL);
 
@@ -24,10 +29,110 @@ LOG_MODULE_REGISTER(zperf, CONFIG_NET_ZPERF_LOG_LEVEL);
 #include <sample_usbd.h>
 #endif
 
+#if defined(CONFIG_USB_HOST_STACK)
+USBH_CONTROLLER_DEFINE(zperf_uhs_ctx, DEVICE_DT_GET(DT_NODELABEL(zephyr_uhc0)));
+#endif
+
+#if defined(CONFIG_NET_HOTPLUG) && defined(CONFIG_ETH_NET_IF_NO_AUTO_START)
+#define ZPERF_HOTPLUG
+#endif
+
+#if defined(ZPERF_HOTPLUG)
+static struct net_mgmt_event_callback registered_cb;
+static struct net_mgmt_event_callback up_cb;
+static struct net_mgmt_event_callback unregistering_cb;
+static struct net_if *hotplug_iface;
+
+/* Name prefixes of the interfaces that this sample handles */
+static const char *const hotplug_names[] = {
+#if defined(CONFIG_USBH_CDC_ECM_CLASS)
+	CONFIG_USBH_CDC_ECM_ETH_DRV_NAME,
+#endif
+};
+
+static bool is_hotplug_iface(struct net_if *iface)
+{
+	const char *name = net_if_get_device(iface)->name;
+
+	for (size_t i = 0; i < ARRAY_SIZE(hotplug_names); i++) {
+		if (strncmp(name, hotplug_names[i],
+			    strlen(hotplug_names[i])) == 0) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static void registered_handler(struct net_mgmt_event_callback *cb,
+			       uint64_t mgmt_event,
+			       struct net_if *iface)
+{
+	int err;
+
+	ARG_UNUSED(cb);
+	ARG_UNUSED(mgmt_event);
+
+	if (!is_hotplug_iface(iface)) {
+		return;
+	}
+
+	/* The interface may be unregistered again when the event arrives. */
+	if (!net_if_is_registered(iface)) {
+		return;
+	}
+
+	hotplug_iface = iface;
+
+	err = net_if_up(iface);
+	if (err != 0) {
+		LOG_ERR("Failed to bring interface %d up: %d",
+			net_if_get_by_iface(iface), err);
+	}
+}
+
+static void up_handler(struct net_mgmt_event_callback *cb, uint64_t mgmt_event,
+		       struct net_if *iface)
+{
+	ARG_UNUSED(cb);
+	ARG_UNUSED(mgmt_event);
+
+	if (iface != hotplug_iface || !net_if_is_registered(iface)) {
+		return;
+	}
+
+	/* net_config does not set up an interface that is not running yet.
+	 * Do not wait here, the handler must not block.
+	 */
+	(void)net_config_init_by_iface(iface, "Initializing network", 0, 0);
+}
+
+static void unregistering_handler(struct net_mgmt_event_callback *cb,
+				  uint64_t mgmt_event,
+				  struct net_if *iface)
+{
+	ARG_UNUSED(cb);
+	ARG_UNUSED(mgmt_event);
+
+	if (iface != hotplug_iface) {
+		return;
+	}
+
+	hotplug_iface = NULL;
+
+	LOG_INF("Interface %d unregistering", net_if_get_by_iface(iface));
+
+	/* The servers are bound to the addresses that the interface releases. */
+	if (IS_ENABLED(CONFIG_NET_ZPERF_SERVER)) {
+		(void)zperf_tcp_download_stop();
+		(void)zperf_udp_download_stop();
+	}
+}
+#endif /* ZPERF_HOTPLUG */
+
 #if defined(CONFIG_ZPERF_LOOPBACK_SELFTEST)
 #include <zephyr/fatal.h>
 #include <zephyr/net/net_ip.h>
-#include <zephyr/net/zperf.h>
 
 #define SELFTEST_PORT        CONFIG_ZPERF_LOOPBACK_SELFTEST_PORT
 #define SELFTEST_DURATION_MS CONFIG_ZPERF_LOOPBACK_SELFTEST_DURATION_MS
@@ -345,6 +450,31 @@ int main(void)
 
 	(void)net_config_init_app(NULL, "Initializing network");
 #endif /* CONFIG_USB_DEVICE_STACK_NEXT */
+
+#if defined(ZPERF_HOTPLUG)
+	net_mgmt_init_event_callback(&registered_cb, registered_handler,
+				     NET_EVENT_IF_REGISTERED);
+	net_mgmt_add_event_callback(&registered_cb);
+	net_mgmt_init_event_callback(&up_cb, up_handler, NET_EVENT_IF_UP);
+	net_mgmt_add_event_callback(&up_cb);
+	net_mgmt_init_event_callback(&unregistering_cb, unregistering_handler,
+				     NET_EVENT_IF_UNREGISTERING);
+	net_mgmt_add_event_callback(&unregistering_cb);
+#endif /* ZPERF_HOTPLUG */
+
+#if defined(CONFIG_USB_HOST_STACK)
+	int err;
+
+	err = usbh_init(&zperf_uhs_ctx);
+	if (err != 0) {
+		return err;
+	}
+
+	err = usbh_enable(&zperf_uhs_ctx);
+	if (err != 0) {
+		return err;
+	}
+#endif /* CONFIG_USB_HOST_STACK */
 
 #ifdef CONFIG_NET_LOOPBACK_SIMULATE_PACKET_DROP
 	loopback_set_packet_drop_ratio(1);

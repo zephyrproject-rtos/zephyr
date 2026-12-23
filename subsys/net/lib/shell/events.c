@@ -176,6 +176,14 @@ static char *get_l2_desc(struct event_msg *msg,
 		*desc = "interface";
 		*desc2 = "admin down";
 		break;
+	case NET_EVENT_IF_REGISTERED:
+		*desc = "interface";
+		*desc2 = "registered";
+		break;
+	case NET_EVENT_IF_UNREGISTERING:
+		*desc = "interface";
+		*desc2 = "unregistering";
+		break;
 	case NET_EVENT_ETHERNET_CARRIER_ON:
 #if defined(CONFIG_NET_L2_ETHERNET_MGMT)
 		*desc = "Ethernet";

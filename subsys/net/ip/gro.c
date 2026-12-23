@@ -282,6 +282,7 @@ static bool gro_can_merge(const struct net_gro_flow *flow, const struct gro_seg 
 static void gro_deliver(struct net_gro *gro, struct net_gro_flow *flow)
 {
 	struct net_pkt *pkt = flow->head;
+	struct net_if *iface = net_pkt_iface(pkt);
 	uint8_t *ip = pkt->buffer->data;
 
 	flow->head = NULL;
@@ -312,6 +313,8 @@ static void gro_deliver(struct net_gro *gro, struct net_gro_flow *flow)
 	NET_DBG("pkt %p, %u segments, IP length %u", pkt, flow->segs, flow->ip_len);
 
 	net_core_gro_ip_input(pkt);
+
+	net_if_users_put(iface);
 }
 
 static void gro_flush_flow(struct net_gro *gro, struct net_gro_flow *flow)
@@ -444,6 +447,11 @@ bool net_gro_receive(struct net_gro *gro, struct net_pkt *pkt)
 			gro_deliver(gro, flow);
 		} else {
 			flow = gro_alloc(gro);
+		}
+
+		/* A held packet keeps its interface in use until it is delivered */
+		if (!net_if_users_get(net_pkt_iface(pkt))) {
+			return false;
 		}
 
 		gro_hold(gro, flow, pkt, &seg);

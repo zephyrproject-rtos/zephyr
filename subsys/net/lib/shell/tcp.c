@@ -111,6 +111,11 @@ static void tcp_connect(const struct shell *sh, char *host, uint16_t port,
 	int family;
 	int ret;
 
+	if (iface == NULL) {
+		PR_WARNING("No default interface\n");
+		return;
+	}
+
 	if (IS_ENABLED(CONFIG_NET_IPV6) && !IS_ENABLED(CONFIG_NET_IPV4)) {
 		ret = net_addr_pton(NET_AF_INET6, host,
 				    &net_sin6(sa)->sin6_addr);

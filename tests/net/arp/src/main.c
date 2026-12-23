@@ -1022,6 +1022,26 @@ ZTEST(arp_fn_tests, test_arp_static_entry)
 		      "Static entry is still in the cache");
 }
 
+ZTEST(arp_fn_tests, test_arp_iface_removed)
+{
+	struct net_eth_addr hwaddr = { { 0x00, 0x00, 0x5e, 0x00, 0x53, 0x11 } };
+	struct net_in_addr dynamic = { { { 192, 0, 2, 21 } } };
+	struct net_in_addr fixed = { { { 192, 0, 2, 22 } } };
+	struct net_if *iface;
+
+	iface = net_if_get_first_by_type(&NET_L2_GET_NAME(ETHERNET));
+	zassert_not_null(iface, "No Ethernet interface");
+
+	net_arp_update(iface, &dynamic, &hwaddr, true);
+	zassert_ok(net_arp_add_static(iface, &fixed, &hwaddr), "Cannot add a static entry");
+
+	net_arp_iface_removed(iface);
+
+	zexpect_false(arp_lookup(&dynamic).found, "Dynamic entry survived");
+	zexpect_false(arp_lookup(&fixed).found, "Static entry survived");
+	zexpect_equal(arp_entry_count(), 0, "Entries are left");
+}
+
 /* Static entries are never evicted, so a table full of them has nothing to
  * give back and resolution fails instead of throwing one away.
  */

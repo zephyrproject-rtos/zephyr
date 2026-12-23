@@ -1050,7 +1050,8 @@ enum net_verdict net_arp_input(struct net_pkt *pkt,
 	return NET_OK;
 }
 
-void net_arp_clear_cache(struct net_if *iface)
+/* A static entry is removed only if keep_static is false. */
+static void arp_clear(struct net_if *iface, bool keep_static)
 {
 	sys_snode_t *prev = NULL;
 	struct arp_entry *entry, *next;
@@ -1060,7 +1061,8 @@ void net_arp_clear_cache(struct net_if *iface)
 	k_mutex_lock(&arp_mutex, K_FOREVER);
 
 	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&arp_table, entry, next, node) {
-		if ((iface != NULL && iface != entry->iface) || entry->is_static) {
+		if ((iface != NULL && iface != entry->iface) ||
+		    (keep_static && entry->is_static)) {
 			prev = &entry->node;
 			continue;
 		}
@@ -1087,6 +1089,16 @@ void net_arp_clear_cache(struct net_if *iface)
 	}
 
 	k_mutex_unlock(&arp_mutex);
+}
+
+void net_arp_clear_cache(struct net_if *iface)
+{
+	arp_clear(iface, true);
+}
+
+void net_arp_iface_removed(struct net_if *iface)
+{
+	arp_clear(iface, false);
 }
 
 bool net_arp_entry_rm(struct net_if *iface, const struct net_in_addr *addr)

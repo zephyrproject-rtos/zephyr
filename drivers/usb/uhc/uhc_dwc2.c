@@ -1651,6 +1651,13 @@ static void port_start_periodic(const struct device *dev)
 			continue;
 		}
 
+		if (next_frame != ch->data->scheduled_frame &&
+		    periodic_frame_overrun((next_frame - 1U) & PERIODIC_FRAME_MASK,
+					   ch->data->scheduled_frame)) {
+			/* The frame was missed, poll in the next one */
+			ch->data->scheduled_frame = next_frame;
+		}
+
 		if (next_frame == ch->data->scheduled_frame) {
 			LOG_DBG("TODO: Channel%d schedule periodic to frame=%u",
 				ch->index,
@@ -1828,14 +1835,6 @@ static int validate_bulk_xfer(const struct uhc_transfer *xfer)
 			return -EINVAL;
 		}
 	} else {
-		size = xfer->buf->len;
-
-		/* TODO: Support Bulk ZLP if needed [required in CDC ACM] */
-		if (size == 0) {
-			LOG_ERR("Bulk OUT ZLP is not supported yet");
-			return -ENOTSUP;
-		}
-
 		if (!IS_ALIGNED(xfer->buf->data, 4)) {
 			LOG_ERR("Bulk OUT buffer data %p is not 4-byte aligned",
 				xfer->buf->data);

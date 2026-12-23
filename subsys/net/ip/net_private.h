@@ -91,6 +91,16 @@ struct net_gro;
 extern void net_process_rx_packet_gro(struct net_pkt *pkt, struct net_gro *gro);
 extern void net_core_gro_ip_input(struct net_pkt *pkt);
 extern void net_process_tx_packet(struct net_pkt *pkt);
+extern bool net_if_users_get(struct net_if *iface);
+extern void net_if_users_put(struct net_if *iface);
+extern void net_if_users_wait(struct net_if *iface);
+
+/* Close the TCP connections of an interface that is being removed and detach
+ * the other contexts from it. A context bound to the interface fails with
+ * -ENODEV afterwards, any other context uses the default interface until it
+ * selects one again. Call it after the default interface was changed.
+ */
+extern void net_context_iface_removed(struct net_if *iface);
 
 extern struct net_if_addr *net_if_ipv4_addr_get_first_by_index(int ifindex);
 
@@ -105,6 +115,35 @@ extern struct net_if *net_ipip_get_virtual_interface(struct net_if *input_iface)
 
 /* True in a net_mgmt event callback or on the work queue delivering net_mgmt events */
 extern bool net_mgmt_is_event_context(void);
+
+/* Wait until the events posted before the call have been delivered to the
+ * callbacks. It blocks, so it needs a thread, and it must not be called with a
+ * lock held that a callback takes. Without CONFIG_NET_MGMT_EVENT_QUEUE only a
+ * batch of callbacks that is already running is waited for. It returns
+ * -EDEADLK from a callback or from the work queue delivering the events, which
+ * is the system work queue with CONFIG_NET_MGMT_EVENT_SYSTEM_WORKQUEUE.
+ */
+extern int net_mgmt_event_barrier(void);
+
+/* Stop the DHCPv6 client of an interface that is being removed. In contrast
+ * to net_dhcpv6_stop() it keeps the setting that decides whether a Router
+ * Advertisement may start the client, so the client can start again when the
+ * interface is registered the next time.
+ */
+extern void net_dhcpv6_iface_removed(struct net_if *iface);
+
+/* Stop the DHCPv4 client of an interface that is being removed and forget its
+ * address. net_dhcpv4_stop() keeps the address, so that the client can ask for
+ * it again when it is started, but a removed interface may come back in
+ * another network.
+ */
+extern void net_dhcpv4_iface_removed(struct net_if *iface);
+
+/* Leave the promiscuous mode of an interface that is being removed. In
+ * contrast to net_promisc_mode_off() the device is not asked to change its
+ * mode, as it may be gone.
+ */
+extern void net_promisc_iface_removed(struct net_if *iface);
 
 #if defined(CONFIG_NET_STATISTICS_VIA_PROMETHEUS)
 extern void net_stats_prometheus_init(struct net_if *iface);

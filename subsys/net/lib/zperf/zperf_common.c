@@ -112,6 +112,7 @@ int zperf_get_ipv6_addr(char *host, char *prefix_str, struct net_in6_addr *addr)
 {
 	struct net_if_ipv6_prefix *prefix;
 	struct net_if_addr *ifaddr;
+	struct net_if *iface;
 	int prefix_len;
 	int ret;
 
@@ -126,14 +127,19 @@ int zperf_get_ipv6_addr(char *host, char *prefix_str, struct net_in6_addr *addr)
 
 	prefix_len = strtoul(prefix_str, NULL, 10);
 
-	ifaddr = net_if_ipv6_addr_add(net_if_get_default(),
+	iface = net_if_get_default();
+	if (!iface) {
+		return -ENODEV;
+	}
+
+	ifaddr = net_if_ipv6_addr_add(iface,
 				      addr, NET_ADDR_MANUAL, 0);
 	if (!ifaddr) {
 		NET_ERR("Cannot set IPv6 address %s", host);
 		return -EINVAL;
 	}
 
-	prefix = net_if_ipv6_prefix_add(net_if_get_default(),
+	prefix = net_if_ipv6_prefix_add(iface,
 					addr, prefix_len,
 					NET_IPV6_ND_INFINITE_LIFETIME);
 	if (!prefix) {
@@ -148,6 +154,7 @@ int zperf_get_ipv6_addr(char *host, char *prefix_str, struct net_in6_addr *addr)
 int zperf_get_ipv4_addr(char *host, struct net_in_addr *addr)
 {
 	struct net_if_addr *ifaddr;
+	struct net_if *iface;
 	int ret;
 
 	if (!host) {
@@ -159,7 +166,12 @@ int zperf_get_ipv4_addr(char *host, struct net_in_addr *addr)
 		return -EINVAL;
 	}
 
-	ifaddr = net_if_ipv4_addr_add(net_if_get_default(),
+	iface = net_if_get_default();
+	if (!iface) {
+		return -ENODEV;
+	}
+
+	ifaddr = net_if_ipv4_addr_add(iface,
 				      addr, NET_ADDR_MANUAL, 0);
 	if (!ifaddr) {
 		NET_ERR("Cannot set IPv4 address %s", host);

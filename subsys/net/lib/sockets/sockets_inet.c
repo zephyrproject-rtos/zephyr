@@ -3380,7 +3380,8 @@ int zsock_setsockopt_ctx(struct net_context *ctx, int level, int optname,
 			 */
 			if ((optlen == 0) || (ifreq != NULL &&
 					      strlen(ifreq->ifr_name) == 0)) {
-				ctx->flags &= ~NET_CONTEXT_BOUND_TO_IFACE;
+				ctx->flags &= ~(NET_CONTEXT_BOUND_TO_IFACE |
+						NET_CONTEXT_IFACE_REMOVED);
 				return 0;
 			}
 

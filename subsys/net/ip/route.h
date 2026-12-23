@@ -107,6 +107,9 @@ int net_route_table_del_by_nexthop(struct net_route_table *table,
 				   struct net_if *iface,
 				   const struct net_addr *nexthop);
 
+int net_route_table_del_by_iface(struct net_route_table *table,
+				 struct net_if *iface);
+
 void net_route_table_update_lifetime(struct net_route_table *table,
 				     struct net_route_entry *route,
 				     uint32_t lifetime);

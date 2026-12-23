@@ -1448,7 +1448,10 @@ void ethernet_init(struct net_if *iface)
 		net_eth_8021x_init(iface);
 	}
 
-	k_work_init(&ctx->carrier_work, carrier_on_off);
+	/* The work may be pending when the interface is registered again */
+	if (!ctx->is_init) {
+		k_work_init(&ctx->carrier_work, carrier_on_off);
+	}
 
 	caps = net_eth_get_hw_capabilities(iface);
 

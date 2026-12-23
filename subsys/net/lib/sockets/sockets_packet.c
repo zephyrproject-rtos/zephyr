@@ -52,6 +52,14 @@ static void zpacket_received_cb(struct net_context *ctx,
 	NET_DBG("ctx=%p, pkt=%p, st=%d, user_data=%p", ctx, pkt, status,
 		user_data);
 
+	if (pkt == NULL && !net_context_is_used(ctx)) {
+		return;
+	}
+
+	if (status < 0) {
+		sock_set_error(ctx, -status);
+	}
+
 	/* if pkt is NULL, EOF */
 	if (pkt == NULL) {
 		struct net_pkt *last_pkt = k_fifo_peek_tail(&ctx->recv_q);
@@ -319,6 +327,12 @@ ssize_t zpacket_recvfrom_ctx(struct net_context *ctx, void *buf, size_t max_len,
 		net_context_get_option(ctx, NET_OPT_RCVTIMEO, &timeout, NULL);
 	}
 
+	/* The queued packets are read first, then the error is reported */
+	if (sock_is_error(ctx) && k_fifo_is_empty(&ctx->recv_q)) {
+		errno = sock_get_error(ctx);
+		return -1;
+	}
+
 	if (flags & ZSOCK_MSG_PEEK) {
 		int res;
 
@@ -335,7 +349,7 @@ ssize_t zpacket_recvfrom_ctx(struct net_context *ctx, void *buf, size_t max_len,
 	}
 
 	if (pkt == NULL) {
-		errno = EAGAIN;
+		errno = sock_is_error(ctx) ? sock_get_error(ctx) : EAGAIN;
 		return -1;
 	}
 
