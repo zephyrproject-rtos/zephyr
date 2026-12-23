@@ -153,6 +153,15 @@ struct mcux_lpuart_data {
 	 */
 	uint32_t pm_saved_int;
 	uint32_t pm_saved_enable;
+#if defined(CONFIG_UART_LINE_CTRL) && defined(LPUART_HAS_MODEM)
+	uint32_t pm_saved_rts;
+#endif
+#if defined(CONFIG_UART_LINE_CTRL) && defined(LPUART_HAS_MCR)
+	uint32_t pm_saved_dtr;
+#endif
+#ifdef CONFIG_UART_LINE_CTRL
+	bool pm_restore_lines;
+#endif
 #endif
 #if LPUART_ASYNC_ENABLE
 	struct mcux_lpuart_async_data async;
@@ -1783,6 +1792,16 @@ static int mcux_lpuart_pm_suspend(const struct device *dev)
 	}
 #endif
 
+#if defined(CONFIG_UART_LINE_CTRL) && defined(LPUART_HAS_MODEM)
+	data->pm_saved_rts = base->MODIR & (LPUART_MODIR_RXRTSE_MASK | LPUART_MODIR_TXRTSE_MASK |
+					   LPUART_MODIR_TXRTSPOL_MASK);
+#endif
+#if defined(CONFIG_UART_LINE_CTRL) && defined(LPUART_HAS_MCR)
+	data->pm_saved_dtr = base->MCR & LPUART_MCR_DTR_MASK;
+#endif
+#ifdef CONFIG_UART_LINE_CTRL
+	data->pm_restore_lines = true;
+#endif
 	enabled_irqs = LPUART_GetEnabledInterrupts(base);
 	data->pm_saved_int = enabled_irqs;
 	LPUART_DisableInterrupts(base, enabled_irqs);
@@ -1797,6 +1816,21 @@ static int mcux_lpuart_pm_turn_on(const struct device *dev)
 {
 	struct mcux_lpuart_data *data = dev->data;
 	int ret = mcux_lpuart_configure_init(dev, &data->uart_config, false);
+
+#if defined(CONFIG_PM_DEVICE) && defined(CONFIG_UART_LINE_CTRL)
+	if (ret == 0 && data->pm_restore_lines) {
+#ifdef LPUART_HAS_MODEM
+		const uint32_t rts_mask = LPUART_MODIR_RXRTSE_MASK | LPUART_MODIR_TXRTSE_MASK |
+					  LPUART_MODIR_TXRTSPOL_MASK;
+
+		get_base(dev)->MODIR = (get_base(dev)->MODIR & ~rts_mask) | data->pm_saved_rts;
+#endif
+#ifdef LPUART_HAS_MCR
+		get_base(dev)->MCR = (get_base(dev)->MCR & ~LPUART_MCR_DTR_MASK) |
+				    data->pm_saved_dtr;
+#endif
+	}
+#endif
 
 	/* A failed setup is not an unsupported TURN_ON action. */
 	return ret == -ENOTSUP ? -EIO : ret;
