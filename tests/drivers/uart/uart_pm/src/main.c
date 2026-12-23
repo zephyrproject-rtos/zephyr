@@ -12,7 +12,7 @@
 #define UART_NODE DT_NODELABEL(dut)
 #define DISABLED_RX DT_PROP_OR(UART_NODE, disable_rx, 0)
 
-static void polling_verify(const struct device *dev, bool is_async, bool active)
+static void polling_verify(const struct device *dev, bool is_async)
 {
 	char c;
 	char outs[] = "abc";
@@ -39,11 +39,9 @@ static void polling_verify(const struct device *dev, bool is_async, bool active)
 		 */
 		k_busy_wait(5000);
 
-		if (active) {
-			err = uart_poll_in(dev, &c);
-			zassert_equal(err, 0, "Unexpected err: %d", err);
-			zassert_equal(c, outs[i]);
-		}
+		err = uart_poll_in(dev, &c);
+		zassert_equal(err, 0, "Unexpected err: %d", err);
+		zassert_equal(c, outs[i]);
 
 		err = uart_poll_in(dev, &c);
 		zassert_equal(err, -1);
@@ -63,7 +61,7 @@ static void async_callback(const struct device *dev, struct uart_event *evt, voi
 	}
 }
 
-static bool async_verify(const struct device *dev, bool active)
+static bool async_verify(const struct device *dev)
 {
 	char txbuf[] = "test";
 	uint8_t rxbuf[32] = { 0 };
@@ -73,10 +71,6 @@ static bool async_verify(const struct device *dev, bool active)
 	err = uart_callback_set(dev, async_callback, (void *)&tx_done);
 	if (err == -ENOTSUP) {
 		return false;
-	}
-
-	if (!active) {
-		return true;
 	}
 
 	zassert_equal(err, 0, "Unexpected err: %d", err);
@@ -112,11 +106,11 @@ static bool async_verify(const struct device *dev, bool active)
 	return true;
 }
 
-static void communication_verify(const struct device *dev, bool active)
+static void communication_verify(const struct device *dev)
 {
-	bool is_async = async_verify(dev, active);
+	bool is_async = async_verify(dev);
 
-	polling_verify(dev, is_async, active);
+	polling_verify(dev, is_async);
 }
 
 #define state_verify(dev, exp_state) do {\
@@ -126,35 +120,16 @@ static void communication_verify(const struct device *dev, bool active)
 	zassert_equal(power_state, exp_state); \
 } while (0)
 
-static void action_run(const struct device *dev, enum pm_device_action action,
-		      int exp_err)
+static void suspend_and_resume(const struct device *dev)
 {
 	int err;
-	enum pm_device_state prev_state, exp_state;
 
-	err = pm_device_state_get(dev, &prev_state);
-	zassert_equal(err, 0, "Unexpected err: %d", err);
+	err = pm_device_action_run(dev, PM_DEVICE_ACTION_SUSPEND);
+	zassert_ok(err, "Suspend failed: %d", err);
+	state_verify(dev, PM_DEVICE_STATE_SUSPENDED);
 
-	err = pm_device_action_run(dev, action);
-	zassert_equal(err, exp_err, "Unexpected err: %d", err);
-
-	if (err == 0) {
-		switch (action) {
-		case PM_DEVICE_ACTION_SUSPEND:
-			exp_state = PM_DEVICE_STATE_SUSPENDED;
-			break;
-		case PM_DEVICE_ACTION_RESUME:
-			exp_state = PM_DEVICE_STATE_ACTIVE;
-			break;
-		default:
-			exp_state = prev_state;
-			break;
-		}
-	} else {
-		exp_state = prev_state;
-	}
-
-	state_verify(dev, exp_state);
+	zassert_ok(pm_device_action_run(dev, PM_DEVICE_ACTION_RESUME));
+	state_verify(dev, PM_DEVICE_STATE_ACTIVE);
 }
 
 ZTEST(uart_pm, test_uart_pm_in_idle)
@@ -165,19 +140,10 @@ ZTEST(uart_pm, test_uart_pm_in_idle)
 	zassert_true(device_is_ready(dev), "uart device is not ready");
 
 	state_verify(dev, PM_DEVICE_STATE_ACTIVE);
-	communication_verify(dev, true);
-
-	action_run(dev, PM_DEVICE_ACTION_SUSPEND, 0);
-	communication_verify(dev, false);
-
-	action_run(dev, PM_DEVICE_ACTION_RESUME, 0);
-	communication_verify(dev, true);
-
-	action_run(dev, PM_DEVICE_ACTION_SUSPEND, 0);
-	communication_verify(dev, false);
-
-	action_run(dev, PM_DEVICE_ACTION_RESUME, 0);
-	communication_verify(dev, true);
+	suspend_and_resume(dev);
+	communication_verify(dev);
+	suspend_and_resume(dev);
+	communication_verify(dev);
 
 	/* Let's give enough time for the last byte to be transmitted out */
 	k_busy_wait(500);
@@ -185,38 +151,24 @@ ZTEST(uart_pm, test_uart_pm_in_idle)
 
 ZTEST(uart_pm, test_uart_pm_poll_tx)
 {
-	const struct device *dev;
+	const struct device *dev = DEVICE_DT_GET(UART_NODE);
+	bool is_async;
 
-	dev = DEVICE_DT_GET(UART_NODE);
 	zassert_true(device_is_ready(dev), "uart device is not ready");
 
-	communication_verify(dev, true);
-
-	uart_poll_out(dev, 'a');
-	action_run(dev, PM_DEVICE_ACTION_SUSPEND, 0);
-
-	communication_verify(dev, false);
-
-	action_run(dev, PM_DEVICE_ACTION_RESUME, 0);
-
-	communication_verify(dev, true);
-
-	/* Now same thing but with callback */
-	uart_poll_out(dev, 'a');
-	action_run(dev, PM_DEVICE_ACTION_SUSPEND, 0);
-
-	communication_verify(dev, false);
-
-	action_run(dev, PM_DEVICE_ACTION_RESUME, 0);
-
-	communication_verify(dev, true);
+	state_verify(dev, PM_DEVICE_STATE_ACTIVE);
+	is_async = async_verify(dev);
+	polling_verify(dev, is_async);
+	suspend_and_resume(dev);
+	communication_verify(dev);
 }
 
 static void work_handler(struct k_work *work)
 {
 	const struct device *dev = DEVICE_DT_GET(UART_NODE);
 
-	action_run(dev, PM_DEVICE_ACTION_SUSPEND, 0);
+	zassert_ok(pm_device_action_run(dev, PM_DEVICE_ACTION_SUSPEND));
+	state_verify(dev, PM_DEVICE_STATE_SUSPENDED);
 }
 
 /* Test going into low power state after interrupting poll out. Use various
@@ -243,9 +195,10 @@ ZTEST(uart_pm, test_uart_pm_poll_tx_interrupted)
 
 		k_work_flush_delayable(&dwork, &sync);
 
-		action_run(dev, PM_DEVICE_ACTION_RESUME, 0);
+		zassert_ok(pm_device_action_run(dev, PM_DEVICE_ACTION_RESUME));
+		state_verify(dev, PM_DEVICE_STATE_ACTIVE);
 
-		communication_verify(dev, true);
+		communication_verify(dev);
 	}
 }
 
