@@ -2,6 +2,8 @@ sample:
   name: TMP 108 Temperature Sensor Sample
 tests:
   sample.sensor.tmp108:
+    integration_platforms:
+      - stm32h7_renode_reference_platform
     harness: console
     tags: sensors
     depends_on:

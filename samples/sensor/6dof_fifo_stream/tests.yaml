@@ -2,6 +2,8 @@ sample:
   name: Stream FIFO sample
 tests:
   sample.sensor.6dof_fifo_stream:
+    integration_platforms:
+      - sensortile_box_pro
     platform_type:
       - mcu
     harness: console

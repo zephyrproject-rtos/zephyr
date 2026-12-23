@@ -2,6 +2,8 @@ sample:
   name: BMI270 Sensor sample
 tests:
   sample.sensor.bmi270:
+    integration_platforms:
+      - arduino_nesso_n1/esp32c6/hpcore
     platform_type:
       - mcu
     filter: dt_compat_enabled("bosch,bmi270")
