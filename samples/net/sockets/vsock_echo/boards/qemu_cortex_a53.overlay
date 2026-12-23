@@ -1,0 +1,18 @@
+/*
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&virtio_mmio5 {
+	status = "okay";
+
+	virtio_vsock: virtio_vsock {
+		compatible = "virtio,vsock";
+	};
+};
+
+/* No virtio-input device is attached to this slot */
+&virtio_mmio3 {
+	status = "disabled";
+};
