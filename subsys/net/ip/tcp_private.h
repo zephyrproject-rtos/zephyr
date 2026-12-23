@@ -252,6 +252,10 @@ struct tcp_collision_avoidance_reno {
 	uint32_t cwnd;
 	uint32_t ssthresh;
 	uint32_t pending_fast_retransmit_bytes;
+	/* "recover" of RFC 6582: send_max at the last fast retransmit or RTO,
+	 * and seq - 1 once the ACKs are past it
+	 */
+	uint32_t recover;
 };
 #endif
 

@@ -727,6 +727,10 @@ static void tcp_new_reno_init(struct tcp *conn)
 	conn->ca.cwnd = conn_mss(conn) * TCP_CONGESTION_INITIAL_WIN;
 	conn->ca.ssthresh = conn_mss(conn) * TCP_CONGESTION_INITIAL_SSTHRESH;
 	conn->ca.pending_fast_retransmit_bytes = 0;
+	/* One below the first data byte, so that also the loss of the first
+	 * segment can start a fast retransmit
+	 */
+	conn->ca.recover = conn->seq - 1U;
 	tcp_new_reno_log(conn, "init");
 }
 
@@ -736,11 +740,24 @@ static void tcp_new_reno_timeout(struct tcp *conn)
 	conn->ca.cwnd = conn_mss(conn);
 	/* An RTO ends the fast recovery (RFC 6582 section 3.2, step 4), so
 	 * the ACKs that follow are not partial ACKs that deflate the cwnd of
-	 * 1 MSS. Without SACK there is no "recover" point: after an RTO,
-	 * three duplicate ACKs can start a new fast recovery.
+	 * 1 MSS. tcp_new_reno_rto_sent() then sets recover.
 	 */
 	conn->ca.pending_fast_retransmit_bytes = 0;
 	tcp_new_reno_log(conn, "timeout");
+}
+
+/* RFC 6582 section 3.2, step 4: after an RTO, record the highest sequence
+ * number sent in recover. The data up to there can go out again, and the
+ * duplicate ACKs of these copies do not start a fast retransmit. Call it after
+ * each retransmission: it can be longer than the first segment was, and then
+ * it moves send_max. When the timer expires in a zero window with no data in
+ * flight, no data goes out again, and recover does not change.
+ */
+static void tcp_new_reno_rto_sent(struct tcp *conn)
+{
+	if (net_tcp_seq_cmp(conn->send_max, conn->seq) > 0) {
+		conn->ca.recover = conn->send_max;
+	}
 }
 
 #ifdef CONFIG_NET_TCP_FAST_RETRANSMIT
@@ -760,6 +777,7 @@ static void tcp_new_reno_fast_retransmit(struct tcp *conn)
 		/* Account for the lost segments */
 		conn->ca.cwnd = conn_mss(conn) * 3 + conn->ca.ssthresh;
 		conn->ca.pending_fast_retransmit_bytes = conn->unacked_len;
+		conn->ca.recover = conn->send_max;
 		tcp_new_reno_log(conn, "fast_retransmit");
 	}
 }
@@ -786,7 +804,7 @@ static void tcp_new_reno_recovery_end(struct tcp *conn)
 #endif /* CONFIG_NET_TCP_SACK_SEND */
 
 /* RFC 5681 section 3.2: the first and second duplicate ACK do not change
- * cwnd (step 1), and the third one starts the fast retransmit, which sets
+ * cwnd (step 1), and the third one can start the fast retransmit, which sets
  * cwnd (steps 2 and 3). In fast recovery, each further duplicate ACK adds
  * 1 MSS for the segment that has left the network (step 4).
  */
@@ -809,7 +827,16 @@ static bool tcp_new_reno_pkts_acked(struct tcp *conn, uint32_t acked_len)
 {
 	int32_t new_win = conn->ca.cwnd;
 	int32_t win_inc = MIN(acked_len, conn_mss(conn));
+	uint32_t ack_seq = conn->seq + acked_len;
 	bool partial_ack = false;
+
+	/* Once the ACKs are past recover, move it along with them, so that the
+	 * comparison stays correct after 2^31 bytes. An ACK up to recover does
+	 * not move it: that would allow the next fast retransmit too early.
+	 */
+	if (net_tcp_seq_cmp(ack_seq, conn->ca.recover) > 0) {
+		conn->ca.recover = ack_seq - 1U;
+	}
 
 	if (conn->ca.pending_fast_retransmit_bytes == 0) {
 		if (conn->ca.cwnd < conn->ca.ssthresh) {
@@ -862,6 +889,11 @@ static void tcp_ca_timeout(struct tcp *conn)
 	tcp_new_reno_timeout(conn);
 }
 
+static void tcp_ca_rto_sent(struct tcp *conn)
+{
+	tcp_new_reno_rto_sent(conn);
+}
+
 #ifdef CONFIG_NET_TCP_FAST_RETRANSMIT
 static void tcp_ca_fast_retransmit(struct tcp *conn)
 {
@@ -893,6 +925,15 @@ static void tcp_ca_dup_ack(struct tcp *conn)
 static bool tcp_ca_in_fast_recovery(struct tcp *conn)
 {
 	return conn->ca.pending_fast_retransmit_bytes > 0U;
+}
+
+/* RFC 6582 section 3.2, step 2: the fast retransmit starts only when the ACK
+ * covers more than recover. Otherwise the duplicate ACKs can come from the
+ * copies that the last recovery sent, and not from a loss.
+ */
+static bool tcp_ca_ack_past_recover(struct tcp *conn)
+{
+	return net_tcp_seq_cmp(conn->seq, conn->ca.recover) > 0;
 }
 
 /* Limited transmit (RFC 3042, RFC 5681 section 3.2, step 1): on the first
@@ -942,6 +983,11 @@ static void tcp_ca_init(struct tcp *conn) { }
 
 static void tcp_ca_timeout(struct tcp *conn) { }
 
+static void tcp_ca_rto_sent(struct tcp *conn)
+{
+	ARG_UNUSED(conn);
+}
+
 #ifdef CONFIG_NET_TCP_FAST_RETRANSMIT
 static void tcp_ca_fast_retransmit(struct tcp *conn) { }
 
@@ -973,6 +1019,13 @@ static bool tcp_ca_in_fast_recovery(struct tcp *conn)
 	ARG_UNUSED(conn);
 
 	return false;
+}
+
+static bool tcp_ca_ack_past_recover(struct tcp *conn)
+{
+	ARG_UNUSED(conn);
+
+	return true;
 }
 
 /* Without a congestion window, only the send window limits the data */
@@ -3648,6 +3701,7 @@ static void tcp_resend_data(struct k_work *work)
 		conn->unacked_len = 0;
 
 		ret = tcp_send_data(conn);
+		tcp_ca_rto_sent(conn);
 		if (ret == -ENODATA) {
 			/* A zero window that lasts longer than the RTO is an
 			 * expected case: the persist timer probes the window,
@@ -5241,10 +5295,12 @@ static enum net_verdict tcp_in(struct tcp *conn, struct net_pkt *pkt,
 			 * count and resends the first unacknowledged segment
 			 * already, and duplicate ACKs do not start the fast
 			 * retransmit again (RFC 6582 section 3.2, step 3).
+			 * After a fast recovery or an RTO, it starts again
+			 * only when the ACKs are past recover (step 2).
 			 */
 			if (dup_ack && (conn->data_mode == TCP_DATA_MODE_SEND) &&
 			    (conn->dup_ack_cnt == DUPLICATE_ACK_RETRANSMIT_TRHESHOLD) &&
-			    !tcp_ca_in_fast_recovery(conn)) {
+			    !tcp_ca_in_fast_recovery(conn) && tcp_ca_ack_past_recover(conn)) {
 				/* Apply a fast retransmit */
 				tcp_resend_first_unacked(conn);
 				tcp_ca_fast_retransmit(conn);
