@@ -6,3 +6,14 @@ tests:
     platform_allow: intel_adsp/cavs25
     integration_platforms:
       - intel_adsp/cavs25
+  drivers.clock.adsp_clock_control.pstate:
+    tags:
+      - drivers
+      - clock_control
+    platform_allow:
+      - intel_adsp/ace15_mtpm
+      - intel_adsp/ace20_lnl
+      - intel_adsp/ace30/ptl
+      - intel_adsp/ace40/nvl
+    integration_platforms:
+      - intel_adsp/ace30/ptl
