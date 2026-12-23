@@ -33,7 +33,10 @@ SECTION_FUNC(exception.other, __soc_handle_all_irqs)
 irq_loop:
 
 #ifdef CONFIG_TRACING_ISR
+	/* a0 holds MEINEXT and is caller-saved; preserve it across the hook. */
+	sw a0, 4(sp)
 	call sys_trace_isr_enter
+	lw a0, 4(sp)
 #endif
 #ifdef CONFIG_GEN_SW_ISR_TABLE_SWITCH
 	/* MEINEXT contains the table index shifted left by two. */

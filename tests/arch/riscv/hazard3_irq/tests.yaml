@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - riscv
+    - interrupt
+  platform_allow:
+    - qemu_riscv32/qemu_virt_riscv32
+  integration_platforms:
+    - qemu_riscv32/qemu_virt_riscv32
+  modules:
+    - hal_rpi_pico
+tests:
+  arch.riscv.hazard3_irq.array:
+    extra_configs:
+      - CONFIG_GEN_SW_ISR_TABLE_ARRAY=y
+  arch.riscv.hazard3_irq.switch:
+    extra_configs:
+      - CONFIG_GEN_SW_ISR_TABLE_SWITCH=y
