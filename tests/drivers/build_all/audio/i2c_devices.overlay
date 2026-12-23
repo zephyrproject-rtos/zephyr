@@ -125,6 +125,13 @@
 				clock-names = "mclk";
 				status = "okay";
 			};
+
+			test_i2c_tlv320aic3106: tlv320aic3106@d {
+				compatible = "ti,tlv320aic3106";
+				reg = <0xd>;
+				reset-gpios = <&test_gpio 0 0>;
+				status = "okay";
+			};
 		};
 
 		test_gpio: gpio@deadbeef {

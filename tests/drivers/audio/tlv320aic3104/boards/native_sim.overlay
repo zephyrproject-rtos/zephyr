@@ -163,6 +163,34 @@
 			clock-names = "mclk";
 			status = "okay";
 		};
+
+		tlv320aic3104_variant: tlv320aic3104@2b {
+			compatible = "ti,tlv320aic3104";
+			reg = <0x2b>;
+			status = "okay";
+		};
+
+		tlv320aic3106_default: tlv320aic3106@2c {
+			compatible = "ti,tlv320aic3106";
+			reg = <0x2c>;
+			status = "okay";
+		};
+
+		tlv320aic3106_line2_mic3: tlv320aic3106@2d {
+			compatible = "ti,tlv320aic3106";
+			reg = <0x2d>;
+			left-capture-input = "line2";
+			right-capture-input = "mic3";
+			status = "okay";
+		};
+
+		tlv320aic3106_line1: tlv320aic3106@2e {
+			compatible = "ti,tlv320aic3106";
+			reg = <0x2e>;
+			left-capture-input = "line1";
+			right-capture-input = "line1";
+			status = "okay";
+		};
 	};
 
 	fake_gpio: gpio@70000000 {

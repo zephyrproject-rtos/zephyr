@@ -1,0 +1,83 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Common fields for the TI TLV320AIC3104 and TLV320AIC3106 audio codecs
+
+include: i2c-device.yaml
+
+properties:
+  reset-gpios:
+    type: phandle-array
+    description: |
+      GPIO for hardware reset (active-low). The codec needs a low pulse on
+      its RESET pin after power-up. Leave this out only on a board that
+      gives that pulse itself, for example from an RC network.
+
+  clocks:
+    description: |
+      MCLK provider. With it, audio_codec_configure() takes the MCLK rate
+      from this clock instead of audio_codec_cfg.mclk_freq. The rate of a
+      fixed-clock is read from devicetree. Any other provider is read and
+      switched on through the clock control API, and stays on; its
+      specifier has no cell or one "name" cell.
+
+  clock-names:
+    description: Must be "mclk" when clocks is present
+    enum:
+      - mclk
+
+  ai3x-micbias-vg:
+    type: int
+    enum:
+      - 1
+      - 2
+      - 3
+    description: |
+      MICBIAS output level the board's microphone needs. 1 = 2 V.
+      2 = 2.5 V. 3 = connected to AVDD. Leave it out on a board with no
+      bias-powered microphone; MICBIAS then stays powered down.
+
+  ai3x-ocmv:
+    type: int
+    default: 0
+    enum:
+      - 0
+      - 1
+      - 2
+      - 3
+    description: |
+      Output common-mode voltage, limited by the board's supplies.
+      0 = 1.35 V. 1 = 1.5 V, for AVDD and DRVDD of 3 V or more and DVDD of
+      1.65 V or more. 2 = 1.65 V, for 3.3 V and 1.8 V or more. 3 = 1.8 V,
+      for 3.6 V and 1.95 V. The default is the reset value and the only
+      setting valid over the whole supply range of the part.
+
+  adc-high-pass-filter:
+    type: int
+    default: 0
+    enum:
+      - 0
+      - 1
+      - 2
+      - 3
+    description: |
+      ADC high-pass filter corner for both channels, for a board whose
+      inputs carry DC or low-frequency noise. 0 = disabled, the default
+      because it is the reset value of the part.
+      1 = 0.0045 x fS(ADC). 2 = 0.0125 x fS(ADC). 3 = 0.025 x fS(ADC).
+
+  hprcom-vcm-output:
+    type: boolean
+    description: |
+      Set this on a board that returns the headphone load through HPRCOM
+      instead of ground: a jack whose sleeve is wired to the HPRCOM pin
+      rather than to GND. HPRCOM then carries a constant common-mode
+      voltage and the high-power outputs run in the capacitor-free
+      pseudo-differential configuration. Without it HPRCOM stays powered
+      down and high-impedance, and such a load has no return path: the
+      two channels end up in series with a floating midpoint, so only
+      their difference is audible and a mono source is silent.
+
+      Leave it out on a board that grounds the sleeve and ac-couples the
+      outputs. HPRCOM is then unused, and powering it would only burn
+      current.

@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+title: Texas Instruments TLV320AIC3106 stereo audio codec
+
+description: |
+  Texas Instruments TLV320AIC3106 low-power stereo audio codec.
+  Datasheet: https://www.ti.com/product/TLV320AIC3106
+
+  The part has the register map of the TLV320AIC3104, with the MIC3 inputs
+  on the registers of the TLV320AIC3104 LINE2 and LINE2 inputs of its own.
+  Only the I2C control mode is supported (SELECT pin low).
+
+  When the codec drives the bit clock, 20 and 24 bit words give bit
+  clock periods of unequal length (SLAS509G 10.3.2). Use 16 or 32 bit
+  words on a board where the bit clock feeds a PLL.
+
+compatible: "ti,tlv320aic3106"
+
+include: ti,tlv320aic310x-common.yaml
+
+properties:
+  left-capture-input:
+    type: string
+    default: "mic3"
+    enum:
+      - "line1"
+      - "mic3"
+      - "line2"
+    description: |
+      Input of the left ADC after boot, until audio_codec_route_input()
+      selects another. The default is the same register setting as the
+      default input of the TLV320AIC3104.
+
+  right-capture-input:
+    type: string
+    default: "mic3"
+    enum:
+      - "line1"
+      - "mic3"
+      - "line2"
+    description: Input of the right ADC, as left-capture-input

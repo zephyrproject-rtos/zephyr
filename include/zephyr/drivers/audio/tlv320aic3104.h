@@ -5,7 +5,7 @@
 
 /**
  * @file
- * @brief Header file for the terminal indexes of the TLV320AIC3104 audio codec
+ * @brief Header file for the terminal indexes of the TLV320AIC3104 and TLV320AIC3106 audio codecs
  * @ingroup tlv320aic3104_interface
  */
 
@@ -17,11 +17,11 @@ extern "C" {
 #endif
 
 /**
- * @defgroup tlv320aic3104_interface TLV320AIC3104
+ * @defgroup tlv320aic3104_interface TLV320AIC3104 and TLV320AIC3106
  * @ingroup audio_codec_interface_ext
  * @since 4.6
  * @version 0.1.0
- * @brief Terminal indexes of the TI TLV320AIC3104 audio codec
+ * @brief Terminal indexes of the TI TLV320AIC3104 and TLV320AIC3106 audio codecs
  * @{
  */
 
@@ -29,6 +29,13 @@ extern "C" {
 enum tlv320aic3104_input {
 	TLV320AIC3104_INPUT_LINE1 = 0, /**< MIC1/LINE1 pins */
 	TLV320AIC3104_INPUT_LINE2 = 1, /**< MIC2/LINE2 pins */
+
+	/** TLV320AIC3106: LINE1 pins */
+	TLV320AIC3106_INPUT_LINE1 = TLV320AIC3104_INPUT_LINE1,
+	/** TLV320AIC3106: MIC3 pins, on the registers of the TLV320AIC3104 LINE2 */
+	TLV320AIC3106_INPUT_MIC3 = TLV320AIC3104_INPUT_LINE2,
+	/** TLV320AIC3106: LINE2 pins. The TLV320AIC3104 returns -ENOTSUP. */
+	TLV320AIC3106_INPUT_LINE2 = 2,
 };
 
 /** @brief Output terminals for audio_codec_route_output() */

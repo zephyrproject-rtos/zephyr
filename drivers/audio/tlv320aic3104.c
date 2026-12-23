@@ -3,8 +3,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#define DT_DRV_COMPAT ti_tlv320aic3104
-
 #include <errno.h>
 #include <stdbool.h>
 
@@ -597,7 +595,7 @@ static int set_adc_power(const struct device *dev, uint8_t addr, bool on)
 					    on ? ADC_CHANNEL_POWER_BIT : 0);
 }
 
-static int set_line1_field(const struct device *dev, uint8_t addr, bool connect)
+static int set_level_field(const struct device *dev, uint8_t addr, bool connect)
 {
 	return tlv320aic3104_bus_update_reg(
 		dev, 0, addr, (uint8_t)~LINE1_TO_ADC_FIELD_PRESERVE_MASK,
@@ -608,43 +606,86 @@ struct adc_side {
 	uint8_t line2_reg;
 	uint8_t line2_stereo_val;
 	uint8_t line1_reg;
+	uint8_t aic3106_line2_reg;
 };
 
 static const struct adc_side k_adc_left = {
 	.line2_reg = MIC2_LINE2_TO_LADC,
 	.line2_stereo_val = LINE2_TO_ADC_STEREO_L,
 	.line1_reg = LINE1L_TO_LADC_CTRL,
+	.aic3106_line2_reg = AIC3106_LINE2L_TO_LADC,
 };
 
 static const struct adc_side k_adc_right = {
 	.line2_reg = MIC2_LINE2_TO_RADC,
 	.line2_stereo_val = LINE2_TO_ADC_STEREO_R,
 	.line1_reg = LINE1R_TO_RADC_CTRL,
+	.aic3106_line2_reg = AIC3106_LINE2R_TO_RADC,
 };
+
+static bool input_is_supported(const struct device *dev, uint32_t input)
+{
+	const struct tlv320aic3104_config *cfg = dev->config;
+
+	switch (input) {
+	case TLV320AIC3104_INPUT_LINE1:
+	case TLV320AIC3104_INPUT_LINE2:
+		return true;
+	case TLV320AIC3106_INPUT_LINE2:
+		return cfg->variant->has_line2_adc;
+	default:
+		return false;
+	}
+}
+
+static int disconnect_other_inputs(const struct device *dev, const struct adc_side *side,
+				   uint8_t input)
+{
+	int ret;
+
+	if (input != TLV320AIC3104_INPUT_LINE1) {
+		ret = set_level_field(dev, side->line1_reg, false);
+		if (ret < 0) {
+			return ret;
+		}
+	}
+	if ((input != TLV320AIC3106_INPUT_LINE2) &&
+	    input_is_supported(dev, TLV320AIC3106_INPUT_LINE2)) {
+		ret = set_level_field(dev, side->aic3106_line2_reg, false);
+		if (ret < 0) {
+			return ret;
+		}
+	}
+	if (input != TLV320AIC3104_INPUT_LINE2) {
+		return tlv320aic3104_bus_write_reg(dev, 0, side->line2_reg,
+						   LINE2_TO_ADC_DISCONNECT);
+	}
+
+	return 0;
+}
 
 static int connect_input(const struct device *dev, const struct adc_side *side, uint8_t input)
 {
 	const struct tlv320aic3104_data *data = dev->data;
 	const bool is_mono = (data->channel_mode == TLV320AIC3104_CHANNEL_MONO);
-	const uint8_t line2_val = line2_adc_val(input, is_mono, side->line2_stereo_val);
 	int ret;
 
-	/* Disconnect the old input first, so a failed write never leaves both summed */
-	if (input == TLV320AIC3104_INPUT_LINE2) {
-		ret = set_line1_field(dev, side->line1_reg, false);
-		if (ret < 0) {
-			return ret;
-		}
-
-		return tlv320aic3104_bus_write_reg(dev, 0, side->line2_reg, line2_val);
-	}
-
-	ret = tlv320aic3104_bus_write_reg(dev, 0, side->line2_reg, line2_val);
+	/* Disconnect the old input first, so a failed write never leaves two summed */
+	ret = disconnect_other_inputs(dev, side, input);
 	if (ret < 0) {
 		return ret;
 	}
 
-	return set_line1_field(dev, side->line1_reg, true);
+	switch (input) {
+	case TLV320AIC3104_INPUT_LINE1:
+		return set_level_field(dev, side->line1_reg, true);
+	case TLV320AIC3106_INPUT_LINE2:
+		return set_level_field(dev, side->aic3106_line2_reg, true);
+	default:
+		return tlv320aic3104_bus_write_reg(
+			dev, 0, side->line2_reg,
+			line2_adc_val(input, is_mono, side->line2_stereo_val));
+	}
 }
 
 static int switch_input(const struct device *dev, const struct adc_side *side, uint8_t *current,
@@ -686,7 +727,7 @@ int tlv320aic3104_in_route_input(const struct device *dev, audio_channel_t chann
 	bool do_right;
 	int ret;
 
-	if ((input != TLV320AIC3104_INPUT_LINE1) && (input != TLV320AIC3104_INPUT_LINE2)) {
+	if (!input_is_supported(dev, input)) {
 		return -ENOTSUP;
 	}
 
@@ -1187,8 +1228,8 @@ static int codec_initialize(const struct device *dev)
 	(void)k_mutex_init(&data->lock);
 
 	data->page_cache = PAGE_CACHE_UNKNOWN;
-	data->input_left = TLV320AIC3104_INPUT_LINE2;
-	data->input_right = TLV320AIC3104_INPUT_LINE2;
+	data->input_left = cfg->input_left;
+	data->input_right = cfg->input_right;
 	data->last_dac_vol = DAC_VOL_0DB;
 	data->last_routing_vol = DAC_TO_OUT_ROUTED_0DB;
 
@@ -1837,9 +1878,11 @@ static DEVICE_API(audio_codec, codec_driver_api) = {
 #define TLV320AIC3104_MCLK_SUBSYS(inst)                                                            \
 	((clock_control_subsys_t)(uintptr_t)DT_INST_PHA_BY_NAME_OR(inst, clocks, mclk, name, 0))
 
-#define TLV320AIC3104_DEFINE(inst)                                                                 \
-	static struct tlv320aic3104_data tlv320aic3104_data_##inst;                                \
-	static const struct tlv320aic3104_config tlv320aic3104_config_##inst = {                   \
+/* The enum of the capture input properties lists the inputs in the order of their values */
+#define TLV320AIC3104_DEFINE(inst, part)                                                           \
+	static struct tlv320aic3104_data part##_data_##inst;                                       \
+	static const struct tlv320aic3104_config part##_config_##inst = {                          \
+		.variant = &part##_variant,                                                        \
 		.bus = I2C_DT_SPEC_INST_GET(inst),                                                 \
 		.reset_gpio = GPIO_DT_SPEC_INST_GET_OR(inst, reset_gpios, {0}),                    \
 		.mclk_fixed_hz = TLV320AIC3104_MCLK_FIXED_HZ(inst),                                \
@@ -1848,10 +1891,29 @@ static DEVICE_API(audio_codec, codec_driver_api) = {
 		.mic_bias_level = (uint8_t)DT_INST_PROP_OR(inst, ai3x_micbias_vg, 0),              \
 		.output_cm = (uint8_t)DT_INST_PROP(inst, ai3x_ocmv),                               \
 		.adc_hpf = (uint8_t)DT_INST_PROP(inst, adc_high_pass_filter),                      \
+		.input_left = (uint8_t)DT_INST_ENUM_IDX_OR(inst, left_capture_input,               \
+							   TLV320AIC3104_INPUT_LINE2),             \
+		.input_right = (uint8_t)DT_INST_ENUM_IDX_OR(inst, right_capture_input,             \
+							    TLV320AIC3104_INPUT_LINE2),            \
 		.hprcom_vcm_output = DT_INST_PROP(inst, hprcom_vcm_output),                        \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(inst, codec_initialize, NULL, &tlv320aic3104_data_##inst,            \
-			      &tlv320aic3104_config_##inst, POST_KERNEL,                           \
+	DEVICE_DT_INST_DEFINE(inst, codec_initialize, NULL, &part##_data_##inst,                   \
+			      &part##_config_##inst, POST_KERNEL,                                  \
 			      CONFIG_AUDIO_CODEC_INIT_PRIORITY, &codec_driver_api);
 
-DT_INST_FOREACH_STATUS_OKAY(TLV320AIC3104_DEFINE)
+#define DT_DRV_COMPAT ti_tlv320aic3104
+#if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
+static const struct tlv320aic3104_variant aic3104_variant = {
+	.has_line2_adc = false,
+};
+DT_INST_FOREACH_STATUS_OKAY_VARGS(TLV320AIC3104_DEFINE, aic3104)
+#endif
+
+#undef DT_DRV_COMPAT
+#define DT_DRV_COMPAT ti_tlv320aic3106
+#if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
+static const struct tlv320aic3104_variant aic3106_variant = {
+	.has_line2_adc = true,
+};
+DT_INST_FOREACH_STATUS_OKAY_VARGS(TLV320AIC3104_DEFINE, aic3106)
+#endif

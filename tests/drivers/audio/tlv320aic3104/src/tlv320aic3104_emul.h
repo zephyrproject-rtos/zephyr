@@ -23,4 +23,7 @@ void tlv320aic3104_emul_fail_read_at(const struct emul *target, uint8_t page, ui
 /* Keep the R96 flags on a read, until the next reset */
 void tlv320aic3104_emul_set_r96_latched(const struct emul *target);
 
+/* Writes since the last emulator reset to registers that are reserved on the TLV320AIC3104 */
+unsigned int tlv320aic3104_emul_reserved_writes(const struct emul *target);
+
 void tlv320aic3104_emul_reset(const struct emul *target);

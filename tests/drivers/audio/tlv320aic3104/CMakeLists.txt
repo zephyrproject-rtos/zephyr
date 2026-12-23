@@ -9,6 +9,7 @@ target_sources(app PRIVATE
     src/tlv320aic3104_emul.c
     src/fake_clock.c
     src/fake_gpio.c
+    src/test_aic3106.c
     src/test_clock_solver.c
     src/test_clock_apply.c
     src/test_dai_configure.c

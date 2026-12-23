@@ -129,6 +129,10 @@ extern "C" {
 #define LINE1R_TO_RADC_CTRL   0x16U
 #define ADC_CHANNEL_POWER_BIT 0x04U
 
+/* TLV320AIC3106 only, reserved on the TLV320AIC3104. Same level field as LINE1. */
+#define AIC3106_LINE2L_TO_LADC 0x14U
+#define AIC3106_LINE2R_TO_RADC 0x17U
+
 #define LINE1_TO_ADC_FIELD_PRESERVE_MASK 0x87U
 #define LINE1_TO_ADC_CONNECT_0DB         0x00U
 #define LINE1_TO_ADC_DISCONNECT          0x78U
@@ -177,7 +181,13 @@ enum tlv320aic3104_channel_mode {
 	TLV320AIC3104_CHANNEL_MONO = 1,
 };
 
+struct tlv320aic3104_variant {
+	/* LINE2 inputs of their own, beside the pair on R17/R18 */
+	bool has_line2_adc;
+};
+
 struct tlv320aic3104_config {
+	const struct tlv320aic3104_variant *variant;
 	struct i2c_dt_spec bus;
 	struct gpio_dt_spec reset_gpio;
 
@@ -192,6 +202,10 @@ struct tlv320aic3104_config {
 	uint8_t output_cm;
 
 	uint8_t adc_hpf;
+
+	/* Inputs after boot, TLV320AIC310x_INPUT_* */
+	uint8_t input_left;
+	uint8_t input_right;
 
 	bool hprcom_vcm_output;
 };

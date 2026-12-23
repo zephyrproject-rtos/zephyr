@@ -12,8 +12,6 @@
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/drivers/i2c_emul.h>
 
-#define DT_DRV_COMPAT ti_tlv320aic3104
-
 #define EMUL_PAGES     2U
 #define EMUL_PAGE_REGS 128U
 #define EMUL_REG_MASK  0x7FU
@@ -39,6 +37,12 @@ struct tlv320aic3104_emul_data {
 	uint8_t fail_read_addr;
 
 	bool r96_latched;
+
+	unsigned int reserved_writes;
+};
+
+struct tlv320aic3104_emul_cfg {
+	bool is_aic3106;
 };
 
 static const struct {
@@ -50,13 +54,51 @@ static const struct {
 	{0x2CU, 0x80U}, {0x33U, 0x04U}, {0x41U, 0x04U}, {0x48U, 0x04U}, {0x66U, 0x02U},
 };
 
-static void load_reset_values(struct tlv320aic3104_emul_data *data)
+/* Page 0 registers that SLAS510G calls reserved. The TLV320AIC3106 has functions there. */
+static const uint8_t k_aic3104_reserved[] = {20, 23, 39, 45, 48, 52, 55, 59, 62, 66, 69, 73, 74,
+					     75, 76, 77, 78, 79, 80, 83, 87, 90, 98, 99, 100};
+
+#define AIC3106_LINE2L_TO_LADC 0x14U
+#define AIC3106_LINE2R_TO_RADC 0x17U
+#define ADC_LEVEL_DISCONNECTED 0x78U
+
+static bool is_reserved(const struct emul *target, uint8_t reg)
 {
+	const struct tlv320aic3104_emul_cfg *cfg = target->cfg;
+
+	if (cfg->is_aic3106) {
+		return false;
+	}
+	for (size_t i = 0; i < ARRAY_SIZE(k_aic3104_reserved); i++) {
+		if (reg == k_aic3104_reserved[i]) {
+			return true;
+		}
+	}
+
+	return reg >= 110U;
+}
+
+static void load_reset_values(const struct emul *target)
+{
+	const struct tlv320aic3104_emul_cfg *cfg = target->cfg;
+	struct tlv320aic3104_emul_data *data = target->data;
+
 	memset(data->regs, 0, sizeof(data->regs));
 	for (size_t i = 0; i < ARRAY_SIZE(k_page0_reset); i++) {
 		data->regs[0][k_page0_reset[i].addr] = k_page0_reset[i].val;
 	}
+	if (cfg->is_aic3106) {
+		data->regs[0][AIC3106_LINE2L_TO_LADC] = ADC_LEVEL_DISCONNECTED;
+		data->regs[0][AIC3106_LINE2R_TO_RADC] = ADC_LEVEL_DISCONNECTED;
+	}
 	data->page = 0;
+}
+
+unsigned int tlv320aic3104_emul_reserved_writes(const struct emul *target)
+{
+	const struct tlv320aic3104_emul_data *data = target->data;
+
+	return data->reserved_writes;
 }
 
 void tlv320aic3104_emul_set_val(const struct emul *target, uint8_t page, uint8_t addr, uint8_t val)
@@ -111,8 +153,9 @@ void tlv320aic3104_emul_reset(const struct emul *target)
 {
 	struct tlv320aic3104_emul_data *data = target->data;
 
-	load_reset_values(data);
+	load_reset_values(target);
 	data->pending_reg = 0;
+	data->reserved_writes = 0;
 	data->fail_write_armed = false;
 	data->fail_read_armed = false;
 	data->r96_latched = false;
@@ -137,8 +180,10 @@ static int emul_read(struct tlv320aic3104_emul_data *data, struct i2c_msg *m)
 	return 0;
 }
 
-static int emul_write(struct tlv320aic3104_emul_data *data, uint8_t reg, uint8_t val)
+static int emul_write(const struct emul *target, uint8_t reg, uint8_t val)
 {
+	struct tlv320aic3104_emul_data *data = target->data;
+
 	if (reg == REG_PAGE_SELECT) {
 		data->page = val & 1U;
 		return 0;
@@ -149,8 +194,11 @@ static int emul_write(struct tlv320aic3104_emul_data *data, uint8_t reg, uint8_t
 		return -EIO;
 	}
 	if ((data->page == 0U) && (reg == REG_SOFT_RESET) && ((val & SOFT_RESET_BIT) != 0U)) {
-		load_reset_values(data);
+		load_reset_values(target);
 		return 0;
+	}
+	if ((data->page == 0U) && is_reserved(target, reg)) {
+		data->reserved_writes++;
 	}
 
 	data->regs[data->page][reg] = val;
@@ -185,7 +233,7 @@ static int tlv320aic3104_emul_transfer(const struct emul *target, struct i2c_msg
 			continue;
 		}
 
-		ret = emul_write(data, data->pending_reg, m->buf[1]);
+		ret = emul_write(target, data->pending_reg, m->buf[1]);
 		if (ret < 0) {
 			return ret;
 		}
@@ -204,8 +252,15 @@ static int tlv320aic3104_emul_init(const struct emul *target, const struct devic
 	return 0;
 }
 
-#define TLV320AIC3104_EMUL(n)                                                                      \
-	static struct tlv320aic3104_emul_data tlv320aic3104_emul_data_##n;                         \
-	EMUL_DT_INST_DEFINE(n, tlv320aic3104_emul_init, &tlv320aic3104_emul_data_##n, NULL,        \
-			    &tlv320aic3104_emul_api, NULL);
-DT_INST_FOREACH_STATUS_OKAY(TLV320AIC3104_EMUL)
+#define TLV320AIC3104_EMUL(n, part, aic3106)                                                       \
+	static struct tlv320aic3104_emul_data part##_emul_data_##n;                                \
+	static const struct tlv320aic3104_emul_cfg part##_emul_cfg_##n = {.is_aic3106 = aic3106};  \
+	EMUL_DT_INST_DEFINE(n, tlv320aic3104_emul_init, &part##_emul_data_##n,                     \
+			    &part##_emul_cfg_##n, &tlv320aic3104_emul_api, NULL);
+
+#define DT_DRV_COMPAT ti_tlv320aic3104
+DT_INST_FOREACH_STATUS_OKAY_VARGS(TLV320AIC3104_EMUL, aic3104, false)
+
+#undef DT_DRV_COMPAT
+#define DT_DRV_COMPAT ti_tlv320aic3106
+DT_INST_FOREACH_STATUS_OKAY_VARGS(TLV320AIC3104_EMUL, aic3106, true)
