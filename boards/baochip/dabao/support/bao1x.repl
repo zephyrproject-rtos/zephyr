@@ -123,3 +123,19 @@ iox: GPIOPort.Bao1xIox @ sysbus 0x5012f000
     IRQ -> irqarray10@0
     preinit:
         include @bao1x_iox.cs
+
+// The security and crypto engine: its RAM, and its DMA, hash, public key, AES, random
+// number and ALU blocks. Each block pulses its interrupt when it is done.
+sce: Miscellaneous.Bao1x_SCE @ sysbus 0x40020000
+    host: cpu
+    TrngIRQ -> irqarray3@0
+    AesIRQ -> irqarray3@1
+    PkeIRQ -> irqarray3@2
+    HashIRQ -> irqarray3@3
+    AluIRQ -> irqarray3@4
+    IchIRQ -> irqarray3@5
+    SchIRQ -> irqarray3@6
+    XchIRQ -> irqarray3@7
+    ErrorIRQ -> irqarray13@1
+    preinit:
+        include @bao1x_sce.cs
