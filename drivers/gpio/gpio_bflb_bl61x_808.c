@@ -16,6 +16,7 @@
 #include <bouffalolab/bl61x/bflb_soc.h>
 #include <bouffalolab/bl61x/glb_reg.h>
 #include <bouffalolab/bl61x/hbn_reg.h>
+#include <bouffalolab/bl61x/pds_reg.h>
 #elif defined(CONFIG_SOC_SERIES_BL808)
 #include <zephyr/dt-bindings/pinctrl/bl808-pinctrl.h>
 #include <bouffalolab/bl808/bflb_soc.h>
@@ -26,6 +27,7 @@
 #include <bouffalolab/bl616cl/bflb_soc.h>
 #include <bouffalolab/bl616cl/glb_reg.h>
 #include <bouffalolab/bl616cl/hbn_reg.h>
+#include <bouffalolab/bl616cl/pds_reg.h>
 #else
 #error Unsupported platform
 #endif
@@ -327,7 +329,8 @@ static int gpio_bflb_get_config(const struct device *dev, gpio_pin_t pin, gpio_f
 
 	if ((cfg & GLB_REG_GPIO_0_IE_MSK) != 0) {
 		*flags |= GPIO_INPUT;
-	} else if ((cfg & GLB_REG_GPIO_0_OE_MSK) != 0) {
+	}
+	if ((cfg & GLB_REG_GPIO_0_OE_MSK) != 0) {
 		*flags |= GPIO_OUTPUT;
 		*flags |= (out & (1U << pin)) != 0 ? GPIO_OUTPUT_HIGH : GPIO_OUTPUT_LOW;
 	}
@@ -337,7 +340,122 @@ static int gpio_bflb_get_config(const struct device *dev, gpio_pin_t pin, gpio_f
 		*flags |= GPIO_PULL_DOWN;
 	}
 
+#if defined(CONFIG_SOC_SERIES_BL61X)
+	if (pin == 21 || pin == 22 || pin == 28 || pin == 29) {
+		cfg = sys_read32(PDS_BASE + PDS_CTL5_OFFSET);
+		if ((cfg & PDS_CR_PDS_PAD_OD_EN_MSK) != 0) {
+			*flags |= GPIO_OPEN_DRAIN;
+		}
+	}
+#elif defined(CONFIG_SOC_SERIES_BL616CL)
+	cfg = sys_read32(PDS_BASE + PDS_CTL5_OFFSET);
+	switch (pin + conf->section * GPIO_BFLB_PIN_PER_PIN_SET_REG) {
+	case 14:
+		cfg &= BIT(PDS_CR_PDS_PAD_OD_EN_POS);
+		break;
+	case 15:
+		cfg &= BIT(PDS_CR_PDS_PAD_OD_EN_POS + 1U);
+		break;
+	case 34:
+		cfg &= BIT(PDS_CR_PDS_PAD_OD_EN_POS + 2U);
+		break;
+	case 35:
+		cfg &= BIT(PDS_CR_PDS_PAD_OD_EN_POS + 3U);
+		break;
+	default:
+		cfg = 0;
+		break;
+	}
+	if (cfg != 0) {
+		*flags |= GPIO_OPEN_DRAIN;
+	}
+#endif
+
 	return 0;
+}
+
+#endif
+
+#if defined(CONFIG_SOC_SERIES_BL61X)
+
+/* Global tracking of open_drain pin status */
+static bool pin_is_open_drain[4];
+
+void gpio_bflb_common_config_open_drain(const gpio_pin_t pin, const gpio_flags_t flags)
+{
+	uint32_t tmp;
+	bool enable = (flags & GPIO_OPEN_DRAIN) == GPIO_OPEN_DRAIN;
+	bool state;
+
+	switch (pin) {
+	case 21:
+		pin_is_open_drain[0] = enable;
+		break;
+	case 22:
+		pin_is_open_drain[1] = enable;
+		break;
+	case 28:
+		pin_is_open_drain[2] = enable;
+		break;
+	case 29:
+		pin_is_open_drain[3] = enable;
+		break;
+	default:
+		if (enable) {
+			LOG_WRN("BL61x supports true open drain only on GPIOs 21, 22, 28, and 29");
+		}
+		return;
+	}
+
+	state = pin_is_open_drain[0] || pin_is_open_drain[1] || pin_is_open_drain[2] ||
+		pin_is_open_drain[3];
+
+	tmp = sys_read32(PDS_BASE + PDS_CTL5_OFFSET);
+	if (state) {
+		LOG_WRN("Mind that BL61x open drain switch is not granular");
+		tmp |= PDS_CR_PDS_PAD_OD_EN_MSK;
+	} else {
+		tmp &= PDS_CR_PDS_PAD_OD_EN_UMSK;
+	}
+	sys_write32(tmp, PDS_BASE + PDS_CTL5_OFFSET);
+}
+
+#elif defined(CONFIG_SOC_SERIES_BL616CL)
+
+void gpio_bflb_common_config_open_drain(const gpio_pin_t pin, const gpio_flags_t flags)
+{
+	uint32_t tmp;
+	bool enable = (flags & GPIO_OPEN_DRAIN) == GPIO_OPEN_DRAIN;
+	size_t pos;
+
+	switch (pin) {
+	case 14:
+		pos = PDS_CR_PDS_PAD_OD_EN_POS;
+		break;
+	case 15:
+		pos = PDS_CR_PDS_PAD_OD_EN_POS + 1U;
+		break;
+	case 34:
+		pos = PDS_CR_PDS_PAD_OD_EN_POS + 2U;
+		break;
+	case 35:
+		pos = PDS_CR_PDS_PAD_OD_EN_POS + 3U;
+		break;
+	default:
+		if (enable) {
+			LOG_WRN("BL616CL supports true open drain only on GPIOs 14, 15, 34, and 35"
+				);
+		}
+		return;
+	}
+
+	tmp = sys_read32(PDS_BASE + PDS_CTL5_OFFSET);
+	if (enable) {
+		tmp |= BIT(pos);
+	} else {
+		tmp &= ~BIT(pos);
+	}
+	sys_write32(tmp, PDS_BASE + PDS_CTL5_OFFSET);
 }
 
 #endif
@@ -368,7 +486,15 @@ void gpio_bflb_common_config_internal(const struct device *dev,
 
 	cfg = sys_read32(GPIO_BFLB_PIN_REG(base, pin, sect));
 
-	cfg &= ~(GLB_REG_GPIO_0_OE_MSK | GLB_REG_GPIO_0_IE_MSK);
+	cfg &= ~GLB_REG_GPIO_0_OE_MSK;
+
+#if defined(CONFIG_SOC_SERIES_BL61X) || defined(CONFIG_SOC_SERIES_BL616CL)
+	/* Switch open drain with the output off, so the pad never drives high by accident */
+	sys_write32(cfg, GPIO_BFLB_PIN_REG(base, pin, sect));
+	gpio_bflb_common_config_open_drain(pin + sect * GPIO_BFLB_PIN_PER_PIN_SET_REG, flags);
+#endif
+
+	cfg &= ~GLB_REG_GPIO_0_IE_MSK;
 
 	if ((flags & GPIO_INPUT) != 0) {
 		cfg |= GLB_REG_GPIO_0_IE_MSK;
@@ -390,7 +516,6 @@ void gpio_bflb_common_config_internal(const struct device *dev,
 	}
 	/* Hi-Z */
 	if ((flags & (GPIO_INPUT | GPIO_OUTPUT)) == 0) {
-		cfg &= ~(GLB_REG_GPIO_0_OE_MSK | GLB_REG_GPIO_0_IE_MSK);
 		cfg &= GLB_REG_GPIO_0_PD_UMSK;
 		cfg |= GLB_REG_GPIO_0_PU_MSK;
 		cfg &= GLB_REG_GPIO_0_SMT_UMSK;
