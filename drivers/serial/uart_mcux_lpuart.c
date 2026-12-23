@@ -19,6 +19,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/pm/policy.h>
 #include <zephyr/pm/device.h>
+#include <zephyr/pm/device_runtime.h>
 #include <zephyr/drivers/pinctrl.h>
 #if LPUART_ASYNC_ENABLE
 #include <zephyr/drivers/dma.h>
@@ -319,12 +320,18 @@ static void mcux_lpuart_poll_out(const struct device *dev, unsigned char c)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
-	if (!mcux_lpuart_require_active(dev)) {
+	const struct mcux_lpuart_config *config = dev->config;
+	unsigned int key;
+	int ret = pm_device_runtime_get(dev);
+
+	if (ret < 0) {
+		LOG_ERR_PM_DEVICE_RUNTIME_GET(dev, ret);
 		return;
 	}
 
-	const struct mcux_lpuart_config *config = dev->config;
-	unsigned int key;
+	if (!mcux_lpuart_require_active(dev)) {
+		goto runtime_put;
+	}
 
 	/* Each polled write holds its own constraint until the transmission completes. */
 	mcux_lpuart_pm_constraints_get(dev);
@@ -370,6 +377,12 @@ static void mcux_lpuart_poll_out(const struct device *dev, unsigned char c)
 	}
 
 	mcux_lpuart_pm_constraints_put(dev);
+
+runtime_put:
+	ret = pm_device_runtime_put(dev);
+	if (ret < 0) {
+		LOG_ERR_PM_DEVICE_RUNTIME_PUT(dev, ret);
+	}
 }
 
 static int mcux_lpuart_err_check(const struct device *dev)
