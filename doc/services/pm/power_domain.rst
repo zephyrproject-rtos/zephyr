@@ -180,6 +180,50 @@ They can safely be ignored though.
    domain as a "wakeup" source if a device depending on it is used as a
    "wakeup" source.
 
+Devices with more than one power domain
+***************************************
+
+Power management uses only the first entry of the ``power-domains`` property of
+a device. If a device needs more than one power domain, put the domains in a
+group with the :dtcompatible:`zephyr,power-domain-group` power domain, and use
+the group as the domain of the device.
+
+.. code-block:: devicetree
+
+        sensor_domains: sensor-domains {
+                compatible = "zephyr,power-domain-group";
+                power-domain-group = <&pd_core &pd_io &pd_led>;
+                #power-domain-cells = <0>;
+                zephyr,pm-device-runtime-auto;
+        };
+
+        sensor {
+                power-domains = <&sensor_domains>;
+        };
+
+The group is a power domain itself:
+
+* When the group resumes, it turns on its domains in list order. Only after all
+  the domains are on, it sends :c:enumerator:`PM_DEVICE_ACTION_TURN_ON` to its
+  devices. If a domain fails to turn on, the group turns off the domains that
+  it turned on, and the resume fails.
+* When the group suspends, it sends :c:enumerator:`PM_DEVICE_ACTION_TURN_OFF`
+  to its devices first. Then it turns off its domains in reverse list order.
+
+A domain in the group that uses device runtime power management is held with a
+runtime PM reference. Other devices can use the same domain, and the domain
+stays on while one of them uses it. The group suspends and resumes the other
+domains directly, as a domain does with its own power source.
+
+Without :kconfig:option:`CONFIG_PM_DEVICE`, each domain turns on when it
+initializes, so the group does not set the order. If the order matters, make
+each domain depend on the one before it with ``power-domains``.
+
+A group can have any subset of the power domains of a board, and a board can
+have more than one group. Set
+:kconfig:option:`CONFIG_POWER_DOMAIN_GROUP_INIT_PRIORITY` so that the group
+initializes after its domains and before the devices that use it.
+
 Examples
 ********
 
@@ -187,3 +231,4 @@ Some helpful examples showing power domain features:
 
 * :zephyr_file:`tests/subsys/pm/device_power_domains/`
 * :zephyr_file:`tests/subsys/pm/power_domain/`
+* :zephyr_file:`tests/subsys/pm/power_domain_group/`

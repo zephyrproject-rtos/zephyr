@@ -1,0 +1,44 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Polar Electro Oy
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	test_pd_a: test_pd_a {
+		compatible = "test-power-domain-member";
+		#power-domain-cells = <0>;
+		zephyr,pm-device-runtime-auto;
+	};
+
+	test_pd_b: test_pd_b {
+		compatible = "test-power-domain-member";
+		#power-domain-cells = <0>;
+		zephyr,pm-device-runtime-auto;
+	};
+
+	test_pd_c: test_pd_c {
+		compatible = "test-power-domain-member";
+		#power-domain-cells = <0>;
+		zephyr,pm-device-runtime-auto;
+	};
+
+	test_pd_group: test_pd_group {
+		compatible = "zephyr,power-domain-group";
+		power-domain-group = <&test_pd_a &test_pd_b &test_pd_c>;
+		#power-domain-cells = <0>;
+		zephyr,pm-device-runtime-auto;
+	};
+
+	test_dev: test_dev {
+		compatible = "test-power-domain-group-device";
+		power-domains = <&test_pd_group>;
+		zephyr,pm-device-runtime-auto;
+	};
+
+	test_dev_a: test_dev_a {
+		compatible = "test-power-domain-group-device";
+		power-domains = <&test_pd_a>;
+		zephyr,pm-device-runtime-auto;
+	};
+};

@@ -486,6 +486,14 @@ Libraries / Subsystems
       groups of :rfc:`3418`, the SNMP-MPD-MIB of :rfc:`3412` and, with
       :kconfig:option:`CONFIG_SNMP_FRAMEWORK_MIB`, the SNMP-FRAMEWORK-MIB of :rfc:`3411`.
 
+* Power management
+
+  * Devices that need more than one power domain can use a group of power domains with the new
+    :dtcompatible:`zephyr,power-domain-group` power domain. The devices on the group get
+    :c:enumerator:`PM_DEVICE_ACTION_TURN_ON` only after all the domains are on, and
+    :c:enumerator:`PM_DEVICE_ACTION_TURN_OFF` before any domain turns off. See
+    :ref:`pm-power-domain`.
+
 * PTP Clock
 
   * :c:func:`ptp_clock_adjust_rate` adjusts the clock rate by an offset in scaled parts per

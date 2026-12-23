@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Polar Electro Oy
+# SPDX-License-Identifier: Apache-2.0
+
+description: Device for the tests/subsys/pm/power_domain_group test
+
+compatible: "test-power-domain-group-device"
+
+include: [base.yaml, pm.yaml]

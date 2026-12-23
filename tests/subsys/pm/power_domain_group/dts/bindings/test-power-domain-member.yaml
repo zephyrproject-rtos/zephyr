@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Polar Electro Oy
+# SPDX-License-Identifier: Apache-2.0
+
+description: Power domain for the tests/subsys/pm/power_domain_group test
+
+compatible: "test-power-domain-member"
+
+include: power-domain.yaml
+
+properties:
+  "#power-domain-cells":
+    const: 0
