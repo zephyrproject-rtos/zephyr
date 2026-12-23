@@ -317,6 +317,36 @@ def test_integration_platforms_scope(class_testplan, test_data,
     assert selected == expected_platforms
 
 
+# A default platform that is also an integration platform must be in the scope
+# only once. The check_platform_key scenario of the same fixture lists all three
+# boards as integration platforms and keys on arch: demo_board_1 and
+# demo_board_3 (arm) are default platforms as well, demo_board_2 (x86) is not.
+# One board has to be selected per arch. A board that is in the scope twice is
+# filtered as already covered by itself, which leaves arm without any board.
+def test_integration_platforms_scope_platform_key(class_testplan, test_data):
+    plan = class_testplan
+
+    plan.env.board_roots = [os.path.abspath(os.path.join(test_data, "board_config"))]
+    plan.add_configurations()
+
+    plan.env.test_roots = [
+        os.path.join(test_data, "testsuites_integration", "tests"),
+    ]
+    plan.TEST_DEFINITION_FILENAME = ['test_data.yaml']
+    plan.add_testsuites()
+
+    plan.options.integration = False
+    plan.apply_filters()
+
+    selected_archs = sorted(
+        inst.platform.arch
+        for key, inst in plan.instances.items()
+        if 'test_integration.check_platform_key' in key
+        and inst.status != TwisterStatus.FILTER
+    )
+    assert selected_archs == ['arm', 'x86']
+
+
 def get_testsuite_for_given_test(plan: TestPlan, testname: str) -> TestSuite | None:
     """ Helper function to get testsuite object for a given testname"""
     for _, testsuite in plan.testsuites.items():
