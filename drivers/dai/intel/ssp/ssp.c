@@ -16,6 +16,7 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(LOG_DOMAIN);
 
+#include <adsp_clk.h>
 #include "ssp.h"
 
 
@@ -2740,8 +2741,29 @@ static int dai_intel_ssp_init_device(const struct device *dev)
 	return 0;
 };
 
+/* The XTAL frequency depends on a strap, prefer the one declared by hardware */
+static void dai_ssp_update_xtal_freq(void)
+{
+#ifdef CONFIG_ADSP_CLOCK_HW_CAPS
+	uint32_t xtal_freq = adsp_clock_cpu_source_frequency(ADSP_CPU_CLOCK_SOURCE_XTAL);
+	int i;
+
+	if (xtal_freq == 0U) {
+		return;
+	}
+
+	for (i = 0; i < ARRAY_SIZE(ssp_freq_sources); i++) {
+		if (ssp_freq_sources[i] == DAI_INTEL_SSP_CLOCK_XTAL_OSCILLATOR) {
+			ssp_freq_table[i].freq = xtal_freq;
+			ssp_freq_table[i].ticks_per_msec = xtal_freq / 1000U;
+		}
+	}
+#endif
+}
+
 static int ssp_init(const struct device *dev)
 {
+	dai_ssp_update_xtal_freq();
 	dai_intel_ssp_init_device(dev);
 	return pm_device_driver_init(dev, ssp_pm_action);
 }
