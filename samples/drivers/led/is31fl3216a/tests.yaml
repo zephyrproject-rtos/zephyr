@@ -3,6 +3,8 @@ sample:
   name: is31fl3216a sample
 tests:
   sample.drivers.led.is31fl3216a:
+    integration_platforms:
+      - lpcxpresso55s28
     filter: dt_compat_enabled("issi,is31fl3216a")
     tags: LED
     depends_on: i2c

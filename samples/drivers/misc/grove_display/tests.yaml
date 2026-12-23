@@ -2,6 +2,8 @@ sample:
   name: Grove LCD Sample
 tests:
   sample.drivers.misc.grove_display:
+    integration_platforms:
+      - serpente
     tags:
       - drivers
       - display

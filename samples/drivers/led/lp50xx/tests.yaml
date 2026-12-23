@@ -3,6 +3,8 @@ sample:
   name: LP50xx sample
 tests:
   sample.drivers.led.lp50xx:
+    integration_platforms:
+      - lpcxpresso11u68
     filter: dt_compat_enabled("ti,lp5009") or
             dt_compat_enabled("ti,lp5012") or
             dt_compat_enabled("ti,lp5018") or

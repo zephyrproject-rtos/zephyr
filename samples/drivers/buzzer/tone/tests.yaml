@@ -13,4 +13,6 @@ common:
   filter: dt_alias_exists("buzzer0")
 tests:
   sample.drivers.buzzer.tone:
+    integration_platforms:
+      - bbc_microbit_v2
     harness: buzzer

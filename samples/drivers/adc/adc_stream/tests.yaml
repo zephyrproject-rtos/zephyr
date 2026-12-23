@@ -10,7 +10,9 @@ common:
     regex:
       - "^ADC data for [^@]+@\\d+ channel \\d+ \\([0-9.]+\\) \\d+ns$"
 tests:
-  sample.drivers.adc.adc_stream: {}
+  sample.drivers.adc.adc_stream:
+    integration_platforms:
+      - nucleo_h753zi
   sample.drivers.adc.adc_stream.ad4052-stream:
     extra_args:
       - SHIELD=eval_ad4052_ardz

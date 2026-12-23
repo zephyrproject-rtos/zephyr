@@ -5,6 +5,8 @@ tests:
     tags:
       - mspi
     filter: dt_compat_enabled("aps6404l")
+    integration_platforms:
+      - apollo3p_evb
     platform_exclude:
       - hifive_unmatched/fu740/s7
       - hifive_unmatched/fu740/u74
