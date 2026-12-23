@@ -1,0 +1,69 @@
+/*
+ * Copyright (c) 2024-2026 Espressif Systems (Shanghai) Co., Ltd.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Generated file, do not edit. Change the scheme in hal_espressif and regenerate:
+ *   python3 zephyr/scripts/partitions/esp_genpartition.py
+ *     -s zephyr/scripts/partitions/schemes/default.yml -b 0x2000 $ZEPHYR_BASE/dts/vendor/espressif
+ */
+
+&flash0 {
+	partitions {
+		ranges;
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		boot_partition: partition@2000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x2000 DT_SIZE_K(112)>;
+			label = "mcuboot";
+		};
+
+		sys_partition: partition@1e000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x1e000 DT_SIZE_K(8)>;
+			label = "sys";
+		};
+
+		slot0_partition: partition@20000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x20000 DT_SIZE_K(1792)>;
+			label = "image-0";
+		};
+
+		slot1_partition: partition@1e0000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x1e0000 DT_SIZE_K(1792)>;
+			label = "image-1";
+		};
+
+		slot0_lpcore_partition: partition@3a0000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x3a0000 DT_SIZE_K(32)>;
+			label = "image-0-lpcore";
+		};
+
+		slot1_lpcore_partition: partition@3a8000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x3a8000 DT_SIZE_K(32)>;
+			label = "image-1-lpcore";
+		};
+
+		storage_partition: partition@3b0000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x3b0000 DT_SIZE_K(192)>;
+			label = "storage";
+		};
+
+		coredump_partition: partition@3ff000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x3ff000 DT_SIZE_K(4)>;
+			label = "coredump";
+		};
+	};
+};
+
+/* Remaining flash size is 0kB
+ * Last used address is 0x3FFFFF
+ */

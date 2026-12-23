@@ -1,0 +1,9 @@
+# Waveshare ESP32-C5-MINI-KIT board configuration
+
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config BOARD_ESP32C5_MINI_KIT
+	select SOC_ESP32C5
+	select SOC_ESP32C5_HPCORE if BOARD_ESP32C5_MINI_KIT_ESP32C5_HPCORE
+	select SOC_ESP32C5_LPCORE if BOARD_ESP32C5_MINI_KIT_ESP32C5_LPCORE
