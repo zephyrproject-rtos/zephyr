@@ -1,0 +1,19 @@
+/*
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	chosen {
+		zephyr,entropy = &virtio_entropy;
+	};
+};
+
+&virtio_mmio3 {
+	status = "okay";
+
+	virtio_entropy: virtio_entropy {
+		compatible = "virtio,device4";
+		status = "okay";
+	};
+};
