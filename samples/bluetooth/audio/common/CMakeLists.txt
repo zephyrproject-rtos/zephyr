@@ -6,6 +6,7 @@
 target_include_directories(app PRIVATE ${CMAKE_CURRENT_LIST_DIR}/include)
 target_sources_ifdef(CONFIG_SAMPLE_BT_AUDIO_CAPTURE app PRIVATE
   "${CMAKE_CURRENT_LIST_DIR}/audio_capture.c"
+  "${CMAKE_CURRENT_LIST_DIR}/lc3_encode.c"
 )
 target_sources_ifdef(CONFIG_SAMPLE_BT_AUDIO_PLAYBACK app PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}/audio_playback.c

@@ -552,11 +552,19 @@ static void stream_stopped_cb(struct bt_bap_stream *stream, uint8_t reason)
 	}
 }
 
+static void stream_disconnected_cb(struct bt_bap_stream *stream, uint8_t reason)
+{
+	ARG_UNUSED(reason);
+	if (IS_ENABLED(CONFIG_SAMPLE_BT_AUDIO_CAPTURE)) {
+		sample_bt_audio_capture_reset(stream);
+	}
+}
+
 /* Runs after stopped, also on ACL disconnect, so the stream is forgotten only once idle. */
 static void stream_released_cb(struct bt_bap_stream *stream)
 {
 	if (IS_ENABLED(CONFIG_SAMPLE_BT_AUDIO_CAPTURE)) {
-		sample_bt_audio_capture_stop(stream);
+		sample_bt_audio_capture_reset(stream);
 	}
 	if (stream == sink_stream) {
 		sink_stream = NULL;
@@ -564,11 +572,15 @@ static void stream_released_cb(struct bt_bap_stream *stream)
 }
 
 static struct bt_bap_stream_ops stream_ops = {
-	.enabled    = stream_enabled_cb,
-	.started    = stream_started_cb,
-	.stopped    = stream_stopped_cb,
-	.released   = stream_released_cb,
-	.recv       = stream_recv_cb,
+	.enabled      = stream_enabled_cb,
+	.started      = stream_started_cb,
+	.stopped      = stream_stopped_cb,
+	.disconnected = stream_disconnected_cb,
+	.released     = stream_released_cb,
+	.recv         = stream_recv_cb,
+#if defined(CONFIG_SAMPLE_BT_AUDIO_CAPTURE)
+	.sent         = sample_bt_audio_capture_sent,
+#endif
 };
 
 static void connected(struct bt_conn *conn, uint8_t err)
