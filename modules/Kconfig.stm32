@@ -960,34 +960,33 @@ config USE_STM32_UTIL_I3C
 	  Enable STM32Cube I3C Timing Utility functions (UTILS) module driver
 
 config USE_STM32_HAL_PSA_CRYPTO_DRIVERS
-	bool "STM32 PSA crypto drivers [EXPERIMENTAL]"
+	bool "STM32 PSA crypto drivers"
 	depends on MBEDTLS_PSA_CRYPTO_C
+	default y
 	select HAS_STM32LIB
-	select EXPERIMENTAL
 
 if USE_STM32_HAL_PSA_CRYPTO_DRIVERS
 
 config USE_STM32_HAL_PSA_CRYPTO_DRIVERS_AES
 	bool "STM32 AES PSA crypto driver"
-	default y if $(dt_has_compat,$(DT_COMPAT_ST_STM32_AES))
+	default y if DT_HAS_ST_STM32_AES_ENABLED
 	select USE_STM32_HAL_AES if STM32_HAL2
 	select USE_STM32_HAL_CRYP if !STM32_HAL2
 	select USE_STM32_HAL_CRYP_EX if !STM32_HAL2
 
 config USE_STM32_HAL_PSA_CRYPTO_DRIVERS_CRYP
 	bool "STM32 CRYP PSA crypto driver"
-	default y if $(dt_has_compat,$(DT_COMPAT_ST_STM32_CRYP))
+	default y if DT_HAS_ST_STM32_CRYP_ENABLED
 	select USE_STM32_HAL_CRYP
 	select USE_STM32_HAL_CRYP_EX
 
 config USE_STM32_HAL_PSA_CRYPTO_DRIVERS_SAES
 	bool "STM32 SAES PSA crypto driver"
-	default y if $(dt_has_compat,$(DT_COMPAT_ST_STM32_SAES))
 	select USE_STM32_HAL_PSA_CRYPTO_DRIVERS_AES
 
 config USE_STM32_HAL_PSA_CRYPTO_DRIVERS_HASH
 	bool "STM32 HASH PSA crypto driver"
-	default y if $(dt_has_compat,$(DT_COMPAT_ST_STM32_HASH))
+	default y if DT_HAS_ST_STM32_HASH_ENABLED
 	select USE_STM32_HAL_HASH
 	select USE_STM32_HAL_HASH_EX
 
@@ -1000,6 +999,27 @@ config USE_STM32_HAL_PSA_CRYPTO_DRIVERS_RNG
 	  PSA Crypto relies on the Zephyr entropy driver.
 	  Keep this config disabled unless you want to bypass Zephyr
 	  entropy driver.
+
+config USE_STM32_HAL_PSA_CRYPTO_DRIVERS_PM
+	bool "STM32 PSA crypto drivers PM suspend/resume"
+	default n if PM
+	default y
+	help
+	  When enabled, the PSA Crypto drivers rely on PM suspend/resume
+	  handlers to preserve the drivers hardware state when system
+	  enters a low power state where such hardware state may be lost.
+
+	  When disabled, drivers hardware context is saved/restored on
+	  PSA Crypto API function exit/entry to prevent it is lost due
+	  to a PM transition between PSA Crypto API function calls.
+
+	  Current crypto driver integration in TF PSA Crypto module does
+	  not provide any driver suspend/resume hooks, hence the feature is
+	  default disabled when CONFIG_PM is enabled.
+
+	  For performance reasons, to prevent saving/restoring hardware
+	  contexts if not needed, this configuration symbol is enabled
+	  when CONFIG_PM is disabled.
 
 endif # USE_HAL_STM32_PSA_CRYPTO_DRIVERS
 
