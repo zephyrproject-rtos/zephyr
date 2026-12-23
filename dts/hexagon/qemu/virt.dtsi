@@ -39,60 +39,68 @@
 		status = "disabled";
 	};
 
-	virtio_mmio@11000000 {
+	virtio_mmio0: virtio_mmio@11000000 {
 		compatible = "virtio,mmio";
-		reg = <0x11000000 DT_SIZE_M(16)>;
-		interrupts = <0x12 0x00>;
+		reg = <0x11000000 0x1000>;
+		interrupts = <0x30 0x00>;
 		interrupt-parent = <&intc>;
+		status = "disabled";
 	};
 
-	virtio_mmio@12000000 {
+	virtio_mmio1: virtio_mmio@11001000 {
 		compatible = "virtio,mmio";
-		reg = <0x12000000 DT_SIZE_M(16)>;
-		interrupts = <0x13 0x00>;
+		reg = <0x11001000 0x1000>;
+		interrupts = <0x31 0x00>;
 		interrupt-parent = <&intc>;
+		status = "disabled";
 	};
 
-	virtio_mmio@13000000 {
+	virtio_mmio2: virtio_mmio@11002000 {
 		compatible = "virtio,mmio";
-		reg = <0x13000000 DT_SIZE_M(16)>;
-		interrupts = <0x14 0x00>;
+		reg = <0x11002000 0x1000>;
+		interrupts = <0x32 0x00>;
 		interrupt-parent = <&intc>;
+		status = "disabled";
 	};
 
-	virtio_mmio@14000000 {
+	virtio_mmio3: virtio_mmio@11003000 {
 		compatible = "virtio,mmio";
-		reg = <0x14000000 DT_SIZE_M(16)>;
-		interrupts = <0x15 0x00>;
+		reg = <0x11003000 0x1000>;
+		interrupts = <0x33 0x00>;
 		interrupt-parent = <&intc>;
+		status = "disabled";
 	};
 
-	virtio_mmio@15000000 {
+	virtio_mmio4: virtio_mmio@11004000 {
 		compatible = "virtio,mmio";
-		reg = <0x15000000 DT_SIZE_M(16)>;
-		interrupts = <0x16 0x00>;
+		reg = <0x11004000 0x1000>;
+		interrupts = <0x34 0x00>;
 		interrupt-parent = <&intc>;
+		status = "disabled";
 	};
 
-	virtio_mmio@16000000 {
+	virtio_mmio5: virtio_mmio@11005000 {
 		compatible = "virtio,mmio";
-		reg = <0x16000000 DT_SIZE_M(16)>;
-		interrupts = <0x17 0x00>;
+		reg = <0x11005000 0x1000>;
+		interrupts = <0x35 0x00>;
 		interrupt-parent = <&intc>;
+		status = "disabled";
 	};
 
-	virtio_mmio@17000000 {
+	virtio_mmio6: virtio_mmio@11006000 {
 		compatible = "virtio,mmio";
-		reg = <0x17000000 DT_SIZE_M(16)>;
-		interrupts = <0x18 0x00>;
+		reg = <0x11006000 0x1000>;
+		interrupts = <0x36 0x00>;
 		interrupt-parent = <&intc>;
+		status = "disabled";
 	};
 
-	virtio_mmio@18000000 {
+	virtio_mmio7: virtio_mmio@11007000 {
 		compatible = "virtio,mmio";
-		reg = <0x18000000 DT_SIZE_M(16)>;
-		interrupts = <0x19 0x00>;
+		reg = <0x11007000 0x1000>;
+		interrupts = <0x37 0x00>;
 		interrupt-parent = <&intc>;
+		status = "disabled";
 	};
 
 	memory@80000000 {

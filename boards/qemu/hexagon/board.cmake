@@ -15,10 +15,21 @@ endif()
 # The default CPU of the virt machine differs between QEMU versions. Pin it to
 # the version of the loadlinux passed below.
 set(QEMU_CPU_TYPE v73)
+
+# virtio-mmio-bus.N is the transport of virtio_mmioN in the devicetree.
+# Devices use: 0 block, 1 filesystem, 2 network, 3 entropy, 4 console.
+if(CONFIG_ENTROPY_VIRTIO)
+  set(QEMU_VIRTIO_ENTROPY_FLAGS -device virtio-rng-device,bus=virtio-mmio-bus.3)
+endif()
+
+# The block device itself is added by cmake/emu/qemu/virtio_blk.cmake.
+set(QEMU_VIRTIO_BLK_TRANSPORT bus=virtio-mmio-bus.0)
+
 set(QEMU_BOARD_FLAGS
   -machine virt
   -cpu ${QEMU_CPU_TYPE}
   -m 4G
+  ${QEMU_VIRTIO_ENTROPY_FLAGS}
 )
 
 set(QEMU_SMP_FLAGS -smp cpus=${CONFIG_MP_MAX_NUM_CPUS})
