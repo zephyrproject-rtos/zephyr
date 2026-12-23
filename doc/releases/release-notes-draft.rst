@@ -69,8 +69,8 @@ Libraries / Subsystems
   * xtensa: Thread-local storage can now be used on cores without a THREADPTR
     register, such as sample_controller32, by enabling
     :kconfig:option:`CONFIG_XTENSA_EMULATED_TLS`. Userspace is not supported in
-    this mode. The option also enables thread-local storage with xt-clang, which
-    only supports emulated TLS.
+    this mode. The option also supports xt-clang and GCC toolchains built
+    without native TLS support, even on cores with THREADPTR.
 
   * xtensa: :c:func:`barrier_dsync_fence_full` now emits ``EXTW`` and
     :c:func:`barrier_isync_fence_full` ``ISYNC``, and the barrier API emits

@@ -48,8 +48,10 @@ size_t arch_tls_stack_setup(struct k_thread *new_thread, char *stack_ptr)
 
 #elif defined(CONFIG_XTENSA_EMULATED_TLS)
 
-#if XCHAL_HAVE_THREADPTR && !defined(__XT_CLANG__)
-#error "CONFIG_XTENSA_EMULATED_TLS on a core with THREADPTR requires xt-clang"
+/* GCC exposes __builtin_thread_pointer only when it supports native TLS. */
+#if XCHAL_HAVE_THREADPTR && !defined(__XT_CLANG__) &&                                              \
+	(!defined(__has_builtin) || HAS_BUILTIN(__builtin_thread_pointer))
+#error "CONFIG_XTENSA_EMULATED_TLS requires a compiler that emits emulated TLS"
 #endif
 
 LOG_MODULE_DECLARE(os, CONFIG_KERNEL_LOG_LEVEL);
