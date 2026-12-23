@@ -27,6 +27,7 @@
 #include <stdint.h>
 
 #include <zephyr/net/net_ip.h>
+#include <zephyr/net/stun.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -60,6 +61,50 @@ struct ice_candidate {
 };
 
 /** @cond INTERNAL_HIDDEN */
+
+/* Lengths of the values of PRIORITY and of ICE-CONTROLLED and ICE-CONTROLLING
+ * (RFC 8445 section 16.1).
+ */
+#define ICE_CHECK_PRIORITY_LEN   4U
+#define ICE_CHECK_TIEBREAKER_LEN 8U
+
+/* Room for the largest request: USERNAME of two username fragments and a colon,
+ * PRIORITY, the role, USE-CANDIDATE, MESSAGE-INTEGRITY and FINGERPRINT.
+ */
+#define ICE_CHECK_REQUEST_SIZE                                                                     \
+	(STUN_HEADER_SIZE + STUN_ATTR_SIZE(2U * CONFIG_ICE_UFRAG_MAX_LEN + 1U) +                   \
+	 STUN_ATTR_SIZE(ICE_CHECK_PRIORITY_LEN) + STUN_ATTR_SIZE(ICE_CHECK_TIEBREAKER_LEN) +       \
+	 STUN_ATTR_SIZE(0U) + STUN_ATTR_SIZE(STUN_INTEGRITY_LEN) +                                 \
+	 STUN_ATTR_SIZE(STUN_FINGERPRINT_LEN))
+
+/* Unknown attributes of a request that its 420 error response lists. */
+#define ICE_CHECK_UNKNOWN_MAX 4U
+
+/* Lengths in a response: the class and number of ERROR-CODE before the reason
+ * phrase, the longest reason phrase, "Unknown Attribute", and the value of
+ * XOR-MAPPED-ADDRESS with an IPv6 address.
+ */
+#define ICE_CHECK_ERROR_CODE_LEN  4U
+#define ICE_CHECK_REASON_MAX_LEN  17U
+#define ICE_CHECK_XOR_ADDRESS_LEN 20U
+
+/* Room for the largest response: the 420 error with its list of attributes,
+ * MESSAGE-INTEGRITY-SHA256 and FINGERPRINT. A success response is smaller.
+ */
+#define ICE_CHECK_RESPONSE_SIZE                                                                    \
+	(STUN_HEADER_SIZE + STUN_ATTR_SIZE(ICE_CHECK_ERROR_CODE_LEN + ICE_CHECK_REASON_MAX_LEN) +  \
+	 STUN_ATTR_SIZE(sizeof(uint16_t) * ICE_CHECK_UNKNOWN_MAX) +                                \
+	 STUN_ATTR_SIZE(STUN_INTEGRITY_SHA256_MAX_LEN) + STUN_ATTR_SIZE(STUN_FINGERPRINT_LEN))
+
+/* The short-term credentials of the checks (RFC 8445 section 7.2.2): strings
+ * that end with a null character; the peer's are empty until they are known.
+ */
+struct ice_credentials {
+	char local_ufrag[CONFIG_ICE_UFRAG_MAX_LEN + 1];
+	char local_password[CONFIG_ICE_PASSWORD_MAX_LEN + 1];
+	char remote_ufrag[CONFIG_ICE_UFRAG_MAX_LEN + 1];
+	char remote_password[CONFIG_ICE_PASSWORD_MAX_LEN + 1];
+};
 
 /* A local candidate: it is on the socket number base. */
 struct ice_local_candidate {

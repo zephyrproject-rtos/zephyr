@@ -38,4 +38,22 @@ config ICE_MAX_PAIRS
 	  agent checks. When more pairs form, the ones of the lowest
 	  priority are left out.
 
+config ICE_UFRAG_MAX_LEN
+	int "Longest username fragment, in characters"
+	default 32
+	range 4 253
+	help
+	  The longest username fragment an agent takes, its own or the
+	  one of the peer. RFC 8445 section 5.3 asks for at least 24 bits
+	  of randomness in it, which is four characters of base64.
+
+config ICE_PASSWORD_MAX_LEN
+	int "Longest password, in characters"
+	default 32
+	range 22 255
+	help
+	  The longest password an agent takes, its own or the one of the
+	  peer. RFC 8445 section 5.3 asks for at least 128 bits of
+	  randomness in it, which is 22 characters of base64.
+
 endif # ICE
