@@ -1960,6 +1960,10 @@ static void bt_hci_le_past_received_common(struct net_buf *buf)
 					 mode == BT_HCI_LE_PAST_MODE_SYNC_FILTER_DUPLICATES;
 	}
 
+	if (!sync_info.recv_enabled) {
+		atomic_set_bit(per_adv_sync->flags, BT_PER_ADV_SYNC_RECV_DISABLED);
+	}
+
 #if defined(CONFIG_BT_PER_ADV_SYNC_RSP)
 	sync_info.num_subevents = per_adv_sync->num_subevents;
 	sync_info.subevent_interval = per_adv_sync->subevent_interval;
