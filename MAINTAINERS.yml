@@ -8326,13 +8326,20 @@ Xilinx Platforms:
     - venodela
   files:
     - boards/amd/
+    - drivers/*/*amd_*
     - drivers/*/*xilinx*
     - drivers/*/*xlnx*
     - drivers/*/*zynq*
     - dts/*/xilinx/
+    - dts/bindings/*/amd,*
     - dts/bindings/*/*xlnx*
     - include/zephyr/*/*/*xlnx*
     - soc/xlnx/
+  files-exclude:
+    - drivers/*/*amd_acp*
+    - dts/bindings/*/amd,acp-*
+    - dts/bindings/dai/amd,*
+    - dts/bindings/sensor/amd,sb-tsi.yaml
   labels:
     - "platform: Xilinx"
 
