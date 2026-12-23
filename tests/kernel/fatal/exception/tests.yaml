@@ -17,6 +17,8 @@ tests:
     extra_args: CONF_FILE=prj.conf
     filter: CONFIG_ARCH_HAS_STACK_PROTECTION
     arch_allow: arc
+    integration_platforms:
+      - nsim/nsim_em
     extra_configs:
       - CONFIG_OVERRIDE_FRAME_POINTER_DEFAULT=y
       - CONFIG_OMIT_FRAME_POINTER=y

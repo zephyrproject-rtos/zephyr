@@ -41,6 +41,8 @@ tests:
   kernel.memory_protection.userspace.gap_filling.arc:
     filter: CONFIG_ARCH_HAS_USERSPACE and CONFIG_MPU_REQUIRES_NON_OVERLAPPING_REGIONS
     arch_allow: arc
+    integration_platforms:
+      - nsim/nsim_sem
     extra_args: CONFIG_MPU_GAP_FILLING=y
   kernel.memory_protection.userspace.gap_filling.arm:
     filter: CONFIG_ARCH_HAS_USERSPACE and CONFIG_MPU_REQUIRES_NON_OVERLAPPING_REGIONS
