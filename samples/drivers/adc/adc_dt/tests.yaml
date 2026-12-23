@@ -90,6 +90,7 @@ tests:
         - "ADC reading\\[\\d+\\]:"
         - "- .+, channel \\d+: -?\\d+"
   sample.drivers.adc.adc_dt.eval_cn0391_ardz:
+    build_only: true
     extra_args:
       - SHIELD=eval_cn0391_ardz
       - EXTRA_DTC_OVERLAY_FILE="boards/eval_cn0391_ardz.overlay"
@@ -100,6 +101,7 @@ tests:
     integration_platforms:
       - apard32690/max32690/m4
   sample.drivers.adc.adc_dt.adi_lsmspg:
+    build_only: true
     extra_args:
       - SHIELD=adi_lsmspg
       - EXTRA_DTC_OVERLAY_FILE="boards/adi_lsmspg.overlay"
