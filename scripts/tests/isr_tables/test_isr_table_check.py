@@ -461,6 +461,16 @@ def test_generated_debug_symtab_can_move_data_sections(tmp_path, change, userspa
         assert any(c["name"] == failed_check and not c["passed"] for c in report["checks"])
 
 
+@pytest.mark.parametrize("bits", [32, 64])
+def test_userspace_allows_only_generated_symtab_growth(tmp_path, bits):
+    prelinked = elf_fixture(
+        tmp_path / "pre1.elf", bits=bits, userspace=True, debug_symtab_size=bits // 8
+    )
+    final = elf_fixture(tmp_path / "final.elf", bits=bits, userspace=True, debug_symtab_size=128)
+    code, report = check(tmp_path, manifest_fixture(tmp_path, bits=bits), final, prelinked)
+    assert code == 0, report
+
+
 @pytest.mark.parametrize("final_offset,passed", [(0, True), (4, False)])
 def test_debug_symtab_can_reduce_alignment_padding_before_data(tmp_path, final_offset, passed):
     prelinked = elf_fixture(

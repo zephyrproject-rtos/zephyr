@@ -527,6 +527,9 @@ def check_stages(prelinked, final, manifest, checks):
     before = prelinked.public_objects()
     after = final.public_objects()
     debug_table_grew = generated_debug_table_grew(prelinked, final, before, after)
+    # Userspace records kernel object addresses from the prelinked image.
+    # Only the generated symbol table itself may change in that case.
+    userspace = any(image.unique("CONFIG_USERSPACE") is not None for image in (prelinked, final))
     common = sorted(before.keys() & after.keys())
     for symbol in common:
         if (
@@ -547,7 +550,11 @@ def check_stages(prelinked, final, manifest, checks):
         old, new = before[symbol], after[symbol]
         label = f"stage.{symbol}"
         checks.equal(label + ".type", new["type"], old["type"])
-        if debug_table_grew and old["type"] == new["type"] == "STT_OBJECT":
+        if (
+            debug_table_grew
+            and old["type"] == new["type"] == "STT_OBJECT"
+            and (not userspace or symbol in (DEBUG_SYMTAB_ENTRIES, DEBUG_SYMTAB_INFO))
+        ):
             check_debug_data_offset(prelinked, final, before, after, symbol, checks)
             if symbol == DEBUG_SYMTAB_ENTRIES:
                 continue
@@ -648,11 +655,6 @@ def check_debug_data_offset(prelinked, final, before, after, symbol, checks):
 
 
 def generated_debug_table_grew(prelinked, final, before, after):
-    if (
-        prelinked.unique("CONFIG_USERSPACE") is not None
-        or final.unique("CONFIG_USERSPACE") is not None
-    ):
-        return False
     stub = before.get(DEBUG_SYMTAB_ENTRIES)
     generated = after.get(DEBUG_SYMTAB_ENTRIES)
     return (

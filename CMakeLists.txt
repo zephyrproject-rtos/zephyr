@@ -1508,16 +1508,24 @@ set(ZEPHYR_LINK_STAGE_EXECUTABLE zephyr_pre${ZEPHYR_CURRENT_LINKER_PASS})
 list(APPEND LINKER_PASS_${ZEPHYR_CURRENT_LINKER_PASS}_DEFINE "LINKER_ZEPHYR_PREBUILT")
 
 if(CONFIG_SYMTAB)
-  add_custom_command(
-    OUTPUT symtab.c
-    COMMAND
-    ${PYTHON_EXECUTABLE}
-    ${ZEPHYR_BASE}/scripts/build/gen_symtab.py
-    -k $<TARGET_FILE:${ZEPHYR_LINK_STAGE_EXECUTABLE}>
-    -o symtab.c
-    DEPENDS ${ZEPHYR_LINK_STAGE_EXECUTABLE}
-    COMMAND_EXPAND_LISTS
-  )
+  function(zephyr_generate_symtab source_target output)
+    set(generator ${ZEPHYR_BASE}/scripts/build/gen_symtab.py)
+    add_custom_command(
+      OUTPUT ${output}
+      COMMAND ${PYTHON_EXECUTABLE} ${generator} -k $<TARGET_FILE:${source_target}> -o ${output}
+      DEPENDS ${source_target} ${generator}
+      VERBATIM
+    )
+  endfunction()
+
+  # Size the entries and names before pre1 fixes kernel object addresses and
+  # ISR table boundaries. Regenerate the final table with pre1 code addresses.
+  if(CONFIG_USERSPACE OR CONFIG_ISR_TABLES_LOCAL_DECLARATION)
+    zephyr_generate_symtab(zephyr_pre0 symtab_prebuilt.c)
+    set(prebuilt_symtab_source symtab_prebuilt.c)
+  endif()
+
+  zephyr_generate_symtab(${ZEPHYR_LINK_STAGE_EXECUTABLE} symtab.c)
   set_property(GLOBAL APPEND PROPERTY GENERATED_KERNEL_SOURCE_FILES symtab.c)
 endif()
 
@@ -1677,6 +1685,7 @@ get_property(GKSF GLOBAL PROPERTY GENERATED_KERNEL_SOURCE_FILES)
 add_executable(${ZEPHYR_LINK_STAGE_EXECUTABLE}
   misc/empty_file.c
   ${GASF}
+  ${prebuilt_symtab_source}
   ${ISR_TABLES_GENERATED_SOURCES}
 )
 toolchain_ld_link_elf(
