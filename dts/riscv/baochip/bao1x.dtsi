@@ -89,6 +89,20 @@
 		};
 
 		/*
+		 * Four timers of four outputs each, on PCLK. The interrupts are
+		 * the events of the timers.
+		 */
+		pwm: pwm@50120000 {
+			compatible = "baochip,bao1x-pwm";
+			reg = <0x50120000 0x150>;
+			interrupt-parent = <&irqarray9>;
+			interrupts = <12>, <13>, <14>, <15>;
+			clock-frequency = <43750000>;
+			#pwm-cells = <3>;
+			status = "disabled";
+		};
+
+		/*
 		 * The IOX: the functions of the pins, and ports A to F of the GPIO,
 		 * which share eight interrupts, each for any one pin.
 		 */
