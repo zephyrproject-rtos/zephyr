@@ -1,0 +1,25 @@
+/*
+ * Copyright (c) 2026 Texas Instruments Incorporated
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * TIMA0 CCP0 on PA8 (push-pull; the board default PA0 is open-drain). The
+ * output changes between 50 % duty and idle every 5 periods.
+ */
+
+/ {
+	aliases {
+		pwm-0 = &pwma0;
+	};
+};
+
+/* About 1000 timer ticks per 1 ms period */
+&tima0 {
+	ti,clk-prescaler = <3>;
+};
+
+&pwma0 {
+	pinctrl-0 = <&tima0_ccp0_pa8>;
+};
