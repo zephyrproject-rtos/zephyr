@@ -2463,6 +2463,32 @@ static ZTEST(bt_past, test_past_mode_after_disconnection)
 
 	bt_conn_drop(&test_conn);
 }
+
+/* A sync that is transferred with the reports disabled can have them enabled.
+ * They are disabled by the default mode that the connection was created with,
+ * which a later default does not change.
+ */
+static ZTEST(bt_past, test_past_recv_enable)
+{
+	int err;
+
+	zassert_ok(bt_le_per_adv_sync_transfer_subscribe(NULL, &past_no_reports),
+		   "Subscribing by default failed");
+	connect_as_peripheral();
+	zassert_ok(bt_le_per_adv_sync_transfer_subscribe(NULL, &past_reports),
+		   "Changing the default failed");
+
+	past_received();
+	zassert_ok(k_sem_take(&synced_sem, K_SECONDS(1)), "No sync was transferred");
+	zexpect_false(synced_recv_enabled, "Reports are enabled for the transferred sync");
+
+	err = bt_le_per_adv_sync_recv_enable(synced_sync);
+	zexpect_ok(err, "Enabling the reports failed (%d)", err);
+	zexpect_equal(sent_count(BT_HCI_OP_LE_SET_PER_ADV_RECV_ENABLE), 1U,
+		      "The controller was not told to enable the reports");
+
+	bt_conn_drop(&test_conn);
+}
 #endif /* CONFIG_BT_PER_ADV_SYNC_TRANSFER_RECEIVER */
 
 ZTEST_SUITE(bt_conn_tx, NULL, NULL, before, NULL, NULL);
