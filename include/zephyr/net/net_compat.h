@@ -46,6 +46,7 @@ extern "C" {
 #define PF_NET_MGMT NET_PF_NET_MGMT
 #define PF_LOCAL    NET_PF_LOCAL
 #define PF_UNIX     NET_PF_UNIX
+#define PF_VSOCK    NET_PF_VSOCK
 
 #define AF_UNSPEC      NET_PF_UNSPEC
 #define AF_INET        NET_PF_INET
@@ -55,6 +56,7 @@ extern "C" {
 #define AF_NET_MGMT    NET_PF_NET_MGMT
 #define AF_LOCAL       NET_PF_LOCAL
 #define AF_UNIX        NET_PF_UNIX
+#define AF_VSOCK       NET_PF_VSOCK
 
 #define IPPROTO_IP        NET_IPPROTO_IP
 #define IPPROTO_ICMP      NET_IPPROTO_ICMP
@@ -98,6 +100,7 @@ extern "C" {
 #define sockaddr_can     net_sockaddr_can
 #define sockaddr_un      net_sockaddr_un
 #define sockaddr_nm      net_sockaddr_nm
+#define sockaddr_vm      net_sockaddr_vm
 #define sockaddr_ptr     net_sockaddr_ptr
 #define sockaddr_in_ptr  net_sockaddr_in_ptr
 #define sockaddr_in6_ptr net_sockaddr_in6_ptr
@@ -139,6 +142,12 @@ extern "C" {
 #define INET6_ADDRSTRLEN       NET_INET6_ADDRSTRLEN
 #define IN6ADDR_ANY_INIT       NET_IN6ADDR_ANY_INIT
 #define IN6ADDR_LOOPBACK_INIT  NET_IN6ADDR_LOOPBACK_INIT
+
+#define VMADDR_CID_ANY        NET_VMADDR_CID_ANY
+#define VMADDR_PORT_ANY       NET_VMADDR_PORT_ANY
+#define VMADDR_CID_HYPERVISOR NET_VMADDR_CID_HYPERVISOR
+#define VMADDR_CID_LOCAL      NET_VMADDR_CID_LOCAL
+#define VMADDR_CID_HOST       NET_VMADDR_CID_HOST
 
 #if !defined(IFNAMSIZ)
 #define IFNAMSIZ NET_IFNAMSIZ
