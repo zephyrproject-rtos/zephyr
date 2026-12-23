@@ -263,17 +263,7 @@ prepare_cl_cte_rx_enable_cmd_params(struct net_buf **buf, struct bt_le_per_adv_s
 				    bool enable)
 {
 	struct bt_hci_cp_le_set_cl_cte_sampling_enable *cp;
-	uint8_t switch_pattern_len;
 
-	if (params->cte_types & BT_DF_CTE_TYPE_AOA) {
-		switch_pattern_len = params->num_ant_ids;
-	} else {
-		switch_pattern_len = ARRAY_SIZE(df_dummy_switch_pattern);
-	}
-
-	/* If CTE Rx is enabled, command parameters total length must include
-	 * antenna ids, so command size if extended by num_and_ids.
-	 */
 	*buf = bt_hci_cmd_alloc(K_FOREVER);
 	if (!(*buf)) {
 		return -ENOBUFS;
@@ -293,6 +283,7 @@ prepare_cl_cte_rx_enable_cmd_params(struct net_buf **buf, struct bt_le_per_adv_s
 
 		if (params->cte_types & BT_DF_CTE_TYPE_AOA) {
 			cp->slot_durations = params->slot_durations;
+			cp->switch_pattern_len = params->num_ant_ids;
 			ant_ids = params->ant_ids;
 		} else {
 			/* Those values are put here due to constraints from HCI command
@@ -301,10 +292,10 @@ prepare_cl_cte_rx_enable_cmd_params(struct net_buf **buf, struct bt_le_per_adv_s
 			 * receive for AoD mode (e.g. device equipped with single antenna).
 			 */
 			cp->slot_durations = BT_HCI_LE_ANTENNA_SWITCHING_SLOT_2US;
+			cp->switch_pattern_len = ARRAY_SIZE(df_dummy_switch_pattern);
 			ant_ids = &df_dummy_switch_pattern[0];
 		}
 
-		cp->switch_pattern_len = switch_pattern_len;
 		dest_ant_ids = net_buf_add(*buf, cp->switch_pattern_len);
 		memcpy(dest_ant_ids, ant_ids, cp->switch_pattern_len);
 	}
@@ -548,17 +539,7 @@ static int prepare_conn_cte_rx_enable_cmd_params(struct net_buf **buf, struct bt
 						 bool enable)
 {
 	struct bt_hci_cp_le_set_conn_cte_rx_params *cp;
-	uint8_t switch_pattern_len;
 
-	if (params->cte_types & BT_DF_CTE_TYPE_AOA) {
-		switch_pattern_len = params->num_ant_ids;
-	} else {
-		switch_pattern_len = ARRAY_SIZE(df_dummy_switch_pattern);
-	}
-
-	/* If CTE Rx is enabled, command parameters total length must include
-	 * antenna ids, so command size if extended by num_and_ids.
-	 */
 	*buf = bt_hci_cmd_alloc(K_FOREVER);
 	if (!(*buf)) {
 		return -ENOBUFS;
@@ -576,6 +557,7 @@ static int prepare_conn_cte_rx_enable_cmd_params(struct net_buf **buf, struct bt
 
 		if (params->cte_types & BT_DF_CTE_TYPE_AOA) {
 			cp->slot_durations = params->slot_durations;
+			cp->switch_pattern_len = params->num_ant_ids;
 			ant_ids = params->ant_ids;
 		} else {
 			/* Those values are put here due to constraints from HCI command
@@ -586,10 +568,10 @@ static int prepare_conn_cte_rx_enable_cmd_params(struct net_buf **buf, struct bt
 			 * to check correctness of all parameters always.
 			 */
 			cp->slot_durations = BT_HCI_LE_ANTENNA_SWITCHING_SLOT_2US;
+			cp->switch_pattern_len = ARRAY_SIZE(df_dummy_switch_pattern);
 			ant_ids = &df_dummy_switch_pattern[0];
 		}
 
-		cp->switch_pattern_len = switch_pattern_len;
 		dest_ant_ids = net_buf_add(*buf, cp->switch_pattern_len);
 		(void)memcpy(dest_ant_ids, ant_ids, cp->switch_pattern_len);
 	}
