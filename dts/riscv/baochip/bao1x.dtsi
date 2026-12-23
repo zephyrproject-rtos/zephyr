@@ -117,6 +117,32 @@
 			status = "disabled";
 		};
 
+		spi1: spi@50106000 {
+			compatible = "baochip,bao1x-spi";
+			reg = <0x50106000 0x1000>;
+			interrupt-parent = <&irqarray6>;
+			interrupts = <4>, <5>, <6>, <7>;
+			interrupt-names = "rx", "tx", "cmd", "eot";
+			clocks = <&udma_clk 5>;
+			memory-regions = <&ifram0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		spi2: spi@50107000 {
+			compatible = "baochip,bao1x-spi";
+			reg = <0x50107000 0x1000>;
+			interrupt-parent = <&irqarray6>;
+			interrupts = <8>, <9>, <10>, <11>;
+			interrupt-names = "rx", "tx", "cmd", "eot";
+			clocks = <&udma_clk 6>;
+			memory-regions = <&ifram0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
 		/*
 		 * The IOX: the functions of the pins, and ports A to F of the GPIO,
 		 * which share eight interrupts, each for any one pin.
