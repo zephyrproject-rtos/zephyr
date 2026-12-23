@@ -58,6 +58,16 @@
 			#interrupt-cells = <1>;
 		};
 
+		/* Counts PCLK, an eighth of the clock of the CPU */
+		wdt: watchdog@40041000 {
+			compatible = "baochip,bao1x-wdt";
+			reg = <0x40041000 0x1000>;
+			interrupt-parent = <&irqarray2>;
+			interrupts = <13>;
+			clock-frequency = <43750000>;
+			status = "disabled";
+		};
+
 		/* The gates of the clocks of the uDMA peripherals */
 		udma_clk: clock-controller@50100000 {
 			compatible = "baochip,bao1x-udma-clock";
