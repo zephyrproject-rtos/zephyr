@@ -17,6 +17,7 @@
 #include <kswap.h>
 #include <hexagon_vm.h>
 #include <hexagon_fatal.h>
+#include <hexagon_gdbstub.h>
 #include <irq.h>
 #include <kernel_internal.h>
 
@@ -264,6 +265,10 @@ FUNC_NORETURN void z_hexagon_fatal_error(unsigned int reason)
 	struct arch_esf esf = {0};
 	/* Our allocframe holds the caller's fp and lr, with its sp just above. */
 	const uint32_t *frame = __builtin_frame_address(0);
+
+	if (IS_ENABLED(CONFIG_GDBSTUB)) {
+		z_hexagon_gdb_abort(reason);
+	}
 
 	z_hexagon_get_current_esf(&esf);
 	esf.r31_lr = (uint32_t)(uintptr_t)__builtin_return_address(0);

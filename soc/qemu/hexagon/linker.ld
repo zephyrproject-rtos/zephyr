@@ -17,6 +17,8 @@
 #ifdef CONFIG_MMU
 #define MMU_PAGE_ALIGN . = ALIGN(CONFIG_MMU_PAGE_SIZE);
 #define HDR_MMU_PAGE_ALIGN ALIGN(CONFIG_MMU_PAGE_SIZE)
+/* For arch/common/nocache.ld */
+#define MMU_ALIGN . = ALIGN(CONFIG_MMU_PAGE_SIZE)
 #else
 #define MMU_PAGE_ALIGN
 #define HDR_MMU_PAGE_ALIGN
@@ -55,6 +57,7 @@ SECTIONS
 
     GROUP_START(ROMABLE_REGION)
     __rom_region_start = DT_REG_ADDR(DT_CHOSEN(zephyr_sram));
+    z_mapped_start = __rom_region_start;
 
     /* Reset vector must be at the beginning */
     SECTION_PROLOGUE(.reset.__start,,)
@@ -85,6 +88,8 @@ SECTIONS
         *(.text .text.*)
         *(.gnu.linkonce.t.*)
         #include <zephyr/linker/kobject-text.ld>
+        /* Keep rodata off the last executable page */
+        MMU_PAGE_ALIGN
     } GROUP_LINK_IN(ROMABLE_REGION)
 
     __text_region_end = .;
@@ -125,7 +130,6 @@ SECTIONS
     _app_smem_rom_start = LOADADDR(_APP_SMEM_SECTION_NAME);
 
     _image_ram_start = _app_smem_start;
-    z_mapped_start = _app_smem_start;
 #endif /* CONFIG_USERSPACE */
 
     /*
@@ -146,7 +150,6 @@ SECTIONS
         MMU_PAGE_ALIGN
 #ifndef CONFIG_USERSPACE
         _image_ram_start = .;
-        z_mapped_start = .;
 #endif
         __data_region_start = .;
         __data_start = .;
@@ -238,18 +241,13 @@ SECTIONS
     {
         *(.noinit .noinit.*)
 #if defined(CONFIG_LLEXT) && !defined(CONFIG_LLEXT_CUSTOM_HEAP_PLACEMENT)
-        /* Kept in sync with zephyr/linker/common-noinit.ld, which this
-         * script open-codes rather than includes.  Without these the llext
-         * heaps are orphaned and the linker drops them into IDT_LIST.
-         * Page-aligned so the MMU can change their permissions.
+        /*
+         * Mirrors zephyr/linker/common-noinit.ld, which this script does not
+         * include. Without these the llext heaps are orphaned into IDT_LIST.
          */
-        MMU_PAGE_ALIGN
-        __llext_heap_region_start = .;
         *(.llext_heap)
         *(.llext_ext_heap)
         *(.llext_metadata_heap)
-        MMU_PAGE_ALIGN
-        __llext_heap_region_end = .;
 #endif
         #include <snippets-noinit.ld>
     } GROUP_LINK_IN(RAMABLE_REGION)
@@ -295,3 +293,12 @@ SECTIONS
         _image_end = .;
     } GROUP_LINK_IN(RAMABLE_REGION)
 }
+
+#ifdef CONFIG_MMU
+/* The kernel page table maps the image only within KERNEL_VM */
+ASSERT((__rom_region_start >= CONFIG_KERNEL_VM_BASE) &&
+       (_image_ram_end <= (CONFIG_KERNEL_VM_BASE + CONFIG_KERNEL_VM_SIZE)),
+       "image outside KERNEL_VM")
+/* Image RAM gets its own pages, apart from text and rodata */
+ASSERT((_image_ram_start % CONFIG_MMU_PAGE_SIZE) == 0, "image RAM is not page-aligned")
+#endif

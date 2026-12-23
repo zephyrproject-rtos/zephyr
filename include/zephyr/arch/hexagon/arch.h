@@ -26,6 +26,9 @@
 #include <irq.h>
 #include <irq_connect.h>
 #include <zephyr/sw_isr_table.h>
+#ifdef CONFIG_GDBSTUB
+#include <zephyr/arch/hexagon/gdbstub.h>
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -82,13 +85,20 @@ static inline void arch_nop(void)
 	__asm__ volatile("nop");
 }
 
-#ifdef CONFIG_USERSPACE
+#if defined(CONFIG_USERSPACE) || defined(CONFIG_THREAD_STACK_MEM_MAPPED)
 /*
- * A user thread's stack is mapped U=1 in whole MMU pages, so it must
- * not share a page with anything else.
+ * User and mapped stacks are mapped in whole MMU pages, so they must not
+ * share a page with anything else.
  */
 #define ARCH_THREAD_STACK_OBJ_ALIGN(size)   CONFIG_MMU_PAGE_SIZE
 #define ARCH_THREAD_STACK_SIZE_ADJUST(size) ROUND_UP((size), CONFIG_MMU_PAGE_SIZE)
+#endif
+
+#ifdef CONFIG_THREAD_STACK_MEM_MAPPED
+#define ARCH_KERNEL_STACK_OBJ_ALIGN CONFIG_MMU_PAGE_SIZE
+#endif
+
+#ifdef CONFIG_USERSPACE
 
 /* Memory partition attributes for userspace support */
 typedef uint32_t k_mem_partition_attr_t;
@@ -116,19 +126,6 @@ typedef uint32_t k_mem_partition_attr_t;
 #define K_MEM_PARTITION_IS_READABLE(attr)   ((attr) & 0x01)
 #define K_MEM_PARTITION_IS_WRITABLE(attr)   ((attr) & 0x02)
 #define K_MEM_PARTITION_IS_EXECUTABLE(attr) ((attr) & 0x04)
-
-/**
- * @brief Architecture-specific memory domain data.
- *
- * list holds one dense run of VM_TRANS_TYPE_LINEAR entries per
- * partition, then a chain entry to the shared fixed tail. It is never
- * installed itself: each member user thread's own map chains to it.
- */
-struct arch_mem_domain {
-	struct hexagon_linear_entry
-		list[(CONFIG_MAX_DOMAIN_PARTITIONS * HEXAGON_MEM_DOMAIN_PARTITION_ENTRIES) + 1]
-		__aligned(8);
-};
 
 typedef struct arch_mem_domain arch_mem_domain_t;
 #endif

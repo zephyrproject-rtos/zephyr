@@ -41,6 +41,8 @@ Key supported features
      - Y
    * - Userspace and hardware memory domains
      - Y, with MMU
+   * - Demand paging
+     - Y, with MMU
    * - HVX
      - Y
    * - Stack walk
@@ -99,11 +101,22 @@ Memory management
 Without :kconfig:option:`CONFIG_HEXAGON_MMU`, Zephyr runs on the boot map HVM sets up, which is
 readable, writable and executable everywhere.
 
-With :kconfig:option:`CONFIG_HEXAGON_MMU`, the kernel replaces it with an HVM linear map
-(:zephyr_file:`arch/hexagon/core/mmu.c`) that enforces W^X on the kernel image. HVM keeps one
-identity-mapped translation, so :kconfig:option:`CONFIG_KERNEL_DIRECT_MAP` is required and the
-page size is 4 KB. The HVM kernel image stays mapped for guest mode only, at
-:kconfig:option:`CONFIG_HEXAGON_H2_KERNEL_BASE`.
+With :kconfig:option:`CONFIG_HEXAGON_MMU`, the kernel replaces it with an HVM page table
+(:zephyr_file:`arch/hexagon/core/mmu.c`) that enforces W^X on the kernel image. KERNEL_VM is
+mapped in 4 KB pages, the console and the HVM kernel image in 4 MB blocks. :c:func:`k_mem_map`
+maps page frames at free KERNEL_VM addresses. The HVM kernel image stays mapped for guest mode
+only, at :kconfig:option:`CONFIG_HEXAGON_H2_KERNEL_BASE`.
+
+:c:func:`device_map` maps MMIO registers at their physical address with
+:kconfig:option:`CONFIG_HEXAGON_MMU_DEVICE_MAP_DIRECT`, the default, which selects
+:kconfig:option:`CONFIG_KERNEL_DIRECT_MAP`. With
+:kconfig:option:`CONFIG_HEXAGON_MMU_DEVICE_MAP_VIRT` they are mapped at free KERNEL_VM addresses
+instead.
+
+:kconfig:option:`CONFIG_DEMAND_PAGING` is supported. HVM page tables have no dirty bit, so pages
+are paged in read-only and the first write marks them dirty. HVM has no accessed bit either.
+:kconfig:option:`CONFIG_HEXAGON_MMU_ACCESSED` emulates it by revoking access to a page when the
+bit is cleared, so the next access faults and sets it again.
 
 Userspace
 *********
@@ -112,13 +125,16 @@ Userspace
 use ``trap0``. Each user thread has a privileged stack, sized by
 :kconfig:option:`CONFIG_PRIVILEGED_STACK_SIZE`, for event and system call handling.
 
-Memory domains are implemented in hardware (:zephyr_file:`arch/hexagon/core/userspace.c`).
-Each user thread gets its own HVM linear map and address space: the thread's stack first, then
-the partitions of its memory domain, then the kernel image map shared by all threads. The map
-is installed on context switch. A stack takes one map entry per aligned power-of-four block, up to
-:kconfig:option:`CONFIG_HEXAGON_USER_STACK_ENTRIES` entries. Partitions must be page aligned.
-One HVM entry carries the permissions for both modes, so a user partition can't give the kernel
-write access the user lacks; such partitions are rejected.
+Memory domains are implemented in hardware (:zephyr_file:`arch/hexagon/core/mem_domain.c`).
+Each memory domain has its own HVM page table, taken from a pool of
+:kconfig:option:`CONFIG_HEXAGON_MAX_MEM_DOMAINS`. It maps the kernel, the partitions of the domain
+and the stack of the user thread running in it, and is installed on context switch. Domains share
+the kernel's L2 tables and take a private one from
+:kconfig:option:`CONFIG_HEXAGON_MMU_DOMAIN_L2_TABLES` for each 4 MB slot that holds a partition or
+a user stack. With SMP the table maps the stacks of all user threads of the domain, so
+:kconfig:option:`CONFIG_MEM_DOMAIN_ISOLATED_STACKS` is not supported. Partitions must be page
+aligned. One page table entry carries the permissions for both modes, so a user partition can't
+give the kernel write access the user lacks; such partitions are rejected.
 
 Thread-local storage uses the ``UGP`` register, saved and restored on context switch.
 
@@ -129,6 +145,10 @@ Stack protection
 (:zephyr_file:`arch/hexagon/core/stack_protect.c`). ``allocframe`` faults when the stack would
 grow below the limit. The limit is set above the stack base, which leaves room for the frame of
 the event that reports the overflow.
+
+With :kconfig:option:`CONFIG_HW_STACK_PROTECTION` and :kconfig:option:`CONFIG_HEXAGON_MMU`, and
+without :kconfig:option:`CONFIG_DEMAND_PAGING`, :kconfig:option:`CONFIG_THREAD_STACK_MEM_MAPPED`
+adds guard pages around stacks. An access to a guard page is reported as a stack overflow.
 
 HVX
 ***

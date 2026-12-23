@@ -13,10 +13,12 @@
 #include <hexagon_vm.h>
 #include <hexagon_intc.h>
 #include <hexagon_fatal.h>
+#include <hexagon_gdbstub.h>
 #include <irq.h>
 #include <kernel_arch_func.h>
 #include <event_context.h>
 #include <hexagon_hvx.h>
+#include <hexagon_mmu.h>
 #include <zephyr/tracing/tracing.h>
 #ifdef CONFIG_USERSPACE
 extern void z_hexagon_syscall_handler(struct arch_esf *esf);
@@ -39,6 +41,12 @@ void z_hexagon_event_handler(unsigned int event_num, struct event_context *ctx)
 	_hexagon_user_mode_active = 0;
 #endif
 
+	/* Breakpoints run the stub with interrupts still disabled. */
+	if (IS_ENABLED(CONFIG_GDBSTUB) && (event_num == HEXAGON_EVENT_TRAP0) &&
+	    z_hexagon_gdb_trap(ctx)) {
+		return;
+	}
+
 	/*
 	 * Re-enable guest interrupts for syscall handling: H2 disables IE on
 	 * event entry, but kernel syscall code expects arch_irq_lock() to
@@ -56,6 +64,13 @@ void z_hexagon_event_handler(unsigned int event_num, struct event_context *ctx)
 		 */
 		_current->arch.trap0_active = 1;
 #endif
+	}
+
+	/* Faults stop in the GDB stub, which may resume elsewhere */
+	if (IS_ENABLED(CONFIG_GDBSTUB) &&
+	    ((event_num == HEXAGON_EVENT_MACHINE_CHECK) || (event_num == HEXAGON_EVENT_DEBUG)) &&
+	    z_hexagon_gdb_fault(event_num, ctx)) {
+		return;
 	}
 
 	switch (event_num) {
@@ -134,6 +149,20 @@ void z_hexagon_event_exit_user_sync(void)
 /* Handle general exceptions */
 #define HEXAGON_CAUSE_NO_COPROC   0x16U
 
+static bool hexagon_is_guard_page(uintptr_t va)
+{
+#ifdef CONFIG_THREAD_STACK_MEM_MAPPED
+	uintptr_t start = (uintptr_t)_current->stack_info.mapped.addr;
+	uintptr_t end = start + _current->stack_info.mapped.sz;
+
+	return (start != 0U) && (IN_RANGE(va, start - CONFIG_MMU_PAGE_SIZE, start - 1U) ||
+				 IN_RANGE(va, end, end + CONFIG_MMU_PAGE_SIZE - 1U));
+#else
+	ARG_UNUSED(va);
+	return false;
+#endif
+}
+
 static void z_hexagon_exception_handler(unsigned int event_num,
 					struct event_context *ctx)
 {
@@ -149,9 +178,26 @@ static void z_hexagon_exception_handler(unsigned int event_num,
 		}
 	}
 
+	/* The packet runs again with the thread's new domain installed */
+	if (IS_ENABLED(CONFIG_SMP) && IS_ENABLED(CONFIG_USERSPACE) &&
+	    ((ctx->gsr & BIT(HEXAGON_VM_GSR_UM_BIT)) != 0U) && hexagon_mmu_fault_is_stale()) {
+		return;
+	}
+
+	if (IS_ENABLED(CONFIG_DEMAND_PAGING) &&
+	    hexagon_mmu_page_fault(ctx->badva, cause, (ctx->gsr & BIT(HEXAGON_VM_GSR_UM_BIT)) != 0U,
+				   (ctx->gsr & BIT(HEXAGON_VM_GSR_IE_BIT)) != 0U)) {
+		return;
+	}
+
+	if (IS_ENABLED(CONFIG_GDBSTUB) && z_hexagon_gdb_fault(event_num, ctx)) {
+		return;
+	}
+
 	LOG_ERR("exception: cause=0x%x pc=0x%x", cause, ctx->gelr);
 
-	if (cause == (uint32_t)HEXAGON_CAUSE_STACK_LIMIT) {
+	if ((cause == (uint32_t)HEXAGON_CAUSE_STACK_LIMIT) ||
+	    ((cause == (uint32_t)HEXAGON_CAUSE_PAGE_FAULT) && hexagon_is_guard_page(ctx->badva))) {
 		z_hexagon_fatal_error_ctx(K_ERR_STACK_CHK_FAIL, event_num, ctx);
 	}
 

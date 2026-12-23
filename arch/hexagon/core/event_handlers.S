@@ -54,7 +54,14 @@
 #define EVENT_CTX_R22_R23   0x90
 #define EVENT_CTX_R24_R25   0x98
 #define EVENT_CTX_R26_R27   0xA0
+#ifdef CONFIG_GDBSTUB
+#define EVENT_CTX_SP        (EVENT_CTX_R26_R27 + 8)
+#define EVENT_CTX_SIZE      (EVENT_CTX_SP + 8)
+#define EVENT_CALLEE_SAVE_MAX HEXAGON_EVENT_TRAP0
+#else
 #define EVENT_CTX_SIZE      0xA8  /* 8-byte aligned */
+#define EVENT_CALLEE_SAVE_MAX HEXAGON_EVENT_DEBUG
+#endif
 #else
 #define EVENT_CTX_SIZE      0x78  /* 8-byte aligned */
 #endif
@@ -218,11 +225,15 @@ GDATA(_kernel)
 	memw(r29+#EVENT_CTX_R28) = r28
 
 #ifdef CONFIG_HEXAGON_EVENT_SAVE_CALLEE_REGS
-.if \event_num <= HEXAGON_EVENT_DEBUG
+.if \event_num <= EVENT_CALLEE_SAVE_MAX
 	/*
-	 * For the coredump or fault dump. C handlers preserve them, so
-	 * EVENT_EXIT has nothing to restore.
+	 * For the coredump, fault dump and GDB stub. C handlers preserve
+	 * them, so EVENT_EXIT restores them only for the stub.
 	 */
+#ifdef CONFIG_GDBSTUB
+	r0 = add(r30, #8)
+	memw(r29+#EVENT_CTX_SP) = r0
+#endif
 	{
 		memd(r29+#EVENT_CTX_R16_R17) = r17:16
 		memd(r29+#EVENT_CTX_R18_R19) = r19:18
@@ -320,7 +331,8 @@ GDATA(_kernel)
 	 * Only volatile (caller-saved) registers r0-r15 are used here.
 	 * EVENT_ENTRY already saved r0-r15, so clobbering them is safe.
 	 * We must NOT touch callee-saved r16-r27. The interrupted code
-	 * expects them preserved, and EVENT_EXIT never restores them.
+	 * expects them preserved, and EVENT_EXIT restores them only for
+	 * the GDB stub.
 	 */
 
 	LOAD_CURRENT r5
@@ -452,10 +464,37 @@ _event_restore_\event_id:
 	}
 
 	/* Pop the event frame (deallocframe, minus FRAMEKEY decoding) */
+#ifdef CONFIG_GDBSTUB
+.if \event_id <= EVENT_CALLEE_SAVE_MAX
+	/* The GDB stub may have changed r16-r27 and the SP. */
+	{
+		r17:16 = memd(r29+#EVENT_CTX_R16_R17)
+		r19:18 = memd(r29+#EVENT_CTX_R18_R19)
+	}
+	{
+		r21:20 = memd(r29+#EVENT_CTX_R20_R21)
+		r23:22 = memd(r29+#EVENT_CTX_R22_R23)
+	}
+	{
+		r25:24 = memd(r29+#EVENT_CTX_R24_R25)
+		r27:26 = memd(r29+#EVENT_CTX_R26_R27)
+	}
+	{
+		r31:30 = memd(r30+#0)
+		r29 = memw(r29+#EVENT_CTX_SP)
+	}
+.else
 	{
 		r31:30 = memd(r30+#0)
 		r29 = add(r30, #8)
 	}
+.endif
+#else
+	{
+		r31:30 = memd(r30+#0)
+		r29 = add(r30, #8)
+	}
+#endif
 
 	/* Return to interrupted context via HVM vmrte */
 	{
