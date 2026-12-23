@@ -1770,6 +1770,27 @@ static int mcux_lpuart_line_ctrl_get(const struct device *dev,
 #endif /* CONFIG_UART_LINE_CTRL */
 
 #ifdef CONFIG_PM_DEVICE
+static int mcux_lpuart_pm_apply_sleep_pins(const struct device *dev, bool *has_sleep)
+{
+	const struct mcux_lpuart_config *config = dev->config;
+	const struct pinctrl_state *state;
+	int ret = pinctrl_lookup_state(config->pincfg, PINCTRL_STATE_SLEEP, &state);
+
+	if (has_sleep != NULL) {
+		*has_sleep = ret == 0;
+	}
+	if (ret == -ENOENT) {
+		return 0;
+	}
+	if (ret == 0) {
+		ret = pinctrl_apply_state_direct(config->pincfg, state);
+	}
+	if (ret != 0) {
+		LOG_ERR("Unable to apply LPUART sleep pin state (%d)", ret);
+	}
+	return ret;
+}
+
 static int mcux_lpuart_pm_suspend(const struct device *dev)
 {
 	struct mcux_lpuart_data *data = dev->data;
@@ -1778,6 +1799,9 @@ static int mcux_lpuart_pm_suspend(const struct device *dev)
 					LPUART_CTRL_TCIE_MASK;
 	unsigned int key = irq_lock();
 	uint32_t enabled_irqs;
+	uint32_t enable_mask;
+	bool has_sleep;
+	int ret;
 
 	/* Leave TX completion to the existing interrupt handler. */
 	if ((base->CTRL & busy_ctrl_mask) != 0U || (base->STAT & LPUART_STAT_TC_MASK) == 0U) {
@@ -1799,15 +1823,33 @@ static int mcux_lpuart_pm_suspend(const struct device *dev)
 #if defined(CONFIG_UART_LINE_CTRL) && defined(LPUART_HAS_MCR)
 	data->pm_saved_dtr = base->MCR & LPUART_MCR_DTR_MASK;
 #endif
+	enabled_irqs = LPUART_GetEnabledInterrupts(base);
+	LPUART_DisableInterrupts(base, enabled_irqs);
+	enable_mask = base->CTRL & (LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK);
+	base->CTRL &= ~(LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK);
+	irq_unlock(key);
+
+	ret = mcux_lpuart_pm_apply_sleep_pins(dev, &has_sleep);
+	if (ret != 0) {
+		if (has_sleep) {
+			int pin_ret = mcux_lpuart_config_pinctrl(dev, data->uart_config.flow_ctrl);
+
+			if (pin_ret != 0) {
+				LOG_ERR("Unable to restore LPUART pins (%d)", pin_ret);
+			}
+		}
+		key = irq_lock();
+		base->CTRL |= enable_mask;
+		LPUART_EnableInterrupts(base, enabled_irqs);
+		irq_unlock(key);
+		return ret;
+	}
+
+	data->pm_saved_int = enabled_irqs;
+	data->pm_saved_enable = enable_mask;
 #ifdef CONFIG_UART_LINE_CTRL
 	data->pm_restore_lines = true;
 #endif
-	enabled_irqs = LPUART_GetEnabledInterrupts(base);
-	data->pm_saved_int = enabled_irqs;
-	LPUART_DisableInterrupts(base, enabled_irqs);
-	data->pm_saved_enable = base->CTRL & (LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK);
-	base->CTRL &= ~(LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK);
-	irq_unlock(key);
 	return 0;
 }
 #endif /* CONFIG_PM_DEVICE */
@@ -1832,6 +1874,12 @@ static int mcux_lpuart_pm_turn_on(const struct device *dev)
 	}
 #endif
 
+#ifdef CONFIG_PM_DEVICE
+	if (ret == 0) {
+		ret = mcux_lpuart_pm_apply_sleep_pins(dev, NULL);
+	}
+#endif
+
 	/* A failed setup is not an unsupported TURN_ON action. */
 	return ret == -ENOTSUP ? -EIO : ret;
 }
@@ -1844,6 +1892,9 @@ static int mcux_lpuart_pm_resume(const struct device *dev)
 	int ret = mcux_lpuart_config_pinctrl(dev, data->uart_config.flow_ctrl);
 
 	if (ret != 0) {
+#ifdef CONFIG_PM_DEVICE
+		(void)mcux_lpuart_pm_apply_sleep_pins(dev, NULL);
+#endif
 		return ret;
 	}
 
