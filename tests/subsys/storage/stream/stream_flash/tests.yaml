@@ -2,14 +2,13 @@ common:
   platform_allow:
     - native_sim
     - native_sim/native/64
-  integration_platforms:
-    - native_sim
 tests:
   storage.stream_flash:
     tags: stream_flash
     platform_allow:
       - nrf52840dk/nrf52840
     integration_platforms:
+      - native_sim
       - nrf52840dk/nrf52840
   storage.stream_flash.simulator.no_explicit_erase:
     filter: dt_compat_enabled("zephyr,sim-flash")
@@ -17,6 +16,8 @@ tests:
       - CONFIG_STREAM_FLASH_ERASE=n
       - CONFIG_FLASH_SIMULATOR_EXPLICIT_ERASE=n
     tags: stream_flash
+    integration_platforms:
+      - native_sim
   storage.stream_flash.no_explicit_erase:
     # Systems with zephyr,sim-flash are tested by simulator scenarios,
     # common platforms could bring them here too so filter these out.
@@ -30,10 +31,16 @@ tests:
       # explicit erase requirement.
       - CONFIG_SPI_NOR=n
     tags: stream_flash
+    integration_platforms:
+      - nrf54l15dk/nrf54l15/cpuapp
   storage.stream_flash.dword_wbs:
     extra_args: DTC_OVERLAY_FILE=unaligned_flush.overlay
     tags: stream_flash
+    integration_platforms:
+      - native_sim
   storage.stream_flash.no_erase:
     extra_configs:
       - CONFIG_STREAM_FLASH_ERASE=n
     tags: stream_flash
+    integration_platforms:
+      - native_sim
