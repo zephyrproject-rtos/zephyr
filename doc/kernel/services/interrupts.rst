@@ -132,12 +132,18 @@ In certain situations it may be necessary for the current thread to
 prevent ISRs from executing while it is performing time-sensitive
 or critical section operations.
 
-A thread may temporarily prevent all IRQ handling in the system using
-an **IRQ lock**. This lock can be applied even when it is already in effect,
-so routines can use it without having to know if it is already in effect.
-The thread must unlock its IRQ lock the same number of times it was locked
-before interrupts can be once again processed by the kernel while the thread
-is running.
+A thread can use an **IRQ lock** to temporarily mask interrupts on the
+local CPU. The lock does not mask :ref:`zero-latency interrupts <zlis>`.
+Calls to :c:func:`k_irq_lock` can be nested. To restore the previous
+interrupt state, the thread must pass the keys to :c:func:`k_irq_unlock`
+in the reverse order that :c:func:`k_irq_lock` returned them.
+
+.. note::
+    When :kconfig:option:`CONFIG_SMP` is enabled, :c:func:`k_irq_lock` and
+    :c:func:`irq_lock` also acquire a single global lock shared by all CPUs.
+    Other CPUs can still handle interrupts, but they spin with interrupts
+    masked if they try to acquire the IRQ lock while it is held. See
+    :ref:`smp_irq_lock` for details.
 
 .. important::
     A thread is not allowed to :ref:`sleep <thread_sleeping>` while holding
