@@ -5789,6 +5789,19 @@ QNX Hypervisor Platforms:
   labels:
     - "platform: QNX Hypervisor"
 
+Qualcomm Platforms:
+  status: maintained
+  maintainers:
+    - androm3da
+    - malto101
+  collaborators:
+    - dkalowsk
+  files:
+    - boards/qcom/
+    - dts/bindings/*/qcom,*
+  labels:
+    - "platform: Qualcomm"
+
 "Quicklogic Platform":
   status: odd fixes
   files:
