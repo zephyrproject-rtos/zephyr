@@ -975,18 +975,18 @@ static int uart_ns16550_init(const struct device *dev)
 	if (dev_cfg->pcie) {
 		struct pcie_bar mbar;
 
-		if (dev_cfg->pcie->bdf == PCIE_BDF_NONE) {
+		if (dev_cfg->pcie->ep.bdf == PCIE_BDF_NONE) {
 			return -EINVAL;
 		}
 
-		pcie_probe_mbar(dev_cfg->pcie->bdf, 0, &mbar);
-		pcie_set_cmd(dev_cfg->pcie->bdf, PCIE_CONF_CMDSTAT_MEM, true);
+		pcie_probe_mbar(&dev_cfg->pcie->ep, 0, &mbar);
+		pcie_set_cmd(&dev_cfg->pcie->ep, PCIE_CONF_CMDSTAT_MEM, true);
 
 		device_map(DEVICE_MMIO_RAM_PTR(dev), mbar.phys_addr, mbar.size,
 			   K_MEM_CACHE_NONE);
 #if defined(CONFIG_UART_ASYNC_API)
 		if (data->async.tx_dma_params.dma_dev != NULL) {
-			pcie_set_cmd(dev_cfg->pcie->bdf, PCIE_CONF_CMDSTAT_MASTER, true);
+			pcie_set_cmd(&dev_cfg->pcie->ep, PCIE_CONF_CMDSTAT_MASTER, true);
 			data->phys_addr = mbar.phys_addr;
 		}
 #endif
@@ -2114,16 +2114,16 @@ static DEVICE_API(uart, uart_ns16550_driver_api) = {
 		BUILD_ASSERT(DT_INST_IRQN(n) == PCIE_IRQ_DETECT,              \
 			     "Only runtime IRQ configuration is supported");  \
 		const struct uart_ns16550_dev_config *dev_cfg = dev->config;  \
-		unsigned int irq = pcie_alloc_irq(dev_cfg->pcie->bdf);        \
+		unsigned int irq = pcie_alloc_irq(&dev_cfg->pcie->ep);        \
 		if (irq == PCIE_CONF_INTR_IRQ_NONE) {                         \
 			return;                                               \
 		}                                                             \
-		pcie_connect_dynamic_irq(dev_cfg->pcie->bdf, irq,	      \
-				     DT_INST_IRQ_OR(n, priority, 0),          \
-				    (void (*)(const void *))uart_ns16550_isr, \
-				    DEVICE_DT_INST_GET(n),                    \
-				    DT_INST_IRQ_OR(n, flags, 0));            \
-		pcie_irq_enable(dev_cfg->pcie->bdf, irq);                    \
+		pcie_connect_dynamic_irq(&dev_cfg->pcie->ep, irq,             \
+					 DT_INST_IRQ_OR(n, priority, 0),      \
+					 (void (*)(const void *))uart_ns16550_isr, \
+					 DEVICE_DT_INST_GET(n),               \
+					 DT_INST_IRQ_OR(n, flags, 0));        \
+		pcie_irq_enable(&dev_cfg->pcie->ep, irq);                     \
 	}
 
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
