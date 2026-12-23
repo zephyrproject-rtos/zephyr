@@ -888,7 +888,13 @@ static void dma_callback(const struct device *dma_dev, void *callback_arg, uint3
 			(uint32_t)rx_dma_params->buf,
 			(uint32_t)data->async.next_rx_buffer);
 		async_evt_rx_rdy(dev);
+		if (!mcux_lpuart_pm_active(dev)) {
+			return;
+		}
 		async_evt_rx_buf_release(dev);
+		if (!mcux_lpuart_pm_active(dev)) {
+			return;
+		}
 
 		/* Remember the buf so it can be released after it is done. */
 		rx_dma_params->buf = data->async.next_rx_buffer;
@@ -1224,7 +1230,7 @@ static inline void mcux_lpuart_irq_driven_isr(const struct device *dev,
 		data->callback(dev, data->cb_data);
 	}
 
-	if (status & kLPUART_RxOverrunFlag) {
+	if ((status & kLPUART_RxOverrunFlag) != 0U && mcux_lpuart_pm_active(dev)) {
 		LPUART_ClearStatusFlags(get_base(dev), kLPUART_RxOverrunFlag);
 	}
 }
@@ -1247,6 +1253,10 @@ static inline void mcux_lpuart_async_isr(const struct device *dev,
 					 kLPUART_TransmissionCompleteInterruptEnable);
 		data->async.tx_dma_params.wait_tx_complete = false;
 		async_evt_tx_done((struct device *)dev);
+		/* The completion callback can release the last runtime reference. */
+		if (!mcux_lpuart_pm_active(dev)) {
+			return;
+		}
 	}
 
 	/*
@@ -1287,7 +1297,9 @@ static inline void mcux_lpuart_async_isr(const struct device *dev,
 			.data.rx_stop.reason = reason,
 		};
 		async_user_callback(dev, &event);
-		mcux_lpuart_rx_disable(dev);
+		if (mcux_lpuart_pm_active(dev)) {
+			mcux_lpuart_rx_disable(dev);
+		}
 		return;
 #else
 		data->async.rx_errors |= reason;
@@ -1301,7 +1313,9 @@ static inline void mcux_lpuart_async_isr(const struct device *dev,
 			k_timer_start(&data->async.rx_dma_params.timeout_timer,
 				      K_USEC(data->async.rx_dma_params.timeout_us), K_NO_WAIT);
 		}
-		LPUART_ClearStatusFlags(get_base(dev), kLPUART_IdleLineFlag);
+		if (mcux_lpuart_pm_active(dev)) {
+			LPUART_ClearStatusFlags(get_base(dev), kLPUART_IdleLineFlag);
+		}
 	}
 }
 #endif
