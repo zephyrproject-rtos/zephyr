@@ -6,6 +6,7 @@
 #ifndef ZEPHYR_SOC_INTEL_ADSP_CAVS_CLK_H_
 #define ZEPHYR_SOC_INTEL_ADSP_CAVS_CLK_H_
 
+#include <stddef.h>
 #include <stdint.h>
 #include <adsp_shim.h>
 
@@ -65,6 +66,36 @@ static inline uint32_t adsp_clock_cpu_source_frequency(enum adsp_cpu_clock_sourc
 	return 0U;
 }
 #endif /* CONFIG_ADSP_CLOCK_HW_CAPS */
+
+struct pstate;
+
+/** @brief Get the performance states of the DSP cores
+ *
+ * The states come from the performance-states devicetree node and are ordered
+ * from the highest to the lowest performance. States whose clock the hardware
+ * does not provide are left out. A state is applied with cpu_freq_pstate_set().
+ * All cores share one clock, so the state applies to all of them. Only
+ * available on ACE.
+ *
+ * @param count Set to the number of performance states
+ *
+ * @return Array of performance states
+ */
+const struct pstate *const *adsp_clock_pstates_get(size_t *count);
+
+/** @brief Get the core clock frequency of a performance state
+ *
+ * @param state Performance state
+ *
+ * @return Frequency in Hz
+ */
+uint32_t adsp_clock_pstate_frequency(const struct pstate *state);
+
+/** @brief Get the performance state the DSP cores are in
+ *
+ * @return Current performance state, NULL if the selected clock matches none
+ */
+const struct pstate *adsp_clock_pstate_current(void);
 
 /* Device tree defined constants */
 #ifdef CONFIG_SOC_SERIES_INTEL_ADSP_ACE

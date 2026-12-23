@@ -14,6 +14,7 @@ config SOC_SERIES_INTEL_ADSP_ACE
 	select SOC_HAS_RUNTIME_NUM_CPUS
 	select HAS_PM
 	select PM_STATE_SET_IRQ_UNLOCKED
+	select HAS_CPU_FREQ if ADSP_CLOCK
 	select ARCH_HAS_GDBSTUB
 	#
 	# With testing, there are too many IPIs being sent which can overwhelm
