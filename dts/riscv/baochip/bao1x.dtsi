@@ -423,5 +423,23 @@
 			#address-cells = <0>;
 			#interrupt-cells = <1>;
 		};
+
+		/*
+		 * The control registers of the four BIO cores, and the 4 KiB of
+		 * RAM that each of them runs from.
+		 */
+		bio: bio@50124000 {
+			compatible = "baochip,bao1x-bio";
+			reg = <0x50124000 0x1000>, <0x50125000 0x4000>;
+			reg-names = "ctrl", "ram";
+			interrupt-parent = <&irqarray18>;
+			interrupts = <0>, <1>, <2>, <3>;
+
+			/* One channel for each of the four FIFOs */
+			bio_mbox: mbox {
+				compatible = "baochip,bao1x-bio-mbox";
+				#mbox-cells = <1>;
+			};
+		};
 	};
 };
