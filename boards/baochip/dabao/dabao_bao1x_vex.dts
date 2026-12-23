@@ -93,6 +93,15 @@
 	status = "okay";
 };
 
+/*
+ * PC13, the PROG pin, also has the board hold D+ and D- low: the driver uses it to
+ * disconnect from the host, which boot1 leaves connected.
+ */
+zephyr_udc0: &usb {
+	se0-gpios = <&gpioc 13 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+	status = "okay";
+};
+
 /* The header has pins of ports B and C */
 &gpiob {
 	status = "okay";

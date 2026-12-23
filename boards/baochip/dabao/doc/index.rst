@@ -78,6 +78,10 @@ Pins PB0 to PB15 are pins 0 to 15 of the BIO, and PC0 to PC15 are pins 16 to 31.
 devicetree hands a pin to the BIO with the ``BAO1X_FUNC_BIO`` function of the pin
 controller.
 
+The USB device controller is the ``zephyr_udc0`` node and runs at high speed. boot1 uses the
+same USB port for flashing: an application that enables USB takes the port over, and a reset
+into boot1 gives it back. Renode has no model of the controller.
+
 Programming and Debugging
 *************************
 
