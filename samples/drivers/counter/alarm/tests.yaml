@@ -81,6 +81,8 @@ tests:
       - CONFIG_COUNTER_TIMER_STM32=n
     tags:
       - rtc
+    integration_platforms:
+      - nucleo_f746zg
   sample.drivers.counter.alarm.mchp_rtc:
     # Uses the RTC peripheral instead of TC via boards/<board>_rtc.overlay
     platform_allow:

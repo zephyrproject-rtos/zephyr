@@ -2,6 +2,8 @@ sample:
   name: SPI FRAM Module Sample
 tests:
   sample.drivers.spi.fujitsu_fram:
+    integration_platforms:
+      - frdm_mcxl255/mcxl255/cpu0
     tags:
       - drivers
       - fram
