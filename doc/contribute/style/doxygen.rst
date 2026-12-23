@@ -245,6 +245,24 @@ Return Values
 - Use a single ``@retval`` per value. When several conditions produce the same value, list them
   in that one ``@retval`` as a bulleted list.
 
+- The ``@retval`` list of a public function is a contract. It lists every error code the function
+  returns, and callers may assume that no other value is returned, unless the ``@return`` line says
+  otherwise.
+
+- Use ``@retval`` only for specific values, not for catch-alls such as ``-errno`` or ``<0``.
+
+- If a function forwards errors that it cannot enumerate, say so in the ``@return`` line and name
+  their source: ``@return 0 on success, or a negative errno code returned by <source>.`` The
+  ``@retval`` entries remain binding for the conditions they describe, but a listed code may also
+  come from the named source. Accepted sources are code that the API does not own, such as an
+  application callback, an application-selected backend or transport, or a third-party library.
+  "The driver" is not an accepted source for a driver class API.
+
+- For a wrapper that adds no error conditions, refer to the wrapped function (for example,
+  ``@return a value from i2c_transfer()``) so that the list is kept in one place.
+
+- Apply these rules to new APIs, and to existing APIs when their documentation is updated.
+
 Example:
 
 .. code-block:: c
@@ -275,8 +293,9 @@ Example:
     * @param port Pointer to the device structure for the driver instance.
     * @param callback A valid application's callback structure pointer.
     *
-    * @return 0 on success, negative errno value on failure.
+    * @retval 0 on success.
     * @retval -ENOSYS Driver does not implement the operation.
+    * @retval -EINVAL @p callback is invalid.
     */
    int gpio_add_callback(const struct device *port, struct gpio_callback *callback);
 
