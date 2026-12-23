@@ -1072,6 +1072,7 @@
 			#address-cells = <1>;
 			#size-cells = <0>;
 			clock-frequency = <2000000>;
+			packet-data-limit = <4096>;
 			ce-gpios = <&test_gpio 0 0>;
 			status = "okay";
 
@@ -1082,6 +1083,24 @@
 				pixel-format = "rgb565";
 				width = <466>;
 				height = <466>;
+				status = "okay";
+			};
+
+			test_axs15231b: axs15231b@1 {
+				compatible = "axs,axs15231b";
+				reg = <1>;
+
+				mspi-max-frequency = <40000000>;
+				mspi-io-mode = "MSPI_IO_MODE_QUAD_1_1_4";
+				mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
+				mspi-cpp-mode = "MSPI_CPP_MODE_0";
+				mspi-endian = "MSPI_BIG_ENDIAN";
+				mspi-ce-polarity = "MSPI_CE_ACTIVE_LOW";
+				command-length = "INSTR_1_BYTE";
+				address-length = "ADDR_3_BYTE";
+
+				width = <320>;
+				height = <480>;
 				status = "okay";
 			};
 		};

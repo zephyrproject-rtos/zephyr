@@ -49,6 +49,7 @@ tests:
       - CONFIG_DISPLAY_COLOR_DITHER_INPUT_RGB565=n
       - CONFIG_DISPLAY_COLOR_DITHER_INPUT_RGB888=y
       - CONFIG_DISPLAY_COLOR_DITHER_ALGORITHM_FLOYD_STEINBERG=y
+      - CONFIG_AXS15231B_SHADOW_BUFFER=n
 
   drivers.display.build.color_dither.none:
     platform_allow:
