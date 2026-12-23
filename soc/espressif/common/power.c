@@ -70,11 +70,7 @@ static uint64_t lpm_deadline_us;
 static uint64_t lpm_kernel_us;
 #endif
 static uint64_t gpio_sleep_hold;
-#if defined(SOC_RTC_SLOW_MEM_SUPPORTED) || defined(SOC_RTC_FAST_MEM_SUPPORTED)
-static RTC_DATA_ATTR uint64_t gpio_was_held;
-#else
 static uint64_t gpio_was_held;
-#endif
 
 static gpio_hal_context_t gpio_hal = {.dev = GPIO_HAL_GET_HW(GPIO_PORT_0)};
 
@@ -174,7 +170,7 @@ void esp32_sleep_gpio_hold_config(uint8_t gpio_num, bool enable)
 	}
 }
 
-void esp32_sleep_gpio_prepare(void)
+static void esp32_sleep_gpio_prepare(void)
 {
 	for (int gpio = 0; gpio < SOC_GPIO_PIN_COUNT; gpio++) {
 
@@ -198,7 +194,7 @@ void esp32_sleep_gpio_prepare(void)
 	}
 }
 
-void ESP32_PM_SLEEP_FN_ATTR esp32_sleep_gpio_restore(void)
+static void ESP32_PM_SLEEP_FN_ATTR esp32_sleep_gpio_restore(void)
 {
 	for (int gpio = 0; gpio < SOC_GPIO_PIN_COUNT; gpio++) {
 
@@ -277,7 +273,6 @@ void pm_state_set(enum pm_state state, uint8_t substate_id)
 #else
 		esp_sleep_pd_config(ESP_PD_DOMAIN_XTAL, ESP_PD_OPTION_ON);
 #endif
-		esp32_sleep_gpio_prepare();
 		esp_deep_sleep_start();
 		break;
 
