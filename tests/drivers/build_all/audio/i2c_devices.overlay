@@ -121,6 +121,8 @@
 				compatible = "ti,tlv320aic3104";
 				reg = <0xc>;
 				reset-gpios = <&test_gpio 0 0>;
+				clocks = <&test_mclk>;
+				clock-names = "mclk";
 				status = "okay";
 			};
 		};

@@ -13,6 +13,7 @@
 #include <zephyr/audio/codec.h>
 #include <zephyr/device.h>
 #include <zephyr/drivers/audio/tlv320aic3104.h>
+#include <zephyr/drivers/clock_control.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/drivers/i2s.h>
@@ -179,6 +180,12 @@ enum tlv320aic3104_channel_mode {
 struct tlv320aic3104_config {
 	struct i2c_dt_spec bus;
 	struct gpio_dt_spec reset_gpio;
+
+	/* Rate of a fixed-clock MCLK, 0 without one */
+	uint32_t mclk_fixed_hz;
+	/* Any other devicetree MCLK provider, NULL without one */
+	const struct device *mclk_dev;
+	clock_control_subsys_t mclk_subsys;
 
 	uint8_t mic_bias_level;
 

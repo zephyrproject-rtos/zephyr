@@ -4,6 +4,19 @@
  */
 
 / {
+	aic_mclk: aic-mclk {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <12288000>;
+	};
+
+	aic_mclk_provider: aic-mclk-provider {
+		compatible = "vnd,aic3104-test-clock";
+		#clock-cells = <1>;
+		clock-frequency = <24000000>;
+		output-rate = <12288000>;
+	};
+
 	i2c_emul_bus: i2c_emul@60000000 {
 		compatible = "zephyr,i2c-emul-controller";
 		reg = <0x60000000 0x1>;
@@ -132,6 +145,22 @@
 		tlv320aic3104_first_access: tlv320aic3104@28 {
 			compatible = "ti,tlv320aic3104";
 			reg = <0x28>;
+			status = "okay";
+		};
+
+		tlv320aic3104_fixed_mclk: tlv320aic3104@29 {
+			compatible = "ti,tlv320aic3104";
+			reg = <0x29>;
+			clocks = <&aic_mclk>;
+			clock-names = "mclk";
+			status = "okay";
+		};
+
+		tlv320aic3104_provider_mclk: tlv320aic3104@2a {
+			compatible = "ti,tlv320aic3104";
+			reg = <0x2a>;
+			clocks = <&aic_mclk_provider 7>;
+			clock-names = "mclk";
 			status = "okay";
 		};
 	};

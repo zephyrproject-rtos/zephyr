@@ -7,6 +7,7 @@ project(tlv320aic3104_test)
 
 target_sources(app PRIVATE
     src/tlv320aic3104_emul.c
+    src/fake_clock.c
     src/fake_gpio.c
     src/test_clock_solver.c
     src/test_clock_apply.c
@@ -19,6 +20,7 @@ target_sources(app PRIVATE
     src/test_hprcom.c
     src/test_independent_power.c
     src/test_init_properties.c
+    src/test_mclk_clock.c
     src/test_no_reset_gpio.c
     src/test_output_fail.c
     src/test_pga_gain.c

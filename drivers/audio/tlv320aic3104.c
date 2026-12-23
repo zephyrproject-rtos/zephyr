@@ -1264,12 +1264,60 @@ static int configure_outputs(const struct device *dev)
 	return 0;
 }
 
+static int codec_mclk_rate(const struct device *dev, const struct audio_codec_cfg *cfg,
+			   uint32_t *rate)
+{
+	const struct tlv320aic3104_config *dev_cfg = dev->config;
+	int ret;
+
+	if (dev_cfg->mclk_fixed_hz != 0U) {
+		*rate = dev_cfg->mclk_fixed_hz;
+		return 0;
+	}
+
+	if (dev_cfg->mclk_dev == NULL) {
+		*rate = cfg->mclk_freq;
+		return 0;
+	}
+
+	if (!device_is_ready(dev_cfg->mclk_dev)) {
+		LOG_ERR("MCLK provider not ready");
+		return -ENODEV;
+	}
+
+	ret = clock_control_get_rate(dev_cfg->mclk_dev, dev_cfg->mclk_subsys, rate);
+	if (ret < 0) {
+		LOG_ERR("Failed to read the MCLK rate: %d", ret);
+	}
+
+	return ret;
+}
+
+static int codec_mclk_on(const struct device *dev)
+{
+	const struct tlv320aic3104_config *dev_cfg = dev->config;
+	int ret;
+
+	if (dev_cfg->mclk_dev == NULL) {
+		return 0;
+	}
+
+	ret = clock_control_on(dev_cfg->mclk_dev, dev_cfg->mclk_subsys);
+	if ((ret < 0) && (ret != -EALREADY)) {
+		LOG_ERR("Failed to switch on MCLK: %d", ret);
+		return ret;
+	}
+
+	return 0;
+}
+
 static int codec_configure_locked(const struct device *dev, struct audio_codec_cfg *cfg)
 {
 	const struct tlv320aic3104_config *dev_cfg = dev->config;
 	struct tlv320aic3104_data *data = dev->data;
 	struct tlv320aic3104_clock_solution clock_sol;
 	struct tlv320aic3104_dai_solution dai_sol;
+	uint32_t mclk_hz;
 	bool playback;
 	bool capture;
 	int ret;
@@ -1288,8 +1336,18 @@ static int codec_configure_locked(const struct device *dev, struct audio_codec_c
 		return ret;
 	}
 
-	ret = tlv320aic3104_clock_solve(cfg->mclk_freq, cfg->dai_cfg.i2s.frame_clk_freq,
-					&clock_sol);
+	ret = codec_mclk_rate(dev, cfg, &mclk_hz);
+	if (ret < 0) {
+		return ret;
+	}
+
+	ret = tlv320aic3104_clock_solve(mclk_hz, cfg->dai_cfg.i2s.frame_clk_freq, &clock_sol);
+	if (ret < 0) {
+		return ret;
+	}
+
+	/* Only a request that can be met switches the provider on */
+	ret = codec_mclk_on(dev);
 	if (ret < 0) {
 		return ret;
 	}
@@ -1759,11 +1817,34 @@ static DEVICE_API(audio_codec, codec_driver_api) = {
 	.register_error_callback = codec_register_error_callback,
 };
 
+#define TLV320AIC3104_MCLK_NODE(inst) DT_INST_CLOCKS_CTLR_BY_NAME(inst, mclk)
+
+/* An SoC clock controller can have a clock-frequency that is not the rate of its MCLK output */
+#define TLV320AIC3104_MCLK_IS_FIXED(inst)                                                          \
+	COND_CODE_1(DT_INST_CLOCKS_HAS_NAME(inst, mclk),                                           \
+		    (DT_NODE_HAS_COMPAT(TLV320AIC3104_MCLK_NODE(inst), fixed_clock)), (0))
+
+#define TLV320AIC3104_MCLK_FIXED_HZ(inst)                                                          \
+	COND_CODE_1(TLV320AIC3104_MCLK_IS_FIXED(inst),                                             \
+		    (DT_PROP(TLV320AIC3104_MCLK_NODE(inst), clock_frequency)), (0U))
+
+#define TLV320AIC3104_MCLK_DEV(inst)                                                               \
+	COND_CODE_1(DT_INST_CLOCKS_HAS_NAME(inst, mclk),                                           \
+		    (COND_CODE_1(TLV320AIC3104_MCLK_IS_FIXED(inst), (NULL),                        \
+				 (DEVICE_DT_GET(TLV320AIC3104_MCLK_NODE(inst))))),                 \
+		    (NULL))
+
+#define TLV320AIC3104_MCLK_SUBSYS(inst)                                                            \
+	((clock_control_subsys_t)(uintptr_t)DT_INST_PHA_BY_NAME_OR(inst, clocks, mclk, name, 0))
+
 #define TLV320AIC3104_DEFINE(inst)                                                                 \
 	static struct tlv320aic3104_data tlv320aic3104_data_##inst;                                \
 	static const struct tlv320aic3104_config tlv320aic3104_config_##inst = {                   \
 		.bus = I2C_DT_SPEC_INST_GET(inst),                                                 \
 		.reset_gpio = GPIO_DT_SPEC_INST_GET_OR(inst, reset_gpios, {0}),                    \
+		.mclk_fixed_hz = TLV320AIC3104_MCLK_FIXED_HZ(inst),                                \
+		.mclk_dev = TLV320AIC3104_MCLK_DEV(inst),                                          \
+		.mclk_subsys = TLV320AIC3104_MCLK_SUBSYS(inst),                                    \
 		.mic_bias_level = (uint8_t)DT_INST_PROP_OR(inst, ai3x_micbias_vg, 0),              \
 		.output_cm = (uint8_t)DT_INST_PROP(inst, ai3x_ocmv),                               \
 		.adc_hpf = (uint8_t)DT_INST_PROP(inst, adc_high_pass_filter),                      \

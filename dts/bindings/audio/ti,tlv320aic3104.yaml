@@ -28,6 +28,19 @@ properties:
       its RESET pin after power-up. Leave this out only on a board that
       gives that pulse itself, for example from an RC network.
 
+  clocks:
+    description: |
+      MCLK provider. With it, audio_codec_configure() takes the MCLK rate
+      from this clock instead of audio_codec_cfg.mclk_freq. The rate of a
+      fixed-clock is read from devicetree. Any other provider is read and
+      switched on through the clock control API, and stays on; its
+      specifier has no cell or one "name" cell.
+
+  clock-names:
+    description: Must be "mclk" when clocks is present
+    enum:
+      - mclk
+
   ai3x-micbias-vg:
     type: int
     enum:

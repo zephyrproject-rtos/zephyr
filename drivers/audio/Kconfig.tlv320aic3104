@@ -8,6 +8,7 @@ config AUDIO_TLV320AIC3104
 	depends on MULTITHREADING
 	select I2C
 	select GPIO
+	select CLOCK_CONTROL if $(dt_compat_any_has_prop,$(DT_COMPAT_TI_TLV320AIC3104),clocks)
 	help
 	  Texas Instruments TLV320AIC3104 low-power stereo audio codec.
 	  I2C control, supports volume and mute via the audio_codec API.
@@ -23,13 +24,14 @@ config AUDIO_TLV320AIC3104
 	  bit clock, 20 and 24 bit words give bit clock periods of unequal
 	  length and more jitter than 16 or 32 bit words.
 
-	  MCLK may be 512 kHz to 50 MHz and the sample rate 8 to 53 kHz; the
-	  88.2 and 96 kHz modes of the part are not supported. The clock
-	  setup takes, in order: an integer divider Q of 2 to 17 reaching an
-	  fS(ref) of 39 kHz or more, an exact PLL J.D setting, then an integer
-	  divider at a lower fS(ref). An MCLK that fits none returns -ENOTSUP;
-	  so do 13 MHz and 19.68 MHz at 44.1 and 48 kHz, which need an inexact
-	  PLL setting.
+	  The MCLK rate comes from the devicetree "mclk" clock, or without one
+	  from audio_codec_cfg.mclk_freq. It may be 512 kHz to 50 MHz and the
+	  sample rate 8 to 53 kHz; the 88.2 and 96 kHz modes of the part are
+	  not supported. The clock setup takes, in order: an integer divider Q
+	  of 2 to 17 reaching an fS(ref) of 39 kHz or more, an exact PLL J.D
+	  setting, then an integer divider at a lower fS(ref). An MCLK that
+	  fits none returns -ENOTSUP; so do 13 MHz and 19.68 MHz at 44.1 and
+	  48 kHz, which need an inexact PLL setting.
 
 	  Output volume takes 0 to -117. Each step lowers the DAC by 0.5 dB
 	  and the output stage by one step of its own scale, about 1 dB in
