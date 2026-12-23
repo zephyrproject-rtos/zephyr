@@ -124,6 +124,18 @@
 			status = "disabled";
 		};
 
+		/* Channels 0 to 3 are pins PA4 to PA7, channel 4 the temperature sensor */
+		adc: adc@50114000 {
+			compatible = "baochip,bao1x-adc";
+			reg = <0x50114000 0x1000>;
+			clocks = <&udma_clk 19>;
+			interrupt-parent = <&irqarray8>;
+			interrupts = <9>;
+			memory-regions = <&ifram0>;
+			#io-channel-cells = <1>;
+			status = "disabled";
+		};
+
 		/*
 		 * The IOX: the functions of the pins, and ports A to F of the GPIO,
 		 * which share eight interrupts, each for any one pin.
