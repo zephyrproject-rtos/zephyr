@@ -253,6 +253,15 @@ Libraries / Subsystems
   * CoAP: :c:func:`coap_find_unrecognized_critical_option` finds the first critical option of
     a message that is not in a list of recognized ones, so that the message can be rejected
     as :rfc:`7252` requires.
+  * Applications can listen for :c:macro:`NET_EVENT_IF_ATTACHMENT_CHANGED` to
+    detect a change of network attachment while a link remains usable. The
+    ESP32 Wi-Fi driver reports this event after a successful roam to a different
+    access point while the interface stays operational.
+  * Wi-Fi drivers, including out-of-tree drivers, can call
+    :c:func:`wifi_mgmt_sta_roamed` to report a completed station roam. Applications
+    can listen for :c:macro:`NET_EVENT_WIFI_STA_ROAMED` to obtain the new BSSID.
+    ESP32 reports this Wi-Fi event for completed roams to a different BSSID on
+    the same SSID, including roams that take the interface down and back up.
   * :kconfig:option:`CONFIG_NET_DHCPV6_START_ON_RA` starts the DHCPv6 client
     automatically from the M and O flags of received Router Advertisements, in
     stateful mode with the M flag and in stateless mode (Information-request
