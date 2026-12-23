@@ -4,6 +4,7 @@
 """Generate scatter/steering fixtures without requiring a licensed linker."""
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -225,7 +226,15 @@ add_custom_target(scatter_files DEPENDS pre0.cmd pre1.cmd final.cmd)
 @pytest.mark.parametrize(
     "phase", ["LINKER_ISR_DISCOVERY", "LINKER_ZEPHYR_PREBUILT", "LINKER_ZEPHYR_FINAL"]
 )
-def test_cortex_m_exception_and_irq_layout(cmake, tmp_path, backend, phase):
+@pytest.mark.parametrize(
+    "num_irqs,start_vector,aggregator_irqs", [(2, 0, 0), (5, 2, 0), (2, 0, 8), (5, 2, 8)]
+)
+def test_cortex_m_exception_and_irq_layout(
+    cmake, tmp_path, backend, phase, num_irqs, start_vector, aggregator_irqs
+):
+    irq_count = num_irqs - start_vector + aggregator_irqs
+    vector_end = 192 + irq_count * 4
+    padding_bytes = 256 - (vector_end - 128)
     source = tmp_path / "source"
     source.mkdir()
     # Use the architecture's actual section declarations, not a fixture copy.
@@ -238,8 +247,10 @@ include(extensions)
 add_custom_target(linker)
 set(CONFIG_ISR_TABLES_LOCAL_DECLARATION y)
 set(CONFIG_ROM_START_OFFSET 128)
-set(CONFIG_NUM_IRQS 2)
-set(CONFIG_GEN_IRQ_START_VECTOR 0)
+set(CONFIG_NUM_IRQS {num_irqs})
+set(CONFIG_GEN_IRQ_START_VECTOR {start_vector})
+set(CONFIG_MULTI_LEVEL_INTERRUPTS {"y" if aggregator_irqs else "n"})
+set(CONFIG_MAX_IRQ_PER_AGGREGATOR {aggregator_irqs})
 set(CONFIG_GEN_IRQ_VECTOR_TABLE y)
 set(VECTOR_ALIGN 128)
 set(VECTOR_TABLE_MIN_SIZE 256)
@@ -261,15 +272,20 @@ file(WRITE ${{CMAKE_CURRENT_BINARY_DIR}}/architecture.cmake
     )
     settings = (build / "architecture.cmake").read_text()
     settings += "\nlist(APPEND SECTION_SETTINGS\n"
-    # Two explicit generated vector objects plus separate public start/end anchors.
-    for index, fields in enumerate(
-        [
-            dict(OFFSET=192, SYMBOLS="_irq_vector_table"),
-            dict(OFFSET=192, INPUT=".irq.vector.0", SYMBOLS="vector0", MIN_SIZE=4, MAX_SIZE=4),
-            dict(OFFSET=196, INPUT=".irq.vector.1", SYMBOLS="vector1", MIN_SIZE=4, MAX_SIZE=4),
-            dict(OFFSET=200, SYMBOLS="_irq_vector_table_end"),
-        ]
-    ):
+    # Match the C IRQ_TABLE_SIZE contract, including the fallback aggregator block.
+    entries = [dict(OFFSET=192, SYMBOLS="_irq_vector_table")]
+    entries += [
+        dict(
+            OFFSET=192 + index * 4,
+            INPUT=f".irq.vector.{index}",
+            SYMBOLS=f"vector{index}",
+            MIN_SIZE=4,
+            MAX_SIZE=4,
+        )
+        for index in range(irq_count)
+    ]
+    entries.append(dict(OFFSET=vector_end, SYMBOLS="_irq_vector_table_end"))
+    for index, fields in enumerate(entries):
         settings += (
             record(
                 SECTION=".rom_start",
@@ -286,9 +302,14 @@ file(WRITE ${{CMAKE_CURRENT_BINARY_DIR}}/architecture.cmake
         result = generate(cmake, tmp_path, settings, phase)
         output = result["sct"]
         assert "RESOLVE _vector_start AS Image$$rom_start_128_50$$Base" in result["steer"]
-        assert "RESOLVE _vector_end AS Image$$rom_start_200_2147483647$$Base" in result["steer"]
+        assert (
+            f"RESOLVE _vector_end AS Image$$rom_start_{vector_end}_2147483647$$Base"
+            in result["steer"]
+        )
         assert "ImageLength(rom_start_128_50) <= 64" in output
-        assert "ImageBase(rom_start_200_2147483647) + 184" in output
+        assert f"ImageBase(rom_start_{vector_end}_2147483647) + {padding_bytes}" in output
+        if phase == "LINKER_ISR_DISCOVERY":
+            assert f"ImageLength(rom_start_192_60) <= {irq_count * 4}" in output
         if phase != "LINKER_ISR_DISCOVERY":
             assert "rom_start_192_100" in output
             assert "rom_start_192_101" in output
@@ -307,7 +328,13 @@ file(WRITE ${{CMAKE_CURRENT_BINARY_DIR}}/architecture.cmake
         assert "_vector_start = .;" in output
         assert "_vector_end = .;" in output
         assert ". = 192; /* OFFSET */" in output
-        assert ". = 200; /* OFFSET */" in output
+        assert re.search(
+            rf"\. = {vector_end}; /\* OFFSET \*/\n"
+            r"(?:  _irq_vector_table_end = \.;\n)?  _vector_end = \.;",
+            output,
+        )
+        if phase == "LINKER_ISR_DISCOVERY":
+            assert f"__rom_start_60_size_check_start + {irq_count * 4}), \"MAX_SIZE\"" in output
     assert ".exc_vector_table*" in output
     assert ".gnu.linkonce.irq_vector_table" not in output
     if phase == "LINKER_ISR_DISCOVERY":

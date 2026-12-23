@@ -10,9 +10,12 @@ if(CONFIG_ISR_TABLES_LOCAL_DECLARATION AND CONFIG_GEN_IRQ_VECTOR_TABLE)
     "(${CONFIG_ROM_START_OFFSET} + ${VECTOR_ALIGN} - 1) & ~(${VECTOR_ALIGN} - 1)"
   )
   math(EXPR cortex_m_irq_offset "${cortex_m_vector_offset} + ${cortex_m_exception_bytes}")
-  math(EXPR cortex_m_irq_bytes
-    "(${CONFIG_NUM_IRQS} - ${CONFIG_GEN_IRQ_START_VECTOR}) * ${cortex_m_vector_bytes}"
-  )
+  # Match IRQ_TABLE_SIZE in sw_isr_table.h, including the spurious fallback block.
+  math(EXPR cortex_m_irq_count "${CONFIG_NUM_IRQS} - ${CONFIG_GEN_IRQ_START_VECTOR}")
+  if(CONFIG_MULTI_LEVEL_INTERRUPTS)
+    math(EXPR cortex_m_irq_count "${cortex_m_irq_count} + ${CONFIG_MAX_IRQ_PER_AGGREGATOR}")
+  endif()
+  math(EXPR cortex_m_irq_bytes "${cortex_m_irq_count} * ${cortex_m_vector_bytes}")
   math(EXPR cortex_m_vector_end "${cortex_m_irq_offset} + ${cortex_m_irq_bytes}")
 
   zephyr_linker_section_configure(SECTION .rom_start
