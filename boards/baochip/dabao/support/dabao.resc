@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 :name: Dabao
-:description: Run Zephyr on the Dabao
+:description: Run Zephyr on the Dabao, with the bao1x and its four BIO cores
 
 # Renode before 1.16.1 runs code that it translated for a user thread again for a
 # supervisor thread, with the memory permissions of user mode. Zephyr runs here in
@@ -31,8 +31,12 @@ include $ORIGIN/bao1x_irqarray.cs
 include $ORIGIN/bao1x_udma.cs
 include $ORIGIN/bao1x_uart.cs
 include $ORIGIN/bao1x_iox.cs
+include $ORIGIN/bao1x_bio.cs
 
 machine LoadPlatformDescription $ORIGIN/dabao.repl
+
+# The BIO cores wait for quanta of tens of microseconds
+emulation SetGlobalQuantum "0.00001"
 
 showAnalyzer sysbus.uart2
 cpu PerformanceInMips 100

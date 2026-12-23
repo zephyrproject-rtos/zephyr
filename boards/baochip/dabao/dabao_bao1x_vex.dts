@@ -101,3 +101,8 @@
 &gpioc {
 	status = "okay";
 };
+
+/* boot1 leaves FCLK, the clock of the BIO, at the frequency of ACLK */
+&bio {
+	clock-frequency = <350000000>;
+};
