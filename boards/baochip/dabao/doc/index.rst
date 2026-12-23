@@ -74,6 +74,24 @@ PB14    UART2 TX
 PB13    UART2 RX
 ======  ============
 
+The header has seven outputs of the PWM, which are channels of the one PWM device:
+
+======  ========  ===========
+Pin     Function  PWM channel
+======  ========  ===========
+PB1     PWM1[1]   5
+PB2     PWM1[2]   6
+PB3     PWM1[3]   7
+PC0     PWM2[0]   8
+PC1     PWM2[1]   9
+PC2     PWM2[2]   10
+PC3     PWM2[3]   11
+======  ========  ===========
+
+The channels of a timer of the PWM, PWM1 or PWM2 here, have one period. The PWM has the pins
+of PWM1. The pins of PWM2 are also those of SPI2 and of the SD card, and the PWM takes them
+with ``&pwm2_default`` added to its ``pinctrl-0``.
+
 Pins PB0 to PB15 are pins 0 to 15 of the BIO, and PC0 to PC15 are pins 16 to 31. The
 devicetree hands a pin to the BIO with the ``BAO1X_FUNC_BIO`` function of the pin
 controller.

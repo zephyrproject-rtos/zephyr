@@ -123,3 +123,14 @@ iox: GPIOPort.Bao1xIox @ sysbus 0x5012f000
     IRQ -> irqarray10@0
     preinit:
         include @bao1x_iox.cs
+
+// The four timers of the PWM, on PCLK, and their events
+pwm: Timers.Bao1x_PWM @ sysbus 0x50120000
+    frequency: 43750000
+    lowSpeedFrequency: 48000000
+    IRQ0 -> irqarray9@12
+    IRQ1 -> irqarray9@13
+    IRQ2 -> irqarray9@14
+    IRQ3 -> irqarray9@15
+    preinit:
+        include @bao1x_pwm.cs

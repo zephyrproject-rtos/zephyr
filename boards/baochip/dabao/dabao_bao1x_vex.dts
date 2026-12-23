@@ -84,6 +84,31 @@
 			bias-pull-up;
 		};
 	};
+
+	/* PWM1[1] to PWM1[3], on PB1, PB2 and PB3 */
+	pwm1_default: pwm1_default {
+		group1 {
+			pinmux = <BAO1X_PINMUX(BAO1X_PORT_B, 1, BAO1X_FUNC_AF3)>,
+				 <BAO1X_PINMUX(BAO1X_PORT_B, 2, BAO1X_FUNC_AF3)>,
+				 <BAO1X_PINMUX(BAO1X_PORT_B, 3, BAO1X_FUNC_AF3)>;
+			output-enable;
+		};
+	};
+
+	/*
+	 * PWM2[0] to PWM2[3], on PC0 to PC3, which
+	 * SPI2 and the SD card have as well. The PWM takes them once they
+	 * are in its pinctrl-0.
+	 */
+	pwm2_default: pwm2_default {
+		group1 {
+			pinmux = <BAO1X_PINMUX(BAO1X_PORT_C, 0, BAO1X_FUNC_AF3)>,
+				 <BAO1X_PINMUX(BAO1X_PORT_C, 1, BAO1X_FUNC_AF3)>,
+				 <BAO1X_PINMUX(BAO1X_PORT_C, 2, BAO1X_FUNC_AF3)>,
+				 <BAO1X_PINMUX(BAO1X_PORT_C, 3, BAO1X_FUNC_AF3)>;
+			output-enable;
+		};
+	};
 };
 
 &uart2 {
@@ -99,5 +124,12 @@
 };
 
 &gpioc {
+	status = "okay";
+};
+
+/* Channels 5 to 7 are PWM1[1] to PWM1[3], channels 8 to 11 PWM2[0] to PWM2[3] */
+&pwm {
+	pinctrl-0 = <&pwm1_default>;
+	pinctrl-names = "default";
 	status = "okay";
 };
