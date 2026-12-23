@@ -1805,6 +1805,22 @@ static int mcux_lpuart_line_ctrl_get(const struct device *dev,
 #endif /* CONFIG_UART_LINE_CTRL */
 
 #ifdef CONFIG_PM_DEVICE
+static int mcux_lpuart_pm_set_clock(const struct device *dev, bool enable)
+{
+	const struct mcux_lpuart_config *config = dev->config;
+
+	/* MCXN's LP_FLEXCOMM clock is shared with the wrapper's other functions. */
+	if (!IS_ENABLED(CONFIG_SOC_FAMILY_MCXA)) {
+		return 0;
+	}
+
+	if (enable) {
+		return clock_control_on(config->clock_dev, config->clock_subsys);
+	}
+
+	return clock_control_off(config->clock_dev, config->clock_subsys);
+}
+
 static int mcux_lpuart_pm_apply_sleep_pins(const struct device *dev, bool *has_sleep)
 {
 	const struct mcux_lpuart_config *config = dev->config;
@@ -1867,6 +1883,9 @@ static int mcux_lpuart_pm_suspend(const struct device *dev)
 	irq_unlock(key);
 
 	ret = mcux_lpuart_pm_apply_sleep_pins(dev, &has_sleep);
+	if (ret == 0) {
+		ret = mcux_lpuart_pm_set_clock(dev, false);
+	}
 	if (ret != 0) {
 		if (has_sleep) {
 			int pin_ret = mcux_lpuart_config_pinctrl(dev, data->uart_config.flow_ctrl);
@@ -1894,6 +1913,9 @@ static int mcux_lpuart_pm_suspend(const struct device *dev)
 
 static int mcux_lpuart_pm_turn_on(const struct device *dev)
 {
+#ifdef CONFIG_PM_DEVICE
+	const struct mcux_lpuart_config *config = dev->config;
+#endif
 	struct mcux_lpuart_data *data = dev->data;
 	int ret = mcux_lpuart_configure_init(dev, &data->uart_config, false);
 
@@ -1916,6 +1938,16 @@ static int mcux_lpuart_pm_turn_on(const struct device *dev)
 	if (ret == 0) {
 		ret = mcux_lpuart_pm_apply_sleep_pins(dev, NULL);
 	}
+	if (device_is_ready(config->clock_dev)) {
+		int clock_ret = mcux_lpuart_pm_set_clock(dev, false);
+
+		if (clock_ret != 0) {
+			LOG_ERR("Unable to stop LPUART clock (%d)", clock_ret);
+			if (ret == 0) {
+				ret = clock_ret;
+			}
+		}
+	}
 #endif
 
 	/* A failed setup is not an unsupported TURN_ON action. */
@@ -1928,6 +1960,12 @@ static int mcux_lpuart_pm_resume(const struct device *dev)
 	LPUART_Type *base = get_base(dev);
 	uint32_t enable_mask = LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK;
 	int ret = mcux_lpuart_config_pinctrl(dev, data->uart_config.flow_ctrl);
+
+#ifdef CONFIG_PM_DEVICE
+	if (ret == 0) {
+		ret = mcux_lpuart_pm_set_clock(dev, true);
+	}
+#endif
 
 	if (ret != 0) {
 #ifdef CONFIG_PM_DEVICE
