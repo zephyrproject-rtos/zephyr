@@ -495,6 +495,13 @@ Libraries / Subsystems
   * :ref:`MQTT 5.0 <mqtt_socket_interface>` support in the MQTT client
     (:kconfig:option:`CONFIG_MQTT_VERSION_5_0`) is no longer experimental.
 
+* Secure Storage
+
+  * The ITS can now encrypt its entries with a key derived through the PSA Crypto API, without
+    accessing any key material
+    (:kconfig:option:`CONFIG_SECURE_STORAGE_ITS_TRANSFORM_AEAD_CRYPT_DERIVED_KEY`). This is meant
+    for external PSA Crypto providers that do not expose the PSA ITS API. (:github:`129448`)
+
 * USB Type-C
 
   * Dual-role ports can prefer the Sink role through the Try.SNK and TryWait.SRC states
