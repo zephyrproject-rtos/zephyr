@@ -212,7 +212,8 @@ FUNC_NORETURN void arch_user_mode_enter(k_thread_entry_t user_entry,
 int arch_coprocessors_disable(struct k_thread *thread)
 {
 #if defined(CONFIG_FPU_SHARING)
-	return arch_float_disable(thread);
+	z_arm64_fpu_drop_thread(thread);
+	return 0;
 #else
 	return -ENOTSUP;
 #endif

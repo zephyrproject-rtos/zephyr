@@ -53,6 +53,7 @@ extern void z_arm64_mem_cfg_ipi(void);
 
 #ifdef CONFIG_FPU_SHARING
 void arch_flush_local_fpu(void);
+void z_arm64_fpu_drop_thread(struct k_thread *thread);
 void arch_flush_fpu_ipi(unsigned int cpu);
 #endif
 

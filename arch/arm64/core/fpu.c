@@ -132,6 +132,33 @@ static void convert_Vx_to_Zx(struct z_arm64_fp_context *context)
 #define USE_SVE(t) false
 #endif
 
+#ifdef CONFIG_SMP
+/* Tagged fpu_owner value: the owner's context is being saved by its CPU. */
+static inline atomic_ptr_val_t fpu_owner_saving(struct k_thread *owner)
+{
+	return (atomic_ptr_val_t)((uintptr_t)owner | 1U);
+}
+#endif
+
+/*
+ * Get the owner of the local FPU in order to save its context. The owner must
+ * not be accessed anymore once fpu_owner is cleared.
+ */
+static struct k_thread *fpu_owner_claim(void)
+{
+	struct k_thread *owner = atomic_ptr_get(&_current_cpu->arch.fpu_owner);
+
+#ifdef CONFIG_SMP
+	/* If this fails, the owner was dropped by z_arm64_fpu_drop_thread(). */
+	if (owner != NULL &&
+	    !atomic_ptr_cas(&_current_cpu->arch.fpu_owner, owner, fpu_owner_saving(owner))) {
+		owner = NULL;
+	}
+#endif
+
+	return owner;
+}
+
 /*
  * Flush FPU content and disable access.
  * This is called locally and also from z_arm64_flush_fpu_ipi_handler().
@@ -140,7 +167,7 @@ void arch_flush_local_fpu(void)
 {
 	__ASSERT(read_daif() & DAIF_IRQ_BIT, "must be called with IRQs disabled");
 
-	struct k_thread *owner = atomic_ptr_get(&_current_cpu->arch.fpu_owner);
+	struct k_thread *owner = fpu_owner_claim();
 
 	if (owner != NULL) {
 		uint64_t cpacr = read_cpacr_el1();
@@ -165,7 +192,7 @@ void arch_flush_local_fpu(void)
 
 		/* release ownership */
 		atomic_ptr_clear(&_current_cpu->arch.fpu_owner);
-		DBG("disable", owner);
+		DBG("disable", NULL);
 
 		/* disable FPU access */
 		cpacr &= ~(CPACR_EL1_FPEN | CPACR_EL1_ZEN);
@@ -185,7 +212,9 @@ static void flush_owned_fpu(struct k_thread *thread)
 	unsigned int num_cpus = arch_num_cpus();
 
 	for (i = 0; i < num_cpus; i++) {
-		if (atomic_ptr_get(&_kernel.cpus[i].arch.fpu_owner) != thread) {
+		struct k_thread *owner = atomic_ptr_get(&_kernel.cpus[i].arch.fpu_owner);
+
+		if (owner != thread && owner != fpu_owner_saving(thread)) {
 			continue;
 		}
 		/* we found it live on CPU i */
@@ -210,9 +239,10 @@ static void flush_owned_fpu(struct k_thread *thread)
 			 */
 			if (thread == _current) {
 				arch_flush_local_fpu();
-				while (atomic_ptr_get(&_kernel.cpus[i].arch.fpu_owner) == thread) {
+				do {
 					barrier_dsync_fence_full();
-				}
+					owner = atomic_ptr_get(&_kernel.cpus[i].arch.fpu_owner);
+				} while (owner == thread || owner == fpu_owner_saving(thread));
 			}
 		}
 		break;
@@ -322,7 +352,7 @@ void z_arm64_fpu_trap(struct arch_esf *esf, uint32_t exception_class)
 
 	DBG_PC("trap entry", esf->elr);
 
-	struct k_thread *owner = atomic_ptr_get(&_current_cpu->arch.fpu_owner);
+	struct k_thread *owner = fpu_owner_claim();
 	uint64_t cpacr = read_cpacr_el1();
 
 	/* turn on FPU access */
@@ -337,13 +367,12 @@ void z_arm64_fpu_trap(struct arch_esf *esf, uint32_t exception_class)
 	if (owner) {
 		if (USE_SVE(owner)) {
 			z_arm64_sve_save(&owner->arch.saved_fp_context);
-			DBG("sve_save", owner);
 		} else {
 			z_arm64_fpu_save(&owner->arch.saved_fp_context);
-			DBG("fpu_save", owner);
 		}
 		barrier_dsync_fence_full();
 		atomic_ptr_clear(&_current_cpu->arch.fpu_owner);
+		DBG("save", NULL);
 	}
 
 	if (IS_ENABLED(CONFIG_ARM64_SVE) && exception_class == 0x19 &&
@@ -477,6 +506,41 @@ void z_arm64_fpu_exit_exc(void)
 void z_arm64_fpu_thread_context_switch(void)
 {
 	fpu_access_update(0);
+}
+
+/*
+ * Drop the FPU context of a terminating thread without saving it. Nothing
+ * accesses the thread object through fpu_owner once this returns.
+ */
+void z_arm64_fpu_drop_thread(struct k_thread *thread)
+{
+	unsigned int key = arch_irq_lock();
+
+	if (atomic_ptr_get(&_current_cpu->arch.fpu_owner) == thread) {
+		/* disable FPU access */
+		write_cpacr_el1(read_cpacr_el1() & ~(CPACR_EL1_FPEN | CPACR_EL1_ZEN));
+		barrier_isync_fence_full();
+		atomic_ptr_clear(&_current_cpu->arch.fpu_owner);
+	}
+
+#ifdef CONFIG_SMP
+	unsigned int num_cpus = arch_num_cpus();
+
+	for (unsigned int i = 0; i < num_cpus; i++) {
+		atomic_ptr_t *owner = &_kernel.cpus[i].arch.fpu_owner;
+
+		if (!atomic_ptr_cas(owner, thread, NULL)) {
+			/* A save in progress runs with IRQs disabled and takes no locks. */
+			while (atomic_ptr_get(owner) == fpu_owner_saving(thread)) {
+				arch_nop();
+			}
+		}
+	}
+#endif
+
+	arch_irq_unlock(key);
+
+	thread->base.user_options &= ~K_FP_REGS;
 }
 
 int arch_float_disable(struct k_thread *thread)

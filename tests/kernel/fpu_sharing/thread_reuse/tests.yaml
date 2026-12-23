@@ -2,17 +2,21 @@ common:
   tags:
     - fpu
     - kernel
-  arch_allow: riscv
+  arch_allow:
+    - riscv
+    - arm64
   filter: CONFIG_CPU_HAS_FPU
 tests:
   kernel.fpu_sharing.thread_reuse:
     platform_allow:
       - qemu_riscv32
       - qemu_riscv64
+      - qemu_cortex_a53
   kernel.fpu_sharing.thread_reuse.smp:
     platform_allow:
       - qemu_riscv32/qemu_virt_riscv32/smp
       - qemu_riscv64/qemu_virt_riscv64/smp
+      - qemu_cortex_a53/qemu_cortex_a53/smp
     extra_configs:
       - CONFIG_SMP=y
       - CONFIG_MP_MAX_NUM_CPUS=2
