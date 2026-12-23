@@ -2,6 +2,8 @@ sample:
   name: Stream sample on Data Ready trigger
 tests:
   sample.sensor.stream_drdy:
+    integration_platforms:
+      - sensortile_box_pro
     platform_type:
       - mcu
     harness: console

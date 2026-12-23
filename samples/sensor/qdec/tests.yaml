@@ -8,6 +8,8 @@ common:
 
 tests:
   sample.sensor.qdec_sensor:
+    integration_platforms:
+      - nucleo_f401re
     platform_type:
       - mcu
     filter: dt_alias_exists("qdec0")

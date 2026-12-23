@@ -2,6 +2,8 @@ sample:
   name: LPS22HH Temperature and Pressure Monitor
 tests:
   sample.sensor.lps22hh:
+    integration_platforms:
+      - b_u585i_iot02a
     harness: console
     tags: sensors
     depends_on: i2c

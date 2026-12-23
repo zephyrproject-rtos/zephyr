@@ -3,6 +3,8 @@ sample:
   name: soc_voltage
 tests:
   sample.sensor.soc_voltage:
+    integration_platforms:
+      - nucleo_f401re
     depends_on: adc
     tags: sensors
     timeout: 10
