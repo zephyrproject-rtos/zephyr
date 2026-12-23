@@ -7453,8 +7453,9 @@ endfunction()
    The different build steps are:
 
    ``PRE_BUILD``
-     Before the llext code is linked, if the architecture uses dynamic libraries. This step can
-     access ``lib_target`` and its own properties.
+     Before the llext code is linked. This step can access ``lib_target`` and its own properties.
+     Not supported when :kconfig:option:`CONFIG_LLEXT_TYPE_ELF_OBJECT` is selected, since there is
+     no linking step in that case.
 
    ``POST_BUILD``
      After the llext code is built, but before packaging it in an .llext file. This step is expected
@@ -7483,10 +7484,10 @@ function(add_llext_command)
     message(FATAL_ERROR "add_llext_command: not an llext target: ${target_name}")
   endif()
 
-  # ARM uses an object file representation so there is no link step.
-  if(CONFIG_ARM AND LLEXT_PRE_BUILD)
-    message(FATAL_ERROR
-            "add_llext_command: PRE_BUILD not supported on this arch")
+  # Single object ELF files are only compiled, so there is no link step.
+  if(CONFIG_LLEXT_TYPE_ELF_OBJECT AND LLEXT_PRE_BUILD)
+    message(FATAL_ERROR "add_llext_command: PRE_BUILD is not supported "
+                        "for ELF object file builds")
   endif()
 
   # Determine the build step and the target to attach the command to
