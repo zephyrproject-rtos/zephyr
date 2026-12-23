@@ -10,7 +10,9 @@ common:
   harness_config:
     fixture: spi_loopback
 tests:
-  drivers.spi.loopback: {}
+  drivers.spi.loopback:
+    integration_platforms:
+      - nrf52840dk/nrf52840
   drivers.spi.loopback.esp32s31.dma:
     extra_args:
       - DTC_OVERLAY_FILE="socs/esp32s31_hpcore_dma.overlay"
@@ -18,6 +20,8 @@ tests:
     platform_allow:
       - esp32s31_function_coreboard/esp32s31/hpcore
   drivers.spi.loopback.internal:
+    integration_platforms:
+      - cc1352r1_launchxl
     filter: CONFIG_SPI_LOOPBACK_MODE_LOOP
   drivers.spi.loopback.deinit_busy:
     platform_allow:
@@ -27,15 +31,21 @@ tests:
     extra_configs:
       - CONFIG_SPI_LOOPBACK_TEST_BUSY_DEINIT=y
   drivers.spi.loopback.lpspi.dma:
+    integration_platforms:
+      - frdm_mcxn947/mcxn947/cpu0
     filter: CONFIG_DT_HAS_NXP_LPSPI_ENABLED and CONFIG_DT_HAS_NXP_MCUX_EDMA_ENABLED
     extra_configs:
       - CONFIG_SPI_NXP_LPSPI_DMA=y
   drivers.spi.loopback.lpspi.async.unset:
+    integration_platforms:
+      - frdm_mcxn947/mcxn947/cpu0
     filter: CONFIG_DT_HAS_NXP_LPSPI_ENABLED and CONFIG_DT_HAS_NXP_MCUX_EDMA_ENABLED
     extra_configs:
       - CONFIG_SPI_NXP_LPSPI_DMA=n
       - CONFIG_SPI_ASYNC=n
   drivers.spi.loopback.lpspi.dma.async.unset:
+    integration_platforms:
+      - frdm_mcxn947/mcxn947/cpu0
     filter: CONFIG_DT_HAS_NXP_LPSPI_ENABLED and CONFIG_DT_HAS_NXP_MCUX_EDMA_ENABLED
     extra_configs:
       - CONFIG_SPI_NXP_LPSPI_DMA=y
@@ -457,10 +467,14 @@ tests:
       - frdm_ke17z
       - frdm_ke17z512
   drivers.spi.max32_dma.loopback:
+    integration_platforms:
+      - max32690evkit/max32690/m4
     extra_args: EXTRA_CONF_FILE="overlay-max32-spi-dma.conf"
     filter: CONFIG_SOC_FAMILY_MAX32 and not CONFIG_SOC_FAMILY_MAX32_RV32
     platform_exclude: max32660evsys
   drivers.spi.max32_rtio_dma.loopback:
+    integration_platforms:
+      - max32690evkit/max32690/m4
     extra_args: EXTRA_CONF_FILE="overlay-max32-spi-rtio-dma.conf"
     filter: CONFIG_SOC_FAMILY_MAX32 and not CONFIG_SOC_FAMILY_MAX32_RV32
     platform_exclude: max32660evsys
@@ -477,6 +491,8 @@ tests:
     platform_allow:
       - apard32690/max32690/m4
   drivers.spi.nrf_pm_runtime:
+    integration_platforms:
+      - nrf52840dk/nrf52840
     extra_configs:
       - CONFIG_PM_DEVICE=y
       - CONFIG_PM_DEVICE_RUNTIME=y
