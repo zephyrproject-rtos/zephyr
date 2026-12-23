@@ -423,5 +423,17 @@
 			#address-cells = <0>;
 			#interrupt-cells = <1>;
 		};
+
+		/* The USB device controller, whose rings and buffers must be in the IFRAM */
+		usb: usb@50202000 {
+			compatible = "baochip,bao1x-udc";
+			reg = <0x50202000 0x1000>;
+			interrupt-parent = <&irqarray1>;
+			interrupts = <0>;
+			memory-regions = <&ifram0>;
+			num-bidir-endpoints = <5>;
+			maximum-speed = "high-speed";
+			status = "disabled";
+		};
 	};
 };
