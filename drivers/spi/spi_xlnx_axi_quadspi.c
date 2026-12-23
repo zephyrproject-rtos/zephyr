@@ -629,7 +629,7 @@ static DEVICE_API(spi, xlnx_quadspi_driver_api) = {
 		SPI_CONTEXT_INIT_SYNC(xlnx_quadspi_data_##n, ctx),                                 \
 		SPI_CONTEXT_CS_GPIOS_INITIALIZE(DT_DRV_INST(n), ctx)};                             \
                                                                                                    \
-	SPI_DEVICE_DT_INST_DEFINE(n, &xlnx_quadspi_init, NULL, &xlnx_quadspi_data_##n,             \
+	SPI_DEVICE_DT_INST_DEFINE(n, xlnx_quadspi_init, NULL, &xlnx_quadspi_data_##n,              \
 				  &xlnx_quadspi_config_##n, POST_KERNEL, CONFIG_SPI_INIT_PRIORITY, \
 				  &xlnx_quadspi_driver_api);                                       \
                                                                                                    \

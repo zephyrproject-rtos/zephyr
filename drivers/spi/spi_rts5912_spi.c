@@ -303,7 +303,7 @@ static DEVICE_API(spi, spi_rts5912_driver_api) = {
 		SPI_CONTEXT_INIT_SYNC(spi_rts5912_data_##n, ctx),                                  \
 		SPI_CONTEXT_CS_GPIOS_INITIALIZE(DT_DRV_INST(n), ctx)};                             \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &spi_rts5912_spi_init, NULL, &spi_rts5912_data_##n,               \
+	DEVICE_DT_INST_DEFINE(n, spi_rts5912_spi_init, NULL, &spi_rts5912_data_##n,                \
 			      &spi_rts5912_cfg_##n, POST_KERNEL,                                   \
 			      CONFIG_KERNEL_INIT_PRIORITY_DEVICE, &spi_rts5912_driver_api);
 
