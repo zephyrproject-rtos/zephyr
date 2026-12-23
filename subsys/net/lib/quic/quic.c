@@ -8493,6 +8493,29 @@ static bool quic_stream_data_fits_final_size(const struct quic_stream *stream,
 	return end <= stream->peer_final_size;
 }
 
+/* Mark the end of the stream once all data up to the final size is in. The
+ * FIN may have come with data that was held back out of order, or that was
+ * already received. Returns true when the end was reached by this call.
+ * Called with the stream mutex held.
+ */
+static bool quic_stream_mark_end(struct quic_stream *stream)
+{
+	struct quic_stream_rx_buffer *buf = &stream->rx_buf;
+
+	if (buf->fin_received || !stream->final_size_known ||
+	    buf->read_offset + (buf->tail - buf->head) != stream->peer_final_size) {
+		return false;
+	}
+
+	buf->fin_received = true;
+
+	/* Mark stream as having received all data */
+	smf_set_state(SMF_CTX(&stream->state.ctx),
+		      &quic_stream_bidirectional_states[STATE_SIZE_KNOWN]);
+
+	return true;
+}
+
 /*
  * Deliver received data to a stream
  */
@@ -8597,6 +8620,14 @@ ZTESTABLE_STATIC int quic_stream_receive_data(struct quic_stream *stream,
 			/* Duplicate, already have this data, silently ignore */
 			NET_DBG("[ST:%p/%d] Duplicate data at offset %" PRIu64 ", ignoring",
 				stream, quic_get_by_stream(stream), offset);
+
+			/* The FIN can be new even so. Readers are woken only
+			 * for it, as there is no new data to read.
+			 */
+			if (quic_stream_mark_end(stream)) {
+				goto wake_readers;
+			}
+
 			goto unlock;
 		}
 
@@ -8767,18 +8798,9 @@ ZTESTABLE_STATIC int quic_stream_receive_data(struct quic_stream *stream,
 		}
 	}
 
-	/* All data up to the final size is in. The FIN may have come with data
-	 * that was held back out of order, which carries no FIN of its own.
-	 */
-	if (!buf->fin_received && stream->final_size_known &&
-	    buf->read_offset + (buf->tail - buf->head) == stream->peer_final_size) {
-		buf->fin_received = true;
+	(void)quic_stream_mark_end(stream);
 
-		/* Mark stream as having received all data */
-		smf_set_state(SMF_CTX(&stream->state.ctx),
-			      &quic_stream_bidirectional_states[STATE_SIZE_KNOWN]);
-	}
-
+wake_readers:
 	/* Signal waiting readers */
 	k_poll_signal_raise(&stream->recv.signal, 0);
 	k_condvar_signal(&stream->cond.recv);
