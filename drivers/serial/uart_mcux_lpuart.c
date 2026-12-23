@@ -153,6 +153,7 @@ struct mcux_lpuart_data {
 	 */
 	uint32_t pm_saved_int;
 	uint32_t pm_saved_enable;
+	bool pm_active;
 #if defined(CONFIG_UART_LINE_CTRL) && defined(LPUART_HAS_MODEM)
 	uint32_t pm_saved_rts;
 #endif
@@ -175,6 +176,18 @@ struct mcux_lpuart_data {
 static inline LPUART_Type *get_base(const struct device *dev)
 {
 	return (LPUART_Type *)DEVICE_MMIO_GET(dev);
+}
+
+static inline bool mcux_lpuart_pm_active(const struct device *dev)
+{
+#ifdef CONFIG_PM_DEVICE
+	const struct mcux_lpuart_data *data = dev->data;
+
+	return data->pm_active;
+#else
+	ARG_UNUSED(dev);
+	return true;
+#endif
 }
 
 #ifdef CONFIG_PM
@@ -818,6 +831,10 @@ static void dma_callback(const struct device *dma_dev, void *callback_arg, uint3
 	struct mcux_lpuart_data *data = (struct mcux_lpuart_data *)dev->data;
 	int ret;
 
+	if (!mcux_lpuart_pm_active(dev)) {
+		return;
+	}
+
 	LOG_DBG("DMA call back on channel %d", channel);
 	struct dma_status status;
 	const int get_status_result = dma_get_status(dma_dev, channel, &status);
@@ -1292,6 +1309,10 @@ static inline void mcux_lpuart_async_isr(const struct device *dev,
 static void mcux_lpuart_isr(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	if (!mcux_lpuart_pm_active(dev)) {
+		return;
+	}
 
 	struct mcux_lpuart_data *data = dev->data;
 
@@ -1827,6 +1848,8 @@ static int mcux_lpuart_pm_suspend(const struct device *dev)
 	LPUART_DisableInterrupts(base, enabled_irqs);
 	enable_mask = base->CTRL & (LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK);
 	base->CTRL &= ~(LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK);
+	/* A pending IRQ must not access the UART while its clock is stopped. */
+	data->pm_active = false;
 	irq_unlock(key);
 
 	ret = mcux_lpuart_pm_apply_sleep_pins(dev, &has_sleep);
@@ -1840,6 +1863,7 @@ static int mcux_lpuart_pm_suspend(const struct device *dev)
 		}
 		key = irq_lock();
 		base->CTRL |= enable_mask;
+		data->pm_active = true;
 		LPUART_EnableInterrupts(base, enabled_irqs);
 		irq_unlock(key);
 		return ret;
@@ -1906,6 +1930,7 @@ static int mcux_lpuart_pm_resume(const struct device *dev)
 
 	base->CTRL |= enable_mask;
 #ifdef CONFIG_PM_DEVICE
+	data->pm_active = true;
 	LPUART_EnableInterrupts(base, data->pm_saved_int);
 	irq_unlock(key);
 #endif
