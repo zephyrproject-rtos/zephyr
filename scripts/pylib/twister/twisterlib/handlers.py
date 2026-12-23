@@ -31,6 +31,7 @@ import psutil
 from domains import Domains
 from twisterlib import ZEPHYR_BASE
 from twisterlib.constants import FAULT_REASON
+from twisterlib.coverage import LLVM_PROFRAW_FILE
 from twisterlib.environment import strip_ansi_sequences
 from twisterlib.hardwaredata import CompoundHardwareData
 from twisterlib.platform import Platform
@@ -406,6 +407,9 @@ class BinaryHandler(Handler):
         if self.options.enable_ubsan:
             env["UBSAN_OPTIONS"] = "log_path=stdout:halt_on_error=1:" + \
                                   env.get("UBSAN_OPTIONS", "")
+
+        if self.options.enable_coverage and self.options.coverage_tool == "llvm-cov":
+            env["LLVM_PROFILE_FILE"] = os.path.join(self.build_dir, LLVM_PROFRAW_FILE)
 
         return env
 
