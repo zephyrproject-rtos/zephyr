@@ -1469,6 +1469,9 @@ Bluetooth HCI
   :kconfig:option:`CONFIG_ESP32_BT_LE_ACL_BUF_COUNT` and
   :kconfig:option:`CONFIG_ESP32_BT_LE_HCI_EVT_HI_BUF_COUNT`.
 
+* In out-of-tree HCI drivers, replace ``select BT_SYSTEM_WORKQUEUE_COOP`` with
+  ``select SYSTEM_WORKQUEUE_COOP_REQUIRED`` to keep the system workqueue at a cooperative priority.
+
 Bluetooth Host
 ==============
 
