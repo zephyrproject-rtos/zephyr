@@ -14,10 +14,10 @@ config MAX_THREAD_BYTES
 config HAS_COVERAGE_SUPPORT
 	default y
 
-if SOC_QEMU_CORTEX_A53_EXECUTION_STATE_AARCH64
-
 configdefault ETH_DRIVER
 	default y
+
+if SOC_QEMU_CORTEX_A53_EXECUTION_STATE_AARCH64
 
 # QEMU PCI requires at least 256M of virtual space
 config KERNEL_VM_SIZE

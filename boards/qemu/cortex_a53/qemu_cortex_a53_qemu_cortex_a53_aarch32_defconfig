@@ -25,6 +25,6 @@ CONFIG_QEMU_ICOUNT=y
 # The shim boots the kernel into the Normal world
 CONFIG_ARMV8_A_NS=y
 
-# Provide enough virtual address space and L2 tables to map the 64 MiB pflash
-CONFIG_KERNEL_VM_SIZE=0x5000000
+# Provide virtual address space and L2 tables for pflash and PCIe ECAM
+CONFIG_KERNEL_VM_SIZE=0x6000000
 CONFIG_ARM_MMU_NUM_L2_TABLES=128
