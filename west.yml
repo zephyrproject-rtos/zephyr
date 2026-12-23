@@ -343,7 +343,7 @@ manifest:
       revision: 2de40e37c89e5bef88f92639e309860f0239ac26
       path: modules/lib/nanopb
     - name: net-tools
-      revision: 3ba567b0519bbb3e395d65349d2f1f9f6b6854d4
+      revision: 6b85b1c7d0a8049bd365a5ea515fd47f12092d29
       path: tools/net-tools
       groups:
         - tools
