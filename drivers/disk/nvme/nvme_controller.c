@@ -498,7 +498,7 @@ disable_controller:
 		.ioq = &io_##n,						\
 	};								\
 									\
-	static struct nvme_controller_config nvme_ctrlr_cfg_##n =	\
+	static const struct nvme_controller_config nvme_ctrlr_cfg_##n =	\
 	{								\
 		DEVICE_PCIE_INST_INIT(n, pcie),				\
 	};								\
