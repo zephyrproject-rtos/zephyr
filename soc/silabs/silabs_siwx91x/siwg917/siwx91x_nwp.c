@@ -454,6 +454,8 @@ int siwx91x_nwp_apply_power_profile(const struct device *dev,
 {
 	sl_wifi_performance_profile_v2_t wifi_profile_default = { };
 	sl_bt_performance_profile_t bt_profile = { };
+	const bool poweroff = wifi_profile != NULL &&
+			      wifi_profile->profile == DEEP_SLEEP_WITHOUT_RAM_RETENTION;
 	int ret;
 
 	ARG_UNUSED(dev);
@@ -463,22 +465,26 @@ int siwx91x_nwp_apply_power_profile(const struct device *dev,
 	 * resolve to HIGH_PERFORMANCE and silently drop the PS request.
 	 */
 	if (IS_ENABLED(CONFIG_BT_SILABS_SIWX91X)) {
-		bt_profile.profile = ASSOCIATED_POWER_SAVE;
+		bt_profile.profile = poweroff ? DEEP_SLEEP_WITHOUT_RAM_RETENTION
+					      : ASSOCIATED_POWER_SAVE;
 		ret = sl_si91x_bt_set_performance_profile(&bt_profile);
-		if (ret) {
+		if (ret != 0) {
 			LOG_ERR("Failed to initiate power save in BLE mode");
 			return -EINVAL;
 		}
 	}
-	if (!IS_ENABLED(CONFIG_WIFI_SILABS_SIWX91X)) {
+	if (!IS_ENABLED(CONFIG_WIFI_SILABS_SIWX91X) && !poweroff) {
 		wifi_profile_default.profile = DEEP_SLEEP_WITH_RAM_RETENTION;
 		wifi_profile = &wifi_profile_default;
 	} else if (!wifi_profile) {
 		wifi_profile_default.profile = HIGH_PERFORMANCE;
 		wifi_profile = &wifi_profile_default;
+	} else {
+		/* use the provided profile */
 	}
+
 	ret = sl_wifi_set_performance_profile_v2(wifi_profile);
-	if (ret) {
+	if (ret != 0) {
 		return -EINVAL;
 	}
 
