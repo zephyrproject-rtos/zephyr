@@ -1,0 +1,23 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&dma0 {
+	status = "okay";
+};
+
+&pinctrl {
+	usart5_default: usart5-default {
+		group1 {
+			pinmux = <USART5_TX_PC6>, <USART5_RX_PC7>;
+		};
+	};
+};
+
+dut: &usart5 {
+	current-speed = <115200>;
+	pinctrl-0 = <&usart5_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
