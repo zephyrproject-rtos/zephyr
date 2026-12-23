@@ -1,8 +1,14 @@
-# Copyright (c) 2025 MASSDRIVER EI (massdriver.space)
+# Copyright (c) 2025-2026 MASSDRIVER EI (massdriver.space)
 # SPDX-License-Identifier: Apache-2.0
 
-description: SH1122 256x64 dot-matrix display controller on MIPI DBI bus
+title: Sinowealth SH1122 256x64 PMOLED display controller on MIPI DBI bus
 
-include: ["sinowealth,sh1122-common.yaml", "mipi-dbi-spi-device.yaml"]
+description: |
+  SH1122 is a single-chip CMOS OLED/PLED driver with controller for organic/polymer
+  light emitting diode dot-matrix graphic display system.
+  SH1122 consists of 256 segments, 64 commons with 16 grayscale that can support a maximum display
+  resolution of 256 X 64.
+
+include: ["sinowealth,sh112x-common.yaml", "mipi-dbi-spi-device.yaml"]
 
 compatible: "sinowealth,sh1122"

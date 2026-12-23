@@ -1,0 +1,32 @@
+# SH1122 and SH1126 display controller configuration options
+# Copyright (c) 2025-2026 MASSDRIVER EI (massdriver.space)
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig SH112X
+	bool "SH112X display controllers driver"
+	default y
+	depends on DT_HAS_SINOWEALTH_SH1122_ENABLED || DT_HAS_SINOWEALTH_SH1126_ENABLED
+	select MIPI_DBI if $(dt_compat_on_bus,$(DT_COMPAT_SINOWEALTH_SH1122),mipi-dbi) || \
+		$(dt_compat_on_bus,$(DT_COMPAT_SINOWEALTH_SH1126),mipi-dbi)
+	select I2C if $(dt_compat_on_bus,$(DT_COMPAT_SINOWEALTH_SH1122),i2c) || \
+		$(dt_compat_on_bus,$(DT_COMPAT_SINOWEALTH_SH1126),i2c)
+	help
+	  Enable driver for SH1122 and SH1126 display controllers.
+
+if SH112X
+
+config SH1122_DEFAULT_CONTRAST
+	int "SH1122 default contrast"
+	default 16
+	range 0 255
+	help
+	  SH1122 default contrast.
+
+config SH1126_DEFAULT_CONTRAST
+	int "SH1126 default contrast"
+	default 100
+	range 0 255
+	help
+	  SH1126 default contrast.
+
+endif # SH112X

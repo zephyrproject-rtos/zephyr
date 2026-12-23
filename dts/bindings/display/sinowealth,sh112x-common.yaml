@@ -1,4 +1,4 @@
-# Copyright (c) 2025 MASSDRIVER EI (massdriver.space)
+# Copyright (c) 2025-2026 MASSDRIVER EI (massdriver.space)
 # SPDX-License-Identifier: Apache-2.0
 
 include: display-controller.yaml
@@ -14,23 +14,24 @@ properties:
   display-offset:
     type: int
     required: true
-    description: Vertical offset by com from 0 ~ 63. Typically 64 - height.
+    description: Vertical offset by com from 0 ~ 63 (SH1122), 0 ~ 95 (SH1126).
+      Typically maximum height minus height.
 
   start-line:
     type: int
     required: true
-    description: Start line of display RAM to be displayed by selecting a value from 0 to 63.
+    description: Start line of display RAM to be displayed by selecting a value from 0 to 63 or 95.
       Typically 0.
 
   multiplex-ratio:
     type: int
     required: true
-    description: Multiplex ratio from 0MUX to 63MUX. Typically same value as height - 1.
+    description: Multiplex ratio from 0MUX to 63 or 95MUX. Typically same value as height - 1.
 
   phase-length:
     type: int
     required: true
-    description: Phase Length for segment charging (7:4) and discharging (3:0).
+    description: Phase Length for segment pre-charging (3:0) and discharging (7:4).
 
   vcomh-voltage:
     type: int
