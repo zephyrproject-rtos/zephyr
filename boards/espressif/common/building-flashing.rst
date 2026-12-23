@@ -374,7 +374,7 @@ options; configure them with ``mcuboot_menuconfig`` or
 ``-Dmcuboot_CONFIG_<option>=y``. Prefer defaults for production builds.
 
 When hardware flash encryption is enabled, sysbuild configures the
-application image and sets :kconfig:option:`CONFIG_ESP32_FLASH_ENCRYPTION`
+application image and sets :kconfig:option:`CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION`
 so the flash driver matches the encrypted layout. Image signing must use
 32-byte alignment (``--align`` / ``--max-align`` consistent with
 ``write-block-size``). The default upgrade mode (swap using offset)

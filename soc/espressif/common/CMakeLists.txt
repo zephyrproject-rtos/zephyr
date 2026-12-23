@@ -77,7 +77,7 @@ endif()
 
 # Flash encryption requires write-block-size to be 32.
 dt_prop(write_block_size PATH "${dts_flash}" PROPERTY "write-block-size")
-if(CONFIG_ESP32_FLASH_ENCRYPTION OR CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION)
+if(CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION)
   if(NOT write_block_size)
     message(FATAL_ERROR
       "Hardware flash encryption requires zephyr,flash write-block-size to be "
