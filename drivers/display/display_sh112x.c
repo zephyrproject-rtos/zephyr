@@ -53,8 +53,8 @@ LOG_MODULE_REGISTER(sh112x, CONFIG_DISPLAY_LOG_LEVEL);
 #define SH1122_RAM_WIDTH		256U
 #define SH1126_RAM_WIDTH		384U
 
-#define SH112X_CONV_BUFFER_SIZE(node_id, lines)                                                    \
-	(DIV_ROUND_UP(DT_PROP(node_id, width), SH112X_PIXELS_PER_BYTE) * (lines))
+#define SH112X_CONV_BUFFER_SIZE(line_width, lines)                                                 \
+	(DIV_ROUND_UP(line_width, SH112X_PIXELS_PER_BYTE) * (lines))
 
 typedef int (*sh112x_write_bus_cmd_fn)(const struct device *dev, const uint8_t cmd,
 				       const uint8_t *data, size_t len);
@@ -78,6 +78,7 @@ struct sh112x_config {
 	uint16_t height;
 	uint16_t width;
 	uint16_t ram_width;
+	uint8_t column_offset;
 	uint8_t oscillator_freq;
 	uint8_t start_line;
 	uint8_t display_offset;
@@ -93,6 +94,7 @@ struct sh112x_config {
 	bool inv_com;
 	uint8_t *conversion_buf;
 	size_t conversion_buf_lines;
+	bool line_padding;
 };
 
 struct sh112x_data {
@@ -277,7 +279,7 @@ static int sh112x_release_bus_i2c(const struct device *dev)
 static int sh112x_set_address(const struct device *dev, const uint16_t x, const uint16_t y)
 {
 	const struct sh112x_config *config = dev->config;
-	const uint8_t column = x / SH112X_PIXELS_PER_BYTE;
+	const uint8_t column = config->column_offset + x / SH112X_PIXELS_PER_BYTE;
 	const uint8_t args[] = {SH112X_SET_COLUMN_ADDR_LOW(column), SH112X_SET_ROW_ADDR, y};
 
 	return config->write_cmd(dev, SH112X_SET_COLUMN_ADDR_HIGH(column), args, sizeof(args));
@@ -288,8 +290,14 @@ static int sh112x_write(const struct device *dev, const uint16_t x, const uint16
 {
 	const struct sh112x_config *config = dev->config;
 	const size_t pixel_count = desc->width * desc->height;
-	/* Full RAM rows can be sent back to back without setting the address again */
-	const bool streaming = x == 0U && desc->width == config->ram_width;
+	const size_t line_len = desc->width / SH112X_PIXELS_PER_BYTE;
+	const size_t ram_line_len = config->ram_width / SH112X_PIXELS_PER_BYTE;
+	/* Full panel lines can be sent back to back without setting the address again, if the
+	 * RAM columns outside of the panel are padded to reach the start of the next line.
+	 */
+	const bool streaming = x == 0U && desc->width == config->width &&
+			       (config->line_padding || line_len == ram_line_len);
+	const size_t stride = streaming ? ram_line_len : line_len;
 	const size_t max_lines = streaming ? config->conversion_buf_lines : 1U;
 	const uint8_t *src = buf;
 	struct display_buffer_descriptor chunk = *desc;
@@ -320,6 +328,9 @@ static int sh112x_write(const struct device *dev, const uint16_t x, const uint16
 		return -EINVAL;
 	}
 
+	chunk.width = stride * SH112X_PIXELS_PER_BYTE;
+	chunk.pitch = chunk.width;
+
 	LOG_DBG("x %u, y %u, pitch %u, width %u, height %u, pixel_count %zu", x, y, desc->pitch,
 		desc->width, desc->height, pixel_count);
 
@@ -336,11 +347,15 @@ static int sh112x_write(const struct device *dev, const uint16_t x, const uint16
 		}
 
 		/* Convert to pixelx+1 (3:0) and pixelx (7:4)
-		 * SH112X is 2 pixels per byte.
+		 * SH112X is 2 pixels per byte. The padding is not visible and is left as is.
 		 */
-		for (size_t i = 0; i < chunk.width * chunk.height / SH112X_PIXELS_PER_BYTE; i++) {
-			config->conversion_buf[i] = (src[0] & 0xF0U) | (src[1] >> 4U);
-			src += SH112X_PIXELS_PER_BYTE;
+		for (size_t row = 0; row < chunk.height; row++) {
+			uint8_t *dst = &config->conversion_buf[row * stride];
+
+			for (size_t i = 0; i < line_len; i++) {
+				dst[i] = (src[0] & 0xF0U) | (src[1] >> 4U);
+				src += SH112X_PIXELS_PER_BYTE;
+			}
 		}
 
 		err = config->write_pixels(dev, config->conversion_buf, &chunk);
@@ -496,8 +511,11 @@ static DEVICE_API(display, sh112x_driver_api) = {
 									     : SPI_WORD_SET(9))
 
 #define SH112X_DEFINE_I2C(node_id, in_variant)                                                     \
+	BUILD_ASSERT(DT_PROP(node_id, column_offset) * SH112X_PIXELS_PER_BYTE +                    \
+			DT_PROP(node_id, width) <= in_variant##_RAM_WIDTH,                         \
+		     "width and column-offset exceed the display RAM");                            \
 	static uint8_t conversion_buf##node_id[SH112X_CONV_BUFFER_SIZE(                            \
-		node_id, CONFIG_SH112X_I2C_CONV_BUFFER_LINES)];                                    \
+		DT_PROP(node_id, width), CONFIG_SH112X_I2C_CONV_BUFFER_LINES)];                    \
 	static struct sh112x_data data##node_id;                                                   \
 	static const struct sh112x_config config##node_id = {                                      \
 		.i2c = I2C_DT_SPEC_GET(node_id),                                                   \
@@ -505,6 +523,7 @@ static DEVICE_API(display, sh112x_driver_api) = {
 		.height = DT_PROP(node_id, height),                                                \
 		.width = DT_PROP(node_id, width),                                                  \
 		.ram_width = in_variant##_RAM_WIDTH,                                               \
+		.column_offset = DT_PROP(node_id, column_offset),                                  \
 		.oscillator_freq = DT_PROP(node_id, oscillator_freq),                              \
 		.display_offset = DT_PROP(node_id, display_offset),                                \
 		.start_line = DT_PROP(node_id, start_line),                                        \
@@ -522,14 +541,18 @@ static DEVICE_API(display, sh112x_driver_api) = {
 		.release_bus = sh112x_release_bus_i2c,                                             \
 		.conversion_buf = conversion_buf##node_id,                                         \
 		.conversion_buf_lines = CONFIG_SH112X_I2C_CONV_BUFFER_LINES,                       \
+		.line_padding = false,                                                             \
 	};                                                                                         \
                                                                                                    \
 	DEVICE_DT_DEFINE(node_id, sh112x_init_i2c, NULL, &data##node_id, &config##node_id,         \
 			 POST_KERNEL, CONFIG_DISPLAY_INIT_PRIORITY, &sh112x_driver_api);
 
 #define SH112X_DEFINE_MIPI(node_id, in_variant)                                                    \
+	BUILD_ASSERT(DT_PROP(node_id, column_offset) * SH112X_PIXELS_PER_BYTE +                    \
+			DT_PROP(node_id, width) <= in_variant##_RAM_WIDTH,                         \
+		     "width and column-offset exceed the display RAM");                            \
 	static uint8_t conversion_buf##node_id[SH112X_CONV_BUFFER_SIZE(                            \
-		node_id, CONFIG_SH112X_MIPI_CONV_BUFFER_LINES)];                                   \
+		in_variant##_RAM_WIDTH, CONFIG_SH112X_MIPI_CONV_BUFFER_LINES)];                    \
 	static struct sh112x_data data##node_id;                                                   \
 	static const struct sh112x_config config##node_id = {                                      \
 		.mipi_dev = DEVICE_DT_GET(DT_PARENT(node_id)),                                     \
@@ -539,6 +562,7 @@ static DEVICE_API(display, sh112x_driver_api) = {
 		.height = DT_PROP(node_id, height),                                                \
 		.width = DT_PROP(node_id, width),                                                  \
 		.ram_width = in_variant##_RAM_WIDTH,                                               \
+		.column_offset = DT_PROP(node_id, column_offset),                                  \
 		.oscillator_freq = DT_PROP(node_id, oscillator_freq),                              \
 		.display_offset = DT_PROP(node_id, display_offset),                                \
 		.start_line = DT_PROP(node_id, start_line),                                        \
@@ -556,6 +580,7 @@ static DEVICE_API(display, sh112x_driver_api) = {
 		.release_bus = sh112x_release_bus_mipi,                                            \
 		.conversion_buf = conversion_buf##node_id,                                         \
 		.conversion_buf_lines = CONFIG_SH112X_MIPI_CONV_BUFFER_LINES,                      \
+		.line_padding = true,                                                              \
 	};                                                                                         \
                                                                                                    \
 	DEVICE_DT_DEFINE(node_id, sh112x_init, NULL, &data##node_id, &config##node_id,             \

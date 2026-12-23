@@ -53,6 +53,13 @@ properties:
     default: 0x0
     description: set discharge VSL level. 0x0 (0V) is the reset value
 
+  column-offset:
+    type: int
+    default: 0
+    description: First RAM column connected to the panel. One column is 2 pixels, for example
+      20 for a 304 pixels wide panel centered on the 384 pixels of the SH1126.
+      By default, no offset is added.
+
   inversion-on:
     type: boolean
     description: Turn on display color inverting
