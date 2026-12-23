@@ -78,6 +78,10 @@ Pins PB0 to PB15 are pins 0 to 15 of the BIO, and PC0 to PC15 are pins 16 to 31.
 devicetree hands a pin to the BIO with the ``BAO1X_FUNC_BIO`` function of the pin
 controller.
 
+The SD host controller is disabled. Of its pins, the header has CLK (PC0), CMD (PC1) and DAT0
+(PC2), so that a card works with one data line: wire a socket to them and enable the
+``sdhc`` node and, for a disk, the ``sdmmc`` node below it.
+
 Programming and Debugging
 *************************
 
