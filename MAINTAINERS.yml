@@ -600,6 +600,21 @@ Bearpi Platforms:
   files:
     - boards/bearpi/
 
+Beken Platforms:
+  status: maintained
+  maintainers:
+    - jamesluo11
+  files:
+    - boards/beken/
+    - dts/arm/beken/
+    - dts/bindings/*/beken,*
+    - drivers/**/*bk7258*
+    - soc/beken/
+    - tests/boards/beken/
+    - scripts/west_commands/runners/bkfil*
+  labels:
+    - "platform: Beken"
+
 Benchmarks:
   status: maintained
   meta: true
