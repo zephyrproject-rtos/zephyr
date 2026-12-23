@@ -3,10 +3,11 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Legacy advertising of the BabbleSim LLL, received by the Nordic LLL
+BOARD="${BOARD:-nrf52_bsim/native/neutral_2g4_radio}"
 source ${ZEPHYR_BASE}/tests/bsim/sh_common.source
 
 advertiser_exe="bs_${BOARD_TS}_$(guess_test_long_name)_advertiser_prj_conf"
-scanner_exe="bs_${BOARD_TS}_$(guess_test_long_name)_scanner_prj_conf"
+scanner_exe="bs_nrf52_bsim_native_$(guess_test_long_name)_scanner_prj_conf"
 
 simulation_id="bsim_lll_adv"
 verbosity_level=2
