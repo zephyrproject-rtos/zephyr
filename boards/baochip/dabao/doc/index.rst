@@ -78,6 +78,10 @@ Pins PB0 to PB15 are pins 0 to 15 of the BIO, and PC0 to PC15 are pins 16 to 31.
 devicetree hands a pin to the BIO with the ``BAO1X_FUNC_BIO`` function of the pin
 controller.
 
+Input 0 of the ADC is PA4, which shares a pin of the header with PC9. The ADC converts
+voltages up to its reference of 1.208 V, and is specified for 0.3 V to 1.0 V. Its inputs 1 to
+3 are not on the header. Channel 4 of the ADC is the temperature sensor of the chip.
+
 Programming and Debugging
 *************************
 

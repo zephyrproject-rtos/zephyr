@@ -117,6 +117,13 @@ uart2: UART.Bao1xUart @ sysbus 0x50103000
     RxCharIRQ -> irqarray5@10
     ErrorIRQ -> irqarray5@11
 
+// The ADC of the uDMA. The voltages of its pins are set from the monitor.
+adc: Analog.Bao1xAdc @ sysbus 0x50114000
+    frequency: 99800000
+    IRQ -> irqarray8@9
+    preinit:
+        include @bao1x_adc.cs
+
 // The IOX: the functions of the pins, the GPIO and its interrupts. Pads 0 to 95 are
 // PA0 to PF15.
 iox: GPIOPort.Bao1xIox @ sysbus 0x5012f000
