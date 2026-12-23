@@ -273,6 +273,35 @@ Boards
   ``Kconfig.defconfig`` files must drop their ``choice SPIRAM_TYPE`` overrides. The flash size
   comes from the ``zephyr,flash`` devicetree node.
 
+* The shared Espressif partition tables in :file:`dts/vendor/espressif` have a new layout. The
+  slot partitions keep their offsets and sizes, so application images are unaffected, but data
+  that a device already keeps in flash is not found, or is lost, after an update:
+
+  * ``sys_partition`` shrinks from 64 kB to 8 kB and moves from ``0x10000`` to ``0x1e000``.
+    eFuse data kept in flash with
+    :kconfig:option:`CONFIG_SOC_FAMILY_ESPRESSIF_EFUSE_VIRTUAL_KEEP_IN_FLASH` is read from the new
+    offset, so a device updated in place starts again from the real eFuse values.
+  * ``boot_partition`` grows up to ``sys_partition``: 120 kB at ``0x0``, 116 kB at ``0x1000``
+    and 112 kB at ``0x2000``.
+  * ``storage_partition`` keeps its offset and grows from 192 kB to 256 kB. Data written with the
+    old size does not survive the change: a LittleFS volume fails to mount with ``-EINVAL`` and is
+    formatted unless ``FS_MOUNT_FLAG_NO_FORMAT`` is set, and ZMS loses its older entries once its
+    sectors have wrapped. To keep existing data, restore the old size in a board overlay, keeping
+    the offset of the table in use, for example on a 4 MB flash:
+
+    .. code-block:: devicetree
+
+       &storage_partition {
+               reg = <0x3b0000 DT_SIZE_K(192)>;
+       };
+
+  * ``coredump_partition`` grows from 4 kB to 64 kB and moves to the last 64 kB of flash, for
+    example from ``0x3ff000`` to ``0x3f0000`` on a 4 MB flash. A core dump stored with the old
+    layout is not found.
+
+  Out-of-tree overlays that refer to these partitions by node name, such as ``partition@10000``,
+  or that assume the old partition sizes, must be updated.
+
 * On LiteX SoCs, :kconfig:option:`CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC` no longer falls back to the
   CPU ``clock-frequency`` when ``/cpus`` has no ``timebase-frequency``. Out-of-tree boards must
   set ``timebase-frequency`` on the ``/cpus`` node. (:github:`124446`)
