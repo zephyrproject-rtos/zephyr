@@ -1883,6 +1883,17 @@ static void same_name_reply_cb(enum dns_resolve_status status,
 	}
 }
 
+static int find_mdns_server(struct dns_resolve_context *ctx)
+{
+	ARRAY_FOR_EACH(ctx->servers, i) {
+		if (ctx->servers[i].sock >= 0 && ctx->servers[i].is_mdns) {
+			return i;
+		}
+	}
+
+	return -1;
+}
+
 /* An mDNS reply has id 0 and is matched to a pending query by the id and the
  * name hash only, so with two pending lookups of one name both match.
  * Whoever asked for the name must get the answer.
@@ -1892,7 +1903,7 @@ ZTEST(dns_resolve, test_mdns_reply_reaches_all_lookups_of_same_name)
 	struct dns_resolve_context *ctx = dns_resolve_get_default();
 	struct same_name_reply lookup_a = {0};
 	struct same_name_reply lookup_b = {0};
-	int mdns_server = -1;
+	int mdns_server;
 	uint16_t id;
 	int ret;
 
@@ -1901,12 +1912,7 @@ ZTEST(dns_resolve, test_mdns_reply_reaches_all_lookups_of_same_name)
 		return;
 	}
 
-	ARRAY_FOR_EACH(ctx->servers, i) {
-		if (ctx->servers[i].sock >= 0 && ctx->servers[i].is_mdns) {
-			mdns_server = i;
-			break;
-		}
-	}
+	mdns_server = find_mdns_server(ctx);
 	zassert_true(mdns_server >= 0, "No active mDNS server");
 
 	timeout_query = true;
@@ -3533,4 +3539,131 @@ static void test_before(void *fixture)
 	k_sem_reset(&wait_data2);
 }
 
-ZTEST_SUITE(dns_resolve, NULL, test_init, test_before, NULL, NULL);
+/* The dns_resolve tests resolve the same names again and expect a query, so
+ * they do not run with the DNS resolver cache.
+ */
+static bool dns_cache_disabled(const void *global_state)
+{
+	ARG_UNUSED(global_state);
+
+	return !IS_ENABLED(CONFIG_DNS_RESOLVER_CACHE);
+}
+
+ZTEST_SUITE(dns_resolve, dns_cache_disabled, test_init, test_before, NULL, NULL);
+
+#if defined(CONFIG_DNS_RESOLVER_CACHE)
+
+/* The dns_resolve_cache tests run with CONFIG_DNS_RESOLVER_CACHE, where the
+ * dns_resolve suite does not run. The cache cannot be flushed from here, so
+ * each test resolves a name of its own.
+ */
+#define NAME_CACHED      "cached.zephyr.test"
+#define NAME_CACHED_MDNS "cached-same.local"
+
+/* A lookup of a name that was answered before is answered from the cache,
+ * without a query.
+ */
+ZTEST(dns_resolve_cache, test_cached_answer_sends_no_query)
+{
+	struct dns_resolve_context *ctx = dns_resolve_get_default();
+	struct same_name_reply lookup_a = {0};
+	struct same_name_reply lookup_b = {0};
+	uint16_t id;
+	int server;
+	int ret;
+
+	server = get_active_unicast_server_idx(ctx, 0);
+	zassert_true(server >= 0, "No active DNS server");
+
+	timeout_query = false;
+	auto_response = false;
+	send_count = 0U;
+
+	ret = dns_get_addr_info(NAME_CACHED, DNS_QUERY_TYPE_A, &current_dns_id, same_name_reply_cb,
+				&lookup_a, DNS_TIMEOUT);
+	zassert_equal(ret, 0, "Cannot create lookup A");
+
+	wait_for_send_count(1U);
+
+	inject_success_dns_response(ctx, server, current_dns_id, NAME_CACHED, DNS_QUERY_TYPE_A);
+	k_msleep(THREAD_SLEEP);
+
+	zexpect_equal(lookup_a.answers, 1, "Lookup A got %d answers", lookup_a.answers);
+	zexpect_equal(lookup_a.done, 1, "Lookup A ended %d times", lookup_a.done);
+
+	/* Answered from the cache before the call returns */
+	ret = dns_get_addr_info(NAME_CACHED, DNS_QUERY_TYPE_A, &id, same_name_reply_cb, &lookup_b,
+				DNS_TIMEOUT);
+	zexpect_equal(ret, 0, "Cannot create lookup B");
+	zexpect_equal(lookup_b.answers, 1, "Lookup B got %d answers", lookup_b.answers);
+	zexpect_equal(lookup_b.done, 1, "Lookup B ended %d times", lookup_b.done);
+	zexpect_equal(send_count, 1U, "Lookup B sent a query");
+
+	/* Do not leave a lookup pending for the next tests */
+	(void)dns_cancel_addr_info(current_dns_id);
+	if (ret == 0 && lookup_b.done == 0) {
+		(void)dns_cancel_addr_info(id);
+	}
+
+	auto_response = true;
+	verify_cancelled();
+}
+
+/* An mDNS reply given to two lookups of one name is added to the cache once.
+ * A following lookup from the cache gets the answer once.
+ */
+ZTEST(dns_resolve_cache, test_mdns_reply_to_same_name_cached_once)
+{
+	struct dns_resolve_context *ctx = dns_resolve_get_default();
+	struct same_name_reply lookup_a = {0};
+	struct same_name_reply lookup_b = {0};
+	struct same_name_reply lookup_c = {0};
+	uint8_t sent;
+	int mdns_server;
+	uint16_t id;
+	int ret;
+
+	if (!IS_ENABLED(CONFIG_MDNS_RESOLVER) || CONFIG_DNS_NUM_CONCUR_QUERIES < 2) {
+		ztest_test_skip();
+		return;
+	}
+
+	mdns_server = find_mdns_server(ctx);
+	zassert_true(mdns_server >= 0, "No active mDNS server");
+
+	timeout_query = true;
+
+	ret = dns_get_addr_info(NAME_CACHED_MDNS, DNS_QUERY_TYPE_A, &id, same_name_reply_cb,
+				&lookup_a, DNS_TIMEOUT);
+	zassert_equal(ret, 0, "Cannot create lookup A");
+	ret = dns_get_addr_info(NAME_CACHED_MDNS, DNS_QUERY_TYPE_A, &id, same_name_reply_cb,
+				&lookup_b, DNS_TIMEOUT);
+	zassert_equal(ret, 0, "Cannot create lookup B");
+
+	inject_success_dns_response(ctx, mdns_server, 0, NAME_CACHED_MDNS, DNS_QUERY_TYPE_A);
+	k_msleep(THREAD_SLEEP);
+
+	zexpect_equal(lookup_a.answers, 1, "Lookup A got %d answers", lookup_a.answers);
+	zexpect_equal(lookup_a.done, 1, "Lookup A ended %d times", lookup_a.done);
+	zexpect_equal(lookup_b.answers, 1, "Lookup B got %d answers", lookup_b.answers);
+	zexpect_equal(lookup_b.done, 1, "Lookup B ended %d times", lookup_b.done);
+
+	/* Answered from the cache before the call returns */
+	sent = send_count;
+	ret = dns_get_addr_info(NAME_CACHED_MDNS, DNS_QUERY_TYPE_A, &id, same_name_reply_cb,
+				&lookup_c, DNS_TIMEOUT);
+	zexpect_equal(ret, 0, "Cannot create lookup C");
+	zexpect_equal(lookup_c.answers, 1, "Lookup C got %d answers", lookup_c.answers);
+	zexpect_equal(lookup_c.done, 1, "Lookup C ended %d times", lookup_c.done);
+	zexpect_equal(send_count, sent, "Lookup C sent a query");
+
+	/* Do not leave the lookups pending for the next tests */
+	while (dns_cancel_addr_info(0) == 0) {
+	}
+
+	timeout_query = false;
+	verify_cancelled();
+}
+
+ZTEST_SUITE(dns_resolve_cache, NULL, test_init, test_before, NULL, NULL);
+#endif /* CONFIG_DNS_RESOLVER_CACHE */

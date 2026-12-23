@@ -71,3 +71,13 @@ tests:
       - CONFIG_NET_IPV6_MLD=y
       - CONFIG_NET_IPV4_IGMP=y
       - CONFIG_DNS_NUM_CONCUR_QUERIES=2
+  net.dns.resolve.cache:
+    extra_configs:
+      - CONFIG_DNS_RESOLVER_CACHE=y
+      # Only the dns_resolve_cache suite runs with the cache
+      - CONFIG_ZTEST_VERIFY_RUN_ALL=n
+      - CONFIG_MDNS_RESOLVER=y
+      - CONFIG_MDNS_RESPONDER=n
+      - CONFIG_NET_IPV6_MLD=y
+      - CONFIG_NET_IPV4_IGMP=y
+      - CONFIG_DNS_NUM_CONCUR_QUERIES=2
