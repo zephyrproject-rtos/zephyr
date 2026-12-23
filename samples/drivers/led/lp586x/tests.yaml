@@ -10,4 +10,8 @@ tests:
             dt_compat_enabled("ti,lp5866") or
             dt_compat_enabled("ti,lp5868")
     tags: LED
-    depends_on: i2c
+    depends_on: arduino_i2c
+    extra_dtc_overlay_files:
+      - boards/arduino_i2c.overlay
+    integration_platforms:
+      - frdm_k64f
