@@ -1340,11 +1340,8 @@ static int mcux_lpuart_config_pinctrl(const struct device *dev, uint8_t flow_ctr
 }
 
 #if LPUART_HAS_MODEM
-static int mcux_lpuart_config_flowctrl(const struct device *dev, uint8_t flow_ctrl,
-				       lpuart_config_t *uart_config)
+static int mcux_lpuart_config_flowctrl(uint8_t flow_ctrl, lpuart_config_t *uart_config)
 {
-	int ret = 0;
-
 	switch (flow_ctrl) {
 	case UART_CFG_FLOW_CTRL_NONE:
 	case UART_CFG_FLOW_CTRL_RS485:
@@ -1358,20 +1355,13 @@ static int mcux_lpuart_config_flowctrl(const struct device *dev, uint8_t flow_ct
 		break;
 
 	default:
-		ret = -ENOTSUP;
-		break;
+		return -ENOTSUP;
 	}
 
-	if (ret == 0) {
-		/* Configure the pinctrl for flow control */
-		ret = mcux_lpuart_config_pinctrl(dev, flow_ctrl);
-	}
-
-	return ret;
+	return 0;
 }
 #else
-static int mcux_lpuart_config_flowctrl(const struct device *dev, uint8_t flow_ctrl,
-				       lpuart_config_t *uart_config)
+static int mcux_lpuart_config_flowctrl(uint8_t flow_ctrl, lpuart_config_t *uart_config)
 {
 	if (flow_ctrl != UART_CFG_FLOW_CTRL_NONE) {
 		return -ENOTSUP;
@@ -1381,8 +1371,8 @@ static int mcux_lpuart_config_flowctrl(const struct device *dev, uint8_t flow_ct
 }
 #endif /* LPUART_HAS_MODEM */
 
-static int mcux_lpuart_configure_basic(const struct device *dev, const struct uart_config *cfg,
-					lpuart_config_t *uart_config)
+static int mcux_lpuart_configure_basic(const struct uart_config *cfg,
+				       lpuart_config_t *uart_config)
 {
 	int ret;
 
@@ -1434,7 +1424,7 @@ static int mcux_lpuart_configure_basic(const struct device *dev, const struct ua
 		return -ENOTSUP;
 	}
 
-	ret = mcux_lpuart_config_flowctrl(dev, cfg->flow_ctrl, uart_config);
+	ret = mcux_lpuart_config_flowctrl(cfg->flow_ctrl, uart_config);
 	if (ret) {
 		return ret;
 	}
@@ -1463,7 +1453,10 @@ static int mcux_lpuart_configure_async(const struct device *dev)
 
 	LPUART_GetDefaultConfig(&uart_config);
 
-	ret = mcux_lpuart_configure_basic(dev, &data->uart_config, &uart_config);
+	ret = mcux_lpuart_configure_basic(&data->uart_config, &uart_config);
+	if (ret == 0 && IS_ENABLED(LPUART_HAS_MODEM)) {
+		ret = mcux_lpuart_config_pinctrl(dev, data->uart_config.flow_ctrl);
+	}
 	if (ret) {
 		return ret;
 	}
@@ -1532,7 +1525,10 @@ static int mcux_lpuart_configure_init(const struct device *dev, const struct uar
 
 	LPUART_GetDefaultConfig(&uart_config);
 
-	ret = mcux_lpuart_configure_basic(dev, cfg, &uart_config);
+	ret = mcux_lpuart_configure_basic(cfg, &uart_config);
+	if (ret == 0 && IS_ENABLED(LPUART_HAS_MODEM)) {
+		ret = mcux_lpuart_config_pinctrl(dev, cfg->flow_ctrl);
+	}
 	if (ret) {
 		return ret;
 	}
