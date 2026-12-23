@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+
+config SOC_SERIES_CM303X
+	bool
+	select SOC_FAMILY_NUMAKER
+	help
+	  Enable support for Nuvoton CM303X MCU series.
+
+config SOC_CM303XX
+	bool
+	select SOC_SERIES_CM303X
+
+config SOC_SERIES
+	default "cm303x" if SOC_SERIES_CM303X
+
+config SOC
+	default "cm303xx" if SOC_CM303XX

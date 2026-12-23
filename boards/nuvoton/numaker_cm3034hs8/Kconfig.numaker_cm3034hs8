@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
+
+config BOARD_NUMAKER_CM3034HS8
+	select SOC_CM303XX

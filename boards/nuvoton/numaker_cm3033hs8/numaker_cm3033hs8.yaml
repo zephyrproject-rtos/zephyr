@@ -1,0 +1,12 @@
+identifier: numaker_cm3033hs8
+name: Nuvoton NuMaker CM3033HS8
+type: mcu
+arch: arm
+toolchain:
+  - zephyr
+  - gnuarmemb
+ram: 320
+flash: 512
+supported:
+  - gpio
+vendor: nuvoton
