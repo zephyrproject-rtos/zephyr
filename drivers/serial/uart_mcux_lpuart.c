@@ -1488,7 +1488,8 @@ static int mcux_lpuart_configure_async(const struct device *dev)
 }
 #endif
 
-static int mcux_lpuart_configure_init(const struct device *dev, const struct uart_config *cfg)
+static int mcux_lpuart_configure_init(const struct device *dev, const struct uart_config *cfg,
+				      bool enable)
 {
 	const struct mcux_lpuart_config *config = dev->config;
 	struct mcux_lpuart_data *data = dev->data;
@@ -1533,6 +1534,7 @@ static int mcux_lpuart_configure_init(const struct device *dev, const struct uar
 		return ret;
 	}
 
+	uart_config.enableRx = enable;
 	ret = clock_control_on(config->clock_dev, config->clock_subsys);
 	if (ret) {
 		return ret;
@@ -1569,9 +1571,9 @@ static int mcux_lpuart_configure_init(const struct device *dev, const struct uar
 	}
 #endif
 
-	/* Now can enable tx */
-	get_base(dev)->CTRL |= LPUART_CTRL_TE(true);
-
+	if (enable) {
+		get_base(dev)->CTRL |= LPUART_CTRL_TE_MASK;
+	}
 
 	if (config->loopback_en) {
 		/* Set the LPUART into loopback mode */
@@ -1648,7 +1650,7 @@ static int mcux_lpuart_configure(const struct device *dev,
 	/* Disable Transmitter and Receiver */
 	get_base(dev)->CTRL &= ~(LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK);
 
-	int ret = mcux_lpuart_configure_init(dev, cfg);
+	int ret = mcux_lpuart_configure_init(dev, cfg, true);
 	if (ret) {
 		return ret;
 	}
@@ -1794,22 +1796,28 @@ static int mcux_lpuart_pm_suspend(const struct device *dev)
 static int mcux_lpuart_pm_turn_on(const struct device *dev)
 {
 	struct mcux_lpuart_data *data = dev->data;
+	int ret = mcux_lpuart_configure_init(dev, &data->uart_config, false);
 
-	return mcux_lpuart_configure_init(dev, &data->uart_config);
+	/* A failed setup is not an unsupported TURN_ON action. */
+	return ret == -ENOTSUP ? -EIO : ret;
 }
 
 static int mcux_lpuart_pm_resume(const struct device *dev)
 {
+	LPUART_Type *base = get_base(dev);
+	uint32_t enable_mask = LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK;
+
 #ifdef CONFIG_PM_DEVICE
 	struct mcux_lpuart_data *data = dev->data;
-	LPUART_Type *base = get_base(dev);
 	unsigned int key = irq_lock();
 
-	base->CTRL |= data->pm_saved_enable;
+	enable_mask = data->pm_saved_enable;
+#endif
+
+	base->CTRL |= enable_mask;
+#ifdef CONFIG_PM_DEVICE
 	LPUART_EnableInterrupts(base, data->pm_saved_int);
 	irq_unlock(key);
-#else
-	ARG_UNUSED(dev);
 #endif
 	return 0;
 }
