@@ -1791,6 +1791,13 @@ static int mcux_lpuart_pm_suspend(const struct device *dev)
 }
 #endif /* CONFIG_PM_DEVICE */
 
+static int mcux_lpuart_pm_turn_on(const struct device *dev)
+{
+	struct mcux_lpuart_data *data = dev->data;
+
+	return mcux_lpuart_configure_init(dev, &data->uart_config);
+}
+
 static int mcux_lpuart_pm_resume(const struct device *dev)
 {
 #ifdef CONFIG_PM_DEVICE
@@ -1811,11 +1818,9 @@ static int mcux_lpuart_pm_action(const struct device *dev, enum pm_device_action
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
-	struct mcux_lpuart_data *data = dev->data;
-
 	switch (action) {
 	case PM_DEVICE_ACTION_TURN_ON:
-		return mcux_lpuart_configure_init(dev, &data->uart_config);
+		return mcux_lpuart_pm_turn_on(dev);
 	case PM_DEVICE_ACTION_RESUME:
 		return mcux_lpuart_pm_resume(dev);
 #ifdef CONFIG_PM_DEVICE
