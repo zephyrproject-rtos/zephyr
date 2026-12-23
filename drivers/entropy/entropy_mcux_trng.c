@@ -87,7 +87,7 @@ static DEVICE_API(entropy, entropy_mcux_trng_api_funcs) = {
 	.get_entropy = entropy_mcux_trng_get_entropy
 };
 
-static struct mcux_entropy_config entropy_mcux_config = {
+static const struct mcux_entropy_config entropy_mcux_config = {
 	.base = (TRNG_Type *)DT_INST_REG_ADDR(0)
 };
 
