@@ -2,9 +2,12 @@ sample:
   name: MAX6675 K-thermocouple to digital converter
 tests:
   sample.sensor.max6675:
+    integration_platforms:
+      - nucleo_f030r8
     tags: sensors
     harness: console
     depends_on: spi
+    min_ram: 8
     harness_config:
       type: multi_line
       ordered: true
