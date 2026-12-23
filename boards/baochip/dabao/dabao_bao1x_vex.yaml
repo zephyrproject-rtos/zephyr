@@ -16,5 +16,6 @@ testing:
 supported:
   - gpio
   - pinctrl
+  - pwm
   - uart
 vendor: baochip
