@@ -41,3 +41,7 @@ tests:
       - stm32h573i_dk
     extra_args:
       - FILE_SUFFIX="bitbang"
+  drivers.mspi.api.ti_mspm:
+    filter: dt_compat_enabled("ti,mspm-qspi")
+    platform_allow:
+      - lp_mspm33c321a

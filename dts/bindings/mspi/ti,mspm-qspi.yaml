@@ -1,0 +1,60 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Texas Instruments Incorporated
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  TI MSPM QSPI controller.
+
+  The controller drives up to four chip selects and supports single, dual
+  and quad I/O transfers.
+
+compatible: "ti,mspm-qspi"
+
+include: [mspi-controller.yaml, pinctrl-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  clocks:
+    required: true
+
+  clock-frequency:
+    required: true
+
+  pinctrl-0:
+    required: true
+
+  pinctrl-names:
+    required: true
+
+  ti,sample-delay:
+    type: int
+    default: 0
+    enum: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    description: |
+      Initial value for CLKCTL.DSAMPLE, in QSPI functional clock cycles.
+
+examples:
+  - |
+    &qspi0 {
+      pinctrl-0 = <&qspi_sclk_pb16 &qspi_pico_pa12 &qspi_poci_pa14
+                   &qspi_io2_pa13 &qspi_io3_pb15 &qspi_cs0_pc0>;
+      pinctrl-names = "default";
+      clock-frequency = <DT_FREQ_M(40)>;
+      status = "okay";
+
+      flash@0 {
+        compatible = "jedec,nor";
+        reg = <0>;
+        jedec-id = [c2 20 18];
+        size = <DT_SIZE_M(128)>;
+        mspi-max-frequency = <DT_FREQ_M(40)>;
+        mspi-io-mode = "MSPI_IO_MODE_SINGLE";
+        read-io-mode = "MSPI_IO_MODE_QUAD_1_4_4";
+        read-command = <0xeb>;
+        rx-dummy = <6>;
+      };
+    };
