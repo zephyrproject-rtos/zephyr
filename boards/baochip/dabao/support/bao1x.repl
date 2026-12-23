@@ -123,3 +123,19 @@ iox: GPIOPort.Bao1xIox @ sysbus 0x5012f000
     IRQ -> irqarray10@0
     preinit:
         include @bao1x_iox.cs
+
+// The SPI masters of the uDMA. A device at 0 to 3 is on that chip select, and a
+// device at 4 + n on the pin of the GPIO that drives input n of the master.
+spi1: SPI.Bao1xSpim @ sysbus 0x50106000
+    RxIRQ -> irqarray6@4
+    TxIRQ -> irqarray6@5
+    CmdIRQ -> irqarray6@6
+    EotIRQ -> irqarray6@7
+    preinit:
+        include @bao1x_spim.cs
+
+spi2: SPI.Bao1xSpim @ sysbus 0x50107000
+    RxIRQ -> irqarray6@8
+    TxIRQ -> irqarray6@9
+    CmdIRQ -> irqarray6@10
+    EotIRQ -> irqarray6@11

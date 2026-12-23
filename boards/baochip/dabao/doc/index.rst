@@ -74,6 +74,9 @@ PB14    UART2 TX
 PB13    UART2 RX
 ======  ============
 
+SPI2 is on PC0 (SCK), PC1 (SDO), PC2 (SDI) and PC3 (CS0). SPI1 has its pins set up, on PC11
+(SCK), PC7 (SDO), PC8 (SDI) and PC12 (CS0), and is disabled.
+
 Pins PB0 to PB15 are pins 0 to 15 of the BIO, and PC0 to PC15 are pins 16 to 31. The
 devicetree hands a pin to the BIO with the ``BAO1X_FUNC_BIO`` function of the pin
 controller.
