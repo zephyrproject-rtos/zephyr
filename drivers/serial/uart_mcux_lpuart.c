@@ -1760,10 +1760,21 @@ static int mcux_lpuart_pm_suspend(const struct device *dev)
 {
 	struct mcux_lpuart_data *data = dev->data;
 	LPUART_Type *base = get_base(dev);
-	uint32_t interrupts = LPUART_GetEnabledInterrupts(base);
+	const uint32_t busy_ctrl_mask = LPUART_CTRL_RIE_MASK | LPUART_CTRL_TIE_MASK |
+					LPUART_CTRL_TCIE_MASK;
+	unsigned int key = irq_lock();
+	uint32_t enabled_irqs;
 
-	data->pm_saved_int = interrupts;
-	LPUART_DisableInterrupts(base, interrupts);
+	/* Leave TX completion to the existing interrupt handler. */
+	if ((base->CTRL & busy_ctrl_mask) != 0U || (base->STAT & LPUART_STAT_TC_MASK) == 0U) {
+		irq_unlock(key);
+		return -EBUSY;
+	}
+
+	enabled_irqs = LPUART_GetEnabledInterrupts(base);
+	data->pm_saved_int = enabled_irqs;
+	LPUART_DisableInterrupts(base, enabled_irqs);
+	irq_unlock(key);
 	return 0;
 }
 #endif /* CONFIG_PM_DEVICE */
