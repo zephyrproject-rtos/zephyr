@@ -123,3 +123,10 @@ iox: GPIOPort.Bao1xIox @ sysbus 0x5012f000
     IRQ -> irqarray10@0
     preinit:
         include @bao1x_iox.cs
+
+// The watchdog of the SoC, on PCLK
+wdt: Timers.Bao1x_Watchdog @ sysbus 0x40041000
+    frequency: 43750000
+    -> irqarray2@13
+    preinit:
+        include @bao1x_wdt.cs
