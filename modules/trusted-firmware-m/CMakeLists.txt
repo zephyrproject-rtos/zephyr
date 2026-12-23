@@ -344,6 +344,20 @@ if(CONFIG_BUILD_WITH_TFM)
     list(APPEND TFM_CMAKE_ARGS -DTFM_INSTALL_TF_PSA_CRYPTO_HEADERS=OFF)
   endif()
 
+  # Allow the Non-Secure application to use TF-M's exported target/project
+  # configuration headers, keeping its configuration consistent with the
+  # Secure image. The TF-M Non-Secure regression tests rely on this.
+  if(CONFIG_TFM_INCLUDE_TARGET_CONFIG_HEADER_FILE)
+    zephyr_compile_definitions(
+      TARGET_CONFIG_HEADER_FILE=\"${TFM_INTERFACE_INCLUDE_DIR}/config_tfm_target.h\"
+    )
+  endif()
+  if(CONFIG_TFM_INCLUDE_PROJECT_CONFIG_HEADER_FILE)
+    zephyr_compile_definitions(
+      PROJECT_CONFIG_HEADER_FILE=\"${TFM_INTERFACE_INCLUDE_DIR}/config_tfm_project.h\"
+    )
+  endif()
+
   # Prevent TF-M's CMake build system from signing images.
   # Zephyr does not follow the official TF-M build pattern [1] and instead it
   # reimplements some steps including the signature. This is done below through
