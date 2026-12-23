@@ -1322,20 +1322,21 @@ static void mcux_lpuart_isr(const struct device *dev)
 static int mcux_lpuart_config_pinctrl(const struct device *dev, uint8_t flow_ctrl)
 {
 	const struct mcux_lpuart_config *config = dev->config;
-	int err;
 
 	if (flow_ctrl) {
-		err = pinctrl_apply_state(config->pincfg, PINCTRL_STATE_FLOWCONTROL);
-		if (err < 0) {
-			LOG_WRN("Failed to set flowcontrol state, using default state");
-			/* Fallback to default state if flow-control pins are not set */
-			err = pinctrl_apply_state(config->pincfg, PINCTRL_STATE_DEFAULT);
+		const struct pinctrl_state *state;
+		int ret = pinctrl_lookup_state(config->pincfg, PINCTRL_STATE_FLOWCONTROL, &state);
+
+		if (ret == 0) {
+			return pinctrl_apply_state_direct(config->pincfg, state);
 		}
-	} else {
-		err = pinctrl_apply_state(config->pincfg, PINCTRL_STATE_DEFAULT);
+		if (ret != -ENOENT) {
+			return ret;
+		}
+		LOG_WRN("Flow control pins not defined, using default state");
 	}
 
-	return err;
+	return pinctrl_apply_state(config->pincfg, PINCTRL_STATE_DEFAULT);
 }
 
 #if LPUART_HAS_MODEM
