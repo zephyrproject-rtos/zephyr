@@ -200,6 +200,19 @@
 		};
 
 		/*
+		 * A down counter on the clock of the CPU, which stops while the
+		 * CPU waits for an interrupt
+		 */
+		timer0: counter@e001c000 {
+			compatible = "baochip,bao1x-timer0";
+			reg = <0xe001c000 0x20>;
+			interrupt-parent = <&intc0>;
+			interrupts = <30>;
+			clock-frequency = <350000000>;
+			status = "disabled";
+		};
+
+		/*
 		 * Twenty banks of sixteen interrupts each. Bank n drives input n of
 		 * the external interrupt array. Many sources appear in more than one
 		 * bank.
@@ -422,6 +435,89 @@
 			interrupt-controller;
 			#address-cells = <0>;
 			#interrupt-cells = <1>;
+		};
+
+		/*
+		 * The timer unit of the SoC, on PCLK. Its reference clock is the
+		 * 48 MHz clock of the system divided by 1000.
+		 */
+		atimer: timer@40043000 {
+			compatible = "baochip,bao1x-atimer";
+			reg = <0x40043000 0x28>;
+			clock-frequency = <43750000>;
+			reference-clock-frequency = <48000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			atimer_lo: counter@0 {
+				compatible = "baochip,bao1x-atimer-counter";
+				reg = <0>;
+				interrupt-parent = <&irqarray2>;
+				interrupts = <11>;
+				status = "disabled";
+			};
+
+			atimer_hi: counter@1 {
+				compatible = "baochip,bao1x-atimer-counter";
+				reg = <1>;
+				interrupt-parent = <&irqarray2>;
+				interrupts = <12>;
+				status = "disabled";
+			};
+		};
+
+		/*
+		 * The system controller of the always-on domain: its power, its
+		 * clocks, and the interrupts of its devices that reach the CPU
+		 */
+		ao_sysctrl: syscon@40060000 {
+			compatible = "syscon";
+			reg = <0x40060000 0x1000>;
+			reg-io-width = <4>;
+		};
+
+		/*
+		 * The devices of the always-on domain have one interrupt, which
+		 * more than one of them can only use with shared interrupts.
+		 */
+		rtc: counter@40061000 {
+			compatible = "baochip,bao1x-rtc";
+			reg = <0x40061000 0x20>;
+			interrupt-parent = <&irqarray2>;
+			interrupts = <14>;
+			baochip,ao-sysctrl = <&ao_sysctrl>;
+			status = "disabled";
+		};
+
+		/*
+		 * The timer unit of the always-on domain. Its reference clock is
+		 * the 32 kHz clock of that domain divided by 32.
+		 */
+		atimer_ao: timer@40063000 {
+			compatible = "baochip,bao1x-atimer";
+			reg = <0x40063000 0x28>;
+			reference-clock-frequency = <1024>;
+			baochip,ao-sysctrl = <&ao_sysctrl>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			atimer_ao_lo: counter@0 {
+				compatible = "baochip,bao1x-atimer-counter";
+				reg = <0>;
+				interrupt-parent = <&irqarray2>;
+				interrupts = <14>;
+				baochip,reference-clock;
+				status = "disabled";
+			};
+
+			atimer_ao_hi: counter@1 {
+				compatible = "baochip,bao1x-atimer-counter";
+				reg = <1>;
+				interrupt-parent = <&irqarray2>;
+				interrupts = <14>;
+				baochip,reference-clock;
+				status = "disabled";
+			};
 		};
 	};
 };
