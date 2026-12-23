@@ -111,6 +111,48 @@
 			#mux-state-cells = <3>;
 		};
 
+		adc0: adc@502c0000 {
+			compatible = "ti,am26x-adc";
+			reg = <0x502c0000 DT_SIZE_K(4)>, <0x50100000 DT_SIZE_K(4)>;
+			reg-names = "ctrl", "result";
+			interrupts = <0 168 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+			interrupt-parent = <&vim>;
+			mux-states = <&int_xbar 0 AM261X_INTXBAR_GROUP_ADC
+				      AM261X_INTXBAR_ADC0_INT1>;
+			clocks = <&rcm AM261X_CLK(CONTROLSS_PLL, CORE_CLKOUT2, 3)>;
+			ti,instance = <0>;
+			#io-channel-cells = <1>;
+			status = "disabled";
+		};
+
+		adc1: adc@502c1000 {
+			compatible = "ti,am26x-adc";
+			reg = <0x502c1000 DT_SIZE_K(4)>, <0x50101000 DT_SIZE_K(4)>;
+			reg-names = "ctrl", "result";
+			interrupts = <0 169 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+			interrupt-parent = <&vim>;
+			mux-states = <&int_xbar 1 AM261X_INTXBAR_GROUP_ADC
+				      AM261X_INTXBAR_ADC1_INT1>;
+			clocks = <&rcm AM261X_CLK(CONTROLSS_PLL, CORE_CLKOUT2, 3)>;
+			ti,instance = <1>;
+			#io-channel-cells = <1>;
+			status = "disabled";
+		};
+
+		adc2: adc@502c2000 {
+			compatible = "ti,am26x-adc";
+			reg = <0x502c2000 DT_SIZE_K(4)>, <0x50102000 DT_SIZE_K(4)>;
+			reg-names = "ctrl", "result";
+			interrupts = <0 170 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+			interrupt-parent = <&vim>;
+			mux-states = <&int_xbar 2 AM261X_INTXBAR_GROUP_ADC
+				      AM261X_INTXBAR_ADC2_INT1>;
+			clocks = <&rcm AM261X_CLK(CONTROLSS_PLL, CORE_CLKOUT2, 3)>;
+			ti,instance = <2>;
+			#io-channel-cells = <1>;
+			status = "disabled";
+		};
+
 		vim: interrupt-controller@50f00000 {
 			compatible = "ti,vim";
 			reg = <0x50f00000 DT_SIZE_K(16)>;
@@ -272,6 +314,22 @@
 			reg = <0x53208000 DT_SIZE_K(8)>;
 			ti,unlock-offsets = <0x1008>;
 			ti,unlock-keys = <0x01234567 0x0fedcba8>;
+		};
+
+		top_ctrl: syscon@50d80000 {
+			compatible = "ti,control-module", "syscon";
+			reg = <0x50d80000 DT_SIZE_K(16)>;
+			ti,unlock-offsets = <0x1008>;
+			ti,unlock-keys = <0x01234567 0x0fedcba8>;
+			status = "okay";
+		};
+
+		controlss_ctrl: syscon@502f0000 {
+			compatible = "ti,control-module", "syscon";
+			reg = <0x502f0000 DT_SIZE_K(16)>;
+			ti,unlock-offsets = <0x1008>;
+			ti,unlock-keys = <0x01234567 0x0fedcba8>;
+			status = "okay";
 		};
 	};
 
