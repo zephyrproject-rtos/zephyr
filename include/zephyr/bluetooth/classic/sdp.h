@@ -229,6 +229,20 @@ extern "C" {
 #define BT_SDP_ATTR_PROVNAME_PRIMARY (0x0002 + BT_SDP_PRIMARY_LANG_BASE)
 
 /**
+ * @brief Encode a two-letter ISO 639 language code for SDP.
+ *
+ * SDP carries language codes as 16-bit unsigned integers in network byte
+ * order, so the first character is placed in the most significant byte.
+ *
+ * @param c1 First character of the language code, a lower-case letter.
+ * @param c2 Second character of the language code, a lower-case letter.
+ *
+ * @return Language code value for use in a BT_SDP_UINT16 element.
+ */
+#define BT_SDP_LANG_CODE(c1, c2)                                                                   \
+	((uint16_t)(((uint16_t)(uint8_t)(c1) << 8U) | (uint16_t)(uint8_t)(c2)))
+
+/**
  * @name Protocol identifier codes
  * @brief Protocol identifiers used in Bluetooth Service Discovery Protocol (SDP)
  * @note Based on Bluetooth Assigned Numbers specification
@@ -450,7 +464,7 @@ struct bt_sdp_record {
 	BT_SDP_ATTR_LANG_BASE_ATTR_ID_LIST, \
 	{ BT_SDP_TYPE_SIZE_VAR(BT_SDP_SEQ8, 9), \
 	  BT_SDP_DATA_ELEM_LIST( \
-		{ BT_SDP_TYPE_SIZE(BT_SDP_UINT16), BT_SDP_ARRAY_8('n', 'e') }, \
+		{ BT_SDP_TYPE_SIZE(BT_SDP_UINT16), BT_SDP_ARRAY_16(BT_SDP_LANG_CODE('e', 'n')) }, \
 		{ BT_SDP_TYPE_SIZE(BT_SDP_UINT16), BT_SDP_ARRAY_16(106) }, \
 		{ BT_SDP_TYPE_SIZE(BT_SDP_UINT16), \
 			BT_SDP_ARRAY_16(BT_SDP_PRIMARY_LANG_BASE) } \
