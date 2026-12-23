@@ -11,6 +11,7 @@
 
 #include <cavs-idc.h>
 #include <adsp_shim.h>
+#include <adsp_clk.h>
 #include <adsp_interrupt.h>
 #include <zephyr/irq.h>
 
@@ -192,6 +193,18 @@ void smp_timer_init(void)
 
 static int sys_clock_driver_init(void)
 {
+#ifdef CONFIG_ADSP_CLOCK_HW_CAPS
+	/* The wall clock counts XTAL cycles. Its frequency starts as
+	 * CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC, which is kept if hardware
+	 * does not declare the XTAL frequency.
+	 */
+	uint32_t xtal_freq = adsp_clock_cpu_source_frequency(ADSP_CPU_CLOCK_SOURCE_XTAL);
+
+	if (xtal_freq != 0U) {
+		z_sys_clock_hw_cycles_per_sec_set(xtal_freq);
+	}
+#endif
+
 	IRQ_CONNECT(TIMER_IRQ, 0, compare_isr, 0, 0);
 	timer_core_init();
 	irq_init();

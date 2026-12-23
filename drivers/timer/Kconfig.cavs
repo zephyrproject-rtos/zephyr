@@ -22,9 +22,15 @@ config INTEL_ADSP_TIMER
 	select TICKLESS_CAPABLE
 	select TIMER_HAS_64BIT_CYCLE_COUNTER
 	select SYSTEM_CLOCK_LOCK_FREE_COUNT
+	select TIMER_READS_ITS_FREQUENCY_AT_RUNTIME if ADSP_CLOCK_HW_CAPS
 	help
 	  The DSP wall clock timer is a timer driven directly by
 	  external oscillator and is external to the CPU core(s).
 	  It is not as fast as the internal core clock, but provides
 	  a common and synchronized counter for all CPU cores (which
 	  is useful for SMP).
+	  On ACE the timer is driven by the XTAL oscillator, whose frequency
+	  depends on a hardware strap. With ADSP_CLOCK_HW_CAPS the frequency is read
+	  from the hardware clock capabilities at init, and
+	  SYS_CLOCK_HW_CYCLES_PER_SEC is used only if hardware does not
+	  declare it.
