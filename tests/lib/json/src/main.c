@@ -3479,4 +3479,118 @@ ZTEST(lib_json_test, test_json_obj_walk_interleaved_mismatch)
 	zassert_true(json_obj_next_key_value(&obj, &kv) < 0, "'[{]}' must fail");
 }
 
+struct test_number_end {
+	int32_t num;
+	size_t count;
+};
+
+struct test_number_end_fp {
+	double num;
+};
+
+struct test_number_end_arr {
+	int32_t nums[2];
+	size_t count;
+};
+
+static const struct json_obj_descr test_number_end_descr[] = {
+	JSON_OBJ_DESCR_PRIM(struct test_number_end, num, JSON_TOK_NUMBER),
+};
+
+static const struct json_obj_descr test_number_end_fp_descr[] = {
+	JSON_OBJ_DESCR_PRIM(struct test_number_end_fp, num, JSON_TOK_DOUBLE_FP),
+};
+
+static const struct json_obj_descr test_number_end_arr_descr[] = {
+	JSON_OBJ_DESCR_ARRAY(struct test_number_end_arr, nums, 2, count, JSON_TOK_NUMBER),
+};
+
+static const struct json_mixed_arr_descr test_number_end_mixed_descr[] = {
+	JSON_MIXED_ARR_DESCR_PRIM(struct test_number_end, num, JSON_TOK_NUMBER, count),
+};
+
+static int64_t number_end_parse_obj(char *json, size_t len)
+{
+	struct test_number_end val = {0};
+
+	return json_obj_parse(json, len, test_number_end_descr,
+			      ARRAY_SIZE(test_number_end_descr), &val);
+}
+
+static int64_t number_end_parse_obj_fp(char *json, size_t len)
+{
+	struct test_number_end_fp val = {0};
+
+	return json_obj_parse(json, len, test_number_end_fp_descr,
+			      ARRAY_SIZE(test_number_end_fp_descr), &val);
+}
+
+static int64_t number_end_parse_arr(char *json, size_t len)
+{
+	struct test_number_end_arr val = {0};
+
+	return json_arr_parse(json, len, test_number_end_arr_descr, &val);
+}
+
+static int64_t number_end_parse_mixed_arr(char *json, size_t len)
+{
+	struct test_number_end val = {0};
+
+	return json_mixed_arr_parse(json, len, test_number_end_mixed_descr,
+				    ARRAY_SIZE(test_number_end_mixed_descr), &val);
+}
+
+struct number_end_case {
+	const char *json;
+	int64_t (*parse)(char *json, size_t len);
+};
+
+static const struct number_end_case number_end_cases[] = {
+	{ "{\"num\":1", number_end_parse_obj },
+	{ "{\"num\":NaN", number_end_parse_obj_fp },
+	{ "[1", number_end_parse_arr },
+	{ "[1", number_end_parse_mixed_arr },
+};
+
+ZTEST_DEFINE_PARAM_VALUES_ARRAY(number_end_params, number_end_cases);
+
+/* The input has no closing bracket and is placed at the end of the buffer
+ * without a terminating NUL, so any access past the given length is outside the
+ * buffer. The number decoders restore the byte they overwrite, so only
+ * AddressSanitizer sees the access.
+ */
+ZTEST_P(lib_json_test, test_json_number_ends_input)
+{
+	const struct number_end_case *tc = ZTEST_GET_PARAM_PTR(struct number_end_case);
+	size_t len = strlen(tc->json);
+	char buf[16];
+	char *json;
+	int64_t ret;
+
+	zassert_true(len <= sizeof(buf), "Input does not fit the buffer");
+	json = &buf[sizeof(buf) - len];
+	memcpy(json, tc->json, len);
+
+	ret = tc->parse(json, len);
+	zexpect_true(ret < 0, "Unclosed input %s accepted (%lld)", tc->json, ret);
+}
+
+ZTEST_INSTANTIATE_TEST_SUITE_P(all, lib_json_test, test_json_number_ends_input,
+			       number_end_params);
+
+ZTEST(lib_json_test, test_json_number_before_end)
+{
+	/* The input has no terminating NUL */
+	char json[9];
+	struct test_number_end val = {0};
+	int64_t ret;
+
+	memcpy(json, "{\"num\":7}", sizeof(json));
+
+	ret = json_obj_parse(json, sizeof(json), test_number_end_descr,
+			     ARRAY_SIZE(test_number_end_descr), &val);
+	zexpect_equal(ret, 1, "Closed object not parsed (%lld)", ret);
+	zexpect_equal(val.num, 7);
+}
+
 ZTEST_SUITE(lib_json_test, NULL, NULL, NULL, NULL, NULL);
