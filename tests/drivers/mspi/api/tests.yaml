@@ -31,10 +31,14 @@ tests:
       - stm32h7b3i_dk
       - stm32h735g_disco
       - b_u585i_iot02a
+      - stm32h7s78_dk
+      - nucleo_h7s3l8
   drivers.mspi.api.xec:
     filter: dt_compat_enabled("microchip,xec-qmspi-controller")
+            or dt_compat_enabled("microchip,xec-gpspi-v2-controller")
     platform_allow:
       - mec_assy6941/mec1753_qlj
+      - mec_assy6941/mec1753_qsz
   drivers.mspi.api.bitbang:
     filter: dt_compat_enabled("zephyr,mspi-bitbang-controller")
     platform_allow:
