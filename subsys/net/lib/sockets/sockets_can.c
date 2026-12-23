@@ -305,6 +305,18 @@ static ssize_t zcan_recvfrom_ctx(struct net_context *ctx, void *buf,
 		return -1;
 	}
 
+	/* Mechanism as in sockets.c to allow parallel rx/tx
+	 */
+	if (!K_TIMEOUT_EQ(timeout, K_NO_WAIT)) {
+		int res;
+
+		res = zsock_wait_data(ctx, &timeout);
+		if (res < 0) {
+			errno = -res;
+			return -1;
+		}
+	}
+
 	if (flags & ZSOCK_MSG_PEEK) {
 		int ret;
 
@@ -317,18 +329,6 @@ static ssize_t zcan_recvfrom_ctx(struct net_context *ctx, void *buf,
 
 		pkt = k_fifo_peek_head(&ctx->recv_q);
 	} else {
-		/* Mechanism as in sockets.c to allow parallel rx/tx
-		 */
-		if (!K_TIMEOUT_EQ(timeout, K_NO_WAIT)) {
-			int res;
-
-			res = zsock_wait_data(ctx, &timeout);
-			if (res < 0) {
-				errno = -res;
-				return -1;
-			}
-		}
-
 		pkt = k_fifo_get(&ctx->recv_q, timeout);
 	}
 

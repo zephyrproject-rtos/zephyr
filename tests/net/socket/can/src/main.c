@@ -232,6 +232,13 @@ static void *socket_can_recv_setup(void)
 	return NULL;
 }
 
+static void socket_can_recv_teardown(void *fixture)
+{
+	ARG_UNUSED(fixture);
+
+	(void)can_stop(can_dev);
+}
+
 static void socket_can_recv_before(void *fixture)
 {
 	struct net_sockaddr_can can_addr = {
@@ -337,7 +344,119 @@ ZTEST(socket_can_recv, test_recv_peek)
 }
 
 ZTEST_SUITE(socket_can_recv, NULL, socket_can_recv_setup, socket_can_recv_before,
-	    socket_can_unbound_after, NULL);
+	    socket_can_unbound_after, socket_can_recv_teardown);
+
+#define TEST_WAKE_CAN_ID 0x124U
+#define WAITER_JOIN_TIMEOUT K_MSEC(2 * TEST_RECV_TIMEOUT_MS)
+
+static K_THREAD_STACK_DEFINE(waiter_stack, 2048 + CONFIG_TEST_EXTRA_STACK_SIZE);
+static struct k_thread waiter_thread;
+static bool waiter_started;
+static int waiter_res;
+static int waiter_errno;
+
+static void recv_waiter(void *p1, void *p2, void *p3)
+{
+	struct socketcan_frame sframe;
+	int flags = POINTER_TO_INT(p1);
+
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	waiter_res = zsock_recv(fd, &sframe, sizeof(sframe), flags);
+	waiter_errno = errno;
+}
+
+static void start_recv_waiter(int flags)
+{
+	waiter_started = true;
+	(void)k_thread_create(&waiter_thread, waiter_stack, K_THREAD_STACK_SIZEOF(waiter_stack),
+			      recv_waiter, INT_TO_POINTER(flags), NULL, NULL,
+			      k_thread_priority_get(k_current_get()) - 1, 0, K_NO_WAIT);
+	k_yield();
+	zassert_equal(k_thread_join(&waiter_thread, K_NO_WAIT), -EBUSY, "recv() did not block");
+}
+
+static void join_recv_waiter(void)
+{
+	zassert_ok(k_thread_join(&waiter_thread, WAITER_JOIN_TIMEOUT), "recv() did not return");
+	waiter_started = false;
+}
+
+static void socket_can_wake_before(void *fixture)
+{
+	struct net_sockaddr_can can_addr = {
+		.can_family = NET_AF_CAN,
+	};
+	struct zsock_timeval timeout = {
+		.tv_sec = TEST_RECV_TIMEOUT_MS / MSEC_PER_SEC,
+	};
+	int ret;
+
+	ARG_UNUSED(fixture);
+
+	can_addr.can_ifindex =
+		net_if_get_by_iface(net_if_get_first_by_type(&NET_L2_GET_NAME(CANBUS_RAW)));
+	zassert_true(can_addr.can_ifindex > 0, "No CAN network interface");
+
+	fd = zsock_socket(NET_AF_CAN, NET_SOCK_RAW, NET_CAN_RAW);
+	zassert_true(fd >= 0, "socket() failed (%d)", errno);
+
+	ret = zsock_bind(fd, (struct net_sockaddr *)&can_addr, sizeof(can_addr));
+	zassert_ok(ret, "bind() failed (%d)", errno);
+
+	ret = zsock_setsockopt(fd, ZSOCK_SOL_SOCKET, ZSOCK_SO_RCVTIMEO, &timeout,
+			       sizeof(timeout));
+	zassert_ok(ret, "setsockopt() failed (%d)", errno);
+}
+
+static void socket_can_wake_after(void *fixture)
+{
+	socket_can_unbound_after(fixture);
+
+	if (waiter_started && (k_thread_join(&waiter_thread, WAITER_JOIN_TIMEOUT) != 0)) {
+		k_thread_abort(&waiter_thread);
+	}
+	waiter_started = false;
+}
+
+/**
+ * @brief Test that a received frame wakes a recv() blocked with MSG_PEEK
+ */
+ZTEST(socket_can_wake, test_recv_peek_woken_by_frame)
+{
+	struct socketcan_filter sfilter = {
+		.can_id = TEST_WAKE_CAN_ID,
+		.can_mask = CAN_STD_ID_MASK,
+	};
+	struct can_frame frame = {
+		.id = TEST_WAKE_CAN_ID,
+	};
+	struct socketcan_frame sframe;
+	ssize_t len;
+	int ret;
+
+	ret = zsock_setsockopt(fd, NET_SOL_CAN_RAW, NET_CAN_RAW_FILTER, &sfilter,
+			       sizeof(sfilter));
+	zassert_ok(ret, "setsockopt() failed (%d)", errno);
+
+	start_recv_waiter(ZSOCK_MSG_PEEK);
+
+	ret = can_send(can_dev, &frame, K_MSEC(TEST_RECV_TIMEOUT_MS), NULL, NULL);
+	zassert_ok(ret, "can_send() failed (%d)", ret);
+
+	join_recv_waiter();
+	zassert_equal(waiter_res, sizeof(sframe), "recv() returned %d (%d)", waiter_res,
+		      waiter_errno);
+
+	len = zsock_recv(fd, &sframe, sizeof(sframe), ZSOCK_MSG_DONTWAIT);
+	zassert_equal(len, sizeof(sframe), "recv() failed (%d)", errno);
+	zassert_equal(sframe.can_id, TEST_WAKE_CAN_ID, "CAN ID not same");
+	check_recv_queue_empty();
+}
+
+ZTEST_SUITE(socket_can_wake, NULL, socket_can_recv_setup, socket_can_wake_before,
+	    socket_can_wake_after, socket_can_recv_teardown);
 
 #endif /* CONFIG_NET_CANBUS */
 
