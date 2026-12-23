@@ -1098,6 +1098,15 @@ Sensor
   :c:enumerator:`SENSOR_CHAN_GAS_RES` values on boards with a BME688, such as Thingy:53, differ
   from earlier releases.
 
+* The Microchip XEC tachometer driver (:dtcompatible:`microchip,xec-tach`) now takes the number
+  of TACH edges from the ``tach-edges`` devicetree property. The ``CONFIG_TACH_XEC_<n>_TACH_EDGES``
+  Kconfig choice and ``CONFIG_TACH_XEC_EDGES`` have been removed. Applications that selected a
+  non-default edge count must set ``tach-edges`` on each tachometer node instead. The default of
+  5 edges is unchanged.
+
+* The same driver now reports the correct RPM for all ``tach-edges`` values. Before, only the
+  default value of 5 gave the correct RPM.
+
 Serial
 ======
 
