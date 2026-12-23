@@ -9,6 +9,7 @@
 #include <zephyr/ztest.h>
 
 #include <zephyr/bluetooth/bluetooth.h>
+#include <zephyr/bluetooth/direction.h>
 #include <zephyr/bluetooth/hci.h>
 #include <zephyr/sys/byteorder.h>
 #include <host/hci_core.h>
@@ -244,6 +245,25 @@ ZTEST(test_hci_set_scan_cte_rx_enable, test_set_scan_cte_rx_enable_with_antenna_
 
 	g_params.num_ant_ids = num_ant_ids_prev;
 	g_params.ant_ids = ant_ids_prev;
+}
+
+static ZTEST(test_hci_set_scan_cte_rx_enable, test_per_adv_sync_cte_rx_enable_and_disable)
+{
+	const struct bt_df_per_adv_sync_cte_rx_param params = {
+		.cte_types = BT_DF_CTE_TYPE_AOD_1US | BT_DF_CTE_TYPE_AOD_2US,
+	};
+	int err;
+
+	/* The sync is established in the Controller only */
+	atomic_set_bit(g_per_sync->flags, BT_PER_ADV_SYNC_SYNCED);
+
+	err = bt_df_per_adv_sync_cte_rx_enable(g_per_sync, &params);
+	zexpect_equal(err, 0, "Failed to enable CTE RX (err %d)", err);
+
+	err = bt_df_per_adv_sync_cte_rx_disable(g_per_sync);
+	zexpect_equal(err, 0, "Failed to disable CTE RX (err %d)", err);
+
+	atomic_clear_bit(g_per_sync->flags, BT_PER_ADV_SYNC_SYNCED);
 }
 
 ZTEST(test_hci_set_scan_cte_rx_disable,
