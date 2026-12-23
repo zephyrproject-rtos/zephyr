@@ -18,6 +18,14 @@
 
 LOG_MODULE_REGISTER(adsp_clk, CONFIG_SOC_LOG_LEVEL);
 
+#define ADSP_HAS_PSTATES                                                                           \
+	(IS_ENABLED(CONFIG_SOC_SERIES_INTEL_ADSP_ACE) &&                                           \
+	 DT_NODE_EXISTS(DT_PATH(performance_states)))
+
+#if ADSP_HAS_PSTATES
+#include <zephyr/cpu_freq/cpu_freq.h>
+#endif
+
 static struct adsp_cpu_clock_info platform_cpu_clocks[CONFIG_MP_MAX_NUM_CPUS];
 static struct k_spinlock lock;
 
@@ -86,6 +94,143 @@ struct adsp_cpu_clock_info *adsp_cpu_clocks_get(void)
 {
 	return platform_cpu_clocks;
 }
+
+#if ADSP_HAS_PSTATES
+/* Oscillator clock select encoding of the WoV ring oscillator */
+#define ACE_CLKCTL_OSC_SELECT_WOVCRO	3
+
+struct adsp_pstate_config {
+	/* Value of the oscillator clock select field of the clock control register */
+	uint32_t clock_select;
+	/* Build-time core clock frequency in Hz */
+	uint32_t frequency;
+	/* The clock runs at the XTAL oscillator frequency */
+	bool xtal;
+};
+
+#define ADSP_PSTATE_DEFINE(node)							\
+	static const struct adsp_pstate_config _CONCAT(adsp_pstate_config_, node) = {	\
+		.clock_select = DT_PROP(node, clock_select),				\
+		.frequency = DT_PROP(DT_CLOCKS_CTLR(node), clock_frequency),		\
+		.xtal = DT_SAME_NODE(DT_CLOCKS_CTLR(node), DT_NODELABEL(sysclk)),	\
+	};										\
+	PSTATE_DT_DEFINE(node, &_CONCAT(adsp_pstate_config_, node))
+
+DT_FOREACH_CHILD_STATUS_OKAY(DT_PATH(performance_states), ADSP_PSTATE_DEFINE)
+
+static const struct pstate *const adsp_pstates_dt[] = {
+	DT_FOREACH_CHILD_STATUS_OKAY_SEP(DT_PATH(performance_states), PSTATE_DT_GET, (,))
+};
+
+/* The devicetree states whose clock is available, set once at init */
+static const struct pstate *adsp_pstates[ARRAY_SIZE(adsp_pstates_dt)];
+static size_t adsp_pstate_count;
+
+static const struct pstate *adsp_pstate_current;
+
+const struct pstate *const *adsp_clock_pstates_get(size_t *count)
+{
+	*count = adsp_pstate_count;
+
+	return adsp_pstates;
+}
+
+uint32_t adsp_clock_pstate_frequency(const struct pstate *state)
+{
+	const struct adsp_pstate_config *config = state->config;
+
+	if (config->xtal) {
+		uint32_t xtal_freq = adsp_clock_cpu_source_frequency(ADSP_CPU_CLOCK_SOURCE_XTAL);
+
+		/* Declared by hardware only with CONFIG_ADSP_CLOCK_HW_CAPS */
+		if (xtal_freq != 0U) {
+			return xtal_freq;
+		}
+	}
+
+	return config->frequency;
+}
+
+const struct pstate *adsp_clock_pstate_current(void)
+{
+	return adsp_pstate_current;
+}
+
+/* The state whose clock is selected in the clock control register, if any */
+static const struct pstate *adsp_pstate_selected(void)
+{
+	uint32_t select = FIELD_GET(ADSP_CLKCTL_OSC_SOURCE_MASK, ADSP_CLKCTL);
+
+	for (size_t i = 0; i < adsp_pstate_count; i++) {
+		const struct adsp_pstate_config *config = adsp_pstates[i]->config;
+
+		if (config->clock_select == select) {
+			return adsp_pstates[i];
+		}
+	}
+
+	return NULL;
+}
+
+static bool adsp_pstate_is_available(const struct pstate *state)
+{
+	for (size_t i = 0; i < adsp_pstate_count; i++) {
+		if (adsp_pstates[i] == state) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static void adsp_pstates_init(bool wovcro_available)
+{
+	adsp_pstate_count = 0;
+
+	ARRAY_FOR_EACH(adsp_pstates_dt, i) {
+		const struct adsp_pstate_config *config = adsp_pstates_dt[i]->config;
+
+		if (config->clock_select == ACE_CLKCTL_OSC_SELECT_WOVCRO && !wovcro_available) {
+			continue;
+		}
+
+		adsp_pstates[adsp_pstate_count++] = adsp_pstates_dt[i];
+	}
+
+	adsp_pstate_current = adsp_pstate_selected();
+}
+
+int cpu_freq_pstate_set(const struct pstate *state)
+{
+	const struct adsp_pstate_config *config;
+	k_spinlock_key_t k;
+	uint32_t select;
+	int ret = 0;
+
+	if (state == NULL || !adsp_pstate_is_available(state)) {
+		return -EINVAL;
+	}
+
+	config = state->config;
+	select = FIELD_PREP(ADSP_CLKCTL_OSC_SOURCE_MASK, config->clock_select);
+
+	k = k_spin_lock(&lock);
+
+	ADSP_CLKCTL = (ADSP_CLKCTL & ~ADSP_CLKCTL_OSC_SOURCE_MASK) | select;
+
+	/* The clock status register reports the clock the hardware has switched to */
+	if (WAIT_FOR((ACE_DfPMCCU.dfclksts & ADSP_CLKCTL_OSC_SOURCE_MASK) == select,
+		     HW_CLK_CHANGE_TIMEOUT_USEC, k_busy_wait(1))) {
+		adsp_pstate_current = state;
+	} else {
+		ret = -ETIMEDOUT;
+	}
+
+	k_spin_unlock(&lock, k);
+
+	return ret;
+}
+#endif /* ADSP_HAS_PSTATES */
 
 #ifdef CONFIG_ADSP_CLOCK_HW_CAPS
 /* Clocks declared as connected in the Power Management / Clock Capability register */
@@ -193,12 +338,17 @@ void adsp_clock_init(void)
 {
 	uint32_t platform_lowest_freq_idx = ADSP_CPU_CLOCK_FREQ_LOWEST;
 	int i;
+#ifdef CONFIG_SOC_SERIES_INTEL_ADSP_ACE
+	bool wovcro_available = false;
+#endif
 
 #ifdef ADSP_CLOCK_HAS_WOVCRO
 #ifdef CONFIG_SOC_SERIES_INTEL_ADSP_ACE
+	/* The WoV ring oscillator can drive the cores only if it can be requested */
 	ACE_DfPMCCU.dfclkctl |= ACE_CLKCTL_WOVCRO;
 	if (ACE_DfPMCCU.dfclkctl & ACE_CLKCTL_WOVCRO) {
 		ACE_DfPMCCU.dfclkctl = ACE_DfPMCCU.dfclkctl & ~ACE_CLKCTL_WOVCRO;
+		wovcro_available = true;
 	} else {
 		platform_lowest_freq_idx = ADSP_CPU_CLOCK_FREQ_IPLL;
 	}
@@ -228,6 +378,14 @@ void adsp_clock_init(void)
 #endif
 	}
 #endif /* CONFIG_ADSP_CLOCK_HW_CAPS */
+
+#ifdef CONFIG_SOC_SERIES_INTEL_ADSP_ACE
+#if ADSP_HAS_PSTATES
+	adsp_pstates_init(wovcro_available);
+#else
+	ARG_UNUSED(wovcro_available);
+#endif
+#endif
 
 	unsigned int num_cpus = arch_num_cpus();
 
