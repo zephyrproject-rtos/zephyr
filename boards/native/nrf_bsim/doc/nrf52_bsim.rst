@@ -245,3 +245,17 @@ to the BabbleSim Phy.
 
 .. _handbrake device:
    https://github.com/BabbleSim/base/tree/master/device_handbrake
+
+``nrf52_bsim/native/neutral_2g4_radio``
+***************************************
+
+There is a special test target variant of this board: ``nrf52_bsim/native/neutral_2g4_radio``.
+
+Normally, on the ``nrf52_bsim``, the Zephyr Bluetooth LE Controller uses the Nordic Lower Link
+Layer (LLL), which uses the model of the nRF52 RADIO peripheral. On this variant, the Controller
+instead uses the BabbleSim LLL, a test-only LLL. It runs on the ``neutral_2g4_radio`` model, which
+does not try to simulate any particular HW.
+
+This model is meant to eventually allow testing features not supported by the real nRF52 RADIO, in
+a HW agnostic way. Its main purpose is supporting the testing of Zephyr's own Bluetooth stack.
+See :ref:`bluetooth-ctlr-bsim-lll` for its design and limitations.

@@ -1,0 +1,20 @@
+identifier: nrf52_bsim/native/neutral_2g4_radio
+name: NRF52 BabbleSim board with the neutral 2.4GHz radio model
+type: native
+arch: posix
+simulation:
+  - name: native
+env:
+  - BSIM_OUT_PATH
+toolchain:
+  - zephyr
+testing:
+  only_tags:
+    - bluetooth
+  ignore_tags:
+    - modem
+    - bsim_skip_CI
+supported:
+  - gpio
+  - counter
+  - bsim
