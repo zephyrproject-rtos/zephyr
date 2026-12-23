@@ -22,6 +22,7 @@ LOG_MODULE_REGISTER(LOG_DOMAIN);
 #include <zephyr/drivers/dai.h>
 #include <zephyr/irq.h>
 
+#include <adsp_clk.h>
 #include "dmic.h"
 #include <dmic_regs.h>
 
@@ -166,10 +167,22 @@ static inline uint32_t dai_dmic_base(const struct dai_intel_dmic *dmic)
 #endif
 }
 
+/* IO clock is the XTAL oscillator. With CONFIG_ADSP_CLOCK_HW_CAPS its frequency is
+ * the one declared by hardware, otherwise a build-time constant.
+ */
+static inline uint32_t dai_dmic_io_clock(void)
+{
+#ifdef CONFIG_ADSP_CLOCK_HW_CAPS
+	return adsp_clock_source_frequency(ADSP_CLOCK_SOURCE_XTAL_OSC);
+#else
+	return CONFIG_DAI_DMIC_HW_IOCLK;
+#endif
+}
+
 #if CONFIG_DAI_DMIC_HAS_MULTIPLE_LINE_SYNC
 static inline void dai_dmic_set_sync_period(uint32_t period, const struct dai_intel_dmic *dmic)
 {
-	uint32_t val = CONFIG_DAI_DMIC_HW_IOCLK / period - 1;
+	uint32_t val = dai_dmic_io_clock() / period - 1;
 	uint32_t base = dai_dmic_base(dmic);
 	/* DMIC Change sync period */
 #if defined(CONFIG_SOC_ACE20_LNL) || defined(CONFIG_SOC_ACE30) || defined(CONFIG_SOC_ACE40)
@@ -366,7 +379,7 @@ static int dai_dmic_remove(struct dai_intel_dmic *dmic)
 
 static int dai_dmic_timestamp_config(const struct device *dev, struct dai_ts_cfg *cfg)
 {
-	cfg->walclk_rate = CONFIG_DAI_DMIC_HW_IOCLK;
+	cfg->walclk_rate = dai_dmic_io_clock();
 
 	return 0;
 }
