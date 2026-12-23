@@ -1892,6 +1892,16 @@ Modbus
   :kconfig:option:`CONFIG_MODBUS_DEDICATED_WORKQUEUE_STACK_SIZE`, provided by the common dedicated
   workqueue template. Update application configuration files to use the new options.
 
+Linkable Loadable Extensions
+============================
+
+* The default extension type is now :kconfig:option:`CONFIG_LLEXT_TYPE_ELF_RELOCATABLE` on all
+  architectures except Xtensa, which keeps using shared libraries
+  (:kconfig:option:`CONFIG_LLEXT_TYPE_ELF_SHAREDLIB`). All others except RISC-V previously
+  defaulted to ``CONFIG_LLEXT_TYPE_ELF_OBJECT``. The extension sources are now also passed through
+  the linker, which optimizes the ELF file layout and allows an extension to be built from multiple
+  files.
+
 POSIX
 =====
 

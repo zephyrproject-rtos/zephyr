@@ -111,8 +111,10 @@ The different build steps are:
 
 ``PRE_BUILD``
 
-    Before the extension code is linked, if the architecture uses dynamic
-    libraries. This step can access ``lib_target`` and its own properties.
+    Before the extension code is linked. This step can access ``lib_target``
+    and its own properties. Not supported when
+    :kconfig:option:`CONFIG_LLEXT_TYPE_ELF_OBJECT` is selected, since there is
+    no linking step in that case.
 
 ``POST_BUILD``
 
