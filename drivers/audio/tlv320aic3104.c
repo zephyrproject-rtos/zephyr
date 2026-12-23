@@ -574,6 +574,7 @@ struct adc_side {
 	uint8_t line2_reg;
 	uint8_t line2_stereo_val;
 	uint8_t line1_reg;
+	uint8_t mic1l_reg;
 	uint8_t aic3106_line2_reg;
 };
 
@@ -583,6 +584,8 @@ static const struct adc_side k_adc_left = {
 	.line2_reg = MIC2_LINE2_TO_LADC,
 	.line2_stereo_val = LINE2_TO_ADC_STEREO_L,
 	.line1_reg = LINE1L_TO_LADC_CTRL,
+	/* The left ADC has one connection to the pin */
+	.mic1l_reg = LINE1L_TO_LADC_CTRL,
 	.aic3106_line2_reg = AIC3106_LINE2L_TO_LADC,
 };
 
@@ -592,6 +595,7 @@ static const struct adc_side k_adc_right = {
 	.line2_reg = MIC2_LINE2_TO_RADC,
 	.line2_stereo_val = LINE2_TO_ADC_STEREO_R,
 	.line1_reg = LINE1R_TO_RADC_CTRL,
+	.mic1l_reg = MIC1L_TO_RADC_CTRL,
 	.aic3106_line2_reg = AIC3106_LINE2R_TO_RADC,
 };
 
@@ -648,6 +652,7 @@ static bool input_is_supported(const struct device *dev, uint32_t input)
 	switch (input) {
 	case TLV320AIC3104_INPUT_LINE1:
 	case TLV320AIC3104_INPUT_LINE2:
+	case TLV320AIC3104_INPUT_MIC1L:
 		return true;
 	case TLV320AIC3106_INPUT_LINE2:
 		return cfg->variant->has_line2_adc;
@@ -656,20 +661,38 @@ static bool input_is_supported(const struct device *dev, uint32_t input)
 	}
 }
 
+/* Register with the level field of an input, 0 for the pin pair on R17/R18 */
+static uint8_t level_reg(const struct adc_side *side, uint8_t input)
+{
+	switch (input) {
+	case TLV320AIC3104_INPUT_LINE1:
+		return side->line1_reg;
+	case TLV320AIC3104_INPUT_MIC1L:
+		return side->mic1l_reg;
+	case TLV320AIC3106_INPUT_LINE2:
+		return side->aic3106_line2_reg;
+	default:
+		return 0U;
+	}
+}
+
 static int disconnect_other_inputs(const struct device *dev, const struct adc_side *side,
 				   uint8_t input)
 {
+	const uint8_t regs[] = {
+		side->line1_reg,
+		/* 0 on the left ADC, where MIC1L is the LINE1 connection */
+		(side->mic1l_reg != side->line1_reg) ? side->mic1l_reg : 0U,
+		input_is_supported(dev, TLV320AIC3106_INPUT_LINE2) ? side->aic3106_line2_reg : 0U,
+	};
+	const uint8_t keep = level_reg(side, input);
 	int ret;
 
-	if (input != TLV320AIC3104_INPUT_LINE1) {
-		ret = set_level_field(dev, side->line1_reg, ADC_LEVEL_DISCONNECT);
-		if (ret < 0) {
-			return ret;
+	for (size_t i = 0; i < ARRAY_SIZE(regs); i++) {
+		if ((regs[i] == 0U) || (regs[i] == keep)) {
+			continue;
 		}
-	}
-	if ((input != TLV320AIC3106_INPUT_LINE2) &&
-	    input_is_supported(dev, TLV320AIC3106_INPUT_LINE2)) {
-		ret = set_level_field(dev, side->aic3106_line2_reg, ADC_LEVEL_DISCONNECT);
+		ret = set_level_field(dev, regs[i], ADC_LEVEL_DISCONNECT);
 		if (ret < 0) {
 			return ret;
 		}
@@ -688,15 +711,12 @@ static int write_input_level(const struct device *dev, const struct adc_side *si
 	const uint8_t atten = data->adc[side->adc].atten;
 	const bool is_mono = (data->channel_mode == TLV320AIC3104_CHANNEL_MONO);
 
-	switch (input) {
-	case TLV320AIC3104_INPUT_LINE1:
-		return set_level_field(dev, side->line1_reg, atten);
-	case TLV320AIC3106_INPUT_LINE2:
-		return set_level_field(dev, side->aic3106_line2_reg, atten);
-	default:
+	if (input == TLV320AIC3104_INPUT_LINE2) {
 		return tlv320aic3104_bus_write_reg(dev, 0, side->line2_reg,
 						   line2_adc_val(side, atten, is_mono));
 	}
+
+	return set_level_field(dev, level_reg(side, input), atten);
 }
 
 static int connect_input(const struct device *dev, const struct adc_side *side, uint8_t input)
@@ -1291,6 +1311,8 @@ static int codec_initialize(const struct device *dev)
 	data->page_cache = PAGE_CACHE_UNKNOWN;
 	data->adc[TLV320AIC3104_ADC_LEFT].input = cfg->input_left;
 	data->adc[TLV320AIC3104_ADC_RIGHT].input = cfg->input_right;
+	data->adc[TLV320AIC3104_ADC_LEFT].pga = cfg->adc_pga;
+	data->adc[TLV320AIC3104_ADC_RIGHT].pga = cfg->adc_pga;
 	data->last_dac_vol = DAC_VOL_0DB;
 	data->last_routing_vol = DAC_TO_OUT_ROUTED_0DB;
 
@@ -1941,6 +1963,9 @@ static DEVICE_API(audio_codec, codec_driver_api) = {
 
 /* The enum of the capture input properties lists the inputs in the order of their values */
 #define TLV320AIC3104_DEFINE(inst, part)                                                           \
+	BUILD_ASSERT(IN_RANGE(DT_INST_PROP(inst, adc_pga_gain), 0, ADC_PGA_GAIN_MAX_DIDB) &&       \
+			     ((DT_INST_PROP(inst, adc_pga_gain) % ADC_PGA_STEP_DIDB) == 0),        \
+		     "adc-pga-gain must be 0 to 595 in steps of 5");                               \
 	static struct tlv320aic3104_data part##_data_##inst;                                       \
 	static const struct tlv320aic3104_config part##_config_##inst = {                          \
 		.variant = &part##_variant,                                                        \
@@ -1956,6 +1981,7 @@ static DEVICE_API(audio_codec, codec_driver_api) = {
 							   TLV320AIC3104_INPUT_LINE2),             \
 		.input_right = (uint8_t)DT_INST_ENUM_IDX_OR(inst, right_capture_input,             \
 							    TLV320AIC3104_INPUT_LINE2),            \
+		.adc_pga = (uint8_t)(DT_INST_PROP(inst, adc_pga_gain) / ADC_PGA_STEP_DIDB),        \
 		.hprcom_vcm_output = DT_INST_PROP(inst, hprcom_vcm_output),                        \
 	};                                                                                         \
 	DEVICE_DT_INST_DEFINE(inst, codec_initialize, NULL, &part##_data_##inst,                   \

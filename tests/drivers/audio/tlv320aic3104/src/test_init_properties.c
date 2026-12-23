@@ -5,6 +5,7 @@
 
 #include <zephyr/ztest.h>
 #include <zephyr/device.h>
+#include <zephyr/drivers/audio/tlv320aic3104.h>
 #include <zephyr/drivers/emul.h>
 #include <zephyr/audio/codec.h>
 #include <zephyr/drivers/i2c.h>
@@ -15,6 +16,9 @@
 
 #define CODEC DEVICE_DT_GET(DT_NODELABEL(tlv320aic3104_init_properties))
 #define EMUL  EMUL_DT_GET(DT_NODELABEL(tlv320aic3104_init_properties))
+
+#define LEFT_ADC_PGA_GAIN  0x0FU
+#define RIGHT_ADC_PGA_GAIN 0x10U
 
 #define MICBIAS_CTRL 0x19U
 
@@ -45,6 +49,36 @@ ZTEST(tlv320_init_properties, test_micbias_and_hpf_applied_on_rx_start)
 	zassert_equal(tlv320aic3104_emul_last_val(EMUL, 0, MICBIAS_CTRL), 0x80, "MICBIAS 2.5V");
 	zassert_equal(tlv320aic3104_emul_last_val(EMUL, 0, CODEC_FILTER), 0xF0,
 		      "HPF code 3 both channels");
+}
+
+ZTEST(tlv320_init_properties, test_micbias_follows_the_board_on_line1)
+{
+	tlv320aic3104_emul_reset(EMUL);
+	zassert_ok(audio_codec_configure(CODEC, &s_cfg));
+	zassert_ok(audio_codec_route_input(CODEC, AUDIO_CHANNEL_ALL, TLV320AIC3104_INPUT_LINE1));
+	zassert_ok(audio_codec_start(CODEC, AUDIO_DAI_DIR_RX));
+
+	zassert_equal(tlv320aic3104_emul_last_val(EMUL, 0, MICBIAS_CTRL), 0x80,
+		      "a microphone on LINE1 needs the bias too");
+	zassert_ok(audio_codec_route_input(CODEC, AUDIO_CHANNEL_ALL, TLV320AIC3104_INPUT_LINE2));
+}
+
+ZTEST(tlv320_init_properties, test_boot_gain_until_the_application_sets_another)
+{
+	audio_property_value_t vol = {.vol = 100};
+
+	tlv320aic3104_emul_reset(EMUL);
+	zassert_ok(audio_codec_configure(CODEC, &s_cfg));
+	zassert_ok(audio_codec_start(CODEC, AUDIO_DAI_DIR_RX));
+	zassert_equal(tlv320aic3104_emul_last_val(EMUL, 0, LEFT_ADC_PGA_GAIN), 41, "20.5 dB");
+	zassert_equal(tlv320aic3104_emul_last_val(EMUL, 0, RIGHT_ADC_PGA_GAIN), 41, "20.5 dB");
+
+	zassert_ok(audio_codec_set_property(CODEC, AUDIO_PROPERTY_INPUT_VOLUME, AUDIO_CHANNEL_ALL,
+					    vol));
+	zassert_ok(audio_codec_configure(CODEC, &s_cfg));
+	zassert_ok(audio_codec_start(CODEC, AUDIO_DAI_DIR_RX));
+	zassert_equal(tlv320aic3104_emul_last_val(EMUL, 0, LEFT_ADC_PGA_GAIN), 20, "10 dB");
+	zassert_equal(tlv320aic3104_emul_last_val(EMUL, 0, RIGHT_ADC_PGA_GAIN), 20, "10 dB");
 }
 
 ZTEST(tlv320_init_properties, test_ac_coupled_output_without_hprcom_vcm)

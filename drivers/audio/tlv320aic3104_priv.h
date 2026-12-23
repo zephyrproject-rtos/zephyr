@@ -135,6 +135,9 @@ extern "C" {
 #define LINE1R_TO_RADC_CTRL   0x16U
 #define ADC_CHANNEL_POWER_BIT 0x04U
 
+/* The left MIC1/LINE1 pin on the right ADC */
+#define MIC1L_TO_RADC_CTRL 0x18U
+
 /* TLV320AIC3106 only, reserved on the TLV320AIC3104 */
 #define AIC3106_LINE2L_TO_LADC 0x14U
 #define AIC3106_LINE2R_TO_RADC 0x17U
@@ -212,6 +215,9 @@ struct tlv320aic3104_config {
 	/* Inputs after boot, TLV320AIC310x_INPUT_* */
 	uint8_t input_left;
 	uint8_t input_right;
+
+	/* PGA gain after boot, in steps of 0.5 dB */
+	uint8_t adc_pga;
 
 	bool hprcom_vcm_output;
 };

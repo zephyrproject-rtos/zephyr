@@ -21,6 +21,8 @@
 #define MIC2_LINE2_TO_RADC  0x12U
 #define LINE1L_TO_LADC_CTRL 0x13U
 #define LINE1R_TO_RADC_CTRL 0x16U
+/* MIC1L to right ADC, level in D6-D3 as LINE1 (SLAS510G Table 10-30) */
+#define MIC1L_TO_RADC_CTRL  0x18U
 #define UNTOUCHED           0xA5U
 #define NEVER_WRITTEN_PAGE  1U
 #define NEVER_WRITTEN_REG   0x7FU
@@ -272,18 +274,18 @@ ZTEST(tlv320_route_input, test_failed_switch_never_sums_both_inputs)
 		      "LINE2 must stay off while LINE1 is still connected");
 }
 
+static struct audio_codec_cfg s_cfg = {
+	.mclk_freq = 12288000,
+	.dai_type = AUDIO_DAI_TYPE_I2S,
+	.dai_cfg.i2s.frame_clk_freq = 48000,
+	.dai_cfg.i2s.word_size = 16,
+	.dai_route = AUDIO_ROUTE_PLAYBACK_CAPTURE,
+};
+
 static void run_capture_on_line1(void)
 {
-	struct audio_codec_cfg cfg = {
-		.mclk_freq = 12288000,
-		.dai_type = AUDIO_DAI_TYPE_I2S,
-		.dai_cfg.i2s.frame_clk_freq = 48000,
-		.dai_cfg.i2s.word_size = 16,
-		.dai_route = AUDIO_ROUTE_PLAYBACK_CAPTURE,
-	};
-
 	tlv320aic3104_emul_reset(EMUL);
-	zassert_ok(audio_codec_configure(CODEC, &cfg));
+	zassert_ok(audio_codec_configure(CODEC, &s_cfg));
 	zassert_ok(audio_codec_route_input(CODEC, AUDIO_CHANNEL_ALL, TLV320AIC3104_INPUT_LINE1));
 	zassert_ok(audio_codec_start(CODEC, AUDIO_DAI_DIR_RX));
 }
@@ -314,6 +316,92 @@ ZTEST(tlv320_route_input, test_start_reconnects_an_input_lost_by_a_failed_switch
 		      "a started capture must have its input connected");
 	zassert_equal(tlv320aic3104_emul_last_val(EMUL, 0, MIC2_LINE2_TO_LADC), 0xFF,
 		      "LINE2 stays off");
+}
+
+static void check_reg(uint8_t reg, uint8_t expected)
+{
+	const uint8_t val = tlv320aic3104_emul_last_val(EMUL, 0, reg);
+
+	zassert_equal(val, expected, "R%u = 0x%02x, expected 0x%02x", reg, val, expected);
+}
+
+ZTEST(tlv320_route_input, test_mic1l_all)
+{
+	zassert_ok(audio_codec_route_input(CODEC, AUDIO_CHANNEL_ALL, TLV320AIC3104_INPUT_MIC1L));
+
+	check_reg(LINE1L_TO_LADC_CTRL, 0x00);
+	check_reg(MIC2_LINE2_TO_LADC, 0xFF);
+	check_reg(MIC1L_TO_RADC_CTRL, 0x00);
+	check_reg(LINE1R_TO_RADC_CTRL, 0x78);
+	check_reg(MIC2_LINE2_TO_RADC, 0xFF);
+}
+
+ZTEST(tlv320_route_input, test_mic1l_right_leaves_the_left_alone)
+{
+	tlv320aic3104_emul_set_val(EMUL, 0, MIC2_LINE2_TO_LADC, UNTOUCHED);
+	tlv320aic3104_emul_set_val(EMUL, 0, LINE1L_TO_LADC_CTRL, UNTOUCHED);
+	zassert_ok(audio_codec_route_input(CODEC, AUDIO_CHANNEL_FRONT_RIGHT,
+					   TLV320AIC3104_INPUT_MIC1L));
+
+	check_reg(MIC2_LINE2_TO_LADC, UNTOUCHED);
+	check_reg(LINE1L_TO_LADC_CTRL, UNTOUCHED);
+	check_reg(MIC1L_TO_RADC_CTRL, 0x00);
+	check_reg(MIC2_LINE2_TO_RADC, 0xFF);
+}
+
+ZTEST(tlv320_route_input, test_leaving_mic1l_disconnects_it_first)
+{
+	static const uint8_t inputs[] = {TLV320AIC3104_INPUT_LINE1, TLV320AIC3104_INPUT_LINE2};
+	static const uint8_t regs[] = {LINE1R_TO_RADC_CTRL, MIC2_LINE2_TO_RADC};
+
+	for (size_t i = 0; i < ARRAY_SIZE(inputs); i++) {
+		zassert_ok(audio_codec_route_input(CODEC, AUDIO_CHANNEL_ALL,
+						   TLV320AIC3104_INPUT_MIC1L));
+		zassert_ok(audio_codec_route_input(CODEC, AUDIO_CHANNEL_ALL, inputs[i]));
+
+		check_reg(MIC1L_TO_RADC_CTRL, 0x78);
+		zassert_true(tlv320aic3104_emul_write_seq(EMUL, MIC1L_TO_RADC_CTRL) <
+				     tlv320aic3104_emul_write_seq(EMUL, regs[i]),
+			     "MIC1L must go before input %u connects", inputs[i]);
+	}
+}
+
+ZTEST(tlv320_route_input, test_failed_mic1l_switch_reconnects_the_old_input)
+{
+	tlv320aic3104_emul_fail_next_write_at(EMUL, 0, MIC1L_TO_RADC_CTRL);
+	zassert_equal(audio_codec_route_input(CODEC, AUDIO_CHANNEL_FRONT_RIGHT,
+					      TLV320AIC3104_INPUT_MIC1L),
+		      -EIO);
+
+	check_reg(MIC2_LINE2_TO_RADC, 0xF0);
+	check_reg(MIC1L_TO_RADC_CTRL, 0x78);
+}
+
+ZTEST(tlv320_route_input, test_reconfigure_and_start_keep_mic1l)
+{
+	run_capture_on_line1();
+	zassert_ok(audio_codec_route_input(CODEC, AUDIO_CHANNEL_ALL, TLV320AIC3104_INPUT_MIC1L));
+	zassert_ok(audio_codec_configure(CODEC, &s_cfg));
+	zassert_ok(audio_codec_start(CODEC, AUDIO_DAI_DIR_RX));
+
+	check_reg(LINE1L_TO_LADC_CTRL, 0x04);
+	check_reg(MIC1L_TO_RADC_CTRL, 0x00);
+	check_reg(LINE1R_TO_RADC_CTRL, 0x7C);
+}
+
+ZTEST(tlv320_route_input, test_attenuation_applies_to_mic1l)
+{
+	audio_property_value_t val = {.vol = -30};
+
+	zassert_ok(audio_codec_route_input(CODEC, AUDIO_CHANNEL_ALL, TLV320AIC3104_INPUT_MIC1L));
+	zassert_ok(audio_codec_set_property(CODEC, AUDIO_PROPERTY_INPUT_VOLUME, AUDIO_CHANNEL_ALL,
+					    val));
+	check_reg(LINE1L_TO_LADC_CTRL, 0x10);
+	check_reg(MIC1L_TO_RADC_CTRL, 0x10);
+
+	val.vol = 0;
+	zassert_ok(audio_codec_set_property(CODEC, AUDIO_PROPERTY_INPUT_VOLUME, AUDIO_CHANNEL_ALL,
+					    val));
 }
 
 ZTEST_SUITE(tlv320_route_input, NULL, NULL, before_each, NULL, NULL);

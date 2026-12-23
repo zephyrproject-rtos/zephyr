@@ -36,6 +36,12 @@ enum tlv320aic3104_input {
 	TLV320AIC3106_INPUT_MIC3 = TLV320AIC3104_INPUT_LINE2,
 	/** TLV320AIC3106: LINE2 pins. The TLV320AIC3104 returns -ENOTSUP. */
 	TLV320AIC3106_INPUT_LINE2 = 2,
+
+	/**
+	 * Left MIC1/LINE1 pin, on the left ADC the same as LINE1. On AUDIO_CHANNEL_ALL one
+	 * microphone feeds both ADCs. Both parts have it.
+	 */
+	TLV320AIC3104_INPUT_MIC1L = 3,
 };
 
 /** @brief Output terminals for audio_codec_route_output() */

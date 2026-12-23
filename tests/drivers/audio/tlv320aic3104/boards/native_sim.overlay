@@ -75,6 +75,7 @@
 			ai3x-micbias-vg = <2>;
 			ai3x-ocmv = <1>;
 			adc-high-pass-filter = <3>;
+			adc-pga-gain = <205>;
 			status = "okay";
 		};
 

@@ -66,6 +66,14 @@ properties:
       because it is the reset value of the part.
       1 = 0.0045 x fS(ADC). 2 = 0.0125 x fS(ADC). 3 = 0.025 x fS(ADC).
 
+  adc-pga-gain:
+    type: int
+    default: 0
+    description: |
+      ADC PGA gain of both channels after boot, in units of 0.1 dB: 0 to
+      595 in steps of 5, for the microphone or line source of the board.
+      The input volume that an application sets replaces it.
+
   hprcom-vcm-output:
     type: boolean
     description: |
