@@ -84,11 +84,30 @@
 			bias-pull-up;
 		};
 	};
+
+	/*
+	 * Input 0 of the ADC is PA4, which is wired to PC9 on one pin of the header:
+	 * neither may pull it up
+	 */
+	adc_default: adc_default {
+		group1 {
+			pinmux = <BAO1X_PINMUX(BAO1X_PORT_A, 4, BAO1X_FUNC_GPIO)>,
+				 <BAO1X_PINMUX(BAO1X_PORT_C, 9, BAO1X_FUNC_GPIO)>;
+			input-enable;
+		};
+	};
 };
 
 &uart2 {
 	current-speed = <115200>;
 	pinctrl-0 = <&uart2_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+/* Of the inputs, only input 0 is on the header. Channel 4 is the temperature sensor. */
+&adc {
+	pinctrl-0 = <&adc_default>;
 	pinctrl-names = "default";
 	status = "okay";
 };
