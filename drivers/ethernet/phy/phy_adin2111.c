@@ -681,7 +681,7 @@ static DEVICE_API(ethphy, phy_adin2111_api) = {
 	static struct phy_adin2111_data phy_adin##model##_data_##n = {			\
 		.sem = Z_SEM_INITIALIZER(phy_adin##model##_data_##n.sem, 1, 1),		\
 	};										\
-	DEVICE_DT_INST_DEFINE(n, &phy_adin2111_init, NULL,				\
+	DEVICE_DT_INST_DEFINE(n, phy_adin2111_init, NULL,				\
 			      &phy_adin##model##_data_##n,				\
 			      &phy_adin##model##_config_##n,				\
 			      POST_KERNEL, CONFIG_PHY_INIT_PRIORITY,			\

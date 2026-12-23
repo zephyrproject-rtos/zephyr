@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+# SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Linumiz
+#
+# SPDX-License-Identifier: Apache-2.0
+
+title: Infineon DataWire DMA
+
+description: |
+  DataWire (P-DMA) controller for Infineon devices.
+
+compatible: "infineon,datawire-dma"
+
+include: dma-controller.yaml
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  dma-channels:
+    required: true
+
+  "#dma-cells":
+    const: 1
+
+  enable-chaining:
+    type: boolean
+    description: |
+      This property can be used to enable descriptor chaining
+
+dma-cells:
+  - channel

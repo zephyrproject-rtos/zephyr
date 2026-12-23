@@ -60,7 +60,7 @@ static void button_pressed(struct input_event *event, void *user_data)
 {
 	ARG_UNUSED(user_data);
 
-	if (event->value == 0 && event->type == INPUT_EV_KEY) {
+	if (event->type != INPUT_EV_KEY || event->value == 0) {
 		return;
 	}
 	enum stepper_mode mode = atomic_get(&stepper_mode);

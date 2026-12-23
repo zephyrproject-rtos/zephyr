@@ -84,6 +84,8 @@ int thejas32_intc_irq_is_enabled(uint32_t irq)
 
 static void thejas32_intc_irq_handler(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct thejas32_intc_config *config = dev->config;
 	uint32_t status = sys_read32(config->base + THEJAS32_INTC_INTR_STATUS);
 
@@ -103,6 +105,8 @@ static void thejas32_intc_irq_handler(const struct device *dev)
 
 static int thejas32_intc_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct thejas32_intc_config *config = dev->config;
 
 	/* Mask all sources until drivers enable their own. */
@@ -133,7 +137,7 @@ static int thejas32_intc_init(const struct device *dev)
 	IRQ_PARENT_ENTRY_DEFINE(thejas32_intc_##n, DEVICE_DT_INST_GET(n), DT_INST_IRQN(n),         \
 				INTC_INST_ISR_TBL_OFFSET(n),                                       \
 				DT_INST_INTC_GET_AGGREGATOR_LEVEL(n));                             \
-	DEVICE_DT_INST_DEFINE(n, &thejas32_intc_init, NULL, NULL, &thejas32_intc_config_##n,       \
+	DEVICE_DT_INST_DEFINE(n, thejas32_intc_init, NULL, NULL, &thejas32_intc_config_##n,        \
 			      PRE_KERNEL_1, CONFIG_INTC_INIT_PRIORITY, NULL);
 
 DT_INST_FOREACH_STATUS_OKAY(THEJAS32_INTC_INIT)

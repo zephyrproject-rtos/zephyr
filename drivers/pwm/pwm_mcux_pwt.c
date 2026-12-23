@@ -385,7 +385,7 @@ static DEVICE_API(pwm, mcux_pwt_driver_api) = {
 									\
 	static struct mcux_pwt_data mcux_pwt_data_##n;			\
 									\
-	DEVICE_DT_INST_DEFINE(n, &mcux_pwt_init,			\
+	DEVICE_DT_INST_DEFINE(n, mcux_pwt_init,				\
 			NULL, &mcux_pwt_data_##n,			\
 			&mcux_pwt_config_##n,				\
 			POST_KERNEL,					\

@@ -979,7 +979,7 @@ static DEVICE_API(pwm, pwm_nxp_s32_driver_api) = {
 	};											\
 	static struct pwm_nxp_s32_data pwm_nxp_s32_data_##n;					\
 	DEVICE_DT_INST_DEFINE(n,								\
-			&pwm_nxp_s32_init,							\
+			pwm_nxp_s32_init,							\
 			NULL,									\
 			&pwm_nxp_s32_data_##n,							\
 			&pwm_nxp_s32_config_##n,						\

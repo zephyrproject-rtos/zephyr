@@ -18,8 +18,7 @@
  * SCB2 is the only SCB on the Arduino SPI pins (port 10), so the console uses
  * SCB1, which also drives the KitProg3 USB-UART pins P0.4 and P0.5.
  */
-uart1: &scb1 {
-	compatible = "infineon,uart";
+uart1: &scb1_uart {
 	current-speed = <115200>;
 	clocks = <&peri_clk_div1>;
 	pinctrl-0 = <&p0_5_scb1_uart_tx &p0_4_scb1_uart_rx>;
@@ -34,8 +33,7 @@ uart1: &scb1 {
  * Note: the I2C driver sets SCB0's divider from the bus speed, so no other
  * peripheral may share it.
  */
-i2c0: &scb0 {
-	compatible = "infineon,i2c";
+i2c0: &scb0_i2c {
 	#address-cells = <1>;
 	#size-cells = <0>;
 

@@ -103,7 +103,7 @@ static bool check_pull_ltv(struct net_buf_simple *net_buf)
 }
 
 static struct bt_bap_base_subgroup *base_pull_subgroup(struct net_buf_simple *net_buf,
-						       uint8_t index)
+						       uint8_t index, uint32_t *bis_indexes)
 {
 	struct bt_bap_base_subgroup *subgroup = (struct bt_bap_base_subgroup *)net_buf->data;
 	uint8_t bis_count;
@@ -159,6 +159,15 @@ static struct bt_bap_base_subgroup *base_pull_subgroup(struct net_buf_simple *ne
 			return NULL;
 		}
 
+		/* Each BIS of the BIG shall only be present once in the BASE */
+		if ((*bis_indexes & BT_ISO_BIS_INDEX_BIT(bis_index)) != 0U) {
+			LOG_DBG("Subgroup[%u]: Duplicate BIS index: %u", index, bis_index);
+
+			return NULL;
+		}
+
+		*bis_indexes |= BT_ISO_BIS_INDEX_BIT(bis_index);
+
 		/* Pull BIS CC data */
 		if (!check_pull_ltv(net_buf)) {
 			LOG_DBG("Invalid BASE length when pulling BIS CC LTV: %u", net_buf->size);
@@ -175,6 +184,7 @@ const struct bt_bap_base *bt_bap_base_get_base_from_ad(const struct bt_data *ad)
 	struct bt_uuid_16 broadcast_uuid;
 	const struct bt_bap_base *base;
 	struct net_buf_simple net_buf;
+	uint32_t bis_indexes = 0U;
 	uint8_t subgroup_count;
 	void *uuid;
 
@@ -224,7 +234,8 @@ const struct bt_bap_base *bt_bap_base_get_base_from_ad(const struct bt_data *ad)
 	}
 
 	for (uint8_t i = 0U; i < subgroup_count; i++) {
-		const struct bt_bap_base_subgroup *subgroup = base_pull_subgroup(&net_buf, i);
+		const struct bt_bap_base_subgroup *subgroup =
+			base_pull_subgroup(&net_buf, i, &bis_indexes);
 
 		if (subgroup == NULL) {
 			LOG_DBG("Subgroup[%u] is invalid", i);
@@ -329,6 +340,7 @@ int bt_bap_base_foreach_subgroup(const struct bt_bap_base *base,
 				 void *user_data)
 {
 	struct net_buf_simple net_buf;
+	uint32_t bis_indexes = 0U;
 	uint8_t subgroup_count;
 
 	if (base == NULL) {
@@ -348,7 +360,8 @@ int bt_bap_base_foreach_subgroup(const struct bt_bap_base *base,
 	subgroup_count = net_buf_simple_pull_u8(&net_buf);
 
 	for (uint8_t i = 0U; i < subgroup_count; i++) {
-		const struct bt_bap_base_subgroup *subgroup = base_pull_subgroup(&net_buf, i);
+		const struct bt_bap_base_subgroup *subgroup =
+			base_pull_subgroup(&net_buf, i, &bis_indexes);
 
 		if (subgroup == NULL) {
 			LOG_DBG("Subgroup[%u] is invalid", i);

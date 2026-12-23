@@ -814,8 +814,6 @@ int ocpp_upstream_init(struct ocpp_info *ctx, struct ocpp_cs_info *csi)
 	k_poll_signal_init(&ui->ws_rspsig);
 	ui->wssock = -1;
 
-	websocket_init();
-
 	/* keep last, ocpp_init() frees ctx if this function fails */
 	k_thread_create(&ui->tinfo, ocpp_wsreader_stack,
 			CONFIG_OCPP_WSREADER_THREAD_STACKSIZE,

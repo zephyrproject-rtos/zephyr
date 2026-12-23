@@ -37,6 +37,22 @@ System Clock
 
 This board configuration uses a system clock frequency of 1 MHz.
 
+SMP
+---
+
+The ``qemu_hexagon/qemu_hexagon_virt/smp`` variant enables :kconfig:option:`CONFIG_SMP`
+with two CPUs. Each CPU is an HVM virtual processor started with ``vmstart``, and QEMU is
+run with ``-smp cpus=2``. HVM allows up to four CPUs. To use more than two, set
+:kconfig:option:`CONFIG_MP_MAX_NUM_CPUS` and add ``cpu`` nodes to the devicetree.
+
+The variant has the following restrictions:
+
+* :kconfig:option:`CONFIG_USERSPACE` is not supported with SMP.
+* QEMU instruction counting is disabled, so timing is not deterministic.
+* HVM can let an idle VCPU take the interrupt meant for another one. Under host load
+  this delays timer interrupts, and timing tests can fail. HVM builds that keep idle
+  VCPUs to their own interrupts do not have this problem.
+
 Known Problems or Limitations
 =============================
 

@@ -81,6 +81,8 @@ void spi_sf32lb_complete(const struct device *dev, int status)
 
 static void spi_sf32lb_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_sf32lb_config *cfg = dev->config;
 	struct spi_sf32lb_data *data = dev->data;
 	struct spi_context *ctx = &data->ctx;
@@ -645,6 +647,8 @@ static int spi_sf32lb_transceive(const struct device *dev, const struct spi_conf
 				 const struct spi_buf_set *tx_bufs,
 				 const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_sf32lb_config *cfg = dev->config;
 
 	if (tx_bufs == NULL && rx_bufs == NULL) {
@@ -664,6 +668,8 @@ static int spi_sf32lb_transceive_async(const struct device *dev, const struct sp
 				       const struct spi_buf_set *rx_bufs, spi_callback_t cb,
 				       void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_sf32lb_config *cfg = dev->config;
 	struct spi_sf32lb_data *data = dev->data;
 	uint8_t dfs;
@@ -712,6 +718,8 @@ static int spi_sf32lb_transceive_async(const struct device *dev, const struct sp
 
 static int spi_sf32lb_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_sf32lb_data *data = dev->data;
 
 	spi_context_unlock_unconditionally(&data->ctx);
@@ -729,6 +737,8 @@ static DEVICE_API(spi, spi_sf32lb_api) = {
 
 static int spi_sf32lb_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_sf32lb_config *cfg = dev->config;
 	struct spi_sf32lb_data *data = dev->data;
 	int err;

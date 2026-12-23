@@ -22,6 +22,8 @@
 		zephyr,flash-controller = &flash;
 		zephyr,flash = &flash0;
 		zephyr,sram = &axisram_1234;
+		zephyr,crc = &crc;
+		zephyr,entropy = &rng;
 	};
 
 	cpus {
@@ -115,6 +117,20 @@
 		adckerck: adckerck {
 			compatible = "st,stm32-clock-mux";
 			#clock-cells = <0>;
+			status = "disabled";
+		};
+	};
+
+	mcos {
+		mco1: mco1 {
+			compatible = "st,stm32-clock-mco";
+			clock-names = "clksel";
+			status = "disabled";
+		};
+
+		mco2: mco2 {
+			compatible = "st,stm32-clock-mco";
+			clock-names = "clksel";
 			status = "disabled";
 		};
 	};
@@ -340,6 +356,14 @@
 			};
 		};
 
+		wwdg: watchdog@40002c00 {
+			compatible = "st,stm32-window-watchdog";
+			reg = <0x40002c00 DT_SIZE_K(1)>;
+			clocks = <&rcc STM32_CLOCK(APB1, 11)>;
+			interrupts = <4 0>;
+			status = "disabled";
+		};
+
 		timers10: timer@40003000 {
 			compatible = "st,stm32-timers";
 			reg = <0x40003000 DT_SIZE_K(1)>;
@@ -501,6 +525,37 @@
 			clocks = <&rcc STM32_CLOCK(APB1, 31)>;
 			resets = <&rctl STM32_RESET(APB1L, 31)>;
 			interrupts = <88 0>;
+			status = "disabled";
+		};
+
+		fdcan1: can@4000a000 {
+			compatible = "st,stm32-fdcan";
+			reg = <0x4000a000 DT_SIZE_K(1)>, <0x4000ac00 0x350>;
+			reg-names = "m_can", "message_ram";
+			clocks = <&rcc STM32_CLOCK(APB1_2, 8)>;
+			interrupts = <152 0>, <153 0>;
+			interrupt-names = "int0", "int1";
+			bosch,mram-cfg = <0x0 28 8 3 3 0 3 3>;
+			status = "disabled";
+		};
+
+		fdcan2: can@4000a400 {
+			reg = <0x4000a400 DT_SIZE_K(1)>, <0x4000ac00 0x6a0>;
+			reg-names = "m_can", "message_ram";
+			clocks = <&rcc STM32_CLOCK(APB1_2, 8)>;
+			interrupts = <154 0>, <155 0>;
+			interrupt-names = "int0", "int1";
+			bosch,mram-cfg = <0x350 28 8 3 3 0 3 3>;
+			status = "disabled";
+		};
+
+		fdcan3: can@4000a800 {
+			reg = <0x4000a800 DT_SIZE_K(1)>, <0x4000ac00 0x9f0>;
+			reg-names = "m_can", "message_ram";
+			clocks = <&rcc STM32_CLOCK(APB1_2, 8)>;
+			interrupts = <150 0>, <151 0>;
+			interrupt-names = "int0", "int1";
+			bosch,mram-cfg = <0x6a0 28 8 3 3 0 3 3>;
 			status = "disabled";
 		};
 
@@ -780,6 +835,26 @@
 
 		/* AHB2 peripherals: CORDIC/FMAC (not supported yet) */
 		/* AHB3 peripherals */
+		rng: rng@48020000 {
+			compatible = "st,stm32-rng";
+			reg = <0x48020000 DT_SIZE_K(1)>;
+			clocks = <&rcc STM32_CLOCK(AHB3, 0)>,
+				 <&rcc STM32_SRC_HSI48 NO_SEL>;
+			interrupts = <37 0>;
+			status = "disabled";
+		};
+
+		hash: hash@48020400 {
+			compatible = "st,stm32-hash";
+			reg = <0x48020400 DT_SIZE_K(1)>;
+			clocks = <&rcc STM32_CLOCK(AHB3, 1)>;
+			resets = <&rctl STM32_RESET(AHB3, 1)>;
+			interrupts = <36 0>;
+			st,has-sha384-algorithm;
+			st,has-sha512-algorithm;
+			status = "disabled";
+		};
+
 		adc12_common: adc@48026000 {
 			compatible = "st,stm32n6-adc", "st,stm32-adc";
 			reg = <0x48026000 0x100>;
@@ -974,6 +1049,40 @@
 			status = "disabled";
 		};
 
+		rtc: rtc@58004000 {
+			compatible = "st,stm32-rtc";
+			reg = <0x58004000 DT_SIZE_K(1)>;
+			clocks = <&rcc STM32_CLOCK(APB4, 16)>;
+			interrupts = <32 0>;
+
+			prescaler = <32768>;
+			alarms-count = <2>;
+			alrm-exti-line = <17>;
+			status = "disabled";
+
+			/*
+			 * TAMP hosts the backup registers access interface,
+			 * but this peripheral is not supported yet in Zephyr.
+			 *
+			 * Given that TAMP and RTC share the same clocks,
+			 * instantiate BBRAM as a child of the RTC for now
+			 * such that the "is ready?" check on the BBRAM parent
+			 * device works, allowing backup registers access.
+			 */
+			bbram: backup_regs {
+				compatible = "st,stm32-bbram";
+				st,backup-regs = <32>;
+				status = "disabled";
+			};
+		};
+
+		iwdg: watchdog@58004800 {
+			compatible = "st,stm32-watchdog";
+			reg = <0x58004800 DT_SIZE_K(1)>;
+			interrupts = <3 0>;
+			status = "disabled";
+		};
+
 		/* AHB4 peripherals */
 		pinctrl: pin-controller@58020000 {
 			compatible = "st,stm32-pinctrl";
@@ -1072,6 +1181,14 @@
 		pwr: power-controller@58024800 {
 			compatible = "st,stm32h7p-pwr", "st,stm32-pwr";
 			reg = <0x58024800 DT_SIZE_K(1)>;
+		};
+
+		crc: crc@58024c00 {
+			compatible = "st,stm32-crc";
+			reg = <0x58024c00 DT_SIZE_K(1)>;
+			clocks = <&rcc STM32_CLOCK(AHB4, 19)>;
+			resets = <&rctl STM32_RESET(AHB4, 19)>;
+			status = "disabled";
 		};
 
 		/* Debug bus: DBGMCU (not supported yet) */

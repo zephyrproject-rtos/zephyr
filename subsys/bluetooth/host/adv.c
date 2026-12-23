@@ -209,6 +209,8 @@ static struct bt_le_ext_adv *adv_new(void)
 		return NULL;
 	}
 
+	/* A timeout armed after the previous advertising ended can still be scheduled */
+	bt_le_lim_adv_cancel_timeout(adv);
 	(void)memset(adv, 0, sizeof(*adv));
 	atomic_set_bit(adv_pool[i].flags, BT_ADV_CREATED);
 	adv->handle = i;
@@ -821,6 +823,14 @@ static bool ad_is_limited(const struct bt_data *ad, size_t ad_len)
 	return false;
 }
 
+static inline bool adv_is_directed(const struct bt_le_ext_adv *adv)
+{
+	/* The advertiser is assumed to be directed when the peer address has
+	 * been set.
+	 */
+	return !bt_addr_le_eq(&adv->target_addr, BT_ADDR_LE_ANY);
+}
+
 static int le_adv_update(struct bt_le_ext_adv *adv,
 			 const struct bt_data *ad, size_t ad_len,
 			 const struct bt_data *sd, size_t sd_len,
@@ -853,11 +863,37 @@ static int le_adv_update(struct bt_le_ext_adv *adv,
 	return 0;
 }
 
+#if defined(CONFIG_BT_LIM_ADV)
+static void adv_timeout(struct k_work *work);
+
+/* The timeout runs from when the advertising data got the flag */
+static void lim_adv_timeout_update(struct bt_le_ext_adv *adv, const struct bt_data *ad,
+				   size_t ad_len)
+{
+	/* Directed advertising ignores the data */
+	if (adv_is_directed(adv)) {
+		return;
+	}
+
+	if (!ad_is_limited(ad, ad_len)) {
+		bt_le_lim_adv_cancel_timeout(adv);
+		return;
+	}
+
+	if (!k_work_delayable_is_pending(&adv->lim_adv_timeout_work)) {
+		k_work_init_delayable(&adv->lim_adv_timeout_work, adv_timeout);
+		(void)bt_work_reschedule(&adv->lim_adv_timeout_work,
+					 K_SECONDS(CONFIG_BT_LIM_ADV_TIMEOUT));
+	}
+}
+#endif /* CONFIG_BT_LIM_ADV */
+
 int bt_le_adv_update_data(const struct bt_data *ad, size_t ad_len,
 			  const struct bt_data *sd, size_t sd_len)
 {
 	struct bt_le_ext_adv *adv = bt_le_adv_lookup_legacy();
-	bool scannable;
+	struct bt_ad wrapper;
+	int err;
 
 	if (!adv) {
 		return -EINVAL;
@@ -867,9 +903,37 @@ int bt_le_adv_update_data(const struct bt_data *ad, size_t ad_len,
 		return -EAGAIN;
 	}
 
-	scannable = atomic_test_bit(adv->flags, BT_ADV_SCANNABLE);
+	/* Nothing would end the limited discoverable mode. Directed advertising
+	 * ignores the data.
+	 */
+	if (!IS_ENABLED(CONFIG_BT_LIM_ADV) && !adv_is_directed(adv) && ad_is_limited(ad, ad_len)) {
+		return -ENOTSUP;
+	}
 
-	return le_adv_update(adv, ad, ad_len, sd, sd_len, false, scannable);
+	wrapper.data = ad;
+	wrapper.len = ad_len;
+
+	err = set_ad(adv, &wrapper, 1);
+	if (err != 0) {
+		return err;
+	}
+
+#if defined(CONFIG_BT_LIM_ADV)
+	/* The Controller has the advertising data, also if the scan response then fails */
+	lim_adv_timeout_update(adv, ad, ad_len);
+#endif /* CONFIG_BT_LIM_ADV */
+
+	if (atomic_test_bit(adv->flags, BT_ADV_SCANNABLE)) {
+		wrapper.data = sd;
+		wrapper.len = sd_len;
+
+		err = set_sd(adv, &wrapper, 1);
+		if (err != 0) {
+			return err;
+		}
+	}
+
+	return 0;
 }
 
 static uint8_t get_filter_policy(uint32_t options)
@@ -905,14 +969,6 @@ static uint8_t get_adv_channel_map(uint32_t options)
 	}
 
 	return channel_map;
-}
-
-static inline bool adv_is_directed(const struct bt_le_ext_adv *adv)
-{
-	/* The advertiser is assumed to be directed when the peer address has
-	 * been set.
-	 */
-	return !bt_addr_le_eq(&adv->target_addr, BT_ADDR_LE_ANY);
 }
 
 static bool adv_is_high_duty_dir(const struct bt_le_ext_adv *adv)
@@ -1112,6 +1168,11 @@ static int adv_start_legacy(struct bt_le_ext_adv *adv,
 			return err;
 		}
 	}
+
+	/* Advertising that ended can have left its timeout scheduled. Cancelled only here, as a
+	 * start that fails earlier leaves advertising paused for an address update as it was.
+	 */
+	bt_le_lim_adv_cancel_timeout(adv);
 
 	err = bt_le_adv_set_enable(adv, true);
 	if (err) {
@@ -1442,8 +1503,6 @@ static int adv_start_ext(struct bt_le_ext_adv *adv,
 }
 
 #if defined(CONFIG_BT_LIM_ADV)
-static void adv_timeout(struct k_work *work);
-
 void bt_le_lim_adv_cancel_timeout(struct bt_le_ext_adv *adv)
 {
 	(void)k_work_cancel_delayable(&adv->lim_adv_timeout_work);
@@ -1478,19 +1537,43 @@ int bt_le_adv_start(const struct bt_le_adv_param *param,
 		err = adv_start_legacy(adv, param, ad, ad_len, sd, sd_len);
 	}
 
-	if (err) {
+	if (err != 0) {
 		bt_le_adv_delete_legacy();
+		return err;
 	}
 
 #if defined(CONFIG_BT_LIM_ADV)
-	if (ad_is_limited(ad, ad_len)) {
+	if (param->peer == NULL && ad_is_limited(ad, ad_len)) {
 		k_work_init_delayable(&adv->lim_adv_timeout_work, adv_timeout);
 		bt_work_reschedule(&adv->lim_adv_timeout_work,
 				   K_SECONDS(CONFIG_BT_LIM_ADV_TIMEOUT));
 	}
 #endif /* CONFIG_BT_LIM_ADV */
 
-	return err;
+	return 0;
+}
+
+/* A set paused for an RPA update counts as started: the rotation resumes it, and may have its
+ * enable command pending. The rotation sets BT_ADV_PAUSED_FOR_RPA_UPDATE before its disable
+ * command clears BT_ADV_ENABLED, and clears it after its enable command has set BT_ADV_ENABLED,
+ * so every snapshot of the flags of a started set has one of the two. Two separate reads can miss
+ * both.
+ */
+#define ADV_STARTED_MASK (ATOMIC_MASK(BT_ADV_PAUSED_FOR_RPA_UPDATE) | ATOMIC_MASK(BT_ADV_ENABLED))
+
+BUILD_ASSERT(BT_ADV_PAUSED_FOR_RPA_UPDATE / ATOMIC_BITS == BT_ADV_ENABLED / ATOMIC_BITS,
+	     "One atomic operation must cover both flags");
+
+/* Clears BT_ADV_PAUSED_FOR_RPA_UPDATE, which cancels the resume of a paused set, and reports
+ * whether the set was started, from the same snapshot of the flags.
+ */
+static bool adv_begin_stop(struct bt_le_ext_adv *adv)
+{
+	const atomic_val_t not_paused = (atomic_val_t)~ATOMIC_MASK(BT_ADV_PAUSED_FOR_RPA_UPDATE);
+	const atomic_val_t old =
+		atomic_and(ATOMIC_ELEM(adv->flags, BT_ADV_PAUSED_FOR_RPA_UPDATE), not_paused);
+
+	return ((unsigned long)old & ADV_STARTED_MASK) != 0UL;
 }
 
 int bt_le_adv_stop(void)
@@ -1505,7 +1588,8 @@ int bt_le_adv_stop(void)
 
 	bt_le_lim_adv_cancel_timeout(adv);
 
-	if (!atomic_test_bit(adv->flags, BT_ADV_ENABLED)) {
+	/* A paused set is stopped like an enabled one, see bt_le_ext_adv_stop() */
+	if (!adv_begin_stop(adv)) {
 		/* Legacy advertiser exists, but is not currently advertising.
 		 * This happens when keep advertising behavior is active but
 		 * no conn object is available to do connectable advertising.
@@ -1549,13 +1633,6 @@ int bt_le_adv_stop(void)
 #endif /* defined(CONFIG_BT_OBSERVER) */
 
 	return 0;
-}
-
-void bt_le_adv_free_conn(struct bt_le_ext_adv *adv)
-{
-	if (IS_ENABLED(CONFIG_BT_PERIPHERAL) && atomic_test_bit(adv->flags, BT_ADV_CONNECTABLE)) {
-		le_adv_stop_free_conn(adv, 0);
-	}
 }
 
 #if defined(CONFIG_BT_EXT_ADV)
@@ -1656,6 +1733,13 @@ int bt_le_ext_adv_create(const struct bt_le_adv_param *param,
 	return 0;
 }
 
+/* Reads both flags in one snapshot, see ADV_STARTED_MASK */
+static bool adv_is_started(const struct bt_le_ext_adv *adv)
+{
+	return ((unsigned long)atomic_get(ATOMIC_ELEM(adv->flags, BT_ADV_PAUSED_FOR_RPA_UPDATE)) &
+		ADV_STARTED_MASK) != 0UL;
+}
+
 int bt_le_ext_adv_update_param(struct bt_le_ext_adv *adv,
 			       const struct bt_le_adv_param *param)
 {
@@ -1686,7 +1770,7 @@ int bt_le_ext_adv_update_param(struct bt_le_ext_adv *adv,
 		}
 	}
 
-	if (atomic_test_bit(adv->flags, BT_ADV_ENABLED)) {
+	if (adv_is_started(adv)) {
 		return -EINVAL;
 	}
 
@@ -1701,8 +1785,7 @@ int bt_le_ext_adv_start(struct bt_le_ext_adv *adv,
 			const struct bt_le_ext_adv_start_param *param)
 {
 	struct bt_conn *conn = NULL;
-	int addr_err = 0;
-	int err;
+	int err = 0;
 
 	if (adv == NULL) {
 		LOG_DBG("adv is NULL");
@@ -1710,7 +1793,7 @@ int bt_le_ext_adv_start(struct bt_le_ext_adv *adv,
 		return -EINVAL;
 	}
 
-	if (atomic_test_bit(adv->flags, BT_ADV_ENABLED)) {
+	if (adv_is_started(adv)) {
 		return -EALREADY;
 	}
 
@@ -1726,37 +1809,34 @@ int bt_le_ext_adv_start(struct bt_le_ext_adv *adv,
 		}
 	}
 
+	/* Before the address setup, which leaves the RPA of a limited set alone */
 	atomic_set_bit_to(adv->flags, BT_ADV_LIMITED, param &&
 			  (param->timeout > 0 || param->num_events > 0));
 
+	/* With privacy the call is needed also when the set holds a valid RPA: it then only
+	 * restarts the RPA timer, which stops at a rotation while nothing uses an RPA.
+	 */
 	if (atomic_test_bit(adv->flags, BT_ADV_CONNECTABLE)) {
 		if (IS_ENABLED(CONFIG_BT_PRIVACY) &&
-		    !atomic_test_bit(adv->flags, BT_ADV_USE_IDENTITY) &&
-		    (!atomic_test_and_clear_bit(adv->flags, BT_ADV_RANDOM_ADDR_UPDATED) ||
-		     atomic_test_bit(adv->flags, BT_PER_ADV_ENABLED) ||
-		     !atomic_test_bit(adv->flags, BT_ADV_RPA_VALID))) {
-			addr_err = bt_id_set_adv_private_addr(adv, adv->options);
+		    !atomic_test_bit(adv->flags, BT_ADV_USE_IDENTITY)) {
+			atomic_clear_bit(adv->flags, BT_ADV_RANDOM_ADDR_UPDATED);
+			err = bt_id_set_adv_private_addr(adv, adv->options);
 		}
 	} else {
 		if (!atomic_test_bit(adv->flags, BT_ADV_USE_IDENTITY) &&
 		    (!atomic_test_and_clear_bit(adv->flags, BT_ADV_RANDOM_ADDR_UPDATED) ||
 		     atomic_test_bit(adv->flags, BT_PER_ADV_ENABLED) ||
-		     (IS_ENABLED(CONFIG_BT_PRIVACY) &&
-		      !atomic_test_bit(adv->flags, BT_ADV_RPA_VALID)))) {
-			addr_err = bt_id_set_adv_private_addr(adv, adv->options);
+		     IS_ENABLED(CONFIG_BT_PRIVACY))) {
+			err = bt_id_set_adv_private_addr(adv, adv->options);
 		}
 	}
 
 	/* A Resolvable Tag generated for another address would let observers link the two
 	 * addresses.
 	 */
-	err = 0;
-	if (IS_ENABLED(CONFIG_BT_DECISION_BASED_ADV_FILTERING) && bt_le_decision_tag_in_use(adv)) {
-		if (addr_err != 0) {
-			err = addr_err;
-		} else {
-			err = bt_le_decision_data_sync(adv);
-		}
+	if (IS_ENABLED(CONFIG_BT_DECISION_BASED_ADV_FILTERING) && err == 0 &&
+	    bt_le_decision_tag_in_use(adv)) {
+		err = bt_le_decision_data_sync(adv);
 	}
 
 	if (err == 0) {
@@ -1765,6 +1845,7 @@ int bt_le_ext_adv_start(struct bt_le_ext_adv *adv,
 
 	if (err) {
 		LOG_ERR("Failed to start advertiser");
+		atomic_clear_bit(adv->flags, BT_ADV_LIMITED);
 		if (IS_ENABLED(CONFIG_BT_PERIPHERAL) && conn) {
 			bt_conn_set_state(conn, BT_CONN_DISCONNECTED);
 			bt_conn_unref(conn);
@@ -1795,7 +1876,10 @@ int bt_le_ext_adv_stop(struct bt_le_ext_adv *adv)
 
 	bt_le_lim_adv_cancel_timeout(adv);
 
-	if (!atomic_test_bit(adv->flags, BT_ADV_ENABLED)) {
+	/* A set paused for an RPA update is stopped like an enabled one: the rotation may have its
+	 * enable command pending, which the disable command below then follows.
+	 */
+	if (!adv_begin_stop(adv)) {
 		return 0;
 	}
 
@@ -1857,7 +1941,7 @@ int bt_le_ext_adv_delete(struct bt_le_ext_adv *adv)
 	}
 
 	/* Advertising set should be stopped first */
-	if (atomic_test_bit(adv->flags, BT_ADV_ENABLED)) {
+	if (adv_is_started(adv)) {
 		return -EINVAL;
 	}
 
@@ -2436,6 +2520,8 @@ static void adv_set_terminated(struct bt_le_ext_adv *adv,
 #endif
 
 	atomic_clear_bit(adv->flags, BT_ADV_ENABLED);
+	/* A set whose pause failed advertises until it ends here: nothing is left to resume */
+	atomic_clear_bit(adv->flags, BT_ADV_PAUSED_FOR_RPA_UPDATE);
 
 #if defined(CONFIG_BT_CONN) && (CONFIG_BT_EXT_ADV_MAX_ADV_SET > 1)
 	bt_dev.adv_conn_id = adv->id;

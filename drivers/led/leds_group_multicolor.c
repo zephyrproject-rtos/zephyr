@@ -117,7 +117,7 @@ static DEVICE_API(led, leds_group_multicolor_api) = {
 		.led_info	= LED_INFO(inst),				\
 	};									\
 										\
-	DEVICE_DT_INST_DEFINE(inst, &leds_group_multicolor_init, NULL,		\
+	DEVICE_DT_INST_DEFINE(inst, leds_group_multicolor_init, NULL,		\
 			      NULL, &leds_group_multicolor_config_##inst,	\
 			      POST_KERNEL, CONFIG_LED_INIT_PRIORITY,		\
 			      &leds_group_multicolor_api);

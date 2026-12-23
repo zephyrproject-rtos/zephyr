@@ -49,6 +49,10 @@ Libraries / Subsystems
     architecture block, version 3, when
     :kconfig:option:`CONFIG_EXTRA_EXCEPTION_INFO` is enabled. The gdbstub
     coredump decoder was updated accordingly.
+  * xtensa: on cores with an MPU, the reset vector programs the MPU from an
+    ``__xt_mpu_init_table`` / ``__xt_mpu_init_table_size`` table when the SoC or
+    application provides one, as the Cadence XTOS reset vector does, instead of
+    always setting up the default map.
 
   * RV64 RAM images can carry a :ref:`RISC-V boot Image header <riscv-boot-image>`
     for loaders such as Xen.
@@ -57,10 +61,28 @@ Libraries / Subsystems
     its version and supported extensions, including when using Zephyr's
     built-in machine-mode runtime.
 
+  * riscv: On ESP32-P4 v3.x, several threads can use the PIE vector registers and the
+    hardware loop registers when
+    :kconfig:option:`CONFIG_RISCV_CUSTOM_ESPRESSIF_PIE_SHARING` is enabled. Both are enabled
+    for a thread on its first use, and PIE registers are switched lazily between threads.
+
   * xtensa: Thread-local storage can now be used on cores without a THREADPTR
     register, such as sample_controller32, by enabling
     :kconfig:option:`CONFIG_XTENSA_EMULATED_TLS`. Userspace is not supported in
-    this mode.
+    this mode. The option also enables thread-local storage with xt-clang, which
+    only supports emulated TLS.
+
+  * xtensa: :c:func:`barrier_dsync_fence_full` now emits ``EXTW`` and
+    :c:func:`barrier_isync_fence_full` ``ISYNC``, and the barrier API emits
+    fences with XCC too.
+
+  * xtensa: Suspend-to-RAM (:kconfig:option:`CONFIG_PM_S2RAM`) is now supported on
+    single-core Xtensa targets that build the Zephyr reset vector.
+
+* Base64
+
+  * :c:func:`base64url_encode` and :c:func:`base64url_decode` for the URL and filename safe
+    alphabet of RFC 4648 section 5.
 
 * Bluetooth
 
@@ -70,6 +92,10 @@ Libraries / Subsystems
     :c:func:`bt_hids_protocol_mode_get` and :c:func:`bt_hids_suspend_state_get`,
     and has the Boot Keyboard and Boot Mouse Reports, which the HID Service makes
     mandatory for a keyboard and for a mouse.
+  * Added the HID Host of the HID over GATT Profile
+    (:kconfig:option:`CONFIG_BT_HOGP_HOST`), for now part of the Report Host
+    role: it discovers the HID Service of a HID Device, receives its Input
+    Reports and reads and writes its Reports.
   * :c:func:`bt_addr_matches_irk` is now public, so a scanner can check whether a
     resolvable private address was generated from an IRK it holds.
   * PACS exposes the audio locations through :c:func:`bt_pacs_get_location` and
@@ -87,6 +113,20 @@ Libraries / Subsystems
     or discarded after a write failed.
   * Added experimental support for Decision-Based Advertising Filtering
     (:kconfig:option:`CONFIG_BT_DECISION_BASED_ADV_FILTERING`), see :c:group:`bt_le_decision`.
+  * The Host supports the non-paired security model of Bluetooth Core Specification 7.0
+    (:kconfig:option:`CONFIG_BT_TAK`): an application that authenticates the peer itself encrypts
+    the connection with its own key, without pairing and without
+    :kconfig:option:`CONFIG_BT_SMP`. See :ref:`bluetooth_le_host`.
+  * With :kconfig:option:`CONFIG_BT_GATT_DEFERRED_RSP` (experimental), a GATT
+    server can respond to a read or write request after the attribute method has
+    returned, for an attribute whose value it cannot produce right away, see
+    :ref:`bt_gatt`.
+  * With :kconfig:option:`CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE` (experimental) the Host uses the
+    encryption commands and events of Bluetooth Core Specification 7.0 when the Controller
+    supports them, which report the MIC length and the use of the Encryption Key Schedule. The
+    Host reports the MIC length of a connection in :c:member:`bt_security_info.mic_length`, which
+    only exists with this option. With a Controller in the same build, the option needs that
+    Controller to support the Encryption Key Schedule.
   * The ``bt_mcp_media_control_server_`` API controls the local media player and
     replaces the removed ``media_proxy_`` API, see the :ref:`migration guide
     <migration_4.6>`.
@@ -102,6 +142,15 @@ Libraries / Subsystems
 
   * Display timings can be read and set at runtime with
     :c:func:`display_get_timing` and :c:func:`display_set_timing`.
+
+* DFU
+
+  * Added :kconfig:option:`CONFIG_MCUBOOT_ACTIVE_SLOT_FROM_BLINFO` to determine the active image
+    slot at runtime via MCUboot blinfo retention data. This option is required (and enabled by
+    default) for RAM_LOAD bootloader modes. (:github:`120323`)
+
+  * Deprecated :c:func:`boot_fetch_active_slot` in favor of :c:func:`boot_fetch_active_slot_area_id`
+    (:github:`120323`).
 
 * FIDO2
 
@@ -156,6 +205,11 @@ Libraries / Subsystems
     (:kconfig:option:`CONFIG_MCUMGR_TRANSPORT_UDP_DTLS_CLIENT_AUTH`), so that only clients
     signed by the CA the application provides can send SMP commands.
 
+* Management
+
+  * MCUmgr: an application can connect a bridge between two SMP transports with
+    :c:func:`transport_mgmt_connect_bridge`, as the transport management connect command does.
+
 * Mbed TLS
 
   * :kconfig:option:`CONFIG_MBEDTLS_SSL_CLI_C`
@@ -167,16 +221,49 @@ Libraries / Subsystems
   * TF-PSA-Crypto was updated to version 1.1.2. Release notes (including security fixes) can be
     found `here <https://github.com/Mbed-TLS/TF-PSA-Crypto/releases/tag/tf-psa-crypto-1.1.2>`_.
 
+* MIDI
+
+  * Added a transport-independent MIDI 1.0 byte-stream to UMP translation library
+    (:kconfig:option:`CONFIG_MIDI2_MIDI1_UMP`, ``<zephyr/audio/midi1_ump.h>``) supporting
+    running status, interleaved System Real-Time messages, SysEx7 framing, and 14-bit value
+    helpers.
+
+* Network buffers
+
+  * :c:macro:`NET_BUF_POOL_FIXED_ALIGN_DEFINE` defines a fixed pool whose buffer data is aligned
+    to a given alignment. The data of heap pool buffers is now aligned for any type
+    (``max_align_t``), which costs a few bytes of heap per buffer.
+
+* Memory Management
+
+  * The memref API provides reference counted memory allocations that can have several
+    simultaneous owners (see :ref:`memref`).
+
 * Networking
 
   * ARP: the number of packets queued for an unresolved neighbour is now bounded by
     :kconfig:option:`CONFIG_NET_ARP_PENDING_MAX` (default 3). When the queue is full,
     the oldest queued packet is dropped, so an unreachable neighbour can no longer
     exhaust the global TX net_pkt pool.
+  * IPv6 Neighbor Discovery: the number of packets queued for an unresolved
+    neighbour is now bounded by
+    :kconfig:option:`CONFIG_NET_IPV6_ND_PENDING_MAX` (default 3). When the
+    queue is full, the oldest queued packet is dropped, so an unreachable
+    neighbour can no longer exhaust the global TX net_pkt pool.
+  * CoAP: :c:func:`coap_find_unrecognized_critical_option` finds the first critical option of
+    a message that is not in a list of recognized ones, so that the message can be rejected
+    as :rfc:`7252` requires.
   * :kconfig:option:`CONFIG_NET_DHCPV6_START_ON_RA` starts the DHCPv6 client
     automatically from the M and O flags of received Router Advertisements, in
     stateful mode with the M flag and in stateless mode (Information-request
     only) with the O flag.
+  * Ethernet interfaces can authenticate to the network with IEEE 802.1X and EAP-TLS. The
+    interface stays dormant until the bridge port is authorized. See
+    :ref:`ethernet_8021x_interface` and :ref:`eap_peer_interface`.
+  * An L2 or a virtual interface whose received frames start with an Ethernet header, such as an
+    L2 tunnel, declares it with the :c:enumerator:`NET_L2_ETHERNET_FRAMES` L2 flag. The Ethernet
+    conditions of the :ref:`packet filter <net_pkt_filter_interface>` read the header on such
+    interfaces only.
   * HTTP server: accepted connections now have ``TCP_NODELAY`` set, so a response
     sent in several pieces (every TLS response, every websocket frame) is no
     longer held back by the client's delayed acknowledgements. Applications that
@@ -185,11 +272,32 @@ Libraries / Subsystems
   * HTTP server: HTTPS services no longer run the TLS handshake inside ``accept()``. A client that
     opens a connection and then stalls its handshake used to stop the whole server, HTTP services
     included, for up to :kconfig:option:`CONFIG_NET_SOCKETS_TLS_CONNECT_TIMEOUT` per connection.
+  * HTTP server: a send to a client that does not take data now fails after
+    :kconfig:option:`CONFIG_HTTP_SERVER_CLIENT_INACTIVITY_TIMEOUT`, and, with
+    :kconfig:option:`CONFIG_NET_CONTEXT_LINGER`, the server resets the connection. On a TCP socket
+    without TLS, this limit needs :kconfig:option:`CONFIG_NET_CONTEXT_SNDTIMEO`, and
+    :kconfig:option:`CONFIG_NET_SOCKET_MAX_SEND_WAIT` also limits the send. HTTP/3 is not
+    affected. Before, a TLS client that kept its receive window at zero held the server for as
+    long as it wanted.
+    :kconfig:option:`CONFIG_HTTP_SERVER` now implies :kconfig:option:`CONFIG_NET_CONTEXT_LINGER`,
+    which adds a semaphore and the linger option to each network context and a delayed work item to
+    each TCP connection.
+  * HTTP server: the new :kconfig:option:`CONFIG_HTTP_SERVER_RESPONSE_SEND_TIMEOUT` limits the
+    time that the server waits in send calls for the answer to one batch of received data. A client
+    that takes a little data before each send timeout can keep the server thread, and thus all
+    other clients, for the whole response. The default 0 gives no limit. Set a limit, for example
+    30 seconds, for a server that untrusted clients can reach. The server then also drops a
+    response that needs more time than the limit to go out on a slow link.
+  * The :ref:`IEEE 1588 PTP stack <ptp_interface>` can join a domain selected at build time and
+    filters received messages by domain number. PTP instances using different domain numbers can
+    share a network.
   * The native network stack runs its protocol timers and deferred work on a dedicated work queue
     instead of the system work queue, so that a slow system work queue item no longer delays DHCP,
     Neighbor Discovery, address conflict detection or DNS timeouts, and the stack no longer holds
     up other system work queue users. See :kconfig:option:`CONFIG_NET_DEDICATED_WORKQUEUE` and the
     :ref:`migration guide <migration_4.6>`.
+  * Network management event callbacks can run on the networking work queue instead of a thread of
+    their own, :kconfig:option:`CONFIG_NET_MGMT_EVENT_NET_WORKQUEUE`, which saves that thread.
   * The connection manager tracks name resolution readiness, see
     :ref:`conn_mgr_monitoring_dns`: :c:macro:`NET_EVENT_L4_DNS_READY`,
     :c:macro:`NET_EVENT_L4_DNS_LOST` and :c:func:`conn_mgr_dns_is_ready`.
@@ -228,6 +336,10 @@ Libraries / Subsystems
     MESSAGE-INTEGRITY, FINGERPRINT and the address attributes. A device finds out
     its public address with the Binding transaction, the blocking socket client
     or the ``net stun`` shell commands.
+  * Added the :ref:`TURN <turn_interface>` client (:rfc:`8656`), which makes, refreshes
+    and deletes an allocation of a relayed address on a TURN server over UDP, with the
+    long-term credentials of :rfc:`8489`. It does not relay data and does no I/O:
+    the application owns the socket.
 
   * QUIC: an application can reset the sending part of a stream with an application error
     code, and read the code the peer reset a stream with, through the
@@ -248,6 +360,15 @@ Libraries / Subsystems
     whitepaper. Their ``AuthorizationKey`` configuration key is not implemented, see
     :ref:`ocpp_basic_auth`.
   * mDNS: Reverse lookups are now answered.
+  * mDNS: :c:func:`mdns_responder_foreach_ext_record` walks the records registered with
+    :c:func:`mdns_responder_set_ext_records`, and the ``net dns list`` shell command lists them
+    next to the static DNS-SD records.
+  * CoAP server: a resource can require OSCORE on a service that also serves requests
+    without it, with :c:member:`coap_resource.oscore_required`. A resource handler gets the
+    OSCORE context of a protected request in :c:member:`coap_packet.oscore_ctx`. An OSCORE
+    request without ``kid context`` is matched to a context that has an ID Context.
+  * CoAP server: with :kconfig:option:`CONFIG_COAP_OSCORE`, a resource handler that returns
+    ``-EACCES`` is now answered with 4.01 (Unauthorized). Such a request got no reply before.
 
   * Ethernet bridge
 
@@ -284,6 +405,15 @@ Libraries / Subsystems
       :c:macro:`NPF_ICMPV4_TYPE_MATCH`, :c:macro:`NPF_ICMPV6_TYPE_MATCH` and
       :c:macro:`NPF_IGMP_MATCH`, for example to drop echo requests or router advertisements on
       an interface.
+    * The rules can tell the packets that the IP stack has reassembled from fragments from the
+      other ones with the new conditions :c:macro:`NPF_IP_REASSEMBLED_MATCH` and
+      :c:macro:`NPF_IP_REASSEMBLED_UNMATCH`.
+    * The rules can tell the fragments of an IP packet from the other packets with the new
+      conditions :c:macro:`NPF_IP_FRAGMENT_MATCH` and :c:macro:`NPF_IP_FRAGMENT_UNMATCH`, for
+      example to drop them or to get each packet once, whether it was fragmented or not.
+    * The rules of all rule lists can limit the rate of the packets they match with the new
+      conditions :c:macro:`NPF_RATE_LIMIT` and :c:macro:`NPF_RATE_LIMIT_OVER`, for example to
+      answer a limited number of ping requests per second only.
 
     See :ref:`net_pkt_filter_interface`.
 
@@ -300,12 +430,25 @@ Libraries / Subsystems
     window. The RTO is kept between :kconfig:option:`CONFIG_NET_TCP_MIN_RTO` and
     :kconfig:option:`CONFIG_NET_TCP_MAX_RTO`. The retransmissions, and so the time until an
     unanswered connection fails with ``-ETIMEDOUT``, grow with the RTO of the connection.
+  * TCP data segments of one connection that arrive together can be merged into one packet
+    before the IP layer when the experimental :kconfig:option:`CONFIG_NET_GRO` is enabled, so
+    the IP and TCP input run once for them. Segments are merged only when they wait in an RX
+    traffic class queue together, so a lightly loaded link is not delayed. Packet capture and
+    packet sockets still see every frame.
   * TCP can send the payload of a segment from views into its send queue instead of copying it a
     second time, when :kconfig:option:`CONFIG_NET_TCP_TX_SEGMENT_VIEWS` is enabled. The option
     is disabled by default. Only interfaces whose driver allows it with
     :c:func:`net_if_set_tx_sg_frags` use views, at present NXP ENET and loopback. With the option
     enabled, network drivers and L2 code must not write into the payload of a packet they send,
     nor pad a frame by adding to the tailroom of its fragments.
+  * TCP can send new data as a block of several segments in one packet when
+    :kconfig:option:`CONFIG_NET_TCP_GSO` is enabled. The option is experimental and disabled by
+    default. TCP and IP then run once per block, and the stack splits the block into segments
+    before they are queued for the network driver, unless the interface takes TCP blocks itself,
+    as it says with :c:func:`net_if_set_gso_limits`. A block holds at most
+    :kconfig:option:`CONFIG_NET_TCP_GSO_MAX_SEGMENTS` segments when it is split in software.
+    Only the last segment of a block carries PSH. Retransmissions are still sent one segment at
+    a time.
   * TCP uses the SACK blocks of the peer when it retransmits (:rfc:`6675`): after a loss it
     resends only the data the peer reports missing, and repairs several losses in one window
     without waiting for the retransmission timer. :kconfig:option:`CONFIG_NET_TCP_SACK` now
@@ -328,6 +471,20 @@ Libraries / Subsystems
       :c:enumerator:`WIFI_STATUS_CONN_TIMEOUT`. The supplicant's own reconnect attempts no
       longer report AP not found after every scan. Connect requests without a timeout are not
       affected. (:github:`127474`)
+
+    * Added an experimental native driver for the Infineon AIROC CYW43439 and CYW55500, enabled
+      with :kconfig:option:`CONFIG_WIFI_AIROC_NATIVE`. It talks to the device over SDIO or gSPI
+      itself instead of through the Wi-Fi Host Driver library, and is a station with open,
+      WPA-PSK and WPA2-PSK security, and WPA3-SAE on CYW43439. Optionally, a WPA auto personal
+      join scans for the network and uses the security it offers, and a connect request can
+      name the access point and channel. The driver based on the library stays the default.
+
+  * SNMP
+
+    * New :ref:`SNMPv1 and SNMPv2c agent <snmp_interface>` (:kconfig:option:`CONFIG_SNMP`)
+      with build-time registration of managed objects. It implements the MIB-2 system and snmp
+      groups of :rfc:`3418`, the SNMP-MPD-MIB of :rfc:`3412` and, with
+      :kconfig:option:`CONFIG_SNMP_FRAMEWORK_MIB`, the SNMP-FRAMEWORK-MIB of :rfc:`3411`.
 
 * PTP Clock
 
@@ -398,6 +555,16 @@ Devicetree
     ``cred keydel``, ``cred csr`` and ``cred pubkey`` commands, and the
     :zephyr:code-sample:`tls-keygen` sample shows the full flow.
 
+* Infineon Serial Communication Block (SCB) nodes now name the SCB IP revision the part
+  implements, ahead of the generic :dtcompatible:`infineon,scb` compatible, for example
+  ``compatible = "infineon,mxscb-4.5", "infineon,scb";``. The new compatibles are
+  :dtcompatible:`infineon,m0s8scb-2.0`, :dtcompatible:`infineon,mxscb-1.0`,
+  :dtcompatible:`infineon,mxscb-2.0`, :dtcompatible:`infineon,mxscb-3.0`,
+  :dtcompatible:`infineon,mxscb-4.0`, :dtcompatible:`infineon,mxscb-4.2`,
+  :dtcompatible:`infineon,mxscb-4.4`, :dtcompatible:`infineon,mxscb-4.5` and
+  :dtcompatible:`infineon,mxs22scb-1.0`. The register map differs between revisions, so a driver
+  can match on these instead of inferring the revision from the SoC.
+
 * ESP32 SDHC slots support GPIO-based card detection, including GPIOs on external expanders.
   Configure the optional ``cd-gpios`` property in :dtcompatible:`espressif,esp32-sdhc-slot`.
   An optional sleep pinctrl state controls the signal pins while card power is off.
@@ -449,6 +616,9 @@ Other notable changes
     :kconfig:option:`CONFIG_SCHED_CPU_MASK_DEFAULT_SINGLE_CPU`. A thread's mask can be widened with
     :c:func:`k_thread_cpu_mask_enable` while it is not runnable (before it is started, or while
     it is blocked or suspended).
+  * Added :kconfig:option:`CONFIG_TIMER_SINGLE_OWNER` (supported by
+    :kconfig:option:`CONFIG_RISCV_MACHINE_TIMER`) to pin system timer interrupt handling to the boot
+    CPU in SMP mode and avoid timeout blackouts when secondary CPUs mask local interrupts.
 
 * NXP
 
@@ -457,6 +627,17 @@ Other notable changes
     recovery. This applies to all RW6xx boards using the default clock
     initialization, including builds without system power management. See the
     :ref:`migration guide <migration_4.6>` for downstream voltage configuration.
+
+* Raspberry Pi
+
+  * RP2040 now supports 200 MHz system and peripheral clocks. The default remains 125 MHz.
+    Use the :ref:`snippet-rp2040-200mhz` snippet to enable 200 MHz operation.
+
+* Sensors
+
+  * :dtcompatible:`bosch,bme680` also supports the BME688 and BME690, detected at runtime from
+    the variant ID register, including the BME690 compensation and the high-range gas
+    measurement of both parts.
 
 ..
   Any more descriptive subsystem or driver changes. Do you really want to write

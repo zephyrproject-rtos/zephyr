@@ -83,12 +83,10 @@ static void linux_evdev_thread_fn(void *p1, void *p2, void *p3)
 
 		LOG_DBG("evdev event: type=%d code=%d val=%d", type, code, value);
 
-		if (type == 0) { /* EV_SYN */
-			input_report(dev, 0, 0, 0, true, K_FOREVER);
-		} else if (type == INPUT_EV_KEY && value == 2) {
+		if (type == INPUT_EV_KEY && value == 2) {
 			/* nothing, ignore key repeats */
 		} else {
-			input_report(dev, type, code, value, false, K_FOREVER);
+			input_report(dev, type, code, value, K_FOREVER);
 		}
 	}
 }
@@ -110,6 +108,8 @@ static int linux_evdev_init(const struct device *dev)
 BUILD_ASSERT(DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT) == 1,
 	     "Only one zephyr,native-linux-evdev compatible node is supported");
 
+static struct input_common_data linux_evdev_data;
+
 DEVICE_DT_INST_DEFINE(0, linux_evdev_init, NULL,
-		      NULL, NULL,
+		      &linux_evdev_data, NULL,
 		      POST_KERNEL, CONFIG_INPUT_INIT_PRIORITY, NULL);

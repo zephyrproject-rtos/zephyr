@@ -112,6 +112,21 @@ void *z_thread_aligned_alloc(size_t align, size_t size);
  */
 void *z_thread_malloc(size_t size);
 
+struct device;
+
+/* Initialize a device and record the outcome in its state; defined in device.c */
+int do_device_init(const struct device *dev);
+
+/* Submit a work item to a queue; see submit_to_queue_locked() in work.c */
+int z_work_submit_to_queue(struct k_work_q *queue, struct k_work *work);
+
+/*
+ * Release the resources of a kernel object. locked tells whether the caller
+ * holds the scheduler spinlock.
+ */
+int z_msgq_cleanup(struct k_msgq *msgq, bool locked);
+int z_stack_cleanup(struct k_stack *stack, bool locked);
+int z_timer_cleanup(struct k_timer *timer, bool locked);
 
 #ifdef CONFIG_USE_SWITCH
 /* This is a arch function traditionally, but when the switch-based

@@ -5,6 +5,7 @@
 #include <zephyr/init.h>
 #include <zephyr/device.h>
 #include <zephyr/dt-bindings/clock/mcux_lpc_syscon_clock.h>
+#include <flash_clock_setup.h>
 #include <fsl_clock.h>
 #include <fsl_spc.h>
 #include <soc.h>
@@ -47,6 +48,11 @@ void board_early_init_hook(void)
 	CLOCK_SetupExtClocking(24000000U);       /*!< Enable OSC with 24000000 HZ */
 	CLOCK_SetSysOscMonitorMode(
 		kSCG_SysOscMonitorDisable); /* System OSC Clock Monitor is disabled */
+
+	if (IS_ENABLED(CONFIG_FLASH_MCUX_FLEXSPI_XIP)) {
+		/* Reconfiguring PLL1 would stop the ROM's FlexSPI clock. */
+		flexspi_select_clock(kFRO_HF_to_FLEXSPI);
+	}
 
 	/*!< Set up PLL1 */
 	const pll_setup_t pll1Setup = {.pllctrl = SCG_SPLLCTRL_SOURCE(0U) | SCG_SPLLCTRL_SELI(53U) |
@@ -367,11 +373,16 @@ void board_early_init_hook(void)
 #endif
 
 #if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(flexspi))
-	/* FRO_HF (192 MHz) / 4 = 48 MHz FlexSPI root clock */
-	CLOCK_SetClockDiv(kCLOCK_DivFLEXSPI0, 4U);
-	CLOCK_AttachClk(kFRO_HF_to_FLEXSPI);
-	CLOCK_EnableClock(kCLOCK_GateFLEXSPI0);
-	RESET_ReleasePeripheralReset(kFLEXSPI0_RST_SHIFT_RSTn);
+	if (IS_ENABLED(CONFIG_FLASH_MCUX_FLEXSPI_XIP)) {
+		/* PLL1 is stable; restore it without resetting FlexSPI or changing the divider. */
+		flexspi_select_clock(kPll1Clk_to_FLEXSPI);
+	} else {
+		/* FRO_HF (192 MHz) / 4 = 48 MHz FlexSPI root clock */
+		CLOCK_SetClockDiv(kCLOCK_DivFLEXSPI0, 4U);
+		CLOCK_AttachClk(kFRO_HF_to_FLEXSPI);
+		CLOCK_EnableClock(kCLOCK_GateFLEXSPI0);
+		RESET_ReleasePeripheralReset(kFLEXSPI0_RST_SHIFT_RSTn);
+	}
 #endif
 
 #if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(flexio0))

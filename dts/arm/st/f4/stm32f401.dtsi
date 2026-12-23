@@ -36,8 +36,8 @@
 			#size-cells = <0>;
 			clocks = <&rcc STM32_CLOCK(APB1, 14)>;
 			interrupts = <36 0>;
-			dmas = <&dma1 4 0 STM32_DMA_MEM_INC STM32_DMA_FIFO_FULL>,
-			       <&dma1 3 0 STM32_DMA_MEM_INC STM32_DMA_FIFO_FULL>;
+			dmas = <&dma1 4 0 STM32_DMA_DEFAULT STM32_DMA_FIFO_FULL>,
+			       <&dma1 3 0 STM32_DMA_DEFAULT STM32_DMA_FIFO_FULL>;
 			dma-names = "tx", "rx";
 			status = "disabled";
 		};
@@ -60,8 +60,8 @@
 			#size-cells = <0>;
 			clocks = <&rcc STM32_CLOCK(APB1, 15)>;
 			interrupts = <51 0>;
-			dmas = <&dma1 5 0 STM32_DMA_MEM_INC STM32_DMA_FIFO_FULL>,
-			       <&dma1 0 0 STM32_DMA_MEM_INC STM32_DMA_FIFO_FULL>;
+			dmas = <&dma1 5 0 STM32_DMA_DEFAULT STM32_DMA_FIFO_FULL>,
+			       <&dma1 0 0 STM32_DMA_DEFAULT STM32_DMA_FIFO_FULL>;
 			dma-names = "tx", "rx";
 			status = "disabled";
 		};

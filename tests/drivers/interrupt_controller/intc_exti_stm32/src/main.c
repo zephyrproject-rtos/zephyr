@@ -21,6 +21,9 @@
 #define TEST_EXTI_IRQ_NR	DT_PROP(DT_INST(0, test_st_stm32_exti), exti_line_irq_nr)
 #define TEST_EXTI_IRQ_PRIO	DT_PROP(DT_INST(0, test_st_stm32_exti), exti_line_irq_prio)
 
+/* SW trigger to ISR entry is not instantaneous on all series (e.g. STM32N6) */
+#define TEST_EXTI_ISR_TIMEOUT_US	1000
+
 
 BUILD_ASSERT(TEST_EXTI_LINE_NR < EXTI_NUM_LINES_TOTAL, "Invalid EXTI line number");
 
@@ -49,8 +52,9 @@ ZTEST(intc_exti_stm32, test_sw_interrupt_rising_trigger)
 	zassert_ok(ret, "Failed to fire SW interrupt on EXTI line %d",
 		   TEST_EXTI_LINE_NR);
 
-	zassert_equal(is_test_exti_isr_called, true,
-		      "ISR was not called for EXTI line %d", TEST_EXTI_LINE_NR);
+	zassert_true(WAIT_FOR(atomic_get(&is_test_exti_isr_called),
+			      TEST_EXTI_ISR_TIMEOUT_US, k_busy_wait(1)),
+		     "ISR was not called for EXTI line %d", TEST_EXTI_LINE_NR);
 }
 
 ZTEST(intc_exti_stm32, test_sw_interrupt_falling_trigger)
@@ -68,8 +72,9 @@ ZTEST(intc_exti_stm32, test_sw_interrupt_falling_trigger)
 	zassert_ok(ret, "Failed to fire SW interrupt on EXTI line %d",
 		   TEST_EXTI_LINE_NR);
 
-	zassert_equal(is_test_exti_isr_called, true,
-		      "ISR was not called for EXTI line %d", TEST_EXTI_LINE_NR);
+	zassert_true(WAIT_FOR(atomic_get(&is_test_exti_isr_called),
+			      TEST_EXTI_ISR_TIMEOUT_US, k_busy_wait(1)),
+		     "ISR was not called for EXTI line %d", TEST_EXTI_LINE_NR);
 }
 
 ZTEST(intc_exti_stm32, test_sw_interrupt_both_triggers)
@@ -87,8 +92,9 @@ ZTEST(intc_exti_stm32, test_sw_interrupt_both_triggers)
 	zassert_ok(ret, "Failed to fire SW interrupt on EXTI line %d",
 		   TEST_EXTI_LINE_NR);
 
-	zassert_equal(is_test_exti_isr_called, true,
-		      "ISR was not called for EXTI line %d", TEST_EXTI_LINE_NR);
+	zassert_true(WAIT_FOR(atomic_get(&is_test_exti_isr_called),
+			      TEST_EXTI_ISR_TIMEOUT_US, k_busy_wait(1)),
+		     "ISR was not called for EXTI line %d", TEST_EXTI_LINE_NR);
 }
 
 static void *test_exti_intc_init(void)

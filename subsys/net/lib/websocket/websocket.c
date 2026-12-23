@@ -332,6 +332,7 @@ int websocket_connect(int sock, struct websocket_request *wreq,
 	ctx->http_cb = wreq->http_cb;
 	ctx->is_client = 1;
 	ctx->tx_broken = 0;
+	ctx->close_sent = 0;
 
 	psa_status = psa_hash_compute(PSA_ALG_SHA_1, (const uint8_t *)&rnd_value, sizeof(rnd_value),
 				      sec_accept_key, sizeof(sec_accept_key), &hash_length);
@@ -444,7 +445,9 @@ int websocket_connect(int sock, struct websocket_request *wreq,
 		ret = wreq->cb(fd, &req, user_data);
 		if (ret < 0) {
 			NET_DBG("[%p] Connection aborted (%d)", ctx, ret);
-			goto out;
+			/* Closing the websocket releases the context */
+			(void)zsock_close(fd);
+			return ret;
 		}
 	}
 
@@ -464,10 +467,6 @@ int websocket_connect(int sock, struct websocket_request *wreq,
 	return fd;
 
 out:
-	if (fd >= 0) {
-		(void)zsock_close(fd);
-	}
-
 	websocket_context_unref(ctx);
 	return ret;
 }
@@ -490,6 +489,13 @@ static int websocket_internal_disconnect(struct websocket_context *ctx)
 	if (ctx->tx_broken) {
 		/* A CLOSE frame would land inside the torn frame */
 		ret = 0;
+	} else if (ctx->close_sent != 0U) {
+		/* The application closed the connection with its own final
+		 * CLOSE frame. A second one is not necessary (RFC 6455,
+		 * 5.5.1), and with no time limit it could wait forever for a
+		 * peer that keeps its receive window at zero.
+		 */
+		ret = 0;
 	} else {
 		ret = websocket_send_msg(ctx->sock, NULL, 0, WEBSOCKET_OPCODE_CLOSE,
 					 ctx->is_client, true, SYS_FOREVER_MS);
@@ -499,6 +505,14 @@ static int websocket_internal_disconnect(struct websocket_context *ctx)
 	}
 
 	(void)sock_obj_core_dealloc(ctx->sock);
+
+	/* Another thread can take the context again as soon as it is
+	 * released, and websocket_register() or websocket_connect() sets the
+	 * new descriptors only some steps later. Until then the context must
+	 * not keep the old ones, or a search for them could find it.
+	 */
+	ctx->sock = -1;
+	ctx->real_sock = -1;
 
 	websocket_context_unref(ctx);
 
@@ -796,6 +810,14 @@ static int websocket_prepare_and_send(struct websocket_context *ctx,
 	}
 
 	ret = sendmsg_all(ctx->real_sock, &msg, sys_timepoint_calc(tout), &sent);
+
+	if (ret == -ETIMEDOUT && sent == 0 && timeout == 0) {
+		/* Nothing reached the socket, so the frame is still intact and
+		 * the caller may try the same one again.
+		 */
+		return -EAGAIN;
+	}
+
 	if (ret < 0 && (sent > 0 || timeout != 0)) {
 		/* Part of the frame may be on the wire, or be held by a TLS
 		 * layer that will flush it later; either way any later frame
@@ -842,10 +864,18 @@ int websocket_send_msg(int ws_sock, const uint8_t *payload, size_t payload_len,
 	if (!PART_OF_ARRAY(contexts, ctx)) {
 		return -ENOENT;
 	}
+
+	/* The transmit queue is shared by everything writing to this
+	 * connection (the shell backend and, when enabled, the log backend).
+	 * A frame that is only half written must not be interleaved with
+	 * another one, so hold the send lock for the whole frame.
+	 */
+	k_mutex_lock(&ctx->send_lock, K_FOREVER);
 #endif /* !defined(CONFIG_NET_TEST) */
 
 	if (ctx->tx_broken) {
-		return -EPIPE;
+		ret = -EPIPE;
+		goto quit;
 	}
 
 	NET_DBG("[%p] Len %zd %s/%d/%s", ctx, payload_len, opcode2str(opcode),
@@ -896,7 +926,8 @@ int websocket_send_msg(int ws_sock, const uint8_t *payload, size_t payload_len,
 		if ((payload != NULL) && (payload_len > 0)) {
 			data_to_send = websocket_alloc(payload_len);
 			if (!data_to_send) {
-				return -ENOMEM;
+				ret = -ENOMEM;
+				goto quit;
 			}
 
 			memcpy(data_to_send, payload, payload_len);
@@ -910,11 +941,25 @@ int websocket_send_msg(int ws_sock, const uint8_t *payload, size_t payload_len,
 	ret = websocket_prepare_and_send(ctx, header, hdr_len,
 					 data_to_send, payload_len, timeout);
 	if (ret < 0) {
-		NET_DBG("Cannot send ws msg (%d)", -errno);
-		goto quit;
+		NET_DBG("Cannot send ws msg (%d)", -ret);
+	}
+
+	if (opcode == WEBSOCKET_OPCODE_CLOSE && final) {
+		/* The whole final frame went out. A CLOSE frame with the FIN
+		 * bit clear does not count: control frames must not be
+		 * fragmented (RFC 6455, 5.5), so the disconnect still sends
+		 * its own. Check here: the value returned below does not
+		 * count the header, so it is 0 for a CLOSE frame with no
+		 * payload.
+		 */
+		ctx->close_sent = 1;
 	}
 
 quit:
+#if !defined(CONFIG_NET_TEST)
+	k_mutex_unlock(&ctx->send_lock);
+#endif /* !defined(CONFIG_NET_TEST) */
+
 	if (data_to_send != payload) {
 		websocket_free(data_to_send);
 	}
@@ -1066,6 +1111,15 @@ static int wait_rx(int sock, int timeout)
 		.events = ZSOCK_POLLIN,
 	};
 	int ret;
+
+	/* The close handler writes -1 to the real socket of the context, and
+	 * a receive in another thread can still read it. poll() ignores a
+	 * negative descriptor and would wait for the whole timeout, forever
+	 * with SYS_FOREVER_MS.
+	 */
+	if (sock < 0) {
+		return -EBADF;
+	}
 
 	ret = zsock_poll(&fds, 1, timeout);
 	if (ret < 0) {
@@ -1236,7 +1290,8 @@ int websocket_recv_msg(int ws_sock, uint8_t *buf, size_t buf_len,
 
 	/* A CLOSE frame, final or not, is reported to the application like any
 	 * other message. The application answers it by closing the websocket,
-	 * which sends our CLOSE and releases the context.
+	 * which sends our CLOSE (unless the application sent a final one
+	 * already) and releases the context.
 	 */
 	return payload.count;
 }
@@ -1377,6 +1432,7 @@ int websocket_register(int sock, uint8_t *recv_buf, size_t recv_buf_len)
 	ctx->recv_buf.size = recv_buf_len;
 	ctx->is_client = 0;
 	ctx->tx_broken = 0;
+	ctx->close_sent = 0;
 
 	fd = zvfs_reserve_fd();
 	if (fd < 0) {
@@ -1431,6 +1487,7 @@ static struct websocket_context *websocket_search(int sock)
 int websocket_unregister(int sock)
 {
 	struct websocket_context *ctx;
+	int real_sock;
 
 	if (sock < 0) {
 		return -EINVAL;
@@ -1442,15 +1499,17 @@ int websocket_unregister(int sock)
 		return -ENOENT;
 	}
 
-	if (ctx->real_sock < 0) {
+	real_sock = ctx->real_sock;
+	if (real_sock < 0) {
 		return -EALREADY;
 	}
 
+	/* Closing the websocket releases the context, and websocket_register()
+	 * in another thread can take it again at once. Do not access ctx after
+	 * this point.
+	 */
 	(void)zsock_close(sock);
-	(void)zsock_close(ctx->real_sock);
-
-	ctx->real_sock = -1;
-	ctx->sock = -1;
+	(void)zsock_close(real_sock);
 
 	return 0;
 }
@@ -1495,4 +1554,9 @@ void websocket_context_foreach(websocket_context_cb_t cb, void *user_data)
 void websocket_init(void)
 {
 	k_sem_init(&contexts_lock, 1, K_SEM_MAX_LIMIT);
+
+	for (int i = 0; i < ARRAY_SIZE(contexts); i++) {
+		k_mutex_init(&contexts[i].lock);
+		k_mutex_init(&contexts[i].send_lock);
+	}
 }

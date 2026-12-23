@@ -214,6 +214,11 @@ Once configured, socket can be used just like a regular TCP socket.
    expected that the consecutive call to :c:func:`zsock_send` will contain the same
    data as the original call.
 
+   A short count from :c:func:`zsock_sendmsg` can also leave data held inside
+   mbed TLS. The next call must then pass the same buffers, advanced by the
+   returned count. Do not merge the unsent buffers into one, append data to
+   them or shorten them.
+
 Several samples in Zephyr use secure sockets for communication. For a sample use
 see e.g. :zephyr:code-sample:`echo-server sample application <sockets-echo-server>` or
 :zephyr:code-sample:`HTTP GET sample application <sockets-http-get>`.

@@ -1,0 +1,15 @@
+# Copyright (c) 2026 Amlogic, Inc.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+DT_CHOSEN_ZEPHYR_SYSTEM_TIMER := zephyr,system-timer
+DT_CHOSEN_ZEPHYR_SYSTEM_TIMER_PATH := $(dt_chosen_path,$(DT_CHOSEN_ZEPHYR_SYSTEM_TIMER))
+
+config TIMER_AMLOGIC_SYS_TIMER
+	bool "Amlogic system timer"
+	depends on $(dt_chosen_enabled,$(DT_CHOSEN_ZEPHYR_SYSTEM_TIMER))
+	depends on $(dt_node_has_compat,$(DT_CHOSEN_ZEPHYR_SYSTEM_TIMER_PATH),$(DT_COMPAT_AMLOGIC_SYS_TIMER))
+	select SYSTEM_TIMER_HAS_DISABLE_SUPPORT
+	select TIMER_HAS_64BIT_CYCLE_COUNTER
+	help
+	  Enable periodic system clock and free-running cycle counter.

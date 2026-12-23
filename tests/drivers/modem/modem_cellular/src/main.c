@@ -46,6 +46,7 @@ static void test_feed_cxreg(char *prefix, char *stat)
 
 static void *test_suite_setup(void)
 {
+	k_mutex_init(&test_data.api_lock);
 	k_work_init(&test_data.event_dispatch_work, test_event_dispatch_handler);
 	k_msgq_init(&test_data.event_queue, (void *)test_data.event_buf,
 		    sizeof(test_data.event_buf[0]), ARRAY_SIZE(test_data.event_buf));

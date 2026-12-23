@@ -365,6 +365,8 @@ static int spi_b91_config(const struct device *dev,
 /* API implementation: init */
 static int spi_b91_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int err;
 	struct spi_b91_data *data = SPI_DATA(dev);
 
@@ -384,6 +386,8 @@ static int spi_b91_transceive(const struct device *dev,
 			      const struct spi_buf_set *tx_bufs,
 			      const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int status = 0;
 	struct spi_b91_data *data = SPI_DATA(dev);
 	uint32_t txrx_len = spi_b91_get_txrx_len(tx_bufs, rx_bufs);
@@ -438,6 +442,8 @@ static int spi_b91_transceive_async(const struct device *dev,
 static int spi_b91_release(const struct device *dev,
 			   const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_b91_data *data = SPI_DATA(dev);
 
 	if (!spi_context_configured(&data->ctx, config)) {

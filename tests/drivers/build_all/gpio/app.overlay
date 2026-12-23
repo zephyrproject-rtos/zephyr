@@ -472,6 +472,15 @@
 				ngpios = <4>;
 			};
 
+			test_i2c_max7321: max7321@24 {
+				compatible = "adi,max7321";
+				reg = <0x24>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				ngpios = <8>;
+				int-gpios = <&test_gpio 0 0>;
+			};
+
 			test_i2c_pcal6534a: pcal6534@42 {
 				compatible = "nxp,pcal6534";
 				reg = <0x42>;

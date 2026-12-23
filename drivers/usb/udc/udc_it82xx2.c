@@ -1605,7 +1605,7 @@ static int it82xx2_usb_driver_preinit(const struct device *dev)
 	static struct udc_ep_config ep_cfg_out_##n[MAX_NUM_ENDPOINTS];                             \
 	static struct udc_ep_config ep_cfg_in_##n[MAX_NUM_ENDPOINTS];                              \
                                                                                                    \
-	static struct usb_it82xx2_config udc_cfg_##n = {                                           \
+	static const struct usb_it82xx2_config udc_cfg_##n = {                                     \
 		.base = (struct usb_it82xx2_regs *)DT_INST_REG_ADDR(n),                            \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),                                         \
 		.wuc = {.dev = IT8XXX2_DEV_WUC(0, n), .mask = IT8XXX2_DEV_WUC_MASK(0, n)},         \

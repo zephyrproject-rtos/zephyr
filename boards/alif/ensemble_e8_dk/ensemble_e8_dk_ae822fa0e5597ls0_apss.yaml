@@ -10,6 +10,7 @@ toolchain:
   - zephyr
 supported:
   - flash
+  - crc
   - gpio
   - i2c
   - i3c
@@ -17,3 +18,4 @@ supported:
   - spi
   - netif:eth
   - ptp_clock
+  - sdhc

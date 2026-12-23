@@ -378,7 +378,7 @@ static int64_t retransmit_request(struct lwm2m_ctx *client_ctx, const int64_t ti
 		}
 
 		remaining = p->t0 + p->timeout;
-		if (remaining < timestamp) {
+		if (remaining <= timestamp) {
 			msg = find_msg(p, NULL);
 			if (!msg) {
 				LOG_ERR("pending has no valid LwM2M message!");

@@ -373,7 +373,7 @@ static int pwm_bbled_xec_init(const struct device *dev)
 									\
 	PM_DEVICE_DT_INST_DEFINE(index, pwm_bbled_xec_pm_action);	\
 									\
-	DEVICE_DT_INST_DEFINE(index, &pwm_bbled_xec_init,		\
+	DEVICE_DT_INST_DEFINE(index, pwm_bbled_xec_init,		\
 			      PM_DEVICE_DT_INST_GET(index),		\
 			      &bbled_xec_data_##index,			\
 			      &pwm_bbled_xec_config_##index, POST_KERNEL,	\

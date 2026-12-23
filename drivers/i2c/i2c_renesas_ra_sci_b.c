@@ -819,6 +819,9 @@ static DEVICE_API(i2c, renesas_ra_sci_b_i2c_driver_api) = {
 		(                                                                                  \
 			R_ICU->IELSR[SCI_B_I2C_DMAC_IRQ(index, rx)] = EVENT_DMAC_INT(              \
 				     DT_INST_DMAS_CELL_BY_NAME(index, rx, channel));               \
+			BSP_ASSIGN_EVENT_TO_CURRENT_CORE(                                          \
+				     EVENT_DMAC_INT(                                               \
+					     DT_INST_DMAS_CELL_BY_NAME(index, rx, channel)));      \
 			IRQ_CONNECT(SCI_B_I2C_DMAC_IRQ(index, rx),                                 \
 				    SCI_B_I2C_DMAC_IPL(index, rx),                                 \
 				    dmac_int_isr, NULL, 0);                                        \
@@ -829,6 +832,9 @@ static DEVICE_API(i2c, renesas_ra_sci_b_i2c_driver_api) = {
 		(                                                                                  \
 			R_ICU->IELSR[SCI_B_I2C_DMAC_IRQ(index, tx)] = EVENT_DMAC_INT(              \
 				     DT_INST_DMAS_CELL_BY_NAME(index, tx, channel));               \
+			BSP_ASSIGN_EVENT_TO_CURRENT_CORE(                                          \
+				     EVENT_DMAC_INT(                                               \
+					     DT_INST_DMAS_CELL_BY_NAME(index, tx, channel)));      \
 			IRQ_CONNECT(SCI_B_I2C_DMAC_IRQ(index, tx),                                 \
 				    SCI_B_I2C_DMAC_IPL(index, tx),                                 \
 				    dmac_int_isr, NULL, 0);                                        \
@@ -891,7 +897,7 @@ static DEVICE_API(i2c, renesas_ra_sci_b_i2c_driver_api) = {
 				.clock_settings.snfr_value =                                       \
 					DT_INST_PROP(index, noise_filter_clock_select),            \
 				.clock_settings.bitrate_modulation = DT_INST_NODE_HAS_PROP(        \
-					DT_DRV_INST(index), bit_rate_modulation),                  \
+					index, bit_rate_modulation),                               \
 				.clock_settings.clock_source = SCI_B_I2C_CLOCK_SOURCE_SCISPICLK,   \
 			},                                                                         \
 		SCI_B_I2C_TRANSFER_CONFIGURE(index)};                                              \

@@ -33,7 +33,8 @@ from twisterlib.testsuitedata import HarnessConfig
 
 GTEST_START_STATE = " RUN      "
 GTEST_PASS_STATE = "       OK "
-GTEST_SKIP_STATE = " DISABLED "
+GTEST_SKIP_STATE = "  SKIPPED "
+GTEST_DISABLED_STATE = " DISABLED "
 GTEST_FAIL_STATE = "  FAILED  "
 SAMPLE_GTEST_START = (
     "[00:00:00.000,000] [0m<inf> label:  [==========] Running all tests.[0m"
@@ -1537,6 +1538,76 @@ def test_gtest_parametrized_one_skipped(gtest):
         gtest.instance.get_case_by_name("id.suite_name.test_name.1.parametrized_test_name").status
         == TwisterStatus.SKIP
     )
+
+
+@pytest.mark.parametrize(
+    "line, expected_name",
+    [
+        (
+            SAMPLE_GTEST_FMT.format(
+                state=GTEST_DISABLED_STATE, suite="suite_name", test="DISABLED_test_name"
+            ),
+            "id.suite_name.DISABLED_test_name",
+        ),
+        (
+            SAMPLE_GTEST_PARAMETRIZED_FMT.format(
+                state=GTEST_DISABLED_STATE, suite="suite_name", test="test_name",
+                parametrized_idx=0,
+                parametrized_test_name="DISABLED_parametrized_test_name",
+            ),
+            "id.suite_name.test_name.0.DISABLED_parametrized_test_name",
+        ),
+    ],
+    ids=["plain", "parametrized"],
+)
+def test_gtest_disabled(gtest, line, expected_name):
+    # Google Test does not start a disabled test, so no start line precedes this one.
+    process_logs(gtest, [SAMPLE_GTEST_START, line])
+    assert gtest.status == TwisterStatus.NONE
+    assert gtest.tc is None
+    assert gtest.instance.get_case_by_name(expected_name).status == TwisterStatus.SKIP
+    assert gtest.instance.get_case_by_name(expected_name).reason == "Gtest disabled"
+
+
+def test_gtest_skipped_and_disabled_output(gtest):
+    # Output of Google Test 1.17.0, including the summary that repeats the skipped test.
+    process_logs(
+        gtest,
+        [
+            "[==========] Running 3 tests from 1 test suite.",
+            "[----------] Global test environment set-up.",
+            "[----------] 3 tests from suite_name",
+            "[ RUN      ] suite_name.pass",
+            "[       OK ] suite_name.pass (0 ms)",
+            "[ DISABLED ] suite_name.DISABLED_off",
+            "[ RUN      ] suite_name.runtime_skip",
+            "main.cpp:5: Skipped",
+            "not today",
+            "",
+            "[  SKIPPED ] suite_name.runtime_skip (0 ms)",
+            "[ RUN      ] suite_name.last",
+            "[       OK ] suite_name.last (0 ms)",
+            "[----------] 3 tests from suite_name (0 ms total)",
+            "",
+            "[----------] Global test environment tear-down",
+            "[==========] 3 tests from 1 test suite ran. (0 ms total)",
+            "[  PASSED  ] 2 tests.",
+            "[  SKIPPED ] 1 test, listed below:",
+            "[  SKIPPED ] suite_name.runtime_skip",
+            "",
+            "  YOU HAVE 1 DISABLED TEST",
+        ],
+    )
+    assert gtest.status == TwisterStatus.PASS
+    assert gtest.detected_suite_names == ["suite_name"]
+    assert {tc.name: tc.status for tc in gtest.instance.testcases} == {
+        "id.suite_name.pass": TwisterStatus.PASS,
+        "id.suite_name.DISABLED_off": TwisterStatus.SKIP,
+        "id.suite_name.runtime_skip": TwisterStatus.SKIP,
+        "id.suite_name.last": TwisterStatus.PASS,
+        "id": TwisterStatus.PASS,
+    }
+    assert gtest.instance.get_case_by_name("id.suite_name.runtime_skip").reason == "Gtest skip"
 
 
 def test_gtest_one_fail(gtest):

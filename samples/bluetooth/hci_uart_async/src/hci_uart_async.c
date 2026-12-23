@@ -47,6 +47,7 @@ static K_FIFO_DEFINE(c2h_queue);
  * @retval 0 on success
  * @retval -EBUSY Another transmission is in progress. This a
  * thread-safety violation.
+ * @retval -EIO The transmission was aborted (@ref UART_TX_ABORTED).
  * @retval -errno @ref uart_tx error.
  */
 static int uart_c2h_tx(const uint8_t *data, size_t size)
@@ -67,6 +68,11 @@ static int uart_c2h_tx(const uint8_t *data, size_t size)
 
 	err = k_poll(done, ARRAY_SIZE(done), K_FOREVER);
 	__ASSERT_NO_MSG(err == 0);
+
+	if (sig->result != 0) {
+		LOG_ERR("uart c2h tx: err %d", sig->result);
+		return sig->result;
+	}
 
 	return 0;
 }
@@ -323,6 +329,9 @@ void callback(const struct device *dev, struct uart_event *evt, void *user_data)
 		(void)k_poll_signal_raise(&uart_h2c_rx_sig, evt->data.rx_stop.reason);
 	} else if (evt->type == UART_TX_DONE) {
 		(void)k_poll_signal_raise(&uart_c2h_tx_sig, 0);
+	} else if (evt->type == UART_TX_ABORTED) {
+		/* Wake the c2h thread, it would otherwise wait forever. */
+		(void)k_poll_signal_raise(&uart_c2h_tx_sig, -EIO);
 	}
 }
 

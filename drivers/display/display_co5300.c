@@ -784,12 +784,12 @@ static DEVICE_API(display, co5300_api) = {
 			 PIXEL_FORMAT_RGB_565 :							\
 			 DT_INST_PROP(node_id, pixel_format) == MIPI_DSI_PIXFMT_RGB888 ?	\
 			 PIXEL_FORMAT_RGB_888 : 0),						\
-			(DT_INST_PROP(node_id, pixel_format))),					\
+			(PIX_FMT_DT_INST(node_id))),					\
 		COND_CODE_1(DT_INST_ON_BUS(node_id, mspi), (CO5300_DATA_MSPI(node_id)),	())	\
 	};											\
 												\
 	DEVICE_DT_INST_DEFINE(node_id,								\
-			    &co5300_init,							\
+			    co5300_init,							\
 			    0,									\
 			    &co5300_data_##node_id,						\
 			    &co5300_config_##node_id,						\

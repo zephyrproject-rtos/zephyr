@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: Copyright (c) 2017, I-SENSE group of ICCS
+# SPDX-FileCopyrightText: Copyright (c) 2026 STMicroelectronics
+# SPDX-License-Identifier: Apache-2.0
+
+# Common properties for the STM32 OTGFS/OTGHS controllers
+
+include: [usb-ep.yaml, pinctrl-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  clocks:
+    required: true
+
+  interrupts:
+    required: true
+
+  pinctrl-0:
+    required: true
+
+  pinctrl-names:
+    required: true
+
+  phys:
+    type: phandle
+    dependency-mode: child-ignore
+    description: PHY provider specifier
+
+  ram-size:
+    type: int
+    required: true
+    description: |
+      Size of USB dedicated RAM. STM32 SOC's reference
+      manual defines a shared FIFO size.

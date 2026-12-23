@@ -558,6 +558,51 @@ ZTEST(net_buf_tests, test_net_buf_fixed_pool)
 	zassert_equal(destroy_called, 1, "Incorrect destroy callback count");
 }
 
+#define MAX_ALIGN __alignof__(z_max_align_t)
+
+ZTEST(net_buf_tests, test_net_buf_heap_pool_aligned)
+{
+	static const size_t sizes[] = {1U, 3U, 20U, 21U};
+	struct net_buf *bufs[ARRAY_SIZE(sizes)];
+
+	for (size_t i = 0U; i < ARRAY_SIZE(sizes); i++) {
+		bufs[i] = net_buf_alloc_len(&bufs_pool, sizes[i], K_NO_WAIT);
+		zassert_not_null(bufs[i], "Failed to get buffer");
+		zexpect_true(IS_ALIGNED(bufs[i]->data, MAX_ALIGN),
+			     "Buffer %zu data %p not aligned to %zu", i, bufs[i]->data,
+			     (size_t)MAX_ALIGN);
+	}
+
+	for (size_t i = 0U; i < ARRAY_SIZE(sizes); i++) {
+		net_buf_unref(bufs[i]);
+	}
+}
+
+#define FIXED_ALIGN_COUNT 2
+#define FIXED_ALIGN_DATA_SIZE 20
+
+NET_BUF_POOL_FIXED_ALIGN_DEFINE(fixed_pool_aligned, FIXED_ALIGN_COUNT, FIXED_ALIGN_DATA_SIZE,
+				USER_DATA_FIXED, NULL, MAX_ALIGN);
+
+ZTEST(net_buf_tests, test_net_buf_fixed_pool_aligned)
+{
+	struct net_buf *bufs[FIXED_ALIGN_COUNT];
+
+	for (size_t i = 0U; i < ARRAY_SIZE(bufs); i++) {
+		bufs[i] = net_buf_alloc(&fixed_pool_aligned, K_NO_WAIT);
+		zassert_not_null(bufs[i], "Failed to get buffer");
+		zexpect_equal(bufs[i]->size, ROUND_UP(FIXED_ALIGN_DATA_SIZE, MAX_ALIGN),
+			      "Invalid fixed buffer size");
+		zexpect_true(IS_ALIGNED(bufs[i]->data, MAX_ALIGN),
+			     "Buffer %zu data %p not aligned to %zu", i, bufs[i]->data,
+			     (size_t)MAX_ALIGN);
+	}
+
+	for (size_t i = 0U; i < ARRAY_SIZE(bufs); i++) {
+		net_buf_unref(bufs[i]);
+	}
+}
+
 ZTEST(net_buf_tests, test_net_buf_var_pool)
 {
 	struct net_buf *buf1, *buf2, *buf3;
@@ -1368,6 +1413,25 @@ static ZTEST(net_buf_tests, test_net_buf_take_plain)
 
 	net_buf_unref(moved);
 	zassert_equal(destroy_called, 1, "Incorrect destroy callback count");
+}
+
+static ZTEST(net_buf_tests, test_net_buf_to_simple)
+{
+	static const uint8_t data[] = {0x01, 0x02, 0x03};
+	struct net_buf_simple *simple;
+	struct net_buf *buf;
+
+	buf = net_buf_alloc_len(&bufs_pool, sizeof(data), K_NO_WAIT);
+	zassert_not_null(buf, "Failed to get buffer");
+
+	(void)net_buf_add_mem(buf, data, sizeof(data));
+	simple = net_buf_to_simple(buf);
+
+	zexpect_equal(net_buf_simple_pull_u8(simple), data[0], "Wrong first byte");
+	zexpect_equal(net_buf_pull_u8(buf), data[1], "Pull through the simple buffer not seen");
+	zexpect_equal(simple->len, 1U, "Pull through the buffer not seen");
+
+	net_buf_unref(buf);
 }
 
 ZTEST(net_buf_tests, test_net_buf_drop)

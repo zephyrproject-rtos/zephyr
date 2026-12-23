@@ -221,7 +221,7 @@ static int mcp3221_init(const struct device *dev)
 	static const struct mcp3221_config mcp3221_config_##n = {                                  \
 		.i2c = I2C_DT_SPEC_INST_GET(n),                                                    \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(n, &mcp3221_init, NULL, &mcp3221_data_##n, &mcp3221_config_##n,      \
+	DEVICE_DT_INST_DEFINE(n, mcp3221_init, NULL, &mcp3221_data_##n, &mcp3221_config_##n,       \
 			      POST_KERNEL, CONFIG_ADC_INIT_PRIORITY, &mcp3221_adc_api)
 
 DT_INST_FOREACH_STATUS_OKAY(MCP3221_DEVICE)

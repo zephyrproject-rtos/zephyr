@@ -147,7 +147,7 @@ manifest:
       groups:
         - fs
     - name: hal_adi
-      revision: 0539232f45cfb547e2299e095d0c0806419cd8e6
+      revision: 7635be74a1cf67fae15660daaac1b7809cf4b72e
       path: modules/hal/adi
       groups:
         - hal
@@ -172,7 +172,7 @@ manifest:
       groups:
         - hal
     - name: hal_espressif
-      revision: dd1f4f10fa5a8c2558e907a78702bc1cdd94aafe
+      revision: 52bbe38ab5b999147169d83eb50a6a0a6d02b84e
       path: modules/hal/espressif
       west-commands: west/west-commands.yml
       groups:
@@ -183,7 +183,7 @@ manifest:
       groups:
         - hal
     - name: hal_gigadevice
-      revision: 1f30b2e4d82cece8898ac8a717efd3c5a3f17a57
+      revision: 0d5f4f06e8119ceab2d001f7abac55e5ea80f4ae
       path: modules/hal/gigadevice
       groups:
         - hal
@@ -203,7 +203,7 @@ manifest:
       groups:
         - hal
     - name: hal_nordic
-      revision: ab12c8b987bc0d4f28c14338891c1657490c24cb
+      revision: c1bfb432aceee01ca29f6f4993ed37e16e6be066
       path: modules/hal/nordic
       groups:
         - hal
@@ -213,7 +213,7 @@ manifest:
       groups:
         - hal
     - name: hal_nxp
-      revision: 76ba66a66edccd8b15a47ed371bb12625a4e3128
+      revision: d538496c2059ae9baf8267f7ae65ed1c37a62bb6
       path: modules/hal/nxp
       groups:
         - hal
@@ -235,7 +235,7 @@ manifest:
         - hal
     - name: hal_renesas
       path: modules/hal/renesas
-      revision: f3d847daccb3fb94980e1222f05049082592dc29
+      revision: 8500e10f0c1bcbcb09c1cb83d7a4a6ae64a986de
       groups:
         - hal
     - name: hal_rpi_pico
@@ -249,7 +249,7 @@ manifest:
       groups:
         - hal
     - name: hal_silabs
-      revision: f2566a1021f46d7456d21e8cc9a5e4c6a9f9b3c4
+      revision: e2ee832db174a095f69d978ee65b7809fde39b91
       path: modules/hal/silabs
       groups:
         - hal
@@ -259,7 +259,7 @@ manifest:
       groups:
         - hal
     - name: hal_stm32
-      revision: 5aee29b8a7597b3208e141f6c5b1831a2132e3a6
+      revision: 33c37c1c6e7c69ab953c1ad9de764b84c27846a2
       path: modules/hal/stm32
       groups:
         - hal
@@ -289,7 +289,7 @@ manifest:
       groups:
         - hal
     - name: hal_xtensa
-      revision: 60224c27bed1466287f0246ac04c902b92331c29
+      revision: 1a141d57d7d9e1895c4e397277905a1d46200c7c
       path: modules/hal/xtensa
       groups:
         - hal
@@ -322,7 +322,7 @@ manifest:
       revision: 874544f2a8a0212a0cc12e5eea51a024fd3d93d1
       path: modules/lib/loramac-node
     - name: lvgl
-      revision: c9ffd4692de246eb911c7ba49b78a331b2c63c74
+      revision: 5d030c2abd872af3f3278ce45074f18f3cdc8880
       path: modules/lib/gui/lvgl
     - name: mbedtls
       revision: d050aa11d42a21906d099d4facbe771fadd14dcb
@@ -343,7 +343,7 @@ manifest:
       revision: 2de40e37c89e5bef88f92639e309860f0239ac26
       path: modules/lib/nanopb
     - name: net-tools
-      revision: b3eae79a7546b369b3b8475323b6653c14c89ba8
+      revision: 3ba567b0519bbb3e395d65349d2f1f9f6b6854d4
       path: tools/net-tools
       groups:
         - tools
@@ -408,13 +408,13 @@ manifest:
       groups:
         - tee
     - name: uoscore-uedhoc
-      revision: dc0ab6345450668de3f9597320a48c5a2d409bb6
+      revision: 7098f42a98ff89d6860f8a6e9a92dddbb433c53b
       path: modules/lib/uoscore-uedhoc
     - name: zcbor
       revision: ba7a3b7139e6a3d24513384b58fe8bfd6894f2a8
       path: modules/lib/zcbor
     - name: zephyr-xenlib
-      revision: 8b13d0b709314b7de6cb5877c286d52e71095cc8
+      revision: da54b29abe8997ca6d89c5795f562e805e21e98c
       path: modules/lib/zephyr-xenlib
   # zephyr-keep-sorted-stop
 

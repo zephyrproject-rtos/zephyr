@@ -110,7 +110,7 @@ static int pwm_gecko_init(const struct device *dev)
 		.pin = DT_INST_PROP_BY_IDX(index, pin_location, 2),		\
 	};									\
 										\
-	DEVICE_DT_INST_DEFINE(index, &pwm_gecko_init, NULL, NULL,		\
+	DEVICE_DT_INST_DEFINE(index, pwm_gecko_init, NULL, NULL,		\
 				&pwm_gecko_config_##index, POST_KERNEL,		\
 				CONFIG_PWM_INIT_PRIORITY,			\
 				&pwm_gecko_driver_api);

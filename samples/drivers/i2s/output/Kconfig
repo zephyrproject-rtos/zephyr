@@ -1,6 +1,12 @@
 # Copyright (c) 2026 Mario Paja
 # SPDX-License-Identifier: Apache-2.0
 
+config SAMPLE_I2S_FRAME_CLK_FREQ
+	int "I2S sample rate"
+	default 44100
+	help
+	  Frame clock frequency in Hz for the output stream.
+
 config SAMPLE_I2S_OPT_BIT_CLK_GATED
 	bool "Run I2S bit clock only while sending data"
 	default y if SOC_FAMILY_STM32

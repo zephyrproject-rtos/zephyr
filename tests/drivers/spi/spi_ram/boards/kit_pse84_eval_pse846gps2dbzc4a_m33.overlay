@@ -7,7 +7,7 @@
 
 / {
 	aliases {
-		spi-ram = &scb10;
+		spi-ram = &scb10_spi;
 	};
 };
 
@@ -17,8 +17,7 @@
  *   CLK  → P16.0
  *   CS   → P16.3 (GPIO, active-low)
  */
-spi1: &scb10 {
-	compatible = "infineon,spi";
+spi1: &scb10_spi {
 	#address-cells = <1>;
 	#size-cells = <0>;
 

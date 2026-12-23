@@ -82,6 +82,19 @@ static inline bool free_space(struct mpsc_pbuf_buffer *buffer, uint32_t *res)
  */
 static inline bool available(struct mpsc_pbuf_buffer *buffer, uint32_t *res)
 {
+	if (buffer->flags & MPSC_PBUF_FULL) {
+		if (buffer->tmp_rd_idx == buffer->rd_idx) {
+			union mpsc_pbuf_generic *item =
+				(union mpsc_pbuf_generic *)&buffer->config->buf[buffer->tmp_rd_idx];
+
+			if (item->hdr.valid && item->hdr.busy) {
+				/* The claimed packet blocks unread packets behind it. */
+				*res = 0;
+				return false;
+			}
+		}
+	}
+
 	if (buffer->flags & MPSC_PBUF_FULL || buffer->tmp_rd_idx > buffer->wr_idx) {
 		*res = buffer->config->size - buffer->tmp_rd_idx;
 		return true;

@@ -4,5 +4,5 @@ common:
     - interrupt
 tests:
   arch.interrupt.pending:
-    # Needs a software-triggerable line with clearable pending state (NVIC).
-    filter: CONFIG_ARCH_HAS_IRQ_PENDING_OPS and CONFIG_CPU_CORTEX_M
+    # Needs a software-triggerable line with clearable pending state.
+    filter: CONFIG_ARCH_HAS_IRQ_PENDING_OPS and (CONFIG_CPU_CORTEX_M or CONFIG_HEXAGON)

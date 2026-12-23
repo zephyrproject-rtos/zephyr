@@ -369,18 +369,19 @@ static int transceive(const struct device *dev, const struct spi_config *config,
 	}
 
 #ifdef CONFIG_SPI_INTERRUPT
+	/* The total lengths are in bytes, data_len is in frames. */
 	if (data->ctx.rx_len == 0) {
 		data->data_len = spi_context_is_peripheral(&data->ctx)
-					 ? spi_context_total_tx_len(&data->ctx)
+					 ? spi_context_total_tx_len(&data->ctx) / data->dfs
 					 : data->ctx.tx_len;
 	} else if (data->ctx.tx_len == 0) {
 		data->data_len = spi_context_is_peripheral(&data->ctx)
-					 ? spi_context_total_rx_len(&data->ctx)
+					 ? spi_context_total_rx_len(&data->ctx) / data->dfs
 					 : data->ctx.rx_len;
 	} else {
 		data->data_len = spi_context_is_peripheral(&data->ctx)
 					 ? MAX(spi_context_total_tx_len(&data->ctx),
-					       spi_context_total_rx_len(&data->ctx))
+					       spi_context_total_rx_len(&data->ctx)) / data->dfs
 					 : MIN(data->ctx.tx_len, data->ctx.rx_len);
 	}
 
@@ -458,6 +459,8 @@ end:
 static int ra_spi_transceive(const struct device *dev, const struct spi_config *config,
 			     const struct spi_buf_set *tx_bufs, const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, config, tx_bufs, rx_bufs, false, NULL, NULL);
 }
 
@@ -467,12 +470,16 @@ static int ra_spi_transceive_async(const struct device *dev, const struct spi_co
 				   const struct spi_buf_set *rx_bufs, spi_callback_t cb,
 				   void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, config, tx_bufs, rx_bufs, true, cb, userdata);
 }
 #endif /* CONFIG_SPI_ASYNC */
 
 static int ra_spi_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ra_spi_data *data = dev->data;
 
 	spi_context_unlock_unconditionally(&data->ctx);
@@ -603,6 +610,8 @@ static void ra_spi_retransmit(struct ra_spi_data *data)
 
 static void ra_spi_rxi_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #ifndef CONFIG_SPI_PERIPHERAL
 	ARG_UNUSED(dev);
 	spi_rxi_isr();
@@ -614,7 +623,8 @@ static void ra_spi_rxi_isr(const struct device *dev)
 	if (spi_context_is_peripheral(&data->ctx) && data->spi.rx_count == data->spi.count) {
 		if (data->ctx.rx_buf != NULL && data->ctx.tx_buf != NULL) {
 			data->ctx.recv_frames = MIN(spi_context_total_tx_len(&data->ctx),
-						    spi_context_total_rx_len(&data->ctx));
+						    spi_context_total_rx_len(&data->ctx)) /
+						data->dfs;
 		} else if (data->ctx.tx_buf == NULL) {
 			data->ctx.recv_frames = data->data_len;
 		}
@@ -646,14 +656,16 @@ static void ra_spi_txi_isr(const struct device *dev)
 
 static void ra_spi_tei_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ra_spi_data *data = dev->data;
 	R_SPI0_Type *p_spi_reg = data->spi.p_regs;
 
 	if (data->spi.rx_count == data->spi.count) {
-		spi_context_update_rx(&data->ctx, 1, data->data_len);
+		spi_context_update_rx(&data->ctx, data->dfs, data->data_len);
 	}
 	if (data->spi.tx_count == data->spi.count) {
-		spi_context_update_tx(&data->ctx, 1, data->data_len);
+		spi_context_update_tx(&data->ctx, data->dfs, data->data_len);
 	}
 
 	if (ra_spi_transfer_ongoing(data)) {
@@ -834,7 +846,7 @@ static void ra_spi_eri_isr(const struct device *dev)
 		return 0;                                                                          \
 	}                                                                                          \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(index, spi_ra_init##index, NULL,                                     \
+	SPI_DEVICE_DT_INST_DEFINE(index, spi_ra_init##index, NULL,                           \
 			      &ra_spi_data_##index, &ra_spi_config_##index, PRE_KERNEL_1,          \
 			      CONFIG_SPI_INIT_PRIORITY, &ra_spi_driver_api);
 

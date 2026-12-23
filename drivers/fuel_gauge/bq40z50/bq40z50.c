@@ -413,7 +413,7 @@ static DEVICE_API(fuel_gauge,
 	struct bq40z50_config bq40z50_config_##inst = {.i2c = I2C_DT_SPEC_INST_GET(inst)};         \
 	struct bq40z50_data bq40z50_data_##inst = {.major_version = 0x00, .minor_version = 0x00};  \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &bq40z50_init, NULL, &bq40z50_data_##inst,                     \
+	DEVICE_DT_INST_DEFINE(inst, bq40z50_init, NULL, &bq40z50_data_##inst,                      \
 			      &bq40z50_config_##inst, POST_KERNEL,                                 \
 			      CONFIG_FUEL_GAUGE_INIT_PRIORITY, &bq40z50_driver_api);
 

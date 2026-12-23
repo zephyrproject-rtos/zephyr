@@ -823,6 +823,16 @@ uint8_t ll_cig_remove(uint8_t cig_id)
 	for (uint8_t i = 0U; i < cig->lll.num_cis; i++)  {
 		cis = ll_conn_iso_stream_get_by_group(cig, &handle_iter);
 		if (cis) {
+			/* Remove the data paths of the CIS, which a central keeps when
+			 * the CIS is disconnected, with their ISO-AL sink and source.
+			 * A direction without a data path is refused, which needs no
+			 * handling here.
+			 */
+			(void)ll_remove_iso_path(cis->lll.handle,
+						 BIT(BT_HCI_DATAPATH_DIR_HOST_TO_CTLR));
+			(void)ll_remove_iso_path(cis->lll.handle,
+						 BIT(BT_HCI_DATAPATH_DIR_CTLR_TO_HOST));
+
 			/* Release CIS instance */
 			ll_conn_iso_stream_release(cis);
 		}
@@ -925,10 +935,12 @@ uint8_t ull_central_iso_setup(uint16_t cis_handle,
 	} else if (CONFIG_BT_CTLR_CENTRAL_SPACING > 0) {
 		uint32_t cis_offset;
 
-		cis_offset = HAL_TICKER_TICKS_TO_US(conn->ull.ticks_slot) +
-			     (EVENT_TICKER_RES_MARGIN_US << 1U);
-
+		/* Calculate the offset for the select CIS in the CIG */
+		cis_offset = HAL_TICKER_TICKS_TO_US(conn->ull.ticks_slot);
 		cis_offset += cig->sync_delay - cis->sync_delay;
+
+		/* Add the event resolution margin jitter of both ACL and CIG */
+		cis_offset += (EVENT_TICKER_RES_MARGIN_US << 2U);
 
 		if (cis_offset < *cis_offset_min) {
 			cis_offset = *cis_offset_min;
@@ -1023,10 +1035,12 @@ int ull_central_iso_cis_offset_get(uint16_t cis_handle,
 	return -EBUSY;
 #else /* CONFIG_BT_CTLR_CENTRAL_SPACING != 0 */
 
-	*cis_offset_min = HAL_TICKER_TICKS_TO_US(conn->ull.ticks_slot) +
-			  (EVENT_TICKER_RES_MARGIN_US << 1U);
-
+	/* Calculate the offset for the select CIS in the CIG */
+	*cis_offset_min = HAL_TICKER_TICKS_TO_US(conn->ull.ticks_slot);
 	*cis_offset_min += cig->sync_delay - cis->sync_delay;
+
+	/* Add the event resolution margin jitter of both ACL and CIG */
+	*cis_offset_min += (EVENT_TICKER_RES_MARGIN_US << 2U);
 
 	return 0;
 #endif /* CONFIG_BT_CTLR_CENTRAL_SPACING != 0 */
@@ -1092,9 +1106,11 @@ static void mfy_cig_offset_get(void *param)
 	LL_ASSERT_DBG(!err);
 
 	/* Calculate the offset for the select CIS in the CIG */
-	offset_min_us = HAL_TICKER_TICKS_TO_US(ticks_to_expire) +
-			(EVENT_TICKER_RES_MARGIN_US << 2U);
+	offset_min_us = HAL_TICKER_TICKS_TO_US(ticks_to_expire);
 	offset_min_us += cig->sync_delay - cis->sync_delay;
+
+	/* Add the event resolution margin jitter of both ACL and CIG */
+	offset_min_us += (EVENT_TICKER_RES_MARGIN_US << 2U);
 
 	conn = ll_conn_get(cis->lll.acl_handle);
 	LL_ASSERT_DBG(conn != NULL);

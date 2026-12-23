@@ -174,7 +174,7 @@ const struct rts_fp_wdt_config rts_fp_config = {
 
 PM_DEVICE_DT_INST_DEFINE(0, rts_fp_wdt_pm_action);
 
-DEVICE_DT_INST_DEFINE(0, &rts_fp_wdt_init, PM_DEVICE_DT_INST_GET(0), NULL, &rts_fp_config,
+DEVICE_DT_INST_DEFINE(0, rts_fp_wdt_init, PM_DEVICE_DT_INST_GET(0), NULL, &rts_fp_config,
 		      PRE_KERNEL_1, CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &rts_fp_wdt_driver_api);
 
 BUILD_ASSERT(DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT) <= 1,

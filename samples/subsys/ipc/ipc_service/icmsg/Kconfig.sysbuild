@@ -16,4 +16,5 @@ string
 	default "nrf7120dk/nrf7120/cpuflpr" if "$(BOARD)/$(BOARD_QUALIFIERS)" = "nrf7120dk/nrf7120/cpuapp"
 	default "nrf7120dk/nrf7120e/cpuflpr" if "$(BOARD)/$(BOARD_QUALIFIERS)" = "nrf7120dk/nrf7120e/cpuapp"
 	default "nucleo_h755zi_q/stm32h755xx/m4" if $(BOARD) = "nucleo_h755zi_q"
+	default "rpi_pico2/rp2350a/m33_1" if "$(BOARD)/$(BOARD_QUALIFIERS)" = "rpi_pico2/rp2350a/m33_0"
 	default "stm32h747i_disco/stm32h747xx/m4" if $(BOARD) = "stm32h747i_disco"

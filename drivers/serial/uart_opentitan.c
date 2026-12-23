@@ -42,6 +42,8 @@ struct uart_opentitan_config {
 
 static int uart_opentitan_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_opentitan_config *cfg = dev->config;
 
 	/* Reset settings. */
@@ -70,6 +72,8 @@ static int uart_opentitan_init(const struct device *dev)
 
 static int uart_opentitan_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_opentitan_config *cfg = dev->config;
 
 	if (sys_read32(cfg->base + UART_STATUS_REG_OFFSET) & UART_STATUS_RXEMPTY_BIT) {
@@ -82,6 +86,8 @@ static int uart_opentitan_poll_in(const struct device *dev, unsigned char *c)
 
 static void uart_opentitan_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_opentitan_config *cfg = dev->config;
 
 	/* Wait for space in the TX FIFO */

@@ -148,3 +148,10 @@
 		 <&gpio_pd4>, <&gpio_pd5>, <&gpio_pd6>, <&gpio_pd7>,
 		 <&gpio_pd8>, <&gpio_pd9>, <&gpio_none>, <&gpio_pd11>;
 };
+
+&dma {
+	dma-channels = <12>;
+	gather-mode;
+	ti,num-full-channels = <6>;
+	status = "okay";
+};

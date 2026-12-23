@@ -147,6 +147,8 @@ struct coap_oscore_protect_params {
 	enum coap_oscore_protect_mode mode;
 #if defined(CONFIG_COAP_OSCORE)
 	struct coap_oscore_context *ctx;
+	/* The message is for a resource that requires OSCORE: not sent unprotected. */
+	bool required;
 #endif /* CONFIG_COAP_OSCORE */
 };
 
@@ -476,12 +478,24 @@ static int coap_server_process(int sock_fd)
 		return 0;
 	}
 
-	/* RFC 7252 Section 5.4.1: Check for unsupported critical options before processing.
-	 * This must happen before any OSCORE-specific logic to ensure fail-closed behavior.
-	 */
 	uint16_t unsupported_opt;
 
-	ret = coap_check_unsupported_critical_options(&request, &unsupported_opt);
+#if defined(CONFIG_COAP_OSCORE)
+	request_has_oscore = coap_oscore_msg_has_oscore(&request);
+#endif
+
+	if (request_has_oscore && coap_packet_is_request(&request)) {
+		/* RFC 8613 Section 8.2: the outer Class E options of an OSCORE request
+		 * are discarded, so its options are checked once it is decrypted.
+		 */
+		ret = 0;
+	} else {
+		/* RFC 7252 Section 5.4.1: Check for unsupported critical options before
+		 * processing.
+		 */
+		ret = coap_check_unsupported_critical_options(&request, &unsupported_opt);
+	}
+
 	if (ret == -ENOTSUP) {
 		/* RFC 7252 Section 5.4.1: Handle unrecognized critical option */
 		uint8_t msg_type = coap_header_get_type(&request);
@@ -565,9 +579,6 @@ static int coap_server_process(int sock_fd)
 	service->data->current_local_ifindex = local_ifindex;
 
 	type = coap_header_get_type(&request);
-#if defined(CONFIG_COAP_OSCORE)
-	request_has_oscore = coap_oscore_msg_has_oscore(&request);
-#endif
 
 	if (received > sizeof(buf) ||
 	    (!request_has_oscore && received > CONFIG_COAP_SERVER_MESSAGE_SIZE)) {
@@ -647,6 +658,12 @@ static int coap_server_process(int sock_fd)
 				(void)send_oscore_echo_challenge(
 					service, &request, net_sad(&client_addr), client_addr_len,
 					buf, sizeof(buf), oscore_ctx);
+			} else if ((ret == -ENOTSUP) &&
+				   (coap_header_get_type(&request) != COAP_TYPE_CON)) {
+				/* RFC 7252 Section 5.4.1: a NON request with a repeated or
+				 * too long OSCORE option is rejected silently.
+				 */
+				LOG_DBG("Rejected NON request with a bad OSCORE option");
 			} else {
 				/* RFC 8613 Section 8.2: OSCORE errors are sent as simple CoAP
 				 * responses without OSCORE processing
@@ -691,34 +708,33 @@ static int coap_server_process(int sock_fd)
 		/* RFC 8613 Section 8.3: Track OSCORE exchanges to protect responses */
 		uint8_t token[COAP_TOKEN_MAX_LEN];
 		uint8_t tkl = coap_header_get_token(&request, token);
-		bool is_observe = coap_request_is_observe(&request);
 
-		if (!is_observe) {
-			ret = coap_oscore_exchange_add(service->data->oscore_exchange_cache,
-						       net_sad(&client_addr), client_addr_len,
-						       token, tkl, oscore_ctx);
-			if (ret < 0) {
-				if (ret == -ENOMEM) {
-					LOG_WRN("OSCORE exchange full. Sending 5.03 Service "
-						"Unavailable to "
-						"client");
-					(void)send_error_response(
-						service, &request,
-						COAP_RESPONSE_CODE_SERVICE_UNAVAILABLE,
-						net_sad(&client_addr), client_addr_len, buf,
-						sizeof(buf), oscore_ctx);
-					ret = -ENOMEM;
-					goto unlock;
-				}
-
-				LOG_ERR("Failed to add OSCORE exchange entry (%d)", ret);
-				ret = -EINVAL;
+		/* A registration needs the exchange as well: its response is not
+		 * found by the observer if the resource is not observable or no
+		 * observer could be added.
+		 */
+		ret = coap_oscore_exchange_add(service->data->oscore_exchange_cache,
+					       net_sad(&client_addr), client_addr_len, token, tkl,
+					       oscore_ctx);
+		if (ret < 0) {
+			if (ret == -ENOMEM) {
+				LOG_WRN("OSCORE exchange full. Sending 5.03 Service Unavailable "
+					"to client");
+				(void)send_error_response(service, &request,
+							  COAP_RESPONSE_CODE_SERVICE_UNAVAILABLE,
+							  net_sad(&client_addr), client_addr_len,
+							  buf, sizeof(buf), oscore_ctx);
+				ret = -ENOMEM;
 				goto unlock;
 			}
-		} else {
-			request.oscore_ctx =
-				oscore_ctx; /* persists into observer via coap_observer_init */
+
+			LOG_ERR("Failed to add OSCORE exchange entry (%d)", ret);
+			ret = -EINVAL;
+			goto unlock;
 		}
+
+		/* For the resource handler, and for the observer of a registration. */
+		request.oscore_ctx = oscore_ctx;
 
 	} else if (service->oscore_required && !is_empty_ack_or_reset(&request)) {
 		LOG_WRN("Service requires OSCORE but request is not protected");
@@ -810,6 +826,24 @@ static int coap_server_process(int sock_fd)
 		ret = coap_handle_request_len(&request, service->res_begin,
 					      COAP_SERVICE_RESOURCE_COUNT(service), options,
 					      opt_num, net_sad(&client_addr), client_addr_len);
+
+#if defined(CONFIG_COAP_OSCORE)
+		if (ret == -EACCES) {
+			/* Answered like a request without OSCORE to a service that requires it. */
+			ret = send_error_response(service, &request,
+						  COAP_RESPONSE_CODE_UNAUTHORIZED,
+						  net_sad(&client_addr), client_addr_len, buf,
+						  sizeof(buf), oscore_ctx);
+			if (oscore_ctx != NULL) {
+				/* The 4.01 ends the exchange of a protected request. */
+				coap_oscore_finish_exchange(service->data->oscore_exchange_cache,
+							    &request, net_sad(&client_addr),
+							    client_addr_len);
+			}
+
+			goto unlock;
+		}
+#endif
 
 		/* Translate errors to response codes */
 		switch (ret) {
@@ -981,7 +1015,7 @@ static int coap_server_poll_timeout(void)
 	int64_t now = k_uptime_get();
 
 	COAP_SERVICE_FOREACH(svc) {
-		if (svc->data->sock_fd < -1) {
+		if (svc->data->sock_fd < 0) {
 			continue;
 		}
 
@@ -1320,25 +1354,37 @@ static int coap_service_send_internal(const struct coap_service *service,
 				return -EINVAL;
 			}
 			oscore_ctx = oscore_params->ctx;
-		} else if (is_notify) {
-			/* For Observe notifications, find the observer to determine if the response
-			 * needs OSCORE protection
-			 */
-			if (addr != NULL) {
+		} else if (!is_empty) {
+			if (is_notify && addr != NULL) {
 				/* Prefer addr+token to find the observer */
 				observer = coap_find_observer(service->data->observers,
 							      MAX_OBSERVERS, addr, token, tkl);
-			} else if (tkl > 0) {
+			} else if (is_notify && tkl > 0) {
 				/* Then try to find the observer by token */
 				observer = coap_find_observer_by_token(service->data->observers,
 								       MAX_OBSERVERS, token, tkl);
+			} else {
+				/* Not a notification, or nothing to find the observer by */
 			}
 
-			oscore_ctx = observer ? observer->oscore_ctx : NULL;
-		} else if (!is_empty) {
-			exchange = coap_oscore_exchange_find(service->data->oscore_exchange_cache,
-							     addr, addr_len, token, tkl);
-			oscore_ctx = exchange ? exchange->ctx : NULL;
+			if (addr != NULL) {
+				exchange = coap_oscore_exchange_find(
+					service->data->oscore_exchange_cache, addr, addr_len, token,
+					tkl);
+			}
+
+			/* A response the observer does not protect falls back to the
+			 * exchange. The response ends the exchange.
+			 */
+			if (observer != NULL && observer->oscore_ctx != NULL) {
+				oscore_ctx = observer->oscore_ctx;
+			} else if (exchange != NULL) {
+				oscore_ctx = exchange->ctx;
+			} else {
+				/* Not the response to an OSCORE request */
+			}
+		} else {
+			/* An empty message is not protected */
 		}
 		if (oscore_ctx != NULL) {
 			(void)k_mem_slab_alloc(&coap_oscore_send_buffer, (void **)&oscore_buf,
@@ -1353,7 +1399,7 @@ static int coap_service_send_internal(const struct coap_service *service,
 				 * retried); drop its cache entry so the slot is not held until the
 				 * exchange lifetime expires.
 				 */
-				if (!is_notify && exchange != NULL) {
+				if (exchange != NULL) {
 					coap_oscore_finish_exchange(
 						service->data->oscore_exchange_cache, cpkt, addr,
 						addr_len);
@@ -1370,8 +1416,12 @@ static int coap_service_send_internal(const struct coap_service *service,
 
 			LOG_DBG("OSCORE protected response: %u -> %zu bytes", cpkt->offset,
 				send_len);
-		} else if (service->oscore_required && !is_empty) {
-			LOG_WRN("Service requires OSCORE but response is not protected");
+		} else if ((service->oscore_required || oscore_params->required) && !is_empty) {
+			/* RFC 8613 Section 8.3: the response to a protected request is
+			 * protected. The exchange or the observer that says how is gone,
+			 * so there is nothing to send.
+			 */
+			LOG_WRN("OSCORE is required but response is not protected");
 			(void)k_mutex_unlock(&lock);
 			return -EACCES;
 		}
@@ -1424,8 +1474,7 @@ static int coap_service_send_internal(const struct coap_service *service,
 		 * so release the exchange slot now rather than leaving it stale for the full
 		 * retransmit window if the initial send fails.
 		 */
-		if (oscore_ctx != NULL && oscore_params->mode != OSCORE_PROTECT_SKIP &&
-		    !is_notify && !is_empty && exchange != NULL) {
+		if (oscore_ctx != NULL && exchange != NULL) {
 			coap_oscore_finish_exchange(service->data->oscore_exchange_cache, cpkt,
 						    addr, addr_len);
 			exchange_removed = true;
@@ -1460,8 +1509,7 @@ send:
 	/* For NON responses and CON when the pending cache was full, remove the exchange
 	 * entry only after a successful send so the application can retry on failure.
 	 */
-	if (!exchange_removed && oscore_ctx != NULL && oscore_params->mode != OSCORE_PROTECT_SKIP &&
-	    !is_notify && !is_empty && exchange != NULL) {
+	if (!exchange_removed && oscore_ctx != NULL && exchange != NULL) {
 
 		(void)k_mutex_lock(&lock, K_FOREVER);
 		coap_oscore_finish_exchange(service->data->oscore_exchange_cache, cpkt, addr,
@@ -1489,10 +1537,19 @@ int coap_resource_send(const struct coap_resource *resource, const struct coap_p
 		       const struct net_sockaddr *addr, net_socklen_t addr_len,
 		       const struct coap_transmission_parameters *params)
 {
+	struct coap_oscore_protect_params oscore_params = {
+		.mode = OSCORE_PROTECT_CACHE,
+#if defined(CONFIG_COAP_OSCORE)
+		.ctx = NULL,
+		.required = resource->oscore_required,
+#endif /* CONFIG_COAP_OSCORE */
+	};
+
 	/* Find owning service */
 	COAP_SERVICE_FOREACH(svc) {
 		if (COAP_SERVICE_HAS_RESOURCE(svc, resource)) {
-			return coap_service_send(svc, cpkt, addr, addr_len, params);
+			return coap_service_send_internal(svc, cpkt, addr, addr_len, params,
+							  &oscore_params);
 		}
 	}
 
@@ -1641,6 +1698,28 @@ int coap_resource_remove_observer_by_token(struct coap_resource *resource,
 	return coap_resource_remove_observer(resource, NULL, token, token_len);
 }
 
+static void coap_server_close_failed(int fd)
+{
+	bool stop_requested;
+
+	k_mutex_lock(&lock, K_FOREVER);
+	COAP_SERVICE_FOREACH(svc) {
+		if (svc->data->sock_fd == fd) {
+			stop_requested = svc->data->close_requested;
+			(void)zsock_close(fd);
+			svc->data->sock_fd = -1;
+			svc->data->close_requested = false;
+			k_mutex_unlock(&lock);
+			k_condvar_broadcast(&close_done);
+			if (!stop_requested) {
+				coap_service_raise_event(svc, NET_EVENT_COAP_SERVICE_STOPPED);
+			}
+			return;
+		}
+	}
+	k_mutex_unlock(&lock);
+}
+
 static void coap_server_thread(void *p1, void *p2, void *p3)
 {
 	struct zsock_pollfd sock_fds[MAX_POLL_FD];
@@ -1744,7 +1823,17 @@ static void coap_server_thread(void *p1, void *p2, void *p3)
 			}
 
 			if (sock_fds[i].revents & ZSOCK_POLLERR) {
-				LOG_ERR("Poll error on %d", sock_fds[i].fd);
+				int sock_err = 0;
+				net_socklen_t optlen = sizeof(sock_err);
+
+				if (zsock_getsockopt(sock_fds[i].fd, ZSOCK_SOL_SOCKET,
+						     ZSOCK_SO_ERROR, &sock_err, &optlen) < 0) {
+					LOG_ERR("Cannot read the error of %d (%d), closing it",
+						sock_fds[i].fd, -errno);
+					coap_server_close_failed(sock_fds[i].fd);
+					continue;
+				}
+				LOG_ERR("Poll error on %d (%d)", sock_fds[i].fd, sock_err);
 			}
 			if (sock_fds[i].revents & ZSOCK_POLLHUP) {
 				LOG_DBG("Poll hup on %d", sock_fds[i].fd);

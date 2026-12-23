@@ -71,12 +71,25 @@ union net_mgmt_events {
 
 #include "connection.h"
 
+/*
+ * Wait for an event like net_mgmt_event_wait() or, when iface is not NULL,
+ * net_mgmt_event_wait_on_iface(), and copy the event info to buf before the
+ * waiter is woken. On input *length is the size of buf, on output the length
+ * of the event info, which can be larger than the part copied to buf.
+ */
+int net_mgmt_event_wait_copy(struct net_if *iface, uint64_t mgmt_event_mask, uint64_t *raised_event,
+			     struct net_if **event_iface, void *buf, size_t *length,
+			     k_timeout_t timeout);
+
 extern void net_if_init(void);
 extern void net_if_post_init(void);
 extern void net_if_stats_reset(struct net_if *iface);
 extern void net_if_stats_reset_all(void);
 extern const char *net_if_oper_state2str(enum net_if_oper_state state);
 extern void net_process_rx_packet(struct net_pkt *pkt);
+struct net_gro;
+extern void net_process_rx_packet_gro(struct net_pkt *pkt, struct net_gro *gro);
+extern void net_core_gro_ip_input(struct net_pkt *pkt);
 extern void net_process_tx_packet(struct net_pkt *pkt);
 
 extern struct net_if_addr *net_if_ipv4_addr_get_first_by_index(int ifindex);
@@ -135,13 +148,6 @@ static inline void net_pkt_init(void) { }
  */
 struct net_buf *net_pkt_get_view(struct net_pkt *src, size_t pos, size_t len, size_t max_frags);
 
-/* Length of the largest segment of a UDP block, IP header included */
-static inline size_t net_gso_max_segment_len(struct net_pkt *pkt)
-{
-	return net_pkt_ip_hdr_len(pkt) + net_pkt_ip_opts_len(pkt) + NET_UDPH_LEN +
-	       net_pkt_gso_size(pkt);
-}
-
 /* How long the allocation of one segment may wait at most, as long as a
  * separate datagram waits in net_context.
  */
@@ -155,6 +161,18 @@ extern enum net_verdict net_if_try_send_data_err(struct net_if *iface, struct ne
 						 k_timeout_t timeout, int *err);
 
 #if defined(CONFIG_NET_GSO)
+/* Length of the headers every segment of the block pkt starts with: the IP
+ * header with its options or extension headers and the UDP or TCP header,
+ * TCP options included. 0 if pkt is not a block or too short.
+ */
+extern size_t net_gso_hdr_len(struct net_pkt *pkt);
+
+/* Length of the largest segment of a block, IP header included */
+static inline size_t net_gso_max_segment_len(struct net_pkt *pkt)
+{
+	return net_gso_hdr_len(pkt) + net_pkt_gso_size(pkt);
+}
+
 /* Copy the attributes a clone gets, but not the data, from pkt to dst */
 extern void net_pkt_copy_attributes(struct net_pkt *pkt, struct net_pkt *dst);
 
@@ -195,6 +213,13 @@ extern void net_gso_update_drop_stats(struct net_pkt *blk, size_t count);
 extern int net_gso_segment(struct net_pkt *blk, bool keep_block, k_timeout_t timeout,
 			   net_gso_deliver_t deliver, void *user_data);
 #else
+static inline size_t net_gso_max_segment_len(struct net_pkt *pkt)
+{
+	ARG_UNUSED(pkt);
+
+	return 0U;
+}
+
 typedef void (*net_gso_deliver_t)(struct net_pkt *seg, void *user_data);
 
 static inline uint16_t net_gso_segment_count(struct net_pkt *pkt)
@@ -427,6 +452,23 @@ struct sock_obj {
 #if defined(CONFIG_NET_NATIVE_IPV6)
 /* Make the lifetime of an IPv6 address infinite and stop its lifetime timer. */
 void net_if_ipv6_addr_infinite_lifetime(struct net_if_addr *ifaddr);
+
+/* Deprecate an IPv6 address when its preferred lifetime ends, or make it
+ * preferred again when it gets a new one. The address keeps its valid lifetime.
+ */
+void net_if_ipv6_addr_set_deprecated(struct net_if_addr *ifaddr, bool deprecated);
+
+/* Same as net_if_ipv6_addr_set_deprecated() for a caller that already holds
+ * the lock of the interface owning the address.
+ */
+void net_if_ipv6_addr_set_deprecated_locked(struct net_if *iface, struct net_if_addr *ifaddr,
+					    bool deprecated);
+
+/* Time out an IPv6 prefix of the interface if it is there, the addresses with
+ * the prefix are left alone.
+ */
+void net_if_ipv6_prefix_timeout(struct net_if *iface, const struct net_in6_addr *prefix,
+				uint8_t len);
 #endif
 
 #if defined(CONFIG_NET_IPV6_PE)
@@ -458,6 +500,18 @@ extern char *net_sprint_ll_addr_buf(const uint8_t *ll, uint8_t ll_len,
 				    char *buf, int buflen);
 extern uint16_t calc_chksum(uint16_t sum_in, const uint8_t *data, size_t len);
 extern int net_calc_chksum(struct net_pkt *pkt, uint8_t proto, uint16_t *out_chksum);
+
+/* For the check of a received packet only: a reassembled IPv4 packet with a
+ * payload sum is checked from that sum, any other packet as net_calc_chksum().
+ */
+#if defined(CONFIG_NET_PKT_RX_PAYLOAD_SUM)
+extern int net_calc_verify_chksum(struct net_pkt *pkt, uint8_t proto, uint16_t *out_chksum);
+#else
+static inline int net_calc_verify_chksum(struct net_pkt *pkt, uint8_t proto, uint16_t *out_chksum)
+{
+	return net_calc_chksum(pkt, proto, out_chksum);
+}
+#endif /* CONFIG_NET_PKT_RX_PAYLOAD_SUM */
 
 /**
  * @brief Deliver the incoming packet through the recv_cb of the net_context
@@ -509,6 +563,11 @@ static inline int net_calc_chksum_icmpv4(struct net_pkt *pkt, uint16_t *out_chks
 	return net_calc_chksum(pkt, NET_IPPROTO_ICMP, out_chksum);
 }
 
+static inline int net_calc_verify_chksum_icmpv4(struct net_pkt *pkt, uint16_t *out_chksum)
+{
+	return net_calc_verify_chksum(pkt, NET_IPPROTO_ICMP, out_chksum);
+}
+
 static inline int net_calc_chksum_udp(struct net_pkt *pkt, uint16_t *out_chksum)
 {
 	uint16_t chksum = 0;
@@ -528,7 +587,7 @@ static inline int net_calc_chksum_udp(struct net_pkt *pkt, uint16_t *out_chksum)
 
 static inline int net_calc_verify_chksum_udp(struct net_pkt *pkt, uint16_t *out_chksum)
 {
-	return net_calc_chksum(pkt, NET_IPPROTO_UDP, out_chksum);
+	return net_calc_verify_chksum(pkt, NET_IPPROTO_UDP, out_chksum);
 }
 
 static inline int net_calc_chksum_tcp(struct net_pkt *pkt, uint16_t *out_chksum)

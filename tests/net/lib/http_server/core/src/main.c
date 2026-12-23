@@ -197,6 +197,12 @@ BUILD_ASSERT(sizeof(long_payload) - 1 > CONFIG_HTTP_SERVER_CLIENT_BUFFER_SIZE,
 	0x86, 0x62, 0x4f, 0x55, 0x0e, 0x93, 0x13, 0x7a, 0x88, 0x25, 0xb6, 0x50, \
 	0xc3, 0xcb, 0xbc, 0xb8, 0x3f, 0x53, 0x03, 0x2a, 0x2f, 0x2a, 0x5f, 0x87, \
 	0x49, 0x7c, 0xa5, 0x8a, 0xe8, 0x19, 0xaa, 0x0f, 0x0d, 0x02, 0x31, 0x37
+#define TEST_HTTP2_HEADERS_POST_DYNAMIC_STREAM_2 \
+	0x00, 0x00, 0x30, 0x01, 0x04, 0x00, 0x00, 0x00, TEST_STREAM_ID_2, \
+	0x83, 0x86, 0x41, 0x87, 0x0b, 0xe2, 0x5c, 0x0b, 0x89, 0x70, 0xff, 0x04, \
+	0x86, 0x62, 0x4f, 0x55, 0x0e, 0x93, 0x13, 0x7a, 0x88, 0x25, 0xb6, 0x50, \
+	0xc3, 0xcb, 0xbc, 0xb8, 0x3f, 0x53, 0x03, 0x2a, 0x2f, 0x2a, 0x5f, 0x87, \
+	0x49, 0x7c, 0xa5, 0x8a, 0xe8, 0x19, 0xaa, 0x0f, 0x0d, 0x02, 0x31, 0x37
 #define TEST_HTTP2_HEADERS_POST_DYNAMIC_STREAM_1_PRIORITY \
 	0x00, 0x00, 0x35, 0x01, 0x24, 0x00, 0x00, 0x00, TEST_STREAM_ID_1, \
 	0x00, 0x00, 0x00, 0x00, 0x64, \
@@ -268,6 +274,11 @@ BUILD_ASSERT(sizeof(long_payload) - 1 > CONFIG_HTTP_SERVER_CLIENT_BUFFER_SIZE,
 	0x00, 0x00, 0x11, 0x00, 0x01, 0x00, 0x00, 0x00, TEST_STREAM_ID_1, \
 	0x54, 0x65, 0x73, 0x74, 0x20, 0x64, 0x79, 0x6e, 0x61, 0x6d, 0x69, 0x63, \
 	0x20, 0x50, 0x4f, 0x53, 0x54
+/* A body that differs from the one on stream 1 */
+#define TEST_HTTP2_DATA_POST_DYNAMIC_STREAM_2 \
+	0x00, 0x00, 0x11, 0x00, 0x01, 0x00, 0x00, 0x00, TEST_STREAM_ID_2, \
+	0x52, 0x65, 0x66, 0x75, 0x73, 0x65, 0x64, 0x20, 0x50, 0x4f, 0x53, 0x54, \
+	0x20, 0x62, 0x6f, 0x64, 0x79
 #define TEST_HTTP2_DATA_POST_DYNAMIC_STREAM_1_PADDED \
 	0x00, 0x00, 0x34, 0x00, 0x09, 0x00, 0x00, 0x00, TEST_STREAM_ID_1, 0x22, \
 	0x54, 0x65, 0x73, 0x74, 0x20, 0x64, 0x79, 0x6e, 0x61, 0x6d, 0x69, 0x63, \
@@ -351,6 +362,48 @@ BUILD_ASSERT(sizeof(long_payload) - 1 > CONFIG_HTTP_SERVER_CLIENT_BUFFER_SIZE,
 	0x93, 0x13, 0x7a, 0x88, 0x25, 0xb6, 0x50, 0xc3, 0xcb, 0xbc, 0xb8, 0x3f, \
 	0x53, 0x03, 0x2a, 0x2f, 0x2a, 0x5f, 0x87, 0x49, 0x7c, 0xa5, 0x8a, 0xe8, \
 	0x19, 0xaa
+#define TEST_HTTP2_HEADERS_HEAD_DYNAMIC_STREAM_1 \
+	0x00, 0x00, 0x30, 0x01, 0x05, 0x00, 0x00, 0x00, TEST_STREAM_ID_1, \
+	0x42, 0x04, 0x48, 0x45, 0x41, 0x44, 0x86, 0x41, 0x87, 0x0b, \
+	0xe2, 0x5c, 0x0b, 0x89, 0x70, 0xff, 0x04, 0x86, 0x62, 0x4f, 0x55, 0x0e, \
+	0x93, 0x13, 0x7a, 0x88, 0x25, 0xb6, 0x50, 0xc3, 0xcb, 0xbc, 0xb8, 0x3f, \
+	0x53, 0x03, 0x2a, 0x2f, 0x2a, 0x5f, 0x87, 0x49, 0x7c, 0xa5, 0x8a, 0xe8, \
+	0x19, 0xaa
+#define TEST_HTTP2_HEADERS_HEAD_DYNAMIC_STREAM_2 \
+	0x00, 0x00, 0x30, 0x01, 0x05, 0x00, 0x00, 0x00, TEST_STREAM_ID_2, \
+	0x42, 0x04, 0x48, 0x45, 0x41, 0x44, 0x86, 0x41, 0x87, 0x0b, \
+	0xe2, 0x5c, 0x0b, 0x89, 0x70, 0xff, 0x04, 0x86, 0x62, 0x4f, 0x55, 0x0e, \
+	0x93, 0x13, 0x7a, 0x88, 0x25, 0xb6, 0x50, 0xc3, 0xcb, 0xbc, 0xb8, 0x3f, \
+	0x53, 0x03, 0x2a, 0x2f, 0x2a, 0x5f, 0x87, 0x49, 0x7c, 0xa5, 0x8a, 0xe8, \
+	0x19, 0xaa
+#define TEST_HTTP2_HEADERS_OPTIONS_DYNAMIC_STREAM_1 \
+	0x00, 0x00, 0x33, 0x01, 0x05, 0x00, 0x00, 0x00, TEST_STREAM_ID_1, \
+	0x42, 0x07, 0x4f, 0x50, 0x54, 0x49, 0x4f, 0x4e, 0x53, 0x86, 0x41, 0x87, 0x0b, \
+	0xe2, 0x5c, 0x0b, 0x89, 0x70, 0xff, 0x04, 0x86, 0x62, 0x4f, 0x55, 0x0e, \
+	0x93, 0x13, 0x7a, 0x88, 0x25, 0xb6, 0x50, 0xc3, 0xcb, 0xbc, 0xb8, 0x3f, \
+	0x53, 0x03, 0x2a, 0x2f, 0x2a, 0x5f, 0x87, 0x49, 0x7c, 0xa5, 0x8a, 0xe8, \
+	0x19, 0xaa
+#define TEST_HTTP2_HEADERS_OPTIONS_DYNAMIC_STREAM_2 \
+	0x00, 0x00, 0x33, 0x01, 0x05, 0x00, 0x00, 0x00, TEST_STREAM_ID_2, \
+	0x42, 0x07, 0x4f, 0x50, 0x54, 0x49, 0x4f, 0x4e, 0x53, 0x86, 0x41, 0x87, 0x0b, \
+	0xe2, 0x5c, 0x0b, 0x89, 0x70, 0xff, 0x04, 0x86, 0x62, 0x4f, 0x55, 0x0e, \
+	0x93, 0x13, 0x7a, 0x88, 0x25, 0xb6, 0x50, 0xc3, 0xcb, 0xbc, 0xb8, 0x3f, \
+	0x53, 0x03, 0x2a, 0x2f, 0x2a, 0x5f, 0x87, 0x49, 0x7c, 0xa5, 0x8a, 0xe8, \
+	0x19, 0xaa
+/* OPTIONS /params, a resource that only supports GET */
+#define TEST_HTTP2_HEADERS_OPTIONS_PARAMS_STREAM_1 \
+	0x00, 0x00, 0x34, 0x01, 0x05, 0x00, 0x00, 0x00, TEST_STREAM_ID_1, \
+	0x42, 0x07, 0x4f, 0x50, 0x54, 0x49, 0x4f, 0x4e, 0x53, 0x86, 0x41, 0x87, 0x0b, \
+	0xe2, 0x5c, 0x0b, 0x89, 0x70, 0xff, 0x04, 0x07, 0x2f, 0x70, 0x61, 0x72, \
+	0x61, 0x6d, 0x73, 0x7a, 0x88, 0x25, 0xb6, 0x50, 0xc3, 0xcb, 0xbc, 0xb8, 0x3f, \
+	0x53, 0x03, 0x2a, 0x2f, 0x2a, 0x5f, 0x87, 0x49, 0x7c, 0xa5, 0x8a, 0xe8, \
+	0x19, 0xaa
+#define TEST_HTTP2_HEADERS_GET_DYNAMIC_STREAM_2 \
+	0x00, 0x00, 0x2b, 0x01, 0x05, 0x00, 0x00, 0x00, TEST_STREAM_ID_2, \
+	0x82, 0x86, 0x41, 0x87, 0x0b, 0xe2, 0x5c, 0x0b, 0x89, 0x70, 0xff, 0x04, \
+	0x86, 0x62, 0x4f, 0x55, 0x0e, 0x93, 0x13, 0x7a, 0x88, 0x25, 0xb6, 0x50, \
+	0xc3, 0xcb, 0xbc, 0xb8, 0x3f, 0x53, 0x03, 0x2a, 0x2f, 0x2a, 0x5f, 0x87, \
+	0x49, 0x7c, 0xa5, 0x8a, 0xe8, 0x19, 0xaa
 #define TEST_HTTP2_HEADERS_POST_ROOT_STREAM_1 \
 	0x00, 0x00, 0x21, 0x01, 0x05, 0x00, 0x00, 0x00, TEST_STREAM_ID_1, \
 	0x83, 0x84, 0x86, 0x41, 0x8a, 0x0b, 0xe2, 0x5c, 0x0b, 0x89, 0x70, 0xdc, \
@@ -382,6 +435,8 @@ HTTP_RESOURCE_DEFINE(static_resource, test_http_service, "/",
 static uint8_t dynamic_payload[32];
 static size_t dynamic_payload_len = sizeof(dynamic_payload);
 static bool dynamic_error;
+/* The error that dynamic_cb() returns when dynamic_error is set */
+static int dynamic_error_ret;
 static bool dynamic_complete;
 static int dynamic_final_count;
 
@@ -403,7 +458,7 @@ static int dynamic_cb(struct http_client_ctx *client, enum http_transaction_stat
 	}
 
 	if (dynamic_error) {
-		return -ENOMEM;
+		return dynamic_error_ret;
 	}
 
 	switch (client->method) {
@@ -413,6 +468,7 @@ static int dynamic_cb(struct http_client_ctx *client, enum http_transaction_stat
 		response_ctx->final_chunk = true;
 		break;
 	case HTTP_DELETE:
+	case HTTP_OPTIONS:
 		response_ctx->body = NULL;
 		response_ctx->body_len = 0;
 		response_ctx->final_chunk = true;
@@ -449,7 +505,8 @@ struct http_resource_detail_dynamic dynamic_detail = {
 		.type = HTTP_RESOURCE_TYPE_DYNAMIC,
 		.bitmask_of_supported_http_methods =
 			BIT(HTTP_GET) | BIT(HTTP_DELETE) | BIT(HTTP_POST) |
-			BIT(HTTP_PUT) | BIT(HTTP_PATCH),
+			BIT(HTTP_PUT) | BIT(HTTP_PATCH) | BIT(HTTP_HEAD) |
+			BIT(HTTP_OPTIONS),
 		.content_type = "text/plain",
 	},
 	.cb = dynamic_cb,
@@ -1964,7 +2021,7 @@ ZTEST(server_function_tests, test_http1_upgrade_websocket_disabled_get)
 
 ZTEST(server_function_tests, test_http1_upgrade_unknown_post)
 {
-	static const char expected_response[] = "HTTP/1.1 200\r\n"
+	static const char expected_response[] = "HTTP/1.1 200 \r\n"
 						"Transfer-Encoding: chunked\r\n"
 						"Content-Type: text/plain\r\n"
 						"\r\n"
@@ -2262,7 +2319,7 @@ static void common_verify_http1_dynamic_post(const char *method)
 		"Content-Length: 17\r\n"
 		"\r\n"
 		TEST_DYNAMIC_POST_PAYLOAD;
-	static const char expected_response[] = "HTTP/1.1 200\r\n"
+	static const char expected_response[] = "HTTP/1.1 200 \r\n"
 						"Transfer-Encoding: chunked\r\n"
 						"Content-Type: text/plain\r\n"
 						"\r\n"
@@ -2297,7 +2354,7 @@ ZTEST(server_function_tests, test_http1_dynamic_post)
 /* Send a chunked POST in the given parts and verify the application gets only the chunk data */
 static void verify_http1_dynamic_post_chunked(const char *const parts[], size_t part_count)
 {
-	static const char expected_response[] = "HTTP/1.1 200\r\n"
+	static const char expected_response[] = "HTTP/1.1 200 \r\n"
 						"Transfer-Encoding: chunked\r\n"
 						"Content-Type: text/plain\r\n"
 						"\r\n"
@@ -2527,7 +2584,7 @@ ZTEST(server_function_tests, test_http1_dynamic_get)
 		"Accept: */*\r\n"
 		"Accept-Encoding: deflate, gzip, br\r\n"
 		"\r\n";
-	static const char expected_response[] = "HTTP/1.1 200\r\n"
+	static const char expected_response[] = "HTTP/1.1 200 \r\n"
 						"Transfer-Encoding: chunked\r\n"
 						"Content-Type: text/plain\r\n"
 						"\r\n"
@@ -2623,6 +2680,307 @@ ZTEST(server_function_tests, test_http2_dynamic_delete)
 	expect_http2_headers_frame(&offset, TEST_STREAM_ID_1,
 				   HTTP2_FLAG_END_HEADERS | HTTP2_FLAG_END_STREAM,
 				   NULL, 0);
+}
+
+/* HEAD is answered with the headers of a response, without the application. */
+ZTEST(server_function_tests, test_http2_dynamic_head)
+{
+	static const uint8_t request_head_dynamic[] = {
+		TEST_HTTP2_MAGIC,
+		TEST_HTTP2_SETTINGS,
+		TEST_HTTP2_SETTINGS_ACK,
+		TEST_HTTP2_HEADERS_HEAD_DYNAMIC_STREAM_1,
+		TEST_HTTP2_GOAWAY,
+	};
+	const struct http_header expected_headers[] = {
+		{.name = ":status", .value = "200"},
+		{.name = "content-type", .value = "text/plain"},
+	};
+	size_t offset = 0;
+	int ret;
+
+	ret = zsock_send(client_fd, request_head_dynamic, sizeof(request_head_dynamic), 0);
+	zassert_not_equal(ret, -1, "send() failed (%d)", errno);
+
+	memset(buf, 0, sizeof(buf));
+
+	expect_http2_settings_frame(&offset, false);
+	expect_http2_settings_frame(&offset, true);
+	expect_http2_headers_frame(&offset, TEST_STREAM_ID_1,
+				   HTTP2_FLAG_END_HEADERS | HTTP2_FLAG_END_STREAM,
+				   expected_headers, ARRAY_SIZE(expected_headers));
+	zassert_false(dynamic_complete, "Application called for HEAD");
+}
+
+/* HEAD on one stream does not release a resource the client holds for a
+ * request on another stream, here a POST that still waits for its body.
+ */
+ZTEST(server_function_tests, test_http2_dynamic_head_keeps_holder)
+{
+	static const uint8_t request_post_head[] = {
+		TEST_HTTP2_MAGIC,
+		TEST_HTTP2_SETTINGS,
+		TEST_HTTP2_SETTINGS_ACK,
+		TEST_HTTP2_HEADERS_POST_DYNAMIC_STREAM_1,
+		TEST_HTTP2_HEADERS_HEAD_DYNAMIC_STREAM_2,
+	};
+	size_t offset = 0;
+	int ret;
+
+	ret = zsock_send(client_fd, request_post_head, sizeof(request_post_head), 0);
+	zassert_not_equal(ret, -1, "send() failed (%d)", errno);
+
+	memset(buf, 0, sizeof(buf));
+
+	expect_http2_settings_frame(&offset, false);
+	expect_http2_settings_frame(&offset, true);
+	expect_http2_headers_frame(&offset, TEST_STREAM_ID_2,
+				   HTTP2_FLAG_END_HEADERS | HTTP2_FLAG_END_STREAM, NULL, 0);
+
+	/* Let the server finish with the HEAD request. */
+	k_msleep(10);
+	zassert_not_null(dynamic_detail.holder, "HEAD released the resource of the POST");
+}
+
+/* HEAD does not need the resource, so it is answered while another client
+ * holds it, and the connection stays open.
+ */
+ZTEST(server_function_tests, test_http2_dynamic_head_other_holder)
+{
+	static const uint8_t request_head_dynamic[] = {
+		TEST_HTTP2_MAGIC,
+		TEST_HTTP2_SETTINGS,
+		TEST_HTTP2_SETTINGS_ACK,
+		TEST_HTTP2_HEADERS_HEAD_DYNAMIC_STREAM_1,
+	};
+	static const uint8_t request_head_dynamic_2[] = {
+		TEST_HTTP2_HEADERS_HEAD_DYNAMIC_STREAM_2,
+	};
+	static struct http_client_ctx other_client;
+	const struct http_header expected_headers[] = {
+		{.name = ":status", .value = "200"},
+	};
+	size_t offset = 0;
+	int ret;
+
+	dynamic_detail.holder = &other_client;
+
+	ret = zsock_send(client_fd, request_head_dynamic, sizeof(request_head_dynamic), 0);
+	zassert_not_equal(ret, -1, "send() failed (%d)", errno);
+
+	memset(buf, 0, sizeof(buf));
+
+	expect_http2_settings_frame(&offset, false);
+	expect_http2_settings_frame(&offset, true);
+	expect_http2_headers_frame(&offset, TEST_STREAM_ID_1,
+				   HTTP2_FLAG_END_HEADERS | HTTP2_FLAG_END_STREAM,
+				   expected_headers, ARRAY_SIZE(expected_headers));
+
+	ret = zsock_send(client_fd, request_head_dynamic_2, sizeof(request_head_dynamic_2), 0);
+	zassert_not_equal(ret, -1, "send() failed (%d)", errno);
+
+	expect_http2_headers_frame(&offset, TEST_STREAM_ID_2,
+				   HTTP2_FLAG_END_HEADERS | HTTP2_FLAG_END_STREAM,
+				   expected_headers, ARRAY_SIZE(expected_headers));
+	zassert_equal(dynamic_detail.holder, &other_client, "HEAD changed the holder");
+}
+
+ZTEST(server_function_tests, test_http2_dynamic_options)
+{
+	static const uint8_t request_options_dynamic[] = {
+		TEST_HTTP2_MAGIC,
+		TEST_HTTP2_SETTINGS,
+		TEST_HTTP2_SETTINGS_ACK,
+		TEST_HTTP2_HEADERS_OPTIONS_DYNAMIC_STREAM_1,
+		TEST_HTTP2_GOAWAY,
+	};
+	const struct http_header expected_headers[] = {
+		{.name = ":status", .value = "200"},
+	};
+	size_t offset = 0;
+	int ret;
+
+	ret = zsock_send(client_fd, request_options_dynamic, sizeof(request_options_dynamic), 0);
+	zassert_not_equal(ret, -1, "send() failed (%d)", errno);
+
+	memset(buf, 0, sizeof(buf));
+
+	expect_http2_settings_frame(&offset, false);
+	expect_http2_settings_frame(&offset, true);
+	expect_http2_headers_frame(&offset, TEST_STREAM_ID_1,
+				   HTTP2_FLAG_END_HEADERS | HTTP2_FLAG_END_STREAM,
+				   expected_headers, ARRAY_SIZE(expected_headers));
+
+	/* Let the server finish with the request. */
+	k_msleep(10);
+	zassert_true(dynamic_complete, "Callback not called with transaction complete status");
+}
+
+/* While a POST on one stream still waits for its body, a request for the same
+ * resource on another stream of the client is refused on that stream only. It
+ * neither calls the application nor releases the resource of the POST.
+ */
+static void common_verify_http2_dynamic_in_use(const uint8_t *request, size_t request_len)
+{
+	const struct http_header expected_headers[] = {
+		{.name = ":status", .value = "409"},
+	};
+	size_t offset = 0;
+	int ret;
+
+	ret = zsock_send(client_fd, request, request_len, 0);
+	zassert_not_equal(ret, -1, "send() failed (%d)", errno);
+
+	memset(buf, 0, sizeof(buf));
+
+	expect_http2_settings_frame(&offset, false);
+	expect_http2_settings_frame(&offset, true);
+	expect_http2_headers_frame(&offset, TEST_STREAM_ID_2,
+				   HTTP2_FLAG_END_HEADERS | HTTP2_FLAG_END_STREAM,
+				   expected_headers, ARRAY_SIZE(expected_headers));
+
+	/* Let the server finish with the refused request. */
+	k_msleep(10);
+	zassert_not_null(dynamic_detail.holder, "The resource of the POST was released");
+	zassert_false(dynamic_complete, "Application called for the refused request");
+
+	/* The connection is still open, the POST can go on. */
+	ret = zsock_recv(client_fd, buf, sizeof(buf), ZSOCK_MSG_DONTWAIT);
+	zassert_equal(ret, -1, "Connection closed or unexpected data (%d)", ret);
+	zassert_equal(errno, EAGAIN, "Unexpected errno (%d)", errno);
+}
+
+/* A refused POST still sends its body. The body is dropped, and the POST on
+ * the first stream completes with its own data.
+ */
+ZTEST(server_function_tests, test_http2_dynamic_post_in_use)
+{
+	static const uint8_t request_post_post[] = {
+		TEST_HTTP2_MAGIC,
+		TEST_HTTP2_SETTINGS,
+		TEST_HTTP2_SETTINGS_ACK,
+		TEST_HTTP2_HEADERS_POST_DYNAMIC_STREAM_1,
+		TEST_HTTP2_HEADERS_POST_DYNAMIC_STREAM_2,
+		TEST_HTTP2_DATA_POST_DYNAMIC_STREAM_2,
+		TEST_HTTP2_DATA_POST_DYNAMIC_STREAM_1,
+		TEST_HTTP2_GOAWAY,
+	};
+	const struct http_header expected_headers[] = {
+		{.name = ":status", .value = "409"},
+	};
+	struct http2_frame frame;
+	size_t offset = 0;
+	int ret;
+
+	ret = zsock_send(client_fd, request_post_post, sizeof(request_post_post), 0);
+	zassert_not_equal(ret, -1, "send() failed (%d)", errno);
+
+	memset(buf, 0, sizeof(buf));
+
+	expect_http2_settings_frame(&offset, false);
+	expect_http2_settings_frame(&offset, true);
+	expect_http2_headers_frame(&offset, TEST_STREAM_ID_2,
+				   HTTP2_FLAG_END_HEADERS | HTTP2_FLAG_END_STREAM,
+				   expected_headers, ARRAY_SIZE(expected_headers));
+
+	/* The window updates for both bodies, and the response to the first POST. */
+	do {
+		test_get_frame_header(&offset, &frame);
+		zassert_true(frame.type == HTTP2_WINDOW_UPDATE_FRAME ||
+			     frame.type == HTTP2_HEADERS_FRAME,
+			     "Unexpected frame type %u", frame.type);
+		test_read_data(&offset, frame.length);
+		test_consume_data(&offset, frame.length);
+	} while (frame.type != HTTP2_HEADERS_FRAME);
+
+	zassert_equal(frame.stream_identifier, TEST_STREAM_ID_1, "Invalid headers frame stream ID");
+	zassert_equal(frame.flags, HTTP2_FLAG_END_HEADERS | HTTP2_FLAG_END_STREAM,
+		      "Unexpected flags received (%x)", frame.flags);
+
+	zassert_equal(dynamic_payload_len, strlen(TEST_DYNAMIC_POST_PAYLOAD),
+		      "Wrong dynamic resource length");
+	zassert_mem_equal(dynamic_payload, TEST_DYNAMIC_POST_PAYLOAD, dynamic_payload_len,
+			  "Wrong dynamic resource data");
+	zassert_equal(dynamic_final_count, 1, "Final data reported %d times", dynamic_final_count);
+	zassert_true(dynamic_complete, "Callback not called with transaction complete status");
+}
+
+ZTEST(server_function_tests, test_http2_dynamic_options_in_use)
+{
+	static const uint8_t request_post_options[] = {
+		TEST_HTTP2_MAGIC,
+		TEST_HTTP2_SETTINGS,
+		TEST_HTTP2_SETTINGS_ACK,
+		TEST_HTTP2_HEADERS_POST_DYNAMIC_STREAM_1,
+		TEST_HTTP2_HEADERS_OPTIONS_DYNAMIC_STREAM_2,
+	};
+
+	common_verify_http2_dynamic_in_use(request_post_options, sizeof(request_post_options));
+}
+
+ZTEST(server_function_tests, test_http2_dynamic_get_in_use)
+{
+	static const uint8_t request_post_get[] = {
+		TEST_HTTP2_MAGIC,
+		TEST_HTTP2_SETTINGS,
+		TEST_HTTP2_SETTINGS_ACK,
+		TEST_HTTP2_HEADERS_POST_DYNAMIC_STREAM_1,
+		TEST_HTTP2_HEADERS_GET_DYNAMIC_STREAM_2,
+	};
+
+	common_verify_http2_dynamic_in_use(request_post_get, sizeof(request_post_get));
+}
+
+/* A method the resource does not support is refused with 405, as over HTTP/1. */
+ZTEST(server_function_tests, test_http2_dynamic_options_not_allowed)
+{
+	static const uint8_t request_options_dynamic[] = {
+		TEST_HTTP2_MAGIC,
+		TEST_HTTP2_SETTINGS,
+		TEST_HTTP2_SETTINGS_ACK,
+		TEST_HTTP2_HEADERS_OPTIONS_PARAMS_STREAM_1,
+		TEST_HTTP2_GOAWAY,
+	};
+	const struct http_header expected_headers[] = {
+		{.name = ":status", .value = "405"},
+	};
+	size_t offset = 0;
+	int ret;
+
+	ret = zsock_send(client_fd, request_options_dynamic, sizeof(request_options_dynamic), 0);
+	zassert_not_equal(ret, -1, "send() failed (%d)", errno);
+
+	memset(buf, 0, sizeof(buf));
+
+	expect_http2_settings_frame(&offset, false);
+	expect_http2_settings_frame(&offset, true);
+	expect_http2_headers_frame(&offset, TEST_STREAM_ID_1,
+				   HTTP2_FLAG_END_HEADERS | HTTP2_FLAG_END_STREAM,
+				   expected_headers, ARRAY_SIZE(expected_headers));
+}
+
+ZTEST(server_function_tests, test_http1_dynamic_head)
+{
+	static const char http1_request[] =
+		"HEAD /dynamic HTTP/1.1\r\n"
+		"Host: 127.0.0.1:8080\r\n"
+		"User-Agent: curl/7.68.0\r\n"
+		"\r\n";
+	static const char expected_response[] = "HTTP/1.1 200 OK\r\n"
+						"Content-Type: text/plain\r\n"
+						"\r\n";
+	size_t offset = 0;
+	int ret;
+
+	ret = zsock_send(client_fd, http1_request, strlen(http1_request), 0);
+	zassert_not_equal(ret, -1, "send() failed (%d)", errno);
+
+	memset(buf, 0, sizeof(buf));
+
+	test_read_data(&offset, sizeof(expected_response) - 1);
+	zassert_mem_equal(buf, expected_response, sizeof(expected_response) - 1,
+			  "Received data doesn't match expected response");
+	zassert_false(dynamic_complete, "Application called for HEAD");
 }
 
 ZTEST(server_function_tests, test_http1_dynamic_upgrade_delete)
@@ -2942,7 +3300,7 @@ ZTEST(server_function_tests, test_http1_dynamic_delete)
 		"Host: 127.0.0.1:8080\r\n"
 		"User-Agent: curl/7.68.0\r\n"
 		"\r\n";
-	static const char expected_response[] = "HTTP/1.1 200\r\n"
+	static const char expected_response[] = "HTTP/1.1 200 \r\n"
 						"Transfer-Encoding: chunked\r\n"
 						"Content-Type: text/plain\r\n"
 						"\r\n"
@@ -2970,7 +3328,7 @@ static const struct http1_exchange followup_delete = {
 	.request = "DELETE /dynamic HTTP/1.1\r\n"
 		   "Host: 127.0.0.1:8080\r\n"
 		   "\r\n",
-	.response = "HTTP/1.1 200\r\n"
+	.response = "HTTP/1.1 200 \r\n"
 		    "Transfer-Encoding: chunked\r\n"
 		    "Content-Type: text/plain\r\n"
 		    "\r\n"
@@ -3095,7 +3453,7 @@ ZTEST(server_function_tests, test_http1_not_found_split_body)
 
 ZTEST(server_function_tests, test_http1_dynamic_get_split_body)
 {
-	static const char expected_response[] = "HTTP/1.1 200\r\n"
+	static const char expected_response[] = "HTTP/1.1 200 \r\n"
 						"Transfer-Encoding: chunked\r\n"
 						"Content-Type: text/plain\r\n"
 						"\r\n"
@@ -3114,7 +3472,7 @@ ZTEST(server_function_tests, test_http1_dynamic_get_split_body)
 
 ZTEST(server_function_tests, test_http1_dynamic_post_split_body)
 {
-	static const char expected_response[] = "HTTP/1.1 200\r\n"
+	static const char expected_response[] = "HTTP/1.1 200 \r\n"
 						"Transfer-Encoding: chunked\r\n"
 						"Content-Type: text/plain\r\n"
 						"\r\n"
@@ -3238,7 +3596,7 @@ ZTEST(server_function_tests, test_http1_dynamic_get_params)
 		"User-Agent: curl/7.68.0\r\n"
 		"Accept: */*\r\n"
 		"\r\n";
-	static const char expected_response[] = "HTTP/1.1 200\r\n"
+	static const char expected_response[] = "HTTP/1.1 200 \r\n"
 						"Transfer-Encoding: chunked\r\n"
 						"Content-Type: text/plain\r\n"
 						"\r\n"
@@ -3843,6 +4201,76 @@ ZTEST(server_function_tests, test_http1_upgrade_settings_too_long)
 		"\r\n");
 }
 
+/* The server upgrades with the given HTTP2-Settings header and serves the
+ * static resource over HTTP/2.
+ */
+static void common_verify_http1_upgrade_settings_applied(const char *settings)
+{
+	char request[256];
+	size_t offset = 0;
+	int len;
+	int ret;
+
+	len = snprintk(request, sizeof(request),
+		       "GET / HTTP/1.1\r\n"
+		       "Host: 127.0.0.1:8080\r\n"
+		       "Connection: Upgrade, HTTP2-Settings\r\n"
+		       "Upgrade: h2c\r\n"
+		       "%s"
+		       "\r\n",
+		       settings);
+	zassert_true(len > 0 && len < sizeof(request), "Request does not fit");
+
+	ret = zsock_send(client_fd, request, len, 0);
+	zassert_not_equal(ret, -1, "send() failed (%d)", errno);
+
+	memset(buf, 0, sizeof(buf));
+
+	expect_http1_switching_protocols(&offset);
+	expect_http2_settings_frame(&offset, false);
+	expect_http2_headers_frame(&offset, UPGRADE_STREAM_ID, HTTP2_FLAG_END_HEADERS, NULL, 0);
+	expect_http2_data_frame(&offset, UPGRADE_STREAM_ID, TEST_STATIC_PAYLOAD,
+				strlen(TEST_STATIC_PAYLOAD), HTTP2_FLAG_END_STREAM);
+}
+
+/* Whitespace around a field value is not part of it */
+ZTEST(server_function_tests, test_http1_upgrade_settings_trailing_whitespace)
+{
+	common_verify_http1_upgrade_settings_applied(
+		"HTTP2-Settings: \t " TEST_UPGRADE_SETTING " \t \r\n");
+}
+
+/* Eight settings fill the buffer, the trailing whitespace does not fit */
+ZTEST(server_function_tests, test_http1_upgrade_settings_full_trailing_whitespace)
+{
+	common_verify_http1_upgrade_settings_applied(
+		"HTTP2-Settings: "
+		TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING
+		TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING
+		TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING
+		"  \r\n");
+}
+
+/* Whitespace inside the value is not base64url. Two spaces keep the length
+ * valid for base64url, so the value is rejected for the spaces themselves.
+ */
+ZTEST(server_function_tests, test_http1_upgrade_settings_inner_whitespace)
+{
+	common_verify_http1_upgrade_settings_ignored(
+		"HTTP2-Settings: " TEST_UPGRADE_SETTING "  " TEST_UPGRADE_SETTING "\r\n");
+}
+
+/* Eight settings fill the buffer, the value continues after whitespace */
+ZTEST(server_function_tests, test_http1_upgrade_settings_full_inner_whitespace)
+{
+	common_verify_http1_upgrade_settings_ignored(
+		"HTTP2-Settings: "
+		TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING
+		TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING
+		TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING
+		" AA\r\n");
+}
+
 /* An h2c upgrade without "Connection: Upgrade" is ignored, and so are its
  * settings. HTTP/2 that follows on the same connection starts from the
  * default initial window, so a stream window can be raised by 1.
@@ -4441,7 +4869,7 @@ ZTEST(server_function_tests, test_http2_rst_stream)
 	zassert_equal(ret, 0, "Connection should've been closed");
 }
 
-static const char http1_header_capture_common_response[] = "HTTP/1.1 200\r\n"
+static const char http1_header_capture_common_response[] = "HTTP/1.1 200 \r\n"
 							   "Transfer-Encoding: chunked\r\n"
 							   "Content-Type: text/plain\r\n"
 							   "\r\n"
@@ -4829,7 +5257,7 @@ static void test_http2_dynamic_response_headers_default(const struct http_header
 
 static void test_http1_dynamic_response_header_none(bool post)
 {
-	static const char response[] = "HTTP/1.1 200\r\n"
+	static const char response[] = "HTTP/1.1 200 \r\n"
 				       "Transfer-Encoding: chunked\r\n"
 				       "Content-Type: text/plain\r\n"
 				       "\r\n"
@@ -4876,7 +5304,7 @@ ZTEST(server_function_tests, test_http2_dynamic_post_response_header_none)
 
 static void test_http1_dynamic_response_header_422(bool post)
 {
-	static const char response[] = "HTTP/1.1 422\r\n"
+	static const char response[] = "HTTP/1.1 422 \r\n"
 				       "Transfer-Encoding: chunked\r\n"
 				       "Content-Type: text/plain\r\n"
 				       "\r\n"
@@ -4943,7 +5371,7 @@ static void test_http1_dynamic_response_header_no_body(uint8_t variant, const ch
 
 static void test_http1_dynamic_response_header_204(bool post)
 {
-	static const char response[] = "HTTP/1.1 204\r\n"
+	static const char response[] = "HTTP/1.1 204 \r\n"
 				       "Content-Type: text/plain\r\n"
 				       "\r\n";
 
@@ -4963,7 +5391,7 @@ ZTEST(server_function_tests, test_http1_dynamic_post_response_header_204)
 
 ZTEST(server_function_tests, test_http1_dynamic_get_response_header_304)
 {
-	static const char response[] = "HTTP/1.1 304\r\n"
+	static const char response[] = "HTTP/1.1 304 \r\n"
 				       "Content-Type: text/plain\r\n"
 				       "\r\n";
 
@@ -4997,7 +5425,7 @@ ZTEST(server_function_tests, test_http2_dynamic_post_response_header_422)
 
 static void test_http1_dynamic_response_header_extra(bool post)
 {
-	static const char response[] = "HTTP/1.1 200\r\n"
+	static const char response[] = "HTTP/1.1 200 \r\n"
 				       "Transfer-Encoding: chunked\r\n"
 				       "Test-Header: test_data\r\n"
 				       "Content-Type: text/plain\r\n"
@@ -5106,7 +5534,7 @@ ZTEST(server_function_tests, test_http2_dynamic_response_header_upgrade)
 
 static void test_http1_dynamic_response_header_override(bool post)
 {
-	static const char response[] = "HTTP/1.1 200\r\n"
+	static const char response[] = "HTTP/1.1 200 \r\n"
 				       "Transfer-Encoding: chunked\r\n"
 				       "Content-Type: application/json\r\n"
 				       "\r\n"
@@ -5129,7 +5557,7 @@ ZTEST(server_function_tests, test_http1_dynamic_post_response_header_override)
 
 static void test_http1_dynamic_response_header_long_name(bool post)
 {
-	static const char response[] = "HTTP/1.1 200\r\n"
+	static const char response[] = "HTTP/1.1 200 \r\n"
 				       "Transfer-Encoding: chunked\r\n"
 				       TEST_LONG_HEADER_NAME ": test_data\r\n"
 				       "Content-Type: text/plain\r\n"
@@ -5160,7 +5588,7 @@ static void test_http1_dynamic_response_long_content_type(bool post)
 					   "Accept: */*\r\n"
 					   "Content-Length: 17\r\n"
 					   "\r\n" TEST_DYNAMIC_POST_PAYLOAD;
-	static const char response[] = "HTTP/1.1 200\r\n"
+	static const char response[] = "HTTP/1.1 200 \r\n"
 				       "Transfer-Encoding: chunked\r\n"
 				       "Content-Type: " TEST_LONG_CONTENT_TYPE "\r\n"
 				       "\r\n"
@@ -5207,7 +5635,7 @@ ZTEST(server_function_tests, test_http2_dynamic_post_response_header_override)
 
 static void test_http1_dynamic_response_header_separate(bool post)
 {
-	static const char response[] = "HTTP/1.1 200\r\n"
+	static const char response[] = "HTTP/1.1 200 \r\n"
 				       "Transfer-Encoding: chunked\r\n"
 				       "Test-Header: test_data\r\n"
 				       "Content-Type: text/plain\r\n"
@@ -5257,7 +5685,7 @@ ZTEST(server_function_tests, test_http2_dynamic_post_response_header_separate)
 
 static void test_http1_dynamic_response_header_combined(bool post)
 {
-	static const char response[] = "HTTP/1.1 200\r\n"
+	static const char response[] = "HTTP/1.1 200 \r\n"
 				       "Transfer-Encoding: chunked\r\n"
 				       "Test-Header: test_data\r\n"
 				       "Content-Type: text/plain\r\n"
@@ -5349,7 +5777,7 @@ ZTEST(server_function_tests, test_http2_dynamic_post_no_body_response_header_422
 
 ZTEST(server_function_tests, test_http1_dynamic_get_response_header_long)
 {
-	static const char response[] = "HTTP/1.1 200\r\n"
+	static const char response[] = "HTTP/1.1 200 \r\n"
 				       "Transfer-Encoding: chunked\r\n"
 				       "Content-Type: text/plain\r\n"
 				       "\r\n"
@@ -5368,7 +5796,7 @@ ZTEST(server_function_tests, test_http1_dynamic_post_response_header_long)
 				      "Accept: */*\r\n"
 				      "Content-Length: 512\r\n"
 				      "\r\n" TEST_LONG_PAYLOAD_CHUNK_1 TEST_LONG_PAYLOAD_CHUNK_2;
-	static const char response[] = "HTTP/1.1 200\r\n"
+	static const char response[] = "HTTP/1.1 200 \r\n"
 				       "Transfer-Encoding: chunked\r\n"
 				       "Content-Type: text/plain\r\n"
 				       "\r\n"
@@ -5443,7 +5871,7 @@ ZTEST(server_function_tests, test_http2_dynamic_post_response_header_long)
 
 static void test_http1_dynamic_response_header_long_headers(bool post)
 {
-	static const char response[] = "HTTP/1.1 200\r\n"
+	static const char response[] = "HTTP/1.1 200 \r\n"
 				       "Transfer-Encoding: chunked\r\n"
 				       "Test-Header: test_data\r\n"
 				       "Test-Long-Header: " TEST_LONG_PAYLOAD_CHUNK_1 "\r\n"
@@ -5474,7 +5902,7 @@ static void test_sendall_iov(const struct socket_op_vtable *vtable, size_t max_w
 	static const char request[] = "GET /sendall_iov HTTP/1.1\r\n"
 				      "Accept: */*\r\n"
 				      "\r\n";
-	static const char response[] = "HTTP/1.1 200\r\n"
+	static const char response[] = "HTTP/1.1 200 \r\n"
 				       "Transfer-Encoding: chunked\r\n"
 				       "Content-Type: text/plain\r\n"
 				       "\r\n"
@@ -5559,7 +5987,7 @@ static void test_http1_dynamic_response_writes(bool post)
 					   "Accept: */*\r\n"
 					   "Content-Length: 17\r\n"
 					   "\r\n" TEST_DYNAMIC_POST_PAYLOAD;
-	static const char response[] = "HTTP/1.1 200\r\n"
+	static const char response[] = "HTTP/1.1 200 \r\n"
 				       "Transfer-Encoding: chunked\r\n"
 				       "Content-Type: text/plain\r\n"
 				       "\r\n"
@@ -5611,7 +6039,7 @@ ZTEST(server_function_tests, test_http1_dynamic_post_response_early_body)
 					    "\r\n"
 					    "Test dyn";
 	static const char request_part2[] = "amic POST";
-	static const char response_part1[] = "HTTP/1.1 200\r\n"
+	static const char response_part1[] = "HTTP/1.1 200 \r\n"
 					     "Transfer-Encoding: chunked\r\n"
 					     "Content-Type: text/plain\r\n"
 					     "\r\n"
@@ -5656,7 +6084,7 @@ static void test_http1_dynamic_post_response_early_no_body(uint8_t variant)
 					    "\r\n"
 					    "Test dyn";
 	static const char request_part2[] = "amic POST";
-	static const char response[] = "HTTP/1.1 204\r\n"
+	static const char response[] = "HTTP/1.1 204 \r\n"
 				       "Content-Type: text/plain\r\n"
 				       "\r\n";
 	size_t offset = 0;
@@ -5799,6 +6227,33 @@ ZTEST(server_function_tests, test_http1_500_internal_server_error)
 			  "Received data doesn't match expected response");
 }
 
+/* A resource callback can return -ETIMEDOUT for a reason of its own. That is
+ * not a send timeout, so the client must still get the 500 response.
+ */
+ZTEST(server_function_tests, test_http1_500_on_callback_timeout)
+{
+	static const char http1_request[] =
+		"GET /dynamic HTTP/1.1\r\n"
+		"Host: 127.0.0.1:8080\r\n"
+		"\r\n";
+	static const char expected_response[] =
+		"HTTP/1.1 500 Internal Server Error\r\n";
+	size_t offset = 0;
+	int ret;
+
+	dynamic_error = true;
+	dynamic_error_ret = -ETIMEDOUT;
+
+	ret = zsock_send(client_fd, http1_request, strlen(http1_request), 0);
+	zassert_not_equal(ret, -1, "send() failed (%d)", errno);
+
+	memset(buf, 0, sizeof(buf));
+
+	test_read_data(&offset, sizeof(expected_response) - 1);
+	zassert_mem_equal(buf, expected_response, sizeof(expected_response) - 1,
+			  "Received data doesn't match expected response");
+}
+
 ZTEST(server_function_tests, test_http1_upgrade_500_internal_server_error)
 {
 	static const char http1_request[] =
@@ -5870,6 +6325,40 @@ ZTEST(server_function_tests, test_http2_500_internal_server_error)
 	/* Expect data frame with reason but don't check the content as it may
 	 * depend on libc being used (i. e. string returned by strerror()).
 	 */
+	expect_http2_data_frame(&offset, TEST_STREAM_ID_1, NULL, 0,
+				HTTP2_FLAG_END_STREAM);
+}
+
+/* The HTTP/2 variant of test_http1_500_on_callback_timeout */
+ZTEST(server_function_tests, test_http2_500_on_callback_timeout)
+{
+	static const uint8_t request_get_dynamic[] = {
+		TEST_HTTP2_MAGIC,
+		TEST_HTTP2_SETTINGS,
+		TEST_HTTP2_SETTINGS_ACK,
+		TEST_HTTP2_HEADERS_GET_DYNAMIC_STREAM_1,
+		TEST_HTTP2_GOAWAY,
+	};
+	const struct http_header expected_headers[] = {
+		{.name = ":status", .value = "500"}
+	};
+	size_t offset = 0;
+	int ret;
+
+	dynamic_error = true;
+	dynamic_error_ret = -ETIMEDOUT;
+
+	ret = zsock_send(client_fd, request_get_dynamic,
+			 sizeof(request_get_dynamic), 0);
+	zassert_not_equal(ret, -1, "send() failed (%d)", errno);
+
+	memset(buf, 0, sizeof(buf));
+
+	expect_http2_settings_frame(&offset, false);
+	expect_http2_settings_frame(&offset, true);
+	expect_http2_headers_frame(&offset, TEST_STREAM_ID_1,
+				   HTTP2_FLAG_END_HEADERS,
+				   expected_headers, 1);
 	expect_http2_data_frame(&offset, TEST_STREAM_ID_1, NULL, 0,
 				HTTP2_FLAG_END_STREAM);
 }
@@ -6375,6 +6864,43 @@ ZTEST(server_function_tests, test_http2_static_fs)
 	expect_http2_headers_frame(&offset, TEST_STREAM_ID_2, HTTP2_FLAG_END_HEADERS, NULL, 0);
 	expect_http2_data_frame(&offset, TEST_STREAM_ID_2, TEST_STATIC_FS_PAYLOAD,
 				strlen(TEST_STATIC_FS_PAYLOAD), HTTP2_FLAG_END_STREAM);
+}
+
+/* A response to an empty file has no content, so its HEADERS frame must end
+ * the stream.
+ */
+ZTEST(server_function_tests, test_http2_static_fs_empty_file)
+{
+	static const uint8_t request_get_static_fs[] = {
+		TEST_HTTP2_MAGIC,
+		TEST_HTTP2_SETTINGS,
+		TEST_HTTP2_SETTINGS_ACK,
+		TEST_HTTP2_HEADERS_GET_STATIC_FS(TEST_STREAM_ID_1),
+	};
+	struct fs_file_t file;
+	size_t offset = 0;
+	int ret;
+
+	ret = setup_fs("");
+	zassert_equal(ret, TC_PASS, "Failed to mount fs");
+
+	/* Empty the file the setup wrote */
+	fs_file_t_init(&file);
+	ret = fs_open(&file, TEST_DIR_PATH "/" TEST_FILE, FS_O_WRITE | FS_O_TRUNC);
+	zassert_ok(ret, "Failed to truncate the file (%d)", ret);
+	ret = fs_close(&file);
+	zassert_ok(ret, "Failed to close the file (%d)", ret);
+
+	ret = zsock_send(client_fd, request_get_static_fs, sizeof(request_get_static_fs), 0);
+	zassert_not_equal(ret, -1, "send() failed (%d)", errno);
+
+	memset(buf, 0, sizeof(buf));
+
+	expect_http2_settings_frame(&offset, false);
+	expect_http2_settings_frame(&offset, true);
+	expect_http2_headers_frame(&offset, TEST_STREAM_ID_1,
+				   HTTP2_FLAG_END_HEADERS | HTTP2_FLAG_END_STREAM, NULL, 0);
+	zassert_equal(offset, 0, "Unexpected data after the headers");
 }
 
 /* HPACK-encoded "GET /static_file.html?v=1" request, encoded as above. */
@@ -7121,6 +7647,152 @@ ZTEST(server_function_tests, test_http2_static_fs_frame_size)
 
 #endif /* CONFIG_FILE_SYSTEM */
 
+#define FALLBACK_SERVER_PORT (SERVER_PORT + 1)
+
+static K_SEM_DEFINE(fallback_request_sem, 0, 1);
+static K_SEM_DEFINE(fallback_aborted_sem, 0, 1);
+
+static int fallback_cb(struct http_client_ctx *client, enum http_transaction_status status,
+		       const struct http_request_ctx *request_ctx,
+		       struct http_response_ctx *response_ctx, void *user_data)
+{
+	ARG_UNUSED(client);
+	ARG_UNUSED(request_ctx);
+	ARG_UNUSED(user_data);
+
+	switch (status) {
+	case HTTP_SERVER_TRANSACTION_ABORTED:
+		k_sem_give(&fallback_aborted_sem);
+		break;
+	case HTTP_SERVER_REQUEST_DATA_MORE:
+		k_sem_give(&fallback_request_sem);
+		break;
+	case HTTP_SERVER_REQUEST_DATA_FINAL:
+		response_ctx->final_chunk = true;
+		break;
+	default:
+		break;
+	}
+
+	return 0;
+}
+
+static struct http_resource_detail_dynamic fallback_detail = {
+	.common = {
+		.type = HTTP_RESOURCE_TYPE_DYNAMIC,
+		.bitmask_of_supported_http_methods = BIT(HTTP_POST),
+		.content_type = "text/plain",
+	},
+	.cb = fallback_cb,
+	.user_data = NULL,
+};
+
+/* A service with no resources of its own, every request ends up in the fallback. */
+static uint16_t fallback_service_port = FALLBACK_SERVER_PORT;
+HTTP_SERVICE_DEFINE_EMPTY(fallback_http_service, SERVER_IPV4_ADDR, &fallback_service_port, 2, 10,
+			  NULL, (struct http_resource_detail *)&fallback_detail, NULL);
+
+static int fallback_connect(void)
+{
+	struct net_sockaddr_in sa = { 0 };
+	struct timeval optval = {
+		.tv_sec = TIMEOUT_S,
+		.tv_usec = 0,
+	};
+	int fd;
+	int ret;
+
+	fd = zsock_socket(NET_AF_INET, NET_SOCK_STREAM, NET_IPPROTO_TCP);
+	zassert_true(fd >= 0, "Failed to create client socket (%d)", errno);
+
+	ret = zsock_setsockopt(fd, ZSOCK_SOL_SOCKET, ZSOCK_SO_RCVTIMEO, &optval, sizeof(optval));
+	zassert_ok(ret, "Failed to set timeout (%d)", errno);
+
+	sa.sin_family = NET_AF_INET;
+	sa.sin_port = net_htons(FALLBACK_SERVER_PORT);
+
+	ret = zsock_inet_pton(NET_AF_INET, SERVER_IPV4_ADDR, &sa.sin_addr.s_addr);
+	zassert_equal(ret, 1, "inet_pton() failed to convert %s", SERVER_IPV4_ADDR);
+
+	ret = zsock_connect(fd, (struct net_sockaddr *)&sa, sizeof(sa));
+	zassert_ok(ret, "Failed to connect (%d)", errno);
+
+	return fd;
+}
+
+/* Send a complete request to the fallback service and check the start of the response. */
+static void fallback_expect_response(const char *expected)
+{
+	static const char http1_request[] =
+		"POST /no_such_resource HTTP/1.1\r\n"
+		"Host: 127.0.0.1:8081\r\n"
+		"Content-Type: text/plain\r\n"
+		"Content-Length: 4\r\n\r\n"
+		"test";
+	size_t expected_len = strlen(expected);
+	size_t offset = 0;
+	int fd;
+	int ret;
+
+	fd = fallback_connect();
+
+	ret = zsock_send(fd, http1_request, sizeof(http1_request) - 1, 0);
+	zassert_equal(ret, sizeof(http1_request) - 1, "send() failed (%d)", errno);
+
+	memset(buf, 0, sizeof(buf));
+
+	while (offset < expected_len) {
+		ret = zsock_recv(fd, buf + offset, sizeof(buf) - offset, 0);
+		if (ret <= 0) {
+			break;
+		}
+
+		offset += ret;
+	}
+
+	(void)zsock_close(fd);
+
+	zassert_true(offset >= expected_len, "Response too short (%zu)", offset);
+	zassert_mem_equal(buf, expected, expected_len, "Unexpected response: %s", buf);
+}
+
+ZTEST(server_function_tests, test_http1_fallback_resource_abort)
+{
+	/* Only part of the announced body is sent, so the transaction stays open. */
+	static const char partial_request[] =
+		"POST /no_such_resource HTTP/1.1\r\n"
+		"Host: 127.0.0.1:8081\r\n"
+		"Content-Type: text/plain\r\n"
+		"Content-Length: 100\r\n\r\n"
+		"test";
+	int fd;
+	int ret;
+
+	k_sem_reset(&fallback_request_sem);
+	k_sem_reset(&fallback_aborted_sem);
+
+	fd = fallback_connect();
+
+	ret = zsock_send(fd, partial_request, sizeof(partial_request) - 1, 0);
+	zassert_equal(ret, sizeof(partial_request) - 1, "send() failed (%d)", errno);
+
+	ret = k_sem_take(&fallback_request_sem, K_SECONDS(TIMEOUT_S));
+	zassert_ok(ret, "Request did not reach the fallback resource");
+
+	/* The first client holds the resource, another one is refused. */
+	fallback_expect_response("HTTP/1.1 409 Conflict\r\n");
+
+	/* Drop the connection in the middle of the transaction. */
+	ret = zsock_close(fd);
+	zassert_ok(ret, "close() failed (%d)", errno);
+
+	ret = k_sem_take(&fallback_aborted_sem, K_SECONDS(TIMEOUT_S));
+	zassert_ok(ret, "Fallback resource not notified about the aborted transaction");
+
+	/* The resource must be free again. */
+	fallback_expect_response("HTTP/1.1 200 \r\n");
+}
+
 static void http_server_tests_before(void *fixture)
 {
 	struct net_sockaddr_in sa;
@@ -7138,9 +7810,11 @@ static void http_server_tests_before(void *fixture)
 	memset(&request_headers_clone2, 0, sizeof(request_headers_clone2));
 	dynamic_payload_len = 0;
 	dynamic_error = false;
+	dynamic_error_ret = -ENOMEM;
 	dynamic_complete = false;
 	dynamic_final_count = 0;
 	dynamic_response_headers_complete = false;
+	dynamic_detail.holder = NULL;
 
 	ret = http_server_start();
 	if (ret < 0) {

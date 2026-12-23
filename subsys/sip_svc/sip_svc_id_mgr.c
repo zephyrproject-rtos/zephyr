@@ -180,6 +180,7 @@ struct sip_svc_id_map *sip_svc_id_map_create(uint32_t size)
 		id_map->items[i].arg4 = NULL;
 		id_map->items[i].arg5 = NULL;
 		id_map->items[i].arg6 = NULL;
+		id_map->items[i].async_submitted = false;
 	}
 
 	return id_map;
@@ -235,6 +236,7 @@ int sip_svc_id_map_insert_item(struct sip_svc_id_map *id_map, uint32_t id, void 
 	id_map->items[i].arg4 = arg4;
 	id_map->items[i].arg5 = arg5;
 	id_map->items[i].arg6 = arg6;
+	id_map->items[i].async_submitted = false;
 
 	return 0;
 }
@@ -260,6 +262,7 @@ int sip_svc_id_map_remove_item(struct sip_svc_id_map *id_map, uint32_t id)
 	id_map->items[i].arg4 = NULL;
 	id_map->items[i].arg5 = NULL;
 	id_map->items[i].arg6 = NULL;
+	id_map->items[i].async_submitted = false;
 
 	return 0;
 }

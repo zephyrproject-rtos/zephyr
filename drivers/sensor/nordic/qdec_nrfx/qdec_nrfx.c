@@ -472,7 +472,7 @@ static int qdec_nrfx_init(const struct device *dev)
 			nrfx_qdec_irq_handler, &qdec_##inst##_data.qdec, 0);		    \
 	}										    \
 	PINCTRL_DT_DEFINE(DT_DRV_INST(inst));						    \
-	static struct qdec_nrfx_config qdec_##inst##_config = {				    \
+	static const struct qdec_nrfx_config qdec_##inst##_config = {			    \
 		.config = {								    \
 			.reportper = NRF_QDEC_REPORTPER_40,				    \
 			.sampleper = DT_STRING_TOKEN(DT_DRV_INST(inst), nordic_period),	    \

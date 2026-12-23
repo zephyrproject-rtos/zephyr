@@ -214,6 +214,22 @@ struct bt_hci_cmd_hdr {
 #define BT_LE_FEAT_BIT_FRAME_SPACE_UPDATE       65
 #define BT_LE_FEAT_BIT_SHORTER_CONN_INTERVALS   72
 #define BT_LE_FEAT_BIT_SHORTER_CONN_INTERVALS_HOST_SUPP  73
+/** Encryption Key Schedule feature bit */
+#define BT_LE_FEAT_BIT_EKS                      76
+/** High Data Throughput (LE HDT PHY) feature bit */
+#define BT_LE_FEAT_BIT_HDT                      77
+/** Receive HDT6 Rate feature bit */
+#define BT_LE_FEAT_BIT_HDT_RX_HDT6              78
+/** Transmit HDT6 Rate feature bit */
+#define BT_LE_FEAT_BIT_HDT_TX_HDT6              79
+/** Receive HDT7.5 Rate feature bit */
+#define BT_LE_FEAT_BIT_HDT_RX_HDT7_5            80
+/** Transmit HDT7.5 Rate feature bit */
+#define BT_LE_FEAT_BIT_HDT_TX_HDT7_5            81
+/** HDT Packet Format 1 feature bit */
+#define BT_LE_FEAT_BIT_HDT_PACKET_FORMAT1       82
+/** HDT Link Quality Feedback feature bit */
+#define BT_LE_FEAT_BIT_HDT_LINK_QUALITY_FEEDBACK 83
 
 #define BT_LE_FEAT_TEST(feat, n)                (feat[(n) >> 3] & \
 						 BIT((n) & 7))
@@ -304,6 +320,31 @@ struct bt_hci_cmd_hdr {
 						  BT_LE_FEAT_BIT_SHORTER_CONN_INTERVALS)
 #define BT_FEAT_LE_SHORTER_CONN_INTERVALS_HOST_SUPP(feat) BT_LE_FEAT_TEST(feat, \
 						  BT_LE_FEAT_BIT_SHORTER_CONN_INTERVALS_HOST_SUPP)
+
+/** Test if the Encryption Key Schedule feature is supported */
+#define BT_FEAT_LE_EKS(feat)                      BT_LE_FEAT_TEST(feat, \
+						  BT_LE_FEAT_BIT_EKS)
+/** Test if the High Data Throughput (LE HDT PHY) feature is supported */
+#define BT_FEAT_LE_HDT(feat)                      BT_LE_FEAT_TEST(feat, \
+						  BT_LE_FEAT_BIT_HDT)
+/** Test if the Receive HDT6 Rate feature is supported */
+#define BT_FEAT_LE_HDT_RX_HDT6(feat)              BT_LE_FEAT_TEST(feat, \
+						  BT_LE_FEAT_BIT_HDT_RX_HDT6)
+/** Test if the Transmit HDT6 Rate feature is supported */
+#define BT_FEAT_LE_HDT_TX_HDT6(feat)              BT_LE_FEAT_TEST(feat, \
+						  BT_LE_FEAT_BIT_HDT_TX_HDT6)
+/** Test if the Receive HDT7.5 Rate feature is supported */
+#define BT_FEAT_LE_HDT_RX_HDT7_5(feat)            BT_LE_FEAT_TEST(feat, \
+						  BT_LE_FEAT_BIT_HDT_RX_HDT7_5)
+/** Test if the Transmit HDT7.5 Rate feature is supported */
+#define BT_FEAT_LE_HDT_TX_HDT7_5(feat)            BT_LE_FEAT_TEST(feat, \
+						  BT_LE_FEAT_BIT_HDT_TX_HDT7_5)
+/** Test if the HDT Packet Format 1 feature is supported */
+#define BT_FEAT_LE_HDT_PACKET_FORMAT1(feat)       BT_LE_FEAT_TEST(feat, \
+						  BT_LE_FEAT_BIT_HDT_PACKET_FORMAT1)
+/** Test if the HDT Link Quality Feedback feature is supported */
+#define BT_FEAT_LE_HDT_LINK_QUALITY_FEEDBACK(feat) BT_LE_FEAT_TEST(feat, \
+						  BT_LE_FEAT_BIT_HDT_LINK_QUALITY_FEEDBACK)
 
 #define BT_FEAT_LE_CIS(feat)            (BT_FEAT_LE_CIS_CENTRAL(feat) | \
 					BT_FEAT_LE_CIS_PERIPHERAL(feat))
@@ -1038,6 +1079,8 @@ struct bt_hci_cp_write_ssp_mode {
 } __packed;
 
 #define BT_HCI_OP_SET_EVENT_MASK_PAGE_2         BT_OP(BT_OGF_BASEBAND, 0x0063) /* 0x0c63 */
+/** Test if Set Event Mask Page 2 command is supported (octet 22, bit 2). */
+#define BT_SET_EVENT_MASK_PAGE_2_SUPPORTED(cmd) BT_CMD_TEST(cmd, 22, 2)
 struct bt_hci_cp_set_event_mask_page_2 {
 	uint8_t  events_page_2[8];
 } __packed;
@@ -1515,6 +1558,43 @@ struct bt_hci_cp_le_start_encryption {
 	uint8_t  ltk[16];
 } __packed;
 
+/** MIC length is 32 bits. Used on the LE 1M, LE 2M and LE Coded PHYs. */
+#define BT_HCI_ENC_MIC_LENGTH_32BIT             0x00
+/** MIC length is 64 bits. Can be used on the LE HDT PHY. */
+#define BT_HCI_ENC_MIC_LENGTH_64BIT             0x01
+/** MIC length is 128 bits. Can be used on the LE HDT PHY. */
+#define BT_HCI_ENC_MIC_LENGTH_128BIT            0x02
+
+/** Encryption Key Schedule (EKS) based encryption is not used */
+#define BT_HCI_KEY_SCHEDULE_NONE                0x00
+/** Encryption Key Schedule (EKS) based encryption is used */
+#define BT_HCI_KEY_SCHEDULE_EKS                 0x01
+/** Encryption Key Schedule (EKS) based opportunistic encryption is used */
+#define BT_HCI_KEY_SCHEDULE_OPPORTUNISTIC       0x02
+
+/** Encryption_Type: use the LTK provided in the command */
+#define BT_HCI_LE_ENC_TYPE_LTK                  0x00
+
+/** HCI LE Enable Encryption [v2] command opcode */
+#define BT_HCI_OP_LE_START_ENCRYPTION_V2        BT_OP(BT_OGF_LE, 0x00af) /* 0x20af */
+/** Test if LE Enable Encryption [v2] command is supported (octet 50, bit 4). */
+#define BT_LE_START_ENCRYPTION_V2_SUPPORTED(cmd) BT_CMD_TEST(cmd, 50, 4)
+/** HCI LE Enable Encryption [v2] command parameters */
+struct bt_hci_cp_le_start_encryption_v2 {
+	/** Connection handle */
+	uint16_t handle;
+	/** 64-bit random number for LTK identification. */
+	uint8_t  rand_num[8];
+	/** 16-bit encrypted diversifier for LTK identification. */
+	uint8_t  ediv[2];
+	/** 128-bit Long Term Key. */
+	uint8_t  ltk[16];
+	/** MIC length to use on the HDT PHY, one of BT_HCI_ENC_MIC_LENGTH_64BIT or _128BIT. */
+	uint8_t  hdt_mic_length;
+	/** One of BT_HCI_LE_ENC_TYPE_*. */
+	uint8_t  encryption_type;
+} __packed;
+
 #define BT_HCI_OP_LE_LTK_REQ_REPLY              BT_OP(BT_OGF_LE, 0x001a) /* 0x201a */
 struct bt_hci_cp_le_ltk_req_reply {
 	uint16_t handle;
@@ -1709,6 +1789,8 @@ struct bt_hci_rp_le_read_max_data_len {
 #define BT_HCI_LE_PHY_1M                        0x01
 #define BT_HCI_LE_PHY_2M                        0x02
 #define BT_HCI_LE_PHY_CODED                     0x03
+/** LE HDT PHY */
+#define BT_HCI_LE_PHY_HDT                       0x05
 
 #define BT_HCI_OP_LE_READ_PHY                   BT_OP(BT_OGF_LE, 0x0030) /* 0x2030 */
 struct bt_hci_cp_le_read_phy {
@@ -1727,6 +1809,8 @@ struct bt_hci_rp_le_read_phy {
 #define BT_HCI_LE_PHY_PREFER_1M                 BIT(0)
 #define BT_HCI_LE_PHY_PREFER_2M                 BIT(1)
 #define BT_HCI_LE_PHY_PREFER_CODED              BIT(2)
+/** Prefer the LE HDT PHY */
+#define BT_HCI_LE_PHY_PREFER_HDT                BIT(4)
 
 #define BT_HCI_OP_LE_SET_DEFAULT_PHY            BT_OP(BT_OGF_LE, 0x0031) /* 0x2031 */
 struct bt_hci_cp_le_set_default_phy {
@@ -1738,6 +1822,34 @@ struct bt_hci_cp_le_set_default_phy {
 #define BT_HCI_LE_PHY_CODED_ANY                 0x00
 #define BT_HCI_LE_PHY_CODED_S2                  0x01
 #define BT_HCI_LE_PHY_CODED_S8                  0x02
+
+/** Prefer the HDT2 rate when transmitting on the LE HDT PHY (PHY_Options bit 2) */
+#define BT_HCI_LE_PHY_OPT_HDT2                  BIT(2)
+/** Prefer the HDT3 rate when transmitting on the LE HDT PHY (PHY_Options bit 3) */
+#define BT_HCI_LE_PHY_OPT_HDT3                  BIT(3)
+/** Prefer the HDT4 rate when transmitting on the LE HDT PHY (PHY_Options bit 4) */
+#define BT_HCI_LE_PHY_OPT_HDT4                  BIT(4)
+/** Prefer the HDT6 rate when transmitting on the LE HDT PHY (PHY_Options bit 5) */
+#define BT_HCI_LE_PHY_OPT_HDT6                  BIT(5)
+/** Prefer the HDT7.5 rate when transmitting on the LE HDT PHY (PHY_Options bit 6) */
+#define BT_HCI_LE_PHY_OPT_HDT7_5                BIT(6)
+/** Prefer a 64-bit MIC on the LE HDT PHY if the connection is encrypted (PHY_Options bit 7) */
+#define BT_HCI_LE_PHY_OPT_HDT_MIC_64            BIT(7)
+
+/** Bit position of the preferred HDT packet format in the PHY_Options parameter (bits 8-9) */
+#define BT_HCI_LE_PHY_OPT_HDT_PACKET_FORMAT_POS 8
+/** Bit mask of the preferred HDT packet format in the PHY_Options parameter (bits 8-9) */
+#define BT_HCI_LE_PHY_OPT_HDT_PACKET_FORMAT_MASK \
+	(BIT_MASK(2) << BT_HCI_LE_PHY_OPT_HDT_PACKET_FORMAT_POS)
+/** No preferred HDT packet format when transmitting on the LE HDT PHY */
+#define BT_HCI_LE_PHY_OPT_HDT_PACKET_FORMAT_ANY (0U << BT_HCI_LE_PHY_OPT_HDT_PACKET_FORMAT_POS)
+/** Prefer HDT packet format 0 when transmitting on the LE HDT PHY */
+#define BT_HCI_LE_PHY_OPT_HDT_PACKET_FORMAT_0   (1U << BT_HCI_LE_PHY_OPT_HDT_PACKET_FORMAT_POS)
+/** Prefer HDT packet format 1 when transmitting on the LE HDT PHY */
+#define BT_HCI_LE_PHY_OPT_HDT_PACKET_FORMAT_1   (2U << BT_HCI_LE_PHY_OPT_HDT_PACKET_FORMAT_POS)
+
+/** Force a key refresh if the local Host issued the command and the connection uses EKS (bit 10) */
+#define BT_HCI_LE_PHY_OPT_HDT_FORCE_KEY_REFRESH BIT(10)
 
 #define BT_HCI_OP_LE_SET_PHY                    BT_OP(BT_OGF_LE, 0x0032) /* 0x2032 */
 struct bt_hci_cp_le_set_phy {
@@ -3445,6 +3557,26 @@ struct bt_hci_evt_encrypt_change {
 	uint8_t  encrypt;
 } __packed;
 
+/** HCI Encryption Change [v3] event code */
+#define BT_HCI_EVT_ENCRYPT_CHANGE_V3            0x5a
+/** HCI Encryption Change [v3] event parameters */
+struct bt_hci_evt_encrypt_change_v3 {
+	/** Status of the encryption change */
+	uint8_t  status;
+	/** Connection handle */
+	uint16_t handle;
+	/** New encryption state of the connection */
+	uint8_t  encrypt;
+	/** Encryption key size in octets, ignored for LE connections */
+	uint8_t  enc_key_size;
+	/** MIC length in use, one of BT_HCI_ENC_MIC_LENGTH_* */
+	uint8_t  mic_length;
+	/** Encryption Key Schedule usage, one of BT_HCI_KEY_SCHEDULE_* */
+	uint8_t  key_schedule_enabled;
+	/** Whether the debug key pair was used for the Encryption Key Schedule (0x01) or not */
+	uint8_t  key_schedule_debug_flag;
+} __packed;
+
 #define BT_HCI_EVT_REMOTE_FEATURES              0x0b
 struct bt_hci_evt_remote_features {
 	uint8_t  status;
@@ -3705,6 +3837,22 @@ struct bt_hci_evt_extended_inquiry_result {
 struct bt_hci_evt_encrypt_key_refresh_complete {
 	uint8_t  status;
 	uint16_t handle;
+} __packed;
+
+/** HCI Encryption Key Refresh Complete [v2] event code */
+#define BT_HCI_EVT_ENCRYPT_KEY_REFRESH_COMPLETE_V2 0x5b
+/** HCI Encryption Key Refresh Complete [v2] event parameters */
+struct bt_hci_evt_encrypt_key_refresh_complete_v2 {
+	/** Status of the key refresh */
+	uint8_t  status;
+	/** Connection handle */
+	uint16_t handle;
+	/** MIC length in use, one of BT_HCI_ENC_MIC_LENGTH_* */
+	uint8_t  mic_length;
+	/** Encryption Key Schedule usage, one of BT_HCI_KEY_SCHEDULE_* */
+	uint8_t  key_schedule_enabled;
+	/** Whether the debug key pair was used for the Encryption Key Schedule (0x01) or not */
+	uint8_t  key_schedule_debug_flag;
 } __packed;
 
 #define BT_HCI_EVT_IO_CAPA_REQ                  0x31
@@ -4776,6 +4924,10 @@ struct bt_hci_evt_le_conn_rate_change {
 #define BT_EVT_MASK_INQUIRY_RSP_NOT              BT_EVT_BIT(22)
 #define BT_EVT_MASK_AUTH_PAYLOAD_TIMEOUT_EXP     BT_EVT_BIT(23)
 #define BT_EVT_MASK_SAM_STATUS_CHANGE            BT_EVT_BIT(24)
+/** Event mask page 2 bit of the Encryption Change [v3] event */
+#define BT_EVT_MASK_ENCRYPT_CHANGE_V3            BT_EVT_BIT(26)
+/** Event mask page 2 bit of the Encryption Key Refresh Complete [v2] event */
+#define BT_EVT_MASK_ENCRYPT_KEY_REFRESH_COMPLETE_V2 BT_EVT_BIT(27)
 
 #define BT_EVT_MASK_LE_CONN_COMPLETE             BT_EVT_BIT(0)
 #define BT_EVT_MASK_LE_ADVERTISING_REPORT        BT_EVT_BIT(1)

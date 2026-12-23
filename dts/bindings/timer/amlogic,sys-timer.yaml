@@ -1,0 +1,22 @@
+# Copyright (c) 2026 Amlogic, Inc.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+description: Amlogic system tick timer
+
+compatible: "amlogic,sys-timer"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  amlogic,cycle-timer:
+    type: phandle
+    required: true
+    description: |
+      Free-running 1 MHz counter timer used for the system cycle counter

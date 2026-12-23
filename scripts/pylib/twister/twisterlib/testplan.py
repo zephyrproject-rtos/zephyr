@@ -31,6 +31,7 @@ try:
 except ImportError:
     print("Install the anytree module to use the --test-tree option")
 
+import expr_parser
 import scl
 from devicetree import edtlib  # pylint: disable=unused-import
 from twisterlib.config_parser import TwisterConfigParser
@@ -38,7 +39,7 @@ from twisterlib.environment import TwisterEnv
 from twisterlib.error import TwisterRuntimeError
 from twisterlib.hardwaremap import HardwareMap
 from twisterlib.modulevars import expand_zephyr_vars
-from twisterlib.platform import Platform, generate_platforms
+from twisterlib.platform import Platform, generate_platforms, split_board_revision
 from twisterlib.quarantine import Quarantine
 from twisterlib.sidecars import sidecar_config_schema
 from twisterlib.statuses import TwisterStatus
@@ -178,6 +179,7 @@ class TestPlan:
         self.testsuites: dict[str, TestSuite] = {}
         self.quarantine = None
         self.platforms = []
+        self._custom_revision_platforms: dict[str, Platform] = {}
         self.platform_names = []
         self.selected_platforms = []
         self.default_platforms = []
@@ -303,13 +305,17 @@ class TestPlan:
             connected_list = []
             excluded_list = []
             for _cp in self.options.platform:
-                if _cp in self.platform_names:
-                    connected_list.append(self.get_platform(_cp).name)
+                if (_cp in self.platform_names or split_board_revision(_cp)) and (
+                    p := self.get_platform(_cp)
+                ):
+                    connected_list.append(p.name)
 
             if self.options.exclude_platform:
                 for _p in self.options.exclude_platform:
-                    if _p in self.platform_names:
-                        excluded_list.append(self.get_platform(_p).name)
+                    if (_p in self.platform_names or split_board_revision(_p)) and (
+                        p := self.get_platform(_p)
+                    ):
+                        excluded_list.append(p.name)
                 for excluded in excluded_list:
                     if excluded in connected_list:
                         connected_list.remove(excluded)
@@ -523,8 +529,10 @@ class TestPlan:
 
         # Convert short platform names from hardware map to full target names.
         for d in self.hwm.duts:
-            if d.platform in self.platform_names:
-                d.platform = self.get_platform(d.platform).name
+            if (d.platform in self.platform_names or split_board_revision(d.platform)) and (
+                p := self.get_platform(d.platform)
+            ):
+                d.platform = p.name
 
     def get_all_tests(self):
         testcases = []
@@ -740,12 +748,53 @@ class TestPlan:
         return self.name
 
     def get_platform(self, name):
-        selected_platform = None
         for platform in self.platforms:
             if name in platform.aliases:
-                selected_platform = platform
+                return platform
+        for platform in self._custom_revision_platforms.values():
+            if name in platform.aliases:
+                return platform
+
+        parsed = split_board_revision(name)
+        if parsed is None:
+            return None
+
+        base_name, revision = parsed
+        base_platform = None
+        for platform in self.platforms:
+            if base_name in platform.aliases:
+                base_platform = platform
                 break
-        return selected_platform
+
+        if base_platform is None:
+            for platform in self.platforms:
+                if getattr(platform, "revision_format", None) != "custom":
+                    continue
+                for alias in platform.aliases:
+                    alias_parsed = split_board_revision(alias)
+                    if alias_parsed is not None and alias_parsed[0] == base_name:
+                        base_platform = platform
+                        break
+                if base_platform is not None:
+                    break
+
+        if base_platform is None or getattr(base_platform, "revision_format", None) != "custom":
+            return None
+
+        custom_platform = base_platform.with_revision(revision)
+        self._custom_revision_platforms[custom_platform.name] = custom_platform
+        return custom_platform
+
+    def _get_platforms_by_names(self, names):
+        """Resolve platform names to unique Platform objects, including custom revisions."""
+        resolved = []
+        seen = set()
+        for name in names:
+            platform = self.get_platform(name)
+            if platform and platform.name not in seen:
+                seen.add(platform.name)
+                resolved.append(platform)
+        return resolved
 
     def handle_quarantined_tests(self, instance: TestInstance, plat: Platform):
         if self.quarantine:
@@ -863,6 +912,40 @@ class TestPlan:
     def check_platform(self, platform, platform_list):
         return any(p in platform.aliases for p in platform_list)
 
+    @staticmethod
+    def _platform_attr_env(platform):
+        """Build the flat environment used to evaluate --platform-filter
+        expressions, exposing a platform's static metadata attributes.
+        """
+        return {
+            "name": platform.name,
+            "arch": platform.arch or "",
+            "vendor": platform.vendor or "",
+            "soc": platform.soc or "",
+            "soc_series": platform.soc_series or "",
+            "soc_family": platform.soc_family or "",
+        }
+
+    def _platform_matches_filters(self, platform, attr_filters, expr_filter):
+        """Return True if platform matches every --vendor/attribute filter in
+        attr_filters (all must match) and the --platform-filter expression
+        expr_filter, if any (must evaluate to true).
+        """
+        if attr_filters and not all(
+            getattr(platform, attr) in values for attr, values in attr_filters.items()
+        ):
+            return False
+        if expr_filter:
+            env = self._platform_attr_env(platform)
+            try:
+                if not expr_parser.parse(expr_filter, env, None):
+                    return False
+            except AttributeError as e:
+                raise ValueError(
+                    "Devicetree predicates are not supported in --platform-filter"
+                ) from e
+        return True
+
     def get_toolchains(self, ts, plat):
         """Return the toolchains a testsuite should be built with on a platform.
 
@@ -885,6 +968,7 @@ class TestPlan:
         platform_filter = self.options.platform
         platform_pattern = self.options.platform_pattern
         vendor_filter = self.options.vendor
+        platform_expr_filter = self.options.platform_filter
         exclude_platform = self.options.exclude_platform
         testsuite_filter = self.run_individual_testsuite
         arch_filter = self.options.arch
@@ -898,36 +982,47 @@ class TestPlan:
         ignore_platform_key = self.options.ignore_platform_key
         emu_filter = self.options.emulation_only
 
-        logger.debug(" platform filter: " + str(platform_filter))
-        logger.debug("platform_pattern: " + str(platform_pattern))
-        logger.debug("   vendor filter: " + str(vendor_filter))
-        logger.debug("     arch_filter: " + str(arch_filter))
-        logger.debug("      tag_filter: " + str(tag_filter))
-        logger.debug("     exclude_tag: " + str(exclude_tag))
+        # Platform attribute filters (--vendor, --platform-filter) compose with
+        # each other: a platform must match every attribute for which a filter
+        # was given, and any one of the values given for that attribute.
+        attr_filters = {
+            attr: values for attr, values in (
+                ('vendor', vendor_filter),
+            ) if values
+        }
+
+        logger.debug("     platform filter: " + str(platform_filter))
+        logger.debug("    platform_pattern: " + str(platform_pattern))
+        logger.debug("       vendor filter: " + str(vendor_filter))
+        logger.debug("platform_filter expr: " + str(platform_expr_filter))
+        logger.debug("         arch_filter: " + str(arch_filter))
+        logger.debug("          tag_filter: " + str(tag_filter))
+        logger.debug("         exclude_tag: " + str(exclude_tag))
 
         default_platforms = False
-        vendor_platforms = False
+        attribute_platforms = False
         emulation_platforms = False
 
         if all_filter:
             logger.info("Selecting all possible platforms per testsuite scenario")
             # When --all used, any --platform arguments ignored
             platform_filter = []
-        elif not platform_filter and not emu_filter and not vendor_filter and not platform_pattern:
+        elif (not platform_filter and not emu_filter and not attr_filters
+                and not platform_expr_filter and not platform_pattern):
             logger.info("Selecting default platforms per testsuite scenario")
             default_platforms = True
         elif emu_filter:
             logger.info("Selecting emulation platforms per testsuite scenario")
             emulation_platforms = True
-        elif vendor_filter:
-            vendor_platforms = True
+        elif attr_filters or platform_expr_filter:
+            attribute_platforms = True
 
         _platforms = []
         if platform_filter:
             logger.debug(f"Checking platform filter: {platform_filter}")
             # find in aliases and rename
             platform_filter = self.verify_platforms_existence(platform_filter, "platform_filter")
-            platforms = list(filter(lambda p: p.name in platform_filter, self.platforms))
+            platforms = self._get_platforms_by_names(platform_filter)
         elif platform_pattern:
             platforms = list(
                 filter(lambda p: any(re.match(pat, alias) for pat in platform_pattern \
@@ -937,9 +1032,29 @@ class TestPlan:
             platforms = list(
                 filter(lambda p: bool(p.simulator_by_name(self.options.sim_name)), self.platforms)
             )
-        elif vendor_filter:
-            platforms = list(filter(lambda p: p.vendor in vendor_filter, self.platforms))
-            logger.info(f"Selecting platforms by vendors: {','.join(vendor_filter)}")
+        elif attribute_platforms:
+            try:
+                platforms = list(
+                    filter(
+                        lambda p: self._platform_matches_filters(
+                            p, attr_filters, platform_expr_filter
+                        ),
+                        self.platforms
+                    )
+                )
+            except (SyntaxError, ValueError) as se:
+                logger.error(f"Invalid --platform-filter expression: {se}")
+                sys.exit(2)
+            if attr_filters:
+                logger.info(
+                    "Selecting platforms by " + ", ".join(
+                        f"{attr}: {','.join(values)}" for attr, values in attr_filters.items()
+                    )
+                )
+            if platform_expr_filter:
+                logger.info(
+                    f"Selecting platforms by --platform-filter: {platform_expr_filter}"
+                )
         elif arch_filter:
             platforms = list(filter(lambda p: p.arch in arch_filter, self.platforms))
         elif default_platforms:
@@ -965,9 +1080,7 @@ class TestPlan:
         keyed_tests = {}
         for _, ts in self.testsuites.items():
             if ts.integration_platforms:
-                _integration_platforms = list(
-                    filter(lambda item: item.name in ts.integration_platforms, self.platforms)
-                )
+                _integration_platforms = self._get_platforms_by_names(ts.integration_platforms)
             else:
                 _integration_platforms = []
 
@@ -999,12 +1112,11 @@ class TestPlan:
                 and self.test_config.increased_platform_scope
             ):
                 a = set(platform_scope)
-                b = set(filter(lambda item: item.name in ts.platform_allow, self.platforms))
+                allowed_platforms = self._get_platforms_by_names(ts.platform_allow)
+                b = set(allowed_platforms)
                 c = a.intersection(b)
                 if not c:
-                    platform_scope = list(
-                        filter(lambda item: item.name in ts.platform_allow, self.platforms)
-                    )
+                    platform_scope = allowed_platforms
 
             # Discover required snippet YAML files and load them once per testsuite
             found_snippets = None
@@ -1328,15 +1440,20 @@ class TestPlan:
                     )
                 ):
                     instance.add_filter("Not an emulated platform", Filters.CMD_LINE)
-            elif vendor_platforms:
+            elif attribute_platforms:
                 self.add_instances(instance_list)
-                for instance in list(
-                    filter(
-                        lambda inst: inst.platform.vendor not in vendor_filter,
-                        instance_list
-                    )
-                ):
-                    instance.add_filter("Not a selected vendor platform", Filters.CMD_LINE)
+                try:
+                    for instance in instance_list:
+                        if not self._platform_matches_filters(
+                            instance.platform, attr_filters, platform_expr_filter
+                        ):
+                            instance.add_filter(
+                                "Not matching --vendor/--platform-filter filters",
+                                Filters.CMD_LINE
+                            )
+                except (SyntaxError, ValueError) as se:
+                    logger.error(f"Invalid --platform-filter expression: {se}")
+                    sys.exit(2)
             else:
                 self.add_instances(instance_list)
 
@@ -1389,6 +1506,58 @@ class TestPlan:
             do_not_process.append(TwisterStatus.ERROR)
 
         return instance.status not in do_not_process
+
+    def report_plan_stats(self) -> None:
+        """Log how many configurations the runner would build and run."""
+        statuses = collections.Counter(i.status for i in self.instances.values())
+        logger.info(
+            f"{len(self.testsuites)} test scenarios ({len(self.instances)} configurations)"
+            f" selected, {statuses[TwisterStatus.FILTER]} configurations filtered,"
+            f" {statuses[TwisterStatus.SKIP]} skipped, {statuses[TwisterStatus.ERROR]} errored."
+        )
+
+        built = run = built_only = cases = runtime_filter = 0
+        platforms = set()
+        for instance in self.instances.values():
+            if (
+                instance.status == TwisterStatus.FILTER
+                or not self._should_instance_be_processed(instance)
+            ):
+                continue
+
+            will_run = instance.run and not (self.options.build_only or self.options.cmake_only)
+            if will_run:
+                # The runner also needs a usable handler, e.g. an installed simulator.
+                instance.setup_handler(self.env)
+                will_run = instance.handler.ready
+            will_build = instance.testsuite.build and not (self.options.test_only and instance.run)
+            if not (will_build or will_run):
+                continue
+
+            platforms.add(instance.platform.name)
+            if will_run:
+                run += 1
+                cases += len(instance.testcases)
+            if will_build:
+                built += 1
+                built_only += not will_run
+                runtime_filter += bool(instance.testsuite.filter)
+
+        if self.options.cmake_only:
+            logger.info(
+                f"{built} test configurations would be configured (CMake only)"
+                f" on {len(platforms)} platforms."
+            )
+        else:
+            logger.info(
+                f"{built} test configurations would be built ({built_only} only built) and"
+                f" {run} run ({cases} test cases) on {len(platforms)} platforms."
+            )
+        if runtime_filter:
+            logger.info(
+                f"{runtime_filter} of these configurations have a filter expression evaluated"
+                " at build time and may still be filtered."
+            )
 
     def _find_required_instance(
             self, required_app: RequiredApplication, instance: TestInstance
@@ -1526,6 +1695,8 @@ class TestPlan:
                 p = self.get_platform(platform)
                 if p:
                     _platforms.append(p.name)
+            elif (p := self.get_platform(platform)):
+                _platforms.append(p.name)
             else:
                 logger.error(f"{log_info} - unrecognized platform - {platform}")
                 sys.exit(2)

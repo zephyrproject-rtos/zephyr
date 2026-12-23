@@ -22,6 +22,7 @@ osource "$(KCONFIG_BINARY_DIR)/Kconfig.arch"
 config ARC
 	bool
 	select ARCH_IS_SET
+	select ARCH_HAS_LLEXT_ET_DYN if !ISA_ARCV3 && !HARVARD
 	imply XIP
 	select ARCH_HAS_THREAD_LOCAL_STORAGE
 	select ARCH_SUPPORTS_ROM_START
@@ -35,6 +36,7 @@ config ARC
 config ARM
 	bool
 	select ARCH_IS_SET
+	select ARCH_HAS_LLEXT_ET_DYN if !ARMV6_M_ARMV8_M_BASELINE
 	select ARCH_SUPPORTS_COREDUMP if CPU_CORTEX_M
 	select ARCH_SUPPORTS_COREDUMP_THREADS if CPU_CORTEX_M
 	select ARCH_SUPPORTS_COREDUMP_STACK_PTR if CPU_CORTEX_M
@@ -56,6 +58,7 @@ config ARM
 config ARM64
 	bool
 	select ARCH_IS_SET
+	select ARCH_HAS_LLEXT_ET_DYN
 	select 64BIT
 	select ARCH_HAS_FWARGS_HANDLER_HOOK
 	select ARCH_SUPPORTS_COREDUMP
@@ -116,6 +119,7 @@ config SPARC
 config X86
 	bool
 	select ARCH_IS_SET
+	select ARCH_HAS_LLEXT_ET_DYN
 	select ATOMIC_OPERATIONS_BUILTIN
 	select BARRIER_OPERATIONS_BUILTIN
 	select ARCH_SUPPORTS_COREDUMP
@@ -148,6 +152,7 @@ config X86
 config RISCV
 	bool
 	select ARCH_IS_SET
+	select ARCH_HAS_LLEXT_ET_DYN
 	select ATOMIC_OPERATIONS_C if (!RISCV_ISA_EXT_A && !ATOMIC_OPERATIONS_ARCH)
 	select ATOMIC_OPERATIONS_BUILTIN if RISCV_ISA_EXT_A
 	select ARCH_SUPPORTS_COREDUMP
@@ -196,10 +201,9 @@ config XTENSA
 	select ARCH_HAS_IRQ_OFFLOAD_NESTED
 	select ARCH_HAS_SEMIHOST
 	select ARCH_HAS_CPU_IDLE_HOOKS
-	# XCC has no barrier builtins: it stubs __sync_synchronize() out to a
-	# compiler barrier and does not implement __atomic_thread_fence(), which
-	# is what <zephyr/sys/barrier.h> falls back to on its own.
-	select BARRIER_OPERATIONS_BUILTIN if "$(ZEPHYR_TOOLCHAIN_VARIANT)" != "xcc"
+	select ARCH_HAS_SUSPEND_TO_RAM if XTENSA_RESET_VECTOR && !SMP && !XTENSA_MMU
+	select CACHE_MANAGEMENT if PM_S2RAM && DCACHE
+	select BARRIER_OPERATIONS_ARCH
 	help
 	  Xtensa architecture
 
@@ -240,22 +244,39 @@ config ARCH_POSIX
 config HEXAGON
 	bool
 	select ARCH_IS_SET
+	select ARCH_HAS_IRQ_PENDING_OPS
 	select ATOMIC_OPERATIONS_BUILTIN
+	select BARRIER_OPERATIONS_BUILTIN
 	select ARCH_HAS_CPU_IDLE_HOOKS
+	select ARCH_HAS_LLEXT_ET_DYN
+	select ARCH_SUPPORTS_EMPTY_IRQ_SPURIOUS
 	select ARCH_HAS_THREAD_LOCAL_STORAGE
+	select ARCH_HAS_EXTRA_EXCEPTION_INFO
 	select ARCH_HAS_STACK_PROTECTION
+	select ARCH_HAS_SINGLE_THREAD_SUPPORT if !SMP
+	select ARCH_HAS_IRQ_GET_ACTIVE
 	select ARCH_HAS_TIMING_FUNCTIONS
+	select CPU_HAS_DCACHE
+	select CPU_HAS_ICACHE
 	select ARCH_HAS_LLEXT_VENEERS
-	select ARCH_HAS_USERSPACE if HEXAGON_MMU
+	select ARCH_HAS_USERSPACE if HEXAGON_MMU && !SMP
 	select ARCH_MEM_DOMAIN_DATA if USERSPACE
+	select ARCH_HAS_EXECUTABLE_PAGE_BIT if HEXAGON_MMU
 	select ARCH_MEM_DOMAIN_SUPPORTS_DEINIT if USERSPACE
 	select ARCH_MEM_DOMAIN_SUPPORTS_ISOLATED_STACKS if USERSPACE
+	select ARCH_HAS_DIRECT_INTERRUPTS
 	select ARCH_MEM_DOMAIN_SYNCHRONOUS_API if USERSPACE
+	select ARCH_HAS_THREAD_PRIV_STACK_SPACE_GET if USERSPACE
 	select MEM_DOMAIN_HAS_THREAD_LIST if USERSPACE
 	select THREAD_LOCAL_STORAGE if USERSPACE
 	select CPU_HAS_MMU
+	select BARRIER_OPERATIONS_ARCH
 	select USE_SWITCH
 	select USE_SWITCH_SUPPORTED
+	select ARCH_HAS_CUSTOM_CURRENT_IMPL if SMP
+	select ARCH_HAS_DIRECTED_IPIS
+	select ARCH_HAS_IRQ_OFFLOAD_NESTED if SMP
+	select SCHED_IPI_SUPPORTED if SMP
 	help
 	  Qualcomm Hexagon DSP architecture
 
@@ -891,6 +912,12 @@ config ARCH_HAS_BIT_REV
 	  and arch_sys_bit_rev32() implementations, which are used by the
 	  sys_bit_rev*() helpers when the toolchain does not offer a
 	  __builtin_bitreverse*() equivalent.
+
+config ARCH_HAS_LLEXT_ET_DYN
+	bool
+	help
+	  This hidden option is selected by the target architecture if it supports
+	  loading LLEXT shared libraries as one contiguous ELF ET_DYN image.
 
 config ARCH_HAS_SINGLE_THREAD_SUPPORT
 	bool

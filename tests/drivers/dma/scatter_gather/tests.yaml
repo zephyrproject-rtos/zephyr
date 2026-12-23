@@ -31,10 +31,15 @@ tests:
       - sixg301_rb4407a
       - kit_psc3m5_evk
       - kit_psc3m6_eval/psc3m6ges3ahq1
+      - kit_psc3m8_evk/psc3m8gfs3pahq1/main
       - kit_pse84_ai/pse846gps2dbzc4a/m33
       - kit_pse84_ai/pse846gps2dbzc4a/m55
       - kit_pse84_eval/pse846gps2dbzc4a/m33
       - kit_pse84_eval/pse846gps2dbzc4a/m55
+      - lp_mspm0g3507
+      - lp_mspm0g3519
+      - lp_mspm0l2228
+      - lp_am13e230
     filter: dt_nodelabel_enabled("tst_dma0")
     integration_platforms:
       - intel_adsp/cavs25

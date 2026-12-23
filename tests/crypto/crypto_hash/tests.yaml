@@ -21,11 +21,14 @@ tests:
       - sama7d65_curiosity
       - sama7g54_ek
       - nucleo_c562re
+      - nucleo_g564re
       - nucleo_h753zi
+      - nucleo_h7p5ii
       - sf32lb52_devkit_lcd
       - stm32h573i_dk
       - stm32mp135f_dk
       - kit_psc3m5_evk
+      - kit_psc3m8_evk/psc3m8gfs3pahq1/main
       - cyw920829m2evk_02/cyw20829b1340
       - cyw920829m2evk_02/cyw20829b1010
       - cyw920829m2evk_02/cyw20829b0lkml
@@ -36,5 +39,10 @@ tests:
       - kit_pse84_ai/pse846gps2dbzc4a/m33
       - kit_pse84_ai/pse846gps2dbzc4a/m55
       - it51xxx_evb/it51526aw
+      - it8xxx2_evb
+      - it82xx2_evb
       - kit_psc3m6_eval/psc3m6ges3ahq1
+      - npcx4m8f_evb
+      - npcx9m6f_evb
+      - rts5912_evb
     tags: crypto

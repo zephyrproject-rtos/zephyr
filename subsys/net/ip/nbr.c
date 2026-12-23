@@ -62,8 +62,7 @@ static inline struct net_nbr *get_nbr(struct net_nbr *start, int idx)
 {
 	NET_ASSERT(idx < CONFIG_NET_IPV6_MAX_NEIGHBORS);
 
-	return (struct net_nbr *)((uint8_t *)start +
-			((sizeof(struct net_nbr) + start->size) * idx));
+	return &start[idx];
 }
 
 struct net_nbr *net_nbr_get(struct net_nbr_table *table)
@@ -74,7 +73,7 @@ struct net_nbr *net_nbr_get(struct net_nbr_table *table)
 		struct net_nbr *nbr = get_nbr(table->nbr, i);
 
 		if (!nbr->ref) {
-			nbr->data = nbr->__nbr;
+			nbr->data = &table->data[i * nbr->size];
 
 			return net_nbr_ref(nbr);
 		}

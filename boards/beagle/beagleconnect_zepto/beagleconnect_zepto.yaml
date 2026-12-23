@@ -24,3 +24,5 @@ supported:
   - rtc
   - adc
   - spi
+  - pwm
+  - crc

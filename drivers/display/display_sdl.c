@@ -1403,13 +1403,13 @@ static DEVICE_API(display, sdl_display_api) = {
 	static struct sdl_display_data sdl_data_##n = {                                            \
 		COND_CODE_1(HAS_COLOR_PALETTE(n),                                                  \
 			    (.color_dither = DISPLAY_COLOR_DITHER_INST_INIT(n),), ())              \
-		.current_pixel_format = DT_INST_PROP(n, pixel_format),                             \
+		.current_pixel_format = PIX_FMT_DT_INST(n),                                        \
 		.buf = sdl_buf_##n,                                                                \
 		.read_buf = sdl_read_buf_##n,                                                      \
 		.task_msgq = &sdl_task_msgq_##n,                                                   \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &sdl_display_init, NULL, &sdl_data_##n, &sdl_config_##n,          \
+	DEVICE_DT_INST_DEFINE(n, sdl_display_init, NULL, &sdl_data_##n, &sdl_config_##n,           \
 			      POST_KERNEL, CONFIG_DISPLAY_INIT_PRIORITY, &sdl_display_api);        \
                                                                                                    \
 	static void sdl_display_cleanup_##n(void)                                                  \

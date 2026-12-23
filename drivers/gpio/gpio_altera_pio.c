@@ -293,14 +293,13 @@ static DEVICE_API(gpio, gpio_altera_driver_api) = {
 
 #define GPIO_CFG_IRQ(idx, n)							\
 		IRQ_CONNECT(DT_INST_IRQ_BY_IDX(n, idx, irq),			\
-			    COND_CODE_1(DT_INST_IRQ_HAS_CELL(n, priority), \
-				DT_INST_IRQ(n, priority), (0)), gpio_altera_irq_handler,	\
+			    DT_INST_IRQ_OR(n, priority, 0), gpio_altera_irq_handler,	\
 			    DEVICE_DT_INST_GET(n), 0);				\
 
 #define CREATE_GPIO_DEVICE(n)						\
 	static void gpio_altera_cfg_func_##n(void);			\
 	static struct gpio_altera_data gpio_altera_data_##n;		\
-	static struct gpio_altera_config gpio_config_##n = {		\
+	static const struct gpio_altera_config gpio_config_##n = {	\
 		.common		= GPIO_COMMON_CONFIG_FROM_DT_INST(n),	\
 		.reg_base	= DT_INST_REG_ADDR(n),			\
 		.direction	= DT_INST_ENUM_IDX(n, direction),	\

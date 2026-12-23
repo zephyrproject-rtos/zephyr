@@ -22,11 +22,13 @@
 		led2 = &blue_led;
 		pwm-led0 = &red_pwm_led;
 		pwm-led1 = &blue_pwm_led;
+		rtc = &rtc;
 		sw0 = &user_button;
 		volt-sensor0 = &vref1;
 		volt-sensor2 = &vref3;
 		volt-sensor3 = &vddcore;
 		volt-sensor1 = &vbat;
+		watchdog0 = &iwdg;
 	};
 
 	chosen {
@@ -88,6 +90,11 @@
 &clk_hse {
 	clock-frequency = <DT_FREQ_M(24)>;
 	hse-bypass;
+	status = "okay";
+};
+
+&clk_hsi48 {
+	/* Used by RNG as kernel clock */
 	status = "okay";
 };
 
@@ -282,5 +289,28 @@
 };
 
 &vddcore {
+	status = "okay";
+};
+
+/* Other internal peripherals */
+&crc {
+	status = "okay";
+};
+
+&hash {
+	status = "okay";
+};
+
+&iwdg {
+	status = "okay";
+};
+
+&rng {
+	status = "okay";
+};
+
+&rtc {
+	clocks = <&rcc STM32_CLOCK(APB4, 16)>,
+		 <&rcc STM32_SRC_LSE RTC_SEL(1)>;
 	status = "okay";
 };

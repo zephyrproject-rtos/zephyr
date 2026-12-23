@@ -106,12 +106,11 @@ config BT_LLL_VENDOR_BSIM
 	bool "Use BabbleSim LLL"
 	depends on $(dt_compat_enabled,$(DT_COMPAT_ZEPHYR_BSIM_2G4_RADIO))
 	depends on ARCH_POSIX
-	# Connections cannot be encrypted yet
-	depends on !BT_SMP
 
 	select BT_CTLR_ENTROPY_SUPPORT
 	select BT_HAS_HCI_VS
 	select BT_CTLR_CRYPTO_SUPPORT
+	select BT_CTLR_LE_ENC_SUPPORT if BT_CTLR_CRYPTO
 	select BT_CTLR_CONN_PARAM_REQ_SUPPORT
 	select BT_CTLR_EXT_REJ_IND_SUPPORT
 	select BT_CTLR_PER_INIT_FEAT_XCHG_SUPPORT
@@ -432,6 +431,17 @@ config BT_CTLR_DATA_LENGTH_CLEAR
 	  251 byte cleartext payloads in the Controller. Encrypted connections
 	  are not supported.
 
+config BT_CTLR_DATA_HEADER_OCTET3
+	bool "Use ACL Data Header with 3 Octets" if SOC_COMPATIBLE_NRF54LX && \
+							!BT_CTLR_DF_CTE_TX && \
+							!BT_CTLR_DF_CTE_RX
+	default y if !SOC_COMPATIBLE_NRF54LX || BT_CTLR_DF_CTE_TX || BT_CTLR_DF_CTE_RX
+	help
+	  ACL Data Header assigned to Radio packet pointer takes 3 octets.
+
+	  On nRF54L SoC, applications with direction finding disabled, it is permitted to use
+	  3 octets PDU buffer overhead; this is used to build firmware with similar Tx/Rx buffer
+	  size usages.
 
 config BT_CTLR_PHY_2M_NRF
 	bool "2Mbps Nordic Semiconductor PHY Support (Cleartext only)"
@@ -1136,7 +1146,15 @@ config BT_CTLR_LLCP_COMMON_TX_CTRL_BUF_NUM
 
 config BT_CTLR_LLCP_LOCAL_PROC_CTX_BUF_NUM
 	int "Number of local control procedure contexts to be available across all connections"
-	default 6 if BT_AUTO_DATA_LEN_UPDATE=y && BT_CTLR_LLCP_CONN < 4
+	# Room for the application next to the procedures the Host starts on
+	# connection establishment: feature exchange, automatic PHY update, version
+	# exchange, data length update, and on a central the encryption that
+	# bt_gatt_connected() starts for a bonded peer.
+	default 6 if (BT_AUTO_PHY_CENTRAL_1M || BT_AUTO_PHY_CENTRAL_2M || \
+		BT_AUTO_PHY_CENTRAL_CODED || BT_AUTO_PHY_PERIPHERAL_1M || \
+		BT_AUTO_PHY_PERIPHERAL_2M || BT_AUTO_PHY_PERIPHERAL_CODED || \
+		(BT_HCI_HOST && BT_REMOTE_VERSION) || (BT_SMP && BT_CENTRAL) || \
+		BT_AUTO_DATA_LEN_UPDATE) && BT_CTLR_LLCP_CONN < 4
 	default 2 if BT_CTLR_LLCP_CONN = 1
 	default BT_CTLR_LLCP_CONN if BT_CTLR_LLCP_CONN > 1
 	range 2 $(UINT8_MAX)

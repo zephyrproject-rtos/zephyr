@@ -180,10 +180,11 @@ static ssize_t write_vcs_control(struct bt_conn *conn,
 		return BT_GATT_ERR(BT_VCP_ERR_OP_NOT_SUPPORTED);
 	}
 
-	if ((len < sizeof(struct vcs_control)) ||
-	    (len == sizeof(struct vcs_control_vol) &&
-	    cp_val->cp.opcode != BT_VCP_OPCODE_SET_ABS_VOL) ||
-	    (len > sizeof(struct vcs_control_vol))) {
+	const uint16_t expected_len = (cp_val->cp.opcode == BT_VCP_OPCODE_SET_ABS_VOL)
+					      ? sizeof(struct vcs_control_vol)
+					      : sizeof(struct vcs_control);
+
+	if (len != expected_len) {
 		return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
 	}
 

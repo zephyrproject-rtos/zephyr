@@ -9,7 +9,7 @@
 
 #include <zephyr/dt-bindings/pinctrl/ti-k3-pinctrl.h>
 
-&pinctrl {
+&main_pinctrl {
 	uart1_rx_default: uart1_rx_default {
 		/* (C27) MCASP0_AFSR.UART1_RXD */
 		pinmux = <K3_PINMUX(0x01ac, PIN_INPUT, MUX_MODE_2)>;

@@ -6,6 +6,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 #include <zephyr/kernel.h>
 
 #include <zephyr/sys/printk.h>
@@ -203,7 +204,7 @@ static void cte_recv_cb(struct bt_le_per_adv_sync *sync,
 	       report->sample_count, cte_type2str(report->cte_type), report->slot_durations,
 	       pocket_status2str(report->packet_status), report->rssi);
 
-	if (IS_ENABLED(CONFIG_DF_LOCATOR_APP_IQ_REPORT_PRINT_IQ_SAMPLES)) {
+	if (IS_ENABLED(CONFIG_SAMPLE_DF_LOCATOR_APP_IQ_REPORT_PRINT_IQ_SAMPLES)) {
 		for (uint8_t idx = 0; idx < report->sample_count; idx++) {
 			if (report->sample_type == BT_DF_IQ_SAMPLE_8_BITS_INT) {
 				printk(" IQ[%d]: %d, %d\n", idx, report->sample[idx].i,
@@ -240,7 +241,8 @@ static void scan_recv(const struct bt_le_scan_recv_info *info,
 	       phy2str(info->primary_phy), phy2str(info->secondary_phy),
 	       info->interval, info->interval * 5 / 4, info->sid);
 
-	if (!per_adv_found && info->interval != 0) {
+	if (!per_adv_found && (info->interval != 0U) &&
+	    (strncmp(name, CONFIG_SAMPLE_DF_LOCATOR_APP_PEER_NAME, sizeof(name)) == 0)) {
 		sync_create_timeout = sync_create_timeout_get(info->interval);
 		per_adv_found = true;
 		per_sid = info->sid;
@@ -395,7 +397,8 @@ int main(void)
 		create_sync();
 
 		printk("Waiting for periodic sync...\n");
-		err = k_sem_take(&sem_per_sync, K_MSEC(sync_create_timeout));
+		/* sync_create_timeout is in units of 10 ms */
+		err = k_sem_take(&sem_per_sync, K_MSEC(sync_create_timeout * 10U));
 		if (err != 0 || sync_terminated) {
 			if (err != 0) {
 				printk("failed (err %d)\n", err);

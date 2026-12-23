@@ -110,8 +110,8 @@
 			#size-cells = <0>;
 			clocks = <&rcc STM32_CLOCK(APB2, 12)>;
 			interrupts = <35 0>;
-			dmas = <&dma2 3 3 STM32_DMA_MEM_INC STM32_DMA_FIFO_FULL>,
-			       <&dma2 2 3 STM32_DMA_MEM_INC STM32_DMA_FIFO_FULL>;
+			dmas = <&dma2 3 3 STM32_DMA_DEFAULT STM32_DMA_FIFO_FULL>,
+			       <&dma2 2 3 STM32_DMA_DEFAULT STM32_DMA_FIFO_FULL>;
 			dma-names = "tx", "rx";
 			status = "disabled";
 		};

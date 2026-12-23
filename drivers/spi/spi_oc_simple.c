@@ -95,6 +95,8 @@ int spi_oc_simple_transceive(const struct device *dev,
 			     const struct spi_buf_set *tx_bufs,
 			     const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_oc_simple_cfg *info = dev->config;
 	struct spi_oc_simple_data *spi = SPI_OC_SIMPLE_DATA(dev);
 	struct spi_context *ctx = &spi->ctx;
@@ -176,6 +178,8 @@ static int spi_oc_simple_transceive_async(const struct device *dev,
 int spi_oc_simple_release(const struct device *dev,
 			  const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	spi_context_unlock_unconditionally(&SPI_OC_SIMPLE_DATA(dev)->ctx);
 	return 0;
 }
@@ -194,6 +198,8 @@ static DEVICE_API(spi, spi_oc_simple_api) = {
 
 int spi_oc_simple_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int err;
 	const struct spi_oc_simple_cfg *info = dev->config;
 	struct spi_oc_simple_data *data = dev->data;

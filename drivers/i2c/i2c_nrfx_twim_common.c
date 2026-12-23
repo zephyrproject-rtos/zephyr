@@ -110,6 +110,8 @@ void twim_nrfx_pm_suspend(const struct device *dev)
 
 int twim_nrfx_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_ASSUME_ANY(dev, nordic_nrf_twim);
+
 	switch (action) {
 	case PM_DEVICE_ACTION_RESUME:
 		twim_nrfx_pm_resume(dev);

@@ -58,11 +58,11 @@ file can look like the following:
    │    └─── main.c
    ├─── CMakeList.txt
    ├─── prj.conf
-   └─── testcase.yaml
+   └─── tests.yaml
 
 An example of a pytest test is given at
 :zephyr_file:`samples/subsys/testsuite/pytest/shell/pytest/test_shell.py`. Using the configuration
-provided in the ``testcase.yaml`` file, Twister builds the application from ``src`` and then, if the
+provided in the ``tests.yaml`` file, Twister builds the application from ``src`` and then, if the
 .yaml file contains a ``harness: pytest`` entry, it calls pytest in a separate subprocess. A sample
 configuration file may look like this:
 

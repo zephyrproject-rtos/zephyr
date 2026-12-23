@@ -20,8 +20,6 @@ tests:
       - ensemble_e8_dk/ae822fa0e5597ls0/apss
       - ensemble_e8_dk/ae822fa0e5597ls0/rtss_he
       - ensemble_e8_dk/ae822fa0e5597ls0/rtss_hp
-      - nrf7120dk/nrf7120/cpuapp
-      - nrf7120dk/nrf7120e/cpuapp
       - frdm_mcxe247@w25q64
       - frdm_mcxe31b@w25q64
       - b_u585i_iot02a
@@ -37,6 +35,14 @@ tests:
       - apollo3p_evb
       - apollo510_evb
       - stm32h7b3i_dk
+  drivers.mspi.flash.nrf.external_flash:
+    harness_config:
+      fixture: external_flash
+    platform_allow:
+      - nrf7120dk/nrf7120/cpuapp
+      - nrf7120dk/nrf7120e/cpuapp
+    integration_platforms:
+      - nrf7120dk/nrf7120/cpuapp
   drivers.mspi.flash.stm32.dma:
     platform_allow:
       - b_u585i_iot02a
@@ -79,8 +85,21 @@ tests:
   drivers.mspi.flash.mspi_dw_system_workqueue:
     filter: dt_alias_exists("mspi0") and dt_compat_enabled("jedec,nor")
       and CONFIG_MSPI_DW
+    platform_exclude:
+      - nrf7120dk/nrf7120/cpuapp
+      - nrf7120dk/nrf7120e/cpuapp
     integration_platforms:
       - nrf54h20dk/nrf54h20/cpuapp
+    extra_configs:
+      - CONFIG_MSPI_DW_HANDLE_FIFOS_IN_SYSTEM_WORKQUEUE=y
+  drivers.mspi.flash.nrf.external_flash.mspi_dw_system_workqueue:
+    harness_config:
+      fixture: external_flash
+    platform_allow:
+      - nrf7120dk/nrf7120/cpuapp
+      - nrf7120dk/nrf7120e/cpuapp
+    integration_platforms:
+      - nrf7120dk/nrf7120/cpuapp
     extra_configs:
       - CONFIG_MSPI_DW_HANDLE_FIFOS_IN_SYSTEM_WORKQUEUE=y
   drivers.mspi.flash.mspi_nor_no_multithreading:

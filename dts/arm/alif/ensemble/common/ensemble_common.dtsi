@@ -156,6 +156,23 @@
 			};
 		};
 
+		secpu_mhu0: mhu@40040000 {
+			compatible = "arm,mhuv2";
+			reg = <0x40040000 0x1000>, <0x40050000 0x1000>;
+			reg-names = "recv", "send";
+			#mbox-cells = <1>;
+			/* Used by SE services, so always enabled */
+			status = "okay";
+		};
+
+		secpu_mhu1: mhu@40060000 {
+			compatible = "arm,mhuv2";
+			reg = <0x40060000 0x1000>, <0x40070000 0x1000>;
+			reg-names = "recv", "send";
+			#mbox-cells = <1>;
+			status = "disabled";
+		};
+
 		/*
 		 * LPTIMER channels. All channels share one 4 KB register block
 		 * at 0x42001000, each occupying a 0x14 byte slice of it.
@@ -187,6 +204,16 @@
 			ngpios = <2>;
 			gpio-controller;
 			#gpio-cells = <2>;
+			status = "disabled";
+		};
+
+		sdmmc: sdmmc@48102000 {
+			compatible = "alif,dwcmshc";
+			reg = <0x48102000 0x1000>;
+			clocks = <&clockctrl ALIF_SDMMC_BCLK_CLK_100M>,
+				 <&clockctrl ALIF_SDMMC_TMCLK_USB>,
+				 <&clockctrl ALIF_SDMMC_AXI_HCLK_CLK>;
+			clock-names = "bclk", "tmclk", "hclk";
 			status = "disabled";
 		};
 
@@ -223,6 +250,17 @@
 			max-xfer-size = <32>;
 			#address-cells = <1>;
 			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		/*
+		 * One CRC accelerator. E4, E6 and E8 add a second instance in
+		 * ensemble_e4_e6_e8.dtsi. E1C has this instance only.
+		 */
+		crc0: crc@48107000 {
+			compatible = "alif,crc";
+			reg = <0x48107000 0x1000>;
+			clocks = <&clockctrl ALIF_CRC_SYST_HCLK>;
 			status = "disabled";
 		};
 

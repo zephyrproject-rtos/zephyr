@@ -5,13 +5,13 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
-config BT_CAP
+config BT_CAP_STREAM
 	def_bool BT_CAP_ACCEPTOR || BT_CAP_INITIATOR
 
 config BT_CAP_SUBPROC_SUPPORT
 	def_bool BT_CAP_INITIATOR_UNICAST || (BT_BAP_BROADCAST_ASSISTANT && BT_CAP_COMMANDER)
 
-config BT_CAP_ACCEPTOR
+menuconfig BT_CAP_ACCEPTOR
 	bool "Common Audio Profile Acceptor Role Support"
 	depends on BT_BAP_UNICAST_SERVER || (BT_BAP_BROADCAST_SINK && BT_BAP_SCAN_DELEGATOR)
 	depends on BT_AUDIO_CODEC_CFG_MAX_METADATA_SIZE >= 4
@@ -20,7 +20,7 @@ config BT_CAP_ACCEPTOR
 	  common audio service (CAS).
 
 config BT_CAP_ACCEPTOR_SET_MEMBER
-	bool "Common Audio Profile Acceptor Role Set Member support"
+	bool "Set Member support"
 	depends on BT_CAP_ACCEPTOR
 	depends on BT_CSIP_SET_MEMBER
 	depends on BT_CSIP_SET_MEMBER_SIZE_SUPPORT
@@ -42,9 +42,8 @@ config BT_CAP_INITIATOR
 	help
 	  Enabling this will enable the CAP Initiator role.
 
-
 config BT_CAP_COMMANDER
-	bool "Common Audio Profile Initiator Role Support"
+	bool "Common Audio Profile Commander Role Support"
 	depends on (BT_BAP_BROADCAST_ASSISTANT && BT_BAP_SCAN_DELEGATOR && BT_CSIP_SET_COORDINATOR) || \
 		   (BT_BAP_SCAN_DELEGATOR && BT_CSIP_SET_COORDINATOR) || \
 		   (BT_VCP_VOL_CTLR && BT_CSIP_SET_COORDINATOR) || \
@@ -52,7 +51,7 @@ config BT_CAP_COMMANDER
 		   BT_TBS_CLIENT || \
 		   BT_MCC
 	help
-	  Enabling this will enable the CAP Initiator role.
+	  Enabling this will enable the CAP Commander role.
 
 config BT_CAP_HANDOVER
 	bool "Common Audio Profile Handover Procedures"

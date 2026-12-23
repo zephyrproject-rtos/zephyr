@@ -148,9 +148,15 @@ static const struct z_arm_mpu_partition static_regions[] = {
  *
  * For some MPU architectures, such as the unmodified ARMv8-M MPU,
  * the function must execute with MPU enabled.
+ *
+ * @retval 0 Static regions programmed.
+ * @retval -EINVAL Static regions could not be programmed, or the resulting
+ *         ARMv8-R MPU regions overlap. On ARMv8-R the MPU is left disabled.
  */
-void z_arm_configure_static_mpu_regions(void)
+int z_arm_configure_static_mpu_regions(void)
 {
+	int ret;
+
 	/* Configure the static MPU regions within firmware SRAM boundaries.
 	 * Start address of the image is given by _image_ram_start. The end
 	 * of the firmware SRAM area is marked by __kernel_ram_end, taking
@@ -159,11 +165,15 @@ void z_arm_configure_static_mpu_regions(void)
 #ifdef CONFIG_AARCH32_ARMV8_R
 	arm_core_mpu_disable();
 #endif
-	arm_core_mpu_configure_static_mpu_regions(static_regions,
+	ret = arm_core_mpu_configure_static_mpu_regions(static_regions,
 		ARRAY_SIZE(static_regions),
 		(uint32_t)&_image_ram_start,
 		(uint32_t)&__kernel_ram_end);
 #ifdef CONFIG_AARCH32_ARMV8_R
+	if (ret != 0) {
+		/* Do not enable an invalid MPU configuration. */
+		return ret;
+	}
 	arm_core_mpu_enable();
 #endif
 
@@ -184,6 +194,8 @@ void z_arm_configure_static_mpu_regions(void)
 	arm_core_mpu_mark_areas_for_dynamic_regions(dyn_region_areas,
 		ARRAY_SIZE(dyn_region_areas));
 #endif /* CONFIG_MPU_REQUIRES_NON_OVERLAPPING_REGIONS */
+
+	return ret;
 }
 
 /**

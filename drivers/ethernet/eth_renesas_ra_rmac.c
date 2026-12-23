@@ -383,6 +383,11 @@ static int eth_renesas_ra_tx(const struct device *dev, struct net_pkt *pkt)
 	int ret = 0;
 	uint8_t *tx_buf;
 
+	if (len > NET_ETH_MAX_FRAME_SIZE) {
+		LOG_DBG("TX packet too large");
+		return -EMSGSIZE;
+	}
+
 	tx_buf = data->tx_buf_header[data->tx_buf_idx].buf;
 	data->tx_buf_idx = (data->tx_buf_idx + 1) % (data->tx_buf_num);
 
@@ -393,12 +398,6 @@ static int eth_renesas_ra_tx(const struct device *dev, struct net_pkt *pkt)
 	ret = net_pkt_read(pkt, tx_buf, len);
 	if (ret < 0) {
 		LOG_DBG("Failed to read TX packet");
-		goto tx_end;
-	}
-
-	if (len > NET_ETH_MAX_FRAME_SIZE) {
-		ret = -EINVAL;
-		LOG_DBG("TX packet too large");
 		goto tx_end;
 	}
 
@@ -551,6 +550,7 @@ static void renesas_ra_eswm_init_irq(void)
 {
 	R_ICU->IELSR_b[DT_INST_IRQ_BY_NAME(0, gwdi, irq)].IELS =
 		BSP_PRV_IELS_ENUM(EVENT_ETHER_GWDI0);
+	BSP_ASSIGN_EVENT_TO_CURRENT_CORE(BSP_PRV_IELS_ENUM(EVENT_ETHER_GWDI0));
 	IRQ_CONNECT(DT_INST_IRQ_BY_NAME(0, gwdi, irq), DT_INST_IRQ_BY_NAME(0, gwdi, priority),
 		    layer3_switch_gwdi_isr, DEVICE_DT_INST_GET(0), 0);
 	irq_enable(DT_INST_IRQ_BY_NAME(0, gwdi, irq));
@@ -579,7 +579,7 @@ static struct eswm_renesas_ra_data eswm_data = {
 	.fsp_ctrl = &eswm_ctrl,
 	.fsp_cfg = &eswm_cfg,
 };
-static struct eswm_renesas_ra_config eswm_config = {
+static const struct eswm_renesas_ra_config eswm_config = {
 	.gwcaclk_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR_BY_NAME(0, gwcaclk)),
 	.pclk_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR_BY_NAME(0, pclk)),
 	.eswclk_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR_BY_NAME(0, eswclk)),
@@ -592,7 +592,7 @@ static struct eswm_renesas_ra_config eswm_config = {
 	.ethphyclk_enable =
 		DT_INST_FOREACH_CHILD_STATUS_OKAY_SEP(0, ETH_USE_INTERNAL_PHY_CLK, (||)),
 	.pin_cfg = PINCTRL_DT_INST_DEV_CONFIG_GET(0),
-	.en_irq = &renesas_ra_eswm_init_irq,
+	.en_irq = renesas_ra_eswm_init_irq,
 };
 DEVICE_DT_INST_DEFINE(0, renesas_ra_eswm_init, NULL, &eswm_data, &eswm_config, POST_KERNEL,
 		      CONFIG_ETH_INIT_PRIORITY, NULL);

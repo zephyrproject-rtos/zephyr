@@ -346,17 +346,42 @@ static inline int uart_stm32_set_baudrate(const struct device *dev, uint32_t bau
 		__ASSERT(stm32_reg_read(&usart->BRR) < 0x000FFFFFU, "BaudRateReg < 0xFFFF");
 	} else {
 #endif /* HAS_LPUART */
-		uint32_t usartdiv = STM32_USART_DIV_SAMPLING16(clock_rate,
-#ifdef USART_PRESC_PRESCALER
-							       LL_USART_PRESCALER_DIV1,
+		uint32_t usartdiv;
+#ifdef USART_CR1_OVER8
+		uint32_t oversampling = LL_USART_OVERSAMPLING_16;
 #endif
-							       baud_rate);
+#ifdef USART_PRESC_PRESCALER
+		uint8_t presc_idx = 0;
+		uint32_t presc_val;
+
+		const uint8_t presc_cnt = IS_UART_FIFO_INSTANCE(usart) ?
+							ARRAY_SIZE(USART_PRESCALER_TAB) : 1U;
+
+		/*
+		 * Low baud rates: select the smallest prescaler that brings USARTDIV
+		 * into 16 bits. High baud rates stop at DIV1 and are handled below.
+		 */
+		do {
+			usartdiv = STM32_USART_DIV_SAMPLING16(clock_rate, presc_idx, baud_rate);
+			if (usartdiv <= UINT16_MAX) {
+				break;
+			}
+		} while (++presc_idx < presc_cnt);
+
+		if (presc_idx == presc_cnt) {
+			LOG_ERR("Unable to set %s to %d", dev->name, baud_rate);
+			return -EINVAL;
+		}
+
+		presc_val = presc_idx << USART_PRESC_PRESCALER_Pos;
+#else
+		usartdiv = STM32_USART_DIV_SAMPLING16(clock_rate, baud_rate);
+#endif /* USART_PRESC_PRESCALER */
+
 		/* BRR holds USARTDIV in 16 bits */
 		bool valid = IN_RANGE(usartdiv, 16, UINT16_MAX);
 
 #ifdef USART_CR1_OVER8
-		uint32_t oversampling = LL_USART_OVERSAMPLING_16;
-
 		/*
 		 * Oversampling by 8 doubles the maximum baud rate to fCK / 8, at the cost of a
 		 * lower tolerance to clock deviations. Only use it if oversampling by 16 can not
@@ -374,6 +399,9 @@ static inline int uart_stm32_set_baudrate(const struct device *dev, uint32_t bau
 			return -EINVAL;
 		}
 
+#ifdef USART_PRESC_PRESCALER
+		LL_USART_SetPrescaler(usart, presc_val);
+#endif
 #ifdef USART_CR1_OVER8
 		LL_USART_SetOverSampling(usart, oversampling);
 #endif
@@ -381,7 +409,7 @@ static inline int uart_stm32_set_baudrate(const struct device *dev, uint32_t bau
 		LL_USART_SetBaudRate(usart,
 				     clock_rate,
 #ifdef USART_PRESC_PRESCALER
-				     LL_USART_PRESCALER_DIV1,
+				     presc_val,
 #endif
 #ifdef USART_CR1_OVER8
 				     oversampling,
@@ -577,14 +605,14 @@ static inline uint32_t uart_stm32_cfg2ll_databits(enum uart_config_data_bits db,
 {
 	switch (db) {
 /* Some MCU's don't support 7B or 9B datawidth */
-#ifdef STM32_USART_DATAWIDTH_7_BIT
 	case UART_CFG_DATA_BITS_7:
+#ifdef STM32_USART_DATAWIDTH_7_BIT
 		if (p == UART_CFG_PARITY_NONE) {
 			return STM32_USART_DATAWIDTH_7_BIT;
-		} else {
-			return STM32_USART_DATAWIDTH_8_BIT;
 		}
 #endif	/* STM32_USART_DATAWIDTH_7_BIT */
+		/* 7 data bits + parity fit in an 8-bit word on every STM32 */
+		return STM32_USART_DATAWIDTH_8_BIT;
 #ifdef STM32_USART_DATAWIDTH_9_BIT
 	case UART_CFG_DATA_BITS_9:
 		return STM32_USART_DATAWIDTH_9_BIT;
@@ -738,6 +766,8 @@ static int uart_stm32_parameters_set(const struct device *dev,
 static int uart_stm32_configure(const struct device *dev,
 				const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stm32_config *config = dev->config;
 	USART_TypeDef *usart = config->usart;
 	struct uart_stm32_data *data = dev->data;
@@ -809,6 +839,8 @@ static int uart_stm32_configure(const struct device *dev,
 static int uart_stm32_config_get(const struct device *dev,
 				 struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_stm32_data *data = dev->data;
 	struct uart_config *uart_cfg = data->uart_cfg;
 
@@ -919,11 +951,15 @@ static void poll_out_u8(USART_TypeDef *usart, uint16_t out)
 
 static int uart_stm32_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return uart_stm32_poll_in_visitor(dev, (void *)c, poll_in_u8);
 }
 
 static void uart_stm32_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uart_stm32_poll_out_visitor(dev, c, poll_out_u8);
 }
 
@@ -941,11 +977,15 @@ static void poll_in_u9(USART_TypeDef *usart, void *in)
 
 static int uart_stm32_poll_in_u16(const struct device *dev, uint16_t *in_u16)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return uart_stm32_poll_in_visitor(dev, (void *)in_u16, poll_in_u9);
 }
 
 static void uart_stm32_poll_out_u16(const struct device *dev, uint16_t out_u16)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uart_stm32_poll_out_visitor(dev, out_u16, poll_out_u9);
 }
 
@@ -953,6 +993,8 @@ static void uart_stm32_poll_out_u16(const struct device *dev, uint16_t out_u16)
 
 static int uart_stm32_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stm32_config *config = dev->config;
 	USART_TypeDef *usart = config->usart;
 	uint32_t err = 0U;
@@ -1052,6 +1094,8 @@ static void fifo_fill_with_u8(USART_TypeDef *usart, const void *tx_data, const i
 
 static int uart_stm32_fifo_fill(const struct device *dev, const uint8_t *tx_data, int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (uart_stm32_ll2cfg_databits(uart_stm32_get_databits(dev), uart_stm32_get_parity(dev)) ==
 	    UART_CFG_DATA_BITS_9) {
 		return -ENOTSUP;
@@ -1097,6 +1141,8 @@ static void fifo_read_with_u8(USART_TypeDef *usart, void *rx_data, const int off
 
 static int uart_stm32_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (uart_stm32_ll2cfg_databits(uart_stm32_get_databits(dev), uart_stm32_get_parity(dev)) ==
 	    UART_CFG_DATA_BITS_9) {
 		return -ENOTSUP;
@@ -1117,6 +1163,8 @@ static void fifo_fill_with_u16(USART_TypeDef *usart, const void *tx_data, const 
 
 static int uart_stm32_fifo_fill_u16(const struct device *dev, const uint16_t *tx_data, int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (uart_stm32_ll2cfg_databits(uart_stm32_get_databits(dev), uart_stm32_get_parity(dev)) !=
 	    UART_CFG_DATA_BITS_9) {
 		return -ENOTSUP;
@@ -1134,6 +1182,8 @@ static void fifo_read_with_u16(USART_TypeDef *usart, void *rx_data, const int of
 
 static int uart_stm32_fifo_read_u16(const struct device *dev, uint16_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (uart_stm32_ll2cfg_databits(uart_stm32_get_databits(dev), uart_stm32_get_parity(dev)) !=
 	    UART_CFG_DATA_BITS_9) {
 		return -ENOTSUP;
@@ -1146,6 +1196,8 @@ static int uart_stm32_fifo_read_u16(const struct device *dev, uint16_t *rx_data,
 
 static void uart_stm32_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stm32_config *config = dev->config;
 #ifdef CONFIG_PM
 	struct uart_stm32_data *data = dev->data;
@@ -1167,6 +1219,8 @@ static void uart_stm32_irq_tx_enable(const struct device *dev)
 
 static void uart_stm32_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stm32_config *config = dev->config;
 #ifdef CONFIG_PM
 	struct uart_stm32_data *data = dev->data;
@@ -1189,6 +1243,8 @@ static void uart_stm32_irq_tx_disable(const struct device *dev)
 
 static int uart_stm32_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stm32_config *config = dev->config;
 
 	return ll_usart_is_active_txe(config->usart) &&
@@ -1197,6 +1253,8 @@ static int uart_stm32_irq_tx_ready(const struct device *dev)
 
 static int uart_stm32_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stm32_config *config = dev->config;
 
 	return LL_USART_IsActiveFlag_TC(config->usart);
@@ -1204,6 +1262,8 @@ static int uart_stm32_irq_tx_complete(const struct device *dev)
 
 static void uart_stm32_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stm32_config *config = dev->config;
 
 #if defined(CONFIG_UART_STM32_ABNORMAL_RTS_ERRATUM_WORKAROUND)
@@ -1217,6 +1277,8 @@ static void uart_stm32_irq_rx_enable(const struct device *dev)
 
 static void uart_stm32_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stm32_config *config = dev->config;
 
 #if defined(CONFIG_UART_STM32_ABNORMAL_RTS_ERRATUM_WORKAROUND)
@@ -1230,6 +1292,8 @@ static void uart_stm32_irq_rx_disable(const struct device *dev)
 
 static int uart_stm32_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stm32_config *config = dev->config;
 	/*
 	 * On stm32 F4X, F1X, and F2X, the RXNE flag is affected (cleared) by
@@ -1240,6 +1304,8 @@ static int uart_stm32_irq_rx_ready(const struct device *dev)
 
 static void uart_stm32_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stm32_config *config = dev->config;
 	USART_TypeDef *usart = config->usart;
 
@@ -1257,6 +1323,8 @@ static void uart_stm32_irq_err_enable(const struct device *dev)
 
 static void uart_stm32_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stm32_config *config = dev->config;
 	USART_TypeDef *usart = config->usart;
 
@@ -1274,6 +1342,8 @@ static void uart_stm32_irq_err_disable(const struct device *dev)
 
 static int uart_stm32_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stm32_config *config = dev->config;
 	USART_TypeDef *usart = config->usart;
 
@@ -1287,6 +1357,8 @@ static void uart_stm32_irq_callback_set(const struct device *dev,
 					uart_irq_callback_user_data_t cb,
 					void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_stm32_data *data = dev->data;
 	unsigned int key = irq_lock();
 
@@ -1474,6 +1546,8 @@ static void uart_stm32_dma_rx_flush(const struct device *dev)
 
 static void uart_stm32_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_stm32_data *data = dev->data;
 #if defined(CONFIG_PM) || defined(CONFIG_UART_ASYNC_API)
 	const struct uart_stm32_config *config = dev->config;
@@ -1622,6 +1696,8 @@ static int uart_stm32_async_callback_set(const struct device *dev,
 					 uart_callback_t callback,
 					 void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_stm32_data *data = dev->data;
 	unsigned int key = irq_lock();
 
@@ -1700,6 +1776,8 @@ static inline void uart_stm32_dma_rx_disable(const struct device *dev)
 
 static int uart_stm32_async_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stm32_config *config = dev->config;
 	USART_TypeDef *usart = config->usart;
 	struct uart_stm32_data *data = dev->data;
@@ -1796,8 +1874,6 @@ void uart_stm32_dma_tx_cb(const struct device *dma_dev, void *user_data,
 
 static void uart_stm32_dma_replace_buffer(const struct device *dev)
 {
-	const struct uart_stm32_config *config = dev->config;
-	USART_TypeDef *usart = config->usart;
 	struct uart_stm32_data *data = dev->data;
 
 	/* Replace the buffer and reload the DMA */
@@ -1820,7 +1896,9 @@ static void uart_stm32_dma_replace_buffer(const struct device *dev)
 
 	dma_start(data->dma_rx.dma_dev, data->dma_rx.dma_channel);
 
-	LL_USART_ClearFlag_IDLE(usart);
+	/* Keep IDLE pending: it may be the only event left to report bytes
+	 * already received in the new buffer.
+	 */
 
 	/* Request next buffer */
 	async_evt_rx_buf_request(data);
@@ -1878,6 +1956,8 @@ void uart_stm32_dma_rx_cb(const struct device *dma_dev, void *user_data,
 static int uart_stm32_async_tx(const struct device *dev,
 		const uint8_t *tx_data, size_t buf_size, int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stm32_config *config = dev->config;
 	USART_TypeDef *usart = config->usart;
 	struct uart_stm32_data *data = dev->data;
@@ -2061,6 +2141,8 @@ enable_idle_itr:
 static int uart_stm32_async_rx_enable(const struct device *dev,
 		uint8_t *rx_buf, size_t buf_size, int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stm32_config *config = dev->config;
 	USART_TypeDef *usart = config->usart;
 	struct uart_stm32_data *data = dev->data;
@@ -2147,6 +2229,8 @@ static int uart_stm32_async_rx_enable(const struct device *dev,
 
 static int uart_stm32_async_tx_abort(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_stm32_data *data = dev->data;
 	size_t tx_buffer_length = data->dma_tx.buffer_length;
 	struct dma_status stat;
@@ -2227,6 +2311,8 @@ static void uart_stm32_async_tx_timeout(struct k_work *work)
 static int uart_stm32_async_rx_buf_rsp(const struct device *dev, uint8_t *buf,
 				       size_t len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_stm32_data *data = dev->data;
 	unsigned int key;
 	int err = 0;
@@ -2369,17 +2455,23 @@ static int uart_stm32_async_init(const struct device *dev)
 static int uart_stm32_async_tx_u16(const struct device *dev, const uint16_t *tx_data,
 				   size_t buf_size, int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return uart_stm32_async_tx(dev, (const uint8_t *)tx_data, buf_size * 2, timeout);
 }
 
 static int uart_stm32_async_rx_enable_u16(const struct device *dev, uint16_t *buf, size_t len,
 					  int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return uart_stm32_async_rx_enable(dev, (uint8_t *)buf, len * 2, timeout);
 }
 
 static int uart_stm32_async_rx_buf_rsp_u16(const struct device *dev, uint16_t *buf, size_t len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return uart_stm32_async_rx_buf_rsp(dev, (uint8_t *)buf, len * 2);
 }
 
@@ -2588,6 +2680,8 @@ static int uart_stm32_registers_configure(const struct device *dev)
  */
 static int uart_stm32_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stm32_config *config = dev->config;
 	int err;
 
@@ -2673,6 +2767,8 @@ static int uart_stm32_suspend_setup(const struct device *dev)
 
 static int uart_stm32_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stm32_config *config = dev->config;
 	int err;
 
@@ -2755,8 +2851,7 @@ static int uart_stm32_pm_action(const struct device *dev, enum pm_device_action 
 	.dma_channel = DT_INST_DMAS_CELL_BY_NAME(index, dir, channel),	\
 	.dma_cfg = {							\
 		.dma_slot = STM32_DT_INST_DMA_SLOT(index, dir),		\
-		.channel_direction = STM32_DMA_CONFIG_DIRECTION(	\
-			STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),	\
+		.channel_direction = src_dev##_TO_##dest_dev,		\
 		.cyclic =  STM32_DMA_CONFIG_CYCLIC(			\
 			STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),  \
 		.channel_priority = STM32_DMA_CONFIG_PRIORITY(		\
@@ -2773,10 +2868,8 @@ static int uart_stm32_pm_action(const struct device *dev, enum pm_device_action 
 		.block_count = 1,					\
 		.dma_callback = uart_stm32_dma_##dir##_cb,		\
 	},								\
-	.src_addr_increment = STM32_DMA_CONFIG_##src_dev##_ADDR_INC(	\
-		STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),		\
-	.dst_addr_increment = STM32_DMA_CONFIG_##dest_dev##_ADDR_INC(	\
-		STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),		\
+	.src_addr_increment = STM32_DMA_ADDR_INC_##src_dev,		\
+	.dst_addr_increment = STM32_DMA_ADDR_INC_##dest_dev,		\
 	.fifo_threshold = STM32_DMA_FEATURES_FIFO_THRESHOLD(		\
 		STM32_DT_INST_DMA_FEATURES(index, dir)),
 #endif /* CONFIG_UART_ASYNC_API */

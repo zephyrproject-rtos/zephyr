@@ -23,6 +23,7 @@ source "subsys/net/Kconfig.template.log_config.net"
 
 config NET_CONNECTION_MANAGER_MONITOR_STACK_SIZE
 	int "Size of the stack allocated for the conn_mgr_monitor thread"
+	default 1024 if 64BIT
 	default 512
 	help
 	  Sets the stack size which will be used by the connection manager for
@@ -34,6 +35,20 @@ config NET_CONNECTION_MANAGER_MONITOR_PRIORITY
 	range 1 99
 	help
 	  This sets the starting priority of the conn_mgr_monitor thread.
+
+config NET_CONNECTION_MANAGER_CONNECTIVITY_STACK_SIZE
+	int "Size of the stack of the connectivity work queue"
+	default 4200 if WIFI_NM_WPA_SUPPLICANT
+	default 2048 if COVERAGE_GCOV
+	default 1536 if 64BIT
+	default 1024
+	depends on NET_MGMT_EVENT_DIRECT
+	help
+	  With network events delivered in the thread raising them, the
+	  connection manager acts on the events of interfaces bound to a
+	  connectivity implementation in a work queue of its own, which calls
+	  the connect and disconnect functions of the implementation. This sets
+	  the stack size of that work queue.
 
 config NET_CONNECTION_MANAGER_AUTO_IF_DOWN
 	bool "Automatically call net_if_down on ifaces that have given up on connecting"

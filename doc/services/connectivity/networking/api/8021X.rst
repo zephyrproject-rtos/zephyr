@@ -1,0 +1,74 @@
+.. _ethernet_8021x_interface:
+
+IEEE 802.1X
+###########
+
+.. contents::
+    :local:
+    :depth: 2
+
+Overview
+********
+
+With IEEE 802.1X a bridge port only forwards the frames of a device after the device
+authenticated itself. Zephyr implements the supplicant of IEEE Std 802.1X-2004, the side of the
+device, for Ethernet interfaces. It is enabled with :kconfig:option:`CONFIG_NET_ETHERNET_8021X`
+and authenticates with the :ref:`EAP peer <eap_peer_interface>`.
+
+Usage
+*****
+
+The supplicant is enabled per interface, with the configuration of the EAP peer:
+
+.. code-block:: c
+
+   static const sec_tag_t sec_tags[] = { CA_TAG, DEVICE_TAG };
+
+   static const struct net_eth_8021x_config config = {
+           .eap = {
+                   .identity = "device@example.com",
+                   .sec_tags = sec_tags,
+                   .sec_tag_count = ARRAY_SIZE(sec_tags),
+                   .server_name = "radius.example.com",
+           },
+   };
+
+   int ret = net_eth_8021x_enable(iface, &config);
+
+The interface stays dormant, and therefore not operational, until its port is authorized, and
+only EAPOL frames are received and sent on it. Enable the supplicant before the interface gets its
+carrier, so that nothing else is sent before that.
+
+The outcome is reported with the :c:macro:`NET_EVENT_ETHERNET_8021X_AUTHORIZED` and
+:c:macro:`NET_EVENT_ETHERNET_8021X_FAILED` network management events, and the current state with
+:c:func:`net_eth_8021x_status_get`.
+
+:c:func:`net_eth_8021x_logoff` tells the authenticator that the port is not used any longer and
+keeps the interface dormant until :c:func:`net_eth_8021x_logon`. :c:func:`net_eth_8021x_disable`
+only stops the supplicant: the interface is operational again, and an authenticator closes the
+port when it next authenticates it.
+
+On a link without an authenticator, or with one that does not authenticate on the port, the
+interface stays dormant unless :c:member:`net_eth_8021x_config.allow_unauthenticated` is set. The
+port is then authorized without an authentication, which
+:c:member:`net_eth_8021x_status.authenticated` tells apart. With
+:kconfig:option:`CONFIG_NET_MGMT_EVENT_INFO`, both events carry the
+:c:struct:`net_eth_8021x_status`.
+
+Limitations
+***********
+
+* EAPOL frames that the authenticator sends with a priority tag are only received with
+  :kconfig:option:`CONFIG_NET_VLAN`. :kconfig:option:`CONFIG_NET_VLAN_COUNT` can be 0 when no
+  VLAN is used.
+* The frames sent after the authentication are not protected: equipment inserted between the
+  device and the bridge can use the authorized port. MACsec (IEEE 802.1AE) is not supported.
+* Interfaces that authenticate at the same time each keep their last EAP response in network
+  buffers of the transmit pool. With more than one interface,
+  :kconfig:option:`CONFIG_NET_BUF_TX_COUNT` has to provide for a response of
+  :kconfig:option:`CONFIG_EAP_PEER_TLS_FRAGMENT_SIZE` octets per additional interface.
+
+API Reference
+*************
+
+.. doxygengroup:: ethernet_8021x

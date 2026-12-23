@@ -58,6 +58,8 @@ INPUT_KBD_STRUCT_CHECK(struct it8xxx2_kbd_config, struct it8xxx2_kbd_data);
 
 static void it8xxx2_kbd_drive_column(const struct device *dev, int col)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct it8xxx2_kbd_config *const config = dev->config;
 	const struct input_kbd_matrix_common_config *common = &config->common;
 	struct kscan_it8xxx2_regs *const inst = config->base;
@@ -97,6 +99,8 @@ static void it8xxx2_kbd_drive_column(const struct device *dev, int col)
 
 static kbd_row_t it8xxx2_kbd_read_row(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct it8xxx2_kbd_config *const config = dev->config;
 	struct kscan_it8xxx2_regs *const inst = config->base;
 
@@ -106,6 +110,8 @@ static kbd_row_t it8xxx2_kbd_read_row(const struct device *dev)
 
 static void it8xxx2_kbd_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct it8xxx2_kbd_config *const config = dev->config;
 	struct it8xxx2_kbd_data *data = dev->data;
 
@@ -126,6 +132,8 @@ static void it8xxx2_kbd_isr(const struct device *dev)
 
 static void it8xxx2_kbd_set_detect_mode(const struct device *dev, bool enable)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct it8xxx2_kbd_config *const config = dev->config;
 	struct it8xxx2_kbd_data *data = dev->data;
 
@@ -150,6 +158,8 @@ static void it8xxx2_kbd_set_detect_mode(const struct device *dev, bool enable)
 
 static int it8xxx2_kbd_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct it8xxx2_kbd_config *const config = dev->config;
 	const struct input_kbd_matrix_common_config *common = &config->common;
 	struct it8xxx2_kbd_data *data = dev->data;

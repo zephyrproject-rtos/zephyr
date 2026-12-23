@@ -1,0 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* RT1183 additionally lacks EtherCAT, which has no devicetree node yet. */
+#include <nxp/imxrt/imxrt118x/nxp_rt1184_cm33_ns.dtsi>

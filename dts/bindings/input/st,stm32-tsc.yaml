@@ -1,7 +1,7 @@
 # Copyright (c) 2024 Arif Balik <arifbalik@outlook.com>
 # SPDX-License-Identifier: Apache-2.0
 
-description: STM32 Tocuh Sensing Controller (TSC) driver
+description: STM32 Touch Sensing Controller (TSC) driver
 
 compatible: "st,stm32-tsc"
 
@@ -26,8 +26,7 @@ properties:
     required: true
     description: |
       Prescaler for the pulse generator clock (t_pgclk=f_hclk/prescaler).
-      The prescaler is used to generate the charge transfer pulse. The final
-      prescaled value is 2^N where N is the value of this property.
+      The prescaler is used to generate the charge transfer pulse.
     enum: [1, 2, 4, 8, 16, 32, 64, 128]
 
   st,charge-transfer-pulse-high:
@@ -70,7 +69,6 @@ properties:
     required: true
     description: |
       Max number of charge transfer pulses before max count error is generated.
-      The value of the counter is calculated as 256 * 2^max_count_value.
     enum: [255, 511, 1023, 2047, 4095, 8191, 16383, 32767]
 
   st,synced-acquisition:

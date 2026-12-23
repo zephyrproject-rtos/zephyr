@@ -560,6 +560,54 @@
 			status = "disabled";
 		};
 
+		spi0: spi@12800000 {
+			compatible = "renesas,rz-spi-b";
+			reg = <0x12800000 DT_SIZE_K(1)>;
+			interrupts = <GIC_SPI 452 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>,
+				     <GIC_SPI 453 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>,
+				     <GIC_SPI 105 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>,
+				     <GIC_SPI 106 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>,
+				     <GIC_SPI 107 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>;
+			interrupt-names = "rxi", "txi", "idle", "eri", "tei";
+			channel = <0>;
+			clk-src = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		spi1: spi@12800400 {
+			compatible = "renesas,rz-spi-b";
+			reg = <0x12800400 DT_SIZE_K(1)>;
+			interrupts = <GIC_SPI 454 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>,
+				     <GIC_SPI 455 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>,
+				     <GIC_SPI 108 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>,
+				     <GIC_SPI 109 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>,
+				     <GIC_SPI 110 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>;
+			interrupt-names = "rxi", "txi", "idle", "eri", "tei";
+			channel = <1>;
+			clk-src = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		spi2: spi@12800800 {
+			compatible = "renesas,rz-spi-b";
+			reg = <0x12800800 DT_SIZE_K(1)>;
+			interrupts = <GIC_SPI 456 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>,
+				     <GIC_SPI 457 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>,
+				     <GIC_SPI 111 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>,
+				     <GIC_SPI 112 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>,
+				     <GIC_SPI 113 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>;
+			interrupt-names = "rxi", "txi", "idle", "eri", "tei";
+			channel = <2>;
+			clk-src = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
 		sci0: sci0@12800c00 {
 			compatible = "renesas,rz-sci-b";
 			reg = <0x12800c00 0x400>;

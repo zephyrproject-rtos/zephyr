@@ -21,7 +21,7 @@
  * @brief BSD Sockets compatible API
  * @defgroup bsd_sockets BSD Sockets compatible API
  * @since 1.9
- * @version 1.0.0
+ * @version 1.0.1
  * @ingroup networking
  * @{
  */
@@ -310,6 +310,23 @@ extern "C" {
  *  complete its handshake.
  */
 #define ZSOCK_TLS_HANDSHAKE_ON_ACCEPT 22
+/** Write-only socket option to configure a trusted CA callback for the socket.
+ *  The option accepts a pointer to a @ref zsock_tls_trusted_ca_cb structure,
+ *  which contains pointers to the actual callback function and
+ *  application-defined context.
+ *
+ *  If set, the TLS backend asks the callback for the certificates that may
+ *  have signed a certificate of the peer, and verifies the peer against them.
+ *  The CA certificates of the security tags set with
+ *  @ref ZSOCK_TLS_SEC_TAG_LIST are not used and not parsed for the socket, so
+ *  a large set of CA certificates does not take memory in every socket.
+ *  A server that asks for a client certificate sends an empty list of CA
+ *  names in its request.
+ *
+ *  The option is only available if CONFIG_NET_SOCKETS_TLS_TRUSTED_CA_CALLBACK
+ *  Kconfig option is enabled.
+ */
+#define ZSOCK_TLS_TRUSTED_CA_CALLBACK 23
 
 /* Valid values for @ref ZSOCK_TLS_MAX_FRAGMENT_LENGTH option */
 #define ZSOCK_TLS_MFL_DEFAULT -1 /**< Use the global Kconfig-derived MFL. */
@@ -346,6 +363,21 @@ extern "C" {
 #define ZSOCK_TLS_DTLS_CID_STATUS_DOWNLINK	1 /**< CID is in use by us */
 #define ZSOCK_TLS_DTLS_CID_STATUS_UPLINK	2 /**< CID is in use by peer */
 #define ZSOCK_TLS_DTLS_CID_STATUS_BIDIRECTIONAL	3 /**< CID is in use by us and peer */
+
+/** Data structure for @ref ZSOCK_TLS_TRUSTED_CA_CALLBACK socket option. */
+struct zsock_tls_trusted_ca_cb {
+	/** A pointer to the trusted CA callback function.
+	 *
+	 *  The actual callback function type is defined by Mbed TLS, see
+	 *  documentation of mbedtls_x509_crt_ca_cb_t. The callback must return
+	 *  a newly allocated list of certificates (mbedtls_calloc()), which the
+	 *  TLS backend frees after use, so it cannot return a shared chain.
+	 */
+	void *cb;
+
+	/** A pointer to an opaque context passed to the callback. */
+	void *ctx;
+};
 
 /** Data structure for @ref ZSOCK_TLS_CERT_VERIFY_CALLBACK socket option. */
 struct zsock_tls_cert_verify_cb {
@@ -499,8 +531,9 @@ __syscall int zsock_close(int sock);
  * @details
  * See POSIX.1-2017 article
  * http://pubs.opengroup.org/onlinepubs/9699919799/functions/shutdown.html
- * for normative description, but currently this function has no effect in
- * Zephyr and provided solely for compatibility with existing code.
+ * for normative description.
+ * Native sockets support only `ZSOCK_SHUT_RD`: with `ZSOCK_SHUT_WR` or
+ * `ZSOCK_SHUT_RDWR` the call fails with `ENOTSUP`.
  * This function is also exposed as `shutdown()`
  * if @kconfig{CONFIG_POSIX_API} is defined.
  */
@@ -689,21 +722,24 @@ static inline int zsock_fcntl_wrapper(int sock, int cmd, ...)
  * This function is also exposed as `ioctl()`
  * if @kconfig{CONFIG_POSIX_API} is defined (in which case
  * it may conflict with generic POSIX `ioctl()` function).
+ *
+ * @p arg is the single argument of @p request. Call it through
+ * zsock_ioctl(), which takes the argument from its variable arguments.
  */
-__syscall int zsock_ioctl_impl(int sock, unsigned long request, va_list ap);
+__syscall int zsock_ioctl_impl(int sock, unsigned long request, void *arg);
 
 /** @cond INTERNAL_HIDDEN */
 
 static inline int zsock_ioctl_wrapper(int sock, unsigned long request, ...)
 {
-	int ret;
 	va_list args;
+	void *arg;
 
 	va_start(args, request);
-	ret = zsock_ioctl_impl(sock, request, args);
+	arg = va_arg(args, void *);
 	va_end(args);
 
-	return ret;
+	return zsock_ioctl_impl(sock, request, arg);
 }
 
 #define zsock_ioctl zsock_ioctl_wrapper

@@ -1005,6 +1005,52 @@ int coap_find_options(const struct coap_packet *cpkt, uint16_t code,
 	return num;
 }
 
+int coap_find_unrecognized_critical_option(const struct coap_packet *cpkt,
+					   const uint16_t *recognized, size_t recognized_len,
+					   uint16_t *opt)
+{
+	uint16_t opt_len = 0U;
+	uint16_t code = 0U;
+	uint16_t offset;
+	uint16_t end;
+	int r;
+
+	if (cpkt == NULL || opt == NULL || (recognized == NULL && recognized_len > 0U)) {
+		return -EINVAL;
+	}
+
+	offset = cpkt->hdr_len;
+	end = cpkt->hdr_len + cpkt->opt_len;
+
+	while (offset < end) {
+		bool found = false;
+
+		r = parse_option(cpkt->data, offset, &offset, end, &code, &opt_len, NULL);
+		if (r < 0) {
+			return -EINVAL;
+		}
+
+		/* RFC 7252, section 5.4.6: odd option numbers are critical */
+		if ((code & 1U) == 0U) {
+			continue;
+		}
+
+		for (size_t i = 0; i < recognized_len; i++) {
+			if (recognized[i] == code) {
+				found = true;
+				break;
+			}
+		}
+
+		if (!found) {
+			*opt = code;
+			return -ENOTSUP;
+		}
+	}
+
+	return 0;
+}
+
 uint8_t coap_header_get_version(const struct coap_packet *cpkt)
 {
 	if (!cpkt || !cpkt->data) {
@@ -1259,6 +1305,13 @@ int coap_handle_request_len(struct coap_packet *cpkt,
 		if (!coap_uri_path_match(resources[i].path, options, opt_num)) {
 			continue;
 		}
+
+#if defined(CONFIG_COAP_OSCORE)
+		/* Before the method: an unprotected request learns nothing about it. */
+		if (resources[i].oscore_required && cpkt->oscore_ctx == NULL) {
+			return -EACCES;
+		}
+#endif
 
 		code = coap_header_get_code(cpkt);
 		if (method_from_code(&resources[i], code, &method) < 0) {
@@ -2674,29 +2727,18 @@ static bool coap_tcp_packet_is_request(const struct coap_packet *cpkt)
 }
 
 
-/* For TCP/BERT, always use 1024-byte units for block numbering per RFC 8323 */
-#define COAP_TCP_BERT_BLOCK_SIZE (1024)
-
 int coap_tcp_append_block2_option(struct coap_packet *cpkt,
 				  struct coap_block_context *ctx)
 {
 	int r, val = 0;
-	uint32_t block_num;
+	uint32_t block_len = coap_block_size_to_bytes(ctx->block_size);
+	uint32_t block_num = ctx->current / block_len;
 
-	if (coap_tcp_packet_is_request(cpkt)) {
-		/* For BERT requests, block numbers are based on 1024-byte units.
-		 * ctx->current tracks the number of bytes received so far.
-		 * The block number we request is current/1024 (rounded down).
-		 */
-		block_num = ctx->current / COAP_TCP_BERT_BLOCK_SIZE;
-		SET_BLOCK_SIZE(val, ctx->block_size);
-		SET_NUM(val, block_num);
-	} else {
-		/* For responses, block_num indicates which block this is */
-		block_num = ctx->current / COAP_TCP_BERT_BLOCK_SIZE;
-		SET_BLOCK_SIZE(val, ctx->block_size);
-		SET_MORE(val, ctx->current + COAP_TCP_BERT_BLOCK_SIZE < ctx->total_size);
-		SET_NUM(val, block_num);
+	/* NUM counts blocks of the size given by SZX. For BERT that is 1024 bytes. */
+	SET_BLOCK_SIZE(val, ctx->block_size);
+	SET_NUM(val, block_num);
+	if (!coap_tcp_packet_is_request(cpkt)) {
+		SET_MORE(val, ctx->current + block_len < ctx->total_size);
 	}
 
 	r = coap_append_option_int(cpkt, COAP_OPTION_BLOCK2, val);

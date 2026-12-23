@@ -130,10 +130,10 @@ void soc_reset_hook(void)
 	 * TCM strap, LLC and VTOR all come before z_prep_c(), which copies the
 	 * ITCM-resident clock bring-up code and its DTCM data into TCM and
 	 * initializes .data and .bss. A board placing those behind an LLC-cached
-	 * alias needs the LLC up first -- reads there return zero until it is --
-	 * so it is brought up here even though the in-tree board uses the direct
-	 * XSPI1 window. The SDK does this from BOARD_EarlyInit() inside
-	 * SystemInit(); Zephyr has no such hook, so the ordering is explicit.
+	 * alias, including the in-tree board's default PSRAM, needs the LLC up
+	 * first: reads there return zero until it is initialized. The SDK does
+	 * this from BOARD_EarlyInit() inside SystemInit(); Zephyr has no such
+	 * hook, so the ordering is explicit.
 	 */
 	SYSCON__POWERCON_SOC_CTRL->GPR_COLD[0] |= 1U;
 	soc_llc_init();
@@ -149,6 +149,11 @@ void soc_early_init_hook(void)
 	soc_ele_release_rdc();
 
 	soc_release_sleep_hold();
+
+	/* SystemInit() enables the loop/branch cache, but not branch prediction. */
+	SCB->CCR |= SCB_CCR_BP_Msk;
+	__DSB();
+	__ISB();
 
 	/*
 	 * Caches before the clock bring-up, whose switching window saves and

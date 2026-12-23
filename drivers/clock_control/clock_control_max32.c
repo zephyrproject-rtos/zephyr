@@ -95,6 +95,9 @@ static int api_get_rate(const struct device *dev, clock_control_subsys_t clkcfg,
 	case ADI_MAX32_PRPH_CLK_SRC_IPLL:
 		*rate = ADI_MAX32_CLK_IPLL_FREQ;
 		break;
+	case ADI_MAX32_PRPH_CLK_SRC_AOD:
+		*rate = ADI_MAX32_AOD_FREQ;
+		break;
 	default:
 		*rate = 0U;
 		/* Invalid parameters */
@@ -172,6 +175,15 @@ static int max32_clkctrl_init(const struct device *dev)
 	if (cfg->pctrl_rtc_in) {
 		pinctrl_apply_state(cfg->pctrl_rtc_in, PINCTRL_STATE_DEFAULT);
 	}
+
+#if DT_NODE_HAS_PROP(DT_NODELABEL(gcr), ipo_prescaler)
+#ifndef MXC_F_GCR_CLKCTRL_IPO_DIV
+#error "IPO prescaler is not supported by this SoC"
+#endif
+	/* Divide the IPO before it is selected as the system clock */
+	MXC_SETFIELD(MXC_GCR->clkctrl, MXC_F_GCR_CLKCTRL_IPO_DIV,
+		     LOG2(ADI_MAX32_IPO_PRESCALER) << MXC_F_GCR_CLKCTRL_IPO_DIV_POS);
+#endif
 
 	/* Setup device clock source */
 	MXC_SYS_Clock_Select(ADI_MAX32_SYSCLK_SRC);

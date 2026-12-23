@@ -3,46 +3,76 @@
 IAR Arm Toolchain
 #################
 
-#. Download and install a release v9.70 or newer of `IAR Arm Toolchain`_ on your host (IAR Embedded Workbench or IAR Build Tools, perpetual or subscription licensing)
+The IAR Arm Toolchain can be used as an alternative to the default Zephyr SDK toolchain for building Zephyr applications targeting Arm architectures.
 
-#. Make sure you have :ref:`Zephyr SDK <toolchain_zephyr_sdk>` installed on your host.
+Installation
+************
+
+#. Install `IAR Arm Toolchain`_ v9.70.1 or newer:
+
+   - IAR Embedded Workbench for Arm, or
+   - IAR Build Tools for Arm
+
+   .. note:: If required by your toolchain version, make sure you have `downloaded`_ and `installed`_ the latest version of the IAR License Management Tools.
+
+#. Install the :ref:`Zephyr SDK <toolchain_zephyr_sdk>`.
+
+   .. tip:: You do not need the full multi-architecture Zephyr SDK. Install only the ARM toolchain with:
+
+            .. code-block:: console
+
+                west sdk install --gnu-toolchains arm-zephyr-eabi
+
+            or, when using the interactive installer / setup script, select only the ``arm-zephyr-eabi`` toolchain.
+            This saves several gigabytes of disk space.
 
 #. :ref:`Set these environment variables <env_vars>`:
 
-    - Set :envvar:`ZEPHYR_TOOLCHAIN_VARIANT` to ``iar``.
-    - Set :envvar:`IAR_TOOLCHAIN_PATH` to the toolchain installation directory.
+   - Set :envvar:`ZEPHYR_TOOLCHAIN_VARIANT` to ``iar``.
+   - Set :envvar:`IAR_TOOLCHAIN_PATH` to the IAR toolchain installation directory (the ``arm`` subdirectory).
 
-#. The cloud licensed variant of the IAR Toolchain needs the :envvar:`IAR_LMS_BEARER_TOKEN` environment
-   variable to be set to a valid ``license bearer token`` (subscription licensing).
+#. To check that you have set these variables correctly in your current environment,
+   follow these example shell sessions (the :envvar:`IAR_TOOLCHAIN_PATH` values may be different on your system):
 
-For example:
+   .. tabs::
 
-.. code-block:: bash
+      .. group-tab:: Ubuntu
 
-    # Linux (default installation path):
-    export IAR_TOOLCHAIN_PATH=/opt/iar/cxarm-<version>/arm
-    export ZEPHYR_TOOLCHAIN_VARIANT=iar
-    export IAR_LMS_BEARER_TOKEN="<BEARER-TOKEN>"
+         .. code-block:: bash
 
-.. code-block:: batch
+            echo $ZEPHYR_TOOLCHAIN_VARIANT
+            iar
+            echo $IAR_TOOLCHAIN_PATH
+            /opt/iar/cxarm/arm
 
-    # Windows:
-    set IAR_TOOLCHAIN_PATH=c:\<path>\cxarm-<version>\arm
-    set ZEPHYR_TOOLCHAIN_VARIANT=iar
-    set IAR_LMS_BEARER_TOKEN="<BEARER-TOKEN>"
+      .. group-tab:: Windows
 
-.. note::
+         .. code-block:: bat
 
-    Known limitations:
+            > echo %ZEPHYR_TOOLCHAIN_VARIANT%
+            iar
+            > echo %IAR_TOOLCHAIN_PATH%
+            C:\iar\cxarm-<version>\arm
 
-    - The IAR Toolchain uses ``ilink`` for linking and depends on Zephyr’s CMAKE_LINKER_GENERATOR. ``ilink`` is incompatible with Zephyr’s linker script template, which works with GNU ld.
+.. note:: The IAR toolchain uses ``ilink``, which is incompatible with Zephyr’s standard GNU ld linker-script template.
+          Linking therefore relies on Zephyr’s CMAKE_LINKER_GENERATOR and may require additional configuration or custom linker scripts for some boards or features.
 
-    - The GNU Assembler distributed with the Zephyr SDK is used for ``.S-files``.
+.. note:: Only Zephyr’s ``minimal libc`` is supported.
+          C++ is not currently supported.
 
-    - C library support for ``Minimal libc`` only. C++ is not supported.
+.. note:: Trusted Firmware (TF-M) is not currently supported.
 
-    - Some Zephyr subsystems or modules may contain C or assembly code that relies on GNU intrinsics and have not yet been updated to work fully with ``iar``.
+.. note:: Some Zephyr subsystems and modules contain C or assembly that relies on GNU compiler/assembler intrinsics or extensions.
+          These parts may fail to build or run correctly until they are updated for the IAR toolchain.
 
-    - TrustedFirmware is not supported
+.. note:: Assembly files – All ``.S`` files are assembled with the GNU Assembler (``arm-zephyr-eabi-as``) from the Zephyr SDK rather than the IAR Assembler.
+          This is by design and normally transparent to the user.
 
-.. _IAR Arm Toolchain: https://www.iar.com/products/architectures/arm/
+
+.. _IAR Arm Toolchain: https://www.qt.io/development/iar-embedded-tools/mcu-architectures/arm
+
+.. _downloaded: https://links.iar.com/lmsc-tools
+
+.. _installed: https://docs.iar.com/lmsc/en/installation.html
+
+.. _toolchain_env_var:

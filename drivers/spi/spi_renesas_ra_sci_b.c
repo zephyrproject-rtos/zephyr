@@ -535,6 +535,8 @@ static int spi_renesas_ra_sci_b_transceive(const struct device *dev,
 					   const struct spi_buf_set *tx_bufs,
 					   const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, config, tx_bufs, rx_bufs, false, NULL, NULL);
 }
 
@@ -545,12 +547,16 @@ static int spi_renesas_ra_sci_b_transceive_async(const struct device *dev,
 						 const struct spi_buf_set *rx_bufs,
 						 spi_callback_t cb, void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, config, tx_bufs, rx_bufs, true, cb, userdata);
 }
 #endif /* CONFIG_SPI_ASYNC */
 
 static int spi_renesas_ra_sci_b_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	renesas_ra_spi_context_unlock_unconditionally(dev);
 
 	return 0;
@@ -635,6 +641,9 @@ static DEVICE_API(spi, spi_renesas_ra_sci_b_driver_api) = {
 		R_ICU->IELSR[DT_IRQ_BY_NAME(DT_INST_PARENT(index), eri, irq)] =                    \
 			EVENT_SCI_ERI(DT_INST_PROP(index, channel));                               \
                                                                                                    \
+		BSP_ASSIGN_EVENT_TO_CURRENT_CORE(EVENT_SCI_TEI(DT_INST_PROP(index, channel)));     \
+		BSP_ASSIGN_EVENT_TO_CURRENT_CORE(EVENT_SCI_ERI(DT_INST_PROP(index, channel)));     \
+                                                                                                   \
 		IRQ_CONNECT(DT_IRQ_BY_NAME(DT_INST_PARENT(index), tei, irq),                       \
 			    DT_IRQ_BY_NAME(DT_INST_PARENT(index), tei, priority),                  \
 			    sci_b_spi_tei_isr, DEVICE_DT_INST_GET(index), 0);                      \
@@ -648,6 +657,8 @@ static DEVICE_API(spi, spi_renesas_ra_sci_b_driver_api) = {
 		/* Enable DMAC interrupt instead of TXI/RXI for DMA transfers */                   \
 		COND_CODE_1(DT_INST_DMAS_HAS_NAME(index, rx),                                      \
 		(                                                                                  \
+			BSP_ASSIGN_EVENT_TO_CURRENT_CORE(                                          \
+				EVENT_DMAC_INT(DT_INST_DMAS_CELL_BY_NAME(index, rx, channel)));    \
 			R_ICU->IELSR[SPI_SCI_B_DMAC_IRQ(index, rx)] = EVENT_DMAC_INT(              \
 					DT_INST_DMAS_CELL_BY_NAME(index, rx, channel));            \
 			IRQ_CONNECT(SPI_SCI_B_DMAC_IRQ(index, rx),                                 \
@@ -656,6 +667,8 @@ static DEVICE_API(spi, spi_renesas_ra_sci_b_driver_api) = {
 			irq_enable(SPI_SCI_B_DMAC_IRQ(index, rx));                                 \
 		),                                                                                 \
 		(                                                                                  \
+			BSP_ASSIGN_EVENT_TO_CURRENT_CORE(                                          \
+				EVENT_SCI_RXI(DT_INST_PROP(index, channel)));                      \
 			R_ICU->IELSR[DT_IRQ_BY_NAME(DT_INST_PARENT(index), rxi, irq)] =            \
 				EVENT_SCI_RXI(DT_INST_PROP(index, channel));                       \
 			IRQ_CONNECT(DT_IRQ_BY_NAME(DT_INST_PARENT(index), rxi, irq),               \
@@ -666,6 +679,8 @@ static DEVICE_API(spi, spi_renesas_ra_sci_b_driver_api) = {
                                                                                                    \
 		COND_CODE_1(DT_INST_DMAS_HAS_NAME(index, tx),                                      \
 		(                                                                                  \
+			BSP_ASSIGN_EVENT_TO_CURRENT_CORE(                                          \
+				EVENT_DMAC_INT(DT_INST_DMAS_CELL_BY_NAME(index, tx, channel)));    \
 			R_ICU->IELSR[SPI_SCI_B_DMAC_IRQ(index, tx)] = EVENT_DMAC_INT(              \
 					DT_INST_DMAS_CELL_BY_NAME(index, tx, channel));            \
 			IRQ_CONNECT(SPI_SCI_B_DMAC_IRQ(index, tx),                                 \
@@ -674,6 +689,8 @@ static DEVICE_API(spi, spi_renesas_ra_sci_b_driver_api) = {
 			irq_enable(SPI_SCI_B_DMAC_IRQ(index, tx));                                 \
 		),                                                                                 \
 		(                                                                                  \
+			BSP_ASSIGN_EVENT_TO_CURRENT_CORE(                                          \
+				EVENT_SCI_TXI(DT_INST_PROP(index, channel)));                      \
 			R_ICU->IELSR[DT_IRQ_BY_NAME(DT_INST_PARENT(index), txi, irq)] =            \
 				EVENT_SCI_TXI(DT_INST_PROP(index, channel));                       \
 			IRQ_CONNECT(DT_IRQ_BY_NAME(DT_INST_PARENT(index), txi, irq),               \

@@ -14,15 +14,21 @@ toolchain:
 ram: 32768
 flash: 65536
 supported:
+  - adc
+  - can
+  - crc
+  - dac
   - display
   - dma
   - gpio
   - hwinfo
   - i2c
+  - i2s
   - pwm
   - rtc
   - sdhc
   - spi
   - uart
   - video
+  - watchdog
 vendor: nxp

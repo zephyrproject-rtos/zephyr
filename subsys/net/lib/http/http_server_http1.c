@@ -296,9 +296,9 @@ static int handle_http1_static_resource(
 	ret; })
 
 #define RESPONSE_TEMPLATE_DYNAMIC_PART1                                                            \
-	"HTTP/1.1 %d%s%s\r\n"                                                                      \
+	"HTTP/1.1 %d %s\r\n"                                                                       \
 	"Transfer-Encoding: chunked\r\n"
-#define RESPONSE_TEMPLATE_DYNAMIC_HTTP_10_COMPATIBLE "HTTP/1.1 %d%s%s\r\n"
+#define RESPONSE_TEMPLATE_DYNAMIC_HTTP_10_COMPATIBLE "HTTP/1.1 %d %s\r\n"
 
 static const char *http_status_str(enum http_status status)
 {
@@ -438,10 +438,11 @@ static int http1_add_headers(struct http_client_ctx *client, struct http1_header
 				  ? RESPONSE_TEMPLATE_DYNAMIC_HTTP_10_COMPATIBLE
 				  : RESPONSE_TEMPLATE_DYNAMIC_PART1;
 
-	/* Response code and transfer encoding, the buffer is still empty here */
-	snprintk(buf->data, sizeof(buf->data), header_template, status,
-		 IS_ENABLED(CONFIG_HTTP_SERVER_COMPLETE_STATUS_PHRASES) ? " " : "",
-		 http_status_str(status));
+	/* Response code and transfer encoding, the buffer is still empty here. The
+	 * status line keeps the space after the code when the reason phrase is empty,
+	 * see RFC 9112, section 4.
+	 */
+	snprintk(buf->data, sizeof(buf->data), header_template, status, http_status_str(status));
 	buf->len = strnlen(buf->data, sizeof(buf->data) - 1);
 
 	ret = http1_format_alt_svc_header(client, alt_svc, sizeof(alt_svc), false);
@@ -1037,20 +1038,35 @@ static void populate_user_request_header(struct http_header_capture_ctx *ctx, co
 	ctx->count++;
 }
 
+#if defined(CONFIG_HTTP_SERVER_VERSION_2)
+static bool is_ows(char c)
+{
+	return c == ' ' || c == '\t';
+}
+#endif
+
 /* The HTTP2-Settings value is kept apart from header_buffer, which can be too
- * short for the settings a client sends.
+ * short for the settings a client sends. The value can arrive in pieces, and
+ * the parser keeps its trailing whitespace. When the buffer is full, whitespace
+ * that does not fit is dropped. Any value that follows it cannot fit either,
+ * so the header is still rejected.
  */
 static void store_http2_settings(struct http_client_ctx *ctx, const char *at, size_t length)
 {
 #if defined(CONFIG_HTTP_SERVER_VERSION_2)
-	if (length > sizeof(ctx->http2_settings) - ctx->http2_settings_len) {
-		LOG_DBG("HTTP2-Settings too long");
-		ctx->http2_settings_invalid = true;
-		return;
+	size_t room = sizeof(ctx->http2_settings) - ctx->http2_settings_len;
+	size_t copy = MIN(length, room);
+
+	for (size_t i = copy; i < length; i++) {
+		if (!is_ows(at[i])) {
+			LOG_DBG("HTTP2-Settings too long");
+			ctx->http2_settings_invalid = true;
+			return;
+		}
 	}
 
-	memcpy(ctx->http2_settings + ctx->http2_settings_len, at, length);
-	ctx->http2_settings_len += (uint8_t)length;
+	memcpy(ctx->http2_settings + ctx->http2_settings_len, at, copy);
+	ctx->http2_settings_len += (uint8_t)copy;
 #else
 	ARG_UNUSED(ctx);
 	ARG_UNUSED(at);
@@ -1065,6 +1081,7 @@ static void store_http2_settings(struct http_client_ctx *ctx, const char *at, si
 static void check_http2_upgrade_settings(struct http_client_ctx *ctx)
 {
 #if defined(CONFIG_HTTP_SERVER_VERSION_2)
+	size_t len = ctx->http2_settings_len;
 	int ret;
 
 	if (!ctx->http2_settings_present || ctx->http2_settings_invalid) {
@@ -1073,7 +1090,12 @@ static void check_http2_upgrade_settings(struct http_client_ctx *ctx)
 		return;
 	}
 
-	ret = http2_apply_upgrade_settings(ctx, ctx->http2_settings, ctx->http2_settings_len);
+	/* A field value excludes trailing whitespace (RFC 9110, Section 5.5) */
+	while (len > 0U && is_ows(ctx->http2_settings[len - 1U])) {
+		len--;
+	}
+
+	ret = http2_apply_upgrade_settings(ctx, ctx->http2_settings, len);
 	if (ret < 0) {
 		LOG_DBG("Invalid HTTP2-Settings, %s", "HTTP/2 upgrade ignored");
 		ctx->http2_upgrade = false;
@@ -1483,9 +1505,10 @@ error:
 	/* Best effort try to send HTTP 500 Internal Server Error response in
 	 * case of errors. This can only be done however if we haven't sent
 	 * response header elsewhere (i. e. can't send another reply if the
-	 * error occurred amid resource processing).
+	 * error occurred amid resource processing), and if the client takes
+	 * data (no send timeout).
 	 */
-	if (ret != -EAGAIN && !client->http1_headers_sent) {
+	if (ret != -EAGAIN && !client->send_timed_out && !client->http1_headers_sent) {
 		send_http1_500(client, -ret);
 	}
 

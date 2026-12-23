@@ -10,8 +10,8 @@
 #include <fsl_cmc.h>
 #include <fsl_spc.h>
 
-#define MCXA_CMC_ADDR		(CMC_Type *)DT_REG_ADDR(DT_INST(0, nxp_cmc))
-#define MCXA_SPC_ADDR		(SPC_Type *)DT_REG_ADDR(DT_INST(0, nxp_spc))
+#define MCXA_CMC_ADDR		((CMC_Type *)DT_REG_ADDR(DT_INST(0, nxp_cmc)))
+#define MCXA_SPC_ADDR		((SPC_Type *)DT_REG_ADDR(DT_INST(0, nxp_spc)))
 #define MCXA_WAKEUP_DELAY	DT_PROP_OR(DT_INST(0, nxp_spc), wakeup_delay, 0)
 
 void z_sys_poweroff(void)

@@ -139,10 +139,10 @@ def test_hand_written_headings(templates):
     assert problems == []
 
 
-def test_type_without_generic_template(templates):
-    issue = make_issue("Track the release work.", "Task")
+def test_free_form_task(templates):
+    issue = make_issue("- [ ] Publish the release notes", "Task")
     template, problems = check_issue.check_issue(issue, templates)
-    assert template is None
+    assert template.type == "Task"
     assert problems == []
 
 

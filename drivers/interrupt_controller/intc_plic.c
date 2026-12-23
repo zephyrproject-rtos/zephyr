@@ -265,6 +265,39 @@ static void plic_irq_enable_set_state(uint32_t irq, bool enable)
 }
 
 /**
+ * @brief Complete an interrupt on the current CPU's PLIC context
+ *
+ * The PLIC silently ignores completion for a source that is not currently
+ * enabled on the completing target. Temporarily enable the source
+ * on the current context only, complete the interrupt, and restore
+ * the previous enabled state. The other contexts are untouched, unlike
+ * riscv_plic_irq_enable() and riscv_plic_irq_disable(), which act on
+ * every CPU.
+ *
+ * @param dev PLIC-instance device
+ * @param local_irq PLIC-instance IRQ number to complete
+ */
+static void plic_complete_interrupt(const struct device *dev, uint32_t local_irq)
+{
+	struct plic_data *data = dev->data;
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
+	mem_addr_t claim_complete_addr = get_claim_complete_addr(dev);
+	mem_addr_t en_addr =
+		get_context_en_addr(dev, arch_curr_cpu()->id) + local_irq_to_reg_offset(local_irq);
+	uint32_t en_value = sys_read32(en_addr);
+	uint32_t en_bit = BIT(local_irq & PLIC_REG_MASK);
+
+	if ((en_value & en_bit) == 0U) {
+		sys_write32(en_value | en_bit, en_addr);
+	}
+	sys_write32(local_irq, claim_complete_addr);
+	if ((en_value & en_bit) == 0U) {
+		sys_write32(en_value, en_addr);
+	}
+	k_spin_unlock(&data->lock, key);
+}
+
+/**
  * @brief Clear a riscv PLIC-specific interrupt line
  *
  * This routine clear a RISCV PLIC-specific interrupt line.
@@ -274,11 +307,7 @@ static void plic_irq_enable_set_state(uint32_t irq, bool enable)
  */
 void riscv_plic_irq_complete(uint32_t irq)
 {
-	const struct device *dev = get_plic_dev_from_irq(irq);
-	const uint32_t local_irq = irq_from_level_2(irq);
-	mem_addr_t claim_complete_addr = get_claim_complete_addr(dev);
-
-	sys_write32(local_irq, claim_complete_addr);
+	plic_complete_interrupt(get_plic_dev_from_irq(irq), irq_from_level_2(irq));
 }
 
 /**
@@ -521,6 +550,8 @@ static ALWAYS_INLINE uint16_t *get_irq_hit_count_total(const struct device *dev,
 
 static void plic_irq_handler(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct plic_config *config = dev->config;
 	mem_addr_t claim_complete_addr = get_claim_complete_addr(dev);
 	const struct _isr_table_entry *ite;
@@ -547,9 +578,13 @@ static void plic_irq_handler(const struct device *dev)
 	 * will claim this interrupt, and other targets will claim ID 0 if
 	 * no other pending interrupt now.
 	 *
+	 * A claim of ID 0 can also happen on uniprocessor systems when completing
+	 * a level-triggered interrupt races with disabling its source, so treat
+	 * it as spurious on all targets.
+	 *
 	 * (by RISC-V Privileged Architecture v1.10)
 	 */
-	if ((CONFIG_MP_MAX_NUM_CPUS > 1) && (local_irq == 0U)) {
+	if (local_irq == 0U) {
 		return;
 	}
 
@@ -571,7 +606,7 @@ static void plic_irq_handler(const struct device *dev)
 	 * If the IRQ is out of range, call z_irq_spurious.
 	 * A call to z_irq_spurious will not return.
 	 */
-	if ((local_irq == 0U) || (local_irq >= config->nr_irqs)) {
+	if (local_irq >= config->nr_irqs) {
 		z_irq_spurious(NULL);
 	}
 
@@ -582,7 +617,7 @@ static void plic_irq_handler(const struct device *dev)
 	 * getting handled so that we don't miss on the next edge-triggered interrupt.
 	 */
 	if (trig_val == PLIC_TRIG_EDGE) {
-		sys_write32(local_irq, claim_complete_addr);
+		plic_complete_interrupt(dev, local_irq);
 	}
 #endif /* CONFIG_PLIC_SUPPORTS_TRIG_EDGE */
 
@@ -619,10 +654,10 @@ static void plic_irq_handler(const struct device *dev)
 #ifdef CONFIG_PLIC_SUPPORTS_TRIG_EDGE
 	/* Handle only if level-triggered */
 	if (trig_val == PLIC_TRIG_LEVEL) {
-		sys_write32(local_irq, claim_complete_addr);
+		plic_complete_interrupt(dev, local_irq);
 	}
 #else
-	sys_write32(local_irq, claim_complete_addr);
+	plic_complete_interrupt(dev, local_irq);
 #endif /* #ifdef CONFIG_PLIC_SUPPORTS_TRIG_EDGE */
 }
 
@@ -635,6 +670,8 @@ static void plic_irq_handler(const struct device *dev)
  */
 static int plic_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct plic_config *config = dev->config;
 	mem_addr_t en_addr, thres_prio_addr;
 #if !defined(CONFIG_PLIC_WARM_BOOT)
@@ -958,19 +995,48 @@ SHELL_CMD_REGISTER(plic, &plic_cmds, "PLIC shell commands", NULL);
 		PLIC_IRQ_CPUMASK_BUF_INIT(n)                                                       \
 	};
 
+#ifdef CONFIG_RISCV_S_MODE
+/* Non-empty when entry @p i of `interrupts-extended` targets the supervisor external interrupt */
+#define PLIC_IRQ_IDX_IS_SEXT(i, n) IF_ENABLED(IS_EQ(DT_INST_IRQN_BY_IDX(n, i), RISCV_IRQ_SEXT), (1))
+
+/*
+ * Hart-local interrupt line the PLIC handler is connected to, and whose `interrupts-extended`
+ * entries select the hart contexts. In S-mode this is the supervisor external interrupt line
+ * when the PLIC lists it, otherwise, as in M-mode, the line of the first entry.
+ *
+ * The multi-level IRQ numbers of the child devices, the parent entry and config->irq keep
+ * using the line of the first entry, DT_INST_IRQN(n), to identify the PLIC.
+ */
+#define PLIC_HART_IRQ(n)                                                                           \
+	COND_CODE_1(IS_EMPTY(LISTIFY(DT_INST_NUM_IRQS(n), PLIC_IRQ_IDX_IS_SEXT, (), n)),          \
+		    (DT_INST_IRQN(n)), (RISCV_IRQ_SEXT))
+#else
+#define PLIC_HART_IRQ(n) DT_INST_IRQN(n)
+#endif /* CONFIG_RISCV_S_MODE */
+
+/* Hart ID of the CPU whose HLIC entry @p i of `interrupts-extended` targets */
+#define PLIC_HART_ID_BY_IDX(n, i) DT_REG_ADDR(DT_PARENT(DT_INST_IRQ_INTC_BY_IDX(n, i)))
+
 #define PLIC_INTC_IRQ_FUNC_DECLARE(n) static void plic_irq_config_func_##n(void)
 
 #define PLIC_INTC_IRQ_FUNC_DEFINE(n)                                                               \
 	static void plic_irq_config_func_##n(void)                                                 \
 	{                                                                                          \
-		IRQ_CONNECT(DT_INST_IRQN(n), 0, plic_irq_handler, DEVICE_DT_INST_GET(n), 0);       \
-		irq_enable(DT_INST_IRQN(n));                                                       \
+		IRQ_CONNECT(PLIC_HART_IRQ(n), 0, plic_irq_handler, DEVICE_DT_INST_GET(n), 0);      \
+		irq_enable(PLIC_HART_IRQ(n));                                                      \
 	}
 
-#define HART_CONTEXTS(i, n) IF_ENABLED(IS_EQ(DT_INST_IRQN_BY_IDX(n, i), DT_INST_IRQN(n)), (i,))
+/*
+ * Context of each hart, indexed by hart ID. A hart without a context on @p hart_irq, such as
+ * the monitor core of the FU540 in S-mode, leaves its slot unset. @p hart_irq is an argument
+ * because PLIC_HART_IRQ() uses LISTIFY(), which does not expand inside another LISTIFY().
+ */
+#define HART_CONTEXTS(i, n, hart_irq)                                                              \
+	IF_ENABLED(IS_EQ(DT_INST_IRQN_BY_IDX(n, i), hart_irq),                                     \
+		   ([PLIC_HART_ID_BY_IDX(n, i)] = i,))
 #define PLIC_HART_CONTEXT_DECLARE(n)                                                               \
 	INTC_PLIC_STATIC const uint32_t plic_hart_contexts_##n[DT_CHILD_NUM(DT_PATH(cpus))] = {    \
-		LISTIFY(DT_INST_NUM_IRQS(n), HART_CONTEXTS, (), n)}
+		LISTIFY(DT_INST_NUM_IRQS(n), HART_CONTEXTS, (), n, PLIC_HART_IRQ(n))}
 
 #define PLIC_INTC_CONFIG_INIT(n)                                                                   \
 	PLIC_INTC_IRQ_FUNC_DECLARE(n);                                                             \
@@ -1000,7 +1066,7 @@ SHELL_CMD_REGISTER(plic, &plic_cmds, "PLIC shell commands", NULL);
 		DT_INST_INTC_GET_AGGREGATOR_LEVEL(n));                                             \
 	PLIC_INTC_CONFIG_INIT(n)                                                                   \
 	PLIC_INTC_DATA_INIT(n)                                                                     \
-	DEVICE_DT_INST_DEFINE(n, &plic_init, NULL,                                                 \
+	DEVICE_DT_INST_DEFINE(n, plic_init, NULL,                                                  \
 			      &plic_data_##n, &plic_config_##n,                                    \
 			      PRE_KERNEL_1, CONFIG_INTC_INIT_PRIORITY,                             \
 			      NULL);

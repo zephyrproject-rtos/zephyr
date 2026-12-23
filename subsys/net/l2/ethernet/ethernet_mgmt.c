@@ -11,6 +11,7 @@ LOG_MODULE_REGISTER(net_ethernet_mgmt, CONFIG_NET_L2_ETHERNET_LOG_LEVEL);
 
 #include <zephyr/net/net_core.h>
 #include <zephyr/net/net_if.h>
+#include <zephyr/net/ethernet_8021x.h>
 #include <zephyr/net/ethernet_mgmt.h>
 
 static inline bool is_hw_caps_supported(const struct device *dev,
@@ -34,6 +35,7 @@ static int ethernet_set_config(uint64_t mgmt_request,
 	const struct device *dev = net_if_get_device(iface);
 	const struct ethernet_driver_api *api;
 	struct ethernet_config config = { 0 };
+	struct net_linkaddr old_addr;
 	enum ethernet_config_type type;
 	int ret;
 
@@ -50,8 +52,15 @@ static int ethernet_set_config(uint64_t mgmt_request,
 	}
 
 	if (mgmt_request == NET_REQUEST_ETHERNET_SET_MAC_ADDRESS) {
-		if (net_if_is_admin_up(iface)) {
-			return -EACCES;
+		if (!net_eth_is_addr_valid(&params->mac_address)) {
+			return -EINVAL;
+		}
+
+		net_if_lock(iface);
+
+		if (net_if_is_up(iface)) {
+			ret = -EACCES;
+			goto unlock;
 		}
 
 		/* We need to remove the old IPv6 link layer address, that is
@@ -75,13 +84,27 @@ static int ethernet_set_config(uint64_t mgmt_request,
 		       sizeof(struct net_eth_addr));
 		type = ETHERNET_CONFIG_TYPE_MAC_ADDRESS;
 
-		ret = api->set_config(dev, iface, type, &config);
+		old_addr = *net_if_get_link_addr(iface);
+
+		/* Set the link address first, so it is already up to date
+		 * when the driver notifies others about the change.
+		 */
+		ret = net_if_set_link_addr(iface, params->mac_address.addr,
+					   sizeof(struct net_eth_addr), NET_LINK_ETHERNET);
 		if (ret < 0) {
-			return ret;
+			goto unlock;
 		}
 
-		return net_if_set_link_addr(iface, params->mac_address.addr,
-					    sizeof(struct net_eth_addr), NET_LINK_ETHERNET);
+		ret = api->set_config(dev, iface, type, &config);
+		if (ret < 0) {
+			(void)net_if_set_link_addr(iface, old_addr.addr, old_addr.len,
+						   old_addr.type);
+		}
+
+unlock:
+		net_if_unlock(iface);
+
+		return ret;
 	}
 
 	if (mgmt_request == NET_REQUEST_ETHERNET_SET_QAV_PARAM) {
@@ -464,6 +487,30 @@ void ethernet_mgmt_raise_carrier_on_event(struct net_if *iface)
 void ethernet_mgmt_raise_carrier_off_event(struct net_if *iface)
 {
 	net_mgmt_event_notify(NET_EVENT_ETHERNET_CARRIER_OFF, iface);
+}
+
+static void raise_8021x_event(uint64_t mgmt_event, struct net_if *iface,
+			      const struct net_eth_8021x_status *status)
+{
+#if defined(CONFIG_NET_MGMT_EVENT_INFO)
+	net_mgmt_event_notify_with_info(mgmt_event, iface, status, sizeof(*status));
+#else
+	ARG_UNUSED(status);
+
+	net_mgmt_event_notify(mgmt_event, iface);
+#endif
+}
+
+void ethernet_mgmt_raise_8021x_authorized_event(struct net_if *iface,
+						const struct net_eth_8021x_status *status)
+{
+	raise_8021x_event(NET_EVENT_ETHERNET_8021X_AUTHORIZED, iface, status);
+}
+
+void ethernet_mgmt_raise_8021x_failed_event(struct net_if *iface,
+					    const struct net_eth_8021x_status *status)
+{
+	raise_8021x_event(NET_EVENT_ETHERNET_8021X_FAILED, iface, status);
 }
 
 void ethernet_mgmt_raise_vlan_enabled_event(struct net_if *iface, uint16_t tag)

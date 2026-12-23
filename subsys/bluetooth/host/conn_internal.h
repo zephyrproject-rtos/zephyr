@@ -25,6 +25,8 @@
 #include <zephyr/sys/clock.h>
 #include <zephyr/toolchain.h>
 
+#include "hci_cmd_op.h"
+
 typedef enum __packed {
 	BT_CONN_DISCONNECTED,         /* Disconnected, conn is completely down */
 	BT_CONN_DISCONNECT_COMPLETE,  /* Received disconn comp event, transition to DISCONNECTED */
@@ -87,6 +89,10 @@ enum {
 	BT_CONN_PERIPHERAL_PARAM_SET,         /* If periph param were set from app */
 	BT_CONN_PERIPHERAL_PARAM_L2CAP,       /* If should force L2CAP for CPUP */
 	BT_CONN_FORCE_PAIR,                   /* Pairing even with existing keys. */
+	BT_CONN_LE_NON_PAIRED,                /* Non-paired security model: no SMP, TAK only */
+	BT_CONN_LE_TAK_PRESENT,               /* bt_conn.le.tak holds a key for the Central */
+	BT_CONN_LE_TAK_ENC_CLAIMED,           /* A TAK is being put to use, no result yet */
+	BT_CONN_LE_TAK_ENC_PENDING,           /* ... and an Encryption Change event will follow */
 #if defined(CONFIG_BT_GATT_CLIENT)
 	BT_CONN_ATT_MTU_EXCHANGED,            /* If ATT MTU has been exchanged. */
 #endif /* CONFIG_BT_GATT_CLIENT */
@@ -135,6 +141,10 @@ struct bt_conn_le {
 
 	struct bt_keys *keys;
 
+#if defined(CONFIG_BT_TAK) && defined(CONFIG_BT_PERIPHERAL)
+	uint8_t tak[BT_CONN_LE_TAK_SIZE];
+#endif /* CONFIG_BT_TAK && CONFIG_BT_PERIPHERAL */
+
 #if defined(CONFIG_BT_USER_PHY_UPDATE)
 	struct bt_conn_le_phy_info phy;
 #endif
@@ -146,6 +156,13 @@ struct bt_conn_le {
 #if defined(CONFIG_BT_SUBRATING)
 	struct bt_conn_le_subrating_info subrate;
 #endif
+
+#if defined(CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE)
+	/** MIC length in use (BT_HCI_ENC_MIC_LENGTH_*). */
+	uint8_t mic_length;
+	/** Encryption Key Schedule usage (BT_HCI_KEY_SCHEDULE_*). */
+	uint8_t key_schedule;
+#endif /* CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE */
 };
 
 /* For now reserve space for 2 pages of LMP remote features */
@@ -249,11 +266,11 @@ struct bt_conn {
 	/* Which local identity address this connection uses */
 	uint8_t                    id;
 
-#if defined(CONFIG_BT_SMP) || defined(CONFIG_BT_CLASSIC)
+#if defined(CONFIG_BT_LE_ENCRYPTION) || defined(CONFIG_BT_CLASSIC)
 	bt_security_t		sec_level;
 	bt_security_t		required_sec_level;
 	uint8_t			encrypt;
-#endif /* CONFIG_BT_SMP || CONFIG_BT_CLASSIC */
+#endif /* CONFIG_BT_LE_ENCRYPTION || CONFIG_BT_CLASSIC */
 
 #if defined(CONFIG_BT_DF_CONNECTION_CTE_RX)
 	/**
@@ -266,6 +283,9 @@ struct bt_conn {
 
 	/* Connection error or reason for disconnect */
 	uint8_t			err;
+
+	/* Reason code that disconnect_op sends to the controller */
+	uint8_t			disconnect_reason;
 
 	bt_conn_state_t state;
 
@@ -305,6 +325,12 @@ struct bt_conn {
 	 * - Connection cleanup.
 	 */
 	struct k_work_delayable	deferred_work;
+
+	/* The operation that sends the HCI Disconnect command of this
+	 * connection. While the operation is pending it owns a reference to the
+	 * connection, see conn_hci_send().
+	 */
+	struct bt_hci_cmd_op	disconnect_op;
 
 	union {
 		struct bt_conn_le	le;
@@ -523,6 +549,12 @@ void bt_conn_set_state(struct bt_conn *conn, bt_conn_state_t state);
 
 void bt_conn_connected(struct bt_conn *conn);
 
+/* Disconnect a new BR/EDR link that the Host does not accept, and tell the
+ * application. The connection is in BT_CONN_INITIATING with its handle set, the
+ * caller runs on the Bluetooth workqueue (bt_workq) and keeps its reference.
+ */
+void bt_conn_br_refuse(struct bt_conn *conn, uint8_t reason);
+
 void bt_conn_br_role_changed(struct bt_conn *conn, uint8_t status);
 
 void bt_conn_br_packet_type_changed(struct bt_conn *conn, uint8_t status, uint16_t packet_type);
@@ -583,6 +615,42 @@ bool bt_conn_ltk_present(const struct bt_conn *conn);
 /* rand and ediv should be in BT order */
 int bt_conn_le_start_encryption(struct bt_conn *conn, uint8_t rand[8],
 				uint8_t ediv[2], const uint8_t *ltk, size_t len);
+
+/* The connection uses the non-paired security model (Core 7.0 Vol 3 Part C 10.6.2) */
+static inline bool bt_conn_le_non_paired(const struct bt_conn *conn)
+{
+	return IS_ENABLED(CONFIG_BT_TAK) && atomic_test_bit(conn->flags, BT_CONN_LE_NON_PAIRED);
+}
+
+/* The link is encrypted with a TAK */
+static inline bool bt_conn_le_tak_encrypted(const struct bt_conn *conn)
+{
+#if defined(CONFIG_BT_TAK)
+	return bt_conn_le_non_paired(conn) && conn->encrypt != 0U;
+#else
+	ARG_UNUSED(conn);
+
+	return false;
+#endif /* CONFIG_BT_TAK */
+}
+
+#if defined(CONFIG_BT_TAK)
+/* The encryption that bt_conn_le_tak_set() started, if there is one, has ended */
+void bt_conn_le_tak_enc_done(struct bt_conn *conn);
+#else
+static inline void bt_conn_le_tak_enc_done(struct bt_conn *conn)
+{
+	ARG_UNUSED(conn);
+}
+#endif /* CONFIG_BT_TAK */
+
+/* Peripheral: keep the key that bt_conn_le_tak_set() got until the Long Term Key Request */
+int bt_conn_le_tak_store(struct bt_conn *conn, const uint8_t tak[BT_CONN_LE_TAK_SIZE]);
+
+/* Peripheral: move the key for a Long Term Key Request out of the connection. False if there
+ * is none.
+ */
+bool bt_conn_le_tak_take(struct bt_conn *conn, uint8_t ltk[BT_CONN_LE_TAK_SIZE]);
 
 /* Notify higher layers that RPA was resolved */
 void bt_conn_identity_resolved(struct bt_conn *conn);

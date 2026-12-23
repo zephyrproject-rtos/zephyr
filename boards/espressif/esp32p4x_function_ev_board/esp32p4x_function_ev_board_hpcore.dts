@@ -9,7 +9,6 @@
 #include <espressif/esp32p4/esp32p4_rev3.dtsi>
 #include "esp32p4x_function_ev_board_hpcore-pinctrl.dtsi"
 #include <zephyr/dt-bindings/input/input-event-codes.h>
-#include <zephyr/dt-bindings/display/panel.h>
 #include <zephyr/dt-bindings/mipi_dsi/mipi_dsi.h>
 #include <espressif/partitions_0x2000_default_16M.dtsi>
 
@@ -51,7 +50,7 @@
 };
 
 &psram0 {
-	size = <DT_SIZE_M(8)>;
+	size = <DT_SIZE_M(32)>;
 };
 
 /*
@@ -82,7 +81,7 @@
 	status = "okay";
 };
 
-&i2c0 {
+csi_i2c: &i2c0 {
 	clock-frequency = <I2C_BITRATE_FAST>;
 	pinctrl-0 = <&i2c0_default>;
 	pinctrl-names = "default";
@@ -258,7 +257,7 @@
 };
 
 &dsi_display {
-	pixel-format = <PANEL_PIXEL_FORMAT_RGB_888>;
+	pixel-format = "bgr24";
 	width = <1024>;
 	height = <600>;
 	status = "okay";
@@ -271,3 +270,11 @@ zephyr_uhc0: &usb_otg {
 &ppa {
 	status = "okay";
 };
+
+csi_interface: &csi {
+	port {
+		csi_ep_in: endpoint {};
+	};
+};
+
+csi_capture_port: &csi {};

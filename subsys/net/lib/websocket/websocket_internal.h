@@ -70,6 +70,14 @@ __net_socket struct websocket_context {
 	 */
 	struct k_mutex lock;
 
+	/** Serializes complete frames on the underlying socket. It cannot be
+	 * the context lock above: that one is held while the contexts are
+	 * iterated, and a callback that prints to a shell would then wait for
+	 * the shell send lock while the shell's send waits for the context
+	 * lock.
+	 */
+	struct k_mutex send_lock;
+
 	/* The socket number is valid only after HTTP handshake is done
 	 * so we can share the memory for these.
 	 */
@@ -134,6 +142,11 @@ __net_socket struct websocket_context {
 	 * peer. The frame stream is torn, so nothing more is sent on it.
 	 */
 	uint8_t tx_broken : 1;
+
+	/** A complete CLOSE frame with the FIN bit set was sent. The
+	 * disconnect does not send another one.
+	 */
+	uint8_t close_sent : 1;
 };
 
 #if defined(CONFIG_NET_TEST)

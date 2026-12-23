@@ -63,6 +63,8 @@ INPUT_KBD_STRUCT_CHECK(struct it51xxx_kbd_config, struct it51xxx_kbd_data);
 
 static void it51xxx_kbd_drive_column(const struct device *dev, int col)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct it51xxx_kbd_config *const config = dev->config;
 	const struct input_kbd_matrix_common_config *common = &config->common;
 	const uintptr_t base = config->base;
@@ -95,6 +97,8 @@ static void it51xxx_kbd_drive_column(const struct device *dev, int col)
 
 static kbd_row_t it51xxx_kbd_read_row(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct it51xxx_kbd_config *const config = dev->config;
 	const uintptr_t base = config->base;
 	uint8_t reg_val;
@@ -124,6 +128,8 @@ static void it51xxx_kbd_clear_status(const struct device *dev)
 
 static void it51xxx_kbd_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	it51xxx_kbd_clear_status(dev);
 
 	input_kbd_matrix_poll_start(dev);
@@ -131,6 +137,8 @@ static void it51xxx_kbd_isr(const struct device *dev)
 
 static void it51xxx_kbd_set_detect_mode(const struct device *dev, bool enable)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct it51xxx_kbd_config *const config = dev->config;
 
 	if (enable) {
@@ -144,6 +152,8 @@ static void it51xxx_kbd_set_detect_mode(const struct device *dev, bool enable)
 
 static int it51xxx_kbd_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct it51xxx_kbd_config *const config = dev->config;
 	const struct input_kbd_matrix_common_config *common = &config->common;
 	struct it51xxx_kbd_data *data = dev->data;

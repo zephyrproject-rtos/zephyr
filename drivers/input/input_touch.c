@@ -6,8 +6,7 @@
 #include <zephyr/input/input_touch.h>
 
 void input_touchscreen_report_pos(const struct device *dev,
-		uint32_t x, uint32_t y,
-		k_timeout_t timeout)
+				  uint32_t x, uint32_t y)
 {
 	const struct input_touchscreen_common_config *cfg = dev->config;
 
@@ -42,6 +41,6 @@ void input_touchscreen_report_pos(const struct device *dev,
 		}
 	}
 
-	input_report_abs(dev, reported_x_code, reported_x, false, timeout);
-	input_report_abs(dev, reported_y_code, reported_y, false, timeout);
+	input_report_abs(dev, reported_x_code, reported_x);
+	input_report_abs(dev, reported_y_code, reported_y);
 }

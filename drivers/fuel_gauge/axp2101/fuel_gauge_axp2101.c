@@ -196,7 +196,7 @@ static DEVICE_API(fuel_gauge, axp2101_api) = {
 	static struct axp2101_data axp2101_data_##inst = {                                         \
 		.features = GAUGE_FEATURE_ALL,                                                     \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(inst, &axp2101_init, NULL, &axp2101_data_##inst,                     \
+	DEVICE_DT_INST_DEFINE(inst, axp2101_init, NULL, &axp2101_data_##inst,                      \
 			      &axp2101_config_##inst, POST_KERNEL,                                 \
 			      CONFIG_FUEL_GAUGE_INIT_PRIORITY, &axp2101_api);
 

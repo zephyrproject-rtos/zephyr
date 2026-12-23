@@ -68,17 +68,8 @@ LOG_MODULE_REGISTER(LOG_MODULE_NAME);
 
 #define RING_ID 0
 
-/* Use ENET_FRAME_MAX_VLANFRAMELEN for VLAN frame size
- * Use ENET_FRAME_MAX_FRAMELEN for Ethernet frame size
- */
-#if defined(CONFIG_NET_VLAN)
-#if !defined(ENET_FRAME_MAX_VLANFRAMELEN)
-#define ENET_FRAME_MAX_VLANFRAMELEN (ENET_FRAME_MAX_FRAMELEN + 4)
-#endif
-#define ETH_NXP_ENET_MAX_FRAMELEN ENET_FRAME_MAX_VLANFRAMELEN
-#else
-#define ETH_NXP_ENET_MAX_FRAMELEN ENET_FRAME_MAX_FRAMELEN
-#endif /* CONFIG_NET_VLAN */
+/* The longest frame of the network stack, with a VLAN and a DSA tag when enabled, and its FCS */
+#define ETH_NXP_ENET_MAX_FRAMELEN (NET_ETH_MAX_FRAME_SIZE + ENET_FRAME_CRC_LEN)
 #define ETH_NXP_ENET_BUFFER_SIZE \
 		ROUND_UP(ETH_NXP_ENET_MAX_FRAMELEN, ENET_BUFF_ALIGNMENT)
 
@@ -128,7 +119,6 @@ struct nxp_enet_mac_data {
 	struct k_work rx_work;
 	struct k_work_delayable rx_resume_work;
 	const struct device *dev;
-	struct k_sem rx_thread_sem;
 #ifndef CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY
 	struct k_mutex rx_frame_buf_mutex;
 #endif
@@ -427,9 +417,13 @@ static int eth_nxp_enet_tx(const struct device *dev, struct net_pkt *pkt)
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	struct nxp_enet_mac_data *data = dev->data;
-	uint16_t total_len = net_pkt_get_len(pkt);
+	size_t total_len = net_pkt_get_len(pkt);
 	bool frame_is_timestamped;
 	status_t ret;
+
+	if (total_len > NET_ETH_MAX_FRAME_SIZE) {
+		return -EMSGSIZE;
+	}
 
 	/* Wait for a TX buffer descriptor to be available */
 	k_sem_take(&data->tx_buf_sem, K_FOREVER);
@@ -453,8 +447,13 @@ static int eth_nxp_enet_tx(const struct device *dev, struct net_pkt *pkt)
 	frame_is_timestamped = frame_is_timestamped && data->ptp.ptp_running;
 #endif
 
+	/*
+	 * The reclaim callback releases the packet given as frame context. Only a
+	 * timestamped frame gets a reference for it, in eth_wait_for_ptp_ts(), so
+	 * only that frame carries the packet.
+	 */
 	ret = ENET_SendFrame(data->base, &data->enet_handle, data->tx_frame_buf, total_len, RING_ID,
-			     frame_is_timestamped, pkt);
+			     frame_is_timestamped, frame_is_timestamped ? pkt : NULL);
 
 	if (ret != kStatus_Success) {
 		LOG_ERR("ENET_SendFrame error: %d", ret);
@@ -734,7 +733,6 @@ static void eth_nxp_enet_rx_resume(struct k_work *work)
 		CONTAINER_OF(dwork, struct nxp_enet_mac_data, rx_resume_work);
 
 	/* Stands in for the RX interrupt, which is still masked */
-	k_sem_give(&data->rx_thread_sem);
 	k_work_submit_to_queue(&rx_work_queue, &data->rx_work);
 }
 
@@ -747,10 +745,6 @@ static void eth_nxp_enet_rx_thread(struct k_work *work)
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	int ret;
-
-	if (k_sem_take(&data->rx_thread_sem, K_FOREVER)) {
-		return;
-	}
 
 	/*
 	 * Keep reading after a dropped frame (-EIO) too. It has been consumed,
@@ -866,9 +860,6 @@ static void eth_callback(ENET_Type *base, enet_handle_t *handle,
 	struct nxp_enet_mac_data *data = dev->data;
 
 	switch (event) {
-	case kENET_RxEvent:
-		k_sem_give(&data->rx_thread_sem);
-		break;
 	case kENET_TxEvent:
 		ts_register_tx_event(dev, frameinfo);
 		k_sem_give(&data->tx_buf_sem);
@@ -1019,7 +1010,6 @@ static int eth_nxp_enet_init(const struct device *dev)
 #ifndef CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY
 	k_mutex_init(&data->rx_frame_buf_mutex);
 #endif
-	k_sem_init(&data->rx_thread_sem, 0, CONFIG_ETH_NXP_ENET_RX_BUFFERS);
 	k_sem_init(&data->tx_buf_sem,
 		   CONFIG_ETH_NXP_ENET_TX_BUFFERS, CONFIG_ETH_NXP_ENET_TX_BUFFERS);
 #if defined(CONFIG_PTP_CLOCK_NXP_ENET)
@@ -1054,9 +1044,11 @@ static int eth_nxp_enet_init(const struct device *dev)
 		enet_config.macSpecialConfig |= kENET_ControlPromiscuousEnable;
 	}
 
-	if (IS_ENABLED(CONFIG_NET_VLAN)) {
-		enet_config.macSpecialConfig |= kENET_ControlVLANTagEnable;
-	}
+	/*
+	 * The length of a VLAN tag is part of this one. kENET_ControlVLANTagEnable is not
+	 * set, as all it does is replace this length by the one of a frame with a VLAN tag.
+	 */
+	enet_config.rxMaxFrameLen = ETH_NXP_ENET_MAX_FRAMELEN;
 
 	if (IS_ENABLED(CONFIG_ETH_NXP_ENET_HW_ACCELERATION)) {
 		enet_config.txAccelerConfig |=

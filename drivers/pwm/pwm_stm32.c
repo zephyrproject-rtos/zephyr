@@ -929,7 +929,7 @@ static int pwm_stm32_init(const struct device *dev)
 		)								\
 	)									\
 										\
-	DEVICE_DT_INST_DEFINE(index, &pwm_stm32_init, NULL,			\
+	DEVICE_DT_INST_DEFINE(index, pwm_stm32_init, NULL,			\
 			    &pwm_stm32_data_##index,				\
 			    &pwm_stm32_config_##index, POST_KERNEL,		\
 			    CONFIG_PWM_INIT_PRIORITY,				\

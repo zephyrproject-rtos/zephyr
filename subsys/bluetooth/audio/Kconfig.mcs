@@ -17,7 +17,7 @@ config BT_MCS
 
 #### Media Control Client ################################
 
-config BT_MCC
+menuconfig BT_MCC
 	bool "Media Control Client Support"
 	depends on BT_GATT_CLIENT
 	depends on BT_GATT_AUTO_DISCOVER_CCC
@@ -64,8 +64,8 @@ config BT_MCC_SEGMENT_NAME_MAX
 	  longer, the media control client will truncate the name when reading
 	  it.
 
-config BT_MCC_OTS
-	bool "Media Control Client support for Object Transfer Service"
+menuconfig BT_MCC_OTS
+	bool "Support for Object Transfer Service"
 	depends on BT_OTS_CLIENT
 	help
 	  Use this option to configure support in the Media Control Client for
@@ -113,13 +113,13 @@ config BT_MCC_GROUP_RECORDS_MAX
 endif # BT_MCC_OTS
 
 config BT_MCC_SHELL
-	bool "Media Control Client Shell Support"
+	bool "Shell support"
 	default y if BT_SHELL
 	help
 	  This option enables shell support for the Media Control Client.
 
 config BT_MCC_MINIMAL
-	bool "Minimal Media Control Client without optional procedures"
+	bool "Minimal client without optional procedures"
 	help
 	  This option disables all optional procedures in the Media Control Client.
 

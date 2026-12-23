@@ -587,7 +587,7 @@ static DEVICE_API(ethphy, ti_dp83825_phy_api) = {
                                                                                                    \
 	static struct ti_dp83825_data ti_dp83825_##n##_data;                                       \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &phy_ti_dp83825_init, NULL, &ti_dp83825_##n##_data,               \
+	DEVICE_DT_INST_DEFINE(n, phy_ti_dp83825_init, NULL, &ti_dp83825_##n##_data,                \
 			      &ti_dp83825_##n##_config, POST_KERNEL, CONFIG_PHY_INIT_PRIORITY,     \
 			      &ti_dp83825_phy_api);
 

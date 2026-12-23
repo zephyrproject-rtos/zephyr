@@ -53,11 +53,11 @@ static int quic_connection_init(struct quic_context *ctx,
 			return -EADDRINUSE;
 		}
 
-		ep = alloc_local_endpoint(ctx, local_addr);
-		if (ep == NULL) {
+		ret = alloc_local_endpoint(ctx, local_addr, &ep);
+		if (ret < 0) {
 			k_mutex_unlock(&endpoints_lock);
 			k_mutex_unlock(&contexts_lock);
-			return -ENOMEM;
+			return ret;
 		}
 
 		ep->is_server = true;
@@ -72,11 +72,12 @@ static int quic_connection_init(struct quic_context *ctx,
 		/* Always allocate a dedicated client endpoint per connection
 		 * context. Orphans from prior failed opens were dropped above.
 		 */
-		ep = alloc_endpoint(ctx, remote_addr, local_addr, SLAB_ALLOC_TIMEOUT);
-		if (ep == NULL) {
+		ret = alloc_endpoint(ctx, remote_addr, local_addr, SLAB_ALLOC_TIMEOUT,
+				     &ep);
+		if (ret < 0) {
 			k_mutex_unlock(&endpoints_lock);
 			k_mutex_unlock(&contexts_lock);
-			return -ENOMEM;
+			return ret;
 		}
 
 		ep->is_server = false;
@@ -638,6 +639,44 @@ static void quic_ctx_release_unaccepted(struct quic_context *ctx)
 	}
 }
 
+/* Release the streams of a connection that the application closed while they
+ * waited for the ACKs of their data, and keep the streams it closes later
+ * from waiting. Each holds a reference to the context, which would keep the
+ * connection open until they are acknowledged. "A CONNECTION_CLOSE frame
+ * causes all streams to immediately become closed" (RFC 9000 ch. 10.2), and an
+ * application that needs its data delivered agrees on the end with the peer
+ * before it closes the connection.
+ */
+static void quic_ctx_release_kept_streams(struct quic_context *ctx)
+{
+	struct quic_stream *stream;
+
+	do {
+		struct quic_stream *kept = NULL;
+
+		k_mutex_lock(&streams_lock, K_FOREVER);
+
+		ctx->app_closed = true;
+
+		SYS_SLIST_FOR_EACH_CONTAINER(&ctx->streams, stream, node) {
+			if (quic_stream_kept_end(stream)) {
+				kept = stream;
+				break;
+			}
+		}
+
+		k_mutex_unlock(&streams_lock);
+
+		stream = kept;
+		if (stream != NULL) {
+			NET_DBG("[ST:%p/%d] Releasing closed stream %" PRIu64
+				" with the connection", stream, quic_get_by_stream(stream),
+				stream->id);
+			(void)quic_stream_unref(stream);
+		}
+	} while (stream != NULL);
+}
+
 /* Queue a stream the peer opened for accept(). Returns false when nothing is
  * accepted on the context any more; the stream is released then, as the
  * release of the queue would have done. Otherwise a stream queued after that
@@ -694,12 +733,49 @@ static int quic_ctx_close_vmeth(void *obj)
 	ctx->sock = -1;
 
 	quic_ctx_release_unaccepted(ctx);
+	quic_ctx_release_kept_streams(ctx);
 
 	quic_context_unref(ctx);
 
 	quic_stats_update_connection_closed();
 
 	return 0;
+}
+
+static bool quic_ctx_is_eof(struct quic_context *ctx)
+{
+	/* If there are no endpoints, we can consider the connection to be at EOF.
+	 * This can happen if the connection was never established or if all
+	 * endpoints were closed.
+	 */
+	return sys_slist_is_empty(&ctx->endpoints);
+}
+
+/* Tell whether quic_stream_open() can open a bidirectional stream within the
+ * limit of the peer (RFC 9000 ch. 4.6), as it checks it. Before the transport
+ * parameters of the peer are known, the limit is checked only once they are.
+ */
+static bool quic_ctx_can_open_bidi(struct quic_context *ctx)
+{
+	struct quic_endpoint *ep;
+	bool can_open = false;
+
+	if (ctx->is_listening || ctx->closed) {
+		return false;
+	}
+
+	k_mutex_lock(&endpoints_lock, K_FOREVER);
+
+	ep = SYS_SLIST_PEEK_HEAD_CONTAINER(&ctx->endpoints, ep, node);
+	if (ep != NULL) {
+		can_open = !ep->peer_params.parsed ||
+			   *quic_stream_id_counter(ctx, QUIC_STREAM_BIDIRECTIONAL) <
+				   ep->peer_params.max_streams_bidi;
+	}
+
+	k_mutex_unlock(&endpoints_lock);
+
+	return can_open;
 }
 
 static int quic_conn_poll_prepare_ctx(struct quic_context *ctx,
@@ -767,28 +843,30 @@ static int quic_conn_poll_prepare_ctx(struct quic_context *ctx,
 		}
 	}
 
+	/* POLLOUT: a bidirectional stream can be opened. The signal is
+	 * raised when the peer raises its limit, or the connection ends, and
+	 * it is reset before the check so that a raise after it is seen.
+	 */
 	if (pfd->events & ZSOCK_POLLOUT) {
 		if (*pev == pev_end) {
 			return -ENOMEM;
 		}
 
-		ret = -EALREADY; /* Assume always ready to send for simplicity */
+		k_poll_signal_reset(&ctx->stream_credit);
+
+		(*pev)->obj = &ctx->stream_credit;
+		(*pev)->type = K_POLL_TYPE_SIGNAL;
+		(*pev)->mode = K_POLL_MODE_NOTIFY_ONLY;
+		(*pev)->state = K_POLL_STATE_NOT_READY;
+		(*pev)++;
+
+		if (quic_ctx_can_open_bidi(ctx) || quic_ctx_is_eof(ctx) ||
+		    (!ctx->is_listening && ctx->closed)) {
+			ret = -EALREADY;
+		}
 	}
 
 	return ret;
-}
-
-static bool quic_ctx_is_eof(struct quic_context *ctx)
-{
-	/* If there are no endpoints, we can consider the connection to be at EOF.
-	 * This can happen if the connection was never established or if all
-	 * endpoints were closed.
-	 */
-	if (sys_slist_is_empty(&ctx->endpoints)) {
-		return true;
-	}
-
-	return false;
 }
 
 static int quic_conn_poll_update_ctx(struct quic_context *ctx,
@@ -825,6 +903,14 @@ static int quic_conn_poll_update_ctx(struct quic_context *ctx,
 				pfd->revents |= ZSOCK_POLLHUP;
 			}
 		}
+	}
+
+	if (pfd->events & ZSOCK_POLLOUT) {
+		if (quic_ctx_can_open_bidi(ctx)) {
+			pfd->revents |= ZSOCK_POLLOUT;
+		}
+
+		(*pev)++;
 	}
 
 	/* Report POLLHUP when the connection has been closed: no endpoints
@@ -1149,6 +1235,10 @@ static int quic_send_stream_fin(struct quic_stream *stream, struct quic_endpoint
 	quic_annotate_sent_stream(ep, level, sent_pn,
 				  stream->id, stream->bytes_sent,
 				  0 /* data_len */, true /* stream_fin */);
+
+	k_mutex_lock(&stream->tx_lock, K_FOREVER);
+	stream->tx_fin_sent = true;
+	k_mutex_unlock(&stream->tx_lock);
 
 	NET_DBG("[ST:%p/%d] Sent FIN for stream %" PRIu64 " at offset %" PRIu64,
 		stream, quic_get_by_stream(stream), stream->id, stream->bytes_sent);
@@ -1751,8 +1841,8 @@ static ssize_t quic_stream_send(struct quic_stream *stream, const uint8_t *buf,
 	return (ssize_t)to_send;
 }
 
-static int quic_stream_recv(struct quic_stream *stream, uint8_t *buf,
-			    size_t buf_len, int32_t timeout)
+ZTESTABLE_STATIC int quic_stream_recv(struct quic_stream *stream, uint8_t *buf,
+				      size_t buf_len, int32_t timeout)
 {
 	struct quic_stream_rx_buffer *rx = &stream->rx_buf;
 	struct quic_endpoint *ep;
@@ -1813,9 +1903,13 @@ static int quic_stream_recv(struct quic_stream *stream, uint8_t *buf,
 		}
 	}
 
-	/* Check for end of data */
+	/* End of data: what the peer sent is read. A stream the peer reset
+	 * is reported as an error once the data received before the reset
+	 * is read, so that it is not taken for a complete one (RFC 9000
+	 * ch. 3.2, the reset is read).
+	 */
 	if (quic_stream_is_eof(stream)) {
-		ret = 0;   /* EOF */
+		ret = atomic_get(&stream->peer_reset_received) != 0 ? -ECONNRESET : 0;
 		goto out;
 	}
 
@@ -1826,6 +1920,7 @@ static int quic_stream_recv(struct quic_stream *stream, uint8_t *buf,
 	memcpy(buf, &rx->data[rx->head], to_copy);
 	rx->head += to_copy;
 	rx->read_offset += to_copy;
+	stream->rx_credited += to_copy;
 
 	/* Compact buffer if needed */
 	if (rx->head == rx->tail) {
@@ -1895,32 +1990,42 @@ static int quic_stream_recv(struct quic_stream *stream, uint8_t *buf,
 		}
 	}
 
-	/* Also advance connection-level flow control window */
+	/* Also advance connection-level flow control window, which the
+	 * receive thread grows too when a stream is reset.
+	 */
 	if (ep != NULL) {
-		int conn_threshold;
+		k_spinlock_key_t key = k_spin_lock(&ep->rx_fc.lock);
+		bool over_threshold;
+		bool update;
+		uint64_t max_data;
+		uint64_t max_data_sent;
+		uint64_t conn_threshold;
 
 		ep->rx_fc.max_data += to_copy;
+		max_data = ep->rx_fc.max_data;
+		max_data_sent = ep->rx_fc.max_data_sent;
 
-		conn_threshold = (int)(ep->rx_fc.max_data_sent /
-				       (100 / CONFIG_QUIC_STREAM_RX_WINDOW_UPDATE_THRESHOLD));
+		conn_threshold = max_data_sent /
+				 (uint64_t)(100 / CONFIG_QUIC_STREAM_RX_WINDOW_UPDATE_THRESHOLD);
 
-		if (ep->rx_fc.max_data > (ep->rx_fc.max_data_sent + conn_threshold)) {
-			NET_DBG("[EP:%p/%d] Update conn window: max_data=%" PRIu64
+		over_threshold = max_data > (max_data_sent + conn_threshold);
+		update = over_threshold ||
+			 (buffer_empty && max_data > max_data_sent &&
+			  (max_data - max_data_sent) > rx->size / 2);
+
+		if (update) {
+			ep->rx_fc.max_data_sent = max_data;
+		}
+
+		k_spin_unlock(&ep->rx_fc.lock, key);
+
+		/* Logged and sent with the window lock released */
+		if (update) {
+			NET_DBG("[EP:%p/%d] Update conn window%s: max_data=%" PRIu64
 				" sent=%" PRIu64,
-				ep, quic_get_by_ep(ep), ep->rx_fc.max_data,
-				ep->rx_fc.max_data_sent);
-			ep->rx_fc.max_data_sent = ep->rx_fc.max_data;
+				ep, quic_get_by_ep(ep), over_threshold ? "" : " (buffer empty)",
+				max_data, max_data_sent);
 			quic_send_max_data(ep);
-		} else if (buffer_empty &&
-			   ep->rx_fc.max_data > ep->rx_fc.max_data_sent) {
-			uint64_t unadvertised = ep->rx_fc.max_data -
-						ep->rx_fc.max_data_sent;
-			if (unadvertised > rx->size / 2) {
-				NET_DBG("[EP:%p/%d] Buffer empty, sending conn window update",
-					ep, quic_get_by_ep(ep));
-				ep->rx_fc.max_data_sent = ep->rx_fc.max_data;
-				quic_send_max_data(ep);
-			}
 		}
 	}
 
@@ -2239,7 +2344,10 @@ static int quic_stream_getsockopt_ctx(void *obj, int level, int optname,
 				return -1;
 			}
 
-			*(int *)optval = 0; /* TODO: FIXME */
+			/* The connection is gone, or nothing is wrong: a reset
+			 * of the stream itself is read from it.
+			 */
+			*(int *)optval = stream->ep == NULL ? ECONNRESET : 0;
 			return 0;
 		}
 
@@ -2539,8 +2647,12 @@ static int quic_stream_close_vmeth(void *obj)
 	/* Dealloc the socket object core tracking */
 	(void)sock_obj_core_dealloc(sock);
 
-	/* Release the stream back to the pool */
-	(void)quic_stream_unref(stream);
+	/* Release the stream back to the pool, unless its data and FIN are
+	 * still sent until they are acknowledged
+	 */
+	if (!quic_stream_keep_until_acked(stream)) {
+		(void)quic_stream_unref(stream);
+	}
 
 	quic_stats_update_stream_closed();
 
@@ -2808,6 +2920,7 @@ int quic_connection_close(int sock)
 	 * pool slot occupied.
 	 */
 	quic_ctx_release_unaccepted(ctx);
+	quic_ctx_release_kept_streams(ctx);
 
 	(void)sock_obj_core_dealloc(ctx->sock);
 	quic_context_unref(ctx);
@@ -2888,8 +3001,7 @@ have_endpoint:
 			NET_DBG("[EP:%p/%d] Initiating client handshake on stream open",
 				ep, quic_get_by_ep(ep));
 
-			quic_endpoint_init_handshake_timeout(ep,
-							     QUIC_DEFAULT_HANDSHAKE_TIMEOUT_MS);
+			quic_endpoint_init_handshake_timeout(ep, CONFIG_QUIC_CONNECT_TIMEOUT);
 
 			/* The handshake timeout counts from here, so the
 			 * checker has to run from here on too
@@ -2990,6 +3102,7 @@ have_endpoint:
 	stream->local_max_data_sent = stream->local_max_data;
 	stream->fc_bytes_received = 0;
 	stream->highest_offset_received = 0;
+	stream->rx_credited = 0;
 
 	/* Initialize TX flow control from peer transport parameters */
 	if (ep->peer_params.parsed) {
@@ -3069,15 +3182,13 @@ int quic_stream_close(int sock)
 		return -EINVAL;
 	}
 
-	/* Do NOT send FIN here. The caller must call shutdown(SHUT_WR) first
-	 * if it wants a clean half-close. zsock_close() without prior shutdown
-	 * is an abortive reset, which is the correct behaviour on error paths.
+	/* The same as zsock_close(), which ends the sending part with a FIN
+	 * through quic_stream_close_vmeth().
 	 */
+	if (zsock_close(sock) < 0) {
+		return -errno;
+	}
 
-	(void)sock_obj_core_dealloc(stream->sock);
-	(void)quic_stream_unref(stream);
-
-	quic_stats_update_stream_closed();
 	return 0;
 }
 

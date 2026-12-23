@@ -1,0 +1,9 @@
+/*
+ * Copyright (c) 2026 Maksim Salau
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&vbatt {
+	io-channels = <&adc NRF_SAADC_VDDHDIV5>;
+};

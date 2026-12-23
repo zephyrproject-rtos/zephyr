@@ -78,6 +78,8 @@ static void uart_renesas_rx_qemu_write_8(const struct device *dev, uint32_t offs
 
 static int uart_renesas_rx_sci_qemu_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uart_renesas_rx_qemu_write_8(dev, SCR, SCI_SCR_RE);
 	if ((uart_renesas_rx_qemu_read_8(dev, SSR) & REG_MASK(SSR_RDRF)) == 0) {
 		/* There are no characters available to read. */
@@ -91,6 +93,8 @@ static int uart_renesas_rx_sci_qemu_poll_in(const struct device *dev, unsigned c
 
 static void uart_renesas_rx_sci_qemu_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	while (!(uart_renesas_rx_qemu_read_8(dev, SSR) & REG_MASK(SSR_TEND))) {
 	}
 

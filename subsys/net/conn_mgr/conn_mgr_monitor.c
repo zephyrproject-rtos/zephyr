@@ -41,6 +41,9 @@ static struct k_thread conn_mgr_mon_thread;
  */
 static uint16_t iface_states[CONN_MGR_IFACE_MAX];
 
+/* Changes recorded by conn_mgr_mon_iface_changed, not yet applied to iface_states */
+static atomic_t iface_changes[CONN_MGR_IFACE_MAX];
+
 /* Tracks the most recent total quantity of L4-ready ifaces (any, IPv4, IPv6) */
 static uint16_t last_ready_count;
 static uint16_t last_ready_count_ipv4;
@@ -72,11 +75,6 @@ K_MUTEX_DEFINE(conn_mgr_mon_lock);
 
 /* Signaled when a flag is gained */
 static K_CONDVAR_DEFINE(conn_mgr_mon_ready_gained);
-
-uint16_t *conn_mgr_if_state_internal(void)
-{
-	return iface_states;
-}
 
 /**
  * @brief Retrieves pointer to an iface by the index that corresponds to it in iface_states
@@ -131,6 +129,93 @@ static void conn_mgr_mon_set_ready(int idx, bool ready, bool ready_ipv4, bool re
 
 	if (ready_ipv6) {
 		iface_states[idx] |= CONN_MGR_IF_READY_IPV6;
+	}
+}
+
+void conn_mgr_mon_iface_changed(int idx, atomic_val_t changes)
+{
+	(void)atomic_or(&iface_changes[idx], changes);
+	k_sem_give(&conn_mgr_mon_updated);
+}
+
+/**
+ * @brief Apply a recorded address change of one family to the iface state.
+ *
+ * A gain only sets the flag and a loss only clears it, so that an event about one address does
+ * not change the flag because of the state of another one, such as a link-local address being
+ * added while the global address is in DAD again. With both recorded, the flag follows the
+ * current address state.
+ *
+ * @param state - The iface state to update.
+ * @param flag - The external state flag of the address family.
+ * @param gained - true if an address of the family was added or passed DAD or ACD.
+ * @param lost - true if an address of the family was removed or failed DAD or ACD.
+ * @param has_addr - true if the iface has a preferred global address of the family.
+ */
+static void conn_mgr_mon_apply_addr(uint16_t *state, uint16_t flag, bool gained, bool lost,
+				    bool has_addr)
+{
+	if (has_addr && gained) {
+		*state |= flag;
+	} else if (!has_addr && lost) {
+		*state &= ~flag;
+	} else {
+		/* The recorded change does not apply to the current address state */
+	}
+}
+
+/**
+ * @brief Apply the changes recorded by conn_mgr_mon_iface_changed to iface_states.
+ *
+ * Must be called without conn_mgr_mon_lock held. Reading the addresses takes the iface lock, and
+ * a thread holding an iface lock can take conn_mgr_mon_lock, for example an event callback that
+ * calls the conn_mgr API.
+ */
+static void conn_mgr_mon_iface_snapshot(void)
+{
+	for (int idx = 0; idx < ARRAY_SIZE(iface_states); idx++) {
+		/* Take the changes before reading, so that a later change is seen next time */
+		atomic_val_t changes = atomic_clear(&iface_changes[idx]);
+		struct net_if *iface;
+		bool is_up = false;
+		bool has_ipv6 = false;
+		bool has_ipv4 = false;
+
+		if (changes == 0) {
+			continue;
+		}
+
+		iface = conn_mgr_mon_get_if_by_index(idx);
+		if (iface == NULL) {
+			continue;
+		}
+
+		is_up = net_if_is_up(iface);
+#if defined(CONFIG_NET_IPV6)
+		has_ipv6 = net_if_ipv6_get_global_addr(NET_ADDR_PREFERRED, &iface) != NULL;
+#endif
+#if defined(CONFIG_NET_IPV4)
+		has_ipv4 = net_if_ipv4_get_global_addr(iface, NET_ADDR_PREFERRED) != NULL;
+#endif
+
+		k_mutex_lock(&conn_mgr_mon_lock, K_FOREVER);
+
+		if ((changes & CONN_MGR_MON_UP_CHANGED) != 0) {
+			if (is_up) {
+				iface_states[idx] |= CONN_MGR_IF_UP;
+			} else {
+				iface_states[idx] &= ~CONN_MGR_IF_UP;
+			}
+		}
+
+		conn_mgr_mon_apply_addr(&iface_states[idx], CONN_MGR_IF_IPV6_SET,
+					(changes & CONN_MGR_MON_IPV6_GAINED) != 0,
+					(changes & CONN_MGR_MON_IPV6_LOST) != 0, has_ipv6);
+		conn_mgr_mon_apply_addr(&iface_states[idx], CONN_MGR_IF_IPV4_SET,
+					(changes & CONN_MGR_MON_IPV4_GAINED) != 0,
+					(changes & CONN_MGR_MON_IPV4_LOST) != 0, has_ipv4);
+
+		k_mutex_unlock(&conn_mgr_mon_lock);
 	}
 }
 
@@ -263,6 +348,7 @@ static void conn_mgr_mon_handle_update(void)
 	bool dns_ready = false;
 	uint32_t prev_gain_seq;
 
+	conn_mgr_mon_iface_snapshot();
 	conn_mgr_mon_dns_snapshot();
 
 	k_mutex_lock(&conn_mgr_mon_lock, K_FOREVER);

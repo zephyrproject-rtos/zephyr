@@ -513,6 +513,23 @@ int engine_trigger_bootstrap(void)
 	return -EPERM;
 #endif
 }
+
+/* The location is stored as a string and sent back as a Uri-Path option, so it
+ * must not be empty, contain a NUL byte, or be "." or ".." (RFC 7252, 5.10.1).
+ */
+static bool location_segment_is_valid(const uint8_t *value, uint16_t len)
+{
+	if (len == 0U || memchr(value, '\0', len) != NULL) {
+		return false;
+	}
+
+	if (value[0] == '.' && (len == 1U || (len == 2U && value[1] == '.'))) {
+		return false;
+	}
+
+	return true;
+}
+
 static int do_registration_reply_cb(const struct coap_packet *response,
 				    struct coap_reply *reply,
 				    const struct net_sockaddr *from)
@@ -543,6 +560,12 @@ static int do_registration_reply_cb(const struct coap_packet *response,
 				    "%u (expected %zu)\n",
 				    options[1].len,
 				    sizeof(client.server_ep));
+			ret = -EINVAL;
+			goto fail;
+		}
+
+		if (!location_segment_is_valid(options[1].value, options[1].len)) {
+			LOG_ERR("Invalid Location-Path segment");
 			ret = -EINVAL;
 			goto fail;
 		}

@@ -50,6 +50,7 @@ set_variable_ifdef(CONFIG_SPI_MCUX_FLEXCOMM     CONFIG_MCUX_COMPONENT_driver.fle
 set_variable_ifdef(CONFIG_UART_MCUX_FLEXCOMM    CONFIG_MCUX_COMPONENT_driver.flexcomm)
 set_variable_ifdef(CONFIG_UART_MCUX_FLEXCOMM    CONFIG_MCUX_COMPONENT_driver.flexcomm_usart)
 set_variable_ifdef(CONFIG_MCUX_OS_TIMER         CONFIG_MCUX_COMPONENT_driver.ostimer)
+set_variable_ifdef(CONFIG_MEMC_NXP_AHB_SRAMC    CONFIG_MCUX_COMPONENT_driver.sramc_1)
 set_variable_ifdef(CONFIG_MEMC_NXP_SRAMC     	CONFIG_MCUX_COMPONENT_driver.sramc)
 set_variable_ifdef(CONFIG_PWM_MCUX_SCTIMER      CONFIG_MCUX_COMPONENT_driver.sctimer)
 set_variable_ifdef(CONFIG_PWM_MCUX_CTIMER       CONFIG_MCUX_COMPONENT_driver.ctimer)
@@ -172,7 +173,8 @@ set_variable_ifdef(CONFIG_S3MU_MCUX_S3MU        CONFIG_MCUX_COMPONENT_driver.s3m
 set_variable_ifdef(CONFIG_DAI_NXP_MICFIL        CONFIG_MCUX_COMPONENT_driver.pdm)
 set_variable_ifdef(CONFIG_PINCTRL_NXP_PORT      CONFIG_MCUX_COMPONENT_driver.port)
 set_variable_ifdef(CONFIG_INPUT_MCUX_KPP        CONFIG_MCUX_COMPONENT_driver.kpp)
-set_variable_ifdef(CONFIG_INPUT_MCUX_TSI        CONFIG_MCUX_COMPONENT_driver.tsi_v6)
+set_variable_ifdef(CONFIG_INPUT_MCUX_TSI_V5     CONFIG_MCUX_COMPONENT_driver.tsi_v5)
+set_variable_ifdef(CONFIG_INPUT_MCUX_TSI_V6     CONFIG_MCUX_COMPONENT_driver.tsi_v6)
 set_variable_ifdef(CONFIG_DISPLAY_MCUX_LCDIFV2  CONFIG_MCUX_COMPONENT_driver.lcdifv2)
 set_variable_ifdef(CONFIG_DISPLAY_MCUX_LCDIFV3  CONFIG_MCUX_COMPONENT_driver.lcdifv3)
 set_variable_ifdef(CONFIG_COUNTER_MCUX_SNVS_SRTC    CONFIG_MCUX_COMPONENT_driver.snvs_lp)
@@ -321,8 +323,8 @@ if(CONFIG_SOC_S32K344 OR CONFIG_SOC_SERIES_MCXE31X OR CONFIG_SOC_SERIES_MCXE32X)
   set_variable_ifdef(CONFIG_SOC_FLASH_MCUX_C40 CONFIG_MCUX_COMPONENT_driver.flash_c40)
 endif()
 
-# MCXE31X routes the RTC alarm through the WKPU to wake from standby in sys_poweroff
-if(CONFIG_SOC_SERIES_MCXE31X AND CONFIG_POWEROFF)
+# MCXE standby wake-up sources are routed through WKPU.
+if((CONFIG_SOC_SERIES_MCXE31X OR CONFIG_SOC_SERIES_MCXE32X) AND CONFIG_POWEROFF)
   set(CONFIG_MCUX_COMPONENT_driver.wkpu ON)
 endif()
 

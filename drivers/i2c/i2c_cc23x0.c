@@ -258,6 +258,8 @@ static int i2c_cc23x0_configure(const struct device *dev, uint32_t dev_config)
 
 static int i2c_cc23x0_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_cc23x0_config *config = dev->config;
 	struct i2c_cc23x0_data *data = dev->data;
 
@@ -349,6 +351,8 @@ static DEVICE_API(i2c, i2c_cc23x0_driver_api) = {.configure = i2c_cc23x0_configu
 		.lock = Z_SEM_INITIALIZER(i2c_cc23x0_##id##_data.lock, 1, 1),                      \
 		.complete = Z_SEM_INITIALIZER(i2c_cc23x0_##id##_data.complete, 0, 1),              \
 		.error = I2C_MASTER_ERR_NONE};                                                     \
+                                                                                                   \
+	PM_DEVICE_DT_INST_DEFINE(id, i2c_cc23x0_pm_action);                                        \
                                                                                                    \
 	I2C_DEVICE_DT_INST_DEFINE(id, i2c_cc23x0_init##id, PM_DEVICE_DT_INST_GET(id),              \
 				  &i2c_cc23x0_##id##_data, &i2c_cc23x0_##id##_config, POST_KERNEL, \

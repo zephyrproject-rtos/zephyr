@@ -15,7 +15,7 @@
  * @brief Connection management
  * @defgroup bt_conn Connection management
  * @since 1.0
- * @version 1.1.1
+ * @version 2.1.0
  * @ingroup bluetooth
  * @{
  */
@@ -1122,20 +1122,6 @@ struct bt_conn_le_info {
 	const bt_addr_le_t *remote;
 	/** Connection interval in microseconds */
 	uint32_t interval_us;
-#if !defined(CONFIG_BT_SHORTER_CONNECTION_INTERVALS) || defined(__DOXYGEN__)
-	union {
-		/** @brief Connection interval in units of 1.25 ms
-		 *
-		 * @deprecated Use @ref bt_conn_le_info.interval_us instead
-		 */
-		__deprecated uint16_t interval;
-		/** @cond INTERNAL_HIDDEN */
-		/** Workaround for setting deprecated @ref bt_conn_le_info.interval */
-		uint16_t _interval;
-		/** @endcond */
-	};
-#endif /* !CONFIG_BT_SHORTER_CONNECTION_INTERVALS */
-
 	uint16_t latency; /**< Connection peripheral latency */
 	uint16_t timeout; /**< Connection supervision timeout */
 
@@ -1227,6 +1213,18 @@ enum bt_security_flag {
 	BT_SECURITY_FLAG_SC = BIT(0),
 	/** Paired with Out of Band method. */
 	BT_SECURITY_FLAG_OOB = BIT(1),
+	/** Encrypted with a Transient Application Key (LE security mode 4 level 2); not paired. */
+	BT_SECURITY_FLAG_TAK = BIT(2),
+};
+
+/** MIC length of an encrypted connection. */
+enum bt_security_mic_length {
+	/** 32-bit MIC, used on the LE 1M, LE 2M and LE Coded PHYs. */
+	BT_SECURITY_MIC_LENGTH_32BIT,
+	/** 64-bit MIC, can be used on the LE HDT PHY. */
+	BT_SECURITY_MIC_LENGTH_64BIT,
+	/** 128-bit MIC, can be used on the LE HDT PHY. */
+	BT_SECURITY_MIC_LENGTH_128BIT,
 };
 
 /** Security Info Structure. */
@@ -1237,6 +1235,17 @@ struct bt_security_info {
 	uint8_t enc_key_size;
 	/** Flags. */
 	enum bt_security_flag flags;
+#if defined(CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE) || defined(__DOXYGEN__)
+	/**
+	 * MIC length in use on an encrypted LE connection.
+	 *
+	 * @ref BT_SECURITY_MIC_LENGTH_32BIT when the connection is not encrypted, and for BR/EDR.
+	 *
+	 * Only available with @kconfig{CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE}; without it the MIC
+	 * is always 32 bits.
+	 */
+	enum bt_security_mic_length mic_length;
+#endif /* CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE */
 };
 
 /** Connection Info Structure */
@@ -1754,12 +1763,18 @@ int bt_conn_le_data_len_update(struct bt_conn *conn,
  *
  *  Update the preferred transmit and receive PHYs of the connection.
  *  Use @ref BT_GAP_LE_PHY_NONE to indicate no preference.
+ *  With a Bluetooth 7.0 or later Controller, if neither direction has a preference, both are sent
+ *  an explicit set of the supported GFSK PHYs (@ref BT_GAP_LE_PHY_1M, and @ref BT_GAP_LE_PHY_2M
+ *  and @ref BT_GAP_LE_PHY_CODED when supported), never the LE HDT PHY.
  *
  *  @param conn  @ref BT_CONN_TYPE_LE connection object.
  *  @param param Updated connection parameters.
  *
  *  @return Zero on success or (negative) error code on failure.
- *  @return -EINVAL @p conn is not a valid @ref BT_CONN_TYPE_LE connection.
+ *  @retval -EINVAL
+ *          - @p conn is not a valid @ref BT_CONN_TYPE_LE connection.
+ *          - A preference other than @ref BT_GAP_LE_PHY_NONE includes a bit other than
+ *            @ref BT_GAP_LE_PHY_1M, @ref BT_GAP_LE_PHY_2M and @ref BT_GAP_LE_PHY_CODED.
  */
 int bt_conn_le_phy_update(struct bt_conn *conn,
 			  const struct bt_conn_le_phy_param *param);
@@ -1769,12 +1784,17 @@ int bt_conn_le_phy_update(struct bt_conn *conn,
  *
  *  Update the preferred transmit and receive PHYs of LE transport.
  *  Use @ref BT_GAP_LE_PHY_NONE to indicate no preference.
+ *  With a Bluetooth 7.0 or later Controller, if neither direction has a preference, both are sent
+ *  an explicit set of the supported GFSK PHYs (@ref BT_GAP_LE_PHY_1M, and @ref BT_GAP_LE_PHY_2M
+ *  and @ref BT_GAP_LE_PHY_CODED when supported), never the LE HDT PHY.
  *  For possible PHY values see @ref bt_gap_le_phy.
  *
  *  @param pref_tx_phy  Preferred transmitter phy parameters.
  *  @param pref_rx_phy  Preferred receiver phy parameters.
  *
  *  @return Zero on success or (negative) error code on failure.
+ *  @retval -EINVAL A preference other than @ref BT_GAP_LE_PHY_NONE includes a bit other than
+ *                  @ref BT_GAP_LE_PHY_1M, @ref BT_GAP_LE_PHY_2M and @ref BT_GAP_LE_PHY_CODED.
  */
 int bt_conn_le_set_default_phy(uint8_t pref_tx_phy, uint8_t pref_rx_phy);
 
@@ -1794,6 +1814,18 @@ int bt_conn_le_set_default_phy(uint8_t pref_tx_phy, uint8_t pref_rx_phy);
  *   - @ref BT_HCI_ERR_UNSUPP_REMOTE_FEATURE
  *   - @ref BT_HCI_ERR_PAIRING_NOT_SUPPORTED (BR/EDR connections only)
  *   - @ref BT_HCI_ERR_UNACCEPT_CONN_PARAM
+ *
+ *  For an established ACL connection the function does not wait for the
+ *  controller: a return value of zero means that the disconnect request has
+ *  been queued. The request holds its own reference to @p conn, so the caller
+ *  may release its reference as soon as the call returns. The
+ *  @ref bt_conn_cb.disconnected callback is called when the connection has
+ *  been terminated. If the controller rejects the request, a warning is
+ *  logged, the connection stays connected and the callback is not called. A
+ *  caller that waits for the callback should therefore use a timeout, and may
+ *  retry. For other connection types, and for a connection that is still
+ *  being created, the function returns the result of the request instead of
+ *  queuing it.
  *
  *  @param conn Connection to disconnect.
  *  @param reason Reason code for the disconnection.
@@ -2074,6 +2106,11 @@ int bt_conn_create_auto_stop(void);
  *  the device has bond information or is already paired and the keys are too
  *  weak then the pairing procedure will be initiated.
  *
+ *  On a connection that uses the non-paired security model, see
+ *  bt_conn_le_non_paired_set(), this function starts no pairing: it fails with
+ *  -EPERM unless the connection has the requested level or is being encrypted
+ *  to it with a key given to bt_conn_le_tak_set().
+ *
  *  This function may return an error if the required level of security defined using
  *  @p sec is not possible to achieve due to local or remote device limitation
  *  (e.g., input output capabilities), or if the maximum number of paired devices
@@ -2106,8 +2143,8 @@ int bt_conn_set_security(struct bt_conn *conn, bt_security_t sec);
  *
  *  @param conn @ref BT_CONN_TYPE_LE or @ref BT_CONN_TYPE_BR connection object.
  *
- *  @return Connection security level if @kconfig{CONFIG_BT_SMP} or @kconfig{CONFIG_BT_CLASSIC} is
- *          enabled, else @ref BT_SECURITY_L1
+ *  @return Connection security level if @kconfig{CONFIG_BT_SMP}, @kconfig{CONFIG_BT_TAK} or
+ *          @kconfig{CONFIG_BT_CLASSIC} is enabled, else @ref BT_SECURITY_L1
  *  @return @ref BT_SECURITY_L0 @p conn is not a valid @ref BT_CONN_TYPE_LE or @ref BT_CONN_TYPE_BR
  *          connection.
  */
@@ -2124,6 +2161,62 @@ bt_security_t bt_conn_get_security(const struct bt_conn *conn);
  *  @return 0 @p conn is not a valid @ref BT_CONN_TYPE_LE or @ref BT_CONN_TYPE_BR connection.
  */
 uint8_t bt_conn_enc_key_size(const struct bt_conn *conn);
+
+/** Size of a Transient Application Key (TAK) in octets. */
+#define BT_CONN_LE_TAK_SIZE 16U
+
+/** @brief Use the non-paired security model on an LE connection.
+ *
+ *  Puts the connection into LE security mode 4 for its lifetime: the Security
+ *  Manager is not used on it, so pairing is neither started nor accepted, and
+ *  the link can be encrypted only with a Transient Application Key given to
+ *  bt_conn_le_tak_set(). Called from the @ref bt_conn_cb.connected callback, this
+ *  takes effect before anything the peer sends on the connection is handled.
+ *
+ *  A pairing that has started when this fails with -EPERM goes on and may bond
+ *  the peer. The model can then be used with that peer only once the bond is
+ *  gone, for example after bt_unpair().
+ *
+ *  The @kconfig{CONFIG_BT_TAK} Kconfig option must be enabled for this function.
+ *
+ *  @param conn Connection object.
+ *
+ *  @retval 0 Success, also when the connection already uses the non-paired security model.
+ *  @retval -EINVAL @p conn is not an LE connection.
+ *  @retval -ENOTCONN @p conn is not connected.
+ *  @retval -EPERM The peer is bonded, or the connection is paired, encrypted or being secured.
+ */
+int bt_conn_le_non_paired_set(struct bt_conn *conn);
+
+/** @brief Encrypt an LE connection with a Transient Application Key (TAK).
+ *
+ *  The key comes from a protocol with which the application has authenticated
+ *  the peer; the peer application has to supply the same key. As Central, this
+ *  starts encryption. As Peripheral, the key is kept until the Central starts
+ *  encryption or the connection ends. The result is reported with the
+ *  @ref bt_conn_cb.security_changed callback: @ref BT_SECURITY_L2 with
+ *  @ref BT_SECURITY_FLAG_TAK set in the connection info. The devices are not
+ *  paired and nothing is stored.
+ *
+ *  The @kconfig{CONFIG_BT_TAK} Kconfig option must be enabled for this function.
+ *
+ *  @param conn Connection object.
+ *  @param tak  Key of @ref BT_CONN_LE_TAK_SIZE octets, in the octet order of an HCI Long Term Key.
+ *
+ *  @retval 0 Success.
+ *  @retval -EINVAL @p conn is not an LE connection, or all octets of @p tak are zero.
+ *  @retval -ENOTCONN @p conn is not connected.
+ *  @retval -EPERM bt_conn_le_non_paired_set() has not been called for @p conn.
+ *  @retval -EALREADY The connection is encrypted.
+ *  @retval -EBUSY Encryption with an earlier key is in progress.
+ *  @retval -ENOTSUP The Controller does not support LE encryption.
+ *  @retval -EACCES As Central, the Controller refused to start encryption, for example
+ *                  while it is busy with the procedures of connection setup. The call
+ *                  can be repeated.
+ *
+ *  @return As Central, also another negative error code from sending the HCI command.
+ */
+int bt_conn_le_tak_set(struct bt_conn *conn, const uint8_t tak[BT_CONN_LE_TAK_SIZE]);
 
 enum bt_security_err {
 	/** Security procedure successful. */
@@ -2450,7 +2543,7 @@ struct bt_conn_cb {
 				  const bt_addr_le_t *rpa,
 				  const bt_addr_le_t *identity);
 #endif /* CONFIG_BT_SMP */
-#if defined(CONFIG_BT_SMP) || defined(CONFIG_BT_CLASSIC)
+#if defined(CONFIG_BT_SMP) || defined(CONFIG_BT_TAK) || defined(CONFIG_BT_CLASSIC)
 	/** @brief The security level of a connection has changed.
 	 *
 	 *  This callback notifies the application that the security of a
@@ -2469,7 +2562,7 @@ struct bt_conn_cb {
 	 */
 	void (*security_changed)(struct bt_conn *conn, bt_security_t level,
 				 enum bt_security_err err);
-#endif /* defined(CONFIG_BT_SMP) || defined(CONFIG_BT_CLASSIC) */
+#endif /* defined(CONFIG_BT_SMP) || defined(CONFIG_BT_TAK) || defined(CONFIG_BT_CLASSIC) */
 
 #if defined(CONFIG_BT_REMOTE_INFO) || defined(__DOXYGEN__)
 	/** @brief Remote information procedures has completed.

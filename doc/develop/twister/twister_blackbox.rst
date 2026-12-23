@@ -66,7 +66,8 @@ Decorators
 * ``@mock.patch.object(TestPlan, 'TEST_DEFINITION_FILENAME', test_filename_mock)``
     - this decorator allows us to use only tests defined in the ``test_data`` and
       ignore the Zephyr testcases in the ``tests`` directory. **Note that all ``test_data``
-      tests use** ``test_data.yaml`` **as a filename, not** ``testcase.yaml`` **!**
+      tests use** ``test_data.yaml`` **as a filename, not** ``tests.yaml`` **and not**
+      ``testcase.yaml`` **!**
       Read up on the ``mock`` library
       `here <https://docs.python.org/3/library/unittest.mock.html>`__.
 

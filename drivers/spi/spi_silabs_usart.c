@@ -318,6 +318,8 @@ static void spi_silabs_usart_init_pins(const struct device *dev)
 
 static int spi_silabs_usart_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int err;
 	const struct spi_silabs_usart_config *config = dev->config;
 	struct spi_silabs_usart_data *data = dev->data;
@@ -380,6 +382,8 @@ static int spi_silabs_usart_transceive(const struct device *dev,
 				const struct spi_buf_set *tx_bufs,
 				const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_silabs_usart_data *data = dev->data;
 	uint16_t control = 0;
 	int ret;
@@ -415,6 +419,8 @@ static int spi_silabs_usart_transceive_async(const struct device *dev,
 static int spi_silabs_usart_release(const struct device *dev,
 			     const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_silabs_usart_data *data = dev->data;
 
 	spi_context_unlock_unconditionally(&data->ctx);

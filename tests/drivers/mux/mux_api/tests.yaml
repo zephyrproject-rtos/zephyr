@@ -30,3 +30,15 @@ tests:
       - CONFIG_TEST_MUX_SET_VALUE_A=3
       - CONFIG_TEST_MUX_SET_VALUE_B=6
       - CONFIG_TEST_MUX_HAS_DISCONNECT=y
+  drivers.mux.ch446q:
+    filter: dt_compat_enabled("wch,ch446q")
+    platform_allow:
+      - native_sim
+    integration_platforms:
+      - native_sim
+    extra_args:
+      - DTC_OVERLAY_FILE=overlays/ch446q.overlay
+    extra_configs:
+      - CONFIG_TEST_MUX_SET_VALUE_A=129
+      - CONFIG_TEST_MUX_SET_VALUE_B=60
+      - CONFIG_TEST_MUX_DISCONNECT_OPENS=y

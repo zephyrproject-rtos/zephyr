@@ -7,6 +7,8 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <string.h>
+#include <errno.h>
 
 #include <zephyr/toolchain.h>
 #include <zephyr/sys/byteorder.h>
@@ -33,9 +35,13 @@
 #include "lll_internal.h"
 #include "lll_tim_internal.h"
 #include "lll_radio.h"
+#include "lll_ccm.h"
 #include "lll_conn_internal.h"
 
 #include "hal/debug.h"
+
+#define PDU_DC_ENC_SIZE_MAX \
+	(offsetof(struct pdu_data, lldata) + PDU_DC_PAYLOAD_SIZE_MAX + PDU_MIC_SIZE)
 
 static void rx(struct lll_conn *lll, uint32_t start, uint32_t window_us);
 
@@ -52,9 +58,22 @@ static struct {
 	uint8_t crc_expire;
 	uint8_t is_aborted;
 	uint8_t trx_busy_iteration;
+#if defined(CONFIG_BT_CTLR_LE_ENC)
+	uint8_t mic_state;
+
+	/* The Rx in progress receives an encrypted PDU into pdu_enc_rx. Kept
+	 * from the start of the Rx, as the ULL may change enc_rx before it ends.
+	 */
+	uint8_t is_rx_enc;
+#endif /* CONFIG_BT_CTLR_LE_ENC */
 } evt;
 
 static struct pdu_data pdu_empty;
+
+#if defined(CONFIG_BT_CTLR_LE_ENC)
+/* An encrypted PDU as received, which is decrypted into the rx node */
+static uint8_t pdu_enc_rx[PDU_DC_ENC_SIZE_MAX];
+#endif /* CONFIG_BT_CTLR_LE_ENC */
 
 /* The MD bit is forced in a number of PDUs after a PDU with data has been
  * acknowledged, to keep the connection event open for an application that is
@@ -170,6 +189,10 @@ void lll_conn_prepare_reset(void)
 	evt.is_aborted = 0U;
 	evt.trx_busy_iteration = 0U;
 	evt.aa_end = 0U;
+
+#if defined(CONFIG_BT_CTLR_LE_ENC)
+	evt.mic_state = LLL_CONN_MIC_NONE;
+#endif /* CONFIG_BT_CTLR_LE_ENC */
 }
 
 uint8_t lll_conn_event_setup(struct lll_conn *lll, const struct lll_prepare_param *p)
@@ -219,6 +242,10 @@ static void event_done(struct lll_conn *lll)
 	e->crc_valid = evt.crc_valid;
 	e->is_aborted = evt.is_aborted;
 
+#if defined(CONFIG_BT_CTLR_LE_ENC)
+	e->mic_state = evt.mic_state;
+#endif /* CONFIG_BT_CTLR_LE_ENC */
+
 #if defined(CONFIG_BT_PERIPHERAL)
 	if ((evt.trx_cnt != 0U) && (lll->role == BT_HCI_ROLE_PERIPHERAL)) {
 		uint8_t phy_rx;
@@ -253,11 +280,56 @@ static void tx(struct lll_conn *lll, uint32_t at, struct pdu_data *pdu, lll_radi
 {
 	evt.cfg.phy = lll_radio_phy(phy_tx_get(lll));
 
+#if defined(CONFIG_BT_CTLR_LE_ENC)
+	if (lll->enc_tx != 0U) {
+		/* The PDU stays as it is for a retransmission */
+		static uint8_t pdu_enc_tx[PDU_DC_ENC_SIZE_MAX];
+
+		lll_ccm_encrypt(&lll->ccm_tx, LLL_CCM_HDR_MASK_DC, pdu, (void *)pdu_enc_tx);
+		pdu = (void *)pdu_enc_tx;
+	}
+#endif /* CONFIG_BT_CTLR_LE_ENC */
+
 	lll_radio_tx(&evt.cfg, at, pdu, cb, lll);
 }
 
-static void isr_rx_pdu(struct lll_conn *lll, struct pdu_data *pdu_rx, uint8_t *is_rx_enqueue,
-		       struct node_tx **tx_release, uint8_t *is_done)
+#if defined(CONFIG_BT_CTLR_LE_ENC)
+static bool ctrl_pdu_len_check(uint8_t len)
+{
+	return len <= (offsetof(struct pdu_data, llctrl) + sizeof(struct pdu_data_llctrl));
+}
+
+/* Decrypt the new PDU pdu_rx into the rx node. Returns false on a MIC failure. */
+static bool isr_rx_decrypt(struct lll_conn *lll, const struct pdu_data *pdu_rx,
+			   struct pdu_data *pdu_node)
+{
+	if (!lll_ccm_decrypt(&lll->ccm_rx, LLL_CCM_HDR_MASK_DC, pdu_rx, pdu_node)) {
+		/* An LL Control PDU with a MIC failure in the middle of the
+		 * encryption procedure can be a PDU that is not encrypted.
+		 */
+		if ((lll->ccm_rx.counter != 0U) || (pdu_rx->ll_id != PDU_DATA_LLID_CTRL) ||
+		    !ctrl_pdu_len_check(pdu_rx->len)) {
+			evt.mic_state = LLL_CONN_MIC_FAIL;
+
+			return false;
+		}
+
+		(void)memcpy(pdu_node, pdu_rx, offsetof(struct pdu_data, llctrl) + pdu_rx->len);
+	} else {
+		lll->ccm_rx.counter++;
+	}
+
+	evt.mic_state = LLL_CONN_MIC_PASS;
+
+	return true;
+}
+#endif /* CONFIG_BT_CTLR_LE_ENC */
+
+/* pdu_node is the PDU of the rx node, which is pdu_rx itself unless the PDU
+ * was received encrypted. Returns -EINVAL on a MIC failure.
+ */
+static int isr_rx_pdu(struct lll_conn *lll, struct pdu_data *pdu_rx, struct pdu_data *pdu_node,
+		      uint8_t *is_rx_enqueue, struct node_tx **tx_release, uint8_t *is_done)
 {
 	if (pdu_rx->nesn != lll->sn) {
 		struct pdu_data *pdu_tx;
@@ -299,6 +371,12 @@ static void isr_rx_pdu(struct lll_conn *lll, struct pdu_data *pdu_rx, uint8_t *i
 
 			pdu_tx_len = pdu_tx->len;
 
+#if defined(CONFIG_BT_CTLR_LE_ENC)
+			if ((pdu_tx_len != 0U) && (lll->enc_tx != 0U)) {
+				lll->ccm_tx.counter++;
+			}
+#endif /* CONFIG_BT_CTLR_LE_ENC */
+
 			offset = lll->packet_tx_head_offset + pdu_tx_len;
 			if (offset < lll->packet_tx_head_len) {
 				lll->packet_tx_head_offset = offset;
@@ -333,9 +411,19 @@ static void isr_rx_pdu(struct lll_conn *lll, struct pdu_data *pdu_rx, uint8_t *i
 		lll->nesn++;
 
 		if (pdu_rx->len != 0U) {
+#if defined(CONFIG_BT_CTLR_LE_ENC)
+			if ((evt.is_rx_enc != 0U) && !isr_rx_decrypt(lll, pdu_rx, pdu_node)) {
+				return -EINVAL;
+			}
+#else /* !CONFIG_BT_CTLR_LE_ENC */
+			ARG_UNUSED(pdu_node);
+#endif /* !CONFIG_BT_CTLR_LE_ENC */
+
 			*is_rx_enqueue = 1U;
 		}
 	}
+
+	return 0;
 }
 
 static struct pdu_data *tx_prep(struct lll_conn *lll)
@@ -466,11 +554,24 @@ static void isr_rx(const struct lll_radio_evt *e, void *param)
 	node_rx = ull_pdu_rx_alloc_peek(1);
 	LL_ASSERT_DBG(node_rx != NULL);
 
+#if defined(CONFIG_BT_CTLR_LE_ENC)
+	pdu_rx = (evt.is_rx_enc != 0U) ? (void *)pdu_enc_rx : (void *)node_rx->pdu;
+#else /* !CONFIG_BT_CTLR_LE_ENC */
 	pdu_rx = (void *)node_rx->pdu;
+#endif /* !CONFIG_BT_CTLR_LE_ENC */
 
 	crc_ok = (e->status == NBR_STATUS_OK);
 	if (crc_ok) {
-		isr_rx_pdu(lll, pdu_rx, &is_rx_enqueue, &tx_release, &is_done);
+		int err;
+
+		err = isr_rx_pdu(lll, pdu_rx, (void *)node_rx->pdu, &is_rx_enqueue, &tx_release,
+				 &is_done);
+		if (err != 0) {
+			/* Close the event without a response on a MIC failure */
+			is_closed = true;
+
+			goto isr_rx_exit;
+		}
 
 		evt.crc_expire = 0U;
 
@@ -555,6 +656,7 @@ static void rx(struct lll_conn *lll, uint32_t start, uint32_t window_us)
 {
 	struct node_rx_pdu *node_rx;
 	uint16_t max_rx_octets;
+	uint8_t *pdu;
 
 	node_rx = ull_pdu_rx_alloc_peek(1);
 	LL_ASSERT_DBG(node_rx != NULL);
@@ -573,8 +675,17 @@ static void rx(struct lll_conn *lll, uint32_t start, uint32_t window_us)
 	evt.cfg.phy = lll_radio_phy(phy_rx_get(lll));
 
 	evt.cfg.max_len = max_rx_octets;
+	pdu = node_rx->pdu;
 
-	lll_radio_rx(&evt.cfg, start, window_us, node_rx->pdu, isr_rx, lll);
+#if defined(CONFIG_BT_CTLR_LE_ENC)
+	evt.is_rx_enc = lll->enc_rx;
+	if (evt.is_rx_enc != 0U) {
+		evt.cfg.max_len += PDU_MIC_SIZE;
+		pdu = pdu_enc_rx;
+	}
+#endif /* CONFIG_BT_CTLR_LE_ENC */
+
+	lll_radio_rx(&evt.cfg, start, window_us, pdu, isr_rx, lll);
 }
 
 void lll_conn_central_start(struct lll_conn *lll, uint8_t chan, uint32_t start_us)
@@ -705,6 +816,10 @@ void lll_conn_abort_cb(struct lll_prepare_param *prepare_param, void *param)
 	e->trx_cnt = 0U;
 	e->crc_valid = 0U;
 	e->is_aborted = 1U;
+
+#if defined(CONFIG_BT_CTLR_LE_ENC)
+	e->mic_state = LLL_CONN_MIC_NONE;
+#endif /* CONFIG_BT_CTLR_LE_ENC */
 
 	lll_done(param);
 }

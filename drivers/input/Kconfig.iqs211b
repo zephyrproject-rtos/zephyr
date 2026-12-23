@@ -1,0 +1,35 @@
+# Copyright (c) 2026 Dotcom IoT LLP
+# Copyright (c) 2026 Mahendra Sondagar <mahendra@dotcom.co.in>
+# Copyright (c) 2026 Milan Pipaliya <milan.pipaliya@dnkmail.in>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig INPUT_IQS211B
+	bool "Azoteq IQS211B capacitive touch and proximity sensor"
+	default y
+	depends on DT_HAS_AZOTEQ_IQS211B_ENABLED
+	select I2C
+	help
+	  Enable driver for the Azoteq IQS211B capacitive touch and proximity
+	  sensor.
+
+if INPUT_IQS211B
+
+config INPUT_IQS211B_PERIOD_MS
+	int "Sample period"
+	default 20
+	range 1 1000
+	help
+	  Period in milliseconds between two reads of the sensor status.
+
+config INPUT_IQS211B_COMM_TIMEOUT_MS
+	int "Communication window timeout"
+	default 500
+	range 50 5000
+	help
+	  The sensor only acknowledges its I2C address during a short window
+	  after each conversion. This is the time in milliseconds the driver
+	  keeps retrying a transfer before giving up. It must be longer than
+	  the conversion period, which grows with the low power sleep time.
+
+endif # INPUT_IQS211B

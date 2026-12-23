@@ -9,6 +9,7 @@
 #include <errno.h>
 #include <hexagon_vm.h>
 #include <irq.h>
+#include <hexagon_intc.h>
 
 /* Re-enable interrupt after delivery (end-of-interrupt) */
 void hexagon_intc_ack(uint32_t irq)
@@ -36,8 +37,11 @@ void hexagon_intc_enable(uint32_t irq)
 		 * enable, or HVM never delivers them. locen fails for
 		 * cpuints (0-15), which is harmless.
 		 */
+		unsigned int key = arch_irq_lock();
+
 		hexagon_vm_intop_locen((int32_t)irq);
 		hexagon_vm_intop_globen((int32_t)irq);
+		arch_irq_unlock(key);
 	}
 }
 
@@ -77,4 +81,27 @@ void hexagon_intc_init(void)
 	for (int i = 0; i < ARCH_IRQ_COUNT; i++) {
 		hexagon_vm_intop_globdis(i);
 	}
+}
+
+void arch_irq_set_pending(unsigned int irq)
+{
+	hexagon_intc_set_pending(irq);
+}
+
+void arch_irq_clear_pending(unsigned int irq)
+{
+	if (irq < ARCH_IRQ_COUNT) {
+		hexagon_vm_intop_clear((int32_t)irq);
+	}
+}
+
+bool arch_irq_is_pending(unsigned int irq)
+{
+	if (irq >= ARCH_IRQ_COUNT) {
+		return false;
+	}
+
+	uint32_t status = (uint32_t)hexagon_vm_intop_status((int32_t)irq);
+
+	return (status & HEXAGON_INTOP_STATUS_PENDING) != 0U;
 }

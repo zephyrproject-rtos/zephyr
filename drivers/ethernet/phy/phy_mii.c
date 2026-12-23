@@ -230,8 +230,6 @@ static int update_link_state(const struct device *dev)
 		return -EAGAIN;
 	}
 
-	data->state.is_up = true;
-
 	LOG_DBG("PHY (%d) Starting MII PHY auto-negotiate sequence", cfg->phy_addr);
 
 	data->autoneg_timeout = sys_timepoint_calc(K_MSEC(CONFIG_PHY_AUTONEG_TIMEOUT_MS));
@@ -569,7 +567,7 @@ static struct phy_mii_dev_data phy_mii_dev_data_##n;
 	PHY_MII_CONFIG(n);						\
 	PHY_MII_DATA(n);						\
 	DEVICE_DT_INST_DEFINE(n,					\
-			      &phy_mii_init,				\
+			      phy_mii_init,				\
 			      NULL,					\
 			      &phy_mii_dev_data_##n,			\
 			      &phy_mii_dev_config_##n, POST_KERNEL,	\

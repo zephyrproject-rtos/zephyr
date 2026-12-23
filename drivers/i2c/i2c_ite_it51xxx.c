@@ -299,7 +299,7 @@ struct i2c_it51xxx_config {
 	struct gpio_dt_spec scl_gpios;
 	/* SDA GPIO cells */
 	struct gpio_dt_spec sda_gpios;
-	int transfer_timeout_ms;
+	k_timeout_t transfer_timeout;
 	mm_reg_t host_base;
 	mm_reg_t target_base;
 	mm_reg_t i2cbase;
@@ -762,7 +762,7 @@ static int i2c_is_busy(const struct device *dev)
 static int i2c_bus_not_available(const struct device *dev)
 {
 	if (i2c_is_busy(dev) || (i2c_get_line_levels(dev) != SMB_LINE_IDLE)) {
-		return -EIO;
+		return -EBUSY;
 	}
 
 	return 0;
@@ -1551,13 +1551,8 @@ static int i2c_it51xxx_transfer(const struct device *dev, struct i2c_msg *msgs, 
 		/* Make sure we're in a good state to start */
 		if (i2c_bus_not_available(dev)) {
 			/* Recovery I2C bus */
-			i2c_recover_bus(dev);
-			/*
-			 * After resetting I2C bus, if I2C bus is not available
-			 * (No external pull-up), drop the transaction.
-			 */
-			if (i2c_bus_not_available(dev)) {
-				ret = -EIO;
+			ret = i2c_recover_bus(dev);
+			if (ret != 0) {
 				goto done;
 			}
 		}
@@ -1603,7 +1598,7 @@ static int i2c_it51xxx_transfer(const struct device *dev, struct i2c_msg *msgs, 
 		}
 #endif
 		/* Wait for the transfer to complete */
-		ret = k_sem_take(&data->device_sync_sem, K_MSEC(config->transfer_timeout_ms));
+		ret = k_sem_take(&data->device_sync_sem, config->transfer_timeout);
 		/*
 		 * The irq will be enabled at the condition of start or repeat start of I2C.
 		 * If timeout occurs without being wake up during suspend(ex: interrupt is not
@@ -1726,7 +1721,7 @@ static int i2c_it51xxx_recover_bus(const struct device *dev)
 	i2c_reset(dev);
 	LOG_ERR("I2C ch%d reset cause %d", config->port, I2C_RC_NO_IDLE_FOR_START);
 
-	return 0;
+	return i2c_bus_not_available(dev);
 }
 
 #ifdef CONFIG_I2C_TARGET
@@ -2065,7 +2060,7 @@ BUILD_ASSERT((NUM_FIFO_CTRL_OFFSET_INSTS == 0) ||
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(inst),                                      \
 		.scl_gpios = GPIO_DT_SPEC_INST_GET(inst, scl_gpios),                               \
 		.sda_gpios = GPIO_DT_SPEC_INST_GET(inst, sda_gpios),                               \
-		.transfer_timeout_ms = I2C_DT_INST_TRANSFER_TIMEOUT_MS(inst),                      \
+		.transfer_timeout = I2C_DT_INST_TRANSFER_TIMEOUT(inst),                            \
 		.bitrate = DT_INST_PROP(inst, clock_frequency),                                    \
 		.i2c_irq_base = DT_INST_IRQ_BY_IDX(inst, 0, irq),                                  \
 		.i2cs_irq_base = DT_INST_IRQ_BY_IDX(inst, 1, irq),                                 \

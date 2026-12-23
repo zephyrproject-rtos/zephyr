@@ -26,9 +26,26 @@
 
 #define DNS_SD_PTR_MASK (NS_CMPRSFLGS << 8)
 
+/* RFC 6762 6.7: the time to live of every record in an answer to a legacy unicast query */
+#define DNS_SD_LEGACY_TTL 10u
+
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/**
+ * @brief A legacy unicast query, which an answer repeats (RFC 6762 6.7)
+ *
+ * A query that does not come from port 5353 comes from a conventional resolver, which matches an
+ * answer to its query by the identifier and the question. The caller writes the question right
+ * after the header of the output buffer, and the answer's records follow it.
+ */
+struct dns_sd_legacy_query {
+	/** Identifier of the query */
+	uint16_t id;
+	/** Length of the question that follows the header: name, type and class */
+	uint16_t question_len;
+};
 
 #define DNS_SD_FOREACH(it) \
 	STRUCT_SECTION_FOREACH(dns_sd_rec, it)
@@ -137,13 +154,18 @@ bool dns_sd_rec_match(const struct dns_sd_rec *record,
  * @param announce if true, place the SRV/TXT/A/AAAA records in the Answer
  *        section instead of the Additional Records section, as required by
  *        RFC 6762 Section 8.3 for unsolicited announcements
+ * @param legacy the legacy unicast query to answer, or NULL for a multicast answer. With
+ *        one, the answer repeats its identifier and the question written in @p buf after
+ *        the header, and its records carry no cache flush bit and live at most
+ *        @ref DNS_SD_LEGACY_TTL seconds.
  *
  * @return on success, number of bytes written to @p buf
  * @return on failure, a negative errno value
  */
 int dns_sd_handle_ptr_query(struct net_if *iface, const struct dns_sd_rec *inst,
 	const struct net_in_addr *addr4, const struct net_in6_addr *addr6,
-	uint8_t *buf, uint16_t buf_size, bool announce);
+	uint8_t *buf, uint16_t buf_size, bool announce,
+	const struct dns_sd_legacy_query *legacy);
 
 /**
  * @brief Handle a DNS SRV Query with DNS Service Discovery
@@ -157,13 +179,17 @@ int dns_sd_handle_ptr_query(struct net_if *iface, const struct dns_sd_rec *inst,
  * @param addr6 pointer to the IPv6 address, or NULL
  * @param buf output buffer
  * @param buf_size size of the output buffer
+ * @param legacy the legacy unicast query to answer, or NULL for a multicast answer. With
+ *        one, the answer repeats its identifier and the question written in @p buf after
+ *        the header, and its records carry no cache flush bit and live at most
+ *        @ref DNS_SD_LEGACY_TTL seconds.
  *
  * @return on success, number of bytes written to @p buf
  * @return on failure, a negative errno value
  */
 int dns_sd_handle_srv_query(struct net_if *iface, const struct dns_sd_rec *inst,
 	const struct net_in_addr *addr4, const struct net_in6_addr *addr6,
-	uint8_t *buf, uint16_t buf_size);
+	uint8_t *buf, uint16_t buf_size, const struct dns_sd_legacy_query *legacy);
 
 /**
  * @brief Handle a DNS TXT Query with DNS Service Discovery
@@ -175,13 +201,17 @@ int dns_sd_handle_srv_query(struct net_if *iface, const struct dns_sd_rec *inst,
  * @param addr6 pointer to the IPv6 address, or NULL
  * @param buf output buffer
  * @param buf_size size of the output buffer
+ * @param legacy the legacy unicast query to answer, or NULL for a multicast answer. With
+ *        one, the answer repeats its identifier and the question written in @p buf after
+ *        the header, and its records carry no cache flush bit and live at most
+ *        @ref DNS_SD_LEGACY_TTL seconds.
  *
  * @return on success, number of bytes written to @p buf
  * @return on failure, a negative errno value
  */
 int dns_sd_handle_txt_query(const struct dns_sd_rec *inst,
 	const struct net_in_addr *addr4, const struct net_in6_addr *addr6,
-	uint8_t *buf, uint16_t buf_size);
+	uint8_t *buf, uint16_t buf_size, const struct dns_sd_legacy_query *legacy);
 
 /**
  * @brief Handle a Service Type Enumeration with DNS Service Discovery
@@ -193,6 +223,10 @@ int dns_sd_handle_txt_query(const struct dns_sd_rec *inst,
  * @param addr6 pointer to the IPv6 address
  * @param buf output buffer
  * @param buf_size size of the output buffer
+ * @param legacy the legacy unicast query to answer, or NULL for a multicast answer. With
+ *        one, the answer repeats its identifier and the question written in @p buf after
+ *        the header, and its records carry no cache flush bit and live at most
+ *        @ref DNS_SD_LEGACY_TTL seconds.
  *
  * @return on success, number of bytes written to @p buf
  * @return on failure, a negative errno value
@@ -200,7 +234,7 @@ int dns_sd_handle_txt_query(const struct dns_sd_rec *inst,
 int dns_sd_handle_service_type_enum(const struct dns_sd_rec *service,
 				    const struct net_in_addr *addr4,
 				    const struct net_in6_addr *addr6, uint8_t *buf,
-				    uint16_t buf_size);
+				    uint16_t buf_size, const struct dns_sd_legacy_query *legacy);
 
 /**
  * @brief Check if DNS-SD record is a valid one.

@@ -1065,6 +1065,26 @@ ZTEST(devicetree_api, test_irq)
 	zassert_true(DT_IRQ_HAS_CELL(TEST_IRQ, priority), "");
 	zassert_false(DT_IRQ_HAS_CELL(TEST_IRQ, foo), "");
 
+	/* DT_IRQ_HAS_CELL_AT_NAME */
+	zassert_true(DT_IRQ_HAS_CELL_AT_NAME(TEST_IRQ, err, irq), "");
+	zassert_true(DT_IRQ_HAS_CELL_AT_NAME(TEST_IRQ, done, priority), "");
+	zassert_false(DT_IRQ_HAS_CELL_AT_NAME(TEST_IRQ, err, foo), "");
+	zassert_false(DT_IRQ_HAS_CELL_AT_NAME(TEST_IRQ, alpha, irq), "");
+
+	/* DT_IRQ_BY_IDX_OR */
+	zassert_equal(DT_IRQ_BY_IDX_OR(TEST_IRQ, 1, priority, -1), 5, "");
+	zassert_equal(DT_IRQ_BY_IDX_OR(TEST_IRQ, 1, foo, -1), -1, "");
+	zassert_equal(DT_IRQ_BY_IDX_OR(TEST_IRQ, 3, irq, -1), -1, "");
+
+	/* DT_IRQ_BY_NAME_OR */
+	zassert_equal(DT_IRQ_BY_NAME_OR(TEST_IRQ, stat, priority, -1), 5, "");
+	zassert_equal(DT_IRQ_BY_NAME_OR(TEST_IRQ, stat, foo, -1), -1, "");
+	zassert_equal(DT_IRQ_BY_NAME_OR(TEST_IRQ, alpha, irq, -1), -1, "");
+
+	/* DT_IRQ_OR */
+	zassert_equal(DT_IRQ_OR(TEST_IRQ, priority, -1), 3, "");
+	zassert_equal(DT_IRQ_OR(TEST_IRQ, foo, -1), -1, "");
+
 	/* DT_IRQ_HAS_NAME */
 	zassert_true(DT_IRQ_HAS_NAME(TEST_IRQ, err), "");
 	zassert_true(DT_IRQ_HAS_NAME(TEST_IRQ, stat), "");
@@ -1145,6 +1165,22 @@ ZTEST(devicetree_api, test_irq)
 	/* DT_INST_IRQ */
 	zassert_equal(DT_INST_IRQ(0, irq), 30, "");
 	zassert_equal(DT_INST_IRQ(0, priority), 3, "");
+
+	/* DT_INST_IRQ_HAS_CELL_AT_NAME */
+	zassert_true(DT_INST_IRQ_HAS_CELL_AT_NAME(0, stat, priority), "");
+	zassert_false(DT_INST_IRQ_HAS_CELL_AT_NAME(0, stat, foo), "");
+
+	/* DT_INST_IRQ_BY_IDX_OR */
+	zassert_equal(DT_INST_IRQ_BY_IDX_OR(0, 2, priority, -1), 7, "");
+	zassert_equal(DT_INST_IRQ_BY_IDX_OR(0, 2, foo, -1), -1, "");
+
+	/* DT_INST_IRQ_BY_NAME_OR */
+	zassert_equal(DT_INST_IRQ_BY_NAME_OR(0, done, priority, -1), 7, "");
+	zassert_equal(DT_INST_IRQ_BY_NAME_OR(0, done, foo, -1), -1, "");
+
+	/* DT_INST_IRQ_OR */
+	zassert_equal(DT_INST_IRQ_OR(0, priority, -1), 3, "");
+	zassert_equal(DT_INST_IRQ_OR(0, foo, -1), -1, "");
 
 	/* DT_INST_IRQN */
 #ifndef CONFIG_MULTI_LEVEL_INTERRUPTS
@@ -5245,6 +5281,11 @@ ZTEST(devicetree_api, test_device_class_kconfig)
 	/* $(dt_class_enabled,...) sees classes declared in bindings */
 	zassert_true(IS_ENABLED(CONFIG_TEST_DT_CLASS_ENABLED));
 	zassert_false(IS_ENABLED(CONFIG_TEST_DT_CLASS_ENABLED_MISSING));
+
+	/* $(dt_class_enabled_num,...) counts the nodes that DT_NUM_CLASS_STATUS_OKAY() counts */
+	zassert_equal(CONFIG_TEST_DT_CLASS_ENABLED_NUM, DT_NUM_CLASS_STATUS_OKAY(vnd_class_a));
+	zassert_true(CONFIG_TEST_DT_CLASS_ENABLED_NUM > 0);
+	zassert_equal(CONFIG_TEST_DT_CLASS_ENABLED_NUM_MISSING, 0);
 }
 
 ZTEST_SUITE(devicetree_api, NULL, NULL, NULL, NULL, NULL);

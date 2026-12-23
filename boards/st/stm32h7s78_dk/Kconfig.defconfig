@@ -10,6 +10,12 @@ if BOARD_STM32H7S78_DK
 configdefault ETH_DRIVER
 	default y
 
+configdefault SDMMC_STM32
+	default n
+
+configdefault SDMMC_STM32_CLOCK_CHECK
+	default n
+
 # MEMC needs to be enabled in order to store
 # LTDC frame buffer and video buffer pool to external PSRAM
 config MEMC

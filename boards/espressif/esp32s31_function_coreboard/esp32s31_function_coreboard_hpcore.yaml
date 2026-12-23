@@ -10,6 +10,7 @@ supported:
   - can
   - counter
   - crypto
+  - dac
   - dma
   - entropy
   - gpio
@@ -17,6 +18,8 @@ supported:
   - i2c
   - i2s
   - led_strip
+  - netif:eth
+  - netif:openthread
   - netif:wifi
   - pinctrl
   - pulse_io

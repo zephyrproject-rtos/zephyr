@@ -104,8 +104,7 @@
 };
 
 /* Debug UART — console (SCB3: P6.3 TX, P6.2 RX) */
-uart3: &scb3 {
-	compatible = "infineon,uart";
+uart3: &scb3_uart {
 	current-speed = <115200>;
 	clocks = <&peri0_group4_8bit_0>;
 	pinctrl-0 = <&p6_3_scb3_uart_tx &p6_2_scb3_uart_rx>;
@@ -114,8 +113,7 @@ uart3: &scb3 {
 };
 
 /* User UART (SCB4: P3.3 TX, P3.2 RX) */
-uart4: &scb4 {
-	compatible = "infineon,uart";
+uart4: &scb4_uart {
 	current-speed = <115200>;
 	clocks = <&peri0_group4_8bit_1>;
 	pinctrl-0 = <&p3_3_scb4_uart_tx &p3_2_scb4_uart_rx>;
@@ -170,8 +168,7 @@ uart4: &scb4 {
  * Note: the I2C driver sets SCB0's divider from the bus speed, so no other
  * peripheral may share it.
  */
-i2c0: &scb0 {
-	compatible = "infineon,i2c";
+i2c0: &scb0_i2c {
 	#address-cells = <1>;
 	#size-cells = <0>;
 

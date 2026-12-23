@@ -567,7 +567,7 @@ static DEVICE_API(ethphy, maxlinear_gpy111_driver_api) = {
 #define PHY_GPY111_DEVICE(n)                                                                       \
 	PHY_GPY111_CONFIG(n);                                                                      \
 	PHY_GPY111_DATA(n);                                                                        \
-	DEVICE_DT_INST_DEFINE(n, &maxlinear_gpy111_init, NULL, &maxlinear_gpy111_dev_data_##n,     \
+	DEVICE_DT_INST_DEFINE(n, maxlinear_gpy111_init, NULL, &maxlinear_gpy111_dev_data_##n,      \
 			      &maxlinear_gpy111_dev_config_##n, POST_KERNEL,                       \
 			      CONFIG_PHY_INIT_PRIORITY, &maxlinear_gpy111_driver_api);
 

@@ -27,6 +27,7 @@ struct chsc6x_config {
 INPUT_TOUCH_STRUCT_CHECK(struct chsc6x_config);
 
 struct chsc6x_data {
+	struct input_common_data common;
 	const struct device *dev;
 	struct k_work work;
 	struct gpio_callback int_gpio_cb;
@@ -97,11 +98,12 @@ static int chsc6x_process(const struct device *dev)
 	LOG_DBG("is_pressed=%u, x_axis=%u, y_axis=%u", is_pressed, x_axis, y_axis);
 
 	if (is_pressed) {
-		input_touchscreen_report_pos(dev, x_axis, y_axis, K_FOREVER);
-		input_report_key(dev, INPUT_BTN_TOUCH, 1, true, K_FOREVER);
+		input_touchscreen_report_pos(dev, x_axis, y_axis);
+		input_report_key(dev, INPUT_BTN_TOUCH, 1);
 	} else {
-		input_report_key(dev, INPUT_BTN_TOUCH, 0, true, K_FOREVER);
+		input_report_key(dev, INPUT_BTN_TOUCH, 0);
 	}
+	input_sync(dev);
 
 	return 0;
 }

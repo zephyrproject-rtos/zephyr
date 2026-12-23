@@ -416,9 +416,6 @@ SECTION_PROLOGUE(.x86shadowstack.arr,,)
 
 	_image_ram_all = (KERNEL_BASE_ADDR + KERNEL_RAM_SIZE) - _image_ram_start;
 
-	z_mapped_end = .;
-	z_mapped_size = z_mapped_end - z_mapped_start;
-
 #ifndef LINKER_ZEPHYR_FINAL
 	/* static interrupts */
 	SECTION_PROLOGUE(intList,,)
@@ -445,9 +442,13 @@ SECTION_PROLOGUE(.x86shadowstack.arr,,)
  */
 #include <snippets-sections.ld>
 
+#define LAST_RAM_ALIGN MMU_PAGE_ALIGN
+
 #include <zephyr/linker/ram-end.ld>
 
     GROUP_END(RAMABLE_REGION)
+
+	z_mapped_size = z_mapped_end - z_mapped_start;
 
 #include <zephyr/linker/debug-sections.ld>
 

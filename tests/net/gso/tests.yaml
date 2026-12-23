@@ -12,6 +12,9 @@ tests:
       - CONFIG_NET_BUF_VARIABLE_DATA_SIZE=y
       - CONFIG_NET_PKT_BUF_TX_DATA_POOL_SIZE=65536
       - CONFIG_NET_PKT_BUF_RX_DATA_POOL_SIZE=32768
+  net.gso.tcp:
+    extra_configs:
+      - CONFIG_NET_TCP=y
   net.gso.rejected_options:
     extra_configs:
       - CONFIG_NET_UDP_OPTIONS=y

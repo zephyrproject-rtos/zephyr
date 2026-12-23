@@ -15,6 +15,7 @@
 #include <zephyr/sys/clock.h>
 #include <soc.h>
 #include <stm32_ll_bus.h>
+#include <stm32_ll_dbgmcu.h>
 #include <stm32_ll_rcc.h>
 #include <stm32_ll_iwdg.h>
 #include <stm32_ll_system.h>
@@ -145,6 +146,8 @@ static int iwdg_stm32_setup(const struct device *dev, uint8_t options)
 		LL_DBGMCU_APB1_GRP1_FreezePeriph(LL_DBGMCU_IWDG_STOP);
 #elif defined(CONFIG_SOC_SERIES_STM32H7X)
 		LL_DBGMCU_APB4_GRP1_FreezePeriph(LL_DBGMCU_APB4_GRP1_IWDG1_STOP);
+#elif defined(CONFIG_SOC_SERIES_STM32H7PX)
+		LL_DBGMCU_APB4_GRP1_FreezePeriph(LL_DBGMCU_IWDG_STOP);
 #elif defined(CONFIG_SOC_SERIES_STM32H7RSX)
 		LL_DBGMCU_APB4_GRP1_FreezePeriph(LL_DBGMCU_APB4_GRP1_IWDG_STOP);
 #elif defined(CONFIG_SOC_SERIES_STM32MP2X)

@@ -32,6 +32,30 @@ Two transports are available:
 
    RTP support is **experimental**: APIs and Kconfig options may change.
 
+Quality of service
+******************
+
+:c:func:`rtp_session_set_dscp` sets the Differentiated Services Code Point
+(DSCP, :rfc:`2474`) in the IP header of the packets a session transmits, so
+that the network can prioritize the media stream. Set it between initializing
+and starting the session:
+
+.. code-block:: c
+
+   rtp_session_init_tx(&session, ...);
+   rtp_session_set_dscp(&session, 46); /* Expedited Forwarding */
+   rtp_session_start(&session);
+
+The packets also get the network priority that the IP stack maps the DSCP to,
+which selects their transmit traffic class and, on a VLAN, their priority code
+point.
+
+Setting a DSCP needs :kconfig:option:`CONFIG_NET_IP_DSCP_ECN`; without it,
+:c:func:`rtp_session_set_dscp` returns ``-ENOTSUP``. The socket transport also
+needs :kconfig:option:`CONFIG_NET_CONTEXT_DSCP_ECN`; without it,
+:c:func:`rtp_session_start` fails for a session with a DSCP other than 0. Both
+options are enabled by default.
+
 Secure RTP
 **********
 

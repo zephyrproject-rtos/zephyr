@@ -505,6 +505,8 @@ static int i2c_silabs_dev_transfer_cb(const struct device *dev, struct i2c_msg *
 
 static int i2c_silabs_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_silabs_dev_config *config = dev->config;
 	I2C_TypeDef *i2c = (I2C_TypeDef *)config->peripheral->base;
 	int ret;

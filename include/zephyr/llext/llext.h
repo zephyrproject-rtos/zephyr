@@ -164,6 +164,12 @@ struct llext {
 	elf_shdr_t *sect_hdrs;
 	bool sect_hdrs_on_heap;
 	bool mmu_permissions_set;
+
+	/* Heap block holding all program regions of an ET_DYN image */
+	uintptr_t dyn_base;
+	/* Link VMA at dyn_base */
+	uintptr_t dyn_link_vma;
+	size_t dyn_span;
 	/** @endcond */
 };
 

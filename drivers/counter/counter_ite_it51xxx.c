@@ -344,7 +344,7 @@ static DEVICE_API(counter, counter_it51xxx_driver_api) = {
 			    DEVICE_DT_INST_GET(inst), 0);                                          \
 	}                                                                                          \
                                                                                                    \
-	static struct counter_it51xxx_config counter_it51xxx_config_##inst = {                     \
+	static const struct counter_it51xxx_config counter_it51xxx_config_##inst = {               \
 		.info =                                                                            \
 			{                                                                          \
 				.max_top_value = UINT32_MAX,                                       \

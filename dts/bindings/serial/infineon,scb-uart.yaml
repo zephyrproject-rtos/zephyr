@@ -1,0 +1,52 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+# SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Infineon UART mode for an SCB
+
+  This is a child of an "infineon,scb" node. The parent holds the block's
+  registers, interrupt and peripheral clock destination (clk-dst). This node
+  holds the pins, the peripheral clock divider ('clocks'), the DMA channels
+  ('dmas') and the UART settings. Enabling it selects UART mode for the
+  parent SCB; at most one mode child of an SCB may be enabled.
+
+compatible: "infineon,scb-uart"
+
+include:
+  - name: uart-controller.yaml
+  - name: pinctrl-device.yaml
+
+properties:
+  pinctrl-0:
+    description: |
+      PORT pin configuration for TX, RX, RTS, CTS signals.
+      We expect that the phandles will reference pinctrl nodes. These
+      nodes will have a nodelabel that matches the Infineon SoC Pinctrl
+      defines and be of the form p<port>_<pin><peripheral inst>_<signal>.
+
+      Examples
+         use TX, RX
+         pinctrl-0 = <&p5_1_scb5_uart_tx &p5_0_scb5_uart_rx>;
+
+         use RX only
+         pinctrl-0 = <&p5_0_scb5_uart_rx>;
+
+         use TX, RX, RTS, CTS
+         pinctrl-0 = <&p3_1_scb2_uart_tx &p3_0_scb2_uart_rx
+                      &p3_2_scb2_uart_rts &p3_3_scb2_uart_cts>;
+    required: true
+
+  pinctrl-names:
+    required: true
+
+  stop-bits:
+    description: |
+      Sets the number of stop bits. Defaults to standard of 1 if not specified.
+    default: "1"
+
+  data-bits:
+    description: |
+      Sets the number of data bits. Defaults to standard of 8 if not specified.
+    default: 8

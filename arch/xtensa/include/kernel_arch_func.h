@@ -32,9 +32,7 @@ void xtensa_xclib_init(void);
 static ALWAYS_INLINE void arch_kernel_init(void)
 {
 #if defined(CONFIG_XTENSA_LIBC)
-	if (arch_proc_id() == 0) {
-		xtensa_xclib_init();
-	}
+	xtensa_xclib_init();
 #endif
 
 	soc_per_core_init_hook();

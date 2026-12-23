@@ -14,6 +14,10 @@ tests:
       - siwx917_rb4338a
     integration_platforms:
       - cc3220sf_launchxl
+  sample.net.wifi.esp_hosted_uart:
+    extra_args: CONFIG_ETH_DRIVER=n
+    build_only: true
+    platform_allow: apard32690/max32690/m4/esp_hosted
   sample.net.wifi.mikroe_wifi_bt_click:
     extra_args: SHIELD=mikroe_wifi_bt_click_mikrobus
     platform_allow: lpcxpresso55s69/lpc55s69/cpu0
@@ -159,3 +163,37 @@ tests:
       - native_sim
     integration_platforms:
       - native_sim
+  sample.net.wifi.airoc_native:
+    build_only: true
+    extra_args:
+      - CONFIG_WIFI_AIROC_NATIVE=y
+      - CONFIG_BUILD_ONLY_NO_BLOBS=y
+    platform_allow:
+      - cy8ckit_062s2_ai
+      - kit_pse84_eval/pse846gps2dbzc4a/m33/ns
+      - kit_pse84_eval/pse846gps2dbzc4a/m55
+      - rpi_pico2/rp2350a/m33_0/w
+    integration_platforms:
+      - cy8ckit_062s2_ai
+  sample.net.wifi.airoc_native.options:
+    build_only: true
+    extra_args:
+      - CONFIG_WIFI_AIROC_NATIVE=y
+      - CONFIG_BUILD_ONLY_NO_BLOBS=y
+      - CONFIG_WIFI_AIROC_FW_ROAMING=y
+      - CONFIG_WIFI_AIROC_HOST_WPA_AUTO=y
+      - CONFIG_WIFI_AIROC_HOST_SCAN_CACHE=y
+    platform_allow:
+      - cy8ckit_062s2_ai
+    integration_platforms:
+      - cy8ckit_062s2_ai
+  sample.net.wifi.airoc_native.no_join_params:
+    build_only: true
+    extra_args:
+      - CONFIG_WIFI_AIROC_NATIVE=y
+      - CONFIG_BUILD_ONLY_NO_BLOBS=y
+      - CONFIG_WIFI_AIROC_HOST_JOIN_PARAMS=n
+    platform_allow:
+      - cy8ckit_062s2_ai
+    integration_platforms:
+      - cy8ckit_062s2_ai

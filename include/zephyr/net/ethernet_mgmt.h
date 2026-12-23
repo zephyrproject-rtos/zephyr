@@ -163,6 +163,8 @@ enum {
 	NET_EVENT_ETHERNET_CMD_BRIDGE_PORT_STATE_VAL,
 	NET_EVENT_ETHERNET_CMD_BRIDGE_NEW_ROOT_VAL,
 	NET_EVENT_ETHERNET_CMD_BRIDGE_TOPOLOGY_CHANGE_VAL,
+	NET_EVENT_ETHERNET_CMD_8021X_AUTHORIZED_VAL,
+	NET_EVENT_ETHERNET_CMD_8021X_FAILED_VAL,
 
 	NET_EVENT_ETHERNET_CMD_MAX
 };
@@ -178,6 +180,8 @@ enum net_event_ethernet_cmd {
 	NET_MGMT_CMD(NET_EVENT_ETHERNET_CMD_BRIDGE_PORT_STATE),
 	NET_MGMT_CMD(NET_EVENT_ETHERNET_CMD_BRIDGE_NEW_ROOT),
 	NET_MGMT_CMD(NET_EVENT_ETHERNET_CMD_BRIDGE_TOPOLOGY_CHANGE),
+	NET_MGMT_CMD(NET_EVENT_ETHERNET_CMD_8021X_AUTHORIZED),
+	NET_MGMT_CMD(NET_EVENT_ETHERNET_CMD_8021X_FAILED),
 };
 
 #define NET_EVENT_ETHERNET_CARRIER_ON					\
@@ -202,8 +206,71 @@ enum net_event_ethernet_cmd {
 	(NET_ETHERNET_EVENT | NET_EVENT_ETHERNET_CMD_BRIDGE_TOPOLOGY_CHANGE)
 
 struct net_if;
+struct net_eth_8021x_status;
 
 /** @endcond */
+
+/**
+ * The IEEE 802.1X supplicant authorized the port of the interface, with or, when it is
+ * allowed to, without an authenticator. Raised again when an authenticator authenticates
+ * the supplicant on a port that was authorized without one.
+ *
+ * With @kconfig{CONFIG_NET_MGMT_EVENT_INFO} the event carries the
+ * @ref net_eth_8021x_status of the supplicant.
+ *
+ * @kconfig_dep{CONFIG_NET_ETHERNET_8021X}
+ */
+#define NET_EVENT_ETHERNET_8021X_AUTHORIZED				\
+	(NET_ETHERNET_EVENT | NET_EVENT_ETHERNET_CMD_8021X_AUTHORIZED)
+
+/**
+ * The IEEE 802.1X supplicant of the interface was rejected by the authenticator, or
+ * found no authenticator while it is required to authenticate.
+ *
+ * With @kconfig{CONFIG_NET_MGMT_EVENT_INFO} the event carries the
+ * @ref net_eth_8021x_status of the supplicant.
+ *
+ * @kconfig_dep{CONFIG_NET_ETHERNET_8021X}
+ */
+#define NET_EVENT_ETHERNET_8021X_FAILED					\
+	(NET_ETHERNET_EVENT | NET_EVENT_ETHERNET_CMD_8021X_FAILED)
+
+/**
+ * @brief Raise 8021X_AUTHORIZED event when the IEEE 802.1X supplicant authorized the port.
+ *
+ * @param iface Ethernet network interface.
+ * @param status Status of the supplicant.
+ */
+#if defined(CONFIG_NET_L2_ETHERNET_MGMT)
+void ethernet_mgmt_raise_8021x_authorized_event(struct net_if *iface,
+						const struct net_eth_8021x_status *status);
+#else
+static inline void
+ethernet_mgmt_raise_8021x_authorized_event(struct net_if *iface,
+					   const struct net_eth_8021x_status *status)
+{
+	ARG_UNUSED(iface);
+	ARG_UNUSED(status);
+}
+#endif
+
+/**
+ * @brief Raise 8021X_FAILED event when the IEEE 802.1X supplicant failed to authenticate.
+ *
+ * @param iface Ethernet network interface.
+ * @param status Status of the supplicant.
+ */
+#if defined(CONFIG_NET_L2_ETHERNET_MGMT)
+void ethernet_mgmt_raise_8021x_failed_event(struct net_if *iface,
+					    const struct net_eth_8021x_status *status);
+#else
+static inline void ethernet_mgmt_raise_8021x_failed_event(struct net_if *iface,
+							  const struct net_eth_8021x_status *status)
+{
+	ARG_UNUSED(iface);
+	ARG_UNUSED(status);
+}
+#endif
 
 /**
  * @brief Raise CARRIER_ON event when Ethernet is connected.

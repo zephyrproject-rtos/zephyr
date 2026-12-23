@@ -72,6 +72,17 @@ K_MEM_SLAB_DEFINE_STATIC_TYPE(tcp_conns_slab, struct tcp,
 static struct k_work_q tcp_work_q;
 static K_KERNEL_STACK_DEFINE(work_q_stack, CONFIG_NET_TCP_WORKQ_STACK_SIZE);
 
+/* Connections waiting for tcp_release_work to release them. */
+static sys_slist_t tcp_release_list = SYS_SLIST_STATIC_INIT(&tcp_release_list);
+static struct k_spinlock tcp_release_lock;
+
+static void tcp_release_work_handler(struct k_work *work);
+
+/* The work item is not part of struct tcp, as the work queue still uses it
+ * after the handler has freed the connection.
+ */
+static K_WORK_DEFINE(tcp_release_work, tcp_release_work_handler);
+
 static enum net_verdict tcp_in(struct tcp *conn, struct net_pkt *pkt,
 			       struct tcphdr *th);
 static bool is_destination_local(struct net_pkt *pkt);
@@ -470,10 +481,15 @@ end:
 	return buf;
 }
 
-#define is_6lo_technology(pkt)						\
-	(IS_ENABLED(CONFIG_NET_IPV6) &&	net_pkt_family(pkt) == NET_AF_INET6 && \
-	 (IS_ENABLED(CONFIG_NET_L2_IEEE802154) &&			\
-	  net_pkt_lladdr_dst(pkt)->type == NET_LINK_IEEE802154))
+/* 6lo compresses the IPv6 header in place, so tcp_send() sends a copy of
+ * each packet on such an interface. The copy does not carry the GSO marking.
+ */
+static bool tcp_is_6lo_iface(struct net_if *iface, net_sa_family_t family)
+{
+	return IS_ENABLED(CONFIG_NET_IPV6) && IS_ENABLED(CONFIG_NET_L2_IEEE802154) &&
+	       family == NET_AF_INET6 && iface != NULL &&
+	       net_if_get_link_addr(iface)->type == NET_LINK_IEEE802154;
+}
 
 static void tcp_send(struct net_pkt *pkt)
 {
@@ -495,7 +511,7 @@ static void tcp_send(struct net_pkt *pkt)
 	 * For Bluetooth, its fragmentation code will even mangle the data
 	 * part of the message so we need to copy those too.
 	 */
-	if (is_6lo_technology(pkt)) {
+	if (tcp_is_6lo_iface(net_pkt_iface(pkt), net_pkt_family(pkt))) {
 		struct net_pkt *new_pkt;
 
 		new_pkt = tcp_pkt_clone(pkt);
@@ -729,6 +745,12 @@ static void tcp_new_reno_timeout(struct tcp *conn)
 {
 	conn->ca.ssthresh = MAX(conn_mss(conn) * 2, conn->unacked_len / 2);
 	conn->ca.cwnd = conn_mss(conn);
+	/* An RTO ends the fast recovery (RFC 6582 section 3.2, step 4), so
+	 * the ACKs that follow are not partial ACKs that deflate the cwnd of
+	 * 1 MSS. Without SACK there is no "recover" point: after an RTO,
+	 * three duplicate ACKs can start a new fast recovery.
+	 */
+	conn->ca.pending_fast_retransmit_bytes = 0;
 	tcp_new_reno_log(conn, "timeout");
 }
 
@@ -795,8 +817,26 @@ static void tcp_new_reno_pkts_acked(struct tcp *conn, uint32_t acked_len)
 			conn->ca.pending_fast_retransmit_bytes = 0;
 			conn->ca.cwnd = conn->ca.ssthresh;
 		} else {
+			uint32_t mss = conn_mss(conn);
+
+			/* Partial ACK: do the deflation part of RFC 6582
+			 * section 3.2, step 3. Deflate cwnd by the ACKed data,
+			 * and add back 1 MSS if the ACK covers at least 1 MSS.
+			 * When duplicate ACKs are lost, the ACKed data can be
+			 * more than cwnd: stop at 0 to not wrap. The MAX() acts
+			 * only on a partial ACK of less than 1 MSS, which adds
+			 * back nothing: it keeps cwnd at 1 MSS or more, so that
+			 * the send path does not stall until the RTO.
+			 * Step 3 also retransmits the first unacknowledged
+			 * segment. This code does not do that.
+			 */
 			conn->ca.pending_fast_retransmit_bytes -= acked_len;
-			conn->ca.cwnd -= acked_len;
+			conn->ca.cwnd =
+				(conn->ca.cwnd > acked_len) ? (conn->ca.cwnd - acked_len) : 0U;
+			if (acked_len >= mss) {
+				conn->ca.cwnd += mss;
+			}
+			conn->ca.cwnd = MAX(conn->ca.cwnd, mss);
 		}
 	}
 	tcp_new_reno_log(conn, "pkts_acked");
@@ -1103,9 +1143,8 @@ static void tcp_conn_clear_accepted(struct tcp *accepted_conn)
 	k_mutex_unlock(&tcp_lock);
 }
 
-static void tcp_conn_release(struct k_work *work)
+static void tcp_conn_release(struct tcp *conn)
 {
-	struct tcp *conn = CONTAINER_OF(work, struct tcp, conn_release);
 	struct net_pkt *pkt;
 
 #if defined(CONFIG_NET_TEST)
@@ -1200,6 +1239,24 @@ static void tcp_conn_release(struct k_work *work)
 	k_mem_slab_free(&tcp_conns_slab, (void *)conn);
 }
 
+static void tcp_release_work_handler(struct k_work *work)
+{
+	ARG_UNUSED(work);
+
+	while (true) {
+		k_spinlock_key_t key = k_spin_lock(&tcp_release_lock);
+		sys_snode_t *node = sys_slist_get(&tcp_release_list);
+
+		k_spin_unlock(&tcp_release_lock, key);
+
+		if (node == NULL) {
+			break;
+		}
+
+		tcp_conn_release(CONTAINER_OF(node, struct tcp, release_node));
+	}
+}
+
 #if defined(CONFIG_NET_TEST)
 void tcp_install_close_cb(struct net_context *ctx,
 			  net_tcp_closed_cb_t cb,
@@ -1215,6 +1272,7 @@ void tcp_install_close_cb(struct net_context *ctx,
 static int tcp_conn_unref(struct tcp *conn)
 {
 	int ref_count = atomic_get(&conn->ref_count);
+	k_spinlock_key_t key;
 
 	NET_DBG("[%p] ref_count=%d", conn, ref_count);
 
@@ -1227,7 +1285,11 @@ static int tcp_conn_unref(struct tcp *conn)
 	 * that all pending TCP works are cancelled properly, when the context
 	 * is released.
 	 */
-	k_work_submit_to_queue(&tcp_work_q, &conn->conn_release);
+	key = k_spin_lock(&tcp_release_lock);
+	sys_slist_append(&tcp_release_list, &conn->release_node);
+	k_spin_unlock(&tcp_release_lock, key);
+
+	k_work_submit_to_queue(&tcp_work_q, &tcp_release_work);
 
 	return ref_count;
 }
@@ -2111,17 +2173,152 @@ static struct net_buf *tcp_payload_views(struct tcp *conn, size_t pos, size_t le
 }
 #endif /* CONFIG_NET_TCP_TX_SEGMENT_VIEWS */
 
-static int tcp_out_ext(struct tcp *conn, uint8_t flags, size_t data_len, uint32_t seq)
+#if defined(CONFIG_NET_TCP_GSO)
+/* Copy len bytes of the send queue from pos into the empty buffers from buf
+ * on, which have room for exactly len bytes.
+ */
+static int tcp_copy_to_bufs(struct tcp *conn, size_t pos, struct net_buf *buf, size_t len)
 {
-	struct net_buf *views;
+	struct net_pkt *from = &conn->send_data;
+	int ret;
+
+	net_pkt_cursor_init(from);
+	net_pkt_set_overwrite(from, true);
+
+	ret = net_pkt_skip(from, pos);
+	if (ret < 0) {
+		return ret;
+	}
+
+	for (; buf != NULL && len > 0U; buf = buf->frags) {
+		size_t room = net_buf_tailroom(buf);
+		size_t chunk = MIN(room, len);
+
+		ret = net_pkt_read(from, net_buf_add(buf, chunk), chunk);
+		if (ret < 0) {
+			return ret;
+		}
+
+		len -= chunk;
+	}
+
+	return (len == 0U) ? 0 : -ENOBUFS;
+}
+
+/* Append the payload of a block, at most len bytes of the send queue from
+ * pos, as one buffer chain per segment of gso_size bytes: views when the
+ * segment can be sent from views, a copy otherwise. Every segment then starts
+ * and ends on a buffer boundary, so the segmenter moves its buffers instead
+ * of copying them.
+ *
+ * No segment waits for buffers. The block ends before the first segment for
+ * which none are free.
+ *
+ * Returns the number of payload bytes appended, or a negative errno if not
+ * even the first segment could be.
+ */
+static int tcp_block_payload(struct tcp *conn, struct net_pkt *pkt, size_t pos, size_t len,
+			     size_t gso_size)
+{
+	size_t hdr_len = net_pkt_get_len(pkt);
+	struct net_buf *spare = NULL;
+	size_t done = 0U;
+	int ret = 0;
+
+	/* Header buffers left unused would sit between the headers and the
+	 * payload of the first segment.
+	 */
+	if (pkt->buffer->frags != NULL) {
+		net_pkt_trim_buffer(pkt);
+	}
+
+	while (done < len) {
+		size_t seg_len = MIN(gso_size, len - done);
+		struct net_buf *last;
+		struct net_buf *views;
+
+		/* Splitting the block in software takes a buffer for the
+		 * headers of every segment. One is kept free while the block
+		 * is built, so that the split does not wait for a buffer that
+		 * only the block itself would give back.
+		 */
+		if (done > 0U && spare == NULL) {
+			spare = net_pkt_get_frag(pkt, hdr_len, K_NO_WAIT);
+			if (spare == NULL) {
+				break;
+			}
+		}
+
+		views = tcp_payload_views(conn, pos + done, seg_len);
+		if (views != NULL) {
+			net_pkt_append_buffer(pkt, views);
+			done += seg_len;
+			continue;
+		}
+
+		last = net_buf_frag_last(pkt->buffer);
+
+		ret = net_pkt_alloc_buffer_exact(pkt, seg_len, K_NO_WAIT);
+		if (ret < 0) {
+			break;
+		}
+
+		ret = tcp_copy_to_bufs(conn, pos + done, last->frags, seg_len);
+		if (ret < 0) {
+			done = 0U;
+			break;
+		}
+
+		done += seg_len;
+	}
+
+	if (spare != NULL) {
+		net_buf_unref(spare);
+	}
+
+	if (done == 0U) {
+		return (ret < 0) ? ret : -ENOBUFS;
+	}
+
+	return (int)done;
+}
+#else
+static int tcp_block_payload(struct tcp *conn, struct net_pkt *pkt, size_t pos, size_t len,
+			     size_t gso_size)
+{
+	ARG_UNUSED(conn);
+	ARG_UNUSED(pkt);
+	ARG_UNUSED(pos);
+	ARG_UNUSED(len);
+	ARG_UNUSED(gso_size);
+
+	return -ENOTSUP;
+}
+#endif /* CONFIG_NET_TCP_GSO */
+
+/* Send a segment, or with a gso_size a block of segments of gso_size payload
+ * bytes each. A block can end up shorter than data_len, or as a single
+ * segment, when buffers run short. The payload bytes put in the packet are
+ * stored in sent_len unless it is NULL.
+ *
+ * Returns -EAGAIN if not even the first segment of a block found its buffers
+ * free. Nothing is sent then.
+ */
+static int tcp_out_block(struct tcp *conn, uint8_t flags, size_t data_len, uint32_t seq,
+			 size_t gso_size, size_t *sent_len)
+{
+	struct net_buf *views = NULL;
 	struct net_pkt *pkt;
 	int ret = 0;
 
 	/* The payload is sent from views into the send queue when it can be.
 	 * The queued data is dropped only when the peer acknowledges it, and
-	 * each view keeps its part allocated until the segment is sent.
+	 * each view keeps its part allocated until the segment is sent. A
+	 * block gets its payload segment by segment below.
 	 */
-	views = tcp_payload_views(conn, (size_t)(seq - conn->seq), data_len);
+	if (gso_size == 0U) {
+		views = tcp_payload_views(conn, (size_t)(seq - conn->seq), data_len);
+	}
 
 	/* The allocation adds the IP and TCP header estimate on top of the
 	 * requested length, so the headers written below and a copied
@@ -2129,7 +2326,7 @@ static int tcp_out_ext(struct tcp *conn, uint8_t flags, size_t data_len, uint32_
 	 * single net_buf when it fits in one buffer, larger segments span
 	 * multiple fragments.
 	 */
-	pkt = tcp_pkt_alloc(conn, (views != NULL) ? 0U : data_len);
+	pkt = tcp_pkt_alloc(conn, (views != NULL || gso_size != 0U) ? 0U : data_len);
 	if (pkt == NULL) {
 		ret = -ENOBUFS;
 		goto out;
@@ -2177,7 +2374,22 @@ static int tcp_out_ext(struct tcp *conn, uint8_t flags, size_t data_len, uint32_
 		}
 	}
 
-	if (views != NULL) {
+	if (gso_size != 0U) {
+		ret = tcp_block_payload(conn, pkt, (size_t)(seq - conn->seq), data_len, gso_size);
+		if (ret < 0) {
+			tcp_pkt_unref(pkt);
+			ret = -EAGAIN;
+			goto out;
+		}
+
+		data_len = (size_t)ret;
+
+		/* A block cut down to one segment is sent as one */
+		if (data_len > gso_size) {
+			net_pkt_set_gso(pkt, (net_pkt_family(pkt) == NET_AF_INET6) ?
+					     NET_GSO_TCPV6 : NET_GSO_TCPV4, (uint16_t)gso_size);
+		}
+	} else if (views != NULL) {
 		/* The headers are complete, so nothing below writes past them
 		 * into the views. Header buffers left unused are dropped first.
 		 */
@@ -2203,6 +2415,10 @@ static int tcp_out_ext(struct tcp *conn, uint8_t flags, size_t data_len, uint32_
 	if (ret < 0) {
 		tcp_pkt_unref(pkt);
 		goto out;
+	}
+
+	if (sent_len != NULL) {
+		*sent_len = data_len;
 	}
 
 	if (tcp_send_cb) {
@@ -2236,6 +2452,11 @@ out:
 	}
 
 	return ret;
+}
+
+static int tcp_out_ext(struct tcp *conn, uint8_t flags, size_t data_len, uint32_t seq)
+{
+	return tcp_out_block(conn, flags, data_len, seq, 0U, NULL);
 }
 
 static void tcp_out(struct tcp *conn, uint8_t flags)
@@ -2509,59 +2730,147 @@ static int tcp_send_seg_max(struct tcp *conn)
 	return (int)conn_mss(conn) - (int)tcp_send_options_len(conn);
 }
 
-/* Send len bytes of the send queue from seq on, which must be at or after
- * conn->seq. Data from send_max on is new, data below it was sent before.
+/* Send *len bytes of the send queue from seq on, which must be at or after
+ * conn->seq, as one segment or, with a gso_size, as a block of segments of
+ * gso_size bytes. Data from send_max on is new, data below it was sent before.
+ * A block can send less when buffers run short; *len is then set to what was
+ * sent.
  */
-static int tcp_send_segment(struct tcp *conn, uint32_t seq, size_t len)
+static int tcp_send_block(struct tcp *conn, uint32_t seq, size_t *len, size_t gso_size)
 {
-	uint32_t end_seq = seq + (uint32_t)len;
 	bool new_data = net_tcp_seq_cmp(seq, conn->send_max) >= 0;
+	uint32_t end_seq;
+	size_t segs;
 	int ret;
 
-	ret = tcp_out_ext(conn, PSH | ACK, len, seq);
+	ret = tcp_out_block(conn, PSH | ACK, *len, seq, gso_size, len);
+	if (ret == -EAGAIN) {
+		/* The payload of a single segment shares the buffers of its
+		 * headers, the first segment of a block takes buffers of its
+		 * own. So a single segment can still fit, and it waits for
+		 * buffers where the block did not.
+		 */
+		*len = MIN(*len, gso_size);
+		gso_size = 0U;
+		ret = tcp_out_block(conn, PSH | ACK, *len, seq, 0U, len);
+	}
+
 	if (ret < 0) {
 		if (ret == -ENOBUFS) {
-			NET_ERR("[%p] packet allocation failed, len=%zu", conn, len);
+			NET_ERR("[%p] packet allocation failed, len=%zu", conn, *len);
 		}
 
 		return ret;
 	}
 
+	end_seq = seq + (uint32_t)*len;
+	segs = (gso_size != 0U) ? DIV_ROUND_UP(*len, gso_size) : 1U;
+
 	/* Time one segment of new data at a time. Data below send_max
 	 * was sent before, so it is never timed (Karn's algorithm). In loss
-	 * recovery the ACK of new data also covers retransmitted data.
+	 * recovery the ACK of new data also covers retransmitted data. Of a
+	 * block, the first segment is timed: the later ones wait behind it.
 	 */
 	if (new_data && !tcp_sack_in_recovery(conn)) {
-		tcp_rtt_start(conn, end_seq);
+		tcp_rtt_start(conn, seq + (uint32_t)((gso_size != 0U) ? gso_size : *len));
 	}
 	if (net_tcp_seq_cmp(end_seq, conn->send_max) > 0) {
 		conn->send_max = end_seq;
 	}
 
 	if (new_data) {
-		net_stats_update_tcp_sent(conn->iface, len);
-		net_stats_update_tcp_seg_sent(conn->iface);
+		net_stats_update_tcp_sent(conn->iface, *len);
+
+		while (segs-- > 0U) {
+			net_stats_update_tcp_seg_sent(conn->iface);
+		}
 	} else {
-		net_stats_update_tcp_resent(conn->iface, len);
+		net_stats_update_tcp_resent(conn->iface, *len);
 		net_stats_update_tcp_seg_rexmit(conn->iface);
 	}
 
 	return 0;
 }
 
-/* Send one segment of at most max_len bytes after the unacknowledged data */
+#if defined(CONFIG_NET_TCP_GSO)
+/* Most segments in a block split in software. Splitting takes a TX packet
+ * for every segment while the block holds one of its own.
+ */
+#define TCP_GSO_SW_MAX_SEGMENTS MIN(CONFIG_NET_TCP_GSO_MAX_SEGMENTS, CONFIG_NET_PKT_TX_COUNT - 1)
+
+/* Largest block of new data, a whole number of segments of seg_max bytes */
+static int tcp_send_block_max(struct tcp *conn, int seg_max)
+{
+	enum net_gso_type type = (net_context_get_family(conn->context) == NET_AF_INET6) ?
+					 NET_GSO_TCPV6 : NET_GSO_TCPV4;
+	size_t hdr_len = ((type == NET_GSO_TCPV6) ? NET_IPV6TCPH_LEN : NET_IPV4TCPH_LEN) +
+			 tcp_send_options_len(conn);
+	size_t max_len;
+
+	if (seg_max <= 0 || conn->iface == NULL) {
+		return seg_max;
+	}
+
+	if (tcp_is_6lo_iface(conn->iface, net_context_get_family(conn->context))) {
+		return seg_max;
+	}
+
+	if ((net_if_get_gso_types(conn->iface) & BIT(type)) != 0U) {
+		uint32_t dev_max = net_if_get_gso_max_size(conn->iface);
+
+		max_len = (size_t)net_if_get_gso_max_segs(conn->iface) * (size_t)seg_max;
+		max_len = MIN(max_len, (dev_max > hdr_len) ? (size_t)dev_max - hdr_len : 0U);
+	} else {
+		max_len = (size_t)TCP_GSO_SW_MAX_SEGMENTS * (size_t)seg_max;
+	}
+
+	/* The IP length fields are 16 bits */
+	max_len = MIN(max_len, (size_t)UINT16_MAX - hdr_len);
+	max_len -= max_len % (size_t)seg_max;
+
+	return MAX((int)max_len, seg_max);
+}
+#else
+static int tcp_send_block_max(struct tcp *conn, int seg_max)
+{
+	ARG_UNUSED(conn);
+
+	return seg_max;
+}
+#endif /* CONFIG_NET_TCP_GSO */
+
+/* Send at most max_len bytes after the unacknowledged data. Data sent before
+ * goes out one segment at a time, new data may go out as a block of several.
+ */
 static int tcp_send_data_max(struct tcp *conn, int max_len)
 {
 	int seg_max = tcp_send_seg_max(conn);
+	uint32_t seq = conn->seq + (uint32_t)conn->unacked_len;
+	int blk_max = seg_max;
+	size_t sent;
 	int ret = 0;
 	int len;
 
 	len = tcp_unsent_len(conn);
-	len = MIN(len, seg_max);
+
+	if (len > seg_max && net_tcp_seq_cmp(seq, conn->send_max) >= 0) {
+		blk_max = tcp_send_block_max(conn, seg_max);
+	}
+
+	len = MIN(len, blk_max);
 	len = MIN(len, max_len);
 	if (len < 0) {
 		ret = len;
 		goto out;
+	}
+
+	/* Nagle's algorithm holds back a last segment shorter than the
+	 * maximum while data is unacknowledged, as tcp_send_queued_data()
+	 * does between separate segments. The segments of a block before it
+	 * leave data unacknowledged.
+	 */
+	if (len > seg_max && !conn->tcp_nodelay) {
+		len -= len % seg_max;
 	}
 	if (len == 0) {
 		NET_DBG("[%p] no data to send", conn);
@@ -2569,9 +2878,10 @@ static int tcp_send_data_max(struct tcp *conn, int max_len)
 		goto out;
 	}
 
-	ret = tcp_send_segment(conn, conn->seq + (uint32_t)conn->unacked_len, (size_t)len);
+	sent = (size_t)len;
+	ret = tcp_send_block(conn, seq, &sent, (len > seg_max) ? (size_t)seg_max : 0U);
 	if (ret == 0) {
-		conn->unacked_len += len;
+		conn->unacked_len += (int)sent;
 	}
 
 	conn_send_data_dump(conn);
@@ -2586,6 +2896,12 @@ static int tcp_send_data(struct tcp *conn)
 }
 
 #ifdef CONFIG_NET_TCP_SACK_SEND
+
+/* Loss recovery sends one segment at a time */
+static int tcp_send_segment(struct tcp *conn, uint32_t seq, size_t len)
+{
+	return tcp_send_block(conn, seq, &len, 0U);
+}
 
 static bool tcp_sack_in_recovery(struct tcp *conn)
 {
@@ -3129,6 +3445,71 @@ static int tcp_send_queued_data(struct tcp *conn)
 	return ret;
 }
 
+/* The peer opened its zero window again with an ACK of no new data. An ACK
+ * of new data sends the queued data that is not sent yet, but a window
+ * update alone does not, so send it here. Without this send, the data waits
+ * for a later event, such as a new write of the application or the
+ * retransmission timer:
+ * - If the zero window lasted longer than the RTO, tcp_resend_data() found
+ *   nothing that it could send, and the timer stopped.
+ * - If the timer runs, tcp_resend_data() treats the data as lost when the
+ *   timer expires, although nothing was lost: it backs off the RTO, sets
+ *   TCP_DATA_MODE_RESEND and, with congestion avoidance, drops the
+ *   congestion window.
+ * In TCP_DATA_MODE_RESEND and in SACK loss recovery, tcp_send_queued_data()
+ * sends nothing: the loss recovery chooses what to send.
+ */
+static void tcp_send_after_zero_window(struct tcp *conn)
+{
+	bool idle;
+
+	/* The states in which tcp_resend_data() sends data */
+	if ((conn->state != TCP_ESTABLISHED) && (conn->state != TCP_CLOSE_WAIT)) {
+		return;
+	}
+
+	if (conn->send_data_total == 0) {
+		return;
+	}
+
+	/* No data in flight for the stack: the peer has acknowledged all the
+	 * data sent, or after an RTO the stack has set unacked_len to 0 to send
+	 * the data again from conn->seq (tcp_resend_data() keeps it at 0 when it
+	 * finds nothing that it can send).
+	 */
+	idle = (conn->unacked_len == 0);
+
+#ifdef CONFIG_NET_TCP_FAST_RETRANSMIT
+	/* The ACKs with no data in flight, for example the answers to the zero
+	 * window probes, and this window update are not duplicate ACKs
+	 * (RFC 5681, section 2, see tcp_dup_ack_check()). But the count can
+	 * still hold duplicate ACKs from before an RTO, and these must not
+	 * start a fast retransmit of the data sent here (RFC 6582, sections
+	 * 3.2 and 4). So with no data in flight, the count starts again here.
+	 */
+	if (idle) {
+		conn->dup_ack_cnt = 0;
+	}
+#endif
+
+	/* Unlike on an ACK of new data, a send error does not close the
+	 * connection here: the retransmission timer runs after this call, tries
+	 * again, and closes the connection after the last retry.
+	 */
+	(void)tcp_send_queued_data(conn);
+
+	/* Start the retransmission timer for the first data in flight
+	 * (RFC 6298, section 5.1). A timer that runs at this point does not
+	 * time data in flight: for example, the ACK that closed the window or
+	 * the close of the application started it for the queued data. If that
+	 * timer continued, the data would get only the time that is left, and
+	 * a window update near its end would cause a false RTO.
+	 */
+	if (idle && (conn->unacked_len > 0)) {
+		tcp_setup_retransmission(conn);
+	}
+}
+
 static void tcp_cleanup_recv_queue(struct k_work *work)
 {
 	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
@@ -3192,7 +3573,15 @@ static void tcp_resend_data(struct k_work *work)
 
 		ret = tcp_send_data(conn);
 		if (ret == -ENODATA) {
-			NET_ERR("TCP exception with no data for retransmission");
+			/* A zero window that lasts longer than the RTO is an
+			 * expected case: the persist timer probes the window,
+			 * and the data is sent when the window opens.
+			 */
+			if (conn->send_win == 0) {
+				NET_DBG("[%p] no data for retransmission, zero window", conn);
+			} else {
+				NET_ERR("TCP exception with no data for retransmission");
+			}
 			conn->data_mode = TCP_DATA_MODE_SEND;
 			goto out;
 		} else if (ret == -ENOBUFS) {
@@ -3487,7 +3876,6 @@ static struct tcp *tcp_conn_alloc(void)
 #if defined(CONFIG_NET_CONTEXT_LINGER)
 	k_work_init_delayable(&conn->linger_timer, tcp_linger_timeout);
 #endif /* CONFIG_NET_CONTEXT_LINGER */
-	k_work_init(&conn->conn_release, tcp_conn_release);
 	keep_alive_timer_init(conn);
 
 	tcp_conn_ref(conn);
@@ -4287,6 +4675,34 @@ static void tcp_check_sock_options(struct tcp *conn)
 	}
 }
 
+#ifdef CONFIG_NET_TCP_FAST_RETRANSMIT
+/* Test if a segment is a duplicate ACK as RFC 5681, section 2, defines it,
+ * and record the window that it advertises for the next test. win is that
+ * window, scaled but not limited to send_win_max: two windows above that
+ * limit are different windows too.
+ *
+ * An ACK that advertises a zero window does not count as an RFC 5681
+ * duplicate ACK. RFC 5681 does not say this. But with a zero send window,
+ * the fast retransmit cannot send. With SACK, tcp_sack_ack() still counts
+ * such an ACK when it brings new SACK information.
+ *
+ * Call it before the segment changes the data in flight. When a zero window
+ * opens, tcp_send_after_zero_window() puts data in flight, and the ACK that
+ * opened the window cannot be a duplicate ACK of that data. A retransmission
+ * timeout that finds a zero window leaves unacked_len at 0 until the window
+ * opens, so the answers to the zero window probes do not count.
+ */
+static bool tcp_dup_ack_check(struct tcp *conn, struct tcphdr *th, size_t len, uint32_t win)
+{
+	bool same_win = (win == conn->send_win_adv);
+
+	conn->send_win_adv = win;
+
+	return (conn->unacked_len > 0) && (len == 0) && ((th_flags(th) & (SYN | FIN)) == 0) &&
+	       (net_tcp_seq_cmp(th_ack(th), conn->seq) == 0) && same_win && (win != 0U);
+}
+#endif /* CONFIG_NET_TCP_FAST_RETRANSMIT */
+
 /* TCP state machine, everything happens here */
 static enum net_verdict tcp_in(struct tcp *conn, struct net_pkt *pkt,
 			       struct tcphdr *th)
@@ -4306,6 +4722,10 @@ static enum net_verdict tcp_in(struct tcp *conn, struct net_pkt *pkt,
 	int ret;
 	int close_status = 0;
 	enum net_verdict verdict = NET_DROP;
+	uint32_t prev_send_win;
+#ifdef CONFIG_NET_TCP_FAST_RETRANSMIT
+	bool dup_ack;
+#endif
 
 	if (conn == NULL || pkt == NULL || th == NULL) {
 		NET_ERR("Invalid parameters");
@@ -4450,10 +4870,21 @@ static enum net_verdict tcp_in(struct tcp *conn, struct net_pkt *pkt,
 
 	/* Both the seqnum and the acknum are valid, then do processing. */
 	/* The window of a SYN or SYN-ACK is never scaled */
+	prev_send_win = conn->send_win;
 	conn->send_win = net_ntohs(th_win(th));
 	if ((th_flags(th) & SYN) == 0) {
 		conn->send_win <<= conn->send_win_shift;
 	}
+
+#ifdef CONFIG_NET_TCP_FAST_RETRANSMIT
+	/* tcp_dup_ack_check() records the window of a SYN-ACK unscaled. After
+	 * an active open with a window scale shift above 0, it compares the
+	 * scaled window of the next segment with this unscaled window, so that
+	 * segment does not count as a duplicate ACK. This is acceptable: it
+	 * affects one ACK only.
+	 */
+	dup_ack = tcp_dup_ack_check(conn, th, len, conn->send_win);
+#endif
 
 	if (conn->send_win > conn->send_win_max) {
 		NET_DBG("[%p] Lowering send window from %u to %u",
@@ -4469,6 +4900,13 @@ static enum net_verdict tcp_in(struct tcp *conn, struct net_pkt *pkt,
 		}
 	} else {
 		(void)k_work_cancel_delayable(&conn->persist_timer);
+
+		/* An ACK of new data sends the queued data and starts the
+		 * retransmission timer again later in this function.
+		 */
+		if ((prev_send_win == 0) && (net_tcp_seq_cmp(th_ack(th), conn->seq) == 0)) {
+			tcp_send_after_zero_window(conn);
+		}
 	}
 
 	if (tcp_window_full(conn)) {
@@ -4689,16 +5127,15 @@ static enum net_verdict tcp_in(struct tcp *conn, struct net_pkt *pkt,
 
 #ifdef CONFIG_NET_TCP_FAST_RETRANSMIT
 		if (tcp_sack_send_active(conn)) {
-			bool dup_ack = (len == 0) && (conn->unacked_len > 0) &&
-				       (net_tcp_seq_cmp(th_ack(th), conn->seq) == 0);
-
 			sack_recovering = tcp_sack_in_recovery(conn);
 			sack_started = tcp_sack_ack(conn, &sack, th_ack(th), dup_ack);
 		} else if (net_tcp_seq_cmp(th_ack(th), conn->seq) == 0) {
 			/* Only if there is pending data, increment the duplicate ack count */
 			if (conn->send_data_total > 0) {
-				/* There could be also payload, only without payload account them */
-				if (len == 0) {
+				/* An ACK with payload or a window update does
+				 * not count, and does not reset the count.
+				 */
+				if (dup_ack) {
 					/* Increment the duplicate acc counter,
 					 * but maximize the value
 					 */
@@ -4710,8 +5147,12 @@ static enum net_verdict tcp_in(struct tcp *conn, struct net_pkt *pkt,
 				conn->dup_ack_cnt = 0;
 			}
 
-			/* Only do fast retransmit when not already in a resend state */
-			if ((conn->data_mode == TCP_DATA_MODE_SEND) &&
+			/* Only do fast retransmit when not already in a resend
+			 * state, and only on the duplicate ACK that brings the
+			 * count to the threshold: the other ACKs do not change
+			 * the count.
+			 */
+			if (dup_ack && (conn->data_mode == TCP_DATA_MODE_SEND) &&
 			    (conn->dup_ack_cnt == DUPLICATE_ACK_RETRANSMIT_TRHESHOLD)) {
 				/* Apply a fast retransmit. It resends the start of
 				 * the unacknowledged data only: data not sent yet
@@ -4734,8 +5175,12 @@ static enum net_verdict tcp_in(struct tcp *conn, struct net_pkt *pkt,
 			}
 		}
 #endif
+		/* An ACK of new data starts the retransmission timer again
+		 * below, also when a zero window has stopped it.
+		 */
 		NET_ASSERT((conn->send_data_total == 0) || (conn->send_win == 0) ||
-			   k_work_delayable_is_pending(&conn->send_data_timer),
+			   k_work_delayable_is_pending(&conn->send_data_timer) ||
+			   (net_tcp_seq_cmp(th_ack(th), conn->seq) > 0),
 			   "conn: %p, Missing a subscription "
 				"of the send_data queue timer", conn);
 
@@ -5746,6 +6191,11 @@ int net_tcp_finalize(struct net_pkt *pkt, bool force_chksum)
 
 	tcp_hdr->chksum = 0U;
 
+	/* Every segment of a block gets its own checksum when it is split */
+	if (net_pkt_gso_type(pkt) != NET_GSO_NONE) {
+		return net_pkt_set_data(pkt, &tcp_access);
+	}
+
 	if (net_if_need_calc_tx_checksum(net_pkt_iface(pkt), type) || force_chksum) {
 		int ret;
 		uint16_t chksum = 0;
@@ -5769,7 +6219,7 @@ struct net_tcp_hdr *net_tcp_input(struct net_pkt *pkt,
 	enum net_if_checksum_type type = net_pkt_family(pkt) == NET_AF_INET6 ?
 		NET_IF_CHECKSUM_IPV6_TCP : NET_IF_CHECKSUM_IPV4_TCP;
 
-	if (IS_ENABLED(CONFIG_NET_TCP_CHECKSUM) &&
+	if (IS_ENABLED(CONFIG_NET_TCP_CHECKSUM) && !net_pkt_is_rx_chksum_ok(pkt) &&
 	    (net_if_need_calc_rx_checksum(net_pkt_iface(pkt), type) ||
 	     net_pkt_is_ip_reassembled(pkt))) {
 		uint16_t chksum = 0;

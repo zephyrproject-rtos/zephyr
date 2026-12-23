@@ -450,6 +450,7 @@ static void init_rx_msg(enum ptp_msg_type type, uint8_t sender_id)
 	memset(&scripted_rx_msg, 0, sizeof(scripted_rx_msg));
 	scripted_rx_msg.header.type_major_sdo_id = type;
 	scripted_rx_msg.header.version = PTP_VERSION;
+	scripted_rx_msg.header.domain_number = fake_default_ds.domain;
 	scripted_rx_msg.header.src_port_id.port_number = 2;
 	set_clk_id(&scripted_rx_msg.header.src_port_id.clk_id, sender_id);
 
@@ -669,6 +670,25 @@ ZTEST(ptp_port_events, test_event_gen_ignores_self_originated_message)
 	zassert_equal(ptp_port_event_gen(&port, PTP_SOCKET_EVENT), PTP_EVT_NONE,
 		      "self-originated message should be ignored");
 	zassert_equal(msg_unref_calls, 1, "message should be unreferenced");
+}
+
+ZTEST(ptp_port_events, test_event_gen_ignores_foreign_domain)
+{
+	struct ptp_port port;
+	enum ptp_port_event event;
+	bool foreign_list_empty;
+
+	init_port(&port, PTP_PS_LISTENING);
+	init_rx_msg(PTP_MSG_ANNOUNCE, 0x20);
+	scripted_rx_msg.header.domain_number = 0U;
+
+	event = ptp_port_event_gen(&port, PTP_SOCKET_GENERAL);
+	foreign_list_empty = sys_slist_is_empty(&port.foreign_list);
+	stop_port_timers(&port);
+	ptp_port_free_foreign_tts(&port);
+
+	zassert_equal(event, PTP_EVT_NONE, "foreign domain should not generate an event");
+	zassert_true(foreign_list_empty, "foreign domain should not add a clock candidate");
 }
 
 ZTEST(ptp_port_events, test_event_gen_announce_threshold_requests_state_decision)
@@ -1333,6 +1353,7 @@ ZTEST(ptp_port_events, test_management_set_rejects_invalid_pdelay_interval)
 	uint8_t storage[sizeof(struct ptp_tlv_mgmt) + 2] = {0};
 	struct ptp_tlv_mgmt *tlv = (struct ptp_tlv_mgmt *)storage;
 	struct ptp_tlv_mgmt_err *mgmt_err = (struct ptp_tlv_mgmt_err *)fake_added_tlv;
+	size_t expected_tlv_len = offsetof(struct ptp_tlv_mgmt_err, display_data);
 	struct ptp_port port;
 	struct ptp_msg req;
 
@@ -1353,6 +1374,13 @@ ZTEST(ptp_port_events, test_management_set_rejects_invalid_pdelay_interval)
 	zassert_equal(port.port_ds.log_min_pdelay_req_interval, 0,
 		      "invalid Pdelay interval should preserve the current value");
 	zassert_equal(transport_send_calls, 1, "Pdelay interval error response not sent");
+	zassert_equal(mgmt_err->type, PTP_TLV_TYPE_MANAGEMENT_ERROR_STATUS,
+		      "invalid Pdelay interval should use MANAGEMENT_ERROR_STATUS TLV");
+	zassert_equal(mgmt_err->length, expected_tlv_len - sizeof(struct ptp_tlv),
+		      "management error TLV length should exclude optional display_data");
+	zassert_equal(last_tx_msg.header.msg_length,
+		      sizeof(struct ptp_management_msg) + expected_tlv_len,
+		      "management error message length should match header plus TLV");
 	zassert_equal(mgmt_err->err_id, PTP_MGMT_ERR_WRONG_VALUE,
 		      "invalid Pdelay interval should report WRONG_VALUE");
 	zassert_equal(random_get_calls, 0, "invalid interval should not reschedule Pdelay");
@@ -1498,6 +1526,31 @@ ZTEST(ptp_port_events, test_timer_time_receiver_delay_success_and_failure)
 	zassert_is_null(sys_slist_peek_head(&port.delay_req_list),
 			"failed delay request should not be tracked");
 	stop_port_timers(&port);
+}
+
+ZTEST(ptp_port_events, test_management_response_unsupported_id_unrefs_msg)
+{
+	struct ptp_port port;
+	struct ptp_msg req;
+	struct ptp_tlv_mgmt tlv;
+
+	init_port(&port, PTP_PS_LISTENING);
+	memset(&req, 0, sizeof(req));
+	memset(&tlv, 0, sizeof(tlv));
+	req.header.sequence_id = 13;
+	req.header.src_port_id.port_number = 99;
+	req.management.action = PTP_MGMT_GET;
+	req.management.starting_boundary_hops = 5;
+	req.management.boundary_hops = 2;
+	tlv.id = PTP_MGMT_CLOCK_DESCRIPTION;
+
+	zassert_not_equal(ptp_port_management_resp(&port, &req, &tlv), 0,
+			  "unsupported management ID should fail");
+	zassert_equal(transport_send_calls, 0,
+		      "unsupported management ID should not send a response");
+	zassert_equal(msg_alloc_calls, 1, "response message should be allocated");
+	zassert_equal(msg_unref_calls, msg_alloc_calls,
+		      "allocated response message should be unreferenced on error");
 }
 
 #if defined(CONFIG_PTP_NETWORK_MODE_HYBRID)

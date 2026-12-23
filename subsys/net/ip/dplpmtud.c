@@ -276,20 +276,6 @@ static inline uint16_t get_path_limit(const struct net_dplpmtud_path *path,
 	return MIN(entry->max_plpmtu, path->max_plpmtu);
 }
 
-static int copy_path_dst(struct net_dplpmtud_path *path, const struct net_sockaddr *dst)
-{
-	switch (dst->sa_family) {
-	case NET_AF_INET:
-		memcpy(&path->dst, net_sas(dst), sizeof(struct net_sockaddr_in));
-		return 0;
-	case NET_AF_INET6:
-		memcpy(&path->dst, net_sas(dst), sizeof(struct net_sockaddr_in6));
-		return 0;
-	default:
-		return -EAFNOSUPPORT;
-	}
-}
-
 static inline void invalidate_entry_locked(struct net_dplpmtud_entry *entry)
 {
 	entry->in_use = false;
@@ -428,7 +414,7 @@ int net_dplpmtud_init_path(struct net_dplpmtud_path *path,
 
 	memset(path, 0, sizeof(*path));
 
-	if (copy_path_dst(path, dst) < 0) {
+	if (net_sockaddr_copy(&path->dst, dst) < 0) {
 		return -EINVAL;
 	}
 

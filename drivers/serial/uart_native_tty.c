@@ -214,6 +214,8 @@ int native_tty_conv_from_bottom_cfg(int fd, struct uart_config *cfg)
  */
 static void native_tty_uart_poll_out(const struct device *dev, unsigned char out_char)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct native_tty_data *data = dev->data;
 
 	int ret = nsi_host_write(data->fd, &out_char, 1);
@@ -234,6 +236,8 @@ static void native_tty_uart_poll_out(const struct device *dev, unsigned char out
  */
 static int native_tty_uart_poll_in(const struct device *dev, unsigned char *p_char)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct native_tty_data *data = dev->data;
 
 	return nsi_host_read(data->fd, p_char, 1) > 0 ? 0 : -1;
@@ -241,6 +245,8 @@ static int native_tty_uart_poll_in(const struct device *dev, unsigned char *p_ch
 
 static int native_tty_configure(const struct device *dev, const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int fd = ((struct native_tty_data *)dev->data)->fd;
 	struct native_tty_bottom_cfg bottom_cfg;
 
@@ -255,6 +261,8 @@ static int native_tty_configure(const struct device *dev, const struct uart_conf
 
 static int native_tty_config_get(const struct device *dev, struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int fd = ((struct native_tty_data *)dev->data)->fd;
 	int rc = 0;
 
@@ -272,6 +280,8 @@ static int native_tty_uart_fifo_fill(const struct device *dev,
 				     const uint8_t *tx_data,
 				     int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct native_tty_data *data = dev->data;
 
 	return nsi_host_write(data->fd, (const void *)tx_data, size);
@@ -281,6 +291,8 @@ static int native_tty_uart_fifo_read(const struct device *dev,
 				     uint8_t *rx_data,
 				     const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct native_tty_data *data = dev->data;
 
 	return nsi_host_read(data->fd, rx_data, size);
@@ -288,6 +300,8 @@ static int native_tty_uart_fifo_read(const struct device *dev,
 
 static int native_tty_uart_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct native_tty_data *data = dev->data;
 
 	return data->tx_irq_enabled ? 1 : 0;
@@ -301,6 +315,8 @@ static int native_tty_uart_irq_tx_complete(const struct device *dev)
 
 static void native_tty_uart_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct native_tty_data *data = dev->data;
 
 	data->tx_irq_enabled = true;
@@ -308,6 +324,8 @@ static void native_tty_uart_irq_tx_enable(const struct device *dev)
 
 static void native_tty_uart_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct native_tty_data *data = dev->data;
 
 	data->tx_irq_enabled = false;
@@ -315,6 +333,8 @@ static void native_tty_uart_irq_tx_disable(const struct device *dev)
 
 static void native_tty_uart_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct native_tty_data *data = dev->data;
 
 	data->rx_irq_enabled = true;
@@ -322,6 +342,8 @@ static void native_tty_uart_irq_rx_enable(const struct device *dev)
 
 static void native_tty_uart_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct native_tty_data *data = dev->data;
 
 	data->rx_irq_enabled = false;
@@ -329,6 +351,8 @@ static void native_tty_uart_irq_rx_disable(const struct device *dev)
 
 static int native_tty_uart_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct native_tty_data *data = dev->data;
 
 	if (data->rx_irq_enabled && native_tty_poll_bottom(data->fd) == 1) {
@@ -339,6 +363,8 @@ static int native_tty_uart_irq_rx_ready(const struct device *dev)
 
 static int native_tty_uart_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return native_tty_uart_irq_rx_ready(dev) ||
 		native_tty_uart_irq_tx_ready(dev);
 }
@@ -390,6 +416,8 @@ static void native_tty_uart_irq_callback_set(const struct device *dev,
 					     uart_irq_callback_user_data_t cb,
 					     void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct native_tty_data *data = dev->data;
 
 	data->callback = cb;
@@ -410,6 +438,8 @@ static void native_tty_irq_init(const struct device *dev)
 
 static int native_tty_serial_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct native_tty_data *data = dev->data;
 	const struct native_tty_config *config = dev->config;
 	struct uart_config uart_config = config->uart_config;
@@ -483,6 +513,8 @@ static int native_tty_serial_init(const struct device *dev)
 #ifdef CONFIG_UART_LINE_CTRL
 static int native_tty_line_ctrl_set(const struct device *dev, uint32_t ctrl, uint32_t val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct native_tty_data *data = dev->data;
 	int rc;
 

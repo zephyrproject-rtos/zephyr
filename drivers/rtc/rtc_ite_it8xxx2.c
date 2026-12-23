@@ -139,6 +139,7 @@ enum rtc_bank_sel {
 
 /* 0x0a: RTC control register A */
 #define RTC_CTLREGA           0x0a
+#define RTC_CTLREGA_UIP       BIT(7)
 #define RTC_CTLREGA_DICCTL(n) FIELD_PREP(GENMASK(6, 4), n)
 /* Normal operation */
 #define RTC_NORMAL_OP         2
@@ -479,6 +480,7 @@ static int rtc_it8xxx2_alarm_set_time(const struct device *dev, uint16_t id, uin
 				      const struct rtc_time *timeptr)
 {
 	struct rtc_ite_data *data = dev->data;
+	unsigned int key;
 	uint16_t mask_capable;
 	uint8_t ctlregb;
 
@@ -505,6 +507,15 @@ static int rtc_it8xxx2_alarm_set_time(const struct device *dev, uint16_t id, uin
 
 	k_sem_take(&data->sem, K_FOREVER);
 
+	/*
+	 * With UIP set, an RTC update can occur within 244 us and block alarm writes.
+	 * Hold set mode until all alarm registers are written, then clear it to resume updates.
+	 */
+	key = irq_lock();
+
+	ctlregb = rtc_ec2i_ite_read(dev, RTC_CTLREGB, B0);
+	rtc_ec2i_ite_write(dev, RTC_CTLREGB, ctlregb | RTC_CTLREGB_SM, B0);
+
 	if (mask & RTC_ALARM_TIME_MASK_SECOND) {
 		/* Alarm seconds (0-59) */
 		rtc_ec2i_ite_write(dev, RTC_SECAREG(id), bin2bcd(timeptr->tm_sec), id);
@@ -529,6 +540,11 @@ static int rtc_it8xxx2_alarm_set_time(const struct device *dev, uint16_t id, uin
 		/* Alarm weekday: tm_wday 0-6 Sunday = 0 */
 		rtc_ec2i_ite_write(dev, RTC_DOWAREG(id), bin2bcd(timeptr->tm_wday + 1), id);
 	}
+
+	/* Resume RTC updates after programming the alarm. */
+	rtc_ec2i_ite_write(dev, RTC_CTLREGB, ctlregb & ~RTC_CTLREGB_SM, B0);
+
+	irq_unlock(key);
 
 	/* Setting interrupt */
 	rtc_it8xxx2_enable_alarm_irq(dev, id);

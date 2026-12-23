@@ -626,7 +626,7 @@ static DEVICE_API(counter, agt_renesas_ra_driver_api) = {
 			       counter_renesas_ra_agt_channel_b);                                  \
 	}                                                                                          \
                                                                                                    \
-	struct counter_renesas_ra_agt_config counter_renesas_ra_agt_config##inst = {               \
+	static const struct counter_renesas_ra_agt_config counter_renesas_ra_agt_config##inst = {  \
 		.info.max_top_value =                                                              \
 			DT_PROP(TIMER(inst), renesas_resolution) >= 32                             \
 				? UINT32_MAX                                                       \

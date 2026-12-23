@@ -16,7 +16,10 @@
 
 #include <limits.h>
 #include <stdbool.h>
+#include <stdint.h>
+#include <zephyr/spinlock.h>
 #include <zephyr/sys/slist.h>
+#include <zephyr/sys/util.h>
 #include <zephyr/net/net_core.h>
 #include <zephyr/net/ethernet.h>
 
@@ -71,6 +74,12 @@ enum npf_test_type {
 	NPF_TEST_TYPE_ICMPV4_TYPE_MATCH,
 	NPF_TEST_TYPE_ICMPV6_TYPE_MATCH,
 	NPF_TEST_TYPE_IGMP_MATCH,
+	NPF_TEST_TYPE_IP_REASSEMBLED_MATCH,
+	NPF_TEST_TYPE_IP_REASSEMBLED_UNMATCH,
+	NPF_TEST_TYPE_IP_FRAGMENT_MATCH,
+	NPF_TEST_TYPE_IP_FRAGMENT_UNMATCH,
+	NPF_TEST_TYPE_RATE_LIMIT,
+	NPF_TEST_TYPE_RATE_LIMIT_OVER,
 };
 
 #if defined(CONFIG_NET_PKT_FILTER_LOG_LEVEL_DBG) || \
@@ -114,9 +123,9 @@ struct npf_rule_list {
 	struct k_spinlock lock;  /**< Lock protecting the list access */
 };
 
-/** @brief  rule list applied to outgoing packets */
+/** @brief rule list applied to outgoing packets in L2 layer */
 extern struct npf_rule_list npf_send_rules;
-/** @brief rule list applied to incoming packets */
+/** @brief rule list applied to incoming packets in L2 layer */
 extern struct npf_rule_list npf_recv_rules;
 /** @brief rule list applied for local incoming packets */
 extern struct npf_rule_list npf_local_in_recv_rules;
@@ -526,11 +535,178 @@ struct npf_test_local_in {
 			    .test.type = NPF_TEST_TYPE_LOCAL_IN_MATCH,)) \
 	}
 
+/** @cond INTERNAL_HIDDEN */
+
+struct npf_test_rate_limit {
+	struct npf_test test;
+	struct k_spinlock lock;
+	/* The credit is counted in units of which a packet costs as many as the
+	 * unit of time has ticks. Each tick then adds as many as the rate is,
+	 * whatever the rate and the tick frequency are.
+	 */
+	uint64_t credit;
+	uint64_t credit_max;
+	uint64_t cost;
+	/* Uptime in ticks at which the credit was last updated */
+	uint64_t last;
+	uint32_t rate;
+};
+
+extern npf_test_fn_t npf_rate_limit_match;
+extern npf_test_fn_t npf_rate_limit_over;
+
+#define Z_NPF_RATE_LIMIT_COST(_unit) ((uint64_t)(_unit) * CONFIG_SYS_CLOCK_TICKS_PER_SEC)
+
+/* All values have to be positive and fit into 32 bits, and the credit for a
+ * burst has to fit into 64 bits. The credit for a burst must not be less than
+ * what a tick gives back either: the rest would be lost, so that the limit
+ * would be the burst per tick instead of the rate.
+ */
+#define Z_NPF_RATE_LIMIT_IS_VALID(_rate, _unit, _burst)                                            \
+	((_rate) > 0 && (_rate) <= UINT32_MAX && (_unit) > 0 && (_unit) <= UINT32_MAX &&           \
+	 (_burst) > 0 && (_burst) <= UINT32_MAX && Z_NPF_RATE_LIMIT_COST(_unit) > 0 &&             \
+	 (uint64_t)(_burst) <= UINT64_MAX / MAX(Z_NPF_RATE_LIMIT_COST(_unit), 1) &&                \
+	 (uint64_t)(_burst) * Z_NPF_RATE_LIMIT_COST(_unit) >= (uint64_t)(_rate))
+
+#define Z_NPF_RATE_LIMIT(_name, _rate, _unit, _burst, _fn, _test_name, _test_type)                 \
+	struct npf_test_rate_limit _name = {                                                       \
+		.credit = (uint64_t)(_burst) * Z_NPF_RATE_LIMIT_COST(_unit),                       \
+		.credit_max = (uint64_t)(_burst) * Z_NPF_RATE_LIMIT_COST(_unit),                   \
+		.cost = Z_NPF_RATE_LIMIT_COST(_unit),                                              \
+		.rate = (_rate) +                                                                  \
+			ZERO_OR_COMPILE_ERROR(Z_NPF_RATE_LIMIT_IS_VALID(_rate, _unit, _burst)),    \
+		.test.fn = _fn,                                                                    \
+		IF_ENABLED(NPF_TEST_ENABLE_NAME,                                                   \
+			   (.test.name = _test_name,                                               \
+			    .test.type = _test_type,))                                             \
+	}
+
+/** @endcond */
+
+/**
+ * @brief Statically define a "rate within limit" packet filter condition
+ *
+ * This tests if the packet is within the limit of @p _rate packets per
+ * @p _unit seconds, with a burst of up to @p _burst packets. It does not
+ * look at the packet, so it can be used in every rule list.
+ *
+ * The condition holds a credit for @p _burst packets. Each packet it is
+ * evaluated for takes one from it, and the credit is given back at the rate
+ * of the limit. A packet is over the limit if no credit is left for it. It
+ * then takes none, so the packets over the limit do not delay the next packet
+ * that is within the limit. The credit is complete to begin with.
+ *
+ * The credit is given back with the ticks of the system clock, and what a
+ * tick gives back beyond the credit for @p _burst packets is lost. How exact
+ * the limit is therefore depends on the number of packets per tick, which is
+ * @p _rate / (@p _unit * @kconfig{CONFIG_SYS_CLOCK_TICKS_PER_SEC}):
+ *
+ * - A @p _burst below this number fails the build, as the limit would be
+ *   @p _burst packets per tick instead of @p _rate.
+ * - A @p _burst of at least one packet more than this number gives exactly
+ *   @p _rate. For a rate of up to one packet per tick, this is a @p _burst
+ *   of 2 or more.
+ * - In between, the time between two packets within the limit can be up to
+ *   one tick longer than @p _rate gives. The limit is never exceeded.
+ *
+ * The conditions of a rule are evaluated in the given order up to the first
+ * one that is false. A rate limit condition therefore has to be the last
+ * condition of its rule, or it also counts the packets that the conditions
+ * after it do not match.
+ *
+ * A condition can be used in more than one rule, the packets of all these
+ * rules then share one limit. The other conditions of these rules must not
+ * match the same packet: it would be counted by each of these rules that it
+ * gets to, and a rule could find it over the limit after another one has
+ * found it within the limit.
+ *
+ * The receive rules and the send rules are evaluated more than once for a
+ * packet of a VLAN interface or of an IP tunnel interface
+ * (@kconfig{CONFIG_NET_L2_IPIP}): for the interface below it, which is the
+ * Ethernet interface of a VLAN, and for the VLAN or tunnel interfaces on top
+ * of that interface. The IPv4 and IPv6 rules are evaluated for a packet that
+ * is received from a tunnel and then for the packet inside it. A rate limit
+ * condition in these rule lists counts the packet each time. To count it
+ * once, put an NPF_IFACE_MATCH() condition in front of the rate limit
+ * condition.
+ *
+ * A packet that the IP stack reassembles from fragments is evaluated more
+ * than once by the IPv4 or IPv6 rules: for each fragment and then for the
+ * reassembled packet as well. A rate limit condition in these rule lists
+ * counts all of them. With an NPF_IP_FRAGMENT_UNMATCH() condition in front
+ * of it, it counts each packet once, whether it was fragmented or not. With
+ * an NPF_IP_REASSEMBLED_UNMATCH() condition in front of it, it counts each
+ * fragment like a packet and not the reassembled packet as well. The receive
+ * rules are evaluated for the fragments only and the local-in rules for the
+ * reassembled packet only.
+ *
+ * The arguments have to be integer constant expressions that are greater than
+ * zero.
+ *
+ * @param _name Name of the condition
+ * @param _rate Number of packets per unit of time
+ * @param _unit Unit of time in seconds, for example 1 for a rate per second
+ *              and 60 for a rate per minute
+ * @param _burst Number of packets that can exceed the rate, which also is the
+ *               number of packets that are within the limit after a time
+ *               without packets. It has to be at least the number of packets
+ *               per tick.
+ */
+#define NPF_RATE_LIMIT(_name, _rate, _unit, _burst)                                                \
+	Z_NPF_RATE_LIMIT(_name, _rate, _unit, _burst, npf_rate_limit_match, "rate limit",          \
+			 NPF_TEST_TYPE_RATE_LIMIT)
+
+/**
+ * @brief Statically define a "rate over limit" packet filter condition
+ *
+ * This tests if the packet is over the limit of @p _rate packets per
+ * @p _unit seconds, with a burst of up to @p _burst packets. It is the
+ * opposite of NPF_RATE_LIMIT(), whose description applies to this condition
+ * as well.
+ *
+ * Example:
+ *
+ * @code{.c}
+ *
+ *     static NPF_ICMPV4_TYPE_MATCH(is_echo_request, NET_ICMPV4_ECHO_REQUEST);
+ *     static NPF_RATE_LIMIT_OVER(over_ping_limit, 10, 1, 5);
+ *
+ *     static NPF_RULE(drop_ping_flood, NET_DROP, is_echo_request, over_ping_limit);
+ *
+ *     void install_my_filter(void)
+ *     {
+ *         npf_append_local_in_recv_rule(&drop_ping_flood);
+ *         npf_append_local_in_recv_rule(&npf_default_ok);
+ *     }
+ *
+ * @endcode
+ *
+ * The above would answer 10 IPv4 ping requests per second, with a burst of up
+ * to 5 requests, and accept all other packets.
+ *
+ * @param _name Name of the condition
+ * @param _rate Number of packets per unit of time
+ * @param _unit Unit of time in seconds
+ * @param _burst Number of packets that can exceed the rate, at least the
+ *               number of packets per tick
+ */
+#define NPF_RATE_LIMIT_OVER(_name, _rate, _unit, _burst)                                           \
+	Z_NPF_RATE_LIMIT(_name, _rate, _unit, _burst, npf_rate_limit_over, "rate over",            \
+			 NPF_TEST_TYPE_RATE_LIMIT_OVER)
+
 /** @} */
 
 /**
  * @defgroup npf_eth_cond Ethernet Filter Conditions
  * @ingroup net_pkt_filter
+ *
+ * These conditions read the Ethernet header of a received frame. Only the
+ * packets of an interface whose L2 sets @ref NET_L2_ETHERNET_FRAMES have that
+ * header: an Ethernet interface, a VLAN or bridge interface on top of one, or
+ * another interface that declares the same framing. For the packets of any
+ * other interface, such as the loopback, PPP or OpenThread one, neither the
+ * match nor the unmatch variant of a condition is true.
+ *
  * @since 3.0
  * @version 0.8.0
  * @{
@@ -824,6 +1000,113 @@ extern npf_test_fn_t npf_ip_src_addr_unmatch;
 		IF_ENABLED(NPF_TEST_ENABLE_NAME,			\
 			   (.test.name = "ip src block",		\
 			    .test.type = NPF_TEST_TYPE_IP_SRC_ADDR_BLOCKLIST,)) \
+	}
+
+/** @cond INTERNAL_HIDDEN */
+
+struct npf_test_ip_reassembled {
+	struct npf_test test;
+};
+
+extern npf_test_fn_t npf_ip_reassembled_match;
+extern npf_test_fn_t npf_ip_reassembled_unmatch;
+
+/** @endcond */
+
+/**
+ * @brief Statically define an "IP reassembled match" packet filter condition
+ *
+ * This tests if the packet is one that the IP stack has reassembled from the
+ * fragments it received. It is meant for the IPv4 and IPv6 rules, which are
+ * evaluated for each fragment of such a packet, for which this condition is
+ * false, and then for the reassembled packet as well.
+ *
+ * The receive rules are evaluated for the fragments only and the local-in
+ * rules for the reassembled packet only. The condition is always false if
+ * neither @kconfig{CONFIG_NET_IPV4_FRAGMENT} nor
+ * @kconfig{CONFIG_NET_IPV6_FRAGMENT} is enabled.
+ *
+ * @param _name Name of the condition
+ */
+#define NPF_IP_REASSEMBLED_MATCH(_name)                                                            \
+	struct npf_test_ip_reassembled _name = {                                                   \
+		.test.fn = npf_ip_reassembled_match,                                               \
+		IF_ENABLED(NPF_TEST_ENABLE_NAME,                                                   \
+			   (.test.name = "ip reassembled",                                         \
+			    .test.type = NPF_TEST_TYPE_IP_REASSEMBLED_MATCH,))                     \
+	}
+
+/**
+ * @brief Statically define an "IP reassembled unmatch" packet filter condition
+ *
+ * This tests if the packet is not one that the IP stack has reassembled from
+ * the fragments it received. It is the opposite of NPF_IP_REASSEMBLED_MATCH(),
+ * whose description applies to this condition as well.
+ *
+ * @param _name Name of the condition
+ */
+#define NPF_IP_REASSEMBLED_UNMATCH(_name)                                                          \
+	struct npf_test_ip_reassembled _name = {                                                   \
+		.test.fn = npf_ip_reassembled_unmatch,                                             \
+		IF_ENABLED(NPF_TEST_ENABLE_NAME,                                                   \
+			   (.test.name = "!ip reassembled",                                        \
+			    .test.type = NPF_TEST_TYPE_IP_REASSEMBLED_UNMATCH,))                   \
+	}
+
+/** @cond INTERNAL_HIDDEN */
+
+struct npf_test_ip_fragment {
+	struct npf_test test;
+};
+
+extern npf_test_fn_t npf_ip_fragment_match;
+extern npf_test_fn_t npf_ip_fragment_unmatch;
+
+/** @endcond */
+
+/**
+ * @brief Statically define an "IP fragment match" packet filter condition
+ *
+ * This tests if the packet is a fragment of an IP packet: an IPv4 packet with
+ * the more fragments flag or with a fragment offset, or an IPv6 packet with a
+ * fragment header, also behind other extension headers. It is meant for the
+ * IPv4 and IPv6 rules, which are evaluated for each fragment of a packet and
+ * then for the packet that the IP stack has reassembled from them. The
+ * condition is false for the reassembled packet, as it is for a packet that
+ * was received in one piece.
+ *
+ * The local-in rules are evaluated for the reassembled packet only, so the
+ * condition is always false there. It looks at the headers of the packet and
+ * does not depend on @kconfig{CONFIG_NET_IPV4_FRAGMENT} or
+ * @kconfig{CONFIG_NET_IPV6_FRAGMENT}.
+ *
+ * @param _name Name of the condition
+ */
+#define NPF_IP_FRAGMENT_MATCH(_name)                                                               \
+	struct npf_test_ip_fragment _name = {                                                      \
+		.test.fn = npf_ip_fragment_match,                                                  \
+		IF_ENABLED(NPF_TEST_ENABLE_NAME,                                                   \
+			   (.test.name = "ip fragment",                                            \
+			    .test.type = NPF_TEST_TYPE_IP_FRAGMENT_MATCH,))                        \
+	}
+
+/**
+ * @brief Statically define an "IP fragment unmatch" packet filter condition
+ *
+ * This tests if the packet is not a fragment of an IP packet. It is the
+ * opposite of NPF_IP_FRAGMENT_MATCH(), whose description applies to this
+ * condition as well. In the IPv4 and IPv6 rules it is true for the packets
+ * that were received in one piece and for the reassembled ones, so that a
+ * rule with it gets each packet once, whether it was fragmented or not.
+ *
+ * @param _name Name of the condition
+ */
+#define NPF_IP_FRAGMENT_UNMATCH(_name)                                                             \
+	struct npf_test_ip_fragment _name = {                                                      \
+		.test.fn = npf_ip_fragment_unmatch,                                                \
+		IF_ENABLED(NPF_TEST_ENABLE_NAME,                                                   \
+			   (.test.name = "!ip fragment",                                           \
+			    .test.type = NPF_TEST_TYPE_IP_FRAGMENT_UNMATCH,))                      \
 	}
 
 /** @} */

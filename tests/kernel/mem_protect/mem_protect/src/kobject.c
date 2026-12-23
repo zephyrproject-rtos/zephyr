@@ -1347,7 +1347,8 @@ extern uint8_t _thread_idx_map[CONFIG_MAX_THREAD_BYTES];
 #define MAX_THREAD_BITS (CONFIG_MAX_THREAD_BYTES * BITS_PER_BYTE)
 #endif
 
-/* @brief Test alloc thread object until out of idex
+/**
+ * @brief Test alloc thread object until out of idex
  *
  * @details Allocate thread object until it out of index, no more
  * thread can be allocated and report an error.

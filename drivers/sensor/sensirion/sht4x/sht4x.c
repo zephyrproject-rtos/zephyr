@@ -80,7 +80,8 @@ int sht4x_fetch_with_heater(const struct device *dev)
 		return rc;
 	}
 
-	k_sleep(K_MSEC(heater_wait_ms[data->heater_duration]));
+	k_sleep(K_USEC(heater_wait_ms[data->heater_duration] * USEC_PER_MSEC +
+			measure_wait_us[SHT4X_REPEATABILITY_HIGH_IDX]));
 
 	rc = sht4x_read_sample(dev, &data->t_sample, &data->rh_sample);
 	if (rc < 0) {

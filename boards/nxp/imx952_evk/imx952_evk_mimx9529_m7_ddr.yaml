@@ -11,5 +11,6 @@ toolchain:
   - zephyr
   - gnuarmemb
 supported:
+  - i2s
   - uart
 vendor: nxp

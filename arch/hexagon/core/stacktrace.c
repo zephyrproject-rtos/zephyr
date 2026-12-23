@@ -7,8 +7,8 @@
 #include <zephyr/kernel.h>
 #include <zephyr/arch/hexagon/exception.h>
 #include <zephyr/kernel_structs.h>
-#include <switch_frame.h>
 #include <event_context.h>
+#include <hexagon_fatal.h>
 
 #define MAX_STACK_FRAMES CONFIG_ARCH_STACKWALK_MAX_FRAMES
 
@@ -61,7 +61,7 @@ static bool in_stack_bound(uintptr_t addr, size_t length,
 	}
 #endif
 
-	return false;
+	return (thread == _current) && z_hexagon_on_isr_stack(addr, length);
 }
 
 static bool in_stack_frame(uintptr_t addr, const struct k_thread *thread)
@@ -95,7 +95,9 @@ static bool in_same_stack_region(uintptr_t addr1, uintptr_t addr2,
 	}
 #endif
 
-	return false;
+	return (thread == _current) &&
+	       z_hexagon_on_isr_stack(addr1, 2U * sizeof(uint32_t)) &&
+	       z_hexagon_on_isr_stack(addr2, 2U * sizeof(uint32_t));
 }
 
 static void walk_stackframe(stack_trace_callback_fn callback_fn, void *cookie,
@@ -151,16 +153,8 @@ void arch_stack_walk(stack_trace_callback_fn callback_fn, void *cookie,
 			fp = ((const uint32_t *)fp)[0];
 		}
 	} else {
-		uintptr_t frame_addr = (uintptr_t)thread->switch_handle;
-		const uint32_t *frame;
-
-		if (!in_stack_bound(frame_addr, SWITCH_FRAME_SIZE, thread)) {
-			return;
-		}
-
-		frame = (const uint32_t *)frame_addr;
-		fp = frame[SWITCH_FP_LR / 4];
-		lr = frame[SWITCH_FP_LR / 4 + 1];
+		fp = thread->callee_saved.r30_fp;
+		lr = thread->callee_saved.r31_lr;
 
 		/*
 		 * Preempted by an event: fp is the EVENT_ENTRY frame, right

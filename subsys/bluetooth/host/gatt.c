@@ -335,6 +335,48 @@ static sys_slist_t callback_list = SYS_SLIST_STATIC_INIT(&callback_list);
 
 #if defined(CONFIG_BT_GATT_DYNAMIC_DB)
 static sys_slist_t db;
+
+/* Held while db is iterated or changed, and for db_iters. Changes are also
+ * made under the host lock, so code that holds the host lock can read db
+ * without it. It is never held while another lock is taken or while the stack
+ * calls out of the GATT core, so that it can be taken under any other lock, as
+ * in the settings handlers that iterate db.
+ */
+static K_MUTEX_DEFINE(db_mutex);
+
+static void db_lock(void)
+{
+	__maybe_unused int err = k_mutex_lock(&db_mutex, K_FOREVER);
+
+	__ASSERT(err == 0, "failed to lock the GATT database (err %d)", err);
+}
+
+static void db_unlock(void)
+{
+	__maybe_unused int err = k_mutex_unlock(&db_mutex);
+
+	__ASSERT(err == 0, "failed to unlock the GATT database (err %d)", err);
+}
+
+#define DB_LOCK_ASSERT()                                                                           \
+	__ASSERT(db_mutex.owner == k_current_get(), "GATT database lock not held by %p",           \
+		 k_current_get())
+
+/* An iteration of db lets go of db_mutex while it calls back into an
+ * attribute. This record of it keeps other threads from unregistering svc
+ * meanwhile, so that the iteration can carry on from svc, and the callback can
+ * use svc. The thread itself can unregister svc from the callback: the iteration
+ * then finds its place again by handle, and the record goes on keeping other
+ * threads out, in case the callback registers svc again.
+ */
+struct db_iter {
+	sys_snode_t node;
+	const struct bt_gatt_service *svc;
+	k_tid_t thread;
+	bool svc_unregistered;
+};
+
+static sys_slist_t db_iters;
 #endif /* CONFIG_BT_GATT_DYNAMIC_DB */
 
 enum gatt_global_flags {
@@ -391,6 +433,7 @@ enum {
 	DB_HASH_VALID,       /* Database hash needs to be calculated */
 	DB_HASH_LOAD,        /* Database hash loaded from settings. */
 	DB_HASH_LOAD_PROC,   /* DB hash loaded from settings has been processed. */
+	DB_HASH_STORE,       /* DB hash differs from settings and is to be stored. */
 
 	/* Total number of flags - must be at the end of the enum */
 	SC_NUM_FLAGS,
@@ -685,6 +728,22 @@ static void set_change_aware(struct gatt_cf_cfg *cfg, bool aware)
 
 static int bt_gatt_store_cf(uint8_t id, const bt_addr_le_t *peer);
 
+static void settings_store_all_cf(void)
+{
+	if (!IS_ENABLED(CONFIG_BT_SETTINGS)) {
+		return;
+	}
+
+	ARRAY_FOR_EACH_PTR(cf_cfg, cfg) {
+		/* A copy, as bt_unpair() can clear the entry meanwhile */
+		bt_addr_le_t peer = cfg->peer;
+
+		if (!bt_addr_le_eq(&peer, BT_ADDR_LE_ANY)) {
+			bt_gatt_store_cf(cfg->id, &peer);
+		}
+	}
+}
+
 static void set_all_change_unaware(void)
 {
 #if defined(CONFIG_BT_SETTINGS)
@@ -698,10 +757,12 @@ static void set_all_change_unaware(void)
 	 */
 	for (size_t i = 0; i < ARRAY_SIZE(cf_cfg); i++) {
 		struct gatt_cf_cfg *cfg = &cf_cfg[i];
+		/* A copy, as bt_unpair() can clear the entry meanwhile */
+		bt_addr_le_t peer = cfg->peer;
 
-		if (!bt_addr_le_eq(&cfg->peer, BT_ADDR_LE_ANY)) {
+		if (!bt_addr_le_eq(&peer, BT_ADDR_LE_ANY)) {
 			set_change_aware_no_store(cfg, false);
-			bt_gatt_store_cf(cfg->id, &cfg->peer);
+			bt_gatt_store_cf(cfg->id, &peer);
 		}
 	}
 #endif	/* CONFIG_BT_SETTINGS */
@@ -1048,11 +1109,20 @@ static void do_db_hash(void)
 		 * executed the special case below once. we can now safely save
 		 * the calculated hash to settings (if it has changed).
 		 */
+		bool store = atomic_test_and_clear_bit(gatt_sc.flags, DB_HASH_STORE);
+
 		if (new_hash) {
 			set_all_change_unaware();
 			db_hash_store();
+		} else if (store) {
+			settings_store_all_cf();
+			db_hash_store();
+		} else {
+			/* Nothing to store */
 		}
 	} else {
+		int err;
+
 		/* this is only supposed to run once, on bootup, after the hash
 		 * has been loaded from settings.
 		 */
@@ -1078,12 +1148,28 @@ static void do_db_hash(void)
 		 */
 		sc_indicate(0x0001, 0xffff);
 
-		/* Hash did not match, overwrite with current hash.
-		 * Also immediately set all peers (in settings) as
-		 * change-unaware.
+		/* Hash did not match, so all peers are change-unaware from here
+		 * on. This runs in the thread that called settings_load(), so
+		 * leave storing the state of the peers and the current hash to
+		 * the work item.
 		 */
-		set_all_change_unaware();
-		db_hash_store();
+		ARRAY_FOR_EACH_PTR(cf_cfg, cfg) {
+			if (!bt_addr_le_eq(&cfg->peer, BT_ADDR_LE_ANY)) {
+				set_change_aware_no_store(cfg, false);
+			}
+		}
+
+		atomic_set_bit(gatt_sc.flags, DB_HASH_STORE);
+
+		if (IS_ENABLED(CONFIG_BT_LONG_WQ)) {
+			err = bt_long_wq_reschedule(&db_hash.work, K_NO_WAIT);
+		} else {
+			err = bt_work_reschedule(&db_hash.work, K_NO_WAIT);
+		}
+
+		if (err < 0) {
+			LOG_ERR("Failed to schedule storing the hash (err %d)", err);
+		}
 	}
 #endif /* defined(CONFIG_BT_SETTINGS) */
 }
@@ -1106,9 +1192,16 @@ static ssize_t db_hash_read(struct bt_conn *conn,
 	if (!atomic_test_bit(gatt_sc.flags, DB_HASH_VALID)) {
 		db_hash_gen();
 		if (IS_ENABLED(CONFIG_BT_SETTINGS)) {
+			atomic_clear_bit(gatt_sc.flags, DB_HASH_STORE);
 			set_all_change_unaware();
 			db_hash_store();
 		}
+	} else if (atomic_test_and_clear_bit(gatt_sc.flags, DB_HASH_STORE)) {
+		/* The work item that was to do this has just been canceled */
+		settings_store_all_cf();
+		db_hash_store();
+	} else {
+		/* The stored hash is current */
 	}
 
 	/* BLUETOOTH CORE SPECIFICATION Version 5.1 | Vol 3, Part G page 2347:
@@ -1205,6 +1298,21 @@ static int bt_gatt_store_cf(uint8_t id, const bt_addr_le_t *peer)
 	if (err) {
 		LOG_ERR("Failed to store Client Features (err %d)", err);
 		return err;
+	}
+
+	/* bt_unpair() can clear the peer (bt_gatt_clear_cf()) after the lookup
+	 * above and delete its settings before they are stored: delete them
+	 * again so that they do not outlive the bond.
+	 */
+	if ((cfg != NULL) && (find_cf_cfg_by_addr(id, peer) == NULL)) {
+		err = bt_settings_delete_cf(id, peer);
+		if (err != 0) {
+			LOG_ERR("Failed to delete Client Features (err %d)", err);
+			return err;
+		}
+
+		LOG_DBG("CF for %s cleared while being stored", bt_addr_le_str(peer));
+		return 0;
 	}
 
 	LOG_DBG("Stored CF for %s", bt_addr_le_str(peer));
@@ -1407,6 +1515,8 @@ static void gatt_insert(struct bt_gatt_service *svc, uint16_t last_handle)
 {
 	struct bt_gatt_service *tmp, *prev = NULL;
 
+	DB_LOCK_ASSERT();
+
 	if (last_handle == 0 || svc->attrs[0].handle > last_handle) {
 		sys_slist_append(&db, &svc->node);
 		return;
@@ -1425,6 +1535,32 @@ static void gatt_insert(struct bt_gatt_service *svc, uint16_t last_handle)
 
 		prev = tmp;
 	}
+}
+
+/* Find the first attribute in db with a handle of at least handle */
+static bool db_find(uint16_t handle, struct bt_gatt_service **found, size_t *attr_index)
+{
+	struct bt_gatt_service *svc;
+
+	DB_LOCK_ASSERT();
+
+	SYS_SLIST_FOR_EACH_CONTAINER(&db, svc, node) {
+		/* The application owns svc and could have emptied it */
+		__ASSERT(svc->attr_count > 0U, "GATT service %p has no attributes", svc);
+		if (svc->attr_count == 0U || svc->attrs[svc->attr_count - 1].handle < handle) {
+			continue;
+		}
+
+		for (size_t i = 0; i < svc->attr_count; i++) {
+			if (svc->attrs[i].handle >= handle) {
+				*found = svc;
+				*attr_index = i;
+				return true;
+			}
+		}
+	}
+
+	return false;
 }
 
 static int gatt_register(struct bt_gatt_service *svc)
@@ -1467,7 +1603,9 @@ populate:
 			bt_uuid_str(attrs->uuid), attrs->perm);
 	}
 
+	db_lock();
 	gatt_insert(svc, last_handle);
+	db_unlock();
 
 	return 0;
 }
@@ -1897,11 +2035,52 @@ static void gatt_unregister_ccc(struct bt_gatt_ccc_managed_user_data *ccc)
 	}
 }
 
+/* Whether another thread's iteration is calling back into an attribute of svc */
+static bool db_iter_in_svc(const struct bt_gatt_service *svc)
+{
+	struct db_iter *iter;
+
+	DB_LOCK_ASSERT();
+
+	SYS_SLIST_FOR_EACH_CONTAINER(&db_iters, iter, node) {
+		if (iter->svc == svc && iter->thread != k_current_get()) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/* Tell the iterations of this thread that call back into svc that it is gone */
+static void db_iters_svc_unregistered(const struct bt_gatt_service *svc)
+{
+	struct db_iter *iter;
+
+	DB_LOCK_ASSERT();
+
+	SYS_SLIST_FOR_EACH_CONTAINER(&db_iters, iter, node) {
+		if (iter->svc == svc) {
+			iter->svc_unregistered = true;
+		}
+	}
+}
+
 static int gatt_unregister(struct bt_gatt_service *svc)
 {
+	db_lock();
+
+	if (db_iter_in_svc(svc)) {
+		db_unlock();
+		return -EBUSY;
+	}
+
 	if (!sys_slist_find_and_remove(&db, &svc->node)) {
+		db_unlock();
 		return -ENOENT;
 	}
+
+	db_iters_svc_unregistered(svc);
+	db_unlock();
 
 	for (uint16_t i = 0; i < svc->attr_count; i++) {
 		struct bt_gatt_attr *attr = &svc->attrs[i];
@@ -1946,10 +2125,10 @@ int bt_gatt_service_register(struct bt_gatt_service *svc)
 
 	bt_dev_lock();
 
-	/* The RX-path readers of the database (the ATT request handlers
-	 * iterating the attributes) do not take the host lock and rely on
-	 * cooperative scheduling: hold the scheduler lock as well so that
-	 * they cannot preempt a preemptible caller mid-update.
+	/* The database itself is under db_mutex, but the RX-path readers of
+	 * the other state that is changed here do not take the host lock and
+	 * rely on cooperative scheduling: hold the scheduler lock as well so
+	 * that they cannot preempt a preemptible caller mid-update.
 	 */
 	k_sched_lock();
 
@@ -2230,6 +2409,16 @@ ssize_t bt_gatt_attr_read_chrc(struct bt_conn *conn,
 	return bt_gatt_attr_read(conn, attr, buf, len, offset, &pdu, value_len);
 }
 
+/* Whether attr has the UUID and the user data asked for. A NULL uuid or
+ * attr_data matches any attribute.
+ */
+static bool gatt_attr_matches(const struct bt_gatt_attr *attr, const struct bt_uuid *uuid,
+			      const void *attr_data)
+{
+	return (uuid == NULL || bt_uuid_cmp(uuid, attr->uuid) == 0) &&
+	       (attr_data == NULL || attr_data == attr->user_data);
+}
+
 static uint8_t gatt_foreach_iter(const struct bt_gatt_attr *attr,
 				 uint16_t handle, uint16_t start_handle,
 				 uint16_t end_handle,
@@ -2249,13 +2438,7 @@ static uint8_t gatt_foreach_iter(const struct bt_gatt_attr *attr,
 		return BT_GATT_ITER_CONTINUE;
 	}
 
-	/* Match attribute UUID if set */
-	if (uuid && bt_uuid_cmp(uuid, attr->uuid)) {
-		return BT_GATT_ITER_CONTINUE;
-	}
-
-	/* Match attribute user_data if set */
-	if (attr_data && attr_data != attr->user_data) {
+	if (!gatt_attr_matches(attr, uuid, attr_data)) {
 		return BT_GATT_ITER_CONTINUE;
 	}
 
@@ -2270,40 +2453,91 @@ static uint8_t gatt_foreach_iter(const struct bt_gatt_attr *attr,
 	return result;
 }
 
+/* Iterate db with the matching of gatt_foreach_iter(). db_mutex is held while
+ * the attributes are found and matched, and let go of while the iteration calls
+ * back into them. Services can then be added or removed, but only this thread
+ * can remove the one that the iteration is in (see struct db_iter).
+ */
 static void foreach_attr_type_dyndb(uint16_t start_handle, uint16_t end_handle,
 				    const struct bt_uuid *uuid,
 				    const void *attr_data, uint16_t num_matches,
 				    bt_gatt_attr_func_t func, void *user_data)
 {
 #if defined(CONFIG_BT_GATT_DYNAMIC_DB)
-	size_t i;
 	struct bt_gatt_service *svc;
+	struct db_iter iter;
+	size_t attr_index;
 
-	SYS_SLIST_FOR_EACH_CONTAINER(&db, svc, node) {
-		struct bt_gatt_service *next;
+	db_lock();
 
-		next = SYS_SLIST_PEEK_NEXT_CONTAINER(svc, node);
-		if (next) {
-			/* Skip ahead if start is not within service handles */
-			if (next->attrs[0].handle <= start_handle) {
+	if (!db_find(start_handle, &svc, &attr_index)) {
+		db_unlock();
+		return;
+	}
+
+	while (true) {
+		const struct bt_gatt_attr *attr;
+		uint16_t handle;
+		uint8_t result;
+
+		if (attr_index >= svc->attr_count) {
+			/* Go on with the next service, also past an empty one */
+			svc = SYS_SLIST_PEEK_NEXT_CONTAINER(svc, node);
+			if (svc == NULL) {
+				break;
+			}
+
+			attr_index = 0;
+			continue;
+		}
+
+		attr = &svc->attrs[attr_index];
+		handle = attr->handle;
+		if (handle > end_handle) {
+			break;
+		}
+
+		if (gatt_attr_matches(attr, uuid, attr_data)) {
+			/* num_matches counts the matches that are still to
+			 * be called back for
+			 */
+			num_matches--;
+
+			iter.svc = svc;
+			iter.thread = k_current_get();
+			iter.svc_unregistered = false;
+			sys_slist_append(&db_iters, &iter.node);
+			db_unlock();
+
+			result = func(attr, handle, user_data);
+
+			db_lock();
+			(void)sys_slist_find_and_remove(&db_iters, &iter.node);
+
+			if (result == BT_GATT_ITER_STOP || num_matches == 0U) {
+				break;
+			}
+
+			if (iter.svc_unregistered) {
+				/* The callback unregistered the service: carry on
+				 * after the attribute just visited.
+				 */
+				if (handle == BT_ATT_LAST_ATTRIBUTE_HANDLE) {
+					break;
+				}
+
+				if (!db_find(handle + 1U, &svc, &attr_index)) {
+					break;
+				}
+
 				continue;
 			}
 		}
 
-		for (i = 0; i < svc->attr_count; i++) {
-			struct bt_gatt_attr *attr = &svc->attrs[i];
-
-			if (gatt_foreach_iter(attr, attr->handle,
-					      start_handle,
-					      end_handle,
-					      uuid, attr_data,
-					      &num_matches,
-					      func, user_data) ==
-			    BT_GATT_ITER_STOP) {
-				return;
-			}
-		}
+		attr_index++;
 	}
+
+	db_unlock();
 #endif /* CONFIG_BT_GATT_DYNAMIC_DB */
 }
 
@@ -2528,10 +2762,13 @@ ssize_t bt_gatt_attr_write_ccc(struct bt_conn *conn,
 	if ((value & (BT_GATT_CCC_NOTIFY | BT_GATT_CCC_INDICATE)) != 0) {
 		uint8_t properties;
 
-		/* Reject configurations the characteristic cannot deliver. If
-		 * the declaration cannot be located the write is let through,
-		 * so that a database built by other means than the
-		 * BT_GATT_CHARACTERISTIC() macros keeps working.
+		/* Reject configurations the characteristic cannot deliver
+		 * with Write Request Rejected, the code for a write that
+		 * cannot be fulfilled (Core Specification Supplement, Part B,
+		 * Section 2.4). If the declaration cannot be located the
+		 * write is let through, so that a database built by other
+		 * means than the BT_GATT_CHARACTERISTIC() macros keeps
+		 * working.
 		 */
 		if (ccc_get_chrc_props(attr, &properties)) {
 			if (((value & BT_GATT_CCC_NOTIFY) != 0 &&
@@ -2540,7 +2777,7 @@ ssize_t bt_gatt_attr_write_ccc(struct bt_conn *conn,
 			     (properties & BT_GATT_CHRC_INDICATE) == 0)) {
 				LOG_DBG("CCC 0x%04x value 0x%04x unsupported by properties 0x%02x",
 					bt_gatt_attr_get_handle(attr), value, properties);
-				return BT_GATT_ERR(BT_ATT_ERR_CCC_IMPROPER_CONF);
+				return BT_GATT_ERR(BT_ATT_ERR_WRITE_REQ_REJECTED);
 			}
 		}
 	}
@@ -2903,7 +3140,26 @@ static int gatt_notify(struct bt_conn *conn, uint16_t handle,
 
 #if defined(CONFIG_BT_GATT_NOTIFY_MULTIPLE) && (CONFIG_BT_GATT_NOTIFY_MULTIPLE_FLUSH_MS != 0)
 	if (gatt_cf_notify_multi(conn)) {
-		return gatt_notify_mult(conn, handle, params);
+		const size_t mult_overhead =
+			sizeof(struct bt_att_notify_mult) - sizeof(struct bt_att_notify);
+		const int max_ntf_size =
+			bt_att_get_max_notify_size(conn, BT_ATT_CHAN_OPT(params));
+		int err;
+
+		/* Not connected anymore, or invalid channel options */
+		if (max_ntf_size < 0) {
+			return max_ntf_size;
+		}
+
+		if ((size_t)max_ntf_size >= mult_overhead + params->len) {
+			return gatt_notify_mult(conn, handle, params);
+		}
+
+		/* Keep already batched notifications ahead of this one. */
+		err = gatt_notify_flush(conn);
+		if (err < 0) {
+			return err;
+		}
 	}
 #endif /* CONFIG_BT_GATT_NOTIFY_MULTIPLE */
 
@@ -3593,16 +3849,33 @@ uint16_t bt_gatt_get_uatt_mtu(struct bt_conn *conn)
 	return bt_att_get_uatt_mtu(conn);
 }
 
-uint8_t bt_gatt_check_perm(struct bt_conn *conn, const struct bt_gatt_attr *attr,
-			uint16_t mask)
+static bool gatt_attr_is_readable(const struct bt_gatt_attr *attr)
+{
+	return (bt_gatt_attr_deferred_read(attr) != NULL) || (attr->read != NULL);
+}
+
+/* A Write Command needs the Write Command method of a deferred attribute, any
+ * other write its write method
+ */
+static bool gatt_attr_is_writable(const struct bt_gatt_attr *attr, uint8_t op)
+{
+	if (op == BT_ATT_OP_WRITE_CMD) {
+		return (bt_gatt_attr_deferred_write_cmd(attr) != NULL) || (attr->write != NULL);
+	}
+
+	return (bt_gatt_attr_deferred_write(attr) != NULL) || (attr->write != NULL);
+}
+
+static uint8_t gatt_check_perm(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+			       uint16_t mask, uint8_t op)
 {
 	if ((mask & BT_GATT_PERM_READ) &&
-	    (!(attr->perm & BT_GATT_PERM_READ_MASK) || !attr->read)) {
+	    (!(attr->perm & BT_GATT_PERM_READ_MASK) || !gatt_attr_is_readable(attr))) {
 		return BT_ATT_ERR_READ_NOT_PERMITTED;
 	}
 
 	if ((mask & BT_GATT_PERM_WRITE) &&
-	    (!(attr->perm & BT_GATT_PERM_WRITE_MASK) || !attr->write)) {
+	    (!(attr->perm & BT_GATT_PERM_WRITE_MASK) || !gatt_attr_is_writable(attr, op))) {
 		return BT_ATT_ERR_WRITE_NOT_PERMITTED;
 	}
 
@@ -3630,6 +3903,25 @@ uint8_t bt_gatt_check_perm(struct bt_conn *conn, const struct bt_gatt_attr *attr
 
 	if (mask &
 	    (BT_GATT_PERM_ENCRYPT_MASK | BT_GATT_PERM_AUTHEN_MASK | BT_GATT_PERM_LESC_MASK)) {
+		/* Core 7.0 Vol 3 Part C 10.3.3: a TAK meets a requirement only where the profile
+		 * permits it.
+		 */
+		if (bt_conn_le_non_paired(conn)) {
+			if (!bt_conn_le_tak_encrypted(conn)) {
+				return BT_ATT_ERR_INSUFFICIENT_ENCRYPTION;
+			}
+
+			if ((attr->perm & BT_GATT_PERM_TAK) != 0U) {
+				return 0;
+			}
+
+			if ((mask & (BT_GATT_PERM_AUTHEN_MASK | BT_GATT_PERM_LESC_MASK)) != 0U) {
+				return BT_ATT_ERR_AUTHENTICATION;
+			}
+
+			return BT_ATT_ERR_INSUFFICIENT_ENCRYPTION;
+		}
+
 #if defined(CONFIG_BT_SMP)
 		if (!conn->encrypt) {
 			if (gatt_conn_key_present(conn)) {
@@ -3657,6 +3949,40 @@ uint8_t bt_gatt_check_perm(struct bt_conn *conn, const struct bt_gatt_attr *attr
 
 	return 0;
 }
+
+uint8_t bt_gatt_check_perm(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+			   uint16_t mask)
+{
+	/* A write is checked as a request */
+	return gatt_check_perm(conn, attr, mask, BT_ATT_OP_WRITE_REQ);
+}
+
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
+uint8_t bt_gatt_check_write_perm(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+				 uint8_t op)
+{
+	return gatt_check_perm(conn, attr, BT_GATT_PERM_WRITE_MASK, op);
+}
+
+int bt_gatt_deferred_rsp(uint32_t id, const void *data, uint16_t len)
+{
+	if ((data == NULL) && (len != 0U)) {
+		return -EINVAL;
+	}
+
+	return bt_att_rsp(id, data, len);
+}
+
+int bt_gatt_deferred_error_rsp(uint32_t id, int err)
+{
+	/* BT_GATT_ERR() of an ATT error code, 0x01 to 0xff */
+	if ((err >= 0) || (err < -UINT8_MAX)) {
+		return -EINVAL;
+	}
+
+	return bt_att_rsp_error(id, (uint8_t)-err);
+}
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
 
 static void sc_restore_rsp(struct bt_conn *conn,
 			   struct bt_gatt_indicate_params *params, uint8_t err)
@@ -3923,14 +4249,21 @@ bool bt_gatt_is_subscribed(struct bt_conn *conn,
 			return false;
 		}
 
+		/* Each lookup is an iteration of its own, and another thread can
+		 * unregister the service in between
+		 */
 		attr = bt_gatt_attr_next(attr);
-		__ASSERT(attr, "No more attributes\n");
+		if (attr == NULL) {
+			return false;
+		}
 	}
 
 	/* Check if attribute is a characteristic value */
 	if (bt_uuid_cmp(attr->uuid, BT_UUID_GATT_CCC) != 0) {
 		attr = bt_gatt_attr_next(attr);
-		__ASSERT(attr, "No more attributes\n");
+		if (attr == NULL) {
+			return false;
+		}
 	}
 
 	/* Find the CCC Descriptor */
@@ -4285,6 +4618,23 @@ done:
 	params->func(conn, NULL, params);
 }
 
+/* A server reports attributes from the range the client asked for, which never includes 0.
+ *
+ * The parameters belong to the caller of bt_gatt_discover() and are read without a lock. The
+ * checks are only valid if the caller leaves them alone while the discovery is in progress.
+ */
+static bool gatt_discovered_handle_valid(const struct bt_gatt_discover_params *params,
+					 uint16_t handle)
+{
+	return handle >= params->start_handle && handle <= params->end_handle;
+}
+
+static bool gatt_discovered_group_valid(const struct bt_gatt_discover_params *params,
+					uint16_t start_handle, uint16_t end_handle)
+{
+	return gatt_discovered_handle_valid(params, start_handle) && end_handle >= start_handle;
+}
+
 static void gatt_find_type_rsp(struct bt_conn *conn, int err,
 			       const void *pdu, uint16_t length,
 			       void *user_data)
@@ -4301,6 +4651,17 @@ static void gatt_find_type_rsp(struct bt_conn *conn, int err,
 	}
 
 	count = length / sizeof(struct bt_att_handle_group);
+
+	/* Check the whole response before the first callback, which may send requests */
+	for (uint8_t i = 0U; i < count; i++) {
+		start_handle = sys_le16_to_cpu(rsp[i].start_handle);
+		end_handle = sys_le16_to_cpu(rsp[i].end_handle);
+
+		if (!gatt_discovered_group_valid(params, start_handle, end_handle)) {
+			LOG_WRN("Invalid service range 0x%04x-0x%04x", start_handle, end_handle);
+			goto done;
+		}
+	}
 
 	/* Parse attributes found */
 	for (uint8_t i = 0U; i < count; i++) {
@@ -4471,6 +4832,33 @@ static int read_included_uuid(struct bt_conn *conn,
 			     sizeof(struct bt_att_read_req), BT_ATT_CHAN_OPT(params));
 }
 
+static bool gatt_includes_valid(const struct bt_gatt_discover_params *params,
+				const struct bt_att_read_type_rsp *rsp, uint16_t length)
+{
+	const uint8_t *pdu = (const uint8_t *)rsp->data;
+
+	while (length >= rsp->len) {
+		const struct bt_att_data *data = (const void *)pdu;
+		const struct gatt_incl *incl = (const void *)data->value;
+		uint16_t handle = sys_le16_to_cpu(data->handle);
+		uint16_t start_handle = sys_le16_to_cpu(incl->start_handle);
+		uint16_t end_handle = sys_le16_to_cpu(incl->end_handle);
+
+		if (!gatt_discovered_handle_valid(params, handle) || start_handle == 0U ||
+		    end_handle < start_handle) {
+			LOG_WRN("Invalid include 0x%04x of range 0x%04x-0x%04x", handle,
+				start_handle, end_handle);
+			return false;
+		}
+
+		length -= rsp->len;
+		pdu += rsp->len;
+	}
+
+	/* The response must end with a whole record */
+	return length == 0U;
+}
+
 static uint16_t parse_include(struct bt_conn *conn, const void *pdu,
 			   struct bt_gatt_discover_params *params,
 			   uint16_t length)
@@ -4508,6 +4896,11 @@ static uint16_t parse_include(struct bt_conn *conn, const void *pdu,
 		goto done;
 	}
 
+	/* Check the whole response before the first callback, which may send requests */
+	if (!gatt_includes_valid(params, rsp, length - 1U)) {
+		goto done;
+	}
+
 	/* Parse include found */
 	for (length--, pdu = rsp->data; length >= rsp->len;
 	     length -= rsp->len, pdu = (const uint8_t *)pdu + rsp->len) {
@@ -4516,10 +4909,6 @@ static uint16_t parse_include(struct bt_conn *conn, const void *pdu,
 		struct gatt_incl *incl = (void *)data->value;
 
 		handle = sys_le16_to_cpu(data->handle);
-		/* Handle 0 is invalid */
-		if (!handle) {
-			goto done;
-		}
 
 		/* Convert include data, bt_gatt_incl and gatt_incl
 		 * have different formats so the conversion have to be done
@@ -4571,6 +4960,32 @@ done:
 	return 0;
 }
 
+static bool gatt_chrcs_valid(const struct bt_gatt_discover_params *params,
+			     const struct bt_att_read_type_rsp *rsp, uint16_t length)
+{
+	const uint8_t *pdu = (const uint8_t *)rsp->data;
+
+	while (length >= rsp->len) {
+		const struct bt_att_data *data = (const void *)pdu;
+		const struct gatt_chrc *chrc = (const void *)data->value;
+		uint16_t handle = sys_le16_to_cpu(data->handle);
+		uint16_t value_handle = sys_le16_to_cpu(chrc->value_handle);
+
+		/* The value may be outside the range, but it follows the declaration */
+		if (!gatt_discovered_handle_valid(params, handle) || value_handle <= handle) {
+			LOG_WRN("Invalid characteristic 0x%04x with value handle 0x%04x", handle,
+				value_handle);
+			return false;
+		}
+
+		length -= rsp->len;
+		pdu += rsp->len;
+	}
+
+	/* The response must end with a whole record */
+	return length == 0U;
+}
+
 static uint16_t parse_characteristic(struct bt_conn *conn, const void *pdu,
 				  struct bt_gatt_discover_params *params,
 				  uint16_t length)
@@ -4603,6 +5018,11 @@ static uint16_t parse_characteristic(struct bt_conn *conn, const void *pdu,
 		goto done;
 	}
 
+	/* Check the whole response before the first callback, which may send requests */
+	if (!gatt_chrcs_valid(params, rsp, length - 1U)) {
+		goto done;
+	}
+
 	/* Parse characteristics found */
 	for (length--, pdu = rsp->data; length >= rsp->len;
 	     length -= rsp->len, pdu = (const uint8_t *)pdu + rsp->len) {
@@ -4612,10 +5032,6 @@ static uint16_t parse_characteristic(struct bt_conn *conn, const void *pdu,
 		struct gatt_chrc *chrc = (void *)data->value;
 
 		handle = sys_le16_to_cpu(data->handle);
-		/* Handle 0 is invalid */
-		if (!handle) {
-			goto done;
-		}
 
 		switch (u.uuid.type) {
 		case BT_UUID_TYPE_16:
@@ -4659,6 +5075,28 @@ done:
 	return 0;
 }
 
+static bool gatt_descs_valid(const struct bt_gatt_discover_params *params,
+			     const struct bt_att_read_type_rsp *rsp, uint16_t length)
+{
+	const uint8_t *pdu = (const uint8_t *)rsp->data;
+
+	while (length >= rsp->len) {
+		const struct bt_att_data *data = (const void *)pdu;
+		uint16_t handle = sys_le16_to_cpu(data->handle);
+
+		if (!gatt_discovered_handle_valid(params, handle)) {
+			LOG_WRN("Invalid descriptor handle 0x%04x", handle);
+			return false;
+		}
+
+		length -= rsp->len;
+		pdu += rsp->len;
+	}
+
+	/* The response must end with a whole record */
+	return length == 0U;
+}
+
 static uint16_t parse_read_std_char_desc(struct bt_conn *conn, const void *pdu,
 					 struct bt_gatt_discover_params *params,
 					 uint16_t length)
@@ -4686,6 +5124,11 @@ static uint16_t parse_read_std_char_desc(struct bt_conn *conn, const void *pdu,
 		goto done;
 	}
 
+	/* Check the whole response before the first callback, which may send requests */
+	if (!gatt_descs_valid(params, rsp, length - 1U)) {
+		goto done;
+	}
+
 	/* Parse characteristics found */
 	for (length--, pdu = rsp->data; length >= rsp->len;
 	     length -= rsp->len, pdu = (const uint8_t *)pdu + rsp->len) {
@@ -4705,14 +5148,10 @@ static uint16_t parse_read_std_char_desc(struct bt_conn *conn, const void *pdu,
 		data = pdu;
 
 		handle = sys_le16_to_cpu(data->handle);
-		/* Handle 0 is invalid */
-		if (!handle) {
-			goto done;
-		}
 
 		switch (uuid_val) {
 		case BT_UUID_GATT_CEP_VAL:
-			if (length < sizeof(*data) + sizeof(uint16_t)) {
+			if (rsp->len < sizeof(*data) + sizeof(uint16_t)) {
 				LOG_WRN("Parse err cep");
 				goto done;
 			}
@@ -4720,7 +5159,7 @@ static uint16_t parse_read_std_char_desc(struct bt_conn *conn, const void *pdu,
 			value.cep.properties = sys_get_le16(data->value);
 			break;
 		case BT_UUID_GATT_CCC_VAL:
-			if (length < sizeof(*data) + sizeof(uint16_t)) {
+			if (rsp->len < sizeof(*data) + sizeof(uint16_t)) {
 				LOG_WRN("Parse err ccc");
 				goto done;
 			}
@@ -4728,7 +5167,7 @@ static uint16_t parse_read_std_char_desc(struct bt_conn *conn, const void *pdu,
 			value.ccc.flags = sys_get_le16(data->value);
 			break;
 		case BT_UUID_GATT_SCC_VAL:
-			if (length < sizeof(*data) + sizeof(uint16_t)) {
+			if (rsp->len < sizeof(*data) + sizeof(uint16_t)) {
 				LOG_WRN("Parse err scc");
 				goto done;
 			}
@@ -4739,7 +5178,7 @@ static uint16_t parse_read_std_char_desc(struct bt_conn *conn, const void *pdu,
 		{
 			struct gatt_cpf *cpf;
 
-			if (length < sizeof(*data) + sizeof(*cpf)) {
+			if (rsp->len < sizeof(*data) + sizeof(*cpf)) {
 				LOG_WRN("Parse err cpf");
 				goto done;
 			}
@@ -4843,6 +5282,29 @@ static int gatt_read_type(struct bt_conn *conn,
 			     sizeof(struct bt_att_read_type_req), BT_ATT_CHAN_OPT(params));
 }
 
+static bool gatt_services_valid(const struct bt_gatt_discover_params *params,
+				const struct bt_att_read_group_rsp *rsp, uint16_t length)
+{
+	const uint8_t *pdu = (const uint8_t *)rsp->data;
+
+	while (length >= rsp->len) {
+		const struct bt_att_group_data *data = (const void *)pdu;
+		uint16_t start_handle = sys_le16_to_cpu(data->start_handle);
+		uint16_t end_handle = sys_le16_to_cpu(data->end_handle);
+
+		if (!gatt_discovered_group_valid(params, start_handle, end_handle)) {
+			LOG_WRN("Invalid service range 0x%04x-0x%04x", start_handle, end_handle);
+			return false;
+		}
+
+		length -= rsp->len;
+		pdu += rsp->len;
+	}
+
+	/* The response must end with a whole record */
+	return length == 0U;
+}
+
 static uint16_t parse_service(struct bt_conn *conn, const void *pdu,
 				  struct bt_gatt_discover_params *params,
 				  uint16_t length)
@@ -4875,6 +5337,11 @@ static uint16_t parse_service(struct bt_conn *conn, const void *pdu,
 		goto done;
 	}
 
+	/* Check the whole response before the first callback, which may send requests */
+	if (!gatt_services_valid(params, rsp, length - 1U)) {
+		goto done;
+	}
+
 	/* Parse services found */
 	for (length--, pdu = rsp->data; length >= rsp->len;
 	     length -= rsp->len, pdu = (const uint8_t *)pdu + rsp->len) {
@@ -4884,14 +5351,7 @@ static uint16_t parse_service(struct bt_conn *conn, const void *pdu,
 		const struct bt_att_group_data *data = pdu;
 
 		start_handle = sys_le16_to_cpu(data->start_handle);
-		if (!start_handle) {
-			goto done;
-		}
-
 		end_handle = sys_le16_to_cpu(data->end_handle);
-		if (!end_handle || end_handle < start_handle) {
-			goto done;
-		}
 
 		switch (u.uuid.type) {
 		case BT_UUID_TYPE_16:
@@ -4988,6 +5448,30 @@ static int gatt_read_group(struct bt_conn *conn,
 			     BT_ATT_CHAN_OPT(params));
 }
 
+static bool gatt_find_info_valid(const struct bt_gatt_discover_params *params,
+				 const struct bt_att_find_info_rsp *rsp, uint16_t length,
+				 uint16_t record_len)
+{
+	const uint8_t *pdu = rsp->info;
+
+	while (length >= record_len) {
+		/* Both formats start with the handle */
+		const struct bt_att_info_16 *info = (const void *)pdu;
+		uint16_t handle = sys_le16_to_cpu(info->handle);
+
+		if (!gatt_discovered_handle_valid(params, handle)) {
+			LOG_WRN("Invalid attribute handle 0x%04x", handle);
+			return false;
+		}
+
+		length -= record_len;
+		pdu += record_len;
+	}
+
+	/* The response must end with a whole record */
+	return length == 0U;
+}
+
 static void gatt_find_info_rsp(struct bt_conn *conn, int err,
 			       const void *pdu, uint16_t length,
 			       void *user_data)
@@ -5040,6 +5524,11 @@ static void gatt_find_info_rsp(struct bt_conn *conn, int err,
 
 	/* Check if there is a least one descriptor in the response */
 	if (length < len) {
+		goto done;
+	}
+
+	/* Check the whole response before the first callback, which may send requests */
+	if (!gatt_find_info_valid(params, rsp, length, len)) {
 		goto done;
 	}
 
@@ -5925,6 +6414,8 @@ static int gatt_ccc_discover(struct bt_conn *conn,
 	err = bt_gatt_discover(conn, params->disc_params);
 	if (err) {
 		LOG_DBG("CCC Discovery failed (err %d)", err);
+		/* Not in progress, so a later subscribe can retry */
+		params->disc_params->func = NULL;
 		return err;
 	}
 	return 0;
@@ -5942,7 +6433,21 @@ int bt_gatt_subscribe(struct bt_conn *conn,
 	__ASSERT(conn, "invalid parameters\n");
 	__ASSERT(params && params->notify,  "invalid parameters\n");
 	__ASSERT(params->value, "invalid parameters\n");
+
+	/* The CCC attribute follows the value attribute, so a value attribute at the last handle
+	 * has none, and an automatic CCC discovery can find one only if the end handle is after
+	 * the value attribute.
+	 */
+	if (params->value_handle == BT_ATT_LAST_ATTRIBUTE_HANDLE) {
+		return -EINVAL;
+	}
+
 #if defined(CONFIG_BT_GATT_AUTO_DISCOVER_CCC)
+	if (params->ccc_handle == BT_GATT_AUTO_DISCOVER_CCC_HANDLE &&
+	    params->end_handle <= params->value_handle) {
+		return -EINVAL;
+	}
+
 	__ASSERT(params->ccc_handle ||
 		 (params->end_handle && params->disc_params),
 		 "invalid parameters\n");
@@ -6542,9 +7047,13 @@ static uint8_t gatt_central_addr_res_rsp(struct bt_conn *conn, uint8_t err,
 
 	/* Any other error, or a malformed value, leaves the support unknown,
 	 * to be read again on the next connection.
+	 *
+	 * A read started before re-pairing may finish during key distribution.
+	 * Do not update or persist the working key record in that case.
 	 */
-
-	if (known && keys != NULL) {
+	if (known && keys != NULL && keys->keys != 0U &&
+	    conn->state == BT_CONN_CONNECTED &&
+	    !bt_smp_pairing_in_progress(conn)) {
 		keys->flags |= BT_KEYS_CENTRAL_ADDR_RES_KNOWN;
 		if (supported) {
 			keys->flags |= BT_KEYS_CENTRAL_ADDR_RES_SUPPORT;
@@ -6646,8 +7155,15 @@ void bt_gatt_encrypt_change(struct bt_conn *conn)
 	add_subscriptions(conn);
 #endif	/* CONFIG_BT_GATT_AUTO_RESUBSCRIBE */
 
-	/* Covers bonds that were created before the support was tracked */
-	gatt_read_central_addr_res(conn);
+	/* Covers bonds that were created before the support was tracked. During
+	 * pairing the key record can still be under the peer's RPA, and a store
+	 * there leaves a second record, so a bond created by the pairing is read
+	 * from central_addr_res_pairing_complete() instead.
+	 */
+	if (IS_ENABLED(CONFIG_BT_GATT_AUTO_READ_CENTRAL_ADDR_RES) &&
+	    !bt_smp_pairing_in_progress(conn)) {
+		gatt_read_central_addr_res(conn);
+	}
 
 	bt_gatt_foreach_attr(0x0001, 0xffff, update_ccc, &data);
 
@@ -6907,6 +7423,7 @@ static int cf_set(const char *name, size_t len_rd, settings_read_cb read_cb,
 	struct gatt_cf_cfg *cfg;
 	bt_addr_le_t addr;
 	const char *next;
+	bool is_reload;
 	ssize_t len;
 	int err;
 	uint8_t id;
@@ -6938,6 +7455,13 @@ static int cf_set(const char *name, size_t len_rd, settings_read_cb read_cb,
 	}
 
 	cfg = find_cf_cfg_by_addr(id, &addr);
+
+	/* On a later load, the change-aware state the host holds for a peer is
+	 * current: the stored one can lag behind it, for example until the work
+	 * item (db_hash.work) stores it after a database change.
+	 */
+	is_reload = (cfg != NULL) && atomic_test_bit(gatt_sc.flags, DB_HASH_LOAD_PROC);
+
 	if (!cfg) {
 		cfg = find_cf_cfg(NULL);
 		if (!cfg) {
@@ -6974,8 +7498,10 @@ static int cf_set(const char *name, size_t len_rd, settings_read_cb read_cb,
 					"defaulting peer status to change-unaware",
 					change_aware);
 				set_change_aware(cfg, false);
-			} else {
+			} else if (!is_reload) {
 				set_change_aware_no_store(cfg, change_aware);
+			} else {
+				/* The state in RAM is current */
 			}
 		}
 	} else {
@@ -7007,6 +7533,22 @@ static int db_hash_set(const char *name, size_t len_rd,
 
 static int db_hash_commit(void)
 {
+	/* Before GATT is initialized the database walk does not see the static
+	 * services yet. The "bt/" settings are loaded again after bt_enable(),
+	 * see commit_settings().
+	 */
+	if (!atomic_test_bit(gatt_flags, GATT_INITIALIZED)) {
+		return 0;
+	}
+
+	/* The stored hash was compared on an earlier load. Storing a hash that
+	 * changed since then is left to the work item (db_hash.work) that the
+	 * change scheduled, as on the first load.
+	 */
+	if (atomic_test_bit(gatt_sc.flags, DB_HASH_LOAD_PROC)) {
+		return 0;
+	}
+
 	atomic_set_bit(gatt_sc.flags, DB_HASH_LOAD);
 
 	/* Calculate the hash and compare it against the value loaded from

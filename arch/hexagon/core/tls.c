@@ -9,7 +9,7 @@
  * @brief Hexagon Thread-Local Storage (TLS) support
  *
  * TLS uses the UGP (User Global Pointer) register, which is saved and
- * restored in the switch frame by switch.S.
+ * restored with the switch context by switch.S.
  */
 
 #include <stdint.h>
@@ -18,6 +18,7 @@
 #include <zephyr/kernel_structs.h>
 #include <kernel_internal.h>
 #include <kernel_tls.h>
+#include <kernel_arch_func.h>
 #include <zephyr/sys/util.h>
 
 /*
@@ -37,8 +38,7 @@ size_t arch_tls_stack_setup(struct k_thread *new_thread, char *stack_ptr)
 	 *
 	 * so UGP has to point one past the rounded-up block, not at its
 	 * start; pointing it at the start places every thread-local a whole
-	 * block too low, on top of the switch frame that arch_new_thread()
-	 * builds just below.
+	 * block too low, onto the thread stack just below it.
 	 */
 	size_t block_size = ROUND_UP(z_tls_data_size(), TLS_BLOCK_ALIGN);
 	uintptr_t block;
@@ -51,13 +51,17 @@ size_t arch_tls_stack_setup(struct k_thread *new_thread, char *stack_ptr)
 	block = ROUND_DOWN((uintptr_t)stack_ptr - block_size, TLS_BLOCK_ALIGN);
 	z_tls_copy((char *)block);
 
-	/*
-	 * The UGP slot in the switch frame is set by arch_new_thread() after
-	 * the frame is constructed (switch_handle is not yet initialized at
-	 * this point).
-	 */
+	/* arch_new_thread() copies this to callee_saved.ugp. */
 	new_thread->tls = POINTER_TO_UINT(block + block_size);
 
 	/* Report everything consumed, including any alignment padding. */
 	return (size_t)((uintptr_t)stack_ptr - block);
+}
+
+void z_hexagon_boot_tls_init(char *stack_bottom)
+{
+	char *block = (char *)ROUND_UP((uintptr_t)stack_bottom, TLS_BLOCK_ALIGN);
+
+	z_tls_copy(block);
+	__asm__ volatile("ugp = %0" : : "r"(block + ROUND_UP(z_tls_data_size(), TLS_BLOCK_ALIGN)));
 }

@@ -204,7 +204,7 @@ static int wdt_npm10xx_init(const struct device *dev)
 		},                                                                                 \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &wdt_npm10xx_init, NULL, &wdt_npm10xx_data##n,                    \
+	DEVICE_DT_INST_DEFINE(n, wdt_npm10xx_init, NULL, &wdt_npm10xx_data##n,                     \
 			      &wdt_npm10xx_config##n, POST_KERNEL,                                 \
 			      CONFIG_WDT_NPM10XX_INIT_PRIORITY, &wdt_npm10xx_api);
 /* clang-format on */

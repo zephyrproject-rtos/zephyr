@@ -30,6 +30,9 @@ struct emul_rx_data {
 	struct k_work work;
 	struct k_fifo fifo_in;
 	struct k_fifo fifo_out;
+#ifdef CONFIG_POLL
+	struct k_poll_signal *sig;
+#endif
 };
 
 static int emul_rx_set_frmival(const struct device *dev, struct video_frmival *frmival)
@@ -131,6 +134,11 @@ static void emul_rx_worker(struct k_work *work)
 
 		/* Once the buffer is completed, submit it to the video buffer */
 		k_fifo_put(&data->fifo_out, vbuf);
+#ifdef CONFIG_POLL
+		if (data->sig != NULL) {
+			k_poll_signal_raise(data->sig, VIDEO_BUF_DONE);
+		}
+#endif
 	}
 }
 
@@ -185,6 +193,11 @@ static int emul_rx_flush(const struct device *dev, bool cancel)
 		/* Empty all the cancelled items */
 		while ((vbuf = k_fifo_get(&data->fifo_in, K_NO_WAIT))) {
 			k_fifo_put(&data->fifo_out, vbuf);
+#ifdef CONFIG_POLL
+			if (data->sig != NULL) {
+				k_poll_signal_raise(data->sig, VIDEO_BUF_ABORTED);
+			}
+#endif
 		}
 	} else {
 		/* Process all the remaining items from the queue */
@@ -193,6 +206,21 @@ static int emul_rx_flush(const struct device *dev, bool cancel)
 
 	return 0;
 }
+
+#ifdef CONFIG_POLL
+static int emul_rx_set_signal(const struct device *dev, struct k_poll_signal *sig)
+{
+	struct emul_rx_data *data = dev->data;
+
+	if (data->sig != NULL && sig != NULL) {
+		return -EALREADY;
+	}
+
+	data->sig = sig;
+
+	return 0;
+}
+#endif
 
 static DEVICE_API(video, emul_rx_driver_api) = {
 	.set_frmival = emul_rx_set_frmival,
@@ -205,6 +233,9 @@ static DEVICE_API(video, emul_rx_driver_api) = {
 	.enqueue = emul_rx_enqueue,
 	.dequeue = emul_rx_dequeue,
 	.flush = emul_rx_flush,
+#ifdef CONFIG_POLL
+	.set_signal = emul_rx_set_signal,
+#endif
 };
 
 int emul_rx_init(const struct device *dev)

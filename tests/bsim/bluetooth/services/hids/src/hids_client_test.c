@@ -624,11 +624,11 @@ static void test_ccc_validation(uint16_t ccc_handle)
 	static const uint8_t disabled[] = {0x00U, 0x00U};
 
 	gatt_write_expect_err(ccc_handle, indicate, sizeof(indicate),
-			      BT_ATT_ERR_CCC_IMPROPER_CONF);
+			      BT_ATT_ERR_WRITE_REQ_REJECTED);
 
 	/* Masking the Reserved bits does not make the indication bit acceptable */
 	gatt_write_expect_err(ccc_handle, indicate_reserved, sizeof(indicate_reserved),
-			      BT_ATT_ERR_CCC_IMPROPER_CONF);
+			      BT_ATT_ERR_WRITE_REQ_REJECTED);
 
 	/* A Reserved bit on its own is accepted and leaves the descriptor
 	 * disabled

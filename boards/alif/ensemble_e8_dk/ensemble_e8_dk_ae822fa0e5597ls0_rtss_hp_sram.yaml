@@ -9,6 +9,7 @@ vendor: alif
 toolchain:
   - zephyr
 supported:
+  - crc
   - flash
   - gpio
   - i2c
@@ -16,3 +17,4 @@ supported:
   - mspi
   - netif:eth
   - ptp_clock
+  - sdhc

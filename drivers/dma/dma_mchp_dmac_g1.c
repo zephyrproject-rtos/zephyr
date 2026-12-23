@@ -834,7 +834,7 @@ static DEVICE_API(dma, dma_mchp_api) = {
 	DMA_MCHP_IRQ_HANDLER_DECL(n);                                                              \
 	DMA_MCHP_DATA_DEFN(n);                                                                     \
 	DMA_MCHP_CONFIG_DEFN(n);                                                                   \
-	DEVICE_DT_INST_DEFINE(n, &dma_mchp_init, NULL, &dma_mchp_dev_data_##n,                     \
+	DEVICE_DT_INST_DEFINE(n, dma_mchp_init, NULL, &dma_mchp_dev_data_##n,                      \
 			      &dma_mchp_dev_config_##n, PRE_KERNEL_1, CONFIG_DMA_INIT_PRIORITY,    \
 			      &dma_mchp_api);                                                      \
 	DMA_MCHP_IRQ_HANDLER(n)

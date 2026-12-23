@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+name: Pull Request Compliance
+
+on:
+  pull_request:
+    types:
+      - opened
+      - edited
+      - reopened
+      # The checks do not look at the commits, but a check reported for an
+      # earlier head commit does not count for the new one.
+      - synchronize
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-compliance:
+    name: Check the pull request
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci/check_pr.py
+            scripts/ci/pr_checks/
+          sparse-checkout-cone-mode: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: 3.12
+
+      # The pull request is read from the event payload in GITHUB_EVENT_PATH.
+      - name: Run the checks
+        run: |
+          python -u scripts/ci/check_pr.py

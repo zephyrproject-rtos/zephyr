@@ -21,7 +21,7 @@ description: |
 compatible: "st,stm32u5-dma"
 
 include:
-  - name: st,stm32-dma.yaml
+  - name: st,stm32-dma-common.yaml
     property-blocklist:
       - st,mem2mem
       - dma-offset
@@ -67,7 +67,7 @@ examples:
      * the list and mapping of available DMA requests.
      */
     &spi1 {
-      dmas = <&gpdma 0 6 (STM32_DMA_PERIPH_RX | STM32_DMA_PRIORITY_MEDIUM)>,
-             <&gpdma 1 7 (STM32_DMA_PERIPH_TX | STM32_DMA_PRIORITY_MEDIUM)>;
+      dmas = <&gpdma 0 6 STM32_DMA_PRIORITY_MEDIUM>,
+             <&gpdma 1 7 STM32_DMA_PRIORITY_MEDIUM>;
       dma-names = "rx", "tx";
     };

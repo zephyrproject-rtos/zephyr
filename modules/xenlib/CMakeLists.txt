@@ -3,7 +3,7 @@
 # SPDX-FileCopyrightText: 2023 EPAM Systems
 # Author: Volodymyr Babchuk <volodymyr_babchuk@epam.com>
 
-if(CONFIG_XENLIB)
+if(CONFIG_XEN)
 
   set(ZEPHYR_XENLIB_DIR ${ZEPHYR_CURRENT_MODULE_DIR})
 
@@ -17,6 +17,7 @@ if(CONFIG_XENLIB)
 
   add_subdirectory(osal)
   add_subdirectory_ifdef(CONFIG_XEN_STORE_COMMON xenstore-common)
+  add_subdirectory_ifdef(CONFIG_XEN_STORE_CLIENT xenstore-client)
   add_subdirectory_ifdef(CONFIG_XEN_STORE_SRV xenstore-srv)
   add_subdirectory_ifdef(CONFIG_XEN_DOMAIN_MANAGEMENT xen-dom-mgmt)
   add_subdirectory_ifdef(CONFIG_XEN_SHELL xen-shell-cmd)

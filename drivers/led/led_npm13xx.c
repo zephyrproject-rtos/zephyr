@@ -92,7 +92,7 @@ static int led_npm13xx_init(const struct device *dev)
 			 DT_INST_ENUM_IDX(n, nordic_led1_mode),                                    \
 			 DT_INST_ENUM_IDX(n, nordic_led2_mode)}};                                  \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &led_npm13xx_init, NULL, NULL, &led_##partno##_config##n,         \
+	DEVICE_DT_INST_DEFINE(n, led_npm13xx_init, NULL, NULL, &led_##partno##_config##n,          \
 			      POST_KERNEL, CONFIG_LED_INIT_PRIORITY, &led_npm13xx_api);
 
 #define DT_DRV_COMPAT nordic_npm1300_led

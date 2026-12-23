@@ -814,6 +814,8 @@ static bool ipv4_nat_process(struct npf_test *test, struct net_pkt *pkt)
 
 	do_snat(pkt, iphdr, l4hdr, entry);
 match:
+	/* The translation changed the payload: a received payload sum is stale */
+	net_pkt_clear_rx_payload_sum(pkt);
 	net_pkt_lladdr_clear(pkt);
 	net_pkt_cursor_restore(pkt, &backup);
 	return true;

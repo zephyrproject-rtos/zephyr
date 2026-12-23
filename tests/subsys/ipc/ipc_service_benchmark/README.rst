@@ -49,6 +49,6 @@ The test uses sysbuild. Select the backend via the Twister scenario name or
        -T tests/subsys/ipc/ipc_service_benchmark \
        --test tests.ipc.ipc_service.benchmark.icbmsg
 
-Supported platforms are listed in ``testcase.yaml`` (for example
+Supported platforms are listed in ``tests.yaml`` (for example
 ``nrf5340dk/nrf5340/cpuapp``, ``nrf54l15dk/nrf54l15/cpuapp``, and
 ``nrf54h20dk/nrf54h20/cpuapp`` with remote ``cpurad``).

@@ -1,0 +1,22 @@
+/*
+ * Copyright (c) 2026 GigaDevice Semiconductor Inc.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <dt-bindings/pinctrl/gd32h75ey(m)xx-pinctrl.h>
+
+&pinctrl {
+	ckout0_default: ckout0_default {
+		group1 {
+			pinmux = <CK_OUT0_PA8>;
+			slew-rate = "max-speed-200mhz";
+		};
+	};
+
+	usart2_default: usart2_default {
+		group1 {
+			pinmux = <USART2_TX_PB10>, <USART2_RX_PB11>;
+		};
+	};
+};

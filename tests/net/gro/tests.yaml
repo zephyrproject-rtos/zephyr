@@ -1,0 +1,24 @@
+common:
+  depends_on: netif
+  min_ram: 128
+  tags:
+    - net
+    - tcp
+    - gro
+tests:
+  net.gro: {}
+  net.gro.variable_bufs:
+    extra_configs:
+      - CONFIG_NET_BUF_VARIABLE_DATA_SIZE=y
+      - CONFIG_NET_PKT_BUF_RX_DATA_POOL_SIZE=65536
+      - CONFIG_NET_PKT_BUF_TX_DATA_POOL_SIZE=16384
+  net.gro.max_size:
+    extra_configs:
+      - CONFIG_NET_GRO_MAX_SEGS=64
+      - CONFIG_NET_PKT_RX_COUNT=80
+      - CONFIG_NET_BUF_RX_COUNT=800
+  net.gro.rx_threads:
+    extra_configs:
+      - CONFIG_NET_TC_RX_COUNT=3
+      # Each queue gets PKT_RX_COUNT / 3 slots, the longest burst is 18
+      - CONFIG_NET_PKT_RX_COUNT=60

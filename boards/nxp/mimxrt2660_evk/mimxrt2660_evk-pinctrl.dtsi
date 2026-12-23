@@ -245,4 +245,199 @@
 			bias-pull-up;
 		};
 	};
+
+	pinmux_usdhc1: pinmux_usdhc1 {
+		group0 {
+			pinmux = <&main__iomuxc_pio7_5_comm_usdhc1_clk>;
+			drive-strength = "50-ohm";
+			slew-rate = "medium";
+			input-enable;
+			bias-disable;
+		};
+
+		group1 {
+			pinmux = <&main__iomuxc_pio7_4_comm_usdhc1_cmd>,
+				 <&main__iomuxc_pio7_0_comm_usdhc1_dat0>,
+				 <&main__iomuxc_pio7_1_comm_usdhc1_dat1>,
+				 <&main__iomuxc_pio7_2_comm_usdhc1_dat2>,
+				 <&main__iomuxc_pio7_3_comm_usdhc1_dat3>;
+			drive-strength = "50-ohm";
+			slew-rate = "medium";
+			input-enable;
+			bias-pull-up;
+		};
+	};
+
+	/* 25 MHz: SDR12 / SDR25 */
+	pinmux_usdhc1_slow: pinmux_usdhc1_slow {
+		group0 {
+			pinmux = <&main__iomuxc_pio7_5_comm_usdhc1_clk>;
+			drive-strength = "100-ohm";
+			slew-rate = "low";
+			input-enable;
+			bias-disable;
+		};
+
+		group1 {
+			pinmux = <&main__iomuxc_pio7_4_comm_usdhc1_cmd>,
+				 <&main__iomuxc_pio7_0_comm_usdhc1_dat0>,
+				 <&main__iomuxc_pio7_1_comm_usdhc1_dat1>,
+				 <&main__iomuxc_pio7_2_comm_usdhc1_dat2>,
+				 <&main__iomuxc_pio7_3_comm_usdhc1_dat3>;
+			drive-strength = "100-ohm";
+			slew-rate = "low";
+			input-enable;
+			bias-pull-up;
+		};
+	};
+
+	/* 50 MHz: SDR50 */
+	pinmux_usdhc1_med: pinmux_usdhc1_med {
+		group0 {
+			pinmux = <&main__iomuxc_pio7_5_comm_usdhc1_clk>;
+			drive-strength = "50-ohm";
+			slew-rate = "fast";
+			input-enable;
+			bias-disable;
+		};
+
+		group1 {
+			pinmux = <&main__iomuxc_pio7_4_comm_usdhc1_cmd>,
+				 <&main__iomuxc_pio7_0_comm_usdhc1_dat0>,
+				 <&main__iomuxc_pio7_1_comm_usdhc1_dat1>,
+				 <&main__iomuxc_pio7_2_comm_usdhc1_dat2>,
+				 <&main__iomuxc_pio7_3_comm_usdhc1_dat3>;
+			drive-strength = "50-ohm";
+			slew-rate = "fast";
+			input-enable;
+			bias-pull-up;
+		};
+	};
+
+	/* Over 100 MHz: SDR104 / HS200 */
+	pinmux_usdhc1_fast: pinmux_usdhc1_fast {
+		group0 {
+			pinmux = <&main__iomuxc_pio7_5_comm_usdhc1_clk>;
+			drive-strength = "33-ohm";
+			slew-rate = "high";
+			input-enable;
+			bias-disable;
+		};
+
+		group1 {
+			pinmux = <&main__iomuxc_pio7_4_comm_usdhc1_cmd>,
+				 <&main__iomuxc_pio7_0_comm_usdhc1_dat0>,
+				 <&main__iomuxc_pio7_1_comm_usdhc1_dat1>,
+				 <&main__iomuxc_pio7_2_comm_usdhc1_dat2>,
+				 <&main__iomuxc_pio7_3_comm_usdhc1_dat3>;
+			drive-strength = "33-ohm";
+			slew-rate = "high";
+			input-enable;
+			bias-pull-up;
+		};
+	};
+
+	pinmux_usdhc1_dat3_nopull: pinmux_usdhc1_dat3_nopull {
+		group0 {
+			pinmux = <&main__iomuxc_pio7_5_comm_usdhc1_clk>;
+
+			drive-strength = "33-ohm";
+			slew-rate = "high";
+			input-enable;
+			bias-disable;
+		};
+
+		group1 {
+			pinmux = <&main__iomuxc_pio7_4_comm_usdhc1_cmd>,
+				 <&main__iomuxc_pio7_0_comm_usdhc1_dat0>,
+				 <&main__iomuxc_pio7_1_comm_usdhc1_dat1>,
+				 <&main__iomuxc_pio7_2_comm_usdhc1_dat2>;
+
+			drive-strength = "33-ohm";
+			slew-rate = "high";
+			input-enable;
+			bias-pull-up;
+		};
+
+		group2 {
+			pinmux = <&main__iomuxc_pio7_3_comm_usdhc1_dat3>;
+
+			drive-strength = "33-ohm";
+			slew-rate = "high";
+			input-enable;
+			bias-disable;
+		};
+	};
+
+	/* LPADC0: CH0A = PIO3_0 (J94 pin 13), CH0B = PIO3_1 (J94 pin 14). */
+	pinmux_adc0: pinmux_adc0 {
+		group0 {
+			pinmux = <&main__iomuxc_pio3_0_hsp_adc0_ch0a>,
+				 <&main__iomuxc_pio3_1_hsp_adc0_ch0b>;
+		};
+	};
+
+	/* FlexCAN1 on PIO2_16 (TX) / PIO2_17 (RX), to the TJA1040 transceiver U44. */
+	pinmux_flexcan1: pinmux_flexcan1 {
+		group0 {
+			pinmux = <&main__iomuxc_pio2_16_hsp_flexcan1_can_tx>,
+				 <&main__iomuxc_pio2_17_hsp_flexcan1_can_rx>;
+			input-enable;
+		};
+	};
+
+	/* Reserved J73 interface; requires board rework from XSPI1 PSRAM. */
+	pinmux_sramc: pinmux-sramc {
+		group-data {
+			pinmux = <&main__iomuxc_pio5_1_main_ahb_sramc_sramc_da00>,
+				 <&main__iomuxc_pio5_2_main_ahb_sramc_sramc_da01>,
+				 <&main__iomuxc_pio5_3_main_ahb_sramc_sramc_da02>,
+				 <&main__iomuxc_pio5_4_main_ahb_sramc_sramc_da03>,
+				 <&main__iomuxc_pio5_5_main_ahb_sramc_sramc_da04>,
+				 <&main__iomuxc_pio5_6_main_ahb_sramc_sramc_da05>,
+				 <&main__iomuxc_pio5_7_main_ahb_sramc_sramc_da06>,
+				 <&main__iomuxc_pio5_8_main_ahb_sramc_sramc_da07>,
+				 <&main__iomuxc_pio5_9_main_ahb_sramc_sramc_da08>,
+				 <&main__iomuxc_pio5_10_main_ahb_sramc_sramc_da09>,
+				 <&main__iomuxc_pio5_11_main_ahb_sramc_sramc_da10>,
+				 <&main__iomuxc_pio5_12_main_ahb_sramc_sramc_da11>,
+				 <&main__iomuxc_pio5_13_main_ahb_sramc_sramc_da12>,
+				 <&main__iomuxc_pio5_14_main_ahb_sramc_sramc_da13>,
+				 <&main__iomuxc_pio5_15_main_ahb_sramc_sramc_da14>,
+				 <&main__iomuxc_pio5_16_main_ahb_sramc_sramc_da15>;
+			slew-rate = "high";
+			input-enable;
+		};
+
+		group-control {
+			pinmux = <&main__iomuxc_pio5_0_main_ahb_sramc_sramc_cs0>,
+				 <&main__iomuxc_pio5_17_main_ahb_sramc_sramc_web>,
+				 <&main__iomuxc_pio5_18_main_ahb_sramc_sramc_oeb>,
+				 <&main__iomuxc_pio5_19_main_ahb_sramc_sramc_advb>;
+			slew-rate = "high";
+		};
+
+		group-wait {
+			pinmux = <&main__iomuxc_pio5_20_main_ahb_sramc_sramc_wp0>;
+			input-enable;
+		};
+	};
+
+	/*
+	 * SAI0 on PIO2_0..6 for the WM8962 codec (U56); MCLK, RX_BCLK and
+	 * RX_SYNC pass through mux U41, which defaults to SAI0.
+	 */
+	pinmux_sai0: pinmux_sai0 {
+		group0 {
+			pinmux = <&main__iomuxc_pio2_0_audio_sai0_tx_data0>,
+				 <&main__iomuxc_pio2_1_audio_sai0_rx_data0>,
+				 <&main__iomuxc_pio2_2_audio_sai0_tx_bclk>,
+				 <&main__iomuxc_pio2_3_audio_sai0_tx_sync>,
+				 <&main__iomuxc_pio2_4_audio_sai0_mclk>,
+				 <&main__iomuxc_pio2_5_audio_sai0_rx_bclk>,
+				 <&main__iomuxc_pio2_6_audio_sai0_rx_sync>;
+			slew-rate = "low";
+			input-enable;
+		};
+	};
 };

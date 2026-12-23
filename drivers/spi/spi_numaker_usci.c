@@ -163,6 +163,8 @@ static bool spi_numaker_usci_remain_words(struct spi_numaker_usci_data *data)
 static int spi_numaker_usci_transceive(const struct device *dev, const struct spi_config *config,
 	const struct spi_buf_set *tx_bufs, const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_numaker_usci_data *data = dev->data;
 	struct spi_context *ctx = &data->ctx;
 	int ret;
@@ -217,6 +219,8 @@ done:
 
 static int spi_numaker_usci_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_numaker_usci_data *data = dev->data;
 	struct spi_context *ctx = &data->ctx;
 
@@ -238,6 +242,8 @@ static DEVICE_API(spi, spi_numaker_usci_driver_api) = {
 
 static int spi_numaker_usci_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_numaker_usci_data *data = dev->data;
 	const struct spi_numaker_usci_config *dev_cfg = dev->config;
 	int err = 0;

@@ -10,7 +10,14 @@
 #include <zephyr/arch/hexagon/hvx.h>
 
 #define VEC_WORDS   32U
-#define DUMP_VECS   36U
+#define NUM_VREGS   32U
+#define NUM_QREGS   4U
+#ifdef HEXAGON_HVX_QFEXT
+/* Followed by the qfext bits of each V register */
+#define DUMP_VECS   (NUM_VREGS + NUM_QREGS + NUM_VREGS)
+#else
+#define DUMP_VECS   (NUM_VREGS + NUM_QREGS)
+#endif
 #define DUMP_WORDS  (DUMP_VECS * VEC_WORDS)
 #define MAX_CONTEXTS 8U
 /* More HVX threads than contexts, so some get saved and restored */
@@ -63,6 +70,30 @@ static bool dump_matches(const uint32_t *buf, uint32_t seed)
 			}
 		}
 	}
+
+#ifdef HEXAGON_HVX_QFEXT
+	const size_t vec_bytes = VEC_WORDS * sizeof(uint32_t);
+	const uint8_t *qfext = &q[NUM_QREGS * vec_bytes];
+	/* V31 has the qfext bits of V30 */
+	const uint32_t last_src = NUM_VREGS - 2U;
+
+	for (uint32_t v = 0U; v < NUM_VREGS; v++) {
+		uint32_t src = MIN(v, last_src);
+
+		for (size_t b = 0U; b < vec_bytes; b++) {
+			uint32_t shift = BITS_PER_BYTE * (b % sizeof(uint32_t));
+			uint8_t src_byte = (uint8_t)((seed + src) >> shift);
+			bool set = (src_byte & BIT(src % BITS_PER_BYTE)) != 0U;
+			uint8_t expected = set ? 0xffU : 0U;
+
+			if (qfext[(v * vec_bytes) + b] != expected) {
+				printk("V%u qfext byte %zu: 0x%02x, expected 0x%02x\n", v, b,
+				       qfext[(v * vec_bytes) + b], expected);
+				return false;
+			}
+		}
+	}
+#endif
 
 	return true;
 }

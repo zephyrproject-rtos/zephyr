@@ -2162,14 +2162,22 @@ static int build_server_hello(struct quic_tls_context *ctx,
 	return 0;
 }
 
+#define TLS_HANDSHAKE_HEADER_LEN 4U
+
+/* The QUIC service thread builds these replies serially, and the send
+ * callback copies each message before the buffer is reused.
+ */
+static uint8_t tls_tx_buf[DIV_ROUND_UP(CONFIG_QUIC_CRYPTO_RX_BUFFER_SIZE, 2)];
+
 /*
- * Wrap message with handshake header
+ * Wrap a message with its handshake header. The caller may build the body
+ * directly after the header.
  */
 static int wrap_handshake_message(uint8_t msg_type,
 				  const uint8_t *msg, size_t msg_len,
 				  uint8_t *out, size_t out_size, size_t *out_len)
 {
-	if (out_size < msg_len + 4) {
+	if (out_size < msg_len + TLS_HANDSHAKE_HEADER_LEN) {
 		return -ENOBUFS;
 	}
 
@@ -2177,9 +2185,11 @@ static int wrap_handshake_message(uint8_t msg_type,
 	out[1] = (msg_len >> 16) & 0xFF;
 	out[2] = (msg_len >> 8) & 0xFF;
 	out[3] = msg_len & 0xFF;
-	memcpy(&out[4], msg, msg_len);
+	if (msg != &out[TLS_HANDSHAKE_HEADER_LEN]) {
+		memcpy(&out[TLS_HANDSHAKE_HEADER_LEN], msg, msg_len);
+	}
 
-	*out_len = msg_len + 4;
+	*out_len = msg_len + TLS_HANDSHAKE_HEADER_LEN;
 
 	return 0;
 }
@@ -3341,17 +3351,15 @@ out:
  * Send client's Certificate and CertificateVerify messages
  * Called when server requested client authentication via CertificateRequest
  *
- * Uses endpoint's rx_buffer as scratch space to avoid large stack allocations.
- * The rx_buffer (4096 bytes) is not used during handshake message sending.
+ * The receive buffer still holds CRYPTO bytes for retransmission checks.
+ * Build each outgoing message in the transmit buffer after its header.
  */
-static int send_client_certificate(struct quic_tls_context *ctx)
+ZTESTABLE_STATIC int send_client_certificate(struct quic_tls_context *ctx)
 {
-	struct quic_endpoint *ep = ctx->ep;
-	size_t buf_size = sizeof(ep->crypto.rx_buffer);
-	uint8_t *msg_buf = ep->crypto.rx_buffer;
-	size_t msg_buf_size = buf_size / 2;
-	uint8_t *wrapped = ep->crypto.rx_buffer + msg_buf_size;
-	size_t wrapped_size = buf_size - msg_buf_size;
+	uint8_t *wrapped = tls_tx_buf;
+	size_t wrapped_size = sizeof(tls_tx_buf);
+	uint8_t *msg_buf = wrapped + TLS_HANDSHAKE_HEADER_LEN;
+	size_t msg_buf_size = wrapped_size - TLS_HANDSHAKE_HEADER_LEN;
 	size_t msg_len, wrapped_len;
 	int ret;
 
@@ -3749,21 +3757,25 @@ static int quic_tls_note_handshake_complete(struct quic_tls_context *ctx)
 	return tls_derive_resumption_master_secret(ctx);
 }
 
+/* RFC 8446 ch. 4.3.2: a server that authenticates with a PSK does not
+ * send a CertificateRequest.
+ */
+static bool server_requests_client_cert(const struct quic_tls_context *ctx)
+{
+	return !ctx->use_psk_key_schedule && ctx->options.verify_level > 0;
+}
+
 /*
  * Build and send EncryptedExtensions, Certificate, CertificateVerify, Finished
  *
- * Uses endpoint's rx_buffer as scratch space to avoid large stack allocations.
- * The rx_buffer (4096 bytes) is not used during handshake message sending.
- * Buffer is split: first half for message building, second half for wrapped output.
+ * Preserve received CRYPTO bytes for retransmission checks.
  */
 static int send_server_handshake_flight(struct quic_tls_context *ctx)
 {
-	struct quic_endpoint *ep = ctx->ep;
-	size_t buf_size = sizeof(ep->crypto.rx_buffer);
-	uint8_t *msg_buf = ep->crypto.rx_buffer;
-	size_t msg_buf_size = buf_size / 2;
-	uint8_t *wrapped = ep->crypto.rx_buffer + msg_buf_size;
-	size_t wrapped_size = buf_size - msg_buf_size;
+	uint8_t *wrapped = tls_tx_buf;
+	size_t wrapped_size = sizeof(tls_tx_buf);
+	uint8_t *msg_buf = wrapped + TLS_HANDSHAKE_HEADER_LEN;
+	size_t msg_buf_size = wrapped_size - TLS_HANDSHAKE_HEADER_LEN;
 	size_t msg_len, wrapped_len;
 	int ret;
 
@@ -3795,7 +3807,7 @@ static int send_server_handshake_flight(struct quic_tls_context *ctx)
 	}
 
 	/* 2. CertificateRequest (optional, if we want client cert) */
-	if (!ctx->use_psk_key_schedule && ctx->options.verify_level > 0) {
+	if (server_requests_client_cert(ctx)) {
 		ret = build_certificate_request(ctx, msg_buf, msg_buf_size, &msg_len);
 		if (ret != 0) {
 			return ret;
@@ -4320,19 +4332,15 @@ static int handle_server_hello(struct quic_tls_context *ctx,
 
 /*
  * Process ClientHello and generate server response
- *
- * Uses endpoint's rx_buffer as scratch space to avoid large stack allocations.
  */
 static int handle_client_hello(struct quic_tls_context *ctx,
 			       const uint8_t *msg, size_t msg_len,
 			       const uint8_t *full_msg, size_t full_msg_len)
 {
-	struct quic_endpoint *ep = ctx->ep;
-	size_t buf_size = sizeof(ep->crypto.rx_buffer);
-	uint8_t *server_hello = ep->crypto.rx_buffer;
-	size_t server_hello_size = buf_size / 2;
-	uint8_t *wrapped = ep->crypto.rx_buffer + server_hello_size;
-	size_t wrapped_size = buf_size - server_hello_size;
+	uint8_t *wrapped = tls_tx_buf;
+	size_t wrapped_size = sizeof(tls_tx_buf);
+	uint8_t *server_hello = wrapped + TLS_HANDSHAKE_HEADER_LEN;
+	size_t server_hello_size = wrapped_size - TLS_HANDSHAKE_HEADER_LEN;
 	size_t sh_len, wrapped_len;
 	int ret;
 
@@ -4441,7 +4449,8 @@ static int handle_client_hello(struct quic_tls_context *ctx,
 		return ret;
 	}
 
-	ctx->state = QUIC_TLS_STATE_WAIT_FINISHED;
+	ctx->state = server_requests_client_cert(ctx) ? QUIC_TLS_STATE_WAIT_CERT :
+							 QUIC_TLS_STATE_WAIT_FINISHED;
 
 	return 0;
 }
@@ -4950,6 +4959,75 @@ static int verify_certificate_verify(struct quic_tls_context *ctx,
 }
 
 /*
+ * RFC 8446 ch. 4: "A peer which receives a handshake message in an
+ * unexpected order MUST abort the handshake with an "unexpected_message"
+ * alert." The state tells which message may come next, and the message
+ * must be carried at the encryption level that belongs to it.
+ */
+ZTESTABLE_STATIC int tls_check_message_order(const struct quic_tls_context *ctx,
+					     enum quic_secret_level level,
+					     uint8_t msg_type)
+{
+	enum quic_secret_level expected_level = QUIC_SECRET_LEVEL_HANDSHAKE;
+	bool is_server = ctx->ep->is_server;
+	bool allowed = false;
+
+	switch (ctx->state) {
+	case QUIC_TLS_STATE_WAIT_CLIENT_HELLO:
+		expected_level = QUIC_SECRET_LEVEL_INITIAL;
+		allowed = is_server && msg_type == TLS_HS_CLIENT_HELLO;
+		break;
+
+	case QUIC_TLS_STATE_WAIT_SERVER_HELLO:
+		expected_level = QUIC_SECRET_LEVEL_INITIAL;
+		allowed = !is_server && msg_type == TLS_HS_SERVER_HELLO;
+		break;
+
+	case QUIC_TLS_STATE_WAIT_ENCRYPTED_EXTENSIONS:
+		allowed = !is_server && msg_type == TLS_HS_ENCRYPTED_EXTENSIONS;
+		break;
+
+	case QUIC_TLS_STATE_WAIT_CERT:
+		/* A client takes one CertificateRequest before the Certificate */
+		allowed = msg_type == TLS_HS_CERTIFICATE ||
+			  (!is_server && !ctx->server_requested_cert &&
+			   msg_type == TLS_HS_CERTIFICATE_REQUEST);
+		break;
+
+	case QUIC_TLS_STATE_WAIT_CERT_VERIFY:
+		allowed = msg_type == TLS_HS_CERTIFICATE_VERIFY;
+		break;
+
+	case QUIC_TLS_STATE_WAIT_FINISHED:
+		allowed = msg_type == TLS_HS_FINISHED;
+		break;
+
+	case QUIC_TLS_STATE_CONNECTED:
+		/* RFC 9001 ch. 4.4: "clients MUST treat receipt of such
+		 * messages as a connection error of type PROTOCOL_VIOLATION".
+		 */
+		if (!is_server && msg_type == TLS_HS_CERTIFICATE_REQUEST) {
+			return -EPROTO;
+		}
+
+		expected_level = QUIC_SECRET_LEVEL_APPLICATION;
+		allowed = !is_server && msg_type == TLS_HS_NEW_SESSION_TICKET;
+		break;
+
+	default:
+		break;
+	}
+
+	if (!allowed || level != expected_level) {
+		NET_DBG("[%p] Unexpected handshake message %u at level %d in state %d",
+			ctx, msg_type, level, ctx->state);
+		return -ENOMSG;
+	}
+
+	return 0;
+}
+
+/*
  * Process a single handshake message
  */
 ZTESTABLE_STATIC int process_handshake_message(struct quic_tls_context *ctx,
@@ -4988,6 +5066,10 @@ ZTESTABLE_STATIC int process_handshake_message(struct quic_tls_context *ctx,
 		if (ret != 0) {
 			return ret;
 		}
+
+		/* RFC 8446 ch. 4.4.2: no Certificate in a PSK handshake */
+		ctx->state = ctx->use_psk_key_schedule ? QUIC_TLS_STATE_WAIT_FINISHED :
+							 QUIC_TLS_STATE_WAIT_CERT;
 		break;
 
 	case TLS_HS_CERTIFICATE:
@@ -5012,6 +5094,10 @@ ZTESTABLE_STATIC int process_handshake_message(struct quic_tls_context *ctx,
 				return ret;
 			}
 		}
+
+		/* An empty Certificate is followed by no CertificateVerify */
+		ctx->state = ctx->peer_cert_len > 0 ? QUIC_TLS_STATE_WAIT_CERT_VERIFY :
+						      QUIC_TLS_STATE_WAIT_FINISHED;
 		break;
 
 	case TLS_HS_CERTIFICATE_VERIFY:
@@ -5030,6 +5116,8 @@ ZTESTABLE_STATIC int process_handshake_message(struct quic_tls_context *ctx,
 		if (ret != 0) {
 			return ret;
 		}
+
+		ctx->state = QUIC_TLS_STATE_WAIT_FINISHED;
 		break;
 
 	case TLS_HS_CERTIFICATE_REQUEST:
@@ -5127,12 +5215,12 @@ ZTESTABLE_STATIC int process_handshake_message(struct quic_tls_context *ctx,
 
 	case TLS_HS_KEY_UPDATE:
 		/* RFC 9001 Section 6: the TLS KeyUpdate message MUST NOT be used
-		 * in QUIC; treat it as a protocol violation rather than silently
-		 * ignoring it (QUIC does its own key update via the key phase
-		 * bit).
+		 * in QUIC, and its receipt is a connection error of type 0x010a,
+		 * the unexpected_message alert (QUIC does its own key update via
+		 * the key phase bit).
 		 */
 		NET_DBG("[%p] Rejecting TLS KeyUpdate (prohibited in QUIC)", ctx);
-		return -EPROTO;
+		return -ENOMSG;
 
 	default:
 		NET_DBG("Unknown handshake message type (%d)", msg_type);
@@ -5142,7 +5230,7 @@ ZTESTABLE_STATIC int process_handshake_message(struct quic_tls_context *ctx,
 	return 0;
 }
 
-static void quic_tls_free(struct quic_tls_context *ctx)
+ZTESTABLE_STATIC void quic_tls_free(struct quic_tls_context *ctx)
 {
 	if (ctx->ecdh_key_id != 0) {
 		psa_destroy_key(ctx->ecdh_key_id);
@@ -6604,10 +6692,14 @@ static int quic_tls_process(struct quic_tls_context *ctx,
 			return QUIC_HANDSHAKE_IN_PROGRESS;
 		}
 
-		/* Process message, pass both body and full message with header */
-		ret = process_handshake_message(ctx, msg_type,
-						&data[pos + 4], msg_len,
-						&data[pos], 4 + msg_len);
+		ret = tls_check_message_order(ctx, level, msg_type);
+		if (ret == 0) {
+			/* Process message, pass both body and full message with header */
+			ret = process_handshake_message(ctx, msg_type,
+							&data[pos + 4], msg_len,
+							&data[pos], 4 + msg_len);
+		}
+
 		if (ret < 0) {
 			if (consumed) {
 				*consumed = pos;
@@ -6738,7 +6830,7 @@ static int quic_tls_send_client_hello(struct quic_tls_context *ctx,
  *
  * Uses endpoint's rx_buffer as scratch space to avoid large stack allocations.
  */
-static int quic_tls_client_start(struct quic_tls_context *ctx)
+ZTESTABLE_STATIC int quic_tls_client_start(struct quic_tls_context *ctx)
 {
 	int ret;
 

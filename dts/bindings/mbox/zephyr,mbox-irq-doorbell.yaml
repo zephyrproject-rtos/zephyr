@@ -1,0 +1,51 @@
+# SPDX-FileCopyrightText: 2026 Muhammad Waleed Badar
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Signal-only mailbox between operating systems that run on different
+  cores and share one interrupt controller, such as Zephyr and Linux on
+  one GIC distributor.
+
+  Each channel uses two interrupt lines that no device drives. Sending on
+  channel n sets tx-irqs[n] pending, a line the other side owns. The
+  interrupt at index n of "interrupts" is the line the other side sets
+  pending to signal this core; it must be edge-triggered.
+
+  The interrupt controller must deliver a line set pending by one core
+  to the core the line is routed to.
+
+compatible: "zephyr,mbox-irq-doorbell"
+
+include: [base.yaml, mailbox-controller.yaml]
+
+properties:
+  interrupts:
+    required: true
+
+  tx-irqs:
+    type: array
+    required: true
+    description: |
+      Interrupt numbers set pending to signal the other side, one per
+      channel, counted from tx-irq-offset.
+
+  tx-irq-offset:
+    type: int
+    default: 0
+    description: |
+      Added to each tx-irqs entry to get the interrupt number. With 32,
+      tx-irqs holds GIC SPI numbers.
+
+mbox-cells:
+  - channel
+
+examples:
+  - |
+    /* Receive on GIC SPI 220, signal the other side on SPI 221 */
+    mbox {
+        compatible = "zephyr,mbox-irq-doorbell";
+        interrupts = <GIC_SPI 220 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>;
+        tx-irqs = <221>;
+        tx-irq-offset = <32>;
+        #mbox-cells = <1>;
+    };

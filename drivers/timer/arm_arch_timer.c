@@ -16,7 +16,17 @@
  * the ISR masks in tickless mode.
  */
 #define TIMER_CORE_BACKEND_COMPARE_ORDERED
-#define TIMER_CORE_COUNTER_WIDTH 64
+#define TIMER_CORE_COUNTER_WIDTH CONFIG_ARM_ARCH_TIMER_COUNTER_WIDTH
+
+#if CONFIG_ARM_ARCH_TIMER_COUNTER_WIDTH < 64
+/*
+ * The architecture guarantees that the system counter doesn't roll over for
+ * at least 40 years, and the counter register reads as a whole in a single
+ * access. So the raw count is the 64-bit cycle count, with no need for the
+ * core to extend it across the counter wrap under the clock lock.
+ */
+#define TIMER_CORE_HAVE_CYCLE_GET_64
+#endif
 
 static inline uint64_t timer_driver_cycle_get(void)
 {
@@ -30,6 +40,13 @@ static inline void timer_driver_set_compare(uint64_t cycles)
 }
 
 #include "system_timer_generic.h"
+
+#if CONFIG_ARM_ARCH_TIMER_COUNTER_WIDTH < 64
+uint64_t sys_clock_cycle_get_64(void)
+{
+	return timer_driver_cycle_get();
+}
+#endif
 
 #if defined(CONFIG_TEST)
 const int32_t z_sys_timer_irq_for_test = ARM_ARCH_TIMER_IRQ;

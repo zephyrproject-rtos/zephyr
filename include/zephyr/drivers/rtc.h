@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2023 Trackunit Corporation
  * Copyright (c) 2023 Bjarki Arge Andreasen
+ * Copyright (c) 2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -18,7 +19,7 @@
  * @brief Interfaces for real-time clocks (RTC).
  * @defgroup rtc_interface RTC
  * @since 3.4
- * @version 0.1.0
+ * @version 0.1.1
  * @ingroup io_interfaces
  * @{
  *
@@ -58,11 +59,9 @@ extern "C" {
 /**
  * @brief Structure for storing date and time values with sub-second precision.
  *
- * @details The structure is 1-1 mapped to the struct tm for the members
- * \p tm_sec to \p tm_isdst making it compatible with the standard time library.
- *
- * @note Use \ref rtc_time_to_tm() to safely cast from a \ref rtc_time
- * pointer to a \ref tm pointer.
+ * The members @p tm_sec through @p tm_isdst have the same meaning as in @ref tm "struct tm".
+ * The structures are not interchangeable. Use rtc_time_to_tm() and rtc_time_from_tm() to
+ * copy between them instead of casting their pointers.
  */
 struct rtc_time {
 	int tm_sec;	/**< Seconds [0, 59] */
@@ -538,18 +537,35 @@ static inline int z_impl_rtc_get_calibration(const struct device *dev, int32_t *
  */
 
 /**
- * @brief Forward declaration of struct tm for \ref rtc_time_to_tm().
+ * @brief Forward declaration of the standard broken-down time structure.
  */
 struct tm;
 
 /**
- * @brief Convenience function for safely casting a \ref rtc_time pointer
- * to a \ref tm pointer.
+ * @brief Copy RTC calendar time to a standard broken-down time structure.
+ *
+ * Copy the nine standard calendar fields without changing their values. The @p tm_nsec
+ * member is ignored, and any libc-specific members of the destination are zero-initialized.
+ *
+ * @kconfig_dep{CONFIG_RTC}
+ *
+ * @param timeptr Source RTC time with all nine calendar fields initialized. Must not be NULL.
+ * @param tmptr Destination allocated by the caller. Must not be NULL.
  */
-static inline struct tm *rtc_time_to_tm(struct rtc_time *timeptr)
-{
-	return (struct tm *)timeptr;
-}
+void rtc_time_to_tm(const struct rtc_time *timeptr, struct tm *tmptr);
+
+/**
+ * @brief Copy standard broken-down time to an RTC calendar time structure.
+ *
+ * Copy the nine standard calendar fields without changing their values. Any libc-specific
+ * members are ignored, and @p tm_nsec is set to zero.
+ *
+ * @kconfig_dep{CONFIG_RTC}
+ *
+ * @param tmptr Source calendar time with all nine standard fields initialized. Must not be NULL.
+ * @param timeptr Destination allocated by the caller. Must not be NULL.
+ */
+void rtc_time_from_tm(const struct tm *tmptr, struct rtc_time *timeptr);
 
 /**
  * @brief Determine required calibration to 1 Hertz from frequency.

@@ -104,7 +104,7 @@ static DEVICE_API(ethphy, phy_mii_fixed_driver_api) = {
 #endif /* ANY_RESET_GPIO */
 
 #define PHY_MII_FIXED_INIT(n)                                                                      \
-	COND_CODE_1(DT_INST_NODE_HAS_PROP(n, reset_gpios), (&phy_mii_fixed_init), (NULL))
+	COND_CODE_1(DT_INST_NODE_HAS_PROP(n, reset_gpios), (phy_mii_fixed_init), (NULL))
 
 #define PHY_MII_FIXED_DEVICE(n)                                                                    \
 	BUILD_ASSERT((DT_INST_PROP_LEN(n, default_speeds) == 1) &&                                 \

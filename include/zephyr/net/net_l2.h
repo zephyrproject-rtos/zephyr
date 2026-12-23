@@ -48,6 +48,13 @@ enum net_l2_flags {
 	 * IP address etc to network interface.
 	 */
 	NET_L2_POINT_TO_POINT			= BIT(3),
+
+	/** Received frames start with an Ethernet header, as on an Ethernet
+	 * interface or on a VLAN or bridge interface on top of one. Another
+	 * L2, or a virtual interface that carries Ethernet frames, sets it to
+	 * declare the same framing.
+	 */
+	NET_L2_ETHERNET_FRAMES			= BIT(4),
 } __packed;
 
 /**

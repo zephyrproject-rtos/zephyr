@@ -109,7 +109,6 @@ void akm09918_after_start_cb(struct rtio *rtio_ctx, const struct rtio_sqe *sqe,
 			"Try again later when the last sensor read operation has finished.");
 		rtio_iodev_sqe_err(iodev_sqe, -EBUSY);
 	}
-	return;
 }
 
 void akm09918_async_fetch(struct k_work *work)

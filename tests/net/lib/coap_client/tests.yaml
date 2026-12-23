@@ -24,3 +24,11 @@ tests:
     tags:
       - coap
       - net
+  net.coap.client.message_size_1024:
+    platform_allow:
+      - native_sim
+    extra_args:
+      - COAP_CLIENT_MESSAGE_SIZE=1024
+    tags:
+      - coap
+      - net

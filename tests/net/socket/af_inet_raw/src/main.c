@@ -608,6 +608,46 @@ ZTEST(socket_af_inet_raw, test_raw_v6_sock_recv_proto_ipproto_raw)
 	test_raw_sock_recv(NET_AF_INET6, NET_IPPROTO_RAW);
 }
 
+ZTEST(socket_af_inet_raw, test_raw_v4_sock_recv_after_null_packet)
+{
+	struct net_context *ctx;
+	int ret;
+
+	prepare_raw_and_udp_sock_and_addr(NET_AF_INET, NET_IPPROTO_UDP);
+	sock_bind_any(raw_sock, NET_AF_INET);
+
+	ctx = zvfs_get_fd_obj(raw_sock, NULL, 0);
+	zassert_not_null(ctx, "No context for socket %d", raw_sock);
+	ctx->recv_cb(ctx, NULL, NULL, NULL, 0, ctx->user_data);
+
+	ret = zsock_sendto(udp_sock, test_payload, sizeof(test_payload), 0,
+			   &dst_addr, addrlen);
+	zassert_equal(ret, sizeof(test_payload), "Failed to send UDP packet (%d)",
+		      errno);
+	verify_raw_recv_success(raw_sock, NET_AF_INET);
+}
+
+ZTEST(socket_af_inet_raw, test_raw_v4_sock_recv_clears_driver_error)
+{
+	struct net_context *ctx;
+	int ret;
+
+	prepare_raw_and_udp_sock_and_addr(NET_AF_INET, NET_IPPROTO_UDP);
+	sock_bind_any(raw_sock, NET_AF_INET);
+
+	ctx = zvfs_get_fd_obj(raw_sock, NULL, 0);
+	zassert_not_null(ctx, "No context for socket %d", raw_sock);
+	ctx->recv_cb(ctx, NULL, NULL, NULL, -ENETDOWN, ctx->user_data);
+
+	ret = zsock_recv(raw_sock, rx_buf, sizeof(rx_buf), ZSOCK_MSG_DONTWAIT);
+	zassert_equal(ret, -1, "recv returned %d", ret);
+	zassert_equal(errno, ENETDOWN, "errno %d", errno);
+
+	ret = zsock_recv(raw_sock, rx_buf, sizeof(rx_buf), ZSOCK_MSG_DONTWAIT);
+	zassert_equal(ret, -1, "recv returned %d", ret);
+	zassert_equal(errno, EAGAIN, "errno %d", errno);
+}
+
 static void test_raw_sock_recvfrom(net_sa_family_t family)
 {
 	size_t headers_len = (family == NET_AF_INET) ? NET_IPV4UDPH_LEN : NET_IPV6UDPH_LEN;

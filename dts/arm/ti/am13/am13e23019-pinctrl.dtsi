@@ -3618,6 +3618,70 @@
 		pinmux = <MSP_PINMUX(80, 16)>;
 	};
 
+	/* PC16 */
+	/omit-if-no-ref/ analog_pc16: analog_pc16 {
+		pinmux = <MSP_PINMUX(81, 0)>;
+	};
+
+	/omit-if-no-ref/ gpio_pc16: gpio_pc16 {
+		pinmux = <MSP_PINMUX(81, 1)>;
+	};
+
+	/omit-if-no-ref/ uc2_tx_sda_pc16: uc2_tx_sda_pc16 {
+		pinmux = <MSP_PINMUX(81, 2)>;
+	};
+
+	/omit-if-no-ref/ mcpwm3_2b_pc16: mcpwm3_2b_pc16 {
+		pinmux = <MSP_PINMUX(81, 4)>;
+	};
+
+	/omit-if-no-ref/ uc1_tx_sda_pico_pc16: uc1_tx_sda_pico_pc16 {
+		pinmux = <MSP_PINMUX(81, 5)>;
+	};
+
+	/omit-if-no-ref/ uc1_rts_poci_pc16: uc1_rts_poci_pc16 {
+		pinmux = <MSP_PINMUX(81, 6)>;
+	};
+
+	/omit-if-no-ref/ mcpwm0_3b_pc16: mcpwm0_3b_pc16 {
+		pinmux = <MSP_PINMUX(81, 7)>;
+	};
+
+	/omit-if-no-ref/ uc4_rts_poci_pc16: uc4_rts_poci_pc16 {
+		pinmux = <MSP_PINMUX(81, 8)>;
+	};
+
+	/omit-if-no-ref/ mcpwm4_3b_pc16: mcpwm4_3b_pc16 {
+		pinmux = <MSP_PINMUX(81, 9)>;
+	};
+
+	/omit-if-no-ref/ outputxbar2_pc16: outputxbar2_pc16 {
+		pinmux = <MSP_PINMUX(81, 16)>;
+	};
+
+	/* PC17 */
+	/omit-if-no-ref/ analog_pc17: analog_pc17 {
+		pinmux = <MSP_PINMUX(82, 0)>;
+	};
+
+	/omit-if-no-ref/ gpio_pc17: gpio_pc17 {
+		pinmux = <MSP_PINMUX(82, 1)>;
+	};
+
+	/omit-if-no-ref/ uc2_rx_scl_pc17: uc2_rx_scl_pc17 {
+		pinmux = <MSP_PINMUX(82, 2)>;
+		input-enable;
+	};
+
+	/omit-if-no-ref/ uc1_rx_scl_sclk_pc17: uc1_rx_scl_sclk_pc17 {
+		pinmux = <MSP_PINMUX(82, 6)>;
+		input-enable;
+	};
+
+	/omit-if-no-ref/ outputxbar3_pc17: outputxbar3_pc17 {
+		pinmux = <MSP_PINMUX(82, 16)>;
+	};
+
 	/* PC18 */
 	/omit-if-no-ref/ analog_pc18: analog_pc18 {
 		pinmux = <MSP_PINMUX(83, 0)>;

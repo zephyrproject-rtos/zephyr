@@ -38,6 +38,10 @@
 	};
 };
 
+&gpt2 {
+	gptfreq = <DT_FREQ_K(12500)>;
+};
+
 &flexspi {
 	reg = <0x402a8000 0x4000>, <0x60000000 DT_SIZE_M(4)>;
 	reg-names = "reg_base", "ahb";

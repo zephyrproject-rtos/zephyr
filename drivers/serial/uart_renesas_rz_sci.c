@@ -84,6 +84,8 @@ void sci_uart_eri_isr(void);
 
 static int uart_rz_sci_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rz_sci_uart, renesas_rz_sci_b_uart);
+
 	struct uart_rz_sci_data *data = dev->data;
 	R_SCI0_Type *reg = data->fsp_ctrl->p_reg;
 
@@ -98,6 +100,8 @@ static int uart_rz_sci_poll_in(const struct device *dev, unsigned char *c)
 
 static void uart_rz_sci_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rz_sci_uart, renesas_rz_sci_b_uart);
+
 	struct uart_rz_sci_data *data = dev->data;
 	R_SCI0_Type *reg = data->fsp_ctrl->p_reg;
 	uint8_t key;
@@ -118,6 +122,8 @@ static void uart_rz_sci_poll_out(const struct device *dev, unsigned char c)
 
 static int uart_rz_sci_err_check(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rz_sci_uart, renesas_rz_sci_b_uart);
+
 	struct uart_rz_sci_data *data = dev->data;
 	uart_event_t event = data->int_data.event;
 	int err = 0;
@@ -230,6 +236,8 @@ static int uart_rz_sci_apply_config(const struct device *dev)
 
 static int uart_rz_sci_configure(const struct device *dev, const struct uart_config *cfg)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rz_sci_uart, renesas_rz_sci_b_uart);
+
 	int err;
 	fsp_err_t fsp_err;
 	const struct uart_rz_sci_config *config = dev->config;
@@ -257,6 +265,8 @@ static int uart_rz_sci_configure(const struct device *dev, const struct uart_con
 
 static int uart_rz_sci_config_get(const struct device *dev, struct uart_config *cfg)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rz_sci_uart, renesas_rz_sci_b_uart);
+
 	struct uart_rz_sci_data *data = dev->data;
 
 	memcpy(cfg, &data->uart_config, sizeof(struct uart_config));
@@ -269,6 +279,8 @@ static int uart_rz_sci_config_get(const struct device *dev, struct uart_config *
 
 static int uart_rz_sci_fifo_fill(const struct device *dev, const uint8_t *tx_data, int size)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rz_sci_uart, renesas_rz_sci_b_uart);
+
 	struct uart_rz_sci_data *data = dev->data;
 	sci_uart_instance_ctrl_t *fsp_ctrl = data->fsp_ctrl;
 
@@ -282,6 +294,8 @@ static int uart_rz_sci_fifo_fill(const struct device *dev, const uint8_t *tx_dat
 
 static int uart_rz_sci_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rz_sci_uart, renesas_rz_sci_b_uart);
+
 	struct uart_rz_sci_data *data = dev->data;
 	sci_uart_instance_ctrl_t *fsp_ctrl = data->fsp_ctrl;
 
@@ -297,6 +311,8 @@ static int uart_rz_sci_fifo_read(const struct device *dev, uint8_t *rx_data, con
 
 static void uart_rz_sci_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rz_sci_uart, renesas_rz_sci_b_uart);
+
 	const struct uart_rz_sci_config *config = dev->config;
 	struct uart_rz_sci_data *data = dev->data;
 
@@ -308,6 +324,8 @@ static void uart_rz_sci_irq_rx_enable(const struct device *dev)
 
 static void uart_rz_sci_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rz_sci_uart, renesas_rz_sci_b_uart);
+
 	struct uart_rz_sci_data *data = dev->data;
 
 	data->int_data.irq_rx_enable = false;
@@ -315,6 +333,8 @@ static void uart_rz_sci_irq_rx_disable(const struct device *dev)
 
 static void uart_rz_sci_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rz_sci_uart, renesas_rz_sci_b_uart);
+
 	struct uart_rz_sci_data *data = dev->data;
 	const struct uart_rz_sci_config *config = dev->config;
 
@@ -328,6 +348,8 @@ static void uart_rz_sci_irq_tx_enable(const struct device *dev)
 
 static void uart_rz_sci_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rz_sci_uart, renesas_rz_sci_b_uart);
+
 	struct uart_rz_sci_data *data = dev->data;
 
 	data->int_data.irq_tx_enable = false;
@@ -335,6 +357,8 @@ static void uart_rz_sci_irq_tx_disable(const struct device *dev)
 
 static int uart_rz_sci_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rz_sci_uart, renesas_rz_sci_b_uart);
+
 	struct uart_rz_sci_data *data = dev->data;
 
 	return data->int_data.irq_tx_enable;
@@ -342,6 +366,8 @@ static int uart_rz_sci_irq_tx_ready(const struct device *dev)
 
 static int uart_rz_sci_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rz_sci_uart, renesas_rz_sci_b_uart);
+
 	struct uart_rz_sci_data *data = dev->data;
 
 	return data->int_data.rx_fifo_busy && data->int_data.irq_rx_enable;
@@ -349,12 +375,16 @@ static int uart_rz_sci_irq_rx_ready(const struct device *dev)
 
 static int uart_rz_sci_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rz_sci_uart, renesas_rz_sci_b_uart);
+
 	return (uart_rz_sci_irq_tx_ready(dev)) || (uart_rz_sci_irq_rx_ready(dev));
 }
 
 static void uart_rz_sci_irq_callback_set(const struct device *dev, uart_irq_callback_user_data_t cb,
 					 void *cb_data)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rz_sci_uart, renesas_rz_sci_b_uart);
+
 	struct uart_rz_sci_data *data = dev->data;
 
 	data->callback = cb;

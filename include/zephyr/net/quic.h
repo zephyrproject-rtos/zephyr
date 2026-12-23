@@ -372,6 +372,8 @@ int quic_connection_close(int sock);
  * @return New QUIC stream socket on success, <0 on failure: -EAGAIN when
  *         the peer allows no more streams of that type for now; a
  *         MAX_STREAMS frame from it lifts the limit (@rfc{9000,section-4.6}).
+ *         The connection socket reports ZSOCK_POLLOUT once a bidirectional
+ *         stream can be opened.
  */
 int quic_stream_open(int connection_sock,
 		     enum quic_stream_initiator initiator,

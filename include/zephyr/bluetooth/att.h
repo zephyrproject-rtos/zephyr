@@ -14,7 +14,7 @@
  * @brief Attribute Protocol (ATT)
  * @defgroup bt_att Attribute Protocol (ATT)
  * @since 1.1
- * @version 1.2.0
+ * @version 1.3.1
  * @ingroup bluetooth
  * @{
  */
@@ -101,6 +101,13 @@ extern "C" {
 
 /* Version 5.2, Vol 3, Part F, 3.2.9 defines maximum attribute length to 512 */
 #define BT_ATT_MAX_ATTRIBUTE_LEN		512
+
+/** @brief ATT transaction timeout in seconds
+ *
+ * A request that is not responded to within this time fails, and the bearer it
+ * was sent on is not used any more (Core v7.0 Vol 3 Part F 3.3.3).
+ */
+#define BT_ATT_TIMEOUT_SEC			30U
 
 /* Handle 0x0000 is reserved for future use */
 #define BT_ATT_FIRST_ATTRIBUTE_HANDLE           0x0001
@@ -314,6 +321,8 @@ enum bt_att_chan_opt {
  * The value of an ATT_HANDLE_VALUE_NTF PDU is limited to ATT_MTU - 3, where the 3 octets are
  * the opcode and the attribute handle, as defined by the Bluetooth Core Specification,
  * Version 6.1, Vol 3, Part F, Section 3.4.7.1.
+ * The result is also limited to 512 octets (@ref BT_ATT_MAX_ATTRIBUTE_LEN),
+ * the maximum length of an attribute value, as defined by Vol 3, Part F, Section 3.2.9.
  *
  * Values larger than this either have to be truncated by the sender, or read by the client
  * with a read request.
@@ -339,7 +348,11 @@ int bt_att_get_max_notify_size(struct bt_conn *conn, enum bt_att_chan_opt chan_o
  *
  * The value of an ATT_HANDLE_VALUE_IND PDU is limited to ATT_MTU - 3, where the 3 octets are
  * the opcode and the attribute handle, as defined by the Bluetooth Core Specification,
- * Version 6.1, Vol 3, Part F, Section 3.4.7.2. This is the same limit as for notifications.
+ * Version 6.1, Vol 3, Part F, Section 3.4.7.2.
+ * The result is also limited to 512 octets (@ref BT_ATT_MAX_ATTRIBUTE_LEN),
+ * the maximum length of an attribute value, as defined by Vol 3, Part F, Section 3.2.9.
+ * This is the same limit as for notifications.
+ *
  *
  * Values larger than this either have to be truncated by the sender, or read by the client
  * with a read request.

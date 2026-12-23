@@ -14,3 +14,8 @@ tests:
   sample.net.sockets.http_client_multiprotocol.tls:
     min_ram: 128
     extra_args: EXTRA_CONF_FILE="tls.conf"
+  sample.net.sockets.http_client_multiprotocol.http1:
+    extra_args: EXTRA_CONF_FILE="http1.conf"
+  sample.net.sockets.http_client_multiprotocol.http1.tls:
+    min_ram: 128
+    extra_args: EXTRA_CONF_FILE="http1.conf;tls.conf"

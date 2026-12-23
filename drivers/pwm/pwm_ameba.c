@@ -343,7 +343,7 @@ static DEVICE_API(pwm, pwm_ameba_api) = {
 		.pwm_index = DT_INST_PROP(n, index),                                               \
 		.irq_source = DT_INST_IRQN(n),                                                     \
 		CAPTURE_INIT(n)};                                                                  \
-	DEVICE_DT_INST_DEFINE(n, &pwm_ameba_init, NULL, &pwm_ameba_data_##n,                       \
+	DEVICE_DT_INST_DEFINE(n, pwm_ameba_init, NULL, &pwm_ameba_data_##n,                        \
 			      &pwm_ameba_config_##n, POST_KERNEL, CONFIG_PWM_INIT_PRIORITY,        \
 			      &pwm_ameba_api);
 

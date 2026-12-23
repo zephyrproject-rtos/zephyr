@@ -1,0 +1,33 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include <ti/am64x_a53.dtsi>
+#include "sk_am64_am6442_a53-pinctrl.dtsi"
+
+/ {
+	compatible = "ti,am64x_a53_sk", "ti,am6442";
+	model = "TI AM64x STARTER KIT (SK) A53";
+
+	chosen {
+		zephyr,console = &main_uart0;
+		zephyr,shell-uart = &main_uart0;
+		zephyr,sram = &a53_ddr;
+	};
+
+	/* U-Boot default load address */
+	a53_ddr: memory@82000000 {
+		compatible = "mmio-sram";
+		reg = <0x82000000 DT_SIZE_M(32)>;
+	};
+};
+
+&main_uart0 {
+	current-speed = <115200>;
+	pinctrl-0 = <&main_uart0_rx_default &main_uart0_tx_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};

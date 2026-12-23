@@ -200,6 +200,10 @@ The following configuration option must me enabled in :file:`prj.conf` file.
 
 - :kconfig:option:`CONFIG_PTP`
 
+Set :kconfig:option:`CONFIG_PTP_DOMAIN_NUMBER` in :file:`prj.conf` to select the
+PTP domain number. The default is ``0``. Outgoing messages use the configured
+number, and received messages with a different ``domainNumber`` are discarded.
+
 Testing
 *******
 

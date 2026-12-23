@@ -268,6 +268,12 @@ struct bt_le_ext_adv_cb {
 	 * expired. The user can use this callback to synchronize the advertising payload update
 	 * with the RPA rotation by for example invoking @ref bt_le_ext_adv_set_data upon callback.
 	 *
+	 * At an RPA rotation it is also called for an advertising set that is not enabled, as
+	 * long as the set holds a valid RPA, and a timeout set with @ref bt_le_set_rpa_timeout
+	 * from it is the time to the next rotation. A set with a duration or event limit gets
+	 * the callback when it stops instead. The RPA rotation is described in
+	 * https://docs.zephyrproject.org/latest/services/connectivity/bluetooth/api/gap.html#resolvable-private-address-rotation
+	 *
 	 * If RPA sharing is enabled (see @kconfig{CONFIG_BT_RPA_SHARING}) and this RPA expired
 	 * callback of any adv-sets belonging to same adv id returns false, then adv-sets will
 	 * continue with the old RPA throughout the RPA rotations.
@@ -1383,7 +1389,9 @@ struct bt_le_per_adv_param {
  * @retval -ENOTSUP The Controller does not support LE, or
  *                  @ref BT_LE_ADV_OPT_DIR_ADDR_RPA was used and the peer is
  *                  known not to support address resolution, as reported by
- *                  @ref bt_le_bond_addr_res_support.
+ *                  @ref bt_le_bond_addr_res_support, or the advertising data
+ *                  has the @ref BT_LE_AD_LIMITED flag and
+ *                  @kconfig{CONFIG_BT_LIM_ADV} is disabled.
  * @return -ECONNREFUSED When connectable advertising is requested and there
  *                       is already maximum number of connections established
  *                       in the controller.
@@ -1406,6 +1414,8 @@ int bt_le_adv_start(const struct bt_le_adv_param *param,
  * @param sd_len Number of elements in sd
  *
  * @return Zero on success or (negative) error code otherwise.
+ * @retval -ENOTSUP The advertising data has the @ref BT_LE_AD_LIMITED flag and
+ *                  @kconfig{CONFIG_BT_LIM_ADV} is disabled.
  */
 int bt_le_adv_update_data(const struct bt_data *ad, size_t ad_len,
 			  const struct bt_data *sd, size_t sd_len);
@@ -2971,7 +2981,8 @@ int bt_le_set_chan_map(uint8_t chan_map[5]);
  *
  * The new RPA timeout value will be used for the next RPA rotation
  * and all subsequent rotations until another override is scheduled
- * with this API.
+ * with this API. The RPA rotation is described in
+ * https://docs.zephyrproject.org/latest/services/connectivity/bluetooth/api/gap.html#resolvable-private-address-rotation
  *
  * Initially, @kconfig{CONFIG_BT_RPA_TIMEOUT} is used as the RPA timeout.
  *

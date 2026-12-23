@@ -26,6 +26,7 @@ struct lvgl_pointer_input_data {
 	struct lvgl_common_input_data common_data;
 	uint32_t point_x;
 	uint32_t point_y;
+	bool dirty;
 };
 
 static void lvgl_pointer_process_event(struct input_event *evt, void *user_data)
@@ -46,31 +47,48 @@ static void lvgl_pointer_process_event(struct input_event *evt, void *user_data)
 	cap = &disp_data->cap;
 	point = &data->common_data.pending_event.point;
 
-	switch (evt->code) {
-	case INPUT_ABS_X:
-		if (cfg->swap_xy) {
-			data->point_y = evt->value;
-		} else {
-			data->point_x = evt->value;
+	switch (evt->type) {
+	case INPUT_EV_ABS:
+		switch (evt->code) {
+		case INPUT_ABS_X:
+			if (cfg->swap_xy) {
+				data->point_y = evt->value;
+			} else {
+				data->point_x = evt->value;
+			}
+			data->dirty = true;
+			break;
+		case INPUT_ABS_Y:
+			if (cfg->swap_xy) {
+				data->point_x = evt->value;
+			} else {
+				data->point_y = evt->value;
+			}
+			data->dirty = true;
+			break;
+		default:
+			break;
 		}
-		break;
-	case INPUT_ABS_Y:
-		if (cfg->swap_xy) {
-			data->point_x = evt->value;
-		} else {
-			data->point_y = evt->value;
+		return;
+	case INPUT_EV_KEY:
+		switch (evt->code) {
+		case INPUT_BTN_TOUCH:
+		case INPUT_BTN_LEFT:
+			data->common_data.pending_event.state =
+				evt->value ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+			data->dirty = true;
+			break;
+		default:
+			break;
 		}
-		break;
-	case INPUT_BTN_TOUCH:
-	case INPUT_BTN_LEFT:
-		data->common_data.pending_event.state =
-			evt->value ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+		return;
+	case INPUT_EV_SYN:
+		if (evt->code != INPUT_SYN_REPORT || !data->dirty) {
+			return;
+		}
+		data->dirty = false;
 		break;
 	default:
-		return;
-	}
-
-	if (!evt->sync) {
 		return;
 	}
 

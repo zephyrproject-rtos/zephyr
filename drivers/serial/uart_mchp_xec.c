@@ -171,6 +171,8 @@ static void set_baud_rate(const struct device *dev, uint32_t baud_rate)
  */
 static int uart_xec_configure(const struct device *dev, const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_xec_dev_data *const dev_data = dev->data;
 	const struct uart_xec_device_config *const dev_cfg = dev->config;
 	mm_reg_t ub = dev_cfg->uart_base;
@@ -279,6 +281,8 @@ out:
 #ifdef CONFIG_UART_USE_RUNTIME_CONFIGURE
 static int uart_xec_config_get(const struct device *dev, struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_xec_dev_data *data = dev->data;
 
 	cfg->baudrate = data->uart_config.baudrate;
@@ -309,6 +313,8 @@ static void uart_xec_wake_handler(const struct device *gpio, struct gpio_callbac
 
 static int uart_xec_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_xec_device_config *const dev_cfg = dev->config;
 	mm_reg_t ub = dev_cfg->uart_base;
 	int ret = 0;
@@ -362,6 +368,8 @@ static void uart_xec_rx_refresh_timeout(struct k_work *work)
  */
 static int uart_xec_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_xec_device_config *const dev_cfg = dev->config;
 	struct uart_xec_dev_data *dev_data = dev->data;
 	int ret;
@@ -411,6 +419,8 @@ static int uart_xec_init(const struct device *dev)
  */
 static int uart_xec_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_xec_device_config *const dev_cfg = dev->config;
 	struct uart_xec_dev_data *dev_data = dev->data;
 	mm_reg_t ub = dev_cfg->uart_base;
@@ -439,6 +449,8 @@ static int uart_xec_poll_in(const struct device *dev, unsigned char *c)
  */
 static void uart_xec_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_xec_device_config *const dev_cfg = dev->config;
 	struct uart_xec_dev_data *dev_data = dev->data;
 	mm_reg_t ub = dev_cfg->uart_base;
@@ -470,6 +482,8 @@ static void uart_xec_poll_out(const struct device *dev, unsigned char c)
  */
 static int uart_xec_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_xec_device_config *const dev_cfg = dev->config;
 	struct uart_xec_dev_data *dev_data = dev->data;
 	mm_reg_t ub = dev_cfg->uart_base;
@@ -513,6 +527,8 @@ static bool uart_xec_ready_to_xmit(mm_reg_t base, bool fifo_enabled)
  */
 static int uart_xec_fifo_fill(const struct device *dev, const uint8_t *tx_data, int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_xec_device_config *const dev_cfg = dev->config;
 	struct uart_xec_dev_data *dev_data = dev->data;
 	mm_reg_t ub = dev_cfg->uart_base;
@@ -551,6 +567,8 @@ static int uart_xec_fifo_fill(const struct device *dev, const uint8_t *tx_data, 
  */
 static int uart_xec_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_xec_device_config *const dev_cfg = dev->config;
 	struct uart_xec_dev_data *dev_data = dev->data;
 	mm_reg_t ub = dev_cfg->uart_base;
@@ -576,6 +594,8 @@ static int uart_xec_fifo_read(const struct device *dev, uint8_t *rx_data, const 
  */
 static void uart_xec_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_xec_device_config *const dev_cfg = dev->config;
 	struct uart_xec_dev_data *dev_data = dev->data;
 	mm_reg_t ub = dev_cfg->uart_base;
@@ -591,6 +611,8 @@ static void uart_xec_irq_tx_enable(const struct device *dev)
  */
 static void uart_xec_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_xec_device_config *const dev_cfg = dev->config;
 	struct uart_xec_dev_data *dev_data = dev->data;
 	mm_reg_t ub = dev_cfg->uart_base;
@@ -607,6 +629,8 @@ static void uart_xec_irq_tx_disable(const struct device *dev)
  */
 static int uart_xec_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_xec_dev_data *dev_data = dev->data;
 	k_spinlock_key_t key = k_spin_lock(&dev_data->lock);
 	int ret = 0;
@@ -627,6 +651,8 @@ static int uart_xec_irq_tx_ready(const struct device *dev)
  */
 static int uart_xec_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_xec_device_config *const dev_cfg = dev->config;
 	struct uart_xec_dev_data *dev_data = dev->data;
 	mm_reg_t ub = dev_cfg->uart_base;
@@ -657,6 +683,8 @@ static int uart_xec_irq_tx_complete(const struct device *dev)
  */
 static void uart_xec_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_xec_device_config *const dev_cfg = dev->config;
 	struct uart_xec_dev_data *dev_data = dev->data;
 	mm_reg_t ub = dev_cfg->uart_base;
@@ -672,6 +700,8 @@ static void uart_xec_irq_rx_enable(const struct device *dev)
  */
 static void uart_xec_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_xec_device_config *const dev_cfg = dev->config;
 	struct uart_xec_dev_data *dev_data = dev->data;
 	mm_reg_t ub = dev_cfg->uart_base;
@@ -699,6 +729,8 @@ static void uart_xec_irq_rx_disable(const struct device *dev)
  */
 static int uart_xec_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_xec_dev_data *dev_data = dev->data;
 	k_spinlock_key_t key = k_spin_lock(&dev_data->lock);
 	int ret = 0;
@@ -718,6 +750,8 @@ static int uart_xec_irq_rx_ready(const struct device *dev)
  */
 static void uart_xec_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_xec_device_config *const dev_cfg = dev->config;
 	struct uart_xec_dev_data *dev_data = dev->data;
 	mm_reg_t ub = dev_cfg->uart_base;
@@ -733,6 +767,8 @@ static void uart_xec_irq_err_enable(const struct device *dev)
  */
 static void uart_xec_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_xec_device_config *const dev_cfg = dev->config;
 	struct uart_xec_dev_data *dev_data = dev->data;
 	mm_reg_t ub = dev_cfg->uart_base;
@@ -749,6 +785,8 @@ static void uart_xec_irq_err_disable(const struct device *dev)
  */
 static int uart_xec_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_xec_dev_data *dev_data = dev->data;
 	k_spinlock_key_t key = k_spin_lock(&dev_data->lock);
 	int ret = 0;
@@ -767,6 +805,8 @@ static int uart_xec_irq_is_pending(const struct device *dev)
  */
 static void uart_xec_irq_update(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_xec_device_config *const dev_cfg = dev->config;
 	struct uart_xec_dev_data *dev_data = dev->data;
 	mm_reg_t ub = dev_cfg->uart_base;
@@ -787,6 +827,8 @@ static void uart_xec_irq_update(const struct device *dev)
 static void uart_xec_irq_callback_set(const struct device *dev, uart_irq_callback_user_data_t cb,
 				      void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_xec_dev_data *const dev_data = dev->data;
 	k_spinlock_key_t key = k_spin_lock(&dev_data->lock);
 
@@ -805,6 +847,8 @@ static void uart_xec_irq_callback_set(const struct device *dev, uart_irq_callbac
  */
 static void uart_xec_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_xec_device_config *const dev_cfg = dev->config;
 	struct uart_xec_dev_data *const dev_data = dev->data;
 
@@ -847,6 +891,8 @@ static void uart_xec_isr(const struct device *dev)
  */
 static int uart_xec_line_ctrl_set(const struct device *dev, uint32_t ctrl, uint32_t val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_xec_device_config *const dev_cfg = dev->config;
 	struct uart_xec_dev_data *dev_data = dev->data;
 	mm_reg_t ub = dev_cfg->uart_base;

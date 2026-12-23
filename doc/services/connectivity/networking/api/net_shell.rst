@@ -38,6 +38,8 @@ The following net-shell commands are implemented:
    :kconfig:option:`CONFIG_NET_DHCPV6` is set."
    "net dns", "Show how DNS is configured. The command can also be used to
    resolve a DNS name. Only available if :kconfig:option:`CONFIG_DNS_RESOLVER` is set."
+   "net 8021x", "Show and control the IEEE 802.1X supplicant of Ethernet interfaces.
+   Only available if :kconfig:option:`CONFIG_NET_ETHERNET_8021X` is set."
    "net events", "Enable network event monitoring. Only available if
    :kconfig:option:`CONFIG_NET_MGMT_EVENT_MONITOR` is set."
    "net filter", "View network packet filter rules. Only available if
@@ -68,6 +70,8 @@ The following net-shell commands are implemented:
    :kconfig:option:`CONFIG_NET_L2_PPP` and :kconfig:option:`CONFIG_NET_PPP` are set."
    "net ptp", "Print information about PTP support. Use ``net ptp <port>`` for detailed
    per-port view. Only available if :kconfig:option:`CONFIG_PTP` is set."
+   "net qbu", "Show and configure IEEE 802.1Qbu / IEEE 802.3br frame preemption
+   information. Only available if :kconfig:option:`CONFIG_NET_QBU` is set."
    "net qbv", "Show and configure IEEE 802.1Qbv Time-Aware Shaper (TAS) information.
    Only available if :kconfig:option:`CONFIG_NET_QBV` is set."
    "net quic", "Show and configure QUIC transport.

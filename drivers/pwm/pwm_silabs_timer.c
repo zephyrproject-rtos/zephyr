@@ -378,7 +378,7 @@ static DEVICE_API(pwm, silabs_timer_pwm_api) = {
 		.run_in_debug = DT_PROP(DT_INST_PARENT(inst), run_in_debug),                       \
 	};                                                                                         \
 	static struct silabs_timer_pwm_data timer_pwm_data_##inst;                                 \
-	DEVICE_DT_INST_DEFINE(inst, &silabs_timer_pwm_init, PM_DEVICE_DT_INST_GET(inst),           \
+	DEVICE_DT_INST_DEFINE(inst, silabs_timer_pwm_init, PM_DEVICE_DT_INST_GET(inst),            \
 			      &timer_pwm_data_##inst, &timer_pwm_config_##inst, POST_KERNEL,       \
 			      CONFIG_PWM_INIT_PRIORITY, &silabs_timer_pwm_api);
 

@@ -55,6 +55,8 @@ struct imx_uart_data {
  */
 static int uart_imx_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	UART_Type *uart = UART_STRUCT(dev);
 	const struct imx_uart_config *config = dev->config;
 	unsigned int old_level;
@@ -105,6 +107,8 @@ static int uart_imx_init(const struct device *dev)
 #ifdef CONFIG_UART_USE_RUNTIME_CONFIGURE
 static int uart_imx_configure(const struct device *dev, const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	UART_Type *uart = UART_STRUCT(dev);
 	uart_init_config_t initConfig;
 	int err;
@@ -172,6 +176,8 @@ static int uart_imx_configure(const struct device *dev, const struct uart_config
 
 static void uart_imx_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	UART_Type *uart = UART_STRUCT(dev);
 
 	while (!UART_GetStatusFlag(uart, uartStatusTxReady)) {
@@ -181,6 +187,8 @@ static void uart_imx_poll_out(const struct device *dev, unsigned char c)
 
 static int uart_imx_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	UART_Type *uart = UART_STRUCT(dev);
 	int ret = -1;
 
@@ -202,6 +210,8 @@ static int uart_imx_fifo_fill(const struct device *dev,
 				  const uint8_t *tx_data,
 				  int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	UART_Type *uart = UART_STRUCT(dev);
 	unsigned int num_tx = 0U;
 
@@ -218,6 +228,8 @@ static int uart_imx_fifo_fill(const struct device *dev,
 static int uart_imx_fifo_read(const struct device *dev, uint8_t *rx_data,
 				  const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	UART_Type *uart = UART_STRUCT(dev);
 	unsigned int num_rx = 0U;
 
@@ -236,6 +248,8 @@ static int uart_imx_fifo_read(const struct device *dev, uint8_t *rx_data,
 
 static void uart_imx_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	UART_Type *uart = UART_STRUCT(dev);
 
 	UART_SetIntCmd(uart, uartIntTxReady, true);
@@ -243,6 +257,8 @@ static void uart_imx_irq_tx_enable(const struct device *dev)
 
 static void uart_imx_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	UART_Type *uart = UART_STRUCT(dev);
 
 	UART_SetIntCmd(uart, uartIntTxReady, false);
@@ -250,6 +266,8 @@ static void uart_imx_irq_tx_disable(const struct device *dev)
 
 static int uart_imx_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	UART_Type *uart = UART_STRUCT(dev);
 
 	return UART_GetStatusFlag(uart, uartStatusTxReady);
@@ -257,6 +275,8 @@ static int uart_imx_irq_tx_ready(const struct device *dev)
 
 static void uart_imx_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	UART_Type *uart = UART_STRUCT(dev);
 
 	UART_SetIntCmd(uart, uartIntRxReady, true);
@@ -264,6 +284,8 @@ static void uart_imx_irq_rx_enable(const struct device *dev)
 
 static void uart_imx_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	UART_Type *uart = UART_STRUCT(dev);
 
 	UART_SetIntCmd(uart, uartIntRxReady, false);
@@ -271,6 +293,8 @@ static void uart_imx_irq_rx_disable(const struct device *dev)
 
 static int uart_imx_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	UART_Type *uart = UART_STRUCT(dev);
 
 	return UART_GetStatusFlag(uart, uartStatusRxReady);
@@ -278,6 +302,8 @@ static int uart_imx_irq_rx_ready(const struct device *dev)
 
 static void uart_imx_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	UART_Type *uart = UART_STRUCT(dev);
 
 	UART_SetIntCmd(uart, uartIntParityError, true);
@@ -286,6 +312,8 @@ static void uart_imx_irq_err_enable(const struct device *dev)
 
 static void uart_imx_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	UART_Type *uart = UART_STRUCT(dev);
 
 	UART_SetIntCmd(uart, uartIntParityError, false);
@@ -294,6 +322,8 @@ static void uart_imx_irq_err_disable(const struct device *dev)
 
 static int uart_imx_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	UART_Type *uart = UART_STRUCT(dev);
 
 	return UART_GetStatusFlag(uart, uartStatusRxReady) ||
@@ -304,6 +334,8 @@ static void uart_imx_irq_callback_set(const struct device *dev,
 				      uart_irq_callback_user_data_t cb,
 				      void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct imx_uart_data *data = dev->data;
 
 	data->callback = cb;
@@ -322,6 +354,8 @@ static void uart_imx_irq_callback_set(const struct device *dev,
  */
 void uart_imx_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct imx_uart_data *data = dev->data;
 
 	if (data->callback) {

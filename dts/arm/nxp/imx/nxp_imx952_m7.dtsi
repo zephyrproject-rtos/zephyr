@@ -110,6 +110,10 @@
 				compatible = "nxp,scmi-cpu";
 				reg = <0x82>;
 			};
+
+			scmi_misc: protocol@84 {
+				reg = <0x84>;
+			};
 		};
 	};
 
@@ -540,6 +544,19 @@
 			mclk-is-output;
 			dmas = <&edma2 4 60>, <&edma2 5 61>;
 			dma-names = "tx", "rx";
+			status = "disabled";
+		};
+
+		sai3_2: sai@433e0000 {
+			compatible = "nxp,mcux-i2s";
+			reg = <0x433e0000 DT_SIZE_K(64)>;
+			interrupts = <170 0>;
+			clocks = <&scmi_clk IMX952_CLK_SAI3>;
+			dmas = <&edma2 4 60>, <&edma2 5 61>;
+			dma-names = "tx", "rx";
+			nxp,tx-channel = <1>;
+			nxp,tx-dma-channel = <4>;
+			nxp,rx-dma-channel = <5>;
 			status = "disabled";
 		};
 

@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  pixel.formats:
+    tags:
+      - video
+    platform_allow: native_sim

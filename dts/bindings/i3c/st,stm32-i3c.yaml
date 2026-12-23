@@ -2,7 +2,11 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-description: STM32H5 I3C controller
+title: STM32 I3C controller
+
+description: |
+  STM32 Improved Inter-Integrated Circuit (I3C) controller,
+  capable of operating as controller or target.
 
 compatible: "st,stm32-i3c"
 
@@ -17,10 +21,10 @@ properties:
   interrupts:
     required: true
 
-  pinctrl-names:
+  resets:
     required: true
 
-  resets:
+  pinctrl-0:
     required: true
 
   dmas:
@@ -28,11 +32,13 @@ properties:
       Optional DMA channel specifier, required for DMA transactions.
 
   dma-names:
+    enum: ["rs", "rx", "tc", "tx"]
     description: |
-      DMA channel name. If DMA should be used, expected value is "rx" "tx" "tc" "rs".
-
-      For example
-         dma-names = "rx", "tx", "tc", "rs";
+      Up to four DMA cells must be specified:
+      - "rs": Status words reception
+      - "rx": Data reception
+      - "tc": Control words transmission
+      - "tx": Data transmission
 
   target-mode:
     type: boolean

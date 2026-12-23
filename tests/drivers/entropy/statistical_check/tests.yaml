@@ -1,0 +1,13 @@
+common:
+  tags:
+    - drivers
+    - entropy
+  # The checks expect uniform output, which the nRF5 RNG only gives with bias correction
+  filter: CONFIG_ENTROPY_HAS_DRIVER and (not CONFIG_ENTROPY_NRF5_RNG or
+          CONFIG_ENTROPY_NRF5_BIAS_CORRECTION)
+  # 32 KiB sample, 1 KiB histogram and the test stack
+  min_ram: 64
+tests:
+  drivers.entropy.statistical_check:
+    integration_platforms:
+      - native_sim

@@ -7,6 +7,7 @@
 #include <mem.h>
 #include <freq.h>
 #include <nxp/imxrt/imxrt266x/clock/imx_ccm_rev3_rt266x.h>
+#include <zephyr/dt-bindings/clock-monitor/nxp-freqme.h>
 #include <zephyr/dt-bindings/gpio/gpio.h>
 #include <zephyr/dt-bindings/i2c/i2c.h>
 #include <zephyr/dt-bindings/mipi_dsi/mipi_dsi.h>
@@ -25,11 +26,9 @@
  * sheet's "1.5M SRAM" is the die total across the subsystem memory controllers;
  * these 768 KB are what the CM85 map exposes as general-purpose.
  *
- * No zephyr,memory-attr here: MPU regions come only from the generic
- * arm_mpu_regions.c (FLASH_0/SRAM_0 from the chosen nodes). Adding memory-attr
- * would program them from devicetree as well, and on ARMv8-M two enabled regions
- * over the same address are UNPREDICTABLE and fault when the MPU is enabled. A
- * memory that is neither chosen node does need it -- see the board files.
+ * Leave MPU policy to the board's custom table or generic chosen-node table.
+ * Do not duplicate table-managed regions with zephyr,memory-attr: overlapping
+ * enabled ARMv8-M MPU regions are UNPREDICTABLE.
  */
 
 /*
@@ -55,22 +54,30 @@
  * addresses. The core-local TCMs are in the per-core file.
  */
 &memory {
-	sram0: memory@22000000 {
-		compatible = "zephyr,memory-region", "mmio-sram";
-		reg = <0x22000000 DT_SIZE_K(256)>;
-		zephyr,memory-region = "SRAM0";
-	};
+	sys_sram: sram@22000000 {
+		compatible = "mmio-sram";
+		reg = <0x22000000 DT_SIZE_K(768)>;
+		ranges;
+		#address-cells = <1>;
+		#size-cells = <1>;
 
-	sram1: memory@22040000 {
-		compatible = "zephyr,memory-region", "mmio-sram";
-		reg = <0x22040000 DT_SIZE_K(256)>;
-		zephyr,memory-region = "SRAM1";
-	};
+		sram0: memory@22000000 {
+			compatible = "zephyr,memory-region", "mmio-sram";
+			reg = <0x22000000 DT_SIZE_K(256)>;
+			zephyr,memory-region = "SRAM0";
+		};
 
-	sram2: memory@22080000 {
-		compatible = "zephyr,memory-region", "mmio-sram";
-		reg = <0x22080000 DT_SIZE_K(256)>;
-		zephyr,memory-region = "SRAM2";
+		sram1: memory@22040000 {
+			compatible = "zephyr,memory-region", "mmio-sram";
+			reg = <0x22040000 DT_SIZE_K(256)>;
+			zephyr,memory-region = "SRAM1";
+		};
+
+		sram2: memory@22080000 {
+			compatible = "zephyr,memory-region", "mmio-sram";
+			reg = <0x22080000 DT_SIZE_K(256)>;
+			zephyr,memory-region = "SRAM2";
+		};
 	};
 };
 
@@ -290,6 +297,21 @@
 			clock-div = <5>;
 			nxp,root-id = <IMX_CCM_ROOT_MAIN_QTPM0_FCLK>;
 		};
+	};
+
+	/*
+	 * Each chip select that carries an external SRAM is described by a child
+	 * node with the "nxp,ahb-sramc-device" compatible, which holds that device's
+	 * timings and memory window.
+	 */
+	sramc: main_ahb_sramc: memory-controller@40080000 {
+		compatible = "nxp,ahb-sramc-controller";
+		reg = <0x40080000 0x10000>;
+		clocks = <&ccm IMX_CCM_CLK(IMX_CCM_LPCG_MAIN_SRAMC,
+					   IMX_CCM_ROOT_CGU_MAIN_ROOTCLK)>;
+		#address-cells = <1>;
+		#size-cells = <1>;
+		status = "disabled";
 	};
 
 	/* eDMA3 (MAIN domain) version 4. Channels 0..31 = IRQ 29..60. */
@@ -699,6 +721,37 @@
 			clock-div = <1>;
 			nxp,root-id = <IMX_CCM_ROOT_CGU_PERI_ROOTCLK5>;
 		};
+
+		/*
+		 * SAI MCLK roots sourced from the audio PLL (49.152 MHz):
+		 *   div=4 -> 12.288 MHz for the 48 kHz sample-rate family.
+		 */
+		/* CLOCK_ROOT194 */
+		sai0_mclk0_rootclk: clock-root@c20 {
+			compatible = "nxp,imx-ccm-rev3-root";
+			reg = <0xc20 0x10>;
+			clock-mux = <IMX_CCM_MUX_SAI0_MCLK0_AUDIOPLL>;
+			clock-div = <4>;
+			nxp,root-id = <IMX_CCM_ROOT_AUDIO_SAI0_MCLK0>;
+		};
+
+		/* CLOCK_ROOT196 */
+		sai1_mclk0_rootclk: clock-root@c40 {
+			compatible = "nxp,imx-ccm-rev3-root";
+			reg = <0xc40 0x10>;
+			clock-mux = <IMX_CCM_MUX_SAI1_MCLK0_AUDIOPLL>;
+			clock-div = <4>;
+			nxp,root-id = <IMX_CCM_ROOT_AUDIO_SAI1_MCLK0>;
+		};
+
+		/* CLOCK_ROOT198 */
+		sai2_mclk0_rootclk: clock-root@c60 {
+			compatible = "nxp,imx-ccm-rev3-root";
+			reg = <0xc60 0x10>;
+			clock-mux = <IMX_CCM_MUX_SAI2_MCLK0_AUDIOPLL>;
+			clock-div = <4>;
+			nxp,root-id = <IMX_CCM_ROOT_AUDIO_SAI2_MCLK0>;
+		};
 	};
 
 	/* Reset cause is available without pins or a peripheral clock. */
@@ -708,15 +761,98 @@
 		status = "okay";
 	};
 
+	freqme0: syscon_freqme: freqme@40590000 {
+		compatible = "nxp,freqme";
+		reg = <0x40590000 0x10>;
+		interrupts = <96 0>;
+		clocks = <&ccm IMX_CCM_CLK(IMX_CCM_LPCG_SYSCON_FREQME, IMX_CCM_ROOT_NONE)>;
+		status = "disabled";
+
+		reference-sources {
+			ref-sxosc {
+				default-source;
+				mux-states = <&inputmux0 0 NXP_FREQME_RT266X_REF_SXOSC>;
+				clocks = <&ccm IMX_CCM_CLK(IMX_CCM_GATE_NONE,
+							   IMX_CCM_ROOT_CGU_SXOSC_ROOTCLK)>;
+			};
+
+			ref-fro192m {
+				mux-states = <&inputmux0 0 NXP_FREQME_RT266X_REF_FRO192M>;
+				clocks = <&ccm IMX_CCM_CLK(IMX_CCM_GATE_NONE,
+							   IMX_CCM_ROOT_CGU_FRO192M_ROOTCLK)>;
+			};
+
+			ref-ulp32k {
+				mux-states = <&inputmux0 0 NXP_FREQME_RT266X_REF_ULP32K>;
+				clocks = <&ccm IMX_CCM_CLK(IMX_CCM_GATE_NONE,
+							   IMX_CCM_ROOT_CGU_ULP32K_ROOTCLK)>;
+			};
+		};
+
+		target-sources {
+			tar-fro96m {
+				default-source;
+				mux-states = <&inputmux0 0 NXP_FREQME_RT266X_TAR_FRO96M>;
+				clocks = <&ccm IMX_CCM_CLK(IMX_CCM_GATE_NONE,
+							   IMX_CCM_ROOT_CGU_FRO96M_ROOTCLK)>;
+			};
+
+			tar-fro24m {
+				mux-states = <&inputmux0 0 NXP_FREQME_RT266X_TAR_FRO24M>;
+				clocks = <&ccm IMX_CCM_CLK(IMX_CCM_GATE_NONE,
+							   IMX_CCM_ROOT_CGU_FRO24M_ROOTCLK)>;
+			};
+
+			tar-fro48m {
+				mux-states = <&inputmux0 0 NXP_FREQME_RT266X_TAR_FRO48M>;
+				clocks = <&ccm IMX_CCM_CLK(IMX_CCM_GATE_NONE,
+							   IMX_CCM_ROOT_CGU_FRO48M_ROOTCLK)>;
+			};
+
+			tar-fro192m {
+				mux-states = <&inputmux0 0 NXP_FREQME_RT266X_TAR_FRO192M>;
+				clocks = <&ccm IMX_CCM_CLK(IMX_CCM_GATE_NONE,
+							   IMX_CCM_ROOT_CGU_FRO192M_ROOTCLK)>;
+			};
+
+			tar-sxosc {
+				mux-states = <&inputmux0 0 NXP_FREQME_RT266X_TAR_SXOSC>;
+				clocks = <&ccm IMX_CCM_CLK(IMX_CCM_GATE_NONE,
+							   IMX_CCM_ROOT_CGU_SXOSC_ROOTCLK)>;
+			};
+
+			tar-ulp32k {
+				mux-states = <&inputmux0 0 NXP_FREQME_RT266X_TAR_ULP32K>;
+				clocks = <&ccm IMX_CCM_CLK(IMX_CCM_GATE_NONE,
+							   IMX_CCM_ROOT_CGU_ULP32K_ROOTCLK)>;
+			};
+		};
+	};
+
+	/* SYSCON INPUTMUX: routes the SYSCON FREQME reference and target clocks. */
+	inputmux0: syscon_inputmux: inputmux@405a0000 {
+		compatible = "nxp,inputmux";
+		reg = <0x405a0000 0x1000>;
+		/* Shared with the SYSCON FREQME. */
+		clocks = <&ccm IMX_CCM_CLK(IMX_CCM_LPCG_SYSCON_FREQME, IMX_CCM_ROOT_NONE)>;
+		#mux-control-cells = <1>;
+		#mux-state-cells = <2>;
+		status = "disabled";
+	};
+
 	adc0: hsp_adc_0: adc@42050000 {
 		compatible = "nxp,lpc-lpadc";
 		reg = <0x42050000 0x304>;
 		interrupts = <112 0>;
+		/* gate = peripheral LPCG; source = MAIN_ADC0_FCLK root (PERI3/50 = 8 MHz). */
+		clock-names = "gate", "source";
 		clocks = <&ccm IMX_CCM_CLK(IMX_CCM_LPCG_MAIN_HSP_ADC0,
-					   IMX_CCM_ROOT_MAIN_ADC0_FCLK)>;
+					   IMX_CCM_ROOT_MAIN_ADC0_FCLK)>,
+			 <&ccm IMX_CCM_ROOT_CFG(IMX_CCM_ROOT_MAIN_ADC0_FCLK,
+						IMX_CCM_MUX_ADC0_PERI3, 50, 1)>;
 		voltage-ref = <1>;
 		calibration-average = <128>;
-		power-level = <0>;
+		no-power-level;
 		offset-value-a = <10>;
 		offset-value-b = <10>;
 		#io-channel-cells = <1>;
@@ -727,6 +863,9 @@
 		compatible = "nxp,lpdac";
 		reg = <0x42060000 0x1000>;
 		interrupts = <114 0>;
+		clocks = <&ccm IMX_CCM_CLK(IMX_CCM_LPCG_MAIN_HSP_DAC,
+					   IMX_CCM_ROOT_NONE)>;
+		voltage-reference = <0>;
 		#io-channel-cells = <1>;
 		status = "disabled";
 	};
@@ -939,16 +1078,21 @@
 		status = "disabled";
 	};
 
-	/* FlexCAN (HSP domain). Each has a common + error IRQ. */
+	/*
+	 * FlexCAN (HSP domain). Each has a common + error IRQ. Protocol clock:
+	 * PERI4 (400 MHz) / 5 = 80 MHz for CAN FD bit timing.
+	 */
 	flexcan0: hsp_flexcan_0: can@420f0000 {
 		compatible = "nxp,flexcan-fd", "nxp,flexcan";
 		reg = <0x420f0000 0x10000>;
 		interrupts = <165 0>, <166 0>;
 		interrupt-names = "common", "error";
 		clocks = <&ccm IMX_CCM_CLK(IMX_CCM_LPCG_MAIN_HSP_CAN0,
-					   IMX_CCM_ROOT_MAIN_FLEXCAN0_FCLK)>;
+					   IMX_CCM_ROOT_MAIN_FLEXCAN0_FCLK)>,
+			 <&ccm IMX_CCM_ROOT_CFG(IMX_CCM_ROOT_MAIN_FLEXCAN0_FCLK,
+						IMX_CCM_MUX_FLEXCAN0_PERI4, 5, 1)>;
 		clk-source = <0>;
-		clock-names = "clksrc0";
+		clock-names = "clksrc0", "source";
 		number-of-mb = <96>;
 		timing-registers = "encbt";
 		status = "disabled";
@@ -960,21 +1104,26 @@
 		interrupts = <167 0>, <168 0>;
 		interrupt-names = "common", "error";
 		clocks = <&ccm IMX_CCM_CLK(IMX_CCM_LPCG_MAIN_HSP_CAN1,
-					   IMX_CCM_ROOT_MAIN_FLEXCAN1_FCLK)>;
+					   IMX_CCM_ROOT_MAIN_FLEXCAN1_FCLK)>,
+			 <&ccm IMX_CCM_ROOT_CFG(IMX_CCM_ROOT_MAIN_FLEXCAN1_FCLK,
+						IMX_CCM_MUX_FLEXCAN1_PERI4, 5, 1)>;
 		clk-source = <0>;
-		clock-names = "clksrc0";
+		clock-names = "clksrc0", "source";
 		number-of-mb = <96>;
 		timing-registers = "encbt";
 		status = "disabled";
 	};
 
-	/* FlexIO (HSP domain), IRQ 171..173 */
+	/* FlexIO (HSP domain), IRQ 171..173. MAINDIVX (400 MHz) / 4 = 100 MHz. */
 	flexio0: hsp_flexio_0: flexio@42110000 {
 		compatible = "nxp,flexio";
 		reg = <0x42110000 0x4000>;
 		interrupts = <171 0>;
+		clock-names = "gate", "source";
 		clocks = <&ccm IMX_CCM_CLK(IMX_CCM_LPCG_MAIN_HSP_FLEXIO0,
-					   IMX_CCM_ROOT_MAIN_FLEXIO0_FCLK)>;
+					   IMX_CCM_ROOT_MAIN_FLEXIO0_FCLK)>,
+			 <&ccm IMX_CCM_ROOT_CFG(IMX_CCM_ROOT_MAIN_FLEXIO0_FCLK,
+						IMX_CCM_MUX_FLEXIO0_MAINDIVX, 4, 1)>;
 		status = "disabled";
 	};
 
@@ -982,8 +1131,11 @@
 		compatible = "nxp,flexio";
 		reg = <0x42120000 0x4000>;
 		interrupts = <172 0>;
+		clock-names = "gate", "source";
 		clocks = <&ccm IMX_CCM_CLK(IMX_CCM_LPCG_MAIN_HSP_FLEXIO1,
-					   IMX_CCM_ROOT_MAIN_FLEXIO1_FCLK)>;
+					   IMX_CCM_ROOT_MAIN_FLEXIO1_FCLK)>,
+			 <&ccm IMX_CCM_ROOT_CFG(IMX_CCM_ROOT_MAIN_FLEXIO1_FCLK,
+						IMX_CCM_MUX_FLEXIO1_MAINDIVX, 4, 1)>;
 		status = "disabled";
 	};
 
@@ -1194,11 +1346,15 @@
 		compatible = "nxp,lpc-lpadc";
 		reg = <0x42850000 0x304>;
 		interrupts = <113 0>;
+		/* gate = peripheral LPCG; source = MAIN_ADC1_FCLK root (PERI3/50 = 8 MHz). */
+		clock-names = "gate", "source";
 		clocks = <&ccm IMX_CCM_CLK(IMX_CCM_LPCG_MAIN_HSP_ADC1,
-					   IMX_CCM_ROOT_MAIN_ADC1_FCLK)>;
+					   IMX_CCM_ROOT_MAIN_ADC1_FCLK)>,
+			 <&ccm IMX_CCM_ROOT_CFG(IMX_CCM_ROOT_MAIN_ADC1_FCLK,
+						IMX_CCM_MUX_ADC1_PERI3, 50, 1)>;
 		voltage-ref = <1>;
 		calibration-average = <128>;
-		power-level = <0>;
+		no-power-level;
 		offset-value-a = <10>;
 		offset-value-b = <10>;
 		#io-channel-cells = <1>;
@@ -1365,9 +1521,11 @@
 		interrupts = <169 0>, <170 0>;
 		interrupt-names = "common", "error";
 		clocks = <&ccm IMX_CCM_CLK(IMX_CCM_LPCG_MAIN_HSP_CAN2,
-					   IMX_CCM_ROOT_MAIN_FLEXCAN2_FCLK)>;
+					   IMX_CCM_ROOT_MAIN_FLEXCAN2_FCLK)>,
+			 <&ccm IMX_CCM_ROOT_CFG(IMX_CCM_ROOT_MAIN_FLEXCAN2_FCLK,
+						IMX_CCM_MUX_FLEXCAN2_PERI4, 5, 1)>;
 		clk-source = <0>;
-		clock-names = "clksrc0";
+		clock-names = "clksrc0", "source";
 		number-of-mb = <96>;
 		timing-registers = "encbt";
 		status = "disabled";
@@ -1377,8 +1535,11 @@
 		compatible = "nxp,flexio";
 		reg = <0x42900000 0x4000>;
 		interrupts = <173 0>;
+		clock-names = "gate", "source";
 		clocks = <&ccm IMX_CCM_CLK(IMX_CCM_LPCG_MAIN_HSP_FLEXIO2,
-					   IMX_CCM_ROOT_MAIN_FLEXIO2_FCLK)>;
+					   IMX_CCM_ROOT_MAIN_FLEXIO2_FCLK)>,
+			 <&ccm IMX_CCM_ROOT_CFG(IMX_CCM_ROOT_MAIN_FLEXIO2_FCLK,
+						IMX_CCM_MUX_FLEXIO2_MAINDIVX, 4, 1)>;
 		status = "disabled";
 	};
 
@@ -1470,6 +1631,7 @@
 	crc: hsp_crc: crc@42980000 {
 		compatible = "nxp,crc";
 		reg = <0x42980000 0x1000>;
+		clocks = <&ccm IMX_CCM_CLK(IMX_CCM_LPCG_MAIN_HSP_CRC, IMX_CCM_ROOT_NONE)>;
 		status = "disabled";
 	};
 
@@ -1734,6 +1896,7 @@
 		compatible = "nxp,ewm";
 		reg = <0x46110000 0x10000>;
 		interrupts = <220 0>;
+		clocks = <&ccm IMX_CCM_CLK(IMX_CCM_LPCG_WAKE_EWM, IMX_CCM_ROOT_WAKE_EWM_FCLK)>;
 		clk-divider = <0x2>;
 		status = "disabled";
 	};
@@ -1979,6 +2142,12 @@
 		};
 	};
 
+	audio_modcon: modcon@48000000 {
+		compatible = "nxp,imx-modcon";
+		reg = <0x48000000 0x9000>;
+		#pinmux-cells = <2>;
+	};
+
 	trdc_audio: trdc@48040000 {
 		compatible = "nxp,trdc";
 		reg = <0x48040000 0x1000>;
@@ -2016,7 +2185,10 @@
 		#size-cells = <1>;
 	};
 
-	/* SAI (AUDIO domain), IRQ 256..258 */
+	/*
+	 * SAI (AUDIO domain), IRQ 256..258. pinmuxes is the MCLK pad gate,
+	 * IP[n].CFG[0] in the AUDIO MODCON.
+	 */
 	sai0: audio_sai_0: sai@480c0000 {
 		compatible = "nxp,mcux-i2s";
 		reg = <0x480c0000 0x10000>;
@@ -2024,8 +2196,13 @@
 		#size-cells = <0>;
 		clocks = <&ccm IMX_CCM_CLK(IMX_CCM_LPCG_AUDIO_SAI0,
 					   IMX_CCM_ROOT_AUDIO_SAI0_MCLK0)>;
+		pinmuxes = <&audio_modcon 0x810 0x1>;
 		interrupts = <256 0>;
+		dmas = <&edma3 0 4>, <&edma3 0 3>;
+		dma-names = "rx", "tx";
 		nxp,tx-channel = <1>;
+		nxp,tx-dma-channel = <0>;
+		nxp,rx-dma-channel = <1>;
 		status = "disabled";
 	};
 
@@ -2036,8 +2213,13 @@
 		#size-cells = <0>;
 		clocks = <&ccm IMX_CCM_CLK(IMX_CCM_LPCG_AUDIO_SAI1,
 					   IMX_CCM_ROOT_AUDIO_SAI1_MCLK0)>;
+		pinmuxes = <&audio_modcon 0xa10 0x1>;
 		interrupts = <257 0>;
+		dmas = <&edma3 0 6>, <&edma3 0 5>;
+		dma-names = "rx", "tx";
 		nxp,tx-channel = <1>;
+		nxp,tx-dma-channel = <2>;
+		nxp,rx-dma-channel = <3>;
 		status = "disabled";
 	};
 
@@ -2048,8 +2230,13 @@
 		#size-cells = <0>;
 		clocks = <&ccm IMX_CCM_CLK(IMX_CCM_LPCG_AUDIO_SAI2,
 					   IMX_CCM_ROOT_AUDIO_SAI2_MCLK0)>;
+		pinmuxes = <&audio_modcon 0xc10 0x1>;
 		interrupts = <258 0>;
+		dmas = <&edma3 0 8>, <&edma3 0 7>;
+		dma-names = "rx", "tx";
 		nxp,tx-channel = <1>;
+		nxp,tx-dma-channel = <4>;
+		nxp,rx-dma-channel = <5>;
 		status = "disabled";
 	};
 
@@ -2061,6 +2248,7 @@
 		/* The AUDIO eDMA takes the Mux2 request set, highest source 22. */
 		dma-requests = <23>;
 		no-error-irq;
+		clocks = <&ccm IMX_CCM_CLK(IMX_CCM_LPCG_AUDIO_EDMA, IMX_CCM_ROOT_NONE)>;
 		interrupts = <271 0>, <272 0>, <273 0>, <274 0>,
 			     <275 0>, <276 0>, <277 0>, <278 0>;
 		nxp,version = <4>;

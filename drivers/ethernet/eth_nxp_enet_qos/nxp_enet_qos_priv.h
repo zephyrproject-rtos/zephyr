@@ -44,7 +44,7 @@
  * only. The MAC only rewrites IP frames with a known L4 protocol and leaves
  * other frames untouched.
  */
-#if defined(CONFIG_NET_CHECKSUM_OFFLOAD)
+#if defined(CONFIG_NET_TX_CHECKSUM_OFFLOAD)
 #define TX_CHECKSUM_INSERT_FLAG       FIELD_PREP(GENMASK(17, 16), 0x3)
 #define TX_CHECKSUM_INSERT_IP_HDR_FLAG FIELD_PREP(GENMASK(17, 16), 0x1)
 #else

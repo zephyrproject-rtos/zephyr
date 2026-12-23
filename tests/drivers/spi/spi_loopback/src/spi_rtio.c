@@ -32,7 +32,23 @@ LOG_MODULE_REGISTER(spi_rtio_loopback);
 	       SPI_MODE_CPHA | SPI_WORD_SET(8) | SPI_LINES_SINGLE
 
 static SPI_DT_IODEV_DEFINE(spi_fast, SPI_FAST_DEV, SPI_OP);
-static SPI_DT_IODEV_DEFINE(spi_slow, SPI_FAST_DEV, SPI_OP);
+static SPI_DT_IODEV_DEFINE(spi_slow, SPI_SLOW_DEV, SPI_OP);
+
+/*
+ * Frames clocked without transmit data carry the overrun character of the controller, or 0 when
+ * the controller does not declare one.
+ */
+#define SPI_RTIO_OVERRUN(dev)                                                                      \
+	((SPI_SDO_OVERRUN_DT(DT_BUS(dev)) == SPI_SDO_OVERRUN_UNKNOWN)                              \
+		 ? 0U                                                                              \
+		 : (uint8_t)SPI_SDO_OVERRUN_DT(DT_BUS(dev)))
+
+/* The fast and slow devices may sit on controllers with different overrun characters */
+static uint8_t spi_rtio_overrun(const struct rtio_iodev *spi_iodev)
+{
+	return (spi_iodev == &spi_slow) ? SPI_RTIO_OVERRUN(SPI_SLOW_DEV)
+					: SPI_RTIO_OVERRUN(SPI_FAST_DEV);
+}
 
 RTIO_DEFINE(r, 8, 8);
 
@@ -168,12 +184,12 @@ static int spi_complete_loop(struct rtio_iodev *spi_iodev)
 
 static int spi_null_tx_buf(struct rtio_iodev *spi_iodev)
 {
-	static const uint8_t EXPECTED_NOP_RETURN_BUF[BUF_SIZE] = { 0 };
-
+	uint8_t expected_nop_return_buf[BUF_SIZE];
 	struct rtio_sqe *sqe;
 	struct rtio_cqe *cqe;
 	int ret;
 
+	(void)memset(expected_nop_return_buf, spi_rtio_overrun(spi_iodev), BUF_SIZE);
 	(void)memset(buffer_rx, 0x77, BUF_SIZE);
 
 	sqe = rtio_sqe_acquire(&r);
@@ -195,7 +211,7 @@ static int spi_null_tx_buf(struct rtio_iodev *spi_iodev)
 	}
 
 
-	if (memcmp(buffer_rx, EXPECTED_NOP_RETURN_BUF, BUF_SIZE)) {
+	if (memcmp(buffer_rx, expected_nop_return_buf, BUF_SIZE)) {
 		to_display_format(buffer_rx, BUF_SIZE, buffer_print_rx);
 		LOG_ERR("Rx Buffer should contain NOP frames but got: %s",
 			buffer_print_rx);
@@ -449,7 +465,9 @@ static int spi_asymmetric_null_buffers(struct rtio_iodev *spi_iodev)
 			  "Discard failed: buffer_rx did not match expected data");
 
 	/* Test 2: Subsystem spi_rtio_copy multi-chunk scratch buffer discard */
-	static const uint8_t expected_nop[4] = { 0 };
+	uint8_t expected_nop[4];
+
+	(void)memset(expected_nop, spi_rtio_overrun(spi_iodev), sizeof(expected_nop));
 	struct spi_buf tx_buf_arr2[] = {
 		{ .buf = buffer_tx, .len = 3 },
 	};

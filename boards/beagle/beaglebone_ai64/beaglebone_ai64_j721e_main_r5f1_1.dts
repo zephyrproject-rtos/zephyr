@@ -14,6 +14,7 @@
 
 	chosen {
 		zephyr,sram = &ddr1;
+		zephyr,romstart = &atcm;
 		zephyr,ipc = &ipc0;
 		zephyr,ipc_shm = &ddr0;
 		zephyr,console = &rpmsg0;
@@ -28,7 +29,7 @@
 
 	ipc0: ipc {
 		compatible = "zephyr,mbox-ipm";
-		mboxes = <&mbox2 2>, <&mbox2 3>;
+		mboxes = <&main_mbox2 2>, <&main_mbox2 3>;
 		mbox-names = "tx", "rx";
 	};
 

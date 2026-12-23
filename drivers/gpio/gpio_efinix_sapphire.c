@@ -203,7 +203,7 @@ static DEVICE_API(gpio, gpio_efinix_sapphire_api) = {
 };
 
 #define GPIO_EFINIX_SAPPHIRE_INIT(n) \
-	static struct gpio_efinix_sapphire_cfg gpio_efinix_sapphire_cfg_##n = { \
+	static const struct gpio_efinix_sapphire_cfg gpio_efinix_sapphire_cfg_##n = { \
 		.common = GPIO_COMMON_CONFIG_FROM_DT_INST(n), \
 		.base_addr = DT_INST_REG_ADDR(n), \
 }; \

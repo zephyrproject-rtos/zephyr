@@ -21,6 +21,8 @@ struct coap_client_tcp_fixture {
 	int peer;
 	/* Result the request under way reported */
 	int result;
+	/* The request the test started with got its response */
+	bool first_answered;
 };
 
 static void response_cb(const struct coap_client_response_data *data, void *user_data)
@@ -71,6 +73,7 @@ static void before(void *data)
 	zassert_true(fixture->peer >= 0);
 
 	fixture->result = 0;
+	fixture->first_answered = false;
 	zassert_ok(coap_client_tcp_req(&fixture->client, &req));
 }
 
@@ -124,25 +127,89 @@ static void peer_recv_frame(int peer, struct coap_packet *frame, uint8_t *buf, u
 	zassert_ok(coap_tcp_packet_parse(frame, buf, hdr_len + 1U + tkl + len, NULL, 0));
 }
 
+/* Read the frames the client sent up to its next request, and return the
+ * token length of that request
+ */
+static uint8_t peer_recv_request(int peer, uint8_t *token)
+{
+	uint8_t buf[CONFIG_COAP_CLIENT_MESSAGE_SIZE];
+	struct coap_packet frame;
+
+	do {
+		peer_recv_frame(peer, &frame, buf, sizeof(buf));
+	} while (coap_tcp_header_get_code(&frame) != COAP_METHOD_GET);
+
+	return coap_tcp_header_get_token(&frame, token);
+}
+
 /* Read the frames the client sent up to its next request, and build an empty
  * 2.05 Content response to that request
  */
 static void peer_build_response(int peer, struct coap_packet *rsp, uint8_t *rsp_buf,
 				uint16_t rsp_size)
 {
-	uint8_t buf[CONFIG_COAP_CLIENT_MESSAGE_SIZE];
 	uint8_t token[COAP_TOKEN_MAX_LEN];
-	struct coap_packet frame;
 	uint8_t tkl;
 
-	do {
-		peer_recv_frame(peer, &frame, buf, sizeof(buf));
-	} while (coap_tcp_header_get_code(&frame) != COAP_METHOD_GET);
-
-	tkl = coap_tcp_header_get_token(&frame, token);
+	tkl = peer_recv_request(peer, token);
 	zassert_ok(coap_tcp_packet_init(rsp, rsp_buf, rsp_size, tkl, token,
 					COAP_RESPONSE_CODE_CONTENT));
 	zassert_ok(coap_tcp_packet_update_len(rsp));
+}
+
+/* Send a 2.05 Content response, with option opt of value "x" if opt is not 0 */
+static void peer_send_response(int peer, const uint8_t *token, uint8_t tkl, uint16_t opt)
+{
+	uint8_t buf[32];
+	struct coap_packet rsp;
+
+	zassert_ok(coap_tcp_packet_init(&rsp, buf, sizeof(buf), tkl, token,
+					COAP_RESPONSE_CODE_CONTENT));
+	if (opt != 0U) {
+		zassert_ok(coap_packet_append_option(&rsp, opt, "x", 1));
+	}
+	zassert_ok(coap_tcp_packet_update_len(&rsp));
+	zassert_equal(zsock_send(peer, rsp.data, rsp.offset, 0), rsp.offset);
+}
+
+/* Wait for a request to report a result, and clear it for the next one */
+static void expect_result(int *result, int expected)
+{
+	for (int i = 0; (i < RESPONSE_TIMEOUT_MS / RECV_WAIT_MS) && (*result == 0); i++) {
+		k_sleep(K_MSEC(RECV_WAIT_MS));
+	}
+	zassert_equal(*result, expected, "unexpected result %d", *result);
+	*result = 0;
+}
+
+/* Send a GET after the request the test started with, which gets its response
+ * here, and return the token length. Both report to the result of the fixture.
+ */
+static uint8_t send_get(struct coap_client_tcp_fixture *fixture, bool observe, uint8_t *token)
+{
+	struct coap_client_tcp_request req = {
+		.method = COAP_METHOD_GET,
+		.path = "test",
+		.cb = response_cb,
+		.user_data = &fixture->result,
+	};
+	uint8_t tkl;
+
+	if (!fixture->first_answered) {
+		tkl = peer_recv_request(fixture->peer, token);
+		peer_send_response(fixture->peer, token, tkl, 0);
+		expect_result(&fixture->result, COAP_RESPONSE_CODE_CONTENT);
+		fixture->first_answered = true;
+	}
+
+	if (observe) {
+		req.options[0].code = COAP_OPTION_OBSERVE;
+		req.num_options = 1;
+	}
+
+	zassert_ok(coap_client_tcp_req(&fixture->client, &req));
+
+	return peer_recv_request(fixture->peer, token);
 }
 
 /* The peer sees the connection end, after what the client sent on it */
@@ -177,6 +244,84 @@ ZTEST_F(coap_client_tcp, test_close_with_ongoing_request)
 	expect_connection_closed(fixture->peer);
 }
 
+/* RFC 7252, section 5.4.1: a response with an unrecognized critical option is
+ * rejected, also one with an option that is only defined for requests.
+ */
+ZTEST_F(coap_client_tcp, test_critical_option_rejected)
+{
+	static const uint16_t options[] = {
+		COAP_OPTION_IF_MATCH,
+		COAP_OPTION_OSCORE,
+		13, /* Unassigned */
+		COAP_OPTION_PROXY_SCHEME,
+	};
+	uint8_t token[COAP_TOKEN_MAX_LEN];
+	uint8_t tkl;
+
+	ARRAY_FOR_EACH(options, i) {
+		tkl = send_get(fixture, false, token);
+		peer_send_response(fixture->peer, token, tkl, options[i]);
+		expect_result(&fixture->result, -EBADMSG);
+	}
+
+	/* The client takes the next request */
+	tkl = send_get(fixture, false, token);
+	peer_send_response(fixture->peer, token, tkl, 0);
+	expect_result(&fixture->result, COAP_RESPONSE_CODE_CONTENT);
+}
+
+/* There is no Reset to end the observation with at the server, so it goes on
+ * after a rejected notification.
+ */
+ZTEST_F(coap_client_tcp, test_critical_option_notification_rejected)
+{
+	uint8_t token[COAP_TOKEN_MAX_LEN];
+	uint8_t tkl;
+
+	tkl = send_get(fixture, true, token);
+
+	peer_send_response(fixture->peer, token, tkl, COAP_OPTION_OBSERVE);
+	expect_result(&fixture->result, COAP_RESPONSE_CODE_CONTENT);
+
+	peer_send_response(fixture->peer, token, tkl, COAP_OPTION_IF_MATCH);
+	expect_result(&fixture->result, -EBADMSG);
+
+	peer_send_response(fixture->peer, token, tkl, COAP_OPTION_OBSERVE);
+	expect_result(&fixture->result, COAP_RESPONSE_CODE_CONTENT);
+}
+
+/* An observation also goes on when the response to its registration is
+ * rejected, past the timeout of the request.
+ */
+ZTEST_F(coap_client_tcp, test_critical_option_registration_rejected)
+{
+	uint8_t token[COAP_TOKEN_MAX_LEN];
+	uint8_t tkl;
+
+	tkl = send_get(fixture, true, token);
+
+	peer_send_response(fixture->peer, token, tkl, COAP_OPTION_IF_MATCH);
+	expect_result(&fixture->result, -EBADMSG);
+
+	k_sleep(K_MSEC(2 * CONFIG_COAP_CLIENT_TCP_REQUEST_TIMEOUT));
+	zassert_equal(fixture->result, 0, "unexpected result %d", fixture->result);
+
+	peer_send_response(fixture->peer, token, tkl, COAP_OPTION_OBSERVE);
+	expect_result(&fixture->result, COAP_RESPONSE_CODE_CONTENT);
+}
+
+/* An unrecognized elective option is ignored */
+ZTEST_F(coap_client_tcp, test_elective_option_ignored)
+{
+	uint8_t token[COAP_TOKEN_MAX_LEN];
+	uint8_t tkl;
+
+	tkl = send_get(fixture, false, token);
+	/* From the range reserved for experiments */
+	peer_send_response(fixture->peer, token, tkl, 65000);
+	expect_result(&fixture->result, COAP_RESPONSE_CODE_CONTENT);
+}
+
 /* A frame with a reserved token length fails the request under way with
  * -EBADMSG, and the client drops the connection.
  */
@@ -186,9 +331,8 @@ ZTEST_F(coap_client_tcp, test_malformed_frame)
 	static const uint8_t frame[] = { 0x0F };
 
 	zassert_equal(zsock_send(fixture->peer, frame, sizeof(frame), 0), sizeof(frame));
-	k_sleep(K_MSEC(RECV_WAIT_MS));
 
-	zexpect_equal(fixture->result, -EBADMSG, "request failed otherwise");
+	expect_result(&fixture->result, -EBADMSG);
 	expect_connection_closed(fixture->peer);
 }
 

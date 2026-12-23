@@ -752,8 +752,7 @@ def test_devicehandler_monitor_serial(
     with mock.patch('builtins.open', mock.mock_open(read_data='')):
         handler.monitor_serial(ser, halt_event, harness)
 
-    if not end_by_close:
-        ser.close.assert_called_once()
+    ser.close.assert_not_called()
 
     print(harness.call_args_list)
 
@@ -777,6 +776,29 @@ def test_devicehandler_monitor_serial_splitlines(mocked_instance):
         handler.monitor_serial(ser, halt_event, harness)
 
     assert harness.handle.call_count == 2
+
+
+def test_devicehandler_stop_monitor(mocked_instance):
+    cancelled = threading.Event()
+    ser = mock.Mock(
+        isOpen=mock.Mock(return_value=True),
+        in_waiting=1,
+        # the start of a line whose end never comes
+        readline=mock.Mock(side_effect=lambda: b'partial' if cancelled.wait(5) else b''),
+        cancel_read=mock.Mock(side_effect=cancelled.set),
+    )
+    harness = mock.Mock(status=TwisterStatus.NONE, capture_coverage=False)
+    halt_event = threading.Event()
+    handler = DeviceHandler(mocked_instance, 'build', mock.Mock(enable_coverage=False))
+
+    with mock.patch('builtins.open', mock.mock_open(read_data='')):
+        t = threading.Thread(target=handler.monitor_serial, args=(ser, halt_event, harness))
+        t.start()
+        handler._stop_monitor(t, ser, halt_event)
+
+    assert not t.is_alive()
+    ser.cancel_read.assert_called_once()
+    ser.close.assert_not_called()
 
 
 TESTDATA_11 = [

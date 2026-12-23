@@ -447,6 +447,45 @@ BUILD_ASSERT(offsetof(struct pm_device_isr, base) == 0);
 			   COND_CODE_1(IS_EMPTY(__VA_ARGS__), (0), (__VA_ARGS__)))
 
 /**
+ * Define device PM resources for the given node, taking the power management
+ * properties from a different node.
+ *
+ * Use this where the properties describing a device's power behaviour belong to
+ * another node: a device may be one mode of a hardware block, with the block
+ * being what a power state disables and what a wakeup is routed to. The device
+ * keeps its own identity, so PM_DEVICE_DT_GET() is still passed @p node_id.
+ *
+ * @note This macro is a no-op if @kconfig{CONFIG_PM_DEVICE} is not enabled.
+ *
+ * @param node_id Devicetree node for the device.
+ * @param prop_node_id Devicetree node holding the power management properties.
+ * @param pm_action_cb PM control callback.
+ * @param ... Optional flag to indicate that device is isr_ok. Use @ref PM_DEVICE_ISR_SAFE or 0.
+ */
+#define PM_DEVICE_DT_DEFINE_FROM(node_id, prop_node_id, pm_action_cb, ...)	\
+	Z_PM_DEVICE_DEFINE(prop_node_id,					\
+			   Z_DEVICE_DT_DEV_ID(node_id),				\
+			   pm_action_cb,				\
+			   COND_CODE_1(IS_EMPTY(__VA_ARGS__), (0), (__VA_ARGS__)))
+
+/**
+ * Define device PM resources for the given instance, taking the power
+ * management properties from a different node.
+ *
+ * @note This macro is a no-op if @kconfig{CONFIG_PM_DEVICE} is not enabled.
+ *
+ * @param idx Instance index.
+ * @param prop_node_id Devicetree node holding the power management properties.
+ * @param pm_action_cb PM control callback.
+ * @param ... Optional flag to indicate that device is isr_ok. Use @ref PM_DEVICE_ISR_SAFE or 0.
+ *
+ * @see #PM_DEVICE_DT_DEFINE_FROM
+ */
+#define PM_DEVICE_DT_INST_DEFINE_FROM(idx, prop_node_id, pm_action_cb, ...)	\
+	PM_DEVICE_DT_DEFINE_FROM(DT_DRV_INST(idx), prop_node_id, pm_action_cb,	\
+			   COND_CODE_1(IS_EMPTY(__VA_ARGS__), (0), (__VA_ARGS__)))
+
+/**
  * @brief Obtain a reference to the device PM resources for the given device.
  *
  * @param dev_id Device id.

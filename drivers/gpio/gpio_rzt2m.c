@@ -445,7 +445,7 @@ DEVICE_DT_DEFINE(DT_INST(0, renesas_rzt2m_gpio_common),
 
 #define RZT2M_GPIO_DEFINE(inst)                                                                    \
 	static struct rzt2m_gpio_data rzt2m_gpio_data##inst;                                       \
-	static struct rzt2m_gpio_config rzt2m_gpio_config##inst = {                                \
+	static const struct rzt2m_gpio_config rzt2m_gpio_config##inst = {                          \
 		.port_nsr = (uint8_t *)DT_REG_ADDR_BY_NAME(DT_INST_GPARENT(inst), port_nsr),       \
 		.ptadr = (uint8_t *)DT_REG_ADDR_BY_NAME(DT_INST_GPARENT(inst), ptadr),             \
 		.port = DT_INST_REG_ADDR(inst),                                                    \

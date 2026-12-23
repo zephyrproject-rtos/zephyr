@@ -1,0 +1,13 @@
+tests:
+  libraries.uedhoc:
+    min_flash: 240
+    timeout: 180
+    modules:
+      - uoscore-uedhoc
+    tags:
+      - net
+      - crypto
+      - uedhoc
+      - uoscore-uedhoc
+    integration_platforms:
+      - qemu_x86

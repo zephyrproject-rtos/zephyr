@@ -206,6 +206,8 @@ static inline void uart_ambiq_hal_irq_clear(const struct device *dev, uint32_t s
 
 static int uart_ambiq_configure(const struct device *dev, const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ambiq_data *data = dev->data;
 
 #if defined(CONFIG_SOC_SERIES_APOLLO2X)
@@ -424,6 +426,8 @@ static int uart_ambiq_configure(const struct device *dev, const struct uart_conf
 #ifdef CONFIG_UART_USE_RUNTIME_CONFIGURE
 static int uart_ambiq_config_get(const struct device *dev, struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ambiq_data *data = dev->data;
 
 	*cfg = data->uart_cfg;
@@ -448,6 +452,8 @@ static bool uart_ambiq_is_readable(const struct device *dev)
 
 static int uart_ambiq_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ambiq_config *config = dev->config;
 	struct uart_ambiq_data *data = dev->data;
 	uint32_t err;
@@ -469,6 +475,8 @@ static int uart_ambiq_poll_in(const struct device *dev, unsigned char *c)
 
 static void uart_ambiq_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ambiq_data *data = dev->data;
 	uint32_t flag = 0;
 	unsigned int key;
@@ -506,6 +514,8 @@ static void uart_ambiq_poll_out(const struct device *dev, unsigned char c)
 
 static int uart_ambiq_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ambiq_config *cfg = dev->config;
 	int errors = 0;
 
@@ -549,6 +559,8 @@ static int uart_ambiq_err_check(const struct device *dev)
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 static int uart_ambiq_fifo_fill(const struct device *dev, const uint8_t *tx_data, int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ambiq_data *data = dev->data;
 	int num_tx = 0U;
 	unsigned int key;
@@ -575,6 +587,8 @@ static int uart_ambiq_fifo_fill(const struct device *dev, const uint8_t *tx_data
 
 static int uart_ambiq_fifo_read(const struct device *dev, uint8_t *rx_data, const int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ambiq_data *data = dev->data;
 	int num_rx = 0U;
 
@@ -595,6 +609,8 @@ static int uart_ambiq_fifo_read(const struct device *dev, uint8_t *rx_data, cons
 
 static void uart_ambiq_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ambiq_config *cfg = dev->config;
 	struct uart_ambiq_data *data = dev->data;
 	unsigned int key;
@@ -643,6 +659,8 @@ static void uart_ambiq_irq_tx_enable(const struct device *dev)
 
 static void uart_ambiq_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ambiq_data *data = dev->data;
 	unsigned int key;
 
@@ -657,6 +675,8 @@ static void uart_ambiq_irq_tx_disable(const struct device *dev)
 
 static int uart_ambiq_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ambiq_config *cfg = dev->config;
 	uint32_t fr = uart_ambiq_reg_fr_get(cfg);
 
@@ -666,6 +686,8 @@ static int uart_ambiq_irq_tx_complete(const struct device *dev)
 
 static int uart_ambiq_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ambiq_config *cfg = dev->config;
 	uint32_t status;
 	uint32_t fr;
@@ -686,16 +708,22 @@ static int uart_ambiq_irq_tx_ready(const struct device *dev)
 
 static void uart_ambiq_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uart_ambiq_hal_irq_enable(dev, (AM_HAL_UART_INT_RX | AM_HAL_UART_INT_RX_TMOUT));
 }
 
 static void uart_ambiq_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uart_ambiq_hal_irq_disable(dev, (AM_HAL_UART_INT_RX | AM_HAL_UART_INT_RX_TMOUT));
 }
 
 static int uart_ambiq_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ambiq_config *cfg = dev->config;
 	uint32_t fr;
 	uint32_t ier;
@@ -711,6 +739,8 @@ static int uart_ambiq_irq_rx_ready(const struct device *dev)
 
 static void uart_ambiq_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	/* enable framing, parity, break, and overrun */
 	uart_ambiq_hal_irq_enable(dev, (AM_HAL_UART_INT_FRAME_ERR | AM_HAL_UART_INT_PARITY_ERR |
 					AM_HAL_UART_INT_BREAK_ERR | AM_HAL_UART_INT_OVER_RUN));
@@ -718,12 +748,16 @@ static void uart_ambiq_irq_err_enable(const struct device *dev)
 
 static void uart_ambiq_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uart_ambiq_hal_irq_disable(dev, (AM_HAL_UART_INT_FRAME_ERR | AM_HAL_UART_INT_PARITY_ERR |
 					 AM_HAL_UART_INT_BREAK_ERR | AM_HAL_UART_INT_OVER_RUN));
 }
 
 static int uart_ambiq_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return uart_ambiq_irq_rx_ready(dev) || uart_ambiq_irq_tx_ready(dev);
 }
 
@@ -735,6 +769,8 @@ static void uart_ambiq_irq_update(const struct device *dev)
 static void uart_ambiq_irq_callback_set(const struct device *dev, uart_irq_callback_user_data_t cb,
 					void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ambiq_data *data = dev->data;
 
 	data->irq_cb = cb;
@@ -750,6 +786,8 @@ static void uart_ambiq_async_rx_timeout(struct k_work *work);
 
 static int uart_ambiq_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ambiq_config *config = dev->config;
 	struct uart_ambiq_data *data = dev->data;
 	int ret = 0;
@@ -818,6 +856,8 @@ end:
 #ifdef CONFIG_PM_DEVICE
 static int uart_ambiq_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ambiq_config *config = dev->config;
 	struct uart_ambiq_data *data = dev->data;
 #if !defined(CONFIG_SOC_SERIES_APOLLO2X)
@@ -884,6 +924,8 @@ static int uart_ambiq_pm_action(const struct device *dev, enum pm_device_action 
 #if defined(CONFIG_UART_INTERRUPT_DRIVEN) || defined(CONFIG_UART_ASYNC_API)
 void uart_ambiq_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ambiq_data *data = dev->data;
 	uint32_t status = uart_ambiq_hal_irq_status_get(dev, false);
 
@@ -982,6 +1024,8 @@ static void uart_ambiq_async_tx_callback(uint32_t status, void *user_data)
 static int uart_ambiq_async_callback_set(const struct device *dev, uart_callback_t callback,
 					 void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ambiq_data *data = dev->data;
 
 	data->async.cb = callback;
@@ -993,6 +1037,8 @@ static int uart_ambiq_async_callback_set(const struct device *dev, uart_callback
 static int uart_ambiq_async_tx(const struct device *dev, const uint8_t *buf, size_t len,
 			       int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ambiq_data *data = dev->data;
 	am_hal_uart_transfer_t uart_tx = {0};
 	int ret = 0;
@@ -1051,6 +1097,8 @@ static int uart_ambiq_async_tx(const struct device *dev, const uint8_t *buf, siz
 
 static int uart_ambiq_async_tx_abort(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ambiq_data *data = dev->data;
 	const struct uart_ambiq_config *config = dev->config;
 	size_t bytes_sent;
@@ -1092,6 +1140,8 @@ static void uart_ambiq_async_tx_timeout(struct k_work *work)
 
 static int uart_ambiq_async_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ambiq_data *data = dev->data;
 	struct uart_event disabled_event = {.type = UART_RX_DISABLED};
 
@@ -1230,6 +1280,8 @@ static void uart_ambiq_async_rx_callback(uint32_t status, void *user_data)
 static int uart_ambiq_async_rx_enable(const struct device *dev, uint8_t *buf, size_t len,
 				      int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ambiq_data *data = dev->data;
 	am_hal_uart_transfer_t uart_rx = {0};
 	int ret = 0;
@@ -1292,6 +1344,8 @@ static int uart_ambiq_async_rx_enable(const struct device *dev, uint8_t *buf, si
 
 static int uart_ambiq_async_rx_buf_rsp(const struct device *dev, uint8_t *buf, size_t len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ambiq_data *data = dev->data;
 	unsigned int key;
 	int ret = 0;

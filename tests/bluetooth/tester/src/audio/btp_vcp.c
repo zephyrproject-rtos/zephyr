@@ -324,7 +324,7 @@ static void vocs_description_cb(struct bt_vocs *inst, int err,
 	ARG_UNUSED(inst);
 	ARG_UNUSED(description);
 
-	LOG_DBG("VOCS desctripion callback (%d)", err);
+	LOG_DBG("VOCS description callback (%d)", err);
 }
 
 static struct bt_vocs_cb vocs_cb = {
@@ -395,7 +395,7 @@ static void vcp_vocs_description_cb(struct bt_vocs *inst, int err,
 	ARG_UNUSED(inst);
 	ARG_UNUSED(description);
 
-	LOG_DBG("VOCS desctripion callback (%d)", err);
+	LOG_DBG("VOCS description callback (%d)", err);
 }
 
 static void vcp_vocs_set_offset_cb(struct bt_vocs *inst, int err)

@@ -39,7 +39,14 @@ config NET_DEDICATED_WORKQUEUE_STACK_SIZE
 	# first one also generates the secret key.
 	default 2560 if (NET_IPV6_PE || NET_IPV6_IID_STABLE) && 64BIT
 	default 2048 if NET_IPV6_PE || NET_IPV6_IID_STABLE
+	# The DHCPv4 server probe timeout sends the offer from this work queue,
+	# with a reply buffer of NET_IPV4_MTU bytes on the stack.
+	default 2560 if NET_DHCPV4_SERVER && 64BIT
+	default 2048 if NET_DHCPV4_SERVER
+	default 2048 if WIREGUARD && WIREGUARD_WORKQ_STACK_SIZE = 0
+	default 2048 if DNS_RESOLVER && 64BIT
 	default 1536 if 64BIT
+	default 1536 if DNS_RESOLVER
 	default 1280
 	depends on NET_DEDICATED_WORKQUEUE
 

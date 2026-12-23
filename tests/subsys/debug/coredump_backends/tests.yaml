@@ -20,6 +20,13 @@ tests:
       - esp32s2_devkitc
       - esp32s3_devkitc/esp32s3/procpu
       - esp32c3_devkitc
+  debug.coredump.backends.flash.stream_erase:
+    extra_args: CONF_FILE=prj_flash_partition.conf
+    extra_configs:
+      - CONFIG_TEST_STORED_COREDUMP=y
+      - CONFIG_STREAM_FLASH_ERASE=y
+    platform_allow:
+      - qemu_x86
   debug.coredump.backends.in_memory:
     extra_args: CONF_FILE=prj_in_memory.conf
     extra_configs:

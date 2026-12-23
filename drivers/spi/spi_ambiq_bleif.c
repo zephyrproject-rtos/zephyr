@@ -121,6 +121,8 @@ static int spi_ambiq_transceive(const struct device *dev, const struct spi_confi
 				const struct spi_buf_set *tx_bufs,
 				const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_ambiq_data *data = dev->data;
 	int ret;
 
@@ -143,6 +145,8 @@ static int spi_ambiq_transceive(const struct device *dev, const struct spi_confi
 
 static int spi_ambiq_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_ambiq_data *data = dev->data;
 
 	if (!sys_read32(SPI_STAT(dev))) {
@@ -164,6 +168,8 @@ static DEVICE_API(spi, spi_ambiq_driver_api) = {
 
 static int spi_ambiq_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_ambiq_data *data = dev->data;
 	int ret;
 

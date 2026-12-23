@@ -646,6 +646,8 @@ static int omap_mcspi_transceive(const struct device *dev, const struct spi_conf
 				 const struct spi_buf_set *tx_bufs,
 				 const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return omap_mcspi_transceive_all(dev, config, tx_bufs, rx_bufs, false, NULL, NULL);
 }
 
@@ -662,6 +664,8 @@ static int omap_mcspi_transceive_async(const struct device *dev, const struct sp
 
 static int omap_mcspi_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct omap_mcspi_cfg *cfg = DEV_CFG(dev);
 	struct omap_mcspi_data *data = DEV_DATA(dev);
 	struct omap_mcspi_regs *regs;
@@ -718,6 +722,8 @@ static int omap_mcspi_init(const struct device *dev)
 
 static int omap_mcspi_release(const struct device *dev, const struct spi_config *spi_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct omap_mcspi_data *data = DEV_DATA(dev);
 
 	spi_context_unlock_unconditionally(&data->ctx);

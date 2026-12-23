@@ -21,9 +21,6 @@ LOG_MODULE_REGISTER(input_virtio, CONFIG_INPUT_LOG_LEVEL);
 
 #define VIRTIO_INPUT_EVENTQ_IDX 0
 
-/* Event type used by the device to terminate an event packet (EV_SYN) */
-#define VIRTIO_INPUT_EV_SYN 0x00
-
 /* Device config select values, virtio spec 5.8.4 */
 #define VIRTIO_INPUT_CFG_ABS_INFO 0x12
 
@@ -64,16 +61,9 @@ struct input_virtio_config {
 };
 
 struct input_virtio_data {
-	struct virtq *vq;
+	struct input_common_data common;
+	struct virtq vq;
 	struct input_virtio_buf bufs[CONFIG_INPUT_VIRTIO_EVENT_BUF_COUNT];
-	/*
-	 * The device signals the end of an event packet with a separate
-	 * EV_SYN event, while input_report() carries it as a flag on the
-	 * last event, so always hold back one event until the next one
-	 * tells whether the packet is over.
-	 */
-	struct virtio_input_event pending;
-	bool pending_valid;
 	/* ABS_X/ABS_Y scaling, indexed by axis code, range == 0 disables it */
 	uint32_t abs_min[2];
 	uint32_t abs_range[2];
@@ -82,48 +72,28 @@ struct input_virtio_data {
 
 static int input_virtio_add_buf(const struct device *dev, struct input_virtio_buf *buf);
 
-static void input_virtio_flush_pending(const struct device *dev, bool sync)
-{
-	struct input_virtio_data *data = dev->data;
-	uint16_t type, code;
-	uint32_t value;
-
-	if (!data->pending_valid) {
-		return;
-	}
-	data->pending_valid = false;
-
-	type = sys_le16_to_cpu(data->pending.type);
-	code = sys_le16_to_cpu(data->pending.code);
-	value = sys_le32_to_cpu(data->pending.value);
-
-	if (type == INPUT_EV_ABS && (code == INPUT_ABS_X || code == INPUT_ABS_Y) &&
-	    data->abs_range[code] != 0) {
-		value = clamp(value, data->abs_min[code], data->abs_min[code] +
-			      data->abs_range[code]);
-		value = (uint64_t)(value - data->abs_min[code]) *
-			(data->screen_res[code] - 1) / data->abs_range[code];
-	}
-
-	input_report(dev, type, code, value, sync, K_NO_WAIT);
-}
-
 static void input_virtio_process(const struct device *dev, struct virtio_input_event *evt)
 {
 	struct input_virtio_data *data = dev->data;
 	uint16_t type = sys_le16_to_cpu(evt->type);
+	uint16_t code = sys_le16_to_cpu(evt->code);
+	uint32_t value = sys_le32_to_cpu(evt->value);
 
 	switch (type) {
-	case VIRTIO_INPUT_EV_SYN:
-		input_virtio_flush_pending(dev, true);
-		break;
+	case INPUT_EV_ABS:
+		if ((code == INPUT_ABS_X || code == INPUT_ABS_Y) &&
+		    data->abs_range[code] != 0) {
+			value = clamp(value, data->abs_min[code],
+				      data->abs_min[code] + data->abs_range[code]);
+			value = (uint64_t)(value - data->abs_min[code]) *
+				(data->screen_res[code] - 1) / data->abs_range[code];
+		}
+		__fallthrough;
+	case INPUT_EV_SYN:
 	case INPUT_EV_KEY:
 	case INPUT_EV_REL:
-	case INPUT_EV_ABS:
 	case INPUT_EV_MSC:
-		input_virtio_flush_pending(dev, false);
-		data->pending = *evt;
-		data->pending_valid = true;
+		input_report(dev, type, code, value, K_NO_WAIT);
 		break;
 	default:
 		break;
@@ -153,19 +123,8 @@ static int input_virtio_add_buf(const struct device *dev, struct input_virtio_bu
 	struct input_virtio_data *data = dev->data;
 	struct virtq_buf vbuf[] = {{.addr = &buf->evt, .len = sizeof(buf->evt)}};
 
-	return virtq_add_buffer_chain(data->vq, vbuf, 1U, 0U, input_virtio_recv_cb, buf, K_NO_WAIT);
-}
-
-static uint16_t input_virtio_enum_queues_cb(uint16_t q_index, uint16_t q_size_max, void *unused)
-{
-	ARG_UNUSED(unused);
-
-	if (q_index != VIRTIO_INPUT_EVENTQ_IDX || q_size_max == 0U) {
-		return 0U;
-	}
-
-	return min((uint16_t)NHPOT(CONFIG_INPUT_VIRTIO_EVENT_BUF_COUNT),
-		   (uint16_t)BIT(LOG2(q_size_max)));
+	return virtq_add_buffer_chain(&data->vq, vbuf, 1U, 0U, input_virtio_recv_cb, buf,
+				      K_NO_WAIT);
 }
 
 static void input_virtio_setup_abs_scaling(const struct device *dev)
@@ -235,19 +194,18 @@ static int input_virtio_init(const struct device *dev)
 
 	input_virtio_setup_abs_scaling(dev);
 
-	ret = virtio_init_virtqueues(cfg->vdev, 1, input_virtio_enum_queues_cb, NULL);
+	ret = virtio_init_virtqueues(cfg->vdev, &data->vq, 1);
 	if (ret != 0) {
 		LOG_ERR("virtio_init_virtqueues failed: %d", ret);
 		return ret;
 	}
 
-	data->vq = virtio_get_virtqueue(cfg->vdev, VIRTIO_INPUT_EVENTQ_IDX);
-	if (data->vq == NULL || data->vq->num == 0U) {
+	if (data->vq.num == 0U) {
 		LOG_ERR("event virtqueue unavailable");
 		return -ENODEV;
 	}
 
-	buf_count = min(ARRAY_SIZE(data->bufs), (size_t)data->vq->num);
+	buf_count = min(ARRAY_SIZE(data->bufs), (size_t)data->vq.num);
 	if (buf_count < ARRAY_SIZE(data->bufs)) {
 		LOG_WRN("capping event buffers from %zu to virtqueue size %zu",
 			ARRAY_SIZE(data->bufs), buf_count);
@@ -269,8 +227,13 @@ static int input_virtio_init(const struct device *dev)
 	return 0;
 }
 
+#define INPUT_VIRTIO_VQ_SIZE NHPOT(CONFIG_INPUT_VIRTIO_EVENT_BUF_COUNT)
+
 #define INPUT_VIRTIO_DEFINE(inst)                                                                  \
-	static struct input_virtio_data input_virtio_data_##inst;                                  \
+	VIRTQ_STORAGE_DEFINE(input_virtio_vq_##inst, INPUT_VIRTIO_VQ_SIZE);                        \
+	static struct input_virtio_data input_virtio_data_##inst = {                               \
+		.vq = VIRTQ_INITIALIZER(input_virtio_vq_##inst, INPUT_VIRTIO_VQ_SIZE),             \
+	};                                                                                         \
 	static const struct input_virtio_config input_virtio_config_##inst = {                     \
 		.vdev = DEVICE_DT_GET(DT_PARENT(DT_DRV_INST(inst))),                               \
 		.display = COND_CODE_1(CONFIG_DISPLAY,                                             \

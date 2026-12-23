@@ -79,5 +79,3 @@ if(CONFIG_OPENTHREAD_RADIO_VENDOR_IMPLEMENTATION)
   zephyr_library_include_directories(${_vendor_radio_dir})
   zephyr_library_sources(${_vendor_radio_file})
 endif()
-
-zephyr_library_link_libraries_ifdef(CONFIG_MBEDTLS_BUILTIN mbedtls_iface)

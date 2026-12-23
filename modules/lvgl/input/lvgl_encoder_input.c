@@ -25,9 +25,13 @@ static void lvgl_encoder_process_event(struct input_event *evt, void *user_data)
 	struct lvgl_common_input_data *data = dev->data;
 	const struct lvgl_encoder_input_config *cfg = dev->config;
 
-	if (evt->code == cfg->rotation_input_code) {
+	if (evt->type == INPUT_EV_SYN) {
+		return;
+	}
+
+	if (evt->type == INPUT_EV_REL && evt->code == cfg->rotation_input_code) {
 		data->pending_event.enc_diff = evt->value;
-	} else if (evt->code == cfg->button_input_code) {
+	} else if (evt->type == INPUT_EV_KEY && evt->code == cfg->button_input_code) {
 		data->pending_event.state =
 			evt->value ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 		data->pending_event.enc_diff = 0;

@@ -24,6 +24,8 @@
 
 #include "ticker/ticker.h"
 
+#include "hal/ccm.h"
+
 #include "pdu_vendor.h"
 #include "pdu.h"
 
@@ -33,6 +35,7 @@
 #include "lll_internal.h"
 #include "lll_tim_internal.h"
 #include "lll_radio.h"
+#include "lll_ccm.h"
 
 #include "hal/debug.h"
 
@@ -110,6 +113,13 @@ int lll_init(void)
 	if (IS_ENABLED(CONFIG_ENTROPY_HAS_DRIVER) && !device_is_ready(dev_entropy)) {
 		return -ENODEV;
 	}
+
+#if defined(CONFIG_BT_CTLR_TEST) && defined(CONFIG_BT_CTLR_LE_ENC)
+	err = lll_ccm_ut();
+	if (err != 0) {
+		return err;
+	}
+#endif /* CONFIG_BT_CTLR_TEST && CONFIG_BT_CTLR_LE_ENC */
 
 	lll_prepare_pipeline_init();
 

@@ -62,7 +62,7 @@ struct ptp_header {
 	uint8_t		   version;
 	/** Number of bytes in the message. */
 	uint16_t	   msg_length;
-	/** ID number of an instance in a domain. */
+	/** Domain number of the message. */
 	uint8_t		   domain_number;
 	/** Minor SdoId. */
 	uint8_t		   minor_sdo_id;

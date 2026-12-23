@@ -3186,6 +3186,19 @@
 #define DT_IRQ_HAS_CELL(node_id, cell) DT_IRQ_HAS_CELL_AT_IDX(node_id, 0, cell)
 
 /**
+ * @brief Does a named interrupt specifier have a named cell?
+ * If this returns 1, then DT_IRQ_BY_NAME(node_id, name, cell) is valid.
+ * If it returns 0, it is an error to use that macro.
+ * @param node_id node identifier
+ * @param name lowercase-and-underscores interrupt specifier name
+ * @param cell named cell value whose existence to check
+ * @return 1 if the named cell exists in the interrupt specifier named @p name
+ *         0 otherwise.
+ */
+#define DT_IRQ_HAS_CELL_AT_NAME(node_id, name, cell) \
+	IS_ENABLED(DT_CAT6(node_id, _IRQ_NAME_, name, _VAL_, cell, _EXISTS))
+
+/**
  * @brief Does an interrupts property have a named specifier value at an index?
  * If this returns 1, then DT_IRQ_BY_NAME(node_id, name, cell) is valid.
  * If it returns 0, it is an error to use that macro.
@@ -3236,6 +3249,25 @@
 	DT_CAT5(node_id, _IRQ_IDX_, idx, _VAL_, cell)
 
 /**
+ * @brief Like DT_IRQ_BY_IDX(), but with a fallback to @p default_value
+ *
+ * If the cell exists, this expands to DT_IRQ_BY_IDX(node_id, idx, cell).
+ * The @p default_value parameter is not expanded in this case.
+ *
+ * Otherwise, this expands to @p default_value.
+ *
+ * @param node_id node identifier
+ * @param idx logical index into the interrupt specifier array
+ * @param cell cell name specifier
+ * @param default_value a fallback value to expand to
+ * @return the named value at the specifier given by the index, or
+ *         @p default_value
+ */
+#define DT_IRQ_BY_IDX_OR(node_id, idx, cell, default_value) \
+	COND_CODE_1(DT_IRQ_HAS_CELL_AT_IDX(node_id, idx, cell), \
+		    (DT_IRQ_BY_IDX(node_id, idx, cell)), (default_value))
+
+/**
  * @brief Get a value within an interrupt specifier by name
  *
  * It might help to read the argument order as being similar to
@@ -3254,6 +3286,25 @@
 	DT_CAT5(node_id, _IRQ_NAME_, name, _VAL_, cell)
 
 /**
+ * @brief Like DT_IRQ_BY_NAME(), but with a fallback to @p default_value
+ *
+ * If the cell exists, this expands to DT_IRQ_BY_NAME(node_id, name, cell).
+ * The @p default_value parameter is not expanded in this case.
+ *
+ * Otherwise, this expands to @p default_value.
+ *
+ * @param node_id node identifier
+ * @param name lowercase-and-underscores interrupt specifier name
+ * @param cell cell name specifier
+ * @param default_value a fallback value to expand to
+ * @return the named value at the specifier given by the name, or
+ *         @p default_value
+ */
+#define DT_IRQ_BY_NAME_OR(node_id, name, cell, default_value) \
+	COND_CODE_1(DT_IRQ_HAS_CELL_AT_NAME(node_id, name, cell), \
+		    (DT_IRQ_BY_NAME(node_id, name, cell)), (default_value))
+
+/**
  * @brief Get an interrupt specifier's value
  * Equivalent to DT_IRQ_BY_IDX(node_id, 0, cell).
  * @param node_id node identifier
@@ -3261,6 +3312,19 @@
  * @return the named value at that index
  */
 #define DT_IRQ(node_id, cell) DT_IRQ_BY_IDX(node_id, 0, cell)
+
+/**
+ * @brief Like DT_IRQ(), but with a fallback to @p default_value
+ *
+ * Equivalent to DT_IRQ_BY_IDX_OR(node_id, 0, cell, default_value).
+ *
+ * @param node_id node identifier
+ * @param cell cell name specifier
+ * @param default_value a fallback value to expand to
+ * @return the named value at index 0, or @p default_value
+ */
+#define DT_IRQ_OR(node_id, cell, default_value) \
+	DT_IRQ_BY_IDX_OR(node_id, 0, cell, default_value)
 
 /**
  * @brief Get an interrupt specifier's interrupt controller by index
@@ -5585,6 +5649,18 @@
 	DT_IRQ_BY_IDX(DT_DRV_INST(inst), idx, cell)
 
 /**
+ * @brief Like DT_INST_IRQ_BY_IDX(), but with a fallback to @p default_value
+ * @param inst instance number
+ * @param idx logical index into the interrupt specifier array
+ * @param cell cell name specifier
+ * @param default_value a fallback value to expand to
+ * @return the named value at the specifier given by the index, or
+ *         @p default_value
+ */
+#define DT_INST_IRQ_BY_IDX_OR(inst, idx, cell, default_value) \
+	DT_IRQ_BY_IDX_OR(DT_DRV_INST(inst), idx, cell, default_value)
+
+/**
  * @brief Get a `DT_DRV_COMPAT` interrupt specifier's interrupt controller by index
  * @param inst instance number
  * @param idx interrupt specifier's index
@@ -5623,12 +5699,34 @@
 	DT_IRQ_BY_NAME(DT_DRV_INST(inst), name, cell)
 
 /**
+ * @brief Like DT_INST_IRQ_BY_NAME(), but with a fallback to @p default_value
+ * @param inst instance number
+ * @param name lowercase-and-underscores interrupt specifier name
+ * @param cell cell name specifier
+ * @param default_value a fallback value to expand to
+ * @return the named value at the specifier given by the name, or
+ *         @p default_value
+ */
+#define DT_INST_IRQ_BY_NAME_OR(inst, name, cell, default_value) \
+	DT_IRQ_BY_NAME_OR(DT_DRV_INST(inst), name, cell, default_value)
+
+/**
  * @brief Get a `DT_DRV_COMPAT` interrupt specifier's value
  * @param inst instance number
  * @param cell cell name specifier
  * @return the named value at that index
  */
 #define DT_INST_IRQ(inst, cell) DT_INST_IRQ_BY_IDX(inst, 0, cell)
+
+/**
+ * @brief Like DT_INST_IRQ(), but with a fallback to @p default_value
+ * @param inst instance number
+ * @param cell cell name specifier
+ * @param default_value a fallback value to expand to
+ * @return the named value at index 0, or @p default_value
+ */
+#define DT_INST_IRQ_OR(inst, cell, default_value) \
+	DT_INST_IRQ_BY_IDX_OR(inst, 0, cell, default_value)
 
 /**
  * @brief Get a `DT_DRV_COMPAT`'s (only) irq number
@@ -6363,6 +6461,17 @@
  */
 #define DT_INST_IRQ_HAS_CELL(inst, cell) \
 	DT_INST_IRQ_HAS_CELL_AT_IDX(inst, 0, cell)
+
+/**
+ * @brief Does a `DT_DRV_COMPAT` instance's named interrupt specifier have a named cell?
+ * @param inst instance number
+ * @param name lowercase-and-underscores interrupt specifier name
+ * @param cell named cell value whose existence to check
+ * @return 1 if the named @p cell exists in the interrupt specifier named
+ *         @p name 0 otherwise.
+ */
+#define DT_INST_IRQ_HAS_CELL_AT_NAME(inst, name, cell) \
+	DT_IRQ_HAS_CELL_AT_NAME(DT_DRV_INST(inst), name, cell)
 
 /**
  * @brief Does a `DT_DRV_COMPAT` instance have an interrupt value?

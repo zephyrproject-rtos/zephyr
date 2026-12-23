@@ -164,7 +164,7 @@ static int icm4268x_attr_set(const struct device *dev, enum sensor_channel chan,
 		if (attr == SENSOR_ATTR_SAMPLING_FREQUENCY) {
 			new_config.gyro_odr = icm4268x_gyro_odr_to_reg(val->val1);
 		} else if (attr == SENSOR_ATTR_FULL_SCALE) {
-			new_config.gyro_fs = icm4268x_gyro_fs_to_reg(sensor_rad_to_degrees(val),
+			new_config.gyro_fs = icm4268x_gyro_fs_to_reg(val,
 								     data->cfg.variant);
 		} else {
 			LOG_ERR("Unsupported attribute");

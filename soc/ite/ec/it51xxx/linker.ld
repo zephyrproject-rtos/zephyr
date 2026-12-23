@@ -106,6 +106,11 @@
 
 #include <zephyr/linker/linker-devnull.h>
 
+#define ITE_ILM_EXCLUDE_FILES \
+	*libclang_rt.builtins*.a:save.* \
+	*libclang_rt.builtins*.a:restore.* \
+	*libgcc.a:save-restore.*
+
 MEMORY
 {
 #ifdef CONFIG_XIP
@@ -185,8 +190,12 @@ SECTIONS
 
 		__text_region_start = .;
 
-		*(.text)
-		*(".text.*")
+		/* GNU ld scopes EXCLUDE_FILE to a single section pattern while lld only
+		 * parses EXCLUDE_FILE inside *(...), so apply it to .text and .text.*
+		 * separately.
+		 */
+		*(EXCLUDE_FILE(ITE_ILM_EXCLUDE_FILES) .text)
+		*(EXCLUDE_FILE(ITE_ILM_EXCLUDE_FILES) .text.*)
 		*(.gnu.linkonce.t.*)
 #include <zephyr/linker/kobject-text.ld>
 		. = ALIGN(0x1000);
@@ -195,6 +204,11 @@ SECTIONS
 		/* Specially-tagged functions in SoC sources */
 		KEEP(*(.__ram_code))
 		*(.__ram_code.*)
+		/* Keep RISC-V -msave-restore millicode in ILM so __soc_ram_code
+		 * never fetches from flash while SPI flash is busy. */
+		*libclang_rt.builtins*.a:save.*(.text .text.*)
+		*libclang_rt.builtins*.a:restore.*(.text .text.*)
+		*libgcc.a:save-restore.*(.text .text.*)
 		__ilm_flash_end = .;
 		/* ILM mapping is always a multiple of 4k size; ensure following
 		 * sections won't incorrectly redirect to RAM. */
@@ -507,15 +521,13 @@ GROUP_END(DTCM)
 /* Must be last in romable region */
 SECTION_PROLOGUE(.last_section,,)
 {
-#ifdef CONFIG_LINKER_LAST_SECTION_ID
-  /* Fill last section with a word to ensure location counter and actual rom
-   * region data usage match. */
-  LONG(CONFIG_LINKER_LAST_SECTION_ID_PATTERN)
+  /* .last_section contains a fixed word to ensure location counter and actual
+   * rom region data usage match when CONFIG_LINKER_LAST_SECTION_ID=y. */
+  KEEP(*(.last_section))
   /* __rom_region_size is used when configuring the PMP entry of the ROM region.
    * Addresses (pmpaddr) in PMP registers need to be aligned to 4. Align
    * __rom_region_size to 4 to meet that requirement. */
   MPU_MIN_SIZE_ALIGN
-#endif
 } GROUP_LINK_IN(ROMABLE_REGION)
 
 /* To provide the image size as a const expression,

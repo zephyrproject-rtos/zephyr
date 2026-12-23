@@ -271,7 +271,13 @@ int z_try_abort_timeout(struct _timeout *to)
 	}
 
 	if (IS_ENABLED(CONFIG_SMP) && ret == -EAGAIN) {
+		/* arch_spin_relax() needs IRQs masked. z_smp_halt_remote()
+		 * gets here with IRQs enabled.
+		 */
+		unsigned int key = arch_irq_lock();
+
 		arch_spin_relax();
+		arch_irq_unlock(key);
 	}
 
 	return ret;

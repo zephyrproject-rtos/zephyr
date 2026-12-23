@@ -961,6 +961,8 @@ out:
 int spi_et171_transceive(const struct device *dev, const struct spi_config *config,
 			 const struct spi_buf_set *tx_bufs, const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 	struct spi_et171_data *const data = dev->data;
 	struct spi_context *const ctx = &data->ctx;
@@ -995,6 +997,8 @@ int spi_et171_transceive_async(const struct device *dev,
 				spi_callback_t cb,
 				void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 	struct spi_et171_data *const data = dev->data;
 	struct spi_context *const ctx = &data->ctx;
@@ -1025,6 +1029,7 @@ int spi_et171_transceive_async(const struct device *dev,
 int spi_et171_release(const struct device *dev,
 			  const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	struct spi_et171_data * const data = dev->data;
 
@@ -1043,6 +1048,8 @@ int spi_et171_release(const struct device *dev,
 
 int spi_et171_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_et171_cfg * const cfg = dev->config;
 	struct spi_et171_data * const data = dev->data;
 	int err = 0;
@@ -1172,6 +1179,9 @@ static void spi_et171_dma_finalize(const struct device *dev)
 static void spi_et171_irq_handler(void *arg)
 {
 	const struct device * const dev = (const struct device *) arg;
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_et171_cfg *const cfg = dev->config;
 	struct spi_et171_data * const data = dev->data;
 	struct spi_context *ctx = &data->ctx;

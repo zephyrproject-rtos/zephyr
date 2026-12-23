@@ -43,6 +43,8 @@
 		zephyr,dtcm = &dtcm;
 		zephyr,console = &lpuart0;
 		zephyr,shell-uart = &lpuart0;
+		zephyr,canbus = &flexcan1;
+		zephyr,crc = &crc;
 		zephyr,display = &dcif;
 	};
 
@@ -83,6 +85,10 @@
 	status = "okay";
 };
 
+&crc {
+	status = "okay";
+};
+
 &lpuart0 {
 	status = "okay";
 };
@@ -99,6 +105,14 @@
 	status = "okay";
 };
 
+&freqme0 {
+	status = "okay";
+};
+
+&inputmux0 {
+	status = "okay";
+};
+
 &gpio0 {
 	status = "okay";
 };
@@ -112,6 +126,10 @@
 };
 
 &gpio5 {
+	status = "okay";
+};
+
+&flexcan1 {
 	status = "okay";
 };
 
@@ -201,5 +219,21 @@ zephyr_lcdif: &dcif {
 nxp_mipi_i2c: &lpi2c0 {};
 
 &usdhc0 {
+	status = "okay";
+};
+
+&adc0 {
+	status = "okay";
+};
+
+&dac0 {
+	status = "okay";
+};
+
+&edma3 {
+	status = "okay";
+};
+
+&sai0 {
 	status = "okay";
 };

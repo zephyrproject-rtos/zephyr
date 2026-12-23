@@ -67,8 +67,7 @@
 	input-enable;
 };
 
-uart2: &scb2 {
-	compatible = "infineon,uart";
+uart2: &scb2_uart {
 	current-speed = <115200>;
 	pinctrl-0 = <&p3_0_scb2_uart_rx &p3_1_scb2_uart_tx>;
 	pinctrl-names = "default";
@@ -83,8 +82,6 @@ uart2: &scb2 {
 	status = "okay";
 };
 
-uart0: &scb0 {
-	compatible = "infineon,uart";
-};
+uart0: &scb0_uart {};
 
 arduino_serial: &uart0 {};

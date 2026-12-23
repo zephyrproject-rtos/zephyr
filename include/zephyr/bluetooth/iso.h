@@ -232,7 +232,7 @@ struct bt_iso_chan_io_qos {
 	/**
 	 * @brief Channel Retransmission Number.
 	 *
-	 * This value is ignored if any advanced ISO parameters are set.
+	 * This value is ignored if any ISO test parameters are set.
 	 */
 	uint8_t				rtn;
 
@@ -413,7 +413,7 @@ struct bt_iso_cig_param {
 	 *
 	 * Value range @ref BT_ISO_LATENCY_MIN to @ref BT_ISO_LATENCY_MAX.
 	 *
-	 * This value is ignored if any advanced ISO parameters are set.
+	 * This value is ignored if any ISO test parameters are set.
 	 */
 	uint16_t c_to_p_latency;
 
@@ -422,7 +422,7 @@ struct bt_iso_cig_param {
 	 *
 	 * Value range @ref BT_ISO_LATENCY_MIN to @ref BT_ISO_LATENCY_MAX.
 	 *
-	 * This value is ignored if any advanced ISO parameters are set.
+	 * This value is ignored if any ISO test parameters are set.
 	 */
 	uint16_t p_to_c_latency;
 
@@ -430,10 +430,10 @@ struct bt_iso_cig_param {
 	 * @brief Channel peripherals sleep clock accuracy Only for CIS
 	 *
 	 * Shall be worst case sleep clock accuracy of all the peripherals.
-	 * For possible values, see @ref bt_gap_sca.
-	 * If unknown for the peripherals, this should be set to @ref BT_GAP_SCA_UNKNOWN.
+	 * If unknown for the peripherals, this shall be set to @ref BT_GAP_SCA_UNKNOWN
+	 * see Core Spec v6.3 vol.4 part E 7.8.97.
 	 */
-	uint8_t sca;
+	enum bt_gap_sca sca;
 
 	/**
 	 * @brief Channel packing mode.
@@ -520,7 +520,7 @@ struct bt_iso_big_create_param {
 	 *
 	 * Value range @ref BT_ISO_LATENCY_MIN to @ref BT_ISO_LATENCY_MAX.
 	 *
-	 * This value is ignored if any advanced ISO parameters are set.
+	 * This value is ignored if any ISO test parameters are set.
 	 */
 	uint16_t latency;
 

@@ -190,15 +190,8 @@ __weak void pm_state_set(enum pm_state state, uint8_t substate_id)
 		/* Radio domain into Sleep */
 		mcxw70_radio_lp_enter(0x1U);
 #endif
-		key = arch_pm_state_set_prepare();
-		CMC_EnterLowPowerMode(MCXW7_CMC_ADDR, &config);
-		arch_pm_state_set_finish(key);
-
 		break;
 	case PM_STATE_STANDBY:
-		/* Enable CORE VDD Voltage scaling. */
-		SPC_EnableLowPowerModeCoreVDDInternalVoltageScaling(MCXW7_SPC_ADDR, true);
-
 		/* Set MAIN_CORE and MAIN_WAKE power domain into Deep Sleep Mode. */
 		config.clock_mode  = kCMC_GateAllSystemClocksEnterLowPowerMode;
 		config.main_domain = kCMC_DeepSleepMode;
@@ -207,16 +200,17 @@ __weak void pm_state_set(enum pm_state state, uint8_t substate_id)
 		/* Deep Sleep regulator settings need the radio domain in Deep Sleep too */
 		mcxw70_radio_lp_enter(0x3U);
 #endif
-
-		key = arch_pm_state_set_prepare();
-		CMC_EnterLowPowerMode(MCXW7_CMC_ADDR, &config);
-		arch_pm_state_set_finish(key);
-
 		break;
 	default:
 		LOG_DBG("Unsupported power state %u", state);
-		break;
+		return;
 	}
+
+	key = arch_pm_state_set_prepare();
+	CMC_EnterLowPowerMode(MCXW7_CMC_ADDR, &config);
+	/* Do not leave the CMC low-power entry mode armed for ordinary idle WFI. */
+	CMC_SetClockMode(MCXW7_CMC_ADDR, kCMC_GateNoneClock);
+	arch_pm_state_set_finish(key);
 }
 
 /* Handle SOC specific activity after Low Power Mode Exit */
@@ -322,7 +316,7 @@ __weak void set_spc_configuration(void)
 #if defined(FSL_FEATURE_SPC_HAS_LPBUFF) && FSL_FEATURE_SPC_HAS_LPBUFF
 	low_power_regulator.lpBuff = false;
 #endif
-	low_power_regulator.CoreIVS = false;
+	low_power_regulator.CoreIVS = true;
 	low_power_regulator.DCDCOption.DCDCVoltage = kSPC_DCDC_LowUnderVoltage;
 	low_power_regulator.DCDCOption.DCDCDriveStrength = kSPC_DCDC_LowDriveStrength;
 #if defined(FSL_FEATURE_SPC_HAS_SYS_LDO) && FSL_FEATURE_SPC_HAS_SYS_LDO

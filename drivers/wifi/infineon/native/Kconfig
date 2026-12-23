@@ -1,0 +1,98 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+# SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+if WIFI_AIROC_NATIVE
+
+config WIFI_AIROC_COUNTRY
+	string "Regulatory country code"
+	default "US"
+	help
+	  Two letter ISO 3166-1 code of the country the device is used in.
+	  It selects the channels, rates and transmit power the firmware
+	  allows. With the worldwide code "XX" a CYW43439 only uses 802.11g
+	  rates.
+
+config WIFI_AIROC_FW_ROAMING
+	bool "Firmware roaming"
+	help
+	  Let the firmware look for a better access point of the same network
+	  on its own while connected, and move to it. Off, the firmware stays
+	  with the access point it joined.
+
+config WIFI_AIROC_HOST_JOIN_PARAMS
+	bool "Honor the BSSID and channel of a connect request"
+	default y if NET_L2_WIFI_SHELL || WIFI_CREDENTIALS_CONNECT_STORED
+	help
+	  Without this option the driver sends only the SSID, and the
+	  firmware picks the access point and channel from its own join
+	  scan; a connect request that sets a BSSID or channel, or a band on
+	  a chip with 5 or 6 GHz, fails with -ENOTSUP. With it, every attempt
+	  of the join keeps to that access point and channel, and the band
+	  tells 6 GHz channels apart. A band without a channel makes the
+	  driver scan for the strongest access point of the network in that
+	  band and keep to it.
+
+config WIFI_AIROC_HOST_WPA_AUTO
+	bool "WPA auto personal security"
+	select WIFI_AIROC_HOST_JOIN_PARAMS
+	help
+	  Accept joins with WIFI_SECURITY_TYPE_WPA_AUTO_PERSONAL. The driver
+	  scans for the network first and joins with the security most of
+	  its access points advertise: WPA3-SAE (not on CYW55500), WPA2-PSK
+	  or WPA-PSK, on the strongest of those access points. Only access
+	  points with the BSSID and channel of the request count. Without it
+	  such a join fails with -ENOTSUP.
+
+config WIFI_AIROC_HOST_SCAN_CACHE
+	bool "Scan cache for WPA auto joins"
+	depends on WIFI_AIROC_HOST_WPA_AUTO
+	help
+	  Keep the access points that scans find, by network, so a WPA auto
+	  personal join to a network found recently skips its own scan and
+	  goes straight to the access point. If that join fails, the entry is
+	  dropped and the join scans as usual.
+
+if WIFI_AIROC_HOST_SCAN_CACHE
+
+config WIFI_AIROC_HOST_SCAN_CACHE_SIZE
+	int "Networks the scan cache holds"
+	default 8
+	range 1 64
+	help
+	  Each entry holds a network name and the strongest access point of
+	  each security. When a scan finds more networks with WPA personal
+	  security than this, the strongest stay.
+
+config WIFI_AIROC_HOST_SCAN_CACHE_TTL
+	int "Time a scan cache entry is used [s]"
+	default 90
+	range 1 3600
+	help
+	  A WPA auto personal join takes an entry only this long after the
+	  last scan result for its network. An older entry makes the join
+	  scan as usual.
+
+endif # WIFI_AIROC_HOST_SCAN_CACHE
+
+config WIFI_AIROC_NATIVE_STACK_SIZE
+	int "Driver thread stack size"
+	default 2048
+
+config WIFI_AIROC_NATIVE_THREAD_PRIORITY
+	int "Driver thread priority"
+	default 6
+	help
+	  Cooperative priority of the thread that does all bus transfers.
+
+config WIFI_AIROC_NATIVE_TX_PACE_MS
+	int "Time data frames are spaced after a join [ms]"
+	default 500
+	help
+	  Right after a join the firmware bundles data frames written back to
+	  back, and an access point can drop all of the bundle but the first
+	  frame. The DHCP and IPv6 frames sent when the link comes up are then
+	  lost and retried seconds later. For this long after a join the
+	  driver leaves 1 ms between data frames. 0 turns this off.
+
+endif # WIFI_AIROC_NATIVE

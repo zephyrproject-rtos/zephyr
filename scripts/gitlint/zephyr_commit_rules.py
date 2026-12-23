@@ -183,3 +183,22 @@ class BodyContainsBlockedTags(LineRule):
             if re.search(rf"^\s*{tag}:", line, flags=flags):
                 return [RuleViolation(self.id, f"Commit message contains a blocked tag: {tag}")]
         return
+
+class TitleMaintainersMyself(CommitRule):
+    """A commit that changes MAINTAINERS.yml names the person in its title.
+
+    "MAINTAINERS: add myself as collaborator" means something only next to
+    the author of the commit; reviewers and readers of the git log see the
+    title alone.
+    """
+
+    name = "title-maintainers-no-myself"
+    id = "UC8"
+
+    def validate(self, commit):
+        if "MAINTAINERS.yml" not in commit.changed_files:
+            return
+        if re.search(r"\bmyself\b", commit.message.title, flags=re.IGNORECASE):
+            message = ("Commit title says 'myself' for a MAINTAINERS.yml change, "
+                       "name the person instead")
+            return [RuleViolation(self.id, message, commit.message.title, line_nr=1)]

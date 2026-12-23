@@ -249,8 +249,6 @@ unlock:
 exit:
 	work_item->result = ret;
 	k_sem_give(&work_item->finished);
-
-	return;
 }
 
 static DEVICE_API(fpga, fpga_ice40_api) = {

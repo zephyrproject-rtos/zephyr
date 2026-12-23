@@ -71,7 +71,7 @@ BLACK_F407VE board provides the following hardware components:
 - 1x 8 to 12-bit Parallel Camera interface
 - Micro USB for power and comms
 - 2x jumpers for bootloader selection
-- 2x16 FMSC LCD Interface
+- 2x16 FSMC LCD Interface
 - NRF24L01 socket
 - Dimensions: 85.1mm x 72.45mm
 
@@ -114,11 +114,11 @@ Default Zephyr Peripheral Mapping:
 - UART_1_RX : PA10
 - UART_2_TX : PA2
 - UART_2_RX : PA3
-- USER_PB : PA0
-- LD3 : PD13
-- LD4 : PD12
-- LD5 : PD14
-- LD6 : PD15
+- K0 : PE4
+- K1 : PE3
+- WK_UP : PA0
+- LD1 : PA6
+- LD2 : PA7
 - USB DM : PA11
 - USB DP : PA12
 - CAN1_RX : PD0

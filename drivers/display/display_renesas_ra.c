@@ -490,7 +490,7 @@ static int display_init(const struct device *dev)
 			.line_detect_ipl = DT_INST_IRQ_BY_NAME(id, line, priority),                \
 			.underflow_1_irq = BSP_IRQ_DISABLED,                                       \
 			.underflow_2_irq = BSP_IRQ_DISABLED}};                                     \
-	static struct display_ra_config ra_config##id = {                                          \
+	static const struct display_ra_config ra_config##id = {                                    \
 		IRQ_CONFIGURE_DEFINE(id),                                                          \
 		.pincfg = RENESAS_RA_GLCDC_DEVICE_PINCTRL_GET(id),                                 \
 		.backlight_gpio = GPIO_DT_SPEC_INST_GET_OR(id, backlight_gpios, {0}),             \
@@ -499,7 +499,7 @@ static int display_init(const struct device *dev)
 		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(id)),                               \
 		.clock_glcdc_subsys = {.mstp = (uint32_t)DT_INST_CLOCKS_CELL_BY_IDX(id, 0, mstp),  \
 				       .stop_bit = DT_INST_CLOCKS_CELL_BY_IDX(id, 0, stop_bit)}};  \
-	DEVICE_DT_INST_DEFINE(id, &display_init, NULL, &ra_data##id, &ra_config##id, POST_KERNEL,  \
+	DEVICE_DT_INST_DEFINE(id, display_init, NULL, &ra_data##id, &ra_config##id, POST_KERNEL,   \
 			      CONFIG_DISPLAY_INIT_PRIORITY, &display_api);
 
 DT_INST_FOREACH_STATUS_OKAY(RENESAS_RA_DEVICE_INIT)

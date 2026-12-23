@@ -48,6 +48,8 @@ struct eswifi_off_socket {
 	struct k_sem accept_sem;
 	uint16_t port;
 	bool is_server;
+	bool started;
+	bool link_error_sent;
 	int usage;
 	struct k_fifo fifo;
 	struct net_pkt *prev_pkt_rem;

@@ -46,6 +46,8 @@ struct shared_irq_runtime {
 static int isr_register(const struct device *dev, isr_t isr_func,
 				 const struct device *isr_dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct shared_irq_runtime *clients = dev->data;
 	const struct shared_irq_config *config = dev->config;
 	uint32_t i;
@@ -68,6 +70,8 @@ static int isr_register(const struct device *dev, isr_t isr_func,
 static inline int enable(const struct device *dev,
 			 const struct device *isr_dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct shared_irq_runtime *clients = dev->data;
 	const struct shared_irq_config *config = dev->config;
 	uint32_t i;
@@ -101,6 +105,8 @@ static int last_enabled_isr(struct shared_irq_runtime *clients, int count)
 static inline int disable(const struct device *dev,
 			  const struct device *isr_dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct shared_irq_runtime *clients = dev->data;
 	const struct shared_irq_config *config = dev->config;
 	uint32_t i;
@@ -119,6 +125,8 @@ static inline int disable(const struct device *dev,
 
 static void shared_irq_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct shared_irq_runtime *clients = dev->data;
 	const struct shared_irq_config *config = dev->config;
 	uint32_t i;
@@ -139,6 +147,8 @@ static DEVICE_API(shared_irq, api_funcs) = {
 
 static int shared_irq_initialize(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct shared_irq_config *config = dev->config;
 
 	config->config();
@@ -161,9 +171,7 @@ void shared_irq_config_func_##n(void)					\
 		    DT_INST_IRQ(n, priority),				\
 		    shared_irq_isr,					\
 		    DEVICE_DT_INST_GET(n),				\
-		    COND_CODE_1(DT_INST_IRQ_HAS_CELL(n, flags),		\
-				(DT_INST_IRQ(n, flags)),		\
-				(0)));					\
+		    DT_INST_IRQ_OR(n, flags, 0));			\
 }
 
 #define SHARED_IRQ_INIT(n)						\

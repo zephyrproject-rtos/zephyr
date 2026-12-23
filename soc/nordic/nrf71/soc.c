@@ -38,7 +38,6 @@
 #include <hal/nrf_lfxo.h>
 #include <hal/nrf_gpio.h>
 
-#include <approtect_setup.h>
 #include <lfxo_pixo.h>
 #include <wicr_setup.h>
 
@@ -64,6 +63,18 @@ BUILD_ASSERT(NRF71_OUTSIDE_APP_SRAM(radio_dma_region_default),
 	     "zephyr,sram overlaps the radio DMA region");
 BUILD_ASSERT(NRF71_OUTSIDE_APP_SRAM(vtf_region_default), "zephyr,sram overlaps the VTF region");
 #endif
+
+#if DT_HAS_COMPAT_STATUS_OKAY(nordic_nrf_pwr_antswc)
+#if NRF_ERRATA_STATIC_CHECK(71, 159)
+#if !defined(CONFIG_TRUSTED_EXECUTION_NONSECURE) || !defined(__ZEPHYR__)
+#define PWR_ANTSWC_REG (0x5010F780UL)
+#else
+#define PWR_ANTSWC_REG (0x4010F780UL)
+#endif /* CONFIG_TRUSTED_EXECUTION_NONSECURE */
+
+#define PWR_ANTSWC_ENABLE (0x3UL)
+#endif /* NRF_ERRATA_STATIC_CHECK(71, 159) */
+#endif /* DT_HAS_COMPAT_STATUS_OKAY(nordic_nrf_pwr_antswc) */
 
 #if !defined(CONFIG_TRUSTED_EXECUTION_NONSECURE)
 #if !defined(CONFIG_SOC_SERIES_NRF71_SKIP_PREV_IMAGE_INIT)
@@ -275,10 +286,6 @@ int nordicsemi_nrf71_init(void)
 
 #if (defined(NRF_APPLICATION) && !defined(CONFIG_TRUSTED_EXECUTION_NONSECURE)) || \
 	!defined(__ZEPHYR__)
-#if defined(CONFIG_SOC_NRF7120_APPROTECT_BOOT_WORKAROUND)
-	approtect_setup();
-#endif
-
 #if defined(CONFIG_SOC_NRF7120_WICR_SETUP)
 	int ret = wicr_setup();
 
@@ -290,9 +297,9 @@ int nordicsemi_nrf71_init(void)
 
 #if DT_HAS_COMPAT_STATUS_OKAY(nordic_nrf_pwr_antswc)
 	/* Power on the antenna switch before steering it or starting the Wi-Fi core. */
-#if NRF71_ERRATA_159_ENABLE_WORKAROUND
+#if NRF_ERRATA_STATIC_CHECK(71, 159)
 	/* Workaround for Errata 159 */
-	if (nrf71_errata_159()) {
+	if (NRF_ERRATA_DYNAMIC_CHECK(71, 159)) {
 		*(volatile uint32_t *)PWR_ANTSWC_REG |= PWR_ANTSWC_ENABLE;
 	}
 #endif

@@ -52,6 +52,7 @@ config BT_RX_STACK_SIZE
 	default 2800 if BT_MESH_PB_GATT
 	default 2600 if BT_MESH
 	default 2048 if BT_AUDIO
+	default 1792 if BT_SETTINGS
 	default 1200
 	help
 	  Size of the stack of the Bluetooth workqueue, the thread in
@@ -303,12 +304,13 @@ config BT_LIM_ADV
 	default y
 	depends on BT_BROADCASTER
 	help
-	  Stop advertising that bt_le_adv_start() started with the
-	  BT_LE_AD_LIMITED flag in its advertising data after
-	  BT_LIM_ADV_TIMEOUT seconds, as the limited discoverable mode
-	  requires. Without this option bt_le_adv_start() rejects such
-	  advertising data with -ENOTSUP, and each advertising set does
-	  without the timer for it.
+	  Stop advertising BT_LIM_ADV_TIMEOUT seconds after bt_le_adv_start()
+	  or bt_le_adv_update_data() gave its advertising data the
+	  BT_LE_AD_LIMITED flag, as the limited discoverable mode requires.
+	  Without this option both functions reject such advertising data
+	  with -ENOTSUP, and each advertising set does without the timer for
+	  it. The bt_le_ext_adv_*() functions do not use the timer: their
+	  limit is the timeout or event count given to bt_le_ext_adv_start().
 
 config BT_LIM_ADV_TIMEOUT
 	int "Timeout for limited advertising in 1s units"
@@ -533,8 +535,31 @@ config BT_REMOTE_INFO
 	  established and the application will be notified when this information
 	  is available through the remote_info_available connection callback.
 
+config BT_LE_ENCRYPTION
+	bool
+	help
+	  Encryption of LE connections and the connection security level. Selected by the
+	  options that can provide a key.
+
+config BT_LE_ENCRYPTION_KEY_SCHEDULE
+	bool "LE Encryption Key Schedule (EKS) support [EXPERIMENTAL]"
+	depends on BT_LE_ENCRYPTION
+	depends on !HAS_BT_CTLR || BT_CTLR_LE_ENC_KEY_SCHEDULE_SUPPORT
+	select EXPERIMENTAL
+	help
+	  Use the Bluetooth Core 7.0 encryption commands and events when the Controller supports
+	  them: LE Enable Encryption [v2], Encryption Change [v3] and Encryption Key Refresh
+	  Complete [v2]. They report the MIC length and whether the link uses the Encryption Key
+	  Schedule (EKS). The Host falls back to the earlier versions at runtime when the
+	  Controller does not support them. With a Controller in the same build, the option is
+	  only available if that Controller supports EKS.
+
+	  Without this option the Host uses the earlier versions only. A Controller that supports
+	  EKS then sends the earlier events, and the MIC length is reported as 32 bits.
+
 config BT_SMP
 	bool "Security Manager Protocol support"
+	select BT_LE_ENCRYPTION
 	select BT_CRYPTO
 	select BT_RPA
 	select BT_ECC if !BT_SMP_OOB_LEGACY_PAIR_ONLY
@@ -822,9 +847,20 @@ config BT_SMP_MIN_ENC_KEY_SIZE
 
 endif # BT_SMP
 
+config BT_TAK
+	bool "Transient Application Key (TAK) encryption [EXPERIMENTAL]"
+	select BT_LE_ENCRYPTION
+	select EXPERIMENTAL
+	help
+	  Support for the non-paired security model, LE security mode 4 level 2:
+	  the application authenticates the peer with a protocol of its own and
+	  supplies the key that encrypts the connection, without pairing or
+	  bonding. See bt_conn_le_non_paired_set() and bt_conn_le_tak_set().
+
 rsource "Kconfig.l2cap"
 rsource "Kconfig.gatt"
 rsource "../services/Kconfig"
+rsource "../profiles/Kconfig"
 
 config BT_MAX_PAIRED
 	int "Maximum number of paired devices"
@@ -884,6 +920,10 @@ config BT_PRIVACY
 	help
 	  Enable privacy for the local device. This makes the device use Resolvable
 	  Private Addresses (RPAs) by default.
+
+	  How the RPAs are rotated is described in the "Resolvable Private Address
+	  rotation" section of
+	  https://docs.zephyrproject.org/latest/services/connectivity/bluetooth/api/gap.html
 
 	  Note:
 	  Establishing connections as a directed advertiser, or to a directed
@@ -953,6 +993,10 @@ config BT_RPA_TIMEOUT
 	help
 	  This option defines how often resolvable private address is rotated.
 	  Value is provided in seconds and defaults to 900 seconds (15 minutes).
+
+	  How the RPAs are rotated is described in the "Resolvable Private Address
+	  rotation" section of
+	  https://docs.zephyrproject.org/latest/services/connectivity/bluetooth/api/gap.html
 
 config BT_RPA_TIMEOUT_DYNAMIC
 	bool "Support setting the Resolvable Private Address timeout at runtime"

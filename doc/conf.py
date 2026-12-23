@@ -250,9 +250,6 @@ html_additional_pages = {
 }
 
 is_release = tags.has("release")  # pylint: disable=undefined-variable  # noqa: F821
-reference_prefix = ""
-if tags.has("publish"):  # pylint: disable=undefined-variable  # noqa: F821
-    reference_prefix = f"/{version}" if is_release else "/latest"
 docs_title = "Docs / {}".format(version if is_release else "Latest")
 html_context = {
     "show_license": True,
@@ -267,12 +264,12 @@ html_context = {
     ),
     "display_gh_links": True,
     "reference_links": {
-        "API": f"{reference_prefix}/doxygen/html/index.html",
-        "Kconfig Options": f"{reference_prefix}/kconfig.html",
-        "Devicetree Bindings": f"{reference_prefix}/build/dts/api/bindings.html",
-        "CMake modules": f"{reference_prefix}/build/cmake-ref/index.html",
-        "West Projects": f"{reference_prefix}/develop/manifest/index.html",
-        "Glossary": f"{reference_prefix}/glossary.html",
+        "API": "doxygen/html/index.html",
+        "Kconfig Options": "kconfig.html",
+        "Devicetree Bindings": "build/dts/api/bindings.html",
+        "CMake modules": "build/cmake-ref/index.html",
+        "West Projects": "develop/manifest/index.html",
+        "Glossary": "glossary.html",
     },
     # Set google_searchengine_id to your Search Engine ID to replace built-in search
     # engine with Google's Programmable Search Engine.

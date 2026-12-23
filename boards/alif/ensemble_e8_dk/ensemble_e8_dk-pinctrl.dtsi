@@ -80,6 +80,25 @@
 		};
 	};
 
+	i2c2_default: i2c2_default {
+		group0 {
+			pinmux = <PIN_P5_0__I2C2_SDA_B>,
+				 <PIN_P5_1__I2C2_SCL_B>;
+			input-enable;
+			drive-strength = <12>;
+		};
+	};
+
+	i2c3_default: i2c3_default {
+		group0 {
+			/* P9_6/P9_7 are also OSPI1 D1/D2 */
+			pinmux = <PIN_P9_6__I2C3_SDA_B>,
+				 <PIN_P9_7__I2C3_SCL_B>;
+			input-enable;
+			drive-strength = <12>;
+		};
+	};
+
 	eth_default: eth_default {
 		group0 {
 			/* RMII transmit and MDIO clock to the RTL8201FR PHY */
@@ -163,8 +182,9 @@
 
 	gpio8_default: gpio8_default {
 		group0 {
-			/* mikroBUS INT on P8_1, BMI323 INT on P8_4 */
+			/* mikroBUS INT on P8_1, RST on P8_3, BMI323 INT on P8_4 */
 			pinmux = <PIN_P8_1__GPIO>,
+				 <PIN_P8_3__GPIO>,
 				 <PIN_P8_4__GPIO>;
 			input-enable;
 		};
@@ -213,6 +233,19 @@
 			pinmux = <PIN_P7_6__LPI3C_SDA_B>,
 				 <PIN_P7_7__LPI3C_SCL_B>;
 			input-enable;
+		};
+	};
+
+	sdmmc_default: sdmmc_default {
+		group0 {
+			pinmux = <PIN_P7_0__SD_CMD_A>,
+				 <PIN_P7_1__SD_CLK_A>,
+				 <PIN_P5_0__SD_D0_A>,
+				 <PIN_P5_1__SD_D1_A>,
+				 <PIN_P5_2__SD_D2_A>,
+				 <PIN_P5_3__SD_D3_A>;
+			input-enable;
+			drive-strength = <8>;
 		};
 	};
 };

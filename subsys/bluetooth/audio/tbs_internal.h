@@ -205,21 +205,12 @@ static inline bool bt_tbs_valid_uri(const uint8_t *uri, size_t uri_len)
 	return false;
 }
 
-/* TODO: The bt_tbs_call could use the bt_tbs_call_state struct for the first
- * 3 fields
- */
 struct bt_tbs_call {
 	uint8_t index;
 	uint8_t state;
 	uint8_t flags;
 	char remote_uri[CONFIG_BT_TBS_MAX_URI_LENGTH + 1];
-} __packed;
-
-struct bt_tbs_call_state {
-	uint8_t index;
-	uint8_t state;
-	uint8_t flags;
-} __packed;
+};
 
 struct bt_tbs_call_cp_acc {
 	uint8_t opcode;
@@ -265,11 +256,6 @@ struct bt_tbs_call_cp_notify {
 	uint8_t opcode;
 	uint8_t call_index;
 	uint8_t status;
-} __packed;
-
-struct bt_tbs_call_state_notify {
-	uint8_t call_index;
-	uint8_t state;
 } __packed;
 
 struct bt_tbs_terminate_reason {

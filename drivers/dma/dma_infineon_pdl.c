@@ -648,7 +648,7 @@ static DEVICE_API(dma, ifx_cat1_dma_api) = {
                                                                                                    \
 	PM_DEVICE_DT_INST_DEFINE(n, ifx_cat1_dma_pm_action);                                       \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &ifx_cat1_dma_init, PM_DEVICE_DT_INST_GET(n),                     \
+	DEVICE_DT_INST_DEFINE(n, ifx_cat1_dma_init, PM_DEVICE_DT_INST_GET(n),                      \
 			      &ifx_cat1_dma_data##n, &ifx_cat1_dma_config##n, PRE_KERNEL_1,        \
 			      CONFIG_DMA_INIT_PRIORITY, &ifx_cat1_dma_api);
 

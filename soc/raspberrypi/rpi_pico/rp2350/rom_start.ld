@@ -7,6 +7,7 @@
  */
 
 #if CONFIG_RP2_REQUIRES_IMAGE_DEFINITION_BLOCK
+. = ALIGN(4); /* Ensure block aligned on word boundary. */
 LONG(0xffffded3) /* PICOBIN_BLOCK_MARKER_START */
 SHORT(0x0142) /* IMAGE_DEF Item */
 #if defined(CONFIG_ARM)

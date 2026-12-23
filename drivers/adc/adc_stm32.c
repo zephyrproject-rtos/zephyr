@@ -552,7 +552,11 @@ static void adc_stm32_set_internal_channel(const struct device *dev, uint8_t int
 #endif
 #if defined(LL_ADC_PATH_INTERNAL_VDDCORE) || defined(CONFIG_SOC_SERIES_STM32H5X)
 	case STM32_ADC_INPUT_VDDCORE:
-#ifdef LL_ADC_PATH_INTERNAL_VDDCORE
+#if defined(CONFIG_SOC_SERIES_STM32MP13X)
+		/* Acts on ADC2->OR, whatever the instance */
+		LL_ADC_SetCommonPathInternalChAdd(STM32_ADC_COMMON_INSTANCE(adc),
+						  LL_ADC_PATH_INTERNAL_VDDCORE);
+#elif defined(LL_ADC_PATH_INTERNAL_VDDCORE)
 		LL_ADC_SetPathInternalChAdd(adc, LL_ADC_PATH_INTERNAL_VDDCORE);
 #else
 		LL_ADC_EnableChannelVDDcore(adc);
@@ -634,7 +638,10 @@ static void adc_stm32_clear_internal_channels(const struct device *dev)
 #endif /* LL_ADC_PATH_INTERNAL_VBAT */
 
 	if ((data->internal_channel_mask & BIT(STM32_ADC_INPUT_VDDCORE)) != 0U) {
-#ifdef LL_ADC_PATH_INTERNAL_VDDCORE
+#if defined(CONFIG_SOC_SERIES_STM32MP13X)
+		LL_ADC_SetCommonPathInternalChRem(STM32_ADC_COMMON_INSTANCE(adc),
+						  LL_ADC_PATH_INTERNAL_VDDCORE);
+#elif defined(LL_ADC_PATH_INTERNAL_VDDCORE)
 		LL_ADC_SetPathInternalChRem(adc, LL_ADC_PATH_INTERNAL_VDDCORE);
 #elif defined(CONFIG_SOC_SERIES_STM32H5X)
 		LL_ADC_DisableChannelVDDcore(adc);
@@ -835,6 +842,14 @@ static int adc_stm32_enable(ADC_TypeDef *adc)
 	LL_ADC_Enable(adc);
 #endif
 
+#ifdef LL_ADC_DELAY_TEMPSENSOR_BUFFER_STAB_US
+	if ((LL_ADC_GetCommonPathInternalCh(STM32_ADC_COMMON_INSTANCE(adc)) &
+	     LL_ADC_PATH_INTERNAL_TEMPSENSOR) != 0U) {
+		/* The temperature sensor buffer needs to stabilize after enabling the ADC. */
+		k_busy_wait(LL_ADC_DELAY_TEMPSENSOR_BUFFER_STAB_US);
+	}
+#endif
+
 	return 0;
 }
 
@@ -960,6 +975,7 @@ static void adc_stm32_calibration_delay(const struct device *dev)
 
 	if (clock_control_get_rate(clk, (clock_control_subsys_t)&clk_cfg->pclken, &adc_rate) < 0) {
 		LOG_ERR("ADC clock rate get error.");
+		return;
 	}
 
 	if (adc_rate == 0) {
@@ -1040,6 +1056,7 @@ static void adc_stm32_calibration_start(const struct device *dev, __maybe_unused
 	defined(CONFIG_SOC_SERIES_STM32H5X) || \
 	defined(CONFIG_SOC_SERIES_STM32H7PX) || \
 	defined(CONFIG_SOC_SERIES_STM32H7RSX) || \
+	defined(CONFIG_SOC_SERIES_STM32MP13X) || \
 	defined(CONFIG_SOC_SERIES_STM32WBX) || \
 	defined(CONFIG_SOC_SERIES_STM32G4X) || \
 	defined(CONFIG_SOC_SERIES_STM32G5X)
@@ -2610,7 +2627,7 @@ static void adc_stm32_disable_analog_supply(void)
 }
 #endif
 
-static int adc_sub_stm32_init(const struct device *dev)
+static int adc_sub_stm32_init_internal(const struct device *dev, bool wakeup)
 {
 	struct adc_sub_stm32_data *data = dev->data;
 	const struct adc_sub_stm32_cfg *config = dev->config;
@@ -2726,7 +2743,7 @@ static int adc_sub_stm32_init(const struct device *dev)
 #endif /* HAS_CALIBRATION */
 
 #ifdef CONFIG_ADC_STM32_VREFINT_CALIBRATE
-	if (adc_stm32_is_vrefint_owner(dev)) {
+	if (adc_stm32_is_vrefint_owner(dev) && !wakeup) {
 		int merr = adc_stm32_vrefint_measure(dev);
 
 		if (merr != 0) {
@@ -2750,6 +2767,11 @@ static int adc_sub_stm32_init(const struct device *dev)
 #endif /* CONFIG_ADC_STM32_INJECTED_CHANNELS */
 
 	return 0;
+}
+
+static int adc_sub_stm32_init(const struct device *dev)
+{
+	return adc_sub_stm32_init_internal(dev, false);
 }
 
 static int adc_stm32_init(const struct device *dev)
@@ -2779,6 +2801,11 @@ static int adc_stm32_init(const struct device *dev)
 }
 
 #ifdef CONFIG_PM_DEVICE
+static inline int adc_sub_stm32_resume(const struct device *dev)
+{
+	return adc_sub_stm32_init_internal(dev, true);
+}
+
 static int adc_stm32_suspend_setup(const struct device *dev)
 {
 	const struct adc_sub_stm32_cfg *config = dev->config;
@@ -2842,7 +2869,7 @@ static int adc_stm32_pm_action(const struct device *dev,
 			return err;
 		}
 
-		return adc_sub_stm32_init(dev);
+		return adc_sub_stm32_resume(dev);
 	case PM_DEVICE_ACTION_SUSPEND:
 		return adc_stm32_suspend_setup(dev);
 	default:
@@ -2992,8 +3019,7 @@ static int adc_stm32_get_decoder(const struct device *dev, const struct adc_deco
 		.channel = DT_DMAS_CELL_BY_IDX(node_id, 0, channel),			\
 		.dma_cfg = {								\
 			.dma_slot = STM32_DT_DMA_SLOT_BY_IDX(node_id, 0),		\
-			.channel_direction = STM32_DMA_CONFIG_DIRECTION(		\
-				STM32_DT_DMA_CHANNEL_CONFIG_BY_IDX(node_id, 0)),	\
+			.channel_direction = src_dev##_TO_##dest_dev,			\
 			.source_data_size = STM32_DMA_CONFIG_##src_dev##_DATA_SIZE(	\
 				STM32_DT_DMA_CHANNEL_CONFIG_BY_IDX(node_id, 0)),	\
 			.dest_data_size = STM32_DMA_CONFIG_##dest_dev##_DATA_SIZE(	\
@@ -3136,9 +3162,9 @@ DT_INST_FOREACH_STATUS_OKAY(ADC_STM32_DT_INST_GENERATE_ISR)
 
 #endif /* !CONFIG_ADC_STM32_DMA || CONFIG_ADC_STM32_INJECTED_CHANNELS */
 
-#define ADC_SUB_STM32_DT_DMA_CHANNEL(node_id, src, dest)					\
+#define ADC_SUB_STM32_DT_DMA_CHANNEL(node_id)							\
 	COND_CODE_1(DT_DMAS_HAS_IDX(node_id, 0),						\
-			(ADC_SUB_STM32_DT_DMA_CHANNEL_INIT(node_id, src, dest)),		\
+			(ADC_SUB_STM32_DT_DMA_CHANNEL_INIT(node_id, PERIPHERAL, MEMORY)),	\
 			(/* Required for other adc instances without dma */))
 
 #define LIST_RESOLUTION(i, inst)								\
@@ -3208,7 +3234,7 @@ DT_INST_FOREACH_STATUS_OKAY(ADC_STM32_DT_INST_GENERATE_ISR)
 			    ADC_CONTEXT_INIT_SYNC(adc_stm32_data_##node_id, inj_ctx),))		\
 		.internal_channel_id = {[0 ... (STM32_NB_INTERNAL_INPUTS - 1)] =		\
 			STM32_NO_INTERNAL_CHANNEL},						\
-		ADC_SUB_STM32_DT_DMA_CHANNEL(node_id, PERIPHERAL, MEMORY)			\
+		ADC_SUB_STM32_DT_DMA_CHANNEL(node_id)						\
 	};											\
 												\
 	PM_DEVICE_DT_DEFINE(node_id, adc_stm32_pm_action);					\
@@ -3274,7 +3300,7 @@ DT_INST_FOREACH_STATUS_OKAY(ADC_STM32_DT_INST_GENERATE_ISR)
 	static struct adc_stm32_data adc_stm32_data_##inst = {					\
 	};											\
 												\
-	DEVICE_DT_INST_DEFINE(inst, &adc_stm32_init, NULL, &adc_stm32_data_##inst,		\
+	DEVICE_DT_INST_DEFINE(inst, adc_stm32_init, NULL, &adc_stm32_data_##inst,		\
 			      &adc_stm32_cfg_##inst, POST_KERNEL, CONFIG_ADC_INIT_PRIORITY,	\
 			      NULL);								\
 	DT_INST_FOREACH_CHILD_STATUS_OKAY(inst, ADC_SUB_STM32_DT_INIT)

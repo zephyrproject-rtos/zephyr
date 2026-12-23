@@ -6,6 +6,7 @@
 #ifndef SUBSYS_LORAWAN_NATIVE_LORAWAN_H_
 #define SUBSYS_LORAWAN_NATIVE_LORAWAN_H_
 
+#include <zephyr/spinlock.h>
 #include <zephyr/sys/atomic.h>
 #include <zephyr/sys/slist.h>
 #include <zephyr/lorawan/lorawan.h>
@@ -87,6 +88,25 @@ struct lwan_mac_state {
 	bool link_check_ans_valid;
 	uint8_t link_check_margin;
 	uint8_t link_check_gw_cnt;
+
+	/* UL: a DeviceTimeReq is queued and should ride on the next uplink */
+	bool device_time_pending;
+	/* UL: snapshot recorded by mac_cmd_build_ul_fopts(), the same role
+	 * ul_built_link_check_req plays for the link check
+	 */
+	bool ul_built_device_time_req;
+	/* Uptime at which the last uplink left the radio, the instant a
+	 * DeviceTimeAns puts a network time on (TS001 5.9)
+	 */
+	int64_t ul_tx_done_ms;
+
+	/* DL: GPS time at boot in milliseconds, as placed by the last
+	 * DeviceTimeAns; the clock is unsynchronized until one arrives.
+	 * Published state, so both are written and read under
+	 * lwan_ctx.published_lock.
+	 */
+	bool device_time_valid;
+	int64_t gps_time_at_boot_ms;
 };
 
 struct lwan_ctx {
@@ -110,6 +130,12 @@ struct lwan_ctx {
 	uint8_t pending;
 	/* Registered downlink callbacks */
 	sys_slist_t dl_callbacks;
+	/* Guards the state a public getter reads on the caller's thread
+	 * while the engine thread writes it.  The engine publishes under it
+	 * and a getter takes its snapshot under it, so a reader never sees a
+	 * half-written 64-bit value or fields from two different updates.
+	 */
+	struct k_spinlock published_lock;
 };
 
 #ifdef __cplusplus

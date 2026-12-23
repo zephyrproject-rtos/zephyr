@@ -22,8 +22,7 @@
 	};
 };
 
-i2c1: &scb5 {
-	compatible = "infineon,i2c";
+i2c1: &scb5_i2c {
 	#address-cells = <1>;
 	#size-cells = <0>;
 	clock-frequency = <I2C_BITRATE_STANDARD>;

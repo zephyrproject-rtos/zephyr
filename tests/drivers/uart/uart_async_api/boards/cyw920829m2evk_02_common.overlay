@@ -13,8 +13,7 @@
 	status = "okay";
 };
 
-dut: &scb1 {
-	compatible = "infineon,uart";
+dut: &scb1_uart {
 	current-speed = <115200>;
 
 	dmas = <&dma0 6>, <&dma0 7>;

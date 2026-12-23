@@ -168,7 +168,7 @@ static DEVICE_API(pwm, pwm_it8801_api) = {
 		.reg_prslr = DT_INST_REG_ADDR_BY_IDX(inst, 2),                                     \
 		.reg_prsmr = DT_INST_REG_ADDR_BY_IDX(inst, 3),                                     \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(inst, &pwm_it8801_init, NULL, NULL, &pwm_it8801_cfg_##inst,          \
+	DEVICE_DT_INST_DEFINE(inst, pwm_it8801_init, NULL, NULL, &pwm_it8801_cfg_##inst,           \
 			      POST_KERNEL, CONFIG_MFD_INIT_PRIORITY, &pwm_it8801_api);
 
 DT_INST_FOREACH_STATUS_OKAY(PWM_IT8801_INIT)

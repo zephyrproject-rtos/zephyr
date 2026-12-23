@@ -82,6 +82,14 @@ void arch_secondary_cpu_init(int hartid)
 		k_panic();
 	}
 
+#ifdef CONFIG_RISCV_MMU
+	/* Adopt the kernel page tables before any driver access: device MMIO
+	 * is mapped at non-identity VAs and paging starts off on this hart.
+	 */
+	csr_write(satp, z_riscv_kernel_satp());
+	__asm__ volatile("sfence.vma" ::: "memory");
+#endif
+
 #ifdef CONFIG_SMP
 	_kernel.cpus[cpu_num].arch.online = true;
 #endif

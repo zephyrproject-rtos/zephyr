@@ -12,12 +12,12 @@ if(TOOLCHAIN_HOME)
   list(APPEND QEMU_BINARY_HINTS ${TOOLCHAIN_HOME})
 endif()
 
-# Zephyr is a uniprocessor HVM guest, extra idle threads delay its timer.
 set(QEMU_BOARD_FLAGS
   -machine virt
-  -smp 1
   -m 4G
 )
+
+set(QEMU_SMP_FLAGS -smp cpus=${CONFIG_MP_MAX_NUM_CPUS})
 
 # Hexagon boots Zephyr as an H2 hypervisor guest.  QEMU loads H2's
 # "loadlinux" as -bios; H2 then boots the Zephyr ELF placed at the

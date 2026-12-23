@@ -597,8 +597,7 @@ BUILD_ASSERT((CONFIG_ETH_NXP_S32_TX_RING_BUF_SIZE % FEATURE_GMAC_DATA_BUS_WIDTH_
 		DT_INST_IRQ_BY_NAME(n, name, priority),					\
 		eth_nxp_s32_##name##_irq,						\
 		DEVICE_DT_INST_GET(n),							\
-		COND_CODE_1(DT_INST_IRQ_HAS_CELL(n, flags),				\
-			(DT_INST_IRQ_BY_NAME(n, name, flags)), (0)));
+		DT_INST_IRQ_BY_NAME_OR(n, name, flags, 0));
 
 #define ETH_NXP_S32_INIT_CONFIG(n)							\
 	static void eth_nxp_s32_init_config_##n(void)					\

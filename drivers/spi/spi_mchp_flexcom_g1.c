@@ -678,6 +678,8 @@ static int spi_sam_transceive_sync(const struct device *dev,
 				   const struct spi_buf_set *tx_bufs,
 				   const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return spi_sam_transceive(dev, config, tx_bufs, rx_bufs);
 }
 
@@ -697,6 +699,8 @@ static int spi_sam_transceive_async(const struct device *dev,
 static int spi_sam_release(const struct device *dev,
 			   const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_sam_data *data = dev->data;
 
 	spi_context_unlock_unconditionally(&data->ctx);

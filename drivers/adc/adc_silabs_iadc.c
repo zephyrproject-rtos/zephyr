@@ -868,7 +868,7 @@ static DEVICE_API(adc, iadc_api) = {
 			    DEVICE_DT_INST_GET(n), 0);                                             \
 		irq_enable(DT_INST_IRQN(n));                                                       \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(n, &iadc_init, PM_DEVICE_DT_INST_GET(n), &iadc_data_##n,             \
+	DEVICE_DT_INST_DEFINE(n, iadc_init, PM_DEVICE_DT_INST_GET(n), &iadc_data_##n,              \
 			      &iadc_config_##n, POST_KERNEL, CONFIG_ADC_INIT_PRIORITY, &iadc_api);
 
 DT_INST_FOREACH_STATUS_OKAY(IADC_INIT)

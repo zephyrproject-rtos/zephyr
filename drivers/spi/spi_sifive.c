@@ -174,6 +174,8 @@ static void spi_sifive_xfer(const struct device *dev, const bool hw_cs_control)
 
 static int spi_sifive_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int err;
 #ifdef CONFIG_PINCTRL
 	const struct spi_sifive_cfg *cfg = dev->config;
@@ -203,6 +205,8 @@ static int spi_sifive_transceive(const struct device *dev,
 			  const struct spi_buf_set *tx_bufs,
 			  const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int rc = 0;
 	bool hw_cs_control = false;
 
@@ -266,6 +270,8 @@ static int spi_sifive_transceive(const struct device *dev,
 static int spi_sifive_release(const struct device *dev,
 		       const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	spi_context_unlock_unconditionally(&SPI_DATA(dev)->ctx);
 	return 0;
 }

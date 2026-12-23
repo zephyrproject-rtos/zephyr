@@ -32,6 +32,7 @@
 #include <stdint.h>
 
 #include <zephyr/net/net_ip.h>
+#include <zephyr/sys/util.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -54,6 +55,8 @@ extern "C" {
 #define STUN_LONG_TERM_KEY_LEN        16U
 /** Length of the key of a long-term credential with the SHA-256 password algorithm. */
 #define STUN_LONG_TERM_KEY_SHA256_LEN 32U
+/** Length of USERHASH, a SHA-256 hash (@rfc{8489,section-14.4}). */
+#define STUN_USERHASH_LEN             32U
 
 /**
  * Longest USERNAME, SOFTWARE, REALM, NONCE or ERROR-CODE reason phrase the
@@ -67,6 +70,16 @@ extern "C" {
  * characters (@rfc{8489,section-14.8}, @rfc{8489,section-14.14}).
  */
 #define STUN_TEXT_MAX_CHARS   127U
+
+/**
+ * @brief Size an attribute takes in a message
+ *
+ * Its 4-byte header and its value padded to a multiple of 4 bytes
+ * (@rfc{8489,section-14}).
+ *
+ * @param value_len Length of the value in bytes.
+ */
+#define STUN_ATTR_SIZE(value_len) (4U + ROUND_UP(value_len, 4U))
 
 /**
  * @name Message types
@@ -131,6 +144,40 @@ enum stun_class {
 #define STUN_ATTR_ICE_CONTROLLED           0x8029U
 /** ICE-CONTROLLING (ICE). */
 #define STUN_ATTR_ICE_CONTROLLING          0x802AU
+/** @} */
+
+/**
+ * @name Long-term credential mechanism
+ *
+ * Attribute types (@rfc{8489,section-18.3}) and password algorithms
+ * (@rfc{8489,section-18.5}) of the long-term credential mechanism
+ * (@rfc{8489,section-9.2}). The codec does not process these attributes: a
+ * caller that does lists PASSWORD-ALGORITHM and USERHASH, which are
+ * comprehension-required, in the known types of stun_unknown_attrs().
+ * @{
+ */
+/** PASSWORD-ALGORITHM. */
+#define STUN_ATTR_PASSWORD_ALGORITHM   0x001DU
+/** USERHASH. */
+#define STUN_ATTR_USERHASH             0x001EU
+/** PASSWORD-ALGORITHMS. */
+#define STUN_ATTR_PASSWORD_ALGORITHMS  0x8002U
+/** MD5 password algorithm. */
+#define STUN_PASSWORD_ALGORITHM_MD5    0x0001U
+/** SHA-256 password algorithm. */
+#define STUN_PASSWORD_ALGORITHM_SHA256 0x0002U
+/** @} */
+
+/**
+ * @name Error codes
+ *
+ * @rfc{8489,section-14.8}.
+ * @{
+ */
+/** Unauthenticated. */
+#define STUN_ERROR_UNAUTHENTICATED 401U
+/** Stale Nonce. */
+#define STUN_ERROR_STALE_NONCE     438U
 /** @} */
 
 /**
@@ -228,6 +275,23 @@ struct stun_msg {
  * @return true if the datagram has a valid STUN header.
  */
 bool stun_has_valid_header(const uint8_t *buf, size_t len);
+
+/**
+ * @brief Check that a datagram is a response to a request
+ *
+ * True if @p buf has a valid STUN header (see stun_has_valid_header()) and is
+ * a success or error response with the method and the transaction id of
+ * @p req, which has a valid header and is a request. The attributes are not
+ * parsed and the sender is not looked at.
+ *
+ * @param req The request as it was sent; NULL is no request.
+ * @param req_len Length of the request message.
+ * @param buf Datagram; NULL is no response.
+ * @param len Its length.
+ *
+ * @return true if @p buf is a response to @p req.
+ */
+bool stun_is_response(const uint8_t *req, size_t req_len, const uint8_t *buf, size_t len);
 
 /**
  * @brief Parse one datagram
@@ -440,6 +504,26 @@ int stun_long_term_key(const char *username, const char *realm, const char *pass
  */
 int stun_long_term_key_sha256(const char *username, const char *realm, const char *password,
 			      uint8_t key[STUN_LONG_TERM_KEY_SHA256_LEN]);
+
+/**
+ * @brief Compute USERHASH
+ *
+ * USERHASH is SHA-256(username ":" realm) (@rfc{8489,section-14.4}), sent in
+ * place of USERNAME to a server whose nonce announces user name anonymity
+ * (@rfc{8489,section-9.2}). Takes @kconfig{CONFIG_PSA_WANT_ALG_SHA_256}.
+ *
+ * @param username User name, at most @ref STUN_USERNAME_MAX_LEN bytes, already
+ *        processed with the OpaqueString profile (@rfc{8265}).
+ * @param realm Realm the server gave in REALM, at most @ref STUN_TEXT_MAX_LEN
+ *        bytes, processed the same way.
+ * @param[out] userhash The USERHASH value.
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL NULL argument, or a string that is not well-formed UTF-8
+ *         (@rfc{3629,section-4}) or is longer than its limit.
+ * @retval -EIO The cryptographic backend failed, or has no SHA-256.
+ */
+int stun_userhash(const char *username, const char *realm, uint8_t userhash[STUN_USERHASH_LEN]);
 
 /**
  * @brief Verify FINGERPRINT

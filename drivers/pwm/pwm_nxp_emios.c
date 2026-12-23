@@ -1262,7 +1262,7 @@ static DEVICE_API(pwm, pwm_nxp_emios_driver_api) = {
 	};									\
 	static struct pwm_nxp_emios_data pwm_nxp_emios_data_##id;		\
 	DEVICE_DT_INST_DEFINE(id,						\
-			&pwm_nxp_emios_init,					\
+			pwm_nxp_emios_init,					\
 			NULL,							\
 			&pwm_nxp_emios_data_##id,				\
 			&pwm_nxp_emios_config_##id,				\

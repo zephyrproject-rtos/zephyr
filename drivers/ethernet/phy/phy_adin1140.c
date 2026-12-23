@@ -330,7 +330,7 @@ static DEVICE_API(ethphy, phy_adin1140_api) = {
 				.to_timer = DT_INST_PROP(n, plca_to_timer),                        \
 			},                                                                         \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(n, &phy_adin1140_init, NULL, NULL, &phy_adin##model##_config_##n,    \
+	DEVICE_DT_INST_DEFINE(n, phy_adin1140_init, NULL, NULL, &phy_adin##model##_config_##n,     \
 			      POST_KERNEL, CONFIG_PHY_INIT_PRIORITY, &phy_adin1140_api);
 
 #define DT_DRV_COMPAT adi_adin1140_phy

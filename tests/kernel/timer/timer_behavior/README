@@ -26,12 +26,12 @@ GPIO pin that will be toggled each period.
 External tool interface
 
 In order to get data from the external tool, the test expects a Python module,
-named on testcase.yaml, with the following interface:
+named on tests.yaml, with the following interface:
 
     run(seconds: float, options: str) -> {}, int
 
 The `seconds` parameter defines for how long the data collection is expected
-to run; `options` is a string defined on testcase.yaml with options known to
+to run; `options` is a string defined on tests.yaml with options known to
 the external tool helper module. It should return a tuple with a dictionary
 for the following time statistics, in seconds:
 
@@ -54,12 +54,12 @@ helper module.
 Twister
 
 For Twister execute the external tool testing, the fixture "gpio_timerout"
-must be available on the device. Also, testcase.yaml
+must be available on the device. Also, tests.yaml
 "harness_config/pytest_args" from "kernel.timer.timer_behavior_external" must
 have parameters "tool", with the name of a loadable Python module and
 "tool-options", a string with options passed to the Python module helper.
 
-Check testcase.yaml for an example using the saleae_logic2 module.
+Check tests.yaml for an example using the saleae_logic2 module.
 
 Configuration options
 

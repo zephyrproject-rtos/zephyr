@@ -19,7 +19,7 @@ static void up_input_cb(struct input_event *evt, void *user_data)
 {
 	ARG_UNUSED(user_data);
 
-	if (evt->sync) {
+	if (evt->type == INPUT_EV_SYN && evt->code == INPUT_SYN_REPORT) {
 		k_sem_give(&up_sem);
 	}
 }

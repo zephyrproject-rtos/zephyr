@@ -10,6 +10,8 @@ tests:
       - adafruit_feather_esp32s2_tft
       - adafruit_feather_esp32s2_tft_reverse/esp32s2
       - adafruit_feather_esp32s3/esp32s3/procpu
+      - promicro_nrf52840/nrf52840
+      - promicro_nrf52840/nrf52840/uf2
     integration_platforms:
       - nrf52840dk/nrf52840
       - adafruit_feather_esp32s2@B
@@ -17,6 +19,8 @@ tests:
       - adafruit_feather_esp32s2_tft
       - adafruit_feather_esp32s2_tft_reverse/esp32s2
       - adafruit_feather_esp32s3/esp32s3/procpu
+      - promicro_nrf52840/nrf52840
+      - promicro_nrf52840/nrf52840/uf2
     tags: fuel_gauge
   sample.sensor.fuel_gauge.shields:
     platform_allow:

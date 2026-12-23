@@ -5,8 +5,8 @@
 
 mainmenu "Controller Area Network sample application"
 
-config LOOPBACK_MODE
-	bool "Loopback LOOPBACK_MODE"
+config SAMPLE_LOOPBACK_MODE
+	bool "Loopback mode"
 	default y
 	help
 	  Set the controller to loopback mode.

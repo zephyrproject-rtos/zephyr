@@ -64,11 +64,21 @@ struct z_riscv_fp_context {
 };
 typedef struct z_riscv_fp_context z_riscv_fp_context_t;
 
+#ifdef CONFIG_RISCV_HAS_CUSTOM_THREAD_CONTEXT
+#include <custom_thread_context.h>
+#ifdef RISCV_CUSTOM_THREAD_ALIGNMENT
+#define ARCH_DYNAMIC_OBJ_K_THREAD_ALIGNMENT RISCV_CUSTOM_THREAD_ALIGNMENT
+#endif
+#endif
+
 struct _thread_arch {
 #ifdef CONFIG_FPU_SHARING
 	struct z_riscv_fp_context saved_fp_context;
 	bool fpu_recently_used;
 	uint8_t exception_depth;
+#endif
+#ifdef CONFIG_RISCV_HAS_CUSTOM_THREAD_CONTEXT
+	RISCV_CUSTOM_THREAD_MEMBERS;
 #endif
 #ifdef CONFIG_USERSPACE
 	unsigned long priv_stack_start;

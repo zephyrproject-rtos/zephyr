@@ -147,7 +147,7 @@ static int crc_nxp_update(const struct device *dev, struct crc_ctx *ctx, const v
 {
 	const struct crc_nxp_config *config = dev->config;
 
-	if (ctx->state != CRC_STATE_IN_PROGRESS) {
+	if ((ctx == NULL) || ctx->state != CRC_STATE_IN_PROGRESS) {
 		return -EINVAL;
 	}
 
@@ -177,7 +177,7 @@ static int crc_nxp_finish(const struct device *dev, struct crc_ctx *ctx)
 {
 	const struct crc_nxp_config *config = dev->config;
 
-	if (ctx->state != CRC_STATE_IN_PROGRESS) {
+	if ((ctx == NULL) || ctx->state != CRC_STATE_IN_PROGRESS) {
 		return -EINVAL;
 	}
 

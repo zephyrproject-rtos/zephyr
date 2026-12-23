@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 RAKwireless Technology Limited
+# SPDX-License-Identifier: Apache-2.0
+
+if SHIELD_RAKWIRELESS_RAK12020
+
+if TSL2591
+
+configdefault GPIO
+	default y
+
+choice TSL2591_TRIGGER_MODE
+	default TSL2591_TRIGGER_GLOBAL_THREAD
+endchoice
+
+endif # TSL2591
+
+endif # SHIELD_RAKWIRELESS_RAK12020

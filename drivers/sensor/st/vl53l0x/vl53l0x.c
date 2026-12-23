@@ -404,7 +404,7 @@ static int vl53l0x_pm_action(const struct device *dev,
 #endif
 
 #define VL53L0X_INIT(inst)						 \
-	static struct vl53l0x_config vl53l0x_##inst##_config = {	 \
+	static const struct vl53l0x_config vl53l0x_##inst##_config = {	 \
 		.i2c = I2C_DT_SPEC_INST_GET(inst),			 \
 		.xshut = GPIO_DT_SPEC_INST_GET_OR(inst, xshut_gpios, {}) \
 	};								 \

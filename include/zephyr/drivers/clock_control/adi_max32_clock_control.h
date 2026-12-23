@@ -42,6 +42,9 @@ struct max32_perclk {
 /** @brief System clock prescaler (defaults to 1 when not set in Devicetree). */
 #define ADI_MAX32_SYSCLK_PRESCALER DT_PROP_OR(DT_NODELABEL(gcr), sysclk_prescaler, 1)
 
+/** @brief IPO prescaler (defaults to 1 when not set in Devicetree). */
+#define ADI_MAX32_IPO_PRESCALER DT_PROP_OR(DT_NODELABEL(gcr), ipo_prescaler, 1)
+
 /** @brief Internal primary oscillator (IPO) frequency, in Hz. */
 #define ADI_MAX32_CLK_IPO_FREQ    DT_PROP(DT_NODELABEL(clk_ipo), clock_frequency)
 /** @brief External RF oscillator (ERFO) frequency, in Hz (0 if absent). */
@@ -67,7 +70,8 @@ struct max32_perclk {
 
 #if DT_SAME_NODE(DT_GCR_CLOCKS_CTRL, DT_NODELABEL(clk_ipo))
 #define ADI_MAX32_SYSCLK_SRC  ADI_MAX32_CLK_IPO
-#define ADI_MAX32_SYSCLK_FREQ (ADI_MAX32_CLK_IPO_FREQ / ADI_MAX32_SYSCLK_PRESCALER)
+#define ADI_MAX32_SYSCLK_FREQ                                                                      \
+	(ADI_MAX32_CLK_IPO_FREQ / ADI_MAX32_IPO_PRESCALER / ADI_MAX32_SYSCLK_PRESCALER)
 #endif
 #if DT_SAME_NODE(DT_GCR_CLOCKS_CTRL, DT_NODELABEL(clk_erfo))
 #define ADI_MAX32_SYSCLK_SRC  ADI_MAX32_CLK_ERFO
@@ -104,10 +108,14 @@ struct max32_perclk {
 
 #ifndef ADI_MAX32_SYSCLK_SRC
 #define ADI_MAX32_SYSCLK_SRC  ADI_MAX32_CLK_IPO
-#define ADI_MAX32_SYSCLK_FREQ (ADI_MAX32_CLK_IPO_FREQ / ADI_MAX32_SYSCLK_PRESCALER)
+#define ADI_MAX32_SYSCLK_FREQ                                                                      \
+	(ADI_MAX32_CLK_IPO_FREQ / ADI_MAX32_IPO_PRESCALER / ADI_MAX32_SYSCLK_PRESCALER)
 #endif
 
 #define ADI_MAX32_PCLK_FREQ (ADI_MAX32_SYSCLK_FREQ / 2)
+
+/* Always-On Domain clock, PCLK divided by 4 (GCR_PCLKDIV.aon_clkdiv reset value) */
+#define ADI_MAX32_AOD_FREQ (ADI_MAX32_PCLK_FREQ / 4)
 
 #define ADI_MAX32_GET_PRPH_CLK_FREQ(clk_src)                                                       \
 	((clk_src) == ADI_MAX32_PRPH_CLK_SRC_PCLK        ? ADI_MAX32_PCLK_FREQ                     \
@@ -120,6 +128,7 @@ struct max32_perclk {
 	 : (clk_src) == ADI_MAX32_PRPH_CLK_SRC_EXTCLK    ? ADI_MAX32_CLK_EXTCLK_FREQ               \
 	 : (clk_src) == ADI_MAX32_PRPH_CLK_SRC_IPLL      ? ADI_MAX32_CLK_IPLL_FREQ                 \
 	 : (clk_src) == ADI_MAX32_PRPH_CLK_SRC_EBO       ? ADI_MAX32_CLK_EBO_FREQ                  \
+	 : (clk_src) == ADI_MAX32_PRPH_CLK_SRC_AOD       ? ADI_MAX32_AOD_FREQ                      \
 							 : 0)
 
 /** @endcond */

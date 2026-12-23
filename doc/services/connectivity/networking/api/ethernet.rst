@@ -15,6 +15,7 @@ Ethernet
    ethernet_bridge.rst
    lldp.rst
    8021Qav.rst
+   8021X.rst
 
 Overview
 ********

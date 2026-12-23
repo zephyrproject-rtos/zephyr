@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+# SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_CY8CKIT_062S2_AI && WIFI
+
+choice AIROC_PART
+	default CYW43439
+endchoice
+
+choice CYW43439_MODULE
+	default CYW43439_MURATA_1YN
+endchoice
+
+configdefault NET_L2_ETHERNET
+	default y
+
+endif # BOARD_CY8CKIT_062S2_AI && WIFI

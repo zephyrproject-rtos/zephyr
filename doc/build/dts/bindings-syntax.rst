@@ -1020,8 +1020,8 @@ that does so adds an entry to the migration guide.
 Class membership can be queried at build time with
 :c:macro:`DT_NODE_HAS_CLASS`, iterated with
 :c:macro:`DT_FOREACH_CLASS_STATUS_OKAY`, counted with
-:c:macro:`DT_NUM_CLASS_STATUS_OKAY`, and tested from Kconfig with
-``$(dt_class_enabled,<class name>)``.
+:c:macro:`DT_NUM_CLASS_STATUS_OKAY`, and tested and counted from Kconfig with
+``$(dt_class_enabled,<class name>)`` and ``$(dt_class_enabled_num,<class name>)``.
 
 To add a class to a device whose binding cannot be changed, for example to
 classify an upstream device from a downstream module, define a more specific
