@@ -13,3 +13,11 @@
 		device_type = "memory";
 	};
 };
+
+&ipllclk {
+	clock-frequency = <438857000>;
+};
+
+&pstate_ipll {
+	load-threshold = <9>;
+};

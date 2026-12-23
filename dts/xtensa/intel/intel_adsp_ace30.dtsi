@@ -73,6 +73,28 @@
 		wovcro-supported;
 	};
 
+	ipllclk: ipll-clock {
+		compatible = "fixed-clock";
+		clock-frequency = <442368000>;
+		#clock-cells = <0>;
+	};
+
+	performance-states {
+		pstate_ipll: pstate-ipll {
+			compatible = "intel,adsp-pstate";
+			load-threshold = <9>;
+			clocks = <&ipllclk>;
+			clock-select = <1>;
+		};
+
+		pstate_wovcro: pstate-wovcro {
+			compatible = "intel,adsp-pstate";
+			load-threshold = <0>;
+			clocks = <&sysclk>;
+			clock-select = <3>;
+		};
+	};
+
 	audioclk: audio-clock {
 		compatible = "fixed-clock";
 		clock-frequency = <24576000>;
