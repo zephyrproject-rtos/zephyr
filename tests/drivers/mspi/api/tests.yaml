@@ -32,7 +32,7 @@ tests:
       - stm32h735g_disco
       - b_u585i_iot02a
   drivers.mspi.api.xec:
-    filter: dt_compat_enabled("microchip,xec-qmspi-controller-mspi")
+    filter: dt_compat_enabled("microchip,xec-qmspi-controller")
     platform_allow:
       - mec_assy6941/mec1753_qlj
   drivers.mspi.api.bitbang:
