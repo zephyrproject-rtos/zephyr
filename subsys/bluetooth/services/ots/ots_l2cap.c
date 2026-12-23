@@ -310,6 +310,11 @@ int bt_gatt_ots_l2cap_client_register(struct bt_gatt_ots_l2cap *l2cap_ctx)
 	return 0;
 }
 
+void bt_gatt_ots_l2cap_client_unregister(struct bt_gatt_ots_l2cap *l2cap_ctx)
+{
+	(void)sys_slist_find_and_remove(&client_channels, &l2cap_ctx->node);
+}
+
 /* Similar to l2cap_accept(), but for the client side */
 int bt_gatt_ots_l2cap_connect(struct bt_conn *conn,
 			      struct bt_gatt_ots_l2cap **l2cap_ctx)

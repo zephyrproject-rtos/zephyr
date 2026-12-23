@@ -48,6 +48,8 @@ int bt_gatt_ots_l2cap_unregister(struct bt_gatt_ots_l2cap *l2cap_ctx);
 
 int bt_gatt_ots_l2cap_client_register(struct bt_gatt_ots_l2cap *l2cap_ctx);
 
+void bt_gatt_ots_l2cap_client_unregister(struct bt_gatt_ots_l2cap *l2cap_ctx);
+
 /** @brief Connect OTS L2CAP channel
  *
  *  This function is for the OTS client to make an L2CAP connection to
