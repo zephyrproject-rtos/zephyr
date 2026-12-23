@@ -1089,7 +1089,6 @@ uint8_t ll_adv_enable(uint8_t enable)
 #endif /* CONFIG_BT_CTLR_CONN_META */
 #if defined(CONFIG_BT_CTLR_DF_CONN_CTE_RX)
 		conn_lll->df_rx_cfg.is_initialized = 0U;
-		conn_lll->df_rx_cfg.hdr.elem_size = sizeof(struct lll_df_conn_rx_params);
 #endif /* CONFIG_BT_CTLR_DF_CONN_CTE_RX */
 #if defined(CONFIG_BT_CTLR_DF_CONN_CTE_TX)
 		conn_lll->df_tx_cfg.is_initialized = 0U;

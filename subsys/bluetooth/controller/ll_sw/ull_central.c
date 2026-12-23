@@ -261,7 +261,6 @@ uint8_t ll_create_connection(uint16_t scan_interval, uint16_t scan_window,
 
 #if defined(CONFIG_BT_CTLR_DF_CONN_CTE_RX)
 	conn_lll->df_rx_cfg.is_initialized = 0U;
-	conn_lll->df_rx_cfg.hdr.elem_size = sizeof(struct lll_df_conn_rx_params);
 #endif /* CONFIG_BT_CTLR_DF_CONN_CTE_RX */
 #if defined(CONFIG_BT_CTLR_DF_CONN_CTE_TX)
 	conn_lll->df_tx_cfg.is_initialized = 0U;

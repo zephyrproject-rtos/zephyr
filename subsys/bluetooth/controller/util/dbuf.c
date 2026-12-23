@@ -14,7 +14,7 @@
 #include "util/util.h"
 #include "dbuf.h"
 
-void *dbuf_alloc(struct dbuf_hdr *hdr, uint8_t *idx)
+uint8_t dbuf_alloc(struct dbuf_hdr *hdr)
 {
 	uint8_t first, last;
 
@@ -53,12 +53,10 @@ void *dbuf_alloc(struct dbuf_hdr *hdr, uint8_t *idx)
 		}
 	}
 
-	*idx = last;
-
-	return &hdr->data[last * hdr->elem_size];
+	return last;
 }
 
-void *dbuf_latest_get(struct dbuf_hdr *hdr, uint8_t *is_modified)
+uint8_t dbuf_latest_get(struct dbuf_hdr *hdr, uint8_t *is_modified)
 {
 	uint8_t first;
 
@@ -79,5 +77,5 @@ void *dbuf_latest_get(struct dbuf_hdr *hdr, uint8_t *is_modified)
 		}
 	}
 
-	return &hdr->data[first * hdr->elem_size];
+	return first;
 }

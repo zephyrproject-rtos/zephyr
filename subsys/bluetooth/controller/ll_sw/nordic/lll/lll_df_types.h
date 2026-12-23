@@ -152,7 +152,7 @@ struct lll_df_conn_rx_cfg {
 	 * RX configuration by ISR handlers.
 	 */
 	uint8_t chan:6;
-	/* Double buffer header must be placed just before memory for the buffer. */
+	/* Double buffer header holds the indexes of the elements of params in use. */
 	struct dbuf_hdr hdr;
 	struct lll_df_conn_rx_params params[DOUBLE_BUFFER_SIZE];
 };

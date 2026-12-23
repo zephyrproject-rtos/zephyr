@@ -196,7 +196,7 @@ static int prepare_cb(struct lll_prepare_param *p)
 	 */
 	if (lll->phy_rx != PHY_CODED) {
 		df_rx_cfg = &lll->df_rx_cfg;
-		df_rx_params = dbuf_latest_get(&df_rx_cfg->hdr, NULL);
+		df_rx_params = &df_rx_cfg->params[dbuf_latest_get(&df_rx_cfg->hdr, NULL)];
 
 		if (df_rx_params->is_enabled == true) {
 			lll->df_rx_cfg.chan = data_chan_use;
