@@ -241,6 +241,9 @@ Libraries / Subsystems
 
 * Networking
 
+  * AF_VSOCK stream sockets (:kconfig:option:`CONFIG_NET_SOCKETS_VSOCK`) let a guest talk to
+    its host over a :dtcompatible:`virtio,vsock` device without an IP stack, on both the PCI
+    and MMIO virtio transports. See the :zephyr:code-sample:`sockets-vsock-echo` sample.
   * ARP: the number of packets queued for an unresolved neighbour is now bounded by
     :kconfig:option:`CONFIG_NET_ARP_PENDING_MAX` (default 3). When the queue is full,
     the oldest queued packet is dropped, so an unreachable neighbour can no longer

@@ -1,0 +1,16 @@
+sample:
+  description: AF_VSOCK echo server
+  name: vsock_echo
+common:
+  tags:
+    - socket
+    - virtio
+  build_only: true
+  filter: CONFIG_DT_HAS_VIRTIO_VSOCK_ENABLED
+tests:
+  sample.net.sockets.vsock_echo:
+    platform_allow:
+      - qemu_cortex_a53
+      - qemu_x86_64
+    integration_platforms:
+      - qemu_x86_64
