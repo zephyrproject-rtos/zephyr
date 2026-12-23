@@ -1843,6 +1843,10 @@ static int mcux_lpuart_init(const struct device *dev)
 	uart_api_config->stop_bits = UART_CFG_STOP_BITS_1;
 	uart_api_config->data_bits = UART_CFG_DATA_BITS_8;
 	uart_api_config->flow_ctrl = config->flow_ctrl;
+#ifdef CONFIG_PM_DEVICE
+	/* The first resume has no suspend snapshot. */
+	data->pm_saved_enable = LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK;
+#endif
 
 	err = pm_device_driver_init(dev, mcux_lpuart_pm_action);
 	if (err < 0) {
