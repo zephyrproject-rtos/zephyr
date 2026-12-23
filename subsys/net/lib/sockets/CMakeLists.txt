@@ -26,6 +26,7 @@ zephyr_library_sources_ifdef(CONFIG_NET_SOCKETS_OFFLOAD            socket_offloa
 zephyr_library_sources_ifdef(CONFIG_NET_SOCKETS_OFFLOAD_DISPATCHER socket_dispatcher.c)
 zephyr_library_sources_ifdef(CONFIG_NET_SOCKETS_OBJ_CORE           socket_obj_core.c)
 zephyr_library_sources_ifdef(CONFIG_NET_SOCKETS_SERVICE            sockets_service.c)
+zephyr_library_sources_ifdef(CONFIG_NET_SOCKETS_VSOCK              sockets_vsock.c)
 
 if(CONFIG_NET_SOCKETS_NET_MGMT)
   zephyr_library_sources(sockets_net_mgmt.c)
