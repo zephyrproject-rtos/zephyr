@@ -1,0 +1,36 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config UDC_BAO1X
+	bool "Baochip bao1x USB device controller driver"
+	default y
+	depends on DT_HAS_BAOCHIP_BAO1X_UDC_ENABLED
+	select UDC_DRIVER_HAS_HIGH_SPEED_SUPPORT
+	select GPIO if $(dt_compat_any_has_prop,$(DT_COMPAT_BAOCHIP_BAO1X_UDC),se0-gpios)
+	help
+	  Driver for the USB device controller of the Baochip bao1x.
+
+if UDC_BAO1X
+
+config UDC_BAO1X_BOUNCE_BUF_SIZE
+	int "Size of the bounce buffer of an endpoint"
+	default 512
+	range 64 4096
+	help
+	  The controller reaches the IFRAM only, so the driver moves a request
+	  through a buffer there, in pieces of this size. Each of the ten
+	  endpoints has one. The size must be a multiple of 64.
+
+config UDC_BAO1X_STACK_SIZE
+	int "UDC controller driver internal thread stack size"
+	default 1024
+	help
+	  Device controller driver internal thread stack size.
+
+config UDC_BAO1X_THREAD_PRIORITY
+	int "UDC controller driver thread priority"
+	default 8
+	help
+	  Device controller driver thread priority.
+
+endif # UDC_BAO1X
