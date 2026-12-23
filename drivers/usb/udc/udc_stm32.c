@@ -823,7 +823,11 @@ static void handle_msg_data_in(struct udc_stm32_data *priv, uint8_t epnum)
 		if (status != HAL_OK) {
 			LOG_ERR("hal_udc_set_endpoint_transmit failed: %d", status);
 			__ASSERT_NO_MSG(0);
+			return;
 		}
+
+		/* No other buffer may start until the ZLP is sent */
+		udc_ep_set_busy(ep_cfg, true);
 
 		return;
 	}
