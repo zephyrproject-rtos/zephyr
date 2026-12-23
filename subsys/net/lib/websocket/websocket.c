@@ -942,6 +942,7 @@ int websocket_send_msg(int ws_sock, const uint8_t *payload, size_t payload_len,
 					 data_to_send, payload_len, timeout);
 	if (ret < 0) {
 		NET_DBG("Cannot send ws msg (%d)", -ret);
+		goto quit;
 	}
 
 	if (opcode == WEBSOCKET_OPCODE_CLOSE && final) {
