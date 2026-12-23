@@ -21,7 +21,8 @@ tests:
     depends_on: arduino_serial
     integration_platforms:
       - nucleo_g071rb
-    extra_args: "DTC_OVERLAY_FILE=arduino_serial.overlay"
+    extra_args:
+      - FILE_SUFFIX=arduino_serial
     harness_config:
       type: one_line
       regex:
