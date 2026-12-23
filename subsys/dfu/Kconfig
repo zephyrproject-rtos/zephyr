@@ -88,9 +88,8 @@ config IMG_ENABLE_IMAGE_CHECK
 	  server to flash slot are performing properly.
 
 config IMG_CUSTOM_SECTOR_SIZE
-	int "Sector size for MCUboot images"
-	depends on MCUBOOT_BOOTUTIL_LIB_FOR_SWAP_USING_OFFSET
-	default 0
+	hex "Sector size for MCUboot images" if MCUBOOT_BOOTLOADER_MODE_SWAP_USING_OFFSET
+	default 0x0
 	range 0 $(UINT32_MAX)
 	help
 	  Use this to set a custom sector size for swap-using-offset images to be offset by, a
@@ -98,6 +97,14 @@ config IMG_CUSTOM_SECTOR_SIZE
 	  This should only be manually set by advanced users that are using a different erase
 	  sector size in the MCUboot image for optimisation reasons (e.g. to reduce the size of
 	  the swap status area).
+
+config IMG_ALLOW_SWAP_USING_OFFSET_PRIMARY_UPLOAD
+	bool
+	help
+	  Hidden Kconfig that will enable extra code that allows uploading to primary slots. This
+	  is not needed for normal applications as MCUboot does the swapping so images are always
+	  uploaded to secondary slots, but is needed when direct image uploading is required in
+	  very specific rare circumstances (or images, such as MCUboot with USB DFU).
 
 endif # MCUBOOT_IMG_MANAGER
 
