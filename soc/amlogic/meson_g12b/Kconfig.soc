@@ -1,0 +1,15 @@
+# Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+config SOC_SERIES_MESON_G12B
+	bool
+
+config SOC_A311D
+	bool
+	select SOC_SERIES_MESON_G12B
+
+config SOC_SERIES
+	default "meson_g12b" if SOC_SERIES_MESON_G12B
+
+config SOC
+	default "a311d" if SOC_A311D
