@@ -4,10 +4,10 @@ common:
   tags:
     - posix
     - c_lib_ext
-  # 1 tier0 platform per supported architecture
-  platform_key:
-    - arch
-    - simulation
+  # The default platforms that have an entropy driver
+  platform_scope:
+    - native_sim
+    - qemu_cortex_m0
   integration_platforms:
     - qemu_cortex_m0
 tests:
