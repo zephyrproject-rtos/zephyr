@@ -208,7 +208,7 @@ manifest:
       groups:
         - hal
     - name: hal_nuvoton
-      revision: 0f411a85da7d17a612d54450f608f4d30cdb971f
+      revision: pull/39/head
       path: modules/hal/nuvoton
       groups:
         - hal
