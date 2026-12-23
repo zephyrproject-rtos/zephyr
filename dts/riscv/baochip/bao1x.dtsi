@@ -446,5 +446,15 @@
 			clocks = <&osc32m>, <&xtal48m>;
 			#clock-cells = <1>;
 		};
+
+		/* The public key engine, which clears the RAM of the SCE for every operation */
+		sce_pke: crypto@4002c000 {
+			compatible = "baochip,bao1x-pke";
+			reg = <0x4002c000 0x1000>, <0x40028000 0x1000>, <0x40029000 0x1000>,
+			      <0x40020800 0x1000>;
+			reg-names = "pke", "ctrl", "sdma", "ram";
+			clocks = <&cgu BAO1X_CGU_PKECLK>;
+			status = "disabled";
+		};
 	};
 };
