@@ -21,6 +21,7 @@
 		zephyr,sram = &sram;
 		zephyr,flash = &rram;
 		zephyr,code-partition = &code_partition;
+		zephyr,crypto-hash = &sce_hash;
 	};
 
 	aliases {
@@ -99,6 +100,10 @@
 };
 
 &gpioc {
+	status = "okay";
+};
+
+&sce_hash {
 	status = "okay";
 };
 
