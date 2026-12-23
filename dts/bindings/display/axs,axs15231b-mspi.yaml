@@ -1,0 +1,12 @@
+# Copyright (c) 2026 The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+title: AXS Technology AXS15231B display controller
+
+description: |
+  The AXS15231B is a display controller with an integrated touch
+  controller.
+
+include: [mspi-device.yaml, display-controller.yaml]
+
+compatible: "axs,axs15231b"
