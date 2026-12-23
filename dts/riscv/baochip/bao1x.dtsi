@@ -423,5 +423,14 @@
 			#address-cells = <0>;
 			#interrupt-cells = <1>;
 		};
+
+		sce_aes: crypto@4002d000 {
+			compatible = "baochip,bao1x-aes";
+			reg = <0x4002d000 0x1000>, <0x40028000 0x1000>, <0x40021c00 0x300>;
+			reg-names = "aes", "ctrl", "ram";
+			interrupt-parent = <&irqarray3>;
+			interrupts = <1>;
+			status = "disabled";
+		};
 	};
 };
