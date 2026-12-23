@@ -24,10 +24,12 @@
  */
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include <zephyr/net/net_ip.h>
 #include <zephyr/net/stun.h>
+#include <zephyr/sys/util.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -96,6 +98,16 @@ struct ice_candidate {
 	 STUN_ATTR_SIZE(sizeof(uint16_t) * ICE_CHECK_UNKNOWN_MAX) +                                \
 	 STUN_ATTR_SIZE(STUN_INTEGRITY_SHA256_MAX_LEN) + STUN_ATTR_SIZE(STUN_FINGERPRINT_LEN))
 
+/** @endcond */
+
+/**
+ * Room for the largest datagram an agent writes: a connectivity check or the
+ * response to one.
+ */
+#define ICE_AGENT_MSG_SIZE MAX(ICE_CHECK_REQUEST_SIZE, ICE_CHECK_RESPONSE_SIZE)
+
+/** @cond INTERNAL_HIDDEN */
+
 /* The short-term credentials of the checks (RFC 8445 section 7.2.2): strings
  * that end with a null character; the peer's are empty until they are known.
  */
@@ -149,7 +161,296 @@ struct ice_checklist {
 	bool nomination_failed;
 };
 
+/* A connectivity check that waits for its response. */
+struct ice_transaction {
+	uint8_t txid[STUN_TXID_SIZE];
+	struct stun_txn_timer timer;
+	/* The pair that is checked. */
+	uint8_t pair;
+	bool in_use: 1;
+	/* Not sent again, and no answer is no failure (RFC 8445 section 8.1.2). */
+	bool cancelled: 1;
+	/* The check is to nominate the valid pair it produces. */
+	bool nominate: 1;
+};
+
 /** @endcond */
+
+/** State of an agent (@rfc{8445,section-6.1.3}). */
+enum ice_agent_state {
+	/** The checks go on, or wait for candidates or for a nomination. */
+	ICE_AGENT_RUNNING = 0,
+	/** A pair is selected: see ice_agent_data_route(). */
+	ICE_AGENT_COMPLETED,
+	/** No pair works, or the check that was to nominate a pair has failed. */
+	ICE_AGENT_FAILED,
+};
+
+/**
+ * @brief An ICE agent
+ *
+ * Set it up with ice_agent_init(). It does no I/O: the caller owns the sockets,
+ * sends what ice_agent_next_step() asks for and hands every datagram it
+ * receives to ice_agent_on_datagram(). The calls on one agent must not run at
+ * the same time.
+ */
+struct ice_agent {
+	/** @cond INTERNAL_HIDDEN */
+	struct ice_credentials cred;
+	struct ice_checklist checklist;
+	struct ice_transaction transactions[CONFIG_ICE_MAX_TRANSACTIONS];
+	uint64_t tiebreaker;
+	/* When the next check may start; valid while paced is set. */
+	uint32_t next_check_ms;
+	/* The last time the selected pair carried data or a keepalive. */
+	uint32_t last_sent_ms;
+	/* When the wait for a pair of a higher priority ends; valid while
+	 * nomination_armed is set.
+	 */
+	uint32_t nominate_at_ms;
+	bool paced: 1;
+	/* The agent has had a valid pair as the controlling one. */
+	bool nomination_armed: 1;
+	/* The controlling agent has queued the check that nominates. */
+	bool nominating: 1;
+	/** @endcond */
+};
+
+/** What ice_agent_next_step() tells the caller to do. */
+enum ice_step_action {
+	/** Nothing: the call was refused. */
+	ICE_STEP_NONE = 0,
+	/** Send the datagram in the buffer, then call ice_agent_next_step() again. */
+	ICE_STEP_SEND,
+	/** Nothing to do before ice_step::wait_until_ms. */
+	ICE_STEP_WAIT,
+	/** Nothing to do until a datagram arrives or the agent is given something. */
+	ICE_STEP_IDLE,
+};
+
+/** One step of an agent, filled in for the caller. */
+struct ice_step {
+	/** What to do. */
+	enum ice_step_action action;
+	/** The socket to send on; set with @ref ICE_STEP_SEND. */
+	uint8_t base;
+	/** Where to send to; set with @ref ICE_STEP_SEND. */
+	struct net_sockaddr_storage to;
+	/** Length of the datagram in the buffer; set with @ref ICE_STEP_SEND. */
+	size_t len;
+	/** When to call again, on the caller's millisecond clock; set with @ref ICE_STEP_WAIT. */
+	uint32_t wait_until_ms;
+};
+
+/** What ice_agent_on_datagram() made of a datagram. */
+enum ice_rx_action {
+	/** Nothing to do: the agent has taken the datagram. */
+	ICE_RX_NONE = 0,
+	/** Send the reply, of ice_rx::reply_len bytes, to where the datagram came from. */
+	ICE_RX_REPLY,
+	/** The datagram is data of the application. */
+	ICE_RX_DATA,
+};
+
+/** The result of ice_agent_on_datagram(). */
+struct ice_rx {
+	/** What to do. */
+	enum ice_rx_action action;
+	/** Length of the reply; set with @ref ICE_RX_REPLY. */
+	size_t reply_len;
+};
+
+/**
+ * @brief Set up an agent
+ *
+ * The agent starts with no candidates and without the credentials of the peer.
+ * A session is not restarted: for new credentials set the agent up again.
+ *
+ * @param[out] a Agent.
+ * @param controlling The role: true for the agent that started the session
+ *        (@rfc{8445,section-6.1.1}), and for the full agent whose peer is a lite one.
+ * @param tiebreaker A 64-bit number from a cryptographically secure random
+ *        generator (@rfc{8445,section-16.1}).
+ * @param ufrag Username fragment of the agent, 4 to
+ *        @kconfig{CONFIG_ICE_UFRAG_MAX_LEN} characters.
+ * @param password Password of the agent, 22 to
+ *        @kconfig{CONFIG_ICE_PASSWORD_MAX_LEN} characters.
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL NULL argument, or a string outside its length.
+ */
+int ice_agent_init(struct ice_agent *a, bool controlling, uint64_t tiebreaker, const char *ufrag,
+		   const char *password);
+
+/**
+ * @brief Add a host candidate
+ *
+ * The address a socket of the caller is bound to. One socket has one host
+ * candidate, and the candidate of the socket with the lower number is the
+ * preferred one.
+ *
+ * @param[in,out] a Agent.
+ * @param base Number of the socket, of the caller's choice.
+ * @param addr Address and port the socket is bound to.
+ *
+ * @return The number of the candidate for ice_agent_local_candidate().
+ * @retval -EINVAL NULL argument.
+ * @retval -ENOMEM The agent holds @kconfig{CONFIG_ICE_MAX_LOCAL_CANDIDATES} candidates.
+ * @retval -EAFNOSUPPORT The address is neither IPv4 nor IPv6, or the stack of
+ *         its family is not enabled.
+ */
+int ice_agent_add_local_candidate(struct ice_agent *a, uint8_t base,
+				  const struct net_sockaddr *addr);
+
+/**
+ * @brief Read a local candidate, to send it to the peer
+ *
+ * A peer-reflexive candidate, which the agent learns from its checks, is not
+ * sent to the peer.
+ *
+ * @param a Agent.
+ * @param number Number of the candidate, from 0.
+ * @param[out] candidate Receives the candidate.
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL NULL argument.
+ * @retval -ENOENT The agent has no candidate of this number.
+ */
+int ice_agent_local_candidate(const struct ice_agent *a, uint8_t number,
+			      struct ice_candidate *candidate);
+
+/**
+ * @brief Give the agent the credentials of the peer
+ *
+ * The agent starts no check before it has them; it answers the checks of the
+ * peer from the beginning.
+ *
+ * @param[in,out] a Agent.
+ * @param ufrag Username fragment of the peer, 1 to
+ *        @kconfig{CONFIG_ICE_UFRAG_MAX_LEN} characters.
+ * @param password Password of the peer, 1 to
+ *        @kconfig{CONFIG_ICE_PASSWORD_MAX_LEN} characters.
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL NULL argument, or a string outside its length.
+ * @retval -EALREADY The agent has the credentials of the peer.
+ */
+int ice_agent_set_remote_credentials(struct ice_agent *a, const char *ufrag, const char *password);
+
+/**
+ * @brief Give the agent a candidate of the peer
+ *
+ * The candidate is paired with the local candidates of its address family.
+ * Candidates may be added while the checks go on.
+ *
+ * @param[in,out] a Agent.
+ * @param candidate Candidate, as the peer sent it.
+ *
+ * @return The number of the candidate among those of the peer.
+ * @retval -EINVAL NULL argument, a priority outside 1 to 2^31 - 1, or a
+ *         foundation that is empty or has no end.
+ * @retval -ENOMEM The agent holds @kconfig{CONFIG_ICE_MAX_REMOTE_CANDIDATES} candidates.
+ * @retval -EAFNOSUPPORT The address is neither IPv4 nor IPv6, or the stack of
+ *         its family is not enabled.
+ */
+int ice_agent_add_remote_candidate(struct ice_agent *a, const struct ice_candidate *candidate);
+
+/**
+ * @brief Ask the agent what to do now
+ *
+ * Call it again after every @ref ICE_STEP_SEND, when the time of an
+ * @ref ICE_STEP_WAIT has come, and after every other call that changes the
+ * agent. The agent starts a check every 50 ms (@rfc{8445,section-14.2}), sends
+ * the checks that got no answer again, and once a pair is selected sends a
+ * keepalive when the pair has carried nothing for 15 seconds
+ * (@rfc{8445,section-11}).
+ *
+ * @param[in,out] a Agent.
+ * @param now_ms Current time on a millisecond clock of the caller's choice,
+ *        which may wrap around.
+ * @param[out] buf Receives the datagram of an @ref ICE_STEP_SEND.
+ * @param size Size of @p buf, at least @ref ICE_AGENT_MSG_SIZE.
+ * @param[out] step Receives the step.
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL NULL argument.
+ * @retval -EMSGSIZE @p buf is too small.
+ * @retval -EIO The random generator failed.
+ */
+int ice_agent_next_step(struct ice_agent *a, uint32_t now_ms, uint8_t *buf, size_t size,
+			struct ice_step *step);
+
+/**
+ * @brief Hand a received datagram to the agent
+ *
+ * A check of the peer is answered in @p reply. A response is taken for the
+ * answer to a check of the agent only if it carries the transaction id and the
+ * signature of the peer. A datagram that is no STUN message is data of the
+ * application if it comes from a candidate of the peer.
+ *
+ * @param[in,out] a Agent.
+ * @param base Number of the socket the datagram arrived on.
+ * @param from Where the datagram came from.
+ * @param buf Datagram.
+ * @param len Its length.
+ * @param now_ms Current time, on the clock given to ice_agent_next_step().
+ * @param[out] reply Receives the datagram of an @ref ICE_RX_REPLY.
+ * @param reply_size Size of @p reply, at least @ref ICE_AGENT_MSG_SIZE.
+ * @param[out] rx Receives what to do.
+ *
+ * @retval 0 Success; see ice_rx::action.
+ * @retval -EINVAL NULL argument.
+ * @retval -EMSGSIZE @p reply is too small.
+ * @retval -EBADMSG A STUN message that is malformed, of another method than
+ *         Binding, or not signed as it has to be.
+ * @retval -ENOENT A response to no check of the agent, a check that arrived
+ *         on a socket without a host candidate, or data from an address that
+ *         is no candidate of the peer.
+ * @retval -EIO The random generator failed.
+ */
+int ice_agent_on_datagram(struct ice_agent *a, uint8_t base, const struct net_sockaddr *from,
+			  const uint8_t *buf, size_t len, uint32_t now_ms, uint8_t *reply,
+			  size_t reply_size, struct ice_rx *rx);
+
+/**
+ * @brief Ask where the data of the application goes
+ *
+ * The selected pair, or before one is selected the valid pair of the highest
+ * priority (@rfc{8445,section-12.1}). The agent takes the call for a datagram
+ * sent at @p now_ms and puts off its keepalive.
+ *
+ * @param[in,out] a Agent.
+ * @param now_ms Current time, on the clock given to ice_agent_next_step().
+ * @param[out] base Receives the number of the socket to send on.
+ * @param[out] to Receives the address to send to.
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL NULL argument.
+ * @retval -ENOTCONN No pair is valid yet.
+ */
+int ice_agent_data_route(struct ice_agent *a, uint32_t now_ms, uint8_t *base,
+			 struct net_sockaddr_storage *to);
+
+/**
+ * @brief Tell the state of an agent
+ *
+ * @param a Agent, not NULL.
+ *
+ * @return The state.
+ */
+enum ice_agent_state ice_agent_state(const struct ice_agent *a);
+
+/**
+ * @brief Tell the role of an agent
+ *
+ * The role changes when both agents started in the same one
+ * (@rfc{8445,section-7.3.1.1}).
+ *
+ * @param a Agent, not NULL.
+ *
+ * @return true if the agent is the controlling one.
+ */
+bool ice_agent_is_controlling(const struct ice_agent *a);
 
 #ifdef __cplusplus
 }
