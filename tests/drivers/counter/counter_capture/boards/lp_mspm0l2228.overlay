@@ -1,0 +1,44 @@
+/*
+ * Copyright (c) 2026 Texas Instruments Incorporated
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/counter/counter-capture.h>
+
+/*
+ * The capture input is driven by a GPIO through one jumper wire:
+ *
+ *   PA24 (GPIO output) ---> PA25 (TIMG4 CCP0, capture input)
+ */
+
+/ {
+	zephyr,user {
+		capture-tester-gpios = <&gpioa 24 GPIO_ACTIVE_HIGH>;
+	};
+
+	counter_loopback_0: counter_loopback {
+		compatible = "test-counter-capture";
+		test-counter-captures = <&counterg4 0 0>;
+	};
+};
+
+/* The timer only sees a pin when its input path is enabled */
+&pinctrl {
+	timg4_ccp0_pa25 {
+		input-enable;
+		bias-pull-down;
+	};
+};
+
+&timg4 {
+	status = "okay";
+};
+
+&counterg4 {
+	#counter-capture-cells = <2>;
+	pinctrl-0 = <&timg4_ccp0_pa25>;
+	pinctrl-names = "default";
+	status = "okay";
+};
