@@ -680,7 +680,7 @@ static DEVICE_API(mipi_dbi, mipi_dbi_lcdif_driver_api) = {
 		}									\
 	};										\
 											\
-	struct mcux_flexio_lcdif_config mcux_flexio_lcdif_config_##n = {		\
+	const struct mcux_flexio_lcdif_config mcux_flexio_lcdif_config_##n = {		\
 		.flexio_lcd_dev = &flexio_mculcd_##n,					\
 		.flexio_dev = DEVICE_DT_GET(DT_INST_PARENT(n)),				\
 		.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),				\
