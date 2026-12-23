@@ -1548,7 +1548,12 @@ static int mcux_lpuart_configure_init(const struct device *dev, const struct uar
 		return -EINVAL;
 	}
 
-	LPUART_Init(get_base(dev), &uart_config, clock_freq);
+	status_t status = LPUART_Init(get_base(dev), &uart_config, clock_freq);
+
+	if (status != kStatus_Success) {
+		LOG_ERR("Unable to initialize LPUART (%d)", status);
+		return -EINVAL;
+	}
 
 #if LPUART_ASYNC_ENABLE
 	/* LPUART_Init() clears the STAT error flags. Errors received with the
