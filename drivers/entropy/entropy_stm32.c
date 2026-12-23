@@ -136,7 +136,7 @@ static struct k_work_q entropy_stm32_wq;
 
 static struct stm32_pclken pclken_rng[] = STM32_DT_INST_CLOCKS(0);
 
-static struct entropy_stm32_rng_dev_cfg entropy_stm32_rng_config = {
+static const struct entropy_stm32_rng_dev_cfg entropy_stm32_rng_config = {
 	.rng = TRNG_BASE,
 	.clock = DEVICE_DT_GET(STM32_CLOCK_CONTROL_NODE),
 	.pclken	= pclken_rng
