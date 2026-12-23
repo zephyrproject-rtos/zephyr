@@ -28,6 +28,8 @@ tests:
 
   sample.sensor.clock.rtc:
     filter: CONFIG_SENSOR_CLOCK_RTC
+    extra_configs:
+      - CONFIG_SENSOR_CLOCK_RTC=y
     tags:
       - drivers
       - sensor
@@ -43,6 +45,8 @@ tests:
     platform_type:
       - mcu
     filter: CONFIG_SENSOR_CLOCK_SYSTEM
+    extra_configs:
+      - CONFIG_SENSOR_CLOCK_SYSTEM=y
     tags:
       - drivers
       - sensor
