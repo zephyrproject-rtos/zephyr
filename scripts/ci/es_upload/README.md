@@ -154,3 +154,44 @@ python3 ./scripts/ci/upload_test_results_es.py  \
     --transform "{ 'footprint_name': '^(?P<footprint_area>([^\/]+\/){0,2})(?P<footprint_path>([^\/]*\/)*)(?P<footprint_symbol>[^\/]*)$' }" \
     ../footprint_data/**/twister_footprint.json
 ```
+
+
+## Coding guidelines findings
+
+[upload_sarif_es.py](../upload_sarif_es.py) stores the findings of a SARIF report, one document
+for each finding, and [sarif_kibana_dashboard.py](../sarif_kibana_dashboard.py) creates the Kibana
+dashboard that shows them over time. The index map is part of the upload script.
+
+The `Coding Guidelines Scanning` workflow uploads the merged report of every scan to the index
+that the repository variable `CODING_GUIDELINES_ES_INDEX` names, and skips the upload as long as
+the variable is not set.
+
+Create the index. The API key needs the index privilege `create_index` for this, and `index`
+for the uploads:
+```bash
+python3 ./scripts/ci/upload_sarif_es.py --create-index \
+    --index zephyr-coding-guidelines-1
+```
+
+Upload a report. A second upload with the same `--run-id` replaces the first one, and
+`--run-date` gives the report of an earlier scan its date:
+```bash
+python3 ./scripts/ci/upload_sarif_es.py \
+    --index zephyr-coding-guidelines-1 \
+    --run-id 1234567890 \
+    --run-branch main \
+    --commit 0123456789abcdef0123456789abcdef01234567 \
+    --run-date 2026-01-31T20:50:00Z \
+    results.sarif
+```
+
+Create the dashboard and its data view, or replace them, on the Kibana server named by the
+environment variable `KIBANA_SERVER`. The API key in `KIBANA_KEY` needs the Kibana privilege
+`All` for `Dashboard` and for `Data View Management`, or for `Saved Objects Management`:
+```bash
+python3 ./scripts/ci/sarif_kibana_dashboard.py --upload
+```
+
+With `-o FILE` in place of `--upload` the script writes a file for the `Saved Objects` page of
+Kibana. `--index-pattern` names the indices of the data view and `--branch` the branch that
+the dashboard shows when it opens.
