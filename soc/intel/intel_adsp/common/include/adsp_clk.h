@@ -35,6 +35,37 @@ int adsp_clock_set_cpu_freq(uint32_t freq_idx);
  */
 struct adsp_cpu_clock_info *adsp_cpu_clocks_get(void);
 
+/** @brief Clock sources whose frequency hardware declares */
+enum adsp_cpu_clock_source {
+	ADSP_CPU_CLOCK_SOURCE_XTAL,	/**< XTAL oscillator */
+	ADSP_CPU_CLOCK_SOURCE_WOVCRO,	/**< WoV ring oscillator */
+	ADSP_CPU_CLOCK_SOURCE_IPLL,	/**< Integrated PLL */
+};
+
+/** @brief Get the frequency of a DSP core clock source as declared by hardware
+ *
+ * Reads the power management / clock capability registers. Only ACE platforms
+ * declare clock frequencies this way.
+ *
+ * Available with @kconfig{CONFIG_ADSP_CLOCK_HW_CAPS}, otherwise no register is
+ * read and 0 is returned.
+ *
+ * @param source Clock source to query
+ *
+ * @return Frequency in Hz
+ * @retval 0 Clock is not connected to the DSP or hardware does not declare its frequency
+ */
+#ifdef CONFIG_ADSP_CLOCK_HW_CAPS
+uint32_t adsp_clock_cpu_source_frequency(enum adsp_cpu_clock_source source);
+#else
+static inline uint32_t adsp_clock_cpu_source_frequency(enum adsp_cpu_clock_source source)
+{
+	(void)source;
+
+	return 0U;
+}
+#endif /* CONFIG_ADSP_CLOCK_HW_CAPS */
+
 /* Device tree defined constants */
 #ifdef CONFIG_SOC_SERIES_INTEL_ADSP_ACE
 #define ADSP_CLKCTL		ACE_DfPMCCU.dfclkctl

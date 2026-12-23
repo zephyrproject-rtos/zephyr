@@ -83,6 +83,52 @@ struct adsp_cpu_clock_info *adsp_cpu_clocks_get(void)
 	return platform_cpu_clocks;
 }
 
+#ifdef CONFIG_ADSP_CLOCK_HW_CAPS
+/* Clocks declared as connected in the Power Management / Clock Capability register */
+#define ACE_PMCCAP_WOVROSCC	BIT(5)
+#define ACE_PMCCAP_IPLLROSCC	BIT(7)
+
+/* Layout shared by all the clock frequency capability registers */
+#define ACE_OSCCF_VAL		GENMASK(29, 0)
+#define ACE_OSCCF_SCALE		GENMASK(31, 30)
+
+static uint32_t clock_cap_to_hz(uint32_t cap)
+{
+	/* Hz, kHz, MHz, the last encoding is reserved */
+	static const uint32_t scale[] = { 1U, 1000U, 1000000U, 0U };
+	uint64_t hz = (uint64_t)FIELD_GET(ACE_OSCCF_VAL, cap) *
+		      scale[FIELD_GET(ACE_OSCCF_SCALE, cap)];
+
+	return hz > UINT32_MAX ? 0U : (uint32_t)hz;
+}
+
+uint32_t adsp_clock_cpu_source_frequency(enum adsp_cpu_clock_source source)
+{
+	uint32_t pmccap = ACE_DfPMCCU.dfpmccap;
+
+	switch (source) {
+	case ADSP_CPU_CLOCK_SOURCE_WOVCRO:
+		if ((pmccap & ACE_PMCCAP_WOVROSCC) == 0U) {
+			return 0U;
+		}
+		/* WoV ring oscillator always runs at the XTAL frequency */
+		__fallthrough;
+	case ADSP_CPU_CLOCK_SOURCE_XTAL:
+		return clock_cap_to_hz(ACE_DfPMCCU.dfxosccf);
+	case ADSP_CPU_CLOCK_SOURCE_IPLL:
+		if ((pmccap & ACE_PMCCAP_IPLLROSCC) == 0U) {
+			return 0U;
+		}
+		return clock_cap_to_hz(ACE_DfPMCCU.dfipllrosccf);
+	default:
+		/* The frequency registers of the LP and HP ring oscillators exist only
+		 * when the clock does and must not be read otherwise.
+		 */
+		return 0U;
+	}
+}
+#endif /* CONFIG_ADSP_CLOCK_HW_CAPS */
+
 void adsp_clock_init(void)
 {
 	uint32_t platform_lowest_freq_idx = ADSP_CPU_CLOCK_FREQ_LOWEST;

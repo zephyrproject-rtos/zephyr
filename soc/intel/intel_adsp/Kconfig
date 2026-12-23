@@ -98,6 +98,23 @@ config ADSP_CLOCK
 	  Driver for the CAVS clocks. Allow type of clock (and
 	  thus frequency) to be chosen.
 
+config ADSP_CLOCK_HW_CAPS
+	bool "Read clock frequencies from hardware capabilities"
+	depends on SOC_SERIES_INTEL_ADSP_ACE && ADSP_CLOCK
+	help
+	  ACE declares the frequency of its clocks in the power management /
+	  clock capability registers. When enabled, the XTAL oscillator
+	  frequency is read from them at boot and used for the system timer
+	  and for the XTAL based DAI clocks, instead of the build-time values.
+	  One image then works with any XTAL strap, at the cost of system
+	  timer conversions that are no longer folded at build time.
+
+	  Only the XTAL frequency is used. The frequency declared for the
+	  integrated PLL does not match the real clock on all targets.
+
+	  Meant for development. Leave disabled in production, where the
+	  clock frequencies are known when building.
+
 config HP_SRAM_RESERVE
 	int "Bytes to reserve at start of HP-SRAM"
 	default 65536
