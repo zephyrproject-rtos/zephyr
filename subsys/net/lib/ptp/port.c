@@ -458,7 +458,10 @@ static void port_delay_req_timestamp_cb(struct net_pkt *pkt)
 
 		if (pkt->timestamp.second == UINT64_MAX ||
 		    (pkt->timestamp.second == 0 && pkt->timestamp.nanosecond == 0)) {
-			net_if_unregister_timestamp_cb(&port->delay_req_ts_cb);
+			/* Keep the callback while a later Delay_Req waits for its timestamp */
+			if (iter == sys_slist_peek_tail(&port->delay_req_list)) {
+				net_if_unregister_timestamp_cb(&port->delay_req_ts_cb);
+			}
 			sys_slist_remove(&port->delay_req_list, last, iter);
 			ptp_msg_unref(req);
 			return;
