@@ -13,4 +13,3 @@ tests:
     integration_platforms:
       - qemu_cortex_m0
       - rpi_pico
-      - robokit1
