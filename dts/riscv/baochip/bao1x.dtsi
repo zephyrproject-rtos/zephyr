@@ -423,5 +423,14 @@
 			#address-cells = <0>;
 			#interrupt-cells = <1>;
 		};
+
+		sce_trng: rng@4002e000 {
+			compatible = "baochip,bao1x-trng";
+			reg = <0x4002e000 0x1000>, <0x40028000 0x1000>, <0x40022300 0x400>;
+			reg-names = "trng", "ctrl", "buf";
+			interrupt-parent = <&irqarray3>;
+			interrupts = <0>;
+			status = "disabled";
+		};
 	};
 };
