@@ -6,3 +6,4 @@ zephyr_library()
 
 zephyr_library_sources(ice_candidate.c)
 zephyr_library_sources(ice_checklist.c)
+zephyr_library_sources(ice_check.c)
