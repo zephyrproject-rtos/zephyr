@@ -4,3 +4,6 @@
 config SOC_SERIES_NSIM_EM
 	select ARC
 	select CPU_HAS_MPU
+
+config SOC_NSIM_EM11D
+	select CPU_HAS_DSP
