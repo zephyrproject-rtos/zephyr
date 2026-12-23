@@ -63,7 +63,14 @@ config DAI_DMIC_HW_FIFOS
 
 config DAI_DMIC_HW_IOCLK
 	int "IO Clock value for DMIC"
+	default $(dt_node_int_prop_int,/system-clock,clock-frequency) \
+		if $(dt_node_has_prop,/system-clock,clock-frequency)
 	default 19200000
+	help
+	  Frequency in Hz of the DMIC IO clock, which is the XTAL oscillator.
+	  The default is the frequency of the system-clock devicetree node.
+	  With CONFIG_ADSP_CLOCK_HW_CAPS the frequency declared by hardware
+	  is used instead when it is available.
 
 config DAI_DMIC_PLATFORM_SYNC_PERIOD
 	int "Sync period per platform"
