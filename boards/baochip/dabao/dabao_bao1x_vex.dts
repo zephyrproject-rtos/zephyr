@@ -25,6 +25,7 @@
 
 	aliases {
 		sw0 = &prog_button;
+		watchdog0 = &wdt;
 	};
 
 	buttons {
@@ -99,5 +100,9 @@
 };
 
 &gpioc {
+	status = "okay";
+};
+
+&wdt {
 	status = "okay";
 };

@@ -31,6 +31,7 @@ include $ORIGIN/bao1x_irqarray.cs
 include $ORIGIN/bao1x_udma.cs
 include $ORIGIN/bao1x_uart.cs
 include $ORIGIN/bao1x_iox.cs
+include $ORIGIN/bao1x_wdt.cs
 
 machine LoadPlatformDescription $ORIGIN/dabao.repl
 

@@ -113,3 +113,8 @@ uart2: UART.Bao1xUart @ sysbus 0x50103000
 // PA0 to PF15.
 iox: GPIOPort.Bao1xIox @ sysbus 0x5012f000
     IRQ -> irqarray10@0
+
+// The watchdog of the SoC, on PCLK
+wdt: Timers.Bao1x_Watchdog @ sysbus 0x40041000
+    frequency: 43750000
+    -> irqarray2@13
