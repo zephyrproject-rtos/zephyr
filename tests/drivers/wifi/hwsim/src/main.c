@@ -855,3 +855,45 @@ ZTEST(hwsim, test_13_if_down_during_disconnect)
 	zassert_equal(hwsim_waiter_wait(&w, K_SECONDS(5)), 0, "STA interface not re-added");
 	hwsim_waiter_cleanup(&w);
 }
+
+/*
+ * Bring the STA interface down and up again. The supplicant must remove it and
+ * add it back, also with CONFIG_NET_MGMT_EVENT_DIRECT where the handlers of the
+ * admin up and down events run with the interface lock held.
+ */
+ZTEST(hwsim, test_14_if_down_up_readds_iface)
+{
+	static struct hwsim_waiter w;
+
+	ap_stop();
+	ap_start(&default_ap_params);
+
+	hwsim_waiter_init(&w, iface_sta, NET_EVENT_WIFI_CONNECT_RESULT);
+	zassert_equal(net_mgmt(NET_REQUEST_WIFI_CONNECT, iface_sta, &default_ap_params,
+			       sizeof(default_ap_params)),
+		      0, "connect request failed");
+	zassert_equal(hwsim_waiter_wait(&w, K_SECONDS(CONFIG_WIFI_HWSIM_CONNECT_TIMEOUT_SEC + 2)),
+		      0, "connect result not received");
+	hwsim_waiter_cleanup(&w);
+	zassert_equal(w.status, 0, "connect failed with status %d", w.status);
+
+	hwsim_waiter_init(&w, iface_sta, NET_EVENT_SUPPLICANT_IFACE_REMOVED);
+	zassert_equal(net_if_down(iface_sta), 0, "net_if_down failed");
+	zexpect_equal(hwsim_waiter_wait(&w, K_SECONDS(5)), 0, "STA interface not removed");
+	hwsim_waiter_cleanup(&w);
+	zexpect_equal(w.status, 0, "removing the STA interface failed with %d", w.status);
+
+	hwsim_waiter_init(&w, iface_sta, NET_EVENT_SUPPLICANT_IFACE_ADDED);
+	zassert_equal(net_if_up(iface_sta), 0, "net_if_up failed");
+	zassert_equal(hwsim_waiter_wait(&w, K_SECONDS(5)), 0, "STA interface not added back");
+	hwsim_waiter_cleanup(&w);
+
+	hwsim_waiter_init(&w, iface_sta, NET_EVENT_WIFI_CONNECT_RESULT);
+	zassert_equal(net_mgmt(NET_REQUEST_WIFI_CONNECT, iface_sta, &default_ap_params,
+			       sizeof(default_ap_params)),
+		      0, "connect request after adding the interface back failed");
+	zassert_equal(hwsim_waiter_wait(&w, K_SECONDS(CONFIG_WIFI_HWSIM_CONNECT_TIMEOUT_SEC + 2)),
+		      0, "connect result not received after adding the interface back");
+	hwsim_waiter_cleanup(&w);
+	zexpect_equal(w.status, 0, "connect failed with status %d", w.status);
+}
