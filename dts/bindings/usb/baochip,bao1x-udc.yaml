@@ -1,0 +1,30 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  USB device controller of the Baochip bao1x.
+
+  The controller has five endpoints in each direction, the first of which is
+  the control endpoint, and runs at full or at high speed. Its DMA reaches the
+  IFRAM only: memory-regions names the IFRAM that holds its rings and buffers.
+
+compatible: "baochip,bao1x-udc"
+
+include: [usb-ep.yaml, memory-region.yaml]
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  memory-regions:
+    required: true
+
+  se0-gpios:
+    type: phandle-array
+    description: |
+      Pin that, when active, has the board hold both data lines low. The driver
+      uses it to disconnect from the host before it starts the controller,
+      which a bootloader may have left running.
