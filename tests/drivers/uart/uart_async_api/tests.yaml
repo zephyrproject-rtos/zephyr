@@ -63,6 +63,8 @@ tests:
     integration_platforms:
       - qemu_cortex_m0
   drivers.uart.async_api.lpuart:
+    integration_platforms:
+      - frdm_mcxn947/mcxn947/cpu0
     filter: CONFIG_SERIAL_SUPPORT_ASYNC and CONFIG_UART_MCUX_LPUART and not CONFIG_CPU_HAS_DCACHE
     harness: ztest
     harness_config:
@@ -92,6 +94,8 @@ tests:
       - platform:frdm_mcxw72/mcxw727c:"DTC_OVERLAY_FILE=nxp/dut_lpuart0_loopback.overlay"
       - platform:frdm_mcxw71/mcxw716c:"DTC_OVERLAY_FILE=nxp/dut_lpuart0_loopback.overlay"
   drivers.uart.async_api.lpuart.rt_nocache:
+    integration_platforms:
+      - mimxrt1010_evk/mimxrt1011
     filter: CONFIG_SERIAL_SUPPORT_ASYNC and CONFIG_UART_MCUX_LPUART and CONFIG_CPU_HAS_DCACHE
     harness: ztest
     depends_on: dma
