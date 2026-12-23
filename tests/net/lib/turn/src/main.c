@@ -18,13 +18,6 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/ztest.h>
 
-/* Attributes and password algorithms of RFC 8489 the codec does not define. */
-#define ATTR_PASSWORD_ALGORITHM  0x001dU
-#define ATTR_USERHASH            0x001eU
-#define ATTR_PASSWORD_ALGORITHMS 0x8002U
-#define ALGORITHM_MD5            0x0001U
-#define ALGORITHM_SHA256         0x0002U
-
 #define MSG_SIZE 1200U
 
 #define USERNAME "user"
@@ -137,7 +130,7 @@ static size_t respond(const struct response_spec *spec)
 					 strlen(spec->nonce)));
 	}
 	if (spec->algorithms != NULL) {
-		zassert_ok(stun_add_attr(&b, ATTR_PASSWORD_ALGORITHMS, spec->algorithms,
+		zassert_ok(stun_add_attr(&b, STUN_ATTR_PASSWORD_ALGORITHMS, spec->algorithms,
 					 spec->algorithms_len));
 	}
 	if (spec->relayed != NULL) {
@@ -309,9 +302,9 @@ ZTEST(turn, test_allocate_with_md5_key)
 	zassert_equal(value_len, strlen(NONCE));
 	zassert_mem_equal(value, NONCE, strlen(NONCE));
 	zassert_true(request_has(TURN_ATTR_REQUESTED_TRANSPORT, &value, &value_len));
-	zassert_false(request_has(ATTR_PASSWORD_ALGORITHMS, &value, &value_len));
-	zassert_false(request_has(ATTR_PASSWORD_ALGORITHM, &value, &value_len));
-	zassert_false(request_has(ATTR_USERHASH, &value, &value_len));
+	zassert_false(request_has(STUN_ATTR_PASSWORD_ALGORITHMS, &value, &value_len));
+	zassert_false(request_has(STUN_ATTR_PASSWORD_ALGORITHM, &value, &value_len));
+	zassert_false(request_has(STUN_ATTR_USERHASH, &value, &value_len));
 	zassert_true(m.has_integrity);
 	zassert_false(m.has_integrity_sha256);
 	zassert_ok(stun_verify_integrity(&m, md5_key, sizeof(md5_key)));
@@ -340,14 +333,14 @@ ZTEST(turn, test_allocate_with_password_algorithms)
 				     sizeof(algorithms_sha256_md5));
 	zassert_ok(stun_parse(step.tx, step.tx_len, &m));
 	zassert_is_null(m.username);
-	zassert_true(request_has(ATTR_USERHASH, &value, &value_len));
+	zassert_true(request_has(STUN_ATTR_USERHASH, &value, &value_len));
 	zassert_equal(value_len, 32U);
-	zassert_true(request_has(ATTR_PASSWORD_ALGORITHMS, &value, &value_len));
+	zassert_true(request_has(STUN_ATTR_PASSWORD_ALGORITHMS, &value, &value_len));
 	zassert_equal(value_len, sizeof(algorithms_sha256_md5));
 	zassert_mem_equal(value, algorithms_sha256_md5, sizeof(algorithms_sha256_md5));
-	zassert_true(request_has(ATTR_PASSWORD_ALGORITHM, &value, &value_len));
+	zassert_true(request_has(STUN_ATTR_PASSWORD_ALGORITHM, &value, &value_len));
 	zassert_equal(value_len, 4U);
-	zassert_equal(sys_get_be16(value), ALGORITHM_SHA256);
+	zassert_equal(sys_get_be16(value), STUN_PASSWORD_ALGORITHM_SHA256);
 	zassert_false(m.has_integrity);
 	zassert_true(m.has_integrity_sha256);
 	zassert_ok(stun_verify_integrity_sha256(&m, key, sizeof(key),
@@ -389,7 +382,7 @@ ZTEST(turn, test_userhash_of_rfc8489)
 	zassert_ok(turn_allocate_start(&alloc, net_sad(&server), txid1, NULL, 0U, &step));
 	zassert_ok(deliver(&challenge));
 	zassert_ok(turn_allocation_authenticate(&alloc, username, "TheMatrIX", txid2, 0U, &step));
-	zassert_true(request_has(ATTR_USERHASH, &value, &value_len));
+	zassert_true(request_has(STUN_ATTR_USERHASH, &value, &value_len));
 	zassert_equal(value_len, sizeof(expected));
 	zassert_mem_equal(value, expected, sizeof(expected));
 }
@@ -404,8 +397,8 @@ ZTEST(turn, test_password_algorithm_choice)
 
 	allocate_until_authenticated(NONCE_ALGORITHMS, algorithms_md5_sha256,
 				     sizeof(algorithms_md5_sha256));
-	zassert_true(request_has(ATTR_PASSWORD_ALGORITHM, &value, &value_len));
-	zassert_equal(sys_get_be16(value), ALGORITHM_SHA256);
+	zassert_true(request_has(STUN_ATTR_PASSWORD_ALGORITHM, &value, &value_len));
+	zassert_equal(sys_get_be16(value), STUN_PASSWORD_ALGORITHM_SHA256);
 	zassert_true(request_has(STUN_ATTR_USERNAME, &value, &value_len));
 
 	if (!IS_ENABLED(CONFIG_PSA_WANT_ALG_MD5)) {
@@ -413,8 +406,8 @@ ZTEST(turn, test_password_algorithm_choice)
 	}
 	memset(&alloc, 0, sizeof(alloc));
 	allocate_until_authenticated(NONCE_ALGORITHMS, algorithms_md5, sizeof(algorithms_md5));
-	zassert_true(request_has(ATTR_PASSWORD_ALGORITHM, &value, &value_len));
-	zassert_equal(sys_get_be16(value), ALGORITHM_MD5);
+	zassert_true(request_has(STUN_ATTR_PASSWORD_ALGORITHM, &value, &value_len));
+	zassert_equal(sys_get_be16(value), STUN_PASSWORD_ALGORITHM_MD5);
 }
 
 /* Challenges that cannot be answered fail the allocation: a nonce that
@@ -474,7 +467,7 @@ ZTEST(turn, test_credentials_refused)
 	allocate_until_authenticated(NONCE, NULL, 0U);
 	zassert_ok(deliver(&challenge));
 	zassert_equal(alloc.state, TURN_ALLOCATION_FAILED);
-	zassert_equal(alloc.fail, TURN_ALLOCATION_FAIL_UNAUTHORIZED);
+	zassert_equal(alloc.fail, TURN_ALLOCATION_FAIL_UNAUTHENTICATED);
 	zassert_equal(alloc.error_code, 401U);
 	zassert_ok(turn_allocation_next_step(&alloc, 0U, &step));
 	zassert_equal(step.action, STUN_TXN_FAILED);
@@ -825,9 +818,9 @@ ZTEST(turn, test_stale_nonce_keeps_credentials)
 	zassert_ok(turn_allocation_authenticate(&alloc, NULL, NULL, txid3, 0U, &step));
 	zassert_true(request_has(STUN_ATTR_NONCE, &value, &value_len));
 	zassert_mem_equal(value, new_nonce, strlen(new_nonce));
-	zassert_true(request_has(ATTR_USERHASH, &value, &value_len));
-	zassert_true(request_has(ATTR_PASSWORD_ALGORITHM, &value, &value_len));
-	zassert_equal(sys_get_be16(value), ALGORITHM_SHA256);
+	zassert_true(request_has(STUN_ATTR_USERHASH, &value, &value_len));
+	zassert_true(request_has(STUN_ATTR_PASSWORD_ALGORITHM, &value, &value_len));
+	zassert_equal(sys_get_be16(value), STUN_PASSWORD_ALGORITHM_SHA256);
 
 	zassert_equal(deliver(&forged[0]), -EBADMSG);
 	for (int i = 0; i < 100 && alloc.state == TURN_ALLOCATION_IN_FLIGHT; i++) {
@@ -948,8 +941,8 @@ ZTEST(turn, test_challenge_with_unknown_attribute)
 ZTEST(turn, test_response_with_an_attribute_of_the_request)
 {
 	static const uint16_t types[] = {
-		ATTR_USERHASH,
-		ATTR_PASSWORD_ALGORITHM,
+		STUN_ATTR_USERHASH,
+		STUN_ATTR_PASSWORD_ALGORITHM,
 		TURN_ATTR_REQUESTED_TRANSPORT,
 	};
 

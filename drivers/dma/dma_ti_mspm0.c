@@ -705,7 +705,7 @@ static DEVICE_API(dma, dma_ti_mspm0_api) = {
 		.ch_data = channel_data_##inst,					\
 	};									\
 										\
-	DEVICE_DT_INST_DEFINE(inst, &dma_ti_mspm0_init, NULL,			\
+	DEVICE_DT_INST_DEFINE(inst, dma_ti_mspm0_init, NULL,			\
 			      &dma_data_##inst, &dma_cfg_##inst,		\
 			      PRE_KERNEL_1, CONFIG_DMA_INIT_PRIORITY,		\
 			      &dma_ti_mspm0_api);

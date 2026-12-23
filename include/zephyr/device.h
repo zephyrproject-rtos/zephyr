@@ -1533,7 +1533,7 @@ DT_FOREACH_STATUS_OKAY_NODE(Z_MAYBE_DEVICE_DECLARE_INTERNAL)
 #define Z_DEVICE_API_TYPE(_class) _CONCAT(_class, _driver_api)
 
 /** @brief Helper to get API pointer. */
-#define Z_DEVICE_API_GET(_class, _dev) ((const struct Z_DEVICE_API_TYPE(_class) *)_dev->api)
+#define Z_DEVICE_API_GET(_class, _dev) ((const struct Z_DEVICE_API_TYPE(_class) *)(_dev)->api)
 
 /** @brief Linker symbol marking end of class section including child sections. */
 #define Z_DEVICE_API_EXT_END(_struct_type) CONCAT(_, _struct_type, _ext_end)
@@ -1603,7 +1603,7 @@ DT_FOREACH_STATUS_OKAY_NODE(Z_MAYBE_DEVICE_DECLARE_INTERNAL)
 #define DEVICE_API_GET(_class, _dev)                                                               \
 	({                                                                                         \
 		IF_ENABLED(CONFIG_DEVICE_API_ASSERT, (                                             \
-		__ASSERT(_dev != NULL, "device is NULL");                                          \
+		__ASSERT((_dev) != NULL, "device is NULL");                                        \
 		__ASSERT(DEVICE_API_IS(_class, _dev), "device API is not %s", STRINGIFY(_class));  \
 		));                                                                                \
 		Z_DEVICE_API_GET(_class, _dev);                                                    \

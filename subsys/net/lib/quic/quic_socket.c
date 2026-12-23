@@ -748,11 +748,7 @@ static bool quic_ctx_is_eof(struct quic_context *ctx)
 	 * This can happen if the connection was never established or if all
 	 * endpoints were closed.
 	 */
-	if (sys_slist_is_empty(&ctx->endpoints)) {
-		return true;
-	}
-
-	return false;
+	return sys_slist_is_empty(&ctx->endpoints);
 }
 
 /* Tell whether quic_stream_open() can open a bidirectional stream within the
@@ -1924,6 +1920,7 @@ ZTESTABLE_STATIC int quic_stream_recv(struct quic_stream *stream, uint8_t *buf,
 	memcpy(buf, &rx->data[rx->head], to_copy);
 	rx->head += to_copy;
 	rx->read_offset += to_copy;
+	stream->rx_credited += to_copy;
 
 	/* Compact buffer if needed */
 	if (rx->head == rx->tail) {
@@ -1993,32 +1990,42 @@ ZTESTABLE_STATIC int quic_stream_recv(struct quic_stream *stream, uint8_t *buf,
 		}
 	}
 
-	/* Also advance connection-level flow control window */
+	/* Also advance connection-level flow control window, which the
+	 * receive thread grows too when a stream is reset.
+	 */
 	if (ep != NULL) {
-		int conn_threshold;
+		k_spinlock_key_t key = k_spin_lock(&ep->rx_fc.lock);
+		bool over_threshold;
+		bool update;
+		uint64_t max_data;
+		uint64_t max_data_sent;
+		uint64_t conn_threshold;
 
 		ep->rx_fc.max_data += to_copy;
+		max_data = ep->rx_fc.max_data;
+		max_data_sent = ep->rx_fc.max_data_sent;
 
-		conn_threshold = (int)(ep->rx_fc.max_data_sent /
-				       (100 / CONFIG_QUIC_STREAM_RX_WINDOW_UPDATE_THRESHOLD));
+		conn_threshold = max_data_sent /
+				 (uint64_t)(100 / CONFIG_QUIC_STREAM_RX_WINDOW_UPDATE_THRESHOLD);
 
-		if (ep->rx_fc.max_data > (ep->rx_fc.max_data_sent + conn_threshold)) {
-			NET_DBG("[EP:%p/%d] Update conn window: max_data=%" PRIu64
+		over_threshold = max_data > (max_data_sent + conn_threshold);
+		update = over_threshold ||
+			 (buffer_empty && max_data > max_data_sent &&
+			  (max_data - max_data_sent) > rx->size / 2);
+
+		if (update) {
+			ep->rx_fc.max_data_sent = max_data;
+		}
+
+		k_spin_unlock(&ep->rx_fc.lock, key);
+
+		/* Logged and sent with the window lock released */
+		if (update) {
+			NET_DBG("[EP:%p/%d] Update conn window%s: max_data=%" PRIu64
 				" sent=%" PRIu64,
-				ep, quic_get_by_ep(ep), ep->rx_fc.max_data,
-				ep->rx_fc.max_data_sent);
-			ep->rx_fc.max_data_sent = ep->rx_fc.max_data;
+				ep, quic_get_by_ep(ep), over_threshold ? "" : " (buffer empty)",
+				max_data, max_data_sent);
 			quic_send_max_data(ep);
-		} else if (buffer_empty &&
-			   ep->rx_fc.max_data > ep->rx_fc.max_data_sent) {
-			uint64_t unadvertised = ep->rx_fc.max_data -
-						ep->rx_fc.max_data_sent;
-			if (unadvertised > rx->size / 2) {
-				NET_DBG("[EP:%p/%d] Buffer empty, sending conn window update",
-					ep, quic_get_by_ep(ep));
-				ep->rx_fc.max_data_sent = ep->rx_fc.max_data;
-				quic_send_max_data(ep);
-			}
 		}
 	}
 
@@ -3095,6 +3102,7 @@ have_endpoint:
 	stream->local_max_data_sent = stream->local_max_data;
 	stream->fc_bytes_received = 0;
 	stream->highest_offset_received = 0;
+	stream->rx_credited = 0;
 
 	/* Initialize TX flow control from peer transport parameters */
 	if (ep->peer_params.parsed) {

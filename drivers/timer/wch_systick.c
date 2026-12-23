@@ -20,6 +20,10 @@
 
 #define SYSTICK ((SysTick_Type *)(DT_INST_REG_ADDR(0)))
 
+#if defined(CONFIG_TEST)
+const int32_t z_sys_timer_irq_for_test = DT_INST_IRQN(0);
+#endif
+
 /*
  * The SysTick counts up at HCLK. With STRE clear it runs on past the compare
  * value instead of restarting from 0, and CNTIF is set when the count reaches

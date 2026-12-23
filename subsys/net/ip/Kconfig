@@ -930,6 +930,67 @@ config NET_GSO
 	  before the network driver, in software unless the network
 	  interface reports that it can do it.
 
+config NET_GRO
+	bool "TCP receive coalescing [EXPERIMENTAL]"
+	depends on NET_TCP
+	depends on NET_NATIVE_IP
+	depends on NET_TC_RX_COUNT > 0
+	depends on !NET_IPV4_NAT
+	select EXPERIMENTAL
+	help
+	  Generic receive offload for TCP. In-order data segments of one
+	  connection that wait in an RX traffic class queue at the same time
+	  are merged into one packet before the IP layer, so the IP and TCP
+	  input run once for them. Segments are merged only when the queue
+	  holds more than one, so a lightly loaded link sees no change and
+	  no added delay. The packets are passed on when the queue is empty.
+	  While other traffic keeps the queue busy, they are also passed on
+	  after every NET_GRO_MAX_FLOWS times NET_GRO_MAX_SEGS packets taken
+	  from it.
+	  Segments queue up only if the RX traffic class threads run after
+	  the network driver has passed them several frames. That is the
+	  case when the driver passes frames from an interrupt handler, or
+	  from a cooperative thread or work queue. A driver that passes
+	  frames from a preemptible thread is preempted at every frame by
+	  the default cooperative RX thread, and also by preemptible RX
+	  threads at their default priorities, and then nothing is merged.
+	  For such a driver select NET_TC_THREAD_PREEMPTIVE and
+	  NET_TC_THREAD_PRIO_CUSTOM, and set NET_TC_RX_THREAD_BASE_PRIO to a
+	  larger number than the priority of the driver's thread, so that
+	  every RX traffic class thread runs at a lower priority than it.
+	  With several RX traffic classes, each class above the first runs
+	  NET_TC_RX_THREAD_PRIO_SPREAD levels higher than the one below it.
+	  Only segments to an address of the receiving interface are merged,
+	  never ones that are forwarded.
+	  Packet capture, packet sockets and the L2 still see every frame.
+	  The IP packet filter hooks, raw IP sockets (NET_SOCKETS_INET_RAW)
+	  and the transport layer see the merged packet. Its TCP checksum is
+	  the one of the first segment, and so is its IPv4 header checksum
+	  when the network interface checks that in hardware.
+
+if NET_GRO
+
+config NET_GRO_MAX_FLOWS
+	int "Number of TCP flows held per RX traffic class"
+	default 4
+	range 1 16
+	help
+	  How many connections can have segments held for merging at the
+	  same time in one RX traffic class thread. When a new connection
+	  needs an entry, the oldest one is passed on.
+
+config NET_GRO_MAX_SEGS
+	int "Maximum number of TCP segments merged into one packet"
+	default 16
+	range 2 64
+	help
+	  A merged packet is passed on when it holds this many segments.
+	  It is also limited to the 64 KiB of an IP packet. The buffers of
+	  the merged segments stay allocated until the packet is passed on
+	  at the latest at the end of the burst.
+
+endif # NET_GRO
+
 config NET_HEADERS_ALWAYS_CONTIGUOUS
 	bool
 	help

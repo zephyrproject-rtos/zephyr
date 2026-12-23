@@ -838,7 +838,7 @@ int eth_init(const struct device *dev)
 
 static struct eth_context eth_0_context;
 
-static struct eth_config eth_0_config = {
+static const struct eth_config eth_0_config = {
 	DEVICE_MMIO_ROM_INIT(DT_PARENT(DT_DRV_INST(0))),
 	.phy_dev = DEVICE_DT_GET(DT_INST_PHANDLE(0, phy_handle)),
 };

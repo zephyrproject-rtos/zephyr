@@ -171,7 +171,7 @@
 			compatible = "adi,max32-uart";
 			reg = <0x40145000 0x1000>;
 			clocks = <&gcr ADI_MAX32_CLOCK_BUS2 2>;
-			clock-source = <ADI_MAX32_PRPH_CLK_SRC_PCLK>;
+			clock-source = <ADI_MAX32_PRPH_CLK_SRC_AOD>;
 			interrupts = <88 0>;
 			status = "disabled";
 		};

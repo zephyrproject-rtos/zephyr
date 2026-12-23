@@ -140,7 +140,7 @@ const char *net_ipv6_nbr_state2str(enum net_ipv6_nbr_state state)
 
 static inline struct net_nbr *get_ipv6_nbr(int idx)
 {
-	return &net_neighbor_pool[idx].nbr;
+	return &net_neighbor_pool[idx];
 }
 
 static void ipv6_nbr_set_state(struct net_nbr *nbr,

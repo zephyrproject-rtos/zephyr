@@ -1487,7 +1487,9 @@ static int uart_ns16550_irq_is_pending(const struct device *dev)
 		(ns16550_inbyte(dev_cfg, IER(dev)) & IER_TBE));
 	bool rx_pending = ((ns16550_inbyte(dev_cfg, USR(dev)) & USR_RFNE) &&
 		(ns16550_inbyte(dev_cfg, IER(dev)) & IER_RXRDY));
-	int ret = (tx_pending || rx_pending) ? 1 : 0;
+	/* USR has no line status bit, so take it from the cached IIR */
+	bool ls_pending = ((IIRC(dev) & IIR_MASK) == IIR_LS);
+	int ret = (tx_pending || rx_pending || ls_pending) ? 1 : 0;
 #else
 	int ret = (!(IIRC(dev) & IIR_NIP)) ? 1 : 0;
 #endif

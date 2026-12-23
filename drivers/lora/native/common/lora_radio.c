@@ -10,6 +10,7 @@
 #include <zephyr/drivers/lora.h>
 #include <zephyr/kernel.h>
 #include <zephyr/pm/device.h>
+#include <zephyr/pm/device_runtime.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/sys/time_units.h>
 
@@ -37,6 +38,17 @@ struct lora_radio_waiter {
 	uint32_t tx_timeout_ms;
 };
 
+/* Whether the radio is out of reach until an operation resumes it */
+static bool lora_radio_is_suspended(const struct device *dev)
+{
+	enum pm_device_state state = PM_DEVICE_STATE_ACTIVE;
+
+	/* Fails only for a device without PM, which is always active */
+	(void)pm_device_state_get(dev, &state);
+
+	return state != PM_DEVICE_STATE_ACTIVE;
+}
+
 /* Claim the radio for an operation and wake it up */
 static int lora_radio_op_begin(const struct device *dev, enum lora_radio_op op)
 {
@@ -49,16 +61,18 @@ static int lora_radio_op_begin(const struct device *dev, enum lora_radio_op op)
 		return -EBUSY;
 	}
 
-	ret = config->ops->wake(dev);
+	ret = pm_device_runtime_get(dev);
 	if (ret < 0) {
 		return ret;
 	}
+
+	config->ops->irq_rearm(dev);
 
 	/* Interrupts an earlier operation left behind are not this one's */
 	if (data->irq_stale) {
 		ret = config->ops->irq_get(dev, &stale);
 		if (ret < 0) {
-			config->ops->sleep(dev);
+			(void)pm_device_runtime_put(dev);
 			return ret;
 		}
 
@@ -88,9 +102,10 @@ static void lora_radio_op_end(const struct device *dev, int status)
 	data->cad_cb_user_data = NULL;
 	(void)k_work_cancel_delayable(&data->tx_watchdog);
 
-	config->ops->sleep(dev);
+	config->ops->idle(dev);
 	data->op = LORA_RADIO_OP_NONE;
 	pm_device_busy_clear(dev);
+	(void)pm_device_runtime_put(dev);
 	data->ops_ended++;
 
 	if (async != NULL) {
@@ -239,16 +254,31 @@ static void lora_radio_irq_work_handler(struct k_work *work)
 	const struct lora_radio_config *config = dev->config;
 	const struct lora_radio_ops *ops = config->ops;
 	uint32_t irq_status = 0;
+	bool held = false;
 	int ret;
 
 	k_mutex_lock(&data->lock, K_FOREVER);
 
-	/* Asleep with nothing in flight, the radio cannot be asked */
-	if (data->op == LORA_RADIO_OP_NONE && ops->sleeps) {
-		goto unlock;
+	if (data->op == LORA_RADIO_OP_NONE) {
+		/* Suspended, the radio cannot be asked */
+		if (lora_radio_is_suspended(dev)) {
+			goto unlock;
+		}
+
+		/* Awake, it is kept so while it is */
+		ret = pm_device_runtime_get(dev);
+		if (ret < 0) {
+			LOG_ERR("Failed to resume the radio: %d", ret);
+			data->irq_stale = true;
+			goto unlock;
+		}
+		held = true;
 	}
 
 	ret = ops->irq_get(dev, &irq_status);
+	if (held) {
+		(void)pm_device_runtime_put(dev);
+	}
 	if (ret < 0) {
 		LOG_ERR("Failed to get IRQ status: %d", ret);
 		/* How the operation went is unknown. CW is ended by its own caller. */

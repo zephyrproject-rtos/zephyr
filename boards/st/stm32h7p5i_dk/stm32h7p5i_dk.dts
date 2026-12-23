@@ -28,6 +28,7 @@
 		volt-sensor2 = &vref3;
 		volt-sensor3 = &vddcore;
 		volt-sensor1 = &vbat;
+		watchdog0 = &iwdg;
 	};
 
 	chosen {
@@ -89,6 +90,11 @@
 &clk_hse {
 	clock-frequency = <DT_FREQ_M(24)>;
 	hse-bypass;
+	status = "okay";
+};
+
+&clk_hsi48 {
+	/* Used by RNG as kernel clock */
 	status = "okay";
 };
 
@@ -288,6 +294,18 @@
 
 /* Other internal peripherals */
 &crc {
+	status = "okay";
+};
+
+&hash {
+	status = "okay";
+};
+
+&iwdg {
+	status = "okay";
+};
+
+&rng {
 	status = "okay";
 };
 

@@ -650,6 +650,8 @@ The following code illustrates the ways a thread can terminate.
 If :kconfig:option:`CONFIG_USERSPACE` is enabled, aborting a thread will additionally
 mark the thread and stack objects as uninitialized so that they may be reused.
 
+.. _thread_runtime_stats:
+
 Runtime Statistics
 ******************
 
@@ -674,8 +676,27 @@ Here is an example:
 
 The combined statistics for every thread in the system can be retrieved with
 :c:func:`k_thread_runtime_stats_all_get`, which reports the aggregate runtime
-usage across all threads (including the idle thread). This is useful for
-computing overall CPU utilization.
+usage across all threads (including the idle thread). With
+:kconfig:option:`CONFIG_SCHED_THREAD_USAGE_ALL` enabled, the non-idle cycles
+(``total_cycles``) divided by the sum of the non-idle and idle cycles
+(``execution_cycles``) give an estimate of the CPU utilization, with the
+limitations described below.
+
+The runtime statistics measure time per thread only. They do not measure the
+time spent in interrupt context as a separate item:
+
+* On most architectures, for example Arm Cortex-M and RISC-V, the time of an
+  interrupt service routine is added to the thread that it preempted. When the
+  interrupt preempts the idle thread, its time is counted as idle time.
+* Some architectures, for example ARM64 and Xtensa, pause the measurement from
+  interrupt entry to interrupt exit, so the time of an interrupt service
+  routine is not counted at all.
+
+Thus a CPU utilization computed from these statistics can be lower than the
+real one, and the error increases with the time spent in interrupt context. For
+a CPU load that includes this time, use the :ref:`cpu_load` module with
+:kconfig:option:`CONFIG_CPU_LOAD_BACKEND_IDLE_HOOK`, on architectures that
+select :kconfig:option:`CONFIG_ARCH_HAS_CPU_IDLE_HOOKS`.
 
 When :kconfig:option:`CONFIG_SCHED_THREAD_USAGE` is enabled, statistics
 collection can be toggled at run time on a per-thread basis with

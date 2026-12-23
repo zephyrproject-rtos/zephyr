@@ -15,4 +15,14 @@
 			#mbox-cells = <1>;
 		};
 	};
+
+	mbox-irq-doorbell {
+		compatible = "zephyr,mbox-irq-doorbell";
+		interrupt-parent = <&gic>;
+		interrupts = <GIC_SPI 90 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>,
+			     <GIC_SPI 92 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>;
+		tx-irqs = <91 93>;
+		tx-irq-offset = <32>;
+		#mbox-cells = <1>;
+	};
 };

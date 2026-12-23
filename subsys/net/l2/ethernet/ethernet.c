@@ -295,6 +295,16 @@ static int ethernet_mcast_filter_set(struct net_if *iface,
  */
 static K_MUTEX_DEFINE(mcast_lock);
 
+/* Serializes the changes to the L2 multicast addresses, from the address that
+ * is tracked to the device that is told about it, so that a device hears of
+ * the first user of a group and of the last one in the order they came.
+ *
+ * It is taken before mcast_lock, which is released again before a device is
+ * told: a driver may take a lock of its own there, and may read the addresses
+ * back with that lock held, which only takes mcast_lock.
+ */
+static K_MUTEX_DEFINE(mcast_update_lock);
+
 /* A VLAN interface has no receive filter of its own, the groups belong to
  * the Ethernet interface it is attached to.
  */
@@ -353,6 +363,7 @@ int net_eth_mcast_addr_add(struct net_if *iface, const struct net_eth_addr *addr
 		return -ENOTSUP;
 	}
 
+	k_mutex_lock(&mcast_update_lock, K_FOREVER);
 	k_mutex_lock(&mcast_lock, K_FOREVER);
 
 	maddr = ethernet_mcast_addr_find(ctx, addr);
@@ -403,7 +414,7 @@ out:
 	k_mutex_unlock(&mcast_lock);
 
 	/* The device is told about the group only when it is joined by the
-	 * first user, and the filter is programmed with the lock released as
+	 * first user, and the filter is programmed with mcast_lock released as
 	 * the driver may block and may want to read the addresses back.
 	 *
 	 * A controller that has no receive filter passes the group up anyway,
@@ -415,13 +426,15 @@ out:
 	if (program) {
 		ret = ethernet_mcast_filter_set(iface, addr, true);
 		if (ret == -ENOTSUP) {
-			return 0;
+			ret = 0;
 		}
 
 		if (ret < 0) {
 			(void)net_eth_mcast_addr_rm(iface, addr);
 		}
 	}
+
+	k_mutex_unlock(&mcast_update_lock);
 
 	return ret;
 }
@@ -447,6 +460,7 @@ int net_eth_mcast_addr_rm(struct net_if *iface, const struct net_eth_addr *addr)
 		return -ENOTSUP;
 	}
 
+	k_mutex_lock(&mcast_update_lock, K_FOREVER);
 	k_mutex_lock(&mcast_lock, K_FOREVER);
 
 	maddr = ethernet_mcast_addr_find(ctx, addr);
@@ -484,6 +498,8 @@ out:
 			ret = 0;
 		}
 	}
+
+	k_mutex_unlock(&mcast_update_lock);
 
 	return ret;
 }

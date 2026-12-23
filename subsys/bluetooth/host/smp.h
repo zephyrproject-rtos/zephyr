@@ -144,10 +144,17 @@ bool bt_smp_request_ltk(struct bt_conn *conn, uint64_t rand, uint16_t ediv,
 
 void bt_smp_update_keys(struct bt_conn *conn);
 
+bool bt_smp_pairing_in_progress(struct bt_conn *conn);
+
 bool bt_smp_br_supported(void);
 int bt_smp_br_send_pairing_req(struct bt_conn *conn);
 
 int bt_smp_init(void);
+
+/* Cancel the work items that complete pairings, and wait for one that is running:
+ * it stores keys, which bt_disable() is about to reset.
+ */
+void bt_smp_cancel_sent_work_sync(void);
 
 int bt_smp_auth_cb_overlay(struct bt_conn *conn, const struct bt_conn_auth_cb *cb);
 int bt_smp_auth_keypress_notify(struct bt_conn *conn,

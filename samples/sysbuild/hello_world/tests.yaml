@@ -19,7 +19,6 @@ tests:
       - max32690evkit/max32690/m4
       - max78000fthr/max78000/m4
       - max78002evkit/max78002/m4
-      - rpi_pico2/rp2350a/m33_0
     integration_platforms:
       - nrf5340dk/nrf5340/cpuapp
       - max32655evkit/max32655/m4
@@ -27,7 +26,6 @@ tests:
       - max32690evkit/max32690/m4
       - max78000fthr/max78000/m4
       - max78002evkit/max78002/m4
-      - rpi_pico2/rp2350a/m33_0
   sample.sysbuild.hello_world.nrf54h20dk_cpuapp_cpurad:
     platform_allow:
       - nrf54h20dk/nrf54h20/cpuapp
@@ -94,3 +92,17 @@ tests:
       - nrf7120dk/nrf7120e/cpuapp
     extra_args:
       - hello_world_SNIPPET=nordic-flpr
+  sample.sysbuild.hello_world.rp2350:
+    platform_allow:
+      - rpi_pico2/rp2350a/m33_0
+    integration_platforms:
+      - rpi_pico2/rp2350a/m33_0
+    extra_args:
+      - hello_world_SNIPPET=rp2xxx-cpu1
+  sample.sysbuild.hello_world.rp2350_xip:
+    platform_allow:
+      - rpi_pico2/rp2350a/m33_0
+    integration_platforms:
+      - rpi_pico2/rp2350a/m33_0
+    extra_args:
+      - SNIPPET=rp2xxx-cpu1-xip

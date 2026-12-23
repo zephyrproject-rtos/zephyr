@@ -18,6 +18,7 @@
 / {
 	chosen {
 		zephyr,flash-controller = &flash;
+		zephyr,crypto-hash = &hash;
 	};
 
 	cpus {

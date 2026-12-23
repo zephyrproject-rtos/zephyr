@@ -101,9 +101,9 @@ static void test_thread(void *p1, void *p2, void *p3)
 	end_tick = k_uptime_get_32();
 
 	if (!sleep_time_valid(start_tick, end_tick, ONE_SECOND_ALIGNED)) {
-		TC_ERROR(" *** k_sleep() slept for %d ticks not %d.",
+		TC_ERROR(" *** k_sleep() slept for %d ticks not %d.\n",
 			 end_tick - start_tick, ONE_SECOND_ALIGNED);
-
+		k_sem_give(&task_sem);
 		return;
 	}
 
@@ -117,6 +117,7 @@ static void test_thread(void *p1, void *p2, void *p3)
 	if (end_tick - start_tick > TICK_MARGIN) {
 		TC_ERROR(" *** k_wakeup() took too long (%d ticks)\n",
 			 end_tick - start_tick);
+		k_sem_give(&task_sem);
 		return;
 	}
 
@@ -130,6 +131,7 @@ static void test_thread(void *p1, void *p2, void *p3)
 	if (end_tick - start_tick > TICK_MARGIN) {
 		TC_ERROR(" *** k_wakeup() took too long (%d ticks)\n",
 			 end_tick - start_tick);
+		k_sem_give(&task_sem);
 		return;
 	}
 
@@ -262,6 +264,8 @@ ZTEST(sleep, test_sleep)
 
 	/* Wake the test thread */
 	k_wakeup(test_thread_id);
+
+	k_thread_abort(helper_thread_id);
 
 	zassert_false(test_failure, "test failure");
 

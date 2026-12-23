@@ -8,6 +8,7 @@
 #include "includes.h"
 #include "common.h"
 #include "common/defs.h"
+#include "common/ieee802_11_common.h"
 #include "wpa_supplicant_i.h"
 #include "hostapd.h"
 #include "hostapd_cli_zephyr.h"
@@ -853,7 +854,11 @@ int hostapd_ap_status(const struct device *dev __unused, struct net_if *net_ifac
 
 	hw_mode = iface->current_mode;
 
-	status->link_mode = (hw_mode->he_capab[IEEE80211_MODE_AP].he_supported
+	status->link_mode = (hw_mode->eht_capab[IEEE80211_MODE_AP].eht_supported
+			    && conf->ieee80211be)                       ? WIFI_7
+			    : (hw_mode->he_capab[IEEE80211_MODE_AP].he_supported
+			    && conf->ieee80211ax && is_6ghz_freq(iface->freq)) ? WIFI_6E
+			    : (hw_mode->he_capab[IEEE80211_MODE_AP].he_supported
 			    && conf->ieee80211ax)                       ? WIFI_6
 			    : (hw_mode->vht_capab && conf->ieee80211ac) ? WIFI_5
 			    : (hw_mode->ht_capab && conf->ieee80211n)   ? WIFI_4

@@ -195,6 +195,13 @@ tests:
       - CONFIG_SAMPLE_MODULE_LOG_LEVEL_DBG=y
       - CONFIG_CPP=y
 
+  logging.deferred.api.ro_str_loc_cpp:
+    extra_configs:
+      - CONFIG_LOG_MODE_DEFERRED=y
+      - CONFIG_SAMPLE_MODULE_LOG_LEVEL_DBG=y
+      - CONFIG_TEST_LOG_MSG_APPEND_RO_STRING_LOC=y
+      - CONFIG_CPP=y
+
   logging.deferred.api.printk_cpp:
     extra_configs:
       - CONFIG_LOG_MODE_DEFERRED=y

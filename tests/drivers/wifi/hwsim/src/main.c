@@ -12,6 +12,8 @@
 #include <zephyr/ztest.h>
 
 #include "wifi_hwsim.h"
+/* Supplicant events (modules/hostap/src), for NET_EVENT_SUPPLICANT_IFACE_ADDED */
+#include "supp_events.h"
 /* Internal header (subsys/net/ip) for net_route_ipv4_add(); the include path is
  * added in CMakeLists.txt, as the net route tests do.
  */
@@ -720,4 +722,136 @@ ZTEST(hwsim, test_10_timed_connect_late_ap)
 	zassert_equal(results.count, 1, "expected one connect result, got %d", results.count);
 	zexpect_equal(results.status[0], WIFI_STATUS_CONN_SUCCESS, "expected success, got %d",
 		      results.status[0]);
+}
+
+#define REQUEST_STACK_SIZE 4096
+#define REQUEST_TIMEOUT    K_SECONDS(10)
+
+static void ap_disable_entry(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	*(int *)p1 = net_mgmt(NET_REQUEST_WIFI_AP_DISABLE, iface_ap, NULL, 0);
+}
+
+static void sta_disconnect_entry(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	*(int *)p1 = net_mgmt(NET_REQUEST_WIFI_DISCONNECT, iface_sta, NULL, 0);
+}
+
+/* Requests run in their own thread, so one that never returns fails the test */
+static void request_start(struct k_thread *thread, k_thread_stack_t *stack, k_thread_entry_t entry,
+			  int *ret)
+{
+	*ret = -EINPROGRESS;
+	k_thread_create(thread, stack, REQUEST_STACK_SIZE, entry, ret, NULL, NULL,
+			k_thread_priority_get(k_current_get()), 0, K_NO_WAIT);
+}
+
+/* Keeps the supplicant status work polling, as for any connect in progress */
+static void sta_connect_missing_ap(void)
+{
+	static const uint8_t ssid[] = "ZephyrNoAp";
+	struct wifi_connect_req_params params = default_ap_params;
+
+	params.ssid = ssid;
+	params.ssid_length = sizeof(ssid) - 1;
+
+	zassert_equal(net_mgmt(NET_REQUEST_WIFI_CONNECT, iface_sta, &params, sizeof(params)), 0,
+		      "connect request failed");
+	k_sleep(K_MSEC(100));
+}
+
+ZTEST(hwsim, test_11_ap_disable_while_sta_connecting)
+{
+	static K_THREAD_STACK_DEFINE(stack, REQUEST_STACK_SIZE);
+	static struct k_thread thread;
+	int ret;
+
+	ap_stop();
+	ap_start(&default_ap_params);
+	sta_connect_missing_ap();
+
+	request_start(&thread, stack, ap_disable_entry, &ret);
+	zassert_equal(k_thread_join(&thread, REQUEST_TIMEOUT), 0, "AP disable did not return");
+	zassert_equal(ret, 0, "AP disable failed: %d", ret);
+}
+
+ZTEST(hwsim, test_12_concurrent_disconnect_and_ap_disable)
+{
+	static K_THREAD_STACK_DEFINE(sta_stack, REQUEST_STACK_SIZE);
+	static K_THREAD_STACK_DEFINE(ap_stack, REQUEST_STACK_SIZE);
+	static struct k_thread sta_thread;
+	static struct k_thread ap_thread;
+	int sta_ret;
+	int ap_ret;
+
+	ap_stop();
+	ap_start(&default_ap_params);
+	sta_connect_missing_ap();
+
+	request_start(&sta_thread, sta_stack, sta_disconnect_entry, &sta_ret);
+	request_start(&ap_thread, ap_stack, ap_disable_entry, &ap_ret);
+	zassert_equal(k_thread_join(&sta_thread, REQUEST_TIMEOUT), 0, "disconnect did not return");
+	zassert_equal(k_thread_join(&ap_thread, REQUEST_TIMEOUT), 0, "AP disable did not return");
+	zexpect_equal(sta_ret, 0, "disconnect failed: %d", sta_ret);
+	zexpect_equal(ap_ret, 0, "AP disable failed: %d", ap_ret);
+
+	/* Both requests restart the status work, which must still run */
+	sta_connect_missing_ap();
+	zassert_equal(net_mgmt(NET_REQUEST_WIFI_DISCONNECT, iface_sta, NULL, 0), 0,
+		      "disconnect after the concurrent requests failed");
+}
+
+/*
+ * Take the interface down as soon as the disconnection is reported, as the
+ * connection manager can with NET_CONNECTION_MANAGER_AUTO_IF_DOWN. The
+ * supplicant then removes it while the disconnect request still runs.
+ */
+static void if_down_handler(struct net_mgmt_event_callback *cb, uint64_t event,
+			    struct net_if *iface)
+{
+	ARG_UNUSED(cb);
+	ARG_UNUSED(event);
+
+	if (iface == iface_sta) {
+		net_if_down(iface);
+	}
+}
+
+ZTEST(hwsim, test_13_if_down_during_disconnect)
+{
+	static struct net_mgmt_event_callback if_down_cb;
+	struct hwsim_waiter w;
+
+	ap_stop();
+	ap_start(&default_ap_params);
+
+	hwsim_waiter_init(&w, iface_sta, NET_EVENT_WIFI_CONNECT_RESULT);
+	zassert_equal(net_mgmt(NET_REQUEST_WIFI_CONNECT, iface_sta, &default_ap_params,
+			       sizeof(default_ap_params)),
+		      0, "connect request failed");
+	zassert_equal(hwsim_waiter_wait(&w, K_SECONDS(CONFIG_WIFI_HWSIM_CONNECT_TIMEOUT_SEC + 2)),
+		      0, "connect result not received");
+	hwsim_waiter_cleanup(&w);
+	zassert_equal(w.status, 0, "connect failed with status %d", w.status);
+
+	net_mgmt_init_event_callback(&if_down_cb, if_down_handler,
+				     NET_EVENT_WIFI_DISCONNECT_RESULT);
+	net_mgmt_add_event_callback(&if_down_cb);
+	hwsim_waiter_init(&w, iface_sta, NET_EVENT_WIFI_DISCONNECT_COMPLETE);
+	net_mgmt(NET_REQUEST_WIFI_DISCONNECT, iface_sta, NULL, 0);
+	net_mgmt_del_event_callback(&if_down_cb);
+	zexpect_equal(hwsim_waiter_wait(&w, K_SECONDS(2)), 0, "disconnect complete not received");
+	hwsim_waiter_cleanup(&w);
+
+	/* Give the interface back to the supplicant for the remaining tests */
+	hwsim_waiter_init(&w, iface_sta, NET_EVENT_SUPPLICANT_IFACE_ADDED);
+	net_if_up(iface_sta);
+	zassert_equal(hwsim_waiter_wait(&w, K_SECONDS(5)), 0, "STA interface not re-added");
+	hwsim_waiter_cleanup(&w);
 }

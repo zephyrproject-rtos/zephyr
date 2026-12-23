@@ -861,7 +861,7 @@ void bt_hci_link_mode_change(struct net_buf *buf)
 		return;
 	}
 
-	LOG_DBG("hdl 0x%x mode %d intervel %d", handle, evt->mode, interval);
+	LOG_DBG("hdl 0x%x mode %d interval %d", handle, evt->mode, interval);
 
 	conn->br.mode = evt->mode;
 	bt_conn_notify_mode_changed(conn, evt->mode, interval);
@@ -909,7 +909,7 @@ static int read_ext_features(void)
 	return 0;
 }
 
-void device_supported_pkt_type(void)
+static void device_supported_pkt_type(void)
 {
 	/* Device supported features and sco packet types */
 	if (BT_FEAT_LMP_SCO_CAPABLE(bt_dev.features)) {

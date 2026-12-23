@@ -14,6 +14,7 @@
 		ambient-temp0 = &p3t1755;
 		rtt-custom-section = &sram0;
 		sdhc0 = &usdhc0;
+		i2s-tx0 = &sai0;
 	};
 
 	leds {
@@ -119,6 +120,16 @@
 	};
 };
 
+&usdhc1 {
+	power-delay-ms = <1000>;
+	pinctrl-0 = <&pinmux_usdhc1>;
+	pinctrl-1 = <&pinmux_usdhc1_slow>;
+	pinctrl-2 = <&pinmux_usdhc1_med>;
+	pinctrl-3 = <&pinmux_usdhc1_fast>;
+	pinctrl-names = "default", "slow", "med", "fast";
+	status = "disabled";
+};
+
 /*
  * W958D6NMYA 32 MB Xccela PSRAM on XSPI1, LLC window 0x88000000.
  * Initialized by boot ROM from the external memory configuration data block
@@ -189,3 +200,26 @@
 		status = "okay";
 	};
 };
+
+&sai0 {
+	pinctrl-0 = <&pinmux_sai0>;
+	pinctrl-names = "default";
+	mclk-output;
+	nxp,rx-sync-mode;
+};
+
+&lpi2c1 {
+	/* WM8962 audio codec, J60 at 2-3 connects SAI0 to it. */
+	audio_codec: wm8962@1a {
+		compatible = "wolfson,wm8962";
+		reg = <0x1a>;
+		clock-source = "MCLK";
+		clocks = <&ccm IMX_CCM_CLK(IMX_CCM_LPCG_AUDIO_SAI0,
+					   IMX_CCM_ROOT_AUDIO_SAI0_MCLK0)>;
+		clock-names = "mclk";
+	};
+};
+
+m2_hci_bt_uart: &lpuart2 {};
+
+m2_wifi_sdio: &usdhc1 {};

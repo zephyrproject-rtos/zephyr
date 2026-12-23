@@ -181,6 +181,22 @@
 				pinmux = <MAX32_PINMUX(0, 21, AF3)>;
 			};
 
+			/omit-if-no-ref/ lpuart0a_cts_p0_24: lpuart0a_cts_p0_24 {
+				pinmux = <MAX32_PINMUX(0, 24, AF1)>;
+			};
+
+			/omit-if-no-ref/ lpuart0a_rts_p0_25: lpuart0a_rts_p0_25 {
+				pinmux = <MAX32_PINMUX(0, 25, AF1)>;
+			};
+
+			/omit-if-no-ref/ lpuart0a_rx_p0_26: lpuart0a_rx_p0_26 {
+				pinmux = <MAX32_PINMUX(0, 26, AF1)>;
+			};
+
+			/omit-if-no-ref/ lpuart0a_tx_p0_27: lpuart0a_tx_p0_27 {
+				pinmux = <MAX32_PINMUX(0, 27, AF1)>;
+			};
+
 			/omit-if-no-ref/ tmr3c_oa_p0_31: tmr3c_oa_p0_31 {
 				pinmux = <MAX32_PINMUX(0, 31, AF3)>;
 			};
@@ -430,6 +446,26 @@
 
 	/omit-if-no-ref/ tmr2c_oa_p0_21_sleep: tmr2c_oa_p0_21_sleep {
 		pinmux = <MAX32_PINMUX(0, 21, AF3)>;
+		low-power-enable;
+	};
+
+	/omit-if-no-ref/ lpuart0a_cts_p0_24_sleep: lpuart0a_cts_p0_24_sleep {
+		pinmux = <MAX32_PINMUX(0, 24, AF1)>;
+		low-power-enable;
+	};
+
+	/omit-if-no-ref/ lpuart0a_rts_p0_25_sleep: lpuart0a_rts_p0_25_sleep {
+		pinmux = <MAX32_PINMUX(0, 25, AF1)>;
+		low-power-enable;
+	};
+
+	/omit-if-no-ref/ lpuart0a_rx_p0_26_sleep: lpuart0a_rx_p0_26_sleep {
+		pinmux = <MAX32_PINMUX(0, 26, AF1)>;
+		low-power-enable;
+	};
+
+	/omit-if-no-ref/ lpuart0a_tx_p0_27_sleep: lpuart0a_tx_p0_27_sleep {
+		pinmux = <MAX32_PINMUX(0, 27, AF1)>;
 		low-power-enable;
 	};
 

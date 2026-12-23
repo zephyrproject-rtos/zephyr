@@ -627,7 +627,7 @@ static DEVICE_API(fuel_gauge, lc709203f_driver_api) = {
 		.thermistor_mode = DT_INST_PROP(inst, thermistor_mode),                            \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &lc709203f_init, NULL, NULL, &lc709203f_config_##inst,         \
+	DEVICE_DT_INST_DEFINE(inst, lc709203f_init, NULL, NULL, &lc709203f_config_##inst,          \
 			      POST_KERNEL, CONFIG_FUEL_GAUGE_INIT_PRIORITY,                        \
 			      &lc709203f_driver_api);
 

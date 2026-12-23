@@ -397,12 +397,10 @@ static const uint8_t rfc5769_mapped_ipv6[NET_IPV6_ADDR_SIZE] = {
  */
 static const uint8_t oversized_key[PSA_BITS_TO_BYTES(PSA_MAX_KEY_BITS) + 1U] = {0};
 
-/* Attribute types the codec does not define: long-term credentials (RFC 8489
- * section 18.3), TURN (RFC 8656 section 18), NAT behavior discovery (RFC 5780
- * section 7), and a comprehension-required type nobody assigns.
+/* Attribute types the codec does not define: TURN (RFC 8656 section 18), NAT
+ * behavior discovery (RFC 5780 section 7), and a comprehension-required type
+ * nobody assigns.
  */
-#define TEST_ATTR_PASSWORD_ALGORITHM  0x001dU
-#define TEST_ATTR_USERHASH            0x001eU
 #define TEST_ATTR_XOR_PEER_ADDRESS    0x0012U
 #define TEST_ATTR_XOR_RELAYED_ADDRESS 0x0016U
 #define TEST_ATTR_RESPONSE_ORIGIN     0x802bU
@@ -875,6 +873,54 @@ ZTEST(stun, test_has_valid_header)
 	expect_valid_header(dtls, sizeof(dtls), false, "DTLS record");
 	expect_valid_header(rtp, sizeof(rtp), false, "RTP packet");
 	expect_valid_header(channel_data, sizeof(channel_data), false, "TURN ChannelData");
+}
+
+/* A response to a request has the method and the transaction id of the
+ * request and the class success or error; the method is the one of the
+ * request, whatever it is. Both need a valid header, and the request has to be
+ * a request.
+ */
+ZTEST(stun, test_is_response)
+{
+	/* Allocate, a method of TURN (RFC 8656 section 17). */
+	static const uint16_t other_method = 0x003U;
+	struct raw_msg req = {0};
+	struct raw_msg r = {0};
+
+	raw_init(&req, STUN_BINDING_REQUEST, TEST_TXID_FILL);
+
+	raw_init(&r, STUN_BINDING_SUCCESS_RESPONSE, TEST_TXID_FILL);
+	zassert_true(stun_is_response(req.buf, req.len, r.buf, r.len), "success response");
+	zassert_false(stun_is_response(NULL, req.len, r.buf, r.len), "NULL request");
+	zassert_false(stun_is_response(req.buf, req.len, NULL, r.len), "NULL datagram");
+	zassert_false(stun_is_response(req.buf, req.len, r.buf, STUN_HEADER_SIZE - 1U),
+		      "shorter than a header");
+	zassert_false(stun_is_response(req.buf, req.len + RAW_WORD_SIZE, r.buf, r.len),
+		      "request length not the one of its message");
+	zassert_false(stun_is_response(req.buf, req.len, r.buf, r.len + RAW_WORD_SIZE),
+		      "datagram longer than its message");
+
+	raw_init(&r, STUN_BINDING_ERROR_RESPONSE, TEST_TXID_FILL);
+	zassert_true(stun_is_response(req.buf, req.len, r.buf, r.len), "error response");
+
+	raw_init(&r, STUN_BINDING_REQUEST, TEST_TXID_FILL);
+	zassert_false(stun_is_response(req.buf, req.len, r.buf, r.len), "request");
+	raw_init(&r, stun_msg_type_compose(STUN_METHOD_BINDING, STUN_CLASS_INDICATION),
+		 TEST_TXID_FILL);
+	zassert_false(stun_is_response(req.buf, req.len, r.buf, r.len), "indication");
+
+	raw_init(&r, STUN_BINDING_SUCCESS_RESPONSE, TEST_TXID_FILL + 1U);
+	zassert_false(stun_is_response(req.buf, req.len, r.buf, r.len), "other transaction id");
+	raw_init(&r, stun_msg_type_compose(other_method, STUN_CLASS_SUCCESS), TEST_TXID_FILL);
+	zassert_false(stun_is_response(req.buf, req.len, r.buf, r.len), "other method");
+
+	/* A request of another method gets its own responses. */
+	raw_init(&req, stun_msg_type_compose(other_method, STUN_CLASS_REQUEST), TEST_TXID_FILL);
+	zassert_true(stun_is_response(req.buf, req.len, r.buf, r.len), "response of the method");
+
+	/* An indication asks for no response. */
+	raw_init(&req, stun_msg_type_compose(other_method, STUN_CLASS_INDICATION), TEST_TXID_FILL);
+	zassert_false(stun_is_response(req.buf, req.len, r.buf, r.len), "indication as request");
 }
 
 /* A datagram of a header and the one attribute given; attr_len goes in the
@@ -2592,6 +2638,27 @@ ZTEST(stun, test_add_attr)
 	zassert_ok(stun_add_attr(&b, TEST_ATTR_UNASSIGNED, NULL, 0U));
 }
 
+/* STUN_ATTR_SIZE() is the room stun_add_attr() takes for an attribute, with
+ * every amount of padding, and it sizes the buffer of the message.
+ */
+ZTEST(stun, test_attr_size)
+{
+	/* Values of 0 to 5 bytes need 0 to 3 bytes of padding. */
+	static const uint8_t value[5] = {0xa1U, 0xa2U, 0xa3U, 0xa4U, 0xa5U};
+	uint8_t msg[STUN_HEADER_SIZE + STUN_ATTR_SIZE(sizeof(value))] = {0};
+	uint8_t txid[STUN_TXID_SIZE] = {0};
+	struct stun_builder b = {0};
+
+	fill_txid(txid, TEST_TXID_FIRST);
+
+	for (size_t len = 0; len <= sizeof(value); len++) {
+		zassert_ok(stun_builder_init(&b, msg, sizeof(msg), STUN_BINDING_REQUEST, txid));
+		zassert_ok(stun_add_attr(&b, TEST_ATTR_UNASSIGNED, value, len), "length %zu", len);
+		zassert_equal(stun_builder_len(&b), (int)(STUN_HEADER_SIZE + STUN_ATTR_SIZE(len)),
+			      "length %zu", len);
+	}
+}
+
 /* stun_builder_len() gives the length of the message so far: the header
  * alone, each attribute as it is added, and the closed message, the same
  * however often it is asked. It gives -EINVAL for a NULL builder and the
@@ -2933,10 +3000,10 @@ ZTEST(stun, test_integrity_attributes_byte_exact)
 	 * USERHASH, NONCE, REALM and PASSWORD-ALGORITHM (RFC 8489 section 18.3).
 	 */
 	const uint16_t long_term_types[] = {
-		TEST_ATTR_USERHASH,
+		STUN_ATTR_USERHASH,
 		STUN_ATTR_NONCE,
 		STUN_ATTR_REALM,
-		TEST_ATTR_PASSWORD_ALGORITHM,
+		STUN_ATTR_PASSWORD_ALGORITHM,
 	};
 	/* The transaction id of sha256_both_request runs from this byte up. */
 	static const uint8_t txid_first = 0xc0U;
@@ -3564,8 +3631,8 @@ ZTEST(stun, test_integrity_sha256_rfc8489_vector)
 
 	/* The long-term attributes are the caller's. */
 	zassert_equal(stun_unknown_attrs(&m, NULL, 0U, unknown, ARRAY_SIZE(unknown)), 2);
-	zassert_equal(unknown[0], TEST_ATTR_USERHASH, "USERHASH");
-	zassert_equal(unknown[1], TEST_ATTR_PASSWORD_ALGORITHM, "PASSWORD-ALGORITHM");
+	zassert_equal(unknown[0], STUN_ATTR_USERHASH, "USERHASH");
+	zassert_equal(unknown[1], STUN_ATTR_PASSWORD_ALGORITHM, "PASSWORD-ALGORITHM");
 }
 
 /* stun_long_term_key() computes the key that signs the sample request of
@@ -3667,6 +3734,46 @@ ZTEST(stun, test_long_term_key_sha256)
 	zassert_ok(stun_parse(rfc8489_request, sizeof(rfc8489_request), &m));
 	zassert_ok(stun_verify_integrity_sha256(&m, key, sizeof(key),
 						STUN_INTEGRITY_SHA256_MAX_LEN));
+}
+
+/* stun_userhash() computes the USERHASH of the sample request of RFC 8489
+ * Appendix B.1 and refuses what stun_long_term_key() refuses.
+ */
+ZTEST(stun, test_userhash)
+{
+	/* The six katakana characters of the RFC, in UTF-8. */
+	static const char username[] = "\xe3\x83\x9e\xe3\x83\x88\xe3\x83\xaa"
+				       "\xe3\x83\x83\xe3\x82\xaf\xe3\x82\xb9";
+	static const char realm[] = "example.org";
+	static const char not_utf8[] = "\xff";
+	static char long_username[STUN_USERNAME_MAX_LEN + 2U];
+	static char long_realm[STUN_TEXT_MAX_LEN + 2U];
+	uint8_t userhash[STUN_USERHASH_LEN] = {0};
+	const uint8_t *value = NULL;
+	uint16_t value_len = 0U;
+	struct stun_msg m = {0};
+
+	zassert_equal(stun_userhash(NULL, realm, userhash), -EINVAL);
+	zassert_equal(stun_userhash(username, NULL, userhash), -EINVAL);
+	zassert_equal(stun_userhash(username, realm, NULL), -EINVAL);
+
+	zassert_equal(stun_userhash(not_utf8, realm, userhash), -EINVAL);
+	zassert_equal(stun_userhash(username, not_utf8, userhash), -EINVAL);
+
+	/* One byte more than the limit is refused, the limit itself is taken. */
+	memset(long_username, 'a', STUN_USERNAME_MAX_LEN + 1U);
+	memset(long_realm, 'a', STUN_TEXT_MAX_LEN + 1U);
+	zassert_equal(stun_userhash(long_username, realm, userhash), -EINVAL);
+	zassert_equal(stun_userhash(username, long_realm, userhash), -EINVAL);
+	long_username[STUN_USERNAME_MAX_LEN] = '\0';
+	long_realm[STUN_TEXT_MAX_LEN] = '\0';
+	zassert_ok(stun_userhash(long_username, long_realm, userhash));
+
+	zassert_ok(stun_parse(rfc8489_request, sizeof(rfc8489_request), &m));
+	zassert_ok(stun_find_attr(&m, STUN_ATTR_USERHASH, &value, &value_len));
+	zassert_equal(value_len, STUN_USERHASH_LEN);
+	zassert_ok(stun_userhash(username, realm, userhash));
+	zassert_mem_equal(userhash, value, STUN_USERHASH_LEN);
 }
 
 /*---------------------------------- TEST RETRANSMISSION TIMER ---------------------------------- */

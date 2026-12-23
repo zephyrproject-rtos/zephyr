@@ -465,12 +465,34 @@ static K_WORK_DELAYABLE_DEFINE(posix_thread_recycle_work, posix_thread_recycle_w
 
 extern struct sys_sem pthread_key_lock;
 
+/* Take the most recently pushed cleanup handler off @p t, or return NULL if there is none. */
+static struct __pthread_cleanup *posix_thread_cleanup_get(struct posix_thread *t)
+{
+	sys_snode_t *node = NULL;
+
+	SYS_SEM_LOCK(&pthread_pool_lock) {
+		node = sys_slist_get(&t->cleanup_list);
+	}
+
+	return (node == NULL) ? NULL : CONTAINER_OF(node, struct __pthread_cleanup, node);
+}
+
 static void posix_thread_finalize(struct posix_thread *t, void *retval)
 {
 	sys_snode_t *node_l = NULL;
 	pthread_key_obj *key_obj;
 	pthread_thread_data *thread_spec_data;
 	struct pthread_key_data *key_data;
+	struct __pthread_cleanup *c;
+
+	/*
+	 * Run the cleanup handlers still pushed, most recently pushed first. Each one is taken off
+	 * the list before it runs, and runs without pthread_pool_lock held, so a handler may call
+	 * other pthread functions and is never run twice.
+	 */
+	while ((c = posix_thread_cleanup_get(t)) != NULL) {
+		c->routine(c->arg);
+	}
 
 	/*
 	 * PTHREAD_DESTRUCTOR_ITERATIONS limits passes over the thread's keys, not destructor
@@ -1182,8 +1204,11 @@ static int pthread_timedjoin_internal(pthread_t pthread, void **status, k_timeou
 	return 0;
 }
 
+#if defined(CONFIG_POSIX_NON_PORTABLE) || defined(__DOXYGEN__)
 /**
  * @brief Await a thread termination with timeout.
+ *
+ * @kconfig_dep{CONFIG_POSIX_NON_PORTABLE}
  *
  * Non-portable GNU extension of IEEE 1003.1
  */
@@ -1201,12 +1226,15 @@ int pthread_timedjoin_np(pthread_t pthread, void **status, const struct timespec
 /**
  * @brief Check a thread for termination.
  *
+ * @kconfig_dep{CONFIG_POSIX_NON_PORTABLE}
+ *
  * Non-portable GNU extension of IEEE 1003.1
  */
 int pthread_tryjoin_np(pthread_t pthread, void **status)
 {
 	return pthread_timedjoin_internal(pthread, status, K_NO_WAIT);
 }
+#endif /* CONFIG_POSIX_NON_PORTABLE */
 
 /**
  * @brief Await a thread termination.
@@ -1475,6 +1503,7 @@ int pthread_attr_destroy(pthread_attr_t *_attr)
 	return 0;
 }
 
+#if defined(CONFIG_POSIX_NON_PORTABLE) || defined(__DOXYGEN__)
 int pthread_setname_np(pthread_t thread, const char *name)
 {
 #ifdef CONFIG_THREAD_NAME
@@ -1523,6 +1552,7 @@ int pthread_getname_np(pthread_t thread, char *name, size_t len)
 	return 0;
 #endif
 }
+#endif /* CONFIG_POSIX_NON_PORTABLE */
 
 int pthread_atfork(void (*prepare)(void), void (*parent)(void), void (*child)(void))
 {

@@ -429,8 +429,6 @@ static int mcux_lpi2c_target_register(const struct device *dev,
 	lpi2c_slave_config_t target_cfg;
 	uint32_t clock_freq;
 
-	LPI2C_MasterDeinit(base);
-
 	/* Get the clock frequency */
 	if (clock_control_get_rate(config->clock_dev, config->clock_subsys,
 				   &clock_freq)) {
@@ -444,6 +442,8 @@ static int mcux_lpi2c_target_register(const struct device *dev,
 	if (data->target_attached) {
 		return -EBUSY;
 	}
+
+	LPI2C_MasterDeinit(base);
 
 	data->target_attached = true;
 	data->target_cfg = target_config;

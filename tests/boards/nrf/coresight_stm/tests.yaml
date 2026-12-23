@@ -6,11 +6,11 @@ common:
   sysbuild: true
   platform_allow:
     - nrf54h20dk/nrf54h20/cpuapp
-  integration_platforms:
-    - nrf54h20dk/nrf54h20/cpuapp
 
 tests:
   boards.nrf.coresight_stm.dict:
+    integration_platforms:
+      - nrf54h20dk/nrf54h20/cpuapp
     filter: not CONFIG_COVERAGE
     harness: pytest
     harness_config:
@@ -24,6 +24,8 @@ tests:
       - SB_CONFIG_APP_CPUFLPR_RUN=y
 
   boards.nrf.coresight_stm:
+    integration_platforms:
+      - nrf54h20dk/nrf54h20/cpuapp
     filter: not CONFIG_COVERAGE
     harness: pytest
     harness_config:

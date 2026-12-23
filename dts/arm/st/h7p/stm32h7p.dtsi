@@ -23,6 +23,8 @@
 		zephyr,flash = &flash0;
 		zephyr,sram = &axisram_1234;
 		zephyr,crc = &crc;
+		zephyr,crypto-hash = &hash;
+		zephyr,entropy = &rng;
 	};
 
 	cpus {
@@ -353,6 +355,14 @@
 				#pwm-cells = <3>;
 				status = "disabled";
 			};
+		};
+
+		wwdg: watchdog@40002c00 {
+			compatible = "st,stm32-window-watchdog";
+			reg = <0x40002c00 DT_SIZE_K(1)>;
+			clocks = <&rcc STM32_CLOCK(APB1, 11)>;
+			interrupts = <4 0>;
+			status = "disabled";
 		};
 
 		timers10: timer@40003000 {
@@ -826,6 +836,26 @@
 
 		/* AHB2 peripherals: CORDIC/FMAC (not supported yet) */
 		/* AHB3 peripherals */
+		rng: rng@48020000 {
+			compatible = "st,stm32-rng";
+			reg = <0x48020000 DT_SIZE_K(1)>;
+			clocks = <&rcc STM32_CLOCK(AHB3, 0)>,
+				 <&rcc STM32_SRC_HSI48 NO_SEL>;
+			interrupts = <37 0>;
+			status = "disabled";
+		};
+
+		hash: hash@48020400 {
+			compatible = "st,stm32-hash";
+			reg = <0x48020400 DT_SIZE_K(1)>;
+			clocks = <&rcc STM32_CLOCK(AHB3, 1)>;
+			resets = <&rctl STM32_RESET(AHB3, 1)>;
+			interrupts = <36 0>;
+			st,has-sha384-algorithm;
+			st,has-sha512-algorithm;
+			status = "disabled";
+		};
+
 		adc12_common: adc@48026000 {
 			compatible = "st,stm32n6-adc", "st,stm32-adc";
 			reg = <0x48026000 0x100>;
@@ -1045,6 +1075,13 @@
 				st,backup-regs = <32>;
 				status = "disabled";
 			};
+		};
+
+		iwdg: watchdog@58004800 {
+			compatible = "st,stm32-watchdog";
+			reg = <0x58004800 DT_SIZE_K(1)>;
+			interrupts = <3 0>;
+			status = "disabled";
 		};
 
 		/* AHB4 peripherals */

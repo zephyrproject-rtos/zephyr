@@ -127,20 +127,6 @@ the point the assertion is made, so that the divergence is recorded rather than
 frozen in silently. What follows is the other kind of gap: ground no suite
 covers yet.
 
-DNS-SD legacy unicast queries
-=============================
-
-The hostname side of the mDNS responder answers a legacy unicast query the way
-:rfc:`6762` section 6.7 asks. The service discovery side does not: it builds
-its own messages, sets the cache flush bit on the records that belong to one
-instance, uses the lifetimes it would have used for a multicast answer, and
-echoes neither the identifier nor the question. Fixing it means reworking name
-compression offsets that are all computed from a fixed header size.
-
-The ``dnssd`` suite records this rather than asserting the standard, in
-``f_check_legacy_shape``, so that a test does not sit failing until somebody
-gets to it. Each check there says what would have to change with it.
-
 MQTT 5.0, packet identifiers and re-sending
 ===========================================
 

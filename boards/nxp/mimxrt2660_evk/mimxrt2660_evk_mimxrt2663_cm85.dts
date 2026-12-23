@@ -44,6 +44,7 @@
 		zephyr,console = &lpuart0;
 		zephyr,shell-uart = &lpuart0;
 		zephyr,canbus = &flexcan1;
+		zephyr,crc = &crc;
 		zephyr,display = &dcif;
 	};
 
@@ -84,6 +85,10 @@
 	status = "okay";
 };
 
+&crc {
+	status = "okay";
+};
+
 &lpuart0 {
 	status = "okay";
 };
@@ -97,6 +102,14 @@
 };
 
 &media_ccm {
+	status = "okay";
+};
+
+&freqme0 {
+	status = "okay";
+};
+
+&inputmux0 {
 	status = "okay";
 };
 
@@ -214,5 +227,13 @@ nxp_mipi_i2c: &lpi2c0 {};
 };
 
 &dac0 {
+	status = "okay";
+};
+
+&edma3 {
+	status = "okay";
+};
+
+&sai0 {
 	status = "okay";
 };

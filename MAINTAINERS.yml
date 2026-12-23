@@ -229,6 +229,7 @@ ADI Platforms:
     - boards/shields/mikroe_accel_click/
     - boards/shields/mikroe_accel22_click/
     - boards/shields/mikroe_adac_click/
+    - boards/shields/mikroe_iso_adc_2_click/
     - boards/shields/mikroe_surface_temp_2_click/
     - boards/shields/pmod_acl/
     - drivers/*/*max*
@@ -429,6 +430,8 @@ Allwinner Platforms:
   status: maintained
   maintainers:
     - khaidox
+  collaborators:
+    - zhenbaii
   files:
     - boards/luckfox/luckfox_lume/
     - boards/xunlong/opi_zero2w/
@@ -555,7 +558,7 @@ Base OS:
     - include/zephyr/sys/
     - include/zephyr/zvfs/eventfd.h
     - lib/os/
-    - tests/misc/print_format/
+    - tests/lib/printk/
     - tests/lib/p4workq/
     - tests/lib/fdtable/
   files-exclude:
@@ -571,7 +574,7 @@ Base OS:
   labels:
     - "area: Base OS"
   tests:
-    - printk
+    - libraries.printk
     - libraries.fdtable.fdtable
     - libraries.p4wq
     - utilities
@@ -589,6 +592,13 @@ BeagleBoard Platforms:
     - boards/beagle/
   labels:
     - "platform: BeagleBoard"
+
+Bearpi Platforms:
+  status: maintained
+  maintainers:
+    - saodi-seng
+  files:
+    - boards/bearpi/
 
 Benchmarks:
   status: maintained
@@ -718,6 +728,7 @@ Bluetooth Controller:
     - erbr-ot
     - Tronil
     - Thalley
+    - jhedberg
   files:
     - doc/services/connectivity/bluetooth/bluetooth-ctlr-arch.rst
     - doc/services/connectivity/bluetooth/img/ctlr*
@@ -756,6 +767,7 @@ Bluetooth HCI:
     - HoZHel
     - cvinayak
     - MerinMGeorge
+    - sreeramIfx
   files:
     - include/zephyr/drivers/bluetooth/
     - include/zephyr/drivers/bluetooth.h
@@ -782,6 +794,8 @@ Bluetooth Host:
     - KyraLengfeld
     - alxelax
     - lylezhu2012
+    - sreeramIfx
+    - zhongzhijie1
   files:
     - doc/services/connectivity/bluetooth/
     - include/zephyr/bluetooth/
@@ -2361,6 +2375,7 @@ Documentation Infrastructure:
     - include/zephyr/drivers/i3c/
     - doc/hardware/peripherals/i3c.rst
     - tests/drivers/build_all/i3c/
+    - tests/drivers/i3c/
   file-groups:
     - name: I3C driver
       defer-to-other-areas: true
@@ -2912,6 +2927,7 @@ Documentation Infrastructure:
     - danieldegrasse
   collaborators:
     - lucien-nxp
+    - yangbolu1991
   files:
     - drivers/sdhc/
     - tests/drivers/sdhc/
@@ -3403,6 +3419,8 @@ Espressif Platforms:
     - dts/bindings/*/*esp32*
     - samples/boards/espressif/
     - tests/boards/espressif/
+    - arch/riscv/custom/espressif/
+    - tests/arch/riscv/espressif/
     - drivers/*/*esp32*/
     - drivers/wifi/esp_hosted/
     - drivers/wifi/esp_hosted_mcu/
@@ -3506,6 +3524,7 @@ GD32 Platforms:
   status: maintained
   maintainers:
     - soburi
+    - jianpingwu1
   collaborators:
     - cameled
   files:
@@ -3626,6 +3645,25 @@ Hexagon arch:
     - include/zephyr/arch/hexagon/
     - boards/qemu/hexagon/
 
+HiSilicon Platforms:
+  status: maintained
+  maintainers:
+    - saodi-seng
+  files:
+    - drivers/*/*hi3861*
+    - dts/bindings/*/hisilicon,*
+    - dts/riscv/hisilicon/
+    - scripts/west_commands/*/*hi3861*
+    - soc/hisilicon/
+    - tests/drivers/uart/uart_basic_api/*hi3861*
+
+IAR Platforms:
+  status: maintained
+  maintainers:
+    - felipe-iar
+  files:
+    - boards/iar/
+
 ID8 Platforms:
   status: maintained
   maintainers:
@@ -3688,6 +3726,8 @@ Infineon AURIX Platforms:
     - go2sh
     - parthitce
     - ssekar15
+  collaborators:
+    - sivaifx
   files:
     - soc/qemu/tricore/
     - boards/qemu/tricore/
@@ -3720,6 +3760,7 @@ Infineon Platforms:
     - Alex9360
     - SanjayyyV
     - karthi012
+    - sivaifx
   files:
     - boards/cypress/
     - boards/infineon/
@@ -4243,6 +4284,7 @@ MIDI:
     - doc/services/connectivity/usb/device_next/api/usbd_midi2.rst
     - dts/bindings/usb/zephyr,midi2-device.yaml
     - include/zephyr/audio/midi.h
+    - include/zephyr/audio/midi1_ump.h
     - include/zephyr/net/midi2.h
     - include/zephyr/usb/class/usbd_midi2.h
     - lib/midi2/
@@ -4251,9 +4293,11 @@ MIDI:
     - subsys/net/lib/midi2/
     - subsys/usb/device_next/class/Kconfig.midi2
     - subsys/usb/device_next/class/usbd_midi2.c
+    - tests/lib/midi2/
   labels:
     - "area: MIDI"
   tests:
+    - libraries.midi2
     - sample.net.midi2
     - sample.usb.usb_device_next.midi
 
@@ -5754,6 +5798,7 @@ RAKwireless Platforms:
   status: maintained
   maintainers:
     - juanjin-dev
+    - flwb-li
   files:
     - boards/rakwireless/
     - boards/shields/rakwireless_*/
@@ -5863,14 +5908,12 @@ RX arch:
     - arch
     - kernel
 
-Radxa ROCK 5B Platforms:
+Radxa Platforms:
   status: maintained
   maintainers:
     - zevorn
   files:
-    - boards/radxa/rock_5b/
-    - boards/radxa/rock_5b_plus/
-    - boards/radxa/common/rk3588_rock_5b_common.dtsi
+    - boards/radxa/
   labels:
     - "platform: Rockchip"
 
@@ -6512,6 +6555,7 @@ SiFli SF32LB Platforms:
   collaborators:
     - cameled
     - ck-telecom
+    - jialonghao
   files:
     - boards/sifli/
     - drivers/*/*sf32lb*
@@ -6717,6 +6761,7 @@ TI AM13 Platforms:
     - soumya-TI
     - Aman-Lachhiramka-ti
     - natto1784
+    - fcooperti
   files:
     - boards/ti/*am13*/
     - dts/arm/ti/am13*/
@@ -6781,6 +6826,7 @@ TI MSPM Platforms:
     - soumya-TI
     - Sunil-Hegde
     - natto1784
+    - fcooperti
   files:
     - soc/ti/mspm/
     - soc/ti/mspm_am13/
@@ -6804,11 +6850,12 @@ TI Sensors:
 TI SimpleLink Platforms:
   status: maintained
   maintainers:
-    - vaishnavachath
+    - glneo
+    - soumya-TI
   collaborators:
     - bogdanovs
     - jpanisbl
-    - glneo
+    - vaishnavachath
   files:
     - boards/ti/cc*/
     - boards/ti/msp*/
@@ -7042,6 +7089,8 @@ TriCore arch:
     - go2sh
     - parthitce
     - ssekar15
+  collaborators:
+    - sivaifx
   files:
     - arch/tricore/
     - cmake/compiler/*/target_tricore.cmake
@@ -7594,6 +7643,7 @@ West:
   status: maintained
   maintainers:
     - soburi
+    - jianpingwu1
   files:
     - modules/hal_gigadevice/
   labels:
@@ -7780,6 +7830,7 @@ West:
   collaborators:
     - cameled
     - ck-telecom
+    - jialonghao
   files:
     - modules/hal_sifli/
   labels:
@@ -7886,6 +7937,7 @@ West:
   collaborators:
     - andyross
     - nashif
+    - mark-inderhees
   files:
     - modules/Kconfig.xtensa
   labels:
@@ -8378,6 +8430,7 @@ Xtensa arch:
     - andyross
     - nashif
     - ceolin
+    - mark-inderhees
   files:
     - arch/xtensa/
     - include/zephyr/arch/xtensa/

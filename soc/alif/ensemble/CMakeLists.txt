@@ -17,4 +17,8 @@ if(CONFIG_SOC_FAMILY_ENSEMBLE_APSS)
   add_subdirectory(apss)
 endif()
 
+if(CONFIG_SOC_VENDOR_ALIF_SE_SERVICE)
+  add_subdirectory(../common/se_service se_service)
+endif()
+
 add_subdirectory(${CONFIG_SOC_SERIES})

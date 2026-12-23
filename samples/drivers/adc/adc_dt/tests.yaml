@@ -44,7 +44,9 @@ tests:
       - gd32l233r_eval
       - lpcxpresso55s06
       - lpcxpresso55s16
+      - lpcxpresso55s28
       - lpcxpresso55s36
+      - lpcxpresso55s69/lpc55s69/cpu0
       - mr_canhubk3
       - longan_nano
       - longan_nano/gd32vf103/lite
@@ -64,6 +66,8 @@ tests:
       - frdm_mcxa344
       - frdm_mcxe247
       - frdm_mcxa577
+      - frdm_mcxw71
+      - frdm_mcxw72
       - frdm_imxrt1152/mimxrt1152
       - s32k148_evb
       - raytac_an54lq_db_15/nrf54l15/cpuapp
@@ -88,6 +92,7 @@ tests:
   sample.drivers.adc.adc_dt.eval_cn0391_ardz:
     extra_args:
       - SHIELD=eval_cn0391_ardz
+      - EXTRA_DTC_OVERLAY_FILE="boards/eval_cn0391_ardz.overlay"
     depends_on:
       - arduino_spi
     platform_allow:
@@ -97,6 +102,7 @@ tests:
   sample.drivers.adc.adc_dt.adi_lsmspg:
     extra_args:
       - SHIELD=adi_lsmspg
+      - EXTRA_DTC_OVERLAY_FILE="boards/adi_lsmspg.overlay"
     depends_on:
       - feather_spi
     platform_allow:

@@ -1,0 +1,30 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * WCH CH446Q fixture for the mux_api suite on native_sim: the chip's data,
+ * clock, strobe and reset lines on the emulated GPIO controller.
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/ {
+	crosspoint: crosspoint {
+		compatible = "wch,ch446q";
+		data-gpios = <&gpio0 0 GPIO_ACTIVE_HIGH>;
+		clock-gpios = <&gpio0 1 GPIO_ACTIVE_HIGH>;
+		strobe-gpios = <&gpio0 2 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&gpio0 3 GPIO_ACTIVE_HIGH>;
+		#mux-control-cells = <1>;
+		#mux-state-cells = <2>;
+	};
+
+	mux_consumer: mux-consumer {
+		compatible = "vnd,mux-consumer-test";
+		/* X4, its mask set at run time and read back */
+		mux-controls = <&crosspoint 4>;
+		/* X15 connected to Y0 and Y3 (mask 0x09), applied and read back */
+		mux-states = <&crosspoint 15 0x09>;
+		status = "okay";
+	};
+};

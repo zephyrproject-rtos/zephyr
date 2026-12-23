@@ -27,6 +27,7 @@
 		zephyr,entropy = &trng0;
 		zephyr,flash-controller = &flash;
 		zephyr,bt-hci = &esp32_bt_hci;
+		zephyr,crypto-hash = &sha;
 	};
 
 	cpus {
@@ -99,6 +100,14 @@
 		unit = <0>;
 		interrupts = <GPIO_EXT_SOURCE IRQ_DEFAULT_PRIORITY 0>;
 		interrupt-parent = <&intc>;
+		status = "disabled";
+	};
+
+	brownout: brownout {
+		compatible = "espressif,esp32-brownout";
+		interrupts = <LP_RTC_TIMER_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
+		interrupt-parent = <&intc>;
+		brown-out-threshold-microvolt = <2510000>;
 		status = "disabled";
 	};
 

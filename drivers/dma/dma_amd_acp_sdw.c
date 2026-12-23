@@ -1376,6 +1376,6 @@ static DEVICE_API(dma, acp_sdw_dma_driver_api) = {
 };
 
 static struct acp_dma_dev_data acp_sdw_dma_dev_data;
-DEVICE_DT_DEFINE(DT_NODELABEL(acp_sdw_dma), &acp_sdw_dma_init, NULL, &acp_sdw_dma_dev_data,
+DEVICE_DT_DEFINE(DT_NODELABEL(acp_sdw_dma), acp_sdw_dma_init, NULL, &acp_sdw_dma_dev_data,
 		 NULL /*&acp_dma_sdw_dev_cfg*/, POST_KERNEL, CONFIG_DMA_INIT_PRIORITY,
 		 &acp_sdw_dma_driver_api);

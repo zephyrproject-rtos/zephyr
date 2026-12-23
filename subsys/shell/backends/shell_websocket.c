@@ -32,22 +32,35 @@ NET_SOCKET_SERVICE_SYNC_DEFINE_STATIC(websocket_server, ws_server_cb,
 /* The send work handler must not wait for itself, so it passes in_send_work
  * and only prevents further submissions.
  */
-static void ws_end_client_connection(struct shell_websocket *ws, bool in_send_work)
+/*
+ * Close connection @p fd unless it has already been replaced by a newer client.
+ * The caller must hold tx_lock, so that no sender is in flight while the
+ * WebSocket context is unregistered.
+ */
+static int ws_end_client_connection_locked(struct shell_websocket *ws, int fd,
+					   uint32_t session, bool in_send_work)
 {
 	int ret;
 
-	LOG_DBG("Closing connection to #%d", ws->fds[0].fd);
-
 	k_mutex_lock(&ws->socket_lock, K_FOREVER);
 
-	if (IS_ENABLED(CONFIG_LOG_BACKEND_WS)) {
-		(void)log_backend_ws_unregister(ws->fds[0].fd);
+	if (ws->fds[0].fd != fd || ws->session != session) {
+		/* A newer connection took the place of the one this caller was
+		 * sending to; leave it alone.
+		 */
+		k_mutex_unlock(&ws->socket_lock);
+		return 0;
 	}
 
-	(void)websocket_unregister(ws->fds[0].fd);
+	if (IS_ENABLED(CONFIG_LOG_BACKEND_WS)) {
+		(void)log_backend_ws_unregister(fd);
+	}
+
+	(void)websocket_unregister(fd);
 
 	ws->fds[0].fd = -1;
 	ws->output_lock = false;
+	ws->session++;
 
 	if (in_send_work) {
 		(void)k_work_cancel_delayable(&ws->send_work);
@@ -59,55 +72,79 @@ static void ws_end_client_connection(struct shell_websocket *ws, bool in_send_wo
 
 	ret = net_socket_service_register(&websocket_server, ws->fds,
 					  ARRAY_SIZE(ws->fds), NULL);
-	if (ret < 0) {
-		LOG_ERR("Failed to re-register socket service (%d)", ret);
-	}
 
 	k_mutex_unlock(&ws->socket_lock);
+
+	return ret < 0 ? ret : 1;
 }
 
-static int ws_send(struct shell_websocket *ws, bool block)
+/*
+ * Serialize the teardown with the output writers. A sender that already holds
+ * tx_lock uses ws_end_client_connection_locked() directly: taking tx_lock again
+ * here could deadlock with a writer that waits for this work item to finish in
+ * k_work_cancel_delayable_sync(). Logging happens only after tx_lock has been
+ * dropped: the shell log backend may write to this very connection.
+ */
+static void ws_end_client_connection(struct shell_websocket *ws, int fd,
+				     bool in_send_work)
 {
+	uint32_t session;
 	int ret;
-	uint8_t *msg = ws->line_out.buf;
-	uint16_t len = ws->line_out.len;
+
+	k_mutex_lock(&ws->tx_lock, K_FOREVER);
+
+	k_mutex_lock(&ws->socket_lock, K_FOREVER);
+	session = ws->session;
+	k_mutex_unlock(&ws->socket_lock);
+
+	ret = ws_end_client_connection_locked(ws, fd, session, in_send_work);
+
+	k_mutex_unlock(&ws->tx_lock);
+
+	if (ret < 0) {
+		LOG_ERR("Failed to re-register socket service (%d)", ret);
+	} else if (ret > 0) {
+		LOG_DBG("Closed connection to #%d", fd);
+	}
+}
+
+static int ws_send(struct shell_websocket *ws, int fd, bool block)
+{
+	int32_t timeout = block ? CONFIG_SHELL_WEBSOCKET_TX_TIMEOUT : 0;
+	int ret;
 
 	if (ws->line_out.len == 0) {
 		return 0;
 	}
 
-	if (ws->fds[0].fd < 0) {
+	if (fd < 0) {
 		return -ENOTCONN;
 	}
 
-	while (len > 0) {
-		ret = zsock_send(ws->fds[0].fd, msg, len,
-				 block ? 0 : ZSOCK_MSG_DONTWAIT);
-		if (!block && (ret < 0) && (errno == EAGAIN)) {
-			/* Not all data was sent - move the remaining data and
-			 * update length.
-			 */
-			memmove(ws->line_out.buf, msg, len);
-			ws->line_out.len = len;
-			return -EAGAIN;
-		}
-
-		if (ret < 0) {
-			ret = -errno;
-			LOG_ERR("Failed to send %d, shutting down", -ret);
-			/* Only the send work handler sends without blocking. */
-			ws_end_client_connection(ws, !block);
-			return ret;
-		}
-
-		msg += ret;
-		len -= ret;
+	/* websocket_send_msg() frames the line as a single text frame and
+	 * honors the given timeout. The caller holds tx_lock for the whole
+	 * send, so the connection cannot change while the frame is sent.
+	 */
+	ret = websocket_send_msg(fd, ws->line_out.buf, ws->line_out.len,
+				 WEBSOCKET_OPCODE_DATA_TEXT, false, true, timeout);
+	if (ret >= 0) {
+		/* We reinitialize the line buffer */
+		ws->line_out.len = 0;
+		return 0;
 	}
 
-	/* We reinitialize the line buffer */
+	if (ret == -EAGAIN) {
+		/* Nothing was sent, keep the line for the next attempt. */
+		return -EAGAIN;
+	}
+
+	/* A frame that could not be completed must not be resumed: a partially
+	 * sent frame would make the following frame be parsed as its payload.
+	 * Drop the pending output, the caller closes the connection.
+	 */
 	ws->line_out.len = 0;
 
-	return 0;
+	return ret;
 }
 
 static void ws_send_prematurely(struct k_work *work)
@@ -116,16 +153,64 @@ static void ws_send_prematurely(struct k_work *work)
 	struct shell_websocket *ws = CONTAINER_OF(dwork,
 						  struct shell_websocket,
 						  send_work);
-	int ret = -EAGAIN;
+	uint32_t session;
+	int srv_ret = 0;
+	int fd;
+	int ret;
+
+	/* Do not make the system workqueue wait for a shell writer or for the
+	 * connection state; retry later when either is busy.
+	 */
+	if (k_mutex_lock(&ws->tx_lock, K_NO_WAIT) != 0) {
+		k_work_reschedule(&ws->send_work, K_MSEC(WEBSOCKET_TIMEOUT));
+		return;
+	}
+
+	if (k_mutex_lock(&ws->socket_lock, K_NO_WAIT) != 0) {
+		k_mutex_unlock(&ws->tx_lock);
+		k_work_reschedule(&ws->send_work, K_MSEC(WEBSOCKET_TIMEOUT));
+		return;
+	}
+
+	if (ws->fds[0].fd < 0 || ws->output_lock) {
+		k_mutex_unlock(&ws->socket_lock);
+		k_mutex_unlock(&ws->tx_lock);
+		return;
+	}
+
+	fd = ws->fds[0].fd;
+	session = ws->session;
+	k_mutex_unlock(&ws->socket_lock);
 
 	/* Use non-blocking send to prevent system workqueue blocking. */
-	if (k_mutex_lock(&ws->socket_lock, K_NO_WAIT) == 0) {
-		ret = ws_send(ws, false);
-		k_mutex_unlock(&ws->socket_lock);
+	ret = ws_send(ws, fd, false);
+
+	if (ret < 0 && ret != -EAGAIN && ret != -ENOTCONN) {
+		/* Keep tx_lock across the teardown: a writer waiting in
+		 * k_work_cancel_delayable_sync() must not deadlock with this work
+		 * item trying to take the same lock.
+		 */
+		if (ws_end_client_connection_locked(ws, fd, session, true) < 0) {
+			srv_ret = -1;
+		}
 	}
+
+	k_mutex_unlock(&ws->tx_lock);
+
+	if (srv_ret < 0) {
+		LOG_ERR("Failed to re-register socket service");
+	}
+
 	if (ret == -EAGAIN) {
-		/* Not all data was sent, reschedule the work. */
+		/* Nothing was sent, retry the same line later. */
 		k_work_reschedule(&ws->send_work, K_MSEC(WEBSOCKET_TIMEOUT));
+	} else if (ret < 0 && ret != -ENOTCONN) {
+		/* Log only once the connection is closed: this message travels
+		 * through the shell's own log backend, and writing it while the
+		 * failed socket is still current would send the error over that
+		 * socket and recurse.
+		 */
+		LOG_ERR("Failed to send %d, closing connection", -ret);
 	}
 }
 
@@ -167,7 +252,7 @@ static void ws_recv(struct shell_websocket *ws, struct zsock_pollfd *pollfd)
 
 error:
 	k_mutex_unlock(&ws->rx_lock);
-	ws_end_client_connection(ws, false);
+	ws_end_client_connection(ws, pollfd->fd, false);
 }
 
 static void ws_server_cb(struct net_socket_service_event *evt)
@@ -185,7 +270,7 @@ static void ws_server_cb(struct net_socket_service_event *evt)
 		LOG_ERR("Websocket socket %d error (%d)", evt->event.fd, sock_error);
 
 		if (evt->event.fd == ws->fds[0].fd) {
-			ws_end_client_connection(ws, false);
+			ws_end_client_connection(ws, evt->event.fd, false);
 			return;
 		}
 
@@ -204,6 +289,7 @@ static void ws_server_cb(struct net_socket_service_event *evt)
 
 static int shell_ws_init(struct shell_websocket *ctx, int ws_socket)
 {
+	int prev_fd;
 	int ret;
 
 	if (ws_socket < 0) {
@@ -211,20 +297,35 @@ static int shell_ws_init(struct shell_websocket *ctx, int ws_socket)
 		return -EBADF;
 	}
 
-	if (ctx->fds[0].fd >= 0) {
+	k_mutex_lock(&ctx->socket_lock, K_FOREVER);
+	prev_fd = ctx->fds[0].fd;
+	k_mutex_unlock(&ctx->socket_lock);
+
+	if (prev_fd >= 0) {
 		/* There is already a websocket connection to this shell,
 		 * kick the previous connection out.
 		 */
-		ws_end_client_connection(ctx, false);
+		ws_end_client_connection(ctx, prev_fd, false);
 	}
 
+	/* A delayed flush may be appending to the line buffer right now; reset it
+	 * under tx_lock so the writer cannot continue with a zeroed length.
+	 */
+	k_mutex_lock(&ctx->tx_lock, K_FOREVER);
+	k_mutex_lock(&ctx->socket_lock, K_FOREVER);
+
+	ctx->line_out.len = 0;
+	ctx->output_lock = false;
+	ctx->session++;
 	ctx->fds[0].fd = ws_socket;
 	ctx->fds[0].events = ZSOCK_POLLIN;
+
+	k_mutex_unlock(&ctx->socket_lock);
+	k_mutex_unlock(&ctx->tx_lock);
 
 	ret = net_socket_service_register(&websocket_server, ctx->fds,
 					  ARRAY_SIZE(ctx->fds), ctx);
 	if (ret < 0) {
-		LOG_ERR("Failed to register socket service, %d", ret);
 		goto error;
 	}
 	if (IS_ENABLED(CONFIG_LOG_BACKEND_WS)) {
@@ -234,10 +335,22 @@ static int shell_ws_init(struct shell_websocket *ctx, int ws_socket)
 	return 0;
 
 error:
-	if (ctx->fds[0].fd >= 0) {
-		(void)zsock_close(ctx->fds[0].fd);
+	/* Every descriptor change happens under both locks, so a writer that
+	 * picked the new descriptor must not be able to send on it while it is
+	 * being closed.
+	 */
+	k_mutex_lock(&ctx->tx_lock, K_FOREVER);
+	k_mutex_lock(&ctx->socket_lock, K_FOREVER);
+
+	if (ctx->fds[0].fd == ws_socket) {
+		(void)zsock_close(ws_socket);
 		ctx->fds[0].fd = -1;
 	}
+
+	k_mutex_unlock(&ctx->socket_lock);
+	k_mutex_unlock(&ctx->tx_lock);
+
+	LOG_ERR("Failed to register socket service (%d)", ret);
 
 	return ret;
 }
@@ -264,6 +377,7 @@ static int init(const struct shell_transport *transport,
 	k_work_init_delayable(&ws->send_work, ws_send_prematurely);
 	k_mutex_init(&ws->rx_lock);
 	k_mutex_init(&ws->socket_lock);
+	k_mutex_init(&ws->tx_lock);
 
 	return 0;
 }
@@ -299,12 +413,22 @@ static int sh_write(const struct shell_transport *transport,
 	*cnt = 0;
 	lb = &ws->line_out;
 
+	/* Serialize the writers. The socket lock itself must not be held across
+	 * a send: sending may block while the peer is not reading, and holding
+	 * it would also keep the socket service thread from closing the
+	 * connection.
+	 */
+	k_mutex_lock(&ws->tx_lock, K_FOREVER);
+
 	/* Stop the transmission timer, so it does not interrupt the operation.
 	 */
 	timeout = k_ticks_to_ms_ceil32(k_work_delayable_remaining_get(&ws->send_work));
 	was_running = k_work_cancel_delayable_sync(&ws->send_work, &sync);
 
 	do {
+		uint32_t session;
+		int fd;
+
 		if (lb->len + length - *cnt > WEBSOCKET_LINE_SIZE) {
 			copy_len = WEBSOCKET_LINE_SIZE - lb->len;
 		} else {
@@ -322,16 +446,50 @@ static int sh_write(const struct shell_transport *transport,
 			if (ws->fds[0].fd < 0 || ws->output_lock) {
 				*cnt = length;
 				k_mutex_unlock(&ws->socket_lock);
+				k_mutex_unlock(&ws->tx_lock);
 				return 0;
 			}
-			ret = ws_send(ws, true);
+
+			fd = ws->fds[0].fd;
+			session = ws->session;
 			k_mutex_unlock(&ws->socket_lock);
+
+			ret = ws_send(ws, fd, true);
 			if (ret != 0) {
+				bool failed = ret != -ENOTCONN;
+				int srv_ret = 0;
+
 				*cnt = length;
-				if (ret == -ENOTCONN || ret == -ECONNRESET || ret == -EPIPE) {
-					return 0;
+
+				/* The shell transport write() cannot report an error:
+				 * z_shell_write() asserts that the backend returned 0. A
+				 * failed send is therefore reported by closing the
+				 * connection instead of returning the error code. Tear
+				 * down while tx_lock is still held, so the fd and session
+				 * check and the close are one step.
+				 */
+				if (failed) {
+					srv_ret = ws_end_client_connection_locked(
+						ws, fd, session, false);
 				}
-				return ret;
+
+				k_mutex_unlock(&ws->tx_lock);
+
+				if (srv_ret < 0) {
+					LOG_ERR("Failed to re-register socket service (%d)",
+						srv_ret);
+				}
+
+				/* Log only once the connection is closed: the message may
+				 * be routed back to this transport, and writing it while
+				 * the failed socket is still current would recurse.
+				 */
+				if (failed) {
+					LOG_ERR("Failed to send %d, closing connection", -ret);
+				}
+
+				/* Return 0 so the shell does not assert. */
+				return 0;
 			}
 		}
 
@@ -347,6 +505,8 @@ static int sh_write(const struct shell_transport *transport,
 	}
 
 	ws->shell_handler(SHELL_TRANSPORT_EVT_TX_RDY, ws->shell_context);
+
+	k_mutex_unlock(&ws->tx_lock);
 
 	return 0;
 }

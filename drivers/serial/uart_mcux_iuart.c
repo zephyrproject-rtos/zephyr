@@ -10,6 +10,7 @@
 #include <zephyr/drivers/uart.h>
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/irq.h>
+#include <zephyr/spinlock.h>
 #include <zephyr/sys/device_mmio.h>
 #include <errno.h>
 #include <fsl_uart.h>
@@ -33,6 +34,7 @@ struct mcux_iuart_data {
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 	uart_irq_callback_user_data_t callback;
 	void *cb_data;
+	struct k_spinlock lock;
 #endif
 };
 
@@ -90,6 +92,28 @@ static int mcux_iuart_err_check(const struct device *dev)
 }
 
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
+#define MCUX_IUART_TX_IRQS (kUART_TxEmptyEnable | kUART_TxCompleteEnable)
+
+static void mcux_iuart_irq_mask_update(const struct device *dev, uint32_t enable, uint32_t disable)
+{
+	struct mcux_iuart_data *data = dev->data;
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
+
+	if (disable != 0U) {
+		UART_DisableInterrupts(get_base(dev), disable);
+	}
+	if (enable != 0U) {
+		UART_EnableInterrupts(get_base(dev), enable);
+	}
+
+	k_spin_unlock(&data->lock, key);
+}
+
+static bool mcux_iuart_irq_active(UART_Type *base, uint32_t enable, uint32_t flag)
+{
+	return (UART_GetEnabledInterrupts(base) & enable) != 0U && UART_GetStatusFlag(base, flag);
+}
+
 static int mcux_iuart_fifo_fill(const struct device *dev,
 				const uint8_t *tx_data,
 				int len)
@@ -102,6 +126,18 @@ static int mcux_iuart_fifo_fill(const struct device *dev,
 	       !(get_base(dev)->UTS & UART_UTS_TXFULL_MASK)) {
 
 		UART_WriteByte(get_base(dev), tx_data[num_tx++]);
+	}
+
+	if (num_tx > 0) {
+		struct mcux_iuart_data *data = dev->data;
+		k_spinlock_key_t key = k_spin_lock(&data->lock);
+
+		if ((UART_GetEnabledInterrupts(get_base(dev)) & kUART_TxCompleteEnable) != 0U) {
+			UART_DisableInterrupts(get_base(dev), kUART_TxCompleteEnable);
+			UART_EnableInterrupts(get_base(dev), kUART_TxEmptyEnable);
+		}
+
+		k_spin_unlock(&data->lock, key);
 	}
 
 	return num_tx;
@@ -127,31 +163,48 @@ static void mcux_iuart_irq_tx_enable(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
-	UART_EnableInterrupts(get_base(dev), kUART_TxEmptyEnable);
+	mcux_iuart_irq_mask_update(dev, kUART_TxEmptyEnable, kUART_TxCompleteEnable);
 }
 
 static void mcux_iuart_irq_tx_disable(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
-	UART_DisableInterrupts(get_base(dev), kUART_TxEmptyEnable);
+	mcux_iuart_irq_mask_update(dev, 0U, MCUX_IUART_TX_IRQS);
 }
 
 static int mcux_iuart_irq_tx_complete(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
-	return (UART_GetStatusFlag(get_base(dev), kUART_TxEmptyFlag)) != 0U;
+	struct mcux_iuart_data *data = dev->data;
+	UART_Type *base = get_base(dev);
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
+	bool complete = UART_GetStatusFlag(base, kUART_TxCompleteFlag);
+
+	/*
+	 * TXFE and TXDC are level interrupts. While the caller waits for the last character to
+	 * shift out of an empty FIFO, interrupt on TXDC instead of TXFE so the ISR is not
+	 * re-entered.
+	 */
+	if (!complete && mcux_iuart_irq_active(base, kUART_TxEmptyEnable, kUART_TxEmptyFlag)) {
+		UART_DisableInterrupts(base, kUART_TxEmptyEnable);
+		UART_EnableInterrupts(base, kUART_TxCompleteEnable);
+	}
+
+	k_spin_unlock(&data->lock, key);
+
+	return complete;
 }
 
 static int mcux_iuart_irq_tx_ready(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
-	uint32_t mask = kUART_TxEmptyEnable;
+	uint32_t mask = MCUX_IUART_TX_IRQS;
 
-	return (UART_GetEnabledInterrupts(get_base(dev)) & mask)
-		&& mcux_iuart_irq_tx_complete(dev);
+	return (UART_GetEnabledInterrupts(get_base(dev)) & mask) &&
+	       UART_GetStatusFlag(get_base(dev), kUART_TxEmptyFlag);
 }
 
 static void mcux_iuart_irq_rx_enable(const struct device *dev)
@@ -160,7 +213,7 @@ static void mcux_iuart_irq_rx_enable(const struct device *dev)
 
 	uint32_t mask = kUART_RxDataReadyEnable;
 
-	UART_EnableInterrupts(get_base(dev), mask);
+	mcux_iuart_irq_mask_update(dev, mask, 0U);
 }
 
 static void mcux_iuart_irq_rx_disable(const struct device *dev)
@@ -169,7 +222,7 @@ static void mcux_iuart_irq_rx_disable(const struct device *dev)
 
 	uint32_t mask = kUART_RxDataReadyEnable;
 
-	UART_DisableInterrupts(get_base(dev), mask);
+	mcux_iuart_irq_mask_update(dev, 0U, mask);
 }
 
 static int mcux_iuart_irq_rx_full(const struct device *dev)
@@ -194,7 +247,7 @@ static void mcux_iuart_irq_err_enable(const struct device *dev)
 	uint32_t mask = kUART_RxOverrunEnable | kUART_ParityErrorEnable |
 			kUART_FrameErrorEnable;
 
-	UART_EnableInterrupts(get_base(dev), mask);
+	mcux_iuart_irq_mask_update(dev, mask, 0U);
 }
 
 static void mcux_iuart_irq_err_disable(const struct device *dev)
@@ -204,14 +257,18 @@ static void mcux_iuart_irq_err_disable(const struct device *dev)
 	uint32_t mask = kUART_RxOverrunEnable | kUART_ParityErrorEnable |
 			kUART_FrameErrorEnable;
 
-	UART_DisableInterrupts(get_base(dev), mask);
+	mcux_iuart_irq_mask_update(dev, 0U, mask);
 }
 
 static int mcux_iuart_irq_is_pending(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
-	return mcux_iuart_irq_tx_ready(dev) || mcux_iuart_irq_rx_pending(dev);
+	UART_Type *base = get_base(dev);
+
+	return mcux_iuart_irq_active(base, kUART_TxEmptyEnable, kUART_TxEmptyFlag) ||
+	       mcux_iuart_irq_active(base, kUART_TxCompleteEnable, kUART_TxCompleteFlag) ||
+	       mcux_iuart_irq_rx_pending(dev);
 }
 
 static void mcux_iuart_irq_callback_set(const struct device *dev,

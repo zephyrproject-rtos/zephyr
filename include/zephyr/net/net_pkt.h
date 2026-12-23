@@ -280,6 +280,12 @@ struct net_pkt {
 #if defined(CONFIG_NET_IPV6_NBR_CACHE)
 	uint8_t ipv6_iface_bound : 1; /* Keep explicit IPv6 interface through resolution. */
 #endif
+#if defined(CONFIG_NET_GRO)
+	uint8_t rx_chksum_ok : 1; /* The transport layer checksum of a received
+				   * packet has been verified, see
+				   * net_pkt_is_rx_chksum_ok().
+				   */
+#endif
 
 	/* bitfield byte alignment boundary */
 
@@ -399,6 +405,13 @@ struct net_pkt {
 	uint16_t vlan_tci;
 #endif /* CONFIG_NET_VLAN */
 
+#if defined(CONFIG_NET_PKT_RX_PAYLOAD_SUM)
+	/* Sum of the network payload of a received packet, from the network
+	 * device. See net_pkt_set_rx_payload_sum().
+	 */
+	uint16_t rx_payload_sum;
+#endif /* CONFIG_NET_PKT_RX_PAYLOAD_SUM */
+
 #if defined(CONFIG_NET_PKT_CONTROL_BLOCK)
 	/* Control block which could be used by any layer */
 	union {
@@ -453,6 +466,11 @@ struct net_pkt {
 	/* Segmentation type, see enum net_gso_type */
 	uint8_t gso_type : 2;
 #endif /* CONFIG_NET_GSO */
+
+#if defined(CONFIG_NET_PKT_RX_PAYLOAD_SUM)
+	/* rx_payload_sum holds a sum */
+	uint8_t rx_payload_sum_valid : 1;
+#endif /* CONFIG_NET_PKT_RX_PAYLOAD_SUM */
 
 	/* @endcond */
 };
@@ -763,6 +781,38 @@ static inline void net_pkt_set_chksum_done(struct net_pkt *pkt,
 					   bool is_chksum_done)
 {
 	pkt->chksum_done = is_chksum_done;
+}
+
+/**
+ * @brief Check if the transport layer checksum of a received packet is verified.
+ *
+ * Receive coalescing verifies the checksum of each segment before it merges
+ * them. The checksum field of a merged packet covers only its first segment,
+ * so the transport layer must not check it again.
+ *
+ * @param pkt Network packet
+ *
+ * @return true if the transport layer checksum has been verified.
+ */
+static inline bool net_pkt_is_rx_chksum_ok(const struct net_pkt *pkt)
+{
+#if defined(CONFIG_NET_GRO)
+	return !!(pkt->rx_chksum_ok);
+#else
+	ARG_UNUSED(pkt);
+
+	return false;
+#endif
+}
+
+static inline void net_pkt_set_rx_chksum_ok(struct net_pkt *pkt, bool is_rx_chksum_ok)
+{
+#if defined(CONFIG_NET_GRO)
+	pkt->rx_chksum_ok = is_rx_chksum_ok;
+#else
+	ARG_UNUSED(pkt);
+	ARG_UNUSED(is_rx_chksum_ok);
+#endif
 }
 
 static inline uint8_t net_pkt_ip_hdr_len(const struct net_pkt *pkt)
@@ -1289,6 +1339,56 @@ static inline void net_pkt_set_ip_reassembled(struct net_pkt *pkt,
 	ARG_UNUSED(reassembled);
 }
 #endif /* CONFIG_NET_IP_FRAGMENT */
+
+/*
+ * A network device can give a received IPv4 packet the one's complement sum
+ * of its payload: the bytes after the IPv4 header, options included in the
+ * header, up to the end of the IPv4 packet, summed as 16-bit words in network
+ * byte order, an odd last byte padded with a zero byte, with no pseudo
+ * header. The value is a number: the bytes 0x12 0x34 sum to 0x1234. The IPv4
+ * reassembly adds the sums of the fragments, so the transport checksum of
+ * the reassembled datagram can be verified without a read of its payload.
+ */
+#if defined(CONFIG_NET_PKT_RX_PAYLOAD_SUM)
+static inline void net_pkt_set_rx_payload_sum(struct net_pkt *pkt, uint16_t sum)
+{
+	pkt->rx_payload_sum = sum;
+	pkt->rx_payload_sum_valid = 1U;
+}
+
+/* Returns true, and the sum, if the packet has one. */
+static inline bool net_pkt_rx_payload_sum(const struct net_pkt *pkt, uint16_t *sum)
+{
+	*sum = pkt->rx_payload_sum;
+
+	return pkt->rx_payload_sum_valid != 0U;
+}
+
+static inline void net_pkt_clear_rx_payload_sum(struct net_pkt *pkt)
+{
+	pkt->rx_payload_sum_valid = 0U;
+}
+#else /* CONFIG_NET_PKT_RX_PAYLOAD_SUM */
+static inline void net_pkt_set_rx_payload_sum(struct net_pkt *pkt, uint16_t sum)
+{
+	ARG_UNUSED(pkt);
+	ARG_UNUSED(sum);
+}
+
+static inline bool net_pkt_rx_payload_sum(const struct net_pkt *pkt, uint16_t *sum)
+{
+	ARG_UNUSED(pkt);
+
+	*sum = 0U;
+
+	return false;
+}
+
+static inline void net_pkt_clear_rx_payload_sum(struct net_pkt *pkt)
+{
+	ARG_UNUSED(pkt);
+}
+#endif /* CONFIG_NET_PKT_RX_PAYLOAD_SUM */
 
 static inline uint8_t net_pkt_priority(const struct net_pkt *pkt)
 {

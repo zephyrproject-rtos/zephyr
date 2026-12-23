@@ -271,6 +271,31 @@ ZTEST(sensor_api, test_sensor_handle_triggers)
 }
 
 /**
+ * @brief Test fetch and get on drivers that leave one of them NULL
+ * @details Verify sensor_sample_fetch(), sensor_sample_fetch_chan() and
+ * sensor_channel_get() return -ENOSYS when the driver leaves the operation
+ * they call NULL, and still reach the other operation. Each device leaves
+ * only one operation NULL, so each wrapper is checked against its own.
+ */
+ZTEST(sensor_api, test_sensor_fetch_get_not_implemented)
+{
+	const struct device *dev_no_fetch = device_get_binding(DUMMY_SENSOR_NAME_NO_FETCH);
+	const struct device *dev_no_get = device_get_binding(DUMMY_SENSOR_NAME_NO_GET);
+	struct sensor_value data;
+
+	zassert_not_null(dev_no_fetch, "failed: dev is null");
+	zassert_not_null(dev_no_get, "failed: dev is null");
+
+	zassert_equal(sensor_sample_fetch(dev_no_fetch), -ENOSYS);
+	zassert_equal(sensor_sample_fetch_chan(dev_no_fetch, SENSOR_CHAN_LIGHT), -ENOSYS);
+	zassert_equal(sensor_channel_get(dev_no_fetch, SENSOR_CHAN_LIGHT, &data), 0);
+
+	zassert_equal(sensor_sample_fetch(dev_no_get), 0);
+	zassert_equal(sensor_sample_fetch_chan(dev_no_get, SENSOR_CHAN_LIGHT), 0);
+	zassert_equal(sensor_channel_get(dev_no_get, SENSOR_CHAN_LIGHT, &data), -ENOSYS);
+}
+
+/**
  * @brief Test unit conversion of sensor module
  * @details Verify helper function to convert acceleration from
  * Gs to m/s^2 and from m/s^2 to Gs.  Verify helper function

@@ -48,9 +48,11 @@ controller and the I3C bus inside the device driver
 initialization function:
 
 #. Initialize the data structure of the I3C controller device
-   driver instance. The usual device defining macros such as
-   :c:macro:`DEVICE_DT_INST_DEFINE` can be used, and the initialization
-   function provided as a parameter to the macro.
+   driver instance. Define the device with
+   :c:macro:`I3C_CONTROLLER_DT_INST_DEFINE` rather than
+   :c:macro:`DEVICE_DT_INST_DEFINE`, so that the controller gets the
+   device state the bus statistics expect, and provide the initialization
+   function as a parameter to the macro.
 
    * The :c:struct:`i3c_addr_slots` and :c:struct:`i3c_dev_list` are
      structures to aid in address assignments and device list management.

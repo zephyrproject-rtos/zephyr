@@ -86,8 +86,20 @@
 	status = "okay";
 };
 
+&gpio6 {
+	pinctrl-0 = <&gpio6_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
 &gpio7 {
 	pinctrl-0 = <&gpio7_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&gpio9 {
+	pinctrl-0 = <&gpio9_default>;
 	pinctrl-names = "default";
 	status = "okay";
 };
@@ -102,6 +114,19 @@
 	pinctrl-0 = <&lpgpio_default>;
 	pinctrl-names = "default";
 	status = "okay";
+};
+
+&i2c1 {
+	pinctrl-0 = <&i2c1_default>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	gt911: gt911@5d {
+		compatible = "goodix,gt911";
+		reg = <0x5d>;
+		reset-gpios = <&gpio6 5 GPIO_ACTIVE_LOW>;
+		irq-gpios = <&gpio9 4 GPIO_ACTIVE_HIGH>;
+	};
 };
 
 &i3c0 {

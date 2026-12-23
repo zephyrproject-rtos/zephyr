@@ -32,7 +32,7 @@ tests:
       or dt_compat_enabled("st,stm32-ospi-nor")
       or dt_compat_enabled("st,stm32-xspi-nor")
     integration_platforms:
-      - stm32h573i_dk
+      - stm32u5g9j_dk2
     extra_configs:
       - CONFIG_FLASH_STM32_NOR_MEMMAP=y
     harness: console

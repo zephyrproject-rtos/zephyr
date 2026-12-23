@@ -49,6 +49,10 @@ Libraries / Subsystems
     architecture block, version 3, when
     :kconfig:option:`CONFIG_EXTRA_EXCEPTION_INFO` is enabled. The gdbstub
     coredump decoder was updated accordingly.
+  * xtensa: on cores with an MPU, the reset vector programs the MPU from an
+    ``__xt_mpu_init_table`` / ``__xt_mpu_init_table_size`` table when the SoC or
+    application provides one, as the Cadence XTOS reset vector does, instead of
+    always setting up the default map.
 
   * RV64 RAM images can carry a :ref:`RISC-V boot Image header <riscv-boot-image>`
     for loaders such as Xen.
@@ -57,14 +61,28 @@ Libraries / Subsystems
     its version and supported extensions, including when using Zephyr's
     built-in machine-mode runtime.
 
+  * riscv: On ESP32-P4 v3.x, several threads can use the PIE vector registers and the
+    hardware loop registers when
+    :kconfig:option:`CONFIG_RISCV_CUSTOM_ESPRESSIF_PIE_SHARING` is enabled. Both are enabled
+    for a thread on its first use, and PIE registers are switched lazily between threads.
+
   * xtensa: Thread-local storage can now be used on cores without a THREADPTR
     register, such as sample_controller32, by enabling
     :kconfig:option:`CONFIG_XTENSA_EMULATED_TLS`. Userspace is not supported in
-    this mode.
+    this mode. The option also enables thread-local storage with xt-clang, which
+    only supports emulated TLS.
 
   * xtensa: :c:func:`barrier_dsync_fence_full` now emits ``EXTW`` and
     :c:func:`barrier_isync_fence_full` ``ISYNC``, and the barrier API emits
     fences with XCC too.
+
+  * xtensa: Suspend-to-RAM (:kconfig:option:`CONFIG_PM_S2RAM`) is now supported on
+    single-core Xtensa targets that build the Zephyr reset vector.
+
+* Base64
+
+  * :c:func:`base64url_encode` and :c:func:`base64url_decode` for the URL and filename safe
+    alphabet of RFC 4648 section 5.
 
 * Bluetooth
 
@@ -103,6 +121,12 @@ Libraries / Subsystems
     server can respond to a read or write request after the attribute method has
     returned, for an attribute whose value it cannot produce right away, see
     :ref:`bt_gatt`.
+  * With :kconfig:option:`CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE` (experimental) the Host uses the
+    encryption commands and events of Bluetooth Core Specification 7.0 when the Controller
+    supports them, which report the MIC length and the use of the Encryption Key Schedule. The
+    Host reports the MIC length of a connection in :c:member:`bt_security_info.mic_length`, which
+    only exists with this option. With a Controller in the same build, the option needs that
+    Controller to support the Encryption Key Schedule.
   * The ``bt_mcp_media_control_server_`` API controls the local media player and
     replaces the removed ``media_proxy_`` API, see the :ref:`migration guide
     <migration_4.6>`.
@@ -118,6 +142,15 @@ Libraries / Subsystems
 
   * Display timings can be read and set at runtime with
     :c:func:`display_get_timing` and :c:func:`display_set_timing`.
+
+* DFU
+
+  * Added :kconfig:option:`CONFIG_MCUBOOT_ACTIVE_SLOT_FROM_BLINFO` to determine the active image
+    slot at runtime via MCUboot blinfo retention data. This option is required (and enabled by
+    default) for RAM_LOAD bootloader modes. (:github:`120323`)
+
+  * Deprecated :c:func:`boot_fetch_active_slot` in favor of :c:func:`boot_fetch_active_slot_area_id`
+    (:github:`120323`).
 
 * FIDO2
 
@@ -188,11 +221,23 @@ Libraries / Subsystems
   * TF-PSA-Crypto was updated to version 1.1.2. Release notes (including security fixes) can be
     found `here <https://github.com/Mbed-TLS/TF-PSA-Crypto/releases/tag/tf-psa-crypto-1.1.2>`_.
 
+* MIDI
+
+  * Added a transport-independent MIDI 1.0 byte-stream to UMP translation library
+    (:kconfig:option:`CONFIG_MIDI2_MIDI1_UMP`, ``<zephyr/audio/midi1_ump.h>``) supporting
+    running status, interleaved System Real-Time messages, SysEx7 framing, and 14-bit value
+    helpers.
+
 * Network buffers
 
   * :c:macro:`NET_BUF_POOL_FIXED_ALIGN_DEFINE` defines a fixed pool whose buffer data is aligned
     to a given alignment. The data of heap pool buffers is now aligned for any type
     (``max_align_t``), which costs a few bytes of heap per buffer.
+
+* Memory Management
+
+  * The memref API provides reference counted memory allocations that can have several
+    simultaneous owners (see :ref:`memref`).
 
 * Networking
 
@@ -237,6 +282,12 @@ Libraries / Subsystems
     :kconfig:option:`CONFIG_HTTP_SERVER` now implies :kconfig:option:`CONFIG_NET_CONTEXT_LINGER`,
     which adds a semaphore and the linger option to each network context and a delayed work item to
     each TCP connection.
+  * HTTP server: the new :kconfig:option:`CONFIG_HTTP_SERVER_RESPONSE_SEND_TIMEOUT` limits the
+    time that the server waits in send calls for the answer to one batch of received data. A client
+    that takes a little data before each send timeout can keep the server thread, and thus all
+    other clients, for the whole response. The default 0 gives no limit. Set a limit, for example
+    30 seconds, for a server that untrusted clients can reach. The server then also drops a
+    response that needs more time than the limit to go out on a slow link.
   * The :ref:`IEEE 1588 PTP stack <ptp_interface>` can join a domain selected at build time and
     filters received messages by domain number. PTP instances using different domain numbers can
     share a network.
@@ -309,6 +360,9 @@ Libraries / Subsystems
     whitepaper. Their ``AuthorizationKey`` configuration key is not implemented, see
     :ref:`ocpp_basic_auth`.
   * mDNS: Reverse lookups are now answered.
+  * mDNS: :c:func:`mdns_responder_foreach_ext_record` walks the records registered with
+    :c:func:`mdns_responder_set_ext_records`, and the ``net dns list`` shell command lists them
+    next to the static DNS-SD records.
   * CoAP server: a resource can require OSCORE on a service that also serves requests
     without it, with :c:member:`coap_resource.oscore_required`. A resource handler gets the
     OSCORE context of a protected request in :c:member:`coap_packet.oscore_ctx`. An OSCORE
@@ -351,6 +405,15 @@ Libraries / Subsystems
       :c:macro:`NPF_ICMPV4_TYPE_MATCH`, :c:macro:`NPF_ICMPV6_TYPE_MATCH` and
       :c:macro:`NPF_IGMP_MATCH`, for example to drop echo requests or router advertisements on
       an interface.
+    * The rules can tell the packets that the IP stack has reassembled from fragments from the
+      other ones with the new conditions :c:macro:`NPF_IP_REASSEMBLED_MATCH` and
+      :c:macro:`NPF_IP_REASSEMBLED_UNMATCH`.
+    * The rules can tell the fragments of an IP packet from the other packets with the new
+      conditions :c:macro:`NPF_IP_FRAGMENT_MATCH` and :c:macro:`NPF_IP_FRAGMENT_UNMATCH`, for
+      example to drop them or to get each packet once, whether it was fragmented or not.
+    * The rules of all rule lists can limit the rate of the packets they match with the new
+      conditions :c:macro:`NPF_RATE_LIMIT` and :c:macro:`NPF_RATE_LIMIT_OVER`, for example to
+      answer a limited number of ping requests per second only.
 
     See :ref:`net_pkt_filter_interface`.
 
@@ -367,6 +430,11 @@ Libraries / Subsystems
     window. The RTO is kept between :kconfig:option:`CONFIG_NET_TCP_MIN_RTO` and
     :kconfig:option:`CONFIG_NET_TCP_MAX_RTO`. The retransmissions, and so the time until an
     unanswered connection fails with ``-ETIMEDOUT``, grow with the RTO of the connection.
+  * TCP data segments of one connection that arrive together can be merged into one packet
+    before the IP layer when the experimental :kconfig:option:`CONFIG_NET_GRO` is enabled, so
+    the IP and TCP input run once for them. Segments are merged only when they wait in an RX
+    traffic class queue together, so a lightly loaded link is not delayed. Packet capture and
+    packet sockets still see every frame.
   * TCP can send the payload of a segment from views into its send queue instead of copying it a
     second time, when :kconfig:option:`CONFIG_NET_TCP_TX_SEGMENT_VIEWS` is enabled. The option
     is disabled by default. Only interfaces whose driver allows it with
@@ -407,8 +475,9 @@ Libraries / Subsystems
     * Added an experimental native driver for the Infineon AIROC CYW43439 and CYW55500, enabled
       with :kconfig:option:`CONFIG_WIFI_AIROC_NATIVE`. It talks to the device over SDIO or gSPI
       itself instead of through the Wi-Fi Host Driver library, and is a station with open,
-      WPA-PSK and WPA2-PSK security, and WPA3-SAE on CYW43439. The driver based on the library
-      stays the default.
+      WPA-PSK and WPA2-PSK security, and WPA3-SAE on CYW43439. Optionally, a WPA auto personal
+      join scans for the network and uses the security it offers, and a connect request can
+      name the access point and channel. The driver based on the library stays the default.
 
   * SNMP
 
@@ -561,6 +630,11 @@ Other notable changes
     recovery. This applies to all RW6xx boards using the default clock
     initialization, including builds without system power management. See the
     :ref:`migration guide <migration_4.6>` for downstream voltage configuration.
+
+* Raspberry Pi
+
+  * RP2040 now supports 200 MHz system and peripheral clocks. The default remains 125 MHz.
+    Use the :ref:`snippet-rp2040-200mhz` snippet to enable 200 MHz operation.
 
 * Sensors
 

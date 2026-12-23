@@ -1034,7 +1034,7 @@ static usb_phy_config_struct_t phy_config_##n = {					\
 		k_thread_name_set(&priv->thread_data, dev->name);			\
 	}										\
 											\
-	static struct udc_mcux_config priv_config_##n = {				\
+	static const struct udc_mcux_config priv_config_##n = {				\
 		DEVICE_MMIO_NAMED_ROM_INIT(reg_base, DT_DRV_INST(n)),			\
 		.irq_enable_func = udc_irq_enable_func##n,				\
 		.irq_disable_func = udc_irq_disable_func##n,				\

@@ -9,6 +9,7 @@ zephyr_library_sources(
 )
 zephyr_library_sources_ifdef(CONFIG_AIROC_WIFI_BUS_SDIO airoc_sdio.c)
 zephyr_library_sources_ifdef(CONFIG_AIROC_WIFI_BUS_SPI airoc_gspi.c)
+zephyr_library_sources_ifdef(CONFIG_WIFI_AIROC_HOST_SCAN_CACHE airoc_cache.c)
 
 # Firmware and regulatory (CLM) blobs and the NVRAM text of the board's module
 # come from the Infineon HAL module.
@@ -50,14 +51,24 @@ set(clm "${clm}/COMPONENT_${clm_dir}/${clm_name}")
 set(gen_dir "${CMAKE_CURRENT_BINARY_DIR}/generated")
 zephyr_library_include_directories("${gen_dir}")
 if(CONFIG_BUILD_ONLY_NO_BLOBS)
-  # Compile-only builds get empty images, and a driver that does not start.
-  foreach(inc airoc_fw.inc airoc_clm.inc airoc_nvram.inc)
+  # Compile-only builds get empty firmware and CLM images, and a driver that
+  # does not start.
+  foreach(inc airoc_fw.inc airoc_clm.inc)
     file(WRITE "${gen_dir}/${inc}" "")
   endforeach()
 else()
   zephyr_blobs_verify(FILES "${fw}" "${clm}" REQUIRED)
   generate_inc_file_for_target("${ZEPHYR_CURRENT_LIBRARY}" "${fw}" "${gen_dir}/airoc_fw.inc")
   generate_inc_file_for_target("${ZEPHYR_CURRENT_LIBRARY}" "${clm}" "${gen_dir}/airoc_clm.inc")
-  generate_inc_file_for_target("${ZEPHYR_CURRENT_LIBRARY}" "${nvram}/${nvram_file}"
-                               "${gen_dir}/airoc_nvram.inc")
 endif()
+
+# The NVRAM text is source, not a blob, so every build packs it. The firmware
+# takes it as zero-ended entries padded to whole words.
+add_custom_command(
+  OUTPUT "${gen_dir}/airoc_nvram.bin"
+  COMMAND "${PYTHON_EXECUTABLE}" "${ZEPHYR_BASE}/scripts/build/kv2bin.py"
+          --file "${nvram}/${nvram_file}" --output "${gen_dir}/airoc_nvram.bin" --align 4
+  DEPENDS "${nvram}/${nvram_file}" "${ZEPHYR_BASE}/scripts/build/kv2bin.py"
+)
+generate_inc_file_for_target("${ZEPHYR_CURRENT_LIBRARY}" "${gen_dir}/airoc_nvram.bin"
+                             "${gen_dir}/airoc_nvram.inc")

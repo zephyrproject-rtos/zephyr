@@ -540,6 +540,50 @@ static void telnet_restart_server(void)
 	}
 }
 
+#if defined(CONFIG_SHELL_TELNET_KEEPALIVE)
+BUILD_ASSERT((uint64_t)CONFIG_SHELL_TELNET_KEEPALIVE_IDLE *
+	     CONFIG_SYS_CLOCK_TICKS_PER_SEC <= (uint64_t)K_TICK_MAX,
+	     "CONFIG_SHELL_TELNET_KEEPALIVE_IDLE exceeds kernel timeout range");
+BUILD_ASSERT((uint64_t)CONFIG_SHELL_TELNET_KEEPALIVE_INTVL *
+	     CONFIG_SYS_CLOCK_TICKS_PER_SEC <= (uint64_t)K_TICK_MAX,
+	     "CONFIG_SHELL_TELNET_KEEPALIVE_INTVL exceeds kernel timeout range");
+
+static void telnet_configure_keepalive(int sock)
+{
+	static const struct {
+		int optname;
+		int value;
+	} tcp_opts[] = {
+		{ ZSOCK_TCP_KEEPIDLE, CONFIG_SHELL_TELNET_KEEPALIVE_IDLE },
+		{ ZSOCK_TCP_KEEPINTVL, CONFIG_SHELL_TELNET_KEEPALIVE_INTVL },
+		{ ZSOCK_TCP_KEEPCNT, CONFIG_SHELL_TELNET_KEEPALIVE_CNT },
+	};
+	int on = 1;
+
+	/* Configure probe timers before enabling SO_KEEPALIVE so Zephyr's
+	 * native TCP stack starts the keepalive timer once with the intended
+	 * values.
+	 */
+	for (size_t i = 0; i < ARRAY_SIZE(tcp_opts); i++) {
+		if (zsock_setsockopt(sock, NET_IPPROTO_TCP, tcp_opts[i].optname,
+				     &tcp_opts[i].value, sizeof(tcp_opts[i].value)) < 0) {
+			LOG_WRN("Telnet keepalive option %d not set (%d)",
+				tcp_opts[i].optname, -errno);
+		}
+	}
+
+	if (zsock_setsockopt(sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_KEEPALIVE,
+			     &on, sizeof(on)) < 0) {
+		LOG_WRN("Telnet keepalive not enabled (%d)", -errno);
+	}
+}
+#else
+static inline void telnet_configure_keepalive(int sock)
+{
+	ARG_UNUSED(sock);
+}
+#endif
+
 static void telnet_accept(struct zsock_pollfd *pollfd)
 {
 	int sock, ret = 0;
@@ -559,6 +603,8 @@ static void telnet_accept(struct zsock_pollfd *pollfd)
 		LOG_ERR("Telnet client already connected.");
 		goto error;
 	}
+
+	telnet_configure_keepalive(sock);
 
 	k_mutex_lock(&sh_telnet->tx_lock, K_FOREVER);
 
@@ -623,6 +669,10 @@ static void telnet_server_cb(struct net_socket_service_event *evt)
 
 		if (ret == -ENETDOWN) {
 			LOG_INF("Network is down");
+		} else if (IS_ENABLED(CONFIG_SHELL_TELNET_KEEPALIVE) &&
+			   ret == -ETIMEDOUT &&
+			   evt->event.fd == sh_telnet->fds[SOCK_ID_CLIENT].fd) {
+			LOG_INF("Telnet client connection timed out");
 		} else {
 			LOG_ERR("Telnet socket %d error (%d)", evt->event.fd, ret);
 		}

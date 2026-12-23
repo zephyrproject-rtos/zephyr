@@ -224,7 +224,7 @@ static void mqtt_event_handler(struct mqtt_client *const client, const struct mq
 		LOG_INF("SUBACK packet ID: %d", evt->param.suback.message_id);
 		break;
 
-	case MQTT_EVT_PUBLISH:
+	case MQTT_EVT_PUBLISH: {
 		const struct mqtt_publish_param *p = &evt->param.publish;
 
 		if (p->message.topic.qos == MQTT_QOS_1_AT_LEAST_ONCE) {
@@ -240,6 +240,8 @@ static void mqtt_event_handler(struct mqtt_client *const client, const struct mq
 		}
 
 		on_mqtt_publish(client, evt);
+		break;
+	}
 
 	default:
 		break;

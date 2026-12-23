@@ -193,6 +193,7 @@ if(CONFIG_SOC_FLASH_GD32)
 
 # zephyr-keep-sorted-start
   zephyr_library_sources_ifdef(CONFIG_GD32_NV_FLASH_F527 flash_gd32_f527.c)
+  zephyr_library_sources_ifdef(CONFIG_GD32_NV_FLASH_H73X_75X flash_gd32_h73x_75x.c)
   zephyr_library_sources_ifdef(CONFIG_GD32_NV_FLASH_V1 flash_gd32_v1.c)
   zephyr_library_sources_ifdef(CONFIG_GD32_NV_FLASH_V2 flash_gd32_v2.c)
   zephyr_library_sources_ifdef(CONFIG_GD32_NV_FLASH_V3 flash_gd32_v3.c)

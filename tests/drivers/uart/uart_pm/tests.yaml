@@ -23,16 +23,18 @@ common:
   harness_config:
     fixture: gpio_loopback
   depends_on: gpio
-  integration_platforms:
-    - nrf52840dk/nrf52840
 tests:
   drivers.uart.pm:
+    integration_platforms:
+      - nrf52840dk/nrf52840
     extra_configs:
       - CONFIG_UART_INTERRUPT_DRIVEN=n
       - CONFIG_UART_ASYNC_API=n
       - CONFIG_UART_0_ENHANCED_POLL_OUT=n
 
   drivers.uart.pm.no_rxpin:
+    integration_platforms:
+      - nrf52840dk/nrf52840
     extra_configs:
       - CONFIG_UART_INTERRUPT_DRIVEN=n
       - CONFIG_UART_ASYNC_API=n
@@ -54,6 +56,8 @@ tests:
       - ophelia4ev/nrf54l15/cpuapp
 
   drivers.uart.pm.enhanced_poll:
+    integration_platforms:
+      - nrf52840dk/nrf52840
     extra_configs:
       - CONFIG_UART_INTERRUPT_DRIVEN=n
       - CONFIG_UART_ASYNC_API=n
@@ -70,6 +74,8 @@ tests:
       - ophelia4ev/nrf54l15/cpuapp
 
   drivers.uart.pm.int_driven:
+    integration_platforms:
+      - nrf52840dk/nrf52840
     extra_configs:
       - CONFIG_UART_INTERRUPT_DRIVEN=y
       - CONFIG_UART_0_INTERRUPT_DRIVEN=y
@@ -77,6 +83,8 @@ tests:
       - CONFIG_UART_0_ENHANCED_POLL_OUT=n
 
   drivers.uart.pm.int_driven.enhanced_poll:
+    integration_platforms:
+      - nrf52840dk/nrf52840
     extra_configs:
       - CONFIG_UART_INTERRUPT_DRIVEN=y
       - CONFIG_UART_0_INTERRUPT_DRIVEN=y
@@ -91,6 +99,8 @@ tests:
       - ophelia4ev/nrf54l15/cpuapp
 
   drivers.uart.pm.async:
+    integration_platforms:
+      - nrf52840dk/nrf52840
     extra_configs:
       - CONFIG_UART_INTERRUPT_DRIVEN=n
       - CONFIG_UART_ASYNC_API=y
@@ -98,6 +108,8 @@ tests:
       - CONFIG_UART_0_ENHANCED_POLL_OUT=n
 
   drivers.uart.pm.async.enhanced_poll:
+    integration_platforms:
+      - nrf52840dk/nrf52840
     extra_configs:
       - CONFIG_UART_INTERRUPT_DRIVEN=n
       - CONFIG_UART_ASYNC_API=y

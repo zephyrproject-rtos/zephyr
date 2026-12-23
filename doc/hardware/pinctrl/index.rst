@@ -57,9 +57,13 @@ drivers. For example, pull-up/down resistors can usually be enabled by both the
 pin control driver and the GPIO driver. In Zephyr context, the pin control
 driver purpose is to perform peripheral signal multiplexing and configuration of
 other pin parameters required for the correct operation of that peripheral.
-Therefore, the main users of the pin control driver are SoC peripherals. In
-contrast, GPIO drivers are for general purpose control of a pin, that is, when
-its logic level is read or controlled manually.
+Therefore, the main users of the pin control driver are SoC peripherals (such
+as I2C, SPI, or UART), which rely on devicetree ``pinctrl`` nodes to describe
+their required multiplexing and pin configuration. In contrast, GPIO drivers
+are for general purpose control of a pin, that is, when its logic level is
+read or controlled manually, and are responsible for configuring pins
+(including multiplexing, pull-ups, and pull-downs) directly without devicetree
+``pinctrl`` nodes.
 
 State model
 ***********

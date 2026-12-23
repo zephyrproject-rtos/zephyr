@@ -18,6 +18,7 @@
 #include <zephyr/drivers/bluetooth.h>
 #include <zephyr/kernel.h>
 #include <zephyr/net_buf.h>
+#include <zephyr/settings/settings.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/ztest.h>
@@ -134,7 +135,9 @@ static void read_bd_addr(struct net_buf *buf, struct net_buf **evt, uint8_t len,
 
 	rp = cmd_complete(evt, sizeof(*rp), opcode);
 	rp->status = BT_HCI_ERR_SUCCESS;
-	(void)memset(&rp->bdaddr, 0x11, sizeof(rp->bdaddr));
+
+	/* Force the host to generate its own identity in the settings tests. */
+	(void)memset(&rp->bdaddr, IS_ENABLED(CONFIG_BT_SETTINGS) ? 0 : 0x11, sizeof(rp->bdaddr));
 }
 
 static void le_read_local_features(struct net_buf *buf, struct net_buf **evt, uint8_t len,
@@ -364,6 +367,47 @@ static DEVICE_API(bt_hci, driver_api) = {
 
 DT_INST_FOREACH_STATUS_OKAY(TEST_DEVICE_INIT)
 
+#if defined(CONFIG_BT_SETTINGS)
+ZTEST_SUITE(bt_id_settings, NULL, NULL, NULL, NULL, NULL);
+
+static ZTEST(bt_id_settings, test_identity_persists)
+{
+	bt_addr_le_t addr;
+	size_t count = 1U;
+
+	zassert_ok(bt_enable(NULL), "Bluetooth init failed");
+	zassert_ok(settings_delete("bt/id"), "Failed to clear the stored identity");
+	zassert_ok(settings_load(), "Failed to load Bluetooth settings");
+	bt_id_get(&addr, &count);
+	zassert_equal(count, 1U, "Expected exactly one default identity");
+	zassert_equal(addr.type, BT_ADDR_LE_RANDOM, "Generated identity is not random");
+	zassert_ok(bt_disable(), "Bluetooth disable failed");
+
+	if (IS_ENABLED(CONFIG_BT_PRIVACY)) {
+		/* Simulate a stored identity from firmware without privacy. */
+		zassert_ok(settings_delete("bt/irk"), "Failed to clear the stored IRK");
+	}
+
+	bt_addr_le_t restored;
+
+	zassert_ok(bt_enable(NULL), "Bluetooth re-init failed");
+	zassert_ok(settings_load(), "Failed to reload Bluetooth settings");
+	bt_id_get(&restored, &count);
+	zassert_equal(count, 1U, "Expected exactly one restored identity");
+	zassert_true(bt_addr_le_eq(&restored, &addr), "The restored identity address changed");
+
+	zassert_ok(bt_disable(), "Bluetooth disable failed");
+
+	if (IS_ENABLED(CONFIG_BT_PRIVACY)) {
+		const uint8_t zero_irk[BT_IRK_SIZE] = {0};
+		uint8_t irk[BT_IRK_SIZE];
+
+		zassert_equal(settings_load_one("bt/irk", irk, sizeof(irk)), sizeof(irk),
+			      "Failed to read the regenerated IRK");
+		zassert_false(util_memeq(irk, zero_irk, sizeof(irk)), "Regenerated IRK is zero");
+	}
+}
+#else
 static bt_addr_le_t test_addr(uint8_t value)
 {
 	bt_addr_le_t addr = {
@@ -1128,3 +1172,4 @@ static ZTEST(bt_hci_public_addr, test_public_addr_reaches_the_driver)
 
 	zassert_ok(bt_disable(), "Bluetooth disable failed");
 }
+#endif /* CONFIG_BT_SETTINGS */

@@ -40,9 +40,10 @@ answer has to carry the service record and the address with it, so that naming
 an instance was enough and no second lookup is needed. A query for a service
 type nothing offers is not answered.
 
-The last test records how an answer to a legacy unicast query differs from what
-:rfc:`6762` section 6.7 asks, rather than asserting the standard and leaving a
-test that fails until somebody gets to it. See :ref:`ttcn3_known_gaps`.
+The last test asks from an ephemeral port, as a resolver that knows nothing of
+multicast DNS does, and checks that the answer has the form :rfc:`6762` section
+6.7 asks for: the query's identifier and question repeated, no cache flush bit,
+and a time to live of at most ten seconds on every record.
 
 Queries go to the multicast DNS group address, so anything else on the link
 that speaks multicast DNS answers them too. The suite skips those answers

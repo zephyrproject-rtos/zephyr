@@ -7282,7 +7282,7 @@ function(add_llext_target target_name)
       ${LLEXT_APPEND_FLAGS}
     )
 
-  elseif(CONFIG_LLEXT_TYPE_ELF_SHAREDLIB)
+  elseif(CONFIG_LLEXT_TYPE_ELF_SHAREDLIB AND NOT CONFIG_ARCH_HAS_LLEXT_ET_DYN)
 
     # Create a shared library
     add_library(${llext_lib_target} EXCLUDE_FROM_ALL SHARED ${source_files})
@@ -7295,6 +7295,40 @@ function(add_llext_target target_name)
     target_link_options(${llext_lib_target} PRIVATE
       ${LLEXT_APPEND_FLAGS}
     )
+
+  elseif(CONFIG_LLEXT_TYPE_ELF_SHAREDLIB)
+
+    add_executable(${llext_lib_target} EXCLUDE_FROM_ALL ${source_files})
+    target_link_options(${llext_lib_target} PRIVATE
+      -shared
+      -nostdlib
+      -nodefaultlibs
+      -nostartfiles
+      ${LLEXT_SHAREDLIB_LINK_FLAGS}
+      ${LLEXT_APPEND_FLAGS}
+      $<TARGET_PROPERTY:linker,llext_shared_linker>
+      $<TARGET_PROPERTY:linker,llext_shared_undefined>
+      # Separate pages for W^X, norelro keeps the GOT and .data contiguous
+      $<TARGET_PROPERTY:linker,llext_shared_layout>
+    )
+    if("${LINKER}" STREQUAL "lld")
+      # The compiler driver default linker is not always lld
+      target_link_options(${llext_lib_target} PRIVATE -fuse-ld=lld)
+    endif()
+    get_target_property(llext_shared_supported linker llext_shared_supported)
+    # Kconfig cannot see linker properties, so catch a mismatch here.
+    # TODO: expose linker capabilities to Kconfig.
+    if(NOT llext_shared_supported)
+      message(FATAL_ERROR
+        "CONFIG_LLEXT_TYPE_ELF_SHAREDLIB is enabled, but linker '${LINKER}' "
+        "does not set llext_shared_supported"
+      )
+    endif()
+    set_target_properties(${llext_lib_target} PROPERTIES
+      RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/llext
+      SUFFIX ".so"
+    )
+    set(llext_lib_output $<TARGET_FILE:${llext_lib_target}>)
 
   endif()
 
@@ -7337,7 +7371,8 @@ function(add_llext_target target_name)
   add_custom_command(
     OUTPUT ${llext_pkg_input}
     COMMAND "$<IF:${has_post_build_cmds},${noop_cmd},${copy_cmd}>"
-    DEPENDS ${llext_proc_target}
+    # A phony dependency is order-only and would leave the packaged ELF stale.
+    DEPENDS ${llext_proc_target} ${llext_lib_output}
     COMMAND_EXPAND_LISTS
   )
 

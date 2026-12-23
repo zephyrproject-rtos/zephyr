@@ -12,30 +12,8 @@
 
 #ifdef CONFIG_CRYPTO_MBEDTLS_SHIM
 #define CRYPTO_DRV_NAME CONFIG_CRYPTO_MBEDTLS_SHIM_DRV_NAME
-#elif DT_HAS_COMPAT_STATUS_OKAY(microchip_sha_g1_crypto)
-#define CRYPTO_DEV_COMPAT microchip_sha_g1_crypto
-#elif DT_HAS_COMPAT_STATUS_OKAY(renesas_smartbond_crypto)
-#define CRYPTO_DEV_COMPAT renesas_smartbond_crypto
-#elif DT_HAS_COMPAT_STATUS_OKAY(st_stm32_hash)
-#define CRYPTO_DEV_COMPAT st_stm32_hash
-#elif DT_HAS_COMPAT_STATUS_OKAY(espressif_esp32_sha)
-#define CRYPTO_DEV_COMPAT espressif_esp32_sha
-#elif DT_HAS_COMPAT_STATUS_OKAY(nxp_s32_crypto_hse_mu)
-#define CRYPTO_DEV_COMPAT nxp_s32_crypto_hse_mu
-#elif DT_HAS_COMPAT_STATUS_OKAY(raspberrypi_pico_sha256)
-#define CRYPTO_DEV_COMPAT raspberrypi_pico_sha256
-#elif DT_HAS_COMPAT_STATUS_OKAY(sifli_sf32lb_crypto)
-#define CRYPTO_DEV_COMPAT sifli_sf32lb_crypto
-#elif DT_HAS_COMPAT_STATUS_OKAY(bflb_sec_eng_sha)
-#define CRYPTO_DEV_COMPAT bflb_sec_eng_sha
-#elif DT_HAS_COMPAT_STATUS_OKAY(realtek_bee_sha256)
-#define CRYPTO_DEV_COMPAT realtek_bee_sha256
-#elif CONFIG_CRYPTO_INFINEON_MXCRYPTOLITE
-#define CRYPTO_DEV_COMPAT infineon_mxcryptolite_crypto
-#elif CONFIG_CRYPTO_INFINEON_MXCRYPTO
-#define CRYPTO_DEV_COMPAT infineon_mxcrypto_crypto
-#elif CONFIG_CRYPTO_IT51XXX_SHA
-#define CRYPTO_DEV_COMPAT ite_it51xxx_sha
+#elif DT_HAS_CHOSEN(zephyr_crypto_hash) && DT_NODE_HAS_STATUS_OKAY(DT_CHOSEN(zephyr_crypto_hash))
+#define CRYPTO_DEV_NODE DT_CHOSEN(zephyr_crypto_hash)
 #else
 #error "You need to enable one crypto device"
 #endif
@@ -381,7 +359,7 @@ static inline const struct device *get_crypto_dev(void)
 #ifdef CRYPTO_DRV_NAME
 	const struct device *dev = device_get_binding(CRYPTO_DRV_NAME);
 #else
-	const struct device *dev = DEVICE_DT_GET_ONE(CRYPTO_DEV_COMPAT);
+	const struct device *dev = DEVICE_DT_GET(CRYPTO_DEV_NODE);
 #endif
 	return dev;
 }
@@ -448,52 +426,53 @@ static const uint8_t *inputs[] = {test1, test2, test3, test4, test5, test6, test
 static const size_t in_lens[] = {sizeof(test1), sizeof(test2), sizeof(test3), sizeof(test4),
 				 sizeof(test5), sizeof(test6), sizeof(test7)};
 
-ZTEST(crypto_hash, test_sha224)
+ZTEST(crypto_hash_sha, test_sha224)
 {
 	run_vector_set(CRYPTO_HASH_ALGO_SHA224, 28, inputs, in_lens,
 		       (const uint8_t *const *)sha224_results_ptrs, 7);
 }
 
-ZTEST(crypto_hash, test_sha256)
+ZTEST(crypto_hash_sha, test_sha256)
 {
 	run_vector_set(CRYPTO_HASH_ALGO_SHA256, 32, inputs, in_lens,
 		       (const uint8_t *const *)sha256_results_ptrs, 7);
 }
 
-ZTEST(crypto_hash, test_sha384)
+ZTEST(crypto_hash_sha, test_sha384)
 {
 	run_vector_set(CRYPTO_HASH_ALGO_SHA384, 48, inputs, in_lens,
 		       (const uint8_t *const *)sha384_results_ptrs, 7);
 }
 
-ZTEST(crypto_hash, test_sha512)
+ZTEST(crypto_hash_sha, test_sha512)
 {
 	run_vector_set(CRYPTO_HASH_ALGO_SHA512, 64, inputs, in_lens,
 		       (const uint8_t *const *)sha512_results_ptrs, 7);
 }
 
-ZTEST(crypto_hash, test_sha3_224)
+ZTEST(crypto_hash_sha3, test_sha3_224)
 {
 	run_vector_set(CRYPTO_HASH_ALGO_SHA3_224, 28, inputs, in_lens,
 		       (const uint8_t *const *)sha3_224_results_ptrs, 7);
 }
 
-ZTEST(crypto_hash, test_sha3_256)
+ZTEST(crypto_hash_sha3, test_sha3_256)
 {
 	run_vector_set(CRYPTO_HASH_ALGO_SHA3_256, 32, inputs, in_lens,
 		       (const uint8_t *const *)sha3_256_results_ptrs, 7);
 }
 
-ZTEST(crypto_hash, test_sha3_384)
+ZTEST(crypto_hash_sha3, test_sha3_384)
 {
 	run_vector_set(CRYPTO_HASH_ALGO_SHA3_384, 48, inputs, in_lens,
 		       (const uint8_t *const *)sha3_384_results_ptrs, 7);
 }
 
-ZTEST(crypto_hash, test_sha3_512)
+ZTEST(crypto_hash_sha3, test_sha3_512)
 {
 	run_vector_set(CRYPTO_HASH_ALGO_SHA3_512, 64, inputs, in_lens,
 		       (const uint8_t *const *)sha3_512_results_ptrs, 7);
 }
 
-ZTEST_SUITE(crypto_hash, NULL, NULL, NULL, NULL, NULL);
+ZTEST_SUITE(crypto_hash_sha, NULL, NULL, NULL, NULL, NULL);
+ZTEST_SUITE(crypto_hash_sha3, NULL, NULL, NULL, NULL, NULL);

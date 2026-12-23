@@ -159,7 +159,7 @@ ZTEST(modem_backend_tty_suite, test_receive_ready_event_raised)
 	k_sleep(TEST_MODEM_BACKEND_TTY_OP_DELAY);
 
 	result = atomic_test_bit(&tty_pipe_events, TEST_MODEM_BACKEND_TTY_PIPE_EVENT_RRDY_BIT);
-	zassert_true(result == true, "Receive ready evennt not set");
+	zassert_true(result == true, "Receive ready event not set");
 }
 
 ZTEST(modem_backend_tty_suite, test_receive)

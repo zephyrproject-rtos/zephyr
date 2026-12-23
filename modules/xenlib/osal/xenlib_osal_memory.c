@@ -8,7 +8,7 @@
  *
  */
 #include <xenlib_osal_platform.h>
-#include <zephyr/arch/cache.h>
+#include <zephyr/cache.h>
 #include <zephyr/kernel/mm.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/device_mmio.h>
@@ -68,7 +68,7 @@ void xenlib_osal_unmap_phys_memory(void *vaddr, size_t size)
 
 int xenlib_osal_dcache_flush_and_invd_range(void *addr, size_t size)
 {
-	return cache_data_flush_and_invd_range(addr, size);
+	return sys_cache_data_flush_and_invd_range(addr, size);
 }
 
 uint32_t xenlib_osal_be32_to_cpu(uint32_t value)

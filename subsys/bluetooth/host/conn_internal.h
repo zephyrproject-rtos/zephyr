@@ -25,6 +25,8 @@
 #include <zephyr/sys/clock.h>
 #include <zephyr/toolchain.h>
 
+#include "hci_cmd_op.h"
+
 typedef enum __packed {
 	BT_CONN_DISCONNECTED,         /* Disconnected, conn is completely down */
 	BT_CONN_DISCONNECT_COMPLETE,  /* Received disconn comp event, transition to DISCONNECTED */
@@ -154,6 +156,13 @@ struct bt_conn_le {
 #if defined(CONFIG_BT_SUBRATING)
 	struct bt_conn_le_subrating_info subrate;
 #endif
+
+#if defined(CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE)
+	/** MIC length in use (BT_HCI_ENC_MIC_LENGTH_*). */
+	uint8_t mic_length;
+	/** Encryption Key Schedule usage (BT_HCI_KEY_SCHEDULE_*). */
+	uint8_t key_schedule;
+#endif /* CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE */
 };
 
 /* For now reserve space for 2 pages of LMP remote features */
@@ -275,6 +284,9 @@ struct bt_conn {
 	/* Connection error or reason for disconnect */
 	uint8_t			err;
 
+	/* Reason code that disconnect_op sends to the controller */
+	uint8_t			disconnect_reason;
+
 	bt_conn_state_t state;
 
 	/* Next buffer should be an ACL/ISO HCI fragment. Kept with the other
@@ -313,6 +325,12 @@ struct bt_conn {
 	 * - Connection cleanup.
 	 */
 	struct k_work_delayable	deferred_work;
+
+	/* The operation that sends the HCI Disconnect command of this
+	 * connection. While the operation is pending it owns a reference to the
+	 * connection, see conn_hci_send().
+	 */
+	struct bt_hci_cmd_op	disconnect_op;
 
 	union {
 		struct bt_conn_le	le;

@@ -9,3 +9,5 @@ compatible: "vnd,i3c"
 
 include:
   - name: i3c-controller.yaml
+
+class: [i3c, i2c]

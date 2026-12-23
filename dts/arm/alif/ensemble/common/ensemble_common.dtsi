@@ -156,6 +156,23 @@
 			};
 		};
 
+		secpu_mhu0: mhu@40040000 {
+			compatible = "arm,mhuv2";
+			reg = <0x40040000 0x1000>, <0x40050000 0x1000>;
+			reg-names = "recv", "send";
+			#mbox-cells = <1>;
+			/* Used by SE services, so always enabled */
+			status = "okay";
+		};
+
+		secpu_mhu1: mhu@40060000 {
+			compatible = "arm,mhuv2";
+			reg = <0x40060000 0x1000>, <0x40070000 0x1000>;
+			reg-names = "recv", "send";
+			#mbox-cells = <1>;
+			status = "disabled";
+		};
+
 		/*
 		 * LPTIMER channels. All channels share one 4 KB register block
 		 * at 0x42001000, each occupying a 0x14 byte slice of it.

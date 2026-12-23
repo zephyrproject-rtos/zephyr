@@ -10,7 +10,9 @@ LOG_MODULE_REGISTER(npf_base, CONFIG_NET_PKT_FILTER_LOG_LEVEL);
 #include <zephyr/net/net_core.h>
 #include <zephyr/net/net_log.h>
 #include <zephyr/net/net_pkt_filter.h>
+#include <zephyr/net_buf.h>
 #include <zephyr/spinlock.h>
+#include <zephyr/sys/byteorder.h>
 
 /*
  * Our actual rule lists for supported test points
@@ -324,6 +326,75 @@ bool npf_ip_src_addr_unmatch(struct npf_test *test, struct net_pkt *pkt)
 	return !npf_ip_src_addr_match(test, pkt);
 }
 
+bool npf_ip_reassembled_match(struct npf_test *test, struct net_pkt *pkt)
+{
+	ARG_UNUSED(test);
+
+	return net_pkt_is_ip_reassembled(pkt);
+}
+
+bool npf_ip_reassembled_unmatch(struct npf_test *test, struct net_pkt *pkt)
+{
+	return !npf_ip_reassembled_match(test, pkt);
+}
+
+/* The extension headers that the IPv6 input accepts in front of a fragment
+ * header, and the routing header, begin with the type of the next header and
+ * their length in units of 8 octets, which does not count the first 8 octets.
+ * The IPv6 rules are evaluated before the IPv6 input has looked at any of
+ * them, so they are skipped here. No valid packet has more of them than this.
+ */
+#define IPV6_FRAGMENT_EXT_HDRS_MAX 4
+
+static bool ipv6_is_fragment(struct net_pkt *pkt)
+{
+	uint8_t nexthdr = NET_IPV6_HDR(pkt)->nexthdr;
+	size_t offset = sizeof(struct net_ipv6_hdr);
+
+	for (int i = 0; i < IPV6_FRAGMENT_EXT_HDRS_MAX; i++) {
+		uint8_t ext_hdr[2];
+
+		if (nexthdr != NET_IPV6_NEXTHDR_HBHO && nexthdr != NET_IPV6_NEXTHDR_DESTO &&
+		    nexthdr != NET_IPV6_NEXTHDR_ROUTING) {
+			break;
+		}
+
+		/* The header may be in any buffer of the packet */
+		if (net_buf_linearize(ext_hdr, sizeof(ext_hdr), pkt->buffer, offset,
+				      sizeof(ext_hdr)) != sizeof(ext_hdr)) {
+			return false;
+		}
+
+		nexthdr = ext_hdr[0];
+		offset += (ext_hdr[1] + 1U) * 8U;
+	}
+
+	return nexthdr == NET_IPV6_NEXTHDR_FRAG;
+}
+
+bool npf_ip_fragment_match(struct npf_test *test, struct net_pkt *pkt)
+{
+	ARG_UNUSED(test);
+
+	if (IS_ENABLED(CONFIG_NET_IPV4) && net_pkt_family(pkt) == NET_AF_INET) {
+		/* The packet that is reassembled has neither of the two */
+		return (sys_get_be16(NET_IPV4_HDR(pkt)->offset) &
+			(NET_IPV4_FRAGH_OFFSET_MASK | NET_IPV4_MORE_FRAG_MASK)) != 0U;
+	}
+
+	if (IS_ENABLED(CONFIG_NET_IPV6) && net_pkt_family(pkt) == NET_AF_INET6) {
+		/* The fragment header is removed from the packet that is reassembled */
+		return ipv6_is_fragment(pkt);
+	}
+
+	return false;
+}
+
+bool npf_ip_fragment_unmatch(struct npf_test *test, struct net_pkt *pkt)
+{
+	return !npf_ip_fragment_match(test, pkt);
+}
+
 static void rules_cb(struct npf_rule_list *rules, enum npf_rule_type type,
 		     npf_rule_cb_t cb, void *user_data)
 {
@@ -510,6 +581,15 @@ const char *npf_test_get_str(struct npf_test *test, char *buf, size_t len)
 			CONTAINER_OF(test, struct npf_test_icmp_type, test);
 
 		snprintk(buf, len, "[%u]", test_icmp->type);
+
+	} else if (test->type == NPF_TEST_TYPE_RATE_LIMIT ||
+		   test->type == NPF_TEST_TYPE_RATE_LIMIT_OVER) {
+		struct npf_test_rate_limit *limit =
+			CONTAINER_OF(test, struct npf_test_rate_limit, test);
+
+		snprintk(buf, len, "[%u/%us burst %u]", limit->rate,
+			 (uint32_t)(limit->cost / CONFIG_SYS_CLOCK_TICKS_PER_SEC),
+			 (uint32_t)(limit->credit_max / limit->cost));
 	}
 
 out:

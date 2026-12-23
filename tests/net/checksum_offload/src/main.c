@@ -391,6 +391,7 @@ static int eth_tx_offloading_enabled(const struct device *dev,
 
 	if (start_receiving) {
 		test_receiving(pkt);
+		return 0;
 	}
 
 	if (test_started) {

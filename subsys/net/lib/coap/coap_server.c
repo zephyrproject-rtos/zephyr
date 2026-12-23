@@ -1698,6 +1698,28 @@ int coap_resource_remove_observer_by_token(struct coap_resource *resource,
 	return coap_resource_remove_observer(resource, NULL, token, token_len);
 }
 
+static void coap_server_close_failed(int fd)
+{
+	bool stop_requested;
+
+	k_mutex_lock(&lock, K_FOREVER);
+	COAP_SERVICE_FOREACH(svc) {
+		if (svc->data->sock_fd == fd) {
+			stop_requested = svc->data->close_requested;
+			(void)zsock_close(fd);
+			svc->data->sock_fd = -1;
+			svc->data->close_requested = false;
+			k_mutex_unlock(&lock);
+			k_condvar_broadcast(&close_done);
+			if (!stop_requested) {
+				coap_service_raise_event(svc, NET_EVENT_COAP_SERVICE_STOPPED);
+			}
+			return;
+		}
+	}
+	k_mutex_unlock(&lock);
+}
+
 static void coap_server_thread(void *p1, void *p2, void *p3)
 {
 	struct zsock_pollfd sock_fds[MAX_POLL_FD];
@@ -1801,7 +1823,17 @@ static void coap_server_thread(void *p1, void *p2, void *p3)
 			}
 
 			if (sock_fds[i].revents & ZSOCK_POLLERR) {
-				LOG_ERR("Poll error on %d", sock_fds[i].fd);
+				int sock_err = 0;
+				net_socklen_t optlen = sizeof(sock_err);
+
+				if (zsock_getsockopt(sock_fds[i].fd, ZSOCK_SOL_SOCKET,
+						     ZSOCK_SO_ERROR, &sock_err, &optlen) < 0) {
+					LOG_ERR("Cannot read the error of %d (%d), closing it",
+						sock_fds[i].fd, -errno);
+					coap_server_close_failed(sock_fds[i].fd);
+					continue;
+				}
+				LOG_ERR("Poll error on %d (%d)", sock_fds[i].fd, sock_err);
 			}
 			if (sock_fds[i].revents & ZSOCK_POLLHUP) {
 				LOG_DBG("Poll hup on %d", sock_fds[i].fd);

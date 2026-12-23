@@ -357,12 +357,15 @@ ZTEST(net_pkt_filter_test_suite, test_npf_example2)
  * Ethernet MAC address filtering
  */
 
-static struct net_eth_addr mac_address_list[4] = {
+static const struct net_eth_addr mac_address_list_init[4] = {
 	{ { 0x11, 0x11, 0x11, 0x11, 0x11, 0x11 } },
 	{ { 0x22, 0x22, 0x22, 0x22, 0x22, 0x22 } },
 	{ { 0x33, 0x33, 0x33, 0x33, 0x33, 0x33 } },
 	{ { 0x44, 0x44, 0x44, 0x44, 0x44, 0x44 } },
 };
+
+/* The test puts other addresses into this list */
+static struct net_eth_addr mac_address_list[ARRAY_SIZE(mac_address_list_init)];
 
 static NPF_ETH_SRC_ADDR_MATCH(matched_src_addr, mac_address_list);
 static NPF_ETH_DST_ADDR_MATCH(matched_dst_addr, mac_address_list);
@@ -377,6 +380,11 @@ static NPF_RULE(accept_unmatched_dst_addr, NET_OK, unmatched_dst_addr);
 static void test_npf_eth_mac_address(void)
 {
 	struct net_pkt *pkt = build_test_pkt(NET_ETH_PTYPE_IP, 100, dummy_iface_a);
+
+	/* The addresses of the packet must not be in the list to begin with,
+	 * also when the test has run before.
+	 */
+	memcpy(mac_address_list, mac_address_list_init, sizeof(mac_address_list));
 
 	/* make sure pkt is initially accepted */
 	zassert_true(net_pkt_filter_recv_ok(pkt), "");
@@ -1497,17 +1505,33 @@ ZTEST(net_pkt_filter_test_suite, test_npf_icmpv4)
 	zassert_local_in_unmatched(result);
 }
 
+/* Give one of the two fragments of an ICMPv4 echo request to the IP input.
+ * The echo request has as much data as it has header and is cut in two.
+ */
+static void input_icmpv4_echo_fragment(bool last)
+{
+	uint8_t msg[2 * TEST_ICMP_MSG_LEN];
+	uint8_t data[TEST_IP_PKT_MAX_LEN];
+	size_t len;
+
+	(void)put_l4_hdr(msg, NET_IPPROTO_ICMP, NET_ICMPV4_ECHO_REQUEST, 0);
+	memset(&msg[TEST_ICMP_MSG_LEN], 0, TEST_ICMP_MSG_LEN);
+
+	if (last) {
+		len = put_ipv4_pkt(data, NET_IPPROTO_ICMP, 0, 0, TEST_ICMP_MSG_LEN / 8,
+				   &msg[TEST_ICMP_MSG_LEN], TEST_ICMP_MSG_LEN);
+	} else {
+		len = put_ipv4_pkt(data, NET_IPPROTO_ICMP, 0, 0, NET_IPV4_MORE_FRAG_MASK, msg,
+				   TEST_ICMP_MSG_LEN);
+	}
+
+	local_in_test_input(NET_AF_INET, data, len, len);
+}
+
 ZTEST(net_pkt_filter_test_suite, test_npf_icmpv4_fragments)
 {
 	static NPF_ICMPV4_TYPE_MATCH(match_echo_request, NET_ICMPV4_ECHO_REQUEST);
-	uint8_t msg[2 * TEST_ICMP_MSG_LEN];
-	uint8_t data[TEST_IP_PKT_MAX_LEN];
 	struct local_in_test_result result;
-	size_t len;
-
-	/* An echo request with as much data as it has header, cut in two */
-	(void)put_l4_hdr(msg, NET_IPPROTO_ICMP, NET_ICMPV4_ECHO_REQUEST, 0);
-	memset(&msg[TEST_ICMP_MSG_LEN], 0, TEST_ICMP_MSG_LEN);
 
 	local_in_test_start(&match_echo_request.test);
 
@@ -1518,14 +1542,10 @@ ZTEST(net_pkt_filter_test_suite, test_npf_icmpv4_fragments)
 	npf_append_recv_rule(&npf_default_drop);
 
 	/* The first fragment holds the ICMP header but must not be filtered */
-	len = put_ipv4_pkt(data, NET_IPPROTO_ICMP, 0, 0, NET_IPV4_MORE_FRAG_MASK, msg,
-			   TEST_ICMP_MSG_LEN);
-	local_in_test_input(NET_AF_INET, data, len, len);
+	input_icmpv4_echo_fragment(false);
 	zassert_local_in_not_seen(local_in_result);
 
-	len = put_ipv4_pkt(data, NET_IPPROTO_ICMP, 0, 0, TEST_ICMP_MSG_LEN / 8,
-			   &msg[TEST_ICMP_MSG_LEN], TEST_ICMP_MSG_LEN);
-	local_in_test_input(NET_AF_INET, data, len, len);
+	input_icmpv4_echo_fragment(true);
 
 	/* The reassembled packet is given to the IP input by the RX thread */
 	(void)WAIT_FOR(local_in_result.matched + local_in_result.unmatched > 0U, USEC_PER_SEC,
@@ -1596,9 +1616,11 @@ ZTEST(net_pkt_filter_test_suite, test_npf_icmpv6)
 	zassert_local_in_unmatched(result);
 }
 
-ZTEST(net_pkt_filter_test_suite, test_npf_icmpv6_fragments)
+/* Give one of the two fragments of an ICMPv6 echo request to the IP input.
+ * The echo request has as much data as it has header and is cut in two.
+ */
+static void input_icmpv6_echo_fragment(bool last)
 {
-	static NPF_ICMPV6_TYPE_MATCH(match_echo_request, NET_ICMPV6_ECHO_REQUEST);
 	const struct net_ipv6_hdr hdr = {
 		.vtc = 0x60,
 		.len = net_htons(NET_IPV6_FRAGH_LEN + TEST_ICMP_MSG_LEN),
@@ -1615,13 +1637,28 @@ ZTEST(net_pkt_filter_test_suite, test_npf_icmpv6_fragments)
 	uint8_t frag_hdr[NET_IPV6_FRAGH_LEN] = {NET_IPPROTO_ICMPV6, 0, 0, 1, 0, 0, 0, 1};
 	uint8_t msg[2 * TEST_ICMP_MSG_LEN];
 	uint8_t data[TEST_IP_PKT_MAX_LEN];
-	struct local_in_test_result result;
 	size_t len = sizeof(hdr) + sizeof(frag_hdr) + TEST_ICMP_MSG_LEN;
 
-	/* An echo request with as much data as it has header, cut in two */
 	(void)put_l4_hdr(msg, NET_IPPROTO_ICMPV6, NET_ICMPV6_ECHO_REQUEST,
 			 test_chksum_add(0, pseudo, sizeof(pseudo)));
 	memset(&msg[TEST_ICMP_MSG_LEN], 0, TEST_ICMP_MSG_LEN);
+
+	if (last) {
+		/* The offset is in the upper 13 bits, in units of 8 octets */
+		sys_put_be16(TEST_ICMP_MSG_LEN, &frag_hdr[2]);
+	}
+
+	memcpy(data, &hdr, sizeof(hdr));
+	memcpy(&data[sizeof(hdr)], frag_hdr, sizeof(frag_hdr));
+	memcpy(&data[sizeof(hdr) + sizeof(frag_hdr)], last ? &msg[TEST_ICMP_MSG_LEN] : msg,
+	       TEST_ICMP_MSG_LEN);
+	local_in_test_input(NET_AF_INET6, data, len, len);
+}
+
+ZTEST(net_pkt_filter_test_suite, test_npf_icmpv6_fragments)
+{
+	static NPF_ICMPV6_TYPE_MATCH(match_echo_request, NET_ICMPV6_ECHO_REQUEST);
+	struct local_in_test_result result;
 
 	local_in_test_start(&match_echo_request.test);
 
@@ -1632,17 +1669,10 @@ ZTEST(net_pkt_filter_test_suite, test_npf_icmpv6_fragments)
 	npf_append_recv_rule(&npf_default_drop);
 
 	/* The first fragment holds the ICMPv6 header but must not be filtered */
-	memcpy(data, &hdr, sizeof(hdr));
-	memcpy(&data[sizeof(hdr)], frag_hdr, sizeof(frag_hdr));
-	memcpy(&data[sizeof(hdr) + sizeof(frag_hdr)], msg, TEST_ICMP_MSG_LEN);
-	local_in_test_input(NET_AF_INET6, data, len, len);
+	input_icmpv6_echo_fragment(false);
 	zassert_local_in_not_seen(local_in_result);
 
-	/* The offset is in the upper 13 bits, in units of 8 octets */
-	sys_put_be16(TEST_ICMP_MSG_LEN, &frag_hdr[2]);
-	memcpy(&data[sizeof(hdr)], frag_hdr, sizeof(frag_hdr));
-	memcpy(&data[sizeof(hdr) + sizeof(frag_hdr)], &msg[TEST_ICMP_MSG_LEN], TEST_ICMP_MSG_LEN);
-	local_in_test_input(NET_AF_INET6, data, len, len);
+	input_icmpv6_echo_fragment(true);
 
 	/* The reassembled packet is given to the IP input by the RX thread */
 	(void)WAIT_FOR(local_in_result.matched + local_in_result.unmatched > 0U, USEC_PER_SEC,
@@ -1651,6 +1681,307 @@ ZTEST(net_pkt_filter_test_suite, test_npf_icmpv6_fragments)
 	zassert_true(npf_remove_recv_rule(&npf_default_drop));
 	result = local_in_test_stop();
 	zassert_local_in_matched(result);
+}
+
+/*
+ * Reassembled packets
+ */
+
+/* Give an echo request in two fragments to the IP input and wait for the RX
+ * thread, which gives the reassembled packet to the IP input again.
+ */
+static void input_echo_fragments(net_sa_family_t family)
+{
+	if (family == NET_AF_INET) {
+		input_icmpv4_echo_fragment(false);
+		input_icmpv4_echo_fragment(true);
+	} else {
+		input_icmpv6_echo_fragment(false);
+		input_icmpv6_echo_fragment(true);
+	}
+
+	zassert_true(WAIT_FOR(local_in_result.matched + local_in_result.unmatched > 0U,
+			      USEC_PER_SEC, k_msleep(1)),
+		     "reassembled packet not seen by the local-in rules");
+}
+
+static void ip_reassembled_test(net_sa_family_t family)
+{
+	static NPF_IP_REASSEMBLED_MATCH(reassembled);
+	static NPF_IP_REASSEMBLED_UNMATCH(not_reassembled);
+	uint8_t data[TEST_IP_PKT_MAX_LEN];
+	struct local_in_test_result result;
+	size_t len;
+
+	/* an echo request that is received in one piece */
+	if (family == NET_AF_INET) {
+		len = put_ipv4_pkt(data, NET_IPPROTO_ICMP, NET_ICMPV4_ECHO_REQUEST, 0, 0, NULL, 0);
+	} else {
+		len = put_ipv6_pkt(data, NET_IPPROTO_ICMPV6, NET_ICMPV6_ECHO_REQUEST, false, NULL,
+				   0);
+	}
+
+	result = local_in_test_pkt(&reassembled.test, family, data, len);
+	zassert_local_in_unmatched(result);
+	result = local_in_test_pkt(&not_reassembled.test, family, data, len);
+	zassert_local_in_matched(result);
+
+	/* and one that is received in fragments */
+	local_in_test_start(&reassembled.test);
+	input_echo_fragments(family);
+	result = local_in_test_stop();
+	zassert_local_in_matched(result);
+
+	local_in_test_start(&not_reassembled.test);
+	input_echo_fragments(family);
+	result = local_in_test_stop();
+	zassert_local_in_unmatched(result);
+}
+
+ZTEST(net_pkt_filter_test_suite, test_npf_ip_reassembled)
+{
+	ip_reassembled_test(NET_AF_INET);
+	ip_reassembled_test(NET_AF_INET6);
+}
+
+/*
+ * IP fragments
+ */
+
+/* What the IPv4 or IPv6 rules saw of the packets given to the IP input */
+static struct local_in_test_result ip_rules_result;
+
+static NPF_LOCAL_IN_MATCH(ip_rules_test_count_matched, local_in_test_count,
+			  &ip_rules_result.matched);
+static NPF_LOCAL_IN_MATCH(ip_rules_test_count_unmatched, local_in_test_count,
+			  &ip_rules_result.unmatched);
+static NPF_RULE(ip_rules_test_matched, NET_DROP, ip_rules_test_count_matched,
+		ip_rules_test_count_matched);
+static NPF_RULE(ip_rules_test_unmatched, NET_DROP, ip_rules_test_count_unmatched);
+
+/* Install the IPv4 or IPv6 rules that count the packets for which cond is
+ * true. Both rules give the packet the verdict result.
+ */
+static void ip_rules_test_start(struct npf_test *cond, net_sa_family_t family,
+				enum net_verdict result)
+{
+	ip_rules_result = (struct local_in_test_result){0};
+	ip_rules_test_matched.tests[0] = cond;
+	ip_rules_test_matched.result = result;
+	ip_rules_test_unmatched.result = result;
+
+	if (family == NET_AF_INET) {
+		npf_append_ipv4_recv_rule(&ip_rules_test_matched);
+		npf_append_ipv4_recv_rule(&ip_rules_test_unmatched);
+	} else {
+		npf_append_ipv6_recv_rule(&ip_rules_test_matched);
+		npf_append_ipv6_recv_rule(&ip_rules_test_unmatched);
+	}
+}
+
+static struct local_in_test_result ip_rules_test_stop(net_sa_family_t family)
+{
+	if (family == NET_AF_INET) {
+		zassert_true(npf_remove_all_ipv4_recv_rules());
+	} else {
+		zassert_true(npf_remove_all_ipv6_recv_rules());
+	}
+
+	return ip_rules_result;
+}
+
+/* Give one packet to the IP input and tell what the IPv4 or IPv6 rules saw
+ * of it. They drop it, so that a fragment does not wait for the other ones.
+ */
+static struct local_in_test_result ip_rules_test_pkt_split(struct npf_test *cond,
+							   net_sa_family_t family,
+							   const uint8_t *data, size_t len,
+							   size_t split)
+{
+	ip_rules_test_start(cond, family, NET_DROP);
+	local_in_test_input(family, data, len, split);
+
+	return ip_rules_test_stop(family);
+}
+
+static struct local_in_test_result ip_rules_test_pkt(struct npf_test *cond, net_sa_family_t family,
+						     const uint8_t *data, size_t len)
+{
+	return ip_rules_test_pkt_split(cond, family, data, len, len);
+}
+
+static void ip_fragment_test(net_sa_family_t family)
+{
+	static NPF_IP_FRAGMENT_MATCH(fragment);
+	static NPF_IP_FRAGMENT_UNMATCH(not_fragment);
+	uint8_t data[TEST_IP_PKT_MAX_LEN];
+	struct local_in_test_result result;
+	size_t len;
+
+	/* an echo request that is received in one piece */
+	if (family == NET_AF_INET) {
+		len = put_ipv4_pkt(data, NET_IPPROTO_ICMP, NET_ICMPV4_ECHO_REQUEST, 0, 0, NULL, 0);
+	} else {
+		len = put_ipv6_pkt(data, NET_IPPROTO_ICMPV6, NET_ICMPV6_ECHO_REQUEST, false, NULL,
+				   0);
+	}
+
+	result = ip_rules_test_pkt(&fragment.test, family, data, len);
+	zassert_local_in_unmatched(result);
+	result = ip_rules_test_pkt(&not_fragment.test, family, data, len);
+	zassert_local_in_matched(result);
+
+	/* One that is received in two fragments: the IPv4 or IPv6 rules get
+	 * the fragments and then the reassembled packet, which is no fragment.
+	 * The local-in rules get the reassembled packet only.
+	 */
+	ip_rules_test_start(&fragment.test, family, NET_OK);
+	local_in_test_start(&fragment.test);
+	input_echo_fragments(family);
+	result = local_in_test_stop();
+	zassert_local_in_unmatched(result);
+	result = ip_rules_test_stop(family);
+	zassert_true(result.matched == 2U && result.unmatched == 1U, "matched %u unmatched %u",
+		     result.matched, result.unmatched);
+
+	ip_rules_test_start(&not_fragment.test, family, NET_OK);
+	local_in_test_start(&not_fragment.test);
+	input_echo_fragments(family);
+	result = local_in_test_stop();
+	zassert_local_in_matched(result);
+	result = ip_rules_test_stop(family);
+	zassert_true(result.matched == 1U && result.unmatched == 2U, "matched %u unmatched %u",
+		     result.matched, result.unmatched);
+}
+
+ZTEST(net_pkt_filter_test_suite, test_npf_ip_fragment)
+{
+	ip_fragment_test(NET_AF_INET);
+	ip_fragment_test(NET_AF_INET6);
+}
+
+ZTEST(net_pkt_filter_test_suite, test_npf_ip_fragment_ipv4_hdr)
+{
+	static NPF_IP_FRAGMENT_MATCH(fragment);
+	const uint8_t payload[TEST_ICMP_MSG_LEN] = {0};
+	uint8_t data[TEST_IP_PKT_MAX_LEN];
+	struct local_in_test_result result;
+	size_t len;
+
+	/* the first fragment has the more fragments flag and no offset */
+	len = put_ipv4_pkt(data, NET_IPPROTO_ICMP, 0, 0, NET_IPV4_MORE_FRAG_MASK, payload,
+			   sizeof(payload));
+	result = ip_rules_test_pkt(&fragment.test, NET_AF_INET, data, len);
+	zassert_local_in_matched(result);
+
+	/* the last one has an offset and not the flag */
+	len = put_ipv4_pkt(data, NET_IPPROTO_ICMP, 0, 0, TEST_ICMP_MSG_LEN / 8, payload,
+			   sizeof(payload));
+	result = ip_rules_test_pkt(&fragment.test, NET_AF_INET, data, len);
+	zassert_local_in_matched(result);
+
+	/* a packet that must not be fragmented is no fragment */
+	len = put_ipv4_pkt(data, NET_IPPROTO_ICMP, NET_ICMPV4_ECHO_REQUEST, 0,
+			   NET_IPV4_DO_NOT_FRAG_MASK, NULL, 0);
+	result = ip_rules_test_pkt(&fragment.test, NET_AF_INET, data, len);
+	zassert_local_in_unmatched(result);
+}
+
+ZTEST(net_pkt_filter_test_suite, test_npf_ip_fragment_ipv6_hdr)
+{
+	static NPF_IP_FRAGMENT_MATCH(fragment);
+	/* next header, reserved, offset and more fragments flag, identification */
+	uint8_t frag[NET_IPV6_FRAGH_LEN + TEST_ICMP_MSG_LEN] = {
+		NET_IPPROTO_ICMPV6, 0, 0, 1, 0, 0, 0, 1,
+	};
+	/* A hop-by-hop options header of 16 octets, a destination options
+	 * header of 8 octets and what follows them. The tests set the type of
+	 * what follows, and the octet of the long header at which the second
+	 * header would begin if the first one had 8 octets as well.
+	 */
+	uint8_t long_ext[3 * TEST_IP_OPTS_LEN + sizeof(frag)] = {
+		NET_IPV6_NEXTHDR_DESTO, 1, NET_IPV6_EXT_HDR_OPT_PADN, 12,
+	};
+	/* The types of the headers that follow four extension headers of 8
+	 * octets each, which are the first octets of these headers
+	 */
+	static const uint8_t ext_chain_next[] = {
+		NET_IPV6_NEXTHDR_DESTO,
+		NET_IPV6_NEXTHDR_ROUTING,
+		NET_IPV6_NEXTHDR_DESTO,
+		NET_IPV6_NEXTHDR_FRAG,
+	};
+	uint8_t ext_chain[ARRAY_SIZE(ext_chain_next) * TEST_IP_OPTS_LEN + sizeof(frag)] = {0};
+	uint8_t data[TEST_IP_PKT_MAX_LEN];
+	struct local_in_test_result result;
+	size_t len;
+
+	/* the fragment header follows the IPv6 header */
+	len = put_ipv6_pkt(data, NET_IPV6_NEXTHDR_FRAG, 0, false, frag, sizeof(frag));
+	result = ip_rules_test_pkt(&fragment.test, NET_AF_INET6, data, len);
+	zassert_local_in_matched(result);
+
+	/* the only fragment of a packet has a fragment header as well */
+	frag[3] = 0;
+	len = put_ipv6_pkt(data, NET_IPV6_NEXTHDR_FRAG, 0, false, frag, sizeof(frag));
+	result = ip_rules_test_pkt(&fragment.test, NET_AF_INET6, data, len);
+	zassert_local_in_matched(result);
+
+	/* two extension headers in front of the fragment header */
+	len = put_ipv6_pkt(data, NET_IPV6_NEXTHDR_FRAG, 0, true, frag, sizeof(frag));
+	result = ip_rules_test_pkt(&fragment.test, NET_AF_INET6, data, len);
+	zassert_local_in_matched(result);
+
+	/* the same with each of the two split between two buffers */
+	result = ip_rules_test_pkt_split(&fragment.test, NET_AF_INET6, data, len,
+					 sizeof(struct net_ipv6_hdr) + 1U);
+	zassert_local_in_matched(result);
+	result = ip_rules_test_pkt_split(&fragment.test, NET_AF_INET6, data, len,
+					 sizeof(struct net_ipv6_hdr) + TEST_IP_OPTS_LEN + 1U);
+	zassert_local_in_matched(result);
+
+	/* The most extension headers that a packet can have in front of the
+	 * fragment header: hop-by-hop options, destination options, routing
+	 * and destination options again.
+	 */
+	ARRAY_FOR_EACH(ext_chain_next, i) {
+		ext_chain[i * TEST_IP_OPTS_LEN] = ext_chain_next[i];
+	}
+
+	memcpy(&ext_chain[sizeof(ext_chain) - sizeof(frag)], frag, sizeof(frag));
+	len = put_ipv6_pkt(data, NET_IPV6_NEXTHDR_HBHO, 0, false, ext_chain, sizeof(ext_chain));
+	result = ip_rules_test_pkt(&fragment.test, NET_AF_INET6, data, len);
+	zassert_local_in_matched(result);
+
+	/* the same two extension headers without a fragment header */
+	len = put_ipv6_pkt(data, NET_IPPROTO_ICMPV6, NET_ICMPV6_ECHO_REQUEST, true, NULL, 0);
+	result = ip_rules_test_pkt(&fragment.test, NET_AF_INET6, data, len);
+	zassert_local_in_unmatched(result);
+
+	/* A fragment header behind an extension header of 16 octets and one
+	 * of 8 octets. The long header has the type of an ICMPv6 message
+	 * where the second header would say what follows it.
+	 */
+	long_ext[TEST_IP_OPTS_LEN] = NET_IPPROTO_ICMPV6;
+	long_ext[2 * TEST_IP_OPTS_LEN] = NET_IPV6_NEXTHDR_FRAG;
+	memcpy(&long_ext[3 * TEST_IP_OPTS_LEN], frag, sizeof(frag));
+	len = put_ipv6_pkt(data, NET_IPV6_NEXTHDR_HBHO, 0, false, long_ext, sizeof(long_ext));
+	result = ip_rules_test_pkt(&fragment.test, NET_AF_INET6, data, len);
+	zassert_local_in_matched(result);
+
+	/* the same two in front of an ICMPv6 message, with the type of a
+	 * fragment header in that place
+	 */
+	long_ext[TEST_IP_OPTS_LEN] = NET_IPV6_NEXTHDR_FRAG;
+	long_ext[2 * TEST_IP_OPTS_LEN] = NET_IPPROTO_ICMPV6;
+	len = put_ipv6_pkt(data, NET_IPV6_NEXTHDR_HBHO, 0, false, long_ext, sizeof(long_ext));
+	result = ip_rules_test_pkt(&fragment.test, NET_AF_INET6, data, len);
+	zassert_local_in_unmatched(result);
+
+	/* an extension header that is not in the packet */
+	len = put_ipv6_pkt(data, NET_IPV6_NEXTHDR_HBHO, 0, false, frag, 0);
+	result = ip_rules_test_pkt(&fragment.test, NET_AF_INET6, data, len);
+	zassert_local_in_unmatched(result);
 }
 
 /*
@@ -1696,4 +2027,455 @@ ZTEST(net_pkt_filter_test_suite, test_npf_igmp)
 	zassert_local_in_not_seen(result);
 }
 
-ZTEST_SUITE(net_pkt_filter_test_suite, NULL, test_npf_iface, NULL, NULL, NULL);
+/*
+ * Rate limiting
+ */
+
+/* The unit of time of the limits that must not give credit back while a test runs */
+#define TEST_RATE_UNIT_HOUR 3600
+
+/* The tests do not wait for the time to pass. They move the time at which a
+ * condition last updated its credit into the past, which is the same to the
+ * condition, and they use limits with such a low rate that the time the test
+ * itself takes does not matter.
+ */
+static void rate_test_advance(struct npf_test_rate_limit *limit, uint64_t ticks)
+{
+	limit->last -= ticks;
+}
+
+/* Let enough time pass for the whole credit, whatever was left of it. The
+ * conditions are static and keep their credit when a test runs again, so the
+ * tests begin with this.
+ */
+static void rate_test_fill(struct npf_test_rate_limit *limit)
+{
+	rate_test_advance(limit, limit->credit_max);
+}
+
+ZTEST(net_pkt_filter_test_suite, test_npf_rate_limit)
+{
+	static NPF_RATE_LIMIT(within_limit, 1, TEST_RATE_UNIT_HOUR, 3);
+	static NPF_RULE(accept_within_limit, NET_OK, within_limit);
+	static bool used;
+	struct net_pkt *pkt = build_test_pkt(NET_ETH_PTYPE_IP, 100, NULL);
+
+	npf_append_recv_rule(&accept_within_limit);
+	npf_append_recv_rule(&npf_default_drop);
+
+	/* This test checks the credit that a condition has to begin with,
+	 * which only its first run finds.
+	 */
+	if (used) {
+		rate_test_fill(&within_limit);
+	}
+
+	used = true;
+
+	/* the burst is available from the start */
+	zassert_true(net_pkt_filter_recv_ok(pkt));
+	zassert_true(net_pkt_filter_recv_ok(pkt));
+	zassert_true(net_pkt_filter_recv_ok(pkt));
+
+	/* and no more than that */
+	zassert_false(net_pkt_filter_recv_ok(pkt));
+	zassert_false(net_pkt_filter_recv_ok(pkt));
+
+	zassert_true(npf_remove_all_recv_rules());
+	net_pkt_unref(pkt);
+}
+
+ZTEST(net_pkt_filter_test_suite, test_npf_rate_limit_over)
+{
+	static NPF_RATE_LIMIT_OVER(over_limit, 1, TEST_RATE_UNIT_HOUR, 3);
+	static NPF_RULE(drop_over_limit, NET_DROP, over_limit);
+	struct net_pkt *pkt = build_test_pkt(NET_ETH_PTYPE_IP, 100, NULL);
+
+	npf_append_recv_rule(&drop_over_limit);
+	npf_append_recv_rule(&npf_default_ok);
+
+	rate_test_fill(&over_limit);
+
+	zassert_true(net_pkt_filter_recv_ok(pkt));
+	zassert_true(net_pkt_filter_recv_ok(pkt));
+	zassert_true(net_pkt_filter_recv_ok(pkt));
+
+	zassert_false(net_pkt_filter_recv_ok(pkt));
+	zassert_false(net_pkt_filter_recv_ok(pkt));
+
+	zassert_true(npf_remove_all_recv_rules());
+	net_pkt_unref(pkt);
+}
+
+ZTEST(net_pkt_filter_test_suite, test_npf_rate_limit_rules)
+{
+	static NPF_IFACE_MATCH(match_iface_b, dummy_iface_b);
+	static NPF_RATE_LIMIT(within_limit, 1, TEST_RATE_UNIT_HOUR, 2);
+	static NPF_RATE_LIMIT(within_shared_limit, 1, TEST_RATE_UNIT_HOUR, 2);
+	static NPF_RULE(accept_iface_a_within_limit, NET_OK, match_iface_a, within_limit);
+	static NPF_RULE(accept_iface_a_within_shared_limit, NET_OK, match_iface_a,
+			within_shared_limit);
+	static NPF_RULE(accept_iface_b_within_shared_limit, NET_OK, match_iface_b,
+			within_shared_limit);
+	struct net_pkt *pkt_iface_a = build_test_pkt(NET_ETH_PTYPE_IP, 100, dummy_iface_a);
+	struct net_pkt *pkt_iface_b = build_test_pkt(NET_ETH_PTYPE_IP, 100, dummy_iface_b);
+
+	rate_test_fill(&within_limit);
+	rate_test_fill(&within_shared_limit);
+
+	/* The packets that a condition in front of the limit does not match
+	 * are not counted.
+	 */
+	npf_append_recv_rule(&accept_iface_a_within_limit);
+	npf_append_recv_rule(&npf_default_drop);
+
+	for (int i = 0; i < 5; i++) {
+		zassert_false(net_pkt_filter_recv_ok(pkt_iface_b));
+	}
+
+	zassert_true(net_pkt_filter_recv_ok(pkt_iface_a));
+	zassert_true(net_pkt_filter_recv_ok(pkt_iface_a));
+	zassert_false(net_pkt_filter_recv_ok(pkt_iface_a));
+
+	zassert_true(npf_remove_all_recv_rules());
+
+	/* The packets of two rules with the same condition share the limit */
+	npf_append_recv_rule(&accept_iface_a_within_shared_limit);
+	npf_append_recv_rule(&accept_iface_b_within_shared_limit);
+	npf_append_recv_rule(&npf_default_drop);
+
+	zassert_true(net_pkt_filter_recv_ok(pkt_iface_a));
+	zassert_true(net_pkt_filter_recv_ok(pkt_iface_b));
+	zassert_false(net_pkt_filter_recv_ok(pkt_iface_a));
+	zassert_false(net_pkt_filter_recv_ok(pkt_iface_b));
+
+	zassert_true(npf_remove_all_recv_rules());
+	net_pkt_unref(pkt_iface_a);
+	net_pkt_unref(pkt_iface_b);
+}
+
+/* Check that exactly the expected number of packets is accepted */
+static void rate_test_accepted(struct net_pkt *pkt, uint32_t expected)
+{
+	for (uint32_t i = 0; i < expected; i++) {
+		zassert_true(net_pkt_filter_recv_ok(pkt), "packet %u of %u dropped", i + 1U,
+			     expected);
+	}
+
+	zassert_false(net_pkt_filter_recv_ok(pkt), "more than %u packets accepted", expected);
+}
+
+/* The unit of time of the limits of these tests, and the ticks in which
+ * their rate of 4 packets per day gives back the credit for one packet
+ */
+#define TEST_RATE_UNIT_DAY  86400
+#define TEST_RATE_PKT_TICKS ((uint64_t)TEST_RATE_UNIT_DAY * CONFIG_SYS_CLOCK_TICKS_PER_SEC / 4U)
+
+ZTEST(net_pkt_filter_test_suite, test_npf_rate_limit_refill)
+{
+	static NPF_RATE_LIMIT(within_limit, 4, TEST_RATE_UNIT_DAY, 3);
+	static NPF_RULE(accept_within_limit, NET_OK, within_limit);
+	struct net_pkt *pkt = build_test_pkt(NET_ETH_PTYPE_IP, 100, NULL);
+
+	npf_append_recv_rule(&accept_within_limit);
+	npf_append_recv_rule(&npf_default_drop);
+
+	rate_test_fill(&within_limit);
+	rate_test_accepted(pkt, 3);
+
+	/* the time for two and a half packets */
+	rate_test_advance(&within_limit, 2U * TEST_RATE_PKT_TICKS + TEST_RATE_PKT_TICKS / 2U);
+	rate_test_accepted(pkt, 2);
+
+	/* the half is kept, three halves more make two packets */
+	rate_test_advance(&within_limit, TEST_RATE_PKT_TICKS + TEST_RATE_PKT_TICKS / 2U);
+	rate_test_accepted(pkt, 2);
+
+	/* no time, no packet */
+	rate_test_accepted(pkt, 0);
+
+	/* no more than the burst after a long time */
+	rate_test_advance(&within_limit, 10U * TEST_RATE_PKT_TICKS);
+	rate_test_accepted(pkt, 3);
+
+	zassert_true(npf_remove_all_recv_rules());
+	net_pkt_unref(pkt);
+}
+
+ZTEST(net_pkt_filter_test_suite, test_npf_rate_limit_over_not_counted)
+{
+	static NPF_RATE_LIMIT(within_limit, 4, TEST_RATE_UNIT_DAY, 3);
+	static NPF_RULE(accept_within_limit, NET_OK, within_limit);
+	struct net_pkt *pkt = build_test_pkt(NET_ETH_PTYPE_IP, 100, NULL);
+
+	npf_append_recv_rule(&accept_within_limit);
+	npf_append_recv_rule(&npf_default_drop);
+
+	rate_test_fill(&within_limit);
+	rate_test_accepted(pkt, 3);
+
+	/* The time for half a packet. The packets are over the limit and
+	 * must not take what was given back so far, or the time for another
+	 * half a packet is not enough for the next one.
+	 */
+	rate_test_advance(&within_limit, TEST_RATE_PKT_TICKS / 2U);
+	zassert_false(net_pkt_filter_recv_ok(pkt));
+	zassert_false(net_pkt_filter_recv_ok(pkt));
+
+	rate_test_advance(&within_limit, TEST_RATE_PKT_TICKS / 2U);
+	rate_test_accepted(pkt, 1);
+
+	zassert_true(npf_remove_all_recv_rules());
+	net_pkt_unref(pkt);
+}
+
+ZTEST(net_pkt_filter_test_suite, test_npf_rate_limit_time_backwards)
+{
+	static NPF_RATE_LIMIT(within_limit, 4, TEST_RATE_UNIT_DAY, 3);
+	static NPF_RULE(accept_within_limit, NET_OK, within_limit);
+	struct net_pkt *pkt = build_test_pkt(NET_ETH_PTYPE_IP, 100, NULL);
+
+	npf_append_recv_rule(&accept_within_limit);
+	npf_append_recv_rule(&npf_default_drop);
+
+	rate_test_fill(&within_limit);
+	rate_test_accepted(pkt, 3);
+
+	/* A condition can read a time that is before the one of its last
+	 * update, see rate_limit_take(). Move the last update into the future
+	 * for this. The time in between must not be taken for a long time that
+	 * has passed, which would give the whole credit back.
+	 */
+	within_limit.last += 2U * TEST_RATE_PKT_TICKS;
+	rate_test_accepted(pkt, 0);
+
+	/* The time of the last update was kept, so the credit is given back
+	 * from then on: nothing up to it, and a packet for the time after it.
+	 */
+	rate_test_advance(&within_limit, 2U * TEST_RATE_PKT_TICKS);
+	rate_test_accepted(pkt, 0);
+
+	rate_test_advance(&within_limit, TEST_RATE_PKT_TICKS);
+	rate_test_accepted(pkt, 1);
+
+	zassert_true(npf_remove_all_recv_rules());
+	net_pkt_unref(pkt);
+}
+
+/* A time so long that the credit which the rate of 4 packets per day gives
+ * back for it, the product of the two, does not fit into 64 bits. It is still
+ * below the time that a condition takes for a time before its last update.
+ */
+#define TEST_RATE_OVERFLOW_TICKS BIT64(62)
+
+ZTEST(net_pkt_filter_test_suite, test_npf_rate_limit_refill_overflow)
+{
+	static NPF_RATE_LIMIT(within_limit, 4, TEST_RATE_UNIT_DAY, 3);
+	static NPF_RULE(accept_within_limit, NET_OK, within_limit);
+	struct net_pkt *pkt = build_test_pkt(NET_ETH_PTYPE_IP, 100, NULL);
+
+	npf_append_recv_rule(&accept_within_limit);
+	npf_append_recv_rule(&npf_default_drop);
+
+	rate_test_fill(&within_limit);
+	rate_test_accepted(pkt, 3);
+
+	/* The whole credit is given back and no more. The product has wrapped
+	 * around to next to nothing, which must not be taken for the credit.
+	 */
+	rate_test_advance(&within_limit, TEST_RATE_OVERFLOW_TICKS);
+	rate_test_accepted(pkt, 3);
+
+	/* the credit is given back as before from then on */
+	rate_test_advance(&within_limit, TEST_RATE_PKT_TICKS);
+	rate_test_accepted(pkt, 1);
+
+	zassert_true(npf_remove_all_recv_rules());
+	net_pkt_unref(pkt);
+}
+
+/* The packets per tick of a limit with a rate above the tick frequency */
+#define TEST_RATE_FAST_PKTS_PER_TICK 4U
+
+ZTEST(net_pkt_filter_test_suite, test_npf_rate_limit_refill_fast)
+{
+	static NPF_RATE_LIMIT(within_limit,
+			      TEST_RATE_FAST_PKTS_PER_TICK * CONFIG_SYS_CLOCK_TICKS_PER_SEC, 1, 20);
+	static NPF_RULE(accept_within_limit, NET_OK, within_limit);
+	struct net_pkt *pkt = build_test_pkt(NET_ETH_PTYPE_IP, 100, NULL);
+	uint32_t count_max;
+	uint32_t count = 0;
+	uint32_t ticks;
+	int64_t start;
+
+	npf_append_recv_rule(&accept_within_limit);
+	npf_append_recv_rule(&npf_default_drop);
+
+	rate_test_fill(&within_limit);
+	start = k_uptime_ticks();
+
+	/* the burst */
+	for (int i = 0; i < 20; i++) {
+		zassert_true(net_pkt_filter_recv_ok(pkt));
+	}
+
+	/* The time for 12 packets. This limit gives credit back while the
+	 * test runs, so more packets can be accepted: as many as the ticks
+	 * since the credit was complete allow.
+	 */
+	rate_test_advance(&within_limit, 3);
+
+	for (int i = 0; i < 30; i++) {
+		if (net_pkt_filter_recv_ok(pkt)) {
+			count++;
+		}
+	}
+
+	ticks = (uint32_t)MIN(k_uptime_ticks() - start, 30);
+	count_max = 12U + ticks * TEST_RATE_FAST_PKTS_PER_TICK;
+
+	zassert_true(count >= 12U && count <= count_max, "%u packets accepted, expected 12 to %u",
+		     count, count_max);
+
+	zassert_true(npf_remove_all_recv_rules());
+	net_pkt_unref(pkt);
+}
+
+ZTEST(net_pkt_filter_test_suite, test_npf_rate_limit_burst_per_tick)
+{
+	/* the smallest burst that this rate can have: the packets of one tick */
+	static NPF_RATE_LIMIT(within_limit,
+			      TEST_RATE_FAST_PKTS_PER_TICK * CONFIG_SYS_CLOCK_TICKS_PER_SEC, 1,
+			      TEST_RATE_FAST_PKTS_PER_TICK);
+	static NPF_RULE(accept_within_limit, NET_OK, within_limit);
+	struct net_pkt *pkt = build_test_pkt(NET_ETH_PTYPE_IP, 100, NULL);
+
+	npf_append_recv_rule(&accept_within_limit);
+	npf_append_recv_rule(&npf_default_drop);
+
+	rate_test_fill(&within_limit);
+
+	/* the burst */
+	for (uint32_t i = 0; i < TEST_RATE_FAST_PKTS_PER_TICK; i++) {
+		zassert_true(net_pkt_filter_recv_ok(pkt));
+	}
+
+	/* Each tick gives back the credit for the burst and no more, so the
+	 * rate is reached tick by tick. The credit that is given back while
+	 * the test runs does not change this.
+	 */
+	for (int tick = 0; tick < 10; tick++) {
+		rate_test_advance(&within_limit, 1);
+
+		for (uint32_t i = 0; i < TEST_RATE_FAST_PKTS_PER_TICK; i++) {
+			zassert_true(net_pkt_filter_recv_ok(pkt), "tick %d packet %u", tick, i);
+		}
+	}
+
+	zassert_true(npf_remove_all_recv_rules());
+	net_pkt_unref(pkt);
+}
+
+/* The IPv4 and the IPv6 rules are evaluated for each fragment of a packet and
+ * then for the reassembled packet as well. Give an echo request in two
+ * fragments to a rule in which cond is in front of a rate limit with a burst
+ * of 3 packets, and check that the rate limit has counted as many packets as
+ * expected.
+ */
+static void rate_test_fragments(net_sa_family_t family, struct npf_test *cond, uint32_t counted)
+{
+	static NPF_IP_REASSEMBLED_MATCH(reassembled);
+	static NPF_RATE_LIMIT_OVER(over_limit, 1, TEST_RATE_UNIT_HOUR, 3);
+	static NPF_RULE(drop_over_limit, NET_DROP, reassembled, over_limit);
+	struct local_in_test_result result;
+	struct net_pkt *pkt;
+
+	drop_over_limit.tests[0] = cond;
+
+	if (family == NET_AF_INET) {
+		pkt = build_test_ip_pkt(&ipv4_address_list[0], &ipv4_address_list[1], NET_AF_INET,
+					dummy_iface_a);
+		npf_append_ipv4_recv_rule(&drop_over_limit);
+		npf_append_ipv4_recv_rule(&npf_default_ok);
+	} else {
+		pkt = build_test_ip_pkt(&ipv6_address_list[0], &ipv6_address_list[1], NET_AF_INET6,
+					dummy_iface_a);
+		npf_append_ipv6_recv_rule(&drop_over_limit);
+		npf_append_ipv6_recv_rule(&npf_default_ok);
+	}
+
+	rate_test_fill(&over_limit);
+
+	local_in_test_start(&reassembled.test);
+	input_echo_fragments(family);
+	result = local_in_test_stop();
+	zassert_local_in_matched(result);
+
+	/* what is left of the burst for packets that are received in one piece */
+	for (uint32_t i = counted; i < 3U; i++) {
+		zassert_true(net_pkt_filter_ip_recv_ok(pkt), "%u of 3 packets left", i - counted);
+	}
+
+	zassert_false(net_pkt_filter_ip_recv_ok(pkt), "more than %u of 3 packets left",
+		      3U - counted);
+
+	if (family == NET_AF_INET) {
+		zassert_true(npf_remove_all_ipv4_recv_rules());
+	} else {
+		zassert_true(npf_remove_all_ipv6_recv_rules());
+	}
+
+	net_pkt_unref(pkt);
+}
+
+ZTEST(net_pkt_filter_test_suite, test_npf_rate_limit_fragments)
+{
+	static NPF_IP_FRAGMENT_UNMATCH(not_fragment);
+	static NPF_IP_REASSEMBLED_UNMATCH(not_reassembled);
+
+	/* the reassembled packet is counted and its two fragments are not */
+	rate_test_fragments(NET_AF_INET, &not_fragment.test, 1);
+	rate_test_fragments(NET_AF_INET6, &not_fragment.test, 1);
+
+	/* the two fragments are counted and the reassembled packet is not */
+	rate_test_fragments(NET_AF_INET, &not_reassembled.test, 2);
+	rate_test_fragments(NET_AF_INET6, &not_reassembled.test, 2);
+}
+
+ZTEST(net_pkt_filter_test_suite, test_npf_rate_limit_uptime)
+{
+	static NPF_RATE_LIMIT(within_limit, 10, 1, 1);
+	static NPF_RULE(accept_within_limit, NET_OK, within_limit);
+	struct net_pkt *pkt = build_test_pkt(NET_ETH_PTYPE_IP, 100, NULL);
+
+	npf_append_recv_rule(&accept_within_limit);
+	npf_append_recv_rule(&npf_default_drop);
+
+	rate_test_fill(&within_limit);
+	zassert_true(net_pkt_filter_recv_ok(pkt));
+
+	/* The credit is given back as the uptime advances: after twice the
+	 * time for a packet, and after any longer time, one is accepted.
+	 */
+	k_sleep(K_MSEC(200));
+	zassert_true(net_pkt_filter_recv_ok(pkt));
+
+	zassert_true(npf_remove_all_recv_rules());
+	net_pkt_unref(pkt);
+}
+
+/* A test that fails does not get to remove its rules. Remove them after each
+ * test, so that they do not make the tests that follow fail as well.
+ */
+static void test_npf_remove_rules(void *fixture)
+{
+	ARG_UNUSED(fixture);
+
+	(void)npf_remove_all_send_rules();
+	(void)npf_remove_all_recv_rules();
+	(void)npf_remove_all_local_in_recv_rules();
+	(void)npf_remove_all_ipv4_recv_rules();
+	(void)npf_remove_all_ipv6_recv_rules();
+}
+
+ZTEST_SUITE(net_pkt_filter_test_suite, NULL, test_npf_iface, NULL, test_npf_remove_rules, NULL);

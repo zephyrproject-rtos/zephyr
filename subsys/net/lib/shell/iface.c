@@ -40,8 +40,10 @@ struct ethernet_capabilities {
 #define EC(cap, desc) { .capability = cap, .description = desc }
 
 static struct ethernet_capabilities eth_hw_caps[] = {
-#ifdef CONFIG_NET_CHECKSUM_OFFLOAD
+#ifdef CONFIG_NET_TX_CHECKSUM_OFFLOAD
 	EC(ETHERNET_HW_TX_CHKSUM_OFFLOAD, "TX checksum offload"),
+#endif
+#ifdef CONFIG_NET_RX_CHECKSUM_OFFLOAD
 	EC(ETHERNET_HW_RX_CHKSUM_OFFLOAD, "RX checksum offload"),
 #endif
 #ifdef CONFIG_NET_VLAN

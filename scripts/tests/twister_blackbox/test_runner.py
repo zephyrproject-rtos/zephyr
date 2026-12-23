@@ -354,6 +354,28 @@ class TestDryRun:
         plan = read_testplan(out_path)
         assert len(plan['testsuites']) > 0
 
+    @pytest.mark.fast
+    @pytest.mark.parametrize(
+        'extra_args, expected',
+        [
+            ([], (3, 1, 2)),
+            (['--build-only'], (3, 3, 0)),
+        ],
+        ids=['default', 'build-only'],
+    )
+    def test_dry_run_reports_stats(self, capfd, out_path, extra_args, expected):
+        """--dry-run reports how many configurations would be built and run."""
+        args = ['-i', '--outdir', out_path, '-T', AGNOSTIC, '-y', '-p', 'native_sim']
+        args += extra_args
+        assert twister_main(args) == 0
+
+        _, err = capfd.readouterr()
+        match = re.search(
+            r'(\d+) test configurations would be built \((\d+) only built\) and (\d+) run', err
+        )
+        assert match is not None
+        assert tuple(int(n) for n in match.groups()) == expected
+
 
 @mock.patch.object(TestPlan, 'TEST_DEFINITION_FILENAME', TEST_FILENAME_MOCK)
 class TestPreScript:

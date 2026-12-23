@@ -151,10 +151,13 @@ SYS_INIT(tracing_init, TRACING_INIT_LEVEL, CONFIG_TRACING_INIT_PRIORITY);
 
 /* At PRE_KERNEL_2 the system timer initializes at the same level; tracing must
  * run after it or k_cycle_get_32() is not yet ticking and event timestamps are
- * invalid. Every in-tree timer registers sys_clock_driver_init() at PRE_KERNEL_2
- * with SYSTEM_CLOCK_INIT_PRIORITY, so require a strictly higher tracing priority.
+ * invalid when CONFIG_TRACING_CTF_TIMESTAMP is enabled. Every in-tree timer
+ * registers sys_clock_driver_init() at PRE_KERNEL_2 with
+ * SYSTEM_CLOCK_INIT_PRIORITY, so require a strictly higher tracing priority.
  */
-#if defined(CONFIG_TRACING_INIT_LEVEL_PRE_KERNEL_2) && defined(CONFIG_SYS_CLOCK_EXISTS)
+#if defined(CONFIG_TRACING_INIT_LEVEL_PRE_KERNEL_2) && \
+    defined(CONFIG_SYS_CLOCK_EXISTS) && \
+    defined(CONFIG_TRACING_CTF_TIMESTAMP)
 BUILD_ASSERT(CONFIG_TRACING_INIT_PRIORITY > CONFIG_SYSTEM_CLOCK_INIT_PRIORITY,
 	     "Tracing at PRE_KERNEL_2 must init after the system timer: set "
 	     "TRACING_INIT_PRIORITY > SYSTEM_CLOCK_INIT_PRIORITY for valid timestamps");

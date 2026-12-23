@@ -55,6 +55,7 @@
 			reg = <0x40012800 0x400>;
 			clocks = <&rcc STM32_CLOCK(APB2, 10)>,
 				 <&rcc STM32_SRC_HSI48 CLK48_SEL(0)>;
+			resets = <&rctl STM32_RESET(APB2, 10)>;
 			interrupts = <49 0>;
 			status = "disabled";
 		};

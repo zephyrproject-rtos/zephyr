@@ -1,0 +1,10 @@
+tests:
+  drivers.timer.stm32_lptim_timer.one_count_per_tick:
+    tags:
+      - drivers
+      - timer
+      - pm
+    platform_allow:
+      - nucleo_l476rg
+    integration_platforms:
+      - nucleo_l476rg

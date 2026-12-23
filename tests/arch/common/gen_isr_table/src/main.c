@@ -340,7 +340,7 @@ ZTEST(gen_isr_table, test_build_time_direct_interrupt)
 	irq_enable(IRQ_LINE(ISR1_OFFSET));
 	TC_PRINT("isr1 isr=%p irq=%d\n", isr1, IRQ_LINE(ISR1_OFFSET));
 	zassert_ok(check_vector(isr1, ISR1_OFFSET),
-			"check direct interrpt isr1 failed");
+			"check direct interrupt isr1 failed");
 #endif
 
 #ifdef ISR2_OFFSET
@@ -350,7 +350,7 @@ ZTEST(gen_isr_table, test_build_time_direct_interrupt)
 
 
 	zassert_ok(check_vector(isr2, ISR2_OFFSET),
-			"check direct interrpt isr2 failed");
+			"check direct interrupt isr2 failed");
 #endif
 #endif
 }

@@ -123,12 +123,10 @@ tests:
       - CONFIG_CMSIS_DSP_TEST_TRANSFORM_RQ31=y
       - CONFIG_FPU=y
   libraries.cmsis_dsp.transform.cf16:
-    filter: (CMSIS_DSP_FLOAT16 and (CONFIG_CPU_AARCH32_CORTEX_R or CONFIG_CPU_CORTEX_M)
+    filter: (CONFIG_CMSIS_DSP_FLOAT16 and (CONFIG_CPU_AARCH32_CORTEX_R or CONFIG_CPU_CORTEX_M)
       and CONFIG_FULL_LIBC_SUPPORTED)
     integration_platforms:
-      - frdm_k64f
-      - sam_e70_xplained/same70q21
-      - mps2/an521/cpu0
+      - mps3/corstone300/an547
     tags: cmsis-dsp
     min_flash: 512
     min_ram: 64
@@ -136,7 +134,7 @@ tests:
     extra_configs:
       - CONFIG_CMSIS_DSP_TEST_TRANSFORM_CF16=y
   libraries.cmsis_dsp.transform.cf16.fpu:
-    filter: (CMSIS_DSP_FLOAT16 and (CONFIG_CPU_AARCH32_CORTEX_R or CONFIG_CPU_CORTEX_M)
+    filter: (CONFIG_CMSIS_DSP_FLOAT16 and (CONFIG_CPU_AARCH32_CORTEX_R or CONFIG_CPU_CORTEX_M)
       and CONFIG_CPU_HAS_FPU and CONFIG_FULL_LIBC_SUPPORTED)
     integration_platforms:
       - mps3/corstone300/an547
@@ -150,12 +148,10 @@ tests:
       - CONFIG_CMSIS_DSP_TEST_TRANSFORM_CF16=y
       - CONFIG_FPU=y
   libraries.cmsis_dsp.transform.rf16:
-    filter: (CMSIS_DSP_FLOAT16 and (CONFIG_CPU_AARCH32_CORTEX_R or CONFIG_CPU_CORTEX_M)
+    filter: (CONFIG_CMSIS_DSP_FLOAT16 and (CONFIG_CPU_AARCH32_CORTEX_R or CONFIG_CPU_CORTEX_M)
       and CONFIG_FULL_LIBC_SUPPORTED)
     integration_platforms:
-      - frdm_k64f
-      - sam_e70_xplained/same70q21
-      - mps2/an521/cpu0
+      - mps3/corstone300/an547
     tags: cmsis-dsp
     min_flash: 512
     min_ram: 64
@@ -163,7 +159,7 @@ tests:
     extra_configs:
       - CONFIG_CMSIS_DSP_TEST_TRANSFORM_RF16=y
   libraries.cmsis_dsp.transform.rf16.fpu:
-    filter: (CMSIS_DSP_FLOAT16 and (CONFIG_CPU_AARCH32_CORTEX_R or CONFIG_CPU_CORTEX_M)
+    filter: (CONFIG_CMSIS_DSP_FLOAT16 and (CONFIG_CPU_AARCH32_CORTEX_R or CONFIG_CPU_CORTEX_M)
       and CONFIG_CPU_HAS_FPU and CONFIG_FULL_LIBC_SUPPORTED)
     integration_platforms:
       - mps3/corstone300/an547

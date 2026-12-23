@@ -15,7 +15,7 @@
  * @brief Connection management
  * @defgroup bt_conn Connection management
  * @since 1.0
- * @version 2.0.0
+ * @version 2.1.1
  * @ingroup bluetooth
  * @{
  */
@@ -1217,6 +1217,16 @@ enum bt_security_flag {
 	BT_SECURITY_FLAG_TAK = BIT(2),
 };
 
+/** MIC length of an encrypted connection. */
+enum bt_security_mic_length {
+	/** 32-bit MIC, used on the LE 1M, LE 2M and LE Coded PHYs. */
+	BT_SECURITY_MIC_LENGTH_32BIT,
+	/** 64-bit MIC, can be used on the LE HDT PHY. */
+	BT_SECURITY_MIC_LENGTH_64BIT,
+	/** 128-bit MIC, can be used on the LE HDT PHY. */
+	BT_SECURITY_MIC_LENGTH_128BIT,
+};
+
 /** Security Info Structure. */
 struct bt_security_info {
 	/** Security Level. */
@@ -1225,6 +1235,17 @@ struct bt_security_info {
 	uint8_t enc_key_size;
 	/** Flags. */
 	enum bt_security_flag flags;
+#if defined(CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE) || defined(__DOXYGEN__)
+	/**
+	 * MIC length in use on an encrypted LE connection.
+	 *
+	 * @ref BT_SECURITY_MIC_LENGTH_32BIT when the connection is not encrypted, and for BR/EDR.
+	 *
+	 * Only available with @kconfig{CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE}; without it the MIC
+	 * is always 32 bits.
+	 */
+	enum bt_security_mic_length mic_length;
+#endif /* CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE */
 };
 
 /** Connection Info Structure */
@@ -1793,6 +1814,18 @@ int bt_conn_le_set_default_phy(uint8_t pref_tx_phy, uint8_t pref_rx_phy);
  *   - @ref BT_HCI_ERR_UNSUPP_REMOTE_FEATURE
  *   - @ref BT_HCI_ERR_PAIRING_NOT_SUPPORTED (BR/EDR connections only)
  *   - @ref BT_HCI_ERR_UNACCEPT_CONN_PARAM
+ *
+ *  For an established ACL connection the function does not wait for the
+ *  controller: a return value of zero means that the disconnect request has
+ *  been queued. The request holds its own reference to @p conn, so the caller
+ *  may release its reference as soon as the call returns. The
+ *  @ref bt_conn_cb.disconnected callback is called when the connection has
+ *  been terminated. If the controller rejects the request, a warning is
+ *  logged, the connection stays connected and the callback is not called. A
+ *  caller that waits for the callback should therefore use a timeout, and may
+ *  retry. For other connection types, and for a connection that is still
+ *  being created, the function returns the result of the request instead of
+ *  queuing it.
  *
  *  @param conn Connection to disconnect.
  *  @param reason Reason code for the disconnection.

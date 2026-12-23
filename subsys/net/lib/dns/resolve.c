@@ -129,6 +129,7 @@ static inline int get_slot_by_id(struct dns_resolve_context *ctx,
 static inline void invoke_query_callback(int status,
 					 struct dns_addrinfo *info,
 					 struct dns_pending_query *pending_query);
+static inline bool query_type_is_valid(enum dns_query_type type);
 static void release_query(struct dns_pending_query *pending_query);
 static void query_timeout(struct k_work *work);
 static void dns_finalize_query(struct dns_resolve_context *ctx, int query_idx,
@@ -826,6 +827,12 @@ const char *dns_get_source_str(enum dns_server_source source)
 	return "";
 }
 
+static bool dns_family_is_enabled(net_sa_family_t family)
+{
+	return (IS_ENABLED(CONFIG_NET_IPV4) && family == NET_AF_INET) ||
+	       (IS_ENABLED(CONFIG_NET_IPV6) && family == NET_AF_INET6);
+}
+
 /* Must be invoked with context lock held */
 static int dns_resolve_init_locked(struct dns_resolve_context *ctx,
 				   const char *servers[],
@@ -985,6 +992,11 @@ static int dns_resolve_init_locked(struct dns_resolve_context *ctx,
 	for (i = 0; servers_sa != NULL && idx < SERVER_COUNT && servers_sa[i] != NULL; i++) {
 		char iface_str[NET_IFNAMSIZ] = { 0 };
 		int found_idx;
+
+		if (!dns_family_is_enabled(servers_sa[i]->sa_family)) {
+			NET_DBG("Address family %d not supported", servers_sa[i]->sa_family);
+			continue;
+		}
 
 		found_idx = idx_of_server_addr(ctx, servers_sa[i],
 					       interfaces == NULL ? 0 : interfaces[i]);
@@ -2039,10 +2051,20 @@ int dns_validate_msg(struct dns_resolve_context *ctx,
 		for (server_idx = 0; server_idx < dns_header_nscount(dns_msg->msg) +
 							  dns_header_arcount(dns_msg->msg);
 		     server_idx++) {
+			/* A truncated response holds fewer records than claimed */
+			if (dns_msg->answer_offset >= dns_msg->msg_size) {
+				break;
+			}
+
 			ret = dns_validate_record(ctx, dns_msg, &info, &answer_type, &ttl);
-			/* Ignore errors when parsing additional records */
 			if (ret < 0) {
-				NET_WARN("Failed to parse additional record");
+				/* Skip records we cannot use, stop at a malformed one */
+				if (dns_skip_answer(dns_msg) < 0) {
+					NET_WARN("Malformed additional record");
+					break;
+				}
+
+				NET_DBG("Skipped additional record (%d)", ret);
 				continue;
 			}
 
@@ -2103,6 +2125,18 @@ static int dns_read(struct dns_resolve_context *ctx,
 		/* Make sure that query index is in a valid range */
 		if (query_idx >= 0 && query_idx < CONFIG_DNS_NUM_CONCUR_QUERIES) {
 			ctx->pkt_fw_cb(dns_data, data_len, ctx->queries[query_idx].user_data);
+
+			/* The resolver cannot parse the answer to a type that is
+			 * accepted only for forwarding: the forwarded reply is the
+			 * result, do not ask the other servers.
+			 */
+			if (!query_type_is_valid(ctx->queries[query_idx].query_type)) {
+				ctx->queries[query_idx].cb_called = true;
+				invoke_query_callback(DNS_EAI_ALLDONE, NULL,
+						      &ctx->queries[query_idx]);
+				release_query(&ctx->queries[query_idx]);
+				return 0;
+			}
 		}
 	}
 #endif /* CONFIG_DNS_RESOLVER_PACKET_FORWARDING */
@@ -2633,6 +2667,22 @@ static inline bool query_type_is_valid(enum dns_query_type type)
 	return valid_query_type;
 }
 
+/* With a packet forwarding callback, the application gets the raw answer and
+ * does not need the resolver to parse it: any record type can be queried.
+ */
+static inline bool query_type_is_forwarded(struct dns_resolve_context *ctx,
+					   enum dns_query_type type)
+{
+#if defined(CONFIG_DNS_RESOLVER_PACKET_FORWARDING)
+	return ctx->pkt_fw_cb != NULL && type != 0 && type != DNS_QUERY_TYPE_RESERVED;
+#else
+	ARG_UNUSED(ctx);
+	ARG_UNUSED(type);
+
+	return false;
+#endif
+}
+
 int dns_resolve_name_internal(struct dns_resolve_context *ctx,
 			      const char *query,
 			      enum dns_query_type type,
@@ -2659,7 +2709,7 @@ int dns_resolve_name_internal(struct dns_resolve_context *ctx,
 		return -EINVAL;
 	}
 
-	if (!query_type_is_valid(type)) {
+	if (!query_type_is_valid(type) && !query_type_is_forwarded(ctx, type)) {
 		return -EINVAL;
 	}
 

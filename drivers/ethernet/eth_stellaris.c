@@ -352,12 +352,12 @@ static void eth_stellaris_irq_config(const struct device *dev)
 	irq_enable(DT_INST_IRQN(0));
 }
 
-struct eth_stellaris_config eth_cfg = {
+static const struct eth_stellaris_config eth_cfg = {
 	.mac_base = DT_INST_REG_ADDR(0),
 	.config_func = eth_stellaris_irq_config,
 };
 
-struct eth_stellaris_runtime eth_data = {
+static struct eth_stellaris_runtime eth_data = {
 	.mac_addr = DT_INST_PROP(0, local_mac_address),
 	.tx_err = false,
 	.tx_word = 0,

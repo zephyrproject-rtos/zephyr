@@ -2777,9 +2777,10 @@ static DEVICE_API(i3c, i3c_stm32_driver_api) = {
                                                                                                    \
 	PM_DEVICE_DT_INST_DEFINE(index, i3c_stm32_pm_action);                                      \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(index, &i3c_stm32_init, PM_DEVICE_DT_INST_GET(index),                \
-			      &i3c_stm32_data_##index, &i3c_stm32_cfg_##index, POST_KERNEL,        \
-			      CONFIG_I3C_CONTROLLER_INIT_PRIORITY, &i3c_stm32_driver_api);         \
+	I3C_CONTROLLER_DT_INST_DEFINE(index, i3c_stm32_init, PM_DEVICE_DT_INST_GET(index),         \
+				      &i3c_stm32_data_##index, &i3c_stm32_cfg_##index,             \
+				      POST_KERNEL, CONFIG_I3C_CONTROLLER_INIT_PRIORITY,            \
+				      &i3c_stm32_driver_api);                                      \
                                                                                                    \
 	STM32_I3C_IRQ_HANDLER(index)
 

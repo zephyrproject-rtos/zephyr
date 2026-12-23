@@ -24,31 +24,15 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/sys/util_utf8.h>
 
-#include <psa/crypto.h>
-
 LOG_MODULE_REGISTER(net_turn, CONFIG_TURN_LOG_LEVEL);
-
-/* The transaction id is the last field of the header (RFC 8489 section 5). */
-#define TXID_OFFSET (STUN_HEADER_SIZE - STUN_TXID_SIZE)
-
-/* Attributes of the long-term credential mechanism (RFC 8489 section 18.3). */
-#define ATTR_PASSWORD_ALGORITHM  0x001DU
-#define ATTR_USERHASH            0x001EU
-#define ATTR_PASSWORD_ALGORITHMS 0x8002U
-
-/* Password algorithms (RFC 8489 section 18.5). */
-#define PASSWORD_ALGORITHM_MD5    0x0001U
-#define PASSWORD_ALGORITHM_SHA256 0x0002U
 
 /* An entry of PASSWORD-ALGORITHMS: the algorithm and the length of its
  * parameters, then the parameters (RFC 8489 section 14.11).
  */
 #define ALGORITHM_HEADER_SIZE 4U
 
-/* Error codes (RFC 8489 section 15.6, RFC 8656 section 19). */
-#define ERROR_UNAUTHORIZED        401U
+/* 437 (Allocation Mismatch) (RFC 8656 section 19). */
 #define ERROR_ALLOCATION_MISMATCH 437U
-#define ERROR_STALE_NONCE         438U
 
 /* A NONCE of a server of RFC 8489 starts with this and the base64 of the 24
  * bits of its security features (RFC 8489 section 9.2).
@@ -63,9 +47,6 @@ LOG_MODULE_REGISTER(net_turn, CONFIG_TURN_LOG_LEVEL);
 #define FEATURE_PASSWORD_ALGORITHMS BIT(0)
 #define FEATURE_USERNAME_ANONYMITY  BIT(1)
 
-/* The length of USERHASH, a SHA-256 hash (RFC 8489 section 14.4). */
-#define USERHASH_LEN 32U
-
 /* REQUESTED-TRANSPORT of a UDP allocation: protocol 17 in the first byte
  * (RFC 8656 section 18.8).
  */
@@ -74,7 +55,7 @@ LOG_MODULE_REGISTER(net_turn, CONFIG_TURN_LOG_LEVEL);
 /* How many 438 (Stale Nonce) responses in a row a request is sent again after. */
 #define STALE_NONCE_MAX 3U
 
-BUILD_ASSERT(CONFIG_TURN_USERNAME_MAX_LEN >= USERHASH_LEN);
+BUILD_ASSERT(CONFIG_TURN_USERNAME_MAX_LEN >= STUN_USERHASH_LEN);
 
 /* Can the allocation be made on this server? Its family has to be one this
  * build has a stack for, and it has to have a port and an address that is not
@@ -139,10 +120,10 @@ static uint32_t nonce_features(const uint8_t *nonce, size_t nonce_len)
 /* Can this build compute the key of the password algorithm? */
 static bool algorithm_supported(uint16_t algorithm)
 {
-	if (algorithm == PASSWORD_ALGORITHM_SHA256) {
+	if (algorithm == STUN_PASSWORD_ALGORITHM_SHA256) {
 		return IS_ENABLED(CONFIG_PSA_WANT_ALG_SHA_256);
 	}
-	if (algorithm == PASSWORD_ALGORITHM_MD5) {
+	if (algorithm == STUN_PASSWORD_ALGORITHM_MD5) {
 		return IS_ENABLED(CONFIG_PSA_WANT_ALG_MD5);
 	}
 	return false;
@@ -177,7 +158,7 @@ static int algorithm_choose(const uint8_t *value, size_t value_len, uint16_t *al
 				first = entry;
 				has_first = true;
 			}
-			if (entry == PASSWORD_ALGORITHM_SHA256) {
+			if (entry == STUN_PASSWORD_ALGORITHM_SHA256) {
 				has_sha256 = true;
 			}
 		}
@@ -186,40 +167,7 @@ static int algorithm_choose(const uint8_t *value, size_t value_len, uint16_t *al
 	if (!has_first) {
 		return -ENOTSUP;
 	}
-	*algorithm = has_sha256 ? PASSWORD_ALGORITHM_SHA256 : first;
-	return 0;
-}
-
-/* Compute USERHASH, SHA-256(username ":" realm) (RFC 8489 section 14.4). */
-static int userhash_compute(const char *username, const char *realm,
-			    uint8_t userhash[USERHASH_LEN])
-{
-	static const uint8_t colon = (uint8_t)':';
-	psa_hash_operation_t op = PSA_HASH_OPERATION_INIT;
-	psa_status_t status = PSA_SUCCESS;
-	size_t written = 0U;
-
-	status = psa_crypto_init();
-	if (status == PSA_SUCCESS) {
-		status = psa_hash_setup(&op, PSA_ALG_SHA_256);
-	}
-	if (status == PSA_SUCCESS) {
-		status = psa_hash_update(&op, (const uint8_t *)username, strlen(username));
-	}
-	if (status == PSA_SUCCESS) {
-		status = psa_hash_update(&op, &colon, sizeof(colon));
-	}
-	if (status == PSA_SUCCESS) {
-		status = psa_hash_update(&op, (const uint8_t *)realm, strlen(realm));
-	}
-	if (status == PSA_SUCCESS) {
-		status = psa_hash_finish(&op, userhash, USERHASH_LEN, &written);
-	}
-	if (status != PSA_SUCCESS || written != USERHASH_LEN) {
-		(void)psa_hash_abort(&op);
-		LOG_ERR("PSA cannot compute USERHASH (%d)", (int)status);
-		return -EIO;
-	}
+	*algorithm = has_sha256 ? STUN_PASSWORD_ALGORITHM_SHA256 : first;
 	return 0;
 }
 
@@ -254,7 +202,7 @@ static int request_build(struct turn_allocation *a, const uint8_t txid[STUN_TXID
 	if (!a->signed_request) {
 		rc = stun_finish_plain(&req);
 	} else {
-		uint16_t user_type = a->anonymous ? ATTR_USERHASH : STUN_ATTR_USERNAME;
+		uint16_t user_type = a->anonymous ? STUN_ATTR_USERHASH : STUN_ATTR_USERNAME;
 
 		(void)stun_add_attr(&req, user_type, a->user, a->user_len);
 		(void)stun_add_attr(&req, STUN_ATTR_REALM, (const uint8_t *)a->realm,
@@ -269,9 +217,10 @@ static int request_build(struct turn_allocation *a, const uint8_t txid[STUN_TXID
 			 * alone.
 			 */
 			sys_put_be32((uint32_t)a->algorithm << 16, value);
-			(void)stun_add_attr(&req, ATTR_PASSWORD_ALGORITHMS, a->algorithms,
+			(void)stun_add_attr(&req, STUN_ATTR_PASSWORD_ALGORITHMS, a->algorithms,
 					    a->algorithms_len);
-			(void)stun_add_attr(&req, ATTR_PASSWORD_ALGORITHM, value, sizeof(value));
+			(void)stun_add_attr(&req, STUN_ATTR_PASSWORD_ALGORITHM, value,
+					    sizeof(value));
 			(void)stun_add_integrity_sha256(&req, a->key, a->key_len);
 			rc = stun_finish_plain(&req);
 		}
@@ -372,7 +321,7 @@ int turn_allocation_authenticate(struct turn_allocation *a, const char *username
 		return -EINVAL;
 	}
 
-	if (a->algorithm == PASSWORD_ALGORITHM_SHA256) {
+	if (a->algorithm == STUN_PASSWORD_ALGORITHM_SHA256) {
 		key_len = STUN_LONG_TERM_KEY_SHA256_LEN;
 		rc = stun_long_term_key_sha256(username, a->realm, password, key);
 	} else {
@@ -384,8 +333,8 @@ int turn_allocation_authenticate(struct turn_allocation *a, const char *username
 	}
 
 	if (a->anonymous) {
-		user_len = USERHASH_LEN;
-		rc = userhash_compute(username, a->realm, user);
+		user_len = STUN_USERHASH_LEN;
+		rc = stun_userhash(username, a->realm, user);
 		if (rc != 0) {
 			return rc;
 		}
@@ -484,26 +433,6 @@ int turn_allocation_next_step(struct turn_allocation *a, uint32_t now_ms,
 	return 0;
 }
 
-/* True for a response, success or error, to the request in flight: its method
- * and its transaction id. The sender is not looked at.
- */
-static bool is_response(const struct turn_allocation *a, const uint8_t *buf, size_t len)
-{
-	enum stun_class cls = STUN_CLASS_REQUEST;
-	uint16_t type = 0U;
-
-	if (!stun_has_valid_header(buf, len)) {
-		return false;
-	}
-	type = sys_get_be16(buf);
-	cls = stun_msg_type_get_class(type);
-	if (stun_msg_type_get_method(type) != a->method ||
-	    (cls != STUN_CLASS_SUCCESS && cls != STUN_CLASS_ERROR)) {
-		return false;
-	}
-	return memcmp(buf + TXID_OFFSET, a->req + TXID_OFFSET, STUN_TXID_SIZE) == 0;
-}
-
 /* Keep the realm, the nonce and the password algorithms of a 401 or 438
  * response and choose the algorithm of the key, then wait for the credentials
  * (RFC 8489 section 9.2.5). A response that cannot be answered fails the
@@ -516,7 +445,7 @@ static void challenge_take(struct turn_allocation *a, const struct stun_msg *msg
 	const uint8_t *realm = NULL;
 	const uint8_t *nonce = NULL;
 	uint16_t algorithms_len = 0U;
-	uint16_t algorithm = PASSWORD_ALGORITHM_MD5;
+	uint16_t algorithm = STUN_PASSWORD_ALGORITHM_MD5;
 	uint16_t realm_len = 0U;
 	uint16_t nonce_len = 0U;
 	uint32_t features = 0U;
@@ -538,8 +467,8 @@ static void challenge_take(struct turn_allocation *a, const struct stun_msg *msg
 		allocation_set_failed(a, TURN_ALLOCATION_FAIL_BAD_RESPONSE, error_code);
 		return;
 	}
-	has_algorithms =
-		stun_find_attr(msg, ATTR_PASSWORD_ALGORITHMS, &algorithms, &algorithms_len) == 0;
+	has_algorithms = stun_find_attr(msg, STUN_ATTR_PASSWORD_ALGORITHMS, &algorithms,
+					&algorithms_len) == 0;
 
 	/* A nonce that announces password algorithms, and no list of them: an
 	 * attacker may have taken the list away.
@@ -591,7 +520,7 @@ static void challenge_take(struct turn_allocation *a, const struct stun_msg *msg
 static bool stale_nonce_keeps_credentials(const struct turn_allocation *a,
 					  const struct stun_msg *msg)
 {
-	uint16_t algorithm = PASSWORD_ALGORITHM_MD5;
+	uint16_t algorithm = STUN_PASSWORD_ALGORITHM_MD5;
 	const uint8_t *value = NULL;
 	uint16_t value_len = 0U;
 	bool anonymous = false;
@@ -607,7 +536,7 @@ static bool stale_nonce_keeps_credentials(const struct turn_allocation *a,
 			return false;
 		}
 	}
-	if (stun_find_attr(msg, ATTR_PASSWORD_ALGORITHMS, &value, &value_len) != 0) {
+	if (stun_find_attr(msg, STUN_ATTR_PASSWORD_ALGORITHMS, &value, &value_len) != 0) {
 		return a->algorithms_len == 0U;
 	}
 	return a->algorithms_len != 0U && algorithm_choose(value, value_len, &algorithm) == 0 &&
@@ -688,8 +617,8 @@ int turn_allocation_on_datagram(struct turn_allocation *a, const struct net_sock
 		TURN_ATTR_LIFETIME,
 		TURN_ATTR_XOR_RELAYED_ADDRESS,
 		TURN_ATTR_REQUESTED_TRANSPORT,
-		ATTR_PASSWORD_ALGORITHM,
-		ATTR_USERHASH,
+		STUN_ATTR_PASSWORD_ALGORITHM,
+		STUN_ATTR_USERHASH,
 	};
 	enum stun_class cls = STUN_CLASS_REQUEST;
 	const uint8_t *value = NULL;
@@ -707,7 +636,7 @@ int turn_allocation_on_datagram(struct turn_allocation *a, const struct net_sock
 	/* Whatever is not the server's answer is ignored: a datagram from
 	 * elsewhere must not end the transaction.
 	 */
-	if (!is_response(a, buf, len)) {
+	if (!stun_is_response(a->req, a->req_len, buf, len)) {
 		return -ENOENT;
 	}
 	if (!net_sockaddr_cmp(from, net_sad(&a->server))) {
@@ -724,21 +653,21 @@ int turn_allocation_on_datagram(struct turn_allocation *a, const struct net_sock
 	 * (RFC 8489 section 9.2.4). One with an attribute nobody understands
 	 * fails the transaction before it is looked at (RFC 8489 section 6.3.4).
 	 */
-	if ((error_code == ERROR_UNAUTHORIZED ||
-	     (error_code == ERROR_STALE_NONCE && a->signed_request)) &&
+	if ((error_code == STUN_ERROR_UNAUTHENTICATED ||
+	     (error_code == STUN_ERROR_STALE_NONCE && a->signed_request)) &&
 	    stun_unknown_attrs(&msg, known, ARRAY_SIZE(known), NULL, 0U) != 0) {
 		allocation_set_failed(a, TURN_ALLOCATION_FAIL_BAD_RESPONSE, error_code);
 		return 0;
 	}
-	if (error_code == ERROR_UNAUTHORIZED && !a->signed_request) {
+	if (error_code == STUN_ERROR_UNAUTHENTICATED && !a->signed_request) {
 		challenge_take(a, &msg, error_code);
 		return 0;
 	}
-	if (error_code == ERROR_UNAUTHORIZED) {
-		allocation_set_failed(a, TURN_ALLOCATION_FAIL_UNAUTHORIZED, error_code);
+	if (error_code == STUN_ERROR_UNAUTHENTICATED) {
+		allocation_set_failed(a, TURN_ALLOCATION_FAIL_UNAUTHENTICATED, error_code);
 		return 0;
 	}
-	if (error_code == ERROR_STALE_NONCE && a->signed_request) {
+	if (error_code == STUN_ERROR_STALE_NONCE && a->signed_request) {
 		if (!stale_nonce_keeps_credentials(a, &msg)) {
 			a->integrity_failed = true;
 			return -EBADMSG;
@@ -763,7 +692,7 @@ int turn_allocation_on_datagram(struct turn_allocation *a, const struct net_sock
 	}
 	if (stun_find_attr(&msg, STUN_ATTR_NONCE, &value, &value_len) == 0 &&
 	    (nonce_features(value, value_len) & FEATURE_PASSWORD_ALGORITHMS) != 0U &&
-	    stun_find_attr(&msg, ATTR_PASSWORD_ALGORITHMS, &value, &value_len) != 0) {
+	    stun_find_attr(&msg, STUN_ATTR_PASSWORD_ALGORITHMS, &value, &value_len) != 0) {
 		return -EBADMSG;
 	}
 

@@ -49,3 +49,27 @@ tests:
       - CONFIG_WEBSOCKET_MAX_CONTEXTS=2
       - CONFIG_NET_TCP_MAX_RECV_WINDOW_SIZE=1024
       - CONFIG_ZTEST_STACK_SIZE=4096
+  # The loopback cases again, with a websocket over a TLS socket in the case
+  # that needs one. Three TLS contexts: listener, accepted and client socket.
+  net.socket.websocket.loopback.tls:
+    min_ram: 64
+    tags:
+      - net
+      - websocket
+      - tls
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim
+    extra_configs:
+      - CONFIG_NET_TEST=n
+      - CONFIG_NET_SLIP_TAP=n
+      - CONFIG_WEBSOCKET_MAX_CONTEXTS=2
+      - CONFIG_NET_TCP_MAX_RECV_WINDOW_SIZE=1024
+      - CONFIG_ZTEST_STACK_SIZE=4096
+      - CONFIG_NET_SOCKETS_SOCKOPT_TLS=y
+      - CONFIG_NET_SOCKETS_TLS_MAX_CONTEXTS=3
+      - CONFIG_MBEDTLS_ENABLE_HEAP=y
+      - CONFIG_MBEDTLS_HEAP_SIZE=30000
+      - CONFIG_MBEDTLS_CIPHERSUITE_TLS_PSK_WITH_AES_256_CBC_SHA384=y

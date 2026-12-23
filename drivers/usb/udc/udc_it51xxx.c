@@ -1512,7 +1512,7 @@ BUILD_ASSERT(DT_ALL_INST_HAS_PROP_STATUS_OKAY(ite_extend_ctrl) ||
 			    DEVICE_DT_INST_GET(n), 0);                                             \
 	};                                                                                         \
                                                                                                    \
-	static struct it51xxx_config udc_cfg_##n = {                                               \
+	static const struct it51xxx_config udc_cfg_##n = {                                         \
 		.base = DT_INST_REG_ADDR(n),                                                       \
 		IF_ENABLED(IT51XXX_UDC_EXTEND_CTRL_ENABLED, (                                      \
 			.extend_ctrl = extctrl_##n,                                                \

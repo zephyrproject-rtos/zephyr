@@ -28,6 +28,12 @@ Common
   :file:`scripts/footprint/size_report.py`, :file:`scripts/footprint/compare_footprint.py`, and
   :file:`scripts/kconfig/diffconfig.py`, respectively. Users must update their invocations.
 
+* :c:func:`sys_hash32_murmur3` now handles trailing bytes correctly. Hash values can change for
+  inputs whose lengths are not multiples of four. Applications that persist these hashes must
+  migrate or rebuild them. This includes the ZMS settings backend when
+  :kconfig:option:`CONFIG_SYS_HASH_FUNC32_CHOICE_MURMUR3` is selected: export existing settings
+  before updating and restore them into freshly initialized settings storage afterward.
+
 Build System
 ************
 
@@ -486,6 +492,16 @@ Display
 * The ``enum display_pixel_format`` type has been removed and display pixel formats are now typed
   as ``pixel_format_t``.
 
+* Display pixel formats are now the FourCC pixel format identifiers shared with the video
+  subsystem, defined in :zephyr_file:`include/zephyr/pixel/format_defs.h`. The
+  ``PIXEL_FORMAT_*`` names and ``DISPLAY_BITS_PER_PIXEL()`` are kept for compatibility and
+  now expand to ``PIX_FMT_*`` values and to ``PIX_FMT_BITS_PER_PIXEL()``; new code should use the
+  ``PIX_FMT_*`` names directly. The values are no longer single bits, so code combining or
+  testing formats with bitwise operators, or iterating over bit positions, must be rewritten.
+  Note that the display names describe the components from the most significant bit while the
+  ``PIX_FMT_*`` names describe them in memory order, so for instance ``PIXEL_FORMAT_RGB_888`` is
+  ``PIX_FMT_BGR24`` and ``PIXEL_FORMAT_ARGB_8888`` is ``PIX_FMT_BGRA32``.
+
 * :c:member:`display_capabilities.supported_pixel_formats` is no longer a bitmask but a pointer
   to a zero-terminated, constant table of ``pixel_format_t`` with static storage duration.
   Applications can use :c:func:`display_is_pixel_format_supported` to test for a format
@@ -497,6 +513,58 @@ Display
   only updates the current pixel format while the helper is converting. Drivers using the color
   dithering helper must add ``COLOR_DITHER_SUPPORTED_FORMATS`` to their supported pixel format
   table, before the terminating ``0``.
+
+* The ``PANEL_PIXEL_FORMAT_*`` macros have been removed from
+  :zephyr_file:`include/zephyr/dt-bindings/display/panel.h`, and the ``pixel-format``,
+  ``input-pixel-format`` and ``output-pixel-format`` devicetree properties of display bindings
+  changed from ``int`` to ``string`` except for MIPI-DSI panels whose bindings remain ``int``.
+  The value is the lowercase suffix of the matching ``PIX_FMT_*`` definition.
+
+  Drivers read ``pixel-format`` with ``PIX_FMT_DT()`` or ``PIX_FMT_DT_INST()``, and other pixel
+  format properties with ``PIX_FMT_DT_PROP()`` or ``PIX_FMT_DT_INST_PROP()``, instead of
+  ``DT_PROP()`` or ``DT_INST_PROP()``.
+
+  The table below maps each removed ``PANEL_PIXEL_FORMAT_*`` macro to its string value:
+
+  .. list-table::
+     :header-rows: 1
+
+     * - Removed macro
+       - Devicetree string
+     * - ``PANEL_PIXEL_FORMAT_RGB_888``
+       - ``"bgr24"``
+     * - ``PANEL_PIXEL_FORMAT_MONO01``
+       - ``"mono01"``
+     * - ``PANEL_PIXEL_FORMAT_MONO10``
+       - ``"mono10"``
+     * - ``PANEL_PIXEL_FORMAT_ARGB_8888``
+       - ``"bgra32"``
+     * - ``PANEL_PIXEL_FORMAT_RGB_565``
+       - ``"rgb565"``
+     * - ``PANEL_PIXEL_FORMAT_RGB_565X``
+       - ``"rgb565x"``
+     * - ``PANEL_PIXEL_FORMAT_L_8``
+       - ``"grey"``
+     * - ``PANEL_PIXEL_FORMAT_AL_88``
+       - ``"al88"``
+     * - ``PANEL_PIXEL_FORMAT_XRGB_8888``
+       - ``"bgrx32"``
+     * - ``PANEL_PIXEL_FORMAT_BGR_888``
+       - ``"rgb24"``
+     * - ``PANEL_PIXEL_FORMAT_ABGR_8888``
+       - ``"rgba32"``
+     * - ``PANEL_PIXEL_FORMAT_RGBA_8888``
+       - ``"abgr32"``
+     * - ``PANEL_PIXEL_FORMAT_BGRA_8888``
+       - ``"argb32"``
+     * - ``PANEL_PIXEL_FORMAT_I_4``
+       - ``"i4"``
+     * - ``PANEL_PIXEL_FORMAT_L_4``
+       - ``"l4"``
+     * - ``PANEL_PIXEL_FORMAT_YUYV``
+       - ``"yuyv"``
+     * - ``PANEL_PIXEL_FORMAT_NV12``
+       - ``"nv12"``
 
 DMA
 ===
@@ -556,6 +624,13 @@ Ethernet
 * gPTP now drops received event messages (Sync, Pdelay_Req, Pdelay_Resp) for which the driver
   has not called :c:func:`net_pkt_set_rx_timestamping`. Out-of-tree Ethernet drivers that
   only populate ``pkt->timestamp`` must set the flag, or gPTP will not synchronize.
+
+* :c:macro:`NET_REQUEST_ETHERNET_SET_MAC_ADDRESS` is no longer rejected while the interface is
+  administratively up, only while it is running. The ``set_config()`` callback with
+  ``ETHERNET_CONFIG_TYPE_MAC_ADDRESS`` can therefore now be called while the driver is started.
+  Out-of-tree Ethernet drivers that only apply the MAC address when they are started must reject
+  the request themselves, for example with ``-EACCES`` if the interface is administratively up.
+  (:github:`128754`)
 
 Flash
 =====
@@ -665,6 +740,16 @@ I2S
 * Initialize :c:member:`i2s_config.tdm` when configuring a stream. Existing applications can
   zero-initialize :c:struct:`i2s_config` before setting its fields. Drivers without TDM channel
   masking support reject a nonzero disable mask with ``-EINVAL``. (:github:`110573`)
+I3C
+===
+
+* I3C controller drivers should define their devices with
+  :c:macro:`I3C_CONTROLLER_DT_INST_DEFINE` or :c:macro:`I3C_CONTROLLER_DT_DEFINE` (or their
+  ``_DEINIT_`` variants) instead of :c:macro:`DEVICE_DT_INST_DEFINE` or
+  :c:macro:`DEVICE_DT_DEFINE`. When :kconfig:option:`CONFIG_I2C_STATS` is enabled, an I2C
+  transfer through a controller defined with :c:macro:`DEVICE_DT_INST_DEFINE` or
+  :c:macro:`DEVICE_DT_DEFINE` writes the I2C statistics past its device state, into the memory
+  that follows it. The in-tree I3C controller drivers have been converted.
 
 Input
 =====
@@ -756,6 +841,22 @@ Interrupt Controllers
   be confirmed, potentially mapped INTIDs and EventIDs remain reserved. These INTIDs reduce
   the capacity available to later requests, and retrying the same EventIDs returns ``-EBUSY``.
   Published indirect Device table pages also remain reserved after failed device setup.
+
+LoRa
+====
+
+* The native SX126x driver no longer puts the radio to sleep on its own, and
+  ``CONFIG_LORA_SX126X_NATIVE_SLEEP`` has been removed. The radio now sleeps between operations
+  through :ref:`device runtime power management <pm-device-runtime>`, which the driver enables
+  on the radio. Applications that relied on the radio sleeping must set
+  :kconfig:option:`CONFIG_PM_DEVICE` and :kconfig:option:`CONFIG_PM_DEVICE_RUNTIME`, otherwise
+  the radio stays in standby. System-managed device power management alone is not enough: it
+  no longer acts on the radio, RF switch GPIOs included. Setting
+  :kconfig:option:`CONFIG_PM_DEVICE_RUNTIME` also changes the default of
+  :kconfig:option:`CONFIG_PM_DEVICE_SYSTEM_MANAGED` to ``n``.
+  Applications that disabled the removed option to keep the radio in standby need no change
+  unless they use device runtime power management, in which case they can hold a reference on
+  the radio with :c:func:`pm_device_runtime_get`.
 
 MFD
 ===
@@ -964,6 +1065,23 @@ PTP Clock
   apply whenever :kconfig:option:`CONFIG_PTP_CLOCK_STM32_HAL` is enabled, even if
   :kconfig:option:`CONFIG_PTP_CLOCK_STM32_HAL_OUTPUT` is disabled. (:github:`121471`)
 
+RTC
+===
+
+* :c:func:`rtc_time_to_tm` no longer returns a cast pointer. Include ``<time.h>`` and declare
+  a separate ``struct tm tm_time``. To pass an RTC time to a library function, first call
+  ``rtc_time_to_tm(&rtctime, &tm_time)``, then pass ``&tm_time`` to the library function.
+  When calling a library function that writes a calendar time, such as ``gmtime_r()``, use
+  ``&tm_time`` as its destination. After a successful call, use :c:func:`rtc_time_from_tm`
+  (``rtc_time_from_tm(&tm_time, &rtctime)``) to copy the result. Set ``tm_nsec`` separately
+  if needed.
+
+  Both helpers require :kconfig:option:`CONFIG_RTC` and read all nine standard calendar fields
+  from the source, so initialize them before calling either helper. For an RTC source, use
+  ``-1`` for an unknown weekday, day of year, or daylight saving status. Do not cast between
+  the two structures.
+  (:github:`129872`)
+
 Sensor
 ======
 
@@ -1166,6 +1284,11 @@ USB
 Video
 =====
 
+* The Arducam Mega driver (``arducam,mega``) now takes :c:macro:`VIDEO_CID_AUTO_EXPOSURE_BIAS` in
+  0.001 EV units, as the control documents, from -3000 (-3 EV) to 3000 (+3 EV) in steps of 1000.
+  Values written for its former 0 to 6 range now round to 0 EV: use multiples of 1000 instead.
+  (:github:`122622`)
+
 * The driver-side control helpers ``video_init_ctrl()``, ``video_init_menu_ctrl()`` and
   ``video_init_int_menu_ctrl()`` are replaced by ``video_register_ctrl()`` and
   ``video_register_ctrls()``. The control fields (``id``, ``type``, ``flags``, ``range``,
@@ -1179,6 +1302,12 @@ Video
   and :c:func:`video_bits_per_pixel` in :zephyr_file:`include/zephyr/video/formats.h` are
   deprecated and map to their ``PIX_FMT_*``, ``PIX_FMT_FOURCC*()``, ``PIX_FMT_FOREACH_*()``,
   ``PIX_FMT_IS_*()`` and ``pix_fmt_bits_per_pixel()`` replacements.
+
+* The Arducam Mega driver (``arducam,mega``) now turns the camera's automatic exposure on when
+  :c:macro:`VIDEO_CID_EXPOSURE_AUTO` is ``VIDEO_EXPOSURE_AUTO`` and off when it is
+  ``VIDEO_EXPOSURE_MANUAL``, the reverse of what it did. Applications that set
+  ``VIDEO_EXPOSURE_AUTO`` to apply a manual :c:macro:`VIDEO_CID_EXPOSURE` must set
+  ``VIDEO_EXPOSURE_MANUAL`` instead. (:github:`122623`)
 
 W1
 ==
@@ -1287,6 +1416,19 @@ Bluetooth Host
   returns 0, the memory of the service can be freed or reused, once the calling thread has returned
   from any such callback that it is in itself, and unless the application still uses it. Applications
   have to handle ``-EBUSY`` by trying again later, for instance from a work item.
+
+* For an established ACL connection, :c:func:`bt_conn_disconnect` no longer waits for the
+  controller: a return value of zero now means that the request has been queued. If the controller
+  refuses the request, the call no longer returns an error such as ``-EACCES``: a warning is logged,
+  the connection stays up and :c:member:`bt_conn_cb.disconnected` is not called. The Zephyr
+  Bluetooth Controller can do this for a few connection intervals while several connections are
+  being set up. Applications that wait for the callback after a successful call need to bound the
+  wait and call the function again if the connection is still up.
+
+* A controller that stops responding to HCI commands is now given up on after the command timeout.
+  With both :kconfig:option:`CONFIG_BT_ASSERT` and :kconfig:option:`CONFIG_ASSERT` disabled, the
+  command fails with ``-ETIMEDOUT`` and every later command with ``-EHOSTDOWN``, until
+  :c:func:`bt_disable` followed by :c:func:`bt_enable`.
 
 * The ATT prepare write buffers (:kconfig:option:`CONFIG_BT_ATT_PREPARE_COUNT`) are now shared
   equally between connections: a single connection holds at most
@@ -1418,6 +1560,21 @@ Networking
   so that the server retransmits without the caller polling with a timeout. A DTLS server whose
   handshake stalls can now report ``POLLHUP`` once its session expires
   (:kconfig:option:`CONFIG_NET_SOCKETS_DTLS_TIMEOUT`), not only when the next datagram arrives.
+
+* After :c:func:`zsock_shutdown` with ``ZSOCK_SHUT_RD``, a blocking receive on a datagram or raw
+  socket now returns 0 instead of waiting. With a receive timeout it returned -1 with ``EAGAIN``
+  before.
+
+* Reading ``SO_ERROR`` with :c:func:`zsock_getsockopt` now clears the error of a datagram or raw
+  socket. When an offload driver reports a closed link on such a socket, :c:func:`zsock_poll` no
+  longer returns ``POLLIN`` and ``POLLHUP``, and :c:func:`zsock_recv`, blocking or not, reports
+  the error once and clears it, as reading ``SO_ERROR`` does. A datagram queued before the error
+  is returned first. With ``ZSOCK_MSG_PEEK`` it leaves the error set and reports it only if it is
+  a blocking call. Of several threads blocked in :c:func:`zsock_recv`, one gets the error. If
+  another thread reads the error first, a blocking :c:func:`zsock_recv` waits for the rest of its
+  timeout. With the ESP-AT driver and the eS-WiFi driver, :c:func:`zsock_poll` returns
+  ``POLLERR``, and ``SO_ERROR`` is ``ENOTCONN``. This does not apply to the eS-WiFi sockets of
+  :kconfig:option:`CONFIG_NET_SOCKETS_OFFLOAD`, which are unchanged.
 
 * With :kconfig:option:`CONFIG_NET_SOCKETS_ENABLE_DTLS` and
   :kconfig:option:`CONFIG_MBEDTLS_SSL_SRV_C` enabled, :c:func:`zsock_poll` now has room for one
@@ -1582,6 +1739,21 @@ Ethernet
     ``ETHERNET_CHECKSUM_SUPPORT_UDP`` becomes :c:enumerator:`ETHERNET_CHECKSUM_SUPPORT_IPV6_TCP`
     or :c:enumerator:`ETHERNET_CHECKSUM_SUPPORT_IPV6_UDP`.
 
+* ``CONFIG_NET_CHECKSUM_OFFLOAD`` has been split into
+  :kconfig:option:`CONFIG_NET_RX_CHECKSUM_OFFLOAD` and
+  :kconfig:option:`CONFIG_NET_TX_CHECKSUM_OFFLOAD`, and ``CONFIG_NET_CHECKSUM_OFFLOAD_SUPPORTED``
+  into :kconfig:option:`CONFIG_NET_RX_CHECKSUM_OFFLOAD_SUPPORTED` and
+  :kconfig:option:`CONFIG_NET_TX_CHECKSUM_OFFLOAD_SUPPORTED`. (:github:`129013`)
+
+  * An application that set ``CONFIG_NET_CHECKSUM_OFFLOAD=n`` now sets
+    ``CONFIG_NET_RX_CHECKSUM_OFFLOAD=n`` and ``CONFIG_NET_TX_CHECKSUM_OFFLOAD=n``, or only one of
+    them to keep offloading the other direction.
+  * A driver that selected ``CONFIG_NET_CHECKSUM_OFFLOAD_SUPPORTED`` now selects the supported
+    symbol of each direction its controller offloads, and a driver option that enables the
+    hardware checksum engine depends on :kconfig:option:`CONFIG_NET_RX_CHECKSUM_OFFLOAD` or
+    :kconfig:option:`CONFIG_NET_TX_CHECKSUM_OFFLOAD` instead of ``CONFIG_NET_CHECKSUM_OFFLOAD``,
+    according to the direction it covers.
+
 * The HTTP server no longer writes into the application's resource details, so static, static fs
   and websocket resource details can be declared ``const`` and placed in flash. Dynamic resource
   details stay writable, the server keeps the client that holds the resource in them. The
@@ -1611,6 +1783,21 @@ WiFi
 Other subsystems
 ****************
 
+C++
+===
+
+* On targets using :kconfig:option:`CONFIG_ATOMIC_OPERATIONS_C`, Zephyr now provides
+  ``__atomic_exchange_N`` and ``__atomic_fetch_<op>_N`` for 1, 2 and 4 byte types.
+  Applications that define these functions themselves must remove their definitions
+  to avoid multiple definition link errors.
+
+GDB Stub
+========
+
+* The ``end`` of a :c:struct:`gdb_mem_region` is the last address of the region, as the ESP32
+  regions already define it. Accesses up to and including ``end`` are now allowed. Regions that set
+  ``end`` one past their last address must subtract 1.
+
 Modbus
 ======
 
@@ -1618,6 +1805,14 @@ Modbus
   :kconfig:option:`CONFIG_MODBUS_DEDICATED_WORKQUEUE` and
   :kconfig:option:`CONFIG_MODBUS_DEDICATED_WORKQUEUE_STACK_SIZE`, provided by the common dedicated
   workqueue template. Update application configuration files to use the new options.
+
+POSIX
+=====
+
+* The non-portable pthread extensions ``pthread_setname_np()``, ``pthread_getname_np()``,
+  ``pthread_timedjoin_np()`` and ``pthread_tryjoin_np()`` are now only available when
+  :kconfig:option:`CONFIG_POSIX_NON_PORTABLE` is enabled. It is disabled by default.
+  Applications that call these functions must enable it.
 
 Shell
 =====
@@ -1654,6 +1849,9 @@ Tools
 
 * The deprecated ``--toolchains`` and ``--no-toolchains`` options of ``west sdk install`` have been
   removed. Use ``--gnu-toolchains`` and ``--no-gnu-toolchains`` instead.
+
+* The ``fixture_display`` fixture of the ``native_sim`` scenarios of the LVGL demos sample, which
+  open an SDL window, is renamed to ``fixture_host_display``.
 
 
 IPC

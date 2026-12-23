@@ -30,8 +30,6 @@ K_HEAP_DEFINE(display_heap, CONFIG_MCUX_LCDIFV2_FB_NUM * CONFIG_MCUX_LCDIFV2_FB_
 /* Layer address shall be 64-byte aligned */
 #define LCDIFV2_FB_ALIGN 64U
 
-static const uint32_t mcux_lcdifv2_supported_fmts =
-	PIXEL_FORMAT_RGB_565 | PIXEL_FORMAT_ARGB_8888 | PIXEL_FORMAT_RGB_888;
 static const pixel_format_t mcux_lcdifv2_supported_pixel_formats[] = {
 	PIXEL_FORMAT_RGB_565,
 	PIXEL_FORMAT_ARGB_8888,
@@ -197,8 +195,16 @@ static int mcux_lcdifv2_set_pixel_format(const struct device *dev,
 {
 	struct mcux_lcdifv2_data *dev_data = dev->data;
 	const struct mcux_lcdifv2_config *config = dev->config;
+	bool supported = false;
 
-	if (!(pixel_format & mcux_lcdifv2_supported_fmts)) {
+	for (int i = 0; mcux_lcdifv2_supported_pixel_formats[i] != 0; i++) {
+		if (mcux_lcdifv2_supported_pixel_formats[i] == pixel_format) {
+			supported = true;
+			break;
+		}
+	}
+
+	if (!supported) {
 		LOG_ERR("Unsupported pixel format");
 		return -ENOTSUP;
 	}
@@ -376,7 +382,7 @@ static DEVICE_API(display, mcux_lcdifv2_api) = {
 	};                                                                                         \
 	static struct mcux_lcdifv2_data mcux_lcdifv2_data_##id = {                                 \
 		.next_idx = 0,                                                                     \
-		.pixel_format = DT_INST_PROP(id, pixel_format),                                    \
+		.pixel_format = PIX_FMT_DT_INST(id),                                               \
 	};                                                                                         \
 	DEVICE_DT_INST_DEFINE(id, mcux_lcdifv2_init, NULL, &mcux_lcdifv2_data_##id,                \
 			      &mcux_lcdifv2_config_##id, POST_KERNEL,                              \

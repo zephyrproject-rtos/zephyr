@@ -346,17 +346,42 @@ static inline int uart_stm32_set_baudrate(const struct device *dev, uint32_t bau
 		__ASSERT(stm32_reg_read(&usart->BRR) < 0x000FFFFFU, "BaudRateReg < 0xFFFF");
 	} else {
 #endif /* HAS_LPUART */
-		uint32_t usartdiv = STM32_USART_DIV_SAMPLING16(clock_rate,
-#ifdef USART_PRESC_PRESCALER
-							       LL_USART_PRESCALER_DIV1,
+		uint32_t usartdiv;
+#ifdef USART_CR1_OVER8
+		uint32_t oversampling = LL_USART_OVERSAMPLING_16;
 #endif
-							       baud_rate);
+#ifdef USART_PRESC_PRESCALER
+		uint8_t presc_idx = 0;
+		uint32_t presc_val;
+
+		const uint8_t presc_cnt = IS_UART_FIFO_INSTANCE(usart) ?
+							ARRAY_SIZE(USART_PRESCALER_TAB) : 1U;
+
+		/*
+		 * Low baud rates: select the smallest prescaler that brings USARTDIV
+		 * into 16 bits. High baud rates stop at DIV1 and are handled below.
+		 */
+		do {
+			usartdiv = STM32_USART_DIV_SAMPLING16(clock_rate, presc_idx, baud_rate);
+			if (usartdiv <= UINT16_MAX) {
+				break;
+			}
+		} while (++presc_idx < presc_cnt);
+
+		if (presc_idx == presc_cnt) {
+			LOG_ERR("Unable to set %s to %d", dev->name, baud_rate);
+			return -EINVAL;
+		}
+
+		presc_val = presc_idx << USART_PRESC_PRESCALER_Pos;
+#else
+		usartdiv = STM32_USART_DIV_SAMPLING16(clock_rate, baud_rate);
+#endif /* USART_PRESC_PRESCALER */
+
 		/* BRR holds USARTDIV in 16 bits */
 		bool valid = IN_RANGE(usartdiv, 16, UINT16_MAX);
 
 #ifdef USART_CR1_OVER8
-		uint32_t oversampling = LL_USART_OVERSAMPLING_16;
-
 		/*
 		 * Oversampling by 8 doubles the maximum baud rate to fCK / 8, at the cost of a
 		 * lower tolerance to clock deviations. Only use it if oversampling by 16 can not
@@ -374,6 +399,9 @@ static inline int uart_stm32_set_baudrate(const struct device *dev, uint32_t bau
 			return -EINVAL;
 		}
 
+#ifdef USART_PRESC_PRESCALER
+		LL_USART_SetPrescaler(usart, presc_val);
+#endif
 #ifdef USART_CR1_OVER8
 		LL_USART_SetOverSampling(usart, oversampling);
 #endif
@@ -381,7 +409,7 @@ static inline int uart_stm32_set_baudrate(const struct device *dev, uint32_t bau
 		LL_USART_SetBaudRate(usart,
 				     clock_rate,
 #ifdef USART_PRESC_PRESCALER
-				     LL_USART_PRESCALER_DIV1,
+				     presc_val,
 #endif
 #ifdef USART_CR1_OVER8
 				     oversampling,

@@ -17,7 +17,7 @@
  * @brief Multiprotocol HTTP client API
  *
  * An HTTP client API designed to carry HTTP/1.1, HTTP/2 and HTTP/3 over
- * pluggable transports. Only HTTP/2 is implemented so far.
+ * pluggable transports. HTTP/1.1 and HTTP/2 are implemented so far.
  *
  * @defgroup http_client_multiprotocol Multiprotocol HTTP client API
  * @since 4.6
@@ -30,6 +30,7 @@
 #include <zephyr/net/http/frame.h>
 #include <zephyr/net/http/hpack.h>
 #include <zephyr/net/http/method.h>
+#include <zephyr/net/http/parser.h>
 #include <zephyr/net/net_ip.h>
 #include <zephyr/net/tls_credentials.h>
 #include <zephyr/net/http/status.h>
@@ -64,6 +65,71 @@ struct http_client_response;
 
 /* State kept by the protocol layers inside the public contexts below. */
 
+/** Reception state of a response, kept by the protocol layer of the stream. */
+struct http_client_response_state {
+	/** Body bytes received so far, checked against content-length. */
+	size_t body_received;
+
+	/** Write cursor (offset from the end) for response header strings packed
+	 *  into the stream headers buffer while a header block is decoded.
+	 */
+	size_t headers_str_top;
+
+	/** Whether the header block being received holds :status already. */
+	bool status_seen;
+
+	/** Whether the header block being received holds a regular field already. */
+	bool regular_field_seen;
+};
+
+/** HTTP/1.1 stream state. */
+struct http1_client_stream {
+	/** Whether the request body is sent with the chunked transfer coding. */
+	bool chunked;
+
+	/** Whether the line end of the last chunk sent is still to follow. */
+	bool chunk_open;
+
+	/** Whether the request announced the length of its body. */
+	bool has_length;
+
+	/** What is left to send of a request body of an announced length. */
+	size_t body_left;
+
+	/** Whether the request went out completely. */
+	bool request_sent;
+
+	/** Whether the request asked to close the connection after the response. */
+	bool close;
+
+	/** Whether the request asked to switch the connection to another protocol. */
+	bool upgrade;
+};
+
+/** HTTP/1.1 parser context. */
+struct http1_client_parser {
+	/** Response parser. */
+	struct http_parser parser;
+
+	/** Whether the parser is fed line by line: within the status line, the
+	 *  header fields and the trailer fields of a response.
+	 */
+	bool line_mode;
+
+	/** Whether the connection takes no more requests and is closed once the
+	 *  transaction in flight is over.
+	 */
+	bool closing;
+
+	/** Whether the response being received has a Transfer-Encoding field. */
+	bool transfer_encoding;
+
+	/** Whether the response names a transfer coding other than chunked, or
+	 *  has the field more than once.
+	 */
+	bool coding_unsupported;
+};
+
 /** PING frames whose acknowledgment is held back behind a request frame;
  *  beyond that, only the most recent ones are acknowledged.
  */
@@ -76,15 +142,6 @@ struct http2_client_stream {
 
 	/** Stream-level send window, the flow control credit granted by the peer. */
 	int send_window;
-
-	/** Body bytes received so far, checked against content-length. */
-	size_t body_received;
-
-	/** Whether the header block being received holds :status already. */
-	bool status_seen;
-
-	/** Whether the header block being received holds a regular field already. */
-	bool regular_field_seen;
 
 	/** Stream window credit granted to the peer but not sent yet, see
 	 *  http2_client_parser::deferred.
@@ -179,11 +236,6 @@ struct http2_client_parser {
 
 	/** HPACK decoding context for the header field being parsed. */
 	struct http_hpack_header_buf header_field;
-
-	/** Write cursor (offset from the end) for response header strings packed
-	 *  into the stream headers buffer while a header block is decoded.
-	 */
-	size_t rx_headers_str_top;
 
 	/** Connection-level receive window. */
 	int window_size;
@@ -356,6 +408,22 @@ struct http_client_transport_ops {
 	 * @return 0 on success, a negative errno code otherwise.
 	 */
 	int (*close)(struct http_client *client);
+
+	/** @brief Hand the connection over to the application
+	 *
+	 * Called with the client lock released, in place of @ref close, for
+	 * a session that was switched to another protocol. The transport
+	 * releases what it holds for the client, as in @ref close, but leaves
+	 * the connection open. May be NULL, for a transport whose connection
+	 * cannot be handed over.
+	 *
+	 * @param client HTTP client instance
+	 *
+	 * @return A handle of the connection, which the application owns
+	 * from then on (the socket, for the TCP and TLS transports), a
+	 * negative errno code otherwise.
+	 */
+	int (*detach)(struct http_client *client);
 };
 
 /** @brief Notify HTTP client about a transport reception event
@@ -633,6 +701,14 @@ struct http_client_request {
 
 	/** Number of headers provided in @ref http_client_request::header_fields */
 	size_t headers_count;
+
+	/** Protocol to switch the connection to, for example "websocket", sent
+	 * in the Upgrade header field. NULL for a regular request. Only with
+	 * HTTP/1.1. A server that agrees answers with a 101 response, which
+	 * completes the transaction; the connection is then taken over with
+	 * http_client_detach().
+	 */
+	const char *upgrade;
 };
 
 /** HTTP stream context */
@@ -650,6 +726,8 @@ struct http_client_stream {
 
 	/** Protocol-specific stream state. */
 	union {
+		/** HTTP/1.1 stream state. */
+		struct http1_client_stream http1;
 		/** HTTP/2 stream state. */
 		struct http2_client_stream http2;
 	} proto;
@@ -687,6 +765,9 @@ struct http_client_stream {
 	/** Whether the headers of the final response were received. */
 	bool headers_received;
 
+	/** Reception state of the response. */
+	struct http_client_response_state rx_state;
+
 	/** User data */
 	void *user_data;
 };
@@ -696,6 +777,7 @@ enum http_client_session_state {
 	HTTP_CLIENT_SESSION_CLOSED, /**< Session closed */
 	HTTP_CLIENT_SESSION_OPEN, /**< Session open */
 	HTTP_CLIENT_SESSION_CLOSING, /**< Session being torn down */
+	HTTP_CLIENT_SESSION_UPGRADED, /**< Connection switched to another protocol */
 };
 
 /** HTTP session context */
@@ -738,6 +820,8 @@ struct http_client_session {
 
 	/** Protocol-specific incremental parser context. */
 	union {
+		/** HTTP/1.1 parser context. */
+		struct http1_client_parser http1;
 		/** HTTP/2 parser context. */
 		struct http2_client_parser http2;
 	} parser;
@@ -915,15 +999,20 @@ int http_client_connect(struct http_client *client,
  * @retval -EINVAL Invalid argument, such as a header field or request target
  *                 that cannot be sent
  * @retval -ENOTSUP The request cannot be expressed in the protocol, such as
- *                  the CONNECT method
- * @retval -ENOTCONN No session is open
+ *                  the CONNECT method, or a switch to another protocol
+ *                  outside HTTP/1.1; or an HTTP/1.1 response body comes in a
+ *                  transfer coding other than chunked applied once
+ * @retval -ENOTCONN No session is open, or the server closed the connection
+ *                   before the response was complete
  * @retval -ENOMEM No stream is free for the request
  * @retval -EBUSY The server allows no more concurrent requests, or a request
- *                is in flight already on a synchronous session
+ *                is in flight already on a synchronous or an HTTP/1.1 session
  * @retval -ESHUTDOWN The server is closing the connection, or the connection
  *                    is used up; the request can be repeated on a new one
  * @retval -ENOBUFS The request does not fit the transmit buffer, or a response
  *                  header field does not fit the receive buffer
+ * @retval -EMSGSIZE The request body does not match the Content-Length given
+ *                   for it in an HTTP/1.1 request
  * @retval -ETIMEDOUT The response did not arrive in time, or a send timed out
  * @retval -ECONNRESET The server reset the request
  * @retval -EPROTO The response was malformed
@@ -953,6 +1042,38 @@ int http_client_send_request(struct http_client *client,
  * @retval -EINVAL Invalid argument
  */
 int http_client_disconnect(struct http_client *client);
+
+/** @brief Take over the connection of a session switched to another protocol
+ *
+ * Once a request with @ref http_client_request::upgrade set completes with a
+ * 101 response, the connection speaks the protocol asked for. The client
+ * reads nothing more from it and accepts no more requests, and this function
+ * hands it to the application, open, along with what the server sent after
+ * the response. The session is closed as far as the client is concerned. As
+ * http_client_disconnect() does, the function waits for a deadline handler of
+ * the client that may be running and for the other threads still inside
+ * http_client_send_request() to return, so that the client can be connected
+ * again, reinitialized or freed afterwards.
+ *
+ * To be called after the transaction completed: after
+ * http_client_send_request() returned in a synchronous session, or after the
+ * final response callback returned in an asynchronous one. A switched
+ * connection that is not wanted is closed with http_client_disconnect().
+ *
+ * @param client HTTP client instance
+ * @param data Set to the data received after the 101 response, which belongs
+ *             to the new protocol. Valid until the client is connected again
+ *             or reinitialized.
+ * @param len Set to the length of that data, 0 when there is none
+ *
+ * @return A handle of the connection on success. With the TCP and TLS
+ *         transports it is the socket, as the transport set it up, which the
+ *         application owns and closes from then on.
+ * @retval -EINVAL Invalid argument
+ * @retval -ENOTCONN The session was not switched to another protocol
+ * @retval -ENOTSUP The transport cannot hand its connection over
+ */
+int http_client_detach(struct http_client *client, const uint8_t **data, size_t *len);
 
 #ifdef __cplusplus
 }

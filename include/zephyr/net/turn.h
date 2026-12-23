@@ -63,8 +63,6 @@ extern "C" {
 /** @} */
 
 /** @cond INTERNAL_HIDDEN */
-/* A value padded to the 4 bytes attributes are aligned to, with its header. */
-#define TURN_ATTR_ROOM(len) (4U + (((len) + 3U) & ~3U))
 /* Room for the PASSWORD-ALGORITHMS value of a server: four algorithms without parameters. */
 #define TURN_PASSWORD_ALGORITHMS_MAX_LEN 16U
 /* Room for the SOFTWARE value of a request. */
@@ -74,11 +72,11 @@ extern "C" {
  * MESSAGE-INTEGRITY-SHA256 and FINGERPRINT.
  */
 #define TURN_REQUEST_SIZE                                                                          \
-	(STUN_HEADER_SIZE + TURN_ATTR_ROOM(TURN_SOFTWARE_MAX_LEN) + TURN_ATTR_ROOM(4U) +           \
-	 TURN_ATTR_ROOM(4U) + TURN_ATTR_ROOM(CONFIG_TURN_USERNAME_MAX_LEN) +                       \
-	 TURN_ATTR_ROOM(CONFIG_TURN_REALM_MAX_LEN) + TURN_ATTR_ROOM(CONFIG_TURN_NONCE_MAX_LEN) +   \
-	 TURN_ATTR_ROOM(TURN_PASSWORD_ALGORITHMS_MAX_LEN) + TURN_ATTR_ROOM(4U) +                   \
-	 TURN_ATTR_ROOM(STUN_INTEGRITY_SHA256_MAX_LEN) + TURN_ATTR_ROOM(4U))
+	(STUN_HEADER_SIZE + STUN_ATTR_SIZE(TURN_SOFTWARE_MAX_LEN) + STUN_ATTR_SIZE(4U) +           \
+	 STUN_ATTR_SIZE(4U) + STUN_ATTR_SIZE(CONFIG_TURN_USERNAME_MAX_LEN) +                       \
+	 STUN_ATTR_SIZE(CONFIG_TURN_REALM_MAX_LEN) + STUN_ATTR_SIZE(CONFIG_TURN_NONCE_MAX_LEN) +   \
+	 STUN_ATTR_SIZE(TURN_PASSWORD_ALGORITHMS_MAX_LEN) + STUN_ATTR_SIZE(4U) +                   \
+	 STUN_ATTR_SIZE(STUN_INTEGRITY_SHA256_MAX_LEN) + STUN_ATTR_SIZE(4U))
 /** @endcond */
 
 /** State of an allocation. */
@@ -119,7 +117,7 @@ enum turn_allocation_fail {
 	 * holds cannot be refreshed or deleted after that: the server keeps it
 	 * until its lifetime runs out.
 	 */
-	TURN_ALLOCATION_FAIL_UNAUTHORIZED,
+	TURN_ALLOCATION_FAIL_UNAUTHENTICATED,
 	/**
 	 * Every answer to the request failed the integrity check
 	 * (@rfc{8489,section-9.2.5}) or was a 438 error that changes more than

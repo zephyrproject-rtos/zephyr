@@ -31,8 +31,6 @@ LOG_MODULE_REGISTER(display_mcux_elcdif, CONFIG_DISPLAY_LOG_LEVEL);
 /* Define the heap size. 512 bytes of padding are included for kernel heap structures */
 K_HEAP_DEFINE(display_heap, CONFIG_MCUX_ELCDIF_FB_NUM * CONFIG_MCUX_ELCDIF_FB_SIZE + 512);
 
-static const uint32_t supported_fmts =
-	PIXEL_FORMAT_RGB_565 | PIXEL_FORMAT_XRGB_8888 | PIXEL_FORMAT_RGB_888;
 static const pixel_format_t mcux_elcdif_supported_pixel_formats[] = {
 	PIXEL_FORMAT_RGB_565,
 	PIXEL_FORMAT_XRGB_8888,
@@ -326,8 +324,16 @@ static int mcux_elcdif_set_pixel_format(const struct device *dev,
 {
 	struct mcux_elcdif_data *dev_data = dev->data;
 	const struct mcux_elcdif_config *config = dev->config;
+	bool supported = false;
 
-	if (!(pixel_format & supported_fmts)) {
+	for (int i = 0; mcux_elcdif_supported_pixel_formats[i] != 0; i++) {
+		if (mcux_elcdif_supported_pixel_formats[i] == pixel_format) {
+			supported = true;
+			break;
+		}
+	}
+
+	if (!supported) {
 		LOG_ERR("Unsupported pixel format");
 		return -ENOTSUP;
 	}
@@ -591,7 +597,7 @@ static DEVICE_API(display, mcux_elcdif_api) = {
 			   (.pxp = DEVICE_DT_GET(DT_INST_PHANDLE(id, nxp_pxp)),))};                \
 	static struct mcux_elcdif_data mcux_elcdif_data_##id = {                                   \
 		.next_idx = 0,                                                                     \
-		.pixel_format = DT_INST_PROP(id, pixel_format),                                    \
+		.pixel_format = PIX_FMT_DT_INST(id),                                               \
 	};                                                                                         \
 	DEVICE_DT_INST_DEFINE(id, mcux_elcdif_init, NULL, &mcux_elcdif_data_##id,                  \
 			      &mcux_elcdif_config_##id, POST_KERNEL, CONFIG_DISPLAY_INIT_PRIORITY, \

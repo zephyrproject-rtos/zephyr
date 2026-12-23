@@ -9,6 +9,10 @@
 #include <zephyr/dt-bindings/i2c/i2c.h>
 
 / {
+	chosen {
+		zephyr,crypto-hash = &mxcrypto_crypto;
+	};
+
 	socmem {
 		#address-cells = <1>;
 		#size-cells = <1>;

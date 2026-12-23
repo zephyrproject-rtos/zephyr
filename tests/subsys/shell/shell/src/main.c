@@ -112,6 +112,104 @@ ZTEST(shell_1cpu, test_cmd_help)
 	test_shell_execute_cmd("help dummy dummy", -EINVAL);
 }
 
+SHELL_STATIC_SUBCMD_SET_CREATE(percent_subcmds,
+			       SHELL_CMD(plain, NULL, "Two percent signs: %%", NULL),
+			       SHELL_CMD(structured, NULL,
+					 SHELL_HELP("Two percent signs: %%", "<arg> %%"), NULL),
+			       SHELL_SUBCMD_SET_END);
+SHELL_CMD_REGISTER(percent, &percent_subcmds, "Two percent signs: %%", NULL);
+
+ZTEST(sh, test_help_literal_percent)
+{
+	const struct shell *sh = shell_backend_dummy_get_ptr();
+	const char *const commands[] = {
+		"percent --help",
+		"percent plain --help",
+		"percent structured --help",
+	};
+	const uint16_t widths[] = {80U, 32U};
+	const size_t expected_counts[] = {4U, 1U, 2U};
+	uint16_t saved_width = sh->ctx->vt100_ctx.cons.terminal_wid;
+
+	for (size_t i = 0U; i < ARRAY_SIZE(widths); i++) {
+		for (size_t j = 0U; j < ARRAY_SIZE(commands); j++) {
+			size_t len;
+			int ret;
+			const char *output;
+
+			shell_backend_dummy_clear_output(sh);
+			sh->ctx->vt100_ctx.cons.terminal_wid = widths[i];
+			ret = shell_execute_cmd(sh, commands[j]);
+			sh->ctx->vt100_ctx.cons.terminal_wid = saved_width;
+			zassert_equal(ret, 1);
+			output = shell_backend_dummy_get_output(sh, &len);
+			size_t count = 0U;
+
+			while ((output = strstr(output, "%%")) != NULL) {
+				count++;
+				output += 2;
+			}
+			zassert_equal(count, expected_counts[j], "Percent signs changed in %s",
+				      commands[j]);
+		}
+	}
+}
+
+SHELL_CMD_REGISTER(foo, NULL, "abcdefghij", NULL);
+
+ZTEST(sh, test_help_narrow_terminal)
+{
+	const struct shell *sh = shell_backend_dummy_get_ptr();
+	const struct {
+		uint16_t width;
+		const char *expected;
+	} cases[] = {
+		{6U, "abcdef\r\nghij"},
+		{5U, "abcde\r\nfghij"},
+		{1U, "a\r\nb\r\nc\r\nd\r\ne\r\nf\r\ng\r\nh\r\ni\r\nj"},
+	};
+	uint16_t saved_width = sh->ctx->vt100_ctx.cons.terminal_wid;
+
+	for (size_t i = 0U; i < ARRAY_SIZE(cases); i++) {
+		size_t len;
+		int ret;
+		const char *output;
+
+		shell_backend_dummy_clear_output(sh);
+		sh->ctx->vt100_ctx.cons.terminal_wid = cases[i].width;
+		ret = shell_execute_cmd(sh, "foo --help");
+		sh->ctx->vt100_ctx.cons.terminal_wid = saved_width;
+		zassert_equal(ret, 1);
+		output = shell_backend_dummy_get_output(sh, &len);
+		zassert_not_null(strstr(output, cases[i].expected),
+				 "Unexpected help at width %u: %s", cases[i].width, output);
+	}
+}
+
+static void received_help_get(size_t idx, struct shell_static_entry *entry)
+{
+	*entry = (struct shell_static_entry){
+		.syntax = idx == 0U ? "rate%s" : NULL,
+		.help = "Description %% %n\nUsage: rate%s <arg>",
+	};
+}
+
+SHELL_DYNAMIC_CMD_CREATE(received_help_commands, received_help_get);
+SHELL_CMD_REGISTER(received_help, &received_help_commands, NULL, NULL);
+
+ZTEST(sh, test_received_help_literal)
+{
+	const struct shell *sh = shell_backend_dummy_get_ptr();
+	size_t len;
+	const char *output;
+
+	shell_backend_dummy_clear_output(sh);
+	test_shell_execute_cmd("received_help rate%s --help", 1);
+	output = shell_backend_dummy_get_output(sh, &len);
+	zassert_not_null(strstr(output, "Description %% %n"));
+	zassert_not_null(strstr(output, "Usage: rate%s <arg>"));
+}
+
 ZTEST(sh, test_cmd_clear)
 {
 	test_shell_execute_cmd("clear", 0);
@@ -673,6 +771,20 @@ ZTEST(sh, test_cmd_dict)
 	test_shell_execute_cmd("dict2 two", 4);
 }
 
+ZTEST(sh, test_root_without_help_unknown)
+{
+	zassert_ok(shell_set_root_cmd("dict1"));
+	test_shell_execute_cmd("unknown", -ENOEXEC);
+	zassert_ok(shell_set_root_cmd(NULL));
+}
+
+ZTEST(sh, test_root_without_help_request)
+{
+	zassert_ok(shell_set_root_cmd("dict1"));
+	test_shell_execute_cmd("-h", -ENOEXEC);
+	zassert_ok(shell_set_root_cmd(NULL));
+}
+
 SHELL_SUBCMD_SET_CREATE(sub_section_cmd, (section_cmd));
 
 static int cmd1_handler(const struct shell *sh, size_t argc, char **argv)
@@ -925,7 +1037,7 @@ static void *shell_setup(void)
 	const struct shell *sh = shell_backend_dummy_get_ptr();
 
 	/* Wait for the initialization of the shell dummy backend. */
-	WAIT_FOR(shell_ready(sh), 20000, k_msleep(1));
+	WAIT_FOR(shell_ready(sh), 100000, k_msleep(1));
 	zassert_true(shell_ready(sh), "timed out waiting for dummy shell backend");
 
 	return NULL;

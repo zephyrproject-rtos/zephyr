@@ -1,13 +1,12 @@
 /*
- * Copyright 2024-2025 NXP
- *
+ * SPDX-FileCopyrightText: Copyright 2024-2026 NXP
  * SPDX-License-Identifier: Apache-2.0
  */
 
 #ifndef ZEPHYR_DRIVERS_ETHERNET_ETH_NXP_IMX_NETC_PRIV_H_
 #define ZEPHYR_DRIVERS_ETHERNET_ETH_NXP_IMX_NETC_PRIV_H_
 
-#include "nxp_imx_netc.h"
+#include <zephyr/drivers/ethernet/nxp_imx_netc.h>
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/net/ethernet.h>
 #if defined(CONFIG_NET_STATISTICS_ETHERNET)

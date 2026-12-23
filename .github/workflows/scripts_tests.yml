@@ -20,6 +20,7 @@ on:
       - 'scripts/coredump/**'
       - 'scripts/kconfig/**'
       - 'scripts/schemas/hardening-schema.yaml'
+      - 'scripts/tests/build/**'
       - 'scripts/tests/ci/test_check_pr.py'
       - 'scripts/tests/compliance/**'
       - 'scripts/tests/hardenconfig/**'
@@ -41,6 +42,7 @@ on:
       - 'scripts/coredump/**'
       - 'scripts/kconfig/**'
       - 'scripts/schemas/hardening-schema.yaml'
+      - 'scripts/tests/build/**'
       - 'scripts/tests/ci/test_check_pr.py'
       - 'scripts/tests/compliance/**'
       - 'scripts/tests/hardenconfig/**'
@@ -103,5 +105,5 @@ jobs:
           echo "Run script tests"
           pytest ./scripts/build ./scripts/checkpatch ./scripts/cmake ./scripts/coredump/tests \
               ./scripts/kconfig ./scripts/tests/hardenconfig ./samples/net/zperf/scripts \
-              ./scripts/tests/compliance ./scripts/coding_guidelines \
+              ./scripts/tests/build ./scripts/tests/compliance ./scripts/coding_guidelines \
               ./scripts/tests/ci/test_check_pr.py

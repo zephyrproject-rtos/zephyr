@@ -185,6 +185,15 @@ static inline void wait_for_thread_to_switch_out(struct k_thread *thread)
 	arch_irq_unlock(key);
 }
 
+static inline uint8_t cpuhold_curr_cpu_id(void)
+{
+	unsigned int key = arch_irq_lock();
+	uint8_t id = arch_curr_cpu()->id;
+
+	arch_irq_unlock(key);
+	return id;
+}
+
 static void cpu_hold(void *arg1, void *arg2, void *arg3);
 
 static void cpuhold_spawn(int slot, struct k_thread *parent, unsigned int idx, unsigned int cpu)
@@ -238,7 +247,7 @@ static void cpu_hold(void *arg1, void *arg2, void *arg3)
 	/* With CPU masks every hold thread is pinned to its own CPU other
 	 * than 0 and can never start on CPU 0, so no respawn is needed.
 	 */
-	if (!IS_ENABLED(CONFIG_SCHED_CPU_MASK) && arch_proc_id() == 0) {
+	if (!IS_ENABLED(CONFIG_SCHED_CPU_MASK) && cpuhold_curr_cpu_id() == 0U) {
 		int i;
 
 		i = find_unused_thread();
@@ -780,10 +789,12 @@ static int run_test(struct ztest_suite_node *suite, struct ztest_unit_test *test
 	}
 
 	__ztest_set_test_phase(TEST_PHASE_AFTER);
-	if (suite->after != NULL) {
-		suite->after(data);
+	if (test_result != ZTEST_RESULT_SUITE_FAIL) {
+		if (suite->after != NULL) {
+			suite->after(data);
+		}
+		run_test_rules(/*is_before=*/false, test, data);
 	}
-	run_test_rules(/*is_before=*/false, test, data);
 
 	get_test_duration_ms();
 	if (tc_spend_time > test->stats->duration_worst_ms) {

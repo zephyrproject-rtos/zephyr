@@ -221,7 +221,7 @@ tests:
       - stm32h7s78_dk/stm32h7s7xx/ext_flash_app
   drivers.flash.common.stm32.mx25:
     filter: ((CONFIG_FLASH_HAS_DRIVER_ENABLED and not CONFIG_TRUSTED_EXECUTION_NONSECURE)
-      and CONFIG_SOC_FAMILY_STM32 and (dt_compat_enabled("mxicy_mx25u")))
+      and CONFIG_SOC_FAMILY_STM32 and (dt_compat_enabled("mxicy,mx25u")))
     integration_platforms:
       - stm32h573i_dk
     platform_allow:
@@ -419,6 +419,4 @@ tests:
     filter: CONFIG_FLASH_STM32_XSPI_RAM_RELOCATION
     sysbuild: true
     platform_allow:
-      - stm32h7s78_dk/stm32h7s7xx/ext_flash_app
-    integration_platforms:
       - stm32h7s78_dk/stm32h7s7xx/ext_flash_app

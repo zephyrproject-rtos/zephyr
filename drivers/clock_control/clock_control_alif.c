@@ -121,6 +121,20 @@ struct alif_clock_control_config {
 	(((parent_clk) < ALIF_PARENT_CLK_UNGATED_BASE) ? BIT(parent_clk) : 0U)
 
 /*
+ * CLK_ENA bits that gate a parent clock. The E1C uses the Ensemble parent
+ * identifiers, but its clock generation unit has only the gates below, at
+ * the same CLK_ENA bits as on the other Ensemble SoCs. The bits of the
+ * other Ensemble parent clocks are reserved on the E1C and must not be set.
+ */
+#if defined(CONFIG_SOC_SERIES_E1C)
+#define ALIF_CLK_ENA_PARENT_GATES                                                  \
+	(BIT(ALIF_PARENT_CLK_SYST_ACLK) | BIT(ALIF_PARENT_CLK_RTSS_HE) |           \
+	 BIT(ALIF_PARENT_CLK_PERIPH) | BIT(ALIF_PARENT_CLK_HFOSC))
+#else
+#define ALIF_CLK_ENA_PARENT_GATES    UINT32_MAX
+#endif
+
+/*
  * Clock Configuration Field Extraction Macros
  *
  * These macros extract specific fields from the 32-bit clock ID encoded
@@ -334,6 +348,8 @@ static int alif_enable_parent_clock(const struct device *dev, uint32_t clock_id)
 		/* 10M_CLK shares its gate with USB_CLK where the SoC has one */
 		mask |= ALIF_CLK_ENA_BIT(ALIF_PARENT_CLK_USB);
 	}
+
+	mask &= ALIF_CLK_ENA_PARENT_GATES;
 
 	if (mask != 0U) {
 		sys_set_bits(cgu + CGU_CLK_ENA, mask);

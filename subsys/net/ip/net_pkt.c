@@ -2282,6 +2282,7 @@ static void clone_pkt_attributes(const struct net_pkt *pkt, struct net_pkt *clon
 	net_pkt_set_rx_timestamping(clone_pkt, net_pkt_is_rx_timestamping(pkt));
 	net_pkt_set_forwarding(clone_pkt, net_pkt_forwarding(pkt));
 	net_pkt_set_chksum_done(clone_pkt, net_pkt_is_chksum_done(pkt));
+	net_pkt_set_rx_chksum_ok(clone_pkt, net_pkt_is_rx_chksum_ok(pkt));
 	net_pkt_set_loopback(clone_pkt, net_pkt_is_loopback(pkt));
 	net_pkt_set_ip_reassembled(clone_pkt, net_pkt_is_ip_reassembled(pkt));
 	net_pkt_set_cooked_mode(clone_pkt, net_pkt_is_cooked_mode(pkt));
@@ -2294,6 +2295,11 @@ static void clone_pkt_attributes(const struct net_pkt *pkt, struct net_pkt *clon
 
 #if defined(CONFIG_NET_PKT_TIMESTAMP) || defined(CONFIG_NET_PKT_TXTIME)
 	clone_pkt->timestamp = pkt->timestamp;
+#endif
+
+#if defined(CONFIG_NET_PKT_RX_PAYLOAD_SUM)
+	clone_pkt->rx_payload_sum = pkt->rx_payload_sum;
+	clone_pkt->rx_payload_sum_valid = pkt->rx_payload_sum_valid;
 #endif
 
 #if defined(CONFIG_NET_OFFLOAD) || defined(CONFIG_NET_L2_IPIP)

@@ -1119,6 +1119,8 @@ int usbd_handle_ctrl_xfer(struct usbd_context *const uds_ctx,
 	struct usb_setup_packet *setup = usbd_get_setup_pkt(uds_ctx);
 	struct net_buf *next_buf = NULL;
 	struct udc_buf_info *bi;
+	bool is_data_out;
+	bool is_setup;
 	int ret = 0;
 
 	bi = udc_get_buf_info(buf);
@@ -1127,13 +1129,16 @@ int usbd_handle_ctrl_xfer(struct usbd_context *const uds_ctx,
 		return -EIO;
 	}
 
+	is_setup = bi->setup;
+
 	LOG_DBG("Handle control %p ep 0x%02x, len %u, s:%u d:%u s:%u, err %d",
 		buf, bi->ep, buf->len, bi->setup, bi->data, bi->status, err);
 
 	if (err) {
+		is_data_out = bi->data && bi->ep == USB_CONTROL_EP_OUT;
 		net_buf_unref(buf);
 
-		if (bi->setup || (bi->data && bi->ep == USB_CONTROL_EP_OUT)) {
+		if (is_setup || is_data_out) {
 			return usbd_enqueue_setup(uds_ctx);
 		}
 
@@ -1181,7 +1186,7 @@ int usbd_handle_ctrl_xfer(struct usbd_context *const uds_ctx,
 			goto ctrl_xfer_stall;
 		}
 
-		if (bi->setup && reqtype_is_to_device(setup) && setup->wLength) {
+		if (is_setup && reqtype_is_to_device(setup) && setup->wLength) {
 			/*
 			 * Handler indicated that Data OUT should be received.
 			 * Allocate and enqueue buffer.

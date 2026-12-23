@@ -124,9 +124,10 @@ void mac_cmd_dl_received(struct lwan_ctx *ctx);
  * @param ctx Stack context.
  * @param fopts FOpts bytes from the downlink frame.
  * @param fopts_len Length of @p fopts in bytes.
+ * @return The @ref lorawan_dl_flags bits the commands raised, which the
+ *         frame reports to the application.
  */
-void mac_cmd_process_dl_fopts(struct lwan_ctx *ctx,
-			      const uint8_t *fopts, size_t fopts_len);
+uint8_t mac_cmd_process_dl_fopts(struct lwan_ctx *ctx, const uint8_t *fopts, size_t fopts_len);
 
 /**
  * @brief Register the application's LinkCheckAns callback.
@@ -156,6 +157,19 @@ void mac_cmd_deliver_link_check_ans(struct lwan_ctx *ctx);
  * @return true if at least one notification is pending.
  */
 bool mac_cmd_has_pending_delivery(struct lwan_ctx *ctx);
+
+/**
+ * @brief Read the network time a DeviceTimeAns established.
+ *
+ * The answer times the end of the uplink that carried the request, so
+ * the value is advanced by the uptime elapsed since that transmission.
+ *
+ * @param ctx Stack context.
+ * @param gps_time Seconds since the GPS epoch, truncated to 32 bits.
+ * @retval 0 The time was written to @p gps_time.
+ * @retval -EAGAIN No DeviceTimeAns has arrived, so the clock is unset.
+ */
+int mac_cmd_device_time_get(struct lwan_ctx *ctx, uint32_t *gps_time);
 
 #ifdef __cplusplus
 }

@@ -137,11 +137,16 @@ ZTEST(sd_stack, test_card_config)
 	}
 }
 
-/* verify the cmd53 */
+/*
+ * Verify the cmd53. The emulator reads back what is written to function 0; on a
+ * real card that range is the card common I/O area.
+ */
 ZTEST(sd_stack, test_cmd53)
 {
 	uint8_t wbuf[512];
 	uint8_t rbuf[512];
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_SDHC_EMUL);
 
 	zassert_ok(sdio_set_block_size(&card.func0, 512));
 

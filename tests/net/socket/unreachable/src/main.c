@@ -26,6 +26,7 @@ static const struct net_in_addr netmask_32 = { { { 255, 255, 255, 255 } } };
 
 static struct net_if *eth_iface;
 static atomic_t frames_sent;
+static atomic_t arp_frames_sent;
 
 static void eth_fake_iface_init(struct net_if *iface)
 {
@@ -39,7 +40,10 @@ static void eth_fake_iface_init(struct net_if *iface)
 static int eth_fake_send(const struct device *dev, struct net_pkt *pkt)
 {
 	ARG_UNUSED(dev);
-	ARG_UNUSED(pkt);
+
+	if (net_pkt_ll_proto_type(pkt) == NET_ETH_PTYPE_ARP) {
+		atomic_inc(&arp_frames_sent);
+	}
 
 	atomic_inc(&frames_sent);
 
@@ -136,6 +140,7 @@ static void unreachable_before(void *fixture)
 	/* Let what an earlier test queued go out before counting */
 	k_sleep(K_MSEC(10));
 	atomic_set(&frames_sent, 0);
+	atomic_set(&arp_frames_sent, 0);
 }
 
 /* With no address on the link and no gateway, sendto() reports that there is
@@ -182,6 +187,39 @@ ZTEST(net_socket_unreachable, test_udp_sendto_with_next_hop)
 
 	k_sleep(K_MSEC(10));
 	zexpect_true(atomic_get(&frames_sent) > 0, "Nothing was sent");
+
+	zsock_close(sock);
+}
+
+/* A broadcast destination needs neither a gateway nor ARP: a subnet broadcast
+ * address is on its link, and the limited broadcast address is on each link.
+ */
+ZTEST(net_socket_unreachable, test_udp_sendto_broadcast_without_gateway)
+{
+	static const struct net_in_addr subnet_bcast_addr = { { { 192, 0, 2, 255 } } };
+	int sock = udp_socket();
+	int optval = 1;
+
+	/* Do not depend on the default of CONFIG_NET_INITIAL_SO_BROADCAST */
+	zassert_ok(zsock_setsockopt(sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_BROADCAST, &optval,
+				    sizeof(optval)),
+		   "Cannot set SO_BROADCAST (%d)", errno);
+
+	set_netmask(&netmask_24);
+	zexpect_equal(udp_sendto(sock, &subnet_bcast_addr), 1, "Subnet broadcast destination");
+	zexpect_equal(udp_sendto(sock, net_ipv4_broadcast_address()), 1,
+		      "Limited broadcast destination");
+
+	k_sleep(K_MSEC(10));
+	zexpect_equal(atomic_get(&frames_sent), 2, "%ld frames were sent",
+		      (long)atomic_get(&frames_sent));
+	zexpect_equal(atomic_get(&arp_frames_sent), 0, "%ld ARP frames were sent",
+		      (long)atomic_get(&arp_frames_sent));
+
+	/* Under a /32 netmask, the same address is an off-link unicast address */
+	set_netmask(&netmask_32);
+	zexpect_equal(udp_sendto(sock, &subnet_bcast_addr), -ENETUNREACH,
+		      "Former subnet broadcast address under a /32 netmask");
 
 	zsock_close(sock);
 }

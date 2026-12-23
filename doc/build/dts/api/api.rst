@@ -469,6 +469,8 @@ device.
      - Selects the :ref:`counter_api` device used to track CPU idle time.
    * - zephyr,crc
      - Selects the CRC device used as an accelerator by the CRC subsystem
+   * - zephyr,crypto-hash
+     - Selects the default :ref:`crypto_api` device used for hash operations.
    * - zephyr,display
      - Sets the default display controller
    * - zephyr,dtcm
