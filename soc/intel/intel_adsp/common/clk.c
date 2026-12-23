@@ -129,6 +129,27 @@ uint32_t adsp_clock_cpu_source_frequency(enum adsp_cpu_clock_source source)
 }
 #endif /* CONFIG_ADSP_CLOCK_HW_CAPS */
 
+struct adsp_clock_source_desc adsp_clk_src_info[ADSP_CLOCK_SOURCE_COUNT] = {
+#ifndef CONFIG_DAI_DMIC_HW_IOCLK
+	[ADSP_CLOCK_SOURCE_XTAL_OSC] = { DT_PROP(DT_NODELABEL(sysclk), clock_frequency) },
+#else
+	/* With CONFIG_ADSP_CLOCK_HW_CAPS, used only when hardware does not declare the
+	 * XTAL frequency
+	 */
+	[ADSP_CLOCK_SOURCE_XTAL_OSC] = { CONFIG_DAI_DMIC_HW_IOCLK },
+#endif
+#if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(audioclk))
+	[ADSP_CLOCK_SOURCE_AUDIO_CARDINAL] = { DT_PROP(DT_NODELABEL(audioclk), clock_frequency) },
+#endif
+#if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(pllclk))
+	[ADSP_CLOCK_SOURCE_AUDIO_PLL_FIXED] = { DT_PROP(DT_NODELABEL(pllclk), clock_frequency) },
+#endif
+	[ADSP_CLOCK_SOURCE_MLCK_INPUT] = { 0 },
+#ifdef ADSP_CLOCK_HAS_WOVCRO
+	[ADSP_CLOCK_SOURCE_WOV_RING_OSC] = { DT_PROP(DT_NODELABEL(sysclk), clock_frequency) },
+#endif
+};
+
 void adsp_clock_init(void)
 {
 	uint32_t platform_lowest_freq_idx = ADSP_CPU_CLOCK_FREQ_LOWEST;
@@ -157,6 +178,18 @@ void adsp_clock_init(void)
 #endif /* CONFIG_SOC_SERIES_INTEL_ADSP_ACE */
 #endif /* ADSP_CLOCK_HAS_WOVCRO */
 
+#ifdef CONFIG_ADSP_CLOCK_HW_CAPS
+	uint32_t xtal_freq = adsp_clock_cpu_source_frequency(ADSP_CPU_CLOCK_SOURCE_XTAL);
+
+	/* The XTAL frequency depends on a strap, prefer the one declared by hardware */
+	if (xtal_freq != 0U) {
+		adsp_clk_src_info[ADSP_CLOCK_SOURCE_XTAL_OSC].frequency = xtal_freq;
+#ifdef ADSP_CLOCK_SOURCE_WOV_RING_OSC
+		adsp_clk_src_info[ADSP_CLOCK_SOURCE_WOV_RING_OSC].frequency = xtal_freq;
+#endif
+	}
+#endif /* CONFIG_ADSP_CLOCK_HW_CAPS */
+
 	unsigned int num_cpus = arch_num_cpus();
 
 	for (i = 0; i < num_cpus; i++) {
@@ -165,27 +198,6 @@ void adsp_clock_init(void)
 		platform_cpu_clocks[i].lowest_freq = platform_lowest_freq_idx;
 	}
 }
-
-struct adsp_clock_source_desc adsp_clk_src_info[ADSP_CLOCK_SOURCE_COUNT] = {
-#ifndef CONFIG_DAI_DMIC_HW_IOCLK
-	[ADSP_CLOCK_SOURCE_XTAL_OSC] = { DT_PROP(DT_NODELABEL(sysclk), clock_frequency) },
-#else
-	/* Temporarily use the values from the configuration until set xtal frequency via ipc
-	 * support is added.
-	 */
-	[ADSP_CLOCK_SOURCE_XTAL_OSC] = { CONFIG_DAI_DMIC_HW_IOCLK },
-#endif
-#if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(audioclk))
-	[ADSP_CLOCK_SOURCE_AUDIO_CARDINAL] = { DT_PROP(DT_NODELABEL(audioclk), clock_frequency) },
-#endif
-#if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(pllclk))
-	[ADSP_CLOCK_SOURCE_AUDIO_PLL_FIXED] = { DT_PROP(DT_NODELABEL(pllclk), clock_frequency) },
-#endif
-	[ADSP_CLOCK_SOURCE_MLCK_INPUT] = { 0 },
-#ifdef ADSP_CLOCK_HAS_WOVCRO
-	[ADSP_CLOCK_SOURCE_WOV_RING_OSC] = { DT_PROP(DT_NODELABEL(sysclk), clock_frequency) },
-#endif
-};
 
 bool adsp_clock_source_is_supported(int source)
 {
