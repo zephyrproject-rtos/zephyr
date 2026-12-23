@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <errno.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -424,6 +425,20 @@ static void rl_add_network_privacy(const bt_addr_le_t *peer)
 	TEST_ASSERT(err == 0, "Address resolution enable failed (err %d)", err);
 }
 
+static int local_rpa_read(const bt_addr_le_t *peer)
+{
+	struct bt_hci_cp_le_read_local_rpa *cp;
+	struct net_buf *buf;
+
+	buf = bt_hci_cmd_alloc(K_FOREVER);
+	TEST_ASSERT(buf != NULL, "HCI command alloc failed");
+
+	cp = net_buf_add(buf, sizeof(*cp));
+	bt_addr_le_copy(&cp->peer_id_addr, peer);
+
+	return bt_hci_cmd_send_sync(BT_HCI_OP_LE_READ_LOCAL_RPA, buf, NULL);
+}
+
 static void test_scan_rl_adv(void)
 {
 	int err;
@@ -432,6 +447,10 @@ static void test_scan_rl_adv(void)
 
 	bt_up();
 	rl_add_network_privacy(&adv_addr);
+
+	/* Without a local IRK there is no local resolvable private address for the peer */
+	err = local_rpa_read(&adv_addr);
+	TEST_ASSERT(err == -EIO, "Local RPA read without a local IRK returned %d", err);
 
 	/* Report every advertising PDU, so that no report is held back as a duplicate */
 	err = bt_le_scan_start(BT_LE_SCAN_PARAM(BT_LE_SCAN_TYPE_PASSIVE, BT_LE_SCAN_OPT_NONE,
