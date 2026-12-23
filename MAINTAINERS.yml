@@ -3647,6 +3647,13 @@ Hexagon arch:
     - soc/qemu/hexagon/
     - include/zephyr/arch/hexagon/
     - boards/qemu/hexagon/
+    - tests/arch/hexagon/
+  labels:
+    - "area: Hexagon"
+  tests:
+    - arch.hexagon
+    - arch
+    - kernel
 
 HiSilicon Platforms:
   status: maintained
