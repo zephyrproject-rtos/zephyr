@@ -259,7 +259,7 @@ static const struct disk_operations ram_disk_ops = {
 		   (static uint8_t unpacked_buf_##n[RAMDISK_DEVICE_SIZE(n)];)		\
 	)										\
 											\
-	static struct ram_disk_config disk_config_##n = {				\
+	static const struct ram_disk_config disk_config_##n = {				\
 		.sector_size = DT_INST_PROP(n, sector_size),				\
 		.sector_count = DT_INST_PROP(n, sector_count),				\
 		.size = RAMDISK_DEVICE_SIZE(n),						\
@@ -277,7 +277,7 @@ static const struct disk_operations ram_disk_ops = {
 		   (static uint8_t unpacked_buf_##n[RAMDISK_DEVICE_SIZE(n)];)		\
 	)										\
 											\
-	static struct ram_disk_config disk_config_##n = {				\
+	static const struct ram_disk_config disk_config_##n = {				\
 		.sector_size = DT_INST_PROP(n, sector_size),				\
 		.sector_count = DT_INST_PROP(n, sector_count),				\
 		.size = RAMDISK_DEVICE_SIZE(n),						\
