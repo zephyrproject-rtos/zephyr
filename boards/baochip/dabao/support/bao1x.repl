@@ -32,6 +32,12 @@ ticktimer: Timers.Bao1xTickTimer @ sysbus 0xe001b000
     preinit:
         include @bao1x_ticktimer.cs
 
+// TIMER0 of the CPU cluster, on input 30 of the interrupt array. It is the timer of
+// LiteX without the uptime registers, which the model has from 0x20 on.
+timer0: Timers.LiteX_Timer_CSR32 @ sysbus 0xe001c000
+    frequency: 350000000
+    -> cpu@30 | cpu@1030
+
 // The twenty banks of interrupts. Bank n is on input n of the interrupt array.
 irqarray0: Miscellaneous.Bao1xIrqArray @ sysbus 0xe0004000
     -> cpu@0 | cpu@1000
@@ -123,3 +129,33 @@ iox: GPIOPort.Bao1xIox @ sysbus 0x5012f000
     IRQ -> irqarray10@0
     preinit:
         include @bao1x_iox.cs
+
+// The timer unit of the SoC, on PCLK. Its reference clock is the 48 MHz clock of the
+// system divided by 1000.
+atimer: Timers.Bao1x_ATimer @ sysbus 0x40043000
+    frequency: 43750000
+    referenceFrequency: 48000
+    IRQ0 -> irqarray2@11
+    IRQ1 -> irqarray2@12
+    preinit:
+        include @bao1x_atimer.cs
+
+// The always-on domain: its system controller, which gathers the interrupts of its
+// devices, its RTC on the 32 kHz clock, and its timer unit, whose reference clock is the
+// 32 kHz clock divided by 32. The rate of the clock of its bus is not known, and the
+// model takes the 32 kHz clock for it.
+rtc: Timers.Bao1x_RTC @ sysbus 0x40061000
+    frequency: 32768
+    -> ao_sysctrl@1
+    preinit:
+        include @bao1x_ao.cs
+
+ao_sysctrl: Miscellaneous.Bao1x_AO_Sysctrl @ sysbus 0x40060000
+    rtc: rtc
+    -> irqarray2@14
+
+atimer_ao: Timers.Bao1x_ATimer @ sysbus 0x40063000
+    frequency: 32768
+    referenceFrequency: 1024
+    IRQ0 -> ao_sysctrl@2
+    IRQ1 -> ao_sysctrl@2

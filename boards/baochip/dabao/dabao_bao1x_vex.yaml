@@ -14,6 +14,7 @@ testing:
     uart: sysbus.uart2
     resc: boards/baochip/dabao/support/dabao.resc
 supported:
+  - counter
   - gpio
   - pinctrl
   - uart

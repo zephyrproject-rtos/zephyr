@@ -101,3 +101,15 @@
 &gpioc {
 	status = "okay";
 };
+
+&timer0 {
+	status = "okay";
+};
+
+&atimer_lo {
+	status = "okay";
+};
+
+&atimer_hi {
+	status = "okay";
+};
