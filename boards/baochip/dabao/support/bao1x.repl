@@ -123,3 +123,14 @@ iox: GPIOPort.Bao1xIox @ sysbus 0x5012f000
     IRQ -> irqarray10@0
     preinit:
         include @bao1x_iox.cs
+
+// The I2C master of the uDMA
+i2c0: I2C.Bao1xI2c @ sysbus 0x50109000
+    RxIRQ -> irqarray7@0
+    TxIRQ -> irqarray7@1
+    CmdIRQ -> irqarray7@2
+    EotIRQ -> irqarray7@3
+    NackIRQ -> irqarray12@8
+    ErrIRQ -> irqarray12@12
+    preinit:
+        include @bao1x_i2c.cs

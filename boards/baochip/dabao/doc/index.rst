@@ -74,6 +74,8 @@ PB14    UART2 TX
 PB13    UART2 RX
 ======  ============
 
+I2C0 is on PB11 (SCL) and PB12 (SDA).
+
 Pins PB0 to PB15 are pins 0 to 15 of the BIO, and PC0 to PC15 are pins 16 to 31. The
 devicetree hands a pin to the BIO with the ``BAO1X_FUNC_BIO`` function of the pin
 controller.
