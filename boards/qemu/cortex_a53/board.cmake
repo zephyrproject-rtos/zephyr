@@ -14,7 +14,7 @@ if(CONFIG_SOC_QEMU_CORTEX_A53_EXECUTION_STATE_AARCH64)
     set(QEMU_MACH virt,secure=on,gic-version=3)
   endif()
 elseif(CONFIG_SOC_QEMU_CORTEX_A53_EXECUTION_STATE_AARCH32)
-  set(QEMU_MACH virt,secure=on,gic-version=3)
+  set(QEMU_MACH virt,secure=on,gic-version=3,highmem=off)
 endif()
 
 if(CONFIG_ENTROPY_VIRTIO)

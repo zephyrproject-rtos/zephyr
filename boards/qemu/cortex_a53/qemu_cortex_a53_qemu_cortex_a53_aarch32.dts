@@ -1,10 +1,14 @@
 /*
+ * Copyright (c) 2019 Carlo Caione <ccaione@baylibre.com>
  * Copyright (c) 2026 Realtek Semiconductor Corp.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
 
 #include "qemu_cortex_a53.dts"
+
+/* Replace the inherited PCIe host and its children for highmem=off. */
+/delete-node/ &pcie;
 
 / {
 	chosen {
@@ -37,6 +41,62 @@
 			erase-block-size = <0x40000>;
 			#address-cells = <1>;
 			#size-cells = <1>;
+		};
+	};
+
+	pcie: pcie@3f000000 {
+		compatible = "pci-host-ecam-generic";
+		reg = <0x0 0x3f000000 0x0 DT_SIZE_M(16)>;
+		ranges = <0x01000000 0x0 0x0 0x0 0x3eff0000 0x0 0x10000>,
+			 <0x02000000 0x0 0x10000000 0x0 0x10000000 0x0 0x2eff0000>;
+		device_type = "pci";
+		#size-cells = <0x02>;
+		#address-cells = <0x03>;
+		#interrupt-cells = <0x01>;
+		interrupt-map-mask = <0x1800 0x00 0x00 0x07>;
+		interrupt-map = <0x00 0x00 0x00 1 &gic 0 0 GIC_SPI
+				 0x03 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY
+				 0x00 0x00 0x00 2 &gic 0 0 GIC_SPI
+				 0x04 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY
+				 0x00 0x00 0x00 3 &gic 0 0 GIC_SPI
+				 0x05 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY
+				 0x00 0x00 0x00 4 &gic 0 0 GIC_SPI
+				 0x06 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY
+				 0x800 0x00 0x00 1 &gic 0 0 GIC_SPI
+				 0x04 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY
+				 0x800 0x00 0x00 2 &gic 0 0 GIC_SPI
+				 0x05 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY
+				 0x800 0x00 0x00 3 &gic 0 0 GIC_SPI
+				 0x06 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY
+				 0x800 0x00 0x00 4 &gic 0 0 GIC_SPI
+				 0x03 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY
+				 0x1000 0x00 0x00 1 &gic 0 0 GIC_SPI
+				 0x05 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY
+				 0x1000 0x00 0x00 2 &gic 0 0 GIC_SPI
+				 0x06 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY
+				 0x1000 0x00 0x00 3 &gic 0 0 GIC_SPI
+				 0x03 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY
+				 0x1000 0x00 0x00 4 &gic 0 0 GIC_SPI
+				 0x04 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY
+				 0x1800 0x00 0x00 1 &gic 0 0 GIC_SPI
+				 0x06 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY
+				 0x1800 0x00 0x00 2 &gic 0 0 GIC_SPI
+				 0x03 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY
+				 0x1800 0x00 0x00 3 &gic 0 0 GIC_SPI
+				 0x04 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY
+				 0x1800 0x00 0x00 4 &gic 0 0 GIC_SPI
+				 0x05 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>;
+		msi-parent = <&its>;
+		bus-range = <0x0 0x0f>;
+
+		eth0: pcie@1,0 {
+			compatible = "intel,e1000";
+			reg = <0x0800 0 0 0 0>;
+			vendor-id = <0x8086>;
+			device-id = <0x100e>;
+			interrupts = <1>;
+			interrupt-parent = <&pcie>;
+			status = "okay";
 		};
 	};
 };
