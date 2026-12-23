@@ -460,7 +460,14 @@ static int nxp_sar_adc_read_async(const struct device *dev, const struct adc_seq
 		mask >>= 1U;
 	}
 
-	if ((size_t)enabled_channels_count * sizeof(uint16_t) > sequence->buffer_size) {
+	size_t needed_size = (size_t)enabled_channels_count * sizeof(uint16_t);
+
+	/* Each extra sampling stores another sample of every channel. */
+	if (sequence->options != NULL) {
+		needed_size *= 1U + sequence->options->extra_samplings;
+	}
+
+	if (needed_size > sequence->buffer_size) {
 		return -ENOMEM;
 	}
 
