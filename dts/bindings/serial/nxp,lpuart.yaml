@@ -1,4 +1,9 @@
-description: NXP LPUART
+description: |
+  NXP LPUART
+
+  With device power management, an optional pinctrl "sleep" state sets the
+  pins while the UART is suspended. Without it, suspending the UART leaves
+  its pins unchanged.
 
 compatible: "nxp,lpuart"
 
