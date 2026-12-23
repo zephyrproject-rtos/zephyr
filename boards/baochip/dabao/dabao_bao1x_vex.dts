@@ -21,6 +21,7 @@
 		zephyr,sram = &sram;
 		zephyr,flash = &rram;
 		zephyr,code-partition = &code_partition;
+		zephyr,entropy = &sce_trng;
 	};
 
 	aliases {
@@ -99,5 +100,9 @@
 };
 
 &gpioc {
+	status = "okay";
+};
+
+&sce_trng {
 	status = "okay";
 };
