@@ -42,12 +42,12 @@ Zephyr. To use it, run:
 .. zephyr-app-commands::
    :zephyr-app: samples/subsys/console/echo
    :board: qemu_x86_64
-   :gen-args: -DDTC_OVERLAY_FILE=virtconsole.overlay -DEXTRA_CONF_FILE=overlay-virtconsole.conf
+   :gen-args: -DFILE_SUFFIX=virtconsole
    :goals: run
    :compact:
 
-It is possible to use multiple inputs/outputs at once by configuring them
-in the ``overlay-virtconsole.conf`` file.
+It is possible to use multiple inputs/outputs at once by configuring the
+following options:
 
 * Add ``CONFIG_UART_VIRTIO_CONSOLE_F_MULTIPORT=y`` to enable the
   multiport feature.
