@@ -16,4 +16,4 @@ To use the pstate-stub.overlay file, build the sample with:
 
 .. code-block:: console
 
-   west build -b <board> -p -- -DDTC_OVERLAY_FILE=pstate-stub.overlay
+   west build -b <board> -p -- -DEXTRA_DTC_OVERLAY_FILE=pstate-stub.overlay
