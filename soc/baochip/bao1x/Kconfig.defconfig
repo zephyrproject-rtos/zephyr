@@ -33,6 +33,9 @@ config CLOCK_CONTROL_INIT_PRIORITY
 config GPIO_INIT_PRIORITY
 	default 45
 
+config RESET_INIT_PRIORITY
+	default 45
+
 # Twelve hart-local interrupt lines, then the 32 inputs of the external
 # interrupt array, which hangs off the machine external interrupt.
 
