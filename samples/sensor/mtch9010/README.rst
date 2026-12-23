@@ -137,7 +137,7 @@ provided for the :zephyr:board:`saml21_xpro`.
 
       .. zephyr-app-commands::
          :zephyr-app: samples/sensor/mtch9010
-         :gen-args: -DDTC_OVERLAY_FILE=capacitive.overlay
+         :gen-args: -DFILE_SUFFIX=capacitive
          :board: saml21_xpro
          :goals: build flash
 
@@ -145,7 +145,7 @@ provided for the :zephyr:board:`saml21_xpro`.
 
       .. zephyr-app-commands::
          :zephyr-app: samples/sensor/mtch9010
-         :gen-args: -DDTC_OVERLAY_FILE=conductive.overlay
+         :gen-args: -DFILE_SUFFIX=conductive
          :board: saml21_xpro
          :goals: build flash
 

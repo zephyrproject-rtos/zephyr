@@ -13,11 +13,11 @@ tests:
     platform_allow:
       - saml21_xpro
     extra_args:
-      - DTC_OVERLAY_FILE="capacitive.overlay"
+      - FILE_SUFFIX=capacitive
   sample.sensor.mtch9010.conductive:
     tags: sensors
     build_only: true
     platform_allow:
       - saml21_xpro
     extra_args:
-      - DTC_OVERLAY_FILE="conductive.overlay"
+      - FILE_SUFFIX=conductive
