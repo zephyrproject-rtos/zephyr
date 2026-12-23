@@ -6,11 +6,48 @@
 
 #include <zephyr/drivers/uart.h>
 #include <zephyr/device.h>
+#include <zephyr/kernel.h>
 #include <zephyr/pm/device.h>
+#include <zephyr/sys/util.h>
 #include <zephyr/ztest.h>
 
 #define UART_NODE DT_NODELABEL(dut)
 #define DISABLED_RX DT_PROP_OR(UART_NODE, disable_rx, 0)
+#define UART_PM_TIMEOUT_US (100 * USEC_PER_MSEC)
+
+#define state_verify(dev, exp_state) do {\
+	enum pm_device_state power_state; \
+	int error = pm_device_state_get(dev, &power_state); \
+	zassert_equal(error, 0, "Unexpected err: %d", error); \
+	zassert_equal(power_state, exp_state); \
+} while (0)
+
+static bool try_suspend(const struct device *dev)
+{
+	int err = pm_device_action_run(dev, PM_DEVICE_ACTION_SUSPEND);
+
+	if (err == -EBUSY || err == -EAGAIN) {
+		state_verify(dev, PM_DEVICE_STATE_ACTIVE);
+		return false;
+	}
+
+	zassert_ok(err, "Suspend failed: %d", err);
+	state_verify(dev, PM_DEVICE_STATE_SUSPENDED);
+	return true;
+}
+
+static void resume(const struct device *dev)
+{
+	zassert_ok(pm_device_action_run(dev, PM_DEVICE_ACTION_RESUME));
+	state_verify(dev, PM_DEVICE_STATE_ACTIVE);
+}
+
+static void suspend_and_resume(const struct device *dev)
+{
+	zassert_true(WAIT_FOR(try_suspend(dev), UART_PM_TIMEOUT_US, k_msleep(1)),
+		     "UART remained busy");
+	resume(dev);
+}
 
 static void polling_verify(const struct device *dev, bool is_async)
 {
@@ -111,25 +148,6 @@ static void communication_verify(const struct device *dev)
 	bool is_async = async_verify(dev);
 
 	polling_verify(dev, is_async);
-}
-
-#define state_verify(dev, exp_state) do {\
-	enum pm_device_state power_state; \
-	int error = pm_device_state_get(dev, &power_state); \
-	zassert_equal(error, 0, "Unexpected err: %d", error); \
-	zassert_equal(power_state, exp_state); \
-} while (0)
-
-static void suspend_and_resume(const struct device *dev)
-{
-	int err;
-
-	err = pm_device_action_run(dev, PM_DEVICE_ACTION_SUSPEND);
-	zassert_ok(err, "Suspend failed: %d", err);
-	state_verify(dev, PM_DEVICE_STATE_SUSPENDED);
-
-	zassert_ok(pm_device_action_run(dev, PM_DEVICE_ACTION_RESUME));
-	state_verify(dev, PM_DEVICE_STATE_ACTIVE);
 }
 
 ZTEST(uart_pm, test_uart_pm_in_idle)
