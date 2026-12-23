@@ -147,10 +147,12 @@ struct mcux_lpuart_data {
 	bool tx_poll_stream_on;
 	bool tx_int_stream_on;
 #endif /* CONFIG_PM */
+#ifdef CONFIG_PM_DEVICE
 	/* Interrupts enabled before suspend, restored on resume (the peripheral
 	 * may lose all state if its power domain is collapsed in low power).
 	 */
 	uint32_t pm_saved_int;
+#endif
 #if LPUART_ASYNC_ENABLE
 	struct mcux_lpuart_async_data async;
 #endif
@@ -1753,34 +1755,52 @@ static int mcux_lpuart_line_ctrl_get(const struct device *dev,
 #endif /* LPUART_HAS_MCR */
 #endif /* CONFIG_UART_LINE_CTRL */
 
+#ifdef CONFIG_PM_DEVICE
+static int mcux_lpuart_pm_suspend(const struct device *dev)
+{
+	struct mcux_lpuart_data *data = dev->data;
+	LPUART_Type *base = get_base(dev);
+	uint32_t interrupts = LPUART_GetEnabledInterrupts(base);
+
+	data->pm_saved_int = interrupts;
+	LPUART_DisableInterrupts(base, interrupts);
+	return 0;
+}
+#endif /* CONFIG_PM_DEVICE */
+
+static int mcux_lpuart_pm_resume(const struct device *dev)
+{
+#ifdef CONFIG_PM_DEVICE
+	struct mcux_lpuart_data *data = dev->data;
+	LPUART_Type *base = get_base(dev);
+
+	LPUART_EnableInterrupts(base, data->pm_saved_int);
+#else
+	ARG_UNUSED(dev);
+#endif
+	return 0;
+}
+
 static int mcux_lpuart_pm_action(const struct device *dev, enum pm_device_action action)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	struct mcux_lpuart_data *data = dev->data;
-	int ret;
 
 	switch (action) {
 	case PM_DEVICE_ACTION_TURN_ON:
-		ret = mcux_lpuart_configure_init(dev, &data->uart_config);
-		if (ret != 0) {
-			return ret;
-		}
-		break;
-	case PM_DEVICE_ACTION_SUSPEND:
-		data->pm_saved_int = LPUART_GetEnabledInterrupts(get_base(dev));
-		LPUART_DisableInterrupts(get_base(dev), data->pm_saved_int);
-		break;
+		return mcux_lpuart_configure_init(dev, &data->uart_config);
 	case PM_DEVICE_ACTION_RESUME:
-		LPUART_EnableInterrupts(get_base(dev), data->pm_saved_int);
-		break;
+		return mcux_lpuart_pm_resume(dev);
+#ifdef CONFIG_PM_DEVICE
+	case PM_DEVICE_ACTION_SUSPEND:
+		return mcux_lpuart_pm_suspend(dev);
+#endif
 	case PM_DEVICE_ACTION_TURN_OFF:
-		break;
+		return 0;
 	default:
 		return -ENOTSUP;
 	}
-
-	return 0;
 }
 
 static int mcux_lpuart_init(const struct device *dev)
