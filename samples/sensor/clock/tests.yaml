@@ -22,9 +22,8 @@ tests:
     platform_allow:
       - nrf52840dk/nrf52840
       - nrf52833dk/nrf52833
-    extra_dtc_overlay_files:
-      - "boards/${BOARD}_${NORMALIZED_BOARD_QUALIFIERS}.overlay"
-      - "boards/nrf528xx_counter.overlay"
+    extra_args:
+      - FILE_SUFFIX=counter
 
   sample.sensor.clock.rtc:
     filter: CONFIG_SENSOR_CLOCK_RTC
@@ -35,9 +34,8 @@ tests:
     platform_allow:
       - nrf52840dk/nrf52840
       - nrf52833dk/nrf52833
-    extra_dtc_overlay_files:
-      - "boards/${BOARD}_${NORMALIZED_BOARD_QUALIFIERS}.overlay"
-      - "boards/nrf528xx_rtc.overlay"
+    extra_args:
+      - FILE_SUFFIX=rtc
 
   sample.sensor.clock.system:
     platform_type:
