@@ -919,9 +919,7 @@ static struct net_buf *iso_data_pull(struct bt_conn *conn, size_t amount, size_t
 	}
 
 	if (bt_buf_has_view(q_frag)) {
-		/* This should not happen. conn.c should wait until the view is
-		 * destroyed before requesting more data.
-		 */
+		/* frag_destroy() raises the TX processor when the driver is done with it */
 		LOG_DBG("already have view");
 		return NULL;
 	}
