@@ -113,3 +113,6 @@ uart2: UART.Bao1xUart @ sysbus 0x50103000
 // PA0 to PF15.
 iox: GPIOPort.Bao1xIox @ sysbus 0x5012f000
     IRQ -> irqarray10@0
+
+// The clock generator, with the internal oscillator and the crystal
+cgu: Miscellaneous.Bao1x_CGU @ sysbus 0x40040000
