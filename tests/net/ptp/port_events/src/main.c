@@ -1590,6 +1590,44 @@ ZTEST(ptp_port_events, test_failed_delay_req_timestamp_removes_only_that_request
 			  "second Delay_Req should be unlinked from the list");
 	zassert_equal_ptr(sys_slist_peek_tail(&port.delay_req_list), &third->node,
 			  "third Delay_Req should stay at the tail");
+
+	/* The third Delay_Req still waits for its TX timestamp */
+	zassert_equal(timestamp_unregister_calls, 0,
+		      "the callback should stay registered for the third Delay_Req");
+	init_timestamp_msg(PTP_MSG_DELAY_REQ, &port, 0);
+	scripted_timestamp_msg.header.sequence_id = third->header.sequence_id;
+	fire_timestamp_cb(&port, 5, 60);
+
+	zassert_equal(third->timestamp.host.second, 5, "TX timestamp seconds not stored");
+	zassert_equal(third->timestamp.host.nanosecond, 60, "TX timestamp nanoseconds not stored");
+	zassert_equal(timestamp_unregister_calls, 1,
+		      "the callback should be unregistered after the last Delay_Req");
+}
+
+ZTEST(ptp_port_events, test_failed_timestamp_of_last_delay_req_unregisters_callback)
+{
+	struct ptp_port port;
+	struct ptp_msg *req;
+	enum ptp_port_event send_event;
+
+	init_port(&port, PTP_PS_TIME_RECEIVER);
+	atomic_set_bit(&port.timeouts, PTP_PORT_TIMER_DELAY_TO);
+	send_event = ptp_port_timer_event_gen(&port, &port.timers.delay);
+	/* The port is on the stack: stop its timers before an assert can end the test */
+	stop_port_timers(&port);
+
+	zassert_equal(send_event, PTP_EVT_NONE, "Delay_Req not sent");
+	zassert_equal(sys_slist_len(&port.delay_req_list), 1, "one Delay_Req should be pending");
+	req = CONTAINER_OF(sys_slist_peek_head(&port.delay_req_list), struct ptp_msg, node);
+
+	init_timestamp_msg(PTP_MSG_DELAY_REQ, &port, 0);
+	scripted_timestamp_msg.header.sequence_id = req->header.sequence_id;
+	fire_timestamp_cb(&port, UINT64_MAX, 0);
+
+	zassert_true(sys_slist_is_empty(&port.delay_req_list),
+		     "the Delay_Req without a timestamp should be removed");
+	zassert_equal(timestamp_unregister_calls, 1,
+		      "no Delay_Req waits: the callback should be unregistered");
 }
 
 ZTEST(ptp_port_events, test_management_response_unsupported_id_unrefs_msg)
