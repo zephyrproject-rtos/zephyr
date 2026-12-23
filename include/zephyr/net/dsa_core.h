@@ -13,6 +13,7 @@
 #include <errno.h>
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
+#include <zephyr/dt-bindings/ethernet/phy_connection_type.h>
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/phy.h>
 #include <zephyr/net/ethernet.h>
@@ -144,6 +145,20 @@ struct dsa_api {
 			  struct ethernet_config *config);
 };
 
+/** PHY connection type of a port that has no ``phy-connection-type`` property */
+#define DSA_PHY_CONN_TYPE_NONE UINT8_MAX
+
+/**
+ * @brief Get the PHY connection type of a DSA port from the devicetree
+ *
+ * @param port DSA port node identifier
+ *
+ * @return The ``ETHERNET_PHY_CONN_TYPE_*`` value of the ``phy-connection-type``
+ *         property of the node, @ref DSA_PHY_CONN_TYPE_NONE without the property
+ */
+#define DSA_PORT_PHY_CONN_TYPE(port)                                                               \
+	DT_ENUM_IDX_OR(port, phy_connection_type, DSA_PHY_CONN_TYPE_NONE)
+
 /**
  * Structure of DSA port configuration.
  */
@@ -154,8 +169,11 @@ struct dsa_port_config {
 	const int port_idx;
 	/** PHY device */
 	const struct device *phy_dev;
-	/** PHY mode */
-	const char *phy_mode;
+	/**
+	 * PHY connection type, an ``ETHERNET_PHY_CONN_TYPE_*`` value or
+	 * @ref DSA_PHY_CONN_TYPE_NONE
+	 */
+	uint8_t phy_conn_type;
 	/** Tag protocol of a CPU port, NULL without one */
 	const struct dsa_tag_ops *tag;
 	/** Ethernet device connected to the port */

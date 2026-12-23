@@ -623,6 +623,11 @@ Ethernet
   its tag protocol does so in ``port_init``. The ``dsa-tag-protocol`` devicetree property is
   unchanged.
 
+* The ``phy_mode`` string of :c:struct:`dsa_port_config` has been replaced by the
+  ``phy_conn_type`` member, which has the ``ETHERNET_PHY_CONN_TYPE_*`` value of the
+  ``phy-connection-type`` devicetree property. A DSA switch driver sets it with
+  :c:macro:`DSA_PORT_PHY_CONN_TYPE`.
+
 * gPTP now drops received event messages (Sync, Pdelay_Req, Pdelay_Resp) for which the driver
   has not called :c:func:`net_pkt_set_rx_timestamping`. Out-of-tree Ethernet drivers that
   only populate ``pkt->timestamp`` must set the flag, or gPTP will not synchronize.

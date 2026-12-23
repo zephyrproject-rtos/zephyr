@@ -93,7 +93,7 @@ of i.MX NETC.
                    .mcfg = NET_ETH_MAC_DT_CONFIG_INIT(port),                                   \
                    .port_idx = DT_REG_ADDR(port),                                              \
                    .phy_dev = DEVICE_DT_GET_OR_NULL(DT_PHANDLE(port, phy_handle)),             \
-                   .phy_mode = DT_PROP_OR(port, phy_connection_type, ""),                      \
+                   .phy_conn_type = DSA_PORT_PHY_CONN_TYPE(port),                              \
                    .tag = DSA_NETC_PORT_TAG(port),                                             \
                    .ethernet_connection = DEVICE_DT_GET_OR_NULL(DT_PHANDLE(port, ethernet)),   \
                    .prv_config = &dsa_netc_##n##_##port##_config,                              \

@@ -182,7 +182,7 @@ static const struct dsa_api test_switch_api = {
 		.mcfg = NET_ETH_MAC_DT_CONFIG_INIT(port),                                          \
 		.port_idx = DT_REG_ADDR(port),                                                     \
 		.phy_dev = DEVICE_DT_GET_OR_NULL(DT_PHANDLE(port, phy_handle)),                    \
-		.phy_mode = DT_PROP_OR(port, phy_connection_type, ""),                             \
+		.phy_conn_type = DSA_PORT_PHY_CONN_TYPE(port),                                     \
 		.tag = COND_CODE_1(DT_PROP(DT_PARENT(port), tagless), (NULL),                      \
 				   (COND_CODE_1(DT_NODE_HAS_PROP(port, ethernet),                  \
 						(DSA_TAG_GET(test)), (NULL)))),                    \
