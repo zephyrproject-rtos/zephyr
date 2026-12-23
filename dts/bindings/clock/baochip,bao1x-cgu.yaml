@@ -1,0 +1,34 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Clock generator of the Baochip bao1x
+
+  The clock generator takes its top clock from the internal oscillator or the
+  crystal, directly or through a PLL, and divides it into the clocks of the
+  SoC. Some blocks have a gate after the divider of their clock.
+
+  The driver reports the frequencies that the generator is set to and switches
+  the gates. It does not change the PLL or the dividers, which the bootloader
+  sets up.
+
+  The specifier of a clock is one of the BAO1X_CGU_ values of
+  include/zephyr/dt-bindings/clock/bao1x-cgu.h: a clock, or a gate.
+
+compatible: "baochip,bao1x-cgu"
+
+include: [clock-controller.yaml, base.yaml]
+
+properties:
+  reg:
+    required: true
+
+  clocks:
+    required: true
+    description: The internal oscillator and the crystal, in this order
+
+  "#clock-cells":
+    const: 1
+
+clock-cells:
+  - id
