@@ -47,8 +47,14 @@ LOG_MODULE_REGISTER(sh112x, CONFIG_DISPLAY_LOG_LEVEL);
 
 #define SH112X_RESET_DELAY		10
 #define SH112X_MAXIMUM_CMD_LENGTH	16
-/* One line since we need to return to column every partial line */
-#define SH112X_CONV_BUFFER_SIZE		192
+#define SH112X_PIXELS_PER_BYTE		2U
+
+/* The RAM pointer only moves to the next row at the end of a RAM row */
+#define SH1122_RAM_WIDTH		256U
+#define SH1126_RAM_WIDTH		384U
+
+#define SH112X_CONV_BUFFER_SIZE(node_id, lines)                                                    \
+	(DIV_ROUND_UP(DT_PROP(node_id, width), SH112X_PIXELS_PER_BYTE) * (lines))
 
 typedef int (*sh112x_write_bus_cmd_fn)(const struct device *dev, const uint8_t cmd,
 				       const uint8_t *data, size_t len);
@@ -71,6 +77,7 @@ struct sh112x_config {
 	enum sh112x_variant variant;
 	uint16_t height;
 	uint16_t width;
+	uint16_t ram_width;
 	uint8_t oscillator_freq;
 	uint8_t start_line;
 	uint8_t display_offset;
@@ -85,7 +92,7 @@ struct sh112x_config {
 	bool inv_seg;
 	bool inv_com;
 	uint8_t *conversion_buf;
-	size_t conversion_buf_size;
+	size_t conversion_buf_lines;
 };
 
 struct sh112x_data {
@@ -231,14 +238,15 @@ static int sh112x_write_pixels_mipi(const struct device *dev, const uint8_t *buf
 	const struct sh112x_config *config = dev->config;
 	struct display_buffer_descriptor mipi_desc = {0};
 
-	mipi_desc.buf_size = desc->width / 2U;
+	mipi_desc.buf_size = desc->width * desc->height / SH112X_PIXELS_PER_BYTE;
 	mipi_desc.pitch = desc->pitch;
 	mipi_desc.width = desc->width;
-	mipi_desc.height = 1U;
+	mipi_desc.height = desc->height;
+	mipi_desc.frame_incomplete = desc->frame_incomplete;
 
 	/* This is the wrong format, but it doesn't matter to almost all mipi drivers */
-	return mipi_dbi_write_display(config->mipi_dev, &config->dbi_config, config->conversion_buf,
-				      &mipi_desc, PIXEL_FORMAT_L_8);
+	return mipi_dbi_write_display(config->mipi_dev, &config->dbi_config, buf, &mipi_desc,
+				      PIXEL_FORMAT_L_8);
 }
 
 static int sh112x_release_bus_mipi(const struct device *dev)
@@ -256,8 +264,8 @@ static int sh112x_write_pixels_i2c(const struct device *dev, const uint8_t *buf,
 {
 	const struct sh112x_config *config = dev->config;
 
-	return i2c_burst_write_dt(&config->i2c, SH112X_CONTROL_ALL_BYTES_DATA,
-				  config->conversion_buf, desc->width / 2U);
+	return i2c_burst_write_dt(&config->i2c, SH112X_CONTROL_ALL_BYTES_DATA, buf,
+				  desc->width * desc->height / SH112X_PIXELS_PER_BYTE);
 }
 
 static int sh112x_release_bus_i2c(const struct device *dev)
@@ -266,14 +274,26 @@ static int sh112x_release_bus_i2c(const struct device *dev)
 }
 #endif
 
+static int sh112x_set_address(const struct device *dev, const uint16_t x, const uint16_t y)
+{
+	const struct sh112x_config *config = dev->config;
+	const uint8_t column = x / SH112X_PIXELS_PER_BYTE;
+	const uint8_t args[] = {SH112X_SET_COLUMN_ADDR_LOW(column), SH112X_SET_ROW_ADDR, y};
+
+	return config->write_cmd(dev, SH112X_SET_COLUMN_ADDR_HIGH(column), args, sizeof(args));
+}
+
 static int sh112x_write(const struct device *dev, const uint16_t x, const uint16_t y,
 			const struct display_buffer_descriptor *desc, const void *buf)
 {
 	const struct sh112x_config *config = dev->config;
+	const size_t pixel_count = desc->width * desc->height;
+	/* Full RAM rows can be sent back to back without setting the address again */
+	const bool streaming = x == 0U && desc->width == config->ram_width;
+	const size_t max_lines = streaming ? config->conversion_buf_lines : 1U;
+	const uint8_t *src = buf;
+	struct display_buffer_descriptor chunk = *desc;
 	int err;
-	size_t pixel_count = desc->width * desc->height;
-	size_t total = 0;
-	uint8_t ybuf = y;
 
 	if (desc->pitch != desc->width) {
 		LOG_ERR("Pitch is not width");
@@ -303,37 +323,30 @@ static int sh112x_write(const struct device *dev, const uint16_t x, const uint16
 	LOG_DBG("x %u, y %u, pitch %u, width %u, height %u, pixel_count %zu", x, y, desc->pitch,
 		desc->width, desc->height, pixel_count);
 
-	while (pixel_count > total) {
+	for (size_t line = 0; line < desc->height; line += chunk.height) {
+		chunk.height = MIN(max_lines, desc->height - line);
+		chunk.frame_incomplete =
+			desc->frame_incomplete || line + chunk.height < desc->height;
 
-		err = config->write_cmd(dev, SH112X_SET_COLUMN_ADDR_HIGH(x / 2U), NULL, 0);
-		if (err) {
-			return err;
+		if (line == 0U || !streaming) {
+			err = sh112x_set_address(dev, x, y + line);
+			if (err) {
+				return err;
+			}
 		}
 
-		err = config->write_cmd(dev, SH112X_SET_COLUMN_ADDR_LOW(x / 2U), NULL, 0);
-		if (err) {
-			return err;
-		}
-
-		err = config->write_cmd(dev, SH112X_SET_ROW_ADDR, &ybuf, 1U);
-		if (err) {
-			return err;
-		}
-
-		/* Convert one line to pixelx+1 (3:0) and pixelx (7:4)
+		/* Convert to pixelx+1 (3:0) and pixelx (7:4)
 		 * SH112X is 2 pixels per byte.
 		 */
-		for (size_t i = 0; desc->width > i; i += 2U) {
-			config->conversion_buf[i / 2U] = (((uint8_t *)buf)[total + i + 1U] >> 4U) |
-							((((uint8_t *)buf)[total + i] >> 4U) << 4U);
+		for (size_t i = 0; i < chunk.width * chunk.height / SH112X_PIXELS_PER_BYTE; i++) {
+			config->conversion_buf[i] = (src[0] & 0xF0U) | (src[1] >> 4U);
+			src += SH112X_PIXELS_PER_BYTE;
 		}
 
-		err = config->write_pixels(dev, config->conversion_buf, desc);
+		err = config->write_pixels(dev, config->conversion_buf, &chunk);
 		if (err) {
 			return err;
 		}
-		total += desc->width;
-		ybuf++;
 	}
 	return config->release_bus(dev);
 }
@@ -483,13 +496,15 @@ static DEVICE_API(display, sh112x_driver_api) = {
 									     : SPI_WORD_SET(9))
 
 #define SH112X_DEFINE_I2C(node_id, in_variant)                                                     \
-	static uint8_t conversion_buf##node_id[SH112X_CONV_BUFFER_SIZE];                           \
+	static uint8_t conversion_buf##node_id[SH112X_CONV_BUFFER_SIZE(                            \
+		node_id, CONFIG_SH112X_I2C_CONV_BUFFER_LINES)];                                    \
 	static struct sh112x_data data##node_id;                                                   \
 	static const struct sh112x_config config##node_id = {                                      \
 		.i2c = I2C_DT_SPEC_GET(node_id),                                                   \
 		.variant = in_variant,                                                             \
 		.height = DT_PROP(node_id, height),                                                \
 		.width = DT_PROP(node_id, width),                                                  \
+		.ram_width = in_variant##_RAM_WIDTH,                                               \
 		.oscillator_freq = DT_PROP(node_id, oscillator_freq),                              \
 		.display_offset = DT_PROP(node_id, display_offset),                                \
 		.start_line = DT_PROP(node_id, start_line),                                        \
@@ -506,13 +521,15 @@ static DEVICE_API(display, sh112x_driver_api) = {
 		.write_pixels = sh112x_write_pixels_i2c,                                           \
 		.release_bus = sh112x_release_bus_i2c,                                             \
 		.conversion_buf = conversion_buf##node_id,                                         \
+		.conversion_buf_lines = CONFIG_SH112X_I2C_CONV_BUFFER_LINES,                       \
 	};                                                                                         \
                                                                                                    \
 	DEVICE_DT_DEFINE(node_id, sh112x_init_i2c, NULL, &data##node_id, &config##node_id,         \
 			 POST_KERNEL, CONFIG_DISPLAY_INIT_PRIORITY, &sh112x_driver_api);
 
 #define SH112X_DEFINE_MIPI(node_id, in_variant)                                                    \
-	static uint8_t conversion_buf##node_id[SH112X_CONV_BUFFER_SIZE];                           \
+	static uint8_t conversion_buf##node_id[SH112X_CONV_BUFFER_SIZE(                            \
+		node_id, CONFIG_SH112X_MIPI_CONV_BUFFER_LINES)];                                   \
 	static struct sh112x_data data##node_id;                                                   \
 	static const struct sh112x_config config##node_id = {                                      \
 		.mipi_dev = DEVICE_DT_GET(DT_PARENT(node_id)),                                     \
@@ -521,6 +538,7 @@ static DEVICE_API(display, sh112x_driver_api) = {
 		.variant = in_variant,                                                             \
 		.height = DT_PROP(node_id, height),                                                \
 		.width = DT_PROP(node_id, width),                                                  \
+		.ram_width = in_variant##_RAM_WIDTH,                                               \
 		.oscillator_freq = DT_PROP(node_id, oscillator_freq),                              \
 		.display_offset = DT_PROP(node_id, display_offset),                                \
 		.start_line = DT_PROP(node_id, start_line),                                        \
@@ -537,6 +555,7 @@ static DEVICE_API(display, sh112x_driver_api) = {
 		.write_pixels = sh112x_write_pixels_mipi,                                          \
 		.release_bus = sh112x_release_bus_mipi,                                            \
 		.conversion_buf = conversion_buf##node_id,                                         \
+		.conversion_buf_lines = CONFIG_SH112X_MIPI_CONV_BUFFER_LINES,                      \
 	};                                                                                         \
                                                                                                    \
 	DEVICE_DT_DEFINE(node_id, sh112x_init, NULL, &data##node_id, &config##node_id,             \

@@ -29,4 +29,22 @@ config SH1126_DEFAULT_CONTRAST
 	help
 	  SH1126 default contrast.
 
+config SH112X_MIPI_CONV_BUFFER_LINES
+	int "How many lines can the conversion buffer hold on MIPI DBI"
+	default 16
+	range 1 96
+	help
+	  Maximum number of lines sent per MIPI DBI transfer, for writes covering
+	  the full RAM width of the controller. Each line uses width / 2 bytes of
+	  RAM per display.
+
+config SH112X_I2C_CONV_BUFFER_LINES
+	int "How many lines can the conversion buffer hold on I2C"
+	default 1
+	range 1 96
+	help
+	  Maximum number of lines sent per I2C transfer, for writes covering the
+	  full RAM width of the controller. Each line uses width / 2 bytes of RAM
+	  per display.
+
 endif # SH112X
