@@ -88,10 +88,15 @@ static K_WORK_DEFINE(mgmt_work, mgmt_event_work_handler);
 static bool mgmt_current_event_valid;
 static uint64_t mgmt_current_event;
 
+/* Events dropped by the work queue thread, reported once the queue is drained */
+static atomic_t mgmt_dropped_events;
+
 static inline void mgmt_push_event(uint64_t mgmt_event, struct net_if *iface,
 				   const void *info, size_t length)
 {
 	k_timeout_t timeout = K_MSEC(CONFIG_NET_MGMT_EVENT_QUEUE_TIMEOUT);
+	bool on_mgmt_work_q;
+	int ret;
 
 #ifndef CONFIG_NET_MGMT_EVENT_INFO
 	ARG_UNUSED(info);
@@ -123,21 +128,29 @@ static inline void mgmt_push_event(uint64_t mgmt_event, struct net_if *iface,
 	/* Only the thread of the work queue that delivers the events makes
 	 * room in the queue, so it does not wait for room itself.
 	 */
-	if (k_work_queue_thread_get(mgmt_work_q_get()) == k_current_get()) {
+	on_mgmt_work_q = k_work_queue_thread_get(mgmt_work_q_get()) == k_current_get();
+	if (on_mgmt_work_q) {
 		timeout = K_NO_WAIT;
 	}
 
-	if (k_msgq_put(&event_msgq, &new_event, timeout) != 0) {
-		NET_WARN("Failure to push event (0x%" PRIx64 "), "
-			 "handling (0x%" PRIx64 ", %s), "
-			 "try increasing the 'CONFIG_NET_MGMT_EVENT_QUEUE_SIZE' "
-			 "or 'CONFIG_NET_MGMT_EVENT_QUEUE_TIMEOUT' options.",
-			 mgmt_event,
-			 mgmt_current_event_valid ? mgmt_current_event : 0,
-			 mgmt_current_event_valid ? "valid" : "none");
-	}
+	ret = k_msgq_put(&event_msgq, &new_event, timeout);
 
 	(void)k_mutex_unlock(&net_mgmt_event_lock);
+
+	if (ret != 0) {
+		if (on_mgmt_work_q) {
+			/* Logging here would stall the running callback */
+			(void)atomic_inc(&mgmt_dropped_events);
+		} else {
+			NET_WARN("Failure to push event (0x%" PRIx64 "), "
+				 "handling (0x%" PRIx64 ", %s), "
+				 "try increasing the 'CONFIG_NET_MGMT_EVENT_QUEUE_SIZE' "
+				 "or 'CONFIG_NET_MGMT_EVENT_QUEUE_TIMEOUT' options.",
+				 mgmt_event,
+				 mgmt_current_event_valid ? mgmt_current_event : 0,
+				 mgmt_current_event_valid ? "valid" : "none");
+		}
+	}
 
 	k_work_submit_to_queue(mgmt_work_q_get(), &mgmt_work);
 }
@@ -145,6 +158,7 @@ static inline void mgmt_push_event(uint64_t mgmt_event, struct net_if *iface,
 static void mgmt_event_work_handler(struct k_work *work)
 {
 	struct mgmt_event_entry mgmt_event;
+	atomic_val_t dropped;
 
 	ARG_UNUSED(work);
 
@@ -158,6 +172,13 @@ static void mgmt_event_work_handler(struct k_work *work)
 
 		/* forcefully give up our timeslot, to give time to the callback */
 		k_yield();
+	}
+
+	dropped = atomic_clear(&mgmt_dropped_events);
+	if (dropped > 0) {
+		NET_WARN("Dropped %ld event(s) raised from event callbacks, "
+			 "try increasing the 'CONFIG_NET_MGMT_EVENT_QUEUE_SIZE' option.",
+			 (long)dropped);
 	}
 }
 
