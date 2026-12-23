@@ -293,13 +293,16 @@ BT_CONN_CB_DEFINE(conn_callbacks) = {
 	.connected = connected,
 };
 
-static void evt_send(uint8_t evt, const void *params, uint8_t len)
+static void le_meta_event(uint8_t subevent, const void *data, uint8_t len)
 {
+	struct bt_hci_evt_le_meta_event *meta;
 	struct net_buf *buf;
 
-	buf = bt_buf_get_evt(evt, false, K_FOREVER);
-	evt_create(buf, evt, len);
-	net_buf_add_mem(buf, params, len);
+	buf = bt_buf_get_evt(BT_HCI_EVT_LE_META_EVENT, false, K_FOREVER);
+	evt_create(buf, BT_HCI_EVT_LE_META_EVENT, (uint8_t)(sizeof(*meta) + len));
+	meta = net_buf_add(buf, sizeof(*meta));
+	meta->subevent = subevent;
+	net_buf_add_mem(buf, data, len);
 	bt_hci_recv(DEVICE_DT_GET(DT_DRV_INST(0)), buf);
 }
 
@@ -309,24 +312,20 @@ static void connect_as_peripheral(size_t i)
 		.type = BT_ADDR_LE_RANDOM,
 		.a.val = { 0x01U, 0x02U, 0x03U, 0x04U, (uint8_t)i, 0xc6U },
 	};
-	struct {
-		struct bt_hci_evt_le_meta_event meta;
-		struct bt_hci_evt_le_conn_complete cc;
-	} __packed evt;
+	struct bt_hci_evt_le_conn_complete evt;
 
 	zassert_ok(bt_le_adv_start(BT_LE_ADV_CONN_FAST_1, NULL, 0U, NULL, 0U),
 		   "Advertising failed to start");
 
 	(void)memset(&evt, 0, sizeof(evt));
-	evt.meta.subevent = BT_HCI_EVT_LE_CONN_COMPLETE;
-	evt.cc.status = BT_HCI_ERR_SUCCESS;
-	evt.cc.handle = sys_cpu_to_le16(conn_handle(i));
-	evt.cc.role = BT_HCI_ROLE_PERIPHERAL;
-	bt_addr_le_copy(&evt.cc.peer_addr, &peer);
-	evt.cc.interval = sys_cpu_to_le16(BT_GAP_INIT_CONN_INT_MIN);
-	evt.cc.supv_timeout = sys_cpu_to_le16(BT_GAP_MS_TO_CONN_TIMEOUT(4000U));
+	evt.status = BT_HCI_ERR_SUCCESS;
+	evt.handle = sys_cpu_to_le16(conn_handle(i));
+	evt.role = BT_HCI_ROLE_PERIPHERAL;
+	bt_addr_le_copy(&evt.peer_addr, &peer);
+	evt.interval = sys_cpu_to_le16(BT_GAP_INIT_CONN_INT_MIN);
+	evt.supv_timeout = sys_cpu_to_le16(BT_GAP_MS_TO_CONN_TIMEOUT(4000U));
 
-	evt_send(BT_HCI_EVT_LE_META_EVENT, &evt, sizeof(evt));
+	le_meta_event(BT_HCI_EVT_LE_CONN_COMPLETE, &evt, sizeof(evt));
 
 	zassert_ok(k_sem_take(&connected_sem, K_SECONDS(1)), "No connection %zu", i);
 }
