@@ -1,0 +1,13 @@
+/*
+ * Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	zephyr,user {
+		io-channels = <&ad5592_adc 0>,
+			      <&ad5592_adc 1>,
+			      <&ad5592_adc 2>;
+	};
+};
