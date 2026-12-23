@@ -124,20 +124,24 @@ extern "C" {
 #define MIC2_LINE2_TO_RADC      0x12U
 #define LINE2_TO_ADC_STEREO_L   0x0FU
 #define LINE2_TO_ADC_STEREO_R   0xF0U
-#define LINE2_TO_ADC_MONO       0x44U
 #define LINE2_TO_ADC_DISCONNECT 0xFFU
+
+/* Input level control codes, in steps of -1.5 dB. 9 to 14 are reserved. */
+#define ADC_LEVEL_MAX_CODE   8U
+#define ADC_LEVEL_MONO_CODE  4U
+#define ADC_LEVEL_DISCONNECT 15U
 
 #define LINE1L_TO_LADC_CTRL   0x13U
 #define LINE1R_TO_RADC_CTRL   0x16U
 #define ADC_CHANNEL_POWER_BIT 0x04U
 
-/* TLV320AIC3106 only, reserved on the TLV320AIC3104. Same level field as LINE1. */
+/* TLV320AIC3106 only, reserved on the TLV320AIC3104 */
 #define AIC3106_LINE2L_TO_LADC 0x14U
 #define AIC3106_LINE2R_TO_RADC 0x17U
 
-#define LINE1_TO_ADC_FIELD_PRESERVE_MASK 0x87U
-#define LINE1_TO_ADC_CONNECT_0DB         0x00U
-#define LINE1_TO_ADC_DISCONNECT          0x78U
+/* Level field of LINE1, and of the TLV320AIC3106 LINE2 */
+#define ADC_LEVEL_FIELD_MASK  0x78U
+#define ADC_LEVEL_FIELD_SHIFT 3
 
 #define MICBIAS_CTRL 0x19U
 #define MICBIAS_OFF  0x00U
@@ -212,6 +216,21 @@ struct tlv320aic3104_config {
 	bool hprcom_vcm_output;
 };
 
+enum tlv320aic3104_adc {
+	TLV320AIC3104_ADC_LEFT = 0,
+	TLV320AIC3104_ADC_RIGHT = 1,
+	TLV320AIC3104_ADC_COUNT,
+};
+
+struct tlv320aic3104_adc_state {
+	/* TLV320AIC310x_INPUT_* */
+	uint8_t input;
+	/* Input level control, in steps of -1.5 dB */
+	uint8_t atten;
+	/* PGA gain, in steps of 0.5 dB */
+	uint8_t pga;
+};
+
 struct tlv320aic3104_data {
 	struct k_mutex lock;
 	uint8_t page_cache;
@@ -230,11 +249,7 @@ struct tlv320aic3104_data {
 	uint8_t output_left;
 	uint8_t output_right;
 
-	uint8_t input_left;
-	uint8_t input_right;
-
-	uint8_t last_left_adc_pga;
-	uint8_t last_right_adc_pga;
+	struct tlv320aic3104_adc_state adc[TLV320AIC3104_ADC_COUNT];
 
 	audio_codec_error_callback_t fault_cb;
 	uint32_t fault_sticky_errors;
@@ -302,7 +317,7 @@ int tlv320aic3104_in_set_line2_routing(const struct device *dev, bool is_mono);
 
 int tlv320aic3104_in_route_input(const struct device *dev, audio_channel_t channel, uint32_t input);
 
-int tlv320aic3104_in_set_pga_gain(const struct device *dev, audio_channel_t channel, int gain_didb);
+int tlv320aic3104_in_set_volume(const struct device *dev, audio_channel_t channel, int gain_didb);
 
 int tlv320aic3104_in_start(const struct device *dev);
 

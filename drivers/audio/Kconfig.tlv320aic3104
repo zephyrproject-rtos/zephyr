@@ -39,9 +39,15 @@ config AUDIO_TLV320AIC3104
 	  -EINVAL. Above 0 each step is 1 dB of gain in the headphone and line
 	  output stages. Below 0 each step lowers the DAC by 0.5 dB and the
 	  output stage by one step of its own scale, about 1 dB in total near
-	  full scale. Input volume takes 0.1 dB units, rounded down to 0.5 dB
-	  steps and clamped to 0 to 59.5 dB. A reconfigure keeps the output
-	  volume and mute, the input volume and the selected terminals.
+	  full scale.
+
+	  Input volume takes 0.1 dB units, rounded down to 0.5 dB steps and
+	  clamped to -12 to 59.5 dB. Below 0 dB the level control of the
+	  selected input attenuates. The mono mix of two pins already uses 6 dB
+	  of it, so there the attenuation ends between -5 and -6 dB.
+
+	  A reconfigure keeps the output volume and mute, the input volume and
+	  the selected terminals.
 
 	  Mono output (AUDIO_CHANNEL_FRONT_CENTER) mixes LINE2 left and right
 	  into each ADC routed to LINE2, on the TLV320AIC3106 MIC3 left and

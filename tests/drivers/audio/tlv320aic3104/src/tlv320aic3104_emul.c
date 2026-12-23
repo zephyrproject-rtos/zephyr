@@ -39,6 +39,10 @@ struct tlv320aic3104_emul_data {
 	bool r96_latched;
 
 	unsigned int reserved_writes;
+
+	/* Position of the last write to each page 0 register, 0 without one */
+	unsigned int write_seq[128];
+	unsigned int writes;
 };
 
 struct tlv320aic3104_emul_cfg {
@@ -92,6 +96,13 @@ static void load_reset_values(const struct emul *target)
 		data->regs[0][AIC3106_LINE2R_TO_RADC] = ADC_LEVEL_DISCONNECTED;
 	}
 	data->page = 0;
+}
+
+unsigned int tlv320aic3104_emul_write_seq(const struct emul *target, uint8_t reg)
+{
+	const struct tlv320aic3104_emul_data *data = target->data;
+
+	return data->write_seq[reg];
 }
 
 unsigned int tlv320aic3104_emul_reserved_writes(const struct emul *target)
@@ -156,6 +167,8 @@ void tlv320aic3104_emul_reset(const struct emul *target)
 	load_reset_values(target);
 	data->pending_reg = 0;
 	data->reserved_writes = 0;
+	(void)memset(data->write_seq, 0, sizeof(data->write_seq));
+	data->writes = 0;
 	data->fail_write_armed = false;
 	data->fail_read_armed = false;
 	data->r96_latched = false;
@@ -197,8 +210,12 @@ static int emul_write(const struct emul *target, uint8_t reg, uint8_t val)
 		load_reset_values(target);
 		return 0;
 	}
-	if ((data->page == 0U) && is_reserved(target, reg)) {
-		data->reserved_writes++;
+	if (data->page == 0U) {
+		data->writes++;
+		data->write_seq[reg] = data->writes;
+		if (is_reserved(target, reg)) {
+			data->reserved_writes++;
+		}
 	}
 
 	data->regs[data->page][reg] = val;

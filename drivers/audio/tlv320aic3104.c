@@ -568,25 +568,65 @@ int tlv320aic3104_fault_get_errors(const struct device *dev, uint32_t *out_error
  * Input path
  */
 
-static uint8_t line2_adc_val(uint8_t input, bool is_mono, uint8_t stereo_val)
+struct adc_side {
+	enum tlv320aic3104_adc adc;
+	uint8_t pga_reg;
+	uint8_t line2_reg;
+	uint8_t line2_stereo_val;
+	uint8_t line1_reg;
+	uint8_t aic3106_line2_reg;
+};
+
+static const struct adc_side k_adc_left = {
+	.adc = TLV320AIC3104_ADC_LEFT,
+	.pga_reg = LEFT_ADC_PGA_GAIN,
+	.line2_reg = MIC2_LINE2_TO_LADC,
+	.line2_stereo_val = LINE2_TO_ADC_STEREO_L,
+	.line1_reg = LINE1L_TO_LADC_CTRL,
+	.aic3106_line2_reg = AIC3106_LINE2L_TO_LADC,
+};
+
+static const struct adc_side k_adc_right = {
+	.adc = TLV320AIC3104_ADC_RIGHT,
+	.pga_reg = RIGHT_ADC_PGA_GAIN,
+	.line2_reg = MIC2_LINE2_TO_RADC,
+	.line2_stereo_val = LINE2_TO_ADC_STEREO_R,
+	.line1_reg = LINE1R_TO_RADC_CTRL,
+	.aic3106_line2_reg = AIC3106_LINE2R_TO_RADC,
+};
+
+static uint8_t line2_adc_val(const struct adc_side *side, uint8_t atten, bool is_mono)
 {
-	if (input != TLV320AIC3104_INPUT_LINE2) {
-		return LINE2_TO_ADC_DISCONNECT;
+	uint8_t level = atten;
+	uint8_t unused_pin = side->line2_stereo_val;
+
+	if (is_mono) {
+		level = MIN(ADC_LEVEL_MONO_CODE + atten, ADC_LEVEL_MAX_CODE);
+		unused_pin = 0U;
 	}
 
-	return is_mono ? LINE2_TO_ADC_MONO : stereo_val;
+	/* Left pin in D7-D4, right pin in D3-D0 */
+	return (uint8_t)((level << 4) | level | unused_pin);
+}
+
+static int write_line2_routing(const struct device *dev, const struct adc_side *side, bool is_mono)
+{
+	const struct tlv320aic3104_data *data = dev->data;
+	const struct tlv320aic3104_adc_state *adc = &data->adc[side->adc];
+	uint8_t val = LINE2_TO_ADC_DISCONNECT;
+
+	if (adc->input == TLV320AIC3104_INPUT_LINE2) {
+		val = line2_adc_val(side, adc->atten, is_mono);
+	}
+
+	return tlv320aic3104_bus_write_reg(dev, 0, side->line2_reg, val);
 }
 
 int tlv320aic3104_in_set_line2_routing(const struct device *dev, bool is_mono)
 {
-	const struct tlv320aic3104_data *data = dev->data;
-	const uint8_t left = line2_adc_val(data->input_left, is_mono, LINE2_TO_ADC_STEREO_L);
-	const uint8_t right = line2_adc_val(data->input_right, is_mono, LINE2_TO_ADC_STEREO_R);
-	int ret;
+	const int ret = write_line2_routing(dev, &k_adc_left, is_mono);
 
-	ret = tlv320aic3104_bus_write_reg(dev, 0, MIC2_LINE2_TO_LADC, left);
-
-	return first_error(ret, tlv320aic3104_bus_write_reg(dev, 0, MIC2_LINE2_TO_RADC, right));
+	return first_error(ret, write_line2_routing(dev, &k_adc_right, is_mono));
 }
 
 static int set_adc_power(const struct device *dev, uint8_t addr, bool on)
@@ -595,33 +635,11 @@ static int set_adc_power(const struct device *dev, uint8_t addr, bool on)
 					    on ? ADC_CHANNEL_POWER_BIT : 0);
 }
 
-static int set_level_field(const struct device *dev, uint8_t addr, bool connect)
+static int set_level_field(const struct device *dev, uint8_t addr, uint8_t level)
 {
-	return tlv320aic3104_bus_update_reg(
-		dev, 0, addr, (uint8_t)~LINE1_TO_ADC_FIELD_PRESERVE_MASK,
-		connect ? LINE1_TO_ADC_CONNECT_0DB : LINE1_TO_ADC_DISCONNECT);
+	return tlv320aic3104_bus_update_reg(dev, 0, addr, ADC_LEVEL_FIELD_MASK,
+					    (uint8_t)(level << ADC_LEVEL_FIELD_SHIFT));
 }
-
-struct adc_side {
-	uint8_t line2_reg;
-	uint8_t line2_stereo_val;
-	uint8_t line1_reg;
-	uint8_t aic3106_line2_reg;
-};
-
-static const struct adc_side k_adc_left = {
-	.line2_reg = MIC2_LINE2_TO_LADC,
-	.line2_stereo_val = LINE2_TO_ADC_STEREO_L,
-	.line1_reg = LINE1L_TO_LADC_CTRL,
-	.aic3106_line2_reg = AIC3106_LINE2L_TO_LADC,
-};
-
-static const struct adc_side k_adc_right = {
-	.line2_reg = MIC2_LINE2_TO_RADC,
-	.line2_stereo_val = LINE2_TO_ADC_STEREO_R,
-	.line1_reg = LINE1R_TO_RADC_CTRL,
-	.aic3106_line2_reg = AIC3106_LINE2R_TO_RADC,
-};
 
 static bool input_is_supported(const struct device *dev, uint32_t input)
 {
@@ -644,14 +662,14 @@ static int disconnect_other_inputs(const struct device *dev, const struct adc_si
 	int ret;
 
 	if (input != TLV320AIC3104_INPUT_LINE1) {
-		ret = set_level_field(dev, side->line1_reg, false);
+		ret = set_level_field(dev, side->line1_reg, ADC_LEVEL_DISCONNECT);
 		if (ret < 0) {
 			return ret;
 		}
 	}
 	if ((input != TLV320AIC3106_INPUT_LINE2) &&
 	    input_is_supported(dev, TLV320AIC3106_INPUT_LINE2)) {
-		ret = set_level_field(dev, side->aic3106_line2_reg, false);
+		ret = set_level_field(dev, side->aic3106_line2_reg, ADC_LEVEL_DISCONNECT);
 		if (ret < 0) {
 			return ret;
 		}
@@ -664,37 +682,43 @@ static int disconnect_other_inputs(const struct device *dev, const struct adc_si
 	return 0;
 }
 
-static int connect_input(const struct device *dev, const struct adc_side *side, uint8_t input)
+static int write_input_level(const struct device *dev, const struct adc_side *side, uint8_t input)
 {
 	const struct tlv320aic3104_data *data = dev->data;
+	const uint8_t atten = data->adc[side->adc].atten;
 	const bool is_mono = (data->channel_mode == TLV320AIC3104_CHANNEL_MONO);
-	int ret;
 
+	switch (input) {
+	case TLV320AIC3104_INPUT_LINE1:
+		return set_level_field(dev, side->line1_reg, atten);
+	case TLV320AIC3106_INPUT_LINE2:
+		return set_level_field(dev, side->aic3106_line2_reg, atten);
+	default:
+		return tlv320aic3104_bus_write_reg(dev, 0, side->line2_reg,
+						   line2_adc_val(side, atten, is_mono));
+	}
+}
+
+static int connect_input(const struct device *dev, const struct adc_side *side, uint8_t input)
+{
 	/* Disconnect the old input first, so a failed write never leaves two summed */
-	ret = disconnect_other_inputs(dev, side, input);
+	const int ret = disconnect_other_inputs(dev, side, input);
+
 	if (ret < 0) {
 		return ret;
 	}
 
-	switch (input) {
-	case TLV320AIC3104_INPUT_LINE1:
-		return set_level_field(dev, side->line1_reg, true);
-	case TLV320AIC3106_INPUT_LINE2:
-		return set_level_field(dev, side->aic3106_line2_reg, true);
-	default:
-		return tlv320aic3104_bus_write_reg(
-			dev, 0, side->line2_reg,
-			line2_adc_val(input, is_mono, side->line2_stereo_val));
-	}
+	return write_input_level(dev, side, input);
 }
 
-static int switch_input(const struct device *dev, const struct adc_side *side, uint8_t *current,
-			uint8_t input)
+static int switch_input(const struct device *dev, const struct adc_side *side, uint8_t input)
 {
+	struct tlv320aic3104_data *data = dev->data;
+	struct tlv320aic3104_adc_state *adc = &data->adc[side->adc];
 	const int ret = connect_input(dev, side, input);
 
 	if (ret < 0) {
-		const int restore_ret = connect_input(dev, side, *current);
+		const int restore_ret = connect_input(dev, side, adc->input);
 
 		if (restore_ret < 0) {
 			LOG_WRN("Failed to reconnect the input after a failed switch: %d",
@@ -702,7 +726,7 @@ static int switch_input(const struct device *dev, const struct adc_side *side, u
 		}
 		return ret;
 	}
-	*current = input;
+	adc->input = input;
 
 	return 0;
 }
@@ -712,17 +736,16 @@ static int connect_selected_inputs(const struct device *dev)
 	const struct tlv320aic3104_data *data = dev->data;
 	int ret;
 
-	ret = connect_input(dev, &k_adc_left, data->input_left);
+	ret = connect_input(dev, &k_adc_left, data->adc[TLV320AIC3104_ADC_LEFT].input);
 	if (ret < 0) {
 		return ret;
 	}
 
-	return connect_input(dev, &k_adc_right, data->input_right);
+	return connect_input(dev, &k_adc_right, data->adc[TLV320AIC3104_ADC_RIGHT].input);
 }
 
 int tlv320aic3104_in_route_input(const struct device *dev, audio_channel_t channel, uint32_t input)
 {
-	struct tlv320aic3104_data *data = dev->data;
 	bool do_left;
 	bool do_right;
 	int ret;
@@ -737,13 +760,13 @@ int tlv320aic3104_in_route_input(const struct device *dev, audio_channel_t chann
 	}
 
 	if (do_left) {
-		ret = switch_input(dev, &k_adc_left, &data->input_left, (uint8_t)input);
+		ret = switch_input(dev, &k_adc_left, (uint8_t)input);
 		if (ret < 0) {
 			return ret;
 		}
 	}
 	if (do_right) {
-		ret = switch_input(dev, &k_adc_right, &data->input_right, (uint8_t)input);
+		ret = switch_input(dev, &k_adc_right, (uint8_t)input);
 		if (ret < 0) {
 			return ret;
 		}
@@ -752,24 +775,54 @@ int tlv320aic3104_in_route_input(const struct device *dev, audio_channel_t chann
 	return 0;
 }
 
+/* Input gain in units of 0.1 dB: the PGA adds 0.5 dB steps on top of -1.5 dB input level steps */
 #define ADC_PGA_STEP_DIDB     5
+#define ADC_LEVEL_STEP_DIDB   15
 #define ADC_PGA_GAIN_MAX_DIDB ((int)ADC_PGA_GAIN_MAX_CODE * ADC_PGA_STEP_DIDB)
+#define ADC_GAIN_MIN_DIDB     (-(int)ADC_LEVEL_MAX_CODE * ADC_LEVEL_STEP_DIDB)
 
-static uint8_t pga_gain_code_from_didb(int gain_didb)
+static int write_pga(const struct device *dev, const struct adc_side *side)
 {
-	const int clamped = CLAMP(gain_didb, 0, ADC_PGA_GAIN_MAX_DIDB);
+	const struct tlv320aic3104_data *data = dev->data;
 
-	return (uint8_t)(clamped / ADC_PGA_STEP_DIDB);
+	return tlv320aic3104_bus_write_reg(dev, 0, side->pga_reg, data->adc[side->adc].pga);
 }
 
-int tlv320aic3104_in_set_pga_gain(const struct device *dev, audio_channel_t channel, int gain_didb)
+static int set_side_volume(const struct device *dev, const struct adc_side *side, int gain_didb)
 {
 	struct tlv320aic3104_data *data = dev->data;
-	const uint8_t code = pga_gain_code_from_didb(gain_didb);
+	struct tlv320aic3104_adc_state *adc = &data->adc[side->adc];
+	const int above_min =
+		CLAMP(gain_didb, ADC_GAIN_MIN_DIDB, ADC_PGA_GAIN_MAX_DIDB) - ADC_GAIN_MIN_DIDB;
+	/* Counted from the minimum, so a gain below 0 dB is rounded down as well */
+	const int gain = (above_min / ADC_PGA_STEP_DIDB) * ADC_PGA_STEP_DIDB + ADC_GAIN_MIN_DIDB;
+	const uint8_t old_atten = adc->atten;
 	int ret;
 
+	adc->atten = (uint8_t)DIV_ROUND_UP(MAX(-gain, 0), ADC_LEVEL_STEP_DIDB);
+	adc->pga = (uint8_t)((gain + (adc->atten * ADC_LEVEL_STEP_DIDB)) / ADC_PGA_STEP_DIDB);
+
+	/* The state between the two writes is the quieter one */
+	if (adc->atten > old_atten) {
+		ret = write_input_level(dev, side, adc->input);
+		if (ret < 0) {
+			return ret;
+		}
+		return write_pga(dev, side);
+	}
+
+	ret = write_pga(dev, side);
+	if (ret < 0) {
+		return ret;
+	}
+	return write_input_level(dev, side, adc->input);
+}
+
+int tlv320aic3104_in_set_volume(const struct device *dev, audio_channel_t channel, int gain_didb)
+{
 	bool do_left;
 	bool do_right;
+	int ret;
 
 	ret = tlv320aic3104_channel_to_lr(channel, &do_left, &do_right);
 	if (ret < 0) {
@@ -777,15 +830,13 @@ int tlv320aic3104_in_set_pga_gain(const struct device *dev, audio_channel_t chan
 	}
 
 	if (do_left) {
-		data->last_left_adc_pga = code;
-		ret = tlv320aic3104_bus_write_reg(dev, 0, LEFT_ADC_PGA_GAIN, code);
+		ret = set_side_volume(dev, &k_adc_left, gain_didb);
 		if (ret < 0) {
 			return ret;
 		}
 	}
 	if (do_right) {
-		data->last_right_adc_pga = code;
-		ret = tlv320aic3104_bus_write_reg(dev, 0, RIGHT_ADC_PGA_GAIN, code);
+		ret = set_side_volume(dev, &k_adc_right, gain_didb);
 		if (ret < 0) {
 			return ret;
 		}
@@ -822,7 +873,6 @@ static uint8_t adc_hpf_reg_value(uint8_t code)
 static int power_up_inputs(const struct device *dev)
 {
 	const struct tlv320aic3104_config *cfg = dev->config;
-	const struct tlv320aic3104_data *data = dev->data;
 	int ret;
 
 	/* A failed switch can have left an input disconnected */
@@ -850,11 +900,11 @@ static int power_up_inputs(const struct device *dev)
 		return ret;
 	}
 
-	ret = tlv320aic3104_bus_write_reg(dev, 0, LEFT_ADC_PGA_GAIN, data->last_left_adc_pga);
+	ret = write_pga(dev, &k_adc_left);
 	if (ret < 0) {
 		return ret;
 	}
-	return tlv320aic3104_bus_write_reg(dev, 0, RIGHT_ADC_PGA_GAIN, data->last_right_adc_pga);
+	return write_pga(dev, &k_adc_right);
 }
 
 int tlv320aic3104_in_start(const struct device *dev)
@@ -1239,8 +1289,8 @@ static int codec_initialize(const struct device *dev)
 	(void)k_mutex_init(&data->lock);
 
 	data->page_cache = PAGE_CACHE_UNKNOWN;
-	data->input_left = cfg->input_left;
-	data->input_right = cfg->input_right;
+	data->adc[TLV320AIC3104_ADC_LEFT].input = cfg->input_left;
+	data->adc[TLV320AIC3104_ADC_RIGHT].input = cfg->input_right;
 	data->last_dac_vol = DAC_VOL_0DB;
 	data->last_routing_vol = DAC_TO_OUT_ROUTED_0DB;
 
@@ -1498,7 +1548,7 @@ static int codec_set_property_locked(const struct device *dev, audio_property_t 
 		}
 		return tlv320aic3104_out_set_mute(dev, val.mute);
 	case AUDIO_PROPERTY_INPUT_VOLUME:
-		return tlv320aic3104_in_set_pga_gain(dev, channel, val.vol);
+		return tlv320aic3104_in_set_volume(dev, channel, val.vol);
 	default:
 		break;
 	}
