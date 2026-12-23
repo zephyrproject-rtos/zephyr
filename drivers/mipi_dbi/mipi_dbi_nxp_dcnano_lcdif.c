@@ -42,7 +42,7 @@ struct mcux_dcnano_lcdif_dbi_foramt_map_t {
 	lcdif_dbi_out_format_t format;
 };
 
-const struct mcux_dcnano_lcdif_dbi_foramt_map_t format_map[] = {
+static const struct mcux_dcnano_lcdif_dbi_foramt_map_t format_map[] = {
 	{MIPI_DBI_MODE_6800_BUS_8_BIT, MIPI_DBI_MODE_RGB332, kLCDIF_DbiOutD8RGB332},
 	{MIPI_DBI_MODE_6800_BUS_8_BIT, MIPI_DBI_MODE_RGB444, kLCDIF_DbiOutD8RGB444},
 	{MIPI_DBI_MODE_6800_BUS_8_BIT, MIPI_DBI_MODE_RGB565, kLCDIF_DbiOutD8RGB565},
@@ -386,8 +386,8 @@ static DEVICE_API(mipi_dbi, mcux_dcnano_lcdif_dbi_api) = {
 		irq_enable(DT_INST_IRQN(n));						\
 	}										\
 	PINCTRL_DT_INST_DEFINE(n);							\
-	struct mcux_dcnano_lcdif_dbi_data mcux_dcnano_lcdif_dbi_data_##n;		\
-	const struct mcux_dcnano_lcdif_dbi_config mcux_dcnano_lcdif_dbi_config_##n = {	\
+	static struct mcux_dcnano_lcdif_dbi_data mcux_dcnano_lcdif_dbi_data_##n;	\
+	static const struct mcux_dcnano_lcdif_dbi_config mcux_dcnano_lcdif_dbi_config_##n = { \
 		.base = (LCDIF_Type *) DT_INST_REG_ADDR(n),				\
 		.irq_config_func = mcux_dcnano_lcdif_dbi_config_func_##n,		\
 		.clock_dev = COND_CODE_1(DT_INST_NODE_HAS_PROP(n, clocks),		\

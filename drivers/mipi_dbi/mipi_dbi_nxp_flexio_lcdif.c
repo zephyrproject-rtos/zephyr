@@ -680,7 +680,7 @@ static DEVICE_API(mipi_dbi, mipi_dbi_lcdif_driver_api) = {
 		}									\
 	};										\
 											\
-	const struct mcux_flexio_lcdif_config mcux_flexio_lcdif_config_##n = {		\
+	static const struct mcux_flexio_lcdif_config mcux_flexio_lcdif_config_##n = {	\
 		.flexio_lcd_dev = &flexio_mculcd_##n,					\
 		.flexio_dev = DEVICE_DT_GET(DT_INST_PARENT(n)),				\
 		.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),				\
@@ -696,7 +696,7 @@ static DEVICE_API(mipi_dbi, mipi_dbi_lcdif_driver_api) = {
 			 .inputmux_state = COND_CODE_1(DT_INST_NODE_HAS_PROP(n, mux_states),	\
 				(MUX_STATE_DT_GET(DT_DRV_INST(n))), (NULL)),))			\
 	};										\
-	struct mcux_flexio_lcdif_data mcux_flexio_lcdif_data_##n = {			\
+	static struct mcux_flexio_lcdif_data mcux_flexio_lcdif_data_##n = {		\
 		COND_CODE_1(CONFIG_MIPI_DBI_NXP_FLEXIO_LCDIF_SMARTDMA, (),		\
 			(.dma_tx = {							\
 				.dma_dev = DEVICE_DT_GET(DT_INST_DMAS_CTLR_BY_NAME(n, tx)),	\
