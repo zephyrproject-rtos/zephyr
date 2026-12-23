@@ -17,6 +17,12 @@ else()
   set(RELOC_REGION SRAM2)
 endif()
 
+if(CONFIG_TEST_RELOCATE_NOINIT_TO_EXTMEM)
+  set(NOINIT_REGION EXTMEM)
+else()
+  set(NOINIT_REGION ${RELOC_REGION})
+endif()
+
 add_custom_target(check_relocation_metadata
   COMMAND "${CMAKE_COMMAND}"
     "-DBUILD_DIR=${CMAKE_BINARY_DIR}"
@@ -65,6 +71,8 @@ zephyr_code_relocate(FILES src/test_file3.c LOCATION ${RELOC_REGION}_LITERAL)
 zephyr_code_relocate(FILES src/test_file3.c LOCATION ${RELOC_REGION}_TEXT)
 zephyr_code_relocate(FILES src/test_file3.c LOCATION RAM_DATA)
 zephyr_code_relocate(FILES src/test_file3.c LOCATION ${RELOC_REGION}_BSS)
+
+zephyr_code_relocate(FILES src/test_file6.c LOCATION ${NOINIT_REGION}_NOINIT)
 
 # Test NOKEEP support. Placing both KEEP and NOKEEP symbols in the same location
 # (this and test_file2.c in RAM) should work fine.

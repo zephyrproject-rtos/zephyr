@@ -7,4 +7,7 @@ config RELOCATE_TO_ITCM
 config TEST_RELOCATE_TO_DEFAULT_RAM
 	bool "Relocate to RAM instead of SRAM2"
 
+config TEST_RELOCATE_NOINIT_TO_EXTMEM
+	bool "Relocate noinit objects to EXTMEM"
+
 source "Kconfig.zephyr"
