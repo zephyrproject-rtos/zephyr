@@ -160,6 +160,9 @@ static int gpio_mspm0_pin_configure(const struct device *port, gpio_pin_t pin, g
 		break;
 
 	case GPIO_OUTPUT:
+		/* Keep the input buffer on so the pin level can be read back */
+		p.iomux |= BIT(MSP_GPIO_INPUT_ENABLE);
+
 		if (flags & GPIO_OPEN_DRAIN) {
 			p.iomux |= BIT(MSP_GPIO_OPEN_DRAIN_OUTPUT);
 		}
