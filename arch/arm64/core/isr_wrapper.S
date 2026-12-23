@@ -19,6 +19,7 @@
 _ASM_FILE_PROLOGUE
 
 GDATA(_sw_isr_table)
+GDATA(_thread_dummy)
 
 /*
  * Wrapper around ISRs when inserted in software ISR table
@@ -128,12 +129,23 @@ z_arm64_irq_done:
 	str	w1, [x0, #___cpu_t_nested_OFFSET]
 	bne	exit
 
-	/* No more nested: retrieve the task's stack. */
-	ldr	x1, [sp]
-	mov	sp, x1
-
 	/* retrieve pointer to the current thread */
 	ldr	x1, [x0, #___cpu_t_current_OFFSET]
+
+#ifdef CONFIG_SMP
+	/*
+	 * If the interrupted thread was aborted by this ISR, _current is now
+	 * the dummy thread and the old stack may already be in use on another
+	 * CPU. Stay on the IRQ stack until we switch to the next thread.
+	 */
+	ldr	x2, =_thread_dummy
+	cmp	x1, x2
+	b.eq	resched
+#endif
+
+	/* No more nested: retrieve the task's stack. */
+	ldr	x2, [sp]
+	mov	sp, x2
 
 #if defined(CONFIG_ARM64_SAFE_EXCEPTION_STACK)
 	/* arch_curr_cpu()->arch.current_stack_limit = thread->arch.stack_limit */
@@ -141,6 +153,9 @@ z_arm64_irq_done:
 	str	x2, [x0, #_cpu_offset_to_current_stack_limit]
 #endif
 
+#ifdef CONFIG_SMP
+resched:
+#endif
 	/*
 	 * Get next thread to schedule with z_get_next_switch_handle().
 	 * We pass it a NULL as we didn't save the whole thread context yet.
