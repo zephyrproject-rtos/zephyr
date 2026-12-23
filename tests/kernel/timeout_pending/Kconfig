@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Stefan Hafeneger
+# SPDX-License-Identifier: Apache-2.0
+
+config TEST_NUM_TIMEOUTS
+	int "Number of timeouts pending at once"
+	default 256
+	help
+	  Number of timers the test starts together. Each one costs RAM for its
+	  k_timer and bookkeeping, so boards with little RAM can run the test
+	  with fewer. It must be a multiple of 8 and not a multiple of 7.
+
+source "Kconfig.zephyr"
