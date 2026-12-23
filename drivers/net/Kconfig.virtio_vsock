@@ -1,0 +1,43 @@
+# Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig VIRTIO_VSOCK
+	bool "VIRTIO socket device driver"
+	default y
+	depends on DT_HAS_VIRTIO_VSOCK_ENABLED
+	depends on NET_SOCKETS_VSOCK
+	select VIRTIO
+	help
+	  Transport for AF_VSOCK sockets over a virtio-vsock device.
+
+if VIRTIO_VSOCK
+
+config VIRTIO_VSOCK_RX_BUFFERS
+	int "Number of receive buffers"
+	default 8
+	range 1 64
+
+config VIRTIO_VSOCK_TX_BUFFERS
+	int "Number of transmit buffers for data packets"
+	default 4
+	range 1 64
+
+config VIRTIO_VSOCK_CTRL_BUFFERS
+	int "Number of transmit buffers for control packets"
+	default 8
+	range 1 64
+
+config VIRTIO_VSOCK_BUF_SIZE
+	int "Payload size of each buffer, in bytes"
+	default 4096
+	range 256 65536
+
+config VIRTIO_VSOCK_THREAD_STACK_SIZE
+	int "Receive thread stack size"
+	default 1024
+
+config VIRTIO_VSOCK_THREAD_PRIORITY
+	int "Receive thread priority"
+	default 2
+
+endif # VIRTIO_VSOCK
