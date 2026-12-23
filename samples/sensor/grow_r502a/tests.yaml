@@ -10,5 +10,7 @@ tests:
     tags: sensors
     harness: sensor
     build_only: true
-    depends_on: serial
+    depends_on: uart
     filter: dt_compat_enabled("hzgrow,r502a")
+    integration_platforms:
+      - esp32_devkitc/esp32/procpu
