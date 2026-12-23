@@ -3500,35 +3500,66 @@ static const struct json_mixed_arr_descr test_number_end_mixed_descr[] = {
 	JSON_MIXED_ARR_DESCR_PRIM(struct test_number_end, num, JSON_TOK_NUMBER, count),
 };
 
-/* The inputs below have no closing bracket and no terminating NUL, so any
- * access past the given length is outside the buffer. The number decoders
- * restore the byte they overwrite, so only AddressSanitizer sees the access.
- */
-ZTEST(lib_json_test, test_json_number_ends_input)
+static int64_t number_end_parse_obj(char *json, size_t len)
 {
-	char obj_json[8];
-	char fp_json[10];
-	char mixed_json[2];
 	struct test_number_end val = {0};
-	struct test_number_end_fp fp_val = {0};
-	int64_t ret64;
-	int ret;
 
-	memcpy(obj_json, "{\"num\":1", sizeof(obj_json));
-	ret64 = json_obj_parse(obj_json, sizeof(obj_json), test_number_end_descr,
-			       ARRAY_SIZE(test_number_end_descr), &val);
-	zexpect_true(ret64 < 0, "Unclosed object accepted (%lld)", ret64);
-
-	memcpy(fp_json, "{\"num\":NaN", sizeof(fp_json));
-	ret64 = json_obj_parse(fp_json, sizeof(fp_json), test_number_end_fp_descr,
-			       ARRAY_SIZE(test_number_end_fp_descr), &fp_val);
-	zexpect_true(ret64 < 0, "Unclosed object with NaN accepted (%lld)", ret64);
-
-	memcpy(mixed_json, "[1", sizeof(mixed_json));
-	ret = json_mixed_arr_parse(mixed_json, sizeof(mixed_json), test_number_end_mixed_descr,
-				   ARRAY_SIZE(test_number_end_mixed_descr), &val);
-	zexpect_true(ret < 0, "Unclosed array accepted (%d)", ret);
+	return json_obj_parse(json, len, test_number_end_descr,
+			      ARRAY_SIZE(test_number_end_descr), &val);
 }
+
+static int64_t number_end_parse_obj_fp(char *json, size_t len)
+{
+	struct test_number_end_fp val = {0};
+
+	return json_obj_parse(json, len, test_number_end_fp_descr,
+			      ARRAY_SIZE(test_number_end_fp_descr), &val);
+}
+
+static int64_t number_end_parse_mixed_arr(char *json, size_t len)
+{
+	struct test_number_end val = {0};
+
+	return json_mixed_arr_parse(json, len, test_number_end_mixed_descr,
+				    ARRAY_SIZE(test_number_end_mixed_descr), &val);
+}
+
+struct number_end_case {
+	const char *json;
+	int64_t (*parse)(char *json, size_t len);
+};
+
+static const struct number_end_case number_end_cases[] = {
+	{ "{\"num\":1", number_end_parse_obj },
+	{ "{\"num\":NaN", number_end_parse_obj_fp },
+	{ "[1", number_end_parse_mixed_arr },
+};
+
+ZTEST_DEFINE_PARAM_VALUES_ARRAY(number_end_params, number_end_cases);
+
+/* The input has no closing bracket and is placed at the end of the buffer
+ * without a terminating NUL, so any access past the given length is outside the
+ * buffer. The number decoders restore the byte they overwrite, so only
+ * AddressSanitizer sees the access.
+ */
+ZTEST_P(lib_json_test, test_json_number_ends_input)
+{
+	const struct number_end_case *tc = ZTEST_GET_PARAM_PTR(struct number_end_case);
+	size_t len = strlen(tc->json);
+	char buf[16];
+	char *json;
+	int64_t ret;
+
+	zassert_true(len <= sizeof(buf), "Input does not fit the buffer");
+	json = &buf[sizeof(buf) - len];
+	memcpy(json, tc->json, len);
+
+	ret = tc->parse(json, len);
+	zexpect_true(ret < 0, "Unclosed input %s accepted (%lld)", tc->json, ret);
+}
+
+ZTEST_INSTANTIATE_TEST_SUITE_P(all, lib_json_test, test_json_number_ends_input,
+			       number_end_params);
 
 ZTEST(lib_json_test, test_json_number_before_end)
 {
