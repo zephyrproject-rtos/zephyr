@@ -11,7 +11,7 @@
 #include <zephyr/drivers/led.h>
 
 static bool enroll;
-static struct sensor_value fid_get, count, find, del, param;
+static struct sensor_value fid_get, count, find, del;
 
 static void finger_find(const struct device *dev)
 {
