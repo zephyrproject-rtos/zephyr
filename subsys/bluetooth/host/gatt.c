@@ -2180,6 +2180,13 @@ static int gatt_unregister(struct bt_gatt_service *svc)
 	db_iters_svc_unregistered(svc);
 	db_unlock();
 
+	/* Before the CCC values are stored below, which can block: a client
+	 * must not read the hash of the database with svc meanwhile.
+	 */
+	if (atomic_test_bit(gatt_flags, GATT_INITIALIZED)) {
+		db_changed();
+	}
+
 	for (uint16_t i = 0; i < svc->attr_count; i++) {
 		struct bt_gatt_attr *attr = &svc->attrs[i];
 
@@ -2289,8 +2296,6 @@ int bt_gatt_service_unregister(struct bt_gatt_service *svc)
 		bt_dev_unlock();
 		return 0;
 	}
-
-	db_changed();
 
 	sc_indicate(sc_start_handle, sc_end_handle);
 
