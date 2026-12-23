@@ -5,6 +5,7 @@ tests:
     depends_on: bsim
     platform_allow:
       - nrf52_bsim/native
+      - nrf52_bsim/native/neutral_2g4_radio
     harness: bsim
     harness_config:
       fixture: bsim_multi_test

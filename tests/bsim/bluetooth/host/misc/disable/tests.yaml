@@ -6,6 +6,7 @@ tests:
     depends_on: bsim
     platform_allow:
       - nrf52_bsim/native
+      - nrf52_bsim/native/neutral_2g4_radio
       - nrf5340bsim/nrf5340/cpunet
     harness: bsim
     harness_config:
