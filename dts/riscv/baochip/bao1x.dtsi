@@ -124,6 +124,21 @@
 			status = "disabled";
 		};
 
+		/* The SD host, which moves data blocks through a buffer in the IFRAM */
+		sdhc: sdhc@5010d000 {
+			compatible = "baochip,bao1x-sdhc";
+			reg = <0x5010d000 0x1000>;
+			clocks = <&udma_clk 12>;
+			resets = <&udma_rst 12>;
+			interrupt-parent = <&irqarray8>;
+			interrupts = <0>, <1>, <2>, <3>;
+			interrupt-names = "rx", "tx", "eot", "err";
+			memory-regions = <&ifram0>;
+			max-bus-freq = <50000000>;
+			min-bus-freq = <400000>;
+			status = "disabled";
+		};
+
 		/*
 		 * The IOX: the functions of the pins, and ports A to F of the GPIO,
 		 * which share eight interrupts, each for any one pin.
