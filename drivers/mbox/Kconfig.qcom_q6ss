@@ -1,0 +1,10 @@
+# Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+# SPDX-License-Identifier: Apache-2.0
+
+config MBOX_QCOM_Q6SS_IPC
+	bool "Qualcomm QDSP6SS IPC doorbells"
+	default y
+	depends on DT_HAS_QCOM_Q6SS_IPC_ENABLED
+	help
+	  Enable the doorbell driver for Hexagon subsystems that have no
+	  IPCC and signal other processors through the QDSP6SS IPC register.
