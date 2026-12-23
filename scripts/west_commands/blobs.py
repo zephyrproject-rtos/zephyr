@@ -67,6 +67,7 @@ class Blobs(WestCommand):
             - fetcher: method to use to fetch the blob
             - description: blob text description
             - doc-url: URL to the documentation for this blob
+            - socs: comma-separated SoCs the blob is for (empty if untagged)
             '''),
         )
 
@@ -99,6 +100,15 @@ class Blobs(WestCommand):
             help='''Regex pattern to apply to the blob local path.
                     Only local paths matching this regex will be fetched.
                     Note that local paths are relative to the module directory''',
+        )
+        group.add_argument(
+            '--soc',
+            dest='socs',
+            metavar='SOC',
+            action='append',
+            help='''Only fetch blobs whose "socs" list contains this SoC name.
+                    Blobs without a "socs" list are skipped.
+                    May be given more than once to select several SoCs''',
         )
         group.add_argument(
             '-a',
@@ -147,7 +157,7 @@ class Blobs(WestCommand):
         blobs = self.get_wanted_blobs_metadata(args)
         fmt = args.format or self.DEFAULT_LIST_FMT
         for blob in blobs:
-            self.inf(fmt.format(**blob))
+            self.inf(fmt.format(**{**blob, 'socs': ','.join(blob['socs'])}))
 
     def ensure_folder(self, path):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -398,6 +408,13 @@ class Blobs(WestCommand):
         bad_checksum_count = 0
         failed_fetch_count = 0
         blobs = self.get_wanted_blobs_metadata(args)
+
+        if args.socs:
+            tagged_socs = {soc for blob in blobs for soc in blob['socs']}
+            for soc in args.socs:
+                if soc not in tagged_socs:
+                    self.wrn(f"No blob in the selected modules is tagged with SoC '{soc}'")
+
         for blob in blobs:
             if blob['status'] == zephyr_module.BLOB_PRESENT:
                 self.dbg(f"Blob {blob['module']}: {blob['abspath']} is up to date")
@@ -410,6 +427,14 @@ class Blobs(WestCommand):
                     f"'{args.allow_regex}', skipping"
                 )
                 continue
+
+            if args.socs and not set(args.socs) & set(blob['socs']):
+                self.dbg(
+                    f"Blob {blob['module']}: {blob['abspath']} is not for SoC(s) "
+                    f"{', '.join(args.socs)}, skipping"
+                )
+                continue
+
             self.inf(f"Fetching blob {blob['module']}: {blob['abspath']}")
 
             if blob['click-through'] and not args.auto_accept:
@@ -474,5 +499,8 @@ class Blobs(WestCommand):
 
         if args.subcmd[0] != 'list' and args.format is not None:
             self.die('unexpected --format argument; this is a "west blobs list" option')
+
+        if args.subcmd[0] != 'fetch' and args.socs is not None:
+            self.die('unexpected --soc argument; this is a "west blobs fetch" option')
 
         subcmd(args)

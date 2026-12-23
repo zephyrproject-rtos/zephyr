@@ -994,6 +994,7 @@ __comp_west_blobs()
 {
 	local other_opts="
 		--format -f
+		--soc
 	"
 
 	case "$prev" in
