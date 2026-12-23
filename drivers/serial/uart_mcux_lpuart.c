@@ -1770,6 +1770,13 @@ static int mcux_lpuart_pm_suspend(const struct device *dev)
 		irq_unlock(key);
 		return -EBUSY;
 	}
+#if LPUART_ASYNC_ENABLE
+	if (data->async.rx_dma_params.buf != NULL || data->async.tx_dma_params.buf != NULL ||
+	    (base->BAUD & LPUART_BAUD_RDMAE_MASK) != 0U) {
+		irq_unlock(key);
+		return -EBUSY;
+	}
+#endif
 
 	enabled_irqs = LPUART_GetEnabledInterrupts(base);
 	data->pm_saved_int = enabled_irqs;
