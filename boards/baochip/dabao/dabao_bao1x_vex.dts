@@ -24,6 +24,7 @@
 	};
 
 	aliases {
+		sdhc0 = &sdhc;
 		sw0 = &prog_button;
 	};
 
@@ -84,6 +85,24 @@
 			bias-pull-up;
 		};
 	};
+
+	/*
+	 * The SD host with one data line: CLK, CMD and DAT0 on PC0, PC1 and PC2. DAT2 and
+	 * DAT3 are not on the header.
+	 */
+	sdhc_default: sdhc_default {
+		group1 {
+			pinmux = <BAO1X_PINMUX(BAO1X_PORT_C, 0, BAO1X_FUNC_AF1)>;
+			output-enable;
+		};
+
+		group2 {
+			pinmux = <BAO1X_PINMUX(BAO1X_PORT_C, 1, BAO1X_FUNC_AF1)>,
+				 <BAO1X_PINMUX(BAO1X_PORT_C, 2, BAO1X_FUNC_AF1)>;
+			input-enable;
+			bias-pull-up;
+		};
+	};
 };
 
 &uart2 {
@@ -91,6 +110,19 @@
 	pinctrl-0 = <&uart2_default>;
 	pinctrl-names = "default";
 	status = "okay";
+};
+
+/* A socket for a card on the header needs this node and the disk below it enabled */
+&sdhc {
+	bus-width = <1>;
+	pinctrl-0 = <&sdhc_default>;
+	pinctrl-names = "default";
+
+	sdmmc: sdmmc {
+		compatible = "zephyr,sdmmc-disk";
+		disk-name = "SD";
+		status = "disabled";
+	};
 };
 
 /* The header has pins of ports B and C */

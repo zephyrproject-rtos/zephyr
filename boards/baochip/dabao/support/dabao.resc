@@ -30,6 +30,7 @@ include $ORIGIN/bao1x_ticktimer.cs
 include $ORIGIN/bao1x_irqarray.cs
 include $ORIGIN/bao1x_udma.cs
 include $ORIGIN/bao1x_uart.cs
+include $ORIGIN/bao1x_sdio.cs
 include $ORIGIN/bao1x_iox.cs
 
 machine LoadPlatformDescription $ORIGIN/dabao.repl
