@@ -424,6 +424,21 @@
 			#interrupt-cells = <1>;
 		};
 
+		/*
+		 * The blocks of the security and crypto engine (SCE). Each has its
+		 * own registers, shares the global registers of the engine, and
+		 * takes its operands from and puts its results in segments of the
+		 * RAM of the engine.
+		 */
+		sce_hash: crypto@4002b000 {
+			compatible = "baochip,bao1x-hash";
+			reg = <0x4002b000 0x1000>, <0x40028000 0x1000>, <0x40020000 0x800>;
+			reg-names = "hash", "ctrl", "ram";
+			interrupt-parent = <&irqarray3>;
+			interrupts = <3>;
+			status = "disabled";
+		};
+
 		sce_aes: crypto@4002d000 {
 			compatible = "baochip,bao1x-aes";
 			reg = <0x4002d000 0x1000>, <0x40028000 0x1000>, <0x40021c00 0x300>;
