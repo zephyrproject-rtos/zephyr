@@ -233,6 +233,8 @@ Parameters
 - Use ``@param[in,out]`` for pointers the function both reads and writes.
 - You may omit direction specifiers for const pointers and scalars (implicitly input-only).
 
+.. _doxygen_return_values:
+
 Return Values
 =============
 
@@ -240,10 +242,26 @@ Return Values
 - Use ``@retval <value> <description>`` for specific, discrete return values (typically error
   codes), starting with the success case (when applicable). The ``<value>`` must be provided as the
   first word, followed by the description (e.g., ``@retval -EINVAL Invalid arguments``, not
-  ``@retval -EINVAL if invalid arguments``).
+  ``@retval -EINVAL if invalid arguments``). The ``<value>`` is a single value: a number, a
+  constant such as ``-EINVAL``, ``true``, ``false`` or ``NULL``. A range, a description or a
+  placeholder such as ``<0``, ``negative`` or ``-errno`` belongs in ``@return``.
 
 - Use a single ``@retval`` per value. When several conditions produce the same value, list them
   in that one ``@retval`` as a bulleted list.
+
+- In a group that carries ``@retval_complete`` (see :ref:`doxygen_retval_complete`), the ``@retval``
+  list of a function that returns an error code is complete: it names every error code the
+  function returns, and a caller may assume that no other value is returned.
+
+- A function that forwards error codes it cannot enumerate says so in a ``@return`` line that
+  names their source, and still lists the codes it produces itself with ``@retval``. This is
+  reserved for errors from code the API does not own, such as a callback provided by the
+  application or a wrapped third-party library. It is not used for the implementations of the API
+  itself, such as the drivers of a driver class. The ``@retval`` entries remain valid for the
+  conditions they describe, but a listed code may then also come from the named source.
+
+- A function that only forwards the result of another function refers to it instead of repeating
+  its list (e.g., ``@return a value from i2c_transfer()``).
 
 Example:
 
@@ -270,15 +288,15 @@ Example:
    int i2s_buf_write(const struct device *dev, void *buf, size_t size);
 
    /**
-    * @brief Add an application callback.
+    * @brief Initialize a device.
     *
-    * @param port Pointer to the device structure for the driver instance.
-    * @param callback A valid application's callback structure pointer.
+    * @param dev Device to be initialized.
     *
-    * @return 0 on success, negative errno value on failure.
-    * @retval -ENOSYS Driver does not implement the operation.
+    * @return 0 on success, or a negative errno value returned by the initialization function
+    *         of the device.
+    * @retval -EALREADY Device is already initialized.
     */
-   int gpio_add_callback(const struct device *port, struct gpio_callback *callback);
+   int device_init(const struct device *dev);
 
    /**
     * @brief Helper function for converting struct sensor_value to float.
@@ -290,6 +308,44 @@ Example:
    {
        return (float)val->val1 + (float)val->val2 / 1000000;
    }
+
+.. _doxygen_retval_complete:
+
+Complete return values
+======================
+
+Add ``@retval_complete`` to the ``@defgroup`` block of an API, next to ``@since`` and ``@version``,
+to state that the return values documented for its functions are complete and that its
+implementations return no other error code, as described in :ref:`api_return_codes`. It applies to
+the group and to the groups nested in it, and adds a note saying so to the generated documentation.
+
+.. code-block:: c
+
+   /**
+    * @brief Interfaces for widgets.
+    * @defgroup widget_interface Widget
+    * @since 4.5
+    * @version 0.1.0
+    * @retval_complete
+    * @ingroup io_interfaces
+    * @{
+    */
+
+In such a group:
+
+- Every function that returns a value documents it, whatever its type.
+- A function that returns error codes lists each of them with ``@retval``. A ``@return`` line on
+  its own is enough only for a value that is not an error code, or to refer to the function whose
+  result is forwarded.
+- Every ``@retval`` names a single value, including the entries that were there before the group
+  was marked.
+
+When to add it:
+
+- A new API group carries ``@retval_complete`` from the start.
+- An existing group gets it once its documentation and all its in-tree implementations follow
+  the rules. Until then the ``@retval`` lists of its functions are not necessarily complete.
+- Once added, it is not removed.
 
 
 Macros

@@ -326,6 +326,13 @@ ALIASES                = "kconfig{1}=\htmlonly<code class='doxyxref' data-stype=
                          "atomic_api=As for all atomic APIs, includes a full/sequentially-consistent memory barrier (where applicable)." \
                          "supervisor=\qualifier supervisor"
 
+# Marks an API group whose documented return values are complete. Besides the note for the reader,
+# the XML output gets a <retval_complete/> element, so that tools do not depend on the wording.
+ALIASES               += "retval_complete=\par Complete return values ^^\
+                                          The return values documented for the functions of this API are complete: \
+                                          no other error code is returned. See \rstref{API return codes <api_return_codes>}. \
+                                          \xmlonly<retval_complete/>\endxmlonly"
+
 # Aliases to help structure the API documentation for "driver ops"
 ALIASES               += "def_driverbackendgroup{2}=\defgroup \2_backend \1 Driver Backend API ^^\
                                                     \brief This group contains the API type definitions, callback signatures, and other helpers required to implement a \1 driver. ^^\
