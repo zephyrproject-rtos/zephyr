@@ -6,6 +6,7 @@
  */
 
 #include <mem.h>
+#include <zephyr/dt-bindings/clock/bao1x-cgu.h>
 
 / {
 	#address-cells = <1>;
@@ -33,6 +34,20 @@
 				interrupt-controller;
 			};
 		};
+	};
+
+	/* The internal oscillator */
+	osc32m: osc32m {
+		compatible = "fixed-clock";
+		clock-frequency = <32000000>;
+		#clock-cells = <0>;
+	};
+
+	/* The crystal, which the USB PHY needs at 48 MHz */
+	xtal48m: xtal48m {
+		compatible = "fixed-clock";
+		clock-frequency = <48000000>;
+		#clock-cells = <0>;
 	};
 
 	/* Non-volatile memory, from which code runs in place */
@@ -422,6 +437,14 @@
 			interrupt-controller;
 			#address-cells = <0>;
 			#interrupt-cells = <1>;
+		};
+
+		/* The clock generator, with the PLL that boot1 sets up */
+		cgu: clock-controller@40040000 {
+			compatible = "baochip,bao1x-cgu";
+			reg = <0x40040000 0xc0>;
+			clocks = <&osc32m>, <&xtal48m>;
+			#clock-cells = <1>;
 		};
 	};
 };
