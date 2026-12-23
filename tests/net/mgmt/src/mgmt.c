@@ -697,4 +697,110 @@ ZTEST(mgmt_fn_test_suite, test_mgmt_notify_from_callback_does_not_wait)
 }
 #endif /* CONFIG_NET_MGMT_EVENT_QUEUE */
 
+#ifdef TEST_NET_MGMT_QUEUE_PROGRESS
+static atomic_ptr_t waiting_worker;
+static K_SEM_DEFINE(queue_empty, 0, 1);
+static K_SEM_DEFINE(burst_delivered, 0, UINT_MAX);
+
+int __real_z_impl_k_msgq_get(struct k_msgq *msgq, void *data, k_timeout_t timeout);
+
+int __wrap_z_impl_k_msgq_get(struct k_msgq *msgq, void *data, k_timeout_t timeout)
+{
+	int ret = __real_z_impl_k_msgq_get(msgq, data, timeout);
+
+	/* Let the higher-priority producer preempt the worker when it finds the queue empty. */
+	if (ret == -ENOMSG && !k_is_in_isr() &&
+	    atomic_ptr_cas(&waiting_worker, k_current_get(), NULL)) {
+		k_sem_give(&queue_empty);
+	}
+
+	return ret;
+}
+
+static void burst_callback(struct net_mgmt_event_callback *cb, uint64_t event, struct net_if *iface)
+{
+	ARG_UNUSED(iface);
+
+	if (event != TEST_MGMT_EVENT) {
+		return;
+	}
+
+	if (cb->info_length > 0U) {
+		atomic_ptr_set(&waiting_worker, k_current_get());
+	} else {
+		k_sem_give(&burst_delivered);
+	}
+}
+
+ZTEST(mgmt_fn_test_suite, test_queue_full_worker_progress)
+{
+	struct net_mgmt_event_callback cb;
+	uint32_t count = 0U;
+	uint8_t seed = 1U;
+
+	net_mgmt_init_event_callback(&cb, burst_callback, TEST_MGMT_EVENT);
+	net_mgmt_add_event_callback(&cb);
+	net_mgmt_event_notify_with_info(TEST_MGMT_EVENT, NULL, &seed, sizeof(seed));
+	zexpect_ok(k_sem_take(&queue_empty, K_SECONDS(1)));
+
+	/* The final notification needs the worker to make room in the full queue. */
+	for (uint32_t i = 0U; i <= CONFIG_NET_MGMT_EVENT_QUEUE_SIZE; i++) {
+		net_mgmt_event_notify(TEST_MGMT_EVENT, NULL);
+	}
+
+	while (count <= CONFIG_NET_MGMT_EVENT_QUEUE_SIZE &&
+	       k_sem_take(&burst_delivered, K_SECONDS(1)) == 0) {
+		count++;
+	}
+
+	net_mgmt_del_event_callback(&cb);
+	zassert_equal(count, CONFIG_NET_MGMT_EVENT_QUEUE_SIZE + 1U, "Delivered %u events", count);
+}
+#endif
+
+#ifdef CONFIG_NET_MGMT_EVENT_SYSTEM_WORKQUEUE
+static atomic_t queued_deliveries;
+
+static void count_queued_events(struct net_mgmt_event_callback *cb, uint64_t event,
+				struct net_if *iface)
+{
+	ARG_UNUSED(cb);
+	ARG_UNUSED(iface);
+
+	if (event == TEST_OTHER_EVENT) {
+		atomic_inc(&queued_deliveries);
+	}
+}
+
+static void notify_from_workqueue(struct k_work *work)
+{
+	ARG_UNUSED(work);
+	net_mgmt_event_notify(TEST_OTHER_EVENT, NULL);
+}
+
+ZTEST(mgmt_fn_test_suite, test_workqueue_full_after_unplug)
+{
+	static K_WORK_DEFINE(notify, notify_from_workqueue);
+	struct net_mgmt_event_callback cb;
+
+	net_mgmt_init_event_callback(&cb, count_queued_events, TEST_OTHER_EVENT);
+	net_mgmt_add_event_callback(&cb);
+	atomic_clear(&queued_deliveries);
+
+	/* Fill the event queue while the worker cannot be scheduled. */
+	zassert_true(k_work_queue_drain(&k_sys_work_q, true) >= 0);
+	for (uint32_t i = 0U; i < CONFIG_NET_MGMT_EVENT_QUEUE_SIZE; i++) {
+		net_mgmt_event_notify(TEST_OTHER_EVENT, NULL);
+	}
+	zassert_ok(k_work_queue_unplug(&k_sys_work_q));
+
+	/* The next notification cannot fit, but must restart delivery. */
+	zassert_true(k_work_submit(&notify) > 0);
+	zassert_true(k_work_queue_drain(&k_sys_work_q, false) >= 0);
+	net_mgmt_del_event_callback(&cb);
+	zassert_equal(atomic_get(&queued_deliveries), CONFIG_NET_MGMT_EVENT_QUEUE_SIZE,
+		      "Delivered %ld events", (long)atomic_get(&queued_deliveries));
+}
+#endif
+
 ZTEST_SUITE(mgmt_fn_test_suite, NULL, NULL, NULL, NULL, NULL);

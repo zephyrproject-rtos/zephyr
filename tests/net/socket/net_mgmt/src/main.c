@@ -10,11 +10,14 @@ LOG_MODULE_REGISTER(net_test, CONFIG_NET_SOCKETS_LOG_LEVEL);
 #include <stdio.h>
 #include <zephyr/ztest_assert.h>
 #include <zephyr/sys/clock.h>
+#include <zephyr/sys/memref.h>
 #include <zephyr/net/net_ip.h>
 #include <zephyr/net/socket.h>
 #include <zephyr/net/socket_net_mgmt.h>
 #include <zephyr/net/net_event.h>
 #include <zephyr/net/ethernet_mgmt.h>
+
+#include "net_private.h"
 
 #define MAX_BUF_LEN 64
 #define STACK_SIZE 1024 + CONFIG_TEST_EXTRA_STACK_SIZE
@@ -633,6 +636,45 @@ ZTEST(net_socket_net_mgmt, test_net_mgmt_event_info_short_buf_kernel)
 ZTEST_USER(net_socket_net_mgmt, test_net_mgmt_event_info_short_buf_user)
 {
 	test_net_mgmt_event_info_short_buf();
+}
+
+static const uint8_t owned_event_info[] = {0x10, 0x42, 0xb9, 0xff, 0x00, 0x8c};
+
+MEMREF_K_MEM_SLAB_DEFINE(socket_test_slab, sizeof(owned_event_info), 1, sizeof(void *));
+
+static void notify_owned_info(struct k_work *work)
+{
+	void *info;
+
+	ARG_UNUSED(work);
+
+	info = memref_block_alloc(&socket_test_slab);
+	zassert_not_null(info);
+	memcpy(info, owned_event_info, sizeof(owned_event_info));
+	net_mgmt_event_notify_owned_info(NET_EVENT_IPV6_DAD_SUCCEED, default_iface,
+					info, sizeof(owned_event_info));
+}
+
+ZTEST(net_socket_net_mgmt, test_net_mgmt_owned_event_info)
+{
+	static K_WORK_DELAYABLE_DEFINE(notifier, notify_owned_info);
+	struct net_sockaddr_nm event_addr = {0};
+	net_socklen_t event_addr_len = sizeof(event_addr);
+	uint8_t buf[sizeof(struct net_mgmt_msghdr) + sizeof(owned_event_info)];
+	struct net_mgmt_msghdr *hdr = (struct net_mgmt_msghdr *)buf;
+	int ret;
+
+	/* Let recvfrom() register its waiter before raising the event. */
+	zassert_true(k_work_schedule(&notifier, K_MSEC(50)) > 0);
+
+	ret = zsock_recvfrom(fd, buf, sizeof(buf), 0, (struct net_sockaddr *)&event_addr,
+			     &event_addr_len);
+
+	zassert_equal(event_addr.nm_mask, NET_EVENT_IPV6_DAD_SUCCEED);
+	zassert_equal(ret, sizeof(buf), "recvfrom returned %d bytes, expected %zu",
+		      ret, sizeof(buf));
+	zassert_equal(hdr->nm_msg_len, ret);
+	zassert_mem_equal(hdr->nm_msg, owned_event_info, sizeof(owned_event_info));
 }
 
 static void test_ethernet_set_qav(void)
