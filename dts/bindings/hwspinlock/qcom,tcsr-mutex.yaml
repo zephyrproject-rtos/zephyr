@@ -1,0 +1,43 @@
+# Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Qualcomm hardware spinlocks, provided by the TCSR mutex block.
+
+  Each lock is one register. To take a lock, a processor writes proc-id to
+  it and reads it back. If it reads proc-id, it owns the lock. Writing 0
+  releases it.
+
+compatible: "qcom,tcsr-mutex"
+
+include:
+  - name: base.yaml
+  - name: hwspinlock-controller.yaml
+
+properties:
+  reg:
+    required: true
+
+  stride:
+    type: int
+    default: 0x1000
+    description: Distance in bytes between two lock registers.
+
+  proc-id:
+    type: int
+    required: true
+    description: |
+      Value this processor writes to take a lock: its SMEM host ID plus one.
+
+hwlock-cells:
+  - id
+
+examples:
+  - |
+    hwspinlock: hwlock@340000 {
+        compatible = "qcom,tcsr-mutex";
+        reg = <0x00340000 0x20000>;
+        #hwlock-cells = <1>;
+        num-locks = <32>;
+        proc-id = <3>;
+    };
