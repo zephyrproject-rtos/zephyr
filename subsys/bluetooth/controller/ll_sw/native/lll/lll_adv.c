@@ -260,7 +260,7 @@ static int isr_rx_pdu(struct lll_adv *lll, const struct lll_radio_evt *e, struct
 	if ((pdu_rx->type == PDU_ADV_TYPE_SCAN_REQ) &&
 	    (pdu_rx->len == sizeof(struct pdu_adv_scan_req)) && (tgt_addr == NULL) &&
 	    lll_adv_scan_req_check(lll, pdu_rx, tx_addr, addr, rx_addr, tgt_addr,
-				   match->devmatch_ok, &rl_idx)) {
+				   match->devmatch_ok, rl_idx)) {
 		if (IS_ENABLED(CONFIG_BT_CTLR_SCAN_REQ_NOTIFY)) {
 			int err;
 

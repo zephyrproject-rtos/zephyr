@@ -777,7 +777,7 @@ static inline bool isr_rx_ci_adva_check(uint8_t tx_addr, uint8_t *addr,
 bool lll_adv_scan_req_check(struct lll_adv *lll, struct pdu_adv *sr,
 			    uint8_t tx_addr, uint8_t *addr,
 			    uint8_t rx_addr, const uint8_t *tgt_addr,
-			    uint8_t devmatch_ok, uint8_t *rl_idx)
+			    uint8_t devmatch_ok, uint8_t rl_idx)
 {
 	/* LL 4.3.2: filter policy shall be ignored for directed adv, which
 	 * only answers the device of its TargetA
@@ -786,22 +786,22 @@ bool lll_adv_scan_req_check(struct lll_adv *lll, struct pdu_adv *sr,
 		if (IS_ENABLED(CONFIG_BT_CTLR_PRIVACY) &&
 		    !ull_filter_lll_rl_addr_allowed(sr->tx_addr,
 						    sr->scan_req.scan_addr,
-						    rl_idx)) {
+						    &rl_idx)) {
 			return false;
 		}
 
 		return isr_rx_sr_adva_check(tx_addr, addr, sr) &&
 		       isr_rx_tgta_check(lll, rx_addr, tgt_addr, sr->tx_addr,
-					 sr->scan_req.scan_addr, *rl_idx);
+					 sr->scan_req.scan_addr, rl_idx);
 	}
 
 #if defined(CONFIG_BT_CTLR_PRIVACY)
 	return ((((lll->filter_policy & BT_LE_ADV_FP_FILTER_SCAN_REQ) == 0) &&
 		 ull_filter_lll_rl_addr_allowed(sr->tx_addr,
 						sr->scan_req.scan_addr,
-						rl_idx)) ||
+						&rl_idx)) ||
 		(((lll->filter_policy & BT_LE_ADV_FP_FILTER_SCAN_REQ) != 0) &&
-		 (devmatch_ok || ull_filter_lll_irk_in_fal(*rl_idx)))) &&
+		 (devmatch_ok || ull_filter_lll_irk_in_fal(rl_idx)))) &&
 		isr_rx_sr_adva_check(tx_addr, addr, sr);
 #else
 	return (((lll->filter_policy & BT_LE_ADV_FP_FILTER_SCAN_REQ) == 0U) ||
