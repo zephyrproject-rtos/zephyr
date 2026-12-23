@@ -821,6 +821,65 @@ int arc_core_mpu_buffer_validate(const void *addr, size_t size, int write)
 }
 #endif /* CONFIG_USERSPACE */
 
+/**
+ * @brief set up the static region tables
+ *
+ * This internal function counts the static MPU regions and records the ones
+ * that can be split by dynamic regions. It only fills the software tables and
+ * does not touch the MPU registers. It runs once, on the boot core, before the
+ * secondary cores start.
+ *
+ * @retval 0 Success
+ * @retval -ENOSPC Too many dynamic regions
+ */
+static int mpu_region_tables_init(void)
+{
+	static bool initialized;
+	uint32_t i;
+
+	/* Set by the boot core before secondary cores start, so no race. */
+	if (initialized) {
+		return 0;
+	}
+
+	static_regions_num = 0U;
+
+	for (i = 0U; i < mpu_config.num_regions; i++) {
+		/* skip empty region */
+		if (mpu_config.mpu_regions[i].size == 0) {
+			continue;
+		}
+#if defined(CONFIG_MPU_GAP_FILLING)
+		/* record the static region which can be split */
+		if (mpu_config.mpu_regions[i].attr & REGION_DYNAMIC) {
+			if (dynamic_regions_num >= MPU_DYNAMIC_REGION_AREAS_NUM) {
+				LOG_ERR("not enough dynamic regions %d", dynamic_regions_num);
+				return -ENOSPC;
+			}
+
+			dyn_reg_info[dynamic_regions_num].index = i;
+			dyn_reg_info[dynamic_regions_num].base = mpu_config.mpu_regions[i].base;
+			dyn_reg_info[dynamic_regions_num].size = mpu_config.mpu_regions[i].size;
+			dyn_reg_info[dynamic_regions_num].attr = mpu_config.mpu_regions[i].attr;
+
+			dynamic_regions_num++;
+		}
+		static_regions_num++;
+#else
+		/* dynamic region will be covered by default mpu setting
+		 * no need to configure
+		 */
+		if (!(mpu_config.mpu_regions[i].attr & REGION_DYNAMIC)) {
+			static_regions_num++;
+		}
+#endif
+	}
+
+	initialized = true;
+
+	return 0;
+}
+
 /* ARC MPU Driver Initial Setup */
 /*
  * @brief MPU default initialization and configuration
@@ -832,6 +891,7 @@ void arc_mpu_init(void)
 {
 	uint32_t num_regions;
 	uint32_t i;
+	uint32_t slot = 0U;
 
 	num_regions = get_num_regions();
 
@@ -843,7 +903,9 @@ void arc_mpu_init(void)
 		return;
 	}
 
-	static_regions_num = 0U;
+	if (mpu_region_tables_init() != 0) {
+		return;
+	}
 
 	/* Disable MPU */
 	arc_core_mpu_disable();
@@ -854,46 +916,23 @@ void arc_mpu_init(void)
 			continue;
 		}
 #if defined(CONFIG_MPU_GAP_FILLING)
-		_region_init(static_regions_num,
-			     mpu_config.mpu_regions[i].base,
-			     mpu_config.mpu_regions[i].size,
+		_region_init(slot, mpu_config.mpu_regions[i].base, mpu_config.mpu_regions[i].size,
 			     mpu_config.mpu_regions[i].attr);
-
-		/* record the static region which can be split */
-		if (mpu_config.mpu_regions[i].attr & REGION_DYNAMIC) {
-			if (dynamic_regions_num >=
-			MPU_DYNAMIC_REGION_AREAS_NUM) {
-				LOG_ERR("not enough dynamic regions %d",
-				 dynamic_regions_num);
-				return;
-			}
-
-			dyn_reg_info[dynamic_regions_num].index = i;
-			dyn_reg_info[dynamic_regions_num].base =
-				mpu_config.mpu_regions[i].base;
-			dyn_reg_info[dynamic_regions_num].size =
-				mpu_config.mpu_regions[i].size;
-			dyn_reg_info[dynamic_regions_num].attr =
-				mpu_config.mpu_regions[i].attr;
-
-			dynamic_regions_num++;
-		}
-		static_regions_num++;
+		slot++;
 #else
 		/* dynamic region will be covered by default mpu setting
 		 * no need to configure
 		 */
 		if (!(mpu_config.mpu_regions[i].attr & REGION_DYNAMIC)) {
-			_region_init(static_regions_num,
-			     mpu_config.mpu_regions[i].base,
-			     mpu_config.mpu_regions[i].size,
-			     mpu_config.mpu_regions[i].attr);
-			static_regions_num++;
+			_region_init(slot, mpu_config.mpu_regions[i].base,
+				     mpu_config.mpu_regions[i].size,
+				     mpu_config.mpu_regions[i].attr);
+			slot++;
 		}
 #endif
 	}
 
-	for (i = static_regions_num; i < num_regions; i++) {
+	for (i = slot; i < num_regions; i++) {
 		_region_init(i, 0, 0, 0);
 	}
 
