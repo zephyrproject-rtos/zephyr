@@ -58,6 +58,13 @@ enum bt_bap_ascs_reason sample_bt_audio_capture_check_qos(const struct bt_bap_qo
  */
 void sample_bt_audio_capture_start(struct bt_bap_stream *stream);
 
+/**
+ * @brief Return a transmit credit from the BAP stream sent callback.
+ *
+ * @param stream Stream whose controller completed an SDU.
+ */
+void sample_bt_audio_capture_sent(struct bt_bap_stream *stream);
+
 /** @brief Stop sending microphone frames.
  *  @param stream BAP source stream to detach.
  */

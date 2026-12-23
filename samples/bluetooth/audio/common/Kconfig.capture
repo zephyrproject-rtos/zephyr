@@ -10,8 +10,8 @@ menuconfig SAMPLE_BT_AUDIO_CAPTURE
 		SAMPLE_BT_AUDIO_PLAYBACK_CODEC_CLOCK_CONTROLLER
 	help
 	  Encode one I2S microphone channel as a mono LC3 stream. The codec
-	  supplies the clocks for 48 kHz stereo PCM. Each 10 ms input block
-	  produces one LC3 frame and one SDU.
+	  supplies the clocks for 48 kHz stereo PCM. Buffer mono samples
+	  independently of ISO transmission and send one 10 ms frame per SDU.
 
 if SAMPLE_BT_AUDIO_CAPTURE
 
@@ -21,8 +21,12 @@ config SAMPLE_BT_AUDIO_CAPTURE_I2S_SLOT
 	default 0
 
 config SAMPLE_BT_AUDIO_CAPTURE_STACK_SIZE
-	int "Microphone capture and LC3 encoder thread stack size"
-	default 8192
+	int "Microphone I2S reader thread stack size"
+	default 1024
+
+config SAMPLE_BT_AUDIO_CAPTURE_TX_STACK_SIZE
+	int "LC3 encoder and ISO transmit thread stack size"
+	default 4096
 
 config SAMPLE_BT_AUDIO_BIDIRECTIONAL
 	def_bool SAMPLE_BT_AUDIO_PLAYBACK_SINK_I2S

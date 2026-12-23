@@ -24,10 +24,11 @@ static uint32_t sink_configure_calls;
 static struct i2s_config input_cfg;
 K_MSGQ_DEFINE_STATIC(input_blocks, sizeof(void *), 1, sizeof(void *));
 static K_SEM_DEFINE(frame_sent, 0, 1);
+static K_SEM_DEFINE(block_consumed, 0, 1);
 static K_SEM_DEFINE(restarted, 0, 1);
 static enum { RX_RUNNING, RX_PREPARED, RX_START_FAILED } rx_state;
-static uint8_t sent_frame[AUDIO_CAPTURE_MAX_OCTETS];
-static size_t sent_size;
+static struct net_buf *in_flight;
+static bool fail_next_send;
 static uint16_t sent_seq;
 static struct bt_bap_stream *sent_stream;
 
@@ -66,9 +67,16 @@ static int test_i2s_trigger(const struct device *dev, enum i2s_dir dir,
 
 static int test_i2s_read(const struct device *dev, void **block, size_t *size)
 {
-	ARG_UNUSED(dev);
-	int err = k_msgq_get(&input_blocks, block, K_FOREVER);
+	static bool consumed;
+	int err;
 
+	ARG_UNUSED(dev);
+
+	if (consumed) {
+		k_sem_give(&block_consumed);
+	}
+	err = k_msgq_get(&input_blocks, block, K_FOREVER);
+	consumed = err == 0 && *block != NULL;
 	*size = input_cfg.block_size;
 	return (err == 0 && *block == NULL) ? -EIO : err;
 }
@@ -85,14 +93,33 @@ DEVICE_DT_DEFINE(DT_ALIAS(i2s_rx0), NULL, NULL, NULL, NULL, POST_KERNEL,
 int __wrap_bt_bap_stream_send(struct bt_bap_stream *stream, struct net_buf *buf,
 			     uint16_t seq_num)
 {
-	zassert_true(buf->len <= sizeof(sent_frame));
+	if (fail_next_send) {
+		fail_next_send = false;
+		return -EIO;
+	}
+
+	/* Hold the only TX buffer until the simulated controller completes the SDU. */
+	zassert_is_null(in_flight);
+	in_flight = buf;
 	sent_stream = stream;
-	sent_size = buf->len;
 	sent_seq = seq_num;
-	memcpy(sent_frame, buf->data, buf->len);
-	net_buf_unref(buf);
 	k_sem_give(&frame_sent);
 	return 0;
+}
+
+static void release_buffer(void)
+{
+	struct net_buf *buf = in_flight;
+
+	zassert_not_null(buf);
+	in_flight = NULL;
+	net_buf_unref(buf);
+}
+
+static void complete_tx(void)
+{
+	sample_bt_audio_capture_sent(sent_stream);
+	release_buffer();
 }
 
 /* Initialization error tests stop here, before reconfiguring the test I2S device. */
@@ -245,7 +272,9 @@ static void tmap_capture_before(void *f)
 	configured_sink = (struct sample_bt_audio_pcm_sink_cfg){0};
 	sink_configure_result = 0;
 	sink_configure_calls = 0U;
+	fail_next_send = false;
 	k_sem_reset(&frame_sent);
+	k_sem_reset(&block_consumed);
 
 	*fixture = (struct tmap_capture_fixture){
 		.qos = {.interval = 10000U, .sdu = 80U},
@@ -262,6 +291,9 @@ static void tmap_capture_after(void *f)
 	/* Release the source left active by a failed test. */
 	sample_bt_audio_capture_stop(&fixture->stream);
 	sample_bt_audio_capture_stop(&fixture->other);
+	if (in_flight != NULL) {
+		release_buffer();
+	}
 	if (fixture->pending_block != NULL) {
 		k_mem_slab_free(input_cfg.mem_slab, fixture->pending_block);
 	}
@@ -273,6 +305,29 @@ static void tmap_capture_after(void *f)
 	}
 }
 
+static void feed_pcm(struct tmap_capture_fixture *fixture, const int16_t *right)
+{
+	int16_t *pcm;
+
+	zassert_equal(input_cfg.block_size, PCM_SAMPLES * 2U * sizeof(int16_t));
+	zassert_ok(k_mem_slab_alloc(input_cfg.mem_slab, &fixture->pending_block, K_NO_WAIT));
+	pcm = fixture->pending_block;
+	for (size_t i = 0U; i < PCM_SAMPLES; i++) {
+		pcm[2U * i] = (int16_t)((int32_t)(i % 23U) * 100 - 1000);
+		pcm[2U * i + 1U] = right == NULL ? 0 : right[i];
+	}
+	zassert_ok(k_msgq_put(&input_blocks, &fixture->pending_block, K_NO_WAIT));
+	fixture->pending_block = NULL;
+	zassert_ok(k_sem_take(&block_consumed, K_SECONDS(1)));
+}
+
+static void expect_sdu(uint16_t seq, size_t size)
+{
+	zassert_ok(k_sem_take(&frame_sent, K_SECONDS(1)));
+	zassert_equal(sent_seq, seq);
+	zassert_equal(in_flight->len, size);
+}
+
 static void check_right_channel(struct tmap_capture_fixture *fixture, uint8_t rate,
 				int32_t frequency, uint16_t octets)
 {
@@ -281,7 +336,6 @@ static void check_right_channel(struct tmap_capture_fixture *fixture, uint8_t ra
 	uint8_t expected[AUDIO_CAPTURE_MAX_OCTETS];
 	struct bt_audio_codec_cfg cfg = capture_cfg();
 	lc3_encoder_t reference;
-	int16_t *pcm;
 
 	/* Independently encode packed right-channel PCM with a fresh encoder. */
 	for (size_t i = 0U; i < PCM_SAMPLES; i++) {
@@ -295,22 +349,12 @@ static void check_right_channel(struct tmap_capture_fixture *fixture, uint8_t ra
 	zassert_ok(sample_bt_audio_capture_configure(&cfg));
 	fixture->qos.sdu = octets;
 	sample_bt_audio_capture_start(&fixture->stream);
-	zassert_equal(input_cfg.block_size, PCM_SAMPLES * 2U * sizeof(int16_t));
-	zassert_ok(k_mem_slab_alloc(input_cfg.mem_slab, &fixture->pending_block, K_NO_WAIT));
-	pcm = fixture->pending_block;
-	for (size_t i = 0U; i < PCM_SAMPLES; i++) {
-		/* Different waveforms expose both wrong-slot and wrong-stride input. */
-		pcm[2U * i] = (int16_t)((int32_t)(i % 23U) * 100 - 1000);
-		pcm[2U * i + 1U] = right[i];
-	}
-	zassert_ok(k_msgq_put(&input_blocks, &fixture->pending_block, K_NO_WAIT));
-	fixture->pending_block = NULL;
-	zassert_ok(k_sem_take(&frame_sent, K_SECONDS(1)));
+	feed_pcm(fixture, right);
+	feed_pcm(fixture, NULL);
+	expect_sdu(0U, octets);
 	sample_bt_audio_capture_stop(&fixture->stream);
 	zassert_equal_ptr(sent_stream, &fixture->stream);
-	zassert_equal(sent_seq, 0U);
-	zassert_equal(sent_size, octets);
-	zassert_mem_equal(sent_frame, expected, octets);
+	zassert_mem_equal(in_flight->data, expected, octets);
 }
 
 ZTEST_F(tmap_capture, test_right_channel_16khz)
@@ -323,35 +367,108 @@ ZTEST_F(tmap_capture, test_right_channel_32khz)
 	check_right_channel(fixture, BT_AUDIO_CODEC_CFG_FREQ_32KHZ, 32000, 80U);
 }
 
-static void send_silence(struct tmap_capture_fixture *fixture)
+static void start_capture(struct tmap_capture_fixture *fixture)
 {
-	zassert_ok(k_mem_slab_alloc(input_cfg.mem_slab, &fixture->pending_block, K_NO_WAIT));
-	memset(fixture->pending_block, 0, input_cfg.block_size);
-	zassert_ok(k_msgq_put(&input_blocks, &fixture->pending_block, K_NO_WAIT));
-	fixture->pending_block = NULL;
-	zassert_ok(k_sem_take(&frame_sent, K_SECONDS(1)));
+	struct bt_audio_codec_cfg cfg = capture_cfg();
+
+	zassert_ok(sample_bt_audio_capture_configure(&cfg));
+	sample_bt_audio_capture_start(&fixture->stream);
+	feed_pcm(fixture, NULL);
+	feed_pcm(fixture, NULL);
 }
 
 ZTEST_F(tmap_capture, test_retry_start_after_overrun)
 {
-	struct bt_audio_codec_cfg cfg = capture_cfg();
 	void *overrun = NULL;
 
-	zassert_ok(sample_bt_audio_capture_configure(&cfg));
-	sample_bt_audio_capture_start(&fixture->stream);
-	send_silence(fixture);
-	zassert_equal(sent_seq, 0U);
-
-	/* Ordinary scheduling delays do not lose queued blocks. */
-	k_sleep(K_MSEC(30));
-	send_silence(fixture);
-	zassert_equal(sent_seq, 1U);
-
-	k_sleep(K_MSEC(30));
+	start_capture(fixture);
+	expect_sdu(0U, 80U);
 	zassert_ok(k_msgq_put(&input_blocks, &overrun, K_NO_WAIT));
 	zassert_ok(k_sem_take(&restarted, K_SECONDS(1)));
-	send_silence(fixture);
-	zassert_true(sent_seq >= 4U, "Missing sequence gap after RX recovery");
+	complete_tx();
+	expect_sdu(1U, 80U);
+	complete_tx();
+	expect_sdu(2U, 0U);
+	feed_pcm(fixture, NULL);
+	complete_tx();
+	expect_sdu(3U, 80U);
+}
+
+ZTEST_F(tmap_capture, test_tx_stall_bounds_pcm_backlog)
+{
+	static lc3_encoder_mem_48k_t memory;
+	static int16_t samples[PCM_SAMPLES];
+	uint8_t expected[80];
+	lc3_encoder_t reference = lc3_setup_encoder(10000, 32000, 48000, &memory);
+
+	zassert_not_null(reference);
+	start_capture(fixture);
+	expect_sdu(0U, 80U);
+	memset(samples, 0, sizeof(samples));
+	zassert_ok(lc3_encode(reference, LC3_PCM_FORMAT_S16, samples, 1, 80, expected));
+
+	/* RX must drain more than the eight DMA blocks while TX is stalled. */
+	for (size_t i = 0U; i < 9U; i++) {
+		feed_pcm(fixture, NULL);
+	}
+	/* Only the newest four blocks should survive, in capture order. */
+	for (size_t i = 0U; i < PCM_SAMPLES; i++) {
+		samples[i] = (int16_t)((int32_t)(i % 19U) * 200 - 1800);
+	}
+	feed_pcm(fixture, samples);
+	feed_pcm(fixture, NULL);
+	feed_pcm(fixture, NULL);
+	feed_pcm(fixture, NULL);
+	zassert_ok(lc3_encode(reference, LC3_PCM_FORMAT_S16, samples, 1, 80, expected));
+	complete_tx();
+	expect_sdu(1U, 80U);
+	zassert_mem_equal(in_flight->data, expected, sizeof(expected));
+	for (uint16_t seq = 2U; seq <= 4U; seq++) {
+		complete_tx();
+		expect_sdu(seq, 80U);
+	}
+	complete_tx();
+	expect_sdu(5U, 0U);
+}
+
+ZTEST_F(tmap_capture, test_buffer_release_does_not_complete_sdu)
+{
+	start_capture(fixture);
+	expect_sdu(0U, 80U);
+	release_buffer();
+	expect_sdu(1U, 80U);
+	release_buffer();
+	/* Two pending SDUs are sufficient until more PCM arrives. */
+	zassert_equal(k_sem_take(&frame_sent, K_MSEC(30)), -EAGAIN);
+	feed_pcm(fixture, NULL);
+	expect_sdu(2U, 80U);
+	release_buffer();
+	feed_pcm(fixture, NULL);
+	zassert_equal(k_sem_take(&frame_sent, K_MSEC(30)), -EAGAIN);
+
+	sample_bt_audio_capture_sent(&fixture->stream);
+	expect_sdu(3U, 80U);
+}
+
+ZTEST_F(tmap_capture, test_restart_while_waiting_for_tx_buffer)
+{
+	start_capture(fixture);
+	expect_sdu(0U, 80U);
+	sample_bt_audio_capture_stop(&fixture->stream);
+	start_capture(fixture);
+	complete_tx();
+	expect_sdu(0U, 80U);
+	complete_tx();
+	expect_sdu(1U, 80U);
+	complete_tx();
+	expect_sdu(2U, 0U);
+}
+
+ZTEST_F(tmap_capture, test_failed_send_returns_buffer)
+{
+	fail_next_send = true;
+	start_capture(fixture);
+	expect_sdu(1U, 80U);
 }
 
 ZTEST_F(tmap_capture, test_reconfigure_after_stop)

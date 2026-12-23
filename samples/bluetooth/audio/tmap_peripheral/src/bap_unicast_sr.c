@@ -560,6 +560,9 @@ static struct bt_bap_stream_ops stream_ops = {
 	.stopped    = stream_stopped_cb,
 	.released   = stream_released_cb,
 	.recv       = stream_recv_cb,
+#if defined(CONFIG_SAMPLE_BT_AUDIO_CAPTURE)
+	.sent       = sample_bt_audio_capture_sent,
+#endif
 };
 
 static void connected(struct bt_conn *conn, uint8_t err)

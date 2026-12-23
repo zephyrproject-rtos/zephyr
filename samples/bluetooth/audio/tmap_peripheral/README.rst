@@ -129,9 +129,8 @@ The microphone source accepts 8, 16, 24, 32, and 48 kHz mono LC3. ``liblc3`` con
 between the local PCM rate and each negotiated LC3 rate independently. For example,
 16 kHz microphone audio can coexist with 32 kHz playback.
 
-Capture encodes each 10 ms I2S block directly into one SDU. The bidirectional configuration
-therefore advertises only 10 ms frames and one frame block per SDU. Each LC3 frame can
-contain 30 to 155 octets.
+The bidirectional configuration advertises 10 ms frames and one frame block per SDU.
+Each LC3 frame can contain 30 to 155 octets.
 
 Microphone input
 ================
@@ -140,6 +139,14 @@ Capture uses the onboard microphone P2, connected to the codec's IN3R input.
 With the WM8962 driver's default routing, these samples occupy the right I2S slot.
 The sample encodes that input as a mono LC3 stream; the slot describes the local
 codec transport, not the Bluetooth stream's left/right location.
+
+The I2S reader queues up to 40 ms of mono PCM and returns each DMA block immediately.
+After collecting 20 ms of audio, a separate thread encodes and sends the first two SDUs.
+It uses BAP ``sent`` callbacks to track up to three outstanding SDUs. The third slot is
+reserved for captured audio. If fewer than two SDUs are outstanding and no PCM is
+available, the transmitter sends an empty SDU. A full queue discards the oldest frame
+to bound latency.
+Stopping the stream discards queued audio.
 
 J101 provides headphone output and plug detection, but has no microphone input
 connection. A wired headset can be used for playback; its microphone cannot be
