@@ -15,6 +15,7 @@ testing:
     resc: boards/baochip/dabao/support/dabao.resc
 supported:
   - gpio
+  - i2c
   - pinctrl
   - uart
 vendor: baochip
