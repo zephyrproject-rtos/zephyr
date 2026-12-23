@@ -49,39 +49,35 @@ static void suspend_and_resume(const struct device *dev)
 	resume(dev);
 }
 
-static void polling_verify(const struct device *dev, bool is_async)
+static void poll_out_verify(const struct device *dev, unsigned char out, bool is_async)
 {
-	char c;
-	char outs[] = "abc";
+	unsigned char in;
 	int err;
 
+	uart_poll_out(dev, out);
 	if (DISABLED_RX || is_async) {
-		/* If no RX pin just run few poll outs to check that it does
-		 * not hang.
-		 */
-		for (int i = 0; i < ARRAY_SIZE(outs); i++) {
-			uart_poll_out(dev, outs[i]);
-		}
-
 		return;
 	}
 
-	err = uart_poll_in(dev, &c);
-	zassert_equal(err, -1);
+	zassert_true(WAIT_FOR((err = uart_poll_in(dev, &in)) != -1, 5 * USEC_PER_MSEC,
+			     k_busy_wait(10)),
+		     "Timed out waiting for loopback data");
+	zassert_ok(err, "Unexpected err: %d", err);
+	zassert_equal(in, out);
+	zassert_equal(uart_poll_in(dev, &in), -1);
+}
 
-	for (int i = 0; i < ARRAY_SIZE(outs); i++) {
-		uart_poll_out(dev, outs[i]);
-		/* We need to wait until receiver gets the data. Receiver may have
-		 * RX timeout so data is not received instantly.
-		 */
-		k_busy_wait(5000);
+static void polling_verify(const struct device *dev, bool is_async)
+{
+	static const unsigned char outs[] = "abc";
+	unsigned char c;
 
-		err = uart_poll_in(dev, &c);
-		zassert_equal(err, 0, "Unexpected err: %d", err);
-		zassert_equal(c, outs[i]);
+	if (!DISABLED_RX && !is_async) {
+		zassert_equal(uart_poll_in(dev, &c), -1);
+	}
 
-		err = uart_poll_in(dev, &c);
-		zassert_equal(err, -1);
+	for (size_t i = 0; i < ARRAY_SIZE(outs); i++) {
+		poll_out_verify(dev, outs[i], is_async);
 	}
 }
 
