@@ -21,6 +21,20 @@
 #define R_DAC_L1_TO_LEFT_LOP_VOL  0x52U
 #define R_DAC_R1_TO_RIGHT_LOP_VOL 0x5CU
 
+/* D7-D4: output level in dB (SLAS510G Tables 10-58, 10-72, 10-88, 10-95) */
+#define R_HPLOUT_LEVEL    0x33U
+#define R_HPROUT_LEVEL    0x41U
+#define R_LEFT_LOP_LEVEL  0x56U
+#define R_RIGHT_LOP_LEVEL 0x5DU
+#define LEVEL_0DB         0x09U
+#define LEVEL_6DB         0x69U
+#define LEVEL_9DB         0x99U
+#define DAC_0DB           0x00U
+#define DAC_MUTED         0x80U
+#define ROUTING_0DB       0x80U
+#define ROUTING_MUTED     0xF6U
+#define UNTOUCHED         0xA5U
+
 #define TEST_VOLUME_DB       (-25)
 #define EXPECT_DAC_50PCT     0x19U
 #define EXPECT_ROUTING_50PCT 0x99U
@@ -226,6 +240,108 @@ ZTEST(tlv320_volume_restore, test_reconfigure_keeps_output_mute)
 		      "left DAC still muted");
 	zassert_equal(tlv320aic3104_emul_last_val(EMUL, 0, R_DAC_L1_TO_HPLOUT_VOL), 0xF6,
 		      "left HP routing still muted");
+}
+
+static void set_volume(int vol)
+{
+	audio_property_value_t val = {.vol = vol};
+
+	zassert_ok(audio_codec_set_property(CODEC, AUDIO_PROPERTY_OUTPUT_VOLUME, AUDIO_CHANNEL_ALL,
+					    val));
+}
+
+static void set_mute(bool mute)
+{
+	audio_property_value_t val = {.mute = mute};
+
+	zassert_ok(audio_codec_set_property(CODEC, AUDIO_PROPERTY_OUTPUT_MUTE, AUDIO_CHANNEL_ALL,
+					    val));
+}
+
+static void check_output_levels(uint8_t expected)
+{
+	static const uint8_t regs[] = {R_HPLOUT_LEVEL, R_HPROUT_LEVEL, R_LEFT_LOP_LEVEL,
+				       R_RIGHT_LOP_LEVEL};
+
+	for (size_t i = 0; i < ARRAY_SIZE(regs); i++) {
+		const uint8_t val = tlv320aic3104_emul_last_val(EMUL, 0, regs[i]);
+
+		zassert_equal(val, expected, "R%u = 0x%02x, expected 0x%02x", regs[i], val,
+			      expected);
+	}
+}
+
+static void start_playback(void)
+{
+	struct audio_codec_cfg cfg = s_cfg;
+
+	tlv320aic3104_emul_reset(EMUL);
+	zassert_ok(audio_codec_configure(CODEC, &cfg));
+	zassert_ok(audio_codec_start(CODEC, AUDIO_DAI_DIR_TX));
+}
+
+ZTEST(tlv320_volume_restore, test_gain_reaches_every_output_level)
+{
+	start_playback();
+	set_volume(9);
+
+	check_output_levels(LEVEL_9DB);
+	zassert_equal(tlv320aic3104_emul_last_val(EMUL, 0, R_LEFT_DAC_VOL), DAC_0DB);
+	zassert_equal(tlv320aic3104_emul_last_val(EMUL, 0, R_RIGHT_DAC_VOL), DAC_0DB);
+	zassert_equal(tlv320aic3104_emul_last_val(EMUL, 0, R_DAC_L1_TO_HPLOUT_VOL), ROUTING_0DB);
+	zassert_equal(tlv320aic3104_emul_last_val(EMUL, 0, R_DAC_R1_TO_HPROUT_VOL), ROUTING_0DB);
+}
+
+ZTEST(tlv320_volume_restore, test_attenuation_takes_the_gain_back)
+{
+	start_playback();
+	set_volume(9);
+	set_volume(TEST_VOLUME_DB);
+
+	check_output_levels(LEVEL_0DB);
+	zassert_equal(tlv320aic3104_emul_last_val(EMUL, 0, R_LEFT_DAC_VOL), EXPECT_DAC_50PCT);
+	zassert_equal(tlv320aic3104_emul_last_val(EMUL, 0, R_DAC_L1_TO_HPLOUT_VOL),
+		      EXPECT_ROUTING_50PCT);
+}
+
+ZTEST(tlv320_volume_restore, test_gain_set_while_muted_applies_at_unmute)
+{
+	start_playback();
+	set_mute(true);
+	set_volume(6);
+
+	zassert_equal(tlv320aic3104_emul_last_val(EMUL, 0, R_LEFT_DAC_VOL), DAC_MUTED);
+	zassert_equal(tlv320aic3104_emul_last_val(EMUL, 0, R_DAC_L1_TO_HPLOUT_VOL), ROUTING_MUTED);
+
+	set_mute(false);
+	check_output_levels(LEVEL_6DB);
+	zassert_equal(tlv320aic3104_emul_last_val(EMUL, 0, R_LEFT_DAC_VOL), DAC_0DB);
+}
+
+ZTEST(tlv320_volume_restore, test_gain_set_in_capture_only_applies_at_the_next_playback)
+{
+	struct audio_codec_cfg cfg = s_cfg;
+
+	cfg.dai_route = AUDIO_ROUTE_CAPTURE;
+	tlv320aic3104_emul_reset(EMUL);
+	zassert_ok(audio_codec_configure(CODEC, &cfg));
+	tlv320aic3104_emul_set_val(EMUL, 0, R_HPLOUT_LEVEL, UNTOUCHED);
+	set_volume(6);
+	zassert_equal(tlv320aic3104_emul_last_val(EMUL, 0, R_HPLOUT_LEVEL), UNTOUCHED,
+		      "gain must not reach an output that is not powered");
+
+	start_playback();
+	check_output_levels(LEVEL_6DB);
+}
+
+ZTEST(tlv320_volume_restore, test_reconfigure_keeps_the_gain)
+{
+	start_playback();
+	set_volume(9);
+	zassert_ok(audio_codec_stop(CODEC, AUDIO_DAI_DIR_TX));
+
+	start_playback();
+	check_output_levels(LEVEL_9DB);
 }
 
 static void before_each(void *fixture)

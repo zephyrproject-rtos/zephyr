@@ -29,6 +29,10 @@
 #define REG_DAC_L1_TO_HPLOUT_VOL   0x2FU
 #define REG_DAC_R1_TO_HPROUT_VOL   0x40U
 #define ROUTED_MUTED               0xF6U
+#define REG_HPLOUT_LEVEL           0x33U
+#define REG_HPROUT_LEVEL           0x41U
+#define LEVEL_0DB                  0x09U
+#define LEVEL_9DB                  0x99U
 #define REG_STICKY_INTERRUPT_FLAGS 0x60U
 #define DAC_VOL_RESET              0x80U
 #define DAC_MUTED                  0x80U
@@ -46,12 +50,15 @@ static struct audio_codec_cfg s_cfg = {
 static void before_each(void *fixture)
 {
 	audio_property_value_t unmute = {.mute = false};
+	audio_property_value_t full = {.vol = 0};
 
 	ARG_UNUSED(fixture);
 
 	tlv320aic3104_emul_reset(EMUL);
 	zassert_ok(audio_codec_set_property(CODEC, AUDIO_PROPERTY_OUTPUT_MUTE, AUDIO_CHANNEL_ALL,
 					    unmute));
+	zassert_ok(audio_codec_set_property(CODEC, AUDIO_PROPERTY_OUTPUT_VOLUME, AUDIO_CHANNEL_ALL,
+					    full));
 	zassert_ok(audio_codec_configure(CODEC, &s_cfg));
 }
 
@@ -110,6 +117,39 @@ ZTEST(tlv320_output_fail, test_volume_write_failure_propagates)
 	zassert_equal(audio_codec_set_property(CODEC, AUDIO_PROPERTY_OUTPUT_VOLUME,
 					       AUDIO_CHANNEL_ALL, vol),
 		      -EIO, "volume must report the failed write");
+}
+
+ZTEST(tlv320_output_fail, test_failed_gain_write_does_not_stop_the_others)
+{
+	audio_property_value_t vol = {.vol = 9};
+
+	zassert_ok(audio_codec_start(CODEC, AUDIO_DAI_DIR_TX));
+	tlv320aic3104_emul_fail_next_write_at(EMUL, 0, REG_HPLOUT_LEVEL);
+
+	zassert_equal(audio_codec_set_property(CODEC, AUDIO_PROPERTY_OUTPUT_VOLUME,
+					       AUDIO_CHANNEL_ALL, vol),
+		      -EIO, "volume must report the failed gain write");
+	zassert_equal(tlv320aic3104_emul_last_val(EMUL, 0, REG_HPROUT_LEVEL), LEVEL_9DB,
+		      "one failed gain write must not stop the others");
+}
+
+ZTEST(tlv320_output_fail, test_start_takes_back_a_gain_left_by_a_failed_write)
+{
+	audio_property_value_t vol = {.vol = 9};
+
+	zassert_ok(audio_codec_start(CODEC, AUDIO_DAI_DIR_TX));
+	zassert_ok(audio_codec_set_property(CODEC, AUDIO_PROPERTY_OUTPUT_VOLUME, AUDIO_CHANNEL_ALL,
+					    vol));
+	tlv320aic3104_emul_fail_next_write_at(EMUL, 0, REG_HPLOUT_LEVEL);
+	vol.vol = 0;
+	zassert_equal(audio_codec_set_property(CODEC, AUDIO_PROPERTY_OUTPUT_VOLUME,
+					       AUDIO_CHANNEL_ALL, vol),
+		      -EIO);
+	zassert_ok(audio_codec_stop(CODEC, AUDIO_DAI_DIR_TX));
+	zassert_ok(audio_codec_start(CODEC, AUDIO_DAI_DIR_TX));
+
+	zassert_equal(tlv320aic3104_emul_last_val(EMUL, 0, REG_HPLOUT_LEVEL), LEVEL_0DB,
+		      "playback must not restart with the old gain");
 }
 
 ZTEST(tlv320_output_fail, test_mute_after_failed_stop_reaches_the_dac)

@@ -16,7 +16,7 @@
 #define EMUL  EMUL_DT_GET(DT_NODELABEL(tlv320aic3104_read_path))
 
 #define CHIP_DB_MIN (-117)
-#define CHIP_DB_MAX 0
+#define CHIP_DB_MAX 9
 
 static void before_each(void *f)
 {

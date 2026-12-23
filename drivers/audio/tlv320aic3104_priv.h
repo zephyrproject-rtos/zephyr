@@ -100,6 +100,8 @@ extern "C" {
 #define DAC_TO_OUT_ROUTED_0DB         0x80U
 #define DAC_TO_OUT_ROUTE_BIT          0x80U
 #define CODEC_VOLUME_ATTEN_MAX        117
+#define CODEC_VOLUME_GAIN_MAX         9
+#define OUTPUT_LEVEL_GAIN_SHIFT       4
 #define DAC_TO_OUT_ROUTED_MUTE        0xF6U
 #define DAC_L1_TO_LEFT_LOP_VOL        0x52U
 #define LOP_LEVEL_0DB_UNMUTED_POWERED 0x09U
@@ -217,6 +219,8 @@ struct tlv320aic3104_data {
 
 	uint8_t last_dac_vol;
 	uint8_t last_routing_vol;
+	/* Gain of the output stages in dB, 0 to 9 */
+	uint8_t last_output_gain;
 
 	bool input_running;
 	bool inputs_configured;

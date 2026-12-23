@@ -945,15 +945,37 @@ static uint8_t output_routing_vol(const struct tlv320aic3104_data *data)
 	return data->output_muted ? DAC_TO_OUT_ROUTED_MUTE : data->last_routing_vol;
 }
 
+static int write_output_gain(const struct device *dev)
+{
+	const struct tlv320aic3104_data *data = dev->data;
+	const uint8_t gain = (uint8_t)(data->last_output_gain << OUTPUT_LEVEL_GAIN_SHIFT);
+	int ret;
+
+	ret = tlv320aic3104_bus_write_reg(dev, 0, HPLOUT_LEVEL,
+					  HP_LEVEL_0DB_UNMUTED_POWERED | gain);
+	ret = first_error(ret, tlv320aic3104_bus_write_reg(dev, 0, HPROUT_LEVEL,
+							   HP_LEVEL_0DB_UNMUTED_POWERED | gain));
+	ret = first_error(ret, tlv320aic3104_bus_write_reg(dev, 0, LEFT_LOP_LEVEL,
+							   LOP_LEVEL_0DB_UNMUTED_POWERED | gain));
+
+	return first_error(ret, tlv320aic3104_bus_write_reg(dev, 0, RIGHT_LOP_LEVEL,
+							    LOP_LEVEL_0DB_UNMUTED_POWERED | gain));
+}
+
 static int write_output_level(const struct device *dev)
 {
 	const struct tlv320aic3104_data *data = dev->data;
+	int ret;
 
 	if (data->output_muted) {
 		return write_output_volume_regs(dev, DAC_VOL_MUTE, DAC_TO_OUT_ROUTED_MUTE);
 	}
 
-	return write_output_volume_regs(dev, data->last_dac_vol, data->last_routing_vol);
+	/* Before the DAC and the mixer, so the gain settles while the output is still muted */
+	ret = write_output_gain(dev);
+
+	return first_error(
+		ret, write_output_volume_regs(dev, data->last_dac_vol, data->last_routing_vol));
 }
 
 int tlv320aic3104_out_start(const struct device *dev)
@@ -1016,12 +1038,19 @@ static int write_output_volume_regs(const struct device *dev, uint8_t dac_vol, u
 					dev, 0, right_mixer_reg(data->output_right), routing_vol));
 }
 
-static int apply_output_volume_regs(const struct device *dev, uint8_t dac_vol, uint8_t routing_vol)
+int tlv320aic3104_out_set_volume(const struct device *dev, int vol)
 {
 	struct tlv320aic3104_data *data = dev->data;
+	uint8_t atten;
 
-	data->last_dac_vol = dac_vol;
-	data->last_routing_vol = routing_vol;
+	if (!IN_RANGE(vol, -CODEC_VOLUME_ATTEN_MAX, CODEC_VOLUME_GAIN_MAX)) {
+		return -EINVAL;
+	}
+
+	atten = (uint8_t)MAX(-vol, 0);
+	data->last_dac_vol = atten;
+	data->last_routing_vol = DAC_TO_OUT_ROUTED_0DB | atten;
+	data->last_output_gain = (uint8_t)MAX(vol, 0);
 
 	/* When muted this mutes again, so an earlier mute that failed cannot stay unnoticed */
 	if (!data->output_running) {
@@ -1029,24 +1058,6 @@ static int apply_output_volume_regs(const struct device *dev, uint8_t dac_vol, u
 	}
 
 	return write_output_level(dev);
-}
-
-int tlv320aic3104_out_set_volume(const struct device *dev, int vol)
-{
-	uint8_t dac_vol;
-	uint8_t routing_vol;
-	int db;
-
-	if ((vol > 0) || (vol < -CODEC_VOLUME_ATTEN_MAX)) {
-		return -EINVAL;
-	}
-
-	db = CLAMP(-vol, 0, CODEC_VOLUME_ATTEN_MAX);
-
-	dac_vol = (uint8_t)db;
-	routing_vol = DAC_TO_OUT_ROUTED_0DB | (uint8_t)db;
-
-	return apply_output_volume_regs(dev, dac_vol, routing_vol);
 }
 
 int tlv320aic3104_out_set_mute(const struct device *dev, bool mute)
