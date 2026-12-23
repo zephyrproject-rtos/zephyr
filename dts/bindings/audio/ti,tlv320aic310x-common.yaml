@@ -13,6 +13,26 @@ properties:
       its RESET pin after power-up. Leave this out only on a board that
       gives that pulse itself, for example from an RC network.
 
+  iovdd-supply:
+    type: phandle
+    description: |
+      Regulator of the digital I/O supply. The driver switches the given
+      supplies on in the order IOVDD, AVDD, DRVDD, DVDD, and off in the
+      reverse order. On a board that feeds IOVDD and DVDD from one
+      regulator, give it as dvdd-supply only.
+
+  avdd-supply:
+    type: phandle
+    description: Regulator of the analog supply
+
+  drvdd-supply:
+    type: phandle
+    description: Regulator of the output driver supply
+
+  dvdd-supply:
+    type: phandle
+    description: Regulator of the digital core supply
+
   clocks:
     description: |
       MCLK provider. With it, audio_codec_configure() takes the MCLK rate

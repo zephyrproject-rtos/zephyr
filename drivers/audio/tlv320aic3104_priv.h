@@ -218,10 +218,22 @@ struct tlv320aic3104_agc_regs {
 	uint8_t debounce;
 };
 
+/* Supplies in the order in which they are switched on (SLAS510G section 12) */
+enum tlv320aic3104_supply {
+	TLV320AIC3104_IOVDD = 0,
+	TLV320AIC3104_AVDD = 1,
+	TLV320AIC3104_DRVDD = 2,
+	TLV320AIC3104_DVDD = 3,
+	TLV320AIC3104_SUPPLY_COUNT,
+};
+
 struct tlv320aic3104_config {
 	const struct tlv320aic3104_variant *variant;
 	struct i2c_dt_spec bus;
 	struct gpio_dt_spec reset_gpio;
+
+	/* Regulators, NULL for a supply that is not in devicetree */
+	const struct device *supplies[TLV320AIC3104_SUPPLY_COUNT];
 
 	/* Rate of a fixed-clock MCLK, 0 without one */
 	uint32_t mclk_fixed_hz;
@@ -266,6 +278,16 @@ struct tlv320aic3104_adc_state {
 
 struct tlv320aic3104_data {
 	struct k_mutex lock;
+
+	/* Supplies that this driver holds on, one bit each */
+	uint8_t supplies_on;
+	/* False while the supplies are off */
+	bool powered;
+	/* Set by a suspend and a resume, the one at boot included, until the next configure */
+	bool needs_configure;
+	/* The supplies were just switched on */
+	bool supplies_settling;
+
 	uint8_t page_cache;
 	uint8_t channel_mode;
 

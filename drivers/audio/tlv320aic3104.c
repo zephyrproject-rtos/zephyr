@@ -12,7 +12,9 @@
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/drivers/i2s.h>
+#include <zephyr/drivers/regulator.h>
 #include <zephyr/kernel.h>
+#include <zephyr/pm/device.h>
 #include <zephyr/sys/util.h>
 
 #include "tlv320aic3104_priv.h"
@@ -1539,6 +1541,11 @@ int tlv320aic3104_out_set_channel_mode(const struct device *dev, bool is_mono)
 #define CODEC_RESET_SETTLE_MS 1
 #define PAGE_CACHE_UNKNOWN    0xFFU
 
+/* A regulator driver need not wait until its output has settled */
+#define CODEC_SUPPLY_SETTLE_MS 5
+
+static int codec_pm_action(const struct device *dev, enum pm_device_action action);
+static bool has_supplies(const struct tlv320aic3104_config *cfg);
 static int codec_hw_reset(const struct device *dev);
 static int codec_soft_reset(const struct device *dev);
 static int write_channel_mode_regs(const struct device *dev, enum tlv320aic3104_channel_mode mode);
@@ -1586,7 +1593,15 @@ static int codec_initialize(const struct device *dev)
 		return -ENODEV;
 	}
 
+	for (size_t i = 0; i < ARRAY_SIZE(cfg->supplies); i++) {
+		if ((cfg->supplies[i] != NULL) && !device_is_ready(cfg->supplies[i])) {
+			LOG_ERR("Regulator %s not ready", cfg->supplies[i]->name);
+			return -ENODEV;
+		}
+	}
+
 	(void)k_mutex_init(&data->lock);
+	data->powered = !has_supplies(cfg);
 
 	data->page_cache = PAGE_CACHE_UNKNOWN;
 	data->adc[TLV320AIC3104_ADC_LEFT].input = cfg->input_left;
@@ -1598,7 +1613,7 @@ static int codec_initialize(const struct device *dev)
 	data->last_dac_vol = DAC_VOL_0DB;
 	data->last_routing_vol = DAC_TO_OUT_ROUTED_0DB;
 
-	return 0;
+	return pm_device_driver_init(dev, codec_pm_action);
 }
 
 static int write_init_regs(const struct device *dev, const struct init_reg *regs, size_t count)
@@ -1728,6 +1743,9 @@ static int codec_configure_locked(const struct device *dev, struct audio_codec_c
 	bool capture;
 	int ret;
 
+	if (!data->powered) {
+		return -ENODEV;
+	}
 	if (cfg == NULL) {
 		return -EINVAL;
 	}
@@ -1756,6 +1774,12 @@ static int codec_configure_locked(const struct device *dev, struct audio_codec_c
 	ret = codec_mclk_on(dev);
 	if (ret < 0) {
 		return ret;
+	}
+
+	if (data->supplies_settling) {
+		/* RESET stays low until the supplies are stable */
+		(void)k_msleep(CODEC_SUPPLY_SETTLE_MS);
+		data->supplies_settling = false;
 	}
 
 	if (dev_cfg->reset_gpio.port != NULL) {
@@ -1826,6 +1850,7 @@ static int codec_configure_locked(const struct device *dev, struct audio_codec_c
 		}
 	}
 	data->inputs_configured = capture;
+	data->needs_configure = false;
 
 	return 0;
 }
@@ -2062,6 +2087,175 @@ static int codec_route_output_locked(const struct device *dev, audio_channel_t c
 						: TLV320AIC3104_CHANNEL_STEREO);
 }
 
+static bool has_supplies(const struct tlv320aic3104_config *cfg)
+{
+	for (size_t i = 0; i < ARRAY_SIZE(cfg->supplies); i++) {
+		if (cfg->supplies[i] != NULL) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/* Every supply is held once, so the count of a shared regulator stays balanced */
+static int supplies_off(const struct device *dev)
+{
+	const struct tlv320aic3104_config *cfg = dev->config;
+	struct tlv320aic3104_data *data = dev->data;
+
+	if (!IS_ENABLED(CONFIG_AUDIO_TLV320AIC3104_REGULATOR)) {
+		return 0;
+	}
+
+	for (size_t i = ARRAY_SIZE(cfg->supplies); i > 0U; i--) {
+		const uint8_t bit = (uint8_t)BIT(i - 1U);
+		int ret;
+
+		if ((data->supplies_on & bit) == 0U) {
+			continue;
+		}
+		ret = regulator_disable(cfg->supplies[i - 1U]);
+		if (ret < 0) {
+			/* The supplies before this one must not go off first */
+			return ret;
+		}
+		data->supplies_on &= (uint8_t)~bit;
+	}
+
+	return 0;
+}
+
+/* No sleep between the supplies: DVDD must follow AVDD within 5 ms (SLAS510G Table 12-1) */
+static int supplies_on(const struct device *dev)
+{
+	const struct tlv320aic3104_config *cfg = dev->config;
+	struct tlv320aic3104_data *data = dev->data;
+
+	if (!IS_ENABLED(CONFIG_AUDIO_TLV320AIC3104_REGULATOR)) {
+		return 0;
+	}
+
+	for (size_t i = 0; i < ARRAY_SIZE(cfg->supplies); i++) {
+		const uint8_t bit = (uint8_t)BIT(i);
+		int ret;
+
+		if ((cfg->supplies[i] == NULL) || ((data->supplies_on & bit) != 0U)) {
+			continue;
+		}
+		ret = regulator_enable(cfg->supplies[i]);
+		if (ret < 0) {
+			const int off_ret = supplies_off(dev);
+
+			if (off_ret < 0) {
+				LOG_ERR("Failed to switch the supplies off again: %d", off_ret);
+			}
+			return ret;
+		}
+		data->supplies_on |= bit;
+	}
+	data->supplies_settling = true;
+
+	return 0;
+}
+
+static int assert_reset(const struct device *dev)
+{
+	const struct tlv320aic3104_config *cfg = dev->config;
+
+	if (cfg->reset_gpio.port == NULL) {
+		return 0;
+	}
+
+	return gpio_pin_configure_dt(&cfg->reset_gpio, GPIO_OUTPUT_ACTIVE);
+}
+
+static int codec_resume_locked(const struct device *dev)
+{
+	struct tlv320aic3104_data *data = dev->data;
+	int ret;
+
+	ret = assert_reset(dev);
+	if (ret < 0) {
+		return ret;
+	}
+	data->needs_configure = true;
+	ret = supplies_on(dev);
+	data->powered = (ret == 0);
+
+	return ret;
+}
+
+static int codec_suspend_locked(const struct device *dev)
+{
+	struct tlv320aic3104_data *data = dev->data;
+	int ret;
+
+	if (data->input_running || data->output_running) {
+		return -EBUSY;
+	}
+
+	ret = assert_reset(dev);
+	if (ret < 0) {
+		return ret;
+	}
+	data->needs_configure = true;
+
+	ret = supplies_off(dev);
+	if (ret < 0) {
+		/* The device stays active, so a configure must be able to start it again */
+		const int on_ret = supplies_on(dev);
+
+		if (on_ret < 0) {
+			LOG_ERR("Failed to switch the supplies on again: %d", on_ret);
+		}
+		data->powered = (on_ret == 0);
+		return ret;
+	}
+	data->powered = false;
+
+	return 0;
+}
+
+static int codec_pm_action(const struct device *dev, enum pm_device_action action)
+{
+	const struct tlv320aic3104_config *cfg = dev->config;
+	struct tlv320aic3104_data *data = dev->data;
+	int ret;
+
+	switch (action) {
+	case PM_DEVICE_ACTION_RESUME:
+		if (!has_supplies(cfg)) {
+			return 0;
+		}
+		(void)k_mutex_lock(&data->lock, K_FOREVER);
+		ret = codec_resume_locked(dev);
+		(void)k_mutex_unlock(&data->lock);
+		return ret;
+	case PM_DEVICE_ACTION_SUSPEND:
+		if (!has_supplies(cfg)) {
+			return -ENOTSUP;
+		}
+		/* The idle thread can suspend devices and must not wait */
+		if (k_mutex_lock(&data->lock, K_NO_WAIT) < 0) {
+			return -EBUSY;
+		}
+		ret = codec_suspend_locked(dev);
+		(void)k_mutex_unlock(&data->lock);
+		return ret;
+	default:
+		return -ENOTSUP;
+	}
+}
+
+/* 0 when the codec can take a call other than configure */
+static int check_ready(const struct device *dev)
+{
+	const struct tlv320aic3104_data *data = dev->data;
+
+	return (data->powered && !data->needs_configure) ? 0 : -ENODEV;
+}
+
 static void codec_unlock(const struct device *dev)
 {
 	struct tlv320aic3104_data *data = dev->data;
@@ -2108,7 +2302,10 @@ static int codec_set_property(const struct device *dev, audio_property_t propert
 	int ret;
 
 	(void)k_mutex_lock(&data->lock, K_FOREVER);
-	ret = codec_set_property_locked(dev, property, channel, val);
+	ret = check_ready(dev);
+	if (ret == 0) {
+		ret = codec_set_property_locked(dev, property, channel, val);
+	}
 	codec_unlock(dev);
 
 	return ret;
@@ -2120,7 +2317,10 @@ static int codec_start(const struct device *dev, audio_dai_dir_t dir)
 	int ret;
 
 	(void)k_mutex_lock(&data->lock, K_FOREVER);
-	ret = codec_start_locked(dev, dir);
+	ret = check_ready(dev);
+	if (ret == 0) {
+		ret = codec_start_locked(dev, dir);
+	}
 	codec_unlock(dev);
 
 	return ret;
@@ -2132,7 +2332,10 @@ static int codec_stop(const struct device *dev, audio_dai_dir_t dir)
 	int ret;
 
 	(void)k_mutex_lock(&data->lock, K_FOREVER);
-	ret = codec_stop_locked(dev, dir);
+	ret = check_ready(dev);
+	if (ret == 0) {
+		ret = codec_stop_locked(dev, dir);
+	}
 	codec_unlock(dev);
 
 	return ret;
@@ -2144,7 +2347,10 @@ static int codec_route_input(const struct device *dev, audio_channel_t channel, 
 	int ret;
 
 	(void)k_mutex_lock(&data->lock, K_FOREVER);
-	ret = tlv320aic3104_in_route_input(dev, channel, input);
+	ret = check_ready(dev);
+	if (ret == 0) {
+		ret = tlv320aic3104_in_route_input(dev, channel, input);
+	}
 	codec_unlock(dev);
 
 	return ret;
@@ -2156,7 +2362,10 @@ static int codec_route_output(const struct device *dev, audio_channel_t channel,
 	int ret;
 
 	(void)k_mutex_lock(&data->lock, K_FOREVER);
-	ret = codec_route_output_locked(dev, channel, output);
+	ret = check_ready(dev);
+	if (ret == 0) {
+		ret = codec_route_output_locked(dev, channel, output);
+	}
 	codec_unlock(dev);
 
 	return ret;
@@ -2168,7 +2377,10 @@ static int codec_clear_errors(const struct device *dev)
 	int ret;
 
 	(void)k_mutex_lock(&data->lock, K_FOREVER);
-	ret = tlv320aic3104_fault_clear(dev);
+	ret = check_ready(dev);
+	if (ret == 0) {
+		ret = tlv320aic3104_fault_clear(dev);
+	}
 	codec_unlock(dev);
 
 	return ret;
@@ -2193,7 +2405,10 @@ int tlv320aic3104_agc_set(const struct device *dev, audio_channel_t channel,
 	int ret;
 
 	(void)k_mutex_lock(&data->lock, K_FOREVER);
-	ret = agc_set_locked(dev, channel, agc);
+	ret = check_ready(dev);
+	if (ret == 0) {
+		ret = agc_set_locked(dev, channel, agc);
+	}
 	codec_unlock(dev);
 
 	return ret;
@@ -2205,7 +2420,10 @@ int tlv320aic3104_agc_gain_get(const struct device *dev, audio_channel_t channel
 	int ret;
 
 	(void)k_mutex_lock(&data->lock, K_FOREVER);
-	ret = agc_gain_get_locked(dev, channel, gain);
+	ret = check_ready(dev);
+	if (ret == 0) {
+		ret = agc_gain_get_locked(dev, channel, gain);
+	}
 	codec_unlock(dev);
 
 	return ret;
@@ -2217,7 +2435,10 @@ static void codec_start_output(const struct device *dev)
 	int ret;
 
 	(void)k_mutex_lock(&data->lock, K_FOREVER);
-	ret = tlv320aic3104_out_start(dev);
+	ret = check_ready(dev);
+	if (ret == 0) {
+		ret = tlv320aic3104_out_start(dev);
+	}
 	codec_unlock(dev);
 
 	if (ret < 0) {
@@ -2231,7 +2452,10 @@ static void codec_stop_output(const struct device *dev)
 	int ret;
 
 	(void)k_mutex_lock(&data->lock, K_FOREVER);
-	ret = tlv320aic3104_out_stop(dev);
+	ret = check_ready(dev);
+	if (ret == 0) {
+		ret = tlv320aic3104_out_stop(dev);
+	}
 	codec_unlock(dev);
 
 	if (ret < 0) {
@@ -2272,6 +2496,10 @@ static DEVICE_API(audio_codec, codec_driver_api) = {
 
 #define TLV320AIC3104_MCLK_SUBSYS(inst)                                                            \
 	((clock_control_subsys_t)(uintptr_t)DT_INST_PHA_BY_NAME_OR(inst, clocks, mclk, name, 0))
+
+#define TLV320AIC3104_SUPPLY(inst, prop)                                                           \
+	COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, prop),                                             \
+		    (DEVICE_DT_GET(DT_INST_PHANDLE(inst, prop))), (NULL))
 
 /* The enums of the AGC properties list the values in the order of their codes */
 #define TLV320AIC3104_AGC_CTRL_A(inst)                                                             \
@@ -2316,11 +2544,19 @@ static DEVICE_API(audio_codec, codec_driver_api) = {
 		     "agc-max-gain must be 0 to 595 in steps of 5");                               \
 	BUILD_ASSERT(TLV320AIC3104_IS_NOISE_THRESHOLD(DT_INST_PROP(inst, agc_noise_threshold)),    \
 		     "agc-noise-threshold must be 0 or an even number from 30 to 90");             \
+	PM_DEVICE_DT_INST_DEFINE(inst, codec_pm_action);                                           \
 	static struct tlv320aic3104_data part##_data_##inst;                                       \
 	static const struct tlv320aic3104_config part##_config_##inst = {                          \
 		.variant = &part##_variant,                                                        \
 		.bus = I2C_DT_SPEC_INST_GET(inst),                                                 \
 		.reset_gpio = GPIO_DT_SPEC_INST_GET_OR(inst, reset_gpios, {0}),                    \
+		.supplies =                                                                        \
+			{                                                                          \
+				[TLV320AIC3104_IOVDD] = TLV320AIC3104_SUPPLY(inst, iovdd_supply),  \
+				[TLV320AIC3104_AVDD] = TLV320AIC3104_SUPPLY(inst, avdd_supply),    \
+				[TLV320AIC3104_DRVDD] = TLV320AIC3104_SUPPLY(inst, drvdd_supply),  \
+				[TLV320AIC3104_DVDD] = TLV320AIC3104_SUPPLY(inst, dvdd_supply),    \
+			},                                                                         \
 		.mclk_fixed_hz = TLV320AIC3104_MCLK_FIXED_HZ(inst),                                \
 		.mclk_dev = TLV320AIC3104_MCLK_DEV(inst),                                          \
 		.mclk_subsys = TLV320AIC3104_MCLK_SUBSYS(inst),                                    \
@@ -2335,9 +2571,9 @@ static DEVICE_API(audio_codec, codec_driver_api) = {
 		.agc = TLV320AIC3104_AGC(inst),                                                    \
 		.hprcom_vcm_output = DT_INST_PROP(inst, hprcom_vcm_output),                        \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(inst, codec_initialize, NULL, &part##_data_##inst,                   \
-			      &part##_config_##inst, POST_KERNEL,                                  \
-			      CONFIG_AUDIO_CODEC_INIT_PRIORITY, &codec_driver_api);
+	DEVICE_DT_INST_DEFINE(inst, codec_initialize, PM_DEVICE_DT_INST_GET(inst),                 \
+			      &part##_data_##inst, &part##_config_##inst, POST_KERNEL,             \
+			      CONFIG_AUDIO_TLV320AIC3104_INIT_PRIORITY, &codec_driver_api);
 
 #define DT_DRV_COMPAT ti_tlv320aic3104
 #if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)

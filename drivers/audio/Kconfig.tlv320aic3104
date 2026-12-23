@@ -71,3 +71,35 @@ config AUDIO_TLV320AIC3104
 	  from within that call. The headphone drivers limit the current while
 	  the short lasts, and playback resumes by itself when it is gone.
 	  audio_codec_clear_errors() only forgets the error.
+
+	  With supply properties in devicetree, the driver switches the codec
+	  supplies on at boot. With PM_DEVICE a suspend switches them off; it
+	  returns -EBUSY while a stream runs. After boot and after a resume
+	  calls that need the codec return -ENODEV and change nothing until
+	  audio_codec_configure(). With reset-gpios the codec stays in reset
+	  until then. The volumes, terminals and AGC set before a suspend come
+	  back with that configure.
+
+if AUDIO_TLV320AIC3104
+
+config AUDIO_TLV320AIC3104_REGULATOR
+	def_bool $(dt_compat_any_has_prop,$(DT_COMPAT_TI_TLV320AIC3104),iovdd-supply) || \
+		$(dt_compat_any_has_prop,$(DT_COMPAT_TI_TLV320AIC3106),iovdd-supply) || \
+		$(dt_compat_any_has_prop,$(DT_COMPAT_TI_TLV320AIC3104),avdd-supply) || \
+		$(dt_compat_any_has_prop,$(DT_COMPAT_TI_TLV320AIC3106),avdd-supply) || \
+		$(dt_compat_any_has_prop,$(DT_COMPAT_TI_TLV320AIC3104),drvdd-supply) || \
+		$(dt_compat_any_has_prop,$(DT_COMPAT_TI_TLV320AIC3106),drvdd-supply) || \
+		$(dt_compat_any_has_prop,$(DT_COMPAT_TI_TLV320AIC3104),dvdd-supply) || \
+		$(dt_compat_any_has_prop,$(DT_COMPAT_TI_TLV320AIC3106),dvdd-supply)
+	select REGULATOR
+
+config AUDIO_TLV320AIC3104_INIT_PRIORITY
+	int "TLV320AIC3104 and TLV320AIC3106 init priority"
+	default 89 if AUDIO_TLV320AIC3104_REGULATOR
+	default AUDIO_CODEC_INIT_PRIORITY
+	help
+	  Init priority of the driver. It must be greater than the init
+	  priorities of the I2C bus, of the reset GPIO and of the regulators
+	  that supply the codec.
+
+endif # AUDIO_TLV320AIC3104

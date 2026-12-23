@@ -114,6 +114,8 @@ struct tlv320aic3104_agc {
  * @retval 0 Success
  * @retval -EINVAL @p agc is NULL or holds a value that is not listed. Nothing has changed.
  * @retval -ENOTSUP The channel is not one of the above
+ * @retval -ENODEV The codec has supplies in devicetree and is suspended, or not configured since
+ *         boot or resume. Nothing has changed.
  * @retval -errno Other negative errno code of a failed I2C transfer. The AGC of the channel that
  *         failed is off, or keeps its old setting when it could not be switched off.
  */
@@ -134,6 +136,8 @@ int tlv320aic3104_agc_set(const struct device *dev, audio_channel_t channel,
  * @retval 0 Success
  * @retval -EINVAL @p gain is NULL or @p channel is AUDIO_CHANNEL_ALL
  * @retval -ENOTSUP The channel is not one of the above
+ * @retval -ENODEV The codec has supplies in devicetree and is suspended, or not configured since
+ *         boot or resume
  * @retval -ENODATA The AGC of the channel is off or capture does not run
  * @retval -errno Other negative errno code of a failed I2C transfer
  */

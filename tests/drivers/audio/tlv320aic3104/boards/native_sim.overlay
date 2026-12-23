@@ -17,6 +17,18 @@
 		output-rate = <12288000>;
 	};
 
+	fake_regulators: fake-regulators {
+		compatible = "zephyr,fake-regulator";
+
+		reg_iovdd: IOVDD {};
+
+		reg_avdd: AVDD {};
+
+		reg_drvdd: DRVDD {};
+
+		reg_dvdd: DVDD {};
+	};
+
 	i2c_emul_bus: i2c_emul@60000000 {
 		compatible = "zephyr,i2c-emul-controller";
 		reg = <0x60000000 0x1>;
@@ -213,6 +225,17 @@
 			agc-noise-hysteresis = <3>;
 			agc-noise-debounce-us = <128000>;
 			agc-signal-debounce-us = <32000>;
+			status = "okay";
+		};
+
+		tlv320aic3104_supplies: tlv320aic3104@31 {
+			compatible = "ti,tlv320aic3104";
+			reg = <0x31>;
+			reset-gpios = <&fake_gpio 1 GPIO_ACTIVE_LOW>;
+			iovdd-supply = <&reg_iovdd>;
+			avdd-supply = <&reg_avdd>;
+			drvdd-supply = <&reg_drvdd>;
+			dvdd-supply = <&reg_dvdd>;
 			status = "okay";
 		};
 	};

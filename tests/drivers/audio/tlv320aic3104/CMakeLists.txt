@@ -26,6 +26,7 @@ target_sources(app PRIVATE
     src/test_no_reset_gpio.c
     src/test_output_fail.c
     src/test_pga_gain.c
+    src/test_power.c
     src/test_read_path.c
     src/test_volume_restore.c
     src/test_configure_fail.c
