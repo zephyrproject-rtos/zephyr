@@ -62,7 +62,6 @@ tests:
       - CONFIG_ISR_TABLES_LOCAL_DECLARATION=y
       - CONFIG_LTO=y
     integration_platforms:
-      - qemu_x86
       - mps2/an385
   kernel.common.lto.singlethreaded:
     platform_key:
@@ -75,5 +74,4 @@ tests:
       - CONFIG_LTO=y
       - CONFIG_LTO_SINGLE_THREADED=y
     integration_platforms:
-      - qemu_x86
       - mps2/an385
