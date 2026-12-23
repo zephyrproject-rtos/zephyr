@@ -1,0 +1,15 @@
+# Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: vim3
+name: Khadas VIM3 Basic
+type: mcu
+arch: arm64
+toolchain:
+  - zephyr
+  - cross-compile
+ram: 65536
+vendor: khadas
+supported:
+  - serial
+  - uart
