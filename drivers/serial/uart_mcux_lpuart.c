@@ -1527,7 +1527,7 @@ static int mcux_lpuart_configure_init(const struct device *dev, const struct uar
 	LPUART_GetDefaultConfig(&uart_config);
 
 	ret = mcux_lpuart_configure_basic(cfg, &uart_config);
-	if (ret == 0 && IS_ENABLED(LPUART_HAS_MODEM)) {
+	if (ret == 0 && enable && IS_ENABLED(LPUART_HAS_MODEM)) {
 		ret = mcux_lpuart_config_pinctrl(dev, cfg->flow_ctrl);
 	}
 	if (ret) {
@@ -1804,11 +1804,16 @@ static int mcux_lpuart_pm_turn_on(const struct device *dev)
 
 static int mcux_lpuart_pm_resume(const struct device *dev)
 {
+	struct mcux_lpuart_data *data = dev->data;
 	LPUART_Type *base = get_base(dev);
 	uint32_t enable_mask = LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK;
+	int ret = mcux_lpuart_config_pinctrl(dev, data->uart_config.flow_ctrl);
+
+	if (ret != 0) {
+		return ret;
+	}
 
 #ifdef CONFIG_PM_DEVICE
-	struct mcux_lpuart_data *data = dev->data;
 	unsigned int key = irq_lock();
 
 	enable_mask = data->pm_saved_enable;
@@ -1864,11 +1869,6 @@ static int mcux_lpuart_init(const struct device *dev)
 #endif
 
 	err = pm_device_driver_init(dev, mcux_lpuart_pm_action);
-	if (err < 0) {
-		return err;
-	}
-
-	err = mcux_lpuart_config_pinctrl(dev, config->flow_ctrl);
 	if (err < 0) {
 		return err;
 	}
