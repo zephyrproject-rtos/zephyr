@@ -1,0 +1,38 @@
+# Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Doorbell mailbox of a Qualcomm Hexagon subsystem that has no IPCC.
+
+  reg points at the write-only QDSP6SS IPC register. Writing bit n raises
+  interrupt n at the other processors, so the TX channel is the bit number.
+
+  Each incoming doorbell has its own rising edge interrupt. The RX channel
+  selects one of them by its index in interrupts.
+
+compatible: "qcom,q6ss-ipc"
+
+include: [base.yaml, mailbox-controller.yaml]
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  "#mbox-cells":
+    const: 1
+
+mbox-cells:
+  - channel
+
+examples:
+  - |
+    /* QRB2210 ADSP. APPS doorbells come in on L2VIC 46 and 8 (HVM vIRQ 78 and 40) */
+    ipc: mailbox@a488000 {
+        compatible = "qcom,q6ss-ipc";
+        reg = <0x0a488000 0x4>;
+        interrupts = <78 0>, <40 0>;
+        #mbox-cells = <1>;
+    };
