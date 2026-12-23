@@ -84,6 +84,41 @@
 			bias-pull-up;
 		};
 	};
+
+	/*
+	 * On PC11 (SCK), PC7 (SDO), PC8 (SDI) and PC12 (CS0), which the SD card interface
+	 * can use instead
+	 */
+	spi1_default: spi1_default {
+		group1 {
+			pinmux = <BAO1X_PINMUX(BAO1X_PORT_C, 11, BAO1X_FUNC_AF1)>,
+				 <BAO1X_PINMUX(BAO1X_PORT_C, 7, BAO1X_FUNC_AF1)>,
+				 <BAO1X_PINMUX(BAO1X_PORT_C, 12, BAO1X_FUNC_AF1)>;
+			output-enable;
+		};
+
+		group2 {
+			pinmux = <BAO1X_PINMUX(BAO1X_PORT_C, 8, BAO1X_FUNC_AF1)>;
+			input-enable;
+			bias-pull-up;
+		};
+	};
+
+	/* On PC0 (SCK), PC1 (SDO), PC2 (SDI) and PC3 (CS0) */
+	spi2_default: spi2_default {
+		group1 {
+			pinmux = <BAO1X_PINMUX(BAO1X_PORT_C, 0, BAO1X_FUNC_AF2)>,
+				 <BAO1X_PINMUX(BAO1X_PORT_C, 1, BAO1X_FUNC_AF2)>,
+				 <BAO1X_PINMUX(BAO1X_PORT_C, 3, BAO1X_FUNC_AF2)>;
+			output-enable;
+		};
+
+		group2 {
+			pinmux = <BAO1X_PINMUX(BAO1X_PORT_C, 2, BAO1X_FUNC_AF2)>;
+			input-enable;
+			bias-pull-up;
+		};
+	};
 };
 
 &uart2 {
@@ -99,5 +134,17 @@
 };
 
 &gpioc {
+	status = "okay";
+};
+
+/* Shares its pins with the SD card interface */
+&spi1 {
+	pinctrl-0 = <&spi1_default>;
+	pinctrl-names = "default";
+};
+
+&spi2 {
+	pinctrl-0 = <&spi2_default>;
+	pinctrl-names = "default";
 	status = "okay";
 };
