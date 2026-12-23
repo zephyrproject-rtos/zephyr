@@ -614,6 +614,50 @@ S32 Debug Probe OS Upgrade Procedure
 Refer to the “Reprogramming S32 Debug Probe Firmware Images” chapter
 in the `S32 Debug Probe User Guide`_ to upgrade the OS of the S32DebugProbe.
 
+.. _runner_spsdk:
+
+NXP SPSDK Host Tools
+********************
+
+NXP's `SPSDK`_ provides ``blhost`` and ``nxpuuu``, which the ``spsdk`` west runner uses to flash
+boards without a debug probe. SPSDK is installed with ``pip install spsdk``. The runner picks the
+tool from the arguments the board gives:
+
+- ``blhost`` communicates with the ROM bootloader of NXP MCUs over USB or a serial port. It is
+  used when the board gives ``--pid`` or ``--port``.
+- ``nxpuuu`` loads boot images on i.MX application processors over USB. It is used when the board
+  gives ``--family``, ``--bootloader``, ``--flashbin`` and ``--containers``.
+
+A board selects the runner and its arguments in its :file:`board.cmake`, for example:
+
+.. code-block:: cmake
+
+   board_runner_args(spsdk "--pid=0x15a2:0x0073")
+   include(${ZEPHYR_BASE}/boards/common/spsdk.board.cmake)
+
+Flashing with spsdk
+-------------------
+
+Once the board runs its ROM bootloader, flash it with:
+
+.. code-block:: console
+
+   west flash -r spsdk
+
+With ``blhost``, the runner waits up to 30 seconds for the bootloader (``--bootloader-timeout``),
+erases only the flash the image needs, so that data stored behind it is kept, writes the image and
+resets the board. ``--erase`` erases all of the flash instead. For a bootloader on a serial port,
+use ``--port`` and ``--baud-rate`` instead of ``--pid``. To flash an image other than the build
+output, such as a release image, pass a ``.bin`` file with ``--file``.
+
+With several boards connected, select one with ``--dev-id`` and its device path or name, as listed
+by ``nxpdevscan``. ``--recover`` erases all of the flash and disables flash security first, which
+a board with secured flash needs before it can be flashed again.
+
+Supported west commands:
+
+1. flash
+
 .. _runner_probe_rs:
 
 probe-rs Debug Host Tools
@@ -959,3 +1003,6 @@ EWARM 10.10 or newer.
 
 .. _Alif Security Toolkit User Guide:
    https://alifsemi.com/download/AUGD0005
+
+.. _SPSDK:
+   https://pypi.org/project/spsdk
