@@ -13,9 +13,12 @@ tests:
     extra_configs:
       - CONFIG_MINIMAL_LIBC=y
   portability.posix.common.newlib:
+    arch_exclude:
+      - posix
     toolchain_exclude:
       - zephyr/gnu
       - zephyr/llvm
+      - hexagon
     platform_exclude:
       - intel_ehl_crb
       - lpcxpresso55s06

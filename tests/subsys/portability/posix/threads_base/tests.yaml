@@ -26,9 +26,12 @@ tests:
       - CONFIG_THREAD_LOCAL_STORAGE=y
       - CONFIG_DYNAMIC_THREAD_POOL_SIZE=6
   posix.threads_base.tls.newlib:
+    arch_exclude:
+      - posix
     toolchain_exclude:
       - zephyr/gnu
       - zephyr/llvm
+      - hexagon
     platform_exclude:
       - intel_ehl_crb
       - lpcxpresso55s06

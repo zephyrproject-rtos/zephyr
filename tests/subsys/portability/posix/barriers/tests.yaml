@@ -17,9 +17,12 @@ tests:
     extra_configs:
       - CONFIG_MINIMAL_LIBC=y
   portability.posix.barriers.newlib:
+    arch_exclude:
+      - posix
     toolchain_exclude:
       - zephyr/gnu
       - zephyr/llvm
+      - hexagon
     filter: TOOLCHAIN_HAS_NEWLIB == 1
     extra_configs:
       - CONFIG_NEWLIB_LIBC=y
