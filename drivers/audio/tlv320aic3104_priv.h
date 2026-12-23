@@ -138,6 +138,21 @@ extern "C" {
 /* The left MIC1/LINE1 pin on the right ADC */
 #define MIC1L_TO_RADC_CTRL 0x18U
 
+/* AGC of each ADC: control registers A, B and C follow each other */
+#define LEFT_AGC_CTRL_A          0x1AU
+#define RIGHT_AGC_CTRL_A         0x1DU
+#define LEFT_AGC_GAIN            0x20U
+#define RIGHT_AGC_GAIN           0x21U
+#define LEFT_AGC_DEBOUNCE        0x22U
+#define RIGHT_AGC_DEBOUNCE       0x23U
+#define AGC_ENABLE               0x80U
+#define AGC_TARGET_SHIFT         4U
+#define AGC_ATTACK_SHIFT         2U
+#define AGC_MAX_GAIN_SHIFT       1U
+#define AGC_HYSTERESIS_SHIFT     6U
+#define AGC_NOISE_SHIFT          1U
+#define AGC_NOISE_DEBOUNCE_SHIFT 3U
+
 /* TLV320AIC3106 only, reserved on the TLV320AIC3104 */
 #define AIC3106_LINE2L_TO_LADC 0x14U
 #define AIC3106_LINE2R_TO_RADC 0x17U
@@ -195,6 +210,14 @@ struct tlv320aic3104_variant {
 	bool has_line2_adc;
 };
 
+/* AGC setting of one ADC as register values */
+struct tlv320aic3104_agc_regs {
+	uint8_t ctrl_a;
+	uint8_t ctrl_b;
+	uint8_t ctrl_c;
+	uint8_t debounce;
+};
+
 struct tlv320aic3104_config {
 	const struct tlv320aic3104_variant *variant;
 	struct i2c_dt_spec bus;
@@ -219,6 +242,9 @@ struct tlv320aic3104_config {
 	/* PGA gain after boot, in steps of 0.5 dB */
 	uint8_t adc_pga;
 
+	/* AGC of both ADCs after boot */
+	struct tlv320aic3104_agc_regs agc;
+
 	bool hprcom_vcm_output;
 };
 
@@ -233,8 +259,9 @@ struct tlv320aic3104_adc_state {
 	uint8_t input;
 	/* Input level control, in steps of -1.5 dB */
 	uint8_t atten;
-	/* PGA gain, in steps of 0.5 dB */
+	/* PGA gain without AGC, in steps of 0.5 dB */
 	uint8_t pga;
+	struct tlv320aic3104_agc_regs agc;
 };
 
 struct tlv320aic3104_data {
@@ -324,6 +351,8 @@ int tlv320aic3104_in_set_line2_routing(const struct device *dev, bool is_mono);
 int tlv320aic3104_in_route_input(const struct device *dev, audio_channel_t channel, uint32_t input);
 
 int tlv320aic3104_in_set_volume(const struct device *dev, audio_channel_t channel, int gain_didb);
+
+int tlv320aic3104_in_write_agc(const struct device *dev);
 
 int tlv320aic3104_in_start(const struct device *dev);
 

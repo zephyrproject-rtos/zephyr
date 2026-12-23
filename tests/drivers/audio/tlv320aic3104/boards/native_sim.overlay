@@ -192,6 +192,29 @@
 			right-capture-input = "line1";
 			status = "okay";
 		};
+
+		tlv320aic3104_agc: tlv320aic3104@2f {
+			compatible = "ti,tlv320aic3104";
+			reg = <0x2f>;
+			reset-gpios = <&gpio0 0 GPIO_ACTIVE_LOW>;
+			status = "okay";
+		};
+
+		tlv320aic3106_agc_dt: tlv320aic3106@30 {
+			compatible = "ti,tlv320aic3106";
+			reg = <0x30>;
+			reset-gpios = <&gpio0 0 GPIO_ACTIVE_LOW>;
+			agc-enable;
+			agc-target-level = <240>;
+			agc-max-gain = <300>;
+			agc-attack-time-ms = <11>;
+			agc-decay-time-ms = <500>;
+			agc-noise-threshold = <90>;
+			agc-noise-hysteresis = <3>;
+			agc-noise-debounce-us = <128000>;
+			agc-signal-debounce-us = <32000>;
+			status = "okay";
+		};
 	};
 
 	fake_gpio: gpio@70000000 {

@@ -576,6 +576,9 @@ struct adc_side {
 	uint8_t line1_reg;
 	uint8_t mic1l_reg;
 	uint8_t aic3106_line2_reg;
+	uint8_t agc_reg;
+	uint8_t agc_gain_reg;
+	uint8_t agc_debounce_reg;
 };
 
 static const struct adc_side k_adc_left = {
@@ -587,6 +590,9 @@ static const struct adc_side k_adc_left = {
 	/* The left ADC has one connection to the pin */
 	.mic1l_reg = LINE1L_TO_LADC_CTRL,
 	.aic3106_line2_reg = AIC3106_LINE2L_TO_LADC,
+	.agc_reg = LEFT_AGC_CTRL_A,
+	.agc_gain_reg = LEFT_AGC_GAIN,
+	.agc_debounce_reg = LEFT_AGC_DEBOUNCE,
 };
 
 static const struct adc_side k_adc_right = {
@@ -597,6 +603,9 @@ static const struct adc_side k_adc_right = {
 	.line1_reg = LINE1R_TO_RADC_CTRL,
 	.mic1l_reg = MIC1L_TO_RADC_CTRL,
 	.aic3106_line2_reg = AIC3106_LINE2R_TO_RADC,
+	.agc_reg = RIGHT_AGC_CTRL_A,
+	.agc_gain_reg = RIGHT_AGC_GAIN,
+	.agc_debounce_reg = RIGHT_AGC_DEBOUNCE,
 };
 
 static uint8_t line2_adc_val(const struct adc_side *side, uint8_t atten, bool is_mono)
@@ -808,6 +817,19 @@ static int write_pga(const struct device *dev, const struct adc_side *side)
 	return tlv320aic3104_bus_write_reg(dev, 0, side->pga_reg, data->adc[side->adc].pga);
 }
 
+static bool agc_is_on(const struct tlv320aic3104_adc_state *adc)
+{
+	return (adc->agc.ctrl_a & AGC_ENABLE) != 0U;
+}
+
+/* While the AGC runs, the volume waits in the driver state until it is switched off */
+static int write_pga_volume(const struct device *dev, const struct adc_side *side)
+{
+	const struct tlv320aic3104_data *data = dev->data;
+
+	return agc_is_on(&data->adc[side->adc]) ? 0 : write_pga(dev, side);
+}
+
 static int set_side_volume(const struct device *dev, const struct adc_side *side, int gain_didb)
 {
 	struct tlv320aic3104_data *data = dev->data;
@@ -828,10 +850,10 @@ static int set_side_volume(const struct device *dev, const struct adc_side *side
 		if (ret < 0) {
 			return ret;
 		}
-		return write_pga(dev, side);
+		return write_pga_volume(dev, side);
 	}
 
-	ret = write_pga(dev, side);
+	ret = write_pga_volume(dev, side);
 	if (ret < 0) {
 		return ret;
 	}
@@ -861,6 +883,264 @@ int tlv320aic3104_in_set_volume(const struct device *dev, audio_channel_t channe
 			return ret;
 		}
 	}
+
+	return 0;
+}
+
+#define AGC_TIME_CODE_COUNT      4U
+#define AGC_NOISE_MAX_DB         (-30)
+#define AGC_NOISE_MIN_DB         (-90)
+#define AGC_NOISE_STEP_DB        2
+#define AGC_HYSTERESIS_MAX_DB    3U
+#define AGC_HYSTERESIS_OFF       3U
+#define AGC_NOISE_DEBOUNCE_MAX   31U
+#define AGC_SIGNAL_DEBOUNCE_MAX  7U
+#define AGC_DEBOUNCE_LINEAR_CODE 8U
+#define AGC_DEBOUNCE_LINEAR_US   64000U
+#define AGC_GAIN_STEP_DIDB       5
+
+static int agc_time_code(const uint16_t *times, uint16_t time_ms)
+{
+	for (size_t i = 0; i < AGC_TIME_CODE_COUNT; i++) {
+		if (times[i] == time_ms) {
+			return (int)i;
+		}
+	}
+
+	return -EINVAL;
+}
+
+/* 0, then 0.5 ms doubled per code up to 32 ms, then multiples of 64 ms */
+static int agc_debounce_code(uint32_t debounce_us, uint8_t max_code)
+{
+	for (uint8_t code = 0; code <= max_code; code++) {
+		uint32_t us = 0U;
+
+		if (code >= AGC_DEBOUNCE_LINEAR_CODE) {
+			us = (code - AGC_DEBOUNCE_LINEAR_CODE + 1U) * AGC_DEBOUNCE_LINEAR_US;
+		} else if (code > 0U) {
+			us = 500U << (code - 1U);
+		} else {
+			/* No debounce */
+		}
+		if (us == debounce_us) {
+			return code;
+		}
+	}
+
+	return -EINVAL;
+}
+
+static int agc_noise_code(int threshold_db)
+{
+	if (threshold_db == 0) {
+		return 0;
+	}
+	if (!IN_RANGE(threshold_db, AGC_NOISE_MIN_DB, AGC_NOISE_MAX_DB) ||
+	    ((threshold_db % AGC_NOISE_STEP_DB) != 0)) {
+		return -EINVAL;
+	}
+
+	return ((AGC_NOISE_MAX_DB - threshold_db) / AGC_NOISE_STEP_DB) + 1;
+}
+
+static int agc_target_code(int target_didb)
+{
+	static const int16_t targets[] = {-55, -80, -100, -120, -140, -170, -200, -240};
+
+	for (size_t i = 0; i < ARRAY_SIZE(targets); i++) {
+		if (targets[i] == target_didb) {
+			return (int)i;
+		}
+	}
+
+	return -EINVAL;
+}
+
+static int agc_to_regs(const struct tlv320aic3104_agc *agc, struct tlv320aic3104_agc_regs *regs)
+{
+	static const uint16_t attack_ms[AGC_TIME_CODE_COUNT] = {8, 11, 16, 20};
+	static const uint16_t decay_ms[AGC_TIME_CODE_COUNT] = {100, 200, 400, 500};
+	const int target = agc_target_code(agc->target_level);
+	const int attack = agc_time_code(attack_ms, agc->attack_ms);
+	const int decay = agc_time_code(decay_ms, agc->decay_ms);
+	const int noise = agc_noise_code(agc->noise_threshold);
+	const int noise_debounce =
+		agc_debounce_code(agc->noise_debounce_us, AGC_NOISE_DEBOUNCE_MAX);
+	const int signal_debounce =
+		agc_debounce_code(agc->signal_debounce_us, AGC_SIGNAL_DEBOUNCE_MAX);
+	const uint8_t hysteresis =
+		(agc->noise_hysteresis == 0U) ? AGC_HYSTERESIS_OFF : agc->noise_hysteresis - 1U;
+
+	if (!agc->enable) {
+		*regs = (struct tlv320aic3104_agc_regs){0};
+		return 0;
+	}
+	if ((target < 0) || (attack < 0) || (decay < 0) || (noise < 0) || (noise_debounce < 0) ||
+	    (signal_debounce < 0) || (agc->noise_hysteresis > AGC_HYSTERESIS_MAX_DB) ||
+	    (agc->max_gain > ADC_PGA_GAIN_MAX_DIDB) || ((agc->max_gain % ADC_PGA_STEP_DIDB) != 0)) {
+		return -EINVAL;
+	}
+
+	regs->ctrl_a = (uint8_t)(AGC_ENABLE | (target << AGC_TARGET_SHIFT) |
+				 (attack << AGC_ATTACK_SHIFT) | decay);
+	regs->ctrl_b = (uint8_t)((agc->max_gain / ADC_PGA_STEP_DIDB) << AGC_MAX_GAIN_SHIFT);
+	regs->ctrl_c = (uint8_t)((hysteresis << AGC_HYSTERESIS_SHIFT) | (noise << AGC_NOISE_SHIFT));
+	regs->debounce = (uint8_t)((noise_debounce << AGC_NOISE_DEBOUNCE_SHIFT) | signal_debounce);
+
+	return 0;
+}
+
+/* The AGC must be off. The enable bit goes last, so it never runs on half a setting. */
+static int write_agc(const struct device *dev, const struct adc_side *side,
+		     const struct tlv320aic3104_agc_regs *agc)
+{
+	int ret;
+
+	ret = tlv320aic3104_bus_write_reg(dev, 0, side->agc_reg + 1U, agc->ctrl_b);
+	if (ret < 0) {
+		return ret;
+	}
+	ret = tlv320aic3104_bus_write_reg(dev, 0, side->agc_reg + 2U, agc->ctrl_c);
+	if (ret < 0) {
+		return ret;
+	}
+	ret = tlv320aic3104_bus_write_reg(dev, 0, side->agc_debounce_reg, agc->debounce);
+	if (ret < 0) {
+		return ret;
+	}
+
+	return tlv320aic3104_bus_write_reg(dev, 0, side->agc_reg, agc->ctrl_a);
+}
+
+/* For a codec after reset, which has the AGC off */
+int tlv320aic3104_in_write_agc(const struct device *dev)
+{
+	const struct tlv320aic3104_data *data = dev->data;
+	int ret;
+
+	if (agc_is_on(&data->adc[TLV320AIC3104_ADC_LEFT])) {
+		ret = write_agc(dev, &k_adc_left, &data->adc[TLV320AIC3104_ADC_LEFT].agc);
+		if (ret < 0) {
+			return ret;
+		}
+	}
+	if (agc_is_on(&data->adc[TLV320AIC3104_ADC_RIGHT])) {
+		return write_agc(dev, &k_adc_right, &data->adc[TLV320AIC3104_ADC_RIGHT].agc);
+	}
+
+	return 0;
+}
+
+/* The datasheet does not say which PGA gain the AGC leaves behind, so the volume is written again
+ */
+static int switch_agc_off(const struct device *dev, const struct adc_side *side)
+{
+	struct tlv320aic3104_data *data = dev->data;
+	int ret;
+
+	ret = tlv320aic3104_bus_write_reg(dev, 0, side->agc_reg, 0U);
+	if (ret < 0) {
+		return ret;
+	}
+	data->adc[side->adc].agc.ctrl_a = 0U;
+
+	return write_pga(dev, side);
+}
+
+static int set_side_agc(const struct device *dev, const struct adc_side *side,
+			const struct tlv320aic3104_agc_regs *agc)
+{
+	struct tlv320aic3104_data *data = dev->data;
+	int ret;
+
+	if ((agc->ctrl_a & AGC_ENABLE) == 0U) {
+		return switch_agc_off(dev, side);
+	}
+
+	ret = tlv320aic3104_bus_write_reg(dev, 0, side->agc_reg, 0U);
+	if (ret == 0) {
+		data->adc[side->adc].agc.ctrl_a = 0U;
+		ret = write_agc(dev, side, agc);
+	}
+	if (ret == 0) {
+		data->adc[side->adc].agc = *agc;
+	} else {
+		const int off_ret = switch_agc_off(dev, side);
+
+		if (off_ret < 0) {
+			LOG_WRN("Failed to switch the AGC off after a failed setup: %d", off_ret);
+		}
+	}
+
+	return ret;
+}
+
+static int agc_set_locked(const struct device *dev, audio_channel_t channel,
+			  const struct tlv320aic3104_agc *agc)
+{
+	struct tlv320aic3104_agc_regs regs;
+	bool do_left;
+	bool do_right;
+	int ret;
+
+	if (agc == NULL) {
+		return -EINVAL;
+	}
+	ret = tlv320aic3104_channel_to_lr(channel, &do_left, &do_right);
+	if (ret < 0) {
+		return ret;
+	}
+	ret = agc_to_regs(agc, &regs);
+	if (ret < 0) {
+		return ret;
+	}
+
+	if (do_left) {
+		ret = set_side_agc(dev, &k_adc_left, &regs);
+		if (ret < 0) {
+			return ret;
+		}
+	}
+	if (do_right) {
+		ret = set_side_agc(dev, &k_adc_right, &regs);
+		if (ret < 0) {
+			return ret;
+		}
+	}
+
+	return 0;
+}
+
+static int agc_gain_get_locked(const struct device *dev, audio_channel_t channel, int *gain)
+{
+	const struct tlv320aic3104_data *data = dev->data;
+	const struct adc_side *side;
+	bool do_left;
+	bool do_right;
+	uint8_t val;
+	int ret;
+
+	if (gain == NULL) {
+		return -EINVAL;
+	}
+	ret = tlv320aic3104_channel_to_lr(channel, &do_left, &do_right);
+	if (ret < 0) {
+		return ret;
+	}
+	if (do_left && do_right) {
+		return -EINVAL;
+	}
+
+	side = do_left ? &k_adc_left : &k_adc_right;
+	if (!agc_is_on(&data->adc[side->adc]) || !data->input_running) {
+		return -ENODATA;
+	}
+	ret = tlv320aic3104_bus_read_reg(dev, 0, side->agc_gain_reg, &val);
+	if (ret < 0) {
+		return ret;
+	}
+	*gain = (int8_t)val * AGC_GAIN_STEP_DIDB;
 
 	return 0;
 }
@@ -1313,6 +1593,8 @@ static int codec_initialize(const struct device *dev)
 	data->adc[TLV320AIC3104_ADC_RIGHT].input = cfg->input_right;
 	data->adc[TLV320AIC3104_ADC_LEFT].pga = cfg->adc_pga;
 	data->adc[TLV320AIC3104_ADC_RIGHT].pga = cfg->adc_pga;
+	data->adc[TLV320AIC3104_ADC_LEFT].agc = cfg->agc;
+	data->adc[TLV320AIC3104_ADC_RIGHT].agc = cfg->agc;
 	data->last_dac_vol = DAC_VOL_0DB;
 	data->last_routing_vol = DAC_TO_OUT_ROUTED_0DB;
 
@@ -1522,6 +1804,11 @@ static int codec_configure_locked(const struct device *dev, struct audio_codec_c
 	}
 
 	ret = connect_selected_inputs(dev);
+	if (ret < 0) {
+		return ret;
+	}
+
+	ret = tlv320aic3104_in_write_agc(dev);
 	if (ret < 0) {
 		return ret;
 	}
@@ -1899,6 +2186,31 @@ static int codec_register_error_callback(const struct device *dev, audio_codec_e
 	return ret;
 }
 
+int tlv320aic3104_agc_set(const struct device *dev, audio_channel_t channel,
+			  const struct tlv320aic3104_agc *agc)
+{
+	struct tlv320aic3104_data *data = dev->data;
+	int ret;
+
+	(void)k_mutex_lock(&data->lock, K_FOREVER);
+	ret = agc_set_locked(dev, channel, agc);
+	codec_unlock(dev);
+
+	return ret;
+}
+
+int tlv320aic3104_agc_gain_get(const struct device *dev, audio_channel_t channel, int *gain)
+{
+	struct tlv320aic3104_data *data = dev->data;
+	int ret;
+
+	(void)k_mutex_lock(&data->lock, K_FOREVER);
+	ret = agc_gain_get_locked(dev, channel, gain);
+	codec_unlock(dev);
+
+	return ret;
+}
+
 static void codec_start_output(const struct device *dev)
 {
 	struct tlv320aic3104_data *data = dev->data;
@@ -1961,11 +2273,49 @@ static DEVICE_API(audio_codec, codec_driver_api) = {
 #define TLV320AIC3104_MCLK_SUBSYS(inst)                                                            \
 	((clock_control_subsys_t)(uintptr_t)DT_INST_PHA_BY_NAME_OR(inst, clocks, mclk, name, 0))
 
+/* The enums of the AGC properties list the values in the order of their codes */
+#define TLV320AIC3104_AGC_CTRL_A(inst)                                                             \
+	(DT_INST_PROP(inst, agc_enable)                                                            \
+		 ? (AGC_ENABLE | (DT_INST_ENUM_IDX(inst, agc_target_level) << AGC_TARGET_SHIFT) |  \
+		    (DT_INST_ENUM_IDX(inst, agc_attack_time_ms) << AGC_ATTACK_SHIFT) |             \
+		    DT_INST_ENUM_IDX(inst, agc_decay_time_ms))                                     \
+		 : 0U)
+
+/* Threshold 0 is code 0, 30 to 90 dB are codes 1 to 31. Hysteresis 0 is code 3, 1 to 3 dB are
+ * codes 0 to 2.
+ */
+#define TLV320AIC3104_AGC_NOISE_CODE(inst)                                                         \
+	((DT_INST_PROP(inst, agc_noise_threshold) == 0)                                            \
+		 ? 0                                                                               \
+		 : (((DT_INST_PROP(inst, agc_noise_threshold) - 30) / 2) + 1))
+#define TLV320AIC3104_AGC_CTRL_C(inst)                                                             \
+	((((DT_INST_PROP(inst, agc_noise_hysteresis) + 3) % 4) << AGC_HYSTERESIS_SHIFT) |          \
+	 (TLV320AIC3104_AGC_NOISE_CODE(inst) << AGC_NOISE_SHIFT))
+
+#define TLV320AIC3104_AGC(inst)                                                                    \
+	{                                                                                          \
+		.ctrl_a = (uint8_t)TLV320AIC3104_AGC_CTRL_A(inst),                                 \
+		.ctrl_b = (uint8_t)((DT_INST_PROP(inst, agc_max_gain) / ADC_PGA_STEP_DIDB)         \
+				    << AGC_MAX_GAIN_SHIFT),                                        \
+		.ctrl_c = (uint8_t)TLV320AIC3104_AGC_CTRL_C(inst),                                 \
+		.debounce = (uint8_t)((DT_INST_ENUM_IDX(inst, agc_noise_debounce_us)               \
+				       << AGC_NOISE_DEBOUNCE_SHIFT) |                              \
+				      DT_INST_ENUM_IDX(inst, agc_signal_debounce_us)),             \
+	}
+
+#define TLV320AIC3104_IS_PGA_GAIN(didb)                                                            \
+	(IN_RANGE(didb, 0, ADC_PGA_GAIN_MAX_DIDB) && (((didb) % ADC_PGA_STEP_DIDB) == 0))
+#define TLV320AIC3104_IS_NOISE_THRESHOLD(db)                                                       \
+	(((db) == 0) || (IN_RANGE(db, 30, 90) && (((db) % 2) == 0)))
+
 /* The enum of the capture input properties lists the inputs in the order of their values */
 #define TLV320AIC3104_DEFINE(inst, part)                                                           \
-	BUILD_ASSERT(IN_RANGE(DT_INST_PROP(inst, adc_pga_gain), 0, ADC_PGA_GAIN_MAX_DIDB) &&       \
-			     ((DT_INST_PROP(inst, adc_pga_gain) % ADC_PGA_STEP_DIDB) == 0),        \
+	BUILD_ASSERT(TLV320AIC3104_IS_PGA_GAIN(DT_INST_PROP(inst, adc_pga_gain)),                  \
 		     "adc-pga-gain must be 0 to 595 in steps of 5");                               \
+	BUILD_ASSERT(TLV320AIC3104_IS_PGA_GAIN(DT_INST_PROP(inst, agc_max_gain)),                  \
+		     "agc-max-gain must be 0 to 595 in steps of 5");                               \
+	BUILD_ASSERT(TLV320AIC3104_IS_NOISE_THRESHOLD(DT_INST_PROP(inst, agc_noise_threshold)),    \
+		     "agc-noise-threshold must be 0 or an even number from 30 to 90");             \
 	static struct tlv320aic3104_data part##_data_##inst;                                       \
 	static const struct tlv320aic3104_config part##_config_##inst = {                          \
 		.variant = &part##_variant,                                                        \
@@ -1982,6 +2332,7 @@ static DEVICE_API(audio_codec, codec_driver_api) = {
 		.input_right = (uint8_t)DT_INST_ENUM_IDX_OR(inst, right_capture_input,             \
 							    TLV320AIC3104_INPUT_LINE2),            \
 		.adc_pga = (uint8_t)(DT_INST_PROP(inst, adc_pga_gain) / ADC_PGA_STEP_DIDB),        \
+		.agc = TLV320AIC3104_AGC(inst),                                                    \
 		.hprcom_vcm_output = DT_INST_PROP(inst, hprcom_vcm_output),                        \
 	};                                                                                         \
 	DEVICE_DT_INST_DEFINE(inst, codec_initialize, NULL, &part##_data_##inst,                   \
