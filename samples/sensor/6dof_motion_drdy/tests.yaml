@@ -4,7 +4,9 @@ tests:
   sample.sensor.6dof_motion_drdy:
     build_only: true
     tags: sensors
-    filter: dt_alias_exists("6dof_motion_drdy0")
+    extra_args: DTC_OVERLAY_FILE="boards/nrf52dk_nrf52832_i2c.overlay"
+    platform_allow:
+      - nrf52dk/nrf52832
     integration_platforms:
       - nrf52dk/nrf52832
   sample.sensor.6dof_motion_drdy.adis16607-2:
