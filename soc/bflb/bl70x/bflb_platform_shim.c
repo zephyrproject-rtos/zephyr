@@ -154,15 +154,12 @@ void bl_irq_pending_clear(unsigned int source)
 
 int bl_irq_save(void)
 {
-	uint32_t oldstat;
-
-	__asm volatile("csrrc %0, mstatus, %1" : "=r"(oldstat) : "r"(8));
-	return oldstat;
+	return (int)irq_lock();
 }
 
 void bl_irq_restore(int flags)
 {
-	__asm volatile("csrw mstatus, %0" : : "r"(flags));
+	irq_unlock((unsigned int)flags);
 }
 
 /* Timer shims */
