@@ -341,6 +341,11 @@ Libraries / Subsystems
     long-term credentials of :rfc:`8489`, and exchanges data with peers through that
     address in Send and Data indications or over channels. It does no I/O: the
     application owns the socket.
+  * Added the :ref:`ICE <ice_interface>` agent (:rfc:`8445`), which finds a path for UDP
+    datagrams between two devices behind NATs: it pairs the host candidates of the
+    application with the candidates of the peer, runs and answers the connectivity checks,
+    nominates a pair as the controlling agent and keeps the selected pair alive. It does no
+    I/O: the application owns the sockets and the signalling.
 
   * QUIC: an application can reset the sending part of a stream with an application error
     code, and read the code the peer reset a stream with, through the
