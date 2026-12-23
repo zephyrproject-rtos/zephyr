@@ -61,7 +61,6 @@ struct dynamic_region_info {
 };
 
 static uint8_t dynamic_regions_num;
-static uint8_t dynamic_region_index;
 
 /**
  * Global array, holding the MPU region index of
@@ -267,14 +266,14 @@ static inline int _get_region_index(uint32_t start, uint32_t size)
  * This internal function allocates a dynamic MPU region and returns
  * the index or error
  */
-static inline int _dynamic_region_allocate_index(void)
+static inline int _dynamic_region_allocate_index(uint8_t *dynamic_region_index)
 {
-	if (dynamic_region_index >= get_num_regions()) {
-		LOG_ERR("no enough mpu entries %d", dynamic_region_index);
+	if (*dynamic_region_index >= get_num_regions()) {
+		LOG_ERR("no enough mpu entries %d", *dynamic_region_index);
 		return -EINVAL;
 	}
 
-	return dynamic_region_index++;
+	return (*dynamic_region_index)++;
 }
 
 /* @brief allocate and init a dynamic MPU region
@@ -285,10 +284,11 @@ static inline int _dynamic_region_allocate_index(void)
  * @param base region base
  * @param size region size
  * @param attr region attribute
+ * @param dynamic_region_index next free dynamic region index
  * @return  <0 failure, >0  allocated dynamic region index
  */
-static int _dynamic_region_allocate_and_init(uint32_t base, uint32_t size,
-	 uint32_t attr)
+static int _dynamic_region_allocate_and_init(uint32_t base, uint32_t size, uint32_t attr,
+					     uint8_t *dynamic_region_index)
 {
 	int u_region_index = _get_region_index(base, size);
 	int region_index;
@@ -298,7 +298,7 @@ static int _dynamic_region_allocate_and_init(uint32_t base, uint32_t size,
 	if (u_region_index == -EINVAL) {
 		/* no underlying region */
 
-		region_index = _dynamic_region_allocate_index();
+		region_index = _dynamic_region_allocate_index(dynamic_region_index);
 
 		if (region_index > 0) {
 		/* a new region */
@@ -336,7 +336,7 @@ static int _dynamic_region_allocate_and_init(uint32_t base, uint32_t size,
 		_region_set_start(u_region_index, base + size);
 		_region_set_attr(u_region_index, u_region_attr);
 
-		region_index = _dynamic_region_allocate_index();
+		region_index = _dynamic_region_allocate_index(dynamic_region_index);
 
 		if (region_index > 0) {
 			_region_init(region_index, base, size, attr);
@@ -351,7 +351,7 @@ static int _dynamic_region_allocate_and_init(uint32_t base, uint32_t size,
 		_region_set_end(u_region_index, base);
 		_region_set_attr(u_region_index, u_region_attr);
 
-		region_index = _dynamic_region_allocate_index();
+		region_index = _dynamic_region_allocate_index(dynamic_region_index);
 
 		if (region_index > 0) {
 			_region_init(region_index, base, size, attr);
@@ -366,12 +366,12 @@ static int _dynamic_region_allocate_and_init(uint32_t base, uint32_t size,
 		_region_set_end(u_region_index, base);
 		_region_set_attr(u_region_index, u_region_attr);
 
-		region_index = _dynamic_region_allocate_index();
+		region_index = _dynamic_region_allocate_index(dynamic_region_index);
 
 		if (region_index > 0) {
 			_region_init(region_index, base, size, attr);
 
-			region_index = _dynamic_region_allocate_index();
+			region_index = _dynamic_region_allocate_index(dynamic_region_index);
 
 			if (region_index > 0) {
 				_region_init(region_index, base + size,
@@ -403,9 +403,6 @@ static void _mpu_reset_dynamic_regions(void)
 			dyn_reg_info[i].size,
 			dyn_reg_info[i].attr);
 	}
-
-	/* dynamic regions are after static regions */
-	dynamic_region_index = static_regions_num;
 }
 
 /**
@@ -414,12 +411,14 @@ static void _mpu_reset_dynamic_regions(void)
  * @param   type    MPU region type
  * @param   base    base address in RAM
  * @param   size    size of the region
+ * @param   dynamic_region_index next free dynamic region index
  */
-static inline int _mpu_configure(uint8_t type, uint32_t base, uint32_t size)
+static inline int _mpu_configure(uint8_t type, uint32_t base, uint32_t size,
+				 uint8_t *dynamic_region_index)
 {
 	uint32_t region_attr = get_region_attr_by_type(type);
 
-	return _dynamic_region_allocate_and_init(base, size, region_attr);
+	return _dynamic_region_allocate_and_init(base, size, region_attr, dynamic_region_index);
 }
 #else
 /**
@@ -468,10 +467,13 @@ static inline int get_region_index_by_type(uint32_t type)
  * @param   base    base address in RAM
  * @param   size    size of the region
  */
-static inline int _mpu_configure(uint8_t type, uint32_t base, uint32_t size)
+static inline int _mpu_configure(uint8_t type, uint32_t base, uint32_t size,
+				 uint8_t *dynamic_region_index)
 {
 	int region_index =  get_region_index_by_type(type);
 	uint32_t region_attr = get_region_attr_by_type(type);
+
+	ARG_UNUSED(dynamic_region_index);
 
 	LOG_DBG("Region info: 0x%x 0x%x", base, size);
 
@@ -522,6 +524,9 @@ void arc_core_mpu_disable(void)
  */
 void arc_core_mpu_configure_thread(struct k_thread *thread)
 {
+	/* dynamic regions are after static regions */
+	uint8_t dynamic_region_index __maybe_unused = static_regions_num;
+
 #if defined(CONFIG_MPU_GAP_FILLING)
 /* the mpu entries of ARC MPUv4 are divided into 2 parts:
  * static entries: global mpu entries, not changed in context switch
@@ -555,8 +560,8 @@ void arc_core_mpu_configure_thread(struct k_thread *thread)
 	}
 	guard_start -= Z_ARC_STACK_GUARD_SIZE;
 
-	if (_mpu_configure(THREAD_STACK_GUARD_REGION, guard_start,
-		Z_ARC_STACK_GUARD_SIZE) < 0) {
+	if (_mpu_configure(THREAD_STACK_GUARD_REGION, guard_start, Z_ARC_STACK_GUARD_SIZE,
+			   &dynamic_region_index) < 0) {
 		LOG_ERR("thread %p's stack guard failed", thread);
 		return;
 	}
@@ -566,9 +571,8 @@ void arc_core_mpu_configure_thread(struct k_thread *thread)
 	/* configure stack region of user thread */
 	if (k_thread_is_user_thread(thread)) {
 		LOG_DBG("configure user thread %p's stack", thread);
-		if (_mpu_configure(THREAD_STACK_USER_REGION,
-				   (uint32_t)thread->stack_info.start,
-				   thread->stack_info.size) < 0) {
+		if (_mpu_configure(THREAD_STACK_USER_REGION, (uint32_t)thread->stack_info.start,
+				   thread->stack_info.size, &dynamic_region_index) < 0) {
 			LOG_ERR("thread %p's stack failed", thread);
 			return;
 		}
@@ -593,7 +597,8 @@ void arc_core_mpu_configure_thread(struct k_thread *thread)
 	for (uint32_t i = 0; i < CONFIG_MAX_DOMAIN_PARTITIONS && num_partitions; i++) {
 		if (pparts[i].size != 0U) {
 			if (_dynamic_region_allocate_and_init(pparts[i].start, pparts[i].size,
-							      pparts[i].attr) < 0) {
+							      pparts[i].attr,
+							      &dynamic_region_index) < 0) {
 				LOG_ERR("thread %p's mem region: %p failed", thread, pparts);
 				return;
 			}
