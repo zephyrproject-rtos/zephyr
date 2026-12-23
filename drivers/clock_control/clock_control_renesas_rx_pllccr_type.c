@@ -63,7 +63,7 @@ static DEVICE_API(clock_control, clock_control_renesas_rx_pll_out_api) = {
 };
 
 #define PLL_CLK_INIT(idx)                                                                          \
-	static struct clock_control_rx_pll_cfg pll_cfg##idx = {                                    \
+	static const struct clock_control_rx_pll_cfg pll_cfg##idx = {                              \
 		.clock_dev = DEVICE_DT_GET(DT_CLOCKS_CTLR(DT_DRV_INST(idx))),                      \
 	};                                                                                         \
 	static struct clock_control_rx_pll_data pll_data##idx = {                                  \

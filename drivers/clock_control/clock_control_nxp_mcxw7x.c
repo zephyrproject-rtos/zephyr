@@ -472,7 +472,7 @@ static DEVICE_API(clock_control, nxp_mcxw_clock_control_api) = {
 	.configure = nxp_mcxw_clock_control_configure,
 };
 
-static struct mcxw_clock_control_config config = {
+static const struct mcxw_clock_control_config config = {
 	.osc32k_mode = DT_INST_PROP(0, osc32k_mode),
 	.xtal_cap = DT_INST_PROP(0, osc32k_xtal_cap),
 	.extal_cap = DT_INST_PROP(0, osc32k_extal_cap),

@@ -225,7 +225,7 @@ static DEVICE_API(clock_control, r8a779g0_cpg_mssr_api) = {
 };
 
 #define R8A779G0_MSSR_INIT(inst)                                                                   \
-	static struct r8a779g0_cpg_mssr_cfg cpg_mssr##inst##_cfg = {                               \
+	static const struct r8a779g0_cpg_mssr_cfg cpg_mssr##inst##_cfg = {                         \
 		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(inst)),                                           \
 	};                                                                                         \
                                                                                                    \
