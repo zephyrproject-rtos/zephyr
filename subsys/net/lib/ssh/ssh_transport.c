@@ -492,7 +492,7 @@ int ssh_transport_send_packet(struct ssh_transport *transport, struct ssh_payloa
 	uint8_t padding_len;
 	uint32_t packet_len;
 	uint8_t mac_tag[32];
-	size_t mac_tag_len;
+	size_t mac_tag_len = 0;
 	ssize_t send_ret;
 
 	if (transport->encrypted) {
@@ -501,6 +501,7 @@ int ssh_transport_send_packet(struct ssh_transport *transport, struct ssh_payloa
 		 */
 /*		len_to_pad -= SSH_BIN_PKT_LEN_SIZE; */
 		padding_align = 16; /* AES-128 */
+		mac_tag_len = sizeof(mac_tag);
 	}
 
 	/* Padding (4 byte minimum, 8 or more byte aligned) */
@@ -512,8 +513,8 @@ int ssh_transport_send_packet(struct ssh_transport *transport, struct ssh_payloa
 		total_len += padding_align;
 	}
 
-	/* Check that there is enough room for the random padding */
-	if (payload->size < total_len) {
+	/* Check that there is enough room for the random padding and the MAC. */
+	if (payload->size < total_len + mac_tag_len) {
 		return -ENOBUFS;
 	}
 
@@ -552,6 +553,13 @@ int ssh_transport_send_packet(struct ssh_transport *transport, struct ssh_payloa
 		}
 
 		NET_HEXDUMP_DBG(encrypt_buf, encrypt_len, "TX encrypt:");
+		NET_HEXDUMP_DBG(mac_tag, mac_tag_len, "TX digest:");
+
+		/* Send the MAC with the packet, as Nagle's algorithm would hold
+		 * back a separate send until the peer's (delayed) ACK.
+		 */
+		memcpy(&payload->data[total_len], mac_tag, mac_tag_len);
+		total_len += mac_tag_len;
 	}
 
 	send_ret = sendall(transport->sock, payload->data, total_len);
@@ -561,18 +569,6 @@ int ssh_transport_send_packet(struct ssh_transport *transport, struct ssh_payloa
 	}
 
 	transport->tx_bytes_since_kex += total_len;
-	if (transport->encrypted) {
-		NET_HEXDUMP_DBG(mac_tag, mac_tag_len, "TX digest:");
-
-		send_ret = sendall(transport->sock, mac_tag, mac_tag_len);
-		if (send_ret < 0) {
-			NET_DBG("Failed to send %s (%d)", "mac_tag", -errno);
-			return -errno;
-		}
-
-		transport->tx_bytes_since_kex += mac_tag_len;
-	}
-
 	transport->tx_seq_num++;
 
 	return 0;
