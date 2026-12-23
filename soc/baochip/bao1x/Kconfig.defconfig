@@ -33,6 +33,13 @@ config CLOCK_CONTROL_INIT_PRIORITY
 config GPIO_INIT_PRIORITY
 	default 45
 
+# The dispatch code of TF-PSA-Crypto that calls the driver of the public key engine
+configdefault TF_PSA_CRYPTO_DISPATCH_DIR
+	default "$(ZEPHYR_BASE)/drivers/misc/bao1x_psa_crypto/dispatch" if BAO1X_PSA_CRYPTO
+
+configdefault TF_PSA_CRYPTO_DRIVER_CONFIG_FILE
+	default "bao1x_psa_crypto_config.h" if BAO1X_PSA_CRYPTO
+
 # Twelve hart-local interrupt lines, then the 32 inputs of the external
 # interrupt array, which hangs off the machine external interrupt.
 
