@@ -1821,6 +1821,49 @@ static uint8_t past_conn_mode_set(const struct bt_conn *conn, uint8_t mode)
 	return old_mode;
 }
 
+/* Before the default mode changes: the controller gives a connection the default
+ * when it is created, so one without a mode of its own keeps the current default.
+ */
+static void past_conn_default_mode_keep(struct bt_conn *conn, void *user_data)
+{
+	uint8_t *mode = &conn_past_modes[bt_conn_index(conn)];
+
+	ARG_UNUSED(user_data);
+
+	BT_DEV_LOCK_ASSERT();
+
+	if (bt_conn_is_handle_valid(conn) && *mode == BT_HCI_LE_PAST_MODE_NO_SYNC) {
+		*mode = default_past_mode;
+	}
+}
+
+/* Change the default mode for the connections to come, and return the previous one */
+static uint8_t past_default_mode_change(uint8_t mode)
+{
+	uint8_t old_mode;
+
+	bt_dev_lock();
+
+	old_mode = default_past_mode;
+	bt_conn_foreach(BT_CONN_TYPE_LE, past_conn_default_mode_keep, NULL);
+	default_past_mode = mode;
+
+	bt_dev_unlock();
+
+	return old_mode;
+}
+
+/* Go back to the previous default mode, as the controller did not take the new
+ * one. The connections are left alone: past_default_mode_change() has given this
+ * mode to those without a mode of their own.
+ */
+static void past_default_mode_restore(uint8_t old_mode)
+{
+	bt_dev_lock();
+	default_past_mode = old_mode;
+	bt_dev_unlock();
+}
+
 BT_CONN_CB_DEFINE(past_conn_callbacks) = {
 	.disconnected = past_disconnected_cb,
 };
@@ -2952,14 +2995,11 @@ int bt_le_per_adv_sync_transfer_subscribe(const struct bt_conn *conn,
 			(void)past_conn_mode_set(conn, old_mode);
 		}
 	} else {
-		const uint8_t old_mode = default_past_mode;
-
-		default_past_mode = mode;
+		const uint8_t old_mode = past_default_mode_change(mode);
 
 		err = default_past_param_set(mode, param->skip, param->timeout, cte_type);
 		if (err != 0) {
-			/* Restore old mode */
-			default_past_mode = old_mode;
+			past_default_mode_restore(old_mode);
 		}
 	}
 
@@ -2985,13 +3025,11 @@ int bt_le_per_adv_sync_transfer_unsubscribe(const struct bt_conn *conn)
 			(void)past_conn_mode_set(conn, old_mode);
 		}
 	} else {
-		const uint8_t old_mode = default_past_mode;
+		const uint8_t old_mode = past_default_mode_change(BT_HCI_LE_PAST_MODE_NO_SYNC);
 
-		default_past_mode = BT_HCI_LE_PAST_MODE_NO_SYNC;
 		err = default_past_param_set(BT_HCI_LE_PAST_MODE_NO_SYNC, 0, 0x0a, 0);
 		if (err != 0) {
-			/* Restore old mode */
-			default_past_mode = old_mode;
+			past_default_mode_restore(old_mode);
 		}
 	}
 
