@@ -95,6 +95,13 @@
 			#clock-cells = <1>;
 		};
 
+		/* The resets of the uDMA peripherals. The cell is the bit of the clock gate. */
+		udma_rst: reset-controller@50100008 {
+			compatible = "baochip,bao1x-udma-reset";
+			reg = <0x50100008 0x4>;
+			#reset-cells = <1>;
+		};
+
 		uart0: serial@50101000 {
 			compatible = "baochip,bao1x-uart";
 			reg = <0x50101000 0x1000>;
