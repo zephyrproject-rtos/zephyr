@@ -252,6 +252,20 @@ tests:
     extra_configs:
       - CONFIG_LLEXT_STORAGE_WRITABLE=y
       - CONFIG_LLEXT_TYPE_ELF_RELOCATABLE=y
+  # Single object files are deprecated, but must work until they are removed.
+  llext.writable_object:
+    platform_allow:
+      - qemu_cortex_r5          # ARM Cortex-R5 (ARMv7-R ISA)
+      - mps2/an385              # ARM Cortex-M3 (ARMv7-M ISA)
+    integration_platforms:
+      - qemu_cortex_r5          # ARM Cortex-R5 (ARMv7-R ISA)
+      - mps2/an385              # ARM Cortex-M3 (ARMv7-M ISA)
+    filter: not CONFIG_MPU and not CONFIG_MMU
+    extra_conf_files: ['no_mem_protection.conf']
+    extra_configs:
+      - CONFIG_LLEXT_STORAGE_WRITABLE=y
+      - CONFIG_LLEXT_TYPE_ELF_OBJECT=y
+      - CONFIG_WARN_DEPRECATED=n
 
   # Test the Symbol Link Identifier (SLID) linking feature on writable
   # storage to cover both ARM and Xtensa architectures on the same test.

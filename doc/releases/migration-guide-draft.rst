@@ -1902,6 +1902,10 @@ Linkable Loadable Extensions
   the linker, which optimizes the ELF file layout and allows an extension to be built from multiple
   files.
 
+* :kconfig:option:`CONFIG_LLEXT_TYPE_ELF_OBJECT` is deprecated and will be removed in a future
+  release. Remove it from application configuration files to use the default type, or select
+  :kconfig:option:`CONFIG_LLEXT_TYPE_ELF_RELOCATABLE` explicitly.
+
 POSIX
 =====
 

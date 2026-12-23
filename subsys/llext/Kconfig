@@ -18,9 +18,12 @@ choice LLEXT_BINARY_TYPE
 	  Object type for llext
 
 config LLEXT_TYPE_ELF_OBJECT
-	bool "Single object ELF file"
+	bool "Single object ELF file [DEPRECATED]"
 	depends on !RISCV
+	select DEPRECATED
 	help
+	  Deprecated. Use LLEXT_TYPE_ELF_RELOCATABLE instead.
+
 	  Build and expect object files as binary object type for the
 	  llext subsystem. A single compiler invocation is used to
 	  generate the object file. Currently not supported on RISC-V.

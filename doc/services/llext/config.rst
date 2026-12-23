@@ -282,6 +282,9 @@ can be set by choosing among the following Kconfig options:
         subsystem. A single compiler invocation is used to generate the object
         file.
 
+        This option is deprecated; use
+        :kconfig:option:`CONFIG_LLEXT_TYPE_ELF_RELOCATABLE` instead.
+
 :kconfig:option:`CONFIG_LLEXT_TYPE_ELF_RELOCATABLE`
 
         Build and expect relocatable (partially linked) files as the binary
