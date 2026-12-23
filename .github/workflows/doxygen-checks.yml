@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Workflow that triggers on changes impacting API documentation. It checks that any newly
-# introduced API is properly documented, and that no new group shows up at the top level of the
-# API documentation index.
+# introduced API is properly documented, that no new group shows up at the top level of the
+# API documentation index, and that return values are documented as the guidelines require.
 #
 # The paths below track the Doxygen INPUT set declared in doc/zephyr.doxyfile.in, since a
 # top-level group can be introduced from any of those roots.
@@ -24,6 +24,7 @@ on:
       - 'doc/_doxygen/**'
       - 'doc/zephyr.doxyfile.in'
       - 'scripts/ci/doxygen_coverage_diff.py'
+      - 'scripts/ci/doxygen_retval.py'
       - 'scripts/ci/doxygen_toplevel_groups.py'
       - '.github/workflows/doxygen-checks.yml'
     branches:
@@ -115,3 +116,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           python3 scripts/ci/doxygen_toplevel_groups.py --xml-dir doc/_build/doxygen-xml/xml
+
+      # Compares against the Doxygen XML of the base branch, built for the coverage check above,
+      # so that only what the PR introduces is reported.
+      - name: Check the documentation of return values
+        if: ${{ !cancelled() }}
+        run: |
+          python3 scripts/ci/doxygen_retval.py \
+            --xml-dir doc/_build/doxygen-xml/xml \
+            --reference-xml-dir doc/_build-base/doxygen-xml/xml

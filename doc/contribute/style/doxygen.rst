@@ -347,6 +347,9 @@ When to add it:
   the rules. Until then the ``@retval`` lists of its functions are not necessarily complete.
 - Once added, it is not removed.
 
+:zephyr_file:`scripts/ci/doxygen_retval.py` enforces the rules on return values for the groups that
+carry ``@retval_complete``, and rejects new ``@retval`` entries without a single value everywhere.
+
 
 Macros
 ******
