@@ -3488,12 +3488,21 @@ struct test_number_end_fp {
 	double num;
 };
 
+struct test_number_end_arr {
+	int32_t nums[2];
+	size_t count;
+};
+
 static const struct json_obj_descr test_number_end_descr[] = {
 	JSON_OBJ_DESCR_PRIM(struct test_number_end, num, JSON_TOK_NUMBER),
 };
 
 static const struct json_obj_descr test_number_end_fp_descr[] = {
 	JSON_OBJ_DESCR_PRIM(struct test_number_end_fp, num, JSON_TOK_DOUBLE_FP),
+};
+
+static const struct json_obj_descr test_number_end_arr_descr[] = {
+	JSON_OBJ_DESCR_ARRAY(struct test_number_end_arr, nums, 2, count, JSON_TOK_NUMBER),
 };
 
 static const struct json_mixed_arr_descr test_number_end_mixed_descr[] = {
@@ -3516,6 +3525,13 @@ static int64_t number_end_parse_obj_fp(char *json, size_t len)
 			      ARRAY_SIZE(test_number_end_fp_descr), &val);
 }
 
+static int64_t number_end_parse_arr(char *json, size_t len)
+{
+	struct test_number_end_arr val = {0};
+
+	return json_arr_parse(json, len, test_number_end_arr_descr, &val);
+}
+
 static int64_t number_end_parse_mixed_arr(char *json, size_t len)
 {
 	struct test_number_end val = {0};
@@ -3532,6 +3548,7 @@ struct number_end_case {
 static const struct number_end_case number_end_cases[] = {
 	{ "{\"num\":1", number_end_parse_obj },
 	{ "{\"num\":NaN", number_end_parse_obj_fp },
+	{ "[1", number_end_parse_arr },
 	{ "[1", number_end_parse_mixed_arr },
 };
 
