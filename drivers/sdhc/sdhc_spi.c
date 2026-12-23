@@ -873,7 +873,7 @@ static DEVICE_API(sdhc, sdhc_spi_api) = {
 	};									\
 										\
 	DEVICE_DT_INST_DEFINE(n,						\
-			&sdhc_spi_init,						\
+			sdhc_spi_init,						\
 			NULL,							\
 			&sdhc_spi_data_##n,					\
 			&sdhc_spi_config_##n,					\

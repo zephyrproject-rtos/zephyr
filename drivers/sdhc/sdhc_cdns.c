@@ -290,7 +290,7 @@ static DEVICE_API(sdhc, sdhc_cdns_api) = {
 		},							\
 	};								\
 	DEVICE_DT_INST_DEFINE(inst,					\
-			&sdhc_cdns_init,				\
+			sdhc_cdns_init,					\
 			NULL,						\
 			&sdhc_cdns_data_##inst,				\
 			&sdhc_cdns_config_##inst,			\

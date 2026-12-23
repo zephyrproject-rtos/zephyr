@@ -2008,7 +2008,7 @@ static DEVICE_API(sdhc, ti_am654_api) = {
 			},                                                                         \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &ti_am654_init, NULL, &ti_am654_##n##_data,                       \
+	DEVICE_DT_INST_DEFINE(n, ti_am654_init, NULL, &ti_am654_##n##_data,                        \
 			      &ti_am654_##n##_config, POST_KERNEL, CONFIG_SDHC_INIT_PRIORITY,      \
 			      &ti_am654_api);
 
