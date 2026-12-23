@@ -1,0 +1,26 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#pragma once
+
+#include <stdint.h>
+
+#include <zephyr/drivers/emul.h>
+
+uint8_t tlv320aic3104_emul_last_val(const struct emul *target, uint8_t page, uint8_t addr);
+
+void tlv320aic3104_emul_set_val(const struct emul *target, uint8_t page, uint8_t addr, uint8_t val);
+
+void tlv320aic3104_emul_fail_write_at(const struct emul *target, uint8_t page, uint8_t addr);
+
+/* Fail only the next write to the register */
+void tlv320aic3104_emul_fail_next_write_at(const struct emul *target, uint8_t page, uint8_t addr);
+
+void tlv320aic3104_emul_fail_read_at(const struct emul *target, uint8_t page, uint8_t addr);
+
+/* Keep the R96 flags on a read, until the next reset */
+void tlv320aic3104_emul_set_r96_latched(const struct emul *target);
+
+void tlv320aic3104_emul_reset(const struct emul *target);

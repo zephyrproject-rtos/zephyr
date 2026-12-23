@@ -1,0 +1,46 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/**
+ * @file
+ * @brief Header file for the terminal indexes of the TLV320AIC3104 audio codec
+ * @ingroup tlv320aic3104_interface
+ */
+
+#ifndef ZEPHYR_INCLUDE_DRIVERS_AUDIO_TLV320AIC3104_H_
+#define ZEPHYR_INCLUDE_DRIVERS_AUDIO_TLV320AIC3104_H_
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/**
+ * @defgroup tlv320aic3104_interface TLV320AIC3104
+ * @ingroup audio_codec_interface_ext
+ * @since 4.6
+ * @version 0.1.0
+ * @brief Terminal indexes of the TI TLV320AIC3104 audio codec
+ * @{
+ */
+
+/** @brief Input terminals for audio_codec_route_input() */
+enum tlv320aic3104_input {
+	TLV320AIC3104_INPUT_LINE1 = 0, /**< MIC1/LINE1 pins */
+	TLV320AIC3104_INPUT_LINE2 = 1, /**< MIC2/LINE2 pins */
+};
+
+/** @brief Output terminals for audio_codec_route_output() */
+enum tlv320aic3104_output {
+	TLV320AIC3104_OUTPUT_HP = 0,  /**< HPLOUT and HPROUT high-power outputs */
+	TLV320AIC3104_OUTPUT_LOP = 1, /**< LEFT_LOP and RIGHT_LOP line outputs */
+};
+
+/** @} */
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* ZEPHYR_INCLUDE_DRIVERS_AUDIO_TLV320AIC3104_H_ */
