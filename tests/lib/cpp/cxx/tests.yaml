@@ -10,6 +10,8 @@ tests:
     extra_configs:
       - CONFIG_MINIMAL_LIBC=y
   cpp.main.newlib:
+    arch_exclude:
+      - posix
     toolchain_exclude:
       - zephyr/gnu
       - zephyr/llvm
@@ -18,6 +20,8 @@ tests:
     extra_configs:
       - CONFIG_NEWLIB_LIBC=y
   cpp.main.newlib_nano:
+    arch_exclude:
+      - posix
     toolchain_exclude:
       - zephyr/gnu
       - zephyr/llvm

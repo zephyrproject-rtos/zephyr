@@ -3,6 +3,7 @@ common:
   toolchain_exclude:
     - zephyr/gnu
     - zephyr/llvm
+    - hexagon
   arch_exclude: posix
   tags:
     - clib
