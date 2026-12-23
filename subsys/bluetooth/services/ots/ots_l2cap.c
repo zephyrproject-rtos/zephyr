@@ -236,7 +236,9 @@ static int bt_gatt_ots_l2cap_init(void)
 bool bt_gatt_ots_l2cap_is_open(struct bt_gatt_ots_l2cap *l2cap_ctx,
 				   struct bt_conn *conn)
 {
-	return (l2cap_ctx->ot_chan.chan.conn == conn);
+	/* The channel keeps its connection until a disconnection completes */
+	return l2cap_ctx->ot_chan.chan.conn == conn &&
+	       l2cap_ctx->ot_chan.state == BT_L2CAP_CONNECTED;
 }
 
 int bt_gatt_ots_l2cap_send(struct bt_gatt_ots_l2cap *l2cap_ctx,
