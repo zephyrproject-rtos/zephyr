@@ -123,3 +123,8 @@ iox: GPIOPort.Bao1xIox @ sysbus 0x5012f000
     IRQ -> irqarray10@0
     preinit:
         include @bao1x_iox.cs
+
+// The clock generator, with the internal oscillator and the crystal
+cgu: Miscellaneous.Bao1x_CGU @ sysbus 0x40040000
+    preinit:
+        include @bao1x_cgu.cs
