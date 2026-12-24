@@ -173,6 +173,31 @@ Kibana. `--kernel-latency-indices` names the indices of the data view and `--bra
 that the dashboard shows when it opens.
 
 
+### Thread-Metric benchmark
+
+Store the operations that the tests of the
+[Thread-Metric](https://github.com/zephyrproject-rtos/zephyr/tree/main/tests/benchmarks/thread_metric)
+benchmark count in each period of 30 seconds.
+
+Create the index:
+```bash
+python3 ./scripts/ci/upload_test_results_es.py --create-index \
+    --index zephyr-thread-metric-1 \
+    --map-file zephyr_twister_flat_thread_metric_index.json
+```
+
+Upload data creating one document for each test suite, with the counts of all the periods in
+`recording_total_time_period` and the test extracted from the scenario name as `test`.
+```bash
+python3 ./scripts/ci/upload_test_results_es.py \
+    --index zephyr-thread-metric-1 \
+    --exclude path run_id testcases \
+    --flatten recording \
+    --transform "{ 'name': '.*\.(?P<test>[^.]+)$' }" \
+    ./twister-out/twister.json
+```
+
+
 ### Memory Footprint results
 
 To store Memory Footprint data reported in `twister-footprint.json` (see Twister `--footprint-report`).
