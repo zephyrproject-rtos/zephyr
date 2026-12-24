@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Silicon Laboratories Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  extra_args:
+    - EXTRA_DTC_OVERLAY_FILE="test.overlay"
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim
+  tags:
+    - bluetooth
+    - host
+
+tests:
+  bluetooth.host_rx_full:
+    {}
+  bluetooth.host_rx_full.acl_pool:
+    # Separate buffers for ACL data. The Controller supports the flow control in one test only.
+    extra_configs:
+      - CONFIG_BT_HCI_ACL_FLOW_CONTROL=y
+  bluetooth.host_rx_full.ext_adv:
+    extra_configs:
+      - CONFIG_BT_OBSERVER=y
+      - CONFIG_BT_EXT_ADV=y
+      - CONFIG_BT_EXT_ADV_LEGACY_SUPPORT=y
