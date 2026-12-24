@@ -781,4 +781,10 @@ static inline bool bt_drv_quirk_no_adv_term_on_dir_timeout(void)
 				 no_adv_term_on_dir_timeout);
 }
 
+static inline bool bt_drv_ext_adv_report_chan_idx(void)
+{
+	/* A build-time constant, so the code it guards is left out of builds without it */
+	return DT_ENUM_HAS_VALUE(DT_CHOSEN(zephyr_bt_hci), bt_hci_ext, adv_report_chan_idx);
+}
+
 void bt_tx_irq_raise(void);
