@@ -3,14 +3,16 @@
 
 # Kernel performance over time.
 #
-# Runs tests/benchmarks/kernel_latency every night on the QEMU targets that
-# kernel-perf.yml measures for a pull request, and stores the percentiles of
-# every benchmark in Elasticsearch. The Kibana dashboard that
-# scripts/ci/kernel_perf_kibana_dashboards.py creates shows them.
+# Runs tests/benchmarks/kernel_latency and tests/benchmarks/thread_metric every
+# night on the QEMU targets that kernel-perf.yml measures for a pull request,
+# and stores the results of each in an Elasticsearch index of its own. The
+# Kibana dashboards that scripts/ci/kernel_perf_kibana_dashboards.py creates
+# show them.
 #
 # QEMU runs in icount mode on these targets, so a benchmark reports the same
 # number of cycles night after night until a change to its code path makes it
-# execute a different number of instructions.
+# execute a different number of instructions. Thread-Metric counts operations
+# in a period of emulated time and repeats to a hundredth of a percent.
 
 name: Kernel Performance Tracking
 
@@ -28,7 +30,7 @@ concurrency:
 
 jobs:
   kernel-perf-tracking:
-    name: "Kernel performance tracking"
+    name: "Track ${{ matrix.name }}"
     if: github.repository_owner == 'zephyrproject-rtos'
     runs-on:
       group: zephyr-runner-v2-linux-x64-4xlarge
@@ -36,14 +38,33 @@ jobs:
       image: ghcr.io/zephyrproject-rtos/ci-repo-cache:v0.29.4.20260912
       options: '--entrypoint /bin/bash'
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      # One job per benchmark. "index" is the Elasticsearch index of its
+      # results and "field" names the document field that takes the last part
+      # of the scenario name: the ready queue algorithm of a kernel_latency
+      # build, the test of a thread_metric build.
+      matrix:
+        include:
+          - name: kernel latency
+            artifact: kernel-latency
+            benchmark: tests/benchmarks/kernel_latency
+            index: ${{ vars.KERNEL_LATENCY_TRACKING_INDEX }}
+            field: sched
+          - name: Thread-Metric
+            artifact: thread-metric
+            benchmark: tests/benchmarks/thread_metric
+            index: ${{ vars.THREAD_METRIC_TRACKING_INDEX }}
+            field: test
     defaults:
       run:
         shell: bash
     env:
-      BENCHMARK: tests/benchmarks/kernel_latency
+      BENCHMARK: ${{ matrix.benchmark }}
       # The targets of kernel-perf.yml, which says how they are chosen. Keep
       # the two lists the same, so that a change seen on a pull request can
-      # be followed here once it is merged.
+      # be followed here once it is merged. thread_metric leaves qemu_malta
+      # out and runs on one target per architecture, see its tests.yaml.
       PLATFORMS: >-
         -p qemu_x86 -p qemu_x86_64
         -p qemu_cortex_r5 -p qemu_cortex_a9 -p qemu_cortex_a53
@@ -86,29 +107,30 @@ jobs:
           export ZEPHYR_BASE=${PWD}
           ./scripts/twister --inline-logs -T "${BENCHMARK}" ${PLATFORMS}
 
-      - name: Upload latency data
+      - name: Upload the results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: kernel-perf-tracking
+          name: kernel-perf-tracking-${{ matrix.artifact }}
           path: |
             twister-out/twister.json
             twister-out/twister.log
           if-no-files-found: ignore
 
       - name: Upload to Elasticsearch
-        if: ${{ !cancelled() && vars.KERNEL_LATENCY_TRACKING_INDEX != '' }}
+        if: ${{ !cancelled() && matrix.index != '' }}
         env:
           ELASTICSEARCH_KEY: ${{ secrets.ELASTICSEARCH_KEY }}
           ELASTICSEARCH_SERVER: "https://elasticsearch.zephyrproject.io:443"
-          ELASTICSEARCH_INDEX: ${{ vars.KERNEL_LATENCY_TRACKING_INDEX }}
+          ELASTICSEARCH_INDEX: ${{ matrix.index }}
+          FIELD: ${{ matrix.field }}
         run: |
-          # One document per benchmark of a build. "sched" is the last part of
-          # the scenario name, which is the ready queue algorithm of the build.
+          # One document per record of a build: a benchmark of kernel_latency,
+          # the periods of a thread_metric test.
           run_date=$(date --iso-8601=minutes)
           python3 ./scripts/ci/upload_test_results_es.py -r ${run_date} \
             --flatten recording \
-            --transform "{ 'name': '.*\.(?P<sched>[^.]+)$' }" \
+            --transform "{ 'name': '.*\.(?P<${FIELD}>[^.]+)$' }" \
             --exclude path run_id testcases \
             --run-id "${GITHUB_RUN_ID}" \
             --run-attempt "${GITHUB_RUN_ATTEMPT}" \
