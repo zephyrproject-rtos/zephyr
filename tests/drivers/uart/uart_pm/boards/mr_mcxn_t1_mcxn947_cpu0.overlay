@@ -1,0 +1,22 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Keep the expansion connector pins untouched during internal loopback. */
+&pinctrl {
+	uart_pm_loopback_pins: uart-pm-loopback-pins {};
+};
+
+&flexcomm2 {
+	status = "okay";
+};
+
+dut: &flexcomm2_lpuart2 {
+	current-speed = <115200>;
+	pinctrl-0 = <&uart_pm_loopback_pins>;
+	pinctrl-names = "default";
+	nxp,loopback;
+	status = "okay";
+};
