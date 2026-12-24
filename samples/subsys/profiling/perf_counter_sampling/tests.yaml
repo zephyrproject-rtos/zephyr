@@ -1,0 +1,22 @@
+sample:
+  name: PMU PC sampling
+  description: Drive the ARM64 PMU overflow PC sampler and export a zperf blob
+
+tests:
+  sample.profiling.perf_counter_sampling:
+    arch_allow: arm64
+    platform_allow:
+      - versalnet_apu
+      - versalnet_apu/amd_versalnet_apu/smp
+      - versal_apu
+      - versal_apu/versal_apu/smp
+    integration_platforms:
+      - versalnet_apu/amd_versalnet_apu/smp
+    tags:
+      - profiling
+      - pmu
+    harness: console
+    harness_config:
+      type: one_line
+      regex:
+        - "PERF_COUNTER_SAMPLING_DEMO_COMPLETE"
