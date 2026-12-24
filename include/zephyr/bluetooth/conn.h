@@ -2033,6 +2033,11 @@ struct bt_conn_le_create_synced_param {
 	 *
 	 * The peer must be synchronized to the PAwR train.
 	 *
+	 * This address is sent to the controller as the peer address for the
+	 * connection request. If the synced device uses privacy, pass the
+	 * resolvable private address (RPA) that it currently uses, not its
+	 * identity address (for example, @ref bt_conn_get_dst returns the
+	 * identity address after bonding).
 	 */
 	const bt_addr_le_t *peer;
 

@@ -5498,6 +5498,12 @@ int bt_conn_le_create_synced(const struct bt_le_ext_adv *adv,
 		return -ENOMEM;
 	}
 
+	if (bt_addr_le_is_resolved(synced_param->peer)) {
+		bt_addr_le_copy_resolved(&conn->le.resp_addr, synced_param->peer);
+	} else {
+		bt_addr_le_copy(&conn->le.resp_addr, synced_param->peer);
+	}
+
 	/* The connection creation timeout is not really useful for PAwR.
 	 * The controller will give a result for the connection attempt
 	 * within a periodic interval. We do not know the periodic interval
