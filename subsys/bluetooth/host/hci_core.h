@@ -51,6 +51,7 @@ enum {
 	BT_DEV_CTLR_RX,     /* Controller has sent a packet during bt_enable() */
 	BT_DEV_CMD_FAILED,  /* The controller stopped responding to commands */
 	BT_DEV_RX_BLOCKED,  /* RX queue waits for the controller, see ctlr_wait_check() */
+	BT_DEV_ADV_REPORTS_LOST, /* Extended advertising reports were dropped */
 	BT_DEV_READY,       /* Host stack has completed init */
 	BT_DEV_PRESET_ID,
 	BT_DEV_HAS_PUB_KEY,
@@ -719,6 +720,9 @@ int bt_send(struct net_buf *buf);
  * not, it may still have packets that can be dropped instead.
  */
 void bt_hci_rx_make_room(bool is_waiting);
+
+/* Whether the buffer is one that bt_buf_get_evt() has for discardable events */
+bool bt_buf_is_discardable(const struct net_buf *buf);
 
 /* Don't require everyone to include keys.h */
 struct bt_keys;
