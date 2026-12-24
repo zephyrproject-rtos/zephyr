@@ -7,7 +7,9 @@ common:
   platform_allow:
     - native_sim
     - native_sim/native/64
+    - mps2/an385
   integration_platforms:
+    - mps2/an385
     - native_sim
 tests:
   mgmt.mcumgr.transport.udp_dtls.client_auth: {}
