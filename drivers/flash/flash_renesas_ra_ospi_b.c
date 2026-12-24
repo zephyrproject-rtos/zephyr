@@ -37,7 +37,7 @@ LOG_MODULE_REGISTER(flash_renesas_ra_ospi_b, CONFIG_FLASH_LOG_LEVEL);
 #define OSPI_B_SEQ_OCTAL_DDR_MAX_DWORDS 8
 #define OSPI_B_SCCR_MAX_DWORDS          22
 #define OSPI_B_SMPT_MAX_DWORDS          22
-#define OSPI_B_MAX_REGION_LAYOUT        3
+#define OSPI_B_MAX_REGION_LAYOUT        5
 #define OSPI_B_MAX_SFDP_PARAM_HEADERS   16
 
 #define SFDP_PARAM_SECTOR_MAP_AVAILABLE    BIT(0)
@@ -75,6 +75,7 @@ struct flash_sfdp_region {
 	uint32_t sccr_buf[OSPI_B_SCCR_MAX_DWORDS];               /* SCCR map (full table) */
 	uint32_t octal_ddr_buf[OSPI_B_SEQ_OCTAL_DDR_MAX_DWORDS]; /* Octal DDR enable sequences */
 	uint32_t smpt_buf[OSPI_B_SMPT_MAX_DWORDS];               /* Sector Map Parameter table */
+	uint8_t smpt_len;                                        /* DWORDs in smpt_buf */
 	uint32_t param_available;
 };
 
@@ -1068,6 +1069,22 @@ static int flash_ospi_b_read_map_format(struct flash_renesas_ra_ospi_b_data *dat
 	return 0;
 }
 
+static uint8_t flash_ospi_b_smpt_addr_len(const struct flash_renesas_ra_ospi_b_data *data,
+					  uint32_t cmd)
+{
+	switch (cmd & JESD216_SFDP_SMP_CMD_ADDRESS_LEN_MASK) {
+	case JESD216_SFDP_SMP_CMD_ADDRESS_LEN_0:
+		return 0;
+	case JESD216_SFDP_SMP_CMD_ADDRESS_LEN_3:
+		return 3;
+	case JESD216_SFDP_SMP_CMD_ADDRESS_LEN_4:
+		return 4;
+	case JESD216_SFDP_SMP_CMD_ADDRESS_LEN_USE_CURRENT:
+	default:
+		return data->address_mode;
+	}
+}
+
 static uint32_t *flash_ospi_b_get_map_in_use(struct flash_renesas_ra_ospi_b_data *data,
 					     uint32_t *smpt_buf, uint8_t smp_len)
 {
@@ -1078,7 +1095,6 @@ static uint32_t *flash_ospi_b_get_map_in_use(struct flash_renesas_ra_ospi_b_data
 	spi_flash_direct_transfer_t transfer_read_cfg = {
 		.command_length = 1,
 		.data_length = 1,
-		.address_length = data->address_mode,
 	};
 
 	map_id = 0;
@@ -1088,8 +1104,14 @@ static uint32_t *flash_ospi_b_get_map_in_use(struct flash_renesas_ra_ospi_b_data
 			break;
 		}
 
+		/* The second DWORD of the command must be in the table */
+		if (i + 1 >= smp_len) {
+			return NULL;
+		}
+
 		read_data_mask = JESD216_SFDP_SMP_CMD_READ_DATA(smpt_buf[i]);
 		transfer_read_cfg.address = smpt_buf[i + 1];
+		transfer_read_cfg.address_length = flash_ospi_b_smpt_addr_len(data, smpt_buf[i]);
 		transfer_read_cfg.command = JESD216_SFDP_SMP_CMD_OPCODE(smpt_buf[i]);
 		transfer_read_cfg.dummy_cycles =
 			JESD216_SFDP_SMP_CMD_READ_DUMMY(smpt_buf[i]) ==
@@ -1122,7 +1144,10 @@ static uint32_t *flash_ospi_b_get_map_in_use(struct flash_renesas_ra_ospi_b_data
 	ret = NULL;
 	while (i < smp_len) {
 		if (JESD216_SFDP_SMP_MAP_ID(smpt_buf[i]) == map_id) {
-			ret = smpt_buf + i;
+			/* All regions of the map must be in the buffer */
+			if (i + JESD216_SFDP_SMP_MAP_REGION_COUNT(smpt_buf[i]) < smp_len) {
+				ret = smpt_buf + i;
+			}
 			break;
 		}
 
@@ -1866,9 +1891,10 @@ static int flash_ospi_b_update_flash_config(const struct device *dev)
 
 	/* Handle sector map parameter table */
 	if (sfdp_region->param_available & SFDP_PARAM_SECTOR_MAP_AVAILABLE) {
-		ret = flash_ospi_b_smpt_handle(data, sfdp_region->smpt_buf, OSPI_B_SMPT_MAX_DWORDS);
+		ret = flash_ospi_b_smpt_handle(data, sfdp_region->smpt_buf, sfdp_region->smpt_len);
 		if (ret < 0) {
-			LOG_DBG("Failed to handle sector map parameter table");
+			LOG_ERR("The sector map of the flash is not supported");
+			return ret;
 		}
 	} else {
 		data->regions_layout.regions[0].offset = 0;
@@ -2352,19 +2378,17 @@ static int flash_ospi_b_nor_probe(const struct device *dev)
 	for (uint8_t i = 1; i <= sfdp_region->header.nph; i++) {
 		switch (jesd216_param_id(&sfdp_region->phdr[i])) {
 		case JESD216_SFDP_PARAM_ID_SECTOR_MAP:
-			if (sfdp_region->phdr[i].len_dw < OSPI_B_SMPT_MAX_DWORDS) {
-				LOG_DBG("Sector map table too short: %u DWORDs (need %u)",
-					sfdp_region->phdr[i].len_dw, OSPI_B_SMPT_MAX_DWORDS);
-				break;
-			}
+			/* The length depends on the number of maps that the flash supports */
+			sfdp_region->smpt_len =
+				MIN(sfdp_region->phdr[i].len_dw, OSPI_B_SMPT_MAX_DWORDS);
 
 			ret = flash_ospi_b_sfdp_read_helper(
 				&data->ospi_b_ctrl, sfdp_region->smpt_buf,
 				jesd216_param_addr(&sfdp_region->phdr[i]),
-				OSPI_B_SMPT_MAX_DWORDS * sizeof(uint32_t));
-			if (ret < 0) {
+				sfdp_region->smpt_len * sizeof(uint32_t));
+			if (ret != 0) {
 				LOG_DBG("Failed to read sector map parameter table");
-				break;
+				goto _exit;
 			}
 			sfdp_region->param_available |= SFDP_PARAM_SECTOR_MAP_AVAILABLE;
 			break;
