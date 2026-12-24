@@ -2177,13 +2177,27 @@ static const char *sdp_client_req_str(const struct bt_sdp_discover_params *param
 
 static int sdp_client_ssa_sa_notify(struct bt_conn *conn, struct bt_sdp_client *session)
 {
+	int err;
+
 	/* The callback takes a result without data as the end of the discovery */
 	if (session->rec_buf->len == 0U) {
 		LOG_WRN("No data received for 0x%s", sdp_client_req_str(session->param));
 		return -ENODATA;
 	}
 
-	return sdp_client_notify_result(conn, session, UUID_PARTIAL_RESOLVED);
+	err = sdp_client_notify_result(conn, session, UUID_PARTIAL_RESOLVED);
+	if (err == -ECANCELED) {
+		/* The callback ended the discovery and must not be called for it again */
+		session->param = NULL;
+		return err;
+	}
+
+	if (err != 0) {
+		LOG_ERR("Failed to notify received data for 0x%s: %d",
+			sdp_client_req_str(session->param), err);
+	}
+
+	return err;
 }
 
 #define GET_PARAM(__node) \
@@ -2536,7 +2550,6 @@ static int sdp_client_ssa_search(struct bt_sdp_client *session,
 		/* Notify current received data */
 		err = sdp_client_ssa_sa_notify(session->chan.chan.conn, session);
 		if (err != 0) {
-			LOG_ERR("Failed to notify received data: %d", err);
 			return err;
 		}
 
@@ -2850,7 +2863,6 @@ static int sdp_client_receive_ssa_sa(struct bt_sdp_client *session, struct net_b
 		/* Notify current received data */
 		err = sdp_client_ssa_sa_notify(session->chan.chan.conn, session);
 		if (err != 0) {
-			LOG_ERR("Failed to notify received data: %d", err);
 			return err;
 		}
 	}
