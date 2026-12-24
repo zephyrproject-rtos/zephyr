@@ -10,10 +10,13 @@
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/net_ip.h>
 #include <zephyr/net/net_mgmt.h>
+#include <zephyr/net/net_pkt.h>
 #include <zephyr/net/virtual.h>
 #include <zephyr/net/virtual_mgmt.h>
 #include <zephyr/net/wireguard.h>
 #include <zephyr/sys/base64.h>
+
+#include "wg_test_helpers.h"
 
 static void find_vpn_iface(struct net_if *iface, void *user_data)
 {
@@ -81,6 +84,51 @@ ZTEST(wireguard_iface, test_peer_add_takes_ctrl_iface_up)
 	zassert_true(net_if_is_up(peer_iface), "Peer interface is not up");
 	zassert_true(net_if_is_up(ctrl_iface), "wg_ctrl is not up");
 
+	ret = wireguard_peer_remove(peer_id);
+	zassert_equal(ret, 0, "Peer remove failed (%d)", ret);
+}
+
+/* Sending a packet whose encrypted size (header + padded payload + auth tag)
+ * exceeds CONFIG_WIREGUARD_BUF_LEN used to overflow msg_pool buffers and trip a
+ * net_buf tailroom assertion in interface_send().
+ */
+ZTEST(wireguard_iface, test_z_oversized_tx_does_not_overflow)
+{
+	struct wireguard_peer_config config = {
+		.public_key = "fF2zTE6NVbBEZkwDgaPDkd9Vx7nL6xj/6g9W3nwyyHc=",
+		.endpoint_ip = {.ss_family = NET_AF_INET},
+		.allowed_ip = {{.addr = {.family = NET_AF_INET, .in_addr = {{{10, 0, 0, 0}}}},
+				.mask_len = 8,
+				.is_valid = true}},
+	};
+	struct net_if *peer_iface = NULL;
+	struct net_stats_vpn before;
+	struct net_stats_vpn after;
+	uint8_t ip_hdr[20] = {0x45, [16] = 10, 0, 0, 2};
+	struct net_pkt *pkt;
+	int peer_id;
+	int ret;
+
+	set_private_key();
+	peer_id = wireguard_peer_add(&config, &peer_iface);
+	zassert_true(peer_id > 0 && peer_iface != NULL, "Peer add failed (%d)", peer_id);
+	ret = wireguard_test_install_session(
+		peer_id, &(struct wireguard_test_session){.local_index = 1, .remote_index = 2});
+	zassert_equal(ret, 0, "Session install failed (%d)", ret);
+	zassert_equal(wireguard_test_get_stats(peer_id, &before), 0, "Stats read failed");
+
+	pkt = net_pkt_alloc_with_buffer(peer_iface, 1480, NET_AF_UNSPEC, 0, K_NO_WAIT);
+	zassert_not_null(pkt, "Packet alloc failed");
+	net_pkt_set_family(pkt, NET_AF_INET);
+	zassert_equal(net_pkt_write(pkt, ip_hdr, sizeof(ip_hdr)), 0, "Header write failed");
+	zassert_equal(net_pkt_memset(pkt, 0, 1460), 0, "Payload fill failed");
+	ret = net_if_l2(peer_iface)->send(peer_iface, pkt);
+	zassert_equal(ret, -EMSGSIZE, "Expected -EMSGSIZE, got %d", ret);
+
+	zassert_equal(wireguard_test_get_stats(peer_id, &after), 0, "Stats read failed");
+	zassert_equal(after.alloc_failed, before.alloc_failed + 1, "alloc_failed not counted");
+
+	net_pkt_unref(pkt);
 	ret = wireguard_peer_remove(peer_id);
 	zassert_equal(ret, 0, "Peer remove failed (%d)", ret);
 }
