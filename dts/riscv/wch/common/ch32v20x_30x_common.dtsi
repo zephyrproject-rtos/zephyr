@@ -35,7 +35,7 @@
 		clk_lsi: clk-lsi {
 			compatible = "fixed-clock";
 			#clock-cells = <0>;
-			clock-frequency = <DT_FREQ_K(32)>;
+			clock-frequency = <DT_FREQ_K(40)>;
 			status = "disabled";
 		};
 
@@ -117,7 +117,7 @@
 		iwdg: watchdog@40003000 {
 			compatible = "wch,iwdg";
 			reg = <0x40003000 0x10>;
-			clock-frequency = <DT_FREQ_K(32)>;
+			clocks = <&clk_lsi>;
 			status = "disabled";
 		};
 

@@ -10,10 +10,14 @@ include: base.yaml
 properties:
   reg:
     required: true
-  clock-frequency:
-    type: int
+  clocks:
     required: true
+    description: Clock source feeding the independent watchdog.
+  clock-div:
+    type: int
+    default: 1
+    enum: [1, 1024]
     description: |
-      Frequency of the IWDG counter clock in Hz. This is the LSI frequency
-      on SoCs that have an LSI oscillator, and HSI/1024 on the CH32X035
-      which has no LSI.
+      Fixed divider before the programmable watchdog prescaler. The LSI
+      clock feeds the prescaler directly. The CH32X035 uses HSI divided
+      by 1024.

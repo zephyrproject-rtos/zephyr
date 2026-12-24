@@ -75,8 +75,8 @@
 		iwdg: watchdog@40003000 {
 			compatible = "wch,iwdg";
 			reg = <0x40003000 0x10>;
-			/* The CH32X035 has no LSI: the IWDG is clocked from HSI/1024. */
-			clock-frequency = <(DT_FREQ_M(48) / 1024)>;
+			clocks = <&clk_hsi>;
+			clock-div = <1024>;
 			status = "disabled";
 		};
 
