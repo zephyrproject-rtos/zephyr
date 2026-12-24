@@ -17,6 +17,15 @@ properties:
       CONFIG_WIFI_HWSIM_NAN. This interface supports start, cluster events,
       and stop only; it does not exchange frames with the hwsim medium for now.
 
+  nan-data:
+    type: boolean
+    description: |
+      Dedicated NAN data path interface for lifecycle simulation. Requires
+      CONFIG_WIFI_HWSIM_NAN. Does not model NDP frame exchange. May be
+      combined with nan-management on the same node to model a single-vdev
+      driver that serves both the NAN management and data path roles on one
+      net_if.
+
   radio-index:
     type: int
     required: true

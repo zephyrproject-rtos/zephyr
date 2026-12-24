@@ -97,7 +97,7 @@ static void hwsim_iface_init(struct net_if *iface)
 	net_if_set_link_addr(iface, mac, sizeof(mac), NET_LINK_ETHERNET);
 
 	radio->iface = iface;
-	if (cfg->nan_management) {
+	if (cfg->nan_management || cfg->nan_data) {
 		/* Lifecycle-only NAN interfaces do not consume frame-relay resources. */
 		radio->idx = cfg->radio_index;
 		net_if_carrier_on(iface);
@@ -360,10 +360,18 @@ static DEVICE_API(wifi_native, hwsim_api) = {
 #ifdef CONFIG_WIFI_HWSIM_NAN
 static uint32_t hwsim_nan_iface_caps(const struct device *dev, struct net_if *iface)
 {
-	ARG_UNUSED(dev);
+	const struct hwsim_config *cfg = (const struct hwsim_config *)dev->config;
+	uint32_t caps = 0;
+
 	ARG_UNUSED(iface);
 
-	return BIT(WIFI_TYPE_NAN);
+	if (cfg->nan_management) {
+		caps |= BIT(WIFI_TYPE_NAN);
+	}
+	if (cfg->nan_data) {
+		caps |= BIT(WIFI_TYPE_NAN_DATA);
+	}
+	return caps;
 }
 
 static int hwsim_nan_send(const struct device *dev, struct net_pkt *pkt)
@@ -393,10 +401,16 @@ static uint32_t hwsim_shared_iface_caps(const struct device *dev, struct net_if 
 {
 	const struct hwsim_config *cfg = (const struct hwsim_config *)dev->config;
 
+	/*
+	 * Primary is STA unless nan-management marks it NAN mgmt instead, in
+	 * which case the secondary role is the NAN data path rather than STA's
+	 * usual NAN peer -- this lets one shared device model either a STA/NAN
+	 * split (today's default) or a NAN/NAN-data split.
+	 */
 	if (cfg->secondary_iface != NULL && iface == cfg->secondary_iface) {
-		return BIT(WIFI_TYPE_NAN);
+		return cfg->nan_management ? BIT(WIFI_TYPE_NAN_DATA) : BIT(WIFI_TYPE_NAN);
 	}
-	return BIT(WIFI_TYPE_STA);
+	return cfg->nan_management ? BIT(WIFI_TYPE_NAN) : BIT(WIFI_TYPE_STA);
 }
 
 static int hwsim_shared_send(const struct device *dev, struct net_pkt *pkt)
@@ -405,6 +419,10 @@ static int hwsim_shared_send(const struct device *dev, struct net_pkt *pkt)
 
 	if (cfg->secondary_iface != NULL && net_pkt_iface(pkt) == cfg->secondary_iface) {
 		/* NAN role: no data-plane resources, see hwsim_iface_init(). */
+		return -ENOTSUP;
+	}
+	if (cfg->nan_management) {
+		/* NAN mgmt primary: no data-plane resources either. */
 		return -ENOTSUP;
 	}
 	return hwsim_send(dev, pkt);
@@ -436,6 +454,9 @@ static DEVICE_API(wifi_native, hwsim_shared_api) = {
 	BUILD_ASSERT(!DT_INST_PROP(n, nan_management) ||			\
 		     IS_ENABLED(CONFIG_WIFI_HWSIM_NAN),			\
 		     "nan-management requires CONFIG_WIFI_HWSIM_NAN");	\
+	BUILD_ASSERT(!DT_INST_PROP(n, nan_data) ||				\
+		     IS_ENABLED(CONFIG_WIFI_HWSIM_NAN),			\
+		     "nan-data requires CONFIG_WIFI_HWSIM_NAN");		\
 	static struct hwsim_radio hwsim_radio_##n = { };		\
 	IF_ENABLED(CONFIG_WIFI_HWSIM_NAN_SHARED_IFACE, (			\
 		static struct hwsim_radio hwsim_shared_radio_##n = {	\
@@ -449,6 +470,7 @@ static DEVICE_API(wifi_native, hwsim_shared_api) = {
 		.radio_index = DT_INST_PROP(n, radio_index),		\
 		.mac = NET_ETH_MAC_DT_INST_CONFIG_INIT(n),		\
 		.nan_management = DT_INST_PROP(n, nan_management),	\
+		.nan_data = DT_INST_PROP(n, nan_data),			\
 		IF_ENABLED(CONFIG_WIFI_HWSIM_NAN_SHARED_IFACE, (	\
 			.secondary_iface = NET_IF_DT_INST_GET(n, 1),	\
 			.secondary_radio = &hwsim_shared_radio_##n,	\
@@ -460,7 +482,9 @@ static DEVICE_API(wifi_native, hwsim_shared_api) = {
 				  COND_CODE_1(IS_ENABLED(CONFIG_WIFI_HWSIM_NAN_SHARED_IFACE), \
 					(&hwsim_shared_api),		\
 					(COND_CODE_1(DT_INST_PROP(n, nan_management), \
-						      (&hwsim_nan_api), (&hwsim_api)))), \
+						      (&hwsim_nan_api),	\
+						      (COND_CODE_1(DT_INST_PROP(n, nan_data), \
+							      (&hwsim_nan_api), (&hwsim_api)))))), \
 				  ETHERNET_L2,				\
 				  NET_L2_GET_CTX_TYPE(ETHERNET_L2),	\
 				  NET_ETH_MTU);				\

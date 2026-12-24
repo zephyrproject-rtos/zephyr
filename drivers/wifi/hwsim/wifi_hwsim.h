@@ -69,6 +69,7 @@ struct hwsim_config {
 	uint8_t radio_index;
 	struct net_eth_mac_config mac;
 	bool nan_management;
+	bool nan_data;
 
 	/*
 	 * CONFIG_WIFI_HWSIM_NAN_SHARED_IFACE only: the second net_if of this

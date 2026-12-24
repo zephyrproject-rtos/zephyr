@@ -1086,7 +1086,13 @@ static void *hwsim_shared_supp_init(void *supp_drv_if_ctx, const char *iface_nam
 	const struct hwsim_config *cfg =
 		(const struct hwsim_config *)net_if_get_device(if_ctx->iface)->config;
 
-	if (cfg->secondary_iface != NULL && if_ctx->iface == cfg->secondary_iface) {
+	/*
+	 * Secondary role always gets NAN-lifecycle init. Primary role does too
+	 * when nan-management marks it NAN mgmt instead of STA -- this is the
+	 * NMI/NDI split topology, where neither role is a plain STA.
+	 */
+	if (cfg->nan_management ||
+	    (cfg->secondary_iface != NULL && if_ctx->iface == cfg->secondary_iface)) {
 		return hwsim_nan_init(supp_drv_if_ctx, iface_name, callbk_fns);
 	}
 	return hwsim_supp_init(supp_drv_if_ctx, iface_name, callbk_fns);
@@ -1098,6 +1104,14 @@ static int hwsim_shared_get_capa(void *if_priv, struct wpa_driver_capa *capa)
 
 	if (radio != NULL && radio->is_secondary) {
 		return hwsim_nan_get_capa(if_priv, capa);
+	}
+	if (radio != NULL && radio->iface != NULL) {
+		const struct hwsim_config *cfg =
+			(const struct hwsim_config *)net_if_get_device(radio->iface)->config;
+
+		if (cfg->nan_management) {
+			return hwsim_nan_get_capa(if_priv, capa);
+		}
 	}
 	return hwsim_supp_get_capa(if_priv, capa);
 }

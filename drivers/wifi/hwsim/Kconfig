@@ -29,12 +29,14 @@ config WIFI_HWSIM_NUM_RADIOS
 
 menuconfig WIFI_HWSIM_NAN
 	bool "NAN lifecycle simulation"
-	depends on WIFI_NM_WPA_SUPPLICANT_NAN_MGMT_IFACE
+	depends on WIFI_NM_WPA_SUPPLICANT_NAN_MGMT_IFACE || \
+		WIFI_NM_WPA_SUPPLICANT_NAN_DATA_IFACE
 	help
-	  Enable dedicated NAN management nodes marked with nan-management in
-	  devicetree. Simulate start, an asynchronous cluster notification, and
-	  stop. These nodes do not participate in the frame relay and do not
-	  implement discovery, synchronization, data paths, or pairing.
+	  Enable dedicated NAN management/data nodes marked with nan-management
+	  and/or nan-data in devicetree. Simulate start, an asynchronous cluster
+	  notification, and stop for the management role; the data role is
+	  lifecycle-only. These nodes do not participate in the frame relay and
+	  do not implement discovery, synchronization, data paths, or pairing.
 
 if WIFI_HWSIM_NAN
 
@@ -47,13 +49,14 @@ config WIFI_HWSIM_NAN_CLUSTER_EVENT_DELAY_MS
 	  Stop or interface removal cancels a pending notification.
 
 config WIFI_HWSIM_NAN_SHARED_IFACE
-	bool "Share one device between the STA and NAN roles"
+	bool "Share one device between two roles"
 	help
-	  Alternate topology where a single hwsim device exposes both the
-	  station and NAN roles as two net_ifs of the same devicetree
-	  instance, instead of two separate nodes. Mutually exclusive in
-	  practice with nan-management, which stays meaningful only for the
-	  separate-device topology.
+	  Alternate topology where a single hwsim device exposes two roles as
+	  two net_ifs of the same devicetree instance, instead of two separate
+	  nodes. By default the roles are STA (primary) and NAN management
+	  (secondary). Setting nan-management on the primary node instead
+	  splits NAN management (primary) and NAN data path (secondary),
+	  modeling a dual-vdev NAN driver with no STA role on this device.
 
 endif # WIFI_HWSIM_NAN
 
