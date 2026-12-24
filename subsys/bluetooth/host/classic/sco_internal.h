@@ -60,7 +60,7 @@ struct bt_sco_chan {
 
 /** @brief Initiate an SCO connection to a remote device.
  *
- *  Allows initiate new SCO link to remote peer using its address.
+ *  Requires an existing BR/EDR ACL connection to the remote peer.
  *
  *  The caller gets a new reference to the connection object which must be
  *  released with bt_conn_unref() once done using the object.
@@ -68,7 +68,8 @@ struct bt_sco_chan {
  *  @param peer  Remote address.
  *  @param chan  sco chan object.
  *
- *  @return Valid connection object on success or NULL otherwise.
+ *  @return Valid connection object on success, or NULL if the ACL is
+ *          unavailable or SCO setup otherwise fails.
  */
 struct bt_conn *bt_conn_create_sco(const bt_addr_t *peer, struct bt_sco_chan *chan);
 

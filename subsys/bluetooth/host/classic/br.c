@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2017-2021 Nordic Semiconductor ASA
  * Copyright (c) 2015-2016 Intel Corporation
+ * Copyright 2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -315,9 +316,21 @@ void bt_hci_conn_complete(struct net_buf *buf)
 
 	LOG_DBG("status 0x%02x, handle %u, type 0x%02x", evt->status, handle, evt->link_type);
 
+	/* SCO setup and accept complete with Synchronous Connection Complete. */
+	if (evt->link_type != BT_HCI_ACL) {
+		LOG_WRN("Unexpected connection complete link type 0x%02x", evt->link_type);
+		return;
+	}
+
 	conn = bt_conn_lookup_addr_br(&evt->bdaddr);
 	if (!conn) {
 		LOG_ERR("Unable to find conn for %s", bt_addr_str(&evt->bdaddr));
+		return;
+	}
+
+	if (conn->state != BT_CONN_INITIATING) {
+		LOG_WRN("Unexpected ACL connection complete for %s", bt_addr_str(&evt->bdaddr));
+		bt_conn_unref(conn);
 		return;
 	}
 

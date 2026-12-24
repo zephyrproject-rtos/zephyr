@@ -5,6 +5,7 @@
 /*
  * Copyright (c) 2015-2016 Intel Corporation
  * Copyright (c) 2025 Nordic Semiconductor ASA
+ * Copyright 2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
