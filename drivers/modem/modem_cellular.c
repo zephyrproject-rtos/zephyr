@@ -39,6 +39,13 @@ LOG_MODULE_REGISTER(modem_cellular, CONFIG_MODEM_LOG_LEVEL);
 #define MODEM_CELLULAR_CHAT_BUSY_RETRY_TIMEOUT K_MSEC(100)
 #define MODEM_CELLULAR_STATUS_POLL_TIMEOUT     K_MSEC(100)
 
+/* Time the CMUX disconnect is given when powering off */
+#define MODEM_CELLULAR_CMUX_DISCONNECT_TIMEOUT_MS (2000U)
+
+/* Shortest wait for a suspend to complete, and the margin added to the longest power-off */
+#define MODEM_CELLULAR_SUSPEND_TIMEOUT_MIN_MS    (30000U)
+#define MODEM_CELLULAR_SUSPEND_TIMEOUT_MARGIN_MS (1000U)
+
 /* Magic constants */
 #define CSQ_RSSI_UNKNOWN		     (99)
 #define CESQ_RSRP_UNKNOWN		     (255)
@@ -2578,7 +2585,7 @@ static int modem_cellular_on_await_ppp_dead_state_leave(struct modem_cellular_da
 static int modem_cellular_on_init_power_off_state_enter(struct modem_cellular_data *data)
 {
 	modem_cmux_disconnect_async(&data->cmux);
-	modem_cellular_start_timer(data, K_MSEC(2000));
+	modem_cellular_start_timer(data, K_MSEC(MODEM_CELLULAR_CMUX_DISCONNECT_TIMEOUT_MS));
 	return 0;
 }
 
@@ -3433,6 +3440,32 @@ DEVICE_API(cellular, modem_cellular_api) = {
 	IF_ENABLED(CONFIG_MODEM_CELLULAR_STATS, (.get_stats = modem_cellular_get_stats,))
 };
 
+/*
+ * Longest a suspend can take: the CMUX disconnect, the shutdown script, the power key pulse
+ * when the script fails, and the modem shutdown time.
+ */
+static k_timeout_t modem_cellular_suspend_timeout(const struct modem_cellular_config *config)
+{
+	const struct modem_cellular_vendor_config_common *common = config->vendor->common;
+	uint32_t timeout_ms = MODEM_CELLULAR_CMUX_DISCONNECT_TIMEOUT_MS;
+
+	/* See the CMUX disconnected event in the init power off state */
+	if (common->cmux_disconnect_timeout_ms > 0U) {
+		timeout_ms += common->cmux_disconnect_timeout_ms;
+	} else {
+		timeout_ms += common->reset_pulse_duration_ms;
+	}
+
+	if (common->scripts.shutdown != NULL) {
+		timeout_ms += common->scripts.shutdown->timeout * MSEC_PER_SEC;
+	}
+
+	timeout_ms += common->power_pulse_duration_ms + common->shutdown_time_ms +
+		      MODEM_CELLULAR_SUSPEND_TIMEOUT_MARGIN_MS;
+
+	return K_MSEC(MAX(timeout_ms, MODEM_CELLULAR_SUSPEND_TIMEOUT_MIN_MS));
+}
+
 int modem_cellular_pm_action(const struct device *dev, enum pm_device_action action)
 {
 	struct modem_cellular_data *data = (struct modem_cellular_data *)dev->data;
@@ -3458,7 +3491,7 @@ int modem_cellular_pm_action(const struct device *dev, enum pm_device_action act
 			return -EDEADLK;
 		}
 		modem_cellular_delegate_event(data, MODEM_CELLULAR_EVENT_SUSPEND);
-		ret = k_sem_take(&data->suspended_sem, K_SECONDS(30));
+		ret = k_sem_take(&data->suspended_sem, modem_cellular_suspend_timeout(dev->config));
 		if (ret < 0) {
 			LOG_WRN("Suspend timed out, modem stays active");
 			modem_cellular_delegate_event(data, MODEM_CELLULAR_EVENT_RESUME);
