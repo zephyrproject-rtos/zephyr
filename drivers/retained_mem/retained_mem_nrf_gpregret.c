@@ -123,7 +123,7 @@ static DEVICE_API(retained_mem, nrf_gpregret_api) = {
 		.size = DT_INST_REG_SIZE(inst),					\
 	};									\
 	DEVICE_DT_INST_DEFINE(inst,						\
-			      &nrf_gpregret_init,				\
+			      nrf_gpregret_init,				\
 			      NULL,						\
 			      COND_CODE_1(CONFIG_RETAINED_MEM_MUTEXES,		\
 					  (&nrf_gpregret_data_##inst), (NULL)	\

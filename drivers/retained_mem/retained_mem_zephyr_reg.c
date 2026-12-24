@@ -124,7 +124,7 @@ static DEVICE_API(retained_mem, zephyr_retained_mem_reg_api) = {
 		.size = DT_INST_REG_SIZE(inst),							\
 	};											\
 	DEVICE_DT_INST_DEFINE(inst,								\
-			      &zephyr_retained_mem_reg_init,					\
+			      zephyr_retained_mem_reg_init,					\
 			      NULL,								\
 			      &zephyr_retained_mem_reg_data_##inst,				\
 			      &zephyr_retained_mem_reg_config_##inst,				\

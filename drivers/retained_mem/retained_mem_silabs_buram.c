@@ -145,7 +145,7 @@ static DEVICE_API(retained_mem, silabs_buram_api) = {
 					 (SILABS_DT_INST_CLOCK_CFG(inst)),                         \
 					 ({0})),                                                   \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(inst, &silabs_buram_init, NULL, &silabs_buram_data_##inst,           \
+	DEVICE_DT_INST_DEFINE(inst, silabs_buram_init, NULL, &silabs_buram_data_##inst,            \
 			      &silabs_buram_config_##inst, POST_KERNEL,                            \
 			      CONFIG_RETAINED_MEM_INIT_PRIORITY, &silabs_buram_api);
 
