@@ -1,0 +1,9 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Connect P4_2 to P4_3 for UART loopback. */
+
+dut: &flexcomm2_lpuart2 {};
