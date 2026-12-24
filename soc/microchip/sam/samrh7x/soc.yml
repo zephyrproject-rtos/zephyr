@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 CisLunar Industries
+# SPDX-License-Identifier: Apache-2.0
+
+family:
+- name: microchip_samrh7x
+  series:
+  - name: samrh7x
+    socs:
+    - name: samrh707f18b
