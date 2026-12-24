@@ -235,6 +235,7 @@ MAKE_REG_HELPER(pmuserenr_el0);
 MAKE_REG_HELPER(pmselr_el0);
 MAKE_REG_HELPER(pmxevtyper_el0);
 MAKE_REG_HELPER(pmxevcntr_el0);
+MAKE_REG_HELPER(pmintenclr_el1);
 #endif /* CONFIG_ARM64_PMUV3 */
 
 #ifdef CONFIG_ARM_PAC
