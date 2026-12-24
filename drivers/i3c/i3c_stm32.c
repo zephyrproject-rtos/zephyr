@@ -1099,6 +1099,7 @@ static int i3c_stm32_do_ccc(const struct device *dev, struct i3c_ccc_payload *pa
 	const struct i3c_stm32_config *config = dev->config;
 	struct i3c_stm32_data *data = dev->data;
 	I3C_TypeDef *i3c = config->i3c;
+	int ret = 0;
 
 	__ASSERT(dev != NULL, "I3C Device is NULL.");
 	__ASSERT(payload != NULL, "I3C Payload is NULL.");
@@ -1150,24 +1151,27 @@ static int i3c_stm32_do_ccc(const struct device *dev, struct i3c_ccc_payload *pa
 
 	/* Wait for CCC to complete */
 	if (k_sem_take(&data->device_sync_sem, STM32_I3C_TRANSFER_TIMEOUT) != 0) {
-		LL_I3C_DisableIT_RXTGTEND(i3c);
-		LL_I3C_EnableStatusFIFO(i3c);
 		i3c_stm32_clear_err(dev, false);
-		return -ETIMEDOUT;
+		ret = -ETIMEDOUT;
+		goto out;
 	}
 
 	if (data->msg_state == STM32_I3C_MSG_ERR) {
-		LL_I3C_DisableIT_RXTGTEND(i3c);
-		LL_I3C_EnableStatusFIFO(i3c);
 		i3c_stm32_clear_err(dev, false);
-		return -EIO;
+		ret = -EIO;
+		goto out;
 	}
 
+out:
 	LL_I3C_DisableIT_RXTGTEND(i3c);
 	LL_I3C_EnableStatusFIFO(i3c);
+
+	pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
+	(void)pm_device_runtime_put(dev);
+
 	k_mutex_unlock(&data->bus_mutex);
 
-	return 0;
+	return ret;
 }
 
 /* Handles the ENTDAA CCC */
@@ -2162,9 +2166,14 @@ static void i3c_stm32_event_isr(void *arg)
 	/* Target read early termination flag (only used during CCC commands)*/
 	if (LL_I3C_IsActiveFlag_RXTGTEND(i3c) && LL_I3C_IsEnabledIT_RXTGTEND(i3c)) {
 		/* A target ended a read request early during a CCC command, move the ptr to the
-		 * next target
+		 * next target if within bounds
 		 */
-		data->ccc_target_payload++;
+		if (data->ccc_payload != NULL &&
+		    data->ccc_target_idx < data->ccc_payload->targets.num_targets) {
+			data->ccc_target_idx++;
+			data->ccc_target_payload =
+				&data->ccc_payload->targets.payloads[data->ccc_target_idx];
+		}
 		LL_I3C_ClearFlag_RXTGTEND(i3c);
 	}
 #endif /*CONFIG_I3C_CONTROLLER*/
@@ -2603,19 +2612,21 @@ static int i3c_stm32_target_tx_write(const struct device *dev, uint8_t *buf, uin
 	const struct i3c_stm32_config *config = dev->config;
 	I3C_TypeDef *i3c = config->i3c;
 
+	if (data->target_config == NULL) {
+		return -EINVAL;
+	}
+
 	if (data->target_config->callbacks->read_processed_cb == NULL) {
 		return -ENOSYS;
 	}
 
 	if (LL_I3C_IsActiveTxPreload(i3c)) {
 		LOG_ERR("Target preload in progress");
-		k_mutex_unlock(&data->bus_mutex);
 		return -EBUSY;
 	}
 
 	LL_I3C_ConfigTxPreload(i3c, len);
 
-	k_mutex_unlock(&data->bus_mutex);
 	return 0; /* we process 0 bytes here, and let the interrupt drive all bytes through */
 }
 
