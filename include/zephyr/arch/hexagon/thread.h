@@ -44,18 +44,7 @@
 #include <zephyr/arch/arch_interface.h>
 #include <hexagon_vm.h>
 
-#ifdef CONFIG_USERSPACE
-/*
- * Per-partition entry budget for the greedy largest-aligned-size-class
- * decomposition hexagon_mem_domain_rebuild() uses to turn an arbitrary
- * [start, start+size) range into VM_TRANS_TYPE_LINEAR entries. A
- * well-aligned region (the common case) needs exactly one entry. The
- * budget also covers oddly-aligned or sized regions. Running out
- * mid-region is logged and stops early rather than treating it as
- * fatal.
- */
-#define HEXAGON_MEM_DOMAIN_PARTITION_ENTRIES 4
-#endif
+#include <zephyr/arch/hexagon/mmu.h>
 
 /**
  * @brief Register context saved by z_hexagon_arch_switch().
@@ -174,6 +163,9 @@ struct _thread_arch {
 	 */
 	uint8_t trap0_active;
 
+	/* Domain whose table maps the stack for user mode, NULL if none */
+	struct k_mem_domain *stack_domain;
+
 	/* Entry point and arguments for a K_USER thread, saved by
 	 * arch_new_thread() and consumed by hexagon_user_thread_entry().
 	 */
@@ -181,15 +173,6 @@ struct _thread_arch {
 	void *user_p1;
 	void *user_p2;
 	void *user_p3;
-
-	/*
-	 * Linear map installed while this thread runs in user mode: its own
-	 * stack, then a chain entry to its memory domain's list. map_stale
-	 * is set whenever either changes, so the next install invalidates
-	 * this map's H2 ASID.
-	 */
-	uint8_t map_stale;
-	struct hexagon_linear_entry map[CONFIG_HEXAGON_USER_STACK_ENTRIES + 1] __aligned(8);
 
 	/*
 	 * Dedicated kernel-mode stack used while executing in kernel mode

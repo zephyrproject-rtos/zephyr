@@ -36,4 +36,6 @@ set_source_files_properties(hvx_context.S PROPERTIES
 )
 
 zephyr_library_sources_ifdef(CONFIG_MMU mmu.c)
+zephyr_library_sources_ifdef(CONFIG_DEMAND_PAGING mmu_paging.c)
+zephyr_library_sources_ifdef(CONFIG_USERSPACE mem_domain.c)
 zephyr_library_sources_ifdef(CONFIG_USERSPACE userspace.c user_mode_state.c)

@@ -12,6 +12,7 @@
 #include <zephyr/sys/sflist.h>
 #include <zephyr/sys/__assert.h>
 #include <zephyr/sys/util.h>
+#include <zephyr/spinlock.h>
 #include <zephyr/kernel/mm.h>
 #include <zephyr/linker/linker-defs.h>
 #include <zephyr/devicetree.h>
@@ -258,6 +259,14 @@ static inline void k_mem_assert_phys_aligned(uintptr_t phys)
 		 "physical address 0x%lx is not page-aligned", phys);
 	(void)phys;
 }
+
+/*
+ * Protects the globals of kernel/mmu.c and serializes page table updates in
+ * arch code. Eviction holds it from arch_page_info_get() to
+ * arch_mem_page_out(), so arch code that changes page state in between, such
+ * as a dirty bit kept in software, takes it too.
+ */
+extern struct k_spinlock z_mm_lock;
 
 extern struct k_mem_page_frame k_mem_page_frames[K_MEM_NUM_PAGE_FRAMES];
 
