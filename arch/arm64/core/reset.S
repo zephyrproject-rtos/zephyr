@@ -59,6 +59,17 @@ SECTION_SUBSEC_FUNC(TEXT,_reset_section,__reset_prep_c)
 	b	out
 #endif /* CONFIG_ARMV8_R */
 2:
+#ifdef CONFIG_ARM64_KERNEL_EL2
+	/*
+	 * Establish a clean non-VHE HCR_EL2 state (E2H=0, VM=0, TGE=0) and
+	 * synchronize before interpreting any E2H-dependent register such as
+	 * SCTLR_EL2. Interrupt routing bits are finalized after VBAR_EL2 setup.
+	 */
+	mov_imm	x0, HCR_RW_BIT
+	msr	hcr_el2, x0
+	isb
+#endif
+
 	/* Disable alignment fault checking */
 	mrs	x0, sctlr_el2
 	bic	x0, x0, SCTLR_A_BIT
@@ -132,6 +143,19 @@ resetwait:
 	mov	x20, x1
 	mov	x21, x2
 	mov	x22, x3
+#endif
+
+#ifdef CONFIG_ARM64_KERNEL_EL2
+	/*
+	 * Halt immediately if firmware starts an EL2 image at EL1 before
+	 * touching RAM, platform hooks, or EL2 system registers.
+	 */
+	mrs	x0, CurrentEL
+	cmp	x0, #(MODE_EL1 << 2)
+	b.ne	1f
+0:	wfe
+	b	0b
+1:
 #endif
 
 #if CONFIG_MP_MAX_NUM_CPUS > 1
@@ -273,9 +297,26 @@ switch_el:
 #endif /* CONFIG_ARMV8_R */
 
 2:
+#ifdef CONFIG_ARM64_KERNEL_EL2
+	/* Keep Zephyr at EL2 and switch to SP_EL2 before VBAR_EL2 is installed. */
+	msr	SPSel, #1
+	mov	sp, x24
+#endif
 	/* EL2 init */
 	bl	z_arm64_el2_init
 
+#ifdef CONFIG_ARM64_KERNEL_EL2
+#ifdef CONFIG_ARCH_HAS_CUSTOM_CURRENT_IMPL
+	/* No current thread exists until the kernel installs its dummy thread. */
+	msr	tpidr_el1, xzr
+#endif
+
+	/* Enable SError interrupts */
+	msr	DAIFClr, #(DAIFCLR_ABT_BIT)
+	isb
+
+	ret	x25  /* either z_prep_c or z_arm64_secondary_prep_c */
+#else
 	/* Move to EL1 with all exceptions masked */
 	mov_imm	x0, (SPSR_DAIF_MASK | SPSR_MODE_EL1T)
 	msr	spsr_el2, x0
@@ -283,8 +324,14 @@ switch_el:
 	adr	x0, 1f
 	msr	elr_el2, x0
 	eret
+#endif /* CONFIG_ARM64_KERNEL_EL2 */
 
 1:
+#ifdef CONFIG_ARM64_KERNEL_EL2
+	/* EL2 kernel execution is impossible when firmware enters Zephyr at EL1. */
+0:	wfe
+	b	0b
+#else
 	/* EL1 init */
 #ifdef CONFIG_ARCH_HAS_CUSTOM_CURRENT_IMPL
 	/* No current thread exists until the kernel installs its dummy thread. */
@@ -300,3 +347,4 @@ switch_el:
 	isb
 
 	ret	x25  /* either z_prep_c or z_arm64_secondary_prep_c */
+#endif /* CONFIG_ARM64_KERNEL_EL2 */

@@ -170,6 +170,20 @@ void z_arm64_el2_init(void)
 {
 	uint64_t reg;
 
+#ifdef CONFIG_ARM64_KERNEL_EL2
+	/*
+	 * Establish a clean non-VHE HCR_EL2 (E2H=0, VM=0, TGE=0, FMO=0)
+	 * first, install VBAR_EL2, and then enable physical IRQ and SError
+	 * routing to EL2 while exceptions remain masked.
+	 */
+	write_hcr_el2(HCR_RW_BIT);
+	barrier_isync_fence_full();
+	write_vbar_el2((uint64_t)_vector_table);
+	barrier_isync_fence_full();
+	write_hcr_el2(HCR_RW_BIT | HCR_IMO_BIT | HCR_AMO_BIT);
+	barrier_isync_fence_full();
+#endif
+
 	reg = read_sctlr_el2();
 #ifdef CONFIG_ARM64_BOOT_DISABLE_DCACHE
 	/* Disable D-Cache if it is enabled, it will re-enabled when MMU is enabled at EL1 */
@@ -202,6 +216,7 @@ void z_arm64_el2_init(void)
 	}
 #endif
 
+#ifndef CONFIG_ARM64_KERNEL_EL2
 	reg = read_hcr_el2();
 	/* when EL2 is enable in current security status:
 	 * Clear TGE bit: All exceptions that would not be routed to EL2;
@@ -218,6 +233,7 @@ void z_arm64_el2_init(void)
 #endif
 
 	write_hcr_el2(reg);
+#endif /* !CONFIG_ARM64_KERNEL_EL2 */
 
 	reg = 0U;			/* RES0 */
 	reg |= CPTR_EL2_RES1;		/* RES1 */
