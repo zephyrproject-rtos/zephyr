@@ -20,14 +20,20 @@
 #include <errno.h>
 
 #include <zephyr/device.h>
+#ifdef CONFIG_PINCTRL
+#include <zephyr/drivers/pinctrl.h>
+#endif
 #include <zephyr/drivers/uart.h>
 #include <zephyr/irq.h>
 #include <zephyr/kernel.h>
+#include <zephyr/logging/log.h>
 #include <zephyr/spinlock.h>
 #include <zephyr/sys/atomic.h>
 #include <zephyr/sys/device_mmio.h>
 #include <zephyr/sys/sys_io.h>
 #include <zephyr/sys/util.h>
+
+LOG_MODULE_REGISTER(uart_meson, CONFIG_UART_LOG_LEVEL);
 
 /* Register offsets */
 #define UART_MESON_WFIFO   0x00U
@@ -102,6 +108,9 @@ struct uart_meson_config {
 	DEVICE_MMIO_ROM;
 	uint32_t clock_frequency;
 	bool has_rtscts;
+#ifdef CONFIG_PINCTRL
+	const struct pinctrl_dev_config *pincfg;
+#endif
 #ifdef CONFIG_UART_MESON_INTERRUPT_DRIVEN
 	void (*irq_config)(const struct device *dev);
 	unsigned int irq;
@@ -819,6 +828,20 @@ static int uart_meson_init(const struct device *dev)
 	uint32_t control;
 	int ret;
 
+#ifdef CONFIG_PINCTRL
+	{
+		const struct uart_meson_config *config = dev->config;
+
+		if (config->pincfg != NULL) {
+			ret = pinctrl_apply_state(config->pincfg, PINCTRL_STATE_DEFAULT);
+			if (ret < 0) {
+				LOG_ERR("%s: default pin state failed (%d)", dev->name, ret);
+				return ret;
+			}
+		}
+	}
+#endif
+
 	DEVICE_MMIO_MAP(dev, K_MEM_CACHE_NONE);
 
 	/* Reset TX/RX FIFOs and clear sticky error flags. */
@@ -885,6 +908,26 @@ static DEVICE_API(uart, uart_meson_driver_api) = {
 #define UART_MESON_IRQ_CONFIG_INIT(n)
 #endif
 
+#ifdef CONFIG_PINCTRL
+#define UART_MESON_DEFAULT_FIRST(n)                                                                \
+	COND_CODE_1(DT_INST_PINCTRL_HAS_NAME(n, default),                                          \
+		    (IS_EQ(DT_INST_PINCTRL_NAME_TO_IDX(n, default), 0)), (0))
+
+#define UART_MESON_PINCTRL_DEFINE(n)                                                               \
+	BUILD_ASSERT(!DT_INST_PINCTRL_HAS_IDX(n, 0) || UART_MESON_DEFAULT_FIRST(n),                \
+		     DT_NODE_PATH(DT_DRV_INST(n)) " requires default as the first pinctrl state"); \
+	IF_ENABLED(UART_MESON_DEFAULT_FIRST(n),                                                    \
+		   (BUILD_ASSERT(CONFIG_SERIAL_INIT_PRIORITY > 0,                                  \
+				 "UART pinctrl requires CONFIG_SERIAL_INIT_PRIORITY > 0");         \
+		    PINCTRL_DT_INST_DEFINE(n);))
+
+#define UART_MESON_PINCTRL_INIT(n)                                                                 \
+	IF_ENABLED(UART_MESON_DEFAULT_FIRST(n), (.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),))
+#else
+#define UART_MESON_PINCTRL_DEFINE(n)
+#define UART_MESON_PINCTRL_INIT(n)
+#endif
+
 #define UART_MESON_CLOCK_FREQUENCY(n)                                                              \
 	DT_INST_PROP_OR(n, clock_frequency,                                                        \
 			COND_CODE_1(DT_INST_CLOCKS_HAS_NAME(n, baud),                              \
@@ -904,6 +947,7 @@ static DEVICE_API(uart, uart_meson_driver_api) = {
 	BUILD_ASSERT(UART_MESON_DT_STOP_BITS(n) == UART_CFG_STOP_BITS_1 ||                         \
 			     UART_MESON_DT_STOP_BITS(n) == UART_CFG_STOP_BITS_2,                   \
 		     DT_NODE_PATH(DT_DRV_INST(n)) " has unsupported stop-bits");                   \
+	UART_MESON_PINCTRL_DEFINE(n)                                                               \
 	UART_MESON_IRQ_CONFIG(n)                                                                   \
 	static struct uart_meson_data uart_meson_data_##n = {                                      \
 		.uart_cfg =                                                                        \
@@ -923,7 +967,7 @@ static DEVICE_API(uart, uart_meson_driver_api) = {
 		.clock_frequency = UART_MESON_CLOCK_FREQUENCY(n),                                  \
 		.has_rtscts =                                                                      \
 			DT_INST_PROP(n, uart_has_rtscts) || DT_INST_PROP(n, hw_flow_control),      \
-		UART_MESON_IRQ_CONFIG_INIT(n)};                                                    \
+		UART_MESON_PINCTRL_INIT(n) UART_MESON_IRQ_CONFIG_INIT(n)};                         \
                                                                                                    \
 	DEVICE_DT_INST_DEFINE(n, uart_meson_init, NULL, &uart_meson_data_##n,                      \
 			      &uart_meson_config_##n, PRE_KERNEL_1, CONFIG_SERIAL_INIT_PRIORITY,   \

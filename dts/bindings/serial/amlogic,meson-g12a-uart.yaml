@@ -3,12 +3,13 @@
 # SPDX-License-Identifier: Apache-2.0
 
 description: |
-  Amlogic Meson G12A/G12B UART. The boot firmware enables the bus clock
-  and configures the pin mux before Zephyr starts.
+  Amlogic Meson G12A/G12B UART. Boot firmware must enable the bus clock, and
+  configure the pins when pinctrl-0 is omitted. When pinctrl-0 is present,
+  the first entry in pinctrl-names must be "default".
 
 compatible: "amlogic,meson-g12a-uart"
 
-include: uart-controller.yaml
+include: [uart-controller.yaml, pinctrl-device.yaml]
 
 properties:
   reg:
@@ -33,5 +34,5 @@ properties:
   uart-has-rtscts:
     type: boolean
     description: |
-      The RTS and CTS pins are wired and configured by the boot firmware.
-      Use hw-flow-control to enable RTS/CTS at startup.
+      The RTS and CTS pins are wired and configured by pinctrl or by the
+      boot firmware. Use hw-flow-control to enable RTS/CTS at startup.
