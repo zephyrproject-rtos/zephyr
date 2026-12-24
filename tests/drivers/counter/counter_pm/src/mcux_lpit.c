@@ -202,6 +202,8 @@ ZTEST(lpit_pm, test_runtime_suspends_clock)
 
 ZTEST(lpit_pm, test_runtime_suspend_resume)
 {
+	const struct device *dev = channels[0].dev;
+
 	expect_state(PM_DEVICE_STATE_SUSPENDED);
 
 	get_runtime_reference(0);
@@ -226,6 +228,26 @@ ZTEST(lpit_pm, test_runtime_suspend_resume)
 	expect_restored_channels();
 	zassert_ok(put_runtime_reference(0));
 	zassert_ok(put_runtime_reference(1));
+	expect_state(PM_DEVICE_STATE_SUSPENDED);
+
+	zassert_ok(pm_device_runtime_disable(dev));
+	expect_pm_state(dev, PM_DEVICE_STATE_ACTIVE);
+	zassert_ok(counter_start(dev), "counter unusable after disabling Runtime PM");
+	zassert_equal(pm_device_runtime_enable(dev), -EBUSY, "suspended a running channel");
+	zassert_false(pm_device_runtime_is_enabled(dev));
+	expect_callbacks(SHORT_CHANNEL, 0U);
+	zassert_ok(counter_stop(dev));
+
+	/* The idle channel must keep the module available after its peer releases it. */
+	get_runtime_reference(1);
+	zassert_ok(put_runtime_reference(1));
+	expect_state(PM_DEVICE_STATE_ACTIVE);
+	zassert_ok(counter_start(dev));
+	expect_callbacks(SHORT_CHANNEL, 0U);
+	zassert_ok(counter_stop(dev));
+
+	zassert_ok(pm_device_runtime_enable(dev));
+	expect_pm_state(dev, PM_DEVICE_STATE_SUSPENDED);
 	expect_state(PM_DEVICE_STATE_SUSPENDED);
 }
 #endif
@@ -301,6 +323,8 @@ static void enter_state(const struct pm_state_info *info, enum pm_device_state e
 #ifdef CONFIG_TEST_COUNTER_PM_RUNTIME
 ZTEST(lpit_pm, test_runtime_deep_sleep_restores_channels)
 {
+	const struct device *dev = channels[0].dev;
+
 	wait_for_deep_sleep_available();
 	get_runtime_reference(0);
 	get_runtime_reference(1);
@@ -321,6 +345,16 @@ ZTEST(lpit_pm, test_runtime_deep_sleep_restores_channels)
 	expect_restored_channels();
 	zassert_ok(put_runtime_reference(0));
 	zassert_ok(put_runtime_reference(1));
+	expect_state(PM_DEVICE_STATE_SUSPENDED);
+
+	zassert_ok(pm_device_runtime_disable(dev));
+	wait_for_deep_sleep_available();
+	enter_state(&deep_sleep, PM_DEVICE_STATE_OFF);
+	expect_state(PM_DEVICE_STATE_ACTIVE);
+	zassert_ok(counter_start(dev), "disabled channel unusable after Deep Sleep");
+	expect_callbacks(SHORT_CHANNEL, 0U);
+	zassert_ok(counter_stop(dev));
+	zassert_ok(pm_device_runtime_enable(dev));
 	expect_state(PM_DEVICE_STATE_SUSPENDED);
 }
 #else
@@ -420,6 +454,14 @@ static void after(void *fixture)
 			zexpect_ok(put_runtime_reference(i), "%s: release test reference",
 				   channels[i].dev->name);
 		}
+	}
+	if (!pm_device_runtime_is_enabled(channels[0].dev)) {
+		int ret = counter_stop(channels[0].dev);
+
+		zexpect_true(ret == 0 || ret == -EACCES, "%s: cleanup (%d)", channels[0].dev->name,
+			     ret);
+		zexpect_ok(pm_device_runtime_enable(channels[0].dev), "%s: re-enable Runtime PM",
+			   channels[0].dev->name);
 	}
 #else
 #ifndef CONFIG_TEST_COUNTER_PM_MCUX_LPIT_SYSTEM

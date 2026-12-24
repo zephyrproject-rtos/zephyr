@@ -232,14 +232,14 @@ ZTEST(power_domain_soc_state_change_1cpu, test_power_domain_soc_state_change)
 
 	testing_dev_suspend = 0;
 	testing_dev_resume = 0;
-	zassert_true(atomic_test_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_PD_CLAIMED));
+	zassert_equal(pm_device_runtime_usage(dev), 1);
 	zassert_ok(pm_device_action_run(dev, PM_DEVICE_ACTION_SUSPEND));
 	suspend_count = testing_dev_suspend;
 	zassert_ok(pm_device_runtime_put_async(dev, K_NO_WAIT));
 	k_msleep(10);
 	zassert_equal(testing_dev_suspend, suspend_count,
 		      "async put repeated an existing suspend");
-	zassert_false(atomic_test_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_PD_CLAIMED));
+	zassert_equal(pm_device_runtime_usage(dev), 0);
 	zassert_ok(pm_device_runtime_put(rollback_dev));
 	zassert_ok(pm_device_runtime_disable(rollback_dev));
 	zassert_ok(pm_device_runtime_disable(dev));

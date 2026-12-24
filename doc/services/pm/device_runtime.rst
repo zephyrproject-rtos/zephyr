@@ -63,7 +63,11 @@ responsible for indicating when they need the device to be operational and
 when they do not. Therefore, applications can not manually suspend or resume a
 device. An application can, however, decide when to disable or enable runtime
 power management for a device. This can be useful, for example, if an
-application wants a particular device to be always active.
+application wants a particular device to be always active. Disabling runtime PM on
+a child holds a reference to its runtime-managed power domain, even when the child
+is idle. Re-enabling runtime PM on the child releases that reference. Keep runtime PM
+enabled on the domain while its children can request or hold references.
+This does not prevent system-managed device power management from suspending the device.
 
 Design principles
 *****************

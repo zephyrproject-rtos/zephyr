@@ -20,6 +20,7 @@ static const struct device *const devb = DEVICE_DT_GET(TEST_DEVB);
 static const struct device *devc;
 static int testing_domain_on_notitication;
 static int testing_domain_off_notitication;
+static const struct device *reject_suspend_for;
 
 static int domain_pm_action(const struct device *dev,
 	enum pm_device_action action)
@@ -32,6 +33,9 @@ static int domain_pm_action(const struct device *dev,
 		pm_device_children_action_run(dev, PM_DEVICE_ACTION_TURN_ON, NULL);
 		break;
 	case PM_DEVICE_ACTION_SUSPEND:
+		if (dev == reject_suspend_for) {
+			return -EBUSY;
+		}
 		pm_device_children_action_run(dev, PM_DEVICE_ACTION_TURN_OFF, NULL);
 		break;
 	case PM_DEVICE_ACTION_TURN_ON:
@@ -117,6 +121,7 @@ DEVICE_DEFINE(devc, "devc", NULL, PM_DEVICE_GET(devc),
  *
  * - get + put multiple devices under a domain
  * - notification when domain state changes
+ * - claim and release the domain across runtime PM mode changes
  */
 ZTEST(power_domain_1cpu, test_power_domain_device_runtime)
 {
@@ -231,6 +236,70 @@ ZTEST(power_domain_1cpu, test_power_domain_device_runtime)
 
 	ret = pm_device_power_domain_remove(devc, domain);
 	zassert_equal(ret, 0);
+
+	/* An OFF device must come back on, even with no runtime users. */
+	zassert_ok(pm_device_runtime_disable(deva));
+	zassert_ok(pm_device_state_get(deva, &state));
+	zassert_equal(state, PM_DEVICE_STATE_ACTIVE);
+	zassert_equal(pm_device_runtime_usage(domain), 1);
+	zassert_equal(pm_device_power_domain_remove(deva, domain), -EBUSY);
+	zassert_ok(pm_device_runtime_enable(deva));
+	zassert_equal(pm_device_runtime_usage(domain), 0);
+	zassert_ok(pm_device_state_get(deva, &state));
+	zassert_equal(state, PM_DEVICE_STATE_OFF);
+
+	/* Disabling an active child (possibly with a queued suspend) reuses its claim. */
+	zassert_ok(pm_device_runtime_get(deva));
+	if (IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME_ASYNC) &&
+	    !IS_ENABLED(CONFIG_TEST_PM_DEVICE_ISR_SAFE)) {
+		zassert_ok(pm_device_runtime_put_async(deva, K_SECONDS(5)));
+	}
+	zassert_ok(pm_device_runtime_disable(deva));
+	zassert_equal(pm_device_runtime_usage(domain), 1);
+
+	reject_suspend_for = domain;
+	ret = pm_device_runtime_enable(deva);
+	reject_suspend_for = NULL;
+	zassert_equal(ret, -EBUSY);
+	zassert_false(pm_device_runtime_is_enabled(deva));
+	zassert_ok(pm_device_state_get(deva, &state));
+	zassert_equal(state, PM_DEVICE_STATE_ACTIVE);
+	zassert_equal(pm_device_runtime_usage(domain), 1);
+
+	zassert_ok(pm_device_runtime_enable(deva));
+	zassert_equal(pm_device_runtime_usage(domain), 0);
+
+	zassert_ok(pm_device_runtime_get(deva));
+	reject_suspend_for = domain;
+	ret = pm_device_runtime_put(deva);
+	reject_suspend_for = NULL;
+	zassert_equal(ret, -EBUSY);
+	zassert_equal(pm_device_runtime_usage(deva), 1);
+	zassert_equal(pm_device_runtime_usage(domain), 1);
+	zassert_ok(pm_device_state_get(deva, &state));
+	zassert_equal(state, PM_DEVICE_STATE_ACTIVE);
+	zassert_ok(pm_device_runtime_put(deva));
+	zassert_equal(pm_device_runtime_usage(domain), 0);
+
+#ifdef CONFIG_PM_DEVICE_RUNTIME_ASYNC
+	if (!IS_ENABLED(CONFIG_TEST_PM_DEVICE_ISR_SAFE)) {
+		struct k_work_sync sync;
+
+		zassert_ok(pm_device_runtime_get(deva));
+		reject_suspend_for = domain;
+		ret = pm_device_runtime_put_async(deva, K_NO_WAIT);
+		(void)k_work_flush_delayable(&deva->pm->work, &sync);
+		reject_suspend_for = NULL;
+
+		zassert_ok(ret);
+		zassert_equal(pm_device_runtime_usage(deva), 0);
+		zassert_equal(pm_device_runtime_usage(domain), 1);
+		zassert_ok(pm_device_runtime_get(deva));
+		zassert_equal(pm_device_runtime_usage(domain), 1);
+		zassert_ok(pm_device_runtime_put(deva));
+		zassert_equal(pm_device_runtime_usage(domain), 0);
+	}
+#endif
 }
 
 #define TEST_DOMAIN_BALANCED DT_NODELABEL(test_domain_balanced)
@@ -306,6 +375,10 @@ K_THREAD_STACK_DEFINE(async_get_stack, 1024);
 static int domain_async_resume_count;
 static int domain_async_suspend_count;
 static int async_resume_failures;
+static bool block_resume;
+static K_SEM_DEFINE(resume_started, 0, 1);
+static K_SEM_DEFINE(resume_continue, 0, 1);
+static int device_resume_count;
 
 static const struct device *const domain_async = DEVICE_DT_GET(TEST_DOMAIN_ASYNC);
 static const struct device *const dev_async = DEVICE_DT_GET(TEST_DEV_ASYNC);
@@ -330,9 +403,17 @@ static int async_pm_action(const struct device *dev, enum pm_device_action pm_ac
 		block_async_suspend = false;
 	}
 
-	if ((pm_action == PM_DEVICE_ACTION_RESUME) && (async_resume_failures > 0)) {
-		async_resume_failures--;
-		return -EIO;
+	if (pm_action == PM_DEVICE_ACTION_RESUME) {
+		device_resume_count++;
+		if (block_resume) {
+			k_sem_give(&resume_started);
+			k_sem_take(&resume_continue, K_FOREVER);
+			block_resume = false;
+		}
+		if (async_resume_failures > 0) {
+			async_resume_failures--;
+			return -EIO;
+		}
 	}
 
 	return deva_pm_action(dev, pm_action);
@@ -437,6 +518,89 @@ static void get_async_device_ret(void *arg1, void *arg2, void *arg3)
 	*(int *)arg1 = pm_device_runtime_get(dev_async);
 }
 
+static void disable_async_device(void *arg1, void *arg2, void *arg3)
+{
+	ARG_UNUSED(arg2);
+	ARG_UNUSED(arg3);
+
+	*(int *)arg1 = pm_device_runtime_disable(dev_async);
+}
+
+static void put_async_device_ret(void *arg1, void *arg2, void *arg3)
+{
+	ARG_UNUSED(arg2);
+	ARG_UNUSED(arg3);
+
+	*(int *)arg1 = pm_device_runtime_put(dev_async);
+}
+
+static void check_runtime_call_while_disabling(bool put)
+{
+	static struct k_thread disable_thread;
+	int priority = k_thread_priority_get(k_current_get());
+	enum pm_device_state state;
+	int disable_ret;
+	int call_ret;
+	int ret;
+
+	static K_THREAD_STACK_DEFINE(disable_stack, 1024);
+
+	pm_device_init_suspended(domain_async);
+	pm_device_init_suspended(dev_async);
+	zassert_ok(pm_device_runtime_enable(domain_async));
+	zassert_ok(pm_device_runtime_enable(dev_async));
+	if (put) {
+		zassert_ok(pm_device_runtime_get(dev_async));
+		/* A domain can suspend its child while a reference is held. */
+		zassert_ok(pm_device_action_run(dev_async, PM_DEVICE_ACTION_SUSPEND));
+	}
+
+	device_resume_count = 0;
+	k_sem_reset(&resume_started);
+	k_sem_reset(&resume_continue);
+	block_resume = true;
+
+	k_thread_create(&disable_thread, disable_stack, K_THREAD_STACK_SIZEOF(disable_stack),
+			disable_async_device, &disable_ret, NULL, NULL, priority, 0, K_NO_WAIT);
+	ret = k_sem_take(&resume_started, K_SECONDS(1));
+	if (ret == 0) {
+		/* Queue a runtime call behind disable while it holds the device lock. */
+		k_thread_create(&async_get_thread, async_get_stack,
+				K_THREAD_STACK_SIZEOF(async_get_stack),
+				put ? put_async_device_ret : get_async_device_ret,
+				&call_ret, NULL, NULL, priority, 0, K_NO_WAIT);
+		k_yield();
+	}
+	k_sem_give(&resume_continue);
+	zassert_ok(k_thread_join(&disable_thread, K_SECONDS(1)));
+	if (ret != 0) {
+		zassert_ok(ret, "disable did not reach the resume callback");
+		return;
+	}
+	zassert_ok(k_thread_join(&async_get_thread, K_SECONDS(1)));
+
+	zassert_ok(disable_ret);
+	zassert_ok(call_ret);
+	zexpect_equal(device_resume_count, 1, "unnecessary resume after runtime PM was disabled");
+	zassert_ok(pm_device_state_get(dev_async, &state));
+	zexpect_equal(state, PM_DEVICE_STATE_ACTIVE);
+	zexpect_equal(pm_device_runtime_usage(domain_async), 1);
+	zassert_ok(pm_device_runtime_enable(dev_async));
+	zassert_equal(pm_device_runtime_usage(domain_async), 0);
+}
+
+ZTEST(power_domain_1cpu, test_power_domain_get_while_disabling)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_PM_DEVICE_POWER_DOMAIN);
+	check_runtime_call_while_disabling(false);
+}
+
+ZTEST(power_domain_1cpu, test_power_domain_put_while_disabling)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_PM_DEVICE_POWER_DOMAIN);
+	check_runtime_call_while_disabling(true);
+}
+
 /**
  * @brief Test the power domain stays claimed when a resume fails with references left
  *
@@ -504,11 +668,14 @@ ZTEST(power_domain_1cpu, test_power_domain_resume_failure_with_references)
 #define TEST_DOMAIN_RESUME_FAIL DT_NODELABEL(test_domain_resume_fail)
 #define TEST_DEV_RESUME_FAIL    DT_NODELABEL(test_dev_resume_fail)
 
+static bool fail_turn_on;
+
 static int resume_fail_pm_action(const struct device *dev, enum pm_device_action pm_action)
 {
 	ARG_UNUSED(dev);
 
-	return (pm_action == PM_DEVICE_ACTION_RESUME) ? -EIO : 0;
+	return ((pm_action == PM_DEVICE_ACTION_TURN_ON && fail_turn_on) ||
+		pm_action == PM_DEVICE_ACTION_RESUME) ? -EIO : 0;
 }
 
 PM_DEVICE_DT_DEFINE(TEST_DOMAIN_RESUME_FAIL, domain_pm_action,
@@ -529,6 +696,7 @@ ZTEST(power_domain_1cpu, test_power_domain_resume_failure)
 	const struct device *resume_fail_domain = DEVICE_DT_GET(TEST_DOMAIN_RESUME_FAIL);
 	const struct device *dev = DEVICE_DT_GET(TEST_DEV_RESUME_FAIL);
 	enum pm_device_state state;
+	int ret;
 
 	Z_TEST_SKIP_IFNDEF(CONFIG_PM_DEVICE_POWER_DOMAIN);
 
@@ -544,6 +712,26 @@ ZTEST(power_domain_1cpu, test_power_domain_resume_failure)
 	zassert_equal(pm_device_runtime_usage(resume_fail_domain), 0);
 	pm_device_state_get(resume_fail_domain, &state);
 	zassert_equal(state, PM_DEVICE_STATE_SUSPENDED);
+
+	zassert_equal(pm_device_runtime_disable(dev), -EIO);
+	zassert_true(pm_device_runtime_is_enabled(dev));
+	zassert_equal(pm_device_runtime_usage(resume_fail_domain), 0);
+	zassert_ok(pm_device_state_get(resume_fail_domain, &state));
+	zassert_equal(state, PM_DEVICE_STATE_SUSPENDED);
+
+	/* Reject rollback after failed power-up, then retry with the retained claim. */
+	fail_turn_on = true;
+	reject_suspend_for = resume_fail_domain;
+	ret = pm_device_runtime_disable(dev);
+	reject_suspend_for = NULL;
+	fail_turn_on = false;
+	zassert_equal(ret, -EAGAIN);
+	zassert_true(pm_device_runtime_is_enabled(dev));
+	zassert_equal(pm_device_runtime_usage(resume_fail_domain), 1);
+
+	zassert_equal(pm_device_runtime_get(dev), -EAGAIN);
+	zassert_equal(pm_device_runtime_usage(resume_fail_domain), 0);
+	zassert_equal(pm_device_runtime_disable(dev), -EIO);
 }
 
 ZTEST(power_domain_1cpu, test_on_power_domain)
