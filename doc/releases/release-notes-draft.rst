@@ -86,6 +86,10 @@ Libraries / Subsystems
 
 * Bluetooth
 
+  * If received packets have all receive buffers while the Host waits for the response to an HCI
+    command, for example in a callback, the Host now drops some of them instead of stopping with a
+    fatal error. Writes without response, notifications and advertising reports are dropped first,
+    with a warning in the log. A connection that has sent nothing of that kind is disconnected.
   * Added a HID Service server (:kconfig:option:`CONFIG_BT_HIDS`), the service
     the HID Device role of the HID over GATT Profile is built on. It tracks the
     Protocol Mode and the Suspend state of each Host, read with

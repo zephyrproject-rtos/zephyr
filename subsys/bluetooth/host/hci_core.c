@@ -48,6 +48,7 @@
 
 #include "addr_internal.h"
 #include "adv.h"
+#include "att_internal.h"
 #include "classic/br.h"
 #include "common/hci_common_internal.h"
 #include "common/bt_str.h"
@@ -212,6 +213,241 @@ static bt_ready_cb_t ready_cb;
 #if defined(CONFIG_BT_HCI_VS_EVT_USER)
 static bt_hci_vnd_evt_cb_t *hci_vnd_evt_cb;
 #endif /* CONFIG_BT_HCI_VS_EVT_USER */
+
+/* An ACL packet on the RX queue, with the start of the PDU in it */
+struct queued_acl {
+	uint8_t h4_type;
+	struct bt_hci_acl_hdr acl;
+	struct bt_l2cap_hdr l2cap;
+	uint8_t att_op;
+} __packed;
+
+/* In place of BT_HCI_H4_ACL: a packet of the same connection was dropped before it */
+#define H4_ACL_AFTER_LOSS 0xff
+
+/* What bt_dev.rx_discard holds for a handle, which can be 0 */
+#define RX_DISCARD(_handle) ((uint16_t)(BIT(15) | (_handle)))
+
+static bool is_queued_acl(const struct net_buf *buf)
+{
+	return (buf->data[0] == BT_HCI_H4_ACL || buf->data[0] == H4_ACL_AFTER_LOSS) &&
+	       buf->len >= offsetof(struct queued_acl, l2cap);
+}
+
+static uint16_t queued_acl_handle(const struct net_buf *buf)
+{
+	const struct queued_acl *pkt = (const void *)buf->data;
+
+	return bt_acl_handle(sys_le16_to_cpu(pkt->acl.handle));
+}
+
+static bool queued_acl_is_start(const struct net_buf *buf)
+{
+	const struct queued_acl *pkt = (const void *)buf->data;
+
+	return bt_acl_flags(sys_le16_to_cpu(pkt->acl.handle)) != BT_ACL_CONT;
+}
+
+/* Whether an ATT command or notification starts with the packet. On the Unenhanced ATT
+ * bearer these are unreliable, see Core 7.0 Vol 3 Part F 3.3.2.
+ */
+static bool queued_acl_is_unreliable(const struct net_buf *buf)
+{
+	const struct queued_acl *pkt = (const void *)buf->data;
+
+	return buf->len >= sizeof(*pkt) && pkt->h4_type == BT_HCI_H4_ACL &&
+	       queued_acl_is_start(buf) &&
+	       sys_le16_to_cpu(pkt->l2cap.cid) == BT_L2CAP_CID_ATT &&
+	       ((pkt->att_op & BIT(6)) != 0U || pkt->att_op == BT_ATT_OP_NOTIFY ||
+		pkt->att_op == BT_ATT_OP_NOTIFY_MULT);
+}
+
+static void rx_queue_drop(struct net_buf *buf, sys_slist_t *dropped)
+{
+	(void)sys_slist_find_and_remove(&bt_dev.rx_queue, &buf->node);
+	sys_slist_append(dropped, &buf->node);
+}
+
+/* Drop data of the connection with the most ACL packets on the RX queue: the oldest
+ * unreliable PDU, with all its fragments that are there, or else, with can_end, the oldest
+ * packet. The next one is marked then, for hci_acl() to end the connection.
+ */
+static void rx_queue_drop_acl(sys_slist_t *dropped, bool can_end)
+{
+	struct net_buf *oldest = NULL;
+	struct net_buf *buf, *other;
+	bool is_unreliable = false;
+	uint16_t handle = 0U;
+	size_t most = 0U;
+
+	SYS_SLIST_FOR_EACH_CONTAINER(&bt_dev.rx_queue, buf, node) {
+		size_t count = 0U;
+
+		if (!is_queued_acl(buf) || (most > 0U && queued_acl_handle(buf) == handle)) {
+			continue;
+		}
+
+		SYS_SLIST_FOR_EACH_CONTAINER(&bt_dev.rx_queue, other, node) {
+			if (is_queued_acl(other) &&
+			    queued_acl_handle(other) == queued_acl_handle(buf)) {
+				count++;
+			}
+		}
+
+		if (count > most) {
+			most = count;
+			handle = queued_acl_handle(buf);
+		}
+	}
+
+	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&bt_dev.rx_queue, buf, other, node) {
+		if (!is_queued_acl(buf) || queued_acl_handle(buf) != handle) {
+			continue;
+		}
+
+		if (queued_acl_is_start(buf)) {
+			if (is_unreliable) {
+				return;
+			}
+
+			is_unreliable = queued_acl_is_unreliable(buf);
+		}
+
+		if (is_unreliable) {
+			rx_queue_drop(buf, dropped);
+		}
+	}
+
+	if (is_unreliable) {
+		/* Some of its fragments may still be with the driver */
+		bt_dev.rx_discard = RX_DISCARD(handle);
+		return;
+	}
+
+	if (!can_end) {
+		return;
+	}
+
+	SYS_SLIST_FOR_EACH_CONTAINER(&bt_dev.rx_queue, buf, node) {
+		if (!is_queued_acl(buf) || queued_acl_handle(buf) != handle) {
+			continue;
+		}
+
+		if (oldest != NULL) {
+			buf->data[0] = H4_ACL_AFTER_LOSS;
+			rx_queue_drop(oldest, dropped);
+			return;
+		}
+
+		oldest = buf;
+	}
+}
+
+static bool drv_quirk_no_flow_control(void)
+{
+	return ((BT_HCI_QUIRKS & BT_HCI_QUIRK_NO_FLOW_CONTROL) != 0);
+}
+
+/* Whether the controller sends only as many ACL packets as the Host has reported to have
+ * buffers for
+ */
+static bool acl_flow_control_in_effect(void)
+{
+	return IS_ENABLED(CONFIG_BT_HCI_ACL_FLOW_CONTROL) && !drv_quirk_no_flow_control() &&
+	       bt_dev_cmd_supported(BT_DEV_CMD_SET_CTL_TO_HOST_FLOW);
+}
+
+void bt_hci_rx_make_room(bool is_waiting)
+{
+	/* Without the option for the flow control, events and ACL data share their buffers */
+	const bool shared = !IS_ENABLED(CONFIG_BT_HCI_ACL_FLOW_CONTROL);
+	const bool evt = atomic_get(&bt_dev.rx_needs_evt) > 0;
+	const bool acl = atomic_get(&bt_dev.rx_needs_acl) > 0;
+	k_spinlock_key_t key;
+	sys_slist_t dropped;
+	sys_snode_t *node;
+
+	if (!atomic_test_bit(bt_dev.flags, BT_DEV_RX_BLOCKED)) {
+		return;
+	}
+
+	sys_slist_init(&dropped);
+
+	key = k_spin_lock(&bt_dev.rx_lock);
+
+	/* With the flow control in effect, the controller would not get the credit of a dropped
+	 * packet back
+	 */
+	if (IS_ENABLED(CONFIG_BT_CONN) && (acl || (shared && evt)) &&
+	    !acl_flow_control_in_effect()) {
+		rx_queue_drop_acl(&dropped, is_waiting);
+	}
+
+	k_spin_unlock(&bt_dev.rx_lock, key);
+
+	for (node = sys_slist_get(&dropped); node != NULL; node = sys_slist_get(&dropped)) {
+		(void)atomic_inc(&bt_dev.rx_dropped);
+		net_buf_unref(CONTAINER_OF(node, struct net_buf, node));
+	}
+}
+
+/* How often a thread that waits for the controller calls ctlr_wait_check(). A controller
+ * whose responses do not come through the thread that waits for receive buffers has
+ * responded long before that.
+ */
+#define CTLR_WAIT_PERIOD K_MSEC(100)
+
+/* Whether the Bluetooth workqueue goes on only after the current thread does */
+static bool rx_waits_for_current(void)
+{
+	return bt_is_work_thread() || k_current_get() == atomic_ptr_get(&bt_dev.rx_waits_for);
+}
+
+/* The current thread still waits. If that is for the controller, and keeps the RX queue
+ * from being handled, packets are dropped as the driver needs their buffers. A command
+ * that the controller has, or the next one that it has not allowed yet, holds ncmd_sem.
+ */
+static void ctlr_wait_check(bool *is_blocked)
+{
+	if (rx_waits_for_current() && k_sem_count_get(&bt_dev.ncmd_sem) == 0U) {
+		*is_blocked = true;
+		atomic_set_bit(bt_dev.flags, BT_DEV_RX_BLOCKED);
+		bt_hci_rx_make_room(true);
+	}
+}
+
+static void ctlr_wait_end(bool is_blocked)
+{
+	atomic_val_t dropped;
+
+	if (!is_blocked) {
+		return;
+	}
+
+	atomic_clear_bit(bt_dev.flags, BT_DEV_RX_BLOCKED);
+	dropped = atomic_clear(&bt_dev.rx_dropped);
+	if (dropped != 0) {
+		LOG_WRN("Dropped %ld received packets to get a response", dropped);
+	}
+}
+
+/* Like k_sem_take(), for a semaphore that is given when the controller responds */
+static int ctlr_sem_take(struct k_sem *sem, k_timeout_t timeout)
+{
+	const k_timepoint_t end = sys_timepoint_calc(timeout);
+	bool is_blocked = false;
+	int err;
+
+	err = k_sem_take(sem, K_TIMEOUT_EQ(timeout, K_NO_WAIT) ? K_NO_WAIT : CTLR_WAIT_PERIOD);
+	while (err != 0 && !sys_timepoint_expired(end)) {
+		ctlr_wait_check(&is_blocked);
+		err = k_sem_take(sem, CTLR_WAIT_PERIOD);
+	}
+
+	ctlr_wait_end(is_blocked);
+
+	return err;
+}
 
 struct cmd_data {
 	/** HCI status of the command completion */
@@ -513,11 +749,6 @@ __weak void bt_testing_trace_event_acl_pool_destroy(struct net_buf *buf)
 #endif
 
 #if defined(CONFIG_BT_HCI_ACL_FLOW_CONTROL)
-static bool drv_quirk_no_flow_control(void)
-{
-	return ((BT_HCI_QUIRKS & BT_HCI_QUIRK_NO_FLOW_CONTROL) != 0);
-}
-
 void bt_hci_host_num_completed_packets(struct net_buf *buf, enum bt_buf_type type)
 {
 	struct bt_hci_cp_host_num_completed_packets *cp;
@@ -533,7 +764,7 @@ void bt_hci_host_num_completed_packets(struct net_buf *buf, enum bt_buf_type typ
 	net_buf_destroy(buf);
 
 	/* Do nothing if controller to host flow control is not supported */
-	if (drv_quirk_no_flow_control() || !bt_dev_cmd_supported(BT_DEV_CMD_SET_CTL_TO_HOST_FLOW)) {
+	if (!acl_flow_control_in_effect()) {
 		return;
 	}
 
@@ -607,7 +838,21 @@ struct net_buf *bt_hci_cmd_alloc(k_timeout_t timeout)
 {
 	struct net_buf *buf;
 
-	buf = net_buf_alloc(&hci_cmd_pool, timeout);
+	if (bt_is_work_thread() && K_TIMEOUT_EQ(timeout, K_FOREVER)) {
+		bool is_blocked = false;
+
+		/* The buffers come back with the responses to earlier commands */
+		buf = net_buf_alloc(&hci_cmd_pool, CTLR_WAIT_PERIOD);
+		while (buf == NULL) {
+			ctlr_wait_check(&is_blocked);
+			buf = net_buf_alloc(&hci_cmd_pool, CTLR_WAIT_PERIOD);
+		}
+
+		ctlr_wait_end(is_blocked);
+	} else {
+		buf = net_buf_alloc(&hci_cmd_pool, timeout);
+	}
+
 	if (!buf) {
 		LOG_DBG("Unable to allocate a command buffer");
 		return NULL;
@@ -1781,7 +2026,7 @@ int bt_hci_cmd_send_sync(uint16_t opcode, struct net_buf *buf,
 	 * that gets no response. The wait cannot fail, because nothing resets
 	 * the semaphore.
 	 */
-	(void)k_sem_take(&sync_sem, K_FOREVER);
+	(void)ctlr_sem_take(&sync_sem, K_FOREVER);
 
 	err = -(int)cmd(buf)->err;
 
@@ -2013,7 +2258,7 @@ static void hci_num_completed_packets(struct net_buf *buf)
 #endif /* CONFIG_BT_CONN_TX */
 
 #if defined(CONFIG_BT_CONN)
-static void hci_acl(struct net_buf *buf)
+static void hci_acl(struct net_buf *buf, bool after_loss)
 {
 	struct bt_hci_acl_hdr *hdr;
 	uint16_t handle, len;
@@ -2048,6 +2293,23 @@ static void hci_acl(struct net_buf *buf)
 	 * completed too.
 	 */
 	acl(buf)->index = bt_conn_index(conn);
+
+	if (after_loss) {
+		atomic_set_bit(conn->flags, BT_CONN_RX_LOST);
+	}
+
+	if (atomic_test_bit(conn->flags, BT_CONN_RX_LOST)) {
+		/* The L2CAP data is incomplete */
+		net_buf_unref(buf);
+
+		if (conn->state == BT_CONN_CONNECTED) {
+			LOG_WRN("Received data was dropped, disconnecting %p", conn);
+			(void)bt_conn_disconnect(conn, BT_HCI_ERR_REMOTE_LOW_RESOURCES);
+		}
+
+		bt_conn_unref(conn);
+		return;
+	}
 
 	if (buf->len != len) {
 		LOG_ERR("ACL data length mismatch (%u != %u)", buf->len, len);
@@ -4339,6 +4601,9 @@ static void hci_cmd_done(uint16_t opcode, uint8_t status, struct net_buf *evt_bu
 	LOG_DBG("opcode 0x%04x status 0x%02x %s buf %p", opcode,
 		status, bt_hci_err_to_str(status), evt_buf);
 
+	/* Do not drop more before the thread that waits has run */
+	atomic_clear_bit(bt_dev.flags, BT_DEV_RX_BLOCKED);
+
 	/* Unsolicited cmd complete. This does not complete a command.
 	 * The controller can send these for effect of the `ncmd` field.
 	 */
@@ -6521,14 +6786,39 @@ static bool rx_teardown_active(void)
 	       !atomic_test_bit(bt_dev.flags, BT_DEV_READY);
 }
 
+static struct net_buf *rx_queue_get(void)
+{
+	k_spinlock_key_t key = k_spin_lock(&bt_dev.rx_lock);
+	sys_snode_t *node = sys_slist_get(&bt_dev.rx_queue);
+
+	k_spin_unlock(&bt_dev.rx_lock, key);
+
+	return (node != NULL) ? CONTAINER_OF(node, struct net_buf, node) : NULL;
+}
+
 static void rx_queue_put(struct net_buf *buf)
 {
+	k_spinlock_key_t key;
+
 	if (rx_teardown_active()) {
 		net_buf_unref(buf);
 		return;
 	}
 
-	net_buf_slist_put(&bt_dev.rx_queue, net_buf_take(&buf));
+	key = k_spin_lock(&bt_dev.rx_lock);
+
+	if (is_queued_acl(buf) && bt_dev.rx_discard == RX_DISCARD(queued_acl_handle(buf))) {
+		if (!queued_acl_is_start(buf)) {
+			k_spin_unlock(&bt_dev.rx_lock, key);
+			net_buf_unref(buf);
+			return;
+		}
+
+		bt_dev.rx_discard = 0U;
+	}
+
+	sys_slist_append(&bt_dev.rx_queue, &net_buf_take(&buf)->node);
+	k_spin_unlock(&bt_dev.rx_lock, key);
 
 	const int err = bt_work_submit(&rx_work);
 
@@ -6714,7 +7004,7 @@ static void rx_work_handler(struct k_work *work)
 	struct net_buf *buf;
 
 	LOG_DBG("Getting net_buf from queue");
-	buf = net_buf_slist_get(&bt_dev.rx_queue);
+	buf = rx_queue_get();
 	if (!buf) {
 		return;
 	}
@@ -6735,7 +7025,8 @@ static void rx_work_handler(struct k_work *work)
 	switch (type) {
 #if defined(CONFIG_BT_CONN)
 	case BT_HCI_H4_ACL:
-		hci_acl(buf);
+	case H4_ACL_AFTER_LOSS:
+		hci_acl(buf, type == H4_ACL_AFTER_LOSS);
 		break;
 #endif /* CONFIG_BT_CONN */
 #if defined(CONFIG_BT_ISO)
@@ -6942,7 +7233,11 @@ int bt_disable(void)
 	 * them. The workqueue itself is kept running, since delayable host
 	 * work may remain scheduled across an enable/disable cycle.
 	 */
-	net_buf_slist_purge(&bt_dev.rx_queue);
+	for (struct net_buf *buf = rx_queue_get(); buf != NULL; buf = rx_queue_get()) {
+		net_buf_unref(buf);
+	}
+
+	bt_dev.rx_discard = 0U;
 
 	if (bt_is_work_thread()) {
 		(void)k_work_cancel(&rx_work);
@@ -7377,7 +7672,7 @@ static bool process_pending_cmd(k_timeout_t timeout)
 	}
 
 	if (!sys_slist_is_empty(&bt_dev.cmd_tx_queue)) {
-		if (k_sem_take(&bt_dev.ncmd_sem, timeout) == 0) {
+		if (ctlr_sem_take(&bt_dev.ncmd_sem, timeout) == 0) {
 			return hci_core_send_cmd();
 		}
 	}
