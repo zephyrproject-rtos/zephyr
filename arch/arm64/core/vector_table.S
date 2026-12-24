@@ -20,7 +20,7 @@
 _ASM_FILE_PROLOGUE
 
 /*
- * Save volatile registers, LR, SPSR_EL1 and ELR_EL1
+ * Save volatile registers, LR, SPSR_ELn and ELR_ELn
  *
  * Save the volatile registers and LR on the process stack. This is
  * needed if the thread is switched out because they can be clobbered by the
@@ -39,6 +39,9 @@ _ASM_FILE_PROLOGUE
 
 	.cfi_startproc
 	.cfi_def_cfa_offset 0
+
+	/* Checked below: the stub must fit one 128-byte vector slot. */
+.Lexc_entry\@:
 
 	sub	sp, sp, ___esf_t_SIZEOF
 	.cfi_adjust_cfa_offset ___esf_t_SIZEOF
@@ -80,8 +83,13 @@ _ASM_FILE_PROLOGUE
 	str	x29, [sp, ___esf_t_fp_OFFSET]
 #endif
 
+#ifdef CONFIG_ARM64_KERNEL_EL2
+	mrs	\xreg0, spsr_el2
+	mrs	\xreg1, elr_el2
+#else
 	mrs	\xreg0, spsr_el1
 	mrs	\xreg1, elr_el1
+#endif
 	stp	\xreg0, \xreg1, [sp, ___esf_t_spsr_elr_OFFSET]
 
 #ifdef CONFIG_ARM64_SAFE_EXCEPTION_STACK
@@ -113,6 +121,11 @@ _ASM_FILE_PROLOGUE
 #ifdef CONFIG_FRAME_POINTER
 	.cfi_offset 29, (___esf_t_fp_OFFSET - ___esf_t_SIZEOF)
 #endif
+
+	/* Leave 4 bytes for the trailing branch instruction in the 128-byte slot. */
+	.if (. - .Lexc_entry\@) > 124
+	.error "exception entry stub exceeds one vector slot"
+	.endif
 
 .endm
 
@@ -386,8 +399,13 @@ z_arm64_exit_exc_fpu_done:
 #endif
 
 	ldp	x0, x1, [sp, ___esf_t_spsr_elr_OFFSET]
+#ifdef CONFIG_ARM64_KERNEL_EL2
+	msr	spsr_el2, x0
+	msr	elr_el2, x1
+#else
 	msr	spsr_el1, x0
 	msr	elr_el1, x1
+#endif
 
 	/* Restore the kernel/user mode flag and decrement exception depth */
 	tst	x0, #SPSR_MODE_MASK	/* EL0 == 0 */

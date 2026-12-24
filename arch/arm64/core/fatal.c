@@ -576,7 +576,7 @@ static bool is_recoverable(struct arch_esf *esf, uint64_t esr, uint64_t far,
 #if defined(CONFIG_EXCEPTION_DEBUG) && defined(CONFIG_ARM_MMU)
 static void dump_ptable_walk(uintptr_t addr)
 {
-	uint64_t ttbr0 = read_ttbr0_el1();
+	uint64_t ttbr0 = IS_ENABLED(CONFIG_ARM64_KERNEL_EL2) ? read_ttbr0_el2() : read_ttbr0_el1();
 	uint64_t *table = (uint64_t *)(ttbr0 & PTE_PHYSADDR_MASK);
 	unsigned int level = BASE_XLAT_LEVEL;
 
@@ -594,12 +594,20 @@ static void dump_ptable_walk(uintptr_t addr)
 			break;
 		}
 		if (level == XLAT_LAST_LEVEL || (pte & PTE_DESC_TYPE_MASK) != PTE_TABLE_DESC) {
+			const char *ap_el = "EL_higher";
+
+			/* AP[1] is RES1 in the single-privilege EL2 regime */
+			if (IS_ENABLED(CONFIG_ARM64_KERNEL_EL2)) {
+				ap_el = "EL2";
+			} else if ((pte & PTE_BLOCK_DESC_AP_ELx) != 0ULL) {
+				ap_el = "ELx";
+			}
+
 			EXCEPTION_DUMP("    %s AP=%s%s%s%s",
-				level == XLAT_LAST_LEVEL ? "page" : "block",
-				(pte & PTE_BLOCK_DESC_AP_ELx) ? "ELx" : "EL_higher",
-				(pte & PTE_BLOCK_DESC_AP_RO)  ? " RO" : " RW",
-				(pte & PTE_BLOCK_DESC_NG)     ? " nG" : " G",
-				(pte & PTE_BLOCK_DESC_AF)     ? " AF" : "");
+				       level == XLAT_LAST_LEVEL ? "page" : "block", ap_el,
+				       (pte & PTE_BLOCK_DESC_AP_RO) ? " RO" : " RW",
+				       (pte & PTE_BLOCK_DESC_NG) ? " nG" : " G",
+				       (pte & PTE_BLOCK_DESC_AF) ? " AF" : "");
 			break;
 		}
 		table = (uint64_t *)(pte & PTE_PHYSADDR_MASK);
@@ -613,7 +621,7 @@ static void arm64_fatal_error(unsigned int reason, struct arch_esf *esf, bool al
 	uint64_t esr = 0;
 	uint64_t elr = 0;
 	uint64_t far = 0;
-	uint64_t el;
+	uint64_t el = 0U;
 
 	if (reason != K_ERR_SPURIOUS_IRQ) {
 		el = read_currentel();
@@ -624,6 +632,13 @@ static void arm64_fatal_error(unsigned int reason, struct arch_esf *esf, bool al
 			far = read_far_el1();
 			elr = read_elr_el1();
 			break;
+#ifdef CONFIG_ARM64_KERNEL_EL2
+		case MODE_EL2:
+			esr = read_esr_el2();
+			far = read_far_el2();
+			elr = read_elr_el2();
+			break;
+#endif
 #if !defined(CONFIG_ARMV8_R)
 		case MODE_EL3:
 			esr = read_esr_el3();
@@ -648,6 +663,22 @@ static void arm64_fatal_error(unsigned int reason, struct arch_esf *esf, bool al
 		    reason != K_ERR_STACK_CHK_FAIL && z_arm64_do_demand_paging(esf, esr, far)) {
 			return;
 		}
+
+#ifdef CONFIG_FPU_SHARING
+		if (IS_ENABLED(CONFIG_ARM64_KERNEL_EL2) && GET_EL(el) == MODE_EL2) {
+			unsigned int key = arch_irq_lock();
+
+			/*
+			 * Flush live FPU ownership and clear CPTR_EL2.TFP before
+			 * EXCEPTION_DUMP() and z_fatal_error() so variadic logging
+			 * cannot take a nested lazy FPU trap and clobber ESR_EL2.
+			 */
+			arch_flush_local_fpu();
+			write_cptr_el2(read_cptr_el2() & ~CPTR_TFP_BIT);
+			barrier_isync_fence_full();
+			arch_irq_unlock(key);
+		}
+#endif
 
 		if (GET_EL(el) != MODE_EL0) {
 #ifdef CONFIG_EXCEPTION_DEBUG
