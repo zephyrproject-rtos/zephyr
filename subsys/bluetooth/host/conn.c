@@ -429,8 +429,15 @@ void bt_conn_tx_complete(struct bt_conn *conn, uint16_t count)
 {
 	while (count--) {
 		if (!tx_complete_one(conn, NULL)) {
-			LOG_ERR("packets count mismatch");
-			__ASSERT_NO_MSG(0);
+			/* A connection that goes down leaves these states before its
+			 * packets are returned. bt_disable() takes connections down
+			 * while a controller that has not been reset goes on reporting.
+			 */
+			if (conn->state == BT_CONN_CONNECTED ||
+			    conn->state == BT_CONN_DISCONNECTING) {
+				LOG_ERR("packets count mismatch");
+				__ASSERT_NO_MSG(0);
+			}
 			break;
 		}
 	}
