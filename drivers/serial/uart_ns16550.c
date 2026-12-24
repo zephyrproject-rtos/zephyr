@@ -1087,9 +1087,19 @@ static void uart_ns16550_poll_out(const struct device *dev,
 
 	struct uart_ns16550_dev_data *data = dev->data;
 	const struct uart_ns16550_dev_config * const dev_cfg = dev->config;
-	k_spinlock_key_t key = k_spin_lock(&data->lock);
+	k_spinlock_key_t key;
 
-	while ((ns16550_inbyte(dev_cfg, LSR(dev)) & LSR_THRE) == 0) {
+	while (true) {
+		while ((ns16550_inbyte(dev_cfg, LSR(dev)) & LSR_THRE) == 0) {
+		}
+
+		key = k_spin_lock(&data->lock);
+
+		if ((ns16550_inbyte(dev_cfg, LSR(dev)) & LSR_THRE) != 0) {
+			break;
+		}
+
+		k_spin_unlock(&data->lock, key);
 	}
 
 	ns16550_outbyte(dev_cfg, THR(dev), c);
