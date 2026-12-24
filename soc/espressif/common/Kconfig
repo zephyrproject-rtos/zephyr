@@ -16,6 +16,7 @@ config SOC_FAMILY_ESPRESSIF_DEBUG_IN_WFI_SUPPORTED
 config SOC_FAMILY_ESPRESSIF_DEBUG_IN_WFI
 	bool "Espressif debug memory access during WFI"
 	depends on SOC_FAMILY_ESPRESSIF_DEBUG_IN_WFI_SUPPORTED
+	default y if USE_SEGGER_RTT
 	help
 	  Keep the CPU clock enabled during wait for interrupt (WFI) so a
 	  debugger can access memory through JTAG. This increases idle power
