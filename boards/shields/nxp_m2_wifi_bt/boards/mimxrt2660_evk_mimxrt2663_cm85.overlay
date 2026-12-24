@@ -4,6 +4,43 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/ {
+	chosen {
+		/* RT2660-EVK debug console is LPUART0 (RT1060-EVKC uses LPUART1) */
+		zephyr,uart-pipe = &lpuart0;
+	};
+};
+
+&m2_hci_bt_uart {
+	/delete-property/ pinctrl-0;
+	/delete-property/ pinctrl-names;
+	pinctrl-0 = <&pinmux_lpuart2_flow_control>;
+	pinctrl-names = "default";
+
+	bt_hci_uart: bt_hci_uart {
+		m2_bt_module: m2_bt_module {
+			/* PCAL6524 P1_5 WIFI_RST_B (SDIO_RST) */
+			sdio-reset-gpios = <&pcal6524 13 GPIO_ACTIVE_HIGH>;
+			/* PCAL6524 P1_4 WL_RST# */
+			w-disable-gpios = <&pcal6524 12 GPIO_ACTIVE_HIGH>;
+		};
+	};
+};
+
+&pinctrl {
+	/* LPUART2 with HW flow control: PIO2_8 TXD, PIO2_9 RXD, PIO2_10 CTS, PIO2_11 RTS */
+	pinmux_lpuart2_flow_control: pinmux_lpuart2_flow_control {
+		group0 {
+			pinmux = <&main__iomuxc_pio2_8_hsp_lpuart2_txd>,
+				 <&main__iomuxc_pio2_9_hsp_lpuart2_rxd>,
+				 <&main__iomuxc_pio2_10_hsp_lpuart2_cts_b>,
+				 <&main__iomuxc_pio2_11_hsp_lpuart2_rts_b>;
+			slew-rate = "high";
+			input-enable;
+		};
+	};
+};
+
 &m2_wifi_sdio {
 	/* Use dat3 detection method */
 	detect-dat3;
