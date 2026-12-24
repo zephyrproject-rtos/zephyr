@@ -868,7 +868,11 @@ static inline uint64_t timer_core_cycle_get(void)
 {
 #if defined(TIMER_CORE_COUNTER_NONATOMIC) || TIMER_CORE_COUNTER_WIDTH < 64
 	k_spinlock_key_t key = sys_clock_lock();
-	uint64_t ret = timer_core_last_cycle + timer_core_cycles_since(timer_core_last_cycle);
+	/* Read once: a 64-bit counter then folds to the counter value alone.
+	 * Read twice, the volatile counter read in between keeps both loads.
+	 */
+	uint64_t base = timer_core_last_cycle;
+	uint64_t ret = base + timer_core_cycles_since(base);
 
 	sys_clock_unlock(key);
 	return ret;
