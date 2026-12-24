@@ -990,17 +990,6 @@ static inline int can_renesas_module_clock_init(const struct device *dev)
 		return -ENOTSUP;
 	}
 
-	/* Clock constraint: refer to '34.1.2 Clock restriction' - RA8M1 MCU group HWM */
-	/*
-	 * Operation clock rate must be at least 40Mhz in case CANFD mode.
-	 * Otherwise, it must be at least 32MHz.
-	 */
-	if (IS_ENABLED(CONFIG_CAN_FD_MODE) ? op_rate < MHZ(40) : op_rate < MHZ(32)) {
-		LOG_ERR("%s frequency should be at least %d", global_cfg->op_clk->name,
-			IS_ENABLED(CONFIG_CAN_FD_MODE) ? MHZ(40) : MHZ(32));
-		return -ENOTSUP;
-	}
-
 	/*
 	 * (RAM clock rate / 2) >= DLL rate
 	 * (CANFD operation clock rate) >= DLL rate
