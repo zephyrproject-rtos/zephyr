@@ -4,7 +4,8 @@ zephyr_library_compile_options(
   -O3 -std=c11 -ffast-math -Wno-array-bounds -Wall -Wextra -Wdouble-promotion -Wvla -pedantic
 )
 
-  if(CONFIG_CPU_CORTEX_M55 AND CMAKE_C_COMPILER_ID STREQUAL "GNU"
+  # GCC 14.3.0 can emit out-of-range literal loads when vectorizing sns.c on M55/M85.
+  if((CONFIG_CPU_CORTEX_M55 OR CONFIG_CPU_CORTEX_M85) AND CMAKE_C_COMPILER_ID STREQUAL "GNU"
      AND CMAKE_C_COMPILER_VERSION VERSION_EQUAL "14.3.0")
     set_property(SOURCE "${ZEPHYR_LIBLC3_MODULE_DIR}/src/sns.c"
       APPEND PROPERTY COMPILE_OPTIONS -fno-tree-vectorize
