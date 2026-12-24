@@ -1,4 +1,5 @@
 # Copyright 2024 NXP
+# Copyright 2026 Arm Limited and/or its affiliates <open-source-office@arm.com>
 # SPDX-License-Identifier: Apache-2.0
 
 if ARM_SCMI
@@ -34,6 +35,7 @@ config ARM_SCMI_OPTEE_TRANSPORT
 config ARM_SCMI_SMC_TRANSPORT
 	bool "SCMI transport based on shared memory and SMC"
 	default y
+	depends on !ARMV8_R
 	depends on DT_HAS_ARM_SCMI_SMC_ENABLED
 	depends on ARM_SCMI_SHMEM
 	select ARM_SCMI_TRANSPORT_HAS_STATIC_CHANNELS

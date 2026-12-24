@@ -1,5 +1,6 @@
 /*
  * Copyright 2020 Carlo Caione <ccaione@baylibre.com>
+ * Copyright 2026 Arm Limited and/or its affiliates <open-source-office@arm.com>
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -115,7 +116,8 @@ struct psci_data_t {
 
 /* PSCI configuration data. */
 struct psci_config_t {
-	const char *method;
+	enum arm_smccc_conduit conduit;
+	psci_fn *invoke_psci_fn;
 };
 
 #endif /* ZEPHYR_DRIVERS_PSCI_PSCI_H_ */
