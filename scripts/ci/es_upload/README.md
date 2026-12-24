@@ -133,6 +133,31 @@ python3 ./scripts/ci/upload_test_results_es.py \
 ```
 
 
+### Kernel latency benchmark
+
+Store the percentiles that the
+[Kernel Latency Benchmark](https://github.com/zephyrproject-rtos/zephyr/tree/main/tests/benchmarks/kernel_latency)
+records for each of its benchmarks.
+
+Create the index:
+```bash
+python3 ./scripts/ci/upload_test_results_es.py --create-index \
+    --index zephyr-kernel-latency-1 \
+    --map-file zephyr_twister_flat_kernel_latency_index.json
+```
+
+Upload data with 'flattened' test suites creating documents for each benchmark, with the ready
+queue algorithm of the build extracted from the scenario name as `sched`.
+```bash
+python3 ./scripts/ci/upload_test_results_es.py \
+    --index zephyr-kernel-latency-1 \
+    --exclude path run_id testcases \
+    --flatten recording \
+    --transform "{ 'name': '.*\.(?P<sched>[^.]+)$' }" \
+    ./twister-out/twister.json
+```
+
+
 ### Memory Footprint results
 
 To store Memory Footprint data reported in `twister-footprint.json` (see Twister `--footprint-report`).
