@@ -541,13 +541,11 @@ static const uint32_t xtensa_lvl_mask[MAX_INTR_LEVEL][GRP_COUNT] = {
 
 static ALWAYS_INLINE void xtensa_invoke_isr(unsigned int irq)
 {
-#if defined(CONFIG_GEN_SW_ISR_TABLE_SWITCH)
-	z_isr_invoke(irq);
-#else
-	_sw_isr_table[irq].isr(_sw_isr_table[irq].arg);
-#endif
-}
+	struct _isr_table_entry entry;
 
+	z_sw_isr_table_lookup(irq, &entry);
+	entry.isr(entry.arg);
+}
 /**
  * @brief Handle all pending interrupts of an interrupt level.
  *

@@ -44,9 +44,9 @@ if(COMPILER STREQUAL "xcc")
     OUTPUT_QUIET
     ERROR_QUIET
   )
-  set(ENV{ZEPHYR_XCC_HAS_BUILTIN_COUNTER} n)
+  set(ZEPHYR_XCC_HAS_BUILTIN_COUNTER n)
   if(counter_result EQUAL 0)
-    set(ENV{ZEPHYR_XCC_HAS_BUILTIN_COUNTER} y)
+    set(ZEPHYR_XCC_HAS_BUILTIN_COUNTER y)
   else()
     message(STATUS "XCC builtin __COUNTER__ probe failed; local ISR declarations are unavailable")
   endif()
