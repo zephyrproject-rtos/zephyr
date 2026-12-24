@@ -6,3 +6,5 @@ tests:
   arch.arm64.isa_features:
     integration_platforms:
       - fvp_base_revc_2xaem/v9a
+      - qemu_cortex_a53/qemu_cortex_a53/el2
+      - qemu_cortex_a53/qemu_cortex_a53/smp_el2

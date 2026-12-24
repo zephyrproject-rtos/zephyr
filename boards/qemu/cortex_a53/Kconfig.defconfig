@@ -3,6 +3,11 @@
 
 if BOARD_QEMU_CORTEX_A53
 
+# QEMU runs the EL2 variants without secure firmware, so their GIC has one security state.
+configdefault GIC_SINGLE_SECURITY_STATE
+	default y if BOARD_QEMU_CORTEX_A53_QEMU_CORTEX_A53_EL2
+	default y if BOARD_QEMU_CORTEX_A53_QEMU_CORTEX_A53_SMP_EL2
+
 config BUILD_OUTPUT_BIN
 	default y
 

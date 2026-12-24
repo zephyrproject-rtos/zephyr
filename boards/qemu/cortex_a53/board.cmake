@@ -6,7 +6,11 @@ set(QEMU_BINARY_SUFFIX aarch64)
 
 set(QEMU_CPU_TYPE cortex-a53)
 
-if(CONFIG_ARMV8_A_NS)
+if(CONFIG_BOARD_QEMU_CORTEX_A53_QEMU_CORTEX_A53_EL2 OR
+   CONFIG_BOARD_QEMU_CORTEX_A53_QEMU_CORTEX_A53_SMP_EL2)
+  # Enter EL2 directly so QEMU provides PSCI over SMC matching the variant DTS.
+  set(QEMU_MACH virt,secure=off,virtualization=on,gic-version=3)
+elseif(CONFIG_ARMV8_A_NS)
   set(QEMU_MACH virt,gic-version=3)
 else()
   set(QEMU_MACH virt,secure=on,gic-version=3)
