@@ -199,4 +199,82 @@ if(CONFIG_HAS_RPI_PICO)
           ${rp2_common_dir}/pico_runtime/include
           ${rp2_common_dir}/pico_runtime_init/include)
 
+  if(CONFIG_PICOSDK_USE_ROM_MATH)
+    zephyr_library_sources(
+      ${rp2_common_dir}/hardware_divider/divider.S
+      ${rp2_common_dir}/pico_double/double_aeabi_rp2040.S
+      ${rp2_common_dir}/pico_double/double_init_rom_rp2040.c
+      ${rp2_common_dir}/pico_double/double_v1_rom_shim_rp2040.S
+      ${rp2_common_dir}/pico_float/float_aeabi_rp2040.S
+      ${rp2_common_dir}/pico_float/float_init_rom_rp2040.c
+      ${rp2_common_dir}/pico_float/float_v1_rom_shim_rp2040.S
+    )
+
+    zephyr_linker_sources(TEXT_SECTIONS rom_math.ld)
+    set_source_files_properties(
+      ${rp2_common_dir}/pico_double/double_init_rom_rp2040.c
+      PROPERTIES COMPILE_FLAGS $<TARGET_PROPERTY:compiler,warning_no_pointer_arithmetic>
+    )
+
+    zephyr_library_include_directories(
+      ${rp2_common_dir}/hardware_divider/include
+      ${rp2_common_dir}/pico_float/include
+      ${rp2_common_dir}/pico_double/include
+      ${rp2_common_dir}/pico_runtime/include
+      ${rp2_common_dir}/pico_runtime_init/include
+    )
+
+    # Redirect calls to compiler ABI helpers to their Pico SDK wrappers.
+    foreach(symbol IN ITEMS
+        __aeabi_cdcmpeq
+        __aeabi_cdcmple
+        __aeabi_cdrcmple
+        __aeabi_cfcmpeq
+        __aeabi_cfcmple
+        __aeabi_cfrcmple
+        __aeabi_d2f
+        __aeabi_d2iz
+        __aeabi_d2lz
+        __aeabi_d2uiz
+        __aeabi_d2ulz
+        __aeabi_dadd
+        __aeabi_dcmpeq
+        __aeabi_dcmpge
+        __aeabi_dcmpgt
+        __aeabi_dcmple
+        __aeabi_dcmplt
+        __aeabi_dcmpun
+        __aeabi_ddiv
+        __aeabi_dmul
+        __aeabi_drsub
+        __aeabi_dsub
+        __aeabi_f2d
+        __aeabi_f2iz
+        __aeabi_f2lz
+        __aeabi_f2uiz
+        __aeabi_f2ulz
+        __aeabi_fadd
+        __aeabi_fcmpeq
+        __aeabi_fcmpge
+        __aeabi_fcmpgt
+        __aeabi_fcmple
+        __aeabi_fcmplt
+        __aeabi_fcmpun
+        __aeabi_fdiv
+        __aeabi_fmul
+        __aeabi_frsub
+        __aeabi_fsub
+        __aeabi_i2d
+        __aeabi_i2f
+        __aeabi_l2d
+        __aeabi_l2f
+        __aeabi_ui2d
+        __aeabi_ui2f
+        __aeabi_ul2d
+        __aeabi_ul2f
+    )
+      zephyr_link_libraries("-Wl,--wrap=${symbol}")
+    endforeach()
+  endif()
+
 endif()

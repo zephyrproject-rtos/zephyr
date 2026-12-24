@@ -633,6 +633,10 @@ Other notable changes
   * RP2040 now supports 200 MHz system and peripheral clocks. The default remains 125 MHz.
     Use the :ref:`snippet-rp2040-200mhz` snippet to enable 200 MHz operation.
 
+  * RP2040 applications use ROM math routines by default. These routines can reduce code size
+    and improve arithmetic speed at the cost of increased RAM usage. They do not fully conform to
+    IEEE 754.
+
 * Sensors
 
   * :dtcompatible:`bosch,bme680` also supports the BME688 and BME690, detected at runtime from

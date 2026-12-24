@@ -19,6 +19,7 @@
 #include <soc.h>
 #include <zephyr/devicetree.h>
 #include <zephyr/fatal.h>
+#include <zephyr/init.h>
 #include <zephyr/logging/log.h>
 
 #if defined(CONFIG_SOC_SERIES_RP2040) && defined(CONFIG_CLOCK_CONTROL_RPI_PICO) && \
@@ -32,6 +33,20 @@ BUILD_ASSERT(CONFIG_REGULATOR_RPI_PICO_INIT_PRIORITY < CONFIG_CLOCK_CONTROL_INIT
 #endif
 
 LOG_MODULE_REGISTER(soc, CONFIG_SOC_LOG_LEVEL);
+
+#ifdef CONFIG_PICOSDK_USE_ROM_MATH
+void __aeabi_float_init(void);
+void __aeabi_double_init(void);
+
+static int rp2040_rom_math_init(void)
+{
+	__aeabi_float_init();
+	__aeabi_double_init();
+	return 0;
+}
+
+SYS_INIT(rp2040_rom_math_init, EARLY, 0);
+#endif
 
 /*
  * Some pico-sdk drivers call panic on fatal error.

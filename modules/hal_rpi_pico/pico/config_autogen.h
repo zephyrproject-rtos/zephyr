@@ -58,6 +58,17 @@
 #define PICO_RUNTIME_INIT_FUNC(func, priority_string)
 
 /*
+ * An interrupt can call ROM division while the divider still holds a result
+ * for the interrupted code. The SDK must save and restore that result, so
+ * require PICO_DIVIDER_DISABLE_INTERRUPTS=0 (default).
+ */
+#ifdef CONFIG_PICOSDK_USE_ROM_MATH
+#if defined(PICO_DIVIDER_DISABLE_INTERRUPTS) && PICO_DIVIDER_DISABLE_INTERRUPTS
+#error "RP2040 ROM math requires the Pico SDK divider state save/restore path"
+#endif
+#endif
+
+/*
  * The SDK only sets EXTEXCLALL from a pre-init function, which Zephyr never
  * runs. Single-core RP2350 does not need the global exclusive monitor;
  * multicore support would have to set it explicitly.

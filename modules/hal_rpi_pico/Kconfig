@@ -65,6 +65,16 @@ config PICOSDK_USE_RAND
 	help
 	  Use the "rand" driver from pico-sdk
 
+config PICOSDK_USE_ROM_MATH
+	bool "Use RP2040 ROM math"
+	depends on SOC_SERIES_RP2040
+	default y
+	help
+	  Use RP2040 ROM math routines in place of the compiler's floating-point
+	  helpers. These routines can reduce code size and improve arithmetic
+	  speed at the cost of increased RAM usage. They do not fully conform to
+	  IEEE 754.
+
 config PICOSDK_USE_POWMAN
 	bool
 	select PICOSDK_USE_GPIO
