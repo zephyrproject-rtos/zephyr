@@ -87,11 +87,6 @@ config IPC_SERVICE_ICMSG_UNBOUND_DETECT_ALLOWED
 	  can set this option to "n", if you want to reduce code size and
 	  all instances of ICMsg are using unbound detection functionality.
 
-# The Icmsg library in its simplicity requires the system workqueue to execute
-# at a cooperative priority.
-config SYSTEM_WORKQUEUE_PRIORITY
-	range -256 -1 if !IPC_SERVICE_BACKEND_ICMSG_WQ_ENABLE
-
 config PBUF
 	bool "Packed buffer support library"
 	help
