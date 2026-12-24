@@ -10,6 +10,17 @@ config SOC_FAMILY_ESPRESSIF_ETM
 	  symbol is selected by drivers that need such routing and is not
 	  meant to be enabled directly.
 
+config SOC_FAMILY_ESPRESSIF_DEBUG_IN_WFI_SUPPORTED
+	bool
+
+config SOC_FAMILY_ESPRESSIF_DEBUG_IN_WFI
+	bool "Espressif debug memory access during WFI"
+	depends on SOC_FAMILY_ESPRESSIF_DEBUG_IN_WFI_SUPPORTED
+	help
+	  Keep the CPU clock enabled during wait for interrupt (WFI) so a
+	  debugger can access memory through JTAG. This increases idle power
+	  consumption.
+
 config SOC_ESP32_USE_UNSUPPORTED_REVISION
 	bool "Use unsupported ESP32 revision (Rev 0/1)"
 	depends on SOC_SERIES_ESP32
