@@ -1137,6 +1137,14 @@ Power Management
   source needs it. Applications that drive or pull an RTC GPIO during deep sleep must hold the pad,
   or call ``esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON)`` before entering it.
 
+* The ``espressif-pm`` snippet has been removed. On Espressif SoCs, the ``rtc_timer`` devicetree
+  node is now enabled and marked ``wakeup-source`` by default, :kconfig:option:`CONFIG_COUNTER` and
+  :kconfig:option:`CONFIG_PM_DEVICE` default to ``y`` when :kconfig:option:`CONFIG_PM` is enabled,
+  and :kconfig:option:`CONFIG_SOC_FAMILY_ESPRESSIF_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP`
+  defaults to ``y`` on SoCs that support TOP peripheral power down and PAU retention. Applications
+  and tests that previously passed ``-S espressif-pm`` should enable :kconfig:option:`CONFIG_PM`
+  directly instead.
+
 PTP Clock
 =========
 
