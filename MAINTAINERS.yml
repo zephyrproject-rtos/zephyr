@@ -5018,6 +5018,7 @@ Networking:
     - doc/services/connectivity/networking/api/snmp.rst
     - doc/services/connectivity/networking/api/stun.rst
     - doc/services/connectivity/networking/api/turn.rst
+    - doc/services/connectivity/networking/api/ice.rst
     - doc/services/connectivity/networking/dsa*
     - doc/services/connectivity/networking/eth_*.rst
     - include/zephyr/net/gptp.h
@@ -5033,6 +5034,7 @@ Networking:
     - include/zephyr/net/snmp.h
     - include/zephyr/net/stun*.h
     - include/zephyr/net/turn.h
+    - include/zephyr/net/ice.h
     - samples/net/ethernet/
     - samples/net/sockets/coap_*/
     - samples/net/sockets/*http*/
@@ -5059,6 +5061,7 @@ Networking:
     - subsys/net/lib/snmp/
     - subsys/net/lib/stun/
     - subsys/net/lib/turn/
+    - subsys/net/lib/ice/
     - tests/net/dhcpv4/
     - tests/net/ieee802154/
     - tests/net/lib/mcp/
@@ -5074,6 +5077,7 @@ Networking:
     - tests/net/lib/snmp/
     - tests/net/lib/stun_client/
     - tests/net/lib/turn/
+    - tests/net/lib/ice/
   labels:
     - "area: Networking"
   tests:
@@ -5241,6 +5245,20 @@ Networking:
     - "area: HTTP"
   tests:
     - net.http
+
+"Networking: ICE":
+  status: maintained
+  maintainers:
+    - kshypachov
+  files:
+    - doc/services/connectivity/networking/api/ice.rst
+    - include/zephyr/net/ice.h
+    - subsys/net/lib/ice/
+    - tests/net/lib/ice/
+  labels:
+    - "area: Networking"
+  tests:
+    - net.ice
 
 "Networking: LwM2M":
   status: maintained
