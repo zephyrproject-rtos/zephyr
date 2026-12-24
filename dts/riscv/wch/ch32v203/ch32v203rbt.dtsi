@@ -62,6 +62,10 @@
 	};
 };
 
+&clk_lsi {
+	clock-frequency = <DT_FREQ_K(32)>;
+};
+
 &gpiod {
 	gpio-reserved-ranges = <3 16>;
 };

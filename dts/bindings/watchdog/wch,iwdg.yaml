@@ -10,3 +10,14 @@ include: base.yaml
 properties:
   reg:
     required: true
+  clocks:
+    required: true
+    description: Clock source feeding the independent watchdog.
+  clock-div:
+    type: int
+    default: 1
+    enum: [1, 1024]
+    description: |
+      Fixed divider before the programmable watchdog prescaler. The LSI
+      clock feeds the prescaler directly. The CH32X035 uses HSI divided
+      by 1024.
