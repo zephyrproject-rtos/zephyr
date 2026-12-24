@@ -120,3 +120,10 @@ config BT_BUF_EVT_RX_COUNT
 	default 11
 
 endif # BT_ESP32
+
+if PM
+
+configdefault COUNTER
+	default y
+
+endif # PM
