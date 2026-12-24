@@ -157,6 +157,19 @@ python3 ./scripts/ci/upload_test_results_es.py \
     ./twister-out/twister.json
 ```
 
+[kernel_perf_kibana_dashboards.py](../kernel_perf_kibana_dashboards.py) creates the Kibana
+dashboard that shows the benchmarks over time, with its data view, or replaces them, on the
+Kibana server named by the environment variable `KIBANA_SERVER`. The API key in `KIBANA_KEY`
+needs the Kibana privilege `All` for `Dashboard` and for `Data View Management`, or for
+`Saved Objects Management`:
+```bash
+python3 ./scripts/ci/kernel_perf_kibana_dashboards.py --upload
+```
+
+With `-o FILE` in place of `--upload` the script writes a file for the `Saved Objects` page of
+Kibana. `--kernel-latency-indices` names the indices of the data view and `--branch` the branch
+that the dashboard shows when it opens.
+
 
 ### Memory Footprint results
 
