@@ -139,6 +139,7 @@ tests:
     platform_allow: &generic_platforms
       - kit_psc3m5_evk
       - frdm_mcxa153/mcxa153
+      - frdm_mcxa156/mcxa156
     integration_platforms: *generic_platforms
     extra_configs:
       - CONFIG_UART_INTERRUPT_DRIVEN=n
