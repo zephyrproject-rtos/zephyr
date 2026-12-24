@@ -2,6 +2,7 @@
  * Copyright 2020 Carlo Caione <ccaione@baylibre.com>
  *
  * Copyright (c) 2023, Intel Corporation.
+ * Copyright 2026 Arm Limited and/or its affiliates <open-source-office@arm.com>
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -173,7 +174,7 @@ static int set_conduit_method(const struct device *dev)
 	if (!strcmp("hvc", dev_config->method)) {
 		psci_data.conduit = SMCCC_CONDUIT_HVC;
 		psci_data.invoke_psci_fn = __invoke_psci_fn_hvc;
-	} else if (!strcmp("smc", dev_config->method)) {
+	} else if (!IS_ENABLED(CONFIG_ARMV8_R) && strcmp("smc", dev_config->method) == 0) {
 		psci_data.conduit = SMCCC_CONDUIT_SMC;
 		psci_data.invoke_psci_fn = __invoke_psci_fn_smc;
 	} else {

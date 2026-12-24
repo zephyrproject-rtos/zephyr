@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2019 Carlo Caione <ccaione@baylibre.com>
+ * Copyright 2026 Arm Limited and/or its affiliates <open-source-office@arm.com>
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -26,6 +27,7 @@
 	ret
 .endm
 
+#ifndef CONFIG_ARMV8_R
 /*
  * The SMC instruction is used to generate a synchronous exception that is
  * handled by Secure Monitor code running in EL3.
@@ -33,6 +35,7 @@
 GTEXT(arm_smccc_smc)
 SECTION_FUNC(TEXT, arm_smccc_smc)
 	SMCCC	smc
+#endif /* CONFIG_ARMV8_R */
 
 /*
  * The HVC instruction is used to generate a synchronous exception that is

@@ -160,6 +160,7 @@ config HAS_ARM_SMCCC
 	help
 	  Include support for the Secure Monitor Call (SMC) and Hypervisor
 	  Call (HVC) instructions on Armv7 and above architectures.
+	  Armv8-R supports only HVC because it does not implement EL3.
 
 config NUM_IRQS
 	int
