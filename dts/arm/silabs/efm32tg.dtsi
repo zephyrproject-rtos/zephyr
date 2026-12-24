@@ -83,9 +83,9 @@
 			compatible = "silabs,gecko-pinctrl";
 		};
 
-		gpio@40006100 {
+		gpio@40006000 {
 			compatible = "silabs,gecko-gpio";
-			reg = <0x40006100 0xf00>;
+			reg = <0x40006000 0x1000>;
 
 			ranges;
 			interrupts = <1 2>, <9 2>;
