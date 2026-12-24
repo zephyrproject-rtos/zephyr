@@ -440,4 +440,16 @@
 			input-enable;
 		};
 	};
+
+	/* M.2 Bluetooth PCM: external BCLK/FS and bidirectional data. */
+	pinmux_sai1_pcm: pinmux_sai1_pcm {
+		group0 {
+			pinmux = <&main__iomuxc_pio2_18_audio_sai1_tx_bclk>,
+				 <&main__iomuxc_pio2_19_audio_sai1_tx_sync>,
+				 <&main__iomuxc_pio2_20_audio_sai1_tx_data0>,
+				 <&main__iomuxc_pio2_21_audio_sai1_rx_data0>;
+			slew-rate = "low";
+			input-enable;
+		};
+	};
 };
