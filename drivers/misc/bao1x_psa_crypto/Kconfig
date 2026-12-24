@@ -16,4 +16,14 @@ module = BAO1X_PKE
 module-str = bao1x-pke
 source "subsys/logging/Kconfig.template.log_config"
 
+config BAO1X_PSA_CRYPTO
+	bool "PSA driver for the public key engine"
+	default y
+	depends on PSA_CRYPTO && TF_PSA_CRYPTO_BUILTIN
+	help
+	  Have TF-PSA-Crypto use the public key engine for the keys of the
+	  curves secp256r1, secp256k1 and secp384r1: for the export of a
+	  public key, for ECDH and for ECDSA, of which a deterministic
+	  signature stays with the software of TF-PSA-Crypto.
+
 endif # BAO1X_PKE
