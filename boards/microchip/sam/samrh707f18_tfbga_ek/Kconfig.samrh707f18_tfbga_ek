@@ -1,0 +1,5 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 CisLunar Industries
+# SPDX-License-Identifier: Apache-2.0
+
+config BOARD_SAMRH707F18_TFBGA_EK
+	select SOC_SAMRH707F18B
