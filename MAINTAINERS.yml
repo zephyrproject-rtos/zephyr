@@ -6105,6 +6105,7 @@ Renesas RA Platforms:
     - duynguyenxa
     - thaoluonguw
     - thenguyenyf
+    - khaicao-rvc
   files:
     - boards/arduino/uno_r4/
     - boards/renesas/*ra*/
