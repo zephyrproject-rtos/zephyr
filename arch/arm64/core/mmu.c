@@ -805,9 +805,16 @@ static uint64_t get_region_desc(uint32_t attrs)
 	desc |= (IS_ENABLED(CONFIG_DEMAND_PAGING) && (attrs & MT_RW)) ?
 		PTE_SW_WRITABLE : 0;
 
+#ifdef CONFIG_ARM64_KERNEL_EL2
+	/* The non-VHE EL2 Stage-1 translation regime is a single-privilege
+	 * regime: AP[1] (bit 6) is RES1 in every block and page descriptor.
+	 */
+	desc |= PTE_BLOCK_DESC_AP_ELx;
+#else
 	/* Mirror permissions to EL0 */
 	desc |= (attrs & MT_RW_AP_ELx) ?
 		 PTE_BLOCK_DESC_AP_ELx : PTE_BLOCK_DESC_AP_EL_HIGHER;
+#endif /* CONFIG_ARM64_KERNEL_EL2 */
 
 	/* the access flag */
 	desc |= PTE_BLOCK_DESC_AF;
@@ -832,12 +839,24 @@ static uint64_t get_region_desc(uint32_t attrs)
 		 */
 		desc |= PTE_BLOCK_DESC_OUTER_SHARE;
 		/* Map device memory as execute-never */
+#ifndef CONFIG_ARM64_KERNEL_EL2
 		desc |= PTE_BLOCK_DESC_PXN;
+#endif
 		desc |= PTE_BLOCK_DESC_UXN;
 		break;
 	case MT_NORMAL_NC:
 	case MT_NORMAL:
 	case MT_NORMAL_WT:
+#ifdef CONFIG_ARM64_KERNEL_EL2
+		/*
+		 * In the non-VHE EL2 translation regime, bit 53 (PXN) is RES0
+		 * and bit 54 (UXN) is the EL2 execute-never control (XN).
+		 * Enforce W^X on Normal RW mappings and honor MT_P_EXECUTE_NEVER.
+		 */
+		if ((attrs & MT_RW) || (attrs & MT_P_EXECUTE_NEVER)) {
+			desc |= PTE_BLOCK_DESC_UXN;
+		}
+#else
 		/* Make Normal RW memory as execute never */
 		if ((attrs & MT_RW) || (attrs & MT_P_EXECUTE_NEVER)) {
 			desc |= PTE_BLOCK_DESC_PXN;
@@ -847,6 +866,7 @@ static uint64_t get_region_desc(uint32_t attrs)
 		     (attrs & MT_U_EXECUTE_NEVER)) {
 			desc |= PTE_BLOCK_DESC_UXN;
 		}
+#endif
 
 #ifdef CONFIG_ARM_BTI
 		/* Set GP (Guarded Page) bit for executable pages to enable BTI */
@@ -918,13 +938,21 @@ static void invalidate_tlb_all(void)
 {
 #ifdef CONFIG_SMP
 	/* Use IS variant to broadcast to all CPUs in Inner Shareable domain */
+#ifdef CONFIG_ARM64_KERNEL_EL2
+	__asm__ volatile("dsb ishst; tlbi alle2is; dsb ish; isb" : : : "memory");
+#else
 	__asm__ volatile (
 	"dsb ishst; tlbi vmalle1is; dsb ish; isb"
 	: : : "memory");
+#endif
+#else
+#ifdef CONFIG_ARM64_KERNEL_EL2
+	__asm__ volatile("dsb ishst; tlbi alle2; dsb ish; isb" : : : "memory");
 #else
 	__asm__ volatile (
 	"dsb ishst; tlbi vmalle1; dsb ish; isb"
 	: : : "memory");
+#endif
 #endif
 }
 
@@ -1135,6 +1163,8 @@ static uint64_t get_tcr(int el)
 		 * that are translated using TTBR1_EL1.
 		 */
 		tcr |= TCR_EPD1_DISABLE;
+	} else if (el == 2) {
+		tcr = TCR_EL2_RES1 | (tcr_ps_bits << TCR_EL2_PS_SHIFT);
 	} else {
 		tcr = (tcr_ps_bits << TCR_EL3_PS_SHIFT);
 	}
@@ -1146,11 +1176,20 @@ static uint64_t get_tcr(int el)
 	 * inner shareable.
 	 */
 #if defined(CONFIG_ARM64_PAGE_SIZE_64KB)
-	tcr |= TCR_TG1_64K | TCR_TG0_64K;
+	tcr |= TCR_TG0_64K;
+	if (el == 1) {
+		tcr |= TCR_TG1_64K;
+	}
 #elif defined(CONFIG_ARM64_PAGE_SIZE_16KB)
-	tcr |= TCR_TG1_16K | TCR_TG0_16K;
+	tcr |= TCR_TG0_16K;
+	if (el == 1) {
+		tcr |= TCR_TG1_16K;
+	}
 #else
-	tcr |= TCR_TG1_4K | TCR_TG0_4K;
+	tcr |= TCR_TG0_4K;
+	if (el == 1) {
+		tcr |= TCR_TG1_4K;
+	}
 #endif
 	tcr |= TCR_SHARED_INNER | TCR_ORGN_WBWA | TCR_IRGN_WBWA;
 
@@ -1181,6 +1220,33 @@ static ALWAYS_INLINE void invalidate_boot_stack(void)
 	(void)arch_dcache_invd_range(z_interrupt_stacks[i], sizeof(z_interrupt_stacks[i]));
 }
 
+#ifdef CONFIG_ARM64_KERNEL_EL2
+static void enable_mmu_el2(struct arm_mmu_ptables *ptables, unsigned int flags)
+{
+	ARG_UNUSED(flags);
+	uint64_t val;
+
+	/* Set MAIR, TCR and TTBR registers */
+	write_mair_el2(MEMORY_ATTRIBUTES);
+	write_tcr_el2(get_tcr(2));
+	write_ttbr0_el2((uint64_t)ptables->base_xlat_table);
+
+	/* Ensure these changes are seen before MMU is enabled */
+	barrier_isync_fence_full();
+
+	/* Must happen before the data cache turns on below */
+	invalidate_boot_stack();
+
+	/* Enable the MMU and data cache */
+	val = read_sctlr_el2();
+	write_sctlr_el2(val | SCTLR_M_BIT | SCTLR_C_BIT);
+
+	/* Ensure the MMU enable takes effect immediately */
+	barrier_isync_fence_full();
+
+	MMU_DEBUG("EL2 MMU enabled with dcache\n");
+}
+#else
 static void enable_mmu_el1(struct arm_mmu_ptables *ptables, unsigned int flags)
 {
 	ARG_UNUSED(flags);
@@ -1206,6 +1272,7 @@ static void enable_mmu_el1(struct arm_mmu_ptables *ptables, unsigned int flags)
 
 	MMU_DEBUG("MMU enabled with dcache\n");
 }
+#endif /* CONFIG_ARM64_KERNEL_EL2 */
 
 /* ARM MMU Driver Initial Setup */
 
@@ -1272,11 +1339,15 @@ void z_arm64_mm_init(bool is_primary_core)
 {
 	unsigned int flags = 0U;
 
-	__ASSERT(GET_EL(read_currentel()) == MODE_EL1,
-		 "Exception level not EL1, MMU not enabled!\n");
-
-	/* Ensure that MMU is already not enabled */
-	__ASSERT((read_sctlr_el1() & SCTLR_M_BIT) == 0, "MMU is already enabled\n");
+	if (IS_ENABLED(CONFIG_ARM64_KERNEL_EL2)) {
+		__ASSERT(GET_EL(read_currentel()) == MODE_EL2,
+			 "Exception level not EL2, MMU not enabled!\n");
+		__ASSERT((read_sctlr_el2() & SCTLR_M_BIT) == 0, "MMU is already enabled\n");
+	} else {
+		__ASSERT(GET_EL(read_currentel()) == MODE_EL1,
+			 "Exception level not EL1, MMU not enabled!\n");
+		__ASSERT((read_sctlr_el1() & SCTLR_M_BIT) == 0, "MMU is already enabled\n");
+	}
 
 	/*
 	 * Only booting core setup up the page tables.
@@ -1294,8 +1365,11 @@ void z_arm64_mm_init(bool is_primary_core)
 		setup_page_tables(&kernel_ptables);
 	}
 
-	/* currently only EL1 is supported */
+#ifdef CONFIG_ARM64_KERNEL_EL2
+	enable_mmu_el2(&kernel_ptables, flags);
+#else
 	enable_mmu_el1(&kernel_ptables, flags);
+#endif
 }
 
 static int sync_domains(uintptr_t virt, size_t size, const char *name)
@@ -1443,7 +1517,11 @@ int arch_page_phys_get(void *virt, uintptr_t *phys)
 	int key;
 
 	key = arch_irq_lock();
+#ifdef CONFIG_ARM64_KERNEL_EL2
+	__asm__ volatile("at S1E2R, %0" : : "r"(virt));
+#else
 	__asm__ volatile ("at S1E1R, %0" : : "r" (virt));
+#endif
 	barrier_isync_fence_full();
 	par = read_par_el1();
 	arch_irq_unlock(key);
@@ -1850,7 +1928,20 @@ static inline void invalidate_tlb_page(uintptr_t virt)
 {
 #ifdef CONFIG_SMP
 	/* Use IS variant to broadcast to all CPUs in Inner Shareable domain */
+#ifdef CONFIG_ARM64_KERNEL_EL2
+	__asm__ volatile("dsb ishst; tlbi vae2is, %0; dsb ish; isb"
+			 :
+			 : "r"(virt >> TLBI_VA_SHIFT)
+			 : "memory");
+#else
 	__asm__ volatile("dsb ishst; tlbi vaae1is, %0; dsb ish; isb"
+			 :
+			 : "r"(virt >> TLBI_VA_SHIFT)
+			 : "memory");
+#endif
+#else
+#ifdef CONFIG_ARM64_KERNEL_EL2
+	__asm__ volatile("dsb ishst; tlbi vae2, %0; dsb ish; isb"
 			 :
 			 : "r"(virt >> TLBI_VA_SHIFT)
 			 : "memory");
@@ -1859,6 +1950,7 @@ static inline void invalidate_tlb_page(uintptr_t virt)
 			 :
 			 : "r"(virt >> TLBI_VA_SHIFT)
 			 : "memory");
+#endif
 #endif
 }
 
