@@ -177,7 +177,9 @@ that the dashboard shows when it opens.
 
 Store the operations that the tests of the
 [Thread-Metric](https://github.com/zephyrproject-rtos/zephyr/tree/main/tests/benchmarks/thread_metric)
-benchmark count in each period of 30 seconds.
+benchmark count in each period of 30 seconds. The `Kernel Performance Tracking` workflow uploads
+them every night to the index that the repository variable `THREAD_METRIC_TRACKING_INDEX` names,
+and skips the upload as long as the variable is not set.
 
 Create the index:
 ```bash
