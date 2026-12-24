@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 CisLunar Industries
+# SPDX-License-Identifier: Apache-2.0
+
+config SOC_FAMILY_MICROCHIP_SAMRH7X
+	bool
+
+config SOC_FAMILY
+	default "microchip_samrh7x" if SOC_FAMILY_MICROCHIP_SAMRH7X
+
+config SOC_SERIES_SAMRH7X
+	bool
+	select SOC_FAMILY_MICROCHIP_SAMRH7X
+	help
+	  Enable support for Microchip SAMRH7X radiation-hardened Cortex-M7
+	  microcontrollers.
+
+config SOC_SERIES
+	default "samrh7x" if SOC_SERIES_SAMRH7X
+
+config SOC_SAMRH707F18B
+	bool
+	select SOC_SERIES_SAMRH7X
+
+config SOC
+	default "samrh707f18b" if SOC_SAMRH707F18B

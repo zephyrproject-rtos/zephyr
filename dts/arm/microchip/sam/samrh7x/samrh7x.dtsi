@@ -1,0 +1,155 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 CisLunar Industries
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <arm/armv7-m.dtsi>
+#include <mem.h>
+#include <zephyr/dt-bindings/clock/atmel_sam_pmc.h>
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/ {
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 {
+			compatible = "arm,cortex-m7";
+			reg = <0>;
+			device_type = "cpu";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			mpu: mpu@e000ed90 {
+				compatible = "arm,armv7m-mpu";
+				reg = <0xe000ed90 0x40>;
+			};
+		};
+	};
+
+	soc {
+		pinctrl: pinctrl@40008000 {
+			compatible = "microchip,sama7g5-pinctrl";
+			reg = <0x40008000 0x600>;
+			ranges = <0x40008000 0x40008000 0x600>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			pioa: gpio@40008000 {
+				compatible = "microchip,sam-pio4";
+				reg = <0x40008000 0x40>;
+				interrupts = <10 1>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				clocks = <&pmc PMC_TYPE_PERIPHERAL 10>;
+			};
+
+			piob: gpio@40008040 {
+				compatible = "microchip,sam-pio4";
+				reg = <0x40008040 0x40>;
+				interrupts = <11 1>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				clocks = <&pmc PMC_TYPE_PERIPHERAL 11>;
+			};
+
+			pioc: gpio@40008080 {
+				compatible = "microchip,sam-pio4";
+				reg = <0x40008080 0x40>;
+				interrupts = <12 1>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				clocks = <&pmc PMC_TYPE_PERIPHERAL 12>;
+			};
+
+			piod: gpio@400080c0 {
+				compatible = "microchip,sam-pio4";
+				reg = <0x400080c0 0x40>;
+				interrupts = <16 1>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				clocks = <&pmc PMC_TYPE_PERIPHERAL 16>;
+			};
+		};
+
+		pmc: pmc@4000c000 {
+			compatible = "microchip,samrh7x-pmc";
+			reg = <0x4000c000 0x200>;
+			interrupts = <5 0>;
+			#clock-cells = <2>;
+		};
+
+		flexcom0: flexcom@40020000 {
+			compatible = "microchip,sam-flexcom";
+			reg = <0x40020000 0x200>;
+			ranges = <0x0 0x40020000 0x800>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			status = "disabled";
+
+			uart0: uart@200 {
+				compatible = "atmel,sam-usart";
+				reg = <0x200 0x100>;
+				interrupts = <7 1>;
+				clocks = <&pmc PMC_TYPE_PERIPHERAL 7>;
+				status = "disabled";
+			};
+		};
+
+		flexcom1: flexcom@40024000 {
+			compatible = "microchip,sam-flexcom";
+			reg = <0x40024000 0x200>;
+			ranges = <0x0 0x40024000 0x800>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			status = "disabled";
+
+			uart1: uart@200 {
+				compatible = "atmel,sam-usart";
+				reg = <0x200 0x100>;
+				interrupts = <8 1>;
+				clocks = <&pmc PMC_TYPE_PERIPHERAL 8>;
+				status = "disabled";
+			};
+		};
+
+		flexcom2: flexcom@40028000 {
+			compatible = "microchip,sam-flexcom";
+			reg = <0x40028000 0x200>;
+			ranges = <0x0 0x40028000 0x800>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			status = "disabled";
+
+			uart2: uart@200 {
+				compatible = "atmel,sam-usart";
+				reg = <0x200 0x100>;
+				interrupts = <13 1>;
+				clocks = <&pmc PMC_TYPE_PERIPHERAL 13>;
+				status = "disabled";
+			};
+		};
+
+		flexcom3: flexcom@4002c000 {
+			compatible = "microchip,sam-flexcom";
+			reg = <0x4002c000 0x200>;
+			ranges = <0x0 0x4002c000 0x800>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			status = "disabled";
+
+			uart3: uart@200 {
+				compatible = "atmel,sam-usart";
+				reg = <0x200 0x100>;
+				interrupts = <14 1>;
+				clocks = <&pmc PMC_TYPE_PERIPHERAL 14>;
+				status = "disabled";
+			};
+		};
+	};
+};
+
+&nvic {
+	arm,num-irq-priority-bits = <3>;
+};
