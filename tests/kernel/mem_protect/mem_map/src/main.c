@@ -562,6 +562,75 @@ ZTEST(mem_map_api, test_k_mem_update_flags_noncontig)
 }
 
 /**
+ * @brief Verify k_mem_update_flags() on a region of many pages.
+ *
+ * @ingroup kernel_memprotect_tests
+ *
+ * @details
+ * k_mem_update_flags() unmaps a few pages at a time and maps each run of
+ * physically contiguous frames among them at once. A region longer than
+ * two such groups must come out with every page on the frame it was on
+ * before. Skipped with demand paging, as frames can move there.
+ *
+ * Test steps:
+ * - Map more than twice sixteen pages with k_mem_map().
+ * - Record the frame of each page and fill each page with its own pattern.
+ * - Call k_mem_update_flags() on the whole region.
+ *
+ * Expected result:
+ * - Each page still maps to the same frame and holds its pattern.
+ *
+ * @see k_mem_update_flags()
+ */
+ZTEST(mem_map_api, test_k_mem_update_flags_runs)
+{
+	enum { NUM_PAGES = 35 };
+	const size_t size = CONFIG_MMU_PAGE_SIZE * NUM_PAGES;
+	static uintptr_t phys[NUM_PAGES];
+	uintptr_t new_phys;
+	uint8_t *mapped;
+	size_t i, j;
+	int ret;
+
+	if (IS_ENABLED(CONFIG_DEMAND_PAGING)) {
+		ztest_test_skip();
+	}
+
+	expect_fault = false;
+
+	mapped = k_mem_map(size, K_MEM_PERM_RW);
+	zassert_not_null(mapped, "failed to map memory");
+
+	for (i = 0; i < NUM_PAGES; i++) {
+		ret = arch_page_phys_get(mapped + (i * CONFIG_MMU_PAGE_SIZE), &phys[i]);
+		zassert_equal(ret, 0, "no physical address for page %zu", i);
+		(void)memset(mapped + (i * CONFIG_MMU_PAGE_SIZE), 0x40 + i, CONFIG_MMU_PAGE_SIZE);
+	}
+
+	if (IS_ENABLED(CONFIG_DCACHE)) {
+		sys_cache_data_flush_range(mapped, size);
+	}
+
+	ret = k_mem_update_flags(mapped, size, BASE_FLAGS | K_MEM_PERM_RW);
+	zassert_equal(ret, 0, "k_mem_update_flags failed: %d", ret);
+
+	for (i = 0; i < NUM_PAGES; i++) {
+		ret = arch_page_phys_get(mapped + (i * CONFIG_MMU_PAGE_SIZE), &new_phys);
+		zassert_equal(ret, 0, "no physical address for page %zu", i);
+		zassert_equal(new_phys, phys[i],
+			      "page %zu remapped from 0x%" PRIxPTR " to 0x%" PRIxPTR,
+			      i, phys[i], new_phys);
+
+		for (j = 0; j < CONFIG_MMU_PAGE_SIZE; j++) {
+			zassert_equal(mapped[(i * CONFIG_MMU_PAGE_SIZE) + j], 0x40 + i,
+				      "bad data in page %zu at %zu", i, j);
+		}
+	}
+
+	k_mem_unmap(mapped, size);
+}
+
+/**
  * @brief Verify that k_mem_map() places a guard page before the mapping.
  *
  * @ingroup kernel_memprotect_tests
