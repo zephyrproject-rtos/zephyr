@@ -138,6 +138,7 @@ tests:
       dt_label_compat_enabled("dut", "nxp,lpuart")
     platform_allow: &generic_platforms
       - kit_psc3m5_evk
+      - frdm_mcxa153/mcxa153
     integration_platforms: *generic_platforms
     extra_configs:
       - CONFIG_UART_INTERRUPT_DRIVEN=n
