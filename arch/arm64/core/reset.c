@@ -279,10 +279,10 @@ void z_arm64_el2_init(void)
 	write_vmpidr_el2(reg);
 #endif
 
-	/*
-	 * Enable this if/when we use the hypervisor timer.
-	 * write_cnthp_cval_el2(~(uint64_t)0);
-	 */
+#ifdef CONFIG_ARM64_KERNEL_EL2
+	/* Pre-initialize the EL2 physical comparator so no stale match fires. */
+	write_cnthp_cval_el2(~(uint64_t)0);
+#endif
 
 	z_arm64_el2_plat_init();
 
