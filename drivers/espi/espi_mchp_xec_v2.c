@@ -1169,8 +1169,8 @@ const struct espi_ht_sig_handler espi_ht_vw_bank0_sh_tbl[] = {
 	{vw_oob_rst_handler},
 	{NULL},
 	{vw_host_rst_warn_handler}, /* MSVW02 b[0] */
-	{vw_nmiout_handler},
 	{vw_smiout_handler},
+	{vw_nmiout_handler},
 	{NULL},
 	{vw_sus_warn_handler}, /* MSVW03 b[0] */
 	{vw_sus_pwrdn_ack_handler},
