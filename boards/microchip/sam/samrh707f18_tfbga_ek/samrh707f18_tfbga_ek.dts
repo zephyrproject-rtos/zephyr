@@ -1,0 +1,117 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 CisLunar Industries
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include <microchip/sam/samrh7x/samrh707.dtsi>
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+#include "samrh707f18_tfbga_ek-pinctrl.dtsi"
+
+/ {
+	model = "Microchip SAMRH707F18-TFBGA-EK";
+	compatible = "microchip,samrh707f18-tfbga-ek", "microchip,samrh707f18b",
+		     "microchip,samrh707";
+
+	aliases {
+		led0 = &led0;
+		led1 = &led1;
+		led2 = &led2;
+		led3 = &led3;
+		led4 = &led4;
+		led5 = &led5;
+		sw0 = &button0;
+		sw1 = &button1;
+		sw2 = &button2;
+	};
+
+	chosen {
+		zephyr,console = &uart1;
+		zephyr,shell-uart = &uart1;
+
+		zephyr,sram = &flexram0;
+		zephyr,flash = &flash0;
+		zephyr,itcm = &itcm0;
+		zephyr,dtcm = &dtcm0;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		led0: led_0 {
+			gpios = <&piob 11 GPIO_ACTIVE_HIGH>;
+			label = "LED0";
+		};
+
+		led1: led_1 {
+			gpios = <&piob 12 GPIO_ACTIVE_HIGH>;
+			label = "LED1";
+		};
+
+		led2: led_2 {
+			gpios = <&piob 13 GPIO_ACTIVE_HIGH>;
+			label = "LED2";
+		};
+
+		led3: led_3 {
+			gpios = <&piob 14 GPIO_ACTIVE_HIGH>;
+			label = "LED3";
+		};
+
+		led4: led_4 {
+			gpios = <&pioa 17 GPIO_ACTIVE_HIGH>;
+			label = "LED4";
+		};
+
+		led5: led_5 {
+			gpios = <&pioa 18 GPIO_ACTIVE_HIGH>;
+			label = "LED5";
+		};
+	};
+
+	/*
+	 * The labels are those printed on the board, not the pin names. The board has external
+	 * pull-up resistors.
+	 */
+	buttons: gpio_keys {
+		compatible = "gpio-keys";
+
+		button0: button_0 {
+			gpios = <&pioa 31 GPIO_ACTIVE_LOW>;
+			label = "PB0";
+			zephyr,code = <INPUT_KEY_0>;
+		};
+
+		button1: button_1 {
+			gpios = <&piob 0 GPIO_ACTIVE_LOW>;
+			label = "PB1";
+			zephyr,code = <INPUT_KEY_1>;
+		};
+
+		button2: button_2 {
+			gpios = <&piob 1 GPIO_ACTIVE_LOW>;
+			label = "PB2";
+			zephyr,code = <INPUT_KEY_2>;
+		};
+	};
+};
+
+/* 10MHz oscillator on XIN, with the default PLLA settings */
+&cpu0 {
+	clock-frequency = <50000000>;
+};
+
+&flexcom1 {
+	status = "okay";
+};
+
+&uart1 {
+	status = "okay";
+	current-speed = <115200>;
+
+	pinctrl-0 = <&flexcom1_uart_default>;
+	pinctrl-names = "default";
+};
