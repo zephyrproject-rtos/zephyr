@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2025 BayLibre SAS
+ * Copyright 2026 Arm Limited and/or its affiliates <open-source-office@arm.com>
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -15,7 +16,7 @@ static inline uint32_t sve_get_vl(void)
 {
 	uint32_t vl;
 
-	__asm__("rdvl %0, #1" : "=r"(vl));
+	__asm__("rdvl %x0, #1" : "=r"(vl));
 	return vl;
 }
 
@@ -204,26 +205,32 @@ static inline bool sve_verify_p_pattern(uint32_t thread_id)
 	return result;
 }
 
-/*
- * Test thread functions
- */
+/* Inline so the initial and post-switch checks can reuse the 2 KiB Z register buffer. */
+static ALWAYS_INLINE void sve_set_and_check_patterns(uint32_t thread_id)
+{
+	sve_set_thread_pattern(thread_id);
+	sve_set_predicate_pattern(thread_id);
+
+	/*
+	 * With CONFIG_ZTEST_ASSERT_VERBOSE=2 even successful assertions print
+	 * and can clobber caller-saved registers before the context switch.
+	 */
+	if (!sve_verify_z_pattern(thread_id)) {
+		zassert_unreachable("Thread %u: Initial Z pattern validation failed", thread_id);
+	}
+
+	if (!sve_verify_p_pattern(thread_id)) {
+		zassert_unreachable("Thread %u: Initial P pattern validation failed", thread_id);
+	}
+}
+
 static void sve_test_thread1(void *arg1, void *arg2, void *arg3)
 {
 	const uint32_t thread_id = 1;
 
 	TC_PRINT("Thread 1: Starting SVE context test\n");
 
-	/* Set initial SVE patterns */
-	sve_set_thread_pattern(thread_id);
-	sve_set_predicate_pattern(thread_id);
-
-	/* Immediate validation after setting patterns - NO function calls in between */
-	zassert_true(sve_verify_z_pattern(thread_id),
-		     "Thread 1: Initial Z pattern validation failed");
-	zassert_true(sve_verify_p_pattern(thread_id),
-		     "Thread 1: Initial P pattern validation failed");
-
-	TC_PRINT("Thread 1: Set initial SVE patterns\n");
+	sve_set_and_check_patterns(thread_id);
 
 	/* Signal that we're ready and wait for other thread */
 	k_sem_give(&sync_sem);
@@ -252,17 +259,7 @@ static void sve_test_thread2(void *arg1, void *arg2, void *arg3)
 	/* Wait for thread 1 to be ready */
 	k_sem_take(&sync_sem, K_FOREVER);
 
-	/* Set our own SVE patterns */
-	sve_set_thread_pattern(thread_id);
-	sve_set_predicate_pattern(thread_id);
-
-	/* Immediate validation after setting patterns - NO function calls in between */
-	zassert_true(sve_verify_z_pattern(thread_id),
-		     "Thread 2: Initial Z pattern validation failed");
-	zassert_true(sve_verify_p_pattern(thread_id),
-		     "Thread 2: Initial P pattern validation failed");
-
-	TC_PRINT("Thread 2: Set initial SVE patterns\n");
+	sve_set_and_check_patterns(thread_id);
 
 	/* Signal thread 1 to continue */
 	k_sem_give(&sync_sem);
