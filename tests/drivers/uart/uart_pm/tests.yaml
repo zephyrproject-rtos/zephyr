@@ -142,6 +142,7 @@ tests:
       - frdm_mcxa156/mcxa156
       - frdm_mcxa266/mcxa266
       - frdm_mcxa287/mcxa287
+      - frdm_mcxa344/mcxa344
     integration_platforms: *generic_platforms
     extra_configs:
       - CONFIG_UART_INTERRUPT_DRIVEN=n
