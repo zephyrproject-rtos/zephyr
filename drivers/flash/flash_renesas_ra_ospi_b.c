@@ -407,25 +407,41 @@ static int flash_ospi_b_find_region(struct flash_renesas_ra_ospi_b_data *data, o
 
 /*
  * Return the largest erase size from the region's erase_mask that is aligned
- * to offset and fits within remaining bytes.
+ * to offset and fits within remaining bytes. sector_len is set to the number
+ * of bytes that this erase clears.
+ *
+ * A region that is smaller than the erase size holds the rest of a sector that
+ * is partly overlaid with smaller sectors. The erase clears the whole region
+ * then, but nothing outside of it.
  *
  * The erase loop calls this once per iteration after re-looking up the region,
  * so when offset crosses a region boundary the correct erase types for the new
  * region are automatically selected.
  */
 static uint32_t flash_ospi_b_find_erase_size(struct flash_renesas_ra_ospi_b_data *data,
-					     struct flash_region_info *region, size_t region_remain)
+					     struct flash_region_info *region, uint32_t offset,
+					     size_t region_remain, uint32_t *sector_len)
 {
-	/* Iterate from largest to smallest erase type */
-	for (int8_t i = JESD216_NUM_ERASE_TYPES - 1; i >= 0; i--) {
-		if ((region->erase_mask & BIT(i)) &&
-		    (data->erase_command_list[i].size <= region_remain) &&
-		    (region_remain % data->erase_command_list[i].size == 0)) {
-			return data->erase_command_list[i].size;
+	uint32_t erase_size = 0;
+
+	/* Keep the largest erase type that fits */
+	for (uint8_t i = 0; i < JESD216_NUM_ERASE_TYPES; i++) {
+		uint32_t size = data->erase_command_list[i].size;
+		uint32_t len = MIN(size, region->size);
+		bool aligned;
+
+		if (!(region->erase_mask & BIT(i)) || (size <= erase_size)) {
+			continue;
+		}
+
+		aligned = (size > region->size) ? (offset == region->offset) : (offset % size == 0);
+		if (aligned && (len <= region_remain)) {
+			erase_size = size;
+			*sector_len = len;
 		}
 	}
 
-	return 0;
+	return erase_size;
 }
 
 static int flash_renesas_ra_ospi_b_erase(const struct device *dev, off_t offset, size_t len)
@@ -480,7 +496,7 @@ static int flash_renesas_ra_ospi_b_erase(const struct device *dev, off_t offset,
 
 	while (len > 0) {
 		/* TODO: support entire chip erase */
-		uint32_t erase_size, erase_time;
+		uint32_t erase_size, sector_len;
 		size_t region_remain;
 		size_t erase_len;
 
@@ -497,7 +513,8 @@ static int flash_renesas_ra_ospi_b_erase(const struct device *dev, off_t offset,
 
 		erase_len = MIN(len, region_remain);
 
-		erase_size = flash_ospi_b_find_erase_size(ospi_b_data, region, erase_len);
+		erase_size = flash_ospi_b_find_erase_size(ospi_b_data, region, offset, erase_len,
+							  &sector_len);
 		if (erase_size == 0) {
 			LOG_ERR("region at offset 0x%lx has no erase type for remaining "
 				"length %zu",
@@ -506,33 +523,23 @@ static int flash_renesas_ra_ospi_b_erase(const struct device *dev, off_t offset,
 			break;
 		}
 
-		erase_time = erase_len / erase_size;
-
-		for (uint32_t i = 0; i < erase_time; i++) {
-			err = R_OSPI_B_Erase(&ospi_b_data->ospi_b_ctrl,
-					     (uint8_t *)(config->start_address + offset),
-					     erase_size);
-			if (err != FSP_SUCCESS) {
-				LOG_ERR("Erase at address 0x%lx, size %u Failed %d", (long)offset,
-					erase_size, err);
-				ret = -EIO;
-				break;
-			}
-
-			ret = flash_ospi_b_wait_operation(&ospi_b_data->ospi_b_ctrl,
-							  MAX_TIME_ERASE);
-			if (ret != 0) {
-				LOG_ERR("Wait for erase to finish timeout");
-				break;
-			}
-
-			offset += erase_size;
-			len -= erase_size;
-		}
-
-		if (ret != 0) {
+		err = R_OSPI_B_Erase(&ospi_b_data->ospi_b_ctrl,
+				     (uint8_t *)(config->start_address + offset), erase_size);
+		if (err != FSP_SUCCESS) {
+			LOG_ERR("Erase at address 0x%lx, size %u Failed %d", (long)offset,
+				erase_size, err);
+			ret = -EIO;
 			break;
 		}
+
+		ret = flash_ospi_b_wait_operation(&ospi_b_data->ospi_b_ctrl, MAX_TIME_ERASE);
+		if (ret != 0) {
+			LOG_ERR("Wait for erase to finish timeout");
+			break;
+		}
+
+		offset += sector_len;
+		len -= sector_len;
 	}
 
 	if (need_update_protocol) {
@@ -964,6 +971,9 @@ static int flash_ospi_b_update_page_layout(struct flash_renesas_ra_ospi_b_data *
 			LOG_ERR("No valid erase size found for region %u", i);
 			return -EINVAL;
 		}
+
+		/* A region with only a part of a sector is a single page of the region's size */
+		min_size = MIN(min_size, data->regions_layout.regions[i].size);
 
 		data->regions_layout.layout[i].pages_size = min_size;
 		data->regions_layout.layout[i].pages_count =
