@@ -212,7 +212,8 @@ config SHELL_METAKEYS
 	default y if !SHELL_MINIMAL
 	help
 	  Enables shell meta keys: Ctrl+a, Ctrl+b, Ctrl+c, Ctrl+d, Ctrl+e,
-	  Ctrl+f, Ctrl+k, Ctrl+l, Ctrl+u, Ctrl+w, Alt+b, Alt+f
+	  Ctrl+f, Ctrl+k, Ctrl+l, Ctrl+u, Ctrl+w, Ctrl+Left, Ctrl+Right,
+	  Alt+b, Alt+f.
 	  Meta keys will not be active when shell echo is set to off.
 
 config SHELL_HELP

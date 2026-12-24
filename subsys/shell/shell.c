@@ -1528,6 +1528,18 @@ static void state_collect(const struct shell *sh)
 		}
 
 		switch (sh->ctx->receive_state) {
+		case SHELL_RECEIVE_CSI_1:
+			if (data == ';') {
+				receive_state_change(sh, SHELL_RECEIVE_CSI_1_MODIFIER);
+				break;
+			}
+
+			receive_state_change(sh, SHELL_RECEIVE_DEFAULT);
+			if (data == '~' && z_flag_echo_get(sh)) {
+				z_shell_op_cursor_home_move(sh);
+				break;
+			}
+			__fallthrough;
 		case SHELL_RECEIVE_DEFAULT:
 			if (process_nl(sh, data)) {
 				/* Running in a re-entry for user input */
@@ -1614,6 +1626,11 @@ static void state_collect(const struct shell *sh)
 			break;
 
 		case SHELL_RECEIVE_ESC_SEQ:
+			if (data == '1') {
+				receive_state_change(sh, SHELL_RECEIVE_CSI_1);
+				break;
+			}
+
 			receive_state_change(sh, SHELL_RECEIVE_DEFAULT);
 
 			if (!z_flag_echo_get(sh)) {
@@ -1645,10 +1662,6 @@ static void state_collect(const struct shell *sh)
 				z_shell_op_cursor_end_move(sh);
 				break;
 
-			case '1': /* HOME Button in ESC[n~ mode */
-				receive_state_change(sh,
-						SHELL_RECEIVE_TILDE_EXP);
-				__fallthrough;
 			case 'H': /* HOME Button in VT100 mode */
 				z_shell_op_cursor_home_move(sh);
 				break;
@@ -1675,6 +1688,37 @@ static void state_collect(const struct shell *sh)
 			default:
 				break;
 			}
+			break;
+
+		case SHELL_RECEIVE_CSI_1_MODIFIER:
+			/* The xterm modifier parameter 5 means Ctrl. */
+			if (data == '5') {
+				receive_state_change(sh, SHELL_RECEIVE_CSI_1_CTRL);
+				break;
+			}
+			__fallthrough;
+		case SHELL_RECEIVE_CSI_1_CTRL:
+		case SHELL_RECEIVE_CSI_DISCARD:
+			if (data == SHELL_VT100_ASCII_ESC) {
+				receive_state_change(sh, SHELL_RECEIVE_ESC);
+				break;
+			}
+
+			/* Discard unsupported CSI suffixes to keep them out of the command line. */
+			if (data >= ' ' && data <= '?') {
+				receive_state_change(sh, SHELL_RECEIVE_CSI_DISCARD);
+				break;
+			}
+
+			if (sh->ctx->receive_state == SHELL_RECEIVE_CSI_1_CTRL &&
+			    IS_ENABLED(CONFIG_SHELL_METAKEYS) && z_flag_echo_get(sh)) {
+				if (data == 'D') {
+					z_shell_op_cursor_word_move(sh, -1);
+				} else if (data == 'C') {
+					z_shell_op_cursor_word_move(sh, 1);
+				}
+			}
+			receive_state_change(sh, SHELL_RECEIVE_DEFAULT);
 			break;
 
 		case SHELL_RECEIVE_TILDE_EXP:
@@ -2422,6 +2466,7 @@ static int cmd_help(const struct shell *sh, size_t argc, char **argv)
 	shell_print(sh,
 		"\nShell supports following meta-keys:\n"
 		"  Ctrl + (a key from: abcdefklnptuw)\n"
+		"  Ctrl + Left/Right arrow\n"
 		"  Alt  + (a key from: bf)\n"
 		"Please refer to shell documentation for more details.");
 #endif

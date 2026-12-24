@@ -729,9 +729,13 @@ The shell module supports the following meta keys:
    * - :kbd:`Ctrl+w`
      - Removes the word or part of the word to the left of the cursor. Words
        separated by period instead of space are treated as one word.
-   * - :kbd:`Alt+b`
+   * - :kbd:`Ctrl+Left`
+
+       :kbd:`Alt+b`
      - Moves the cursor backward one word.
-   * - :kbd:`Alt+f`
+   * - :kbd:`Ctrl+Right`
+
+       :kbd:`Alt+f`
      - Moves the cursor forward one word.
 
 This feature is activated by :kconfig:option:`CONFIG_SHELL_METAKEYS` set to ``y``.
