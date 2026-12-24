@@ -144,7 +144,7 @@ config ARM_BTI
 choice ARM_PACBTI
 	prompt "Pointer Authentication and Branch Target Identification (PACBTI)"
 	default ARM_PACBTI_NONE
-	depends on ARMV8_1_M_MAINLINE || ARMV8_A || ARMV9_A
+	depends on ARMV8_1_M_MAINLINE || ((ARMV8_A || ARMV9_A) && !ARM64_KERNEL_EL2)
 	help
 	  Select a PACBTI configuration to enable the compiler to insert the required
 	  Pointer Authentication and Branch Target Identification (PACBTI) instructions.
