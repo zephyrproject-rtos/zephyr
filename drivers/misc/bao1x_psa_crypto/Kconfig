@@ -1,0 +1,19 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config BAO1X_PKE
+	bool "Baochip bao1x public key engine"
+	default y
+	depends on DT_HAS_BAOCHIP_BAO1X_PKE_ENABLED
+	depends on CLOCK_CONTROL
+	help
+	  Driver for the public key engine of the security engine of the
+	  Baochip bao1x: points of elliptic curves and modular arithmetic.
+
+if BAO1X_PKE
+
+module = BAO1X_PKE
+module-str = bao1x-pke
+source "subsys/logging/Kconfig.template.log_config"
+
+endif # BAO1X_PKE

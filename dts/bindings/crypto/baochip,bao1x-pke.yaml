@@ -1,0 +1,30 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Public key engine of the security engine (SCE) of the Baochip bao1x
+
+  The engine multiplies and adds points of elliptic curves and does modular
+  arithmetic. It works on segments of the RAM of the SCE, and clears that RAM
+  before every operation, with what the other blocks of the SCE hold there.
+
+  The engine needs its own clock from the clock generator, which the driver
+  turns on.
+
+compatible: "baochip,bao1x-pke"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+    description: |
+      The registers of the engine, the control registers of the SCE, the
+      registers of the DMA of the SCE, and the segments of the engine in the
+      RAM of the SCE.
+
+  reg-names:
+    required: true
+
+  clocks:
+    required: true
