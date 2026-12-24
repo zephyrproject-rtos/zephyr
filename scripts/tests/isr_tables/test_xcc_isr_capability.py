@@ -33,11 +33,10 @@ def compiler(request):
     pytest.skip(f'A real {request.param} preprocessor is required')
 
 
-def probe(tmp_path, compiler, flags, monkeypatch, *, family='xcc'):
+def probe(tmp_path, compiler, flags, *, family='xcc'):
     cmake = os.environ.get('CMAKE', shutil.which('cmake'))
     if cmake is None:
         pytest.skip('CMake is required')
-    monkeypatch.setenv('ZEPHYR_XCC_HAS_BUILTIN_COUNTER', 'inherited-value')
     script = tmp_path / 'probe.cmake'
     result = tmp_path / 'capability.txt'
     quoted_flags = ' '.join(f'"{flag}"' for flag in [*compiler[1:], *flags])
@@ -51,8 +50,9 @@ set(COMPILER {family})
 set(CMAKE_C_COMPILER "{Path(compiler[0]).as_posix()}")
 set(CMAKE_BINARY_DIR "{tmp_path.as_posix()}")
 set(XTENSA_CORE_LOCAL_C_FLAG {quoted_flags})
+set(ZEPHYR_XCC_HAS_BUILTIN_COUNTER inherited-value)
 include("{ROOT.as_posix()}/cmake/compiler/xcc/generic.cmake")
-file(WRITE "{result.as_posix()}" "$ENV{{ZEPHYR_XCC_HAS_BUILTIN_COUNTER}}")
+file(WRITE "{result.as_posix()}" "${{ZEPHYR_XCC_HAS_BUILTIN_COUNTER}}")
 ''')
     subprocess.run([cmake, '-P', str(script)], check=True, capture_output=True, text=True)
     return result.read_text()
@@ -67,17 +67,12 @@ file(WRITE "{result.as_posix()}" "$ENV{{ZEPHYR_XCC_HAS_BUILTIN_COUNTER}}")
         (['-U__COUNTER__', '-D__COUNTER__=1'], 'n'),
     ],
 )
-def test_generic_probes_actual_counter_and_core_flags(
-    tmp_path, compiler, monkeypatch, flags, expected
-):
-    assert probe(tmp_path, compiler, flags, monkeypatch) == expected
+def test_generic_probes_actual_counter_and_core_flags(tmp_path, compiler, flags, expected):
+    assert probe(tmp_path, compiler, flags) == expected
 
 
-def test_shared_compiler_file_does_not_gate_xt_clang(tmp_path, compiler, monkeypatch):
-    assert (
-        probe(tmp_path, compiler, ['-U__COUNTER__'], monkeypatch, family='xt-clang')
-        == 'inherited-value'
-    )
+def test_shared_compiler_file_does_not_gate_xt_clang(tmp_path, compiler):
+    assert probe(tmp_path, compiler, ['-U__COUNTER__'], family='xt-clang') == 'inherited-value'
 
 
 @pytest.mark.parametrize(

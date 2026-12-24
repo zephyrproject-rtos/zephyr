@@ -546,6 +546,7 @@ static ALWAYS_INLINE void xtensa_invoke_isr(unsigned int irq)
 	z_sw_isr_table_lookup(irq, &entry);
 	entry.isr(entry.arg);
 }
+
 /**
  * @brief Handle all pending interrupts of an interrupt level.
  *
