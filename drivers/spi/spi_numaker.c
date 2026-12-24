@@ -12,6 +12,7 @@
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/drivers/clock_control/clock_control_numaker.h>
 #include <zephyr/drivers/pinctrl.h>
+#include <zephyr/sys/byteorder.h>
 #include "spi_rtio.h"
 #include <zephyr/logging/log.h>
 
@@ -21,6 +22,13 @@ LOG_MODULE_REGISTER(spi_numaker, CONFIG_SPI_LOG_LEVEL);
 #include <NuMicro.h>
 
 #define SPI_NUMAKER_TX_NOP 0x00
+
+enum spi_numaker_frame_bytes {
+	SPI_NUMAKER_FRAME_BYTES_8BIT = 1,
+	SPI_NUMAKER_FRAME_BYTES_16BIT = 2,
+	SPI_NUMAKER_FRAME_BYTES_24BIT = 3,
+	SPI_NUMAKER_FRAME_BYTES_32BIT = 4,
+};
 #define SPI_NUMAKER_CTL_MSK (SPI_CTL_DWIDTH_Msk | SPI_CTL_SLAVE_Msk | \
 			     SPI_CTL_CLKPOL_Msk | SPI_CTL_RXNEG_Msk | \
 			     SPI_CTL_TXNEG_Msk)
@@ -155,8 +163,23 @@ static int spi_numaker_txrx(const struct device *dev, uint8_t spi_dfs)
 	LOG_DBG("%s", __func__);
 
 	if (spi_context_tx_on(ctx)) {
-		tx_frame = ((ctx->tx_buf == NULL) ? SPI_NUMAKER_TX_NOP
-			   : UNALIGNED_GET((uint32_t *)data->ctx.tx_buf));
+		tx_frame = SPI_NUMAKER_TX_NOP;
+		if (ctx->tx_buf != NULL) {
+			switch (spi_dfs) {
+			case SPI_NUMAKER_FRAME_BYTES_8BIT:
+				tx_frame = *ctx->tx_buf;
+				break;
+			case SPI_NUMAKER_FRAME_BYTES_16BIT:
+				tx_frame = sys_get_le16(ctx->tx_buf);
+				break;
+			case SPI_NUMAKER_FRAME_BYTES_24BIT:
+				tx_frame = sys_get_le24(ctx->tx_buf);
+				break;
+			default:
+				tx_frame = sys_get_le32(ctx->tx_buf);
+				break;
+			}
+		}
 		/* Write to TX register */
 		SPI_WRITE_TX(dev_cfg->spi, tx_frame);
 		spi_context_update_tx(ctx, spi_dfs, 1);
@@ -171,15 +194,19 @@ static int spi_numaker_txrx(const struct device *dev, uint8_t spi_dfs)
 		if (SPI_GET_RX_FIFO_COUNT(dev_cfg->spi) > 0) {
 			rx_frame = SPI_READ_RX(dev_cfg->spi);
 			if (ctx->rx_buf != NULL) {
-				if (spi_dfs > 2) {
-					UNALIGNED_PUT(rx_frame,
-					(uint32_t *)data->ctx.rx_buf);
-				} else if (spi_dfs > 1) {
-					UNALIGNED_PUT(rx_frame,
-					(uint16_t *)data->ctx.rx_buf);
-				} else {
-					UNALIGNED_PUT(rx_frame,
-					(uint8_t *)data->ctx.rx_buf);
+				switch (spi_dfs) {
+				case SPI_NUMAKER_FRAME_BYTES_8BIT:
+					*ctx->rx_buf = (uint8_t)rx_frame;
+					break;
+				case SPI_NUMAKER_FRAME_BYTES_16BIT:
+					sys_put_le16(rx_frame, ctx->rx_buf);
+					break;
+				case SPI_NUMAKER_FRAME_BYTES_24BIT:
+					sys_put_le24(rx_frame, ctx->rx_buf);
+					break;
+				default:
+					sys_put_le32(rx_frame, ctx->rx_buf);
+					break;
 				}
 			}
 			spi_context_update_rx(ctx, spi_dfs, 1);
@@ -230,16 +257,16 @@ static int spi_numaker_transceive(const struct device *dev, const struct spi_con
 
 	switch (word_size) {
 	case 8:
-		spi_dfs = 1;
+		spi_dfs = SPI_NUMAKER_FRAME_BYTES_8BIT;
 		break;
 	case 16:
-		spi_dfs = 2;
+		spi_dfs = SPI_NUMAKER_FRAME_BYTES_16BIT;
 		break;
 	case 24:
-		spi_dfs = 3;
+		spi_dfs = SPI_NUMAKER_FRAME_BYTES_24BIT;
 		break;
 	case 32:
-		spi_dfs = 4;
+		spi_dfs = SPI_NUMAKER_FRAME_BYTES_32BIT;
 		break;
 	default:
 		spi_dfs = 0;
