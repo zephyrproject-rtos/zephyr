@@ -77,6 +77,10 @@
 	status = "okay";
 };
 
+&group_irq_al1 {
+	status = "okay";
+};
+
 &sci12 {
 	pinctrl-0 = <&sci12_default>;
 	pinctrl-names = "default";

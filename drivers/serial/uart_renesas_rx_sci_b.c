@@ -13,6 +13,11 @@
 #include <zephyr/drivers/uart.h>
 #include <zephyr/kernel.h>
 
+#ifdef CONFIG_UART_INTERRUPT_DRIVEN
+#include <zephyr/drivers/interrupt_controller/intc_renesas_rx_icum_grp_irq.h>
+#include <zephyr/irq.h>
+#endif
+
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(renesas_rx_uart_sci_b, CONFIG_UART_LOG_LEVEL);
 
@@ -23,6 +28,14 @@ struct uart_renesas_rx_sci_b_config {
 	/* clang-format off */
 	R_SCI_B0_Type * const regs;
 	/* clang-format on */
+#ifdef CONFIG_UART_INTERRUPT_DRIVEN
+	/* Group interrupt controller and factor of the transmit end interrupt (TEI) */
+	const struct device *tei_ctrl;
+	uint8_t tei_num;
+	/* Group interrupt controller and factor of the error interrupt (ERI) */
+	const struct device *eri_ctrl;
+	uint8_t eri_num;
+#endif
 };
 
 struct uart_renesas_rx_sci_b_data {
@@ -32,6 +45,11 @@ struct uart_renesas_rx_sci_b_data {
 	struct st_uart_cfg fsp_config;
 	struct st_sci_b_uart_extended_cfg fsp_config_extend;
 	struct st_sci_b_baud_setting_t fsp_baud_setting;
+#ifdef CONFIG_UART_INTERRUPT_DRIVEN
+	uart_irq_callback_user_data_t user_cb;
+	void *user_data;
+	uint32_t sci_status;
+#endif
 };
 
 static int uart_renesas_rx_sci_b_err_check(const struct device *dev)
@@ -65,6 +83,7 @@ static int uart_renesas_rx_sci_b_poll_in(const struct device *dev, unsigned char
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	const struct uart_renesas_rx_sci_b_config *cfg = dev->config;
+	struct uart_renesas_rx_sci_b_data *data = dev->data;
 
 	/*
 	 * An overrun stops the receiver until ORER is cleared, so clear the
@@ -72,7 +91,12 @@ static int uart_renesas_rx_sci_b_poll_in(const struct device *dev, unsigned char
 	 */
 	(void)uart_renesas_rx_sci_b_err_check(dev);
 
-	if (cfg->regs->SSR_b.RDRF == 0U) {
+	/* RDRF is only set once the FIFO holds the trigger number of bytes, use the count instead
+	 */
+	const bool use_fifo = IS_ENABLED(CONFIG_UART_RENESAS_RX_SCI_B_FIFO_ENABLE) &&
+			      (data->sci.fifo_depth > 0U);
+
+	if (use_fifo ? (cfg->regs->RFSR_b.R == 0U) : (cfg->regs->SSR_b.RDRF == 0U)) {
 		/* There are no characters available to read. */
 		return -1;
 	}
@@ -93,6 +117,10 @@ static void uart_renesas_rx_sci_b_poll_out(const struct device *dev, unsigned ch
 	}
 
 	cfg->regs->TDR_BY = c;
+
+	/* TEND is still set until the frame starts, wait for it to drop before waiting for it */
+	while (cfg->regs->SSR_b.TEND != 0U) {
+	}
 
 	while (cfg->regs->SSR_b.TEND == 0U) {
 	}
@@ -187,10 +215,298 @@ static int uart_rx_sci_b_apply_config(const struct uart_config *config,
 	return 0;
 }
 
+#ifdef CONFIG_UART_USE_RUNTIME_CONFIGURE
+static int uart_renesas_rx_sci_b_config_get(const struct device *dev, struct uart_config *cfg)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	struct uart_renesas_rx_sci_b_data *data = dev->data;
+
+	memcpy(cfg, &data->uart_config, sizeof(*cfg));
+
+	return 0;
+}
+#endif /* CONFIG_UART_USE_RUNTIME_CONFIGURE */
+
+#ifdef CONFIG_UART_INTERRUPT_DRIVEN
+static void uart_renesas_rx_sci_b_isr(const struct device *dev)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	struct uart_renesas_rx_sci_b_data *data = dev->data;
+
+	if (data->user_cb != NULL) {
+		data->user_cb(dev, data->user_data);
+	}
+}
+
+/* TEI and ERI group interrupt callback, the device is the registered context */
+static void uart_renesas_rx_sci_b_grp_irq_callback(void)
+{
+	const struct device *dev = R_FSP_IsrContextGet(R_FSP_CurrentIrqGet());
+	struct uart_renesas_rx_sci_b_data *data = dev->data;
+
+	if (data->user_cb != NULL) {
+		data->user_cb(dev, data->user_data);
+		return;
+	}
+
+	/* ERI stays requested until the receive error flags are cleared */
+	(void)uart_renesas_rx_sci_b_err_check(dev);
+}
+
+static int uart_renesas_rx_sci_b_fifo_fill(const struct device *dev, const uint8_t *tx_data,
+					   int size)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	struct uart_renesas_rx_sci_b_data *data = dev->data;
+	const struct uart_renesas_rx_sci_b_config *cfg = dev->config;
+	int num_tx = 0;
+
+	if (IS_ENABLED(CONFIG_UART_RENESAS_RX_SCI_B_FIFO_ENABLE) &&
+	    data->sci.fifo_depth > 0U) {
+		while ((size - num_tx > 0) && cfg->regs->TFSR != 0x10U) {
+			/* TFSR is updated by the byte write to TDR */
+			cfg->regs->TDR_BY = tx_data[num_tx++];
+		}
+	} else if ((size > 0) && (cfg->regs->SSR_b.TDRE != 0U)) {
+		/* TDRE is cleared by the byte write to TDR */
+		cfg->regs->TDR_BY = tx_data[num_tx++];
+	}
+
+	return num_tx;
+}
+
+static int uart_renesas_rx_sci_b_fifo_read(const struct device *dev, uint8_t *rx_data,
+					   const int size)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	struct uart_renesas_rx_sci_b_data *data = dev->data;
+	const struct uart_renesas_rx_sci_b_config *cfg = dev->config;
+	int num_rx = 0;
+
+	if (IS_ENABLED(CONFIG_UART_RENESAS_RX_SCI_B_FIFO_ENABLE) &&
+	    data->sci.fifo_depth > 0U) {
+		while ((size - num_rx > 0) && (cfg->regs->RFSR_b.R > 0U)) {
+			rx_data[num_rx++] = (uint8_t)cfg->regs->RDR;
+		}
+		if (cfg->regs->RFSR_b.R == 0U) {
+			cfg->regs->SSCR = R_SCI_B0_SSCR_RDRFC_Msk;
+			cfg->regs->RFSCR_b.DRC = 1U;
+		}
+	} else if ((size > 0) && (cfg->regs->SSR_b.RDRF != 0U)) {
+		rx_data[num_rx++] = (uint8_t)cfg->regs->RDR;
+	}
+
+	/* Clear overrun error flag */
+	cfg->regs->SSCR = R_SCI_B0_SSCR_ORERC_Msk;
+
+	return num_rx;
+}
+
+static void uart_renesas_rx_sci_b_irq_tx_enable(const struct device *dev)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	const struct uart_renesas_rx_sci_b_config *cfg = dev->config;
+
+	cfg->regs->SCR0 |= (R_SCI_B0_SCR0_TIE_Msk | R_SCI_B0_SCR0_TEIE_Msk);
+}
+
+static void uart_renesas_rx_sci_b_irq_tx_disable(const struct device *dev)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	const struct uart_renesas_rx_sci_b_config *cfg = dev->config;
+
+	cfg->regs->SCR0 &= ~(R_SCI_B0_SCR0_TIE_Msk | R_SCI_B0_SCR0_TEIE_Msk);
+}
+
+static int uart_renesas_rx_sci_b_irq_tx_ready(const struct device *dev)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	struct uart_renesas_rx_sci_b_data *data = dev->data;
+	const struct uart_renesas_rx_sci_b_config *cfg = dev->config;
+
+	return (cfg->regs->SCR0_b.TIE == 1U) &&
+	       ((data->sci_status & (R_SCI_B0_SSR_TDRE_Msk | R_SCI_B0_SSR_TEND_Msk)) != 0U);
+}
+
+static int uart_renesas_rx_sci_b_irq_tx_complete(const struct device *dev)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	struct uart_renesas_rx_sci_b_data *data = dev->data;
+	const struct uart_renesas_rx_sci_b_config *cfg = dev->config;
+
+	return (cfg->regs->SCR0_b.TEIE == 1U) && ((data->sci_status & R_SCI_B0_SSR_TEND_Msk) != 0U);
+}
+
+static void uart_renesas_rx_sci_b_irq_rx_enable(const struct device *dev)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	const struct uart_renesas_rx_sci_b_config *cfg = dev->config;
+
+	cfg->regs->SCR0_b.RIE = 1U;
+}
+
+static void uart_renesas_rx_sci_b_irq_rx_disable(const struct device *dev)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	const struct uart_renesas_rx_sci_b_config *cfg = dev->config;
+
+	cfg->regs->SCR0_b.RIE = 0U;
+}
+
+static int uart_renesas_rx_sci_b_irq_rx_ready(const struct device *dev)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	struct uart_renesas_rx_sci_b_data *data = dev->data;
+	const struct uart_renesas_rx_sci_b_config *cfg = dev->config;
+
+	return (cfg->regs->SCR0_b.RIE == 1U) &&
+	       (((data->sci_status & R_SCI_B0_SSR_RDRF_Msk) != 0U) ||
+		(IS_ENABLED(CONFIG_UART_RENESAS_RX_SCI_B_FIFO_ENABLE) &&
+		 (cfg->regs->RFSR_b.DR == 1U)));
+}
+
+static void uart_renesas_rx_sci_b_irq_err_enable(const struct device *dev)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	const struct uart_renesas_rx_sci_b_config *cfg = dev->config;
+	int err;
+
+	err = rx_icum_grp_irq_enable(cfg->eri_ctrl, cfg->eri_num);
+	if (err != 0) {
+		LOG_ERR("Failed to enable the ERI interrupt: %d", err);
+	}
+}
+
+static void uart_renesas_rx_sci_b_irq_err_disable(const struct device *dev)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	const struct uart_renesas_rx_sci_b_config *cfg = dev->config;
+	int err;
+
+	err = rx_icum_grp_irq_disable(cfg->eri_ctrl, cfg->eri_num);
+	if (err != 0) {
+		LOG_ERR("Failed to disable the ERI interrupt: %d", err);
+	}
+}
+
+static int uart_renesas_rx_sci_b_irq_is_pending(const struct device *dev)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	const struct uart_renesas_rx_sci_b_config *cfg = dev->config;
+
+	const uint32_t scr0 = cfg->regs->SCR0;
+	const uint32_t ssr = cfg->regs->SSR;
+
+	const bool tx_pending = ((scr0 & R_SCI_B0_SCR0_TIE_Msk) != 0U) &&
+				((ssr & (R_SCI_B0_SSR_TEND_Msk | R_SCI_B0_SSR_TDRE_Msk)) != 0U);
+	const bool rx_pending = ((scr0 & R_SCI_B0_SCR0_RIE_Msk) != 0U) &&
+				(((ssr & (R_SCI_B0_SSR_RDRF_Msk | R_SCI_B0_SSR_APER_Msk |
+					  R_SCI_B0_SSR_AFER_Msk | R_SCI_B0_SSR_ORER_Msk)) != 0U) ||
+				 (IS_ENABLED(CONFIG_UART_RENESAS_RX_SCI_B_FIFO_ENABLE) &&
+				  (cfg->regs->RFSR_b.DR == 1U)));
+
+	return tx_pending || rx_pending;
+}
+
+static void uart_renesas_rx_sci_b_irq_update(const struct device *dev)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	struct uart_renesas_rx_sci_b_data *data = dev->data;
+	const struct uart_renesas_rx_sci_b_config *cfg = dev->config;
+	uint32_t sscr = 0;
+
+	data->sci_status = cfg->regs->SSR;
+
+	if ((data->sci_status & R_SCI_B0_SSR_APER_Msk) != 0U) {
+		sscr |= R_SCI_B0_SSCR_APERC_Msk;
+	}
+	if ((data->sci_status & R_SCI_B0_SSR_AFER_Msk) != 0U) {
+		sscr |= R_SCI_B0_SSCR_AFERC_Msk;
+	}
+	if ((data->sci_status & R_SCI_B0_SSR_ORER_Msk) != 0U) {
+		sscr |= R_SCI_B0_SSCR_ORERC_Msk;
+	}
+
+	cfg->regs->SSCR = sscr;
+}
+
+static void uart_renesas_rx_sci_b_irq_callback_set(const struct device *dev,
+						   uart_irq_callback_user_data_t cb, void *cb_data)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	struct uart_renesas_rx_sci_b_data *data = dev->data;
+
+	data->user_cb = cb;
+	data->user_data = cb_data;
+}
+
+static int uart_renesas_rx_sci_b_grp_irq_init(const struct device *dev)
+{
+	const struct uart_renesas_rx_sci_b_config *cfg = dev->config;
+	int err;
+
+	err = rx_icum_grp_irq_callback_set(cfg->eri_ctrl, cfg->eri_num,
+					   uart_renesas_rx_sci_b_grp_irq_callback, (void *)dev);
+	if (err != 0) {
+		LOG_ERR("Failed to set the ERI callback: %d", err);
+		return err;
+	}
+
+	err = rx_icum_grp_irq_callback_set(cfg->tei_ctrl, cfg->tei_num,
+					   uart_renesas_rx_sci_b_grp_irq_callback, (void *)dev);
+	if (err != 0) {
+		LOG_ERR("Failed to set the TEI callback: %d", err);
+		return err;
+	}
+
+	err = rx_icum_grp_irq_enable(cfg->tei_ctrl, cfg->tei_num);
+	if (err != 0) {
+		LOG_ERR("Failed to enable the TEI interrupt: %d", err);
+	}
+
+	return err;
+}
+#endif /* CONFIG_UART_INTERRUPT_DRIVEN */
+
 static DEVICE_API(uart, uart_renesas_rx_sci_b_driver_api) = {
 	.poll_in = uart_renesas_rx_sci_b_poll_in,
 	.poll_out = uart_renesas_rx_sci_b_poll_out,
 	.err_check = uart_renesas_rx_sci_b_err_check,
+#ifdef CONFIG_UART_USE_RUNTIME_CONFIGURE
+	.config_get = uart_renesas_rx_sci_b_config_get,
+#endif
+#ifdef CONFIG_UART_INTERRUPT_DRIVEN
+	.fifo_fill = uart_renesas_rx_sci_b_fifo_fill,
+	.fifo_read = uart_renesas_rx_sci_b_fifo_read,
+	.irq_tx_enable = uart_renesas_rx_sci_b_irq_tx_enable,
+	.irq_tx_disable = uart_renesas_rx_sci_b_irq_tx_disable,
+	.irq_tx_ready = uart_renesas_rx_sci_b_irq_tx_ready,
+	.irq_rx_enable = uart_renesas_rx_sci_b_irq_rx_enable,
+	.irq_rx_disable = uart_renesas_rx_sci_b_irq_rx_disable,
+	.irq_tx_complete = uart_renesas_rx_sci_b_irq_tx_complete,
+	.irq_rx_ready = uart_renesas_rx_sci_b_irq_rx_ready,
+	.irq_err_enable = uart_renesas_rx_sci_b_irq_err_enable,
+	.irq_err_disable = uart_renesas_rx_sci_b_irq_err_disable,
+	.irq_is_pending = uart_renesas_rx_sci_b_irq_is_pending,
+	.irq_update = uart_renesas_rx_sci_b_irq_update,
+	.irq_callback_set = uart_renesas_rx_sci_b_irq_callback_set,
+#endif /* CONFIG_UART_INTERRUPT_DRIVEN */
 };
 
 static int uart_renesas_rx_sci_b_init(const struct device *dev)
@@ -227,8 +543,54 @@ static int uart_renesas_rx_sci_b_init(const struct device *dev)
 		return -EINVAL;
 	}
 
+#ifdef CONFIG_UART_INTERRUPT_DRIVEN
+	return uart_renesas_rx_sci_b_grp_irq_init(dev);
+#else
 	return 0;
+#endif
 }
+
+#ifdef CONFIG_UART_INTERRUPT_DRIVEN
+#define ICU_EVENT_SCI_RXI(channel) CONCAT(ICU_EVENT_RSCI, channel, _RXI)
+#define ICU_EVENT_SCI_TXI(channel) CONCAT(ICU_EVENT_RSCI, channel, _TXI)
+
+/* Route a selectable interrupt event to its ICU vector, SLIXR is 128-143 and SLIR is 144 and up */
+static void uart_renesas_rx_sci_b_sli_set(uint32_t irq, icu_event_t event)
+{
+	if ((irq >= 128U) && (irq < 144U)) {
+		R_ICU->SLIXR[irq - 128U].SLIXR = event;
+	} else if (irq >= 144U) {
+		R_ICU->SLIR[irq - 144U].SLIR = event;
+	}
+}
+
+#define UART_RX_SCI_B_IRQ_CONFIG_INIT(index)                                                       \
+	.tei_ctrl = DEVICE_DT_GET(DT_IRQ_INTC_BY_NAME(DT_INST_PARENT(index), tei)),                \
+	.tei_num = DT_IRQ_BY_NAME(DT_INST_PARENT(index), tei, irq),                                \
+	.eri_ctrl = DEVICE_DT_GET(DT_IRQ_INTC_BY_NAME(DT_INST_PARENT(index), eri)),                \
+	.eri_num = DT_IRQ_BY_NAME(DT_INST_PARENT(index), eri, irq),
+
+#define UART_RX_SCI_B_RXI_TXI_INIT(index)                                                          \
+	do {                                                                                       \
+		const uint32_t rxi_irq = DT_IRQ_BY_NAME(DT_INST_PARENT(index), rxi, irq);          \
+		const uint32_t txi_irq = DT_IRQ_BY_NAME(DT_INST_PARENT(index), txi, irq);          \
+                                                                                                   \
+		uart_renesas_rx_sci_b_sli_set(                                                     \
+			rxi_irq, ICU_EVENT_SCI_RXI(DT_PROP(DT_INST_PARENT(index), channel)));      \
+		uart_renesas_rx_sci_b_sli_set(                                                     \
+			txi_irq, ICU_EVENT_SCI_TXI(DT_PROP(DT_INST_PARENT(index), channel)));      \
+                                                                                                   \
+		IRQ_CONNECT(rxi_irq, DT_IRQ_BY_NAME(DT_INST_PARENT(index), rxi, priority),         \
+			    uart_renesas_rx_sci_b_isr, DEVICE_DT_INST_GET(index), 0);              \
+		IRQ_CONNECT(txi_irq, DT_IRQ_BY_NAME(DT_INST_PARENT(index), txi, priority),         \
+			    uart_renesas_rx_sci_b_isr, DEVICE_DT_INST_GET(index), 0);              \
+		irq_enable(rxi_irq);                                                               \
+		irq_enable(txi_irq);                                                               \
+	} while (0)
+#else
+#define UART_RX_SCI_B_IRQ_CONFIG_INIT(index)
+#define UART_RX_SCI_B_RXI_TXI_INIT(index)
+#endif /* CONFIG_UART_INTERRUPT_DRIVEN */
 
 #define UART_RX_SCI_B_INIT(index)                                                                  \
 	PINCTRL_DT_DEFINE(DT_INST_PARENT(index));                                                  \
@@ -241,7 +603,7 @@ static int uart_renesas_rx_sci_b_init(const struct device *dev)
 				.stop_bit = DT_CLOCKS_CELL(DT_INST_PARENT(index), stop_bit),       \
 			},                                                                         \
 		.regs = (R_SCI_B0_Type *)DT_REG_ADDR(DT_INST_PARENT(index)),                       \
-	};                                                                                         \
+		UART_RX_SCI_B_IRQ_CONFIG_INIT(index)};                                             \
 	static struct uart_renesas_rx_sci_b_data uart_renesas_rx_sci_b_data_##index = {            \
 		.dev = DEVICE_DT_GET(DT_DRV_INST(index)),                                          \
 		.uart_config =                                                                     \
@@ -261,6 +623,7 @@ static int uart_renesas_rx_sci_b_init(const struct device *dev)
 	};                                                                                         \
 	static int uart_renesas_rx_sci_b_init_##index(const struct device *dev)                    \
 	{                                                                                          \
+		UART_RX_SCI_B_RXI_TXI_INIT(index);                                                 \
 		return uart_renesas_rx_sci_b_init(dev);                                            \
 	}                                                                                          \
 	DEVICE_DT_INST_DEFINE(index, uart_renesas_rx_sci_b_init_##index, NULL,                     \

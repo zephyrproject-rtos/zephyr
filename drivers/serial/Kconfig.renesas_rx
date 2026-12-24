@@ -19,7 +19,19 @@ config UART_RENESAS_RX_SCI_B
 	default y
 	depends on DT_HAS_RENESAS_RX_UART_SCI_B_ENABLED
 	select SERIAL_HAS_DRIVER
+	select SERIAL_SUPPORT_INTERRUPT
 	select USE_RX_FSP_SCI_B_UART
+	select RENESAS_RX_ICUM_GRP_IRQ if UART_INTERRUPT_DRIVEN
 	select PINCTRL
 	help
 	  Enable Renesas RX series UART on SCI B HW driver.
+
+if UART_RENESAS_RX_SCI_B && UART_INTERRUPT_DRIVEN
+
+config UART_RENESAS_RX_SCI_B_FIFO_ENABLE
+	bool "Renesas RX SCI_B UART FIFO usage enable"
+	help
+	  Use the SCI_B FIFO in the interrupt driven API. The FSP SCI_B UART module must be built
+	  with FIFO support (SCI_B_UART_CFG_FIFO_SUPPORT) for the FIFO to be active.
+
+endif # UART_RENESAS_RX_SCI_B && UART_INTERRUPT_DRIVEN
