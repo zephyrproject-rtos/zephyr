@@ -340,7 +340,7 @@ static int peci_it8xxx2_init(const struct device *dev)
 }
 
 DEVICE_DT_INST_DEFINE(0,
-	&peci_it8xxx2_init,
+	peci_it8xxx2_init,
 	NULL,
 	&peci_it8xxx2_data0,
 	&peci_it8xxx2_config0,
