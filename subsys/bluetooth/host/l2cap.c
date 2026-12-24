@@ -1044,15 +1044,66 @@ static void l2cap_chan_sdu_sent(struct bt_conn *conn, void *user_data, int err)
 	}
 }
 
+/* Largest K-frame payload, not above the peer MPS, whose PDU (basic L2CAP header
+ * included) fills a whole number of LL Data PDUs at the negotiated
+ * connEffectiveMaxTxOctets (Core v7.0 Vol 4 Part E 7.7.65.7, Vol 6 Part B 4.5.10).
+ * A PDU cut at the MPS can need one more, nearly empty, LL Data PDU: 251 + 4 octets
+ * on a 251-octet link go out as 251 + 4.
+ * Without CONFIG_BT_USER_DATA_LEN_UPDATE connEffectiveMaxTxOctets is not known and
+ * K-frames are cut at the MPS.
+ */
+static uint16_t le_kframe_payload_max(const struct bt_l2cap_le_chan *lechan)
+{
+	uint16_t mps = lechan->tx.mps;
+
+#if defined(CONFIG_BT_USER_DATA_LEN_UPDATE)
+	uint32_t ll_len = lechan->chan.conn->le.data_len.tx_max_len;
+	uint32_t pdu_len = (uint32_t)mps + BT_L2CAP_HDR_SIZE;
+
+	/* The controller reported value is not range checked */
+	if ((ll_len < BT_GAP_DATA_LEN_DEFAULT) || (pdu_len <= ll_len)) {
+		return mps;
+	}
+
+	return (uint16_t)(((pdu_len / ll_len) * ll_len) - BT_L2CAP_HDR_SIZE);
+#else
+	return mps;
+#endif /* CONFIG_BT_USER_DATA_LEN_UPDATE */
+}
+
 static uint16_t get_pdu_len(struct bt_l2cap_le_chan *lechan,
 			    struct net_buf *buf)
 {
+	uint16_t payload_max;
+
 	if (!L2CAP_LE_CID_IS_DYN(lechan->tx.cid)) {
 		/* No segmentation shenanigans on static channels */
 		return buf->len;
 	}
 
-	return MIN(buf->len, lechan->tx.mps);
+	/* Keep an SDU that fits the peer MPS in one K-frame: a receiver without
+	 * alloc_buf delivers each PDU as a complete SDU.
+	 */
+	if (buf->len <= lechan->tx.mps) {
+		return buf->len;
+	}
+
+	payload_max = le_kframe_payload_max(lechan);
+
+	if (payload_max == lechan->tx.mps) {
+		return payload_max;
+	}
+
+	/* The peer replenishes per MPS-sized PDU, so a shorter aligned K-frame
+	 * can add a round trip of waiting for credits instead of saving LL Data
+	 * PDUs. Stay at MPS unless the whole remaining SDU fits the credits
+	 * already available.
+	 */
+	if (DIV_ROUND_UP(buf->len, payload_max) > atomic_get(&lechan->tx.credits)) {
+		return lechan->tx.mps;
+	}
+
+	return payload_max;
 }
 
 static bool chan_has_credits(struct bt_l2cap_le_chan *lechan)
