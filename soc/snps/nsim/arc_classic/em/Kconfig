@@ -7,3 +7,6 @@ config SOC_SERIES_NSIM_EM
 
 config SOC_NSIM_EM11D
 	select CPU_HAS_DSP
+
+config SOC_NSIM_EM7D_V22
+	select CPU_HAS_FPU
