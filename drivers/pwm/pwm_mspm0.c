@@ -11,6 +11,9 @@
 #include <zephyr/drivers/clock_control/mspm0_clock_control.h>
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/drivers/pwm.h>
+#ifdef CONFIG_PWM_EVENT
+#include <zephyr/drivers/pwm/pwm_utils.h>
+#endif
 #include <zephyr/irq.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
@@ -74,6 +77,9 @@ struct mspm0_gptimer_counter_regs {
 	volatile uint32_t ccact_23[2]; /* +0x78 */
 	volatile uint32_t ifctl_01[2]; /* +0x80 (0x1880) */
 	volatile uint32_t ifctl_23[2]; /* +0x88 */
+	uint32_t reserved4[4];         /* +0x90 */
+	volatile uint32_t pl;          /* +0xA0 */
+	volatile uint32_t dbctl;       /* +0xA4 (0x18A4) */
 };
 
 struct mspm0_gptimer_regs {
@@ -114,8 +120,12 @@ BUILD_ASSERT(offsetof(struct mspm0_gptimer_regs, counterregs) == 0x1800U);
 BUILD_ASSERT(offsetof(struct mspm0_gptimer_counter_regs, ccctl_01) == 0x30U);
 BUILD_ASSERT(offsetof(struct mspm0_gptimer_counter_regs, ccact_01) == 0x70U);
 BUILD_ASSERT(offsetof(struct mspm0_gptimer_counter_regs, ifctl_01) == 0x80U);
+BUILD_ASSERT(offsetof(struct mspm0_gptimer_counter_regs, dbctl) == 0xA4U);
 
 #ifndef CONFIG_HAS_MSPM0_SDK
+
+/* PDBGCTL */
+#define GPTIMER_PDBGCTL_FREE_RUN  BIT(0)
 
 /* GPRCM.PWREN */
 #define GPTIMER_PWREN_KEY               GENMASK(31, 24)
@@ -142,6 +152,7 @@ BUILD_ASSERT(offsetof(struct mspm0_gptimer_counter_regs, ifctl_01) == 0x80U);
 
 /* COMMONREGS */
 #define GPTIMER_CCLKCTL_CLKEN_ENABLED   BIT(0)
+#define GPTIMER_GCTL_SHDWLDEN_ENABLE    BIT(0)
 
 /* CCCTL_01/23 */
 #define GPTIMER_CCCTL_01_CCOND               GENMASK(2, 0)
@@ -178,9 +189,15 @@ BUILD_ASSERT(offsetof(struct mspm0_gptimer_counter_regs, ifctl_01) == 0x80U);
 
 #define GPTIMER_CCPD_OUTPUT_MASK(ch) BIT(ch)
 
+/* TIMA only: dead band */
+#define MSPM0_PWM_DBCTL_RISEDELAY(x) FIELD_PREP(GENMASK(11, 0), (x))
+#define MSPM0_PWM_DBCTL_FALLDELAY(x) FIELD_PREP(GENMASK(27, 16), (x))
+#define MSPM0_PWM_OCTL_CCPO_DEADBAND 0xCU
+
 /* CPU_INT interrupt bits — same position in IMASK, RIS, ICLR */
 #define GPTIMER_INT_ZERO_BIT     BIT(0) /* Z: zero/underflow event */
 #define GPTIMER_INT_CCD_MASK(ch) BIT(4U + (ch))
+#define GPTIMER_INT_CCU_MASK(ch) BIT(8U + (ch))
 
 #define MSPM0_TIMER_CC_MAX 4U
 
@@ -203,15 +220,22 @@ struct pwm_mspm0_config {
 	const struct device *clock_dev;
 	struct mspm0_sys_clock clock_subsys;
 	uint32_t clk_sel;
+	bool run_in_debug;
 	uint32_t clk_div_reg; /* CLKDIV value: ti_clk_div - 1 */
 	uint8_t prescaler;
 	enum pwm_mspm0_mode mode;
 #ifdef CONFIG_PWM_CAPTURE
 	void (*irq_config_func)(const struct device *dev);
 #endif
+#ifdef CONFIG_PWM_EVENT
+	void (*event_irq_config)(void);
+#endif
 	uint8_t	cc_idx[MSPM0_TIMER_CC_MAX];
 	uint8_t cc_idx_cnt;
 	bool is_capture;
+	/* Dead band, TIMA only. octl_src is the CCPO value written to every output channel. */
+	uint32_t dbctl;
+	uint8_t octl_src;
 };
 
 struct pwm_mspm0_data {
@@ -219,6 +243,9 @@ struct pwm_mspm0_data {
 	uint32_t period;
 	uint32_t freq_hz;
 	struct k_mutex lock;
+#ifdef CONFIG_PWM_EVENT
+	sys_slist_t event_callbacks;
+#endif
 #ifdef CONFIG_PWM_CAPTURE
 	uint32_t last_sample;
 	enum mspm0_capture_mode cmode;
@@ -322,14 +349,15 @@ static inline uint32_t mspm0_pwm_center_align_cc(uint32_t load, uint32_t pulse)
 	return load - (pulse / 2U);
 }
 
-static void mspm0_pwm_setup_cc_chan(struct mspm0_gptimer_regs *base, uint8_t ch,
-				    enum pwm_mspm0_mode mode, uint32_t pulse)
+static void mspm0_pwm_setup_cc_chan(const struct pwm_mspm0_config *config, uint8_t ch,
+				    uint32_t pulse)
 {
+	struct mspm0_gptimer_regs *base = config->base;
 	uint32_t ccact;
 	uint32_t ccupd;
 	uint32_t cc_val = pulse;
 
-	switch (mode) {
+	switch (config->mode) {
 	case PWM_MSPM0_EDGE_ALIGN:
 		ccact = mspm0_pwm_edge_align_ccact(pulse, base->counterregs.load);
 		ccupd = GPTIMER_CCCTL_01_CCUPD_ZERO_EVT;
@@ -347,7 +375,7 @@ static void mspm0_pwm_setup_cc_chan(struct mspm0_gptimer_regs *base, uint8_t ch,
 
 	mspm0_pwm_write_ccact(base, ch, ccact);
 	mspm0_pwm_write_ccctl(base, ch, GPTIMER_CCCTL_01_COC_COMPARE | ccupd);
-	mspm0_pwm_write_octl(base, ch, 0U);
+	mspm0_pwm_write_octl(base, ch, config->octl_src);
 	mspm0_pwm_write_ifctl(base, ch, GPTIMER_IFCTL_01_ISEL_CCPX_INPUT);
 	mspm0_pwm_write_cc(base, ch, cc_val);
 }
@@ -383,12 +411,21 @@ static void mspm0_setup_pwm_out(const struct pwm_mspm0_config *config,
 	for (i = 0; i < config->cc_idx_cnt; i++) {
 		uint8_t ch = config->cc_idx[i];
 
-		mspm0_pwm_setup_cc_chan(base, ch, config->mode, data->pulse_cycle[i]);
+		mspm0_pwm_setup_cc_chan(config, ch, data->pulse_cycle[i]);
 		ccpd_mask |= GPTIMER_CCPD_OUTPUT_MASK(ch);
+	}
+
+	if (config->dbctl != 0U) {
+		base->counterregs.dbctl = config->dbctl;
 	}
 
 	base->commonregs.ccpd |= ccpd_mask;
 	base->commonregs.cclkctl = GPTIMER_CCLKCTL_CLKEN_ENABLED;
+	/*
+	 * Timers with a shadow load take a new LOAD value at the zero event, so a
+	 * period change does not cut the running period. Other timers ignore it.
+	 */
+	base->commonregs.gctl |= GPTIMER_GCTL_SHDWLDEN_ENABLE;
 	base->counterregs.ctrctl =
 		ctrctl | GPTIMER_CTRCTL_REPEAT_REPEAT_1 | GPTIMER_CTRCTL_EN_ENABLED;
 }
@@ -662,6 +699,116 @@ static int mspm0_capture_disable(const struct device *dev, uint32_t channel)
 }
 #endif /* CONFIG_PWM_CAPTURE */
 
+#ifdef CONFIG_PWM_EVENT
+
+/* Compare events of a channel: down in down-count, up in up-count, both in up-down */
+static uint32_t mspm0_pwm_event_cc_mask(const struct pwm_mspm0_config *config, uint32_t channel)
+{
+	uint8_t cc = config->cc_idx[channel];
+
+	switch (config->mode) {
+	case PWM_MSPM0_EDGE_ALIGN:
+		return GPTIMER_INT_CCD_MASK(cc);
+	case PWM_MSPM0_EDGE_ALIGN_UP:
+		return GPTIMER_INT_CCU_MASK(cc);
+	default:
+		return GPTIMER_INT_CCD_MASK(cc) | GPTIMER_INT_CCU_MASK(cc);
+	}
+}
+
+/* Events the registered callbacks of a channel ask for */
+static pwm_events_t mspm0_pwm_channel_events(struct pwm_mspm0_data *data, uint32_t channel)
+{
+	struct pwm_event_callback *cb;
+	pwm_events_t mask = 0;
+
+	SYS_SLIST_FOR_EACH_CONTAINER(&data->event_callbacks, cb, node) {
+		if (cb->channel == channel) {
+			mask |= cb->event_mask;
+		}
+	}
+
+	return mask;
+}
+
+static void mspm0_pwm_update_interrupts(const struct device *dev)
+{
+	const struct pwm_mspm0_config *config = dev->config;
+	struct pwm_mspm0_data *data = dev->data;
+	struct mspm0_gptimer_regs *base = config->base;
+	uint32_t imask = 0U;
+
+	for (uint32_t ch = 0U; ch < config->cc_idx_cnt; ch++) {
+		pwm_events_t events = mspm0_pwm_channel_events(data, ch);
+
+		if ((events & PWM_EVENT_TYPE_PERIOD) != 0U) {
+			imask |= GPTIMER_INT_ZERO_BIT;
+		}
+		if ((events & PWM_EVENT_TYPE_COMPARE_CAPTURE) != 0U) {
+			imask |= mspm0_pwm_event_cc_mask(config, ch);
+		}
+	}
+
+	base->cpu_int.imask = 0U;
+	base->cpu_int.iclr = imask;
+	base->cpu_int.imask = imask;
+}
+
+static int mspm0_pwm_manage_event_callback(const struct device *dev,
+					   struct pwm_event_callback *callback, bool set)
+{
+	const struct pwm_mspm0_config *config = dev->config;
+	struct pwm_mspm0_data *data = dev->data;
+	unsigned int key;
+	int ret;
+
+	/* Capture instances use their interrupt for the capture API */
+	if (config->is_capture || callback->channel >= config->cc_idx_cnt) {
+		return -EINVAL;
+	}
+
+	if ((callback->event_mask & ~(PWM_EVENT_TYPE_PERIOD | PWM_EVENT_TYPE_COMPARE_CAPTURE)) !=
+	    0U) {
+		return -ENOTSUP;
+	}
+
+	key = irq_lock();
+	ret = pwm_manage_event_callback(&data->event_callbacks, callback, set);
+	if (ret == 0) {
+		mspm0_pwm_update_interrupts(dev);
+	}
+	irq_unlock(key);
+
+	return ret;
+}
+
+static void mspm0_pwm_event_isr(const struct device *dev)
+{
+	const struct pwm_mspm0_config *config = dev->config;
+	struct pwm_mspm0_data *data = dev->data;
+	struct mspm0_gptimer_regs *base = config->base;
+	uint32_t mis = base->cpu_int.mis;
+
+	base->cpu_int.iclr = mis;
+
+	for (uint32_t ch = 0U; ch < config->cc_idx_cnt; ch++) {
+		pwm_events_t events = 0;
+
+		if ((mis & GPTIMER_INT_ZERO_BIT) != 0U) {
+			events |= PWM_EVENT_TYPE_PERIOD;
+		}
+		if ((mis & mspm0_pwm_event_cc_mask(config, ch)) != 0U) {
+			events |= PWM_EVENT_TYPE_COMPARE_CAPTURE;
+		}
+
+		events &= mspm0_pwm_channel_events(data, ch);
+		if (events != 0U) {
+			pwm_fire_event_callbacks(&data->event_callbacks, dev, ch, events);
+		}
+	}
+}
+#endif /* CONFIG_PWM_EVENT */
+
 static int pwm_mspm0_init(const struct device *dev)
 {
 	const struct pwm_mspm0_config *config = dev->config;
@@ -671,6 +818,9 @@ static int pwm_mspm0_init(const struct device *dev)
 	int err;
 
 	k_mutex_init(&data->lock);
+#ifdef CONFIG_PWM_EVENT
+	sys_slist_init(&data->event_callbacks);
+#endif
 
 	if (!device_is_ready(config->clock_dev)) {
 		LOG_ERR("clock control device not ready");
@@ -698,6 +848,8 @@ static int pwm_mspm0_init(const struct device *dev)
 
 	base->clksel = config->clk_sel;
 	base->clkdiv = config->clk_div_reg;
+	/* Write both ways: the value at boot is not always the reset value */
+	base->pdbgctl = config->run_in_debug ? GPTIMER_PDBGCTL_FREE_RUN : 0U;
 	base->commonregs.cps = config->prescaler;
 
 	data->freq_hz =
@@ -712,6 +864,9 @@ static int pwm_mspm0_init(const struct device *dev)
 #endif
 	} else {
 		mspm0_setup_pwm_out(config, data);
+#ifdef CONFIG_PWM_EVENT
+		config->event_irq_config();
+#endif
 	}
 
 	return 0;
@@ -720,6 +875,9 @@ static int pwm_mspm0_init(const struct device *dev)
 static DEVICE_API(pwm, pwm_mspm0_driver_api) = {
 	.set_cycles = mspm0_pwm_set_cycles,
 	.get_cycles_per_sec = mspm0_pwm_get_cycles_per_sec,
+#ifdef CONFIG_PWM_EVENT
+	.manage_event_callback = mspm0_pwm_manage_event_callback,
+#endif
 #ifdef CONFIG_PWM_CAPTURE
 	.configure_capture = mspm0_capture_configure,
 	.enable_capture = mspm0_capture_enable,
@@ -861,6 +1019,27 @@ static void mspm0_cc_isr(const struct device *dev)
 #define MSP_CC_IRQ_REGISTER_IF_CAPTURE(n)                                                          \
 	COND_CODE_1(DT_NODE_HAS_PROP(DT_DRV_INST(n), ti_cc_mode), (MSP_CC_IRQ_REGISTER(n)), ())
 
+#ifdef CONFIG_PWM_EVENT
+#define MSP_EVENT_IRQ_REGISTER(n)                                                                  \
+	static void mspm0_pwm_##n##_event_irq_register(void)                                       \
+	{                                                                                          \
+		IRQ_CONNECT(DT_IRQN(DT_INST_PARENT(n)), DT_IRQ(DT_INST_PARENT(n), priority),       \
+			    mspm0_pwm_event_isr, DEVICE_DT_INST_GET(n), 0);                        \
+		irq_enable(DT_IRQN(DT_INST_PARENT(n)));                                            \
+	}
+#define MSP_EVENT_IRQ_FIELD(n)                                                                     \
+	.event_irq_config = COND_CODE_1(DT_NODE_HAS_PROP(DT_DRV_INST(n), ti_cc_mode), (NULL),      \
+					(mspm0_pwm_##n##_event_irq_register)),
+#define MSP_EVENT_IRQ_REGISTER_IF_OUTPUT(n)                                                        \
+	COND_CODE_1(DT_NODE_HAS_PROP(DT_DRV_INST(n), ti_cc_mode), (), (MSP_EVENT_IRQ_REGISTER(n)))
+#else
+#define MSP_EVENT_IRQ_FIELD(n)
+#define MSP_EVENT_IRQ_REGISTER_IF_OUTPUT(n)
+#endif
+
+#define MSP_DEADBAND_ON(n)                                                                         \
+	(DT_INST_NODE_HAS_PROP(n, ti_deadband_rise) || DT_INST_NODE_HAS_PROP(n, ti_deadband_fall))
+
 #define MSPM0_PWM_MODE(tok)     _CONCAT(PWM_MSPM0_, tok)
 #define MSPM0_CAPTURE_MODE(tok) _CONCAT(CMODE_, tok)
 
@@ -880,8 +1059,12 @@ static void mspm0_cc_isr(const struct device *dev)
 				DT_STRING_TOKEN(DT_DRV_INST(n), ti_cc_mode)),),                    \
 			()))) };                                                                   \
                                                                                                    \
+	BUILD_ASSERT(DT_INST_PROP_OR(n, ti_deadband_rise, 0) <= 4095 &&                            \
+			     DT_INST_PROP_OR(n, ti_deadband_fall, 0) <= 4095,                      \
+		     "ti,deadband-rise and ti,deadband-fall must be 0 to 4095");                   \
 	PINCTRL_DT_INST_DEFINE(n);                                                                 \
 	MSP_CC_IRQ_REGISTER_IF_CAPTURE(n)                                                          \
+	MSP_EVENT_IRQ_REGISTER_IF_OUTPUT(n)                                                        \
                                                                                                    \
 	static const struct pwm_mspm0_config pwm_mspm0_config_##n = {                              \
 		.base = (struct mspm0_gptimer_regs *)DT_REG_ADDR(DT_INST_PARENT(n)),               \
@@ -893,6 +1076,7 @@ static void mspm0_cc_isr(const struct device *dev)
 			},                                                                         \
 		.clk_sel = MSPM0_CLOCK_PERIPH_REG_MASK(                                            \
 			DT_CLOCKS_CELL_BY_IDX(DT_INST_PARENT(n), 0, clk)),                         \
+		.run_in_debug = DT_PROP(DT_INST_PARENT(n), ti_run_in_debug),                       \
 		.clk_div_reg = DT_PROP(DT_INST_PARENT(n), ti_clk_div) - 1U,                        \
 		.prescaler = DT_PROP(DT_INST_PARENT(n), ti_clk_prescaler),                         \
 		.mode = COND_CODE_1(DT_NODE_HAS_PROP(DT_DRV_INST(n),                               \
@@ -904,6 +1088,10 @@ static void mspm0_cc_isr(const struct device *dev)
 							      MSPM0_CC_IDX_ARRAY)},                \
 			 .cc_idx_cnt = DT_INST_PROP_LEN(n, ti_cc_index),                           \
 		.is_capture = DT_NODE_HAS_PROP(DT_DRV_INST(n), ti_cc_mode),                        \
+		MSP_EVENT_IRQ_FIELD(n)                                                             \
+		.dbctl = MSPM0_PWM_DBCTL_RISEDELAY(DT_INST_PROP_OR(n, ti_deadband_rise, 0)) |     \
+			 MSPM0_PWM_DBCTL_FALLDELAY(DT_INST_PROP_OR(n, ti_deadband_fall, 0)),      \
+		.octl_src = MSP_DEADBAND_ON(n) ? MSPM0_PWM_OCTL_CCPO_DEADBAND : 0U,                \
 		IF_ENABLED(CONFIG_PWM_CAPTURE,                                                     \
 		(.irq_config_func = COND_CODE_1(DT_NODE_HAS_PROP(DT_DRV_INST(n), ti_cc_mode),	   \
 						(mspm0_pwm_## n ##_irq_register), (NULL))))        \
