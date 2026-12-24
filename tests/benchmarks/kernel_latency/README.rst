@@ -158,6 +158,10 @@ a path that executes a different number of instructions. The
 pull request that touches the kernel against the branch it targets, on one
 QEMU target per architecture, and posts the result on the pull request.
 
+The :file:`.github/workflows/kernel-perf-tracking.yml` workflow measures the
+main branch on the same targets every night and stores the results in
+Elasticsearch, where a Kibana dashboard shows each benchmark over time.
+
 Notes
 *****
 
