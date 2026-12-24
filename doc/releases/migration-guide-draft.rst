@@ -766,6 +766,9 @@ I2S
   ``i2s_tx0: i2s@e000b000``, replacing the ``i2s_rx`` and ``i2s_tx`` node labels and node
   names. Use the new labels with :c:macro:`DEVICE_DT_GET` instead of the old device names.
 
+* Initialize :c:member:`i2s_config.tdm` when configuring a stream. Existing applications can
+  zero-initialize :c:struct:`i2s_config` before setting its fields. Drivers without TDM channel
+  masking support reject a nonzero disable mask with ``-EINVAL``. (:github:`110573`)
 I3C
 ===
 

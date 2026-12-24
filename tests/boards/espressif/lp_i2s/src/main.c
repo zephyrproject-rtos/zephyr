@@ -95,6 +95,22 @@ ZTEST(i2s_lp, test_configure_rejects_invalid)
 	zassert_equal(ret, -EINVAL);
 }
 
+ZTEST(i2s_lp, test_channel_masks_rejected)
+{
+	const uint32_t masks[] = {BIT(0), BIT_MASK(2), BIT(2)};
+	struct i2s_config cfg;
+
+	rx_config(&cfg, &rx_slab, RX_BLOCK_SIZE, 16U,
+		  I2S_OPT_BIT_CLK_TARGET | I2S_OPT_FRAME_CLK_TARGET);
+	for (size_t i = 0; i < ARRAY_SIZE(masks); i++) {
+		cfg.tdm.channel_disable_mask = 0U;
+		zassert_equal(i2s_configure(lp_dev, I2S_DIR_RX, &cfg), 0);
+
+		cfg.tdm.channel_disable_mask = masks[i];
+		zassert_equal(i2s_configure(lp_dev, I2S_DIR_RX, &cfg), -EINVAL);
+	}
+}
+
 ZTEST(i2s_lp, test_target_start_times_out)
 {
 	struct i2s_config cfg;

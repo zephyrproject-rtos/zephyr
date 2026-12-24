@@ -741,6 +741,22 @@ static void i2s_silabs_usart_rx_try_start(const struct device *dev)
 	int ret;
 	k_spinlock_key_t key;
 
+	/*
+	 * Validate the requested config before mutating driver state so a
+	 * rejected configure cannot leave a sticky cfg_valid / config_get().
+	 */
+	if (cfg->channels != 1U && cfg->channels != 2U) {
+		err = -EINVAL;
+		goto out;
+	}
+	if (cfg->channels == 1U && !pcfg->has_tx_split) {
+		err = -EINVAL;
+		goto out;
+	}
+	if (cfg->tdm.channel_disable_mask != 0U) {
+		err = -EINVAL;
+		goto out;
+	}
 	key = k_spin_lock(&data->lock);
 
 	/* Checked under the lock: a concurrent drop must not get a DMA restart. */
