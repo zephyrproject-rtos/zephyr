@@ -21,3 +21,10 @@ config CLOCK_CONTROL_SAMA7G5_SCKC
 	depends on DT_HAS_MICROCHIP_SAMA7G5_SCKC_ENABLED
 	help
 	  Enable driver for Microchip SAMA7G5 Slow Clock Controller (SCKC).
+
+config CLOCK_CONTROL_SAMRH7X
+	bool "Microchip SAMRH7X Power Management Controller (PMC)"
+	default y
+	depends on DT_HAS_MICROCHIP_SAMRH7X_PMC_ENABLED
+	help
+	  Enable driver for Microchip SAMRH7X Power Management Controller (PMC).
