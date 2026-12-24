@@ -6994,20 +6994,21 @@ int bt_disable(void)
 		hci_reset_complete();
 	}
 
-	/* Tear down the connections only after the controller has been reset:
-	 * until then it still owns the packets in flight and reports their
-	 * completion, which must find the TX bookkeeping intact. What is left
-	 * afterwards is completed by the host with an error. Neither the ISO
-	 * nor the connection cleanup sends HCI commands.
+	/* Tear down the connections after the reset, if any, until which the
+	 * controller owns the packets in flight and reports their completion.
+	 * What is left afterwards is completed by the host with an error. This
+	 * comes before the transport is closed, as the disconnected callback of
+	 * an ISO channel may send a command.
 	 */
 	if (IS_ENABLED(CONFIG_BT_ISO)) {
 		bt_iso_reset();
 	}
 
-#if defined(CONFIG_BT_CONN)
 	if (IS_ENABLED(CONFIG_BT_SMP)) {
 		bt_pub_key_hci_disrupted();
 	}
+
+#if defined(CONFIG_BT_CONN)
 	bt_conn_cleanup_all();
 #endif /* CONFIG_BT_CONN */
 
