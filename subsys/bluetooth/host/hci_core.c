@@ -1717,7 +1717,7 @@ static void update_conn(struct bt_conn *conn, const bt_addr_le_t *id_addr,
 	conn->role = evt->role;
 	conn->err = 0U;
 
-#if defined(CONFIG_BT_USER_DATA_LEN_UPDATE)
+#if defined(CONFIG_BT_DATA_LEN_UPDATE)
 	conn->le.data_len.tx_max_len = BT_GAP_DATA_LEN_DEFAULT;
 	conn->le.data_len.tx_max_time = BT_GAP_DATA_TIME_DEFAULT;
 	conn->le.data_len.rx_max_len = BT_GAP_DATA_LEN_DEFAULT;
@@ -2187,7 +2187,6 @@ static void le_data_len_change(struct net_buf *buf)
 		return;
 	}
 
-#if defined(CONFIG_BT_USER_DATA_LEN_UPDATE)
 	uint16_t max_tx_octets = sys_le16_to_cpu(evt->max_tx_octets);
 	uint16_t max_rx_octets = sys_le16_to_cpu(evt->max_rx_octets);
 	uint16_t max_tx_time = sys_le16_to_cpu(evt->max_tx_time);
@@ -2213,6 +2212,7 @@ static void le_data_len_change(struct net_buf *buf)
 	conn->le.data_len.tx_max_time = max_tx_time;
 	conn->le.data_len.rx_max_len = max_rx_octets;
 	conn->le.data_len.rx_max_time = max_rx_time;
+#if defined(CONFIG_BT_USER_DATA_LEN_UPDATE)
 	bt_conn_notify_le_data_len_updated(conn);
 #endif
 

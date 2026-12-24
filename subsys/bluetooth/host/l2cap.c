@@ -1044,6 +1044,115 @@ static void l2cap_chan_sdu_sent(struct bt_conn *conn, void *user_data, int err)
 	}
 }
 
+#if defined(CONFIG_BT_DATA_LEN_UPDATE)
+/* Number of LL Data PDUs a K-frame PDU takes when the Host sends it in HCI ACL
+ * packets of at most acl_mtu octets and the Controller fragments each packet
+ * into LL Data PDUs of at most ll_len octets.
+ */
+static uint32_t le_kframe_pdu_ll_pdus(uint16_t payload, uint16_t acl_mtu, uint16_t ll_len)
+{
+	uint32_t pdu_len = (uint32_t)payload + BT_L2CAP_HDR_SIZE;
+	uint32_t acl = (acl_mtu != 0U) ? acl_mtu : pdu_len;
+	uint32_t full = pdu_len / acl;
+	uint32_t rem = pdu_len % acl;
+	uint32_t pdus = full * DIV_ROUND_UP(acl, (uint32_t)ll_len);
+
+	if (rem != 0U) {
+		pdus += DIV_ROUND_UP(rem, (uint32_t)ll_len);
+	}
+
+	return pdus;
+}
+
+/* LL Data PDUs needed to send len octets of an SDU from the next K-frame on,
+ * cutting the K-frames at the MPS.
+ */
+static uint32_t le_kframe_mps_ll_pdus(uint16_t len, uint16_t mps, uint16_t acl_mtu,
+				      uint16_t ll_len)
+{
+	uint32_t full = (len - 1U) / mps;
+	uint16_t last = (uint16_t)(len - (full * mps));
+
+	return full * le_kframe_pdu_ll_pdus(mps, acl_mtu, ll_len) +
+	       le_kframe_pdu_ll_pdus(last, acl_mtu, ll_len);
+}
+
+/* LL Data PDUs needed to send len octets of an SDU from the next K-frame on,
+ * using payload_max for every K-frame except the last one, which is at most
+ * the MPS.
+ */
+static uint32_t le_kframe_aligned_ll_pdus(uint16_t len, uint16_t mps, uint16_t payload_max,
+					  uint16_t acl_mtu, uint16_t ll_len)
+{
+	uint32_t full = DIV_ROUND_UP((uint32_t)len - mps, payload_max);
+	uint16_t last = (uint16_t)(len - (full * payload_max));
+
+	return full * le_kframe_pdu_ll_pdus(payload_max, acl_mtu, ll_len) +
+	       le_kframe_pdu_ll_pdus(last, acl_mtu, ll_len);
+}
+
+/* Number of K-frames needed to send len octets of an SDU with the aligned cut. */
+static uint32_t le_kframe_aligned_frames(uint16_t len, uint16_t mps, uint16_t payload_max)
+{
+	return 1U + DIV_ROUND_UP((uint32_t)len - mps, payload_max);
+}
+#endif /* CONFIG_BT_DATA_LEN_UPDATE */
+
+/* K-frame payload for the next segment of an SDU: the MPS, or the largest
+ * payload not above the MPS whose PDU (basic L2CAP header included) fills a
+ * whole number of LL Data PDUs at the negotiated connEffectiveMaxTxOctets
+ * (Core v7.0 Vol 4 Part E 7.7.65.7, Vol 6 Part B 4.5.10) when that takes fewer
+ * LL Data PDUs. A PDU cut at the MPS can need one more, nearly empty, LL Data
+ * PDU: 251 + 4 octets on a 251-octet link go out as 251 + 4.
+ * Without CONFIG_BT_DATA_LEN_UPDATE connEffectiveMaxTxOctets is not known and
+ * K-frames are cut at the MPS.
+ */
+static uint16_t le_kframe_payload_len(const struct bt_l2cap_le_chan *lechan,
+				      const struct net_buf *buf)
+{
+	uint16_t mps = lechan->tx.mps;
+
+#if defined(CONFIG_BT_DATA_LEN_UPDATE)
+	uint16_t ll_len = lechan->chan.conn->le.data_len.tx_max_len;
+	uint16_t acl_mtu = bt_dev.le.acl_mtu;
+	uint32_t pdu_len = (uint32_t)mps + BT_L2CAP_HDR_SIZE;
+	uint16_t payload_max;
+
+	/* The controller reported value is not range checked */
+	if ((ll_len < BT_GAP_DATA_LEN_DEFAULT) || (pdu_len <= ll_len)) {
+		return mps;
+	}
+
+	payload_max = (uint16_t)(((pdu_len / ll_len) * ll_len) - BT_L2CAP_HDR_SIZE);
+	if (payload_max == mps) {
+		return mps;
+	}
+
+	/* The peer replenishes per MPS-sized PDU, so a shorter aligned K-frame
+	 * can add a round trip of waiting for credits instead of saving LL Data
+	 * PDUs. Stay at MPS unless the whole remaining SDU fits the credits
+	 * already available.
+	 */
+	if (le_kframe_aligned_frames(buf->len, mps, payload_max) >
+	    (uint32_t)atomic_get(&lechan->tx.credits)) {
+		return mps;
+	}
+
+	/* A K-frame PDU can span several HCI ACL packets, which the Controller
+	 * fragments independently, and the last K-frame is cut at the MPS. Use
+	 * the aligned cut only when the remaining SDU takes fewer LL Data PDUs.
+	 */
+	if (le_kframe_aligned_ll_pdus(buf->len, mps, payload_max, acl_mtu, ll_len) >=
+	    le_kframe_mps_ll_pdus(buf->len, mps, acl_mtu, ll_len)) {
+		return mps;
+	}
+
+	return payload_max;
+#else
+	return mps;
+#endif /* CONFIG_BT_DATA_LEN_UPDATE */
+}
+
 static uint16_t get_pdu_len(struct bt_l2cap_le_chan *lechan,
 			    struct net_buf *buf)
 {
@@ -1052,7 +1161,14 @@ static uint16_t get_pdu_len(struct bt_l2cap_le_chan *lechan,
 		return buf->len;
 	}
 
-	return MIN(buf->len, lechan->tx.mps);
+	/* Keep an SDU that fits the peer MPS in one K-frame: a receiver without
+	 * alloc_buf delivers each PDU as a complete SDU.
+	 */
+	if (buf->len <= lechan->tx.mps) {
+		return buf->len;
+	}
+
+	return le_kframe_payload_len(lechan, buf);
 }
 
 static bool chan_has_credits(struct bt_l2cap_le_chan *lechan)

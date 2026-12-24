@@ -147,7 +147,7 @@ struct bt_conn_le {
 	struct bt_conn_le_phy_info phy;
 #endif
 
-#if defined(CONFIG_BT_USER_DATA_LEN_UPDATE)
+#if defined(CONFIG_BT_DATA_LEN_UPDATE)
 	struct bt_conn_le_data_len_info data_len;
 #endif
 
