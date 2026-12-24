@@ -411,7 +411,8 @@
 			clocks = <&clock ESP32_MODULE_MAX>;
 			interrupts = <LP_RTC_TIMER_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
 			interrupt-parent = <&intc>;
-			status = "disabled";
+			wakeup-source;
+			status = "okay";
 		};
 
 		rtc_wdt: watchdog@600b1c00 {

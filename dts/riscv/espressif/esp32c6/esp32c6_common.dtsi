@@ -465,7 +465,8 @@
 			clocks = <&clock ESP32_MODULE_MAX>;
 			interrupts = <LP_RTC_TIMER_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
 			interrupt-parent = <&intc>;
-			status = "disabled";
+			wakeup-source;
+			status = "okay";
 		};
 
 		lp_uart: uart@600b1400 {
