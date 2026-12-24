@@ -65,22 +65,28 @@ static void test_shell_push_input(const struct shell *sh, const char *input)
 	}
 }
 
-static void test_shell_wait_for_cmd(const struct shell *sh, const char *expected)
+static void test_shell_wait_for_cmd_cursor(const struct shell *sh, const char *expected,
+					  size_t expected_pos)
 {
 	size_t expected_len = strlen(expected);
 
 	WAIT_FOR((sh->ctx->cmd_buff_len == expected_len) &&
-		 (sh->ctx->cmd_buff_pos == expected_len) &&
+		 (sh->ctx->cmd_buff_pos == expected_pos) &&
 		 (strcmp(sh->ctx->cmd_buff, expected) == 0),
 		 20000, k_msleep(1));
 	zassert_equal(sh->ctx->cmd_buff_len, expected_len,
 		      "Unexpected command length: %u, buffer '%s'",
 		      sh->ctx->cmd_buff_len, sh->ctx->cmd_buff);
-	zassert_equal(sh->ctx->cmd_buff_pos, expected_len,
+	zassert_equal(sh->ctx->cmd_buff_pos, expected_pos,
 		      "Unexpected cursor position: %u, buffer '%s'",
 		      sh->ctx->cmd_buff_pos, sh->ctx->cmd_buff);
 	zassert_str_equal(sh->ctx->cmd_buff, expected,
 			  "Unexpected command buffer");
+}
+
+static void test_shell_wait_for_cmd(const struct shell *sh, const char *expected)
+{
+	test_shell_wait_for_cmd_cursor(sh, expected, strlen(expected));
 }
 
 static bool test_shell_output_contains(const struct shell *sh, const char *expected)
@@ -900,6 +906,42 @@ ZTEST(sh, test_shell_readline_canceled)
 	shell_backend_dummy_push_input(sh, &ctrl_c, 1);
 	test_shell_execute_cmd("test_readline_error", -ECANCELED);
 	shell_backend_dummy_clear_input(sh);
+}
+
+/* Run word movement checks for Alt+B/F and Ctrl+Left/Right. */
+ZTEST(sh, test_word_movement)
+{
+	static const struct {
+		const char *backward;
+		const char *forward;
+	} keys[] = {
+		{"\033b", "\033f"},
+		{"\033[1;5D", "\033[1;5C"},
+	};
+	static const char line[] = "one two three";
+	const struct shell *sh = shell_backend_dummy_get_ptr();
+
+	if (!IS_ENABLED(CONFIG_SHELL_METAKEYS)) {
+		ztest_test_skip();
+	}
+
+	for (size_t i = 0; i < ARRAY_SIZE(keys); i++) {
+		test_shell_reset_state(sh);
+		test_shell_push_input(sh, line);
+		test_shell_wait_for_cmd(sh, line);
+
+		test_shell_push_input(sh, keys[i].backward);
+		test_shell_wait_for_cmd_cursor(sh, line, strlen("one two"));
+		test_shell_push_input(sh, keys[i].backward);
+		test_shell_wait_for_cmd_cursor(sh, line, strlen("one"));
+
+		test_shell_push_input(sh, keys[i].forward);
+		test_shell_wait_for_cmd_cursor(sh, line, strlen("one two"));
+		test_shell_push_input(sh, keys[i].forward);
+		test_shell_wait_for_cmd(sh, line);
+	}
+
+	test_shell_reset_state(sh);
 }
 
 ZTEST(sh, test_shell_readline_outside_cmd_ctx)
