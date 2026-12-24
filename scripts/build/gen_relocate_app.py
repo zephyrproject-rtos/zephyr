@@ -176,7 +176,8 @@ LINKER_SECTION_SEQ_MPU = """
 #if {align_size}
                 . = ALIGN({align_size});
 #else
-                MPU_ALIGN(__{mem}_{kind}_reloc_size);
+                /* Not __{mem}_{kind}_reloc_size: it depends on this alignment */
+                MPU_ALIGN(. - __{mem}_{kind}_reloc_start);
 #endif
                 __{mem}_{kind}_reloc_end = .;
 	}} {load_address}
