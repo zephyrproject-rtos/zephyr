@@ -98,9 +98,9 @@ SECTION_FUNC(TEXT, __m_mode_sbi_handler)
     /* Bit 63 set means interrupt, clear means exception */
     bltz t0, m_mode_handle_interrupt
 
-    /* Exception path: only S-mode ecall (cause == 9) is expected */
+    /* Exception path: an S-mode ecall (cause == 9) is a call of the SBI */
     li t1, CAUSE_ECALL_SMODE
-    bne t0, t1, m_mode_unhandled
+    bne t0, t1, m_mode_redirect
 
     /* --- SBI ecall from S-mode --- */
 
@@ -278,6 +278,43 @@ m_mode_unhandled:
 m_mode_unhandled_loop:
 	wfi
 	j m_mode_unhandled_loop
+
+m_mode_redirect:
+    /*
+     * An exception that the hart does not delegate, although medeleg asks
+     * for it: some cores have no bit there for a breakpoint. Unless it was
+     * taken in M-mode, give it to S-mode as the hart would have.
+     */
+    csrr t1, mstatus
+    srli t2, t1, 11
+    andi t2, t2, 3
+    li a0, PRV_M
+    beq t2, a0, m_mode_unhandled
+
+    csrw scause, t0
+    csrr t0, mepc
+    csrw sepc, t0
+    csrr t0, mtval
+    csrw stval, t0
+
+    /* SPP = the mode of the exception, SPIE = SIE, SIE = 0, MPP = S */
+    andi a1, t1, MSTATUS_SIE
+    slli a1, a1, 4
+    slli t2, t2, 8
+    li a0, ~(MSTATUS_MPP | MSTATUS_SPP | MSTATUS_SPIE | MSTATUS_SIE)
+    and t1, t1, a0
+    or t1, t1, a1
+    or t1, t1, t2
+    li a0, (PRV_S << 11)
+    or t1, t1, a0
+    csrw mstatus, t1
+
+    /* An exception enters at the base of stvec in either of its modes */
+    csrr t0, stvec
+    andi t0, t0, -4
+    csrw mepc, t0
+
+    j m_mode_return
 
 m_mode_return:
     DO_STACK_GPRS(lr)
