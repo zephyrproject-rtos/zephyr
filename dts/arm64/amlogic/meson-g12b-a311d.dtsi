@@ -81,6 +81,26 @@
 		#address-cells = <2>;
 		#size-cells = <2>;
 
+		periphs_pinctrl: pinctrl@ff6344e8 {
+			compatible = "amlogic,meson-g12a-periphs-pinctrl";
+			reg = <0x0 0xff6344e8 0x0 0x18>,
+			      <0x0 0xff634520 0x0 0x18>,
+			      <0x0 0xff6346c0 0x0 0x40>,
+			      <0x0 0xff634740 0x0 0x1c>;
+			reg-names = "pull", "pull_enable", "mux", "ds";
+			status = "disabled";
+		};
+
+		ao_pinctrl: pinctrl@ff800014 {
+			compatible = "amlogic,meson-g12a-aobus-pinctrl";
+			reg = <0x0 0xff800014 0x0 0x8>,
+			      <0x0 0xff80001c 0x0 0x8>,
+			      <0x0 0xff80002c 0x0 0x4>,
+			      <0x0 0xff800030 0x0 0x4>;
+			reg-names = "mux", "ds", "pull", "pull_enable";
+			status = "disabled";
+		};
+
 		uart_ao: serial@ff803000 {
 			compatible = "amlogic,meson-g12a-uart";
 			reg = <0x0 0xff803000 0x0 0x18>;
@@ -100,3 +120,5 @@
 		};
 	};
 };
+
+#include "meson-g12a-pinctrl.dtsi"
