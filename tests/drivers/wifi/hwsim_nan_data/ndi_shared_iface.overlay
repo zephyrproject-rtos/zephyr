@@ -1,0 +1,20 @@
+/*
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * CONFIG_WIFI_HWSIM_NAN_SHARED_IFACE gives every zephyr,wifi-hwsim node a
+ * second, shadow net_if (see HWSIM_INIT() in wifi_hwsim.c), so this overlay
+ * declares exactly one node -- a second node here would also grow its own
+ * shadow iface and collide with this one's radio index.
+ */
+/ {
+	nan: wifi-nan {
+		compatible = "zephyr,wifi-hwsim";
+		radio-index = <0>;
+		local-mac-address = [02 00 00 00 00 01];
+		nan-management;
+	};
+};
