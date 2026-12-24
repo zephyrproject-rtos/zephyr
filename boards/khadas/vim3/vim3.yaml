@@ -11,5 +11,6 @@ toolchain:
 ram: 65536
 vendor: khadas
 supported:
+  - pinctrl
   - serial
   - uart

@@ -1,0 +1,11 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&uart_ao_a_pins {
+	group1 {
+		/* Keep UART TX/RX lines idle high when undriven. */
+		bias-pull-up;
+	};
+};

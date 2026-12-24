@@ -65,8 +65,8 @@ terminal to 115200 baud with 8 data bits, no parity, and 1 stop bit.
 
 The UART driver supports polling. Enable
 :kconfig:option:`CONFIG_UART_INTERRUPT_DRIVEN` for interrupt-driven operation.
-U-Boot or other boot firmware must enable the 24 MHz clock and configure the
-pin mux for ``uart_ao``.
+Zephyr configures the ``uart_ao`` pin mux and baud rate from the 24 MHz
+crystal; U-Boot or other boot firmware must enable the UART bus clock.
 
 Programming and Debugging
 *************************

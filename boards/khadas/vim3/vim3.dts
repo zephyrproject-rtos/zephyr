@@ -8,6 +8,7 @@
 
 #include <common/mem.h>
 #include <amlogic/meson-g12b-a311d.dtsi>
+#include "vim3-pinctrl.dtsi"
 
 / {
 	compatible = "khadas,vim3", "amlogic,a311d";
@@ -27,6 +28,12 @@
 	};
 };
 
+&ao_pinctrl {
+	status = "okay";
+};
+
 &uart_ao {
+	pinctrl-0 = <&uart_ao_a_pins>;
+	pinctrl-names = "default";
 	status = "okay";
 };
