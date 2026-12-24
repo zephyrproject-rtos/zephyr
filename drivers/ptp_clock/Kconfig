@@ -9,6 +9,7 @@ menuconfig PTP_CLOCK
 if PTP_CLOCK
 
 # zephyr-keep-sorted-start
+rsource "Kconfig.litex"
 rsource "Kconfig.native"
 rsource "Kconfig.nxp_enet"
 rsource "Kconfig.nxp_enet_qos"

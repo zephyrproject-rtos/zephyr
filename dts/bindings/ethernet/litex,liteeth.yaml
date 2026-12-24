@@ -13,3 +13,8 @@ properties:
 
   interrupts:
     required: true
+
+  reg-names:
+    description: |
+      Names of the CSRs and of the frame buffers. With "rx_timestamp", "tx_timestamp"
+      and "tx_timestamp_slot", and a ptp-clock, the frames are timestamped.
