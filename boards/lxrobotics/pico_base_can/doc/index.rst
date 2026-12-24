@@ -3,9 +3,17 @@
 Overview
 ********
 
-The `LXRobotics pico_base_can`_ board is based on the RP2040 microcontroller from Raspberry Pi Ltd.
+The `LXRobotics PicoBase/CAN`_ board is based on the RP2040 microcontroller from Raspberry Pi Ltd.
 The board has a CAN bus controller and an I2C connector for easy sensor usage.
 It has a micro USB connector.
+
+.. image:: img/CyphalPicoBase-CAN_rendering.png
+   :align: center
+   :alt: CyphalPicoBase/CAN (front)
+
+.. image:: img/CyphalPicoBase-CAN_rendering_back.png
+   :align: center
+   :alt: CyphalPicoBase/CAN (bottom)
 
 
 Hardware
@@ -15,8 +23,8 @@ Hardware
 - Dual ARM Cortex M0+ cores
 - 264 kByte SRAM
 - 2 Mbyte QSPI flash
-- 64 kBit 24LC64 64 kBit EEPROM for persistent storage of config
-- 1 NeoPixel
+- 64 kBit 24LC64 EEPROM for persistent storage of config
+- 1 NeoPixel connector
 - 4 Digital Input Pins
 - 2 Digital Output Pins
 - 2 Analog Input Pins
@@ -56,9 +64,9 @@ Main header (sorted according to schematic pin numbering):
 +-------+-----------+-----------------+-------------------+
 | 5     | GPIO3     |                 |                   |
 +-------+-----------+-----------------+-------------------+
-| 6     | GPIO4     | I2C1 SCL        | I2C connector     |
+| 6     | GPIO4     | I2C0 SDA        | I2C connector     |
 +-------+-----------+-----------------+-------------------+
-| 7     | GPIO5     | I2C1 SDA        | I2C connector     |
+| 7     | GPIO5     | I2C0 SCL        | I2C connector     |
 +-------+-----------+-----------------+-------------------+
 | 8     | GND       | GND             |                   |
 +-------+-----------+-----------------+-------------------+
@@ -114,7 +122,7 @@ Main header (sorted according to schematic pin numbering):
 +-------+-----------+-----------------+-------------------+
 | 34    | GPIO28    | ANALOG_IN1      |                   |
 +-------+-----------+-----------------+-------------------+
-| 35    | ADC_VRFEF |                 |                   |
+| 35    | ADC_VREF  |                 |                   |
 +-------+-----------+-----------------+-------------------+
 | 36    | 3V3(OUT)  | 3V3-rail        | supply voltage    |
 +-------+-----------+-----------------+-------------------+
@@ -124,7 +132,7 @@ Main header (sorted according to schematic pin numbering):
 +-------+-----------+-----------------+-------------------+
 | 39    | VSYS      |                 |                   |
 +-------+-----------+-----------------+-------------------+
-| 40    | VBUS      | 5V-rail         | suppply voltage   |
+| 40    | VBUS      | 5V-rail         | supply voltage    |
 +-------+-----------+-----------------+-------------------+
 
 QWIIC connector (pins also available in the main header):
@@ -132,9 +140,9 @@ QWIIC connector (pins also available in the main header):
 +-------+--------+-----------------+
 | Label | Pin    | Default pin mux |
 +=======+========+=================+
-| SCL   | GPIO4  | I2C0 SCL        |
+| SCL   | GPIO5  | I2C0 SCL        |
 +-------+--------+-----------------+
-| SDA   | GPIO5  | I2C0 SDA        |
+| SDA   | GPIO4  | I2C0 SDA        |
 +-------+--------+-----------------+
 | 3V3   |        |                 |
 +-------+--------+-----------------+
@@ -142,7 +150,7 @@ QWIIC connector (pins also available in the main header):
 +-------+--------+-----------------+
 
 
-Grove UART connector (pins also available in the main header):
+UART connector (pins also available in the main header):
 
 +-------+--------+-----------------+
 | Label | Pin    | Default pin mux |
@@ -175,9 +183,26 @@ SPI (internal):
 | 3V3   |        |                 |
 +-------+--------+-----------------+
 
-Servo Header:
-
 The CAN controller is also connected to the SPI0 pins SCK, MOSI and MISO (see above).
+
+
+Servo connector (0.1-inch pin header, standard RC servos can be directly plugged into it):
+
++--------+--------+-----------------+
+| Label  | Pin    | Default pin mux |
++========+========+=================+
+| SERVO0 | GPIO14 |                 |
++--------+--------+-----------------+
+| SERVO1 | GPIO15 |                 |
++--------+--------+-----------------+
+| +5V    |        |                 |
++--------+--------+-----------------+
+| +5V    |        |                 |
++--------+--------+-----------------+
+| GND    |        |                 |
++--------+--------+-----------------+
+| GND    |        |                 |
++--------+--------+-----------------+
 
 See also `pinout`_.
 
