@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2021 BayLibre SAS
  * Written by: Nicolas Pitre
+ * Copyright 2026 Arm Limited and/or its affiliates <open-source-office@arm.com>
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -99,7 +100,7 @@ static inline uint32_t z_arm64_sve_get_vl(void)
 {
 	uint32_t vl;
 
-	__asm__("rdvl %0, #1" : "=r"(vl));
+	__asm__("rdvl %x0, #1" : "=r"(vl));
 	return vl;
 }
 
