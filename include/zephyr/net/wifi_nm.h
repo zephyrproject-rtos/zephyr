@@ -41,6 +41,8 @@ enum wifi_nm_iface_type {
 	WIFI_TYPE_SAP,
 	/** NAN (Neighbor Awareness Networking) management */
 	WIFI_TYPE_NAN,
+	/** NAN (Neighbor Awareness Networking) data path */
+	WIFI_TYPE_NAN_DATA,
 	/** MAX of Wi-Fi interface type */
 	WIFI_TYPE_MAX,
 };
