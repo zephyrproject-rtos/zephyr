@@ -9,6 +9,7 @@ config UART_MESON
 		$(dt_compat_any_has_prop,$(DT_COMPAT_AMLOGIC_MESON_G12A_UART),clock-names,pclk)
 	select SERIAL_HAS_DRIVER
 	select SERIAL_SUPPORT_INTERRUPT if SYS_CLOCK_EXISTS && ARCH_HAS_IRQ_PENDING_OPS
+	select PINCTRL if $(dt_compat_any_has_prop,$(DT_COMPAT_AMLOGIC_MESON_G12A_UART),pinctrl-0)
 	help
 	  Enable the UART driver for Amlogic Meson UART controllers with
 	  polling and interrupt-driven API support.
