@@ -577,7 +577,7 @@ static const struct peci_xec_config peci_xec_config = {
 PM_DEVICE_DT_INST_DEFINE(0, peci_xec_pm_action);
 
 DEVICE_DT_INST_DEFINE(0,
-		    &peci_xec_init,
+		    peci_xec_init,
 		    PM_DEVICE_DT_INST_GET(0),
 		    &peci_data, &peci_xec_config,
 		    POST_KERNEL, CONFIG_PECI_INIT_PRIORITY,
