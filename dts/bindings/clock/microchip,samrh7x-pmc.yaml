@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 CisLunar Industries
+# SPDX-License-Identifier: Apache-2.0
+
+title: Microchip SAMRH7X Power Management Controller (PMC)
+
+description: |
+  The PMC gates the peripheral clocks. To give a peripheral its clock, use the
+  standard clocks property with the clock type and the peripheral ID:
+
+    uart1: uart@200 {
+      clocks = <&pmc PMC_TYPE_PERIPHERAL 8>;
+    };
+
+  PMC_TYPE_PERIPHERAL is the only clock type supported.
+
+compatible: "microchip,samrh7x-pmc"
+
+include: [clock-controller.yaml, base.yaml]
+
+properties:
+  reg:
+    required: true
+
+  "#clock-cells":
+    const: 2
+
+clock-cells:
+  - clock-type
+  - peripheral-id
