@@ -9,6 +9,11 @@ benchmark, each platform and each ready queue algorithm. The "Kernel latency"
 dashboard shows the median of the benchmarks over time and lists the
 benchmarks that are slower than they were within the time range.
 
+The results of tests/benchmarks/thread_metric are one document for each test
+and each platform, with the operations counted in each period of 30 seconds.
+The "Thread-Metric" dashboard shows the operations per period over time and
+lists the tests that count fewer than they did within the time range.
+
 The dashboards and their data views are generated as Kibana saved objects. They
 are written to a file, which the "Saved Objects" page of Kibana imports, or
 sent to the Kibana server named by the environment variable KIBANA_SERVER, with
@@ -20,6 +25,7 @@ when it imports them, an earlier one refuses them.
 
 Usage:
     kernel_perf_kibana_dashboards.py [--kernel-latency-indices PATTERN]
+                                     [--thread-metric-indices PATTERN]
                                      [--branch BRANCH] (-o FILE | --upload)
 """
 
@@ -501,6 +507,95 @@ def latency(pattern, branch):
     ]
 
 
+THREAD_METRIC = "thread-metric"
+# One value for each period that the console log of a run holds.
+OPERATIONS = "recording_total_time_period"
+# The last part of the scenario name and the title of the test.
+THREAD_METRIC_TESTS = {
+    "basic": "Basic processing",
+    "cooperative": "Cooperative scheduling",
+    "preemptive": "Preemptive scheduling",
+    "interrupt": "Interrupt processing",
+    "interrupt_preemption": "Interrupt preemption processing",
+    "message": "Message processing",
+    "synchronization": "Synchronization processing",
+    "memory_allocation": "Memory allocation",
+}
+
+
+def thread_metric_tests():
+    """Return a table of the tests, the ones that got slower first.
+
+    The operations per period are the ones of the latest run. The lowest and
+    the highest count are taken over the runs of the time range.
+    """
+    return table(
+        "Tests",
+        {
+            "platform": terms("platform", "Platform", 30),
+            "test": terms("test", "Test", 30),
+            "operations": last_value(OPERATIONS, "Per period", "number"),
+            "lowest": metric("min", OPERATIONS, "Lowest"),
+            "highest": metric("max", OPERATIONS, "Highest"),
+            # How far the latest run is below the best run of the time range.
+            **formula(
+                "below",
+                "Below highest",
+                f"1 - last_value({OPERATIONS}) / max({OPERATIONS})",
+                [last_value(OPERATIONS, "", "number"), metric("max", OPERATIONS, "")],
+                lambda latest, highest: function(
+                    "subtract", 1, function("divide", latest, highest)
+                ),
+                PERCENT,
+            ),
+        },
+        widths={"operations": 120, "lowest": 120, "highest": 120, "below": 150},
+        sort="below",
+    )
+
+
+def thread_metric(pattern, branch):
+    """Return the saved objects of the Thread-Metric dashboard."""
+    layout = [
+        # name, x, y, width, height, visualization
+        ("tests", 0, 0, 32, 16, thread_metric_tests()),
+        ("runs", 32, 0, 16, 16, runs()),
+    ]
+    # Three charts in a row, one for each test and a last one for the results.
+    charts = [
+        (
+            test,
+            trend(
+                title,
+                terms("platform", "Platform", 30),
+                metric("average", OPERATIONS, "Operations per period"),
+                f"test: {test}",
+            ),
+        )
+        for test, title in THREAD_METRIC_TESTS.items()
+    ]
+    charts.append(("recorded", recorded("Recorded tests", "Tests per run", OPERATIONS)))
+    for number, (name, visualization) in enumerate(charts):
+        layout.append((name, number % 3 * 16, 16 + number // 3 * 13, 16, 13, visualization))
+
+    return [
+        data_view(THREAD_METRIC, "Thread-Metric", pattern),
+        dashboard(
+            THREAD_METRIC,
+            "Thread-Metric",
+            "Operations that each Thread-Metric test counts in a period of 30 "
+            "seconds, more is better. The table compares the latest run with the "
+            "highest count of the time range.",
+            layout,
+            [
+                ("environment.run_branch", "Branch", branch),
+                ("platform", "Platform"),
+                ("test", "Test"),
+            ],
+        ),
+    ]
+
+
 def upload(saved_objects):
     """Import *saved_objects* into the Kibana server, replacing what is there."""
     server = os.environ["KIBANA_SERVER"].rstrip("/")
@@ -539,6 +634,12 @@ def main():
         help="indices with the results of kernel_latency (default: %(default)s)",
     )
     parser.add_argument(
+        "--thread-metric-indices",
+        metavar="PATTERN",
+        default="zephyr-thread-metric-*",
+        help="indices with the results of thread_metric (default: %(default)s)",
+    )
+    parser.add_argument(
         "--branch",
         default="main",
         help="branch selected when a dashboard opens (default: %(default)s)",
@@ -552,7 +653,10 @@ def main():
 
     saved_objects = "".join(
         json.dumps(saved_object) + "\n"
-        for saved_object in latency(args.kernel_latency_indices, args.branch)
+        for saved_object in (
+            latency(args.kernel_latency_indices, args.branch)
+            + thread_metric(args.thread_metric_indices, args.branch)
+        )
     )
     if args.upload:
         upload(saved_objects)

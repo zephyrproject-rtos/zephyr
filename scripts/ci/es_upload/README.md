@@ -197,6 +197,9 @@ python3 ./scripts/ci/upload_test_results_es.py \
     ./twister-out/twister.json
 ```
 
+[kernel_perf_kibana_dashboards.py](../kernel_perf_kibana_dashboards.py) creates the dashboard of
+this index too, and `--thread-metric-indices` names the indices of its data view.
+
 
 ### Memory Footprint results
 
