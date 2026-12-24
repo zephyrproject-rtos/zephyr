@@ -24,9 +24,8 @@ tests:
   esp.wifi.sec.wpa2.pm:
     tags: wifi
     filter: CONFIG_WIFI_ESP32
-    extra_args:
-      - SNIPPET=espressif-pm
     extra_configs:
+      - CONFIG_PM=y
       - CONFIG_WIFI_TEST_AUTH_MODE_WPA2=y
       - CONFIG_HEAP_MEM_POOL_ADD_SIZE_WIFI_TEST=16384
       - CONFIG_LOG=y

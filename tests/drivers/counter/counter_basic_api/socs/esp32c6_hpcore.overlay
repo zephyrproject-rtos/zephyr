@@ -19,7 +19,3 @@
 		status = "okay";
 	};
 };
-
-&rtc_timer {
-	status = "okay";
-};

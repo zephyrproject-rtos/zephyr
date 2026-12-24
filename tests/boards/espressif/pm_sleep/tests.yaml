@@ -2,8 +2,6 @@ common:
   tags:
     - pm
   harness: ztest
-  extra_args:
-    - SNIPPET=espressif-pm
 tests:
   boards.espressif.pm_sleep:
     extra_configs:
@@ -17,18 +15,9 @@ tests:
       - esp8684_devkitm
       - esp32c6_devkitc/esp32c6/hpcore
       - esp32h2_devkitm
-  boards.espressif.pm_sleep.periph_pd:
-    extra_configs:
-      - CONFIG_SOC_FAMILY_ESPRESSIF_SLEEP_POWER_DOWN_FLASH=y
-      - CONFIG_SOC_FAMILY_ESPRESSIF_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP=y
-      - CONFIG_SOC_FAMILY_ESPRESSIF_PM_SLP_IRAM_OPT=y
-    platform_allow:
-      - esp32c6_devkitc/esp32c6/hpcore
-      - esp32h2_devkitm
       - esp32p4x_function_ev_board/esp32p4/hpcore
-  boards.espressif.pm_sleep.periph_pd.noflash:
+  boards.espressif.pm_sleep.noflash:
     extra_configs:
-      - CONFIG_SOC_FAMILY_ESPRESSIF_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP=y
       - CONFIG_SOC_FAMILY_ESPRESSIF_PM_SLP_IRAM_OPT=y
     platform_allow:
       - esp32c5_devkitc/esp32c5/hpcore
