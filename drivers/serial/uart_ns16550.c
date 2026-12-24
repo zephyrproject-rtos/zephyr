@@ -1640,7 +1640,9 @@ static int uart_ns16550_line_ctrl_set(const struct device *dev,
 
 	switch (ctrl) {
 	case UART_LINE_CTRL_BAUD_RATE:
+		key = k_spin_lock(&data->lock);
 		set_baud_rate(dev, val, pclk);
+		k_spin_unlock(&data->lock, key);
 		return 0;
 
 	case UART_LINE_CTRL_RTS:
