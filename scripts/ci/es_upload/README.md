@@ -137,7 +137,9 @@ python3 ./scripts/ci/upload_test_results_es.py \
 
 Store the percentiles that the
 [Kernel Latency Benchmark](https://github.com/zephyrproject-rtos/zephyr/tree/main/tests/benchmarks/kernel_latency)
-records for each of its benchmarks.
+records for each of its benchmarks. The `Kernel Performance Tracking` workflow uploads them
+every night to the index that the repository variable `KERNEL_LATENCY_TRACKING_INDEX` names, and
+skips the upload as long as the variable is not set.
 
 Create the index:
 ```bash
