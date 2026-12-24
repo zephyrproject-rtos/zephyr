@@ -137,6 +137,11 @@ Libraries / Subsystems
   * GATT over BR/EDR (:kconfig:option:`CONFIG_BT_ATT_BR`): the GATT client and
     server work on BR/EDR connections, over an ATT bearer on the ATT PSM. See
     :ref:`bt_gatt_over_br`.
+  * A scanner can get the advertising channel index a legacy advertising PDU was received on
+    in :c:member:`bt_le_scan_recv_info.chan_idx`
+    (:kconfig:option:`CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX`), when the HCI device lists
+    ``adv-report-chan-idx`` in its ``bt-hci-ext`` devicetree property. The Zephyr Controller and
+    the Silicon Labs EFR32 HCI driver support it.
 
 * Display
 

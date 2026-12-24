@@ -1070,6 +1070,10 @@ static DEVICE_API(bt_hci, hci_driver_api) = {
 };
 
 #define BT_HCI_CONTROLLER_INIT(inst) \
+	BUILD_ASSERT(!IS_ENABLED(CONFIG_BT_OBSERVER) || \
+		     (IS_ENABLED(CONFIG_BT_CTLR_ADV_REPORT_CHAN_IDX) == \
+		      DT_INST_ENUM_HAS_VALUE(inst, bt_hci_ext, adv_report_chan_idx)), \
+		     "adv-report-chan-idx is unsupported, or listed on another Controller node"); \
 	static struct bt_hci_driver_data data_##inst; \
 	static const struct bt_hci_driver_config config_##inst = \
 						BT_DT_HCI_DRIVER_CONFIG_INST_GET(inst); \
