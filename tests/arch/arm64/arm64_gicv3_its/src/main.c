@@ -6,6 +6,7 @@
 
 #include <zephyr/ztest.h>
 #include <zephyr/device.h>
+#include <zephyr/drivers/interrupt_controller/gic.h>
 #include <zephyr/drivers/interrupt_controller/gicv3_its.h>
 
 #define DT_DRV_COMPAT   arm_gic_v3_its
@@ -19,6 +20,14 @@ static void lpi_irq_handle(const void *parameter)
 	uintptr_t i = (uintptr_t)parameter;
 
 	last_lpi_irq_num = i;
+}
+
+static volatile unsigned int last_lpi_irq_prio;
+
+static void lpi_irq_prio_handle(const void *parameter)
+{
+	last_lpi_irq_prio = read_sysreg(ICC_RPR_EL1);
+	lpi_irq_handle(parameter);
 }
 
 #if defined(CONFIG_SOC_MIMX9596_A55) || defined(CONFIG_SOC_MIMX94398_A55)
@@ -208,6 +217,26 @@ ZTEST(arm64_gicv3_its, test_gicv3_its_irq_disable)
 	zassert_true(last_lpi_irq_num == irqn,
 			"IRQ %d of DeviceID %x EventID %d re-enable failed",
 			irqn, device_id, event_id);
+}
+
+ZTEST(arm64_gicv3_its, test_gicv3_its_irq_priority)
+{
+	const struct device *const dev = DEVICE_DT_INST_GET(0);
+	unsigned int irqn = vectors[0][0];
+
+	irq_connect_dynamic(irqn, 0xa0, lpi_irq_prio_handle, UINT_TO_POINTER(irqn), 0);
+	irq_enable(irqn);
+
+	/* The new priority replaces the old one and leaves the LPI enabled. */
+	arm_gic_irq_set_priority(irqn, 0x40, 0);
+	zassert_true(arm_gic_irq_is_enabled(irqn));
+
+	last_lpi_irq_num = 0;
+	zassert_ok(its_send_int(dev, ITS_TEST_DEV(0), 0));
+	zassert_true(WAIT_FOR(last_lpi_irq_num == irqn, 100000, k_busy_wait(1)));
+	zassert_equal(last_lpi_irq_prio, 0x40, "running priority 0x%x", last_lpi_irq_prio);
+
+	irq_connect_dynamic(irqn, 0, lpi_irq_handle, UINT_TO_POINTER(irqn), 0);
 }
 
 ZTEST(arm64_gicv3_its, test_gicv3_its_irq)
