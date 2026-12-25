@@ -98,4 +98,58 @@ ZTEST(stm32_cyclic_node, test_node_reaches_ram)
 	zassert_mem_equal(new_rx, new_tx, sizeof(new_rx));
 }
 
+/* Reload a running channel: it must keep running and switch buffers at the next block */
+ZTEST(stm32_cyclic_node, test_reload_running)
+{
+	static __aligned(32) uint8_t old_tx[BLOCK_SIZE];
+	static __aligned(32) uint8_t old_rx[BLOCK_SIZE];
+	static __aligned(32) uint8_t new_tx[BLOCK_SIZE];
+	static __aligned(32) uint8_t new_rx[BLOCK_SIZE];
+
+	memset(old_tx, 0x5A, sizeof(old_tx));
+	memset(new_tx, 0xC3, sizeof(new_tx));
+	memset(old_rx, 0, sizeof(old_rx));
+	memset(new_rx, 0, sizeof(new_rx));
+	sys_cache_data_flush_and_invd_all();
+	atomic_set(&completed, 0);
+
+	zassert_ok(configure(old_tx, old_rx));
+	zassert_ok(dma_start(dma, CHANNEL));
+	zassert_equal(dma_reload(dma, CHANNEL, (uint32_t)new_tx, (uint32_t)new_rx, BLOCK_SIZE / 2),
+		      -EINVAL, "the block size of a cyclic channel is fixed");
+	zassert_ok(dma_reload(dma, CHANNEL, (uint32_t)new_tx, (uint32_t)new_rx, BLOCK_SIZE));
+	k_msleep(20);
+	zassert_ok(dma_stop(dma, CHANNEL));
+
+	sys_cache_data_invd_range(new_rx, sizeof(new_rx));
+	zassert_true(atomic_get(&completed) >= 2, "reload stopped the transfer");
+	zassert_mem_equal(new_rx, new_tx, sizeof(new_rx), "the new node was not used");
+}
+
+static void stop_from_isr(struct k_timer *timer)
+{
+	atomic_set((atomic_t *)timer->user_data, dma_stop(dma, CHANNEL));
+}
+
+/* Stopping a running channel must not sleep: a k_timer handler runs in an ISR */
+ZTEST(stm32_cyclic_node, test_stop_in_isr)
+{
+	static __aligned(32) uint8_t tx[BLOCK_SIZE];
+	static __aligned(32) uint8_t rx[BLOCK_SIZE];
+	static atomic_t stop_ret = ATOMIC_INIT(-1);
+	struct k_timer timer;
+
+	k_timer_init(&timer, stop_from_isr, NULL);
+	timer.user_data = &stop_ret;
+
+	zassert_ok(configure(tx, rx));
+	zassert_ok(dma_start(dma, CHANNEL));
+	k_timer_start(&timer, K_MSEC(5), K_NO_WAIT);
+	k_msleep(20);
+
+	zassert_ok(atomic_get(&stop_ret), "stop in ISR failed");
+	zassert_ok(configure(tx, rx), "the channel was not released");
+	zassert_ok(dma_stop(dma, CHANNEL));
+}
+
 ZTEST_SUITE(stm32_cyclic_node, NULL, NULL, NULL, NULL, NULL);

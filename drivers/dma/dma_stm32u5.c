@@ -28,7 +28,10 @@ LOG_MODULE_REGISTER(dma_stm32, CONFIG_DMA_LOG_LEVEL);
 
 #define DT_DRV_COMPAT st_stm32u5_dma
 
-#define STM32U5_DMA_LINKED_LIST_NODE_SIZE (2)
+/* Cyclic node: up to two addresses for the DMA, then what dma_reload() needs to rewrite them */
+#define STM32U5_DMA_LINKED_LIST_NODE_SIZE (4)
+#define STM32U5_DMA_NODE_FLAGS            (2) /* LL_DMA_UPDATE_C[SD]AR bits used by the node */
+#define STM32U5_DMA_NODE_BLK_SIZE         (3) /* configured block size, in bytes */
 #define STM32U5_DMA_MAX_BURST_LENGTH      (64) /* Maximum number of beats in a burst */
 
 #ifdef CONFIG_STM32_HAL2
@@ -591,17 +594,23 @@ int dma_stm32_zcfg_to_halcfg(const struct device *dma, const struct dma_config *
 
 static int dma_stm32_disable_stream(DMA_TypeDef *dma, uint32_t id)
 {
-	int count = 0;
+	/* shortcut: 1 ms busy-wait in an ISR, where k_sleep() is not allowed */
+	const bool isr = k_is_in_isr();
+	int count = isr ? 100 : 5 * 1000;
 
 	for (;;) {
 		if (stm32_dma_disable_stream(dma, id) == 0) {
 			return 0;
 		}
-		/* After trying for 5 seconds, give up */
-		if (count++ > (5 * 1000)) {
+		/* After trying for 5 seconds (1 ms in an ISR), give up */
+		if (count-- <= 0) {
 			return -EBUSY;
 		}
-		k_sleep(K_MSEC(1));
+		if (isr) {
+			k_busy_wait(10);
+		} else {
+			k_sleep(K_MSEC(1));
+		}
 	}
 
 	return 0;
@@ -807,7 +816,8 @@ static int dma_stm32_configure(const struct device *dev,
 	/* The request ID is stored in the dma_slot */
 	LL_DMA_SetPeriphRequest(STM32_DMA_GET_CHANNEL(dma, id), config->dma_slot);
 
-	stream->cyclic = config->head_block->source_reload_en != 0;
+	stream->cyclic = config->head_block->source_reload_en != 0 ||
+			 config->head_block->dest_reload_en != 0;
 	if (!stream->cyclic) {
 		LL_DMA_SetLinkStepMode(STM32_DMA_GET_CHANNEL(dma, id),
 				       STM32_DMA_LINKEDLIST_EXECUTION_NODE);
@@ -838,6 +848,8 @@ static int dma_stm32_configure(const struct device *dev,
 			linked_list_node[0] = config->head_block->dest_address;
 			linked_list_flags = LL_DMA_UPDATE_CDAR;
 		}
+		linked_list_node[STM32U5_DMA_NODE_FLAGS] = linked_list_flags;
+		linked_list_node[STM32U5_DMA_NODE_BLK_SIZE] = config->head_block->block_size;
 
 		if (!IS_ENABLED(CONFIG_NOCACHE_MEMORY)) {
 			/* The node is in cacheable memory: write it back for the DMA to read it */
@@ -846,7 +858,6 @@ static int dma_stm32_configure(const struct device *dev,
 				STM32U5_DMA_LINKED_LIST_NODE_SIZE * sizeof(uint32_t));
 		}
 
-		/* We update only destination address */
 		LL_DMA_SetLinkedListBaseAddr(STM32_DMA_GET_CHANNEL(dma, id),
 					     (uint32_t)&linked_list_node[0]);
 		LL_DMA_ConfigLinkUpdate(STM32_DMA_GET_CHANNEL(dma, id), linked_list_flags,
@@ -926,6 +937,35 @@ static int dma_stm32_configure(const struct device *dev,
 	return ret;
 }
 
+/* Rewrite the node of a cyclic channel: the DMA loads it at the end of the current block */
+static int dma_stm32_reload_cyclic_node(const struct device *dev, uint32_t id,
+					uint32_t src, uint32_t dst, size_t size)
+{
+	const struct dma_stm32_config *config = dev->config;
+	volatile uint32_t *node =
+		&config->linked_list_buffer[id * STM32U5_DMA_LINKED_LIST_NODE_SIZE];
+
+	/* The node only carries addresses: the size of a block cannot change */
+	if (size != node[STM32U5_DMA_NODE_BLK_SIZE]) {
+		return -EINVAL;
+	}
+
+	if (node[STM32U5_DMA_NODE_FLAGS] == (LL_DMA_UPDATE_CSAR | LL_DMA_UPDATE_CDAR)) {
+		/* shortcut: not atomic, a reload racing the end of the block can mix two nodes */
+		node[0] = src;
+		node[1] = dst;
+	} else {
+		node[0] = (node[STM32U5_DMA_NODE_FLAGS] == LL_DMA_UPDATE_CSAR) ? src : dst;
+	}
+
+	if (!IS_ENABLED(CONFIG_NOCACHE_MEMORY)) {
+		sys_cache_data_flush_range((void *)node, STM32U5_DMA_LINKED_LIST_NODE_SIZE *
+							      sizeof(uint32_t));
+	}
+
+	return 0;
+}
+
 static int dma_stm32_reload(const struct device *dev, uint32_t id,
 					  uint32_t src, uint32_t dst,
 					  size_t size)
@@ -933,6 +973,7 @@ static int dma_stm32_reload(const struct device *dev, uint32_t id,
 	const struct dma_stm32_config *config = dev->config;
 	DMA_TypeDef *dma = (DMA_TypeDef *)(config->base);
 	struct dma_stm32_stream *stream;
+	int ret;
 
 	if (id >= config->max_streams) {
 		return -EINVAL;
@@ -940,12 +981,18 @@ static int dma_stm32_reload(const struct device *dev, uint32_t id,
 
 	stream = &config->streams[id];
 
-	if (dma_stm32_disable_stream(dma, id) != 0) {
-		return -EBUSY;
-	}
-
 	if (stream->direction > PERIPHERAL_TO_MEMORY) {
 		return -EINVAL;
+	}
+
+	if (stream->cyclic) {
+		ret = dma_stm32_reload_cyclic_node(dev, id, src, dst, size);
+		if (ret != 0 || stm32_dma_is_enabled_stream(dma, id)) {
+			/* A running channel keeps running: the node is used at the next block */
+			return ret;
+		}
+	} else if (dma_stm32_disable_stream(dma, id) != 0) {
+		return -EBUSY;
 	}
 
 	LL_DMA_ConfigAddresses(STM32_DMA_GET_CHANNEL(dma, id), src, dst);
