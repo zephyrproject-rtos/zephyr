@@ -1,5 +1,5 @@
 /*
- * Copyright 2022, NXP
+ * Copyright 2022, 2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -7,6 +7,7 @@
 #define DT_DRV_COMPAT nxp_imx_mipi_dsi
 
 #include <zephyr/drivers/mipi_dsi.h>
+#include <zephyr/drivers/clock_control.h>
 #include <fsl_mipi_dsi.h>
 #include <fsl_clock.h>
 #include <zephyr/logging/log.h>
@@ -43,6 +44,8 @@ struct display_mcux_mipi_dsi_config {
 	dsi_dpi_config_t dpi_config;
 	bool auto_insert_eotp;
 	uint32_t phy_clock;
+	const struct device *pixel_clk_dev;
+	clock_control_subsys_t pixel_clk_subsys;
 };
 
 struct display_mcux_mipi_dsi_data {
@@ -161,9 +164,11 @@ static int dsi_mcux_attach(const struct device *dev,
 	const struct display_mcux_mipi_dsi_config *config = dev->config;
 	dsi_dphy_config_t dphy_config;
 	dsi_config_t dsi_config;
+	uint32_t mipi_dsi_dpi_clk_hz;
 	uint32_t mipi_dsi_esc_clk_hz;
 	uint32_t mipi_dsi_tx_esc_clk_hz;
 	uint32_t mipi_dsi_dphy_ref_clk_hz = MIPI_DPHY_REF_CLK;
+	int ret;
 
 	DSI_GetDefaultConfig(&dsi_config);
 	dsi_config.numLanes = mdev->data_lanes;
@@ -179,7 +184,6 @@ static int dsi_mcux_attach(const struct device *dev,
 	 *
 	 *         (Pixel clock * bit per output pixel) / number of MIPI data lane
 	 */
-	uint32_t mipi_dsi_dpi_clk_hz = CLOCK_GetRootClockFreq(kCLOCK_Root_Lcdif);
 	/* Find the best realizable clock value for the MIPI DSI */
 	uint32_t mipi_dsi_dphy_bit_clk_hz =
 		dsi_mcux_best_clock(mipi_dsi_dphy_ref_clk_hz, config->phy_clock);
@@ -206,6 +210,13 @@ static int dsi_mcux_attach(const struct device *dev,
 	 * constantly refresh the MIPI panel.
 	 */
 	if (mdev->mode_flags & MIPI_DSI_MODE_VIDEO) {
+		ret = clock_control_get_rate(config->pixel_clk_dev, config->pixel_clk_subsys,
+					     &mipi_dsi_dpi_clk_hz);
+		if (ret != 0) {
+			LOG_ERR("Failed to get DPI pixel clock (%d)", ret);
+			return ret;
+		}
+
 		/* Init DPI interface. */
 		DSI_SetDpiConfig((MIPI_DSI_Type *)&config->base,
 				&config->dpi_config, mdev->data_lanes,
@@ -351,6 +362,9 @@ static int display_mcux_mipi_dsi_init(const struct device *dev)
 		MCUX_DSI_DPI_CONFIG(id)								\
 		.auto_insert_eotp = DT_INST_PROP(id, autoinsert_eotp),				\
 		.phy_clock = DT_INST_PROP(id, phy_clock),					\
+		.pixel_clk_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR_BY_NAME(id, pixel)),		\
+		.pixel_clk_subsys =								\
+			(clock_control_subsys_t)DT_INST_CLOCKS_CELL_BY_NAME(id, pixel, name),	\
 	};											\
 	static struct display_mcux_mipi_dsi_data display_mcux_mipi_dsi_data_##id;		\
 	DEVICE_DT_INST_DEFINE(id,								\
