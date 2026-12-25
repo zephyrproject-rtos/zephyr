@@ -39,6 +39,15 @@ LOG_MODULE_REGISTER(lp50xx, CONFIG_LED_LOG_LEVEL);
 #define LP5024_NUM_MODULES		8
 #define LP5036_NUM_MODULES		12
 
+/* Largest number of modules among the enabled chips */
+#if DT_HAS_COMPAT_STATUS_OKAY(ti_lp5030) || DT_HAS_COMPAT_STATUS_OKAY(ti_lp5036)
+#define LP50XX_DT_MAX_MODULES		LP5036_NUM_MODULES
+#elif DT_HAS_COMPAT_STATUS_OKAY(ti_lp5018) || DT_HAS_COMPAT_STATUS_OKAY(ti_lp5024)
+#define LP50XX_DT_MAX_MODULES		LP5024_NUM_MODULES
+#else
+#define LP50XX_DT_MAX_MODULES		LP5012_NUM_MODULES
+#endif
+
 /* Maximum number of channels */
 #define LP50XX_MAX_CHANNELS(nmodules)	\
 	((LP50XX_COLORS_PER_LED + 1) * ((nmodules) + 1))
@@ -84,10 +93,6 @@ struct lp50xx_config {
 	bool log_scale_en;
 	bool max_curr_opt;
 	const struct led_info *leds_info;
-};
-
-struct lp50xx_data {
-	uint8_t *chan_buf;
 };
 
 static const struct led_info *lp50xx_led_to_info(
@@ -182,14 +187,12 @@ static int lp50xx_write_channels(const struct device *dev,
 				 uint32_t num_channels, const uint8_t *buf)
 {
 	const struct lp50xx_config *config = dev->config;
-	struct lp50xx_data *data = dev->data;
-	uint8_t base_channel, end_channel, max_channels;
+	uint8_t base_channel = LP50XX_BANK_BASE(config->num_modules);
+	uint32_t max_channels = LP50XX_MAX_CHANNELS(config->num_modules);
+	uint8_t chan_buf[LP50XX_MAX_CHANNELS(LP50XX_DT_MAX_MODULES) + 1];
 
-	base_channel = LP50XX_BANK_BASE(config->num_modules);
-	end_channel = base_channel + start_channel + num_channels;
-	max_channels = base_channel + LP50XX_MAX_CHANNELS(config->num_modules);
-
-	if (end_channel > max_channels) {
+	if ((start_channel > max_channels) || (num_channels > max_channels) ||
+	    ((start_channel + num_channels) > max_channels)) {
 		return -EINVAL;
 	}
 
@@ -197,10 +200,10 @@ static int lp50xx_write_channels(const struct device *dev,
 	 * Unfortunately this controller doesn't support commands split into
 	 * two I2C messages.
 	 */
-	data->chan_buf[0] = base_channel + start_channel;
-	memcpy(data->chan_buf + 1, buf, num_channels);
+	chan_buf[0] = base_channel + start_channel;
+	memcpy(chan_buf + 1, buf, num_channels);
 
-	return i2c_write_dt(&config->bus, data->chan_buf, num_channels + 1);
+	return i2c_write_dt(&config->bus, chan_buf, num_channels + 1);
 }
 
 static int lp50xx_reset(const struct device *dev)
@@ -361,6 +364,9 @@ static const struct led_driver_api lp50xx_led_api = {
 	},
 
 #define LP50XX_DEVICE(n, id, nmodules)						\
+	BUILD_ASSERT((nmodules) <= LP50XX_DT_MAX_MODULES,			\
+		     "write_channels buffer too small");			\
+										\
 	DT_INST_FOREACH_CHILD(n, COLOR_MAPPING)					\
 										\
 	static const struct led_info lp##id##_leds_##n[] = {			\
@@ -379,18 +385,12 @@ static const struct led_driver_api lp50xx_led_api = {
 		.leds_info		= lp##id##_leds_##n,			\
 	};									\
 										\
-	static uint8_t lp##id##_chan_buf_##n[LP50XX_MAX_CHANNELS(nmodules) + 1];\
-										\
-	static struct lp50xx_data lp##id##_data_##n = {				\
-		.chan_buf	= lp##id##_chan_buf_##n,			\
-	};									\
-										\
 	PM_DEVICE_DT_INST_DEFINE(n, lp50xx_pm_action);				\
 										\
 	DEVICE_DT_INST_DEFINE(n,						\
 			      lp50xx_init,					\
 			      PM_DEVICE_DT_INST_GET(n),				\
-			      &lp##id##_data_##n,				\
+			      NULL,						\
 			      &lp##id##_config_##n,				\
 			      POST_KERNEL, CONFIG_LED_INIT_PRIORITY,		\
 			      &lp50xx_led_api);
