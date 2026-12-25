@@ -122,6 +122,20 @@
 			status = "disabled";
 		};
 
+		saradc: adc@ff809000 {
+			compatible = "amlogic,meson-g12a-saradc";
+			reg = <0x0 0xff809000 0x0 0x48>;
+			interrupts = <GIC_SPI 200 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>;
+			clocks = <&xtal>, <&ao_clkc MESON_G12B_AO_CLK_SAR_ADC>,
+				 <&ao_clkc MESON_G12B_AO_CLK_SAR_ADC_CLK>,
+				 <&ao_clkc MESON_G12B_AO_CLK_SAR_ADC_SEL>;
+			clock-names = "clkin", "core", "adc_clk", "adc_sel";
+			#address-cells = <1>;
+			#size-cells = <0>;
+			#io-channel-cells = <1>;
+			status = "disabled";
+		};
+
 		gic: interrupt-controller@ffc01000 {
 			compatible = "arm,gic-v2", "arm,gic";
 			reg = <0x0 0xffc01000 0x0 0x1000>,
