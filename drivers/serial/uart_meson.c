@@ -18,8 +18,13 @@
 #define DT_DRV_COMPAT amlogic_meson_g12a_uart
 
 #include <errno.h>
+#include <stdbool.h>
 
 #include <zephyr/device.h>
+#include <zephyr/devicetree.h>
+#ifdef CONFIG_CLOCK_CONTROL
+#include <zephyr/drivers/clock_control.h>
+#endif
 #include <zephyr/drivers/uart.h>
 #include <zephyr/irq.h>
 #include <zephyr/kernel.h>
@@ -28,6 +33,7 @@
 #include <zephyr/sys/device_mmio.h>
 #include <zephyr/sys/sys_io.h>
 #include <zephyr/sys/util.h>
+#include <zephyr/toolchain.h>
 
 /* Register offsets */
 #define UART_MESON_WFIFO   0x00U
@@ -102,6 +108,10 @@ struct uart_meson_config {
 	DEVICE_MMIO_ROM;
 	uint32_t clock_frequency;
 	bool has_rtscts;
+#ifdef CONFIG_CLOCK_CONTROL
+	const struct device *pclk;
+	clock_control_subsys_t pclk_id;
+#endif
 #ifdef CONFIG_UART_MESON_INTERRUPT_DRIVEN
 	void (*irq_config)(const struct device *dev);
 	unsigned int irq;
@@ -819,6 +829,22 @@ static int uart_meson_init(const struct device *dev)
 	uint32_t control;
 	int ret;
 
+#ifdef CONFIG_CLOCK_CONTROL
+	{
+		const struct uart_meson_config *config = dev->config;
+
+		if (config->pclk != NULL) {
+			if (!device_is_ready(config->pclk)) {
+				return -ENODEV;
+			}
+			ret = clock_control_on(config->pclk, config->pclk_id);
+			if ((ret < 0) && (ret != -EALREADY)) {
+				return ret;
+			}
+		}
+	}
+#endif /* CONFIG_CLOCK_CONTROL */
+
 	DEVICE_MMIO_MAP(dev, K_MEM_CACHE_NONE);
 
 	/* Reset TX/RX FIFOs and clear sticky error flags. */
@@ -885,12 +911,48 @@ static DEVICE_API(uart, uart_meson_driver_api) = {
 #define UART_MESON_IRQ_CONFIG_INIT(n)
 #endif
 
+#define UART_MESON_BAUD(n) DT_INST_CLOCKS_CTLR_BY_NAME(n, baud)
+
+#define UART_MESON_BAUD_OKAY(n)                                                                    \
+	COND_CODE_1(DT_INST_CLOCKS_HAS_NAME(n, baud),                                              \
+		    ((DT_NODE_HAS_COMPAT(UART_MESON_BAUD(n), fixed_clock) != 0) &&                 \
+		     (DT_NODE_HAS_STATUS_OKAY(UART_MESON_BAUD(n)) != 0) &&                         \
+		     (DT_PROP_OR(UART_MESON_BAUD(n), clock_frequency, 0) > 0)), (true))
+
 #define UART_MESON_CLOCK_FREQUENCY(n)                                                              \
 	DT_INST_PROP_OR(n, clock_frequency,                                                        \
 			COND_CODE_1(DT_INST_CLOCKS_HAS_NAME(n, baud),                              \
 				    (DT_PROP_OR(DT_INST_CLOCKS_CTLR_BY_NAME(n, baud),              \
 						clock_frequency, UART_MESON_XTAL_FREQ_HZ)),        \
 				    (UART_MESON_XTAL_FREQ_HZ)))
+
+#ifdef CONFIG_CLOCK_CONTROL
+#define UART_MESON_PCLK(n) DT_INST_CLOCKS_CTLR_BY_NAME(n, pclk)
+
+#define UART_MESON_PCLK_FIXED(n) DT_NODE_HAS_COMPAT(UART_MESON_PCLK(n), fixed_clock)
+
+#define UART_MESON_HAS_GATE(n)                                                                     \
+	COND_CODE_1(DT_INST_CLOCKS_HAS_NAME(n, pclk), (IS_EQ(UART_MESON_PCLK_FIXED(n), 0)), (0))
+
+#define UART_MESON_PCLK_OKAY(n)                                                                    \
+	COND_CODE_1(DT_INST_CLOCKS_HAS_NAME(n, pclk),                                              \
+		    (DT_NODE_HAS_STATUS_OKAY(UART_MESON_PCLK(n))), (1))
+
+#define UART_MESON_CHECK_PCLK(n)                                                                   \
+	BUILD_ASSERT(UART_MESON_PCLK_OKAY(n) != 0,                                                 \
+		     DT_NODE_PATH(DT_DRV_INST(n)) " requires an enabled pclk provider");           \
+	BUILD_ASSERT((UART_MESON_HAS_GATE(n) == 0) ||                                              \
+			     (CONFIG_CLOCK_CONTROL_INIT_PRIORITY < CONFIG_SERIAL_INIT_PRIORITY),   \
+		     DT_NODE_PATH(DT_DRV_INST(n)) " bus clock must initialize before UART");
+
+#define UART_MESON_PCLK_INIT(n)                                                                    \
+	IF_ENABLED(UART_MESON_HAS_GATE(n),                                                         \
+		   (.pclk = DEVICE_DT_GET(UART_MESON_PCLK(n)),                                     \
+		    .pclk_id = UINT_TO_POINTER(DT_INST_CLOCKS_CELL_BY_NAME(n, pclk, id)),))
+#else
+#define UART_MESON_CHECK_PCLK(n)
+#define UART_MESON_PCLK_INIT(n)
+#endif /* CONFIG_CLOCK_CONTROL */
 
 #define UART_MESON_DT_PARITY(n)    DT_INST_ENUM_IDX_OR(n, parity, UART_CFG_PARITY_NONE)
 #define UART_MESON_DT_STOP_BITS(n) DT_INST_ENUM_IDX_OR(n, stop_bits, UART_CFG_STOP_BITS_1)
@@ -904,6 +966,15 @@ static DEVICE_API(uart, uart_meson_driver_api) = {
 	BUILD_ASSERT(UART_MESON_DT_STOP_BITS(n) == UART_CFG_STOP_BITS_1 ||                         \
 			     UART_MESON_DT_STOP_BITS(n) == UART_CFG_STOP_BITS_2,                   \
 		     DT_NODE_PATH(DT_DRV_INST(n)) " has unsupported stop-bits");                   \
+	BUILD_ASSERT(DT_INST_PROP_LEN_OR(n, clocks, 0) == DT_INST_PROP_LEN_OR(n, clock_names, 0),  \
+		     DT_NODE_PATH(DT_DRV_INST(n)) " requires one clock name per clock");           \
+	BUILD_ASSERT(DT_INST_PROP_LEN_OR(n, clock_names, 0) == (DT_INST_CLOCKS_HAS_NAME(n, xtal) + \
+								DT_INST_CLOCKS_HAS_NAME(n, pclk) + \
+								DT_INST_CLOCKS_HAS_NAME(n, baud)), \
+		     DT_NODE_PATH(DT_DRV_INST(n)) " requires distinct clock names");               \
+	BUILD_ASSERT(UART_MESON_BAUD_OKAY(n),                                                      \
+		     DT_NODE_PATH(DT_DRV_INST(n)) " baud input must be an enabled fixed clock");   \
+	UART_MESON_CHECK_PCLK(n)                                                                   \
 	UART_MESON_IRQ_CONFIG(n)                                                                   \
 	static struct uart_meson_data uart_meson_data_##n = {                                      \
 		.uart_cfg =                                                                        \
@@ -923,7 +994,7 @@ static DEVICE_API(uart, uart_meson_driver_api) = {
 		.clock_frequency = UART_MESON_CLOCK_FREQUENCY(n),                                  \
 		.has_rtscts =                                                                      \
 			DT_INST_PROP(n, uart_has_rtscts) || DT_INST_PROP(n, hw_flow_control),      \
-		UART_MESON_IRQ_CONFIG_INIT(n)};                                                    \
+		UART_MESON_PCLK_INIT(n) UART_MESON_IRQ_CONFIG_INIT(n)};                            \
                                                                                                    \
 	DEVICE_DT_INST_DEFINE(n, uart_meson_init, NULL, &uart_meson_data_##n,                      \
 			      &uart_meson_config_##n, PRE_KERNEL_1, CONFIG_SERIAL_INIT_PRIORITY,   \
