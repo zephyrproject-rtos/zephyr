@@ -263,7 +263,7 @@ static int memc_mcux_xspi_init(const struct device *dev)
 		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n)),	\
 		.clock_subsys = (clock_control_subsys_t)DT_INST_CLOCKS_CELL(n, name),	\
 	};	\
-	DEVICE_DT_INST_DEFINE(n, &memc_mcux_xspi_init, NULL,	\
+	DEVICE_DT_INST_DEFINE(n, memc_mcux_xspi_init, NULL,	\
 		&memc_mcux_xspi_data_##n, &memc_mcux_xspi_config_##n,	\
 		POST_KERNEL, CONFIG_MEMC_INIT_PRIORITY, NULL);
 
