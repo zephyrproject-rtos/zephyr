@@ -1639,6 +1639,48 @@ void bt_conn_connected(struct bt_conn *conn)
 	notify_connected(conn);
 }
 
+#if defined(CONFIG_BT_CLASSIC)
+void bt_conn_br_refuse(struct bt_conn *conn, uint8_t reason)
+{
+	bool is_gone = false;
+	int err;
+
+	/* Before the state that lets the priority handler find the handle and
+	 * set the reason of the disconnection.
+	 */
+	conn->err = reason;
+
+	/* Not the connected state, which would let the application use the
+	 * connection while the controller handles the command.
+	 */
+	bt_conn_set_state(conn, BT_CONN_DISCONNECTING);
+
+	err = bt_hci_disconnect(conn->handle, reason);
+	if (err != 0) {
+		LOG_WRN("Failed to disconnect (err %d)", err);
+
+		/* Most likely the link went down during the check, before
+		 * hci_disconn_complete_prio() could find the connection. Take it
+		 * down here.
+		 */
+		if (conn->state == BT_CONN_DISCONNECTING) {
+			bt_conn_set_state(conn, BT_CONN_DISCONNECT_COMPLETE);
+			is_gone = true;
+		}
+	}
+
+	/* The peer can send until the link is down, so L2CAP is not started */
+	notify_connected(conn);
+
+	/* Only now, as deferred_work() notifies the disconnection from the system
+	 * workqueue, which can run before notify_connected() returns.
+	 */
+	if (is_gone) {
+		bt_conn_set_state(conn, BT_CONN_DISCONNECTED);
+	}
+}
+#endif /* CONFIG_BT_CLASSIC */
+
 static int conn_disconnect(struct bt_conn *conn, uint8_t reason)
 {
 	int err;
