@@ -51,3 +51,30 @@ tests:
       - frdm_mcxw70/mcxw70ac
     extra_conf_files:
       - configs/runtime.conf
+
+  drivers.crc.pm.system.no_device_pm:
+    platform_allow:
+      - frdm_mcxw70/mcxw70ac
+    integration_platforms:
+      - frdm_mcxw70/mcxw70ac
+    extra_configs:
+      - CONFIG_PM=y
+      - CONFIG_PM_POLICY_CUSTOM=y
+      - CONFIG_PM_DEVICE=n
+      - CONFIG_TEST_CRC_PM_SYSTEM=y
+
+  drivers.crc.pm.system:
+    platform_allow:
+      - frdm_mcxw70/mcxw70ac
+    integration_platforms:
+      - frdm_mcxw70/mcxw70ac
+    extra_conf_files:
+      - configs/system.conf
+
+  drivers.crc.pm.system.runtime:
+    platform_allow:
+      - frdm_mcxw70/mcxw70ac
+    integration_platforms:
+      - frdm_mcxw70/mcxw70ac
+    extra_conf_files:
+      - configs/system_runtime.conf
