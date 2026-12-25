@@ -385,6 +385,7 @@ zephyr_udc0: &usbotg_fs {
 			    4a d2 2c ff e1 30 fa a9];
 		sfdp-ff84 = [ff ef ff ff 21 5c dc ff];
 		mspi-max-frequency = <DT_FREQ_M(72)>;
+		/* IS25LP01GJ requires 3 ns setup and hold and 7 ns between commands. */
 		mspi-io-mode = "MSPI_IO_MODE_QUAD_1_4_4";
 		mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
 		mspi-hardware-ce-num = <0>;

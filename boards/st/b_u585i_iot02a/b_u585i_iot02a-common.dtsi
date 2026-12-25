@@ -170,7 +170,13 @@
 		rx-dummy = <5>;
 		tx-dummy = <5>;
 		memmap-config = <1 0 DT_SIZE_M(64) 0>;
-		ce-break-config = <1024 4>;
+		memory-boundary = <1024>;
+		mspi-ce-max-active-us = <4>;
+		/* The schematic lists APS6408L-3OB-BA. Verify the suffix before applying
+		 * the 3OBMx limits below. Setup and hold are 2.5 ns each, tCPH is 18 ns
+		 * and tCSP2 is 1.5 ns. Active time ranges from three clocks to 8 us
+		 * at standard temperatures or 3 us at extended temperatures.
+		 */
 		aps-version = "APS6408L";
 		st,timing-config = <1>;
 		zephyr,pm-device-runtime-auto;
@@ -205,6 +211,10 @@
 		ranges = <0x0 0x70000000 DT_SIZE_M(64)>; /* Ext Flash mem-mapped to 0x70000000 */
 		size = <DT_SIZE_M(512)>; /* 512 Megabits */
 		mspi-max-frequency = <DT_FREQ_M(50)>;
+		/* MX25LM51245G requires 4.5 ns setup and 3 ns hold. CE high time is
+		 * 10 ns between reads and 40 ns from write, erase or program
+		 * to status read.
+		 */
 		mspi-io-mode = "MSPI_IO_MODE_OCTAL";
 		mspi-data-rate = "MSPI_DATA_RATE_DUAL"; /* as first step */
 		mspi-hardware-ce-num = <0>;

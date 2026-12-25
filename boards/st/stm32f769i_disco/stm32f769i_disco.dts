@@ -246,6 +246,9 @@ qsh_030_i2c: &i2c4 {
 		sfdp-ff84 = [7f ef ff ff 21 5c dc ff];
 		use-4byte-addressing;
 		mspi-max-frequency = <DT_FREQ_M(54)>;
+		/* MX25L51245G requires 3 ns setup and hold. CE high time is 7 ns
+		 * between reads and 30 ns from write, erase or program to status read.
+		 */
 		mspi-io-mode = "MSPI_IO_MODE_QUAD_1_4_4";
 		mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
 		mspi-hardware-ce-num = <0>;

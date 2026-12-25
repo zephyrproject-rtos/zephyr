@@ -282,6 +282,9 @@ zephyr_udc0: &usbotg_fs {
 			    30 b0 30 b0 f7 c4 d5 5c
 			    00 be 29 ff f0 d0 ff ff];
 		mspi-max-frequency = <DT_FREQ_M(26)>; /* for Voltage Range 2 */
+		/* MX25R6435F requires 5 ns setup and hold. CE high time is 5 ns
+		 * between reads and 30 ns from write, erase or program to status read.
+		 */
 		mspi-io-mode = "MSPI_IO_MODE_QUAD_1_4_4";
 		mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
 		mspi-hardware-ce-num = <0>;

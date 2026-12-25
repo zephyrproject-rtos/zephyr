@@ -37,6 +37,8 @@
 			compatible = "zephyr,emul-device-mspi";
 			reg = <0x0>;
 			mspi-max-frequency = <DT_FREQ_K(250)>;
+			mspi-ce-setup = <2250>;
+			mspi-ce-hold = <1000001>;
 			status = "okay";
 		};
 	};

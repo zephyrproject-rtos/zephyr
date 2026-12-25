@@ -55,9 +55,9 @@ properties:
   mspi-hardware-ce-num:
     type: int
     description: |
-      MSPI hardware CE number.
-      MSPI controller may natively support multiple peripheral devices
-      on the same MSPI instance by assigning designated CE numbers.
+      Dedicated hardware CE output, independent of the device index in reg.
+      Controllers with a programmable CE number use this value. Controllers
+      that route CE by reg, such as DesignWare, keep that routing.
 
   mspi-cpp-mode:
     type: string
@@ -87,7 +87,8 @@ properties:
       - "MSPI_CE_ACTIVE_LOW"
       - "MSPI_CE_ACTIVE_HIGH"
     description: |
-      MSPI CE polarity. In most cases, it is active low.
+      Hardware CE polarity. Defaults to active low. GPIO-controlled CE
+      uses the flags in the controller's ce-gpios entry.
 
   mspi-dqs-enable:
     type: boolean
@@ -193,20 +194,33 @@ properties:
         .size           = 0;
       >
 
-  ce-break-config:
-    type: array
+  memory-boundary:
+    type: int
     description: |
-      Array of parameters to configure the auto CE break feature.
-      mem_boundary: Memory boundary in bytes of a device that a transfer
-                    shouldn't cross.
-      time_to_break: The maximum time of a transfer shouldn't exceed for
-                     a device in micro seconds(us).
+      Memory boundary in bytes that a transfer must not cross. Zero disables
+      boundary-based splitting.
 
-      This is typically used with devices that has memory boundaries or
-      requires periodic internal refresh. e.g. psram
+  mspi-ce-max-active-us:
+    type: int
+    description: |
+      Maximum chip enable (CE) active time in microseconds. Controllers
+      with automatic transfer splitting can deassert CE to let devices
+      such as PSRAM refresh. Zero disables time-based splitting.
 
-      default =
-      <
-        .mem_boundary    = 0;
-        .time_to_break   = 0;
-      >
+  mspi-ce-setup:
+    type: var-uint64
+    description: |
+      Minimum time in picoseconds from CE assertion to the first clock edge.
+      Zero requires no additional setup delay.
+
+  mspi-ce-hold:
+    type: var-uint64
+    description: |
+      Minimum time in picoseconds from the last clock edge to CE deassertion.
+      Zero requires no additional hold delay.
+
+  mspi-ce-min-inactive:
+    type: var-uint64
+    description: |
+      Minimum time in picoseconds from CE deassertion to the next assertion.
+      Zero requires no additional inactive delay.

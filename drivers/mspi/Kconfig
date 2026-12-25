@@ -57,6 +57,14 @@ config MSPI_TIMING
 	  Enables mspi_timing_config calls in device drivers for those
 	  controllers that need this to proper function at high frequencies.
 
+config MSPI_CE_TIMING_64BIT
+	bool "Use 64-bit CE minimum delays for runtime configuration"
+	help
+	  Enable this for runtime setup, hold or inactive delays exceeding
+	  4294967295 picoseconds (about 4.295 ms). By default, only fields
+	  requiring more than 32 bits in devicetree are widened. This option
+	  widens all three minima.
+
 config MSPI_DMA
 	bool "DMA support"
 	select DMA

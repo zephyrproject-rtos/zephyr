@@ -56,9 +56,8 @@ properties:
   ce-gpios:
     type: phandle-array
     description: |
-      An array of chip select GPIOs to use. Each element
-      in the array specifies a GPIO. The index in the array
-      corresponds to the child node that the CE gpio controls.
+      Chip enable GPIOs indexed by the child node's reg value.
+      GPIO flags specify the active level when the GPIO drives CE.
 
       Example:
 
@@ -89,9 +88,9 @@ properties:
       intervening hardware inverts the signal to the peripheral device or
       the line itself is active high.
 
-      Regardless of whether the CE pin may need software control or MSPI
-      controller has dedicated CE pin, this field should be defined to
-      help manage multiple devices on the same MSPI controller.
+      The controller binding determines whether ce-gpios is required.
+      Ambiq requires an entry for each device to verify its identity
+      even when hardware drives CE.
 
   packet-data-limit:
     type: int

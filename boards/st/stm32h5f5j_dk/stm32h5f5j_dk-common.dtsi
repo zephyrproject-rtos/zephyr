@@ -391,6 +391,10 @@ sdhc: &sdmmc1 {
 		write-command = <0x12ed>;
 		rx-dummy = <20>;
 		mspi-max-frequency = <DT_FREQ_M(50)>;
+		/* MX25LM51245G requires 4.5 ns setup and 3 ns hold. CE high time is
+		 * 10 ns between reads and 40 ns from write, erase or program
+		 * to status read.
+		 */
 		mspi-io-mode = "MSPI_IO_MODE_OCTAL";
 		mspi-data-rate = "MSPI_DATA_RATE_DUAL";
 		mspi-hardware-ce-num = <0>;
@@ -440,6 +444,11 @@ sdhc: &sdmmc1 {
 		reg = <0>;
 		size = <DT_SIZE_M(64)>;
 		mspi-max-frequency = <DT_FREQ_M(66)>;
+		/* For APS6408L-3OBMx Rev 4.0, setup and hold are 2.5 ns each, tCPH is
+		 * 18 ns and tCSP2 is 1.5 ns. Active time ranges from three clocks to
+		 * 8 us at standard temperatures or 3 us at extended temperatures.
+		 * Verify the fitted suffix and revision before applying these limits.
+		 */
 		mspi-io-mode = "MSPI_IO_MODE_OCTAL";
 		mspi-data-rate = "MSPI_DATA_RATE_S_D_D";
 		mspi-hardware-ce-num = <0>;

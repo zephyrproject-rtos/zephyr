@@ -281,6 +281,11 @@
 		size = <DT_SIZE_M(512)>; /* 512 Mbits(64 MB) - input in Bits */
 		erase-block-size = <DT_SIZE_K(256)>;
 		mspi-max-frequency = <DT_FREQ_M(25)>;
+		/* S28HS512T mode 0 requires 5 ns setup at SPI startup, 4 ns in octal
+		 * mode and 4 ns hold in both modes. CE high time is 10 ns after
+		 * reads and 50 ns after program, erase or octal CRC register reads.
+		 * An aborted command needs 20 ns in SPI and 50 ns in octal mode.
+		 */
 		mspi-io-mode = "MSPI_IO_MODE_OCTAL";
 		mspi-endian = "MSPI_LITTLE_ENDIAN";
 		mspi-data-rate = "MSPI_DATA_RATE_DUAL";

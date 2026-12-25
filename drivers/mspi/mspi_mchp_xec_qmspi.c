@@ -86,17 +86,13 @@ struct qmspi_io_decode {
 /* struct mspi_dev_cfg members we don't need
  * enum mspi_data_rate data_rate  HW is MSPI_DATE_RATE_SINGLE (can't do DDR)
  * enum mspi_endian endian        HW is MSPI_XFER_BIG_ENDIAN only
- * enum mspi_ce_polarity ce_polarity We can change polarity but it requires changing
- *                                   it in device tree for CE pin(s).
- *                                   Driver will not support this.
- *                                   Always is MSPI_CE_ACTIVE_LOW
  * bool dqs_enable HW does not support DQS operations
  */
 struct mspi_xec_dev_cfg {
 	uint32_t read_cmd;
 	uint32_t write_cmd;
 	uint32_t mem_boundary;
-	uint32_t time_to_break;
+	struct mspi_ce_timing ce_timing;
 	struct qmspi_io_decode iom;
 	uint16_t freq_div;
 	uint16_t rx_dummy;
@@ -470,13 +466,15 @@ static uint8_t cpp_to_mode_bits(enum mspi_cpp_mode cpp, uint32_t freq_hz)
 static int save_ce_num(struct mspi_xec_xdat *xdat, struct mspi_xec_dev_cfg *xdcfg,
 		       enum mspi_dev_cfg_mask mask, const struct mspi_dev_cfg *dev_cfg)
 {
-	if ((mask & MSPI_DEVICE_CONFIG_CE_NUM) == 0) {
+	if ((mask & MSPI_DEVICE_CONFIG_CE) == 0) {
 		return 0;
 	}
-	if (dev_cfg->ce_num >= xdat->active_mspicfg.num_periph) {
+	if (dev_cfg->ce.ce_mode != MSPI_CE_MODE_HARDWARE ||
+	    dev_cfg->ce.ce_polarity != MSPI_CE_ACTIVE_LOW ||
+	    dev_cfg->ce.ce_num >= xdat->active_mspicfg.num_periph) {
 		return -ENOTSUP;
 	}
-	xdcfg->ce_num = dev_cfg->ce_num;
+	xdcfg->ce_num = dev_cfg->ce.ce_num;
 	return 0;
 }
 
@@ -578,8 +576,17 @@ static void save_scalar_fields(struct mspi_xec_dev_cfg *xdcfg, enum mspi_dev_cfg
 	if ((mask & MSPI_DEVICE_CONFIG_MEM_BOUND) != 0) {
 		xdcfg->mem_boundary = dev_cfg->mem_boundary;
 	}
-	if ((mask & MSPI_DEVICE_CONFIG_BREAK_TIME) != 0) {
-		xdcfg->time_to_break = dev_cfg->time_to_break;
+	if ((mask & MSPI_DEVICE_CONFIG_CE_TIMING) != 0U) {
+		const struct mspi_ce_timing *timing = &dev_cfg->ce_timing;
+
+		/* TODO: Verify the CS timing clock and field encodings before
+		 * programming per-device delays in apply_dev_config().
+		 */
+		if (timing->t_ce_setup || timing->t_ce_hold || timing->t_ce_min_inact ||
+		    timing->t_ce_max_act) {
+			LOG_WRN_ONCE("Requested CE timing is not applied");
+		}
+		xdcfg->ce_timing = *timing;
 	}
 }
 

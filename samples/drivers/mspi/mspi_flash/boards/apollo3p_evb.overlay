@@ -47,7 +47,9 @@
 		rx-dummy = <6>;
 		tx-dummy = <0>;
 		memmap-config = <1 0 0 0>;
-		ce-break-config = <1024 3>;
+		/* APS6404L requires tCSP 2.5 ns, tCHD 3 ns and tCPH 18 ns. */
+		memory-boundary = <1024>;
+		mspi-ce-max-active-us = <3>;
 		ambiq,timing-config-mask = <3>;
 		ambiq,timing-config = <0 6 0 0 0 0 0 0>;
 		status = "disabled";
@@ -68,7 +70,10 @@
 		rx-dummy = <8>;
 		tx-dummy = <0>;
 		memmap-config = <1 0 0 0>;
-		ce-break-config = <0 0>;
+		/* ATXP032 requires no memory boundary or CE active time limit.
+		 * At 48 MHz, setup and hold are 5 ns each. CE high time (tCSH)
+		 * is at least 15 ns after reads of 16 bytes or more.
+		 */
 		ambiq,timing-config-mask = <3>;
 		ambiq,timing-config = <0 8 0 0 0 0 0 0>;
 		status = "okay";

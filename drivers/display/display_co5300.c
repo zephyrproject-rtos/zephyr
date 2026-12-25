@@ -701,8 +701,8 @@ static int co5300_init(const struct device *dev)
 	k_sem_init(&data->lock, 1, 1);
 	ret = mspi_dev_config(config->mspi_bus, &config->dev_id,
 			      MSPI_DEVICE_CONFIG_IO_MODE | MSPI_DEVICE_CONFIG_CPP |
-			      MSPI_DEVICE_CONFIG_CE_NUM | MSPI_DEVICE_CONFIG_CE_POL |
-			      MSPI_DEVICE_CONFIG_FREQUENCY,
+			      MSPI_DEVICE_CONFIG_CE |
+			      MSPI_DEVICE_CONFIG_FREQUENCY | MSPI_DEVICE_CONFIG_CE_TIMING,
 			      &data->mspi_dev_config);
 	if (ret < 0) {
 		LOG_ERR("Failed to configure MSPI device: %d", ret);
@@ -777,7 +777,7 @@ static DEVICE_API(display, co5300_api) = {
 				     co5300_mspi_display_write),				\
 		.pixel_formats = co5300_spi_pixel_formats,					\
 		.mspi_bus = DEVICE_DT_GET(DT_INST_BUS(node_id)),				\
-		.dev_id = {.dev_idx = DT_INST_REG_ADDR(node_id),},				\
+		.dev_id = MSPI_DEVICE_ID_DT_INST(node_id),					\
 		.chunk_size = DT_INST_PROP(node_id, chunk_size),				\
 		.sw_multi_periph = DT_PROP(DT_INST_BUS(node_id), software_multiperipheral)      \
 	}

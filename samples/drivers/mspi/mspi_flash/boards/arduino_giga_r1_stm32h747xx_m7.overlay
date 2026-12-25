@@ -38,6 +38,9 @@
 				size = <DT_SIZE_M(128)>; /* 128 Mbits */
 
 				mspi-max-frequency = <DT_FREQ_M((72))>;
+				/* AT25SF128A (U8) requires 5 ns setup and hold
+				 * and 20 ns between commands.
+				 */
 				mspi-io-mode = "MSPI_IO_MODE_SINGLE";
 				mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
 				mspi-hardware-ce-num = <0>;

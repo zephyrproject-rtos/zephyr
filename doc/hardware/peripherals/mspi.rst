@@ -96,6 +96,35 @@ MSPI bus inside the device driver initialization function:
 
    #. Release the controller mutex lock.
 
+.. _mspi-ce-selection:
+
+Chip enable selection
+=====================
+
+Configure chip enable (CE) per device with :c:func:`mspi_dev_config`. Pass
+:c:enumerator:`MSPI_DEVICE_CONFIG_CE` to update the entire ``ce`` member of
+:c:struct:`mspi_dev_cfg`. The child's ``reg`` identifies the device. By default,
+:c:macro:`MSPI_DEVICE_CE_DT` selects ``mspi-hardware-ce-num`` if present, then
+the ``ce-gpios`` entry indexed by ``reg``, then hardware CE0. Ambiq uses hardware
+CE and bitbang uses GPIO. DesignWare uses the indexed GPIO if present and
+otherwise selects the hardware output by ``reg``.
+
+.. _mspi-ce-timing:
+
+Chip enable timing
+==================
+
+Pass :c:enumerator:`MSPI_DEVICE_CONFIG_CE_TIMING` to update ``ce_timing``.
+Both CE modes use picoseconds for minimum setup, hold and inactive times and
+microseconds for maximum active time. Changing CE mode clears all four timings
+unless you pass both masks together.
+
+The bitbang driver waits for setup after asserting CE and for hold before
+releasing CE. It rounds each delay up to whole microseconds and returns
+``-ENOTSUP`` for a nonzero minimum inactive time or maximum active time.
+Set ``hold_ce`` in :c:struct:`mspi_xfer` to keep CE asserted after a transfer
+on controllers that support it.
+
 Transceive
 ==========
 The transceive request is of type :c:struct:`mspi_xfer` which allows dynamic change to
@@ -162,7 +191,11 @@ The mspi device's bindings should reference mspi-device.yaml as one of the base.
                      rx-dummy = <0x8>;
                      tx-dummy = <0x0>;
                      memmap-config = <0x0 0x0 0x0 0x0>;
-                     ce-break-config = <0x0 0x0>;
+                     memory-boundary = <1024>;
+                     mspi-ce-setup = <2250>;
+                     mspi-ce-hold = <2000>;
+                     mspi-ce-min-inactive = <50000>;
+                     mspi-ce-max-active-us = <4>;
             };
 
    };
@@ -173,8 +206,8 @@ It should represent the typical configuration of the device during normal operat
 
 Multi Peripheral
 ================
-With :c:struct:`mspi_dev_id` defined as collection of the device index and CE GPIO from
-device tree, the API supports multiple devices on the same controller instance.
+The API uses :c:struct:`mspi_dev_id` to distinguish devices on the same controller.
+See :ref:`mspi-ce-selection` for the mapping between device indices and CE outputs.
 The controller driver implementation may or may not support device switching,
 which can be performed either by software or by hardware. If the switching is handled
 by software, it should be performed in :c:func:`mspi_dev_config` call.

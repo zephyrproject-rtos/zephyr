@@ -723,8 +723,15 @@ void mspi_stm32_ospi_set_cfg(struct mspi_stm32_data *data, const enum mspi_dev_c
 		data->dev_cfg.mem_boundary = dev_cfg->mem_boundary;
 	}
 
-	if ((param_mask & MSPI_DEVICE_CONFIG_BREAK_TIME) != 0) {
-		data->dev_cfg.time_to_break = dev_cfg->time_to_break;
+	if ((param_mask & MSPI_DEVICE_CONFIG_CE_TIMING) != 0U) {
+		const struct mspi_ce_timing *timing = &dev_cfg->ce_timing;
+
+		data->dev_cfg.ce_timing = *timing;
+		/* TODO: Apply CE timing after verifying CSHT and REFRESH clocks and limits. */
+		if (timing->t_ce_setup != 0U || timing->t_ce_hold != 0U ||
+		    timing->t_ce_min_inact != 0U || timing->t_ce_max_act != 0U) {
+			LOG_WRN_ONCE("OSPI driver leaves CE timing unchanged");
+		}
 	}
 }
 /**
@@ -742,10 +749,6 @@ static int mspi_stm32_ospi_dev_cfg_save(const struct device *controller,
 {
 	const struct mspi_stm32_conf *cfg = controller->config;
 	struct mspi_stm32_data *data = controller->data;
-
-	if ((param_mask & MSPI_DEVICE_CONFIG_CE_NUM) != 0) {
-		data->dev_cfg.ce_num = dev_cfg->ce_num;
-	}
 
 	if ((param_mask & MSPI_DEVICE_CONFIG_FREQUENCY) != 0) {
 		if (dev_cfg->freq > cfg->mspicfg.max_freq) {
@@ -785,14 +788,6 @@ static int mspi_stm32_ospi_dev_cfg_save(const struct device *controller,
 			return -EINVAL;
 		}
 		data->dev_cfg.endian = dev_cfg->endian;
-	}
-
-	if ((param_mask & MSPI_DEVICE_CONFIG_CE_POL) != 0) {
-		if (dev_cfg->ce_polarity > MSPI_CE_ACTIVE_HIGH) {
-			LOG_ERR("%u, Invalid ce_polarity.", __LINE__);
-			return -EINVAL;
-		}
-		data->dev_cfg.ce_polarity = dev_cfg->ce_polarity;
 	}
 
 	if ((param_mask & MSPI_DEVICE_CONFIG_DQS) != 0) {
@@ -856,6 +851,13 @@ static int mspi_stm32_ospi_dev_config(const struct device *controller,
 
 	if (param_mask == MSPI_DEVICE_CONFIG_NONE && !cfg->mspicfg.sw_multi_periph) {
 		return 0;
+	}
+
+	if ((param_mask & MSPI_DEVICE_CONFIG_CE) != 0) {
+		ret = mspi_stm32_set_ce(data, &dev_cfg->ce);
+		if (ret != 0) {
+			goto e_return;
+		}
 	}
 
 	/* Go on with other parameters if supported */
@@ -1598,7 +1600,6 @@ static int mspi_stm32_ospi_pm_action(const struct device *dev, enum pm_device_ac
 		.memmap_base_addr = DT_INST_REG_ADDR_BY_IDX(index, 1),                             \
 		.lock = Z_MUTEX_INITIALIZER(mspi_stm32_dev_data_##index.lock),                     \
 		.sync = Z_SEM_INITIALIZER(mspi_stm32_dev_data_##index.sync, 0, 1),                 \
-		.dev_cfg = {0},                                                                    \
 		.memmap_cfg = {0},                                                                 \
 		.ctx.lock = Z_SEM_INITIALIZER(mspi_stm32_dev_data_##index.ctx.lock, 0, 1),         \
 		OSPI_DMA_CHANNEL(DT_DRV_INST(index), tx_rx)                                        \

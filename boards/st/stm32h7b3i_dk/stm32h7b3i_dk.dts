@@ -304,6 +304,10 @@ st_cam_i2c: &i2c4 {
 		size = <DT_SIZE_M(512)>; /* 512 Mbits */
 
 		mspi-max-frequency = <DT_FREQ_M(50)>;
+		/* MX25LM51245G requires 4.5 ns setup and 3 ns hold. CE high time is
+		 * 10 ns between reads and 40 ns from write, erase or program
+		 * to status read.
+		 */
 		mspi-io-mode = "MSPI_IO_MODE_OCTAL";
 		mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
 		mspi-hardware-ce-num = <0>;

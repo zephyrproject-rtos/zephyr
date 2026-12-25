@@ -212,6 +212,18 @@ struct mspi_stm32_data {
 #endif
 };
 
+static inline int mspi_stm32_set_ce(struct mspi_stm32_data *data, const struct mspi_ce *ce)
+{
+	/* Each STM32 instance is configured for one active-low hardware nCS. */
+	if (ce->ce_mode != MSPI_CE_MODE_HARDWARE || ce->ce_num != 0U ||
+	    ce->ce_polarity != MSPI_CE_ACTIVE_LOW) {
+		return -ENOTSUP;
+	}
+
+	data->dev_cfg.ce = *ce;
+	return 0;
+}
+
 #if defined(CONFIG_MSPI_TIMING)
 struct mspi_stm32_timing_cfg {
 	uint8_t turnaround_cycles; /* Turnaround cycles included in device latency.

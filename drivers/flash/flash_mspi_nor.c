@@ -2143,13 +2143,13 @@ static DEVICE_API(flash, drv_api) = {
 
 #define FLASH_CONTROL_CMD_CONFIG(inst)					\
 {									\
-	.ce_num = DT_INST_PROP_OR(inst, mspi_hardware_ce_num, 0),	\
+	.ce = MSPI_DEVICE_CE_DT_INST(inst),				\
 	.freq = FLASH_MSPI_MAX_FREQ(inst),				\
 	.io_mode = MSPI_IO_MODE_SINGLE,					\
 	.data_rate = MSPI_DATA_RATE_SINGLE,				\
 	.cpp = MSPI_CPP_MODE_0,						\
 	.endian = DT_INST_ENUM_IDX_OR(inst, mspi_endian, MSPI_XFER_BIG_ENDIAN),	\
-	.ce_polarity = MSPI_CE_ACTIVE_LOW,				\
+	.ce_timing = MSPI_DEVICE_CE_TIMING_DT_INST(inst),		\
 	.dqs_enable = false,						\
 }
 
