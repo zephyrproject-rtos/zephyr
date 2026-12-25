@@ -569,7 +569,7 @@ static DEVICE_API(display, st77xx_api) = {
 
 /* ST7789V */
 #define ST7789V_INVERSION(inst)									\
-	(DT_INST_PROP(inst, display_inversion) || !DT_INST_PROP(inst, inversion_off))
+	(DT_INST_PROP(inst, display_inversion) && !DT_INST_PROP(inst, inversion_off))
 
 #define ST7789V_COLMOD(inst)									\
 	((PIX_FMT_DT_INST(inst) == PIXEL_FORMAT_RGB_888) ?					\

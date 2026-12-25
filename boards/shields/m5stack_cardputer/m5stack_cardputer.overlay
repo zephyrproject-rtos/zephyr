@@ -31,15 +31,16 @@
 			reg = <0>;
 			mipi-max-frequency = <20000000>;
 
-			width = <240>;
-			height = <135>;
-			x-offset = <40>;
-			y-offset = <53>;
+			width = <135>;
+			height = <240>;
+			x-offset = <53>;
+			y-offset = <40>;
+			display-inversion;
 			vcom = <0x28>;
 			gctrl = <0x35>;
 			vrhs = <0x10>;
 			vdvs = <0x20>;
-			mdac = <0x60>;
+			rotation = <90>;
 			gamma = <0x01>;
 			pixel-format = "rgb565x";
 			lcm = <0x2c>;

@@ -157,13 +157,14 @@
 		reg = <0>;
 		mipi-max-frequency = <DT_FREQ_M(10)>;
 		mipi-mode = "MIPI_DBI_MODE_8080_BUS_8_BIT";
-		width = <320>;
-		height = <240>;
+		width = <240>;
+		height = <320>;
 		x-offset = <0>;
 		y-offset = <0>;
+		display-inversion;
 		vcom = <0x20>;
 		gctrl = <0x35>;
-		mdac = <0x60>; /* RGB order, swap XY, mirror X */
+		rotation = <90>;
 		lcm = <0x2c>;
 		pixel-format = "rgb565";
 		gamma = <0x01>;

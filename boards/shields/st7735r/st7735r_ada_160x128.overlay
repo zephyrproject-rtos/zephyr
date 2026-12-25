@@ -25,11 +25,11 @@
 			reg = <0>;
 			mipi-max-frequency = <20000000>;
 			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
-			width = <160>;
-			height = <128>;
+			width = <128>;
+			height = <160>;
 			x-offset = <0>;
 			y-offset = <0>;
-			madctl = <0x60>;
+			rotation = <90>;
 			colmod = <0x55>;
 			vmctr1 = <0x0e>;
 			pwctr1 = [a2 02 84];

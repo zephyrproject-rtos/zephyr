@@ -47,8 +47,8 @@
 		height = <320>;
 		x-offset = <34>;
 		y-offset = <0>;
-		mdac = <0x48>;
-		inversion-off;
+		h-mirror;
+		red-blue-swap;
 		pixel-format = "rgb565x";
 		porch-param = [0c 0c 00 33 33];
 		gctrl = <0x35>;
