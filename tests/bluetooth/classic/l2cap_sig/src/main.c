@@ -19,13 +19,14 @@
 #include <zephyr/ztest.h>
 
 #include "host/conn_internal.h"
-#include "host/classic/l2cap_br_interface.h"
+#include "host/classic/l2cap_br_internal.h"
 
 #define SIG_CID      0x0001U
 #define CONNLESS_CID 0x0002U
 #define ECHO_REQ     0x08U
 #define ECHO_RSP     0x09U
 #define CONNLESS_PSM 0x1001U
+#define TEST_PSM     0x1003U
 #define MAX_CALLS    2
 #define MAX_DATA     8
 
@@ -46,6 +47,11 @@ static struct cb_log echo_log[2];
 static struct cb_log echo_rsp_log[2];
 static struct cb_log connless_log[2];
 static struct bt_conn *conn;
+static const struct bt_l2cap_chan_ops chan_ops;
+static struct bt_l2cap_br_chan incoming_chan = {
+	.chan.ops = &chan_ops,
+	.rx.mtu = BT_L2CAP_RX_MTU,
+};
 
 NET_BUF_POOL_FIXED_DEFINE(pdu_pool, 1, 32, 0, NULL);
 NET_BUF_POOL_FIXED_DEFINE(tx_pool, 1, BT_L2CAP_BR_ECHO_REQ_RESERVE + MAX_DATA,
@@ -139,12 +145,21 @@ static void send_pdu(struct net_buf *buf)
 	bt_l2cap_br_recv(conn, buf);
 }
 
-static void add_sig_cmd(struct net_buf *buf, uint8_t code, uint8_t ident, const char *data)
+static void add_sig_cmd(struct net_buf *buf, uint8_t code, uint8_t ident, const void *data,
+			size_t len)
 {
 	net_buf_add_u8(buf, code);
 	net_buf_add_u8(buf, ident);
-	net_buf_add_le16(buf, strlen(data));
-	net_buf_add_mem(buf, data, strlen(data));
+	net_buf_add_le16(buf, len);
+	net_buf_add_mem(buf, data, len);
+}
+
+static void send_sig_cmd(uint8_t code, uint8_t ident, const void *data, size_t len)
+{
+	struct net_buf *buf = l2cap_pdu(SIG_CID);
+
+	add_sig_cmd(buf, code, ident, data, len);
+	send_pdu(buf);
 }
 
 static struct bt_l2cap_br_chan *sig_chan(void)
@@ -154,6 +169,33 @@ static struct bt_l2cap_br_chan *sig_chan(void)
 	zassert_not_null(sig);
 
 	return CONTAINER_OF(sig, struct bt_l2cap_br_chan, chan);
+}
+
+static struct net_buf *recv_sig_cmd(uint8_t code, uint8_t *ident)
+{
+	sys_snode_t *node = sys_slist_get(&sig_chan()->_pdu_tx_queue);
+	const struct bt_l2cap_sig_hdr *hdr;
+	struct net_buf *buf;
+
+	zassert_not_null(node, "No signaling command with code 0x%02x", code);
+	buf = CONTAINER_OF(node, struct net_buf, node);
+	zassert_true(buf->len >= BT_L2CAP_HDR_SIZE + sizeof(*hdr));
+	net_buf_pull(buf, BT_L2CAP_HDR_SIZE);
+	hdr = net_buf_pull_mem(buf, sizeof(*hdr));
+	zassert_equal(hdr->code, code);
+	zassert_equal(sys_le16_to_cpu(hdr->len), buf->len);
+	*ident = hdr->ident;
+
+	return buf;
+}
+
+static int server_accept(struct bt_conn *acl, struct bt_l2cap_server *server,
+			 struct bt_l2cap_chan **chan)
+{
+	ARGS_UNUSED(acl, server);
+	*chan = &incoming_chan.chan;
+
+	return 0;
 }
 
 /* Send an Echo Request and return its identifier, taken from the queued PDU */
@@ -177,6 +219,11 @@ static uint8_t send_echo_req(void)
 static void *setup(void)
 {
 	static const bt_addr_t addr = { .val = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06 } };
+	static struct bt_l2cap_server server = {
+		.psm = TEST_PSM,
+		.sec_level = BT_SECURITY_L1,
+		.accept = server_accept,
+	};
 
 	ARRAY_FOR_EACH_PTR(echo_cb, cb) {
 		zassert_ok(bt_l2cap_br_echo_cb_register(cb));
@@ -188,8 +235,7 @@ static void *setup(void)
 
 	conn = bt_conn_add_br(&addr);
 	zassert_not_null(conn);
-
-	bt_l2cap_br_connected(conn);
+	zassert_ok(bt_l2cap_br_server_register(&server));
 
 	return NULL;
 }
@@ -201,6 +247,7 @@ static void before(void *fixture)
 	memset(echo_log, 0, sizeof(echo_log));
 	memset(echo_rsp_log, 0, sizeof(echo_rsp_log));
 	memset(connless_log, 0, sizeof(connless_log));
+	bt_l2cap_br_connected(conn);
 }
 
 /* Release the PDUs queued for sending, as there is no controller */
@@ -213,9 +260,88 @@ static void after(void *fixture)
 	while ((node = sys_slist_get(&sig_chan()->_pdu_tx_queue)) != NULL) {
 		net_buf_unref(CONTAINER_OF(node, struct net_buf, node));
 	}
+
+	bt_l2cap_br_disconnected(conn);
 }
 
 ZTEST_SUITE(l2cap_br_sig, NULL, setup, before, after, NULL);
+
+ZTEST(l2cap_br_sig, test_peer_reuses_released_cid)
+{
+	static struct bt_l2cap_br_chan outgoing_chan = {
+		.chan.ops = &chan_ops,
+	};
+	const uint16_t peer_cid = 0x0050U;
+	struct bt_l2cap_conn_rsp conn_rsp = {
+		.dcid = sys_cpu_to_le16(peer_cid),
+		.result = sys_cpu_to_le16(BT_L2CAP_BR_SUCCESS),
+	};
+	const struct bt_l2cap_conn_req peer_req = {
+		.psm = sys_cpu_to_le16(TEST_PSM),
+		.scid = sys_cpu_to_le16(peer_cid),
+	};
+	struct bt_l2cap_conf_rsp conf_rsp = {
+		.result = sys_cpu_to_le16(BT_L2CAP_CONF_SUCCESS),
+	};
+	struct bt_l2cap_conf_req conf_req;
+	struct bt_l2cap_disconn_req disconn_req;
+	struct net_buf *buf;
+	bt_conn_tx_cb_t tx_cb;
+	uint16_t local_cid;
+	uint8_t ident;
+	uint8_t conf_ident;
+
+	/* Ignore the Information Request sent when the link comes up. */
+	net_buf_unref(recv_sig_cmd(BT_L2CAP_INFO_REQ, &ident));
+
+	zassert_ok(bt_l2cap_br_chan_connect(conn, &outgoing_chan.chan, TEST_PSM));
+	buf = recv_sig_cmd(BT_L2CAP_CONN_REQ, &ident);
+	zassert_equal(net_buf_pull_le16(buf), TEST_PSM);
+	local_cid = net_buf_pull_le16(buf);
+	net_buf_unref(buf);
+
+	conn_rsp.scid = sys_cpu_to_le16(local_cid);
+	send_sig_cmd(BT_L2CAP_CONN_RSP, ident, &conn_rsp, sizeof(conn_rsp));
+	net_buf_unref(recv_sig_cmd(BT_L2CAP_CONF_REQ, &conf_ident));
+
+	conf_req = (struct bt_l2cap_conf_req){.dcid = sys_cpu_to_le16(local_cid)};
+	send_sig_cmd(BT_L2CAP_CONF_REQ, 0x40U, &conf_req, sizeof(conf_req));
+	buf = recv_sig_cmd(BT_L2CAP_CONF_RSP, &ident);
+	zassert_equal(ident, 0x40U);
+	zassert_equal(net_buf_pull_le16(buf), peer_cid);
+	net_buf_pull_le16(buf); /* Flags */
+	zassert_equal(net_buf_pull_le16(buf), BT_L2CAP_CONF_SUCCESS);
+	tx_cb = closure_cb(buf->user_data);
+	zassert_not_null(tx_cb);
+	tx_cb(conn, closure_data(buf->user_data), 0);
+	net_buf_unref(buf);
+
+	conf_rsp.scid = sys_cpu_to_le16(local_cid);
+	send_sig_cmd(BT_L2CAP_CONF_RSP, conf_ident, &conf_rsp, sizeof(conf_rsp));
+
+	disconn_req.dcid = sys_cpu_to_le16(local_cid);
+	disconn_req.scid = sys_cpu_to_le16(peer_cid);
+	send_sig_cmd(BT_L2CAP_DISCONN_REQ, 0x41U, &disconn_req, sizeof(disconn_req));
+	buf = recv_sig_cmd(BT_L2CAP_DISCONN_RSP, &ident);
+	zassert_equal(ident, 0x41U);
+	zassert_equal(buf->len, sizeof(disconn_req));
+	zassert_mem_equal(buf->data, &disconn_req, sizeof(disconn_req));
+	net_buf_unref(buf);
+
+	/* Leave the outgoing connection pending while the peer reuses its CID. */
+	zassert_ok(bt_l2cap_br_chan_connect(conn, &outgoing_chan.chan, TEST_PSM));
+	net_buf_unref(recv_sig_cmd(BT_L2CAP_CONN_REQ, &ident));
+
+	send_sig_cmd(BT_L2CAP_CONN_REQ, 0x42U, &peer_req, sizeof(peer_req));
+	buf = recv_sig_cmd(BT_L2CAP_CONN_RSP, &ident);
+	zassert_equal(ident, 0x42U);
+	zassert_equal(buf->len, sizeof(conn_rsp));
+	memcpy(&conn_rsp, buf->data, sizeof(conn_rsp));
+	net_buf_unref(buf);
+	zassert_equal(sys_le16_to_cpu(conn_rsp.result), BT_L2CAP_BR_SUCCESS,
+		      "Connection Response result 0x%04x", sys_le16_to_cpu(conn_rsp.result));
+	zassert_equal(sys_le16_to_cpu(conn_rsp.scid), peer_cid);
+}
 
 /* Each Echo Request callback sees exactly the data of that request, although
  * another request follows in the same signaling packet and the other callback
@@ -225,8 +351,8 @@ ZTEST(l2cap_br_sig, test_echo_req)
 {
 	struct net_buf *buf = l2cap_pdu(SIG_CID);
 
-	add_sig_cmd(buf, ECHO_REQ, 1, "abc");
-	add_sig_cmd(buf, ECHO_REQ, 2, "xy");
+	add_sig_cmd(buf, ECHO_REQ, 1, "abc", 3);
+	add_sig_cmd(buf, ECHO_REQ, 2, "xy", 2);
 	send_pdu(buf);
 
 	ARRAY_FOR_EACH_PTR(echo_log, rec) {
@@ -245,8 +371,8 @@ ZTEST(l2cap_br_sig, test_echo_rsp)
 	ident = send_echo_req();
 
 	buf = l2cap_pdu(SIG_CID);
-	add_sig_cmd(buf, ECHO_RSP, ident, "pq");
-	add_sig_cmd(buf, ECHO_REQ, (uint8_t)(ident + 1U), "z");
+	add_sig_cmd(buf, ECHO_RSP, ident, "pq", 2);
+	add_sig_cmd(buf, ECHO_REQ, (uint8_t)(ident + 1U), "z", 1);
 	send_pdu(buf);
 
 	ARRAY_FOR_EACH_PTR(echo_rsp_log, rec) {
