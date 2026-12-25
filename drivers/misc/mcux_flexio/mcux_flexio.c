@@ -255,7 +255,7 @@ int nxp_flexio_child_attach(const struct device *dev,
 		.irq_disable_func = mcux_flexio_irq_disable_func_##n,	\
 	};								\
 									\
-	DEVICE_DT_INST_DEFINE(n, &mcux_flexio_init,			\
+	DEVICE_DT_INST_DEFINE(n, mcux_flexio_init,			\
 				NULL,					\
 				&mcux_flexio_data_##n,			\
 				&mcux_flexio_config_##n,		\

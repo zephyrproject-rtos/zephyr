@@ -323,7 +323,7 @@ static int dtc_renesas_rx_init(const struct device *dev)
 	};                                                                                         \
 	static struct dtc_renesas_rx_data p_transfer_data;                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(index, &dtc_renesas_rx_init, NULL, &p_transfer_data,                 \
+	DEVICE_DT_INST_DEFINE(index, dtc_renesas_rx_init, NULL, &p_transfer_data,                  \
 			      &p_transfer_cfg, PRE_KERNEL_1, CONFIG_KERNEL_INIT_PRIORITY_DEFAULT,  \
 			      NULL);
 

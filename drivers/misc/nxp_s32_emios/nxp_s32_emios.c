@@ -145,7 +145,7 @@ static int nxp_s32_emios_init(const struct device *dev)
 		.irq_config = nxp_s32_emios_##n##_interrupt_config,				\
 	};											\
 	DEVICE_DT_INST_DEFINE(n,								\
-			&nxp_s32_emios_init,							\
+			nxp_s32_emios_init,							\
 			NULL,									\
 			NULL,									\
 			&nxp_s32_emios_##n##_config,						\

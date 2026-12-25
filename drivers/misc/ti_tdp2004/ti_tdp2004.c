@@ -57,7 +57,7 @@ static int ti_tdp2004_init(const struct device *dev)
 		.redriver_dev = I2C_DT_SPEC_INST_GET(n)};		\
 									\
 	DEVICE_DT_INST_DEFINE(n,					\
-			      &ti_tdp2004_init,				\
+			      ti_tdp2004_init,				\
 			      NULL,					\
 			      NULL,					\
 			      &ti_tdp2004_config##n,			\
