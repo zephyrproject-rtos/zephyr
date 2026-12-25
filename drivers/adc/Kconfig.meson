@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+config ADC_MESON
+	bool "Amlogic Meson G12A/G12B SAR ADC driver"
+	default y
+	depends on DT_HAS_AMLOGIC_MESON_G12A_SARADC_ENABLED
+	depends on CLOCK_CONTROL
+	depends on MULTITHREADING
+	depends on SYS_CLOCK_EXISTS
+	help
+	  Enable the successive approximation ADC on Amlogic Meson G12A
+	  and G12B SoCs.

@@ -1,0 +1,93 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+title: Amlogic Meson G12A and G12B successive approximation ADC
+
+description: |
+  This binding exposes single-ended inputs 0 through 3 of the 12-bit ADC.
+  The oversampling exponent ranges from 0 to 3 and selects 1, 2, 4, or 8
+  conversion results per sample.
+  The 1.8 V analog supply serves as the reference and must be on before
+  initialization.
+
+compatible: "amlogic,meson-g12a-saradc"
+
+include: adc-controller.yaml
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  clocks:
+    required: true
+    min-len: 4
+    max-len: 4
+
+  clock-names:
+    required: true
+    const: [clkin, core, adc_clk, adc_sel]
+    description: |
+      "clkin" is the crystal input, "core" is the register bus clock,
+      "adc_clk" clocks conversions, and "adc_sel" selects the source for
+      the conversion clock divider.
+
+  "#io-channel-cells":
+    const: 1
+
+io-channel-cells:
+  - input
+
+child-binding:
+  properties:
+    reg:
+      min: 0
+      max: 3
+      min-len: 1
+      max-len: 1
+
+    zephyr,gain:
+      const: "ADC_GAIN_1"
+
+    zephyr,reference:
+      const: "ADC_REF_VDD_1"
+
+    zephyr,vref-mv:
+      min: 1
+      max: 65535
+      default: 1800
+      description: |
+        The nominal analog supply is 1800 mV. Override this value with
+        the measured supply voltage.
+
+    zephyr,acquisition-time:
+      const: 0
+
+    zephyr,resolution:
+      const: 12
+      default: 12
+      description: The converter has a fixed resolution of 12 bits.
+
+    zephyr,oversampling:
+      min: 0
+      max: 3
+
+examples:
+  - |
+    #include <zephyr/dt-bindings/adc/adc.h>
+
+    &saradc {
+      status = "okay";
+
+      channel@0 {
+        reg = <0>;
+        zephyr,gain = "ADC_GAIN_1";
+        zephyr,reference = "ADC_REF_VDD_1";
+        zephyr,vref-mv = <1800>;
+        zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+        zephyr,resolution = <12>;
+        zephyr,oversampling = <3>;
+      };
+    };
