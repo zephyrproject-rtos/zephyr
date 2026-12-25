@@ -119,7 +119,8 @@ int bt_br_discovery_start(const struct bt_br_discovery_param *param,
  * Once this returns, the stack no longer writes the results storage for the
  * stopped discovery. A recv or timeout callback that is already running or
  * about to run may still finish, including the caller when stop is called from
- * a discovery callback.
+ * a discovery callback. Once the discovery is retired, an Inquiry Cancel
+ * failure is handled internally and is not returned by this call.
  *
  * This call is serialized with @ref bt_br_discovery_start (a call made while
  * another start or stop is in progress on another thread returns -EBUSY).

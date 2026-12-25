@@ -1299,8 +1299,10 @@ Bluetooth Classic
   ``-EAGAIN`` before the stack is ready. Once stop returns, the stack no longer writes the
   results storage for the stopped discovery, while a
   :c:member:`bt_br_discovery_cb.recv` or :c:member:`bt_br_discovery_cb.timeout` callback
-  already running or about to run may still finish. A callback that stops or restarts
-  discovery also ends delivery of the current event to the remaining listeners.
+  already running or about to run may still finish. Stopping or restarting discovery from a
+  recv callback, or starting a new one from a timeout callback, also ends delivery of the
+  current event to the remaining listeners. Once stop has retired the discovery, an Inquiry
+  Cancel failure is handled internally rather than returned by stop.
 
 Bluetooth HCI
 =============
