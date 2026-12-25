@@ -201,6 +201,8 @@ config XTENSA
 	select ARCH_HAS_IRQ_OFFLOAD_NESTED
 	select ARCH_HAS_SEMIHOST
 	select ARCH_HAS_CPU_IDLE_HOOKS
+	select ARCH_HAS_LLEXT_ET_DYN if !HARVARD
+	select ARCH_HAS_LLEXT_ET_DYN_SECTIONS
 	select ARCH_HAS_SUSPEND_TO_RAM if XTENSA_RESET_VECTOR && !SMP && !XTENSA_MMU
 	select CACHE_MANAGEMENT if PM_S2RAM && DCACHE
 	select BARRIER_OPERATIONS_ARCH
@@ -918,6 +920,15 @@ config ARCH_HAS_LLEXT_ET_DYN
 	help
 	  This hidden option is selected by the target architecture if it supports
 	  loading LLEXT shared libraries as one contiguous ELF ET_DYN image.
+
+config ARCH_HAS_LLEXT_ET_DYN_SECTIONS
+	bool
+	help
+	  This hidden option is selected by the target architecture if it supports
+	  loading LLEXT shared libraries section by section, like relocatable
+	  files. This is used with USERSPACE and with pre-located or detached
+	  sections, which a single image does not support. The loader then
+	  accepts both ELF types whichever LLEXT_TYPE is selected.
 
 config ARCH_HAS_SINGLE_THREAD_SUPPORT
 	bool

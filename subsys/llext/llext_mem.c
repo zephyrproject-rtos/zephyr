@@ -433,7 +433,7 @@ int llext_copy_strings(struct llext_loader *ldr, struct llext *ext,
 int llext_copy_regions(struct llext_loader *ldr, struct llext *ext,
 		       const struct llext_load_param *ldr_parm)
 {
-	if (LLEXT_ET_DYN_IMAGE) {
+	if (llext_et_dyn_as_image(ldr, ldr_parm)) {
 		/* One image cannot be split into memory domain partitions. */
 		if (IS_ENABLED(CONFIG_USERSPACE)) {
 			LOG_ERR("ET_DYN image not supported with USERSPACE");

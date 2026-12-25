@@ -139,9 +139,8 @@ struct llext {
 	size_t alloc_size;
 
 	/**
-	 * Table of all global symbols in the extension; used internally as
-	 * part of the linking process on Xtensa, and as the source of the
-	 * export table with @kconfig{CONFIG_LLEXT_IMPORT_ALL_GLOBALS}. It is
+	 * Table of all global symbols in the extension. The export table is
+	 * built from it with @kconfig{CONFIG_LLEXT_IMPORT_ALL_GLOBALS}. It is
 	 * only built when needed and only kept after loading in debug builds.
 	 */
 	struct llext_symtable sym_tab;

@@ -51,8 +51,7 @@ int do_llext_load(struct llext_loader *ldr, struct llext *ext,
  * Relocation (llext_link.c)
  */
 
-int llext_link(struct llext_loader *ldr, struct llext *ext,
-	       const struct llext_load_param *ldr_parm);
+int llext_link(struct llext_loader *ldr, struct llext *ext);
 ssize_t llext_file_offset(struct llext_loader *ldr, uintptr_t offset);
 void llext_dependency_remove_all(struct llext *ext);
 

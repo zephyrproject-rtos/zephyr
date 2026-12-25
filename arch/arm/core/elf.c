@@ -153,7 +153,7 @@ struct arm_veneer_entry {
 #endif
 #endif /* CONFIG_LLEXT_VENEERS */
 
-static inline int prel31_decode(elf_word reloc_type, uint32_t loc,
+static inline int prel31_decode(elf_word reloc_type, uint32_t loc, uint32_t pc,
 				uint32_t sym_base_addr, const char *sym_name, int32_t *offset)
 {
 	int ret;
@@ -161,7 +161,7 @@ static inline int prel31_decode(elf_word reloc_type, uint32_t loc,
 	ARG_UNUSED(reloc_type);
 
 	*offset = sign_extend(*(int32_t *)loc, SHIFT_PREL31_SIGN);
-	*offset += sym_base_addr - loc;
+	*offset += sym_base_addr - pc;
 	if (*offset >= PREL31_UPPER_BOUNDARY || *offset < PREL31_LOWER_BOUNDARY) {
 		LOG_ERR("sym '%s': relocation out of range (%#x -> %#x)",
 			sym_name, loc, sym_base_addr);
@@ -179,13 +179,13 @@ static inline void prel31_reloc(uint32_t loc, int32_t *offset)
 	*(uint32_t *)loc |= *offset & GENMASK(30, 0);
 }
 
-static int prel31_handler(elf_word reloc_type, uint32_t loc,
+static int prel31_handler(elf_word reloc_type, uint32_t loc, uint32_t pc,
 				uint32_t sym_base_addr, const char *sym_name)
 {
 	int ret;
 	int32_t offset;
 
-	ret = prel31_decode(reloc_type, loc, sym_base_addr, sym_name, &offset);
+	ret = prel31_decode(reloc_type, loc, pc, sym_base_addr, sym_name, &offset);
 	if (!ret) {
 		prel31_reloc(loc, &offset);
 	}
@@ -193,7 +193,7 @@ static int prel31_handler(elf_word reloc_type, uint32_t loc,
 	return ret;
 }
 
-static inline int jumps_decode(elf_word reloc_type, uint32_t loc,
+static inline int jumps_decode(elf_word reloc_type, uint32_t loc, uint32_t pc,
 				uint32_t sym_base_addr, const char *sym_name, int32_t *offset)
 {
 	int ret;
@@ -203,7 +203,7 @@ static inline int jumps_decode(elf_word reloc_type, uint32_t loc,
 	*offset = MEM2ARMOPCODE(*(uint32_t *)loc);
 	*offset = (*offset & MASK_BRANCH_OFFSET) << SHIFT_BRANCH_OFFSET;
 	*offset = sign_extend(*offset, SHIFT_JUMPS_SIGN);
-	*offset += sym_base_addr - loc;
+	*offset += sym_base_addr - pc;
 	if (*offset >= JUMP_LOWER_BOUNDARY || *offset <= JUMP_UPPER_BOUNDARY) {
 		LOG_ERR("sym '%s': relocation out of range (%#x -> %#x)",
 			sym_name, loc, sym_base_addr);
@@ -224,13 +224,13 @@ static inline void jumps_reloc(uint32_t loc, int32_t *offset)
 	*(uint32_t *)loc |= OPCODE2ARMMEM(*offset);
 }
 
-static int jumps_handler(elf_word reloc_type, uint32_t loc,
+static int jumps_handler(elf_word reloc_type, uint32_t loc, uint32_t pc,
 				uint32_t sym_base_addr, const char *sym_name)
 {
 	int ret;
 	int32_t offset;
 
-	ret = jumps_decode(reloc_type, loc, sym_base_addr, sym_name, &offset);
+	ret = jumps_decode(reloc_type, loc, pc, sym_base_addr, sym_name, &offset);
 	if (!ret) {
 		jumps_reloc(loc, &offset);
 	}
@@ -238,7 +238,7 @@ static int jumps_handler(elf_word reloc_type, uint32_t loc,
 	return ret;
 }
 
-static void movs_handler(elf_word reloc_type, uint32_t loc,
+static void movs_handler(elf_word reloc_type, uint32_t loc, uint32_t pc,
 			uint32_t sym_base_addr, const char *sym_name)
 {
 	int32_t offset;
@@ -250,7 +250,7 @@ static void movs_handler(elf_word reloc_type, uint32_t loc,
 
 	offset += sym_base_addr;
 	if (reloc_type == R_ARM_MOVT_PREL || reloc_type == R_ARM_MOVW_PREL_NC) {
-		offset -= loc;
+		offset -= pc;
 	}
 	if (reloc_type == R_ARM_MOVT_ABS || reloc_type == R_ARM_MOVT_PREL) {
 		offset >>= 16;
@@ -262,7 +262,7 @@ static void movs_handler(elf_word reloc_type, uint32_t loc,
 	*(uint32_t *)loc = OPCODE2ARMMEM(tmp);
 }
 
-static inline int thm_jumps_decode(elf_word reloc_type, uint32_t loc,
+static inline int thm_jumps_decode(elf_word reloc_type, uint32_t loc, uint32_t pc,
 			uint32_t sym_base_addr, const char *sym_name, int32_t *offset,
 			uint32_t *upper, uint32_t *lower)
 {
@@ -284,7 +284,7 @@ static inline int thm_jumps_decode(elf_word reloc_type, uint32_t loc,
 				((*upper & MASK_THM_BW_IMM10) << SHIFT_THM_BW_IMM10) |
 				((*lower & MASK_THM_BL_IMM11) << 1);
 	*offset = sign_extend(*offset, SHIFT_THM_JUMPS_SIGN);
-	*offset += sym_base_addr - loc;
+	*offset += sym_base_addr - pc;
 
 	if (*offset >= THM_JUMP_LOWER_BOUNDARY || *offset <= THM_JUMP_UPPER_BOUNDARY) {
 		ret = -ENOEXEC;
@@ -314,13 +314,14 @@ static inline void thm_jumps_reloc(uint32_t loc, int32_t *offset,
 }
 
 static int thm_jumps_handler(struct llext *ext, elf_word reloc_type,
-			uint32_t loc, uint32_t sym_base_addr, const char *sym_name)
+			uint32_t loc, uint32_t pc, uint32_t sym_base_addr, const char *sym_name)
 {
 	int ret;
 	int32_t offset;
 	uint32_t upper, lower;
 
-	ret = thm_jumps_decode(reloc_type, loc, sym_base_addr, sym_name, &offset, &upper, &lower);
+	ret = thm_jumps_decode(reloc_type, loc, pc, sym_base_addr, sym_name, &offset, &upper,
+			       &lower);
 
 #ifdef CONFIG_LLEXT_VENEERS
 	if (ret == -ENOEXEC) {
@@ -352,7 +353,7 @@ static int thm_jumps_handler(struct llext *ext, elf_word reloc_type,
 		}
 
 		if (entry) {
-			ret = thm_jumps_decode(reloc_type, loc,
+			ret = thm_jumps_decode(reloc_type, loc, pc,
 				((uintptr_t)entry) | 1, sym_name, &offset, &upper, &lower);
 			LOG_DBG("sym '%s' %#x -> veneer %#x -> %#x",
 				sym_name, loc, (uint32_t)(uintptr_t)entry, sym_base_addr);
@@ -367,7 +368,7 @@ static int thm_jumps_handler(struct llext *ext, elf_word reloc_type,
 	return ret;
 }
 
-static void thm_movs_handler(elf_word reloc_type, uint32_t loc,
+static void thm_movs_handler(elf_word reloc_type, uint32_t loc, uint32_t pc,
 			uint32_t sym_base_addr, const char *sym_name)
 {
 	int32_t offset;
@@ -384,7 +385,7 @@ static void thm_movs_handler(elf_word reloc_type, uint32_t loc,
 	offset += sym_base_addr;
 
 	if (reloc_type == R_ARM_THM_MOVT_PREL || reloc_type == R_ARM_THM_MOVW_PREL_NC) {
-		offset -= loc;
+		offset -= pc;
 	}
 	if (reloc_type == R_ARM_THM_MOVT_ABS || reloc_type == R_ARM_THM_MOVT_PREL) {
 		offset >>= 16;
@@ -442,6 +443,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 	int ret = 0;
 	elf_word reloc_type = ELF32_R_TYPE(rel->r_info);
 	const uintptr_t loc = llext_get_reloc_instruction_location(ldr, ext, shdr->sh_info, rel);
+	const uintptr_t pc = llext_get_reloc_link_location(ldr, ext, shdr->sh_info, rel);
 	elf_sym_t sym;
 	uintptr_t sym_base_addr;
 	const char *sym_name;
@@ -477,7 +479,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 	case R_ARM_PC24:
 	case R_ARM_CALL:
 	case R_ARM_JUMP24:
-		ret = jumps_handler(reloc_type, loc, sym_base_addr, sym_name);
+		ret = jumps_handler(reloc_type, loc, pc, sym_base_addr, sym_name);
 		break;
 
 	case R_ARM_V4BX:
@@ -488,23 +490,23 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 		break;
 
 	case R_ARM_PREL31:
-		ret = prel31_handler(reloc_type, loc, sym_base_addr, sym_name);
+		ret = prel31_handler(reloc_type, loc, pc, sym_base_addr, sym_name);
 		break;
 
 	case R_ARM_REL32:
-		*(uint32_t *)loc += sym_base_addr - loc;
+		*(uint32_t *)loc += sym_base_addr - pc;
 		break;
 
 	case R_ARM_MOVW_ABS_NC:
 	case R_ARM_MOVT_ABS:
 	case R_ARM_MOVW_PREL_NC:
 	case R_ARM_MOVT_PREL:
-		movs_handler(reloc_type, loc, sym_base_addr, sym_name);
+		movs_handler(reloc_type, loc, pc, sym_base_addr, sym_name);
 		break;
 
 	case R_ARM_THM_CALL:
 	case R_ARM_THM_JUMP24:
-		ret = thm_jumps_handler(ext, reloc_type, loc, sym_base_addr, sym_name);
+		ret = thm_jumps_handler(ext, reloc_type, loc, pc, sym_base_addr, sym_name);
 		if (ret != 0) {
 			LOG_ERR("sym '%s': relocation out of range (%#x -> %#x)",
 				sym_name, (uint32_t)loc, (uint32_t)sym_base_addr);
@@ -515,7 +517,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 	case R_ARM_THM_MOVT_ABS:
 	case R_ARM_THM_MOVW_PREL_NC:
 	case R_ARM_THM_MOVT_PREL:
-		thm_movs_handler(reloc_type, loc, sym_base_addr, sym_name);
+		thm_movs_handler(reloc_type, loc, pc, sym_base_addr, sym_name);
 		break;
 
 	case R_ARM_RELATIVE:

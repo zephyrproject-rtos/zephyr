@@ -12,6 +12,7 @@ extern "C" {
 #endif
 
 #include <zephyr/llext/llext.h>
+#include <zephyr/llext/loader.h>
 
 /**
  * @file
@@ -25,16 +26,38 @@ struct llext_elf_sect_map {
 	enum llext_mem mem_idx;
 	size_t offset;
 	bool detached;
+	bool pre_located;
 };
 
 const void *llext_loaded_sect_ptr(struct llext_loader *ldr, struct llext *ext, unsigned int sh_ndx);
 
 /*
- * ET_DYN files are loaded as one contiguous image. In this configuration
- * llext_load_elf_data() accepts no other ELF type.
+ * Address that relocations against section sh_ndx resolve to. This is the
+ * link address of a pre-located section and the load address otherwise.
+ */
+const void *llext_sect_addr(struct llext_loader *ldr, struct llext *ext, unsigned int sh_ndx);
+
+/*
+ * ET_DYN files are loaded as one contiguous image. Unless the architecture
+ * can also load them section by section, llext_load_elf_data() accepts no
+ * other ELF type in this configuration.
  */
 #define LLEXT_ET_DYN_IMAGE                                                                         \
 	(IS_ENABLED(CONFIG_LLEXT_TYPE_ELF_SHAREDLIB) && IS_ENABLED(CONFIG_ARCH_HAS_LLEXT_ET_DYN))
+
+/*
+ * The ET_DYN file is loaded as one image. Architectures that can load it
+ * section by section do so with USERSPACE, pre-located or detached sections,
+ * which one image does not support.
+ */
+static inline bool llext_et_dyn_as_image(const struct llext_loader *ldr,
+					 const struct llext_load_param *ldr_parm)
+{
+	return LLEXT_ET_DYN_IMAGE && ldr->hdr.e_type == ET_DYN &&
+	       !(IS_ENABLED(CONFIG_ARCH_HAS_LLEXT_ET_DYN_SECTIONS) &&
+		 (IS_ENABLED(CONFIG_USERSPACE) || ldr_parm->pre_located ||
+		  ldr_parm->section_detached != NULL));
+}
 
 /* The ET_DYN image of ext is allocated. */
 static inline bool llext_has_et_dyn_image(const struct llext *ext)
@@ -57,6 +80,17 @@ static inline void *llext_lookup_vma(const struct llext *ext, uintptr_t vma)
 	return (void *)(vma + llext_et_dyn_bias(ext));
 }
 
+/* ext is an ET_DYN file loaded section by section like an ET_REL file */
+static inline bool llext_is_sectioned_et_dyn(const struct llext_loader *ldr,
+					     const struct llext *ext)
+{
+	return IS_ENABLED(CONFIG_ARCH_HAS_LLEXT_ET_DYN_SECTIONS) && ldr->hdr.e_type == ET_DYN &&
+	       !llext_has_et_dyn_image(ext);
+}
+
+/* Loaded address of a VMA in a sectioned ET_DYN file, NULL if not loaded */
+uint8_t *llext_sect_vma_to_addr(struct llext_loader *ldr, struct llext *ext, uintptr_t vma);
+
 
 static inline const char *llext_string(const struct llext_loader *ldr, const struct llext *ext,
 	enum llext_mem mem_idx, unsigned int idx)
@@ -77,7 +111,27 @@ static inline uintptr_t llext_get_reloc_instruction_location(struct llext_loader
 		return (uintptr_t)llext_lookup_vma(ext, rela->r_offset);
 	}
 
+	if (llext_is_sectioned_et_dyn(ldr, ext)) {
+		return (uintptr_t)llext_sect_vma_to_addr(ldr, ext, rela->r_offset);
+	}
+
 	return (uintptr_t) llext_loaded_sect_ptr(ldr, ext, shndx) + rela->r_offset;
+}
+
+/*
+ * Run-time address of the relocated location, used as P by PC-relative
+ * relocations. In a pre-located section this is its link address.
+ */
+static inline uintptr_t llext_get_reloc_link_location(struct llext_loader *ldr,
+						      struct llext *ext,
+						      int shndx,
+						      const elf_rela_t *rela)
+{
+	if (ldr->hdr.e_type == ET_REL) {
+		return (uintptr_t)llext_sect_addr(ldr, ext, shndx) + rela->r_offset;
+	}
+
+	return llext_get_reloc_instruction_location(ldr, ext, shndx, rela);
 }
 
 static inline const char *llext_section_name(const struct llext_loader *ldr,
@@ -146,35 +200,6 @@ int arch_elf_veneer_init(struct llext_loader *ldr, struct llext *ext);
  */
 int llext_reserve_veneers(struct llext_loader *ldr, struct llext *ext,
 			  bool (*needs_veneer)(uint32_t type), size_t size, size_t align);
-
-/**
- * @brief Architecture specific function for local binding relocations
- *
- * @param[in] loader Extension loader data and context
- * @param[in] ext Extension to call function in
- * @param[in] rel Relocation data provided by elf
- * @param[in] sym Corresponding symbol table entry
- * @param[in] rel_addr Address where relocation should be performed
- * @param[in] ldr_parm Loader parameters
- * @returns 0 on success or a negative error code
- */
-int arch_elf_relocate_local(struct llext_loader *loader, struct llext *ext, const elf_rela_t *rel,
-			    const elf_sym_t *sym, uint8_t *rel_addr,
-			    const struct llext_load_param *ldr_parm);
-
-/**
- * @brief Architecture specific function for global binding relocations
- *
- * @param[in] loader Extension loader data and context
- * @param[in] ext Extension to call function in
- * @param[in] rel Relocation data provided by elf
- * @param[in] sym Corresponding symbol table entry
- * @param[in] rel_addr Address where relocation should be performed
- * @param[in] link_addr target address for table-based relocations
- * @returns 0 on success or a negative error code
- */
-int arch_elf_relocate_global(struct llext_loader *loader, struct llext *ext, const elf_rela_t *rel,
-			     const elf_sym_t *sym, uint8_t *rel_addr, const void *link_addr);
 
 #ifdef __cplusplus
 }

@@ -36,17 +36,17 @@ config LLEXT_TYPE_ELF_RELOCATABLE
 
 config LLEXT_TYPE_ELF_SHAREDLIB
 	bool "Shared library ELF file"
-	# Xtensa keeps its own shared library loader
-	depends on XTENSA || \
+	depends on ARCH_HAS_LLEXT_ET_DYN_SECTIONS || \
 		(ARCH_HAS_LLEXT_ET_DYN && TOOLCHAIN_SUPPORTS_LLEXT_ET_DYN && !USERSPACE)
 	help
 	  Build extensions as shared libraries (ELF ET_DYN). The object files
 	  of an extension are linked into a single shared library, which the
 	  loader places in memory as one image.
 
-	  Except on Xtensa, this option cannot be used with USERSPACE: the
-	  loaded image occupies one contiguous memory block, which cannot be
-	  split into memory domain partitions.
+	  The loaded image occupies one contiguous memory block, which cannot
+	  be split into memory domain partitions. With USERSPACE, pre-located
+	  or detached sections, architectures selecting
+	  ARCH_HAS_LLEXT_ET_DYN_SECTIONS load the library section by section.
 
 endchoice
 

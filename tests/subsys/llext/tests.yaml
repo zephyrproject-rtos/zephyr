@@ -54,7 +54,13 @@ tests:
     extra_configs:
       - CONFIG_LLEXT_VENEERS=y
       - CONFIG_LLEXT_STORAGE_WRITABLE=n
-      - CONFIG_LLEXT_RODATA_NO_RELOC=y
+      # Not available with Xtensa shared libraries
+      - arch:arm:CONFIG_LLEXT_RODATA_NO_RELOC=y
+      - arch:riscv:CONFIG_LLEXT_RODATA_NO_RELOC=y
+      - arch:arc:CONFIG_LLEXT_RODATA_NO_RELOC=y
+      - arch:x86:CONFIG_LLEXT_RODATA_NO_RELOC=y
+      - arch:openrisc:CONFIG_LLEXT_RODATA_NO_RELOC=y
+      - arch:hexagon:CONFIG_LLEXT_RODATA_NO_RELOC=y
   llext.readonly.memblk:
     integration_platforms:
       - qemu_cortex_r5          # ARM Cortex-R5 (ARMv7-R ISA)
@@ -73,8 +79,16 @@ tests:
     extra_conf_files: ['no_mem_protection.conf']
     extra_configs:
       - CONFIG_LLEXT_STORAGE_WRITABLE=n
-      - CONFIG_LLEXT_RODATA_NO_RELOC=y
+      # Not available with Xtensa shared libraries
+      - arch:arm:CONFIG_LLEXT_RODATA_NO_RELOC=y
+      - arch:riscv:CONFIG_LLEXT_RODATA_NO_RELOC=y
+      - arch:arc:CONFIG_LLEXT_RODATA_NO_RELOC=y
+      - arch:x86:CONFIG_LLEXT_RODATA_NO_RELOC=y
+      - arch:openrisc:CONFIG_LLEXT_RODATA_NO_RELOC=y
+      - arch:hexagon:CONFIG_LLEXT_RODATA_NO_RELOC=y
       - CONFIG_LLEXT_HEAP_MEMBLK=y
+      # An ET_DYN image is aligned to its most aligned section
+      - arch:xtensa:CONFIG_LLEXT_HEAP_MEMBLK_BLOCK_SIZE=512
   llext.readonly_mpu:
     integration_platforms:
       - qemu_cortex_r5          # ARM Cortex-R5 (ARMv7-R ISA)
@@ -239,6 +253,8 @@ tests:
     extra_configs:
       - CONFIG_LLEXT_STORAGE_WRITABLE=y
       - CONFIG_LLEXT_HEAP_MEMBLK=y
+      # An ET_DYN image is aligned to its most aligned section
+      - arch:xtensa:CONFIG_LLEXT_HEAP_MEMBLK_BLOCK_SIZE=512
   llext.writable_relocatable:
     arch_allow:
       - arm

@@ -106,130 +106,128 @@ static void update_got_entry(elf_word *got_entry, uintptr_t addr)
 	}
 }
 
-static int xtensa_elf_relocate(struct llext_loader *ldr, struct llext *ext,
-			       const elf_rela_t *rel, uintptr_t addr,
-			       uint8_t *loc, int type, uint32_t stb,
-			       const struct llext_load_param *ldr_parm)
+/*
+ * The word holds a VMA in the ELF file. Move it by the offset at which the
+ * section it points into was placed.
+ */
+static int xtensa_relocate_relative(struct llext_loader *ldr, struct llext *ext,
+				    elf_word *got_entry)
 {
-	elf_word *got_entry = (elf_word *)loc;
+	elf_word vma = read_got_entry(got_entry);
+	unsigned int sh_ndx;
 
-	switch (type) {
-	case R_XTENSA_RELATIVE:
-		if (ldr_parm->pre_located) {
-			/* Relative relocations are already correct in the pre-located case */
+	for (sh_ndx = 0; sh_ndx < ext->sect_cnt; sh_ndx++) {
+		const elf_shdr_t *shdr = ext->sect_hdrs + sh_ndx;
+
+		if ((shdr->sh_flags & SHF_ALLOC) != 0U && shdr->sh_addr <= vma &&
+		    vma - shdr->sh_addr < shdr->sh_size) {
 			break;
 		}
+	}
 
-		elf_word got_entry_read = read_got_entry(got_entry);
+	/* A pointer may also point just past the end of a section */
+	for (unsigned int i = 0; sh_ndx == ext->sect_cnt && i < ext->sect_cnt; i++) {
+		const elf_shdr_t *shdr = ext->sect_hdrs + i;
 
-		/* Relocate a local symbol: Xtensa specific. Seems to only be used with PIC */
-		unsigned int sh_ndx;
-
-		for (sh_ndx = 0; sh_ndx < ext->sect_cnt; sh_ndx++) {
-			if (ext->sect_hdrs[sh_ndx].sh_addr <= got_entry_read &&
-			    got_entry_read < ext->sect_hdrs[sh_ndx].sh_addr +
-						     ext->sect_hdrs[sh_ndx].sh_size) {
-				break;
-			}
+		if ((shdr->sh_flags & SHF_ALLOC) != 0U && shdr->sh_size != 0U &&
+		    vma - shdr->sh_addr == shdr->sh_size) {
+			sh_ndx = i;
 		}
+	}
 
-		if (sh_ndx == ext->sect_cnt) {
-			LOG_ERR("%#x not found in any of the sections", got_entry_read);
-			return -ENOENT;
+	if (sh_ndx == ext->sect_cnt) {
+		LOG_ERR("%#x not found in any of the sections", vma);
+		return -ENOENT;
+	}
+
+	uintptr_t base = (uintptr_t)llext_sect_addr(ldr, ext, sh_ndx);
+	uintptr_t sh_addr = ext->sect_hdrs[sh_ndx].sh_addr;
+
+	if (base == 0U) {
+		LOG_ERR("section %u of %#x is not loaded", sh_ndx, vma);
+		return -ENOEXEC;
+	}
+
+	/* Pre-located sections are already in place */
+	if (base != sh_addr) {
+		update_got_entry(got_entry, vma - sh_addr + base);
+	}
+
+	return 0;
+}
+
+int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *rel,
+		      const elf_shdr_t *shdr)
+{
+	uint8_t *loc = (uint8_t *)llext_get_reloc_instruction_location(ldr, ext, shdr->sh_info,
+									rel);
+	const uintptr_t pc = llext_get_reloc_link_location(ldr, ext, shdr->sh_info, rel);
+	elf_word *got_entry = (elf_word *)loc;
+	int type = ELF32_R_TYPE(rel->r_info);
+	uintptr_t link_addr;
+	const char *name;
+	elf_sym_t sym;
+	int ret;
+
+	switch (type) {
+	case R_XTENSA_NONE:
+	case R_XTENSA_ASM_EXPAND:
+		return 0;
+	case R_XTENSA_RELATIVE:
+		if (llext_has_et_dyn_image(ext)) {
+			update_got_entry(got_entry, read_got_entry(got_entry) + rel->r_addend +
+						    llext_et_dyn_bias(ext));
+			return 0;
 		}
-
-		update_got_entry(got_entry,
-				 got_entry_read +
-					 (uintptr_t)llext_loaded_sect_ptr(ldr, ext, sh_ndx) -
-					 ext->sect_hdrs[sh_ndx].sh_addr);
-		break;
+		return xtensa_relocate_relative(ldr, ext, got_entry);
+	case R_XTENSA_32:
 	case R_XTENSA_GLOB_DAT:
 	case R_XTENSA_JMP_SLOT:
-		if (stb == STB_GLOBAL) {
-			update_got_entry(got_entry, addr);
-		}
-		break;
-	case R_XTENSA_32:
-		/* Used for both LOCAL and GLOBAL bindings */
-		update_got_entry(got_entry, read_got_entry(got_entry) + addr);
-		break;
 	case R_XTENSA_SLOT0_OP:
-		/* Apparently only actionable with LOCAL bindings */
-		;
-		elf_sym_t rsym;
-		int ret = llext_read_symbol(ldr, ext, rel, &rsym);
-
-		if (ret) {
-			LOG_ERR("Failed to read a symbol table entry, LLEXT linking might fail.");
-			return ret;
-		}
-
-		/*
-		 * So far in all observed use-cases
-		 * llext_loaded_sect_ptr(ldr, ext, rsym.st_shndx) was already
-		 * available as the "addr" argument of this function, supplied
-		 * by arch_elf_relocate_local() from its non-STT_SECTION branch.
-		 */
-		uintptr_t link_addr = (uintptr_t)llext_loaded_sect_ptr(ldr, ext, rsym.st_shndx) +
-			rsym.st_value + rel->r_addend;
-		ssize_t value = (link_addr - (((uintptr_t)got_entry + 3) & ~3)) >> 2;
-
-		r_xtensa_slot0_op_relocate(rel, loc, value);
-
-		break;
-	case R_XTENSA_ASM_EXPAND:
-		/* Nothing to do */
 		break;
 	default:
 		LOG_DBG("Unsupported relocation type %u", type);
-
 		return 0;
+	}
+
+	ret = llext_read_symbol(ldr, ext, rel, &sym);
+	if (ret != 0) {
+		LOG_ERR("Could not read symbol from binary!");
+		return ret;
+	}
+
+	name = llext_symbol_name(ldr, ext, &sym);
+	if (name == NULL) {
+		LOG_ERR("out of bounds string table index %u for symbol name", sym.st_name);
+		return -ENOEXEC;
+	}
+
+	ret = llext_lookup_symbol(ldr, ext, &link_addr, rel, &sym, name, shdr);
+	if (ret != 0) {
+		LOG_ERR("Could not find symbol %s!", name);
+		return ret;
+	}
+
+	switch (type) {
+	case R_XTENSA_32:
+		/* The addend may be in place, in r_addend or split between them */
+		update_got_entry(got_entry, read_got_entry(got_entry) + link_addr + rel->r_addend);
+		break;
+	case R_XTENSA_GLOB_DAT:
+	case R_XTENSA_JMP_SLOT:
+		update_got_entry(got_entry, link_addr + rel->r_addend);
+		break;
+	case R_XTENSA_SLOT0_OP:
+		link_addr += rel->r_addend;
+		r_xtensa_slot0_op_relocate(rel, loc,
+					   (ssize_t)(link_addr - ((pc + 3) & ~3)) >> 2);
+		break;
+	default:
+		break;
 	}
 
 	LOG_DBG("Applied relocation to %#x type %u at %p",
 		*(uint32_t *)((uintptr_t)got_entry & ~3), type, (void *)got_entry);
 
 	return 0;
-}
-
-/**
- * @brief Architecture specific function for STB_LOCAL ELF relocations
- */
-int arch_elf_relocate_local(struct llext_loader *ldr, struct llext *ext, const elf_rela_t *rel,
-			    const elf_sym_t *sym, uint8_t *rel_addr,
-			    const struct llext_load_param *ldr_parm)
-{
-	int type = ELF32_R_TYPE(rel->r_info);
-	uintptr_t sh_addr;
-
-	if (ELF_ST_TYPE(sym->st_info) == STT_SECTION) {
-		elf_shdr_t *shdr = ext->sect_hdrs + sym->st_shndx;
-
-		/* shdr->sh_addr is NULL when not built for a specific address */
-		sh_addr = shdr->sh_addr &&
-			(!ldr_parm->section_detached || !ldr_parm->section_detached(shdr)) ?
-			shdr->sh_addr : (uintptr_t)llext_loaded_sect_ptr(ldr, ext, sym->st_shndx);
-	} else {
-		sh_addr = ldr->sects[LLEXT_MEM_TEXT].sh_addr;
-	}
-
-	return xtensa_elf_relocate(ldr, ext, rel, sh_addr, rel_addr, type,
-				   ELF_ST_BIND(sym->st_info), ldr_parm);
-}
-
-/**
- * @brief Architecture specific function for STB_GLOBAL ELF relocations
- */
-int arch_elf_relocate_global(struct llext_loader *ldr, struct llext *ext, const elf_rela_t *rel,
-			     const elf_sym_t *sym, uint8_t *rel_addr, const void *link_addr)
-{
-	int type = ELF32_R_TYPE(rel->r_info);
-
-	/* For global relocations we expect the initial value for R_XTENSA_RELATIVE to be zero */
-	if (type == R_XTENSA_RELATIVE && *(elf_word *)rel_addr) {
-		LOG_WRN("global: non-zero relative value %#x", *(elf_word *)rel_addr);
-	}
-
-	return xtensa_elf_relocate(ldr, ext, rel, (uintptr_t)link_addr, rel_addr, type,
-				   ELF_ST_BIND(sym->st_info), NULL);
 }

@@ -297,6 +297,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 {
 	const uint32_t type = ELF32_R_TYPE(rel->r_info);
 	const uintptr_t loc = llext_get_reloc_instruction_location(ldr, ext, shdr->sh_info, rel);
+	const uintptr_t pc = llext_get_reloc_link_location(ldr, ext, shdr->sh_info, rel);
 	elf_sym_t sym;
 	const char *sym_name;
 	uintptr_t sym_addr;
@@ -342,7 +343,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 		*(uint8_t *)loc = (uint8_t)val;
 		break;
 	case R_HEX_32_PCREL:
-		sys_put_le32(val - (uint32_t)loc, (uint8_t *)loc);
+		sys_put_le32(val - (uint32_t)pc, (uint8_t *)loc);
 		break;
 	case R_HEX_LO16:
 		hexagon_patch(loc, HEXAGON_LO_MASK, val);
@@ -357,7 +358,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 	case R_HEX_B9_PCREL:
 	case R_HEX_B7_PCREL: {
 		const struct hexagon_branch_field *field = hexagon_branch_lookup(type);
-		int32_t off = (int32_t)(val - (uint32_t)loc);
+		int32_t off = (int32_t)(val - (uint32_t)pc);
 
 #ifdef CONFIG_LLEXT_VENEERS
 		if (type == R_HEX_B22_PCREL && sym.st_shndx == SHN_UNDEF &&
@@ -370,7 +371,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 			}
 			LOG_DBG("%s: %#x -> veneer %p -> %#x", sym_name, (uint32_t)loc,
 				(void *)veneer, val);
-			off = (int32_t)((uint32_t)(uintptr_t)veneer - (uint32_t)loc);
+			off = (int32_t)((uint32_t)(uintptr_t)veneer - (uint32_t)pc);
 		}
 #endif
 		if (!IS_ALIGNED(off, BIT(HEXAGON_INSN_SHIFT)) ||
@@ -389,18 +390,18 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 	case R_HEX_B9_PCREL_X:
 	case R_HEX_B7_PCREL_X:
 		hexagon_patch(loc, hexagon_branch_lookup(type)->mask,
-			      HEXAGON_EXT_LOW(val - (uint32_t)loc));
+			      HEXAGON_EXT_LOW(val - (uint32_t)pc));
 		break;
 
 	case R_HEX_B32_PCREL_X:
-		hexagon_patch(loc, HEXAGON_X26_MASK, (val - (uint32_t)loc) >> HEXAGON_EXT_SHIFT);
+		hexagon_patch(loc, HEXAGON_X26_MASK, (val - (uint32_t)pc) >> HEXAGON_EXT_SHIFT);
 		break;
 	case R_HEX_32_6_X:
 		hexagon_patch(loc, HEXAGON_X26_MASK, val >> HEXAGON_EXT_SHIFT);
 		break;
 
 	case R_HEX_6_PCREL_X:
-		val -= (uint32_t)loc;
+		val -= (uint32_t)pc;
 		__fallthrough;
 	case R_HEX_6_X:
 	case R_HEX_8_X:
