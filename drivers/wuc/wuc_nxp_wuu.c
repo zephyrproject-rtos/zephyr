@@ -221,7 +221,7 @@ static int mcux_wuu_init(const struct device *dev)
 	return pm_device_driver_init(dev, mcux_wuu_pm_action);
 }
 
-static struct mcux_wuu_config wuu_config = {
+static const struct mcux_wuu_config wuu_config = {
 	.base = (WUU_Type *)DT_REG_ADDR(DT_DRV_INST(0)),
 	.irqn = DT_IRQN(DT_DRV_INST(0)),
 };
