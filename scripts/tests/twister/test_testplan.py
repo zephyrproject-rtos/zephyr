@@ -2470,3 +2470,33 @@ def test_testplan_check_dut_shields(caplog, dut_shields, dut_platform, expected_
     testplan._check_dut_shields(dut)
 
     assert ('does not support platform' in caplog.text) == expected_warning
+
+
+@pytest.mark.parametrize(
+    ('mounted_shield', 'platform', 'dut_platform', 'expected_shields'),
+    [
+        ([], ['board1/soc1'], 'board1/soc1', ['shield1']),
+        (['shield2'], ['board1/soc1'], 'board1/soc1', ['shield1', 'shield2']),
+        (['shield2', 'shield3'], ['board1'], 'board1/soc1', ['shield1', 'shield2', 'shield3']),
+        (['shield2'], ['board1/soc1'], 'board2/soc2', ['shield1']),
+        (['shield2'], ['board1/soc1'], None, ['shield1']),
+        (['shield2'], ['unknown_board'], 'board1/soc1', ['shield1']),
+    ],
+    ids=['no mounted shield', 'selected platform', 'platform alias', 'other platform',
+         'no DUT platform', 'unknown platform'],
+)
+def test_testplan_add_mounted_shields(mounted_shield, platform, dut_platform, expected_shields):
+    testplan = TestPlan(env=mock_twister_env())
+    testplan.options = mock.Mock(mounted_shield=mounted_shield, platform=platform)
+    platform1 = mock.Mock(aliases=['board1/soc1', 'board1'])
+    platform1.name = 'board1/soc1'
+    platform2 = mock.Mock(aliases=['board2/soc2', 'board2'])
+    platform2.name = 'board2/soc2'
+    testplan.platforms = [platform1, platform2]
+    hwmap_shields = ['shield1']
+    dut = mock.Mock(platform=dut_platform, shields=hwmap_shields)
+
+    testplan._add_mounted_shields(dut)
+
+    assert dut.shields == expected_shields
+    assert hwmap_shields == ['shield1']

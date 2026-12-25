@@ -540,6 +540,7 @@ class TestPlan:
                 p := self.get_platform(d.platform)
             ):
                 d.platform = p.name
+            self._add_mounted_shields(d)
             self._check_dut_shields(d)
 
     def get_all_tests(self):
@@ -1004,6 +1005,16 @@ class TestPlan:
         # A board target listed without revision applies to all board revisions
         targets.update(re.sub(r"@[^/]+", "", target) for target in list(targets))
         return targets
+
+    def _add_mounted_shields(self, dut) -> None:
+        """Add the shields given with --mounted-shield to a DUT of the selected platform."""
+        if not self.options.mounted_shield:
+            return
+        # --mounted-shield is only accepted with exactly one platform
+        platform = self.get_platform(self.options.platform[0])
+        if platform is not None and dut.platform == platform.name:
+            # DUTs of the same hardware map entry share the list, do not modify it
+            dut.shields = [*dut.shields, *self.options.mounted_shield]
 
     def _check_dut_shields(self, dut) -> None:
         """Warn about mounted shields that do not support the platform of the DUT."""

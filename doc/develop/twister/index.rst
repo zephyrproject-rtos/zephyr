@@ -1815,6 +1815,18 @@ The mounted shields are listed in the hardware map file:
         runner: jlink
         serial: /dev/ttyACM0
 
+They can also be given with the ``--mounted-shield`` option, which can be used multiple
+times. This is needed with ``--device-serial`` and ``--device-serial-pty``, which do not
+use a hardware map. The option requires exactly one ``-p``/``--platform`` and applies to
+all boards of this platform. It does not build anything with the shield, so ``SHIELD``
+must still be set:
+
+.. code-block:: bash
+
+   west twister -p mimxrt595_evk/mimxrt595s/cm33 --device-testing \
+       --device-serial /dev/ttyACM0 -T samples/drivers/display \
+       -x SHIELD=g1120b0mipi --mounted-shield g1120b0mipi
+
 Twister also uses these optional fields of the :file:`shield.yml` file of the required
 shields, with or without device testing:
 

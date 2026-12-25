@@ -584,6 +584,7 @@ _west_twister() {
   '(-X --fixture)'{-X,--fixture}'[fixture]:fixture:'
   '(-H --footprint-threshold)'{-H,--footprint-threshold}'[footprint threshold]:threshold:'
   '--level[level]:level:'
+  '*--mounted-shield[shield mounted on the boards]:shield:'
   '--pytest-args[pytest args]:args:'
   '--report-name[report name]:name:'
   '--report-suffix[report suffix]:suffix:'
