@@ -9,6 +9,7 @@
 #include <freq.h>
 #include <common/mem.h>
 #include <amlogic/meson-g12b-a311d.dtsi>
+#include <zephyr/dt-bindings/adc/adc.h>
 
 / {
 	compatible = "khadas,vim3", "amlogic,a311d";
@@ -57,4 +58,26 @@
 
 &uart_ao {
 	status = "okay";
+};
+
+&saradc {
+	status = "okay";
+
+	channel@0 {
+		reg = <0>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_VDD_1";
+		zephyr,vref-mv = <1800>;
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,resolution = <12>;
+	};
+
+	channel@3 {
+		reg = <3>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_VDD_1";
+		zephyr,vref-mv = <1800>;
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,resolution = <12>;
+	};
 };

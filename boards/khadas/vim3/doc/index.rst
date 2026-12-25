@@ -88,6 +88,10 @@ Zephyr enables the ``uart_ao`` bus clock and uses the 24 MHz crystal for
 baud generation. Boot firmware must configure the UART pin mux and leave
 the crystal and parent clocks running.
 
+On the 40-pin GPIO header, pin 10 (``ADC_CH0``) connects to ``saradc`` channel 0
+and pin 12 (``ADC_CH3``) connects to channel 3. Both inputs accept 0 to 1.8 V.
+Do not apply 3.3 V. Use the :zephyr:code-sample:`adc_dt` sample to read them.
+
 Programming and Debugging
 *************************
 
