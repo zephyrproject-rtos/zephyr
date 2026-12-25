@@ -28,6 +28,7 @@ GDATA(z_arm_undef_stack)
 GDATA(z_interrupt_stacks)
 GDATA(z_arm_svc_stack)
 GDATA(z_arm_sys_stack)
+GDATA(z_arm_irq_scratch)
 
 #else
 

@@ -36,7 +36,7 @@ SECTION_SUBSEC_FUNC(TEXT, _reset_section, z_arm_reset)
 SECTION_SUBSEC_FUNC(TEXT, _reset_section, __start)
 
     ldr r5, =(z_arm_fiq_stack + CONFIG_ARMV5_FIQ_STACK_SIZE)
-    ldr r6, =(z_interrupt_stacks + CONFIG_ISR_STACK_SIZE)
+    ldr r6, =z_arm_irq_scratch
     ldr r7, =(z_arm_abort_stack + CONFIG_ARMV5_EXCEPTION_STACK_SIZE)
     ldr r8, =(z_arm_undef_stack + CONFIG_ARMV5_EXCEPTION_STACK_SIZE)
     ldr r9, =(z_arm_svc_stack + CONFIG_ARMV5_SVC_STACK_SIZE)
@@ -50,7 +50,10 @@ SECTION_SUBSEC_FUNC(TEXT, _reset_section, __start)
     msr CPSR_c, #(MODE_FIQ | I_BIT | F_BIT)
     mov sp, r5
 
-    /* IRQ mode stack */
+    /*
+     * IRQ mode: only the entry code uses sp_irq, as a scratch area for
+     * r0-r3. The handlers run in SYS mode on z_interrupt_stacks.
+     */
     msr CPSR_c, #(MODE_IRQ | I_BIT | F_BIT)
     mov sp, r6
 

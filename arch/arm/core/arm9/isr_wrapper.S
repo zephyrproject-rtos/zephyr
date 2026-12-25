@@ -36,7 +36,8 @@ SECTION_FUNC(TEXT, _isr_wrapper)
 
 	/*
 	 * Store r0-r3, r12, lr into the stack to construct an exception
-	 * stack frame.
+	 * stack frame. r0-r3 go through the scratch area at sp_irq
+	 * (z_arm_irq_scratch) until the switch to SYS mode.
 	 */
 	stm sp, {r0-r3}
 	mov r1, lr
