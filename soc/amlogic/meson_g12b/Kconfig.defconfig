@@ -9,4 +9,7 @@ configdefault NUM_IRQS
 configdefault SYS_CLOCK_HW_CYCLES_PER_SEC
 	default $(dt_node_int_prop_int,/timer,clock-frequency)
 
+configdefault CLOCK_CONTROL
+	default y if DT_HAS_AMLOGIC_G12B_CLKC_ENABLED
+
 endif # SOC_A311D
