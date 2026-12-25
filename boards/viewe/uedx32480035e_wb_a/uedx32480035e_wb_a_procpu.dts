@@ -79,7 +79,7 @@
 			width = <320>;
 			height = <480>;
 			rgb-is-inverted;
-			color-invert;
+			display-inversion;
 			/*
 			 * Vendor init sequence from BOARD_VIEWE_UEDX32480035E_WB_A.h
 			 */
@@ -90,7 +90,8 @@
 			doca = [40 8a 00 00 29 19 a5 33];
 			pgc = [f0 19 20 10 11 0a 46 44 57 09 1a 1b 2a 2d];
 			ngc = [f0 12 1a 0a 0c 18 45 44 56 3f 15 11 24 26];
-			madctl = <0x48>;
+			h-mirror;
+			red-blue-swap;
 			status = "okay";
 		};
 	};

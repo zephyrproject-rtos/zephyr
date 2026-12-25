@@ -302,9 +302,9 @@ zephyr_udc0: &usbotg_fs {
 
 					x-offset = <0>;
 					y-offset = <0>;
+					display-inversion;
 					vcom = <0x1f>;
 					gctrl = <0x35>;
-					mdac = <0x00>;
 					lcm = <0x2c>;
 					gamma = <0x01>;
 					porch-param = [0c 0c 00 33 33];

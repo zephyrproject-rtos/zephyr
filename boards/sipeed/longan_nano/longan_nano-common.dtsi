@@ -87,12 +87,12 @@
 		lcd0: lcd@0 {
 			compatible = "sitronix,st7735r";
 			reg = <0>;
-			width = <160>;
-			height = <80>;
-			inversion-on;
+			width = <80>;
+			height = <160>;
+			display-inversion;
 			rgb-is-inverted;
-			x-offset = <1>;
-			y-offset = <26>;
+			x-offset = <26>;
+			y-offset = <1>;
 			pwctr1 = [62 02 04];
 			pwctr2 = [c0];
 			pwctr3 = [0d 00];
@@ -106,7 +106,9 @@
 			gamctrp1 = [10 0e 02 03 0e 07 02 07 0a 12 27 37 00 0d 0e 10];
 			gamctrn1 = [10 0e 03 03 0f 06 02 08 0a 13 26 36 00 0d 0e 10];
 			colmod = <5>;
-			madctl = <120>;
+			rotation = <90>;
+			red-blue-swap;
+			bottom-top-refresh;
 			caset = [00 01 00 a0];
 			raset = [00 1a 00 69];
 

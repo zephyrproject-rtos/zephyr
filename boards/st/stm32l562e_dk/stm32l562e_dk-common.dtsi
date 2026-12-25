@@ -101,10 +101,10 @@
 					height = <240>;
 					x-offset = <0>;
 					y-offset = <0>;
+					display-inversion;
 					vcom = <0x1f>;
 					gctrl = <0x35>;
 					vdvs = <0x20>;
-					mdac = <0x00>;
 					gamma = <0x01>;
 					pixel-format = "rgb565x";
 					lcm = <0x2c>;

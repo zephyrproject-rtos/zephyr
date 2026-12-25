@@ -97,11 +97,9 @@
 					vcom = <0x1f>;
 					gctrl = <0x35>;
 					vdvs = <0x20>;
-					mdac = <0x00>;
 					gamma = <0x01>;
 					pixel-format = "rgb565";
 					lcm = <0x2c>;
-					inversion-off;
 					porch-param = [0c 0c 00 33 33];
 					cmd2en-param = [5a 69 02 00];
 					pwctrl1-param = [a4 a1];

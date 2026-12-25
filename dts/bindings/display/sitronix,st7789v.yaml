@@ -53,8 +53,8 @@ properties:
   inversion-off:
     type: boolean
     description: |
-      Turns the inversion off, which is on without this property, unless
-      display-inversion is present.
+      Keeps the inversion off, also with display-inversion. The inversion
+      is off unless display-inversion is present; drop this property.
 
   porch-param:
     type: uint8-array
