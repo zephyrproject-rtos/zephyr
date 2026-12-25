@@ -270,6 +270,27 @@ struct lora_modem_config_gfsk {
 	/** Length of the preamble in bytes, at most @ref LORA_GFSK_PREAMBLE_MAX */
 	uint16_t preamble_len;
 
+	/**
+	 * Optional. Preamble bytes the receiver must find before it looks for
+	 * the sync word; 0 leaves the choice to the driver.
+	 *
+	 * A longer detector triggers less often on noise, after which the
+	 * receiver can match the sync word on noise and miss a packet while it
+	 * takes in one that is not there. It needs a longer preamble. A driver
+	 * shortens the detector to the longest one it has, and to
+	 * @ref preamble_len; without a preamble, the choice is left to the
+	 * driver. Not every driver supports it: one that does not ignores it.
+	 */
+	uint8_t preamble_detect_len;
+
+	/**
+	 * Errors the preamble detector tolerates, in chips of a quarter bit,
+	 * 0 included, when @a preamble_detect_len is set; otherwise the driver
+	 * chooses it too. A driver that cannot set it ignores it, and one that
+	 * can refuses a tolerance it cannot set with -EINVAL.
+	 */
+	uint8_t preamble_detect_tol;
+
 	/** TX-power in dBm to use for transmission */
 	int8_t tx_power;
 

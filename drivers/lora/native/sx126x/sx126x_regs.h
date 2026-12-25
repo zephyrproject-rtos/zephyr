@@ -155,6 +155,9 @@
 
 /* GFSK packet parameter fields (for SET_PACKET_PARAMS) */
 #define SX126X_GFSK_PREAMBLE_DETECT_8_BITS 0x04
+/* Detector of 1 to 4 bytes */
+#define SX126X_GFSK_PREAMBLE_DETECT_BYTES(n) ((uint8_t)(0x03 + (n)))
+#define SX126X_GFSK_PREAMBLE_DETECT_MAX      4U
 #define SX126X_GFSK_ADDR_FILTER_OFF        0x00
 #define SX126X_GFSK_PKT_VAR_LEN            0x01
 #define SX126X_GFSK_PKT_FIX_LEN            0x00

@@ -149,9 +149,14 @@ int sx126x_set_gfsk_packet_params(const struct device *dev,
 				  const struct lora_modem_config_gfsk *gfsk, uint8_t payload_len)
 {
 	uint8_t buf[9];
+	uint16_t detect;
 
 	sys_put_be16(gfsk->preamble_len * BITS_PER_BYTE, &buf[0]);
-	buf[2] = SX126X_GFSK_PREAMBLE_DETECT_8_BITS;
+	/* A detector no longer than the radio has, nor than the preamble */
+	detect = MIN(MIN(gfsk->preamble_detect_len, SX126X_GFSK_PREAMBLE_DETECT_MAX),
+		     MAX(gfsk->preamble_len, 1U));
+	buf[2] = (detect != 0U) ? SX126X_GFSK_PREAMBLE_DETECT_BYTES(detect)
+				: SX126X_GFSK_PREAMBLE_DETECT_8_BITS;
 	buf[3] = gfsk->sync_word_len * BITS_PER_BYTE;
 	buf[4] = SX126X_GFSK_ADDR_FILTER_OFF;
 	buf[5] = gfsk->fixed_len ? SX126X_GFSK_PKT_FIX_LEN : SX126X_GFSK_PKT_VAR_LEN;

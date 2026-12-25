@@ -123,6 +123,10 @@ Libraries / Subsystems
     length while they are sent and received, through
     :c:member:`lora_modem_config_gfsk.tx_fill_cb` and
     :c:member:`lora_modem_config_gfsk.rx_drain_cb`.
+  * A GFSK configuration can set the length and tolerance of the preamble detector, through
+    :c:member:`lora_modem_config_gfsk.preamble_detect_len` and
+    :c:member:`lora_modem_config_gfsk.preamble_detect_tol`. The native SX126x driver
+    takes the length; the other drivers ignore them.
 
 * LoRaWAN
 
