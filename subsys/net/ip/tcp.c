@@ -1885,6 +1885,80 @@ static int tcp_send_queued_data(struct tcp *conn)
 	return ret;
 }
 
+/* The peer opened its zero window again with an ACK of no new data. An ACK
+ * of new data sends the queued data that is not sent yet, but a window
+ * update alone does not, so send it here. Without this send, the data waits
+ * for a later event, such as a new write of the application or the
+ * retransmission timer:
+ * - If the zero window lasted longer than the RTO, tcp_resend_data() found
+ *   nothing that it could send, and the timer stopped.
+ * - If the timer runs, tcp_resend_data() treats the data as lost when the
+ *   timer expires, although nothing was lost: it backs off the RTO, sets
+ *   TCP_DATA_MODE_RESEND and, with congestion avoidance, drops the
+ *   congestion window.
+ * In TCP_DATA_MODE_RESEND, tcp_send_queued_data() sends nothing: the loss
+ * recovery chooses what to send.
+ */
+static void tcp_send_after_zero_window(struct tcp *conn)
+{
+	bool idle;
+
+	/* The states in which tcp_resend_data() sends data */
+	if ((conn->state != TCP_ESTABLISHED) && (conn->state != TCP_CLOSE_WAIT)) {
+		return;
+	}
+
+	if (conn->send_data_total == 0) {
+		return;
+	}
+
+	/* No data in flight for the stack: the peer has acknowledged all the
+	 * data sent, or after an RTO the stack has set unacked_len to 0 to send
+	 * the data again from conn->seq (tcp_resend_data() keeps it at 0 when it
+	 * finds nothing that it can send).
+	 */
+	idle = (conn->unacked_len == 0);
+
+#ifdef CONFIG_NET_TCP_FAST_RETRANSMIT
+	/* Each ACK of no new data with no payload counts as a
+	 * duplicate ACK while data is queued, for example the answers to the
+	 * zero window probes. With no data in flight, these ACKs must not
+	 * start a fast retransmit: when the peer has acknowledged all the data
+	 * sent, they are not duplicate ACKs (RFC 5681, section 2: the sender
+	 * must have outstanding data), and after an RTO, duplicate ACKs of the
+	 * data sent before it must not start a fast retransmit (RFC 6582,
+	 * sections 3.2 and 4). So the count starts again here. The duplicate
+	 * ACK code later in tcp_in() then counts this window
+	 * update, if it has no payload, as the first duplicate ACK. Without
+	 * the clear, after two probe answers the window update would be the
+	 * third duplicate ACK, and a fast retransmit would send the data of
+	 * this send again.
+	 */
+	if (idle) {
+		conn->dup_ack_cnt = 0;
+	}
+#endif
+
+	/* Unlike on an ACK of new data, a send error does not close the
+	 * connection here: the retransmission timer runs after this call, tries
+	 * again, and closes the connection after the last retry.
+	 */
+	(void)tcp_send_queued_data(conn);
+
+	/* Start the retransmission timer for the first data in flight
+	 * (RFC 6298, section 5.1). A timer that runs at this point does not
+	 * time data in flight: for example, the ACK that closed the window or
+	 * the close of the application started it for the queued data. If that
+	 * timer continued, the data would get only the time that is left, and
+	 * a window update near its end would cause a false RTO.
+	 */
+	if (idle && (conn->unacked_len > 0)) {
+		conn->send_data_retries = 0;
+		k_work_reschedule_for_queue(&tcp_work_q, &conn->send_data_timer,
+					    K_MSEC(TCP_RTO_MS));
+	}
+}
+
 static void tcp_cleanup_recv_queue(struct k_work *work)
 {
 	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
@@ -2945,6 +3019,7 @@ static enum net_verdict tcp_in(struct tcp *conn, struct net_pkt *pkt)
 	int ret;
 	int close_status = 0;
 	enum net_verdict verdict = NET_DROP;
+	uint32_t prev_send_win;
 
 	if (th) {
 		/* Currently we ignore ECN and CWR flags */
@@ -3025,6 +3100,7 @@ static enum net_verdict tcp_in(struct tcp *conn, struct net_pkt *pkt)
 	}
 
 	if (th) {
+		prev_send_win = conn->send_win;
 		conn->send_win = ntohs(th_win(th));
 		if (conn->send_win > conn->send_win_max) {
 			NET_DBG("Lowering send window from %u to %u",
@@ -3042,6 +3118,14 @@ static enum net_verdict tcp_in(struct tcp *conn, struct net_pkt *pkt)
 			}
 		} else {
 			(void)k_work_cancel_delayable(&conn->persist_timer);
+
+			/* An ACK of new data sends the queued data and starts the
+			 * retransmission timer again later in this function.
+			 */
+			if ((prev_send_win == 0) &&
+			    (net_tcp_seq_cmp(th_ack(th), conn->seq) == 0)) {
+				tcp_send_after_zero_window(conn);
+			}
 		}
 
 		if (tcp_window_full(conn)) {
@@ -3316,8 +3400,12 @@ next_state:
 			}
 		}
 #endif
-		NET_ASSERT((conn->send_data_total == 0) ||
-			   k_work_delayable_is_pending(&conn->send_data_timer),
+		/* An ACK of new data starts the retransmission timer again
+		 * below, also when a zero window has stopped it.
+		 */
+		NET_ASSERT((conn->send_data_total == 0) || (conn->send_win == 0) ||
+			   k_work_delayable_is_pending(&conn->send_data_timer) ||
+			   (th && (net_tcp_seq_cmp(th_ack(th), conn->seq) > 0)),
 			   "conn: %p, Missing a subscription "
 				"of the send_data queue timer", conn);
 
