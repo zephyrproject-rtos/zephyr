@@ -41,9 +41,18 @@ set_source_files_properties(${ZEPHYR_BASE}/subsys/bluetooth/host/scan.c
   DIRECTORY ${ZEPHYR_BASE}/subsys/bluetooth/host
   PROPERTIES COMPILE_DEFINITIONS bt_hci_le_adv_ext_report=real_bt_hci_le_adv_ext_report)
 
-# src/test_aux_connect_preempt.c recognizes the AUX_CONNECT_RSP in its own
-# radio_pkt_tx_set(), which hands the packet on to the one of the radio HAL
+# src/test_aux_connect_preempt.c recognizes the AUX_CONNECT_RSP, and can change
+# its TargetA, in its own radio_pkt_tx_set(), which hands the packet on to the
+# one of the radio HAL
 set_source_files_properties(
   ${ZEPHYR_BASE}/subsys/bluetooth/controller/ll_sw/nordic/hal/nrf5/radio/radio.c
   DIRECTORY ${ZEPHYR_BASE}/subsys/bluetooth/controller/ll_sw/nordic
   PROPERTIES COMPILE_DEFINITIONS radio_pkt_tx_set=real_radio_pkt_tx_set)
+
+# src/test_aux_connect_preempt.c reads the LE Enhanced Connection Complete event
+# of a central in its own hci_evt_encode(), which calls the one of the HCI of
+# the Controller first
+set_source_files_properties(
+  ${ZEPHYR_BASE}/subsys/bluetooth/controller/hci/hci.c
+  DIRECTORY ${ZEPHYR_BASE}/subsys/bluetooth/controller
+  PROPERTIES COMPILE_DEFINITIONS hci_evt_encode=real_hci_evt_encode)
