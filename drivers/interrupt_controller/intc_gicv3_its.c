@@ -496,13 +496,13 @@ static uint32_t its_update_cmd_completed(struct gicv3_its_data *data)
 
 #define ITS_CMD_WAIT_ATTEMPTS 1000000U
 
-static int its_post_command(struct gicv3_its_data *data, struct its_cmd_block *cmd)
+/* Queue a command and return the ticket to pass to its_wait_command(). */
+static int its_queue_command(struct gicv3_its_data *data, struct its_cmd_block *cmd,
+			     uint64_t *ticket)
 {
 	struct its_cmd_block *cmd_entry;
-	uint64_t wr_idx, rd_idx, idx, ticket;
 	k_spinlock_key_t key;
 	unsigned int count = ITS_CMD_WAIT_ATTEMPTS;
-	bool done;
 
 	if ((data->cmd_base == NULL) || (data->cmd_write == NULL)) {
 		return -ENODEV;
@@ -544,49 +544,82 @@ static int its_post_command(struct gicv3_its_data *data, struct its_cmd_block *c
 		}
 	}
 
-	wr_idx = (data->cmd_write - data->cmd_base) * sizeof(*cmd_entry);
-	rd_idx = its_update_cmd_completed(data);
+	(void)its_update_cmd_completed(data);
 	data->cmd_posted++;
-	ticket = data->cmd_posted;
+	*ticket = data->cmd_posted;
 
 	barrier_dsync_fence_full();
 
-	sys_write32(wr_idx, data->base + GITS_CWRITER);
+	sys_write32((data->cmd_write - data->cmd_base) * sizeof(*cmd_entry),
+		    data->base + GITS_CWRITER);
 
 	k_spin_unlock(&data->lock, key);
-
-	count = ITS_CMD_WAIT_ATTEMPTS;
-
-	while (1) {
-		key = k_spin_lock(&data->lock);
-		idx = its_update_cmd_completed(data);
-		done = data->cmd_completed >= ticket;
-		k_spin_unlock(&data->lock, key);
-
-		if (done) {
-			break;
-		}
-
-		count--;
-		if (!count) {
-			LOG_ERR("ITS queue timeout (rd %lld => %lld => wr %lld)",
-				rd_idx, idx, wr_idx);
-			return -ETIMEDOUT;
-		}
-		k_busy_wait(1);
-	}
 
 	return 0;
 }
 
-static int its_send_sync_cmd(struct gicv3_its_data *data, uintptr_t rd_addr)
+/* Wait until the command holding the ticket, and all commands before it, complete. */
+static int its_wait_command(struct gicv3_its_data *data, uint64_t ticket)
+{
+	unsigned int count = ITS_CMD_WAIT_ATTEMPTS;
+	k_spinlock_key_t key;
+	uint64_t completed;
+	uint32_t rd_idx;
+
+	while (true) {
+		key = k_spin_lock(&data->lock);
+		rd_idx = its_update_cmd_completed(data);
+		completed = data->cmd_completed;
+		k_spin_unlock(&data->lock, key);
+
+		if (completed >= ticket) {
+			return 0;
+		}
+
+		count--;
+		if (count == 0U) {
+			LOG_ERR("ITS queue timeout (rd %u, %llu commands pending)", rd_idx,
+				ticket - completed);
+			return -ETIMEDOUT;
+		}
+		k_busy_wait(1U);
+	}
+}
+
+static int its_post_command(struct gicv3_its_data *data, struct its_cmd_block *cmd)
+{
+	uint64_t ticket;
+	int ret;
+
+	ret = its_queue_command(data, cmd, &ticket);
+	if (ret != 0) {
+		return ret;
+	}
+
+	return its_wait_command(data, ticket);
+}
+
+static int its_queue_sync_cmd(struct gicv3_its_data *data, uintptr_t rd_addr, uint64_t *ticket)
 {
 	struct its_cmd_block cmd = {0};
 
 	cmd.raw_cmd[0] = MASK_SET(GITS_CMD_ID_SYNC, GITS_CMD_ID);
 	cmd.raw_cmd[2] = MASK_SET(rd_addr, GITS_CMD_RDBASE);
 
-	return its_post_command(data, &cmd);
+	return its_queue_command(data, &cmd, ticket);
+}
+
+static int its_send_sync_cmd(struct gicv3_its_data *data, uintptr_t rd_addr)
+{
+	uint64_t ticket;
+	int ret;
+
+	ret = its_queue_sync_cmd(data, rd_addr, &ticket);
+	if (ret != 0) {
+		return ret;
+	}
+
+	return its_wait_command(data, ticket);
 }
 
 static int its_send_mapc_cmd(struct gicv3_its_data *data, uint32_t icid,
@@ -652,14 +685,14 @@ static int its_send_int_cmd(struct gicv3_its_data *data, uint32_t device_id,
 	return its_post_command(data, &cmd);
 }
 
-static int its_send_invall_cmd(struct gicv3_its_data *data, uint32_t icid)
+static int its_queue_invall_cmd(struct gicv3_its_data *data, uint32_t icid, uint64_t *ticket)
 {
 	struct its_cmd_block cmd = {0};
 
 	cmd.raw_cmd[0] = MASK_SET(GITS_CMD_ID_INVALL, GITS_CMD_ID);
 	cmd.raw_cmd[2] = MASK_SET(icid, GITS_CMD_ICID);
 
-	return its_post_command(data, &cmd);
+	return its_queue_command(data, &cmd, ticket);
 }
 
 static struct its_device_slot *its_find_device_slot(struct gicv3_its_data *data, uint32_t device_id)
@@ -1362,33 +1395,47 @@ void its_rdist_map(void)
 	DT_INST_FOREACH_STATUS_OKAY(ITS_RDIST_MAP)
 }
 
-#define ITS_RDIST_INVALL(n)                                                                        \
-	{                                                                                          \
-		const struct device *const dev = DEVICE_DT_INST_GET(n);                            \
-		struct gicv3_its_data *data = dev->data;                                           \
-		int ret;                                                                           \
-                                                                                                   \
-		if (device_is_ready(dev) && atomic_test_bit(data->mapped_collections, cpu_id)) {   \
-			ret = its_send_invall_cmd(data, cpu_id);                                   \
-			if (ret == 0) {                                                            \
-				ret = its_send_sync_cmd(data,                                      \
-							gicv3_rdist_get_rdbase(dev, cpu_id));      \
-			}                                                                          \
-			if (ret != 0) {                                                            \
-				LOG_ERR("Failed to sync RDIST LPI cache for CPU%u: %d", cpu_id,    \
-					ret);                                                      \
-			}                                                                          \
-		}                                                                                  \
-	}
-
-void its_rdist_invall(void)
+static __maybe_unused void gicv3_its_rdist_invall(const struct device *dev)
 {
-	unsigned int cpu_id = arch_curr_cpu()->id;
+	struct gicv3_its_data *data = dev->data;
+	uint64_t ticket = 0U;
+	int ret;
 
-	if (!gicv3_rdist_lpi_is_ready(cpu_id)) {
+	if (!device_is_ready(dev)) {
 		return;
 	}
 
+	/*
+	 * Queue the commands for all collections before waiting, so that a stalled ITS
+	 * costs a single timeout and still handles every collection if it recovers.
+	 */
+	for (unsigned int cpu_id = 0U; cpu_id < CONFIG_MP_MAX_NUM_CPUS; cpu_id++) {
+		if (!gicv3_rdist_lpi_is_ready(cpu_id) ||
+		    !atomic_test_bit(data->mapped_collections, cpu_id)) {
+			continue;
+		}
+
+		ret = its_queue_invall_cmd(data, cpu_id, &ticket);
+		if (ret == 0) {
+			ret = its_queue_sync_cmd(data, gicv3_rdist_get_rdbase(dev, cpu_id),
+						 &ticket);
+		}
+		if (ret != 0) {
+			LOG_ERR("Failed to queue RDIST LPI cache sync for CPU%u: %d", cpu_id, ret);
+			return;
+		}
+	}
+
+	ret = its_wait_command(data, ticket);
+	if (ret != 0) {
+		LOG_ERR("Failed to sync RDIST LPI caches: %d", ret);
+	}
+}
+
+#define ITS_RDIST_INVALL(n) gicv3_its_rdist_invall(DEVICE_DT_INST_GET(n));
+
+void its_rdist_invall(void)
+{
 	DT_INST_FOREACH_STATUS_OKAY(ITS_RDIST_INVALL)
 }
 
