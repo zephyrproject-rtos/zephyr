@@ -1064,9 +1064,9 @@ static int mcux_lpadc_configure_hw(const struct device *dev)
 	adc_config.conversionAverageMode = config->calibration_average;
 #endif /* FSL_FEATURE_LPADC_HAS_CTRL_CAL_AVGS */
 
-#if !(DT_ANY_INST_HAS_PROP_STATUS_OKAY(no_power_level))
+#if defined(FSL_FEATURE_LPADC_HAS_CFG_PWRSEL) && FSL_FEATURE_LPADC_HAS_CFG_PWRSEL
 	adc_config.powerLevelMode = config->power_level;
-#endif
+#endif /* FSL_FEATURE_LPADC_HAS_CFG_PWRSEL */
 
 	LPADC_Init(base, &adc_config);
 
