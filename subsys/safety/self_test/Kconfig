@@ -1,0 +1,76 @@
+# Copyright (c) 2026 Aerlync Labs Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig SELF_TEST
+	bool "Self-test subsystem [EXPERIMENTAL]"
+	select EXPERIMENTAL
+	help
+	  Framework for registering and executing hardware and software self-tests at
+	  boot time and at runtime.
+
+if SELF_TEST
+
+config SELF_TEST_STRICT_CRITICAL
+	bool "Refuse SELF_TEST_ACTION_CONTINUE for critical tests"
+	default y
+	help
+	  When set, a SELF_TEST_ACTION_CONTINUE returned from
+	  self_test_safe_state() is ignored for a test carrying
+	  SELF_TEST_FLAG_CRITICAL, and the system halts instead. This gives a
+	  production build a compile-time guarantee that a critical failure
+	  cannot be waved through. Unset this only for test builds.
+
+choice
+	prompt "Default action when a critical test fails"
+	default SELF_TEST_DEFAULT_ACTION_HALT
+	help
+	  Action returned by the built-in weak self_test_safe_state()
+	  implementation. Applications that override that function choose
+	  their own action and this setting gets ignored.
+
+config SELF_TEST_DEFAULT_ACTION_HALT
+	bool "Halt"
+
+config SELF_TEST_DEFAULT_ACTION_RESET
+	bool "Cold reboot"
+	depends on REBOOT
+
+config SELF_TEST_DEFAULT_ACTION_CONTINUE
+	bool "Continue"
+	depends on !SELF_TEST_STRICT_CRITICAL
+	help
+	  Log the failure and keep running. Only for test builds.
+
+endchoice
+
+config SELF_TEST_BUDGET_FAILS
+	bool "Treat a duration budget overrun as a test failure"
+	help
+	  When set, a test that runs longer than its max_duration_us is treated as failed.
+	  Leave this off unless the diagnostic timing is safety relevant. The measurement is
+	  wall time, so an unrelated interrupt can push a healthy test over its budget, an
+	  overrun is still recorded and logged.
+
+config SELF_TEST_EARLY_TESTS
+	bool "Run self-tests at the EARLY init level"
+	help
+	  Execute tests registered for SELF_TEST_LEVEL_EARLY. At that point no kernel service
+	  is available and, in most targets, neither is a cycle counter, so duration budgets
+	  are not checked at that level. With this off, registering a boot test for
+	  SELF_TEST_LEVEL_EARLY will lead to compilation error.
+
+config SELF_TEST_INIT_PRIORITY
+	int "Init priority for self-test execution"
+	default 99
+	range 2 999
+	help
+	  SYS_INIT priority at which each level's tests run. The default places them after ordinary
+	  device drivers which typically initialize in the 40-60 range.
+	  0 and 1 are not possible. The system timer starts at 0, and at 1 the subsystem logs a
+	  critical failure of the previous boot.
+
+module = SELF_TEST
+module-str = self-test
+source "subsys/logging/Kconfig.template.log_config"
+
+endif # SELF_TEST

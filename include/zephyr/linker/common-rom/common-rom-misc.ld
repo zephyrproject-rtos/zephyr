@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2026 Nordic Semiconductor ASA
+ * Copuright (c) Aerlync Labs Inc.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -12,6 +13,11 @@
 
 #if defined(CONFIG_SETTINGS)
 	ITERABLE_SECTION_ROM(settings_handler_static, Z_LINK_ITERABLE_SUBALIGN)
+#endif
+
+#if defined(CONFIG_SELF_TEST)
+	ITERABLE_SECTION_ROM_NUMERIC(self_test, Z_LINK_ITERABLE_SUBALIGN)
+	ITERABLE_SECTION_ROM(self_test_completion_hook, Z_LINK_ITERABLE_SUBALIGN)
 #endif
 
 #if defined(CONFIG_MODEM_CELLULAR)
