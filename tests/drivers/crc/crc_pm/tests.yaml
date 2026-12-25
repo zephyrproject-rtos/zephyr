@@ -1,0 +1,53 @@
+# SPDX-FileCopyrightText: Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  depends_on: crc
+  filter: dt_compat_enabled("nxp,crc")
+  harness: ztest
+  tags:
+    - drivers
+    - crc
+    - pm
+  timeout: 30
+
+tests:
+  drivers.crc.pm.disabled:
+    platform_allow:
+      - frdm_mcxe247
+    integration_platforms:
+      - frdm_mcxe247
+    extra_conf_files:
+      - configs/disabled.conf
+
+  drivers.crc.pm.device:
+    platform_allow:
+      - frdm_mcxe247
+      - frdm_mcxw70/mcxw70ac
+      - frdm_mcxa156/mcxa156
+    integration_platforms:
+      - frdm_mcxe247
+      - frdm_mcxw70/mcxw70ac
+      - frdm_mcxa156/mcxa156
+    extra_conf_files:
+      - configs/device.conf
+
+  drivers.crc.pm.device.no_power_domain:
+    platform_allow:
+      - frdm_mcxw70/mcxw70ac
+    integration_platforms:
+      - frdm_mcxw70/mcxw70ac
+    extra_conf_files:
+      - configs/device.conf
+    extra_configs:
+      - CONFIG_PM_DEVICE_POWER_DOMAIN=n
+
+  drivers.crc.pm.runtime:
+    platform_allow:
+      - frdm_mcxe247
+      - frdm_mcxw70/mcxw70ac
+    integration_platforms:
+      - frdm_mcxe247
+      - frdm_mcxw70/mcxw70ac
+    extra_conf_files:
+      - configs/runtime.conf
