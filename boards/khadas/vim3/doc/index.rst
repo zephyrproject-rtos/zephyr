@@ -103,6 +103,28 @@ Zephyr's early boot code.
    => icache off
    => go 0x08000000
 
+USB DFU
+-------
+
+Use a U-Boot build with USB DFU and the RAM backend. Connect the host to
+the board's USB-C data port and start DFU at the U-Boot prompt.
+
+.. code-block:: console
+
+   => setenv dfu_alt_info 'zephyr ram 0x08000000 0x04000000'
+   => dfu 0 ram 0 && dcache off && icache off && go 0x08000000
+
+Install ``dfu-util`` on the host and run the following command from the
+Zephyr source directory.
+
+.. code-block:: shell
+
+   west flash
+
+The runner downloads ``zephyr.bin`` to the ``zephyr`` RAM target on USB device
+``1b8e:fada`` and detaches from DFU so U-Boot can start the image. The image
+is lost on power-off.
+
 Console Output
 --------------
 
