@@ -248,7 +248,7 @@ zephyr_uhc1: &usbh2 {
 
 &usdhc1 {
 	power-delay-ms = <1000>;
-	pwr-gpios = <&gpio1 5 GPIO_ACTIVE_HIGH>;
+	pwr-gpios = <&gpio1 19 GPIO_ACTIVE_HIGH>;
 	cd-gpios = <&gpio2 28 GPIO_ACTIVE_LOW>;
 	pinctrl-0 = <&pinmux_usdhc1>;
 	pinctrl-1 = <&pinmux_usdhc1_slow>;
@@ -260,6 +260,11 @@ zephyr_uhc1: &usbh2 {
 	sdmmc {
 		compatible = "zephyr,sdmmc-disk";
 		disk-name = "SD";
+		status = "okay";
+	};
+
+	nxp_wifi {
+		compatible = "nxp,wifi";
 		status = "okay";
 	};
 };
