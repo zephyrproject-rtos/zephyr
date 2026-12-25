@@ -16,17 +16,4 @@
 #include <raspberrypi/rpi_pico/rp2350b.dtsi>
 #include <raspberrypi/rpi_pico/m33.dtsi>
 #include "pico_plus2.dtsi"
-
-/* Partitioning for the RP2350B-M33 board using 16M flash.
- */
-&flash0 {
-	/delete-node/ partitions;
-};
-
-#include <raspberrypi/partitions_16M_sysbuild.dtsi>
-
-/ {
-	chosen {
-		zephyr,code-partition = &slot0_partition;
-	};
-};
+#include "pico_plus2-mcuboot.dtsi"
