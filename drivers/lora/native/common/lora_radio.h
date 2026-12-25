@@ -52,7 +52,10 @@ struct lora_radio_ops {
 	int (*sleep)(const struct device *dev);
 	/* Optional. Leave the radio ready for the next operation instead, for lora_keep_awake(). */
 	int (*standby)(const struct device *dev);
-	/* Take the radio out of the operation it is busy with */
+	/*
+	 * Take the radio out of the operation it is busy with. After a continuous wave, also
+	 * restore the configuration it replaced, or fail.
+	 */
 	int (*stop)(const struct device *dev, enum lora_radio_op op);
 
 	/* Read and clear the pending interrupts */

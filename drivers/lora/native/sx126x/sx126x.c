@@ -768,6 +768,9 @@ static int sx126x_ensure_ready(const struct device *dev)
 /* Take the radio out of the operation it is busy with */
 static int sx126x_stop(const struct device *dev, enum lora_radio_op op)
 {
+	struct sx126x_data *data = dev->data;
+	int ret;
+
 	/*
 	 * During duty cycle the BUSY pin stays asserted even in the
 	 * sleep phase. Wake the radio via a raw NSS edge (bypasses
@@ -778,7 +781,18 @@ static int sx126x_stop(const struct device *dev, enum lora_radio_op op)
 		sx126x_hal_wakeup(dev);
 	}
 
-	return sx126x_set_standby(dev, SX126X_STANDBY_RC);
+	ret = sx126x_set_standby(dev, SX126X_STANDBY_RC);
+	if ((ret < 0) || (op != LORA_RADIO_OP_CW) || !data->common.configured) {
+		return ret;
+	}
+
+	/* The continuous wave replaced the configured frequency and power */
+	if (SX126X_IS_GFSK(data)) {
+		return sx126x_config_carrier(dev, data->gfsk_config.frequency,
+					     data->gfsk_config.tx_power);
+	}
+
+	return sx126x_config_carrier(dev, data->config.frequency, data->config.tx_power);
 }
 
 /* Read the packet behind an RX done interrupt. Returns its length. */

@@ -105,17 +105,28 @@ static void lora_radio_op_end(const struct device *dev, int status)
 	}
 }
 
-/* End an operation the radio is still busy with */
-static void lora_radio_op_abort(const struct device *dev, int status)
+/* End an operation the radio is still busy with. Returns how stopping it went. */
+static int lora_radio_op_abort(const struct device *dev, int status)
 {
 	const struct lora_radio_config *config = dev->config;
 	struct lora_radio_data *data = dev->data;
 	uint32_t stale;
+	int ret;
 
-	config->ops->stop(dev, data->op);
+	/*
+	 * A driver that stops a continuous wave restores the configuration it
+	 * replaced: if that fails, the radio holds neither
+	 */
+	ret = config->ops->stop(dev, data->op);
+	if ((ret < 0) && (data->op == LORA_RADIO_OP_CW)) {
+		data->configured = false;
+	}
+
 	/* What it raised meanwhile must not be taken for the next operation's */
 	data->irq_stale = (config->ops->irq_get(dev, &stale) < 0);
 	lora_radio_op_end(dev, status);
+
+	return ret;
 }
 
 static void lora_radio_register_waiter(struct lora_radio_data *data,
@@ -573,7 +584,8 @@ int lora_radio_test_cw(const struct device *dev, uint32_t frequency,
 
 	ret = config->ops->cw_start(dev, frequency, tx_power);
 	if (ret < 0) {
-		lora_radio_op_end(dev, ret);
+		/* It may have set up the radio for the carrier already */
+		lora_radio_op_abort(dev, ret);
 		goto unlock;
 	}
 
@@ -582,9 +594,9 @@ int lora_radio_test_cw(const struct device *dev, uint32_t frequency,
 	/* Wait for duration */
 	k_sleep(K_SECONDS(duration));
 
-	/* Stop CW */
+	/* Stop CW, which fails when the configuration it replaced is lost */
 	k_mutex_lock(&data->lock, K_FOREVER);
-	lora_radio_op_abort(dev, ret);
+	ret = lora_radio_op_abort(dev, ret);
 
 unlock:
 	k_mutex_unlock(&data->lock);
