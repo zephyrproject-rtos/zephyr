@@ -42,27 +42,37 @@
 	(void)pinctrl_update_states(PINCTRL_DT_DEV_CONFIG_GET(DT_NODELABEL(name)),	\
 				    name##_states, ARRAY_SIZE(name##_states))
 
+#if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(pwm0))
 static const pinctrl_soc_pin_t pwm0_pins[] = {
 	WISBLOCK_PWM_OUT(pwm0, 0, PWM_OUT0, 0, 17),
 	WISBLOCK_PWM_OUT(pwm0, 1, PWM_OUT1, 1, 2),
 };
-static const pinctrl_soc_pin_t pwm1_pins[] = {
-	WISBLOCK_PWM_OUT(pwm1, 0, PWM_OUT0, 0, 21),
-	WISBLOCK_PWM_OUT(pwm1, 1, PWM_OUT1, 0, 4),
-};
-static const pinctrl_soc_pin_t pwm2_pins[] = {
-	WISBLOCK_PWM_OUT(pwm2, 0, PWM_OUT0, 0, 9),
-	WISBLOCK_PWM_OUT(pwm2, 1, PWM_OUT1, 0, 10),
-	WISBLOCK_PWM_OUT(pwm2, 2, PWM_OUT2, 0, 28),
-};
-
 static const pinctrl_soc_pin_t pwm0_sleep[] = {
 	NRF_PSEL_DISCONNECTED(PWM_OUT0),
 	NRF_PSEL_DISCONNECTED(PWM_OUT1),
 };
+
+WISBLOCK_PWM_STATES(pwm0);
+#endif
+
+#if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(pwm1))
+static const pinctrl_soc_pin_t pwm1_pins[] = {
+	WISBLOCK_PWM_OUT(pwm1, 0, PWM_OUT0, 0, 21),
+	WISBLOCK_PWM_OUT(pwm1, 1, PWM_OUT1, 0, 4),
+};
 static const pinctrl_soc_pin_t pwm1_sleep[] = {
 	NRF_PSEL_DISCONNECTED(PWM_OUT0),
 	NRF_PSEL_DISCONNECTED(PWM_OUT1),
+};
+
+WISBLOCK_PWM_STATES(pwm1);
+#endif
+
+#if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(pwm2))
+static const pinctrl_soc_pin_t pwm2_pins[] = {
+	WISBLOCK_PWM_OUT(pwm2, 0, PWM_OUT0, 0, 9),
+	WISBLOCK_PWM_OUT(pwm2, 1, PWM_OUT1, 0, 10),
+	WISBLOCK_PWM_OUT(pwm2, 2, PWM_OUT2, 0, 28),
 };
 static const pinctrl_soc_pin_t pwm2_sleep[] = {
 	NRF_PSEL_DISCONNECTED(PWM_OUT0),
@@ -70,15 +80,20 @@ static const pinctrl_soc_pin_t pwm2_sleep[] = {
 	NRF_PSEL_DISCONNECTED(PWM_OUT2),
 };
 
-WISBLOCK_PWM_STATES(pwm0);
-WISBLOCK_PWM_STATES(pwm1);
 WISBLOCK_PWM_STATES(pwm2);
+#endif
 
 static void wisblock_pwm_connect(void)
 {
+#if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(pwm0))
 	WISBLOCK_PWM_UPDATE(pwm0);
+#endif
+#if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(pwm1))
 	WISBLOCK_PWM_UPDATE(pwm1);
+#endif
+#if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(pwm2))
 	WISBLOCK_PWM_UPDATE(pwm2);
+#endif
 }
 #else
 static void wisblock_pwm_connect(void)
