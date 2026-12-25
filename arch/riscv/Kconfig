@@ -985,6 +985,33 @@ config RISCV_FPU_INSN_VALIDATE
 	  instructions (like Vector instructions) might accidentally trigger
 	  an FP trap.
 
+config RISCV_VECTOR
+	bool "Vector unit support"
+	depends on RISCV_ISA_EXT_V
+	depends on FPU_SHARING
+	depends on MULTITHREADING
+	depends on !PM_S2RAM
+	help
+	  Allow threads to use the vector unit and preserve the vector registers
+	  across context switches. Access is granted on demand: the first vector
+	  instruction of a thread traps, so threads that do not use the vector
+	  unit do not pay for moving its registers.
+
+	  The image is not compiled for the V extension as a whole. Code that
+	  uses it has to enable it, for instance with the function attribute
+	  target("arch=+v") in C or with ".option arch, +v" in assembly.
+
+config RISCV_VECTOR_VLEN_MAX
+	int "Maximum length of a vector register in bits"
+	depends on RISCV_VECTOR
+	default 128
+	range 128 65536
+	help
+	  Size of a vector register (VLEN) that struct k_thread has room for. It
+	  must be a power of two and not less than VLEN of the hardware, which
+	  is checked at boot. Each thread object grows by 32 registers of this
+	  size.
+
 menu "RISC-V MMU Options"
 
 RISCV_MMU_TYPE_PROP := mmu-type

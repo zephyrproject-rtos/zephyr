@@ -433,7 +433,23 @@ is_fp:	/* Process the FP trap and quickly return from exception */
 	mv a0, sp
 	tail z_riscv_fpu_trap
 2:
-no_fp:	/* increment _current->arch.exception_depth */
+no_fp:
+#ifdef CONFIG_RISCV_VECTOR
+	/* determine if this is an Illegal Instruction exception */
+	csrr t0, RV_CAUSE
+	bltz t0, no_vector
+	li t1, CONFIG_RISCV_MCAUSE_EXCEPTION_MASK
+	and t0, t0, t1
+	li t1, 2		/* 2 = illegal instruction */
+	bne t0, t1, no_vector
+	/* quickly return from exception if it was a vector unit access trap */
+	mv a0, sp
+	call z_riscv_vector_trap
+	bnez a0, fp_trap_exit
+no_vector:
+#endif /* CONFIG_RISCV_VECTOR */
+
+	/* increment _current->arch.exception_depth */
 	lr t0, ___cpu_t_current_OFFSET(s0)
 	lb t1, _thread_offset_to_exception_depth(t0)
 	add t1, t1, 1
@@ -441,6 +457,9 @@ no_fp:	/* increment _current->arch.exception_depth */
 
 	/* configure the FPU for exception mode */
 	call z_riscv_fpu_enter_exc
+#ifdef CONFIG_RISCV_VECTOR
+	call z_riscv_vector_enter_exc
+#endif
 #endif /* CONFIG_FPU_SHARING */
 
 #ifdef CONFIG_RISCV_SOC_CONTEXT_SAVE
@@ -1053,6 +1072,10 @@ no_reschedule:
 	/* FPU handling upon exception mode exit */
 	mv a0, sp
 	call z_riscv_fpu_exit_exc
+#ifdef CONFIG_RISCV_VECTOR
+	mv a0, sp
+	call z_riscv_vector_exit_exc
+#endif
 
 	/* decrement _current->arch.exception_depth */
 	lr t0, ___cpu_t_current_OFFSET(s0)
