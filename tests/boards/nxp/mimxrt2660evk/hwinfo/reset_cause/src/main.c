@@ -11,9 +11,11 @@
 #include <zephyr/ztest.h>
 
 #include <fsl_resetcon.h>
+#include <fsl_vbatcon.h>
 
 #define WARM_REBOOT_PENDING 0x5741524DU
-#define COLD_REBOOT_PENDING 0x434F4C44U
+#define COLD_REBOOT_PENDING 0x2660C01DU
+#define COLD_PHASE_GPR 0U
 #define SOFTWARE_COLD_RESET (kRESETCON_SrcResetSw | kRESETCON_SrcWarmEsca)
 
 struct rt2660_reset_cause_fixture {
@@ -21,14 +23,23 @@ struct rt2660_reset_cause_fixture {
 	uint32_t cause;
 };
 
+static void set_cold_reboot_phase(uint32_t phase)
+{
+	VBATCON_WriteGPR(VBAT__VBATCON, COLD_PHASE_GPR, phase);
+	barrier_dsync_fence_full();
+	zassert_equal(VBATCON_ReadGPR(VBAT__VBATCON, COLD_PHASE_GPR), phase,
+		      "Cannot write cold reboot phase: 0x%08x", phase);
+}
+
 static void *reset_cause_setup(void)
 {
 	static struct rt2660_reset_cause_fixture fixture;
 	RESETCON_Type *const resetcon = (RESETCON_Type *)DT_REG_ADDR(DT_NODELABEL(resetcon));
-	const uint32_t pending_marker = IS_ENABLED(CONFIG_TEST_RESET_CAUSE_COLD)
-						? COLD_REBOOT_PENDING
-						: WARM_REBOOT_PENDING;
+	const bool cold_reboot = IS_ENABLED(CONFIG_TEST_RESET_CAUSE_COLD);
+	const uint32_t pending_marker =
+		cold_reboot ? COLD_REBOOT_PENDING : WARM_REBOOT_PENDING;
 	const uint32_t sources = RESETCON_GetStickyResetStatus(resetcon);
+	uint32_t cleared;
 	int32_t ret;
 
 	ret = hwinfo_get_supported_reset_cause(&fixture.supported);
@@ -39,15 +50,21 @@ static void *reset_cause_setup(void)
 	zassert_ok(ret, "Cannot read reset cause: %d", ret);
 	TC_PRINT("Initial reset cause: 0x%08x\n", fixture.cause);
 
-	if (IS_ENABLED(CONFIG_TEST_RESET_CAUSE_COLD)) {
-		/* A later pin reset can replace RSTSTAT; sticky sources retain the sequence. */
-		if ((sources & (kRESETCON_SrcWarmEsca | kRESETCON_SrcRstErr)) != 0U) {
-			zassert_equal(sources & SOFTWARE_COLD_RESET, SOFTWARE_COLD_RESET,
-				      "Missing software reset escalation: sources=0x%08x", sources);
-			return &fixture;
-		}
-		/* A retained pending marker means the requested cold reset failed. */
-		if (SYSCON__POWERCON_SOC_CTRL->GPR_COLD[3] == COLD_REBOOT_PENDING) {
+	if (cold_reboot) {
+		/* Only the VBAT marker survives a cold reset. */
+		const uint32_t phase = VBATCON_ReadGPR(VBAT__VBATCON, COLD_PHASE_GPR);
+
+		zassert_true(phase == 0U || phase == pending_marker,
+			     "VBATCON phase in use: 0x%08x", phase);
+		TC_PRINT("Cold reboot phase: %s, sources=0x%08x\n",
+			 phase == 0U ? "prepare" : "verify", sources);
+		if (phase != 0U) {
+			const uint32_t missing = SOFTWARE_COLD_RESET & ~sources;
+
+			set_cold_reboot_phase(0U);
+			zassert_equal(missing, 0U,
+				      "Missing software reset escalation: sources=0x%08x missing=0x%08x",
+				      sources, missing);
 			return &fixture;
 		}
 	} else {
@@ -65,20 +82,22 @@ static void *reset_cause_setup(void)
 	ret = hwinfo_clear_reset_cause();
 	zassert_ok(ret, "Cannot clear reset cause before reboot: %d", ret);
 	barrier_dsync_fence_full();
-	{
-		const uint32_t cleared = RESETCON_GetStickyResetStatus(resetcon);
-
-		zassert_equal(cleared & kRESETCON_SrcAll, 0U,
-			      "Reset sources remain set before reboot: 0x%08x", cleared);
+	cleared = RESETCON_GetStickyResetStatus(resetcon);
+	zassert_equal(cleared & kRESETCON_SrcAll, 0U,
+		      "Reset sources remain set before reboot: 0x%08x", cleared);
+	if (cold_reboot) {
+		TC_PRINT("Cold reboot sticky sources after clear: 0x%08x\n", cleared);
 	}
 	SYSCON__POWERCON_SOC_CTRL->GPR_COLD[3] = pending_marker;
 	barrier_dsync_fence_full();
 	zassert_equal(SYSCON__POWERCON_SOC_CTRL->GPR_COLD[3], pending_marker,
 		      "Cannot write reboot marker");
-	TC_PRINT("Requesting %s reboot\n",
-		 IS_ENABLED(CONFIG_TEST_RESET_CAUSE_COLD) ? "cold" : "warm");
+	TC_PRINT("Requesting %s reboot\n", cold_reboot ? "cold" : "warm");
 	k_msleep(100);
-	sys_reboot(IS_ENABLED(CONFIG_TEST_RESET_CAUSE_COLD) ? SYS_REBOOT_COLD : SYS_REBOOT_WARM);
+	if (cold_reboot) {
+		set_cold_reboot_phase(pending_marker);
+	}
+	sys_reboot(cold_reboot ? SYS_REBOOT_COLD : SYS_REBOOT_WARM);
 }
 
 ZTEST_F(rt2660_reset_cause, test_software_reboot)
