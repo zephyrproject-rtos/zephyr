@@ -130,7 +130,7 @@ static void test_with_single_instance(const struct device *dev,
 	if ((capability_check == NULL) || capability_check(dev, subsys)) {
 		func(dev, subsys, startup_time);
 	} else {
-		PRINT("test skipped for subsys:%d\n", (int)subsys);
+		PRINT("test skipped for subsys:%p\n", subsys);
 	}
 
 	tear_down_instance(dev, subsys);
