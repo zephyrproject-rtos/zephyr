@@ -52,11 +52,11 @@
 			height = <240>;
 			x-offset = <52>;
 			y-offset = <40>;
+			display-inversion;
 			vcom = <0x19>;
 			gctrl = <0x35>;
 			vrhs = <0x12>;
 			vdvs = <0x20>;
-			mdac = <0x00>;
 			gamma = <0x01>;
 			pixel-format = "rgb565";
 			lcm = <0x2c>;
