@@ -1,0 +1,61 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+title: Amlogic Meson G12 PWM controller
+
+description: |
+  Each controller has two outputs with independent clock dividers.
+  Channels 0 and 1 select the first and second output of a pair,
+  respectively. For example, PWM_F is channel 1 of PWM_EF.
+
+compatible: "amlogic,meson-g12-pwm-v2"
+
+include: [pwm-controller.yaml, base.yaml, pinctrl-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  clocks:
+    required: true
+    min-len: 1
+    max-len: 4
+    description: |
+      Input 0 must be a fixed-clock provider for the 24 MHz crystal.
+      Optional inputs 1 through 3 follow in hardware mux order.
+
+  pinctrl-0:
+    required: true
+
+  pinctrl-names:
+    required: true
+    description: Names of the pin control states. The first entry must be "default".
+
+  "#pwm-cells":
+    const: 3
+
+pwm-cells:
+  - channel
+  - period
+  - flags
+
+examples:
+  - |
+    #include <zephyr/dt-bindings/pwm/pwm.h>
+
+    &pwm_ef {
+      clocks = <&xtal>;
+      pinctrl-0 = <&pwm_f_h_pins>;
+      pinctrl-names = "default";
+      status = "okay";
+    };
+
+    / {
+      pwm-leds {
+        compatible = "pwm-leds";
+
+        led-0 {
+          pwms = <&pwm_ef 1 PWM_MSEC(1) PWM_POLARITY_NORMAL>;
+        };
+      };
+    };
