@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Aditya Raj
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  This binding provides a fake haptics driver for use as either a stub or a mock in
+  Zephyr testing.
+
+compatible: "zephyr,fake-haptics"
+
+include: base.yaml
