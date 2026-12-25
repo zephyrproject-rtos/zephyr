@@ -305,7 +305,9 @@ struct usbd_context {
 	/** Endpoint event list spinlock */
 	struct k_spinlock ep_event_lock;
 	/** Bus resets queued but not yet handled by the USB thread. */
-	atomic_t pending_resets;
+	uint32_t pending_resets;
+	/** Notifications for this context still queued for the USB thread. */
+	uint32_t pending_events;
 	/** Middle layer runtime data */
 	struct usbd_ch9_data ch9_data;
 	/** slist to manage descriptors like string, BOS */

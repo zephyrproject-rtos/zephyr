@@ -34,32 +34,30 @@ static int usbd_event_carrier(const struct device *dev,
 			      const struct udc_event *const event)
 {
 	struct usbd_context *const uds_ctx = (void *)udc_get_event_ctx(dev);
-	k_spinlock_key_t key;
-
-	if (event->type == UDC_EVT_RESET) {
-		int ret;
-
-		/* Publish the barrier before the USB thread can dequeue RESET. */
-		atomic_inc(&uds_ctx->pending_resets);
-		ret = k_msgq_put(&usbd_msgq, event, K_NO_WAIT);
-		if (ret != 0) {
-			atomic_dec(&uds_ctx->pending_resets);
-		}
-
-		return ret;
-	}
+	k_spinlock_key_t key = k_spin_lock(&uds_ctx->ep_event_lock);
+	int ret;
 
 	if (event->type == UDC_EVT_EP_REQUEST) {
-		/*
-		 * Always add completed transfer requests to the list, so they
-		 * do not get lost.
-		 */
-		key = k_spin_lock(&uds_ctx->ep_event_lock);
 		sys_slist_append(&uds_ctx->ep_events, &event->buf->node);
-		k_spin_unlock(&uds_ctx->ep_event_lock, key);
+		/* Any queued notification for this device drains its completion
+		 * list. Do not use a message slot for every returned buffer.
+		 */
+		if (uds_ctx->pending_events != 0U) {
+			k_spin_unlock(&uds_ctx->ep_event_lock, key);
+			return 0;
+		}
 	}
 
-	return k_msgq_put(&usbd_msgq, event, K_NO_WAIT);
+	ret = k_msgq_put(&usbd_msgq, event, K_NO_WAIT);
+	if (ret == 0) {
+		uds_ctx->pending_events++;
+		if (event->type == UDC_EVT_RESET) {
+			uds_ctx->pending_resets++;
+		}
+	}
+	k_spin_unlock(&uds_ctx->ep_event_lock, key);
+
+	return ret;
 }
 
 static void event_handler_ep_request(struct usbd_context *const uds_ctx)
@@ -82,7 +80,7 @@ static void event_handler_ep_request(struct usbd_context *const uds_ctx)
 
 		bi = udc_get_buf_info(buf);
 		/* An older notification may drain completions posted after RESET. */
-		if (bi->setup && bi->err == 0 && atomic_get(&uds_ctx->pending_resets)) {
+		if (bi->setup && bi->err == 0 && uds_ctx->pending_resets != 0U) {
 			k_spin_unlock(&uds_ctx->ep_event_lock, key);
 			break;
 		}
@@ -178,6 +176,10 @@ static ALWAYS_INLINE void usbd_event_handler(struct usbd_context *const uds_ctx,
 {
 	int err = 0;
 
+	K_SPINLOCK(&uds_ctx->ep_event_lock) {
+		uds_ctx->pending_events--;
+	}
+
 	/* Always check if there is a completed transfer request. */
 	event_handler_ep_request(uds_ctx);
 	if (event->type == UDC_EVT_EP_REQUEST) {
@@ -213,10 +215,11 @@ static ALWAYS_INLINE void usbd_event_handler(struct usbd_context *const uds_ctx,
 		LOG_DBG("RESET event");
 		err = event_handler_bus_reset(uds_ctx);
 		usbd_msg_pub_simple(uds_ctx, USBD_MSG_RESET, 0);
-		if (atomic_dec(&uds_ctx->pending_resets) == 1) {
-			/* A full message queue may have dropped the SETUP notification. */
-			event_handler_ep_request(uds_ctx);
+		K_SPINLOCK(&uds_ctx->ep_event_lock) {
+			uds_ctx->pending_resets--;
 		}
+		/* SETUP may have shared the RESET notification. */
+		event_handler_ep_request(uds_ctx);
 		break;
 	case UDC_EVT_ERROR:
 		LOG_ERR("UDC error event");
