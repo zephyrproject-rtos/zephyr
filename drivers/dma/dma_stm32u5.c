@@ -288,6 +288,16 @@ int stm32_dma_disable_stream(DMA_TypeDef *dma, uint32_t id)
 	/* GPDMA channel abort sequence */
 	LL_DMA_SuspendChannel(STM32_DMA_GET_CHANNEL(dma, id));
 
+	/*
+	 * A reset is only effective once the channel is suspended or idle: wait for it,
+	 * for at most 100 us. If it is still busy, the caller retries.
+	 */
+	for (int i = 0; i < 100 &&
+	     !LL_DMA_IsActiveFlag_SUSP(STM32_DMA_GET_CHANNEL(dma, id)) &&
+	     !LL_DMA_IsActiveFlag_IDLE(STM32_DMA_GET_CHANNEL(dma, id)); i++) {
+		k_busy_wait(1);
+	}
+
 	/* reset the channel will disable it */
 	LL_DMA_ResetChannel(STM32_DMA_GET_CHANNEL(dma, id));
 
