@@ -36,6 +36,25 @@ The devicetree lists all six CPU cores. By default, Zephyr runs on the boot
 Cortex-A53 and uses the Arm architected timer, GIC-400 interrupt controller,
 and ``uart_ao`` console.
 
+CPU Frequency Scaling
+---------------------
+
+The boot Cortex-A53 cluster supports :ref:`CPU frequency scaling <cpu_freq>` in
+uniprocessor builds with 1200, 1000, 500, and 250 MHz performance states.
+Scaling changes only the cluster clock at the boot supply voltage and caps
+higher states at the firmware startup frequency. The Arm architected timer
+continues to run at 24 MHz.
+
+Build the :zephyr:code-sample:`cpu_freq_on_demand` sample with the idle hook
+backend to avoid underestimating CPU load in the timer interrupt:
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/subsys/cpu_freq/on_demand
+   :host-os: unix
+   :board: vim3
+   :gen-args: -DCONFIG_CPU_LOAD_BACKEND_IDLE_HOOK=y
+   :goals: build
+
 Connections and IOs
 ===================
 
@@ -65,8 +84,9 @@ terminal to 115200 baud with 8 data bits, no parity, and 1 stop bit.
 
 The UART driver supports polling. Enable
 :kconfig:option:`CONFIG_UART_INTERRUPT_DRIVEN` for interrupt-driven operation.
-Zephyr configures the ``uart_ao`` pin mux and baud rate from the 24 MHz
-crystal; U-Boot or other boot firmware must enable the UART bus clock.
+Zephyr configures the ``uart_ao`` pin mux, enables the UART bus clock and
+uses the 24 MHz crystal for baud generation. Boot firmware must leave the
+crystal and parent clocks running.
 
 Programming and Debugging
 *************************
