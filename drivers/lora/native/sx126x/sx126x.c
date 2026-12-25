@@ -1092,12 +1092,19 @@ static int sx126x_start_cw(const struct device *dev, uint32_t frequency, int8_t 
 	return sx126x_hal_write_cmd(dev, SX126X_CMD_SET_TX_CONTINUOUS_WAVE, NULL, 0);
 }
 
+static int sx126x_wake(const struct device *dev, enum lora_radio_op op)
+{
+	ARG_UNUSED(op);
+
+	return sx126x_ensure_ready(dev);
+}
+
 static const struct lora_radio_ops sx126x_radio_ops = {
 	.irq_tx_done = SX126X_IRQ_TX_DONE,
 	.irq_rx_done = SX126X_IRQ_RX_DONE,
 	.irq_timeout = SX126X_IRQ_RX_TX_TIMEOUT,
 	.sleeps = IS_ENABLED(CONFIG_LORA_SX126X_NATIVE_SLEEP),
-	.wake = sx126x_ensure_ready,
+	.wake = sx126x_wake,
 	.sleep = sx126x_set_sleep,
 	.stop = sx126x_stop,
 	.irq_get = sx126x_get_and_clear_irq,

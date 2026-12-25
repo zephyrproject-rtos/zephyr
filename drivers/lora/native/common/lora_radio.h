@@ -46,8 +46,8 @@ struct lora_radio_ops {
 	/* The radio sleeps between operations and takes no command then */
 	bool sleeps;
 
-	/* Get the radio ready to take commands */
-	int (*wake)(const struct device *dev);
+	/* Get the radio ready for an operation of this kind */
+	int (*wake)(const struct device *dev, enum lora_radio_op op);
 	/* Leave the radio at rest once an operation is over */
 	int (*sleep)(const struct device *dev);
 	/* Take the radio out of the operation it is busy with */
@@ -129,7 +129,10 @@ void lora_radio_init(const struct device *dev);
 /* To be called, from any context, when the radio raises its interrupt */
 void lora_radio_irq(const struct device *dev);
 
-/* Applies a configuration to a radio that is claimed, awake and locked */
+/*
+ * Applies a configuration to a radio that is claimed and locked, and awake unless the driver
+ * lets a configuration leave it asleep
+ */
 typedef int (*lora_radio_config_fn)(const struct device *dev, const void *cfg);
 
 /*

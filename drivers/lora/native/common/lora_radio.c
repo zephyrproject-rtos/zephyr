@@ -41,7 +41,7 @@ static int lora_radio_op_begin(const struct device *dev, enum lora_radio_op op)
 		return -EBUSY;
 	}
 
-	ret = config->ops->wake(dev);
+	ret = config->ops->wake(dev, op);
 	if (ret < 0) {
 		return ret;
 	}
