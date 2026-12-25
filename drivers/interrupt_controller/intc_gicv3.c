@@ -69,6 +69,9 @@ mem_addr_t gic_rdists[CONFIG_MP_MAX_NUM_CPUS];
 #define LPI_PROPBASE_SZ(nrbits) ROUND_UP(BIT(nrbits) - GIC_LPI_INT_BASE, KB(4))
 #define LPI_PENDBASE_SZ(nrbits) ROUND_UP(BIT(nrbits) / 8, KB(64))
 
+/* Priority field of an LPI configuration byte */
+#define GIC_LPI_PRIO_MASK 0xfcU
+
 #ifdef CONFIG_GIC_V3_ITS
 static uint8_t lpi_prop_table[LPI_PROPBASE_SZ(GIC_LPI_ID_BITS)] __aligned(KB(4));
 static uint8_t lpi_pend_tables[CONFIG_MP_MAX_NUM_CPUS][LPI_PENDBASE_SZ(GIC_LPI_ID_BITS)]
@@ -150,8 +153,8 @@ static void arm_gic_lpi_set_priority(unsigned int intid, unsigned int prio)
 	}
 	cfg = &lpi_prop_table[intid - GIC_LPI_INT_BASE];
 
-	*cfg &= 0xfc;
-	*cfg |= prio & 0xfc;
+	/* Update the byte in one store so that the GIC never fetches a partial value. */
+	*cfg = (*cfg & ~GIC_LPI_PRIO_MASK) | (prio & GIC_LPI_PRIO_MASK);
 
 #ifdef CONFIG_GIC_V3_RDIST_DMA_NONCOHERENT
 	arch_dcache_flush_and_invd_range(cfg, sizeof(*cfg));

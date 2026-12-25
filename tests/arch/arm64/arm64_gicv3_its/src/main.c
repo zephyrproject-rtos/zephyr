@@ -6,6 +6,7 @@
 
 #include <zephyr/ztest.h>
 #include <zephyr/device.h>
+#include <zephyr/drivers/interrupt_controller/gic.h>
 #include <zephyr/drivers/interrupt_controller/gicv3_its.h>
 
 #define DT_DRV_COMPAT   arm_gic_v3_its
@@ -13,11 +14,13 @@
 #define ITS_TEST_LPI_INT_BASE 8192U
 
 static volatile unsigned int last_lpi_irq_num;
+static volatile unsigned int last_lpi_irq_prio;
 
 static void lpi_irq_handle(const void *parameter)
 {
 	uintptr_t i = (uintptr_t)parameter;
 
+	last_lpi_irq_prio = read_sysreg(ICC_RPR_EL1);
 	last_lpi_irq_num = i;
 }
 
@@ -49,7 +52,7 @@ static void lpi_irq_handle(const void *parameter)
 
 unsigned int vectors[ITS_TEST_NUM_DEVS][ITS_TEST_NUM_ITES];
 
-ZTEST(arm64_gicv3_its, test_gicv3_its_alloc)
+static void its_alloc_vectors(void)
 {
 	int devn, event_id;
 	const struct device *const dev = DEVICE_DT_INST_GET(0);
@@ -127,7 +130,7 @@ ZTEST(arm64_gicv3_its, test_gicv3_its_alloc)
 	}
 }
 
-ZTEST(arm64_gicv3_its, test_gicv3_its_connect)
+static void its_connect_vectors(void)
 {
 	int devn, event_id;
 	const struct device *const dev = DEVICE_DT_INST_GET(0);
@@ -210,6 +213,28 @@ ZTEST(arm64_gicv3_its, test_gicv3_its_irq_disable)
 			irqn, device_id, event_id);
 }
 
+ZTEST(arm64_gicv3_its, test_gicv3_its_irq_priority)
+{
+	const struct device *const dev = DEVICE_DT_INST_GET(0);
+	unsigned int irqn = vectors[0][0];
+
+	arm_gic_irq_set_priority(irqn, 0xa0, 0);
+	zassert_true(arm_gic_irq_is_enabled(irqn));
+
+	/* The new priority replaces the old one and leaves the LPI enabled. */
+	arm_gic_irq_set_priority(irqn, 0x40, 0);
+	zassert_true(arm_gic_irq_is_enabled(irqn));
+
+	last_lpi_irq_num = 0;
+	last_lpi_irq_prio = 0;
+	zassert_ok(its_send_int(dev, ITS_TEST_DEV(0), 0));
+	zassert_true(WAIT_FOR(last_lpi_irq_num == irqn, 100000, k_busy_wait(1)));
+	zassert_equal(last_lpi_irq_prio, 0x40, "running priority 0x%x", last_lpi_irq_prio);
+
+	arm_gic_irq_set_priority(irqn, 0, 0);
+	zassert_true(arm_gic_irq_is_enabled(irqn));
+}
+
 ZTEST(arm64_gicv3_its, test_gicv3_its_irq)
 {
 	int devn, event_id;
@@ -242,4 +267,12 @@ ZTEST(arm64_gicv3_its, test_gicv3_its_irq)
 	}
 }
 
-ZTEST_SUITE(arm64_gicv3_its, NULL, NULL, NULL, NULL, NULL);
+static void *arm64_gicv3_its_setup(void)
+{
+	its_alloc_vectors();
+	its_connect_vectors();
+
+	return NULL;
+}
+
+ZTEST_SUITE(arm64_gicv3_its, NULL, arm64_gicv3_its_setup, NULL, NULL, NULL);
