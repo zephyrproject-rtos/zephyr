@@ -95,9 +95,14 @@ struct bt_br_discovery_param {
  * fits in provided result storage, only ones with highest RSSI will be
  * reported.
  *
+ * This call is serialized with @ref bt_br_discovery_stop (a call made while
+ * another start or stop is in progress on another thread returns -EBUSY).
+ *
  * @param param Discovery parameters.
  * @param results Storage for discovery results.
  * @param count Number of results in storage. Valid range: 1-255.
+ *
+ * @retval -EBUSY Another start or stop is in progress on another thread.
  *
  * @return Zero on success or error code otherwise, positive in case
  * of protocol error or negative (POSIX) in case of stack internal error
@@ -110,6 +115,17 @@ int bt_br_discovery_start(const struct bt_br_discovery_param *param,
  *
  * Stops ongoing BR/EDR discovery. If discovery was stopped by this call
  * results won't be reported
+ *
+ * Once this returns, the stack no longer writes the results storage for the
+ * stopped discovery. A recv or timeout callback that is already running or
+ * about to run may still finish, including the caller when stop is called from
+ * a discovery callback.
+ *
+ * This call is serialized with @ref bt_br_discovery_start (a call made while
+ * another start or stop is in progress on another thread returns -EBUSY).
+ *
+ * @retval -EBUSY Another start or stop is in progress on another thread.
+ * @retval -EAGAIN The stack is not ready yet.
  *
  * @return Zero on success or error code otherwise, positive in case of
  *         protocol error or negative (POSIX) in case of stack internal error.
