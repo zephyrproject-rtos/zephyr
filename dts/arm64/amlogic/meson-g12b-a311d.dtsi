@@ -7,6 +7,7 @@
 #include <freq.h>
 
 #include <arm64/armv8-a.dtsi>
+#include <zephyr/dt-bindings/clock/amlogic-meson-g12b-clk.h>
 #include <zephyr/dt-bindings/interrupt-controller/arm-gic.h>
 
 / {
@@ -76,16 +77,47 @@
 		clock-frequency = <DT_FREQ_M(24)>;
 	};
 
+	xtal: xtal-clock {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <DT_FREQ_M(24)>;
+	};
+
 	soc {
 		ranges;
 		#address-cells = <2>;
 		#size-cells = <2>;
 
+		hhi: system-controller@ff63c000 {
+			compatible = "syscon";
+			reg = <0x0 0xff63c000 0x0 0x400>;
+
+			clkc: clock-controller {
+				compatible = "amlogic,g12b-clkc";
+				#clock-cells = <1>;
+				clocks = <&xtal>;
+				clock-names = "xtal";
+			};
+		};
+
+		rti: system-controller@ff800000 {
+			compatible = "syscon";
+			reg = <0x0 0xff800000 0x0 0x100>;
+
+			ao_clkc: clock-controller {
+				compatible = "amlogic,meson-g12a-aoclkc";
+				#clock-cells = <1>;
+				clocks = <&xtal>, <&clkc MESON_G12B_CLK81>;
+				clock-names = "xtal", "mpeg-clk";
+			};
+		};
+
 		uart_ao: serial@ff803000 {
 			compatible = "amlogic,meson-g12a-uart";
 			reg = <0x0 0xff803000 0x0 0x18>;
 			interrupts = <GIC_SPI 193 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>;
-			clock-frequency = <DT_FREQ_M(24)>;
+			clocks = <&xtal>, <&ao_clkc MESON_G12B_AO_CLK_UART>, <&xtal>;
+			clock-names = "xtal", "pclk", "baud";
 			current-speed = <115200>;
 			status = "disabled";
 		};
