@@ -173,10 +173,63 @@ enum lora_gfsk_pulse_shape {
  * @param hdr_len   Number of bytes in @p hdr, @ref lora_modem_config_gfsk.packet_len_hdr
  * @param user_data @ref lora_modem_config_gfsk.packet_len_user_data
  * @return Length of the whole packet in bytes, @p hdr included, from @p hdr_len
- *         to 255, or a negative value to drop the packet and keep listening
+ *         to 255, or to 65535 with @ref lora_modem_config_gfsk.rx_drain_cb, or a
+ *         negative value to drop the packet and keep listening
  */
 typedef int (*lora_gfsk_packet_len_cb)(const struct device *dev, const uint8_t *hdr, size_t hdr_len,
 				       void *user_data);
+
+/**
+ * @brief Continue a GFSK packet while it is being sent
+ *
+ * For packets that are longer than the driver holds, or that are built while
+ * they go out, such as a stream of frames timed against the end of the
+ * transmission. The bytes given to lora_send() go out first, then the bytes
+ * this callback gives, until it returns 0.
+ *
+ * Called by the driver in thread context with the driver locked: first from
+ * lora_send() or lora_send_async(), before the transmission starts, to fill
+ * the buffer of the driver, then from its interrupt handling whenever the
+ * radio has room for more bytes. The driver can ask for bytes well before the
+ * radio sends them: content timed against the air follows from the number of
+ * bytes given, not from the time of the call. The callback must return
+ * quickly and must not call the LoRa API. A callback that is too slow lets
+ * the radio run out of data, and the transmission fails with -EIO.
+ * lora_send() waits for the packet for a time the driver bounds:
+ * lora_send_async() suits packets that take long to send.
+ *
+ * @param dev       LoRa device
+ * @param buf       Where to write the next bytes of the packet
+ * @param size      Room in @p buf, at least 1 byte
+ * @param user_data @ref lora_modem_config_gfsk.tx_fill_user_data
+ * @return Number of bytes written to @p buf, 0 to end the packet after the
+ *         bytes given so far, or a negative value to abort the transmission,
+ *         which then fails with -ECANCELED
+ */
+typedef int (*lora_gfsk_tx_fill_cb)(const struct device *dev, uint8_t *buf, size_t size,
+				    void *user_data);
+
+/**
+ * @brief Take the bytes of a GFSK packet while it is received
+ *
+ * For packets that are longer than the driver holds, or decoded while they
+ * come in. Gets all the bytes of each packet, in order, once
+ * @ref lora_gfsk_packet_len_cb has given its length. The receive callback
+ * then marks the end of the packet, with the first bytes of it, as many as
+ * the driver holds, or drops it as usual.
+ *
+ * Called by the driver in thread context, from its interrupt handling and with
+ * the driver locked, while the packet is still coming in: it must return
+ * quickly and must not call the LoRa API. A callback that is too slow lets the
+ * radio's buffer overflow, and the packet is lost.
+ *
+ * @param dev       LoRa device
+ * @param data      Next bytes of the packet
+ * @param len       Number of bytes in @p data
+ * @param user_data @ref lora_modem_config_gfsk.rx_drain_user_data
+ */
+typedef void (*lora_gfsk_rx_drain_cb)(const struct device *dev, const uint8_t *data, size_t len,
+				      void *user_data);
 
 /**
  * @struct lora_modem_config_gfsk
@@ -265,6 +318,30 @@ struct lora_modem_config_gfsk {
 	 * @ref LORA_GFSK_PACKET_LEN_HDR_MAX
 	 */
 	uint8_t packet_len_hdr;
+
+	/**
+	 * Optional, with @ref packet_len_cb only. Continue the packets sent with
+	 * lora_send() and lora_send_async() past the bytes given to them, with
+	 * the bytes this callback gives, so that a packet has no length limit.
+	 * Drivers that select CONFIG_LORA_HAS_GFSK_STREAM support it, others
+	 * refuse the configuration with -ENOTSUP.
+	 */
+	lora_gfsk_tx_fill_cb tx_fill_cb;
+
+	/** User data passed to @ref tx_fill_cb */
+	void *tx_fill_user_data;
+
+	/**
+	 * Optional, with @ref packet_len_cb only. Hand the bytes of the packets
+	 * received to this callback as they come in, so that a packet can be
+	 * longer than the driver holds. Drivers that select
+	 * CONFIG_LORA_HAS_GFSK_STREAM support it, others refuse the configuration
+	 * with -ENOTSUP.
+	 */
+	lora_gfsk_rx_drain_cb rx_drain_cb;
+
+	/** User data passed to @ref rx_drain_cb */
+	void *rx_drain_user_data;
 };
 
 /**

@@ -62,7 +62,7 @@ int lbm_lora_config_gfsk(const struct device *dev, const struct lora_modem_confi
 	};
 	int ret;
 
-	if (gfsk->packet_len_cb != NULL) {
+	if (gfsk->packet_len_cb != NULL || gfsk->tx_fill_cb != NULL || gfsk->rx_drain_cb != NULL) {
 		return -ENOTSUP;
 	}
 

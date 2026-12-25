@@ -80,8 +80,8 @@ static int sx126x_validate_gfsk_config(const struct lora_modem_config_gfsk *gfsk
 {
 	uint8_t reg;
 
-	if (gfsk->packet_len_cb != NULL) {
-		LOG_ERR("GFSK packet length callback not supported");
+	if (gfsk->packet_len_cb != NULL || gfsk->tx_fill_cb != NULL || gfsk->rx_drain_cb != NULL) {
+		LOG_ERR("GFSK packet length and streaming callbacks not supported");
 		return -ENOTSUP;
 	}
 

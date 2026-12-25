@@ -119,7 +119,10 @@ Libraries / Subsystems
 
   * A GFSK configuration can leave the length of a received packet to the application, for
     framing the radio does not know, through
-    :c:member:`lora_modem_config_gfsk.packet_len_cb`.
+    :c:member:`lora_modem_config_gfsk.packet_len_cb`, and stream the bytes of packets of any
+    length while they are sent and received, through
+    :c:member:`lora_modem_config_gfsk.tx_fill_cb` and
+    :c:member:`lora_modem_config_gfsk.rx_drain_cb`.
 
 * LoRaWAN
 

@@ -69,6 +69,13 @@ config LORA_HAS_GFSK_PACKET_LEN_CB
 	  Selected by a driver whose GFSK modem can leave the length of a
 	  packet to the caller, through lora_modem_config_gfsk.packet_len_cb.
 
+config LORA_HAS_GFSK_STREAM
+	bool
+	help
+	  Selected by a driver whose GFSK modem can stream the bytes of
+	  packets of any length, through lora_modem_config_gfsk.tx_fill_cb
+	  while it sends them and rx_drain_cb while it receives them.
+
 config LORA_HAS_RSSI
 	bool
 	help

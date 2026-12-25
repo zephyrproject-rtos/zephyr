@@ -546,8 +546,9 @@ int sx12xx_lora_config_gfsk(const struct device *dev, const struct lora_modem_co
 	 */
 	uint32_t bw_ssb = config->bandwidth / 2;
 
-	if (config->packet_len_cb != NULL) {
-		LOG_ERR("GFSK packet length callback not supported");
+	if (config->packet_len_cb != NULL || config->tx_fill_cb != NULL ||
+	    config->rx_drain_cb != NULL) {
+		LOG_ERR("GFSK packet length and streaming callbacks not supported");
 		return -ENOTSUP;
 	}
 
