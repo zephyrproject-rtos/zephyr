@@ -37,6 +37,7 @@ tests:
       bsim_exe_name: tests_bsim_bluetooth_ll_bis_prj_conf_overlay-interleaved_conf
       tests_scripts:
         - tests_scripts/broadcast_iso_interleaved.sh
+        - tests_scripts/broadcast_iso_interleaved_two_bis.sh
 
   bluetooth.controller.bis.ll_interface:
     platform_allow:
