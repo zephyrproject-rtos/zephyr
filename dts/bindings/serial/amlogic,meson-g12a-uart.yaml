@@ -3,9 +3,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
 description: |
-  Amlogic Meson G12A/G12B UART. Boot firmware must enable the bus clock, and
-  configure the pins when pinctrl-0 is omitted. When pinctrl-0 is present,
-  the first entry in pinctrl-names must be "default".
+  Amlogic Meson G12A/G12B UART. Boot firmware must enable the bus clock when
+  no "pclk" input is used, and configure the pins when pinctrl-0 is omitted.
+  When pinctrl-0 is present, the first entry in pinctrl-names must be
+  "default".
 
 compatible: "amlogic,meson-g12a-uart"
 
@@ -18,12 +19,25 @@ properties:
   interrupts:
     required: true
 
+  clocks:
+    min-len: 1
+    max-len: 3
+    description: |
+      The "pclk" input is a bus clock with one "id" cell or a fixed clock.
+      For a fixed or absent "pclk", boot firmware must leave the bus clock
+      enabled. The "xtal" and "baud" inputs provide the crystal reference
+      and baud rate source. The "baud" input must be an enabled fixed clock.
+
+  clock-names:
+    min-len: 1
+    max-len: 3
+    enum: [xtal, pclk, baud]
+
   clock-frequency:
     description: |
-      Frequency of the UART source clock in Hz. Use this property for a
-      firmware-configured clock without a devicetree clock provider. Otherwise
-      use the fixed-rate clock named "baud" in clocks and clock-names. When
-      neither supplies a rate, the driver uses the G12A/G12B 24 MHz crystal.
+      UART source frequency in Hz. This property takes precedence over
+      the fixed clock named "baud". If neither supplies a rate, the UART
+      uses the 24 MHz crystal.
 
   current-speed:
     default: 115200
