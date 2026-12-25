@@ -48,6 +48,10 @@
 				     14 35 1c 00];
 			sfdp-ff84 = [43 06 0f 00 21 dc ff ff];
 			mspi-max-frequency = <DT_FREQ_K(250)>;
+			/* MX25LM51245G requires 4.5 ns setup and 3 ns hold. CE high time is
+			 * 10 ns between reads and 40 ns from write, erase or program
+			 * to status read.
+			 */
 			transfer-timeout = <1000>;
 			mspi-io-mode = "MSPI_IO_MODE_OCTAL";
 			mspi-data-rate = "MSPI_DATA_RATE_SINGLE";

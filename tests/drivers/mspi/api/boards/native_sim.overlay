@@ -14,6 +14,11 @@
 		compatible = "zephyr,emul-device-mspi";
 		reg = <0x0>;
 		mspi-max-frequency = <48000000>;
+		memory-boundary = <0>;
+		mspi-ce-max-active-us = <10>;
+		mspi-ce-setup = <2000>;
+		mspi-ce-hold = <2000>;
+		mspi-ce-min-inactive = <0x2 0x540be400>; /* 10 ms */
 		status = "okay";
 	};
 };

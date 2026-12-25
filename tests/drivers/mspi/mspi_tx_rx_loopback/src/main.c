@@ -10,10 +10,8 @@
 #include <zephyr/ztest.h>
 #include <string.h>
 
-#define MSPI_CONTROLLER_NODE DT_NODELABEL(controller)
-#define MSPI_PERIPHERAL_NODE DT_NODELABEL(peripheral)
-
-#define SCK_FREQUENCY MHZ(8)
+#define MSPI_TX_NODE DT_NODELABEL(loopback_tx)
+#define MSPI_RX_NODE DT_NODELABEL(loopback_rx)
 
 #define CMD_LEN_MAX 2
 #define ADDR_LEN_MAX 4
@@ -31,15 +29,11 @@
 static uint8_t tx_buff[DATA_LEN_MAX] __aligned(4);
 static uint8_t rx_buff[NUM_PACKETS_MAX][DATA_LEN_MAX + CMD_LEN_MAX + ADDR_LEN_MAX] __aligned(4);
 
-static const struct device *mspi_controller = DEVICE_DT_GET(MSPI_CONTROLLER_NODE);
-static const struct device *mspi_peripheral = DEVICE_DT_GET(MSPI_PERIPHERAL_NODE);
+static const struct device *mspi_controller = DEVICE_DT_GET(DT_BUS(MSPI_TX_NODE));
+static const struct device *mspi_peripheral = DEVICE_DT_GET(DT_BUS(MSPI_RX_NODE));
 
-static const struct mspi_dev_id tx_id = {
-	.dev_idx = 0,
-};
-static const struct mspi_dev_id rx_id = {
-	.dev_idx = 0,
-};
+static const struct mspi_dev_id tx_id = MSPI_DEVICE_ID_DT(MSPI_TX_NODE);
+static const struct mspi_dev_id rx_id = MSPI_DEVICE_ID_DT(MSPI_RX_NODE);
 
 struct k_sem async_sem;
 static struct mspi_callback_context cb_ctx;
@@ -52,27 +46,12 @@ static void mspi_peripheral_callback(struct mspi_callback_context *mspi_cb_ctx)
 
 static void configure_devices(enum mspi_io_mode io_mode)
 {
-	struct mspi_dev_cfg controller_cfg = {
-		.ce_num = 1,
-		.freq = SCK_FREQUENCY,
-		.io_mode = io_mode,
-		.data_rate = MSPI_DATA_RATE_SINGLE,
-		.cpp = MSPI_CPP_MODE_0,
-		.endian = MSPI_XFER_BIG_ENDIAN,
-		.ce_polarity = MSPI_CE_ACTIVE_LOW,
-	};
-
-	struct mspi_dev_cfg peripheral_cfg = {
-		.ce_num = 1,
-		.freq = SCK_FREQUENCY,
-		.io_mode = io_mode,
-		.data_rate = MSPI_DATA_RATE_SINGLE,
-		.cpp = MSPI_CPP_MODE_0,
-		.endian = MSPI_XFER_BIG_ENDIAN,
-		.ce_polarity = MSPI_CE_ACTIVE_LOW,
-	};
-
+	struct mspi_dev_cfg controller_cfg = MSPI_DEVICE_CONFIG_DT(MSPI_TX_NODE);
+	struct mspi_dev_cfg peripheral_cfg = MSPI_DEVICE_CONFIG_DT(MSPI_RX_NODE);
 	int rc;
+
+	controller_cfg.io_mode = io_mode;
+	peripheral_cfg.io_mode = io_mode;
 
 	rc = mspi_dev_config(mspi_controller, &tx_id,
 			     MSPI_DEVICE_CONFIG_ALL, &controller_cfg);

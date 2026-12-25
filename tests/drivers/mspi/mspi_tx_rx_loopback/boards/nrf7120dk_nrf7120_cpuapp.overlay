@@ -52,6 +52,14 @@ controller: &mspi00 {
 	pinctrl-names = "default", "sleep";
 	op-mode = "MSPI_OP_MODE_CONTROLLER";
 	status = "okay";
+
+	/* DesignWare uses reg for hardware CE or as the index into ce-gpios. */
+	loopback_tx: loopback@0 {
+		compatible = "zephyr,peripheral-device";
+		reg = <0>;
+		mspi-max-frequency = <DT_FREQ_M(8)>;
+		mspi-endian = "MSPI_BIG_ENDIAN";
+	};
 };
 
 peripheral: &mspi01 {
@@ -60,4 +68,11 @@ peripheral: &mspi01 {
 	pinctrl-names = "default", "sleep";
 	op-mode = "MSPI_OP_MODE_PERIPHERAL";
 	status = "okay";
+
+	loopback_rx: loopback@0 {
+		compatible = "zephyr,peripheral-device";
+		reg = <0>;
+		mspi-max-frequency = <DT_FREQ_M(8)>;
+		mspi-endian = "MSPI_BIG_ENDIAN";
+	};
 };

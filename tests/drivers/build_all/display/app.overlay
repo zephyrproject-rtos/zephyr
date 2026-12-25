@@ -1079,7 +1079,8 @@
 				compatible = "chipone,co5300";
 				reg = <0>;
 				mspi-max-frequency = <30000000>;
-				pixel-format = "rgb565x";
+				/* CO5300 requires 10 ns for both CE setup and hold. */
+				pixel-format = "rgb565";
 				width = <466>;
 				height = <466>;
 				status = "okay";
