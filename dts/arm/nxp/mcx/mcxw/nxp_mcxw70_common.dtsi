@@ -203,6 +203,7 @@
 					       MCXW_CLK_DIV_NONE,
 					       MCXW_CLK_MODE_ENABLED_LP_STALL)>;
 		power-domains = <&deep_sleep_off_domain>;
+		zephyr,pm-device-runtime-auto;
 		zephyr,disabling-power-states = <&deep_sleep>;
 		status = "disabled";
 	};
