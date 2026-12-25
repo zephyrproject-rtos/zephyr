@@ -2,17 +2,20 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 Silicon Laboratories Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Writes the input of the BabbleSim playback device of the sync_chain_term test.
+"""Writes the input of the BabbleSim playback device of the sync chain tests.
 
-The test needs periodic advertising whose AUX_CHAIN_IND follows the AUX_SYNC_IND at an offset
-that is too large for the periodic sync event of the scanner to receive it, so that the scanner
-schedules an auxiliary scan event for it, and in the next periodic advertising event at an
-offset that is small enough. The Controller's advertiser sends all PDUs of a chain at the same
-distance, which is too small with the configuration of the test application
-(CONFIG_BT_CTLR_ADV_SYNC_PDU_BACK2BACK_AFS), so the playback device (bs_device_2G4_playback)
-sends the PDUs written here instead.
+The sync_chain_term test needs periodic advertising whose AUX_CHAIN_IND follows the
+AUX_SYNC_IND at an offset that is too large for the periodic sync event of the scanner to
+receive it, so that the scanner schedules an auxiliary scan event for it, and in the next
+periodic advertising event at an offset that is small enough. The Controller's advertiser
+sends all PDUs of a chain at the same distance, which is too small with the configuration of
+the test application (CONFIG_BT_CTLR_ADV_SYNC_PDU_BACK2BACK_AFS), so the playback device
+(bs_device_2G4_playback) sends the PDUs written here instead.
 
-The test script runs this script with the folder to write sync_chain.Tx.csv into.
+The sync_chain_term_sched test needs the large offset in every periodic advertising event.
+
+The test scripts run this script with the folder to write sync_chain.Tx.csv and
+sync_chain_far.Tx.csv into.
 """
 
 import struct
@@ -87,10 +90,11 @@ def sync_info(offset_us: int, event_counter: int) -> bytes:
     )
 
 
-def tx_dump() -> str:
+def tx_dump(chain_offsets_us: tuple[int, int] = CHAIN_OFFSETS_US) -> str:
     """The Tx dump: in each periodic advertising interval the AUX_SYNC_IND and its
-    AUX_CHAIN_IND, and in every second one an extended advertising event that points to the
-    next AUX_SYNC_IND.
+    AUX_CHAIN_IND, at the given offsets in the events with an even and with an odd event
+    counter, and in every second one an extended advertising event that points to the next
+    AUX_SYNC_IND.
     """
     lines = [
         "start_time,end_time,center_freq,phy_address,modulation,power_level,"
@@ -100,7 +104,7 @@ def tx_dump() -> str:
     for event_counter in range(DURATION_US // INTERVAL_US):
         start_us = 50_000 + event_counter * INTERVAL_US
 
-        chain_offset_us = CHAIN_OFFSETS_US[event_counter % 2]
+        chain_offset_us = chain_offsets_us[event_counter % 2]
 
         pdu = ext_adv_pdu(aux_offset_us=chain_offset_us, ad_value=AD_SYNC)
         freq = data_freq(data_channel(event_counter))
@@ -124,7 +128,11 @@ def main() -> None:
     if len(sys.argv) != 2:
         sys.exit(f"usage: {sys.argv[0]} <output folder>")
 
-    (Path(sys.argv[1]) / "sync_chain.Tx.csv").write_text(tx_dump(), encoding="ascii")
+    folder = Path(sys.argv[1])
+    far_us = CHAIN_OFFSETS_US[0]
+
+    (folder / "sync_chain.Tx.csv").write_text(tx_dump(), encoding="ascii")
+    (folder / "sync_chain_far.Tx.csv").write_text(tx_dump((far_us, far_us)), encoding="ascii")
 
 
 if __name__ == "__main__":
