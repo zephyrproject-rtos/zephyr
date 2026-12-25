@@ -187,7 +187,7 @@ static void intc_rz_ext_irq_isr_handle(const struct device *dev)
                                                                                                    \
 	PINCTRL_DT_INST_DEFINE(index);                                                             \
                                                                                                    \
-	const struct intc_rz_ext_irq_config intc_rz_ext_irq_config##index = {                      \
+	static const struct intc_rz_ext_irq_config intc_rz_ext_irq_config##index = {               \
 		.pin_config = PINCTRL_DT_INST_DEV_CONFIG_GET(index),                               \
 		.fsp_cfg = (external_irq_cfg_t *)&g_external_irq##index##_cfg,                     \
 		COND_CODE_0(DT_NUM_REGS(DT_DRV_INST(index)), (                     \
@@ -230,13 +230,13 @@ static void intc_rz_ext_irq_isr_handle(const struct device *dev)
                                                                                                    \
 	PINCTRL_DT_INST_DEFINE(index);                                                             \
                                                                                                    \
-	const struct intc_rz_ext_irq_config intc_rz_ext_irq_config##index = {                      \
+	static const struct intc_rz_ext_irq_config intc_rz_ext_irq_config##index = {               \
 		.pin_config = PINCTRL_DT_INST_DEV_CONFIG_GET(index),                               \
 		.fsp_cfg = (external_irq_cfg_t *)&g_external_irq##index##_cfg,                     \
 		.fsp_api = &g_external_irq_on_icu,                                                 \
 	};                                                                                         \
                                                                                                    \
-	icu_instance_ctrl_t g_external_irq##index##_ctrl;                                          \
+	static icu_instance_ctrl_t g_external_irq##index##_ctrl;                                   \
                                                                                                    \
 	static struct intc_rz_ext_irq_data intc_rz_ext_irq_data##index = {                         \
 		.fsp_ctrl = (icu_instance_ctrl_t *)&g_external_irq##index##_ctrl,                  \
