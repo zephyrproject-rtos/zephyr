@@ -242,6 +242,12 @@ static ssize_t fatfs_write(struct fs_file_t *zfp, const void *ptr, size_t size)
 
 	if (res != FR_OK) {
 		res = translate_error(res);
+	} else if (bw < size) {
+		/* f_write() reports a full volume as success with a short
+		 * count and moves the file pointer by that count only.
+		 */
+		errno = ENOSPC;
+		res = (bw > 0U) ? (int)bw : -ENOSPC;
 	} else {
 		res = bw;
 	}
