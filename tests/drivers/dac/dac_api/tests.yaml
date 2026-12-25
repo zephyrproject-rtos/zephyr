@@ -139,7 +139,7 @@ tests:
   drivers.dac.api.renesas_dac0_channel0:
     vendor_allow:
       - renesas
-    filter: dt_compat_enabled("renesas,ra-dac")
+    filter: dt_compat_enabled("renesas,ra-dac") or dt_compat_enabled("renesas,rx-dac-b")
     extra_args:
       - EXTRA_DTC_OVERLAY_FILE="dac0-channel0.overlay"
   drivers.dac.api.silabs_s2_vdac0_channel0:
