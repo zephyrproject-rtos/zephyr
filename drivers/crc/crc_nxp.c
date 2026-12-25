@@ -11,6 +11,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/pm/device.h>
 #include <zephyr/pm/device_runtime.h>
+#include <zephyr/pm/policy.h>
 #include <zephyr/sys/bit_rev.h>
 #include <zephyr/sys/util.h>
 LOG_MODULE_REGISTER(nxp_crc, CONFIG_CRC_LOG_LEVEL);
@@ -322,6 +323,8 @@ static void crc_nxp_runtime_put(const struct device *dev)
 
 static void crc_nxp_release_transaction(const struct device *dev)
 {
+	pm_policy_device_power_lock_put(dev);
+	pm_device_busy_clear(dev);
 	crc_nxp_unlock(dev);
 	crc_nxp_runtime_put(dev);
 }
@@ -354,6 +357,9 @@ static int crc_nxp_begin(const struct device *dev, struct crc_ctx *ctx)
 		crc_nxp_runtime_put(dev);
 		return ret;
 	}
+
+	pm_device_busy_set(dev);
+	pm_policy_device_power_lock_get(dev);
 
 	/* Initialize hardware with protocol settings and seed */
 	CRC_Init(config->base, &cfg);
