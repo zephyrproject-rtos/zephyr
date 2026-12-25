@@ -7,7 +7,8 @@
 /dts-v1/;
 
 #include <renesas/r5k574ncx.dtsi>
-#include <dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/flash_controller/xspi.h>
 #include "ek_rx74n-pinctrl.dtsi"
 
 / {
@@ -66,6 +67,12 @@
 		freq = <DT_FREQ_M(600)>;
 		status = "okay";
 	};
+
+	pllq: pllq {
+		div = <3>;
+		freq = <DT_FREQ_M(400)>;
+		status = "okay";
+	};
 };
 
 &sciclk {
@@ -117,4 +124,54 @@
 	pinctrl-0 = <&spi1_default>;
 	pinctrl-names = "default";
 	status = "okay";
+};
+
+&octaspiclk {
+	clocks = <&pllq>;
+	div = <3>;
+	status = "okay";
+};
+
+&xspi0 {
+	ranges = <0x00000000 0x20000000 DT_SIZE_M(512)>;
+	pinctrl-0 = <&xspi0_default>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	mx25lw51245g_ctrl: nor-flash-controller@10000000 {
+		compatible = "renesas,rx-xspi-nor";
+		reg = <0x10000000 DT_SIZE_M(64)>;
+		cs = <0>;
+		jedec-id = [c2 86 3a];
+		size = <DT_SIZE_M(64)>; /* 512 Megabits = 64 Megabytes */
+		write-block-size = <8>;
+		protocol-mode = <XSPI_OCTO_MODE>;
+		data-rate = <XSPI_DTR_TRANSFER>;
+		ospi-max-frequency = <DT_FREQ_M(133)>;
+		default-8d-dummy-cycles = <20>;
+		rdsr-addr-4bytes;
+		ddr-sampling-extension = <3>;
+		output-assert-delay = "ASSERTION_DELAY_ENABLED";
+		auto-calib-pattern-address-sector = <3>;
+		#address-cells = <1>;
+		#size-cells = <1>;
+		status = "okay";
+
+		mx25lw51245g: nor-flash@0 {
+			compatible = "soc-nv-flash";
+			reg = <0x0 DT_SIZE_M(64)>;
+			erase-block-size = <DT_SIZE_K(64)>;
+
+			partitions {
+				compatible = "fixed-partitions";
+				#address-cells = <1>;
+				#size-cells = <1>;
+
+				partition@0 {
+					reg = <0x00000000 DT_SIZE_M(64)>;
+					label = "nor";
+				};
+			};
+		};
+	};
 };
