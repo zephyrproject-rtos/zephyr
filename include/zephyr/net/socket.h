@@ -1162,7 +1162,7 @@ struct ifreq {
 #define SO_OOBINLINE 10
 /** Socket priority */
 #define SO_PRIORITY 12
-/** Socket lingers on close (ignored, for compatibility) */
+/** Socket lingers on close. Takes a struct net_linger as argument. */
 #define SO_LINGER 13
 /** Allow multiple sockets to reuse a single port */
 #define SO_REUSEPORT 15

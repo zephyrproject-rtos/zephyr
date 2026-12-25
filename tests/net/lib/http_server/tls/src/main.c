@@ -7,6 +7,7 @@
 #include "server_internal.h"
 #include <zephyr/logging/log.h>
 #include <zephyr/net/http/service.h>
+#include <zephyr/net/net_context.h>
 #include <zephyr/net/net_core.h>
 #include <zephyr/net/net_ip.h>
 #include <zephyr/net/socket.h>
@@ -26,6 +27,7 @@ LOG_MODULE_REGISTER(net_test, CONFIG_NET_SOCKETS_LOG_LEVEL);
 
 #define BUFFER_SIZE 256
 #define SERVER_PORT 8000
+#define PLAIN_SERVER_PORT 8001
 
 enum tls_tag {
 	/** The Certificate Authority public key */
@@ -45,6 +47,10 @@ static uint16_t test_http_service_port = SERVER_PORT;
 HTTPS_SERVICE_DEFINE(test_http_service, MY_IPV4_ADDR, &test_http_service_port,
 		     2, 10, NULL, server_tag_list_verify,
 		     sizeof(server_tag_list_verify));
+
+/* A service without TLS, for the send timeout of a TCP socket */
+static uint16_t test_plain_service_port = PLAIN_SERVER_PORT;
+HTTP_SERVICE_DEFINE(test_plain_service, MY_IPV4_ADDR, &test_plain_service_port, 1, 10, NULL);
 
 static const unsigned char ca[] = {
 #include "ca.inc"
@@ -123,6 +129,56 @@ struct http_resource_detail_static index_html_gz_resource_detail = {
 
 HTTP_RESOURCE_DEFINE(index_html_gz_resource, test_http_service, "/",
 		     &index_html_gz_resource_detail);
+
+/* Larger than the receive window of the client and the send window of the
+ * server together, so that the server send cannot end while the client does
+ * not read.
+ */
+static const uint8_t large_body[16384];
+
+struct http_resource_detail_static large_resource_detail = {
+	.common = {
+			.type = HTTP_RESOURCE_TYPE_STATIC,
+			.bitmask_of_supported_http_methods = BIT(HTTP_GET),
+		},
+	.static_data = large_body,
+	.static_data_len = sizeof(large_body),
+};
+
+HTTP_RESOURCE_DEFINE(large_resource, test_http_service, "/large", &large_resource_detail);
+HTTP_RESOURCE_DEFINE(large_plain_resource, test_plain_service, "/large", &large_resource_detail);
+
+/* Open a TLS connection to the server and complete the handshake */
+static int tls_client_connect(void)
+{
+	static const sec_tag_t sec_tag_list_verify_none[] = {
+		CA_CERTIFICATE_TAG,
+	};
+	struct sockaddr_in sa = {
+		.sin_family = AF_INET,
+		.sin_port = htons(SERVER_PORT),
+	};
+	int fd;
+	int ret;
+
+	fd = zsock_socket(AF_INET, SOCK_STREAM, IPPROTO_TLS_1_2);
+	zassert_not_equal(fd, -1, "failed to create client socket (%d)", errno);
+
+	ret = zsock_setsockopt(fd, SOL_TLS, TLS_SEC_TAG_LIST, sec_tag_list_verify_none,
+			       sizeof(sec_tag_list_verify_none));
+	zassert_not_equal(ret, -1, "failed to set TLS_SEC_TAG_LIST (%d)", errno);
+
+	ret = zsock_setsockopt(fd, SOL_TLS, TLS_HOSTNAME, "localhost", sizeof("localhost"));
+	zassert_not_equal(ret, -1, "failed to set TLS_HOSTNAME (%d)", errno);
+
+	ret = zsock_inet_pton(AF_INET, MY_IPV4_ADDR, &sa.sin_addr.s_addr);
+	zassert_equal(ret, 1, "inet_pton() failed to convert %s", MY_IPV4_ADDR);
+
+	ret = zsock_connect(fd, (struct sockaddr *)&sa, sizeof(sa));
+	zassert_not_equal(ret, -1, "failed to connect (%d)", errno);
+
+	return fd;
+}
 
 static void https_get_index(void)
 {
@@ -268,6 +324,161 @@ ZTEST(framework_tests_tls, test_tls_silent_client)
 	zassert_ok(http_server_stop(), "Failed to stop the server");
 }
 
+struct connection_count {
+	uint16_t port;
+	int count;
+};
+
+static void count_server_connection(struct net_context *ctx, void *user_data)
+{
+	struct connection_count *connections = user_data;
+
+	if ((net_context_get_type(ctx) == SOCK_STREAM) &&
+	    (net_context_get_state(ctx) != NET_CONTEXT_LISTENING) &&
+	    (net_sin_ptr(&ctx->local)->sin_port == htons(connections->port))) {
+		connections->count++;
+	}
+}
+
+/* Server side TCP connections on a port, the listener excluded */
+static int server_connections(uint16_t port)
+{
+	struct connection_count connections = {
+		.port = port,
+	};
+
+	net_context_foreach(count_server_connection, &connections);
+
+	return connections.count;
+}
+
+/* Wait until no server side TCP connection is left on port, for at most
+ * timeout. The client side is not checked: a client with a zero receive
+ * window drops the reset.
+ */
+static int wait_for_no_connections(uint16_t port, k_timeout_t timeout)
+{
+	k_timepoint_t end = sys_timepoint_calc(timeout);
+	int count = server_connections(port);
+
+	while ((count != 0) && !sys_timepoint_expired(end)) {
+		k_msleep(10);
+		count = server_connections(port);
+	}
+
+	return count;
+}
+
+/* A client asks for a response larger than its receive window and then does
+ * not read. The server send to it must time out, so that the server resets
+ * the connection and accepts the next client.
+ */
+ZTEST(framework_tests_tls, test_tls_client_not_reading)
+{
+	static const char request_large[] = "GET /large HTTP/1.1\r\n"
+					    "Host: 127.0.0.1:8080\r\n"
+					    "\r\n";
+	static const char request_root[] = "GET / HTTP/1.1\r\n"
+					   "Host: 127.0.0.1:8080\r\n"
+					   "\r\n";
+	static const char response_start[] = "HTTP/1.1 200";
+	struct zsock_timeval tv = {
+		.tv_sec = 2,
+	};
+	char buf[sizeof(response_start) - 1];
+	int stalled_fd;
+	int second_fd;
+	int ret;
+
+	/* Let the server side of the previous test's connection leave
+	 * TIME_WAIT, so that the restarted server can bind its port again.
+	 */
+	k_msleep(2 * CONFIG_NET_TCP_TIME_WAIT_DELAY);
+
+	zassert_ok(http_server_start(), "Failed to start the server");
+
+	stalled_fd = tls_client_connect();
+	ret = zsock_send(stalled_fd, request_large, sizeof(request_large) - 1, 0);
+	zassert_equal(ret, sizeof(request_large) - 1, "send() failed (%d)", errno);
+
+	/* stalled_fd does not read: its receive window fills, and the server
+	 * waits in its send until the send timeout. Then the server resets the
+	 * connection.
+	 */
+	zassert_equal(wait_for_no_connections(SERVER_PORT,
+		      K_SECONDS(CONFIG_HTTP_SERVER_CLIENT_INACTIVITY_TIMEOUT + 3)), 0,
+		      "the stalled connection is still open");
+
+	second_fd = tls_client_connect();
+	ret = zsock_setsockopt(second_fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+	zassert_ok(ret, "failed to set the timeout (%d)", errno);
+
+	ret = zsock_send(second_fd, request_root, sizeof(request_root) - 1, 0);
+	zassert_equal(ret, sizeof(request_root) - 1, "send() failed (%d)", errno);
+
+	ret = zsock_recv(second_fd, buf, sizeof(buf), ZSOCK_MSG_WAITALL);
+	zassert_equal(ret, sizeof(buf), "no answer to the second client (%d, errno %d)", ret,
+		      errno);
+	zassert_mem_equal(buf, response_start, sizeof(buf), "unexpected response");
+
+	ret = zsock_close(second_fd);
+	zassert_not_equal(ret, -1, "close() failed on the second fd (%d)", errno);
+
+	ret = zsock_close(stalled_fd);
+	zassert_not_equal(ret, -1, "close() failed on the stalled fd (%d)", errno);
+
+	zassert_ok(http_server_stop(), "Failed to stop the server");
+}
+
+/* The same as test_tls_client_not_reading, on a TCP socket without TLS. The
+ * test configuration has no CONFIG_NET_CONTEXT_SNDTIMEO, so the send does not
+ * use SO_SNDTIMEO: it fails with ENOBUFS after CONFIG_NET_SOCKET_MAX_SEND_WAIT,
+ * which the server also takes as a send timeout.
+ */
+ZTEST(framework_tests_tls, test_tcp_client_not_reading)
+{
+	static const char request_large[] = "GET /large HTTP/1.1\r\n"
+					    "Host: 127.0.0.1:8081\r\n"
+					    "\r\n";
+	struct sockaddr_in sa = {
+		.sin_family = AF_INET,
+		.sin_port = htons(PLAIN_SERVER_PORT),
+	};
+	int send_wait_ms = MAX(CONFIG_HTTP_SERVER_CLIENT_INACTIVITY_TIMEOUT * MSEC_PER_SEC,
+			       CONFIG_NET_SOCKET_MAX_SEND_WAIT);
+	int fd;
+	int ret;
+
+	/* Let the server side of the previous test's connection leave
+	 * TIME_WAIT, so that the restarted server can bind its port again.
+	 */
+	k_msleep(2 * CONFIG_NET_TCP_TIME_WAIT_DELAY);
+
+	zassert_ok(http_server_start(), "Failed to start the server");
+
+	fd = zsock_socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+	zassert_not_equal(fd, -1, "failed to create client socket (%d)", errno);
+
+	ret = zsock_inet_pton(AF_INET, MY_IPV4_ADDR, &sa.sin_addr.s_addr);
+	zassert_equal(ret, 1, "inet_pton() failed to convert %s", MY_IPV4_ADDR);
+
+	ret = zsock_connect(fd, (struct sockaddr *)&sa, sizeof(sa));
+	zassert_not_equal(ret, -1, "failed to connect (%d)", errno);
+
+	ret = zsock_send(fd, request_large, sizeof(request_large) - 1, 0);
+	zassert_equal(ret, sizeof(request_large) - 1, "send() failed (%d)", errno);
+
+	/* fd does not read, so the server send must time out and reset */
+	zassert_equal(wait_for_no_connections(PLAIN_SERVER_PORT,
+		      K_MSEC(send_wait_ms + 3 * MSEC_PER_SEC)), 0,
+		      "the stalled connection is still open");
+
+	ret = zsock_close(fd);
+	zassert_not_equal(ret, -1, "close() failed (%d)", errno);
+
+	zassert_ok(http_server_stop(), "Failed to stop the server");
+}
+
 static void *setup(void)
 {
 	int ret;
@@ -303,4 +514,14 @@ static void *setup(void)
 	return NULL;
 }
 
-ZTEST_SUITE(framework_tests_tls, NULL, setup, NULL, NULL, NULL);
+/* Stop the server also after a failed test, so that the next test can start
+ * it again.
+ */
+static void after(void *fixture)
+{
+	ARG_UNUSED(fixture);
+
+	(void)http_server_stop();
+}
+
+ZTEST_SUITE(framework_tests_tls, NULL, setup, NULL, after, NULL);
