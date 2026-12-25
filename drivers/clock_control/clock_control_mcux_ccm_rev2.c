@@ -280,6 +280,9 @@ static int mcux_ccm_get_subsys_rate(const struct device *dev, clock_control_subs
 		break;
 #endif
 #if defined(CONFIG_SOC_SERIES_IMXRT11XX)
+	case IMX_CCM_LCDIF_CLK:
+		clock_root = kCLOCK_Root_Lcdif;
+		break;
 	case IMX_CCM_PDM_CLK:
 		if (DT_NODE_HAS_PROP(RT11XX_MICFIL_NODE, pll_clocks) &&
 		    !mcux_ccm_rt11xx_audio_pll_ready()) {
