@@ -251,13 +251,14 @@ static ALWAYS_INLINE void arm_m_switch(void *switch_to, void **switched_from)
 #if defined(CONFIG_USERSPACE) && defined(CONFIG_USE_SWITCH)
 	/* Set things up to write the CONTROL.nPRIV bit.  We know the outgoing
 	 * thread is in privileged mode (because you can't reach a
-	 * context switch unless you're in the kernel!).
+	 * context switch unless you're in the kernel!).  The rest of
+	 * CONTROL is read below, once the FPU state is switched and
+	 * CONTROL.FPCA is that of the incoming thread.
 	 */
 	extern uint32_t arm_m_switch_control;
-	CONTROL_Type control = {.w = __get_CONTROL()};
 
-	__ASSERT_NO_MSG(!control.b.nPRIV);
-	arm_m_switch_control = control.w | (_current->arch.mode & 1);
+	__ASSERT_NO_MSG((__get_CONTROL() & CONTROL_nPRIV_Msk) == 0U);
+	arm_m_switch_control = _current->arch.mode & 1;
 #endif
 
 	/* new switch handle in r4, old switch handle pointer in r5.
@@ -330,6 +331,8 @@ static ALWAYS_INLINE void arm_m_switch(void *switch_to, void **switched_from)
 #if defined(CONFIG_USERSPACE) && defined(CONFIG_USE_SWITCH)
 			 "  ldr r8, =arm_m_switch_control;"
 			 "  ldr r8, [r8];"
+			 "  mrs r6, control;"
+			 "  orr r8, r8, r6;"
 #endif
 
 			 /* Save the outgoing switch handle (which is SP), swap stacks,
