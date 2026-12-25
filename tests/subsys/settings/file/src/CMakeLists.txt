@@ -16,6 +16,7 @@ target_sources(app PRIVATE
   settings_test_multiple_in_file.c
   settings_test_save_in_file.c
   settings_test_save_one_file.c
+  settings_test_short_write.c
   settings_test_small_file.c
   settings_test_fs.c
 )
