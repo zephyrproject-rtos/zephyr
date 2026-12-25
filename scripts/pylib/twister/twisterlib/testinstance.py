@@ -358,7 +358,10 @@ class TestInstance(StatusMixin):
         if testsuite_runnable := self.testsuite.harness in SUPPORTED_HARNESSES:
             if device_testing:
                 testsuite_runnable = HardwareReservationManager(
-                    hardware_map, self.platform.name, self.testsuite.harness_config
+                    hardware_map,
+                    self.platform.name,
+                    self.testsuite.harness_config,
+                    required_shields=self.required_shields,
                 ).is_runnable()
 
             elif fixture := self.testsuite.harness_config.fixture:

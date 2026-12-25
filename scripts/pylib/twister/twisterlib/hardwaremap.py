@@ -276,6 +276,7 @@ class HardwareMap:
             product = dut.get('product')
             fixtures = dut.get('fixtures', [])
             run_with_fixture_only = dut.get('run_with_fixture_only', False)
+            shields = dut.get('shields', [])
             connected = dut.get('connected') and ((serial or serial_pty) is not None)
             west_flash_cmd = dut.get('west_flash_cmd', "")
             if not connected:
@@ -302,6 +303,7 @@ class HardwareMap:
                               run_with_fixture_only=run_with_fixture_only,
                               west_flash_cmd=west_flash_cmd)
                 new_dut.fixtures = fixtures
+                new_dut.shields = shields
                 new_dut.counter = 0
                 self.duts.append(new_dut)
 

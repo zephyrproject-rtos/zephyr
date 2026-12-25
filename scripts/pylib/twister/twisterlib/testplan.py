@@ -540,6 +540,7 @@ class TestPlan:
                 p := self.get_platform(d.platform)
             ):
                 d.platform = p.name
+            self._check_dut_shields(d)
 
     def get_all_tests(self):
         testcases = []
@@ -996,11 +997,37 @@ class TestPlan:
                 effective.update(feature.split(":"))
         return effective
 
-    def _validate_required_shields(self, instance: TestInstance) -> None:
-        """Filter the instance out if a required shield does not support its platform."""
-        targets = {instance.platform.name, *instance.platform.aliases}
+    @staticmethod
+    def _board_targets(platform: Platform) -> set[str]:
+        """Return the board targets a shield can list in supported_boards for a platform."""
+        targets = {platform.name, *platform.aliases}
         # A board target listed without revision applies to all board revisions
         targets.update(re.sub(r"@[^/]+", "", target) for target in list(targets))
+        return targets
+
+    def _check_dut_shields(self, dut) -> None:
+        """Warn about mounted shields that do not support the platform of the DUT."""
+        if not dut.shields:
+            return
+        platform = self.get_platform(dut.platform)
+        if platform is None:
+            return
+        targets = self._board_targets(platform)
+        for name in dut.shields:
+            shield = self.shields.get(name)
+            if (
+                shield is not None
+                and shield.supported_boards
+                and not targets.intersection(shield.supported_boards)
+            ):
+                logger.warning(
+                    f"Shield '{name}' of DUT '{dut.id or dut.serial}' does not support "
+                    f"platform '{dut.platform}'"
+                )
+
+    def _validate_required_shields(self, instance: TestInstance) -> None:
+        """Filter the instance out if a required shield does not support its platform."""
+        targets = self._board_targets(instance.platform)
         for shield in self._get_required_shields(instance):
             if shield.supported_boards and not targets.intersection(shield.supported_boards):
                 instance.add_filter(
