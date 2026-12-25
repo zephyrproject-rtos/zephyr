@@ -45,10 +45,22 @@
 	}
 
 #if defined(CONFIG_PWM_LED_ESP32) && DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(ledc0))
+/*
+ * Devicetree carries a default state for a controller whose pins the
+ * application names itself, and the connector mapping leaves that one alone.
+ */
 static void wisblock_pinctrl_apply(struct pinctrl_dev_config *config,
 				   const struct pinctrl_state *states, uint8_t state_cnt)
 {
-	int ret = pinctrl_update_states(config, states, state_cnt);
+	const struct pinctrl_state *state;
+	int ret;
+
+	if ((pinctrl_lookup_state(config, PINCTRL_STATE_DEFAULT, &state) == 0) &&
+	    (state->pin_cnt > 0U)) {
+		return;
+	}
+
+	ret = pinctrl_update_states(config, states, state_cnt);
 
 	__ASSERT(ret == 0, "WisBlock pinctrl update failed: %d", ret);
 	ARG_UNUSED(ret);
