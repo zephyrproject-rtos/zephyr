@@ -1,7 +1,7 @@
 sample:
   name: TDK Sensor APEX sample
 tests:
-  sample.sensor.icm42670.apex:
+  sample.sensor.icm42670.apex.i2c:
     build_only: true
     tags: sensors
     extra_args: DTC_OVERLAY_FILE="boards/nrf52dk_nrf52832_i2c.overlay"
@@ -9,3 +9,12 @@ tests:
       - nrf52dk/nrf52832
     integration_platforms:
       - nrf52dk/nrf52832
+    extra_args: DTC_OVERLAY_FILE=boards/nrf52dk_nrf52832_i2c.overlay
+
+  sample.sensor.icm42670.apex.spi:
+    build_only: true
+    tags: sensors
+    filter: dt_alias_exists("tdk_apex_sensor0")
+    integration_platforms:
+      - nrf52dk/nrf52832
+    extra_args: DTC_OVERLAY_FILE=boards/nrf52dk_nrf52832_spi.overlay
