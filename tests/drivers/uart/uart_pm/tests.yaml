@@ -160,6 +160,7 @@ tests:
     harness_config: {}
     platform_allow: &async_loopback_platforms
       - frdm_mcxa153/mcxa153
+      - frdm_mcxa266/mcxa266
     integration_platforms: *async_loopback_platforms
     extra_configs:
       - CONFIG_UART_INTERRUPT_DRIVEN=n
