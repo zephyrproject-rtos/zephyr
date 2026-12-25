@@ -1043,7 +1043,7 @@ isr_rx_interleaved:
 			stream_handle = lll->stream_handle[stream_curr];
 			sync_stream = ull_sync_iso_lll_stream_get(stream_handle);
 			if (sync_stream->bis_index <= lll->num_bis) {
-				uint8_t payload_offset;
+				uint16_t payload_offset;
 				uint8_t payload_index;
 
 				lll->bis_curr = sync_stream->bis_index;
@@ -1651,11 +1651,6 @@ static uint16_t payload_index_get(const struct lll_sync_iso *lll)
 	uint16_t payload_index;
 
 	if (lll->ptc_curr) {
-		/* FIXME: Do not remember why ptc is 4 bits, it should be 5 bits as ptc is a
-		 *        running buffer offset related to nse.
-		 *        Fix ptc and ptc_curr definitions, until then there is an assertion
-		 *        check when ptc is calculated in ptc_calc function.
-		 */
 		uint8_t ptx_idx = lll->ptc_curr - 1U; /* max. nse 5 bits */
 		uint8_t ptx_payload_idx;
 		uint16_t ptx_group_mult;
