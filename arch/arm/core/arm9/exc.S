@@ -26,12 +26,21 @@ SECTION_SUBSEC_FUNC(TEXT, _HandlerModeExit, z_arm_arm9_exit_exc)
 	sub r1, r1, #1
 	strb r1, [r2, #_cpu_offset_to_exc_depth]
 
-	/* Restore r0-r3, r12, lr and return to the current thread. */
-	pop {r0-r3, r12, lr}
-
-	ldr r0, [sp, #4]
-	msr cpsr_cxsf, r0
-	ldr r0, [sp, #-24]
-
-	add sp, sp, #8
-	ldr pc, [sp, #-8]
+	/*
+	 * Restore r0-r3, r12, lr and return to the current thread.
+	 *
+	 * The frame is {r0-r3, r12, lr, pc, xpsr} on the SYS stack. Nothing
+	 * may be read from the frame once sp has moved past it with
+	 * interrupts unmasked, as an interrupt would push its own frame over
+	 * it. So the return is made from SVC mode, where restoring the CPSR
+	 * and the PC is a single instruction.
+	 */
+	mov r0, sp
+	add sp, sp, #32
+	ldr lr, [r0, #20]
+	msr cpsr_c, #(MODE_SVC | I_BIT | F_BIT)
+	ldr r1, [r0, #28]
+	msr spsr_cxsf, r1
+	ldr lr, [r0, #24]
+	ldm r0, {r0-r3, r12}
+	movs pc, lr
