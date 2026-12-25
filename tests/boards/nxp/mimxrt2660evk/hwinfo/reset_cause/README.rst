@@ -17,14 +17,19 @@ MIMXRT2660 EVK. Two configurations exercise warm and cold reboot separately:
   escalation must also be cleared by the cold reset.
 
 Each configuration clears sticky causes, verifies that they are zero, and
-writes a nonzero GPR marker before requesting reboot. A cold reset clears that
-marker, so the cold test identifies the rebooted phase using sticky RESETCON
-software-reset and escalation flags. A retained pending marker after a
-non-escalated reset leads to a failed assertion rather than another reboot.
-The suite checks raw sticky sources during setup, before any test case clears
-them, and captures the HWINFO causes for later assertions. A reset error without
-the expected software escalation fails setup. The latest ``RSTSTAT`` may report
-only a pin reset and is not used to validate the entire reset sequence.
+writes a nonzero ``GPR_COLD[3]`` marker before requesting reboot. The warm
+test identifies the rebooted phase by that marker. The cold test also writes
+the same value to ``VBATCON.GPR[0]`` just before requesting reboot. Only the
+VBAT copy survives a software cold reset and identifies the rebooted phase.
+Without that marker, setup records and clears inherited sticky sources.
+An earlier ``WARM_ESCA`` flag does not mean this test requested the reset.
+On the next boot, setup clears the VBAT marker before checking the raw
+sticky sources. Missing expected sources fail the test instead of
+triggering another reboot.
+
+The suite captures the HWINFO causes for later assertions. It does not use
+the latest ``RSTSTAT`` to validate the sequence because a later pin reset can
+replace its value.
 
 The EVK can report an additional ``RESET_PIN`` during software reboot, even
 after sticky causes were cleared. Both configurations allow that flag while
@@ -32,16 +37,18 @@ requiring their expected software/hardware flags and rejecting other causes.
 Other cases check supported causes, repeated reads, and idempotent clearing.
 
 Start each configuration after programming and a debugger reset, or after
-power-on reset. The initial state must have ``GPR_COLD[3]`` clear and must not
-already contain the same sticky software-cold-reset flags: that state cannot
-be distinguished from completion of the test's cold reboot.
-After an interrupted run, clear the marker with a debugger before restarting.
-Warm reboot also requires ``ESCAEN.RESET_SW`` to be clear; suite setup fails
-if software resets are already configured to escalate to cold resets.
+power-on reset. After an interrupted run, clear ``GPR_COLD[3]`` and, for the
+cold configuration, ``VBATCON.GPR[0]`` with a debugger before starting a new
+run. An ordinary debugger reset does not clear the VBAT marker; a power
+cycle must reset the VBAT domain to clear it. Warm reboot also requires
+``ESCAEN.RESET_SW`` to be clear; suite setup fails if software resets are
+already configured to escalate to cold resets.
 
 The test owns ``GPR_COLD[3]`` and clears it during suite teardown. It does not
-use ``GPR_COLD[0]``, which the SoC startup uses for TCM configuration. No RAM
-retention, watchdog, reset pin, shell, or custom host script is required.
+use ``GPR_COLD[0]``, which the SoC startup uses for TCM configuration. The
+cold test also uses ``VBATCON.GPR[0]`` and fails rather than overwriting an
+unrecognized nonzero value. No RAM retention, watchdog, reset pin, shell,
+serial input, or custom host script is required.
 
 Build both configurations with Twister::
 
