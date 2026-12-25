@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2022 Nordic Semiconductor ASA
  * Copyright (c) 2026 Xiaomi Corporation
+ * Copyright (c) 2026 Silicon Laboratories Inc.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -778,6 +779,54 @@ static void test_main_broadcast(void)
 	TEST_PASS_AND_EXIT("GATT client passed");
 }
 
+DEFINE_FLAG_STATIC(flag_no_ccc_failed);
+DEFINE_FLAG_STATIC(flag_no_ccc_handed_back);
+
+static void test_no_ccc_subscribed(struct bt_conn *conn, uint8_t err,
+				   struct bt_gatt_subscribe_params *params)
+{
+	TEST_ASSERT(err == BT_ATT_ERR_ATTRIBUTE_NOT_FOUND, "Unexpected err 0x%02x", err);
+
+	SET_FLAG(flag_no_ccc_failed);
+}
+
+static uint8_t test_no_ccc_notify(struct bt_conn *conn, struct bt_gatt_subscribe_params *params,
+				  const void *data, uint16_t length)
+{
+	TEST_ASSERT(data == NULL, "Unexpected value with length %u", length);
+	TEST_ASSERT(IS_FLAG_SET(flag_no_ccc_failed), "Handed back without a subscribe callback");
+
+	SET_FLAG(flag_no_ccc_handed_back);
+
+	return BT_GATT_ITER_STOP;
+}
+
+static void test_main_no_ccc(void)
+{
+	static struct bt_gatt_discover_params disc_params;
+	static struct bt_gatt_subscribe_params sub_params = {
+		.notify = test_no_ccc_notify,
+		.subscribe = test_no_ccc_subscribed,
+		.ccc_handle = BT_GATT_AUTO_DISCOVER_CCC_HANDLE,
+		.disc_params = &disc_params,
+		.value = BT_GATT_CCC_NOTIFY,
+	};
+	int err;
+
+	setup();
+
+	gatt_discover(BT_ATT_CHAN_OPT_NONE);
+
+	/* The CCC follows the value, so a discovery that ends at the value finds none */
+	sub_params.value_handle = chrc_handle;
+	sub_params.end_handle = chrc_handle;
+	err = bt_gatt_subscribe(g_conn, &sub_params);
+	TEST_ASSERT(err == 0, "Failed to subscribe (err %d)", err);
+	WAIT_FOR_FLAG(flag_no_ccc_handed_back);
+
+	TEST_PASS_AND_EXIT("GATT client passed");
+}
+
 static void test_main_reserved_bit(void)
 {
 	int err;
@@ -905,6 +954,10 @@ static const struct bst_test_instance test_vcs[] = {
 	{
 		.test_id = "gatt_client_broadcast",
 		.test_main_f = test_main_broadcast,
+	},
+	{
+		.test_id = "gatt_client_no_ccc",
+		.test_main_f = test_main_no_ccc,
 	},
 	{
 		.test_id = "gatt_client_reserved_bit",
