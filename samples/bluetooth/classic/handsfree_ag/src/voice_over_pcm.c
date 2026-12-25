@@ -1,7 +1,7 @@
-/* pcm.c - PCM implementation for Bluetooth Hands-Free Profile */
+/* voice_over_pcm.c - PCM implementation for Bluetooth Hands-Free Profile */
 
 /*
- * Copyright 2025 NXP
+ * Copyright 2025-2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -13,7 +13,7 @@
 
 #include <zephyr/bluetooth/bluetooth.h>
 
-#include "pcm.h"
+#include "voice.h"
 
 #if DT_HAS_ALIAS(pcm_rxtx) || (DT_HAS_ALIAS(pcm_rx) && DT_HAS_ALIAS(pcm_tx))
 #if DT_NODE_EXISTS(DT_ALIAS(pcm_rxtx))
@@ -31,8 +31,8 @@
 #define SAMPLES_PER_BLOCK ((MAX_SAMPLE_FREQ * CONFIG_AUDIO_TRANSFER_INTERVAL / 1000) * MAX_CHANNELS)
 
 #define BLOCK_SIZE     (MAX_SAMPLE_BIT_WIDTH * SAMPLES_PER_BLOCK / 8)
-#define RX_BLOCK_COUNT (CONFIG_PCM_BUFFERS)
-#define TX_BLOCK_COUNT (CONFIG_PCM_BUFFERS)
+#define RX_BLOCK_COUNT (CONFIG_VOICE_BUFFERS)
+#define TX_BLOCK_COUNT (CONFIG_VOICE_BUFFERS)
 #define TIMEOUT        (2 * 1000 / CONFIG_AUDIO_TRANSFER_INTERVAL)
 
 static const struct device *pcm_rx_dev = DEVICE_DT_GET(PCM_RX);
@@ -64,7 +64,7 @@ static int configure_pcm_streams(const struct device *pcm_rx_dev, const struct d
 }
 
 static struct k_sem pcm_rx_thread_notify;
-static pcm_rx_cb_t pcm_rx_cb;
+static voice_rx_cb_t pcm_rx_cb;
 
 #define PCM_RX_FLAG_STOPPED  0
 #define PCM_RX_FLAG_STARTED  1
@@ -101,9 +101,9 @@ static void pcm_rx_task(void *p1, void *p2, void *p3)
 	}
 }
 
-static K_KERNEL_STACK_MEMBER(pcm_rx_thread_stack, CONFIG_PCM_RX_THREAD_STACK_SIZE);
+static K_KERNEL_STACK_MEMBER(pcm_rx_thread_stack, CONFIG_VOICE_RX_THREAD_STACK_SIZE);
 
-int pcm_init(uint8_t air_mode)
+int voice_init(struct bt_conn *sco_conn, uint8_t air_mode)
 {
 	struct i2s_config config;
 	int err;
@@ -170,7 +170,7 @@ int pcm_init(uint8_t air_mode)
 		pcm_rx_thread_id = k_thread_create(&pcm_rx_thread, pcm_rx_thread_stack,
 						   K_KERNEL_STACK_SIZEOF(pcm_rx_thread_stack),
 						   pcm_rx_task, NULL, NULL, NULL,
-						   K_PRIO_COOP(CONFIG_PCM_RX_THREAD_PRIO), 0,
+						   K_PRIO_COOP(CONFIG_VOICE_RX_THREAD_PRIO), 0,
 						   K_NO_WAIT);
 		k_thread_name_set(pcm_rx_thread_id, "HFP PCM RX");
 	}
@@ -181,7 +181,7 @@ int pcm_init(uint8_t air_mode)
 	return 0;
 }
 
-int pcm_rx_start(pcm_rx_cb_t cb)
+int voice_rx_start(voice_rx_cb_t cb)
 {
 	int err;
 
@@ -204,13 +204,13 @@ int pcm_rx_start(pcm_rx_cb_t cb)
 	return 0;
 }
 
-int pcm_rx_stop(void)
+int voice_rx_stop(void)
 {
 	/* TODO: Stop I2S RX. */
 	return 0;
 }
 
-int pcm_tx(const uint8_t *data, uint32_t len)
+int voice_tx(const uint8_t *data, uint32_t len)
 {
 	int err;
 	void *mem_block;
@@ -270,24 +270,29 @@ int pcm_tx(const uint8_t *data, uint32_t len)
 	return 0;
 }
 #else
-int pcm_init(uint8_t air_mode)
+int voice_init(struct bt_conn *sco_conn, uint8_t air_mode)
 {
 	printk("PCM is unsupported\n");
 	return 0;
 }
 
-int pcm_tx(const uint8_t *data, uint32_t len)
+int voice_tx(const uint8_t *data, uint32_t len)
 {
 	return 0;
 }
 
-int pcm_rx_start(pcm_rx_cb_t cb)
+int voice_rx_start(voice_rx_cb_t cb)
 {
 	return 0;
 }
 
-int pcm_rx_stop(void)
+int voice_rx_stop(void)
 {
 	return 0;
 }
 #endif /* DT_HAS_ALIAS(pcm_rxtx) || (DT_HAS_ALIAS(pcm_rx) && DT_HAS_ALIAS(pcm_tx)) */
+
+int voice_deinit(void)
+{
+	return 0;
+}

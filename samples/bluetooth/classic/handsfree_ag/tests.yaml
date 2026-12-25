@@ -32,3 +32,16 @@ tests:
       - CONFIG_BUILD_ONLY_NO_BLOBS=y
       - SHIELD=nxp_m2_2el_wifi_bt
     build_only: true
+  sample.bluetooth.classic.handsfree.ag.voice_over_hci.no_blobs:
+    platform_allow:
+      - mimxrt1170_evk@B/mimxrt1176/cm7
+    integration_platforms:
+      - mimxrt1170_evk@B/mimxrt1176/cm7
+    tags:
+      - bluetooth
+      - i2s
+      - codec
+    extra_args:
+      - CONFIG_BUILD_ONLY_NO_BLOBS=y
+      - CONFIG_BT_VOICE_OVER_HCI=y
+    build_only: true
