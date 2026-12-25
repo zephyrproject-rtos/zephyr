@@ -216,7 +216,7 @@ static int intc_xmc4xxx_init(const struct device *dev)
 
 struct intc_xmc4xxx_data intc_xmc4xxx_data0;
 
-struct intc_xmc4xxx_config intc_xmc4xxx_config0 = {
+const struct intc_xmc4xxx_config intc_xmc4xxx_config0 = {
 	.eru_regs = {
 		(XMC_ERU_t *)DT_INST_REG_ADDR_BY_NAME(0, eru0),
 		(XMC_ERU_t *)DT_INST_REG_ADDR_BY_NAME(0, eru1),
