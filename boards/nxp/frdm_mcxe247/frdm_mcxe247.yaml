@@ -24,6 +24,7 @@ supported:
   - comparator
   - dma
   - counter
+  - crc
   - pwm
   - watchdog
   - netif:eth
