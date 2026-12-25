@@ -11,3 +11,7 @@ tests:
     extra_configs:
       - CONFIG_SYS_HEAP_HARDENING_FULL=y
       - CONFIG_TEST_RANDOM_GENERATOR=y
+  libraries.heap_align.big_only:
+    filter: not CONFIG_64BIT
+    extra_configs:
+      - CONFIG_SYS_HEAP_BIG_ONLY=y
