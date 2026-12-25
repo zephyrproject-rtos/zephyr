@@ -169,6 +169,7 @@ tests:
       - frdm_mcxn236/mcxn236
       - mcx_n5xx_evk/mcxn547/cpu0
       - mcx_n9xx_evk/mcxn947/cpu0
+      - mr_mcxn_t1/mcxn947/cpu0
     integration_platforms: *async_loopback_platforms
     extra_configs:
       - CONFIG_UART_INTERRUPT_DRIVEN=n
