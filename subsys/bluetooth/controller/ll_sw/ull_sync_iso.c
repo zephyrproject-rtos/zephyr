@@ -697,7 +697,11 @@ void ull_sync_iso_setup(struct ll_sync_iso_set *sync_iso,
 		if (lll->bis_spacing >= (lll->sub_interval * lll->nse)) {
 			slot_us = lll->sub_interval * lll->nse * num_bis;
 		} else {
-			slot_us = lll->bis_spacing * lll->nse * num_bis;
+			/* The subevents of the BISes before the first BIS to
+			 * sync are inside the event in every round of
+			 * subevents but the first.
+			 */
+			slot_us = lll->bis_spacing * (((lll->nse - 1U) * lll->num_bis) + num_bis);
 		}
 
 		ctrl_spacing_us = PDU_BIS_US(sizeof(struct pdu_big_ctrl),
@@ -712,9 +716,12 @@ void ull_sync_iso_setup(struct ll_sync_iso_set *sync_iso,
 
 	} else {
 		/* Time reservation omitting PTC subevents in interleaved
-		 * packing.
+		 * packing. The subevents of the BISes before the first BIS to
+		 * sync are inside the event in every round of subevents but
+		 * the first.
 		 */
-		slot_us = lll->bis_spacing * ((lll->nse - lll->ptc) * num_bis);
+		slot_us = lll->bis_spacing *
+			  (((lll->nse - lll->ptc - 1U) * lll->num_bis) + num_bis);
 	}
 
 	/* Add radio ready delay */
