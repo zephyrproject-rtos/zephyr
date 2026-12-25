@@ -81,6 +81,11 @@ struct nbr_op {
 	uint32_t id;
 	struct nbr_pkt_cfg cfg;
 	bs_time_t start; /* Device time of the first preamble bit */
+	/* Device time of the next abort recheck. Not converted back from the
+	 * Phy time, as with clock drift that can round to an earlier time, at
+	 * which the next recheck would be the same one again.
+	 */
+	bs_time_t recheck;
 	struct nbr_op_result res;
 
 	union {
@@ -203,12 +208,11 @@ static struct nbr_op *op_alloc(void)
 static void abort_struct_update(struct nbr_op *op, p2G4_abort_t *phy_abort)
 {
 	bs_time_t now = nsi_hws_get_time();
-	bs_time_t recheck;
 
 	/* Recheck next time anything in this device may decide to abort */
 	nsi_hws_find_next_event();
-	recheck = BS_MAX(nsi_hws_get_next_event_time(), now);
-	phy_abort->recheck_time = hwll_phy_time_from_dev(recheck);
+	op->recheck = BS_MAX(nsi_hws_get_next_event_time(), now);
+	phy_abort->recheck_time = hwll_phy_time_from_dev(op->recheck);
 
 	if (op->aborted) {
 		phy_abort->abort_time = hwll_phy_time_from_dev(now);
@@ -242,17 +246,14 @@ static void phy_op_ended(struct nbr_op *op, bs_time_t end_dev)
 
 static void tx_response_handle(struct nbr_op *op, int ret)
 {
-	bs_time_t recheck;
-
 	if (ret == -1) {
 		phy_disconnected();
 		return;
 	}
 
 	if (ret == P2G4_MSG_ABORTREEVAL) {
-		recheck = hwll_dev_time_from_phy(op->tx.req.abort.recheck_time);
-		phy_sync_ctrl_set_last_phy_sync_time(recheck);
-		phy_wait_set(op, PHY_WAIT_REEVAL, recheck);
+		phy_sync_ctrl_set_last_phy_sync_time(op->recheck);
+		phy_wait_set(op, PHY_WAIT_REEVAL, op->recheck);
 		return;
 	}
 
@@ -315,17 +316,14 @@ static void rx_end_handle(struct nbr_op *op)
 
 static void rx_response_handle(struct nbr_op *op, int ret)
 {
-	bs_time_t recheck;
-
 	if (ret == -1) {
 		phy_disconnected();
 		return;
 	}
 
 	if (ret == P2G4_MSG_ABORTREEVAL) {
-		recheck = hwll_dev_time_from_phy(op->rx.req.abort.recheck_time);
-		phy_sync_ctrl_set_last_phy_sync_time(recheck);
-		phy_wait_set(op, PHY_WAIT_REEVAL, recheck);
+		phy_sync_ctrl_set_last_phy_sync_time(op->recheck);
+		phy_wait_set(op, PHY_WAIT_REEVAL, op->recheck);
 		return;
 	}
 
