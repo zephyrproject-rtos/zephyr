@@ -420,6 +420,7 @@ void ull_sync_iso_setup(struct ll_sync_iso_set *sync_iso,
 	struct pdu_big_info *bi;
 	uint32_t ready_delay_us;
 	uint32_t spacing_min_us;
+	uint32_t offset_min_us;
 	uint32_t ticks_expire;
 	uint32_t interval_us;
 	uint32_t ticks_diff;
@@ -553,6 +554,30 @@ void ull_sync_iso_setup(struct ll_sync_iso_set *sync_iso,
 		return;
 	}
 
+	ftr = &node_rx->rx_ftr;
+
+	ready_delay_us = lll_radio_rx_ready_delay_get(lll->phy, PHY_FLAGS_S8);
+
+	/* Calculate the BIG Offset in microseconds */
+	sync_iso_offset_us = ftr->radio_end_us;
+	if (PDU_BIG_INFO_OFFS_UNITS_GET(bi) != 0U) {
+		sync_iso_offset_us += PDU_BIG_INFO_OFFS_GET(bi) * OFFS_UNIT_300_US;
+	} else {
+		sync_iso_offset_us += PDU_BIG_INFO_OFFS_GET(bi) * OFFS_UNIT_30_US;
+	}
+
+	/* The first BIG event to listen to is prepared the ticker margin, the
+	 * jitter and the radio ready delay before the BIG anchor point. Ignore
+	 * a BIGInfo whose BIG_Offset is so small that this is before the
+	 * start of the radio event that received the PDU. The values are
+	 * compared as signed ones, as the PDU can have started before the
+	 * timer of its radio event.
+	 */
+	offset_min_us = EVENT_TICKER_RES_MARGIN_US + EVENT_JITTER_US + ready_delay_us;
+	if ((int32_t)sync_iso_offset_us < (int32_t)offset_min_us) {
+		return;
+	}
+
 	/* The subevents of a BIS event that follow the IRC groups are the
 	 * pre-transmission subevents. There are none when IRC is equal to the
 	 * number of groups, whatever the value of PTO, which is then ignored.
@@ -624,14 +649,6 @@ void ull_sync_iso_setup(struct ll_sync_iso_set *sync_iso,
 		lll->window_size_event_us = OFFS_UNIT_30_US;
 	}
 
-	ftr = &node_rx->rx_ftr;
-
-	ready_delay_us = lll_radio_rx_ready_delay_get(lll->phy, PHY_FLAGS_S8);
-
-	/* Calculate the BIG Offset in microseconds */
-	sync_iso_offset_us = ftr->radio_end_us;
-	sync_iso_offset_us += PDU_BIG_INFO_OFFS_GET(bi) *
-			      lll->window_size_event_us;
 	/* Skip to first selected BIS subevent */
 	stream = ull_sync_iso_stream_get(lll->stream_handle[0]);
 	LL_ASSERT_DBG(stream);
