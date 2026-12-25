@@ -53,7 +53,7 @@ int main(void)
 
 		err = adc_channel_setup_dt(&adc_channels[i]);
 		if (err < 0) {
-			printk("Could not setup channel #%d (%d)\n", i, err);
+			printk("Could not setup channel #%zu (%d)\n", i, err);
 			return 0;
 		}
 	}
