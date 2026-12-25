@@ -116,6 +116,9 @@ static void neorv32_uart_poll_out(const struct device *dev, unsigned char c)
 	}
 
 	neorv32_uart_write_data(dev, c);
+
+	while ((neorv32_uart_read_ctrl(dev) & NEORV32_UART_CTRL_TX_BUSY) != 0U) {
+	}
 }
 
 static int neorv32_uart_configure(const struct device *dev, const struct uart_config *cfg)
