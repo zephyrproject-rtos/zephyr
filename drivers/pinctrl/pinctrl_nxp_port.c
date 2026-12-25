@@ -145,7 +145,7 @@ static int pinctrl_mcux_init(const struct device *dev)
 	PM_DEVICE_DT_INST_DEFINE(n, pinctrl_mcux_pm_action);		\
 									\
 	DEVICE_DT_INST_DEFINE(n,					\
-			    &pinctrl_mcux_init,				\
+			    pinctrl_mcux_init,				\
 			    PM_DEVICE_DT_INST_GET(n),			\
 			    NULL, &pinctrl_mcux_##n##_config,		\
 			    PRE_KERNEL_1,				\

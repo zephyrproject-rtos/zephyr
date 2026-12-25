@@ -74,7 +74,7 @@ static int pinctrl_aesc_init(const struct device *dev)
 		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(n)),			      \
 	};								      \
 	DEVICE_DT_INST_DEFINE(n,					      \
-			      &pinctrl_aesc_init,			      \
+			      pinctrl_aesc_init,			      \
 			      NULL,					      \
 			      &pinctrl_aesc_data_##n,			      \
 			      &pinctrl_aesc_cfg_##n,			      \

@@ -148,7 +148,7 @@ static int pinctrl_rp1_init(const struct device *dev)
 		DEVICE_MMIO_NAMED_ROM_INIT_BY_NAME(pads, DT_DRV_INST(n)),                          \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &pinctrl_rp1_init, NULL, &pinctrl_rp1_data_##n,                   \
+	DEVICE_DT_INST_DEFINE(n, pinctrl_rp1_init, NULL, &pinctrl_rp1_data_##n,                    \
 			      &pinctrl_rp1_cfg_##n, PRE_KERNEL_1,                                  \
 			      CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, NULL);
 

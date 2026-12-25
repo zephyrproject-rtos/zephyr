@@ -57,7 +57,7 @@ static int pinctrl_rv32m1_init(const struct device *dev)
 	};								\
 									\
 	DEVICE_DT_INST_DEFINE(n,					\
-			    &pinctrl_rv32m1_init,			\
+			    pinctrl_rv32m1_init,			\
 			    NULL,					\
 			    NULL, &pinctrl_rv32m1_##n##_config,		\
 			    PRE_KERNEL_1,				\
