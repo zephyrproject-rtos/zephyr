@@ -110,7 +110,7 @@
 
 &cpu0 {
 	riscv,isa-base = "rv32i";
-	riscv,isa-extensions = "i", "m", "zicsr", "zifencei";
+	riscv,isa-extensions = "i", "zicsr", "zifencei", "zmmul";
 };
 
 &bootrom {

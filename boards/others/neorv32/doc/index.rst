@@ -23,7 +23,7 @@ The following NEORV32 board targets are supported by Zephyr:
 - ``neorv32/neorv32/minimalboot``
 - ``neorv32/neorv32/up5kdemo``
 
-Each of these match one of the NEORV32 processor templates provided alongside the NEORV32 RTL.
+Each of these match one of the `NEORV32 processor templates`_ provided by the NEORV32 example setups.
 These board targets can be customized out-of-tree to match custom NEORV32 implementations using
 :ref:`board extensions <extend-board>` or :ref:`devicetree overlays <use-dt-overlays>`.
 
@@ -238,3 +238,6 @@ similar to the following in the terminal:
 
 .. _The NEORV32 RISC-V Processor User Guide:
    https://stnolting.github.io/neorv32/ug/
+
+.. _NEORV32 processor templates:
+   https://github.com/stnolting/neorv32-setups/tree/main/osflow/processor_templates
