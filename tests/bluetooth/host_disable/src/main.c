@@ -1455,6 +1455,73 @@ static void l2cap_pdu_recv(uint16_t cid, const uint8_t *data, uint16_t len)
 	bt_hci_recv(dev, buf);
 }
 
+/* The peer sends an ATT request while the controller has yet to respond to a
+ * disconnect, which it then refuses. The application has all ATT buffers queued
+ * when it disconnects, so the response needs one that has been sent. Returns
+ * the number of data packets that the driver was given.
+ */
+static unsigned int request_during_refused_disconnect(uint8_t reason)
+{
+	/* ATT_EXCHANGE_MTU_REQ with the default ATT_MTU */
+	const uint8_t req[] = {0x02U, 23U, 0x00U};
+	const uint8_t value = 0U;
+	unsigned int count = 0U;
+
+	BUILD_ASSERT(CONFIG_BT_ATT_TX_COUNT < LE_ACL_MAX_NUM,
+		     "The controller has no buffer for the response");
+
+	connect_as_peripheral();
+
+	disconnect_rsp_delay = K_MSEC(20);
+	disconnect_status = BT_HCI_ERR_MEM_CAPACITY_EXCEEDED;
+
+	/* The TX processor does not run before the disconnect is requested */
+	k_sched_lock();
+	for (size_t i = 0U; i < CONFIG_BT_ATT_TX_COUNT; i++) {
+		zassert_ok(bt_gatt_write_without_response(test_conn, 1U, &value, sizeof(value),
+							  false), "Failed to queue a write");
+	}
+	zassert_ok(bt_conn_disconnect(test_conn, reason), "Failed to request the disconnect");
+	k_sched_unlock();
+
+	l2cap_pdu_recv(BT_L2CAP_CID_ATT, req, sizeof(req));
+
+	/* Not until the parameter update, which can be a data packet too */
+	while (k_sem_take(&data_sem, K_MSEC(CONFIG_BT_CONN_PARAM_UPDATE_TIMEOUT / 2)) == 0) {
+		count++;
+	}
+
+	zexpect_equal(disconnect_count, 1U, "The controller was told to disconnect %u times",
+		      disconnect_count);
+
+	zassert_ok(bt_disable(), "Bluetooth disable failed");
+	bt_conn_drop(&test_conn);
+
+	return count;
+}
+
+/* The connection goes on, so what the peer sent meanwhile is not lost */
+static ZTEST(bt_conn_tx, test_request_during_refused_disconnect)
+{
+	if (IS_ENABLED(CONFIG_TEST_DRIVER_NO_CLOSE)) {
+		ztest_test_skip();
+	}
+
+	zassert_equal(request_during_refused_disconnect(BT_HCI_ERR_REMOTE_USER_TERM_CONN),
+		      CONFIG_BT_ATT_TX_COUNT + 1U, "The request got no response");
+}
+
+/* A connection whose security has failed does not serve the peer meanwhile */
+static ZTEST(bt_conn_tx, test_request_during_refused_disconnect_auth_fail)
+{
+	if (IS_ENABLED(CONFIG_TEST_DRIVER_NO_CLOSE)) {
+		ztest_test_skip();
+	}
+
+	zassert_equal(request_during_refused_disconnect(BT_HCI_ERR_AUTH_FAIL),
+		      CONFIG_BT_ATT_TX_COUNT, "The request got a response");
+}
+
 static void host_ncp_reset(void)
 {
 	atomic_clear(&host_ncp_num);
