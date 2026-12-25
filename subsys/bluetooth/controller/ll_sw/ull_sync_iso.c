@@ -474,9 +474,6 @@ void ull_sync_iso_setup(struct ll_sync_iso_set *sync_iso,
 		return;
 	}
 
-	/* Reset ISO create BIG flag in the periodic advertising context */
-	sync_iso->sync->iso.sync_iso = NULL;
-
 	lll->phy = BIT(bi->chm_phy[4] >> 5);
 
 	lll->num_bis = PDU_BIG_INFO_NUM_BIS_GET(bi);
@@ -487,19 +484,37 @@ void ull_sync_iso_setup(struct ll_sync_iso_set *sync_iso,
 	lll->pto = PDU_BIG_INFO_PTO_GET(bi);
 	lll->bis_spacing = PDU_BIG_INFO_SPACING_GET(bi);
 	lll->irc = PDU_BIG_INFO_IRC_GET(bi);
-	if (lll->pto) {
-		uint8_t nse;
-
-		nse = lll->irc * lll->bn; /* 4 bits * 3 bits, total 7 bits */
-		if (nse >= lll->nse) {
-			return;
-		}
-
-		lll->ptc = lll->nse - nse;
-	} else {
-		lll->ptc = 0U;
-	}
+	lll->iso_interval = PDU_BIG_INFO_ISO_INTERVAL_GET(bi);
 	lll->sdu_interval = PDU_BIG_INFO_SDU_INTERVAL_GET(bi);
+	lll->framing = (bi->payload_count_framing[4] & 0x80) >> 7;
+	interval_us = lll->iso_interval * PERIODIC_INT_UNIT_US;
+
+	/* Ignore a BIGInfo whose Num_BIS, BN, IRC, ISO_Interval or SDU_Interval
+	 * is outside the range of the BIG parameters (Core 7.0 Vol 6 Part B
+	 * 4.4.6.3 and Part G 2), whose NSE is less than IRC x BN, the
+	 * subevents that the IRC groups of BN subevents each take (Part B
+	 * 4.4.6.6), or whose BN is less than the SDUs of an ISO interval need
+	 * in an unframed BIG (Part G 2.1): the BIG events and the SDUs cannot
+	 * be timed from such values. The BIG sync stays pending, as it does
+	 * for a BIGInfo with too few channels in its channel map.
+	 */
+	if ((lll->num_bis == 0U) || (lll->bn == 0U) || (lll->irc == 0U) ||
+	    (lll->nse < (lll->irc * lll->bn)) ||
+	    !IN_RANGE(lll->iso_interval, BT_HCI_ISO_INTERVAL_MIN, BT_HCI_ISO_INTERVAL_MAX) ||
+	    (lll->sdu_interval < BT_HCI_ISO_SDU_INTERVAL_MIN) ||
+	    ((lll->framing == 0U) && ((lll->bn * lll->sdu_interval) < interval_us))) {
+		return;
+	}
+
+	/* The subevents of a BIS event that follow the IRC groups are the
+	 * pre-transmission subevents. There are none when IRC is equal to the
+	 * number of groups, whatever the value of PTO, which is then ignored.
+	 */
+	lll->ptc = lll->nse - (lll->irc * lll->bn);
+
+	/* Reset ISO create BIG flag in the periodic advertising context */
+	sync_iso->sync->iso.sync_iso = NULL;
+
 	lll->max_sdu = PDU_BIG_INFO_MAX_SDU_GET(bi);
 
 	/* Pick the 39-bit payload count, 1 MSb is framing bit */
@@ -508,7 +523,6 @@ void ull_sync_iso_setup(struct ll_sync_iso_set *sync_iso,
 	lll->payload_count |= (uint64_t)bi->payload_count_framing[2] << 16;
 	lll->payload_count |= (uint64_t)bi->payload_count_framing[3] << 24;
 	lll->payload_count |= (uint64_t)(bi->payload_count_framing[4] & 0x7f) << 32;
-	lll->framing = (bi->payload_count_framing[4] & 0x80) >> 7;
 
 	/* Set establishment event countdown */
 	lll->establish_events = CONN_ESTAB_COUNTDOWN;
@@ -546,9 +560,6 @@ void ull_sync_iso_setup(struct ll_sync_iso_set *sync_iso,
 			lll->payload[i][j] = NULL;
 		}
 	}
-
-	lll->iso_interval = PDU_BIG_INFO_ISO_INTERVAL_GET(bi);
-	interval_us = lll->iso_interval * PERIODIC_INT_UNIT_US;
 
 	sync_iso->timeout_reload =
 		RADIO_SYNC_EVENTS((sync_iso->timeout * 10U * USEC_PER_MSEC),
