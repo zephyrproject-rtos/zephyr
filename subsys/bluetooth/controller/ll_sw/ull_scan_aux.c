@@ -1550,6 +1550,17 @@ static void flush(void *param)
 #if defined(CONFIG_BT_CTLR_JIT_SCHEDULING)
 		lll->scan_aux_score = aux->lll.hdr.score;
 #endif /* CONFIG_BT_CTLR_JIT_SCHEDULING */
+	} else {
+		struct lll_sync *sync_lll;
+
+		/* Remove auxiliary context association with sync context, so
+		 * that the sync context does not refer to a released auxiliary
+		 * context.
+		 */
+		sync_lll = aux->parent;
+		if (sync_lll->lll_aux == &aux->lll) {
+			sync_lll->lll_aux = NULL;
+		}
 	}
 
 	aux_release(aux);
