@@ -39,8 +39,32 @@
 	}
 
 #define WISBLOCK_PWM_UPDATE(name)							\
-	(void)pinctrl_update_states(PINCTRL_DT_DEV_CONFIG_GET(DT_NODELABEL(name)),	\
-				    name##_states, ARRAY_SIZE(name##_states))
+	wisblock_pwm_update(PINCTRL_DT_DEV_CONFIG_GET(DT_NODELABEL(name)),		\
+			    name##_states, ARRAY_SIZE(name##_states))
+
+#define WISBLOCK_PWM_PINCTRL								\
+	(DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(pwm0)) ||					\
+	 DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(pwm1)) ||					\
+	 DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(pwm2)))
+
+#if WISBLOCK_PWM_PINCTRL
+/*
+ * Devicetree carries a default state for a controller whose pins the
+ * application names itself, and the connector mapping leaves that one alone.
+ */
+static void wisblock_pwm_update(struct pinctrl_dev_config *config,
+				const struct pinctrl_state *states, uint8_t state_cnt)
+{
+	const struct pinctrl_state *state;
+
+	if ((pinctrl_lookup_state(config, PINCTRL_STATE_DEFAULT, &state) == 0) &&
+	    (state->pin_cnt > 0U)) {
+		return;
+	}
+
+	(void)pinctrl_update_states(config, states, state_cnt);
+}
+#endif
 
 #if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(pwm0))
 static const pinctrl_soc_pin_t pwm0_pins[] = {
