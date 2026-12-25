@@ -428,6 +428,7 @@ void ull_sync_iso_setup(struct ll_sync_iso_set *sync_iso,
 	uint8_t handle;
 	uint32_t ret;
 	uint8_t sca;
+	uint8_t phy;
 
 	while (acad_len) {
 		const uint8_t hdr_len = acad[PDU_ADV_DATA_HEADER_LEN_OFFSET];
@@ -474,7 +475,16 @@ void ull_sync_iso_setup(struct ll_sync_iso_set *sync_iso,
 		return;
 	}
 
-	lll->phy = BIT(bi->chm_phy[4] >> 5);
+	/* Ignore a BIGInfo whose PHY is reserved for future use or is not
+	 * supported (Core 7.0 Vol 6 Part B 4.4.5.2).
+	 */
+	phy = bi->chm_phy[4] >> 5;
+	if ((phy > EXT_ADV_AUX_PHY_LE_CODED) ||
+	    (!IS_ENABLED(CONFIG_BT_CTLR_PHY_CODED) && (phy == EXT_ADV_AUX_PHY_LE_CODED))) {
+		return;
+	}
+
+	lll->phy = BIT(phy);
 
 	lll->num_bis = PDU_BIG_INFO_NUM_BIS_GET(bi);
 	lll->bn = PDU_BIG_INFO_BN_GET(bi);
