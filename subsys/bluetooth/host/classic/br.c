@@ -497,11 +497,33 @@ static bool check_request_name(void)
 	}
 }
 
-static void report_discovery_results(void)
+static void discovery_complete(void)
 {
 	struct bt_br_discovery_result *results;
 	size_t count;
 	struct bt_br_discovery_cb *listener, *next;
+	(void)k_mutex_lock(&discovery_lock, K_FOREVER);
+
+	if (!atomic_test_and_clear_bit(bt_dev.flags, BT_DEV_INQUIRY)) {
+		(void)k_mutex_unlock(&discovery_lock);
+		return;
+	}
+	results = discovery_results;
+	count = discovery_results_count;
+
+	/* Reset before reporting, a listener may start a new discovery */
+	discovery_reset_locked();
+	(void)k_mutex_unlock(&discovery_lock);
+
+	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&discovery_cbs, listener, next, node) {
+		if (listener->timeout != NULL) {
+			listener->timeout(results, count);
+		}
+	}
+}
+
+static void report_discovery_results(void)
+{
 	size_t i;
 
 	(void)k_mutex_lock(&discovery_lock, K_FOREVER);
@@ -521,22 +543,7 @@ static void report_discovery_results(void)
 		return;
 	}
 
-	(void)k_mutex_lock(&discovery_lock, K_FOREVER);
-	if (!atomic_test_and_clear_bit(bt_dev.flags, BT_DEV_INQUIRY)) {
-		(void)k_mutex_unlock(&discovery_lock);
-		return;
-	}
-	results = discovery_results;
-	count = discovery_results_count;
-	(void)k_mutex_unlock(&discovery_lock);
-
-	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&discovery_cbs, listener, next, node) {
-		if (listener->timeout) {
-			listener->timeout(results, count);
-		}
-	}
-
-	bt_br_discovery_reset();
+	discovery_complete();
 }
 
 void bt_hci_inquiry_complete(struct net_buf *buf)
@@ -698,12 +705,10 @@ void bt_hci_remote_name_request_complete(struct net_buf *buf)
 {
 	struct bt_hci_evt_remote_name_req_complete *evt = (void *)buf->data;
 	struct bt_br_discovery_result *result;
-	struct bt_br_discovery_result *results;
 	struct bt_br_discovery_priv *priv;
 	struct bt_br_discovery_cb *listener, *next;
 	int eir_len = 240;
 	uint8_t *eir;
-	size_t count;
 	(void)k_mutex_lock(&discovery_lock, K_FOREVER);
 
 	if (!atomic_test_bit(bt_dev.flags, BT_DEV_INQUIRY)) {
@@ -779,20 +784,7 @@ check_names:
 	}
 
 	/* all names resolved, report discovery results */
-	(void)k_mutex_lock(&discovery_lock, K_FOREVER);
-	if (!atomic_test_and_clear_bit(bt_dev.flags, BT_DEV_INQUIRY)) {
-		(void)k_mutex_unlock(&discovery_lock);
-		return;
-	}
-	results = discovery_results;
-	count = discovery_results_count;
-	(void)k_mutex_unlock(&discovery_lock);
-
-	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&discovery_cbs, listener, next, node) {
-		if (listener->timeout) {
-			listener->timeout(results, count);
-		}
-	}
+	discovery_complete();
 }
 
 void bt_hci_read_remote_features_complete(struct net_buf *buf)
