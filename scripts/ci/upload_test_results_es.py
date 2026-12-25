@@ -360,9 +360,13 @@ def parse_args():
                         help="unique run attempt number (e.g. from github.run_attempt context)")
     parser.add_argument('--bulk-timeout', required=False, type=int, default=60,
                         help="Elasticsearch bulk request timeout, seconds. Default %(default)s.")
-    parser.add_argument('files', metavar='FILE', nargs='+', help='file with test data.')
+    parser.add_argument('files', metavar='FILE', nargs='*',
+                        help='file with test data. Not needed to create an index.')
 
     args = parser.parse_args()
+
+    if not args.files and not args.create_index:
+        parser.error('the following arguments are required: FILE')
 
     return args
 
