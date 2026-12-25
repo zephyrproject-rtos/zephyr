@@ -228,6 +228,9 @@
 		t-reset-pulse = <1000>;
 		t-reset-recovery = <100000>;
 		mspi-max-frequency = <DT_FREQ_M(100)>;
+		/* IS25WX01G requires 4 ns setup and 2 ns hold.
+		 * CE high time is 12 ns after reads (tSHSL1), 50 ns otherwise (tSHSL2).
+		 */
 		mspi-io-mode = "MSPI_IO_MODE_OCTAL";
 		mspi-data-rate = "MSPI_DATA_RATE_DUAL";
 		mspi-hardware-ce-num = <0>;

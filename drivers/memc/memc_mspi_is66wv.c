@@ -6,7 +6,7 @@
  * MEMC driver for ISSI IS66/67WV Serial PSRAM family over MSPI.
  * Covers both wrapped burst (WVS) and continuous (WVR) variants.
  * Both share the same SPI/QPI SDR command set — burst behavior is
- * controlled by the DT ce-break-config property.
+ * controlled by the memory-boundary and mspi-ce-max-active-us properties.
  */
 
 #define DT_DRV_COMPAT is66wv
@@ -459,14 +459,13 @@ static int memc_mspi_is66wv_init(const struct device *psram)
 
 #define MSPI_DEVICE_CONFIG_INIT(n)                                                                 \
 	{                                                                                          \
-		.ce_num                 = DT_INST_PROP(n, mspi_hardware_ce_num),                   \
+		.ce                     = MSPI_DEVICE_CE_DT_INST(n),                               \
 		.freq                   = 12000000,                                                \
 		.io_mode                = MSPI_IO_MODE_SINGLE,                                     \
 		.data_rate              = MSPI_DATA_RATE_SINGLE,                                   \
 		.cpp                    = MSPI_CPP_MODE_0,                                         \
 		.endian                 = DT_ENUM_IDX_OR(DT_DRV_INST(n), mspi_endian,              \
 							 MSPI_XFER_BIG_ENDIAN),                    \
-		.ce_polarity            = MSPI_CE_ACTIVE_LOW,                                      \
 		.dqs_enable             = false,                                                   \
 		.rx_dummy               = 8,                                                       \
 		.tx_dummy               = 0,                                                       \
@@ -475,7 +474,12 @@ static int memc_mspi_is66wv_init(const struct device *psram)
 		.cmd_length             = 1,                                                       \
 		.addr_length            = 3,                                                       \
 		.mem_boundary           = 0,                                                       \
-		.time_to_break          = 0,                                                       \
+		.ce_timing              = {                                                        \
+			.t_ce_max_act   = 0U,                                                      \
+			.t_ce_setup     = DT_U64_C(DT_INST_PROP_OR(n, mspi_ce_setup, 0)),          \
+			.t_ce_hold      = DT_U64_C(DT_INST_PROP_OR(n, mspi_ce_hold, 0)),           \
+			.t_ce_min_inact = DT_U64_C(DT_INST_PROP_OR(n, mspi_ce_min_inactive, 0)),   \
+		},                                                                                 \
 	}
 
 #define MEMC_MSPI_IS66WV(n)                                                                        \

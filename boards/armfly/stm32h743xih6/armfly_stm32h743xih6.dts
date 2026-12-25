@@ -292,6 +292,9 @@
 			    19 f7 4d ff e9 70 f9 a5];
 		sfdp-ff84 = [ff 0a 00 fe 21 ff dc ff];
 		mspi-max-frequency = <DT_FREQ_M(50)>;
+		/* W25Q256JV requires 3 ns setup and hold. CE high time is 10 ns
+		 * after reads (tSHSL1) and 50 ns after erase, program or write (tSHSL2).
+		 */
 		mspi-io-mode = "MSPI_IO_MODE_QUAD_1_1_4";
 		mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
 		mspi-hardware-ce-num = <0>;

@@ -200,22 +200,6 @@ static am_hal_mspi_dma_boundary_e mspi_set_mem_boundary(uint32_t mem_boundary)
 }
 #endif /* CONFIG_SOC_APOLLO3P_BLUE */
 
-static inline void mspi_context_ce_control(struct mspi_context *ctx, bool on)
-{
-	if (ctx->owner) {
-		if (ctx->xfer.hold_ce &&
-		    ctx->xfer.ce_sw_ctrl.gpio.port != NULL) {
-			if (on) {
-				gpio_pin_set_dt(&ctx->xfer.ce_sw_ctrl.gpio, 1);
-				k_busy_wait(ctx->xfer.ce_sw_ctrl.delay);
-			} else {
-				k_busy_wait(ctx->xfer.ce_sw_ctrl.delay);
-				gpio_pin_set_dt(&ctx->xfer.ce_sw_ctrl.gpio, 0);
-			}
-		}
-	}
-}
-
 static inline void mspi_context_release(struct mspi_context *ctx)
 {
 	ctx->owner = NULL;
@@ -224,8 +208,6 @@ static inline void mspi_context_release(struct mspi_context *ctx)
 
 static inline void mspi_context_unlock_unconditionally(struct mspi_context *ctx)
 {
-	mspi_context_ce_control(ctx, false);
-
 	if (!k_sem_count_get(&ctx->lock)) {
 		ctx->owner = NULL;
 		k_sem_give(&ctx->lock);
@@ -661,6 +643,33 @@ static int mspi_ambiq_dev_config(const struct device         *controller,
 		goto e_return;
 	}
 
+	if ((param_mask & MSPI_DEVICE_CONFIG_CE) != 0U &&
+	    (dev_cfg->ce.ce_mode != MSPI_CE_MODE_HARDWARE ||
+	     dev_cfg->ce.ce_polarity != MSPI_CE_ACTIVE_LOW ||
+	     dev_cfg->ce.ce_num >= MSPI_MAX_DEVICE)) {
+		ret = -ENOTSUP;
+		goto e_return;
+	}
+
+	if ((param_mask & MSPI_DEVICE_CONFIG_CE_TIMING) != 0U) {
+		const struct mspi_ce_timing *timing = &dev_cfg->ce_timing;
+
+		/* The HAL updates the DMA limit only during full device configuration. */
+		if (param_mask != MSPI_DEVICE_CONFIG_ALL &&
+		    timing->t_ce_max_act != data->dev_cfg.ce_timing.t_ce_max_act) {
+			ret = -ENOTSUP;
+			goto e_return;
+		}
+
+		/* TODO: Check setup, hold and inactive requirements against fixed CE
+		 * timing at the selected clock. Apollo3 Plus DMATIMELIMIT only limits
+		 * the active interval.
+		 */
+		if (timing->t_ce_setup || timing->t_ce_hold || timing->t_ce_min_inact) {
+			LOG_INST_WRN(cfg->log, "CE setup, hold and inactive times left unchanged");
+		}
+	}
+
 	if (param_mask == MSPI_DEVICE_CONFIG_NONE &&
 	    !cfg->mspicfg.sw_multi_periph) {
 		/* Do nothing except obtaining the controller lock */
@@ -668,8 +677,9 @@ static int mspi_ambiq_dev_config(const struct device         *controller,
 
 	} else if (param_mask != MSPI_DEVICE_CONFIG_ALL) {
 		if ((param_mask & (~(MSPI_DEVICE_CONFIG_FREQUENCY |
+				     MSPI_DEVICE_CONFIG_CE_TIMING |
 				     MSPI_DEVICE_CONFIG_IO_MODE |
-				     MSPI_DEVICE_CONFIG_CE_NUM |
+				     MSPI_DEVICE_CONFIG_CE |
 				     MSPI_DEVICE_CONFIG_DATA_RATE |
 				     MSPI_DEVICE_CONFIG_CMD_LEN |
 				     MSPI_DEVICE_CONFIG_ADDR_LEN)))) {
@@ -697,11 +707,11 @@ static int mspi_ambiq_dev_config(const struct device         *controller,
 		}
 
 		if ((param_mask & MSPI_DEVICE_CONFIG_IO_MODE) ||
-		    (param_mask & MSPI_DEVICE_CONFIG_CE_NUM) ||
+		    (param_mask & MSPI_DEVICE_CONFIG_CE) ||
 		    (param_mask & MSPI_DEVICE_CONFIG_DATA_RATE)) {
 			hal_dev_cfg.eDeviceConfig = mspi_set_line(cfg, dev_cfg->io_mode,
 								  dev_cfg->data_rate,
-								  dev_cfg->ce_num);
+								  dev_cfg->ce.ce_num);
 			if (hal_dev_cfg.eDeviceConfig == AM_HAL_MSPI_FLASH_MAX) {
 				ret = -ENOTSUP;
 				goto e_return;
@@ -717,7 +727,7 @@ static int mspi_ambiq_dev_config(const struct device         *controller,
 			}
 			data->dev_cfg.freq      = dev_cfg->io_mode;
 			data->dev_cfg.data_rate = dev_cfg->data_rate;
-			data->dev_cfg.ce_num    = dev_cfg->ce_num;
+			data->dev_cfg.ce        = dev_cfg->ce;
 		}
 
 		if (param_mask & MSPI_DEVICE_CONFIG_CMD_LEN) {
@@ -764,6 +774,9 @@ static int mspi_ambiq_dev_config(const struct device         *controller,
 			data->dev_cfg.addr_length = dev_cfg->addr_length;
 		}
 
+		if ((param_mask & MSPI_DEVICE_CONFIG_CE_TIMING) != 0U) {
+			data->dev_cfg.ce_timing = dev_cfg->ce_timing;
+		}
 	} else {
 
 		ret = pinctrl_apply_state(cfg->pcfg,
@@ -804,7 +817,7 @@ static int mspi_ambiq_dev_config(const struct device         *controller,
 		}
 
 		hal_dev_cfg.eDeviceConfig = mspi_set_line(cfg, dev_cfg->io_mode, dev_cfg->data_rate,
-							  dev_cfg->ce_num);
+							  dev_cfg->ce.ce_num);
 		if (hal_dev_cfg.eDeviceConfig == AM_HAL_MSPI_FLASH_MAX) {
 			ret = -ENOTSUP;
 			goto e_return;
@@ -845,12 +858,17 @@ static int mspi_ambiq_dev_config(const struct device         *controller,
 			goto e_return;
 		}
 
-		/** ui16DMATimeLimit unit is in 0.1us */
-		hal_dev_cfg.ui16DMATimeLimit = dev_cfg->time_to_break * 10;
+		/* The HAL masks the count to 12 bits. A zero count disables the limit. */
+		if (dev_cfg->ce_timing.t_ce_max_act > MSPI0_DMABOUNDARY_DMATIMELIMIT_Msk / 10U) {
+			ret = -ENOTSUP;
+			goto e_return;
+		}
+		/* ui16DMATimeLimit uses 100 ns units. */
+		hal_dev_cfg.ui16DMATimeLimit = dev_cfg->ce_timing.t_ce_max_act * 10U;
 #else
-		if (dev_cfg->mem_boundary != 0 || dev_cfg->time_to_break != 0) {
+		if (dev_cfg->mem_boundary != 0U || dev_cfg->ce_timing.t_ce_max_act != 0U) {
 			LOG_INST_ERR(cfg->log,
-				     "%u, mem_boundary/time_to_break not supported on this SoC.",
+				     "%u, memory boundary or DMA time limit not supported.",
 				     __LINE__);
 			ret = -ENOTSUP;
 			goto e_return;

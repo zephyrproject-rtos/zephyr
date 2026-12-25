@@ -409,7 +409,13 @@ st_cam_i2c: &i2c1 {
 		tx-dummy = <5>;
 		memmap-config = <1 0 DT_SIZE_M(64) 0>;
 		aps-version = "APS6408L";
-		ce-break-config = <1024 4>;
+		memory-boundary = <1024>;
+		mspi-ce-max-active-us = <4>;
+		/* APS256XXN-OBR-BG at 200 MHz requires 2 ns setup and hold, tCSP2 of
+		 * 1.5 ns, tCPH of 24 ns and at least three active clocks. The 4 us
+		 * limit excludes HalfSleep exit. OBRX-BG requires 1 us at extended
+		 * temperatures.
+		 */
 		st,timing-config = <1>;
 		st,mem-type = "apmem";
 

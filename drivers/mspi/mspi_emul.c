@@ -80,8 +80,8 @@ static inline int mspi_verify_device(const struct device *controller,
 	int device_index = data->mspicfg.num_periph;
 	int ret = 0;
 
-	if (data->mspicfg.num_ce_gpios != 0) {
-		for (int i = 0; i < data->mspicfg.num_periph; i++) {
+	if (dev_id->dev_idx < data->mspicfg.num_ce_gpios) {
+		for (int i = 0; i < data->mspicfg.num_ce_gpios; i++) {
 			if (dev_id->ce.port == data->mspicfg.ce_group[i].port &&
 			    dev_id->ce.pin == data->mspicfg.ce_group[i].pin &&
 			    dev_id->ce.dt_flags == data->mspicfg.ce_group[i].dt_flags) {
@@ -209,8 +209,17 @@ static inline int mspi_dev_cfg_check_save(const struct device *controller,
 {
 	struct mspi_emul_data *data = controller->data;
 
-	if (param_mask & MSPI_DEVICE_CONFIG_CE_NUM) {
-		data->dev_cfg.ce_num = dev_cfg->ce_num;
+	if (param_mask & MSPI_DEVICE_CONFIG_CE) {
+		const struct mspi_ce *ce = &dev_cfg->ce;
+
+		if (ce->ce_mode == MSPI_CE_MODE_HARDWARE) {
+			if (ce->ce_polarity != MSPI_CE_ACTIVE_LOW &&
+			    ce->ce_polarity != MSPI_CE_ACTIVE_HIGH) {
+				return -EINVAL;
+			}
+		} else if (ce->ce_mode != MSPI_CE_MODE_GPIO) {
+			return -EINVAL;
+		}
 	}
 
 	if (param_mask & MSPI_DEVICE_CONFIG_FREQUENCY) {
@@ -253,14 +262,6 @@ static inline int mspi_dev_cfg_check_save(const struct device *controller,
 		data->dev_cfg.endian = dev_cfg->endian;
 	}
 
-	if (param_mask & MSPI_DEVICE_CONFIG_CE_POL) {
-		if (dev_cfg->ce_polarity > MSPI_CE_ACTIVE_HIGH) {
-			LOG_ERR("%u, Invalid ce_polarity.", __LINE__);
-			return -EINVAL;
-		}
-		data->dev_cfg.ce_polarity = dev_cfg->ce_polarity;
-	}
-
 	if (param_mask & MSPI_DEVICE_CONFIG_DQS) {
 		if (dev_cfg->dqs_enable && !data->mspicfg.dqs_support) {
 			LOG_ERR("%u, DQS mode not supported.", __LINE__);
@@ -297,8 +298,15 @@ static inline int mspi_dev_cfg_check_save(const struct device *controller,
 		data->dev_cfg.mem_boundary = dev_cfg->mem_boundary;
 	}
 
-	if (param_mask & MSPI_DEVICE_CONFIG_BREAK_TIME) {
-		data->dev_cfg.time_to_break = dev_cfg->time_to_break;
+	if (param_mask & MSPI_DEVICE_CONFIG_CE) {
+		/* Reset the old timing before applying any replacement below. */
+		if (data->dev_cfg.ce.ce_mode != dev_cfg->ce.ce_mode) {
+			data->dev_cfg.ce_timing = (struct mspi_ce_timing){0};
+		}
+		data->dev_cfg.ce = dev_cfg->ce;
+	}
+	if (param_mask & MSPI_DEVICE_CONFIG_CE_TIMING) {
+		data->dev_cfg.ce_timing = dev_cfg->ce_timing;
 	}
 
 	return 0;
@@ -466,8 +474,7 @@ static int mspi_emul_config(const struct mspi_dt_spec *spec)
 		return -ENOTSUP;
 	}
 
-	if (config->num_ce_gpios != 0 &&
-	    config->num_ce_gpios != config->num_periph) {
+	if (config->num_ce_gpios > config->num_periph) {
 		LOG_ERR("%u, Invalid number of ce_gpios.", __LINE__);
 		return -EINVAL;
 	}
@@ -893,7 +900,6 @@ static DEVICE_API(emul_mspi, emul_driver_api) = {
 		.mspicfg.re_init       = false,                                                   \
 		.dev_id                = 0,                                                       \
 		.lock                  = Z_MUTEX_INITIALIZER(mspi_emul_data_##n.lock),            \
-		.dev_cfg               = {0},                                                     \
 		.memmap_cfg            = {0},                                                     \
 		.scramble_cfg          = {0},                                                     \
 		.cbs                   = {0},                                                     \

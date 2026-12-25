@@ -223,6 +223,10 @@ sdhc: &sdmmc1 {
 		ranges = <0x0 0x90000000 DT_SIZE_M(64)>; /* Ext Flash mem-mapped to 0x90000000 */
 		size = <DT_SIZE_M(512)>; /* 512 Megabits */
 		mspi-max-frequency = <DT_FREQ_M(50)>;
+		/* MX25LM51245G requires 4.5 ns setup and 3 ns hold. CE high time is
+		 * 10 ns between reads and 40 ns from write, erase or program
+		 * to status read.
+		 */
 		mspi-io-mode = "MSPI_IO_MODE_OCTAL";
 		mspi-data-rate = "MSPI_DATA_RATE_DUAL";
 		mspi-hardware-ce-num = <0>;

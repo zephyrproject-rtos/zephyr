@@ -780,20 +780,6 @@ static int mspi_stm32_qspi_validate_and_set_endian(struct mspi_stm32_data *data,
 }
 
 /**
- * Validate and set chip select polarity.
- */
-static int mspi_stm32_qspi_validate_and_set_ce_polarity(struct mspi_stm32_data *data,
-							uint32_t ce_polarity)
-{
-	if (ce_polarity > MSPI_CE_ACTIVE_HIGH) {
-		LOG_ERR("%u, Invalid ce_polarity", __LINE__);
-		return -EINVAL;
-	}
-	data->dev_cfg.ce_polarity = ce_polarity;
-	return 0;
-}
-
-/**
  * Validate and set DQS (Data Strobe) configuration.
  */
 static int mspi_stm32_qspi_validate_and_set_dqs(struct mspi_stm32_data *data, bool dqs_enable,
@@ -839,8 +825,15 @@ static void mspi_stm32_qspi_set_transfer_params(struct mspi_stm32_data *data,
 	if ((param_mask & MSPI_DEVICE_CONFIG_MEM_BOUND) != 0) {
 		data->dev_cfg.mem_boundary = dev_cfg->mem_boundary;
 	}
-	if ((param_mask & MSPI_DEVICE_CONFIG_BREAK_TIME) != 0) {
-		data->dev_cfg.time_to_break = dev_cfg->time_to_break;
+	if ((param_mask & MSPI_DEVICE_CONFIG_CE_TIMING) != 0U) {
+		const struct mspi_ce_timing *timing = &dev_cfg->ce_timing;
+
+		data->dev_cfg.ce_timing = *timing;
+		/* TODO: Map t_ce_min_inact to CSHT after verifying its clock and range. */
+		if (timing->t_ce_setup != 0U || timing->t_ce_hold != 0U ||
+		    timing->t_ce_min_inact != 0U || timing->t_ce_max_act != 0U) {
+			LOG_WRN_ONCE("QSPI driver leaves CE timing unchanged");
+		}
 	}
 }
 
@@ -861,8 +854,11 @@ static int mspi_stm32_qspi_dev_cfg_save(const struct device *controller,
 	struct mspi_stm32_data *data = controller->data;
 	int ret = 0;
 
-	if ((param_mask & MSPI_DEVICE_CONFIG_CE_NUM) != 0) {
-		data->dev_cfg.ce_num = dev_cfg->ce_num;
+	if ((param_mask & MSPI_DEVICE_CONFIG_CE) != 0) {
+		ret = mspi_stm32_set_ce(data, &dev_cfg->ce);
+		if (ret != 0) {
+			return ret;
+		}
 	}
 
 	if ((param_mask & MSPI_DEVICE_CONFIG_FREQUENCY) != 0) {
@@ -896,13 +892,6 @@ static int mspi_stm32_qspi_dev_cfg_save(const struct device *controller,
 
 	if ((param_mask & MSPI_DEVICE_CONFIG_ENDIAN) != 0) {
 		ret = mspi_stm32_qspi_validate_and_set_endian(data, dev_cfg->endian);
-		if (ret != 0) {
-			return ret;
-		}
-	}
-
-	if ((param_mask & MSPI_DEVICE_CONFIG_CE_POL) != 0) {
-		ret = mspi_stm32_qspi_validate_and_set_ce_polarity(data, dev_cfg->ce_polarity);
 		if (ret != 0) {
 			return ret;
 		}
@@ -1358,7 +1347,6 @@ static DEVICE_API(mspi, mspi_stm32_qspi_driver_api) = {
 		.memmap_base_addr = DT_INST_REG_ADDR_BY_IDX(index, 1),                         \
 		.lock = Z_MUTEX_INITIALIZER(mspi_stm32_qspi_dev_data_##index.lock),            \
 		.sync = Z_SEM_INITIALIZER(mspi_stm32_qspi_dev_data_##index.sync, 0, 1),        \
-		.dev_cfg = {0},                                                                \
 		.memmap_cfg = {0},                                                             \
 		.ctx.lock = Z_SEM_INITIALIZER(mspi_stm32_qspi_dev_data_##index.ctx.lock, 0, 1),\
 		QSPI_DMA_CHANNEL(DT_DRV_INST(index), tx_rx)                                    \

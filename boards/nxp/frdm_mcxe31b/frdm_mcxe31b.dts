@@ -431,6 +431,9 @@ nxp_8080_touch_panel_i2c: &lpi2c_1 {
 			    30 b0 30 b0 f7 c4 d5 5c
 			    00 be 29 ff f0 d0 ff ff];
 		mspi-max-frequency = <40000000>;
+		/* W25Q64JV requires 3 ns setup and hold. CE high time is 10 ns
+		 * after reads and 50 ns after erase, program or write.
+		 */
 		mspi-io-mode = "MSPI_IO_MODE_QUAD_1_1_4";
 		mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
 		quad-enable-requirements = "S2B1v1";

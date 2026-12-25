@@ -935,11 +935,18 @@ static int mspi_cadence_dev_config(const struct device *controller,
 		}
 	}
 
-	if (param_mask & MSPI_DEVICE_CONFIG_BREAK_TIME) {
-		if (dev_cfg->time_to_break != 0) {
+	if ((param_mask & MSPI_DEVICE_CONFIG_CE_TIMING) != 0U) {
+		const struct mspi_ce_timing *timing = &dev_cfg->ce_timing;
+
+		if (timing->t_ce_max_act != 0U) {
 			LOG_ERR("Automatically breaking up transfers is not supported");
 			ret = -ENOSYS;
 			goto exit;
+		}
+		/* TODO: Map CE minima to device delays after checking clock and field units. */
+		if (timing->t_ce_setup || timing->t_ce_hold || timing->t_ce_min_inact) {
+			LOG_WRN_ONCE("%s driver leaves CE setup, hold and inactive times unchanged",
+				     controller->name);
 		}
 	}
 
@@ -962,8 +969,12 @@ static int mspi_cadence_dev_config(const struct device *controller,
 		}
 	}
 
-	if (param_mask & MSPI_DEVICE_CONFIG_CE_POL) {
-		if (dev_cfg->ce_polarity != MSPI_CE_ACTIVE_LOW) {
+	if (param_mask & MSPI_DEVICE_CONFIG_CE) {
+		if (dev_cfg->ce.ce_mode != MSPI_CE_MODE_HARDWARE) {
+			ret = -ENOTSUP;
+			goto exit;
+		}
+		if (dev_cfg->ce.ce_polarity != MSPI_CE_ACTIVE_LOW) {
 			LOG_ERR("Non active low chip enable polarities haven't been implemented "
 				"yet");
 			ret = -ENOSYS;
@@ -1018,16 +1029,16 @@ static int mspi_cadence_dev_config(const struct device *controller,
 		sys_write32(rd_config, base_addr + CADENCE_MSPI_DEV_INSTR_RD_CONFIG_OFFSET);
 	}
 
-	if (param_mask & MSPI_DEVICE_CONFIG_CE_NUM) {
+	if (param_mask & MSPI_DEVICE_CONFIG_CE) {
 		uint32_t num;
 
-		if (dev_cfg->ce_num > 3) {
+		if (dev_cfg->ce.ce_num > 3) {
 			LOG_ERR("Non implemented chip select. Only hardware CS 0 to 3 are "
 				"implemented");
 			ret = -ENOSYS;
 			goto exit;
 		}
-		num = ~BIT(dev_cfg->ce_num) & BIT_MASK(4);
+		num = ~BIT(dev_cfg->ce.ce_num) & BIT_MASK(4);
 
 		config_reg &= ~CADENCE_MSPI_CONFIG_REG_PERIPH_CS_LINES_MASK;
 		config_reg |= FIELD_PREP(CADENCE_MSPI_CONFIG_REG_PERIPH_CS_LINES_MASK, num);

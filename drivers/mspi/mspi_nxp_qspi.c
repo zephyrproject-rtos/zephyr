@@ -362,6 +362,13 @@ static int mspi_nxp_qspi_dev_config(const struct device *dev,
 	const struct mspi_nxp_qspi_config *qspi_cfg = dev->config;
 	struct mspi_nxp_qspi_data *data = dev->data;
 
+	/* Only flash A1 is mapped by mspi_nxp_qspi_config(). */
+	if ((param_mask & MSPI_DEVICE_CONFIG_CE) != 0U &&
+	    (cfg->ce.ce_mode != MSPI_CE_MODE_HARDWARE || cfg->ce.ce_num != 0U ||
+	     cfg->ce.ce_polarity != MSPI_CE_ACTIVE_LOW)) {
+		return -ENOTSUP;
+	}
+
 	if (param_mask & MSPI_DEVICE_CONFIG_IO_MODE) {
 		switch (cfg->io_mode) {
 		case MSPI_IO_MODE_SINGLE:
@@ -428,11 +435,8 @@ static int mspi_nxp_qspi_dev_config(const struct device *dev,
 	if (param_mask & MSPI_DEVICE_CONFIG_ENDIAN) {
 		data->dev_cfg.endian = cfg->endian;
 	}
-	if (param_mask & MSPI_DEVICE_CONFIG_CE_NUM) {
-		data->dev_cfg.ce_num = cfg->ce_num;
-	}
-	if (param_mask & MSPI_DEVICE_CONFIG_CE_POL) {
-		data->dev_cfg.ce_polarity = cfg->ce_polarity;
+	if ((param_mask & MSPI_DEVICE_CONFIG_CE) != 0U) {
+		data->dev_cfg.ce = cfg->ce;
 	}
 	if (param_mask & MSPI_DEVICE_CONFIG_DQS) {
 		data->dev_cfg.dqs_enable = cfg->dqs_enable;
@@ -458,8 +462,15 @@ static int mspi_nxp_qspi_dev_config(const struct device *dev,
 	if (param_mask & MSPI_DEVICE_CONFIG_MEM_BOUND) {
 		data->dev_cfg.mem_boundary = cfg->mem_boundary;
 	}
-	if (param_mask & MSPI_DEVICE_CONFIG_BREAK_TIME) {
-		data->dev_cfg.time_to_break = cfg->time_to_break;
+	if ((param_mask & MSPI_DEVICE_CONFIG_CE_TIMING) != 0U) {
+		const struct mspi_ce_timing *timing = &cfg->ce_timing;
+
+		data->dev_cfg.ce_timing = *timing;
+		/* TODO: Map setup and hold to TCSS/TCSH after checking SCK and field limits. */
+		if (timing->t_ce_setup != 0U || timing->t_ce_hold != 0U ||
+		    timing->t_ce_min_inact != 0U || timing->t_ce_max_act != 0U) {
+			LOG_WRN_ONCE("QuadSPI driver leaves CE timing unchanged");
+		}
 	}
 
 	return 0;

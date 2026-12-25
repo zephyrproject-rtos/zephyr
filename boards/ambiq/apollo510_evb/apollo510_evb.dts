@@ -193,7 +193,13 @@
 		rx-dummy = <7>;
 		tx-dummy = <8>;
 		memmap-config = <1 0 DT_SIZE_M(64) 0>;
-		ce-break-config = <1024 4>;
+		/* APS51216B-A, 133 MHz column. For reference only, tCHD is 2 ns
+		 * and tCPH is 19.5 ns. Apollo510 leaves both unchanged.
+		 * tCSP2 is 1.5 ns. CE must stay active for at least three clocks.
+		 */
+		mspi-ce-setup = <2500>;
+		memory-boundary = <1024>;
+		mspi-ce-max-active-us = <4>;
 		ambiq,timing-config-mask = <0x62>;
 		ambiq,timing-config = <8 7 1 0 0 3 10>;
 		zephyr,pm-device-runtime-auto;
@@ -232,7 +238,11 @@
 		rx-dummy = <16>;
 		tx-dummy = <0>;
 		memmap-config = <1 0 DT_SIZE_M(8) 0>;
-		ce-break-config = <0 0>;
+		/* IS25WX064 requires no memory boundary or CE active time limit.
+		 * For reference only, hold (tCHSH) is 2 ns. CE high time is
+		 * 12 ns after reads (tSHSL1) and 50 ns otherwise (tSHSL2).
+		 */
+		mspi-ce-setup = <2250>;
 		ambiq,timing-config-mask = <0x62>;
 		ambiq,timing-config = <0 16 1 0 0 5 20>;
 		status = "disabled";

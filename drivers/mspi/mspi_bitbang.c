@@ -9,6 +9,7 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/mspi.h>
+#include <zephyr/drivers/mspi/mspi_helper.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/byteorder.h>
@@ -16,6 +17,7 @@
 
 LOG_MODULE_REGISTER(mspi_bitbang, CONFIG_MSPI_LOG_LEVEL);
 
+#define MSPI_BITBANG_PS_PER_US    (MSPI_PSEC_PER_SEC / USEC_PER_SEC)
 #define MSPI_BITBANG_MAX_IO       16U
 #define MSPI_BITBANG_MAX_CMD_LEN  (sizeof(uint32_t))
 #define MSPI_BITBANG_MAX_ADDR_LEN (sizeof(uint32_t))
@@ -55,6 +57,8 @@ struct mspi_bitbang_data {
 	uint32_t max_freq;
 	uint32_t num_periph;
 	uint32_t quarter_period_us;
+	uint32_t ce_setup_us;
+	uint32_t ce_hold_us;
 	uint8_t sck_active;
 	uint8_t sck_idle;
 	bool cpha;
@@ -63,8 +67,9 @@ struct mspi_bitbang_data {
 	struct mspi_bitbang_phase phase[MSPI_BITBANG_PHASES];
 	/* IO0 .. IO(num_out - 1) are outputs, the other data lines inputs. */
 	uint8_t num_out;
-	/* Chip enable the last packet left asserted (hold_ce); port is NULL when none. */
+	/* Keep the asserted line and its hold delay across device reconfiguration. */
 	struct gpio_dt_spec held_ce;
+	uint32_t held_ce_delay_us;
 	/* Deadline of the running transfer. */
 	k_timepoint_t deadline;
 };
@@ -381,6 +386,27 @@ static int mspi_bitbang_phases(const struct device *dev, const struct mspi_xfer 
 	return mspi_bitbang_xfer_bytes(dev, NULL, pkt->data_buf, pkt->num_bytes, dat);
 }
 
+static void mspi_bitbang_ce_wait(uint32_t delay_us)
+{
+	/* Bound each wait so the kernel's 32-bit cycle count cannot wrap. */
+	while (delay_us > 0U) {
+		uint32_t chunk = MIN(delay_us, USEC_PER_SEC / 2U);
+
+		k_busy_wait(chunk);
+		delay_us -= chunk;
+	}
+}
+
+static void mspi_bitbang_release_ce(struct mspi_bitbang_data *data)
+{
+	if (data->held_ce.port != NULL) {
+		mspi_bitbang_ce_wait(data->held_ce_delay_us);
+		(void)gpio_pin_set_dt(&data->held_ce, 0);
+		data->held_ce.port = NULL;
+		data->held_ce_delay_us = 0U;
+	}
+}
+
 static int mspi_bitbang_packet(const struct device *dev, const struct gpio_dt_spec *ce,
 			       const struct mspi_xfer *xfer, const struct mspi_xfer_packet *pkt)
 {
@@ -395,11 +421,12 @@ static int mspi_bitbang_packet(const struct device *dev, const struct gpio_dt_sp
 	(void)gpio_pin_set_dt(&cfg->sck, data->sck_idle);
 
 	if (ce->port != NULL) {
-		(void)gpio_pin_set_dt(ce, 1);
-	}
-
-	if (xfer->ce_sw_ctrl.delay > 0U) {
-		k_busy_wait(xfer->ce_sw_ctrl.delay);
+		if (data->held_ce.port == NULL) {
+			(void)gpio_pin_set_dt(ce, 1);
+			data->held_ce = *ce;
+			mspi_bitbang_ce_wait(data->ce_setup_us);
+		}
+		data->held_ce_delay_us = MAX(data->held_ce_delay_us, data->ce_hold_us);
 	}
 
 	mspi_bitbang_delay(data, 2U);
@@ -408,20 +435,11 @@ static int mspi_bitbang_packet(const struct device *dev, const struct gpio_dt_sp
 
 	/* A timed out transfer is abandoned; its chip enable is released even with hold_ce. */
 	if (xfer->hold_ce && (ret == 0)) {
-		data->held_ce = *ce;
 		return 0;
 	}
 
 	mspi_bitbang_delay(data, 2U);
-
-	if (xfer->ce_sw_ctrl.delay > 0U) {
-		k_busy_wait(xfer->ce_sw_ctrl.delay);
-	}
-
-	if (ce->port != NULL) {
-		(void)gpio_pin_set_dt(ce, 0);
-	}
-	data->held_ce.port = NULL;
+	mspi_bitbang_release_ce(data);
 
 	return ret;
 }
@@ -492,10 +510,9 @@ static int mspi_bitbang_xfer_check(const struct device *dev, const struct mspi_x
 static int mspi_bitbang_transceive(const struct device *dev, const struct mspi_dev_id *dev_id,
 				   const struct mspi_xfer *xfer)
 {
+	const struct mspi_bitbang_config *cfg = dev->config;
 	struct mspi_bitbang_data *data = dev->data;
-	/* the CE line named in ce_sw_ctrl when set, otherwise the device's own */
-	const struct gpio_dt_spec *ce =
-		(xfer->ce_sw_ctrl.gpio.port != NULL) ? &xfer->ce_sw_ctrl.gpio : &dev_id->ce;
+	const struct gpio_dt_spec *ce;
 	int ret;
 
 	if (dev_id != data->dev_id) {
@@ -513,20 +530,22 @@ static int mspi_bitbang_transceive(const struct device *dev, const struct mspi_d
 		return ret;
 	}
 
+	ce = &cfg->dev_cfgs[dev_id->dev_idx].ce.gpio;
+
 	/*
 	 * A chip enable held by the previous transfer stays asserted when this
 	 * transfer uses the same line and is released before another is selected.
 	 */
 	if ((data->held_ce.port != NULL) &&
-	    ((data->held_ce.port != ce->port) || (data->held_ce.pin != ce->pin))) {
+	    ((data->held_ce.port != ce->port) || (data->held_ce.pin != ce->pin) ||
+	     (data->held_ce.dt_flags != ce->dt_flags))) {
 		LOG_WRN("Releasing the held CE %s pin %u for another target",
 			data->held_ce.port->name, data->held_ce.pin);
-		(void)gpio_pin_set_dt(&data->held_ce, 0);
-		data->held_ce.port = NULL;
+		mspi_bitbang_release_ce(data);
 	}
 
-	if ((xfer->ce_sw_ctrl.gpio.port != NULL) && (data->held_ce.port == NULL)) {
-		ret = gpio_pin_configure_dt(&xfer->ce_sw_ctrl.gpio, GPIO_OUTPUT_INACTIVE);
+	if ((ce->port != NULL) && (data->held_ce.port == NULL)) {
+		ret = gpio_pin_configure_dt(ce, GPIO_OUTPUT_INACTIVE);
 		if (ret < 0) {
 			LOG_ERR("Failed to configure the transfer CE GPIO: %d", ret);
 			return ret;
@@ -634,19 +653,30 @@ static int mspi_bitbang_dev_cfg_check(const struct device *dev, const struct msp
 		}
 	}
 
-	if ((param_mask & MSPI_DEVICE_CONFIG_CE_POL) && (dev_id->ce.port != NULL)) {
-		bool gpio_active_low = (dev_id->ce.dt_flags & GPIO_ACTIVE_LOW) != 0U;
-		bool cfg_active_low = (cfg->ce_polarity == MSPI_CE_ACTIVE_LOW);
-
-		if (gpio_active_low != cfg_active_low) {
-			LOG_ERR("ce_polarity does not match the CE GPIO flags");
-			return -EINVAL;
+	if ((param_mask & MSPI_DEVICE_CONFIG_CE) != 0U) {
+		if (cfg->ce.ce_mode != MSPI_CE_MODE_GPIO) {
+			return -ENOTSUP;
+		}
+		if (cfg->ce.gpio.port != NULL && !gpio_is_ready_dt(&cfg->ce.gpio)) {
+			return -ENODEV;
 		}
 	}
 
 	if ((param_mask & MSPI_DEVICE_CONFIG_DQS) && cfg->dqs_enable) {
 		LOG_ERR("DQS is not supported");
 		return -ENOTSUP;
+	}
+
+	if (param_mask & MSPI_DEVICE_CONFIG_CE_TIMING) {
+		const struct mspi_ce_timing *timing = &cfg->ce_timing;
+		uint64_t delay_ps = MAX(timing->t_ce_setup, timing->t_ce_hold);
+
+		if (timing->t_ce_min_inact || timing->t_ce_max_act) {
+			return -ENOTSUP;
+		}
+		if (delay_ps > UINT32_MAX * MSPI_BITBANG_PS_PER_US) {
+			return -ERANGE;
+		}
 	}
 
 	if ((param_mask & MSPI_DEVICE_CONFIG_FREQUENCY) && (data->max_freq > 0U) &&
@@ -674,8 +704,8 @@ static void mspi_bitbang_dev_cfg_store(struct mspi_dev_cfg *dst,
 				       const enum mspi_dev_cfg_mask param_mask,
 				       const struct mspi_dev_cfg *cfg)
 {
-	if (param_mask & MSPI_DEVICE_CONFIG_CE_NUM) {
-		dst->ce_num = cfg->ce_num;
+	if ((param_mask & MSPI_DEVICE_CONFIG_CE) != 0U) {
+		dst->ce = cfg->ce;
 	}
 	if (param_mask & MSPI_DEVICE_CONFIG_FREQUENCY) {
 		dst->freq = cfg->freq;
@@ -691,9 +721,6 @@ static void mspi_bitbang_dev_cfg_store(struct mspi_dev_cfg *dst,
 	}
 	if (param_mask & MSPI_DEVICE_CONFIG_ENDIAN) {
 		dst->endian = cfg->endian;
-	}
-	if (param_mask & MSPI_DEVICE_CONFIG_CE_POL) {
-		dst->ce_polarity = cfg->ce_polarity;
 	}
 	if (param_mask & MSPI_DEVICE_CONFIG_DQS) {
 		dst->dqs_enable = cfg->dqs_enable;
@@ -719,8 +746,8 @@ static void mspi_bitbang_dev_cfg_store(struct mspi_dev_cfg *dst,
 	if (param_mask & MSPI_DEVICE_CONFIG_MEM_BOUND) {
 		dst->mem_boundary = cfg->mem_boundary;
 	}
-	if (param_mask & MSPI_DEVICE_CONFIG_BREAK_TIME) {
-		dst->time_to_break = cfg->time_to_break;
+	if (param_mask & MSPI_DEVICE_CONFIG_CE_TIMING) {
+		dst->ce_timing = cfg->ce_timing;
 	}
 }
 
@@ -738,6 +765,10 @@ static void mspi_bitbang_dev_cfg_apply(const struct device *dev, const struct ms
 	data->sck_idle = cpol ? 1U : 0U;
 	data->cpha = (dst->cpp == MSPI_CPP_MODE_1) || (dst->cpp == MSPI_CPP_MODE_3);
 	data->little_endian = (dst->endian == MSPI_XFER_LITTLE_ENDIAN);
+
+	/* Delays have been range checked before storing the device configuration. */
+	data->ce_setup_us = DIV_ROUND_UP(dst->ce_timing.t_ce_setup, MSPI_BITBANG_PS_PER_US);
+	data->ce_hold_us = DIV_ROUND_UP(dst->ce_timing.t_ce_hold, MSPI_BITBANG_PS_PER_US);
 
 	/* The idle level follows the clock polarity of the peripheral. */
 	(void)gpio_pin_set_dt(&cfg->sck, data->sck_idle);
@@ -894,10 +925,7 @@ static int mspi_bitbang_get_channel_status(const struct device *dev, uint8_t ch)
 	}
 
 	/* A transaction left open with hold_ce ends with the ownership. */
-	if (data->held_ce.port != NULL) {
-		(void)gpio_pin_set_dt(&data->held_ce, 0);
-		data->held_ce.port = NULL;
-	}
+	mspi_bitbang_release_ce(data);
 
 	data->dev_id = NULL;
 	data->owner = NULL;
@@ -966,10 +994,7 @@ static int mspi_bitbang_config(const struct mspi_dt_spec *spec)
 	}
 
 	/* A transaction left open with hold_ce ends with the reconfiguration. */
-	if (data->held_ce.port != NULL) {
-		(void)gpio_pin_set_dt(&data->held_ce, 0);
-		data->held_ce.port = NULL;
-	}
+	mspi_bitbang_release_ce(data);
 
 	ret = mspi_bitbang_pin_init(&cfg->sck, GPIO_OUTPUT_INACTIVE);
 	if (ret < 0) {
@@ -992,6 +1017,15 @@ static int mspi_bitbang_config(const struct mspi_dt_spec *spec)
 			LOG_ERR("Failed to configure the CE%u GPIO: %d", i, ret);
 			goto out;
 		}
+	}
+
+	/* Preserve the controller's CE assignment until a device selects its own GPIO. */
+	for (uint32_t i = 0U; i < mspicfg->num_periph; i++) {
+		struct mspi_ce *ce = &cfg->dev_cfgs[i].ce;
+
+		ce->ce_mode = MSPI_CE_MODE_GPIO;
+		ce->gpio = i < mspicfg->num_ce_gpios ? mspicfg->ce_group[i]
+						     : (struct gpio_dt_spec){0};
 	}
 
 	data->num_out = 1U;

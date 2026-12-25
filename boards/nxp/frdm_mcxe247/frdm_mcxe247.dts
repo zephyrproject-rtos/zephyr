@@ -342,6 +342,10 @@
 			    30 b0 30 b0 f7 c4 d5 5c
 			    00 be 29 ff f0 d0 ff ff];
 		mspi-max-frequency = <20000000>;
+		/* W25Q64 setup and hold are 5 ns for FV and 3 ns for JV.
+		 * Allow 10 ns between array reads and 50 ns from erase or
+		 * program to status read.
+		 */
 		mspi-io-mode = "MSPI_IO_MODE_QUAD_1_1_4";
 		mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
 		quad-enable-requirements = "S2B1v1";
