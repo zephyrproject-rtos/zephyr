@@ -234,6 +234,8 @@ static struct bt_le_ext_adv *adv_new(void)
 		return NULL;
 	}
 
+	/* A timeout armed after the previous advertising ended can still be scheduled */
+	bt_le_lim_adv_cancel_timeout(adv);
 	(void)memset(adv, 0, sizeof(*adv));
 	atomic_set_bit(adv_pool[i].flags, BT_ADV_CREATED);
 	adv->handle = i;
@@ -791,6 +793,14 @@ static bool ad_is_limited(const struct bt_data *ad, size_t ad_len)
 	return false;
 }
 
+static inline bool adv_is_directed(const struct bt_le_ext_adv *adv)
+{
+	/* The advertiser is assumed to be directed when the peer address has
+	 * been set.
+	 */
+	return !bt_addr_le_eq(&adv->target_addr, BT_ADDR_LE_ANY);
+}
+
 static int le_adv_update(struct bt_le_ext_adv *adv,
 			 const struct bt_data *ad, size_t ad_len,
 			 const struct bt_data *sd, size_t sd_len,
@@ -854,11 +864,35 @@ static int le_adv_update(struct bt_le_ext_adv *adv,
 	return 0;
 }
 
+static void adv_timeout(struct k_work *work);
+
+/* The timeout runs from when the advertising data got the flag */
+static void lim_adv_timeout_update(struct bt_le_ext_adv *adv, const struct bt_data *ad,
+				   size_t ad_len)
+{
+	/* Directed advertising ignores the data */
+	if (adv_is_directed(adv)) {
+		return;
+	}
+
+	if (!ad_is_limited(ad, ad_len)) {
+		bt_le_lim_adv_cancel_timeout(adv);
+		return;
+	}
+
+	if (!k_work_delayable_is_pending(&adv->lim_adv_timeout_work)) {
+		k_work_init_delayable(&adv->lim_adv_timeout_work, adv_timeout);
+		(void)k_work_reschedule(&adv->lim_adv_timeout_work,
+					K_SECONDS(CONFIG_BT_LIM_ADV_TIMEOUT));
+	}
+}
+
 int bt_le_adv_update_data(const struct bt_data *ad, size_t ad_len,
 			  const struct bt_data *sd, size_t sd_len)
 {
 	struct bt_le_ext_adv *adv = bt_le_adv_lookup_legacy();
-	bool scannable;
+	enum adv_name_type name_type;
+	int err;
 
 	if (!adv) {
 		return -EINVAL;
@@ -868,10 +902,26 @@ int bt_le_adv_update_data(const struct bt_data *ad, size_t ad_len,
 		return -EAGAIN;
 	}
 
-	scannable = atomic_test_bit(adv->flags, BT_ADV_SCANNABLE);
+	name_type = get_adv_name_type(adv);
 
-	return le_adv_update(adv, ad, ad_len, sd, sd_len, false, scannable,
-			     get_adv_name_type(adv));
+	/* Only the advertising data */
+	err = le_adv_update(adv, ad, ad_len, sd, sd_len, false, false, name_type);
+	if (err != 0) {
+		return err;
+	}
+
+	/* The Controller has the advertising data, also if the scan response then fails */
+	lim_adv_timeout_update(adv, ad, ad_len);
+
+	if (atomic_test_bit(adv->flags, BT_ADV_SCANNABLE)) {
+		/* Only the scan response data */
+		err = le_adv_update(adv, ad, ad_len, sd, sd_len, true, true, name_type);
+		if (err != 0) {
+			return err;
+		}
+	}
+
+	return 0;
 }
 
 static uint8_t get_filter_policy(uint32_t options)
@@ -907,14 +957,6 @@ static uint8_t get_adv_channel_map(uint32_t options)
 	}
 
 	return channel_map;
-}
-
-static inline bool adv_is_directed(const struct bt_le_ext_adv *adv)
-{
-	/* The advertiser is assumed to be directed when the peer address has
-	 * been set.
-	 */
-	return !bt_addr_le_eq(&adv->target_addr, BT_ADDR_LE_ANY);
 }
 
 static int le_adv_start_add_conn(const struct bt_le_ext_adv *adv,
@@ -1071,12 +1113,18 @@ int bt_le_adv_start_legacy(struct bt_le_ext_adv *adv,
 		if (err) {
 			if (err == -ENOMEM && !dir_adv &&
 			    !(param->options & BT_LE_ADV_OPT_ONE_TIME)) {
+				bt_le_lim_adv_cancel_timeout(adv);
 				goto set_adv_state;
 			}
 
 			return err;
 		}
 	}
+
+	/* Advertising that ended can have left its timeout scheduled. Cancelled this late, as
+	 * a start that fails earlier leaves advertising paused for an address update as it was.
+	 */
+	bt_le_lim_adv_cancel_timeout(adv);
 
 	err = bt_le_adv_set_enable(adv, true);
 	if (err) {
@@ -1319,12 +1367,16 @@ int bt_le_adv_start_ext(struct bt_le_ext_adv *adv,
 		if (err) {
 			if (err == -ENOMEM && !dir_adv &&
 			    !(param->options & BT_LE_ADV_OPT_ONE_TIME)) {
+				bt_le_lim_adv_cancel_timeout(adv);
 				goto set_adv_state;
 			}
 
 			return err;
 		}
 	}
+
+	/* The set can be one that bt_le_adv_start() used before */
+	bt_le_lim_adv_cancel_timeout(adv);
 
 	err = bt_le_adv_set_enable_ext(adv, true, &start_param);
 	if (err) {
@@ -1354,8 +1406,6 @@ set_adv_state:
 	return 0;
 }
 
-static void adv_timeout(struct k_work *work);
-
 int bt_le_lim_adv_cancel_timeout(struct bt_le_ext_adv *adv)
 {
 	return k_work_cancel_delayable(&adv->lim_adv_timeout_work);
@@ -1379,17 +1429,18 @@ int bt_le_adv_start(const struct bt_le_adv_param *param,
 		err = bt_le_adv_start_legacy(adv, param, ad, ad_len, sd, sd_len);
 	}
 
-	if (err) {
+	if (err != 0) {
 		bt_le_adv_delete_legacy();
+		return err;
 	}
 
-	if (ad_is_limited(ad, ad_len)) {
+	if (param->peer == NULL && ad_is_limited(ad, ad_len)) {
 		k_work_init_delayable(&adv->lim_adv_timeout_work, adv_timeout);
 		k_work_reschedule(&adv->lim_adv_timeout_work,
 				  K_SECONDS(CONFIG_BT_LIM_ADV_TIMEOUT));
 	}
 
-	return err;
+	return 0;
 }
 
 int bt_le_adv_stop(void)
@@ -1635,6 +1686,7 @@ int bt_le_ext_adv_start(struct bt_le_ext_adv *adv,
 		}
 	}
 
+	/* Before the address setup, which leaves the RPA of a limited set alone */
 	atomic_set_bit_to(adv->flags, BT_ADV_LIMITED, param &&
 			  (param->timeout > 0 || param->num_events > 0));
 
@@ -1658,6 +1710,7 @@ int bt_le_ext_adv_start(struct bt_le_ext_adv *adv,
 	err = bt_le_adv_set_enable_ext(adv, true, param);
 	if (err) {
 		LOG_ERR("Failed to start advertiser");
+		atomic_clear_bit(adv->flags, BT_ADV_LIMITED);
 		if (IS_ENABLED(CONFIG_BT_PERIPHERAL) && conn) {
 			bt_conn_set_state(conn, BT_CONN_DISCONNECTED);
 			bt_conn_unref(conn);
