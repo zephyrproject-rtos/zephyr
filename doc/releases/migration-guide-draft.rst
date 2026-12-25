@@ -405,6 +405,21 @@ Boards
   The drivers report an enabled SCB without an enabled mode child, ``clocks`` or ``dmas`` on an
   SCB node, and a legacy compatible on an SCB with an enabled child at build time.
 
+* Zephyr now supports version 1.14.0 of the :zephyr:board:`neorv32`. NEORV32 processor (SoC)
+  implementations need to be updated to this version to be compatible with Zephyr v4.6.0. Other
+  required changes:
+
+  * :dtcompatible:`neorv32,pwm` has a new required property ``prescaler``. It sets the clock
+    prescaler shared by all PWM channels. Periods longer than 65535 PWM clock cycles are rejected
+    with ``-ENOTSUP``.
+  * :dtcompatible:`neorv32,uart` no longer has an ``interrupt-names`` property, as each UART now
+    has a single interrupt. Remove the ``interrupt-names`` property and set ``interrupts`` to
+    ``<2>`` for UART0 and ``<3>`` for UART1.
+  * The build system now calls ``image_gen`` with the options of version 1.14.0. The generated VHDL
+    memory image is named :file:`neorv32_imem_image.vhd` instead of :file:`zephyr.vhd`.
+  * ``neorv32/neorv32/up5kdemo`` now uses the Zmmul extension instead of the M extension, as the
+    corresponding processor template no longer implements hardware division.
+
 Device Drivers and Devicetree
 *****************************
 

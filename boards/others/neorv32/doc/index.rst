@@ -13,7 +13,7 @@ For more information about the NEORV32, see the following websites:
 - `The NEORV32 RISC-V Processor Datasheet`_
 - `The NEORV32 RISC-V Processor User Guide`_
 
-The currently supported version is NEORV32 v1.11.6.
+The currently supported version is NEORV32 v1.14.0.
 
 Supported Board Targets
 =======================
@@ -102,7 +102,8 @@ Pulse-Width Modulation
 
 The NEORV32 PWM controller is supported but disabled by default. For NEORV32 SoC implementations
 supporting PWM, support can be enabled by setting the ``status`` property of the ``pwm`` devicetree
-node to ``okay``.
+node to ``okay`` and selecting the desired PWM clock prescaler using the node's ``prescaler``
+property. The prescaler is shared between all PWM channels.
 
 True Random-Number Generator
 ============================
