@@ -1,0 +1,52 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+title: Amlogic Meson G12A and G12B always-on clock controller
+
+description: |
+  This controller is a child of the RTI syscon and shares its register map.
+  The always-on domain selects its bus clock from CLK81 or the RTC clock.
+  Clock IDs are defined in <zephyr/dt-bindings/clock/amlogic-meson-g12b-clk.h>.
+
+compatible: "amlogic,meson-g12a-aoclkc"
+
+include: [clock-controller.yaml, base.yaml]
+
+properties:
+  clocks:
+    min-len: 2
+    max-len: 3
+    required: true
+    description: Crystal oscillator, EE bus clock, and optional external RTC input.
+
+  clock-names:
+    required: true
+    min-len: 2
+    max-len: 3
+    enum: [xtal, mpeg-clk, ext-32k-0]
+    description: |
+      The required inputs are "xtal" (24 MHz crystal) and "mpeg-clk" (EE CLK81).
+      The RTC can use the internal dual divider or the optional "ext-32k-0"
+      fixed clock.
+
+  "#clock-cells":
+    const: 1
+
+clock-cells:
+  - id
+
+examples:
+  - |
+    #include <zephyr/dt-bindings/clock/amlogic-meson-g12b-clk.h>
+
+    rti: system-controller@ff800000 {
+      compatible = "syscon";
+      reg = <0x0 0xff800000 0x0 0x100>;
+
+      ao_clkc: clock-controller {
+        compatible = "amlogic,meson-g12a-aoclkc";
+        #clock-cells = <1>;
+        clocks = <&xtal>, <&clkc MESON_G12B_CLK81>;
+        clock-names = "xtal", "mpeg-clk";
+      };
+    };
