@@ -214,7 +214,7 @@ static DEVICE_API(ipm, xlnx_ipi_api) = {
 		.enabled = false,                                                                  \
 		.ipm_callback = NULL,                                                              \
 	};                                                                                         \
-	struct xlnx_ipi_child_config xlnx_ipi_child_config##ch_node = {                            \
+	const struct xlnx_ipi_child_config xlnx_ipi_child_config##ch_node = {                      \
 		.local_request_region = DT_REG_ADDR_BY_NAME(ch_node, local_request_region),        \
 		.local_response_region = DT_REG_ADDR_BY_NAME(ch_node, local_response_region),      \
 		.remote_request_region = DT_REG_ADDR_BY_NAME(ch_node, remote_request_region),      \
@@ -233,7 +233,7 @@ static DEVICE_API(ipm, xlnx_ipi_api) = {
 	static const struct device *cdev##inst[] = {                                               \
 		DT_INST_FOREACH_CHILD_STATUS_OKAY(inst, GET_CHILD_DEV)};                           \
 	static int xlnx_ipi_config_func##inst(const struct device *dev);                           \
-	struct xlnx_ipi_config xlnx_ipi_config##inst = {                                           \
+	const struct xlnx_ipi_config xlnx_ipi_config##inst = {                                     \
 		.host_ipi_reg = DT_INST_REG_ADDR_BY_NAME(inst, host_ipi_reg),                      \
 		.xlnx_ipi_config_func = xlnx_ipi_config_func##inst,                                \
 		.cdev_list = cdev##inst,                                                           \
