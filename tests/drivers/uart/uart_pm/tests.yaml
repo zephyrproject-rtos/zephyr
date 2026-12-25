@@ -164,3 +164,13 @@ tests:
     extra_configs:
       - CONFIG_UART_INTERRUPT_DRIVEN=n
       - CONFIG_UART_ASYNC_API=y
+
+  drivers.uart.pm.generic.async.external_loopback:
+    filter: dt_label_compat_enabled("dut", "nxp,lpuart")
+    vendor_allow: [nxp]
+    platform_allow: &async_external_loopback_platforms
+      - frdm_mcxa156/mcxa156
+    integration_platforms: *async_external_loopback_platforms
+    extra_configs:
+      - CONFIG_UART_INTERRUPT_DRIVEN=n
+      - CONFIG_UART_ASYNC_API=y

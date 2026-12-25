@@ -1,0 +1,9 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Connect P3_20 to P3_21 for UART loopback. */
+
+dut: &lpuart1 {};
