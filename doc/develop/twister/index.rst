@@ -1798,8 +1798,9 @@ scenarios that do not need one.
 
 The required shields are taken from ``SHIELD=<name>`` in the ``extra_args`` of the test
 scenario, for example ``platform:<board>:SHIELD=<name>``, or else from the
-``-x``/``--extra-args`` option. Several shields are separated by ``;``. A shield set in
-the application ``CMakeLists.txt`` or in the ``SHIELD`` environment variable is not
+``-x``/``--extra-args`` option. Several shields are separated by ``;``. With
+``--test-only``, they are the ones of the run that built the test scenarios. A shield set
+in the application ``CMakeLists.txt`` or in the ``SHIELD`` environment variable is not
 taken into account.
 
 The mounted shields are listed in the hardware map file:

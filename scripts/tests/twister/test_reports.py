@@ -234,6 +234,7 @@ def test_json_report_gives_no_reason_for_a_suite_not_run(tmp_path):
         build_time=0,
         testcases=[],
         recording=None,
+        required_shields=[],
     )
     instance.testsuite.name = 'suite'
     instance.testsuite.source_dir_rel = 'tests/suite'
@@ -246,3 +247,40 @@ def test_json_report_gives_no_reason_for_a_suite_not_run(tmp_path):
     suite = json.loads(report.read_text())['testsuites'][0]
     assert suite['status'] == TwisterStatus.NONE
     assert 'reason' not in suite
+
+
+@pytest.mark.parametrize(
+    ('required_shields', 'expected_shields'),
+    [([], None), (['shield1', 'shield2'], ['shield1', 'shield2'])],
+    ids=['no shield', 'shields'],
+)
+def test_json_report_keeps_the_required_shields(tmp_path, required_shields, expected_shields):
+    """The shields are kept for a later run with --test-only, which builds nothing."""
+    env = mock.Mock(toolchain='zephyr', commit_date='today', run_date='today')
+    env.options.report_all_options = False
+    env.non_default_options = mock.Mock(return_value={})
+    instance = mock.Mock(
+        status=TwisterStatus.NONE,
+        reason=None,
+        run_id=None,
+        run=True,
+        metrics={},
+        retries=0,
+        toolchain='zephyr',
+        hardware_id=None,
+        build_dir=str(tmp_path),
+        build_time=0,
+        testcases=[],
+        recording=None,
+        required_shields=required_shields,
+    )
+    instance.testsuite.name = 'suite'
+    instance.testsuite.source_dir_rel = 'tests/suite'
+    instance.platform.name = 'plat'
+    instance.platform.arch = 'arch'
+    report = tmp_path / 'testplan.json'
+
+    JsonReport(env, {'plat/suite': instance}).create(report)
+
+    suite = json.loads(report.read_text())['testsuites'][0]
+    assert suite.get('shields') == expected_shields

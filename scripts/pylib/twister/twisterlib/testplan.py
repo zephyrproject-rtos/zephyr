@@ -854,6 +854,9 @@ class TestPlan:
                         self.env.outdir,
                         cmake_extra_args=self.options.extra_args,
                     )
+                    if self.options.test_only:
+                        # Nothing is built, use the shields of the run that built the test
+                        instance.required_shields = ts.get("shields", [])
                     if ts.get("run_id"):
                         instance.run_id = ts.get("run_id")
 

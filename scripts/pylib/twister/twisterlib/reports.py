@@ -364,6 +364,8 @@ class JsonReport:
             suite['retries'] = instance.retries
             if instance.toolchain:
                 suite['toolchain'] = instance.toolchain
+            if instance.required_shields:
+                suite['shields'] = instance.required_shields
 
             if instance.hardware_id:
                 suite["dut"] = instance.hardware_id

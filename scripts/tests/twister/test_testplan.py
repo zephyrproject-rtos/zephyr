@@ -6,6 +6,7 @@
 '''
 This test file contains testsuites for testsuite.py module of twister
 '''
+import json
 import os
 import sys
 import textwrap
@@ -2034,6 +2035,43 @@ def test_testplan_load_from_file_unknown_platform():
         testplan.load_from_file('dummy.yaml')
 
     assert 'unknown platform Unknown Platform' in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    ('test_only', 'plan_shields', 'extra_args', 'expected_shields'),
+    [
+        (True, ['shield1'], [], ['shield1']),
+        (True, ['shield1'], ['SHIELD=shield2'], ['shield1']),
+        (True, None, ['SHIELD=shield2'], []),
+        (False, ['shield1'], ['SHIELD=shield2'], ['shield2']),
+    ],
+    ids=['test only', 'test only with other -x', 'test only without shields', 'build'],
+)
+def test_testplan_load_from_file_shields(test_only, plan_shields, extra_args, expected_shields):
+    env = mock_twister_env()
+    env.outdir = os.path.join('out', 'dir')
+    testplan = TestPlan(env=env)
+    testplan.options = mock.Mock(
+        device_testing=False, test_only=test_only, report_summary=None, extra_args=extra_args
+    )
+    testsuite = mock.Mock(testcases=[], extra_args=[], required_applications=[])
+    testsuite.name = 'TestSuite 1'
+    testplan.testsuites = {'TestSuite 1': testsuite}
+    platform = mock.Mock(aliases=['Platform 1'])
+    platform.name = 'Platform 1'
+    platform.normalized_name = 'Platform 1'
+    testplan.get_platform = mock.Mock(return_value=platform)
+    suite = {'name': 'TestSuite 1', 'platform': 'Platform 1', 'toolchain': 'zephyr'}
+    if plan_shields is not None:
+        suite['shields'] = plan_shields
+    testplan_data = json.dumps({'testsuites': [suite]})
+
+    with mock.patch('builtins.open', mock.mock_open(read_data=testplan_data)), \
+         mock.patch('twisterlib.testinstance.TestInstance.check_runnable', return_value=True), \
+         mock.patch('twisterlib.testinstance.TestInstance.create_overlay', mock.Mock()):
+        testplan.load_from_file('dummy.yaml')
+
+    assert testplan.instances['Platform 1/zephyr/TestSuite 1'].required_shields == expected_shields
 
 
 def test_testplan_add_instances():
