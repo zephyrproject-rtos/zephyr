@@ -18,6 +18,8 @@
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/cache.h>
 
+#include <stm32_cache.h>
+
 #include "i2s_stm32.h"
 #include <zephyr/logging/log.h>
 #include <zephyr/irq.h>
@@ -208,6 +210,19 @@ static int i2s_stm32_configure(const struct device *dev, enum i2s_dir dir,
 		memset(&stream->cfg, 0, sizeof(struct i2s_config));
 		stream->state = I2S_STATE_NOT_READY;
 		return 0;
+	}
+
+	/* Received blocks are invalidated: they must not share cache lines with other data */
+	if (dir == I2S_DIR_RX &&
+	    stm32_buf_is_cached((uintptr_t)i2s_cfg->mem_slab->buffer,
+				i2s_cfg->mem_slab->info.num_blocks *
+					i2s_cfg->mem_slab->info.block_size) &&
+	    !stm32_buf_is_cache_line_aligned((uintptr_t)i2s_cfg->mem_slab->buffer,
+					     i2s_cfg->mem_slab->info.block_size)) {
+		LOG_ERR("RX slab buffer %p and block size %zu must be multiples of %zu bytes",
+			(void *)i2s_cfg->mem_slab->buffer, i2s_cfg->mem_slab->info.block_size,
+			sys_cache_data_line_size_get());
+		return -EINVAL;
 	}
 
 	memcpy(&stream->cfg, i2s_cfg, sizeof(struct i2s_config));
@@ -585,6 +600,9 @@ static void dma_rx_callback(const struct device *dma_dev, void *arg,
 		goto rx_disable;
 	}
 
+	/* Discard dirty lines: evicting them would corrupt the received data */
+	sys_cache_data_invd_range(stream->mem_block, stream->cfg.block_size);
+
 	ret = reload_dma(stream->dev_dma, stream->dma_channel,
 			&stream->dma_cfg,
 #if DT_HAS_COMPAT_STATUS_OKAY(st_stm32h7_i2s)
@@ -601,12 +619,7 @@ static void dma_rx_callback(const struct device *dma_dev, void *arg,
 		goto rx_disable;
 	}
 
-	/*
-	 * Assure cache coherency after DMA write operation. This does not protect
-	 * against a dirty line evicted during the transfer: on SoCs with a data
-	 * cache, the RX memory slab must be in non-cacheable memory (__nocache with
-	 * CONFIG_NOCACHE_MEMORY=y).
-	 */
+	/* Assure cache coherency after DMA write operation */
 	sys_cache_data_invd_range(mblk_tmp, stream->cfg.block_size);
 
 	/* All block data received */
@@ -821,6 +834,9 @@ static int rx_stream_start(struct stream *stream, const struct device *dev)
 	if (ret < 0) {
 		return ret;
 	}
+
+	/* Discard dirty lines: evicting them would corrupt the received data */
+	sys_cache_data_invd_range(stream->mem_block, stream->cfg.block_size);
 
 	if (stream->master) {
 		LL_I2S_SetTransferMode(cfg->i2s, LL_I2S_MODE_MASTER_RX);
