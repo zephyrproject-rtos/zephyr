@@ -1753,6 +1753,18 @@ static void isr_rx_connect_rsp(void *param)
 		ftr = &(rx->rx_ftr);
 		ftr->rl_idx = rl_idx;
 	}
+
+	/* The TargetA of the AUX_CONNECT_RSP can be another resolvable private
+	 * address than the InitA, and the HCI event of the connection reports
+	 * the local address of the most recent packet on air (Core 7.0 Vol 4
+	 * Part E 7.7.65.10)
+	 */
+	if (rx->rx_ftr.lrpa_used != 0U) {
+		struct pdu_adv *pdu = (void *)rx->pdu;
+
+		(void)memcpy(pdu->connect_ind.init_addr,
+			     &pdu_rx->adv_ext_ind.ext_hdr.data[TGTA_OFFSET], BDADDR_SIZE);
+	}
 #endif /* CONFIG_BT_CTLR_PRIVACY */
 
 isr_rx_connect_rsp_do_close:
@@ -1797,6 +1809,7 @@ static bool isr_rx_connect_rsp_check(struct lll_scan *lll,
 				     struct pdu_adv *pdu_rx, uint8_t rl_idx)
 {
 	const uint8_t *adva;
+	const uint8_t *tgta;
 	bool is_adva;
 
 	if (unlikely(pdu_rx->type != PDU_ADV_TYPE_AUX_CONNECT_RSP)) {
@@ -1826,10 +1839,35 @@ static bool isr_rx_connect_rsp_check(struct lll_scan *lll,
 		is_adva = lll_scan_adva_check(lll, pdu_rx->tx_addr, adva, rl_idx);
 	}
 
-	return is_adva &&
-	       (pdu_rx->rx_addr == pdu_tx->tx_addr) &&
-	       (memcmp(&pdu_rx->adv_ext_ind.ext_hdr.data[TGTA_OFFSET],
-		       pdu_tx->connect_ind.init_addr, BDADDR_SIZE) == 0);
+	if (!is_adva) {
+		return false;
+	}
+
+	tgta = &pdu_rx->adv_ext_ind.ext_hdr.data[TGTA_OFFSET];
+
+	if ((pdu_rx->rx_addr == pdu_tx->tx_addr) &&
+	    util_memeq(tgta, pdu_tx->connect_ind.init_addr, BDADDR_SIZE)) {
+		return true;
+	}
+
+	/* An advertiser that has resolved the InitA should set the TargetA to a
+	 * new resolvable private address, and a directed advertiser should not
+	 * set the TargetA to the value of the InitA (Core 7.0 Vol 6 Part B
+	 * 6.2.4 and 6.2.2). Such a TargetA resolves with the local IRK of the
+	 * resolving list entry of the advertiser.
+	 */
+	if (IS_ENABLED(CONFIG_BT_CTLR_PRIVACY)) {
+		/* An AdvA that is an identity address has no IRK match that
+		 * gives rl_idx, so its resolving list entry is found by the
+		 * address. The checks of the AdvA have already decided whether
+		 * that address is allowed, so the return value is not needed.
+		 */
+		(void)ull_filter_lll_rl_addr_allowed(pdu_rx->tx_addr, adva, &rl_idx);
+
+		return ull_filter_lll_rl_addr_resolve(pdu_rx->rx_addr, tgta, rl_idx);
+	}
+
+	return false;
 }
 
 static void isr_early_abort(void *param)
