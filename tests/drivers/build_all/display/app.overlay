@@ -45,8 +45,15 @@
 				compatible = "sitronix,st7796s";
 				reg = <0x1>;
 				mipi-max-frequency = <25000000>;
-				height = <320>;
-				width = <480>;
+				height = <480>;
+				width = <320>;
+				display-inversion;
+				rotation = <90>;
+				h-mirror;
+				v-mirror;
+				red-blue-swap;
+				bottom-top-refresh;
+				right-left-refresh;
 				/* Use dummy values for PCG and NGC,
 				 * As this won't drive a real panel
 				 */
@@ -62,10 +69,17 @@
 				/* Arbitrary values */
 				x-offset = <0>;
 				y-offset = <0>;
+				display-inversion;
+				rotation = <90>;
+				h-mirror;
+				v-mirror;
+				red-blue-swap;
+				bottom-top-refresh;
+				right-left-refresh;
 				gamctrp1 = [10 0e 02 03 0e 07 02 07 0a 12 27 37 00 0d 0e 10];
 				gamctrn1 = [10 0e 03 03 0f 06 02 08 0a 13 26 36 00 0d 0e 10];
-				width = <160>;
-				height = <128>;
+				width = <128>;
+				height = <160>;
 			};
 
 			test_st7789v: st7789v@3 {
@@ -78,11 +92,17 @@
 				/* Arbiratry values */
 				x-offset = <0>;
 				y-offset = <0>;
+				display-inversion;
+				rotation = <90>;
+				h-mirror;
+				v-mirror;
+				red-blue-swap;
+				bottom-top-refresh;
+				right-left-refresh;
 				vcom = <0x28>;
 				gctrl = <0x35>;
 				vrhs = <0x10>;
 				vdvs = <0x20>;
-				mdac = <0x00>;
 				gamma = <0x01>;
 				pixel-format = "rgb565";
 				lcm = <0x0c>;
