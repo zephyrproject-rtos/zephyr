@@ -2161,8 +2161,28 @@ no_more_space:
 	return 0;
 }
 
+/* What a request looks for: a record handle shares its storage with the UUID */
+static const char *sdp_client_req_str(const struct bt_sdp_discover_params *param)
+{
+	uint32_t handle;
+
+	if (param->type != BT_SDP_DISCOVER_SERVICE_ATTR) {
+		return bt_uuid_str(param->uuid);
+	}
+
+	handle = sys_cpu_to_be32(param->handle);
+
+	return bt_hex(&handle, sizeof(handle));
+}
+
 static int sdp_client_ssa_sa_notify(struct bt_conn *conn, struct bt_sdp_client *session)
 {
+	/* The callback takes a result without data as the end of the discovery */
+	if (session->rec_buf->len == 0U) {
+		LOG_WRN("No data received for 0x%s", sdp_client_req_str(session->param));
+		return -ENODATA;
+	}
+
 	return sdp_client_notify_result(conn, session, UUID_PARTIAL_RESOLVED);
 }
 
@@ -2678,20 +2698,6 @@ static int sdp_client_discover(struct bt_sdp_client *session)
 	}
 
 	return 0;
-}
-
-/* What a request looks for: a record handle shares its storage with the UUID */
-static const char *sdp_client_req_str(const struct bt_sdp_discover_params *param)
-{
-	uint32_t handle;
-
-	if (param->type != BT_SDP_DISCOVER_SERVICE_ATTR) {
-		return bt_uuid_str(param->uuid);
-	}
-
-	handle = sys_cpu_to_be32(param->handle);
-
-	return bt_hex(&handle, sizeof(handle));
 }
 
 static int sdp_client_receive_ss(struct bt_sdp_client *session, struct net_buf *buf)
