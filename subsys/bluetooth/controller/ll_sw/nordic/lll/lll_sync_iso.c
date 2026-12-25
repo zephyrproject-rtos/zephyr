@@ -1178,6 +1178,14 @@ isr_rx_interleaved:
 
 		goto isr_rx_next_subevent;
 	}
+
+	/* No BIS subevent is left in this BIG event. The control subevent
+	 * comes after the last subevent of the last BIS (Core 7.0 Vol 6 Part B
+	 * 4.4.6.7), so make that BIS the current one: bis_curr is the first
+	 * selected BIS here, and the offset of the control subevent and the
+	 * check for a received BIG Control PDU both use bis_curr.
+	 */
+	lll->bis_curr = lll->num_bis;
 #endif /* CONFIG_BT_CTLR_SYNC_ISO_INTERLEAVED */
 
 isr_rx_ctrl:
