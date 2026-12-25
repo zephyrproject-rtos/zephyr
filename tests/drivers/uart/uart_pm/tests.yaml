@@ -165,6 +165,7 @@ tests:
       - frdm_mcxa344/mcxa344
       - frdm_mcxa346/mcxa346
       - frdm_mcxa366/mcxa366
+      - frdm_mcxa577/mcxa577
     integration_platforms: *async_loopback_platforms
     extra_configs:
       - CONFIG_UART_INTERRUPT_DRIVEN=n
