@@ -24,6 +24,17 @@ child-binding:
     description: |
       The grandchild nodes group pins that share the same pin configuration.
 
+      Some properties only take effect in one direction:
+      - `output-high` / `output-low` select output mode and set the initial
+        level. Pins used as peripheral outputs (e.g. SPI SCK/MOSI, USART TX,
+        I2C SCL/SDA, PWM) must set one of these, together with
+        `drive-push-pull` or `drive-open-drain`; `drive-push-pull` /
+        `drive-open-drain` alone do not select output mode, and the pin
+        stays an input.
+      - `bias-pull-up` / `bias-pull-down` / `bias-high-impedance` only select
+        the input pull configuration; a group that sets only these
+        properties configures the pins as inputs.
+
     include:
       - name: pincfg-node.yaml
         property-allowlist:
