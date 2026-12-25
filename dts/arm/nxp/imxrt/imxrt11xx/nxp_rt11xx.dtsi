@@ -1079,6 +1079,8 @@
 			      <0x4080c200 0x80>,
 			      <0x4080c280 0x80>,
 			      <0x4080c300 0x200>;
+			clocks = <&ccm IMX_CCM_LCDIF_CLK 0 0>;
+			clock-names = "pixel";
 			#address-cells = <1>;
 			#size-cells = <0>;
 			interrupts = <59 1>;
