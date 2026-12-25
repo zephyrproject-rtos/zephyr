@@ -9,6 +9,7 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/pwm.h>
 #include <zephyr/drivers/syscon.h>
+#include <zephyr/spinlock.h>
 #include <zephyr/sys/sys_io.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/logging/log.h>
@@ -17,81 +18,81 @@
 
 LOG_MODULE_REGISTER(pwm_neorv32, CONFIG_PWM_LOG_LEVEL);
 
-/* NEORV32 PWM CHANNEL_CFG[0..15] register bits */
-#define NEORV32_PWM_CFG_EN   BIT(31)
-#define NEORV32_PWM_CFG_PRSC GENMASK(30, 28)
-#define NEORV32_PWM_CFG_POL  BIT(27)
-#define NEORV32_PWM_CFG_CDIV GENMASK(17, 8)
-#define NEORV32_PWM_CFG_DUTY GENMASK(7, 0)
+/* NEORV32 PWM register offsets */
+#define NEORV32_PWM_ENABLE     0x00
+#define NEORV32_PWM_POLARITY   0x04
+#define NEORV32_PWM_CLKPRSC    0x08
+#define NEORV32_PWM_MODE       0x0c
+#define NEORV32_PWM_CHANNEL(n) (0x80 + 4U * (n))
+
+/* NEORV32 PWM CHANNEL[0..31] register bits */
+#define NEORV32_PWM_CHANNEL_CMP GENMASK(15, 0)
+#define NEORV32_PWM_CHANNEL_TOP GENMASK(31, 16)
 
 /* Maximum number of PWMs supported */
-#define NEORV32_PWM_CHANNELS 16
+#define NEORV32_PWM_CHANNELS 32
+
+/* Longest period, since CMP must hold the whole period for a constant active level */
+#define NEORV32_PWM_PERIOD_MAX UINT16_MAX
 
 struct neorv32_pwm_config {
 	const struct device *syscon;
 	mm_reg_t base;
+	uint8_t prescaler;
 };
 
-static inline void neorv32_pwm_write_channel_cfg(const struct device *dev, uint8_t channel,
-						 uint32_t cfg)
+struct neorv32_pwm_data {
+	struct k_spinlock lock;
+};
+
+static inline uint32_t neorv32_pwm_read(const struct device *dev, uint16_t reg)
 {
 	const struct neorv32_pwm_config *config = dev->config;
 
-	__ASSERT_NO_MSG(channel < NEORV32_PWM_CHANNELS);
+	return sys_read32(config->base + reg);
+}
 
-	sys_write32(cfg, config->base + (channel * sizeof(uint32_t)));
+static inline void neorv32_pwm_write(const struct device *dev, uint16_t reg, uint32_t val)
+{
+	const struct neorv32_pwm_config *config = dev->config;
+
+	sys_write32(val, config->base + reg);
 }
 
 static int neorv32_pwm_set_cycles(const struct device *dev, uint32_t channel,
 				  uint32_t period_cycles, uint32_t pulse_cycles, pwm_flags_t flags)
 {
-	static const uint16_t cdiv_max = FIELD_GET(NEORV32_PWM_CFG_CDIV, NEORV32_PWM_CFG_CDIV);
-	static const uint16_t steps = FIELD_GET(NEORV32_PWM_CFG_DUTY, NEORV32_PWM_CFG_DUTY) + 1U;
-	static const uint16_t prsc_tbl[] = {2, 4, 8, 64, 128, 1024, 2048, 4096};
-	uint32_t cfg = 0U;
-	uint8_t duty = 0U;
-	uint16_t cdiv;
-	uint8_t prsc;
+	struct neorv32_pwm_data *data = dev->data;
+	k_spinlock_key_t key;
+	uint32_t polarity;
+	uint32_t enable;
 
 	if (channel >= NEORV32_PWM_CHANNELS) {
 		LOG_ERR("invalid PWM channel %u", channel);
 		return -EINVAL;
 	}
 
-	if (pulse_cycles == 0U) {
-		/* Constant inactive level */
-		if ((flags & PWM_POLARITY_INVERTED) != 0U) {
-			cfg |= NEORV32_PWM_CFG_POL;
-		}
-	} else if (pulse_cycles == period_cycles) {
-		/* Constant active level */
-		if ((flags & PWM_POLARITY_INVERTED) == 0U) {
-			cfg |= NEORV32_PWM_CFG_POL;
-		}
-	} else {
-		/* PWM enabled */
-		if ((flags & PWM_POLARITY_INVERTED) != 0U) {
-			cfg |= NEORV32_PWM_CFG_POL;
-		}
-
-		for (prsc = 0; prsc < ARRAY_SIZE(prsc_tbl); prsc++) {
-			if (period_cycles / prsc_tbl[prsc] <= steps * (1U + cdiv_max)) {
-				break;
-			}
-		}
-
-		cdiv = DIV_ROUND_CLOSEST(DIV_ROUND_CLOSEST(period_cycles, prsc_tbl[prsc]), steps) -
-		       1U;
-
-		duty = CLAMP(DIV_ROUND_CLOSEST((uint64_t)(pulse_cycles * steps), period_cycles),
-			     1U, steps - 1U);
-
-		cfg |= NEORV32_PWM_CFG_EN | FIELD_PREP(NEORV32_PWM_CFG_PRSC, prsc) |
-		       FIELD_PREP(NEORV32_PWM_CFG_CDIV, cdiv) |
-		       FIELD_PREP(NEORV32_PWM_CFG_DUTY, duty);
+	if (period_cycles == 0U || period_cycles > NEORV32_PWM_PERIOD_MAX) {
+		LOG_ERR("unsupported period of %u cycles", period_cycles);
+		return -ENOTSUP;
 	}
 
-	neorv32_pwm_write_channel_cfg(dev, channel, cfg);
+	key = k_spin_lock(&data->lock);
+
+	polarity = neorv32_pwm_read(dev, NEORV32_PWM_POLARITY);
+	WRITE_BIT(polarity, channel, (flags & PWM_POLARITY_INVERTED) != 0U);
+	neorv32_pwm_write(dev, NEORV32_PWM_POLARITY, polarity);
+
+	/* The output is active while the count, which runs from 0 to TOP, is less than CMP */
+	neorv32_pwm_write(dev, NEORV32_PWM_CHANNEL(channel),
+			  FIELD_PREP(NEORV32_PWM_CHANNEL_TOP, period_cycles - 1U) |
+				  FIELD_PREP(NEORV32_PWM_CHANNEL_CMP, pulse_cycles));
+
+	enable = neorv32_pwm_read(dev, NEORV32_PWM_ENABLE);
+	enable |= BIT(channel);
+	neorv32_pwm_write(dev, NEORV32_PWM_ENABLE, enable);
+
+	k_spin_unlock(&data->lock, key);
 
 	return 0;
 }
@@ -99,6 +100,7 @@ static int neorv32_pwm_set_cycles(const struct device *dev, uint32_t channel,
 static int neorv32_pwm_get_cycles_per_sec(const struct device *dev, uint32_t channel,
 					  uint64_t *cycles)
 {
+	static const uint16_t prescalers[] = {2U, 4U, 8U, 64U, 128U, 1024U, 2048U, 4096U};
 	const struct neorv32_pwm_config *config = dev->config;
 	uint32_t clk;
 	int err;
@@ -114,7 +116,7 @@ static int neorv32_pwm_get_cycles_per_sec(const struct device *dev, uint32_t cha
 		return -EIO;
 	}
 
-	*cycles = clk;
+	*cycles = clk / prescalers[config->prescaler];
 
 	return 0;
 }
@@ -141,6 +143,11 @@ static int neorv32_pwm_init(const struct device *dev)
 		return -ENODEV;
 	}
 
+	/* Disable all channels, select fast PWM mode, set prescaler */
+	neorv32_pwm_write(dev, NEORV32_PWM_ENABLE, 0U);
+	neorv32_pwm_write(dev, NEORV32_PWM_MODE, 0U);
+	neorv32_pwm_write(dev, NEORV32_PWM_CLKPRSC, config->prescaler);
+
 	return 0;
 }
 
@@ -150,12 +157,16 @@ static DEVICE_API(pwm, neorv32_pwm_driver_api) = {
 };
 
 #define NEORV32_PWM_INIT(n)                                                                        \
+	static struct neorv32_pwm_data neorv32_pwm_##n##_data;                                     \
+                                                                                                   \
 	static const struct neorv32_pwm_config neorv32_pwm_##n##_config = {                        \
 		.syscon = DEVICE_DT_GET(DT_INST_PHANDLE(n, syscon)),                               \
 		.base = DT_INST_REG_ADDR(n),                                                       \
+		.prescaler = DT_INST_ENUM_IDX(n, prescaler),                                       \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, neorv32_pwm_init, NULL, NULL, &neorv32_pwm_##n##_config,          \
-			      POST_KERNEL, CONFIG_PWM_INIT_PRIORITY, &neorv32_pwm_driver_api);
+	DEVICE_DT_INST_DEFINE(n, neorv32_pwm_init, NULL, &neorv32_pwm_##n##_data,                  \
+			      &neorv32_pwm_##n##_config, POST_KERNEL, CONFIG_PWM_INIT_PRIORITY,    \
+			      &neorv32_pwm_driver_api);
 
 DT_INST_FOREACH_STATUS_OKAY(NEORV32_PWM_INIT)

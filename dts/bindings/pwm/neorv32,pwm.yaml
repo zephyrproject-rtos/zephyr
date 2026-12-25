@@ -17,6 +17,15 @@ properties:
     description: |
       phandle to syscon (NEORV32 SYSINFO) node.
 
+  prescaler:
+    type: int
+    enum: [2, 4, 8, 64, 128, 1024, 2048, 4096]
+    required: true
+    description: |
+      Clock prescaler setting for scaling the main NEORV32 processor clock to the PWM clock. The
+      prescaler is shared between all PWM channels. The longest supported period is 65535 PWM clock
+      cycles.
+
   "#pwm-cells":
     const: 3
 
