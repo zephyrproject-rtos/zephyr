@@ -230,6 +230,7 @@ static int neorv32_gptmr_init(const struct device *dev)
 	/* Stop timer, set prescaler, clear any pending interrupt */
 	ctrl = FIELD_PREP(NEORV32_GPTMR_CTRL_PRSC, config->prescaler) | NEORV32_GPTMR_CTRL_IRQ_CLR;
 	neorv32_gptmr_write(dev, NEORV32_GPTMR_CTRL, ctrl);
+	neorv32_gptmr_write(dev, NEORV32_GPTMR_THRES, config->info.max_top_value);
 
 	config->irq_config_func();
 
