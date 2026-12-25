@@ -18,9 +18,25 @@
 extern "C" {
 #endif
 
+/*
+ * An EL2 kernel uses the hypervisor physical timer, and leaves the virtual
+ * timer and its CNTVOFF_EL2 offset to the software running at EL1.
+ */
+#ifdef CONFIG_ARM64_KERNEL_EL2
+#define ARM_ARCH_TIMER_IRQ	ARM_TIMER_HYP_IRQ
+#define ARM_ARCH_TIMER_PRIO	ARM_TIMER_HYP_PRIO
+#define ARM_ARCH_TIMER_FLAGS	ARM_TIMER_HYP_FLAGS
+#define ARM_ARCH_TIMER_CTL	cnthp_ctl_el2
+#define ARM_ARCH_TIMER_CVAL	cnthp_cval_el2
+#define ARM_ARCH_TIMER_CNT	cntpct_el0
+#else
 #define ARM_ARCH_TIMER_IRQ	ARM_TIMER_VIRTUAL_IRQ
 #define ARM_ARCH_TIMER_PRIO	ARM_TIMER_VIRTUAL_PRIO
 #define ARM_ARCH_TIMER_FLAGS	ARM_TIMER_VIRTUAL_FLAGS
+#define ARM_ARCH_TIMER_CTL	cntv_ctl_el0
+#define ARM_ARCH_TIMER_CVAL	cntv_cval_el0
+#define ARM_ARCH_TIMER_CNT	cntvct_el0
+#endif
 
 static ALWAYS_INLINE void arm_arch_timer_init(void)
 {
@@ -35,14 +51,14 @@ static ALWAYS_INLINE void arm_arch_timer_init(void)
 
 static ALWAYS_INLINE void arm_arch_timer_set_compare(uint64_t val)
 {
-	write_cntv_cval_el0(val);
+	write_sysreg(val, ARM_ARCH_TIMER_CVAL);
 }
 
 static ALWAYS_INLINE void arm_arch_timer_enable(unsigned char enable)
 {
 	uint64_t cntv_ctl;
 
-	cntv_ctl = read_cntv_ctl_el0();
+	cntv_ctl = read_sysreg(ARM_ARCH_TIMER_CTL);
 
 	if (enable) {
 		cntv_ctl |= CNTV_CTL_ENABLE_BIT;
@@ -50,14 +66,14 @@ static ALWAYS_INLINE void arm_arch_timer_enable(unsigned char enable)
 		cntv_ctl &= ~CNTV_CTL_ENABLE_BIT;
 	}
 
-	write_cntv_ctl_el0(cntv_ctl);
+	write_sysreg(cntv_ctl, ARM_ARCH_TIMER_CTL);
 }
 
 static ALWAYS_INLINE void arm_arch_timer_set_irq_mask(bool mask)
 {
 	uint64_t cntv_ctl;
 
-	cntv_ctl = read_cntv_ctl_el0();
+	cntv_ctl = read_sysreg(ARM_ARCH_TIMER_CTL);
 
 	if (mask) {
 		cntv_ctl |= CNTV_CTL_IMASK_BIT;
@@ -65,12 +81,12 @@ static ALWAYS_INLINE void arm_arch_timer_set_irq_mask(bool mask)
 		cntv_ctl &= ~CNTV_CTL_IMASK_BIT;
 	}
 
-	write_cntv_ctl_el0(cntv_ctl);
+	write_sysreg(cntv_ctl, ARM_ARCH_TIMER_CTL);
 }
 
 static ALWAYS_INLINE uint64_t arm_arch_timer_count(void)
 {
-	return read_cntvct_el0();
+	return read_sysreg(ARM_ARCH_TIMER_CNT);
 }
 
 #ifdef __cplusplus

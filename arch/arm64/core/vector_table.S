@@ -80,8 +80,8 @@ _ASM_FILE_PROLOGUE
 	str	x29, [sp, ___esf_t_fp_OFFSET]
 #endif
 
-	mrs	\xreg0, spsr_el1
-	mrs	\xreg1, elr_el1
+	mrs	\xreg0, KERNEL_ELx(spsr)
+	mrs	\xreg1, KERNEL_ELx(elr)
 	stp	\xreg0, \xreg1, [sp, ___esf_t_spsr_elr_OFFSET]
 
 #ifdef CONFIG_ARM64_SAFE_EXCEPTION_STACK
@@ -181,7 +181,13 @@ SECTION_SUBSEC_FUNC(exc_vector_table,_vector_table_section,_vector_table)
 
 	/* Current EL with SP0 / FIQ */
 	.align 7
+#ifdef CONFIG_ARM64_KERNEL_EL2
+	z_arm64_enter_exc x0, x1, el1
+	b	z_arm64_fiq
+	.cfi_endproc
+#else
 	b 	.
+#endif
 
 	/* Current EL with SP0 / SError */
 	.align 7
@@ -207,7 +213,13 @@ SECTION_SUBSEC_FUNC(exc_vector_table,_vector_table_section,_vector_table)
 
 	/* Current EL with SPx / FIQ */
 	.align 7
+#ifdef CONFIG_ARM64_KERNEL_EL2
+	z_arm64_enter_exc x0, x1, el1
+	b	z_arm64_fiq
+	.cfi_endproc
+#else
 	b	.
+#endif
 
 	/* Current EL with SPx / SError */
 	.align 7
@@ -311,6 +323,33 @@ SECTION_FUNC(TEXT, z_arm64_serror)
 	.cfi_endproc
 	b	z_arm64_exit_exc
 
+#ifdef CONFIG_ARM64_KERNEL_EL2
+GTEXT(z_arm64_fiq)
+SECTION_FUNC(TEXT, z_arm64_fiq)
+	/*
+	 * FIQ does not update ESR_EL2/FAR_EL2, so pass the saved exception
+	 * frame directly to z_fatal_error() as an unrecoverable kernel panic.
+	 */
+	.cfi_sections .debug_frame
+	.cfi_startproc
+	.cfi_def_cfa sp, ___esf_t_SIZEOF
+	.cfi_offset 30, (___esf_t_spsr_elr_OFFSET + 8 - ___esf_t_SIZEOF)
+#ifdef CONFIG_FRAME_POINTER
+	.cfi_offset 29, (___esf_t_fp_OFFSET - ___esf_t_SIZEOF)
+#endif
+
+#ifdef CONFIG_EXTRA_EXCEPTION_INFO
+	z_arm64_save_exception_info sp
+#endif
+
+	mov	x1, sp
+	mov	x0, #4 /* K_ERR_KERNEL_PANIC */
+
+	bl	z_fatal_error
+	.cfi_endproc
+	b	.
+#endif
+
 #ifdef CONFIG_ARM64_SAFE_EXCEPTION_STACK
 GTEXT(z_arm64_quick_stack_check)
 SECTION_FUNC(TEXT, z_arm64_quick_stack_check)
@@ -386,8 +425,8 @@ z_arm64_exit_exc_fpu_done:
 #endif
 
 	ldp	x0, x1, [sp, ___esf_t_spsr_elr_OFFSET]
-	msr	spsr_el1, x0
-	msr	elr_el1, x1
+	msr	KERNEL_ELx(spsr), x0
+	msr	KERNEL_ELx(elr), x1
 
 	/* Restore the kernel/user mode flag and decrement exception depth */
 	tst	x0, #SPSR_MODE_MASK	/* EL0 == 0 */

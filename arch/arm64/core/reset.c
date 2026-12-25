@@ -211,6 +211,11 @@ void z_arm64_el2_init(void)
 	 */
 	reg &= ~(HCR_FMO_BIT | HCR_IMO_BIT | HCR_AMO_BIT | HCR_TGE_BIT);
 	reg |= HCR_RW_BIT;		/* EL1 Execution state is AArch64 */
+	if (IS_ENABLED(CONFIG_ARM64_KERNEL_EL2)) {
+		write_vbar_el2((uint64_t)_vector_table);
+		reg &= ~(HCR_VM_BIT | HCR_E2H_BIT);	/* No stage 2, no VHE */
+		reg |= HCR_IMO_BIT | HCR_AMO_BIT;	/* IRQ and SError taken to EL2 */
+	}
 
 #ifdef CONFIG_ARM_PAC
 	/* Do not trap pointer authentication instructions and key registers */
@@ -263,10 +268,9 @@ void z_arm64_el2_init(void)
 	write_vmpidr_el2(reg);
 #endif
 
-	/*
-	 * Enable this if/when we use the hypervisor timer.
-	 * write_cnthp_cval_el2(~(uint64_t)0);
-	 */
+	if (IS_ENABLED(CONFIG_ARM64_KERNEL_EL2)) {
+		write_cnthp_cval_el2(~(uint64_t)0);
+	}
 
 	z_arm64_el2_plat_init();
 

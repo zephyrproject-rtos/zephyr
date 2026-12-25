@@ -144,14 +144,14 @@ void arch_flush_local_fpu(void)
 	struct k_thread *owner = atomic_ptr_get(&_current_cpu->arch.fpu_owner);
 
 	if (owner != NULL) {
-		uint64_t cpacr = read_cpacr_el1();
+		uint64_t cpacr = z_arm64_fpu_access_read();
 
 		/* turn on FPU access */
 		cpacr |= CPACR_EL1_FPEN;
 		if (USE_SVE(owner)) {
 			cpacr |= CPACR_EL1_ZEN;
 		}
-		write_cpacr_el1(cpacr);
+		z_arm64_fpu_access_write(cpacr);
 		barrier_isync_fence_full();
 
 		/* save current owner's content */
@@ -170,7 +170,7 @@ void arch_flush_local_fpu(void)
 
 		/* disable FPU access */
 		cpacr &= ~(CPACR_EL1_FPEN | CPACR_EL1_ZEN);
-		write_cpacr_el1(cpacr);
+		z_arm64_fpu_access_write(cpacr);
 		barrier_isync_fence_full();
 	}
 }
@@ -226,11 +226,11 @@ void z_arm64_fpu_enter_exc(void)
 	__ASSERT(read_daif() & DAIF_IRQ_BIT, "must be called with IRQs disabled");
 
 	/* always deny FPU access whenever an exception is entered */
-	uint64_t old_cpacr = read_cpacr_el1();
+	uint64_t old_cpacr = z_arm64_fpu_access_read();
 	uint64_t cpacr = old_cpacr & ~(CPACR_EL1_FPEN | CPACR_EL1_ZEN);
 
 	if (cpacr != old_cpacr) {
-		write_cpacr_el1(cpacr);
+		z_arm64_fpu_access_write(cpacr);
 		barrier_isync_fence_full();
 	}
 }
@@ -324,14 +324,14 @@ void z_arm64_fpu_trap(struct arch_esf *esf, uint32_t exception_class)
 	DBG_PC("trap entry", esf->elr);
 
 	struct k_thread *owner = atomic_ptr_get(&_current_cpu->arch.fpu_owner);
-	uint64_t cpacr = read_cpacr_el1();
+	uint64_t cpacr = z_arm64_fpu_access_read();
 
 	/* turn on FPU access */
 	cpacr |= CPACR_EL1_FPEN;
 	if (USE_SVE(owner)) {
 		cpacr |= CPACR_EL1_ZEN;
 	}
-	write_cpacr_el1(cpacr);
+	z_arm64_fpu_access_write(cpacr);
 	barrier_isync_fence_full();
 
 	/* save current owner's content  if any */
@@ -351,7 +351,7 @@ void z_arm64_fpu_trap(struct arch_esf *esf, uint32_t exception_class)
 	    !(cpacr & CPACR_EL1_ZEN)) {
 		/* SVE trap - also enable SVE access */
 		cpacr |= CPACR_EL1_ZEN;
-		write_cpacr_el1(cpacr);
+		z_arm64_fpu_access_write(cpacr);
 		barrier_isync_fence_full();
 	}
 
@@ -390,7 +390,7 @@ void z_arm64_fpu_trap(struct arch_esf *esf, uint32_t exception_class)
 		if ((cpacr & CPACR_EL1_ZEN) != 0) {
 			/* disable SVE access leaving only FP */
 			cpacr &= ~CPACR_EL1_ZEN;
-			write_cpacr_el1(cpacr);
+			z_arm64_fpu_access_write(cpacr);
 			barrier_isync_fence_full();
 		}
 		_current->arch.saved_fp_context.sve.simd_mode = SIMD_NEON;
@@ -403,7 +403,7 @@ void z_arm64_fpu_trap(struct arch_esf *esf, uint32_t exception_class)
 		 * SVE context so make sure SVE access is enabled.
 		 */
 		cpacr |= CPACR_EL1_ZEN;
-		write_cpacr_el1(cpacr);
+		z_arm64_fpu_access_write(cpacr);
 		barrier_isync_fence_full();
 	}
 #endif
@@ -430,7 +430,7 @@ static void fpu_access_update(unsigned int exc_update_level)
 {
 	__ASSERT(read_daif() & DAIF_IRQ_BIT, "must be called with IRQs disabled");
 
-	uint64_t old_cpacr = read_cpacr_el1();
+	uint64_t old_cpacr = z_arm64_fpu_access_read();
 	uint64_t cpacr = old_cpacr;
 
 	if (arch_exception_depth() == exc_update_level) {
@@ -455,7 +455,7 @@ static void fpu_access_update(unsigned int exc_update_level)
 	}
 	/* The instruction barrier is needed only when access permissions change. */
 	if (cpacr != old_cpacr) {
-		write_cpacr_el1(cpacr);
+		z_arm64_fpu_access_write(cpacr);
 		barrier_isync_fence_full();
 	}
 }

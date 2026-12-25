@@ -23,6 +23,17 @@
 #define MMU_DEBUG(...)
 #endif
 
+/* TLB maintenance and address translation in the kernel's own regime */
+#ifdef CONFIG_ARM64_KERNEL_EL2
+#define TLBI_ALL	"alle2"
+#define TLBI_PAGE	"vae2"
+#define AT_READ		"s1e2r"
+#else
+#define TLBI_ALL	"vmalle1"
+#define TLBI_PAGE	"vaae1"
+#define AT_READ		"s1e1r"
+#endif
+
 /*
  * Pre-MMU, neither logging nor printk's spinlock is usable: the atomics
  * under them need shareable memory attributes. The page table helpers run
@@ -30,7 +41,7 @@
  */
 static ALWAYS_INLINE bool mmu_is_enabled(void)
 {
-	return (read_sctlr_el1() & SCTLR_M_BIT) != 0U;
+	return (read_sysreg(KERNEL_ELx(sctlr)) & SCTLR_M_BIT) != 0U;
 }
 
 /*
@@ -171,7 +182,8 @@ static ALWAYS_INLINE bool mmu_is_enabled(void)
 #define PTE_BLOCK_DESC_MEMTYPE(x)	(x << 2)
 #define PTE_BLOCK_DESC_NS		(1ULL << 5)
 #define PTE_BLOCK_DESC_AP_ELx		(1ULL << 6)
-#define PTE_BLOCK_DESC_AP_EL_HIGHER	(0ULL << 6)
+/* The EL2 regime has a single privilege level: AP[1] is RES1 */
+#define PTE_BLOCK_DESC_AP_EL_HIGHER	(IS_ENABLED(CONFIG_ARM64_KERNEL_EL2) ? (1ULL << 6) : 0ULL)
 #define PTE_BLOCK_DESC_AP_RO		(1ULL << 7)
 #define PTE_BLOCK_DESC_AP_RW		(0ULL << 7)
 #define PTE_BLOCK_DESC_NON_SHARE	(0ULL << 8)
@@ -180,8 +192,14 @@ static ALWAYS_INLINE bool mmu_is_enabled(void)
 #define PTE_BLOCK_DESC_AF		(1ULL << 10)
 #define PTE_BLOCK_DESC_NG		(1ULL << 11)
 #define PTE_BLOCK_DESC_GP		(1ULL << 50)
+#ifdef CONFIG_ARM64_KERNEL_EL2
+/* Single execute-never bit, for the kernel itself */
+#define PTE_BLOCK_DESC_PXN		(1ULL << 54)
+#define PTE_BLOCK_DESC_UXN		0ULL
+#else
 #define PTE_BLOCK_DESC_PXN		(1ULL << 53)
 #define PTE_BLOCK_DESC_UXN		(1ULL << 54)
+#endif
 
 /*
  * Descriptor physical address field bits

@@ -270,7 +270,7 @@ config ARMV8_A
 	bool
 	select ATOMIC_OPERATIONS_BUILTIN
 	select CPU_HAS_MMU
-	select ARCH_HAS_USERSPACE if ARM_MMU
+	select ARCH_HAS_USERSPACE if ARM_MMU && !ARM64_KERNEL_EL2
 	select ARCH_HAS_NOCACHE_MEMORY_SUPPORT if ARM_MMU
 	select ARCH_HAS_EXECUTABLE_PAGE_BIT if ARM_MMU
 	help
@@ -292,7 +292,7 @@ config ARMV9_A
 	bool
 	select ATOMIC_OPERATIONS_BUILTIN
 	select CPU_HAS_MMU
-	select ARCH_HAS_USERSPACE if ARM_MMU
+	select ARCH_HAS_USERSPACE if ARM_MMU && !ARM64_KERNEL_EL2
 	select ARCH_HAS_NOCACHE_MEMORY_SUPPORT if ARM_MMU
 	select ARCH_HAS_EXECUTABLE_PAGE_BIT if ARM_MMU
 	imply ARM64_SVE if FPU_SHARING
@@ -358,6 +358,17 @@ config ARM64_SET_VMPIDR_EL2
 	  This is the value returned by EL1 reads of MPIDR_EL1.
 	  This register may already be set by bootloader at the EL2 stage, if
 	  not, Zephyr should set it.
+
+config ARM64_KERNEL_EL2
+	bool "Run the kernel at EL2 [EXPERIMENTAL]"
+	depends on CPU_CORTEX_A && ARM_MMU
+	depends on ARMV8_A_NS
+	depends on !ARM_PAC && !ARM_BTI && !ARM64_SVE
+	select EXPERIMENTAL
+	help
+	  Keep the kernel at Non-secure EL2, without the Virtualization Host
+	  Extensions, instead of dropping to EL1 at boot. This leaves EL1 and
+	  the virtual timer to guests. Zephyr must be entered at EL2 or EL3.
 
 if ARM_MMU
 
