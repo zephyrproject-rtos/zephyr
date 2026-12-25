@@ -10,6 +10,8 @@ int bt_br_init(void);
 
 void bt_br_discovery_reset(void);
 
+void bt_br_discovery_test_before_name_request_set(void (*cb)(void));
+
 bool bt_br_update_sec_level(struct bt_conn *conn);
 
 int bt_br_write_local_name(const char *name);

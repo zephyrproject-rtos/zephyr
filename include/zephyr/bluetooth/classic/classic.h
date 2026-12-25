@@ -137,11 +137,17 @@ struct bt_br_discovery_cb {
 	/**
 	 * @brief An inquiry response received callback.
 	 *
+	 * Stopping or restarting discovery from a callback ends delivery of the
+	 * current event to the remaining registered callbacks.
+	 *
 	 * @param result Storage used for discovery results
 	 */
 	void (*recv)(const struct bt_br_discovery_result *result);
 
 	/** @brief The inquiry has stopped after discovery timeout.
+	 *
+	 * Starting a new discovery from a callback ends delivery of the current
+	 * result set to the remaining registered callbacks.
 	 *
 	 * @param results Storage used for discovery results
 	 * @param count Number of valid discovery results.
