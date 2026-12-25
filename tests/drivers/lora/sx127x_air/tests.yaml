@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - drivers
+    - lora
+    - emulation
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim/native/64
+tests:
+  drivers.lora.sx127x_air:
+    harness: pytest
+    harness_config:
+      required_devices:
+        # The other end of the link: a second process of the same build
+        - {}
+    timeout: 120
