@@ -2070,11 +2070,58 @@ int bt_le_per_adv_set_info_transfer(const struct bt_le_ext_adv *adv,
 
 #if defined(CONFIG_BT_EXT_ADV)
 #if defined(CONFIG_BT_BROADCASTER)
+#if defined(CONFIG_BT_CONN) && (CONFIG_BT_EXT_ADV_MAX_ADV_SET > 1)
+/* Removes a cached connection complete event and moves the ones after it up.
+ * As enh_conn_complete() stores an event in the first free entry, the events
+ * stay in the order in which they came, and the first event with a handle is
+ * the oldest one. Two cached events can have the same handle when the
+ * controller reports a disconnection ahead of the terminated event and gives
+ * the handle to the next connection:
+ *
+ * 1. LE Enhanced Connection Complete, handle H, connection to set A (cached)
+ * 2. Disconnection Complete, handle H (the cached event keeps the reason)
+ * 3. LE Enhanced Connection Complete, handle H, connection to set B (cached)
+ * 4. LE Advertising Set Terminated, set A, handle H (takes event 1)
+ * 5. LE Advertising Set Terminated, set B, handle H (takes event 3)
+ */
+static void cached_conn_complete_remove(size_t index)
+{
+	const size_t last_index = ARRAY_SIZE(bt_dev.cached_conn_complete) - 1U;
+	struct bt_dev_cached_conn_complete *conn_complete = &bt_dev.cached_conn_complete[index];
+
+	(void)memmove(conn_complete, conn_complete + 1,
+		      (last_index - index) * sizeof(*conn_complete));
+	bt_dev.cached_conn_complete[last_index].valid = false;
+}
+
+/* Nothing will take a connection complete event that waits for a set that is gone */
+static void cached_conn_complete_drop(const struct bt_hci_evt_le_adv_set_terminated *evt)
+{
+	ARRAY_FOR_EACH(bt_dev.cached_conn_complete, i) {
+		if (evt->status == BT_HCI_ERR_SUCCESS && bt_dev.cached_conn_complete[i].valid &&
+		    bt_dev.cached_conn_complete[i].evt.handle == evt->conn_handle) {
+			cached_conn_complete_remove(i);
+			break;
+		}
+	}
+}
+#else
+static void cached_conn_complete_drop(const struct bt_hci_evt_le_adv_set_terminated *evt)
+{
+	ARG_UNUSED(evt);
+}
+#endif
+
 void bt_hci_le_adv_set_terminated(struct net_buf *buf)
 {
 	struct bt_hci_evt_le_adv_set_terminated *evt;
 	struct bt_le_ext_adv *adv;
 	uint16_t conn_handle;
+	uint8_t disconnect_reason = BT_HCI_ERR_SUCCESS;
+	/* A cached connection complete event waited for this event */
+	bool has_cached_event = false;
+	/* The connection that the cached event set up */
+	struct bt_conn *cached_conn = NULL;
 #if defined(CONFIG_BT_CONN) && (CONFIG_BT_EXT_ADV_MAX_ADV_SET > 1)
 	bool was_adv_enabled;
 #endif
@@ -2089,6 +2136,7 @@ void bt_hci_le_adv_set_terminated(struct net_buf *buf)
 
 	if (!adv) {
 		LOG_ERR("No valid adv");
+		cached_conn_complete_drop(evt);
 		return;
 	}
 
@@ -2102,9 +2150,10 @@ void bt_hci_le_adv_set_terminated(struct net_buf *buf)
 
 #if defined(CONFIG_BT_CONN) && (CONFIG_BT_EXT_ADV_MAX_ADV_SET > 1)
 	bt_dev.adv_conn_id = adv->id;
-	for (int i = 0; i < ARRAY_SIZE(bt_dev.cached_conn_complete); i++) {
+	ARRAY_FOR_EACH(bt_dev.cached_conn_complete, i) {
 		if (bt_dev.cached_conn_complete[i].valid &&
 		    bt_dev.cached_conn_complete[i].evt.handle == evt->conn_handle) {
+			has_cached_event = true;
 			if (was_adv_enabled) {
 				/* Process the cached connection complete event with the
 				 * advertising set context.
@@ -2113,10 +2162,14 @@ void bt_hci_le_adv_set_terminated(struct net_buf *buf)
 				 * complete event has been raised to the application, we
 				 * discard the event.
 				 */
-				bt_hci_le_enh_conn_complete(&bt_dev.cached_conn_complete[i].evt,
-							    adv);
+				disconnect_reason =
+					bt_dev.cached_conn_complete[i].disconnect_reason;
+				cached_conn = bt_hci_le_enh_conn_complete(
+					&bt_dev.cached_conn_complete[i].evt, adv,
+					disconnect_reason);
 			}
-			bt_dev.cached_conn_complete[i].valid = false;
+			cached_conn_complete_remove(i);
+			break;
 		}
 	}
 #endif
@@ -2130,7 +2183,20 @@ void bt_hci_le_adv_set_terminated(struct net_buf *buf)
 	}
 
 	if (IS_ENABLED(CONFIG_BT_CONN) && !evt->status) {
-		struct bt_conn *conn = bt_conn_lookup_handle(conn_handle, BT_CONN_TYPE_LE);
+		struct bt_conn *conn = NULL;
+
+		/* After a disconnection reported ahead of this event, a later
+		 * connection can hold the handle too. With a cached connection
+		 * complete event, the connection is the one that the event set
+		 * up, and there is none if the event was dropped.
+		 */
+		if (cached_conn != NULL) {
+			conn = bt_conn_ref(cached_conn);
+		} else if (!has_cached_event) {
+			conn = bt_conn_lookup_handle(conn_handle, BT_CONN_TYPE_LE);
+		} else {
+			/* The cached event was dropped */
+		}
 
 		if (conn) {
 			if (IS_ENABLED(CONFIG_BT_PRIVACY) &&
@@ -2179,6 +2245,15 @@ void bt_hci_le_adv_set_terminated(struct net_buf *buf)
 
 	if (adv == bt_dev.adv) {
 		bt_le_adv_delete_legacy();
+	}
+
+	if (IS_ENABLED(CONFIG_BT_CONN) && cached_conn != NULL) {
+		if (disconnect_reason != BT_HCI_ERR_SUCCESS) {
+			/* The controller reported the disconnection ahead of this event */
+			bt_hci_conn_disconnected(cached_conn, disconnect_reason);
+		} else {
+			bt_conn_unref(cached_conn);
+		}
 	}
 }
 
