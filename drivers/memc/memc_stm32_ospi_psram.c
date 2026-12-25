@@ -449,6 +449,6 @@ static struct memc_stm32_ospi_psram_data memc_stm32_ospi_data = {
 	},
 };
 
-DEVICE_DT_INST_DEFINE(0, &memc_stm32_ospi_psram_init, NULL, &memc_stm32_ospi_data,
+DEVICE_DT_INST_DEFINE(0, memc_stm32_ospi_psram_init, NULL, &memc_stm32_ospi_data,
 		      &memc_stm32_ospi_config, POST_KERNEL,
 		      CONFIG_KERNEL_INIT_PRIORITY_DEVICE, NULL);

@@ -457,7 +457,7 @@ static struct memc_stm32_xspi_psram_data memc_stm32_xspi_data = {
 	},
 };
 
-DEVICE_DT_INST_DEFINE(0, &memc_stm32_xspi_psram_init, NULL,
+DEVICE_DT_INST_DEFINE(0, memc_stm32_xspi_psram_init, NULL,
 		      &memc_stm32_xspi_data, &memc_stm32_xspi_cfg,
 		      POST_KERNEL, CONFIG_MEMC_INIT_PRIORITY,
 		      NULL);

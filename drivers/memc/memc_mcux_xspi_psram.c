@@ -365,7 +365,7 @@ static int memc_mcux_xspi_psram_init(const struct device *dev)
 		.dev_name = DT_INST_PROP(n, device_name),	\
 		.size = DT_INST_PROP(n, size),	\
 	};	\
-	DEVICE_DT_INST_DEFINE(n, &memc_mcux_xspi_psram_init, NULL, \
+	DEVICE_DT_INST_DEFINE(n, memc_mcux_xspi_psram_init, NULL, \
 				&memc_mcux_xspi_psram_data_##n,	\
 				&memc_mcux_xspi_psram_config_##n, POST_KERNEL,	\
 				CONFIG_MEMC_MCUX_XSPI_PSRAM, NULL);
