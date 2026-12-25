@@ -184,8 +184,8 @@ the next time the FPGA is configured.
 The steps to persist the application within the FPGA bitstream are covered by
 the NEORV32 user guide. If the :kconfig:option:`CONFIG_BUILD_OUTPUT_BIN` is enabled and
 the NEORV32 ``image_gen`` binary is available, the build system will
-automatically generate a :file:`zephyr.vhd` file suitable for initialising the
-internal instruction memory of the NEORV32.
+automatically generate a :file:`neorv32_imem_image.vhd` file suitable for
+initialising the internal instruction memory of the NEORV32.
 
 In order for the build system to automatically detect the ``image_gen`` binary
 it needs to be in the :envvar:`PATH` environment variable. If not, the path
@@ -204,6 +204,13 @@ If the :kconfig:option:`CONFIG_BUILD_OUTPUT_BIN` is enabled and the NEORV32
 ``image_gen`` binary is available, the build system will automatically generate
 a :file:`zephyr_exe.bin` file suitable for uploading to the NEORV32 via the
 built-in bootloader as described in the NEORV32 user guide.
+
+.. note::
+
+   The standard NEORV32 bootloader uses the first 256 bytes of the internal data
+   memory (DMEM). Applications running from DMEM (:kconfig:option:`CONFIG_XIP`
+   disabled) can only be uploaded if the ``zephyr,sram`` region starts after
+   these bytes.
 
 Debugging via JTAG
 ==================
