@@ -1,0 +1,56 @@
+# Copyright (c) 2026 Zhanfei Wang <hkdwzfy@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+title: GigaDevice GD32F30x Main PLL Clock
+
+description: |
+  GigaDevice GD32F30x main PLL clock node.
+
+  The GD32F30x PLL (HD/XD devices) takes HXTAL or IRC8M as input and
+  multiplies it by a fixed factor. The input is divided by 2 before the
+  multiplier: for HXTAL this is the PREDV0 divider in RCU_CFG0, and for
+  IRC8M it is the fixed /2 on the IRC8M path.
+
+  The output frequency is computed as:
+
+    f(CK_PLL) = f(PLL input clock) / 2 * pll-mul
+
+  where the PLL input clock source is selected by the "clocks" property:
+  the hxtal node selects HXTAL, the irc8m node selects IRC8M/2.
+
+  Property mapping to rcu_pll_config() and rcu_predv0_config():
+    pll-mul    : PLL multiplication factor (2..32, RCU_PLL_MUL*)
+    pll-predv0 : PREDV0 division factor for HXTAL (1 or 2)
+
+compatible: "gd,gd32f30x-pll-clock"
+
+include: [clock-controller.yaml, base.yaml]
+
+properties:
+  "#clock-cells":
+    const: 0
+
+  clocks:
+    required: true
+    description: |
+      PLL input clock source. Reference the hxtal node (HXTAL) or the
+      irc8m node (IRC8M/2).
+
+  pll-mul:
+    type: int
+    required: true
+    min: 2
+    max: 32
+    description: |
+      PLL multiplication factor (2..32). For HXTAL at 8 MHz with
+      pll-predv0 = 2, pll-mul = 30 produces a 120 MHz CK_PLL.
+
+  pll-predv0:
+    type: int
+    default: 2
+    enum:
+      - 1
+      - 2
+    description: |
+      PREDV0 division factor applied to HXTAL before the PLL multiplier.
+      Ignored when the PLL input is IRC8M (which is always divided by 2).
