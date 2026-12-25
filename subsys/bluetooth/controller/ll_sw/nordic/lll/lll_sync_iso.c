@@ -625,7 +625,7 @@ static void isr_rx(void *param)
 	uint8_t crc_ok;
 	uint32_t hcto;
 	uint8_t bis;
-	uint8_t nse;
+	uint16_t nse;
 
 	if (IS_ENABLED(CONFIG_BT_CTLR_PROFILE_ISR)) {
 		lll_prof_latency_capture();
@@ -666,7 +666,7 @@ static void isr_rx(void *param)
 
 		if (IS_ENABLED(CONFIG_BT_CTLR_SYNC_ISO_SEQUENTIAL) &&
 		    is_sequential_packing) {
-			uint8_t se;
+			uint16_t se;
 
 			se = ((lll->bis_curr - sync_stream->bis_index) *
 			      ((lll->bn * lll->irc) + lll->ptc)) +
@@ -675,7 +675,7 @@ static void isr_rx(void *param)
 			se_offset_us = lll->sub_interval * se;
 		} else if (IS_ENABLED(CONFIG_BT_CTLR_SYNC_ISO_INTERLEAVED) &&
 			   !is_sequential_packing) {
-			uint8_t se;
+			uint16_t se;
 
 			se = (lll->bis_curr - sync_stream->bis_index) +
 			     ((((lll->irc_curr - 1U) * lll->bn) +
