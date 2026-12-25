@@ -23,6 +23,15 @@ config NETMIDI2_HOST_MAX_CLIENTS
 	int "Maximum number of clients supported by the Network MIDI2 host"
 	default 5
 
+config NETMIDI2_BUFSIZE
+	int "Network MIDI2 UDP packet buffer size (bytes)"
+	default 264
+	range 264 1472
+	help
+	  Size in bytes of each buffer in the Network MIDI2 RX/TX net_buf pool.
+	  Must be at least 264 bytes to hold a 64-word UMP Data Command with
+	  headers; increase if peers send larger multi-command FEC datagrams.
+
 config NETMIDI2_HOST_AUTH
 	bool "Support for authentication (shared key or user/password)"
 	select CRYPTO
