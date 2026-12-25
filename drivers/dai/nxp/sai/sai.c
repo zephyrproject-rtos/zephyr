@@ -1008,7 +1008,7 @@ void irq_config_##inst(void)							\
 		    0);								\
 }										\
 										\
-static struct sai_config sai_config_##inst = {					\
+static const struct sai_config sai_config_##inst = {				\
 	.regmap_phys = DT_INST_REG_ADDR(inst),					\
 	.regmap_size = DT_INST_REG_SIZE(inst),					\
 	.irq = DT_INST_IRQN(inst),						\

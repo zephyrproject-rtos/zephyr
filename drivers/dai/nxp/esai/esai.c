@@ -801,7 +801,7 @@ static uint32_t clock_cfg_##inst[] =					\
 BUILD_ASSERT(ARRAY_SIZE(clock_cfg_##inst) % 2 == 0,			\
 	     "bad clock configuration array size");			\
 									\
-static struct esai_config esai_config_##inst = {			\
+static const struct esai_config esai_config_##inst = {			\
 	.regmap_phys = DT_INST_REG_ADDR(inst),				\
 	.regmap_size = DT_INST_REG_SIZE(inst),				\
 	.tx_props = &esai_tx_props_##inst,				\
