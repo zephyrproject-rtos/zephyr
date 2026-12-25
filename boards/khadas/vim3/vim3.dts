@@ -56,12 +56,22 @@
 	};
 };
 
+&periphs_pinctrl {
+	status = "okay";
+};
+
 &ao_pinctrl {
 	status = "okay";
 };
 
 &uart_ao {
 	pinctrl-0 = <&uart_ao_a_pins>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&pwm_ef {
+	pinctrl-0 = <&pwm_f_h_pins>;
 	pinctrl-names = "default";
 	status = "okay";
 };

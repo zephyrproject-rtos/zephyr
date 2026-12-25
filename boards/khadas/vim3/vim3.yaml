@@ -13,5 +13,6 @@ vendor: khadas
 supported:
   - clock_control
   - pinctrl
+  - pwm
   - serial
   - uart

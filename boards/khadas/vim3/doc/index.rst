@@ -88,6 +88,10 @@ Zephyr configures the ``uart_ao`` pins, enables the UART bus clock, and uses
 the 24 MHz crystal for baud generation. Boot firmware must leave the crystal
 and parent clocks running.
 
+Channel 1 of ``pwm_ef`` routes ``PWM_F`` to pin 35 (``GPIOH_5``) of the 40-pin GPIO
+header. This pin is shared with SPI1 MISO. Leave channel 0 (``PWM_E``) unchanged
+because it supplies the 32.768 kHz clock for Wi-Fi and Bluetooth.
+
 Programming and Debugging
 *************************
 
