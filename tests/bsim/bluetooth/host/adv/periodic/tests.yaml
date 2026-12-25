@@ -21,6 +21,7 @@ tests:
         - tests_scripts/per_adv_app_not_scanning.sh
         - tests_scripts/per_adv_unregister_sync_cb.sh
         - tests_scripts/per_adv_update_did.sh
+        - tests_scripts/per_adv_chan_map.sh
   bluetooth.host.adv.periodic.coded:
     platform_allow:
       - nrf54l15bsim/nrf54l15/cpuapp

@@ -17,6 +17,7 @@
 
 #include "babblekit/testcase.h"
 #include "babblekit/flags.h"
+#include "babblekit/sync.h"
 #include "common.h"
 
 extern enum bst_result_t bst_result;
@@ -449,6 +450,39 @@ static void main_per_adv_sync_term_leak(void)
 	TEST_PASS("Periodic advertising sync terminate did not strand an auxiliary context");
 }
 
+static void main_per_adv_chan_map_sync(void)
+{
+	struct bt_le_per_adv_sync *sync = NULL;
+	int err;
+
+	common_init();
+
+	err = bk_sync_init();
+	if (err != 0) {
+		TEST_FAIL("Failed to open the backchannel: %d", err);
+	}
+
+	start_scan();
+
+	WAIT_FOR_FLAG(flag_per_adv);
+	create_pa_sync(&sync);
+
+	err = bt_le_scan_stop();
+	if (err != 0) {
+		TEST_FAIL("Failed to stop scan: %d", err);
+	}
+
+	/* Let the advertiser change the channel map until it is done */
+	bk_sync_send();
+	bk_sync_wait();
+
+	if (IS_FLAG_SET(flag_per_adv_sync_lost)) {
+		TEST_FAIL("Periodic sync lost after a channel map update");
+	}
+
+	TEST_PASS_AND_EXIT("Periodic advertising channel map sync passed");
+}
+
 static const struct bst_test_instance per_adv_sync[] = {
 	{
 		.test_id = "per_adv_sync",
@@ -498,6 +532,12 @@ static const struct bst_test_instance per_adv_sync[] = {
 			      "terminate instant. Verifies that terminate does not "
 			      "strand an auxiliary context.",
 		.test_main_f = main_per_adv_sync_term_leak
+	},
+	{
+		.test_id = "per_adv_chan_map_sync",
+		.test_descr = "Stays synchronized while the advertiser changes the "
+			      "channel map again and again.",
+		.test_main_f = main_per_adv_chan_map_sync
 	},
 	BSTEST_END_MARKER
 };
