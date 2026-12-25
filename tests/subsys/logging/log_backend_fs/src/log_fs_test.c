@@ -244,6 +244,127 @@ ZTEST(test_log_backend_fs, test_log_fs_files_max)
 	zassert_equal(test_mask, 0b11110, "Unexpected file numeration");
 }
 
+/* Let another user of the volume take all space that is left. */
+static void fill_volume(const char *fname)
+{
+	static uint8_t chunk[256];
+	static struct fs_file_t file;
+	int rc;
+
+	fs_file_t_init(&file);
+	rc = fs_open(&file, fname, FS_O_CREATE | FS_O_WRITE | FS_O_APPEND);
+	zassert_equal(rc, 0, "Can not open filler file (%d).", rc);
+
+	do {
+		rc = fs_write(&file, chunk, sizeof(chunk));
+		if (rc == sizeof(chunk)) {
+			rc = fs_sync(&file);
+		}
+	} while (rc == 0);
+
+	(void)fs_close(&file);
+	zassert_equal(rc, -ENOSPC, "Volume was not filled (%d).", rc);
+}
+
+/* Find the log file with the highest number, and remove the others if asked to. */
+static int newest_log_file(bool remove_others)
+{
+	static char fname[MAX_PATH_LEN];
+	struct fs_dirent ent;
+	struct fs_dir_t dir;
+	int newest = -1;
+
+	for (int pass = 0; pass < (remove_others ? 2 : 1); pass++) {
+		fs_dir_t_init(&dir);
+		zassert_equal(fs_opendir(&dir, CONFIG_LOG_BACKEND_FS_DIR), 0,
+			      "Can not open directory.");
+		while ((fs_readdir(&dir, &ent) == 0) && (ent.name[0] != 0)) {
+			if (strncmp(ent.name, log_prefix, strlen(log_prefix)) != 0) {
+				continue;
+			}
+
+			int num = strtol(&ent.name[strlen(log_prefix)], NULL, 10);
+
+			if (pass == 0) {
+				newest = MAX(newest, num);
+			} else if (num != newest) {
+				sprintf(fname, "%s/%s", CONFIG_LOG_BACKEND_FS_DIR, ent.name);
+				zassert_equal(fs_unlink(fname), 0, "Can not remove %s.", fname);
+			}
+		}
+		(void)fs_closedir(&dir);
+	}
+
+	return newest;
+}
+
+/* The backend must not delete the file it writes to, not even if it still
+ * counts older files that somebody else removed.
+ */
+ZTEST(test_log_backend_fs, test_log_fs_full_keep_newest)
+{
+	const char *filler = CONFIG_LOG_BACKEND_FS_DIR "/filler";
+	static uint8_t to_log[128];
+	const int records = CONFIG_LOG_BACKEND_FS_FILE_SIZE / sizeof(to_log);
+	int newest;
+	int rc;
+
+	if (records < 2) {
+		/* each record gets a new file */
+		ztest_test_skip();
+	}
+
+	memset(to_log, 'x', sizeof(to_log));
+
+	/* start a new file, so that the records below fit into it */
+	do {
+		newest = newest_log_file(false);
+		(void)write_log_to_file(to_log, sizeof(to_log), NULL);
+	} while (newest_log_file(false) == newest);
+
+	newest = newest_log_file(true);
+
+	for (int i = 0; i < records - 1; i++) {
+		fill_volume(filler);
+		rc = write_log_to_file(to_log, sizeof(to_log), NULL);
+		zassert_equal(rc, sizeof(to_log), "Record %d is not processed.", i);
+		zassert_equal(newest_log_file(false), newest, "Open log file was deleted.");
+	}
+
+	zassert_equal(fs_unlink(filler), 0, "Can not remove filler file.");
+}
+
+/* Runs after the tests above, they expect that all their records are stored. */
+ZTEST(test_log_backend_fs, test_log_fs_full_volume)
+{
+	const char *filler = CONFIG_LOG_BACKEND_FS_DIR "/filler";
+	static uint8_t to_log[128];
+	/* enough to fill two log files */
+	const int records = 2 * CONFIG_LOG_BACKEND_FS_FILE_SIZE / sizeof(to_log);
+	int rc;
+
+	memset(to_log, 'x', sizeof(to_log));
+
+	/* The log output repeats the call until the record is processed. The
+	 * backend may ask for that only after it deleted an old log file.
+	 */
+	for (int i = 0; i < records; i++) {
+		int calls = 0;
+
+		fill_volume(filler);
+
+		do {
+			rc = write_log_to_file(to_log, sizeof(to_log), NULL);
+			calls++;
+		} while ((rc == 0) && (calls <= CONFIG_LOG_BACKEND_FS_FILES_LIMIT));
+
+		zassert_equal(rc, sizeof(to_log), "Record %d is not processed.", i);
+	}
+
+	rc = fs_unlink(filler);
+	zassert_equal(rc, 0, "Can not remove filler file.");
+}
+
 static const struct log_backend *backend_find(char const *name)
 {
 	size_t slen = strlen(name);
