@@ -1,0 +1,11 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Aditya Raj
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	fake_haptics: fake-haptics {
+		compatible = "zephyr,fake-haptics";
+		status = "okay";
+	};
+};
