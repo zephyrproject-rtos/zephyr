@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "CRC PM tests"
+
+config TEST_CRC_PM_SYSTEM
+	bool "Test CRC across system power states"
+	depends on PM && (!PM_DEVICE || PM_DEVICE_SYSTEM_MANAGED)
+
+source "Kconfig.zephyr"
