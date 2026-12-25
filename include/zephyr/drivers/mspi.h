@@ -19,7 +19,9 @@
 #include <zephyr/types.h>
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
+#include <zephyr/devicetree.h>
 #include <zephyr/drivers/gpio.h>
+#include <zephyr/drivers/mspi/devicetree.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -30,7 +32,7 @@ extern "C" {
  *        controllers.
  * @defgroup mspi_interface MSPI
  * @since 3.7
- * @version 0.10.0
+ * @version 0.11.0
  * @ingroup io_interfaces
  * @{
  */
@@ -117,6 +119,28 @@ enum mspi_ce_polarity {
 	MSPI_CE_ACTIVE_HIGH         = 1,
 };
 
+/** @brief How the controller selects an MSPI device. */
+enum mspi_ce_mode {
+	MSPI_CE_MODE_HARDWARE = 0, /**< Use the controller's CE output. */
+	MSPI_CE_MODE_GPIO,         /**< Drive the specified GPIO. */
+};
+
+/** @brief Chip enable selection, independent of device identity. */
+struct mspi_ce {
+	/** Determines which union member is valid. */
+	enum mspi_ce_mode ce_mode;
+	union {
+		/** GPIO mode. The GPIO flags specify the active level. */
+		struct gpio_dt_spec gpio;
+		struct {
+			/** Controller CE output in hardware mode. */
+			uint8_t ce_num;
+			/** Active level in hardware mode. */
+			enum mspi_ce_polarity ce_polarity;
+		};
+	};
+};
+
 /**
  * @brief MSPI bus event.
  * This is a  preliminary list of events. I encourage the community
@@ -187,13 +211,13 @@ enum mspi_xfer_direction {
  */
 enum mspi_dev_cfg_mask {
 	MSPI_DEVICE_CONFIG_NONE         = 0,
-	MSPI_DEVICE_CONFIG_CE_NUM       = BIT(0),
+	MSPI_DEVICE_CONFIG_CE           = BIT(0), /**< Update the entire CE selection. */
 	MSPI_DEVICE_CONFIG_FREQUENCY    = BIT(1),
 	MSPI_DEVICE_CONFIG_IO_MODE      = BIT(2),
 	MSPI_DEVICE_CONFIG_DATA_RATE    = BIT(3),
 	MSPI_DEVICE_CONFIG_CPP          = BIT(4),
 	MSPI_DEVICE_CONFIG_ENDIAN       = BIT(5),
-	MSPI_DEVICE_CONFIG_CE_POL       = BIT(6),
+	MSPI_DEVICE_CONFIG_CE_TIMING    = BIT(6), /**< Update all CE timing parameters. */
 	MSPI_DEVICE_CONFIG_DQS          = BIT(7),
 	MSPI_DEVICE_CONFIG_RX_DUMMY     = BIT(8),
 	MSPI_DEVICE_CONFIG_TX_DUMMY     = BIT(9),
@@ -202,8 +226,7 @@ enum mspi_dev_cfg_mask {
 	MSPI_DEVICE_CONFIG_CMD_LEN      = BIT(12),
 	MSPI_DEVICE_CONFIG_ADDR_LEN     = BIT(13),
 	MSPI_DEVICE_CONFIG_MEM_BOUND    = BIT(14),
-	MSPI_DEVICE_CONFIG_BREAK_TIME   = BIT(15),
-	MSPI_DEVICE_CONFIG_ALL          = BIT_MASK(16),
+	MSPI_DEVICE_CONFIG_ALL          = BIT_MASK(15),
 };
 
 /**
@@ -243,7 +266,7 @@ struct mspi_timing_cfg {
  * allowed in a multiple device scheme.
  */
 struct mspi_dev_id {
-	/** @brief device gpio ce */
+	/** @brief Optional GPIO associated with the device for identity checks. */
 	struct gpio_dt_spec     ce;
 	/** @brief device index on DT */
 	uint16_t                dev_idx;
@@ -285,12 +308,65 @@ struct mspi_dt_spec {
 	struct mspi_cfg         config;
 };
 
+/** @cond INTERNAL_HIDDEN */
+/* All users of mspi_dev_cfg must agree on each field's width. */
+#define Z_MSPI_CE_CHECK_WIDTH(node_id, prop)                                                      \
+	COND_CODE_1(DT_ON_BUS(node_id, mspi),                                                     \
+		    (|| (DT_NODE_HAS_STATUS_OKAY(DT_BUS(node_id)) &&                              \
+			 Z_MSPI_CE_MIN_DT(node_id, prop) > UINT32_MAX)), ())
+
+#define Z_MSPI_CE_WIDE(prop)                                                                      \
+	(IS_ENABLED(CONFIG_MSPI_CE_TIMING_64BIT) ||                                               \
+	 (0 DT_FOREACH_STATUS_OKAY_NODE_VARGS(Z_MSPI_CE_CHECK_WIDTH, prop)))
+/** @endcond */
+
+/**
+ * @brief Chip enable timing requirements of an MSPI device.
+ *
+ * A zero value for any field indicates that the controller should disable
+ * the corresponding timing.
+ * Each field is independent. Support depends on the controller and transfer
+ * mode. Round minimum delays up to the available resolution.
+ * A driver may warn and retain fixed timings.
+ *
+ * A change of CE mode clears all four fields unless the request includes
+ * new timing. The units are the same for hardware and GPIO CE.
+ *
+ * Each minimum uses 32 bits unless an enabled device needs a larger value
+ * or @kconfig{CONFIG_MSPI_CE_TIMING_64BIT} is enabled.
+ */
+struct mspi_ce_timing {
+	/** Maximum active time in microseconds before a transfer must be split. */
+	uint32_t t_ce_max_act;
+	/** Minimum time in picoseconds from CE assertion to the first clock edge. */
+#if Z_MSPI_CE_WIDE(mspi_ce_setup)
+	uint64_t t_ce_setup;
+#else
+	uint32_t t_ce_setup;
+#endif
+	/** Minimum time in picoseconds from the last clock edge to CE deassertion. */
+#if Z_MSPI_CE_WIDE(mspi_ce_hold)
+	uint64_t t_ce_hold;
+#else
+	uint32_t t_ce_hold;
+#endif
+	/** Minimum time in picoseconds between deassertion and the next assertion. */
+#if Z_MSPI_CE_WIDE(mspi_ce_min_inactive)
+	uint64_t t_ce_min_inact;
+#else
+	uint32_t t_ce_min_inact;
+#endif
+};
+
+#undef Z_MSPI_CE_WIDE
+#undef Z_MSPI_CE_CHECK_WIDTH
+
 /**
  * @brief MSPI controller device specific configuration
  */
 struct mspi_dev_cfg {
-	/** @brief Configure CE0 or CE1 or more */
-	uint8_t                 ce_num;
+	/** @brief Chip enable selection. */
+	struct mspi_ce          ce;
 	/** @brief Configure frequency */
 	uint32_t                freq;
 	/** @brief Configure I/O mode */
@@ -301,8 +377,6 @@ struct mspi_dev_cfg {
 	enum mspi_cpp_mode      cpp;
 	/** @brief Configure transfer endian */
 	enum mspi_endian        endian;
-	/** @brief Configure chip enable polarity */
-	enum mspi_ce_polarity   ce_polarity;
 	/** @brief Configure DQS mode */
 	bool                    dqs_enable;
 	/** @brief Configure number of clock cycles between
@@ -323,8 +397,8 @@ struct mspi_dev_cfg {
 	uint8_t                 addr_length;
 	/** @brief Configure memory boundary    */
 	uint32_t                mem_boundary;
-	/** @brief Configure the time to break up a transfer into 2 */
-	uint32_t                time_to_break;
+	/** @brief Device CE timing requirements. */
+	struct mspi_ce_timing   ce_timing;
 };
 
 /**
@@ -366,29 +440,6 @@ struct mspi_scramble_cfg {
  */
 
 /**
- * @brief MSPI Chip Select control structure
- *
- * This can be used to control a CE line via a GPIO line, instead of
- * using the controller inner CE logic.
- *
- */
-struct mspi_ce_control {
-	/**
-	 * @brief GPIO devicetree specification of CE GPIO.
-	 * The device pointer can be set to NULL to fully inhibit CE control if
-	 * necessary. The GPIO flags GPIO_ACTIVE_LOW/GPIO_ACTIVE_HIGH should be
-	 * the same as in MSPI configuration.
-	 */
-	struct gpio_dt_spec         gpio;
-	/**
-	 * @brief Delay to wait.
-	 * In microseconds before starting the
-	 * transmission and before releasing the CE line.
-	 */
-	uint32_t                    delay;
-};
-
-/**
  * @brief MSPI peripheral xfer packet format
  */
 struct mspi_xfer_packet {
@@ -426,8 +477,6 @@ struct mspi_xfer {
 	uint8_t                     addr_length;
 	/** @brief  Hold CE active after xfer    */
 	bool                        hold_ce;
-	/** @brief  Software CE control          */
-	struct mspi_ce_control      ce_sw_ctrl;
 	/** @brief  MSPI transfer priority       */
 	enum mspi_xfer_priority     priority;
 	/** @brief  Transfer packets             */
@@ -925,8 +974,6 @@ static inline int mspi_register_callback(const struct device *controller,
 #ifdef __cplusplus
 }
 #endif
-
-#include <zephyr/drivers/mspi/devicetree.h>
 
 /**
  * @addtogroup mspi_util

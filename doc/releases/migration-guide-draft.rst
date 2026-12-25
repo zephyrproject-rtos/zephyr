@@ -943,6 +943,41 @@ Modem
   :c:macro:`MODEM_CELLULAR_COMMON_BAUDRATE_CHAT_SCRIPT` to define the standard baudrate script.
   (:github:`122583`)
 
+MSPI
+====
+
+* Keep each MSPI child's ``reg`` and existing CE wiring. The device index remains
+  ``reg``. DesignWare continues to route hardware CE by that index, including for XIP.
+  Drivers that selected a line with ``mspi-hardware-ce-num`` now read it through
+  :c:struct:`mspi_ce`. Keep ``mspi-ce-polarity`` for hardware outputs and GPIO flags
+  for software-controlled outputs. See :ref:`mspi-ce-selection` for controllers that
+  support more than one mapping.
+* :c:macro:`MSPI_DEVICE_CONFIG_DT` fills the new ``ce`` member automatically.
+  In manual :c:struct:`mspi_dev_cfg` initializers, replace ``.ce_num`` and
+  ``.ce_polarity`` with ``.ce = MSPI_DEVICE_CE_DT(node_id)`` or initialize
+  ``.ce.ce_mode`` and its hardware or GPIO fields directly. Replace
+  ``MSPI_DEVICE_CONFIG_CE_NUM`` and ``MSPI_DEVICE_CONFIG_CE_POL`` with
+  :c:enumerator:`MSPI_DEVICE_CONFIG_CE` and pass the complete selection.
+* ``struct mspi_ce_control``, ``mspi_xfer.ce_sw_ctrl``, ``MSPI_CE_CONTROL_INIT``
+  and ``MSPI_CE_CONTROL_INIT_INST`` have been removed. Move the GPIO to
+  ``ce.gpio`` and set ``ce.ce_mode`` to :c:enumerator:`MSPI_CE_MODE_GPIO`.
+  For a former delay of ``d`` microseconds, set both ``ce_timing.t_ce_setup``
+  and ``ce_timing.t_ce_hold`` to ``d * 1000000ULL`` picoseconds. For runtime delays
+  of 4295 microseconds or more, enable :kconfig:option:`CONFIG_MSPI_CE_TIMING_64BIT`
+  unless devicetree already widens both fields. Apply the selection and timing
+  together with :c:func:`mspi_dev_config`. Keep ``hold_ce`` in :c:struct:`mspi_xfer`.
+* Replace ``struct mspi_dev_cfg.time_to_break`` with ``ce_timing.t_ce_max_act`` in microseconds.
+  Use :c:enumerator:`MSPI_DEVICE_CONFIG_CE_TIMING` in place of ``MSPI_DEVICE_CONFIG_BREAK_TIME``.
+  Use picoseconds for setup, hold and minimum inactive times in both CE modes.
+  Switching CE mode resets all four timing fields. Pass both CE and timing masks
+  to provide replacement timing in the same call.
+* Replace ``ce-break-config = <1024 4>;`` with ``memory-boundary = <1024>;`` and
+  ``mspi-ce-max-active-us = <4>;``. For ``ce-break-config = <0 0>;``, omit both
+  properties if they are optional and have no nonzero defaults. Otherwise,
+  use explicit zeros where the device binding permits them. Specify minimum
+  delays in picoseconds.
+  See :ref:`mspi-ce-timing`.
+
 NXP
 ===
 
