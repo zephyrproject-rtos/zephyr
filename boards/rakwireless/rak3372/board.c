@@ -58,7 +58,26 @@
 	wisblock_pinctrl_apply(PINCTRL_DT_DEV_CONFIG_GET(DT_NODELABEL(name)),		\
 			       name##_states, ARRAY_SIZE(name##_states))
 
-#if defined(CONFIG_ADC_STM32) || defined(CONFIG_PWM_STM32)
+/* The driver defines a pinctrl configuration only for a controller it binds. */
+#if defined(CONFIG_ADC_STM32) && DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(adc1))
+#define WISBLOCK_ADC1_PINCTRL 1
+#else
+#define WISBLOCK_ADC1_PINCTRL 0
+#endif
+
+#if defined(CONFIG_PWM_STM32) && DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(pwm1))
+#define WISBLOCK_PWM1_PINCTRL 1
+#else
+#define WISBLOCK_PWM1_PINCTRL 0
+#endif
+
+#if defined(CONFIG_PWM_STM32) && DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(pwm2))
+#define WISBLOCK_PWM2_PINCTRL 1
+#else
+#define WISBLOCK_PWM2_PINCTRL 0
+#endif
+
+#if WISBLOCK_ADC1_PINCTRL || WISBLOCK_PWM1_PINCTRL || WISBLOCK_PWM2_PINCTRL
 static void wisblock_pinctrl_apply(struct pinctrl_dev_config *config,
 				   const struct pinctrl_state *states, uint8_t state_cnt)
 {
@@ -69,7 +88,7 @@ static void wisblock_pinctrl_apply(struct pinctrl_dev_config *config,
 }
 #endif
 
-#if defined(CONFIG_ADC_STM32)
+#if WISBLOCK_ADC1_PINCTRL
 static const pinctrl_soc_pin_t adc1_pins[] = {
 	WISBLOCK_ADC_IN_PIN(2, 'B', 3)   /* AIN0 */
 	WISBLOCK_ADC_IN_PIN(3, 'B', 4)   /* AIN1 */
@@ -81,9 +100,9 @@ static const pinctrl_soc_pin_t adc1_sleep[] = {};
 #endif
 
 WISBLOCK_PINCTRL_STATES(adc1);
-#endif /* CONFIG_ADC_STM32 */
+#endif /* WISBLOCK_ADC1_PINCTRL */
 
-#if defined(CONFIG_PWM_STM32)
+#if WISBLOCK_PWM1_PINCTRL
 static const pinctrl_soc_pin_t pwm1_pins[] = {
 	WISBLOCK_PWM_OUT_PIN(pwm1, 1, 'A', 8)  /* IO2 */
 };
@@ -91,6 +110,10 @@ static const pinctrl_soc_pin_t pwm1_pins[] = {
 static const pinctrl_soc_pin_t pwm1_sleep[] = {};
 #endif
 
+WISBLOCK_PINCTRL_STATES(pwm1);
+#endif /* WISBLOCK_PWM1_PINCTRL */
+
+#if WISBLOCK_PWM2_PINCTRL
 static const pinctrl_soc_pin_t pwm2_pins[] = {
 	WISBLOCK_PWM_OUT_PIN(pwm2, 1, 'A', 15) /* IO5 */
 };
@@ -98,17 +121,18 @@ static const pinctrl_soc_pin_t pwm2_pins[] = {
 static const pinctrl_soc_pin_t pwm2_sleep[] = {};
 #endif
 
-WISBLOCK_PINCTRL_STATES(pwm1);
 WISBLOCK_PINCTRL_STATES(pwm2);
-#endif /* CONFIG_PWM_STM32 */
+#endif /* WISBLOCK_PWM2_PINCTRL */
 
 void board_early_init_hook(void)
 {
-#if defined(CONFIG_ADC_STM32)
+#if WISBLOCK_ADC1_PINCTRL
 	WISBLOCK_PINCTRL_APPLY(adc1);
 #endif
-#if defined(CONFIG_PWM_STM32)
+#if WISBLOCK_PWM1_PINCTRL
 	WISBLOCK_PINCTRL_APPLY(pwm1);
+#endif
+#if WISBLOCK_PWM2_PINCTRL
 	WISBLOCK_PINCTRL_APPLY(pwm2);
 #endif
 }
