@@ -516,6 +516,24 @@ void ull_sync_iso_setup(struct ll_sync_iso_set *sync_iso,
 		return;
 	}
 
+	/* ll_big_sync_create() checked the encryption and the selected BISes
+	 * against the BIGInfo that was received before the command. Ignore a
+	 * BIGInfo whose encryption is not the one the Host asked for, or that
+	 * does not have every selected BIS: the BIG sync stays pending.
+	 */
+	if ((lll->enc != 0U) != (bi_size == PDU_BIG_INFO_ENCRYPTED_SIZE)) {
+		return;
+	}
+
+	for (uint8_t i = 0U; i < lll->stream_count; i++) {
+		stream = ull_sync_iso_stream_get(lll->stream_handle[i]);
+		LL_ASSERT_DBG(stream);
+
+		if (stream->bis_index > lll->num_bis) {
+			return;
+		}
+	}
+
 	/* The subevents of a BIS event that follow the IRC groups are the
 	 * pre-transmission subevents. There are none when IRC is equal to the
 	 * number of groups, whatever the value of PTO, which is then ignored.
