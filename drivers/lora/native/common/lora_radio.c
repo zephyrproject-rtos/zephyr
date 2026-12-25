@@ -29,6 +29,20 @@ struct lora_radio_waiter {
 	bool continuous;
 };
 
+/* Leave the radio idle: in standby while it is kept awake, else asleep */
+static void lora_radio_idle(const struct device *dev)
+{
+	const struct lora_radio_config *config = dev->config;
+	struct lora_radio_data *data = dev->data;
+
+	/* Best effort: the next operation wakes the radio again */
+	if (data->keep_awake && config->ops->standby != NULL) {
+		(void)config->ops->standby(dev);
+	} else {
+		(void)config->ops->sleep(dev);
+	}
+}
+
 /* Claim the radio for an operation and wake it up */
 static int lora_radio_op_begin(const struct device *dev, enum lora_radio_op op)
 {
@@ -44,7 +58,7 @@ static int lora_radio_op_begin(const struct device *dev, enum lora_radio_op op)
 	ret = config->ops->wake(dev, op);
 	if (ret < 0) {
 		/* It may be partly awake */
-		(void)config->ops->sleep(dev);
+		lora_radio_idle(dev);
 		return ret;
 	}
 
@@ -52,7 +66,7 @@ static int lora_radio_op_begin(const struct device *dev, enum lora_radio_op op)
 	if (data->irq_stale) {
 		ret = config->ops->irq_get(dev, &stale);
 		if (ret < 0) {
-			config->ops->sleep(dev);
+			lora_radio_idle(dev);
 			return ret;
 		}
 
@@ -67,7 +81,6 @@ static int lora_radio_op_begin(const struct device *dev, enum lora_radio_op op)
 /* Give the radio back and tell whoever is waiting how the operation went */
 static void lora_radio_op_end(const struct device *dev, int status)
 {
-	const struct lora_radio_config *config = dev->config;
 	struct lora_radio_data *data = dev->data;
 	struct lora_radio_waiter *waiter = data->waiter;
 	struct k_poll_signal *async = data->tx_async_signal;
@@ -77,7 +90,8 @@ static void lora_radio_op_end(const struct device *dev, int status)
 	data->rx_cb = NULL;
 	data->rx_cb_user_data = NULL;
 
-	config->ops->sleep(dev);
+	lora_radio_idle(dev);
+
 	data->op = LORA_RADIO_OP_NONE;
 	data->ops_ended++;
 
@@ -600,6 +614,29 @@ int lora_radio_rssi(const struct device *dev, int16_t *rssi)
 	k_mutex_unlock(&data->lock);
 
 	return ret;
+}
+
+int lora_radio_keep_awake(const struct device *dev, bool enable)
+{
+	const struct lora_radio_config *config = dev->config;
+	struct lora_radio_data *data = dev->data;
+
+	if (config->ops->standby == NULL) {
+		return -ENOSYS;
+	}
+
+	k_mutex_lock(&data->lock, K_FOREVER);
+
+	/* A radio left in standby goes to sleep, unless an operation has it */
+	if (data->keep_awake && !enable && data->op == LORA_RADIO_OP_NONE) {
+		(void)config->ops->sleep(dev);
+	}
+
+	data->keep_awake = enable;
+
+	k_mutex_unlock(&data->lock);
+
+	return 0;
 }
 
 uint32_t lora_radio_airtime(const struct device *dev, uint32_t data_len)

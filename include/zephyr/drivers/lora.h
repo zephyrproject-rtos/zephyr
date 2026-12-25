@@ -560,6 +560,14 @@ typedef int (*lora_api_cad_async)(const struct device *dev, lora_cad_cb cb,
 typedef int (*lora_api_rssi)(const struct device *dev, int16_t *rssi);
 
 /**
+ * @typedef lora_api_keep_awake()
+ * @brief Callback API for keeping the radio awake between operations
+ *
+ * @see lora_keep_awake() for argument descriptions.
+ */
+typedef int (*lora_api_keep_awake)(const struct device *dev, bool enable);
+
+/**
  * @typedef lora_api_recv_duty_cycle()
  * @brief Callback API for blocking receive with duty cycling
  *
@@ -621,6 +629,8 @@ __subsystem struct lora_driver_api {
 	lora_api_recv_duty_cycle recv_duty_cycle;
 	/** @driver_ops_optional @copybrief lora_test_cw */
 	lora_api_test_cw test_cw;
+	/** @driver_ops_optional @copybrief lora_keep_awake */
+	lora_api_keep_awake keep_awake;
 };
 
 /** @} */
@@ -842,6 +852,41 @@ static inline int lora_rssi(const struct device *dev, int16_t *rssi)
 	}
 
 	return api->rssi(dev, rssi);
+}
+
+/**
+ * @brief Keep the radio awake between operations
+ *
+ * A driver may put the radio to sleep once an operation is over, and wake it
+ * for the next one, which then waits for the radio's oscillator to start. While
+ * kept awake, the radio stays in standby between operations instead: the next
+ * one starts at once, for the standby current meanwhile. This suits a protocol
+ * that runs operations shortly after one another, such as a clear channel
+ * assessment and the transmission that follows it.
+ *
+ * This does not wake a radio that is asleep: the first operation after it still
+ * waits for the oscillator, and the radio stays in standby from the end of that
+ * operation on.
+ *
+ * It may be called while an operation runs: the operation is not affected, and
+ * the radio sleeps or stays in standby as set when it ends.
+ *
+ * @param dev    LoRa device
+ * @param enable true to keep the radio awake, false to let it sleep again, at
+ *               once if it has no operation
+ * @retval 0 Success
+ * @retval -ENOSYS Driver does not implement the operation
+ * @return Another negative errno value on other failures
+ */
+static inline int lora_keep_awake(const struct device *dev, bool enable)
+{
+	const struct lora_driver_api *api = DEVICE_API_GET(lora, dev);
+
+	if (api->keep_awake == NULL) {
+		return -ENOSYS;
+	}
+
+	return api->keep_awake(dev, enable);
 }
 
 /**

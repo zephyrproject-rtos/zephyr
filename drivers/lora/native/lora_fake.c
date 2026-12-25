@@ -44,6 +44,8 @@ DEFINE_FAKE_VALUE_FUNC(int, fake_lora_recv_duty_cycle_async, const struct device
 		       k_timeout_t, lora_recv_cb, void *);
 
 DEFINE_FAKE_VALUE_FUNC(int, fake_lora_test_cw, const struct device *, uint32_t, int8_t, uint16_t);
+
+DEFINE_FAKE_VALUE_FUNC(int, fake_lora_keep_awake, const struct device *, bool);
 #endif /* CONFIG_LORA_FAKE_OPTIONAL_API */
 
 static int fake_lora_recv_delegate(const struct device *dev, uint8_t *data, uint8_t size,
@@ -128,6 +130,7 @@ static void fake_lora_reset_rule_before(const struct ztest_unit_test *test, void
 	RESET_FAKE(fake_lora_recv_duty_cycle);
 	RESET_FAKE(fake_lora_recv_duty_cycle_async);
 	RESET_FAKE(fake_lora_test_cw);
+	RESET_FAKE(fake_lora_keep_awake);
 #endif /* CONFIG_LORA_FAKE_OPTIONAL_API */
 
 	/* Re-install default delegates */
@@ -161,6 +164,7 @@ static DEVICE_API(lora, fake_lora_driver_api) = {
 	.recv_duty_cycle = fake_lora_recv_duty_cycle,
 	.recv_duty_cycle_async = fake_lora_recv_duty_cycle_async,
 	.test_cw = fake_lora_test_cw,
+	.keep_awake = fake_lora_keep_awake,
 #endif /* CONFIG_LORA_FAKE_OPTIONAL_API */
 };
 

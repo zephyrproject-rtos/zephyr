@@ -123,6 +123,8 @@ Libraries / Subsystems
     length while they are sent and received, through
     :c:member:`lora_modem_config_gfsk.tx_fill_cb` and
     :c:member:`lora_modem_config_gfsk.rx_drain_cb`.
+  * :c:func:`lora_keep_awake` keeps the radio in standby between operations, so that the next
+    one starts without the start-up time of its oscillator.
   * A GFSK configuration can set the length and tolerance of the preamble detector, through
     :c:member:`lora_modem_config_gfsk.preamble_detect_len` and
     :c:member:`lora_modem_config_gfsk.preamble_detect_tol`. The native SX126x driver

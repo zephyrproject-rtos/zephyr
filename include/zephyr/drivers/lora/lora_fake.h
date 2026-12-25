@@ -78,6 +78,9 @@ DECLARE_FAKE_VALUE_FUNC(int, fake_lora_recv_duty_cycle_async, const struct devic
 
 /** @fake_of{lora_driver_api::test_cw} */
 DECLARE_FAKE_VALUE_FUNC(int, fake_lora_test_cw, const struct device *, uint32_t, int8_t, uint16_t);
+
+/** @fake_of{lora_driver_api::keep_awake} */
+DECLARE_FAKE_VALUE_FUNC(int, fake_lora_keep_awake, const struct device *, bool);
 #endif /* defined(CONFIG_LORA_FAKE_OPTIONAL_API) || defined(__DOXYGEN__) */
 
 /**

@@ -50,6 +50,8 @@ struct lora_radio_ops {
 	int (*wake)(const struct device *dev, enum lora_radio_op op);
 	/* Leave the radio at rest once an operation is over */
 	int (*sleep)(const struct device *dev);
+	/* Optional. Leave the radio ready for the next operation instead, for lora_keep_awake(). */
+	int (*standby)(const struct device *dev);
 	/* Take the radio out of the operation it is busy with */
 	int (*stop)(const struct device *dev, enum lora_radio_op op);
 
@@ -99,6 +101,8 @@ struct lora_radio_data {
 	/* How many operations have ended, to tell one from the next */
 	uint32_t ops_ended;
 	bool configured;
+	/* Between operations the radio stays in standby, see lora_keep_awake() */
+	bool keep_awake;
 	/* Interrupts of an ended operation are still to be cleared */
 	bool irq_stale;
 
@@ -157,6 +161,7 @@ int lora_radio_recv_duty_cycle_async(const struct device *dev, k_timeout_t rx_pe
 int lora_radio_test_cw(const struct device *dev, uint32_t frequency, int8_t tx_power,
 		       uint16_t duration);
 int lora_radio_rssi(const struct device *dev, int16_t *rssi);
+int lora_radio_keep_awake(const struct device *dev, bool enable);
 uint32_t lora_radio_airtime(const struct device *dev, uint32_t data_len);
 
 /**
