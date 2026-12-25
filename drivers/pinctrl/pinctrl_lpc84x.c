@@ -160,7 +160,7 @@ static int lpc84x_pinctrl_init(const struct device *dev)
 		.iocon_clk = (clock_control_subsys_t)DT_CLOCKS_CELL(DT_NODELABEL(iocon), name),    \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &lpc84x_pinctrl_init, NULL, &lpc84x_pinctrl_##n##_data,           \
+	DEVICE_DT_INST_DEFINE(n, lpc84x_pinctrl_init, NULL, &lpc84x_pinctrl_##n##_data,            \
 			      &lpc84x_pinctrl_##n##_config, PRE_KERNEL_1,                          \
 			      CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, NULL);
 
