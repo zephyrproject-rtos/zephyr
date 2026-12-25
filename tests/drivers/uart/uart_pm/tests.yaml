@@ -22,9 +22,9 @@ common:
     - ophelia4ev/nrf54l15/cpuapp
   harness_config:
     fixture: gpio_loopback
-  depends_on: gpio
 tests:
   drivers.uart.pm:
+    depends_on: gpio
     integration_platforms:
       - nrf52840dk/nrf52840
     extra_configs:
@@ -33,6 +33,7 @@ tests:
       - CONFIG_UART_0_ENHANCED_POLL_OUT=n
 
   drivers.uart.pm.no_rxpin:
+    depends_on: gpio
     integration_platforms:
       - nrf52840dk/nrf52840
     extra_configs:
@@ -56,6 +57,7 @@ tests:
       - ophelia4ev/nrf54l15/cpuapp
 
   drivers.uart.pm.enhanced_poll:
+    depends_on: gpio
     integration_platforms:
       - nrf52840dk/nrf52840
     extra_configs:
@@ -74,6 +76,7 @@ tests:
       - ophelia4ev/nrf54l15/cpuapp
 
   drivers.uart.pm.int_driven:
+    depends_on: gpio
     integration_platforms:
       - nrf52840dk/nrf52840
     extra_configs:
@@ -83,6 +86,7 @@ tests:
       - CONFIG_UART_0_ENHANCED_POLL_OUT=n
 
   drivers.uart.pm.int_driven.enhanced_poll:
+    depends_on: gpio
     integration_platforms:
       - nrf52840dk/nrf52840
     extra_configs:
@@ -99,6 +103,7 @@ tests:
       - ophelia4ev/nrf54l15/cpuapp
 
   drivers.uart.pm.async:
+    depends_on: gpio
     integration_platforms:
       - nrf52840dk/nrf52840
     extra_configs:
@@ -108,6 +113,7 @@ tests:
       - CONFIG_UART_0_ENHANCED_POLL_OUT=n
 
   drivers.uart.pm.async.enhanced_poll:
+    depends_on: gpio
     integration_platforms:
       - nrf52840dk/nrf52840
     extra_configs:
@@ -127,6 +133,7 @@ tests:
       - ophelia4ev/nrf54l15/cpuapp
 
   drivers.uart.pm.generic:
+    depends_on: gpio
     filter: dt_label_compat_enabled("dut", "infineon,scb-uart")
     platform_allow:
       - kit_psc3m5_evk
@@ -137,6 +144,7 @@ tests:
       - CONFIG_UART_ASYNC_API=n
 
   drivers.uart.pm.generic.int_driven:
+    depends_on: gpio
     filter: dt_label_compat_enabled("dut", "infineon,scb-uart")
     platform_allow:
       - kit_psc3m5_evk
