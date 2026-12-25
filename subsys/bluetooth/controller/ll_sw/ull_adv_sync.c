@@ -1870,6 +1870,10 @@ static uint8_t ull_adv_sync_add_adi(struct lll_adv_sync *lll_sync,
 					   &ad_overflow[total_overflow_len], &overflow_len);
 		total_overflow_len += overflow_len;
 		ull_adv_sync_update_pdu_adi(lll_sync, pdu, did);
+
+		/* Update AuxPtr if present */
+		ull_adv_sync_update_aux_ptr(lll_sync, pdu);
+
 		pdu = lll_adv_pdu_linked_next_get(pdu);
 		if (pdu) {
 			uint8_t ad_overflow_tmp[sizeof(struct pdu_adv_adi)*MAX_FRAG_COUNT];
