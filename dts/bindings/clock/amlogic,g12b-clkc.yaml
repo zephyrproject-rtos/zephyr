@@ -1,0 +1,48 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+title: Amlogic Meson G12B EE clock controller
+
+description: |
+  This controller is a child of the HHI syscon and shares its register map.
+  The EE domain supplies the peripheral bus clock (CLK81) and its gates.
+  It contains the fixed, GP0, and multiphase PLLs. Each CPU cluster can
+  switch between its system PLL and a dynamically divided clock.
+  Clock IDs are defined in <zephyr/dt-bindings/clock/amlogic-meson-g12b-clk.h>.
+  The SPI and SD/eMMC functional clocks have independent source selectors,
+  dividers, and gates.
+
+compatible: "amlogic,g12b-clkc"
+
+include: [clock-controller.yaml, base.yaml]
+
+properties:
+  clocks:
+    min-len: 1
+    max-len: 1
+    required: true
+    description: 24 MHz crystal oscillator provided by a fixed-clock node.
+
+  clock-names:
+    required: true
+    const: [xtal]
+
+  "#clock-cells":
+    const: 1
+
+clock-cells:
+  - id
+
+examples:
+  - |
+    hhi: system-controller@ff63c000 {
+      compatible = "syscon";
+      reg = <0x0 0xff63c000 0x0 0x400>;
+
+      clkc: clock-controller {
+        compatible = "amlogic,g12b-clkc";
+        #clock-cells = <1>;
+        clocks = <&xtal>;
+        clock-names = "xtal";
+      };
+    };
