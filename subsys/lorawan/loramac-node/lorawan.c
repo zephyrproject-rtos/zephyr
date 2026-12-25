@@ -153,6 +153,12 @@ static void mcps_confirm_handler(McpsConfirm_t *mcps_confirm)
 	}
 
 	last_mcps_confirm_status = mcps_confirm->Status;
+	if ((mcps_confirm->McpsRequest == MCPS_CONFIRMED) && !mcps_confirm->AckReceived &&
+	    (mcps_confirm->Status == LORAMAC_EVENT_INFO_STATUS_OK)) {
+		/* A downlink was received, but it does not acknowledge the uplink */
+		last_mcps_confirm_status = LORAMAC_EVENT_INFO_STATUS_RX2_TIMEOUT;
+	}
+
 	k_sem_give(&mcps_confirm_sem);
 }
 
