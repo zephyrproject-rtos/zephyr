@@ -177,6 +177,7 @@ tests:
     vendor_allow: [nxp]
     platform_allow: &async_external_loopback_platforms
       - frdm_mcxa156/mcxa156
+      - frdm_mcxn947/mcxn947/cpu0
     integration_platforms: *async_external_loopback_platforms
     extra_configs:
       - CONFIG_UART_INTERRUPT_DRIVEN=n
