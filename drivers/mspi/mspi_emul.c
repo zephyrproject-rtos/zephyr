@@ -903,7 +903,7 @@ static DEVICE_API(emul_mspi, emul_driver_api) = {
 		.ctx.callback_ctx      = 0,                                                       \
 	};                                                                                        \
 	DEVICE_DT_INST_DEFINE(n,                                                                  \
-			      &mspi_emul_init,                                                    \
+			      mspi_emul_init,                                                     \
 			      NULL,                                                               \
 			      &mspi_emul_data_##n,                                                \
 			      &mspi_emul_cfg_##n,                                                 \

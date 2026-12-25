@@ -1605,7 +1605,7 @@ static int mspi_stm32_ospi_pm_action(const struct device *dev, enum pm_device_ac
 	};                                                                                         \
                                                                                                    \
 	PM_DEVICE_DT_INST_DEFINE(index, mspi_stm32_ospi_pm_action);                                \
-	DEVICE_DT_INST_DEFINE(index, &mspi_stm32_ospi_init, PM_DEVICE_DT_INST_GET(index),          \
+	DEVICE_DT_INST_DEFINE(index, mspi_stm32_ospi_init, PM_DEVICE_DT_INST_GET(index),           \
 			      &mspi_stm32_dev_data_##index, &mspi_stm32_dev_conf_##index,          \
 			      POST_KERNEL, CONFIG_KERNEL_INIT_PRIORITY_DEVICE,                     \
 			      &mspi_stm32_driver_api);

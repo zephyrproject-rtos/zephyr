@@ -1364,7 +1364,7 @@ static DEVICE_API(mspi, mspi_stm32_qspi_driver_api) = {
 		QSPI_DMA_CHANNEL(DT_DRV_INST(index), tx_rx)                                    \
 	};                                                                                     \
                                                                                                \
-	DEVICE_DT_INST_DEFINE(index, &mspi_stm32_qspi_init,                                    \
+	DEVICE_DT_INST_DEFINE(index, mspi_stm32_qspi_init,                                     \
 			      PM_DEVICE_DT_INST_GET(index),                                    \
 			      &mspi_stm32_qspi_dev_data_##index,                               \
 			      &mspi_stm32_qspi_dev_conf_##index, POST_KERNEL,                  \
