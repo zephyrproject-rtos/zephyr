@@ -792,7 +792,7 @@ __maybe_unused static int irqsteer_pm_action(const struct device *dev,
 	static struct irqsteer_dispatcher dispatchers_##n[] = { \
 		IRQSTEER_DECLARE_DISPATCHERS(DT_DRV_INST(n)) \
 	}; \
-	static struct irqsteer_config irqsteer_config_##n = { \
+	static const struct irqsteer_config irqsteer_config_##n = { \
 		.regmap_phys = DT_INST_REG_ADDR(n), \
 		.regmap_size = DT_INST_REG_SIZE(n), \
 		.irq_offset = DT_INST_PROP_OR(n, nxp_irq_offset, 0), \

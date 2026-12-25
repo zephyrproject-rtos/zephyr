@@ -132,7 +132,7 @@ static int rx_grp_intc_init(const struct device *dev)
 }
 
 #define GRP_INT_RX_INIT(index)                                                                     \
-	static struct rx_grp_int_cfg rx_grp_int_##index##_cfg = {                                  \
+	static const struct rx_grp_int_cfg rx_grp_int_##index##_cfg = {                            \
 		.gen = (volatile uint32_t *)DT_INST_REG_ADDR_BY_NAME(index, GEN),                  \
 		.vect = DT_INST_IRQN(index),                                                       \
 		.prio = DT_INST_IRQ(index, priority),                                              \
