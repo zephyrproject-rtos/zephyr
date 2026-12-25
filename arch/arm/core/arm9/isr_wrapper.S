@@ -58,12 +58,18 @@ SECTION_FUNC(TEXT, _isr_wrapper)
 	add r0, r0, #1
 	str r0, [r2, #___cpu_t_nested_OFFSET]
 
-	/* If not nested: switch to IRQ stack and save current sp on it. */
+	/*
+	 * If not nested: switch to the interrupt stack and save the current
+	 * sp on it. The handlers run in SYS mode, not IRQ mode: interrupts are
+	 * unmasked while they run, and a nested interrupt would overwrite
+	 * lr_irq, which a handler running in IRQ mode uses as its link
+	 * register.
+	 */
 	cmp r0, #1
 	bhi 1f
 
 	mov r0, sp
-	change_processor_state #MODE_IRQ, r1
+	ldr sp, =(z_interrupt_stacks + CONFIG_ISR_STACK_SIZE)
 	push {r0}
 
 1:
@@ -112,10 +118,8 @@ z_arm_arm9_irq_done:
 	cmp r0, #0
 	bhi __EXIT_INT
 
-	/* retrieve pointer to the current thread */
+	/* back to the interrupted thread's stack */
 	pop {r0}
-	change_processor_state #MODE_SYS, r1
-
 	mov sp, r0
 
 	ldr r1, [r2, #___cpu_t_current_OFFSET]
