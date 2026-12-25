@@ -419,6 +419,7 @@ void ull_sync_iso_setup(struct ll_sync_iso_set *sync_iso,
 	struct node_rx_ftr *ftr;
 	struct pdu_big_info *bi;
 	uint32_t ready_delay_us;
+	uint32_t spacing_min_us;
 	uint32_t ticks_expire;
 	uint32_t interval_us;
 	uint32_t ticks_diff;
@@ -532,6 +533,24 @@ void ull_sync_iso_setup(struct ll_sync_iso_set *sync_iso,
 		if (stream->bis_index > lll->num_bis) {
 			return;
 		}
+	}
+
+	/* Ignore a BIGInfo whose Sub_Interval or BIS_Spacing is less than
+	 * T_MSS_150 + MPT (Core 7.0 Vol 6 Part B 4.4.6.5), whose Sub_Interval
+	 * and BIS_Spacing give neither the sequential nor the interleaved
+	 * arrangement, or whose BIS subevents, which take BIG_Sync_Delay, do
+	 * not leave T_MSS_150 before the next BIG anchor point (4.4.6.4): the
+	 * subevents of such a BIG cannot be where these fields put them. MPT
+	 * is taken without a MIC and with the S=2 coding of the LE Coded PHY,
+	 * which gives the shortest value that a broadcaster can have used.
+	 */
+	spacing_min_us = PDU_BIS_US(lll->max_pdu, 0U, lll->phy, PHY_FLAGS_S2) + EVENT_MSS_US;
+	if ((lll->sub_interval < spacing_min_us) || (lll->bis_spacing < spacing_min_us) ||
+	    ((lll->bis_spacing < (lll->sub_interval * lll->nse)) &&
+	     (lll->sub_interval < (lll->bis_spacing * lll->num_bis))) ||
+	    ((((lll->num_bis - 1U) * lll->bis_spacing) + ((lll->nse - 1U) * lll->sub_interval) +
+	      spacing_min_us) > interval_us)) {
+		return;
 	}
 
 	/* The subevents of a BIS event that follow the IRC groups are the
