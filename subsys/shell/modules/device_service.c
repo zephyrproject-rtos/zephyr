@@ -195,6 +195,28 @@ static int cmd_device_init(const struct shell *sh, size_t argc, char **argv)
 	return ret;
 }
 
+static int cmd_device_init_tree(const struct shell *sh, size_t argc, char **argv)
+{
+	const struct device *dev;
+	int ret;
+
+	dev = shell_device_get_binding_all(argv[1]);
+	if (dev == NULL) {
+		shell_error(sh, "Device unknown (%s)", argv[1]);
+		return -ENODEV;
+	}
+
+	ret = device_init_deferred_tree(dev);
+	if (ret != 0) {
+		shell_error(sh, "Device %s subtree initialization failed with err=%d",
+			    argv[1], ret);
+	} else {
+		shell_info(sh, "Device %s and its supported devices initialized", argv[1]);
+	}
+
+	return ret;
+}
+
 static void device_name_get_non_ready(size_t idx,
 				      struct shell_static_entry *entry)
 {
@@ -210,7 +232,10 @@ SHELL_DYNAMIC_CMD_CREATE(dsub_device_name_non_ready, device_name_get_non_ready);
 
 #define DEVICE_INIT_CMD SHELL_CMD_ARG(init, &dsub_device_name_non_ready, \
 				      "Manually initialize a device",	\
-				      cmd_device_init, 2, 0),
+				      cmd_device_init, 2, 0),			\
+			SHELL_CMD_ARG(init-tree, &dsub_device_name_non_ready,	\
+				      "Initialize a device and the devices it supports", \
+				      cmd_device_init_tree, 2, 0),
 #else
 #define DEVICE_INIT_CMD
 #endif /* CONFIG_DEVICE_SHELL_INIT_CMD */

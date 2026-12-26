@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: Fake device used to test device_init_deferred_tree().
+
+compatible: "vnd,deferred-tree-dev"
+
+include: base.yaml
+
+properties:
+  peer:
+    type: phandle
+    description: |
+      Optional dependency on another node. A phandle reference makes this
+      device depend on the referenced one, so the referenced device "supports"
+      this one in the dependency graph.

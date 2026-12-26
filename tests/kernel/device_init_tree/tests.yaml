@@ -1,0 +1,11 @@
+common:
+  tags:
+    - device
+    - kernel
+  integration_platforms:
+    - native_sim
+tests:
+  kernel.device.init_tree:
+    platform_allow:
+      - native_sim
+      - qemu_cortex_a53

@@ -234,6 +234,64 @@ static inline int z_vrfy_device_deinit(const struct device *dev)
 #include <zephyr/syscalls/device_deinit_mrsh.c>
 #endif
 
+static int device_init_if_needed(const struct device *dev)
+{
+	int rc;
+
+	if (dev == NULL) {
+		return -ENODEV;
+	}
+
+	if (z_impl_device_is_ready(dev)) {
+		return 0;
+	}
+
+	rc = z_impl_device_init(dev);
+	if (rc == -EALREADY) {
+		return 0;
+	}
+
+	return rc;
+}
+
+#ifdef CONFIG_DEVICE_DEPS
+static int device_init_tree_visitor(const struct device *dev, void *context)
+{
+	ARG_UNUSED(context);
+
+	return device_init_deferred_tree(dev);
+}
+#endif /* CONFIG_DEVICE_DEPS */
+
+int device_init_deferred_tree(const struct device *dev)
+{
+	int rc;
+
+	if (dev == NULL) {
+		return -ENODEV;
+	}
+
+	rc = device_init_if_needed(dev);
+	if (rc < 0) {
+		return rc;
+	}
+
+#ifdef CONFIG_DEVICE_DEPS
+	/*
+	 * Bring up every device that depends on this one, parents before
+	 * children. The dependency graph is acyclic, and devices that are
+	 * already initialized are skipped, so revisiting a node reached through
+	 * more than one parent is harmless.
+	 */
+	rc = device_supported_foreach(dev, device_init_tree_visitor, NULL);
+	if (rc < 0) {
+		return rc;
+	}
+#endif /* CONFIG_DEVICE_DEPS */
+
+	return 0;
+}
+
 #ifdef CONFIG_DEVICE_DEPS
 
 static int device_visitor(const device_handle_t *handles,
