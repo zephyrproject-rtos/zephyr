@@ -1936,6 +1936,18 @@ ZVFS
   the opened file to the default file operations, which
   :kconfig:option:`CONFIG_ZVFS_DEFAULT_FILE_VMETHODS` provides along with ``zvfs_open()``.
 
+Trusted Firmware-M (TF-M)
+=========================
+
+* In builds with :kconfig:option:`CONFIG_TFM_MCUBOOT_IMAGE_NUMBER` set to 2, the Zephyr-signed
+  ``tfm_s_signed.bin`` and, when :kconfig:option:`CONFIG_TFM_USE_NS_APP` is enabled,
+  ``zephyr_ns_signed.bin`` (including their ``_encrypted`` variants) are no longer padded to
+  the slot size. Writing these binaries to an erased secondary slot no longer marks them
+  as pending, so request an MCUboot upgrade before rebooting. For PSA Firmware Update API
+  flows, install the staged images with ``psa_fwu_install()``; for direct-slot flows, use
+  ``boot_request_upgrade_multi()`` where the target slot is accessible through Zephyr's
+  MCUboot API.
+
 Tools
 *****
 

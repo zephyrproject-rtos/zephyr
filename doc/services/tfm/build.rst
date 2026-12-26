@@ -93,6 +93,31 @@ After the built-in signing script has run, it creates a ``tfm_merged.hex``
 and the zephyr app. These files can then be flashed to your development board
 or run in QEMU.
 
+The following signed ``.bin`` files in ``<build>/zephyr/``, and their
+``_encrypted`` variants, are unpadded (no ``--pad``) to reduce file size.
+This does not change padding for images signed by TF-M's own build system.
+
+The images below are separated signed (:kconfig:option:`CONFIG_TFM_MCUBOOT_IMAGE_NUMBER` == 2):
+
+* tfm_s_signed.bin
+* zephyr_ns_signed.bin
+
+The image below combines tfm_s and zephyr_ns into a single MCUboot image that is signed as one
+(:kconfig:option:`CONFIG_TFM_MCUBOOT_IMAGE_NUMBER` == 1):
+
+* tfm_s_zephyr_ns_signed.bin
+
+  .. note:: The combined tfm_s_zephyr_ns_signed.bin still contains the filler
+     between the secure and non-secure images, which a binary file requires.
+     It does not extend to the end of the slot and has no trailer requesting
+     an MCUboot upgrade.
+
+Writing these binaries to an erased secondary slot doesn't mark them
+as pending because they don't have an image trailer which MCUboot will recognize
+as upgrade request. Add the image trailer before rebooting. For PSA Firmware Update
+API flows, use ``psa_fwu_install()``; for direct-slot flows, use ``boot_request_upgrade_multi()``
+where the target slot is accessible through Zephyr's MCUboot API.
+
 .. _PSA Certified Level 1:
   https://www.psacertified.org/security-certification/psa-certified-level-1/
 .. _PSA Certified Firmware Update API:
