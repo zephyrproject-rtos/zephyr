@@ -31,6 +31,7 @@ class HardwareData:
     flash_before: bool = False
     fixtures: list[str] = field(default_factory=list)
     run_with_fixture_only: bool = False
+    shields: list[str] = field(default_factory=list)
     probe_id: str | None = None
     notes: str | None = None
     match: bool = False

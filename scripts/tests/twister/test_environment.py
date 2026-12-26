@@ -70,6 +70,28 @@ TESTDATA_1 = [
         ' or --device-serial-pty, exactly one platform must' \
         ' be specified'
     ),
+    (
+        None,
+        None,
+        None,
+        ['--mounted-shield', 'shield1'],
+        '--mounted-shield requires --device-testing'
+    ),
+    (
+        None,
+        None,
+        None,
+        ['--device-testing', '--hardware-map', 'map.yml', '--mounted-shield', 'shield1'],
+        '--mounted-shield requires exactly one platform to be specified'
+    ),
+    (
+        None,
+        None,
+        None,
+        ['--device-testing', '--hardware-map', 'map.yml', '--mounted-shield', 'shield1',
+         '--platform', 'platform1', '--platform', 'platform2'],
+        '--mounted-shield requires exactly one platform to be specified'
+    ),
 # Note the underscore.
     (
         None,
@@ -116,6 +138,9 @@ TESTDATA_1 = [
         'valgrind without executable',
         'device serial without platform',
         'device serial with multiple platforms',
+        'mounted-shield without device testing',
+        'mounted-shield without platform',
+        'mounted-shield with multiple platforms',
         'device flash with test without device testing',
         'shuffle-tests-seed without shuffle-tests',
         'unrecognised argument',

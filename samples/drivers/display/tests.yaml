@@ -47,9 +47,10 @@ tests:
     # of boards and shields.
     # Note that a given platform can be associated with only one shield here.
     filter: dt_chosen_enabled("zephyr,display")
+    depends_on:
+      - display
     harness: console
     harness_config:
-      fixture: fixture_display
       type: multi_line
       ordered: true
       regex:
