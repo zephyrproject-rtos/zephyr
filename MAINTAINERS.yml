@@ -7682,6 +7682,7 @@ West:
     - ifx-rmcs
   files:
     - modules/Kconfig.infineon
+    - modules/Kconfig.infineon_airoc
     - modules/hal_infineon/
   labels:
     - "platform: Infineon"
