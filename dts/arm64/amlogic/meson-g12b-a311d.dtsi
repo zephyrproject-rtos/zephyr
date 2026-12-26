@@ -88,6 +88,14 @@
 		#address-cells = <2>;
 		#size-cells = <2>;
 
+		rng: rng@ff630218 {
+			compatible = "amlogic,meson-rng";
+			reg = <0x0 0xff630218 0x0 0x4>;
+			clocks = <&clkc MESON_G12B_CLK_RNG0>;
+			clock-names = "core";
+			status = "disabled";
+		};
+
 		hhi: system-controller@ff63c000 {
 			compatible = "syscon";
 			reg = <0x0 0xff63c000 0x0 0x400>;
