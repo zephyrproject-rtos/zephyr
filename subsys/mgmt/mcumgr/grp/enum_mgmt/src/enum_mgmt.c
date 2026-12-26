@@ -287,7 +287,10 @@ static bool enum_mgmt_cb_count_entries(zcbor_state_t *state, void *user_data)
 
 	while (!zcbor_array_at_end(state)) {
 		++*entries;
-		zcbor_any_skip(state, NULL);
+
+		if (!zcbor_any_skip(state, NULL)) {
+			return false;
+		}
 	}
 
 	(void)zcbor_list_end_decode(state);
