@@ -2972,10 +2972,10 @@ static void l2cap_chan_le_recv_sdu(struct bt_l2cap_le_chan *chan,
 static void l2cap_chan_le_recv_seg(struct bt_l2cap_le_chan *chan,
 				   struct net_buf *buf)
 {
-	uint16_t len;
+	size_t len;
 	uint16_t seg = 0U;
 
-	len = chan->_sdu->len;
+	len = net_buf_frags_len(chan->_sdu);
 	if (len) {
 		memcpy(&seg, net_buf_user_data(chan->_sdu), sizeof(seg));
 	}
@@ -3001,7 +3001,7 @@ static void l2cap_chan_le_recv_seg(struct bt_l2cap_le_chan *chan,
 		return;
 	}
 
-	if (chan->_sdu->len < chan->_sdu_len) {
+	if (net_buf_frags_len(chan->_sdu) < chan->_sdu_len) {
 		/* Give more credits if remote has run out of them, this
 		 * should only happen if the remote cannot fully utilize the
 		 * MPS for some reason.
@@ -3162,6 +3162,26 @@ static void l2cap_chan_le_recv(struct bt_l2cap_le_chan *chan,
 		}
 
 		l2cap_chan_le_recv_seg(chan, buf);
+		return;
+	}
+
+	/* Without alloc_buf there is no buffer to reassemble an SDU in, so the
+	 * K-frame has to carry the whole SDU. A peer may split any SDU into
+	 * several K-frames (Core 7.0 Vol 3 Part A 7.3.1): the disconnection for
+	 * it is a limit of this implementation. For a payload longer than the
+	 * SDU length, Core 7.0 Vol 3 Part A 3.4.3 requires the disconnection.
+	 */
+	if (sdu_len != buf->len) {
+		LOG_WRN("SDU length %u does not match K-frame payload %u", sdu_len, buf->len);
+		err = bt_l2cap_chan_disconnect(&chan->chan);
+		if (err != 0) {
+			/* The peer has no credit left for the channel and would
+			 * wait forever: shut it down, as l2cap_chan_send_credits()
+			 * does
+			 */
+			LOG_ERR("Unable to disconnect (err %d)", err);
+			l2cap_chan_shutdown(&chan->chan);
+		}
 		return;
 	}
 

@@ -589,6 +589,125 @@ static ZTEST(host_l2cap_le_tx, test_disconnect_two)
 	tx_none();
 }
 
+/* A K-frame with DATA as its payload, which starts an SDU of the given length */
+static void recv_kframe(uint16_t cid, size_t sdu_len)
+{
+	struct net_buf *buf;
+
+	buf = bt_buf_get_rx(BT_BUF_ACL_IN, K_FOREVER);
+	(void)net_buf_add(buf, sizeof(struct bt_hci_acl_hdr) + sizeof(struct bt_l2cap_hdr));
+	net_buf_add_le16(buf, (uint16_t)sdu_len);
+	(void)net_buf_add_mem(buf, DATA, strlen(DATA));
+	recv_pdu(buf, cid);
+}
+
+/* The SDUs that chan_recv_count() was given, and the length of the last one */
+static atomic_t recv_cnt;
+static size_t recv_len;
+
+static int chan_recv_count(struct bt_l2cap_chan *ch, struct net_buf *buf)
+{
+	ARG_UNUSED(ch);
+
+	recv_len = net_buf_frags_len(buf);
+	(void)atomic_inc(&recv_cnt);
+
+	return 0;
+}
+
+/* A channel without alloc_buf, which cannot reassemble an SDU, receives a
+ * K-frame that carries exactly one SDU, and is disconnected by any other
+ * without receiving it
+ */
+static ZTEST(host_l2cap_le_tx, test_sdu_len_no_alloc_buf)
+{
+	static const struct bt_l2cap_chan_ops ops = {
+		.recv = chan_recv_count,
+	};
+	static struct bt_l2cap_le_chan chans[2];
+	/* Not CIDs of the other tests */
+	const uint16_t peer_cid = PEER_CID + 13U;
+	/* The SDU length in the second K-frame for each channel: an SDU that fits
+	 * the MPS and continues in another K-frame, and an SDU shorter than the
+	 * payload
+	 */
+	const size_t sdu_lens[ARRAY_SIZE(chans)] = {2U * strlen(DATA), strlen(DATA) - 1U};
+
+	ARRAY_FOR_EACH(chans, i) {
+		(void)atomic_clear(&recv_cnt);
+		chan_connect(&chans[i], &ops, (uint16_t)(peer_cid + i));
+
+		/* The channel takes the SDU and gives the credit back */
+		recv_kframe(chans[i].rx.cid, strlen(DATA));
+		(void)tx_sig(BT_L2CAP_LE_CREDITS);
+
+		recv_kframe(chans[i].rx.cid, sdu_lens[i]);
+		zassert_equal(disconn_accept(), peer_cid + i, "Channel %zu", i);
+		zassert_equal(chans[i].state, BT_L2CAP_DISCONNECTED, "Channel %zu", i);
+		zassert_equal(atomic_get(&recv_cnt), 1, "Channel %zu", i);
+	}
+
+	tx_none();
+}
+
+/* Each buffer holds half of DATA, so that a K-frame of DATA takes two of them.
+ * An SDU has room for two such K-frames, so that only the SDU length check stops
+ * a K-frame beyond the SDU length.
+ */
+NET_BUF_POOL_FIXED_DEFINE(rx_half_pool, 4, (sizeof(DATA) - 1U) / 2U, sizeof(uint16_t), NULL);
+
+static struct net_buf *chan_alloc_half(struct bt_l2cap_chan *ch)
+{
+	ARG_UNUSED(ch);
+
+	return net_buf_alloc(&rx_half_pool, K_NO_WAIT);
+}
+
+/* A K-frame with DATA as its payload, which continues an SDU */
+static void recv_kframe_cont(uint16_t cid)
+{
+	struct net_buf *buf;
+
+	buf = bt_buf_get_rx(BT_BUF_ACL_IN, K_FOREVER);
+	(void)net_buf_add(buf, sizeof(struct bt_hci_acl_hdr) + sizeof(struct bt_l2cap_hdr));
+	(void)net_buf_add_mem(buf, DATA, strlen(DATA));
+	recv_pdu(buf, cid);
+}
+
+/* An SDU that takes more than one buffer from alloc_buf reaches the channel
+ * whole, and a K-frame beyond the SDU length disconnects the channel
+ */
+static ZTEST(host_l2cap_le_tx, test_sdu_buf_chain)
+{
+	static const struct bt_l2cap_chan_ops ops = {
+		.alloc_buf = chan_alloc_half,
+		.recv = chan_recv_count,
+	};
+	static struct bt_l2cap_le_chan chain_chan;
+	/* Not a CID of the other tests */
+	const uint16_t peer_cid = PEER_CID + 15U;
+
+	(void)atomic_clear(&recv_cnt);
+	chan_connect(&chain_chan, &ops, peer_cid);
+
+	/* The channel takes the SDU and gives the credit back */
+	recv_kframe(chain_chan.rx.cid, strlen(DATA));
+	(void)tx_sig(BT_L2CAP_LE_CREDITS);
+	zassert_equal(atomic_get(&recv_cnt), 1);
+	zassert_equal(recv_len, strlen(DATA));
+
+	/* An SDU of one and a half K-frames, for the rest of which the channel
+	 * gives a credit, then a K-frame that goes beyond it
+	 */
+	recv_kframe(chain_chan.rx.cid, 3U * strlen(DATA) / 2U);
+	(void)tx_sig(BT_L2CAP_LE_CREDITS);
+	recv_kframe_cont(chain_chan.rx.cid);
+	zassert_equal(disconn_accept(), peer_cid);
+	zassert_equal(atomic_get(&recv_cnt), 1);
+
+	tx_none();
+}
+
 /* A channel that waits for a security procedure, and what its callbacks saw */
 struct sec_chan {
 	struct bt_l2cap_le_chan le;
