@@ -77,7 +77,7 @@ static const uint8_t port_girq_tbl[] = {
 #define XEC_GPIO_PORT_FROM_CR1_ADDR(a) (((uint32_t)(a) & 0x3ffu) / 0x80u)
 
 #define XEC_GPIO_ENCODE(port_base, pos)                                                            \
-	((((uint32_t)(port_base) & 0x3ffu) / 0x80u) | ((uint32_t)(pos) & 0x1fu))
+	((XEC_GPIO_PORT_FROM_CR1_ADDR(port_base) << 8) | ((uint32_t)(pos) & 0x1fu))
 
 #define XEC_GPIO_PIN_NUM_TO_PORT_BIT(gpin)                                                         \
 	((((uint32_t)(gpin) / 32u) << 8) | ((uint32_t)(gpin) % 32u))
