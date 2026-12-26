@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2026 Muhammad Waleed Badar
+# SPDX-License-Identifier: Apache-2.0
+
+config ST77XX
+	bool "Sitronix ST77xx display controller driver"
+	default y
+	depends on DT_HAS_SITRONIX_ST7735R_ENABLED || \
+		DT_HAS_SITRONIX_ST7789V_ENABLED || \
+		DT_HAS_SITRONIX_ST7796S_ENABLED
+	select MIPI_DBI
+	help
+	  Enable the driver for the Sitronix ST7735R/ST7735S, ST7789V and
+	  ST7796S display controllers.

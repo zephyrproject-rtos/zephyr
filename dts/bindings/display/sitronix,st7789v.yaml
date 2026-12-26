@@ -10,18 +10,14 @@ description: |
 
 compatible: "sitronix,st7789v"
 
-include: [mipi-dbi-spi-device.yaml, lcd-controller.yaml]
+include: [lcd-controller.yaml, "sitronix,st77xx-common.yaml"]
 
 properties:
   x-offset:
-    type: int
     required: true
-    description: The column offset in pixels of the LCD to the controller memory
 
   y-offset:
-    type: int
     required: true
-    description: The row offset in pixels of the LCD to the controller memory
 
   vcom:
     type: int
@@ -41,8 +37,10 @@ properties:
 
   mdac:
     type: int
-    required: true
-    description: Memory Data Access Control
+    description: |
+      Raw memory data access control value. When present it is written as
+      is and rotation, the mirror, red-blue-swap and refresh properties are ignored.
+      Use those properties instead.
 
   lcm:
     type: int
@@ -54,7 +52,9 @@ properties:
 
   inversion-off:
     type: boolean
-    description: Inversion Off
+    description: |
+      Keeps the inversion off, also with display-inversion. The inversion
+      is off unless display-inversion is present; drop this property.
 
   porch-param:
     type: uint8-array
