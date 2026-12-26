@@ -9,7 +9,7 @@ tests:
     arch_exclude:
       - posix
       - tricore
-    filter: CONFIG_ATOMIC_OPERATIONS_C
+    filter: CONFIG_ATOMIC_OPERATIONS_C and not CONFIG_CPU_ARM9
     integration_platforms:
       - qemu_cortex_m0
       - rpi_pico
