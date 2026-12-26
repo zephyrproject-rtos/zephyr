@@ -159,6 +159,99 @@ static int lps28dfw_trigger_set(const struct device *dev,
 }
 #endif /* CONFIG_LPS2XDF_TRIGGER */
 
+#if defined(CONFIG_LPS2XDF_STREAM) && \
+	DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(st_lps28dfw, i2c)
+static int lps28dfw_stream_pin_route_set(const struct device *dev,
+				      enum lps2xdf_irq_route selection)
+{
+	const struct lps2xdf_config *cfg = dev->config;
+	const stmdev_ctx_t *ctx = &cfg->ctx;
+	lps28dfw_pin_int_route_t route;
+	int ret;
+
+	if (selection != LPS2XDF_IRQ_ROUTE_NONE &&
+	    selection != LPS2XDF_IRQ_ROUTE_FIFO_WATERMARK &&
+	    selection != LPS2XDF_IRQ_ROUTE_DRDY) {
+		return -EINVAL;
+	}
+
+	ret = lps28dfw_pin_int_route_get(ctx, &route);
+	if (ret != 0) {
+		return ret;
+	}
+
+	/* Select one acquisition source, preserving other register settings. */
+	route.drdy_pres = 0;
+	route.fifo_th = 0;
+	route.fifo_ovr = 0;
+	route.fifo_full = 0;
+
+	switch (selection) {
+	case LPS2XDF_IRQ_ROUTE_NONE:
+		break;
+	case LPS2XDF_IRQ_ROUTE_FIFO_WATERMARK:
+		route.fifo_th = 1;
+		break;
+	case LPS2XDF_IRQ_ROUTE_DRDY:
+		route.drdy_pres = 1;
+		break;
+	default:
+		return -EINVAL;
+	}
+
+	ret = lps28dfw_pin_int_route_set(ctx, &route);
+	if (ret != 0) {
+		return ret;
+	}
+	return 0;
+}
+
+static int lps28dfw_stream_fifo_configure(const struct device *dev,
+				       uint8_t watermark, bool enable)
+{
+	const struct lps2xdf_config *cfg = dev->config;
+	const stmdev_ctx_t *ctx = &cfg->ctx;
+	int ret;
+
+	if (enable && (watermark == 0 || watermark > 127)) {
+		return -EINVAL;
+	}
+
+	ret = lps28dfw_fifo_mode_set(ctx, LPS28DFW_BYPASS);
+	if (ret != 0) {
+		return ret;
+	}
+	ret = lps28dfw_fifo_stop_on_wtm_set(ctx, LPS28DFW_FIFO_EV_FULL);
+	if (ret != 0) {
+		return ret;
+	}
+	if (!enable) {
+		return 0;
+	}
+
+	ret = lps28dfw_fifo_watermark_set(ctx, watermark);
+	if (ret != 0) {
+		return ret;
+	}
+	return lps28dfw_fifo_mode_set(ctx, LPS28DFW_STREAM);
+}
+
+static int lps28dfw_stream_drdy_latched_set(const struct device *dev)
+{
+	const struct lps2xdf_config *cfg = dev->config;
+	const stmdev_ctx_t *ctx = &cfg->ctx;
+	lps28dfw_int_mode_t mode;
+	int ret;
+
+	ret = lps28dfw_interrupt_mode_get(ctx, &mode);
+	if (ret != 0) {
+		return ret;
+	}
+	mode.drdy_latched = 1;
+	return lps28dfw_interrupt_mode_set(ctx, &mode);
+}
+#endif /* CONFIG_LPS2XDF_STREAM */
+
 static int st_lps28dfw_init(const struct device *dev)
 {
 	const struct lps2xdf_config *const cfg = dev->config;
@@ -256,6 +349,12 @@ const struct lps2xdf_chip_api st_lps28dfw_chip_api = {
 	.mode_set_odr_raw = lps28dfw_mode_set_odr_raw,
 	.sample_fetch = lps28dfw_sample_fetch,
 	.power_on = st_lps28dfw_init,
+#if defined(CONFIG_LPS2XDF_STREAM) && \
+	DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(st_lps28dfw, i2c)
+	.pin_route_set = lps28dfw_stream_pin_route_set,
+	.fifo_configure = lps28dfw_stream_fifo_configure,
+	.drdy_latched_set = lps28dfw_stream_drdy_latched_set,
+#endif
 #if CONFIG_LPS2XDF_TRIGGER
 	.config_interrupt = lps28dfw_config_interrupt,
 	.handle_interrupt = lps28dfw_handle_interrupt,
