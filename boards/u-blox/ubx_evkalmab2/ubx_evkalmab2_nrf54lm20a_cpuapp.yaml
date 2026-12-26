@@ -1,0 +1,26 @@
+# Copyright (c) 2025 Nordic Semiconductor ASA
+# Copyright (c) 2026 u-blox AG
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: ubx_evkalmab2/nrf54lm20a/cpuapp
+name: u-blox-ALMA-B2-EVK-nRF54LM20A-Application
+type: mcu
+arch: arm
+toolchain:
+  - gnuarmemb
+  - zephyr
+sysbuild: true
+ram: 511
+flash: 968
+supported:
+  - adc
+  - counter
+  - dmic
+  - gpio
+  - i2c
+  - i2s
+  - pwm
+  - spi
+  - usbd
+  - usbh
+  - watchdog

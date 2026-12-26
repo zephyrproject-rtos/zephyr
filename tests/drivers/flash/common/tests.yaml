@@ -82,6 +82,8 @@ tests:
       - kit_pse84_ai/pse846gps2dbzc4a/m33/ns
       - kit_pse84_ai/pse846gps2dbzc4a/m55
       - stm32h7s78_dk/stm32h7s7xx/ext_flash_app
+      - ubx_evkalmab2/nrf54lm20a/cpuapp
+      - ubx_evkalmab2/nrf54lm20b/cpuapp
     integration_platforms:
       - qemu_x86
       - mimxrt1060_evk/mimxrt1062/qspi
@@ -256,6 +258,8 @@ tests:
       - kit_pse84_ai/pse846gps2dbzc4a/m33/ns
       - kit_pse84_ai/pse846gps2dbzc4a/m55
       - stm32h7s78_dk/stm32h7s7xx/ext_flash_app
+      - ubx_evkalmab2/nrf54lm20a/cpuapp
+      - ubx_evkalmab2/nrf54lm20b/cpuapp
     extra_args:
       - CONFIG_TEST_FORCE_STORAGE_PARTITION=y
   drivers.flash.common.test_storage_partition.nrf54lm20:
