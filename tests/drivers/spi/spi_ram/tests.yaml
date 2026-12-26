@@ -9,6 +9,8 @@ common:
     fixture: spi_ram
 tests:
   drivers.spi.ram:
+    integration_platforms:
+      - kit_pse84_eval/pse846gps2dbzc4a/m33
     depends_on: spi
     tags:
       - drivers

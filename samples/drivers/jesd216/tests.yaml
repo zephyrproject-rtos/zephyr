@@ -13,6 +13,8 @@ common:
       - "jedec-id ="
 tests:
   sample.drivers.jesd216:
+    integration_platforms:
+      - particle_xenon
     platform_exclude:
       - hifive1
       - hifive_unleashed/fu540/e51
@@ -53,6 +55,8 @@ tests:
         - "sfdp-bfp ="
         - "jedec-id ="
   sample.drivers.stm32.jesd216:
+    integration_platforms:
+      - disco_l475_iot1
     filter: dt_compat_enabled("st,stm32-xspi-nor")
       or dt_compat_enabled("st,stm32-ospi-nor")
       or dt_compat_enabled("st,stm32-qspi-nor")

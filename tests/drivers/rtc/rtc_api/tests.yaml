@@ -21,6 +21,8 @@ tests:
       - api
     filter: dt_alias_exists("rtc") and dt_compat_enabled("zephyr,rtc-counter")
     depends_on: rtc
+    integration_platforms:
+      - lpcxpresso55s69/lpc55s69/cpu0
     timeout: 100
     extra_configs:
       - CONFIG_RTC_ALARM=y
@@ -28,6 +30,8 @@ tests:
       - CONFIG_TEST_RTC_ALARM_TIME_MASK=255
 
   drivers.rtc.rtc_api.stm32.alarm_calibration:
+    integration_platforms:
+      - nucleo_f746zg
     tags:
       - drivers
       - rtc
