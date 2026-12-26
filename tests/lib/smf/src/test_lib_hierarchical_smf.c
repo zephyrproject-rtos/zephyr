@@ -30,6 +30,9 @@
 
 #define SMF_RUN 3
 
+/* Most transitions one entry action starts in a test */
+#define ENTRY_TRANSITIONS_MAX 2
+
 /* Forward declaration of test_states */
 static const struct smf_state test_states[];
 
@@ -55,7 +58,25 @@ enum terminate_action {
 static struct test_object {
 	struct smf_ctx ctx;
 	enum terminate_action terminate;
+	const struct smf_state *entry_state;
+	const struct smf_state *entry_target[ENTRY_TRANSITIONS_MAX];
 } test_obj;
+
+static void entry_transition(void *obj, enum test_state state)
+{
+	struct test_object *o = TEST_OBJECT(obj);
+
+	if (o->entry_state != &test_states[state]) {
+		return;
+	}
+
+	o->entry_state = NULL;
+	for (size_t i = 0; i < ARRAY_SIZE(o->entry_target); i++) {
+		if (o->entry_target[i] != NULL) {
+			smf_set_state(SMF_CTX(obj), o->entry_target[i]);
+		}
+	}
+}
 
 /* Parent AB handlers */
 static void parent_ab_entry(void *obj)
@@ -65,6 +86,8 @@ static void parent_ab_entry(void *obj)
 	if (o->terminate == PARENT_ENTRY) {
 		smf_set_terminate(SMF_CTX(obj), -1);
 	}
+
+	entry_transition(obj, PARENT_AB);
 }
 
 static enum smf_state_result parent_ab_run(void *obj)
@@ -92,7 +115,7 @@ static void parent_ab_exit(void *obj)
 /* Parent C handlers */
 static void parent_c_entry(void *obj)
 {
-	(void)obj;
+	entry_transition(obj, PARENT_C);
 }
 
 static enum smf_state_result parent_c_run(void *obj)
@@ -177,7 +200,7 @@ static void state_c_exit(void *obj)
 /* State D handlers */
 static void state_d_entry(void *obj)
 {
-	(void)obj;
+	entry_transition(obj, STATE_D);
 }
 
 static enum smf_state_result state_d_run(void *obj)
@@ -208,12 +231,22 @@ static const struct smf_state test_states[] = {
 };
 /* clang-format on */
 
-static void run_fsm(enum test_state initial, enum terminate_action term)
+static void start_fsm(enum test_state initial, enum terminate_action term,
+		      const struct smf_state *entry_state, const struct smf_state *target0,
+		      const struct smf_state *target1)
 {
 	reset_logs();
 	test_obj.terminate = term;
+	test_obj.entry_state = entry_state;
+	test_obj.entry_target[0] = target0;
+	test_obj.entry_target[1] = target1;
 	smf_set_initial(SMF_CTX(&test_obj), &test_states[initial]);
 	smf_set_hooks(SMF_CTX(&test_obj), &test_hooks);
+}
+
+static void run_fsm(enum test_state initial, enum terminate_action term)
+{
+	start_fsm(initial, term, NULL, NULL, NULL);
 
 	for (int i = 0; i < SMF_RUN; i++) {
 		if (smf_run_state(SMF_CTX(&test_obj)) < 0) {
@@ -432,4 +465,202 @@ ZTEST(smf_tests, test_smf_hierarchical_instrumented_child_exit_terminate)
 	zassert_equal(transition_log[1].dest, &test_states[STATE_C]);
 
 	zassert_equal(error_log_count, 0);
+}
+
+/* PARENT_C's entry transitions to D while B transitions to C: C is not exited or entered */
+ZTEST(smf_tests, test_smf_hierarchical_instrumented_entry_transition)
+{
+	start_fsm(STATE_B, NONE, &test_states[PARENT_C], &test_states[STATE_D], NULL);
+	smf_run_state(SMF_CTX(&test_obj));
+
+	zassert_equal(action_log_count, 6);
+	zassert_equal(action_log[0].state, &test_states[STATE_B]);
+	zassert_equal(action_log[0].action, SMF_ACTION_RUN);
+	zassert_equal(action_log[1].state, &test_states[STATE_B]);
+	zassert_equal(action_log[1].action, SMF_ACTION_EXIT);
+	zassert_equal(action_log[2].state, &test_states[PARENT_AB]);
+	zassert_equal(action_log[2].action, SMF_ACTION_EXIT);
+	zassert_equal(action_log[3].state, &test_states[PARENT_C]);
+	zassert_equal(action_log[3].action, SMF_ACTION_ENTRY);
+	zassert_equal(action_log[4].state, &test_states[PARENT_C]);
+	zassert_equal(action_log[4].action, SMF_ACTION_EXIT);
+	zassert_equal(action_log[5].state, &test_states[STATE_D]);
+	zassert_equal(action_log[5].action, SMF_ACTION_ENTRY);
+
+	zassert_equal(transition_log_count, 2);
+	zassert_equal(transition_log[0].source, &test_states[STATE_B]);
+	zassert_equal(transition_log[0].dest, &test_states[STATE_C]);
+	zassert_equal(transition_log[1].source, &test_states[PARENT_C]);
+	zassert_equal(transition_log[1].dest, &test_states[STATE_D]);
+
+	zassert_equal(error_log_count, 0);
+	zassert_equal(smf_get_current_leaf_state(SMF_CTX(&test_obj)), &test_states[STATE_D]);
+}
+
+/* PARENT_C's entry transitions to D and then to A: the second transition starts from D */
+ZTEST(smf_tests, test_smf_hierarchical_instrumented_entry_two_transitions)
+{
+	start_fsm(STATE_B, NONE, &test_states[PARENT_C], &test_states[STATE_D],
+		  &test_states[STATE_A]);
+	smf_run_state(SMF_CTX(&test_obj));
+
+	zassert_equal(action_log_count, 9);
+	zassert_equal(action_log[0].state, &test_states[STATE_B]);
+	zassert_equal(action_log[0].action, SMF_ACTION_RUN);
+	zassert_equal(action_log[1].state, &test_states[STATE_B]);
+	zassert_equal(action_log[1].action, SMF_ACTION_EXIT);
+	zassert_equal(action_log[2].state, &test_states[PARENT_AB]);
+	zassert_equal(action_log[2].action, SMF_ACTION_EXIT);
+	zassert_equal(action_log[3].state, &test_states[PARENT_C]);
+	zassert_equal(action_log[3].action, SMF_ACTION_ENTRY);
+	zassert_equal(action_log[4].state, &test_states[PARENT_C]);
+	zassert_equal(action_log[4].action, SMF_ACTION_EXIT);
+	zassert_equal(action_log[5].state, &test_states[STATE_D]);
+	zassert_equal(action_log[5].action, SMF_ACTION_ENTRY);
+	zassert_equal(action_log[6].state, &test_states[STATE_D]);
+	zassert_equal(action_log[6].action, SMF_ACTION_EXIT);
+	zassert_equal(action_log[7].state, &test_states[PARENT_AB]);
+	zassert_equal(action_log[7].action, SMF_ACTION_ENTRY);
+	zassert_equal(action_log[8].state, &test_states[STATE_A]);
+	zassert_equal(action_log[8].action, SMF_ACTION_ENTRY);
+
+	zassert_equal(transition_log_count, 3);
+	zassert_equal(transition_log[0].source, &test_states[STATE_B]);
+	zassert_equal(transition_log[0].dest, &test_states[STATE_C]);
+	zassert_equal(transition_log[1].source, &test_states[PARENT_C]);
+	zassert_equal(transition_log[1].dest, &test_states[STATE_D]);
+	zassert_equal(transition_log[2].source, &test_states[STATE_D]);
+	zassert_equal(transition_log[2].dest, &test_states[STATE_A]);
+
+	zassert_equal(error_log_count, 0);
+	zassert_equal(smf_get_current_leaf_state(SMF_CTX(&test_obj)), &test_states[STATE_A]);
+}
+
+/* PARENT_C's entry transitions to C, the state being entered: C is entered once */
+ZTEST(smf_tests, test_smf_hierarchical_instrumented_entry_transition_to_target)
+{
+	start_fsm(STATE_B, NONE, &test_states[PARENT_C], &test_states[STATE_C], NULL);
+	smf_run_state(SMF_CTX(&test_obj));
+
+	zassert_equal(action_log_count, 5);
+	zassert_equal(action_log[0].state, &test_states[STATE_B]);
+	zassert_equal(action_log[0].action, SMF_ACTION_RUN);
+	zassert_equal(action_log[1].state, &test_states[STATE_B]);
+	zassert_equal(action_log[1].action, SMF_ACTION_EXIT);
+	zassert_equal(action_log[2].state, &test_states[PARENT_AB]);
+	zassert_equal(action_log[2].action, SMF_ACTION_EXIT);
+	zassert_equal(action_log[3].state, &test_states[PARENT_C]);
+	zassert_equal(action_log[3].action, SMF_ACTION_ENTRY);
+	zassert_equal(action_log[4].state, &test_states[STATE_C]);
+	zassert_equal(action_log[4].action, SMF_ACTION_ENTRY);
+
+	zassert_equal(transition_log_count, 2);
+	zassert_equal(transition_log[0].source, &test_states[STATE_B]);
+	zassert_equal(transition_log[0].dest, &test_states[STATE_C]);
+	zassert_equal(transition_log[1].source, &test_states[PARENT_C]);
+	zassert_equal(transition_log[1].dest, &test_states[STATE_C]);
+
+	zassert_equal(error_log_count, 0);
+	zassert_equal(smf_get_current_leaf_state(SMF_CTX(&test_obj)), &test_states[STATE_C]);
+}
+
+/* PARENT_AB's entry transitions to B while D transitions to A: A is not exited or entered */
+ZTEST(smf_tests, test_smf_hierarchical_instrumented_entry_transition_to_sibling)
+{
+	start_fsm(STATE_D, NONE, &test_states[PARENT_AB], &test_states[STATE_B], NULL);
+	smf_set_state(SMF_CTX(&test_obj), &test_states[STATE_A]);
+
+	zassert_equal(action_log_count, 3);
+	zassert_equal(action_log[0].state, &test_states[STATE_D]);
+	zassert_equal(action_log[0].action, SMF_ACTION_EXIT);
+	zassert_equal(action_log[1].state, &test_states[PARENT_AB]);
+	zassert_equal(action_log[1].action, SMF_ACTION_ENTRY);
+	zassert_equal(action_log[2].state, &test_states[STATE_B]);
+	zassert_equal(action_log[2].action, SMF_ACTION_ENTRY);
+
+	zassert_equal(transition_log_count, 2);
+	zassert_equal(transition_log[0].source, &test_states[STATE_D]);
+	zassert_equal(transition_log[0].dest, &test_states[STATE_A]);
+	zassert_equal(transition_log[1].source, &test_states[PARENT_AB]);
+	zassert_equal(transition_log[1].dest, &test_states[STATE_B]);
+
+	zassert_equal(error_log_count, 0);
+	zassert_equal(smf_get_current_leaf_state(SMF_CTX(&test_obj)), &test_states[STATE_B]);
+}
+
+/* PARENT_C's entry transitions to A, whose entry terminates: nothing runs after it */
+ZTEST(smf_tests, test_smf_hierarchical_instrumented_entry_transition_terminate)
+{
+	start_fsm(STATE_B, ENTRY, &test_states[PARENT_C], &test_states[STATE_A], NULL);
+	zassert_equal(smf_run_state(SMF_CTX(&test_obj)), -1);
+
+	zassert_equal(action_log_count, 7);
+	zassert_equal(action_log[0].state, &test_states[STATE_B]);
+	zassert_equal(action_log[0].action, SMF_ACTION_RUN);
+	zassert_equal(action_log[1].state, &test_states[STATE_B]);
+	zassert_equal(action_log[1].action, SMF_ACTION_EXIT);
+	zassert_equal(action_log[2].state, &test_states[PARENT_AB]);
+	zassert_equal(action_log[2].action, SMF_ACTION_EXIT);
+	zassert_equal(action_log[3].state, &test_states[PARENT_C]);
+	zassert_equal(action_log[3].action, SMF_ACTION_ENTRY);
+	zassert_equal(action_log[4].state, &test_states[PARENT_C]);
+	zassert_equal(action_log[4].action, SMF_ACTION_EXIT);
+	zassert_equal(action_log[5].state, &test_states[PARENT_AB]);
+	zassert_equal(action_log[5].action, SMF_ACTION_ENTRY);
+	zassert_equal(action_log[6].state, &test_states[STATE_A]);
+	zassert_equal(action_log[6].action, SMF_ACTION_ENTRY);
+
+	zassert_equal(transition_log_count, 2);
+	zassert_equal(transition_log[0].source, &test_states[STATE_B]);
+	zassert_equal(transition_log[0].dest, &test_states[STATE_C]);
+	zassert_equal(transition_log[1].source, &test_states[PARENT_C]);
+	zassert_equal(transition_log[1].dest, &test_states[STATE_A]);
+
+	zassert_equal(error_log_count, 0);
+}
+
+/* D's entry transitions to A during the initial transition: a later transition starts from A */
+ZTEST(smf_tests, test_smf_hierarchical_instrumented_initial_entry_transition)
+{
+	start_fsm(STATE_D, NONE, &test_states[STATE_D], &test_states[STATE_A], NULL);
+	smf_set_state(SMF_CTX(&test_obj), &test_states[STATE_B]);
+
+	zassert_equal(action_log_count, 2);
+	zassert_equal(action_log[0].state, &test_states[STATE_A]);
+	zassert_equal(action_log[0].action, SMF_ACTION_EXIT);
+	zassert_equal(action_log[1].state, &test_states[STATE_B]);
+	zassert_equal(action_log[1].action, SMF_ACTION_ENTRY);
+
+	zassert_equal(transition_log_count, 1);
+	zassert_equal(transition_log[0].source, &test_states[STATE_A]);
+	zassert_equal(transition_log[0].dest, &test_states[STATE_B]);
+
+	zassert_equal(error_log_count, 0);
+	zassert_equal(smf_get_current_leaf_state(SMF_CTX(&test_obj)), &test_states[STATE_B]);
+}
+
+/* PARENT_C's entry transitions to A and PARENT_AB's entry terminates: A is not entered */
+ZTEST(smf_tests, test_smf_hierarchical_instrumented_entry_transition_parent_terminate)
+{
+	start_fsm(STATE_D, PARENT_ENTRY, &test_states[PARENT_C], &test_states[STATE_A], NULL);
+	smf_set_state(SMF_CTX(&test_obj), &test_states[STATE_C]);
+
+	zassert_equal(action_log_count, 4);
+	zassert_equal(action_log[0].state, &test_states[STATE_D]);
+	zassert_equal(action_log[0].action, SMF_ACTION_EXIT);
+	zassert_equal(action_log[1].state, &test_states[PARENT_C]);
+	zassert_equal(action_log[1].action, SMF_ACTION_ENTRY);
+	zassert_equal(action_log[2].state, &test_states[PARENT_C]);
+	zassert_equal(action_log[2].action, SMF_ACTION_EXIT);
+	zassert_equal(action_log[3].state, &test_states[PARENT_AB]);
+	zassert_equal(action_log[3].action, SMF_ACTION_ENTRY);
+
+	zassert_equal(transition_log_count, 2);
+	zassert_equal(transition_log[0].source, &test_states[STATE_D]);
+	zassert_equal(transition_log[0].dest, &test_states[STATE_C]);
+	zassert_equal(transition_log[1].source, &test_states[PARENT_C]);
+	zassert_equal(transition_log[1].dest, &test_states[STATE_A]);
+
+	zassert_equal(error_log_count, 0);
+	zassert_equal(smf_run_state(SMF_CTX(&test_obj)), -1);
 }
