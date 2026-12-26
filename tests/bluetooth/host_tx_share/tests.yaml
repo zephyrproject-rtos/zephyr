@@ -20,3 +20,17 @@ tests:
     extra_configs:
       - CONFIG_TEST_SIX_BUFFERS=y
       - CONFIG_BT_BUF_ACL_TX_COUNT=6
+  bluetooth.host_tx_share.slow_driver:
+    extra_configs:
+      - CONFIG_TEST_SLOW_DRIVER=y
+      - CONFIG_BT_BUF_ACL_TX_COUNT=7
+      # One more than the test uses: the TX processor waits when each has a fragment on its way
+      - CONFIG_BT_MAX_CONN=3
+      - CONFIG_SYS_CLOCK_TICKS_PER_SEC=1000
+  bluetooth.host_tx_share.slow_driver_classic:
+    extra_configs:
+      - CONFIG_TEST_SLOW_DRIVER=y
+      - CONFIG_BT_CLASSIC=y
+      - CONFIG_BT_BUF_ACL_TX_COUNT=7
+      - CONFIG_BT_MAX_CONN=3
+      - CONFIG_SYS_CLOCK_TICKS_PER_SEC=1000
