@@ -1,0 +1,13 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include "nxp_mcxc454.dtsi"
+
+/delete-node/ &slcd0;
+/delete-node/ &tsi0;
+
+/ {
+	compatible = "nxp,mcxc164";
+};

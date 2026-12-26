@@ -11,5 +11,9 @@ properties:
   clocks:
     required: true
 
+  resets:
+    type: phandle-array
+    description: Reset line to deassert before accessing the PORT pin mux registers.
+
 child-binding:
   include: pincfg-node.yaml

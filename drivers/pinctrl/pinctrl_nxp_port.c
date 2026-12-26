@@ -9,6 +9,7 @@
 
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/drivers/pinctrl.h>
+#include <zephyr/drivers/reset.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/pm/device.h>
 #include <fsl_clock.h>
@@ -37,6 +38,7 @@ static PORT_Type *ports[] = {
 struct pinctrl_mcux_config {
 	const struct device *clock_dev;
 	clock_control_subsys_t clock_subsys;
+	struct reset_dt_spec reset;
 };
 
 int pinctrl_configure_pins(const pinctrl_soc_pin_t *pins, uint8_t pin_cnt,
@@ -118,6 +120,19 @@ static int pinctrl_mcux_init(const struct device *dev)
 		return err;
 	}
 
+	if (config->reset.dev != NULL) {
+		if (!device_is_ready(config->reset.dev)) {
+			LOG_ERR("reset control device not ready");
+			return -ENODEV;
+		}
+
+		err = reset_line_deassert_dt(&config->reset);
+		if (err) {
+			LOG_ERR("failed to release PORT reset (err %d)", err);
+			return err;
+		}
+	}
+
 	return pm_device_driver_init(dev, pinctrl_mcux_pm_action);
 }
 
@@ -140,6 +155,7 @@ static int pinctrl_mcux_init(const struct device *dev)
 		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n)),	\
 		.clock_subsys = (clock_control_subsys_t)		\
 				PINCTRL_MCUX_DT_INST_CLOCK_SUBSYS(n),	\
+		.reset = RESET_DT_SPEC_INST_GET_OR(n, {0}),		\
 	};								\
 									\
 	PM_DEVICE_DT_INST_DEFINE(n, pinctrl_mcux_pm_action);		\
