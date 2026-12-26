@@ -100,6 +100,18 @@ I2S stream without configuring the codec.
 The M7 requests AUDMIX bypass over SCMI for direct SAI3 playback to the
 codec. The System Manager firmware must allow the M7 to set this control.
 
+Ethernet (Cortex-M7)
+--------------------
+
+Both Cortex-M7 variants use NETC ENETC0 and the onboard RTL8211F PHY for the
+1 Gbit/s ENET1 RJ45 port. Use :zephyr:code-sample:`sockets-echo-server` to
+test basic network connectivity. When building the sample for the TCM
+variant, disable ``CONFIG_NET_SHELL`` and ``CONFIG_SHELL`` to fit in ITCM.
+
+The System Manager firmware must grant the M7 access to NETC. These
+configurations use the physical station interface, so another core must not
+own ENETC0 at the same time.
+
 Programming and Debugging (A55)
 *******************************
 
