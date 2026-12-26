@@ -1,0 +1,11 @@
+# Copyright (c) 2026 Testo SE & Co. KGaA
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  drivers.sensor.ens210:
+    tags:
+      - drivers
+      - sensor
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
