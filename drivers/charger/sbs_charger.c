@@ -48,25 +48,6 @@ static int sbs_cmd_reg_write(const struct device *dev, uint8_t reg_addr, uint16_
 	return i2c_write_dt(&config->i2c, buf, sizeof(buf));
 }
 
-static int sbs_cmd_reg_update(const struct device *dev, uint8_t reg_addr, uint16_t mask,
-			      uint16_t val)
-{
-	uint16_t old_val, new_val;
-	int ret;
-
-	ret = sbs_cmd_reg_read(dev, SBS_CHARGER_REG_STATUS, &old_val);
-	if (ret < 0) {
-		return ret;
-	}
-
-	new_val = (old_val & ~mask) | (val & mask);
-	if (new_val == old_val) {
-		return 0;
-	}
-
-	return sbs_cmd_reg_write(dev, reg_addr, new_val);
-}
-
 static int sbs_charger_charge_enable(const struct device *dev, const bool enable)
 {
 	uint16_t reg_val;
@@ -77,8 +58,7 @@ static int sbs_charger_charge_enable(const struct device *dev, const bool enable
 		reg_val = 0;
 	}
 
-	return sbs_cmd_reg_update(dev, SBS_CHARGER_REG_CHARGER_MODE,
-				  SBS_CHARGER_MODE_INHIBIT_CHARGE, reg_val);
+	return sbs_cmd_reg_write(dev, SBS_CHARGER_REG_CHARGER_MODE, reg_val);
 }
 
 static int sbs_charger_get_prop(const struct device *dev, const charger_prop_t prop,
