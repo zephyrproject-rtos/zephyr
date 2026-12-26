@@ -297,11 +297,14 @@ static int rts5912_sha_init(const struct device *dev)
 	uint32_t ret;
 	struct rts5912_sha256_context *rts5912_sha256_ctx = dev->data;
 	uint8_t init_buf[32] = {0};
+	struct hash_ctx ctx = {
+		.device = dev,
+	};
 	struct hash_pkt pkt = {
 		.in_buf = init_buf,
 		.out_buf = init_buf,
 		.in_len = 32,
-		.ctx = NULL,
+		.ctx = &ctx,
 	};
 
 	k_mutex_init(&(rts5912_sha256_ctx->crypto_rts5912_in_use));
