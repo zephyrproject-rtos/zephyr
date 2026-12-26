@@ -20,6 +20,27 @@
 
 LOG_MODULE_REGISTER(flash_stm32_ex_op, CONFIG_FLASH_LOG_LEVEL);
 
+/* Series with the option byte read and write extended operations */
+#if defined(CONFIG_FLASH_STM32_OPTION_BYTES) && ( \
+		(defined(CONFIG_DT_HAS_ST_STM32F1_FLASH_CONTROLLER_ENABLED) && \
+		defined(CONFIG_SOC_SERIES_STM32F1X)) || \
+		defined(CONFIG_DT_HAS_ST_STM32F4_FLASH_CONTROLLER_ENABLED) || \
+		defined(CONFIG_DT_HAS_ST_STM32F7_FLASH_CONTROLLER_ENABLED) || \
+		defined(CONFIG_DT_HAS_ST_STM32G0_FLASH_CONTROLLER_ENABLED) || \
+		defined(CONFIG_DT_HAS_ST_STM32G4_FLASH_CONTROLLER_ENABLED) || \
+		defined(CONFIG_DT_HAS_ST_STM32L4_FLASH_CONTROLLER_ENABLED) || \
+		defined(CONFIG_DT_HAS_ST_STM32U3_FLASH_CONTROLLER_ENABLED) || \
+		(defined(CONFIG_DT_HAS_ST_STM32L5_FLASH_CONTROLLER_ENABLED) && \
+		 (defined(CONFIG_SOC_SERIES_STM32L5X) || \
+		  defined(CONFIG_SOC_SERIES_STM32U5X))))
+#define FLASH_STM32_EX_OP_OPTB
+#endif
+
+#if defined(CONFIG_FLASH_STM32_WRITE_PROTECT) || \
+	defined(CONFIG_FLASH_STM32_READOUT_PROTECTION) || \
+	defined(CONFIG_FLASH_STM32_BLOCK_REGISTERS) || \
+	defined(FLASH_STM32_EX_OP_OPTB)
+
 int flash_stm32_option_bytes_lock(const struct device *dev, bool enable)
 {
 	FLASH_TypeDef *regs = FLASH_STM32_REGS(dev);
@@ -95,6 +116,7 @@ int flash_stm32_option_bytes_lock(const struct device *dev, bool enable)
 
 	return 0;
 }
+#endif /* WRITE_PROTECT || READOUT_PROTECTION || BLOCK_REGISTERS || EX_OP_OPTB */
 
 #if defined(CONFIG_FLASH_STM32_WRITE_PROTECT)
 int flash_stm32_ex_op_sector_wp(const struct device *dev, const uintptr_t in,
@@ -328,18 +350,7 @@ int flash_stm32_ex_op(const struct device *dev, uint16_t code,
 		rv = flash_stm32_control_register_disable(dev);
 		break;
 #endif /* CONFIG_FLASH_STM32_BLOCK_REGISTERS */
-#if defined(CONFIG_FLASH_STM32_OPTION_BYTES) && ( \
-		(defined(CONFIG_DT_HAS_ST_STM32F1_FLASH_CONTROLLER_ENABLED) && \
-		defined(CONFIG_SOC_SERIES_STM32F1X)) || \
-		defined(CONFIG_DT_HAS_ST_STM32F4_FLASH_CONTROLLER_ENABLED) || \
-		defined(CONFIG_DT_HAS_ST_STM32F7_FLASH_CONTROLLER_ENABLED) || \
-		defined(CONFIG_DT_HAS_ST_STM32G0_FLASH_CONTROLLER_ENABLED) || \
-		defined(CONFIG_DT_HAS_ST_STM32G4_FLASH_CONTROLLER_ENABLED) || \
-		defined(CONFIG_DT_HAS_ST_STM32L4_FLASH_CONTROLLER_ENABLED) || \
-		defined(CONFIG_DT_HAS_ST_STM32U3_FLASH_CONTROLLER_ENABLED) || \
-		(defined(CONFIG_DT_HAS_ST_STM32L5_FLASH_CONTROLLER_ENABLED) && \
-		 (defined(CONFIG_SOC_SERIES_STM32L5X) || \
-		  defined(CONFIG_SOC_SERIES_STM32U5X))))
+#if defined(FLASH_STM32_EX_OP_OPTB)
 	case FLASH_STM32_EX_OP_OPTB_READ:
 		if (out == NULL) {
 			rv = -EINVAL;
