@@ -267,6 +267,10 @@ Libraries / Subsystems
     L2 tunnel, declares it with the :c:enumerator:`NET_L2_ETHERNET_FRAMES` L2 flag. The Ethernet
     conditions of the :ref:`packet filter <net_pkt_filter_interface>` read the header on such
     interfaces only.
+  * Wi-Fi: drivers can offer distance measurement to peers with Fine Timing Measurement (FTM,
+    IEEE 802.11mc and 802.11az) and exchange location information (LCI and civic). It is
+    requested through the Wi-Fi management API and the ``wifi ranging`` and ``wifi location``
+    shell commands. See :ref:`wifi_mgmt_ranging`.
   * HTTP server: accepted connections now have ``TCP_NODELAY`` set, so a response
     sent in several pieces (every TLS response, every websocket frame) is no
     longer held back by the client's delayed acknowledgements. Applications that
