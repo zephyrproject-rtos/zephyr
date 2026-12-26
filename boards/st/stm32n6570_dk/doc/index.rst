@@ -278,6 +278,11 @@ To program the board, there are two options:
 Programming an application to STM32N6570_DK
 -------------------------------------------
 
+For SWD flashing, the runner connects in Hot Plug mode on AP1, then performs a
+hardware reset before starting the external loader. This allows repeated flashes
+with the STM32CubeCLT 1.23 loader even if the previous session left the core in
+HardFault. Keep the boot switches in the flashing position for this reset.
+
 Here is an example to build and run :zephyr:code-sample:`hello_world` application.
 
 First, connect the STM32N6570_DK to your host computer using the ST-Link USB port.
