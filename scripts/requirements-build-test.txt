@@ -12,6 +12,7 @@ ply>=3.10
 # used for code coverage
 gcovr>=8.0
 coverage
+scipy>=1.14.1
 
 # used for west-command testing
 pytest>=9.0.3

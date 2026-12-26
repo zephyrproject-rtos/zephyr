@@ -64,6 +64,8 @@ items:
       additionalProperties: false
     west_flash_cmd:
       type: string
+    pre_programmed:
+      type: boolean
   required:
     - connected
     - id

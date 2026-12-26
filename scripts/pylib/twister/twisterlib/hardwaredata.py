@@ -35,6 +35,7 @@ class HardwareData:
     notes: str | None = None
     match: bool = False
     west_flash_cmd: str | None = None
+    pre_programmed: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         """Convert DUT dataclass to dictionary for YAML serialization."""

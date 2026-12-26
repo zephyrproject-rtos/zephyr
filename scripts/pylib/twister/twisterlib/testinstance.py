@@ -491,6 +491,8 @@ class TestInstance(StatusMixin):
         if not self.testsuite.build:
             self.reserved_duts[0].build_dir = self.required_build_dirs[0]
         for id, req_dev in enumerate(self.testsuite.harness_config.required_devices):
+            if req_dev.pre_programmed:
+                continue
             if not (req_dev.application or req_dev.platform):
                 if not self.testsuite.build:
                     self.reserved_duts[id + 1].build_dir = self.required_build_dirs[0]
