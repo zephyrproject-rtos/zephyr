@@ -12,6 +12,7 @@ tests:
     timeout: 600
     platform_exclude:
       - frdm_mcxw71
+      - nucleo_c5a3zg
   # Platforms whose capture input can only be driven through an external wire
   # between two header pins. The pins are documented in the board overlay.
   drivers.counter.capture.wire_loopback:
@@ -23,7 +24,27 @@ tests:
     filter: dt_compat_enabled("test-counter-capture")
     platform_allow:
       - frdm_mcxw71
+      - nucleo_c5a3zg
     min_ram: 16
     timeout: 600
     harness_config:
       fixture: counter_capture_loopback
+    extra_configs:
+      - CONFIG_GPIO=y
+  drivers.counter.capture_multiple:
+    tags:
+      - drivers
+      - counter
+      - dma
+    depends_on:
+      - counter
+      - dma
+    filter: dt_compat_enabled("test-counter-capture")
+    platform_allow:
+      - nucleo_c5a3zg
+    harness_config:
+      fixture: counter_capture_loopback
+    extra_configs:
+      - CONFIG_GPIO=y
+      - CONFIG_DMA=y
+      - CONFIG_COUNTER_CAPTURE_WITH_DMA=y
