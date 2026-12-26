@@ -524,7 +524,7 @@ static DEVICE_API(crypto, xec_symcr_api) = {
 		.girq_pos = (uint8_t)XEC_SYMCR_DT_GIRQ_POS(inst),                                  \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &xec_symcr_init, NULL, &xec_symcr_data_##inst,                 \
+	DEVICE_DT_INST_DEFINE(inst, xec_symcr_init, NULL, &xec_symcr_data_##inst,                  \
 			      &xec_symcr_cfg_##inst, POST_KERNEL, CONFIG_CRYPTO_INIT_PRIORITY,     \
 			      &xec_symcr_api);
 
