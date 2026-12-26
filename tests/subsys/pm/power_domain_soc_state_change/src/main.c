@@ -203,6 +203,8 @@ ZTEST(power_domain_soc_state_change_1cpu, test_power_domain_soc_state_change)
 {
 	const struct child_data *data = activate_child(children[0]);
 
+	zassert_false(pm_device_runtime_is_enabled(TEST_DOMAIN));
+
 	attempt_state(PM_STATE_STANDBY);
 	zassert_equal(last_state, PM_STATE_STANDBY);
 	zassert_equal(off_at_entry, BIT_MASK(ARRAY_SIZE(children)));
