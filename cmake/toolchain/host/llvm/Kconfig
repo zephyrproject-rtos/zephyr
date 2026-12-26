@@ -29,7 +29,7 @@ config LLVM_USE_ELD
 endchoice
 
 config TOOLCHAIN_LLVM_SUPPORTS_THREAD_LOCAL_STORAGE
-	depends on RISCV || ARM || ARM64 || HEXAGON
+	depends on RISCV || ARM || ARM64 || HEXAGON || X86
 	def_bool y
 	select TOOLCHAIN_SUPPORTS_THREAD_LOCAL_STORAGE
 
