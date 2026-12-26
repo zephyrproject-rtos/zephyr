@@ -2065,6 +2065,7 @@ Architectures
 
 * On Xtensa, the HiFi register sharing code was generalized to any coprocessor, and the fields
   it adds to the architecture structures were renamed: ``hifi_regs`` in ``struct _thread_arch``
-  is now ``cp_regs``, and ``hifi_owner`` and ``save_hifi`` in ``struct _cpu_arch`` are now
-  ``cp_owner`` and ``save_cp``. Code accessing these fields must use the new names. The
+  is now ``cp1_regs`` for HiFi. Each shared coprocessor has its own ``cp<n>_regs`` field.
+  In ``struct _cpu_arch``, ``hifi_owner`` and ``save_hifi`` are now the ``cp_owner`` and
+  ``save_cp`` arrays, indexed by coprocessor number minus one. Use the new field names. The
   :kconfig:option:`CONFIG_XTENSA_HIFI_SHARING` options are unchanged. (:github:`120790`)
