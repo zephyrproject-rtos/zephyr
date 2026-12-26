@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: Apache-2.0
+
+description: Rockchip RV1106 IO controller
+
+compatible: "rockchip,rv1106-pinctrl"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+    description: IOC register windows for GPIO banks 0 through 4 in bank order.
+
+child-binding:
+  description: RV1106 pinctrl state.
+
+  child-binding:
+    description: |
+      Pins sharing a bias configuration. Omit bias properties to preserve the
+      existing pull settings. GPIO3_B, GPIO3_C0-C3 and GPIO4_C0-C1 only
+      support mux configuration.
+
+    include:
+      - name: pincfg-node.yaml
+        property-allowlist:
+          - bias-disable
+          - bias-pull-down
+          - bias-pull-up
+
+    properties:
+      pinmux:
+        type: array
+        required: true
+        description: |
+          Use RV1106_PINMUX(bank, pin, function) from rockchip-rv1106.h.
+          Number pins from 0 to 31 within a bank. The mux function is 0 to 7.

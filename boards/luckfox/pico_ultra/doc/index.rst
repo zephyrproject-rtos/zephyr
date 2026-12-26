@@ -52,11 +52,11 @@ Follow the official `Luckfox Pico SDK`_ instructions to rebuild and flash U-Boot
 Building and Running
 ====================
 
-Build the Zephyr application:
+Build the Zephyr application for the RV1106 Cortex-A7 core:
 
 .. zephyr-app-commands::
    :zephyr-app: samples/hello_world
-   :board: pico_ultra
+   :board: pico_ultra/rv1106/ca7
    :goals: build
 
 Load the binary via TFTP, disable and flush caches, then launch Zephyr:
@@ -75,7 +75,30 @@ You should see the following output on the serial console:
 .. code-block:: text
 
    *** Booting Zephyr OS build v4.3.0-4280-g2f3d729d951a ***
-   Hello World! pico_ultra/rv1106
+   Hello World! pico_ultra/rv1106/ca7
+
+
+Migrating to the Cortex-A7 target
+=================================
+
+The old board names ``pico_ultra`` and ``pico_ultra/rv1106`` still work with
+``west build``, but both resolve to ``pico_ultra/rv1106/ca7`` before Zephyr
+looks for application files. A build can succeed without applying your
+previous devicetree or Kconfig settings.
+
+Rename files in your application's ``boards/`` directory so Zephyr selects
+them automatically:
+
+* Rename ``pico_ultra.overlay`` or ``pico_ultra_rv1106.overlay`` to
+  ``pico_ultra_ca7.overlay``.
+* Rename ``pico_ultra.conf`` or ``pico_ultra_rv1106.conf`` to
+  ``pico_ultra_ca7.conf``.
+
+For Twister, specify the full board target:
+
+.. code-block:: console
+
+   west twister -p pico_ultra/rv1106/ca7
 
 
 .. _Luckfox Pico Ultra W:

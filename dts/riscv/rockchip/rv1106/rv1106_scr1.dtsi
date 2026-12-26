@@ -1,0 +1,151 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/clock/rv1106-cru.h>
+#include <zephyr/dt-bindings/pinctrl/rockchip-rv1106.h>
+#include <mem.h>
+#include <freq.h>
+
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 {
+			compatible = "riscv";
+			reg = <0>;
+			device_type = "cpu";
+			riscv,isa-base = "rv32i";
+			riscv,isa-extensions = "i", "m", "c", "zicsr", "zifencei";
+
+			cpu_intc: interrupt-controller {
+				compatible = "riscv,cpu-intc";
+				interrupt-controller;
+				#interrupt-cells = <1>;
+				#address-cells = <0>;
+			};
+		};
+	};
+
+	ipic: interrupt-controller {
+		compatible = "riscv,scr-ipic";
+		interrupt-controller;
+		#interrupt-cells = <1>;
+		#address-cells = <0>;
+		interrupts-extended = <&cpu_intc 11>;
+		riscv,num-irqs = <16>;
+	};
+
+	soc {
+		compatible = "rockchip,rv1106g3", "rockchip,rv1106", "simple-bus";
+		ranges;
+		#address-cells = <1>;
+		#size-cells = <1>;
+		interrupt-parent = <&intmux>;
+
+		mtimer: timer@ff1e0008 {
+			compatible = "riscv,machine-timer";
+			reg = <0xff1e0008 0x8>, <0xff1e0010 0x8>;
+			reg-names = "mtime", "mtimecmp";
+			interrupts-extended = <&cpu_intc 7>;
+		};
+
+		pinctrl: pinctrl@ff388000 {
+			compatible = "rockchip,rv1106-pinctrl";
+			reg = <0xff388000 0x1000>, <0xff538000 0x1000>,
+			      <0xff548000 0x1000>, <0xff558000 0x1000>,
+			      <0xff568000 0x1000>;
+
+			uart0m0_xfer: uart0m0-xfer {
+				group1 {
+					pinmux = <RV1106_PIN_UART0_RX_M0>,
+						 <RV1106_PIN_UART0_TX_M0>;
+					bias-pull-up;
+				};
+			};
+		};
+
+		cru: clock-controller@ff3a0000 {
+			compatible = "rockchip,rv1106-cru";
+			reg = <0xff3a0000 0x20000>;
+			#clock-cells = <1>;
+		};
+
+		uart0: uart@ff4a0000 {
+			compatible = "ns16550", "snps,dw-apb-uart";
+			reg = <0xff4a0000 0x100>;
+			reg-shift = <2>;
+			clocks = <&cru SCLK_UART0>, <&cru PCLK_UART0>;
+			clock-names = "baudclk", "apb_pclk";
+			interrupts = <25>;
+			status = "disabled";
+		};
+
+		uart1: uart@ff4b0000 {
+			compatible = "ns16550", "snps,dw-apb-uart";
+			reg = <0xff4b0000 0x100>;
+			reg-shift = <2>;
+			clocks = <&cru SCLK_UART1>, <&cru PCLK_UART1>;
+			clock-names = "baudclk", "apb_pclk";
+			interrupts = <26>;
+			status = "disabled";
+		};
+
+		uart2: uart@ff4c0000 {
+			compatible = "ns16550", "snps,dw-apb-uart";
+			reg = <0xff4c0000 0x100>;
+			reg-shift = <2>;
+			clocks = <&cru SCLK_UART2>, <&cru PCLK_UART2>;
+			clock-names = "baudclk", "apb_pclk";
+			interrupts = <27>;
+			status = "disabled";
+		};
+
+		uart3: uart@ff4d0000 {
+			compatible = "ns16550", "snps,dw-apb-uart";
+			reg = <0xff4d0000 0x100>;
+			reg-shift = <2>;
+			clocks = <&cru SCLK_UART3>, <&cru PCLK_UART3>;
+			clock-names = "baudclk", "apb_pclk";
+			interrupts = <28>;
+			status = "disabled";
+		};
+
+		uart4: uart@ff4e0000 {
+			compatible = "ns16550", "snps,dw-apb-uart";
+			reg = <0xff4e0000 0x100>;
+			reg-shift = <2>;
+			clocks = <&cru SCLK_UART4>, <&cru PCLK_UART4>;
+			clock-names = "baudclk", "apb_pclk";
+			interrupts = <29>;
+			status = "disabled";
+		};
+
+		uart5: uart@ff4f0000 {
+			compatible = "ns16550", "snps,dw-apb-uart";
+			reg = <0xff4f0000 0x100>;
+			reg-shift = <2>;
+			clocks = <&cru SCLK_UART5>, <&cru PCLK_UART5>;
+			clock-names = "baudclk", "apb_pclk";
+			interrupts = <30>;
+			status = "disabled";
+		};
+
+		intmux: interrupt-controller@ff5d0000 {
+			compatible = "rockchip,rv1106-intmux";
+			reg = <0xff5d0000 0x100>;
+			clocks = <&cru PCLK_INTMUX>;
+			interrupt-controller;
+			#interrupt-cells = <1>;
+			#address-cells = <0>;
+			interrupt-parent = <&ipic>;
+			interrupts = <0>, <1>, <2>, <3>, <4>, <5>, <6>, <7>,
+				     <8>, <9>, <10>, <11>, <12>, <13>, <14>, <15>;
+		};
+	};
+};

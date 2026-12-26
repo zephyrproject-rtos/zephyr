@@ -1,0 +1,6 @@
+board:
+  name: lubancat_rv06
+  full_name: LubanCat RV06
+  vendor: embedfire
+  socs:
+  - name: rv1106

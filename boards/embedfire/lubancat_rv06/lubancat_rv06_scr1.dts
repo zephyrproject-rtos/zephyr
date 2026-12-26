@@ -1,0 +1,40 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include <rockchip/rv1106/rv1106_scr1.dtsi>
+
+/ {
+	compatible = "embedfire,lubancat-rv06";
+	model = "LubanCat RV06";
+
+	chosen {
+		zephyr,sram = &sram0;
+		zephyr,console = &uart0;
+		zephyr,shell-uart = &uart0;
+	};
+
+	sram0: sram@ff6c0000 {
+		compatible = "mmio-sram";
+		reg = <0xff6c0000 DT_SIZE_K(256)>;
+	};
+};
+
+&cpu0 {
+	clock-frequency = <DT_FREQ_M(297)>;
+};
+
+&cru {
+	rockchip,assigned-clocks = <&cru SCLK_UART0>;
+	rockchip,assigned-clock-rates = <DT_FREQ_M(24)>;
+};
+
+&uart0 {
+	current-speed = <115200>;
+	pinctrl-0 = <&uart0m0_xfer>;
+	pinctrl-names = "default";
+	status = "okay";
+};

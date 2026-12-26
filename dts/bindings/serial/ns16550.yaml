@@ -5,6 +5,13 @@ compatible: "ns16550"
 include: [uart-controller.yaml, pcie-device.yaml, pinctrl-device.yaml, reset-device.yaml]
 
 properties:
+  clock-names:
+    description: |
+      Use "baudclk" for the baud rate reference and "apb_pclk" for the
+      optional APB register interface clock. The UART clock-frequency
+      overrides the baudclk rate. When apb_pclk is present,
+      supply either baudclk or clock-frequency.
+
   reg-shift:
     type: int
     required: true

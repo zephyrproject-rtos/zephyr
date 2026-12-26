@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright (c) 2023, Syntacore
+# SPDX-License-Identifier: Apache-2.0
+# Adapted for SCR IPIC variants with different vector counts.
+
+description: Syntacore Integrated Programmable Interrupt Controller (IPIC)
+
+compatible: "riscv,scr-ipic"
+
+include: [interrupt-controller.yaml, base.yaml]
+
+properties:
+  "#interrupt-cells":
+    const: 1
+
+  riscv,num-irqs:
+    type: int
+    required: true
+    enum: [16, 32]
+    description: Number of hardware interrupt vectors
+
+interrupt-cells:
+  - irq

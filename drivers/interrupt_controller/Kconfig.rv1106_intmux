@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+
+config RV1106_SCR1_INTMUX
+	bool "Rockchip RV1106 interrupt multiplexer"
+	default y
+	depends on CLOCK_CONTROL_ROCKCHIP_RV1106
+	depends on DT_HAS_ROCKCHIP_RV1106_INTMUX_ENABLED && SCR_IPIC
+	select 3RD_LEVEL_INTERRUPTS
+	help
+	  Route the 128 peripheral interrupts through the 16 SCR1 IPIC
+	  inputs using a shared third-level interrupt dispatcher.
