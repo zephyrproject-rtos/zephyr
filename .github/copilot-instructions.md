@@ -18,7 +18,9 @@ directly; this file only covers the Copilot features that do not, and code revie
 ## Code review
 
 - Report only concrete, verifiable problems: a rule violation with the rule, a bug with the
-  input that triggers it, a missing test with the untested behavior. Skip praise and summaries.
+  input that triggers it. Flag a missing test only where `AGENTS.md` and
+  `doc/contribute/contributor_expectations.rst` call for one, and name the untested behavior.
+  Flag an added test that does not earn its place by the same rule. Skip praise and summaries.
 - Do not request changes for anything CI catches (checkpatch, gitlint, compliance); reviewers
   are asked not to (`doc/contribute/reviewer_expectations.rst`).
 - Do not flag style in lines the PR does not touch, and do not ask for tree-wide cleanups.
