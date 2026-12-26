@@ -4,3 +4,8 @@ board:
   vendor: pimoroni
   socs:
   - name: rp2350b
+    variants:
+    - name: w
+      cpucluster: hazard3_0
+    - name: w
+      cpucluster: m33_0

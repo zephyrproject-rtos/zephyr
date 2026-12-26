@@ -40,7 +40,7 @@ static void led_thread_fn(void *p1, void *p2, void *p3)
 	}
 }
 
-K_THREAD_DEFINE(led_thread, 512, led_thread_fn, NULL, NULL, NULL, 7, 0, 0);
+K_THREAD_DEFINE(led_thread, 1024, led_thread_fn, NULL, NULL, NULL, 7, 0, 0);
 
 int main(void)
 {
