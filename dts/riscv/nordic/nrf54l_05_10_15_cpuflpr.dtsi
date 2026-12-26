@@ -51,6 +51,10 @@ clic: &cpuflpr_clic {};
 	};
 };
 
+&rram_controller {
+	status = "disabled";
+};
+
 &cpuflpr_clic {
 	status = "okay";
 };

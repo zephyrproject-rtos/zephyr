@@ -32,28 +32,9 @@
 	reg = <0x60 (DT_SIZE_K(59) - 0x60)>;
 };
 
-&cpuapp_rram {
-	reg = <0x0 DT_SIZE_K(468)>;
-	ranges = <0x0 0x0 DT_SIZE_K(468)>;
-
-	/delete-node/ partitions;
-};
-
-&rram_controller {
-	cpuflpr_rram: rram@75000 {
-		compatible = "soc-nv-flash";
-		reg = <0x75000 DT_SIZE_K(32)>;
-		ranges = <0x0 0x75000 DT_SIZE_K(32)>;
-		erase-block-size = <0x1000>;
-		write-block-size = <0x10>;
-		#address-cells = <1>;
-		#size-cells = <1>;
-	};
-};
-
 &cpuflpr_vpr {
 	execution-memory = <&cpuflpr_sram_code_data>;
-	source-memory = <&cpuflpr_rram>;
+	c-array;
 };
 
 &cpuapp_vevif_rx {
@@ -63,6 +44,3 @@
 &cpuapp_vevif_tx {
 	status = "okay";
 };
-
-#define WITH_FLPR_PARTITIONS
-#include <vendor/nordic/nrf54l05_cpuapp_partition.dtsi>
