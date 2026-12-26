@@ -5872,6 +5872,7 @@ RISCV arch:
     - arch/riscv/
     - cmake/compiler/*/target_riscv.cmake
     - doc/hardware/arch/risc-v.rst
+    - drivers/console/riscv_sbi_console.c
     - drivers/interrupt_controller/Kconfig.riscv_*
     - drivers/interrupt_controller/intc_plic.c
     - drivers/interrupt_controller/intc_riscv_*

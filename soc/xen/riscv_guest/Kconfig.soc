@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config SOC_XEN_RISCV_GUEST
+	bool
+
+config SOC
+	default "xen_riscv_guest" if SOC_XEN_RISCV_GUEST

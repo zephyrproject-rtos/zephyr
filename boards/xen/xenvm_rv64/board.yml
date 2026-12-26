@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+board:
+  name: xenvm_rv64
+  full_name: Xen RV64 DomU on QEMU virt
+  vendor: xen
+  socs:
+    - name: xen_riscv_guest

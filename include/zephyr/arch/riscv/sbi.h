@@ -10,9 +10,8 @@
  * @brief RISC-V Supervisor Binary Interface (SBI) definitions.
  *
  * Defines SBI extension IDs, function IDs, and error codes used by
- * S-mode code to request M-mode firmware services via the @c ecall
- * instruction. The same calls can be used with Zephyr's minimal SBI
- * runtime or external firmware that provides the requested extension.
+ * S-mode code to request services via the @c ecall instruction. The SBI
+ * provider can be firmware, a hypervisor, or Zephyr's minimal runtime.
  *
  * References: RISC-V SBI Specification v2.0
  * (https://github.com/riscv-non-isa/riscv-sbi-doc)
@@ -27,12 +26,16 @@
 #include <zephyr/sys/util_macro.h>
 #endif /* _ASMLANGUAGE */
 
+/* Legacy SBI extension IDs (EIDs) */
+#define SBI_EXT_0_1_CONSOLE_PUTCHAR 0x01 /**< Console putchar */
+
 /* SBI extension IDs (EIDs) */
 #define SBI_EXT_BASE 0x10       /**< Base */
 #define SBI_EXT_TIME 0x54494D45 /**< Timer */
 #define SBI_EXT_IPI  0x735049   /**< Inter-processor interrupt */
 #define SBI_EXT_HSM  0x48534D   /**< Hart state management */
 #define SBI_EXT_SRST 0x53525354 /**< System reset */
+#define SBI_EXT_DBCN 0x4442434E /**< Debug console */
 
 /* Function IDs for the Base extension */
 #define SBI_EXT_BASE_GET_SPEC_VERSION 0
@@ -55,6 +58,9 @@
 
 /* Function IDs for the System Reset extension */
 #define SBI_EXT_SRST_RESET 0 /**< Reset or power off the system */
+
+/* Function IDs for the Debug Console extension */
+#define SBI_EXT_DBCN_CONSOLE_WRITE_BYTE 2 /**< Write one byte */
 
 /** @brief SBI_EXT_SRST reset type: clean shutdown (power off) */
 #define SBI_SRST_RESET_TYPE_SHUTDOWN    0
@@ -248,6 +254,18 @@ static inline struct sbiret sbi_hart_start(unsigned long hartid, unsigned long s
 static inline struct sbiret sbi_hart_stop(void)
 {
 	return sbi_ecall(0, 0, 0, 0, 0, 0, SBI_EXT_HSM_HART_STOP, SBI_EXT_HSM);
+}
+
+/** Write one byte to the SBI debug console. */
+static inline struct sbiret sbi_debug_console_write_byte(unsigned char ch)
+{
+	return sbi_ecall(ch, 0, 0, 0, 0, 0, SBI_EXT_DBCN_CONSOLE_WRITE_BYTE, SBI_EXT_DBCN);
+}
+
+/** Legacy console putchar returns zero on success or a negative error in a0. */
+static inline long sbi_legacy_console_putchar(unsigned char ch)
+{
+	return sbi_ecall(ch, 0, 0, 0, 0, 0, 0, SBI_EXT_0_1_CONSOLE_PUTCHAR).error;
 }
 #endif /* _ASMLANGUAGE */
 

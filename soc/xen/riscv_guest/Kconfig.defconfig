@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+if SOC_XEN_RISCV_GUEST
+
+# The guest only uses hart-local interrupts.
+config NUM_IRQS
+	default 16
+
+config SYS_CLOCK_HW_CYCLES_PER_SEC
+	default $(dt_node_int_prop_int,/cpus,timebase-frequency)
+
+endif # SOC_XEN_RISCV_GUEST
