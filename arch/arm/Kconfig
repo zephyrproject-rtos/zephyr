@@ -40,11 +40,9 @@ config ARM_CUSTOM_INTERRUPT_CONTROLLER
 	  is assumed that the custom interrupt control interface implementation
 	  assumes responsibility for handling the NVIC.
 
-DT_CHOSEN_ROMSTART := zephyr,romstart
-
 config ROMSTART_RELOCATION_ROM
 	bool "Relocate rom_start region [DEPRECATED]"
-	default y if $(dt_chosen_enabled,$(DT_CHOSEN_ROMSTART))
+	select DEPRECATED
 	help
 	  Relocates the rom_start region containing the boot-vector data and
 	  irq vectors to the region specified by configurations:
@@ -74,24 +72,10 @@ config ROMSTART_RELOCATION_ROM
 	  Instead of this the chosen `zephyr,romstart` node in the devicetree should
 	  be used to specify a romstart region.
 
-config ROMSTART_DEPRECATED_SET
-	bool
-	default y if $(dt_chosen_enabled,$(DT_CHOSEN_ROMSTART)) && !ROMSTART_RELOCATION_ROM
-	default y if $(dt_chosen_enabled,$(DT_CHOSEN_ROMSTART)) && ROMSTART_REGION_SIZE != $(dt_chosen_reg_size_hex,$(DT_CHOSEN_ROMSTART),0,K)
-	default y if $(dt_chosen_enabled,$(DT_CHOSEN_ROMSTART)) && ROMSTART_REGION_ADDRESS != $(dt_chosen_reg_addr_hex,$(DT_CHOSEN_ROMSTART))
-	default y if !$(dt_chosen_enabled,$(DT_CHOSEN_ROMSTART)) && ROMSTART_RELOCATION_ROM
-	select DEPRECATED
-	help
-	  This option indicates that `ROMSTART_RELOCATION_ROM`,
-	  `ROMSTART_REGION_ADDRESS` or `ROMSTART_REGION_SIZE` have been manually
-	  overwritten in Kconfig instead of using `zephyr,romstart` and that the
-	  legacy behavious is needed.
-	  Instead the chosen `zephyr,romstart` node should be used to specify in
-	  which linker memory the romstart region should be placed.
+if ROMSTART_RELOCATION_ROM
 
 config ROMSTART_REGION_ADDRESS
 	hex "Base address of the rom_start region [DEPRECATED]"
-	default $(dt_chosen_reg_addr_hex,$(DT_CHOSEN_ROMSTART)) if $(dt_chosen_enabled,$(DT_CHOSEN_ROMSTART))
 	default 0x00000000
 	help
 	  Start address of the rom_start region.
@@ -112,7 +96,6 @@ config ROMSTART_REGION_ADDRESS
 
 config ROMSTART_REGION_SIZE
 	hex "Size of the rom_start region [DEPRECATED]"
-	default $(dt_chosen_reg_size_hex,$(DT_CHOSEN_ROMSTART),0,K) if $(dt_chosen_enabled,$(DT_CHOSEN_ROMSTART))
 	default 1
 	help
 	  Size of the rom_start region in KB.
@@ -124,6 +107,8 @@ config ROMSTART_REGION_SIZE
 
 	  This option is deprecated and the chosen `zephyr,romstart` node should be
 	  used instead.
+
+endif # ROMSTART_RELOCATION_ROM
 
 config CODE_DATA_RELOCATION_SRAM
 	bool "Relocate code/data sections to SRAM"
