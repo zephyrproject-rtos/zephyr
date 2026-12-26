@@ -16,5 +16,6 @@ supported:
   - feather_spi
   - flash
   - usbd
+  - crc
 ram: 128
 flash: 3072

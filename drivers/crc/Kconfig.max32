@@ -1,0 +1,16 @@
+# Copyright (c) 2026 Analog Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+config CRC_DRIVER_MAX32
+	bool "MAX32 CRC driver"
+	default y
+	depends on DT_HAS_ADI_MAX32_CRC_ENABLED
+	select CRC_DRIVER_HAS_CRC32_C
+	select CRC_DRIVER_HAS_CRC32_IEEE
+	select CRC_DRIVER_HAS_CRC32_K_4_2
+	select CRC_DRIVER_HAS_CRC32_MPEG2
+	help
+	  Enable the CRC driver for the Cryptographic Toolbox (CTB) of MAX32 devices.
+	  The CTB is shared with the other crypto engines and a CRC calculation
+	  holds it from crc_begin() until crc_finish(), so the driver can not be
+	  used from interrupt context.
