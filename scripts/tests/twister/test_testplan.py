@@ -1474,6 +1474,7 @@ TESTDATA_9 = [
     (['good_test/dummy.common.1', 'good_test/dummy.common.2',
       'duplicate_test/dummy.common.1', 'duplicate_test/dummy.common.2'], False, True, 2, 2),
     (['dummy.common.1', 'dummy.common.2'], False, False, 2, 2),
+    (['good_test/dummy.common.1', 'good_test/dummy.common.2'], False, False, 2, 1),
     (['good_test/dummy.common.1', 'good_test/dummy.common.2', 'good_test/dummy.common.3'], True, True, 0, 1),
 ]
 
@@ -1489,6 +1490,7 @@ TESTDATA_9 = [
         'testsuite filter',
         'testsuite filter and duplicate',
         'testsuite filter, short id and duplicate',
+        'testsuite filter with path, short id',
         'testsuite filter, alt root',
     ]
 )
