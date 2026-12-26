@@ -1,0 +1,32 @@
+/*
+ * Copyright (c) 2026 Process Mission
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include <common/mem.h>
+#include <amlogic/meson-g12b-a311d.dtsi>
+
+/ {
+	compatible = "khadas,vim3", "amlogic,a311d";
+	model = "Khadas VIM3 Basic";
+
+	chosen {
+		zephyr,sram = &sram0;
+		zephyr,console = &uart_ao;
+		zephyr,shell-uart = &uart_ao;
+	};
+
+	/* 64 MiB DRAM window at 128 MiB, clear of BL31/BL32. */
+	sram0: memory@8000000 {
+		compatible = "mmio-sram";
+		reg = <0x0 0x08000000 0x0 DT_SIZE_M(64)>;
+		device_type = "memory";
+	};
+};
+
+&uart_ao {
+	status = "okay";
+};

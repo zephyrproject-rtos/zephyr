@@ -1,0 +1,37 @@
+# Copyright (c) 2026 Process Mission
+#
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Amlogic Meson G12A/G12B UART. The boot firmware enables the bus clock
+  and configures the pin mux before Zephyr starts.
+
+compatible: "amlogic,meson-g12a-uart"
+
+include: uart-controller.yaml
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  clock-frequency:
+    description: |
+      Frequency of the UART source clock in Hz. Use this property for a
+      firmware-configured clock without a devicetree clock provider. Otherwise
+      use the fixed-rate clock named "baud" in clocks and clock-names. When
+      neither supplies a rate, the driver uses the G12A/G12B 24 MHz crystal.
+
+  current-speed:
+    default: 115200
+    description: |
+      Initial baud rate in bits per second. The default is the standard
+      115200 baud firmware console rate for these SoCs.
+
+  uart-has-rtscts:
+    type: boolean
+    description: |
+      The RTS and CTS pins are wired and configured by the boot firmware.
+      Use hw-flow-control to enable RTS/CTS at startup.

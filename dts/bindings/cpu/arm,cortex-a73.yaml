@@ -1,0 +1,8 @@
+# Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+description: Arm Cortex-A73 CPU
+
+compatible: "arm,cortex-a73"
+
+include: cpu.yaml
