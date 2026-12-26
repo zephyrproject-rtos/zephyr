@@ -47,6 +47,17 @@ config DAP_BACKEND_USB
 	help
 	  DAP USB backend using bulk endpoints.
 
+config CMSIS_DAP_USB_FS_PACKET_SIZE
+	int "Full-speed USB CMSIS-DAP packet size"
+	depends on DAP_BACKEND_USB
+	default 64
+	range 64 512
+	help
+	  Maximum size of a CMSIS-DAP request or response. Choose a multiple
+	  of 64 bytes. Values above 64 require the host and USB controller
+	  to use a zero-length packet to end shorter transfers that end on a
+	  USB packet boundary.
+
 module = DAP
 module-str = dap
 source "subsys/logging/Kconfig.template.log_config"
