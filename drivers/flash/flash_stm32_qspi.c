@@ -198,6 +198,8 @@ struct flash_stm32_qspi_data {
 	 * 24-bit addresses.
 	 */
 	bool flag_access_32bit: 1;
+	/* Set if quad mode cannot be enabled: use 1-1-1 transfers */
+	bool quad_io_disabled: 1;
 };
 
 static const QSPI_CommandTypeDef cmd_write_en = {
@@ -230,6 +232,24 @@ static inline void qspi_set_address_size(const struct device *dev,
 	}
 
 	cmd->AddressSize = QSPI_ADDRESS_24_BITS;
+}
+
+static inline bool qspi_use_quad_io(const struct device *dev)
+{
+	const struct flash_stm32_qspi_data *dev_data = dev->data;
+
+	return IS_ENABLED(STM32_QSPI_USE_QUAD_IO) && !dev_data->quad_io_disabled;
+}
+
+/* 1-1-1 read used after quad mode fails: Fast Read works at higher clocks */
+static inline void qspi_prepare_fallback_read(const struct device *dev, QSPI_CommandTypeDef *cmd)
+{
+	const struct flash_stm32_qspi_data *dev_data = dev->data;
+
+	if (IS_ENABLED(STM32_QSPI_USE_QUAD_IO) && dev_data->quad_io_disabled) {
+		cmd->Instruction = SPI_NOR_CMD_READ_FAST;
+		cmd->DummyCycles = 8;
+	}
 }
 
 static inline int qspi_prepare_quad_read(const struct device *dev,
@@ -523,7 +543,8 @@ static int stm32_qspi_set_memory_mapped(const struct device *dev)
 	};
 
 	qspi_set_address_size(dev, &cmd);
-	if (IS_ENABLED(STM32_QSPI_USE_QUAD_IO)) {
+	qspi_prepare_fallback_read(dev, &cmd);
+	if (qspi_use_quad_io(dev)) {
 		ret = qspi_prepare_quad_read(dev, &cmd);
 		if (ret < 0) {
 			return ret;
@@ -613,7 +634,8 @@ static int flash_stm32_qspi_read(const struct device *dev, off_t addr,
 	};
 
 	qspi_set_address_size(dev, &cmd);
-	if (IS_ENABLED(STM32_QSPI_USE_QUAD_IO)) {
+	qspi_prepare_fallback_read(dev, &cmd);
+	if (qspi_use_quad_io(dev)) {
 		ret = qspi_prepare_quad_read(dev, &cmd);
 		if (ret < 0) {
 			return ret;
@@ -750,7 +772,7 @@ static int flash_stm32_qspi_write(const struct device *dev, off_t addr,
 	};
 
 	qspi_set_address_size(dev, &cmd_pp);
-	if (IS_ENABLED(STM32_QSPI_USE_QUAD_IO)) {
+	if (qspi_use_quad_io(dev)) {
 		ret = qspi_prepare_quad_program(dev, &cmd_pp);
 		if (ret < 0) {
 			return ret;
@@ -1285,6 +1307,12 @@ static int qspi_program_quad_io(const struct device *dev)
 		qe_reg_num = 2U;
 		qe_bit = BIT(1U);
 		break;
+	case JESD216_DW15_QER_RESERVED:
+		ret = qspi_read_status_register(dev, 2U, &reg);
+		if (ret < 0) {
+			return ret;
+		}
+		return flash_reg_is_set_for_all(&reg, BIT(1U)) ? 0 : -ENOTSUP;
 	default:
 		return -ENOTSUP;
 	}
@@ -1439,26 +1467,30 @@ static int spi_nor_process_bfp(const struct device *dev,
 
 		LOG_INF("Quad read mode %d instr [0x%x] will be used", data->mode, res.instr);
 
-		/* try to decode QE requirement type */
-		rc = jesd216_bfp_decode_dw15(php, bfp, &dw15);
-		if (rc < 0) {
-			/* will use QER from DTS or default (refer to device data) */
-			LOG_WRN("Unable to decode QE requirement [DW15]: %d", rc);
-		} else {
-			/* bypass DTS QER value */
-			data->qer_type = dw15.qer;
+		/* a QER value set in devicetree takes precedence over SFDP */
+		if (!DT_INST_NODE_HAS_PROP(0, quad_enable_requirements)) {
+			rc = jesd216_bfp_decode_dw15(php, bfp, &dw15);
+			if (rc < 0) {
+				/* will use the default (refer to device data) */
+				LOG_WRN("Unable to decode QE requirement [DW15]: %d", rc);
+			} else {
+				data->qer_type = dw15.qer;
+			}
 		}
 
 		LOG_INF("QE requirement mode: %x", data->qer_type);
 
 		/* enable QE */
 		rc = qspi_program_quad_io(dev);
-		if (rc < 0) {
+		if (rc == -ENOTSUP) {
+			LOG_WRN("Cannot enable Quad mode, using 1-1-1 mode");
+			data->quad_io_disabled = true;
+		} else if (rc < 0) {
 			LOG_ERR("Failed to enable Quad mode: %d", rc);
 			return rc;
+		} else {
+			LOG_INF("Quad mode enabled");
 		}
-
-		LOG_INF("Quad mode enabled");
 	}
 
 	return 0;
