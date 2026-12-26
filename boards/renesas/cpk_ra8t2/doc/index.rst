@@ -48,6 +48,12 @@ connect J202 pins 2 and 3.
 The CM85 CAN FD controller uses the carrier's J602 connector. J602 pin 1 is
 CANH, pin 2 is CANL, and pin 3 is ground.
 
+The CM85 target enables the core board's microSD slot on SDHI0 (``sdhc0`` and
+``sdmmc``) with 4-bit bus width and card-detect on PD07 through a TXB0108
+level shifter. On CPKNET-RA8T2 v1.1 hardware, unpatched boards with a 10 kOhm
+pull-up on R601 may not detect card removal unless R601 is replaced with 1 kOhm
+as noted in the `core board hardware revisions`_.
+
 Dual Core Operation
 *******************
 
@@ -138,6 +144,8 @@ References
 * `RA8T2 Group User's Manual`_
 * `Renesas CPK-RA8T2 development kit`_
 * `core board hardware guide`_
+* `core board hardware revisions`_
+* `core board schematic`_
 * `carrier board schematic`_
 
 Board photograph from the `Renesas CPK-RA8T2 documentation repository`_.
@@ -153,6 +161,12 @@ Board photograph from the `Renesas CPK-RA8T2 documentation repository`_.
 
 .. _core board hardware guide:
    https://github.com/renesas/cpk_examples/blob/main/cpknet_ra8t2/docs/03_hardware.adoc
+
+.. _core board hardware revisions:
+   https://github.com/renesas/cpk_examples/blob/main/cpknet_ra8t2/docs/00_hw_revisions.adoc
+
+.. _core board schematic:
+   https://github.com/renesas/cpk_examples/blob/main/cpknet_ra8t2/docs/cpknet_ra8t2_v1.1_sch_release.pdf
 
 .. _Renesas CPK-RA8T2 documentation repository:
    https://github.com/renesas/cpk_examples/blob/main/cpk_ra8t2/cpk_ra8t2.png

@@ -11,6 +11,7 @@ supported:
   - can
   - flash
   - gpio
+  - sdhc
   - spi
   - uart
 vendor: renesas
