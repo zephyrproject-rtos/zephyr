@@ -19,6 +19,8 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/sys/util_macro.h>
 
+#include <audio_playback.h>
+
 #if defined(CONFIG_LIBLC3)
 #include <lc3.h>
 #endif /* defined(CONFIG_LIBLC3) */
@@ -30,6 +32,8 @@ struct stream_rx rx_streams[CONFIG_BT_BAP_BROADCAST_SNK_STREAM_COUNT];
 uint64_t total_rx_iso_packet_count; /* This value is exposed to test code */
 
 LOG_MODULE_REGISTER(stream_rx, CONFIG_LOG_DEFAULT_LEVEL);
+
+static struct bt_bap_stream *playback_stream __maybe_unused;
 
 #if CONFIG_INFO_REPORTING_INTERVAL > 0
 static void log_stream_rx(const struct stream_rx *stream, const struct bt_iso_recv_info *info,
@@ -105,7 +109,11 @@ void stream_rx_recv(struct bt_bap_stream *bap_stream, const struct bt_iso_recv_i
 
 	total_rx_iso_packet_count++;
 
-	if (IS_ENABLED(CONFIG_LIBLC3)) {
+	if (IS_ENABLED(CONFIG_SAMPLE_BT_AUDIO_PLAYBACK)) {
+		if (bap_stream == playback_stream) {
+			sample_bt_audio_playback_recv(info, buf);
+		}
+	} else if (IS_ENABLED(CONFIG_LIBLC3)) {
 		/* Invalid SDUs will trigger PLC */
 		lc3_enqueue_for_decoding(stream, info, buf);
 	}
@@ -115,13 +123,39 @@ int stream_rx_started(struct bt_bap_stream *bap_stream)
 {
 	struct stream_rx *stream = CONTAINER_OF(bap_stream, struct stream_rx, stream);
 
-	if (stream == NULL) {
+	if (bap_stream == NULL) {
+		LOG_ERR("Cannot start a NULL stream");
 		return -EINVAL;
 	}
 
 #if CONFIG_INFO_REPORTING_INTERVAL > 0
 	memset(&stream->reporting_info, 0, sizeof((stream->reporting_info)));
 #endif /* CONFIG_INFO_REPORTING_INTERVAL > 0 */
+
+	if (IS_ENABLED(CONFIG_SAMPLE_BT_AUDIO_PLAYBACK)) {
+		struct sample_bt_audio_pcm_cfg cfg;
+		int err;
+
+		if (playback_stream != NULL && playback_stream != bap_stream) {
+			LOG_INF("Stream %p not rendered: output owned by %p", bap_stream,
+				playback_stream);
+			return 0;
+		}
+
+		err = sample_bt_audio_playback_parse_codec_cfg(bap_stream->codec_cfg, &cfg);
+		if (err != 0) {
+			LOG_ERR("Unsupported playback configuration: %d", err);
+			return err;
+		}
+		err = sample_bt_audio_playback_start(&cfg);
+		if (err != 0) {
+			LOG_ERR("Cannot start playback: %d", err);
+			return err;
+		}
+		playback_stream = bap_stream;
+		LOG_INF("Native playback stream %p", bap_stream);
+		return 0;
+	}
 
 	if (IS_ENABLED(CONFIG_LIBLC3) && bap_stream->codec_cfg != NULL &&
 	    bap_stream->codec_cfg->id == BT_HCI_CODING_FORMAT_LC3) {
@@ -142,7 +176,16 @@ int stream_rx_stopped(struct bt_bap_stream *bap_stream)
 	struct stream_rx *stream = CONTAINER_OF(bap_stream, struct stream_rx, stream);
 
 	if (bap_stream == NULL) {
+		LOG_ERR("Cannot stop a NULL stream");
 		return -EINVAL;
+	}
+
+	if (IS_ENABLED(CONFIG_SAMPLE_BT_AUDIO_PLAYBACK)) {
+		if (bap_stream == playback_stream) {
+			playback_stream = NULL;
+			sample_bt_audio_playback_stop();
+		}
+		return 0;
 	}
 
 	if (IS_ENABLED(CONFIG_LIBLC3)) {

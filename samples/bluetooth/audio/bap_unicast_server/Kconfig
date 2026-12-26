@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Nordic Semiconductor ASA
 # SPDX-License-Identifier: Apache-2.0
 
-mainmenu "Bluetooth: BAP Unicast Client"
+mainmenu "Bluetooth: BAP Unicast Server"
 
 config INFO_REPORTING_INTERVAL
 	int "Number of SDUs received between each information report"
@@ -11,3 +11,4 @@ config INFO_REPORTING_INTERVAL
 	  Set to 0 to disable reporting.
 
 source "Kconfig.zephyr"
+rsource "../common/Kconfig"

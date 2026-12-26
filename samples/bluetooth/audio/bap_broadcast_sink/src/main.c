@@ -37,6 +37,12 @@
 
 #include "lc3.h"
 #include "stream_rx.h"
+#include <audio_playback.h>
+
+BUILD_ASSERT(!(IS_ENABLED(CONFIG_SAMPLE_BT_AUDIO_PLAYBACK) &&
+	       (IS_ENABLED(CONFIG_USE_USB_AUDIO_OUTPUT) ||
+		IS_ENABLED(CONFIG_USE_CODEC_AUDIO_OUTPUT))),
+	     "Select only one audio output path");
 #include "usb.h"
 #include "hw_codec.h"
 
@@ -154,6 +160,13 @@ static void stream_disconnected_cb(struct bt_bap_stream *bap_stream, uint8_t rea
 	int err;
 
 	printk("Stream %p disconnected with reason 0x%02X\n", bap_stream, reason);
+
+	if (IS_ENABLED(CONFIG_SAMPLE_BT_AUDIO_PLAYBACK)) {
+		err = stream_rx_stopped(bap_stream);
+		if (err != 0) {
+			printk("Cannot stop playback on disconnect: %d\n", err);
+		}
+	}
 
 	err = k_sem_take(&sem_stream_connected, K_NO_WAIT);
 	if (err != 0) {
@@ -919,7 +932,15 @@ static int init(void)
 		bt_bap_stream_cb_register(bap_streams_p[i], &stream_ops);
 	}
 
-	if (IS_ENABLED(CONFIG_LIBLC3)) {
+	if (IS_ENABLED(CONFIG_SAMPLE_BT_AUDIO_PLAYBACK)) {
+		err = sample_bt_audio_playback_init();
+		if (err != 0) {
+			printk("Native playback initialization failed: %d\n", err);
+			return err;
+		}
+		sample_bt_audio_playback_set_volume(200U);
+		printk("Native LC3 -> I2S -> codec playback enabled\n");
+	} else if (IS_ENABLED(CONFIG_LIBLC3)) {
 		lc3_init();
 	}
 
