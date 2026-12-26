@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+title: Amlogic Meson G12A/G12B reset controller
+
+description: |
+  Peripheral reset controller with hardware reset pulses and active-low
+  level control. Reset IDs encode the register bank index times 32 plus
+  the bit index. Only IDs defined in
+  include/zephyr/dt-bindings/reset/amlogic-meson-g12a-reset.h are valid.
+
+  The mask registers prevent assertion of individual reset lines. Reset
+  status reflects both level and mask configuration.
+
+compatible: "amlogic,meson-g12a-reset"
+
+include: [base.yaml, reset-controller.yaml]
+
+properties:
+  reg:
+    required: true
+    description: Register window containing the pulse, mask, and level banks.
+
+  "#reset-cells":
+    const: 1
+
+reset-cells:
+  - id
+
+examples:
+  - |
+    reset: reset-controller@ffd01004 {
+      compatible = "amlogic,meson-g12a-reset", "amlogic,meson-axg-reset";
+      reg = <0x0 0xffd01004 0x0 0x9c>;
+      #reset-cells = <1>;
+    };
