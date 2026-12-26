@@ -32,16 +32,34 @@ static int vnd_i3c_recover_bus(const struct device *dev)
 	return -ENOTSUP;
 }
 
+static int vnd_i3c_i2c_configure(const struct device *dev, uint32_t dev_config)
+{
+	return -ENOTSUP;
+}
+
+static int vnd_i3c_i2c_transfer(const struct device *dev, struct i2c_msg *msgs,
+				uint8_t num_msgs, uint16_t addr)
+{
+	return -ENOTSUP;
+}
+
 static DEVICE_API(i3c, vnd_i3c_api) = {
+	.i2c_api.configure = vnd_i3c_i2c_configure,
+	.i2c_api.transfer = vnd_i3c_i2c_transfer,
 	.configure = vnd_i3c_configure,
 	.config_get = vnd_i3c_config_get,
 	.recover_bus = vnd_i3c_recover_bus,
 };
 
-#define VND_I3C_INIT(n)						  \
-	DEVICE_DT_INST_DEFINE(n, NULL, NULL, NULL, NULL,	  \
-			      POST_KERNEL,			  \
-			      CONFIG_KERNEL_INIT_PRIORITY_DEVICE, \
-			      &vnd_i3c_api);
+static int vnd_i3c_init(const struct device *dev)
+{
+	return 0;
+}
+
+#define VND_I3C_INIT(n)								\
+	I3C_CONTROLLER_DT_INST_DEFINE(n, vnd_i3c_init, NULL, NULL, NULL,	\
+				      POST_KERNEL,				\
+				      CONFIG_KERNEL_INIT_PRIORITY_DEVICE,	\
+				      &vnd_i3c_api);
 
 DT_INST_FOREACH_STATUS_OKAY(VND_I3C_INIT)
