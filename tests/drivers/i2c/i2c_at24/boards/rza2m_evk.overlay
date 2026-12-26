@@ -1,0 +1,27 @@
+/* SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/*
+ * RZ/A2M SUB board EEPROM U32 (R1EX24128ASA00A) on RIIC3 as the AT24 fixture
+ * of tests/drivers/i2c/i2c_at24. A2-A0 tied low (address 0x50), WP pulled low
+ * (writable): SUB board user's manual R20UT4398EJ0200, PDF p.42 and p.94.
+ * 128 Kbit, 64-byte page, 16-bit word address, 5 ms write cycle (R1EX24128B
+ * datasheet R10DS0006EJ0100; the A part is obsolete).
+ */
+
+/ {
+	aliases {
+		eeprom-0 = &eeprom0;
+	};
+};
+
+&i2c3 {
+	eeprom0: eeprom@50 {
+		compatible = "atmel,at24";
+		reg = <0x50>;
+		size = <16384>;
+		pagesize = <64>;
+		address-width = <16>;
+		timeout = <5>;
+	};
+};
