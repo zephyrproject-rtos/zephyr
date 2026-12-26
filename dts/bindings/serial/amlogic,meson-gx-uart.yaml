@@ -1,0 +1,11 @@
+# Copyright (c) 2026 Process Mission
+#
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Amlogic Meson GX (GXL/GXM) UART. The boot firmware enables the bus clock
+  and configures the pin mux before Zephyr starts.
+
+compatible: "amlogic,meson-gx-uart"
+
+include: amlogic,meson-uart-common.yaml
