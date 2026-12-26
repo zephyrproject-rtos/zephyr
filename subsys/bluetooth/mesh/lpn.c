@@ -645,7 +645,7 @@ int bt_mesh_lpn_friend_offer(struct bt_mesh_net_rx *rx,
 		return -EBADMSG;
 	}
 
-	if (lpn->state != BT_MESH_LPN_WAIT_OFFER) {
+	if (lpn->state != BT_MESH_LPN_WAIT_OFFER || lpn->sent_req) {
 		LOG_WRN("Ignoring unexpected Friend Offer");
 		return 0;
 	}
@@ -673,6 +673,11 @@ int bt_mesh_lpn_friend_offer(struct bt_mesh_net_rx *rx,
 
 		err = friend_cred_create(&lpn->cred[i], &lpn->sub->keys[i].net);
 		if (err) {
+			for (int j = 0; j < i; j++) {
+				if (lpn->sub->keys[j].valid) {
+					bt_mesh_friend_cred_destroy(&lpn->cred[j]);
+				}
+			}
 			lpn->frnd = BT_MESH_ADDR_UNASSIGNED;
 			return err;
 		}
@@ -891,6 +896,12 @@ static void update_timeout(struct bt_mesh_lpn *lpn)
 	}
 }
 
+static void poll_retry_schedule(struct bt_mesh_lpn *lpn)
+{
+	lpn->req_attempts++;
+	k_work_reschedule(&lpn->timer, K_MSEC(POLL_RETRY_TIMEOUT));
+}
+
 static void lpn_timeout(struct k_work *work)
 {
 	struct bt_mesh_lpn *lpn = &bt_mesh.lpn;
@@ -933,13 +944,18 @@ static void lpn_timeout(struct k_work *work)
 	case BT_MESH_LPN_ESTABLISHED:
 		if (lpn->req_attempts < REQ_ATTEMPTS(lpn)) {
 			uint8_t req = lpn->sent_req;
+			bool sent;
 
 			lpn->sent_req = 0U;
 
 			if (!req || req == TRANS_CTL_OP_FRIEND_POLL) {
-				send_friend_poll();
+				sent = (send_friend_poll() == 0);
 			} else {
-				sub_update(req);
+				sent = sub_update(req);
+			}
+
+			if (!sent) {
+				poll_retry_schedule(lpn);
 			}
 
 			break;
