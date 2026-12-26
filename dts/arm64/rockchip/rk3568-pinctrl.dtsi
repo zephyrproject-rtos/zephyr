@@ -1,0 +1,1309 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/pinctrl/rockchip-rk3568.h>
+
+/ {
+	pinctrl: pinctrl {
+		compatible = "rockchip,rk3568-pinctrl";
+		rockchip,grf = <&sys_grf>;
+		rockchip,pmu = <&pmu_grf>;
+		status = "disabled";
+
+		/omit-if-no-ref/ gmac0_miim: gmac0-miim {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 19, 2)>,
+					 <RK3568_PINMUX(2, 20, 2)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ gmac0_clkinout: gmac0-clkinout {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 18, 2)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ gmac0_rx_er: gmac0-rx-er {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 21, 2)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ gmac0_rx_bus2: gmac0-rx-bus2 {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 14, 1)>,
+					 <RK3568_PINMUX(2, 15, 2)>,
+					 <RK3568_PINMUX(2, 16, 2)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ gmac0_tx_bus2: gmac0-tx-bus2 {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 11, 1)>,
+					 <RK3568_PINMUX(2, 12, 1)>;
+				bias-disable;
+				rockchip,drive-strength-level = <2>;
+			};
+
+			group2 {
+				pinmux = <RK3568_PINMUX(2, 13, 1)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ gmac0_rgmii_clk: gmac0-rgmii-clk {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 5, 2)>;
+				bias-disable;
+			};
+
+			group2 {
+				pinmux = <RK3568_PINMUX(2, 8, 2)>;
+				bias-disable;
+				rockchip,drive-strength-level = <1>;
+			};
+		};
+
+		/omit-if-no-ref/ gmac0_rgmii_bus: gmac0-rgmii-bus {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 3, 2)>,
+					 <RK3568_PINMUX(2, 4, 2)>;
+				bias-disable;
+			};
+
+			group2 {
+				pinmux = <RK3568_PINMUX(2, 6, 2)>,
+					 <RK3568_PINMUX(2, 7, 2)>;
+				bias-disable;
+				rockchip,drive-strength-level = <2>;
+			};
+		};
+
+		/omit-if-no-ref/ gmac1m0_miim: gmac1m0-miim {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 20, 3)>,
+					 <RK3568_PINMUX(3, 21, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ gmac1m0_clkinout: gmac1m0-clkinout {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 16, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ gmac1m0_rx_er: gmac1m0-rx-er {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 12, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ gmac1m0_rx_bus2: gmac1m0-rx-bus2 {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 9, 3)>,
+					 <RK3568_PINMUX(3, 10, 3)>,
+					 <RK3568_PINMUX(3, 11, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ gmac1m0_tx_bus2: gmac1m0-tx-bus2 {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 13, 3)>,
+					 <RK3568_PINMUX(3, 14, 3)>;
+				bias-disable;
+				rockchip,drive-strength-level = <2>;
+			};
+
+			group2 {
+				pinmux = <RK3568_PINMUX(3, 15, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ gmac1m0_rgmii_clk: gmac1m0-rgmii-clk {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 7, 3)>;
+				bias-disable;
+			};
+
+			group2 {
+				pinmux = <RK3568_PINMUX(3, 6, 3)>;
+				bias-disable;
+				rockchip,drive-strength-level = <1>;
+			};
+		};
+
+		/omit-if-no-ref/ gmac1m0_rgmii_bus: gmac1m0-rgmii-bus {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 4, 3)>,
+					 <RK3568_PINMUX(3, 5, 3)>;
+				bias-disable;
+			};
+
+			group2 {
+				pinmux = <RK3568_PINMUX(3, 2, 3)>,
+					 <RK3568_PINMUX(3, 3, 3)>;
+				bias-disable;
+				rockchip,drive-strength-level = <2>;
+			};
+		};
+
+		/omit-if-no-ref/ gmac1m1_miim: gmac1m1-miim {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 14, 3)>,
+					 <RK3568_PINMUX(4, 15, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ gmac1m1_clkinout: gmac1m1-clkinout {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 17, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ gmac1m1_rx_er: gmac1m1-rx-er {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 10, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ gmac1m1_rx_bus2: gmac1m1-rx-bus2 {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 7, 3)>,
+					 <RK3568_PINMUX(4, 8, 3)>,
+					 <RK3568_PINMUX(4, 9, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ gmac1m1_tx_bus2: gmac1m1-tx-bus2 {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 4, 3)>,
+					 <RK3568_PINMUX(4, 5, 3)>;
+				bias-disable;
+				rockchip,drive-strength-level = <2>;
+			};
+
+			group2 {
+				pinmux = <RK3568_PINMUX(4, 6, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ gmac1m1_rgmii_clk: gmac1m1-rgmii-clk {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 3, 3)>;
+				bias-disable;
+			};
+
+			group2 {
+				pinmux = <RK3568_PINMUX(4, 0, 3)>;
+				bias-disable;
+				rockchip,drive-strength-level = <1>;
+			};
+		};
+
+		/omit-if-no-ref/ gmac1m1_rgmii_bus: gmac1m1-rgmii-bus {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 1, 3)>,
+					 <RK3568_PINMUX(4, 2, 3)>;
+				bias-disable;
+			};
+
+			group2 {
+				pinmux = <RK3568_PINMUX(3, 30, 3)>,
+					 <RK3568_PINMUX(3, 31, 3)>;
+				bias-disable;
+				rockchip,drive-strength-level = <2>;
+			};
+		};
+
+		/omit-if-no-ref/ i2c0_xfer: i2c0-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(0, 9, 1)>,
+					 <RK3568_PINMUX(0, 10, 1)>;
+				bias-disable;
+				input-schmitt-enable;
+			};
+		};
+
+		/omit-if-no-ref/ i2c1_xfer: i2c1-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(0, 11, 1)>,
+					 <RK3568_PINMUX(0, 12, 1)>;
+				bias-disable;
+				input-schmitt-enable;
+			};
+		};
+
+		/omit-if-no-ref/ i2c2m0_xfer: i2c2m0-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(0, 13, 1)>,
+					 <RK3568_PINMUX(0, 14, 1)>;
+				bias-disable;
+				input-schmitt-enable;
+			};
+		};
+
+		/omit-if-no-ref/ i2c2m1_xfer: i2c2m1-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 13, 1)>,
+					 <RK3568_PINMUX(4, 12, 1)>;
+				bias-disable;
+				input-schmitt-enable;
+			};
+		};
+
+		/omit-if-no-ref/ i2c3m0_xfer: i2c3m0-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(1, 1, 1)>,
+					 <RK3568_PINMUX(1, 0, 1)>;
+				bias-disable;
+				input-schmitt-enable;
+			};
+		};
+
+		/omit-if-no-ref/ i2c3m1_xfer: i2c3m1-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 13, 4)>,
+					 <RK3568_PINMUX(3, 14, 4)>;
+				bias-disable;
+				input-schmitt-enable;
+			};
+		};
+
+		/omit-if-no-ref/ i2c4m0_xfer: i2c4m0-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 11, 1)>,
+					 <RK3568_PINMUX(4, 10, 1)>;
+				bias-disable;
+				input-schmitt-enable;
+			};
+		};
+
+		/omit-if-no-ref/ i2c4m1_xfer: i2c4m1-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 10, 2)>,
+					 <RK3568_PINMUX(2, 9, 2)>;
+				bias-disable;
+				input-schmitt-enable;
+			};
+		};
+
+		/omit-if-no-ref/ i2c5m0_xfer: i2c5m0-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 11, 4)>,
+					 <RK3568_PINMUX(3, 12, 4)>;
+				bias-disable;
+				input-schmitt-enable;
+			};
+		};
+
+		/omit-if-no-ref/ i2c5m1_xfer: i2c5m1-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 23, 2)>,
+					 <RK3568_PINMUX(4, 24, 2)>;
+				bias-disable;
+				input-schmitt-enable;
+			};
+		};
+
+		/omit-if-no-ref/ pwm0m0_pins: pwm0m0-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(0, 15, 1)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ pwm0m1_pins: pwm0m1-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(0, 23, 2)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ pwm1m0_pins: pwm1m0-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(0, 16, 1)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ pwm1m1_pins: pwm1m1-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(0, 13, 4)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ pwm2m0_pins: pwm2m0-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(0, 17, 1)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ pwm2m1_pins: pwm2m1-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(0, 14, 4)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ pwm3_pins: pwm3-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(0, 18, 1)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ pwm4_pins: pwm4-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(0, 19, 1)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ pwm5_pins: pwm5-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(0, 20, 1)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ pwm6_pins: pwm6-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(0, 21, 1)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ pwm7_pins: pwm7-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(0, 22, 1)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ pwm8m0_pins: pwm8m0-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 9, 5)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ pwm8m1_pins: pwm8m1-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(1, 29, 4)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ pwm9m0_pins: pwm9m0-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 10, 5)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ pwm9m1_pins: pwm9m1-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(1, 30, 4)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ pwm10m0_pins: pwm10m0-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 13, 5)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ pwm10m1_pins: pwm10m1-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 1, 2)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ pwm11m0_pins: pwm11m0-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 14, 5)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ pwm11m1_pins: pwm11m1-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 16, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ pwm12m0_pins: pwm12m0-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 15, 2)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ pwm12m1_pins: pwm12m1-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 21, 1)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ pwm13m0_pins: pwm13m0-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 16, 2)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ pwm13m1_pins: pwm13m1-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 22, 1)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ pwm14m0_pins: pwm14m0-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 20, 1)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ pwm14m1_pins: pwm14m1-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 18, 1)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ pwm15m0_pins: pwm15m0-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 21, 1)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ pwm15m1_pins: pwm15m1-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 19, 1)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ spi0m0_pins: spi0m0-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(0, 13, 2)>,
+					 <RK3568_PINMUX(0, 21, 2)>,
+					 <RK3568_PINMUX(0, 14, 2)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ spi0m0_cs0: spi0m0-cs0 {
+			group1 {
+				pinmux = <RK3568_PINMUX(0, 22, 2)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ spi0m0_cs1: spi0m0-cs1 {
+			group1 {
+				pinmux = <RK3568_PINMUX(0, 20, 2)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ spi0m1_pins: spi0m1-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 27, 3)>,
+					 <RK3568_PINMUX(2, 24, 3)>,
+					 <RK3568_PINMUX(2, 25, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ spi0m1_cs0: spi0m1-cs0 {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 26, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ spi1m0_pins: spi1m0-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 13, 3)>,
+					 <RK3568_PINMUX(2, 14, 3)>,
+					 <RK3568_PINMUX(2, 15, 4)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ spi1m0_cs0: spi1m0-cs0 {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 16, 4)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ spi1m0_cs1: spi1m0-cs1 {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 22, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ spi1m1_pins: spi1m1-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 19, 3)>,
+					 <RK3568_PINMUX(3, 18, 3)>,
+					 <RK3568_PINMUX(3, 17, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ spi1m1_cs0: spi1m1-cs0 {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 1, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ spi2m0_pins: spi2m0-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 17, 4)>,
+					 <RK3568_PINMUX(2, 18, 4)>,
+					 <RK3568_PINMUX(2, 19, 4)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ spi2m0_cs0: spi2m0-cs0 {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 20, 4)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ spi2m0_cs1: spi2m0-cs1 {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 21, 4)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ spi2m1_pins: spi2m1-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 0, 3)>,
+					 <RK3568_PINMUX(2, 31, 3)>,
+					 <RK3568_PINMUX(2, 30, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ spi2m1_cs0: spi2m1-cs0 {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 29, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ spi2m1_cs1: spi2m1-cs1 {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 28, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ spi3m0_pins: spi3m0-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 11, 4)>,
+					 <RK3568_PINMUX(4, 8, 4)>,
+					 <RK3568_PINMUX(4, 10, 4)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ spi3m0_cs0: spi3m0-cs0 {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 6, 4)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ spi3m0_cs1: spi3m0-cs1 {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 7, 4)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ spi3m1_pins: spi3m1-pins {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 18, 2)>,
+					 <RK3568_PINMUX(4, 21, 2)>,
+					 <RK3568_PINMUX(4, 19, 2)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ spi3m1_cs0: spi3m1-cs0 {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 22, 2)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ spi3m1_cs1: spi3m1-cs1 {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 25, 2)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ uart0_xfer: uart0-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(0, 16, 3)>,
+					 <RK3568_PINMUX(0, 17, 3)>;
+				bias-pull-up;
+			};
+		};
+
+		/omit-if-no-ref/ uart0_ctsn: uart0-ctsn {
+			group1 {
+				pinmux = <RK3568_PINMUX(0, 23, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ uart0_rtsn: uart0-rtsn {
+			group1 {
+				pinmux = <RK3568_PINMUX(0, 20, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ uart1m0_xfer: uart1m0-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 11, 2)>,
+					 <RK3568_PINMUX(2, 12, 2)>;
+				bias-pull-up;
+			};
+		};
+
+		/omit-if-no-ref/ uart1m0_ctsn: uart1m0-ctsn {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 14, 2)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ uart1m0_rtsn: uart1m0-rtsn {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 13, 2)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ uart1m1_xfer: uart1m1-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 31, 4)>,
+					 <RK3568_PINMUX(3, 30, 4)>;
+				bias-pull-up;
+			};
+		};
+
+		/omit-if-no-ref/ uart1m1_ctsn: uart1m1-ctsn {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 17, 4)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ uart1m1_rtsn: uart1m1-rtsn {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 14, 4)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ uart2m0_xfer: uart2m0-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(0, 24, 1)>,
+					 <RK3568_PINMUX(0, 25, 1)>;
+				bias-pull-up;
+			};
+		};
+
+		/omit-if-no-ref/ uart2m1_xfer: uart2m1-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(1, 30, 2)>,
+					 <RK3568_PINMUX(1, 29, 2)>;
+				bias-pull-up;
+			};
+		};
+
+		/omit-if-no-ref/ uart3m0_xfer: uart3m0-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(1, 0, 2)>,
+					 <RK3568_PINMUX(1, 1, 2)>;
+				bias-pull-up;
+			};
+		};
+
+		/omit-if-no-ref/ uart3m0_ctsn: uart3m0-ctsn {
+			group1 {
+				pinmux = <RK3568_PINMUX(1, 3, 2)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ uart3m0_rtsn: uart3m0-rtsn {
+			group1 {
+				pinmux = <RK3568_PINMUX(1, 2, 2)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ uart3m1_xfer: uart3m1-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 16, 4)>,
+					 <RK3568_PINMUX(3, 15, 4)>;
+				bias-pull-up;
+			};
+		};
+
+		/omit-if-no-ref/ uart4m0_xfer: uart4m0-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(1, 4, 2)>,
+					 <RK3568_PINMUX(1, 6, 2)>;
+				bias-pull-up;
+			};
+		};
+
+		/omit-if-no-ref/ uart4m0_ctsn: uart4m0-ctsn {
+			group1 {
+				pinmux = <RK3568_PINMUX(1, 7, 2)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ uart4m0_rtsn: uart4m0-rtsn {
+			group1 {
+				pinmux = <RK3568_PINMUX(1, 5, 2)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ uart4m1_xfer: uart4m1-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 9, 4)>,
+					 <RK3568_PINMUX(3, 10, 4)>;
+				bias-pull-up;
+			};
+		};
+
+		/omit-if-no-ref/ uart5m0_xfer: uart5m0-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 1, 3)>,
+					 <RK3568_PINMUX(2, 2, 3)>;
+				bias-pull-up;
+			};
+		};
+
+		/omit-if-no-ref/ uart5m0_ctsn: uart5m0-ctsn {
+			group1 {
+				pinmux = <RK3568_PINMUX(1, 31, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ uart5m0_rtsn: uart5m0-rtsn {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 0, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ uart5m1_xfer: uart5m1-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 19, 4)>,
+					 <RK3568_PINMUX(3, 18, 4)>;
+				bias-pull-up;
+			};
+		};
+
+		/omit-if-no-ref/ uart6m0_xfer: uart6m0-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 3, 3)>,
+					 <RK3568_PINMUX(2, 4, 3)>;
+				bias-pull-up;
+			};
+		};
+
+		/omit-if-no-ref/ uart6m0_ctsn: uart6m0-ctsn {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 16, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ uart6m0_rtsn: uart6m0-rtsn {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 15, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ uart6m1_xfer: uart6m1-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(1, 30, 3)>,
+					 <RK3568_PINMUX(1, 29, 3)>;
+				bias-pull-up;
+			};
+		};
+
+		/omit-if-no-ref/ uart7m0_xfer: uart7m0-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 5, 3)>,
+					 <RK3568_PINMUX(2, 6, 3)>;
+				bias-pull-up;
+			};
+		};
+
+		/omit-if-no-ref/ uart7m0_ctsn: uart7m0-ctsn {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 18, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ uart7m0_rtsn: uart7m0-rtsn {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 17, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ uart7m1_xfer: uart7m1-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 21, 4)>,
+					 <RK3568_PINMUX(3, 20, 4)>;
+				bias-pull-up;
+			};
+		};
+
+		/omit-if-no-ref/ uart7m2_xfer: uart7m2-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 3, 4)>,
+					 <RK3568_PINMUX(4, 2, 4)>;
+				bias-pull-up;
+			};
+		};
+
+		/omit-if-no-ref/ uart8m0_xfer: uart8m0-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 22, 2)>,
+					 <RK3568_PINMUX(2, 21, 3)>;
+				bias-pull-up;
+			};
+		};
+
+		/omit-if-no-ref/ uart8m0_ctsn: uart8m0-ctsn {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 10, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ uart8m0_rtsn: uart8m0-rtsn {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 9, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ uart8m1_xfer: uart8m1-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 0, 4)>,
+					 <RK3568_PINMUX(2, 31, 4)>;
+				bias-pull-up;
+			};
+		};
+
+		/omit-if-no-ref/ uart9m0_xfer: uart9m0-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 7, 3)>,
+					 <RK3568_PINMUX(2, 8, 3)>;
+				bias-pull-up;
+			};
+		};
+
+		/omit-if-no-ref/ uart9m0_ctsn: uart9m0-ctsn {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 20, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ uart9m0_rtsn: uart9m0-rtsn {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 19, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ uart9m1_xfer: uart9m1-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 22, 4)>,
+					 <RK3568_PINMUX(4, 21, 4)>;
+				bias-pull-up;
+			};
+		};
+
+		/omit-if-no-ref/ uart9m2_xfer: uart9m2-xfer {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 5, 4)>,
+					 <RK3568_PINMUX(4, 4, 4)>;
+				bias-pull-up;
+			};
+		};
+
+		/omit-if-no-ref/ spi0m0_pins_hs: spi0m0-pins-hs {
+			group1 {
+				pinmux = <RK3568_PINMUX(0, 13, 2)>,
+					 <RK3568_PINMUX(0, 21, 2)>,
+					 <RK3568_PINMUX(0, 14, 2)>;
+				bias-pull-up;
+				rockchip,drive-strength-level = <1>;
+			};
+		};
+
+		/omit-if-no-ref/ spi0m0_cs0_hs: spi0m0-cs0-hs {
+			group1 {
+				pinmux = <RK3568_PINMUX(0, 22, 2)>;
+				bias-pull-up;
+				rockchip,drive-strength-level = <1>;
+			};
+		};
+
+		/omit-if-no-ref/ spi0m0_cs1_hs: spi0m0-cs1-hs {
+			group1 {
+				pinmux = <RK3568_PINMUX(0, 20, 2)>;
+				bias-pull-up;
+				rockchip,drive-strength-level = <1>;
+			};
+		};
+
+		/omit-if-no-ref/ spi0m1_pins_hs: spi0m1-pins-hs {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 27, 3)>,
+					 <RK3568_PINMUX(2, 24, 3)>,
+					 <RK3568_PINMUX(2, 25, 3)>;
+				bias-pull-up;
+				rockchip,drive-strength-level = <1>;
+			};
+		};
+
+		/omit-if-no-ref/ spi0m1_cs0_hs: spi0m1-cs0-hs {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 26, 3)>;
+				bias-pull-up;
+				rockchip,drive-strength-level = <1>;
+			};
+		};
+
+		/omit-if-no-ref/ spi1m0_pins_hs: spi1m0-pins-hs {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 13, 3)>,
+					 <RK3568_PINMUX(2, 14, 3)>,
+					 <RK3568_PINMUX(2, 15, 4)>;
+				bias-pull-up;
+				rockchip,drive-strength-level = <1>;
+			};
+		};
+
+		/omit-if-no-ref/ spi1m0_cs0_hs: spi1m0-cs0-hs {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 16, 4)>;
+				bias-pull-up;
+				rockchip,drive-strength-level = <1>;
+			};
+		};
+
+		/omit-if-no-ref/ spi1m0_cs1_hs: spi1m0-cs1-hs {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 22, 3)>;
+				bias-pull-up;
+				rockchip,drive-strength-level = <1>;
+			};
+		};
+
+		/omit-if-no-ref/ spi1m1_pins_hs: spi1m1-pins-hs {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 19, 3)>,
+					 <RK3568_PINMUX(3, 18, 3)>,
+					 <RK3568_PINMUX(3, 17, 3)>;
+				bias-pull-up;
+				rockchip,drive-strength-level = <1>;
+			};
+		};
+
+		/omit-if-no-ref/ spi1m1_cs0_hs: spi1m1-cs0-hs {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 1, 3)>;
+				bias-pull-up;
+				rockchip,drive-strength-level = <1>;
+			};
+		};
+
+		/omit-if-no-ref/ spi2m0_pins_hs: spi2m0-pins-hs {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 17, 4)>,
+					 <RK3568_PINMUX(2, 18, 4)>,
+					 <RK3568_PINMUX(2, 19, 4)>;
+				bias-pull-up;
+				rockchip,drive-strength-level = <1>;
+			};
+		};
+
+		/omit-if-no-ref/ spi2m0_cs0_hs: spi2m0-cs0-hs {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 20, 4)>;
+				bias-pull-up;
+				rockchip,drive-strength-level = <1>;
+			};
+		};
+
+		/omit-if-no-ref/ spi2m0_cs1_hs: spi2m0-cs1-hs {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 21, 4)>;
+				bias-pull-up;
+				rockchip,drive-strength-level = <1>;
+			};
+		};
+
+		/omit-if-no-ref/ spi2m1_pins_hs: spi2m1-pins-hs {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 0, 3)>,
+					 <RK3568_PINMUX(2, 31, 3)>,
+					 <RK3568_PINMUX(2, 30, 3)>;
+				bias-pull-up;
+				rockchip,drive-strength-level = <1>;
+			};
+		};
+
+		/omit-if-no-ref/ spi2m1_cs0_hs: spi2m1-cs0-hs {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 29, 3)>;
+				bias-pull-up;
+				rockchip,drive-strength-level = <1>;
+			};
+		};
+
+		/omit-if-no-ref/ spi2m1_cs1_hs: spi2m1-cs1-hs {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 28, 3)>;
+				bias-pull-up;
+				rockchip,drive-strength-level = <1>;
+			};
+		};
+
+		/omit-if-no-ref/ spi3m0_pins_hs: spi3m0-pins-hs {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 11, 4)>,
+					 <RK3568_PINMUX(4, 8, 4)>,
+					 <RK3568_PINMUX(4, 10, 4)>;
+				bias-pull-up;
+				rockchip,drive-strength-level = <1>;
+			};
+		};
+
+		/omit-if-no-ref/ spi3m0_cs0_hs: spi3m0-cs0-hs {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 6, 4)>;
+				bias-pull-up;
+				rockchip,drive-strength-level = <1>;
+			};
+		};
+
+		/omit-if-no-ref/ spi3m0_cs1_hs: spi3m0-cs1-hs {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 7, 4)>;
+				bias-pull-up;
+				rockchip,drive-strength-level = <1>;
+			};
+		};
+
+		/omit-if-no-ref/ spi3m1_pins_hs: spi3m1-pins-hs {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 18, 2)>,
+					 <RK3568_PINMUX(4, 21, 2)>,
+					 <RK3568_PINMUX(4, 19, 2)>;
+				bias-pull-up;
+				rockchip,drive-strength-level = <1>;
+			};
+		};
+
+		/omit-if-no-ref/ spi3m1_cs0_hs: spi3m1-cs0-hs {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 22, 2)>;
+				bias-pull-up;
+				rockchip,drive-strength-level = <1>;
+			};
+		};
+
+		/omit-if-no-ref/ spi3m1_cs1_hs: spi3m1-cs1-hs {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 25, 2)>;
+				bias-pull-up;
+				rockchip,drive-strength-level = <1>;
+			};
+		};
+
+		/omit-if-no-ref/ gmac0_tx_bus2_level3: gmac0-tx-bus2-level3 {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 11, 1)>,
+					 <RK3568_PINMUX(2, 12, 1)>;
+				bias-disable;
+				rockchip,drive-strength-level = <3>;
+			};
+
+			group2 {
+				pinmux = <RK3568_PINMUX(2, 13, 1)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ gmac0_rgmii_bus_level3: gmac0-rgmii-bus-level3 {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 3, 2)>,
+					 <RK3568_PINMUX(2, 4, 2)>;
+				bias-disable;
+			};
+
+			group2 {
+				pinmux = <RK3568_PINMUX(2, 6, 2)>,
+					 <RK3568_PINMUX(2, 7, 2)>;
+				bias-disable;
+				rockchip,drive-strength-level = <3>;
+			};
+		};
+
+		/omit-if-no-ref/ gmac1m0_tx_bus2_level3: gmac1m0-tx-bus2-level3 {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 13, 3)>,
+					 <RK3568_PINMUX(3, 14, 3)>;
+				bias-disable;
+				rockchip,drive-strength-level = <3>;
+			};
+
+			group2 {
+				pinmux = <RK3568_PINMUX(3, 15, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ gmac1m0_rgmii_bus_level3: gmac1m0-rgmii-bus-level3 {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 4, 3)>,
+					 <RK3568_PINMUX(3, 5, 3)>;
+				bias-disable;
+			};
+
+			group2 {
+				pinmux = <RK3568_PINMUX(3, 2, 3)>,
+					 <RK3568_PINMUX(3, 3, 3)>;
+				bias-disable;
+				rockchip,drive-strength-level = <3>;
+			};
+		};
+
+		/omit-if-no-ref/ gmac1m1_tx_bus2_level3: gmac1m1-tx-bus2-level3 {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 4, 3)>,
+					 <RK3568_PINMUX(4, 5, 3)>;
+				bias-disable;
+				rockchip,drive-strength-level = <3>;
+			};
+
+			group2 {
+				pinmux = <RK3568_PINMUX(4, 6, 3)>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ gmac1m1_rgmii_bus_level3: gmac1m1-rgmii-bus-level3 {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 1, 3)>,
+					 <RK3568_PINMUX(4, 2, 3)>;
+				bias-disable;
+			};
+
+			group2 {
+				pinmux = <RK3568_PINMUX(3, 30, 3)>,
+					 <RK3568_PINMUX(3, 31, 3)>;
+				bias-disable;
+				rockchip,drive-strength-level = <3>;
+			};
+		};
+
+		/omit-if-no-ref/ gmac0_rgmii_clk_level2: gmac0-rgmii-clk-level2 {
+			group1 {
+				pinmux = <RK3568_PINMUX(2, 5, 2)>;
+				bias-disable;
+			};
+
+			group2 {
+				pinmux = <RK3568_PINMUX(2, 8, 2)>;
+				bias-disable;
+				rockchip,drive-strength-level = <2>;
+			};
+		};
+
+		/omit-if-no-ref/ gmac1m0_rgmii_clk_level2: gmac1m0-rgmii-clk-level2 {
+			group1 {
+				pinmux = <RK3568_PINMUX(3, 7, 3)>;
+				bias-disable;
+			};
+
+			group2 {
+				pinmux = <RK3568_PINMUX(3, 6, 3)>;
+				bias-disable;
+				rockchip,drive-strength-level = <2>;
+			};
+		};
+
+		/omit-if-no-ref/ gmac1m1_rgmii_clk_level2: gmac1m1-rgmii-clk-level2 {
+			group1 {
+				pinmux = <RK3568_PINMUX(4, 3, 3)>;
+				bias-disable;
+			};
+
+			group2 {
+				pinmux = <RK3568_PINMUX(4, 0, 3)>;
+				bias-disable;
+				rockchip,drive-strength-level = <2>;
+			};
+		};
+	};
+};
