@@ -338,7 +338,7 @@
 		compatible = "rockchip,rk3588-uart", "ns16550";
 		reg = <0xfeb50000 0x100>;
 		interrupts = <GIC_SPI 333 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
-		clock-frequency = <12000000>;
+		clocks = <&cru_clk SCLK_UART2>;
 		reg-shift = <2>;
 		status = "disabled";
 	};
@@ -347,7 +347,7 @@
 		compatible = "rockchip,rk3588-uart", "ns16550";
 		reg = <0xfeb60000 0x100>;
 		interrupts = <GIC_SPI 334 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
-		clock-frequency = <24000000>;
+		clocks = <&cru_clk SCLK_UART3>;
 		reg-shift = <2>;
 		status = "disabled";
 	};
@@ -357,7 +357,8 @@
 		reg = <0xfeb70000 0x100>;
 		interrupts = <GIC_SPI 335 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
 		reg-shift = <2>;
-		/* Supply clock-frequency or clocks and current-speed before enabling. */
+		clocks = <&cru_clk SCLK_UART4>;
+		/* Supply current-speed before enabling. */
 		status = "disabled";
 	};
 
@@ -366,7 +367,8 @@
 		reg = <0xfeba0000 0x100>;
 		interrupts = <GIC_SPI 338 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
 		reg-shift = <2>;
-		/* Supply clock-frequency or clocks and current-speed before enabling. */
+		clocks = <&cru_clk SCLK_UART7>;
+		/* Supply current-speed before enabling. */
 		status = "disabled";
 	};
 
