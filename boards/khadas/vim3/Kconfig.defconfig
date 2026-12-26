@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_VIM3
+
+configdefault ETH_DRIVER
+	default y if DT_HAS_AMLOGIC_MESON_G12A_DWMAC_ENABLED
+
+endif # BOARD_VIM3

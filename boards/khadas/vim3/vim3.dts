@@ -15,6 +15,10 @@
 	compatible = "khadas,vim3", "amlogic,a311d";
 	model = "Khadas VIM3 Basic";
 
+	aliases {
+		ethernet0 = &ethmac;
+	};
+
 	chosen {
 		zephyr,sram = &sram0;
 		zephyr,console = &uart_ao;
@@ -64,4 +68,42 @@
 	pinctrl-0 = <&uart_ao_a_pins>;
 	pinctrl-names = "default";
 	status = "okay";
+};
+
+&periphs_pinctrl {
+	status = "okay";
+};
+
+&ethmac {
+	pinctrl-0 = <&eth_pins>, <&eth_rgmii_pins>;
+	pinctrl-names = "default";
+	phy-connection-type = "rgmii";
+	phy-handle = <&external_phy>;
+	tx-internal-delay-ps = <2000>;
+	zephyr,random-mac-address;
+	status = "okay";
+};
+
+&mdio0 {
+	status = "okay";
+
+	external_phy: ethernet-phy@0 {
+		compatible = "realtek,rtl8211f";
+		reg = <0>;
+		realtek,rgmii-delay = "none";
+	};
+};
+
+&eth_pins {
+	group1 {
+		bias-disable;
+		drive-strength-microamp = <4000>;
+	};
+};
+
+&eth_rgmii_pins {
+	group1 {
+		bias-disable;
+		drive-strength-microamp = <4000>;
+	};
 };
