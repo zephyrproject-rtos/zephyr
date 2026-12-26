@@ -6034,6 +6034,11 @@ int net_tcp_connect(struct net_context *context,
 
 	ret = tcp_start_handshake(conn);
 	if (ret < 0) {
+		/* No SYN was sent and tcp_start_handshake() took no reference: without this,
+		 * net_tcp_put() unrefs twice and the second unref hits whatever connection took
+		 * the freed slot.
+		 */
+		conn->in_connect = false;
 		goto out;
 	}
 
