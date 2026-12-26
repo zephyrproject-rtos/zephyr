@@ -8,6 +8,8 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/emul.h>
 #include <zephyr/drivers/emul_sensor.h>
+#include <zephyr/drivers/i2c.h>
+#include <zephyr/drivers/i2c_emul.h>
 #include <zephyr/drivers/spi.h>
 #include <zephyr/drivers/spi_emul.h>
 #include <zephyr/logging/log.h>
@@ -105,6 +107,32 @@ static int icm4268x_emul_io_spi(const struct emul *target, const struct spi_conf
 	return 0;
 }
 
+static int icm4268x_emul_transfer_i2c(const struct emul *target, struct i2c_msg *msgs,
+				      int num_msgs, int addr)
+{
+	struct icm4268x_emul_data *data = target->data;
+	uint8_t regn;
+
+	ARG_UNUSED(addr);
+	__ASSERT_NO_MSG(num_msgs > 0);
+	__ASSERT_NO_MSG((msgs[0].flags & I2C_MSG_READ) == 0);
+	__ASSERT_NO_MSG(msgs[0].len > 0);
+
+	regn = msgs[0].buf[0] & GENMASK(6, 0);
+
+	if (num_msgs > 1) {
+		/* Register address followed by a read */
+		__ASSERT_NO_MSG((msgs[1].flags & I2C_MSG_READ) != 0);
+		__ASSERT_NO_MSG(regn + msgs[1].len < NUM_REGS);
+		memcpy(msgs[1].buf, data->reg + regn, msgs[1].len);
+	} else if (msgs[0].len > 1) {
+		/* Register address followed by the value */
+		icm4268x_emul_handle_write(target, regn, msgs[0].buf[1]);
+	}
+
+	return 0;
+}
+
 static int icm4268x_emul_init(const struct emul *target, const struct device *parent)
 {
 	const struct icm4268x_emul_cfg *cfg = target->cfg;
@@ -118,6 +146,10 @@ static int icm4268x_emul_init(const struct emul *target, const struct device *pa
 
 static const struct spi_emul_api icm4268x_emul_spi_api = {
 	.io = icm4268x_emul_io_spi,
+};
+
+static const struct i2c_emul_api icm4268x_emul_i2c_api = {
+	.transfer = icm4268x_emul_transfer_i2c,
 };
 
 #define Q31_SCALE ((int64_t)INT32_MAX + 1)
@@ -422,16 +454,23 @@ static const struct emul_sensor_driver_api icm4268x_emul_sensor_driver_api = {
 #define ICM4268X_EMUL_WHO_AM_I(n)                                                                  \
 	COND_CODE_1(DT_INST_NODE_HAS_COMPAT(n, invensense_icm42686), (WHO_AM_I_ICM42686),         \
 		    (COND_CODE_1(DT_INST_NODE_HAS_COMPAT(n, invensense_iim42653),                  \
-				 (WHO_AM_I_IIM42653), (WHO_AM_I_ICM42688))))
+				 (WHO_AM_I_IIM42653),                                              \
+				 (COND_CODE_1(DT_INST_NODE_HAS_COMPAT(n, invensense_icm42602),     \
+					      (WHO_AM_I_ICM42602), (WHO_AM_I_ICM42688))))))
 
-#define ICM4268X_EMUL_SPI(n)                                                                       \
+/* The ICM-42688 and ICM-42602 select +-16 g and +-2000 dps with FS_SEL 0, the others double */
+#define ICM4268X_EMUL_FS_SEL0_LOW(n)                                                               \
+	(DT_INST_NODE_HAS_COMPAT(n, invensense_icm42688) ||                                        \
+	 DT_INST_NODE_HAS_COMPAT(n, invensense_icm42602))
+
+#define ICM4268X_EMUL(n)                                                                           \
 	static struct icm4268x_emul_data icm4268x_emul_data_##n;                                   \
 	static const struct icm4268x_emul_cfg icm4268x_emul_cfg_##n = {                            \
 		.who_am_i = ICM4268X_EMUL_WHO_AM_I(n),                                             \
-		.accel_fs_max_g = DT_INST_NODE_HAS_COMPAT(n, invensense_icm42688) ? 16U : 32U,     \
-		.gyro_fs_max_mdps =                                                                \
-			DT_INST_NODE_HAS_COMPAT(n, invensense_icm42688) ? 2000000U : 4000000U,     \
+		.accel_fs_max_g = ICM4268X_EMUL_FS_SEL0_LOW(n) ? 16U : 32U,                        \
+		.gyro_fs_max_mdps = ICM4268X_EMUL_FS_SEL0_LOW(n) ? 2000000U : 4000000U,            \
 	};                                                                                         \
-	ICM4268X_EMUL_DEFINE(n, icm4268x_emul_spi_api)
+	ICM4268X_EMUL_DEFINE(n, COND_CODE_1(DT_INST_ON_BUS(n, i2c), (icm4268x_emul_i2c_api),     \
+					    (icm4268x_emul_spi_api)))
 
-DT_INST_FOREACH_STATUS_OKAY(ICM4268X_EMUL_SPI)
+DT_INST_FOREACH_STATUS_OKAY(ICM4268X_EMUL)
