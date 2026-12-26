@@ -9,9 +9,11 @@
 #include <zephyr/ztest.h>
 
 #include <zephyr/bluetooth/bluetooth.h>
+#include <zephyr/bluetooth/direction.h>
 #include <zephyr/bluetooth/hci.h>
 #include <zephyr/sys/byteorder.h>
 #include <host/hci_core.h>
+#include <host/conn_internal.h>
 
 #include <bt_common.h>
 #include <bt_conn_common.h>
@@ -215,6 +217,26 @@ ZTEST(test_hci_set_conn_cte_rx_params, test_set_conn_cte_rx_params_disable_with_
 	zassert_equal(err, 0,
 		      "Unexpected error value for set iq sampling params disable with "
 		      "antenna ids pointing NULL");
+}
+
+static ZTEST(test_hci_set_conn_cte_rx_params, test_conn_cte_rx_enable_and_disable)
+{
+	const struct bt_df_conn_cte_rx_param params = {
+		.cte_types = BT_DF_CTE_TYPE_AOD_1US | BT_DF_CTE_TYPE_AOD_2US,
+	};
+	/* The connection exists in the Controller only */
+	struct bt_conn conn = {
+		.handle = g_conn_handle,
+		.type = BT_CONN_TYPE_LE,
+		.state = BT_CONN_CONNECTED,
+	};
+	int err;
+
+	err = bt_df_conn_cte_rx_enable(&conn, &params);
+	zexpect_equal(err, 0, "Failed to enable CTE RX (err %d)", err);
+
+	err = bt_df_conn_cte_rx_disable(&conn);
+	zexpect_equal(err, 0, "Failed to disable CTE RX (err %d)", err);
 }
 
 static void connection_setup(void *data)
