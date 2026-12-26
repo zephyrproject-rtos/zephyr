@@ -1,0 +1,10 @@
+/*
+ * Copyright (c) 2026 Nordic Semiconductor ASA
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Write block size of nRF54L RRAM */
+&flash0 {
+	write-block-size = <16>;
+};
