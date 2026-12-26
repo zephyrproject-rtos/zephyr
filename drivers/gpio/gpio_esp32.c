@@ -123,7 +123,7 @@ static int IRAM_ATTR gpio_esp32_config(const struct device *dev, gpio_pin_t pin,
 
 	key = irq_lock();
 
-#if SOC_RTCIO_INPUT_OUTPUT_SUPPORTED
+#if defined(SOC_RTCIO_INPUT_OUTPUT_SUPPORTED)
 	if (rtc_gpio_is_valid_gpio(io_pin)) {
 		rtcio_hal_function_select(rtc_io_num_map[io_pin], RTCIO_LL_FUNC_DIGITAL);
 	}
@@ -161,7 +161,7 @@ static int IRAM_ATTR gpio_esp32_config(const struct device *dev, gpio_pin_t pin,
 		if (gpio_pull) {
 			gpio_ll_pullup_en(&GPIO, io_pin);
 		}
-#if SOC_RTCIO_INPUT_OUTPUT_SUPPORTED
+#if defined(SOC_RTCIO_INPUT_OUTPUT_SUPPORTED)
 		if (rtcio_pull || rtcio_wakeup) {
 			rtc_gpio_pullup_en(io_pin);
 		}
@@ -170,7 +170,7 @@ static int IRAM_ATTR gpio_esp32_config(const struct device *dev, gpio_pin_t pin,
 		if (gpio_pull) {
 			gpio_ll_pullup_dis(&GPIO, io_pin);
 		}
-#if SOC_RTCIO_INPUT_OUTPUT_SUPPORTED
+#if defined(SOC_RTCIO_INPUT_OUTPUT_SUPPORTED)
 		if (rtcio_pull || rtcio_wakeup) {
 			rtc_gpio_pullup_dis(io_pin);
 		}
@@ -193,7 +193,7 @@ static int IRAM_ATTR gpio_esp32_config(const struct device *dev, gpio_pin_t pin,
 		if (gpio_pull) {
 			gpio_ll_pulldown_en(&GPIO, io_pin);
 		}
-#if SOC_RTCIO_INPUT_OUTPUT_SUPPORTED
+#if defined(SOC_RTCIO_INPUT_OUTPUT_SUPPORTED)
 		if (rtcio_pull || rtcio_wakeup) {
 			rtc_gpio_pulldown_en(io_pin);
 		}
@@ -202,7 +202,7 @@ static int IRAM_ATTR gpio_esp32_config(const struct device *dev, gpio_pin_t pin,
 		if (gpio_pull) {
 			gpio_ll_pulldown_dis(&GPIO, io_pin);
 		}
-#if SOC_RTCIO_INPUT_OUTPUT_SUPPORTED
+#if defined(SOC_RTCIO_INPUT_OUTPUT_SUPPORTED)
 		if (rtcio_pull || rtcio_wakeup) {
 			rtc_gpio_pulldown_dis(io_pin);
 		}
@@ -228,7 +228,7 @@ static int IRAM_ATTR gpio_esp32_config(const struct device *dev, gpio_pin_t pin,
 				gpio_ll_set_drive_capability(cfg->gpio_base, io_pin,
 							     GPIO_DRIVE_CAP_3);
 			} else {
-#if SOC_RTCIO_INPUT_OUTPUT_SUPPORTED
+#if defined(SOC_RTCIO_INPUT_OUTPUT_SUPPORTED)
 				rtcio_hal_set_drive_capability(rtc_io_num_map[io_pin],
 							       GPIO_DRIVE_CAP_3);
 #endif
@@ -239,7 +239,7 @@ static int IRAM_ATTR gpio_esp32_config(const struct device *dev, gpio_pin_t pin,
 				gpio_ll_set_drive_capability(cfg->gpio_base, io_pin,
 							     GPIO_DRIVE_CAP_0);
 			} else {
-#if SOC_RTCIO_INPUT_OUTPUT_SUPPORTED
+#if defined(SOC_RTCIO_INPUT_OUTPUT_SUPPORTED)
 				rtcio_hal_set_drive_capability(rtc_io_num_map[io_pin],
 							       GPIO_DRIVE_CAP_0);
 #endif
