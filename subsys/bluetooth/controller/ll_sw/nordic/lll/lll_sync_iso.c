@@ -212,6 +212,7 @@ static int prepare_cb_common(struct lll_prepare_param *p)
 	uint8_t crc_init[3];
 	struct ull_hdr *ull;
 	uint32_t remainder;
+	uint8_t max_len;
 	uint32_t hcto;
 	uint32_t ret;
 	uint8_t phy;
@@ -351,6 +352,11 @@ static int prepare_cb_common(struct lll_prepare_param *p)
 	node_rx = ull_iso_pdu_rx_alloc_peek(1U);
 	LL_ASSERT_DBG(node_rx);
 
+	/* Receive no more than the rx node has room for, whatever the Max_PDU
+	 * of the BIG is. A longer PDU is cut off by the radio and discarded.
+	 */
+	max_len = MIN(lll->max_pdu, LL_BIS_OCTETS_RX_MAX);
+
 	/* Encryption */
 	if (IS_ENABLED(CONFIG_BT_CTLR_BROADCAST_ISO_ENC) &&
 	    lll->enc) {
@@ -367,7 +373,7 @@ static int prepare_cb_common(struct lll_prepare_param *p)
 						 phy,
 						 RADIO_PKT_CONF_CTE_DISABLED);
 		radio_pkt_configure(RADIO_PKT_CONF_LENGTH_8BIT,
-				    (lll->max_pdu + PDU_MIC_SIZE), pkt_flags);
+				    (max_len + PDU_MIC_SIZE), pkt_flags);
 		radio_pkt_rx_set(radio_ccm_iso_rx_pkt_set(&lll->ccm_rx, phy,
 							  RADIO_PKT_CONF_PDU_TYPE_BIS,
 							  node_rx->pdu));
@@ -377,7 +383,7 @@ static int prepare_cb_common(struct lll_prepare_param *p)
 		pkt_flags = RADIO_PKT_CONF_FLAGS(RADIO_PKT_CONF_PDU_TYPE_BIS,
 						 phy,
 						 RADIO_PKT_CONF_CTE_DISABLED);
-		radio_pkt_configure(RADIO_PKT_CONF_LENGTH_8BIT, lll->max_pdu,
+		radio_pkt_configure(RADIO_PKT_CONF_LENGTH_8BIT, max_len,
 				    pkt_flags);
 		radio_pkt_rx_set(node_rx->pdu);
 	}
@@ -794,7 +800,7 @@ static void isr_rx(void *param)
 			 * maximum receive data length used to setup the radio
 			 * packet reception.
 			 */
-			if (pdu->len > lll->max_pdu) {
+			if (pdu->len > MIN(lll->max_pdu, LL_BIS_OCTETS_RX_MAX)) {
 				goto isr_rx_done;
 			}
 
@@ -1043,7 +1049,7 @@ isr_rx_interleaved:
 			stream_handle = lll->stream_handle[stream_curr];
 			sync_stream = ull_sync_iso_lll_stream_get(stream_handle);
 			if (sync_stream->bis_index <= lll->num_bis) {
-				uint8_t payload_offset;
+				uint16_t payload_offset;
 				uint8_t payload_index;
 
 				lll->bis_curr = sync_stream->bis_index;
@@ -1651,11 +1657,6 @@ static uint16_t payload_index_get(const struct lll_sync_iso *lll)
 	uint16_t payload_index;
 
 	if (lll->ptc_curr) {
-		/* FIXME: Do not remember why ptc is 4 bits, it should be 5 bits as ptc is a
-		 *        running buffer offset related to nse.
-		 *        Fix ptc and ptc_curr definitions, until then there is an assertion
-		 *        check when ptc is calculated in ptc_calc function.
-		 */
 		uint8_t ptx_idx = lll->ptc_curr - 1U; /* max. nse 5 bits */
 		uint8_t ptx_payload_idx;
 		uint16_t ptx_group_mult;
