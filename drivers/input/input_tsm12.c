@@ -74,7 +74,7 @@ static void tsm12_work_handler(struct k_work *work)
 				DIV_ROUND_UP(config->num_codes, TSM12_CH_PER_OUTPUT));
 	if (ret < 0) {
 		LOG_ERR("Failed to read output registers: %d", ret);
-		k_work_reschedule(dwork, K_MSEC(CONFIG_INPUT_TSM12_PERIOD_MS));
+		input_work_reschedule(dwork, K_MSEC(CONFIG_INPUT_TSM12_PERIOD_MS));
 		return;
 	}
 
@@ -99,7 +99,7 @@ static void tsm12_work_handler(struct k_work *work)
 
 	/* The interrupt only signals touches, so poll until every channel is released */
 	if ((config->int_gpio.port == NULL) || (pressed != 0U)) {
-		k_work_reschedule(dwork, K_MSEC(CONFIG_INPUT_TSM12_PERIOD_MS));
+		input_work_reschedule(dwork, K_MSEC(CONFIG_INPUT_TSM12_PERIOD_MS));
 	}
 }
 
@@ -110,7 +110,7 @@ static void tsm12_isr(const struct device *port, struct gpio_callback *cb, uint3
 	ARG_UNUSED(port);
 	ARG_UNUSED(pins);
 
-	k_work_reschedule(&data->work, K_NO_WAIT);
+	input_work_reschedule(&data->work, K_NO_WAIT);
 }
 
 static int tsm12_init_chip(const struct device *dev)
@@ -214,7 +214,7 @@ static int tsm12_init(const struct device *dev)
 	}
 
 	/* Also picks up a touch already in progress in interrupt mode */
-	k_work_schedule(&data->work, K_NO_WAIT);
+	input_work_schedule(&data->work, K_NO_WAIT);
 
 	return 0;
 }
