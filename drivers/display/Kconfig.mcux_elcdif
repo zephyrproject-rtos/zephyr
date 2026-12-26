@@ -45,6 +45,8 @@ config MCUX_ELCDIF_START_ON_INIT
 	help
 	  Optionally start the ELCDIF display driver from the initialization step,
 	  which can be required for some connected display controllers to function properly.
+	  When disabled, RGB mode configuration and startup are deferred until the first
+	  display write so a connected MIPI DSI panel can be initialized before video starts.
 
 config MCUX_ELCDIF_PXP
 	bool "Use PXP for display rotation"
