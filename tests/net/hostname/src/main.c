@@ -305,15 +305,16 @@ static void *test_iface_setup(void)
 
 static int bytes_from_hostname_unique(uint8_t *buf, int buf_len, const char *src)
 {
+	size_t src_len = strlen(src);
 	unsigned int i;
 
 	(void)memset(buf, 0, buf_len);
 
-	if ((2 * buf_len) < strlen(src)) {
+	if ((2 * buf_len) < src_len) {
 		return -ENOMEM;
 	}
 
-	for (i = 0U; i < strlen(src); i++) {
+	for (i = 0U; i < src_len; i++) {
 		buf[i/2] <<= 4;
 
 		if (src[i] >= '0' && src[i] <= '9') {
