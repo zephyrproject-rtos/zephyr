@@ -1029,6 +1029,16 @@ OPAMP
   without device runtime PM are unaffected: the device is resumed at init and the instance comes
   up enabled as before. (:github:`122135`)
 
+OTP
+===
+
+* Out-of-tree RT7xx devicetrees that set the OCOTP ``reg`` size to ``0x7a0``
+  should use ``0x1000`` instead to cover the controller registers. The accessible
+  shadow range is unchanged.
+* Replace explicit ``CONFIG_OTP_NXP_RT7XX_OCOTP`` settings in application or board
+  configurations with :kconfig:option:`CONFIG_OTP_NXP_RTXXX_OCOTP`. The
+  :dtcompatible:`nxp,rt7xx-ocotp` compatible is unchanged.
+
 PCIe
 ====
 

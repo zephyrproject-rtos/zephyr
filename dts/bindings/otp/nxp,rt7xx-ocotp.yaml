@@ -10,9 +10,9 @@ description: |
   series SoCs. The OCOTP module provides access to on-chip fuse memory
   via memory-mapped shadow registers.
 
+  The reg property describes the full controller register window.
   The OTP driver API uses byte addressing, while the OCOTP peripheral
-  has 32-bit wide shadow registers. The reg property size determines
-  the accessible OTP memory range. The driver handles the conversion
+  has 32-bit wide shadow registers. The driver handles the conversion
   between byte addresses and register indices internally.
 
 compatible: "nxp,rt7xx-ocotp"
@@ -27,7 +27,7 @@ examples:
   - |
     ocotp: ocotp@18000 {
             compatible = "nxp,rt7xx-ocotp";
-            reg = <0x18000 0x7a0>;
+            reg = <0x18000 0x1000>;
             status = "okay";
 
             nvmem-layout {

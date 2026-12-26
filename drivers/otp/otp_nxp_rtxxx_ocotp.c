@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 NXP
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -7,20 +7,22 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/otp.h>
 #include <zephyr/logging/log.h>
-#include <zephyr/sys/clock.h>
+#include <zephyr/sys/util.h>
 #include <soc.h>
 
-#define DT_DRV_COMPAT nxp_rt7xx_ocotp
+#if defined(CONFIG_SOC_SERIES_IMXRT7XX)
+#include <zephyr/sys/clock.h>
+#endif
 
-LOG_MODULE_REGISTER(nxp_ocotp, CONFIG_OTP_LOG_LEVEL);
+LOG_MODULE_REGISTER(nxp_rtxxx_ocotp, CONFIG_OTP_LOG_LEVEL);
 
 #define OCOTP_WR_UNLOCK_KEY  0x3E77U
 #define OCOTP_BUSY_TIMEOUT_US 100000U
 #define OCOTP_WRITE_POSTAMBLE_US 2U
+#define OCOTP_SHADOW_SIZE SIZEOF_FIELD(OCOTP_Type, OTP_SHADOW)
 
 struct nxp_ocotp_config {
 	DEVICE_MMIO_ROM;
-	uint32_t size;
 };
 
 struct nxp_ocotp_data {
@@ -51,8 +53,7 @@ static inline void nxp_ocotp_unlock(const struct device *dev)
 	}
 }
 
-static bool nxp_ocotp_range_is_valid(const struct nxp_ocotp_config *config, off_t offset,
-				     size_t len)
+static bool nxp_ocotp_range_is_valid(size_t size, off_t offset, size_t len)
 {
 	size_t start;
 
@@ -62,10 +63,10 @@ static bool nxp_ocotp_range_is_valid(const struct nxp_ocotp_config *config, off_
 
 	start = (size_t)offset;
 
-	return start <= config->size && len <= config->size - start;
+	return start <= size && len <= size - start;
 }
 
-#if defined(CONFIG_OTP_PROGRAM)
+#if defined(CONFIG_OTP_PROGRAM) && defined(CONFIG_SOC_SERIES_IMXRT7XX)
 static int nxp_ocotp_wait_busy(OCOTP_Type *base)
 {
 	k_timepoint_t timeout = sys_timepoint_calc(K_USEC(OCOTP_BUSY_TIMEOUT_US));
@@ -139,48 +140,45 @@ static int nxp_ocotp_reload_shadow_registers(OCOTP_Type *base)
 
 	return 0;
 }
-#endif /* CONFIG_OTP_PROGRAM */
+#endif /* CONFIG_OTP_PROGRAM && CONFIG_SOC_SERIES_IMXRT7XX */
 
 static int nxp_ocotp_read(const struct device *dev, off_t offset, void *buf, size_t len)
 {
-	const struct nxp_ocotp_config *config = dev->config;
 	OCOTP_Type *base = nxp_ocotp_get_base(dev);
 	uint8_t *buf_u8 = buf;
-	uint32_t addr;
-	size_t part, skip;
+	size_t addr, part, skip;
 	uint32_t raw;
 
 	if (buf == NULL) {
 		return -EINVAL;
 	}
 
-	if (!nxp_ocotp_range_is_valid(config, offset, len)) {
-		LOG_ERR("Read out of range (offset=0x%lx len=0x%zx size=0x%x)",
-			offset, len, config->size);
+	if (!nxp_ocotp_range_is_valid(OCOTP_SHADOW_SIZE, offset, len)) {
+		LOG_ERR("Read out of range (offset=0x%lx len=0x%zx size=0x%zx)",
+			offset, len, OCOTP_SHADOW_SIZE);
 		return -EINVAL;
 	}
 
 	/* Compute the word index and byte offset within the first word */
-	addr = offset / sizeof(uint32_t);
-	skip = offset % sizeof(uint32_t);
+	addr = (size_t)offset / sizeof(uint32_t);
+	skip = (size_t)offset % sizeof(uint32_t);
 
 	nxp_ocotp_lock(dev);
 
-	while (len > 0) {
+	while (len > 0U) {
 		/* Read directly from the shadow register */
 		raw = base->OTP_SHADOW[addr];
 
-		part = MIN(len + skip, sizeof(uint32_t));
-		part -= skip;
+		part = MIN(len, sizeof(raw) - skip);
 
-		memcpy(buf_u8, (uint8_t *)&raw + skip, part);
+		memcpy(buf_u8, (const uint8_t *)&raw + skip, part);
 		buf_u8 += part;
 
 		addr++;
 		len -= part;
 
 		/* skip is only relevant for the first word */
-		skip = 0;
+		skip = 0U;
 	}
 
 	nxp_ocotp_unlock(dev);
@@ -188,10 +186,16 @@ static int nxp_ocotp_read(const struct device *dev, off_t offset, void *buf, siz
 	return 0;
 }
 
-#if defined(CONFIG_OTP_PROGRAM)
+#if defined(CONFIG_OTP_PROGRAM) && defined(CONFIG_SOC_SERIES_IMXRT7XX)
+/*
+ * RT7xx programming requests retain the original 0x7a0-byte address limit.
+ * This is not a count of writable fuse words: reserved fields and write locks
+ * still restrict what can be programmed.
+ */
+#define OCOTP_PROGRAM_SIZE 0x7a0U
+
 static int nxp_ocotp_program(const struct device *dev, off_t offset, const void *buf, size_t len)
 {
-	const struct nxp_ocotp_config *config = dev->config;
 	OCOTP_Type *base = nxp_ocotp_get_base(dev);
 	const uint8_t *buf_u8 = buf;
 	uint32_t addr, data;
@@ -206,9 +210,8 @@ static int nxp_ocotp_program(const struct device *dev, off_t offset, const void 
 		return -EINVAL;
 	}
 
-	if (!nxp_ocotp_range_is_valid(config, offset, len)) {
-		LOG_ERR("Program out of range (offset=0x%lx len=0x%zx size=0x%x)",
-			offset, len, config->size);
+	if (!nxp_ocotp_range_is_valid(OCOTP_PROGRAM_SIZE, offset, len)) {
+		LOG_ERR("Program out of range (offset=0x%lx len=0x%zx)", offset, len);
 		return -EINVAL;
 	}
 
@@ -217,9 +220,9 @@ static int nxp_ocotp_program(const struct device *dev, off_t offset, const void 
 
 	nxp_ocotp_lock(dev);
 
-	while (len > 0) {
+	while (len > 0U) {
 		ret = nxp_ocotp_wait_busy(base);
-		if (ret) {
+		if (ret < 0) {
 			nxp_ocotp_unlock(dev);
 			return ret;
 		}
@@ -234,7 +237,7 @@ static int nxp_ocotp_program(const struct device *dev, off_t offset, const void 
 		base->HW_OCOTP_WRITE_DATA = data;
 
 		ret = nxp_ocotp_wait_busy(base);
-		if (ret) {
+		if (ret < 0) {
 			nxp_ocotp_unlock(dev);
 			return ret;
 		}
@@ -278,11 +281,11 @@ static int nxp_ocotp_program(const struct device *dev, off_t offset, const void 
 
 	return 0;
 }
-#endif /* CONFIG_OTP_PROGRAM */
+#endif /* CONFIG_OTP_PROGRAM && CONFIG_SOC_SERIES_IMXRT7XX */
 
 static DEVICE_API(otp, nxp_ocotp_api) = {
 	.read = nxp_ocotp_read,
-#if defined(CONFIG_OTP_PROGRAM)
+#if defined(CONFIG_OTP_PROGRAM) && defined(CONFIG_SOC_SERIES_IMXRT7XX)
 	.program = nxp_ocotp_program,
 #endif
 };
@@ -298,24 +301,48 @@ static int nxp_ocotp_init(const struct device *dev)
 	base = nxp_ocotp_get_base(dev);
 
 	/* Verify that fuses have been loaded into shadow registers */
-	if (!(base->HW_OCOTP_STATUS & OCOTP_HW_OCOTP_STATUS_FUSE_LATCHED_MASK)) {
-		LOG_ERR("OTP fuses not latched into shadow registers");
+#if defined(CONFIG_SOC_SERIES_IMXRT7XX)
+	if ((base->HW_OCOTP_STATUS & OCOTP_HW_OCOTP_STATUS_FUSE_LATCHED_MASK) == 0U) {
+		LOG_ERR("OCOTP fuses are not latched into shadow registers");
 		return -EIO;
 	}
+#else
+	if ((base->OTP_STATUS & OCOTP_OTP_STATUS_FUSE_LATCHED_MASK) == 0U) {
+		LOG_ERR("OCOTP fuse shadows are not latched");
+		return -EIO;
+	}
+	if ((base->OTP_STATUS & OCOTP_OTP_STATUS_DED_RELOAD_MASK) != 0U) {
+		LOG_ERR("OCOTP shadow reload detected an uncorrectable ECC error");
+		return -EIO;
+	}
+#endif
 
 	return 0;
 }
 
 #define NXP_OCOTP_INIT(inst)								\
+	BUILD_ASSERT(DT_INST_REG_SIZE(inst) >= sizeof(OCOTP_Type),			\
+		     "OCOTP MMIO region does not cover the hardware registers");		\
 	static struct nxp_ocotp_data nxp_ocotp_##inst##_data;				\
 											\
 	static const struct nxp_ocotp_config nxp_ocotp_##inst##_config = {		\
 		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(inst)),				\
-		.size = DT_INST_REG_SIZE(inst),						\
 	};										\
 											\
 	DEVICE_DT_INST_DEFINE(inst, nxp_ocotp_init, NULL, &nxp_ocotp_##inst##_data,	\
 			      &nxp_ocotp_##inst##_config, PRE_KERNEL_1,			\
 			      CONFIG_OTP_INIT_PRIORITY, &nxp_ocotp_api);
 
+#define DT_DRV_COMPAT nxp_rt5xx_ocotp
 DT_INST_FOREACH_STATUS_OKAY(NXP_OCOTP_INIT)
+#undef DT_DRV_COMPAT
+
+#define DT_DRV_COMPAT nxp_rt6xx_ocotp
+DT_INST_FOREACH_STATUS_OKAY(NXP_OCOTP_INIT)
+#undef DT_DRV_COMPAT
+
+#define DT_DRV_COMPAT nxp_rt7xx_ocotp
+DT_INST_FOREACH_STATUS_OKAY(NXP_OCOTP_INIT)
+#undef DT_DRV_COMPAT
+
+#undef NXP_OCOTP_INIT
