@@ -28,7 +28,7 @@ const struct modem_chat_script_chat modem_chat_empty_script_chats[0];
 
 #define MODEM_CHAT_SCRIPT_STATE_RUNNING_BIT (0)
 
-#if defined(CONFIG_LOG) && (CONFIG_MODEM_MODULES_LOG_LEVEL == LOG_LEVEL_DBG)
+#if defined(CONFIG_LOG) && (CONFIG_MODEM_MODULES_LOG_LEVEL >= LOG_LEVEL_INF)
 
 static char log_buffer[CONFIG_MODEM_CHAT_LOG_BUFFER_SIZE];
 
@@ -99,7 +99,7 @@ static void modem_chat_log_received_command(struct modem_chat *chat)
 	log_buffer_pos = log_buffer_pos == 0 ? log_buffer_pos : log_buffer_pos - 1;
 	log_buffer[log_buffer_pos] = '\0';
 
-	LOG_DBG("%s", log_buffer);
+	LOG_INF("%s", log_buffer);
 #endif
 }
 
@@ -288,7 +288,7 @@ static void modem_chat_script_next(struct modem_chat *chat, bool initial)
 
 	/* Continue script */
 	if (modem_chat_script_chat_has_request(chat)) {
-		LOG_DBG("sending: %.*s", script_chat->request_size, script_chat->request);
+		LOG_INF("sending: %.*s", script_chat->request_size, script_chat->request);
 		modem_chat_script_clear_response_matches(chat);
 		modem_chat_script_send(chat);
 	} else if (modem_chat_script_chat_has_matches(chat)) {
