@@ -668,6 +668,46 @@ static uint32_t get_frame_default_interval(const struct uvc_frame_common_descrip
 	return max_interval;
 }
 
+static int get_frame_interval_data(const struct uvc_frame_common_descriptor *frame_ptr,
+				   uint8_t *interval_type, const uint8_t **interval_data)
+{
+	if (frame_ptr == NULL || interval_type == NULL || interval_data == NULL) {
+		return -EINVAL;
+	}
+
+	if (frame_ptr->bLength < UVC_FRAME_DESC_MIN_SIZE_WITH_INTERVAL) {
+		LOG_ERR("Frame descriptor too short for interval data");
+		return -EINVAL;
+	}
+
+	if (frame_ptr->bDescriptorSubtype == UVC_VS_FRAME_FRAME_BASED) {
+		const struct uvc_frame_framebased_continuous_descriptor *fb_desc =
+			(const void *)frame_ptr;
+
+		*interval_type = fb_desc->bFrameIntervalType;
+		*interval_data = ((const uint8_t *)frame_ptr) +
+				 offsetof(struct uvc_frame_framebased_continuous_descriptor,
+					  bFrameIntervalType) +
+				 1;
+	} else if (frame_ptr->bDescriptorSubtype == UVC_VS_FRAME_UNCOMPRESSED ||
+		   frame_ptr->bDescriptorSubtype == UVC_VS_FRAME_MJPEG) {
+		/* For both uncompressed and MJPEG, the structure layout is the same */
+		const struct uvc_frame_uncomp_discrete_descriptor *discrete_desc =
+			(const void *)frame_ptr;
+
+		*interval_type = discrete_desc->bFrameIntervalType;
+		*interval_data = ((const uint8_t *)frame_ptr) +
+				 offsetof(struct uvc_frame_uncomp_discrete_descriptor,
+					  bFrameIntervalType) +
+				 1;
+	} else {
+		LOG_ERR("Unsupported frame descriptor subtype: %u", frame_ptr->bDescriptorSubtype);
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
 /* Find matching frame in specific format type */
 static int find_frame_in_format(const struct uvc_format_common_descriptor *format_header,
 				const uint16_t target_width, const uint16_t target_height,
@@ -1255,39 +1295,77 @@ static int set_format(struct uvc_host_data *const host_data,
 }
 
 /* Set UVC device frame rate */
-static int set_frame_rate(const struct device *dev, uint32_t fps)
+static int set_frame_rate(const struct device *dev, uint32_t frmival_us)
 {
 	struct uvc_host_data *const host_data = dev->data;
+	const struct uvc_frame_common_descriptor *frame_ptr = host_data->current_format.frame_ptr;
 	const struct usb_if_descriptor *stream_iface;
 	struct video_frmival_enum fie = {0};
+	const uint8_t *interval_data = NULL;
+	uint8_t interval_type = 0;
 	uint32_t best_frmival = 0;
 	uint32_t byte_per_sec = 0;
 	uint32_t target_frmival = 0;
 	int ret;
 
-	if (fps == 0) {
+	if (frmival_us == 0U || frmival_us > UINT32_MAX / 10U) {
 		return -EINVAL;
 	}
 
 	/* target_frmival in 100ns */
-	target_frmival = (NSEC_PER_SEC / 100) / fps;
+	target_frmival = frmival_us * 10U;
 
-	if (host_data->current_format.frmival_100ns == target_frmival) {
-		LOG_DBG("Frame rate already set to %u fps", fps);
+	if (host_data->current_format.frmival_100ns / 10U == frmival_us) {
+		LOG_DBG("Frame interval already set to %u us", frmival_us);
 		return 0;
 	}
 
-	fie.discrete.numerator = target_frmival;
-	fie.discrete.denominator = NSEC_PER_SEC / 100;
+	ret = get_frame_interval_data(frame_ptr, &interval_type, &interval_data);
+	if (ret != 0) {
+		return ret;
+	}
 
-	video_closest_frmival(dev, &fie);
+	if (interval_type == 0U) {
+		struct video_frmival_stepwise stepwise;
 
-	best_frmival =
-		(fie.discrete.numerator * (NSEC_PER_SEC / 100ULL)) / fie.discrete.denominator;
+		if (frame_ptr->bLength < UVC_FRAME_DESC_MIN_SIZE_STEPWISE) {
+			LOG_ERR("Frame descriptor too short for stepwise intervals");
+			return -EINVAL;
+		}
+
+		stepwise.min = sys_get_le32(interval_data);
+		stepwise.max = sys_get_le32(interval_data + 4);
+		stepwise.step = sys_get_le32(interval_data + 8);
+		if (stepwise.step == 0U) {
+			LOG_ERR("Invalid stepwise frame interval step: 0");
+			return -EINVAL;
+		}
+
+		ret = video_closest_frmival_stepwise(&stepwise, target_frmival, &best_frmival);
+		if (ret != 0) {
+			return ret;
+		}
+	} else {
+		fie.discrete = frmival_us;
+
+		ret = video_closest_frmival(dev, &fie);
+		if (ret != 0) {
+			return ret;
+		}
+
+		if (fie.index >= interval_type ||
+		    frame_ptr->bLength <
+			    (UVC_FRAME_DESC_MIN_SIZE_WITH_INTERVAL + interval_type * 4)) {
+			LOG_ERR("Invalid discrete frame interval index %u", fie.index);
+			return -EINVAL;
+		}
+
+		best_frmival = sys_get_le32(interval_data + fie.index * 4);
+	}
 
 	LOG_DBG("Selected frame interval index: %u, interval: %u (100ns units)", fie.index,
 		best_frmival);
-	LOG_INF("Setting frame rate: %u fps -> %u fps", fps, (NSEC_PER_SEC / 100) / best_frmival);
+	LOG_INF("Setting frame interval: %u us -> %u us", frmival_us, best_frmival / 10U);
 
 	k_mutex_lock(&host_data->lock, K_FOREVER);
 
@@ -1734,49 +1812,26 @@ cleanup:
 static int enum_frame_intervals(const struct uvc_frame_common_descriptor *frame_ptr,
 				struct video_frmival_enum *frmival_enum)
 {
-	const struct uvc_frame_framebased_continuous_descriptor *fb_desc;
-	const struct uvc_frame_uncomp_discrete_descriptor *discrete_desc;
 	const uint8_t *interval_data = NULL;
 	uint8_t interval_type = 0;
 	uint8_t num_intervals = 0;
+	int ret;
 
-	if ((frame_ptr == NULL) || (frmival_enum == NULL)) {
+	if (frmival_enum == NULL) {
 		return -EINVAL;
 	}
 
-	if (frame_ptr->bLength < UVC_FRAME_DESC_MIN_SIZE_WITH_INTERVAL) {
-		LOG_ERR("Frame descriptor too short for interval data");
-		return -EINVAL;
-	}
-
-	if (frame_ptr->bDescriptorSubtype == UVC_VS_FRAME_FRAME_BASED) {
-		fb_desc = (const void *)frame_ptr;
-
-		interval_type = fb_desc->bFrameIntervalType;
-		interval_data = ((const uint8_t *)frame_ptr) +
-				offsetof(struct uvc_frame_framebased_continuous_descriptor,
-					 bFrameIntervalType) +
-				1;
-	} else if (frame_ptr->bDescriptorSubtype == UVC_VS_FRAME_UNCOMPRESSED ||
-		   frame_ptr->bDescriptorSubtype == UVC_VS_FRAME_MJPEG) {
-		/* For both uncompressed and MJPEG, the structure layout is the same */
-		discrete_desc = (const void *)frame_ptr;
-
-		interval_type = discrete_desc->bFrameIntervalType;
-
-		interval_data =
-			((const uint8_t *)frame_ptr) +
-			offsetof(struct uvc_frame_uncomp_discrete_descriptor, bFrameIntervalType) +
-			1;
-	} else {
-		LOG_ERR("Unsupported frame descriptor subtype: %u", frame_ptr->bDescriptorSubtype);
-		return -EINVAL;
+	ret = get_frame_interval_data(frame_ptr, &interval_type, &interval_data);
+	if (ret != 0) {
+		return ret;
 	}
 
 	LOG_DBG("Enumerating frame intervals: frame_index=%u, interval_type=%u, fie_index=%u",
 		frame_ptr->bFrameIndex, interval_type, frmival_enum->index);
 
 	if (interval_type == 0) {
+		uint32_t step_100ns;
+
 		/* Continuous (stepwise) frame intervals */
 		if (frmival_enum->index > 0) {
 			return -EINVAL;
@@ -1787,17 +1842,20 @@ static int enum_frame_intervals(const struct uvc_frame_common_descriptor *frame_
 			return -EINVAL;
 		}
 
-		frmival_enum->type = VIDEO_FRMIVAL_TYPE_STEPWISE;
-		frmival_enum->stepwise.min.numerator = sys_get_le32(interval_data);
-		frmival_enum->stepwise.min.denominator = (NSEC_PER_SEC / 100);
-		frmival_enum->stepwise.max.numerator = sys_get_le32(interval_data + 4);
-		frmival_enum->stepwise.max.denominator = (NSEC_PER_SEC / 100);
-		frmival_enum->stepwise.step.numerator = sys_get_le32(interval_data + 8);
-		frmival_enum->stepwise.step.denominator = (NSEC_PER_SEC / 100);
+		step_100ns = sys_get_le32(interval_data + 8);
+		if (step_100ns == 0U) {
+			LOG_ERR("Invalid stepwise frame interval step: 0");
+			return -EINVAL;
+		}
 
-		LOG_DBG("Stepwise intervals: min=%u, max=%u, step=%u (100ns)",
-			frmival_enum->stepwise.min.numerator, frmival_enum->stepwise.max.numerator,
-			frmival_enum->stepwise.step.numerator);
+		frmival_enum->type = VIDEO_FRMIVAL_TYPE_STEPWISE;
+		frmival_enum->stepwise.min = sys_get_le32(interval_data) / 10U;
+		frmival_enum->stepwise.max = sys_get_le32(interval_data + 4) / 10U;
+		frmival_enum->stepwise.step = MAX(step_100ns / 10U, 1U);
+
+		LOG_DBG("Stepwise intervals: min=%u, max=%u, step=%u us",
+			frmival_enum->stepwise.min, frmival_enum->stepwise.max,
+			frmival_enum->stepwise.step);
 
 	} else {
 		/* Discrete frame intervals */
@@ -1815,12 +1873,11 @@ static int enum_frame_intervals(const struct uvc_frame_common_descriptor *frame_
 		}
 
 		frmival_enum->type = VIDEO_FRMIVAL_TYPE_DISCRETE;
-		frmival_enum->discrete.numerator =
-			sys_get_le32(interval_data + frmival_enum->index * 4);
-		frmival_enum->discrete.denominator = (NSEC_PER_SEC / 100);
+		frmival_enum->discrete =
+			sys_get_le32(interval_data + frmival_enum->index * 4) / 10;
 
-		LOG_DBG("Discrete interval[%u]: %u (100ns units)", frmival_enum->index,
-			frmival_enum->discrete.numerator);
+		LOG_DBG("Discrete interval[%u]: %u us", frmival_enum->index,
+			frmival_enum->discrete);
 	}
 
 	return 0;
@@ -2518,35 +2575,34 @@ static int usbh_uvc_get_caps(const struct device *dev, struct video_caps *const 
 }
 
 /* Set frame interval (frame rate) */
-static int usbh_uvc_set_frmival(const struct device *dev, struct video_frmival *const frmival)
+static int usbh_uvc_set_frmival(const struct device *dev, uint32_t *const frmival)
 {
 	struct uvc_host_data *host_data = dev->data;
-	uint32_t fps;
 	int ret;
 
 	if (!atomic_test_bit(&host_data->device_flags, UVC_DEVICE_FLAG_CONNECTED)) {
 		return -ENODEV;
 	}
 
-	if (frmival->numerator == 0 || frmival->denominator == 0) {
+	if (*frmival == 0U) {
 		return -EINVAL;
 	}
 
-	fps = frmival->denominator / frmival->numerator;
-
-	ret = set_frame_rate(dev, fps);
+	ret = set_frame_rate(dev, *frmival);
 	if (ret != 0) {
 		LOG_ERR("Failed to set UVC frame rate: %d", ret);
+		return ret;
 	}
 
-	return ret;
+	*frmival = host_data->current_format.frmival_100ns / 10;
+
+	return 0;
 }
 
 /* Get current frame interval */
-static int usbh_uvc_get_frmival(const struct device *dev, struct video_frmival *const frmival)
+static int usbh_uvc_get_frmival(const struct device *dev, uint32_t *const frmival)
 {
 	struct uvc_host_data *host_data = dev->data;
-	uint32_t fps;
 
 	if (!atomic_test_bit(&host_data->device_flags, UVC_DEVICE_FLAG_CONNECTED)) {
 		return -ENODEV;
@@ -2558,12 +2614,9 @@ static int usbh_uvc_get_frmival(const struct device *dev, struct video_frmival *
 		return -EINVAL;
 	}
 
-	fps = (NSEC_PER_SEC / 100) / host_data->current_format.frmival_100ns;
-	frmival->numerator = 1;
-	frmival->denominator = fps;
+	*frmival = host_data->current_format.frmival_100ns / 10;
 
-	LOG_DBG("Current frame interval: %u/%u (fps=%u)", frmival->numerator, frmival->denominator,
-		fps);
+	LOG_DBG("Current frame interval: %u us", *frmival);
 
 	return 0;
 }

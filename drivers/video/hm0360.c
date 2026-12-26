@@ -38,10 +38,7 @@ struct hm0360_data {
 	uint16_t cur_frmrate;
 };
 
-struct video_frmival default_frmival = {
-	.numerator = 1,
-	.denominator = 15
-};
+static uint32_t default_frmival = USEC_PER_SEC / 15;
 
 enum {
 	HM0360_60_FPS,
@@ -616,37 +613,39 @@ static int hm0360_get_fmt(const struct device *dev, struct video_format *fmt)
 
 int hm0360_enum_frmival(const struct device *dev, struct video_frmival_enum *fie)
 {
+	uint32_t fps;
+
 	switch (fie->index) {
 	case HM0360_60_FPS:
-		fie->discrete.denominator = 60;
+		fps = 60;
 		break;
 	case HM0360_30_FPS:
-		fie->discrete.denominator = 30;
+		fps = 30;
 		break;
 	case HM0360_15_FPS:
-		fie->discrete.denominator = 15;
+		fps = 15;
 		break;
 	case HM0360_10_FPS:
-		fie->discrete.denominator = 10;
+		fps = 10;
 		break;
 	default:
 		return -EINVAL;
 	}
 
 	fie->type = VIDEO_FRMIVAL_TYPE_DISCRETE;
-	fie->discrete.numerator = 1;
+	fie->discrete = USEC_PER_SEC / fps;
 
 	return 0;
 }
 
-
-static int hm0360_set_frmival(const struct device *dev, struct video_frmival *frmival)
+static int hm0360_set_frmival(const struct device *dev, uint32_t *frmival)
 {
 	const struct hm0360_config *config = dev->config;
 	struct hm0360_data *drv_data = dev->data;
 	struct video_frmival_enum fie = {.format = &drv_data->fmt, .discrete = *frmival};
 	int ret;
 	uint32_t osc_div = 0;
+	uint16_t frmrate = 0;
 	bool highres = false;
 
 	if (drv_data->fmt.width == 640 && drv_data->fmt.height == 480) {
@@ -662,15 +661,19 @@ static int hm0360_set_frmival(const struct device *dev, struct video_frmival *fr
 	switch (fie.index) {
 	case HM0360_60_FPS:
 		osc_div = highres ? 0x00 : 0x01;
+		frmrate = 60;
 		break;
 	case HM0360_30_FPS:
 		osc_div = highres ? 0x01 : 0x02;
+		frmrate = 30;
 		break;
 	case HM0360_15_FPS:
 		osc_div = highres ? 0x02 : 0x03;
+		frmrate = 15;
 		break;
 	case HM0360_10_FPS:
 		osc_div = 0x03;
+		frmrate = 10;
 		break;
 	default:
 		CODE_UNREACHABLE;
@@ -682,24 +685,21 @@ static int hm0360_set_frmival(const struct device *dev, struct video_frmival *fr
 		return ret;
 	}
 
-	LOG_DBG("FrameRate selected: %d", frmival->denominator);
+	*frmival = fie.discrete;
+	drv_data->cur_frmrate = frmrate;
 
-	frmival->denominator = fie.discrete.denominator;
-	drv_data->cur_frmrate = fie.discrete.denominator;
-
-	LOG_DBG("FrameRate rounded to: %d", fie.discrete.denominator);
+	LOG_DBG("FrameRate selected: %u us", fie.discrete);
 	LOG_DBG("HIRES Selected: %d", highres);
 	LOG_DBG("OSC DIV: 0x%x", osc_div);
 
 	return 0;
 }
 
-static int hm0360_get_frmival(const struct device *dev, struct video_frmival *frmival)
+static int hm0360_get_frmival(const struct device *dev, uint32_t *frmival)
 {
 	struct hm0360_data *drv_data = dev->data;
 
-	frmival->denominator = drv_data->cur_frmrate;
-	frmival->numerator = 1;
+	*frmival = drv_data->cur_frmrate != 0 ? USEC_PER_SEC / drv_data->cur_frmrate : 0;
 
 	return 0;
 }

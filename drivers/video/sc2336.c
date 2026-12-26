@@ -758,8 +758,7 @@ static int sc2336_enum_frmival(const struct device *dev, struct video_frmival_en
 
 		if (count == fie->index) {
 			fie->type = VIDEO_FRMIVAL_TYPE_DISCRETE;
-			fie->discrete.numerator = 1;
-			fie->discrete.denominator = sc2336_frame_rates[i];
+			fie->discrete = USEC_PER_SEC / sc2336_frame_rates[i];
 			return 0;
 		}
 
@@ -769,17 +768,16 @@ static int sc2336_enum_frmival(const struct device *dev, struct video_frmival_en
 	return -EINVAL;
 }
 
-static int sc2336_get_frmival(const struct device *dev, struct video_frmival *frmival)
+static int sc2336_get_frmival(const struct device *dev, uint32_t *frmival)
 {
 	struct sc2336_data *drv_data = dev->data;
 
-	frmival->numerator = 1;
-	frmival->denominator = drv_data->fps;
+	*frmival = drv_data->fps != 0 ? USEC_PER_SEC / drv_data->fps : 0;
 
 	return 0;
 }
 
-static int sc2336_set_frmival(const struct device *dev, struct video_frmival *frmival)
+static int sc2336_set_frmival(const struct device *dev, uint32_t *frmival)
 {
 	struct sc2336_data *drv_data = dev->data;
 	const struct sc2336_mode *mode = &sc2336_modes[drv_data->mode];
@@ -790,8 +788,13 @@ static int sc2336_set_frmival(const struct device *dev, struct video_frmival *fr
 	};
 	uint16_t old_vts = drv_data->vts;
 	int32_t old_exposure = drv_data->ctrls[SC2336_CTRL_EXPOSURE].val;
+	uint32_t fps;
 	uint16_t vts;
 	int ret;
+
+	if (*frmival == 0U) {
+		return -EINVAL;
+	}
 
 	ret = video_closest_frmival(dev, &fie);
 	if (ret < 0) {
@@ -803,7 +806,8 @@ static int sc2336_set_frmival(const struct device *dev, struct video_frmival *fr
 		return ret;
 	}
 
-	vts = DIV_ROUND_CLOSEST(mode->vts * mode->fps, fie.discrete.denominator);
+	fps = DIV_ROUND_CLOSEST(USEC_PER_SEC, fie.discrete);
+	vts = DIV_ROUND_CLOSEST(mode->vts * mode->fps, fps);
 	sc2336_update_vts(drv_data, vts);
 
 	ret = sc2336_set_exposure(dev);
@@ -813,7 +817,7 @@ static int sc2336_set_frmival(const struct device *dev, struct video_frmival *fr
 		return ret;
 	}
 
-	drv_data->fps = fie.discrete.denominator;
+	drv_data->fps = fps;
 	*frmival = fie.discrete;
 
 	return 0;
