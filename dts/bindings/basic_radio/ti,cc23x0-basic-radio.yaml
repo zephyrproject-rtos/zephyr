@@ -1,0 +1,25 @@
+# Copyright (c) 2026 Texas Instruments Incorporated
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  TI CC23x0 on-chip radio, driven through the Basic Radio API.
+
+  PHYs are struct basic_radio_cc23x0_phy objects, see
+  <zephyr/drivers/basic_radio/ti_cc23x0.h>. You can use the certified PHYs
+  of the device, or define custom ones from a SysConfig RadioConfig export
+  with BASIC_RADIO_CC23X0_PHY_DEFINE().
+
+  The device's default PHY is active at init, unless
+  CONFIG_BASIC_RADIO_CC23X0_DEFAULT_PHY is disabled. Use
+  basic_radio_config() to select another PHY.
+
+  Example:
+
+    basic_radio0: basic_radio {
+        compatible = "ti,cc23x0-basic-radio";
+        status = "okay";
+    };
+
+compatible: "ti,cc23x0-basic-radio"
+
+include: [basic-radio-base.yaml]
