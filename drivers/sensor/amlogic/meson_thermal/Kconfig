@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+config SENSOR_MESON_THERMAL
+	bool "Amlogic Meson temperature sensor driver"
+	default y
+	depends on DT_HAS_AMLOGIC_G12A_CPU_THERMAL_ENABLED || \
+		DT_HAS_AMLOGIC_G12A_DDR_THERMAL_ENABLED
+	depends on CLOCK_CONTROL
+	depends on DT_HAS_SYSCON_ENABLED
+	select SYSCON
+	help
+	  Enable the Amlogic Meson G12A and G12B on-die temperature sensors.

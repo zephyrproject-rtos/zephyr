@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+include: sensor-device.yaml
+
+properties:
+  reg:
+    required: true
+
+  clocks:
+    required: true
+    min-len: 1
+    max-len: 1
+    description: Functional clock shared by the CPU and DDR temperature sensors.
+
+  amlogic,ao-secure:
+    type: phandle
+    required: true
+    target-compatibles:
+      - amlogic,meson-gx-ao-secure
+    description: Always-on secure system controller containing the factory trim values.

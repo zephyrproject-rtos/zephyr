@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+description: Amlogic Meson always-on secure system control registers
+
+compatible: "amlogic,meson-gx-ao-secure"
+
+include: syscon.yaml
