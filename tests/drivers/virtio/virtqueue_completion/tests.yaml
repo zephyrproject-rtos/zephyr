@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  drivers.virtio.virtqueue_completion:
+    platform_allow:
+      - qemu_riscv32
+    tags:
+      - drivers
+      - virtio
