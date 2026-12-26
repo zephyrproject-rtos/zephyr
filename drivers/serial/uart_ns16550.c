@@ -819,16 +819,12 @@ static int ns16550_configure(const struct device *dev, const struct uart_config 
 			);
 #endif /* CONFIG_UART_NS16550_VARIANT_NS16450 */
 
-	if ((ns16550_inbyte(dev_cfg, IIR(dev)) & IIR_FE) == IIR_FE) {
-#ifdef CONFIG_UART_NS16550_VARIANT_NS16750
-		dev_data->fifo_size = 64;
-#elif defined(CONFIG_UART_NS16550_VARIANT_NS16950)
-		dev_data->fifo_size = 128;
-#else
-		dev_data->fifo_size = 16;
-#endif
-	} else {
-		dev_data->fifo_size = 1;
+	if (!dev_data->fifo_size) {
+		if ((ns16550_inbyte(dev_cfg, IIR(dev)) & IIR_FE) == IIR_FE) {
+			dev_data->fifo_size = CONFIG_UART_NS16550_FIFO_SIZE;
+		} else {
+			dev_data->fifo_size = 1;
+		}
 	}
 
 	/* clear the port */
@@ -1494,6 +1490,10 @@ static int uart_ns16550_irq_is_pending(const struct device *dev)
 	int ret = (!(IIRC(dev) & IIR_NIP)) ? 1 : 0;
 #endif
 
+#ifdef CONFIG_UART_NS16550_WA_TX_FIFO_EMPTY_INTERRUPT
+	ret |= data->sw_tx_irq;
+#endif
+
 	k_spin_unlock(&data->lock, key);
 
 	return ret;
@@ -1617,7 +1617,7 @@ static int uart_ns16550_line_ctrl_set(const struct device *dev,
 
 	struct uart_ns16550_dev_data *data = dev->data;
 	const struct uart_ns16550_dev_config *const dev_cfg = dev->config;
-	uint32_t mdc, chg, pclk = 0U;
+	uint32_t mdc, chg, pclk, lcr = 0U;
 	k_spinlock_key_t key;
 
 	if (dev_cfg->sys_clk_freq != 0U) {
@@ -1650,6 +1650,25 @@ static int uart_ns16550_line_ctrl_set(const struct device *dev,
 			mdc &= ~(chg);
 		}
 		ns16550_outbyte(dev_cfg, MDC(dev), mdc);
+		k_spin_unlock(&data->lock, key);
+		return 0;
+	case UART_LINE_CTRL_BRK:
+		key = k_spin_lock(&data->lock);
+
+		lcr = ns16550_inbyte(dev_cfg, LCR(dev));
+
+		if (val) {
+			lcr |= LCR_SBRK;
+			/* Check that the TX buffer is empty */
+			while ((ns16550_inbyte(dev_cfg, LSR(dev)) & LSR_THRE) == 0) {
+			}
+		} else {
+			lcr &= ~(LCR_SBRK);
+		}
+
+		/* Modify the break condition */
+		ns16550_outbyte(dev_cfg, LCR(dev), lcr);
+
 		k_spin_unlock(&data->lock, key);
 		return 0;
 	}
@@ -2244,6 +2263,7 @@ static DEVICE_API(uart, uart_ns16550_driver_api) = {
 			COND_CODE_1(DT_INST_PROP_OR(n, hw_flow_control, 0),          \
 				    (UART_CFG_FLOW_CTRL_RTS_CTS),                    \
 				    (UART_CFG_FLOW_CTRL_NONE)),                      \
+		.fifo_size = DT_INST_PROP_OR(n, fifo_size, 0),                       \
 		IF_ENABLED(DT_INST_NODE_HAS_PROP(n, dlf),                            \
 			(.dlf = DT_INST_PROP_OR(n, dlf, 0),))			     \
 		DEV_DATA_ASYNC(n)						     \
