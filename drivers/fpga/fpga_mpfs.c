@@ -410,5 +410,5 @@ static DEVICE_API(fpga, mpfs_fpga_api) = {
 	.get_status = mpfs_fpga_get_status,
 };
 
-DEVICE_DT_INST_DEFINE(0, &mpfs_fpga_init, NULL, &fpga_data, &fpga_config, POST_KERNEL,
+DEVICE_DT_INST_DEFINE(0, mpfs_fpga_init, NULL, &fpga_data, &fpga_config, POST_KERNEL,
 		      CONFIG_KERNEL_INIT_PRIORITY_DEVICE, &mpfs_fpga_api);
