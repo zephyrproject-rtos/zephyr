@@ -14,6 +14,7 @@
 
 #include "dma_stm32.h"
 
+#include <zephyr/cache.h>
 #include <zephyr/init.h>
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/drivers/dma/dma_stm32.h>
@@ -837,6 +838,14 @@ static int dma_stm32_configure(const struct device *dev,
 			linked_list_node[0] = config->head_block->dest_address;
 			linked_list_flags = LL_DMA_UPDATE_CDAR;
 		}
+
+		if (!IS_ENABLED(CONFIG_NOCACHE_MEMORY)) {
+			/* The node is in cacheable memory: write it back for the DMA to read it */
+			sys_cache_data_flush_range(
+				(void *)linked_list_node,
+				STM32U5_DMA_LINKED_LIST_NODE_SIZE * sizeof(uint32_t));
+		}
+
 		/* We update only destination address */
 		LL_DMA_SetLinkedListBaseAddr(STM32_DMA_GET_CHANNEL(dma, id),
 					     (uint32_t)&linked_list_node[0]);
@@ -1224,11 +1233,12 @@ static DEVICE_API(dma, dma_funcs) = {
 		[DT_INST_PROP_OR(index, dma_channels,				\
 				 DT_NUM_IRQS(DT_DRV_INST(index)))];		\
 										\
+	/* Aligned on a data cache line, so no other data shares its lines */	\
 	static volatile uint32_t dma_stm32_linked_list_buffer##index		\
 		[STM32U5_DMA_LINKED_LIST_NODE_SIZE *				\
 		 DT_INST_PROP_OR(index, dma_channels,				\
 				 DT_NUM_IRQS(DT_DRV_INST(index)))]		\
-		__nocache_noinit;						\
+		__aligned(32) __nocache_noinit;					\
 										\
 	const struct dma_stm32_config dma_stm32_config_##index = {		\
 		.pclken = STM32_DT_INST_CLOCK_INFO(index),			\
