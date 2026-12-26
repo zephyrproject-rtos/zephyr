@@ -2,6 +2,8 @@ sample:
   name: TMP112 Sensor Sample
 tests:
   sample.sensor.tmp112:
+    integration_platforms:
+      - frdm_k64f
     harness: console
     tags: sensors
     depends_on: i2c
