@@ -112,6 +112,11 @@ void arch_cpu_start(int cpu_num, k_thread_stack_t *stack, int sz,
 		"The count of CPU Cores nodes in dts is not equal to CONFIG_MP_MAX_NUM_CPUS\n");
 #endif
 
+	/* Direct callers of arch_cpu_start() bypass the SMP kernel's z_init_cpu(). */
+	if (!IS_ENABLED(CONFIG_SMP)) {
+		_kernel.cpus[cpu_num].id = cpu_num;
+	}
+
 	arm64_cpu_boot_params.sp = K_KERNEL_STACK_BUFFER(stack) + sz;
 	arm64_cpu_boot_params.fn = fn;
 	arm64_cpu_boot_params.arg = arg;
@@ -211,6 +216,10 @@ FUNC_NORETURN void arch_secondary_cpu_init(void)
 #endif
 
 	soc_per_core_init_hook();
+
+#ifdef CONFIG_ARCH_CPUID
+	arm64_cpuid_publish((uint32_t)cpu_num);
+#endif
 
 	fn = arm64_cpu_boot_params.fn;
 	arg = arm64_cpu_boot_params.arg;

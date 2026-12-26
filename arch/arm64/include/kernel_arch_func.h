@@ -30,9 +30,15 @@ extern "C" {
 
 #ifndef _ASMLANGUAGE
 
+void arm64_cpuid_publish(uint32_t cpu_index);
+
 static ALWAYS_INLINE void arch_kernel_init(void)
 {
 	soc_per_core_init_hook();
+
+#ifdef CONFIG_ARCH_CPUID
+	arm64_cpuid_publish(0U);
+#endif
 }
 
 static inline void arch_switch(void *switch_to, void **switched_from)
