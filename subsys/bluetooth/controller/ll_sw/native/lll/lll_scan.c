@@ -53,6 +53,7 @@ static void isr_rx(const struct lll_radio_evt *e, void *param);
 static struct {
 	struct nbr_pkt_cfg cfg;
 	const struct lll_filter *filter;
+	bool resolve;
 
 	/* The times reported to the ULL for a connection are relative to the
 	 * current scan window.
@@ -155,7 +156,8 @@ static void isr_done_cleanup(const struct lll_radio_evt *e, void *param)
 	lll_isr_cleanup(param);
 }
 
-static int isr_rx_scan_report(const struct lll_radio_evt *e, bool dir_report)
+static int isr_rx_scan_report(const struct lll_radio_evt *e, uint8_t irkmatch_ok, uint8_t rl_idx,
+			      bool dir_report)
 {
 	struct node_rx_pdu *node_rx;
 
@@ -170,6 +172,12 @@ static int isr_rx_scan_report(const struct lll_radio_evt *e, bool dir_report)
 	node_rx->hdr.type = NODE_RX_TYPE_REPORT;
 
 	node_rx->rx_ftr.rssi = lll_rssi_get(e->rssi);
+
+#if defined(CONFIG_BT_CTLR_PRIVACY)
+	node_rx->rx_ftr.rl_idx = (irkmatch_ok != 0U) ? rl_idx : FILTER_IDX_NONE;
+#else /* !CONFIG_BT_CTLR_PRIVACY */
+	ARGS_UNUSED(irkmatch_ok, rl_idx);
+#endif /* !CONFIG_BT_CTLR_PRIVACY */
 
 #if defined(CONFIG_BT_CTLR_EXT_SCAN_FP)
 	node_rx->rx_ftr.direct = dir_report;
@@ -237,10 +245,10 @@ static bool adv_ind_len_check(const struct pdu_adv *pdu)
 }
 
 #if defined(CONFIG_BT_CENTRAL)
-static bool init_pdu_check(const struct lll_scan *lll, const struct pdu_adv *pdu)
+static bool init_pdu_check(const struct lll_scan *lll, const struct pdu_adv *pdu, uint8_t rl_idx)
 {
 	if (((lll->filter_policy & SCAN_FP_FILTER) == 0U) &&
-	    !lll_scan_adva_check(lll, pdu->tx_addr, pdu->adv_ind.addr, FILTER_IDX_NONE)) {
+	    !lll_scan_adva_check(lll, pdu->tx_addr, pdu->adv_ind.addr, rl_idx)) {
 		return false;
 	}
 
@@ -250,8 +258,7 @@ static bool init_pdu_check(const struct lll_scan *lll, const struct pdu_adv *pdu
 
 	return (pdu->type == PDU_ADV_TYPE_DIRECT_IND) &&
 	       (pdu->len == sizeof(struct pdu_adv_direct_ind)) &&
-	       lll_scan_tgta_check(lll, true, pdu->rx_addr, pdu->direct_ind.tgt_addr,
-				   FILTER_IDX_NONE, NULL);
+	       lll_scan_tgta_check(lll, true, pdu->rx_addr, pdu->direct_ind.tgt_addr, rl_idx, NULL);
 }
 
 /* Whether a CONNECT_IND in reply to a PDU that ended at pdu_end_us, relative
@@ -287,14 +294,20 @@ static bool connect_ind_fits(const struct lll_scan *lll, uint32_t pdu_end_us)
 }
 
 static int isr_rx_init(struct lll_scan *lll, const struct lll_radio_evt *e,
-		       struct pdu_adv *pdu_adv_rx)
+		       struct pdu_adv *pdu_adv_rx, const struct lll_addr_match *match,
+		       uint8_t rl_idx)
 {
 	struct node_rx_ftr *ftr;
 	struct node_rx_pdu *rx;
 	struct pdu_adv *pdu_tx;
 	uint32_t conn_space_us;
 	uint32_t pdu_end_us;
+	uint8_t init_tx_addr;
+	uint8_t *init_addr;
 	uint8_t chan_sel;
+#if defined(CONFIG_BT_CTLR_PRIVACY)
+	bt_addr_t *lrpa;
+#endif /* CONFIG_BT_CTLR_PRIVACY */
 
 	/* One more for the channel selection algorithm report */
 	rx = ull_pdu_rx_alloc_peek(IS_ENABLED(CONFIG_BT_CTLR_CHAN_SEL_2) ? 4U : 3U);
@@ -307,11 +320,22 @@ static int isr_rx_init(struct lll_scan *lll, const struct lll_radio_evt *e,
 		return -ETIME;
 	}
 
+	/* InitA is the local resolvable private address for the peer, if any */
+	init_tx_addr = lll->init_addr_type;
+	init_addr = lll->init_addr;
+#if defined(CONFIG_BT_CTLR_PRIVACY)
+	lrpa = ull_filter_lll_lrpa_get(rl_idx);
+	if ((lll->rpa_gen != 0U) && (lrpa != NULL)) {
+		init_tx_addr = 1U;
+		init_addr = lrpa->val;
+	}
+#endif /* CONFIG_BT_CTLR_PRIVACY */
+
 	pdu_tx = &evt.pdu_tx;
 	pdu_tx->rfu = 0U;
 	lll_scan_prepare_connect_req(lll, pdu_tx, PHY_LEGACY, pdu_end_us, lll->conn_win_offset_us,
-				     pdu_adv_rx->tx_addr, pdu_adv_rx->adv_ind.addr,
-				     lll->init_addr_type, lll->init_addr, &conn_space_us);
+				     pdu_adv_rx->tx_addr, pdu_adv_rx->adv_ind.addr, init_tx_addr,
+				     init_addr, &conn_space_us);
 
 	/* The end of the CONNECT_IND closes the event */
 	lll_radio_tx(&evt.cfg, e->ts_end + EVENT_IFS_US, pdu_tx, isr_done_cleanup, lll);
@@ -345,6 +369,13 @@ static int isr_rx_init(struct lll_scan *lll, const struct lll_radio_evt *e,
 	ftr->ticks_anchor = evt.ticks_ref;
 	ftr->radio_end_us = conn_space_us;
 
+#if defined(CONFIG_BT_CTLR_PRIVACY)
+	ftr->rl_idx = (match->irkmatch_ok != 0U) ? rl_idx : FILTER_IDX_NONE;
+	ftr->lrpa_used = (lll->rpa_gen != 0U) && (lrpa != NULL);
+#else /* !CONFIG_BT_CTLR_PRIVACY */
+	ARGS_UNUSED(match, rl_idx);
+#endif /* !CONFIG_BT_CTLR_PRIVACY */
+
 	if (IS_ENABLED(CONFIG_BT_CTLR_CHAN_SEL_2)) {
 		ftr->extra = ull_pdu_rx_alloc();
 	}
@@ -362,12 +393,16 @@ static bool scan_req_pdu_check(const struct lll_scan *lll, const struct pdu_adv 
 }
 
 static int isr_rx_scan_req(struct lll_scan *lll, const struct lll_radio_evt *e,
-			   const struct pdu_adv *pdu_adv_rx)
+			   const struct pdu_adv *pdu_adv_rx, const struct lll_addr_match *match,
+			   uint8_t rl_idx)
 {
 	struct pdu_adv *pdu_tx;
+#if defined(CONFIG_BT_CTLR_PRIVACY)
+	bt_addr_t *lrpa;
+#endif /* CONFIG_BT_CTLR_PRIVACY */
 	int err;
 
-	err = isr_rx_scan_report(e, false);
+	err = isr_rx_scan_report(e, match->irkmatch_ok, rl_idx, false);
 	if (err != 0) {
 		return err;
 	}
@@ -380,6 +415,14 @@ static int isr_rx_scan_req(struct lll_scan *lll, const struct lll_radio_evt *e,
 	pdu_tx->rx_addr = pdu_adv_rx->tx_addr;
 	pdu_tx->len = sizeof(struct pdu_adv_scan_req);
 	(void)memcpy(&pdu_tx->scan_req.scan_addr[0], &lll->init_addr[0], BDADDR_SIZE);
+#if defined(CONFIG_BT_CTLR_PRIVACY)
+	/* ScanA is the local resolvable private address for the peer, if any */
+	lrpa = ull_filter_lll_lrpa_get(rl_idx);
+	if ((lll->rpa_gen != 0U) && (lrpa != NULL)) {
+		pdu_tx->tx_addr = 1U;
+		(void)memcpy(&pdu_tx->scan_req.scan_addr[0], lrpa->val, BDADDR_SIZE);
+	}
+#endif /* CONFIG_BT_CTLR_PRIVACY */
 	(void)memcpy(&pdu_tx->scan_req.adv_addr[0], &pdu_adv_rx->adv_ind.addr[0], BDADDR_SIZE);
 
 	lll->state = 1U;
@@ -389,7 +432,7 @@ static int isr_rx_scan_req(struct lll_scan *lll, const struct lll_radio_evt *e,
 	return 0;
 }
 
-static bool report_pdu_check(const struct lll_scan *lll, const struct pdu_adv *pdu,
+static bool report_pdu_check(const struct lll_scan *lll, const struct pdu_adv *pdu, uint8_t rl_idx,
 			     bool *dir_report)
 {
 	if ((pdu->type == PDU_ADV_TYPE_ADV_IND) || (pdu->type == PDU_ADV_TYPE_NONCONN_IND) ||
@@ -400,14 +443,15 @@ static bool report_pdu_check(const struct lll_scan *lll, const struct pdu_adv *p
 	if (pdu->type == PDU_ADV_TYPE_DIRECT_IND) {
 		return (pdu->len == sizeof(struct pdu_adv_direct_ind)) &&
 		       lll_scan_tgta_check(lll, false, pdu->rx_addr, pdu->direct_ind.tgt_addr,
-					   FILTER_IDX_NONE, dir_report);
+					   rl_idx, dir_report);
 	}
 
 	return scan_rsp_check(lll, pdu);
 }
 
 static int isr_rx_pdu(struct lll_scan *lll, const struct lll_radio_evt *e,
-		      struct pdu_adv *pdu_adv_rx)
+		      struct pdu_adv *pdu_adv_rx, const struct lll_addr_match *match,
+		      uint8_t rl_idx)
 {
 	bool dir_report = false;
 	int err;
@@ -415,23 +459,24 @@ static int isr_rx_pdu(struct lll_scan *lll, const struct lll_radio_evt *e,
 #if defined(CONFIG_BT_CENTRAL)
 	/* An initiator only looks for the advertiser to connect to */
 	if (lll->conn != NULL) {
-		if ((lll->conn->central.cancelled != 0U) || !init_pdu_check(lll, pdu_adv_rx)) {
+		if ((lll->conn->central.cancelled != 0U) ||
+		    !init_pdu_check(lll, pdu_adv_rx, rl_idx)) {
 			return -EINVAL;
 		}
 
-		return isr_rx_init(lll, e, pdu_adv_rx);
+		return isr_rx_init(lll, e, pdu_adv_rx, match, rl_idx);
 	}
 #endif /* CONFIG_BT_CENTRAL */
 
 	if (scan_req_pdu_check(lll, pdu_adv_rx)) {
-		return isr_rx_scan_req(lll, e, pdu_adv_rx);
+		return isr_rx_scan_req(lll, e, pdu_adv_rx, match, rl_idx);
 	}
 
-	if (!report_pdu_check(lll, pdu_adv_rx, &dir_report)) {
+	if (!report_pdu_check(lll, pdu_adv_rx, rl_idx, &dir_report)) {
 		return -EINVAL;
 	}
 
-	err = isr_rx_scan_report(e, dir_report);
+	err = isr_rx_scan_report(e, match->irkmatch_ok, rl_idx, dir_report);
 	if (err != 0) {
 		return err;
 	}
@@ -449,15 +494,27 @@ static void isr_rx(const struct lll_radio_evt *e, void *param)
 		struct node_rx_pdu *node_rx;
 		struct lll_addr_match match;
 		struct pdu_adv *pdu;
+		uint8_t rl_idx;
 
 		node_rx = ull_pdu_rx_alloc_peek(1);
 		LL_ASSERT_DBG(node_rx != NULL);
 
 		pdu = (void *)node_rx->pdu;
-		lll_addr_match(pdu, evt.filter, &match);
+		lll_addr_match(pdu, evt.filter, evt.resolve, &match);
 
-		if (lll_scan_isr_rx_check(lll, 0U, match.devmatch_ok, FILTER_IDX_NONE)) {
-			err = isr_rx_pdu(lll, e, pdu);
+		if (!IS_ENABLED(CONFIG_BT_CTLR_PRIVACY)) {
+			rl_idx = FILTER_IDX_NONE;
+		} else if (match.devmatch_ok != 0U) {
+			rl_idx = ull_filter_lll_rl_idx((lll->filter_policy & SCAN_FP_FILTER) != 0U,
+						       match.devmatch_id);
+		} else if (match.irkmatch_ok != 0U) {
+			rl_idx = ull_filter_lll_rl_irk_idx(match.irkmatch_id);
+		} else {
+			rl_idx = FILTER_IDX_NONE;
+		}
+
+		if (lll_scan_isr_rx_check(lll, match.irkmatch_ok, match.devmatch_ok, rl_idx)) {
+			err = isr_rx_pdu(lll, e, pdu, &match, rl_idx);
 			if (err == 0) {
 				return;
 			}
@@ -468,6 +525,26 @@ static void isr_rx(const struct lll_radio_evt *e, void *param)
 		isr_done_cleanup(e, lll);
 	} else {
 		rx_restart(lll);
+	}
+}
+
+/* With address resolution enabled, the filter has the identity addresses of
+ * the resolving list, or of the Filter Accept List when it is used. Address
+ * resolution can be enabled and disabled while passive scanning, so this is
+ * set up again for each scan window.
+ */
+static void filter_setup(const struct lll_scan *lll)
+{
+	evt.filter = NULL;
+	evt.resolve = false;
+	if (IS_ENABLED(CONFIG_BT_CTLR_PRIVACY) && ull_filter_lll_rl_enabled()) {
+		evt.filter = ull_filter_lll_get((lll->filter_policy & SCAN_FP_FILTER) != 0U);
+		evt.resolve = true;
+	} else if (IS_ENABLED(CONFIG_BT_CTLR_FILTER_ACCEPT_LIST) &&
+		   ((lll->filter_policy & SCAN_FP_FILTER) != 0U)) {
+		evt.filter = ull_filter_lll_get(true);
+	} else {
+		/* No filter */
 	}
 }
 
@@ -514,11 +591,7 @@ static int common_prepare_cb(struct lll_prepare_param *p, bool is_resume)
 	evt.cfg.tx_power = RADIO_TXP_DEFAULT;
 #endif /* !CONFIG_BT_CTLR_TX_PWR_DYNAMIC_CONTROL */
 
-	evt.filter = NULL;
-	if (IS_ENABLED(CONFIG_BT_CTLR_FILTER_ACCEPT_LIST) &&
-	    ((lll->filter_policy & SCAN_FP_FILTER) != 0U)) {
-		evt.filter = ull_filter_lll_get(true);
-	}
+	filter_setup(lll);
 
 	start_us = lll_event_start_get(p, &evt.ticks_ref);
 	rx(lll, start_us);
@@ -612,6 +685,7 @@ static void isr_window(const struct lll_radio_evt *e, void *param)
 #endif /* !CONFIG_BT_CENTRAL || !CONFIG_BT_CTLR_SCHED_ADVANCED */
 
 	lll->state = 0U;
+	filter_setup(lll);
 	rx(lll, start);
 }
 
