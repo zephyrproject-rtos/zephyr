@@ -12,6 +12,7 @@
 #include <zephyr/ztest.h>
 #include <zephyr/cache.h>
 #include <zephyr/drivers/mm/system_mm.h>
+#include <mm/mm_drv_common.h>
 #include <adsp_memory.h>
 
 #define PAGE_SZ		CONFIG_MM_DRV_PAGE_SIZE
@@ -88,6 +89,30 @@ ZTEST(adsp_tlb, test_move_region)
 	zassert_true(marked(TEST_VA(3), 0x33333333), "data not moved");
 	zassert_not_ok(sys_mm_drv_page_phys_get(TEST_VA(0), NULL), "old page still mapped");
 	zassert_not_ok(sys_mm_drv_page_phys_get(TEST_VA(1), NULL), "old page still mapped");
+}
+
+/* Moving a read-only region into given pages must copy it and keep it read-only */
+ZTEST(adsp_tlb, test_move_region_read_only)
+{
+	uint32_t flags_old, flags_new;
+	uintptr_t pa_new;
+
+	zassert_ok(sys_mm_drv_map_page(TEST_VA(0), 0, FLAGS));
+	mark(TEST_VA(0), 0x44444444);
+	zassert_ok(sys_mm_drv_update_page_flags(TEST_VA(0), 0));
+	zassert_ok(sys_mm_drv_page_flag_get(TEST_VA(0), &flags_old));
+
+	/* Get a free page to move to */
+	zassert_ok(sys_mm_drv_map_page(TEST_VA(2), 0, FLAGS));
+	pa_new = phys_of(TEST_VA(2));
+	zassert_ok(sys_mm_drv_unmap_page(TEST_VA(2)));
+
+	zassert_ok(sys_mm_drv_move_region(TEST_VA(0), PAGE_SZ, TEST_VA(1), pa_new));
+	zassert_equal(phys_of(TEST_VA(1)), pa_new, "not moved to the given page");
+	zassert_true(marked(TEST_VA(1), 0x44444444), "data not copied");
+	zassert_ok(sys_mm_drv_page_flag_get(TEST_VA(1), &flags_new));
+	zassert_equal(flags_new, flags_old, "flags %#x changed to %#x", flags_old, flags_new);
+	zassert_not_ok(sys_mm_drv_page_phys_get(TEST_VA(0), NULL), "old page still mapped");
 }
 
 ZTEST_SUITE(adsp_tlb, NULL, NULL, unmap_all, unmap_all, NULL);
