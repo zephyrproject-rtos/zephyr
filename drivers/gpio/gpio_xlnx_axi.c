@@ -408,7 +408,7 @@ static DEVICE_API(gpio, gpio_xlnx_axi_driver_api) = {
 		.all_outputs = DT_INST_PROP_OR(n, xlnx_all_outputs_2, 0),                          \
 		.interrupts_available = DT_INST_NODE_HAS_PROP(n, interrupts)};                     \
                                                                                                    \
-	DEVICE_DT_DEFINE(DT_INST_CHILD(n, gpio2), &gpio_xlnx_axi_init, NULL,                       \
+	DEVICE_DT_DEFINE(DT_INST_CHILD(n, gpio2), gpio_xlnx_axi_init, NULL,                        \
 			 &gpio_xlnx_axi_##n##_2_data, &gpio_xlnx_axi_##n##_2_config, PRE_KERNEL_1, \
 			 CONFIG_GPIO_INIT_PRIORITY, &gpio_xlnx_axi_driver_api);
 

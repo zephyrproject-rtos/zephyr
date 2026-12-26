@@ -172,7 +172,7 @@ static int gpio_npm2100_init(const struct device *dev)
                                                                                                    \
 	static struct gpio_npm2100_data gpio_npm2100_data##n;                                      \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &gpio_npm2100_init, NULL, &gpio_npm2100_data##n,                  \
+	DEVICE_DT_INST_DEFINE(n, gpio_npm2100_init, NULL, &gpio_npm2100_data##n,                   \
 			      &gpio_npm2100_config##n, POST_KERNEL,                                \
 			      CONFIG_GPIO_NPM2100_INIT_PRIORITY, &gpio_npm2100_api);
 
