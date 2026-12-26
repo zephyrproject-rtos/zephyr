@@ -1,0 +1,43 @@
+board:
+  name: an54lm_db_20a
+  full_name: abietec AN54LM-DB-20A (Raytac Group)
+  vendor: abietec
+  socs:
+  - name: nrf54lm20a
+    variants:
+    - name: ns
+      cpucluster: cpuapp
+runners:
+  run_once:
+    --recover:
+    - runners:
+      - nrfjprog
+      - nrfutil
+      run: first
+      groups:
+      - boards:
+        - an54lm_db_20a/nrf54lm20a/cpuapp
+        - an54lm_db_20a/nrf54lm20a/cpuapp/ns
+        - an54lm_db_20a/nrf54lm20a/cpuflpr
+    --erase:
+    - runners:
+      - nrfjprog
+      - jlink
+      - nrfutil
+      run: first
+      groups:
+      - boards:
+        - an54lm_db_20a/nrf54lm20a/cpuapp
+        - an54lm_db_20a/nrf54lm20a/cpuapp/ns
+        - an54lm_db_20a/nrf54lm20a/cpuflpr
+    --reset:
+    - runners:
+      - nrfjprog
+      - jlink
+      - nrfutil
+      run: last
+      groups:
+      - boards:
+        - an54lm_db_20a/nrf54lm20a/cpuapp
+        - an54lm_db_20a/nrf54lm20a/cpuapp/ns
+        - an54lm_db_20a/nrf54lm20a/cpuflpr
