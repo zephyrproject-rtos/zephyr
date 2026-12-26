@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2025 BayLibre SAS
+ * Copyright 2026 Arm Limited and/or its affiliates <open-source-office@arm.com>
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -32,7 +33,7 @@ ZTEST(arm64_isa_features, test_arm64_feature_detection)
 #ifdef CONFIG_ARM64_SVE
 		uint32_t vl;
 
-		__asm__("rdvl %0, #1" : "=r"(vl));
+		__asm__("rdvl %x0, #1" : "=r"(vl));
 		TC_PRINT("SVE vector length: %u bytes\n", vl);
 
 		if (vl < CONFIG_ARM64_SVE_VL_MAX) {
