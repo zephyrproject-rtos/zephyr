@@ -9,6 +9,7 @@
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/irq.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/dlist.h>
 #include <zephyr/sys/util.h>
 #include <r_usb_host.h>
@@ -46,6 +47,8 @@ struct uhc_renesas_ra_device {
 
 struct uhc_renesas_ra_pipe {
 	sys_dlist_t xfers_list;
+	/* Head transfer that is started in hardware and not completed yet */
+	struct uhc_transfer *active;
 };
 
 struct uhc_renesas_ra_endpoint {
@@ -81,6 +84,22 @@ static void uhc_renesas_ra_interrupt_handler(const void *arg)
 	r_usbh_isr();
 }
 
+static bool is_configured_udev(const struct device *dev, uint8_t device_addr)
+{
+	struct uhc_renesas_ra_data *priv = uhc_get_private(dev);
+
+	if (device_addr == 0U) {
+		return true;
+	}
+
+	if (device_addr > ARRAY_SIZE(priv->usbd_device) ||
+	    !priv->usbd_device[device_addr - 1U].configured) {
+		return false;
+	}
+
+	return true;
+}
+
 static int uhc_renesas_ra_xfer_request(const struct device *dev, uint8_t dev_addr, uint8_t ep)
 {
 	struct uhc_renesas_ra_data *priv = uhc_get_private(dev);
@@ -91,6 +110,49 @@ static int uhc_renesas_ra_xfer_request(const struct device *dev, uint8_t dev_add
 	};
 
 	return k_msgq_put(&priv->msgq, &event, K_NO_WAIT);
+}
+
+static struct uhc_renesas_ra_pipe *get_pipe(const struct device *dev, uint8_t dev_addr, uint8_t ep)
+{
+	struct uhc_renesas_ra_data *priv = uhc_get_private(dev);
+	uint8_t pipenum;
+
+	if (USB_EP_GET_IDX(ep) == 0U) {
+		return &priv->dcp;
+	}
+
+	pipenum =
+		priv->ep[dev_addr - 1U][USB_EP_GET_IDX(ep)][USB_EP_DIR_IS_IN(ep) ? 1U : 0U].pipenum;
+	if (pipenum == 0U) {
+		/* Pipe not opened, or the device was released */
+		return NULL;
+	}
+
+	return &priv->pipe[pipenum];
+}
+
+/*
+ * Return a transfer to its owner and start the next transfer queued on the same endpoint.
+ * Only called from the driver thread, which is the single context that returns transfers.
+ */
+static void uhc_renesas_ra_xfer_done(const struct device *dev, uint8_t dev_addr, uint8_t ep,
+				     struct uhc_transfer *const xfer, int err)
+{
+	struct uhc_renesas_ra_pipe *pipe = get_pipe(dev, dev_addr, ep);
+	int ret;
+
+	if (pipe != NULL && pipe->active == xfer) {
+		pipe->active = NULL;
+	}
+
+	uhc_xfer_return(dev, xfer, err);
+
+	if (pipe != NULL && !sys_dlist_is_empty(&pipe->xfers_list)) {
+		ret = uhc_renesas_ra_xfer_request(dev, dev_addr, ep);
+		if (ret != 0) {
+			LOG_WRN("Failed to request next xfer on ep 0x%02x: %d", ep, ret);
+		}
+	}
 }
 
 static int uhc_renesas_ra_event_poll_port_speed(const struct device *dev)
@@ -154,6 +216,62 @@ static int uhc_renesas_ra_data_xfer(const struct device *dev, struct uhc_transfe
 	return uhc_renesas_ra_data_send(dev, xfer);
 }
 
+/* Return every transfer queued on pipe with -ECONNRESET, without starting another one */
+static void uhc_renesas_ra_flush_list(const struct device *dev, struct uhc_renesas_ra_pipe *pipe)
+{
+	struct uhc_transfer *xfer, *tmp;
+
+	pipe->active = NULL;
+
+	SYS_DLIST_FOR_EACH_CONTAINER_SAFE(&pipe->xfers_list, xfer, tmp, node) {
+		uhc_xfer_return(dev, xfer, -ECONNRESET);
+	}
+}
+
+static void uhc_renesas_ra_flush_pipe(const struct device *dev, uint8_t dev_addr, uint8_t ep)
+{
+	struct uhc_renesas_ra_data *priv = uhc_get_private(dev);
+	struct uhc_renesas_ra_pipe *pipe = get_pipe(dev, dev_addr, ep);
+
+	if (pipe == NULL || sys_dlist_is_empty(&pipe->xfers_list)) {
+		return;
+	}
+
+	(void)R_USBH_XferAbort(&priv->uhc_ctrl, dev_addr, ep);
+
+	uhc_renesas_ra_flush_list(dev, pipe);
+}
+
+static int uhc_renesas_ra_release_device(const struct device *dev, uint8_t dev_addr)
+{
+	struct uhc_renesas_ra_data *priv = uhc_get_private(dev);
+	fsp_err_t err;
+
+	if (dev_addr == 0U || dev_addr > ARRAY_SIZE(priv->usbd_device) ||
+	    !priv->usbd_device[dev_addr - 1U].configured) {
+		return 0;
+	}
+
+	/* Endpoint 0 uses the shared DCP */
+	for (uint8_t idx = 1U; idx < ARRAY_SIZE(priv->ep[0]); idx++) {
+		uhc_renesas_ra_flush_pipe(dev, dev_addr, USB_EP_GET_ADDR(idx, USB_EP_DIR_OUT));
+		uhc_renesas_ra_flush_pipe(dev, dev_addr, USB_EP_GET_ADDR(idx, USB_EP_DIR_IN));
+	}
+
+	err = R_USBH_DeviceRelease(&priv->uhc_ctrl, dev_addr);
+
+	/* Drop the state even if the controller refused, the pipes are already flushed */
+	memset(&priv->ep[dev_addr - 1U], 0, sizeof(priv->ep[0]));
+	memset(&priv->usbd_device[dev_addr - 1U], 0, sizeof(priv->usbd_device[0]));
+
+	if (!(err == FSP_SUCCESS || err == FSP_ERR_ABORTED)) {
+		LOG_WRN("Error releasing device: %d", err);
+		return -EIO;
+	}
+
+	return 0;
+}
+
 static int uhc_renesas_ra_control_xfer(const struct device *dev, struct uhc_transfer *const xfer)
 {
 	struct uhc_renesas_ra_data *priv = uhc_get_private(dev);
@@ -161,13 +279,27 @@ static int uhc_renesas_ra_control_xfer(const struct device *dev, struct uhc_tran
 	int ret = 0;
 
 	switch (xfer->stage) {
-	case UHC_CONTROL_STAGE_SETUP:
+	case UHC_CONTROL_STAGE_SETUP: {
+		const struct usb_setup_packet *setup =
+			(const struct usb_setup_packet *)xfer->setup_pkt;
+		uint16_t new_addr = sys_le16_to_cpu(setup->wValue);
+
+		if (xfer->udev->addr == 0U &&
+		    setup->RequestType.type == USB_REQTYPE_TYPE_STANDARD &&
+		    setup->RequestType.recipient == USB_REQTYPE_RECIPIENT_DEVICE &&
+		    setup->bRequest == USB_SREQ_SET_ADDRESS && new_addr >= 1U &&
+		    new_addr <= ARRAY_SIZE(priv->usbd_device)) {
+			/* Address reused: drop state of a device gone behind a hub */
+			(void)uhc_renesas_ra_release_device(dev, (uint8_t)new_addr);
+		}
+
 		err = R_USBH_SetupSend(&priv->uhc_ctrl, xfer->udev->addr, xfer->setup_pkt);
 		if (err != FSP_SUCCESS) {
 			LOG_ERR("ep 0x%02x state setup error", xfer->ep);
 			ret = -EIO;
 		}
 		break;
+	}
 	case UHC_CONTROL_STAGE_DATA:
 		ret = uhc_renesas_ra_data_xfer(dev, xfer);
 		break;
@@ -184,13 +316,6 @@ static int uhc_renesas_ra_control_xfer(const struct device *dev, struct uhc_tran
 	}
 
 	return ret;
-}
-
-static uint32_t get_pipe_num(const struct device *dev, uint8_t dev_addr, uint8_t ep)
-{
-	struct uhc_renesas_ra_data *priv = uhc_get_private(dev);
-
-	return priv->ep[dev_addr - 1][USB_EP_GET_IDX(ep)][!!USB_EP_GET_DIR(ep)].pipenum;
 }
 
 static bool is_configured_ep(const struct device *dev, uint8_t dev_addr, uint8_t ep)
@@ -211,30 +336,24 @@ static bool is_configured_ep(const struct device *dev, uint8_t dev_addr, uint8_t
 static void uhc_renesas_ra_transfer_append(const struct device *dev,
 					   struct uhc_transfer *const xfer)
 {
-	struct uhc_renesas_ra_data *priv = uhc_get_private(dev);
+	/* ep_enqueue() opens the pipe before queueing, so the pipe is always assigned here */
+	struct uhc_renesas_ra_pipe *pipe = get_pipe(dev, xfer->udev->addr, xfer->ep);
 
-	if (USB_EP_GET_IDX(xfer->ep) == 0) {
-		sys_dlist_append(&priv->dcp.xfers_list, &xfer->node);
-		return;
-	}
-
-	sys_dlist_append(&priv->pipe[get_pipe_num(dev, xfer->udev->addr, xfer->ep)].xfers_list,
-			 &xfer->node);
+	sys_dlist_append(&pipe->xfers_list, &xfer->node);
 }
 
 static struct uhc_transfer *uhc_renesas_ra_transfer_get_next(const struct device *dev,
 							     uint8_t dev_addr, uint8_t ep)
 {
-	struct uhc_renesas_ra_data *priv = uhc_get_private(dev);
+	struct uhc_renesas_ra_pipe *pipe = get_pipe(dev, dev_addr, ep);
 	struct uhc_transfer *xfer = NULL;
 	sys_dnode_t *node = NULL;
 
-	if (USB_EP_GET_IDX(ep) == 0) {
-		node = sys_dlist_peek_head(&priv->dcp.xfers_list);
-	} else {
-		node = sys_dlist_peek_head(&priv->pipe[get_pipe_num(dev, dev_addr, ep)].xfers_list);
+	if (pipe == NULL) {
+		return NULL;
 	}
 
+	node = sys_dlist_peek_head(&pipe->xfers_list);
 	xfer = (node == NULL) ? NULL : SYS_DLIST_CONTAINER(node, xfer, node);
 
 	return xfer;
@@ -242,11 +361,18 @@ static struct uhc_transfer *uhc_renesas_ra_transfer_get_next(const struct device
 
 static int uhc_renesas_ra_schedule_xfer(const struct device *dev, uint8_t dev_addr, uint8_t ep)
 {
+	struct uhc_renesas_ra_pipe *pipe = get_pipe(dev, dev_addr, ep);
 	struct uhc_transfer *xfer;
+	int ret;
+
+	/* The completion of the active transfer starts the next one */
+	if (pipe == NULL || pipe->active != NULL) {
+		return 0;
+	}
 
 	xfer = uhc_renesas_ra_transfer_get_next(dev, dev_addr, ep);
 	if (xfer == NULL) {
-		return -ENOMEM;
+		return 0;
 	}
 
 	if (USB_EP_GET_IDX(xfer->ep) == 0) {
@@ -254,10 +380,20 @@ static int uhc_renesas_ra_schedule_xfer(const struct device *dev, uint8_t dev_ad
 		 * If there is a control xfer, the driver should update control xfer stage
 		 * properly to not corrupt the control transfer seq
 		 */
-		return uhc_renesas_ra_control_xfer(dev, xfer);
+		ret = uhc_renesas_ra_control_xfer(dev, xfer);
+	} else {
+		ret = uhc_renesas_ra_data_xfer(dev, xfer);
 	}
 
-	return uhc_renesas_ra_data_xfer(dev, xfer);
+	if (ret != 0) {
+		/* Not started, so no completion follows: return it and move on */
+		uhc_renesas_ra_xfer_done(dev, dev_addr, ep, xfer, ret);
+		return ret;
+	}
+
+	pipe->active = xfer;
+
+	return 0;
 }
 
 static void uhc_control_stage_update(const struct device *dev, usbh_event_t *hal_evt,
@@ -286,27 +422,11 @@ static void uhc_control_stage_update(const struct device *dev, usbh_event_t *hal
 		break;
 	case UHC_CONTROL_STAGE_STATUS:
 		/* Transfer is completed */
-		uhc_xfer_return(dev, xfer, 0);
+		uhc_renesas_ra_xfer_done(dev, xfer->udev->addr, xfer->ep, xfer, 0);
 		break;
 	default:
 		break;
 	}
-}
-
-static bool is_configured_udev(const struct device *dev, uint8_t device_addr)
-{
-	struct uhc_renesas_ra_data *priv = uhc_get_private(dev);
-
-	if (device_addr == 0) {
-		return true;
-	}
-
-	if (device_addr - 1 >= ARRAY_SIZE(priv->usbd_device) ||
-	    !priv->usbd_device[device_addr - 1].configured) {
-		return false;
-	}
-
-	return true;
 }
 
 /*
@@ -533,16 +653,27 @@ static int uhc_renesas_ra_poll_port_speed(const struct device *dev)
 	return 0;
 }
 
-static int uhc_renesas_ra_submit_xfer(const struct device *dev, struct uhc_renesas_ra_evt *evt)
+static void uhc_renesas_ra_submit_xfer(const struct device *dev, struct uhc_renesas_ra_evt *evt)
 {
 	usbh_event_t *hal_evt = &evt->hal_event;
 	uint8_t dev_addr = hal_evt->dev_addr;
+	uint8_t ep = hal_evt->complete.ep_addr;
+	struct uhc_renesas_ra_pipe *pipe = get_pipe(dev, dev_addr, ep);
 	struct uhc_transfer *xfer;
 	int ret = 0;
 
-	xfer = uhc_renesas_ra_transfer_get_next(dev, dev_addr, hal_evt->complete.ep_addr);
-	if (xfer == NULL) {
-		return 0;
+	/* Completion of a transfer that is no longer in flight, e.g. aborted by a dequeue */
+	if (pipe == NULL || pipe->active == NULL) {
+		LOG_DBG("Stale completion on ep 0x%02x addr %u", ep, dev_addr);
+		return;
+	}
+
+	xfer = pipe->active;
+
+	if (xfer->err == -ECONNRESET) {
+		/* Cancelled by ep_dequeue() */
+		uhc_renesas_ra_xfer_done(dev, dev_addr, ep, xfer, -ECONNRESET);
+		return;
 	}
 
 	switch (hal_evt->complete.result) {
@@ -550,13 +681,17 @@ static int uhc_renesas_ra_submit_xfer(const struct device *dev, struct uhc_renes
 		ret = -ENOTSUP;
 		break;
 	case USB_XFER_RESULT_TIMEOUT:
-	case USB_XFER_RESULT_FAILED:
-		ret = -EAGAIN;
+		ret = -EPIPE;
 		break;
+	case USB_XFER_RESULT_FAILED:
+		/* NACK detection: Nothing to do */
+		return;
 	case USB_XFER_RESULT_SUCCESS: {
 		if (USB_EP_GET_IDX(xfer->ep) == 0) {
+			/* The next control stage is queued again and started from the thread */
+			pipe->active = NULL;
 			uhc_control_stage_update(dev, hal_evt, xfer);
-			return 0;
+			return;
 		}
 
 		if (USB_EP_DIR_IS_IN(xfer->ep)) {
@@ -570,47 +705,40 @@ static int uhc_renesas_ra_submit_xfer(const struct device *dev, struct uhc_renes
 	}
 	default:
 		/* USB_XFER_RESULT_INVALID */
+		LOG_WRN("Invalid xfer result on ep 0x%02x", xfer->ep);
 		ret = -EINVAL;
 	}
 
-	uhc_xfer_return(dev, xfer, ret);
-
-	return ret;
-}
-
-static void uhc_renesas_ra_dequeue_pipe_cancelled(const struct device *dev, sys_dlist_t *list)
-{
-	struct uhc_renesas_ra_data *priv = uhc_get_private(dev);
-	struct uhc_transfer *xfer, *tmp;
-	bool first = true;
-
-	SYS_DLIST_FOR_EACH_CONTAINER_SAFE(list, xfer, tmp, node) {
-		bool is_head = first;
-
-		first = false;
-
-		if (xfer->err != -ECONNRESET) {
-			continue;
-		}
-
-		if (is_head) {
-			/* May already be in-flight in hardware, abort it first */
-			(void)R_USBH_XferAbort(&priv->uhc_ctrl, xfer->udev->addr, xfer->ep);
-		}
-
-		uhc_xfer_return(dev, xfer, -ECONNRESET);
+	if (ret != 0) {
+		LOG_DBG("ep 0x%02x addr %u xfer result %d", xfer->ep, dev_addr,
+			hal_evt->complete.result);
 	}
+
+	uhc_renesas_ra_xfer_done(dev, dev_addr, ep, xfer, ret);
 }
 
 static int uhc_renesas_ra_dequeue_cancelled(const struct device *dev, uint8_t dev_addr, uint8_t ep)
 {
 	struct uhc_renesas_ra_data *priv = uhc_get_private(dev);
+	struct uhc_renesas_ra_pipe *pipe = get_pipe(dev, dev_addr, ep);
+	struct uhc_transfer *xfer, *tmp;
 
-	if (USB_EP_GET_IDX(ep) == 0) {
-		uhc_renesas_ra_dequeue_pipe_cancelled(dev, &priv->dcp.xfers_list);
-	} else {
-		uhc_renesas_ra_dequeue_pipe_cancelled(
-			dev, &priv->pipe[get_pipe_num(dev, dev_addr, ep)].xfers_list);
+	/* The pipes of a released device are already flushed */
+	if (pipe == NULL) {
+		return 0;
+	}
+
+	SYS_DLIST_FOR_EACH_CONTAINER_SAFE(&pipe->xfers_list, xfer, tmp, node) {
+		if (xfer->err != -ECONNRESET) {
+			continue;
+		}
+
+		if (xfer == pipe->active) {
+			/* In flight in hardware, abort it before it is returned */
+			(void)R_USBH_XferAbort(&priv->uhc_ctrl, dev_addr, ep);
+		}
+
+		uhc_renesas_ra_xfer_done(dev, dev_addr, ep, xfer, -ECONNRESET);
 	}
 
 	return 0;
@@ -625,39 +753,31 @@ static int uhc_renesas_ra_dequeue_cancelled(const struct device *dev, uint8_t de
 static int uhc_renesas_ra_release_devices(const struct device *dev)
 {
 	struct uhc_renesas_ra_data *priv = uhc_get_private(dev);
-	struct uhc_transfer *xfer, *tmp;
-	fsp_err_t err;
+	int ret = 0;
+	int err;
 
 	if (!sys_dlist_is_empty(&priv->dcp.xfers_list)) {
 		(void)R_USBH_XferAbort(&priv->uhc_ctrl, 0, USB_CONTROL_EP_OUT);
 	}
 
-	for (int i = 1; i <= ARRAY_SIZE(priv->usbd_device); i++) {
-		if (!is_configured_udev(dev, i)) {
-			continue;
-		}
-
-		err = R_USBH_DeviceRelease(&priv->uhc_ctrl, i);
-		if (!(err == FSP_SUCCESS || err == FSP_ERR_ABORTED)) {
-			LOG_WRN("Error releasing device: %d", err);
-			return -EIO;
+	/* Keep going on error, every queued transfer must still be returned */
+	for (uint8_t i = 1U; i <= ARRAY_SIZE(priv->usbd_device); i++) {
+		err = uhc_renesas_ra_release_device(dev, i);
+		if (err != 0) {
+			ret = err;
 		}
 	}
 
-	SYS_DLIST_FOR_EACH_CONTAINER_SAFE(&priv->dcp.xfers_list, xfer, tmp, node) {
-		uhc_xfer_return(dev, xfer, -ECONNRESET);
-	}
+	uhc_renesas_ra_flush_list(dev, &priv->dcp);
 
 	for (size_t i = 0; i < ARRAY_SIZE(priv->pipe); i++) {
-		SYS_DLIST_FOR_EACH_CONTAINER_SAFE(&priv->pipe[i].xfers_list, xfer, tmp, node) {
-			uhc_xfer_return(dev, xfer, -ECONNRESET);
-		}
+		uhc_renesas_ra_flush_list(dev, &priv->pipe[i]);
 	}
 
 	memset(&priv->usbd_device, 0, sizeof(priv->usbd_device));
 	memset(&priv->ep, 0, sizeof(priv->ep));
 
-	return 0;
+	return ret;
 }
 
 static void uhc_renesas_ra_device_attach(const struct device *dev, usbh_event_t *event)
@@ -687,10 +807,14 @@ static void uhc_renesas_ra_device_attach(const struct device *dev, usbh_event_t 
 
 static void uhc_renesas_ra_device_detach(const struct device *dev, usbh_event_t *hal_evt)
 {
-	if (uhc_renesas_ra_release_devices(dev) != 0) {
-		return;
+	int ret;
+
+	ret = uhc_renesas_ra_release_devices(dev);
+	if (ret != 0) {
+		LOG_WRN("Failed to release devices on detach: %d", ret);
 	}
 
+	/* Report the removal regardless, the transfers are already returned */
 	uhc_submit_event(dev, UHC_EVT_DEV_REMOVED, 0);
 }
 
@@ -726,10 +850,7 @@ static void uhc_renesas_ra_thread(void *p1, void *p2, void *p3)
 			}
 			break;
 		case UHC_RENESAS_RA_EVT_XFER_SUBMIT:
-			ret = uhc_renesas_ra_submit_xfer(dev, &event);
-			if (unlikely(ret)) {
-				LOG_WRN("Submit xfer failed %d", ret);
-			}
+			uhc_renesas_ra_submit_xfer(dev, &event);
 			break;
 		case UHC_RENESAS_RA_EVT_DEQUEUE:
 			ret = uhc_renesas_ra_dequeue_cancelled(dev, event.dev_addr, event.ep);
