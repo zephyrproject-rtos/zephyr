@@ -1,0 +1,20 @@
+# Copyright (c) 2026 Beken Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+config SOC_SERIES_BK7258
+	bool
+	select SOC_FAMILY_BEKEN_ARM
+	help
+	  Beken BK7258 series.
+
+config SOC_SERIES
+	default "bk7258" if SOC_SERIES_BK7258
+
+config SOC_BK7258
+	bool
+	select SOC_SERIES_BK7258
+	help
+	  Beken BK7258 SoC (Armv8-M STAR-MC1, Cortex-M33 compatible).
+
+config SOC
+	default "bk7258" if SOC_BK7258
