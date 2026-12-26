@@ -114,6 +114,8 @@ scheme does not collide with Zephyr naming conventions (see
 prefix (for example, ``bt_`` for Bluetooth LE, or ``net_`` for networking) to
 limit possible collisions with symbols defined by an application.
 
+.. _api_return_codes:
+
 Return Codes
 ************
 
@@ -135,3 +137,32 @@ not implemented or optional:
   requested in the call cannot be satisfied by the implementation the call shall
   return ``-ENOTSUP``. (For example, a request for a level-triggered GPIO interrupt on
   hardware that supports only edge-triggered interrupts)
+
+The error codes of a function are part of the API. The API documentation lists every error code
+a function returns together with the condition that produces it (see
+:ref:`doxygen_return_values`), and this list is binding for all implementations of the API.
+
+An API that follows the rules below is marked with ``@retval_complete`` in its documentation (see
+:ref:`doxygen_retval_complete`). A new API follows them from the start. An existing API is marked
+once its implementations have been brought in line; until then, do not assume that the error
+codes it documents are complete.
+
+- An implementation, for example a driver of a driver class or a backend of a subsystem, returns
+  only the documented codes, each for the documented condition. This lets an application handle an
+  error in the same way with every implementation.
+
+- An error code received from a lower layer is translated to the code the API defines for that
+  condition instead of being passed through unchanged. For example, a sensor driver does not return
+  the error code of a failed bus transfer as is, but the code the sensor API documents for a
+  communication failure. Log the original code where it is translated, so that it remains available
+  for debugging.
+
+- An API defines a small set of error codes with a meaning that is the same for all its functions,
+  and uses ``-EIO`` for failures of the hardware or of the layers below that the caller cannot
+  tell apart.
+
+- An error code is added to the API documentation before an implementation starts to return it.
+
+A function may forward error codes that the API cannot enumerate only when they come from code
+the API does not own, such as a callback provided by the application. The documentation of the
+function then names that source.
