@@ -132,6 +132,17 @@ LOG_MODULE_REGISTER(can_renesas_ra, CONFIG_CAN_LOG_LEVEL);
 /* Keycode to enable/disable accessing to AFL entry */
 #define CFDGAFLIGNCTR_KEY_CODE (0xC4UL)
 
+/* Channel index within its CANFD instance */
+#if BSP_FEATURE_CANFD_NUM_INSTANCES > 1
+#define CAN_RENESAS_RA_CHANNEL_IDX(channel) (0U)
+#else
+#define CAN_RENESAS_RA_CHANNEL_IDX(channel) (channel)
+#endif
+
+/* Per-channel AFL rule count from r_canfd_cfg.h */
+#define CAN_RENESAS_RA_AFL_RULE_NUM(channel)                                                       \
+	(((channel) == 0) ? CANFD_CFG_AFL_CH0_RULE_NUM : CANFD_CFG_AFL_CH1_RULE_NUM)
+
 /* Default Dataphase bitrate configuration in case classic mode is enabled */
 static const can_bit_timing_cfg_t classic_can_data_timing_default = {
 	.baud_rate_prescaler = 1,
@@ -152,6 +163,7 @@ struct can_renesas_ra_global_cfg {
 
 struct can_renesas_ra_global_data {
 	canfd_global_cfg_t fsp_canfd_global_cfg;
+	struct k_mutex mutex;
 };
 
 struct can_renesas_ra_filter {
@@ -236,6 +248,42 @@ static inline int get_free_filter_id(const struct device *dev)
 	return -ENOSPC;
 }
 
+static void update_afl_rule(const struct device *dev, uint32_t afl_offset)
+{
+	const struct can_renesas_ra_cfg *cfg = dev->config;
+	struct can_renesas_ra_global_data *global_data = cfg->global_dev->data;
+	struct can_renesas_ra_data *data = dev->data;
+	R_CANFD_Type *reg = data->fsp_canfd_ctrl.p_reg;
+	uint32_t chan_idx = CAN_RENESAS_RA_CHANNEL_IDX(data->fsp_can_cfg.channel);
+	uint32_t afl_entry = afl_offset + ((chan_idx == 1U) ? CANFD_CFG_AFL_CH0_RULE_NUM : 0U);
+
+	k_mutex_lock(&global_data->mutex, K_FOREVER);
+
+	/* Ignore AFL entry which will be changed */
+#if BSP_FEATURE_CANFD_LITE
+	reg->CFDGAFLIGNENT_b.IRN = afl_offset;
+#else
+	reg->CFDGAFLIGNENT = (chan_idx << R_CANFD_CFDGAFLIGNENT_ICN_Pos) |
+			     (afl_offset << R_CANFD_CFDGAFLIGNENT_IRN_Pos);
+#endif
+	reg->CFDGAFLIGNCTR = ((CFDGAFLIGNCTR_KEY_CODE << R_CANFD_CFDGAFLIGNCTR_KEY_Pos) |
+			      BIT(R_CANFD_CFDGAFLIGNCTR_IREN_Pos));
+
+	/* Select AFL page (16 entries per page) and unlock AFL entry access */
+	reg->CFDGAFLECTR = (afl_entry >> 4) | R_CANFD_CFDGAFLECTR_AFLDAE_Msk;
+
+	/* Write AFL configuration */
+	reg->CFDGAFL[afl_entry & 0xFU] =
+		*(const R_CANFD_CFDGAFL_Type *)&data->fsp_canfd_extend.p_afl[afl_offset];
+	reg->CFDGAFL[afl_entry & 0xFU].P0_b.GAFLIFL0 = data->fsp_can_cfg.channel & 1U;
+
+	/* Lock AFL entry access */
+	reg->CFDGAFLECTR = 0U;
+	reg->CFDGAFLIGNCTR = ((CFDGAFLIGNCTR_KEY_CODE << R_CANFD_CFDGAFLIGNCTR_KEY_Pos));
+
+	k_mutex_unlock(&global_data->mutex);
+}
+
 static void set_afl_rule(const struct device *dev, const struct can_filter *filter,
 			 uint32_t afl_offset)
 {
@@ -263,22 +311,7 @@ static void set_afl_rule(const struct device *dev, const struct can_filter *filt
 				   .destination = {.fifo_select_flags = CANFD_RX_FIFO_0}};
 
 	if (data->common.started) {
-		/* These steps help update AFL rules while CAN module running */
-		canfd_instance_ctrl_t *p_ctrl = &data->fsp_canfd_ctrl;
-		R_CANFD_Type *reg = p_ctrl->p_reg;
-
-		/* Ignore AFL entry which will be changed */
-		reg->CFDGAFLIGNENT_b.IRN = afl_offset;
-		reg->CFDGAFLIGNCTR = ((CFDGAFLIGNCTR_KEY_CODE << R_CANFD_CFDGAFLIGNCTR_KEY_Pos) |
-				      BIT(R_CANFD_CFDGAFLIGNCTR_IREN_Pos));
-		reg->CFDGAFLECTR_b.AFLDAE = 1;
-
-		/* Write AFL configuration */
-		reg->CFDGAFL[afl_offset] = *(R_CANFD_CFDGAFL_Type *)afl;
-
-		/* Lock AFL entry access */
-		reg->CFDGAFLECTR_b.AFLDAE = 0;
-		reg->CFDGAFLIGNCTR = ((CFDGAFLIGNCTR_KEY_CODE << R_CANFD_CFDGAFLIGNCTR_KEY_Pos));
+		update_afl_rule(dev, afl_offset);
 	}
 }
 
@@ -294,22 +327,7 @@ static void remove_afl_rule(const struct device *dev, uint32_t afl_offset)
 			 .mask_id_mode = CAN_ID_MODE_EXTENDED}};
 
 	if (data->common.started) {
-		/* These steps help update AFL rules while CAN module running */
-		canfd_instance_ctrl_t *p_ctrl = &data->fsp_canfd_ctrl;
-		R_CANFD_Type *reg = p_ctrl->p_reg;
-
-		/* Ignore AFL entry which will be changed */
-		reg->CFDGAFLIGNENT_b.IRN = afl_offset;
-		reg->CFDGAFLIGNCTR = ((CFDGAFLIGNCTR_KEY_CODE << R_CANFD_CFDGAFLIGNCTR_KEY_Pos) |
-				      BIT(R_CANFD_CFDGAFLIGNCTR_IREN_Pos));
-		reg->CFDGAFLECTR_b.AFLDAE = 1;
-
-		/* Change configurations for AFL entry */
-		reg->CFDGAFL[afl_offset] = *(R_CANFD_CFDGAFL_Type *)(afl);
-
-		/* Lock AFL entry access */
-		reg->CFDGAFLECTR_b.AFLDAE = 0;
-		reg->CFDGAFLIGNCTR = ((CFDGAFLIGNCTR_KEY_CODE << R_CANFD_CFDGAFLIGNCTR_KEY_Pos));
+		update_afl_rule(dev, afl_offset);
 	}
 }
 
@@ -319,27 +337,29 @@ static int recover_bus(const struct device *dev, k_timeout_t timeout)
 	struct can_renesas_ra_data *data = dev->data;
 	canfd_instance_ctrl_t *p_ctrl = &data->fsp_canfd_ctrl;
 	R_CANFD_Type *reg = p_ctrl->p_reg;
-	uint32_t cfdcnctr = reg->CFDC->CTR;
+	uint32_t chan_idx = CAN_RENESAS_RA_CHANNEL_IDX(data->fsp_can_cfg.channel);
+	uint32_t cfdcnctr = reg->CFDC[chan_idx].CTR;
 	int ret = 0;
 
-	if (reg->CFDC->ERFL_b.BOEF == 0) {
+	if (reg->CFDC[chan_idx].ERFL_b.BOEF == 0) {
 		/* Channel bus-off entry not detected */
 		goto end;
 	}
 
-	reg->CFDC->CTR_b.BOM = 0x00; /* Switch to Normal Bus-Off mode (comply with ISO 11898-1) */
-	reg->CFDC->CTR_b.RTBO = 1;   /* Force channel state to return from bus-off */
+	/* Switch to Normal Bus-Off mode (comply with ISO 11898-1) */
+	reg->CFDC[chan_idx].CTR_b.BOM = 0x00;
+	reg->CFDC[chan_idx].CTR_b.RTBO = 1; /* Force channel state to return from bus-off */
 
 	int64_t start_ticks = k_uptime_ticks();
 
-	while (reg->CFDC->ERFL_b.BORF == 0) {
+	while (reg->CFDC[chan_idx].ERFL_b.BORF == 0) {
 		if ((k_uptime_ticks() - start_ticks) > timeout.ticks) {
 			ret = -EAGAIN;
 			goto end;
 		}
 	}
 end:
-	reg->CFDC->CTR = cfdcnctr; /* Restore channel configuration */
+	reg->CFDC[chan_idx].CTR = cfdcnctr; /* Restore channel configuration */
 	return ret;
 }
 #endif
@@ -441,9 +461,12 @@ static int can_renesas_ra_get_capabilities(const struct device *dev, can_mode_t 
 
 static int can_renesas_ra_start(const struct device *dev)
 {
+	const struct can_renesas_ra_cfg *cfg = dev->config;
+	struct can_renesas_ra_global_data *global_data = cfg->global_dev->data;
 	struct can_renesas_ra_data *data = dev->data;
 	const can_api_t *can_api = data->fsp_can.p_api;
 	const struct device *transceiver_dev = can_get_transceiver(dev);
+	bool rxf_disabled = false;
 	int ret = 0;
 
 	if (!device_is_ready(dev)) {
@@ -468,8 +491,20 @@ static int can_renesas_ra_start(const struct device *dev)
 						 ? &data->data_timing
 						 : &classic_can_data_timing_default);
 
+	k_mutex_lock(&global_data->mutex, K_FOREVER);
+
 	if (data->fsp_canfd_ctrl.open != 0) {
+		if (!BSP_FEATURE_CANFD_LITE) {
+			/* Mask shared RX FIFO IRQ while close/open clears gp_ctrl[ch] */
+			irq_disable(VECTOR_NUMBER_CAN_RXF);
+			rxf_disabled = true;
+		}
+
 		if (FSP_SUCCESS != can_api->close(data->fsp_can.p_ctrl)) {
+			if (rxf_disabled) {
+				irq_enable(VECTOR_NUMBER_CAN_RXF);
+			}
+			k_mutex_unlock(&global_data->mutex);
 			LOG_DBG("CAN close failed");
 			ret = -EIO;
 			goto end;
@@ -477,10 +512,20 @@ static int can_renesas_ra_start(const struct device *dev)
 	}
 
 	if (FSP_SUCCESS != can_api->open(data->fsp_can.p_ctrl, data->fsp_can.p_cfg)) {
+		if (rxf_disabled) {
+			irq_enable(VECTOR_NUMBER_CAN_RXF);
+		}
+		k_mutex_unlock(&global_data->mutex);
 		LOG_DBG("CAN open failed");
 		ret = -EIO;
 		goto end;
 	}
+
+	if (rxf_disabled) {
+		irq_enable(VECTOR_NUMBER_CAN_RXF);
+	}
+
+	k_mutex_unlock(&global_data->mutex);
 
 	if ((data->common.mode & CAN_MODE_LOOPBACK) != 0) {
 		if (FSP_SUCCESS != can_api->modeTransition(data->fsp_can.p_ctrl,
@@ -817,19 +862,20 @@ static int can_renesas_ra_state_change_callbacks_enabled(const struct device *de
 {
 	struct can_renesas_ra_data *data = dev->data;
 	canfd_instance_ctrl_t *p_ctrl = data->fsp_can.p_ctrl;
+	uint32_t chan_idx = CAN_RENESAS_RA_CHANNEL_IDX(data->fsp_can_cfg.channel);
 	int key = irq_lock();
 
 	k_mutex_lock(&data->inst_mutex, K_FOREVER);
 
 	if (enabled) {
 		/* Enable state change interrupt */
-		p_ctrl->p_reg->CFDC->CTR |= (uint32_t)CANFD_CFG_ERR_IRQ;
+		p_ctrl->p_reg->CFDC[chan_idx].CTR |= (uint32_t)CANFD_CFG_ERR_IRQ;
 	} else {
 		/* Disable state change interrupt */
-		p_ctrl->p_reg->CFDC->CTR &= (uint32_t)~CANFD_CFG_ERR_IRQ;
+		p_ctrl->p_reg->CFDC[chan_idx].CTR &= (uint32_t)~CANFD_CFG_ERR_IRQ;
 
 		/* Clear error flags */
-		p_ctrl->p_reg->CFDC->ERFL &=
+		p_ctrl->p_reg->CFDC[chan_idx].ERFL &=
 			~(BIT(R_CANFD_CFDC_ERFL_BOEF_Pos) | BIT(R_CANFD_CFDC_ERFL_EWF_Pos) |
 			  BIT(R_CANFD_CFDC_ERFL_EPF_Pos) | BIT(R_CANFD_CFDC_ERFL_BORF_Pos));
 	}
@@ -1059,7 +1105,10 @@ static int can_renesas_ra_init(const struct device *dev)
 static int can_renesas_ra_global_init(const struct device *dev)
 {
 	const struct can_renesas_ra_global_cfg *cfg = dev->config;
+	struct can_renesas_ra_global_data *data = dev->data;
 	int ret;
+
+	k_mutex_init(&data->mutex);
 
 	ret = clock_control_on(cfg->op_clk, (clock_control_subsys_t)&cfg->op_subsys);
 	if (ret < 0) {
@@ -1104,6 +1153,10 @@ static DEVICE_API(can, can_renesas_ra_driver_api) = {
 };
 
 #define CAN_RENESAS_RA_GLOBAL_DEFINE(id)                                                           \
+	BUILD_ASSERT(BSP_FEATURE_CANFD_LITE ||                                                     \
+			     (CANFD_CFG_AFL_CH0_RULE_NUM + CANFD_CFG_AFL_CH1_RULE_NUM <=           \
+			      DT_PROP(id, renesas_afl_max_rules)),                                 \
+		     "Total rx-max-filters exceeds renesas,afl-max-rules");                        \
 	static void can_renesas_ra_global_irq_configure##id(void)                                  \
 	{                                                                                          \
 		R_ICU->IELSR_b[VECTOR_NUMBER_CAN_GLERR].IELS = BSP_PRV_IELS_ENUM(EVENT_CAN_GLERR); \
@@ -1160,6 +1213,12 @@ DT_FOREACH_STATUS_OKAY(renesas_ra_canfd_global, CAN_RENESAS_RA_GLOBAL_DEFINE)
 #define EVENT_CAN_CHERR(channel)  BSP_PRV_IELS_ENUM(CONCAT(EVENT_CAN, channel, _CHERR))
 
 #define CAN_RENESAS_RA_INIT(index)                                                                 \
+	BUILD_ASSERT(DT_INST_PROP(index, rx_max_filters) ==                                        \
+			     CAN_RENESAS_RA_AFL_RULE_NUM(DT_INST_PROP(index, channel)),            \
+		     "rx-max-filters must be set on a node labeled canfd<channel>");               \
+	BUILD_ASSERT(DT_INST_PROP(index, rx_max_filters) <=                                        \
+			     DT_PROP(DT_INST_PARENT(index), renesas_afl_max_rules),                \
+		     "rx-max-filters exceeds renesas,afl-max-rules");                              \
 	PINCTRL_DT_INST_DEFINE(index);                                                             \
 	static canfd_afl_entry_t canfd_afl##index[DT_INST_PROP(index, rx_max_filters)];            \
 	struct can_renesas_ra_filter                                                               \

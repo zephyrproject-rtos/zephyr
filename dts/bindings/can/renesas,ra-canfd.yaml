@@ -21,6 +21,8 @@ properties:
   rx-max-filters:
     type: int
     min: 0
-    max: 16
+    max: 128
     description: |
-      To determine the maximum rx filters can be added on this CAN device.
+      Maximum number of RX filters (AFL rules) for this channel, bounded by
+      renesas,afl-max-rules on the parent node. When channels share a CANFD
+      module, the combined value across channels must not exceed that limit.

@@ -25,6 +25,7 @@
 		zephyr,console = &uart0;
 		zephyr,shell-uart = &uart0;
 		zephyr,entropy = &trng;
+		zephyr,canbus = &canfd1;
 		zephyr,crc = &crc;
 	};
 
@@ -122,6 +123,13 @@
 		watchdog0 = &wdt;
 		pwm-0 = &pwm0;
 		i2c-0 = &iic1;
+	};
+
+	transceiver0: can-phy0 {
+		compatible = "nxp,tja1042", "can-transceiver-gpio";
+		standby-gpios = <&ioport6 11 GPIO_ACTIVE_HIGH>;
+		max-bitrate = <5000000>;
+		#phy-cells = <0>;
 	};
 };
 
@@ -231,6 +239,12 @@
 &uclk {
 	clocks = <&pll2>;
 	div = <5>;
+	status = "okay";
+};
+
+&canfdclk {
+	clocks = <&pll2>;
+	div = <6>;
 	status = "okay";
 };
 
@@ -360,4 +374,16 @@ arduino_spi: &spi0 {};
 
 &crc {
 	status = "okay";
+};
+
+&canfd_global {
+	status = "okay";
+
+	canfd1 {
+		pinctrl-0 = <&canfd1_default>;
+		pinctrl-names = "default";
+		phys = <&transceiver0>;
+		rx-max-filters = <16>;
+		status = "okay";
+	};
 };
