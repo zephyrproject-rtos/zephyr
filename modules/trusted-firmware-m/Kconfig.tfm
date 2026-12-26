@@ -305,6 +305,25 @@ config TFM_CONNECTION_BASED_SERVICE_API
 	  system. When this option is not enabled in the TF-M build system this
 	  will result in compilation error.
 
+config TFM_INCLUDE_TARGET_CONFIG_HEADER_FILE
+	bool "Include TF-M exported target config header file"
+	depends on TFM_PARTITION_CRYPTO
+	help
+	  Enable this option to include the target configuration header
+	  (config_tfm_target.h) exported by TF-M in the non-secure application.
+	  This keeps the application's target configuration consistent with
+	  TF-M's secure image and is required for correct TF-M non-secure
+	  regression test results.
+
+config TFM_INCLUDE_PROJECT_CONFIG_HEADER_FILE
+	bool "Include TF-M exported project config header file"
+	depends on TFM_PARTITION_CRYPTO
+	help
+	  Enable this option to include the project configuration header
+	  (config_tfm_project.h) exported by TF-M in the non-secure application.
+	  This keeps the application's project configuration consistent with
+	  TF-M's secure image and is required for correct TF-M non-secure
+	  regression test results.
 
 if TFM_BL1
 
