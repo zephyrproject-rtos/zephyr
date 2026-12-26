@@ -491,6 +491,12 @@ static int handle_devlist_device_iface(struct usb_device *const udev, int connfd
 	return 0;
 }
 
+/* Only a configured device has a configuration descriptor and interfaces */
+static bool usbip_device_ready(const struct usb_device *const udev)
+{
+	return udev->state == USB_STATE_CONFIGURED;
+}
+
 static int usbip_handle_devlist(struct usbip_bus_ctx *const bus_ctx, int connfd)
 {
 	struct usbip_devlist_header rep_hdr = {
@@ -504,7 +510,9 @@ static int usbip_handle_devlist(struct usbip_bus_ctx *const bus_ctx, int connfd)
 	int err;
 
 	SYS_DLIST_FOR_EACH_CONTAINER(&bus_ctx->uhs_ctx->udevs, udev, node) {
-		ndev++;
+		if (usbip_device_ready(udev)) {
+			ndev++;
+		}
 	}
 
 	rep_hdr.ndev = net_htonl(ndev);
@@ -516,6 +524,10 @@ static int usbip_handle_devlist(struct usbip_bus_ctx *const bus_ctx, int connfd)
 
 	/* Send device info for each USB devices */
 	SYS_DLIST_FOR_EACH_CONTAINER(&bus_ctx->uhs_ctx->udevs, udev, node) {
+		if (!usbip_device_ready(udev)) {
+			continue;
+		}
+
 		err = handle_devlist_device(udev, bus_ctx->busnum, connfd);
 		if (err) {
 			return err;
@@ -539,6 +551,10 @@ static struct usb_device *get_device_by_busid(struct usbip_bus_ctx *const bus_ct
 	LOG_HEXDUMP_DBG(busid, sizeof(my_busid), "import busid");
 
 	SYS_DLIST_FOR_EACH_CONTAINER(&bus_ctx->uhs_ctx->udevs, udev, node) {
+		if (!usbip_device_ready(udev)) {
+			continue;
+		}
+
 		snprintf(my_busid, sizeof(my_busid), "1-%d", udev->addr);
 
 		LOG_HEXDUMP_DBG(my_busid, sizeof(my_busid), "my busid");
