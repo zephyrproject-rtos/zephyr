@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+description: Amlogic Meson G12A/G12B always-on pin controller (banks AO and E)
+
+compatible: "amlogic,meson-g12a-aobus-pinctrl"
+
+include: amlogic,meson-g12a-pinctrl-common.yaml
+
+examples:
+  - |
+    #include <zephyr/dt-bindings/pinctrl/amlogic-meson-g12a-pinctrl.h>
+
+    &ao_pinctrl {
+      status = "okay";
+
+      uart_ao_default: uart-ao-default {
+        group1 {
+          pinmux = <MESON_G12A_PINMUX(AO, 0, 1)>,
+                   <MESON_G12A_PINMUX(AO, 1, 1)>;
+          bias-pull-up;
+        };
+      };
+    };
+
+    &uart_ao {
+      pinctrl-0 = <&uart_ao_default>;
+      pinctrl-names = "default";
+    };

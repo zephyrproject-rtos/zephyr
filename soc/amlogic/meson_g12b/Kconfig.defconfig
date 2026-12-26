@@ -1,0 +1,15 @@
+# Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+if SOC_A311D
+
+configdefault NUM_IRQS
+	default 256
+
+configdefault SYS_CLOCK_HW_CYCLES_PER_SEC
+	default $(dt_node_int_prop_int,/timer,clock-frequency)
+
+configdefault CLOCK_CONTROL
+	default y if DT_HAS_AMLOGIC_G12B_CLKC_ENABLED
+
+endif # SOC_A311D
