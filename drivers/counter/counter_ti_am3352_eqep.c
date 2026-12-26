@@ -1,0 +1,421 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Texas Instruments
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/irq.h>
+#include <zephyr/drivers/pinctrl.h>
+#include <zephyr/drivers/counter.h>
+#include <zephyr/drivers/clock_control.h>
+#include <zephyr/drivers/clock_control/tisci_clock_control.h>
+#include <zephyr/logging/log.h>
+
+LOG_MODULE_REGISTER(ti_eqep);
+
+#define DT_DRV_COMPAT ti_am3352_eqep
+
+#define TI_EQEP_MAX_TOP_VALUE (0xFFFFFFFFU)
+
+/* Only the position compare unit is exposed as an alarm channel */
+#define TI_EQEP_NUM_CHANNELS (1)
+
+struct ti_eqep_regs {
+	volatile uint32_t QPOSCNT;  /**< QEP Position Counter Register, offset: 0x00 */
+	volatile uint32_t QPOSINIT; /**< Position Counter Initialization Register, offset: 0x04 */
+	volatile uint32_t QPOSMAX;  /**< Maximum Position Counter Register, offset: 0x08 */
+	volatile uint32_t QPOSCMP;  /**< Position Compare Register, offset: 0x0C */
+	volatile uint32_t QPOSILAT; /**< Index Position Latch Register, offset: 0x10 */
+	volatile uint32_t QPOSSLAT; /**< Strobe Position Latch Register, offset: 0x14 */
+	volatile uint32_t QPOSLAT;  /**< QEP Position Counter Latch Register, offset: 0x18 */
+	uint8_t RESERVED_1[0x4];    /**< Reserved, offset: 0x1C - 0x20 */
+	volatile uint32_t QUPRD;    /**< QEP Unit Timer Period, offset: 0x20 */
+	uint8_t RESERVED_2[0x4];    /**< Reserved, offset: 0x24 - 0x28 */
+	volatile uint16_t QDECCTL;  /**< Quadrature Decoder, offset: 0x28 */
+	volatile uint16_t QEPCTL;   /**< QEP Control Register, offset: 0x2A */
+	volatile uint16_t QCAPCTL;  /**< QEP Capture Control Register, offset: 0x2C */
+	volatile uint16_t QPOSCTL;  /**< QEP Position Compare Control Register, offset: 0x2E */
+	volatile uint16_t INTEN;    /**< QEP Interrupt Enable Register, offset: 0x30 */
+	volatile uint16_t INTFLG;   /**< QEP Interrupt Flag Register, offset: 0x32 */
+	volatile uint16_t INTCLR;   /**< QEP Interrupt Clear Register, offset: 0x34 */
+	uint8_t RESERVED_3[0x2];    /**< Reserved, offset: 0x36 - 0x38 */
+	volatile uint16_t QEPSTS;   /**< QEP Status Register, offset: 0x38 */
+	uint8_t RESERVED_4[0x4];    /**< Reserved, offset: 0x3A - 0x3E */
+	volatile uint16_t QCTLAT;   /**< QEP Capture Timer Latch Register, offset: 0x3E */
+	volatile uint16_t QCPRDLAT; /**< QEP Capture Period Latch Register, offset: 0x40 */
+};
+
+/* QEP Control Register */
+#define TI_EQEP_QEPCTL_SWI      BIT(7)
+#define TI_EQEP_QEPCTL_QPEN     BIT(3)
+
+/* Position Compare Control Register */
+#define TI_EQEP_QPOSCTL_PCSHDW BIT(15)
+#define TI_EQEP_QPOSCTL_PCE    BIT(12)
+
+/* QEP Status Register */
+#define TI_EQEP_QEPSTS_QDF  BIT(5)
+
+/* Interrupt Types - used in multiple registers */
+#define TI_EQEP_INT_PCMI BIT(8)  /* Position Counter Compare */
+#define TI_EQEP_INT_PCOI BIT(6)  /* Position Counter Overflow */
+#define TI_EQEP_INT_PCUI BIT(5)  /* Position Counter Underflow */
+#define TI_EQEP_INT_GLOB BIT(0)  /* Global Interrupt */
+
+#define DEV_CFG(dev)  ((const struct ti_eqep_cfg *)(dev)->config)
+#define DEV_DATA(dev) ((struct ti_eqep_data *)(dev)->data)
+#define DEV_REGS(dev) ((struct ti_eqep_regs *)DEVICE_MMIO_NAMED_GET(dev, base))
+
+struct ti_eqep_cfg {
+	struct counter_config_info info;
+
+	DEVICE_MMIO_NAMED_ROM(base);
+	const struct device *clock_dev;
+	clock_control_subsys_t clock_subsys;
+	const struct pinctrl_dev_config *pcfg;
+	void (*irq_config_func)();
+};
+
+struct ti_eqep_data {
+	DEVICE_MMIO_NAMED_RAM(base);
+	counter_top_callback_t top_callback;
+	void *top_user_data;
+	counter_alarm_callback_t alarm_callback;
+	void *alarm_user_data;
+	uint32_t alarm_guard_period;
+};
+
+static bool ti_eqep_is_counting_up(const struct device *dev)
+{
+	return (DEV_REGS(dev)->QEPSTS & TI_EQEP_QEPSTS_QDF) != 0U;
+}
+
+static void ti_eqep_reset_counter(const struct device *dev, uint32_t top_value)
+{
+	struct ti_eqep_regs *regs = DEV_REGS(dev);
+
+	/* set initial value */
+	if (ti_eqep_is_counting_up(dev)) {
+		regs->QPOSINIT = 0;
+	} else {
+		regs->QPOSINIT = top_value;
+	}
+
+	/* initialize counter */
+	regs->QEPCTL |= TI_EQEP_QEPCTL_SWI;
+}
+
+static int ti_eqep_start(const struct device *dev)
+{
+	/* Quadrature Position Counter Enable */
+	DEV_REGS(dev)->QEPCTL |= TI_EQEP_QEPCTL_QPEN;
+
+	return 0;
+}
+
+static int ti_eqep_stop(const struct device *dev)
+{
+	/* Quadrature Position Software Reset */
+	DEV_REGS(dev)->QEPCTL &= ~TI_EQEP_QEPCTL_QPEN;
+
+	return 0;
+}
+
+static int ti_eqep_get_value(const struct device *dev, uint32_t *ticks)
+{
+	*ticks = DEV_REGS(dev)->QPOSCNT;
+
+	return 0;
+}
+
+static uint32_t ti_eqep_get_freq(const struct device *dev)
+{
+	const struct ti_eqep_cfg *cfg = DEV_CFG(dev);
+	uint32_t frequency;
+	int ret;
+
+	ret = clock_control_get_rate(cfg->clock_dev, cfg->clock_subsys, &frequency);
+	if (ret != 0) {
+		return 0;
+	}
+
+	return frequency;
+}
+
+static uint32_t ti_eqep_get_top_value(const struct device *dev)
+{
+	return DEV_REGS(dev)->QPOSMAX;
+}
+
+static int ti_eqep_set_top_value(const struct device *dev, const struct counter_top_cfg *top_cfg)
+{
+	struct ti_eqep_regs *regs = DEV_REGS(dev);
+	struct ti_eqep_data *data = DEV_DATA(dev);
+	bool reset = true;
+
+	data->top_callback = top_cfg->callback;
+	data->top_user_data = top_cfg->user_data;
+
+	if (top_cfg->flags & COUNTER_TOP_CFG_DONT_RESET) {
+		reset = false;
+
+		if (top_cfg->ticks < regs->QPOSCNT) {
+			if (top_cfg->flags & COUNTER_TOP_CFG_RESET_WHEN_LATE) {
+				reset = true;
+			} else {
+				return -ETIME;
+			}
+		}
+	}
+
+	regs->QPOSMAX = top_cfg->ticks;
+	if (reset) {
+		ti_eqep_reset_counter(dev, top_cfg->ticks);
+	}
+
+	return 0;
+}
+
+static ALWAYS_INLINE bool ti_eqep_is_late(const struct device *dev, uint32_t ticks, uint32_t now)
+{
+	uint32_t guard = DEV_DATA(dev)->alarm_guard_period;
+	uint32_t top = DEV_REGS(dev)->QPOSMAX;
+	uint32_t window_start;
+	uint32_t window_end;
+
+	if (ti_eqep_is_counting_up(dev)) {
+		window_start = now + 1;
+		window_end = (now + guard) % top;
+
+	} else {
+		window_start = (now + top - guard) % top;
+		window_end = now - 1;
+	}
+
+	return (ticks >= window_start && ticks <= window_end);
+}
+
+static int ti_eqep_set_alarm(const struct device *dev, uint8_t chan_id,
+			     const struct counter_alarm_cfg *alarm_cfg)
+{
+	struct ti_eqep_data *data = DEV_DATA(dev);
+	struct ti_eqep_regs *regs = DEV_REGS(dev);
+	uint32_t ticks = alarm_cfg->ticks;
+	uint32_t now = regs->QPOSCNT;
+
+	if (chan_id >= TI_EQEP_NUM_CHANNELS) {
+		LOG_ERR("Invalid channel number %u", chan_id);
+		return -EINVAL;
+	}
+
+	if (alarm_cfg->callback == NULL) {
+		LOG_ERR("No callback provided for alarm");
+		return -EINVAL;
+	}
+
+	if (data->alarm_callback != NULL) {
+		LOG_ERR("An alarm for this channel is already set");
+		return -EBUSY;
+	}
+
+	if ((alarm_cfg->flags & COUNTER_ALARM_CFG_ABSOLUTE) != 0U) {
+		/* ignore when ticks are absolute, late and outside guard */
+		if (((alarm_cfg->flags & COUNTER_ALARM_CFG_EXPIRE_WHEN_LATE) != 0U) &&
+		    ti_eqep_is_late(dev, ticks, now)) {
+			return -EBUSY;
+		}
+	} else if (ti_eqep_is_counting_up(dev)) {
+		ticks += now;
+	} else {
+		ticks -= now;
+	}
+
+	data->alarm_callback = alarm_cfg->callback;
+	data->alarm_user_data = alarm_cfg->user_data;
+
+	/* write ticks to compare register */
+	regs->QPOSCMP = ticks;
+
+	/* disable shadow load */
+	regs->QPOSCTL &= ~TI_EQEP_QPOSCTL_PCSHDW;
+
+	/* enable compare interrupt */
+	regs->INTEN |= TI_EQEP_INT_PCMI;
+
+	/* enable compare */
+	regs->QPOSCTL |= TI_EQEP_QPOSCTL_PCE;
+
+	return 0;
+}
+
+static int ti_eqep_cancel_alarm(const struct device *dev, uint8_t chan_id)
+{
+	struct ti_eqep_data *data = DEV_DATA(dev);
+	struct ti_eqep_regs *regs = DEV_REGS(dev);
+
+	if (chan_id >= TI_EQEP_NUM_CHANNELS) {
+		LOG_ERR("Invalid channel number %u", chan_id);
+		return -EINVAL;
+	}
+
+	data->alarm_callback = NULL;
+	data->alarm_user_data = NULL;
+
+	/* disable compare interrupt */
+	regs->INTEN &= ~TI_EQEP_INT_PCMI;
+
+	/* disable compare */
+	regs->QPOSCTL &= ~TI_EQEP_QPOSCTL_PCE;
+
+	return 0;
+}
+
+static uint32_t ti_eqep_get_pending_int(const struct device *dev)
+{
+	return (DEV_REGS(dev)->INTFLG != 0U) ? 1U : 0U;
+}
+
+static uint32_t ti_eqep_get_guard_period(const struct device *dev, uint32_t flags)
+{
+	struct ti_eqep_data *data = DEV_DATA(dev);
+
+	if (flags & COUNTER_GUARD_PERIOD_LATE_TO_SET) {
+		return data->alarm_guard_period;
+	}
+
+	return 0;
+}
+
+static int ti_eqep_set_guard_period(const struct device *dev, uint32_t ticks, uint32_t flags)
+{
+	struct ti_eqep_data *data = DEV_DATA(dev);
+
+	if (flags & COUNTER_GUARD_PERIOD_LATE_TO_SET) {
+		data->alarm_guard_period = ticks;
+	}
+
+	return 0;
+}
+
+static int ti_eqep_init(const struct device *dev)
+{
+	const struct ti_eqep_cfg *cfg = DEV_CFG(dev);
+	struct ti_eqep_regs *regs;
+	int ret;
+
+	DEVICE_MMIO_NAMED_MAP(dev, base, K_MEM_CACHE_NONE);
+	regs = DEV_REGS(dev);
+
+	ret = pinctrl_apply_state(cfg->pcfg, PINCTRL_STATE_DEFAULT);
+	if (ret < 0) {
+		LOG_ERR("Fail to configure pinctrl\n");
+		return ret;
+	}
+
+	/* irq connect */
+	cfg->irq_config_func();
+
+	/* set max value */
+	regs->QPOSMAX = cfg->info.max_top_value;
+
+	/* reset counter */
+	ti_eqep_reset_counter(dev, cfg->info.max_top_value);
+
+	/* enable overflow/underflow interrupts */
+	regs->INTEN |= (TI_EQEP_INT_PCOI | TI_EQEP_INT_PCUI);
+
+	return 0;
+}
+
+static void ti_eqep_isr(const struct device *dev)
+{
+	struct ti_eqep_regs *regs = DEV_REGS(dev);
+	struct ti_eqep_data *data = DEV_DATA(dev);
+	uint16_t flg = regs->INTFLG;
+
+	if ((flg & (TI_EQEP_INT_PCOI | TI_EQEP_INT_PCUI)) != 0U) {
+		if (data->top_callback != NULL) {
+			data->top_callback(dev, data->top_user_data);
+		}
+
+		/* clear overflow/underflow */
+		regs->INTCLR |= (TI_EQEP_INT_PCOI | TI_EQEP_INT_PCUI);
+	} else if ((flg & TI_EQEP_INT_PCMI) != 0U) {
+		counter_alarm_callback_t cb = data->alarm_callback;
+		void *user_data = data->alarm_user_data;
+
+		data->alarm_callback = NULL;
+		data->alarm_user_data = NULL;
+
+		/* disable compare */
+		regs->QPOSCTL &= ~TI_EQEP_QPOSCTL_PCE;
+
+		if (cb != NULL) {
+			cb(dev, 0, regs->QPOSCMP, user_data);
+		}
+
+		/* clear compare interrupt */
+		regs->INTCLR |= TI_EQEP_INT_PCMI;
+	} else {
+		LOG_ERR("unknown interrupt %u encountered, clearing", flg);
+
+		regs->INTCLR |= flg;
+	}
+
+	/* clear global interrupt */
+	regs->INTCLR |= TI_EQEP_INT_GLOB;
+}
+
+static DEVICE_API(counter, ti_eqep_api) = {
+	.start = ti_eqep_start,
+	.stop = ti_eqep_stop,
+	.get_value = ti_eqep_get_value,
+	.set_alarm = ti_eqep_set_alarm,
+	.cancel_alarm = ti_eqep_cancel_alarm,
+	.set_top_value = ti_eqep_set_top_value,
+	.get_pending_int = ti_eqep_get_pending_int,
+	.get_top_value = ti_eqep_get_top_value,
+	.get_guard_period = ti_eqep_get_guard_period,
+	.set_guard_period = ti_eqep_set_guard_period,
+	.get_freq = ti_eqep_get_freq,
+	.is_counting_up = ti_eqep_is_counting_up,
+};
+
+#define TI_EQEP_DEFINE_CLK_SUBSYS(n)                                                               \
+	COND_CODE_1(CONFIG_CLOCK_CONTROL_TISCI, (                                                  \
+		static struct tisci_clock_config tisci_fclk_##n =                                  \
+			TISCI_GET_CLOCK_DETAILS_BY_INST(n);                                        \
+		static const clock_control_subsys_t ti_eqep_clk_subsys_##n =                       \
+			&tisci_fclk_##n;                                                           \
+	), (COND_CODE_1(CONFIG_CLOCK_CONTROL_ARM_SCMI,                                             \
+		(static const clock_control_subsys_t ti_eqep_clk_subsys_##n =                      \
+			(clock_control_subsys_t)DT_INST_PHA(n, clocks, name);                      \
+	), (BUILD_ASSERT(0, "Unsupported clock controller");))))
+
+#define TI_EQEP_INIT(n)                                                                            \
+	PINCTRL_DT_INST_DEFINE(n);                                                                 \
+	TI_EQEP_DEFINE_CLK_SUBSYS(n);                                                              \
+	static void ti_eqep_irq_config_func_##n(void)                                              \
+	{                                                                                          \
+		IRQ_CONNECT(DT_INST_IRQN(n), DT_INST_IRQ(n, priority), ti_eqep_isr,                \
+			    DEVICE_DT_INST_GET(n), DT_INST_IRQ(n, flags));                         \
+		irq_enable(DT_INST_IRQN(n));                                                       \
+	}                                                                                          \
+	static struct ti_eqep_cfg ti_eqep_config_##n = {                                           \
+		DEVICE_MMIO_NAMED_ROM_INIT(base, DT_DRV_INST(n)),                                  \
+		.info =                                                                            \
+			{                                                                          \
+				.max_top_value = TI_EQEP_MAX_TOP_VALUE,                            \
+				.channels = TI_EQEP_NUM_CHANNELS,                                \
+			},                                                                         \
+		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n)),                                \
+		.clock_subsys = ti_eqep_clk_subsys_##n,                                            \
+		.irq_config_func = ti_eqep_irq_config_func_##n,                                    \
+		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),                                         \
+	};                                                                                         \
+                                                                                                   \
+	static struct ti_eqep_data ti_eqep_data_##n;                                               \
+                                                                                                   \
+	DEVICE_DT_INST_DEFINE(n, ti_eqep_init, NULL, &ti_eqep_data_##n, &ti_eqep_config_##n,       \
+			      POST_KERNEL, CONFIG_COUNTER_INIT_PRIORITY, &ti_eqep_api);
+
+DT_INST_FOREACH_STATUS_OKAY(TI_EQEP_INIT)
