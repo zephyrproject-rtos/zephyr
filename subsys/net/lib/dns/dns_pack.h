@@ -373,6 +373,19 @@ int dns_unpack_answer(struct dns_msg_t *dns_msg, int dname_ptr, uint32_t *ttl,
 		      enum dns_rr_type *type);
 
 /**
+ * @brief Skips the resource record at answer_offset
+ *
+ * Moves answer_offset past the record without looking at its type,
+ * class or rdata.
+ *
+ * @param dns_msg Structure containing the message.
+ *
+ * @retval 0 on success
+ * @retval -EINVAL if the record is malformed or does not fit in the message.
+ */
+int dns_skip_answer(struct dns_msg_t *dns_msg);
+
+/**
  * @brief Unpacks the header's response.
  *
  * @param msg Structure containing the response.
