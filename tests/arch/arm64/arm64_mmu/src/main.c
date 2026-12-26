@@ -25,9 +25,11 @@ extern int arm64_mmu_tables_total_usage(void);
 static int initial_nb_free_tables;
 static int initial_tables_usage;
 
-static void *arm64_mmu_test_init(void)
+static void arm64_mmu_test_before(void *fixture)
 {
-	/* get initial states */
+	ARG_UNUSED(fixture);
+
+	/* get initial states, in the test thread: creating it may change the tables */
 	initial_nb_free_tables = arm64_mmu_nb_free_tables();
 	initial_tables_usage = arm64_mmu_tables_total_usage();
 
@@ -39,8 +41,6 @@ static void *arm64_mmu_test_init(void)
 		     "initial_nb_free_tables = %d", initial_nb_free_tables);
 	zassert_true(initial_tables_usage > 1,
 		     "initial_tables_usage = %d", initial_tables_usage);
-
-	return NULL;
 }
 
 static int mem_map_test(uintptr_t virt_addr, uintptr_t phys_addr, size_t size)
@@ -222,4 +222,4 @@ ZTEST(arm64_mmu, test_arm64_mmu_05_hole_in_block)
 		     "%#x vs %#x", unmapped_tables_usage, initial_tables_usage);
 }
 
-ZTEST_SUITE(arm64_mmu, NULL, arm64_mmu_test_init, NULL, NULL, NULL);
+ZTEST_SUITE(arm64_mmu, NULL, NULL, arm64_mmu_test_before, NULL, NULL);
