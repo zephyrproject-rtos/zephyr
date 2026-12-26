@@ -55,7 +55,9 @@ if(CONFIG_RISCV_ISA_EXT_C)
   string(APPEND riscv_march "c")
 endif()
 
-if(CONFIG_RISCV_ISA_EXT_ZICNTR)
+# Zicntr only names counters that Zicsr already reads, and clang selects its
+# runtime libraries by an exact match of the architecture string
+if(CONFIG_RISCV_ISA_EXT_ZICNTR AND NOT "${COMPILER}" STREQUAL "clang")
   string(APPEND riscv_march "_zicntr")
 endif()
 
