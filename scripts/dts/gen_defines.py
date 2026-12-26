@@ -359,6 +359,9 @@ def write_special_props(node: edtlib.Node) -> None:
     write_gpio_hogs(node)
     write_maps(node)
 
+    # Macros specific to Zephyr's clock implementation
+    write_clocks(node)
+
 
 def write_ranges(node: edtlib.Node) -> None:
     # ranges property: edtlib knows the right #address-cells and
@@ -776,6 +779,172 @@ def write_gpio_hogs(node: edtlib.Node) -> None:
             out_dt_define(macro, val)
 
 
+def clock_states(domain: edtlib.Node) -> list[edtlib.Node]:
+    # Returns the clock-state children of a clock domain, in the order they
+    # are declared in devicetree. Bit n of a clock-request-<i> mask refers to
+    # element n of this list.
+    return [child for child in domain.children.values() if "clock-state" in child.compats]
+
+
+# Maps each clock domain node to the set of its clock-state children that are
+# referenced by at least one clock-request-<i> property. Built lazily by
+# referenced_clock_states().
+_referenced_clock_states: dict[edtlib.Node, set[edtlib.Node]] | None = None
+
+
+def referenced_clock_states(edt: edtlib.EDT) -> dict[edtlib.Node, set[edtlib.Node]]:
+    # Walks every clock-request-<i> property in the devicetree and records
+    # which clock states each one selects. Also validates the request entries.
+    global _referenced_clock_states
+
+    if _referenced_clock_states is not None:
+        return _referenced_clock_states
+
+    clock_request_re = re.compile(r"^clock-request-(\d+)$")
+    referenced: dict[edtlib.Node, set[edtlib.Node]] = {}
+    for node in edt.nodes:
+        for prop_name, prop in node.props.items():
+            if not clock_request_re.match(prop_name):
+                continue
+            for domain, mask in clock_request_entries(prop):
+                states = clock_states(domain)
+                for bit in range(mask.bit_length()):
+                    if mask & (1 << bit):
+                        referenced.setdefault(domain, set()).add(states[bit])
+
+    _referenced_clock_states = referenced
+    return referenced
+
+
+def clock_request_entries(prop: edtlib.Property) -> list[tuple[edtlib.Node, int]]:
+    # Returns the (clock domain, allowed state mask) pairs of a
+    # clock-request-<i> property, validating each entry.
+    entries = []
+    for entry in prop.val:
+        if entry is None:
+            err(f"'{prop.name}' in {prop.node.path} contains an empty entry")
+        domain = entry.controller
+        if "clock-domain" not in domain.compats:
+            err(
+                f"'{prop.name}' in {prop.node.path} references {domain.path}, "
+                "which is not a clock-domain node"
+            )
+        mask = entry.data["mask"]
+        num_states = len(clock_states(domain))
+        if mask == 0:
+            err(f"'{prop.name}' in {prop.node.path} selects no states of {domain.path}")
+        if mask >= (1 << num_states):
+            err(
+                f"'{prop.name}' in {prop.node.path} selects state mask {hex(mask)} of "
+                f"{domain.path}, which only has {num_states} clock-state children"
+            )
+        entries.append((domain, mask))
+    return entries
+
+
+def ranked_states(node: edtlib.Node) -> list[edtlib.Node]:
+    # Returns a list of the node's clock-state children, sorted by rank.
+    # If a clock-state child is not referenced by any clock-request-n
+    # property, it is not included in the returned list.
+    referenced = referenced_clock_states(node.edt).get(node, set())
+    compat_outputs = [child for child in clock_states(node) if child in referenced]
+    return sorted(compat_outputs, key=lambda x: x.props["rank"].val)
+
+
+def write_clocks(node: edtlib.Node) -> None:
+    # Write special macros for clock-output-names, clock-request-<i>, and
+    # clock-request-names properties.
+
+    out_comment(
+        "Clock management (clock-output-names, clock-request-<i>, clock-request-names) properties:"
+    )
+    clock_request_re = re.compile(r"^clock-request-(\d+)$")
+
+    if "clock-output-names" in node.props:
+        for i, clock_name in enumerate(node.props["clock-output-names"].val):
+            tok = edtlib.str_as_token(clock_name)
+            out_dt_define(f"{node.z_path_id}_CLOCK_OUTPUT_NAME_{tok}_IDX", i)
+
+    # Collect clock-request-<i> properties, keyed by index
+    request_props: dict[int, edtlib.Property] = {}
+    for prop_name, prop in node.props.items():
+        match = clock_request_re.match(prop_name)
+        if match:
+            request_props[int(match.group(1))] = prop
+
+    num_requests = len(request_props)
+    for i in range(num_requests):
+        if i not in request_props:
+            err(
+                f"missing 'clock-request-{i}' property on {node.path} "
+                "- indices should be contiguous and start from zero"
+            )
+
+    if "clock-request-names" in node.props:
+        names = node.props["clock-request-names"].val
+    else:
+        names = []
+    if num_requests and len(names) != num_requests:
+        err(
+            f"clock-request-names property in {node.path} has {len(names)} "
+            f"strings, expected {num_requests} (one per clock-request-<i> property)"
+        )
+
+    # Always emitted, so DT_NUM_CLOCK_REQUESTS() works on any node
+    out_dt_define(f"{node.z_path_id}_CLOCK_REQUEST_NUM", num_requests)
+
+    # Uppercased tokens become CLOCK_MANAGEMENT_STATE_<TOKEN> identifiers,
+    # so two names must not uppercase to the same token
+    seen_tokens: dict[str, int] = {}
+    for i in range(num_requests):
+        prop = request_props[i]
+        tok = edtlib.str_as_token(names[i])
+        upper_tok = tok.upper()
+        if upper_tok in seen_tokens:
+            other = seen_tokens[upper_tok]
+            err(
+                f"clock-request-names '{names[i]}' (index {i}) and "
+                f"'{names[other]}' (index {other}) in {node.path} both map "
+                f"to the identifier CLOCK_MANAGEMENT_STATE_{upper_tok}"
+            )
+        seen_tokens[upper_tok] = i
+
+        out_dt_define(f"{node.z_path_id}_CLOCK_REQUEST_IDX_{i}_EXISTS", 1)
+        out_dt_define(f"{node.z_path_id}_CLOCK_REQUEST_IDX_{i}_TOKEN", tok)
+        out_dt_define(f"{node.z_path_id}_CLOCK_REQUEST_IDX_{i}_UPPER_TOKEN", upper_tok)
+        out_dt_define(f"{node.z_path_id}_CLOCK_REQUEST_NAME_{tok}_EXISTS", 1)
+        out_dt_define(f"{node.z_path_id}_CLOCK_REQUEST_NAME_{tok}_IDX", i)
+
+        # Each entry in the request selects states of a clock domain with a
+        # bitmask over the domain's clock-state children in declaration
+        # order. Translate each mask into a bitmask over the domain's
+        # rank-sorted list of used states (which is what the clock framework
+        # indexes at runtime), merging entries that name the same domain.
+        clock_requests: dict[edtlib.Node, int] = {}
+        for clock_node, mask in clock_request_entries(prop):
+            states = clock_states(clock_node)
+            sorted_outputs = ranked_states(clock_node)
+            sorted_mask = 0
+            for bit in range(mask.bit_length()):
+                if mask & (1 << bit):
+                    sorted_mask |= 1 << sorted_outputs.index(states[bit])
+            clock_requests[clock_node] = clock_requests.get(clock_node, 0) | sorted_mask
+        fn_string = "".join(
+            f"fn(DT_{clock_node.z_path_id}, {clock_requests[clock_node]}) "
+            for clock_node in clock_requests
+        )
+        out_dt_define(f"{node.z_path_id}_CLOCK_REQUEST_{i}_FOREACH(fn)", fn_string)
+        out_dt_define(f"{node.z_path_id}_CLOCK_REQUEST_{i}_LEN", len(clock_requests))
+    if "clock-domain" in node.compats:
+        # Generate a macro with the clock-domain states presorted by their
+        # rank. Remove clock-domain states that are not referenced by any
+        # clock-request-n property. This saves the clock framework
+        # from runtime sorting of these states by rank.
+        sorted_outputs = ranked_states(node)
+        fn_string = "".join(f"fn(DT_{output.z_path_id}) " for output in sorted_outputs)
+        out_dt_define(f"{node.z_path_id}_CLOCK_STATE_SORTED_FOREACH(fn)", fn_string)
+
+
 def write_maps(node: edtlib.Node) -> None:
     if len(node.maps.keys()) == 0:
         return
@@ -1007,6 +1176,19 @@ def write_dep_info(node: edtlib.Node) -> None:
 
     out_comment("Ordinals for what depends directly on this node:")
     out_dt_define(f"{node.z_path_id}_SUPPORTS_ORDS", fmt_dep_list(node.required_by))
+
+    # Generate supported clock ordinals. This list looks similar to
+    # the standard "required by" for a given node, but will exclude
+    # dependencies with the "clock-state" compatible, as these
+    # dependencies only exist because of the phandle clock reference,
+    # and do not need clock configuration notifications.
+    clock_ords = []
+    for dep in node.required_by:
+        if not (("compatible" in dep.props) and (dep.props["compatible"] == "clock-state")):
+            clock_ords.append(dep)
+
+    out_comment("Ordinals for clock dependencies:")
+    out_dt_define(f"{node.z_path_id}_SUPPORTS_CLK_ORDS", fmt_dep_list(clock_ords))
 
 
 def prop2value(prop: edtlib.Property) -> edtlib.PropertyValType:
