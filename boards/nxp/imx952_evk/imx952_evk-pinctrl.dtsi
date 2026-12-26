@@ -170,6 +170,15 @@
 		};
 	};
 
+	pdm_default: pdm_default {
+		group0 {
+			pinmux = <&iomuxc_pdm_clk_pdm_clk_pdm_clk>,
+				 <&iomuxc_pdm_bit_stream0_pdm_bit_stream_pdm_bit_stream_0>;
+			slew-rate = "fast";
+			drive-strength = "x4";
+		};
+	};
+
 	sai3_default: sai3_default {
 		group0 {
 			pinmux = <&iomuxc_gpio_io16_audmix_tdm_out_txbclk_audmix_tdm_out_txbclk>,
