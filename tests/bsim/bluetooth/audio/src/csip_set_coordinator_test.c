@@ -566,6 +566,82 @@ static void test_args(int argc, char *argv[])
 	}
 }
 
+CREATE_FLAG(flag_redeclared_discovered);
+
+static void redeclared_discover_cb(struct bt_conn *conn,
+				   const struct bt_csip_set_coordinator_set_member *member, int err,
+				   size_t set_count)
+{
+	const uint8_t sirk[] = TEST_SAMPLE_SIRK;
+	const struct bt_csip_set_coordinator_set_info *info;
+
+	ARG_UNUSED(conn);
+
+	if (err != 0 || set_count != 1U) {
+		FAIL("CSIP discovery failed (err %d, %zu sets)\n", err, set_count);
+		return;
+	}
+
+	info = &member->insts[0].info;
+
+	/* The values of the first declarations */
+	if (memcmp(info->sirk, sirk, sizeof(info->sirk)) != 0) {
+		FAIL("Unexpected SIRK\n");
+		return;
+	}
+
+	if (info->rank != REDECLARED_CSIS_RANK || info->set_size != REDECLARED_CSIS_SET_SIZE) {
+		FAIL("Unexpected rank %u or set size %u\n", info->rank, info->set_size);
+		return;
+	}
+
+	SET_FLAG(flag_redeclared_discovered);
+}
+
+static struct bt_csip_set_coordinator_cb redeclared_cbs = {
+	.discover = redeclared_discover_cb,
+};
+
+/* The server declares each characteristic twice in its CSIS. Check that the discovery completes,
+ * and that the client reads the SIRK, Set Size and Rank of the first declarations. The set member
+ * test checks the subscriptions.
+ */
+static void test_redeclared_chrc(void)
+{
+	int err;
+
+	err = bt_enable(NULL);
+	if (err != 0) {
+		FAIL("Bluetooth enable failed (err %d)\n", err);
+		return;
+	}
+
+	err = bt_csip_set_coordinator_register_cb(&redeclared_cbs);
+	if (err != 0) {
+		FAIL("Failed to register CSIP callbacks (err %d)\n", err);
+		return;
+	}
+
+	bt_le_scan_cb_register(&common_scan_cb);
+	err = bt_le_scan_start(BT_LE_SCAN_PASSIVE, NULL);
+	if (err != 0) {
+		FAIL("Could not start scanning (err %d)\n", err);
+		return;
+	}
+
+	WAIT_FOR_FLAG(flag_connected);
+
+	err = bt_csip_set_coordinator_discover(default_conn);
+	if (err != 0) {
+		FAIL("Failed to discover CSIS (err %d)\n", err);
+		return;
+	}
+
+	WAIT_FOR_FLAG(flag_redeclared_discovered);
+
+	PASS("CSIP set coordinator with repeated characteristic declarations passed\n");
+}
+
 static const struct bst_test_instance test_connect[] = {
 	{
 		.test_id = "csip_set_coordinator",
@@ -587,6 +663,12 @@ static const struct bst_test_instance test_connect[] = {
 		.test_tick_f = test_tick,
 		.test_main_f = test_new_size_and_rank,
 		.test_args_f = test_args,
+	},
+	{
+		.test_id = "csip_set_coordinator_redeclared_chrc",
+		.test_pre_init_f = test_init,
+		.test_tick_f = test_tick,
+		.test_main_f = test_redeclared_chrc,
 	},
 	BSTEST_END_MARKER,
 };
