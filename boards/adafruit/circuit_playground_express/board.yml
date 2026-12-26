@@ -1,0 +1,6 @@
+board:
+  name: adafruit_circuit_playground_express
+  full_name: Circuit Playground Express
+  vendor: adafruit
+  socs:
+    - name: samd21g18a
