@@ -1,0 +1,20 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&i2c0 {
+	pmic@31 {
+		compatible = "ti,tps65214";
+		reg = <0x31>;
+		status = "disabled";
+
+		regulators {
+			compatible = "ti,tps6521x-regulator";
+
+			BUCK1 {
+				regulator-always-on;
+			};
+		};
+	};
+};

@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "TPS6521x regulator test"
+
+config TEST_TPS6521X_ID_MISMATCH
+	bool "Emulate the device ID of the other variant"
+	help
+	  The emulated PMIC reports the TI_DEV_ID of the variant the devicetree
+	  compatible does not name, so the MFD driver must refuse it.
+
+config TEST_TPS6521X_RAIL_DISABLED
+	bool "Test a disabled rail"
+	help
+	  The devicetree disables BUCK3, so the regulator driver must leave it
+	  alone.
+
+config TEST_TPS6521X_PARENT_DISABLED
+	bool "Test a disabled PMIC node"
+	help
+	  The devicetree disables the PMIC node and leaves its regulators child
+	  okay, so neither driver may be built.
+
+config TEST_TPS6521X_LDO1_BOOT_LDO
+	bool "Boot the TPS65215 LDO1 in LDO mode"
+	help
+	  The emulated TPS65215 starts LDO1 in LDO mode instead of bypass. The
+	  test then switches it to bypass, which must not change the voltages
+	  the driver lists.
+
+config TEST_TPS6521X_DEV_ID
+	hex "TI_DEV_ID of the emulated PMIC"
+	default 0x95 if DT_HAS_TI_TPS65215_ENABLED != TEST_TPS6521X_ID_MISMATCH
+	default 0x14
+	help
+	  0x14 is what a TPS6521401 on a TMDS62LEVM reads, 0x95 is the
+	  TPS6521501-Q1 (SLVUCW5).
+
+source "Kconfig.zephyr"
