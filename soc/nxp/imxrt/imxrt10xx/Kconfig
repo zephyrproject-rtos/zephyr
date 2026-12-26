@@ -10,6 +10,7 @@ config SOC_SERIES_IMXRT10XX
 	select ARM
 	select CLOCK_CONTROL
 	select HAS_MCUX
+	select HAS_MCUX_DCP
 	select HAS_MCUX_CACHE
 	select HAS_SWO
 	select HAS_PM
