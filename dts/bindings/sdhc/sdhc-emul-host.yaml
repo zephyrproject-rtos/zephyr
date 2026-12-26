@@ -31,3 +31,10 @@ properties:
     type: boolean
     description: |
       Host controller can supply 1.8 V signalling.
+
+  spi-mode:
+    type: boolean
+    description: |
+      If present, the emulated host controller runs the bus in SPI mode
+      instead of SD mode, and the emulated card responds as an SD card in
+      SPI mode. Only the "sd", "sdhc" and "sdxc" card types support SPI mode.

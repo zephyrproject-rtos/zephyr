@@ -72,6 +72,8 @@ struct sdhc_emul_card {
 	bool next_is_acmd;
 	/* Multi-block state */
 	uint32_t multi_block_count;
+	/* Is this card in SPI mode */
+	bool is_spi;
 };
 
 struct sdhc_emul_cfg {
@@ -92,6 +94,7 @@ struct sdhc_emul_cfg {
 	bool enhanced_strobe;
 	bool voltage_330;
 	bool voltage_180;
+	bool spi_mode;
 	uint8_t *storage;
 };
 
