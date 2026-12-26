@@ -44,41 +44,47 @@ static void lsm6dsv16x_submit_sample(const struct device *dev, struct rtio_iodev
 	edata->has_accel = 0;
 	edata->has_gyro = 0;
 	edata->has_temp = 0;
+	edata->channels = 0;
 
 	for (int i = 0; i < num_channels; i++) {
+		edata->channels |= lsm6dsv16x_encode_channel(channels[i].chan_type);
+
 		switch (channels[i].chan_type) {
 		case SENSOR_CHAN_ACCEL_X:
 		case SENSOR_CHAN_ACCEL_Y:
 		case SENSOR_CHAN_ACCEL_Z:
 		case SENSOR_CHAN_ACCEL_XYZ:
-			edata->has_accel = 1;
-
-			rc = lsm6dsv16x_acceleration_raw_get(ctx, edata->acc);
-			if (rc  < 0) {
-				LOG_DBG("Failed to read accel sample");
-				goto err;
+			if (!edata->has_accel) {
+				edata->has_accel = 1;
+				rc = lsm6dsv16x_acceleration_raw_get(ctx, edata->acc);
+				if (rc < 0) {
+					LOG_DBG("Failed to read accel sample");
+					goto err;
+				}
 			}
 			break;
 		case SENSOR_CHAN_GYRO_X:
 		case SENSOR_CHAN_GYRO_Y:
 		case SENSOR_CHAN_GYRO_Z:
 		case SENSOR_CHAN_GYRO_XYZ:
-			edata->has_gyro = 1;
-
-			rc = lsm6dsv16x_angular_rate_raw_get(ctx, edata->gyro);
-			if (rc  < 0) {
-				LOG_DBG("Failed to read gyro sample");
-				goto err;
+			if (!edata->has_gyro) {
+				edata->has_gyro = 1;
+				rc = lsm6dsv16x_angular_rate_raw_get(ctx, edata->gyro);
+				if (rc < 0) {
+					LOG_DBG("Failed to read gyro sample");
+					goto err;
+				}
 			}
 			break;
 #if defined(CONFIG_LSM6DSV16X_ENABLE_TEMP)
 		case SENSOR_CHAN_DIE_TEMP:
-			edata->has_temp = 1;
-
-			rc = lsm6dsv16x_temperature_raw_get(ctx, &edata->temp);
-			if (rc < 0) {
-				LOG_DBG("Failed to read temp sample");
-				goto err;
+			if (!edata->has_temp) {
+				edata->has_temp = 1;
+				rc = lsm6dsv16x_temperature_raw_get(ctx, &edata->temp);
+				if (rc < 0) {
+					LOG_DBG("Failed to read temp sample");
+					goto err;
+				}
 			}
 			break;
 #endif
