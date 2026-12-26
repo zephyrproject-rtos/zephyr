@@ -213,6 +213,10 @@ jobs:
         if: always()
         uses: EnricoMi/publish-unit-test-result-action@da5b7be67623cd59bbbd1a0ce4f022050a55605f # v2.26.0
         with:
+          # Same entrypoint as in the action's image. It must be set here because newer Kubernetes
+          # runner hooks reject container actions without one.
+          entrypoint: python
+          args: /action/publish_test_results.py
           files: "junit.xml"
           check_run: false
           comment_mode: off
