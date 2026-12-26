@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+description: Amlogic Meson GXL always-on pin controller (bank AO)
+
+compatible: "amlogic,meson-gxl-aobus-pinctrl"
+
+include: amlogic,meson-gxl-pinctrl-common.yaml
+
+examples:
+  - |
+    #include <zephyr/dt-bindings/pinctrl/amlogic-meson-gxl-pinctrl.h>
+
+    &ao_pinctrl {
+      status = "okay";
+
+      uart_ao_default: uart-ao-default {
+        group1 {
+          pinmux = <MESON_GXL_PINMUX(AO, 0, 1)>,
+                   <MESON_GXL_PINMUX(AO, 1, 1)>;
+          bias-pull-up;
+        };
+      };
+    };
+
+    &uart_ao {
+      pinctrl-0 = <&uart_ao_default>;
+      pinctrl-names = "default";
+    };
