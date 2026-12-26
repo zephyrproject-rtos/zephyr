@@ -39,6 +39,7 @@
 static inline void _load_all_float_registers(struct fp_register_set *regs)
 {
 	__asm__ volatile (
+#ifdef CONFIG_X86_SSE
 		"movdqu  0(%0), %%xmm0\n\t;"
 		"movdqu 16(%0), %%xmm1\n\t;"
 		"movdqu 32(%0), %%xmm2\n\t;"
@@ -47,17 +48,18 @@ static inline void _load_all_float_registers(struct fp_register_set *regs)
 		"movdqu 80(%0), %%xmm5\n\t;"
 		"movdqu 96(%0), %%xmm6\n\t;"
 		"movdqu 112(%0), %%xmm7\n\t;"
+#endif /* CONFIG_X86_SSE */
 
-		"fldt   128(%0)\n\t;"
-		"fldt   138(%0)\n\t;"
-		"fldt   148(%0)\n\t;"
-		"fldt   158(%0)\n\t;"
-		"fldt   168(%0)\n\t;"
-		"fldt   178(%0)\n\t;"
-		"fldt   188(%0)\n\t;"
-		"fldt   198(%0)\n\t;"
+		"fldt    0(%1)\n\t;"
+		"fldt   10(%1)\n\t;"
+		"fldt   20(%1)\n\t;"
+		"fldt   30(%1)\n\t;"
+		"fldt   40(%1)\n\t;"
+		"fldt   50(%1)\n\t;"
+		"fldt   60(%1)\n\t;"
+		"fldt   70(%1)\n\t;"
 
-		: : "r" (regs)
+		: : "r" (regs), "r" (regs->fp_volatile.st)
 		);
 }
 
@@ -83,6 +85,7 @@ static inline void
 _load_then_store_all_float_registers(struct fp_register_set *regs)
 {
 	__asm__ volatile (
+#ifdef CONFIG_X86_SSE
 		"movdqu  0(%0), %%xmm0\n\t;"
 		"movdqu 16(%0), %%xmm1\n\t;"
 		"movdqu 32(%0), %%xmm2\n\t;"
@@ -91,28 +94,29 @@ _load_then_store_all_float_registers(struct fp_register_set *regs)
 		"movdqu 80(%0), %%xmm5\n\t;"
 		"movdqu 96(%0), %%xmm6\n\t;"
 		"movdqu 112(%0), %%xmm7\n\t;"
+#endif /* CONFIG_X86_SSE */
 
-		"fldt   128(%0)\n\t;"
-		"fldt   138(%0)\n\t;"
-		"fldt   148(%0)\n\t;"
-		"fldt   158(%0)\n\t;"
-		"fldt   168(%0)\n\t;"
-		"fldt   178(%0)\n\t;"
-		"fldt   188(%0)\n\t;"
-		"fldt   198(%0)\n\t;"
+		"fldt    0(%1)\n\t;"
+		"fldt   10(%1)\n\t;"
+		"fldt   20(%1)\n\t;"
+		"fldt   30(%1)\n\t;"
+		"fldt   40(%1)\n\t;"
+		"fldt   50(%1)\n\t;"
+		"fldt   60(%1)\n\t;"
+		"fldt   70(%1)\n\t;"
 
 		/* pop the x87 FPU registers back to memory */
 
-		"fstpt  198(%0)\n\t;"
-		"fstpt  188(%0)\n\t;"
-		"fstpt  178(%0)\n\t;"
-		"fstpt  168(%0)\n\t;"
-		"fstpt  158(%0)\n\t;"
-		"fstpt  148(%0)\n\t;"
-		"fstpt  138(%0)\n\t;"
-		"fstpt  128(%0)\n\t;"
+		"fstpt  70(%1)\n\t;"
+		"fstpt  60(%1)\n\t;"
+		"fstpt  50(%1)\n\t;"
+		"fstpt  40(%1)\n\t;"
+		"fstpt  30(%1)\n\t;"
+		"fstpt  20(%1)\n\t;"
+		"fstpt  10(%1)\n\t;"
+		"fstpt   0(%1)\n\t;"
 
-		: : "r" (regs)
+		: : "r" (regs), "r" (regs->fp_volatile.st)
 		);
 }
 
@@ -131,6 +135,7 @@ _load_then_store_all_float_registers(struct fp_register_set *regs)
 static inline void _store_all_float_registers(struct fp_register_set *regs)
 {
 	__asm__ volatile (
+#ifdef CONFIG_X86_SSE
 		"movdqu %%xmm0, 0(%0)\n\t;"
 		"movdqu %%xmm1, 16(%0)\n\t;"
 		"movdqu %%xmm2, 32(%0)\n\t;"
@@ -139,17 +144,18 @@ static inline void _store_all_float_registers(struct fp_register_set *regs)
 		"movdqu %%xmm5, 80(%0)\n\t;"
 		"movdqu %%xmm6, 96(%0)\n\t;"
 		"movdqu %%xmm7, 112(%0)\n\t;"
+#endif /* CONFIG_X86_SSE */
 
-		"fstpt  198(%0)\n\t;"
-		"fstpt  188(%0)\n\t;"
-		"fstpt  178(%0)\n\t;"
-		"fstpt  168(%0)\n\t;"
-		"fstpt  158(%0)\n\t;"
-		"fstpt  148(%0)\n\t;"
-		"fstpt  138(%0)\n\t;"
-		"fstpt  128(%0)\n\t;"
+		"fstpt  70(%1)\n\t;"
+		"fstpt  60(%1)\n\t;"
+		"fstpt  50(%1)\n\t;"
+		"fstpt  40(%1)\n\t;"
+		"fstpt  30(%1)\n\t;"
+		"fstpt  20(%1)\n\t;"
+		"fstpt  10(%1)\n\t;"
+		"fstpt   0(%1)\n\t;"
 
-		: : "r" (regs) : "memory"
+		: : "r" (regs), "r" (regs->fp_volatile.st) : "memory"
 		);
 }
 #endif /* _FLOAT_REGS_X86_GCC_H */
