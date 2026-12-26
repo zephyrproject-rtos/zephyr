@@ -128,7 +128,7 @@ tests:
       - nucleo_u5a5zj_q
       - nucleo_wl55jc
       - ronoth_lodev
-      - arduino_uno_q
+      - arduino_uno_q/stm32u585xx
     integration_platforms:
       - nucleo_f207zg
   drivers.dac.api.dac1_channel2:

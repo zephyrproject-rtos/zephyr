@@ -7,7 +7,7 @@ The Arduino UNO Q is a development board featuring a Qualcomm QRB2210
 processor (Quad core ARM Cortex-A53) and an STM32U585 microcontroller.
 The board is designed around the Arduino form factor and is compatible
 with traditional Arduino shields and accessories.
-This port targets the STM32U585 microcontroller on the board.
+Use ``arduino_uno_q/stm32u585xx`` for the MCU.
 
 Hardware
 ********
@@ -53,7 +53,7 @@ Uno Q board:
 
    adb forward tcp:3333 tcp:3333 && adb shell arduino-debug
    # in a different shell
-   west build -b arduino_uno_q samples/basic/blinky
+   west build -b arduino_uno_q/stm32u585xx samples/basic/blinky
    west debug -r openocd
 
 Restoring the Arduino sketch loader
