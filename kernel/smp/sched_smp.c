@@ -28,12 +28,11 @@ bool z_sched_slice_keeps_current(struct k_thread *curr)
 {
 	struct k_thread *next = runq_best();
 
-	/* _current is not in the run queue; the slice restarts when there
-	 * is no other thread to run.
+	/* _current is not in the run queue and has just yielded: it keeps
+	 * the CPU unless a thread of equal or higher priority is ready.
 	 */
-	ARG_UNUSED(curr);
-
-	return (next == NULL) || z_is_idle_thread_object(next);
+	return (next == NULL) || z_is_idle_thread_object(next) ||
+	       (z_sched_prio_cmp(curr, next) > 0);
 }
 
 static ALWAYS_INLINE struct k_thread *next_up(void)
@@ -116,6 +115,15 @@ static ALWAYS_INLINE struct k_thread *next_up(void)
 	}
 
 	_current_cpu->swap_ok = false;
+
+#ifdef CONFIG_TIMESLICING
+	/* Another CPU may have taken the thread z_time_slice() expected
+	 * this CPU to switch to.
+	 */
+	if (thread == _current) {
+		z_time_slice_rearm_pending(thread);
+	}
+#endif /* CONFIG_TIMESLICING */
 
 	/* If this CPU consumed a different thread, preserve coverage for the
 	 * runnable thread covered by this CPU's reservation.
