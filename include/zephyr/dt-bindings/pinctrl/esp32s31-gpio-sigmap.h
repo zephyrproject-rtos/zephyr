@@ -50,6 +50,14 @@
 #define ESP_FSPIHD_OUT         56  /**< FSPI HD output */
 #define ESP_FSPIWP_IN          57  /**< FSPI WP input */
 #define ESP_FSPIWP_OUT         57  /**< FSPI WP output */
+#define ESP_FSPIIO4_IN         58  /**< FSPI IO4 input */
+#define ESP_FSPIIO4_OUT        58  /**< FSPI IO4 output */
+#define ESP_FSPIIO5_IN         59  /**< FSPI IO5 input */
+#define ESP_FSPIIO5_OUT        59  /**< FSPI IO5 output */
+#define ESP_FSPIIO6_IN         60  /**< FSPI IO6 input */
+#define ESP_FSPIIO6_OUT        60  /**< FSPI IO6 output */
+#define ESP_FSPIIO7_IN         61  /**< FSPI IO7 input */
+#define ESP_FSPIIO7_OUT        61  /**< FSPI IO7 output */
 #define ESP_FSPICS0_IN         62  /**< FSPI CS0 input */
 #define ESP_FSPICS0_OUT        62  /**< FSPI CS0 output */
 #define ESP_FSPICS1_OUT        63  /**< FSPI CS1 output */
