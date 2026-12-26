@@ -69,6 +69,8 @@ void *uart_basic_setup(void)
 #ifndef CONFIG_SHELL
 ZTEST_SUITE(uart_basic_api, NULL, uart_basic_setup, NULL, NULL, NULL);
 
-/* The UART pending test should be test finally. */
+#if defined(CONFIG_UART_INTERRUPT_DRIVEN) && !defined(CONFIG_UART_FIFO_LOOPBACK_TEST)
+/* Run the interactive pending test last. */
 ZTEST_SUITE(uart_basic_api_pending, NULL, uart_basic_setup, NULL, NULL, NULL);
+#endif
 #endif
