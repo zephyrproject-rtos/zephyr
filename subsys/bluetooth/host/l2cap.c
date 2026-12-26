@@ -38,6 +38,7 @@
 #include "hci_core.h"
 #include "conn_internal.h"
 #include "l2cap_internal.h"
+#include "smp.h"
 
 #define LOG_DBG_ENABLED IS_ENABLED(CONFIG_BT_L2CAP_LOG_LEVEL_DBG)
 LOG_MODULE_REGISTER(bt_l2cap, CONFIG_BT_L2CAP_LOG_LEVEL);
@@ -617,25 +618,24 @@ static void l2cap_chan_send_req(struct bt_l2cap_chan *chan,
 	bt_work_reschedule(&(BT_L2CAP_LE_CHAN(chan)->rtx_work), timeout);
 }
 
-static int l2cap_le_conn_req(struct bt_l2cap_le_chan *ch)
+static struct net_buf *l2cap_le_conn_req_alloc(void)
 {
-	struct net_buf *buf;
+	return l2cap_create_le_sig_pdu(BT_L2CAP_LE_CONN_REQ, get_ident(),
+				       sizeof(struct bt_l2cap_le_conn_req));
+}
+
+/* Fill and send a request from l2cap_le_conn_req_alloc() */
+static void l2cap_le_conn_req_send(struct bt_l2cap_le_chan *ch, struct net_buf *buf)
+{
+	struct bt_l2cap_sig_hdr *hdr = (struct bt_l2cap_sig_hdr *)buf->data;
 	struct bt_l2cap_le_conn_req *req;
-	uint8_t ident;
-
-	ident = get_ident();
-
-	buf = l2cap_create_le_sig_pdu(BT_L2CAP_LE_CONN_REQ, ident, sizeof(*req));
-	if (!buf) {
-		return -ENOMEM;
-	}
 
 	/* TODO Ident handling/setting should ideally be done in l2cap_chan_send_req after the
 	 * request is successfully sent on the channel but will require special considerations for
-	 * functions such as l2cap_ecred_conn_req and bt_l2cap_ecred_chan_reconfigure where the
+	 * functions such as l2cap_ecred_conn_req_send and bt_l2cap_ecred_chan_reconfigure where the
 	 * ident is set for multiple channels, but the request is only sent on one.
 	 */
-	ch->ident = ident;
+	ch->ident = hdr->ident;
 	ch->pending_req = BT_L2CAP_LE_CONN_REQ;
 
 	req = net_buf_add(buf, sizeof(*req));
@@ -646,8 +646,6 @@ static int l2cap_le_conn_req(struct bt_l2cap_le_chan *ch)
 	req->credits = sys_cpu_to_le16(ch->rx.credits);
 
 	l2cap_chan_send_req(&ch->chan, buf, L2CAP_CONN_TIMEOUT);
-
-	return 0;
 }
 
 #if defined(CONFIG_BT_L2CAP_ECRED)
@@ -724,7 +722,7 @@ static int l2cap_ecred_conn_req(struct bt_l2cap_chan **chan, int channels)
 /* Returns true if the channel was released */
 static bool l2cap_le_encrypt_change(struct bt_l2cap_chan *chan, uint8_t status)
 {
-	int err;
+	struct net_buf *buf;
 	struct bt_l2cap_le_chan *le = BT_L2CAP_LE_CHAN(chan);
 
 	/* Skip channels that are not pending waiting for encryption */
@@ -760,10 +758,12 @@ static bool l2cap_le_encrypt_change(struct bt_l2cap_chan *chan, uint8_t status)
 #endif /* defined(CONFIG_BT_L2CAP_ECRED) */
 
 	/* Retry to connect */
-	err = l2cap_le_conn_req(le);
-	if (err) {
+	buf = l2cap_le_conn_req_alloc();
+	if (buf == NULL) {
 		goto fail;
 	}
+
+	l2cap_le_conn_req_send(le, buf);
 
 	return false;
 fail:
@@ -795,6 +795,19 @@ void bt_l2cap_security_changed(struct bt_conn *conn, uint8_t hci_status)
 			chan->ops->encrypt_change(chan, hci_status);
 		}
 	}
+}
+
+void bt_l2cap_security_start_failed(struct bt_conn *conn)
+{
+#if defined(CONFIG_BT_L2CAP_DYNAMIC_CHANNEL)
+	struct bt_l2cap_chan *chan, *next;
+
+	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&conn->channels, chan, next, node) {
+		(void)l2cap_le_encrypt_change(chan, BT_HCI_ERR_UNSPECIFIED);
+	}
+#else
+	ARG_UNUSED(conn);
+#endif /* CONFIG_BT_L2CAP_DYNAMIC_CHANNEL */
 }
 
 struct net_buf *bt_l2cap_create_pdu_timeout(struct net_buf_pool *pool,
@@ -3356,10 +3369,27 @@ void bt_l2cap_init(void)
 }
 
 #if defined(CONFIG_BT_L2CAP_DYNAMIC_CHANNEL)
+/* Tells whether a channel is still the caller's after a call that can block. The
+ * RX thread can handle a disconnection meanwhile: bt_l2cap_disconnected() takes
+ * the channels off the list and releases them, and the memory of a released
+ * channel can be gone.
+ */
+static bool l2cap_le_chan_attached(struct bt_conn *conn, struct bt_l2cap_le_chan *ch)
+{
+	BT_DEV_LOCK_ASSERT();
+
+	return (conn->state != BT_CONN_DISCONNECT_COMPLETE) &&
+	       (conn->state != BT_CONN_DISCONNECTED) &&
+	       sys_slist_find(&conn->channels, &ch->chan.node, NULL);
+}
+
 static int l2cap_le_connect(struct bt_conn *conn, struct bt_l2cap_le_chan *ch,
 			    uint16_t psm)
 {
-	int err;
+	const bt_security_t required = ch->required_sec_level;
+	struct net_buf *buf;
+	bool attached;
+	int err = 0;
 
 	if (psm < L2CAP_LE_PSM_FIXED_START || psm > L2CAP_LE_PSM_DYN_END) {
 		return -EINVAL;
@@ -3374,28 +3404,81 @@ static int l2cap_le_connect(struct bt_conn *conn, struct bt_l2cap_le_chan *ch,
 
 	ch->psm = psm;
 
-	if (conn->sec_level < ch->required_sec_level) {
-		err = bt_conn_set_security(conn, ch->required_sec_level);
-		if (err) {
-			goto fail;
+	if (conn->sec_level < required) {
+		bool waiting = false;
+
+		err = bt_conn_set_security(conn, required);
+
+		/* The RX thread can also have handled the outcome of security
+		 * while the start was blocked. l2cap_le_encrypt_change()
+		 * handles only a channel that is marked as waiting: check the
+		 * level and whether an outcome is still to come, from SMP or
+		 * from an encryption with a TAK, and mark the channel, with the
+		 * RX thread, which is cooperative, kept out.
+		 */
+		bt_dev_lock();
+		k_sched_lock();
+
+		attached = l2cap_le_chan_attached(conn, ch);
+		if (attached && (err == 0) && (conn->sec_level < required)) {
+			waiting = bt_smp_security_in_progress(conn) ||
+				  (IS_ENABLED(CONFIG_BT_TAK) &&
+				   atomic_test_bit(conn->flags, BT_CONN_LE_TAK_ENC_PENDING));
+			if (waiting) {
+				atomic_set_bit(ch->chan.status, BT_L2CAP_STATUS_ENCRYPT_PENDING);
+			} else {
+				/* Security has ended below the level of the channel */
+				err = -EACCES;
+			}
 		}
 
-		atomic_set_bit(ch->chan.status,
-			       BT_L2CAP_STATUS_ENCRYPT_PENDING);
+		if (attached && (err != 0)) {
+			/* A disconnection must not find and release it as well */
+			bt_l2cap_chan_remove(conn, &ch->chan);
+		}
 
-		return 0;
+		k_sched_unlock();
+		bt_dev_unlock();
+
+		if (!attached) {
+			return -ECONNRESET;
+		}
+
+		if (err != 0) {
+			l2cap_chan_del(&ch->chan);
+			return err;
+		}
+
+		if (waiting) {
+			return 0;
+		}
 	}
 
-	err = l2cap_le_conn_req(ch);
-	if (err) {
-		goto fail;
+	buf = l2cap_le_conn_req_alloc();
+
+	bt_dev_lock();
+
+	attached = l2cap_le_chan_attached(conn, ch);
+	if (attached) {
+		if (buf != NULL) {
+			l2cap_le_conn_req_send(ch, net_buf_take(&buf));
+		} else {
+			bt_l2cap_chan_remove(conn, &ch->chan);
+			err = -ENOMEM;
+		}
 	}
 
-	return 0;
+	bt_dev_unlock();
 
-fail:
-	bt_l2cap_chan_remove(conn, &ch->chan);
-	l2cap_chan_del(&ch->chan);
+	if (!attached) {
+		net_buf_drop(&buf);
+		return -ECONNRESET;
+	}
+
+	if (err != 0) {
+		l2cap_chan_del(&ch->chan);
+	}
+
 	return err;
 }
 
