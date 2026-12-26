@@ -1,0 +1,10 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config BAO1X_BIO
+	bool "Baochip bao1x BIO cores"
+	default y
+	depends on DT_HAS_BAOCHIP_BAO1X_BIO_ENABLED
+	select PINCTRL
+	help
+	  Load and start the BIO cores of the bao1x from its vex core.
