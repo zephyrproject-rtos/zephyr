@@ -1,0 +1,6 @@
+tests:
+  subsys.usb.msc_bot:
+    platform_allow:
+      - native_sim/native
+    tags:
+      - usb

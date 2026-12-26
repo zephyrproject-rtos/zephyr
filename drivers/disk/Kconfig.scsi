@@ -1,0 +1,60 @@
+# Copyright (c) 2026 Advanced Micro Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+config DISK_DRIVER_SCSI
+	bool "Generic disk_access backend over SCSI mid-layer"
+	depends on SCSI
+	help
+	  Register a disk_access volume backed by a bound struct scsi_device.
+	  Register whole LUNs with lba_offset 0 and sector_count 0, or preset
+	  lba_offset and sector_count for an explicit slice.
+
+if DISK_DRIVER_SCSI
+
+config SCSI_DISK_VOLUME
+	bool "Managed scsi_disk volume slots (transport-neutral binding)"
+	default y
+	help
+	  Static registry that binds probed struct scsi_device pointers to
+	  struct scsi_disk / disk_access volumes. USB MSC and other SCSI
+	  transports use this instead of embedding struct scsi_disk locally.
+
+config SCSI_DISK_VOLUME_SLOTS
+	int "Maximum concurrent scsi_disk volumes"
+	depends on SCSI_DISK_VOLUME
+	default 8
+	range 1 32
+
+config SCSI_DISK_BOUNCE_BUF
+	bool "Bounce buffer for unaligned disk I/O"
+	help
+	  When application buffers are not aligned to CONFIG_SCSI_DISK_BUF_ALIGN,
+	  copy through a per-disk bounce buffer (same model as the SD card
+	  buffer). Each struct scsi_disk embeds CONFIG_SCSI_DISK_BOUNCE_SIZE
+	  bytes; no heap is used. Disabled by default to avoid the memory cost
+	  when callers already pass aligned buffers.
+
+	  Enable when disk_access callers may pass unaligned buffers.
+
+config SCSI_DISK_BOUNCE_SIZE
+	int "Bounce buffer size in bytes"
+	default 4096
+	depends on SCSI_DISK_BOUNCE_BUF
+	help
+	  Size of the internal bounce buffer used for unaligned I/O. Must be at
+	  least the LUN block size or unaligned transfers return -ENOBUFS.
+
+config SCSI_DISK_BUF_ALIGN
+	int "Minimum buffer alignment for direct SCSI I/O"
+	default 4
+	range 1 4096
+	help
+	  Buffers aligned to this boundary are passed directly to the SCSI
+	  mid-layer; others use the bounce buffer when enabled. Must be a
+	  positive power of two (enforced at build time).
+
+module = SCSI_DISK
+module-str = scsi_disk
+source "subsys/logging/Kconfig.template.log_config"
+
+endif # DISK_DRIVER_SCSI
