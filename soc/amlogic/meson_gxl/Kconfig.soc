@@ -1,0 +1,15 @@
+# Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+config SOC_SERIES_MESON_GXL
+	bool
+
+config SOC_S905X
+	bool
+	select SOC_SERIES_MESON_GXL
+
+config SOC_SERIES
+	default "meson_gxl" if SOC_SERIES_MESON_GXL
+
+config SOC
+	default "s905x" if SOC_S905X
