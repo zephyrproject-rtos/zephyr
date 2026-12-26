@@ -2220,8 +2220,12 @@ int bt_le_create_conn_synced(const struct bt_conn *conn, const struct bt_le_ext_
 
 	bt_hci_cmd_state_set_init(buf, &state, bt_dev.flags, BT_DEV_INITIATING, true);
 
-	return bt_hci_cmd_send_sync(BT_HCI_OP_LE_EXT_CREATE_CONN_V2, net_buf_take_plain(&buf),
-				    NULL);
+	err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_EXT_CREATE_CONN_V2, net_buf_take_plain(&buf), NULL);
+	if (IS_ENABLED(CONFIG_BT_PRIVACY) && err == 0) {
+		bt_id_rpa_role_enabled();
+	}
+
+	return err;
 }
 
 static int bt_le_create_conn_legacy(const struct bt_conn *conn)
@@ -2284,12 +2288,20 @@ static int bt_le_create_conn_legacy(const struct bt_conn *conn)
 
 int bt_le_create_conn(const struct bt_conn *conn)
 {
+	int err;
+
 	if (IS_ENABLED(CONFIG_BT_EXT_ADV) &&
 	    BT_DEV_FEAT_LE_EXT_ADV(bt_dev.le.features)) {
-		return bt_le_create_conn_ext(conn);
+		err = bt_le_create_conn_ext(conn);
+	} else {
+		err = bt_le_create_conn_legacy(conn);
 	}
 
-	return bt_le_create_conn_legacy(conn);
+	if (IS_ENABLED(CONFIG_BT_PRIVACY) && err == 0) {
+		bt_id_rpa_role_enabled();
+	}
+
+	return err;
 }
 
 int bt_le_create_conn_cancel(void)
