@@ -28,14 +28,15 @@
 #define BTBLE_IRQ_BLE_NUM	DT_IRQ_BY_NAME(BTBLE_DT_NODE, ble, irq)
 #define BTBLE_IRQ_BLE_PRI	DT_IRQ_BY_NAME(BTBLE_DT_NODE, ble, priority)
 
-#if defined(CONFIG_SOC_SERIES_BL61X)
-
-/* GLB AHB MCU software reset bit positions */
-#define GLB_AHB_MCU_SW_BTDM 8
+/* GLB AHB MCU software reset bit positions (same for BL61x and BL616CL) */
 #define GLB_AHB_MCU_SW_PDS  46
 
 /* Bits per software reset register bank (CFG0/CFG1/CFG2) */
 #define SWRST_BITS_PER_REG 32U
+
+#if defined(CONFIG_SOC_SERIES_BL61X)
+
+#define GLB_AHB_MCU_SW_BTDM 8
 
 /* eFuse register offset for device info */
 #define EFUSE_DEV_INFO_OFFSET 0x1CU
@@ -158,27 +159,6 @@ void btblecontroller_rf_restore(void)
 	/* No PDS support initially — no RF restore needed */
 }
 
-#if defined(CONFIG_SOC_SERIES_BL61X)
-
-/*
- * btblecontroller_enable_ble_clk — Enable/disable BLE peripheral clock
- *
- * BL61x: GLB_CGEN_CFG2 (offset 0x588) bit 10 (GLB_CGEN_S3_BT_BLE2)
- */
-void btblecontroller_enable_ble_clk(uint8_t enable)
-{
-	unsigned int key = irq_lock();
-	uint32_t tmp = sys_read32(GLB_BASE + GLB_CGEN_CFG2_OFFSET);
-
-	if (enable != 0U) {
-		tmp |= GLB_CGEN_S3_BT_BLE2_MSK;
-	} else {
-		tmp &= GLB_CGEN_S3_BT_BLE2_UMSK;
-	}
-	sys_write32(tmp, GLB_BASE + GLB_CGEN_CFG2_OFFSET);
-	irq_unlock(key);
-}
-
 /*
  * GLB_AHB_MCU_Software_Reset — Toggle a software reset bit
  *
@@ -216,14 +196,35 @@ static void glb_ahb_mcu_software_reset(uint8_t swrst)
 	sys_write32(tmp, reg_addr);
 }
 
-void btblecontroller_software_btdm_reset(void)
-{
-	glb_ahb_mcu_software_reset(GLB_AHB_MCU_SW_BTDM);
-}
-
 void btblecontroller_software_pds_reset(void)
 {
 	glb_ahb_mcu_software_reset(GLB_AHB_MCU_SW_PDS);
+}
+
+#if defined(CONFIG_SOC_SERIES_BL61X)
+
+/*
+ * btblecontroller_enable_ble_clk — Enable/disable BLE peripheral clock
+ *
+ * BL61x: GLB_CGEN_CFG2 (offset 0x588) bit 10 (GLB_CGEN_S3_BT_BLE2)
+ */
+void btblecontroller_enable_ble_clk(uint8_t enable)
+{
+	unsigned int key = irq_lock();
+	uint32_t tmp = sys_read32(GLB_BASE + GLB_CGEN_CFG2_OFFSET);
+
+	if (enable != 0U) {
+		tmp |= GLB_CGEN_S3_BT_BLE2_MSK;
+	} else {
+		tmp &= GLB_CGEN_S3_BT_BLE2_UMSK;
+	}
+	sys_write32(tmp, GLB_BASE + GLB_CGEN_CFG2_OFFSET);
+	irq_unlock(key);
+}
+
+void btblecontroller_software_btdm_reset(void)
+{
+	glb_ahb_mcu_software_reset(GLB_AHB_MCU_SW_BTDM);
 }
 
 uint8_t btblecontrolller_get_chip_version(void)
@@ -236,6 +237,25 @@ uint8_t btblecontrolller_get_chip_version(void)
 	}
 
 	return (dev_info >> EFUSE_DEV_VERSION_POS) & EFUSE_DEV_VERSION_MSK;
+}
+
+#endif
+
+#if defined(CONFIG_SOC_SERIES_BL616CL)
+
+/* Beacon-only blob symbol defining task struct size when using static allocation, 0 otherwise */
+const int btblecontroller_task_tcb_size;
+
+/* Called by the beacon-only blob, exchange memory is already set up in soc_prep_hook() */
+int bl_sys_em_config(void)
+{
+	return 0;
+}
+
+/* Exchange memory is reserved in devicetree and is never returned to WRAM */
+int bl_sys_em_free(void)
+{
+	return 0;
 }
 
 #endif

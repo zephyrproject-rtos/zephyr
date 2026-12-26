@@ -13,6 +13,14 @@ if(CONFIG_BT_BFLB_BL616CL)
   # Select controller variant
   if(CONFIG_BFLB_BL616CL_BLE_M2S1)
     set(BLE_VARIANT_LIB libbtblecontroller_bl616cl_m2s1.a)
+  elseif(CONFIG_BFLB_BL616CL_BLE_M0S1)
+    set(BLE_VARIANT_LIB libbtblecontroller_bl616cl_m0s1.a)
+  elseif(CONFIG_BFLB_BL616CL_BLE_M0S1S)
+    set(BLE_VARIANT_LIB libbtblecontroller_bl616cl_m0s1s.a)
+  elseif(CONFIG_BFLB_BL616CL_BLE_M4S1)
+    set(BLE_VARIANT_LIB libbtblecontroller_bl616cl_m4s1.a)
+  elseif(CONFIG_BFLB_BL616CL_BLE_M10S1)
+    set(BLE_VARIANT_LIB libbtblecontroller_bl616cl_m10s1.a)
   elseif(CONFIG_BFLB_BL616CL_BLE_M0B1)
     set(BLE_VARIANT_LIB libbtblecontroller_bl616cl_m0b1.a)
   endif()
@@ -46,10 +54,6 @@ if((CONFIG_BT_BFLB_BL616CL OR CONFIG_WIFI_BFLB) AND NOT CONFIG_BUILD_ONLY_NO_BLO
   if(CONFIG_WIFI_BFLB)
     # WiFi blobs are fat LTO objects with incompatible IR; disable LTO at link time
     zephyr_link_libraries($<TARGET_PROPERTY:compiler,prohibit_lto>)
-
-    zephyr_code_relocate(FILES
-      ${ZEPHYR_BASE}/kernel/timeout.c
-    LOCATION RAM NOKEEP)
 
     blob_objcopy(libwl80211.a "${BLOBS_DIR}/libwl80211_bl616cl.a" ${BLOBS_OBJCOPY_ARGS})
     blob_objcopy(libmacsw.a "${BLOBS_DIR}/libmacsw_bl616cl.a" ${BLOBS_OBJCOPY_ARGS})

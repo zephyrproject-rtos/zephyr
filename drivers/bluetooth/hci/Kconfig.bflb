@@ -313,6 +313,7 @@ choice BFLB_BL61X_BLE_VARIANT
 	default BFLB_BL61X_BLE_1M10S1 if BT_HCI_RAW
 	default BFLB_BL61X_BLE_1M2S1BREDR1 if BT_CLASSIC
 	default BFLB_BL61X_BLE_1M10S1 if (BT_PERIPHERAL && BT_CENTRAL)
+	default BFLB_BL61X_BLE_1M0S1S if (BT_PERIPHERAL && BT_OBSERVER)
 	default BFLB_BL61X_BLE_1M0S1 if BT_PERIPHERAL
 	default BFLB_BL61X_BLE_1M10S1
 	help
@@ -321,6 +322,9 @@ choice BFLB_BL61X_BLE_VARIANT
 
 config BFLB_BL61X_BLE_1M0S1
 	bool "ble1m0s1bredr0: peripheral only, 1 connection"
+
+config BFLB_BL61X_BLE_1M0S1S
+	bool "ble1m0s1sbredr0: peripheral + observer, 1 connection"
 
 config BFLB_BL61X_BLE_1M10S1
 	bool "ble1m10s1bredr0: peripheral + central, 10 connections"
@@ -366,7 +370,10 @@ if BT_BFLB_BL616CL
 
 choice BFLB_BL616CL_BLE_VARIANT
 	prompt "BLE controller variant"
+	default BFLB_BL616CL_BLE_M10S1 if BT_CENTRAL && BT_MAX_CONN > 4
+	default BFLB_BL616CL_BLE_M4S1 if BT_CENTRAL && BT_MAX_CONN > 2
 	default BFLB_BL616CL_BLE_M2S1 if BT_CENTRAL || BT_PERIPHERAL || BT_OBSERVER
+	default BFLB_BL616CL_BLE_M2S1 if BT_HCI_RAW
 	default BFLB_BL616CL_BLE_M0B1
 	help
 	  Select the BLE controller binary variant. The default is
@@ -375,15 +382,45 @@ choice BFLB_BL616CL_BLE_VARIANT
 config BFLB_BL616CL_BLE_M2S1
 	bool "m2s1: Central + Peripheral, 2 connections"
 
+config BFLB_BL616CL_BLE_M0S1
+	bool "m0s1: Peripheral only, 1 connection"
+
+config BFLB_BL616CL_BLE_M0S1S
+	bool "m0s1s: Peripheral + Observer, 1 connection"
+
+config BFLB_BL616CL_BLE_M4S1
+	bool "m4s1: Central + Peripheral, 4 connections"
+
+config BFLB_BL616CL_BLE_M10S1
+	bool "m10s1: Central + Peripheral, 10 connections"
+	help
+	  Uses 32 KB exchange memory (vs 16 KB for other variants).
+	  The board DTS must include bl616cl_em_32kb.dtsi instead of
+	  bl616cl_em_16kb.dtsi.
+
 config BFLB_BL616CL_BLE_M0B1
 	bool "m0b1: Advertising (Beacon) only variant"
+	depends on !BT_CONN && !BT_OBSERVER
 
 endchoice
 
+config BFLB_BL616CL_BLE_EM_32K
+	bool
+	default y if BFLB_BL616CL_BLE_M10S1
+	help
+	  Use 32 KB exchange memory for the BLE controller.
+	  Only needed for the m10s1 variant.
+
 configdefault BT_BUF_ACL_TX_COUNT
+	default 10 if BFLB_BL616CL_BLE_M10S1
+	default 6 if BFLB_BL616CL_BLE_M4S1
+	default 2 if BFLB_BL616CL_BLE_M0S1 || BFLB_BL616CL_BLE_M0S1S
 	default 4
 
 configdefault BT_BUF_EVT_RX_COUNT
+	default 11 if BFLB_BL616CL_BLE_M10S1
+	default 7 if BFLB_BL616CL_BLE_M4S1
+	default 3 if BFLB_BL616CL_BLE_M0S1 || BFLB_BL616CL_BLE_M0S1S
 	default 5
 
 endif # BT_BFLB_BL616CL

@@ -231,6 +231,18 @@ static void controller_rx_cb(uint8_t pkt_type, uint16_t src_id, uint8_t *param, 
 	k_fifo_put(&rx_fifo, buf);
 }
 
+#if defined(CONFIG_BFLB_BL616CL_BLE_M0B1)
+/*
+ * The beacon-only controller reports the status of commands without return
+ * parameters here, for the vendor's advertising API, instead of sending a
+ * Command Complete event. Replace it to forward the status to the host.
+ */
+void llm_cmd_cmp_send_beacon(uint16_t opcode, uint8_t status)
+{
+	controller_rx_cb(BT_HCI_CMD_CMP_EVT, opcode, &status, sizeof(status));
+}
+#endif
+
 /*
  * RX thread — drains queued net_bufs and hands them to the host.
  */
