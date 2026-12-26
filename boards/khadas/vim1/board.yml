@@ -1,0 +1,9 @@
+# Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+board:
+  name: vim1
+  full_name: Khadas VIM1
+  vendor: khadas
+  socs:
+  - name: s905x
