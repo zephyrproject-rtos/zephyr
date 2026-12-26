@@ -8,8 +8,7 @@
 
 static int initiate(const struct log_link *link, struct log_link_config *configa)
 {
-	link->ctrl_blk->domain_cnt = 1;
-	link->ctrl_blk->source_cnt[0] = 1;
+	link->ctrl_blk->source_cnt = 1;
 
 	return 0;
 }
@@ -19,16 +18,7 @@ static int activate(const struct log_link *link)
 	return 0;
 }
 
-static int get_domain_name(const struct log_link *link, uint32_t domain_id,
-			char *buf, size_t *length)
-{
-	if (length) {
-		*length = 0;
-	}
-	return 0;
-}
-
-static int get_source_name(const struct log_link *link, uint32_t domain_id,
+static int get_source_name(const struct log_link *link,
 			uint16_t source_id, char *buf, size_t *length)
 {
 	if (length) {
@@ -38,7 +28,7 @@ static int get_source_name(const struct log_link *link, uint32_t domain_id,
 	return 0;
 }
 
-static int get_levels(const struct log_link *link, uint32_t domain_id,
+static int get_levels(const struct log_link *link,
 			uint16_t source_id, uint8_t *level, uint8_t *runtime_level)
 {
 	if (level) {
@@ -51,7 +41,7 @@ static int get_levels(const struct log_link *link, uint32_t domain_id,
 	return 0;
 }
 
-static int set_runtime_level(const struct log_link *link, uint32_t domain_id,
+static int set_runtime_level(const struct log_link *link,
 				uint16_t source_id, uint8_t level)
 {
 	return 0;
@@ -60,7 +50,6 @@ static int set_runtime_level(const struct log_link *link, uint32_t domain_id,
 struct log_link_api mock_log_link_api = {
 	.initiate = initiate,
 	.activate = activate,
-	.get_domain_name = get_domain_name,
 	.get_source_name = get_source_name,
 	.get_levels = get_levels,
 	.set_runtime_level = set_runtime_level,
