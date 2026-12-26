@@ -510,7 +510,11 @@ static enum udc_bus_speed udc_max32_device_speed(const struct device *dev)
 {
 	struct udc_data *data = dev->data;
 
-	return data->caps.hs ? UDC_BUS_SPEED_HS : UDC_BUS_SPEED_FS;
+	if (IS_ENABLED(CONFIG_UDC_DRIVER_HIGH_SPEED_SUPPORT_ENABLED) && data->caps.hs) {
+		return UDC_BUS_SPEED_HS;
+	}
+
+	return UDC_BUS_SPEED_FS;
 }
 
 static int udc_max32_event_callback(maxusb_event_t event, void *cbdata)
@@ -620,10 +624,10 @@ static int udc_max32_init(const struct device *dev)
 {
 	const struct udc_max32_config *config = dev->config;
 	struct udc_data *data = dev->data;
-	maxusb_cfg_options_t usb_opts;
+	maxusb_cfg_options_t usb_opts = {0};
 	int ret;
 
-	if (data->caps.hs) {
+	if (IS_ENABLED(CONFIG_UDC_DRIVER_HIGH_SPEED_SUPPORT_ENABLED) && data->caps.hs) {
 		usb_opts.enable_hs = 1;
 	}
 	usb_opts.delay_us = udc_max32_delay_us;

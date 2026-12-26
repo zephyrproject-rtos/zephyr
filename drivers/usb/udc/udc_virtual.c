@@ -368,7 +368,11 @@ static enum udc_bus_speed udc_vrt_device_speed(const struct device *dev)
 	struct udc_data *data = dev->data;
 
 	/* FIXME: get actual device speed */
-	return data->caps.hs ? UDC_BUS_SPEED_HS : UDC_BUS_SPEED_FS;
+	if (IS_ENABLED(CONFIG_UDC_DRIVER_HIGH_SPEED_SUPPORT_ENABLED) && data->caps.hs) {
+		return UDC_BUS_SPEED_HS;
+	}
+
+	return UDC_BUS_SPEED_FS;
 }
 
 static int udc_vrt_enable(const struct device *dev)
@@ -381,7 +385,11 @@ static int udc_vrt_enable(const struct device *dev)
 		act = UVB_DEVICE_ACT_FS;
 		break;
 	case 2:
-		act = UVB_DEVICE_ACT_HS;
+		if (IS_ENABLED(CONFIG_UDC_DRIVER_HIGH_SPEED_SUPPORT_ENABLED)) {
+			act = UVB_DEVICE_ACT_HS;
+		} else {
+			act = UVB_DEVICE_ACT_FS;
+		}
 		break;
 	case 3:
 		act = UVB_DEVICE_ACT_SS;
