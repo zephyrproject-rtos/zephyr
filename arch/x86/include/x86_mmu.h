@@ -159,8 +159,10 @@ static inline void z_x86_cr3_set(uintptr_t phys)
 {
 	__ASSERT((phys & PTABLES_ALIGN) == 0U, "unaligned page tables");
 #ifdef CONFIG_X86_64
+	/* Also drops the non-global TLB entries */
 	__asm__ volatile("movq %0, %%cr3\n\t" : : "r" (phys) : "memory");
 #else
+	/* Also drops the non-global TLB entries */
 	__asm__ volatile("movl %0, %%cr3\n\t" : : "r" (phys) : "memory");
 #endif
 }

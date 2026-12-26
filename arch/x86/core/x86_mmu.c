@@ -371,11 +371,11 @@ static inline void pentry_get(int *paging_level, pentry_t *val,
 
 static inline void tlb_flush_page(void *addr)
 {
+	char *page = (char *)addr;
+
 	/* Invalidate TLB entries corresponding to the page containing the
 	 * specified address
 	 */
-	char *page = (char *)addr;
-
 	__asm__ ("invlpg %0" :: "m" (*page));
 }
 
