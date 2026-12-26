@@ -61,6 +61,8 @@ enum pm_device_flag {
 	PM_DEVICE_FLAG_ISR_SAFE,
 	/** Indicates the device was suspended by its power domain and must be resumed by it. */
 	PM_DEVICE_FLAG_PD_SUSPENDED,
+	/** A pending async put only needs to release the power domain. */
+	PM_DEVICE_FLAG_ASYNC_ALREADY_SUSPENDED,
 };
 
 /** @endcond */
@@ -117,6 +119,9 @@ enum pm_device_state {
 	 * suspend/resume cycles, resulting from a call to
 	 * @ref pm_device_runtime_put_async. The device will be unscheduled in case
 	 * the device becomes needed by the system.
+	 *
+	 * This state also covers a pending power-domain release for a device
+	 * that is already suspended.
 	 *
 	 * No device driver API calls must occur in this state.
 	 *

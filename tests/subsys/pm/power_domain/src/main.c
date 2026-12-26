@@ -21,6 +21,7 @@ static const struct device *const devb = DEVICE_DT_GET(TEST_DEVB);
 static const struct device *devc;
 static int testing_domain_on_notitication;
 static int testing_domain_off_notitication;
+static unsigned int deva_suspend_count;
 static const struct device *resume_failure_domain;
 static const struct device *suspend_failure_domain;
 static bool fail_after_domain_notification;
@@ -59,7 +60,9 @@ static int domain_pm_action(const struct device *dev,
 static int deva_pm_action(const struct device *dev,
 		     enum pm_device_action pm_action)
 {
-	ARG_UNUSED(dev);
+	if (dev == deva && pm_action == PM_DEVICE_ACTION_SUSPEND) {
+		deva_suspend_count++;
+	}
 
 	if (testing_domain_on_notitication > 0) {
 		if (pm_action == PM_DEVICE_ACTION_TURN_ON) {
@@ -262,6 +265,55 @@ PM_DEVICE_DT_DEFINE(TEST_DEV_BALANCED, deva_pm_action);
 DEVICE_DT_DEFINE(TEST_DEV_BALANCED, NULL, PM_DEVICE_DT_GET(TEST_DEV_BALANCED),
 		 NULL, NULL, POST_KERNEL, 20, NULL);
 
+ZTEST(power_domain_1cpu, test_last_put_of_suspended_child)
+{
+	const bool has_domain = IS_ENABLED(CONFIG_PM_DEVICE_POWER_DOMAIN);
+
+	pm_device_init_suspended(domain);
+	pm_device_init_suspended(deva);
+	zassert_ok(pm_device_runtime_enable(domain));
+	zassert_ok(pm_device_runtime_enable(deva));
+	if (has_domain) {
+		zassert_ok(pm_device_runtime_get(domain));
+	}
+
+	for (int async = 0; async <= IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME_ASYNC); async++) {
+		unsigned int suspend_count;
+
+		zassert_ok(pm_device_runtime_get(deva));
+		zassert_ok(pm_device_action_run(deva, PM_DEVICE_ACTION_SUSPEND));
+		suspend_count = deva_suspend_count;
+
+		if (async) {
+			zassert_ok(pm_device_runtime_put_async(deva, K_SECONDS(1)));
+#ifdef CONFIG_PM_DEVICE_RUNTIME_ASYNC
+			if (!IS_ENABLED(CONFIG_TEST_PM_DEVICE_ISR_SAFE)) {
+				struct k_work_sync sync;
+
+				if (has_domain) {
+					zexpect_equal(pm_device_runtime_usage(domain), 2,
+						      "put_async released the parent early");
+				}
+				k_work_flush_delayable(&deva->pm->work, &sync);
+			}
+#endif
+		} else {
+			zassert_ok(pm_device_runtime_put(deva));
+		}
+
+		zexpect_equal(deva_suspend_count, suspend_count, "last put suspended twice");
+		zassert_equal(pm_device_runtime_usage(deva), 0);
+		zassert_equal(pm_device_runtime_put(deva), -EALREADY);
+		if (has_domain) {
+			zassert_equal(pm_device_runtime_usage(domain), 1);
+		}
+	}
+
+	if (has_domain) {
+		zassert_ok(pm_device_runtime_put(domain));
+	}
+}
+
 ZTEST(power_domain_1cpu, test_disable_retains_parent_until_enable)
 {
 	const bool has_domain = IS_ENABLED(CONFIG_PM_DEVICE_POWER_DOMAIN);
@@ -440,6 +492,30 @@ DEVICE_DT_DEFINE(TEST_DOMAIN_ASYNC, NULL, PM_DEVICE_DT_GET(TEST_DOMAIN_ASYNC), N
 PM_DEVICE_DT_DEFINE(TEST_DEV_ASYNC, async_pm_action);
 DEVICE_DT_DEFINE(TEST_DEV_ASYNC, NULL, PM_DEVICE_DT_GET(TEST_DEV_ASYNC), NULL, NULL, POST_KERNEL,
 		 20, NULL);
+
+ZTEST(power_domain_1cpu, test_get_cancels_delayed_domain_release)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_PM_DEVICE_POWER_DOMAIN);
+
+	pm_device_init_suspended(domain_async);
+	pm_device_init_suspended(dev_async);
+	zassert_ok(pm_device_runtime_enable(domain_async));
+	zassert_ok(pm_device_runtime_enable(dev_async));
+	domain_async_resume_count = 0;
+	domain_async_suspend_count = 0;
+	async_resume_count = 0;
+
+	zassert_ok(pm_device_runtime_get(dev_async));
+	zassert_ok(pm_device_action_run(dev_async, PM_DEVICE_ACTION_SUSPEND));
+	zassert_ok(pm_device_runtime_put_async(dev_async, K_SECONDS(1)));
+	zassert_ok(pm_device_runtime_get(dev_async));
+
+	zexpect_equal(domain_async_resume_count, 1, "the parent must not be power-cycled");
+	zexpect_equal(domain_async_suspend_count, 0);
+	zexpect_equal(async_resume_count, 2, "the suspended child must be resumed");
+	zexpect_equal(pm_device_runtime_usage(domain_async), 1);
+	zassert_ok(pm_device_runtime_put(dev_async));
+}
 
 static void get_async_device(void *arg1, void *arg2, void *arg3)
 {
@@ -875,6 +951,28 @@ ZTEST(power_domain_1cpu, test_runtime_claim_blocks_stale_detach)
 
 	zassert_ok(pm_device_power_domain_remove(child, domain));
 	zassert_ok(pm_device_power_domain_remove(child, domain_async));
+}
+
+ZTEST(power_domain_1cpu, test_runtime_disable_failure_after_cancelling_domain_release)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_PM_DEVICE_POWER_DOMAIN);
+
+	pm_device_init_suspended(domain_async);
+	pm_device_init_suspended(dev_async);
+	zassert_ok(pm_device_runtime_enable(domain_async));
+	zassert_ok(pm_device_runtime_enable(dev_async));
+	zassert_ok(pm_device_runtime_get(dev_async));
+	zassert_ok(pm_device_action_run(dev_async, PM_DEVICE_ACTION_SUSPEND));
+	zassert_ok(pm_device_runtime_put_async(dev_async, K_SECONDS(1)));
+
+	async_resume_failures = 1;
+	zassert_equal(pm_device_runtime_disable(dev_async), -EIO);
+	zexpect_true(pm_device_runtime_is_enabled(dev_async));
+	zexpect_equal(pm_device_runtime_usage(dev_async), 0);
+	zexpect_equal(pm_device_runtime_usage(domain_async), 0);
+
+	zassert_ok(pm_device_runtime_disable(dev_async));
+	zassert_ok(pm_device_runtime_enable(dev_async));
 }
 
 ZTEST(power_domain_1cpu, test_runtime_power_on_failure_can_retry)
