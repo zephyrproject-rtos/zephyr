@@ -115,9 +115,7 @@ static void reset_state(void)
  * @details
  * The CPU affinity APIs may only modify a thread that is prevented from
  * running. Operating on a thread that is already running (here, the calling
- * thread itself) must be rejected. In PIN_ONLY mode cpu_mask_mod() uses
- * __ASSERT rather than the soft -EINVAL return, so the test is skipped in
- * that configuration.
+ * thread itself) must be rejected.
  *
  * Test steps:
  * - Obtain the currently running thread via k_current_get().
@@ -135,14 +133,6 @@ static void reset_state(void)
  */
 ZTEST(cpu_mask, test_cpu_mask_rejects_running_thread)
 {
-	/* PIN_ONLY places __ASSERT before the soft -EINVAL path in
-	 * cpu_mask_mod(), so calling any mask API on a running thread
-	 * would panic rather than return -EINVAL.
-	 */
-	if (IS_ENABLED(CONFIG_SCHED_CPU_MASK_PIN_ONLY)) {
-		ztest_test_skip();
-	}
-
 	k_tid_t self = k_current_get();
 	int ret;
 
