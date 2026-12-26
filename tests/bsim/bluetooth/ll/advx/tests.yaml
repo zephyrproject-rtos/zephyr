@@ -30,6 +30,8 @@ tests:
         - tests_scripts/connect_cancel_ext_adv.sh
         - tests_scripts/aux_connect.sh
         - tests_scripts/aux_connect_preempt.sh
+        - tests_scripts/sync_chain_term.sh
+        - tests_scripts/sync_chain_term_sched.sh
 
   bluetooth.controller.advx.ticker_expire_info:
     extra_overlay_confs:
