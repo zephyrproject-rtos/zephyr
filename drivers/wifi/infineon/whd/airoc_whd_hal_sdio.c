@@ -12,6 +12,7 @@
 #include <bus_protocols/whd_bus.h>
 #include <bus_protocols/whd_sdio.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/net_buf.h>
 #include <zephyr/sd/sd.h>
 
 LOG_MODULE_DECLARE(infineon_airoc_wifi, CONFIG_WIFI_LOG_LEVEL);
@@ -35,6 +36,49 @@ static whd_init_config_t init_config_default = {.thread_stack_size = CY_WIFI_THR
 /******************************************************
  *                 Function
  ******************************************************/
+
+static whd_result_t airoc_sdio_send_buffer(whd_driver_t driver, whd_buffer_t buffer)
+{
+	struct net_buf *buf = buffer;
+	struct sd_card *card = driver->bus_priv->sdio_obj;
+	struct airoc_wifi_data *wifi = CONTAINER_OF(card, struct airoc_wifi_data, card);
+	uint16_t block_size = wifi->sdio_func2.block_size;
+	whd_result_t ret = WHD_BADARG;
+	size_t len;
+
+	if (buf->len < sizeof(whd_buffer_header_t) + SDPCM_HEADER) {
+		goto release;
+	}
+
+	/* WHD skips the queue link in send_buffer and the bus header in
+	 * transfer_bytes. Neither belongs to the SDPCM frame on the wire.
+	 */
+	len = buf->len - sizeof(whd_buffer_header_t);
+	if (block_size > 0U && len > block_size &&
+	    (card->cccr_flags & SDIO_SUPPORT_MULTIBLOCK) != 0U) {
+		size_t pad = ROUND_UP(len, block_size) - len;
+
+		/* Keep the SDPCM tag and buffer length intact. If the padded
+		 * transfer does not fit, let sdio_write_addr() split the frame.
+		 */
+		if (pad > 0U && pad <= net_buf_tailroom(buf)) {
+			memset(net_buf_tail(buf), 0, pad);
+			len += pad;
+		}
+	}
+
+	whd_transfer_bytes_packet_t *packet =
+		(whd_transfer_bytes_packet_t *)(buf->data + sizeof(whd_buffer_t));
+
+	ret = whd_bus_transfer_bytes(driver, BUS_WRITE, WLAN_FUNCTION, 0U, len, packet);
+release:
+	CHECK_RETURN(whd_buffer_release(driver, buffer, WHD_NETWORK_TX));
+	if (ret == WHD_SUCCESS) {
+		DELAYED_BUS_RELEASE_SCHEDULE(driver, WHD_TRUE);
+	}
+
+	return ret;
+}
 
 int airoc_wifi_init_primary(const struct device *dev, whd_interface_t *interface,
 			    whd_netif_funcs_t *netif_funcs, whd_buffer_funcs_t *buffer_if)
@@ -113,6 +157,7 @@ int airoc_wifi_init_primary(const struct device *dev, whd_interface_t *interface
 					      (whd_sdio_t)&data->card);
 
 		if (whd_ret == CY_RSLT_SUCCESS) {
+			data->whd_drv->bus_if->whd_bus_send_buffer_fptr = airoc_sdio_send_buffer;
 			whd_ret = whd_wifi_on(data->whd_drv, interface);
 		}
 
