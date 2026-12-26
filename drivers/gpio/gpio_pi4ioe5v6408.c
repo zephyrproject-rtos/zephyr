@@ -86,9 +86,14 @@ static void pi4ioe5v6408_handle_interrupt(const struct device *dev)
 
 	k_sem_take(&data->lock, K_FOREVER);
 
-	if (!irq->rising && !irq->falling) {
+	/* INT stays asserted until the status register is read */
+	(void)i2c_reg_read_byte_dt(&cfg->i2c, REG_INT_STATUS, &status);
+
+	if (irq->rising == 0U && irq->falling == 0U) {
 		k_sem_give(&data->lock);
 		return;
+	} else {
+		/* Polling with at least one edge enabled */
 	}
 
 	prev = irq->last_input;
@@ -103,7 +108,15 @@ static void pi4ioe5v6408_handle_interrupt(const struct device *dev)
 	fired = irq->rising & transitioned & curr;
 	fired |= irq->falling & transitioned & prev;
 
-	(void)i2c_reg_read_byte_dt(&cfg->i2c, REG_INT_STATUS, &status);
+	if (cfg->interrupt_enabled) {
+		/* A pin interrupts only on a difference from its default state.
+		 * Move the default to the level just sampled
+		 */
+		rc = i2c_reg_write_byte_dt(&cfg->i2c, REG_IN_DEFAULT_STATE, curr);
+		if (rc != 0) {
+			LOG_ERR("%s: default state update failed: %d", dev->name, rc);
+		}
+	}
 
 	k_sem_give(&data->lock);
 
@@ -318,6 +331,26 @@ static int pi4ioe5v6408_pin_interrupt_configure(const struct device *dev, gpio_p
 	mask = irq->rising | irq->falling;
 
 	if (cfg->interrupt_enabled) {
+		if (mode != GPIO_INT_MODE_DISABLED) {
+			/* Take the pin's current level as its reference and its default state */
+			uint8_t input;
+			uint8_t status;
+
+			rc = i2c_reg_read_byte_dt(&cfg->i2c, REG_IN_STATE, &input);
+			if (rc == 0) {
+				WRITE_BIT(irq->last_input, pin, (input & BIT(pin)) != 0U);
+				rc = i2c_reg_write_byte_dt(&cfg->i2c, REG_IN_DEFAULT_STATE,
+							   irq->last_input);
+			}
+			if (rc == 0) {
+				rc = i2c_reg_read_byte_dt(&cfg->i2c, REG_INT_STATUS, &status);
+			}
+			if (rc != 0) {
+				irq->rising = prev_rising;
+				irq->falling = prev_falling;
+				goto out;
+			}
+		}
 		rc = i2c_reg_write_byte_dt(&cfg->i2c, REG_INT_MASK, (uint8_t)~mask);
 	} else if (mask != 0U && (prev_rising | prev_falling) == 0U) {
 		/*
@@ -418,6 +451,12 @@ static int pi4ioe5v6408_init(const struct device *dev)
 	}
 
 	rc = i2c_reg_write_byte_dt(&cfg->i2c, REG_OUT_HIZ, ALL_PINS);
+	if (rc) {
+		return rc;
+	}
+
+	/* Mask pin until it is armed */
+	rc = i2c_reg_write_byte_dt(&cfg->i2c, REG_INT_MASK, ALL_PINS);
 	if (rc) {
 		return rc;
 	}
