@@ -1385,7 +1385,7 @@ static void cleanup_timer_start(void *p1, void *p2, void *p3)
 		}
 
 		k_timer_init(timer, cleanup_busy_expiry, NULL);
-		k_timer_start(timer, K_MSEC(1), K_MSEC(1));
+		k_timer_start(timer, K_MSEC(1), K_MSEC(2));
 		atomic_set(&cleanup_started, 1);
 	}
 }
@@ -1404,7 +1404,7 @@ static void cleanup_timer_start(void *p1, void *p2, void *p3)
  * Test steps:
  * - Create a helper thread once. It runs on another CPU while the test thread
  *   polls.
- * - Signal the helper thread to start a 1 ms periodic timer whose expiry
+ * - Signal the helper thread to start a 2 ms periodic timer whose expiry
  *   function busy-waits for 1 ms, so that the timer usually expires on that CPU.
  * - Without blocking, wait up to 100 ms for the expiry function to be seen
  *   running. If it is not seen, sleep for 1 ms, so that the test thread may
