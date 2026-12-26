@@ -1,0 +1,78 @@
+# Copyright (c) 2026 Lubor Witkowski
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  GPIO delay controller
+
+  Forwards GPIO lines and, after each write, waits for the delay specified
+  in the devicetree to allow the board's line to reach its new level.
+
+  For example, an RC circuit with a diode:
+
+    +-------------+         Voltage
+    |             |            |
+    |             |            _               +--------------+
+    |    GPIO     |           | | R            |              |
+    |  controller |           |_|              |              |
+    |        _____|       D    |               |              |
+    |       |GPIO |------|<|---+---------------|   Consumer   |
+    |       |_____|            |               |              |
+    |             |           ___ C            |              |
+    |             |           ___              |              |
+    |             |            |               +--------------+
+    |             |           GND
+    +-------------+
+
+  Each entry of gpios is one line of this controller, numbered from 0.
+  The rise delay applies after the physical output goes high (or is
+  released, for an open-drain line), the fall delay after it goes low,
+  regardless of the line's active level.
+
+  The controller must be initialized after the GPIO controllers of gpios
+  and before its consumers (see CONFIG_GPIO_DELAY_INIT_PRIORITY).
+
+  Example, for a reset line released through an RC circuit:
+
+    reset_delay: reset-delay {
+            compatible = "zephyr,gpio-delay";
+            gpio-controller;
+            #gpio-cells = <2>;
+            gpios = <&gpio0 3 0>; /* polarity set by the consumer */
+            rise-delays-us = <2000>;
+            fall-delays-us = <0>;
+    };
+
+    sensor {
+            reset-gpios = <&reset_delay 0 GPIO_ACTIVE_LOW>;
+    };
+
+compatible: "zephyr,gpio-delay"
+
+include: [gpio-controller.yaml, base.yaml]
+
+properties:
+  gpios:
+    type: phandle-array
+    required: true
+    description: GPIO lines forwarded, one per pin of this controller
+
+  rise-delays-us:
+    type: array
+    required: true
+    description: |
+      Delay in microseconds after the physical output of each line goes
+      high, one entry per entry of gpios.
+
+  fall-delays-us:
+    type: array
+    required: true
+    description: |
+      Delay in microseconds after the physical output of each line goes
+      low, one entry per entry of gpios.
+
+  "#gpio-cells":
+    const: 2
+
+gpio-cells:
+  - pin
+  - flags
