@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Analog Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+config TMC5262_SENSOR
+	bool "ADI TMC5262 supply voltage and die temperature"
+	default y
+	depends on DT_HAS_ADI_TMC5262_SENSOR_ENABLED
+	depends on STEPPER_ADI_TMC5262
+	help
+	  Expose the supply voltage (SENSOR_CHAN_VOLTAGE) and the die temperature
+	  (SENSOR_CHAN_DIE_TEMP) of the on-chip ADC of an ADI TMC5262, TMC2262 or TMC3241
+	  through the sensor API. The sensor is a child node with compatible
+	  adi,tmc5262-sensor of the chip node.
