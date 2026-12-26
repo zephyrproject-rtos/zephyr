@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+description: Amlogic Meson AXG/G12A/G12B I2C controller
+
+compatible: "amlogic,meson-axg-i2c"
+
+include: [i2c-controller.yaml, pinctrl-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+    description: Rising-edge transfer completion interrupt.
+
+  clocks:
+    required: true
+    min-len: 1
+    max-len: 1
+    description: Bus clock with one "id" cell, used for gating and SCL timing.
+
+  clock-frequency:
+    required: true
+    enum: [100000, 400000]
+
+  pinctrl-0:
+    required: true
+    min-len: 1
+
+  pinctrl-names:
+    required: true
+    min-len: 1
+    description: Must list "default" as the first state.
+
+  zephyr,transfer-timeout-ms:
+    min: 0
+    description: |
+      Maximum time to wait for an I2C transfer to complete, in milliseconds.
+      When absent, the default is CONFIG_I2C_TRANSFER_TIMEOUT_MS.
+      A value of 0 allows an indefinite wait.
+
+examples:
+  - |
+    #include <zephyr/dt-bindings/clock/amlogic-meson-g12b-clk.h>
+    #include <zephyr/dt-bindings/i2c/i2c.h>
+
+    &i2c_ao {
+      clocks = <&ao_clkc MESON_G12B_AO_CLK_I2C_M0>;
+      clock-frequency = <I2C_BITRATE_STANDARD>;
+      pinctrl-0 = <&i2c_ao_pins>;
+      pinctrl-names = "default";
+      status = "okay";
+    };
