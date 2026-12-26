@@ -30,6 +30,9 @@
 #define NSI_CODE_UNREACHABLE __builtin_unreachable()
 
 #define NSI_FUNC_NORETURN __attribute__((__noreturn__))
+
+/* Marks runner APIs that execute on the host stack. */
+#define __hostcall
 #define NSI_WEAK __attribute__((__weak__))
 #define NSI_INLINE static __attribute__((__always_inline__)) inline
 
