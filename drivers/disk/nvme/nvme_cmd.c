@@ -610,7 +610,8 @@ static int nvme_cmd_qpair_fill_prp_list(struct nvme_cmd_qpair *qpair,
 		sys_cpu_to_le64((uint64_t)(uintptr_t)&prp_list->prp);
 	p_addr = NVME_PRP_NEXT_PAGE(p_addr);
 
-	for (idx = 0; idx < n_prp; idx++) {
+	/* PRP1 describes the first page, the list holds the remaining ones */
+	for (idx = 0; idx < n_prp - 1; idx++) {
 		prp_list->prp[idx] = (uint64_t)sys_cpu_to_le64(p_addr);
 		p_addr = NVME_PRP_NEXT_PAGE(p_addr);
 	}
@@ -622,28 +623,10 @@ static int nvme_cmd_qpair_fill_prp_list(struct nvme_cmd_qpair *qpair,
 
 static int compute_n_prp(uintptr_t addr, uint32_t size)
 {
-	int n_prp;
-
-	/* See Common Command Format, Data Pointer (DPTR) field */
-
-	n_prp = size / CONFIG_NVME_PRP_PAGE_SIZE;
-	if (n_prp == 0) {
-		n_prp = 1;
-	}
-
-	if (size != CONFIG_NVME_PRP_PAGE_SIZE) {
-		size = size % CONFIG_NVME_PRP_PAGE_SIZE;
-	}
-
-	if (n_prp == 1) {
-		if ((addr + (uintptr_t)size) > NVME_PRP_NEXT_PAGE(addr)) {
-			n_prp++;
-		}
-	} else if (size > 0) {
-		n_prp++;
-	}
-
-	return n_prp;
+	/* One PRP entry per memory page touched by the buffer, see
+	 * Common Command Format, Data Pointer (DPTR) field
+	 */
+	return DIV_ROUND_UP((addr & NVME_PBAO_MASK) + size, CONFIG_NVME_PRP_PAGE_SIZE);
 }
 
 static int nvme_cmd_qpair_fill_dptr(struct nvme_cmd_qpair *qpair,
