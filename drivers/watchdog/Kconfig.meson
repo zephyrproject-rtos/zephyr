@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+config WDT_MESON
+	bool "Amlogic Meson GXBB watchdog driver"
+	default y
+	depends on DT_HAS_AMLOGIC_MESON_GXBB_WDT_ENABLED
+	select HAS_WDT_DISABLE_AT_BOOT
+	select HAS_WDT_NO_CALLBACKS
+	help
+	  Enable support for the Amlogic Meson watchdog timer with a system
+	  reset on expiry. If firmware starts the watchdog, disable it
+	  before installing a timeout or enable WDT_DISABLE_AT_BOOT.
