@@ -5,6 +5,7 @@
  */
 
 #include <zephyr/kernel.h>
+#include <zephyr/linker/utils.h>
 #include <zephyr/sys/printk.h>
 #include <zephyr/ztest.h>
 
@@ -61,6 +62,10 @@ ZTEST(code_relocation, test_function_in_sram2)
 		(uintptr_t)&__sram2_rodata_reloc_start,
 		(uintptr_t)&__sram2_rodata_reloc_end,
 		"var_sram2_rodata not in sram2_rodata region");
+	zassert_true(linker_is_in_rodata(&var_sram2_rodata),
+		     "sram2_rodata region not registered as read-only");
+	zassert_false(linker_is_in_rodata(&var_sram2_data),
+		      "sram2_data region registered as read-only");
 	zassert_between_inclusive((uintptr_t)&var_sram2_bss,
 		(uintptr_t)&__sram2_bss_reloc_start,
 		(uintptr_t)&__sram2_bss_reloc_end,
