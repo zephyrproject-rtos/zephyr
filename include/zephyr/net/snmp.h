@@ -29,7 +29,7 @@ extern "C" {
  * @brief Register MIB objects, answer SNMPv1 and SNMPv2c requests for them and send notifications
  * @defgroup snmp SNMP agent
  * @since 4.6
- * @version 0.1.0
+ * @version 0.2.0
  * @ingroup networking
  * @{
  */
@@ -243,8 +243,8 @@ struct snmp_object {
 	 * it validates length and range and changes nothing. Only when every
 	 * check succeeded is it invoked again with @ref SNMP_SET_COMMIT for
 	 * each binding, in request order. The agent has already verified
-	 * that the community grants write access and that the value is of
-	 * the type in @ref syntax. A commit must not fail for a reason
+	 * that the request may write and that the value is of the type in
+	 * @ref syntax. A commit must not fail for a reason
 	 * the check could have detected: nothing is rolled back, so a commit
 	 * failure after another binding was committed is reported to the
 	 * manager as undoFailed. A row that was there for the check and is
@@ -383,31 +383,284 @@ int snmp_oid_cmp(const uint32_t *a, size_t a_len, const uint32_t *b, size_t b_le
 bool snmp_oid_has_prefix(const uint32_t *oid, size_t oid_len, const uint32_t *prefix,
 			 size_t prefix_len);
 
-/** Selects one of the agent's community strings. */
-enum snmp_community {
-	/** Community that grants GET, GETNEXT and GETBULK. */
-	SNMP_COMMUNITY_READ,
-	/** Community that additionally grants SET. */
-	SNMP_COMMUNITY_WRITE,
+/** Security name that may read every object. */
+#define SNMP_SECURITY_NAME_READ "read"
+
+/** Security name that may read and write every object. */
+#define SNMP_SECURITY_NAME_WRITE "write"
+
+/**
+ * Longest security name, in bytes: the size of snmpCommunitySecurityName of
+ * @rfc{3584} and of vacmSecurityName of @rfc{3415}.
+ */
+#define SNMP_SECURITY_NAME_MAX_LEN 32U
+
+/**
+ * @brief An address prefix: the addresses whose first @ref len bits are
+ * those of the address.
+ */
+struct snmp_address_prefix {
+	/** Address family, NET_AF_INET or NET_AF_INET6. */
+	net_sa_family_t family;
+	/**
+	 * Length of the prefix in bits, at most 32 for IPv4 and 128 for IPv6.
+	 * It is 0 only with the unspecified address, for every address of the
+	 * family, or in an entry for notifications only, which does not use it.
+	 */
+	uint8_t len;
+	/**
+	 * UDP port of a notification receiver, in host byte order, or 0 for
+	 * any. It is not used for a request, which uses @ref len instead.
+	 */
+	uint16_t port;
+	/** Address, in the member that @ref family selects. */
+	union {
+		/** IPv4 address. */
+		struct net_in_addr in;
+		/** IPv6 address. */
+		struct net_in6_addr in6;
+	};
 };
 
 /**
- * @brief Set a community string.
+ * @brief An entry of the community table.
  *
- * Replaces the default from CONFIG_SNMP_COMMUNITY_READ or
- * CONFIG_SNMP_COMMUNITY_WRITE. An empty string disables the operations that
- * community grants.
+ * It maps a community string, received from one of the source addresses,
+ * to a security name, and the security name, for a notification to the
+ * address of one of the sources, to the community string, as an entry of the
+ * snmpCommunityTable of @rfc{3584} does.
+ */
+struct snmp_community {
+	/**
+	 * Community string, NUL terminated. An empty one matches nothing.
+	 */
+	const char *name;
+	/** Security name, 1 to SNMP_SECURITY_NAME_MAX_LEN bytes. */
+	const char *security_name;
+	/** Addresses of requests and of notification receivers, or NULL for any. */
+	const struct snmp_address_prefix *sources;
+	/** Number of prefixes in @ref sources, 0 with NULL only. */
+	size_t source_count;
+	/** Only for notifications: no request is accepted with this entry. */
+	bool notify_only;
+};
+
+/**
+ * @brief Set the community table.
  *
- * @param which Community to change.
- * @param community NUL terminated string of at most CONFIG_SNMP_COMMUNITY_MAX_LEN bytes.
+ * A request is processed on behalf of the security name of the first entry
+ * whose community string is that of the request, whose sources contain the
+ * address the request came from and that is not for notifications only. A
+ * request that no entry matches is dropped. Unless snmp_agent_set_vacm() sets
+ * a policy, SNMP_SECURITY_NAME_READ may read every object,
+ * SNMP_SECURITY_NAME_WRITE may also write, and a request of another security
+ * name is answered with authorizationError, unless it has no bindings.
+ *
+ * A notification to a receiver carries the community string of the first
+ * entry with the security name of the receiver that has no sources or a
+ * source whose address is that of the receiver and whose port, unless it is
+ * 0, is the receiver's: as @rfc{3584} section 5.3 asks, the length of a
+ * prefix is not used for a notification.
+ *
+ * Until the application sets a table, the agent uses two entries: one that
+ * maps CONFIG_SNMP_COMMUNITY_WRITE to SNMP_SECURITY_NAME_WRITE, followed by
+ * one that maps CONFIG_SNMP_COMMUNITY_READ to SNMP_SECURITY_NAME_READ.
+ *
+ * The table is not copied: it and what it points to must stay unchanged until
+ * another table replaces it. The function can be called while the agent runs.
+ * Later requests and notifications then use the new table, and a request in
+ * progress or a notification that is being sent goes on with the table it
+ * began with. The function returns once nothing uses the previous table any
+ * more, which the application can then change or free, so that it can change
+ * the table by switching between two. It must not be called from a callback of
+ * the agent: a getter or setter of an object, or a storage callback. Called by
+ * such a callback while a request is processed, it returns -EDEADLK. Called by
+ * a storage callback during snmp_agent_start(), it is not detected and can
+ * deadlock. Nor may it be called by a thread that holds a lock which such a
+ * callback takes: the function waits for the request in progress, whose
+ * callback waits for the lock.
+ *
+ * @param communities Table, or NULL to use the entries from Kconfig again.
+ * @param count Number of entries in @p communities, 0 with NULL.
  *
  * @retval 0 Success.
  * @retval -EINVAL
- *     - @p community is NULL.
- *     - @p which is unknown.
- * @retval -EMSGSIZE @p community is too long.
+ *     - @p communities is NULL and @p count is not 0.
+ *     - The community string or the security name of an entry is NULL.
+ *     - A security name is empty or longer than SNMP_SECURITY_NAME_MAX_LEN.
+ *     - The sources of an entry are NULL while it has a source count, or not
+ *       NULL while it has none.
+ *     - The family of a source is not enabled, or its prefix is longer than
+ *       the address.
+ *     - A source has a length of 0 and an address other than the unspecified
+ *       one, in an entry that is not for notifications only.
+ * @retval -EDEADLK Called by a callback of the agent while a request is
+ *         processed.
  */
-int snmp_agent_set_community(enum snmp_community which, const char *community);
+int snmp_agent_set_communities(const struct snmp_community *communities, size_t count);
+
+/** Security model of a principal, SnmpSecurityModel of @rfc{3411}. */
+enum snmp_security_model {
+	/** Every security model, in an access entry. */
+	SNMP_SECURITY_MODEL_ANY = 0,
+	/** The community-based security model of SNMPv1. */
+	SNMP_SECURITY_MODEL_V1 = 1,
+	/** The community-based security model of SNMPv2c. */
+	SNMP_SECURITY_MODEL_V2C = 2,
+};
+
+/**
+ * @brief A family of subtrees of a MIB view, an entry of the
+ * vacmViewTreeFamilyTable of @rfc{3415}.
+ *
+ * An object identifier is in the family when it is at least as long as the
+ * subtree and equals it in every sub-identifier that the mask does not
+ * leave out.
+ */
+struct snmp_view_family {
+	/** Subtree, or NULL with no sub-identifiers for every object. */
+	const uint32_t *subtree;
+	/** Number of sub-identifiers in @ref subtree, at most CONFIG_SNMP_OID_MAX_LEN. */
+	uint8_t subtree_len;
+	/** Number of bytes in @ref mask, at most 16. */
+	uint8_t mask_len;
+	/**
+	 * Mask, a bit for each sub-identifier of @ref subtree from the most
+	 * significant bit of the first byte on. A 0 bit leaves the
+	 * sub-identifier out, a missing bit is 1. NULL for no mask.
+	 */
+	const uint8_t *mask;
+	/** The family is excluded from the view rather than included. */
+	bool excluded;
+};
+
+/**
+ * @brief A MIB view: the families of subtrees of one view name.
+ *
+ * Of the families that contain an object identifier, the one with the
+ * longest subtree decides whether the identifier is in the view, and of
+ * those with subtrees of the same length the one whose subtree is
+ * lexicographically greatest. An identifier in no family is not in the
+ * view.
+ */
+struct snmp_view {
+	/** View name, 1 to SNMP_SECURITY_NAME_MAX_LEN bytes. */
+	const char *name;
+	/** Families of the view. */
+	const struct snmp_view_family *families;
+	/** Number of entries in @ref families. */
+	size_t family_count;
+};
+
+/** @brief The group of a principal, an entry of the vacmSecurityToGroupTable of @rfc{3415}. */
+struct snmp_vacm_group {
+	/** Group name, 1 to SNMP_SECURITY_NAME_MAX_LEN bytes. */
+	const char *group_name;
+	/** Security model, SNMP_SECURITY_MODEL_V1 or SNMP_SECURITY_MODEL_V2C. */
+	enum snmp_security_model security_model;
+	/** Security name, 1 to SNMP_SECURITY_NAME_MAX_LEN bytes. */
+	const char *security_name;
+};
+
+/**
+ * @brief The views of a group, an entry of the vacmAccessTable of @rfc{3415}.
+ *
+ * Initialize with a designated initializer: later releases may add members,
+ * which then default to zero.
+ */
+struct snmp_vacm_access {
+	/** Group name, 1 to SNMP_SECURITY_NAME_MAX_LEN bytes. */
+	const char *group_name;
+	/**
+	 * Security model of the principals, or SNMP_SECURITY_MODEL_ANY. An
+	 * entry of their own model comes before one for any model.
+	 */
+	enum snmp_security_model security_model;
+	/** View of GET, GETNEXT and GETBULK, or NULL for none. */
+	const char *read_view;
+	/** View of SET, or NULL for none. */
+	const char *write_view;
+	/** View of the notifications to receivers of the group, or NULL for none. */
+	const char *notify_view;
+};
+
+/** @brief A policy of view-based access control. */
+struct snmp_vacm_config {
+	/** Groups of the principals. */
+	const struct snmp_vacm_group *groups;
+	/** Number of entries in @ref groups. */
+	size_t group_count;
+	/** Views of the groups. */
+	const struct snmp_vacm_access *access;
+	/** Number of entries in @ref access. */
+	size_t access_count;
+	/** MIB views. */
+	const struct snmp_view *views;
+	/** Number of entries in @ref views. */
+	size_t view_count;
+};
+
+#if defined(CONFIG_SNMP_VACM) || defined(__DOXYGEN__)
+/**
+ * @brief Set the policy of view-based access control.
+ *
+ * With a policy, the View-based Access Control Model of @rfc{3415} decides what
+ * a request may access. The security model and the security name of a request
+ * select its group, and the group selects the access entry for the security
+ * model, whose read view applies to GET, GETNEXT and GETBULK and whose write
+ * view to SET. A request whose group or access entry is missing, or whose entry
+ * has no view for its operation, is answered with authorizationError, unless it
+ * has no bindings. A GET of an instance outside the read view is answered with
+ * noSuchInstance when the view has a potential instance of its object (the
+ * instance 0 of a scalar, any instance of a column) and with noSuchObject
+ * otherwise, GETNEXT and GETBULK leave such instances out, and a SET of an
+ * instance outside the write view is answered with noAccess. A view name that
+ * no view of the policy has is a view without objects.
+ *
+ * A notification is sent to a receiver only when the notify view of its
+ * security model and security name contains the identifier of the
+ * notification and the name of every binding the application passes, which
+ * follows @rfc{3413,section-3.3} except that sysUpTime.0 and snmpTrapOID.0,
+ * the bindings the agent adds, are not checked.
+ *
+ * Without a policy, SNMP_SECURITY_NAME_READ may read every object,
+ * SNMP_SECURITY_NAME_WRITE may also write, other security names may do
+ * neither, and every receiver gets every notification.
+ *
+ * The policy is not copied, and can be changed like the community table,
+ * with the same restrictions on callbacks of the agent and on the locks they
+ * take, see snmp_agent_set_communities().
+ *
+ * @param config Policy, or NULL for none.
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL
+ *     - An array of @p config, or the families of a view, are NULL while
+ *       their count is not 0.
+ *     - A name is NULL, empty or longer than SNMP_SECURITY_NAME_MAX_LEN, other
+ *       than the view name of an access entry, which may be NULL.
+ *     - A group has another security model than SNMP_SECURITY_MODEL_V1 or
+ *       SNMP_SECURITY_MODEL_V2C, or an access entry one that is unknown.
+ *     - Two groups have the same security model and security name, two
+ *       access entries the same group and security model, or two views the
+ *       same name.
+ *     - A view has two families of the same subtree, or a family whose
+ *       subtree is NULL while it has sub-identifiers, that is longer than
+ *       CONFIG_SNMP_OID_MAX_LEN, or whose mask is NULL while it has a
+ *       length or is longer than 16 bytes.
+ * @retval -EDEADLK Called by a callback of the agent while a request is
+ *         processed.
+ * @retval -ENOTSUP CONFIG_SNMP_VACM is not enabled.
+ */
+int snmp_agent_set_vacm(const struct snmp_vacm_config *config);
+#else
+static inline int snmp_agent_set_vacm(const struct snmp_vacm_config *config)
+{
+	ARG_UNUSED(config);
+
+	return -ENOTSUP;
+}
+#endif /* CONFIG_SNMP_VACM */
 
 /**
  * @brief Start the agent.
@@ -429,6 +682,11 @@ int snmp_agent_start(void);
 /**
  * @brief Stop the agent and close its sockets.
  *
+ * It does not wait for a request that is being processed, which gets no
+ * response, and it releases no table that the application set: the request,
+ * snmp_agent_notify() and the agent once it is started again use it. To change
+ * or free such a table, replace it first, see snmp_agent_set_communities().
+ *
  * @retval 0 Success.
  * @retval -EALREADY The agent is not running.
  */
@@ -447,38 +705,48 @@ struct snmp_notification_target {
 	net_socklen_t addrlen;
 	/** Message version to send to this receiver. */
 	enum snmp_version version;
-	/** Community string carried by the notifications. */
-	const char *community;
+	/**
+	 * Security name of the receiver, 1 to SNMP_SECURITY_NAME_MAX_LEN
+	 * bytes, which selects the community string of the notifications in
+	 * the community table.
+	 */
+	const char *security_name;
 };
 
 #if defined(CONFIG_SNMP_NOTIFICATIONS) || defined(__DOXYGEN__)
 /**
- * @brief Add a receiver for notifications.
+ * @brief Set the receivers of notifications.
  *
  * The agent sends coldStart when it starts and authenticationFailure when
- * it drops a request with an unknown community, as long as
- * snmpEnableAuthenTraps permits, to every receiver added here. Receivers
- * that should see coldStart must be added before snmp_agent_start(). The
- * description is copied.
+ * it drops a request that no entry of the community table matches (unknown
+ * community, source address not allowed, or an entry for notifications
+ * only), as long as snmpEnableAuthenTraps permits, to every receiver of the
+ * table, and so does snmp_agent_notify(). Receivers that should see
+ * coldStart must be set before snmp_agent_start(). Until the application
+ * sets a table, there are no receivers.
  *
- * @param target Description of the receiver.
+ * The table is not copied: it and what it points to must stay unchanged
+ * until another table replaces it. The function can be called while the
+ * agent runs. It returns once no notification uses the previous table any
+ * more, which the application can then change or free.
+ *
+ * @param targets Table, or NULL for no receivers.
+ * @param count Number of receivers in @p targets, 0 with NULL.
  *
  * @retval 0 Success.
  * @retval -EINVAL
- *     - A pointer is NULL.
- *     - The address family is not IPv4 or IPv6, or is not enabled.
- *     - The address is shorter than its family requires.
- *     - The version is unknown.
- * @retval -EMSGSIZE The community is longer than CONFIG_SNMP_COMMUNITY_MAX_LEN.
- * @retval -ENOMEM CONFIG_SNMP_NOTIFICATION_TARGETS receivers are already configured.
+ *     - @p targets is NULL and @p count is not 0.
+ *     - The address or the security name of a receiver is NULL.
+ *     - The address family of a receiver is not IPv4 or IPv6, or is not
+ *       enabled.
+ *     - The address of a receiver is shorter than its family requires.
+ *     - The version of a receiver is unknown or not supported.
+ *     - The security name of a receiver is empty or longer than
+ *       SNMP_SECURITY_NAME_MAX_LEN.
  * @retval -ENOTSUP CONFIG_SNMP_NOTIFICATIONS is not enabled.
  */
-int snmp_agent_add_notification_target(const struct snmp_notification_target *target);
-
-/**
- * @brief Remove all notification receivers.
- */
-void snmp_agent_clear_notification_targets(void);
+int snmp_agent_set_notification_targets(const struct snmp_notification_target *targets,
+					size_t count);
 
 /**
  * @brief Send a notification to every receiver.
@@ -492,7 +760,10 @@ void snmp_agent_clear_notification_targets(void);
  * snmpTraps otherwise, any other to enterpriseSpecific with the enterprise
  * derived from the notification identifier, and the bindings follow
  * unchanged. A notification whose bindings carry a Counter64 value cannot be
- * expressed in version 1 and is not sent to those receivers.
+ * expressed in version 1 and is not sent to those receivers. Nor is it sent
+ * to a receiver for which the community table has no community string, or,
+ * with a policy of view-based access control, to one whose notify view does
+ * not contain it, see snmp_agent_set_vacm().
  *
  * The bindings are encoded before this function returns; the buffers they
  * reference need not outlive the call.
@@ -502,29 +773,29 @@ void snmp_agent_clear_notification_targets(void);
  * @param bindings Variable bindings to carry, or NULL when @p count is 0.
  * @param count Number of entries in @p bindings.
  *
- * @retval 0 Sent to every receiver, or no receiver is configured.
+ * @retval 0 Sent to every receiver that is not left out as described above,
+ *         or there is no such receiver.
  * @retval -EINVAL
  *     - @p notification is NULL, cannot be encoded or has fewer than 2
  *       sub-identifiers.
  *     - @p bindings is NULL with a non-zero @p count.
  *     - A binding has no name, or a name or value that cannot be encoded.
  * @retval -EMSGSIZE The message does not fit CONFIG_SNMP_MAX_MSG_SIZE.
- * @retval -ENOTCONN The agent is not running.
+ * @retval -ENOTCONN The agent is not running, and a receiver is not left
+ *         out.
  * @retval -ENOTSUP CONFIG_SNMP_NOTIFICATIONS is not enabled.
  * @retval -errno The first error a socket call reported.
  */
 int snmp_agent_notify(const uint32_t *notification, size_t len, const struct snmp_varbind *bindings,
 		      size_t count);
 #else
-static inline int snmp_agent_add_notification_target(const struct snmp_notification_target *target)
+static inline int
+snmp_agent_set_notification_targets(const struct snmp_notification_target *targets, size_t count)
 {
-	ARG_UNUSED(target);
+	ARG_UNUSED(targets);
+	ARG_UNUSED(count);
 
 	return -ENOTSUP;
-}
-
-static inline void snmp_agent_clear_notification_targets(void)
-{
 }
 
 static inline int snmp_agent_notify(const uint32_t *notification, size_t len,

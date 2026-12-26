@@ -114,6 +114,13 @@ const struct response *exchange(int32_t version, const char *community, uint8_t 
 				int32_t err_status, int32_t err_index, const struct req_vb *vbs,
 				size_t count);
 
+struct net_sockaddr;
+
+/* exchange() for a request that came from src. */
+const struct response *exchange_from(const struct net_sockaddr *src, int32_t version,
+				     const char *community, uint8_t pdu_type, int32_t err_status,
+				     int32_t err_index, const struct req_vb *vbs, size_t count);
+
 void expect_oid(const struct rsp_vb *vb, const uint32_t *oid, size_t len);
 void expect_ok(const struct response *rsp, size_t count);
 void expect_error(const struct response *rsp, int32_t status, int32_t index);

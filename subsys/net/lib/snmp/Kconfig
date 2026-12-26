@@ -57,56 +57,56 @@ config SNMP_V2C
 	help
 	  Answer version 2c messages, including GETBULK requests.
 
-menuconfig SNMP_NOTIFICATIONS
+config SNMP_NOTIFICATIONS
 	bool "Send notifications"
 	default y
 	help
 	  Send coldStart when the agent starts and authenticationFailure when
-	  a request with an unknown community is dropped, to the receivers the
-	  application adds with snmp_agent_add_notification_target(), and let
-	  the application send its own notifications with snmp_agent_notify().
-
-if SNMP_NOTIFICATIONS
-
-config SNMP_NOTIFICATION_TARGETS
-	int "Maximum number of notification receivers"
-	default 2
-	range 1 16
-	help
-	  Number of receivers that can be added with
-	  snmp_agent_add_notification_target().
-
-endif # SNMP_NOTIFICATIONS
-
-config SNMP_COMMUNITY_MAX_LEN
-	int "Maximum community string length"
-	default 32
-	range 1 255
-	help
-	  Longest community string the agent stores, in bytes.
+	  a request that no entry of the community table matches is dropped
+	  (unknown community, source address not allowed, or an entry for
+	  notifications only), to the receivers the application sets with
+	  snmp_agent_set_notification_targets(), and let the application send
+	  its own notifications with snmp_agent_notify().
 
 config SNMP_COMMUNITY_READ
 	string "Default read community"
 	default "public"
 	help
-	  Community that grants GET, GETNEXT and GETBULK until the application
-	  calls snmp_agent_set_community(). An empty string disables read
-	  access until one is set.
+	  Community of the security name SNMP_SECURITY_NAME_READ until the
+	  application sets a community table with snmp_agent_set_communities().
+	  Unless a policy of view-based access control is set, that security
+	  name may read every object. An empty string matches no request and
+	  gives notification receivers no community.
 
 config SNMP_COMMUNITY_WRITE
 	string "Default write community"
 	default "private"
 	help
-	  Community that grants SET in addition to the read operations, until
-	  the application calls snmp_agent_set_community(). An empty string
-	  disables SET.
+	  Community of the security name SNMP_SECURITY_NAME_WRITE until the
+	  application sets a community table with snmp_agent_set_communities().
+	  Unless a policy of view-based access control is set, that security
+	  name may read and write every object. An empty string matches no
+	  request and gives notification receivers no community.
 
 config SNMP_SET_ENABLE
 	bool "Accept SET requests"
 	help
-	  Modify writable objects on SET requests carrying the write community.
+	  Modify writable objects on SET requests of a principal that may
+	  write: the security name SNMP_SECURITY_NAME_WRITE, or with
+	  CONFIG_SNMP_VACM what the write views of the policy allow.
 	  Without this option every SET request is answered with an
 	  authorizationError (noSuchName for SNMPv1).
+
+config SNMP_VACM
+	bool "View-based access control"
+	help
+	  Decide what a request may access and which notifications a receiver
+	  gets with the View-based Access Control Model of RFC 3415, by a
+	  policy of groups and MIB views that the application sets with
+	  snmp_agent_set_vacm(). Until it sets one, the security names
+	  SNMP_SECURITY_NAME_READ and SNMP_SECURITY_NAME_WRITE may read and
+	  write every object, and every receiver gets every notification, as
+	  without this option.
 
 config SNMP_STORAGE_RAM
 	bool "Keep the manager-writable objects in RAM"

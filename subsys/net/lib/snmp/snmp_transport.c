@@ -24,9 +24,8 @@ LOG_MODULE_DECLARE(net_snmp, CONFIG_SNMP_LOG_LEVEL);
 #include "snmp_storage.h"
 #include "snmp_transport.h"
 
-/* One listening socket per enabled address family. The IPv6 socket keeps
- * the default IPV6_V6ONLY setting so that it does not collide with the IPv4
- * one.
+/* One listening socket per enabled address family. The IPv6 socket sets
+ * IPV6_V6ONLY so that it does not collide with the IPv4 one.
  */
 #define SOCKET_COUNT (IS_ENABLED(CONFIG_NET_IPV4) + IS_ENABLED(CONFIG_NET_IPV6))
 
@@ -38,6 +37,8 @@ static int sock_v6 = -1;
 static bool pktinfo_v4;
 static bool pktinfo_v6;
 static bool running;
+/* Stops so far: a response goes out only if none came since its request. */
+static unsigned int stop_count;
 static int64_t start_uptime;
 static K_MUTEX_DEFINE(agent_lock);
 
@@ -195,6 +196,29 @@ static ssize_t receive(int sock, struct net_msghdr *msg, bool *has_pktinfo)
 			      ZSOCK_MSG_DONTWAIT, msg->msg_name, &msg->msg_namelen);
 }
 
+/* The address a message came from, or NULL unless the receive reported a
+ * complete one of a family the agent has a socket for.
+ */
+static const struct net_sockaddr *sender(const struct net_sockaddr_storage *addr,
+					 net_socklen_t addrlen)
+{
+	size_t len = 0U;
+
+	if (IS_ENABLED(CONFIG_NET_IPV4) && addr->ss_family == NET_AF_INET) {
+		len = sizeof(struct net_sockaddr_in);
+	} else if (IS_ENABLED(CONFIG_NET_IPV6) && addr->ss_family == NET_AF_INET6) {
+		len = sizeof(struct net_sockaddr_in6);
+	} else {
+		/* Not known */
+	}
+
+	if (len == 0U || addrlen < len) {
+		return NULL;
+	}
+
+	return (const struct net_sockaddr *)addr;
+}
+
 static void snmp_service_handler(struct net_socket_service_event *pev)
 {
 	/* Static: only the socket service thread gets here. The receive buffer
@@ -204,7 +228,9 @@ static void snmp_service_handler(struct net_socket_service_event *pev)
 	static uint8_t rx_buf[CONFIG_SNMP_MAX_MSG_SIZE + 1];
 	static uint8_t tx_buf[CONFIG_SNMP_MAX_MSG_SIZE];
 	struct zsock_pollfd *pfd = &pev->event;
-	struct net_sockaddr_storage addr, local;
+	/* Zeroed: a receive that reports no address leaves no stale one */
+	struct net_sockaddr_storage addr = {0};
+	struct net_sockaddr_storage local;
 	/* The stack places the packet information in the first zeroed slot and
 	 * reads back whatever headers it finds, so the buffer must start out
 	 * clear and be aligned for struct net_cmsghdr.
@@ -223,6 +249,7 @@ static void snmp_service_handler(struct net_socket_service_event *pev)
 		.msg_controllen = sizeof(cmsg_storage.buf),
 	};
 	size_t rsp_start, rsp_len;
+	unsigned int stops;
 	net_sa_family_t family;
 	bool *has_pktinfo;
 	ssize_t received;
@@ -263,11 +290,12 @@ static void snmp_service_handler(struct net_socket_service_event *pev)
 	}
 
 	has_pktinfo = (family == NET_AF_INET6) ? &pktinfo_v6 : &pktinfo_v4;
+	stops = stop_count;
 	received = receive(pfd->fd, &msg, has_pktinfo);
 
 	/* The lock is never held while a request is processed, because that
-	 * may send a notification, which takes the notification lock before
-	 * this one.
+	 * may send a notification, which takes the lock of the notifications
+	 * before this one.
 	 */
 	k_mutex_unlock(&agent_lock);
 	if (received < 0) {
@@ -288,8 +316,8 @@ static void snmp_service_handler(struct net_socket_service_event *pev)
 
 	local_address_from_cmsg(&msg, &local);
 
-	rsp_len =
-		snmp_process_message(rx_buf, (size_t)received, tx_buf, sizeof(tx_buf), &rsp_start);
+	rsp_len = snmp_process_message(sender(&addr, msg.msg_namelen), rx_buf, (size_t)received,
+				       tx_buf, sizeof(tx_buf), &rsp_start);
 	if (rsp_len == 0U) {
 		return;
 	}
@@ -297,16 +325,16 @@ static void snmp_service_handler(struct net_socket_service_event *pev)
 	k_mutex_lock(&agent_lock, K_FOREVER);
 
 	/* The agent may have been stopped meanwhile, and after a restart the
-	 * descriptor can name the socket of the other address family.
+	 * descriptor can name a socket of the new start.
 	 */
-	if (socket_family(pfd->fd) == family) {
+	if (stop_count == stops) {
 		ret = send_response(pfd->fd, &tx_buf[rsp_start], rsp_len, net_sad(&addr),
 				    msg.msg_namelen, &local, has_pktinfo);
 		if (ret < 0) {
 			LOG_ERR("Send error %d", errno);
 		}
 	} else {
-		LOG_DBG("Socket %d closed, dropping response", pfd->fd);
+		LOG_DBG("Agent stopped, dropping response");
 	}
 
 	k_mutex_unlock(&agent_lock);
@@ -330,6 +358,11 @@ static int open_socket(net_sa_family_t family, const struct net_sockaddr *addr,
 		ret = -errno;
 		LOG_ERR("Socket error %d", ret);
 		return ret;
+	}
+
+	if (family == NET_AF_INET6 &&
+	    zsock_setsockopt(sock, NET_IPPROTO_IPV6, ZSOCK_IPV6_V6ONLY, &on, sizeof(on)) < 0) {
+		LOG_WRN("IPV6_V6ONLY unavailable %d", -errno);
 	}
 
 	if (zsock_bind(sock, addr, addrlen) < 0) {
@@ -508,6 +541,7 @@ int snmp_agent_stop(void)
 	sock_v4 = -1;
 	sock_v6 = -1;
 	running = false;
+	stop_count++;
 
 out:
 	k_mutex_unlock(&agent_lock);

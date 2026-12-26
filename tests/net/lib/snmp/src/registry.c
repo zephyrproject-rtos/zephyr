@@ -21,7 +21,7 @@ static void expect_next(const uint32_t *target, size_t target_len, const uint32_
 	size_t inst_len = 0;
 	void *row = NULL;
 
-	obj = snmp_registry_next(target, target_len, inst, &inst_len, &row);
+	obj = snmp_registry_next(target, target_len, NULL, inst, &inst_len, &row);
 	zassert_not_null(obj, "No next instance");
 	zassert_equal(inst_len, expected_len, "Next has %zu arcs, expected %zu", inst_len,
 		      expected_len);
@@ -137,7 +137,7 @@ ZTEST(snmp_registry, test_next_walk)
 		memcpy(target, inst, inst_len * sizeof(uint32_t));
 		expect_next(target, target_len, expected[i].oid, expected[i].len, expected[i].row);
 
-		obj = snmp_registry_next(target, target_len, inst, &inst_len, &row);
+		obj = snmp_registry_next(target, target_len, NULL, inst, &inst_len, &row);
 		zassert_not_null(obj);
 	}
 
@@ -145,7 +145,7 @@ ZTEST(snmp_registry, test_next_walk)
 	size_t last_len = inst_len;
 
 	memcpy(last, inst, inst_len * sizeof(uint32_t));
-	obj = snmp_registry_next(last, last_len, inst, &inst_len, &row);
+	obj = snmp_registry_next(last, last_len, NULL, inst, &inst_len, &row);
 	zassert_is_null(obj, "Walk must end after the last test object");
 }
 
@@ -181,12 +181,40 @@ ZTEST(snmp_registry, test_next_from_arbitrary_points)
 		    OID_LEN(TEST_OID_B, 0), NULL);
 
 	/* Past the last object: end of MIB view */
-	obj = snmp_registry_next(OID(TEST_OID_C, 0), OID_LEN(TEST_OID_C, 0), inst, &inst_len, &row);
+	obj = snmp_registry_next(OID(TEST_OID_C, 0), OID_LEN(TEST_OID_C, 0), NULL, inst, &inst_len,
+				 &row);
 	zassert_is_null(obj);
-	obj = snmp_registry_next(OID(TEST_OID_C, 1), OID_LEN(TEST_OID_C, 1), inst, &inst_len, &row);
+	obj = snmp_registry_next(OID(TEST_OID_C, 1), OID_LEN(TEST_OID_C, 1), NULL, inst, &inst_len,
+				 &row);
 	zassert_is_null(obj);
-	obj = snmp_registry_next(OID(TEST_BASE, 6), OID_LEN(TEST_BASE, 6), inst, &inst_len, &row);
+	obj = snmp_registry_next(OID(TEST_BASE, 6), OID_LEN(TEST_BASE, 6), NULL, inst, &inst_len,
+				 &row);
 	zassert_is_null(obj);
+}
+
+/* A filter leaves objects out: the walk goes from table t past the Counter64
+ * column of table u to d.
+ */
+ZTEST(snmp_registry, test_next_filter)
+{
+	const struct snmp_registry_filter no_counter64 = {.no_counter64 = true};
+	const struct snmp_registry_filter nothing = {0};
+	const struct snmp_object *obj;
+	uint32_t inst[CONFIG_SNMP_OID_MAX_LEN];
+	size_t inst_len = 0;
+	void *row = NULL;
+
+	obj = snmp_registry_next(OID(TEST_OID_T_COL2, 10), OID_LEN(TEST_OID_T_COL2, 10),
+				 &no_counter64, inst, &inst_len, &row);
+	zassert_not_null(obj);
+	zassert_equal(snmp_oid_cmp(inst, inst_len, OID(TEST_OID_D, 0), OID_LEN(TEST_OID_D, 0)), 0);
+
+	obj = snmp_registry_next(OID(TEST_OID_T_COL2, 10), OID_LEN(TEST_OID_T_COL2, 10), &nothing,
+				 inst, &inst_len, &row);
+	zassert_not_null(obj);
+	zassert_equal(snmp_oid_cmp(inst, inst_len, OID(TEST_OID_U_COL1, 1, 9),
+				   OID_LEN(TEST_OID_U_COL1, 1, 9)),
+		      0);
 }
 
 ZTEST(snmp_registry, test_next_skips_oversize_row_index)

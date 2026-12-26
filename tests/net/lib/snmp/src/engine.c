@@ -71,7 +71,14 @@ static int fake_store(enum snmp_storage_item item, const void *data, size_t len)
 		return store_error;
 	}
 
-	zassert_true(len <= sizeof(boots_data));
+	/* Refused rather than asserted: an assertion in a callback of the agent
+	 * ends the thread where it is, and the agent may then wait for ever for
+	 * the end of the request it was in.
+	 */
+	if (len > sizeof(boots_data)) {
+		return -EMSGSIZE;
+	}
+
 	memcpy(boots_data, data, len);
 	boots_len = len;
 	boots_present = true;

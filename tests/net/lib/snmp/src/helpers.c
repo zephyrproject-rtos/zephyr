@@ -263,12 +263,14 @@ const struct response *parse_response(const uint8_t *data, size_t len)
 	return &rsp;
 }
 
-/* Send a request through the engine. Returns the length of the reply, which
- * starts at rsp_buf[*rsp_start], or 0 when the engine dropped the request.
+/* Send a request from src through the engine. Returns the length of the
+ * reply, which starts at rsp_buf[*rsp_start], or 0 when the engine dropped
+ * the request.
  */
-static size_t process_request(int32_t version, const char *community, uint8_t pdu_type,
-			      int32_t err_status, int32_t err_index, const struct req_vb *vbs,
-			      size_t count, size_t *rsp_start)
+static size_t process_request(const struct net_sockaddr *src, int32_t version,
+			      const char *community, uint8_t pdu_type, int32_t err_status,
+			      int32_t err_index, const struct req_vb *vbs, size_t count,
+			      size_t *rsp_start)
 {
 	size_t req_start, req_len, rsp_len;
 
@@ -276,7 +278,7 @@ static size_t process_request(int32_t version, const char *community, uint8_t pd
 				&req_start);
 
 	memset(rsp_buf, 0xEE, sizeof(rsp_buf));
-	rsp_len = snmp_process_message(&req_buf[req_start], req_len, rsp_buf, sizeof(rsp_buf),
+	rsp_len = snmp_process_message(src, &req_buf[req_start], req_len, rsp_buf, sizeof(rsp_buf),
 				       rsp_start);
 	zassert_true(rsp_len == 0 || *rsp_start + rsp_len <= sizeof(rsp_buf));
 
@@ -292,15 +294,15 @@ static void expect_reply_to(const struct response *rsp, int32_t version, const c
 	zassert_equal(rsp->request_id, REQUEST_ID, "Request id 0x%x", rsp->request_id);
 }
 
-const struct response *exchange(int32_t version, const char *community, uint8_t pdu_type,
-				int32_t err_status, int32_t err_index, const struct req_vb *vbs,
-				size_t count)
+const struct response *exchange_from(const struct net_sockaddr *src, int32_t version,
+				     const char *community, uint8_t pdu_type, int32_t err_status,
+				     int32_t err_index, const struct req_vb *vbs, size_t count)
 {
 	const struct response *rsp;
 	size_t rsp_start, rsp_len;
 
-	rsp_len = process_request(version, community, pdu_type, err_status, err_index, vbs, count,
-				  &rsp_start);
+	rsp_len = process_request(src, version, community, pdu_type, err_status, err_index, vbs,
+				  count, &rsp_start);
 	if (rsp_len == 0) {
 		return NULL;
 	}
@@ -309,6 +311,13 @@ const struct response *exchange(int32_t version, const char *community, uint8_t 
 	expect_reply_to(rsp, version, community);
 
 	return rsp;
+}
+
+const struct response *exchange(int32_t version, const char *community, uint8_t pdu_type,
+				int32_t err_status, int32_t err_index, const struct req_vb *vbs,
+				size_t count)
+{
+	return exchange_from(NULL, version, community, pdu_type, err_status, err_index, vbs, count);
 }
 
 void expect_oid(const struct rsp_vb *vb, const uint32_t *oid, size_t len)
@@ -355,8 +364,8 @@ static const struct response *get_one(const uint32_t *oid, size_t len)
 	static struct response rsp;
 	size_t rsp_start, rsp_len;
 
-	rsp_len =
-		process_request(V2C, "public", SNMP_BER_TAG_GET_REQUEST, 0, 0, &vb, 1, &rsp_start);
+	rsp_len = process_request(NULL, V2C, "public", SNMP_BER_TAG_GET_REQUEST, 0, 0, &vb, 1,
+				  &rsp_start);
 	zassert_true(rsp_len > 0);
 	parse_message(&rsp_buf[rsp_start], rsp_len, &rsp);
 	expect_reply_to(&rsp, V2C, "public");
