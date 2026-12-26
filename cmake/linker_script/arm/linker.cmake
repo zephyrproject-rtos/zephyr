@@ -35,8 +35,16 @@ zephyr_linker_include_var(VAR SMEM_PARTITION_ALIGN_BYTES VALUE ${MPU_ALIGN_BYTES
 
 if(CONFIG_FLASH_USES_MAPPED_PARTITION)
   dt_chosen(chosen_partition_path PROPERTY "zephyr,code-partition")
-  dt_reg_addr(FLASH_ADDR PATH "${chosen_partition_path}")
-  dt_reg_size(chosen_partition_size PATH "${chosen_partition_path}")
+  dt_reg_size(chosen_partition_size PATH "${chosen_partition_path}" INDEX 0)
+  if(CONFIG_MAPPED_PARTITION_EXECUTION)
+    dt_reg_addr(FLASH_ADDR PATH "${chosen_partition_path}" NAME execution)
+    dt_reg_size(execution_size PATH "${chosen_partition_path}" NAME execution)
+    if(execution_size LESS chosen_partition_size)
+      set(chosen_partition_size "${execution_size}")
+    endif()
+  else()
+    dt_reg_addr(FLASH_ADDR PATH "${chosen_partition_path}" INDEX 0)
+  endif()
 
   math(EXPR FLASH_SIZE
     "(${chosen_partition_size} + 0) - (${CONFIG_ROM_END_OFFSET} + 0)"
