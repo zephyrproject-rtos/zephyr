@@ -292,7 +292,12 @@ void stm32wba_radio_pm_suspend(void)
 	if (ll_sys_dp_slp_get_state() == LL_SYS_DP_SLP_DISABLED) {
 		const struct pm_state_info *pm_state = pm_state_next_get(_current_cpu->id);
 
-		if (pm_state->state == PM_STATE_SUSPEND_TO_RAM) {
+		/* Check if the system is entering suspend to RAM
+		 * or suspend to idle with substate 3 (STOP2)
+		 */
+		if ((pm_state->state == PM_STATE_SUSPEND_TO_RAM) ||
+		    ((pm_state->state == PM_STATE_SUSPEND_TO_IDLE) &&
+		     (pm_state->substate_id == 3))) {
 			/* The system timer wakes the SoC before the next radio event. */
 			if (ll_sys_dp_slp_enter() != LL_SYS_OK) {
 				LOG_ERR("Failed to put radio in low-power sleep mode");
