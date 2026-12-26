@@ -71,6 +71,20 @@ config ETH_XMC_DWC_ETHER_1000
 	help
 	  This enables the Synopsys DesignWare MAC driver for XMC4XXX SoCs.
 
+config ETH_MESON_DWC_ETHER_1000
+	bool "Driver for DWC Ethernet MAC-based Amlogic Meson"
+	depends on DT_HAS_AMLOGIC_MESON_G12A_DWMAC_ENABLED
+	depends on NET_BUF_FIXED_DATA_SIZE
+	select ETH_DWC_ETHER_1000_CORE
+	select NOCACHE_MEMORY if ARCH_HAS_NOCACHE_MEMORY_SUPPORT
+	select PINCTRL
+	select CLOCK_CONTROL
+	select SYSCON
+	default y
+	help
+	  Enable the Synopsys DesignWare MAC on Amlogic Meson G12A and G12B
+	  SoCs with an external RGMII PHY.
+
 config ETH_NUMAKER_DWC_ETHER_1000
 	bool "Driver for DWC Ethernet MAC-based Nuvoton NuMaker"
 	depends on SOC_SERIES_M46X || SOC_SERIES_M55M1X
@@ -170,9 +184,30 @@ config ETH_DWMAC_MMU
 	  This enables the Synopsys DesignWare MAC driver on MMU based
 	  platforms.
 
+choice ETH_DWC_ETHER_1000_DESC_FORMAT
+	prompt "DMA descriptor format"
+	depends on ETH_DWC_ETHER_1000_CORE
+	default ETH_DWC_ETHER_1000_NORMAL_DESC if ETH_MESON_DWC_ETHER_1000
+	default ETH_DWC_ETHER_1000_ENHANCED_DESC
+
+config ETH_DWC_ETHER_1000_ENHANCED_DESC
+	bool "Enhanced descriptors"
+	depends on !ETH_MESON_DWC_ETHER_1000
+	help
+	  Use the enhanced DMA descriptor layout with transmit control
+	  flags in the first word.
+
+config ETH_DWC_ETHER_1000_NORMAL_DESC
+	bool "Normal descriptors"
+	help
+	  Use the normal DMA descriptor layout on MACs without enhanced
+	  descriptors. Transmit control flags share the buffer length word.
+
+endchoice
+
 config ETH_DWC_ETHER_1000_CORE_EDFE
 	bool
-	depends on ETH_DWC_ETHER_1000_CORE
+	depends on ETH_DWC_ETHER_1000_ENHANCED_DESC
 	depends on !SOC_SERIES_STM32F1X
 	default y if PTP_CLOCK_DWC_MAC
 	help

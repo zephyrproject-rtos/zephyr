@@ -27,15 +27,21 @@ LOG_MODULE_REGISTER(dwmac_core, CONFIG_ETHERNET_LOG_LEVEL);
 
 #define INC_WRAP(idx, size) ((idx) = ((idx) + 1) % (size))
 
-#define TDES0_OWN        BIT(31)
+#define TDES0_OWN  BIT(31)
+#define TDES0_TTSS BIT(17)
+#define TDES0_ES   BIT(15)
+
+/* Normal descriptors carry TX control in word 1, enhanced descriptors in word 0. */
+#ifdef CONFIG_ETH_DWC_ETHER_1000_ENHANCED_DESC
+#define TDES_CTRL(d)     ((d)->des0)
+#define TDES_FIELD(name) TDES0_##name
+
 #define TDES0_IC         BIT(30)
 #define TDES0_LS         BIT(29)
 #define TDES0_FS         BIT(28)
 #define TDES0_TER        BIT(21)
 #define TDES0_TCH        BIT(20)
 #define TDES0_TTSE       BIT(25)
-#define TDES0_TTSS       BIT(17)
-#define TDES0_ES         BIT(15)
 #define TDES0_CIC        GENMASK(23, 22)
 /* Checksum Insertion Control values */
 #define TDES0_CIC_IP_HDR FIELD_PREP(TDES0_CIC, 1)
@@ -43,6 +49,23 @@ LOG_MODULE_REGISTER(dwmac_core, CONFIG_ETHERNET_LOG_LEVEL);
 
 #define TDES1_TBS1 GENMASK(12, 0)
 #define TDES1_TBS2 GENMASK(28, 16)
+#else
+#define TDES_CTRL(d)     ((d)->des1)
+#define TDES_FIELD(name) TDES1_##name
+
+#define TDES1_IC         BIT(31)
+#define TDES1_LS         BIT(30)
+#define TDES1_FS         BIT(29)
+#define TDES1_CIC        GENMASK(28, 27)
+#define TDES1_TER        BIT(25)
+#define TDES1_TCH        BIT(24)
+#define TDES1_TTSE       BIT(22)
+#define TDES1_CIC_IP_HDR FIELD_PREP(TDES1_CIC, 1)
+#define TDES1_CIC_FULL   FIELD_PREP(TDES1_CIC, 3)
+
+#define TDES1_TBS1 GENMASK(10, 0)
+#define TDES1_TBS2 GENMASK(21, 11)
+#endif
 
 #define RDES0_OWN BIT(31)
 #define RDES0_FL  GENMASK(29, 16)
@@ -51,9 +74,17 @@ LOG_MODULE_REGISTER(dwmac_core, CONFIG_ETHERNET_LOG_LEVEL);
 #define RDES0_FS  BIT(9)
 #define RDES0_LS  BIT(8)
 
+#ifdef CONFIG_ETH_DWC_ETHER_1000_ENHANCED_DESC
 #define RDES1_RBS1 GENMASK(12, 0)
 #define RDES1_RER  BIT(15)
 #define RDES1_RCH  BIT(14)
+#else
+#define RDES1_RBS1 GENMASK(10, 0)
+#define RDES1_RER  BIT(25)
+#define RDES1_RCH  BIT(24)
+#endif
+
+BUILD_ASSERT(RX_FRAG_SIZE <= RDES1_RBS1, "Buffer size exceeds DMA descriptor field");
 
 #define RX_LEN_FROM_RDES0(rdes0) (FIELD_GET(RDES0_FL, (rdes0)))
 
@@ -113,13 +144,13 @@ static __maybe_unused unsigned int net_pkt_get_nbfrags(struct net_pkt *pkt)
  * packet that carries its transport layer checksum already, a forwarded one
  * for example, gets the IPv4 header checksum only.
  */
-static uint32_t tdes0_cic(struct net_pkt *pkt)
+static uint32_t tdes_cic(struct net_pkt *pkt)
 {
 	if (!IS_ENABLED(CONFIG_ETH_DWC_ETHER_TX_HW_CHECKSUM_EN)) {
 		return 0U;
 	}
 
-	return net_pkt_is_chksum_done(pkt) ? TDES0_CIC_IP_HDR : TDES0_CIC_FULL;
+	return net_pkt_is_chksum_done(pkt) ? TDES_FIELD(CIC_IP_HDR) : TDES_FIELD(CIC_FULL);
 }
 
 static int dwmac_send(const struct device *dev, struct net_pkt *pkt)
@@ -129,8 +160,7 @@ static int dwmac_send(const struct device *dev, struct net_pkt *pkt)
 	struct dwmac_priv *p = dev->data;
 	unsigned int d_idx, first_d_idx;
 	struct dwmac_dma_desc *d;
-	uint32_t des0_flags;
-	uint32_t cic = tdes0_cic(pkt);
+	uint32_t cic = tdes_cic(pkt);
 
 	LOG_DBG("pkt len/frags=%zu/%u", net_pkt_get_len(pkt), net_pkt_get_nbfrags(pkt));
 
@@ -159,7 +189,6 @@ static int dwmac_send(const struct device *dev, struct net_pkt *pkt)
 
 	first_d_idx = p->tx_desc_head;
 	d_idx = first_d_idx;
-	des0_flags = TDES0_IC | cic;
 
 	NET_PKT_FRAG_FOR_EACH(pkt, frag)
 	{
@@ -168,13 +197,13 @@ static int dwmac_send(const struct device *dev, struct net_pkt *pkt)
 		sys_cache_data_flush_range(frag->data, frag->len);
 
 		d = &p->tx_descs[d_idx];
-		d->des0 = des0_flags;
-
+		d->des0 = 0U;
+		d->des1 = FIELD_PREP(TDES1_TBS1, frag->len);
+		TDES_CTRL(d) |= TDES_FIELD(IC) | cic;
 		if (d_idx == NB_TX_DESCS - 1) {
-			d->des0 |= TDES0_TER;
+			TDES_CTRL(d) |= TDES_FIELD(TER);
 		}
 
-		d->des1 = FIELD_PREP(TDES1_TBS1, frag->len);
 		d->des2 = phys_lo32(frag->data);
 
 		if (frag->frags != NULL) {
@@ -184,18 +213,22 @@ static int dwmac_send(const struct device *dev, struct net_pkt *pkt)
 			sys_cache_data_flush_range(frag->data, frag->len);
 		}
 
-		des0_flags = TDES0_OWN | TDES0_IC | cic;
-		INC_WRAP(d_idx, NB_TX_DESCS);
-
 		if (frag->frags == NULL) {
-			d->des0 |= TDES0_LS;
+			TDES_CTRL(d) |= TDES_FIELD(LS);
 		}
+
+		/* Hand the first descriptor to DMA only after the entire frame is ready. */
+		if (d_idx != first_d_idx) {
+			d->des0 |= TDES0_OWN;
+		}
+		INC_WRAP(d_idx, NB_TX_DESCS);
 	}
 
-	des0_flags = TDES0_OWN | TDES0_FS;
+	d = &p->tx_descs[first_d_idx];
+	TDES_CTRL(d) |= TDES_FIELD(FS);
 
 	if (IS_ENABLED(CONFIG_PTP_CLOCK_DWC_MAC) && net_pkt_is_tx_timestamping(pkt)) {
-		des0_flags |= TDES0_TTSE;
+		TDES_CTRL(d) |= TDES_FIELD(TTSE);
 	}
 
 	K_SPINLOCK(&p->spinlock) {
@@ -206,8 +239,7 @@ static int dwmac_send(const struct device *dev, struct net_pkt *pkt)
 
 		barrier_dmem_fence_full();
 
-		d = &p->tx_descs[first_d_idx];
-		d->des0 |= des0_flags;
+		d->des0 |= TDES0_OWN;
 
 		barrier_dmem_fence_full();
 		DWMAC_REG_WRITE(DWMAC_DMATPDR, 0);
@@ -231,7 +263,7 @@ static void dwmac_tx_release(const struct device *dev)
 			break;
 		}
 
-		if ((des0 & TDES0_LS) != 0U) {
+		if ((TDES_CTRL(d) & TDES_FIELD(LS)) != 0U) {
 			struct net_pkt *pkt = k_fifo_get(&p->tx_queue, K_NO_WAIT);
 
 			if (pkt != NULL) {
