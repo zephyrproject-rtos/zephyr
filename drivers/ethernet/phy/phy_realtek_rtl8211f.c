@@ -77,6 +77,7 @@ enum rt_rtl8211f_timing_role {
 
 #define PHY_RT_RTL8211F_RESET_HOLD_TIME_MS 10
 #define PHY_RT_RTL8211F_RESET_DEASSERT_TIMEOUT_MS 80
+#define PHY_RT_RTL8211F_RESET_POLL_TIMEOUT_MS     500
 
 #define ANY_RESET_GPIO DT_ANY_INST_HAS_PROP_STATUS_OKAY(reset_gpios)
 
@@ -153,6 +154,7 @@ static int phy_rt_rtl8211f_write(const struct device *dev,
 static int phy_rt_rtl8211f_reset(const struct device *dev)
 {
 	const struct rt_rtl8211f_config *config = dev->config;
+	k_timepoint_t timeout;
 	uint32_t reg_val;
 	int ret;
 
@@ -191,27 +193,41 @@ static int phy_rt_rtl8211f_reset(const struct device *dev)
 	k_busy_wait(USEC_PER_MSEC * PHY_RT_RTL8211F_RESET_HOLD_TIME_MS);
 
 	/* Wait for the reset to be cleared */
-	do {
+	timeout = sys_timepoint_calc(K_MSEC(PHY_RT_RTL8211F_RESET_POLL_TIMEOUT_MS));
+	while (true) {
 		ret = phy_rt_rtl8211f_read(dev, MII_BMCR, &reg_val);
 		if (ret) {
 			LOG_ERR("Error reading phy (%d) basic control register", config->addr);
 			return ret;
 		}
-	} while (reg_val & MII_BMCR_RESET);
+		if ((reg_val & MII_BMCR_RESET) == 0U) {
+			break;
+		}
+		if (sys_timepoint_expired(timeout)) {
+			return -ETIMEDOUT;
+		}
+		k_msleep(1);
+	}
 
 	goto finalize_reset;
 
 finalize_reset:
 	/* Wait until correct data can be read from registers */
-	do {
+	timeout = sys_timepoint_calc(K_MSEC(PHY_RT_RTL8211F_RESET_DEASSERT_TIMEOUT_MS));
+	while (true) {
 		ret = phy_rt_rtl8211f_read(dev, MII_PHYID1R, &reg_val);
 		if (ret) {
 			LOG_ERR("Error reading phy (%d) identifier register 1", config->addr);
 			return ret;
 		}
-	} while (reg_val != REALTEK_OUI_MSB);
-
-	return 0;
+		if (reg_val == REALTEK_OUI_MSB) {
+			return 0;
+		}
+		if (sys_timepoint_expired(timeout)) {
+			return -ETIMEDOUT;
+		}
+		k_msleep(1);
+	}
 }
 
 static int phy_rt_rtl8211f_cfg_rgmii_delay(const struct device *dev)
@@ -594,6 +610,11 @@ static int phy_rt_rtl8211f_init(const struct device *dev)
 	uint32_t reg_val;
 #endif
 	int ret;
+
+	if (!device_is_ready(config->mdio_dev)) {
+		LOG_ERR_DEVICE_NOT_READY(config->mdio_dev);
+		return -ENODEV;
+	}
 
 	data->dev = dev;
 
