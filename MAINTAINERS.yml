@@ -434,6 +434,7 @@ Allwinner Platforms:
     - zhenbaii
   files:
     - boards/luckfox/luckfox_lume/
+    - boards/xunlong/opi_plus2e/
     - boards/xunlong/opi_zero2w/
     - dts/arm/allwinner/
     - dts/arm64/allwinner/
