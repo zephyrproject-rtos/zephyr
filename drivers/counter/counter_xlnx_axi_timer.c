@@ -10,6 +10,7 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/counter.h>
 #include <zephyr/irq.h>
+#include <zephyr/sys/device_mmio.h>
 #include <zephyr/sys/sys_io.h>
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(xlnx_axi_timer, CONFIG_COUNTER_LOG_LEVEL);
@@ -44,32 +45,32 @@ LOG_MODULE_REGISTER(xlnx_axi_timer, CONFIG_COUNTER_LOG_LEVEL);
 
 struct xlnx_axi_timer_config {
 	struct counter_config_info info;
-	mm_reg_t base;
+	DEVICE_MMIO_NAMED_ROM(reg);
 	void (*irq_config_func)(const struct device *dev);
 };
 
 struct xlnx_axi_timer_data {
+	DEVICE_MMIO_NAMED_RAM(reg);
 	counter_top_callback_t top_callback;
 	void *top_user_data;
 	counter_alarm_callback_t alarm_callback;
 	void *alarm_user_data;
 };
 
+#define DEV_CFG(dev)  ((const struct xlnx_axi_timer_config *)(dev)->config)
+#define DEV_DATA(dev) ((struct xlnx_axi_timer_data *)(dev)->data)
+
 static inline uint32_t xlnx_axi_timer_read32(const struct device *dev,
 					     mm_reg_t offset)
 {
-	const struct xlnx_axi_timer_config *config = dev->config;
-
-	return sys_read32(config->base + offset);
+	return sys_read32(DEVICE_MMIO_NAMED_GET(dev, reg) + offset);
 }
 
 static inline void xlnx_axi_timer_write32(const struct device *dev,
 					  uint32_t value,
 					  mm_reg_t offset)
 {
-	const struct xlnx_axi_timer_config *config = dev->config;
-
-	sys_write32(value, config->base + offset);
+	sys_write32(value, DEVICE_MMIO_NAMED_GET(dev, reg) + offset);
 }
 
 static int xlnx_axi_timer_start(const struct device *dev)
@@ -293,6 +294,8 @@ static int xlnx_axi_timer_init(const struct device *dev)
 {
 	const struct xlnx_axi_timer_config *config = dev->config;
 
+	DEVICE_MMIO_NAMED_MAP(dev, reg, K_MEM_CACHE_NONE);
+
 	LOG_DBG("max top value = 0x%08x", config->info.max_top_value);
 	LOG_DBG("frequency = %llu", (unsigned long long)config->info.freq);
 	LOG_DBG("channels = %d", config->info.channels);
@@ -333,7 +336,7 @@ static DEVICE_API(counter, xlnx_axi_timer_driver_api) = {
 			COND_CODE_1(DT_INST_PROP(n, xlnx_one_timer_only), \
 				    (0), (1)),				\
 		},							\
-		.base = DT_INST_REG_ADDR(n),				\
+		DEVICE_MMIO_NAMED_ROM_INIT(reg, DT_DRV_INST(n)),	\
 		.irq_config_func = xlnx_axi_timer_config_func_##n,	\
 	};								\
 									\
