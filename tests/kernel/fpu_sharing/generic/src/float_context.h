@@ -38,7 +38,7 @@
  * specific IA-32 processor, but for now only the Pentium4 is supported:
  *
  *          8 x 80 bit floating point registers (ST[0] -> ST[7])
- *          8 x 128 bit XMM registers           (XMM[0] -> XMM[7])
+ *          8 x 128 bit XMM registers           (XMM[0] -> XMM[7]), CONFIG_X86_SSE only
  *
  * All these registers are considered volatile across a function invocation.
  */
@@ -52,7 +52,9 @@ struct xmm_register {
 };
 
 struct fp_volatile_register_set {
+#ifdef CONFIG_X86_SSE
 	struct xmm_register xmm[8];     /* XMM[0] -> XMM[7] */
+#endif
 	struct fp_register st[8];       /* ST[0] -> ST[7] */
 };
 
