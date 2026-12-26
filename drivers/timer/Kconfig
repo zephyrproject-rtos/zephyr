@@ -130,6 +130,7 @@ config SYSTEM_CLOCK_LONG_WAIT
 
 # zephyr-keep-sorted-start
 source "drivers/timer/Kconfig.ambiq"
+source "drivers/timer/Kconfig.amd_acp_timer"
 source "drivers/timer/Kconfig.amd_tmrctr"
 source "drivers/timer/Kconfig.amlogic_sys_timer"
 source "drivers/timer/Kconfig.arcv2"
