@@ -1,0 +1,18 @@
+# Copyright (c) 2026 Jose M. Requena Plens
+# SPDX-License-Identifier: Apache-2.0
+
+# The Broadcast ISO support of the Controller depends on it
+config SOC_COMPATIBLE_NRF
+	bool
+	default y
+
+config ENTROPY_NRF_FORCE_ALT
+	default n
+
+config ENTROPY_NRF5_RNG
+	default n
+
+source "tests/bluetooth/controller/common/Kconfig"
+
+# Include Zephyr's Kconfig
+source "Kconfig"
