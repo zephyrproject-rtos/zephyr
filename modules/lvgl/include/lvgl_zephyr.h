@@ -9,6 +9,9 @@
 #define ZEPHYR_MODULES_LVGL_ZEPHYR_H_
 
 #include <zephyr/kernel.h>
+#include <zephyr/drivers/display.h>
+
+#include <lvgl.h>
 
 #if DT_ZEPHYR_DISPLAYS_COUNT == 0
 #error Could not find "zephyr,display" chosen property, or "zephyr,displays" compatible node in DT
@@ -31,6 +34,25 @@ extern "C" {
  * @return 0 on success, negative errno code on failure
  */
 int lvgl_init(void);
+
+/**
+ * @brief Set the orientation of a display and keep LVGL in sync
+ *
+ * Calls display_set_orientation() on the Zephyr display device backing
+ * @p display and, on success, updates the LVGL display resolution to the
+ * resulting logical geometry. This is the recommended way to rotate a display
+ * at runtime: calling display_set_orientation() directly changes the
+ * capabilities reported by the driver but leaves LVGL using the previous
+ * geometry.
+ *
+ * The call must be made with the LVGL lock held, see lvgl_lock().
+ *
+ * @param display LVGL display created by the glue
+ * @param orientation Requested orientation
+ *
+ * @return 0 on success, negative errno code on failure
+ */
+int lvgl_display_set_orientation(lv_display_t *display, enum display_orientation orientation);
 
 #if defined(CONFIG_LV_Z_RUN_LVGL_ON_WORKQUEUE) || defined(__DOXYGEN__)
 /**

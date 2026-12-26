@@ -544,20 +544,21 @@ static const pixel_format_t tr230s_supported_pixel_formats[] = {
 static void tr230s_get_capabilities(const struct device *dev,
 				    struct display_capabilities *capabilities)
 {
+	const struct tr230s_config *config;
 	const struct tr230s_data *data;
-	uint16_t logical_height_pixels;
-	uint16_t logical_width_pixels;
 
 	if (capabilities == NULL) {
 		return;
 	}
 
 	data = dev->data;
-	tr230s_get_logical_resolution(dev, &logical_width_pixels,
-				      &logical_height_pixels);
+	config = dev->config;
 
-	capabilities->x_resolution = logical_width_pixels;
-	capabilities->y_resolution = logical_height_pixels;
+	/* Report the physical panel resolution: rotation is expressed through
+	 * current_orientation and handled by display consumers.
+	 */
+	capabilities->x_resolution = config->width_pixels;
+	capabilities->y_resolution = config->height_pixels;
 	capabilities->supported_pixel_formats = tr230s_supported_pixel_formats;
 	capabilities->current_pixel_format = PIXEL_FORMAT_RGB_565X;
 	capabilities->current_orientation = data->orientation;
