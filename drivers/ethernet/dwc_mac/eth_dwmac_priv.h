@@ -274,10 +274,10 @@ int dwmac_platform_init(const struct device *dev);
 void dwmac_setup_multicast_filter(const struct device *dev, const struct ethernet_filter *filter);
 void dwmac_isr(const struct device *ddev);
 /*
- * Called by the QoS core whenever the PHY reports a link at a new speed, after
- * MAC_CONF has been updated. Platforms feeding the MAC from a speed-dependent
- * clock, as RGMII ones typically do, override this to retune that clock. The
- * default implementation does nothing.
+ * Called by the core whenever the PHY reports a link at a new speed, after
+ * the MAC configuration register has been updated. Platforms feeding the MAC
+ * from a speed-dependent clock, as RGMII ones typically do, override this to
+ * retune that clock. The default implementation does nothing.
  */
 void dwmac_platform_link_speed_changed(const struct device *dev, enum phy_link_speed speed);
 #if defined(CONFIG_PTP_CLOCK_DWC_MAC)
@@ -1492,6 +1492,15 @@ extern const struct ethernet_driver_api dwmac_api;
 #define DWMAC_MACALR(n)  (DWMAC_MAC_OFFSET + 0x0044 + 8 * (n))
 #define DWMAC_MACA0HR    DWMAC_MACAHR(0)
 #define DWMAC_MACA0LR    DWMAC_MACALR(0)
+
+/* MAC interrupt mask register */
+#define DWMAC_MACIMR           (DWMAC_MAC_OFFSET + 0x003C)
+#define DWMAC_MACIMR_RGSMIIIM  BIT(0)
+#define DWMAC_MACIMR_PCSLCHGIM BIT(1)
+#define DWMAC_MACIMR_PCSANCIM  BIT(2)
+#define DWMAC_MACIMR_PMTIM     BIT(3)
+#define DWMAC_MACIMR_TSIM      BIT(9)
+#define DWMAC_MACIMR_LPIIM     BIT(10)
 
 /* MAC version register bits */
 #define DWMAC_MACVERR_SNPSVER GENMASK(7, 0)
