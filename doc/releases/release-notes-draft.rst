@@ -509,6 +509,17 @@ Libraries / Subsystems
   * :ref:`MQTT 5.0 <mqtt_socket_interface>` support in the MQTT client
     (:kconfig:option:`CONFIG_MQTT_VERSION_5_0`) is no longer experimental.
 
+* Secure Storage
+
+  * Added a Zephyr implementation of the PSA Protected Storage API
+    (:kconfig:option:`CONFIG_SECURE_STORAGE_PS_IMPLEMENTATION_ZEPHYR`). Like the ITS one, it
+    calls into transform and store modules, which can be configured and customized separately,
+    and adds a replay protection module. Its ZMS store module uses a dedicated partition, selected
+    with the ``zephyr,secure-storage-ps-partition`` devicetree chosen property.
+    The create flags and replay protection values of its entries are stored in the ITS through the
+    existing ITS interface, which is unchanged, so custom ITS implementations need no update to
+    be used with it.
+
 * USB Type-C
 
   * Dual-role ports can prefer the Sink role through the Try.SNK and TryWait.SRC states
