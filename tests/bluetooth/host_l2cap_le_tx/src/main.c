@@ -26,6 +26,7 @@
 
 #include "host/conn_internal.h"
 #include "host/l2cap_internal.h"
+#include "host/smp.h"
 
 #define DT_DRV_COMPAT zephyr_bt_hci_test
 
@@ -325,21 +326,29 @@ static struct net_buf *sig_cmd(uint8_t code, uint8_t ident)
 	return buf;
 }
 
-/* Deliver the command and let the Host handle it, which takes no simulated time */
-static void recv_sig(struct net_buf *buf)
+/* Deliver the PDU, whose payload starts at SIG_HDR_OFFSET, and let the Host
+ * handle it, which takes no simulated time
+ */
+static void recv_pdu(struct net_buf *buf, uint16_t cid)
 {
 	struct bt_hci_acl_hdr *acl = (void *)&buf->data[ACL_HDR_OFFSET];
 	struct bt_l2cap_hdr *hdr = (void *)&buf->data[L2CAP_HDR_OFFSET];
-	struct bt_l2cap_sig_hdr *sig = (void *)&buf->data[SIG_HDR_OFFSET];
 
-	sig->len = sys_cpu_to_le16(buf->len - SIG_HDR_OFFSET - sizeof(*sig));
 	hdr->len = sys_cpu_to_le16(buf->len - SIG_HDR_OFFSET);
-	hdr->cid = sys_cpu_to_le16(BT_L2CAP_CID_LE_SIG);
+	hdr->cid = sys_cpu_to_le16(cid);
 	acl->handle = sys_cpu_to_le16(bt_acl_handle_pack(HANDLE, BT_ACL_START));
 	acl->len = sys_cpu_to_le16(buf->len - L2CAP_HDR_OFFSET);
 
 	bt_hci_recv(DEVICE_DT_GET(DT_DRV_INST(0)), buf);
 	(void)k_sleep(K_MSEC(1));
+}
+
+static void recv_sig(struct net_buf *buf)
+{
+	struct bt_l2cap_sig_hdr *sig = (void *)&buf->data[SIG_HDR_OFFSET];
+
+	sig->len = sys_cpu_to_le16(buf->len - SIG_HDR_OFFSET - sizeof(*sig));
+	recv_pdu(buf, BT_L2CAP_CID_LE_SIG);
 }
 
 /* A connection request for a PSM without a server, which the Host refuses */
@@ -381,6 +390,7 @@ static void *setup(void)
 	conn = bt_conn_add_le(BT_ID_DEFAULT, &addr);
 	zassert_not_null(conn);
 	conn->handle = HANDLE;
+	conn->role = BT_HCI_ROLE_PERIPHERAL;
 	bt_conn_set_state(conn, BT_CONN_CONNECTED);
 	bt_l2cap_connected(conn);
 
@@ -442,4 +452,57 @@ static ZTEST(host_l2cap_le_tx, test_no_credits)
 	zassert_equal(buf->len, strlen(DATA));
 	zassert_mem_equal(buf->data, DATA, strlen(DATA));
 	net_buf_unref(buf);
+}
+
+/* Nothing else may follow what a test expected the Host to send */
+static void tx_none(void)
+{
+	zassert_is_null(k_fifo_get(&sent, TX_TIMEOUT), "Unexpected PDU");
+}
+
+/* The next PDU must be a Security Request, which the peer answers with Pairing Failed */
+static void pairing_refuse(uint8_t reason)
+{
+	struct net_buf *buf;
+
+	buf = tx(BT_L2CAP_CID_SMP);
+	zassert_equal(net_buf_pull_u8(buf), BT_SMP_CMD_SECURITY_REQUEST);
+	net_buf_drop(&buf);
+
+	buf = bt_buf_get_rx(BT_BUF_ACL_IN, K_FOREVER);
+	(void)net_buf_add(buf, sizeof(struct bt_hci_acl_hdr) + sizeof(struct bt_l2cap_hdr));
+	(void)net_buf_add_u8(buf, BT_SMP_CMD_PAIRING_FAIL);
+	(void)net_buf_add_u8(buf, reason);
+	recv_pdu(buf, BT_L2CAP_CID_SMP);
+}
+
+static enum bt_security_err security_err;
+
+static void security_changed(struct bt_conn *c, bt_security_t level, enum bt_security_err err)
+{
+	ARGS_UNUSED(c, level);
+
+	security_err = err;
+}
+
+/* A Pairing Failed with reason zero, which has no meaning, fails the pairing for an unspecified
+ * reason
+ */
+static ZTEST(host_l2cap_le_tx, test_security_fail_reason_zero)
+{
+	static struct bt_conn_cb cb = {
+		.security_changed = security_changed,
+	};
+
+	security_err = BT_SECURITY_ERR_SUCCESS;
+
+	zassert_ok(bt_conn_cb_register(&cb));
+	zassert_ok(bt_conn_set_security(conn, BT_SECURITY_L2));
+
+	pairing_refuse(0U);
+
+	zexpect_equal(security_err, BT_SECURITY_ERR_UNSPECIFIED);
+	zassert_ok(bt_conn_cb_unregister(&cb));
+
+	tx_none();
 }
