@@ -26,6 +26,7 @@ config UART_INFINEON_CAT1_PDL
 	default y
 	depends on DT_HAS_INFINEON_SCB_UART_ENABLED || DT_HAS_INFINEON_UART_ENABLED
 	depends on !USE_INFINEON_LEGACY_HAL
+	depends on !UART_INFINEON_SCB
 	select SERIAL_HAS_DRIVER
 	select SERIAL_SUPPORT_INTERRUPT
 	select SERIAL_SUPPORT_ASYNC if !SOC_FAMILY_INFINEON_CAT1C
@@ -64,3 +65,16 @@ config UART_INFINEON_DEPRECATED_COMPAT
 	  The driver raises a build warning while this is set.
 	  Enable the SCB's "infineon,scb-uart" child node instead. The old
 	  compatible will be removed in a future release.
+
+config UART_INFINEON_SCB
+	bool "Infineon SCB UART driver"
+	default y
+	depends on DT_HAS_INFINEON_SCB_UART_ENABLED
+	depends on SOC_SERIES_CYT4DN
+	select SERIAL_HAS_DRIVER
+	select SERIAL_SUPPORT_INTERRUPT
+	select PINCTRL
+	select CLOCK_CONTROL
+	help
+	  Enable the register level UART driver for the Infineon SCB block
+	  using the "infineon,scb-uart" compatible.
