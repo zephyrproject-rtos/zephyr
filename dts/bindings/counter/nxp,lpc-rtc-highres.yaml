@@ -1,7 +1,20 @@
-# Copyright 2023, NXP
+# Copyright 2023, 2026 NXP
 # SPDX-License-Identifier: Apache-2.0
 
-description: Driver that uses the NXP LPC RTC High resolution counter
+description: |
+  NXP LPC RTC high-resolution counter.
+
+  Each nxp,lpc-rtc parent can have one high-resolution counter child. The
+  child uses the parent's interrupt and wakeup controller.
+
+  Starting this counter also starts the 1 Hz hardware counter. Stopping the
+  1 Hz counter device while the high-resolution counter is active returns
+  -EBUSY because both counters share the RTC master enable.
+
+  Starting this counter returns -EBUSY if the 1 Hz device is stopped with
+  an armed alarm. Once cancelled, the stale alarm does not raise an interrupt
+  when the high-resolution counter starts alone. Setting a 1 Hz alarm returns
+  -EBUSY while only the high-resolution counter keeps the RTC enabled.
 
 compatible: "nxp,lpc-rtc-highres"
 

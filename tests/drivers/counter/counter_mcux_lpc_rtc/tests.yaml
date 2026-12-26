@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  drivers.counter.mcux_lpc_rtc:
+    tags:
+      - drivers
+      - counter
+    depends_on: counter
+    filter: dt_compat_enabled("nxp,lpc-rtc") and
+            dt_compat_enabled("nxp,lpc-rtc-highres")
+    integration_platforms:
+      - frdm_rw612
+    timeout: 60

@@ -12,6 +12,11 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/pm/device_runtime.h>
 #include <zephyr/pm/policy.h>
+
+#if defined(CONFIG_SOC_SERIES_RW6XX) && defined(CONFIG_TEST_DRIVER_COUNTER_MCUX_LPC_RTC_HIGHRES)
+#include <soc.h>
+#endif
+
 LOG_MODULE_REGISTER(test);
 
 static struct k_sem top_cnt_sem;
@@ -247,7 +252,7 @@ static const struct device *const period_devs[] = {
 #ifdef CONFIG_COUNTER_MCUX_RTC_JDP
 	DEVS_FOR_DT_COMPAT(nxp_rtc_jdp)
 #endif
-#ifdef CONFIG_COUNTER_MCUX_LPC_RTC
+#ifdef CONFIG_COUNTER_MCUX_LPC_RTC_1HZ
 	DEVS_FOR_DT_COMPAT(nxp_lpc_rtc)
 #endif
 #ifdef CONFIG_COUNTER_RTC_STM32
@@ -260,6 +265,10 @@ static const struct device *const period_devs[] = {
 
 #define GUARD_PERIOD_US CONFIG_TEST_GUARD_PERIOD_US
 #define PROCESSING_LIMIT_US CONFIG_TEST_PROCESSING_LIMIT_US
+
+#ifdef CONFIG_TEST_DRIVER_COUNTER_MCUX_LPC_RTC_HIGHRES
+#define LPC_RTC_WAKE_NODE DT_COMPAT_GET_ANY_STATUS_OKAY(nxp_lpc_rtc_highres)
+#endif
 
 /* clang-format on */
 
@@ -380,6 +389,23 @@ static void top_handler(const struct device *dev, void *user_data)
 	k_sem_give(&top_cnt_sem);
 }
 
+static uint32_t get_top_handler_count(void)
+{
+	return IS_ENABLED(CONFIG_ZERO_LATENCY_IRQS) ? top_cnt : k_sem_count_get(&top_cnt_sem);
+}
+
+static bool counter_needs_relaxed_timing_checks(const struct device *dev)
+{
+#if defined(CONFIG_SOC_SERIES_RW6XX) && defined(CONFIG_TEST_DRIVER_COUNTER_MCUX_LPC_RTC_HIGHRES)
+	/* The RW6xx internal RC32K has no specified frequency tolerance. */
+	return dev == DEVICE_DT_GET(LPC_RTC_WAKE_NODE) &&
+	       (PMU->CLK_AON & PMU_CLK_AON_CLK_32K_AON_MASK) == PMU_CLK_AON_CLK_32K_AON(0U);
+#else
+	ARG_UNUSED(dev);
+	return false;
+#endif
+}
+
 static void test_set_top_value_with_alarm_instance(const struct device *dev)
 {
 	int err;
@@ -418,10 +444,16 @@ static void test_set_top_value_with_alarm_instance(const struct device *dev)
 	zassert_equal(0, err, "%s: Counter failed to set top value (err: %d)",
 			dev->name, err);
 
+	if (counter_needs_relaxed_timing_checks(dev)) {
+		zassert_true(WAIT_FOR(get_top_handler_count() >= 5U, 10U * counter_period_us,
+				      (void)0),
+			     "%s: Fewer than five top callbacks", dev->name);
+		return;
+	}
+
 	k_busy_wait(5.2*counter_period_us);
 
-	top_handler_cnt = IS_ENABLED(CONFIG_ZERO_LATENCY_IRQS) ?
-		top_cnt : k_sem_count_get(&top_cnt_sem);
+	top_handler_cnt = get_top_handler_count();
 	zassert_true(top_handler_cnt == 5U,
 			"%s: Unexpected number of turnarounds (%d).",
 			dev->name, top_handler_cnt);
@@ -916,12 +948,15 @@ ZTEST(counter_basic, test_all_channels)
 static void test_valid_function_without_alarm(const struct device *dev)
 {
 	int err;
+	int start_read_err;
+	int stop_err;
 	uint32_t ticks;
 	uint32_t ticks_expected;
 	uint32_t tick_current;
 	uint32_t ticks_tol;
 	uint32_t wait_for_us;
 	uint32_t freq = counter_get_frequency(dev);
+	bool counts_up = counter_is_counting_up(dev);
 
 	/* For timers which cannot count to at least 2 ms before overflow
 	 * the test is skipped by test_all_instances function because sufficient
@@ -949,37 +984,41 @@ static void test_valid_function_without_alarm(const struct device *dev)
 		ticks_expected = counter_us_to_ticks(dev, wait_for_us);
 	}
 
-	/* Set percentage or 2 ticks tolerance, whichever is greater */
-	ticks_tol = (ticks_expected * CONFIG_TEST_DRIVER_COUNTER_TOLERANCE) / 100;
-	ticks_tol = ticks_tol < 2 ? 2 : ticks_tol;
-
 	err = counter_start(dev);
 	zassert_equal(0, err, "%s: counter failed to start", dev->name);
 
 	/* counter might not start from 0, use current value as offset */
-	counter_get_value(dev, &tick_current);
+	start_read_err = counter_get_value(dev, &tick_current);
 	k_busy_wait(wait_for_us);
 	err = counter_get_value(dev, &ticks);
+	stop_err = counter_stop(dev);
 
-	if (counter_is_counting_up(dev)) {
+	zassert_ok(start_read_err, "%s: could not get initial counter value", dev->name);
+	zassert_ok(err, "%s: could not get counter value", dev->name);
+	zassert_true((stop_err == 0) || (stop_err == -ENOTSUP),
+		     "%s: counter failed to stop (err: %d)", dev->name, stop_err);
+	zassert_true(ticks > 0, "%s: counter did not count", dev->name);
+
+	if (counter_needs_relaxed_timing_checks(dev)) {
+		zassert_true(counts_up ? ticks > tick_current : ticks < tick_current,
+			     "%s: counter did not progress", dev->name);
+		TC_PRINT("%s: checked count direction, not absolute rate\n", dev->name);
+		return;
+	}
+
+	/* Set percentage or 2 ticks tolerance, whichever is greater */
+	ticks_tol = (ticks_expected * CONFIG_TEST_DRIVER_COUNTER_TOLERANCE) / 100;
+	ticks_tol = ticks_tol < 2 ? 2 : ticks_tol;
+
+	if (counts_up) {
 		ticks_expected += tick_current;
 	} else {
 		ticks_expected = tick_current - ticks_expected;
 	}
 
-	zassert_equal(0, err, "%s: could not get counter value", dev->name);
 	zassert_between_inclusive(
 		ticks, ticks_expected > ticks_tol ? ticks_expected - ticks_tol : 0,
 		ticks_expected + ticks_tol, "%s: counter ticks not in tolerance", dev->name);
-
-	/* ticks count is always within ticks_tol for RTC, therefore
-	 * check, if ticks are greater than 0.
-	 */
-	zassert_true((ticks > 0), "%s: counter did not count", dev->name);
-
-	err = counter_stop(dev);
-	zassert_true((err == 0) || (err == -ENOTSUP),
-			"%s: counter failed to stop (err: %d)", dev->name, err);
 }
 
 static bool ms_period_capable(const struct device *dev)
