@@ -819,6 +819,13 @@ static char *encode_uint(uint_value_type value,
 	return bp;
 }
 
+/* Whether the conversion produces a hexadecimal floating point value. */
+static inline bool is_fp_hex(const struct conversion *conv)
+{
+	return IS_ENABLED(CONFIG_CBPRINTF_FP_A_SUPPORT) && (conv->specifier_cat == SPECIFIER_FP) &&
+	       (IS_ENABLED(CONFIG_CBPRINTF_FP_ALWAYS_A) || conv->specifier_a);
+}
+
 /* Number of bits in the fractional part of an IEEE 754-2008 double
  * precision float.
  */
@@ -944,9 +951,7 @@ static char *encode_float(double value,
 	}
 
 	/* Handle converting to the hex representation. */
-	if (IS_ENABLED(CONFIG_CBPRINTF_FP_A_SUPPORT)
-	    && (IS_ENABLED(CONFIG_CBPRINTF_FP_ALWAYS_A)
-		|| conv->specifier_a)) {
+	if (is_fp_hex(conv)) {
 		buf[0] = '0';
 		buf[1] = 'x';
 		buf += 2;
@@ -1794,12 +1799,25 @@ int z_cbvprintf_impl(cbprintf_cb __out, void *ctx, const char *fp,
 				char pad = ' ';
 
 				/* If we're zero-padding we have to emit the
-				 * sign first.
+				 * sign and any 0x prefix first.
 				 */
 				if (conv->flag_zero) {
 					if (sign != 0) {
 						OUTC(sign);
 						sign = 0;
+					}
+					if (conv->altform_0c) {
+						OUTC('0');
+						OUTC(conv->specifier);
+						conv->altform_0c = false;
+					} else if (is_fp_hex(conv)) {
+						/* The converted value starts
+						 * with the prefix.
+						 */
+						OUTS(bps, bps + 2);
+						bps += 2;
+					} else {
+						;
 					}
 					pad = '0';
 				}
