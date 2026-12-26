@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2015 Intel Corporation.
+ * Copyright (c) 2026 NXP.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -26,7 +27,7 @@ extern "C" {
  * @brief Device Power Management API
  * @defgroup subsys_pm_device Device
  * @since 2.7
- * @version 1.0.0
+ * @version 1.0.1
  * @ingroup subsys_pm
  * @{
  */
@@ -220,6 +221,10 @@ struct pm_device_base {
 #if defined(CONFIG_PM_DEVICE_RUNTIME) || defined(__DOXYGEN__)
 	/** Device usage count */
 	uint32_t usage;
+#if defined(CONFIG_PM_DEVICE_POWER_DOMAIN) || defined(__DOXYGEN__)
+	/** Runtime PM references held or being acquired by power domain children. */
+	atomic_t child_refs;
+#endif
 #endif /* CONFIG_PM_DEVICE_RUNTIME */
 #ifdef CONFIG_PM_DEVICE_POWER_DOMAIN
 	/** Power Domain it belongs */
@@ -700,11 +705,14 @@ bool pm_device_on_power_domain(const struct device *dev);
  *
  * This function adds a device to a given power domain.
  *
+ * The caller must serialize this operation with the device's PM operations.
+ *
  * @param dev Device to be added to the power domain.
  * @param domain Power domain.
  *
  * @retval 0 on success.
  * @retval -EALREADY Device is already part of the power domain.
+ * @retval -EBUSY Device holds a runtime PM reference to a different domain.
  * @retval -ENOSYS Application was built without power domain support.
  * @retval -ENOSPC No space available in the power domain to add the device.
  */
@@ -716,10 +724,13 @@ int pm_device_power_domain_add(const struct device *dev,
  *
  * This function removes a device from a given power domain.
  *
+ * The caller must serialize this operation with the device's PM operations.
+ *
  * @param dev Device to be removed from the power domain.
  * @param domain Power domain.
  *
  * @retval 0 on success.
+ * @retval -EBUSY Device holds a runtime PM reference to a power domain.
  * @retval -ENOSYS Application was built without power domain support.
  * @retval -ENOENT Device is not in the given domain.
  */
