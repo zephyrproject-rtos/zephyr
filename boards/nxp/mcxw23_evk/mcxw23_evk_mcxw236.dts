@@ -1,5 +1,5 @@
 /*
- * Copyright 2025 NXP
+ * Copyright 2025-2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -7,7 +7,9 @@
 /dts-v1/;
 
 #include <nxp/mcx/mcxw/nxp_mcxw236.dtsi>
+#include <nxp/mcx/mcxw/pinctrl/MCXW236BIHNAR-pinctrl.h>
 #include "mcxw23_evk_common.dtsi"
+#include "mcxw23_evk_mcxw236_partitions.dtsi"
 
 / {
 	compatible = "nxp,mcxw236", "nxp,mcx";

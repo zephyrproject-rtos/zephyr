@@ -14,7 +14,8 @@ Hardware
 ********
 
 - MCXW23 Arm® Cortex®-M33 microcontroller running at up to 32 MHz
-- 1 MB flash and 128 KB SRAM on-chip
+- MCXW236: 1016 KiB flash and 128 KiB SRAM
+- MCXW235: 512 KiB flash and 96 KiB SRAM
 - 40HVQFN package
 - On-board MCU-Link debugger with CMSIS-DAP
 - LED
@@ -24,7 +25,7 @@ Hardware
 - TMP117 temperature sensor
 - Arduino Header, mikroBUS
 
-For more information about the MCXW236 SoC and MCXW23-EVK board, see:
+For more information about the MCXW23 SoCs and MCXW23-EVK board, see:
 
 - `MCXW23 SoC Website`_
 - `MCXW23 Datasheet`_
@@ -37,6 +38,17 @@ Supported Features
 ==================
 
 .. zephyr:board-supported-hw::
+
+Board Targets
+=============
+
+Select the target that matches the SoC on the radio daughter module:
+
+* MCXW236: ``mcxw23_evk/mcxw236`` (secure) or ``mcxw23_evk/mcxw236/ns`` (non-secure).
+* MCXW235: ``mcxw23_evk/mcxw235`` (secure) or ``mcxw23_evk/mcxw235/ns`` (non-secure).
+
+On the MCXW235 targets, the default application slot is 200 KiB and the
+default application SRAM region is 80 KiB.
 
 Connections and IOs
 ===================
@@ -158,7 +170,7 @@ Here is an example for the :zephyr:code-sample:`hello_world` application.
 
 .. zephyr-app-commands::
    :zephyr-app: samples/hello_world
-   :board: mcxw23_evk
+   :board: mcxw23_evk/mcxw236
    :goals: flash
 
 Open a serial terminal, reset the board (press the RESET button), and you should
@@ -176,7 +188,7 @@ Here is an example for the :zephyr:code-sample:`hello_world` application.
 
 .. zephyr-app-commands::
    :zephyr-app: samples/hello_world
-   :board: mcxw23_evk
+   :board: mcxw23_evk/mcxw236
    :goals: debug
 
 Open a serial terminal, step through the application in your debugger, and you
