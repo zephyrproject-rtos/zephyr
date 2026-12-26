@@ -38,9 +38,7 @@ struct zbus_channel_data {
 	 */
 	int16_t observers_start_idx;
 
-	/** Static channel observer list end index. Considering the ITERABLE SECTIONS allocation
-	 * order.
-	 */
+	/** Static observer list end index, in iterable section order. */
 	int16_t observers_end_idx;
 
 	/** Access control semaphore. Points to the semaphore used to avoid race conditions
@@ -138,7 +136,16 @@ struct zbus_runtime_channel {
 	struct zbus_channel channel;
 	/** Linked list node for iteration */
 	sys_snode_t _node;
+#if defined(CONFIG_ZBUS_SKIP_UNUSED_SNAPSHOTS) && defined(CONFIG_ZBUS_RUNTIME_OBSERVERS)
+	/** @cond INTERNAL_HIDDEN */
+	uint8_t _snapshot_flags;
+	/** @endcond */
+#endif
 };
+
+/** @cond INTERNAL_HIDDEN */
+#define _ZBUS_RUNTIME_CHANNEL_EMPTY_IDX (-2)
+/** @endcond */
 
 /**
  * @brief Type used to represent an observer type.
@@ -315,8 +322,18 @@ struct zbus_channel_observation {
 
 #define _ZBUS_MESSAGE_NAME(_name) _CONCAT(_zbus_message_, _name)
 
+#if defined(CONFIG_ZBUS_SKIP_UNUSED_SNAPSHOTS)
+/* Use the channel name as the sort key in both iterable sections. */
+#define _ZBUS_SNAPSHOT_DEFINE(_name)                                                               \
+	static TYPE_SECTION_ITERABLE(uint8_t, _CONCAT(_zbus_snapshot_, _name),                     \
+				     zbus_snapshot, _name);
+#else
+#define _ZBUS_SNAPSHOT_DEFINE(_name)
+#endif
+
 /* clang-format off */
 #define _ZBUS_CHAN_DEFINE(_name, _id, _type, _validator, _user_data)                               \
+	_ZBUS_SNAPSHOT_DEFINE(_name)                                                               \
 	static struct zbus_channel_data _CONCAT(_zbus_chan_data_, _name) = {                       \
 		.observers_start_idx = -1,                                                         \
 		.observers_end_idx = -1,                                                           \
@@ -902,6 +919,14 @@ static inline void zbus_runtime_channel_init(struct zbus_runtime_channel *chan,
 	chan->channel.user_data = user_data;
 
 	memset(data, 0x00, sizeof(*data));
+#if defined(CONFIG_ZBUS_SKIP_UNUSED_SNAPSHOTS)
+	/* Both indexes stay equal so a raw static-observation loop is empty. */
+	data->observers_start_idx = _ZBUS_RUNTIME_CHANNEL_EMPTY_IDX;
+	data->observers_end_idx = _ZBUS_RUNTIME_CHANNEL_EMPTY_IDX;
+#if defined(CONFIG_ZBUS_RUNTIME_OBSERVERS)
+	chan->_snapshot_flags = 0U;
+#endif
+#endif /* CONFIG_ZBUS_SKIP_UNUSED_SNAPSHOTS */
 #if defined(CONFIG_ZBUS_PRIORITY_BOOST)
 	data->highest_observer_priority = ZBUS_MIN_THREAD_PRIORITY;
 #endif
