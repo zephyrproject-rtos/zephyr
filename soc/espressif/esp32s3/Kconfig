@@ -18,6 +18,8 @@ config SOC_SERIES_ESP32S3
 
 if SOC_SERIES_ESP32S3
 
+rsource "Kconfig.caps"
+
 menu "Cache config"
 
 choice SOC_ESP32S3_INSTRUCTION_CACHE_SIZE
@@ -135,7 +137,5 @@ config SOC_ESP32S3_DATA_CACHE_LINE_SIZE
 	default 64 if SOC_ESP32S3_DATA_CACHE_LINE_64B
 
 endmenu  # Cache config
-
-rsource "Kconfig.caps"
 
 endif # SOC_SERIES_ESP32S3
