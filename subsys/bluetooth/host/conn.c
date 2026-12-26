@@ -3181,8 +3181,8 @@ static void deferred_work(struct k_work *work)
 		/* The application can keep this object, while the keys can be cleared and their
 		 * slot reused for another peer.
 		 */
-		if (bt_conn_is_le(conn)) {
-			conn->le.keys = NULL;
+		if (IS_ENABLED(CONFIG_BT_SMP) && bt_conn_is_le(conn)) {
+			bt_keys_detach_conn(conn);
 		}
 
 		/* Release the reference we took for the very first
@@ -3857,6 +3857,18 @@ int bt_conn_cb_unregister(struct bt_conn_cb *cb)
 }
 
 #endif /* CONFIG_BT_CONN_DYNAMIC_CALLBACKS */
+
+bool bt_conn_le_uses_keys(const struct bt_keys *keys)
+{
+	/* Without a reference to the objects: bt_conn_ref() and bt_conn_unref() log */
+	ARRAY_FOR_EACH_PTR(acl_conns, conn) {
+		if (atomic_get(&conn->ref) != 0 && bt_conn_is_le(conn) && conn->le.keys == keys) {
+			return true;
+		}
+	}
+
+	return false;
+}
 
 bool bt_conn_exists_le(uint8_t id, const bt_addr_le_t *peer)
 {
