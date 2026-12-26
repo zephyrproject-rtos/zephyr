@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * RK3588 CRU reset identifiers: SOFTRST_CON register index * 16 + bit. The index counts
- * 32-bit registers from the CRU SOFTRST_CON0, so the PMU1CRU ones, 0x30000 above it,
- * start at index 0xc000.
+ * 32-bit registers from the CRU SOFTRST_CON0, so PHPTOP CRU (0x8000 above it) starts at
+ * index 0x2000 and PMU1CRU (0x30000 above it) starts at index 0xc000.
  */
 
 #ifndef ZEPHYR_INCLUDE_DT_BINDINGS_RESET_RK3588_CRU_RESET_H_
@@ -32,5 +32,11 @@
 #define SRST_A_USB3OTG0          676
 #define SRST_P_USB2PHY_U3_0_GRF0 1160
 #define SRST_OTGPHY_U3_0         786503 /* PMU1CRU SOFTRST_CON04 bit 7 */
+
+/* PCIe host controller and ComboPHY0 */
+#define SRST_PCIE4_POWER_UP 529
+#define SRST_P_PCIE4        544
+#define SRST_REF_PIPE_PHY0  1238
+#define SRST_P_PCIE2_PHY0   131077 /* PHPTOP CRU SOFTRST_CON00 bit 5 */
 
 #endif /* ZEPHYR_INCLUDE_DT_BINDINGS_RESET_RK3588_CRU_RESET_H_ */

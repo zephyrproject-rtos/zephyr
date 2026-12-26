@@ -42,6 +42,7 @@
 #define CLK_SPI4  155
 
 #define MCLK_GMAC0_OUT 248
+#define PCLK_TOP_ROOT  257
 
 /* eMMC controller */
 #define HCLK_EMMC  298
@@ -59,6 +60,22 @@
 #define ACLK_GMAC0        349
 #define ACLK_GMAC1        350
 
+/* PCIe host controller, ComboPHY0, and PHP GICv3 ITS clocks */
+#define ACLK_PHP_GIC_ITS          312
+#define ACLK_MMU_PCIE             313
+#define ACLK_PCIE_1L2_DBI         319
+#define ACLK_PCIE_1L2_MSTR        324
+#define ACLK_PCIE_1L2_SLV         329
+#define PCLK_PCIE_1L2             334
+#define CLK_PCIE_AUX4             339
+#define PCLK_PHP_ROOT             343
+#define ACLK_PCIE_ROOT            346
+#define ACLK_PHP_ROOT             347
+#define ACLK_PCIE_BRIDGE          348
+#define CLK_PIPEPHY0_PIPE_G       364
+#define CLK_PCIE1L2_PIPE          371
+#define PCLK_PCIE_COMBO_PIPE_PHY0 374
+
 /* USB 3.0 OTG0 controller */
 #define ACLK_USB3OTG0        402
 #define SUSPEND_CLK_USB3OTG0 403
@@ -69,6 +86,9 @@
 
 /* USB 2.0 PHY of the USB 3.0 OTG0 controller */
 #define CLK_USB2PHY_HDPTXRXPHY_REF 672
+
+/* ComboPHY0 reference clock */
+#define CLK_REF_PIPE_PHY0 680
 
 /*
  * SD card drive and sample phase clocks, phase shifters in the CRU SDMMC_CON
