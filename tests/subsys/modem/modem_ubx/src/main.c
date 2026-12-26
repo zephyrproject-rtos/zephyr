@@ -114,6 +114,7 @@ static void test_before(void *f)
 {
 	atomic_set(&callback_called, 0);
 	modem_backend_mock_reset(&mock);
+	mock.limit = 128;
 	restore_ubx_script();
 }
 
@@ -177,6 +178,29 @@ ZTEST(modem_ubx, test_cmd_no_rsp_is_non_blocking)
 	zassert_ok(test_script_runner.result.ret, "%d", test_script_runner.result.ret);
 	zassert_equal(UBX_FRAME_SZ(test_req.payload_size), len, "expected: %d, got: %d",
 		      UBX_FRAME_SZ(test_req.payload_size), len);
+}
+
+ZTEST(modem_ubx, test_cmd_sent_whole_through_small_pipe)
+{
+	const size_t frame_len = UBX_FRAME_SZ(test_req.payload_size);
+	uint8_t buf[256];
+	size_t len = 0;
+
+	/* A pipe that takes fewer bytes per transmit than the request has, as a CMUX DLCI */
+	mock.limit = 4;
+	test_script_runner.script.match.filter.class = 0;
+
+	script_runner_start(&test_script_runner, 0);
+	for (int i = 0; (i < 20) && !test_script_runner.result.done; i++) {
+		test_thread_yield();
+		len += modem_backend_mock_get(&mock, &buf[len], sizeof(buf) - len);
+	}
+	len += modem_backend_mock_get(&mock, &buf[len], sizeof(buf) - len);
+
+	zassert_true(test_script_runner.result.done, "Script should be done");
+	zassert_ok(test_script_runner.result.ret, "%d", test_script_runner.result.ret);
+	zassert_equal(frame_len, len, "expected: %d, got: %d", frame_len, len);
+	zassert_mem_equal(&test_req, buf, frame_len);
 }
 
 ZTEST(modem_ubx, test_cmd_rsp_retries_and_times_out)
@@ -561,4 +585,40 @@ ZTEST(modem_ubx, test_ubx_frame_encode_matches_compile_time_macro)
 	zassert_equal(len, UBX_FRAME_SZ(sizeof(ack)), "Expected: %d, got: %d",
 		      UBX_FRAME_SZ(sizeof(ack)), len);
 	zassert_mem_equal(buf, &ack_frame, UBX_FRAME_SZ(sizeof(ack)));
+}
+
+ZTEST(modem_ubx, test_release_ends_running_script)
+{
+	uint8_t buf[512];
+	struct modem_ubx_script script = test_script_runner.script;
+
+	test_script_runner.script.timeout = K_SECONDS(3);
+	test_script_runner.script.retry_count = 2; /* 2 Retries -> 3 Tries */
+
+	script_runner_start(&test_script_runner, 0);
+	test_thread_yield();
+
+	zassert_false(test_script_runner.result.done, "Script should be waiting for the ACK");
+	zassert_equal(modem_backend_mock_get(&mock, buf, sizeof(buf)),
+		      UBX_FRAME_SZ(test_req.payload_size));
+
+	modem_ubx_release(&cmd);
+	test_thread_yield();
+
+	zassert_true(test_script_runner.result.done, "Release should end the script");
+	zassert_equal(test_script_runner.result.ret, -EPERM, "Got %d",
+		      test_script_runner.result.ret);
+	zassert_equal(modem_backend_mock_get(&mock, buf, sizeof(buf)), 0,
+		      "No retry after the release");
+
+	/* Released: no script runs until the next attach */
+	script.timeout = K_MSEC(100);
+	zassert_equal(modem_ubx_run_script(&cmd, &script), -EBUSY);
+	zassert_equal(modem_backend_mock_get(&mock, buf, sizeof(buf)), 0);
+
+	zassert_ok(modem_ubx_attach(&cmd, mock_pipe));
+	script.match.filter.class = 0; /* no response expected */
+	zassert_ok(modem_ubx_run_script(&cmd, &script));
+	zassert_equal(modem_backend_mock_get(&mock, buf, sizeof(buf)),
+		      UBX_FRAME_SZ(test_req.payload_size));
 }
