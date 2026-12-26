@@ -29,3 +29,16 @@ int main(void)
 	printk("ret=%d\n", ret);
 	return 0;
 }
+
+/**
+ * @defgroup debug_gdbstub_tests GDB Stub
+ * @ingroup all_tests
+ *
+ * Runs this firmware under the GDB stub while a pytest harness drives a
+ * real GDB session against it: reading and writing registers, setting
+ * and hitting breakpoints, and single-stepping (see pytest/ and the
+ * .gdbinit command files in the suite).
+ *
+ * @{
+ * @}
+ */
