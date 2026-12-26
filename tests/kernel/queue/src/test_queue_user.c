@@ -82,6 +82,8 @@ void child_thread_get(void *p1, void *p2, void *p3)
  * @see k_queue_alloc_append()
  * @see k_queue_get()
  * @see k_queue_cancel_wait()
+ * @see k_queue_peek_head()
+ * @see k_queue_peek_tail()
  */
 ZTEST(queue_api_1cpu, test_queue_supv_to_user)
 {
