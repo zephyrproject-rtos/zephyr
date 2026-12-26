@@ -61,4 +61,20 @@ config I2C_DW_EMPTYFIFO_HOLD_MASTER_EN
 	  Enable this option if the DW I2C instance is configured to hold the
 	  SCL line low when the FIFO is empty (if DATA_CMD register is 10 bits).
 
+config I2C_DW_BUS_CLEAR
+	bool "DesignWare I2C bus clear feature"
+	default y if I2C_DW_EXTENDED_SUPPORT
+	help
+	  Enable the DesignWare I2C hardware bus clear feature (IC_CON.BUS_CLEAR)
+	  and SDA stuck-at-low timeout recovery.
+
+config I2C_DW_BUS_CLEAR_RETRY
+	bool "Retry transfers after SDA recovery or arbitration loss"
+	depends on I2C_DW_BUS_CLEAR
+	help
+	  Automatically retry failed transfers up to 8 times inside the driver
+	  after hardware SDA-stuck recovery succeeds or after arbitration loss.
+	  Enable this only when callers tolerate replaying an entire transfer
+	  sequence, including multi-message or non-idempotent writes.
+
 endif # I2C_DW
