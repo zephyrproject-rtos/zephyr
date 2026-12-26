@@ -24,6 +24,7 @@
 
 	aliases {
 		imu0 = &lsm6ds3tr_c;
+		imu1 = &lsm6dsv16x;
 	};
 };
 
@@ -189,6 +190,18 @@ zephyr_udc0: &usbhs {
 		reg = <0x6a>;
 		irq-gpios = <&gpio0 6 GPIO_ACTIVE_HIGH>;
 		status = "okay";
+	};
+
+	/* Mixed BOM in V1 production: some boards carry LSM6DSV16X instead of
+	 * LSM6DS3TR-C. Same I2C address (0x6A) and INT1 wiring (P0.06);
+	 * WHO_AM_I 0x6A vs 0x70. Enable via overlay if your board has the
+	 * newer part, e.g. &lsm6dsv16x { status = "okay"; };
+	 */
+	lsm6dsv16x: lsm6dsv16x@6a {
+		compatible = "st,lsm6dsv16x";
+		reg = <0x6a>;
+		int1-gpios = <&gpio0 6 GPIO_ACTIVE_HIGH>;
+		status = "disabled";
 	};
 };
 
