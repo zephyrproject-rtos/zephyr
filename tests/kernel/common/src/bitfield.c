@@ -153,6 +153,28 @@ ZTEST(bitfield, test_bitfield)
 }
 
 /**
+ * @brief Verify sys_clear_and_set_bits() clears before setting and keeps other bits.
+ *
+ * @ingroup kernel_bitfield_tests
+ *
+ * @see sys_clear_and_set_bits()
+ */
+ZTEST(bitfield, test_clear_and_set_bits)
+{
+#ifdef CONFIG_X86
+	ztest_test_skip();
+#else
+	uint32_t word = 0xF0F0F0F0U;
+
+	sys_clear_and_set_bits((mem_addr_t)&word, 0x0000FFFFU, 0x00000A50U);
+	zassert_equal(word, 0xF0F00A50U, "got 0x%08x", word);
+
+	sys_clear_and_set_bits((mem_addr_t)&word, 0x000000F0U, 0x000000F0U);
+	zassert_equal(word, 0xF0F00AF0U, "got 0x%08x", word);
+#endif
+}
+
+/**
  * @}
  */
 
