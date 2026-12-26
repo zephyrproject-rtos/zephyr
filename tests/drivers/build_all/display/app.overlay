@@ -616,6 +616,24 @@
 				width = <320>;
 				height = <480>;
 			};
+
+			test_mipi_dbi_sh1126: sh1126@30 {
+				compatible = "sinowealth,sh1126";
+				reg = <0x30>;
+				mipi-max-frequency = <20000000>;
+				width = <384>;
+				height = <96>;
+				oscillator-freq = <0x50>;
+				multiplex-ratio = <95>;
+				display-offset = <0>;
+				start-line = <0>;
+				low-voltage = <0x0>;
+				dc-dc = <0x80>;
+				precharge-voltage = <0x05>;
+				phase-length = <0x2f>;
+				vcomh-voltage = <0x24>;
+				mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+			};
 		};
 
 		test_mipi_dbi_xfr_16bit_write_only {
