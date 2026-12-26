@@ -35,6 +35,13 @@ static int32_t policy_ticks;
 #ifdef CONFIG_TEST_PM_TIMER_RESTART
 static bool testing_timer_restart;
 static bool resume_timer_progressed;
+static bool testing_resume_schedule;
+static bool resume_schedule_armed;
+static bool resume_waiter_ready;
+static bool resume_idle_reentered;
+
+K_SEM_DEFINE(resume_schedule_sem, 0, 1);
+K_TIMER_DEFINE(resume_schedule_guard, NULL, NULL);
 
 enum resume_event {
 	RESUME_POST_OPS,
@@ -62,6 +69,18 @@ void __wrap_sys_clock_idle_exit(void)
 		record_resume_event(RESUME_TIMER);
 	}
 	__real_sys_clock_idle_exit();
+
+	if (testing_resume_schedule && resume_schedule_armed) {
+		resume_schedule_armed = false;
+		zassert_false(arch_is_in_isr(), "Expected thread-context timer resume");
+		zassert_false(arch_cpu_irqs_are_enabled(), "Expected IRQ-locked timer resume");
+
+		/* Model a timer resume that makes a blocked thread ready without
+		 * an interrupt or a scheduling point.
+		 */
+		resume_waiter_ready = true;
+		k_sem_give(&resume_schedule_sem);
+	}
 }
 
 static void notify_timer_test_exit(enum pm_state state)
@@ -241,6 +260,11 @@ void pm_state_set(enum pm_state state, uint8_t substate_id)
 	}
 
 #ifdef CONFIG_TEST_PM_TIMER_RESTART
+	if (testing_resume_schedule) {
+		resume_schedule_armed = true;
+		return;
+	}
+
 	if (testing_timer_restart) {
 		k_spinlock_key_t key = sys_clock_lock();
 
@@ -347,6 +371,12 @@ const struct pm_state_info *pm_policy_next_state(uint8_t cpu, int32_t ticks)
 	zassert_true(ticks == _kernel.idle);
 	zassert_false(k_can_yield());
 	idle_entered = true;
+
+#ifdef CONFIG_TEST_PM_TIMER_RESTART
+	if (testing_resume_schedule && resume_waiter_ready) {
+		resume_idle_reentered = true;
+	}
+#endif
 
 	if (enter_low_power) {
 		enter_low_power = false;
@@ -572,6 +602,32 @@ ZTEST(power_management_1cpu, test_timer_resume_order)
 	}
 	zassert_equal(resume_timer_progressed, IS_ENABLED(CONFIG_PM_EARLY_SYSTEM_TIMER_RESUME),
 		      "Unexpected timer state during device resume");
+}
+
+ZTEST(power_management_1cpu, test_schedule_after_timer_resume)
+{
+	int ret;
+
+	k_sem_reset(&resume_schedule_sem);
+	resume_schedule_armed = false;
+	resume_waiter_ready = false;
+	resume_idle_reentered = false;
+	testing_resume_schedule = true;
+	enter_low_power = true;
+
+	/* A later timer interrupt allows the test to recover even if idle
+	 * fails to schedule the waiter immediately after the PM resume.
+	 */
+	k_timer_start(&resume_schedule_guard, K_SECONDS(1), K_NO_WAIT);
+	ret = k_sem_take(&resume_schedule_sem, K_SECONDS(2));
+	testing_resume_schedule = false;
+	resume_schedule_armed = false;
+	enter_low_power = false;
+	k_timer_stop(&resume_schedule_guard);
+
+	zassert_ok(ret, "Timer resume did not wake the waiter");
+	zassert_true(resume_waiter_ready, "Timer resume hook did not run");
+	zassert_false(resume_idle_reentered, "Idle re-entered before dispatching ready waiter");
 }
 #endif
 
