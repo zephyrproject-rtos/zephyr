@@ -70,10 +70,10 @@ typedef int (*generic_emul_sample_fn)(const struct emul *target, struct sensor_c
  * @brief Set the source of streamed samples
  *
  * A stream carries every channel that has been set, except
- * SENSOR_CHAN_PROX and SENSOR_CHAN_GAUGE_CYCLE_COUNT, which RTIO reads leave
- * out. Without a source, each sample is the value last set on its channel.
- * An error from @p fn ends the stream. Only for instances with a
- * @a sampling-frequency.
+ * SENSOR_CHAN_PROX, SENSOR_CHAN_GAUGE_CYCLE_COUNT and the energy channels
+ * (see SENSOR_CHANNEL_IS_ENERGY()), which RTIO reads leave out. Without a
+ * source, each sample is the value last set on its channel. An error from
+ * @p fn ends the stream. Only for instances with a @a sampling-frequency.
  *
  * @param target Generic sensor emulator to configure
  * @param fn Sample source, or NULL for the set values

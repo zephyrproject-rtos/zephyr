@@ -59,8 +59,8 @@ static int get_timestamp_ns(uint64_t *ns)
 
 static bool channel_supported(enum sensor_channel chan)
 {
-	return chan < SENSOR_CHAN_ALL && !SENSOR_CHANNEL_3_AXIS(chan) &&
-	       chan != SENSOR_CHAN_PROX && chan != SENSOR_CHAN_GAUGE_CYCLE_COUNT;
+	return chan < SENSOR_CHAN_ALL && !SENSOR_CHANNEL_3_AXIS(chan) && chan != SENSOR_CHAN_PROX &&
+	       chan != SENSOR_CHAN_GAUGE_CYCLE_COUNT && !SENSOR_CHANNEL_IS_ENERGY(chan);
 }
 
 static int find_channel(const struct generic_emul_rtio_header *h, enum sensor_channel chan)
