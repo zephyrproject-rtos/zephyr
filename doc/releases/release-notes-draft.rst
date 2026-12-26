@@ -141,6 +141,14 @@ Libraries / Subsystems
     (:kconfig:option:`CONFIG_BT_VOICE_OVER_HCI`), so a Classic application can process
     call audio in the host without a PCM connection to the controller. See :ref:`bt_sco`.
 
+* Debug
+
+  * A system-wide default assertion level (``CONFIG_ASSERT_DEFAULT_LEVEL_*``) now sets the level
+    of the ``DEFAULT`` assert module and of every module generated from
+    :zephyr_file:`subsys/debug/zassert/Kconfig.template.assert`. Individual modules can still
+    override it, for example to keep assertions terse everywhere except in one module. See
+    :ref:`assert`.
+
 * Display
 
   * Display timings can be read and set at runtime with
