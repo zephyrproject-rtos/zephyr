@@ -364,6 +364,14 @@ FUNC_NORETURN void z_riscv_switch_to_main_no_multithreading(k_thread_entry_t mai
 	:
 	: "r" (main_stack), "r" (s1), "K" (RV_STATUS_IE), "r" (a0)
 	: "memory");
+#elif defined(CONFIG_RISCV_NO_CSRS)
+	/* There is no status register to enable interrupts in */
+	__asm__ volatile (
+	"mv sp, %0\n"
+	"jalr ra, %1, 0\n"
+	:
+	: "r" (main_stack), "r" (main_entry)
+	: "memory");
 #else
 	__asm__ volatile (
 	"mv sp, %0\n"
