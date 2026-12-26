@@ -191,7 +191,7 @@ static int secproxy_mailbox_send(const struct device *dev, uint32_t channel,
 	struct secproxy_mailbox_data *data = DEV_DATA(dev);
 	mem_addr_t data_reg;
 	k_spinlock_key_t key;
-	uint32_t status;
+	int status;
 
 	if (msg == NULL || msg->data == NULL) {
 		LOG_ERR("Invalid parameters");
@@ -241,15 +241,12 @@ static int secproxy_mailbox_send(const struct device *dev, uint32_t channel,
 	}
 
 	/* Handle trailing bytes */
-	int trail_bytes = msg->size % sizeof(uint32_t);
+	size_t trail_bytes = msg->size % sizeof(uint32_t);
 
 	if (trail_bytes) {
 		uint32_t data_trail = 0;
 
-		for (int i = 0; i < trail_bytes; i++) {
-			data_trail <<= 8;
-			data_trail |= byte_data[i];
-		}
+		memcpy(&data_trail, byte_data, trail_bytes);
 		sys_write32(data_trail, data_reg);
 		data_reg += sizeof(uint32_t);
 	}
@@ -320,16 +317,17 @@ static int secproxy_mailbox_set_enabled(const struct device *dev, uint32_t chann
 		return -EINVAL;
 	}
 
-	if (enable && data->channel_enable[channel]) {
-		return -EALREADY;
-	}
-
 	if (cfg->interrupts[channel] < 0) {
 		LOG_ERR("No interrupt configured for channel %d", channel);
 		return -EINVAL;
 	}
 
 	key = k_spin_lock(&data->lock);
+	if (enable && data->channel_enable[channel]) {
+		k_spin_unlock(&data->lock, key);
+		return -EALREADY;
+	}
+
 	data->channel_enable[channel] = enable;
 
 	if (enable) {
