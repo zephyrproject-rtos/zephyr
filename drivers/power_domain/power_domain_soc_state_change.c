@@ -1,11 +1,10 @@
 /*
- * Copyright 2024-25 NXP
+ * Copyright 2024-26 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <zephyr/kernel.h>
 #include <zephyr/pm/device.h>
-#include <zephyr/pm/device_runtime.h>
 #include <zephyr/pm/pm.h>
 
 #include <zephyr/logging/log.h>
@@ -18,38 +17,97 @@ struct pd_deviceonoff_config {
 	uint8_t *onoff_power_states;
 };
 
-struct pd_visitor_context {
-	const struct device *domain;
-	enum pm_device_action action;
-};
-
-static int pd_domain_visitor(const struct device *dev, void *context)
+static const struct device *pd_child(const struct device *domain, device_handle_t handle)
 {
-	struct pd_visitor_context *visitor_context = context;
+	const struct device *child = device_from_handle(handle);
 
-	/* Only run action if the device is on the specified domain */
-	if (!dev->pm || (dev->pm_base->domain != visitor_context->domain)) {
-		return 0;
+	if (child == NULL || child->pm == NULL || child->pm_base->domain != domain) {
+		return NULL;
+	}
+	return child;
+}
+
+static int pd_resume_children(const struct device *domain, const device_handle_t *handles,
+			      size_t count, bool power_on)
+{
+	int error = 0;
+
+	/* Rollback undoes this attempt's suspends in reverse order. */
+	for (size_t i = 0; i < count; i++) {
+		size_t index = power_on ? i : count - 1 - i;
+		const struct device *child = pd_child(domain, handles[index]);
+		int ret;
+
+		if (child == NULL) {
+			continue;
+		}
+		if (power_on) {
+			(void)pm_device_action_run(child, PM_DEVICE_ACTION_TURN_ON);
+		}
+
+		/* Clear ownership even if RESUME cannot restore the child. */
+		if (!atomic_test_and_clear_bit(&child->pm_base->flags,
+					       PM_DEVICE_FLAG_PD_SUSPENDED)) {
+			continue;
+		}
+		if (power_on && atomic_test_bit(&child->pm_base->flags,
+						PM_DEVICE_FLAG_TURN_ON_FAILED)) {
+			LOG_WRN("%s: not resuming, power up failed", child->name);
+			continue;
+		}
+
+		ret = pm_device_action_run(child, PM_DEVICE_ACTION_RESUME);
+		if (ret < 0 && error == 0) {
+			error = ret;
+		}
+	}
+	return error;
+}
+
+static int pd_suspend_children(const struct device *domain)
+{
+	size_t count = 0;
+	const device_handle_t *handles = device_supported_handles_get(domain, &count);
+
+	if (IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME_ASYNC)) {
+		for (size_t i = 0; i < count; i++) {
+			const struct device *child = pd_child(domain, handles[i]);
+
+			if (child != NULL && child->pm_base->state == PM_DEVICE_STATE_SUSPENDING) {
+				return -EBUSY;
+			}
+		}
 	}
 
-	/* In case device is active, first suspend it before turning it off */
-	if ((visitor_context->action == PM_DEVICE_ACTION_TURN_OFF) &&
-	    (dev->pm_base->state == PM_DEVICE_STATE_ACTIVE)) {
-		(void)pm_device_action_run(dev, PM_DEVICE_ACTION_SUSPEND);
-		atomic_set_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_PD_SUSPENDED);
-	}
-	(void)pm_device_action_run(dev, visitor_context->action);
+	for (size_t i = 0; i < count; i++) {
+		const struct device *child = pd_child(domain, handles[i]);
+		int ret;
 
-	/* Resume devices the domain suspended above; the system sweep that
-	 * normally pairs SUSPEND with RESUME never tracked them. Leave the device
-	 * suspended if powering it back up failed.
-	 */
-	if ((visitor_context->action == PM_DEVICE_ACTION_TURN_ON) &&
-	    atomic_test_and_clear_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_PD_SUSPENDED)) {
-		if (atomic_test_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_TURN_ON_FAILED)) {
-			LOG_WRN("%s: not resuming, power up failed", dev->name);
-		} else {
-			(void)pm_device_action_run(dev, PM_DEVICE_ACTION_RESUME);
+		if (child == NULL || child->pm_base->state != PM_DEVICE_STATE_ACTIVE) {
+			continue;
+		}
+		ret = pm_device_action_run(child, PM_DEVICE_ACTION_SUSPEND);
+		if (ret < 0) {
+			int rollback_error = pd_resume_children(domain, handles, i, false);
+
+			if (rollback_error < 0) {
+				LOG_ERR("%s: child suspend rollback failed (%d)", domain->name,
+					rollback_error);
+			}
+			/* System PM skips these return codes instead of vetoing sleep. */
+			if (ret == -ENOSYS || ret == -ENOTSUP || ret == -EALREADY) {
+				return -EBUSY;
+			}
+			return ret;
+		}
+		atomic_set_bit(&child->pm_base->flags, PM_DEVICE_FLAG_PD_SUSPENDED);
+	}
+
+	for (size_t i = 0; i < count; i++) {
+		const struct device *child = pd_child(domain, handles[i]);
+
+		if (child != NULL) {
+			(void)pm_device_action_run(child, PM_DEVICE_ACTION_TURN_OFF);
 		}
 	}
 	return 0;
@@ -58,10 +116,10 @@ static int pd_domain_visitor(const struct device *dev, void *context)
 static int pd_pm_action(const struct device *dev, enum pm_device_action action)
 {
 	const struct pd_deviceonoff_config *config = dev->config;
-	uint8_t i = 0;
 	const struct pm_state_info *next;
-	enum pm_state state;
-	struct pd_visitor_context context = {.domain = dev};
+	size_t count = 0;
+	const device_handle_t *handles;
+	int ret;
 
 	switch (action) {
 	case PM_DEVICE_ACTION_RESUME:
@@ -75,8 +133,11 @@ static int pd_pm_action(const struct device *dev, enum pm_device_action action)
 		 * which state is coming next; a device that is already powered
 		 * answers -EALREADY and nothing happens to it.
 		 */
-		context.action = PM_DEVICE_ACTION_TURN_ON;
-		(void)device_supported_foreach(dev, pd_domain_visitor, &context);
+		handles = device_supported_handles_get(dev, &count);
+		ret = pd_resume_children(dev, handles, count, true);
+		if (ret < 0) {
+			LOG_ERR("%s: child resume failed (%d)", dev->name, ret);
+		}
 		break;
 	case PM_DEVICE_ACTION_SUSPEND:
 		LOG_DBG("%s: suspending", dev->name);
@@ -84,18 +145,12 @@ static int pd_pm_action(const struct device *dev, enum pm_device_action action)
 		if (next == NULL) {
 			break;
 		}
-		state = next->state;
 
-		while (config->onoff_power_states[i] != POWER_DOMAIN_DEVICE_ONOFF_STATE_MARKER) {
-			/* Check if need to do the turn off action for this state */
-			if (state == config->onoff_power_states[i]) {
-				/* Notify devices on the domain that power is going down */
-				context.action = PM_DEVICE_ACTION_TURN_OFF;
-				(void)device_supported_foreach(dev, pd_domain_visitor, &context);
-				/* No need to go through the rest of the array of states */
-				break;
+		for (size_t i = 0;
+		     config->onoff_power_states[i] != POWER_DOMAIN_DEVICE_ONOFF_STATE_MARKER; i++) {
+			if (next->state == config->onoff_power_states[i]) {
+				return pd_suspend_children(dev);
 			}
-			i++;
 		}
 		break;
 	case PM_DEVICE_ACTION_TURN_ON:
