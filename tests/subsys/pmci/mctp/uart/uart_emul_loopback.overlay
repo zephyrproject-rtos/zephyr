@@ -1,0 +1,14 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Emulated UART with TX looped back to RX, shared by the host and the endpoint */
+/ {
+	host_serial: endpoint_serial: uart-emul {
+		compatible = "zephyr,uart-emul";
+		current-speed = <115200>;
+		loopback;
+		status = "okay";
+	};
+};
