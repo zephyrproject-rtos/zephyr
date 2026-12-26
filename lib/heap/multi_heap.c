@@ -25,10 +25,10 @@ void sys_multi_heap_add_heap(struct sys_multi_heap *mheap,
 	/* Now sort them in memory order, simple extraction sort */
 	for (int i = 0; i < mheap->nheaps; i++) {
 		struct sys_multi_heap_rec swap;
-		int lowest = -1;
-		uintptr_t lowest_addr = UINTPTR_MAX;
+		int lowest = i;
+		uintptr_t lowest_addr = (uintptr_t)mheap->heaps[i].heap->heap;
 
-		for (int j = i; j < mheap->nheaps; j++) {
+		for (int j = i + 1; j < mheap->nheaps; j++) {
 			uintptr_t haddr = (uintptr_t)mheap->heaps[j].heap->heap;
 
 			if (haddr < lowest_addr) {

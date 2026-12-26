@@ -179,7 +179,7 @@ void heap_listener_notify_resize(uintptr_t heap_id, void *old_heap_end, void *ne
  *
  * @param heap_pointer Pointer to the heap object
  */
-#define HEAP_ID_FROM_POINTER(heap_pointer) ((uintptr_t)heap_pointer)
+#define HEAP_ID_FROM_POINTER(heap_pointer) ((uintptr_t)(heap_pointer))
 
 /**
  * @brief Libc heap identifier

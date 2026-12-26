@@ -69,8 +69,8 @@ static bool match_region(sys_bitarray_t *bitarray, size_t offset,
 {
 	size_t idx;
 	uint32_t bundle;
-	uint32_t mismatch_bundle;
-	size_t mismatch_bundle_idx;
+	uint32_t mismatch_bundle = 0U;
+	size_t mismatch_bundle_idx = 0U;
 	size_t mismatch_bit_off;
 
 	setup_bundle_data(bitarray, bd, offset, num_bits);
@@ -174,7 +174,7 @@ static void set_region(sys_bitarray_t *bitarray, size_t offset,
 		       struct bundle_data *bd)
 {
 	size_t idx;
-	struct bundle_data bdata;
+	struct bundle_data bdata = {0};
 
 	if (bd == NULL) {
 		bd = &bdata;
@@ -216,7 +216,7 @@ int sys_bitarray_popcount_region(sys_bitarray_t *bitarray, size_t num_bits, size
 	k_spinlock_key_t key;
 	size_t idx;
 	struct bundle_data bd;
-	int ret;
+	int ret = 0;
 
 	__ASSERT_NO_MSG(bitarray != NULL);
 	__ASSERT_NO_MSG(bitarray->num_bits > 0);
@@ -263,7 +263,7 @@ out:
 int sys_bitarray_xor(sys_bitarray_t *dst, sys_bitarray_t *other, size_t num_bits, size_t offset)
 {
 	k_spinlock_key_t key_dst, key_other;
-	int ret;
+	int ret = 0;
 	size_t idx;
 	struct bundle_data bd;
 
@@ -325,7 +325,7 @@ out:
 int sys_bitarray_set_bit(sys_bitarray_t *bitarray, size_t bit)
 {
 	k_spinlock_key_t key;
-	int ret;
+	int ret = 0;
 	size_t idx, off;
 
 	__ASSERT_NO_MSG(bitarray != NULL);
@@ -353,7 +353,7 @@ out:
 int sys_bitarray_clear_bit(sys_bitarray_t *bitarray, size_t bit)
 {
 	k_spinlock_key_t key;
-	int ret;
+	int ret = 0;
 	size_t idx, off;
 
 	__ASSERT_NO_MSG(bitarray != NULL);
@@ -381,7 +381,7 @@ out:
 int sys_bitarray_test_bit(sys_bitarray_t *bitarray, size_t bit, int *val)
 {
 	k_spinlock_key_t key;
-	int ret;
+	int ret = 0;
 	size_t idx, off;
 
 	__ASSERT_NO_MSG(bitarray != NULL);
@@ -418,7 +418,7 @@ out:
 int sys_bitarray_test_and_set_bit(sys_bitarray_t *bitarray, size_t bit, int *prev_val)
 {
 	k_spinlock_key_t key;
-	int ret;
+	int ret = 0;
 	size_t idx, off;
 
 	__ASSERT_NO_MSG(bitarray != NULL);
@@ -457,7 +457,7 @@ out:
 int sys_bitarray_test_and_clear_bit(sys_bitarray_t *bitarray, size_t bit, int *prev_val)
 {
 	k_spinlock_key_t key;
-	int ret;
+	int ret = 0;
 	size_t idx, off;
 
 	__ASSERT_NO_MSG(bitarray != NULL);
@@ -498,10 +498,10 @@ int sys_bitarray_alloc(sys_bitarray_t *bitarray, size_t num_bits,
 {
 	k_spinlock_key_t key;
 	uint32_t bit_idx;
-	int ret;
+	int ret = 0;
 	struct bundle_data bd;
 	size_t off_start, off_end;
-	size_t mismatch;
+	size_t mismatch = 0U;
 
 	__ASSERT_NO_MSG(bitarray != NULL);
 	__ASSERT_NO_MSG(bitarray->num_bits > 0);
@@ -583,7 +583,8 @@ int sys_bitarray_find_nth_set(sys_bitarray_t *bitarray, size_t n, size_t num_bit
 			      size_t *found_at)
 {
 	k_spinlock_key_t key;
-	size_t count, idx;
+	size_t count;
+	size_t idx = 0U;
 	uint32_t mask;
 	struct bundle_data bd;
 	int ret;
@@ -704,7 +705,7 @@ out:
 static bool is_region_set_clear(sys_bitarray_t *bitarray, size_t num_bits,
 				size_t offset, bool to_set)
 {
-	bool ret;
+	bool ret = false;
 	struct bundle_data bd;
 	size_t off_end = offset + num_bits - 1;
 	k_spinlock_key_t key = k_spin_lock(&bitarray->lock);
@@ -768,7 +769,7 @@ out:
 int sys_bitarray_test_and_set_region(sys_bitarray_t *bitarray, size_t num_bits,
 				     size_t offset, bool to_set)
 {
-	int ret;
+	int ret = 0;
 	bool region_clear;
 	struct bundle_data bd;
 
