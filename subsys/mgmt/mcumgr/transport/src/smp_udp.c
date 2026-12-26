@@ -58,6 +58,8 @@ struct config {
 	struct smp_transport smp_transport;
 	char recv_buffer[CONFIG_MCUMGR_TRANSPORT_UDP_MTU];
 	struct k_thread thread;
+	atomic_t stopping;
+	struct k_spinlock lock;
 	K_KERNEL_STACK_MEMBER(stack, CONFIG_MCUMGR_TRANSPORT_UDP_STACK_SIZE);
 };
 
@@ -181,8 +183,9 @@ static void smp_udp_ud_init(struct net_buf *nb, void *priv)
 	}
 }
 
-static int create_socket(enum proto_type proto, int *sock)
+static int create_socket(struct config *conf)
 {
+	enum proto_type proto = conf->proto;
 	int tmp_sock;
 	int err;
 	struct net_sockaddr_storage addr_storage;
@@ -272,7 +275,10 @@ static int create_socket(enum proto_type proto, int *sock)
 		return -err;
 	}
 
-	*sock = tmp_sock;
+	K_SPINLOCK(&conf->lock) {
+		conf->sock = tmp_sock;
+	}
+
 	return 0;
 }
 
@@ -285,7 +291,11 @@ static void smp_udp_receive_thread(void *p1, void *p2, void *p3)
 	ARG_UNUSED(p3);
 
 	(void)k_sem_take(&conf->network_ready_sem, K_FOREVER);
-	rc = create_socket(conf->proto, &conf->sock);
+	if (atomic_get(&conf->stopping) != 0) {
+		return;
+	}
+
+	rc = create_socket(conf);
 
 	if (rc < 0) {
 		return;
@@ -294,7 +304,7 @@ static void smp_udp_receive_thread(void *p1, void *p2, void *p3)
 	__ASSERT(rc >= 0, "Socket is invalid");
 	LOG_INF("Started (%s)", smp_udp_proto_to_name(conf->proto));
 
-	while (1) {
+	while (atomic_get(&conf->stopping) == 0) {
 		struct net_sockaddr_storage addr = { 0 };
 		net_socklen_t addr_len = sizeof(addr);
 
@@ -366,6 +376,8 @@ static void smp_udp_net_event_handler(struct net_mgmt_event_callback *cb, uint64
 
 static void create_thread(struct config *conf, const char *name)
 {
+	(void)atomic_set(&conf->stopping, 0);
+
 	k_thread_create(&(conf->thread), conf->stack,
 			K_KERNEL_STACK_SIZEOF(conf->stack),
 			smp_udp_receive_thread, conf, NULL, NULL,
@@ -373,6 +385,33 @@ static void create_thread(struct config *conf, const char *name)
 
 	k_thread_name_set(&(conf->thread), name);
 	k_thread_start(&(conf->thread));
+}
+
+static void stop_thread(struct config *conf)
+{
+	int sock;
+
+	K_SPINLOCK(&conf->lock) {
+		(void)atomic_set(&conf->stopping, 1);
+		sock = conf->sock;
+	}
+
+	k_sem_give(&conf->network_ready_sem);
+
+	if (sock >= 0 && zsock_shutdown(sock, ZSOCK_SHUT_RD) < 0) {
+		k_thread_abort(&conf->thread);
+	} else {
+		while (k_thread_join(&conf->thread, K_MSEC(100)) == -EAGAIN) {
+			if (sock >= 0) {
+				(void)zsock_shutdown(sock, ZSOCK_SHUT_RD);
+			}
+		}
+	}
+
+	if (conf->sock >= 0) {
+		(void)zsock_close(conf->sock);
+		conf->sock = -1;
+	}
 }
 
 int smp_udp_open(void)
@@ -445,14 +484,13 @@ int smp_udp_open(void)
 
 int smp_udp_close(void)
 {
+	if (!threads_created) {
+		return 0;
+	}
+
 #ifdef CONFIG_MCUMGR_TRANSPORT_UDP_IPV4
 	if (k_thread_join(&smp_udp_configs.ipv4.thread, K_NO_WAIT) == -EBUSY) {
-		k_thread_abort(&(smp_udp_configs.ipv4.thread));
-
-		if (smp_udp_configs.ipv4.sock >= 0) {
-			zsock_close(smp_udp_configs.ipv4.sock);
-			smp_udp_configs.ipv4.sock = -1;
-		}
+		stop_thread(&smp_udp_configs.ipv4);
 	} else {
 		LOG_ERR("IPv4 UDP MCUmgr thread is not running");
 	}
@@ -460,12 +498,7 @@ int smp_udp_close(void)
 
 #ifdef CONFIG_MCUMGR_TRANSPORT_UDP_IPV6
 	if (k_thread_join(&smp_udp_configs.ipv6.thread, K_NO_WAIT) == -EBUSY) {
-		k_thread_abort(&(smp_udp_configs.ipv6.thread));
-
-		if (smp_udp_configs.ipv6.sock >= 0) {
-			zsock_close(smp_udp_configs.ipv6.sock);
-			smp_udp_configs.ipv6.sock = -1;
-		}
+		stop_thread(&smp_udp_configs.ipv6);
 	} else {
 		LOG_ERR("IPv6 UDP MCUmgr thread is not running");
 	}
