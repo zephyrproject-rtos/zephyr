@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  NXP trigger synchronizer (TRGSYNC).
+
+  Each enabled child configures one trigger channel at boot. A channel with
+  no enabled child is left unchanged at boot but can still be addressed
+  through the MUX API.
+
+  The MUX state controls only the addressed channel's enable bit:
+  0 disables the channel and 1 enables it. Enabling a channel without
+  its functional clock returns -EIO. The MUX API does not change polarity,
+  pulse stretching, or the functional clock settings. Signal routing to
+  and from TRGSYNC is configured separately, and the MUX disconnect
+  operation is not supported.
+
+compatible: "nxp,trgsync"
+
+include: [base.yaml, mux-controller.yaml]
+
+properties:
+  reg:
+    required: true
+
+  "#address-cells":
+    required: true
+    const: 1
+
+  "#size-cells":
+    required: true
+    const: 0
+
+  "#mux-control-cells":
+    const: 1
+
+  "#mux-state-cells":
+    const: 2
+
+mux-control-cells:
+  - channel
+
+mux-state-cells:
+  - channel
+  - state
+
+child-binding:
+  description: Trigger synchronizer channel configuration.
+
+  include:
+    - name: base.yaml
+      property-allowlist: [reg, status]
+
+  properties:
+    reg:
+      required: true
+      description: Zero-based channel index within the controller instance.
+
+    start-disabled:
+      type: boolean
+      description: |
+        Configure the channel at boot without enabling it. Enable the
+        functional clock if the channel will be enabled at runtime.
+
+    invert-polarity:
+      type: boolean
+      description: Select active-low input polarity instead of active-high.
+
+    enable-functional-clock:
+      type: boolean
+      description: Enable the channel's functional clock. Required unless start-disabled is set.
+
+    functional-clock-source:
+      type: int
+      enum: [0, 1]
+      default: 0
+      description: |
+        Instance-local functional clock selector. The default selects the
+        first functional clock input. The clock wired to each input depends
+        on the SoC and controller instance.
+
+        On i.MX RT2660, 0 selects main_clk_divided and 1 selects main_fro192m
+        for HSP instances. For the WAKE instance, 0 selects wake_clk and 1
+        selects wake_lp12m.
+
+    stretch-cycles:
+      type: int
+      min: 1
+      max: 32
+      default: 1
+      description: |
+        Total width of the output pulse in functional clock cycles.
+        Defaults to one cycle, which encodes as zero in the width field.
+
+examples:
+  - |
+    &trgsync0 {
+        status = "okay";
+
+        channel@0 {
+            reg = <0>;
+            start-disabled;
+            enable-functional-clock;
+            stretch-cycles = <4>;
+        };
+    };
+
+    / {
+        consumer {
+            mux-controls = <&trgsync0 0>;
+            mux-states = <&trgsync0 0 1>;
+        };
+    };

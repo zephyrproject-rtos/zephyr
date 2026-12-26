@@ -1635,6 +1635,26 @@
 		status = "disabled";
 	};
 
+	trgsync0: trigger-sync@42990000 {
+		compatible = "nxp,trgsync";
+		reg = <0x42990000 0x20>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		#mux-control-cells = <1>;
+		#mux-state-cells = <2>;
+		status = "disabled";
+	};
+
+	trgsync1: trigger-sync@429a0000 {
+		compatible = "nxp,trgsync";
+		reg = <0x429a0000 0x20>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		#mux-control-cells = <1>;
+		#mux-state-cells = <2>;
+		status = "disabled";
+	};
+
 	qtmr2: hsp_qtmr_2: timer@429e0000 {
 		compatible = "nxp,imx-qtmr";
 		reg = <0x429e0000 0x4000>;
@@ -1840,6 +1860,16 @@
 
 		#address-cells = <1>;
 		#size-cells = <1>;
+	};
+
+	trgsync2: trigger-sync@460c0000 {
+		compatible = "nxp,trgsync";
+		reg = <0x460c0000 0x10>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		#mux-control-cells = <1>;
+		#mux-state-cells = <2>;
+		status = "disabled";
 	};
 
 	/* Analog comparators (WAKE domain), IRQ 216..219 */
