@@ -48,7 +48,7 @@ config SYS_CLOCK_TICKS_PER_SEC
 config INTEL_ADSP_TIMER
 	default y
 
-config DYNAMIC_INTERRUPTS
+configdefault DYNAMIC_INTERRUPTS
 	default y
 
 if LOG

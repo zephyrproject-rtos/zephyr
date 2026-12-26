@@ -93,6 +93,19 @@ def generate_linker_headers(obj):
             if "extra_bytes" in sections[name]:
                 sections[name]['size'] += int(sections[name]['extra_bytes'])
 
+    small_rodata = obj.get_section_by_name(".srodata")
+    if small_rodata is not None and small_rodata["sh_size"]:
+        # Final linking merges .srodata and .rodata into the same reserved area.
+        rodata = sections[".rodata"]
+        align = max(1, rodata.get("align", 1), small_rodata["sh_addralign"])
+        size = rodata.get("size", int(rodata["extra_bytes"]))
+        small_size = small_rodata["sh_size"]
+        rodata.update(
+            exists=True,
+            align=align,
+            size=size + (-size % align) + small_size + (-small_size % align),
+        )
+
     for one_sect in sections:
         output_simple_header(sections[one_sect])
 

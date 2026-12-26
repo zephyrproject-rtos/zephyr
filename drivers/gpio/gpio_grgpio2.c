@@ -160,6 +160,11 @@ static int pin_interrupt_configure(const struct device *dev,
 	uint32_t polmask = 0;
 	k_spinlock_key_t key;
 
+	if (!IS_ENABLED(CONFIG_DYNAMIC_INTERRUPTS) ||
+	    !IS_ENABLED(CONFIG_GEN_SW_ISR_TABLE_ARRAY)) {
+		return -ENOTSUP;
+	}
+
 	if ((mask & data->imask) == 0) {
 		/* This pin can not generate interrupt */
 		return -ENOTSUP;

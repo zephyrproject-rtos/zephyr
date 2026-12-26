@@ -37,9 +37,9 @@ extern void z_rx_irq_exit(void);
 #define SOC_RX_OFS1 (0xFFFFFFFFUL)
 #endif
 
-#define EXVECT_SECT __attribute__((section(".exvectors")))
-#define RVECT_SECT  __attribute__((section(".rvectors")))
-#define FVECT_SECT  __attribute__((section(".fvectors")))
+#define EXVECT_SECT __attribute__((section(".exvectors"), used))
+#define RVECT_SECT  __attribute__((section(".rvectors"), used))
+#define FVECT_SECT  __attribute__((section(".fvectors"), used))
 
 #define __ISR__ __attribute__((interrupt, naked))
 
@@ -141,7 +141,11 @@ static ALWAYS_INLINE void handle_interrupt(uint8_t irq)
 {
 	ISR_DIRECT_HEADER();
 #if defined(CONFIG_GEN_SW_ISR_TABLE)
+#if defined(CONFIG_GEN_SW_ISR_TABLE_SWITCH)
+	z_isr_invoke(irq);
+#else
 	_sw_isr_table[irq].isr(_sw_isr_table[irq].arg);
+#endif
 #else
 	ARG_UNUSED(irq);
 	z_irq_spurious(NULL);

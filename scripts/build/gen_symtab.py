@@ -100,7 +100,13 @@ def main():
                 # Keep one entry per address, preferring a sized symbol so that
                 # an alias without .size does not shadow the function it aliases
                 kept = entries_by_addr.get(symbol_addr)
-                if kept is None or (kept.size == 0 and entry.size > 0):
+                # Equal-sized aliases can change order between link passes.
+                # Pick a stable name so the string data occupies the same space.
+                if (
+                    kept is None
+                    or (kept.size == 0 and entry.size > 0)
+                    or (kept.size == entry.size and entry.name < kept.name)
+                ):
                     entries_by_addr[symbol_addr] = entry
 
         symtab_list.extend(entries_by_addr.values())

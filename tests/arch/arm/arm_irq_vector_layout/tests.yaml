@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - arm
+    - interrupt
+    - vector_table
+  platform_allow:
+    - qemu_cortex_m3
+  integration_platforms:
+    - qemu_cortex_m3
+tests:
+  arch.arm.irq_vector_layout.cmake: {}
+  arch.arm.irq_vector_layout.cmake.multilevel:
+    extra_configs:
+      - CONFIG_MULTI_LEVEL_INTERRUPTS=y
+      - CONFIG_MAX_IRQ_PER_AGGREGATOR=8

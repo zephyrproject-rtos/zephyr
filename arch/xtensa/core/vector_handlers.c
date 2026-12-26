@@ -539,6 +539,14 @@ static const uint32_t xtensa_lvl_mask[MAX_INTR_LEVEL][GRP_COUNT] = {
 #endif
 };
 
+static ALWAYS_INLINE void xtensa_invoke_isr(unsigned int irq)
+{
+	struct _isr_table_entry entry;
+
+	z_sw_isr_table_lookup(irq, &entry);
+	entry.isr(entry.arg);
+}
+
 /**
  * @brief Handle all pending interrupts of an interrupt level.
  *
@@ -569,7 +577,7 @@ static ALWAYS_INLINE void xtensa_handle_irq_lvl(int irq_lvl)
 		handled |= irq_mask;
 		while (irq_mask != 0U) {
 			irq = __builtin_ctz(irq_mask);
-			_sw_isr_table[irq].isr(_sw_isr_table[irq].arg);
+			xtensa_invoke_isr(irq);
 			__asm__ volatile("wsr.intclear %0" : : "r"(BIT(irq)));
 			irq_mask ^= BIT(irq);
 		}
@@ -582,7 +590,7 @@ static ALWAYS_INLINE void xtensa_handle_irq_lvl(int irq_lvl)
 		handled |= irq_mask;
 		while (irq_mask != 0U) {
 			irq = __builtin_ctz(irq_mask);
-			_sw_isr_table[irq + 32].isr(_sw_isr_table[irq + 32].arg);
+			xtensa_invoke_isr(irq + 32);
 			__asm__ volatile("wsr.intclear1 %0" : : "r"(BIT(irq)));
 			irq_mask ^= BIT(irq);
 		}
@@ -595,7 +603,7 @@ static ALWAYS_INLINE void xtensa_handle_irq_lvl(int irq_lvl)
 		handled |= irq_mask;
 		while (irq_mask != 0U) {
 			irq = __builtin_ctz(irq_mask);
-			_sw_isr_table[irq + 64].isr(_sw_isr_table[irq + 64].arg);
+			xtensa_invoke_isr(irq + 64);
 			__asm__ volatile("wsr.intclear2 %0" : : "r"(BIT(irq)));
 			irq_mask ^= BIT(irq);
 		}
@@ -608,7 +616,7 @@ static ALWAYS_INLINE void xtensa_handle_irq_lvl(int irq_lvl)
 		handled |= irq_mask;
 		while (irq_mask != 0U) {
 			irq = __builtin_ctz(irq_mask);
-			_sw_isr_table[irq + 96].isr(_sw_isr_table[irq + 96].arg);
+			xtensa_invoke_isr(irq + 96);
 			__asm__ volatile("wsr.intclear3 %0" : : "r"(BIT(irq)));
 			irq_mask ^= BIT(irq);
 		}
@@ -668,8 +676,7 @@ DEF_INT_C_HANDLER(7)
 __unused void *xtensa_nmi_c(void *interrupted_stack)
 {
 	usage_stop();
-	_sw_isr_table[XCHAL_NMI_INTERRUPT].isr(
-		_sw_isr_table[XCHAL_NMI_INTERRUPT].arg);
+	xtensa_invoke_isr(XCHAL_NMI_INTERRUPT);
 	return return_to(interrupted_stack);
 }
 #endif
