@@ -88,6 +88,24 @@
 		#address-cells = <2>;
 		#size-cells = <2>;
 
+		cpu_temp: temperature-sensor@ff634800 {
+			compatible = "amlogic,g12a-cpu-thermal";
+			reg = <0x0 0xff634800 0x0 0x68>;
+			interrupts = <GIC_SPI 35 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>;
+			clocks = <&clkc MESON_G12B_CLK_TS>;
+			amlogic,ao-secure = <&sec_ao>;
+			status = "disabled";
+		};
+
+		ddr_temp: temperature-sensor@ff634c00 {
+			compatible = "amlogic,g12a-ddr-thermal";
+			reg = <0x0 0xff634c00 0x0 0x68>;
+			interrupts = <GIC_SPI 36 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>;
+			clocks = <&clkc MESON_G12B_CLK_TS>;
+			amlogic,ao-secure = <&sec_ao>;
+			status = "disabled";
+		};
+
 		hhi: system-controller@ff63c000 {
 			compatible = "syscon";
 			reg = <0x0 0xff63c000 0x0 0x400>;
@@ -110,6 +128,11 @@
 				clocks = <&xtal>, <&clkc MESON_G12B_CLK81>;
 				clock-names = "xtal", "mpeg-clk";
 			};
+		};
+
+		sec_ao: ao-secure@ff800140 {
+			compatible = "amlogic,meson-gx-ao-secure", "syscon";
+			reg = <0x0 0xff800140 0x0 0x140>;
 		};
 
 		uart_ao: serial@ff803000 {
