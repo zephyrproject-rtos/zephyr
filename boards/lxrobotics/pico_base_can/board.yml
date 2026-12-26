@@ -1,0 +1,6 @@
+board:
+  name: pico_base_can
+  full_name: CyphalPicoBase/CAN
+  vendor: lxrobotics
+  socs:
+  - name: rp2040
