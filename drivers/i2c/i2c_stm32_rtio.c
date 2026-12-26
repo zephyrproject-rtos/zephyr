@@ -268,7 +268,7 @@ int i2c_stm32_init(const struct device *dev)
 	LL_I2C_DisableReset(i2c);
 #endif
 
-	bitrate_cfg = i2c_map_dt_bitrate(cfg->bitrate);
+	bitrate_cfg = i2c_stm32_dt_speed_config(dev);
 
 	ret = i2c_stm32_runtime_configure(dev, I2C_MODE_CONTROLLER | bitrate_cfg);
 	if (ret < 0) {

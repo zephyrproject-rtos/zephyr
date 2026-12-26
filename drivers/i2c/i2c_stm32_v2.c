@@ -507,7 +507,7 @@ int i2c_stm32_target_register(const struct device *dev,
 		return -EBUSY;
 	}
 
-	bitrate_cfg = i2c_map_dt_bitrate(cfg->bitrate);
+	bitrate_cfg = i2c_stm32_dt_speed_config(dev);
 
 	k_sem_take(&data->bus_mutex, K_FOREVER);
 	ret = i2c_stm32_runtime_configure(dev, bitrate_cfg);
@@ -1444,26 +1444,7 @@ int i2c_stm32_configure_timing(const struct device *dev, uint32_t clock)
 	uint32_t timing = 0U;
 	uint32_t idx;
 	uint32_t speed = 0U;
-	uint32_t i2c_freq;
-
-	switch (I2C_SPEED_GET(data->dev_config)) {
-	case I2C_SPEED_DT:
-		i2c_freq = cfg->bitrate;
-		break;
-	case I2C_SPEED_STANDARD:
-		i2c_freq = I2C_BITRATE_STANDARD;
-		break;
-	case I2C_SPEED_FAST:
-		i2c_freq = I2C_BITRATE_FAST;
-		break;
-	case I2C_SPEED_FAST_PLUS:
-		i2c_freq = I2C_BITRATE_FAST_PLUS;
-		break;
-	default:
-		LOG_ERR("i2c: speed ID %u (I2C_SPEED_*) not supported",
-			I2C_SPEED_GET(data->dev_config));
-		return -EINVAL;
-	}
+	uint32_t i2c_freq = i2c_stm32_get_bitrate(dev);
 
 	/* Reset valid timing count at the beginning of each new computation */
 	i2c_valid_timing_nbr = 0;
@@ -1487,6 +1468,12 @@ int i2c_stm32_configure_timing(const struct device *dev, uint32_t clock)
 		}
 	}
 
+	if (timing == 0U) {
+		LOG_ERR("i2c: no timing found for %u Hz with a %u Hz peripheral clock",
+			i2c_freq, clock);
+		return -EINVAL;
+	}
+
 	/* Fill the current timing value in data structure at runtime */
 	data->current_timing.periph_clock = clock;
 	data->current_timing.i2c_speed = i2c_freq;
@@ -1501,8 +1488,8 @@ int i2c_stm32_configure_timing(const struct device *dev, uint32_t clock)
 int i2c_stm32_configure_timing(const struct device *dev, uint32_t clock)
 {
 	const struct i2c_stm32_config *cfg = dev->config;
-	struct i2c_stm32_data *data = dev->data;
 	I2C_TypeDef *i2c = cfg->i2c;
+	uint32_t i2c_freq = i2c_stm32_get_bitrate(dev);
 	uint32_t i2c_hold_time_min, i2c_setup_time_min;
 	uint32_t i2c_h_min_time, i2c_l_min_time;
 	uint32_t presc = 1U;
@@ -1511,10 +1498,8 @@ int i2c_stm32_configure_timing(const struct device *dev, uint32_t clock)
 	/* Look for an adequate preset timing value */
 	for (uint32_t i = 0; i < cfg->n_timings; i++) {
 		const struct i2c_config_timing *preset = &cfg->timings[i];
-		uint32_t speed = i2c_map_dt_bitrate(preset->i2c_speed);
 
-		if ((I2C_SPEED_GET(speed) == I2C_SPEED_GET(data->dev_config)) &&
-		    (preset->periph_clock == clock)) {
+		if ((preset->i2c_speed == i2c_freq) && (preset->periph_clock == clock)) {
 			/* Found a matching periph clock and i2c speed */
 			LL_I2C_SetTiming(i2c, preset->timing_setting);
 			return 0;
@@ -1522,22 +1507,23 @@ int i2c_stm32_configure_timing(const struct device *dev, uint32_t clock)
 	}
 
 	/* No preset timing was provided, let's dynamically configure */
-	switch (I2C_SPEED_GET(data->dev_config)) {
-	case I2C_SPEED_STANDARD:
+	switch (i2c_freq) {
+	case I2C_BITRATE_STANDARD:
 		i2c_h_min_time = 4000U;
 		i2c_l_min_time = 4700U;
 		i2c_hold_time_min = 500U;
 		i2c_setup_time_min = 1250U;
 		break;
-	case I2C_SPEED_FAST:
+	case I2C_BITRATE_FAST:
 		i2c_h_min_time = 600U;
 		i2c_l_min_time = 1300U;
 		i2c_hold_time_min = 375U;
 		i2c_setup_time_min = 500U;
 		break;
 	default:
-		LOG_ERR("i2c: speed above \"fast\" requires manual timing configuration, "
-			"see \"timings\" property of st,stm32-i2c-v2 devicetree binding");
+		LOG_ERR("i2c: %u Hz with a %u Hz peripheral clock requires manual timing "
+			"configuration, see \"timings\" property of st,stm32-i2c-v2 "
+			"devicetree binding", i2c_freq, clock);
 		return -EINVAL;
 	}
 
