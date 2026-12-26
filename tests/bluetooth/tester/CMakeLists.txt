@@ -22,7 +22,9 @@ target_sources(app PRIVATE src/btp_l2cap.c)
 endif()
 
 if(CONFIG_BT_MESH)
-target_sources(app PRIVATE src/btp_mesh.c)
+  target_sources(app PRIVATE src/btp_mesh.c)
+  target_include_directories_ifdef(CONFIG_BT_MESH_COMP_PAGE_2 app PRIVATE src/sensor)
+  target_sources_ifdef(CONFIG_BT_MESH_COMP_PAGE_2 app PRIVATE src/sensor/btp_sensor.c)
 endif()
 
 if(CONFIG_BT_IAS OR CONFIG_BT_IAS_CLIENT)

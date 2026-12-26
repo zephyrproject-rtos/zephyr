@@ -36,6 +36,10 @@
 
 #include "btp/btp.h"
 
+#if defined(CONFIG_BT_MESH_COMP_PAGE_2)
+#include "sensor/btp_sensor.h"
+#endif
+
 #define LOG_MODULE_NAME bttester_mesh
 LOG_MODULE_REGISTER(LOG_MODULE_NAME, CONFIG_BTTESTER_LOG_LEVEL);
 
@@ -1053,8 +1057,8 @@ static const struct bt_mesh_model primary_models[] = {
 	 * within Composition Data Page 0, and their relations must be listed within
 	 * Composition Data Page 1.
 	 */
-	BT_MESH_MODEL(BT_MESH_MODEL_ID_SENSOR_SRV, BT_MESH_MODEL_NO_OPS, NULL, NULL),
-	BT_MESH_MODEL_CB(BT_MESH_MODEL_ID_SENSOR_SETUP_SRV, BT_MESH_MODEL_NO_OPS, NULL, NULL,
+	BT_MESH_MODEL(BT_MESH_MODEL_ID_SENSOR_SRV, tester_sensor_srv_op, NULL, NULL),
+	BT_MESH_MODEL_CB(BT_MESH_MODEL_ID_SENSOR_SETUP_SRV, tester_sensor_setup_srv_op, NULL, NULL,
 			 &sensor_setup_srv_cb),
 #endif
 
@@ -1130,8 +1134,8 @@ static const struct bt_mesh_model primary_models_alt[] = {
 	/* Alternative Models.
 	 * Check the comments in the primary_models[] to know the purpose.
 	 */
-	BT_MESH_MODEL(BT_MESH_MODEL_ID_SENSOR_SRV, BT_MESH_MODEL_NO_OPS, NULL, NULL),
-	BT_MESH_MODEL_CB(BT_MESH_MODEL_ID_SENSOR_SETUP_SRV, BT_MESH_MODEL_NO_OPS, NULL, NULL,
+	BT_MESH_MODEL(BT_MESH_MODEL_ID_SENSOR_SRV, tester_sensor_srv_op, NULL, NULL),
+	BT_MESH_MODEL_CB(BT_MESH_MODEL_ID_SENSOR_SETUP_SRV, tester_sensor_setup_srv_op, NULL, NULL,
 			 &sensor_setup_srv_cb),
 #endif
 
