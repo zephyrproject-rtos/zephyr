@@ -1,0 +1,14 @@
+/*
+ * Copyright (c) 2026 Espressif Systems (Shanghai) Co., Ltd.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/gpio/espressif-esp32-gpio.h>
+
+/ {
+	zephyr,user {
+		filter-gpios = <&gpio0 4 (GPIO_ACTIVE_HIGH | ESP32_GPIO_PIN_GLITCH_FILTER_EN)>;
+		aux-gpios = <&gpio0 5 GPIO_ACTIVE_HIGH>;
+	};
+};
