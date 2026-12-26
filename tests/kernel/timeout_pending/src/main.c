@@ -20,7 +20,7 @@
  * must fire remaining timers in (deadline, insert-seq) order. Min-heap and
  * wheel do not promise that, so those variants only check expiry order.
  */
-#define NUM_TIMEOUTS 256
+#define NUM_TIMEOUTS CONFIG_TEST_NUM_TIMEOUTS
 #define CLUSTER 8
 #define FIRST_DELAY_MIN_TICKS 32
 #define FIRST_DELAY_MS 50

@@ -20,6 +20,21 @@ tests:
   kernel.timer.timeout_pending.wheel:
     extra_configs:
       - CONFIG_TIMEOUT_BACKEND_WHEEL=y
+  # At 32768 ticks/s the first timer lies beyond the wheel's later bands,
+  # so it goes to the distant list with the soon lists empty. The timer
+  # must then still be armed for the next sift. qemu_cortex_m0's 32-bit
+  # nRF TIMER can wait long enough to show a missed arm as a hang; a short
+  # timer such as SysTick wakes the kernel anyway. 64 timers fit its RAM.
+  kernel.timer.timeout_pending.wheel.fast_ticks:
+    min_ram: 16
+    platform_allow:
+      - qemu_cortex_m0
+    integration_platforms:
+      - qemu_cortex_m0
+    extra_configs:
+      - CONFIG_TIMEOUT_BACKEND_WHEEL=y
+      - CONFIG_SYS_CLOCK_TICKS_PER_SEC=32768
+      - CONFIG_TEST_NUM_TIMEOUTS=64
   kernel.timer.timeout_pending.bucket:
     extra_configs:
       - CONFIG_TIMEOUT_BACKEND_BUCKET=y

@@ -455,10 +455,19 @@ static k_spinlock_key_t timeout_wheel_announce_now(k_spinlock_key_t key)
 
 static bool z_timeout_q_insert(struct _timeout *to, k_ticks_t dticks)
 {
+	struct _timeout *first;
+
 	to->dticks = dticks;
 	timeout_wheel_add_timeout(to);
 
-	return to == timeout_wheel_first();
+	/*
+	 * NULL means the next event is the sift, not a timeout. The timer may
+	 * not be armed for it yet (nothing reprograms it until a timeout lands
+	 * in the 'soon' lists), so report a new first event in that case too.
+	 */
+	first = timeout_wheel_first();
+
+	return (first == NULL) || (to == first);
 }
 
 static bool z_timeout_q_remove(struct _timeout *to)
