@@ -217,13 +217,6 @@ static void vrt_assemble_frame(const struct device *dev)
 	SYS_DLIST_FOR_EACH_CONTAINER(&data->ctrl_xfers, tmp, node) {
 		uint8_t idx = get_xfer_ep_idx(tmp->ep);
 
-		/* There could be multiple transfers queued for the same
-		 * endpoint, for now we only allow one to be scheduled per frame.
-		 */
-		if (bm & BIT(idx)) {
-			continue;
-		}
-
 		if (tmp->interval) {
 			if (tmp->start_frame != priv->frame_number) {
 				continue;
@@ -234,15 +227,19 @@ static void vrt_assemble_frame(const struct device *dev)
 				tmp->start_frame, priv->frame_number, tmp->interval);
 		}
 
+		/* There could be multiple transfers queued for the same
+		 * endpoint, for now we only allow one to be scheduled per frame.
+		 * A periodic transfer that is left out, also because the frame
+		 * is full, is due an interval later.
+		 */
+		if ((bm & BIT(idx)) != 0U || n >= FRAME_MAX_TRANSFERS) {
+			continue;
+		}
+
 		bm |= BIT(idx);
 		frame->slots[n].xfer = tmp;
 		sys_dlist_append(&frame->list, &frame->slots[n].node);
 		n++;
-
-		if (n >= FRAME_MAX_TRANSFERS) {
-			/* No more free slots */
-			break;
-		}
 	}
 
 	irq_unlock(key);
