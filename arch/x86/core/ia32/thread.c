@@ -60,15 +60,27 @@ int arch_float_disable(struct k_thread *thread)
 #endif /* CONFIG_LAZY_FPU_SHARING */
 }
 
-extern int z_float_enable(struct k_thread *thread, unsigned int options);
+extern void z_float_enable(struct k_thread *thread, unsigned int options);
 
 int arch_float_enable(struct k_thread *thread, unsigned int options)
 {
 #if defined(CONFIG_LAZY_FPU_SHARING)
-	return z_float_enable(thread, options);
+	/* Reject "options" in 2 scenarios:
+	 * (1) It is equal to 0: z_float_enable() runs with no bits added to user_options.
+	 *     FpCtxInit() is invoked regardless, and if the thread is _current it is made
+	 *     the FPU owner. This results in a thread that owns the FPU but is not tagged
+	 *     as an FP user.
+	 * (2) Bits outside of _FP_USER_MASK are passed by the user
+	 */
+	if ((options == 0U) || ((options & ~_FP_USER_MASK) != 0U)) {
+		return -EINVAL;
+	}
+
+	z_float_enable(thread, options);
+
+	return 0;
 #else
 	ARG_UNUSED(thread);
-	ARG_UNUSED(options);
 	return -ENOTSUP;
 #endif /* CONFIG_LAZY_FPU_SHARING */
 }
