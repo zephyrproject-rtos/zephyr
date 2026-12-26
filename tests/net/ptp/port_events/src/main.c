@@ -1411,6 +1411,31 @@ ZTEST(ptp_port_events, test_disable_resets_pdelay_measurement_state)
 	stop_port_timers(&port);
 }
 
+ZTEST(ptp_port_events, test_disable_releases_all_pending_delay_requests)
+{
+	struct ptp_port port;
+	struct ptp_msg *req;
+
+	init_port(&port, PTP_PS_TIME_RECEIVER);
+	port.port_ds.enable = true;
+	port.state_machine = disabled_state_machine;
+
+	/* Delay_Req messages without a Delay_Resp, for example after a link loss */
+	for (int i = 0; i < 3; i++) {
+		req = ptp_msg_alloc();
+		zassert_not_null(req, "test message pool is empty");
+		sys_slist_append(&port.delay_req_list, &req->node);
+	}
+	msg_unref_calls = 0;
+
+	ptp_port_event_handle(&port, PTP_EVT_DESIGNATED_DISABLED, false);
+
+	zassert_true(sys_slist_is_empty(&port.delay_req_list),
+		     "every pending Delay_Req should be removed");
+	zassert_equal(msg_unref_calls, 3, "every pending Delay_Req should be released");
+	stop_port_timers(&port);
+}
+
 ZTEST(ptp_port_events, test_timer_qualification_timeout)
 {
 	struct ptp_port port;
@@ -1526,6 +1551,83 @@ ZTEST(ptp_port_events, test_timer_time_receiver_delay_success_and_failure)
 	zassert_is_null(sys_slist_peek_head(&port.delay_req_list),
 			"failed delay request should not be tracked");
 	stop_port_timers(&port);
+}
+
+ZTEST(ptp_port_events, test_failed_delay_req_timestamp_removes_only_that_request)
+{
+	struct ptp_port port;
+	struct ptp_msg *first, *second, *third;
+	enum ptp_port_event send_events[3];
+
+	init_port(&port, PTP_PS_TIME_RECEIVER);
+	for (size_t i = 0; i < ARRAY_SIZE(send_events); i++) {
+		atomic_set_bit(&port.timeouts, PTP_PORT_TIMER_DELAY_TO);
+		send_events[i] = ptp_port_timer_event_gen(&port, &port.timers.delay);
+	}
+	/* The port is on the stack: stop its timers before an assert can end the test */
+	stop_port_timers(&port);
+
+	for (size_t i = 0; i < ARRAY_SIZE(send_events); i++) {
+		zassert_equal(send_events[i], PTP_EVT_NONE, "Delay_Req not sent");
+	}
+	zassert_equal(sys_slist_len(&port.delay_req_list), 3, "three Delay_Req should be pending");
+
+	first = CONTAINER_OF(sys_slist_peek_head(&port.delay_req_list), struct ptp_msg, node);
+	second = CONTAINER_OF(sys_slist_peek_next(&first->node), struct ptp_msg, node);
+	third = CONTAINER_OF(sys_slist_peek_next(&second->node), struct ptp_msg, node);
+
+	/* The driver gives no TX timestamp for the second Delay_Req */
+	init_timestamp_msg(PTP_MSG_DELAY_REQ, &port, 0);
+	scripted_timestamp_msg.header.sequence_id = second->header.sequence_id;
+	msg_unref_calls = 0;
+	fire_timestamp_cb(&port, UINT64_MAX, 0);
+
+	zassert_equal(msg_unref_calls, 1,
+		      "only the Delay_Req without a timestamp should be released");
+	zassert_equal_ptr(sys_slist_peek_head(&port.delay_req_list), &first->node,
+			  "first Delay_Req should stay at the head");
+	zassert_equal_ptr(sys_slist_peek_next(&first->node), &third->node,
+			  "second Delay_Req should be unlinked from the list");
+	zassert_equal_ptr(sys_slist_peek_tail(&port.delay_req_list), &third->node,
+			  "third Delay_Req should stay at the tail");
+
+	/* The third Delay_Req still waits for its TX timestamp */
+	zassert_equal(timestamp_unregister_calls, 0,
+		      "the callback should stay registered for the third Delay_Req");
+	init_timestamp_msg(PTP_MSG_DELAY_REQ, &port, 0);
+	scripted_timestamp_msg.header.sequence_id = third->header.sequence_id;
+	fire_timestamp_cb(&port, 5, 60);
+
+	zassert_equal(third->timestamp.host.second, 5, "TX timestamp seconds not stored");
+	zassert_equal(third->timestamp.host.nanosecond, 60, "TX timestamp nanoseconds not stored");
+	zassert_equal(timestamp_unregister_calls, 1,
+		      "the callback should be unregistered after the last Delay_Req");
+}
+
+ZTEST(ptp_port_events, test_failed_timestamp_of_last_delay_req_unregisters_callback)
+{
+	struct ptp_port port;
+	struct ptp_msg *req;
+	enum ptp_port_event send_event;
+
+	init_port(&port, PTP_PS_TIME_RECEIVER);
+	atomic_set_bit(&port.timeouts, PTP_PORT_TIMER_DELAY_TO);
+	send_event = ptp_port_timer_event_gen(&port, &port.timers.delay);
+	/* The port is on the stack: stop its timers before an assert can end the test */
+	stop_port_timers(&port);
+
+	zassert_equal(send_event, PTP_EVT_NONE, "Delay_Req not sent");
+	zassert_equal(sys_slist_len(&port.delay_req_list), 1, "one Delay_Req should be pending");
+	req = CONTAINER_OF(sys_slist_peek_head(&port.delay_req_list), struct ptp_msg, node);
+
+	init_timestamp_msg(PTP_MSG_DELAY_REQ, &port, 0);
+	scripted_timestamp_msg.header.sequence_id = req->header.sequence_id;
+	fire_timestamp_cb(&port, UINT64_MAX, 0);
+
+	zassert_true(sys_slist_is_empty(&port.delay_req_list),
+		     "the Delay_Req without a timestamp should be removed");
+	zassert_equal(timestamp_unregister_calls, 1,
+		      "no Delay_Req waits: the callback should be unregistered");
 }
 
 ZTEST(ptp_port_events, test_management_response_unsupported_id_unrefs_msg)
