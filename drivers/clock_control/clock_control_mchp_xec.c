@@ -52,10 +52,14 @@
  * HW count resolution is 48 MHz.
  * One 32KHz clock pulse = 1464.84 48 MHz counts.
  */
-#define CNT32K_TMIN      1435U
-#define CNT32K_TMAX      1495U
-#define CNT32K_DUTY_MAX  212U
-#define CNT32K_VALID_MIN 4U
+/*
+ * Limits used when the Boot ROM left a limit register at 0 (blank OTP).
+ * They match the values programmed in OTP on production parts.
+ */
+#define CNT32K_TMIN      1391U
+#define CNT32K_TMAX      1539U
+#define CNT32K_DUTY_MAX  220U
+#define CNT32K_VALID_MIN 2U
 
 #define DEST_PLL    0
 #define DEST_PERIPH 1
@@ -540,7 +544,6 @@ static void xec_clkmon_init(const struct device *dev, uint8_t measure_silosc)
 {
 	const struct xec_pcr_config *drvcfg = dev->config;
 	mem_addr_t pcr_base = drvcfg->pcr_base;
-	uint16_t temp = 0;
 
 	/* disable, clear read-only counters, and latched status bits */
 	sys_write32(BIT(XEC_CC_32K_CCR_CLR_POS), pcr_base + XEC_CC_32K_CCR_OFS);
@@ -551,28 +554,32 @@ static void xec_clkmon_init(const struct device *dev, uint8_t measure_silosc)
 		sys_set_bit(pcr_base + XEC_CC_32K_CCR_OFS, XEC_CC_32K_CCR_CLR_POS);
 	}
 
-	temp = sys_read16(pcr_base + XEC_CC_32K_MIN_PER_CNT_OFS);
-	if (temp == 0) {
-		temp = (drvcfg->period_min != 0) ? drvcfg->period_min : CNT32K_TMIN;
-		sys_write16(temp, pcr_base + XEC_CC_32K_MIN_PER_CNT_OFS);
+	/*
+	 * A devicetree limit overrides the value the Boot ROM loaded from OTP.
+	 * Without one, keep the OTP value, or use the default if OTP is blank.
+	 */
+	if (drvcfg->period_min != 0U) {
+		sys_write16(drvcfg->period_min, pcr_base + XEC_CC_32K_MIN_PER_CNT_OFS);
+	} else if (sys_read16(pcr_base + XEC_CC_32K_MIN_PER_CNT_OFS) == 0U) {
+		sys_write16(CNT32K_TMIN, pcr_base + XEC_CC_32K_MIN_PER_CNT_OFS);
 	}
 
-	temp = sys_read16(pcr_base + XEC_CC_32K_MAX_PER_CNT_OFS);
-	if (temp == 0) {
-		temp = (drvcfg->period_max != 0) ? drvcfg->period_max : CNT32K_TMAX;
-		sys_write16(temp, pcr_base + XEC_CC_32K_MAX_PER_CNT_OFS);
+	if (drvcfg->period_max != 0U) {
+		sys_write16(drvcfg->period_max, pcr_base + XEC_CC_32K_MAX_PER_CNT_OFS);
+	} else if (sys_read16(pcr_base + XEC_CC_32K_MAX_PER_CNT_OFS) == 0U) {
+		sys_write16(CNT32K_TMAX, pcr_base + XEC_CC_32K_MAX_PER_CNT_OFS);
 	}
 
-	temp = sys_read16(pcr_base + XEC_CC_32K_MAX_DC_VAR_OFS);
-	if (temp == 0) {
-		temp = (drvcfg->max_dc_va != 0) ? drvcfg->max_dc_va : CNT32K_DUTY_MAX;
-		sys_write16(temp, pcr_base + XEC_CC_32K_MAX_DC_VAR_OFS);
+	if (drvcfg->max_dc_va != 0U) {
+		sys_write16(drvcfg->max_dc_va, pcr_base + XEC_CC_32K_MAX_DC_VAR_OFS);
+	} else if (sys_read16(pcr_base + XEC_CC_32K_MAX_DC_VAR_OFS) == 0U) {
+		sys_write16(CNT32K_DUTY_MAX, pcr_base + XEC_CC_32K_MAX_DC_VAR_OFS);
 	}
 
-	temp = sys_read8(pcr_base + XEC_CC_32K_MIN_VAL_CNT_OFS);
-	if (temp == 0) {
-		temp = (drvcfg->min_valid != 0) ? drvcfg->min_valid : CNT32K_VALID_MIN;
-		sys_write8((uint8_t)temp, pcr_base + XEC_CC_32K_MIN_VAL_CNT_OFS);
+	if (drvcfg->min_valid != 0U) {
+		sys_write8(drvcfg->min_valid, pcr_base + XEC_CC_32K_MIN_VAL_CNT_OFS);
+	} else if (sys_read8(pcr_base + XEC_CC_32K_MIN_VAL_CNT_OFS) == 0U) {
+		sys_write8(CNT32K_VALID_MIN, pcr_base + XEC_CC_32K_MIN_VAL_CNT_OFS);
 	}
 }
 
@@ -1060,6 +1067,18 @@ static struct xec_pcr_data pcr_xec_data;
 
 PINCTRL_DT_INST_DEFINE(0);
 
+/* 0 in the driver configuration means the limit is not set in devicetree */
+BUILD_ASSERT(DT_INST_PROP_OR(0, clk32kmon_period_min, 1) != 0,
+	     "clk32kmon-period-min must not be 0");
+BUILD_ASSERT(DT_INST_PROP_OR(0, clk32kmon_period_max, 1) != 0,
+	     "clk32kmon-period-max must not be 0");
+BUILD_ASSERT(DT_INST_PROP_OR(0, clk32kmon_duty_cycle_var_max, 1) != 0,
+	     "clk32kmon-duty-cycle-var-max must not be 0");
+BUILD_ASSERT(DT_INST_PROP_OR(0, clk32kmon_valid_min, 1) != 0, "clk32kmon-valid-min must not be 0");
+BUILD_ASSERT(DT_INST_PROP_OR(0, clk32kmon_period_min, 0) <
+		     DT_INST_PROP_OR(0, clk32kmon_period_max, UINT16_MAX),
+	     "clk32kmon-period-min must be less than clk32kmon-period-max");
+
 const struct xec_pcr_config pcr_xec_config = {
 	.pcr_base = DT_INST_REG_ADDR_BY_IDX(0, 0),
 	.vbr_base = DT_INST_REG_ADDR_BY_IDX(0, 1),
@@ -1070,10 +1089,10 @@ const struct xec_pcr_config pcr_xec_config = {
 	.xtal_mon_max_ms = (uint16_t)DT_INST_PROP(0, xtal_monitor_max_ms),
 	.pll_lock_timeout_ms =
 		(uint16_t)DT_INST_PROP_OR(0, pll_lock_timeout_ms, XEC_CC_DFLT_PLL_LOCK_WAIT_MS),
-	.period_min = (uint16_t)DT_INST_PROP_OR(0, clk32kmon_period_min, CNT32K_TMIN),
-	.period_max = (uint16_t)DT_INST_PROP_OR(0, clk32kmon_period_max, CNT32K_TMAX),
-	.max_dc_va = (uint16_t)DT_INST_PROP_OR(0, clk32kmon_duty_cycle_var_max, CNT32K_DUTY_MAX),
-	.min_valid = (uint8_t)DT_INST_PROP_OR(0, clk32kmon_valid_min, CNT32K_VAL_MIN),
+	.period_min = (uint16_t)DT_INST_PROP_OR(0, clk32kmon_period_min, 0),
+	.period_max = (uint16_t)DT_INST_PROP_OR(0, clk32kmon_period_max, 0),
+	.max_dc_va = (uint16_t)DT_INST_PROP_OR(0, clk32kmon_duty_cycle_var_max, 0),
+	.min_valid = (uint8_t)DT_INST_PROP_OR(0, clk32kmon_valid_min, 0),
 	.core_clk_div = (uint8_t)DT_INST_PROP_OR(0, core_clock_div, CONFIG_SOC_MEC_PROC_CLK_DIV),
 	.pcr_girq = XEC_PCR_GIRQ_DT(0, 0),
 	.pcr_girq_pos = XEC_PCR_GIRQ_POS_DT(0, 0),

@@ -67,28 +67,28 @@ properties:
 
   clk32kmon-period-min:
     type: int
-    required: true
     description: |
-      32KHz clock monitor minimum valid 32KHz period in 48MHz units
+      32KHz clock monitor minimum valid 32KHz period in 48MHz units.
+      If not set, the value loaded by the Boot ROM from OTP is kept.
 
   clk32kmon-period-max:
     type: int
-    required: true
     description: |
-      32KHz clock monitor maximum valid 32KHz period in 48MHz units
+      32KHz clock monitor maximum valid 32KHz period in 48MHz units.
+      If not set, the value loaded by the Boot ROM from OTP is kept.
 
   clk32kmon-duty-cycle-var-max:
     type: int
-    required: true
     description: |
       Maximum duty cycle variation. Difference in units of 48HMz between
       the measured 32KHz high and low pulse widths.
+      If not set, the value loaded by the Boot ROM from OTP is kept.
 
   clk32kmon-valid-min:
     type: int
-    required: true
     description: |
-      Minimum number of consecutive 32KHz pulses that pass all monitor tests
+      Minimum number of consecutive 32KHz pulses that pass all monitor tests.
+      If not set, the value loaded by the Boot ROM from OTP is kept.
 
   xtal-enable-delay-ms:
     type: int
