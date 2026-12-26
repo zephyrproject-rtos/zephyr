@@ -1,0 +1,41 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig SAMPLE_BT_AUDIO_CAPTURE
+	bool "Shared LE Audio microphone capture helper"
+	depends on LIBLC3 && FPU && BT_ISO_TX
+	depends on I2S && AUDIO_CODEC
+	depends on $(dt_alias_enabled,i2s-rx0) && $(dt_nodelabel_enabled,audio_codec)
+	depends on !SAMPLE_BT_AUDIO_PLAYBACK_SINK_I2S || \
+		SAMPLE_BT_AUDIO_PLAYBACK_CODEC_CLOCK_CONTROLLER
+	help
+	  Encode one I2S microphone channel as a mono LC3 stream. The codec
+	  supplies the clocks for 48 kHz stereo PCM. Buffer mono samples
+	  independently of ISO transmission and send one 10 ms frame per SDU.
+
+if SAMPLE_BT_AUDIO_CAPTURE
+
+config SAMPLE_BT_AUDIO_CAPTURE_I2S_SLOT
+	int "Microphone I2S slot (0 for left, 1 for right)"
+	range 0 1
+	default 0
+
+config SAMPLE_BT_AUDIO_CAPTURE_STACK_SIZE
+	int "Microphone I2S reader thread stack size"
+	default 1024
+
+config SAMPLE_BT_AUDIO_CAPTURE_TX_STACK_SIZE
+	int "LC3 encoder and ISO transmit thread stack size"
+	default 4096
+
+config SAMPLE_BT_AUDIO_BIDIRECTIONAL
+	def_bool SAMPLE_BT_AUDIO_PLAYBACK_SINK_I2S
+	help
+	  Keep the shared codec running when playback stops. liblc3 converts
+	  between each negotiated LC3 rate and the shared 48 kHz PCM rate.
+
+module = SAMPLE_BT_AUDIO_CAPTURE
+module-str = LE Audio capture helper
+source "subsys/logging/Kconfig.template.log_config"
+
+endif # SAMPLE_BT_AUDIO_CAPTURE
