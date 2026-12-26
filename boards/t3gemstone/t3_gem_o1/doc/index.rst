@@ -50,10 +50,111 @@ IRQ and FIQ.
 
 Supported Features
 ******************
-The board configuration supports a console UART via the 40-pin GPIO header.
-Future versions will also support a console over RPmsg.
+The board configuration supports a console UART and an I2C bus on the 40-pin
+header, the MAIN domain GPIO controllers, the on-board I2C and SPI buses
+along with the sensors on them, and a console over RPmsg.
+The GPIO, LED, I2C, SPI and sensor support is described for the MAIN domain
+R5F (``t3_gem_o1/j722s/main_r5f0_0``) only.
 
 .. zephyr:board-supported-hw::
+
+Sharing the SoC with Linux
+--------------------------
+The R5F cores run alongside Linux on the A53 cores, and both sides see the
+same peripherals. The board configuration describes the hardware as it is;
+dividing the peripherals between the two sides is left to the system
+integrator. A controller enabled here has to be released on the Linux side
+first, by disabling the matching node in the Linux devicetree.
+
+Neither a GPIO controller nor a bus can be shared. The GPIO driver resets the
+direction of a whole bank when it initializes the controller, and the I2C and
+SPI drivers soft-reset their controllers, so Zephyr takes every line and every
+transfer of whatever it is given.
+
+These are the nodes the stock Linux image of this board describes:
+
++------------------+----------------------------------------------------------+
+| Node             | What Linux does with it                                  |
++==================+==========================================================+
+| ``main_gpio0_1`` | Names GPIO0_32 ``USB_RST``, the reset of the on-board    |
+|                  | USB hub. The image this board ships with does not claim  |
+|                  | it.                                                      |
++------------------+----------------------------------------------------------+
+| ``main_gpio1_1`` | Drives GPIO1_49 and GPIO1_50, the I/O voltage select and |
+|                  | the supply of the microSD socket, and GPIO1_52 and       |
+|                  | GPIO1_53, the two user LEDs.                             |
++------------------+----------------------------------------------------------+
+| ``main_i2c0``    | Keeps the bus enabled.                                   |
++------------------+----------------------------------------------------------+
+| ``mcu_spi0``     | Keeps the bus enabled and exports its four chip selects  |
+|                  | as ``spidev`` nodes.                                     |
++------------------+----------------------------------------------------------+
+| ``mcu_i2c0``     | Keeps the bus enabled.                                   |
++------------------+----------------------------------------------------------+
+
+``main_gpio1_0``, the controller behind the 40-pin header lines GPIO1_7 to
+GPIO1_18, is named by the Linux devicetree but no line of it is driven.
+
+.. warning::
+
+   The supply and the I/O voltage select of the microSD socket are on
+   ``main_gpio1_1``. Enabling that controller leaves both of them undriven,
+   so a system that boots from the card has to keep the controller on the
+   Linux side.
+
+User LEDs
+---------
+Two user LEDs are connected to the MAIN domain GPIO1 controller. They are
+exposed through the ``led0`` and ``led1`` aliases so that samples such as
+:zephyr:code-sample:`blinky` work out of the box.
+
++-------+-------+----------+-------------+
+| Alias | Color | Pin      | Polarity    |
++=======+=======+==========+=============+
+| led0  | Green | GPIO1_52 | Active high |
++-------+-------+----------+-------------+
+| led1  | Red   | GPIO1_53 | Active low  |
++-------+-------+----------+-------------+
+
+The red LED lights up while its pin is left as an input, which is the state
+the GPIO driver leaves it in until an application configures it. Applications
+that do not drive the red LED should configure it as an inactive output to
+keep it off.
+
+On-board sensors
+----------------
+The sensors of the board are described by the board configuration and can be
+read with the sensor shell or with the generic sensor samples.
+
++-----------+----------------------------------+-------------------------+
+| Sensor    | Measures                         | Connection              |
++===========+==================================+=========================+
+| HDC2010   | Temperature and humidity         | MAIN I2C0, address 0x41 |
++-----------+----------------------------------+-------------------------+
+| LPS22DF   | Pressure and temperature         | MCU SPI0, chip select 1 |
++-----------+----------------------------------+-------------------------+
+| ICM-20948 | Acceleration, angular rate and   | MCU SPI0, chip select 3 |
+|           | magnetic field                   |                         |
++-----------+----------------------------------+-------------------------+
+
+The LPS22DF is given an output data rate of 10 Hz. The part comes out of
+reset powered down and returns zeroes until an output data rate is set,
+either from the devicetree or at runtime.
+
+The magnetometer of the ICM-20948 sits behind an auxiliary I2C bus of the
+part. It is read through that bus and is enabled by default; disable
+:kconfig:option:`CONFIG_ICM20948_MAGN_EN` to leave it powered down. The SPI
+clock of the part must not exceed 7 MHz.
+
+The SPI lines of the ICM-20948 pass through a level shifter whose output
+enable is driven by ``MCU_GPIO0_12``. Linux holds that pin low for as long
+as it is up, so the part only answers while Linux is running. The board
+configuration does not drive the pin itself.
+
+Linux muxes that pad as part of its own ``mcu_spi0`` pin group, so disabling
+``mcu_spi0`` on the Linux side leaves the pad unmuxed and the level shifter
+off. An application that takes over the pin has to apply a pin control state
+for it on ``mcu_gpio0`` as well.
 
 Running Zephyr
 **************
@@ -108,24 +209,59 @@ For the MCU domain Cortex R5F on T3 Gemstone O1:
    :board: t3_gem_o1/j722s/mcu_r5f0_0
    :goals: build
 
-To load the image:
+To load the image, use the remoteproc interface in sysfs. Identify the target
+core first. The MAIN domain R5F is ``78400000.r5f`` and the MCU domain R5F is
+``79000000.r5f``:
 
-| Copy Zephyr image to the /lib/firmware/ directory.
-| ``cp build/zephyr/zephyr.elf /lib/firmware/``
-|
-| Ensure the Core is not running.
-| ``echo stop > /dev/remoteproc/am67a-{main,mcu}-r5f0_0/state``
-|
-| Configuring the image name to the remoteproc module.
-| ``echo zephyr.elf > /dev/remoteproc/am67a-{main,mcu}-r5f0_0/firmware``
-|
-| Once the image name is configured, send the start command.
-| ``echo start > /dev/remoteproc/am67a-{main,mcu}-r5f0_0/state``
+.. code-block:: console
+
+   # grep -H . /sys/class/remoteproc/remoteproc*/name
+   /sys/class/remoteproc/remoteproc2/name:79000000.r5f
+   /sys/class/remoteproc/remoteproc3/name:78400000.r5f
+
+Copy the Zephyr image to ``/lib/firmware/``, point the remoteproc instance at
+it and start the core. Replace ``remoteprocN`` with the instance found above:
+
+.. code-block:: console
+
+   # cp build/zephyr/zephyr.elf /lib/firmware/
+   # echo zephyr.elf > /sys/class/remoteproc/remoteprocN/firmware
+   # echo start > /sys/class/remoteproc/remoteprocN/state
+
+.. warning::
+
+   Do not stop the MAIN domain R5F with ``echo stop``. The core is not
+   given back afterwards: the remoteproc instance refuses to start again
+   and a warm reboot does not recover it, only a power cycle does. To load
+   another image, copy it to ``/lib/firmware/``, reboot the board and start
+   the core again. The MCU domain R5F can be stopped and started freely.
+
+Some distributions expose the same interface under ``/dev/remoteproc/``
+through udev rules, but this is not available on every image.
 
 Console
 -------
 Zephyr on the T3 Gemstone O1 Cortex-R5F uses UART 1 (40-pin GPIO header
 pins 8-TX, 10-RX) as console.
+
+A console over RPmsg is also available and requires no extra cabling. Build
+the :zephyr:code-sample:`openamp-rsc-table` sample, which enables the RPmsg
+shell backend, and load it as described above. The sample names its image
+``zephyr_openamp_rsc_table.elf``, so copy and select that file instead of
+``zephyr.elf``. Once the core is running, Linux creates the corresponding
+rpmsg channels:
+
+.. code-block:: console
+
+   $ ls /sys/bus/rpmsg/devices/
+   virtio1.rpmsg-client-sample.-1.1025
+   virtio1.rpmsg-tty.-1.1024
+   virtio1.rpmsg-tty.-1.1026
+
+The Zephyr shell is the ``rpmsg-tty`` channel at address 1024 and prints the
+``ipc:~$`` prompt. The channel at 1026 belongs to the sample and answers each
+message with a ``TTY 0x0402:`` prefix. With the ``rpmsg_tty`` driver loaded,
+each channel appears as a ``/dev/ttyRPMSG*`` device.
 
 Debugging
 ---------
