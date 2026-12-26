@@ -30,4 +30,11 @@ config TEST_DISABLE_ON_SYSWQ
 	  no TX processor thread. The configuration is there for that test
 	  alone: the system workqueue has to run above the Bluetooth workqueue.
 
+config TEST_PAST
+	bool "Run only the tests of periodic advertising sync transfer"
+	help
+	  Run only the tests of periodic advertising sync transfer, which need
+	  a connection. The test controller then does not support extended
+	  advertising, so that the connection is made as in the other tests.
+
 source "Kconfig.zephyr"
