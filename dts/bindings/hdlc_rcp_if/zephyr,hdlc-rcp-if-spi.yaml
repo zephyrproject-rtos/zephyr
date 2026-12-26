@@ -3,7 +3,7 @@
 
 description: SPI HDLC RCP interface node
 
-compatible: "spi,hdlc-rcp-if"
+compatible: "zephyr,hdlc-rcp-if-spi"
 
 include: [spi-device.yaml, hdlc-rcp-if.yaml]
 

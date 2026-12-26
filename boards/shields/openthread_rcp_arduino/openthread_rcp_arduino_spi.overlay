@@ -20,7 +20,7 @@
 	status = "okay";
 
 	hdlc_rcp_if: hdlc_rcp_if@0 {
-		compatible = "spi,hdlc-rcp-if";
+		compatible = "zephyr,hdlc-rcp-if-spi";
 		reg = <0>;
 
 		spi-max-frequency = <1000000>; /* 1 MHz to support most devices */
