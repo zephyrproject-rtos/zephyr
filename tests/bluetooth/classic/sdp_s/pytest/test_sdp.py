@@ -9,6 +9,7 @@ from bumble.core import (
     BT_BR_EDR_TRANSPORT,
     BT_L2CAP_PROTOCOL_ID,
     BT_OBEX_PROTOCOL_ID,
+    BT_RFCOMM_PROTOCOL_ID,
     BT_SERIAL_PORT_SERVICE,
     CommandTimeoutError,
     DeviceClass,
@@ -313,6 +314,19 @@ async def br_connect(hci_port, shell, address) -> None:
                         profile_found = True
                 if service_record_handle == service_record_handles[-1]:
                     assert profile_found is True
+
+            logger.info("<<< 13 List all services with L2CAP and RFCOMM protocols")
+            search_result = await sdp_client.search_services(
+                [BT_L2CAP_PROTOCOL_ID, BT_RFCOMM_PROTOCOL_ID]
+            )
+            assert search_result == service_record_handles
+
+            logger.info("<<< 14 List all services with L2CAP and OBEX protocols")
+            for pattern in (
+                [BT_L2CAP_PROTOCOL_ID, BT_OBEX_PROTOCOL_ID],
+                [BT_OBEX_PROTOCOL_ID, BT_L2CAP_PROTOCOL_ID],
+            ):
+                assert await sdp_client.search_services(pattern) == []
 
 
 async def sdp_discover_with_range(hci_port, shell, address) -> None:
