@@ -21,11 +21,20 @@ static const struct device *const devb = DEVICE_DT_GET(TEST_DEVB);
 static const struct device *devc;
 static int testing_domain_on_notitication;
 static int testing_domain_off_notitication;
+static const struct device *resume_failure_domain;
+static const struct device *suspend_failure_domain;
+static bool fail_after_domain_notification;
 
 static int domain_pm_action(const struct device *dev,
 	enum pm_device_action action)
 {
+	bool fail = (action == PM_DEVICE_ACTION_RESUME && dev == resume_failure_domain) ||
+		    (action == PM_DEVICE_ACTION_SUSPEND && dev == suspend_failure_domain);
 	int rc = 0;
+
+	if (fail && !fail_after_domain_notification) {
+		return -EIO;
+	}
 
 	switch (action) {
 	case PM_DEVICE_ACTION_RESUME:
@@ -43,7 +52,7 @@ static int domain_pm_action(const struct device *dev,
 		rc = -ENOTSUP;
 	}
 
-	return rc;
+	return fail ? -EIO : rc;
 
 }
 
@@ -253,6 +262,51 @@ PM_DEVICE_DT_DEFINE(TEST_DEV_BALANCED, deva_pm_action);
 DEVICE_DT_DEFINE(TEST_DEV_BALANCED, NULL, PM_DEVICE_DT_GET(TEST_DEV_BALANCED),
 		 NULL, NULL, POST_KERNEL, 20, NULL);
 
+ZTEST(power_domain_1cpu, test_disable_retains_parent_until_enable)
+{
+	const bool has_domain = IS_ENABLED(CONFIG_PM_DEVICE_POWER_DOMAIN);
+	const struct device *other_domain = DEVICE_DT_GET(TEST_DOMAIN_BALANCED);
+
+	pm_device_init_suspended(domain);
+	pm_device_init_suspended(deva);
+	zassert_ok(pm_device_runtime_enable(domain));
+	zassert_ok(pm_device_runtime_enable(deva));
+	zassert_ok(pm_device_runtime_get(deva));
+	zassert_ok(pm_device_runtime_put(deva));
+
+	/* Switch modes first without a claim, then with an existing claim. */
+	for (int usage = 0; usage <= 1; usage++) {
+		if (usage != 0) {
+			zassert_ok(pm_device_runtime_get(deva));
+		}
+		zassert_ok(pm_device_runtime_disable(deva));
+		zassert_ok(pm_device_runtime_disable(deva));
+		zassert_false(pm_device_runtime_is_enabled(deva));
+		assert_state(deva, PM_DEVICE_STATE_ACTIVE);
+
+		if (has_domain) {
+			zassert_true(pm_device_is_powered(deva));
+			zassert_equal(pm_device_runtime_usage(domain), 1);
+			zassert_equal(pm_device_power_domain_remove(deva, domain), -EBUSY);
+			zassert_equal(pm_device_power_domain_add(deva, other_domain), -EBUSY);
+		}
+
+		zassert_ok(pm_device_runtime_get(deva));
+		zassert_ok(pm_device_runtime_put(deva));
+		assert_state(deva, PM_DEVICE_STATE_ACTIVE);
+		zassert_ok(pm_device_runtime_enable(deva));
+		zassert_equal(pm_device_runtime_usage(deva), 0);
+		if (has_domain) {
+			zassert_equal(pm_device_runtime_usage(domain), 0);
+			assert_state(domain, PM_DEVICE_STATE_SUSPENDED);
+			zassert_ok(pm_device_power_domain_remove(deva, domain));
+			zassert_ok(pm_device_power_domain_add(deva, domain));
+		} else {
+			assert_state(deva, PM_DEVICE_STATE_SUSPENDED);
+		}
+	}
+}
+
 /**
  * @brief Test power domain requests are balanced
  *
@@ -299,6 +353,19 @@ ZTEST(power_domain_1cpu, test_power_domain_device_balanced)
 
 	pm_device_state_get(balanced_domain, &state);
 	zassert_equal(state, PM_DEVICE_STATE_ACTIVE);
+
+	/* Only child references prevent disabling a domain. */
+	zassert_ok(pm_device_runtime_disable(balanced_domain));
+	zassert_ok(pm_device_runtime_enable(balanced_domain));
+
+	zassert_ok(pm_device_runtime_get(balanced_domain));
+	zassert_ok(pm_device_runtime_enable(dev));
+	zassert_ok(pm_device_runtime_get(dev));
+	zassert_equal(pm_device_runtime_disable(balanced_domain), -EBUSY);
+	zassert_ok(pm_device_runtime_put(dev));
+	zassert_equal(pm_device_runtime_usage(balanced_domain), 1);
+	zassert_ok(pm_device_runtime_disable(balanced_domain));
+	zassert_ok(pm_device_runtime_enable(balanced_domain));
 }
 
 
@@ -606,12 +673,39 @@ ZTEST(power_domain_1cpu, test_runtime_calls_waiting_on_disable)
 	}
 }
 
+ZTEST(power_domain_1cpu, test_runtime_parent_disabled_during_child_claim)
+{
+	struct runtime_call calls[] = {
+		{ .call = pm_device_runtime_disable, .dev = domain_async },
+		{ .call = pm_device_runtime_disable, .dev = dev_async },
+	};
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PM_DEVICE_POWER_DOMAIN);
+
+	pm_device_init_suspended(domain_async);
+	pm_device_init_suspended(dev_async);
+	zassert_ok(pm_device_runtime_enable(domain_async));
+	zassert_ok(pm_device_runtime_enable(dev_async));
+
+	run_runtime_calls_during_disable(calls, ARRAY_SIZE(calls));
+	zassert_ok(calls[0].ret);
+	zexpect_equal(calls[1].ret, -EAGAIN);
+	zassert_true(pm_device_runtime_is_enabled(dev_async));
+	zexpect_false(atomic_test_bit(&dev_async->pm_base->flags, PM_DEVICE_FLAG_PD_CLAIMED));
+
+	zassert_ok(pm_device_runtime_enable(domain_async));
+	zassert_ok(pm_device_runtime_get(dev_async));
+	zassert_ok(pm_device_runtime_put(dev_async));
+	zassert_equal(pm_device_runtime_usage(domain_async), 0);
+}
+
 ZTEST(power_domain_1cpu, test_runtime_get_while_parent_disables)
 {
 	struct runtime_call calls[] = {
 		{ .call = pm_device_runtime_disable, .dev = domain_async },
 		{ .call = pm_device_runtime_get, .dev = dev_async },
 	};
+	int ret;
 
 	Z_TEST_SKIP_IFNDEF(CONFIG_PM_DEVICE_POWER_DOMAIN);
 
@@ -624,21 +718,33 @@ ZTEST(power_domain_1cpu, test_runtime_get_while_parent_disables)
 	zassert_ok(calls[0].ret);
 	zassert_ok(calls[1].ret);
 	zassert_equal(pm_device_runtime_usage(dev_async), 1);
-	zexpect_false(atomic_test_bit(&dev_async->pm_base->flags, PM_DEVICE_FLAG_PD_CLAIMED),
-		      "a no-op parent get must not claim a reference");
 
-	zassert_ok(pm_device_runtime_put(dev_async));
+	zassert_ok(pm_device_runtime_disable(dev_async));
+	ret = pm_device_power_domain_remove(dev_async, domain_async);
+	zexpect_ok(ret, "get on the disabled parent did not acquire a reference");
+	if (ret == 0) {
+		zassert_ok(pm_device_power_domain_add(dev_async, domain_async));
+	}
+	zassert_ok(pm_device_runtime_enable(dev_async));
 	zassert_ok(pm_device_runtime_enable(domain_async));
 }
 
 #define TEST_DOMAIN_RESUME_FAIL DT_NODELABEL(test_domain_resume_fail)
 #define TEST_DEV_RESUME_FAIL    DT_NODELABEL(test_dev_resume_fail)
 
+static bool fail_child_action;
+static enum pm_device_action child_failed_action;
+static unsigned int child_turn_on_count;
+
 static int resume_fail_pm_action(const struct device *dev, enum pm_device_action pm_action)
 {
 	ARG_UNUSED(dev);
 
-	return (pm_action == PM_DEVICE_ACTION_RESUME) ? -EIO : 0;
+	if (pm_action == PM_DEVICE_ACTION_TURN_ON) {
+		child_turn_on_count++;
+	}
+
+	return (fail_child_action && pm_action == child_failed_action) ? -EIO : 0;
 }
 
 PM_DEVICE_DT_DEFINE(TEST_DOMAIN_RESUME_FAIL, domain_pm_action,
@@ -659,6 +765,7 @@ ZTEST(power_domain_1cpu, test_power_domain_resume_failure)
 	const struct device *resume_fail_domain = DEVICE_DT_GET(TEST_DOMAIN_RESUME_FAIL);
 	const struct device *dev = DEVICE_DT_GET(TEST_DEV_RESUME_FAIL);
 	enum pm_device_state state;
+	int ret;
 
 	Z_TEST_SKIP_IFNDEF(CONFIG_PM_DEVICE_POWER_DOMAIN);
 
@@ -667,13 +774,329 @@ ZTEST(power_domain_1cpu, test_power_domain_resume_failure)
 	zassert_ok(pm_device_runtime_enable(resume_fail_domain));
 	zassert_ok(pm_device_runtime_enable(dev));
 
-	zassert_equal(pm_device_runtime_get(dev), -EIO);
+	child_failed_action = PM_DEVICE_ACTION_RESUME;
+	fail_child_action = true;
+	ret = pm_device_runtime_get(dev);
+	fail_child_action = false;
+	zassert_equal(ret, -EIO);
 
 	/* The domain claimed for the failed resume should be released */
 	zassert_false(atomic_test_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_PD_CLAIMED));
 	zassert_equal(pm_device_runtime_usage(resume_fail_domain), 0);
 	pm_device_state_get(resume_fail_domain, &state);
 	zassert_equal(state, PM_DEVICE_STATE_SUSPENDED);
+}
+
+ZTEST(power_domain_1cpu, test_runtime_mode_switch_failures_can_retry)
+{
+	const bool has_domain = IS_ENABLED(CONFIG_PM_DEVICE_POWER_DOMAIN);
+	const struct device *parent = DEVICE_DT_GET(TEST_DOMAIN_RESUME_FAIL);
+	const struct device *child = DEVICE_DT_GET(TEST_DEV_RESUME_FAIL);
+	int ret;
+
+	pm_device_init_suspended(parent);
+	pm_device_init_suspended(child);
+	zassert_ok(pm_device_runtime_enable(parent));
+	zassert_ok(pm_device_runtime_enable(child));
+
+	if (has_domain) {
+		resume_failure_domain = parent;
+		ret = pm_device_runtime_disable(child);
+		resume_failure_domain = NULL;
+		zassert_equal(ret, -EIO);
+		zassert_true(pm_device_runtime_is_enabled(child));
+		zassert_equal(pm_device_runtime_usage(parent), 0);
+	}
+
+	child_failed_action = PM_DEVICE_ACTION_RESUME;
+	fail_child_action = true;
+	ret = pm_device_runtime_disable(child);
+	fail_child_action = false;
+	zassert_equal(ret, -EIO);
+	zassert_equal(pm_device_runtime_usage(child), 0);
+	zassert_equal(pm_device_runtime_usage(parent), 0);
+
+	if (has_domain) {
+		/* Even if rollback fails, the retry must reuse the outstanding claim. */
+		suspend_failure_domain = parent;
+		fail_child_action = true;
+		ret = pm_device_runtime_disable(child);
+		fail_child_action = false;
+		suspend_failure_domain = NULL;
+		zassert_equal(ret, -EIO);
+		zassert_equal(pm_device_runtime_usage(child), 0);
+		zassert_equal(pm_device_runtime_usage(parent), 1);
+	}
+
+	zassert_ok(pm_device_runtime_disable(child));
+	zassert_false(pm_device_runtime_is_enabled(child));
+	assert_state(child, PM_DEVICE_STATE_ACTIVE);
+	child_failed_action = PM_DEVICE_ACTION_SUSPEND;
+	fail_child_action = true;
+	ret = pm_device_runtime_enable(child);
+	fail_child_action = false;
+	zassert_equal(ret, -EIO);
+	zassert_false(pm_device_runtime_is_enabled(child));
+	assert_state(child, PM_DEVICE_STATE_ACTIVE);
+
+	if (has_domain) {
+		zassert_equal(pm_device_runtime_usage(parent), 1);
+		suspend_failure_domain = parent;
+		ret = pm_device_runtime_enable(child);
+		suspend_failure_domain = NULL;
+		zassert_equal(ret, -EIO);
+		zassert_false(pm_device_runtime_is_enabled(child));
+		assert_state(child, PM_DEVICE_STATE_ACTIVE);
+		zassert_equal(pm_device_runtime_usage(parent), 1);
+	}
+
+	zassert_ok(pm_device_runtime_enable(child));
+	zassert_equal(pm_device_runtime_usage(child), 0);
+	zassert_equal(pm_device_runtime_usage(parent), 0);
+}
+
+ZTEST(power_domain_1cpu, test_runtime_claim_blocks_stale_detach)
+{
+	const struct device *child = DEVICE_GET(devc);
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PM_DEVICE_POWER_DOMAIN);
+
+	pm_device_init_suspended(domain_async);
+	pm_device_init_suspended(child);
+	zassert_ok(pm_device_runtime_enable(domain_async));
+	zassert_ok(pm_device_runtime_enable(child));
+	zassert_ok(pm_device_power_domain_add(child, domain));
+	zassert_ok(pm_device_power_domain_add(child, domain_async));
+	zassert_ok(pm_device_runtime_disable(child));
+
+	zexpect_equal(pm_device_power_domain_remove(child, domain), -EBUSY);
+	zassert_ok(pm_device_runtime_enable(child));
+	zassert_equal(pm_device_runtime_usage(domain_async), 0);
+
+	zassert_ok(pm_device_power_domain_remove(child, domain));
+	zassert_ok(pm_device_power_domain_remove(child, domain_async));
+}
+
+ZTEST(power_domain_1cpu, test_runtime_power_on_failure_can_retry)
+{
+	const struct device *parent = DEVICE_DT_GET(TEST_DOMAIN_RESUME_FAIL);
+	const struct device *child = DEVICE_DT_GET(TEST_DEV_RESUME_FAIL);
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PM_DEVICE_POWER_DOMAIN);
+
+	for (int notify = 1; notify >= 0; notify--) {
+		int ret;
+
+		pm_device_init_suspended(parent);
+		pm_device_init_off(child);
+		zassert_ok(pm_device_runtime_enable(parent));
+		zassert_ok(pm_device_runtime_enable(child));
+		child_turn_on_count = 0;
+		child_failed_action = PM_DEVICE_ACTION_TURN_ON;
+		fail_child_action = true;
+		suspend_failure_domain = parent;
+		fail_after_domain_notification = notify != 0;
+		ret = pm_device_runtime_disable(child);
+		fail_child_action = false;
+		suspend_failure_domain = NULL;
+		fail_after_domain_notification = false;
+
+		zassert_equal(ret, -EAGAIN);
+		zassert_equal(pm_device_runtime_usage(child), 0);
+		zassert_equal(pm_device_runtime_usage(parent), 1);
+		assert_state(child, notify ? PM_DEVICE_STATE_OFF : PM_DEVICE_STATE_SUSPENDED);
+
+		if (notify) {
+			/* Another user can keep the domain active without powering on the child. */
+			zassert_ok(pm_device_runtime_get(parent));
+			zassert_equal(pm_device_runtime_get(child), -EAGAIN);
+			assert_state(child, PM_DEVICE_STATE_OFF);
+			zassert_equal(pm_device_runtime_usage(child), 0);
+			zassert_equal(pm_device_runtime_usage(parent), 1);
+			zassert_ok(pm_device_runtime_put(parent));
+
+			zassert_ok(pm_device_runtime_get(child));
+		}
+		zassert_ok(pm_device_runtime_disable(child));
+		assert_state(child, PM_DEVICE_STATE_ACTIVE);
+		zassert_equal(child_turn_on_count, 2, "must power on before resuming the child");
+		zassert_equal(pm_device_runtime_usage(parent), 1);
+		zassert_ok(pm_device_runtime_enable(child));
+		zassert_equal(pm_device_runtime_usage(parent), 0);
+	}
+}
+
+ZTEST(power_domain_1cpu, test_runtime_reenable_nested_domain_failure)
+{
+	const struct device *parent = DEVICE_DT_GET(TEST_DOMAIN_RESUME_FAIL);
+	const struct device *child = DEVICE_DT_GET(TEST_DEV_RESUME_FAIL);
+	enum pm_device_state state;
+	int get_ret;
+	int ret;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PM_DEVICE_POWER_DOMAIN);
+
+	pm_device_init_suspended(domain);
+	pm_device_init_suspended(parent);
+	pm_device_init_suspended(child);
+	zassert_ok(pm_device_runtime_enable(domain));
+	zassert_ok(pm_device_runtime_enable(parent));
+	zassert_ok(pm_device_runtime_enable(child));
+	zassert_ok(pm_device_power_domain_add(parent, domain));
+	zassert_ok(pm_device_runtime_get(child));
+	zassert_ok(pm_device_runtime_disable(child));
+
+	suspend_failure_domain = domain;
+	ret = pm_device_runtime_enable(child);
+	suspend_failure_domain = NULL;
+
+	zassert_equal(ret, -EIO);
+	zassert_false(pm_device_runtime_is_enabled(child));
+	assert_state(child, PM_DEVICE_STATE_ACTIVE);
+	zassert_equal(pm_device_runtime_usage(parent), 1);
+	zassert_equal(pm_device_runtime_usage(domain), 1);
+
+	suspend_failure_domain = domain;
+	resume_failure_domain = parent;
+	ret = pm_device_runtime_enable(child);
+	suspend_failure_domain = NULL;
+	get_ret = pm_device_runtime_get(parent);
+	resume_failure_domain = NULL;
+
+	zassert_equal(ret, -EIO);
+	zassert_false(pm_device_runtime_is_enabled(child));
+	assert_state(parent, PM_DEVICE_STATE_SUSPENDED);
+	zexpect_equal(get_ret, -EIO, "get must report the parent resume failure");
+	zexpect_equal(pm_device_runtime_usage(parent), 1);
+	zexpect_equal(pm_device_runtime_usage(domain), 1);
+	if (get_ret == 0) {
+		zassert_ok(pm_device_runtime_put(parent));
+	}
+
+	zassert_ok(pm_device_runtime_get(parent));
+	zassert_ok(pm_device_state_get(parent, &state));
+	zexpect_equal(state, PM_DEVICE_STATE_ACTIVE, "get must resume the parent");
+	zexpect_equal(pm_device_runtime_usage(parent), 2);
+	zexpect_equal(pm_device_runtime_usage(domain), 1);
+	zassert_ok(pm_device_runtime_put(parent));
+
+	zassert_ok(pm_device_runtime_enable(child));
+	zassert_equal(pm_device_runtime_usage(parent), 0);
+	zassert_equal(pm_device_runtime_usage(domain), 0);
+	zassert_ok(pm_device_power_domain_remove(parent, domain));
+}
+
+ZTEST(power_domain_1cpu, test_runtime_resume_nested_domain_failure_can_retry)
+{
+	const struct device *parent = DEVICE_DT_GET(TEST_DOMAIN_RESUME_FAIL);
+	const struct device *child = DEVICE_DT_GET(TEST_DEV_RESUME_FAIL);
+	int get_ret;
+	int ret;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PM_DEVICE_POWER_DOMAIN);
+
+	pm_device_init_suspended(domain);
+	pm_device_init_suspended(parent);
+	pm_device_init_suspended(child);
+	zassert_ok(pm_device_runtime_enable(domain));
+	zassert_ok(pm_device_runtime_enable(parent));
+	zassert_ok(pm_device_runtime_enable(child));
+	zassert_ok(pm_device_power_domain_add(parent, domain));
+
+	resume_failure_domain = parent;
+	suspend_failure_domain = domain;
+	ret = pm_device_runtime_disable(child);
+	zexpect_equal(pm_device_runtime_usage(domain), 1);
+	get_ret = pm_device_runtime_get(child);
+	resume_failure_domain = NULL;
+	suspend_failure_domain = NULL;
+
+	zassert_equal(ret, -EIO);
+	zassert_equal(get_ret, -EIO);
+	zassert_equal(pm_device_runtime_usage(child), 0);
+	zassert_equal(pm_device_runtime_usage(parent), 0);
+	zassert_equal(pm_device_runtime_usage(domain), 1);
+	zassert_equal(pm_device_runtime_disable(domain), -EBUSY);
+
+	zassert_ok(pm_device_runtime_disable(child));
+	zexpect_equal(pm_device_runtime_usage(domain), 1, "retry must reuse the reference");
+	zassert_ok(pm_device_runtime_enable(child));
+	zexpect_equal(pm_device_runtime_usage(parent), 0);
+	zexpect_equal(pm_device_runtime_usage(domain), 0, "grandparent reference leaked");
+	zassert_ok(pm_device_power_domain_remove(parent, domain));
+}
+
+ZTEST(power_domain_1cpu, test_runtime_rejects_disabling_claimed_domain)
+{
+	const struct device *parent = DEVICE_DT_GET(TEST_DOMAIN_RESUME_FAIL);
+	const struct device *child = DEVICE_DT_GET(TEST_DEV_RESUME_FAIL);
+	int ret;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PM_DEVICE_POWER_DOMAIN);
+
+	pm_device_init_suspended(parent);
+	pm_device_init_suspended(child);
+	zassert_ok(pm_device_runtime_enable(parent));
+	zassert_ok(pm_device_runtime_enable(child));
+
+	/* The first child reference may be acquired while the domain is already active. */
+	zassert_ok(pm_device_runtime_get(parent));
+	zassert_ok(pm_device_runtime_disable(child));
+	zassert_ok(pm_device_runtime_put(parent));
+	zassert_equal(pm_device_runtime_usage(parent), 1);
+
+	zexpect_equal(pm_device_runtime_disable(parent), -EBUSY);
+	zassert_true(pm_device_runtime_is_enabled(parent));
+	zassert_equal(pm_device_runtime_usage(parent), 1);
+	assert_state(parent, PM_DEVICE_STATE_ACTIVE);
+
+	zassert_ok(pm_device_runtime_enable(child));
+	zassert_equal(pm_device_runtime_usage(parent), 0);
+	zassert_ok(pm_device_runtime_disable(parent));
+	zassert_false(pm_device_runtime_is_enabled(parent));
+
+	zassert_ok(pm_device_runtime_get(child));
+	zassert_ok(pm_device_runtime_disable(child));
+	ret = pm_device_power_domain_remove(child, parent);
+	zexpect_ok(ret);
+	if (ret == 0) {
+		zassert_ok(pm_device_power_domain_add(child, parent));
+	}
+	zassert_ok(pm_device_runtime_enable(child));
+	zassert_ok(pm_device_runtime_enable(parent));
+}
+
+ZTEST(power_domain_1cpu, test_runtime_failed_put_drops_child_ownership)
+{
+	const struct device *parent = DEVICE_DT_GET(TEST_DOMAIN_RESUME_FAIL);
+	const struct device *child = DEVICE_DT_GET(TEST_DEV_RESUME_FAIL);
+	int ret;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PM_DEVICE_POWER_DOMAIN);
+
+	pm_device_init_suspended(parent);
+	pm_device_init_suspended(child);
+	zassert_ok(pm_device_runtime_enable(parent));
+	zassert_ok(pm_device_runtime_enable(child));
+	zassert_ok(pm_device_runtime_get(child));
+
+	fail_after_domain_notification = true;
+	suspend_failure_domain = parent;
+	ret = pm_device_runtime_put(child);
+	suspend_failure_domain = NULL;
+	fail_after_domain_notification = false;
+
+	zexpect_equal(ret, IS_ENABLED(CONFIG_TEST_PM_DEVICE_ISR_SAFE) ? -EIO : 0);
+	zexpect_equal(pm_device_runtime_usage(child), 0);
+	assert_state(child, PM_DEVICE_STATE_OFF);
+	zassert_equal(pm_device_runtime_usage(parent), 1);
+	ret = pm_device_runtime_disable(parent);
+	zexpect_ok(ret);
+	if (ret == 0) {
+		zassert_ok(pm_device_runtime_enable(parent));
+	} else {
+		zassert_ok(pm_device_runtime_put(parent));
+	}
 }
 
 ZTEST(power_domain_1cpu, test_on_power_domain)
