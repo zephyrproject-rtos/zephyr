@@ -211,7 +211,7 @@ BUILD_ASSERT(DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT) > 0,
 		.power_gpios = GPIO_DT_SPEC_INST_GET_OR(inst, power_gpios, {}),		\
 	};										\
 	DEVICE_DT_INST_DEFINE(inst,							\
-			      &adc_vbus_init,						\
+			      adc_vbus_init,						\
 			      NULL,							\
 			      &drv_data_##inst,						\
 			      &drv_config_##inst,					\

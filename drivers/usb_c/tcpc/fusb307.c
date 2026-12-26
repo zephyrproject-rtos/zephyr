@@ -734,7 +734,7 @@ static int fusb307_dev_init(const struct device *dev)
 		.transmit_retries = DT_PROP(DT_DRV_INST(inst), transmit_retries),                  \
 		VCONN_DISC_GPIO(DT_DRV_INST(inst)),                                                \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(inst, &fusb307_dev_init, NULL, &drv_data_fusb307##inst,              \
+	DEVICE_DT_INST_DEFINE(inst, fusb307_dev_init, NULL, &drv_data_fusb307##inst,               \
 			      &drv_cfg_fusb307##inst, POST_KERNEL, CONFIG_USBC_TCPC_INIT_PRIORITY, \
 			      &fusb307_driver_api);
 
