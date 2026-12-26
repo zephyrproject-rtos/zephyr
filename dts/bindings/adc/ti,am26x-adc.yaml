@@ -1,0 +1,59 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Texas Instruments Incorporated
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  TI 12-bit SAR ADC with 16 start-of-conversion (SOC) slots, found on the
+  AM26x devices (CONTROLSS ADC0 to ADC2).
+
+compatible: "ti,am26x-adc"
+
+include: [adc-controller.yaml, mux-consumer.yaml]
+
+properties:
+  reg:
+    required: true
+
+  reg-names:
+    required: true
+    description: |
+      Must be "ctrl" and "result", in any order.
+
+  interrupts:
+    required: true
+    description: |
+      ADCINT1 interrupt line, as routed to the interrupt controller. It
+      signals the end of the last conversion of a sequence.
+
+  mux-states:
+    required: true
+    description: |
+      INTXBAR output and group that carry the ADCINT1 signal of this ADC to
+      the interrupt controller, with ADCINT1 as the source.
+
+  clocks:
+    required: true
+    description: |
+      The acquisition window is expressed in cycles of this clock.
+
+  ti,clk-prescale:
+    type: int
+    default: 6
+    enum: [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    description: |
+      Value of the ADCCTL2.PRESCALE field, which sets the ADC conversion clock
+      as a division of the input clock: 0 divides by 1, 2 by 2, 3 by 2.5, 4 by
+      3 and so on in steps of 0.5 up to 15 for 8.5. The resulting ADC clock
+      must not exceed 66.67 MHz unless the device data sheet allows it.
+
+  ti,instance:
+    type: int
+    required: true
+    enum: [0, 1, 2]
+    description: |
+      Index of the ADC instance (ADC0, ADC1 or ADC2).
+
+  "#io-channel-cells":
+    const: 1
+
+io-channel-cells:
+  - input

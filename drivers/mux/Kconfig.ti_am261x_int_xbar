@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 Texas Instruments Incorporated
+# SPDX-License-Identifier: Apache-2.0
+
+config MUX_TI_AM261X_INT_XBAR
+	bool "TI AM261x INTXBAR driver"
+	default y
+	depends on DT_HAS_TI_AM261X_INT_XBAR_ENABLED
+	help
+	  Enable the driver for the CONTROLSS interrupt crossbar of the TI
+	  AM261x devices, which routes peripheral interrupts.

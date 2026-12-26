@@ -4,6 +4,7 @@
 set(K3_COMMON_DIR ${ZEPHYR_BASE}/soc/ti/k3/common)
 
 zephyr_include_directories(
+  ${CMAKE_CURRENT_SOURCE_DIR}/include
   ${K3_COMMON_DIR}/cortex_r
   ${K3_COMMON_DIR}/peripherals
 )
