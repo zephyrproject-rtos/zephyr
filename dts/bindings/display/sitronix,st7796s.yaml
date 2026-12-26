@@ -9,7 +9,7 @@ description: |
 
 compatible: "sitronix,st7796s"
 
-include: [mipi-dbi-spi-device.yaml, display-controller.yaml]
+include: "sitronix,st77xx-common.yaml"
 
 properties:
   frmctl1:
@@ -90,14 +90,14 @@ properties:
 
   madctl:
     type: int
-    default: 0x0
     description: |
-       Memory data access control value. This controls the panel color format,
-       as well as rotation settings.
+      Raw memory data access control value. When present it is written as
+      is and rotation, the mirror, red-blue-swap and refresh properties are ignored.
+      Use those properties instead.
 
   color-invert:
     type: boolean
-    description: When present, inverts display colors
+    description: Use display-inversion instead.
 
   invert-mode:
     type: string
