@@ -500,6 +500,12 @@ Libraries / Subsystems
     portable PMU discovery, with Arm64 PMUv3 support. Applications can enumerate each CPU's
     supported events without disturbing measurements and collect grouped counters across CPUs.
 
+* Poweroff
+
+  * :c:func:`sys_poweroff` calls a new weak :c:func:`z_sys_pre_poweroff` hook before interrupts are
+    locked, so SoCs can run shutdown steps that need thread context (for example coordinating
+    another core or external power control). The default implementation is empty.
+
 * PTP Clock
 
   * :c:func:`ptp_clock_adjust_rate` adjusts the clock rate by an offset in scaled parts per
