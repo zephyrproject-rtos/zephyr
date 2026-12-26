@@ -20,6 +20,7 @@ properties:
 
   madctl:
     type: int
+    deprecated: true
     description: |
       Raw memory data access control value. When present it is written as
       is and rotation, the mirror, red-blue-swap and refresh properties are ignored.
@@ -104,6 +105,7 @@ properties:
 
   inversion-on:
     type: boolean
+    deprecated: true
     description: Use display-inversion instead.
 
   rgb-is-inverted:

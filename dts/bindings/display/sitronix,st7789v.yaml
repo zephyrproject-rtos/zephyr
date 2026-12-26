@@ -37,6 +37,7 @@ properties:
 
   mdac:
     type: int
+    deprecated: true
     description: |
       Raw memory data access control value. When present it is written as
       is and rotation, the mirror, red-blue-swap and refresh properties are ignored.
@@ -52,6 +53,7 @@ properties:
 
   inversion-off:
     type: boolean
+    deprecated: true
     description: |
       Keeps the inversion off, also with display-inversion. The inversion
       is off unless display-inversion is present; drop this property.

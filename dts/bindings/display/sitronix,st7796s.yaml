@@ -90,6 +90,7 @@ properties:
 
   madctl:
     type: int
+    deprecated: true
     description: |
       Raw memory data access control value. When present it is written as
       is and rotation, the mirror, red-blue-swap and refresh properties are ignored.
@@ -97,6 +98,7 @@ properties:
 
   color-invert:
     type: boolean
+    deprecated: true
     description: Use display-inversion instead.
 
   invert-mode:
