@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) 2026 Intel Corporation
+# Copyright (c) 2026 Silicon Laboratories Inc.
 
 """Modular CI test selector for Zephyr.
 
@@ -1520,7 +1521,9 @@ class DriverCompatStrategy(SelectionStrategy):
           (the driver may be split across multiple ``.c`` / ``.h`` files).
        b. Grep them for ``#define DT_DRV_COMPAT <value>``.
 
-    2. Convert each compat macro value to a DTS compatible string::
+    2. Convert each compat macro value to a DTS compatible string: the
+       compatible of the binding under ``dts/bindings/`` that gives this
+       macro value.  A value that no binding gives is converted as follows::
 
            adi_max14906_gpio  →  first underscore → comma,
                                  remaining underscores → hyphens
@@ -1583,6 +1586,7 @@ class DriverCompatStrategy(SelectionStrategy):
         self._zephyr_base = Path(zephyr_base)
         self._platform_filter = platform_filter or []
         self._maintainers_file = maintainers_file
+        self._binding_compats = None
 
     # ------------------------------------------------------------------
     # SelectionStrategy interface
@@ -1895,18 +1899,30 @@ class DriverCompatStrategy(SelectionStrategy):
         # Large flat class directory (e.g. drivers/gpio/) → only the changed file
         return [changed_abs]
 
-    @staticmethod
-    def _macro_to_compat(macro_value):
+    def _macro_to_compat(self, macro_value: str) -> str:
         """Convert a ``DT_DRV_COMPAT`` macro value to a DTS compat string.
 
-        The Zephyr DTS tooling encodes the compat string by replacing the
-        vendor/device separator comma with ``_`` and all hyphens with ``_``.
-        To reverse::
+        The Zephyr DTS tooling builds the macro value from the compat string
+        by lowercasing it and replacing ``,``, ``-``, ``.`` and a few other
+        characters with ``_``.  The value alone does not tell which character
+        each ``_`` replaced, so the compat string is taken from the binding
+        under ``dts/bindings/`` whose compat string gives this value::
+
+            sifive_plic_1_0_0  →  sifive,plic-1.0.0
+            adc_keys           →  adc-keys
+
+        A value that no binding gives is converted on the assumption that the
+        first ``_`` replaced the vendor/device separator comma and every
+        other ``_`` a hyphen::
 
             adi_max14906_gpio
               first  _ → ,   →  adi,max14906_gpio
               rest   _ → -   →  adi,max14906-gpio
         """
+        compat_str = self._binding_compat_map().get(macro_value)
+        if compat_str is not None:
+            return compat_str
+
         first_sep = macro_value.find("_")
         if first_sep == -1:
             # for compat values like "ns16550" with no vendor/device separation
@@ -1914,6 +1930,42 @@ class DriverCompatStrategy(SelectionStrategy):
         vendor = macro_value[:first_sep]
         device = macro_value[first_sep + 1 :].replace("_", "-")
         return f"{vendor},{device}"
+
+    def _binding_compat_map(self) -> dict[str, str]:
+        """Return a map of ``DT_DRV_COMPAT`` macro value → DTS compat string.
+
+        Covers the compat string of every binding under ``dts/bindings/``.
+        The map is built once per strategy instance.
+        """
+        if self._binding_compats is None:
+            self._binding_compats = {}
+            bindings_root = self._zephyr_base / "dts" / "bindings"
+            for binding_file in sorted(bindings_root.rglob("*.yaml")):
+                compat_str = self._read_binding_compat(binding_file)
+                if compat_str is not None:
+                    # The conversion of str2ident() in scripts/dts/gen_defines.py
+                    macro_value = re.sub(r"[-,.@/+%]", "_", compat_str.lower())
+                    self._binding_compats[macro_value] = compat_str
+
+        return self._binding_compats
+
+    @staticmethod
+    def _read_binding_compat(abs_path: Path) -> str | None:
+        """Return the ``compatible:`` value from a binding YAML, or ``None``.
+
+        Only top-level ``compatible:`` fields are read; bindings that use
+        ``include:`` without their own ``compatible:`` are base fragments and
+        are skipped.
+        """
+        try:
+            data = yaml.load(abs_path.read_text(encoding="utf-8"), Loader=SafeLoader)
+            if isinstance(data, dict):
+                compat = data.get("compatible")
+                if isinstance(compat, str) and compat:
+                    return compat
+        except Exception:  # noqa: BLE001
+            pass
+        return None
 
     def _find_test_dirs_for_compat(self, compat_str):
         """Return the set of test/sample directory paths that use *compat_str*.
@@ -2100,28 +2152,6 @@ class DtsBindingStrategy(DriverCompatStrategy):
                 )
 
         return calls, handled
-
-    # ------------------------------------------------------------------
-    # Helpers
-    # ------------------------------------------------------------------
-
-    @staticmethod
-    def _read_binding_compat(abs_path):
-        """Return the ``compatible:`` value from a binding YAML, or ``None``.
-
-        Only top-level ``compatible:`` fields are read; bindings that use
-        ``include:`` without their own ``compatible:`` are base fragments and
-        are skipped.
-        """
-        try:
-            data = yaml.safe_load(abs_path.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                compat = data.get("compatible")
-                if isinstance(compat, str) and compat:
-                    return compat
-        except Exception:  # noqa: BLE001
-            pass
-        return None
 
 
 # ---------------------------------------------------------------------------
