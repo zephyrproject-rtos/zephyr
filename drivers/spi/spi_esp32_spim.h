@@ -88,6 +88,7 @@ struct spi_esp32_data {
 	bool chunk_packed;
 	uint8_t *chunk_tx_temp;
 	uint8_t *chunk_rx_temp;
+	bool chunk_rx_bounce;
 	size_t chunk_frames;
 #if CONFIG_PM
 	bool pm_policy_state_on;
