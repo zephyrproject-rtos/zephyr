@@ -373,6 +373,12 @@ static int runtime_suspend(const struct device *dev, bool async,
 
 	if (async) {
 #ifdef CONFIG_PM_DEVICE_RUNTIME_ASYNC
+		if (pm->base.state == PM_DEVICE_STATE_SUSPENDED) {
+			if (!atomic_test_bit(&pm->base.flags, PM_DEVICE_FLAG_PD_CLAIMED)) {
+				goto unlock;
+			}
+			atomic_set_bit(&pm->base.flags, PM_DEVICE_FLAG_ASYNC_ALREADY_SUSPENDED);
+		}
 		pm->base.state = PM_DEVICE_STATE_SUSPENDING;
 #ifdef CONFIG_PM_DEVICE_RUNTIME_USE_SYSTEM_WQ
 		(void)k_work_schedule(&pm->work, delay);
@@ -383,11 +389,13 @@ static int runtime_suspend(const struct device *dev, bool async,
 		goto unlock;
 	}
 
-	ret = pm->base.action_cb(pm->dev, PM_DEVICE_ACTION_SUSPEND);
-	if (ret < 0) {
-		goto finish;
+	if (pm->base.state != PM_DEVICE_STATE_SUSPENDED) {
+		ret = pm->base.action_cb(pm->dev, PM_DEVICE_ACTION_SUSPEND);
+		if (ret < 0) {
+			goto finish;
+		}
+		pm->base.state = PM_DEVICE_STATE_SUSPENDED;
 	}
-	pm->base.state = PM_DEVICE_STATE_SUSPENDED;
 
 	(void)runtime_release_domain(dev, false);
 
@@ -407,6 +415,20 @@ unlock:
 }
 
 #ifdef CONFIG_PM_DEVICE_RUNTIME_ASYNC
+static bool runtime_cancel_suspend(struct pm_device *pm)
+{
+	bool already_suspended;
+
+	if ((k_work_cancel_delayable(&pm->work) & K_WORK_RUNNING) != 0) {
+		return false;
+	}
+
+	already_suspended = atomic_test_and_clear_bit(&pm->base.flags,
+						     PM_DEVICE_FLAG_ASYNC_ALREADY_SUSPENDED);
+	pm->base.state = already_suspended ? PM_DEVICE_STATE_SUSPENDED : PM_DEVICE_STATE_ACTIVE;
+	return true;
+}
+
 static void runtime_wait_for_suspend(struct pm_device *pm)
 {
 	k_event_clear(&pm->event, EVENT_MASK);
@@ -417,12 +439,14 @@ static void runtime_wait_for_suspend(struct pm_device *pm)
 
 static void runtime_suspend_work(struct k_work *work)
 {
-	int ret;
+	int ret = 0;
 	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
 	struct pm_device *pm = CONTAINER_OF(dwork, struct pm_device, work);
 	bool release_domain = false;
 
-	ret = pm->base.action_cb(pm->dev, PM_DEVICE_ACTION_SUSPEND);
+	if (!atomic_test_and_clear_bit(&pm->base.flags, PM_DEVICE_FLAG_ASYNC_ALREADY_SUSPENDED)) {
+		ret = pm->base.action_cb(pm->dev, PM_DEVICE_ACTION_SUSPEND);
+	}
 
 	(void)k_sem_take(&pm->lock, K_FOREVER);
 	if (ret < 0) {
@@ -585,9 +609,8 @@ static int runtime_get(const struct device *dev, enum runtime_get_type type)
 	 * yet) and cancel it. This way we avoid unnecessary operations because
 	 * the device is actually active.
 	 */
-	if ((pm->base.state == PM_DEVICE_STATE_SUSPENDING) &&
-		((k_work_cancel_delayable(&pm->work) & K_WORK_RUNNING) == 0)) {
-		pm->base.state = PM_DEVICE_STATE_ACTIVE;
+	if (pm->base.state == PM_DEVICE_STATE_SUSPENDING && runtime_cancel_suspend(pm) &&
+	    pm->base.state == PM_DEVICE_STATE_ACTIVE) {
 		goto unlock;
 	}
 
@@ -656,7 +679,7 @@ static int put_sync_locked(const struct device *dev, bool mode_switch, bool *con
 	if (pm->base.usage == 0U) {
 		if (mode_switch) {
 			ret = runtime_mode_suspend(dev);
-		} else {
+		} else if (pm->base.state != PM_DEVICE_STATE_SUSPENDED) {
 			ret = pm->base.action_cb(dev, PM_DEVICE_ACTION_SUSPEND);
 			if (ret >= 0) {
 				pm->base.state = PM_DEVICE_STATE_SUSPENDED;
@@ -922,8 +945,7 @@ int pm_device_runtime_disable(const struct device *dev)
 		(void)k_sem_take(&pm->lock, K_FOREVER);
 #ifdef CONFIG_PM_DEVICE_RUNTIME_ASYNC
 		while (pm->base.state == PM_DEVICE_STATE_SUSPENDING) {
-			if ((k_work_cancel_delayable(&pm->work) & K_WORK_RUNNING) == 0) {
-				pm->base.state = PM_DEVICE_STATE_ACTIVE;
+			if (runtime_cancel_suspend(pm)) {
 				break;
 			}
 			runtime_wait_for_suspend(pm);

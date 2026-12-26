@@ -144,14 +144,17 @@ int pm_device_runtime_get(const struct device *dev);
  * devices. For ISR-safe devices, such an error can be returned even if the
  * device's own reference was released.
  *
+ * If the device is already suspended when its last reference is released,
+ * no suspend action is run, but the core still attempts to release any held
+ * power-domain reference.
+ *
  * @pre_kernel_ok
  *
  * @param dev Device instance.
  *
  * @return 0 on success (including when runtime PM is not enabled or not
  * available), negative errno value on failure.
- * @retval -EALREADY Device is already suspended (can only happen if get/put
- * calls are unbalanced).
+ * @retval -EALREADY No usage reference to release.
  *
  * @see pm_device_runtime_put_async()
  */
@@ -167,9 +170,13 @@ int pm_device_runtime_put(const struct device *dev);
  * If the deferred operation fails to release a power-domain reference, the core
  * logs the error and retains the reference as described in pm_device_runtime_put().
  *
- * @note Asynchronous operations are not supported when in pre-kernel mode. In
- * this case, the function will be blocking (equivalent to
- * pm_device_runtime_put()).
+ * If the device is already suspended when its last reference is released,
+ * no suspend action is run. For a regular device, the deferred operation
+ * still attempts to release any held power-domain reference.
+ *
+ * @note When asynchronous runtime PM is available, this function is equivalent
+ * to pm_device_runtime_put() for ISR-safe devices and in pre-kernel mode,
+ * and ignores @p delay in both cases.
  *
  * @pre_kernel_ok @async @isr_ok
  *
@@ -179,8 +186,8 @@ int pm_device_runtime_put(const struct device *dev);
  * @return 0 on success (including when runtime PM is not enabled or not
  * available), negative errno value on failure.
  * @retval -EBUSY Device is busy.
- * @retval -EALREADY Device is already suspended (can only happen if get/put
- * calls are unbalanced).
+ * @retval -EALREADY No usage reference to release.
+ * @retval -ENOSYS Asynchronous runtime PM support is disabled.
  *
  * @see pm_device_runtime_put()
  */
