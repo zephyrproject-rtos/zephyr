@@ -1,0 +1,28 @@
+# Copyright (c) 2026 Advanced Micro Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Xilinx IOModule UART (child of IOModule MFD)
+
+  This is the UartLite-compatible UART block within the IOModule.
+  It provides basic serial communication with one transmit register and
+  one receive register (no FIFO).
+
+  This node must be a child of an xlnx,iomodule node.
+
+  Registers used (offsets from IOModule base):
+    0x00: RX Data register
+    0x04: TX Data register
+    0x08: Status Register
+    0x4C: Baud Rate Divider (optional, not used by the driver)
+
+compatible: "xlnx,iomodule-uart"
+
+include: [uart-controller.yaml, base.yaml]
+
+properties:
+  current-speed:
+    description: |
+      Baud rate of the UART. The driver does not program the baud rate, so
+      this must match the rate configured in the IOModule IP in Vivado.
+      There is no default.
