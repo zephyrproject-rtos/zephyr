@@ -2,6 +2,7 @@
 
 # Copyright (c) 2014-2015 Wind River Systems, Inc.
 # Copyright 2025-2026 Arm Limited and/or its affiliates <open-source-office@arm.com>
+# Copyright (c) 2026 Aerlync Labs, Inc.
 # SPDX-License-Identifier: Apache-2.0
 
 # NOTE: We have the specific core implementations first and outside of the
@@ -420,6 +421,16 @@ config TRAP_UNALIGNED_ACCESS
 	help
 	  If enabled, the CPU generates a UsageFault exception when executing a
 	  halfword or word access.
+
+config SELF_TEST_STARTUP_HOOK
+	bool "Self-test start-up hook"
+	help
+	  Call self_test_startup_hook(), provided by the application, from the reset path after the
+	  core is initialised and interrupts are masked at the default priority, and before
+	  z_prep_c() sets up the C runtime. The hook runs on initial main stack. .BSS is not zeroed
+	  and .data is not copied yet, so it may use only local variables, constant data and
+	  noinit memory. If the hook does not return 0, the reset path stops and Zephyr does not
+	  start.
 
 endmenu
 

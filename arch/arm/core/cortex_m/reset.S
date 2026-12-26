@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2013-2014 Wind River Systems, Inc.
  * Copyright 2025 Arm Limited and/or its affiliates <open-source-office@arm.com>
+ * Copyright (c) 2026 Aerlync Labs, Inc.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -38,7 +39,13 @@ GTEXT(arch_pm_s2ram_resume)
 #if defined(CONFIG_SOC_EARLY_RESET_HOOK)
 GTEXT(soc_early_reset_hook)
 #endif
-
+#if defined(CONFIG_SELF_TEST_STARTUP_HOOK)
+GTEXT(self_test_startup_hook)
+#if defined(CONFIG_RUNTIME_NMI)
+GTEXT(z_SysNmiOnReset)
+GTEXT(z_arm_nmi_set_handler)
+#endif
+#endif
 
 /*
  * PACBTI Mask for CONTROL register:
@@ -189,6 +196,31 @@ SECTION_SUBSEC_FUNC(TEXT,_reset_section,__start)
 #ifdef CONFIG_WDOG_INIT
     /* board-specific watchdog initialization is necessary */
     bl z_arm_watchdog_init
+#endif
+
+#ifdef CONFIG_SELF_TEST_STARTUP_HOOK
+#if defined(CONFIG_RUNTIME_NMI)
+    /*
+     * The NMI handler pointer is in .data, which is not set up yet. Point it
+     * at z_SysNmiOnReset, which sleeps on WFI and never returns, so that an
+     * NMI during the hook does not jump through a random value.
+     */
+    ldr r0, =z_SysNmiOnReset
+    bl z_arm_nmi_set_handler
+#endif
+    bl self_test_startup_hook
+
+    /* Anything but 0 is a failure. Stay here and do not start Zephyr. */
+    cmp r0, #0
+    beq .L_startup_hook_passed
+#if defined(CONFIG_RUNTIME_NMI)
+    /* A RAM test in the hook can overwrite the pointer. Set it again. */
+    ldr r0, =z_SysNmiOnReset
+    bl z_arm_nmi_set_handler
+#endif
+.L_startup_hook_failed:
+    b .L_startup_hook_failed
+.L_startup_hook_passed:
 #endif
 
 /*
