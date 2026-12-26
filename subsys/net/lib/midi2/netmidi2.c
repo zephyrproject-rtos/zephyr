@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <zephyr/net/socket_service.h>
 #include <zephyr/net/net_log.h>
+#include <zephyr/sys/byteorder.h>
 
 #if defined(CONFIG_MIDI2_UMP_STREAM_RESPONDER)
 #include <ump_stream_responder.h>
@@ -16,7 +17,26 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(net_midi2, CONFIG_NET_MIDI2_LOG_LEVEL);
 
-#define NETMIDI2_BUFSIZE 256
+/**
+ * Size, in bytes, of the UDP MIDI header ("MIDI") and a Command Packet header
+ */
+#define NETMIDI2_UDP_HEADER_SIZE 4U
+#define NETMIDI2_CMD_HEADER_SIZE 4U
+
+/**
+ * Maximum payload length of a UMP Data Command, in 32-bit words
+ * @see netmidi10: 7.1 / Table 29: UMP Data Command
+ */
+#define NETMIDI2_MAX_UMP_DATA_WORDS 64U
+
+#define NETMIDI2_MIN_BUFSIZE                                                                       \
+	(NETMIDI2_UDP_HEADER_SIZE + NETMIDI2_CMD_HEADER_SIZE +                                     \
+	 (NETMIDI2_MAX_UMP_DATA_WORDS * sizeof(uint32_t)))
+
+#define NETMIDI2_BUFSIZE CONFIG_NETMIDI2_BUFSIZE
+
+BUILD_ASSERT(NETMIDI2_BUFSIZE >= NETMIDI2_MIN_BUFSIZE,
+	     "NETMIDI2_BUFSIZE must hold a 64-word UMP Data Command plus headers");
 
 NET_BUF_POOL_DEFINE(netmidi2_pool, 2 + CONFIG_NETMIDI2_HOST_MAX_CLIENTS,
 		    NETMIDI2_BUFSIZE, 0, NULL);
@@ -668,7 +688,11 @@ static int netmidi2_dispatch_cmdpkt(struct netmidi2_ep *ep,
 		netmidi2_free_session(session);
 		return 0;
 
-	case COMMAND_UMP_DATA:
+	case COMMAND_UMP_DATA: {
+		int16_t seq_diff;
+		uint8_t remaining_words;
+		size_t offset;
+
 		session = netmidi2_match_session(ep, peer_addr, peer_addr_len);
 		if (!SESSION_HAS_STATE(session, NETMIDI2_SESSION_ESTABLISHED)) {
 			netmidi2_quick_nak(ep, peer_addr, peer_addr_len,
@@ -677,36 +701,72 @@ static int netmidi2_dispatch_cmdpkt(struct netmidi2_ep *ep,
 			return -1;
 		}
 
-		if (session->rx_ump_seq == cmd_data) {
-			session->rx_ump_seq++;
-		} else {
-			SESS_LOG_WRN(session, "UMP Rx sequence mismatch (got %d, expected %d)",
+		if (payload_len_words > NETMIDI2_MAX_UMP_DATA_WORDS) {
+			netmidi2_quick_nak(ep, peer_addr, peer_addr_len,
+					   NAK_COMMAND_MALFORMED, cmd_header);
+			SESS_LOG_ERR(session, "Invalid UMP length (%u words)", payload_len_words);
+			return -1;
+		}
+
+		/*
+		 * Skip already-processed sequence numbers (FEC repeats or
+		 * duplicates) using signed 16-bit wrap-safe difference.
+		 * See netmidi10: 5.6 Sequence Numbers, 7.2.2 FEC.
+		 */
+		seq_diff = (int16_t)(cmd_data - session->rx_ump_seq);
+		if (seq_diff < 0) {
+			net_buf_pull(rx, payload_len);
+			return 0;
+		}
+
+		/* Validate all UMP boundaries before advancing rx_ump_seq or delivering */
+		remaining_words = payload_len_words;
+		offset = 0U;
+		while (remaining_words > 0U) {
+			uint8_t ump_words;
+
+			ump.data[0] = sys_get_be32(&rx->data[offset]);
+			ump_words = (uint8_t)UMP_NUM_WORDS(ump);
+			if (ump_words > remaining_words) {
+				netmidi2_quick_nak(ep, peer_addr, peer_addr_len,
+						   NAK_COMMAND_MALFORMED, cmd_header);
+				SESS_LOG_ERR(session, "Truncated UMP in payload (%u > %u)",
+					     ump_words, remaining_words);
+				return -1;
+			}
+
+			offset += ump_words * sizeof(uint32_t);
+			remaining_words -= ump_words;
+		}
+
+		if (seq_diff > 0) {
+			SESS_LOG_WRN(session, "UMP Rx sequence mismatch (got %u, expected %u)",
 				     cmd_data, session->rx_ump_seq);
-			session->rx_ump_seq = 1 + cmd_data;
+		}
+		session->rx_ump_seq = (uint16_t)(cmd_data + 1U);
+
+		/* Zero-length UMP Data Command declares an idle period (netmidi10: 7.2.1) */
+		remaining_words = payload_len_words;
+		while (remaining_words > 0U) {
+			uint8_t ump_words;
+
+			memset(&ump, 0, sizeof(ump));
+			ump.data[0] = net_buf_pull_be32(rx);
+			ump_words = (uint8_t)UMP_NUM_WORDS(ump);
+
+			for (uint8_t i = 1U; i < ump_words; i++) {
+				ump.data[i] = net_buf_pull_be32(rx);
+			}
+
+			remaining_words -= ump_words;
+
+			if (ep->rx_packet_cb != NULL) {
+				ep->rx_packet_cb(session, ump);
+			}
 		}
 
-		if (payload_len_words < 1 || payload_len_words > 4) {
-			netmidi2_quick_nak(ep, peer_addr, peer_addr_len,
-					   NAK_COMMAND_MALFORMED, cmd_header);
-			SESS_LOG_ERR(session, "Invalid UMP length");
-			return -1;
-		}
-
-		for (size_t i = 0; i < payload_len_words; i++) {
-			ump.data[i] = net_buf_pull_be32(rx);
-		}
-
-		if (UMP_NUM_WORDS(ump) != payload_len_words) {
-			netmidi2_quick_nak(ep, peer_addr, peer_addr_len,
-					   NAK_COMMAND_MALFORMED, cmd_header);
-			SESS_LOG_ERR(session, "Invalid UMP payload size for its message type");
-			return -1;
-		}
-
-		if (ep->rx_packet_cb != NULL) {
-			ep->rx_packet_cb(session, ump);
-		}
 		return 0;
+	}
 
 	case COMMAND_SESSION_RESET:
 		session = netmidi2_match_session(ep, peer_addr, peer_addr_len);
