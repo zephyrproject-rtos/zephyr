@@ -3,7 +3,7 @@
 Motion & Actuation
 ##################
 
-PWM, stepper motors, haptics, buzzers, and other actuators.
+PWM, servo motors, stepper motors, haptics, buzzers, and other actuators.
 
 .. toctree::
    :maxdepth: 1
@@ -11,5 +11,6 @@ PWM, stepper motors, haptics, buzzers, and other actuators.
    haptics.rst
    pwm.rst
    relay.rst
+   servo.rst
    stepper/index.rst
    buzzer.rst

@@ -1,13 +1,13 @@
 .. zephyr:code-sample:: servo-motor
    :name: Servomotor
-   :relevant-api: pwm_interface
+   :relevant-api: servo_interface
 
-   Drive a servomotor using the PWM API.
+   Drive a servomotor using the servo API.
 
 Overview
 ********
 
-This is a sample app which drives a servomotor using the :ref:`PWM API <pwm_api>`.
+This is a sample app which drives a servomotor using the :ref:`servo API <servo_api>`.
 
 The sample rotates a servomotor back and forth in the 180 degree range with a
 PWM control signal.
@@ -15,15 +15,15 @@ PWM control signal.
 This app is targeted for servomotor ROB-09065. The corresponding PWM pulse
 widths for a 0 to 180 degree range are 700 to 2300 microseconds, respectively.
 Different servomotors may require different PWM pulse widths, and you may need
-to modify the source code if you are using a different servomotor.
+to modify the devicetree if you are using a different servomotor.
 
 Requirements
 ************
 
 The sample requires a servomotor whose signal pin is connected to a pin driven
 by PWM. The servo must be defined in Devicetree using the ``pwm-servo``
-compatible (part of the sample) and setting its node label to ``servo``. You
-will need to do something like this:
+compatible and setting its node label to ``servo``. You will need to do
+something like this:
 
 .. code-block:: devicetree
 
@@ -31,8 +31,8 @@ will need to do something like this:
        servo: servo {
            compatible = "pwm-servo";
            pwms = <&pwm0 1 PWM_MSEC(20) PWM_POLARITY_NORMAL>;
-           min-pulse = <PWM_USEC(700)>;
-           max-pulse = <PWM_USEC(2500)>;
+           pulse-range = <PWM_USEC(700) PWM_USEC(2500)>;
+           position-range = <(-90000) 90000>;
        };
    };
 
