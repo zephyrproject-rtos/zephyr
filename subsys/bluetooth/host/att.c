@@ -4915,6 +4915,21 @@ static void bt_att_encrypt_change(struct bt_l2cap_chan *chan,
 	}
 #endif /* CONFIG_BT_ATT_RETRY_ON_SEC_ERR */
 }
+
+void bt_att_security_start_failed(struct bt_conn *conn)
+{
+	struct bt_att_chan *chan, *tmp;
+	struct bt_att *att;
+
+	att = att_get(conn);
+	if (att == NULL) {
+		return;
+	}
+
+	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&att->chans, chan, tmp, node) {
+		bt_att_encrypt_change(&chan->chan.chan, BT_HCI_ERR_UNSPECIFIED);
+	}
+}
 #endif /* CONFIG_BT_SMP */
 
 static void bt_att_status(struct bt_l2cap_chan *ch, atomic_t *status)
