@@ -323,6 +323,16 @@ ZTEST(k_heap_api, test_k_heap_alloc_pending_null)
  */
 ZTEST(k_heap_api, test_k_heap_alloc_pending_deadline)
 {
+	/*
+	 * QEMU without icount, or with icount sleep, follows the host clock,
+	 * so a loaded host can wake the waiter several ticks late. That hides
+	 * the one-tick overshoot this test looks for, so don't run it there.
+	 */
+	if (IS_ENABLED(CONFIG_QEMU_TARGET) &&
+	    (!IS_ENABLED(CONFIG_QEMU_ICOUNT) || IS_ENABLED(CONFIG_QEMU_ICOUNT_SLEEP))) {
+		ztest_test_skip();
+	}
+
 	char *p = (char *)k_heap_alloc(&k_heap_test, ALLOC_SIZE_2, K_NO_WAIT);
 
 	zassert_not_null(p, "k_heap_alloc operation failed");
