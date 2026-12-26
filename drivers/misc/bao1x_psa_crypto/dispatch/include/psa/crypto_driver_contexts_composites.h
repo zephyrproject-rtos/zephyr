@@ -1,0 +1,89 @@
+/*
+ * *
+ * \file crypto_driver_contexts_composites.h
+ *
+ * \brief Declaration of context structures for use with the PSA driver wrapper
+ * interface. This file contains the context structures for 'composite'
+ * operations, i.e. those operations which need to make use of other operations
+ * from the primitives (crypto_driver_contexts_primitives.h)
+ *
+ * \warning This file will be auto-generated in the future.
+ *
+ * \note This file may not be included directly. Applications must
+ * include psa/crypto.h.
+ *
+ * \note This header and its content are not part of the Mbed TLS API and
+ * applications must not depend on it. Its main purpose is to define the
+ * multi-part state objects of the PSA drivers included in the cryptographic
+ * library. The definitions of these objects are then used by crypto_struct.h
+ * to define the implementation-defined types of PSA multi-part state objects.
+ */
+/*
+ * Copyright The Mbed TLS Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * From the dispatch code of zephyrproject-rtos/tf-psa-crypto at commit 06810b5a2, with the
+ * entry points of the driver of the Baochip bao1x public key engine added where a file
+ * has entry points, without the code of the test driver, of the CC3XX driver and of
+ * the key loader of TF-M, and in the style of Zephyr.
+ */
+
+#ifndef PSA_CRYPTO_DRIVER_CONTEXTS_COMPOSITES_H
+#define PSA_CRYPTO_DRIVER_CONTEXTS_COMPOSITES_H
+
+#include "psa/crypto_driver_common.h"
+
+/* Include the context structure definitions for the Mbed TLS software drivers */
+#include "mbedtls/private/crypto_builtin_composites.h"
+
+/*
+ * Include the context structure definitions for those drivers that were
+ * declared during the autogeneration process.
+ */
+
+#if defined(MBEDTLS_TEST_LIBTESTDRIVER1)
+#if defined(TF_PSA_CRYPTO_TEST_LIBTESTDRIVER1)
+#include "mbedtls/private/libtestdriver1-crypto_builtin_composites.h"
+#else
+#include <libtestdriver1/tf-psa-crypto/include/psa/crypto.h>
+#endif
+#endif
+
+/*
+ * Define the context to be used for an operation that is executed through the
+ * PSA Driver wrapper layer as the union of all possible driver's contexts.
+ *
+ * The union members are the driver's context structures, and the member names
+ * are formatted as `'drivername'_ctx`. This allows for procedural generation
+ * of both this file and the content of psa_crypto_driver_wrappers.h
+ */
+
+typedef union {
+	unsigned int dummy; /* Make sure this union is always non-empty */
+	mbedtls_psa_mac_operation_t mbedtls_ctx;
+} psa_driver_mac_context_t;
+
+typedef union {
+	unsigned int dummy; /* Make sure this union is always non-empty */
+	mbedtls_psa_aead_operation_t mbedtls_ctx;
+} psa_driver_aead_context_t;
+
+typedef union {
+	unsigned int dummy; /* Make sure this union is always non-empty */
+	mbedtls_psa_sign_hash_interruptible_operation_t mbedtls_ctx;
+} psa_driver_sign_hash_interruptible_context_t;
+
+typedef union {
+	unsigned int dummy; /* Make sure this union is always non-empty */
+	mbedtls_psa_verify_hash_interruptible_operation_t mbedtls_ctx;
+} psa_driver_verify_hash_interruptible_context_t;
+
+typedef union {
+	unsigned int dummy; /* Make sure this union is always non-empty */
+	mbedtls_psa_pake_operation_t mbedtls_ctx;
+} psa_driver_pake_context_t;
+
+#endif /* PSA_CRYPTO_DRIVER_CONTEXTS_COMPOSITES_H */
+/* End of automatically generated file. */

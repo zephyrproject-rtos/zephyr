@@ -1,0 +1,14 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config BAO1X_TICKTIMER
+	bool "Baochip bao1x TickTimer"
+	default y
+	depends on DT_HAS_BAOCHIP_BAO1X_TICKTIMER_ENABLED
+	select TICKLESS_CAPABLE
+	select TIMER_HAS_64BIT_CYCLE_COUNTER
+	help
+	  System timer driver for the TickTimer of the Baochip bao1x, a 64-bit
+	  counter with a compare register in the always-on clock domain. It
+	  keeps counting while the CPU clock is stopped in WFI, and its alarm
+	  wakes the CPU.
