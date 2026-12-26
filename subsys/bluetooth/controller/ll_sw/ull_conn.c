@@ -813,6 +813,31 @@ struct lll_conn *ull_conn_lll_get(uint16_t handle)
 	return &conn->lll;
 }
 
+struct lll_conn *ull_conn_lll_is_valid_get(struct lll_conn *lll)
+{
+	uintptr_t ptr = (uintptr_t)lll;
+	uintptr_t start = (uintptr_t)&conn_pool[0].lll;
+	uintptr_t end = (uintptr_t)&conn_pool[CONFIG_BT_MAX_CONN - 1U].lll;
+
+	if ((ptr < start) || (ptr > end) ||
+	    (((ptr - start) % sizeof(struct ll_conn)) != 0U)) {
+		return NULL;
+	}
+
+	return lll;
+}
+
+bool ull_conn_lll_can_yield(struct lll_conn *lll)
+{
+	lll = ull_conn_lll_is_valid_get(lll);
+	if ((lll == NULL) || (lll->handle >= CONFIG_BT_MAX_CONN) ||
+	    (lll->forced != 0U) || (lll->interval == 0U)) {
+		return false;
+	}
+
+	return lll->can_yield != 0U;
+}
+
 #if defined(CONFIG_BT_CTLR_DATA_LENGTH)
 uint16_t ull_conn_default_tx_octets_get(void)
 {
@@ -1126,6 +1151,9 @@ void ull_conn_done(struct node_rx_event_done *done)
 
 		/* Reset connection failed to establish countdown */
 		conn->connect_expire = 0U;
+#if defined(CONFIG_BT_PERIPHERAL)
+		lll->establishing = 0U;
+#endif /* CONFIG_BT_PERIPHERAL */
 	} else {
 #if defined(CONFIG_BT_PERIPHERAL)
 		/* Events prepared before the drift compensation, missed or not, use the
@@ -1174,6 +1202,7 @@ void ull_conn_done(struct node_rx_event_done *done)
 			conn->supervision_expire = RADIO_CONN_EVENTS(
 				(conn->supervision_timeout * 10U * USEC_PER_MSEC),
 				conn_interval_us);
+			conn->supervision_half = conn->supervision_expire >> 1U;
 		}
 	}
 
@@ -1221,6 +1250,15 @@ void ull_conn_done(struct node_rx_event_done *done)
 	}
 
 	lll->forced = force_lll;
+
+	if ((conn->connect_expire != 0U) || (force_lll != 0U)) {
+		lll->can_yield = 0U;
+	} else if (conn->supervision_expire == 0U) {
+		lll->can_yield = 1U;
+	} else {
+		lll->can_yield = (conn->supervision_expire >
+				  MAX(6U, conn->supervision_half)) ? 1U : 0U;
+	}
 
 	/* check procedure timeout */
 	uint8_t error_code;
@@ -1977,6 +2015,10 @@ static void conn_cleanup_finalize(struct ll_conn *conn)
 
 	/* Invalidate the connection context */
 	lll->handle = LLL_HANDLE_INVALID;
+	lll->can_yield = 0U;
+#if defined(CONFIG_BT_PERIPHERAL)
+	lll->establishing = 0U;
+#endif /* CONFIG_BT_PERIPHERAL */
 
 	/* Demux and flush Tx PDUs that remain enqueued in thread context */
 	ull_conn_tx_demux(UINT8_MAX);
@@ -2556,6 +2598,10 @@ void ull_conn_update_parameters(struct ll_conn *conn, uint8_t is_cu_proc, uint8_
 
 	if (is_cu_proc) {
 		conn->supervision_expire = 0U;
+		conn->supervision_half = 0U;
+		if ((conn->connect_expire == 0U) && (lll->forced == 0U)) {
+			lll->can_yield = 1U;
+		}
 	}
 
 	/* Update ACL ticker */

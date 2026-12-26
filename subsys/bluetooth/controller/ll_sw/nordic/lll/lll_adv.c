@@ -65,6 +65,10 @@ static inline int isr_rx_pdu(struct lll_adv *lll,
 			     uint8_t irkmatch_ok, uint8_t irkmatch_id,
 			     uint8_t rssi_ready);
 
+#if defined(CONFIG_BT_PERIPHERAL)
+static uint8_t is_rx;
+#endif /* CONFIG_BT_PERIPHERAL */
+
 int lll_adv_init(void)
 {
 	int err;
@@ -88,6 +92,10 @@ int lll_adv_init(void)
 	if (err) {
 		return err;
 	}
+
+#if defined(CONFIG_BT_PERIPHERAL)
+	is_rx = 0U;
+#endif /* CONFIG_BT_PERIPHERAL */
 
 	return 0;
 }
@@ -115,6 +123,10 @@ int lll_adv_reset(void)
 	if (err) {
 		return err;
 	}
+
+#if defined(CONFIG_BT_PERIPHERAL)
+	is_rx = 0U;
+#endif /* CONFIG_BT_PERIPHERAL */
 
 	return 0;
 }
@@ -339,6 +351,28 @@ static int is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb)
 			LL_ASSERT_ERR(err >= 0);
 
 			return -EAGAIN;
+		} else if ((lll->conn != NULL) &&
+			   (lll->conn->periph.cancelled == 0U) &&
+			   (lll->conn->periph.initiated == 0U) &&
+			   (is_rx != 0U) && (radio_is_address() != 0U) &&
+			   lll_conn_next_can_yield(next)) {
+			pdu = lll_adv_data_curr_get(lll);
+			if ((pdu->type == PDU_ADV_TYPE_ADV_IND) ||
+			    (pdu->type == PDU_ADV_TYPE_DIRECT_IND)) {
+				/* Finish receiving the active legacy RX PDU on
+				 * this channel (e.g. CONNECT_IND). Returning 0
+				 * cancels the preempting prepare; clearing
+				 * chan_map_curr ends this advertising event
+				 * after the current channel instead of
+				 * continuing onto remaining primary channels
+				 * if the RX PDU is not a CONNECT_IND.
+				 */
+				lll->chan_map_curr = 0U;
+
+				return 0;
+			}
+
+			return -ECANCELED;
 #endif /* CONFIG_BT_PERIPHERAL */
 		} else {
 			return -ECANCELED;
@@ -428,6 +462,9 @@ static void isr_tx(void *param)
 	}
 
 	radio_isr_set(isr_rx, param);
+#if defined(CONFIG_BT_PERIPHERAL)
+	is_rx = 1U;
+#endif /* CONFIG_BT_PERIPHERAL */
 
 #if defined(CONFIG_BT_CTLR_PRIVACY)
 	if (ull_filter_lll_rl_enabled()) {
@@ -487,6 +524,10 @@ static void isr_rx(void *param)
 	uint8_t rssi_ready;
 	uint8_t trx_done;
 	uint8_t crc_ok;
+
+#if defined(CONFIG_BT_PERIPHERAL)
+	is_rx = 0U;
+#endif /* CONFIG_BT_PERIPHERAL */
 
 	if (IS_ENABLED(CONFIG_BT_CTLR_PROFILE_ISR)) {
 		lll_prof_latency_capture();
@@ -684,6 +725,10 @@ static void isr_tx_done(void *param)
 
 static void isr_abort(void *param)
 {
+#if defined(CONFIG_BT_PERIPHERAL)
+	is_rx = 0U;
+#endif /* CONFIG_BT_PERIPHERAL */
+
 	/* Clear radio status and events */
 	lll_isr_status_reset();
 
@@ -700,6 +745,8 @@ static void isr_abort_all(void *param)
 	static memq_link_t link;
 	static struct mayfly mfy = {0, 0, &link, NULL, lll_disable};
 	uint32_t ret;
+
+	is_rx = 0U;
 
 	/* Clear radio status and events */
 	lll_isr_status_reset();
@@ -722,6 +769,10 @@ static struct pdu_adv *chan_prepare(struct lll_adv *lll)
 	struct pdu_adv *pdu;
 	uint8_t chan;
 	uint8_t upd;
+
+#if defined(CONFIG_BT_PERIPHERAL)
+	is_rx = 0U;
+#endif /* CONFIG_BT_PERIPHERAL */
 
 	chan = find_lsb_set(lll->chan_map_curr);
 	LL_ASSERT_DBG(chan);
