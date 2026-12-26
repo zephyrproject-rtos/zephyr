@@ -236,9 +236,12 @@ Implementation Function
 ***********************
 
 The implementation function is what actually does the work for the API.
-Zephyr normally does little to no error checking of arguments, or does this
-kind of checking with assertions. When writing the implementation function,
-validation of any parameters is optional and should be done with assertions.
+Supervisor mode code calls it directly, without going through the verification
+function, so it follows the same rules as any other API, see :ref:`assert_usage`:
+errors that the API specifies are checked and returned in all builds, and
+assertions are limited to preconditions for which the API specifies no error.
+Checks that only apply to callers in user mode belong in the verification
+function.
 
 All implementation functions must follow the naming convention, which is the
 name of the API prefixed with ``z_impl_``. Implementation functions may be
