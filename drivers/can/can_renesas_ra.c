@@ -778,7 +778,7 @@ static int can_renesas_ra_state_change_callbacks_enabled(const struct device *de
 		/* Clear error flags */
 		p_ctrl->p_reg->CFDC->ERFL &=
 			~(BIT(R_CANFD_CFDC_ERFL_BOEF_Pos) | BIT(R_CANFD_CFDC_ERFL_EWF_Pos) |
-			  BIT(R_CANFD_CFDC_ERFL_EPF_Pos) | BIT(R_CANFD_CFDC_ERFL_BEF_Pos));
+			  BIT(R_CANFD_CFDC_ERFL_EPF_Pos) | BIT(R_CANFD_CFDC_ERFL_BORF_Pos));
 	}
 
 	k_mutex_unlock(&data->inst_mutex);
@@ -834,9 +834,6 @@ void can_renesas_ra_fsp_cb(can_callback_args_t *p_args)
 	}
 
 	case CAN_EVENT_ERR_CHANNEL: {
-		if ((p_args->error & R_CANFD_CFDC_ERFL_BEF_Msk) != 0) {
-			can_renesas_ra_call_state_change_cb(dev, CAN_STATE_ERROR_ACTIVE);
-		}
 		if ((p_args->error & R_CANFD_CFDC_ERFL_EWF_Msk) != 0) {
 			can_renesas_ra_call_state_change_cb(dev, CAN_STATE_ERROR_WARNING);
 		}
@@ -845,6 +842,9 @@ void can_renesas_ra_fsp_cb(can_callback_args_t *p_args)
 		}
 		if ((p_args->error & R_CANFD_CFDC_ERFL_BOEF_Msk) != 0) {
 			can_renesas_ra_call_state_change_cb(dev, CAN_STATE_BUS_OFF);
+		}
+		if ((p_args->error & R_CANFD_CFDC_ERFL_BORF_Msk) != 0) {
+			can_renesas_ra_call_state_change_cb(dev, CAN_STATE_ERROR_ACTIVE);
 		}
 
 		if ((p_args->error & R_CANFD_CFDC_ERFL_ALF_Msk) != 0) { /* Arbitration Lost Error */
