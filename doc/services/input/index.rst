@@ -37,10 +37,10 @@ such as buttons and do not rely on synchronization events can disable
 :kconfig:option:`CONFIG_INPUT_SYNC` to turn :c:func:`input_sync` into a no-op
 and avoid the extra overhead.
 
-The ``input_report_*`` and :c:func:`input_sync` helpers default to waiting
+The ``input_report*`` and :c:func:`input_sync` helpers default to waiting
 indefinitely (:c:macro:`K_FOREVER`) when enqueueing events in thread mode.
 Callers that need an explicit timeout, such as interrupt handlers using
-:c:macro:`K_NO_WAIT`, can use :c:func:`input_report`.
+:c:macro:`K_NO_WAIT`, can use :c:func:`input_report_timeout`.
 
 The ``input_report*`` and :c:func:`input_sync` functions take a
 :c:struct:`device` pointer, which is used to indicate which device reported the

@@ -86,7 +86,7 @@ static void linux_evdev_thread_fn(void *p1, void *p2, void *p3)
 		if (type == INPUT_EV_KEY && value == 2) {
 			/* nothing, ignore key repeats */
 		} else {
-			input_report(dev, type, code, value, K_FOREVER);
+			input_report(dev, type, code, value);
 		}
 	}
 }

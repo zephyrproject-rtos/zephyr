@@ -37,9 +37,9 @@ bool input_queue_empty(void)
 	return true;
 }
 
-int input_report(const struct device *dev,
-		 uint8_t type, uint16_t code, int32_t value,
-		 k_timeout_t timeout)
+int input_report_timeout(const struct device *dev,
+			 uint16_t type, uint16_t code, int32_t value,
+			 k_timeout_t timeout)
 {
 	struct input_common_data *common = (dev != NULL) ? dev->data : NULL;
 	struct input_event evt = {

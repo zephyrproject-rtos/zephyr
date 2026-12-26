@@ -12,6 +12,7 @@ tests:
     harness_config:
       type: multi_line
       regex:
+        - "I: input event: dev=NULL             type=100 code=  1 value=1"
         - "I: input event: dev=NULL             type= 1 code=  2 value=0"
         - "I: input event: dev=NULL             --- SYN_REPORT ---"
         - "I: input event: dev=NULL             type= 1 code=  2 value=1"

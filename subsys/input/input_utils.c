@@ -84,7 +84,7 @@ static int input_cmd_report(const struct shell *sh, size_t argc, char *argv[])
 		shell_error(sh, "Invalid argument: %s", argv[1]);
 		return err;
 	}
-	if (type > UINT8_MAX) {
+	if (type > UINT16_MAX) {
 		shell_error(sh, "Out of range: %s", argv[1]);
 		return -EINVAL;
 	}
@@ -105,7 +105,7 @@ static int input_cmd_report(const struct shell *sh, size_t argc, char *argv[])
 		return err;
 	}
 
-	input_report(NULL, type, code, value, K_FOREVER);
+	input_report(NULL, type, code, value);
 
 	return 0;
 }

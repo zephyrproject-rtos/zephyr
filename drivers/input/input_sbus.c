@@ -98,7 +98,7 @@ static void input_sbus_report(const struct device *dev, unsigned int sbus_channe
 		case INPUT_EV_ABS:
 		case INPUT_EV_MSC:
 			input_report(dev, config->channel_info[channel].type,
-				     config->channel_info[channel].zephyr_code, value, K_FOREVER);
+				     config->channel_info[channel].zephyr_code, value);
 			break;
 
 		default:

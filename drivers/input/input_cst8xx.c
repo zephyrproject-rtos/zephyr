@@ -177,7 +177,7 @@ static int cst8xx_process(const struct device *dev)
 	LOG_DBG("gesture: %d", buf[0]);
 
 	if (buf[0] != CST8XX_GESTURE_CODE_NONE) {
-		input_report(dev, INPUT_EV_DEVICE, (uint16_t)buf[0], 0, K_FOREVER);
+		input_report(dev, INPUT_EV_DEVICE, (uint16_t)buf[0], 0);
 	}
 #endif
 

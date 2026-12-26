@@ -227,7 +227,7 @@ static void input_crsf_report(const struct device *dev, unsigned int crsf_channe
 	switch (channel_info->type) {
 	case INPUT_EV_ABS:
 	case INPUT_EV_MSC:
-		input_report(dev, channel_info->type, channel_info->zephyr_code, value, K_FOREVER);
+		input_report(dev, channel_info->type, channel_info->zephyr_code, value);
 		break;
 	default:
 		if (value > CHANNEL_VALUE_ONE) {
