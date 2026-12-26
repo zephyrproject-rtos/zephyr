@@ -72,6 +72,9 @@ config USE_STDC_ISM330DLC
 config USE_STDC_ISM6HG256X
 	bool
 
+config USE_STDC_ISM6HGK256X
+	bool
+
 config USE_STDC_L20G20IS
 	bool
 
@@ -166,6 +169,9 @@ config USE_STDC_LSM6DS3
 	bool
 
 config USE_STDC_LSM6DS3TR_C
+	bool
+
+config USE_STDC_LSM6DSK320X
 	bool
 
 config USE_STDC_LSM6DSL

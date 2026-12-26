@@ -135,8 +135,8 @@ int iis3dwb_encode(const struct device *dev, const struct sensor_chan_spec *cons
 int iis3dwb_get_decoder(const struct device *dev, const struct sensor_decoder_api **decoder);
 
 #ifdef CONFIG_IIS3DWB_TRIGGER
-int iis3dwb_route_int1(const struct device *dev, iis3dwb_pin_int1_route_t pin_int);
-int iis3dwb_route_int2(const struct device *dev, iis3dwb_pin_int2_route_t pin_int);
+int iis3dwb_route_int1(const struct device *dev, iis3dwb_pin_int_route_t pin_int);
+int iis3dwb_route_int2(const struct device *dev, iis3dwb_pin_int_route_t pin_int);
 void iis3dwb_stream_irq_handler(const struct device *dev);
 #endif
 

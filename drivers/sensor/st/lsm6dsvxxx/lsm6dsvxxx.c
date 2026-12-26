@@ -31,6 +31,14 @@
 #include "ism6hg256x.h"
 #endif
 
+#if DT_HAS_COMPAT_STATUS_OKAY(st_lsm6dsk320x)
+#include "lsm6dsk320x.h"
+#endif
+
+#if DT_HAS_COMPAT_STATUS_OKAY(st_ism6hgk256x)
+#include "ism6hgk256x.h"
+#endif
+
 LOG_MODULE_REGISTER(LSM6DSVXXX, CONFIG_SENSOR_LOG_LEVEL);
 
 static int lsm6dsvxxx_accel_config(const struct device *dev,
@@ -155,21 +163,41 @@ static int lsm6dsvxxx_attr_get(const struct device *dev, enum sensor_channel cha
 	return 0;
 }
 
-static void lsm6dsvxxx_one_shot_complete_cb(struct rtio *ctx, const struct rtio_sqe *sqe,
+static void lsm6dsvxxx_polling_drive(const struct device *dev);
+
+static void lsm6dsvxxx_polling_complete(const struct device *dev,
+				       struct rtio_iodev_sqe *request, int result)
+{
+	struct lsm6dsvxxx_data *data = dev->data;
+	struct lsm6dsvxxx_polling *p = &data->polling;
+	k_spinlock_key_t key;
+
+	if (result == 0 && rtio_iodev_sqe_is_canceled(request)) {
+		result = -ECANCELED;
+	}
+
+	/*
+	 * Inline completion only publishes its result. Runner ownership
+	 * prevents starting another chain before the helper returns.
+	 */
+	key = k_spin_lock(&p->lock);
+	p->result = result;
+	p->done = true;
+	k_spin_unlock(&p->lock, key);
+
+	lsm6dsvxxx_polling_drive(dev);
+}
+
+static void lsm6dsvxxx_one_shot_complete_cb(struct rtio *ctx,
+					    const struct rtio_sqe *sqe,
 					    int result, void *arg)
 {
-	ARG_UNUSED(result);
+	const struct device *dev = arg;
+	struct rtio_iodev_sqe *request = sqe->userdata;
+	int queued_result = rtio_flush_completion_queue(ctx);
 
-	struct rtio_iodev_sqe *iodev_sqe = (struct rtio_iodev_sqe *)sqe->userdata;
-	int err = 0;
-
-	err = rtio_flush_completion_queue(ctx);
-
-	if (err) {
-		rtio_iodev_sqe_err(iodev_sqe, err);
-	} else {
-		rtio_iodev_sqe_ok(iodev_sqe, 0);
-	}
+	lsm6dsvxxx_polling_complete(dev, request,
+				    result < 0 ? result : queued_result);
 }
 
 static void lsm6dsvxxx_submit_one_shot(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
@@ -188,10 +216,16 @@ static void lsm6dsvxxx_submit_one_shot(const struct device *dev, struct rtio_iod
 	struct rtio_regs_list regs_list[3];
 	struct rtio_regs regs;
 
+	if (rtio_iodev_sqe_is_canceled(iodev_sqe)) {
+		lsm6dsvxxx_polling_complete(dev, iodev_sqe, -ECANCELED);
+		return;
+	}
+
 	/* Get the buffer for the frame, it may be allocated dynamically by the rtio context */
 	rc = rtio_sqe_rx_buf(iodev_sqe, min_buf_len, min_buf_len, &buf, &buf_len);
 	if (rc != 0) {
 		LOG_ERR("Failed to get a read buffer of size %u bytes", min_buf_len);
+		lsm6dsvxxx_polling_complete(dev, iodev_sqe, rc);
 		return;
 	}
 
@@ -204,7 +238,7 @@ static void lsm6dsvxxx_submit_one_shot(const struct device *dev, struct rtio_iod
 	rc = sensor_clock_get_cycles(&cycles);
 	if (rc != 0) {
 		LOG_ERR("Failed to get sensor clock cycles");
-		rtio_iodev_sqe_err(iodev_sqe, rc);
+		lsm6dsvxxx_polling_complete(dev, iodev_sqe, rc);
 		return;
 	}
 
@@ -302,7 +336,7 @@ static void lsm6dsvxxx_submit_one_shot(const struct device *dev, struct rtio_iod
 	}
 
 	if (regs.rtio_regs_num == 0) {
-		rtio_iodev_sqe_err(iodev_sqe, -EIO);
+		lsm6dsvxxx_polling_complete(dev, iodev_sqe, -EIO);
 		return;
 	}
 
@@ -311,8 +345,112 @@ static void lsm6dsvxxx_submit_one_shot(const struct device *dev, struct rtio_iod
 	 * chain, so that lsm6dsvxxx_one_shot_complete_cb callback is invoked
 	 * exactly once when the whole transaction is complete.
 	 */
+	/*
+	 * The runner is the sole polling producer of the private context.
+	 * Preflight avoids the helper completing the Sensor SQE directly
+	 * on allocation failure, which would bypass queue advancement.
+	 */
+	if (rtio_sqe_acquirable(data->rtio_ctx) < 2U * regs.rtio_regs_num + 1U) {
+		lsm6dsvxxx_polling_complete(dev, iodev_sqe, -ENOMEM);
+		return;
+	}
+
 	rtio_read_regs_async(data->rtio_ctx, data->iodev, data->bus_type, &regs, iodev_sqe,
 			     dev, lsm6dsvxxx_one_shot_complete_cb);
+}
+
+/*
+ * Service polling requests iteratively, including immediate failures.
+ * Bus operations and Sensor SQE completion are always outside the lock.
+ */
+static void lsm6dsvxxx_polling_drive(const struct device *dev)
+{
+	struct lsm6dsvxxx_data *data = dev->data;
+	struct lsm6dsvxxx_polling *p = &data->polling;
+	struct rtio_iodev_sqe *request;
+	struct mpsc_node *node;
+	k_spinlock_key_t key;
+	int result;
+
+	key = k_spin_lock(&p->lock);
+	if (p->driving) {
+		k_spin_unlock(&p->lock, key);
+		return;
+	}
+	p->driving = true;
+
+	for (;;) {
+		if (p->active != NULL) {
+			if (!p->done) {
+				/* The asynchronous bus callback will resume the runner. */
+				p->driving = false;
+				k_spin_unlock(&p->lock, key);
+				return;
+			}
+
+			request = p->active;
+			result = p->result;
+			p->active = NULL;
+			p->done = false;
+			k_spin_unlock(&p->lock, key);
+
+			/*
+			 * Keep driving set during notification. A reentrant sensor
+			 * submit enqueues work without recursively starting it.
+			 * Do not access request after completion.
+			 */
+			if (result == 0) {
+				rtio_iodev_sqe_ok(request, 0);
+			} else {
+				rtio_iodev_sqe_err(request, result);
+			}
+
+			key = k_spin_lock(&p->lock);
+			continue;
+		}
+
+		node = mpsc_pop(&p->queue);
+		if (node == NULL) {
+			/*
+			 * Enqueue uses this same lock, so releasing ownership
+			 * after observing an empty queue cannot lose a wakeup.
+			 */
+			p->driving = false;
+			k_spin_unlock(&p->lock, key);
+			return;
+		}
+
+		request = CONTAINER_OF(node, struct rtio_iodev_sqe, q);
+		p->active = request;
+		p->done = false;
+		p->result = 0;
+		k_spin_unlock(&p->lock, key);
+
+		lsm6dsvxxx_submit_one_shot(dev, request);
+
+		/* Inspect device state only; the helper may have completed inline. */
+		key = k_spin_lock(&p->lock);
+	}
+}
+
+static void lsm6dsvxxx_enqueue_polling(const struct device *dev,
+				      struct rtio_iodev_sqe *request)
+{
+	struct lsm6dsvxxx_data *data = dev->data;
+	struct lsm6dsvxxx_polling *p = &data->polling;
+	k_spinlock_key_t key;
+
+	if (data->rtio_ctx == NULL || data->iodev == NULL ||
+	    (request->sqe.flags & RTIO_SQE_MULTISHOT) != 0) {
+		rtio_iodev_sqe_err(request, -ENOTSUP);
+		return;
+	}
+
+	key = k_spin_lock(&p->lock);
+	mpsc_push(&p->queue, &request->q);
+	k_spin_unlock(&p->lock, key);
+
+	lsm6dsvxxx_polling_drive(dev);
 }
 
 void lsm6dsvxxx_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
@@ -320,7 +458,7 @@ void lsm6dsvxxx_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sq
 	const struct sensor_read_config *cfg = iodev_sqe->sqe.iodev->data;
 
 	if (!cfg->is_streaming) {
-		lsm6dsvxxx_submit_one_shot(dev, iodev_sqe);
+		lsm6dsvxxx_enqueue_polling(dev, iodev_sqe);
 	} else if (IS_ENABLED(CONFIG_LSM6DSVXXX_STREAM)) {
 		lsm6dsvxxx_submit_stream(dev, iodev_sqe);
 	} else {
@@ -341,6 +479,8 @@ static int lsm6dsvxxx_init(const struct device *dev)
 {
 	const struct lsm6dsvxxx_config *cfg = dev->config;
 	struct lsm6dsvxxx_data *data = dev->data;
+
+	mpsc_init(&data->polling.queue);
 
 	LOG_INF("Initialize device %s", dev->name);
 	data->dev = dev;
@@ -397,6 +537,7 @@ static int lsm6dsvxxx_pm_action(const struct device *dev, enum pm_device_action 
 #define LSM6DSVXXX_CONFIG_COMMON(inst, prefix)					\
 	.chip_api = &prefix##_chip_api,						\
 	.accel_bit_shift = prefix##_accel_bit_shift,				\
+	.temp_sensitivity = (DT_NODE_HAS_COMPAT(DT_DRV_INST(inst), st_lsm6dsk320x) || DT_NODE_HAS_COMPAT(DT_DRV_INST(inst), st_ism6hgk256x)) ? 256 : 355, \
 	.accel_scaler = prefix##_accel_scaler,					\
 	.accel_odr = DT_INST_PROP(inst, accel_odr),				\
 	IF_ENABLED(DT_INST_NODE_HAS_PROP(inst, accel_hg_odr),			\
@@ -557,5 +698,13 @@ DT_INST_FOREACH_STATUS_OKAY_VARGS(LSM6DSVXXX_DEFINE, DT_DRV_COMPAT)
 #undef DT_DRV_COMPAT
 
 #define DT_DRV_COMPAT st_ism6hg256x
+DT_INST_FOREACH_STATUS_OKAY_VARGS(LSM6DSVXXX_DEFINE, DT_DRV_COMPAT)
+#undef DT_DRV_COMPAT
+
+#define DT_DRV_COMPAT st_lsm6dsk320x
+DT_INST_FOREACH_STATUS_OKAY_VARGS(LSM6DSVXXX_DEFINE, DT_DRV_COMPAT)
+#undef DT_DRV_COMPAT
+
+#define DT_DRV_COMPAT st_ism6hgk256x
 DT_INST_FOREACH_STATUS_OKAY_VARGS(LSM6DSVXXX_DEFINE, DT_DRV_COMPAT)
 #undef DT_DRV_COMPAT
