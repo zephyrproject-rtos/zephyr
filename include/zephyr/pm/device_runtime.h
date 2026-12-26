@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2015 Intel Corporation.
  * Copyright (c) 2021 Nordic Semiconductor ASA
+ * Copyright (c) 2026 NXP.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -25,7 +26,7 @@ extern "C" {
  * @brief Device Runtime Power Management API
  * @defgroup subsys_pm_device_runtime Device Runtime
  * @since 3.0
- * @version 1.0.0
+ * @version 1.0.1
  * @ingroup subsys_pm
  * @{
  */
@@ -49,6 +50,9 @@ int pm_device_runtime_auto_enable(const struct device *dev);
  *
  * This function will enable runtime PM on the given device. If the device is
  * in #PM_DEVICE_STATE_ACTIVE state, the device will be suspended.
+ *
+ * @note Quiesce device users and wait for outstanding runtime PM calls before
+ * re-enabling runtime PM.
  *
  * @pre_kernel_ok
  *
@@ -81,7 +85,8 @@ int pm_device_runtime_disable(const struct device *dev);
  *
  * This function will resume the device if the device is suspended (usage count
  * equal to 0). In case of a resume failure, usage count and device state will
- * be left unchanged. In all other cases, usage count will be incremented.
+ * be left unchanged. If runtime PM is not enabled or not available, no
+ * reference is taken. Otherwise, the usage count will be incremented.
  *
  * If the device is still being suspended as a result of calling
  * pm_device_runtime_put_async(), this function will wait for the operation to

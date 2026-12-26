@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2021 Intel Corporation.
+ * Copyright (c) 2026 NXP.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -62,6 +63,14 @@ static int deva_pm_action(const struct device *dev,
 	}
 
 	return 0;
+}
+
+static void assert_state(const struct device *dev, enum pm_device_state expected)
+{
+	enum pm_device_state state;
+
+	zassert_ok(pm_device_state_get(dev, &state));
+	zassert_equal(state, expected, "%s state", dev->name);
 }
 
 /*
@@ -306,14 +315,29 @@ K_THREAD_STACK_DEFINE(async_get_stack, 1024);
 static int domain_async_resume_count;
 static int domain_async_suspend_count;
 static int async_resume_failures;
+static const struct device *blocked_resume_device;
+static int async_resume_count;
+static K_SEM_DEFINE(disable_resume_started, 0, 1);
+static K_SEM_DEFINE(disable_resume_continue, 0, 1);
+static K_SEM_DEFINE(runtime_call_started, 0, 1);
 
 static const struct device *const domain_async = DEVICE_DT_GET(TEST_DOMAIN_ASYNC);
 static const struct device *const dev_async = DEVICE_DT_GET(TEST_DEV_ASYNC);
+
+static void wait_in_runtime_resume(const struct device *dev)
+{
+	if (dev == blocked_resume_device) {
+		k_sem_give(&disable_resume_started);
+		k_sem_take(&disable_resume_continue, K_FOREVER);
+		blocked_resume_device = NULL;
+	}
+}
 
 static int domain_async_pm_action(const struct device *dev, enum pm_device_action pm_action)
 {
 	if (pm_action == PM_DEVICE_ACTION_RESUME) {
 		domain_async_resume_count++;
+		wait_in_runtime_resume(dev);
 	} else if (pm_action == PM_DEVICE_ACTION_SUSPEND) {
 		domain_async_suspend_count++;
 	}
@@ -330,9 +354,13 @@ static int async_pm_action(const struct device *dev, enum pm_device_action pm_ac
 		block_async_suspend = false;
 	}
 
-	if ((pm_action == PM_DEVICE_ACTION_RESUME) && (async_resume_failures > 0)) {
-		async_resume_failures--;
-		return -EIO;
+	if (pm_action == PM_DEVICE_ACTION_RESUME) {
+		async_resume_count++;
+		wait_in_runtime_resume(dev);
+		if (async_resume_failures > 0) {
+			async_resume_failures--;
+			return -EIO;
+		}
 	}
 
 	return deva_pm_action(dev, pm_action);
@@ -499,6 +527,108 @@ ZTEST(power_domain_1cpu, test_power_domain_resume_failure_with_references)
 	zassert_equal(domain_async_suspend_count, 0);
 
 	zassert_ok(pm_device_runtime_put(dev_async));
+}
+
+struct runtime_call {
+	int (*call)(const struct device *dev);
+	const struct device *dev;
+	int ret;
+};
+
+static int put_async_now(const struct device *dev)
+{
+	return pm_device_runtime_put_async(dev, K_NO_WAIT);
+}
+
+static void call_runtime_pm(void *arg, void *unused1, void *unused2)
+{
+	struct runtime_call *call = arg;
+
+	ARG_UNUSED(unused1);
+	ARG_UNUSED(unused2);
+
+	k_sem_give(&runtime_call_started);
+	call->ret = call->call(call->dev);
+}
+
+static void run_runtime_calls_during_disable(struct runtime_call *calls, size_t count)
+{
+	static struct k_thread threads[4];
+
+	static K_THREAD_STACK_ARRAY_DEFINE(stacks, ARRAY_SIZE(threads), 1024);
+
+	zassert_true(count <= ARRAY_SIZE(threads));
+	blocked_resume_device = calls[0].dev;
+
+	for (size_t i = 0; i < count; i++) {
+		k_thread_create(&threads[i], stacks[i], K_THREAD_STACK_SIZEOF(stacks[i]),
+				call_runtime_pm, &calls[i], NULL, NULL,
+				K_PRIO_COOP(0), 0, K_NO_WAIT);
+		zassert_ok(k_sem_take(&runtime_call_started, K_SECONDS(1)));
+		if (i == 0) {
+			zassert_ok(k_sem_take(&disable_resume_started, K_SECONDS(1)));
+		}
+	}
+
+	/* The cooperative callers have reached the semaphore held by disable. */
+	k_sem_give(&disable_resume_continue);
+	for (size_t i = 0; i < count; i++) {
+		zassert_ok(k_thread_join(&threads[i], K_SECONDS(1)));
+	}
+}
+
+ZTEST(power_domain_1cpu, test_runtime_calls_waiting_on_disable)
+{
+	struct runtime_call calls[] = {
+		{ .call = pm_device_runtime_disable, .dev = dev_async },
+		{ .call = pm_device_runtime_put, .dev = dev_async },
+		{ .call = put_async_now, .dev = dev_async },
+		{ .call = pm_device_runtime_get, .dev = dev_async },
+	};
+
+	pm_device_init_suspended(domain_async);
+	pm_device_init_suspended(dev_async);
+	zassert_ok(pm_device_runtime_enable(domain_async));
+	zassert_ok(pm_device_runtime_enable(dev_async));
+	async_resume_count = 0;
+
+	run_runtime_calls_during_disable(calls, ARRAY_SIZE(calls));
+	for (size_t i = 0; i < ARRAY_SIZE(calls); i++) {
+		zexpect_equal(calls[i].ret, 0, "runtime call %zu failed", i);
+	}
+	zexpect_equal(async_resume_count, 1, "only disable should have resumed the child");
+	zexpect_equal(dev_async->pm_base->usage, 0);
+	zassert_false(pm_device_runtime_is_enabled(dev_async));
+	assert_state(dev_async, PM_DEVICE_STATE_ACTIVE);
+	zassert_ok(pm_device_runtime_enable(dev_async));
+	if (IS_ENABLED(CONFIG_PM_DEVICE_POWER_DOMAIN)) {
+		zassert_equal(pm_device_runtime_usage(domain_async), 0);
+	}
+}
+
+ZTEST(power_domain_1cpu, test_runtime_get_while_parent_disables)
+{
+	struct runtime_call calls[] = {
+		{ .call = pm_device_runtime_disable, .dev = domain_async },
+		{ .call = pm_device_runtime_get, .dev = dev_async },
+	};
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PM_DEVICE_POWER_DOMAIN);
+
+	pm_device_init_suspended(domain_async);
+	pm_device_init_suspended(dev_async);
+	zassert_ok(pm_device_runtime_enable(domain_async));
+	zassert_ok(pm_device_runtime_enable(dev_async));
+
+	run_runtime_calls_during_disable(calls, ARRAY_SIZE(calls));
+	zassert_ok(calls[0].ret);
+	zassert_ok(calls[1].ret);
+	zassert_equal(pm_device_runtime_usage(dev_async), 1);
+	zexpect_false(atomic_test_bit(&dev_async->pm_base->flags, PM_DEVICE_FLAG_PD_CLAIMED),
+		      "a no-op parent get must not claim a reference");
+
+	zassert_ok(pm_device_runtime_put(dev_async));
+	zassert_ok(pm_device_runtime_enable(domain_async));
 }
 
 #define TEST_DOMAIN_RESUME_FAIL DT_NODELABEL(test_domain_resume_fail)
