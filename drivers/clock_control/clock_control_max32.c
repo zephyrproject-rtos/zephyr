@@ -101,6 +101,9 @@ static int api_get_rate(const struct device *dev, clock_control_subsys_t clkcfg,
 	case ADI_MAX32_PRPH_CLK_SRC_AOD:
 		*rate = ADI_MAX32_AOD_FREQ;
 		break;
+	case ADI_MAX32_PRPH_CLK_SRC_SYSCLK:
+		*rate = ADI_MAX32_SYSCLK_FREQ;
+		break;
 	default:
 		*rate = 0U;
 		/* Invalid parameters */

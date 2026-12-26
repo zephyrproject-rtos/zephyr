@@ -25,5 +25,6 @@
 #define ADI_MAX32_PRPH_CLK_SRC_EBO       9 /* External Base Oscillator */
 #define ADI_MAX32_PRPH_CLK_SRC_IPO       10 /* Internal Primary Oscillator */
 #define ADI_MAX32_PRPH_CLK_SRC_AOD       11 /* Always-On Domain clock (LPUART) */
+#define ADI_MAX32_PRPH_CLK_SRC_SYSCLK    12 /* System clock */
 
 #endif /* ZEPHYR_INCLUDE_DT_BINDINGS_CLOCK_ADI_MAX32_CLOCK_H_ */
