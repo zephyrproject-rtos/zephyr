@@ -365,7 +365,7 @@ int k_mbox_put(struct k_mbox *mbox, struct k_mbox_msg *tx_msg,
 void k_mbox_async_put(struct k_mbox *mbox, struct k_mbox_msg *tx_msg,
 		      struct k_sem *sem)
 {
-	struct k_mbox_async *async;
+	struct k_mbox_async *async = NULL;
 
 	SYS_PORT_TRACING_OBJ_FUNC_ENTER(k_mbox, async_put, mbox, sem);
 
@@ -458,7 +458,7 @@ int k_mbox_get(struct k_mbox *mbox, struct k_mbox_msg *rx_msg, void *buffer,
 	       k_timeout_t timeout)
 {
 	k_spinlock_key_t key;
-	int result;
+	int result = 0;
 
 	/* save receiver id so it can be used during message matching */
 	rx_msg->tx_target_thread = _current;

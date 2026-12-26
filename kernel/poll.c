@@ -377,7 +377,7 @@ int z_impl_k_poll(struct k_poll_event *events, int num_events,
 static inline int z_vrfy_k_poll(struct k_poll_event *events,
 				int num_events, k_timeout_t timeout)
 {
-	int ret;
+	int ret = 0;
 	k_spinlock_key_t key;
 	struct k_poll_event *events_copy = NULL;
 	uint32_t bounds;

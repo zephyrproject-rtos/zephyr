@@ -237,7 +237,7 @@ out:
 int z_impl_k_pipe_read(struct k_pipe *pipe, uint8_t *data, size_t len, k_timeout_t timeout)
 {
 	struct pipe_buf_spec buf = { data, len, 0 };
-	int rc;
+	int rc = 0;
 	k_timepoint_t end = sys_timepoint_calc(timeout);
 	k_spinlock_key_t key = k_spin_lock(&pipe->lock);
 	bool need_resched = false;
