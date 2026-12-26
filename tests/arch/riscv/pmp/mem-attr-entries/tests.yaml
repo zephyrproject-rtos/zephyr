@@ -7,5 +7,5 @@ common:
 
 tests:
   arch.riscv.pmp.memattr.entries:
-    extra_args:
-      DTC_OVERLAY_FILE="memattr_mapping.overlay"
+    extra_dtc_overlay_files:
+      - memattr_mapping.overlay

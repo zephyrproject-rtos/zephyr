@@ -5,7 +5,8 @@ tests:
     platform_allow:
       - qemu_x86
   keyvalstorage.zms.0x00:
-    extra_args: DTC_OVERLAY_FILE=boards/qemu_x86_ev_0x00.overlay
+    extra_args:
+      - FILE_SUFFIX=ev_0x00
     platform_allow: qemu_x86
   keyvalstorage.zms.sim.no_erase:
     extra_configs:
@@ -53,5 +54,6 @@ tests:
       - CONFIG_ZMS_LOOKUP_CACHE_SIZE=64
     platform_allow: qemu_x86
   keyvalstorage.zms.mcxw71_sim:
-    extra_args: DTC_OVERLAY_FILE=boards/qemu_x86_mcxw71.overlay
+    extra_args:
+      - FILE_SUFFIX=mcxw71
     platform_allow: qemu_x86

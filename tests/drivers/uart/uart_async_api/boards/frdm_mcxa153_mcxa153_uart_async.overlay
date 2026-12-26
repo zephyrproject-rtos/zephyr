@@ -1,0 +1,7 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include "../nxp/dut_lpuart2_loopback.overlay"
+#include "../nxp/enable_edma0.overlay"

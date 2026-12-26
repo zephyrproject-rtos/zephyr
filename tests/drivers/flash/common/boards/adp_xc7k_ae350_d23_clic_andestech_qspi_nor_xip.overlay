@@ -1,0 +1,6 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include "adp_xc7k_ae350_a25_andestech_qspi_nor_xip.overlay"

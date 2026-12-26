@@ -26,6 +26,7 @@ tests:
     integration_platforms:
       - nrf52840dk/nrf52840
   drivers.spi.spi_error_cases.fast:
-    extra_args: DTC_OVERLAY_FILE="boards/nrf54h20dk_nrf54h20_cpuapp_fast.overlay"
+    extra_args:
+      - FILE_SUFFIX=fast
     platform_allow:
       - nrf54h20dk/nrf54h20/cpuapp

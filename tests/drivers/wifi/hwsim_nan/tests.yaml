@@ -49,5 +49,5 @@ tests:
         - "PROJECT EXECUTION SUCCESSFUL"
     extra_configs:
       - CONFIG_WIFI_HWSIM_NAN_SHARED_IFACE=y
-    extra_args:
-      - "DTC_OVERLAY_FILE=shared_iface.overlay"
+    extra_dtc_overlay_files:
+      - shared_iface.overlay

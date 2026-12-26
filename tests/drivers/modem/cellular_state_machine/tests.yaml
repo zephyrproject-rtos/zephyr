@@ -12,8 +12,8 @@ common:
 tests:
   drivers.modem.cellular.state_machine: {}
   drivers.modem.cellular.state_machine.on_demand:
-    extra_args:
-      - DTC_OVERLAY_FILE=on_demand.overlay
+    extra_dtc_overlay_files:
+      - on_demand.overlay
     extra_configs:
       # Extra logging on the shorter suite for driver coverage
       - CONFIG_MODEM_LOG_LEVEL_DBG=y

@@ -15,7 +15,8 @@ tests:
       - host/gcc
       - host/llvm
   drivers.video.spi.build:
-    extra_args: DTC_OVERLAY_FILE="spi_devices.overlay"
+    extra_dtc_overlay_files:
+      - spi_devices.overlay
     extra_configs:
       - CONFIG_SPI=y
     platform_allow:

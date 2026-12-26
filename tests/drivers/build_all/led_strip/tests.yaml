@@ -15,8 +15,8 @@ tests:
       - gpio
       - uart
     filter: not CONFIG_SERIAL_SUPPORT_ASYNC
-    extra_args:
-      - DTC_OVERLAY_FILE="uart.overlay"
+    extra_dtc_overlay_files:
+      - uart.overlay
   drivers.led_strip.build.rpi_pico_pio:
     platform_allow:
       - rpi_pico

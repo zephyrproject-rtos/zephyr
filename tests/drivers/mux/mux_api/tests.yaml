@@ -36,8 +36,8 @@ tests:
       - native_sim
     integration_platforms:
       - native_sim
-    extra_args:
-      - DTC_OVERLAY_FILE=overlays/ch446q.overlay
+    extra_dtc_overlay_files:
+      - overlays/ch446q.overlay
     extra_configs:
       - CONFIG_TEST_MUX_SET_VALUE_A=129
       - CONFIG_TEST_MUX_SET_VALUE_B=60

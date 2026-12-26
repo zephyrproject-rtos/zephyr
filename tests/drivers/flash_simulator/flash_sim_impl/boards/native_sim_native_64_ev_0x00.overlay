@@ -4,4 +4,4 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include "native_ev_0x00.overlay"
+#include "native_sim_ev_0x00.overlay"

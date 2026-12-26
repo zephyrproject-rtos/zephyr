@@ -7,10 +7,14 @@ common:
 
 tests:
   drivers.clock.clock_control_emul.id:
-    extra_args: DTC_OVERLAY_FILE=dts/id.overlay
+    extra_dtc_overlay_files:
+      - dts/id.overlay
   drivers.clock.clock_control_emul.clkid:
-    extra_args: DTC_OVERLAY_FILE=dts/clkid.overlay
+    extra_dtc_overlay_files:
+      - dts/clkid.overlay
   drivers.clock.clock_control_emul.clk_id:
-    extra_args: DTC_OVERLAY_FILE=dts/clk_id.overlay
+    extra_dtc_overlay_files:
+      - dts/clk_id.overlay
   drivers.clock.clock_control_emul.rcar_cpg_mssr:
-    extra_args: DTC_OVERLAY_FILE=dts/rcar_cpg_mssr.overlay
+    extra_dtc_overlay_files:
+      - dts/rcar_cpg_mssr.overlay

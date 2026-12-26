@@ -14,5 +14,5 @@ tests:
     integration_platforms:
       - mimxrt1020_evk
       - mimxrt700_evk/mimxrt798s/cm33_cpu0
-    extra_args:
-      - DTC_OVERLAY_FILE=ocotp.overlay
+    extra_dtc_overlay_files:
+      - ocotp.overlay

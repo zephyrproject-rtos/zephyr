@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include "nucleo_f429zi.overlay"
+
 /*
  * Reduce the USART6 kernel clock (APB2) to 168 MHz / 16 = 10.5 MHz. 875 kbit/s then
  * exceeds fCK / 16 (656.25 kbit/s) and requires oversampling by 8

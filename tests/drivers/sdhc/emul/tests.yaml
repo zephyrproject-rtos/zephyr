@@ -13,11 +13,11 @@ tests:
       - CONFIG_SDHC_EMUL=y
 
   drivers.sdhc.emul.framework:
+    extra_args:
+      - FILE_SUFFIX=emul_fw
     tags:
       - emul
       - framework
-    extra_args:
-      - DTC_OVERLAY_FILE="boards/native_sim_emul_fw.overlay"
     extra_configs:
       - CONFIG_SDHC_EMUL_CONTROLLER=y
       - CONFIG_SDHC_EMUL_CARD=y

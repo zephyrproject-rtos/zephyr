@@ -38,8 +38,10 @@ tests:
       - native_sim
     extra_args: CONFIG_FCB_ALLOW_FIXED_ENDMARKER=y
   filesystem.fcb.native_sim.fcb_0x00:
-    extra_args: DTC_OVERLAY_FILE=boards/native_sim_ev_0x00.overlay
+    extra_args:
+      - FILE_SUFFIX=ev_0x00
     platform_allow: native_sim
   filesystem.fcb.qemu_x86.fcb_0x00:
-    extra_args: DTC_OVERLAY_FILE=boards/qemu_x86_ev_0x00.overlay
+    extra_args:
+      - FILE_SUFFIX=ev_0x00
     platform_allow: qemu_x86

@@ -1,0 +1,7 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include "nrf7120dk_nrf7120e_cpuapp_ns.overlay"
+#include "../nrf_rx_disable.overlay"

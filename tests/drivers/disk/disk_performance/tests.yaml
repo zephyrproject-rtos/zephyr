@@ -46,6 +46,7 @@ tests:
       - CONFIG_DISK_DRIVER_SDMMC=n
     extra_args:
       - SHIELD=mikroe_flash_5_click
-      - DTC_OVERLAY_FILE="./boards/mikroe_flash_5_click.overlay"
+    extra_dtc_overlay_files:
+      - overlays/mikroe_flash_5_click.overlay
     platform_allow:
       - frdm_mcxn947/mcxn947/cpu0

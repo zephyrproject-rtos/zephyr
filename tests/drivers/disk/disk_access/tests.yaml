@@ -35,7 +35,8 @@ tests:
       - native_sim/native/64
       - native_sim
   drivers.disk.ftl:
-    extra_args: DTC_OVERLAY_FILE=boards/native_sim_ftl.overlay
+    extra_args:
+      - FILE_SUFFIX=ftl
     extra_configs:
       - CONFIG_DISK_DRIVER_FTL=y
       - CONFIG_FLASH_SIMULATOR_EX_OP=y
@@ -50,7 +51,8 @@ tests:
       - CONFIG_DISK_DRIVER_SDMMC=n
     extra_args:
       - SHIELD=mikroe_flash_5_click
-      - DTC_OVERLAY_FILE="./boards/mikroe_flash_5_click.overlay"
+    extra_dtc_overlay_files:
+      - overlays/mikroe_flash_5_click.overlay
     platform_allow:
       - frdm_mcxn947/mcxn947/cpu0
   drivers.disk.loopback:
@@ -87,7 +89,8 @@ tests:
       - stm32h5f5j_dk/stm32h5f5xx
       - stm32h747i_disco/stm32h747xx/m7
   drivers.disk.simulator.no_explicit_erase:
-    extra_args: DTC_OVERLAY_FILE=boards/native_sim_no_explicit_erase.overlay
+    extra_args:
+      - FILE_SUFFIX=no_explicit_erase
     extra_configs:
       - CONFIG_DISK_DRIVER_FLASH=y
       - CONFIG_FLASH_SIMULATOR_EXPLICIT_ERASE=n
@@ -100,7 +103,7 @@ tests:
       fixture: fixture_sdhc
     filter: dt_compat_enabled("zephyr,sdhc-spi-slot") and dt_compat_enabled("renesas,ra-spi-sci-b")
     extra_args:
-      - DTC_OVERLAY_FILE="boards/${BOARD}_sci_b_spi.overlay"
+      - FILE_SUFFIX=sci_b_spi
     integration_platforms:
       - ek_ra8m1
     platform_allow:
@@ -113,7 +116,7 @@ tests:
       fixture: fixture_sdhc
     filter: dt_compat_enabled("zephyr,sdhc-spi-slot") and dt_compat_enabled("renesas,ra-spi-sci-b")
     extra_args:
-      - DTC_OVERLAY_FILE="boards/${BOARD}_${NORMALIZED_BOARD_QUALIFIERS}_sci_b_spi.overlay"
+      - FILE_SUFFIX=sci_b_spi
     platform_allow:
       - ek_ra8p1/r7ka8p1kflcac/cm85
 

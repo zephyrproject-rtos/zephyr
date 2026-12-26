@@ -58,7 +58,8 @@ tests:
       - frdm_imxrt1152/mimxrt1152
   drivers.watchdog.stm32wwdg:
     filter: dt_compat_enabled("st,stm32-window-watchdog") or dt_compat_enabled("st,stm32-watchdog")
-    extra_args: DTC_OVERLAY_FILE="boards/stm32_wwdg.overlay"
+    extra_dtc_overlay_files:
+      - overlays/stm32_wwdg.overlay
     platform_allow:
       - nucleo_c5a3zg
       - nucleo_f091rc
@@ -84,7 +85,8 @@ tests:
       - nucleo_f091rc
   drivers.watchdog.stm32wwdg_h7:
     filter: dt_compat_enabled("st,stm32-window-watchdog") or dt_compat_enabled("st,stm32-watchdog")
-    extra_args: DTC_OVERLAY_FILE="boards/stm32_wwdg_h7.overlay"
+    extra_dtc_overlay_files:
+      - overlays/stm32_wwdg_h7.overlay
     extra_configs:
       - CONFIG_DCACHE=n
     platform_allow:
@@ -96,7 +98,8 @@ tests:
       - nucleo_h7p5ii
   drivers.watchdog.stm32iwdg:
     filter: dt_compat_enabled("st,stm32-window-watchdog") or dt_compat_enabled("st,stm32-watchdog")
-    extra_args: DTC_OVERLAY_FILE="boards/stm32_iwdg.overlay"
+    extra_dtc_overlay_files:
+      - overlays/stm32_iwdg.overlay
     platform_allow:
       - nucleo_c5a3zg
       - nucleo_f091rc
@@ -137,11 +140,11 @@ tests:
   drivers.watchdog.counter_watchdog:
     platform_allow: nrf52840dk/nrf52840
     extra_args:
-      - EXTRA_CONF_FILE="boards/nrf52840dk_nrf52840_counter.conf"
-      - DTC_OVERLAY_FILE="boards/nrf52840dk_nrf52840_counter.overlay"
+      - FILE_SUFFIX=counter
   drivers.watchdog.gd32fwdgt:
     filter: dt_compat_enabled("gd,gd32-fwdgt")
-    extra_args: DTC_OVERLAY_FILE="boards/gd32_fwdgt.overlay"
+    extra_dtc_overlay_files:
+      - overlays/gd32_fwdgt.overlay
     platform_allow:
       - gd32e103v_eval
       - gd32e507v_start
@@ -157,7 +160,8 @@ tests:
       - gd32e103v_eval
   drivers.watchdog.gd32wwdgt:
     filter: dt_compat_enabled("gd,gd32-wwdgt")
-    extra_args: DTC_OVERLAY_FILE="boards/gd32_wwdgt.overlay"
+    extra_dtc_overlay_files:
+      - overlays/gd32_wwdgt.overlay
     platform_allow:
       - gd32e103v_eval
       - gd32e507v_start
@@ -183,9 +187,10 @@ tests:
     integration_platforms:
       - s32z2xxdc2/s32z270/rtu0
   drivers.watchdog.mimxrt1050_evk_ti_tps382x:
+    extra_args:
+      - FILE_SUFFIX=ti_tps382x
     filter: dt_compat_enabled("ti,tps382x")
     platform_allow: mimxrt1050_evk/mimxrt1052/hyperflash
-    extra_args: DTC_OVERLAY_FILE="boards/mimxrt1050_evk_ti_tps382x.overlay"
   drivers.watchdog.nxp_sram_noecc:
     # Keep reboot state outside the SRAM cleared by early ECC initialization.
     extra_args: EXTRA_DTC_OVERLAY_FILE="sram_noecc.overlay"
@@ -203,7 +208,8 @@ tests:
       - mcxw23_evk
   drivers.watchdog.max32:
     filter: dt_compat_enabled("adi,max32-watchdog")
-    extra_args: DTC_OVERLAY_FILE="zephyr_sram3.overlay"
+    extra_dtc_overlay_files:
+      - zephyr_sram3.overlay
     platform_allow:
       - max32655evkit/max32655/m4
       - max32655fthr/max32655/m4
@@ -225,7 +231,8 @@ tests:
       - rtl8752h_evb/rtl8752hjl
       - rtl8752h_evb/rtl8752hkf
       - rtl8752h_evb/rtl8752hmf
-    extra_args: DTC_OVERLAY_FILE="boards/realtek_bee_core_wdt.overlay"
+    extra_dtc_overlay_files:
+      - overlays/realtek_bee_core_wdt.overlay
   drivers.watchdog.pm_enabled:
     platform_allow:
       - siwx917_rb4338a

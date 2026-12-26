@@ -22,7 +22,7 @@ tests:
     extra_configs:
       - CONFIG_ZERO_LATENCY_IRQS=y
     extra_args:
-      DTC_OVERLAY_FILE="boards/nrf52840dk_nrf52840.overlay;boards/nrf52840dk_nrf52840_zli.overlay"
+      - FILE_SUFFIX=zli
   drivers.counter.basic_api.stm32_subsec:
     tags:
       - drivers
@@ -36,14 +36,14 @@ tests:
     extra_configs:
       - CONFIG_COUNTER_RTC_STM32_SUBSECONDS=y
   drivers.counter.basic_api.rtc_1khz:
+    extra_args:
+      - FILE_SUFFIX=rtc_1khz
     tags:
       - drivers
       - counter
     depends_on: counter
     platform_allow: mimxrt685_evk/mimxrt685s/cm33
     timeout: 400
-    extra_args:
-      DTC_OVERLAY_FILE="boards/mimxrt685_evk_rtc_1khz.overlay"
   drivers.counter.basic_api.standby.lpc_rtc_highres:
     tags:
       - drivers
@@ -53,8 +53,8 @@ tests:
     timeout: 400
     extra_configs:
       - CONFIG_TEST_DRIVER_COUNTER_MCUX_LPC_RTC_HIGHRES=n
-    extra_args:
-      DTC_OVERLAY_FILE="enable_standby.overlay"
+    extra_dtc_overlay_files:
+      - enable_standby.overlay
   drivers.counter.basic_api.mcux_lptmr_alarm:
     tags:
       - drivers

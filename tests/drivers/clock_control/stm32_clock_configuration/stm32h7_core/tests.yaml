@@ -4,72 +4,92 @@ common:
 
 tests:
   drivers.clock.stm32_clock_configuration.h7_core.sysclksrc_pll_hse_96:
-    extra_args: DTC_OVERLAY_FILE="boards/clear_clocks.overlay;boards/pll_hse_96.overlay"
+    extra_dtc_overlay_files:
+      - overlays/clear_clocks.overlay
+      - overlays/pll_hse_96.overlay
     platform_allow:
       - nucleo_h743zi
       - nucleo_h753zi
     integration_platforms:
       - nucleo_h753zi
   drivers.clock.stm32_clock_configuration.h7_core.sysclksrc_pll_hsi_96:
-    extra_args: DTC_OVERLAY_FILE="boards/clear_clocks.overlay;boards/pll_hsi_96.overlay"
+    extra_dtc_overlay_files:
+      - overlays/clear_clocks.overlay
+      - overlays/pll_hsi_96.overlay
     platform_allow:
       - nucleo_h743zi
       - nucleo_h753zi
     integration_platforms:
       - nucleo_h753zi
   drivers.clock.stm32_clock_configuration.h7_core.sysclksrc_hsi_64:
-    extra_args: DTC_OVERLAY_FILE="boards/clear_clocks.overlay;boards/hsi_64.overlay"
+    extra_dtc_overlay_files:
+      - overlays/clear_clocks.overlay
+      - overlays/hsi_64.overlay
     platform_allow:
       - nucleo_h743zi
       - nucleo_h753zi
     integration_platforms:
       - nucleo_h753zi
   drivers.clock.stm32_clock_configuration.h7_core.sysclksrc_hsi_64_vos3:
-    extra_args:
-      DTC_OVERLAY_FILE="boards/clear_clocks.overlay;boards/hsi_64.overlay;boards/vos3.overlay"
+    extra_dtc_overlay_files:
+      - overlays/clear_clocks.overlay
+      - overlays/hsi_64.overlay
+      - overlays/vos3.overlay
     platform_allow:
       - nucleo_h743zi
       - nucleo_h753zi
     integration_platforms:
       - nucleo_h753zi
   drivers.clock.stm32_clock_configuration.h7_core.sysclksrc_csi_4:
-    extra_args: DTC_OVERLAY_FILE="boards/clear_clocks.overlay;boards/csi_4.overlay"
+    extra_dtc_overlay_files:
+      - overlays/clear_clocks.overlay
+      - overlays/csi_4.overlay
     platform_allow:
       - nucleo_h743zi
       - nucleo_h753zi
     integration_platforms:
       - nucleo_h753zi
   drivers.clock.stm32_clock_configuration.h7_core.sysclksrc_hse_8:
-    extra_args: DTC_OVERLAY_FILE="boards/clear_clocks.overlay;boards/hse_8.overlay"
+    extra_dtc_overlay_files:
+      - overlays/clear_clocks.overlay
+      - overlays/hse_8.overlay
     platform_allow:
       - nucleo_h743zi
       - nucleo_h753zi
     integration_platforms:
       - nucleo_h753zi
   drivers.clock.stm32_clock_configuration.h7_core.sysclksrc_hse_8_css:
-    extra_args:
-      DTC_OVERLAY_FILE="boards/clear_clocks.overlay;boards/hse_8.overlay;boards/hse_css.overlay"
+    extra_dtc_overlay_files:
+      - overlays/clear_clocks.overlay
+      - overlays/hse_8.overlay
+      - overlays/hse_css.overlay
     platform_allow:
       - nucleo_h743zi
       - nucleo_h753zi
     integration_platforms:
       - nucleo_h753zi
   drivers.clock.stm32_clock_configuration.h7_core.sysclksrc_pll_csi_96:
-    extra_args: DTC_OVERLAY_FILE="boards/clear_clocks.overlay;boards/pll_csi_96.overlay"
+    extra_dtc_overlay_files:
+      - overlays/clear_clocks.overlay
+      - overlays/pll_csi_96.overlay
     platform_allow:
       - nucleo_h743zi
       - nucleo_h753zi
     integration_platforms:
       - nucleo_h753zi
   drivers.clock.stm32_clock_configuration.h7_core.sysclksrc_pll_hse_550:
-    extra_args: DTC_OVERLAY_FILE="boards/clear_clocks.overlay;boards/pll_hse_550.overlay"
+    extra_dtc_overlay_files:
+      - overlays/clear_clocks.overlay
+      - overlays/pll_hse_550.overlay
     platform_allow:
       - nucleo_h723zg
       - stm32h735g_disco
     integration_platforms:
       - nucleo_h723zg
   drivers.clock.stm32_clock_configuration.h7_core.sysclksrc_pll_hsi_fracn_550:
-    extra_args: DTC_OVERLAY_FILE="boards/clear_clocks.overlay;boards/pll_hsi_fracn_550.overlay"
+    extra_dtc_overlay_files:
+      - overlays/clear_clocks.overlay
+      - overlays/pll_hsi_fracn_550.overlay
     platform_allow:
       - nucleo_h723zg
       - stm32h735g_disco

@@ -21,7 +21,6 @@ tests:
       - nucleo_h753zi
     integration_platforms:
       - nucleo_h753zi
-    extra_args: DTC_OVERLAY_FILE="boards/nucleo_h743zi.overlay"
   drivers.uart.basic_api.hi3861:
     extra_args: CONF_FILE=prj_hi3861.conf
     tags:
@@ -55,7 +54,8 @@ tests:
   drivers.uart.basic_api.cdc_acm:
     extra_args:
       - EXTRA_CONF_FILE="usb.conf"
-      - DTC_OVERLAY_FILE="usb.overlay"
+    extra_dtc_overlay_files:
+      - usb.overlay
     tags:
       - drivers
       - usb
@@ -71,4 +71,4 @@ tests:
     platform_allow: frdm_ke17z512
     extra_args:
       - CONF_FILE=prj_shell.conf
-      - DTC_OVERLAY_FILE="boards/frdm_ke17z512_uart.overlay"
+      - FILE_SUFFIX=uart
