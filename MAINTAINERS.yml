@@ -3648,6 +3648,13 @@ Hexagon arch:
     - include/zephyr/arch/hexagon/
     - include/zephyr/dt-bindings/*/qcom-hvm*
     - boards/qemu/hexagon/
+    - tests/arch/hexagon/
+  labels:
+    - "area: Hexagon"
+  tests:
+    - arch.hexagon
+    - arch
+    - kernel
 
 HiSilicon Platforms:
   status: maintained
