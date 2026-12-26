@@ -88,6 +88,31 @@
 		#address-cells = <2>;
 		#size-cells = <2>;
 
+		ethmac: ethernet@ff3f0000 {
+			compatible = "amlogic,meson-g12a-dwmac", "snps,dwmac";
+			reg = <0x0 0xff3f0000 0x0 0x10000>,
+			      <0x0 0xff634540 0x0 0x8>;
+			reg-names = "mac", "interface";
+			interrupts = <GIC_SPI 8 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+			clocks = <&clkc MESON_G12B_CLK_ETH>,
+				 <&clkc MESON_G12B_CLK_FCLK_DIV2>,
+				 <&clkc MESON_G12B_CLK_ETH_PHY>;
+			clock-names = "stmmaceth", "clkin0", "phy_mux";
+			rx-fifo-depth = <4096>;
+			tx-fifo-depth = <2048>;
+			amlogic,hhi = <&hhi>;
+			amlogic,phy-mux = <&eth_phy_mux>;
+			snps,perfect-filter-entries = <2>;
+			status = "disabled";
+
+			mdio0: mdio {
+				compatible = "snps,dwmac-mdio";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+		};
+
 		periphs_pinctrl: pinctrl@ff6344e8 {
 			compatible = "amlogic,meson-g12a-periphs-pinctrl";
 			reg = <0x0 0xff6344e8 0x0 0x18>,
@@ -108,6 +133,11 @@
 				clocks = <&xtal>;
 				clock-names = "xtal";
 			};
+		};
+
+		eth_phy_mux: system-controller@ff64c000 {
+			compatible = "syscon";
+			reg = <0x0 0xff64c000 0x0 0xa4>;
 		};
 
 		rti: system-controller@ff800000 {
