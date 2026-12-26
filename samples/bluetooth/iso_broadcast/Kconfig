@@ -15,4 +15,23 @@ config ISO_PRINT_INTERVAL
 	help
 	  Only print the packet report once in a given interval of ISO packets.
 
+if HAS_BT_CTLR
+
+# Match the BISes per BIG this sample creates, CONFIG_BT_ISO_MAX_CHAN in prj.conf
+configdefault BT_CTLR_ADV_ISO_STREAM_MAX
+	default 2
+
+# One ISO-AL source for each BIS
+configdefault BT_CTLR_ISOAL_SOURCES
+	default 2
+
+# Fit the SDUs this sample sends, a 4-octet counter
+configdefault BT_CTLR_ISO_TX_SDU_LEN_MAX
+	default 4
+
+configdefault BT_CTLR_ISO_TX_BUFFER_SIZE
+	default 12
+
+endif # HAS_BT_CTLR
+
 source "Kconfig.zephyr"
