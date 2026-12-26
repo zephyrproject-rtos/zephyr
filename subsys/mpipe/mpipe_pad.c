@@ -19,6 +19,8 @@ LOG_MODULE_REGISTER(mpipe_pad, CONFIG_MPIPE_LOG_LEVEL);
 int mpipe_pad_enum_filter(const struct mpipe_structure *candidate,
 			  const struct mpipe_structure *filter, struct mpipe_structure *out)
 {
+	int ret;
+
 	__ASSERT_NO_MSG(candidate != NULL);
 	__ASSERT_NO_MSG(out != NULL);
 
@@ -27,8 +29,14 @@ int mpipe_pad_enum_filter(const struct mpipe_structure *candidate,
 		return 0;
 	}
 
+	/* A structure that is full is an error, not a capability that does not fit */
+	ret = mpipe_structure_intersect(candidate, filter, out);
+	if (ret == -ENOSPC) {
+		return ret;
+	}
+
 	/* This capability cannot satisfy the filter, but a later one might */
-	return (mpipe_structure_intersect(candidate, filter, out) != 0) ? -EAGAIN : 0;
+	return (ret != 0) ? -EAGAIN : 0;
 }
 
 static int mpipe_pad_enum_caps_default(struct mpipe_pad *pad, uint32_t index,
@@ -58,7 +66,7 @@ int mpipe_pad_enum_caps(struct mpipe_pad *pad, uint32_t index, const struct mpip
 	 * would run forever. Report it here rather than trust each element.
 	 */
 	if (index > UINT16_MAX) {
-		LOG_ERR("pad id = %u: enum_caps_fn never reported the end of its capabilities",
+		LOG_ERR("Pad %u: enum_caps_fn never reported the end of its capabilities",
 			pad->object.id);
 		return -ENOENT;
 	}
@@ -192,6 +200,7 @@ int mpipe_pad_send_event_default(struct mpipe_pad *pad, struct mpipe_dispatch *e
 
 	__ASSERT_NO_MSG(pad != NULL);
 	__ASSERT_NO_MSG(event != NULL);
+	__ASSERT_NO_MSG(pad->object.container != NULL);
 
 	struct mpipe_element *element = (struct mpipe_element *)pad->object.container;
 	struct mpipe_object *obj;
