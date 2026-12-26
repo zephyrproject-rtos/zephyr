@@ -134,6 +134,19 @@ tests:
       - nucleo_g474re
       - sam_e70_xplained/same70q21
 
+  drivers.spi.loopback.dma.timeout_32bit.build:
+    build_only: true
+    filter: CONFIG_SPI_HAS_DMA
+    extra_configs:
+      - CONFIG_SPI_DMA=y
+      - CONFIG_TIMEOUT_64BIT=n
+      - CONFIG_TICKLESS_KERNEL=y
+      - CONFIG_SYS_CLOCK_TICKS_PER_SEC=10000
+    platform_allow:
+      - b_u585i_iot02a
+      - nucleo_h743zi
+    integration_platforms:
+      - nucleo_h743zi
   drivers.spi.stm32_spi_dma_cached_memory.loopback:
     extra_args: EXTRA_CONF_FILE="stm32-spi-dma-cached-memory.conf"
     platform_allow:
