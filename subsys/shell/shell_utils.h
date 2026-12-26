@@ -15,6 +15,14 @@ extern "C" {
 
 #define SHELL_MSG_SPECIFY_SUBCOMMAND	"Please specify a subcommand.\n"
 
+/* Size of one hexdump line, including the terminating null character: the
+ * offset, the bytes and the characters, each group of 8 separated by a space,
+ * and the two '|'.
+ */
+#define Z_SHELL_HEXDUMP_LINE_SIZE                                                                  \
+	(sizeof("00000000: ") + (4U * SHELL_HEXDUMP_BYTES_IN_LINE) +                               \
+	 (2U * ((SHELL_HEXDUMP_BYTES_IN_LINE - 1U) / 8U)) + (sizeof("||") - 1U))
+
 struct shell_alias {
 	const char *alias;
 	const char *command;
@@ -100,6 +108,20 @@ static inline bool z_shell_in_select_mode(const struct shell *sh)
 
 int z_shell_find_alias(const char *cmd_str, const char **output);
 int z_shell_expand_alias(char *cmd_buf, size_t cmd_buf_size);
+
+/**
+ * @brief Format one line of hexdump output.
+ *
+ * The line has the format of shell_hexdump_line(), without a newline.
+ *
+ * @param[out] buf    Buffer of at least Z_SHELL_HEXDUMP_LINE_SIZE bytes.
+ * @param[in]  size   Size of @p buf.
+ * @param[in]  offset Offset to show for this line.
+ * @param[in]  data   Data of this line.
+ * @param[in]  len    Length of data, at most SHELL_HEXDUMP_BYTES_IN_LINE.
+ */
+void z_shell_hexdump_line_format(char *buf, size_t size, unsigned int offset, const uint8_t *data,
+				 size_t len);
 
 #ifdef __cplusplus
 }

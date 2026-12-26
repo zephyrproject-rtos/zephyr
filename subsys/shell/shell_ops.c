@@ -448,6 +448,30 @@ void z_shell_print_prompt_and_cmd(const struct shell *sh)
 	}
 }
 
+void z_shell_input_line_clear(const struct shell *sh, bool readline_active)
+{
+	if (readline_active) {
+		z_cursor_restore(sh);
+		z_clear_eos(sh);
+	} else if (!z_flag_cmd_ctx_get(sh) && !sh->ctx->bypass) {
+		z_shell_cmd_line_erase(sh);
+	}
+}
+
+void z_shell_input_line_redraw(const struct shell *sh, bool readline_active)
+{
+	if (readline_active) {
+		z_cursor_save(sh);
+		if (sh->ctx->readline_prompt != NULL) {
+			z_shell_fprintf(sh, SHELL_NORMAL, "%s", sh->ctx->readline_prompt);
+		}
+		z_shell_print_cmd(sh);
+		z_shell_op_cursor_position_synchronize(sh);
+	} else if (!z_flag_cmd_ctx_get(sh) && !sh->ctx->bypass) {
+		z_shell_print_prompt_and_cmd(sh);
+	}
+}
+
 static void shell_pend_on_txdone(const struct shell *sh)
 {
 	if (IS_ENABLED(CONFIG_MULTITHREADING) &&
