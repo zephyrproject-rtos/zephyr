@@ -700,11 +700,14 @@ bool pm_device_on_power_domain(const struct device *dev);
  *
  * This function adds a device to a given power domain.
  *
+ * The caller must serialize this operation with the device's PM operations.
+ *
  * @param dev Device to be added to the power domain.
  * @param domain Power domain.
  *
  * @retval 0 on success.
  * @retval -EALREADY Device is already part of the power domain.
+ * @retval -EBUSY Device holds a runtime PM reference to a different domain.
  * @retval -ENOSYS Application was built without power domain support.
  * @retval -ENOSPC No space available in the power domain to add the device.
  */
@@ -716,10 +719,13 @@ int pm_device_power_domain_add(const struct device *dev,
  *
  * This function removes a device from a given power domain.
  *
+ * The caller must serialize this operation with the device's PM operations.
+ *
  * @param dev Device to be removed from the power domain.
  * @param domain Power domain.
  *
  * @retval 0 on success.
+ * @retval -EBUSY Device holds a runtime PM reference to the domain.
  * @retval -ENOSYS Application was built without power domain support.
  * @retval -ENOENT Device is not in the given domain.
  */

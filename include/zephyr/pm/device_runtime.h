@@ -49,6 +49,11 @@ int pm_device_runtime_auto_enable(const struct device *dev);
  *
  * This function will enable runtime PM on the given device. If the device is
  * in #PM_DEVICE_STATE_ACTIVE state, the device will be suspended.
+ * A power-domain reference held by pm_device_runtime_disable() is released
+ * after the device is suspended.
+ *
+ * @note When re-enabling runtime PM, quiesce device users and wait for
+ * outstanding runtime PM calls on the device to complete first.
  *
  * @pre_kernel_ok
  *
@@ -65,14 +70,18 @@ int pm_device_runtime_enable(const struct device *dev);
 /**
  * @brief Disable device runtime PM
  *
- * If the device is currently suspended it will be resumed.
+ * If the device is on a runtime-managed power domain, the domain is requested
+ * before the device is resumed and remains held until runtime PM is re-enabled
+ * on the device. A suspended device is resumed even if it has no power domain.
  *
  * @pre_kernel_ok
  *
  * @param dev Device instance.
  *
  * @return 0 on success, negative errno value on failure.
+ * @retval -EAGAIN The power domain could not power on the device.
  * @retval -ENOTSUP Device does not support PM.
+ * @retval -EWOULDBLOCK The runtime-managed domain of an ISR-safe device is not ISR-safe.
  */
 int pm_device_runtime_disable(const struct device *dev);
 
@@ -104,9 +113,9 @@ int pm_device_runtime_get(const struct device *dev);
  * @brief Suspend a device based on usage count.
  *
  * This function will suspend the device if the device is no longer required
- * (usage count equal to 0). In case of suspend failure, usage count and device
- * state will be left unchanged. In all other cases, usage count will be
- * decremented (down to 0).
+ * (usage count equal to 0). If suspension or power-domain release fails, the
+ * reference is retained and an error is returned. After a power-domain release
+ * failure, the core attempts to restore the device's previous state.
  *
  * @pre_kernel_ok
  *

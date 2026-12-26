@@ -1,10 +1,11 @@
-# Copyright 2024-25 NXP
+# Copyright 2024-26 NXP
 # SPDX-License-Identifier: Apache-2.0
 
 description: |
   This power domain will Turn On and Off devices when transitioning
   in and out a specified Power State. Power States that trigger this
   action is specified via the onoff-power-states property.
+  The domain is system-managed; it does not support runtime suspend.
 
 compatible: "power-domain-soc-state-change"
 

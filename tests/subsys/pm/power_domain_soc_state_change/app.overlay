@@ -1,5 +1,5 @@
 /*
- * Copyright 2025 NXP
+ * Copyright 2025-26 NXP
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -37,6 +37,17 @@
 	test_dev_soc_state_change: test_dev_soc_state_change {
 		compatible = "test-device-pm";
 		power-domains = <&test_soc_state_domain>;
+		status = "okay";
+	};
+
+	test_rollback_dev_soc_state_change: test_rollback_dev_soc_state_change {
+		compatible = "test-device-pm";
+		power-domains = <&test_soc_state_domain>;
+		status = "okay";
+	};
+
+	test_isr_dev_soc_state_change: test_isr_dev_soc_state_change {
+		compatible = "test-device-pm";
 		status = "okay";
 	};
 };

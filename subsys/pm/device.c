@@ -106,9 +106,16 @@ static int power_domain_add_or_remove(const struct device *dev,
 				      bool add)
 {
 #if defined(CONFIG_DEVICE_DEPS_DYNAMIC) && defined(CONFIG_PM_DEVICE_POWER_DOMAIN)
+	struct pm_device_base *pm = dev->pm_base;
 	device_handle_t *rv = domain->deps;
 	device_handle_t dev_handle = -1;
 	size_t i = 0, region = 0;
+
+	if (pm != NULL && atomic_test_bit(&pm->flags, PM_DEVICE_FLAG_PD_CLAIMED)) {
+		if ((add && pm->domain != domain) || (!add && pm->domain == domain)) {
+			return -EBUSY;
+		}
+	}
 
 	/*
 	 * Supported devices are stored as device handle and not

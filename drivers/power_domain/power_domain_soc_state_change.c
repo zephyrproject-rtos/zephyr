@@ -1,5 +1,5 @@
 /*
- * Copyright 2024-25 NXP
+ * Copyright 2024-26 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -23,21 +23,64 @@ struct pd_visitor_context {
 	enum pm_device_action action;
 };
 
+static int pd_check_runtime_suspend(const struct device *dev, void *context)
+{
+	const struct pd_visitor_context *visitor_context = context;
+
+	if (dev->pm != NULL && dev->pm_base->domain == visitor_context->domain &&
+	    dev->pm_base->state == PM_DEVICE_STATE_SUSPENDING) {
+		return -EBUSY;
+	}
+
+	return 0;
+}
+
 static int pd_domain_visitor(const struct device *dev, void *context)
 {
 	struct pd_visitor_context *visitor_context = context;
+	int ret;
 
 	/* Only run action if the device is on the specified domain */
 	if (!dev->pm || (dev->pm_base->domain != visitor_context->domain)) {
 		return 0;
 	}
 
-	/* In case device is active, first suspend it before turning it off */
-	if ((visitor_context->action == PM_DEVICE_ACTION_TURN_OFF) &&
-	    (dev->pm_base->state == PM_DEVICE_STATE_ACTIVE)) {
-		(void)pm_device_action_run(dev, PM_DEVICE_ACTION_SUSPEND);
+	if (visitor_context->action == PM_DEVICE_ACTION_SUSPEND) {
+		if (dev->pm_base->state != PM_DEVICE_STATE_ACTIVE) {
+			return 0;
+		}
+
+		ret = pm_device_action_run(dev, PM_DEVICE_ACTION_SUSPEND);
+		if (ret < 0) {
+			/*
+			 * System PM ignores these values when returned by a device.
+			 * This domain must still veto power loss when one of its
+			 * children cannot suspend.
+			 */
+			if (ret == -ENOSYS || ret == -ENOTSUP || ret == -EALREADY) {
+				return -EBUSY;
+			}
+			return ret;
+		}
+
 		atomic_set_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_PD_SUSPENDED);
+		return 0;
 	}
+
+	if (visitor_context->action == PM_DEVICE_ACTION_RESUME) {
+		if (!atomic_test_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_PD_SUSPENDED)) {
+			return 0;
+		}
+
+		ret = pm_device_action_run(dev, PM_DEVICE_ACTION_RESUME);
+		if (ret < 0) {
+			LOG_ERR("%s: failed to roll back suspend (%d)", dev->name, ret);
+		} else {
+			atomic_clear_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_PD_SUSPENDED);
+		}
+		return 0;
+	}
+
 	(void)pm_device_action_run(dev, visitor_context->action);
 
 	/* Resume devices the domain suspended above; the system sweep that
@@ -62,6 +105,7 @@ static int pd_pm_action(const struct device *dev, enum pm_device_action action)
 	const struct pm_state_info *next;
 	enum pm_state state;
 	struct pd_visitor_context context = {.domain = dev};
+	int ret;
 
 	switch (action) {
 	case PM_DEVICE_ACTION_RESUME:
@@ -79,16 +123,39 @@ static int pd_pm_action(const struct device *dev, enum pm_device_action action)
 		(void)device_supported_foreach(dev, pd_domain_visitor, &context);
 		break;
 	case PM_DEVICE_ACTION_SUSPEND:
-		LOG_DBG("%s: suspending", dev->name);
 		next = pm_state_next_get(_current_cpu->id);
-		if (next == NULL) {
-			break;
+		/* Runtime suspend cannot represent a SoC power-state transition. */
+		if (next == NULL || next->state == PM_STATE_ACTIVE) {
+			return -ENOTSUP;
 		}
+		LOG_DBG("%s: suspending", dev->name);
 		state = next->state;
 
 		while (config->onoff_power_states[i] != POWER_DOMAIN_DEVICE_ONOFF_STATE_MARKER) {
 			/* Check if need to do the turn off action for this state */
 			if (state == config->onoff_power_states[i]) {
+				/* Do not remove power while an asynchronous suspend is pending. */
+				if (IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME_ASYNC)) {
+					ret = device_supported_foreach(
+						dev, pd_check_runtime_suspend, &context);
+					if (ret < 0) {
+						return ret;
+					}
+				}
+
+				/*
+				 * Suspend active children first so a rejection can be
+				 * rolled back before power-down notifications start.
+				 */
+				context.action = PM_DEVICE_ACTION_SUSPEND;
+				ret = device_supported_foreach(dev, pd_domain_visitor, &context);
+				if (ret < 0) {
+					context.action = PM_DEVICE_ACTION_RESUME;
+					(void)device_supported_foreach(dev, pd_domain_visitor,
+								       &context);
+					return ret;
+				}
+
 				/* Notify devices on the domain that power is going down */
 				context.action = PM_DEVICE_ACTION_TURN_OFF;
 				(void)device_supported_foreach(dev, pd_domain_visitor, &context);
