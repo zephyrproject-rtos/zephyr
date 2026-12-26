@@ -1,4 +1,4 @@
-# Copyright 2024-25 NXP
+# Copyright 2024-26 NXP
 # SPDX-License-Identifier: Apache-2.0
 
 description: |
@@ -14,10 +14,13 @@ properties:
   onoff-power-states:
     type: phandles
     description: |
-      List of power management states.
-      The registered devices will be turned off before the PM subsystem
-      enters these PM states. The devices will be turned on after the
-      PM subsystem exits these PM states.
+      System power states in which the domain loses power. Before sending any
+      power-off notifications, the domain checks for pending runtime suspends
+      and suspends all active children. A pending runtime suspend or a child
+      that rejects suspend prevents entry into the power state. On rejection,
+      the domain attempts to resume only the children it suspended for that
+      transition. If that resume fails, the child remains suspended. Devices
+      are notified when power returns.
 
   "#power-domain-cells":
     const: 0
