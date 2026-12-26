@@ -205,16 +205,24 @@ uint8_t ll_read_iso_tx_sync(uint16_t handle, uint16_t *seq,
 		uint16_t stream_handle;
 
 		stream_handle = LL_BIS_ADV_IDX_FROM_HANDLE(handle);
-		adv_stream = ull_adv_iso_stream_get(stream_handle);
-		if (!adv_stream || !adv_stream->dp ||
-		    isoal_tx_get_sync_info(adv_stream->dp->source_hdl, seq,
-					   timestamp, offset) != ISOAL_STATUS_OK) {
+		adv_stream = ull_adv_iso_stream_allocated_get(stream_handle);
+		if (!adv_stream) {
+			return BT_HCI_ERR_UNKNOWN_CONN_ID;
+		}
+
+		if (!adv_stream->dp ||
+		    isoal_tx_get_sync_info(adv_stream->dp->source_hdl, seq, timestamp, offset) !=
+			    ISOAL_STATUS_OK) {
 			return BT_HCI_ERR_CMD_DISALLOWED;
 		}
 
 		return BT_HCI_ERR_SUCCESS;
 
 	} else if (IS_SYNC_ISO_HANDLE(handle)) {
+		if (!ull_sync_iso_stream_allocated_get(LL_BIS_SYNC_IDX_FROM_HANDLE(handle))) {
+			return BT_HCI_ERR_UNKNOWN_CONN_ID;
+		}
+
 		return BT_HCI_ERR_CMD_DISALLOWED;
 	}
 
@@ -327,8 +335,12 @@ uint8_t ll_setup_iso_path(uint16_t handle, uint8_t path_dir, uint8_t path_id,
 		uint16_t stream_handle;
 
 		stream_handle = LL_BIS_ADV_IDX_FROM_HANDLE(handle);
-		adv_stream = ull_adv_iso_stream_get(stream_handle);
-		if (!adv_stream || adv_stream->dp) {
+		adv_stream = ull_adv_iso_stream_allocated_get(stream_handle);
+		if (!adv_stream) {
+			return BT_HCI_ERR_UNKNOWN_CONN_ID;
+		}
+
+		if (adv_stream->dp) {
 			return BT_HCI_ERR_CMD_DISALLOWED;
 		}
 
@@ -356,8 +368,12 @@ uint8_t ll_setup_iso_path(uint16_t handle, uint8_t path_dir, uint8_t path_id,
 		uint16_t stream_handle;
 
 		stream_handle = LL_BIS_SYNC_IDX_FROM_HANDLE(handle);
-		sync_stream = ull_sync_iso_stream_get(stream_handle);
-		if (!sync_stream || sync_stream->dp) {
+		sync_stream = ull_sync_iso_stream_allocated_get(stream_handle);
+		if (!sync_stream) {
+			return BT_HCI_ERR_UNKNOWN_CONN_ID;
+		}
+
+		if (sync_stream->dp) {
 			return BT_HCI_ERR_CMD_DISALLOWED;
 		}
 
@@ -600,13 +616,13 @@ uint8_t ll_remove_iso_path(uint16_t handle, uint8_t path_dir)
 		struct ll_iso_datapath *dp;
 		uint16_t stream_handle;
 
-		if (!(path_dir & BIT(BT_HCI_DATAPATH_DIR_HOST_TO_CTLR))) {
-			return BT_HCI_ERR_CMD_DISALLOWED;
+		stream_handle = LL_BIS_ADV_IDX_FROM_HANDLE(handle);
+		adv_stream = ull_adv_iso_stream_allocated_get(stream_handle);
+		if (!adv_stream) {
+			return BT_HCI_ERR_UNKNOWN_CONN_ID;
 		}
 
-		stream_handle = LL_BIS_ADV_IDX_FROM_HANDLE(handle);
-		adv_stream = ull_adv_iso_stream_get(stream_handle);
-		if (!adv_stream) {
+		if (!(path_dir & BIT(BT_HCI_DATAPATH_DIR_HOST_TO_CTLR))) {
 			return BT_HCI_ERR_CMD_DISALLOWED;
 		}
 
@@ -627,13 +643,13 @@ uint8_t ll_remove_iso_path(uint16_t handle, uint8_t path_dir)
 		struct ll_iso_datapath *dp;
 		uint16_t stream_handle;
 
-		if (!(path_dir & BIT(BT_HCI_DATAPATH_DIR_CTLR_TO_HOST))) {
-			return BT_HCI_ERR_CMD_DISALLOWED;
+		stream_handle = LL_BIS_SYNC_IDX_FROM_HANDLE(handle);
+		sync_stream = ull_sync_iso_stream_allocated_get(stream_handle);
+		if (!sync_stream) {
+			return BT_HCI_ERR_UNKNOWN_CONN_ID;
 		}
 
-		stream_handle = LL_BIS_SYNC_IDX_FROM_HANDLE(handle);
-		sync_stream = ull_sync_iso_stream_get(stream_handle);
-		if (!sync_stream) {
+		if (!(path_dir & BIT(BT_HCI_DATAPATH_DIR_CTLR_TO_HOST))) {
 			return BT_HCI_ERR_CMD_DISALLOWED;
 		}
 
@@ -649,7 +665,7 @@ uint8_t ll_remove_iso_path(uint16_t handle, uint8_t path_dir)
 #endif /* CONFIG_BT_CTLR_SYNC_ISO */
 
 	} else {
-		return BT_HCI_ERR_CMD_DISALLOWED;
+		return BT_HCI_ERR_UNKNOWN_CONN_ID;
 	}
 
 	return 0;
@@ -889,7 +905,7 @@ uint8_t ll_iso_receive_test(uint16_t handle, uint8_t payload_type)
 		struct lll_sync_iso *lll_iso;
 
 		stream_handle = LL_BIS_SYNC_IDX_FROM_HANDLE(handle);
-		sync_stream = ull_sync_iso_stream_get(stream_handle);
+		sync_stream = ull_sync_iso_stream_allocated_get(stream_handle);
 		if (!sync_stream) {
 			return BT_HCI_ERR_UNKNOWN_CONN_ID;
 		}
@@ -1003,7 +1019,7 @@ uint8_t ll_iso_read_test_counters(uint16_t handle, uint32_t *received_cnt,
 		uint16_t stream_handle;
 
 		stream_handle = LL_BIS_SYNC_IDX_FROM_HANDLE(handle);
-		sync_stream = ull_sync_iso_stream_get(stream_handle);
+		sync_stream = ull_sync_iso_stream_allocated_get(stream_handle);
 		if (!sync_stream) {
 			return BT_HCI_ERR_UNKNOWN_CONN_ID;
 		}
@@ -1069,6 +1085,10 @@ uint8_t ll_read_iso_link_quality(uint16_t  handle,
 		*duplicate_packets        = cis->hdr.link_quality.duplicate_packets;
 
 	} else if (IS_SYNC_ISO_HANDLE(handle)) {
+		if (!ull_sync_iso_stream_allocated_get(LL_BIS_SYNC_IDX_FROM_HANDLE(handle))) {
+			return BT_HCI_ERR_UNKNOWN_CONN_ID;
+		}
+
 		/* FIXME: Implement for sync receiver */
 		status = BT_HCI_ERR_CMD_DISALLOWED;
 	} else {
@@ -1317,7 +1337,7 @@ uint8_t ll_iso_transmit_test(uint16_t handle, uint8_t payload_type)
 		uint16_t stream_handle;
 
 		stream_handle = LL_BIS_ADV_IDX_FROM_HANDLE(handle);
-		stream = ull_adv_iso_stream_get(stream_handle);
+		stream = ull_adv_iso_stream_allocated_get(stream_handle);
 		if (!stream) {
 			return BT_HCI_ERR_UNKNOWN_CONN_ID;
 		}
@@ -1378,6 +1398,10 @@ uint8_t ll_iso_test_end(uint16_t handle, uint32_t *received_cnt,
 		(void)memset(&cis->hdr.test_mode, 0U, sizeof(cis->hdr.test_mode));
 
 	} else if (IS_ADV_ISO_HANDLE(handle)) {
+		if (!ull_adv_iso_stream_allocated_get(LL_BIS_ADV_IDX_FROM_HANDLE(handle))) {
+			return BT_HCI_ERR_UNKNOWN_CONN_ID;
+		}
+
 		/* FIXME: Implement for broadcaster */
 		return BT_HCI_ERR_CMD_DISALLOWED;
 
@@ -1386,7 +1410,7 @@ uint8_t ll_iso_test_end(uint16_t handle, uint32_t *received_cnt,
 		uint16_t stream_handle;
 
 		stream_handle = LL_BIS_SYNC_IDX_FROM_HANDLE(handle);
-		sync_stream = ull_sync_iso_stream_get(stream_handle);
+		sync_stream = ull_sync_iso_stream_allocated_get(stream_handle);
 		if (!sync_stream) {
 			return BT_HCI_ERR_UNKNOWN_CONN_ID;
 		}
