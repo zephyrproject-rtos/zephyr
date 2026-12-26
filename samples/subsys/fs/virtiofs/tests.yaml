@@ -19,6 +19,7 @@ common:
 tests:
   sample.filesystem.virtiofs:
     platform_allow:
+      - qemu_hexagon/qemu_hexagon_virt
       - qemu_x86
       - qemu_x86_64
-    filter: CONFIG_DT_HAS_VIRTIO_PCI_ENABLED
+    filter: CONFIG_DT_HAS_VIRTIO_PCI_ENABLED or CONFIG_DT_HAS_VIRTIO_MMIO_ENABLED

@@ -11,3 +11,9 @@
 		status = "okay";
 	};
 };
+
+/ {
+	aliases {
+		virtiofs = &virtio_pci;
+	};
+};

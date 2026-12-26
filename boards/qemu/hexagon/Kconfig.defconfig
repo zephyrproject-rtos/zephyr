@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+
+if BOARD_QEMU_HEXAGON
+
+configdefault NET_QEMU_DEVICE_EXTRA_ARGS
+	default "bus=virtio-mmio-bus.2"
+
+endif # BOARD_QEMU_HEXAGON

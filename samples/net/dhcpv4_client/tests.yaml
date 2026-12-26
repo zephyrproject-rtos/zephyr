@@ -19,5 +19,6 @@ tests:
       - qemu_riscv32
       - qemu_riscv32e
       - qemu_riscv64
+      - qemu_hexagon/qemu_hexagon_virt
     extra_configs:
       - CONFIG_NET_QEMU_USER=y

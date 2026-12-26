@@ -11,4 +11,6 @@ tests:
     platform_allow: qemu_x86_64
   drivers.virtio.mmio.build:
     filter: CONFIG_DT_HAS_VIRTIO_MMIO_ENABLED
-    platform_allow: qemu_cortex_a53
+    platform_allow:
+      - qemu_cortex_a53
+      - qemu_hexagon/qemu_hexagon_virt
