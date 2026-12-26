@@ -1,0 +1,6 @@
+# Copyright (c) 2026 Sahaj Sarup
+# SPDX-License-Identifier: Apache-2.0
+
+config SOC_LITEX_GW1NS4C_EMCU
+	select ARM
+	select CPU_CORTEX_M3

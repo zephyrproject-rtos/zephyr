@@ -1,0 +1,66 @@
+/*
+ * Copyright (c) 2026 Sahaj Sarup
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+/dts-v1/;
+
+#include <litex/gowin/gw1ns4c_emcu.dtsi>
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/ {
+	compatible = "litex,litex_gw1ns4c_emcu";
+	model = "T-FPGA S3 LiteX GOWIN GW1NS4C EMCU";
+
+	aliases {
+		led0 = &led0;
+	};
+
+	chosen {
+		zephyr,flash = &flash0;
+		zephyr,sram = &sram0;
+		zephyr,console = &uart0;
+		zephyr,shell-uart = &uart0;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		/* LED D2 (FPGA_IOB5A, pin 15): red, active high. */
+		led0: led_0 {
+			gpios = <&gpio0 0 GPIO_ACTIVE_HIGH>;
+			label = "LED D2";
+		};
+	};
+
+	soc {
+		/*
+		 * LedChaser CSR (leds_out, 1 bit)
+		 * The first write switches it from chaser to manual control.
+		 */
+		gpio0: gpio@a0001000 {
+			compatible = "litex,gpio";
+			reg = <0xa0001000 0x4>;
+			reg-names = "out";
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <1>;
+			status = "okay";
+		};
+	};
+};
+
+/* sys_clk_freq of the gateware (27 MHz oscillator through the PLL). */
+&cpu0 {
+	clock-frequency = <27000000>;
+};
+
+&ctrl0 {
+	status = "okay";
+};
+
+&uart0 {
+	interrupts = <0 0>;
+	current-speed = <115200>;
+	status = "okay";
+};

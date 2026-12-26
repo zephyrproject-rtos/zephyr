@@ -1,0 +1,16 @@
+# Copyright (c) 2026 Sahaj Sarup
+# SPDX-License-Identifier: Apache-2.0
+
+config SOC_SERIES
+	default "litex_gw1ns4c_emcu" if SOC_LITEX_GW1NS4C_EMCU
+
+config SOC_SERIES_LITEX_GW1NS4C_EMCU
+	bool
+	select SOC_FAMILY_LITEX
+
+config SOC_LITEX_GW1NS4C_EMCU
+	bool
+	select SOC_SERIES_LITEX_GW1NS4C_EMCU
+
+config SOC
+	default "litex_gw1ns4c_emcu" if SOC_LITEX_GW1NS4C_EMCU
