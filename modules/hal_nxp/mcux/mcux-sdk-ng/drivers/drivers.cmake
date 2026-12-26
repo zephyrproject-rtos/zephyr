@@ -475,6 +475,7 @@ endif()
 if(CONFIG_MSPI_NXP_QSPI)
   set_variable_ifdef(CONFIG_SOC_SERIES_MCXE24X CONFIG_MCUX_COMPONENT_driver.qspi_mcxe247)
   set_variable_ifdef(CONFIG_SOC_SERIES_MCXE31X CONFIG_MCUX_COMPONENT_driver.qspi_mcxe31b)
+  set_variable_ifdef(CONFIG_SOC_SERIES_MCXE32X CONFIG_MCUX_COMPONENT_driver.qspi_mcxe32b)
 endif()
 
 # RT266x power and clock components require explicit selection; they are
