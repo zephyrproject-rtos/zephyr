@@ -17,6 +17,8 @@
 LOG_MODULE_REGISTER(bt_mesh_blob_srv);
 
 #define MTU_SIZE_MAX (BT_MESH_RX_SDU_MAX - BT_MESH_MIC_SHORT)
+/* Client MTU Size values 0x0000-0x0013 are Prohibited (MshMBTv1.0 3.2.5). */
+#define MTU_SIZE_MIN 0x14
 
 /* The Receive BLOB Timeout Timer */
 #define SERVER_TIMEOUT_SECS(srv) (10 * (1 + (srv)->state.timeout_base))
@@ -44,25 +46,47 @@ BUILD_ASSERT((BLOB_BLOCK_STATUS_MSG_MAXLEN + BT_MESH_MODEL_OP_LEN(BT_MESH_BLOB_O
 static void cancel(struct bt_mesh_blob_srv *srv);
 static void suspend(struct bt_mesh_blob_srv *srv);
 
-static inline uint32_t block_count_get(const struct bt_mesh_blob_srv *srv)
+static uint32_t total_blocks(size_t size, uint8_t block_size_log)
 {
-	return DIV_ROUND_UP(srv->state.xfer.size,
-				(1U << srv->state.xfer.block_size_log));
+	return DIV_ROUND_UP(size, (1U << block_size_log));
 }
 
-static inline uint32_t max_chunk_size(const struct bt_mesh_blob_srv *srv)
+static uint32_t block_count_get(const struct bt_mesh_blob_srv *srv)
 {
-	return MIN((srv->state.mtu_size - 2 - BT_MESH_MODEL_OP_LEN(BT_MESH_BLOB_OP_CHUNK)),
+	return total_blocks(srv->state.xfer.size, srv->state.xfer.block_size_log);
+}
+
+static uint32_t max_chunk_size(uint16_t mtu_size)
+{
+	return MIN((mtu_size - 2 - BT_MESH_MODEL_OP_LEN(BT_MESH_BLOB_OP_CHUNK)),
 		   BLOB_RX_CHUNK_SIZE);
 }
 
-static inline uint32_t max_chunk_count(const struct bt_mesh_blob_srv *srv)
+static uint32_t max_chunk_count(uint16_t mtu_size)
 {
-	return MIN(8 * (srv->state.mtu_size - 6),
+	return MIN(8 * (mtu_size - 6),
 		   CONFIG_BT_MESH_BLOB_CHUNK_COUNT_MAX);
 }
 
-static inline uint32_t missing_chunks(const struct bt_mesh_blob_block *block)
+static uint32_t max_total_blocks(uint16_t mtu_size)
+{
+	return 8 * (mtu_size - 19);
+}
+
+static uint8_t max_block_size_log(uint16_t mtu_size)
+{
+	uint32_t max_block_size = max_chunk_count(mtu_size) * max_chunk_size(mtu_size);
+
+	return MIN(LOG2(max_block_size), BLOB_BLOCK_SIZE_LOG_MAX);
+}
+
+static uint32_t max_blob_size(uint16_t mtu_size)
+{
+	return MIN((uint64_t)max_total_blocks(mtu_size) << max_block_size_log(mtu_size),
+		   CONFIG_BT_MESH_BLOB_SIZE_MAX);
+}
+
+static uint32_t missing_chunks(const struct bt_mesh_blob_block *block)
 {
 	return sys_bitmap_count_set(block->missing, sizeof(block->missing) * BITS_PER_BYTE);
 }
@@ -446,6 +470,7 @@ static int handle_xfer_start(const struct bt_mesh_model *mod, struct bt_mesh_msg
 	uint8_t block_size_log;
 	uint32_t block_count;
 	uint16_t mtu_size;
+	uint16_t xfer_mtu_size;
 	int err;
 
 	mode = (net_buf_simple_pull_u8(buf) >> 6);
@@ -461,6 +486,17 @@ static int handle_xfer_start(const struct bt_mesh_model *mod, struct bt_mesh_msg
 	if (mode != BT_MESH_BLOB_XFER_MODE_PULL &&
 	    mode != BT_MESH_BLOB_XFER_MODE_PUSH) {
 		LOG_WRN("Invalid mode 0x%x", mode);
+		return -EINVAL;
+	}
+
+	if (mtu_size < MTU_SIZE_MIN) {
+		LOG_WRN("Invalid MTU size %u", mtu_size);
+		return -EINVAL;
+	}
+
+	/* BLOB Size value 0 is Prohibited (MshMBTv1.0 3.1.1.2). */
+	if (size == 0U) {
+		LOG_WRN("Invalid BLOB size 0");
 		return -EINVAL;
 	}
 
@@ -501,21 +537,33 @@ static int handle_xfer_start(const struct bt_mesh_model *mod, struct bt_mesh_msg
 		goto rsp;
 	}
 
-	if (size > CONFIG_BT_MESH_BLOB_SIZE_MAX) {
-		LOG_WRN("Too large");
+	xfer_mtu_size = MIN(mtu_size, MTU_SIZE_MAX);
+
+	if (size > max_blob_size(xfer_mtu_size)) {
+		LOG_WRN("Too large (%zu, max: %u)", size, max_blob_size(xfer_mtu_size));
 		status = BT_MESH_BLOB_ERR_BLOB_TOO_LARGE;
 		goto rsp;
 	}
 
-	if (block_size_log < BLOB_BLOCK_SIZE_LOG_MIN || block_size_log > BLOB_BLOCK_SIZE_LOG_MAX) {
-		LOG_WRN("Invalid block size: %u", block_size_log);
+	if (block_size_log < BLOB_BLOCK_SIZE_LOG_MIN ||
+	    block_size_log > max_block_size_log(xfer_mtu_size)) {
+		LOG_WRN("Invalid block size: %u (max: %u)", block_size_log,
+			max_block_size_log(xfer_mtu_size));
 		status = BT_MESH_BLOB_ERR_INVALID_BLOCK_SIZE;
+		goto rsp;
+	}
+
+	block_count = total_blocks(size, block_size_log);
+	if (block_count > max_total_blocks(xfer_mtu_size)) {
+		LOG_WRN("Too many blocks (%u, max: %u)", block_count,
+			max_total_blocks(xfer_mtu_size));
+		status = BT_MESH_BLOB_ERR_INVALID_PARAM;
 		goto rsp;
 	}
 
 	srv->state.cli = ctx->addr;
 	srv->state.app_idx = ctx->app_idx;
-	srv->state.mtu_size = MIN(mtu_size, MTU_SIZE_MAX);
+	srv->state.mtu_size = xfer_mtu_size;
 	srv->state.xfer.id = id;
 	srv->state.xfer.size = size;
 	srv->state.xfer.mode = mode;
@@ -523,7 +571,6 @@ static int handle_xfer_start(const struct bt_mesh_model *mod, struct bt_mesh_msg
 	srv->state.xfer.chunk_size = 0xffff;
 	srv->block.number = 0xffff;
 
-	block_count = block_count_get(srv);
 	if (block_count > BT_MESH_BLOB_BLOCKS_MAX) {
 		LOG_WRN("Invalid block count (%u)", block_count);
 		status = BT_MESH_BLOB_ERR_INVALID_PARAM;
@@ -659,13 +706,17 @@ static int handle_block_start(const struct bt_mesh_model *mod, struct bt_mesh_ms
 		goto rsp;
 	}
 
-	if (!chunk_size || chunk_size > max_chunk_size(srv) ||
+	/* The chunk count is also bounded by the missing chunks bitmap, which does not depend on
+	 * the MTU size restored from persistent storage.
+	 */
+	if (!chunk_size || chunk_size > max_chunk_size(srv->state.mtu_size) ||
 	    (DIV_ROUND_UP((1 << srv->state.xfer.block_size_log), chunk_size) >
-	     max_chunk_count(srv))) {
+	     MIN(max_chunk_count(srv->state.mtu_size),
+		 sizeof(srv->block.missing) * BITS_PER_BYTE))) {
 		LOG_WRN("Invalid chunk size: (chunk size: %u, max: %u, block log: %u, count: %u)",
-			chunk_size, max_chunk_size(srv),
+			chunk_size, max_chunk_size(srv->state.mtu_size),
 			srv->state.xfer.block_size_log,
-			max_chunk_count(srv));
+			max_chunk_count(srv->state.mtu_size));
 		status = BT_MESH_BLOB_ERR_INVALID_CHUNK_SIZE;
 		goto rsp;
 	}
@@ -1021,6 +1072,9 @@ uint8_t bt_mesh_blob_srv_progress(const struct bt_mesh_blob_srv *srv)
 	}
 
 	total = block_count_get(srv);
+	if (total == 0U) {
+		return 0;
+	}
 
 	received = 0;
 	for (int i = 0; i < total; ++i) {
