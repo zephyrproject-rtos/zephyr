@@ -3231,6 +3231,82 @@ ZTEST(net_socket_tcp, test_close_while_accept)
 	test_context_cleanup();
 }
 
+#define ACCEPT_THREADS 2U
+#define ACCEPT_BLOCK_TIMEOUT_MS 500
+#define ACCEPT_JOIN_TIMEOUT K_SECONDS(1)
+
+static int accept_ret[ACCEPT_THREADS];
+static int accept_errno[ACCEPT_THREADS];
+
+static void accept_thread_fn(void *p1, void *p2, void *p3)
+{
+	int idx = POINTER_TO_INT(p1);
+
+	ARG_UNUSED(p3);
+
+	accept_ret[idx] = zsock_accept(POINTER_TO_INT(p2), NULL, NULL);
+	accept_errno[idx] = errno;
+}
+
+static void wait_for_pending_thread(struct k_thread *thread)
+{
+	char state[32];
+
+	for (int i = 0; i < ACCEPT_BLOCK_TIMEOUT_MS; i++) {
+		(void)k_thread_state_str(thread, state, sizeof(state));
+		if (strstr(state, "pending") != NULL) {
+			return;
+		}
+
+		k_msleep(1);
+	}
+
+	zassert_unreachable("the thread did not block");
+}
+
+ZTEST(net_socket_tcp, test_close_while_accept_multiple)
+{
+	static K_THREAD_STACK_ARRAY_DEFINE(accept_stack, ACCEPT_THREADS,
+					   1024 + CONFIG_TEST_EXTRA_STACK_SIZE);
+	static struct k_thread accept_thread[ACCEPT_THREADS];
+	int s_sock;
+	struct net_sockaddr_in6 s_saddr;
+	int ret;
+
+	prepare_sock_tcp_v6(MY_IPV6_ADDR, SERVER_PORT, &s_sock, &s_saddr);
+
+	test_bind(s_sock, (struct net_sockaddr *)&s_saddr, sizeof(s_saddr));
+	test_listen(s_sock);
+
+	for (unsigned int i = 0; i < ACCEPT_THREADS; i++) {
+		k_thread_create(&accept_thread[i], accept_stack[i],
+				K_THREAD_STACK_SIZEOF(accept_stack[i]), accept_thread_fn,
+				INT_TO_POINTER(i), INT_TO_POINTER(s_sock), NULL,
+				K_LOWEST_APPLICATION_THREAD_PRIO, 0, K_NO_WAIT);
+	}
+
+	for (unsigned int i = 0; i < ACCEPT_THREADS; i++) {
+		wait_for_pending_thread(&accept_thread[i]);
+	}
+
+	test_close(s_sock);
+
+	for (unsigned int i = 0; i < ACCEPT_THREADS; i++) {
+		ret = k_thread_join(&accept_thread[i], ACCEPT_JOIN_TIMEOUT);
+		zexpect_ok(ret, "accept() %u did not return (%d)", i, ret);
+		if (ret != 0) {
+			k_thread_abort(&accept_thread[i]);
+			continue;
+		}
+
+		zexpect_equal(accept_ret[i], -1, "accept() %u returned %d", i, accept_ret[i]);
+		zexpect_equal(accept_errno[i], EINTR, "accept() %u got errno %d", i,
+			      accept_errno[i]);
+	}
+
+	test_context_cleanup();
+}
+
 #undef read
 #define read(fd, buf, len) zsock_recv(fd, buf, len, 0)
 
