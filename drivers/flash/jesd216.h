@@ -461,6 +461,8 @@ enum jesd216_dw15_qer_type {
 	JESD216_DW15_QER_S2B1v4 = 4,
 	JESD216_DW15_QER_S2B1v5 = 5,
 	JESD216_DW15_QER_S2B1v6 = 6,
+	/* Reserved in JESD216, reported by some GigaDevice parts */
+	JESD216_DW15_QER_RESERVED = 7,
 };
 
 #define JESD216_DW15_QER_VAL_NONE 0
