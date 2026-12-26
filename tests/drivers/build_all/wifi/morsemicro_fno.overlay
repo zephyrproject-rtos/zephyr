@@ -1,0 +1,35 @@
+/*
+ * Copyright 2026 Morse Micro
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	test {
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		test_morsemicro_fno_uart: uart@4d4d4d4d {
+			compatible = "vnd,serial";
+			reg = <0x4d4d4d4d 0x1000>;
+			current-speed = <115200>;
+			status = "okay";
+
+			test_morsemicro_fno: morsemicro-fno {
+				compatible = "morsemicro,fno";
+				busy-gpios = <&test_gpio 0 0>;
+				reset-gpios = <&test_gpio 0 0>;
+				wake-gpios = <&test_gpio 0 0>;
+				status = "okay";
+			};
+		};
+
+		test_gpio: gpio@deadbeef {
+			compatible = "vnd,gpio";
+			reg = <0xdeadbeef 0x1000>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			status = "okay";
+		};
+	};
+};

@@ -483,6 +483,11 @@ Libraries / Subsystems
       join scans for the network and uses the security it offers, and a connect request can
       name the access point and channel. The driver based on the library stays the default.
 
+    * Wi-Fi HaLow (IEEE 802.11ah) is supported through the new :dtcompatible:`morsemicro,fno`
+      driver, for Morse Micro agents running Full Network Offload (FNO). The agent runs
+      the Wi-Fi and TCP/IP stacks and the driver offloads net_context operations to it. The
+      driver needs the ``hal_morsemicro`` module.
+
   * SNMP
 
     * New :ref:`SNMPv1 and SNMPv2c agent <snmp_interface>` (:kconfig:option:`CONFIG_SNMP`)
