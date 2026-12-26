@@ -71,7 +71,7 @@ static int pcie_ptm_root_init(const struct device *dev)
 	static const struct pcie_ptm_root_config ptm_config_##index = {	\
 		DEVICE_PCIE_INST_INIT(index, pcie),                     \
 	};								\
-	DEVICE_DT_INST_DEFINE(index, &pcie_ptm_root_init, NULL, NULL,	\
+	DEVICE_DT_INST_DEFINE(index, pcie_ptm_root_init, NULL, NULL,	\
 			      &ptm_config_##index, PRE_KERNEL_1,	\
 			      CONFIG_KERNEL_INIT_PRIORITY_DEVICE, NULL);
 
