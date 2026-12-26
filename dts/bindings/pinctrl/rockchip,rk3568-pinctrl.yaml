@@ -1,0 +1,62 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Rockchip RK3568 pin controller.
+
+  The controller exposes pin multiplexing, pull-up/pull-down bias, output
+  drive strength, and input schmitt control through the 64 KiB PMU_GRF and
+  SYS_GRF register windows. Device tree pinctrl states use Zephyr's standard
+  state and group model.
+
+title: Rockchip RK3568 pin controller
+
+compatible: "rockchip,rk3568-pinctrl"
+
+include: base.yaml
+
+properties:
+  rockchip,grf:
+    type: phandle
+    required: true
+    description: |
+      Phandle to the SYS_GRF syscon node, which holds most pin control
+      registers and mux route registers.
+
+  rockchip,pmu:
+    type: phandle
+    required: true
+    description: |
+      Phandle to the PMU_GRF syscon node, which holds the GPIO0 pin control
+      registers and mux route registers.
+
+child-binding:
+  description: RK3568 pinctrl state.
+
+  child-binding:
+    description: Pins sharing the same configuration.
+
+    include:
+      - name: pincfg-node.yaml
+        property-allowlist:
+          - bias-disable
+          - bias-pull-down
+          - bias-pull-up
+          - input-schmitt-enable
+          - input-schmitt-disable
+
+    properties:
+      pinmux:
+        type: array
+        required: true
+        description: |
+          Encoded bank, bank-local pin, and mux function values created with
+          RK3568_PINMUX() from rockchip-rk3568.h.
+
+      rockchip,drive-strength-level:
+        type: int
+        enum: [0, 1, 2, 3, 4, 5, 6, 7]
+        description: |
+          Output drive strength level. The hardware drive field is encoded
+          as (1 << (level + 1)) - 1. When omitted the drive field is left
+          unchanged.

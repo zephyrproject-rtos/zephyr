@@ -1,0 +1,60 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/pinctrl/rockchip-rk3568.h>
+
+/ {
+	test_consumer: test-consumer {
+		compatible = "vnd,rockchip-rk3568-pinctrl-test";
+		pinctrl-0 = <&test_state_a &test_state_b &test_state_c>;
+		pinctrl-names = "default";
+	};
+
+	pinctrl: pinctrl {
+		compatible = "rockchip,rk3568-pinctrl";
+		rockchip,grf = <&sys_grf>;
+		rockchip,pmu = <&pmu_grf>;
+		status = "okay";
+
+		test_state_a: test-state-a {
+			group1 {
+				pinmux = <RK3568_PINMUX(0, 0, 0)>;
+			};
+
+			group2 {
+				pinmux = <RK3568_PINMUX(0, 1, 0)>;
+			};
+		};
+
+		test_state_b: test-state-b {
+			group1 {
+				pinmux = <RK3568_PINMUX(0, 2, 0)>;
+			};
+		};
+
+		test_state_c: test-state-c {
+			group1 {
+				pinmux = <RK3568_PINMUX(0, 24, 1)>;
+				bias-pull-up;
+				rockchip,drive-strength-level = <2>;
+			};
+
+			group2 {
+				pinmux = <RK3568_PINMUX(0, 25, 1)>;
+				input-schmitt-enable;
+			};
+		};
+	};
+
+	pmu_grf: syscon@10000 {
+		compatible = "syscon";
+		reg = <0x10000 0x10000>;
+	};
+
+	sys_grf: syscon@20000 {
+		compatible = "syscon";
+		reg = <0x20000 0x10000>;
+	};
+};

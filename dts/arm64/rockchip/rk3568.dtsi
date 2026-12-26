@@ -76,6 +76,16 @@
 		status = "okay";
 	};
 
+	pmu_grf: syscon@fdc20000 {
+		compatible = "syscon";
+		reg = <0xfdc20000 0x10000>;
+	};
+
+	sys_grf: syscon@fdc60000 {
+		compatible = "syscon";
+		reg = <0xfdc60000 0x10000>;
+	};
+
 	uart2: serial@fe660000 {
 		compatible = "rockchip,rk3568-uart", "snps,dw-apb-uart", "ns16550";
 		reg = <0xfe660000 0x10000>;
@@ -85,3 +95,5 @@
 		status = "disabled";
 	};
 };
+
+#include "rk3568-pinctrl.dtsi"
