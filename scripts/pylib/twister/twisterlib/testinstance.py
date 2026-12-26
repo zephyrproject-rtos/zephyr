@@ -408,6 +408,13 @@ class TestInstance(StatusMixin):
             if self.test_shuffle:
                 content +="\nCONFIG_ZTEST_SHUFFLE=y"
 
+        # The options above come from the testsuite and are subject to strict
+        # Kconfig checks. The ones below are added by twister to every build,
+        # whether the platform can honor them or not, so they go to a separate
+        # file that is not.
+        testsuite_content = content
+        content = ""
+
         if enable_coverage:
             for cp in coverage_platform:
                 if cp in platform.aliases:
@@ -426,13 +433,15 @@ class TestInstance(StatusMixin):
             if enable_ubsan:
                 content = content + "\nCONFIG_UBSAN=y"
 
-        if content:
-            os.makedirs(subdir, exist_ok=True)
-            file = os.path.join(subdir, "testsuite_extra.conf")
-            with open(file, "w", encoding='utf-8') as f:
-                f.write(content)
+        for name, file_content in (("testsuite_extra.conf", testsuite_content),
+                                   ("twister_extra.conf", content)):
+            if file_content:
+                os.makedirs(subdir, exist_ok=True)
+                file = os.path.join(subdir, name)
+                with open(file, "w", encoding='utf-8') as f:
+                    f.write(file_content)
 
-        return content
+        return testsuite_content + content
 
     def calculate_sizes(
         self,
