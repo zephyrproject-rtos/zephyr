@@ -1,0 +1,169 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+if SOC_BAO1X_VEX
+
+# Code runs in place from the RRAM, in the partition that boot1 starts, after
+# the signature block of the image
+config XIP
+	default y
+
+config USE_DT_CODE_PARTITION
+	default y
+
+# The core has neither PMP nor mcounteren
+config RISCV_S_MODE_INTERNAL_SBI_PMP
+	default n
+
+config RISCV_S_MODE_INTERNAL_SBI_COUNTEREN
+	default n
+
+# The peripherals of the uDMA get their clocks through its gates
+config CLOCK_CONTROL
+	default y
+
+# Drivers map their registers, which they can do once the MMU runs, from
+# KERNEL_INIT_PRIORITY_DEFAULT on
+config INTC_INIT_PRIORITY
+	default 45
+
+config CLOCK_CONTROL_INIT_PRIORITY
+	default 45
+
+config GPIO_INIT_PRIORITY
+	default 45
+
+# Twelve hart-local interrupt lines, then the 32 inputs of the external
+# interrupt array, which hangs off the machine external interrupt.
+
+config 2ND_LVL_ISR_TBL_OFFSET
+	default 12
+
+config 2ND_LVL_INTR_00_OFFSET
+	default 11
+
+config MAX_IRQ_PER_AGGREGATOR
+	default 32
+
+# Twenty banks of sixteen interrupts. Bank n is on input n of the interrupt
+# array.
+
+config 3RD_LVL_ISR_TBL_OFFSET
+	default 44
+
+config NUM_3RD_LEVEL_AGGREGATORS
+	default 20
+
+config MAX_IRQ_PER_3RD_LEVEL_AGGREGATOR
+	default 16
+
+config 3RD_LVL_INTR_00_OFFSET
+	default 0
+
+config 3RD_LVL_INTR_01_OFFSET
+	default 1
+
+config 3RD_LVL_INTR_02_OFFSET
+	default 2
+
+config 3RD_LVL_INTR_03_OFFSET
+	default 3
+
+config 3RD_LVL_INTR_04_OFFSET
+	default 4
+
+config 3RD_LVL_INTR_05_OFFSET
+	default 5
+
+config 3RD_LVL_INTR_06_OFFSET
+	default 6
+
+config 3RD_LVL_INTR_07_OFFSET
+	default 7
+
+config 3RD_LVL_INTR_08_OFFSET
+	default 8
+
+config 3RD_LVL_INTR_09_OFFSET
+	default 9
+
+config 3RD_LVL_INTR_10_OFFSET
+	default 10
+
+config 3RD_LVL_INTR_11_OFFSET
+	default 11
+
+config 3RD_LVL_INTR_12_OFFSET
+	default 12
+
+config 3RD_LVL_INTR_13_OFFSET
+	default 13
+
+config 3RD_LVL_INTR_14_OFFSET
+	default 14
+
+config 3RD_LVL_INTR_15_OFFSET
+	default 15
+
+config 3RD_LVL_INTR_16_OFFSET
+	default 16
+
+config 3RD_LVL_INTR_17_OFFSET
+	default 17
+
+config 3RD_LVL_INTR_18_OFFSET
+	default 18
+
+config 3RD_LVL_INTR_19_OFFSET
+	default 19
+
+config NUM_IRQS
+	default 364 if 3RD_LEVEL_INTERRUPTS
+	default 44
+
+endif # SOC_BAO1X_VEX
+
+if SOC_BAO1X_BIO
+
+config MULTITHREADING
+	default n
+
+config SYS_CLOCK_EXISTS
+	default n
+
+config GEN_ISR_TABLES
+	default n
+
+config NUM_IRQS
+	default 0
+
+# A core has 4 KiB for its code, data and stacks, and no console.
+
+config PRINTK
+	default n
+
+config BOOT_BANNER
+	default n
+
+# The console is a buffer in the core's RAM, which the vex core can read.
+# printk formats through the smallest formatter.
+
+config RAM_CONSOLE
+	default y if CONSOLE
+
+choice CBPRINTF_IMPLEMENTATION
+	default CBPRINTF_NANO
+endchoice
+
+choice CBPRINTF_INTEGRAL_CONV
+	default CBPRINTF_REDUCED_INTEGRAL
+endchoice
+
+config MAIN_STACK_SIZE
+	default 256
+
+# Nothing runs on the interrupt stack
+config ISR_STACK_SIZE
+	default 16
+
+endif # SOC_BAO1X_BIO
