@@ -23,6 +23,7 @@
 #include <zephyr/net_buf.h>
 #include <zephyr/sys/atomic.h>
 #include <zephyr/sys/byteorder.h>
+#include <zephyr/sys/slist.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/ztest.h>
 
@@ -940,5 +941,23 @@ static ZTEST(ots_l2cap, test_client_write_failed_first_sdu)
 	/* The Host sends the disconnection once the driver releases the packet */
 	net_buf_drop(&kept);
 	tx_disconn(CLIENT_PEER_CID, host_cid);
+}
+
+/* A client that is registered again after it was unregistered has its channel
+ * context on the list once, so a search for a free context ends
+ */
+static ZTEST(ots_l2cap, test_client_register_again)
+{
+	struct bt_ots_client *otc = client();
+	struct bt_gatt_ots_l2cap *l2cap;
+
+	zassert_ok(bt_ots_client_unregister(0U));
+	zassert_ok(bt_ots_client_register(otc));
+
+	/* The first channel takes the only client context */
+	zassert_ok(bt_gatt_ots_l2cap_connect(conn, &l2cap));
+	/* The search below would not end if the context were followed by itself */
+	zassert_is_null(sys_slist_peek_next(&l2cap->node));
+	zassert_equal(bt_gatt_ots_l2cap_connect(conn, &l2cap), -ENOMEM);
 }
 #endif /* CONFIG_BT_OTS_CLIENT */
