@@ -23,11 +23,25 @@ LOG_MODULE_REGISTER(net_test_icmpv6_send_error, CONFIG_NET_ICMPV6_LOG_LEVEL);
 
 #define TEST_IPPROTO_NONE 59
 
+/* RFC 4443 ch. 2.4 (c), an error message is at most the minimum IPv6 MTU */
+#define MIN_IPV6_MTU 1280
+#define ERROR_HDR_LEN (sizeof(struct net_ipv6_hdr) + sizeof(struct net_icmp_hdr) + \
+		       NET_ICMPV6_UNUSED_LEN)
+#define TEST_LINK_MTU 1500
+
 static struct net_if *test_iface;
+
+static K_SEM_DEFINE(sent_sem, 0, K_SEM_MAX_LIMIT);
+static uint8_t sent_data[TEST_LINK_MTU];
+static size_t sent_len;
 
 static int tester_send(const struct device *dev, struct net_pkt *pkt)
 {
 	ARG_UNUSED(dev);
+
+	sent_len = net_pkt_get_len(pkt);
+	(void)net_buf_linearize(sent_data, sizeof(sent_data), pkt->buffer, 0, sent_len);
+	k_sem_give(&sent_sem);
 
 	net_pkt_unref(pkt);
 
@@ -285,6 +299,87 @@ ZTEST(icmpv6_send_error_fn, test_send_error_icmpv6_orig)
 
 		net_pkt_unref(pkt);
 	}
+}
+
+static struct net_pkt *create_orig_pkt_with_len(const struct net_in6_addr *src,
+						const struct net_in6_addr *dst,
+						size_t len)
+{
+	struct net_pkt *pkt;
+
+	pkt = net_pkt_rx_alloc_with_buffer(test_iface, len - sizeof(struct net_ipv6_hdr),
+					   NET_AF_INET6, TEST_IPPROTO_NONE, K_SECONDS(1));
+	zassert_not_null(pkt, "Cannot allocate pkt");
+
+	zassert_ok(net_ipv6_create(pkt, src, dst), "Cannot create IPv6 pkt");
+
+	for (size_t i = sizeof(struct net_ipv6_hdr); i < len; i++) {
+		zassert_ok(net_pkt_write_u8(pkt, (uint8_t)i), "Cannot write payload");
+	}
+
+	net_pkt_cursor_init(pkt);
+	zassert_ok(net_ipv6_finalize(pkt, TEST_IPPROTO_NONE), "Cannot finalize IPv6 pkt");
+	zassert_equal(net_pkt_get_len(pkt), len, "Wrong pkt length");
+
+	return pkt;
+}
+
+/* RFC 4443 ch. 2.4 (c), as much of the offending packet as possible is copied
+ * without making the error message exceed the minimum IPv6 MTU.
+ */
+ZTEST(icmpv6_send_error_fn, test_send_error_max_len)
+{
+	static const size_t orig_lens[] = {
+		sizeof(struct net_ipv6_hdr) + 1,
+		MIN_IPV6_MTU - ERROR_HDR_LEN - 1,
+		MIN_IPV6_MTU - ERROR_HDR_LEN,
+		MIN_IPV6_MTU - ERROR_HDR_LEN + 1,
+		MIN_IPV6_MTU,
+		TEST_LINK_MTU,
+	};
+	uint16_t old_mtu = net_if_get_mtu(test_iface);
+	struct net_in6_addr src;
+	struct net_in6_addr dst;
+
+	zassert_ok(net_addr_pton(NET_AF_INET6, "2001:db8::1", &src), "bad src address");
+	zassert_ok(net_addr_pton(NET_AF_INET6, "2001:db8::2", &dst), "bad dst address");
+
+	/* A link where a too long error message would be sent as is */
+	net_if_set_mtu(test_iface, TEST_LINK_MTU);
+
+	for (size_t i = 0; i < ARRAY_SIZE(orig_lens); i++) {
+		size_t expected = MIN(orig_lens[i] + ERROR_HDR_LEN, MIN_IPV6_MTU);
+		struct net_ipv6_hdr *hdr = (struct net_ipv6_hdr *)sent_data;
+		struct net_pkt *pkt;
+
+		pkt = create_orig_pkt_with_len(&src, &dst, orig_lens[i]);
+
+		k_sem_reset(&sent_sem);
+		sent_len = 0;
+
+		zexpect_ok(net_icmpv6_send_error(pkt, NET_ICMPV6_PARAM_PROBLEM,
+						 NET_ICMPV6_PARAM_PROB_HEADER, 0));
+
+		zexpect_ok(k_sem_take(&sent_sem, K_SECONDS(1)), "orig %zu: nothing sent",
+			   orig_lens[i]);
+		zexpect_equal(sent_len, expected, "orig %zu: error is %zu bytes, expected %zu",
+			      orig_lens[i], sent_len, expected);
+		zexpect_equal(hdr->nexthdr, NET_IPPROTO_ICMPV6, "orig %zu: not an ICMPv6 packet",
+			      orig_lens[i]);
+		zexpect_equal(net_ntohs(hdr->len), expected - sizeof(struct net_ipv6_hdr),
+			      "orig %zu: wrong payload length", orig_lens[i]);
+		zexpect_equal(net_buf_data_match(pkt->buffer, 0, &sent_data[ERROR_HDR_LEN],
+						 expected - ERROR_HDR_LEN),
+			      expected - ERROR_HDR_LEN, "orig %zu: wrong data copied",
+			      orig_lens[i]);
+		/* Nothing more is sent, the error is not split into fragments */
+		zexpect_equal(k_sem_take(&sent_sem, K_MSEC(10)), -EAGAIN,
+			      "orig %zu: more than one packet sent", orig_lens[i]);
+
+		net_pkt_unref(pkt);
+	}
+
+	net_if_set_mtu(test_iface, old_mtu);
 }
 
 static void *send_error_setup(void)
