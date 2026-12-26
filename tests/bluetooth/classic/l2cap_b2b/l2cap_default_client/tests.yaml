@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - bluetooth
+    - l2cap
+  timeout: 1800
+  platform_allow:
+    - mimxrt1170_evk@B/mimxrt1176/cm7
+
+tests:
+  bluetooth.classic.l2cap.test_l2cap_default_client.b2b:
+    filter: CONFIG_TAINT_BLOBS
+    tags:
+      - b2b
+    harness: pytest
+    harness_config:
+      pytest_dut_scope: session
+      fixture: b2b
+      required_devices:
+        - {}
+  bluetooth.classic.l2cap.test_l2cap_default_client.b2b.no_blobs:
+    integration_platforms:
+      - mimxrt1170_evk@B/mimxrt1176/cm7
+    extra_args:
+      - CONFIG_BUILD_ONLY_NO_BLOBS=y
+    build_only: true
