@@ -7,3 +7,9 @@ common:
   platform_allow: native_sim
 tests:
   net.ssh.shell_ssh: {}
+  net.ssh.shell_ssh.log_no_serial:
+    build_only: true
+    extra_configs:
+      - CONFIG_LOG=y
+      - CONFIG_SHELL_LOG_BACKEND=y
+      - CONFIG_SHELL_BACKEND_SERIAL=n
