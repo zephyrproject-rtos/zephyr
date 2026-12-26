@@ -8,6 +8,7 @@
 
 /* Macros for device tree declarations of npcm soc family */
 #include <zephyr/dt-bindings/clock/npcm_clock.h>
+#include <zephyr/dt-bindings/dma/npcm_pdma.h>
 #include <freq.h>
 
 / {
@@ -53,6 +54,15 @@
 			/* Cells for clock id */
 			#clock-cells = <1>;
 			reg-names = "pmc", "cdcg";
+		};
+
+		pdma: pdma@40015000 {
+			compatible = "nuvoton,npcm-pdma";
+			reg = <0x40015000 0x500>;
+			dma-channels = <14>;
+			interrupts = <22 3>;
+			#dma-cells = <2>;
+			status = "disabled";
 		};
 
 		gpio0: gpio@40081000 {
