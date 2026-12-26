@@ -1,0 +1,58 @@
+/*
+ * Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	test_video_sink {
+		port {
+			test_sink_ep: endpoint {
+				remote-endpoint-label = "test_reformatter_ep_out";
+			};
+		};
+	};
+
+	test_i2c: i2c@10002000 {
+		compatible = "vnd,i2c";
+		reg = <0x10002000 0x1000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		test_imager: imager@0 {
+			compatible = "zephyr,video-emul-imager";
+			reg = <0>;
+
+			port {
+				test_imager_ep: endpoint {
+					remote-endpoint-label = "test_reformatter_ep_in";
+				};
+			};
+		};
+	};
+};
+
+&reformatter {
+	status = "okay";
+
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		port@0 {
+			reg = <0>;
+
+			test_reformatter_ep_in: endpoint {
+				remote-endpoint-label = "test_imager_ep";
+			};
+		};
+
+		port@1 {
+			reg = <1>;
+
+			test_reformatter_ep_out: endpoint {
+				remote-endpoint-label = "test_sink_ep";
+			};
+		};
+	};
+};
