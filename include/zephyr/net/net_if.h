@@ -554,6 +554,9 @@ struct net_if_dhcpv6 {
 	/** O flag of the latest Router Advertisement. */
 	bool ra_other : 1;
 
+	/** Network events received and not yet acted on */
+	uint8_t pending_events;
+
 	/** Transaction ID for current exchange. */
 	uint8_t tid[DHCPV6_TID_SIZE];
 
