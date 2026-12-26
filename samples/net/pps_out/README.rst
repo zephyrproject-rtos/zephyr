@@ -36,7 +36,8 @@ waveform with a fixed one-second period. The high-pulse width follows one of two
 provider's native default width, or an exact width supplied by the caller. This
 sample uses the subsystem Kconfig defaults via
 ``PRECISION_CLOCK_PPS_CONFIG_DEFAULTS``. The default is an exact 200-millisecond
-active-high pulse. Unsupported exact requests fail without changing policy.
+active-high pulse. The MCXN947 board configuration selects provider-default
+width explicitly. Unsupported exact requests fail without changing policy.
 
 The service is instance-based. The sample owns a single
 :c:struct:`precision_clock_pps` object. It initializes the instance with
@@ -44,7 +45,7 @@ The service is instance-based. The sample owns a single
 that includes its event callback. It starts the service with
 :c:func:`precision_clock_pps_start` and reads the current phase and events
 with :c:func:`precision_clock_pps_state_get`. The compiled-in
-configuration selects channel 0, the preferred 200-millisecond pulse width, a
+configuration selects channel 0, the board's configured width policy, a
 10-millisecond start guard beyond the provider's minimum lead time, a
 100-millisecond hard-step threshold, and a 250-millisecond poll interval.
 Additional instances could run independently on other clocks or channels; this
@@ -72,11 +73,14 @@ requires external measurement.
 Requirements
 ************
 
-The sample's hardware setup is :zephyr:board:`nucleo_h563zi`. It routes the
-Ethernet MAC FlexPPS output to ``PG8`` on the ST Morpho connector (CN12 pin 66,
-unpopulated by default). Connect the measurement instrument and board with a
-common ground. The PTP time-transmitter and all PTP-aware network devices must
-use Layer-2 transport and the P2P delay mechanism.
+The sample supports :zephyr:board:`nucleo_h563zi` and
+:zephyr:board:`frdm_mcxn947`. On the Nucleo board it routes the Ethernet MAC
+FlexPPS output to ``PG8`` on the ST Morpho connector (CN12 pin 66, unpopulated
+by default). On FRDM-MCXN947 it routes ENET PPS0 through INPUTMUX ``EXT_TRIG0``
+to ``P3_20``, available on header J6 pin 6 and header J1 pin 5. Connect the
+measurement instrument and board with a common ground. The PTP
+time-transmitter and all PTP-aware network devices must use Layer-2 transport
+and the P2P delay mechanism.
 
 Twister also builds the sample for :zephyr:board:`stm32h5f5j_dk` to cover the
 native FlexPPS pulse-train path without single-pulse rearming. This is build-only
@@ -123,6 +127,21 @@ not been validated on them. PTP fine clock correction remains available.
 * STM32H723/H725/H730/H733/H735: ES0491 section 2.24.9
 * STM32H7R3/H7R7/H7S3/H7S7: ES0596 section 2.23.9
 
+MCXN947 ENET QoS provider
+=========================
+
+The FRDM-MCXN947 route is opt-in because ``P3_20`` is also used by SAI1 TXD0
+and the mikroBUS SPI MOSI signal. Its sample overlay disables SAI1 and
+Flexcomm6 LPSPI6. Do not enable either conflicting peripheral while PPS output
+is selected.
+
+MCXN947 has no programmable PPS interval or width registers. Its legacy
+fixed 1 Hz output supports only provider-default hardware pulse width.
+The physical pulse width must be measured; the driver's PHC timebase does
+not establish it. Native-simulator provider tests do not prove glitch-free
+GPIO-to-PPS routing or the first physical edge. Board measurements of width,
+routing, and first-edge timing remain required.
+
 PTP Time-Transmitter Configuration
 **********************************
 
@@ -153,6 +172,9 @@ Build and flash the sample as follows:
    :board: nucleo_h563zi/stm32h563xx
    :goals: build flash
    :compact:
+
+For FRDM-MCXN947, select ``frdm_mcxn947/mcxn947/cpu0`` instead. The
+board-specific overlay enables the otherwise unavailable PPS pin route.
 
 After startup, the sample logs the service-armed configuration and periodic
 service-state snapshots, and reports clock steps, inactive output, rearms, and

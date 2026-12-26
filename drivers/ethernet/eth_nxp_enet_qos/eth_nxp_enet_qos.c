@@ -1295,7 +1295,7 @@ static const struct device *eth_nxp_enet_qos_get_ptp_clock(const struct device *
 
 	const struct nxp_enet_qos_mac_config *config = dev->config;
 
-	return config->ptp_clock;
+	return device_is_ready(config->ptp_clock) ? config->ptp_clock : NULL;
 }
 #endif
 
