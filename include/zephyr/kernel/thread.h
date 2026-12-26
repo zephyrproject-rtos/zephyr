@@ -249,6 +249,10 @@ typedef struct k_thread_runtime_stats {
 struct z_poller {
 	bool is_polling;
 	uint8_t mode;
+	/* Events of the k_poll() call in progress, NULL outside of k_poll() */
+	struct k_poll_event *events;
+	/* Number of leading entries of events that may be registered */
+	int num_registered;
 };
 
 /**

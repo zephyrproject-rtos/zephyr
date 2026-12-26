@@ -246,6 +246,40 @@ static inline void clear_event_registrations(struct k_poll_event *events,
 	}
 }
 
+/* must be called with poll_lock held */
+static inline void poller_done(struct z_poller *poller)
+{
+	/* The events array may be on the caller's stack: stop
+	 * z_poll_thread_abort() from using it once k_poll() returns.
+	 */
+	poller->events = NULL;
+	poller->num_registered = 0;
+}
+
+bool z_poll_thread_has_events(const struct k_thread *thread)
+{
+	return thread->poller.events != NULL;
+}
+
+void z_poll_thread_abort(struct k_thread *thread)
+{
+	struct z_poller *poller = &thread->poller;
+	k_spinlock_key_t key = k_spin_lock(&poll_lock);
+
+	/* The thread is dead: only this function changes its poller now.
+	 * Drop the lock between events like clear_event_registrations().
+	 */
+	while ((poller->events != NULL) && (poller->num_registered > 0)) {
+		poller->num_registered--;
+		clear_event_registration(&poller->events[poller->num_registered]);
+		k_spin_unlock(&poll_lock, key);
+		key = k_spin_lock(&poll_lock);
+	}
+	poller_done(poller);
+
+	k_spin_unlock(&poll_lock, key);
+}
+
 static inline void set_event_ready(struct k_poll_event *event, uint32_t state)
 {
 	event->poller = NULL;
@@ -270,6 +304,7 @@ static inline int register_events(struct k_poll_event *events,
 		} else if (!just_check && poller->is_polling) {
 			register_event(&events[ii], poller);
 			events_registered += 1;
+			poller->num_registered = events_registered;
 		} else {
 			/* Event is not one of those identified in is_condition_met()
 			 * catching non-polling events, or is marked for just check,
@@ -313,14 +348,16 @@ int z_impl_k_poll(struct k_poll_event *events, int num_events,
 	k_spinlock_key_t key;
 	struct z_poller *poller = &_current->poller;
 
-	poller->is_polling = true;
-	poller->mode = MODE_POLL;
-
 	__ASSERT(!arch_is_in_isr(), "");
 	__ASSERT(events != NULL, "NULL events\n");
 	__ASSERT(num_events >= 0, "<0 events\n");
 
 	SYS_PORT_TRACING_FUNC_ENTER(k_poll_api, poll, events);
+
+	poller->is_polling = true;
+	poller->mode = MODE_POLL;
+	poller->events = events;
+	poller->num_registered = 0;
 
 	events_registered = register_events(events, num_events, poller,
 					    K_TIMEOUT_EQ(timeout, K_NO_WAIT));
@@ -334,6 +371,7 @@ int z_impl_k_poll(struct k_poll_event *events, int num_events,
 	 */
 	if (!poller->is_polling) {
 		clear_event_registrations(events, events_registered, key);
+		poller_done(poller);
 		k_spin_unlock(&poll_lock, key);
 
 		SYS_PORT_TRACING_FUNC_EXIT(k_poll_api, poll, events, 0);
@@ -344,6 +382,7 @@ int z_impl_k_poll(struct k_poll_event *events, int num_events,
 	poller->is_polling = false;
 
 	if (K_TIMEOUT_EQ(timeout, K_NO_WAIT)) {
+		poller_done(poller);
 		k_spin_unlock(&poll_lock, key);
 
 		SYS_PORT_TRACING_FUNC_EXIT(k_poll_api, poll, events, -EAGAIN);
@@ -366,6 +405,7 @@ int z_impl_k_poll(struct k_poll_event *events, int num_events,
 	 */
 	key = k_spin_lock(&poll_lock);
 	clear_event_registrations(events, events_registered, key);
+	poller_done(poller);
 	k_spin_unlock(&poll_lock, key);
 
 	SYS_PORT_TRACING_FUNC_EXIT(k_poll_api, poll, events, swap_rc);
@@ -493,12 +533,35 @@ static int signal_poll_event(struct k_poll_event *event, uint32_t state)
 	return retcode;
 }
 
+/* must be called with poll_lock held */
+static bool poll_event_of_dead_thread(struct k_poll_event *event)
+{
+	return (event->poller != NULL) && (event->poller->mode == MODE_POLL) &&
+	       z_is_thread_dead(poller_thread(event->poller));
+}
+
+/* must be called with poll_lock held */
+static struct k_poll_event *get_live_poll_event(sys_dlist_t *events)
+{
+	struct k_poll_event *event;
+
+	/* A dead thread's events stay registered until z_poll_thread_abort()
+	 * unregisters them: signaling one would wake no thread. Dequeue and
+	 * skip them, z_poll_thread_abort() handles unlinked events.
+	 */
+	do {
+		event = (struct k_poll_event *)sys_dlist_get(events);
+	} while ((event != NULL) && poll_event_of_dead_thread(event));
+
+	return event;
+}
+
 bool z_handle_obj_poll_events(sys_dlist_t *events, uint32_t state)
 {
 	struct k_poll_event *poll_event;
 	k_spinlock_key_t key = k_spin_lock(&poll_lock);
 
-	poll_event = (struct k_poll_event *)sys_dlist_get(events);
+	poll_event = get_live_poll_event(events);
 	if (poll_event != NULL) {
 		(void) signal_poll_event(poll_event, state);
 	}
@@ -581,7 +644,7 @@ int z_impl_k_poll_signal_raise(struct k_poll_signal *sig, int result)
 	sig->result = result;
 	sig->signaled = 1U;
 
-	poll_event = (struct k_poll_event *)sys_dlist_get(&sig->poll_events);
+	poll_event = get_live_poll_event(&sig->poll_events);
 	if (poll_event == NULL) {
 		k_spin_unlock(&poll_lock, key);
 
