@@ -88,6 +88,14 @@ GEN_OFFSET_SYM(_thread_arch_t, exception_depth);
 
 #endif /* CONFIG_FPU_SHARING */
 
+#ifdef CONFIG_RISCV_VECTOR
+GEN_OFFSET_SYM(z_riscv_vector_context_t, vstart);
+GEN_OFFSET_SYM(z_riscv_vector_context_t, vl);
+GEN_OFFSET_SYM(z_riscv_vector_context_t, vtype);
+GEN_OFFSET_SYM(z_riscv_vector_context_t, vcsr);
+GEN_OFFSET_SYM(z_riscv_vector_context_t, vregs);
+#endif /* CONFIG_RISCV_VECTOR */
+
 #ifdef CONFIG_RISCV_MMU
 GEN_OFFSET_SYM(_thread_arch_t, satp);
 #endif

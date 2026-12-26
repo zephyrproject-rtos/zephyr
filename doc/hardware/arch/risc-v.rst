@@ -45,6 +45,30 @@ kconfig. Look at :file:`arch/riscv/Kconfig.isa` for more information.
 Note that Zephyr SDK toolchain support may not be defined for all
 combinations.
 
+.. _riscv-vector-extension:
+
+Vector extension
+****************
+
+Threads can use the vector unit of cores that implement the ratified V extension when
+:kconfig:option:`CONFIG_RISCV_VECTOR` is enabled. It requires
+:kconfig:option:`CONFIG_FPU_SHARING`, because vector instructions can access the floating-point
+state.
+
+- **Compiling vector code**: the image as a whole is not compiled for the V extension, so the
+  compiler and the C library do not use vector instructions behind the back of the application.
+  Enable the extension where it is needed, for example with the function attribute
+  ``__attribute__((target("arch=+v")))`` in C or with ``.option arch, +v`` in assembly.
+- **Context switching**: a thread gets access to the vector unit when it executes its first vector
+  instruction. Its registers are saved when it is switched out, provided that they were modified,
+  and are loaded again on their next use if another context has replaced them. Threads that do not
+  use the vector unit do not cause any register transfers.
+- **Memory**: every thread object has room for 32 registers of
+  :kconfig:option:`CONFIG_RISCV_VECTOR_VLEN_MAX` bits, which must not be less than the VLEN of the
+  hardware. All CPUs must have the same VLEN.
+- **Interrupt handlers and system calls**: both can use the vector unit, but they run with
+  interrupts disabled from their first vector instruction until they return.
+
 Supervisor mode (S-mode)
 ************************
 

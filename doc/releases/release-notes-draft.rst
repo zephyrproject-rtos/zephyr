@@ -66,6 +66,11 @@ Libraries / Subsystems
     :kconfig:option:`CONFIG_RISCV_CUSTOM_ESPRESSIF_PIE_SHARING` is enabled. Both are enabled
     for a thread on its first use, and PIE registers are switched lazily between threads.
 
+  * riscv: Threads can use the vector unit of cores that implement the V extension when
+    :kconfig:option:`CONFIG_RISCV_VECTOR` is enabled. The vector registers are loaded on demand
+    and preserved across context switches, including on SMP systems. See
+    :ref:`riscv-vector-extension`.
+
   * xtensa: Thread-local storage can now be used on cores without a THREADPTR
     register, such as sample_controller32, by enabling
     :kconfig:option:`CONFIG_XTENSA_EMULATED_TLS`. Userspace is not supported in

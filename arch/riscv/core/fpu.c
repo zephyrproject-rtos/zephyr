@@ -227,6 +227,12 @@ static inline int debug_is_fp_insn(uint32_t instruction)
 	/* 2. Check Standard 32-bit Instructions */
 	uint32_t opcode = instruction & 0x7F;
 
+#ifdef CONFIG_RISCV_VECTOR
+	if (z_riscv_is_vector_fp_insn(instruction)) {
+		return 1;
+	}
+#endif
+
 	switch (opcode) {
 	case 0b0000111: /* LOAD-FP */
 	case 0b0100111: /* STORE-FP */
