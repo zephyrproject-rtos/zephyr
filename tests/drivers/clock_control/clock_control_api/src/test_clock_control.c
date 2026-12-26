@@ -21,6 +21,8 @@ LOG_MODULE_REGISTER(test);
 	DT_HAS_COMPAT_STATUS_OKAY(microchip_pic32cz_ca_clock) || \
 	DT_HAS_COMPAT_STATUS_OKAY(microchip_pic32cm_sg_gc_clock)
 #include "mchp_device_subsys.h"
+#elif DT_HAS_COMPAT_STATUS_OKAY(amlogic_g12b_clkc)
+#include "meson_device_subsys.h"
 #else
 #error "Unsupported board"
 #endif
@@ -38,28 +40,26 @@ static void setup_instance(const struct device *dev, clock_control_subsys_t subs
 	k_busy_wait(1000);
 	do {
 		err = clock_control_off(dev, subsys);
-#if defined(CONFIG_CLOCK_CONTROL_NRF)
 #if DT_HAS_COMPAT_STATUS_OKAY(nordic_nrf_clock)
 		if (err == -EPERM) {
+#if defined(CONFIG_CLOCK_CONTROL_NRF)
 			struct onoff_manager *mgr =
 				z_nrf_clock_control_get_onoff(subsys);
 
 			err = onoff_release(mgr);
-			if (err >= 0) {
-				break;
-			}
-		}
-#endif
 #else
-#if DT_HAS_COMPAT_STATUS_OKAY(nordic_nrf_clock)
-		if (err == -EPERM) {
 			err = nrf_clock_control_release(dev, NULL);
+#endif
 			if (err >= 0) {
 				break;
 			}
+			/* The on-off manager cannot release a clock in transition. */
+			if (err == -ENOTSUP) {
+				continue;
+			}
 		}
 #endif
-#endif
+		zassert_ok(err, "%s: clock disable failed (%d)", dev->name, err);
 	} while (clock_control_get_status(dev, subsys) !=
 			CLOCK_CONTROL_STATUS_OFF);
 
@@ -130,7 +130,7 @@ static void test_with_single_instance(const struct device *dev,
 	if ((capability_check == NULL) || capability_check(dev, subsys)) {
 		func(dev, subsys, startup_time);
 	} else {
-		PRINT("test skipped for subsys:%d\n", (int)subsys);
+		PRINT("test skipped for subsys:%p\n", subsys);
 	}
 
 	tear_down_instance(dev, subsys);

@@ -1,0 +1,13 @@
+# Copyright (c) 2026 Process Mission
+#
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Amlogic Meson GX (GXL/GXM) UART. Boot firmware must enable the bus clock
+  when no "pclk" input is used, and configure the pins when pinctrl-0 is
+  omitted. When pinctrl-0 is present, the first entry in pinctrl-names must
+  be "default".
+
+compatible: "amlogic,meson-gx-uart"
+
+include: amlogic,meson-uart-common.yaml
