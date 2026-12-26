@@ -1884,6 +1884,14 @@ GDB Stub
   regions already define it. Accesses up to and including ``end`` are now allowed. Regions that set
   ``end`` one past their last address must subtract 1.
 
+MCUmgr
+======
+
+* The default of :kconfig:option:`CONFIG_MCUMGR_TRANSPORT_UDP_STACK_SIZE` is now 4096 when
+  :kconfig:option:`CONFIG_MCUMGR_TRANSPORT_UDP_DTLS` is enabled, so each UDP transport thread takes
+  3072 bytes more RAM. Setting it to 1024 restores the old value, but that stack overflows during a
+  DTLS handshake.
+
 Modbus
 ======
 
