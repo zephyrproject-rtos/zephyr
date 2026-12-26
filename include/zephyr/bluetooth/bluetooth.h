@@ -1899,7 +1899,7 @@ struct bt_le_per_adv_sync_synced_info {
 	/** Response slot delay (N * 1.25 ms) */
 	uint8_t response_slot_delay;
 
-	/** Response slot spacing (N * 1.25 ms) */
+	/** Response slot spacing (N * 0.125 ms) */
 	uint8_t response_slot_spacing;
 
 #endif /* CONFIG_BT_PER_ADV_SYNC_RSP */
