@@ -27,6 +27,10 @@
 	};
 };
 
+&timer_a {
+	status = "okay";
+};
+
 &uart_ao {
 	status = "okay";
 };
