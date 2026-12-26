@@ -42,7 +42,7 @@ K_KERNEL_STACK_ARRAY_DECLARE(z_arm_svc_stack,
 
 K_KERNEL_STACK_ARRAY_DECLARE(z_arm_sys_stack,
 			    CONFIG_MP_MAX_NUM_CPUS,
-			    CONFIG_ARMV7_SVC_STACK_SIZE);
+			    CONFIG_ARMV7_SYS_STACK_SIZE);
 
 struct boot_params {
 	uint32_t mpid;
