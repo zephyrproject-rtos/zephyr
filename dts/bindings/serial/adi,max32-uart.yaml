@@ -44,6 +44,10 @@ properties:
   stop-bits:
     description: |
       Sets the number of stop bits. Defaults to standard of 1 if not specified.
+      The hardware supports 1 stop bit, and a second option that sends 2 stop bits,
+      or 1.5 stop bits when the number of data bits is 5. Valid combinations are
+      "1" for any number of data bits, "1_5" with 5 data bits, and "2" with 6, 7 or
+      8 data bits. "0_5" is not supported.
     default: "1"
 
   data-bits:
