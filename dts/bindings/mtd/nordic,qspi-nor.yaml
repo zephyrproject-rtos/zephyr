@@ -17,6 +17,14 @@ properties:
   jedec-id:
     required: true
 
+  additional-jedec-ids:
+    type: array
+    description: |
+      Additional 24-bit JEDEC IDs (manufacturer ID, memory type, memory
+      density packed as 0xMMTTDD) accepted in addition to jedec-id, e.g.
+      <0x1f8a01>, <0xef4019>. Useful for boards populated with
+      second-sourced compatible flash chips.
+
   size:
     type: int
     description: |
