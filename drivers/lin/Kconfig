@@ -29,6 +29,7 @@ config LIN_AUTO_SYNCHRONIZATION
 	  frame synchronization.
 
 # zephyr-keep-sorted-start
+source "drivers/lin/Kconfig.stm32"
 source "drivers/lin/renesas/ra/Kconfig.renesas_ra"
 # zephyr-keep-sorted-stop
 
