@@ -296,6 +296,8 @@ struct tcpc_data {
 
 	/* Number of RX bytes received */
 	int ucpd_rx_byte_count;
+	/* Flag set when a received message was longer than the RX buffer */
+	bool ucpd_rx_overflow;
 	/* Buffer to hold the received bytes */
 	uint8_t ucpd_rx_buffer[UCPD_BUF_LEN];
 	/* GoodCRC message ID */
