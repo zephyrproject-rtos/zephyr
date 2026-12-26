@@ -187,6 +187,11 @@ manifest:
       path: modules/hal/gigadevice
       groups:
         - hal
+    - name: hal_hpmicro
+      revision: pull/4/head
+      path: modules/hal/hpmicro
+      groups:
+        - hal
     - name: hal_infineon
       revision: f55301273877930c8e78fe50d878a8e7ee044c79
       path: modules/hal/infineon
