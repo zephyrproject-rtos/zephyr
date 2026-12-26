@@ -174,6 +174,36 @@ TESTDATA_2 = [
         None,
         None,
     ),
+    (
+        ['m0', 'm6'],
+        None,
+        None,
+        {
+            'p1e1/s1', 'p1e2/s1', 'p2/s1', 'p3@A/s2/c1', 'p3@B/s2/c1',
+            'p1e2/s1/v2',
+        },
+    ),
+    (
+        ['m0', 'm7'],
+        None,
+        None,
+        {
+            'p1e1/s1', 'p1e2/s1', 'p2/s1', 'p3@A/s2/c1', 'p3@B/s2/c1',
+            'p3@A/s2/c1/v1', 'p3@B/s2/c1/v1',
+        },
+    ),
+    (
+        ['m0', 'm8'],
+        Exception,
+        "Duplicate platform identifier p5/s1 found",
+        None,
+    ),
+    (
+        ['m0', 'm9'],
+        Exception,
+        "Duplicate platform identifier p6@A/s2/c1/v1 found",
+        None,
+    ),
 ]
 
 @pytest.mark.parametrize(
@@ -186,6 +216,10 @@ TESTDATA_2 = [
         '1 extra board root, duplicate platform',
         '2 extra board roots, duplicate platform',
         '1 extra board root, malformed yaml',
+        '1 extra board root, legacy variant of a twister.yaml-based board',
+        '1 extra board root, legacy variant of a revisioned board',
+        '1 extra board root, duplicate legacy platform files',
+        '1 extra board root, cross-directory collision on a revisioned board',
     ]
 )
 def test_generate_platforms(
@@ -356,6 +390,92 @@ vendor: vendor2
         'm5/boards/zephyr/p2/board.yml': """\
 board:
   extend: p2
+""",
+        # p1e2's base directory (m0) has a twister.yaml, but doesn't
+        # declare this extension's variant (p1e2/s1/v2). Supplied
+        # through the legacy per-target format instead of a twister.yaml
+        # variants: map. Also supplies its own Renode uart/resc override,
+        # which must still apply despite inheriting arch/type from m0's
+        # twister.yaml.
+        'm6/boards/zephyr/p1e2/board.yml': """\
+board:
+  extend: p1e2
+  variants:
+    - name: v2
+      qualifier: s1
+""",
+        'm6/boards/zephyr/p1e2/p1e2_s1_v2.yaml': """\
+identifier: p1e2/s1/v2
+testing:
+  renode:
+    uart: sysbus.uart0
+    resc: p1e2_s1_v2.resc
+""",
+        # p3 (m0) has revisions and a twister.yaml at its base directory.
+        # This extension supplies its own variant (p3/s2/c1/v1) through
+        # the legacy per-target format, resolving to the
+        # revision-qualified target p3@A/s2/c1/v1.
+        'm7/boards/arm/p3/board.yml': """\
+board:
+  extend: p3
+  variants:
+    - name: v1
+      qualifier: s2/c1
+""",
+        'm7/boards/arm/p3/p3_s2_c1_v1.yaml': """\
+identifier: p3/s2/c1/v1
+""",
+        # Two legacy files declare the same target identifier, for a
+        # board with no twister.yaml.
+        'm8/boards/zephyr/p5/board.yml': """\
+board:
+  name: p5
+  full_name: p5
+  vendor: zephyr
+  socs:
+    - name: s1
+""",
+        'm8/boards/zephyr/p5/p5.yaml': """\
+identifier: p5/s1
+""",
+        'm8/boards/zephyr/p5/p5-2.yaml': """\
+identifier: p5/s1
+""",
+        # A revisioned board with no twister.yaml at its primary
+        # directory, so the collision below can only be caught through
+        # declaring_dir.
+        'm9/boards/arm/p6/board.yml': """\
+board:
+  name: p6
+  full_name: p6
+  vendor: arm
+  revision:
+    format: letter
+    default: "A"
+    revisions:
+      - name: "A"
+      - name: "B"
+  socs:
+    - name: s2
+""",
+        # Declares a new qualifier for it (s2/c1/v1) but supplies no data
+        # of its own.
+        'm9/boards/arm/p6_ext/board.yml': """\
+board:
+  extend: p6
+  variants:
+    - name: v1
+      qualifier: s2/c1
+""",
+        # An unrelated directory, also extending p6, supplies a legacy
+        # file resolving to the same target (p6@A/s2/c1/v1) the
+        # directory above declared.
+        'm9/boards/arm/p6_collision/board.yml': """\
+board:
+  extend: p6
+""",
+        'm9/boards/arm/p6_collision/collision.yaml': """\
+identifier: p6/s2/c1/v1
 """,
     }
 
@@ -544,6 +664,50 @@ board:
             'type': 'qemu',
             'simulators': [Simulator({'name': 'qemu'})],
             'simulation': 'qemu',
+        },
+        'p1e2/s1/v2': {
+            'aliases': ['p1e2/s1/v2'],
+            # m0/boards/zephyr/p1/board.yml
+            'vendor': 'zephyr',
+            # m0/soc/zephyr/soc.yml
+            'soc': 's1',
+            'soc_series': 'zephyr_testing',
+            'soc_family': 'zephyr',
+            # m0/boards/zephyr/p1/twister.yaml (base)
+            # m6/boards/zephyr/p1e2/p1e2_s1_v2.yaml (overlay: renode uart/resc)
+            'arch': 'x86',
+            'type': 'native',
+            'uart': 'sysbus.uart0',
+            'resc': 'p1e2_s1_v2.resc',
+        },
+        'p3@A/s2/c1/v1': {
+            'aliases': ['p3@A/s2/c1/v1', 'p3/s2/c1/v1'],
+            # m0/boards/arm/p3/board.yml
+            'vendor': 'arm',
+            # m0/soc/zephyr/soc.yml
+            'soc': 's2',
+            'soc_series': 'zephyr_testing',
+            'soc_family': 'zephyr',
+            'revision_format': 'letter',
+            # m0/boards/arm/p3/twister.yaml (base)
+            # m7/boards/arm/p3/p3_s2_c1_v1.yaml (overlay, no fields of its own)
+            'sysbuild': True,
+            'arch': 'arm',
+            'type': 'unit',
+        },
+        'p3@B/s2/c1/v1': {
+            'aliases': ['p3@B/s2/c1/v1'],
+            # m0/boards/arm/p3/board.yml
+            'vendor': 'arm',
+            # m0/soc/zephyr/soc.yml
+            'soc': 's2',
+            'soc_series': 'zephyr_testing',
+            'soc_family': 'zephyr',
+            'revision_format': 'letter',
+            # m0/boards/arm/p3/twister.yaml (base)
+            'sysbuild': True,
+            'arch': 'arm',
+            'type': 'unit',
         },
     }
 

@@ -17,6 +17,7 @@ from itertools import groupby
 import list_boards
 import list_hardware
 import scl
+import yaml
 from twisterlib.constants import SUPPORTED_SIMS, ZEPHYR_BASE
 
 logger = logging.getLogger('twister')
@@ -162,7 +163,7 @@ class Platform:
         self.default = testing_var.get("default", self.default)
         self.binaries = testing_var.get("binaries", self.binaries)
         self.flash_before = testing_var.get("flash_before", self.flash_before)
-        renode = testing.get("renode", {})
+        renode = testing_var.get("renode", testing.get("renode", {}))
         self.uart = renode.get("uart", "")
         self.resc = renode.get("resc", "")
 
@@ -303,6 +304,43 @@ def _soc_series_and_family(systems):
     }
 
 
+def _board_yml_declaring_dir(board_dir, board_name):
+    # Board/Variant objects lose their declaring directory once merged by
+    # extend_v2_boards(), so re-read this directory's own board.yml.
+    quals = []
+    board_yml = board_dir / list_boards.BOARD_YML
+    if not board_yml.is_file():
+        return quals
+    with board_yml.open('r', encoding='utf-8') as f:
+        b = yaml.safe_load(f.read()) or {}
+    for entry in b.get('boards', [b.get('board')]):
+        if not entry:
+            continue
+        if entry.get('name', entry.get('extend')) != board_name:
+            continue
+        for v in entry.get('variants', []):
+            quals.append(f"{v['qualifier']}/{v['name']}")
+    return quals
+
+
+def _revision_targets(board, qual):
+    # Target names `qual` resolves to on `board`: unqualified if `board`
+    # has no revisions, one target per revision otherwise, plus the
+    # unqualified alias for the default revision.
+    if not board.revisions:
+        return [f"{board.name}/{qual}"]
+
+    targets = []
+    for rev in board.revisions:
+        if not rev.name:
+            targets.append(f"{board.name}/{qual}")
+            continue
+        targets.append(f"{board.name}@{rev.name}/{qual}")
+        if rev.name == board.revision_default:
+            targets.append(f"{board.name}/{qual}")
+    return targets
+
+
 def _generate_platforms(board_roots, soc_roots, arch_roots):
     alias2target = {}
     target2board = {}
@@ -310,6 +348,7 @@ def _generate_platforms(board_roots, soc_roots, arch_roots):
     target2data = {}
     dir2data = {}
     legacy_files = []
+    declaring_dir = {}
 
     lb_args = Namespace(board_roots=board_roots, soc_roots=soc_roots, arch_roots=arch_roots,
                         board=None, board_dir=None)
@@ -318,6 +357,10 @@ def _generate_platforms(board_roots, soc_roots, arch_roots):
 
     for board in list_boards.find_v2_boards(lb_args, systems).values():
         for board_dir in board.directories:
+            for qual in _board_yml_declaring_dir(board_dir, board.name):
+                for target in _revision_targets(board, qual):
+                    declaring_dir[target] = str(board_dir)
+
             if board_dir in dir2data:
                 # don't load the same board data twice
                 continue
@@ -380,12 +423,37 @@ def _generate_platforms(board_roots, soc_roots, arch_roots):
                 raise Exception(f"Duplicate platform identifier {target} found")
             target2data[target] = variant_data[variant]
 
+    legacy_target_data = {}
+    for file in legacy_files:
+        data = scl.yaml_load_verify(file, Platform.platform_schema)
+        target = alias2target.get(data.get("identifier"))
+        if target is None:
+            continue
+        if target in target2data or target in legacy_target_data:
+            logger.error(f"Duplicate platform {target} in {os.path.dirname(file)}")
+            raise Exception(f"Duplicate platform identifier {target} found")
+        board = target2board[target]
+        if target in declaring_dir:
+            if declaring_dir[target] != os.path.dirname(file):
+                logger.error(f"Duplicate platform {target} in {os.path.dirname(file)}")
+                raise Exception(f"Duplicate platform identifier {target} found")
+        elif dir2data[board.dir] is not None:
+            logger.error(f"Duplicate platform {target} in {os.path.dirname(file)}")
+            raise Exception(f"Duplicate platform identifier {target} found")
+        legacy_target_data[target] = (file, data)
+
     # note: this inverse mapping will only be used for loading legacy files
     target2aliases = {}
 
     for target, aliases in groupby(alias2target, alias2target.get):
         aliases = list(aliases)
         board = target2board[target]
+        target2aliases[target] = aliases
+
+        if target in legacy_target_data:
+            # Loaded separately below, overlaid on board.dir's shared
+            # defaults like any other variant.
+            continue
 
         # Default board data always comes from the primary 'board.dir'.
         # Other 'board.directories' can only supply variant data.
@@ -399,23 +467,13 @@ def _generate_platforms(board_roots, soc_roots, arch_roots):
                            target2soc.get(target) or "", soc_series, soc_family)
             yield platform
 
-        target2aliases[target] = aliases
-
-    for file in legacy_files:
-        data = scl.yaml_load_verify(file, Platform.platform_schema)
-        target = alias2target.get(data.get("identifier"))
-        if target is None:
-            continue
-
+    for target, (_file, legacy_data) in legacy_target_data.items():
         board = target2board[target]
-        if dir2data[board.dir] is not None:
-            # all targets are already loaded for this board
-            logger.error(f"Duplicate platform {target} in {os.path.dirname(file)}")
-            raise Exception(f"Duplicate platform identifier {target} found")
-
+        data = dir2data[board.dir] or {}
         soc_series, soc_family = soc2seriesfamily.get(target2soc.get(target), ("", ""))
+
         platform = Platform()
-        platform.load(board, target, target2aliases[target], data, variant_data={},
+        platform.load(board, target, target2aliases[target], data, variant_data=legacy_data,
                        soc_name=target2soc.get(target) or "", soc_series=soc_series,
                        soc_family=soc_family)
         yield platform
