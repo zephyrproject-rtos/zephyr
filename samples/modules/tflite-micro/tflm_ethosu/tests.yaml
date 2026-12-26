@@ -7,7 +7,7 @@ tests:
       - NPU
     modules:
       - tflite-micro
-    filter: dt_compat_enabled("arm,ethos-u")
+    filter: dt_compat_enabled("arm,ethos-u") or dt_compat_enabled("infineon,edge-npu")
     build_only: true
     platform_allow:
       - mps3/corstone300/fvp
