@@ -867,5 +867,35 @@
 			interrupts = <110 4>;
 			status = "disabled";
 		};
+
+		pvd1: pvd@87019a58 {
+			compatible = "renesas,rx-pvd";
+			reg = <0x87019a58 0x04>;
+			channel = <1>;
+			status = "disabled";
+		};
+
+		pvd2: pvd@87019a5c {
+			compatible = "renesas,rx-pvd";
+			reg = <0x87019a5c 0x04>;
+			channel = <2>;
+			status = "disabled";
+		};
+
+		pvd4: pvd@87019a64 {
+			compatible = "renesas,rx-pvd";
+			reg = <0x87019a64 0x04>;
+			channel = <4>;
+			reset-only;
+			status = "disabled";
+		};
+
+		pvd5: pvd@87019a68 {
+			compatible = "renesas,rx-pvd";
+			reg = <0x87019a68 0x04>;
+			channel = <5>;
+			reset-only;
+			status = "disabled";
+		};
 	};
 };
