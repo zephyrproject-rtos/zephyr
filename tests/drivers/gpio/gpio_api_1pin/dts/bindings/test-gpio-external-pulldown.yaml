@@ -5,8 +5,16 @@
 #
 
 description: |
-    This binding provides resources required to build and run the
-    tests/drivers/gpio/gpio_api_1pin test in Zephyr on certain hardware.
+  Pin the tests/drivers/gpio/gpio_api_1pin test runs on when a board's led0
+  cannot be used: a GPIO that is driven as an output and read back as an
+  input at the same time, held low by an external pull-down resistor when
+  not driven.
+
+  By default the test uses the pin of the board's led0 alias (gpio-leds), with
+  the LED as the load that defines the level of the undriven pin. A board
+  whose LED pin cannot be read back, or that has no LED, names a pin in a
+  node of this compatible in the test's boards/<board>.overlay instead; the
+  pull-down resistor on that pin is the gpio_external_pull_down fixture.
 
 compatible: "test-gpio-external-pulldown"
 
@@ -15,4 +23,5 @@ properties:
     type: phandle-array
     required: true
     description: |
-      Identity of a GPIO that will be configured as both an output and input.
+      The pin, configured as both an output and an input by the test, with
+      an external pull-down resistor.

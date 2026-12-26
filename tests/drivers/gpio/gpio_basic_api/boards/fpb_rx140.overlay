@@ -11,6 +11,7 @@
 		compatible = "test-gpio-basic-api";
 		out-gpios = <&ioportd 1 0>; /* PD1 */
 		in-gpios = <&ioportd 2 0>; /* PD2 */
+		settle-time-ms = <10>;
 	};
 };
 
