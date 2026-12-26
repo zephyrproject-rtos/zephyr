@@ -37,6 +37,54 @@ tests:
     integration_platforms:
       - esp32s3_devkitc/esp32s3/procpu
 
+  drivers.spi.spi_esp32.gdma:
+    extra_configs:
+      - CONFIG_TESTED_SPI_MODE=0
+      - CONFIG_DMA=y
+    extra_args:
+      - platform:esp32s3_devkitc/esp32s3/procpu:EXTRA_DTC_OVERLAY_FILE="esp32_gdma.overlay"
+      - platform:esp32p4x_function_ev_board/esp32p4/hpcore:EXTRA_DTC_OVERLAY_FILE="esp32_axi_gdma.overlay"
+      - platform:esp32s31_function_coreboard/esp32s31/hpcore:EXTRA_DTC_OVERLAY_FILE="esp32_axi_gdma.overlay"
+    platform_allow:
+      - esp32s3_devkitc/esp32s3/procpu
+      - esp32p4x_function_ev_board/esp32p4/hpcore
+      - esp32s31_function_coreboard/esp32s31/hpcore
+    integration_platforms:
+      - esp32s3_devkitc/esp32s3/procpu
+
+  drivers.spi.spi_esp32.small_dma_buffer:
+    extra_configs:
+      - CONFIG_TESTED_SPI_MODE=0
+      - CONFIG_DMA=y
+      - CONFIG_SPI_ESP32_DMA_BUF_SIZE=60
+    extra_args: EXTRA_DTC_OVERLAY_FILE="esp32_gdma.overlay"
+    platform_allow:
+      - esp32s3_devkitc/esp32s3/procpu
+    integration_platforms:
+      - esp32s3_devkitc/esp32s3/procpu
+
+  drivers.spi.spi_esp32.no_dma_buffer:
+    extra_configs:
+      - CONFIG_TESTED_SPI_MODE=0
+      - CONFIG_DMA=y
+      - CONFIG_SPI_ESP32_DMA_BUF_SIZE=0
+    extra_args: EXTRA_DTC_OVERLAY_FILE="esp32_gdma.overlay"
+    platform_allow:
+      - esp32s3_devkitc/esp32s3/procpu
+    integration_platforms:
+      - esp32s3_devkitc/esp32s3/procpu
+
+  drivers.spi.spi_esp32.smp:
+    extra_configs:
+      - CONFIG_TESTED_SPI_MODE=0
+      - CONFIG_SMP=y
+      - CONFIG_MP_MAX_NUM_CPUS=2
+      - CONFIG_SCHED_CPU_MASK=y
+    platform_allow:
+      - esp32_devkitc/esp32/procpu
+    integration_platforms:
+      - esp32_devkitc/esp32/procpu
+
   drivers.spi.spi_mode0:
     extra_configs:
       - CONFIG_TESTED_SPI_MODE=0

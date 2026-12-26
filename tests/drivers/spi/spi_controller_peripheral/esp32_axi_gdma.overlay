@@ -1,0 +1,14 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&dma_axi {
+	status = "okay";
+};
+
+&spi3 {
+	dma-enabled;
+	dmas = <&dma_axi 0>, <&dma_axi 1>;
+	dma-names = "rx", "tx";
+};
