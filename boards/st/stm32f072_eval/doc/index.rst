@@ -32,6 +32,8 @@ Here are some highlights of the STM32F072-EVAL board:
 - Smart Card slot
 - Motor control connector
 
+More information about the board can be found at the `STM32F072-EVAL website`_.
+
 Hardware
 ********
 
@@ -159,6 +161,9 @@ You can debug an application in the usual way.  Here is an example for the
 
 .. _STM32F072VB on www.st.com:
    https://www.st.com/en/microcontrollers/stm32f072vb.html
+
+.. _STM32F072-EVAL website:
+   https://www.st.com/en/evaluation-tools/stm32072b-eval.html
 
 .. _STM32F072 reference manual:
    https://www.st.com/resource/en/reference_manual/dm00031936.pdf

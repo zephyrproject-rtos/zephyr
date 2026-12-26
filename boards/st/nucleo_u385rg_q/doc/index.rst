@@ -318,7 +318,7 @@ References
 .. target-notes::
 
 .. _NUCLEO_U385RG website:
-  https://www.st.com/en/evaluation-tools/nucleo-u385rg.html
+   https://www.st.com/en/evaluation-tools/nucleo-u385rg-q.html
 
 .. _STM32U385RG board user manual:
    https://www.st.com/resource/en/user_manual/um3062-stm32u3u5-nucleo64-board-mb1841-stmicroelectronics.pdf
