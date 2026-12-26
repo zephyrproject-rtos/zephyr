@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Dhamu Pradeep
+# SPDX-License-Identifier: Apache-2.0
+
+config SOC_SG2002
+	bool
+
+config SOC_SG2002_A53
+	bool
+	select SOC_SG2002
+
+config SOC
+	default "sg2002" if SOC_SG2002
