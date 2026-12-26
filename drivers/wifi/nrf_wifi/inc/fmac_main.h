@@ -129,6 +129,13 @@ struct nrf_wifi_ctx_zep {
 	unsigned char *extended_capa, *extended_capa_mask;
 	unsigned int extended_capa_len;
 	struct k_mutex rpu_lock;
+#ifndef CONFIG_NRF70_RADIO_TEST
+	/* Retries RX buffer refills that nrf_wifi deferred for lack of memory. */
+	struct k_work_delayable rx_refill_work;
+	/* Guards rx_refill_stopped: no retry is scheduled once teardown starts. */
+	struct k_spinlock rx_refill_lock;
+	bool rx_refill_stopped;
+#endif /* !CONFIG_NRF70_RADIO_TEST */
 #ifdef CONFIG_NRF_WIFI_RPU_RECOVERY
 	bool rpu_recovery_in_progress;
 	k_timepoint_t rpu_recovery_quiet_end;
