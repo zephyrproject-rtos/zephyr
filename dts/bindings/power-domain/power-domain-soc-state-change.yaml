@@ -15,10 +15,10 @@ properties:
     type: phandles
     description: |
       System power states in which the domain loses power. The domain vetoes
-      entry before changing any child if a child has a pending runtime suspend.
-      It sends power-off notifications only after all active children suspend
-      successfully. If a child rejects suspend, the domain resumes only the
-      children suspended in that attempt.
+      entry before changing any child if a child is busy, is enabled as a wake
+      source, or has a pending runtime suspend. It sends power-off notifications
+      only after all active children suspend successfully. If a child rejects
+      suspend, the domain resumes only the children suspended in that attempt.
       A child whose rollback failed remains suspended. On a later domain resume,
       the domain retries the child's resume if it still needs to be active.
 

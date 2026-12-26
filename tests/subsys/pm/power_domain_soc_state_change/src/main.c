@@ -199,6 +199,19 @@ static void check_veto(void)
 	}
 }
 
+static void check_preflight_veto(void)
+{
+	check_veto();
+
+	for (size_t i = 0; i < ARRAY_SIZE(children); i++) {
+		const struct child_data *data = children[i]->data;
+
+		zassert_equal(data->suspend_count, 0, "%s got SUSPEND", children[i]->name);
+		zassert_equal(data->resume_count, 0, "%s got RESUME", children[i]->name);
+		zassert_equal(data->turn_on_count, 0, "%s got TURN_ON", children[i]->name);
+	}
+}
+
 ZTEST(power_domain_soc_state_change_1cpu, test_power_domain_soc_state_change)
 {
 	const struct child_data *data = activate_child(children[0]);
@@ -235,16 +248,38 @@ ZTEST(power_domain_soc_state_change_1cpu, test_pending_suspend_leaves_children_u
 
 	attempt_state(PM_STATE_STANDBY);
 
-	check_veto();
+	check_preflight_veto();
 	zassert_equal(child_state(children[0]), PM_DEVICE_STATE_ACTIVE);
 	zassert_equal(child_state(children[1]), PM_DEVICE_STATE_SUSPENDED);
 	zassert_equal(child_state(children[2]), PM_DEVICE_STATE_SUSPENDING);
-	for (size_t i = 0; i < ARRAY_SIZE(children); i++) {
-		const struct child_data *data = children[i]->data;
+}
 
-		zassert_equal(data->suspend_count, 0, "%s got SUSPEND", children[i]->name);
-		zassert_equal(data->resume_count, 0, "%s got RESUME", children[i]->name);
-	}
+ZTEST(power_domain_soc_state_change_1cpu, test_busy_child_prevents_power_off)
+{
+	activate_child(children[0]);
+	activate_child(children[2]);
+	pm_device_busy_set(children[2]);
+
+	attempt_state(PM_STATE_STANDBY);
+	pm_device_busy_clear(children[2]);
+
+	check_preflight_veto();
+	zassert_equal(child_state(children[0]), PM_DEVICE_STATE_ACTIVE);
+	zassert_equal(child_state(children[2]), PM_DEVICE_STATE_ACTIVE);
+}
+
+ZTEST(power_domain_soc_state_change_1cpu, test_wakeup_child_prevents_power_off)
+{
+	activate_child(children[0]);
+	zassert_equal(child_state(children[2]), PM_DEVICE_STATE_SUSPENDED);
+	zassert_true(pm_device_wakeup_enable(children[2], true));
+
+	attempt_state(PM_STATE_STANDBY);
+	zassert_true(pm_device_wakeup_enable(children[2], false));
+
+	check_preflight_veto();
+	zassert_equal(child_state(children[0]), PM_DEVICE_STATE_ACTIVE);
+	zassert_equal(child_state(children[2]), PM_DEVICE_STATE_SUSPENDED);
 }
 
 ZTEST(power_domain_soc_state_change_1cpu, test_child_suspend_rejection)
