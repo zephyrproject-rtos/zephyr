@@ -1055,18 +1055,19 @@ static ALWAYS_INLINE uint64_t sys_lcm_s(int64_t a, int64_t b)
 #define MHZ(x) (KHZ(x) * 1000)
 
 /**
- * @brief For the POSIX architecture add a minimal delay in a busy wait loop.
+ * @brief Add a minimal delay in a busy wait loop for architectures that need it.
  * For other architectures this is a no-op.
  *
- * In the POSIX ARCH, code takes zero simulated time to execute,
- * so busy wait loops become infinite loops, unless we
- * force the loop to take a bit of time.
- * Include this macro in all busy wait/spin loops
- * so they will also work when building for the POSIX architecture.
+ * On some architectures (e.g. POSIX simulation, or ISS simulators with
+ * custom busy-wait acceleration), code takes zero simulated time to execute,
+ * so busy wait loops become infinite loops unless we force the loop to take
+ * some simulated time. Include this macro in all busy wait/spin loops.
+ * Controlled by CONFIG_BUSY_WAIT_IN_SPIN_DELAY (auto-selected on affected
+ * platforms).
  *
  * @param t Time in microseconds we will busy wait
  */
-#if defined(CONFIG_ARCH_POSIX)
+#if defined(CONFIG_BUSY_WAIT_IN_SPIN_DELAY)
 #define Z_SPIN_DELAY(t) k_busy_wait(t)
 #else
 #define Z_SPIN_DELAY(t)
