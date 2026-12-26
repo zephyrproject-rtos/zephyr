@@ -81,6 +81,17 @@ K_MEM_SLAB_DEFINE_STATIC_TYPE(tcp_conns_slab, struct tcp,
 static struct k_work_q tcp_work_q;
 static K_KERNEL_STACK_DEFINE(work_q_stack, CONFIG_NET_TCP_WORKQ_STACK_SIZE);
 
+/* Connections waiting for tcp_release_work to release them. */
+static sys_slist_t tcp_release_list = SYS_SLIST_STATIC_INIT(&tcp_release_list);
+static struct k_spinlock tcp_release_lock;
+
+static void tcp_release_work_handler(struct k_work *work);
+
+/* The work item is not part of struct tcp, as the work queue still uses it
+ * after the handler has freed the connection.
+ */
+static K_WORK_DEFINE(tcp_release_work, tcp_release_work_handler);
+
 static enum net_verdict tcp_in(struct tcp *conn, struct net_pkt *pkt,
 			       struct tcphdr *th);
 static bool is_destination_local(struct net_pkt *pkt);
@@ -884,9 +895,8 @@ static void tcp_conn_clear_accepted(struct tcp *accepted_conn)
 	k_mutex_unlock(&tcp_lock);
 }
 
-static void tcp_conn_release(struct k_work *work)
+static void tcp_conn_release(struct tcp *conn)
 {
-	struct tcp *conn = CONTAINER_OF(work, struct tcp, conn_release);
 	struct net_pkt *pkt;
 
 #if defined(CONFIG_NET_TEST)
@@ -981,6 +991,24 @@ static void tcp_conn_release(struct k_work *work)
 	k_mem_slab_free(&tcp_conns_slab, (void *)conn);
 }
 
+static void tcp_release_work_handler(struct k_work *work)
+{
+	ARG_UNUSED(work);
+
+	while (true) {
+		k_spinlock_key_t key = k_spin_lock(&tcp_release_lock);
+		sys_snode_t *node = sys_slist_get(&tcp_release_list);
+
+		k_spin_unlock(&tcp_release_lock, key);
+
+		if (node == NULL) {
+			break;
+		}
+
+		tcp_conn_release(CONTAINER_OF(node, struct tcp, release_node));
+	}
+}
+
 #if defined(CONFIG_NET_TEST)
 void tcp_install_close_cb(struct net_context *ctx,
 			  net_tcp_closed_cb_t cb,
@@ -996,6 +1024,7 @@ void tcp_install_close_cb(struct net_context *ctx,
 static int tcp_conn_unref(struct tcp *conn)
 {
 	int ref_count = atomic_get(&conn->ref_count);
+	k_spinlock_key_t key;
 
 	NET_DBG("[%p] ref_count=%d", conn, ref_count);
 
@@ -1008,7 +1037,11 @@ static int tcp_conn_unref(struct tcp *conn)
 	 * that all pending TCP works are cancelled properly, when the context
 	 * is released.
 	 */
-	k_work_submit_to_queue(&tcp_work_q, &conn->conn_release);
+	key = k_spin_lock(&tcp_release_lock);
+	sys_slist_append(&tcp_release_list, &conn->release_node);
+	k_spin_unlock(&tcp_release_lock, key);
+
+	k_work_submit_to_queue(&tcp_work_q, &tcp_release_work);
 
 	return ref_count;
 }
@@ -2528,7 +2561,6 @@ static struct tcp *tcp_conn_alloc(void)
 #if defined(CONFIG_NET_CONTEXT_LINGER)
 	k_work_init_delayable(&conn->linger_timer, tcp_linger_timeout);
 #endif /* CONFIG_NET_CONTEXT_LINGER */
-	k_work_init(&conn->conn_release, tcp_conn_release);
 	keep_alive_timer_init(conn);
 
 	tcp_conn_ref(conn);
