@@ -27,10 +27,10 @@ const uint32_t xmcd_data[] = {
 __attribute__((section(".boot_hdr.xmcd_data"), used))
 
 const uint32_t xmcd_data[] = {
-	0xC010000D, /* SEMC -> SDRAM */
-	0xA60001A1, /* SDRAM config */
-	0x00008000, /* SDRAM config */
-	0X00000001  /* SDRAM config */
+	0xC010000DU, /* SEMC -> SDRAM */
+	0xC80001A1U, /* SDRAM config */
+	0x00008000U, /* SDRAM config */
+	0X00000002U  /* SDRAM config */
 };
 
 #endif
