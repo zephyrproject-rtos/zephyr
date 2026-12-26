@@ -202,11 +202,14 @@ uintptr_t __abi efi_entry(void *img_handle, struct efi_system_table *sys_tab)
 
 	if (loaded_image_status == EFI_SUCCESS) {
 		uint16_t *src_bootargs = (uint16_t *)loaded_image->LoadOptions;
+		size_t remaining = loaded_image->LoadOptionsSize / sizeof(*src_bootargs);
 
-		while (*src_bootargs != '\0' &&
+		while (src_bootargs != NULL && remaining > 0 &&
 		       dst_bootargs + 1 <
-			       (char *)zefi_bootargs + CONFIG_BOOTARGS_ARGS_BUFFER_SIZE) {
+			       (char *)zefi_bootargs + CONFIG_BOOTARGS_ARGS_BUFFER_SIZE &&
+		       *src_bootargs != '\0') {
 			*dst_bootargs++ = *src_bootargs++ & 0x7f;
+			--remaining;
 		}
 		*dst_bootargs = '\0';
 	} else {
