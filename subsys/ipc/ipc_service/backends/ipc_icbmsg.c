@@ -278,6 +278,8 @@ struct icbmsg_data {
 	struct icbmsg_msg_q_data msg_q;
 	/** TX usage mask. */
 	atomic_t tx_usage_mask;
+	/** Mailbox enable count. */
+	atomic_t mbox_en_cnt;
 	/** Lock. */
 	struct k_spinlock lock;
 	/** Statistics. */
@@ -1083,6 +1085,7 @@ static size_t get_free_ep_slot(struct icbmsg_data *data)
 static int register_ept(const struct device *instance, void **token, const struct ipc_ept_cfg *cfg)
 {
 	struct icbmsg_data *data = instance->data;
+	const struct icbmsg_config *config = instance->config;
 	uint32_t name_hash;
 	k_spinlock_key_t key;
 	size_t id = 0;
@@ -1134,19 +1137,39 @@ static int register_ept(const struct device *instance, void **token, const struc
 		return rv;
 	}
 
-	rv = send_ep_bound_request(instance, id, name_hash);
-	if (rv < 0) {
-		return rv;
+	/* Disable incoming messages to avoid race condition. If we already received a binding
+	 * request then we set the state of the endpoint to ready (and call the bound callback)
+	 * only after binding request to the remote is sent. Remote after receiving the binding
+	 * request may start to send data packets and without disabling the callback we may
+	 * receive data message before the bound callback is called and endpoint state is set to
+	 * ready.
+	 */
+	if (atomic_inc(&data->mbox_en_cnt) == 0) {
+		rv = mbox_set_enabled_dt(&config->mbox_rx, false);
+		if (rv < 0) {
+			__ASSERT_NO_MSG(false);
+			return rv;
+		}
 	}
 
-	if (bound) {
+	rv = send_ep_bound_request(instance, id, name_hash);
+	if (rv >= 0 && (bound == true)) {
 		data->ept[id].state = EPT_READY;
 		if (cfg->cb.bound != NULL) {
 			cfg->cb.bound(cfg->priv);
 		}
 	}
 
-	return 0;
+	if (atomic_dec(&data->mbox_en_cnt) == 1) {
+		int rv2 = mbox_set_enabled_dt(&config->mbox_rx, true);
+
+		if (rv2 < 0) {
+			__ASSERT_NO_MSG(false);
+			return rv2;
+		}
+	}
+
+	return rv >= 0 ? 0 : rv;
 }
 
 /** Backend endpoint deregistration. */
