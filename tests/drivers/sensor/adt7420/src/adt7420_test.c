@@ -333,7 +333,7 @@ ZTEST_F(adt7420, test_fetch_negative_temp_16_bit)
 							&shift));
 
 	/* Set -25.5C */
-	q31_t temp_25_5c = ((int64_t)-25500 * BIT(31) / 1000) >> shift;
+	q31_t temp_25_5c = ((int64_t)-25500 * (int64_t)BIT(31) / 1000) >> shift;
 
 	zassert_ok(emul_sensor_backend_set_channel(fixture->emul, ch, &temp_25_5c, shift));
 

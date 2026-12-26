@@ -6,9 +6,11 @@ common:
   sysbuild: true
   platform_allow:
     - native_sim
+    - native_sim/native/64
     - qemu_cortex_m3
   integration_platforms:
     - native_sim
+    - native_sim/native/64
 tests:
   sensor.generic_emul: {}
   sensor.generic_emul.pm:

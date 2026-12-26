@@ -136,7 +136,7 @@ ZTEST(drivers_sensor_generic_emul, test_fractional_and_negative_values)
 	zassert_equal(25, val.val1);
 	zassert_equal(500000, val.val2);
 
-	sample = ((int64_t)-12500 * BIT(31) / 1000) >> 8;
+	sample = ((int64_t)-12500 * (int64_t)BIT(31) / 1000) >> 8;
 	zassert_equal(0, emul_sensor_backend_set_channel(emul, chan, &sample, 8));
 	zassert_equal(0, sensor_channel_get(dev, SENSOR_CHAN_AMBIENT_TEMP, &val));
 	zassert_equal(-12, val.val1);
