@@ -316,8 +316,8 @@ static int virtio_mmio_init_common(const struct device *dev)
 	};                                                                                         \
 	static int virtio_mmio_init##inst(const struct device *dev)                                \
 	{                                                                                          \
-		IRQ_CONNECT(DT_INST_IRQN(inst), DT_INST_IRQ(inst, priority), virtio_mmio_isr,      \
-			    DEVICE_DT_INST_GET(inst), 0);                                          \
+		IRQ_CONNECT(DT_INST_IRQN(inst), DT_INST_IRQ_OR(inst, priority, 0),                 \
+			    virtio_mmio_isr, DEVICE_DT_INST_GET(inst), 0);                         \
 		int ret = virtio_mmio_init_common(dev);                                            \
 		if (ret != 0) {                                                                    \
 			return ret;                                                                \

@@ -6,4 +6,70 @@
 
 / {
 	model = "QEMU OpenRISC 1000 virt";
+
+	virtio_mmio0: virtio_mmio@97000000 {
+		compatible = "virtio,mmio";
+		reg = <0x97000000 0x1000>;
+		interrupts = <4>;
+		status = "disabled";
+	};
+
+	virtio_mmio1: virtio_mmio@97001000 {
+		compatible = "virtio,mmio";
+		reg = <0x97001000 0x1000>;
+		interrupts = <5>;
+		status = "disabled";
+	};
+
+	virtio_mmio2: virtio_mmio@97002000 {
+		compatible = "virtio,mmio";
+		reg = <0x97002000 0x1000>;
+		interrupts = <6>;
+		status = "disabled";
+	};
+
+	virtio_mmio3: virtio_mmio@97003000 {
+		compatible = "virtio,mmio";
+		reg = <0x97003000 0x1000>;
+		interrupts = <7>;
+		status = "disabled";
+	};
+
+	virtio_mmio4: virtio_mmio@97004000 {
+		compatible = "virtio,mmio";
+		reg = <0x97004000 0x1000>;
+		interrupts = <8>;
+		status = "disabled";
+	};
+
+	virtio_mmio5: virtio_mmio@97005000 {
+		compatible = "virtio,mmio";
+		reg = <0x97005000 0x1000>;
+		interrupts = <9>;
+		status = "disabled";
+	};
+
+	virtio_mmio6: virtio_mmio@97006000 {
+		compatible = "virtio,mmio";
+		reg = <0x97006000 0x1000>;
+		interrupts = <10>;
+		status = "disabled";
+	};
+
+	virtio_mmio7: virtio_mmio@97007000 {
+		compatible = "virtio,mmio";
+		reg = <0x97007000 0x1000>;
+		interrupts = <11>;
+		status = "disabled";
+	};
+};
+
+&virtio_mmio0 {
+	status = "okay";
+
+	virtio_net: virtio-net {
+		compatible = "virtio,net";
+		zephyr,random-mac-address;
+		status = "okay";
+	};
 };
