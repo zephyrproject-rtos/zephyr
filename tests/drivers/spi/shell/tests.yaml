@@ -1,0 +1,21 @@
+common:
+  tags:
+    - drivers
+    - spi
+    - shell
+tests:
+  drivers.spi.shell:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+  drivers.spi.shell.no_driver:
+    # The emulated SPI controller node stays enabled while its driver is not
+    # built, with an SPI device and a node without SPI device properties on
+    # it: the shell must still build and link, and report the bus as not
+    # found. The board overlay of the scenario applies to native_sim only.
+    platform_allow:
+      - native_sim
+    extra_args:
+      - FILE_SUFFIX=no_driver
+    extra_configs:
+      - CONFIG_EMUL=n
