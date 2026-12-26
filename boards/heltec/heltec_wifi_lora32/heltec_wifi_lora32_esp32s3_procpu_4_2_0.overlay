@@ -1,0 +1,10 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include "heltec_wifi_lora32_v4.dtsi"
+
+&lora0 {
+	tx-enable-gpios = <&gpio1 14 GPIO_ACTIVE_HIGH>;
+};
