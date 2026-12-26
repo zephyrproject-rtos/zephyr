@@ -1,0 +1,57 @@
+# SPDX-FileCopyrightText: Copyright tinyVision.ai Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+title: |
+  Synopsys DWC3 Controller in device mode
+
+compatible: "snps,dwc3"
+
+description: |
+  Synopsys DesignWare Cores SuperSpeed USB 3.0 Controller
+
+  The operation is described in the Programming Guide, and the structure in the Databook.
+
+  This reflects the working of xHCI with transfer descriptors, but for device-side.
+
+  This core is sometimes, but not always featuring a host counterpart, with host-mode or
+  device-mode selectable at runtime through registers.
+
+  This is the compatible for the device implementation.
+
+  An extra compatible value can be added to select a vendor-specific behavior (vendor quirk).
+
+include: usb-ep.yaml
+
+properties:
+  reg:
+    required: true
+
+  reg-names:
+    required: true
+
+  interrupts:
+    required: true
+
+  usb2-phy-type:
+    type: string
+    enum:
+      - "none"
+      - "utmi"
+      - "utmi_wide"
+    default: "none"
+    description: |
+      Type of PHY used for USB2 connectivity.
+
+      If set to "none", the default value from DWC3 register is left unchanged.
+
+examples:
+  - |
+    zephyr_udc0: usb@10000000 {
+      compatible = "snps,dwc3", "rockchip,rk3588-dwc3";
+      reg = <0x10000000 0x10000 0x13000000 0x10000>;
+      reg-names = "base", "phy";
+      maximum-speed = "high-speed";
+      interrupts = <0x0 0x0>;
+      interrupt-names = "usb";
+      interrupt-parent = <&intc0>;
+    };

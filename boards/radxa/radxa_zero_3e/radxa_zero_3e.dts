@@ -18,11 +18,15 @@
 		zephyr,sram = &sram0;
 	};
 
-	sram0: memory@40000000 {
+	sram0: memory@4000000 {
 		compatible = "mmio-sram";
-		reg = <0x40000000 DT_SIZE_M(1)>;
+		reg = <0x4000000 DT_SIZE_M(1)>;
 		device_type = "memory";
 	};
+};
+
+&zephyr_udc0 {
+	status = "okay";
 };
 
 &uart2 {

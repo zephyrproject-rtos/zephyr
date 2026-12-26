@@ -10,6 +10,7 @@
 #include <mem.h>
 #include <arm64/armv8-a.dtsi>
 #include <zephyr/dt-bindings/interrupt-controller/arm-gic.h>
+#include <zephyr/dt-bindings/clock/rk356x-cru.h>
 
 / {
 	compatible = "rockchip,rk3568";
@@ -82,6 +83,45 @@
 		interrupts = <GIC_SPI 118 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
 		clock-frequency = <12000000>;
 		reg-shift = <2>;
+		status = "disabled";
+	};
+
+	usb2phy0_grf: syscon@fd5d0000 {
+		compatible = "syscon";
+		reg = <0xfd5d0000 0x1000>;
+	};
+
+	usbdpphy0_grf: syscon@fd5c8000 {
+		compatible = "syscon";
+		reg = <0xfd5c8000 0x1000>;
+	};
+
+	cru: clock-controller@fdd00000 {
+		compatible = "rockchip,rk356x-cru";
+		reg = <0xfdd00000 0x5c000>;
+		status = "okay";
+
+		cru_clk: clock-controller {
+			compatible = "rockchip,rk356x-cru-clk";
+			#clock-cells = <1>;
+			status = "okay";
+		};
+	};
+
+	zephyr_udc0: usb@fcc00000 {
+		compatible = "rockchip,rk3588-dwc3", "snps,dwc3";
+		reg = <0xfcc00000 0x400000>;
+		reg-names = "base";
+		maximum-speed = "high-speed";
+		num-bidir-endpoints = <16>;
+		num-in-endpoints = <1>;
+		num-out-endpoints = <1>;
+		interrupts = <GIC_SPI 169 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+		interrupt-names = "usb";
+		interrupt-parent = <&gic>;
+		clocks = <&cru_clk CLK_USB3OTG_REF>;
+		usb2phy-grf = <&usb2phy0_grf>;
+		usb3phy-grf = <&usbdpphy0_grf>;
 		status = "disabled";
 	};
 };

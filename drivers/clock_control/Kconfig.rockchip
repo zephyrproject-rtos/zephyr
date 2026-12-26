@@ -6,4 +6,11 @@ config CLOCK_CONTROL_ROCKCHIP_RK3588
 	default y
 	depends on DT_HAS_ROCKCHIP_RK3588_CRU_CLK_ENABLED
 	help
-	  Enable clock control for the Rockchip RK3588 CRU.
+	  Enable clock gate control for the Rockchip RK3588 CRU.
+
+config CLOCK_CONTROL_ROCKCHIP_RK356X
+	bool "Rockchip RK356X CRU clock controller"
+	default y
+	depends on DT_HAS_ROCKCHIP_RK356X_CRU_CLK_ENABLED
+	help
+	  Enable clock gate control for the Rockchip RK356X CRU.
