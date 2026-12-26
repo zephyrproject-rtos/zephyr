@@ -1,0 +1,19 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Analog Devices Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * I2S3 drives the WM8904 audio codec. The sample does not configure the
+ * codec, so measure the stream on its I2S lines; J9 pin 25 carries the data.
+ */
+
+/ {
+	aliases {
+		i2s-tx0 = &i2s3;
+	};
+};
+
+&i2s3 {
+	status = "okay";
+};

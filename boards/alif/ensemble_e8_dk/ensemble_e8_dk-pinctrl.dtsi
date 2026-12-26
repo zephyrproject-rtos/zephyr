@@ -99,6 +99,69 @@
 		};
 	};
 
+	i2s3_default: i2s3_default {
+		group0 {
+			/* ADCDAT of the WM8904 audio codec */
+			pinmux = <PIN_P9_0__I2S3_SDI_B>;
+			input-enable;
+		};
+
+		group1 {
+			/* DACDAT, BCLK and LRCLK of the WM8904 audio codec */
+			pinmux = <PIN_P9_3__I2S3_SDO_A>,
+				 <PIN_P8_6__I2S3_SCLK_B>,
+				 <PIN_P8_7__I2S3_WS_B>;
+		};
+	};
+
+	lpi2s_default: lpi2s_default {
+		group0 {
+			/* Data from the two I2S microphones */
+			pinmux = <PIN_P13_4__LPI2S_SDI_C>;
+			input-enable;
+		};
+
+		group1 {
+			/* Clocks to the two I2S microphones */
+			pinmux = <PIN_P13_6__LPI2S_SCLK_C>,
+				 <PIN_P13_7__LPI2S_WS_C>;
+		};
+	};
+
+	/*
+	 * I2S3 for loopback tests, with a wire from J9 pin 25 (P9_3, data out)
+	 * to J9 pin 23 (P9_2, data in). The audio codec drives P9_0, the data
+	 * input of i2s3_default, so data in moves to P9_2.
+	 */
+	i2s3_loopback: i2s3_loopback {
+		group0 {
+			pinmux = <PIN_P9_2__I2S3_SDI_A>;
+			input-enable;
+		};
+
+		group1 {
+			pinmux = <PIN_P9_3__I2S3_SDO_A>,
+				 <PIN_P8_6__I2S3_SCLK_B>,
+				 <PIN_P8_7__I2S3_WS_B>;
+		};
+	};
+
+	/*
+	 * LPI2S for loopback tests, with a wire from J9 pin 39 (P13_5, data
+	 * out) to J9 pin 37 (P13_4, data in). Only the data pins are muxed: the
+	 * two I2S microphones share P13_4 and drive it once they are clocked.
+	 */
+	lpi2s_loopback: lpi2s_loopback {
+		group0 {
+			pinmux = <PIN_P13_4__LPI2S_SDI_C>;
+			input-enable;
+		};
+
+		group1 {
+			pinmux = <PIN_P13_5__LPI2S_SDO_C>;
+		};
+	};
+
 	eth_default: eth_default {
 		group0 {
 			/* RMII transmit and MDIO clock to the RTL8201FR PHY */

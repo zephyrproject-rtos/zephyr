@@ -1,0 +1,37 @@
+# Copyright (C) 2025 Alif Semiconductor.
+# SPDX-License-Identifier: Apache-2.0
+
+# DesignWare I2S driver configuration options
+menuconfig I2S_DW
+	bool "DesignWare I2S controller driver"
+	default y
+	depends on DT_HAS_SNPS_DESIGNWARE_I2S_ENABLED
+	select PINCTRL if $(dt_compat_any_has_prop,$(DT_COMPAT_SNPS_DESIGNWARE_I2S),pinctrl-0)
+	help
+	  Enable DesignWare I2S support.
+
+	  The driver moves the data in interrupts raised at the FIFO trigger
+	  level. With the default level of 8 frames, interrupt latency must
+	  stay below 8 frames for the stream to keep running: 167 us at 48 kHz
+	  and 42 us at 192 kHz. At the higher rates, a polled console that
+	  prints while the stream runs can block interrupts for longer: the
+	  ns16550 UART, for example, blocks them for 87 us per character at
+	  115200 baud.
+
+	  For full duplex, start both directions with one I2S_DIR_BOTH
+	  trigger: the driver enables the bit clock once both streams are
+	  enabled, so RX receives the first frame TX sends. Started with two
+	  triggers, RX runs ahead of TX by the time between the calls, and a
+	  receiver that counts blocks may miss the last frames TX sends.
+
+if I2S_DW
+
+config I2S_DW_RX_BLOCK_COUNT
+	int "RX queue length"
+	default 10
+
+config I2S_DW_TX_BLOCK_COUNT
+	int "TX queue length"
+	default 10
+
+endif # I2S_DW

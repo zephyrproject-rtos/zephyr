@@ -148,3 +148,23 @@
 	interrupt-parent = <&gic>;
 	interrupts = <GIC_SPI 22 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
 };
+
+&i2s0 {
+	interrupt-parent = <&gic>;
+	interrupts = <GIC_SPI 130 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+};
+
+&i2s1 {
+	interrupt-parent = <&gic>;
+	interrupts = <GIC_SPI 131 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+};
+
+&i2s2 {
+	interrupt-parent = <&gic>;
+	interrupts = <GIC_SPI 132 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+};
+
+&i2s3 {
+	interrupt-parent = <&gic>;
+	interrupts = <GIC_SPI 133 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+};
