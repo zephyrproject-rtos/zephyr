@@ -1204,7 +1204,7 @@ static void intc_connect_irq_event(IRQn_Type irq, IRQSELn_Type event)
 		RZ_SPI_IRQ_INIT(n);                                                                \
 		return 0;                                                                          \
 	}                                                                                          \
-	DEVICE_DT_INST_DEFINE(n, &spi_rz_init_##n, NULL, &spi_rz_data_##n, &spi_rz_config_##n,     \
+	DEVICE_DT_INST_DEFINE(n, spi_rz_init_##n, NULL, &spi_rz_data_##n, &spi_rz_config_##n,      \
 			      POST_KERNEL, CONFIG_SPI_INIT_PRIORITY, &spi_rz_driver_api);
 
 DT_INST_FOREACH_STATUS_OKAY(SPI_RZ_INIT)

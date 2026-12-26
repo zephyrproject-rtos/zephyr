@@ -422,7 +422,7 @@ static DEVICE_API(spi, sy1xx_spi_driver_api) = {
 		.dma = &sy1xx_spi_dev_dma_##n,                                                     \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &sy1xx_spi_init, NULL, &sy1xx_spi_dev_data_##n,                   \
+	DEVICE_DT_INST_DEFINE(n, sy1xx_spi_init, NULL, &sy1xx_spi_dev_data_##n,                    \
 			      &sy1xx_spi_dev_config_##n, POST_KERNEL, CONFIG_SPI_INIT_PRIORITY,    \
 			      &sy1xx_spi_driver_api);
 

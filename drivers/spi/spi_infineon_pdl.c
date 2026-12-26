@@ -1078,9 +1078,9 @@ static int ifx_cat1_spi_pm_action(const struct device *dev, enum pm_device_actio
                                                                                                    \
 	PM_DEVICE_DT_INST_DEFINE_FROM(n, IFX_SCB_INST_HW_NODE(n), ifx_cat1_spi_pm_action);         \
                                                                                                    \
-	SPI_DEVICE_DT_INST_DEINIT_DEFINE(n, &ifx_cat1_spi_init,                                    \
+	SPI_DEVICE_DT_INST_DEINIT_DEFINE(n, ifx_cat1_spi_init,                                     \
 					 COND_CODE_1(CONFIG_DEVICE_DEINIT_SUPPORT,                 \
-						     (&ifx_cat1_spi_deinit), (NULL)),              \
+						     (ifx_cat1_spi_deinit), (NULL)),               \
 					 PM_DEVICE_DT_INST_GET(n), &spi_cat1_data_##t##_##n,       \
 					 &spi_cat1_config_##t##_##n, POST_KERNEL,                  \
 					 CONFIG_KERNEL_INIT_PRIORITY_DEVICE, &ifx_cat1_spi_api);
