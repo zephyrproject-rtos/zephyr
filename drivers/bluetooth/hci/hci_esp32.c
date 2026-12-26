@@ -550,11 +550,31 @@ static bool is_hci_event_discardable(uint8_t evt_code, const uint8_t *payload, s
 	}
 }
 
+static void bt_esp_evt_fixup_bredr_feature(uint8_t evt, uint8_t *payload, size_t len)
+{
+	struct bt_hci_evt_cmd_complete *cc = (struct bt_hci_evt_cmd_complete *)payload;
+	struct bt_hci_rp_read_local_features *rp = (void *)&cc[1];
+
+	if (evt != BT_HCI_EVT_CMD_COMPLETE || len < sizeof(*cc) + sizeof(*rp) ||
+	    sys_le16_to_cpu(cc->opcode) != BT_HCI_OP_READ_LOCAL_FEATURES) {
+		return;
+	}
+
+	/* The esp32s31 controller reports LMP feature bit 37, BR/EDR Not
+	 * Supported, in dual mode.
+	 */
+	if ((rp->features[4] & BIT(5)) != 0U) {
+		LOG_DBG("Clearing BR/EDR Not Supported feature bit");
+		rp->features[4] &= (uint8_t)~BIT(5);
+	}
+}
+
 static struct net_buf *bt_esp_evt_recv(uint8_t *data, size_t remaining)
 {
 	bool discardable = false;
 	struct bt_hci_evt_hdr hdr;
 	struct net_buf *buf;
+	uint8_t *payload;
 	size_t buf_tailroom;
 
 	if (remaining < sizeof(hdr)) {
@@ -571,6 +591,16 @@ static struct net_buf *bt_esp_evt_recv(uint8_t *data, size_t remaining)
 		return NULL;
 	}
 	LOG_DBG("len %u", hdr.len);
+
+	/* The esp32s31 controller sends Encryption Change v2 although the host never enables
+	 * it in Event Mask Page 2. Encryption Change has the same fields without the key size.
+	 */
+	if (IS_ENABLED(CONFIG_SOC_SERIES_ESP32S31) && hdr.evt == BT_HCI_EVT_ENCRYPT_CHANGE_V2 &&
+	    hdr.len >= sizeof(struct bt_hci_evt_encrypt_change_v2)) {
+		hdr.evt = BT_HCI_EVT_ENCRYPT_CHANGE;
+		hdr.len = sizeof(struct bt_hci_evt_encrypt_change);
+		remaining = hdr.len;
+	}
 
 	discardable = is_hci_event_discardable(hdr.evt, data, remaining);
 
@@ -593,7 +623,11 @@ static struct net_buf *bt_esp_evt_recv(uint8_t *data, size_t remaining)
 		return NULL;
 	}
 
-	net_buf_add_mem(buf, data, remaining);
+	payload = net_buf_add_mem(buf, data, remaining);
+
+	if (IS_ENABLED(CONFIG_SOC_SERIES_ESP32S31) && IS_ENABLED(CONFIG_BT_CLASSIC)) {
+		bt_esp_evt_fixup_bredr_feature(hdr.evt, payload, remaining);
+	}
 
 	return buf;
 }
@@ -707,6 +741,11 @@ static int hci_esp_host_rcv_pkt(uint8_t *data, uint16_t len)
 		buf = bt_esp_iso_recv(data, remaining);
 		break;
 
+	case BT_HCI_H4_SCO:
+		/* Voice over HCI is not supported. */
+		LOG_DBG("Dropping SCO packet, len %zu", remaining);
+		return 0;
+
 	default:
 		LOG_ERR("Unknown HCI type %u", pkt_indicator);
 		return -1;
@@ -771,11 +810,12 @@ static int bt_esp32_ble_init(void)
 	int ret;
 	esp_bt_controller_config_t bt_cfg = BT_CONTROLLER_INIT_CONFIG_DEFAULT();
 
-#if defined(CONFIG_BT_CLASSIC) && defined(CONFIG_SOC_SERIES_ESP32)
-	esp_bt_mode_t mode = ESP_BT_MODE_BTDM;
-#else
 	esp_bt_mode_t mode = ESP_BT_MODE_BLE;
-#endif
+
+	if (IS_ENABLED(CONFIG_BT_CLASSIC) &&
+	    (IS_ENABLED(CONFIG_SOC_SERIES_ESP32) || IS_ENABLED(CONFIG_SOC_SERIES_ESP32S31))) {
+		mode = ESP_BT_MODE_BTDM;
+	}
 
 	ret = esp_bt_controller_init(&bt_cfg);
 	if (ret == ESP_ERR_NO_MEM) {
