@@ -897,124 +897,135 @@ static void finish_answer(uint8_t *buf, uint16_t end, const struct dns_sd_legacy
 			    net_ntohs(rsp->ancount) + net_ntohs(rsp->arcount));
 }
 
-int dns_sd_handle_ptr_query(struct net_if *iface, const struct dns_sd_rec *inst,
-			    const struct net_in_addr *addr4, const struct net_in6_addr *addr6,
-			    uint8_t *buf, uint16_t buf_size, bool announce,
-			    const struct dns_sd_legacy_query *legacy)
+bool dns_sd_same_four_tuple(const struct dns_sd_rec *a, const struct dns_sd_rec *b)
 {
-	/*
-	 * RFC 6763 Section 12.1
-	 *
-	 * When including a DNS-SD Service Instance Enumeration or Selective
-	 * Instance Enumeration (subtype) PTR record in a response packet, the
-	 * server/responder SHOULD include the following additional records:
-	 *
-	 * o  The SRV record(s) named in the PTR rdata.
-	 * o  The TXT record(s) named in the PTR rdata.
-	 * o  All address records (type "A" and "AAAA") named in the SRV rdata.
-	 *	contain the SRV record(s), the TXT record(s), and the address
-	 *      records (A or AAAA)
-	 *
-	 * RFC 6762 Section 8.3
-	 *
-	 * Unlike a response to an explicit query, an unsolicited announcement
-	 * MUST place every record being announced in the Answer Section, not
-	 * the Additional Record Section. When @p announce is true, the SRV,
-	 * TXT and address records below are counted towards ancount instead
-	 * of arcount to reflect this.
-	 */
+	return strcasecmp(a->instance, b->instance) == 0 &&
+	       strcasecmp(a->service, b->service) == 0 &&
+	       strcasecmp(a->proto, b->proto) == 0 &&
+	       strcasecmp(a->domain, b->domain) == 0;
+}
 
-	uint16_t instance_offset;
-	uint16_t service_offset;
-	uint16_t domain_offset;
-	uint16_t host_offset;
-	uint16_t proto;
-	uint16_t offset = records_offset(legacy);
-	struct dns_header *rsp = (struct dns_header *)buf;
-	/* Additional records for a direct query response; part of the Answer
-	 * section instead when this packet is an unsolicited announcement.
-	 * Accumulated locally since &rsp->ancount/&rsp->arcount can't be taken
-	 * (rsp is packed).
-	 */
-	uint16_t extra_count = 0;
-	uint32_t tmp;
-	int r;
+bool dns_sd_same_service_type(const struct dns_sd_rec *a, const struct dns_sd_rec *b)
+{
+	return strcasecmp(a->service, b->service) == 0 &&
+	       strcasecmp(a->proto, b->proto) == 0 &&
+	       strcasecmp(a->domain, b->domain) == 0;
+}
 
-	memset(rsp, 0, sizeof(*rsp));
+static int add_ptr_record_compressed(const struct dns_sd_rec *inst, uint32_t ttl,
+				     uint16_t service_offset, uint8_t *buf,
+				     uint16_t buf_offset, uint16_t buf_size,
+				     uint16_t *instance_offset)
+{
+	struct dns_rr *rr;
+	uint16_t svc_ptr;
+	uint16_t inst_offs;
+	size_t inst_len;
+	size_t needed;
+	uint16_t offset = buf_offset;
 
 	if (!rec_is_valid(inst)) {
 		return -EINVAL;
 	}
 
-	if (*(inst->port) == 0) {
-		NET_DBG("Ephemeral port %u for %s.%s.%s.%s not initialized",
-			net_ntohs(*(inst->port)), inst->instance, inst->service, inst->proto,
-			inst->domain);
-		return -EHOSTDOWN;
+	if ((DNS_SD_PTR_MASK & service_offset) != 0U) {
+		NET_DBG("offset %u too big for message compression", service_offset);
+		return -E2BIG;
 	}
 
-	if (strncmp("_tcp", inst->proto, DNS_SD_PROTO_SIZE) == 0) {
-		proto = NET_IPPROTO_TCP;
-	} else if (strncmp("_udp", inst->proto, DNS_SD_PROTO_SIZE) == 0) {
-		proto = NET_IPPROTO_UDP;
-	} else {
-		NET_DBG("invalid protocol %s", inst->proto);
-		return -EINVAL;
+	inst_len = strlen(inst->instance);
+	needed = DNS_POINTER_SIZE + sizeof(*rr) + DNS_LABEL_LEN_SIZE + inst_len + DNS_POINTER_SIZE;
+
+	if (offset > buf_size || needed > buf_size - offset) {
+		NET_DBG("Buffer too small. required: %zu available: %d",
+			needed, (int)buf_size - (int)offset);
+		return -ENOSPC;
 	}
 
-	if (!port_in_use(proto, net_ntohs(*(inst->port)), addr4, addr6)) {
-		/* Service is not yet bound, so do not advertise */
-		return -EHOSTDOWN;
+	inst_offs = offset + DNS_POINTER_SIZE + sizeof(*rr);
+	if ((DNS_SD_PTR_MASK & inst_offs) != 0U) {
+		NET_DBG("offset %u too big for message compression", inst_offs);
+		return -E2BIG;
 	}
 
-	/* first add the answer record */
-	r = add_ptr_record(inst, DNS_SD_PTR_TTL, buf, offset, buf_size, &service_offset,
-			   &instance_offset, &domain_offset);
+	*instance_offset = inst_offs;
+
+	svc_ptr = net_htons(service_offset | DNS_SD_PTR_MASK);
+	memcpy(&buf[offset], &svc_ptr, sizeof(svc_ptr));
+	offset += sizeof(svc_ptr);
+
+	rr = (struct dns_rr *)&buf[offset];
+	rr->type = net_htons(DNS_RR_TYPE_PTR);
+	rr->class_ = net_htons(DNS_CLASS_IN);
+	rr->ttl = net_htonl(ttl);
+	rr->rdlength = net_htons(DNS_LABEL_LEN_SIZE + inst_len + DNS_POINTER_SIZE);
+	offset += sizeof(*rr);
+
+	buf[offset++] = inst_len;
+	memcpy(&buf[offset], inst->instance, inst_len);
+	offset += inst_len;
+
+	memcpy(&buf[offset], &svc_ptr, sizeof(svc_ptr));
+	offset += sizeof(svc_ptr);
+
+	return offset - buf_offset;
+}
+
+/*
+ * RFC 6763 Section 12.1
+ *
+ * When including a DNS-SD Service Instance Enumeration or Selective
+ * Instance Enumeration (subtype) PTR record in a response packet, the
+ * server/responder SHOULD include the following additional records:
+ *
+ * o  The SRV record(s) named in the PTR rdata.
+ * o  The TXT record(s) named in the PTR rdata.
+ * o  All address records (type "A" and "AAAA") named in the SRV rdata.
+ */
+static int add_ptr_additionals(struct net_if *iface, const struct dns_sd_rec *inst,
+			       uint16_t instance_offset, uint16_t domain_offset,
+			       const struct net_in_addr *addr4,
+			       const struct net_in6_addr *addr6, uint8_t *buf,
+			       uint16_t *offset, uint16_t buf_size, uint16_t *extra_count)
+{
+	uint16_t host_offset = 0U;
+	uint32_t tmp;
+	int r;
+
+	r = add_txt_record(inst, DNS_SD_TXT_TTL, instance_offset, buf, *offset, buf_size);
 	if (r < 0) {
-		return r; /* LCOV_EXCL_LINE */
+		return r;
 	}
+	(*extra_count)++;
+	*offset += r;
 
-	rsp->ancount++;
-	offset += r;
-
-	r = add_txt_record(inst, DNS_SD_TXT_TTL, instance_offset, buf, offset, buf_size);
+	r = add_srv_record(inst, DNS_SD_SRV_TTL, instance_offset, domain_offset,
+			   buf, *offset, buf_size, &host_offset);
 	if (r < 0) {
-		return r; /* LCOV_EXCL_LINE */
+		return r;
 	}
-
-	extra_count++;
-	offset += r;
-
-	r = add_srv_record(inst, DNS_SD_SRV_TTL, instance_offset, domain_offset, buf, offset,
-			   buf_size, &host_offset);
-	if (r < 0) {
-		return r; /* LCOV_EXCL_LINE */
-	}
-
-	extra_count++;
-	offset += r;
+	(*extra_count)++;
+	*offset += r;
 
 	if (addr6 != NULL && !net_ipv6_is_addr_unspecified(addr6)) {
-		r = add_aaaa_record(inst, DNS_SD_AAAA_TTL, host_offset, addr6->s6_addr, buf, offset,
-				    buf_size); /* LCOV_EXCL_LINE */
+		r = add_aaaa_record(inst, DNS_SD_AAAA_TTL, host_offset,
+				    addr6->s6_addr, buf, *offset, buf_size);
 		if (r < 0) {
-			return r; /* LCOV_EXCL_LINE */
+			return r;
 		}
-
-		extra_count++;
-		offset += r;
+		(*extra_count)++;
+		*offset += r;
 	}
 
 	if (addr4 != NULL && !net_ipv4_is_addr_unspecified(addr4)) {
 		tmp = net_htonl(*(addr4->s4_addr32));
-		r = add_a_record(inst, DNS_SD_A_TTL, host_offset, tmp, buf, offset,
-				 buf_size);
+		r = add_a_record(inst, DNS_SD_A_TTL, host_offset, tmp,
+				 buf, *offset, buf_size);
 		if (r < 0) {
-			return r; /* LCOV_EXCL_LINE */
+			return r;
 		}
-
-		extra_count++;
-		offset += r;
+		(*extra_count)++;
+		*offset += r;
 	}
 
 	if (IS_ENABLED(CONFIG_NET_IPV6)) {
@@ -1022,9 +1033,9 @@ int dns_sd_handle_ptr_query(struct net_if *iface, const struct dns_sd_rec *inst,
 		 * addresses if they fit.
 		 */
 		r = add_remaining_aaaa_records(iface, inst, host_offset, addr6,
-					       buf, &offset, buf_size);
+					       buf, offset, buf_size);
 		/* offset was updated inside the function */
-		extra_count += r;
+		*extra_count += r;
 	}
 
 	if (IS_ENABLED(CONFIG_NET_IPV4)) {
@@ -1032,21 +1043,339 @@ int dns_sd_handle_ptr_query(struct net_if *iface, const struct dns_sd_rec *inst,
 		 * addresses if they fit.
 		 */
 		r = add_remaining_a_records(iface, inst, host_offset, addr4,
-					    buf, &offset, buf_size);
+					    buf, offset, buf_size);
 		/* offset was updated inside the function */
-		extra_count += r;
+		*extra_count += r;
 	}
 
+	return 0;
+}
+
+static __noinline int dns_sd_handle_ptr_query_multi(struct net_if *iface,
+						    const struct dns_sd_rec *const *records,
+						    size_t count,
+						    const struct net_in_addr *addr4,
+						    const struct net_in6_addr *addr6,
+						    uint8_t *buf, uint16_t buf_size,
+						    const struct dns_sd_legacy_query *legacy,
+						    bool truncated)
+{
+	uint16_t inst_off[DNS_SD_LEGACY_MAX_RECORDS];
+	uint16_t emitted_idx[DNS_SD_LEGACY_MAX_RECORDS];
+	uint16_t service_offset = 0U;
+	uint16_t domain_offset = 0U;
+	uint16_t offset = records_offset(legacy);
+	struct dns_header *rsp = (struct dns_header *)buf;
+	uint16_t emitted = 0U;
+	uint16_t extra_count = 0U;
+	bool tc = false;
+	int last_err = -EHOSTDOWN;
+	int r;
+
+	memset(rsp, 0, sizeof(*rsp));
+
+	/* Pass 1: encode all matching Answer PTR records */
+	for (size_t i = 0U; i < count; i++) {
+		const struct dns_sd_rec *inst = records[i];
+		uint16_t instance_offset;
+		bool duplicate = false;
+
+		r = dns_sd_service_is_available(inst, addr4, addr6);
+		if (r < 0) {
+			last_err = r;
+			continue;
+		}
+
+		for (uint16_t j = 0U; j < emitted; j++) {
+			if (dns_sd_same_four_tuple(records[emitted_idx[j]], inst)) {
+				duplicate = true;
+				break;
+			}
+		}
+		if (duplicate) {
+			continue;
+		}
+
+		if (emitted == 0U) {
+			r = add_ptr_record(inst, DNS_SD_PTR_TTL, buf, offset, buf_size,
+					   &service_offset, &instance_offset, &domain_offset);
+			if (r < 0) {
+				if (r == -ENOSPC || r == -E2BIG) {
+					return r;
+				}
+				last_err = r;
+				continue;
+			}
+		} else {
+			if (emitted >= DNS_SD_LEGACY_MAX_RECORDS) {
+				tc = true;
+				break;
+			}
+
+			r = add_ptr_record_compressed(inst, DNS_SD_PTR_TTL, service_offset,
+						      buf, offset, buf_size, &instance_offset);
+			if (r < 0) {
+				if (r == -ENOSPC || r == -E2BIG) {
+					tc = true;
+					break;
+				}
+				last_err = r;
+				continue;
+			}
+		}
+
+		inst_off[emitted] = instance_offset;
+		emitted_idx[emitted] = (uint16_t)i;
+		emitted++;
+		offset += r;
+	}
+
+	if (emitted == 0U) {
+		return last_err;
+	}
+
+	/* Pass 2: encode per-instance [TXT, SRV, A/AAAA] Additionals */
+	if (!tc) {
+		for (uint16_t k = 0U; k < emitted; k++) {
+			const struct dns_sd_rec *inst = records[emitted_idx[k]];
+
+			r = add_ptr_additionals(iface, inst, inst_off[k], domain_offset,
+						addr4, addr6, buf, &offset,
+						buf_size, &extra_count);
+			if (r < 0) {
+				break;
+			}
+		}
+	}
+
+	rsp->ancount = net_htons(emitted);
+	rsp->arcount = net_htons(extra_count);
+	rsp->flags = net_htons(BIT(15) | BIT(10) | ((tc || truncated) ? BIT(9) : 0U));
+
+	finish_answer(buf, offset, legacy);
+
+	return offset;
+}
+
+int dns_sd_handle_ptr_query_batch(struct net_if *iface,
+				  const struct dns_sd_rec *const *records,
+				  size_t count,
+				  const struct net_in_addr *addr4,
+				  const struct net_in6_addr *addr6,
+				  uint8_t *buf, uint16_t buf_size,
+				  bool announce,
+				  const struct dns_sd_legacy_query *legacy,
+				  bool truncated)
+{
+	uint16_t instance_offset;
+	uint16_t service_offset;
+	uint16_t domain_offset;
+	uint16_t offset = records_offset(legacy);
+	struct dns_header *rsp = (struct dns_header *)buf;
+	uint16_t extra_count = 0U;
+	int r;
+
+	if (records == NULL || count == 0U || count > UINT16_MAX ||
+	    (count > 1U && (legacy == NULL || announce))) {
+		return -EINVAL;
+	}
+
+	if (buf_size < sizeof(*rsp)) {
+		return -ENOSPC;
+	}
+
+	if (count > 1U) {
+		return dns_sd_handle_ptr_query_multi(iface, records, count, addr4, addr6,
+						     buf, buf_size, legacy, truncated);
+	}
+
+	/* Single-record fast path: no batch arrays on the stack (important for
+	 * multicast on constrained 1536-byte socket service stacks).
+	 */
+	memset(rsp, 0, sizeof(*rsp));
+
+	r = dns_sd_service_is_available(records[0], addr4, addr6);
+	if (r < 0) {
+		return r;
+	}
+
+	r = add_ptr_record(records[0], DNS_SD_PTR_TTL, buf, offset, buf_size,
+			   &service_offset, &instance_offset, &domain_offset);
+	if (r < 0) {
+		return r;
+	}
+	offset += r;
+
+	r = add_ptr_additionals(iface, records[0], instance_offset, domain_offset,
+				addr4, addr6, buf, &offset, buf_size, &extra_count);
+	if (r < 0 && legacy == NULL) {
+		return r;
+	}
+
+	/*
+	 * RFC 6762 Section 8.3
+	 *
+	 * Unlike a response to an explicit query, an unsolicited announcement
+	 * MUST place every record being announced in the Answer Section, not
+	 * the Additional Record Section. When @p announce is true, the SRV,
+	 * TXT and address records above are counted towards ancount instead
+	 * of arcount to reflect this.
+	 */
 	if (announce) {
-		rsp->ancount += extra_count;
+		rsp->ancount = net_htons(1U + extra_count);
 	} else {
-		rsp->arcount = extra_count;
+		rsp->ancount = net_htons(1U);
+		rsp->arcount = net_htons(extra_count);
 	}
 
-	/* Set the Response and AA bits */
-	rsp->flags = net_htons(BIT(15) | BIT(10));
-	rsp->ancount = net_htons(rsp->ancount);
-	rsp->arcount = net_htons(rsp->arcount);
+	rsp->flags = net_htons(BIT(15) | BIT(10) |
+			       (truncated && legacy != NULL ? BIT(9) : 0U));
+
+	finish_answer(buf, offset, legacy);
+
+	return offset;
+}
+
+int dns_sd_handle_ptr_query(struct net_if *iface, const struct dns_sd_rec *inst,
+			    const struct net_in_addr *addr4, const struct net_in6_addr *addr6,
+			    uint8_t *buf, uint16_t buf_size, bool announce,
+			    const struct dns_sd_legacy_query *legacy)
+{
+	return dns_sd_handle_ptr_query_batch(iface, &inst, 1U, addr4, addr6,
+					     buf, buf_size, announce, legacy, false);
+}
+
+int dns_sd_handle_service_type_enum_batch(const struct dns_sd_rec *const *records,
+					  size_t count,
+					  const struct net_in_addr *addr4,
+					  const struct net_in6_addr *addr6,
+					  uint8_t *buf, uint16_t buf_size,
+					  const struct dns_sd_legacy_query *legacy,
+					  bool truncated)
+{
+	static const char query[] = { "\x09_services\x07_dns-sd\x04_udp\x05local" };
+	uint16_t emitted_idx[DNS_SD_LEGACY_MAX_RECORDS];
+	uint16_t offset = records_offset(legacy);
+	uint16_t owner_offset = 0U;
+	uint16_t domain_offset = 0U;
+	uint16_t emitted = 0U;
+	bool tc = false;
+	int last_err = -EHOSTDOWN;
+	const bool strict = (count == 1U);
+	struct dns_header *const rsp = (struct dns_header *)buf;
+
+	if (records == NULL || count == 0U || count > UINT16_MAX ||
+	    (count > 1U && legacy == NULL)) {
+		return -EINVAL;
+	}
+
+	if (buf_size < sizeof(*rsp)) {
+		return -ENOSPC;
+	}
+
+	memset(rsp, 0, sizeof(*rsp));
+
+	for (size_t i = 0U; i < count; i++) {
+		const struct dns_sd_rec *inst = records[i];
+		uint16_t service_size;
+		size_t owner_len;
+		size_t rdata_len;
+		size_t record_size;
+		struct dns_rr *rr;
+		uint16_t dom_ptr;
+		int r;
+
+		r = dns_sd_service_is_available(inst, addr4, addr6);
+		if (r < 0) {
+			if (strict) {
+				return r;
+			}
+			last_err = r;
+			continue;
+		}
+
+		if (!strict) {
+			bool duplicate = false;
+
+			for (uint16_t j = 0U; j < emitted; j++) {
+				if (dns_sd_same_service_type(records[emitted_idx[j]], inst)) {
+					duplicate = true;
+					break;
+				}
+			}
+			if (duplicate) {
+				continue;
+			}
+		}
+
+		if (emitted >= DNS_SD_LEGACY_MAX_RECORDS) {
+			tc = true;
+			break;
+		}
+
+		service_size = strlen(inst->service);
+		owner_len = (emitted == 0U) ? sizeof(query) : DNS_POINTER_SIZE;
+		rdata_len = DNS_LABEL_LEN_SIZE + service_size +
+			    DNS_LABEL_LEN_SIZE + DNS_SD_PROTO_SIZE +
+			    DNS_POINTER_SIZE;
+		record_size = owner_len + sizeof(*rr) + rdata_len;
+
+		if (offset > buf_size || record_size > buf_size - offset) {
+			NET_DBG("Buffer too small. required: %zu available: %d",
+				record_size, (int)buf_size - (int)offset);
+			if (emitted == 0U) {
+				return -ENOSPC;
+			}
+			tc = true;
+			break;
+		}
+
+		if (emitted == 0U) {
+			if ((offset & DNS_SD_PTR_MASK) != 0U ||
+			    ((offset + sizeof(query) - sizeof("\x05local")) &
+			     DNS_SD_PTR_MASK) != 0U) {
+				return -E2BIG;
+			}
+			owner_offset = offset;
+			domain_offset = DNS_SD_PTR_MASK |
+					(offset + sizeof(query) - sizeof("\x05local"));
+			memcpy(&buf[offset], query, sizeof(query));
+			offset += sizeof(query);
+		} else {
+			uint16_t owner_ptr = net_htons(owner_offset | DNS_SD_PTR_MASK);
+
+			memcpy(&buf[offset], &owner_ptr, sizeof(owner_ptr));
+			offset += sizeof(owner_ptr);
+		}
+
+		rr = (struct dns_rr *)&buf[offset];
+		rr->type = net_htons(DNS_RR_TYPE_PTR);
+		rr->class_ = net_htons(DNS_CLASS_IN);
+		rr->ttl = net_htonl(DNS_SD_PTR_TTL);
+		rr->rdlength = net_htons(rdata_len);
+		offset += sizeof(*rr);
+
+		buf[offset++] = service_size;
+		memcpy(&buf[offset], inst->service, service_size);
+		offset += service_size;
+		buf[offset++] = DNS_SD_PROTO_SIZE;
+		memcpy(&buf[offset], inst->proto, DNS_SD_PROTO_SIZE);
+		offset += DNS_SD_PROTO_SIZE;
+		dom_ptr = net_htons(domain_offset);
+		memcpy(&buf[offset], &dom_ptr, sizeof(dom_ptr));
+		offset += sizeof(dom_ptr);
+
+		emitted_idx[emitted++] = (uint16_t)i;
+	}
+
+	if (emitted == 0U) {
+		return last_err;
+	}
+
+	/* Set the Response and AA bits, plus TC on legacy Answer truncation */
+	rsp->flags = net_htons(BIT(15) | BIT(10) |
+			       ((tc || truncated) && legacy != NULL ? BIT(9) : 0U));
+	rsp->ancount = net_htons(emitted);
 
 	finish_answer(buf, offset, legacy);
 
@@ -1057,95 +1386,13 @@ int dns_sd_handle_service_type_enum(const struct dns_sd_rec *inst, const struct 
 				    const struct net_in6_addr *addr6, uint8_t *buf,
 				    uint16_t buf_size, const struct dns_sd_legacy_query *legacy)
 {
-	static const char query[] = { "\x09_services\x07_dns-sd\x04_udp\x05local" };
-	uint16_t offset = records_offset(legacy);
-	/* offset of '.local' in the above, once written at offset */
-	uint16_t domain_offset = DNS_SD_PTR_MASK | (offset + sizeof(query) - sizeof("\x05local"));
-	uint16_t proto;
-	int name_size;
-	uint16_t service_size;
-	struct dns_rr *rr;
-	struct dns_header *const rsp = (struct dns_header *)buf;
-
-	if (!rec_is_valid(inst)) {
-		return -EINVAL;
-	}
-
-	if (*(inst->port) == 0) {
-		NET_DBG("Ephemeral port %u for %s.%s.%s.%s "
-			"not initialized",
-			net_ntohs(*(inst->port)), inst->instance, inst->service, inst->proto,
-			inst->domain);
-		return -EHOSTDOWN;
-	}
-
-	if (strncmp("_tcp", inst->proto, DNS_SD_PROTO_SIZE) == 0) {
-		proto = NET_IPPROTO_TCP;
-	} else if (strncmp("_udp", inst->proto, DNS_SD_PROTO_SIZE) == 0) {
-		proto = NET_IPPROTO_UDP;
-	} else {
-		NET_DBG("invalid protocol %s", inst->proto);
-		return -EINVAL;
-	}
-
-	if (!port_in_use(proto, net_ntohs(*(inst->port)), addr4, addr6)) {
-		/* Service is not yet bound, so do not advertise */
-		NET_DBG("service not bound");
-		return -EHOSTDOWN;
-	}
-
-	service_size = strlen(inst->service);
-	name_size =
-		/* uncompressed. e.g. "._foo._tcp.local." */
-		sizeof(query)
-		+ sizeof(*rr)
-		/* compressed e.g. ._googlecast._tcp" followed by (DNS_SD_PTR_MASK | 0x0abc) */
-		+ DNS_LABEL_LEN_SIZE + service_size
-		+ DNS_LABEL_LEN_SIZE + DNS_SD_PROTO_SIZE
-		+ DNS_POINTER_SIZE;
-
-	if (offset > buf_size || name_size >= buf_size - offset) {
-		NET_DBG("Buffer too small. required: %u available: %d", name_size,
-			(int)buf_size - (int)offset);
-		return -ENOSPC;
-	}
-
-	memset(rsp, 0, sizeof(*rsp));
-	memcpy(&buf[offset], query, sizeof(query));
-	offset += sizeof(query);
-
-	rr = (struct dns_rr *)&buf[offset];
-	rr->type = net_htons(DNS_RR_TYPE_PTR);
-	rr->class_ = net_htons(DNS_CLASS_IN);
-	rr->ttl = net_htonl(DNS_SD_PTR_TTL);
-	rr->rdlength = net_htons(0
-		+ DNS_LABEL_LEN_SIZE + service_size
-		+ DNS_LABEL_LEN_SIZE + DNS_SD_PROTO_SIZE
-		+ DNS_POINTER_SIZE);
-	offset += sizeof(*rr);
-
-	buf[offset++] = service_size;
-	memcpy(&buf[offset], inst->service, service_size);
-	offset += service_size;
-	buf[offset++] = DNS_SD_PROTO_SIZE;
-	memcpy(&buf[offset], inst->proto, DNS_SD_PROTO_SIZE);
-	offset += DNS_SD_PROTO_SIZE;
-	domain_offset = net_htons(domain_offset);
-	memcpy(&buf[offset], &domain_offset, sizeof(domain_offset));
-	offset += sizeof(domain_offset);
-
-	/* Set the Response and AA bits */
-	rsp->flags = net_htons(BIT(15) | BIT(10));
-	rsp->ancount = net_htons(1);
-
-	finish_answer(buf, offset, legacy);
-
-	return offset;
+	return dns_sd_handle_service_type_enum_batch(&inst, 1U, addr4, addr6,
+						     buf, buf_size, legacy, false);
 }
 
-static int dns_sd_service_is_available(const struct dns_sd_rec *inst,
-				       const struct net_in_addr *addr4,
-				       const struct net_in6_addr *addr6)
+int dns_sd_service_is_available(const struct dns_sd_rec *inst,
+				const struct net_in_addr *addr4,
+				const struct net_in6_addr *addr6)
 {
 	uint16_t proto;
 
