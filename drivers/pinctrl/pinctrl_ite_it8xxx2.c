@@ -457,7 +457,7 @@ static int pinctrl_it8xxx2_init(const struct device *dev)
 		}                                                                  \
 	};                                                                         \
 										   \
-	DEVICE_DT_INST_DEFINE(inst, &pinctrl_it8xxx2_init,                         \
+	DEVICE_DT_INST_DEFINE(inst, pinctrl_it8xxx2_init,                          \
 			      NULL,                                                \
 			      NULL,                                                \
 			      &pinctrl_it8xxx2_cfg_##inst,                         \
