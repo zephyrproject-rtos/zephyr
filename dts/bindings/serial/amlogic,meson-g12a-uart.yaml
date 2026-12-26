@@ -10,43 +10,4 @@ description: |
 
 compatible: "amlogic,meson-g12a-uart"
 
-include: [uart-controller.yaml, pinctrl-device.yaml]
-
-properties:
-  reg:
-    required: true
-
-  interrupts:
-    required: true
-
-  clocks:
-    min-len: 1
-    max-len: 3
-    description: |
-      The "pclk" input is a bus clock with one "id" cell or a fixed clock.
-      For a fixed or absent "pclk", boot firmware must leave the bus clock
-      enabled. The "xtal" and "baud" inputs provide the crystal reference
-      and baud rate source. The "baud" input must be an enabled fixed clock.
-
-  clock-names:
-    min-len: 1
-    max-len: 3
-    enum: [xtal, pclk, baud]
-
-  clock-frequency:
-    description: |
-      UART source frequency in Hz. This property takes precedence over
-      the fixed clock named "baud". If neither supplies a rate, the UART
-      uses the 24 MHz crystal.
-
-  current-speed:
-    default: 115200
-    description: |
-      Initial baud rate in bits per second. The default is the standard
-      115200 baud firmware console rate for these SoCs.
-
-  uart-has-rtscts:
-    type: boolean
-    description: |
-      The RTS and CTS pins are wired and configured by pinctrl or by the
-      boot firmware. Use hw-flow-control to enable RTS/CTS at startup.
+include: amlogic,meson-uart-common.yaml

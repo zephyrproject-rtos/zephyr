@@ -113,6 +113,7 @@ LOG_MODULE_REGISTER(uart_meson, CONFIG_UART_LOG_LEVEL);
 struct uart_meson_config {
 	DEVICE_MMIO_ROM;
 	uint32_t clock_frequency;
+	bool xtal_div3;
 	bool has_rtscts;
 #ifdef CONFIG_PINCTRL
 	const struct pinctrl_dev_config *pincfg;
@@ -284,8 +285,14 @@ static int uart_meson_calc_baud(const struct device *dev, uint32_t baudrate, uin
 	}
 
 	if (clk_hz == UART_MESON_XTAL_FREQ_HZ) {
-		src_div = clk_hz / 2U;
-		val |= UART_MESON_REG5_BAUD_XTAL_DIV2 | UART_MESON_REG5_BAUD_XTAL;
+		if (config->xtal_div3) {
+			/* GX (GXL/GXM) divides the 24 MHz crystal by 3. */
+			src_div = clk_hz / 3U;
+			val |= UART_MESON_REG5_BAUD_XTAL;
+		} else {
+			src_div = clk_hz / 2U;
+			val |= UART_MESON_REG5_BAUD_XTAL_DIV2 | UART_MESON_REG5_BAUD_XTAL;
+		}
 	} else {
 		/* Non-standard clock: divide the peripheral clock by 4. */
 		src_div = clk_hz / 4U;
@@ -919,19 +926,19 @@ static DEVICE_API(uart, uart_meson_driver_api) = {
 };
 
 #ifdef CONFIG_UART_MESON_INTERRUPT_DRIVEN
-#define UART_MESON_IRQ_CONFIG(n)                                                                   \
-	static void uart_meson_irq_config_##n(const struct device *dev)                            \
+#define UART_MESON_IRQ_CONFIG(n, compat)                                                           \
+	static void uart_meson_irq_config_##compat##_##n(const struct device *dev)                 \
 	{                                                                                          \
 		ARG_UNUSED(dev);                                                                   \
 		IRQ_CONNECT(DT_INST_IRQN(n), DT_INST_IRQ(n, priority), uart_meson_isr,             \
 			    DEVICE_DT_INST_GET(n), DT_INST_IRQ(n, flags));                         \
 		irq_enable(DT_INST_IRQN(n));                                                       \
 	}
-#define UART_MESON_IRQ_CONFIG_INIT(n)                                                              \
-	.irq_config = uart_meson_irq_config_##n, .irq = DT_INST_IRQN(n),
+#define UART_MESON_IRQ_CONFIG_INIT(n, compat)                                                      \
+	.irq_config = uart_meson_irq_config_##compat##_##n, .irq = DT_INST_IRQN(n),
 #else
-#define UART_MESON_IRQ_CONFIG(n)
-#define UART_MESON_IRQ_CONFIG_INIT(n)
+#define UART_MESON_IRQ_CONFIG(n, compat)
+#define UART_MESON_IRQ_CONFIG_INIT(n, compat)
 #endif
 
 #ifdef CONFIG_PINCTRL
@@ -1001,7 +1008,7 @@ static DEVICE_API(uart, uart_meson_driver_api) = {
 #define UART_MESON_DT_STOP_BITS(n) DT_INST_ENUM_IDX_OR(n, stop_bits, UART_CFG_STOP_BITS_1)
 #define UART_MESON_DT_DATA_BITS(n) DT_INST_ENUM_IDX_OR(n, data_bits, UART_CFG_DATA_BITS_8)
 
-#define UART_MESON_INIT(n)                                                                         \
+#define UART_MESON_INIT(n, compat)                                                                 \
 	BUILD_ASSERT(UART_MESON_DT_PARITY(n) <= UART_CFG_PARITY_EVEN,                              \
 		     DT_NODE_PATH(DT_DRV_INST(n)) " has unsupported parity");                      \
 	BUILD_ASSERT(UART_MESON_DT_DATA_BITS(n) <= UART_CFG_DATA_BITS_8,                           \
@@ -1019,8 +1026,8 @@ static DEVICE_API(uart, uart_meson_driver_api) = {
 	BUILD_ASSERT(UART_MESON_BAUD_OKAY(n),                                                      \
 		     DT_NODE_PATH(DT_DRV_INST(n)) " baud input must be an enabled fixed clock");   \
 	UART_MESON_CHECK_PCLK(n)                                                                   \
-	UART_MESON_IRQ_CONFIG(n)                                                                   \
-	static struct uart_meson_data uart_meson_data_##n = {                                      \
+	UART_MESON_IRQ_CONFIG(n, compat)                                                           \
+	static struct uart_meson_data uart_meson_data_##compat##_##n = {                           \
 		.uart_cfg =                                                                        \
 			{                                                                          \
 				.baudrate = DT_INST_PROP(n, current_speed),                        \
@@ -1033,15 +1040,23 @@ static DEVICE_API(uart, uart_meson_driver_api) = {
 			},                                                                         \
 	};                                                                                         \
                                                                                                    \
-	static const struct uart_meson_config uart_meson_config_##n = {                            \
+	static const struct uart_meson_config uart_meson_config_##compat##_##n = {                 \
 		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(n)),                                              \
 		.clock_frequency = UART_MESON_CLOCK_FREQUENCY(n),                                  \
+		.xtal_div3 = DT_INST_NODE_HAS_COMPAT(n, amlogic_meson_gx_uart),                    \
 		.has_rtscts =                                                                      \
 			DT_INST_PROP(n, uart_has_rtscts) || DT_INST_PROP(n, hw_flow_control),      \
-		UART_MESON_PINCTRL_INIT(n) UART_MESON_PCLK_INIT(n) UART_MESON_IRQ_CONFIG_INIT(n)};   \
+		UART_MESON_PINCTRL_INIT(n) UART_MESON_PCLK_INIT(n)                                 \
+		UART_MESON_IRQ_CONFIG_INIT(n, compat)};                                            \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, uart_meson_init, NULL, &uart_meson_data_##n,                      \
-			      &uart_meson_config_##n, PRE_KERNEL_1, CONFIG_SERIAL_INIT_PRIORITY,   \
-			      &uart_meson_driver_api);
+	DEVICE_DT_INST_DEFINE(n, uart_meson_init, NULL, &uart_meson_data_##compat##_##n,           \
+			      &uart_meson_config_##compat##_##n, PRE_KERNEL_1,                     \
+			      CONFIG_SERIAL_INIT_PRIORITY, &uart_meson_driver_api);
 
-DT_INST_FOREACH_STATUS_OKAY(UART_MESON_INIT)
+DT_INST_FOREACH_STATUS_OKAY_VARGS(UART_MESON_INIT, DT_DRV_COMPAT)
+
+/* GX UARTs divide the 24 MHz crystal by 3 and use a separate binding. */
+#undef DT_DRV_COMPAT
+#define DT_DRV_COMPAT amlogic_meson_gx_uart
+
+DT_INST_FOREACH_STATUS_OKAY_VARGS(UART_MESON_INIT, DT_DRV_COMPAT)
