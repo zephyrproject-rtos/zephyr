@@ -11,12 +11,16 @@
  */
 #include <zephyr/irq.h>
 #include <zephyr/irq_multilevel.h>
+#include <zephyr/irq_nextlevel.h>
 
 #include <zephyr/drivers/interrupt_controller/riscv_clic.h>
 #include <zephyr/drivers/interrupt_controller/riscv_plic.h>
 #if defined(CONFIG_RISCV_HAS_AIA)
 #include <zephyr/drivers/interrupt_controller/riscv_aia.h>
 #endif
+#include <zephyr/drivers/interrupt_controller/vexriscv_intc.h>
+
+#include <sw_isr_common.h>
 
 #if defined(CONFIG_RISCV_HAS_CLIC)
 
@@ -53,7 +57,7 @@ void z_riscv_irq_vector_set(unsigned int irq)
 
 void arch_irq_enable(unsigned int irq)
 {
-#if defined(CONFIG_RISCV_HAS_PLIC) || defined(CONFIG_RISCV_HAS_AIA)
+#if defined(CONFIG_RISCV_HAS_PLIC) || defined(CONFIG_RISCV_HAS_AIA) || defined(CONFIG_VEXRISCV_INTC)
 	unsigned int level = irq_get_level(irq);
 #endif
 
@@ -67,6 +71,18 @@ void arch_irq_enable(unsigned int irq)
 		riscv_aia_irq_enable(irq);
 		return;
 	}
+#elif defined(CONFIG_VEXRISCV_INTC)
+	if (level == 2) {
+		vexriscv_intc_irq_enable(irq);
+		return;
+	}
+#if defined(CONFIG_3RD_LEVEL_INTERRUPTS)
+	/* A controller behind an input of the interrupt array */
+	if (level == 3) {
+		irq_enable_next_level(z_get_sw_isr_device_from_irq(irq), irq);
+		return;
+	}
+#endif
 #endif
 
 	/*
@@ -96,7 +112,7 @@ void arch_irq_enable(unsigned int irq)
 
 void arch_irq_disable(unsigned int irq)
 {
-#if defined(CONFIG_RISCV_HAS_PLIC) || defined(CONFIG_RISCV_HAS_AIA)
+#if defined(CONFIG_RISCV_HAS_PLIC) || defined(CONFIG_RISCV_HAS_AIA) || defined(CONFIG_VEXRISCV_INTC)
 	unsigned int level = irq_get_level(irq);
 #endif
 
@@ -110,6 +126,18 @@ void arch_irq_disable(unsigned int irq)
 		riscv_aia_irq_disable(irq);
 		return;
 	}
+#elif defined(CONFIG_VEXRISCV_INTC)
+	if (level == 2) {
+		vexriscv_intc_irq_disable(irq);
+		return;
+	}
+#if defined(CONFIG_3RD_LEVEL_INTERRUPTS)
+	/* A controller behind an input of the interrupt array */
+	if (level == 3) {
+		irq_disable_next_level(z_get_sw_isr_device_from_irq(irq), irq);
+		return;
+	}
+#endif
 #endif
 
 	/*
@@ -141,7 +169,7 @@ int arch_irq_is_enabled(unsigned int irq)
 {
 	unsigned long ie;
 
-#if defined(CONFIG_RISCV_HAS_PLIC) || defined(CONFIG_RISCV_HAS_AIA)
+#if defined(CONFIG_RISCV_HAS_PLIC) || defined(CONFIG_RISCV_HAS_AIA) || defined(CONFIG_VEXRISCV_INTC)
 	unsigned int level = irq_get_level(irq);
 #endif
 
@@ -153,6 +181,16 @@ int arch_irq_is_enabled(unsigned int irq)
 	if (level == 2) {
 		return riscv_aia_irq_is_enabled(irq);
 	}
+#elif defined(CONFIG_VEXRISCV_INTC)
+	if (level == 2) {
+		return vexriscv_intc_irq_is_enabled(irq);
+	}
+#if defined(CONFIG_3RD_LEVEL_INTERRUPTS)
+	/* A controller behind an input of the interrupt array */
+	if (level == 3) {
+		return irq_line_is_enabled_next_level(z_get_sw_isr_device_from_irq(irq), irq);
+	}
+#endif
 #endif
 
 #ifdef CONFIG_RISCV_S_MODE

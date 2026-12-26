@@ -1,0 +1,38 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  UART of the uDMA of the Baochip bao1x
+
+  The uDMA sends the bytes of a buffer, which must be in the IFRAM:
+  memory-regions refers to the IFRAM that holds it.
+
+  The four interrupts are, in this order, those of the receive channel of
+  the uDMA, of its transmit channel, of a received character, and of an
+  error.
+
+compatible: "baochip,bao1x-uart"
+
+include: [uart-controller.yaml, pinctrl-device.yaml, memory-region.yaml]
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  clocks:
+    required: true
+
+  current-speed:
+    required: true
+
+  pinctrl-0:
+    required: true
+
+  pinctrl-names:
+    required: true
+
+  memory-regions:
+    required: true

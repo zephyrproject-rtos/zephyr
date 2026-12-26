@@ -87,7 +87,10 @@ void z_riscv_fatal_error(unsigned int reason,
 	__maybe_unused _callee_saved_t *csf = NULL;
 	unsigned long mcause;
 
-#ifdef CONFIG_RISCV_S_MODE
+#if defined(CONFIG_RISCV_NO_CSRS)
+	/* A core without CSRs does not say what went wrong */
+	mcause = 0;
+#elif defined(CONFIG_RISCV_S_MODE)
 	__asm__ volatile("csrr %0, scause" : "=r" (mcause));
 #else
 	__asm__ volatile("csrr %0, mcause" : "=r" (mcause));
@@ -97,7 +100,7 @@ void z_riscv_fatal_error(unsigned int reason,
 	EXCEPTION_DUMP("");
 	EXCEPTION_DUMP(" mcause: %ld, %s", mcause, z_riscv_mcause_str(mcause));
 
-#ifndef CONFIG_SOC_OPENISA_RV32M1
+#if !defined(CONFIG_SOC_OPENISA_RV32M1) && !defined(CONFIG_RISCV_NO_CSRS)
 	unsigned long mtval;
 
 #ifdef CONFIG_RISCV_S_MODE
@@ -106,7 +109,7 @@ void z_riscv_fatal_error(unsigned int reason,
 	__asm__ volatile("csrr %0, mtval" : "=r" (mtval));
 #endif
 	EXCEPTION_DUMP("  mtval: %lx", mtval);
-#endif /* CONFIG_SOC_OPENISA_RV32M1 */
+#endif /* !CONFIG_SOC_OPENISA_RV32M1 && !CONFIG_RISCV_NO_CSRS */
 
 #ifdef CONFIG_EXCEPTION_DEBUG
 	if (esf != NULL) {
