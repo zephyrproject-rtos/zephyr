@@ -150,6 +150,15 @@
 			#interrupt-cells = <4>;
 			status = "okay";
 		};
+
+		spifc: spi@ffd14000 {
+			compatible = "amlogic,meson-gxbb-spifc";
+			reg = <0x0 0xffd14000 0x0 0x80>;
+			clocks = <&clkc MESON_G12B_CLK81>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
 	};
 };
 
