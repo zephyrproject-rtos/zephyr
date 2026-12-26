@@ -1,0 +1,22 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config ENTROPY_BAO1X_TRNG
+	bool "Baochip bao1x TRNG driver"
+	default y
+	depends on DT_HAS_BAOCHIP_BAO1X_TRNG_ENABLED
+	select ENTROPY_HAS_DRIVER
+	help
+	  Driver for the true random number generator of the security and
+	  crypto engine (SCE) of the Baochip bao1x.
+
+if ENTROPY_BAO1X_TRNG
+
+config ENTROPY_BAO1X_TRNG_TIMEOUT_MS
+	int "Time to wait for random words"
+	default 1000
+	help
+	  How long the driver waits, in milliseconds, for the generator to
+	  give the words of one run, at most 1024 bytes, before it gives up.
+
+endif # ENTROPY_BAO1X_TRNG

@@ -1,0 +1,35 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Baochip bao1x PWM.
+
+  Four 16-bit timers, each with an 8-bit prescaler and four outputs. The
+  channels are numbered by timer: channel 4 * t + c is output c of timer
+  t, which the pin functions name PWMt[c]. The four channels of a timer
+  have one period: setting the period of a channel sets it for the other
+  channels of its timer.
+
+  Each timer has an event, the rising edge of one of the sixteen outputs.
+  The events are the interrupts of the node, in the order of the timers.
+
+compatible: "baochip,bao1x-pwm"
+
+include: [pwm-controller.yaml, base.yaml, pinctrl-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  clock-frequency:
+    type: int
+    required: true
+    description: Rate of the clock that the timers count, in Hz
+
+  "#pwm-cells":
+    const: 3
+
+pwm-cells:
+  - channel
+  - period
+  - flags

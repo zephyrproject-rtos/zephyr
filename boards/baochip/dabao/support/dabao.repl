@@ -1,0 +1,32 @@
+// Copyright (c) 2026 Baochip contributors
+// SPDX-License-Identifier: Apache-2.0
+//
+// The Dabao evaluation board: a bao1x, whose UART2 is on the header
+
+using "./bao1x.repl"
+
+// boot1 leaves FCLK, the clock of the BIO, at the frequency of ACLK
+bio:
+    frequency: 350000000
+
+// The clocks as boot1 leaves them: a top clock of 700 MHz from the PLL on the crystal,
+// with FCLK and ACLK at a half of it, HCLK at a quarter, ICLK at an eighth, PCLK at a
+// sixteenth and the clock of the uDMA peripherals at 99.8 MHz. The gates are those of
+// the security engine, the USB device controller, the DMA of the BIO and the mesh.
+cgu:
+    init:
+        WriteDoubleWord 0x30 0x1
+        WriteDoubleWord 0xa0 0x40af
+        WriteDoubleWord 0xa8 0x20
+        WriteDoubleWord 0x14 0x0700017f
+        WriteDoubleWord 0x18 0x0f000f7f
+        WriteDoubleWord 0x1c 0x1f00073f
+        WriteDoubleWord 0x20 0x3f00031f
+        WriteDoubleWord 0x24 0x7f00010f
+        WriteDoubleWord 0x28 0x0f0f0f0f
+        WriteDoubleWord 0x3c 0x4848
+        WriteDoubleWord 0x60 0x00
+        WriteDoubleWord 0x64 0x02
+        WriteDoubleWord 0x68 0x90
+        WriteDoubleWord 0x6c 0x80
+        WriteDoubleWord 0x10 0x1

@@ -1,0 +1,36 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Baochip bao1x RTC.
+
+  A 32-bit counter of seconds in the always-on domain, with a match
+  register that raises an interrupt. It keeps no calendar. The clock that
+  it counts is the 32 kHz clock of the always-on domain, divided by a
+  register of the system controller of that domain. Its interrupt reaches
+  the CPU through the interrupt enable register of the same controller,
+  on a line that all devices of the always-on domain share.
+
+compatible: "baochip,bao1x-rtc"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  baochip,ao-sysctrl:
+    type: phandle
+    required: true
+    description: The system controller of the always-on domain
+
+  clock-frequency:
+    type: int
+    description: |
+      Rate of the 32 kHz clock of the always-on domain, in Hz. With it, the
+      driver sets the divider of that clock so that the RTC counts seconds.
+      Without it, the divider stays as it is, which makes seconds of a
+      32768 Hz clock after reset.

@@ -1,0 +1,33 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  A counter of a Baochip bao1x timer unit.
+
+  The counter runs freely over 32 bits. Its compare register is its one
+  alarm channel.
+
+compatible: "baochip,bao1x-atimer-counter"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+    description: Index of the counter in its unit, 0 for the low and 1 for the high counter
+
+  interrupts:
+    required: true
+
+  prescaler:
+    type: int
+    default: 1
+    description: |
+      Number of cycles of its clock for each count, from 1 to 256. The
+      default is the state of the counter after reset.
+
+  baochip,reference-clock:
+    type: boolean
+    description: |
+      Count the reference clock of the unit in place of the clock of its
+      bus. The unit needs reference-clock-frequency then.
