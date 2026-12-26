@@ -33,6 +33,9 @@
 #define WIZNET_CMD_POLL_DELAY_US 26U
 #define WIZNET_TX_TIMEOUT_MS     10
 
+/* Sn_RX_RSR reads until two consecutive values match */
+#define WIZNET_RX_RSR_READ_TRIES 4
+
 #define WIZNET_HAS_INTERRUPT(cfg) (IS_ENABLED(CONFIG_GPIO) && (cfg)->interrupt.port != NULL)
 
 struct wiznet_regs {

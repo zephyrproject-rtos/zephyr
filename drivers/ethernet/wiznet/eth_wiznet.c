@@ -134,6 +134,38 @@ int wiznet_tx(const struct device *dev, struct net_pkt *pkt)
 	return 0;
 }
 
+/* Sn_RX_RSR is a 16-bit register the chip updates while it is being read:
+ * its two bytes may come from two different values. Read it until two
+ * consecutive reads match, as WIZnet recommends.
+ */
+static int wiznet_read_rx_rsr(const struct device *dev, uint16_t *rsr)
+{
+	const struct wiznet_config *cfg = dev->config;
+	uint8_t tmp[2];
+	uint16_t prev;
+	int ret;
+
+	ret = wiznet_read(dev, cfg->regs->s0_rx_rsr, tmp, 2);
+	if (ret < 0) {
+		return ret;
+	}
+	*rsr = sys_get_be16(tmp);
+
+	for (int i = 0; i < WIZNET_RX_RSR_READ_TRIES; i++) {
+		prev = *rsr;
+		ret = wiznet_read(dev, cfg->regs->s0_rx_rsr, tmp, 2);
+		if (ret < 0) {
+			return ret;
+		}
+		*rsr = sys_get_be16(tmp);
+		if (*rsr == prev) {
+			return 0;
+		}
+	}
+
+	return -EIO;
+}
+
 void wiznet_rx(const struct device *dev)
 {
 	const struct wiznet_config *cfg = dev->config;
@@ -148,10 +180,9 @@ void wiznet_rx(const struct device *dev)
 	uint16_t read_len;
 	uint16_t reader;
 
-	if (wiznet_read(dev, cfg->regs->s0_rx_rsr, tmp, 2) < 0) {
+	if (wiznet_read_rx_rsr(dev, &rx_buf_len) < 0) {
 		return;
 	}
-	rx_buf_len = sys_get_be16(tmp);
 
 	if (rx_buf_len == 0) {
 		return;
