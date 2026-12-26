@@ -41,8 +41,8 @@
 		reg = <0>;
 		mipi-max-frequency = <DT_FREQ_M(23)>;
 		duplex = <SPI_HALF_DUPLEX>;
-		height = <320>;
-		width = <480>;
+		height = <480>;
+		width = <320>;
 		invert-mode = "1-dot";
 		frmctl1 = [80 10];
 		bpc = [1f 50 00 20];
@@ -54,7 +54,9 @@
 		doca = [40 8a 00 00 29 19 a5 38];
 		pgc = [f0 06 0b 07 06 05 2e 33 47 3a 17 16 2e 31];
 		ngc = [f0 09 0d 09 08 23 2e 33 46 38 13 13 2c 32];
-		madctl = <0x28>;
+		rotation = <90>;
+		h-mirror;
+		red-blue-swap;
 		status = "okay";
 	};
 };

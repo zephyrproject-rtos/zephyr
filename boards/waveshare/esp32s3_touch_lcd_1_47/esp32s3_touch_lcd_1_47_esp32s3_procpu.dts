@@ -99,9 +99,9 @@
 			height = <320>;
 			x-offset = <34>;
 			y-offset = <0>;
-			mdac = <0x48>;	/* MX, BGR */
+			h-mirror;
+			red-blue-swap;
 			pixel-format = "rgb565x";
-			inversion-off;
 			status = "okay";
 		};
 	};

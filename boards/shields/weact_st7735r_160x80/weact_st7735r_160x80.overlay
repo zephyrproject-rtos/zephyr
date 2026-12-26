@@ -23,11 +23,11 @@
 			reg = <0>;
 			mipi-max-frequency = <20000000>;
 			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
-			width = <160>;
-			height = <80>;
-			inversion-on;
-			x-offset = <1>;
-			y-offset = <26>;
+			width = <80>;
+			height = <160>;
+			display-inversion;
+			x-offset = <26>;
+			y-offset = <1>;
 			pwctr1 = [a2 02 84];
 			pwctr2 = [c5];
 			pwctr3 = [0a 00];
@@ -42,7 +42,9 @@
 			gamctrn1 = [03 1d 07 06 2e 2c 29 2d 2e 2e 37 3f 00 00 02 10];
 			colmod = <5>;
 			/* D3 (RGB) bit set, 180 degrees rotated from 0x78 for landscape */
-			madctl = <184>;
+			rotation = <270>;
+			red-blue-swap;
+			bottom-top-refresh;
 			caset = [00 01 00 a0];
 			raset = [00 1a 00 69];
 		};

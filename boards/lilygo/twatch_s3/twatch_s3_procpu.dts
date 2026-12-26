@@ -56,7 +56,9 @@
 			height = <240>;
 			x-offset = <0>;
 			y-offset = <80>;
-			mdac = <0xc8>;
+			display-inversion;
+			rotation = <180>;
+			red-blue-swap;
 			ram-param = [00 e0];
 			pixel-format = "rgb565";
 			porch-param = [0c 0c 00 33 33];

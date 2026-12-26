@@ -42,7 +42,8 @@
 		height = <160>;
 		x-offset = <24>;
 		y-offset = <0>;
-		madctl = <0xc8>;
+		rotation = <180>;
+		red-blue-swap;
 		colmod = <0x05>;
 		frmctr1 = [01 2c 2d];
 		frmctr2 = [01 2c 2d];

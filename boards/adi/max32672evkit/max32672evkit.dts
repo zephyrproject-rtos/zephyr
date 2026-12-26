@@ -77,7 +77,7 @@
 			height = <132>;
 			x-offset = <0>;
 			y-offset = <0>;
-			madctl = <0xc0>;
+			rotation = <180>;
 			colmod = <0x05>;
 			vmctr1 = <0x51>;
 			pwctr1 = [02 02];

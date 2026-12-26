@@ -1,0 +1,64 @@
+# SPDX-FileCopyrightText: 2026 Muhammad Waleed Badar
+# SPDX-License-Identifier: Apache-2.0
+
+description: Sitronix ST77xx display controllers common properties
+
+include: [mipi-dbi-spi-device.yaml, display-controller.yaml]
+
+properties:
+  display-inversion:
+    type: boolean
+    description:
+      Display inversion mode. Every bit is inverted from the frame memory to
+      the display.
+
+  red-blue-swap:
+    type: boolean
+    description: |
+      Panel controller expects BGR color channel order (not byte-order) instead of RGB.
+
+  bottom-top-refresh:
+    type: boolean
+    description: |
+      Controls whether panel vertical scanning goes bottom->top, instead of default top->bottom.
+      Only for special refresh scenarios (rarely needed).
+
+  right-left-refresh:
+    type: boolean
+    description: |
+      Controls whether panel horizontal scanning goes right->left, instead of default left->right.
+      Only for special refresh scenarios (rarely needed).
+
+  rotation:
+    type: int
+    default: 0
+    enum:
+      - 0
+      - 90
+      - 180
+      - 270
+    description:
+      Display rotation (CW) in degrees.
+      If not defined, rotation is off by default.
+      width, height, x-offset and y-offset describe the panel before the
+      rotation; the driver exchanges them for 90 and 270.
+
+  h-mirror:
+    type: boolean
+    description: |
+      Enable horizontal mirroring correction.
+      Used when display appears left-right flipped despite correct rotation value.
+
+  v-mirror:
+    type: boolean
+    description: |
+      Enable vertical mirroring correction.
+      Used when display appears upside-down despite correct rotation value.
+
+  x-offset:
+    type: int
+    description: The column offset in pixels of the LCD to the controller memory
+
+  y-offset:
+    type: int
+    description: The row offset in pixels of the LCD to the controller memory
