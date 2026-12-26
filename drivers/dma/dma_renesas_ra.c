@@ -89,6 +89,11 @@ static bool dma_renesas_ra_config_is_valid(struct dma_config *config)
 		return false;
 	}
 
+	/* Reject zero data sizes before using them as modulo divisors */
+	if (config->source_data_size == 0 || config->dest_data_size == 0) {
+		return false;
+	}
+
 	/* Ensure source and destination data sizes are the same */
 	if (config->source_data_size != config->dest_data_size) {
 		return false;
@@ -250,7 +255,7 @@ static int dma_renesas_ra_config(const struct device *dev, uint32_t channel,
 				 struct dma_config *config)
 {
 	struct ra_dma_data *data = dev->data;
-	struct ra_dma_channel_data *ch = &data->channels[channel];
+	struct ra_dma_channel_data *ch;
 	fsp_err_t err;
 	int ret;
 
@@ -259,6 +264,8 @@ static int dma_renesas_ra_config(const struct device *dev, uint32_t channel,
 		LOG_DBG("Invalid DMA channel: %d.", channel);
 		return -EINVAL;
 	}
+
+	ch = &data->channels[channel];
 
 	/* Validate the provided DMA configuration */
 	if (!dma_renesas_ra_config_is_valid(config)) {
@@ -301,8 +308,8 @@ static int dma_renesas_ra_reload(const struct device *dev, uint32_t channel, uin
 				 uint32_t dst, size_t size)
 {
 	struct ra_dma_data *data = dev->data;
-	struct ra_dma_channel_data *ch = &data->channels[channel];
-	uint32_t data_size = ch->config.source_data_size;
+	struct ra_dma_channel_data *ch;
+	uint32_t data_size;
 	fsp_err_t err;
 
 	/* Validate the DMA channel */
@@ -310,6 +317,9 @@ static int dma_renesas_ra_reload(const struct device *dev, uint32_t channel, uin
 		LOG_DBG("DMA channel %d is invalid.", channel);
 		return -EINVAL;
 	}
+
+	ch = &data->channels[channel];
+	data_size = ch->config.source_data_size;
 
 	/* Check if the DMA channel is open */
 	if (ch->fsp_ctrl.open == 0) {
@@ -336,7 +346,7 @@ static int dma_renesas_ra_reload(const struct device *dev, uint32_t channel, uin
 static int dma_renesas_ra_start(const struct device *dev, uint32_t channel)
 {
 	struct ra_dma_data *data = dev->data;
-	struct ra_dma_channel_data *ch = &data->channels[channel];
+	struct ra_dma_channel_data *ch;
 	fsp_err_t err;
 
 	/* Validate the DMA channel */
@@ -344,6 +354,8 @@ static int dma_renesas_ra_start(const struct device *dev, uint32_t channel)
 		LOG_DBG("DMA channel %d is invalid.", channel);
 		return -EINVAL;
 	}
+
+	ch = &data->channels[channel];
 
 	/* Check if the DMA channel is open */
 	if (ch->fsp_ctrl.open == 0) {
@@ -371,7 +383,7 @@ static int dma_renesas_ra_start(const struct device *dev, uint32_t channel)
 static int dma_renesas_ra_stop(const struct device *dev, uint32_t channel)
 {
 	struct ra_dma_data *data = dev->data;
-	struct ra_dma_channel_data *ch = &data->channels[channel];
+	struct ra_dma_channel_data *ch;
 	fsp_err_t err;
 
 	/* Validate the DMA channel */
@@ -379,6 +391,8 @@ static int dma_renesas_ra_stop(const struct device *dev, uint32_t channel)
 		LOG_DBG("DMA channel %d is invalid.", channel);
 		return -EINVAL;
 	}
+
+	ch = &data->channels[channel];
 
 	/* Check if the DMA channel is open */
 	if (ch->fsp_ctrl.open == 0) {
@@ -407,8 +421,8 @@ static int dma_renesas_ra_get_status(const struct device *dev, uint32_t channel,
 				     struct dma_status *status)
 {
 	struct ra_dma_data *data = dev->data;
-	struct ra_dma_channel_data *ch = &data->channels[channel];
-	uint32_t data_size = ch->config.source_data_size;
+	struct ra_dma_channel_data *ch;
+	uint32_t data_size;
 	transfer_properties_t info;
 	fsp_err_t err;
 
@@ -417,6 +431,9 @@ static int dma_renesas_ra_get_status(const struct device *dev, uint32_t channel,
 		LOG_DBG("DMA channel %d is invalid.", channel);
 		return -EINVAL;
 	}
+
+	ch = &data->channels[channel];
+	data_size = ch->config.source_data_size;
 
 	/* Check if the DMA channel is open */
 	if (ch->fsp_ctrl.open == 0) {
@@ -454,12 +471,14 @@ static bool dma_renesas_ra_chan_filter(const struct device *dev, int channel, vo
 	ARG_UNUSED(filter_param);
 
 	struct ra_dma_data *data = dev->data;
-	struct ra_dma_channel_data *ch = &data->channels[channel];
+	struct ra_dma_channel_data *ch;
 
 	/* Check if the DMA channel is valid */
 	if (!dma_renesas_ra_channel_is_valid(dev, channel)) {
 		return false;
 	}
+
+	ch = &data->channels[channel];
 
 	/* Check if the channel is already open */
 	if (ch->fsp_ctrl.open != 0) {
@@ -472,12 +491,14 @@ static bool dma_renesas_ra_chan_filter(const struct device *dev, int channel, vo
 static void dma_renesas_ra_chan_release(const struct device *dev, uint32_t channel)
 {
 	struct ra_dma_data *data = dev->data;
-	struct ra_dma_channel_data *ch = &data->channels[channel];
+	struct ra_dma_channel_data *ch;
 
 	/* Check if the DMA channel is valid */
 	if (!dma_renesas_ra_channel_is_valid(dev, channel)) {
 		return;
 	}
+
+	ch = &data->channels[channel];
 
 	/* Close the DMA channel to release resources */
 	R_DMAC_Close(&ch->fsp_ctrl);
