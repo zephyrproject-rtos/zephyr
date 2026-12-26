@@ -959,6 +959,8 @@ enum security_result {
 static enum security_result rfcomm_dlc_security(struct bt_rfcomm_dlc *dlc)
 {
 	struct bt_conn *conn = dlc->session->br_chan.chan.conn;
+	bool pairing_in_progress;
+	int err;
 
 	LOG_DBG("dlc %p", dlc);
 
@@ -971,14 +973,22 @@ static enum security_result rfcomm_dlc_security(struct bt_rfcomm_dlc *dlc)
 		return RFCOMM_SECURITY_PASSED;
 	}
 
-	if (!bt_conn_set_security(conn, dlc->required_sec_level)) {
+	pairing_in_progress = atomic_test_bit(conn->flags, BT_CONN_BR_PAIRING);
+	err = bt_conn_set_security(conn, dlc->required_sec_level);
+	if (err == -EBUSY) {
+		return RFCOMM_SECURITY_PENDING;
+	}
+
+	if (err == 0) {
 		/*
 		 * General Bonding refers to the process of performing bonding
 		 * during connection setup or channel establishment procedures
 		 * as a precursor to accessing a service.
 		 * For current case, it is dedicated bonding.
 		 */
-		atomic_set_bit(conn->flags, BT_CONN_BR_GENERAL_BONDING);
+		if (!pairing_in_progress) {
+			atomic_set_bit(conn->flags, BT_CONN_BR_GENERAL_BONDING);
+		}
 		/* If Security elevation is initiated or in progress */
 		return RFCOMM_SECURITY_PENDING;
 	}
@@ -1237,16 +1247,28 @@ static int rfcomm_dlc_send_pn_rsp(struct bt_rfcomm_dlc *dlc)
 
 static int rfcomm_dlc_start(struct bt_rfcomm_dlc *dlc)
 {
+	struct bt_conn *conn = dlc->session->br_chan.chan.conn;
 	enum security_result result;
 
 	LOG_DBG("dlc %p", dlc);
 
+	/* Publish the wait before the Host workqueue can handle an encryption change. */
+	k_sched_lock();
 	result = rfcomm_dlc_security(dlc);
+	if (result == RFCOMM_SECURITY_PENDING) {
+		/* If the request blocked, the security result may already have arrived. */
+		if (conn->encrypt && conn->sec_level >= dlc->required_sec_level) {
+			result = RFCOMM_SECURITY_PASSED;
+		} else {
+			dlc->state = BT_RFCOMM_STATE_SECURITY_PENDING;
+		}
+	}
+	k_sched_unlock();
+
 	switch (result) {
 	case RFCOMM_SECURITY_PASSED:
 		return rfcomm_dlc_send_pn_req(dlc);
 	case RFCOMM_SECURITY_PENDING:
-		dlc->state = BT_RFCOMM_STATE_SECURITY_PENDING;
 		break;
 	case RFCOMM_SECURITY_REJECT:
 	default:
@@ -2672,12 +2694,12 @@ int bt_rfcomm_dlc_connect(struct bt_conn *conn, struct bt_rfcomm_dlc *dlc,
 		}
 		chan = &session->br_chan.chan;
 		BR_CHAN(chan)->required_sec_level = dlc->required_sec_level;
+		session->state = BT_RFCOMM_STATE_CONNECTING;
 		ret = bt_l2cap_chan_connect(conn, chan, BT_L2CAP_PSM_RFCOMM);
 		if (ret < 0) {
 			session->state = BT_RFCOMM_STATE_IDLE;
 			goto fail;
 		}
-		session->state = BT_RFCOMM_STATE_CONNECTING;
 		break;
 	case BT_RFCOMM_STATE_CONNECTING:
 		break;
