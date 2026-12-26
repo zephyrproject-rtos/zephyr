@@ -493,7 +493,7 @@ static int signal_poll_event(struct k_poll_event *event, uint32_t state)
 	return retcode;
 }
 
-bool z_handle_obj_poll_events(sys_dlist_t *events, uint32_t state)
+bool z_handle_obj_poll_events(sys_dlist_t *events, uint32_t state) __nonblocking
 {
 	struct k_poll_event *poll_event;
 	k_spinlock_key_t key = k_spin_lock(&poll_lock);
