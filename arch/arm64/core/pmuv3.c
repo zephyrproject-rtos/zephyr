@@ -270,6 +270,16 @@ int arch_perf_counter_init(void)
 	}
 
 	/*
+	 * Disable all PMU overflow interrupts first. Firmware (TF-A) or a
+	 * previous Zephyr session may have left PMINTENSET_EL1 non-zero; if a
+	 * counter is then enabled, the PMU signals the GIC immediately, even
+	 * before Zephyr connects or enables that interrupt, crashing whichever
+	 * thread happens to be interrupted.
+	 */
+	write_pmintenclr_el1(0xFFFFFFFFUL);
+	barrier_isync_fence_full();
+
+	/*
 	 * Reset all counters and enable the 64-bit cycle counter.
 	 * ISB required after PMCR write for reset to take effect (ARM DDI0487).
 	 */
