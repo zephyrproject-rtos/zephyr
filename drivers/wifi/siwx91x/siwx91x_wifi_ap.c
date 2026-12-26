@@ -77,6 +77,8 @@ static int siwx91x_map_ap_security(enum wifi_security_type security)
 
 int siwx91x_ap_disable(const struct device *dev, struct net_if *iface)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_siwx91x_wifi);
+
 	sl_wifi_interface_t interface = sl_wifi_get_default_interface();
 	struct siwx91x_dev *sidev = dev->data;
 	int ret;
@@ -138,6 +140,8 @@ int siwx91x_ap_enable(const struct device *dev,
 		      struct net_if *iface,
 		      struct wifi_connect_req_params *params)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_siwx91x_wifi);
+
 	sl_wifi_interface_t interface = sl_wifi_get_default_interface();
 	struct siwx91x_dev *sidev = dev->data;
 	sl_wifi_ap_configuration_t siwx91x_ap_cfg = {
@@ -264,6 +268,8 @@ int siwx91x_ap_sta_disconnect(const struct device *dev __unused,
 			      struct net_if *iface __unused,
 			      const uint8_t *mac_addr)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_siwx91x_wifi);
+
 	sl_wifi_interface_t interface = sl_wifi_get_default_interface();
 	sl_mac_address_t mac = { };
 	int ret;
@@ -329,6 +335,8 @@ int siwx91x_ap_config_params(const struct device *dev,
 			     struct net_if *iface __unused,
 			     struct wifi_ap_config_params *params)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_siwx91x_wifi);
+
 	sl_wifi_interface_t interface = sl_wifi_get_default_interface();
 	sl_wifi_ap_configuration_t siwx91x_ap_cfg;
 	uint32_t idle_timeout;
