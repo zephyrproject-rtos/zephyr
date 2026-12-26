@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Amlogic Meson SPI flash controller with one native chip select (CS0).
+
+compatible: "amlogic,meson-gxbb-spifc"
+
+include:
+  - name: spi-controller.yaml
+    property-blocklist: [clock-frequency, cs-gpios]
+  - pinctrl-device.yaml
+
+properties:
+  reg:
+    required: true
+  clocks:
+    required: true
+    min-len: 1
+    max-len: 1
+    description: Input clock of the SPI clock divider, with an "id" specifier.
+  pinctrl-0:
+    required: true
+  pinctrl-names:
+    required: true
+    description: The first entry must be "default".
+  overrun-character:
+    default: 0
+    min: 0
+    max: 255
+    description: |
+      Zero is sufficient for dummy bytes during SPI flash reads. Override
+      this value for peripherals that require a specific dummy byte.
+
+examples:
+  - |
+    #include <zephyr/dt-bindings/clock/amlogic-meson-g12b-clk.h>
+
+    spi@ffd14000 {
+      compatible = "amlogic,meson-gxbb-spifc";
+      reg = <0x0 0xffd14000 0x0 0x80>;
+      clocks = <&clkc MESON_G12B_CLK81>;
+      pinctrl-0 = <&nor_pins &nor_hold_wp_pins>;
+      pinctrl-names = "default";
+      #address-cells = <1>;
+      #size-cells = <0>;
+
+      flash@0 {
+        compatible = "jedec,spi-nor";
+        reg = <0>;
+        spi-max-frequency = <20000000>;
+        jedec-id = [ef 60 18];
+        size = <134217728>;
+      };
+    };
