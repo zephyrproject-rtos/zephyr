@@ -119,6 +119,31 @@ static int mcux_rtc_jdp_disable_wakeup(const struct device *dev, uint8_t chan_id
 	return ret;
 }
 
+/*
+ * Disabling CNTEN resets the counter and both compare engines, so the compare
+ * values must be written again. Preserve writes that are already waiting for
+ * synchronization. Must be called with CNTEN cleared and the data lock held.
+ */
+static void mcux_rtc_jdp_restore_compares(const struct device *dev)
+{
+	const struct counter_config_info *info = dev->config;
+	const struct mcux_rtc_jdp_config *config =
+		CONTAINER_OF(info, struct mcux_rtc_jdp_config, info);
+	struct mcux_rtc_jdp_data *data = dev->data;
+	uint32_t status = RTC_GetStatusFlags(config->base);
+
+	if (data->alarm_callback[RTC_ALARM_CHANNEL] != NULL &&
+	    (data->sw_pending_mask & BIT(RTC_ALARM_CHANNEL)) == 0U &&
+	    (status & kRTC_InvalidRTCFlag) == 0U) {
+		RTC_SetRTCValue(config->base, RTC_GetRTCValue(config->base));
+	}
+	if (data->alarm_callback[API_ALARM_CHANNEL] != NULL &&
+	    (data->sw_pending_mask & BIT(API_ALARM_CHANNEL)) == 0U &&
+	    (status & kRTC_InvalidAPIFlag) == 0U) {
+		RTC_SetAPIValue(config->base, RTC_GetAPIValue(config->base));
+	}
+}
+
 static int mcux_rtc_jdp_start(const struct device *dev)
 {
 	const struct counter_config_info *info = dev->config;
@@ -148,22 +173,7 @@ static int mcux_rtc_jdp_start(const struct device *dev)
 	}
 
 	if ((config->base->RTCC & RTC_RTCC_CNTEN_MASK) == 0U) {
-		uint32_t status = RTC_GetStatusFlags(config->base);
-
-		/*
-		 * Disabling CNTEN resets both compare engines. Preserve writes
-		 * that are already waiting for synchronization.
-		 */
-		if (data->alarm_callback[RTC_ALARM_CHANNEL] != NULL &&
-		    (data->sw_pending_mask & BIT(RTC_ALARM_CHANNEL)) == 0U &&
-		    (status & kRTC_InvalidRTCFlag) == 0U) {
-			RTC_SetRTCValue(config->base, RTC_GetRTCValue(config->base));
-		}
-		if (data->alarm_callback[API_ALARM_CHANNEL] != NULL &&
-		    (data->sw_pending_mask & BIT(API_ALARM_CHANNEL)) == 0U &&
-		    (status & kRTC_InvalidAPIFlag) == 0U) {
-			RTC_SetAPIValue(config->base, RTC_GetAPIValue(config->base));
-		}
+		mcux_rtc_jdp_restore_compares(dev);
 	}
 	RTC_EnableRTC(config->base);
 	if (data->alarm_callback[API_ALARM_CHANNEL] != NULL &&
@@ -212,6 +222,48 @@ static int mcux_rtc_jdp_get_value(const struct device *dev, uint32_t *ticks)
 
 	*ticks = RTC_GetCountValue(config->base);
 	return 0;
+}
+
+/*
+ * Reset a running counter to 0 by clearing and setting CNTEN,
+ * keeping armed compares.
+ */
+static int mcux_rtc_jdp_reset_count(const struct device *dev)
+{
+	const struct counter_config_info *info = dev->config;
+	const struct mcux_rtc_jdp_config *config =
+		CONTAINER_OF(info, struct mcux_rtc_jdp_config, info);
+
+	if ((config->base->RTCC & RTC_RTCC_CNTEN_MASK) == 0U) {
+		return 0;
+	}
+
+	/*
+	 * CNTEN must not be cleared while an RTCVAL/APIVAL write is
+	 * still being synchronized.
+	 */
+	if ((RTC_GetStatusFlags(config->base) &
+	     (kRTC_InvalidRTCFlag | kRTC_InvalidAPIFlag)) != 0U) {
+		return -EBUSY;
+	}
+
+	/* Clearing CNTEN asynchronously resets the counter to 0 */
+	RTC_DisableRTC(config->base);
+	mcux_rtc_jdp_restore_compares(dev);
+	RTC_EnableRTC(config->base);
+
+	return 0;
+}
+
+static int mcux_rtc_jdp_reset(const struct device *dev)
+{
+	struct mcux_rtc_jdp_data *data = dev->data;
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
+	int ret = mcux_rtc_jdp_reset_count(dev);
+
+	k_spin_unlock(&data->lock, key);
+
+	return ret;
 }
 
 /* Helper to program compare for a channel */
@@ -473,23 +525,28 @@ static int mcux_rtc_jdp_cancel_alarm(const struct device *dev, uint8_t chan_id)
 static int mcux_rtc_jdp_set_top_value(const struct device *dev, const struct counter_top_cfg *cfg)
 {
 	const struct counter_config_info *info = dev->config;
-	const struct mcux_rtc_jdp_config *config =
-		CONTAINER_OF(info, struct mcux_rtc_jdp_config, info);
 	struct mcux_rtc_jdp_data *data = dev->data;
+	k_spinlock_key_t key;
 
 	if (cfg->ticks != info->max_top_value) {
 		LOG_ERR("Top value can only be set to max value 0x%x", info->max_top_value);
 		return -ENOTSUP;
 	}
 
+	key = k_spin_lock(&data->lock);
+
 	if (!(cfg->flags & COUNTER_TOP_CFG_DONT_RESET)) {
-		RTC_DisableRTC(config->base);
-		/* Counter will reset to 0 when re-enabled */
-		RTC_EnableRTC(config->base);
+		int ret = mcux_rtc_jdp_reset_count(dev);
+
+		if (ret < 0) {
+			k_spin_unlock(&data->lock, key);
+			return ret;
+		}
 	}
 
 	data->top_callback = cfg->callback;
 	data->top_user_data = cfg->user_data;
+	k_spin_unlock(&data->lock, key);
 
 	return 0;
 }
@@ -649,6 +706,7 @@ static DEVICE_API(counter, mcux_rtc_jdp_driver_api) = {
 	.start = mcux_rtc_jdp_start,
 	.stop = mcux_rtc_jdp_stop,
 	.get_value = mcux_rtc_jdp_get_value,
+	.reset = mcux_rtc_jdp_reset,
 	.set_alarm = mcux_rtc_jdp_set_alarm,
 	.cancel_alarm = mcux_rtc_jdp_cancel_alarm,
 	.set_top_value = mcux_rtc_jdp_set_top_value,

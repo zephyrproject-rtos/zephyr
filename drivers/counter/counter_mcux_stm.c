@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023-2025 NXP.
+ * Copyright (c) 2023-2026 NXP.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -69,6 +69,16 @@ static int mcux_stm_get_value(const struct device *dev, uint32_t *ticks)
 	const struct mcux_stm_config *config = dev->config;
 
 	*ticks = STM_GetTimerCount(config->base);
+
+	return 0;
+}
+
+static int mcux_stm_reset(const struct device *dev)
+{
+	const struct mcux_stm_config *config = dev->config;
+
+	/* CNT is writable at any time, the timer keeps its running state */
+	config->base->CNT = 0U;
 
 	return 0;
 }
@@ -236,6 +246,7 @@ static DEVICE_API(counter, mcux_stm_driver_api) = {
 	.start = mcux_stm_start,
 	.stop = mcux_stm_stop,
 	.get_value = mcux_stm_get_value,
+	.reset = mcux_stm_reset,
 	.set_alarm = mcux_stm_set_alarm,
 	.cancel_alarm = mcux_stm_cancel_alarm,
 	.set_top_value = mcux_stm_set_top_value,
