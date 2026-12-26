@@ -1,0 +1,14 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/ {
+	aliases {
+		i2s-rx0 = &sai0;
+		pcm-rxtx = &sai1;
+	};
+};
+
+/* IW612 drives BCLK and frame sync on the TX-side clock pins. */
+&sai1 {
+	nxp,rx-sync-mode;
+	status = "okay";
+};
