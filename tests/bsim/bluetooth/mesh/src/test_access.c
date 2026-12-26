@@ -106,6 +106,17 @@ static K_SEM_DEFINE(publish_sem, 0, 1);
 static K_SEM_DEFINE(vnd_rx_sem, 0, 1);
 static bool publish_allow;
 
+/* Payload counter of the last message received on the test model. The TX side
+ * restarts it at 1 for every publication block, which lets the receiver tell
+ * block boundaries apart.
+ */
+static uint8_t msgf_num;
+/* Set when the previous block was closed by the first publication of the next
+ * block: that message already released its take, so the arming take of the
+ * next block is skipped.
+ */
+static bool msgf_arm_pending;
+
 static int model1_update(const struct bt_mesh_model *model)
 {
 	if (!publish_allow) {
@@ -132,6 +143,7 @@ static int test_msgf_handler(const struct bt_mesh_model *model,
 	ASSERT_TRUE(prev_num != num);
 	prev_num = num;
 
+	msgf_num = num;
 	k_sem_give(&publish_sem);
 	return 0;
 }
@@ -615,10 +627,23 @@ static void recv_delayable_check(int32_t interval, uint8_t count)
 	int64_t timestamp;
 	int err;
 
-	/* The measurement starts by the first received message. */
-	err = k_sem_take(&publish_sem, K_SECONDS(20));
-	if (err) {
-		FAIL("Recv timed out");
+	/* The measurement starts by the first received message of the block. The
+	 * TX side restarts the payload counter at 1 for every block, so discard
+	 * anything else: a leftover publication would otherwise release the
+	 * arming take and skew every measurement of this block.
+	 */
+	if (msgf_arm_pending) {
+		/* The previous block was closed by this block's first publication,
+		 * which already released the corresponding take.
+		 */
+		msgf_arm_pending = false;
+	} else {
+		do {
+			err = k_sem_take(&publish_sem, K_SECONDS(20));
+			if (err) {
+				FAIL("Recv timed out");
+			}
+		} while (msgf_num != 1);
 	}
 
 	timestamp = k_uptime_get();
@@ -630,6 +655,15 @@ static void recv_delayable_check(int32_t interval, uint8_t count)
 		err = k_sem_take(&publish_sem, K_SECONDS(20));
 		if (err) {
 			FAIL("Recv timed out");
+		}
+
+		if (msgf_num == 1) {
+			/* The TX side began the next block before this one delivered all
+			 * of its publications: this message anchors the next block, so
+			 * close this one instead of measuring across the boundary.
+			 */
+			msgf_arm_pending = true;
+			return;
 		}
 
 		int32_t time_delta = k_uptime_delta(&timestamp);
