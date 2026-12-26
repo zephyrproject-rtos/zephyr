@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright 2026 RASNA
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  drivers.sensor.bma400.restart:
+    tags:
+      - drivers
+      - sensor
+    platform_allow:
+      - native_sim
