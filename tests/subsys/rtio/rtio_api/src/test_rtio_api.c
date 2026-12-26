@@ -1831,6 +1831,123 @@ ZTEST(rtio_api, test_rtio_callbacks)
 }
 
 
+enum cascade_link_kind {
+	CASCADE_NOP_OK,
+	CASCADE_NOP_FAIL,
+	CASCADE_CALLBACK,
+};
+
+/* Two chains submitted together. Each entry is the kind of submission, its
+ * flags, and the result it must report. For a callback that is also the result
+ * it must be handed. Once a link fails, the I/O behind it never runs and
+ * reports -ECANCELED, while every callback behind it still runs and is handed
+ * the error that stopped the chain.
+ */
+static const struct {
+	enum cascade_link_kind kind;
+	uint32_t flags;
+	int result;
+} cascade_links[] = {
+	/* Chain A: links, a transaction and callbacks before and after a failure */
+	{CASCADE_NOP_OK, RTIO_SQE_CHAINED, 0},
+	{CASCADE_CALLBACK, RTIO_SQE_CHAINED, 0},
+	{CASCADE_NOP_OK, RTIO_SQE_TRANSACTION, 0},
+	{CASCADE_NOP_OK, RTIO_SQE_CHAINED, 0},
+	{CASCADE_CALLBACK, RTIO_SQE_CHAINED, 0},
+	{CASCADE_NOP_FAIL, RTIO_SQE_CHAINED, -EIO},
+	{CASCADE_NOP_OK, RTIO_SQE_CHAINED, -ECANCELED},
+	{CASCADE_CALLBACK, RTIO_SQE_CHAINED, -EIO},
+	{CASCADE_NOP_OK, RTIO_SQE_TRANSACTION, -ECANCELED},
+	{CASCADE_NOP_OK, RTIO_SQE_CHAINED, -ECANCELED},
+	{CASCADE_CALLBACK, RTIO_SQE_CHAINED, -EIO},
+	{CASCADE_CALLBACK, RTIO_SQE_CHAINED, -EIO},
+	{CASCADE_NOP_OK, 0, -ECANCELED},
+	/* Chain B: the failure is inside a transaction */
+	{CASCADE_NOP_FAIL, RTIO_SQE_TRANSACTION, -EIO},
+	{CASCADE_NOP_FAIL, RTIO_SQE_CHAINED, -ECANCELED},
+	{CASCADE_CALLBACK, RTIO_SQE_CHAINED, -EIO},
+	{CASCADE_NOP_OK, 0, -ECANCELED},
+};
+
+RTIO_DEFINE(r_callback_cascade, ARRAY_SIZE(cascade_links), ARRAY_SIZE(cascade_links));
+RTIO_IODEV_TEST_DEFINE(iodev_test_cascade_ok);
+RTIO_IODEV_TEST_DEFINE(iodev_test_cascade_fail);
+
+static atomic_t cascade_callback_count;
+static atomic_t cascade_callback_wrong;
+
+static void cascade_callback(struct rtio *r, const struct rtio_sqe *sqe, int result, void *arg0)
+{
+	atomic_inc(&cascade_callback_count);
+	if (result != (int)(intptr_t)arg0) {
+		atomic_inc(&cascade_callback_wrong);
+	}
+}
+
+/**
+ * @brief A failure cascades down a chain and callbacks still run
+ *
+ * Every submission completes with the result listed for it, only the I/O ahead
+ * of each failure reaches an iodev, and every callback runs once with the
+ * result listed for it.
+ */
+ZTEST(rtio_api, test_rtio_callback_chaining_error_cascade)
+{
+	struct rtio *r = &r_callback_cascade;
+	struct rtio_iodev_test_data *ok_data = iodev_test_cascade_ok.data;
+	struct rtio_iodev_test_data *fail_data = iodev_test_cascade_fail.data;
+	int callbacks = 0;
+	struct rtio_cqe cqe;
+
+	rtio_iodev_test_init(&iodev_test_cascade_ok);
+	rtio_iodev_test_init(&iodev_test_cascade_fail);
+	rtio_iodev_test_set_result(&iodev_test_cascade_fail, -EIO);
+	atomic_set(&ok_data->submit_count, 0);
+	atomic_set(&fail_data->submit_count, 0);
+	atomic_set(&cascade_callback_count, 0);
+	atomic_set(&cascade_callback_wrong, 0);
+
+	for (size_t i = 0; i < ARRAY_SIZE(cascade_links); i++) {
+		struct rtio_sqe *sqe = rtio_sqe_acquire(r);
+		void *userdata = (void *)(intptr_t)cascade_links[i].result;
+
+		zassert_not_null(sqe);
+		switch (cascade_links[i].kind) {
+		case CASCADE_NOP_OK:
+			rtio_sqe_prep_nop(sqe, &iodev_test_cascade_ok, userdata);
+			break;
+		case CASCADE_NOP_FAIL:
+			rtio_sqe_prep_nop(sqe, &iodev_test_cascade_fail, userdata);
+			break;
+		case CASCADE_CALLBACK:
+			rtio_sqe_prep_callback(sqe, cascade_callback, userdata, userdata);
+			callbacks++;
+			break;
+		}
+		sqe->flags |= cascade_links[i].flags;
+	}
+
+	zassert_ok(rtio_submit(r, 0));
+
+	for (size_t i = 0; i < ARRAY_SIZE(cascade_links); i++) {
+		zassert_equal(1, rtio_cqe_copy_out(r, &cqe, 1, K_MSEC(1000)),
+			      "Every submission should complete");
+		zassert_equal((int)(intptr_t)cqe.userdata, cqe.result,
+			      "Submission expecting %d completed with %d",
+			      (int)(intptr_t)cqe.userdata, cqe.result);
+	}
+
+	zassert_equal(callbacks, atomic_get(&cascade_callback_count),
+		      "Every callback should run once");
+	zassert_equal(0, atomic_get(&cascade_callback_wrong),
+		      "Every callback should be handed the result before it");
+
+	/* Chain A's first link and transaction, then nothing after the failure */
+	zassert_equal(2, atomic_get(&ok_data->submit_count),
+		      "No I/O behind a failure should reach its iodev");
+	zassert_equal(2, atomic_get(&fail_data->submit_count));
+}
+
 RTIO_DEFINE(r_acquire_array, SQE_POOL_SIZE, CQE_POOL_SIZE);
 
 ZTEST(rtio_api, test_rtio_acquire_array)

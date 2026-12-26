@@ -303,7 +303,9 @@ struct rtio;
  * @brief Callback signature for RTIO_OP_CALLBACK
  * @param r RTIO context being used with the callback
  * @param sqe Submission for the callback op
- * @param res Result of the previously linked submission.
+ * @param res Result of the previously linked submission. In a chain that failed,
+ *            the error that failed it; the callback still runs and then
+ *            completes with that error.
  * @param arg0 Argument option as part of the sqe
  */
 typedef void (*rtio_callback_t)(struct rtio *r, const struct rtio_sqe *sqe, int res, void *arg0);
