@@ -1,0 +1,44 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  SPI controller of the uDMA of the Baochip bao1x
+
+  The uDMA moves the commands and the data of the controller through
+  buffers, which must be in the IFRAM: memory-regions refers to the IFRAM
+  that holds them.
+
+  The controller has four chip selects of its own. A device whose reg is
+  not the index of a cs-gpios entry is on the chip select of that number.
+
+compatible: "baochip,bao1x-spi"
+
+include: [spi-controller.yaml, pinctrl-device.yaml, memory-region.yaml]
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+    description: |
+      The events of the receive channel, of the transmit channel and of the
+      command channel of the uDMA, and of the end of a transfer.
+
+  interrupt-names:
+    required: true
+    description: |
+      Must hold "eot" for the end of a transfer. The other events are "rx",
+      "tx" and "cmd".
+
+  clocks:
+    required: true
+
+  pinctrl-0:
+    required: true
+
+  pinctrl-names:
+    required: true
+
+  memory-regions:
+    required: true
