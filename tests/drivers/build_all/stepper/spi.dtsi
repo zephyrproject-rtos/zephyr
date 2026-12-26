@@ -278,3 +278,27 @@ adi_tmc2241_1: adi-tmc2241@5 {
 		stallguard2-threshold = <9>;
 	};
 };
+
+st_l6470: st-l6470@6 {
+	compatible = "st,l6470";
+	reg = <0x06>;
+	spi-max-frequency = <5000000>;
+	stby-rst-gpios = <&test_gpio 0 0>;
+	flag-gpios = <&test_gpio 0 0>;
+	busy-gpios = <&test_gpio 0 0>;
+	kval-run = <0x40>;
+	clock-source = "crystal-16mhz";
+	fs-spd = <0x3ff>;
+	min-speed = <0x20>;
+	lspd-opt;
+	status = "okay";
+
+	st_l6470_stepper_driver: stepper-driver {
+		compatible = "st,l6470-stepper-driver";
+		micro-step-res = <128>;
+	};
+
+	st_l6470_motion_controller: motion-controller {
+		compatible = "st,l6470-stepper-ctrl";
+	};
+};

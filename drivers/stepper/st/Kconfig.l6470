@@ -1,0 +1,41 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Frédéric Mahiant
+# SPDX-License-Identifier: Apache-2.0
+
+config STEPPER_ST_L6470
+	bool "ST L6470 stepper driver with motion engine"
+	default y
+	depends on DT_HAS_ST_L6470_ENABLED
+	select SPI
+	help
+	  Enable the driver for the ST L6470 (dSPIN) microstepping motor
+	  driver with integrated motion engine, controlled over SPI.
+
+if STEPPER_ST_L6470
+
+config STEPPER_ST_L6470_STEPPER_CTRL
+	bool "ST L6470 motion controller"
+	default y
+	depends on DT_HAS_ST_L6470_STEPPER_CTRL_ENABLED
+	depends on DT_HAS_ST_L6470_STEPPER_DRIVER_ENABLED
+	help
+	  Enable the stepper_ctrl API of the L6470 (positioning, run, ramp).
+
+config STEPPER_ST_L6470_STEPPER_DRIVER
+	bool "ST L6470 stepper driver"
+	default y
+	depends on DT_HAS_ST_L6470_STEPPER_DRIVER_ENABLED
+	help
+	  Enable the stepper API of the L6470 (bridge enable, step mode, events).
+
+config STEPPER_ST_L6470_POLL_INTERVAL_MS
+	int "STATUS polling interval in milliseconds"
+	default 100
+	range 1 10000
+	help
+	  Period of the STATUS reads used instead of the FLAG and BUSY
+	  interrupts when flag-gpios or busy-gpios is not in devicetree.
+	  Without flag-gpios STATUS is polled all the time to report stall
+	  and fault events; without busy-gpios it is polled from the start
+	  of a move or stop until the command completes.
+
+endif # STEPPER_ST_L6470

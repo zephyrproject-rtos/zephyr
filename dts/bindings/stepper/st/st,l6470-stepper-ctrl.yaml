@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Frédéric Mahiant
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Motion engine of an ST L6470: positioning, constant speed and ramp
+  commands. Must be a child of a "st,l6470" node that also has a
+  "st,l6470-stepper-driver" child.
+
+compatible: "st,l6470-stepper-ctrl"

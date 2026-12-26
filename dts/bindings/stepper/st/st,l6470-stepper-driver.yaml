@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Frédéric Mahiant
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Power stage of an ST L6470: bridge enable and high impedance, step mode,
+  stall and fault events. Must be a child of a "st,l6470" node.
+  The L6470 supports micro-step resolutions up to 128.
+
+compatible: "st,l6470-stepper-driver"
+
+include:
+  - name: stepper-driver.yaml
+    property-allowlist:
+      - micro-step-res

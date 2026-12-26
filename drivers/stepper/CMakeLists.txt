@@ -11,6 +11,7 @@ add_subdirectory(adi_tmc)
 add_subdirectory(allegro)
 add_subdirectory(event_handler)
 add_subdirectory(gpio_stepper)
+add_subdirectory(st)
 add_subdirectory(step_dir)
 add_subdirectory(ti)
 # zephyr-keep-sorted-stop
