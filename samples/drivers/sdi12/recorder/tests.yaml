@@ -1,0 +1,18 @@
+sample:
+  name: SDI-12 recorder sample
+  description: Scan an SDI-12 bus and read a measurement from every sensor found
+
+common:
+  harness: console
+  tags:
+    - sdi12
+  platform_allow:
+    - rak3312/esp32s3/procpu
+
+tests:
+  sample.drivers.sdi12.recorder:
+    harness_config:
+      type: one_line
+      regex:
+        - "Number of sensors found on bus: .*"
+      fixture: sdi12_bus
