@@ -13,6 +13,7 @@ zephyr_library_include_directories_ifdef(CONFIG_GPIO_NPM10XX ${ZEPHYR_BASE}/driv
 zephyr_library_sources_ifdef(CONFIG_GPIO_AD559X gpio_ad559x.c)
 zephyr_library_sources_ifdef(CONFIG_GPIO_ADP5585 gpio_adp5585.c)
 zephyr_library_sources_ifdef(CONFIG_GPIO_ADS1X4S0X gpio_ads1x4s0x.c)
+zephyr_library_sources_ifdef(CONFIG_GPIO_ADS7953 gpio_ads7953.c)
 zephyr_library_sources_ifdef(CONFIG_GPIO_AESC gpio_aesc.c)
 zephyr_library_sources_ifdef(CONFIG_GPIO_ALLWINNER gpio_allwinner.c)
 zephyr_library_sources_ifdef(CONFIG_GPIO_ALTERA_PIO gpio_altera_pio.c)
