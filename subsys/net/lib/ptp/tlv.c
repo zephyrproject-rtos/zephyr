@@ -15,7 +15,6 @@ LOG_MODULE_REGISTER(ptp_tlv, CONFIG_PTP_LOG_LEVEL);
 
 #define TLV_MANUFACTURER_ID_LEN (3)
 #define TLV_PROFILE_ID_LEN (6)
-#define TLV_ADDR_LEN_MAX (16)
 
 K_MEM_SLAB_DEFINE_STATIC_TYPE(tlv_slab,
 			      struct ptp_tlv_container,
@@ -104,7 +103,7 @@ static int tlv_mgmt_post_recv(struct ptp_tlv_mgmt **p_mgmt_tlv, uint16_t length)
 			return -EBADMSG;
 		}
 		tlv_ntohs(clock_desc->phy_addr_len);
-		if (*clock_desc->phy_addr_len > TLV_ADDR_LEN_MAX) {
+		if (*clock_desc->phy_addr_len > PTP_PORT_ADDR_LEN_MAX) {
 			return -EBADMSG;
 		}
 
@@ -123,7 +122,7 @@ static int tlv_mgmt_post_recv(struct ptp_tlv_mgmt **p_mgmt_tlv, uint16_t length)
 		}
 		tlv_ntohs(&clock_desc->protocol_addr->protocol);
 		tlv_ntohs(&clock_desc->protocol_addr->addr_len);
-		if (clock_desc->protocol_addr->addr_len > TLV_ADDR_LEN_MAX) {
+		if (clock_desc->protocol_addr->addr_len > PTP_PORT_ADDR_LEN_MAX) {
 			return -EBADMSG;
 		}
 

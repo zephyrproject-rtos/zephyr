@@ -19,6 +19,7 @@ LOG_MODULE_DECLARE(net_shell);
 #include <zephyr/drivers/ptp_clock.h>
 #include "ptp/clock.h"
 #include "ptp/port.h"
+#include "ptp/transport.h"
 
 #include <time.h>
 #endif
@@ -146,6 +147,39 @@ static void ptp_sprint_clock_id(const ptp_clk_id *clock_id, char *buf, size_t le
 		 clock_id->id[5], clock_id->id[6], clock_id->id[7]);
 }
 
+static void ptp_sprint_port_addr(const struct ptp_port_addr_storage *addr, char *buf, size_t len)
+{
+	if (addr->addr_len == 0U) {
+		snprintk(buf, len, "none");
+		return;
+	}
+
+	switch (addr->protocol) {
+	case PTP_NET_PROTOCOL_UDP_IPv4:
+		if (addr->addr_len == NET_IPV4_ADDR_SIZE &&
+		    net_addr_ntop(NET_AF_INET, addr->address, buf, len) != NULL) {
+			return;
+		}
+		break;
+	case PTP_NET_PROTOCOL_UDP_IPv6:
+		if (addr->addr_len == NET_IPV6_ADDR_SIZE &&
+		    net_addr_ntop(NET_AF_INET6, addr->address, buf, len) != NULL) {
+			return;
+		}
+		break;
+	case PTP_NET_PROTOCOL_IEEE_802_3:
+		if (addr->addr_len == NET_ETH_ADDR_LEN &&
+		    net_sprint_ll_addr_buf(addr->address, NET_ETH_ADDR_LEN, buf, len) != NULL) {
+			return;
+		}
+		break;
+	default:
+		break;
+	}
+
+	snprintk(buf, len, "<unknown>");
+}
+
 static struct ptp_port *ptp_find_port(uint16_t port_id)
 {
 	struct ptp_port *port;
@@ -253,12 +287,14 @@ static void ptp_print_instance_info(const struct shell *sh)
 	char clock_id[sizeof("FF:FF:FF:FF:FF:FF:FF:FF")];
 	char gm_id[sizeof("FF:FF:FF:FF:FF:FF:FF:FF")];
 	char parent_port_clock_id[sizeof("FF:FF:FF:FF:FF:FF:FF:FF")];
+	char parent_addr_str[NET_IPV6_ADDR_LEN];
 	struct ptp_port *first_port = NULL;
 
 	ptp_sprint_clock_id(&dds->clk_id, clock_id, sizeof(clock_id));
 	ptp_sprint_clock_id(&pds->gm_id, gm_id, sizeof(gm_id));
 	ptp_sprint_clock_id(&pds->port_id.clk_id, parent_port_clock_id,
 			    sizeof(parent_port_clock_id));
+	ptp_sprint_port_addr(&pds->protocol_addr, parent_addr_str, sizeof(parent_addr_str));
 
 	PR("PTP Instance:\n");
 	PR("Clock ID      : %s\n", clock_id);
@@ -290,6 +326,7 @@ static void ptp_print_instance_info(const struct shell *sh)
 	PR("grandmaster   : %s (p1=%u p2=%u class=%u acc=0x%02x)\n", gm_id, pds->gm_priority1,
 	   pds->gm_priority2, pds->gm_clk_quality.cls, pds->gm_clk_quality.accuracy);
 	PR("parent port   : %s-%u\n", parent_port_clock_id, pds->port_id.port_number);
+	PR("parent address: %s\n", parent_addr_str);
 	PR("UTC offset    : %d\n", tpds->current_utc_offset);
 
 	PR("\n");

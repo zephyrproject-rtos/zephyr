@@ -78,6 +78,16 @@ int ptp_btca_ds_cmp(const struct ptp_dataset *a, const struct ptp_dataset *b)
 	return 0;
 }
 
+static const struct ptp_msg *parent_addr_update_msg;
+static int parent_addr_update_calls;
+
+/* The clock decides whether the message is from the parent, the port only passes it on. */
+void ptp_clock_parent_addr_update(const struct ptp_msg *msg)
+{
+	parent_addr_update_msg = msg;
+	parent_addr_update_calls++;
+}
+
 static struct ptp_port port;
 static struct ptp_msg msg1;
 static struct ptp_msg msg2;
@@ -200,6 +210,9 @@ static void foreign_master_before(void *fixture)
 	port.port_ds.log_announce_interval = 0;
 
 	k_timer_init(&port.timers.announce, timer_dummy_cb, NULL);
+
+	parent_addr_update_msg = NULL;
+	parent_addr_update_calls = 0;
 }
 
 static void foreign_master_after(void *fixture)
@@ -335,6 +348,40 @@ ZTEST(ptp_foreign_master, test_update_current_tt_falls_back_to_add_for_new_sende
 	ret = ptp_port_update_current_time_transmitter(&port, &msg4);
 	zassert_equal(ret, 0, "new sender should behave as first add");
 	zassert_equal(foreign_clock_count(&port), 2, "new sender should add new foreign clock");
+}
+
+ZTEST(ptp_foreign_master, test_update_current_tt_passes_announce_for_parent_addr)
+{
+	static struct ptp_msg other;
+
+	init_announce_msg(&msg1, 0x33, 1, 110);
+	zassert_equal(ptp_port_add_foreign_tt(&port, &msg1), 0, "first add failed");
+	port.best = first_foreign_clock(&port);
+	zassert_not_null(port.best, "best foreign not set");
+
+	/* A PASSIVE port is not synchronized to its best foreign timeTransmitter */
+	port.port_ds.state = PTP_PS_PASSIVE;
+	init_announce_msg(&msg2, 0x33, 1, 110);
+	(void)ptp_port_update_current_time_transmitter(&port, &msg2);
+	zassert_equal(parent_addr_update_calls, 0, "PASSIVE port must not update the address");
+
+	port.port_ds.state = PTP_PS_UNCALIBRATED;
+	init_announce_msg(&msg3, 0x33, 1, 110);
+	(void)ptp_port_update_current_time_transmitter(&port, &msg3);
+	zassert_equal(parent_addr_update_calls, 1, "address update missing");
+	zassert_equal(parent_addr_update_msg, &msg3, "address update of another message");
+
+	port.port_ds.state = PTP_PS_TIME_RECEIVER;
+	init_announce_msg(&msg4, 0x33, 1, 110);
+	(void)ptp_port_update_current_time_transmitter(&port, &msg4);
+	zassert_equal(parent_addr_update_calls, 2, "address update missing");
+	zassert_equal(parent_addr_update_msg, &msg4, "address update of another message");
+
+	/* An Announce message of another timeTransmitter is only recorded */
+	init_announce_msg(&other, 0x55, 1, 110);
+	(void)ptp_port_update_current_time_transmitter(&port, &other);
+	zassert_equal(parent_addr_update_calls, 2,
+		      "foreign timeTransmitter must not update the address");
 }
 
 ZTEST(ptp_foreign_master, test_best_foreign_returns_null_below_threshold)

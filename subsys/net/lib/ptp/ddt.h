@@ -60,6 +60,9 @@ struct ptp_port_id {
 	uint16_t   port_number;
 } __packed;
 
+/** Length of the longest address of a PTP Port, protocol or physical: an IPv6 address. */
+#define PTP_PORT_ADDR_LEN_MAX 16
+
 /**
  * @brief Structure represeniting address of a PTP Port.
  * @note 5.3.6 - represents the protocol address of a PTP port

@@ -79,6 +79,19 @@ struct ptp_current_ds {
 };
 
 /**
+ * @brief Protocol address of a PTP Port kept in a dataset.
+ * @note 5.3.6 - the members of @ref ptp_port_addr, with storage for the address field
+ */
+struct ptp_port_addr_storage {
+	/** PTP Port's protocol, a value of enum ptp_net_protocol. */
+	uint16_t protocol;
+	/** Address length, 0 if there is no address. */
+	uint16_t addr_len;
+	/** Address field, most significant octet first. */
+	uint8_t address[PTP_PORT_ADDR_LEN_MAX];
+};
+
+/**
  * @brief PTP Parent Dataset.
  * @note 8.2.3 - parentDS data set member specification
  */
@@ -103,8 +116,11 @@ struct ptp_parent_ds {
 	uint8_t		       gm_priority2;
 	/** Flag inticating use of sync_uncertain flag in Announce message. */
 	bool		       sync_uncertain;
-	/** Address of the PTP Port issuing sync messages used to synchronize this PTP Instance. */
-	struct ptp_port_addr   protocol_addr;
+	/** Address of the PTP Port issuing sync messages used to synchronize this PTP Instance.
+	 *
+	 * @note It has no address while the PTP Instance is the Grandmaster.
+	 */
+	struct ptp_port_addr_storage protocol_addr;
 };
 
 /**
@@ -194,7 +210,7 @@ struct ptp_dest_port_ds {
 		uint64_t id: 48;
 	} profile_id;
 	/** Protocol address of the PTP Port */
-	struct ptp_port_addr protocol_addr;
+	struct ptp_port_addr_storage protocol_addr;
 };
 
 /**

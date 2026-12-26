@@ -47,4 +47,9 @@ source "subsys/net/lib/ptp/Kconfig.domain"
 
 endif # !PTP
 
+choice PTP_NETWORKING_PROTOCOL
+	bool "PTP clock decision test protocol"
+	default PTP_UDP_IPV6_PROTOCOL
+endchoice
+
 source "Kconfig.zephyr"
