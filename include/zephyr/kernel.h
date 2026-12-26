@@ -2241,7 +2241,9 @@ static inline int64_t z_impl_k_uptime_ticks(void)
  */
 static inline int64_t k_uptime_get(void)
 {
-	return k_ticks_to_ms_floor64(k_uptime_ticks());
+	uint64_t uptime = k_ticks_to_ms_floor64(k_uptime_ticks());
+
+	return (int64_t)uptime;
 }
 
 /**
@@ -7058,8 +7060,8 @@ enum _poll_states_bits {
 #define _POLL_EVENT_NUM_UNUSED_BITS \
 	(32 - (0 \
 	       + 8 /* tag */ \
-	       + _POLL_NUM_TYPES \
-	       + _POLL_NUM_STATES \
+	       + (int)_POLL_NUM_TYPES \
+	       + (int)_POLL_NUM_STATES \
 	       + 1 /* modes */ \
 	      ))
 
