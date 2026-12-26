@@ -1182,6 +1182,112 @@ ZTEST_F(nvs, test_nvs_gc_pack_per_entry)
 }
 
 /*
+ * Test nvs_flash_cmp_const() word comparison, tail bytes, and block boundaries
+ */
+ZTEST_F(nvs, test_nvs_flash_cmp_const)
+{
+	int err;
+	uint8_t erase_val;
+	uint8_t block[NVS_BLOCK_SIZE];
+	size_t wbs, block_size;
+
+	err = nvs_mount(&fixture->fs);
+	zassert_true(err == 0, "nvs_mount call failure: %d", err);
+
+	erase_val = fixture->fs.flash_parameters->erase_value;
+	wbs = fixture->fs.flash_parameters->write_block_size;
+	block_size = NVS_ERASED_CHECK_BUF_SIZE & ~(wbs - 1U);
+
+	const size_t lengths[] = {
+		1U, 3U, 4U, 5U, block_size - 1U, block_size, block_size + 3U,
+	};
+	const size_t positions[] = {
+		0U, 3U, 4U, block_size - 1U, block_size,
+		fixture->fs.sector_size - 1U,
+	};
+
+	err = flash_erase(fixture->fs.flash_device, fixture->fs.offset,
+			  fixture->fs.sector_size);
+	zassert_true(err == 0, "erase failed err %d", err);
+
+	/* Zero-length and full erased sector checks */
+	zassert_equal(nvs_flash_cmp_const(&fixture->fs, 0, erase_val, 0), 0,
+		      "zero-length check failed");
+	zassert_equal(nvs_flash_cmp_const(&fixture->fs, 0, erase_val,
+					  fixture->fs.sector_size),
+		      0, "erased sector check failed");
+	zassert_equal(nvs_flash_cmp_const(&fixture->fs, 0,
+					  (uint8_t)~erase_val, 1),
+		      1, "mismatch value check failed");
+
+	/* Various lengths including unaligned tails and multi-chunk spans */
+	for (size_t i = 0; i < ARRAY_SIZE(lengths); i++) {
+		if (lengths[i] <= fixture->fs.sector_size) {
+			zassert_equal(nvs_flash_cmp_const(&fixture->fs, 0,
+							  erase_val,
+							  lengths[i]),
+				      0, "erased check failed for len %zu",
+				      lengths[i]);
+		}
+	}
+
+	/* Single non-erased byte at word, chunk, and sector boundaries */
+	for (size_t i = 0; i < ARRAY_SIZE(positions); i++) {
+		size_t pos = positions[i];
+		size_t aligned_pos = pos & ~(wbs - 1U);
+
+		if (pos >= fixture->fs.sector_size) {
+			continue;
+		}
+
+		memset(block, erase_val, wbs);
+		block[pos - aligned_pos] = (uint8_t)~erase_val;
+
+		err = flash_write(fixture->fs.flash_device,
+				  fixture->fs.offset + aligned_pos,
+				  block, wbs);
+		zassert_true(err == 0, "write failed err %d", err);
+
+		/* Range ending right before pos must still match */
+		if (pos > 0) {
+			zassert_equal(nvs_flash_cmp_const(&fixture->fs, 0,
+							  erase_val, pos),
+				      0, "prefix before %zu should match",
+				      pos);
+		}
+
+		/* Range covering pos (including unaligned start/end) must return 1 */
+		zassert_equal(nvs_flash_cmp_const(&fixture->fs, 0,
+						  erase_val, pos + 1U),
+			      1, "range up to %zu should mismatch", pos);
+		zassert_equal(nvs_flash_cmp_const(&fixture->fs, (uint32_t)pos,
+						  erase_val, 1U),
+			      1, "single byte at %zu should mismatch", pos);
+		if (pos > 0 && (pos + 2U) <= fixture->fs.sector_size) {
+			zassert_equal(nvs_flash_cmp_const(&fixture->fs,
+							  (uint32_t)(pos - 1U),
+							  erase_val, 3U),
+				      1, "unaligned window at %zu should mismatch",
+				      pos);
+		}
+
+		/* Range starting right after pos must match */
+		if ((pos + 1U) < fixture->fs.sector_size) {
+			zassert_equal(nvs_flash_cmp_const(&fixture->fs,
+							  (uint32_t)(pos + 1U),
+							  erase_val,
+							  fixture->fs.sector_size -
+							  (pos + 1U)),
+				      0, "suffix after %zu should match", pos);
+		}
+
+		err = flash_erase(fixture->fs.flash_device, fixture->fs.offset,
+				  fixture->fs.sector_size);
+		zassert_true(err == 0, "erase failed err %d", err);
+	}
+}
+
+/*
  * Test NVS write stream
  */
 ZTEST_F(nvs, test_nvs_write_stream)
