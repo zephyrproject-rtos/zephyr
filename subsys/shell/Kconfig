@@ -90,6 +90,7 @@ config SHELL_PROMPT_BUFF_SIZE
 config SHELL_CMD_BUFF_SIZE
 	int "Shell command buffer size"
 	default 128 if SHELL_MINIMAL
+	default 512 if NET_L2_WIFI_SHELL && WIFI_NM_WPA_SUPPLICANT_NAN
 	default 256
 	help
 	  Maximum command size in bytes. One byte is reserved for the string
@@ -124,6 +125,7 @@ config SHELL_DEFAULT_TERMINAL_HEIGHT
 config SHELL_ARGC_MAX
 	int "Maximum arguments in shell command"
 	range 3 $(UINT8_MAX)
+	default 56 if NET_L2_WIFI_SHELL && WIFI_NM_WPA_SUPPLICANT_NAN
 	default 38 if NET_L2_WIFI_SHELL
 	default 71 if CAN_SHELL
 	default 20
