@@ -12,4 +12,12 @@ config BUILD_OUTPUT_BIN
 config QEMU_ICOUNT_SHIFT
 	default 6 if QEMU_ICOUNT
 
+if ETH_OPENCORES_ETHOC
+
+# whole frames in one network buffer for the zero-copy driver
+configdefault NET_BUF_DATA_SIZE
+	default 1536
+
+endif # ETH_OPENCORES_ETHOC
+
 endif # BOARD_QEMU_OR1K
