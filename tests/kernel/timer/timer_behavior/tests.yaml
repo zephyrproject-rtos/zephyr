@@ -29,6 +29,8 @@ tests:
     extra_configs:
       - CONFIG_SYS_CLOCK_TICKS_PER_SEC=10000
   kernel.timer.timer_behavior_external:
+    integration_platforms:
+      - frdm_k64f
     filter: dt_compat_enabled("test-kernel-timer-behavior-external")
     harness: pytest
     harness_config:

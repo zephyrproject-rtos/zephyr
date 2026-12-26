@@ -5,6 +5,8 @@ common:
     - native
 tests:
   arch.common.timing:
+    integration_platforms:
+      - nrf52840dk/nrf52840
     tags:
       - timing
       - arch
@@ -14,6 +16,8 @@ tests:
       - platform:nrf92:CONFIG_DEBUG_DRIVER=y
       - platform:nrf92:DTC_OVERLAY_FILE=nrf_coresight.overlay
   arch.common.timing.smp:
+    integration_platforms:
+      - intel_adl_crb
     filter: CONFIG_SMP and CONFIG_MP_MAX_NUM_CPUS > 1
     tags:
       - timing

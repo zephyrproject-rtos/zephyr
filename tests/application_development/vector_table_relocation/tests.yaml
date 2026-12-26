@@ -13,6 +13,8 @@ tests:
       - mps4/corstone320/fvp
 
   application_development.vector_table_relocation.dtcm:
+    integration_platforms:
+      - nucleo_f746zg
     arch_allow: arm
     # Exclude STM32F4 series due to architectural constraints. STM32F4 CCM is only accessible
     # over the D-bus but exception vectors are fetched over the I-bus.
@@ -28,6 +30,8 @@ tests:
       - CONFIG_ARM_VECTOR_TABLE_DTCM=y
 
   application_development.vector_table_relocation.itcm:
+    integration_platforms:
+      - mimxrt1010_evk/mimxrt1011
     arch_allow: arm
     filter: CONFIG_CPU_CORTEX_M_HAS_VTOR and dt_chosen_enabled("zephyr,itcm")
     # Exclude RAM-target boards where ITCM aliases flash: .sram_vt and

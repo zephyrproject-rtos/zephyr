@@ -1,6 +1,6 @@
 tests:
   arch.arm64.psci:
-    arch_allow: arm
+    arch_allow: arm64
     tags:
       - arm
       - psci
