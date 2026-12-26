@@ -9,15 +9,37 @@
 #include <zephyr/drivers/i2s.h>
 #include <zephyr/sys/iterable_sections.h>
 
-#define DEV_NODE DT_ALIAS(i2s_node0)
+#ifdef CONFIG_I2S_TEST_SEPARATE_DEVICES
+#define DEV_NODE_RX DT_ALIAS(i2s_rx0)
+#define DEV_NODE_TX DT_ALIAS(i2s_tx0)
+#else
+#define DEV_NODE_RX \
+	COND_CODE_1(DT_HAS_ALIAS(i2s_rxtx0), (DT_ALIAS(i2s_rxtx0)), \
+		    (DT_ALIAS(i2s_rx0)))
+#define DEV_NODE_TX DEV_NODE_RX
+#endif
 #define BLOCK_SIZE (64 * 2 * sizeof(int16_t))
 #define NUM_BLOCKS 8
 #define TIMEOUT 2000
 
-#if DT_NODE_HAS_COMPAT(DEV_NODE, nxp_mcux_i2s) && !defined(CONFIG_I2S_HAS_PLL_SETTING) && \
-	!defined(CONFIG_I2S_TEST_SEPARATE_DEVICES)
+#if DT_NODE_HAS_STATUS(DEV_NODE_RX, okay) && \
+	DT_NODE_HAS_STATUS(DEV_NODE_TX, okay) && \
+	DT_NODE_HAS_COMPAT(DEV_NODE_RX, nxp_mcux_i2s) && \
+	DT_NODE_HAS_COMPAT(DEV_NODE_TX, nxp_mcux_i2s) && \
+	!defined(CONFIG_I2S_HAS_PLL_SETTING) && !defined(CONFIG_SOC_SERIES_MCXE31X) && \
+	!defined(CONFIG_SOC_SERIES_MCXE32X)
+#if DT_SAME_NODE(DEV_NODE_RX, DEV_NODE_TX)
 #define RETUNE_TEST_SUPPORTED 1
-#else
+#elif DT_NODE_HAS_PROP(DEV_NODE_RX, nxp_retune_domain) && \
+	DT_NODE_HAS_PROP(DEV_NODE_TX, nxp_retune_domain)
+#if DT_SAME_NODE(DT_PHANDLE(DEV_NODE_RX, nxp_retune_domain), \
+		 DT_PHANDLE(DEV_NODE_TX, nxp_retune_domain))
+#define RETUNE_TEST_SUPPORTED 1
+#endif
+#endif
+#endif
+
+#ifndef RETUNE_TEST_SUPPORTED
 #define RETUNE_TEST_SUPPORTED 0
 #endif
 
@@ -34,7 +56,13 @@ STRUCT_SECTION_ITERABLE(k_mem_slab, retune_tx_slab) =
 STRUCT_SECTION_ITERABLE(k_mem_slab, retune_rx_slab) =
 	Z_MEM_SLAB_INITIALIZER(retune_rx_slab, rx_buf, WB_UP(BLOCK_SIZE), NUM_BLOCKS + 2);
 
-static const struct device *dev;
+static const struct device *dev_rx;
+static const struct device *dev_tx;
+
+static const struct device *device_for_dir(enum i2s_dir dir)
+{
+	return dir == I2S_DIR_TX ? dev_tx : dev_rx;
+}
 
 static int configure(enum i2s_dir dir, uint32_t rate)
 {
@@ -55,12 +83,14 @@ static int configure(enum i2s_dir dir, uint32_t rate)
 		cfg.options |= I2S_OPT_FRAME_CLK_TARGET | I2S_OPT_BIT_CLK_TARGET;
 	}
 
-	return i2s_configure(dev, dir, &cfg);
+	return i2s_configure(device_for_dir(dir), dir, &cfg);
 }
 
 static void reset_stream(enum i2s_dir dir)
 {
 	struct i2s_config cfg = {0};
+
+	const struct device *dev = device_for_dir(dir);
 
 	(void)i2s_trigger(dev, dir, I2S_TRIGGER_DROP);
 	(void)i2s_configure(dev, dir, &cfg);
@@ -78,9 +108,12 @@ static void *setup(void)
 		return NULL;
 	}
 
-	dev = DEVICE_DT_GET_OR_NULL(DEV_NODE);
-	zassert_not_null(dev);
-	zassert_true(device_is_ready(dev));
+	dev_rx = DEVICE_DT_GET_OR_NULL(DEV_NODE_RX);
+	dev_tx = DEVICE_DT_GET_OR_NULL(DEV_NODE_TX);
+	zassert_not_null(dev_rx);
+	zassert_not_null(dev_tx);
+	zassert_true(device_is_ready(dev_rx));
+	zassert_true(device_is_ready(dev_tx));
 	return NULL;
 }
 
@@ -112,14 +145,14 @@ ZTEST(retune, test_idle_peer_is_invalidated_and_purged)
 
 	for (int i = 0; i < 2; i++) {
 		zassert_ok(k_mem_slab_alloc(&retune_tx_slab, &block, K_NO_WAIT));
-		zassert_ok(i2s_write(dev, block, BLOCK_SIZE));
+		zassert_ok(i2s_write(dev_tx, block, BLOCK_SIZE));
 	}
 
 	ret = configure(I2S_DIR_RX, 44100);
 	zassert_ok(ret, "idle peer retune failed: %d", ret);
 	zassert_equal(k_mem_slab_num_free_get(&retune_tx_slab), free_before,
 		      "invalidated peer buffers were not purged");
-	zassert_equal(i2s_trigger(dev, I2S_DIR_TX, I2S_TRIGGER_START), -EIO);
+	zassert_equal(i2s_trigger(dev_tx, I2S_DIR_TX, I2S_TRIGGER_START), -EIO);
 }
 
 ZTEST(retune, test_running_peer_retune_is_rejected)
@@ -129,8 +162,8 @@ ZTEST(retune, test_running_peer_retune_is_rejected)
 
 	zassert_ok(configure(I2S_DIR_TX, 48000));
 	zassert_ok(k_mem_slab_alloc(&retune_tx_slab, &block, K_NO_WAIT));
-	zassert_ok(i2s_write(dev, block, BLOCK_SIZE));
-	zassert_ok(i2s_trigger(dev, I2S_DIR_TX, I2S_TRIGGER_START));
+	zassert_ok(i2s_write(dev_tx, block, BLOCK_SIZE));
+	zassert_ok(i2s_trigger(dev_tx, I2S_DIR_TX, I2S_TRIGGER_START));
 
 	ret = configure(I2S_DIR_RX, 44100);
 	zassert_equal(ret, -EINVAL, "running peer retune returned %d", ret);
