@@ -254,6 +254,48 @@ ZTEST(nsos, test_recvfrom_connected)
 	zassert_ok(zsock_close(listener));
 }
 
+static void recv_blocked(void *p1, void *p2, void *p3)
+{
+	ssize_t *ret = p2;
+	char buf[4];
+
+	ARG_UNUSED(p3);
+
+	*ret = zsock_recv(POINTER_TO_INT(p1), buf, sizeof(buf), 0);
+}
+
+/*
+ * shutdown() ends a receive blocked on the socket with end of file, and the
+ * peer receives end of file too.
+ */
+ZTEST(nsos, test_shutdown)
+{
+	static K_THREAD_STACK_DEFINE(recv_stack, STACK_SIZE);
+	static struct k_thread recv_thread;
+	ssize_t blocked_ret = -1;
+	char buf[4];
+	ssize_t ret;
+	int listener, client, server;
+
+	tcp_pair(&listener, &client, &server);
+
+	k_thread_create(&recv_thread, recv_stack, STACK_SIZE, recv_blocked,
+			INT_TO_POINTER(server), &blocked_ret, NULL,
+			K_PRIO_PREEMPT(1), 0, K_NO_WAIT);
+	k_sleep(K_MSEC(10));
+
+	zassert_ok(zsock_shutdown(server, ZSOCK_SHUT_RDWR));
+	zassert_ok(k_thread_join(&recv_thread, K_SECONDS(1)));
+	zexpect_equal(blocked_ret, 0, "blocked recv() returned %d (%d)", (int)blocked_ret, errno);
+
+	ret = zsock_recv(client, buf, sizeof(buf), 0);
+	zexpect_equal(ret, 0, "peer recv() returned %d (%d)", (int)ret, errno);
+
+	zassert_ok(zsock_close(server));
+	zassert_ok(zsock_close(client));
+	zassert_ok(zsock_close(listener));
+}
+
 ZTEST(nsos, test_so_broadcast)
 {
 	int optval;

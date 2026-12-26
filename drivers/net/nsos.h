@@ -50,6 +50,10 @@ enum nsos_mid_net_sock_type {
 #define NSOS_MID_MSG_DONTWAIT 0x40
 #define NSOS_MID_MSG_WAITALL 0x100
 
+#define NSOS_MID_SHUT_RD   0 /**< Shut down for reading */
+#define NSOS_MID_SHUT_WR   1 /**< Shut down for writing */
+#define NSOS_MID_SHUT_RDWR 2 /**< Shut down for reading and writing */
+
 struct nsos_mid_sockaddr {
 	uint16_t sa_family;      /* Address family */
 	char     sa_data[];      /* Socket address */
@@ -149,6 +153,7 @@ int nsos_adapt_socket(int family, int type, int proto);
 int nsos_adapt_bind(int fd, const struct nsos_mid_sockaddr *addr, size_t addrlen);
 int nsos_adapt_connect(int fd, const struct nsos_mid_sockaddr *addr, size_t addrlen);
 int nsos_adapt_listen(int fd, int backlog);
+int nsos_adapt_shutdown(int fd, int how_mid);
 int nsos_adapt_accept(int fd, struct nsos_mid_sockaddr *addr, size_t *addrlen);
 int nsos_adapt_sendto(int fd, const void *buf, size_t len, int flags_mid,
 		      const struct nsos_mid_sockaddr *addr, size_t addrlen);

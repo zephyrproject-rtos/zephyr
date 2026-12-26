@@ -634,6 +634,33 @@ int nsos_adapt_listen(int fd, int backlog)
 	return ret;
 }
 
+int nsos_adapt_shutdown(int fd, int how_mid)
+{
+	int how;
+	int ret;
+
+	switch (how_mid) {
+	case NSOS_MID_SHUT_RD:
+		how = SHUT_RD;
+		break;
+	case NSOS_MID_SHUT_WR:
+		how = SHUT_WR;
+		break;
+	case NSOS_MID_SHUT_RDWR:
+		how = SHUT_RDWR;
+		break;
+	default:
+		return -NSI_ERRNO_MID_EINVAL;
+	}
+
+	ret = shutdown(fd, how);
+	if (ret < 0) {
+		return -nsi_errno_to_mid(errno);
+	}
+
+	return ret;
+}
+
 int nsos_adapt_accept(int fd, struct nsos_mid_sockaddr *addr_mid, size_t *addrlen_mid)
 {
 	struct sockaddr_storage addr_storage;
