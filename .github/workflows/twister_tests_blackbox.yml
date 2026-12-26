@@ -30,7 +30,7 @@ jobs:
     name: Twister Black Box Tests
     strategy:
       matrix:
-        python-version: ['3.12', '3.13', '3.14']
+        python-version: ['3.12', '3.13', '3.14', '3.15']
       fail-fast: false
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -48,6 +48,13 @@ jobs:
         python-version: ${{ matrix.python-version }}
         cache: pip
         cache-dependency-path: scripts/requirements-actions.txt
+
+    # hidapi < 0.16, a dependency of spsdk, has no wheels for Python 3.15 and is built from source.
+    - name: Install hidapi build dependencies
+      if: matrix.python-version == '3.15'
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends libudev-dev libusb-1.0-0-dev
 
     - name: Setup Zephyr project
       uses: zephyrproject-rtos/action-zephyr-setup@cc223fe61661d8573c1cd3f95f72f90cce729ae9 # v1.0.16
