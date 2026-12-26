@@ -1548,6 +1548,13 @@ Bluetooth Host
   from characteristic declarations, since the Host no longer handles Signed Write Commands. Code
   that decodes the properties of a peer's characteristic can test the value ``0x40`` instead.
 
+* :kconfig:option:`CONFIG_BT_TX_PROCESSOR_THREAD` is deprecated and has no effect: the TX
+  processor, which sends HCI commands and data to the Controller, now always runs in a thread of
+  its own. Applications that set the option should remove it from their configuration. The
+  option was disabled by default on nRF51 SoCs, where the TX processor ran in the system
+  workqueue thread. Applications for these SoCs now need RAM for the stack of the thread, which
+  is :kconfig:option:`CONFIG_BT_TX_PROCESSOR_STACK_SIZE` bytes, 1024 by default.
+
 Bluetooth Mesh
 ==============
 

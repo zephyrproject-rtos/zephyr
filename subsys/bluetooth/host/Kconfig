@@ -74,16 +74,15 @@ config BT_DRIVER_RX_HIGH_PRIO
 	default 6
 
 config BT_TX_PROCESSOR_THREAD
-	# This thread is used to send pending HCI Commands, ACL and ISO data to
-	# Controller.
-	bool "TX processor thread. Disabling may cause deadlocks."
-	# This option is automatically selected for all platforms except nRF51
-	# due to limited RAM on nRF51 devices.
-	default y if !SOC_SERIES_NRF51
-
-if BT_TX_PROCESSOR_THREAD
+	bool "TX processor thread [DEPRECATED]"
+	select DEPRECATED
+	help
+	  This option has no effect. The TX processor, which sends the pending
+	  HCI commands and the ACL and ISO data to the Controller, always runs
+	  in a thread of its own.
 
 config BT_TX_PROCESSOR_THREAD_PRIO
+	# Hidden option for the priority of the TX processor thread
 	int
 	default SYSTEM_WORKQUEUE_PRIORITY
 
@@ -96,8 +95,6 @@ config BT_TX_PROCESSOR_STACK_SIZE
 	  Size of the TX processor thread stack. How much stack is needed depends on which
 	  and how many host features are enabled. One might try to decrease it to save RAM,
 	  or increase it if there are stack overflows.
-
-endif
 
 config BT_CONN_TX_NOTIFY_WQ
 	bool "Use a separate workqueue for connection TX notify processing [EXPERIMENTAL]"
