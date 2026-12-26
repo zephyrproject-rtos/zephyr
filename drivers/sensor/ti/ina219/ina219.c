@@ -104,6 +104,7 @@ static int ina219_sample_fetch(const struct device *dev,
 			       enum sensor_channel chan)
 {
 	struct ina219_data *data = dev->data;
+	k_timepoint_t deadline;
 	uint16_t status;
 	uint16_t tmp;
 	int rc;
@@ -128,18 +129,21 @@ static int ina219_sample_fetch(const struct device *dev,
 
 	k_sleep(K_USEC(data->msr_delay));
 
-	rc = ina219_reg_read(dev, INA219_REG_V_BUS, &status);
-	if (rc) {
-		LOG_ERR("Failed to read device status.");
-		return rc;
-	}
-
-	while (!(INA219_CNVR_RDY(status))) {
+	/* Allow two more conversion periods, rounded up to kernel ticks. */
+	deadline = sys_timepoint_calc(K_USEC(2 * data->msr_delay));
+	while (true) {
 		rc = ina219_reg_read(dev, INA219_REG_V_BUS, &status);
 		if (rc) {
 			LOG_ERR("Failed to read device status.");
 			return rc;
 		}
+		if (INA219_CNVR_RDY(status)) {
+			break;
+		}
+		if (sys_timepoint_expired(deadline)) {
+			return -ETIMEDOUT;
+		}
+
 		k_sleep(K_USEC(INA219_WAIT_MSR_RETRY));
 	}
 
