@@ -169,6 +169,24 @@ config SETTINGS_NONE
 	  No storage back-end.
 endchoice
 
+config SETTINGS_IMAGE_OVERLAP_CHECK
+	bool "Fail the link when the image overlaps the settings partition"
+	default y
+	depends on SETTINGS_FCB || SETTINGS_NVS || SETTINGS_ZMS
+	depends on XIP && CPU_CORTEX_M
+	depends on !HAVE_CUSTOM_LINKER_SCRIPT && !CMAKE_LINKER_GENERATOR
+	help
+	  Fail the link when the image reaches into the partition of the
+	  settings backend: the zephyr,settings-partition chosen node, or
+	  storage_partition. Storing settings would overwrite that part of the
+	  image. The partition is checked when it is in the flash memory of
+	  the zephyr,flash chosen node.
+
+	  The whole partition is checked. Disable this option when the image
+	  is meant to overlap a part of the partition that the backend does
+	  not use, for example because the backend is limited to fewer sectors
+	  or settings_fcb_get_flash_area() is overridden.
+
 config SETTINGS_FCB_NUM_AREAS
 	int "Number of flash areas used by the settings subsystem"
 	default 8

@@ -1914,6 +1914,18 @@ POSIX
   :kconfig:option:`CONFIG_POSIX_NON_PORTABLE` is enabled. It is disabled by default.
   Applications that call these functions must enable it.
 
+Settings
+========
+
+* On Cortex-M, an image that runs from flash memory now fails to link with ``The image overlaps
+  the settings partition`` when it reaches into the partition of the FCB, NVS or ZMS settings
+  backend: the ``zephyr,settings-partition`` chosen node, or ``storage_partition``. The partition
+  is checked when it is in the flash memory of the ``zephyr,flash`` chosen node. Such an image was
+  built without an error before, and storing settings could overwrite the end of it. Reduce the
+  size of the image, or move the partition. If the image is meant to overlap a part of the
+  partition that the backend does not use, disable
+  :kconfig:option:`CONFIG_SETTINGS_IMAGE_OVERLAP_CHECK`.
+
 Shell
 =====
 
