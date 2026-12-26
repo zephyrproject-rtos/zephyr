@@ -8,6 +8,7 @@
 #define __USB_HOST_CONFIG_H__
 
 #include <zephyr/devicetree.h>
+#include <zephyr/sys/util.h>
 
 /******************************************************************************
  * Definitions
@@ -17,9 +18,14 @@
 #define USB_HOST_CONFIG_EHCI                 (2U)
 #define USB_HOST_CONFIG_EHCI_FRAME_LIST_SIZE (1024U)
 #define USB_HOST_CONFIG_EHCI_MAX_QH          (16U)
-#define USB_HOST_CONFIG_EHCI_MAX_QTD         (16U)
-#define USB_HOST_CONFIG_EHCI_MAX_ITD         (16U)
-#define USB_HOST_CONFIG_EHCI_MAX_SITD        (16U)
+/*
+ * Descriptors, more of them when there can be more transfers. The HAL counts
+ * them in 8 bits, and keeps the iTDs off one 4 KiB boundary only, which they
+ * must not cross: this holds up to 43 of them.
+ */
+#define USB_HOST_CONFIG_EHCI_MAX_QTD         CLAMP(CONFIG_UHC_XFER_COUNT, 16U, 255U)
+#define USB_HOST_CONFIG_EHCI_MAX_ITD         CLAMP(CONFIG_UHC_XFER_COUNT, 16U, 43U)
+#define USB_HOST_CONFIG_EHCI_MAX_SITD        CLAMP(CONFIG_UHC_XFER_COUNT, 16U, 255U)
 
 #ifndef CONFIG_UHC_BUF_FORCE_NOCACHE
 #ifdef CONFIG_NOCACHE_MEMORY
@@ -61,7 +67,7 @@
 	 USB_HOST_CONFIG_OHCI)
 
 #define USB_HOST_CONFIG_MAX_PIPES                     (16U)
-#define USB_HOST_CONFIG_MAX_TRANSFERS                 (16U)
+#define USB_HOST_CONFIG_MAX_TRANSFERS                 CONFIG_UHC_XFER_COUNT
 #define USB_HOST_CONFIG_INTERFACE_MAX_EP              (4U)
 #define USB_HOST_CONFIG_CONFIGURATION_MAX_INTERFACE   (5U)
 #define USB_HOST_CONFIG_MAX_POWER                     (250U)
