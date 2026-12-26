@@ -93,3 +93,7 @@ mikrobus_i2c: &i2c0 {};
 &crc0 {
 	status = "okay";
 };
+
+&lprtc {
+	status = "okay";
+};

@@ -178,6 +178,15 @@
 };
 
 /*
+ * LPRTC local input for M55 HE and for E1C. M55 HP replaces this with
+ * 350 in ensemble_rtss_hp.dtsi.
+ */
+&lprtc {
+	interrupt-parent = <&nvic>;
+	interrupts = <58 0>;
+};
+
+/*
  * The LPTIMER interrupts reach the RTSS NVICs twice: directly on inputs
  * 60 and 61, and through the IRQRTR on inputs 346 and 347. The direct
  * inputs are used here as they are the ones wired to the EWIC, so they
