@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <zephyr/kernel.h>
+#include <zephyr/cache.h>
 #include <zephyr/linker/linker-defs.h>
 #include <zephyr/ztest.h>
 #include <kernel_arch_func.h>
@@ -13,34 +14,55 @@
 #error "Test does not work with CONFIG_MULTITHREADING=y"
 #endif
 
-char stack[4096];
+static char stack[4096];
 
-void *main_sh, *my_sh;
-
-/* Aforementioned dirty trick: this value becomes the "next switch
- * handle" examined by the interrupt exit code in lieu of whatever the
- * scheduler would return.
+/* Stand-ins for the main and my_fn() threads.  Like the kernel, the
+ * test sets _current to the incoming thread before arm_m_switch(), and
+ * in z_get_next_switch_handle() for PendSV.  The switch code keeps
+ * each thread's EXC_RETURN in its thread struct.
  */
-void *next_sh;
+static struct k_thread main_th, my_th;
+static struct k_thread *pendsv_next;
 
-int sum;
+static bool my_fn_ran;
 
-bool my_fn_ran;
-
-extern void *arm_m_last_switch_handle;
-
+/* Any interrupt exit pends PendSV too, as ready_q.cache isn't _current:
+ * only switch when switch_to() asked for it.
+ */
 void *z_get_next_switch_handle(void *interrupted)
 {
-	return next_sh;
+	struct k_thread *next = (pendsv_next != NULL) ? pendsv_next : _current;
+
+	pendsv_next = NULL;
+	_current->switch_handle = interrupted;
+	_current_cpu->current = next;
+	return next->switch_handle;
 }
 
-void my_fn(void *a, void *b, void *c, void *d)
-{
-#ifdef CONFIG_CPU_CORTEX_M_HAS_SPLIM
-	void *psplim = (void *)__get_PSPLIM();
-	printk("%s: PSPLIM = %p\n", __func__, psplim);
-#endif
+void z_arm_pendsv(void);
 
+static void switch_to(struct k_thread *next, bool use_pendsv)
+{
+	if (use_pendsv) {
+		pendsv_next = next;
+		SCB->ICSR = SCB_ICSR_PENDSVSET_Msk;
+		__DSB();
+		__ISB();
+	} else {
+		struct k_thread *prev = _current;
+		/* Like the kernel: arch_switch() is called and returns with
+		 * interrupts locked
+		 */
+		unsigned int key = arch_irq_lock();
+
+		_current_cpu->current = next;
+		arm_m_switch(next->switch_handle, &prev->switch_handle);
+		arch_irq_unlock(key);
+	}
+}
+
+static void my_fn(void *a, void *b, void *c, void *d)
+{
 	zassert_equal((int)a, 0);
 	zassert_equal((int)b, 1);
 	zassert_equal((int)c, 2);
@@ -60,15 +82,10 @@ void my_fn(void *a, void *b, void *c, void *d)
 	for (int n = 0; /**/; n++) {
 		printk("%s:%d iter %d\n", __func__, __LINE__, n);
 
-		if (arm_m_last_switch_handle) {
-			printk("Using exception handle @ %p\n", arm_m_last_switch_handle);
-			main_sh = arm_m_last_switch_handle;
-			arm_m_last_switch_handle = NULL;
-		}
-
 		my_fn_ran = true;
 
-		arm_m_switch(main_sh, &my_sh);
+		/* Alternate between the two switch paths */
+		switch_to(&main_th, (n & 1) != 0);
 
 		zassert_equal(A, 11);
 		zassert_equal(B, 12);
@@ -83,24 +100,8 @@ void my_fn(void *a, void *b, void *c, void *d)
 	}
 }
 
-/* Nothing in particular to do here except exercise the interrupt exit hook */
-void my_svc(void)
-{
-	printk("%s:%d\n", __func__, __LINE__);
-	arm_m_exc_tail();
-
-	/* Validate that the tail hook doesn't need to be last */
-	printk("   arm_m_exc_tail() has been called\n");
-}
-
 ZTEST(arm_m_switch, test_smoke)
 {
-#ifdef CONFIG_CPU_CORTEX_M_HAS_SPLIM
-	void *psplim = (void *)__get_PSPLIM();
-
-	printk("In main, PSPLIM = %p\n", psplim);
-#endif
-
 	/* "register" variables don't strictly force the compiler not
 	 * to spill them, but inspecting the generated code shows it's
 	 * leaving them in place across the switch.
@@ -125,33 +126,23 @@ ZTEST(arm_m_switch, test_smoke)
 	register float FC = 3.0f;
 #endif
 
-	sum += A + B + C + D + E;
-
-	/* Hit an interrupt and make sure CPU state doesn't get messed up */
-	printk("Invoking SVC\n");
-	__asm__ volatile("svc 0");
-	printk("...back\n");
-
-	zassert_equal(A, 1);
-	zassert_equal(B, 2);
-	zassert_equal(C, 3);
-	zassert_equal(D, 4);
-	zassert_equal(E, 5);
-#ifdef CONFIG_CPU_HAS_FPU
-	zassert_equal(FA, 1.0f);
-	zassert_equal(FB, 2.0f);
-	zassert_equal(FC, 3.0f);
+	_current_cpu->current = &main_th;
+	my_th.switch_handle = arm_m_new_stack(stack, sizeof(stack), my_fn, (void *)0, (void *)1,
+					      (void *)2, NULL);
+#ifdef CONFIG_ARM_STORE_EXC_RETURN
+	/* Low byte of EXC_RETURN 0xfffffffd: thread mode, PSP, basic frame */
+	my_th.arch.mode_exc_return = 0xfd;
 #endif
-
-	/* Now likewise switch to and from a foreign stack and check */
-	my_sh = arm_m_new_stack(stack, sizeof(stack), my_fn, (void *)0, (void *)1, (void *)2, NULL);
 
 	int cycles = 16;
 
+	/* Switch to and from a foreign stack through both the SVC of
+	 * arm_m_switch() and PendSV, in all four combinations.
+	 */
 	for (int n = 0; n < cycles; n++) {
 		printk("main() switching to my_fn() (iter %d)...\n", n);
 		my_fn_ran = false;
-		arm_m_switch(my_sh, &main_sh);
+		switch_to(&my_th, (n & 2) != 0);
 		printk("...and back\n");
 
 		zassert_true(my_fn_ran);
@@ -169,22 +160,13 @@ ZTEST(arm_m_switch, test_smoke)
 }
 
 /* Makes a copy of the vector table in writable RAM (it's generally in
- * a ROM section), redirects it, and hooks the SVC interrupt with our
- * own code above so we can catch direct interrupts.
+ * a ROM section), redirects VTOR to it, and installs z_arm_pendsv(),
+ * which the build leaves out without CONFIG_MULTITHREADING.
  */
-void *vector_hijack(void)
+static void *vector_hijack(void)
 {
 	static uint32_t __aligned(1024) vectors[256];
-	uint32_t *vtor_p = (void *)0xe000ed08;
-	uint32_t *vtor = (void *)*vtor_p;
-
-	printk("VTOR @%p\n", vtor);
-	if (vtor == NULL) {
-		/* mps2/an385 doesn't set this up, don't know why */
-		printk("VTOR not set up by SOC, skipping case\n");
-		ztest_test_skip();
-		return NULL;
-	}
+	const uint32_t *vtor = (const uint32_t *)_vector_start;
 
 	/* Vector count: _vector_start/end set by the linker. */
 	int nv = (&_vector_end[0] - &_vector_start[0]) / sizeof(uint32_t);
@@ -192,15 +174,12 @@ void *vector_hijack(void)
 	for (int i = 0; i < nv; i++) {
 		vectors[i] = vtor[i];
 	}
-	*vtor_p = (uint32_t)&vectors[0];
-	vtor = (void *)*vtor_p;
-	printk("VTOR now @%p\n", vtor);
-
-	/* And hook the SVC call with our own function above, allowing
-	 * us direct access to interrupt entry
-	 */
-	vtor[11] = (int)my_svc;
-	printk("vtor[11] == %p (my_svc == %p)\n", (void *)vtor[11], my_svc);
+	vectors[14] = (uint32_t)z_arm_pendsv;
+	/* Vector fetches read memory, not the data cache */
+	sys_cache_data_flush_range(vectors, sizeof(vectors));
+	SCB->VTOR = (uint32_t)&vectors[0];
+	__DSB();
+	__ISB();
 
 	return NULL;
 }

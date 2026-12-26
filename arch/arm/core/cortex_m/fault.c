@@ -1111,13 +1111,6 @@ void z_arm_fault(uint32_t msp, uint32_t psp, uint32_t exc_return, _callee_saved_
 	struct fault_esf_context context;
 	struct arch_esf *esf;
 
-#ifdef CONFIG_USE_SWITCH
-	/* Handle the stub fault to restore interrupted ICI/IT instructions */
-	if (arm_m_iciit_check(msp, psp, exc_return)) {
-		return;
-	}
-#endif
-
 	/* Create a stack-ed copy of the ESF to be used during
 	 * the fault handling process.
 	 */
@@ -1135,6 +1128,21 @@ void z_arm_fault(uint32_t msp, uint32_t psp, uint32_t exc_return, _callee_saved_
 		z_arm_fatal_error(K_ERR_CPU_EXCEPTION, NULL);
 		return;
 	}
+
+#ifdef ARM_M_PENDSV_SAVE_GUARD
+	/* The MPU stack guard of the thread PendSV saves caught a store of
+	 * PendSV below the exception frame of that thread.  PendSV aborts
+	 * the thread instead of saving it.
+	 */
+	/* These labels are code addresses, with the Thumb bit set */
+	if ((fault == 4) && nested_exc &&
+	    (esf->basic.pc >= ((uint32_t)arm_m_pendsv_save & ~1U)) &&
+	    (esf->basic.pc < ((uint32_t)arm_m_pendsv_save_end & ~1U))) {
+		esf->basic.pc = (uint32_t)arm_m_pendsv_save_fail & ~1U;
+		SCB->CFSR = SCB_CFSR_MEMFAULTSR_Msk;
+		return;
+	}
+#endif
 
 #if defined(CONFIG_EXTRA_EXCEPTION_INFO) && defined(CONFIG_ARMV7_M_ARMV8_M_MAINLINE)
 	SCB_Type *scb_ptr;
@@ -1162,8 +1170,22 @@ void z_arm_fault(uint32_t msp, uint32_t psp, uint32_t exc_return, _callee_saved_
 
 	z_arm_set_fault_sp(esf, exc_return);
 
+#ifdef ARM_M_SWITCH_OUT_RECORD
+	/* A fault in thread mode while arch_switch() saves a thread belongs
+	 * to that thread, whose stack guard is still set.
+	 */
+	struct k_thread *switched_in = _current;
+
+	if (!nested_exc && (arm_m_switch_out != NULL)) {
+		z_current_thread_set(arm_m_switch_out);
+	}
+#endif
+
 	reason = fault_handle(esf, fault, &recoverable, context.non_secure_esf);
 	if (recoverable) {
+#ifdef ARM_M_SWITCH_OUT_RECORD
+		z_current_thread_set(switched_in);
+#endif
 		return;
 	}
 
@@ -1241,14 +1263,8 @@ void z_arm_fault(uint32_t msp, uint32_t psp, uint32_t exc_return, _callee_saved_
 	__set_PSP(psp2);
 #endif
 
-	/* Prepare interrupt exit for context switch, but only if this
-	 * is the lowest level interrupt (if we're nested, that was a
-	 * fault that happened in the ISR and shouldn't affect thread
-	 * state).
-	 */
-	if ((exc_return & 0xf000000f) == 0xf000000d) {
-		arm_m_exc_tail();
-	}
+	/* Pend PendSV if the fault aborted the current thread */
+	z_arm_exc_exit();
 #endif
 }
 

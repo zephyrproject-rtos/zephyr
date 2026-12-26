@@ -45,10 +45,10 @@ extern void z_arm_pendsv(void);
 extern void sys_clock_isr(void);
 extern void z_arm_exc_spurious(void);
 
-#ifdef CONFIG_USE_SWITCH
-#define PENDSV_VEC z_arm_exc_spurious
-#else
+#ifdef CONFIG_MULTITHREADING
 #define PENDSV_VEC z_arm_pendsv
+#else
+#define PENDSV_VEC z_arm_exc_spurious
 #endif
 
 __imx_boot_ivt_section void (*const image_vector_table[])(void) = {
