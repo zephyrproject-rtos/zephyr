@@ -1,0 +1,37 @@
+# Copyright (c) 2026 Realtek Semiconductor, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+description: RTS5817 USB 2.0 High-Speed device controller
+
+compatible: "realtek,rts5817-usbd"
+
+include: [usb-ep.yaml]
+
+properties:
+  reg:
+    required: true
+    description: u2sie_sys, u2sie_ep, mc_ep and u2_ana register blocks
+
+  reg-names:
+    required: true
+    description: Names of the register blocks
+
+  interrupts:
+    required: true
+    description: SIE interrupt, then memory controller (MC) interrupt
+
+  num-in-endpoints:
+    required: true
+    const: 5
+
+  num-out-endpoints:
+    required: true
+    const: 4
+
+  maximum-speed:
+    required: true
+
+  syscon-sys:
+    type: phandle
+    required: true
+    description: phandle to the dlink_sys node

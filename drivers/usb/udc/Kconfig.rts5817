@@ -1,0 +1,33 @@
+# Copyright (c) 2026 Realtek Semiconductor, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+config UDC_RTS5817
+	bool "RTS5817 UDC driver"
+	default y
+	depends on DT_HAS_REALTEK_RTS5817_USBD_ENABLED
+	depends on DCACHE && DCACHE_LINE_SIZE >= 32
+	select UDC_DRIVER_HAS_HIGH_SPEED_SUPPORT
+	select EVENTS
+	select SYSCON
+	help
+	  Enable the RTS5817 USB device controller driver.
+
+	  Requires a data cache line of at least 32 bytes and
+	  UDC_BUF_FORCE_NOCACHE disabled because bulk OUT DMA needs 32-byte
+	  aligned buffers.
+
+if UDC_RTS5817
+
+config UDC_RTS5817_THREAD_PRIORITY
+	int "RTS5817 UDC driver thread priority"
+	default 8
+	help
+	  Thread priority of the RTS5817 UDC driver.
+
+config UDC_RTS5817_STACK_SIZE
+	int "UDC driver internal thread stack size"
+	default 1024
+	help
+	  Stack size of the RTS5817 UDC driver thread.
+
+endif	# UDC_RTS5817
