@@ -1752,6 +1752,11 @@ static void shell_log_process(const struct shell *sh)
 
 	} while (processed && !k_event_test(&sh->ctx->signal_event, SHELL_SIGNAL_RXRDY));
 
+	/* The caller cleared the signal, so set it again if input cut the loop short. */
+	if (processed && mpsc_pbuf_is_pending(sh->log_backend->mpsc_buffer)) {
+		k_event_post(&sh->ctx->signal_event, SHELL_SIGNAL_LOG_MSG);
+	}
+
 	/* Redraw the prompt once after a log batch is fully drained. */
 	if (!sh->ctx->bypass && !readline_active && !prompt_drawn) {
 		z_shell_print_prompt_and_cmd(sh);
