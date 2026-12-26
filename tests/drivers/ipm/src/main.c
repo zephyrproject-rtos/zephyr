@@ -93,8 +93,9 @@ int main(void)
 		 * receiver works
 		 */
 		int rc = 0;
+		size_t len = strlen(thestr);
 
-		for (i = 0; i < strlen(thestr) && rc == 0; i++) {
+		for (i = 0; i < len && rc == 0; i++) {
 			rc = ipm_send(ipm, 1, thestr[i], NULL, 0);
 		}
 		if (rc) {

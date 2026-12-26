@@ -45,12 +45,15 @@ static void bridge_tx_thread(void)
 				 * be discarded
 				 */
 				if (!generated_by_the_bridge) {
-					LOG_DBG("Bridge send %s", zbus_chan_name(chan));
+					const char *name = zbus_chan_name(chan);
+					size_t name_len = strlen(name);
+
+					LOG_DBG("Bridge send %s", name);
 
 					uart_poll_out(bridge_uart, '$');
 
-					for (int i = 0; i < strlen(zbus_chan_name(chan)); ++i) {
-						uart_poll_out(bridge_uart, zbus_chan_name(chan)[i]);
+					for (size_t i = 0; i < name_len; ++i) {
+						uart_poll_out(bridge_uart, name[i]);
 					}
 
 					uart_poll_out(bridge_uart, ',');
