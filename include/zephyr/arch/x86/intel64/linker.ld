@@ -93,7 +93,9 @@ SECTIONS
 	__text_region_start = .;
 	z_mapped_start = .;
 	*(.text)
+#if defined(CONFIG_CPP_EXCEPTIONS)
 	KEEP (*(.text*personality*))
+#endif
 	*(.text.*)
 
 	#include <snippets-text-sections.ld>

@@ -4,13 +4,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#if defined (CONFIG_CPP)
+#if defined(CONFIG_CPP_EXCEPTIONS)
 	SECTION_PROLOGUE(.gcc_except_table,,ONLY_IF_RO)
 	{
 	KEEP (*(.gcc_except_table .gcc_except_table.*))
 	} GROUP_ROM_LINK_IN(RAMABLE_REGION, ROMABLE_REGION)
 
-#if defined (CONFIG_CPP_EXCEPTIONS)
 	SECTION_PROLOGUE(.eh_frame_hdr,,)
 	{
 	PROVIDE(__eh_frame_hdr_start = SIZEOF(.eh_frame_hdr) > 0 ? ADDR(.eh_frame_hdr) : 0);
@@ -25,14 +24,13 @@
 	KEEP (*(SORT_NONE(.eh_frame)))
         PROVIDE (__eh_frame_end = .);
 	} GROUP_ROM_LINK_IN(RAMABLE_REGION, ROMABLE_REGION)
-#endif /* CONFIG_CPP_EXCEPTIONS */
-
-#endif /* CONFIG_CPP */
-
-#if !defined(CONFIG_CPP_EXCEPTIONS)
+#else
 	PROVIDE(__eh_frame_start = 0);
 	PROVIDE(__eh_frame_end = 0);
 	PROVIDE(__eh_frame_hdr_start = 0);
 	PROVIDE(__eh_frame_hdr_end = 0);
-	/DISCARD/ : { *(.eh_frame) }
-#endif
+	/DISCARD/ : {
+		*(.eh_frame)
+		*(.gcc_except_table .gcc_except_table.*)
+	}
+#endif /* CONFIG_CPP_EXCEPTIONS */
