@@ -99,6 +99,20 @@ int wiznet_writebuf(const struct device *dev, uint16_t offset, uint8_t *buf, siz
 	return wiznet_write(dev, mem_start, buf + len, remain);
 }
 
+/*
+ * Close and reopen socket 0. OPEN resets the RX pointers, which is the only way
+ * back once the length header and Sn_RX_RD disagree. Sn_MR survives CLOSE, so
+ * MACRAW mode and the MAC filter stay as configured.
+ */
+static void wiznet_rx_resync(const struct device *dev, uint16_t hdr_len, uint16_t buffered)
+{
+	LOG_ERR("%s: RX state inconsistent (header %u, %u buffered), reopening socket",
+		dev->name, hdr_len, buffered);
+
+	wiznet_command(dev, WIZNET_S0_CR_CLOSE);
+	wiznet_command(dev, WIZNET_S0_CR_OPEN);
+}
+
 int wiznet_tx(const struct device *dev, struct net_pkt *pkt)
 {
 	const struct wiznet_config *cfg = dev->config;
@@ -147,76 +161,87 @@ void wiznet_rx(const struct device *dev)
 	uint16_t rx_buf_len;
 	uint16_t read_len;
 	uint16_t reader;
+	uint16_t hdr_len;
 
-	if (wiznet_read(dev, cfg->regs->s0_rx_rsr, tmp, 2) < 0) {
-		return;
-	}
-	rx_buf_len = sys_get_be16(tmp);
-
-	if (rx_buf_len == 0) {
-		return;
-	}
-
-	if (wiznet_read(dev, cfg->regs->s0_rx_rd, tmp, 2) < 0) {
-		return;
-	}
-	off = sys_get_be16(tmp);
-
-	if (wiznet_readbuf(dev, off, header, 2) < 0) {
-		return;
-	}
-	if (sys_get_be16(header) <= 2U) {
-		LOG_ERR("%s: invalid header size %u", dev->name, sys_get_be16(header));
-		return;
-	}
-	rx_len = sys_get_be16(header) - 2;
-
-	pkt = net_pkt_rx_alloc_with_buffer(ctx->iface, rx_len, NET_AF_UNSPEC, 0,
-					   K_MSEC(CONFIG_ETH_WIZNET_TIMEOUT));
-	if (!pkt) {
-		eth_stats_update_errors_rx(ctx->iface);
-		return;
-	}
-
-	pkt_buf = pkt->buffer;
-
-	read_len = rx_len;
-	reader = off + 2;
-
-	do {
-		size_t frag_len;
-		uint8_t *data_ptr;
-		size_t frame_len;
-
-		data_ptr = pkt_buf->data;
-
-		frag_len = net_buf_tailroom(pkt_buf);
-
-		if (read_len > frag_len) {
-			frame_len = frag_len;
-		} else {
-			frame_len = read_len;
-		}
-
-		if (wiznet_readbuf(dev, reader, data_ptr, frame_len) < 0) {
-			eth_stats_update_errors_rx(ctx->iface);
-			net_pkt_unref(pkt);
+	while (true) {
+		if (wiznet_read(dev, cfg->regs->s0_rx_rsr, tmp, 2) < 0) {
 			return;
 		}
-		net_buf_add(pkt_buf, frame_len);
-		reader += (uint16_t)frame_len;
+		rx_buf_len = sys_get_be16(tmp);
 
-		read_len -= (uint16_t)frame_len;
-		pkt_buf = pkt_buf->frags;
-	} while (read_len > 0);
+		if (rx_buf_len == 0U) {
+			return;
+		}
 
-	if (net_recv_data(ctx->iface, pkt) < 0) {
-		net_pkt_unref(pkt);
+		if (wiznet_read(dev, cfg->regs->s0_rx_rd, tmp, 2) < 0) {
+			return;
+		}
+		off = sys_get_be16(tmp);
+
+		if (wiznet_readbuf(dev, off, header, 2) < 0) {
+			return;
+		}
+
+		hdr_len = sys_get_be16(header);
+		if (hdr_len <= 2U || hdr_len - 2U > NET_ETH_MAX_FRAME_SIZE ||
+		    hdr_len > rx_buf_len) {
+			LOG_ERR("%s: invalid header size %u", dev->name, hdr_len);
+			eth_stats_update_errors_rx(ctx->iface);
+			wiznet_rx_resync(dev, hdr_len, rx_buf_len);
+			return;
+		}
+		rx_len = hdr_len - 2U;
+
+		pkt = net_pkt_rx_alloc_with_buffer(ctx->iface, rx_len, NET_AF_UNSPEC, 0,
+						   K_MSEC(CONFIG_ETH_WIZNET_TIMEOUT));
+		if (!pkt) {
+			eth_stats_update_errors_rx(ctx->iface);
+			sys_put_be16(off + hdr_len, tmp);
+			wiznet_write(dev, cfg->regs->s0_rx_rd, tmp, 2);
+			wiznet_command(dev, WIZNET_S0_CR_RECV);
+			continue;
+		}
+
+		pkt_buf = pkt->buffer;
+
+		read_len = rx_len;
+		reader = off + 2U;
+
+		do {
+			size_t frag_len;
+			uint8_t *data_ptr;
+			size_t frame_len;
+
+			data_ptr = pkt_buf->data;
+
+			frag_len = net_buf_tailroom(pkt_buf);
+
+			if (read_len > frag_len) {
+				frame_len = frag_len;
+			} else {
+				frame_len = read_len;
+			}
+
+			if (wiznet_readbuf(dev, reader, data_ptr, frame_len) < 0) {
+				eth_stats_update_errors_rx(ctx->iface);
+				net_pkt_unref(pkt);
+				return;
+			}
+			net_buf_add(pkt_buf, frame_len);
+			reader += (uint16_t)frame_len;
+
+			read_len -= (uint16_t)frame_len;
+			pkt_buf = pkt_buf->frags;
+		} while (read_len > 0);
+
+		if (net_recv_data(ctx->iface, pkt) < 0) {
+			net_pkt_unref(pkt);
+		}
+
+		sys_put_be16(off + hdr_len, tmp);
+		wiznet_write(dev, cfg->regs->s0_rx_rd, tmp, 2);
+		wiznet_command(dev, WIZNET_S0_CR_RECV);
 	}
-
-	sys_put_be16(off + 2 + rx_len, tmp);
-	wiznet_write(dev, cfg->regs->s0_rx_rd, tmp, 2);
-	wiznet_command(dev, WIZNET_S0_CR_RECV);
 }
 
 static uint8_t wiznet_check_for_ir(const struct device *dev)
