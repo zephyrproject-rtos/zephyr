@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Zifeng Su
+# SPDX-License-Identifier: Apache-2.0
+
+title: Rockchip RK3568 CRU
+
+description: |
+  Rockchip RK3568 Clock and Reset Unit (CRU) register block. Child nodes
+  provide the clock and reset controller interfaces.
+
+compatible: "rockchip,rk3568-cru"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+child-binding:
+  description: |
+    Child clock or reset controller nodes sharing the CRU register block.

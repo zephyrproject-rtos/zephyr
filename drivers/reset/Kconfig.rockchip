@@ -7,3 +7,11 @@ config RESET_ROCKCHIP_RK3588
 	depends on DT_HAS_ROCKCHIP_RK3588_CRU_RST_ENABLED
 	help
 	  Enable reset control for the Rockchip RK3588 CRU.
+
+config RESET_ROCKCHIP_RK3568
+	bool "Rockchip RK3568 PMUCRU and CRU reset controller"
+	default y
+	depends on DT_HAS_ROCKCHIP_RK3568_CRU_RST_ENABLED || \
+		DT_HAS_ROCKCHIP_RK3568_PMUCRU_RST_ENABLED
+	help
+	  Enable reset control for the Rockchip RK3568 PMUCRU and CRU.
