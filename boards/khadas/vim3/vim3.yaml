@@ -14,5 +14,6 @@ supported:
   - clock_control
   - i2c
   - pinctrl
+  - rtc
   - serial
   - uart

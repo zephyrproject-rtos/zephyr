@@ -20,6 +20,11 @@
 		zephyr,sram = &sram0;
 		zephyr,console = &uart_ao;
 		zephyr,shell-uart = &uart_ao;
+		zephyr,rtc = &hym8563;
+	};
+
+	aliases {
+		rtc = &hym8563;
 	};
 
 	/* The on-demand policy checks load thresholds in descending order. */
@@ -73,6 +78,12 @@
 	pinctrl-names = "default";
 	clock-frequency = <I2C_BITRATE_STANDARD>;
 	status = "okay";
+
+	hym8563: rtc@51 {
+		compatible = "haoyu,hym8563", "nxp,pcf8563";
+		reg = <0x51>;
+		alarms-count = <1>;
+	};
 };
 
 &periphs_pinctrl {
