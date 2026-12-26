@@ -225,7 +225,7 @@ static int prepare_cb(struct lll_prepare_param *p)
 	if (1) {
 #endif /* CONFIG_BT_CTLR_PHY */
 		df_rx_cfg = &lll->df_rx_cfg;
-		df_rx_params = dbuf_latest_get(&df_rx_cfg->hdr, NULL);
+		df_rx_params = &df_rx_cfg->params[dbuf_latest_get(&df_rx_cfg->hdr, NULL)];
 
 		if (df_rx_params->is_enabled == true) {
 			(void)lll_df_conf_cte_rx_enable(df_rx_params->slot_durations,

@@ -698,7 +698,7 @@ void lll_conn_isr_tx(void *param)
 		/* Get last swapped CTE RX configuration. Do not swap it again here.
 		 * It should remain unchanged for connection event duration.
 		 */
-		df_rx_params = dbuf_curr_get(&df_rx_cfg->hdr);
+		df_rx_params = &df_rx_cfg->params[dbuf_curr_get(&df_rx_cfg->hdr)];
 
 		if (df_rx_params->is_enabled) {
 			(void)lll_df_conf_cte_rx_enable(df_rx_params->slot_durations,
@@ -1346,7 +1346,7 @@ static inline bool create_iq_report(struct lll_conn *lll, uint8_t rssi_ready, ui
 
 	rx_cfg = &lll->df_rx_cfg;
 
-	rx_params = dbuf_curr_get(&rx_cfg->hdr);
+	rx_params = &rx_cfg->params[dbuf_curr_get(&rx_cfg->hdr)];
 
 	if (rx_params->is_enabled) {
 		struct node_rx_iq_report *iq_report;

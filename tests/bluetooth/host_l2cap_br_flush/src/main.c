@@ -340,23 +340,21 @@ static void sig_send(uint8_t code, uint8_t ident, const void *data, uint16_t len
 static void info_req_handle(uint8_t ident, struct net_buf *buf)
 {
 	const struct bt_l2cap_info_req *req = (const void *)buf->data;
-	struct {
-		struct bt_l2cap_info_rsp rsp;
-		uint32_t mask;
-	} __packed rsp = {
-		.rsp.type = req->type,
-		.rsp.result = sys_cpu_to_le16(BT_L2CAP_INFO_NOTSUPP),
-	};
-	uint16_t len = sizeof(rsp.rsp);
+	struct bt_l2cap_info_rsp *rsp;
+
+	NET_BUF_SIMPLE_DEFINE(rsp_buf, sizeof(*rsp) + sizeof(uint32_t));
+
+	rsp = net_buf_simple_add(&rsp_buf, sizeof(*rsp));
+	rsp->type = req->type;
+	rsp->result = sys_cpu_to_le16(BT_L2CAP_INFO_NOTSUPP);
 
 	if (IS_ENABLED(CONFIG_BT_L2CAP_RET_FC) &&
 	    sys_le16_to_cpu(req->type) == BT_L2CAP_INFO_FEAT_MASK) {
-		rsp.rsp.result = sys_cpu_to_le16(BT_L2CAP_INFO_SUCCESS);
-		rsp.mask = sys_cpu_to_le32(PEER_FEAT_STREAM);
-		len = sizeof(rsp);
+		rsp->result = sys_cpu_to_le16(BT_L2CAP_INFO_SUCCESS);
+		net_buf_simple_add_le32(&rsp_buf, PEER_FEAT_STREAM);
 	}
 
-	sig_send(BT_L2CAP_INFO_RSP, ident, &rsp, len);
+	sig_send(BT_L2CAP_INFO_RSP, ident, rsp_buf.data, rsp_buf.len);
 	(void)atomic_inc(&info_rsps);
 }
 
@@ -407,19 +405,27 @@ static uint16_t conf_req_flush_timeout(struct net_buf *buf)
 	return 0U;
 }
 
+static void conf_opt_flush_timeout_add(struct net_buf_simple *buf, uint16_t timeout)
+{
+	struct bt_l2cap_conf_opt_flush_timeout *to;
+	struct bt_l2cap_conf_opt *opt;
+
+	opt = net_buf_simple_add(buf, sizeof(*opt));
+	opt->type = BT_L2CAP_CONF_OPT_FLUSH_TIMEOUT;
+	opt->len = sizeof(*to);
+	to = net_buf_simple_add(buf, sizeof(*to));
+	to->timeout = sys_cpu_to_le16(timeout);
+}
+
 static void conf_req_handle(uint8_t ident, struct net_buf *buf)
 {
 	const struct bt_l2cap_conf_req *req;
-	struct {
-		struct bt_l2cap_conf_rsp rsp;
-		struct bt_l2cap_conf_opt opt;
-		struct bt_l2cap_conf_opt_flush_timeout to;
-	} __packed rsp = {
-		.rsp.result = sys_cpu_to_le16(BT_L2CAP_CONF_SUCCESS),
-	};
-	uint16_t len = sizeof(rsp.rsp);
+	struct bt_l2cap_conf_rsp *rsp;
 	unsigned int chan;
 	atomic_val_t n;
+
+	NET_BUF_SIMPLE_DEFINE(rsp_buf, sizeof(*rsp) + sizeof(struct bt_l2cap_conf_opt) +
+					       sizeof(struct bt_l2cap_conf_opt_flush_timeout));
 
 	req = net_buf_pull_mem(buf, sizeof(*req));
 	chan = sys_le16_to_cpu(req->dcid) - PEER_CID;
@@ -427,7 +433,10 @@ static void conf_req_handle(uint8_t ident, struct net_buf *buf)
 		return;
 	}
 
-	rsp.rsp.scid = sys_cpu_to_le16(host_cid[chan]);
+	rsp = net_buf_simple_add(&rsp_buf, sizeof(*rsp));
+	(void)memset(rsp, 0, sizeof(*rsp));
+	rsp->scid = sys_cpu_to_le16(host_cid[chan]);
+	rsp->result = sys_cpu_to_le16(BT_L2CAP_CONF_SUCCESS);
 
 	n = atomic_inc(&conf_reqs[chan]);
 	if (n < MAX_CONF_REQS) {
@@ -435,19 +444,13 @@ static void conf_req_handle(uint8_t ident, struct net_buf *buf)
 	}
 
 	if (n == 0 && peer_unaccept_timeout[chan] != 0U) {
-		rsp.rsp.result = sys_cpu_to_le16(BT_L2CAP_CONF_UNACCEPT);
-		rsp.opt.type = BT_L2CAP_CONF_OPT_FLUSH_TIMEOUT;
-		rsp.opt.len = sizeof(rsp.to);
-		rsp.to.timeout = sys_cpu_to_le16(peer_unaccept_timeout[chan]);
-		len = sizeof(rsp);
+		rsp->result = sys_cpu_to_le16(BT_L2CAP_CONF_UNACCEPT);
+		conf_opt_flush_timeout_add(&rsp_buf, peer_unaccept_timeout[chan]);
 	} else if (peer_success_timeout != 0U) {
-		rsp.opt.type = BT_L2CAP_CONF_OPT_FLUSH_TIMEOUT;
-		rsp.opt.len = sizeof(rsp.to);
-		rsp.to.timeout = sys_cpu_to_le16(peer_success_timeout);
-		len = sizeof(rsp);
+		conf_opt_flush_timeout_add(&rsp_buf, peer_success_timeout);
 	}
 
-	sig_send(BT_L2CAP_CONF_RSP, ident, &rsp, len);
+	sig_send(BT_L2CAP_CONF_RSP, ident, rsp_buf.data, rsp_buf.len);
 }
 
 static void disconn_req_handle(uint8_t ident, struct net_buf *buf)
