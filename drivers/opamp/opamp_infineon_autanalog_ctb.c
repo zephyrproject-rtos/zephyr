@@ -67,7 +67,7 @@ static int opamp_ifx_ctb_init(const struct device *dev)
 		.topology = (uint8_t)DT_INST_PROP(n, topology),                                    \
 	};                                                                                         \
                                                                                                \
-	DEVICE_DT_INST_DEFINE(n, &opamp_ifx_ctb_init, NULL, NULL, &opamp_ifx_ctb_config_##n,       \
+	DEVICE_DT_INST_DEFINE(n, opamp_ifx_ctb_init, NULL, NULL, &opamp_ifx_ctb_config_##n,        \
 			      POST_KERNEL, CONFIG_OPAMP_INFINEON_AUTANALOG_CTB_INIT_PRIORITY,      \
 			      &opamp_ifx_ctb_api);
 
