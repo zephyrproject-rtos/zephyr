@@ -76,6 +76,12 @@
 		clock-frequency = <DT_FREQ_M(24)>;
 	};
 
+	xtal: xtal-clock {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <DT_FREQ_M(24)>;
+	};
+
 	soc {
 		ranges;
 		#address-cells = <2>;
@@ -97,6 +103,13 @@
 			interrupt-controller;
 			#interrupt-cells = <4>;
 			status = "okay";
+		};
+
+		wdt: watchdog@ffd0f0d0 {
+			compatible = "amlogic,meson-gxbb-wdt";
+			reg = <0x0 0xffd0f0d0 0x0 0x10>;
+			clocks = <&xtal>;
+			status = "disabled";
 		};
 	};
 };
