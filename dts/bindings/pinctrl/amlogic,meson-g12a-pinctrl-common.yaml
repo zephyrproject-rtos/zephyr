@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+    description: Pin control register blocks for mux, drive strength, pull and pull-enable.
+
+  reg-names:
+    required: true
+    description: |
+      Must contain "mux", "ds", "pull", and "pull_enable" matching the entries in reg.
+
+child-binding:
+  description: Pin control state.
+
+  child-binding:
+    description: |
+      Pin group sharing bias and drive strength settings. Specify at most one
+      bias property; omitted properties leave hardware settings unchanged.
+
+    include:
+      - name: pincfg-node.yaml
+        property-allowlist:
+          - bias-disable
+          - bias-pull-down
+          - bias-pull-up
+          - drive-strength-microamp
+
+    properties:
+      pinmux:
+        type: array
+        required: true
+        min-len: 1
+        max: 0xfff
+        description: |
+          Pin selections encoded with MESON_G12A_PINMUX(bank, pin, func) or
+          predefined macros from <zephyr/dt-bindings/pinctrl/amlogic-meson-g12a-pinctrl.h>.
+          Pass bank as a bare identifier (for example AO or X); pin is
+          bank-local and function 0 selects GPIO. Every pin must belong to
+          this controller.
+
+      drive-strength-microamp:
+        enum: [500, 2500, 3000, 4000]
