@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2018 STMicroelectronics
+ * Copyright (c) 2026 Mario Paja
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -13,12 +14,14 @@
 #define STM32_I2S_DATA_FORMAT_32_BIT  LL_I2S_DATA_FORMAT_32_BIT
 #define STM32_I2S_CLOCK_POLARITY_HIGH LL_I2S_CLOCK_POLARITY_HIGH
 #define STM32_I2S_CLOCK_POLARITY_LOW  LL_I2S_CLOCK_POLARITY_LOW
+#define STM32_SPI_UDR_REGISTER_PATTERN LL_SPI_UNDERRUN_CONFIG_REGISTER_PATTERN
 #else /* CONFIG_STM32_HAL2 */
 #define STM32_I2S_DATA_FORMAT_16_BIT  LL_I2S_DATAFORMAT_16B
 #define STM32_I2S_DATA_FORMAT_24_BIT  LL_I2S_DATAFORMAT_24B
 #define STM32_I2S_DATA_FORMAT_32_BIT  LL_I2S_DATAFORMAT_32B
 #define STM32_I2S_CLOCK_POLARITY_HIGH LL_I2S_POLARITY_HIGH
 #define STM32_I2S_CLOCK_POLARITY_LOW  LL_I2S_POLARITY_LOW
+#define STM32_SPI_UDR_REGISTER_PATTERN LL_SPI_UDR_CONFIG_REGISTER_PATTERN
 #endif /* CONFIG_STM32_HAL2 */
 
 struct queue_item {
@@ -35,9 +38,10 @@ struct i2s_stm32_cfg {
 	void (*irq_config)(const struct device *dev);
 	bool master_clk_sel: 1;
 	bool ioswp: 1;
+	bool full_duplex: 1;
 };
 
-struct stream {
+struct i2s_stm32_stream {
 	int32_t state;
 	struct k_msgq *msgq;
 
@@ -54,14 +58,43 @@ struct stream {
 	void *mem_block;
 	bool last_block;
 	bool master;
-	int (*stream_start)(struct stream *, const struct device *dev);
-	void (*stream_disable)(struct stream *, const struct device *dev);
+	/*
+	 * Full duplex only: the direction uses the shared peripheral. It streams, waits for its
+	 * start, or ends the transfer of a dropped block.
+	 */
+	bool fd_in_use;
+	/* Full duplex only: started while the other direction runs, waits for its idle transfer */
+	bool fd_start_pending;
+	/* Full duplex only: dropped block whose transfer still runs, and its memory slab */
+	void *fd_dropped_block;
+	struct k_mem_slab *fd_dropped_slab;
+	/* Full duplex only: bytes of the transfer in flight, bytes since the last frame start */
+	uint32_t fd_xfer_bytes;
+	uint32_t fd_frame_offset;
+	int (*stream_start)(struct i2s_stm32_stream *stream, const struct device *dev);
+	void (*stream_disable)(struct i2s_stm32_stream *stream, const struct device *dev);
 };
 
 /* Device run time data */
 struct i2s_stm32_data {
-	struct stream rx;
-	struct stream tx;
+	struct i2s_stm32_stream rx;
+	struct i2s_stm32_stream tx;
+	/* Both directions are configured with the same clock, format and role */
+	bool fd_configured;
+	/* Stop the RX when the TX drain is done (DRAIN on I2S_DIR_BOTH) */
+	bool rx_stop_after_tx_drain;
+	/* The first direction of a joint start is armed, the peripheral is not enabled yet */
+	bool fd_joint_start;
+	/* The peripheral runs in full duplex mode, shared by both streams */
+	bool fd_active;
+	/* Bytes in one frame, and in one idle transfer, see i2s_stm32_fd_idle_dma_start() */
+	uint32_t fd_frame_bytes;
+	uint32_t fd_idle_bytes;
+	/* A drop on I2S_DIR_BOTH stops both directions at once */
+	bool fd_drop_both;
+	/* DMA source and target of an idle direction, see i2s_stm32_fd_idle_dma_start() */
+	uint32_t tx_idle_word;
+	uint32_t rx_idle_word;
 };
 
 static inline uint32_t ll_i2s_is_enabled(SPI_TypeDef *i2s)

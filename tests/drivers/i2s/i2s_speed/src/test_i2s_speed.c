@@ -715,6 +715,132 @@ ZTEST(drivers_i2s_speed_both_rxtx, test_i2s_dir_both_transfer_long_44100)
 	zassert_equal(num_verified, NUM_BLOCKS, "Invalid RX blocks received");
 }
 
+/* Left and right differ, so a frame with swapped channels cannot pass as a valid one */
+#define INDEP_L         0x1234
+#define INDEP_R         0x2345
+#define INDEP_TX_BLOCKS 3
+
+/*
+ * Read RX blocks and count the pattern frames. Each channel has to hold its pattern word or
+ * silence: a drop can cut a frame between its channels, a swap fails.
+ */
+static int read_indep_blocks(int blocks, int *pattern_frames)
+{
+	int16_t *block;
+	size_t size;
+	int ret = TC_PASS;
+
+	for (int n = 0; (n < blocks) && (ret == TC_PASS); n++) {
+		if (i2s_read(dev_i2s_rxtx, (void **)&block, &size) != 0) {
+			TC_PRINT("Failed to read RX block %d\n", n);
+			return -TC_FAIL;
+		}
+
+		for (int i = 0; i < SAMPLE_NO; i++) {
+			if ((block[2 * i] == INDEP_L) && (block[2 * i + 1] == INDEP_R)) {
+				(*pattern_frames)++;
+			} else if (((block[2 * i] != INDEP_L) && (block[2 * i] != 0)) ||
+				   ((block[2 * i + 1] != INDEP_R) && (block[2 * i + 1] != 0))) {
+				TC_PRINT("Bad frame %d of block %d: left %d, right %d\n", i, n,
+					 block[2 * i], block[2 * i + 1]);
+				ret = -TC_FAIL;
+				break;
+			}
+		}
+
+		k_mem_slab_free(&rx_0_mem_slab, block);
+	}
+
+	return ret;
+}
+
+/* Queue the pattern blocks for the TX */
+static void queue_indep_blocks(void)
+{
+	int16_t *block;
+
+	for (int n = 0; n < INDEP_TX_BLOCKS; n++) {
+		zassert_equal(k_mem_slab_alloc(&tx_0_mem_slab, (void **)&block, K_FOREVER), 0);
+		for (int i = 0; i < SAMPLE_NO; i++) {
+			block[2 * i] = INDEP_L;
+			block[2 * i + 1] = INDEP_R;
+		}
+		zassert_equal(i2s_write(dev_i2s_rxtx, block, BLOCK_SIZE), 0);
+	}
+}
+
+static void trigger_indep(enum i2s_dir dir, enum i2s_trigger_cmd cmd)
+{
+	zassert_equal(i2s_trigger(dev_i2s_rxtx, dir, cmd), 0, "trigger %d on direction %d failed",
+		      cmd, dir);
+}
+
+/**
+ * @brief RX and TX of one device with the same configuration, triggered separately.
+ *
+ * Each direction starts while the other one runs, so it has to begin on a frame boundary: the
+ * RX must never get a frame with swapped channels. The TX starts at different points of a
+ * frame, is dropped in the middle of a block, and the RX starts while the TX streams.
+ */
+ZTEST(drivers_i2s_speed_both_rxtx, test_i2s_independent_streams)
+{
+	int pattern = 0;
+
+	if (!IS_ENABLED(CONFIG_I2S_TEST_INDEPENDENT_STREAMS)) {
+		ztest_test_skip();
+		return;
+	}
+
+	zassert_equal(configure_stream(dev_i2s_rxtx, I2S_DIR_BOTH, 44100), TC_PASS);
+
+	trigger_indep(I2S_DIR_RX, I2S_TRIGGER_START);
+	zassert_equal(read_indep_blocks(2, &pattern), TC_PASS);
+	zassert_equal(pattern, 0, "Pattern frames before the TX started");
+
+	/* A frame lasts about 23 us */
+	for (int offset_us = 0; offset_us < 24; offset_us += 2) {
+		k_busy_wait(offset_us);
+		queue_indep_blocks();
+		trigger_indep(I2S_DIR_TX, I2S_TRIGGER_START);
+		trigger_indep(I2S_DIR_TX, I2S_TRIGGER_DRAIN);
+		pattern = 0;
+		zassert_equal(read_indep_blocks(INDEP_TX_BLOCKS + 3, &pattern), TC_PASS,
+			      "TX started after %d us", offset_us);
+		zassert_equal(pattern, INDEP_TX_BLOCKS * SAMPLE_NO,
+			      "Pattern frames with the TX started after %d us", offset_us);
+	}
+
+	/* Drop the TX once its data is on the line, then start it again */
+	queue_indep_blocks();
+	trigger_indep(I2S_DIR_TX, I2S_TRIGGER_START);
+	pattern = 0;
+	for (int n = 0; (n < INDEP_TX_BLOCKS + 2) && (pattern == 0); n++) {
+		zassert_equal(read_indep_blocks(1, &pattern), TC_PASS);
+	}
+	zassert_true(pattern > 0, "No pattern frame before the drop");
+	trigger_indep(I2S_DIR_TX, I2S_TRIGGER_DROP);
+	zassert_equal(read_indep_blocks(INDEP_TX_BLOCKS + 1, &pattern), TC_PASS);
+
+	queue_indep_blocks();
+	trigger_indep(I2S_DIR_TX, I2S_TRIGGER_START);
+	trigger_indep(I2S_DIR_TX, I2S_TRIGGER_DRAIN);
+	pattern = 0;
+	zassert_equal(read_indep_blocks(INDEP_TX_BLOCKS + 3, &pattern), TC_PASS);
+	zassert_equal(pattern, INDEP_TX_BLOCKS * SAMPLE_NO, "Pattern frames after the drop");
+
+	/* Start the RX while the TX streams */
+	trigger_indep(I2S_DIR_RX, I2S_TRIGGER_DROP);
+	queue_indep_blocks();
+	trigger_indep(I2S_DIR_TX, I2S_TRIGGER_START);
+	trigger_indep(I2S_DIR_RX, I2S_TRIGGER_START);
+	trigger_indep(I2S_DIR_TX, I2S_TRIGGER_DRAIN);
+	pattern = 0;
+	zassert_equal(read_indep_blocks(INDEP_TX_BLOCKS + 2, &pattern), TC_PASS);
+	zassert_true(pattern > 0, "No pattern frame with the RX started late");
+
+	trigger_indep(I2S_DIR_BOTH, I2S_TRIGGER_DROP);
+}
+
 static void *test_i2s_speed_configure(void)
 {
 	/* Check if I2S TX and I2S RX devices are ready. */
