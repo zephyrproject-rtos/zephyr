@@ -43,7 +43,8 @@ Hardware
 
   - BMI088 6-axis IMU
   - BMM150 Magnetometer
-  - Dual BMP388 Barometer
+  - BMP390 Barometer
+  - BMP388 Barometer
   - Dual ICM-42688 6-axis IMU
   - IST8310 3-axis Magnetometer
   - U-blox NEO-M8N GNSS module

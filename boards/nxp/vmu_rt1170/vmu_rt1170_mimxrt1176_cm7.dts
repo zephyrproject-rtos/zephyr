@@ -23,6 +23,10 @@
 		sw0 = &arming_button;
 		buzzer0 = &buzzer0;
 		mcuboot-button0 = &arming_button;
+		accel0 = &bmi08x_accel;
+		magn0 = &bmm150;
+		pressure-sensor = &bmp390;
+		6dof-motion-drdy0 = &icm42686_0;
 	};
 
 	chosen {
@@ -363,8 +367,8 @@
 	clock-frequency = <I2C_BITRATE_FAST>;
 	status = "okay";
 
-	bmp388_0: bmp388@76 {
-		compatible = "bosch,bmp388";
+	bmp390: bmp390@76 {
+		compatible = "bosch,bmp390";
 		reg = <0x76>;
 		int-gpios = <&gpio2 3 GPIO_ACTIVE_HIGH>;
 		odr = "50";
@@ -384,7 +388,7 @@
 		status = "okay";
 	};
 
-	bmp388_1: bmp388@77 {
+	bmp388: bmp388@77 {
 		compatible = "bosch,bmp388";
 		reg = <0x77>;
 		odr = "50";
