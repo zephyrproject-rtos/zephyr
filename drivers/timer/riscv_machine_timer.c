@@ -29,6 +29,28 @@ const int32_t z_sys_timer_irq_for_test = TIMER_IRQN;
 static uint32_t boot_hart_id;
 #endif
 
+/*
+ * mtime and mtimecmp are M-mode registers. Kernel threads run with mstatus.MPRV
+ * set and MPP = U when PMP is applied to them, and implementations may ignore
+ * loads and stores made with less than M-mode privilege. Clear MPRV around the
+ * accesses.
+ */
+static ALWAYS_INLINE unsigned long mmode_access_begin(void)
+{
+	if (IS_ENABLED(CONFIG_PMP_KERNEL_MODE_DYNAMIC)) {
+		return csr_read_clear(mstatus, MSTATUS_MPRV) & MSTATUS_MPRV;
+	}
+
+	return 0;
+}
+
+static ALWAYS_INLINE void mmode_access_end(unsigned long mprv)
+{
+	if (IS_ENABLED(CONFIG_PMP_KERNEL_MODE_DYNAMIC)) {
+		csr_set(mstatus, mprv);
+	}
+}
+
 static uintptr_t get_hart_mtimecmp(uint32_t hart_id)
 {
 	return (uintptr_t)MTIMECMP_REG + ((uintptr_t)hart_id * sizeof(uint64_t));
@@ -36,6 +58,8 @@ static uintptr_t get_hart_mtimecmp(uint32_t hart_id)
 
 static void set_hart_mtimecmp(uint32_t hart_id, uint64_t cycles)
 {
+	unsigned long mprv = mmode_access_begin();
+
 #if defined(CONFIG_64BIT) && !DT_INST_PROP(0, 32bit_mmio_mtimecmp)
 	*(volatile uint64_t *)get_hart_mtimecmp(hart_id) = cycles;
 #else
@@ -51,6 +75,8 @@ static void set_hart_mtimecmp(uint32_t hart_id, uint64_t cycles)
 	r[0] = (uint32_t)cycles;
 	r[1] = (uint32_t)(cycles >> 32);
 #endif
+
+	mmode_access_end(mprv);
 }
 
 static void set_mtimecmp(uint64_t cycles)
@@ -74,7 +100,12 @@ static void set_mtimecmp(uint64_t cycles)
 static uint64_t mtime(void)
 {
 #ifdef MTIME_REG
-	return *(volatile uint64_t *)MTIME_REG;
+	unsigned long mprv = mmode_access_begin();
+	uint64_t val = *(volatile uint64_t *)MTIME_REG;
+
+	mmode_access_end(mprv);
+
+	return val;
 #else
 	return csr_read(time);
 #endif
@@ -83,7 +114,12 @@ static uint64_t mtime(void)
 static uint32_t mtime_low(void)
 {
 #ifdef MTIME_REG
-	return *(volatile uint32_t *)MTIME_REG;
+	unsigned long mprv = mmode_access_begin();
+	uint32_t val = *(volatile uint32_t *)MTIME_REG;
+
+	mmode_access_end(mprv);
+
+	return val;
 #else
 	return csr_read(time);
 #endif
@@ -92,7 +128,12 @@ static uint32_t mtime_low(void)
 static uint32_t mtime_high(void)
 {
 #ifdef MTIME_REG
-	return *(volatile uint32_t *)(MTIME_REG + 4);
+	unsigned long mprv = mmode_access_begin();
+	uint32_t val = *(volatile uint32_t *)(MTIME_REG + 4);
+
+	mmode_access_end(mprv);
+
+	return val;
 #else
 	return csr_read(timeh);
 #endif
