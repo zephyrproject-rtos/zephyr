@@ -7844,10 +7844,10 @@ West:
   status: maintained
   maintainers:
     - HalfSweet
+    - jialonghao
   collaborators:
     - cameled
     - ck-telecom
-    - jialonghao
   files:
     - modules/hal_sifli/
   labels:
