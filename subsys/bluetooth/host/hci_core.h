@@ -653,6 +653,8 @@ struct bt_hci_cmd_state_set {
 	int bit;
 	/* Value to determine if enable or disable bit */
 	bool val;
+	/* Update to make after this one, or NULL */
+	const struct bt_hci_cmd_state_set *next;
 };
 
 /* Set command state related with the command buffer */
@@ -683,8 +685,9 @@ uint8_t bt_get_phy(uint8_t hci_phy);
  */
 int bt_get_df_cte_type(uint8_t hci_cte_type);
 
-int bt_le_create_conn(const struct bt_conn *conn);
+int bt_le_create_conn(struct bt_conn *conn);
 int bt_le_create_conn_cancel(void);
+int bt_le_create_conn_stop(void);
 int bt_le_create_conn_synced(const struct bt_conn *conn, const struct bt_le_ext_adv *adv,
 			     uint8_t subevent);
 
