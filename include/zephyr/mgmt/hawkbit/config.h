@@ -130,6 +130,7 @@ static inline int hawkbit_set_server_port(uint16_t port)
  * @param token Security token to set.
  * @retval 0 on success.
  * @retval -EAGAIN if probe is currently running.
+ * @retval -EINVAL if the token is too long.
  */
 static inline int hawkbit_set_ddi_security_token(char *token)
 {
