@@ -9,23 +9,21 @@ description: |
 
 compatible: "sitronix,st7735r"
 
-include: [mipi-dbi-spi-device.yaml, display-controller.yaml]
+include: "sitronix,st77xx-common.yaml"
 
 properties:
   x-offset:
-    type: int
     required: true
-    description: The column offset in pixels of the LCD to the controller memory
 
   y-offset:
-    type: int
     required: true
-    description: The row offset in pixels of the LCD to the controller memory
 
   madctl:
     type: int
-    default: 0x00
-    description: Memory Data Access Control
+    description: |
+      Raw memory data access control value. When present it is written as
+      is and rotation, the mirror, red-blue-swap and refresh properties are ignored.
+      Use those properties instead.
 
   colmod:
     type: int
@@ -106,9 +104,7 @@ properties:
 
   inversion-on:
     type: boolean
-    description: |
-      Enable Display Inversion
-      Make a drawing with the inverted color of the frame memory.
+    description: Use display-inversion instead.
 
   rgb-is-inverted:
     type: boolean
