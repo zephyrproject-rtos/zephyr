@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config ECHO_STOP_SETUP
+	bool "Quit while the listeners are in their setup"
+
+config ECHO_STOP_STUCK
+	bool "Stop with threads that do not end"
+
+source "samples/net/sockets/echo_server/Kconfig"
