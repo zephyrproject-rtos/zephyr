@@ -102,6 +102,14 @@ struct bt_cap_initiator_proc_param {
 			struct bt_bap_ep *ep;
 			const struct bt_audio_codec_cfg *codec_cfg;
 			bool connected;
+			/** Whether the Receiver Start Ready operation has been sent for this
+			 * stream. Source ASEs only transition to Streaming in response to that
+			 * operation, so unlike @ref in_progress, which is cleared as soon as the
+			 * ASE Control Point write completes, this stays set until the procedure
+			 * ends to prevent re-sending the operation while waiting for the ASE
+			 * Notification that follows it.
+			 */
+			bool started;
 		} start;
 		struct {
 			/** Codec Specific Capabilities Metadata count */
@@ -325,6 +333,9 @@ bool bt_cap_common_proc_is_active(void);
 bool bt_cap_common_proc_is_aborted(void);
 bool bt_cap_common_proc_all_handled(void);
 bool bt_cap_common_proc_is_done(void);
+#if defined(CONFIG_BT_CAP_INITIATOR_UNICAST)
+bool bt_cap_common_initiator_proc_ready_to_complete(void);
+#endif /* CONFIG_BT_CAP_INITIATOR_UNICAST */
 void bt_cap_common_abort_proc(struct bt_conn *conn, int err);
 bool bt_cap_common_conn_in_active_proc(const struct bt_conn *conn);
 bool bt_cap_common_stream_in_active_proc(const struct bt_cap_stream *cap_stream);

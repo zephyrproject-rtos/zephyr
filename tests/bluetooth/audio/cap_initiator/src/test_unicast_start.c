@@ -705,3 +705,144 @@ static ZTEST_F(cap_initiator_test_unicast_start, test_initiator_unicast_start_st
 				     codec_cfg->meta_len));
 	}
 }
+
+static ZTEST_F(cap_initiator_test_unicast_start,
+	       test_initiator_unicast_start_bidir_source_start_rejected)
+{
+	struct bt_cap_unicast_audio_start_stream_param *source_stream_param = NULL;
+	int err;
+
+	if (!IS_ENABLED(CONFIG_BT_BAP_UNICAST_CLIENT_ASE_SNK) ||
+	    !IS_ENABLED(CONFIG_BT_BAP_UNICAST_CLIENT_ASE_SRC)) {
+		ztest_test_skip();
+	}
+
+	ARRAY_FOR_EACH_PTR(fixture->audio_start_stream_params, stream_param) {
+		test_unicast_set_state(stream_param->stream, stream_param->member.member,
+				       stream_param->ep, &fixture->preset.codec_cfg,
+				       BT_BAP_EP_STATE_ENABLING);
+
+		if (source_stream_param == NULL && stream_param->ep->dir == BT_AUDIO_DIR_SOURCE) {
+			source_stream_param = stream_param;
+		}
+	}
+
+	zassert_not_null(source_stream_param, "Fixture has no Source ASE");
+
+	/* Reject the Source ASE's Receiver Start Ready once it is issued. The paired Sink
+	 * ASE(s) reach Streaming on their own without any CAP-issued operation, so if
+	 * completion of the aborted procedure is gated on proc_done_cnt == proc_initiated_cnt,
+	 * the Sink ASE(s) being counted done makes proc_done_cnt exceed proc_initiated_cnt
+	 * (which only counts the Source ASE's Receiver Start Ready), and the procedure never
+	 * completes.
+	 */
+	mock_bap_unicast_client_set_start_rsp_code(&source_stream_param->stream->bap_stream,
+						   BT_BAP_ASCS_RSP_CODE_INVALID_ASE_STATE);
+
+	err = bt_cap_initiator_unicast_audio_start(&fixture->audio_start_param);
+	zassert_equal(err, 0, "Unexpected return value %d", err);
+
+	zexpect_call_count("bt_cap_initiator_cb.unicast_start_complete_cb", 1,
+			   mock_cap_initiator_unicast_start_complete_cb_fake.call_count);
+	zassert_not_equal(0, mock_cap_initiator_unicast_start_complete_cb_fake.arg0_history[0],
+			 "Expected unicast_start_complete_cb to report an error");
+}
+
+static struct bt_bap_stream *race_test_sink_bap_stream;
+static size_t race_test_source_start_count;
+
+static void race_test_source_start_cb(struct bt_bap_stream *stream,
+				      enum bt_bap_ascs_rsp_code rsp_code,
+				      enum bt_bap_ascs_reason reason)
+{
+	ARG_UNUSED(rsp_code);
+	ARG_UNUSED(reason);
+
+	if (stream->ep->dir != BT_AUDIO_DIR_SOURCE) {
+		return;
+	}
+
+	race_test_source_start_count++;
+
+	if (race_test_source_start_count == 1U) {
+		/* Simulate the paired Sink ASE's own Streaming notification arriving while
+		 * the Source ASE's Receiver Start Ready response is still being processed:
+		 * this runs nested inside bt_bap_unicast_client_start(), before the Source
+		 * ASE's own state is updated and its started() callback is invoked.
+		 */
+		mock_bap_unicast_client_trigger_sink_started(race_test_sink_bap_stream);
+	}
+}
+
+static ZTEST_F(cap_initiator_test_unicast_start,
+	       test_initiator_unicast_start_bidir_source_start_not_duplicated)
+{
+	struct bt_cap_unicast_audio_start_stream_param ordered_stream_params[2];
+	struct bt_cap_unicast_audio_start_param start_param;
+	static struct bt_bap_unicast_client_cb race_cb = {
+		.start = race_test_source_start_cb,
+	};
+	struct bt_cap_unicast_audio_start_stream_param *sink_stream_param = NULL;
+	struct bt_cap_unicast_audio_start_stream_param *source_stream_param = NULL;
+	int err;
+
+	if (!IS_ENABLED(CONFIG_BT_BAP_UNICAST_CLIENT_ASE_SNK) ||
+	    !IS_ENABLED(CONFIG_BT_BAP_UNICAST_CLIENT_ASE_SRC)) {
+		ztest_test_skip();
+	}
+
+	ARRAY_FOR_EACH_PTR(fixture->audio_start_stream_params, stream_param) {
+		test_unicast_set_state(stream_param->stream, stream_param->member.member,
+				       stream_param->ep, &fixture->preset.codec_cfg,
+				       BT_BAP_EP_STATE_ENABLING);
+
+		if (sink_stream_param == NULL && stream_param->ep->dir == BT_AUDIO_DIR_SINK) {
+			sink_stream_param = stream_param;
+		} else if (source_stream_param == NULL &&
+			   stream_param->ep->dir == BT_AUDIO_DIR_SOURCE) {
+			source_stream_param = stream_param;
+		}
+	}
+
+	zassert_not_null(sink_stream_param, "Fixture has no Sink ASE");
+	zassert_not_null(source_stream_param, "Fixture has no Source ASE");
+
+	/* Order the Source ASE first so get_next_proc_param() dispatches its Receiver Start
+	 * Ready before the Sink ASE is ever offered, letting the injected start callback
+	 * above simulate the race precisely.
+	 */
+	ordered_stream_params[0] = *source_stream_param;
+	ordered_stream_params[1] = *sink_stream_param;
+
+	start_param = fixture->audio_start_param;
+	start_param.stream_params = ordered_stream_params;
+	start_param.count = ARRAY_SIZE(ordered_stream_params);
+
+	race_test_source_start_count = 0U;
+	race_test_sink_bap_stream = &sink_stream_param->stream->bap_stream;
+
+	mock_bap_unicast_client_set_defer_sink_started(true);
+
+	err = bt_bap_unicast_client_register_cb(&race_cb);
+	zassert_equal(err, 0, "Unexpected return value %d", err);
+
+	err = bt_cap_initiator_unicast_audio_start(&start_param);
+	zassert_equal(err, 0, "Unexpected return value %d", err);
+
+	(void)bt_bap_unicast_client_unregister_cb(&race_cb);
+	mock_bap_unicast_client_set_defer_sink_started(false);
+
+	/* The Source ASE's Receiver Start Ready must only be sent once, even though the
+	 * paired Sink ASE's own Streaming notification is processed while that response is
+	 * still in flight and re-triggers get_next_proc_param().
+	 */
+	zassert_equal(1U, race_test_source_start_count,
+		     "Receiver Start Ready sent %zu times for the Source ASE",
+		     race_test_source_start_count);
+
+	zexpect_call_count("bt_cap_initiator_cb.unicast_start_complete_cb", 1,
+			   mock_cap_initiator_unicast_start_complete_cb_fake.call_count);
+	zassert_equal(0, mock_cap_initiator_unicast_start_complete_cb_fake.arg0_history[0],
+		     "Unexpected error %d",
+		     mock_cap_initiator_unicast_start_complete_cb_fake.arg0_history[0]);
+}
