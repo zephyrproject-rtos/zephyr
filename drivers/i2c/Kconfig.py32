@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config I2C_PY32
+	bool "Puya PY32 I2C controller driver"
+	default y
+	depends on DT_HAS_PUYA_PY32_I2C_ENABLED
+	select I2C_TRANSFER_TIMEOUT_SUPPORTED
+	select PINCTRL
+	select RESET
+	help
+	  Enable polling controller transfers with 7-bit addresses at 100 or
+	  400 kHz. Repeated starts and fragmented buffers are supported.
+	  Each transfer must end with STOP. Target mode is not supported.
