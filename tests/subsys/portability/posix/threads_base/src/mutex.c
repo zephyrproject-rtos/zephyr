@@ -308,4 +308,81 @@ static void before(void *arg)
 	}
 }
 
+ZTEST(mutex, test_mutex_errorcheck)
+{
+	pthread_mutex_t m;
+	pthread_mutexattr_t attr;
+	const struct timespec past = {0};
+	int unlock_unlocked, lock, relock, trylock, timedlock, unlock, unlock_again;
+
+	zassert_ok(pthread_mutexattr_init(&attr));
+	zassert_ok(pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_ERRORCHECK));
+	zassert_ok(pthread_mutex_init(&m, &attr));
+	zassert_ok(pthread_mutexattr_destroy(&attr));
+
+	/* Collect the results first, so that a failure does not leak the mutex */
+	unlock_unlocked = pthread_mutex_unlock(&m);
+	lock = pthread_mutex_lock(&m);
+	relock = pthread_mutex_lock(&m);
+	trylock = pthread_mutex_trylock(&m);
+	timedlock = pthread_mutex_timedlock(&m, &past);
+	unlock = pthread_mutex_unlock(&m);
+	unlock_again = pthread_mutex_unlock(&m);
+	zassert_ok(pthread_mutex_destroy(&m));
+
+	zassert_ok(lock);
+	zassert_ok(unlock);
+
+	/* The caller does not own the mutex */
+	zassert_equal(unlock_unlocked, EPERM);
+	zassert_equal(unlock_again, EPERM);
+
+	/* Relocking is a deadlock, but trylock only reports a locked mutex */
+	zassert_equal(relock, EDEADLK);
+	zassert_equal(timedlock, EDEADLK);
+	zassert_equal(trylock, EBUSY);
+}
+
+static void *unlock_not_owner_entry(void *arg)
+{
+	return INT_TO_POINTER(pthread_mutex_unlock(arg));
+}
+
+static void test_mutex_unlock_not_owner(int type)
+{
+	pthread_t th;
+	pthread_mutex_t m;
+	pthread_mutexattr_t attr;
+	void *other = NULL;
+	int unlocked, created, joined = -1;
+
+	zassert_ok(pthread_mutexattr_init(&attr));
+	zassert_ok(pthread_mutexattr_settype(&attr, type));
+	zassert_ok(pthread_mutex_init(&m, &attr));
+	zassert_ok(pthread_mutexattr_destroy(&attr));
+
+	/* Not locked at all */
+	unlocked = pthread_mutex_unlock(&m);
+
+	/* Locked by this thread, unlocked by another one */
+	zassert_ok(pthread_mutex_lock(&m));
+	created = pthread_create(&th, NULL, unlock_not_owner_entry, &m);
+	if (created == 0) {
+		joined = pthread_join(th, &other);
+	}
+	zassert_ok(pthread_mutex_unlock(&m));
+	zassert_ok(pthread_mutex_destroy(&m));
+
+	zassert_ok(created);
+	zassert_ok(joined);
+	zassert_equal(unlocked, EPERM);
+	zassert_equal(POINTER_TO_INT(other), EPERM);
+}
+
+ZTEST(mutex, test_mutex_unlock_not_owner)
+{
+	test_mutex_unlock_not_owner(PTHREAD_MUTEX_ERRORCHECK);
+	test_mutex_unlock_not_owner(PTHREAD_MUTEX_RECURSIVE);
+}
+
 ZTEST_SUITE(mutex, NULL, NULL, before, NULL, NULL);

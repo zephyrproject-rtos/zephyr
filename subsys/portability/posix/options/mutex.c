@@ -204,7 +204,10 @@ handle_error:
  */
 int pthread_mutex_trylock(pthread_mutex_t *m)
 {
-	return acquire_mutex(m, K_NO_WAIT);
+	int ret = acquire_mutex(m, K_NO_WAIT);
+
+	/* A mutex that the caller already holds is locked, it is not a deadlock */
+	return (ret == EDEADLK) ? EBUSY : ret;
 }
 
 /**
@@ -283,7 +286,8 @@ int pthread_mutex_unlock(pthread_mutex_t *mu)
 	ret = k_mutex_unlock(m);
 	if (ret < 0) {
 		LOG_DBG("k_mutex_unlock() failed: %d", ret);
-		return -ret;
+		/* The mutex is either not locked or locked by another thread */
+		return EPERM;
 	}
 
 	__ASSERT_NO_MSG(ret == 0);
