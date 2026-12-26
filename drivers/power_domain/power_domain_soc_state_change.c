@@ -95,13 +95,16 @@ static int pd_suspend_children(const struct device *domain)
 	size_t count = 0;
 	const device_handle_t *handles = device_supported_handles_get(domain, &count);
 
-	if (IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME_ASYNC)) {
-		for (size_t i = 0; i < count; i++) {
-			const struct device *child = pd_child(domain, handles[i]);
+	for (size_t i = 0; i < count; i++) {
+		const struct device *child = pd_child(domain, handles[i]);
 
-			if (child != NULL && child->pm_base->state == PM_DEVICE_STATE_SUSPENDING) {
-				return -EBUSY;
-			}
+		if (child == NULL) {
+			continue;
+		}
+		if (pm_device_is_busy(child) || pm_device_wakeup_is_enabled(child) ||
+		    (IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME_ASYNC) &&
+		     child->pm_base->state == PM_DEVICE_STATE_SUSPENDING)) {
+			return -EBUSY;
 		}
 	}
 

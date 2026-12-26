@@ -37,17 +37,20 @@
 	test_dev_soc_state_change: test_dev_soc_state_change {
 		compatible = "test-device-pm";
 		power-domains = <&test_soc_state_domain>;
+		wakeup-source;
 		status = "okay";
 	};
 
 	test_dev_soc_state_change_1: test-dev-soc-state-change-1 {
 		compatible = "test-device-pm";
 		power-domains = <&test_soc_state_domain>;
+		wakeup-source;
 	};
 
 	test_dev_soc_state_change_2: test-dev-soc-state-change-2 {
 		compatible = "test-device-pm";
 		power-domains = <&test_soc_state_domain>;
+		wakeup-source;
 	};
 };
 
