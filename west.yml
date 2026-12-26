@@ -183,7 +183,7 @@ manifest:
       groups:
         - hal
     - name: hal_gigadevice
-      revision: 0d5f4f06e8119ceab2d001f7abac55e5ea80f4ae
+      revision: pull/46/head
       path: modules/hal/gigadevice
       groups:
         - hal
