@@ -55,4 +55,8 @@ configdefault GPIO_PCA_SERIES_INIT_PRIORITY
 configdefault GPIO_HOGS_INIT_PRIORITY
 	default 71 if GPIO_PCA_SERIES
 
+# Apply the CAN routing GPIO hogs before initializing the transceiver.
+configdefault CAN_TRANSCEIVER_INIT_PRIORITY
+	default 75 if CAN
+
 endif # SOC_MIMX9529_M7
