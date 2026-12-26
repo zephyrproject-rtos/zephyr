@@ -11,7 +11,6 @@
 #include <zephyr/irq.h>
 #include <zephyr/sys/clock.h>
 #include <zephyr/kernel.h>
-#include <zephyr/spinlock.h>
 #include <zephyr/drivers/syscon.h>
 
 #include "ti_dmtimer.h"
@@ -35,10 +34,6 @@ LOG_MODULE_REGISTER(ti_am654_timer, CONFIG_KERNEL_LOG_LEVEL);
 const int32_t z_sys_timer_irq_for_test = TIMER_IRQ_NUM;
 #endif
 
-#define CYC_PER_TICK ((uint32_t)(sys_clock_hw_cycles_per_sec() / CONFIG_SYS_CLOCK_TICKS_PER_SEC))
-
-#define MAX_TICKS ((k_ticks_t)(UINT32_MAX / CYC_PER_TICK) - 1)
-
 #define DEV_CFG(_dev)  ((const struct ti_dm_timer_config *)(_dev)->config)
 #define DEV_DATA(_dev) ((struct ti_dm_timer_data *)(_dev)->data)
 
@@ -48,126 +43,71 @@ struct ti_dm_timer_config {
 
 struct ti_dm_timer_data {
 	DEVICE_MMIO_NAMED_RAM(reg_base);
-	struct k_spinlock lock;
-	uint32_t last_cycle;
 };
 
 static const struct device *systick_timer_dev = DEVICE_DT_GET(SYSTEM_TIMER_NODE);
 
 #define TI_DM_TIMER_MASK(reg)  TI_DM_TIMER_##reg##_MASK
-#define TI_DM_TIMER_SHIFT(reg) TI_DM_TIMER_##reg##_SHIFT
 
-#define TI_DM_TIMER_READ(dev, reg) sys_read32(DEVICE_MMIO_GET(dev) + TI_DM_TIMER_##reg)
+#define TI_DM_TIMER_READ(dev, reg, bits)                                                           \
+	ti_dm_timer_read_masks(DEVICE_MMIO_GET(dev) + TI_DM_TIMER_##reg,                           \
+			       TI_DM_TIMER_MASK(reg##_##bits))
 #define TI_DM_TIMER_WRITE(dev, data, reg, bits)                                                    \
 	ti_dm_timer_write_masks(data, DEVICE_MMIO_GET(dev) + TI_DM_TIMER_##reg,                    \
-				TI_DM_TIMER_MASK(reg##_##bits), TI_DM_TIMER_SHIFT(reg##_##bits))
+				TI_DM_TIMER_MASK(reg##_##bits))
+#define TI_DM_TIMER_READ_RAW(dev, reg)                                  \
+	sys_read32(DEVICE_MMIO_GET(dev) + TI_DM_TIMER_##reg)
 #define TI_DM_TIMER_WRITE_RAW(dev, reg, val)                            \
 	sys_write32(val, DEVICE_MMIO_GET(dev) + TI_DM_TIMER_##reg)
 
-static void ti_dm_timer_write_masks(uint32_t data, uint32_t reg, uint32_t mask, uint32_t shift)
+static uint32_t ti_dm_timer_read_masks(uint32_t reg, uint32_t mask)
+{
+	return sys_read32(reg) & ~(mask);
+}
+
+static void ti_dm_timer_write_masks(uint32_t data, uint32_t reg, uint32_t mask)
 {
 	uint32_t reg_val;
 
 	reg_val = sys_read32(reg);
-	reg_val = (reg_val & ~(mask)) | (data << shift);
+	reg_val = (reg_val & ~(mask)) | FIELD_PREP(mask, data);
 	sys_write32(reg_val, reg);
 }
+
+/* A 32-bit free-running counter with equality-match compare register */
+#define TIMER_CORE_COUNTER_WIDTH 32
+#define TIMER_CORE_BACKEND_COMPARE_EXACT
+
+static inline uint32_t timer_driver_cycle_get(void)
+{
+	return TI_DM_TIMER_READ_RAW(systick_timer_dev, TCRR);
+}
+
+static inline void timer_driver_set_compare(uint64_t cycles)
+{
+	TI_DM_TIMER_WRITE_RAW(systick_timer_dev, TMAR, (uint32_t)cycles);
+
+	/* In posted mode, wait for TMAR to reach the timer clock domain so the
+	 * core's read-back of TCRR is ordered after it.
+	 */
+	while (TI_DM_TIMER_READ(systick_timer_dev, TWPS, W_PEND_TMAR) != 0U) {
+	}
+}
+
+#include "system_timer_generic.h"
 
 static void ti_dmtimer_isr(void *param)
 {
 	ARG_UNUSED(param);
 
-	struct ti_dm_timer_data *data = systick_timer_dev->data;
-
-	/* If no pending event */
-	if (!TI_DM_TIMER_READ(systick_timer_dev, IRQSTATUS)) {
-		return;
-	}
-
-	k_spinlock_key_t key = k_spin_lock(&data->lock);
-
-	uint32_t curr_cycle = TI_DM_TIMER_READ(systick_timer_dev, TCRR);
-	uint32_t delta_cycles = curr_cycle - data->last_cycle;
-	uint32_t delta_ticks = delta_cycles / CYC_PER_TICK;
-
-	data->last_cycle = curr_cycle;
-
 	/* ACK match interrupt */
 	TI_DM_TIMER_WRITE(systick_timer_dev, 1, IRQSTATUS, MAT_IT_FLAG);
 
-	if (!IS_ENABLED(CONFIG_TICKLESS_KERNEL)) {
-		/* Setup next match time */
-		uint64_t next_cycle = curr_cycle + CYC_PER_TICK;
-
-		TI_DM_TIMER_WRITE(systick_timer_dev, next_cycle, TMAR, COMPARE_VALUE);
-	}
-
-	k_spin_unlock(&data->lock, key);
-
-	sys_clock_announce(delta_ticks);
-}
-
-void sys_clock_set_timeout(uint32_t ticks, bool idle)
-{
-	ARG_UNUSED(idle);
-
-	struct ti_dm_timer_data *data = systick_timer_dev->data;
-
-	if (!IS_ENABLED(CONFIG_TICKLESS_KERNEL)) {
-		/* Not supported on tickful kernels */
-		return;
-	}
-
-	ticks = CLAMP(ticks, 1, MAX_TICKS);
-
-	k_spinlock_key_t key = k_spin_lock(&data->lock);
-
-	/* Setup next match time */
-	uint32_t curr_cycle = TI_DM_TIMER_READ(systick_timer_dev, TCRR);
-	uint32_t next_cycle = curr_cycle + (ticks * CYC_PER_TICK);
-
-	TI_DM_TIMER_WRITE(systick_timer_dev, next_cycle, TMAR, COMPARE_VALUE);
-
-	k_spin_unlock(&data->lock, key);
-}
-
-uint32_t sys_clock_cycle_get_32(void)
-{
-	struct ti_dm_timer_data *data = systick_timer_dev->data;
-
-	k_spinlock_key_t key = k_spin_lock(&data->lock);
-
-	uint32_t curr_cycle = TI_DM_TIMER_READ(systick_timer_dev, TCRR);
-
-	k_spin_unlock(&data->lock, key);
-
-	return curr_cycle;
-}
-
-unsigned int sys_clock_elapsed(void)
-{
-	struct ti_dm_timer_data *data = systick_timer_dev->data;
-
-	if (!IS_ENABLED(CONFIG_TICKLESS_KERNEL)) {
-		/* Always return 0 for tickful kernel system */
-		return 0;
-	}
-
-	k_spinlock_key_t key = k_spin_lock(&data->lock);
-
-	uint32_t curr_cycle = TI_DM_TIMER_READ(systick_timer_dev, TCRR);
-	uint32_t delta_cycles = curr_cycle - data->last_cycle;
-	uint32_t delta_ticks = delta_cycles / CYC_PER_TICK;
-
-	k_spin_unlock(&data->lock, key);
-
-	return delta_ticks;
+	timer_core_announce();
 }
 
 static int sys_clock_driver_init(void)
 {
-	struct ti_dm_timer_data *data;
-
 #if DT_NODE_HAS_STATUS_OKAY(CLKSEL_SYSCON)
 	int rv;
 
@@ -176,10 +116,6 @@ static int sys_clock_driver_init(void)
 		LOG_WRN("failed to set timer's source via clksel");
 	}
 #endif
-
-	data = systick_timer_dev->data;
-
-	data->last_cycle = 0;
 
 	DEVICE_MMIO_NAMED_MAP(systick_timer_dev, reg_base, K_MEM_CACHE_NONE);
 
@@ -194,8 +130,8 @@ static int sys_clock_driver_init(void)
 	/* Load timer load value */
 	TI_DM_TIMER_WRITE(systick_timer_dev, 0, TLDR, LOAD_VALUE);
 
-	/* Load timer compare value */
-	TI_DM_TIMER_WRITE(systick_timer_dev, CYC_PER_TICK, TMAR, COMPARE_VALUE);
+	/* Seed the core's baseline and arm the first tick while the counter is stopped */
+	timer_core_init();
 
 	/* Start the timer in autoreload and compare mode, with the prescaler disabled */
 	TI_DM_TIMER_WRITE_RAW(systick_timer_dev, TCLR,
