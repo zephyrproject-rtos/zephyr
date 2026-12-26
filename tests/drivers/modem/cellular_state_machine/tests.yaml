@@ -19,3 +19,28 @@ tests:
       - CONFIG_MODEM_LOG_LEVEL_DBG=y
       - CONFIG_MODEM_CELLULAR_ON_DEMAND_CONNECT=y
       - CONFIG_MODEM_DEDICATED_WORKQUEUE_STACK_SIZE=4096
+  drivers.modem.cellular.state_machine.end_session.deactivate:
+    extra_args:
+      - DTC_OVERLAY_FILE=on_demand.overlay
+    extra_configs:
+      - CONFIG_MODEM_CELLULAR_ON_DEMAND_CONNECT=y
+      - CONFIG_MODEM_CELLULAR_HANGUP_DEACTIVATE=y
+      - CONFIG_MODEM_CELLULAR_DETACH_ON_POWER_OFF=y
+      - CONFIG_MODEM_CELLULAR_STATS=y
+      - CONFIG_MODEM_DEDICATED_WORKQUEUE_STACK_SIZE=4096
+  drivers.modem.cellular.state_machine.end_session.detach:
+    extra_args:
+      - DTC_OVERLAY_FILE="on_demand.overlay;vendor_session_scripts.overlay"
+    extra_configs:
+      - CONFIG_MODEM_CELLULAR_ON_DEMAND_CONNECT=y
+      - CONFIG_MODEM_CELLULAR_HANGUP_DETACH=y
+      - CONFIG_MODEM_CELLULAR_DETACH_ON_POWER_OFF=y
+      - CONFIG_MODEM_DEDICATED_WORKQUEUE_STACK_SIZE=4096
+  drivers.modem.cellular.state_machine.end_session.default_pdp_ctx:
+    extra_args:
+      - DTC_OVERLAY_FILE="on_demand.overlay;default_pdp_ctx.overlay"
+    extra_configs:
+      - CONFIG_MODEM_CELLULAR_ON_DEMAND_CONNECT=y
+      - CONFIG_MODEM_CELLULAR_HANGUP_DEACTIVATE=y
+      - CONFIG_MODEM_CELLULAR_DETACH_ON_POWER_OFF=y
+      - CONFIG_MODEM_DEDICATED_WORKQUEUE_STACK_SIZE=4096
