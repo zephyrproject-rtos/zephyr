@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Anastasios Kaltakis
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  drivers.usb.uhc_virtual:
+    tags:
+      - drivers
+      - usb
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+      - qemu_cortex_m3
+      - mps2/an385
+    integration_platforms:
+      - native_sim
