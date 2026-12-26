@@ -1,0 +1,6 @@
+shield:
+  name: st_evl6470
+  full_name: EVL6470 dSPIN evaluation board
+  vendor: st
+  supported_features:
+    - stepper
