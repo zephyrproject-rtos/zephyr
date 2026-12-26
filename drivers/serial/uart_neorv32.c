@@ -50,6 +50,9 @@ LOG_MODULE_REGISTER(uart_neorv32, CONFIG_UART_LOG_LEVEL);
 #define NEORV32_UART_DATA_RX_FIFO_SIZE GENMASK(11, 8)
 #define NEORV32_UART_DATA_TX_FIFO_SIZE GENMASK(15, 12)
 
+/* Longest wait for the transmitter to finish before suspending */
+#define NEORV32_UART_SUSPEND_TIMEOUT_US 100000U
+
 struct neorv32_uart_config {
 	const struct device *syscon;
 	uint32_t feature_mask;
@@ -429,11 +432,23 @@ static int neorv32_uart_pm_action(const struct device *dev,
 	uint32_t ctrl;
 	int rv = 0;
 
+	if (action == PM_DEVICE_ACTION_SUSPEND) {
+		/* The remote device can hold off the transmitter if flow control is enabled */
+		(void)WAIT_FOR((neorv32_uart_read_ctrl(dev) & NEORV32_UART_CTRL_TX_BUSY) == 0U,
+			       NEORV32_UART_SUSPEND_TIMEOUT_US, NULL);
+	}
+
 	key = k_spin_lock(&data->lock);
 	ctrl = neorv32_uart_read_ctrl(dev);
 
 	switch (action) {
 	case PM_DEVICE_ACTION_SUSPEND:
+		/* Disabling the transmitter clears the TX FIFO */
+		if ((ctrl & NEORV32_UART_CTRL_TX_BUSY) != 0U) {
+			rv = -EBUSY;
+			break;
+		}
+
 		ctrl &= ~(NEORV32_UART_CTRL_EN);
 		break;
 	case PM_DEVICE_ACTION_RESUME:
@@ -443,7 +458,7 @@ static int neorv32_uart_pm_action(const struct device *dev,
 		rv = -ENOTSUP;
 	}
 
-	if (rv != -ENOTSUP) {
+	if (rv == 0) {
 		neorv32_uart_write_ctrl(dev, ctrl);
 	}
 	k_spin_unlock(&data->lock, key);
