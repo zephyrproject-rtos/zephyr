@@ -44,13 +44,29 @@ class GdbStub_ARM_CortexM(GdbStub):
 
     GDB_G_PKT_NUM_REGS = 17
 
+    # The classic AArch32 layout has f0-f7 (12 bytes each) and fps before CPSR.
+    GDB_G_PKT_A_PROFILE_FPA_BYTES = 8 * 12 + 4
+
     def __init__(self, logfile, elffile):
         super().__init__(logfile=logfile, elffile=elffile)
         self.registers = None
         self.gdb_signal = self.GDB_SIGNAL_DEFAULT
         self.callee_saved_offset = None
+        self.is_a_r_profile = self._is_a_r_profile(elffile)
 
         self.parse_arch_data_block()
+
+    @staticmethod
+    def _is_a_r_profile(elffile):
+        """Check whether the ELF selects the A- or R-profile register layout."""
+        section = elffile.elf.get_section_by_name(".ARM.attributes")
+        if section is not None:
+            for subsection in section.iter_subsections():
+                for subsubsection in subsection.iter_subsubsections():
+                    for attribute in subsubsection.iter_attributes():
+                        if attribute.tag == "TAG_CPU_ARCH_PROFILE":
+                            return attribute.value in (ord("A"), ord("R"))
+        return False
 
     def parse_arch_data_block(self):
         arch_data_blk = self.logfile.get_arch_data()['data']
@@ -97,6 +113,10 @@ class GdbStub_ARM_CortexM(GdbStub):
         pkt = b''
 
         while idx < self.GDB_G_PKT_NUM_REGS:
+            if self.is_a_r_profile and idx == RegNum.XPSR:
+                # FPA registers are not captured; the saved PSR is CPSR on A/R.
+                pkt += b'x' * (self.GDB_G_PKT_A_PROFILE_FPA_BYTES * 2)
+
             if idx in registers:
                 bval = struct.pack(reg_fmt, registers[idx])
                 pkt += binascii.hexlify(bval)
