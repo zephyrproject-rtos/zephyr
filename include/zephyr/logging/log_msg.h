@@ -268,16 +268,21 @@ enum z_log_msg_mode {
 	(IS_ENABLED(CONFIG_LOG_MSG_APPEND_RO_STRING_LOC) ? \
 	 CBPRINTF_PACKAGE_ADD_RO_STR_POS : 0))
 
+/* During test fill with 0's to simplify message comparison. */
+static ALWAYS_INLINE void z_log_msg_test_clear(void *ptr, size_t len)
+{
+	if (IS_ENABLED(CONFIG_LOG_TEST_CLEAR_MESSAGE_SPACE)) {
+		(void)memset(ptr, 0, len);
+	}
+}
+
 #ifdef CONFIG_LOG_USE_VLA
 #define Z_LOG_MSG_ON_STACK_ALLOC(ptr, len) \
 	long long _ll_buf[DIV_ROUND_UP(len, sizeof(long long))]; \
 	long double _ld_buf[DIV_ROUND_UP(len, sizeof(long double))]; \
 	(ptr) = (sizeof(long double) == Z_LOG_MSG_ALIGNMENT) ? \
 			(struct log_msg *)_ld_buf : (struct log_msg *)_ll_buf; \
-	if (IS_ENABLED(CONFIG_LOG_TEST_CLEAR_MESSAGE_SPACE)) { \
-		/* During test fill with 0's to simplify message comparison */ \
-		memset((ptr), 0, (len)); \
-	}
+	z_log_msg_test_clear((ptr), (len))
 #else /* Z_LOG_MSG_USE_VLA */
 /* When VLA cannot be used we need to trick compiler a bit and create multiple
  * fixed size arrays and take the smallest one that will fit the message.
@@ -285,33 +290,30 @@ enum z_log_msg_mode {
  * to vla case, rounded to the size of the used buffer.
  */
 #define Z_LOG_MSG_ON_STACK_ALLOC(ptr, len) \
-	long long _ll_buf32[32 / sizeof(long long)]; \
-	long long _ll_buf48[48 / sizeof(long long)]; \
-	long long _ll_buf64[64 / sizeof(long long)]; \
-	long long _ll_buf128[128 / sizeof(long long)]; \
-	long long _ll_buf256[256 / sizeof(long long)]; \
-	long double _ld_buf32[32 / sizeof(long double)]; \
-	long double _ld_buf48[48 / sizeof(long double)]; \
-	long double _ld_buf64[64 / sizeof(long double)]; \
-	long double _ld_buf128[128 / sizeof(long double)]; \
-	long double _ld_buf256[256 / sizeof(long double)]; \
+	long long _ll_buf32[32U / sizeof(long long)]; \
+	long long _ll_buf48[48U / sizeof(long long)]; \
+	long long _ll_buf64[64U / sizeof(long long)]; \
+	long long _ll_buf128[128U / sizeof(long long)]; \
+	long long _ll_buf256[256U / sizeof(long long)]; \
+	long double _ld_buf32[32U / sizeof(long double)]; \
+	long double _ld_buf48[48U / sizeof(long double)]; \
+	long double _ld_buf64[64U / sizeof(long double)]; \
+	long double _ld_buf128[128U / sizeof(long double)]; \
+	long double _ld_buf256[256U / sizeof(long double)]; \
 	if (sizeof(long double) == Z_LOG_MSG_ALIGNMENT) { \
-		ptr = (len > 128) ? (struct log_msg *)_ld_buf256 : \
-			((len > 64) ? (struct log_msg *)_ld_buf128 : \
-			((len > 48) ? (struct log_msg *)_ld_buf64 : \
-			((len > 32) ? (struct log_msg *)_ld_buf48 : \
+		(ptr) = ((len) > 128U) ? (struct log_msg *)_ld_buf256 : \
+			(((len) > 64U) ? (struct log_msg *)_ld_buf128 : \
+			(((len) > 48U) ? (struct log_msg *)_ld_buf64 : \
+			(((len) > 32U) ? (struct log_msg *)_ld_buf48 : \
 				      (struct log_msg *)_ld_buf32)));\
 	} else { \
-		ptr = (len > 128) ? (struct log_msg *)_ll_buf256 : \
-			((len > 64) ? (struct log_msg *)_ll_buf128 : \
-			((len > 48) ? (struct log_msg *)_ll_buf64 : \
-			((len > 32) ? (struct log_msg *)_ll_buf48 : \
+		(ptr) = ((len) > 128U) ? (struct log_msg *)_ll_buf256 : \
+			(((len) > 64U) ? (struct log_msg *)_ll_buf128 : \
+			(((len) > 48U) ? (struct log_msg *)_ll_buf64 : \
+			(((len) > 32U) ? (struct log_msg *)_ll_buf48 : \
 				      (struct log_msg *)_ll_buf32)));\
 	} \
-	if (IS_ENABLED(CONFIG_LOG_TEST_CLEAR_MESSAGE_SPACE)) { \
-		/* During test fill with 0's to simplify message comparison */ \
-		memset((ptr), 0, (len)); \
-	}
+	z_log_msg_test_clear((ptr), (len))
 #endif /* Z_LOG_MSG_USE_VLA */
 
 #define Z_LOG_MSG_ALIGN_OFFSET \
@@ -345,10 +347,10 @@ enum z_log_msg_mode {
 	COND_CODE_1(UTIL_CAT(_LOG_MSG_SIMPLE_XXXX, NUM_VA_ARGS_LESS_1(__VA_ARGS__)), (1), (0))
 
 /* Set of marcos used to determine if arguments type allows simplified message creation mode. */
-#define LOG_MSG_SIMPLE_ARG_TYPE_CHECK_0(fmt) 1
+#define LOG_MSG_SIMPLE_ARG_TYPE_CHECK_0(fmt) true
 #define LOG_MSG_SIMPLE_ARG_TYPE_CHECK_1(fmt, arg) Z_CBPRINTF_IS_WORD_NUM(arg)
 #define LOG_MSG_SIMPLE_ARG_TYPE_CHECK_2(fmt, arg0, arg1) \
-	Z_CBPRINTF_IS_WORD_NUM(arg0) && Z_CBPRINTF_IS_WORD_NUM(arg1)
+	(Z_CBPRINTF_IS_WORD_NUM(arg0) && Z_CBPRINTF_IS_WORD_NUM(arg1))
 
 /** brief Determine if string arguments types allow to use simplified message creation mode.
  *
@@ -366,13 +368,13 @@ enum z_log_msg_mode {
  *
  * @param ... String with arguments.
  *
- * @retval 1 if message qualifies.
- * @retval 0 if message does not qualify.
+ * @retval true if message qualifies.
+ * @retval false if message does not qualify.
  */
 #define LOG_MSG_SIMPLE_CHECK(...) \
-	COND_CODE_1(CONFIG_64BIT, (0), (\
+	COND_CODE_1(CONFIG_64BIT, (false), (\
 		COND_CODE_1(LOG_MSG_SIMPLE_ARG_CNT_CHECK(__VA_ARGS__), ( \
-				LOG_MSG_SIMPLE_ARG_TYPE_CHECK(__VA_ARGS__)), (0))))
+				LOG_MSG_SIMPLE_ARG_TYPE_CHECK(__VA_ARGS__)), (false))))
 
 /* Helper macro for handing log with one argument. Macro casts the first argument to uint32_t. */
 #define Z_LOG_MSG_SIMPLE_CREATE_1(_source, _level, ...) \
@@ -432,12 +434,25 @@ enum z_log_msg_mode {
 		LOG_MSG_SIMPLE_FUNC(_source, _level, __VA_ARGS__); \
 	))
 
+/** @brief Check if the format string of a log message is NULL.
+ *
+ * Like is_null_no_warn(), for a pointer to constant data.
+ *
+ * @param fmt Format string.
+ *
+ * @return true if @p fmt is NULL, false otherwise.
+ */
+static ALWAYS_INLINE bool z_log_fmt_is_null(const void *fmt)
+{
+	return fmt == NULL;
+}
+
 #define Z_LOG_MSG_STACK_CREATE(_cstr_cnt, _domain_id, _source, _level, _data, _dlen, ...) \
 do { \
 	int _plen; \
 	uint32_t _options = Z_LOG_MSG_CBPRINTF_FLAGS(_cstr_cnt) | \
 			  CBPRINTF_PACKAGE_ADD_RW_STR_POS; \
-	if (is_null_no_warn((void *)GET_ARG_N(1, __VA_ARGS__))) { \
+	if (z_log_fmt_is_null((const void *)(GET_ARG_N(1, __VA_ARGS__)))) { \
 		_plen = 0; \
 	} else { \
 		CBPRINTF_STATIC_PACKAGE(NULL, 0, _plen, Z_LOG_MSG_ALIGN_OFFSET, _options, \
@@ -461,7 +476,7 @@ do { \
 	} \
 	struct log_msg_desc _desc = \
 		Z_LOG_MSG_DESC_INITIALIZER(_domain_id, _level, \
-					   (uint32_t)_plen, _dlen); \
+					   (uint16_t)_plen, _dlen); \
 	LOG_MSG_DBG("creating message on stack: package len: %d, data len: %d\n", \
 			_plen, (int)(_dlen)); \
 	z_log_msg_static_create((const void *)(_source), _desc, _msg->data, (_data)); \
@@ -476,7 +491,7 @@ do { \
 	size_t _msg_wlen = Z_LOG_MSG_ALIGNED_WLEN(_plen, 0); \
 	struct log_msg *_msg = z_log_msg_alloc(_msg_wlen); \
 	struct log_msg_desc _desc = \
-		Z_LOG_MSG_DESC_INITIALIZER(_domain_id, _level, (uint32_t)_plen, 0); \
+		Z_LOG_MSG_DESC_INITIALIZER(_domain_id, _level, (uint16_t)_plen, 0); \
 	LOG_MSG_DBG("creating message zero copy: package len: %d, msg: %p\n", \
 			_plen, _msg); \
 	if (_msg) { \
@@ -633,7 +648,7 @@ do { \
 	Z_LOG_MSG_STR_VAR(_fmt, ##__VA_ARGS__); \
 	bool has_rw_str = CBPRINTF_MUST_RUNTIME_PACKAGE( \
 					Z_LOG_MSG_CBPRINTF_FLAGS(_cstr_cnt), \
-					__VA_ARGS__); \
+					__VA_ARGS__) != 0; \
 	if (IS_ENABLED(CONFIG_LOG_SPEED) && (_try_0cpy) && ((_dlen) == 0) && !has_rw_str) {\
 		LOG_MSG_DBG("create zero-copy message\n");\
 		Z_LOG_MSG_SIMPLE_CREATE(_cstr_cnt, _domain_id, _source, \
@@ -853,7 +868,7 @@ static inline bool z_log_item_is_msg(const union log_msg_generic *msg)
  */
 static inline uint32_t log_msg_get_total_wlen(const struct log_msg_desc desc)
 {
-	return Z_LOG_MSG_ALIGNED_WLEN(desc.package_len, desc.data_len);
+	return (uint32_t)Z_LOG_MSG_ALIGNED_WLEN(desc.package_len, desc.data_len);
 }
 
 /** @brief Get length of the compressed log message.
