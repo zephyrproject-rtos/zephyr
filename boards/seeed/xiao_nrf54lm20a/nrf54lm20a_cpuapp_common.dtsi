@@ -31,10 +31,6 @@
 	status = "okay";
 };
 
-&hfpll {
-	clock-frequency = <DT_FREQ_M(128)>;
-};
-
 &lfxo {
 	load-capacitors = "internal";
 	load-capacitance-femtofarad = <17000>;

@@ -20,11 +20,5 @@ CONFIG_GPIO=y
 # Disable TFM BL2 since it is not supported
 CONFIG_TFM_BL2=n
 
-# The oscillators are configured as secure and cannot be configured
-# from the non secure application directly. This needs to be set
-# otherwise nrfx will try to configure them, resulting in a bus
-# fault.
-CONFIG_NRF_SKIP_CLOCK_CONFIG=y
-
 CONFIG_TFM_SECURE_UART=n
 CONFIG_TFM_LOG_LEVEL_SILENCE=y
