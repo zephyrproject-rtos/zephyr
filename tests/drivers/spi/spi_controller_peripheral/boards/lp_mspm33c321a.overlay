@@ -1,0 +1,52 @@
+/*
+ * Copyright (c) 2026 Texas Instruments Incorporated
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/*
+ * Wiring:
+ *   Controller (UC2)          Peripheral (UC13_0)
+ *   PB18 SCLK         <->     PB8 SCLK
+ *   PB17 PICO         <->     PB9 PICO
+ *   PB19 POCI         <->     PB5 POCI
+ *   PC2 CS (GPIO)     -->     PB4 CS0
+ */
+
+/* Controller SCLK needs its input buffer for the SCLK pad loopback (TRM) */
+&uc2_sclk_pb18 {
+	input-enable;
+};
+
+/* Peripheral SCLK, PICO and CS0 are inputs */
+&uc13_0_sclk_pb8 {
+	input-enable;
+};
+
+&uc13_0_pico_pb9 {
+	input-enable;
+};
+
+&uc13_0_cs0_pb4 {
+	input-enable;
+};
+
+&unicomm2_spi {
+	pinctrl-0 = <&uc2_sclk_pb18 &uc2_pico_pb17 &uc2_poci_pb19>;
+	pinctrl-names = "default";
+	cs-gpios = <&gpioc 2 GPIO_ACTIVE_LOW>;
+	status = "okay";
+
+	dut_spi_dt: test-spi-dev@0 {
+		compatible = "vnd,spi-device";
+		reg = <0>;
+		spi-max-frequency = <DT_FREQ_M(1)>;
+	};
+};
+
+dut_spis: &unicomm13_0_spi {
+	pinctrl-0 = <&uc13_0_sclk_pb8 &uc13_0_pico_pb9 &uc13_0_poci_pb5 &uc13_0_cs0_pb4>;
+	pinctrl-names = "default";
+	status = "okay";
+};
