@@ -1,0 +1,33 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <mem.h>
+#include <nuvoton/cm303x.dtsi>
+
+/ {
+	soc {
+		fmc: flash-controller@4000c000 {
+			ranges;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			flash0: flash@0 {
+				reg = <0 DT_SIZE_K(512)>;
+				ranges = <0x0 0x0 DT_SIZE_K(512)>;
+				#address-cells = <1>;
+				#size-cells = <1>;
+			};
+		};
+	};
+
+	sram0: memory@20000000 {
+		compatible = "mmio-sram";
+		reg = <0x20000000 DT_SIZE_K(320)>;
+	};
+};
+
+/* LQFP128 with USB: PD0 through PD7 are not bonded as GPIO. */
+&gpiod {
+	gpio-reserved-ranges = <0 8>;
+};
