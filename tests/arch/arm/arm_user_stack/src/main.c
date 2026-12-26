@@ -26,8 +26,17 @@ k_tid_t low_tid, hi_tid;
 struct k_timer timer;
 volatile ZTEST_BMEM uint64_t hi_thread_runs, test_completed;
 
+static K_THREAD_STACK_ARRAY_DEFINE(high_sp_stks, 2, 1024);
+static struct k_thread high_sp_th;
+static volatile unsigned int high_sp_reason;
+
 void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf *pEsf)
 {
+	if (k_current_get() == &high_sp_th) {
+		high_sp_reason = reason;
+		return;
+	}
+
 	test_completed = 1;
 	k_timer_stop(&timer);
 	ztest_test_pass();
@@ -126,6 +135,39 @@ ZTEST(arm_user_stack_test, test_arm_user_stack_corruption)
 
 	k_thread_join(&th0, K_FOREVER);
 	k_thread_join(&th1, K_FOREVER);
+}
+
+static void high_sp_fn(void *arg1, void *arg2, void *arg3)
+{
+#ifdef CONFIG_FPU_SHARING
+	/* Give the SVC below an FP context to stack */
+	__asm__ volatile("vmov s0, %0" ::"r"(1));
+#endif
+	/* The next stack in the array is above this thread's stack and not
+	 * accessible to it. The SVC fails to stack its exception frame there.
+	 */
+	__asm__ volatile("mov sp, %0;"
+			 "svc 3;" ::"r"(K_THREAD_STACK_BUFFER(high_sp_stks[1]) +
+					K_THREAD_STACK_SIZEOF(high_sp_stks[1])));
+}
+
+ZTEST(arm_user_stack_test, test_arm_user_sp_above_stack)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_USERSPACE);
+
+	high_sp_reason = UINT_MAX;
+	k_thread_create(&high_sp_th, high_sp_stks[0], K_THREAD_STACK_SIZEOF(high_sp_stks[0]),
+			high_sp_fn, NULL, NULL, NULL, -1,
+#ifdef CONFIG_FPU_SHARING
+			K_USER | K_FP_REGS,
+#else
+			K_USER,
+#endif
+			K_NO_WAIT);
+	k_thread_join(&high_sp_th, K_FOREVER);
+
+	zassert_equal(high_sp_reason, K_ERR_STACK_CHK_FAIL, "fatal error reason %u",
+		      high_sp_reason);
 }
 
 ZTEST_SUITE(arm_user_stack_test, NULL, NULL, NULL, NULL, NULL);

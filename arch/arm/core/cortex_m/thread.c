@@ -451,7 +451,13 @@ static uint32_t min_stack(const uint32_t fault_addr, const uint32_t psp)
 				return thread->arch.priv_stack_start;
 			}
 		} else {
-			if (psp < (uint32_t)thread->stack_obj) {
+			uint32_t stack_end = thread->stack_info.start + thread->stack_info.size;
+
+			/* A user thread may set its stack pointer anywhere. The
+			 * exception frame at psp must lie within the user stack.
+			 */
+			if ((psp < (uint32_t)thread->stack_obj) ||
+			    (psp > stack_end - sizeof(struct __basic_sf))) {
 				/* Thread's user stack corruption */
 				return (uint32_t)thread->stack_obj;
 			}
