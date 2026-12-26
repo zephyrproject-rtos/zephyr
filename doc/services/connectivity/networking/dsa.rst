@@ -33,6 +33,9 @@ The switch interfaces are also exposed as standard ethernet interfaces in zephyr
 The one connected to conduit port work as CPU port, and the others for user purpose
 work as user ports.
 
+A user port without a MAC address of its own, for example from ``local-mac-address`` or
+``zephyr,random-mac-address``, takes the one of the conduit when its interface is started.
+
 Switch tagging protocols
 ************************
 
@@ -43,6 +46,13 @@ Generally, switch tagging protocols are vendor specific. They all contain someth
 
 And tag on the packets to give them a switch frame header. But there are also tag-less case.
 It depends on the vendor.
+
+A tag protocol is defined with :c:macro:`DSA_TAG_DEFINE`, with a function that removes the tag of
+a received packet and one that adds the tag to a packet to transmit. The driver of a switch
+declares the protocol it uses with :c:macro:`DSA_TAG_DECLARE` and sets it in the ``tag``
+member of the :c:struct:`dsa_port_config` of its CPU port with :c:macro:`DSA_TAG_GET`, or leaves
+it ``NULL`` for a switch without tags. A driver of a switch that can run with more than one tag
+protocol can let the ``dsa-tag-protocol`` property of the CPU port choose between them.
 
 Networking stack process
 ************************
@@ -86,7 +96,8 @@ of i.MX NETC.
                    .mcfg = NET_ETH_MAC_DT_CONFIG_INIT(port),                                   \
                    .port_idx = DT_REG_ADDR(port),                                              \
                    .phy_dev = DEVICE_DT_GET_OR_NULL(DT_PHANDLE(port, phy_handle)),             \
-                   .phy_mode = DT_PROP_OR(port, phy_connection_type, ""),                      \
+                   .phy_conn_type = DSA_PORT_PHY_CONN_TYPE(port),                              \
+                   .tag = DSA_NETC_PORT_TAG(port),                                             \
                    .ethernet_connection = DEVICE_DT_GET_OR_NULL(DT_PHANDLE(port, ethernet)),   \
                    .prv_config = &dsa_netc_##n##_##port##_config,                              \
            };                                                                                  \
