@@ -23,6 +23,7 @@ source "subsys/net/Kconfig.template.log_config.net"
 config NET_TCP_WORKQ_STACK_SIZE
 	int "TCP work queue thread stack size"
 	default 1200 if X86
+	default 1536 if OPENRISC
 	default 1024
 	help
 	  Set the TCP work queue thread stack size in bytes.

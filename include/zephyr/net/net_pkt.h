@@ -335,12 +335,18 @@ struct net_pkt {
 #endif
 	};
 
+	/* With both families enabled, the members have the same type, as
+	 * net_pkt_ip_opts_len() reads the length through the IPv6 member
+	 * regardless of the packet family.
+	 */
 	union {
-#if defined(CONFIG_NET_IPV4)
-		uint8_t ipv4_opts_len; /* length of IPv4 header options */
-#endif
 #if defined(CONFIG_NET_IPV6)
 		uint16_t ipv6_ext_len; /* length of extension headers */
+#if defined(CONFIG_NET_IPV4)
+		uint16_t ipv4_opts_len; /* length of IPv4 header options */
+#endif
+#elif defined(CONFIG_NET_IPV4)
+		uint8_t ipv4_opts_len; /* length of IPv4 header options */
 #endif
 	};
 
