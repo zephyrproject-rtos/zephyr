@@ -214,3 +214,9 @@
 	interrupts = <39 0>, <40 0>;
 	interrupt-names = "recv", "send";
 };
+
+&can0 {
+	interrupt-parent = <&nvic>;
+	interrupts = <104 0>;
+	interrupt-names = "can_interrupt";
+};
