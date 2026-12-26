@@ -170,11 +170,12 @@ static int pd_pm_action(const struct device *dev, enum pm_device_action action)
 		}
 		break;
 	case PM_DEVICE_ACTION_SUSPEND:
-		LOG_DBG("%s: suspending", dev->name);
 		next = pm_state_next_get(_current_cpu->id);
-		if (next == NULL) {
-			break;
+		if (next == NULL || next->state == PM_STATE_ACTIVE) {
+			/* Runtime PM has no SoC state transition to manage. */
+			return -ENOTSUP;
 		}
+		LOG_DBG("%s: suspending", dev->name);
 
 		for (size_t i = 0;
 		     config->onoff_power_states[i] != POWER_DOMAIN_DEVICE_ONOFF_STATE_MARKER; i++) {
