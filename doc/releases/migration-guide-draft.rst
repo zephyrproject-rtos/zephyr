@@ -776,6 +776,12 @@ I2S
   ``i2s_tx0: i2s@e000b000``, replacing the ``i2s_rx`` and ``i2s_tx`` node labels and node
   names. Use the new labels with :c:macro:`DEVICE_DT_GET` instead of the old device names.
 
+* The STM32 I2S and SAI drivers (:dtcompatible:`st,stm32-i2s` and :dtcompatible:`st,stm32-sai`)
+  now invalidate the data cache for received blocks. On SoCs with a data cache,
+  :c:func:`i2s_configure` returns ``-EINVAL`` for an RX memory slab in cached memory whose buffer
+  address or block size is not a multiple of the cache line size. Align such slabs and their
+  block size on 32 bytes.
+
 I3C
 ===
 

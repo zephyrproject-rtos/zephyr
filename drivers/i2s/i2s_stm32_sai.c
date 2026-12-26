@@ -18,6 +18,7 @@
 #include <zephyr/cache.h>
 
 #include <stm32_bitops.h>
+#include <stm32_cache.h>
 
 #include <zephyr/logging/log.h>
 #include <zephyr/irq.h>
@@ -352,6 +353,8 @@ static void sai_sub_rx_callback(const struct device *dev)
 		ret = k_mem_slab_alloc(stream->i2s_cfg.mem_slab, &stream->mem_block, K_NO_WAIT);
 		if (ret == 0) {
 			stream->mem_block_len = stream->i2s_cfg.block_size;
+			/* Discard dirty lines: evicting them would corrupt the received data */
+			sys_cache_data_invd_range(stream->mem_block, stream->mem_block_len);
 			ret = sai_sub_dma_reload(dev);
 		}
 
@@ -362,11 +365,9 @@ static void sai_sub_rx_callback(const struct device *dev)
 		}
 	}
 
-	/*
-	 * The block is queued without a cache invalidate: on SoCs with a data cache,
-	 * the RX memory slab must be in non-cacheable memory (__nocache with
-	 * CONFIG_NOCACHE_MEMORY=y).
-	 */
+	/* Assure cache coherency after DMA write operation */
+	sys_cache_data_invd_range(item.buffer, item.size);
+
 	ret = k_msgq_put(&stream->queue, &item, K_NO_WAIT);
 	if (ret < 0) {
 		k_mem_slab_free(stream->i2s_cfg.mem_slab, item.buffer);
@@ -729,6 +730,20 @@ static int stm32_sai_sub_conf(const struct device *dev, enum i2s_dir dir,
 		return -EINVAL;
 	}
 
+	/* Received blocks are invalidated: they must not share cache lines with other data */
+	if (dir == I2S_DIR_RX &&
+	    stm32_buf_is_cached((uintptr_t)i2s_cfg->mem_slab->buffer,
+				i2s_cfg->mem_slab->info.num_blocks *
+					i2s_cfg->mem_slab->info.block_size) &&
+	    !stm32_buf_is_cache_line_aligned((uintptr_t)i2s_cfg->mem_slab->buffer,
+					     i2s_cfg->mem_slab->info.block_size)) {
+		LOG_ERR("RX slab buffer %p and block size %zu must be multiples of %zu bytes",
+			(void *)i2s_cfg->mem_slab->buffer, i2s_cfg->mem_slab->info.block_size,
+			sys_cache_data_line_size_get());
+		stream->state = I2S_STATE_NOT_READY;
+		return -EINVAL;
+	}
+
 	/* WordSize */
 	switch (stream->i2s_cfg.word_size) {
 	case 16:
@@ -944,6 +959,9 @@ static int stream_start(const struct device *dev, enum i2s_dir dir)
 		}
 
 		stream->mem_block_len = stream->i2s_cfg.block_size;
+
+		/* Discard dirty lines: evicting them would corrupt the received data */
+		sys_cache_data_invd_range(stream->mem_block, stream->mem_block_len);
 	}
 
 	ret = sai_sub_dma_start(dev);
