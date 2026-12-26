@@ -1397,6 +1397,28 @@ test has none, a list of Twister's :ref:`default platforms <twister_default_test
 is used. If nothing is left after the filtration, the ``platform_allow`` list
 is used as the initial scope.
 
+When a test configuration also sets ``platform_allow``, the initial scope is narrowed to the
+platforms that are both default platforms and listed in ``platform_allow``:
+
+* if that intersection is not empty, only those platforms are built. Platforms listed in
+  ``integration_platforms`` but outside the intersection are **not** selected, even though
+  they are part of the test's ``platform_allow`` list;
+* if the intersection is empty, the whole ``platform_allow`` list is used instead.
+
+Two configurations of the same test can therefore end up with different platform scopes,
+depending on whether their ``platform_allow`` list has a default platform in common. When
+this narrowing excludes platforms from ``platform_allow``, Twister logs the narrowed scope at
+the debug level (in ``twister.log``, or on the console with ``--log-level DEBUG``). Use
+``-G/--integration`` to select the ``integration_platforms`` of every test, or ``-p`` to name
+the platforms explicitly, when the narrowed scope is not what you want.
+
+For example, ``samples/bluetooth/audio/cap_handover`` allows ``qemu_x86``, ``qemu_cortex_m3``,
+``nrf5340dk/nrf5340/cpuapp`` and ``nrf5340bsim/nrf5340/cpuapp``, and ``qemu_x86`` is the only
+default platform among them. Therefore
+``twister -T samples/bluetooth/audio/cap_handover`` builds that configuration for ``qemu_x86``
+only, while adding ``-G`` selects its ``integration_platforms``, ``qemu_x86`` and
+``nrf5340dk/nrf5340/cpuapp``, instead.
+
 Running in Integration Mode
 ***************************
 

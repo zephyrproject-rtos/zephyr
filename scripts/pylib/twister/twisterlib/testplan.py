@@ -1435,6 +1435,28 @@ class TestPlan:
                     _platform_allow = set(ts.platform_allow)
                     _intersection = _default_p.intersection(_platform_allow)
                     if _intersection:
+                        _excluded = _platform_allow - _intersection
+                        if _excluded:
+                            _excluded_integration = (
+                                set(ts.integration_platforms) & _platform_allow
+                            ) - _intersection
+                            if _excluded_integration:
+                                logger.debug(
+                                    f"{ts.name}: narrowed platform scope to "
+                                    f"{', '.join(sorted(_intersection))} "
+                                    f"(default and platform_allow); "
+                                    f"excluded integration_platforms: "
+                                    f"{', '.join(sorted(_excluded_integration))} "
+                                    f"(use -G/--integration to select integration_platforms)"
+                                )
+                            else:
+                                logger.debug(
+                                    f"{ts.name}: narrowed platform scope to "
+                                    f"{', '.join(sorted(_intersection))} "
+                                    f"(default and platform_allow); "
+                                    f"excluded non-default platform_allow entries: "
+                                    f"{', '.join(sorted(_excluded))}"
+                                )
                         aa = list(
                             filter(
                                 lambda _scenario: _scenario.platform.name in _intersection,
