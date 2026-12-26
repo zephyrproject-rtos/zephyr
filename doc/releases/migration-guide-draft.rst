@@ -1490,7 +1490,9 @@ Bluetooth Host
   have to handle ``-EBUSY`` by trying again later, for instance from a work item.
 
 * For an established ACL connection, :c:func:`bt_conn_disconnect` no longer waits for the
-  controller: a return value of zero now means that the request has been queued. If the controller
+  controller: a return value of zero now means that the request has been queued. The connection
+  stays connected until the controller has accepted the request, so callbacks for received data can
+  still follow the call, and sending does not fail with ``-ENOTCONN`` yet. If the controller
   refuses the request, the call no longer returns an error such as ``-EACCES``: a warning is logged,
   the connection stays up and :c:member:`bt_conn_cb.disconnected` is not called. The Zephyr
   Bluetooth Controller can do this for a few connection intervals while several connections are

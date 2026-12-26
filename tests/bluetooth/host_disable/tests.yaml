@@ -33,6 +33,8 @@ tests:
       # Instead of the default 5 s, so that the update tests wait only briefly
       # for the Host to start an update
       - CONFIG_BT_CONN_PARAM_UPDATE_TIMEOUT=100
+      # Fewer than the data packets that the controller takes
+      - CONFIG_BT_ATT_TX_COUNT=2
   bluetooth.host_disable.scan:
     extra_configs:
       - CONFIG_BT_OBSERVER=y
@@ -43,6 +45,7 @@ tests:
       - CONFIG_BT_GATT_CLIENT=y
       # As in bluetooth.host_disable.conn
       - CONFIG_BT_CONN_PARAM_UPDATE_TIMEOUT=100
+      - CONFIG_BT_ATT_TX_COUNT=2
       - CONFIG_BT_TX_PROCESSOR_THREAD=n
       - CONFIG_SYSTEM_WORKQUEUE_PRIORITY=-9
       - CONFIG_TEST_DISABLE_ON_SYSWQ=y
