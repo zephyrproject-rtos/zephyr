@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  drivers.sensor.ens160:
+    tags:
+      - drivers
+      - sensor
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
