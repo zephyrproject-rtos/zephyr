@@ -43,7 +43,12 @@ if(HostTools_FOUND)
   return()
 endif()
 
-find_package(Zephyr-sdk 1.0)
+# Minimum Zephyr SDK version required by this Zephyr tree. A newer SDK is
+# accepted when it declares itself backward compatible (see the SDK's
+# Zephyr-sdkConfigVersion.cmake); an older SDK is rejected with a clear error
+# by FindZephyr-sdk instead of failing later during compilation.
+set(REQUIRED_SDK_VERSION 1.0)
+find_package(Zephyr-sdk ${REQUIRED_SDK_VERSION})
 
 # openocd is an optional dependency
 find_program(OPENOCD openocd)
