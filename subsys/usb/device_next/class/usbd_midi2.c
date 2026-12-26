@@ -7,6 +7,7 @@
 #define DT_DRV_COMPAT zephyr_midi2_device
 
 #include <zephyr/drivers/usb/udc.h>
+#include <zephyr/sys/atomic.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/ring_buffer.h>
 #include <zephyr/usb/class/usbd_midi2.h>
@@ -19,6 +20,9 @@ LOG_MODULE_REGISTER(usbd_midi2, CONFIG_USBD_MIDI2_LOG_LEVEL);
 
 #define MIDI1_ALTERNATE 0x00
 #define MIDI2_ALTERNATE 0x01
+
+#define MIDI_FLAG_RX_BUSY 0
+#define MIDI_FLAG_TX_BUSY 1
 
 UDC_BUF_POOL_DEFINE(usbd_midi_buf_pool, DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT) * 2, 512U,
 		    sizeof(struct udc_buf_info), NULL);
@@ -154,6 +158,7 @@ struct usbd_midi_data {
 	struct k_work tx_work;
 	uint8_t tx_queue_buf[MIDI_QUEUE_SIZE];
 	struct ring_buf tx_queue;
+	atomic_t flags;
 	uint8_t altsetting;
 	struct usbd_midi_ops ops;
 };
@@ -191,6 +196,7 @@ static int usbd_midi_class_request(struct usbd_class_data *const class_data,
 	const struct device *dev = usbd_class_get_private(class_data);
 	struct usbd_midi_data *data = dev->data;
 	struct udc_buf_info *info = udc_get_buf_info(buf);
+	int ret;
 
 	LOG_DBG("MIDI2 request for %s ep=%02X len=%d err=%d",
 		dev->name, info->ep, buf->len, err);
@@ -199,16 +205,24 @@ static int usbd_midi_class_request(struct usbd_class_data *const class_data,
 		LOG_ERR("Transfer error %d", err);
 	}
 	if (USB_EP_DIR_IS_OUT(info->ep)) {
-		usbd_midi2_recv(dev, buf);
-		k_work_submit(&data->rx_work);
+		if (!err) {
+			usbd_midi2_recv(dev, buf);
+		}
+		ret = usbd_ep_buf_free(uds_ctx, buf);
+		atomic_clear_bit(&data->flags, MIDI_FLAG_RX_BUSY);
+		if (err != -ECONNABORTED) {
+			k_work_submit(&data->rx_work);
+		}
 	} else {
 		LOG_HEXDUMP_DBG(buf->data, buf->len, "Tx DATA complete");
-		if (ring_buf_size_get(&data->tx_queue)) {
+		ret = usbd_ep_buf_free(uds_ctx, buf);
+		atomic_clear_bit(&data->flags, MIDI_FLAG_TX_BUSY);
+		if (err != -ECONNABORTED && !ring_buf_is_empty(&data->tx_queue)) {
 			k_work_submit(&data->tx_work);
 		}
 	}
 
-	return usbd_ep_buf_free(uds_ctx, buf);
+	return ret;
 }
 
 static void usbd_midi_class_update(struct usbd_class_data *const class_data,
@@ -230,6 +244,13 @@ static void usbd_midi_class_update(struct usbd_class_data *const class_data,
 		ready = true;
 		LOG_INF("%s set USB-MIDI2.0 altsetting", dev->name);
 		break;
+	}
+
+	if (ready) {
+		k_work_submit(&data->rx_work);
+		if (!ring_buf_is_empty(&data->tx_queue)) {
+			k_work_submit(&data->tx_work);
+		}
 	}
 
 	if (data->ops.ready_cb) {
@@ -438,8 +459,13 @@ static void usbd_midi_rx_work(struct k_work *work)
 	struct net_buf *buf;
 	int ret;
 
+	if (atomic_test_and_set_bit(&data->flags, MIDI_FLAG_RX_BUSY)) {
+		return;
+	}
+
 	buf = usbd_midi_buf_alloc(usbd_midi_get_bulk_out(data->class_data));
 	if (buf == NULL) {
+		atomic_clear_bit(&data->flags, MIDI_FLAG_RX_BUSY);
 		LOG_WRN("Unable to allocate Rx net_buf");
 		return;
 	}
@@ -447,6 +473,7 @@ static void usbd_midi_rx_work(struct k_work *work)
 	LOG_DBG("Enqueue Rx...");
 	ret = usbd_ep_enqueue(data->class_data, buf);
 	if (ret) {
+		atomic_clear_bit(&data->flags, MIDI_FLAG_RX_BUSY);
 		LOG_ERR("Failed to enqueue Rx net_buf -> %d", ret);
 		net_buf_unref(buf);
 	}
@@ -458,8 +485,17 @@ static void usbd_midi_tx_work(struct k_work *work)
 	struct net_buf *buf;
 	int ret;
 
+	if (ring_buf_is_empty(&data->tx_queue)) {
+		return;
+	}
+
+	if (atomic_test_and_set_bit(&data->flags, MIDI_FLAG_TX_BUSY)) {
+		return;
+	}
+
 	buf = usbd_midi_buf_alloc(usbd_midi_get_bulk_in(data->class_data));
 	if (buf == NULL) {
+		atomic_clear_bit(&data->flags, MIDI_FLAG_TX_BUSY);
 		LOG_ERR("Unable to allocate Tx net_buf");
 		return;
 	}
@@ -469,6 +505,7 @@ static void usbd_midi_tx_work(struct k_work *work)
 
 	ret = usbd_ep_enqueue(data->class_data, buf);
 	if (ret) {
+		atomic_clear_bit(&data->flags, MIDI_FLAG_TX_BUSY);
 		LOG_ERR("Failed to enqueue Tx net_buf -> %d", ret);
 		net_buf_unref(buf);
 	}
