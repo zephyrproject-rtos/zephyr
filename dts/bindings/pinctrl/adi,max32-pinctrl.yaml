@@ -26,6 +26,7 @@ child-binding:
         - bias-disable
         - bias-pull-down
         - bias-pull-up
+        - bias-pull-value
         - output-low
         - output-high
         - input-enable
@@ -89,3 +90,12 @@ child-binding:
         Mode 3: 8mA
         Default GPIO output drive strength is mode 0 for MAX32 MCUs.
         For more information please take a look device user guide, datasheet.
+    bias-pull-value:
+      enum:
+        - "weak"
+        - "strong"
+      description: |
+        Pull resistor strength for bias-pull-up or bias-pull-down.
+        Only parts with two pull strengths support "weak". Without this
+        property, bias-pull-up and bias-pull-down use the strong pull
+        resistor.
