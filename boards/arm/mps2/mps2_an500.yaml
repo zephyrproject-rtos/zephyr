@@ -3,6 +3,7 @@ name: ARM V2M MPS2-an500
 type: mcu
 arch: arm
 simulation:
+  - name: qemu
   - name: armfvp
     exec: FVP_MPS2_Cortex-M7
 toolchain:
