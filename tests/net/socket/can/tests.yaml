@@ -13,3 +13,11 @@ tests:
     platform_allow:
       - native_sim
       - native_sim/native/64
+  net.socket.can.sockets.receivers:
+    extra_args:
+      - EXTRA_CONF_FILE=sockets.conf
+    extra_configs:
+      - CONFIG_NET_SOCKETS_CAN_RECEIVERS=4
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
