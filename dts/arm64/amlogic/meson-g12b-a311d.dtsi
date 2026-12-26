@@ -98,5 +98,75 @@
 			#interrupt-cells = <4>;
 			status = "okay";
 		};
+
+		timers_abcd: timer@ffd0f140 {
+			compatible = "amlogic,meson-g12a-timer";
+			reg = <0x0 0xffd0f140 0x0 0x14>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			timer_a: counter-a@0 {
+				compatible = "amlogic,meson-g12a-counter";
+				reg = <0>;
+				interrupts = <GIC_SPI 10 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>;
+				status = "disabled";
+			};
+
+			timer_b: counter-b@1 {
+				compatible = "amlogic,meson-g12a-counter";
+				reg = <1>;
+				interrupts = <GIC_SPI 11 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>;
+				status = "disabled";
+			};
+
+			timer_c: counter-c@2 {
+				compatible = "amlogic,meson-g12a-counter";
+				reg = <2>;
+				interrupts = <GIC_SPI 6 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>;
+				status = "disabled";
+			};
+
+			timer_d: counter-d@3 {
+				compatible = "amlogic,meson-g12a-counter";
+				reg = <3>;
+				interrupts = <GIC_SPI 29 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>;
+				status = "disabled";
+			};
+		};
+
+		timers_fghi: timer@ffd0f190 {
+			compatible = "amlogic,meson-g12a-timer";
+			reg = <0x0 0xffd0f190 0x0 0x14>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			timer_f: counter-f@0 {
+				compatible = "amlogic,meson-g12a-counter";
+				reg = <0>;
+				interrupts = <GIC_SPI 60 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>;
+				status = "disabled";
+			};
+
+			timer_g: counter-g@1 {
+				compatible = "amlogic,meson-g12a-counter";
+				reg = <1>;
+				interrupts = <GIC_SPI 61 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>;
+				status = "disabled";
+			};
+
+			timer_h: counter-h@2 {
+				compatible = "amlogic,meson-g12a-counter";
+				reg = <2>;
+				interrupts = <GIC_SPI 62 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>;
+				status = "disabled";
+			};
+
+			timer_i: counter-i@3 {
+				compatible = "amlogic,meson-g12a-counter";
+				reg = <3>;
+				interrupts = <GIC_SPI 63 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>;
+				status = "disabled";
+			};
+		};
 	};
 };
