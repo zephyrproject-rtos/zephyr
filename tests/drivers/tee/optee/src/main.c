@@ -21,12 +21,6 @@
 #include <optee_smc.h>
 #include <optee_rpc_cmd.h>
 
-/*
- * TODO: Test shm_register/shm_register API to work with huge
- * buffers (more than 512K) to ensure that optee_construct_page_list
- * builds correct page list.
- */
-
 #define TEE_OPTEE_CAP_TZ BIT(0)
 
 typedef void (*smc_cb_t)(unsigned long a0, unsigned long a1, unsigned long a2, unsigned long a3,
@@ -372,6 +366,64 @@ ZTEST(optee_test_suite, test_reg_unreg)
 static uint64_t regs_to_u64(uint32_t reg0, uint32_t reg1)
 {
 	return (uint64_t)(((uint64_t)reg0 << 32) | reg1);
+}
+
+/* Page addresses in one page list; its last entry points to the next list */
+#define PL_ENTRIES    (OPTEE_MSG_NONCONTIG_PAGE_SIZE / sizeof(uint64_t) - 1)
+/* Enough pages to need three page lists */
+#define PL_TEST_PAGES (2 * PL_ENTRIES + 1)
+
+static uint8_t pl_test_buf[PL_TEST_PAGES * OPTEE_MSG_NONCONTIG_PAGE_SIZE]
+	__aligned(OPTEE_MSG_NONCONTIG_PAGE_SIZE);
+
+static void page_list_call(unsigned long a0, unsigned long a1, unsigned long a2, unsigned long a3,
+			   unsigned long a4, unsigned long a5, unsigned long a6, unsigned long a7,
+			   struct arm_smccc_res *res)
+{
+	struct optee_msg_arg *arg = (struct optee_msg_arg *)regs_to_u64(a1, a2);
+	uint64_t *pl;
+
+	res->a0 = OPTEE_SMC_RETURN_OK;
+
+	if (arg->cmd != OPTEE_MSG_CMD_REGISTER_SHM) {
+		return;
+	}
+
+	/* Walk the page lists as OP-TEE does */
+	pl = (uint64_t *)(uintptr_t)(arg->params[0].u.tmem.buf_ptr &
+				     ~(uint64_t)(OPTEE_MSG_NONCONTIG_PAGE_SIZE - 1));
+	for (size_t i = 0; i < PL_TEST_PAGES; i++) {
+		if (i > 0 && i % PL_ENTRIES == 0) {
+			pl = (uint64_t *)(uintptr_t)pl[PL_ENTRIES];
+		}
+		zassert_equal(pl[i % PL_ENTRIES],
+			      (uintptr_t)&pl_test_buf[i * OPTEE_MSG_NONCONTIG_PAGE_SIZE],
+			      "Wrong address of page %zu", i);
+	}
+
+	t_call.num++;
+}
+
+ZTEST(optee_test_suite, test_reg_page_lists)
+{
+	int ret;
+	struct tee_shm *shm;
+	const struct device *const dev = DEVICE_DT_GET_ONE(linaro_optee_tz);
+
+	zassert_not_null(dev, "Unable to get dev");
+
+	t_call.pending = 1;
+	t_call.num = 0;
+	t_call.smc_cb = page_list_call;
+
+	ret = tee_shm_register(dev, pl_test_buf, sizeof(pl_test_buf), 0, &shm);
+	zassert_ok(ret, "tee_shm_register failed with code %d", ret);
+	zassert_equal(t_call.num, 1, "Page lists not checked");
+
+	ret = tee_shm_unregister(dev, shm);
+	zassert_ok(ret, "tee_shm_unregister failed with code %d", ret);
+
+	t_call.pending = 0;
 }
 
 static void u64_to_regs(uint64_t val, unsigned long *reg0, unsigned long *reg1)
