@@ -28,6 +28,9 @@ on the current thread state, and other behavioral characteristics.
 :ref:`api_term_supervisor`
    if the calling thread must have supervisor privileges to execute the
    function
+:ref:`api_term_syscall`
+   if the function is a system call, which threads running in user mode
+   can invoke
 
 Details on the behavioral impact of each attribute are in the following
 sections.
@@ -198,3 +201,28 @@ supervisor
 
 The supervisor attribute is relevant only in user-mode applications, and
 indicates that the function cannot be invoked from user mode.
+
+.. _api_term_syscall:
+
+syscall
+=======
+
+The syscall attribute is used on a function that is implemented as a
+:ref:`system call <syscalls>`.  It is relevant only in user-mode
+applications, and indicates that the function can be invoked from user
+mode.
+
+Explanation
+-----------
+
+The attribute is derived from the ``__syscall`` keyword of the function
+declaration; it is not written in the documentation comment.
+
+When :kconfig:option:`CONFIG_USERSPACE` is enabled, a call made from user
+mode elevates privileges and the kernel validates the arguments before
+running the implementation.  A call made from supervisor mode, or any
+call when user mode is disabled, runs the implementation directly.
+
+A function without this attribute is not necessarily **supervisor**:
+helper functions that only access memory the calling thread can access
+can be invoked from user mode without being system calls.

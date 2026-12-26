@@ -324,7 +324,8 @@ ALIASES                = "kconfig{1}=\htmlonly<code class='doxyxref' data-stype=
                          "pre_kernel_ok=\qualifier pre-kernel-ok" \
                          "async=\qualifier async" \
                          "atomic_api=As for all atomic APIs, includes a full/sequentially-consistent memory barrier (where applicable)." \
-                         "supervisor=\qualifier supervisor"
+                         "supervisor=\qualifier supervisor" \
+                         "syscall=\qualifier syscall"
 
 # Aliases to help structure the API documentation for "driver ops"
 ALIASES               += "def_driverbackendgroup{2}=\defgroup \2_backend \1 Driver Backend API ^^\
@@ -2659,8 +2660,8 @@ PREDEFINED             = __DOXYGEN__ \
                          __attribute_nonnull(...)= \
                          "__printf_like(x, y)=" \
                          __attribute__(x)= \
-                         __syscall= \
-                         __syscall_always_inline= \
+                         "__syscall=/** @syscall */" \
+                         "__syscall_always_inline=/** @syscall */" \
                          __must_check= \
                          "ATOMIC_DEFINE(x, y)=atomic_t x[ATOMIC_BITMAP_SIZE(y)]" \
                          "DECLARE_FAKE_VALUE_FUNC(ret,name,...)=ret name(__VA_ARGS__)" \
