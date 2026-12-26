@@ -20,6 +20,10 @@
 		zephyr,shell-uart = &uart_ao;
 	};
 
+	aliases {
+		die-temp0 = &cpu_temp;
+	};
+
 	/* The on-demand policy checks load thresholds in descending order. */
 	performance-states {
 		pstate_0: pstate-0 {
@@ -53,6 +57,14 @@
 		reg = <0x0 0x08000000 0x0 DT_SIZE_M(64)>;
 		device_type = "memory";
 	};
+};
+
+&cpu_temp {
+	status = "okay";
+};
+
+&ddr_temp {
+	status = "okay";
 };
 
 &uart_ao {
