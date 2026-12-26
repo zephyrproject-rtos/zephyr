@@ -116,9 +116,9 @@ ZTEST(hwinfo_device_id_api, test_get_reset_cause)
  *   -# Read the reset cause and store the result
  *   -# Call clear reset cause
  *   -# Read the reset cause again
- *   -# Check if the two readings match
+ *   -# Verify the reset cause after clearing
  * - Expected Results
- *   -# Reset cause value should change after calling clear reset cause.
+ *   -# All reset cause flags should be clear, even if none were set initially.
  * @}
  */
 ZTEST(hwinfo_device_id_api, test_clear_reset_cause)
@@ -153,9 +153,8 @@ ZTEST(hwinfo_device_id_api, test_clear_reset_cause)
 	zassert_false((ret < 0),
 		      "Unexpected negative return value: %zd", ret);
 
-	/* Verify that `cause` has been changed. */
-	zassert_not_equal(cause_1, cause_2,
-		"Reset cause did not change after clearing");
+	zassert_equal(cause_2, 0U, "Reset cause not cleared (before: 0x%x, after: 0x%x)", cause_1,
+		      cause_2);
 }
 
 /*
