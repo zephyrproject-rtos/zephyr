@@ -41,6 +41,35 @@ static int usbh_event_carrier(const struct device *dev,
 	return err;
 }
 
+/*
+ * Completion barrier.
+ *
+ * Transfer completions (UHC_EVT_EP_REQUEST) are handled by usbh_thread, bus
+ * events by usbh_bus_thread, and there is no ordering between the two queues.
+ * Before a device is freed, the bus thread posts a marker (an EP_REQUEST event
+ * without a transfer) to usbh_msgq and waits until usbh_thread has consumed it.
+ * Since usbh_msgq is a FIFO, every completion the UHC driver returned before it
+ * reported the removal has been delivered by then, while the udev is still valid.
+ * Only the bus thread calls this, so a single semaphore is sufficient.
+ */
+static K_SEM_DEFINE(usbh_flush_sem, 0, 1);
+
+static void usbh_flush_completions(const struct device *dev)
+{
+	struct uhc_event marker = {
+		.type = UHC_EVT_EP_REQUEST,
+		.xfer = NULL,
+		.dev = dev,
+	};
+
+	if (k_msgq_put(&usbh_msgq, &marker, K_FOREVER) != 0) {
+		LOG_ERR("Failed to queue completion barrier");
+		return;
+	}
+
+	k_sem_take(&usbh_flush_sem, K_FOREVER);
+}
+
 static void dev_connected_handler(struct usbh_context *const ctx,
 				  const struct uhc_event *const event)
 {
@@ -110,6 +139,8 @@ static ALWAYS_INLINE int usbh_event_handler(struct usbh_context *const ctx,
 		dev_connected_handler(ctx, event);
 		break;
 	case UHC_EVT_DEV_REMOVED:
+		/* Deliver all completions of the removed device first */
+		usbh_flush_completions(event->dev);
 		dev_removed_handler(ctx);
 		break;
 	case UHC_EVT_RESETED:
@@ -164,6 +195,12 @@ static void usbh_thread(void *p1, void *p2, void *p3)
 
 	while (true) {
 		k_msgq_get(&usbh_msgq, &event, K_FOREVER);
+
+		if (event.xfer == NULL) {
+			/* Completion barrier marker, see usbh_flush_completions() */
+			k_sem_give(&usbh_flush_sem);
+			continue;
+		}
 
 		__ASSERT(event.type == UHC_EVT_EP_REQUEST, "Wrong event type");
 		uhs_ctx = (void *)uhc_get_event_ctx(event.dev);
