@@ -5,7 +5,3 @@ dut: &usart6 {
 	       <&dma2 2 5 0x28480 0x03>;
 	dma-names = "tx", "rx";
 };
-
-&dma2 {
-	status = "okay";
-};
