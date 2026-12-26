@@ -1,0 +1,4 @@
+# NVIC, reg 0x10 (SysTickControl)
+cpu EnableReadCache 0xE000E010 100 10
+# NVIC, reg 0x18 (SysTickValue)
+cpu EnableReadCache 0xE000E018 100 10
