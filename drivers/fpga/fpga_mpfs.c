@@ -398,7 +398,7 @@ static int mpfs_fpga_init(const struct device *dev)
 
 static struct mpfs_fpga_data fpga_data;
 
-static struct mpfs_fpga_config fpga_config = {
+static const struct mpfs_fpga_config fpga_config = {
 	.base = DT_INST_REG_ADDR_BY_IDX(0, 0),
 	.mailbox = DT_INST_REG_ADDR_BY_IDX(0, 2),
 };

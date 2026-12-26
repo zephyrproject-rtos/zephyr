@@ -179,7 +179,7 @@ scape:
 }
 
 #define TLC59731_DEVICE(i)                                                                         \
-	static struct tlc59731_cfg tlc59731_cfg_##i = {                                            \
+	static const struct tlc59731_cfg tlc59731_cfg_##i = {                                      \
 		.sdi_gpio = GPIO_DT_SPEC_INST_GET(i, gpios),                                       \
 		.length = DT_INST_PROP(i, chain_length),                                           \
 	};                                                                                         \
