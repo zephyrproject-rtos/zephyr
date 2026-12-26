@@ -606,6 +606,15 @@ static uint8_t big_create(uint8_t big_handle, uint8_t adv_handle, uint8_t num_bi
 		 * Advertising.
 		 */
 
+		/* NOTE: if the latest PDU was not consumed by LLL,
+		 * ull_adv_sync_pdu_alloc() has reverted the double buffer to
+		 * the first PDU and returned the latest PDU as the new PDU.
+		 * Enqueue it back as it is.
+		 */
+		if (pdu_prev == pdu) {
+			lll_adv_sync_data_enqueue(lll_adv_sync, ter_idx);
+		}
+
 		/* Release allocated link buffers */
 		ll_rx_link_release(link_cmplt);
 		ll_rx_link_release(link_term);

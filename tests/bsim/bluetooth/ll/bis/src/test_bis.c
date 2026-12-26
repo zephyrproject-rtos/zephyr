@@ -56,6 +56,9 @@ static const struct bt_data per_ad_data2[] = {
 
 static uint8_t chan_map[] = { 0x1F, 0XF1, 0x1F, 0xF1, 0x1F };
 
+/* Set by the test argument "encrypted": the BIG is encrypted */
+static bool is_big_encrypted;
+
 static bool volatile is_iso_connected;
 static uint8_t volatile is_iso_disconnected;
 static bool volatile deleting_pa_sync;
@@ -346,7 +349,7 @@ static void create_big(struct bt_le_ext_adv *adv, struct bt_iso_big **big)
 	printk("Creating BIG...\n");
 	big_create_param.bis_channels = bis_channels;
 	big_create_param.num_bis = BIS_ISO_CHAN_COUNT;
-	big_create_param.encryption = false;
+	big_create_param.encryption = is_big_encrypted;
 	big_create_param.interval = 10000; /* us */
 	big_create_param.latency = 10; /* milliseconds */
 	big_create_param.packing = (IS_ENABLED(CONFIG_TEST_ISO_PACKING_INTERLEAVED) ?
@@ -947,7 +950,7 @@ static void test_iso_recv_main(void)
 	big_param.bis_bitfield = BT_ISO_BIS_INDEX_BIT(1); /* BIS 1 selected */
 	big_param.mse = 1;
 	big_param.sync_timeout = 100; /* 1000 ms */
-	big_param.encryption = false;
+	big_param.encryption = is_big_encrypted;
 	hci_path.pid = BT_HCI_DATAPATH_ID_HCI;
 	memset(big_param.bcode, 0, sizeof(big_param.bcode));
 	err = bt_iso_big_sync(sync, &big_param, &big);
@@ -1629,12 +1632,26 @@ static void test_iso_tick(bs_time_t HW_device_time)
 	}
 }
 
+static void test_iso_args(int argc, char *argv[])
+{
+	if (argc == 0) {
+		return;
+	}
+
+	if (strcmp(argv[0], "encrypted") != 0) {
+		FAIL("Unknown test argument: %s\n", argv[0]);
+	}
+
+	is_big_encrypted = true;
+}
+
 static const struct bst_test_instance test_def[] = {
 	{
 		.test_id = "broadcast",
 		.test_descr = "ISO broadcast",
 		.test_pre_init_f = test_iso_init,
 		.test_tick_f = test_iso_tick,
+		.test_args_f = test_iso_args,
 		.test_main_f = test_iso_main
 	},
 	{
@@ -1642,6 +1659,7 @@ static const struct bst_test_instance test_def[] = {
 		.test_descr = "ISO receive",
 		.test_pre_init_f = test_iso_init,
 		.test_tick_f = test_iso_tick,
+		.test_args_f = test_iso_args,
 		.test_main_f = test_iso_recv_main
 	},
 #if !defined(CONFIG_TEST_LL_INTERFACE)
