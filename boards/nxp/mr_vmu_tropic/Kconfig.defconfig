@@ -9,4 +9,7 @@ if BOARD_MR_VMU_TROPIC
 configdefault ETH_DRIVER
 	default y
 
+configdefault UDC_NXP_VBUS_DETECT
+	default n
+
 endif # BOARD_MR_VMU_TROPIC

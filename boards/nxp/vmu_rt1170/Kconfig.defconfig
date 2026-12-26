@@ -18,5 +18,7 @@ configdefault ETH_DRIVER
 configdefault ETH_NXP_ENET_RMII_EXT_CLK
 	default y
 
+configdefault UDC_NXP_VBUS_DETECT
+	default n
 
 endif # BOARD_VMU_RT1170
