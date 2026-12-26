@@ -287,7 +287,7 @@ static void dwmac_receive(const struct device *dev)
 	struct net_buf *frag;
 	unsigned int d_idx;
 	uint32_t des0;
-	uint16_t bytes_so_far;
+	uint32_t bytes_so_far;
 	unsigned int num_frags = 0U;
 
 	for (d_idx = p->rx_desc_tail; d_idx != p->rx_desc_head;
@@ -321,9 +321,15 @@ static void dwmac_receive(const struct device *dev)
 
 		sys_cache_data_invd_range(frag->data, frag->size);
 
-		bytes_so_far = RX_LEN_FROM_RDES0(des0);
+		/* Frame length is valid in the last descriptor only. */
+		if ((des0 & RDES0_LS) != 0U) {
+			bytes_so_far = RX_LEN_FROM_RDES0(des0);
+		} else {
+			bytes_so_far = (uint32_t)p->rx_bytes + frag->size;
+		}
 
-		if (bytes_so_far < p->rx_bytes) {
+		if (bytes_so_far < p->rx_bytes || bytes_so_far > UINT16_MAX ||
+		    bytes_so_far - p->rx_bytes > frag->size) {
 			eth_stats_update_errors_rx(p->iface);
 			net_pkt_unref(p->rx_pkt);
 			p->rx_pkt = NULL;
@@ -331,8 +337,8 @@ static void dwmac_receive(const struct device *dev)
 			continue;
 		}
 
-		frag->len = bytes_so_far - p->rx_bytes;
-		p->rx_bytes = bytes_so_far;
+		frag->len = (uint16_t)(bytes_so_far - p->rx_bytes);
+		p->rx_bytes = (uint16_t)bytes_so_far;
 		net_pkt_frag_add(p->rx_pkt, frag);
 
 		if ((des0 & RDES0_LS) != 0U) {
@@ -381,6 +387,7 @@ static void dwmac_rx_refill_desc(const struct device *dev, struct net_buf *frag)
 	}
 	d->des2 = phys_lo32(frag->data);
 
+	sys_cache_data_invd_range(frag->data, frag->size);
 	barrier_dmem_fence_full();
 
 	d->des0 = RDES0_OWN;
