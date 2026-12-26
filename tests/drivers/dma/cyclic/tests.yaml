@@ -7,6 +7,7 @@ tests:
     platform_allow:
       - xmc47_relax_kit
       - xmc45_relax_kit
+      - pic32cz_ca70_cult
       - pic32cz_ca80_cult
       - sam_e54_xpro
       - lp_mspm0g3507
