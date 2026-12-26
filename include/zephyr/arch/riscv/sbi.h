@@ -53,6 +53,13 @@
 #define SBI_EXT_HSM_HART_START 0 /**< Start a stopped hart */
 #define SBI_EXT_HSM_HART_STOP  1 /**< Stop the calling hart */
 
+/*
+ * The boot hart receives an 8-byte aligned DTB address in a1.
+ * Pass an unaligned value as the hart_start opaque argument to
+ * distinguish secondary harts from the boot hart.
+ */
+#define Z_RISCV_SBI_HSM_OPAQUE_SECONDARY 1
+
 /* Function IDs for the System Reset extension */
 #define SBI_EXT_SRST_RESET 0 /**< Reset or power off the system */
 
