@@ -2902,7 +2902,7 @@ class EDT:
             # collected from all binding files, since the file declaring a
             # class is usually a base binding without a compatible.
             has_compat = dt_compats_search(contents)
-            has_class = _CLASS_KEY_SEARCH(contents)
+            has_class = "class" in contents and _CLASS_KEY_SEARCH(contents)
             if not has_compat and not has_class:
                 continue
 
