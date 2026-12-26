@@ -9,6 +9,7 @@
  * CreatePermission transactions with the long-term credential mechanism of
  * RFC 8489 section 9.2.
  * Section 11: the Send and Data indications.
+ * Section 12: the ChannelBind transaction and the ChannelData message.
  * No sockets and no clock: the caller moves the bytes and tells the time.
  */
 
@@ -56,6 +57,14 @@ LOG_MODULE_REGISTER(net_turn, CONFIG_TURN_LOG_LEVEL);
 /* How long a permission lasts: 300 seconds (RFC 8656 section 9). */
 #define PERMISSION_LIFETIME_MS 300000U
 
+/* How long a channel binding lasts, and how long after that its number and its
+ * peer go to no other binding: 600 and 300 seconds (RFC 8656 section 12).
+ */
+#define CHANNEL_LIFETIME_MS   600000U
+#define CHANNEL_REUSE_WAIT_MS 300000U
+
+BUILD_ASSERT(TURN_CHANNEL_NUMBER_MIN + CONFIG_TURN_MAX_CHANNELS - 1 <= TURN_CHANNEL_NUMBER_MAX);
+
 BUILD_ASSERT(CONFIG_TURN_USERNAME_MAX_LEN >= STUN_USERHASH_LEN);
 
 /* Can the allocation be made on this server? Its family has to be one this
@@ -81,13 +90,15 @@ static int server_addr_check(const struct net_sockaddr *server)
 	return -EAFNOSUPPORT;
 }
 
-/* End the transaction as failed and keep the reason. A CreatePermission
- * transaction leaves an allocation the server holds in ALLOCATED.
+/* End the transaction as failed and keep the reason. A CreatePermission or
+ * ChannelBind transaction leaves an allocation the server holds in ALLOCATED.
  */
 static void transaction_failed(struct turn_allocation *a, enum turn_allocation_fail why,
 			       uint16_t error_code)
 {
-	if (a->method == TURN_METHOD_CREATE_PERMISSION && a->on_server) {
+	if ((a->method == TURN_METHOD_CREATE_PERMISSION ||
+	     a->method == TURN_METHOD_CHANNEL_BIND) &&
+	    a->on_server) {
 		a->state = TURN_ALLOCATION_ALLOCATED;
 	} else {
 		a->state = TURN_ALLOCATION_FAILED;
@@ -96,11 +107,14 @@ static void transaction_failed(struct turn_allocation *a, enum turn_allocation_f
 	a->error_code = error_code;
 }
 
-/* The server holds no allocation any more, and no permission with it. */
+/* The server holds no allocation any more, and no permission and no channel
+ * binding with it.
+ */
 static void allocation_set_gone(struct turn_allocation *a)
 {
 	a->on_server = false;
 	memset(a->permissions, 0, sizeof(a->permissions));
+	memset(a->channels, 0, sizeof(a->channels));
 }
 
 /* Is the IP address of a the one of b? A permission is for an IP address,
@@ -173,6 +187,64 @@ static struct turn_permission *permission_entry(struct turn_allocation *a,
 			}
 		} else if (peer_ip_equal(net_sad(&p->peer), peer)) {
 			return p;
+		}
+	}
+	return empty;
+}
+
+/* Does the entry hold a channel binding that has not run out? */
+static bool channel_is_active(const struct turn_channel *c, uint32_t now_ms)
+{
+	bool holds_peer = c->peer.ss_family != NET_AF_UNSPEC;
+	/* Negative once the time has passed, also across a wrap of the clock. */
+	int32_t remaining_ms = (int32_t)(c->expires_ms - now_ms);
+
+	return holds_peer && remaining_ms > 0;
+}
+
+/* The number of the channel with a binding in force for the address and port of
+ * the peer, 0 if there is none.
+ */
+static uint16_t channel_number(const struct turn_allocation *a, const struct net_sockaddr *peer,
+			       uint32_t now_ms)
+{
+	for (size_t i = 0U; i < ARRAY_SIZE(a->channels); i++) {
+		const struct turn_channel *c = &a->channels[i];
+
+		if (channel_is_active(c, now_ms) && net_sockaddr_cmp(net_sad(&c->peer), peer)) {
+			return (uint16_t)(TURN_CHANNEL_NUMBER_MIN + i);
+		}
+	}
+	return 0U;
+}
+
+/* Empty the entries whose binding ran out 300 seconds ago or earlier. */
+static void channels_sweep(struct turn_allocation *a, uint32_t now_ms)
+{
+	for (size_t i = 0U; i < ARRAY_SIZE(a->channels); i++) {
+		struct turn_channel *c = &a->channels[i];
+
+		if ((int32_t)(c->expires_ms + CHANNEL_REUSE_WAIT_MS - now_ms) <= 0) {
+			memset(c, 0, sizeof(*c));
+		}
+	}
+}
+
+/* The entry of the address and port of the peer, else an empty one, else NULL. */
+static struct turn_channel *channel_entry(struct turn_allocation *a,
+					  const struct net_sockaddr *peer)
+{
+	struct turn_channel *empty = NULL;
+
+	for (size_t i = 0U; i < ARRAY_SIZE(a->channels); i++) {
+		struct turn_channel *c = &a->channels[i];
+
+		if (c->peer.ss_family == NET_AF_UNSPEC) {
+			if (empty == NULL) {
+				empty = c;
+			}
+		} else if (net_sockaddr_cmp(net_sad(&c->peer), peer)) {
+			return c;
 		}
 	}
 	return empty;
@@ -289,6 +361,11 @@ static int request_build(struct turn_allocation *a, const uint8_t txid[STUN_TXID
 		sys_put_be32(a->req_lifetime_s, value);
 		(void)stun_add_attr(&req, TURN_ATTR_LIFETIME, value, sizeof(value));
 	} else {
+		if (a->method == TURN_METHOD_CHANNEL_BIND) {
+			/* The number, then two bytes that are 0 (RFC 8656 section 18.1). */
+			sys_put_be32((uint32_t)a->channel << 16, value);
+			(void)stun_add_attr(&req, TURN_ATTR_CHANNEL_NUMBER, value, sizeof(value));
+		}
 		(void)stun_add_xor_address(&req, TURN_ATTR_XOR_PEER_ADDRESS, net_sad(&a->peer));
 	}
 
@@ -328,7 +405,7 @@ static int request_build(struct turn_allocation *a, const uint8_t txid[STUN_TXID
 }
 
 /* Build the request, start its timer and give it to send. Permissions that have
- * run out are let go here.
+ * run out are let go here, and the channel entries that may be used again.
  */
 static int transaction_start(struct turn_allocation *a, const uint8_t txid[STUN_TXID_SIZE],
 			     uint32_t now_ms, struct stun_txn_step *step)
@@ -339,6 +416,7 @@ static int transaction_start(struct turn_allocation *a, const uint8_t txid[STUN_
 		return rc;
 	}
 	permissions_sweep(a, now_ms);
+	channels_sweep(a, now_ms);
 	a->start_ms = now_ms;
 	a->state = TURN_ALLOCATION_IN_FLIGHT;
 	a->fail = TURN_ALLOCATION_FAIL_NONE;
@@ -512,6 +590,42 @@ int turn_create_permission_start(struct turn_allocation *a, const struct net_soc
 	return transaction_start(a, txid, now_ms, step);
 }
 
+int turn_channel_bind_start(struct turn_allocation *a, const struct net_sockaddr *peer,
+			    const uint8_t txid[STUN_TXID_SIZE], uint32_t now_ms,
+			    struct stun_txn_step *step)
+{
+	const struct turn_channel *c = NULL;
+
+	if (step != NULL) {
+		memset(step, 0, sizeof(*step));
+	}
+	if (a == NULL || peer == NULL || txid == NULL || step == NULL) {
+		return -EINVAL;
+	}
+	if (a->state == TURN_ALLOCATION_IN_FLIGHT) {
+		return -EALREADY;
+	}
+	if (a->state != TURN_ALLOCATION_ALLOCATED) {
+		return -EPERM;
+	}
+	/* A peer of the family of the relayed address only (RFC 8656 section 12.1). */
+	if (peer->sa_family != a->relayed.ss_family) {
+		return -EINVAL;
+	}
+	permissions_sweep(a, now_ms);
+	channels_sweep(a, now_ms);
+	c = channel_entry(a, peer);
+	if (c == NULL || permission_entry(a, peer) == NULL) {
+		return -ENOSPC;
+	}
+
+	(void)net_sockaddr_copy(&a->peer, peer);
+	a->channel = (uint16_t)(TURN_CHANNEL_NUMBER_MIN + (c - a->channels));
+	a->method = TURN_METHOD_CHANNEL_BIND;
+	a->stale_count = 0U;
+	return transaction_start(a, txid, now_ms, step);
+}
+
 int turn_allocation_next_step(struct turn_allocation *a, uint32_t now_ms,
 			      struct stun_txn_step *step)
 {
@@ -530,7 +644,7 @@ int turn_allocation_next_step(struct turn_allocation *a, uint32_t now_ms,
 	case TURN_ALLOCATION_CHALLENGED:
 		return -EACCES;
 	case TURN_ALLOCATION_ALLOCATED:
-		/* A CreatePermission transaction that failed leaves ALLOCATED. */
+		/* A CreatePermission or ChannelBind transaction that failed leaves ALLOCATED. */
 		if (a->fail != TURN_ALLOCATION_FAIL_NONE) {
 			step->action = STUN_TXN_FAILED;
 			return 0;
@@ -773,10 +887,24 @@ static void permission_succeeded(struct turn_allocation *a)
 	a->state = TURN_ALLOCATION_ALLOCATED;
 }
 
+/* End a ChannelBind transaction: the binding of the channel of the request runs
+ * out 600 seconds after the start of the transaction, and the permission of its
+ * peer is installed or refreshed (RFC 8656 section 12.3).
+ */
+static void channel_succeeded(struct turn_allocation *a)
+{
+	struct turn_channel *c = &a->channels[a->channel - TURN_CHANNEL_NUMBER_MIN];
+
+	(void)net_sockaddr_copy(&c->peer, net_sad(&a->peer));
+	c->expires_ms = a->start_ms + CHANNEL_LIFETIME_MS;
+	permission_succeeded(a);
+}
+
 int turn_allocation_on_datagram(struct turn_allocation *a, const struct net_sockaddr *from,
 				const uint8_t *buf, size_t len)
 {
 	static const uint16_t known[] = {
+		TURN_ATTR_CHANNEL_NUMBER,
 		TURN_ATTR_LIFETIME,
 		TURN_ATTR_XOR_PEER_ADDRESS,
 		TURN_ATTR_XOR_RELAYED_ADDRESS,
@@ -888,6 +1016,8 @@ int turn_allocation_on_datagram(struct turn_allocation *a, const struct net_sock
 		allocate_succeeded(a, &msg);
 	} else if (a->method == TURN_METHOD_REFRESH) {
 		refresh_succeeded(a, &msg);
+	} else if (a->method == TURN_METHOD_CHANNEL_BIND) {
+		channel_succeeded(a);
 	} else {
 		permission_succeeded(a);
 	}
@@ -971,5 +1101,75 @@ int turn_data_parse(const struct turn_allocation *a, const struct net_sockaddr *
 	memcpy(peer, &sender, sizeof(*peer));
 	*data = value;
 	*data_len = value_len;
+	return 0;
+}
+
+int turn_channel_data_build(const struct turn_allocation *a, const struct net_sockaddr *peer,
+			    const uint8_t *data, size_t data_len, uint32_t now_ms, uint8_t *buf,
+			    size_t buf_size)
+{
+	uint16_t number = 0U;
+
+	if (a == NULL || peer == NULL || buf == NULL || (data == NULL && data_len != 0U) ||
+	    data_len > UINT16_MAX) {
+		return -EINVAL;
+	}
+	number = channel_number(a, peer, now_ms);
+	if (number == 0U || !permitted(a, peer, now_ms)) {
+		return -EPERM;
+	}
+	if (buf_size < TURN_CHANNEL_DATA_HEADER_SIZE ||
+	    buf_size - TURN_CHANNEL_DATA_HEADER_SIZE < data_len) {
+		return -EMSGSIZE;
+	}
+
+	sys_put_be16(number, buf);
+	sys_put_be16((uint16_t)data_len, buf + sizeof(uint16_t));
+	if (data_len != 0U) {
+		memcpy(buf + TURN_CHANNEL_DATA_HEADER_SIZE, data, data_len);
+	}
+	return (int)(TURN_CHANNEL_DATA_HEADER_SIZE + data_len);
+}
+
+int turn_channel_data_parse(const struct turn_allocation *a, const struct net_sockaddr *from,
+			    const uint8_t *buf, size_t len, uint32_t now_ms,
+			    struct net_sockaddr_storage *peer, const uint8_t **data,
+			    size_t *data_len)
+{
+	const struct turn_channel *c = NULL;
+	size_t index = 0U;
+
+	if (a == NULL || from == NULL || buf == NULL || peer == NULL || data == NULL ||
+	    data_len == NULL) {
+		return -EINVAL;
+	}
+	/* The first byte tells a ChannelData message from the others on the
+	 * socket (RFC 8656 section 12).
+	 */
+	if (len == 0U || buf[0] < (TURN_CHANNEL_NUMBER_MIN >> 8) ||
+	    buf[0] > (TURN_CHANNEL_NUMBER_MAX >> 8)) {
+		return -ENOENT;
+	}
+	if (!net_sockaddr_cmp(from, net_sad(&a->server))) {
+		return -EACCES;
+	}
+	/* A datagram may be longer than the message: padding (RFC 8656 section 12.5). */
+	if (len < TURN_CHANNEL_DATA_HEADER_SIZE ||
+	    len - TURN_CHANNEL_DATA_HEADER_SIZE < sys_get_be16(buf + sizeof(uint16_t))) {
+		return -EBADMSG;
+	}
+
+	index = sys_get_be16(buf) - TURN_CHANNEL_NUMBER_MIN;
+	if (index >= ARRAY_SIZE(a->channels)) {
+		return -EPERM;
+	}
+	c = &a->channels[index];
+	if (!channel_is_active(c, now_ms) || !permitted(a, net_sad(&c->peer), now_ms)) {
+		return -EPERM;
+	}
+
+	memcpy(peer, &c->peer, sizeof(*peer));
+	*data = buf + TURN_CHANNEL_DATA_HEADER_SIZE;
+	*data_len = sys_get_be16(buf + sizeof(uint16_t));
 	return 0;
 }
