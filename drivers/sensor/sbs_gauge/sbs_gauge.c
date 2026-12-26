@@ -285,7 +285,7 @@ static DEVICE_API(sensor, sbs_gauge_driver_api) = {
 	}; \
 \
 	SENSOR_DEVICE_DT_INST_DEFINE(index, \
-			    &sbs_gauge_init, \
+			    sbs_gauge_init, \
 			    NULL, \
 			    &sbs_gauge_driver_##index, \
 			    &sbs_gauge_config_##index, POST_KERNEL, \

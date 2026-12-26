@@ -244,7 +244,7 @@ static DEVICE_API(sensor, ina230_driver_api) = {
 		.power_scale = INA230_POWER_SCALING,                                               \
 		COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, alert_gpios),                              \
 				(INA230_CFG_IRQ(inst)), ())};                                      \
-	SENSOR_DEVICE_DT_INST_DEFINE(inst, &ina230_init, NULL, &ina230_data_##inst,                \
+	SENSOR_DEVICE_DT_INST_DEFINE(inst, ina230_init, NULL, &ina230_data_##inst,                 \
 				     &ina230_config_##inst, POST_KERNEL,                           \
 				     CONFIG_SENSOR_INIT_PRIORITY, &ina230_driver_api);
 
@@ -267,7 +267,7 @@ static DEVICE_API(sensor, ina230_driver_api) = {
 		.power_scale = INA232_POWER_SCALING,                                               \
 		COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, alert_gpios),                              \
 				(INA230_CFG_IRQ(inst)), ())};                                      \
-	SENSOR_DEVICE_DT_INST_DEFINE(inst, &ina230_init, NULL, &ina232_data_##inst,                \
+	SENSOR_DEVICE_DT_INST_DEFINE(inst, ina230_init, NULL, &ina232_data_##inst,                 \
 				     &ina232_config_##inst, POST_KERNEL,                           \
 				     CONFIG_SENSOR_INIT_PRIORITY, &ina230_driver_api);
 
@@ -290,7 +290,7 @@ static DEVICE_API(sensor, ina230_driver_api) = {
 		.power_scale = INA236_POWER_SCALING,                                               \
 		COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, alert_gpios),                              \
 				(INA230_CFG_IRQ(inst)), ())};                                      \
-	SENSOR_DEVICE_DT_INST_DEFINE(inst, &ina230_init, NULL, &ina236_data_##inst,                \
+	SENSOR_DEVICE_DT_INST_DEFINE(inst, ina230_init, NULL, &ina236_data_##inst,                 \
 				     &ina236_config_##inst, POST_KERNEL,                           \
 				     CONFIG_SENSOR_INIT_PRIORITY, &ina230_driver_api);
 

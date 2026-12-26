@@ -262,7 +262,7 @@ static int dht_init(const struct device *dev)
 		.is_dht22 = DT_INST_PROP(inst, dht22),					\
 	};										\
 											\
-	SENSOR_DEVICE_DT_INST_DEFINE(inst, &dht_init, NULL,				\
+	SENSOR_DEVICE_DT_INST_DEFINE(inst, dht_init, NULL,				\
 			      &dht_data_##inst, &dht_config_##inst,			\
 			      POST_KERNEL, CONFIG_SENSOR_INIT_PRIORITY, &dht_api);	\
 

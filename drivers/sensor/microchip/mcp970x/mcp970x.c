@@ -133,7 +133,7 @@ static int init(const struct device *dev)
 		.family = DT_INST_ENUM_IDX(inst, family),                                          \
 	};                                                                                         \
                                                                                                    \
-	SENSOR_DEVICE_DT_INST_DEFINE(inst, &init, NULL, &mcp970x_##inst##_data,                    \
+	SENSOR_DEVICE_DT_INST_DEFINE(inst, init, NULL, &mcp970x_##inst##_data,                     \
 				     &mcp970x_##inst##_config, POST_KERNEL,                        \
 				     CONFIG_SENSOR_INIT_PRIORITY, &mcp970x_api);
 

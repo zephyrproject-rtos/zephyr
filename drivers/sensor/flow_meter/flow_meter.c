@@ -353,7 +353,7 @@ static DEVICE_API(sensor, flow_meter_driver_api) = {
 		.pulses_per_liter = DT_INST_PROP(index, pulses_per_liter),                         \
 	};                                                                                         \
                                                                                                    \
-	SENSOR_DEVICE_DT_INST_DEFINE(index, &flow_meter_init, NULL, &flow_meter_data_##index,      \
+	SENSOR_DEVICE_DT_INST_DEFINE(index, flow_meter_init, NULL, &flow_meter_data_##index,       \
 				     &flow_meter_config_##index, POST_KERNEL,                      \
 				     CONFIG_SENSOR_INIT_PRIORITY, &flow_meter_driver_api);
 

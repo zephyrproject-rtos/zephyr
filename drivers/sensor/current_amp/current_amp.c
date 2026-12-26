@@ -221,7 +221,7 @@ static int current_init(const struct device *dev)
                                                                                                    \
 	PM_DEVICE_DT_INST_DEFINE(inst, pm_action);                                                 \
                                                                                                    \
-	SENSOR_DEVICE_DT_INST_DEFINE(inst, &current_init, PM_DEVICE_DT_INST_GET(inst),             \
+	SENSOR_DEVICE_DT_INST_DEFINE(inst, current_init, PM_DEVICE_DT_INST_GET(inst),              \
 				     &current_amp_##inst##_data, &current_amp_##inst##_config,     \
 				     POST_KERNEL, CONFIG_SENSOR_INIT_PRIORITY, &current_api);      \
                                                                                                    \
