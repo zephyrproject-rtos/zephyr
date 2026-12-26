@@ -1,5 +1,5 @@
 /*
- * Copyright 2025 NXP
+ * Copyright 2025-26 NXP
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -7,7 +7,7 @@
 	power-states {
 		state0: state0 {
 			compatible = "zephyr,power-state";
-			power-state-name = "runtime-idle";
+			power-state-name = "suspend-to-ram";
 			min-residency-us = <10000>;
 			exit-latency-us = <100>;
 		};
@@ -38,6 +38,16 @@
 		compatible = "test-device-pm";
 		power-domains = <&test_soc_state_domain>;
 		status = "okay";
+	};
+
+	test_dev_soc_state_change_1: test-dev-soc-state-change-1 {
+		compatible = "test-device-pm";
+		power-domains = <&test_soc_state_domain>;
+	};
+
+	test_dev_soc_state_change_2: test-dev-soc-state-change-2 {
+		compatible = "test-device-pm";
+		power-domains = <&test_soc_state_domain>;
 	};
 };
 
