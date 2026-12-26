@@ -5222,6 +5222,73 @@ function(dt_comp_path var)
 endfunction()
 
 #[=======================================================================[.rst:
+.. cmake:signature:: dt_cpu_path(<var> [STATUS_OKAY] [INDEX <idx>] [TARGET <target>])
+
+   Get a list of paths for the CPU nodes, in the order the ``DT_FOREACH_CPU``
+   family of C macros visits them. The value will be returned in the ``<var>``
+   parameter. ``<var>`` will be undefined if there is no such CPU node.
+
+   This is the CMake counterpart of the ``DT_CPU_BY_IDX`` and
+   ``DT_CPU_STATUS_OKAY_BY_IDX`` C macros.
+
+   Example: get the path of the first CPU node whose status is "okay".
+
+   .. code-block:: cmake
+
+      dt_cpu_path(cpu STATUS_OKAY INDEX 0)
+
+   ``<var>``
+     Return variable where the path or list of paths will be stored
+
+   ``STATUS_OKAY``
+     Only include CPU nodes whose status is "okay"
+
+   ``INDEX <idx>``
+     Optional index of a single CPU node to return
+
+   ``TARGET <target>``
+     Optional target to retrieve devicetree information from
+#]=======================================================================]
+function(dt_cpu_path var)
+  set(options "STATUS_OKAY")
+  set(single_args "INDEX;TARGET")
+  cmake_parse_arguments(DT_CPU "${options}" "${single_args}" "" ${ARGN})
+
+  dt_target_internal(DT_CPU_TARGET)
+
+  if(${ARGV0} IN_LIST options OR ${ARGV0} IN_LIST single_args)
+    message(FATAL_ERROR "dt_cpu_path(${ARGV0} ...) missing return parameter.")
+  endif()
+
+  if(DT_CPU_STATUS_OKAY)
+    set(property "DT_CPU|STATUS_OKAY")
+  else()
+    set(property "DT_CPU")
+  endif()
+
+  get_property(exists TARGET ${DT_CPU_TARGET} PROPERTY "${property}" SET)
+
+  if(NOT exists)
+    set(${var} PARENT_SCOPE)
+    return()
+  endif()
+
+  get_target_property(val ${DT_CPU_TARGET} "${property}")
+
+  if(DEFINED DT_CPU_INDEX)
+    list(LENGTH val len)
+    if(DT_CPU_INDEX GREATER_EQUAL len)
+      set(${var} PARENT_SCOPE)
+      return()
+    endif()
+    list(GET val ${DT_CPU_INDEX} element)
+    set(${var} "${element}" PARENT_SCOPE)
+  else()
+    set(${var} "${val}" PARENT_SCOPE)
+  endif()
+endfunction()
+
+#[=======================================================================[.rst:
 .. cmake:signature:: dt_num_regs(<var> PATH <path> [TARGET <target>])
 
    Get the number of register blocks in the node's ``reg`` property; this may be zero.

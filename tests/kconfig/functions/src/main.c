@@ -105,4 +105,12 @@ ZTEST(test_kconfig_functions, test_dt_partition_mtd)
 	zassert_str_equal(CONFIG_KCONFIG_DT_MTD_INVALID_NODE, "");
 }
 
+ZTEST(test_kconfig_functions, test_dt_cpu_path)
+{
+	zassert_str_equal(CONFIG_TEST_DT_CPU_PATH, DT_NODE_PATH(DT_PATH(cpus, cpu_1)));
+	zassert_str_equal(CONFIG_TEST_DT_CPU_PATH_PAST_END, "");
+	zassert_str_equal(CONFIG_TEST_DT_CPU_OKAY_PATH, DT_NODE_PATH(DT_PATH(cpus, cpu_1)));
+	zassert_str_equal(CONFIG_TEST_DT_CPU_OKAY_PATH_PAST_END, "");
+}
+
 ZTEST_SUITE(test_kconfig_functions, NULL, NULL, NULL, NULL, NULL);
