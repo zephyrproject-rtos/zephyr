@@ -186,7 +186,7 @@ int z_impl_zvfs_poll(struct zvfs_pollfd *fds, int nfds, int poll_timeout)
 }
 
 #ifdef CONFIG_USERSPACE
-static inline int z_vrfy_zvfs_poll(struct zvfs_pollfd *fds, int nfds, int timeout)
+static inline int z_vrfy_zvfs_poll(struct zvfs_pollfd *fds, int nfds, int poll_timeout)
 {
 	struct zvfs_pollfd *fds_copy;
 	size_t fds_size;
@@ -203,7 +203,7 @@ static inline int z_vrfy_zvfs_poll(struct zvfs_pollfd *fds, int nfds, int timeou
 		return -1;
 	}
 
-	ret = z_impl_zvfs_poll(fds_copy, nfds, timeout);
+	ret = z_impl_zvfs_poll(fds_copy, nfds, poll_timeout);
 
 	if (ret >= 0) {
 		k_usermode_to_copy((void *)fds, fds_copy, fds_size);

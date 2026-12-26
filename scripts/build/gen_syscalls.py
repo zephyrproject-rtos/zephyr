@@ -122,8 +122,8 @@ extern uintptr_t z_hdlr_%s(uintptr_t arg1, uintptr_t arg2, uintptr_t arg3,
 
 weak_template = """
 __weak ALIAS_OF(handler_no_syscall)
-uintptr_t %s(uintptr_t arg1, uintptr_t arg2, uintptr_t arg3,
-         uintptr_t arg4, uintptr_t arg5, uintptr_t arg6, void *ssf);
+uintptr_t %s(uintptr_t arg0, uintptr_t arg1, uintptr_t arg2,
+         uintptr_t arg3, uintptr_t arg4, uintptr_t arg5, void *ssf);
 """
 
 # defines a macro wrapper which supersedes the syscall when used
@@ -375,8 +375,13 @@ def marshall_defs(func_name, func_type, args):
     decl_arglist = ", ".join([" ".join(argrec) for argrec in args])
     mrsh = f"extern {func_type} z_vrfy_{func_name}({decl_arglist});\n"
 
-    mrsh += f"uintptr_t {mrsh_name}(uintptr_t arg0, uintptr_t arg1, uintptr_t arg2,\n"
-    mrsh += "\t\t" + "uintptr_t arg3, uintptr_t arg4, uintptr_t arg5, void *ssf)\n"
+    mrsh_proto = f"uintptr_t {mrsh_name}(uintptr_t arg0, uintptr_t arg1, uintptr_t arg2,\n"
+    mrsh_proto += "\t\t" + "uintptr_t arg3, uintptr_t arg4, uintptr_t arg5, void *ssf)"
+
+    # The dispatch table is the only user of the function and declares it
+    # on its own, so declare it here to have a prototype at its definition.
+    mrsh += f"extern {mrsh_proto};\n"
+    mrsh += f"{mrsh_proto}\n"
     mrsh += "{\n"
     mrsh += "\t" + "_current->syscall_frame = ssf;\n"
 
@@ -566,7 +571,7 @@ def main():
         )
 
         # The "noweak" ones just get a regular declaration
-        noweak_args = ", ".join([f"uintptr_t arg{i + 1}" for i in range(6)]) + ", void *ssf"
+        noweak_args = ", ".join([f"uintptr_t arg{i}" for i in range(6)]) + ", void *ssf"
         weak_defines += "\n".join([f"extern uintptr_t {s}({noweak_args});" for s in noweak])
 
         fp.write(table_template % (weak_defines, ",\n\t".join(table_entries)))
