@@ -140,6 +140,13 @@ Libraries / Subsystems
   * SCO voice data can be sent and received over HCI
     (:kconfig:option:`CONFIG_BT_VOICE_OVER_HCI`), so a Classic application can process
     call audio in the host without a PCM connection to the controller. See :ref:`bt_sco`.
+  * Added IP networking over Bluetooth Classic via the Bluetooth Network
+    Encapsulation Protocol (BNEP) and Personal Area Networking Profile (PAN),
+    allowing Zephyr devices to exchange Ethernet frames and IP traffic over
+    BR/EDR as a PAN User (PANU) or Network Access Point (NAP) bound to a Zephyr
+    Ethernet interface. NAP support is currently partial: each BNEP session
+    terminates in the local network stack without forwarding Ethernet frames
+    between BNEP sessions. See :ref:`bt_pan` and :ref:`bt_bnep`.
 
 * Display
 

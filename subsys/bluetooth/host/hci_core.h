@@ -400,6 +400,8 @@ struct bt_dev_br {
 	/* The flag if the SCO flow control from controller to host is enabled */
 	bool             sco_c2h_fc_enabled;
 #endif /* CONFIG_BT_HCI_SCO_FLOW_CONTROL */
+	/* Controller BD_ADDR, which the LE identity address need not be. */
+	bt_addr_t        bdaddr;
 };
 
 /* The theoretical max for these is 8 and 64, but there's no point
