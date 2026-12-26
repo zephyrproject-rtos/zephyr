@@ -5462,6 +5462,11 @@ void k_work_poll_init(struct k_work_poll *work,
  * to race conditions with the pre-existing triggered work item and work queue,
  * so care must be taken to synchronize such resubmissions externally.
  *
+ * If the target workqueue rejects the submission later when an event fires or
+ * the timeout expires (for example, because the queue is draining, plugged, or
+ * stopped), the handler may not run; the work item and its events are released
+ * and can be submitted again.
+ *
  * @isr_ok
  *
  * @warning
@@ -5476,10 +5481,11 @@ void k_work_poll_init(struct k_work_poll *work,
  * @param timeout Timeout after which the work will be scheduled
  *		  for execution even if not triggered.
  *
- *
  * @retval 0 Work item started watching for events.
  * @retval -EINVAL Work item is being processed or has completed its work.
  * @retval -EADDRINUSE Work item is pending on a different workqueue.
+ * @retval -ENODEV Work queue is not started.
+ * @retval -EBUSY Work queue is draining or plugged.
  */
 int k_work_poll_submit_to_queue(struct k_work_q *work_q,
 				       struct k_work_poll *work,
@@ -5502,6 +5508,11 @@ int k_work_poll_submit_to_queue(struct k_work_q *work_q,
  * to race conditions with the pre-existing triggered work item and work queue,
  * so care must be taken to synchronize such resubmissions externally.
  *
+ * If the system workqueue rejects the submission later when an event fires or
+ * the timeout expires (for example, because the queue is draining, plugged, or
+ * stopped), the handler may not run; the work item and its events are released
+ * and can be submitted again.
+ *
  * @isr_ok
  *
  * @warning
@@ -5517,6 +5528,8 @@ int k_work_poll_submit_to_queue(struct k_work_q *work_q,
  * @retval 0 Work item started watching for events.
  * @retval -EINVAL Work item is being processed or has completed its work.
  * @retval -EADDRINUSE Work item is pending on a different workqueue.
+ * @retval -ENODEV Work queue is not started.
+ * @retval -EBUSY Work queue is draining or plugged.
  */
 int k_work_poll_submit(struct k_work_poll *work,
 				     struct k_poll_event *events,
