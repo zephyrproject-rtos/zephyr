@@ -136,6 +136,13 @@ Boards
   (P2.0 to P2.2) was removed. SCB2 is now ``arduino_spi`` on the Arduino header pins D11 to D13
   (P10.0 to P10.2), disabled by default.
 
+* The Cortex-M7 targets of :zephyr:board:`mimxrt1170_evk` (revisions A and B)
+  now use Device Configuration Data (DCD) instead of External
+  Memory Configuration Data (XMCD) to initialize SDRAM at boot. Applications that explicitly
+  enable :kconfig:option:`CONFIG_EXTERNAL_MEM_CONFIG_DATA` or disable
+  :kconfig:option:`CONFIG_DEVICE_CONFIGURATION_DATA` should remove those overrides to use
+  the board defaults.
+
 * On :zephyr:board:`mimxrt1170_evk` (CM7), both ENET (100M) and ENET1G (1G) are now enabled by
   default. ENET1G is network interface 1 and the default interface, so
   ``CONFIG_NET_CONFIG_MY_IPV4_ADDR``, DHCP, :c:func:`net_if_get_default` and
