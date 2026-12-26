@@ -36,10 +36,10 @@ zephyr_linker_include_var(VAR SMEM_PARTITION_ALIGN_BYTES VALUE ${MPU_ALIGN_BYTES
 if(CONFIG_FLASH_USES_MAPPED_PARTITION)
   dt_chosen(chosen_partition_path PROPERTY "zephyr,code-partition")
   dt_reg_addr(FLASH_ADDR PATH "${chosen_partition_path}")
-  dt_reg_size(chosen_partition_size PATH "${chosen_partition_path}")
+  dt_reg_size(FLASH_CAPACITY PATH "${chosen_partition_path}")
 
   math(EXPR FLASH_SIZE
-    "(${chosen_partition_size} + 0) - (${CONFIG_ROM_END_OFFSET} + 0)"
+    "(${FLASH_CAPACITY} + 0) - (${CONFIG_ROM_END_OFFSET} + 0)"
     OUTPUT_FORMAT HEXADECIMAL
   )
 else()
@@ -51,13 +51,18 @@ else()
   )
 
   if(CONFIG_FLASH_LOAD_SIZE GREATER 0)
+    set(FLASH_CAPACITY ${CONFIG_FLASH_LOAD_SIZE})
     math(EXPR FLASH_SIZE
       "(${CONFIG_FLASH_LOAD_SIZE} + 0) - (${CONFIG_ROM_END_OFFSET} + 0)"
       OUTPUT_FORMAT HEXADECIMAL
     )
   else()
+    math(EXPR FLASH_CAPACITY
+      "(${CONFIG_FLASH_SIZE} + 0) * 1024 - (${CONFIG_FLASH_LOAD_OFFSET} + 0)"
+      OUTPUT_FORMAT HEXADECIMAL
+    )
     math(EXPR FLASH_SIZE
-      "(${CONFIG_FLASH_SIZE} + 0) * 1024 - (${CONFIG_FLASH_LOAD_OFFSET} + 0) - (${CONFIG_ROM_END_OFFSET} + 0)"
+      "(${FLASH_CAPACITY} + 0) - (${CONFIG_ROM_END_OFFSET} + 0)"
       OUTPUT_FORMAT HEXADECIMAL
     )
   endif()
@@ -72,13 +77,16 @@ else()
   dt_reg_size(RAM_SIZE PATH "${chosen_sram_path}")
 endif()
 
+set(LINKER_FLASH_SIZE 0x40000000)
+set(LINKER_RAM_SIZE 0x40000000)
+
 # ToDo: decide on the optimal location for this.
 # linker/ld/target.cmake based on arch, or directly in arch and scatter_script.cmake can ignore
 zephyr_linker(FORMAT "elf32-littlearm")
 zephyr_linker(ENTRY ${CONFIG_KERNEL_ENTRY})
 
-zephyr_linker_memory(NAME FLASH    FLAGS rx START ${FLASH_ADDR} SIZE ${FLASH_SIZE})
-zephyr_linker_memory(NAME RAM      FLAGS wx START ${RAM_ADDR}   SIZE ${RAM_SIZE})
+zephyr_linker_memory(NAME FLASH    FLAGS rx START ${FLASH_ADDR} SIZE ${LINKER_FLASH_SIZE})
+zephyr_linker_memory(NAME RAM      FLAGS wx START ${RAM_ADDR}   SIZE ${LINKER_RAM_SIZE})
 zephyr_linker_memory(NAME IDT_LIST FLAGS wx START 0xFFFF8000    SIZE 2K)
 
 # If ROMSTART relocation is enabled, create a *separate* load/exec memory region
@@ -247,6 +255,13 @@ if(NOT CONFIG_USERSPACE)
 endif()
 
 include(${COMMON_ZEPHYR_LINKER_DIR}/ram-end.cmake)
+
+zephyr_linker_symbol(SYMBOL __memory_overflow_rom_capacity EXPR "${FLASH_CAPACITY}")
+zephyr_linker_symbol(SYMBOL __memory_overflow_ram_capacity EXPR "${RAM_SIZE}")
+zephyr_linker_symbol(
+  SYMBOL __memory_overflow_ram_used
+  EXPR "(@z_mapped_end@ - ${RAM_ADDR})"
+)
 
 zephyr_linker_symbol(SYMBOL __ramfunc_region_start EXPR "(@__ramfunc_start@)")
 zephyr_linker_symbol(SYMBOL __kernel_ram_start EXPR "(@__bss_start@)")

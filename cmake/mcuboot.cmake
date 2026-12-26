@@ -102,7 +102,10 @@ function(zephyr_mcuboot_tasks)
   endif()
 
   # Basic 'imgtool sign' command with known image information.
-  set(imgtool_sign ${PYTHON_EXECUTABLE} ${IMGTOOL} sign
+  set(imgtool_sign
+      ${PYTHON_EXECUTABLE} ${ZEPHYR_BASE}/scripts/build/allow_imgtool_overflow.py
+      --slot-size ${slot_size} --
+      ${PYTHON_EXECUTABLE} ${IMGTOOL} sign
       --version ${CONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION} --header-size ${CONFIG_ROM_START_OFFSET}
       --slot-size ${slot_size})
 

@@ -43,12 +43,13 @@
 #endif
 
 #if defined(CONFIG_FLASH_USES_MAPPED_PARTITION)
+#define ROM_CAPACITY DT_REG_SIZE(DT_CHOSEN(zephyr_code_partition))
 #if defined(CONFIG_XIP)
 #define ROM_ADDR (DT_REG_ADDR(DT_CHOSEN(zephyr_code_partition)))
 #else
 #define ROM_ADDR RAM_ADDR
 #endif
-#define ROM_SIZE (DT_REG_SIZE(DT_CHOSEN(zephyr_code_partition)) - ROM_END_OFFSET)
+#define ROM_SIZE (ROM_CAPACITY - ROM_END_OFFSET)
 #else
 #if !defined(CONFIG_XIP) && (CONFIG_FLASH_SIZE == 0)
 #define ROM_ADDR RAM_ADDR
@@ -57,14 +58,18 @@
 #endif /* !defined(CONFIG_XIP) && (CONFIG_FLASH_SIZE == 0) */
 
 #if CONFIG_FLASH_LOAD_SIZE > 0
-#define ROM_SIZE (CONFIG_FLASH_LOAD_SIZE - ROM_END_OFFSET)
+#define ROM_CAPACITY CONFIG_FLASH_LOAD_SIZE
 #else
-#define ROM_SIZE (CONFIG_FLASH_SIZE * 1024 - CONFIG_FLASH_LOAD_OFFSET - ROM_END_OFFSET)
+#define ROM_CAPACITY (CONFIG_FLASH_SIZE * 1024 - CONFIG_FLASH_LOAD_OFFSET)
 #endif
+#define ROM_SIZE (ROM_CAPACITY - ROM_END_OFFSET)
 #endif /* defined(CONFIG_FLASH_USES_MAPPED_PARTITION) */
 
 #define RAM_ADDR DT_CHOSEN_SRAM_ADDR
 #define RAM_SIZE DT_CHOSEN_SRAM_SIZE
+
+#define LINKER_ROM_SIZE 0x40000000
+#define LINKER_RAM_SIZE 0x40000000
 
 #if defined(CONFIG_CUSTOM_SECTION_ALIGN)
 _region_min_align = CONFIG_CUSTOM_SECTION_MIN_ALIGN_SIZE;
@@ -96,8 +101,8 @@ MEMORY
 #if defined(CONFIG_ROMSTART_DEPRECATED_SET) && defined(CONFIG_ROMSTART_RELOCATION_ROM)
     ROMSTART_REGION (rx) : ORIGIN = ROMSTART_ADDR, LENGTH = ROMSTART_SIZE
 #endif
-    FLASH (rx) : ORIGIN = ROM_ADDR, LENGTH = ROM_SIZE
-    RAM   (wx) : ORIGIN = RAM_ADDR, LENGTH = RAM_SIZE
+    FLASH (rx) : ORIGIN = ROM_ADDR, LENGTH = LINKER_ROM_SIZE
+    RAM   (wx) : ORIGIN = RAM_ADDR, LENGTH = LINKER_RAM_SIZE
 #if defined(CONFIG_LINKER_DEVNULL_MEMORY)
     DEVNULL_ROM (rx) : ORIGIN = DEVNULL_ADDR, LENGTH = DEVNULL_SIZE
 #endif
@@ -462,6 +467,10 @@ _flash_used = LOADADDR(.last_section) + SIZEOF(.last_section) - __rom_region_sta
     __kernel_ram_size = __kernel_ram_end - __kernel_ram_start;
 
 #include <zephyr/linker/ram-end.ld>
+
+    __memory_overflow_rom_capacity = ROM_CAPACITY;
+    __memory_overflow_ram_capacity = RAM_SIZE;
+    __memory_overflow_ram_used = _image_ram_end - RAM_ADDR;
 
     GROUP_END(RAMABLE_REGION)
 
