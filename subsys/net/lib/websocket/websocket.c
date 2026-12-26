@@ -519,8 +519,10 @@ static int websocket_internal_disconnect(struct websocket_context *ctx)
 	return ret;
 }
 
-static int websocket_close_vmeth(void *obj)
+static int websocket_close2_vmeth(void *obj, int fd)
 {
+	ARG_UNUSED(fd);
+
 	struct websocket_context *ctx = obj;
 	int ret;
 
@@ -1518,7 +1520,7 @@ static const struct socket_op_vtable websocket_fd_op_vtable = {
 	.fd_vtable = {
 		.read = websocket_read_vmeth,
 		.write = websocket_write_vmeth,
-		.close = websocket_close_vmeth,
+		.close2 = websocket_close2_vmeth,
 		.ioctl = websocket_ioctl_vmeth,
 		.poll_prepare = websocket_poll_prepare_vmeth,
 		.poll_update = websocket_poll_update_vmeth,
