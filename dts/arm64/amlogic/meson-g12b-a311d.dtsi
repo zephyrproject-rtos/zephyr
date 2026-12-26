@@ -76,10 +76,32 @@
 		clock-frequency = <DT_FREQ_M(24)>;
 	};
 
+	reserved-memory {
+		ranges;
+		#address-cells = <2>;
+		#size-cells = <2>;
+
+		secmon_reserved: memory@5000000 {
+			reg = <0x0 0x05000000 0x0 0x300000>;
+			no-map;
+		};
+	};
+
+	sm: secure-monitor {
+		compatible = "amlogic,meson-gxbb-sm";
+		memory-region = <&secmon_reserved>;
+		amlogic,ao-secure = <&sec_ao>;
+	};
+
 	soc {
 		ranges;
 		#address-cells = <2>;
 		#size-cells = <2>;
+
+		sec_ao: ao-secure@ff800140 {
+			compatible = "amlogic,meson-gx-ao-secure", "syscon";
+			reg = <0x0 0xff800140 0x0 0x140>;
+		};
 
 		uart_ao: serial@ff803000 {
 			compatible = "amlogic,meson-g12a-uart";
