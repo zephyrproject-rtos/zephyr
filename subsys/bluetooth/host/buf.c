@@ -133,6 +133,23 @@ NET_BUF_POOL_FIXED_DEFINE(hci_rx_pool, BT_BUF_RX_COUNT, BT_BUF_RX_SIZE,
 			  RX_USER_DATA_SIZE, hci_rx_pool_destroy);
 #endif /* CONFIG_BT_HCI_ACL_FLOW_CONTROL */
 
+static struct net_buf *rx_buf_alloc(struct net_buf_pool *pool, enum bt_buf_type type,
+				    k_timeout_t timeout)
+{
+	atomic_t *needs = (type == BT_BUF_EVT) ? &bt_dev.rx_needs_evt : &bt_dev.rx_needs_acl;
+	struct net_buf *buf;
+
+	buf = net_buf_alloc(pool, K_NO_WAIT);
+	if (buf == NULL) {
+		(void)atomic_inc(needs);
+		bt_hci_rx_make_room(!K_TIMEOUT_EQ(timeout, K_NO_WAIT));
+		buf = net_buf_alloc(pool, timeout);
+		(void)atomic_dec(needs);
+	}
+
+	return buf;
+}
+
 struct net_buf *bt_buf_get_rx(enum bt_buf_type type, k_timeout_t timeout)
 {
 	struct net_buf *buf;
@@ -150,9 +167,9 @@ struct net_buf *bt_buf_get_rx(enum bt_buf_type type, k_timeout_t timeout)
 
 #if defined(CONFIG_BT_HCI_ACL_FLOW_CONTROL)
 	if (type == BT_BUF_EVT) {
-		buf = net_buf_alloc(&evt_pool, timeout);
+		buf = rx_buf_alloc(&evt_pool, type, timeout);
 	} else {
-		buf = net_buf_alloc(&acl_in_pool, timeout);
+		buf = rx_buf_alloc(&acl_in_pool, type, timeout);
 		if (buf != NULL) {
 			struct bt_conn_rx *rx = net_buf_user_data(buf);
 
@@ -164,7 +181,7 @@ struct net_buf *bt_buf_get_rx(enum bt_buf_type type, k_timeout_t timeout)
 		}
 	}
 #else
-	buf = net_buf_alloc(&hci_rx_pool, timeout);
+	buf = rx_buf_alloc(&hci_rx_pool, type, timeout);
 #endif
 	if (buf) {
 		net_buf_add_u8(buf, bt_buf_type_to_h4(type));
@@ -184,6 +201,11 @@ void bt_buf_rx_freed_cb_set(bt_buf_rx_freed_cb_t cb)
 #if defined(CONFIG_BT_VOICE_OVER_HCI)
 	bt_sco_buf_rx_freed_cb_set(cb != NULL ? sco_rx_freed_cb : NULL);
 #endif /* CONFIG_BT_VOICE_OVER_HCI */
+}
+
+bool bt_buf_is_discardable(const struct net_buf *buf)
+{
+	return net_buf_pool_get(buf->pool_id) == &discardable_pool;
 }
 
 struct net_buf *bt_buf_get_evt(uint8_t evt, bool discardable,
