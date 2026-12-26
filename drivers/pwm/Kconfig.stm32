@@ -13,3 +13,13 @@ config PWM_STM32
 	  This option enables the PWM driver for STM32 family of
 	  processors. Say y if you wish to use PWM port on STM32
 	  MCU.
+
+config PWM_CAPTURE_WITH_DMA
+	bool "STM32 PWM DMA capture of multiple samples"
+	depends on PWM_STM32 && PWM_CAPTURE && DMA
+	depends on $(dt_compat_any_has_prop,$(DT_COMPAT_ST_STM32_PWM),dmas)
+	select PWM_CAPTURE_MULTIPLE
+	help
+	  Enable DMA-backed capture of multiple samples in the STM32 PWM driver. The PWM
+	  device must support slave-mode capture and have the necessary DMA
+	  channels configured in devicetree.
