@@ -440,9 +440,8 @@ typedef void *(*lwm2m_engine_get_data_cb_t)(uint16_t obj_inst_id,
  *                        (typically 0 for non-multi instance resources).
  * @param[in] data Pointer to data.
  * @param[in] data_len Length of the data.
- * @param[in] last_block Flag used during block transfer to indicate the last
- *                       block of data. For non-block transfers this is always
- *                       false.
+ * @param[in] last_block True for the last or only block of data. A local write is
+ *                       always a single block.
  * @param[in] total_size Expected total size of data for a block transfer.
  *                       For non-block transfers this is 0.
  * @param[in] offset Offset of the data block. For non-block transfers this is always 0.

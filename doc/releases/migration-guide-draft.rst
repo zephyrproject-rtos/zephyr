@@ -1803,6 +1803,11 @@ Networking
   :c:func:`net_dhcpv4_add_option_callback` must enable
   :kconfig:option:`CONFIG_NET_DHCPV4_OPTION_CALLBACKS` explicitly. (:github:`129926`)
 
+* LwM2M validate and post-write callbacks now get ``last_block`` set to ``true`` for a value
+  written locally, for example with :c:func:`lwm2m_set_string`, as they already did for the last
+  or only block of a server write. A local write to the Firmware Update object's Package resource
+  now completes the download.
+
 Ethernet
 ========
 
