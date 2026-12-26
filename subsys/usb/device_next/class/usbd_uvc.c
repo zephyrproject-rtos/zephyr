@@ -1988,11 +1988,54 @@ static void uvc_update(struct usbd_class_data *const c_data, const uint8_t iface
 	LOG_DBG("Select alternate %u for interface %u", alternate, iface);
 }
 
+/*
+ * A bulk streaming interface has a single alternate setting, so a host cannot stop the stream
+ * by selecting alternate 0. Linux and Windows send CLEAR_FEATURE(ENDPOINT_HALT) to the bulk
+ * endpoint instead. Treat it as the end of the stream: cancel the frame in flight and give
+ * every queued video buffer back to the application, so that the next stream starts on a
+ * frame boundary.
+ */
+static void uvc_feature_halt(struct usbd_class_data *const c_data, const uint8_t ep,
+			     const bool halted)
+{
+	const struct device *dev = usbd_class_get_private(c_data);
+	struct uvc_data *data = dev->data;
+	struct video_buffer *vbuf;
+	int ret;
+
+	if (halted || ep != uvc_get_bulk_in(dev)) {
+		return;
+	}
+
+	k_mutex_lock(&data->mutex, K_FOREVER);
+
+	/* The cancelled transfers come back through uvc_request() with their video buffers */
+	ret = usbd_ep_dequeue(usbd_class_get_ctx(c_data), ep);
+	if (ret != 0) {
+		LOG_WRN("Failed to dequeue the stopped stream's transfers: %d", ret);
+	}
+
+	/* Buffers that were queued but not fully submitted go back as they are */
+	while ((vbuf = k_fifo_get(&data->fifo_in, K_NO_WAIT)) != NULL) {
+		k_fifo_put(&data->fifo_out, vbuf);
+	}
+
+	data->vbuf_offset = 0;
+	atomic_clear_bit(&data->state, UVC_STATE_STREAM_RESTART);
+
+	k_mutex_unlock(&data->mutex);
+
+	if (IS_ENABLED(CONFIG_POLL) && data->video_sig != NULL) {
+		k_poll_signal_raise(data->video_sig, VIDEO_BUF_DONE);
+	}
+}
+
 static const struct usbd_class_api uvc_class_api = {
 	.enable = uvc_enable,
 	.disable = uvc_disable,
 	.request = uvc_request,
 	.update = uvc_update,
+	.feature_halt = uvc_feature_halt,
 	.control_to_host = uvc_control_to_host,
 	.control_to_dev = uvc_control_to_dev,
 	.init = uvc_init,
