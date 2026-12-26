@@ -312,6 +312,26 @@ __net_socket struct net_context {
 		/** Mutex used by condition variable */
 		struct k_mutex *lock;
 	} cond;
+
+#if defined(CONFIG_NET_SOCKETS_ZEROCOPY)
+	/** Error queue of the socket */
+	struct {
+		/** Notifications the application has not read */
+		sys_slist_t queue;
+
+		/** Raised when a notification is queued, for poll() */
+		struct k_poll_signal wake;
+
+		/** ZSOCK_SO_ZEROCOPY is set */
+		bool zerocopy;
+
+		/** The socket carries a TLS socket and has no error queue */
+		bool excluded;
+
+		/** The socket is closed, notifications are dropped */
+		bool closed;
+	} errqueue;
+#endif /* CONFIG_NET_SOCKETS_ZEROCOPY */
 #endif /* CONFIG_NET_SOCKETS */
 
 #if defined(CONFIG_NET_OFFLOAD)

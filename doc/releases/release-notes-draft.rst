@@ -291,6 +291,10 @@ Libraries / Subsystems
     other clients, for the whole response. The default 0 gives no limit. Set a limit, for example
     30 seconds, for a server that untrusted clients can reach. The server then also drops a
     response that needs more time than the limit to go out on a slow link.
+  * Sockets: TCP, UDP and packet sockets can have an error queue, read with
+    :c:macro:`ZSOCK_MSG_ERRQUEUE`, and take the :c:macro:`ZSOCK_SO_ZEROCOPY` option, as on
+    Linux. This is the first part of zero-copy sends. See :ref:`socket_error_queue` and
+    :kconfig:option:`CONFIG_NET_SOCKETS_ZEROCOPY`.
   * The :ref:`IEEE 1588 PTP stack <ptp_interface>` can join a domain selected at build time and
     filters received messages by domain number. PTP instances using different domain numbers can
     share a network.
