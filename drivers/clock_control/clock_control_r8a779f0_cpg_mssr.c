@@ -261,8 +261,8 @@ static DEVICE_API(clock_control, r8a779f0_cpg_mssr_api) = {
 	.set_rate = rcar_cpg_set_rate,
 };
 
-#define R8A779F0_MSSR_INIT(inst)							\
-	static struct r8a779f0_cpg_mssr_cfg cpg_mssr##inst##_cfg = {		\
+#define R8A779F0_MSSR_INIT(inst)						\
+	static const struct r8a779f0_cpg_mssr_cfg cpg_mssr##inst##_cfg = {	\
 		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(inst)),			\
 	};									\
 										\
