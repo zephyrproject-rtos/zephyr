@@ -13,3 +13,4 @@ vendor: khadas
 supported:
   - serial
   - uart
+  - watchdog

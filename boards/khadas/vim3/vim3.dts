@@ -13,6 +13,10 @@
 	compatible = "khadas,vim3", "amlogic,a311d";
 	model = "Khadas VIM3 Basic";
 
+	aliases {
+		watchdog0 = &wdt;
+	};
+
 	chosen {
 		zephyr,sram = &sram0;
 		zephyr,console = &uart_ao;
@@ -28,5 +32,9 @@
 };
 
 &uart_ao {
+	status = "okay";
+};
+
+&wdt {
 	status = "okay";
 };
