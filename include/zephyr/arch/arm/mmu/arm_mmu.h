@@ -135,9 +135,9 @@ struct arm_mmu_config {
 /*
  * Reference to the MMU configuration.
  *
- * This struct is defined and populated for each SoC (in the SoC definition),
- * and holds the build-time configuration information for the fixed MMU
- * regions enabled during kernel initialization.
+ * A SoC may define and populate this struct to add fixed MMU regions enabled
+ * during kernel initialization. The GIC is mapped by the arch code and needs
+ * no entry here.
  */
 extern const struct arm_mmu_config mmu_config;
 

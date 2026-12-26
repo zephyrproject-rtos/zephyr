@@ -3375,12 +3375,11 @@ class MmuRegionsCheck(ComplianceTest):
     zephyr,memory-attr devicetree property instead of static mmu_regions.c
     entries.
 
-    On arm64 the GIC register banks are mapped by the arch core (see
-    arch/arm64/core/mmu.c), so GIC entries there are redundant and are
-    flagged as well. The GICv3 ITS is a separate node, but it is mapped by
-    its own driver through the device MMIO API, so ITS entries are redundant
-    too. On aarch32 the GIC still has to be mapped in mmu_regions.c, so GIC
-    entries are left untouched there.
+    The GIC register banks are mapped by the arch core on both arm64 and
+    aarch32 (see arch/arm64/core/mmu.c and arch/arm/core/mmu/arm_mmu.c), so
+    GIC entries are redundant and are flagged as well. The GICv3 ITS is a
+    separate node, but it is mapped by its own driver through the device
+    MMIO API, so ITS entries are redundant too.
     """
 
     name = "MmuRegionsCheck"
@@ -3394,8 +3393,6 @@ class MmuRegionsCheck(ComplianceTest):
         r'arm_gic|gic[-_]v3[-_]its'
     )
     DEVICE_ATTR_RE = re.compile(r'MT_DEVICE|DEVICE_ATTR')
-    # arm64 maps the GIC in the arch core; aarch32 still needs it in the SoC.
-    ARM64_MMU_INCLUDE_RE = re.compile(r'arch/arm64/arm_mmu\.h')
 
     DESC_COMPAT_ENTRY = (
         "Driver compat MMU region entry. Use the device MMIO API "
@@ -3415,8 +3412,9 @@ class MmuRegionsCheck(ComplianceTest):
         "static mmu_regions.c entries."
     )
     DESC_GIC_ENTRY = (
-        "Redundant GIC/ITS MMU region entry. On arm64 the GIC register banks "
-        "are mapped automatically by the arch core (arch/arm64/core/mmu.c), "
+        "Redundant GIC/ITS MMU region entry. The GIC register banks are "
+        "mapped automatically by the arch core (arch/arm64/core/mmu.c, "
+        "arch/arm/core/mmu/arm_mmu.c), "
         "and GICv3 ITS nodes are mapped by their own driver through the "
         "device MMIO API, so this entry is no longer needed and should be "
         "removed."
@@ -3442,10 +3440,6 @@ class MmuRegionsCheck(ComplianceTest):
 
     def _check_file(self, fname, text, added_set):
         """Check a single mmu_regions file for redundant entries on added lines."""
-        # On arm64 the GIC is mapped by the arch core, so GIC entries are
-        # redundant there. aarch32 still maps it in the SoC, so leave those.
-        gic_mapped_by_arch = bool(self.ARM64_MMU_INCLUDE_RE.search(text))
-
         for m in self.COMPAT_FOREACH_RE.finditer(text):
             line_no = text[: m.start()].count('\n') + 1
             if line_no in added_set:
@@ -3457,8 +3451,7 @@ class MmuRegionsCheck(ComplianceTest):
             if line_no not in added_set:
                 continue
             if self.GIC_RE.search(entry):
-                if gic_mapped_by_arch:
-                    self._report(fname, text, m, self.DESC_GIC_ENTRY)
+                self._report(fname, text, m, self.DESC_GIC_ENTRY)
                 continue
             if self.DEVICE_ATTR_RE.search(entry):
                 self._report(fname, text, m, self.DESC_DEVICE_ENTRY)
