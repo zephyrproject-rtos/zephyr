@@ -5799,6 +5799,7 @@ Qualcomm Platforms:
     - dkalowsk
   files:
     - boards/qcom/
+    - drivers/*/*qcom*
     - dts/bindings/*/qcom,*
   labels:
     - "platform: Qualcomm"
