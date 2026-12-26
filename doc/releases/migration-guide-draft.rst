@@ -87,6 +87,12 @@ Boards
   the HAL does not distinguish a missing SVC record from a read timeout.
   (:github:`124843`)
 
+* The :zephyr:board:`mps4` Corstone-320 FVP variants now use the MPS4 FPGA-aligned
+  peripheral memory map. Update the Corstone-320 FVP from ``11.27.25`` to
+  ``11.32.cs320+3`` and point ``ARMFVP_BIN_PATH`` to the new installation's ``bin``
+  directory. For ``mps4/corstone320/fvp/ns``, run ``west update trusted-firmware-m``
+  to obtain the matching TF-M changes.
+
 * On the Nordic nRF54L and nRF71 Series SoCs, the push area that the Key Management Unit (KMU) of
   CRACEN uses to push keys is now reserved at the start of the SRAM by the ``kmu_push_area``
   devicetree node of the SoC. The ``zephyr,sram`` chosen node of the in-tree boards is now
