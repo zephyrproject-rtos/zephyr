@@ -31,16 +31,13 @@ config MBOX_MHUV2_PROTO_DOORBELL
 	bool "Doorbell"
 	help
 	  Use doorbell signaling for MHUv2 transport protocol. This protocol
-	  does not support data transfer, but can signal across up to 124
-	  channels
+	  does not support data transfer
 
 config MBOX_MHUV2_PROTO_SINGLE_WORD
 	bool "Single-word"
 	help
 	  Use single-word signaling for MHUv2 transport protocol. This protocol
-	  supports data transfer using a single word and can signal across up to 4
-	  channels.
-
+	  supports data transfer using a single word
 
 endchoice
 
