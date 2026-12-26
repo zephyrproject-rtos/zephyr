@@ -18,6 +18,7 @@ LOG_MODULE_REGISTER(eth_xilinx_axienet, CONFIG_ETHERNET_LOG_LEVEL);
 #include <zephyr/net/phy.h>
 #include <zephyr/irq.h>
 #include <zephyr/sys/barrier.h>
+#include <zephyr/sys/device_mmio.h>
 #include "eth.h"
 
 #include "../dma/dma_xilinx_axi_dma.h"
@@ -119,6 +120,8 @@ struct xilinx_axienet_data {
 	/* device mac address */
 	uint8_t mac_addr[NET_ETH_ADDR_LEN];
 	bool dma_is_configured_rx;
+
+	DEVICE_MMIO_NAMED_RAM(reg);
 };
 
 /* global configuration per Ethernet device */
@@ -128,7 +131,7 @@ struct xilinx_axienet_config {
 
 	const struct device *phy;
 
-	mem_addr_t reg;
+	DEVICE_MMIO_NAMED_ROM(reg);
 
 	int irq_num;
 	bool have_irq;
@@ -139,16 +142,18 @@ struct xilinx_axienet_config {
 	bool have_random_mac;
 };
 
-static void xilinx_axienet_write_register(const struct xilinx_axienet_config *config,
-					  mem_addr_t reg_offset, uint32_t value)
+#define DEV_CFG(dev)  ((const struct xilinx_axienet_config *)(dev)->config)
+#define DEV_DATA(dev) ((struct xilinx_axienet_data *)(dev)->data)
+
+static void xilinx_axienet_write_register(const struct device *dev, mem_addr_t reg_offset,
+					  uint32_t value)
 {
-	sys_write32(value, config->reg + reg_offset);
+	sys_write32(value, DEVICE_MMIO_NAMED_GET(dev, reg) + reg_offset);
 }
 
-static uint32_t xilinx_axienet_read_register(const struct xilinx_axienet_config *config,
-					     mem_addr_t reg_offset)
+static uint32_t xilinx_axienet_read_register(const struct device *dev, mem_addr_t reg_offset)
 {
-	return sys_read32(config->reg + reg_offset);
+	return sys_read32(DEVICE_MMIO_NAMED_GET(dev, reg) + reg_offset);
 }
 static int setup_dma_rx_transfer(const struct device *dev,
 				 const struct xilinx_axienet_config *config,
@@ -422,10 +427,9 @@ static void xilinx_axienet_isr(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
-	const struct xilinx_axienet_config *config = dev->config;
 	struct xilinx_axienet_data *data = dev->data;
 	uint32_t status =
-		xilinx_axienet_read_register(config, XILINX_AXIENET_INTERRUPT_PENDING_OFFSET);
+		xilinx_axienet_read_register(dev, XILINX_AXIENET_INTERRUPT_PENDING_OFFSET);
 
 	(void)data;
 
@@ -441,7 +445,7 @@ static void xilinx_axienet_isr(const struct device *dev)
 
 	if (status != 0) {
 		/* clear IRQ by writing the same value back */
-		xilinx_axienet_write_register(config, XILINX_AXIENET_INTERRUPT_STATUS_OFFSET,
+		xilinx_axienet_write_register(dev, XILINX_AXIENET_INTERRUPT_STATUS_OFFSET,
 					      status);
 	}
 }
@@ -513,14 +517,14 @@ static int xilinx_axienet_get_config(const struct device *dev,
 	}
 }
 
-static void xilinx_axienet_set_mac_address(const struct xilinx_axienet_config *config,
+static void xilinx_axienet_set_mac_address(const struct device *dev,
 					   const struct xilinx_axienet_data *data)
 {
-	xilinx_axienet_write_register(config, XILINX_AXIENET_UNICAST_ADDRESS_WORD_0_OFFSET,
+	xilinx_axienet_write_register(dev, XILINX_AXIENET_UNICAST_ADDRESS_WORD_0_OFFSET,
 				      (data->mac_addr[0]) | (data->mac_addr[1] << 8) |
 					      (data->mac_addr[2] << 16) |
 					      (data->mac_addr[3] << 24));
-	xilinx_axienet_write_register(config, XILINX_AXIENET_UNICAST_ADDRESS_WORD_1_OFFSET,
+	xilinx_axienet_write_register(dev, XILINX_AXIENET_UNICAST_ADDRESS_WORD_1_OFFSET,
 				      (data->mac_addr[4]) | (data->mac_addr[5] << 8));
 }
 
@@ -537,7 +541,7 @@ static int xilinx_axienet_set_config(const struct device *dev,
 	switch (type) {
 	case ETHERNET_CONFIG_TYPE_MAC_ADDRESS:
 		memcpy(data->mac_addr, config->mac_address.addr, sizeof(data->mac_addr));
-		xilinx_axienet_set_mac_address(dev_config, data);
+		xilinx_axienet_set_mac_address(dev, data);
 		return 0;
 	default:
 		LOG_ERR("Unsupported configuration set: %u", type);
@@ -614,26 +618,28 @@ static int xilinx_axienet_probe(const struct device *dev)
 	struct xilinx_axienet_data *data = dev->data;
 	uint32_t status;
 
+	DEVICE_MMIO_NAMED_MAP(dev, reg, K_MEM_CACHE_NONE);
+
 	status = xilinx_axienet_read_register(
-		config, XILINX_AXIENET_RECEIVER_CONFIGURATION_WORD_1_REG_OFFSET);
+		dev, XILINX_AXIENET_RECEIVER_CONFIGURATION_WORD_1_REG_OFFSET);
 	status = status & ~XILINX_AXIENET_RECEIVER_CONFIGURATION_WORD_1_REG_RX_EN_MASK;
 	xilinx_axienet_write_register(
-		config, XILINX_AXIENET_RECEIVER_CONFIGURATION_WORD_1_REG_OFFSET, status);
+		dev, XILINX_AXIENET_RECEIVER_CONFIGURATION_WORD_1_REG_OFFSET, status);
 
 	/* RX disabled - it is safe to modify settings */
 
 	/* clear any RX rejected interrupts from when the core was not configured */
-	xilinx_axienet_write_register(config, XILINX_AXIENET_INTERRUPT_STATUS_OFFSET,
+	xilinx_axienet_write_register(dev, XILINX_AXIENET_INTERRUPT_STATUS_OFFSET,
 				      XILINX_AXIENET_INTERRUPT_STATUS_RXREJ_MASK |
 					      XILINX_AXIENET_INTERRUPT_STATUS_RXFIFOOVR_MASK);
 
-	xilinx_axienet_write_register(config, XILINX_AXIENET_INTERRUPT_ENABLE_OFFSET,
+	xilinx_axienet_write_register(dev, XILINX_AXIENET_INTERRUPT_ENABLE_OFFSET,
 				      config->have_irq
 					      ? XILINX_AXIENET_INTERRUPT_ENABLE_RXREJ_MASK |
 							XILINX_AXIENET_INTERRUPT_ENABLE_OVR_MASK
 					      : 0);
 
-	xilinx_axienet_write_register(config,
+	xilinx_axienet_write_register(dev,
 				      XILINX_AXIENET_RECEIVER_CONFIGURATION_FLOW_CONTROL_OFFSET,
 				      XILINX_AXIENET_RECEIVER_CONFIGURATION_FLOW_CONTROL_EN_MASK);
 
@@ -647,7 +653,7 @@ static int xilinx_axienet_probe(const struct device *dev)
 			      XILINX_OUI_BYTE_0, XILINX_OUI_BYTE_1, XILINX_OUI_BYTE_2);
 	}
 
-	xilinx_axienet_set_mac_address(config, data);
+	xilinx_axienet_set_mac_address(dev, data);
 
 	config->config_func(data);
 
@@ -665,10 +671,10 @@ static int xilinx_axienet_stop(const struct device *dev, struct net_if *iface __
 
 	/* Disable AXIENET RX */
 	status = xilinx_axienet_read_register(
-		config, XILINX_AXIENET_RECEIVER_CONFIGURATION_WORD_1_REG_OFFSET);
+		dev, XILINX_AXIENET_RECEIVER_CONFIGURATION_WORD_1_REG_OFFSET);
 	status &= ~XILINX_AXIENET_RECEIVER_CONFIGURATION_WORD_1_REG_RX_EN_MASK;
 	xilinx_axienet_write_register(
-		config, XILINX_AXIENET_RECEIVER_CONFIGURATION_WORD_1_REG_OFFSET, status);
+		dev, XILINX_AXIENET_RECEIVER_CONFIGURATION_WORD_1_REG_OFFSET, status);
 
 	/* Stop the RX DMA channel */
 	err = dma_stop(config->dma, XILINX_AXI_DMA_RX_CHANNEL_NUM);
@@ -683,9 +689,9 @@ static int xilinx_axienet_stop(const struct device *dev, struct net_if *iface __
 	}
 
 	/* Disable AXIENET TX */
-	status = xilinx_axienet_read_register(config, XILINX_AXIENET_TX_CONTROL_REG_OFFSET);
+	status = xilinx_axienet_read_register(dev, XILINX_AXIENET_TX_CONTROL_REG_OFFSET);
 	status &= ~XILINX_AXIENET_TX_CONTROL_TX_EN_MASK;
-	xilinx_axienet_write_register(config, XILINX_AXIENET_TX_CONTROL_REG_OFFSET, status);
+	xilinx_axienet_write_register(dev, XILINX_AXIENET_TX_CONTROL_REG_OFFSET, status);
 
 	/* Release any in-flight TX net_pkts (DMA has stopped; callbacks won't fire). */
 	for (int i = 0; i < CONFIG_ETH_XILINX_AXIENET_BUFFER_NUM_TX; i++) {
@@ -736,15 +742,15 @@ static int xilinx_axienet_start(const struct device *dev, struct net_if *iface _
 
 	/* Enable AXIENET RX */
 	status = xilinx_axienet_read_register(
-		config, XILINX_AXIENET_RECEIVER_CONFIGURATION_WORD_1_REG_OFFSET);
+		dev, XILINX_AXIENET_RECEIVER_CONFIGURATION_WORD_1_REG_OFFSET);
 	status = status | XILINX_AXIENET_RECEIVER_CONFIGURATION_WORD_1_REG_RX_EN_MASK;
 	xilinx_axienet_write_register(
-		config, XILINX_AXIENET_RECEIVER_CONFIGURATION_WORD_1_REG_OFFSET, status);
+		dev, XILINX_AXIENET_RECEIVER_CONFIGURATION_WORD_1_REG_OFFSET, status);
 
 	/* Enable AXIENET TX */
-	status = xilinx_axienet_read_register(config, XILINX_AXIENET_TX_CONTROL_REG_OFFSET);
+	status = xilinx_axienet_read_register(dev, XILINX_AXIENET_TX_CONTROL_REG_OFFSET);
 	status = status | XILINX_AXIENET_TX_CONTROL_TX_EN_MASK;
-	xilinx_axienet_write_register(config, XILINX_AXIENET_TX_CONTROL_REG_OFFSET, status);
+	xilinx_axienet_write_register(dev, XILINX_AXIENET_TX_CONTROL_REG_OFFSET, status);
 
 	LOG_INF("%s: AxiEnet started", dev->name);
 	return 0;
@@ -784,7 +790,7 @@ static DEVICE_API(ethernet, xilinx_axienet_api) = {
 		.config_func = xilinx_axienet_config_##inst,                                       \
 		.dma = DEVICE_DT_GET(DT_INST_PHANDLE(inst, axistream_connected)),                  \
 		.phy = DEVICE_DT_GET(DT_INST_PHANDLE(inst, phy_handle)),                           \
-		.reg = DT_REG_ADDR(DT_INST_PARENT(inst)),                                          \
+		DEVICE_MMIO_NAMED_ROM_INIT(reg, DT_INST_PARENT(inst)),                             \
 		.have_irq = DT_INST_NODE_HAS_PROP(inst, interrupts),                               \
 		.have_tx_csum_offload = DT_INST_PROP_OR(inst, xlnx_txcsum, 0x0) == 0x2,            \
 		.have_rx_csum_offload = DT_INST_PROP_OR(inst, xlnx_rxcsum, 0x0) == 0x2,            \
