@@ -8,14 +8,13 @@
 
 #include <zephyr/cache.h>
 #include <zephyr/device.h>
-#include <zephyr/drivers/interrupt_controller/intc_esp32.h>
 #include <zephyr/drivers/video.h>
+#include <zephyr/irq.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/video/video.h>
 
-#include <esp_intr_alloc.h>
 #include <hal/clk_gate_ll.h>
 #include <hal/dw_gdma_ll.h>
 #include <hal/hal_utils.h>
@@ -53,9 +52,8 @@ struct video_esp32_csi_ctrls {
 
 struct video_esp32_csi_config {
 	const struct device *source_dev;
-	int irq_source;
-	int irq_priority;
-	int irq_flags;
+	void (*irq_configure)(void);
+	unsigned int irq;
 	uint8_t dma_channel;
 	uint8_t data_lanes;
 };
@@ -70,7 +68,6 @@ struct video_esp32_csi_data {
 	struct video_buffer *active_vbuf;
 	struct k_fifo fifo_in;
 	struct k_fifo fifo_out;
-	intr_handle_t dma_intr;
 	uint32_t frame_drops;
 	bool is_streaming;
 #ifdef CONFIG_POLL
@@ -134,7 +131,7 @@ static void video_esp32_csi_dma_stop(const struct device *dev)
 	}
 }
 
-static void video_esp32_csi_dma_isr(void *arg)
+static void video_esp32_csi_dma_isr(const void *arg)
 {
 	const struct device *dev = arg;
 	const struct video_esp32_csi_config *cfg = dev->config;
@@ -173,10 +170,8 @@ static void video_esp32_csi_dma_isr(void *arg)
 static int video_esp32_csi_dma_init(const struct device *dev)
 {
 	const struct video_esp32_csi_config *cfg = dev->config;
-	struct video_esp32_csi_data *data = dev->data;
 	dw_gdma_dev_t *dma = DW_GDMA_LL_GET_HW(0);
 	uint8_t ch = cfg->dma_channel;
-	int err;
 
 	dw_gdma_ll_channel_enable(dma, ch, false);
 
@@ -208,16 +203,9 @@ static int video_esp32_csi_dma_init(const struct device *dev)
 	dw_gdma_ll_channel_enable_intr_propagation(dma, ch, DW_GDMA_LL_CHANNEL_EVENT_DMA_TFR_DONE,
 						   true);
 
-	err = esp_intr_alloc_intrstatus(
-		cfg->irq_source,
-		ESP_INTR_FLAG_SHARED | ESP_PRIO_TO_FLAGS(cfg->irq_priority) |
-			ESP_INT_FLAGS_CHECK(cfg->irq_flags),
-		(uint32_t)dw_gdma_ll_get_intr_status_reg(dma), DW_GDMA_LL_CHANNEL_EVENT_MASK(ch),
-		video_esp32_csi_dma_isr, (void *)dev, &data->dma_intr);
-	if (err != 0) {
-		LOG_ERR("Failed to allocate DMA interrupt (%d)", err);
-		return -EIO;
-	}
+	/* The DW-GDMA source is shared through dw_gdma_l3_intc; this input is the channel */
+	cfg->irq_configure();
+	irq_enable(cfg->irq);
 
 	return 0;
 }
@@ -740,12 +728,20 @@ static DEVICE_API(video, video_esp32_csi_driver_api) = {
 #define VIDEO_ESP32_CSI_EP(n)     DT_INST_ENDPOINT_BY_ID(n, 0, 0)
 #define VIDEO_ESP32_CSI_SOURCE(n) DEVICE_DT_GET(DT_NODE_REMOTE_DEVICE(VIDEO_ESP32_CSI_EP(n)))
 
+/* clang-format off */
 #define VIDEO_ESP32_CSI_INIT(n)                                                                    \
+	BUILD_ASSERT(DT_INST_IRQ(n, irq) == DT_INST_PROP(n, dma_channel),                          \
+		     "the dw_gdma_l3_intc input must be the dma-channel");                         \
+	static void video_esp32_csi_irq_configure_##n(void)                                        \
+	{                                                                                          \
+		IRQ_CONNECT(DT_INST_IRQN(n), 0, video_esp32_csi_dma_isr,                           \
+			    DEVICE_DT_INST_GET(n), 0);                                             \
+	}                                                                                          \
+                                                                                                   \
 	static const struct video_esp32_csi_config video_esp32_csi_config_##n = {                  \
 		.source_dev = VIDEO_ESP32_CSI_SOURCE(n),                                           \
-		.irq_source = DT_INST_IRQ_BY_IDX(n, 0, irq),                                       \
-		.irq_priority = DT_INST_IRQ_BY_IDX(n, 0, priority),                                \
-		.irq_flags = DT_INST_IRQ_BY_IDX(n, 0, flags),                                      \
+		.irq_configure = video_esp32_csi_irq_configure_##n,                                \
+		.irq = DT_INST_IRQN(n),                                                            \
 		.dma_channel = DT_INST_PROP(n, dma_channel),                                       \
 		.data_lanes = DT_PROP_LEN(VIDEO_ESP32_CSI_EP(n), data_lanes),                      \
 	};                                                                                         \
@@ -766,5 +762,6 @@ static DEVICE_API(video, video_esp32_csi_driver_api) = {
 			      CONFIG_VIDEO_ESP32_CSI_INIT_PRIORITY, &video_esp32_csi_driver_api);  \
                                                                                                    \
 	VIDEO_DEVICE_DEFINE(esp32_csi_##n, DEVICE_DT_INST_GET(n), VIDEO_ESP32_CSI_SOURCE(n));
+/* clang-format on */
 
 DT_INST_FOREACH_STATUS_OKAY(VIDEO_ESP32_CSI_INIT)
