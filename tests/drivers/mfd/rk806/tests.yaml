@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  drivers.mfd.rk806:
+    platform_allow:
+      - native_sim
+    tags:
+      - drivers
+      - mfd
+      - regulator
+      - spi

@@ -1,0 +1,41 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&spi0 {
+	pmic: pmic@0 {
+		compatible = "rockchip,rk806";
+		reg = <0>;
+		spi-max-frequency = <1000000>;
+
+		regulators {
+			compatible = "rockchip,rk806-regulator";
+
+			buck: dcdc-reg1 {};
+
+			sd_io: pldo-reg5 {
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <3300000>;
+			};
+		};
+	};
+
+	pmic_b: pmic@1 {
+		compatible = "rockchip,rk806";
+		reg = <1>;
+		spi-max-frequency = <1000000>;
+
+		regulators {
+			compatible = "rockchip,rk806-regulator";
+
+			aux_io: pldo-reg5 {};
+		};
+	};
+
+	bad_id: pmic@2 {
+		compatible = "rockchip,rk806";
+		reg = <2>;
+		spi-max-frequency = <1000000>;
+	};
+};
