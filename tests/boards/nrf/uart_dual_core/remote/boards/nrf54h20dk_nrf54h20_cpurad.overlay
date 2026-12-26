@@ -1,0 +1,55 @@
+/*
+ * Copyright (c) 2026 Nordic Semiconductor ASA
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * UART130 (application core) is connected to UART131 (radio core). UARTE signals must be routed
+ * to pins 4..11 of a port, so P0.03 and P0.05 cannot be used. Four loopbacks are required
+ * (application core pin - radio core pin):
+ *   P0.06 (UART130 TX)  - P0.07 (UART131 RX)
+ *   P1.04 (UART130 RX)  - P1.05 (UART131 TX)
+ *   P0.08 (UART130 RTS) - P0.09 (UART131 CTS)
+ *   P0.10 (UART130 CTS) - P0.11 (UART131 RTS)
+ */
+
+&pinctrl {
+	uart131_default: uart131_default {
+		group1 {
+			psels = <NRF_PSEL(UART_TX, 1, 5)>,
+				<NRF_PSEL(UART_RTS, 0, 11)>;
+		};
+
+		group2 {
+			psels = <NRF_PSEL(UART_RX, 0, 7)>,
+				<NRF_PSEL(UART_CTS, 0, 9)>;
+			bias-pull-up;
+		};
+	};
+
+	uart131_sleep: uart131_sleep {
+		group1 {
+			psels = <NRF_PSEL(UART_RX, 0, 7)>,
+				<NRF_PSEL(UART_RTS, 0, 11)>,
+				<NRF_PSEL(UART_CTS, 0, 9)>;
+			low-power-enable;
+		};
+
+		group2 {
+			psels = <NRF_PSEL(UART_TX, 1, 5)>;
+			low-power-enable;
+			bias-pull-up;
+		};
+	};
+};
+
+dut: &uart131 {
+	memory-regions = <&cpurad_dma_region>;
+	current-speed = <1000000>;
+	pinctrl-0 = <&uart131_default>;
+	pinctrl-1 = <&uart131_sleep>;
+	pinctrl-names = "default", "sleep";
+	hw-flow-control;
+	status = "okay";
+};
