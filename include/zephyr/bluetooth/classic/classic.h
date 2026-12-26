@@ -35,7 +35,7 @@ extern "C" {
  * @brief Generic Access Profile (GAP)
  * @defgroup bt_gap Generic Access Profile (GAP)
  * @since 1.0
- * @version 1.2.1
+ * @version 1.3.0
  * @ingroup bluetooth
  * @{
  */
