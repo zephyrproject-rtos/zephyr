@@ -1,0 +1,45 @@
+# Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Shortest connection intervals measured to sustain a Tx-Rx exchange in every
+# connection event, without and with Radio PLLEN state based tIFS Trx switching.
+config BT_CTLR_SCI_MIN_US
+	default 125 if BT_CTLR_TIFS_PLLEN
+	default 250 if SOC_COMPATIBLE_NRF54LX
+	default 375 if SOC_COMPATIBLE_NRF52X
+
+config TEST_CONN_RATE_1M_US
+	int "Shortest connection interval on 1M PHY in microseconds"
+	range BT_CTLR_SCI_MIN_US 7500
+	default 250 if BT_CTLR_TIFS_PLLEN
+	default 375 if SOC_COMPATIBLE_NRF54LX
+	default 500 if SOC_COMPATIBLE_NRF52X
+	default 1000
+	help
+	  Shortest connection interval, in multiples of 125 microseconds, that
+	  fits a Tx-Rx exchange with the smallest frame space on 1M PHY.
+
+config TEST_CONN_RATE_2M_US
+	int "Shortest connection interval on 2M PHY in microseconds"
+	range BT_CTLR_SCI_MIN_US 7500
+	default 250 if SOC_COMPATIBLE_NRF54LX
+	default 375 if SOC_COMPATIBLE_NRF52X
+	default 750
+	help
+	  Shortest connection interval, in multiples of 125 microseconds, that
+	  fits a Tx-Rx exchange with the smallest frame space on 2M PHY.
+
+config TEST_CONN_RATE_4M_US
+	int "Shortest connection interval on 4M PHY in microseconds"
+	depends on BT_CTLR_PHY_4M
+	range BT_CTLR_SCI_MIN_US 7500
+	default 125 if BT_CTLR_TIFS_PLLEN
+	default 250
+	help
+	  Shortest connection interval, in multiples of 125 microseconds, that
+	  fits a Tx-Rx exchange with the smallest frame space on the Nordic
+	  proprietary 4M PHY.
+
+menu "Zephyr Kernel"
+source "Kconfig.zephyr"
+endmenu

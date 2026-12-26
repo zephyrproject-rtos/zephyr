@@ -1064,6 +1064,10 @@ uint8_t ll_adv_enable(uint8_t enable)
 #endif /* CONFIG_BT_CTLR_CONN_RSSI_EVENT */
 #endif /* CONFIG_BT_CTLR_CONN_RSSI */
 
+#if defined(CONFIG_BT_CTLR_CHAN_METRICS_EVENT)
+		conn_lll->periph.chan_curr = 0U;
+#endif /* CONFIG_BT_CTLR_CHAN_METRICS_EVENT */
+
 #if defined(CONFIG_BT_CTLR_TX_PWR_DYNAMIC_CONTROL)
 		conn_lll->tx_pwr_lvl = RADIO_TXP_DEFAULT;
 #endif /* CONFIG_BT_CTLR_TX_PWR_DYNAMIC_CONTROL */
@@ -1292,7 +1296,6 @@ uint8_t ll_adv_enable(uint8_t enable)
 
 #if !defined(CONFIG_BT_HCI_MESH_EXT)
 	ticks_anchor = ticker_ticks_now_get();
-	ticks_anchor += HAL_TICKER_US_TO_TICKS(EVENT_OVERHEAD_START_US);
 
 #else /* CONFIG_BT_HCI_MESH_EXT */
 	if (!at_anchor) {
@@ -1309,7 +1312,7 @@ uint8_t ll_adv_enable(uint8_t enable)
 #if defined(CONFIG_BT_TICKER_EXT)
 #if !defined(CONFIG_BT_CTLR_JIT_SCHEDULING)
 		ll_adv_ticker_ext[handle].ticks_slot_window = 0;
-#endif /* CONFIG_BT_CTLR_JIT_SCHEDULING */
+#endif /* !CONFIG_BT_CTLR_JIT_SCHEDULING */
 
 #if defined(CONFIG_BT_TICKER_EXT_EXPIRE_INFO)
 		ll_adv_ticker_ext[handle].expire_info_id = TICKER_NULL;
@@ -1517,12 +1520,16 @@ uint8_t ll_adv_enable(uint8_t enable)
 				 * add ULL_ADV_RANDOM_DELAY and round up for a
 				 * aux interval equal or higher instead
 				 */
-				aux->interval = DIV_ROUND_UP(interval_us +
-						     HAL_TICKER_TICKS_TO_US(ULL_ADV_RANDOM_DELAY),
-						     PERIODIC_INT_UNIT_US);
+				aux->interval =	DIV_ROUND_UP(
+					ROUND_DOWN((interval_us +
+						    HAL_TICKER_TICKS_TO_US(ULL_ADV_RANDOM_DELAY)),
+						   HAL_TICKER_TICKS_TO_US(ULL_ADV_RANDOM_DELAY)),
+					PERIODIC_INT_UNIT_US);
 			} else {
-				aux->interval = (interval_us * (adv->max_skip + 1))
-						 / PERIODIC_INT_UNIT_US;
+				aux->interval =
+					ROUND_DOWN((interval_us * (adv->max_skip + 1)),
+						   HAL_TICKER_TICKS_TO_US(ULL_ADV_RANDOM_DELAY)) /
+					PERIODIC_INT_UNIT_US;
 			}
 
 			ret = ull_adv_aux_start(aux, ticks_anchor_aux,
@@ -1539,8 +1546,12 @@ uint8_t ll_adv_enable(uint8_t enable)
 
 #if defined(CONFIG_BT_TICKER_EXT)
 #if !defined(CONFIG_BT_CTLR_JIT_SCHEDULING)
+#if defined(CONFIG_BT_CTLR_ADV_SLOT_WINDOW)
 		ll_adv_ticker_ext[handle].ticks_slot_window =
 			ULL_ADV_RANDOM_DELAY + ticks_slot;
+#else /* !CONFIG_BT_CTLR_ADV_SLOT_WINDOW */
+		ll_adv_ticker_ext[handle].ticks_slot_window = 0U;
+#endif /* !CONFIG_BT_CTLR_ADV_SLOT_WINDOW */
 #endif /* !CONFIG_BT_CTLR_JIT_SCHEDULING */
 
 #if defined(CONFIG_BT_TICKER_EXT_EXPIRE_INFO)
@@ -2301,6 +2312,16 @@ static uint16_t adv_time_get(struct pdu_adv *pdu, struct pdu_adv *pdu_scan,
 	if (pdu->type == PDU_ADV_TYPE_EXT_IND) {
 		time_us += PDU_AC_US(pdu->len, phy, phy_flags) * adv_chn_cnt +
 			   EVENT_RX_TX_TURNAROUND(phy) * (adv_chn_cnt - 1);
+
+		/* Auxiliary PDU radio event can be scheduled back-to-back to
+		 * this reservation, its air start is then at least
+		 * EVENT_OVERHEAD_START_US after the reservation end. Reserve
+		 * sufficient time so that the auxiliary PDU is T_MAFS after
+		 * the last primary channel PDU.
+		 */
+		time_us += MAX(EVENT_MAFS_US,
+			       (EVENT_OVERHEAD_START_US + EVENT_OVERHEAD_END_US)) -
+			   (EVENT_OVERHEAD_START_US + EVENT_OVERHEAD_END_US);
 	} else
 #endif
 	{

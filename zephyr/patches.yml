@@ -1,0 +1,15 @@
+# Patches to the west modules, applied with `west patch apply` and reverted
+# with `west patch clean`.
+
+patches:
+  - path: nrf_hw_models/0001-RADIO-Add-Nordic-proprietary-4-Mbps-mode-support.patch
+    sha256sum: f1d419c8c474cb80e0977620379b33f73d4968f5f97b17a47824b31b82ee3bb2
+    module: nrf_hw_models
+    author: Vinayak Kariappa Chettimada
+    email: vich@nordicsemi.no
+    date: 2026-11-22
+    upstreamable: true
+    comments: |
+      nRF54L RADIO Nordic proprietary 4 Mbps mode support, required by the
+      tests/bsim/bluetooth/ll/conn_rate tests on nrf54l15bsim with
+      CONFIG_BT_CTLR_PHY_4M=y.

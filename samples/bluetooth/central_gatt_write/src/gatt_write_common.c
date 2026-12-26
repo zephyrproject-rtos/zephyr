@@ -34,10 +34,12 @@ static uint32_t param_update_countdown;
 /* Current index of the parameters array to initiate Connection Update */
 static uint8_t param_update_idx;
 
-/* If testing PHY Update then perform one iteration of Connection Updates otherwise when testing
- * Connection Updates perform 20 iterations.
+/* Number of iterations of Connection Updates, used when CONFIG_USE_CONN_UPDATE_ITERATION_ONCE is
+ * enabled.
  */
-#define PARAM_UPDATE_ITERATION_MAX COND_CODE_1(CONFIG_USE_PHY_UPDATE_ITERATION_ONCE, (1U), (20U))
+#define PARAM_UPDATE_ITERATION_MAX \
+	COND_CODE_1(CONFIG_USE_CONN_UPDATE_ITERATION_ONCE, (CONFIG_USE_CONN_UPDATE_ITERATION_COUNT), \
+		    (1U))
 static uint32_t param_update_iteration;
 
 /* Total number of Connection Updates performed
@@ -62,6 +64,168 @@ static uint32_t param_update_count;
  * `(1 + connPeripheralLatency) × connSubrateFactor × connInterval × 2`
  */
 #define CONN_INTERVAL_MULTIPLIER (6U)
+
+#if defined(CONFIG_BT_PERIPHERAL) && defined(CONFIG_BT_SHORTER_CONNECTION_INTERVALS)
+/* Shorter Connection Intervals steps, performed before each iteration of Connection Updates */
+enum sci_step {
+	/* Use the smallest frame space supported by both the peers */
+	SCI_STEP_FRAME_SPACE_MIN,
+	/* Use the shortest connection interval supported on the PHYs in use */
+	SCI_STEP_CONN_RATE_MIN,
+	/* Use a connection interval that is not a multiple of 1.25 ms */
+	SCI_STEP_CONN_RATE_1MS,
+	/* Restore the default frame space before the Connection Updates */
+	SCI_STEP_FRAME_SPACE_DEFAULT,
+	SCI_STEP_COUNT,
+};
+
+/* Current Shorter Connection Intervals step */
+static uint8_t sci_step_idx;
+
+#define SCI_INTERVAL_1MS_US (1000U)
+
+/* Shortest connection intervals that fit a Tx-Rx exchange of empty PDUs with the smallest frame
+ * space on 1M and 2M PHY, as measured for the Zephyr Controller on nRF52x and nRF54Lx SoCs.
+ */
+#if defined(CONFIG_BT_CTLR_TIFS_PLLEN)
+#define SCI_INTERVAL_1M_US (250U)
+#define SCI_INTERVAL_2M_US (250U)
+#elif defined(CONFIG_SOC_COMPATIBLE_NRF54LX)
+#define SCI_INTERVAL_1M_US (375U)
+#define SCI_INTERVAL_2M_US (250U)
+#else
+#define SCI_INTERVAL_1M_US (500U)
+#define SCI_INTERVAL_2M_US (375U)
+#endif
+
+static uint32_t sci_phy_interval_us(uint8_t phy)
+{
+	switch (phy) {
+	case BT_GAP_LE_PHY_1M:
+		return SCI_INTERVAL_1M_US;
+	case BT_GAP_LE_PHY_2M:
+		return SCI_INTERVAL_2M_US;
+	case BT_GAP_LE_PHY_CODED:
+		/* Use the legacy minimum connection interval */
+		return BT_HCI_LE_SCI_INTERVAL_UNIT_US * 60U;
+	default:
+		/* Other PHYs, like the faster proprietary PHYs, use the Controller minimum */
+		return 0U;
+	}
+}
+
+/* Shortest connection interval that fits a Tx-Rx exchange on the PHYs in use */
+static uint32_t sci_interval_min_get(struct bt_conn *conn)
+{
+	uint16_t min_interval_us;
+	uint32_t interval_us;
+	int err;
+
+	err = bt_conn_le_read_min_conn_interval(&min_interval_us);
+	if (err != 0) {
+		printk("Read minimum connection interval failed (err %d)\n", err);
+		return 0U;
+	}
+
+	interval_us = min_interval_us;
+
+#if defined(CONFIG_BT_USER_PHY_UPDATE)
+	struct bt_conn_info info;
+
+	err = bt_conn_get_info(conn, &info);
+	if ((err == 0) && (info.le.phy != NULL)) {
+		interval_us = MAX(interval_us, sci_phy_interval_us(info.le.phy->tx_phy));
+		interval_us = MAX(interval_us, sci_phy_interval_us(info.le.phy->rx_phy));
+	}
+#else /* !CONFIG_BT_USER_PHY_UPDATE */
+	/* PHYs in use are not known, use the 1M PHY floor that fits the 1M and 2M PHYs */
+	ARG_UNUSED(conn);
+
+	interval_us = MAX(interval_us, sci_phy_interval_us(BT_GAP_LE_PHY_1M));
+#endif /* !CONFIG_BT_USER_PHY_UPDATE */
+
+	printk("Minimum connection interval %u us, %u us on PHYs in use\n", min_interval_us,
+	       interval_us);
+
+	return interval_us;
+}
+
+/* Default frame space, the inter frame space tIFS */
+#define SCI_FRAME_SPACE_DEFAULT_US (150U)
+
+static void frame_space_update(struct bt_conn *conn, uint16_t frame_space_min,
+			       uint16_t frame_space_max)
+{
+	const struct bt_conn_le_frame_space_update_param param = {
+		.phys = BT_HCI_LE_FRAME_SPACE_UPDATE_PHY_1M_MASK |
+			BT_HCI_LE_FRAME_SPACE_UPDATE_PHY_2M_MASK,
+		.spacing_types = BT_CONN_LE_FRAME_SPACE_TYPES_MASK_ACL_IFS,
+		.frame_space_min = frame_space_min,
+		.frame_space_max = frame_space_max,
+	};
+	int err;
+
+	printk("Frame space update requested %u - %u us\n", frame_space_min, frame_space_max);
+
+	err = bt_conn_le_frame_space_update(conn, &param);
+	if (err != 0) {
+		printk("Frame space update failed (err %d)\n", err);
+	}
+}
+
+static void conn_rate_request(struct bt_conn *conn, uint32_t interval_us)
+{
+	const uint16_t interval_125us = interval_us / BT_HCI_LE_SCI_INTERVAL_UNIT_US;
+	const struct bt_conn_le_conn_rate_param param = {
+		.interval_min_125us = interval_125us,
+		.interval_max_125us = interval_125us,
+		.subrate_min = 1U,
+		.subrate_max = 1U,
+		.max_latency = 0U,
+		.continuation_number = 0U,
+		.supervision_timeout_10ms = CONN_TIMEOUT(720000U),
+		.min_ce_len_125us = BT_HCI_LE_SCI_CE_LEN_MIN_125US,
+		.max_ce_len_125us = interval_125us,
+	};
+	int err;
+
+	printk("Connection rate requested %u us\n", interval_us);
+
+	err = bt_conn_le_conn_rate_request(conn, &param);
+	if (err != 0) {
+		printk("Connection rate request failed (err %d)\n", err);
+	}
+}
+
+static void sci_step_perform(struct bt_conn *conn, enum sci_step step)
+{
+	uint32_t interval_us;
+
+	switch (step) {
+	case SCI_STEP_FRAME_SPACE_MIN:
+		frame_space_update(conn, 0U, BT_CONN_LE_FRAME_SPACE_MAX);
+		break;
+
+	case SCI_STEP_CONN_RATE_MIN:
+		interval_us = sci_interval_min_get(conn);
+		if (interval_us != 0U) {
+			conn_rate_request(conn, interval_us);
+		}
+		break;
+
+	case SCI_STEP_CONN_RATE_1MS:
+		conn_rate_request(conn, SCI_INTERVAL_1MS_US);
+		break;
+
+	case SCI_STEP_FRAME_SPACE_DEFAULT:
+		frame_space_update(conn, SCI_FRAME_SPACE_DEFAULT_US, SCI_FRAME_SPACE_DEFAULT_US);
+		break;
+
+	default:
+		break;
+	}
+}
+#endif /* CONFIG_BT_PERIPHERAL && CONFIG_BT_SHORTER_CONNECTION_INTERVALS */
 
 static void phy_update_iterate(struct bt_conn *conn)
 {
@@ -237,10 +401,87 @@ bool notify_rx_window_done(void)
 	return (target != 0) && (atomic_get(&notify_rx_count) >= target);
 }
 
+#if (CONFIG_USE_DATA_PAUSE_MS > 0)
+/* Uptime in milliseconds at which the data transmission pause ends */
+static atomic_t data_pause_end;
+/* Data transmission is paused, exchanging only empty PDUs */
+static atomic_t data_pause_active;
+/* Restart the metrics on the first data after the pause */
+static atomic_t data_pause_metrics_reset;
+#endif /* CONFIG_USE_DATA_PAUSE_MS > 0 */
+
+static void data_pause_start(const char *reason)
+{
+#if (CONFIG_USE_DATA_PAUSE_MS > 0)
+	atomic_set(&data_pause_end, (atomic_val_t)(k_uptime_get_32() + CONFIG_USE_DATA_PAUSE_MS));
+	atomic_set(&data_pause_active, 1);
+
+	printk("Data paused for %u ms, empty PDUs only, after %s\n", CONFIG_USE_DATA_PAUSE_MS,
+	       reason);
+#else /* CONFIG_USE_DATA_PAUSE_MS == 0 */
+	ARG_UNUSED(reason);
+#endif /* CONFIG_USE_DATA_PAUSE_MS == 0 */
+}
+
+/* Remaining time of the data transmission pause, K_NO_WAIT when data can be transmitted */
+k_timeout_t data_pause_get(void)
+{
+#if (CONFIG_USE_DATA_PAUSE_MS > 0)
+	int32_t remaining;
+
+	if (atomic_get(&data_pause_active) == 0) {
+		return K_NO_WAIT;
+	}
+
+	remaining = (int32_t)((uint32_t)atomic_get(&data_pause_end) - k_uptime_get_32());
+	if (remaining > 0) {
+		return K_MSEC(remaining);
+	}
+
+	if (atomic_cas(&data_pause_active, 1, 0)) {
+		atomic_set(&data_pause_metrics_reset, 1);
+
+		printk("Data resumed\n");
+	}
+#endif /* CONFIG_USE_DATA_PAUSE_MS > 0 */
+
+	return K_NO_WAIT;
+}
+
 static void record_and_step(struct bt_conn *conn, uint16_t len)
 {
 	static uint32_t cycle_stamp;
 	uint64_t delta;
+
+#if (CONFIG_USE_DATA_PAUSE_MS > 0)
+	/* Ignore data completing after the pause started */
+	if (atomic_get(&data_pause_active) != 0) {
+		return;
+	}
+
+	/* Restart the metrics interval so that the pause is not measured, and the next
+	 * iteration is performed after high throughput is achieved again.
+	 */
+	if (atomic_cas(&data_pause_metrics_reset, 1, 0)) {
+		write_count = 0U;
+		write_len = 0U;
+		write_rate = 0U;
+		cycle_stamp = k_cycle_get_32();
+
+		/* Measure at least one complete metrics interval of high throughput before the
+		 * next PHY or connection parameter iteration, and keep them in different metrics
+		 * intervals.
+		 */
+		phy_update_countdown = MAX(phy_update_countdown, 1U);
+		param_update_countdown = MAX(param_update_countdown, 1U);
+		if (IS_ENABLED(CONFIG_BT_USER_PHY_UPDATE) &&
+		    (param_update_countdown == phy_update_countdown)) {
+			param_update_countdown++;
+		}
+
+		return;
+	}
+#endif /* CONFIG_USE_DATA_PAUSE_MS > 0 */
 
 	delta = k_cycle_get_32() - cycle_stamp;
 	delta = k_cyc_to_ns_floor64(delta);
@@ -257,7 +498,9 @@ static void record_and_step(struct bt_conn *conn, uint16_t len)
 		printk("%s: count= %u, len= %u, rate= %u bps.\n", __func__,
 		       write_count, write_len, write_rate);
 
-		last_write_rate = write_rate;
+		if (last_write_rate != UINT32_MAX) {
+			last_write_rate = write_rate;
+		}
 
 		write_count = 0U;
 		write_len = 0U;
@@ -268,12 +511,46 @@ static void record_and_step(struct bt_conn *conn, uint16_t len)
 			phy_update_iterate(conn);
 		}
 
+#if defined(CONFIG_BT_PERIPHERAL)
 		/* NOTE: Though minimum connection timeout permitted is 100 ms, to avoid supervision
 		 *       timeout when observer role is enabled in the sample, keep the timeout for
 		 *       smaller connection interval be large enough due to repeated overlaps by the
 		 *       scan window.
 		 */
 		const struct bt_le_conn_param update_params[] = {{
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_LOW_LATENCY)
+				.interval_min = 0x0002,
+				.interval_max = 0x0002,
+				.latency = 0,
+				.timeout = 84,
+			}, {
+				.interval_min = 0x0001,
+				.interval_max = 0x0001,
+				.latency = 0,
+				.timeout = 84,
+			}, {
+				.interval_min = 0x0029,
+				.interval_max = 0x0029,
+				.latency = 0,
+				.timeout = 31,
+			}, {
+				.interval_min = 0x0028,
+				.interval_max = 0x0028,
+				.latency = 0,
+				.timeout = 30,
+			}, {
+				.interval_min = 0x0001,
+				.interval_max = 0x0001,
+				.latency = 0,
+				.timeout = 84,
+			}, {
+				.interval_min = 0x0002,
+				.interval_max = 0x0002,
+				.latency = 0,
+				.timeout = 84,
+			}, {
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_LOW_LATENCY */
+
 				.interval_min = BT_GAP_US_TO_CONN_INTERVAL(51250U),
 				.interval_max = BT_GAP_US_TO_CONN_INTERVAL(51250U),
 				.latency = 0,
@@ -374,7 +651,20 @@ static void record_and_step(struct bt_conn *conn, uint16_t len)
 			 * iterations forever.
 			 */
 			param_update_idx = 0U;
+
+#if defined(CONFIG_BT_SHORTER_CONNECTION_INTERVALS)
+			sci_step_idx = 0U;
+#endif /* CONFIG_BT_SHORTER_CONNECTION_INTERVALS */
 		}
+
+#if defined(CONFIG_BT_SHORTER_CONNECTION_INTERVALS)
+		if (sci_step_idx < SCI_STEP_COUNT) {
+			sci_step_perform(conn, sci_step_idx);
+			sci_step_idx++;
+
+			return;
+		}
+#endif /* CONFIG_BT_SHORTER_CONNECTION_INTERVALS */
 
 		param_update_count++;
 
@@ -390,6 +680,7 @@ static void record_and_step(struct bt_conn *conn, uint16_t len)
 		}
 
 		param_update_idx++;
+#endif /* CONFIG_BT_PERIPHERAL */
 
 	} else {
 		write_count++;
@@ -760,6 +1051,10 @@ static void connected(struct bt_conn *conn, uint8_t conn_err)
 	param_update_iteration = PARAM_UPDATE_ITERATION_MAX;
 	param_update_count = 0U;
 	param_update_idx = 0U;
+
+#if defined(CONFIG_BT_PERIPHERAL) && defined(CONFIG_BT_SHORTER_CONNECTION_INTERVALS)
+	sci_step_idx = 0U;
+#endif /* CONFIG_BT_PERIPHERAL && CONFIG_BT_SHORTER_CONNECTION_INTERVALS */
 }
 
 static void disconnected(struct bt_conn *conn, uint8_t reason)
@@ -780,6 +1075,8 @@ static void disconnected(struct bt_conn *conn, uint8_t reason)
 	notify_conn_reset();
 
 	bt_conn_unref(conn);
+
+	last_write_rate = UINT32_MAX;
 
 	if (conn_info.role == BT_CONN_ROLE_CENTRAL) {
 		start_scan_func();
@@ -817,7 +1114,39 @@ static void le_param_updated(struct bt_conn *conn, uint16_t interval,
 {
 	printk("%s: int 0x%04x lat %u to %u\n", __func__, interval,
 	       latency, timeout);
+
+	data_pause_start("Connection Update");
 }
+
+#if defined(CONFIG_BT_FRAME_SPACE_UPDATE)
+static void frame_space_updated(struct bt_conn *conn,
+				const struct bt_conn_le_frame_space_updated *params)
+{
+	printk("%s: status 0x%02x frame space %u us phys 0x%02x\n", __func__, params->status,
+	       params->frame_space, params->phys);
+
+	if (params->status == BT_HCI_ERR_SUCCESS) {
+		data_pause_start("Frame Space Update");
+	}
+}
+#endif /* CONFIG_BT_FRAME_SPACE_UPDATE */
+
+#if defined(CONFIG_BT_SHORTER_CONNECTION_INTERVALS)
+static void conn_rate_changed(struct bt_conn *conn, uint8_t status,
+			      const struct bt_conn_le_conn_rate_changed *params)
+{
+	if (status != BT_HCI_ERR_SUCCESS) {
+		printk("%s: status 0x%02x\n", __func__, status);
+		return;
+	}
+
+	printk("%s: interval %u us factor %u lat %u cont %u to %u\n", __func__,
+	       params->interval_us, params->subrate_factor, params->peripheral_latency,
+	       params->continuation_number, params->supervision_timeout_10ms);
+
+	data_pause_start("Connection Rate change");
+}
+#endif /* CONFIG_BT_SHORTER_CONNECTION_INTERVALS */
 
 #if defined(CONFIG_BT_SMP)
 static void security_changed(struct bt_conn *conn, bt_security_t level,
@@ -833,6 +1162,8 @@ static void le_phy_updated(struct bt_conn *conn,
 {
 	printk("LE PHY Updated: %s Tx 0x%x, Rx 0x%x\n", bt_conn_dst_str(conn), param->tx_phy,
 	       param->rx_phy);
+
+	data_pause_start("PHY Update");
 }
 #endif /* CONFIG_BT_USER_PHY_UPDATE */
 
@@ -852,6 +1183,14 @@ BT_CONN_CB_DEFINE(conn_callbacks) = {
 	.recycled = recycled_cb,
 	.le_param_req = le_param_req,
 	.le_param_updated = le_param_updated,
+
+#if defined(CONFIG_BT_FRAME_SPACE_UPDATE)
+	.frame_space_updated = frame_space_updated,
+#endif /* CONFIG_BT_FRAME_SPACE_UPDATE */
+
+#if defined(CONFIG_BT_SHORTER_CONNECTION_INTERVALS)
+	.conn_rate_changed = conn_rate_changed,
+#endif /* CONFIG_BT_SHORTER_CONNECTION_INTERVALS */
 
 #if defined(CONFIG_BT_SMP)
 	.security_changed = security_changed,
@@ -884,9 +1223,13 @@ int write_cmd(struct bt_conn *conn)
 	uint16_t data_len_max;
 	int err;
 
-	data_len_max = bt_gatt_get_mtu(conn) - 3;
-	if (data_len_max > BT_ATT_MAX_ATTRIBUTE_LEN) {
-		data_len_max = BT_ATT_MAX_ATTRIBUTE_LEN;
+	if (IS_ENABLED(CONFIG_USE_FIXED_LENGTH_DATA)) {
+		data_len_max = CONFIG_USE_FIXED_LENGTH_DATA_LEN;
+	} else {
+		data_len_max = bt_gatt_get_mtu(conn) - 3;
+		if (data_len_max > BT_ATT_MAX_ATTRIBUTE_LEN) {
+			data_len_max = BT_ATT_MAX_ATTRIBUTE_LEN;
+		}
 	}
 
 	if (IS_ENABLED(CONFIG_USE_VARIABLE_LENGTH_DATA)) {

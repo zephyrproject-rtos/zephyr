@@ -28,6 +28,7 @@
 
 #include "lll.h"
 #include "lll/lll_vendor.h"
+#include "lll_chan.h"
 #include "lll_adv_types.h"
 #include "lll_adv.h"
 #include "lll_adv_pdu.h"
@@ -428,8 +429,17 @@ uint8_t ull_scan_enable(struct ll_scan_set *scan)
 			 HAL_TICKER_US_TO_TICKS(EVENT_OVERHEAD_START_US));
 
 #if defined(CONFIG_BT_TICKER_EXT)
+#if defined(CONFIG_BT_CTLR_SCAN_SLOT_WINDOW)
+#if defined(CONFIG_BT_CTLR_SCAN_SLOT_WINDOW_DRIFT)
+		ll_scan_ticker_ext[handle].ticks_slot_window = ticks_interval;
+		ll_scan_ticker_ext[handle].is_drift_in_window = 1U;
+#else /* !CONFIG_BT_CTLR_SCAN_SLOT_WINDOW_DRIFT */
 		ll_scan_ticker_ext[handle].ticks_slot_window =
 			scan->ull.ticks_slot + ticks_slot_overhead;
+#endif /* !CONFIG_BT_CTLR_SCAN_SLOT_WINDOW_DRIFT */
+#else /* !CONFIG_BT_CTLR_SCAN_SLOT_WINDOW */
+		ll_scan_ticker_ext[handle].ticks_slot_window = 0U;
+#endif /* !CONFIG_BT_CTLR_SCAN_SLOT_WINDOW */
 #endif /* CONFIG_BT_TICKER_EXT */
 
 	} else {
@@ -443,7 +453,14 @@ uint8_t ull_scan_enable(struct ll_scan_set *scan)
 		lll->ticks_window = 0U;
 
 #if defined(CONFIG_BT_TICKER_EXT)
+#if defined(CONFIG_BT_CTLR_SCAN_SLOT_WINDOW)
 		ll_scan_ticker_ext[handle].ticks_slot_window = ticks_interval;
+#if defined(CONFIG_BT_CTLR_SCAN_SLOT_WINDOW_DRIFT)
+		ll_scan_ticker_ext[handle].is_drift_in_window = 1U;
+#endif /* CONFIG_BT_CTLR_SCAN_SLOT_WINDOW_DRIFT */
+#else /* !CONFIG_BT_CTLR_SCAN_SLOT_WINDOW */
+		ll_scan_ticker_ext[handle].ticks_slot_window = 0U;
+#endif /* !CONFIG_BT_CTLR_SCAN_SLOT_WINDOW */
 #endif /* CONFIG_BT_TICKER_EXT */
 	}
 
@@ -575,7 +592,6 @@ uint8_t ull_scan_enable(struct ll_scan_set *scan)
 	}
 
 	ticks_anchor = ticker_ticks_now_get();
-	ticks_anchor += HAL_TICKER_US_TO_TICKS(EVENT_OVERHEAD_START_US);
 
 #if defined(CONFIG_BT_CENTRAL) && defined(CONFIG_BT_CTLR_SCHED_ADVANCED)
 	if (!lll->conn) {
@@ -693,6 +709,23 @@ void ull_scan_done(struct node_rx_event_done *done)
 	/* Get reference to ULL context */
 	scan = CONTAINER_OF(done->param, struct ll_scan_set, ull);
 	lll = &scan->lll;
+
+#if defined(CONFIG_BT_CTLR_CHAN_METRICS_EVENT)
+	/* Notification uses the PDU Rx pool of connections */
+	if (lll_chan_metrics_is_notify()) {
+		rx = ll_pdu_rx_alloc();
+		if (rx) {
+			(void)lll_chan_metrics_notify_clear();
+
+			/* Prepare the rx packet structure */
+			rx->hdr.type = NODE_RX_TYPE_CHAN_METRICS;
+			rx->hdr.handle = NODE_RX_HANDLE_INVALID;
+
+			/* enqueue chan metrics structure into queue */
+			ll_rx_put_sched(rx->hdr.link, rx);
+		}
+	}
+#endif /* CONFIG_BT_CTLR_CHAN_METRICS_EVENT */
 
 	if (likely(scan->duration_lazy || !lll->duration_reload ||
 		   lll->duration_expire)) {

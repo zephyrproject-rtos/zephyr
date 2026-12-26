@@ -320,7 +320,7 @@ void ull_sync_setup_from_sync_transfer(struct ll_conn *conn, uint16_t service_da
 	se_past->conn_handle = ll_conn_handle_get(conn);
 	se_past->service_data = service_data;
 
-	conn_interval_us = conn->lll.interval * CONN_INT_UNIT_US;
+	conn_interval_us = lll_conn_interval_us(&conn->lll);
 
 	/* Calculate offset and schedule sync radio events */
 	sync_offset_us = PDU_ADV_SYNC_INFO_OFFSET_GET(si) * lll->window_size_event_us;
@@ -421,7 +421,11 @@ void ull_sync_setup_from_sync_transfer(struct ll_conn *conn, uint16_t service_da
 			   HAL_TICKER_US_TO_TICKS(sync_offset_us),
 			   HAL_TICKER_US_TO_TICKS(interval_us),
 			   HAL_TICKER_REMAINDER(interval_us),
+#if !defined(CONFIG_BT_TICKER_LOW_LAT) && !defined(CONFIG_BT_CTLR_LOW_LAT)
+			   TICKER_NULL_OUST_EXPIRE,
+#else /* CONFIG_BT_TICKER_LOW_LAT || CONFIG_BT_CTLR_LOW_LAT */
 			   TICKER_NULL_LAZY,
+#endif /* CONFIG_BT_TICKER_LOW_LAT || CONFIG_BT_CTLR_LOW_LAT */
 			   (sync->ull.ticks_slot + ticks_slot_overhead),
 			   ticker_cb, sync,
 			   ticker_start_op_cb, (void *)__LINE__);
@@ -1154,7 +1158,11 @@ void ull_sync_setup(struct ll_scan_set *scan, uint8_t phy,
 			   HAL_TICKER_US_TO_TICKS(sync_offset_us),
 			   HAL_TICKER_US_TO_TICKS(interval_us),
 			   HAL_TICKER_REMAINDER(interval_us),
+#if !defined(CONFIG_BT_TICKER_LOW_LAT) && !defined(CONFIG_BT_CTLR_LOW_LAT)
+			   TICKER_NULL_OUST_EXPIRE,
+#else /* CONFIG_BT_TICKER_LOW_LAT || CONFIG_BT_CTLR_LOW_LAT */
 			   TICKER_NULL_LAZY,
+#endif /* CONFIG_BT_TICKER_LOW_LAT || CONFIG_BT_CTLR_LOW_LAT */
 			   (sync->ull.ticks_slot + ticks_slot_overhead),
 			   ticker_cb, sync,
 			   ticker_start_op_cb, (void *)__LINE__);
@@ -1294,6 +1302,25 @@ void ull_sync_done(struct node_rx_event_done *done)
 	/* Get reference to ULL context */
 	sync = CONTAINER_OF(done->param, struct ll_sync_set, ull);
 
+#if defined(CONFIG_BT_CTLR_CHAN_METRICS_EVENT)
+	/* Notification uses the PDU Rx pool of connections */
+	if (lll_chan_metrics_is_notify()) {
+		struct node_rx_pdu *rx;
+
+		rx = ll_pdu_rx_alloc();
+		if (rx) {
+			(void)lll_chan_metrics_notify_clear();
+
+			/* Prepare the rx packet structure */
+			rx->hdr.type = NODE_RX_TYPE_CHAN_METRICS;
+			rx->hdr.handle = NODE_RX_HANDLE_INVALID;
+
+			/* enqueue chan metrics structure into queue */
+			ll_rx_put_sched(rx->hdr.link, rx);
+		}
+	}
+#endif /* CONFIG_BT_CTLR_CHAN_METRICS_EVENT */
+
 	/* Do nothing if local terminate requested or sync lost */
 	if (unlikely(sync->is_stop || !sync->timeout_reload)) {
 		return;
@@ -1347,6 +1374,8 @@ void ull_sync_done(struct node_rx_event_done *done)
 			sync->sync_expire = 0U;
 		}
 
+		force = 0U;
+		force_lll = 0U;
 		elapsed_event = lll->lazy_prepare + 1U;
 
 		/* Reset supervision countdown */
@@ -1358,6 +1387,9 @@ void ull_sync_done(struct node_rx_event_done *done)
 		else if (sync->sync_expire) {
 			if (sync->sync_expire > elapsed_event) {
 				sync->sync_expire -= elapsed_event;
+
+				force = 1U;
+				force_lll = 1U;
 			} else {
 				sync_ticker_cleanup(sync, ticker_stop_sync_expire_op_cb);
 
@@ -1371,8 +1403,6 @@ void ull_sync_done(struct node_rx_event_done *done)
 		}
 
 		/* check timeout */
-		force = 0U;
-		force_lll = 0U;
 		if (sync->timeout_expire) {
 			if (sync->timeout_expire > elapsed_event) {
 				sync->timeout_expire -= elapsed_event;
@@ -1380,12 +1410,12 @@ void ull_sync_done(struct node_rx_event_done *done)
 				/* break skip */
 				lll->skip_event = 0U;
 
-				if (sync->timeout_expire <= 6U) {
-					force_lll = 1U;
-
+				if (sync->timeout_expire <= CONN_ESTAB_COUNTDOWN) {
 					force = 1U;
+					force_lll = 1U;
 				} else if (skip_event) {
 					force = 1U;
+					force_lll = 1U;
 				}
 			} else {
 				sync_ticker_cleanup(sync, ticker_stop_sync_lost_op_cb);
@@ -1706,12 +1736,70 @@ static void ticker_cb(uint32_t ticks_at_expire, uint32_t ticks_drift,
 
 	lll = &sync->lll;
 
-	/* Commit receive enable changed value */
-	lll->is_rx_enabled = sync->rx_enable;
+	if (!IS_ENABLED(CONFIG_BT_TICKER_LOW_LAT) && !IS_ENABLED(CONFIG_BT_CTLR_JIT_SCHEDULING) &&
+	    ((lazy & TICKER_LAZY_OUST_EXPIRE_BITMASK) != 0U)) {
+		lazy &= ~TICKER_LAZY_OUST_EXPIRE_BITMASK;
+
+		uint16_t timeout_expire;
+
+		/* Failed to establish countdown until the synchronization is established, then
+		 * the supervision timeout, if not started already.
+		 */
+		if (sync->sync_expire != 0U) {
+			timeout_expire = sync->sync_expire;
+		} else if (sync->timeout_expire != 0U) {
+			timeout_expire = sync->timeout_expire;
+		} else {
+			timeout_expire = sync->timeout_reload;
+		}
+
+		/* lazy has been incremented by one when ousted */
+		uint16_t elapsed_event = lazy;
+
+		/* Check timeout threshold */
+		if (timeout_expire > elapsed_event) {
+			timeout_expire -= elapsed_event;
+			if (timeout_expire <= CONN_ESTAB_COUNTDOWN) {
+				uint8_t handle = ull_sync_handle_get(sync);
+				uint32_t ticker_status;
+
+				/* During establishment or near supervision timeout, the next
+				 * event preempts overlapping events that yield to a forced
+				 * periodic sync event.
+				 */
+				lll->forced = 1U;
+
+				/* Call to ticker_update can fail under the race condition where in
+				 * the periodic sync role is being stopped but at the same time it
+				 * is preempted by periodic sync event that gets into close state.
+				 * Accept failure when periodic sync role is being stopped.
+				 */
+				ticker_status = ticker_update(TICKER_INSTANCE_ID_CTLR,
+							      TICKER_USER_ID_ULL_HIGH,
+							      (TICKER_ID_SCAN_SYNC_BASE + handle),
+							      0U, 0U, 0U, 0U, 0U, 1U,
+							      ticker_update_op_cb, sync);
+				LL_ASSERT_ERR((ticker_status == TICKER_STATUS_SUCCESS) ||
+					      (ticker_status == TICKER_STATUS_BUSY) ||
+					      ((void *)sync == ull_disable_mark_get()));
+			}
+
+			DEBUG_RADIO_CLOSE_O(0);
+			return;
+		}
+
+		/* Timeout elapsed while being ousted, proceed with the prepare so that the
+		 * event done handling terminates the synchronization or reports the failure
+		 * to establish.
+		 */
+	}
 
 	/* Increment prepare reference count */
 	ref = ull_ref_inc(&sync->ull);
 	LL_ASSERT_DBG(ref);
+
+	/* Commit receive enable changed value */
+	lll->is_rx_enabled = sync->rx_enable;
 
 	/* Append timing parameters */
 	p.ticks_at_expire = ticks_at_expire;
