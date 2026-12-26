@@ -119,6 +119,13 @@ tests:
       - platform:mimxrt1064_evk/mimxrt1064:"DTC_OVERLAY_FILE=nxp/dut_lpuart3_loopback.overlay"
       - platform:frdm_mcxe31b/mcxe31b:"DTC_OVERLAY_FILE=nxp/dut_lpuart2_loopback.overlay"
       - platform:mimxrt2660_evk/mimxrt2663/cm85:"DTC_OVERLAY_FILE=nxp/dut_lpuart2_loopback.overlay"
+  drivers.uart.async_api.gd32e50x:
+    build_only: true
+    platform_allow:
+      - gd32e507z_eval
+    integration_platforms:
+      - gd32e507z_eval
+    extra_args: DTC_OVERLAY_FILE=boards/gd32e507z_eval_usart5.overlay
   drivers.uart.async_api.sam0:
     filter: CONFIG_SERIAL_SUPPORT_ASYNC and CONFIG_SOC_FAMILY_ATMEL_SAM0
     platform_allow:
