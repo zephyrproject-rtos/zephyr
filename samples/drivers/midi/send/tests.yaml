@@ -1,0 +1,22 @@
+sample:
+  description: Transmit MIDI Note On and Note Off messages
+  name: MIDI send sample
+tests:
+  sample.drivers.midi.send:
+    platform_allow:
+      - qemu_cortex_m3
+      - frdm_mcxe31b
+      - nrf5340dk/nrf5340/cpuapp
+    integration_platforms:
+      - qemu_cortex_m3
+    tags:
+      - drivers
+      - midi
+    harness: console
+    harness_config:
+      type: multi_line
+      ordered: true
+      regex:
+        - "MIDI send sample started"
+        - "Sent Note On  ch=1 note=60 vel=100"
+        - "Sent Note Off ch=1 note=60 vel=0"

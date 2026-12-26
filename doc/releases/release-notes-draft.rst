@@ -230,6 +230,9 @@ Libraries / Subsystems
     (:kconfig:option:`CONFIG_MIDI2_MIDI1_UMP`, ``<zephyr/audio/midi1_ump.h>``) supporting
     running status, interleaved System Real-Time messages, SysEx7 framing, and 14-bit value
     helpers.
+  * Added a generic MIDI driver API (:kconfig:option:`CONFIG_MIDI`, ``<zephyr/drivers/midi.h>``)
+    and an interrupt-driven UART MIDI 1.0 driver (:dtcompatible:`zephyr,midi-uart`,
+    :kconfig:option:`CONFIG_MIDI_UART`).
 
 * Network buffers
 

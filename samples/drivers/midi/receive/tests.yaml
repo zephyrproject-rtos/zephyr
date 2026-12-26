@@ -1,0 +1,19 @@
+sample:
+  description: Receive MIDI messages and log converted UMP packets
+  name: MIDI receive sample
+tests:
+  sample.drivers.midi.receive:
+    platform_allow:
+      - qemu_cortex_m3
+      - frdm_mcxe31b
+      - nrf5340dk/nrf5340/cpuapp
+    integration_platforms:
+      - qemu_cortex_m3
+    tags:
+      - drivers
+      - midi
+    harness: console
+    harness_config:
+      type: one_line
+      regex:
+        - "MIDI receive sample started"
