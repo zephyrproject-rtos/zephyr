@@ -200,7 +200,10 @@ static int usbd_midi_class_request(struct usbd_class_data *const class_data,
 	}
 	if (USB_EP_DIR_IS_OUT(info->ep)) {
 		usbd_midi2_recv(dev, buf);
-		k_work_submit(&data->rx_work);
+		/* A cancelled transfer is re-armed by update() or enable(), if at all */
+		if (err != -ECONNABORTED) {
+			k_work_submit(&data->rx_work);
+		}
 	} else {
 		LOG_HEXDUMP_DBG(buf->data, buf->len, "Tx DATA complete");
 		if (ring_buf_size_get(&data->tx_queue)) {
@@ -235,6 +238,9 @@ static void usbd_midi_class_update(struct usbd_class_data *const class_data,
 	if (data->ops.ready_cb) {
 		data->ops.ready_cb(dev, ready);
 	}
+
+	/* Setting the interface cancelled the transfer queued on its OUT endpoint */
+	k_work_submit(&data->rx_work);
 }
 
 static void usbd_midi_class_enable(struct usbd_class_data *const class_data)
