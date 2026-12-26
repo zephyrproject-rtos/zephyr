@@ -97,6 +97,15 @@ family:
       - name: ra8m1
         socs:
           - name: r7fa8m1ahecbd
+          - name: r7fa8m1ahecfc
+          - name: r7fa8m1ahecam
+          - name: r7fa8m1ahecfb
+          - name: r7fa8m1ahecfp
+          - name: r7fa8m1afecbd
+          - name: r7fa8m1afecfc
+          - name: r7fa8m1afecam
+          - name: r7fa8m1afecfb
+          - name: r7fa8m1afecfp
       - name: ra8d1
         socs:
           - name: r7fa8d1bhecbd

@@ -1,0 +1,115 @@
+/*
+ * Copyright (c) 2024-2026 Renesas Electronics Corporation
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <arm/renesas/ra/ra8/r7fa8m1xh.dtsi>
+
+/ {
+	soc {
+		code_flash_ctrl: code-flash-ctrl {
+			compatible = "renesas,ra-flash-hp-controller";
+			ranges;
+			command-interface = <&faci>;
+			programming-enable;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			code_flash: code-flash@2000000 {
+				compatible = "soc-nv-flash";
+				reg = <0x02000000 DT_SIZE_K(2016)>;
+				ranges = <0x0 0x02000000 DT_SIZE_K(2016)>;
+				write-block-size = <128>;
+				erase-block-size = <32768>;
+				#address-cells = <1>;
+				#size-cells = <1>;
+			};
+		};
+
+		data_flash_ctrl: data-flash-ctrl {
+			compatible = "renesas,ra-flash-hp-controller";
+			ranges;
+			command-interface = <&faci>;
+			programming-enable;
+			erase-value-undefined;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			data_flash: data-flash@27000000 {
+				compatible = "soc-nv-flash";
+				reg = <0x27000000 DT_SIZE_K(12)>;
+				ranges = <0x0 0x27000000 DT_SIZE_K(12)>;
+				write-block-size = <4>;
+				erase-block-size = <64>;
+				#address-cells = <1>;
+				#size-cells = <1>;
+			};
+		};
+	};
+};
+
+/* Maximum CPU clock of this package is 400 MHz (HWM Table 1.14) */
+&pll {
+	mul = <80 0>;
+};
+
+&pllp {
+	freq = <DT_FREQ_M(400)>;
+};
+
+&pllq {
+	freq = <DT_FREQ_M(400)>;
+};
+
+&pllr {
+	freq = <DT_FREQ_M(400)>;
+};
+
+&cpuclk {
+	clock-frequency = <DT_FREQ_M(400)>;
+};
+
+&ioport0 {
+	gpio-reserved-ranges = <8 6>;
+};
+
+&ioport1 {
+	gpio-reserved-ranges = <8 4>;
+};
+
+&ioport2 {
+	gpio-reserved-ranges = <7 1>, <14 2>;
+};
+
+&ioport3 {
+	gpio-reserved-ranges = <14 2>;
+};
+
+&ioport5 {
+	gpio-reserved-ranges = <0 11>, <14 2>;
+};
+
+&ioport6 {
+	gpio-reserved-ranges = <8 1>;
+};
+
+&ioport7 {
+	gpio-reserved-ranges = <11 5>;
+};
+
+&ioport8 {
+	gpio-reserved-ranges = <13 1>;
+};
+
+&ioport9 {
+	gpio-reserved-ranges = <2 3>, <10 6>;
+};
+
+&ioporta {
+	gpio-reserved-ranges = <2 5>, <11 5>;
+};
+
+&ioportb {
+	gpio-reserved-ranges = <0 1>, <2 14>;
+};

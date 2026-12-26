@@ -14,8 +14,71 @@ config SOC_R7FA8M1AHECBD
 	help
 	  R7FA8M1AHECBD
 
+config SOC_R7FA8M1AHECFC
+	bool
+	select SOC_SERIES_RA8M1
+	help
+	  R7FA8M1AHECFC
+
+config SOC_R7FA8M1AHECAM
+	bool
+	select SOC_SERIES_RA8M1
+	help
+	  R7FA8M1AHECAM
+
+config SOC_R7FA8M1AHECFB
+	bool
+	select SOC_SERIES_RA8M1
+	help
+	  R7FA8M1AHECFB
+
+config SOC_R7FA8M1AHECFP
+	bool
+	select SOC_SERIES_RA8M1
+	help
+	  R7FA8M1AHECFP
+
+config SOC_R7FA8M1AFECBD
+	bool
+	select SOC_SERIES_RA8M1
+	help
+	  R7FA8M1AFECBD
+
+config SOC_R7FA8M1AFECFC
+	bool
+	select SOC_SERIES_RA8M1
+	help
+	  R7FA8M1AFECFC
+
+config SOC_R7FA8M1AFECAM
+	bool
+	select SOC_SERIES_RA8M1
+	help
+	  R7FA8M1AFECAM
+
+config SOC_R7FA8M1AFECFB
+	bool
+	select SOC_SERIES_RA8M1
+	help
+	  R7FA8M1AFECFB
+
+config SOC_R7FA8M1AFECFP
+	bool
+	select SOC_SERIES_RA8M1
+	help
+	  R7FA8M1AFECFP
+
 config SOC_SERIES
 	default "ra8m1" if SOC_SERIES_RA8M1
 
 config SOC
 	default "r7fa8m1ahecbd" if SOC_R7FA8M1AHECBD
+	default "r7fa8m1ahecfc" if SOC_R7FA8M1AHECFC
+	default "r7fa8m1ahecam" if SOC_R7FA8M1AHECAM
+	default "r7fa8m1ahecfb" if SOC_R7FA8M1AHECFB
+	default "r7fa8m1ahecfp" if SOC_R7FA8M1AHECFP
+	default "r7fa8m1afecbd" if SOC_R7FA8M1AFECBD
+	default "r7fa8m1afecfc" if SOC_R7FA8M1AFECFC
+	default "r7fa8m1afecam" if SOC_R7FA8M1AFECAM
+	default "r7fa8m1afecfb" if SOC_R7FA8M1AFECFB
+	default "r7fa8m1afecfp" if SOC_R7FA8M1AFECFP
