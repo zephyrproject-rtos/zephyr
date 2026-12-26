@@ -28,6 +28,7 @@ static const struct device *const lp_uart = DEVICE_DT_GET(LP_UART_NODE);
 
 static bool run_loopback(void)
 {
+	const int len = strlen(TEST_MSG);
 	unsigned char c;
 
 	if (!device_is_ready(lp_uart)) {
@@ -38,7 +39,7 @@ static bool run_loopback(void)
 	while (uart_poll_in(lp_uart, &c) == 0) {
 	}
 
-	for (int i = 0; i < (int)strlen(TEST_MSG); i++) {
+	for (int i = 0; i < len; i++) {
 		uart_poll_out(lp_uart, TEST_MSG[i]);
 
 		int got = -1;
