@@ -71,7 +71,7 @@ static int mfd_ds3231_init(const struct device *dev)
 	static const struct mfd_ds3231_conf config##inst = {.i2c_bus =                             \
 								    I2C_DT_SPEC_INST_GET(inst)};   \
 	static struct mfd_ds3231_data data##inst;                                                  \
-	DEVICE_DT_INST_DEFINE(inst, &mfd_ds3231_init, NULL, &data##inst, &config##inst,            \
+	DEVICE_DT_INST_DEFINE(inst, mfd_ds3231_init, NULL, &data##inst, &config##inst,             \
 			      POST_KERNEL, CONFIG_MFD_INIT_PRIORITY, NULL);
 
 DT_INST_FOREACH_STATUS_OKAY(MFD_DS3231_DEFINE)

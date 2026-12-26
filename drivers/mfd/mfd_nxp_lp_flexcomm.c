@@ -209,7 +209,7 @@ static int nxp_lp_flexcomm_init(const struct device *dev)
 	PM_DEVICE_DT_INST_DEFINE(n, nxp_lp_flexcomm_pm_action);			\
 										\
 	DEVICE_DT_INST_DEFINE(n,						\
-			    &nxp_lp_flexcomm_init,				\
+			    nxp_lp_flexcomm_init,				\
 			    PM_DEVICE_DT_INST_GET(n),				\
 			    &nxp_lp_flexcomm_data_##n,				\
 			    &nxp_lp_flexcomm_config_##n,			\
