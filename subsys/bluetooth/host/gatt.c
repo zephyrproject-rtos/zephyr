@@ -2097,6 +2097,11 @@ static void db_changed(void)
 		}
 	}
 #endif
+
+	if (IS_ENABLED(CONFIG_BT_ATT_BR)) {
+		/* The SDP records of the services over BR/EDR */
+		bt_att_br_db_changed();
+	}
 }
 
 static void gatt_unregister_ccc(struct bt_gatt_ccc_managed_user_data *ccc)

@@ -135,7 +135,8 @@ Libraries / Subsystems
     Controller supports. The APIs of a transport the Controller does not
     support return ``-ENOTSUP``.
   * GATT over BR/EDR (:kconfig:option:`CONFIG_BT_ATT_BR`): the GATT client and
-    server work on BR/EDR connections, over an ATT bearer on the ATT PSM. See
+    server work on BR/EDR connections, over an ATT bearer on the ATT PSM, and
+    the GATT server publishes an SDP record for each primary service. See
     :ref:`bt_gatt_over_br`.
   * SCO voice data can be sent and received over HCI
     (:kconfig:option:`CONFIG_BT_VOICE_OVER_HCI`), so a Classic application can process
