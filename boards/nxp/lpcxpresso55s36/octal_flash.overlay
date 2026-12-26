@@ -1,0 +1,31 @@
+/*
+ * Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	aliases {
+		/delete-property/ pwm-0;
+	};
+};
+
+&flexpwm1_pwm0 {
+	status = "disabled";
+};
+
+&flexspi {
+	status = "okay";
+};
+
+&octal_nor {
+	status = "okay";
+};
+
+&mx25um51345g {
+	status = "okay";
+};
+
+&ext_storage_partition {
+	status = "okay";
+};

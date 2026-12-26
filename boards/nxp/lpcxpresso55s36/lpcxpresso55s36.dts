@@ -151,6 +151,48 @@
 	status = "okay";
 };
 
+&flexspi {
+	pinctrl-0 = <&pinmux_flexspi>;
+	pinctrl-names = "default";
+	ahb-read-addr-opt;
+
+	octal_nor: flash-controller@0 {
+		compatible = "nxp,imx-flexspi-mx25um51345g";
+		reg = <0>;
+		ranges = <0x0 0x08000000 DT_SIZE_M(64)>;
+		size = <DT_SIZE_M(512)>;
+		spi-max-frequency = <DT_FREQ_M(48)>;
+		jedec-id = [c2 81 3a];
+		#address-cells = <1>;
+		#size-cells = <1>;
+		status = "disabled";
+
+		mx25um51345g: flash@0 {
+			compatible = "soc-nv-flash";
+			reg = <0x0 DT_SIZE_M(64)>;
+			ranges;
+			erase-block-size = <DT_SIZE_K(4)>;
+			write-block-size = <1>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			status = "disabled";
+
+			partitions {
+				ranges;
+				#address-cells = <1>;
+				#size-cells = <1>;
+
+				ext_storage_partition: partition@0 {
+					compatible = "zephyr,mapped-partition";
+					reg = <0x0 DT_SIZE_M(64)>;
+					label = "ext-storage";
+					status = "disabled";
+				};
+			};
+		};
+	};
+};
+
 /* Flash is divided into 32 kB sub-regions.
  * Each sub-region can be assigned individual
  * security tier in secure AHB controller.
