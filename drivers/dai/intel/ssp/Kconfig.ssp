@@ -31,4 +31,15 @@ config DAI_INTEL_SSP_NUM_EXT
 	int
 	default 0
 
+config DAI_INTEL_SSP_SYNC
+	bool "Synchronized start/stop of multiple SSP ports"
+	default y
+	depends on SOC_ACE30 || SOC_ACE40
+	help
+	  Support the SSP_DMA_SYNC_DATA TLV, received with the DMA control
+	  IPC or in the SSP blob aux data. It lists the I2S gateways whose
+	  bit clock, frame sync and TX/RX enable are started and stopped
+	  simultaneously, aligned to a global frame period of
+	  1/sync_denominator.
+
 endif
