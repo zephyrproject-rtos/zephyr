@@ -135,4 +135,27 @@ ZTEST(lib_heap_align, test_aligned_alloc)
 	sys_heap_free(&heap, q);
 }
 
+/* A rewound block may start inside its chunk: growing it must account for that gap */
+ZTEST(lib_heap_align, test_realloc_rewound_block)
+{
+	struct sys_heap heap = {};
+	void *p, *q;
+
+	sys_heap_init(&heap, heapmem, HEAP_SZ);
+
+	p = sys_heap_aligned_alloc(&heap, 8 | 4, 12);
+	zassert_not_null(p, "aligned allocation failed");
+	q = sys_heap_alloc(&heap, 16);
+	zassert_not_null(q, "second allocation failed");
+
+	p = sys_heap_realloc(&heap, p, 16);
+	zassert_not_null(p, "realloc failed");
+	memset(p, 0xff, 16);
+	zassert_true(sys_heap_validate(&heap), "heap invalid");
+
+	sys_heap_free(&heap, p);
+	sys_heap_free(&heap, q);
+	zassert_true(sys_heap_validate(&heap), "heap invalid");
+}
+
 ZTEST_SUITE(lib_heap_align, NULL, NULL, NULL, NULL, NULL);
