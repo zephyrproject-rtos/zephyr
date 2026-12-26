@@ -1,0 +1,25 @@
+/*
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&pcie0 {
+	virtio_vsock_pci: virtio_vsock_pci {
+		compatible = "virtio,pci";
+
+		vendor-id = <0x1af4>;
+		device-id = <0x1053>;
+
+		interrupts = <0xb 0x0 0x0>;
+		interrupt-parent = <&intc>;
+
+		virtio_vsock: virtio_vsock {
+			compatible = "virtio,vsock";
+		};
+	};
+
+	virtio_input_pci: virtio-input-pci {
+		status = "disabled";
+	};
+};

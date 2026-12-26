@@ -497,6 +497,36 @@ config NET_SOCKETS_CAN_RECEIVERS
 	  The value tells how many sockets can receive data from same
 	  Socket-CAN interface.
 
+config NET_SOCKETS_VSOCK
+	bool "AF_VSOCK socket support"
+	help
+	  Stream sockets of the AF_VSOCK family for communication between a
+	  VM and its host. Needs a transport driver such as virtio-vsock.
+
+if NET_SOCKETS_VSOCK
+
+config NET_SOCKETS_VSOCK_MAX
+	int "Number of AF_VSOCK sockets"
+	default 4
+	range 1 64
+	help
+	  Number of AF_VSOCK sockets, including connections that wait in an
+	  accept queue or for the peer to finish a close.
+
+config ZVFS_OPEN_ADD_SIZE_VSOCK
+	int "Number of AF_VSOCK file descriptors to allocate"
+	default NET_SOCKETS_VSOCK_MAX
+
+config NET_SOCKETS_VSOCK_BUF_SIZE
+	int "Receive buffer size per socket, in bytes"
+	default 8192
+	range 256 262144
+	help
+	  Size of the receive buffer of each socket. This is the credit
+	  advertised to the peer.
+
+endif # NET_SOCKETS_VSOCK
+
 config NET_SOCKETPAIR
 	bool "Support for socketpair"
 	help

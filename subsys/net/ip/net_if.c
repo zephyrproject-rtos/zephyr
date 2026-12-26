@@ -7819,7 +7819,10 @@ void net_if_init(void)
 	}
 
 	if (if_count == 0) {
-		NET_ERR("There is no network interface to work with!");
+		/* AF_VSOCK without an IP stack does not need a network interface */
+		if (IS_ENABLED(CONFIG_NET_IP) || !IS_ENABLED(CONFIG_NET_SOCKETS_VSOCK)) {
+			NET_ERR("Sadly, There is no network interface to work with!");
+		}
 		goto out;
 	}
 
