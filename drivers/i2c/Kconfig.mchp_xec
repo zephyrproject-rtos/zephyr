@@ -18,3 +18,13 @@ config I2C_XEC_V2
 	select PINCTRL
 	help
 	  Enable the Microchip XEC I2C V2 driver.
+
+config I2C_XEC_V2_RECOVER_STUCK_LINES
+	bool "Recover XEC I2C V2 bus when SCL or SDA stays low"
+	depends on I2C_XEC_V2
+	help
+	  Check the SCL and SDA line states before each controller
+	  transaction and run bus recovery when either line is low, even
+	  when the controller reports the bus as free. Bus recovery always
+	  runs the bit-bang sequence instead of only when the controller
+	  reset fails. Adds a line state read to every transaction start.
