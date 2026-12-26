@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2019 Carlo Caione <ccaione@baylibre.com>
+ * Copyright 2026 Arm Limited and/or its affiliates <open-source-office@arm.com>
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -44,7 +45,7 @@ _ASM_FILE_PROLOGUE
 	.cfi_adjust_cfa_offset ___esf_t_SIZEOF
 
 #ifdef CONFIG_ARM64_SAFE_EXCEPTION_STACK
-	.if	\el == el1
+	.ifc	\el, el1
 	/*
 	 * EL1t mode cannot access sp_el1, so set x0 to sp_el1 without corrupt
 	 * other registers
@@ -68,7 +69,7 @@ _ASM_FILE_PROLOGUE
 	stp	x14, x15, [sp, ___esf_t_x14_x15_OFFSET]
 #ifdef CONFIG_ARM64_SAFE_EXCEPTION_STACK
 	/* The exception from el1 does not need to save x16, x17, x18 and lr */
-	.if	\el == el0
+	.ifc	\el, el0
 #endif
 	stp	x16, x17, [sp, ___esf_t_x16_x17_OFFSET]
 	stp	x18, lr, [sp, ___esf_t_x18_lr_OFFSET]
@@ -85,7 +86,7 @@ _ASM_FILE_PROLOGUE
 	stp	\xreg0, \xreg1, [sp, ___esf_t_spsr_elr_OFFSET]
 
 #ifdef CONFIG_ARM64_SAFE_EXCEPTION_STACK
-	.if	\el == el0
+	.ifc	\el, el0
 	mrs	x0, sp_el0
 	str	x0, [sp, ___esf_t_sp_el0_OFFSET]
 
