@@ -229,7 +229,7 @@ static const struct mic_privacy_api_funcs mic_privacy_ops = {
 												\
 	static struct intel_adsp_mic_priv_data intel_adsp_mic_priv##inst##_data = {};		\
 												\
-	DEVICE_DT_INST_DEFINE(inst, &intel_adsp_mic_priv_init,					\
+	DEVICE_DT_INST_DEFINE(inst, intel_adsp_mic_priv_init,					\
 			      NULL,								\
 			      &intel_adsp_mic_priv##inst##_data,				\
 			      &intel_adsp_mic_priv##inst##_config, POST_KERNEL,			\
