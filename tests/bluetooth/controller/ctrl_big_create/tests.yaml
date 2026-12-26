@@ -1,0 +1,13 @@
+common:
+  type: unit
+  tags:
+    - bluetooth
+    - bt_ull_adv_iso
+tests:
+  bluetooth.controller.ctrl_big_create.test: {}
+  bluetooth.controller.ctrl_big_create.param_check:
+    # CONFIG_BT_CTLR_PARAM_CHECK is in the Controller's "Advanced features"
+    # menu, visible only with CONFIG_BT_CTLR_ADVANCED_FEATURES
+    extra_configs:
+      - CONFIG_BT_CTLR_ADVANCED_FEATURES=y
+      - CONFIG_BT_CTLR_PARAM_CHECK=y
