@@ -73,7 +73,7 @@ tests:
     harness_config:
       fixture: fgpio_loopback
 
-  drivers.gpio.2pin_arduino:
+  drivers.gpio.2pin_arduino: &arduino_2pin
     min_flash: 34
     depends_on:
       - gpio
@@ -111,7 +111,16 @@ tests:
       - kit_pse84_eval/pse846gps2dbzc4a/m33
       - kit_pse84_eval/pse846gps2dbzc4a/m33/ns
       - kit_pse84_eval/pse846gps2dbzc4a/m55
-  drivers.gpio.2pin_arduino_customized:
+  drivers.gpio.2pin_arduino_pm:
+    <<: *arduino_2pin
+    filter: >
+      dt_compat_enabled("test-gpio-basic-api") and dt_compat_enabled("arduino-header-r3")
+      and not CONFIG_SOC_FAMILY_STM32 and CONFIG_HAS_PM
+    extra_configs:
+      - CONFIG_SKIP_PULL_TEST=y
+      - CONFIG_GPIO_TEST_READ_DELAY=10
+      - CONFIG_PM=y
+  drivers.gpio.2pin_arduino_customized: &arduino_2pin_customized
     min_flash: 34
     depends_on:
       - gpio
@@ -145,6 +154,15 @@ tests:
       - kit_pse84_eval/pse846gps2dbzc4a/m55
     integration_platforms:
       - mimxrt595_evk/mimxrt595s/cm33
+  drivers.gpio.2pin_arduino_customized_pm:
+    <<: *arduino_2pin_customized
+    filter: >
+      dt_compat_enabled("test-gpio-basic-api") and dt_compat_enabled("arduino-header-r3")
+      and CONFIG_HAS_PM
+    extra_configs:
+      - CONFIG_SKIP_PULL_TEST=y
+      - CONFIG_GPIO_TEST_READ_DELAY=10
+      - CONFIG_PM=y
   drivers.gpio.st_2pin_arduino:
     min_flash: 34
     depends_on:
