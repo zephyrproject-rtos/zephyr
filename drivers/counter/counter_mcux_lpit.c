@@ -59,14 +59,31 @@ static uint32_t mcux_lpit_get_top_value(const struct device *dev)
 	return (config->base->CHANNEL[channel_id].TVAL + 1U);
 }
 
+static void mcux_lpit_start_channel(LPIT_Type *base, uint8_t channel_id)
+{
+	LPIT_EnableInterrupts(base, BIT(channel_id));
+	LPIT_StartTimer(base, channel_id);
+}
+
+static void mcux_lpit_stop_channel(LPIT_Type *base, uint8_t channel_id)
+{
+	LPIT_DisableInterrupts(base, BIT(channel_id));
+	LPIT_StopTimer(base, channel_id);
+	LPIT_ClearStatusFlags(base, BIT(channel_id));
+}
+
 static int mcux_lpit_start(const struct device *dev)
 {
 	const struct mcux_lpit_config *config = dev->config;
 	uint8_t channel_id = LPIT_CHANNEL_ID(dev);
+	unsigned int key;
 
 	LOG_DBG("period is %d", mcux_lpit_get_top_value(dev));
-	LPIT_EnableInterrupts(config->base, BIT(channel_id));
-	LPIT_StartTimer(config->base, channel_id);
+
+	key = irq_lock();
+	mcux_lpit_start_channel(config->base, channel_id);
+	irq_unlock(key);
+
 	return 0;
 }
 
@@ -74,9 +91,11 @@ static int mcux_lpit_stop(const struct device *dev)
 {
 	const struct mcux_lpit_config *config = dev->config;
 	uint8_t channel_id = LPIT_CHANNEL_ID(dev);
+	unsigned int key = irq_lock();
 
-	LPIT_DisableInterrupts(config->base, BIT(channel_id));
-	LPIT_StopTimer(config->base, channel_id);
+	mcux_lpit_stop_channel(config->base, channel_id);
+	irq_unlock(key);
+
 	return 0;
 }
 
@@ -95,26 +114,33 @@ static int mcux_lpit_set_top_value(const struct device *dev, const struct counte
 	const struct mcux_lpit_config *config = dev->config;
 	struct mcux_lpit_channel_data *data = LPIT_CHANNEL_DATA(dev);
 	uint8_t channel_id = LPIT_CHANNEL_ID(dev);
+	unsigned int key;
+	bool running;
 
 	/* Note: The underlying HAL driver function LPIT_SetTimerPeriod() assert(ticks > 2U) */
 	if (cfg->ticks < 2U || cfg->ticks > config->info.max_top_value) {
 		return -EINVAL;
 	}
 
+	key = irq_lock();
+	running = (config->base->CHANNEL[channel_id].TCTRL & LPIT_TCTRL_T_EN_MASK) != 0U;
+	if (running && (cfg->flags & COUNTER_TOP_CFG_DONT_RESET) != 0U) {
+		irq_unlock(key);
+		return -ENOTSUP;
+	}
+
+	if (running) {
+		mcux_lpit_stop_channel(config->base, channel_id);
+	}
+
 	data->top_callback = cfg->callback;
 	data->top_user_data = cfg->user_data;
+	LPIT_SetTimerPeriod(config->base, channel_id, cfg->ticks);
 
-	if ((config->base->CHANNEL[channel_id].TCTRL & LPIT_TCTRL_T_EN_MASK) != 0) {
-		/* Timer already enabled, check flags before resetting */
-		if ((cfg->flags & COUNTER_TOP_CFG_DONT_RESET) != 0) {
-			return -ENOTSUP;
-		}
-		mcux_lpit_stop(dev);
-		LPIT_SetTimerPeriod(config->base, channel_id, cfg->ticks);
-		mcux_lpit_start(dev);
-	} else {
-		LPIT_SetTimerPeriod(config->base, channel_id, cfg->ticks);
+	if (running) {
+		mcux_lpit_start_channel(config->base, channel_id);
 	}
+	irq_unlock(key);
 
 	return 0;
 }
@@ -143,25 +169,27 @@ static uint32_t mcux_lpit_get_frequency(const struct device *dev)
 static void mcux_lpit_isr(const struct device *dev)
 {
 	const struct mcux_lpit_config *config = dev->config;
+	LPIT_Type *base = config->base;
+	uint32_t pending = LPIT_GetStatusFlags(base);
 
 	LOG_DBG("lpit counter isr");
 
-	uint32_t flags = LPIT_GetStatusFlags(config->base);
-
 	for (int channel_index = 0; channel_index < config->num_channels; channel_index++) {
+		uint32_t mask = BIT(channel_index);
+		const struct device *channel = config->channels[channel_index];
+		struct mcux_lpit_channel_data *data;
 
-		if ((flags & BIT(channel_index)) == 0) {
+		/* A callback on another channel may have stopped or reconfigured this one. */
+		if ((pending & mask) == 0U ||
+		    (LPIT_GetStatusFlags(base) & LPIT_GetEnabledInterrupts(base) & mask) == 0U) {
 			continue;
 		}
 
-		/* Clear interrupt flag */
-		LPIT_ClearStatusFlags(config->base, BIT(channel_index));
-
-		struct mcux_lpit_channel_data *data =
-			LPIT_CHANNEL_DATA(config->channels[channel_index]);
+		LPIT_ClearStatusFlags(base, mask);
+		data = LPIT_CHANNEL_DATA(channel);
 
 		if (data->top_callback != NULL) {
-			data->top_callback(dev, data->top_user_data);
+			data->top_callback(channel, data->top_user_data);
 		}
 	}
 }
