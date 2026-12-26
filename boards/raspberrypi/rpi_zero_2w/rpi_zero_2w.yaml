@@ -5,3 +5,6 @@ arch: arm64
 toolchain:
   - zephyr
   - cross-compile
+supported:
+  - gpio
+  - i2s
