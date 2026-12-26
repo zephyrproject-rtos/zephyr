@@ -199,7 +199,9 @@ enum ethernet_hw_caps {
 	/** TX-Injection supported */
 	ETHERNET_TXINJECTION_MODE	= BIT(20),
 
-	/** The device forwards frames between its ports in hardware */
+	/** The device forwards frames between its ports in hardware, whatever
+	 *  bridge their interfaces are in
+	 */
 	ETHERNET_HW_PORT_FORWARDING	= BIT(21),
 
 	/** The device applies a spanning tree port state to its hardware
@@ -207,6 +209,15 @@ enum ethernet_hw_caps {
 	 *  @ref ethernet_stp_port_state.
 	 */
 	ETHERNET_HW_STP_PORT_STATE	= BIT(22),
+
+	/** The device forwards frames in hardware between its interfaces that
+	 *  are in the same Ethernet bridge, when it is told the bridge of an
+	 *  interface with ETHERNET_CONFIG_TYPE_BRIDGE_PORT. It tells which
+	 *  interfaces it forwards between with
+	 *  ETHERNET_CONFIG_TYPE_BRIDGE_HW_DOMAIN, and marks the frames it has
+	 *  forwarded with net_pkt_set_hw_forwarded().
+	 */
+	ETHERNET_HW_BRIDGE_OFFLOAD	= BIT(23),
 };
 
 /** DSA port type of an Ethernet interface */
@@ -241,6 +252,8 @@ enum ethernet_config_type {
 	ETHERNET_CONFIG_TYPE_EXTRA_TX_PKT_HEADROOM,
 	ETHERNET_CONFIG_TYPE_STP_PORT_STATE,
 	ETHERNET_CONFIG_TYPE_FDB_FLUSH,
+	ETHERNET_CONFIG_TYPE_BRIDGE_PORT,
+	ETHERNET_CONFIG_TYPE_BRIDGE_HW_DOMAIN,
 };
 
 enum ethernet_qav_param_type {
@@ -568,6 +581,10 @@ struct ethernet_config {
 		uint16_t extra_tx_pkt_headroom;
 
 		enum ethernet_stp_port_state stp_port_state;
+
+		struct net_if *bridge;
+
+		const void *bridge_hw_domain;
 	} /**< Value for the selected Ethernet configuration type */;
 };
 

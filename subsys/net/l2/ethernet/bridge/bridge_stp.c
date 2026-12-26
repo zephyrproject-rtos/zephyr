@@ -164,6 +164,11 @@ static void set_port_state(struct eth_rstp_port *port, bool learning, bool forwa
 	(void)atomic_set(&stp->ctx->ports[port_index(stp, sp)].state, state);
 	hw_port_config(sp->iface, ETHERNET_CONFIG_TYPE_STP_PORT_STATE, hw_state);
 
+	/* A device that does not take the state forwards for a forwarding port only */
+	if (IS_ENABLED(CONFIG_NET_ETHERNET_BRIDGE_HW_OFFLOAD)) {
+		eth_bridge_hw_forwarding_update(stp->ctx->iface);
+	}
+
 	NET_DBG("iface %d %s", net_if_get_by_iface(sp->iface),
 		forwarding ? "forwarding" : (learning ? "learning" : "discarding"));
 }
@@ -605,6 +610,10 @@ int eth_bridge_stp_enable(struct net_if *br, bool enable)
 					       ETHERNET_CONFIG_TYPE_STP_PORT_STATE,
 					       ETHERNET_STP_PORT_STATE_FORWARDING);
 			}
+		}
+
+		if (IS_ENABLED(CONFIG_NET_ETHERNET_BRIDGE_HW_OFFLOAD)) {
+			eth_bridge_hw_forwarding_update(br);
 		}
 
 		eth_bridge_fdb_flush(br, NULL, true);

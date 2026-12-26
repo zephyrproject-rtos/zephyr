@@ -45,6 +45,56 @@ addresses to ports:
 :kconfig:option:`CONFIG_NET_ETHERNET_BRIDGE_FDB_MAX_ENTRIES` bounds the table. ``net bridge fdb
 show`` lists it.
 
+Hardware forwarding
+*******************
+
+The ports of a device that forwards frames between its ports by itself, such as the user ports
+of a :ref:`DSA <dsa>` switch, can be bridged in hardware with
+:kconfig:option:`CONFIG_NET_ETHERNET_BRIDGE_HW_OFFLOAD`. The bridge asks the device of each
+port that reports the :c:enumerator:`ETHERNET_HW_BRIDGE_OFFLOAD` capability to forward to its
+other ports in the same bridge, with the ``ETHERNET_CONFIG_TYPE_BRIDGE_PORT`` configuration of
+the Ethernet driver API. A device that accepts it tells which of its interfaces it forwards
+between with the ``ETHERNET_CONFIG_TYPE_BRIDGE_HW_DOMAIN`` configuration: a value that is the
+same for these interfaces and for no interface of another device, such as a pointer to the
+device of the switch.
+The DSA core answers this for the ports of a DSA switch. For the ports that a device forwards
+between:
+
+* The bridge does not forward a frame from one of these ports to another one when the device
+  has done so, which its driver tells for each received frame with
+  ``net_pkt_set_hw_forwarded()``. A frame that the device passed to the host only is forwarded
+  by the bridge. It still forwards between them and the other ports of the bridge, and the
+  frames of the bridge interface itself are sent to all the ports.
+* The bridge learns no FDB entries. The device learns the stations on its ports, most of whose
+  frames no longer reach the bridge. A frame from another port to one of these stations is
+  flooded.
+
+The device forwards only while the bridge would, and the way the bridge would. The bridge asks
+it to stop, and forwards in software again, when the bridge interface is brought down and while
+the FDB has static entries, which the device does not know. A port that is not in the forwarding
+state is taken out of the forwarding of its device as well, unless the device reports the
+:c:enumerator:`ETHERNET_HW_STP_PORT_STATE` capability and applies the port states itself. A port
+that is brought down is left out by its own driver.
+
+A device that forwards for a bridge has to do what the bridge does for the frames it does not
+forward in software any more:
+
+* It does not forward the frames to the reserved group addresses ``01:80:C2:00:00:00`` to
+  ``01:80:C2:00:00:0F``, such as LLDP and IEEE 802.1X frames, and passes them to the host with
+  the port they were received on. BPDUs are the exception for a device that does not report the
+  :c:enumerator:`ETHERNET_HW_STP_PORT_STATE` capability: it takes no part in a spanning tree, and
+  may forward them next to passing them to the host, so that the bridges around it still find a
+  loop that goes through it.
+* It passes to the host the frames to the address of the bridge interface, the broadcast frames,
+  and the frames it floods.
+
+When forwarding moves between the bridge and a device, a frame that is on its way through the
+host can be forwarded by both or by neither. The bridge takes over before a device stops, so
+that such a frame is rather sent twice than lost.
+
+The ports of a device that does not handle the configuration, or that does not tell between
+which interfaces it forwards, are bridged in software.
+
 Spanning tree
 *************
 

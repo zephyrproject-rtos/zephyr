@@ -17,6 +17,7 @@ config DSA_NXP_IMX_NETC
 	bool "Support for NXP i.MX NETC"
 	default y
 	depends on DT_HAS_NXP_NETC_SWITCH_ENABLED
+	select DSA_TAG_PROTOCOL_NETC
 	select ETH_PHY_DRIVER
 	select NET_PKT_CONTROL_BLOCK if PTP_CLOCK_NXP_NETC
 	help
@@ -31,15 +32,35 @@ config DSA_NXP_IMX_NETC_GCL_LEN
 	  Amount of Gate control list to use. Small value saves RAM.
 	  The Max of the value can be 64, 128, or 256.
 
+config DSA_KSZ9477
+	bool "Support for the Microchip KSZ9477 switch family"
+	default y
+	depends on DT_HAS_MICROCHIP_KSZ8567_ENABLED
+	select DSA_TAG_PROTOCOL_KSZ9477
+	select ETH_PHY_DRIVER
+	select MDIO
+	select SPI
+	imply NET_ETHERNET_BRIDGE_HW_OFFLOAD
+	help
+	  Add support for the switches of the Microchip KSZ9477 family that
+	  are managed through SPI. The KSZ8567 is supported.
+
 # DSA tag protocol drivers
-#   Tag protocol ID found in <zephyr/dt-bindings/ethernet/dsa_tag_proto.h>
 
 config DSA_TAG_PROTOCOL_NETC
-	bool "Tag protocol - NETC"
-	default y
+	bool
 	select NET_PKT_CONTROL_BLOCK
-	depends on $(dt_compat_any_has_prop,$(DT_COMPAT_ZEPHYR_DSA_PORT),dsa-tag-protocol,1)
 	help
-	  NXP NETC tag protocol.
+	  NXP NETC tag protocol. Selected by the driver of a switch that uses it.
+
+config DSA_TAG_PROTOCOL_KSZ9477
+	bool "Tag protocol - KSZ9477"
+	help
+	  Tail tag protocol of the Microchip KSZ9477 switch family, which
+	  the KSZ9477, KSZ9897, KSZ9567 and KSZ8567 use. The driver of a
+	  switch that uses it selects it.
+
+configdefault DSA_TAG_SIZE
+	default 2 if DSA_TAG_PROTOCOL_KSZ9477
 
 endif # DSA_DRIVERS

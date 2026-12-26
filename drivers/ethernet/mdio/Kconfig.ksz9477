@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 Basalte bv
+# SPDX-License-Identifier: Apache-2.0
+
+config MDIO_KSZ9477
+	bool "Microchip KSZ9477 family switch MDIO driver"
+	default y
+	depends on DT_HAS_MICROCHIP_KSZ9477_MDIO_ENABLED
+	depends on DSA_KSZ9477
+	help
+	  Enable the MDIO bus of the PHYs integrated in the switches of the
+	  Microchip KSZ9477 family.

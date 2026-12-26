@@ -45,6 +45,12 @@ static bool eth_bridge_fdb_forward(struct net_if *bridge, struct net_if *orig_if
 			continue;
 		}
 
+		/* The hardware has forwarded the frame to this port */
+		if (net_pkt_is_hw_forwarded(pkt) &&
+		    eth_bridge_port_hw_forwards(orig_iface, ports[i])) {
+			continue;
+		}
+
 		out_pkt = net_pkt_tx_clone_raw(pkt, ports[i], K_NO_WAIT);
 		if (out_pkt == NULL) {
 			NET_ERR("No enough memory for pkt clone");
@@ -141,11 +147,22 @@ enum net_verdict eth_bridge_input_process(struct net_if *iface, struct net_pkt *
 
 	state = eth_bridge_port_get_state(iface);
 
-	/* Learn where the sender is, on a learning or forwarding port */
+	/* Learn where the sender is, on a learning or forwarding port. A
+	 * device that forwards in hardware learns for its ports itself: most
+	 * frames of their stations never get here, so the bridge would not
+	 * notice a station moving between them. What the bridge learned of
+	 * such a station on another port is forgotten, so that frames to it
+	 * are flooded instead of sent to where it was.
+	 */
 	if (IS_ENABLED(CONFIG_NET_ETHERNET_BRIDGE_FDB_LEARNING) &&
 	    state != ETH_BRIDGE_PORT_STATE_DISCARDING) {
-		eth_bridge_fdb_learn(bridge, (struct net_eth_addr *)net_pkt_lladdr_src(pkt)->addr,
-				     iface);
+		struct net_eth_addr *src = (struct net_eth_addr *)net_pkt_lladdr_src(pkt)->addr;
+
+		if (eth_bridge_port_is_hw_forwarding(iface)) {
+			eth_bridge_fdb_forget(bridge, src);
+		} else {
+			eth_bridge_fdb_learn(bridge, src, iface);
+		}
 	}
 
 	if (state != ETH_BRIDGE_PORT_STATE_FORWARDING) {

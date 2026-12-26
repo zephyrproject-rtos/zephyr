@@ -61,6 +61,16 @@ struct eth_bridge_port {
 	 * bridge lock in the data path.
 	 */
 	atomic_t state;
+
+#if defined(CONFIG_NET_ETHERNET_BRIDGE_HW_OFFLOAD)
+	/* Not NULL while the device of the interface forwards in hardware to
+	 * its other ports in this bridge, see ETHERNET_CONFIG_TYPE_BRIDGE_PORT.
+	 * The ports that a device forwards between have the same value, see
+	 * ETHERNET_CONFIG_TYPE_BRIDGE_HW_DOMAIN. Written with the bridge lock
+	 * held, and read without it in the data path.
+	 */
+	atomic_ptr_t hw_domain;
+#endif
 };
 
 struct eth_bridge_iface_context {
@@ -96,6 +106,14 @@ struct eth_bridge_iface_context {
  * added to the bridge interface, the bridge interface is setup.
  * After the setup is done, the bridge interface can be brought up so
  * that it can start bridging L2 traffic.
+ *
+ * With CONFIG_NET_ETHERNET_BRIDGE_HW_OFFLOAD, a device that reports the
+ * ETHERNET_HW_BRIDGE_OFFLOAD capability is told the bridge the interface is
+ * in with the ETHERNET_CONFIG_TYPE_BRIDGE_PORT configuration, and NULL when
+ * it is to stop forwarding for the interface. A device that accepts a bridge
+ * tells which of
+ * its interfaces it forwards between with the
+ * ETHERNET_CONFIG_TYPE_BRIDGE_HW_DOMAIN configuration.
  *
  * @param br A pointer to a bridge interface
  * @param iface Interface to add

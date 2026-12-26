@@ -1,0 +1,17 @@
+common:
+  tags:
+    - net
+    - dsa
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim
+tests:
+  net.dsa: {}
+  net.dsa.bridge:
+    extra_configs:
+      - CONFIG_NET_ETHERNET_BRIDGE=y
+      - CONFIG_NET_ETHERNET_BRIDGE_ETH_INTERFACE_COUNT=3
+      - CONFIG_NET_ETHERNET_BRIDGE_FDB=y
+      - CONFIG_NET_ETHERNET_BRIDGE_HW_OFFLOAD=y

@@ -35,9 +35,9 @@ int dsa_port_initialize(const struct device *dev)
 			LOG_ERR("DSA: Conduit iface NOT found!");
 		}
 
-		/* Set up tag protocol on the cpu port */
+		/* The tag protocol of the switch is the one of its cpu port */
 		eth_ctx->dsa_port = DSA_CPU_PORT;
-		dsa_tag_setup(dev);
+		dsa_switch_ctx->tag = cfg->tag;
 
 		/* Provide DSA information to the conduit port */
 		eth_ctx_conduit = net_if_l2_data(dsa_switch_ctx->iface_conduit);
@@ -185,6 +185,16 @@ static int dsa_get_config(const struct device *dev,
 {
 	struct dsa_switch_context *dsa_switch_ctx = dev->data;
 
+	/* A switch that forwards for its bridged ports does so between its own
+	 * ports, and not to those of another switch
+	 */
+	if (IS_ENABLED(CONFIG_NET_ETHERNET_BRIDGE_HW_OFFLOAD) &&
+	    type == ETHERNET_CONFIG_TYPE_BRIDGE_HW_DOMAIN) {
+		config->bridge_hw_domain = dsa_switch_ctx;
+
+		return 0;
+	}
+
 	if (!dsa_switch_ctx->dapi->get_config) {
 		return -ENOTSUP;
 	}
@@ -192,8 +202,62 @@ static int dsa_get_config(const struct device *dev,
 	return dsa_switch_ctx->dapi->get_config(dev, type, config);
 }
 
+/* Done at start, as the conduit can be initialized after the port */
+static void dsa_port_inherit_mac(struct dsa_switch_context *dsa_switch_ctx, struct net_if *iface)
+{
+	const struct net_linkaddr *addr = net_if_get_link_addr(iface);
+	const struct net_linkaddr *conduit_addr;
+	int ret;
+
+	if (addr->len == NET_ETH_ADDR_LEN &&
+	    net_eth_is_addr_valid((struct net_eth_addr *)addr->addr)) {
+		return;
+	}
+
+	if (dsa_switch_ctx->iface_conduit == NULL) {
+		return;
+	}
+
+	conduit_addr = net_if_get_link_addr(dsa_switch_ctx->iface_conduit);
+	if (conduit_addr->len != NET_ETH_ADDR_LEN) {
+		return;
+	}
+
+	ret = net_if_set_link_addr(iface, conduit_addr->addr, conduit_addr->len, NET_LINK_ETHERNET);
+	if (ret < 0) {
+		LOG_ERR("Cannot set the MAC address of the conduit on iface %d (%d)",
+			net_if_get_by_iface(iface), ret);
+	}
+}
+
+static int dsa_port_start(const struct device *dev, struct net_if *iface)
+{
+	struct dsa_switch_context *dsa_switch_ctx = dev->data;
+
+	dsa_port_inherit_mac(dsa_switch_ctx, iface);
+
+	if (dsa_switch_ctx->dapi->port_enable == NULL) {
+		return 0;
+	}
+
+	return dsa_switch_ctx->dapi->port_enable(dev);
+}
+
+static int dsa_port_stop(const struct device *dev, struct net_if *iface __unused)
+{
+	struct dsa_switch_context *dsa_switch_ctx = dev->data;
+
+	if (dsa_switch_ctx->dapi->port_disable == NULL) {
+		return 0;
+	}
+
+	return dsa_switch_ctx->dapi->port_disable(dev);
+}
+
 DEVICE_API(ethernet, dsa_eth_api) = {
 	.iface_api.init = dsa_port_iface_init,
+	.start = dsa_port_start,
+	.stop = dsa_port_stop,
 	.get_phy = dsa_port_get_phy,
 	.send = dsa_xmit,
 #ifdef CONFIG_NET_L2_PTP_TIMESTAMPING
