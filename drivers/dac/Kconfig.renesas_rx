@@ -1,0 +1,31 @@
+# Copyright (c) 2026 Renesas Electronics Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+config DAC_RENESAS_RX_DAC_B
+	bool "Renesas RX DAC-B"
+	default y
+	depends on DT_HAS_RENESAS_RX_DAC_B_ENABLED
+	select USE_RX_FSP_DAC_B
+	select PINCTRL
+	help
+	  Enable Renesas RX DAC Driver.
+
+if DAC_RENESAS_RX_DAC_B
+
+choice DAC_RENESAS_RX_DAC_B_VREF
+	prompt "D/A Reference Voltage"
+	default DAC_RENESAS_RX_DAC_B_VREFH_NORMAL
+
+config DAC_RENESAS_RX_DAC_B_VREFH_NORMAL
+	bool "Reference voltage AVCC0 is 2.7 V or higher"
+	help
+	  Use this setting when AVCC0 is 2.7 V or higher.
+
+config DAC_RENESAS_RX_DAC_B_VREFH_LOW
+	bool "Reference voltage AVCC0 is less than 2.7 V"
+	help
+	  Use this setting when AVCC0 is less than 2.7 V.
+
+endchoice # DAC_RENESAS_RX_DAC_B_VREF
+
+endif # DAC_RENESAS_RX_DAC_B
