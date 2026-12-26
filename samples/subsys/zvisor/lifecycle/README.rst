@@ -8,7 +8,7 @@ Overview
 ********
 
 The host application runs at EL2 and reserves CPU 0 for host threads. It creates and starts two
-ZVisor virtual machines, each with one dedicated CPU (CPU 1 and CPU 2) and 2 MiB of RAM.
+:ref:`zvisor` virtual machines, each with one dedicated CPU (CPU 1 and CPU 2) and 2 MiB of RAM.
 ``vm0`` receives a passthrough physical UART as its console (``uart0`` on QEMU, where the host uses
 the semihosting console; ``uart3`` on Radxa ROCK 5B, where the host keeps ``uart2``), while ``vm1``
 has no console. The host then takes ``vm0`` through the other states while ``vm1`` continues to

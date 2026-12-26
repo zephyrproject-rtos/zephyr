@@ -542,6 +542,13 @@ Libraries / Subsystems
     callbacks can be traced with :kconfig:option:`CONFIG_TRACING_ZBUS`, and the CTF backend
     records them, see :ref:`zbus_tracing`.
 
+* ZVisor
+
+  * Added the ZVisor static partitioning Type-1 hypervisor subsystem (initially supporting arm64
+    EL2 hosts and EL1 guests), allowing a Zephyr host application to manage isolated virtual
+    machines with statically assigned CPUs, memory, and devices defined in the devicetree.
+    Zephyr guests use the ``zvisor_vm_arm64`` board. See :ref:`zvisor`.
+
 Devicetree
 **********
 

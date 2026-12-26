@@ -73,7 +73,7 @@ To run Zephyr on all eight CPU cores, build the SMP variant:
    :goals: build
 
 To keep the kernel at Non-secure EL2 across all eight cores (for example with
-ZVisor), build the ``smp_el2`` variant with ``-b rock_5b//smp_el2``.
+:ref:`zvisor`), build the ``smp_el2`` variant with ``-b rock_5b//smp_el2``.
 The bootloader must hand off control at Non-secure EL2, and any guest
 ``/reserved-memory`` regions added in an overlay must stay clear of host DRAM
 (``0x10000000``--``0x18000000``) and firmware regions (TF-A, U-Boot, OP-TEE).

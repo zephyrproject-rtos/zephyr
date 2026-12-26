@@ -30,6 +30,7 @@ Sysbuild Modules
    module/sysbuild_kconfig
    module/sysbuild_root
    module/native_simulator_sb_extensions
+   module/zvisor_sysbuild
 
 Utility & Tooling Modules
 -------------------------
@@ -43,6 +44,7 @@ Utility & Tooling Modules
    module/west
    module/git
    module/yaml
+   module/zvisor
 
 Target properties
 -----------------
