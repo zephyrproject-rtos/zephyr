@@ -28,10 +28,10 @@
  */
 static inline FUNC_NO_STACK_PROTECTOR size_t z_tls_data_size(void)
 {
-	size_t size = (size_t)(uintptr_t)__tdata_size + (size_t)(uintptr_t)__tbss_size;
+	size_t size = (size_t)(__tdata_end - __tdata_start) + (size_t)(__tbss_end - __tbss_start);
 
 #if defined(CONFIG_STACK_CANARIES_TLS_PREPEND)
-	size += (size_t)(uintptr_t)__stack_chk_size;
+	size += (size_t)(__stack_chk_end - __stack_chk_start);
 #endif
 	return size;
 }
@@ -50,18 +50,18 @@ static inline FUNC_NO_STACK_PROTECTOR void z_tls_copy(char *dest)
 	/* Copy .stack_chk.guard and .tdata separately since the linker may insert
 	 * padding between sections.
 	 */
-	memcpy(dest, __stack_chk_start, (size_t)(uintptr_t)__stack_chk_size);
-	dest += (size_t)(uintptr_t)__stack_chk_size;
+	memcpy(dest, __stack_chk_start, (size_t)(__stack_chk_end - __stack_chk_start));
+	dest += (size_t)(__stack_chk_end - __stack_chk_start);
 
-	memcpy(dest, __tdata_start, (size_t)(uintptr_t)__tdata_size);
-	dest += (size_t)(uintptr_t)__tdata_size;
+	memcpy(dest, __tdata_start, (size_t)(__tdata_end - __tdata_start));
+	dest += (size_t)(__tdata_end - __tdata_start);
 #else
 	/* Copy initialized data (tdata) */
-	memcpy(dest, __tdata_start, (size_t)(uintptr_t)__tdata_size);
-	dest += (size_t)(uintptr_t)__tdata_size;
+	memcpy(dest, __tdata_start, (size_t)(__tdata_end - __tdata_start));
+	dest += (size_t)(__tdata_end - __tdata_start);
 #endif
 	/* Clear BSS data (tbss) */
-	memset(dest, 0, (size_t)(uintptr_t)__tbss_size);
+	memset(dest, 0, (size_t)(__tbss_end - __tbss_start));
 }
 
 #endif /* ZEPHYR_KERNEL_INCLUDE_KERNEL_TLS_H_ */
