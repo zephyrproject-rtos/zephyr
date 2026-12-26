@@ -713,7 +713,7 @@
 	};
 
 	main_uart0: uart@2800000 {
-		compatible = "ns16550";
+		compatible = "ti,am654-uart", "ns16550";
 		reg = <0x02800000 0x100>;
 		clock-frequency = <48000000>;
 		reg-shift = <2>;
@@ -721,7 +721,7 @@
 	};
 
 	main_uart1: uart@2810000 {
-		compatible = "ns16550";
+		compatible = "ti,am654-uart", "ns16550";
 		reg = <0x02810000 0x100>;
 		clock-frequency = <48000000>;
 		reg-shift = <2>;
@@ -729,7 +729,7 @@
 	};
 
 	main_uart2: uart@2820000 {
-		compatible = "ns16550";
+		compatible = "ti,am654-uart", "ns16550";
 		reg = <0x02820000 0x100>;
 		clock-frequency = <48000000>;
 		reg-shift = <2>;

@@ -146,6 +146,7 @@
 			reg = <0xffc02000 0x1000>;
 			interrupts = <0 162 4 IRQ_DEFAULT_PRIORITY>;
 			reg-shift = <2>;
+			fifo-size = <128>;
 			clock-frequency = <100000000>;
 			dma-names = "tx", "rx";
 		};
@@ -155,6 +156,7 @@
 			reg = <0xffc03000 0x1000>;
 			interrupts = <0 163 4 IRQ_DEFAULT_PRIORITY>;
 			reg-shift = <2>;
+			fifo-size = <128>;
 			clock-frequency = <100000000>;
 			dma-names = "tx", "rx";
 		};
