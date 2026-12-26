@@ -8,6 +8,21 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/i2c.h>
 
+#if DT_NODE_EXISTS(DT_NODELABEL(nested_mux))
+
+ZTEST(i2c_tca954x, test_nested_mux_init)
+{
+	zassert_true(device_is_ready(DEVICE_DT_GET(DT_NODELABEL(mux))));
+	zassert_true(device_is_ready(DEVICE_DT_GET(DT_NODELABEL(ch0))));
+	zassert_true(device_is_ready(DEVICE_DT_GET(DT_NODELABEL(ch1))));
+	zassert_true(device_is_ready(DEVICE_DT_GET(DT_NODELABEL(nested_mux))));
+	zassert_true(device_is_ready(DEVICE_DT_GET(DT_NODELABEL(nested_ch))));
+	zassert_true(device_is_ready(DEVICE_DT_GET(DT_NODELABEL(deep_mux))));
+	zassert_true(device_is_ready(DEVICE_DT_GET(DT_NODELABEL(deep_ch))));
+}
+
+#else
+
 #if DT_NODE_HAS_STATUS_OKAY(DT_ALIAS(i2c_channel_0))
 #define I2C_0_CTRL_NODE_ID      DT_ALIAS(i2c_channel_0)
 #else
@@ -42,5 +57,7 @@ ZTEST(i2c_tca954x, test_tca954x)
 	i2c_read(i2c0, buff, 1, 0x42);
 	i2c_read(i2c1, buff, 1, 0x42);
 }
+
+#endif
 
 ZTEST_SUITE(i2c_tca954x, NULL, NULL, NULL, NULL, NULL);
