@@ -264,10 +264,42 @@ static bool br_sec_level_update(struct bt_conn *conn)
 	return true;
 }
 
+/* The flag comes first: TX and its completions run while the Host waits for the controller */
+static void br_sec_refuse(struct bt_conn *conn)
+{
+	int err;
+
+	atomic_set_bit(conn->flags, BT_CONN_BR_SEC_REFUSED);
+
+	/* Unless the link is gone already, a failure leaves it silent until the application
+	 * disconnects it.
+	 */
+	err = bt_conn_disconnect(conn, BT_HCI_ERR_AUTH_FAIL);
+	if ((err != 0) && (err != -ENOTCONN)) {
+		LOG_ERR("Failed to disconnect a refused link (err %d)", err);
+	}
+}
+
+void bt_br_encryption_off(struct bt_conn *conn)
+{
+	/* Only a side without Pause Encryption stops encryption for a role switch or a link key
+	 * change (Core 6.3 Vol 2 Part H 1.1, 1.2). That feature bit is sent unencrypted, so it
+	 * cannot decide whether data goes on in the clear.
+	 */
+	LOG_WRN("Encryption turned off, disconnecting");
+	conn->sec_level = BT_SECURITY_L1;
+	br_sec_refuse(conn);
+}
+
 bool bt_br_update_sec_level(struct bt_conn *conn)
 {
+	/* A refused link stays refused, whatever the controller reports next */
+	if (atomic_test_bit(conn->flags, BT_CONN_BR_SEC_REFUSED)) {
+		return false;
+	}
+
 	if (!br_sec_level_update(conn)) {
-		bt_conn_disconnect(conn, BT_HCI_ERR_AUTH_FAIL);
+		br_sec_refuse(conn);
 		return false;
 	}
 
@@ -331,6 +363,7 @@ void bt_hci_conn_complete(struct net_buf *buf)
 
 	conn->handle = handle;
 	conn->err = 0U;
+	atomic_clear_bit(conn->flags, BT_CONN_BR_SEC_REFUSED);
 	conn->encrypt = evt->encr_enabled;
 
 	if (!br_sec_level_update(conn)) {
