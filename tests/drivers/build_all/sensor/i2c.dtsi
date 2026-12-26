@@ -1832,3 +1832,12 @@ test_i2c_pac193x: pac193x@ea {
 		microchip,vsense-mode = <PAC193X_UNIPOLAR_FSR>;
 	};
 };
+
+test_i2c_ads7142: ads7142@eb {
+	compatible = "ti,ads7142";
+	reg = <0xeb>;
+	dual-channel;
+	avdd-microvolt = <3300000>;
+	alert-gpios = <&test_gpio 0 0>;
+	busy-gpios = <&test_gpio 0 0>;
+};
