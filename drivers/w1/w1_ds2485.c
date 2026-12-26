@@ -75,10 +75,18 @@ int ds2485_w1_script_cmd(const struct device *dev, int w1_delay_us, uint8_t w1_c
 static int w1_ds2485_init(const struct device *dev)
 {
 	const struct w1_ds2477_85_config *cfg = dev->config;
+	struct w1_ds2477_85_data *data = dev->data;
+	int ret;
 
 	if (!device_is_ready(cfg->i2c_spec.bus)) {
 		LOG_ERR_DEVICE_NOT_READY(cfg->i2c_spec.bus);
 		return -ENODEV;
+	}
+
+	ret = k_mutex_init(&data->controller_data.bus_lock);
+	if (ret != 0) {
+		LOG_ERR("Failed to initialize bus lock");
+		return ret;
 	}
 
 	if (ds2477_85_reset_master(dev)) {

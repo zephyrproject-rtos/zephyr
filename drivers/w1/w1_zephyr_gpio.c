@@ -286,9 +286,16 @@ static int w1_gpio_init(const struct device *dev)
 	const struct w1_gpio_config *cfg = dev->config;
 	const struct gpio_dt_spec *spec = &cfg->spec;
 	struct w1_gpio_data *data = dev->data;
+	int ret;
+
+	ret = k_mutex_init(&data->controller_data.bus_lock);
+	if (ret != 0) {
+		LOG_ERR("Failed to initialize bus lock");
+		return ret;
+	}
 
 	if (gpio_is_ready_dt(spec)) {
-		int ret = gpio_pin_configure_dt(spec, GPIO_OUTPUT_INACTIVE | GPIO_OPEN_DRAIN |
+		ret = gpio_pin_configure_dt(spec, GPIO_OUTPUT_INACTIVE | GPIO_OPEN_DRAIN |
 							      GPIO_INPUT);
 		if (ret < 0) {
 			LOG_ERR("Failed to configure GPIO port %s pin %d: %d", spec->port->name,

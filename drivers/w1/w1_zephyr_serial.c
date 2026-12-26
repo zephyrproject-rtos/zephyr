@@ -241,10 +241,17 @@ static int w1_serial_init(const struct device *dev)
 {
 	const struct w1_serial_config *cfg = dev->config;
 	struct w1_serial_data *data = dev->data;
+	int ret;
 
 	if (!device_is_ready(cfg->uart_dev)) {
 		LOG_ERR_DEVICE_NOT_READY(cfg->uart_dev);
 		return -ENODEV;
+	}
+
+	ret = k_mutex_init(&data->controller_data.bus_lock);
+	if (ret != 0) {
+		LOG_ERR("Failed to initialize bus lock");
+		return ret;
 	}
 
 	data->uart_cfg.baudrate = W1_SERIAL_STD_DATA_BAUD;
