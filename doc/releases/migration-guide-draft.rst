@@ -373,6 +373,9 @@ Boards
   The drivers report an enabled SCB without an enabled mode child, ``clocks`` or ``dmas`` on an
   SCB node, and a legacy compatible on an SCB with an enabled child at build time.
 
+* MediaTek ``mt8365`` board is renamed to ``mt8365_genio_350_evk``, as it is the
+  Genio 350 EVK.
+
 Device Drivers and Devicetree
 *****************************
 
