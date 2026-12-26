@@ -86,6 +86,10 @@ Libraries / Subsystems
 
 * Bluetooth
 
+  * The Bluetooth shell test application has an optional board audio backend
+    for unicast playback and microphone capture, with RT1170 EVKB configuration
+    and VCP volume/mute forwarding.
+
   * Added a HID Service server (:kconfig:option:`CONFIG_BT_HIDS`), the service
     the HID Device role of the HID over GATT Profile is built on. It tracks the
     Protocol Mode and the Suspend state of each Host, read with
