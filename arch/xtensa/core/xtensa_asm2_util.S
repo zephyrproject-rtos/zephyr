@@ -330,6 +330,10 @@ __switch_swap_same_domain:
 	s32i a0, a1, ___xtensa_irq_bsa_t_a0_OFFSET
 	s32i a2, a1, ___xtensa_irq_bsa_t_a2_OFFSET
 	s32i a3, a1, ___xtensa_irq_bsa_t_a3_OFFSET
+#ifdef CONFIG_XTENSA_DBREAK_STACK_GUARD
+	addi a0, a1, ___xtensa_irq_bsa_t_SIZEOF
+	s32i a0, a1, ___xtensa_irq_bsa_t_sp_OFFSET
+#endif
 	ODD_REG_SAVE a0, a1
 
 #if XCHAL_HAVE_FP && defined(CONFIG_CPU_HAS_FPU) && defined(CONFIG_FPU_SHARING)
@@ -390,6 +394,27 @@ noflush:
 	l32i a3, a2, ___xtensa_irq_bsa_t_a3_OFFSET
 	s32i a1, a3, 0
 
+#ifdef CONFIG_XTENSA_DBREAK_STACK_GUARD
+	/* The outgoing context is saved: point DBREAK0 at the incoming
+	 * thread's stack guard, or disarm it for a dummy thread.
+	 */
+	rsr a6, ZSR_CPU
+	l32i a3, a6, ___cpu_t_current_OFFSET
+	s32i a3, a6, ___cpu_t_dbreak_owner_OFFSET
+	movi a0, 0
+	movi a4, 0
+	l8ui a5, a3, _thread_offset_to_thread_state
+	movi a6, __THREAD_DUMMY
+	bany a5, a6, _switch_guard_arm
+	l32i a0, a3, _thread_offset_to_stack_info_start
+	addi a0, a0, -CONFIG_XTENSA_DBREAK_STACK_GUARD_SIZE
+	movi a4, XTENSA_DBREAK_STACK_GUARD_CTRL
+_switch_guard_arm:
+	wsr.dbreaka0 a0
+	wsr.dbreakc0 a4
+	dsync
+#endif
+
 	/* Switch stack pointer and restore.  The jump to
 	 * _restore_context does not return as such, but we arrange
 	 * for the restored "next" address to be immediately after for
@@ -432,38 +457,44 @@ DEF_EXCINT 1, _handle_excint, xtensa_excint1_c
 #define MAX_INTR_LEVEL 0
 #endif
 
+#if defined(CONFIG_GDBSTUB) || defined(CONFIG_XTENSA_DBREAK_STACK_GUARD)
+#define DEBUGINT_LEVEL XCHAL_DEBUGLEVEL
+#else
+#define DEBUGINT_LEVEL 0
+#endif
+
 #if MAX_INTR_LEVEL >= 2 && (!XCHAL_HAVE_NMI || XCHAL_NMILEVEL != 2)
-#if !(defined(CONFIG_GDBSTUB) && (XCHAL_DEBUGLEVEL == 2))
+#if DEBUGINT_LEVEL != 2
 DEF_EXCINT 2, _handle_excint, xtensa_int2_c
 #endif
 #endif
 
 #if MAX_INTR_LEVEL >= 3 && (!XCHAL_HAVE_NMI || XCHAL_NMILEVEL != 3)
-#if !(defined(CONFIG_GDBSTUB) && (XCHAL_DEBUGLEVEL == 3))
+#if DEBUGINT_LEVEL != 3
 DEF_EXCINT 3, _handle_excint, xtensa_int3_c
 #endif
 #endif
 
 #if MAX_INTR_LEVEL >= 4 && (!XCHAL_HAVE_NMI || XCHAL_NMILEVEL != 4)
-#if !(defined(CONFIG_GDBSTUB) && (XCHAL_DEBUGLEVEL == 4))
+#if DEBUGINT_LEVEL != 4
 DEF_EXCINT 4, _handle_excint, xtensa_int4_c
 #endif
 #endif
 
 #if MAX_INTR_LEVEL >= 5 && (!XCHAL_HAVE_NMI || XCHAL_NMILEVEL != 5)
-#if !(defined(CONFIG_GDBSTUB) && (XCHAL_DEBUGLEVEL == 5))
+#if DEBUGINT_LEVEL != 5
 DEF_EXCINT 5, _handle_excint, xtensa_int5_c
 #endif
 #endif
 
 #if MAX_INTR_LEVEL >= 6 && (!XCHAL_HAVE_NMI || XCHAL_NMILEVEL != 6)
-#if !(defined(CONFIG_GDBSTUB) && (XCHAL_DEBUGLEVEL == 6))
+#if DEBUGINT_LEVEL != 6
 DEF_EXCINT 6, _handle_excint, xtensa_int6_c
 #endif
 #endif
 
 #if MAX_INTR_LEVEL >= 7 && (!XCHAL_HAVE_NMI || XCHAL_NMILEVEL != 7)
-#if !(defined(CONFIG_GDBSTUB) && (XCHAL_DEBUGLEVEL == 7))
+#if DEBUGINT_LEVEL != 7
 DEF_EXCINT 7, _handle_excint, xtensa_int7_c
 #endif
 #endif
@@ -472,7 +503,7 @@ DEF_EXCINT 7, _handle_excint, xtensa_int7_c
 DEF_EXCINT XCHAL_NMILEVEL, _handle_excint, xtensa_nmi_c
 #endif
 
-#if defined(CONFIG_GDBSTUB)
+#if DEBUGINT_LEVEL != 0
 DEF_EXCINT XCHAL_DEBUGLEVEL, _handle_excint, xtensa_debugint_c
 #endif
 
