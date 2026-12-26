@@ -94,6 +94,31 @@ static int cmd_write_value(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
+static int cmd_read_value(const struct shell *sh, size_t argc, char **argv)
+{
+	const struct device *dac;
+	uint8_t channel;
+	uint32_t value;
+	int err;
+
+	dac = shell_device_get_binding(argv[args_indx.device]);
+	if (!dac) {
+		shell_error(sh, "DAC device not found");
+		return -EINVAL;
+	}
+
+	channel = strtoul(argv[args_indx.channel], NULL, 0);
+
+	err = dac_read_value(dac, channel, &value);
+	if (err) {
+		shell_error(sh, "Failed to read DAC value (err %d)", err);
+		return err;
+	}
+
+	shell_print(sh, "%u", value);
+	return 0;
+}
+
 static bool device_is_dac(const struct device *dev)
 {
 	return DEVICE_API_IS(dac, dev);
@@ -111,7 +136,8 @@ static void device_name_get(size_t idx, struct shell_static_entry *entry)
 
 SHELL_DYNAMIC_CMD_CREATE(dsub_device_name, device_name_get);
 
-SHELL_STATIC_SUBCMD_SET_CREATE(dac_cmds,
+SHELL_STATIC_SUBCMD_SET_CREATE(
+	dac_cmds,
 	SHELL_CMD_ARG(setup, &dsub_device_name,
 		      SHELL_HELP("Setup DAC channel", "<device> <channel> <resolution> [-b] [-i]\n"
 						      "-b Enable output buffer\n"
@@ -120,7 +146,9 @@ SHELL_STATIC_SUBCMD_SET_CREATE(dac_cmds,
 	SHELL_CMD_ARG(write_value, &dsub_device_name,
 		      SHELL_HELP("Write DAC value", "<device> <channel> <value>"), cmd_write_value,
 		      4, 0),
-	SHELL_SUBCMD_SET_END
-);
+	SHELL_CMD_ARG(read_value, &dsub_device_name,
+		      SHELL_HELP("Read back DAC value", "<device> <channel>"), cmd_read_value, 3,
+		      0),
+	SHELL_SUBCMD_SET_END);
 
 SHELL_CMD_REGISTER(dac, &dac_cmds, "DAC shell commands", NULL);

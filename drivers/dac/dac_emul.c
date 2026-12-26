@@ -134,7 +134,7 @@ static inline int value_get_locked(const struct dac_emul_channel *chan, uint8_t 
 	return 0;
 }
 
-int dac_emul_value_get(const struct device *dev, uint8_t channel, uint32_t *value)
+static int dac_emul_read_value(const struct device *dev, uint8_t channel, uint32_t *value)
 {
 	struct dac_emul_data *data = dev->data;
 	const struct dac_emul_config *config = dev->config;
@@ -178,6 +178,7 @@ static int dac_emul_init(const struct device *dev)
 static DEVICE_API(dac, dac_emul_driver_api) = {
 	.channel_setup = dac_emul_channel_setup,
 	.write_value = dac_emul_write_value,
+	.read_value = dac_emul_read_value,
 };
 
 #define DAC_EMUL_INIT(inst)                                                                        \

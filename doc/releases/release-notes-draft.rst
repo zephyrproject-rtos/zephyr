@@ -141,6 +141,11 @@ Libraries / Subsystems
     (:kconfig:option:`CONFIG_BT_VOICE_OVER_HCI`), so a Classic application can process
     call audio in the host without a PCM connection to the controller. See :ref:`bt_sco`.
 
+* DAC
+
+  * :c:func:`dac_read_value` and :c:func:`dac_read_value_dt` for reading back the current value of
+    a DAC channel, on drivers that support it.
+
 * Display
 
   * Display timings can be read and set at runtime with
