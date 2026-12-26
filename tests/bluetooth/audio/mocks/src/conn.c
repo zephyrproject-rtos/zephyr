@@ -89,8 +89,9 @@ int bt_conn_auth_info_cb_register(struct bt_conn_auth_info_cb *cb)
 	return 0;
 }
 
-void mock_bt_conn_connected(struct bt_conn *conn, uint8_t err)
+void mock_bt_conn_connected(struct bt_conn *conn, enum bt_conn_type type, uint8_t err)
 {
+	conn->info.type = type;
 	conn->info.state = BT_CONN_STATE_CONNECTED;
 
 	STRUCT_SECTION_FOREACH(bt_conn_cb, cb) {
