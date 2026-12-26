@@ -665,6 +665,15 @@ Other notable changes
     selects the platforms, including with ``--all``. Unlike ``platform_allow``, it does not exclude
     the scenario from a platform requested on the command line. See :ref:`test_config_args`.
 
+* Virtio
+
+  * Descriptor chain submission with :c:func:`virtq_add_buffer_chain` now allocates all required
+    descriptors at once. A submission waiting for space no longer holds descriptors needed by
+    smaller submissions, and blocking submissions use one timeout budget for the whole chain.
+
+  * Added :c:func:`virtio_buf_is_in_linear_mapping` so drivers can check whether a caller buffer
+    lies within the boot-time linear RAM mapping before submitting it to a device.
+
 ..
   Any more descriptive subsystem or driver changes. Do you really want to write
   a paragraph or is it enough to link to the documentation of the change?
