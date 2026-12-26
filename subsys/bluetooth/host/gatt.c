@@ -4002,6 +4002,23 @@ done:
 	params->func(conn, NULL, params);
 }
 
+/* A server reports attributes from the range the client asked for, which never includes 0.
+ *
+ * The parameters belong to the caller of bt_gatt_discover() and are read without a lock. The
+ * checks are only valid if the caller leaves them alone while the discovery is in progress.
+ */
+static bool gatt_discovered_handle_valid(const struct bt_gatt_discover_params *params,
+					 uint16_t handle)
+{
+	return handle >= params->start_handle && handle <= params->end_handle;
+}
+
+static bool gatt_discovered_group_valid(const struct bt_gatt_discover_params *params,
+					uint16_t start_handle, uint16_t end_handle)
+{
+	return gatt_discovered_handle_valid(params, start_handle) && end_handle >= start_handle;
+}
+
 static void gatt_find_type_rsp(struct bt_conn *conn, int err,
 			       const void *pdu, uint16_t length,
 			       void *user_data)
@@ -4018,6 +4035,17 @@ static void gatt_find_type_rsp(struct bt_conn *conn, int err,
 	}
 
 	count = length / sizeof(struct bt_att_handle_group);
+
+	/* Check the whole response before the first callback, which may send requests */
+	for (uint8_t i = 0U; i < count; i++) {
+		start_handle = sys_le16_to_cpu(rsp[i].start_handle);
+		end_handle = sys_le16_to_cpu(rsp[i].end_handle);
+
+		if (!gatt_discovered_group_valid(params, start_handle, end_handle)) {
+			LOG_WRN("Invalid service range 0x%04x-0x%04x", start_handle, end_handle);
+			goto done;
+		}
+	}
 
 	/* Parse attributes found */
 	for (uint8_t i = 0U; i < count; i++) {
@@ -4188,6 +4216,33 @@ static int read_included_uuid(struct bt_conn *conn,
 			     sizeof(struct bt_att_read_req), BT_ATT_CHAN_OPT(params));
 }
 
+static bool gatt_includes_valid(const struct bt_gatt_discover_params *params,
+				const struct bt_att_read_type_rsp *rsp, uint16_t length)
+{
+	const uint8_t *pdu = (const uint8_t *)rsp->data;
+
+	while (length >= rsp->len) {
+		const struct bt_att_data *data = (const void *)pdu;
+		const struct gatt_incl *incl = (const void *)data->value;
+		uint16_t handle = sys_le16_to_cpu(data->handle);
+		uint16_t start_handle = sys_le16_to_cpu(incl->start_handle);
+		uint16_t end_handle = sys_le16_to_cpu(incl->end_handle);
+
+		if (!gatt_discovered_handle_valid(params, handle) || start_handle == 0U ||
+		    end_handle < start_handle) {
+			LOG_WRN("Invalid include 0x%04x of range 0x%04x-0x%04x", handle,
+				start_handle, end_handle);
+			return false;
+		}
+
+		length -= rsp->len;
+		pdu += rsp->len;
+	}
+
+	/* The response must end with a whole record */
+	return length == 0U;
+}
+
 static uint16_t parse_include(struct bt_conn *conn, const void *pdu,
 			   struct bt_gatt_discover_params *params,
 			   uint16_t length)
@@ -4225,6 +4280,11 @@ static uint16_t parse_include(struct bt_conn *conn, const void *pdu,
 		goto done;
 	}
 
+	/* Check the whole response before the first callback, which may send requests */
+	if (!gatt_includes_valid(params, rsp, length - 1U)) {
+		goto done;
+	}
+
 	/* Parse include found */
 	for (length--, pdu = rsp->data; length >= rsp->len;
 	     length -= rsp->len, pdu = (const uint8_t *)pdu + rsp->len) {
@@ -4233,10 +4293,6 @@ static uint16_t parse_include(struct bt_conn *conn, const void *pdu,
 		struct gatt_incl *incl = (void *)data->value;
 
 		handle = sys_le16_to_cpu(data->handle);
-		/* Handle 0 is invalid */
-		if (!handle) {
-			goto done;
-		}
 
 		/* Convert include data, bt_gatt_incl and gatt_incl
 		 * have different formats so the conversion have to be done
@@ -4288,6 +4344,32 @@ done:
 	return 0;
 }
 
+static bool gatt_chrcs_valid(const struct bt_gatt_discover_params *params,
+			     const struct bt_att_read_type_rsp *rsp, uint16_t length)
+{
+	const uint8_t *pdu = (const uint8_t *)rsp->data;
+
+	while (length >= rsp->len) {
+		const struct bt_att_data *data = (const void *)pdu;
+		const struct gatt_chrc *chrc = (const void *)data->value;
+		uint16_t handle = sys_le16_to_cpu(data->handle);
+		uint16_t value_handle = sys_le16_to_cpu(chrc->value_handle);
+
+		/* The value may be outside the range, but it follows the declaration */
+		if (!gatt_discovered_handle_valid(params, handle) || value_handle <= handle) {
+			LOG_WRN("Invalid characteristic 0x%04x with value handle 0x%04x", handle,
+				value_handle);
+			return false;
+		}
+
+		length -= rsp->len;
+		pdu += rsp->len;
+	}
+
+	/* The response must end with a whole record */
+	return length == 0U;
+}
+
 static uint16_t parse_characteristic(struct bt_conn *conn, const void *pdu,
 				  struct bt_gatt_discover_params *params,
 				  uint16_t length)
@@ -4320,6 +4402,11 @@ static uint16_t parse_characteristic(struct bt_conn *conn, const void *pdu,
 		goto done;
 	}
 
+	/* Check the whole response before the first callback, which may send requests */
+	if (!gatt_chrcs_valid(params, rsp, length - 1U)) {
+		goto done;
+	}
+
 	/* Parse characteristics found */
 	for (length--, pdu = rsp->data; length >= rsp->len;
 	     length -= rsp->len, pdu = (const uint8_t *)pdu + rsp->len) {
@@ -4329,10 +4416,6 @@ static uint16_t parse_characteristic(struct bt_conn *conn, const void *pdu,
 		struct gatt_chrc *chrc = (void *)data->value;
 
 		handle = sys_le16_to_cpu(data->handle);
-		/* Handle 0 is invalid */
-		if (!handle) {
-			goto done;
-		}
 
 		switch (u.uuid.type) {
 		case BT_UUID_TYPE_16:
@@ -4376,6 +4459,28 @@ done:
 	return 0;
 }
 
+static bool gatt_descs_valid(const struct bt_gatt_discover_params *params,
+			     const struct bt_att_read_type_rsp *rsp, uint16_t length)
+{
+	const uint8_t *pdu = (const uint8_t *)rsp->data;
+
+	while (length >= rsp->len) {
+		const struct bt_att_data *data = (const void *)pdu;
+		uint16_t handle = sys_le16_to_cpu(data->handle);
+
+		if (!gatt_discovered_handle_valid(params, handle)) {
+			LOG_WRN("Invalid descriptor handle 0x%04x", handle);
+			return false;
+		}
+
+		length -= rsp->len;
+		pdu += rsp->len;
+	}
+
+	/* The response must end with a whole record */
+	return length == 0U;
+}
+
 static uint16_t parse_read_std_char_desc(struct bt_conn *conn, const void *pdu,
 					 struct bt_gatt_discover_params *params,
 					 uint16_t length)
@@ -4403,6 +4508,11 @@ static uint16_t parse_read_std_char_desc(struct bt_conn *conn, const void *pdu,
 		goto done;
 	}
 
+	/* Check the whole response before the first callback, which may send requests */
+	if (!gatt_descs_valid(params, rsp, length - 1U)) {
+		goto done;
+	}
+
 	/* Parse characteristics found */
 	for (length--, pdu = rsp->data; length >= rsp->len;
 	     length -= rsp->len, pdu = (const uint8_t *)pdu + rsp->len) {
@@ -4422,14 +4532,10 @@ static uint16_t parse_read_std_char_desc(struct bt_conn *conn, const void *pdu,
 		data = pdu;
 
 		handle = sys_le16_to_cpu(data->handle);
-		/* Handle 0 is invalid */
-		if (!handle) {
-			goto done;
-		}
 
 		switch (uuid_val) {
 		case BT_UUID_GATT_CEP_VAL:
-			if (length < sizeof(*data) + sizeof(uint16_t)) {
+			if (rsp->len < sizeof(*data) + sizeof(uint16_t)) {
 				LOG_WRN("Parse err cep");
 				goto done;
 			}
@@ -4437,7 +4543,7 @@ static uint16_t parse_read_std_char_desc(struct bt_conn *conn, const void *pdu,
 			value.cep.properties = sys_get_le16(data->value);
 			break;
 		case BT_UUID_GATT_CCC_VAL:
-			if (length < sizeof(*data) + sizeof(uint16_t)) {
+			if (rsp->len < sizeof(*data) + sizeof(uint16_t)) {
 				LOG_WRN("Parse err ccc");
 				goto done;
 			}
@@ -4445,7 +4551,7 @@ static uint16_t parse_read_std_char_desc(struct bt_conn *conn, const void *pdu,
 			value.ccc.flags = sys_get_le16(data->value);
 			break;
 		case BT_UUID_GATT_SCC_VAL:
-			if (length < sizeof(*data) + sizeof(uint16_t)) {
+			if (rsp->len < sizeof(*data) + sizeof(uint16_t)) {
 				LOG_WRN("Parse err scc");
 				goto done;
 			}
@@ -4456,7 +4562,7 @@ static uint16_t parse_read_std_char_desc(struct bt_conn *conn, const void *pdu,
 		{
 			struct gatt_cpf *cpf;
 
-			if (length < sizeof(*data) + sizeof(*cpf)) {
+			if (rsp->len < sizeof(*data) + sizeof(*cpf)) {
 				LOG_WRN("Parse err cpf");
 				goto done;
 			}
@@ -4560,6 +4666,29 @@ static int gatt_read_type(struct bt_conn *conn,
 			     sizeof(struct bt_att_read_type_req), BT_ATT_CHAN_OPT(params));
 }
 
+static bool gatt_services_valid(const struct bt_gatt_discover_params *params,
+				const struct bt_att_read_group_rsp *rsp, uint16_t length)
+{
+	const uint8_t *pdu = (const uint8_t *)rsp->data;
+
+	while (length >= rsp->len) {
+		const struct bt_att_group_data *data = (const void *)pdu;
+		uint16_t start_handle = sys_le16_to_cpu(data->start_handle);
+		uint16_t end_handle = sys_le16_to_cpu(data->end_handle);
+
+		if (!gatt_discovered_group_valid(params, start_handle, end_handle)) {
+			LOG_WRN("Invalid service range 0x%04x-0x%04x", start_handle, end_handle);
+			return false;
+		}
+
+		length -= rsp->len;
+		pdu += rsp->len;
+	}
+
+	/* The response must end with a whole record */
+	return length == 0U;
+}
+
 static uint16_t parse_service(struct bt_conn *conn, const void *pdu,
 				  struct bt_gatt_discover_params *params,
 				  uint16_t length)
@@ -4592,6 +4721,11 @@ static uint16_t parse_service(struct bt_conn *conn, const void *pdu,
 		goto done;
 	}
 
+	/* Check the whole response before the first callback, which may send requests */
+	if (!gatt_services_valid(params, rsp, length - 1U)) {
+		goto done;
+	}
+
 	/* Parse services found */
 	for (length--, pdu = rsp->data; length >= rsp->len;
 	     length -= rsp->len, pdu = (const uint8_t *)pdu + rsp->len) {
@@ -4601,14 +4735,7 @@ static uint16_t parse_service(struct bt_conn *conn, const void *pdu,
 		const struct bt_att_group_data *data = pdu;
 
 		start_handle = sys_le16_to_cpu(data->start_handle);
-		if (!start_handle) {
-			goto done;
-		}
-
 		end_handle = sys_le16_to_cpu(data->end_handle);
-		if (!end_handle || end_handle < start_handle) {
-			goto done;
-		}
 
 		switch (u.uuid.type) {
 		case BT_UUID_TYPE_16:
@@ -4705,6 +4832,30 @@ static int gatt_read_group(struct bt_conn *conn,
 			     BT_ATT_CHAN_OPT(params));
 }
 
+static bool gatt_find_info_valid(const struct bt_gatt_discover_params *params,
+				 const struct bt_att_find_info_rsp *rsp, uint16_t length,
+				 uint16_t record_len)
+{
+	const uint8_t *pdu = rsp->info;
+
+	while (length >= record_len) {
+		/* Both formats start with the handle */
+		const struct bt_att_info_16 *info = (const void *)pdu;
+		uint16_t handle = sys_le16_to_cpu(info->handle);
+
+		if (!gatt_discovered_handle_valid(params, handle)) {
+			LOG_WRN("Invalid attribute handle 0x%04x", handle);
+			return false;
+		}
+
+		length -= record_len;
+		pdu += record_len;
+	}
+
+	/* The response must end with a whole record */
+	return length == 0U;
+}
+
 static void gatt_find_info_rsp(struct bt_conn *conn, int err,
 			       const void *pdu, uint16_t length,
 			       void *user_data)
@@ -4757,6 +4908,11 @@ static void gatt_find_info_rsp(struct bt_conn *conn, int err,
 
 	/* Check if there is a least one descriptor in the response */
 	if (length < len) {
+		goto done;
+	}
+
+	/* Check the whole response before the first callback, which may send requests */
+	if (!gatt_find_info_valid(params, rsp, length, len)) {
 		goto done;
 	}
 
@@ -5651,7 +5807,21 @@ int bt_gatt_subscribe(struct bt_conn *conn,
 	__ASSERT(conn, "invalid parameters\n");
 	__ASSERT(params && params->notify,  "invalid parameters\n");
 	__ASSERT(params->value, "invalid parameters\n");
+
+	/* The CCC attribute follows the value attribute, so a value attribute at the last handle
+	 * has none, and an automatic CCC discovery can find one only if the end handle is after
+	 * the value attribute.
+	 */
+	if (params->value_handle == BT_ATT_LAST_ATTRIBUTE_HANDLE) {
+		return -EINVAL;
+	}
+
 #if defined(CONFIG_BT_GATT_AUTO_DISCOVER_CCC)
+	if (params->ccc_handle == BT_GATT_AUTO_DISCOVER_CCC_HANDLE &&
+	    params->end_handle <= params->value_handle) {
+		return -EINVAL;
+	}
+
 	__ASSERT(params->ccc_handle ||
 		 (params->end_handle && params->disc_params),
 		 "invalid parameters\n");
