@@ -3,6 +3,11 @@
 
 zephyr_include_directories(${ZEPHYR_BASE}/soc/infineon/common/include)
 
+if(CONFIG_SOC_SERIES_CYT2BX)
+  add_subdirectory(${CONFIG_SOC_SERIES})
+  zephyr_include_directories(common)
+endif()
+
 if(CONFIG_SOC_FAMILY_PSOC6)
   zephyr_include_directories(common)
   zephyr_sources(common/soc.c)

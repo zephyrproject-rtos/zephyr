@@ -158,10 +158,13 @@ static int ifx_configure_hf_clk(const struct ifx_hf_clk_cfg *hf_configs)
 			return -EINVAL;
 		}
 
+#if defined(CY_IP_MXS40SSRSS) || defined(CY_IP_MXS22SRSS) ||                                       \
+	(defined(CY_IP_MXS40SRSS) && (CY_IP_MXS40SRSS_VERSION >= 3))
 		ret = Cy_SysClk_ClkHfDirectSel(hf_cfg->hf_clk_id, false);
 		if (ret != 0) {
 			return -EINVAL;
 		}
+#endif
 
 		ret = Cy_SysClk_ClkHfEnable(hf_cfg->hf_clk_id);
 		if (ret != 0) {
@@ -194,14 +197,14 @@ static int ifx_clk_init(const struct device *dev)
 		return ret;
 	}
 
-#if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(clk_slow)) && \
+#if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(clk_slow)) &&                                             \
 	DT_NODE_HAS_PROP(DT_NODELABEL(clk_slow), clock_div)
 	if (DT_PROP(DT_NODELABEL(clk_slow), clock_div) > 0) {
 		Cy_SysClk_ClkSlowSetDivider(DT_PROP(DT_NODELABEL(clk_slow), clock_div) - 1);
 	}
 #endif
 
-#if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(clk_mem)) && \
+#if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(clk_mem)) &&                                              \
 	DT_NODE_HAS_PROP(DT_NODELABEL(clk_mem), clock_div)
 	if (DT_PROP(DT_NODELABEL(clk_mem), clock_div) > 0) {
 		Cy_SysClk_ClkMemSetDivider(DT_PROP(DT_NODELABEL(clk_mem), clock_div) - 1);
@@ -233,7 +236,7 @@ static DEVICE_API(clock_control, ifx_clock_control_api) = {
 				.outputDiv = DT_PROP_OR(node_id, output_div, 0),                   \
 				.outputMode = CY_SYSCLK_FLLPLL_OUTPUT_AUTO,                        \
 				.fracDiv = DT_PROP_OR(node_id, frac_div, 0),                       \
-				.fracEn = DT_NODE_HAS_PROP(node_id, frac_div),			   \
+				.fracEn = DT_NODE_HAS_PROP(node_id, frac_div),                     \
 			},                                                                         \
 	}
 
