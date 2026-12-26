@@ -1502,6 +1502,13 @@ Bluetooth Host
   command fails with ``-ETIMEDOUT`` and every later command with ``-EHOSTDOWN``, until
   :c:func:`bt_disable` followed by :c:func:`bt_enable`.
 
+* Command Complete and Command Status events are now received in buffers of the size that
+  :kconfig:option:`CONFIG_BT_BUF_EVT_RX_SIZE` sets, as all other events are, instead of buffers that
+  hold an event of any length. An application that sends commands of its own, for example vendor
+  commands with :c:func:`bt_hci_cmd_send_sync`, and expects a response that is longer than the
+  configured event size has to increase the option. The HCI driver drops a longer event, so the
+  command gets no response and the Host gives up on the controller after the command timeout.
+
 * The ATT prepare write buffers (:kconfig:option:`CONFIG_BT_ATT_PREPARE_COUNT`) are now shared
   equally between connections: a single connection holds at most
   :kconfig:option:`CONFIG_BT_ATT_PREPARE_COUNT_PER_CONN` of them, which defaults to

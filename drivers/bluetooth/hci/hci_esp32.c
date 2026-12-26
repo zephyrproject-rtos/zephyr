@@ -9,6 +9,7 @@
 
 #include <zephyr/init.h>
 #include <zephyr/sys/byteorder.h>
+#include <zephyr/sys/util.h>
 #include <zephyr/version.h>
 
 #include <zephyr/drivers/bluetooth.h>
@@ -366,7 +367,6 @@ static int bt_esp32_vs_read_build_info(const struct device *dev)
 	if (version == NULL) {
 		version = "unknown";
 	}
-	version_len = strlen(version) + 1;
 
 	buf = bt_buf_get_evt(BT_HCI_EVT_CMD_COMPLETE, false, K_NO_WAIT);
 	if (!buf) {
@@ -374,9 +374,15 @@ static int bt_esp32_vs_read_build_info(const struct device *dev)
 		return -ENOMEM;
 	}
 
+	/* The version string is cut to what the event buffer has room for, next to the
+	 * headers and the terminator of the string.
+	 */
+	version_len = MIN(strlen(version), net_buf_tailroom(buf) - sizeof(*evt_hdr) -
+						   sizeof(*cmd_complete) - sizeof(*rp) - 1U);
+
 	evt_hdr = net_buf_add(buf, sizeof(*evt_hdr));
 	evt_hdr->evt = BT_HCI_EVT_CMD_COMPLETE;
-	evt_hdr->len = sizeof(*cmd_complete) + sizeof(*rp) + version_len;
+	evt_hdr->len = (uint8_t)(sizeof(*cmd_complete) + sizeof(*rp) + version_len + 1U);
 
 	cmd_complete = net_buf_add(buf, sizeof(*cmd_complete));
 	cmd_complete->ncmd = 1;
@@ -386,6 +392,7 @@ static int bt_esp32_vs_read_build_info(const struct device *dev)
 	rp->status = BT_HCI_ERR_SUCCESS;
 
 	net_buf_add_mem(buf, version, version_len);
+	net_buf_add_u8(buf, '\0');
 
 	LOG_DBG("VS Read Build Info: %s", version);
 
