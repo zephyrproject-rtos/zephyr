@@ -57,7 +57,9 @@ storage partition is large enough.
 .. zephyr-app-commands::
    :zephyr-app: samples/subsys/usb/mass
    :board: frdm_k64f
-   :gen-args: -DEXTRA_DTC_OVERLAY_FILE="flashdisk.overlay" -DCONFIG_APP_MSC_STORAGE_FLASH_FATFS=y -DCONFIG_DISK_DRIVER_SDMMC=n
+   :gen-args: -DEXTRA_DTC_OVERLAY_FILE="flashdisk.overlay" \
+              -DCONFIG_APP_MSC_STORAGE_FLASH_FATFS=y \
+              -DCONFIG_DISK_DRIVER_SDMMC=n
    :goals: build
    :compact:
 

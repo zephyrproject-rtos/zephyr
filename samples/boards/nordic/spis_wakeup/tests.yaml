@@ -29,4 +29,4 @@ tests:
       - SB_CONFIG_REMOTE_NRF54H20_CPUPPR_CORE=y
       - spis_wakeup_CONFIG_SOC_NRF54H20_CPURAD_ENABLE=n
       - spis_wakeup_SNIPPET=nordic-ppr-xip
-      - DTC_OVERLAY_FILE="boards/nrf54h20dk_nrf54h20_cpuapp_with_cpuppr.overlay"
+      - FILE_SUFFIX=with_cpuppr

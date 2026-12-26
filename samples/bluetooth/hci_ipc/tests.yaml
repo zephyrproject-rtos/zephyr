@@ -94,7 +94,7 @@ tests:
     tags: bluetooth
     extra_args:
       - EXTRA_CONF_FILE="extra-iso-bt_ll_sw_split.conf;extra-iso-nrf5340_cpunet-nrf21540_ek-bt_ll_sw_split.conf"
-      - DTC_OVERLAY_FILE="./boards/nrf5340_audio_dk_nrf5340_cpunet_nrf21540_ek.overlay"
+      - FILE_SUFFIX=nrf21540_ek
     platform_allow:
       - nrf5340_audio_dk/nrf5340/cpunet
     integration_platforms:
@@ -104,7 +104,8 @@ tests:
     tags: bluetooth
     extra_args:
       - EXTRA_CONF_FILE="extra-df-bt_ll_sw_split.conf"
-      - DTC_OVERLAY_FILE="nrf5340_cpunet_df-bt_ll_sw_split.overlay"
+    extra_dtc_overlay_files:
+      - nrf5340_cpunet_df-bt_ll_sw_split.overlay
     platform_allow: nrf5340dk/nrf5340/cpunet
     integration_platforms:
       - nrf5340dk/nrf5340/cpunet
@@ -113,8 +114,9 @@ tests:
     tags: bluetooth
     extra_args:
       - EXTRA_CONF_FILE="extra-df-bt_ll_sw_split.conf"
-      - DTC_OVERLAY_FILE="nrf5340_cpunet_df-bt_ll_sw_split.overlay"
       - CONFIG_BT_CTLR_PHY_CODED=n
+    extra_dtc_overlay_files:
+      - nrf5340_cpunet_df-bt_ll_sw_split.overlay
     platform_allow: nrf5340dk/nrf5340/cpunet
     integration_platforms:
       - nrf5340dk/nrf5340/cpunet

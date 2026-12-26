@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
 &pinctrl {
 	pio0_spi0_default: pio0_spi0_default {
 		/* gpio 13 is used for chip select, not assigned to the PIO */

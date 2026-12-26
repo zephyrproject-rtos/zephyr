@@ -15,13 +15,13 @@ tests:
     extra_args:
       - SHIELD=eval_ad4052_ardz
       - EXTRA_CONF_FILE=ad4052-stream.conf
-      - DTC_OVERLAY_FILE=boards/apard32690_max32690_m4_ad4052.overlay
+      - FILE_SUFFIX=ad4052
     platform_allow:
       - apard32690/max32690/m4
   sample.drivers.adc.adc_stream.max32-stream:
     extra_args:
       - EXTRA_CONF_FILE=max32-stream.conf
-      - DTC_OVERLAY_FILE=boards/apard32690_max32690_m4_max32.overlay
+      - FILE_SUFFIX=max32
     platform_allow:
       - apard32690/max32690/m4
   sample.driver.adc_stream.pse84:

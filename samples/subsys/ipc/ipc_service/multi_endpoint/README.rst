@@ -64,11 +64,8 @@ serial port:
 Changing the backend
 ********************
 
-To change the backend to ``icbmsg``, switch the devicetree
-overlay files as follows:
+To change the backend to ``icbmsg``, build with the ``icbmsg`` file suffix:
 
 .. code-block:: console
 
-   west build -b nrf5340dk/nrf5340/cpuapp --sysbuild -- \
-   -DDTC_OVERLAY_FILE=boards/nrf5340dk_nrf5340_cpuapp_icbmsg.overlay \
-   -Dremote_DTC_OVERLAY_FILE=boards/nrf5340dk_nrf5340_cpunet_icbmsg.overlay
+   west build -b nrf5340dk/nrf5340/cpuapp --sysbuild -- -DFILE_SUFFIX=icbmsg

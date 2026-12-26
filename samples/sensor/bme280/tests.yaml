@@ -38,7 +38,8 @@ tests:
     platform_allow: rpi_pico
     integration_platforms:
       - rpi_pico
-    extra_args: "DTC_OVERLAY_FILE=rpi_pico_spi_pio.overlay"
+    extra_args:
+      - FILE_SUFFIX=spi_pio
     harness_config:
       type: one_line
       regex:

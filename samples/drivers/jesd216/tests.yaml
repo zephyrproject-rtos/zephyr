@@ -27,7 +27,7 @@ tests:
     depends_on: spi
   sample.drivers.jesd216.nrf52840dk_spi:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/nrf52840dk_nrf52840_spi.overlay
+      - FILE_SUFFIX=spi
     platform_allow: nrf52840dk/nrf52840
     integration_platforms:
       - nrf52840dk/nrf52840
@@ -62,4 +62,4 @@ tests:
       - ek_ra8m1
       - ek_ra8p1/r7ka8p1kflcac/cm85
     extra_args:
-      - DTC_OVERLAY_FILE="./boards/ra8_ospi_b_nor.overlay"
+      - FILE_SUFFIX=ospi

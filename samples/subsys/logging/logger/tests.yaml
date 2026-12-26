@@ -43,7 +43,8 @@ tests:
       - posix
     extra_args:
       - EXTRA_CONF_FILE="overlay-bt.conf"
-      - DTC_OVERLAY_FILE="bt.overlay"
+    extra_dtc_overlay_files:
+      - bt.overlay
 
   sample.logging.usermode:
     integration_platforms:
@@ -79,4 +80,5 @@ tests:
     filter: CONFIG_HAS_SWO
     extra_args:
       - EXTRA_CONF_FILE="arm_itm_swo.conf"
-      - DTC_OVERLAY_FILE="arm_itm_swo.overlay"
+    extra_dtc_overlay_files:
+      - arm_itm_swo.overlay

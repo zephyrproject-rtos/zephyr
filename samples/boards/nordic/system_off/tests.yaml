@@ -162,7 +162,8 @@ tests:
         - "Entering system off; wait 2 seconds to restart"
         - "Wakeup from System OFF by GRTC."
   sample.boards.nrf.system_off.lpcomp_wakeup:
-    extra_args: DTC_OVERLAY_FILE="boards/nrf54l15dk_nrf54l15_cpuapp_comparator.overlay"
+    extra_args:
+      - FILE_SUFFIX=comparator
     platform_allow:
       - nrf54l15dk/nrf54l15/cpuapp
     extra_configs:
@@ -179,9 +180,7 @@ tests:
         - "Entering system off; change signal level at comparator input to restart"
   sample.boards.nrf.system_off.retained_mem.lpcomp_wakeup:
     extra_args:
-      - "DTC_OVERLAY_FILE=
-         boards/nrf54l15dk_nrf54l15_cpuapp_comparator.overlay;
-         boards/nrf54l15dk_nrf54l15_cpuapp.overlay"
+      - FILE_SUFFIX=retained_mem_comparator
     platform_allow:
       - nrf54l15dk/nrf54l15/cpuapp
     extra_configs:

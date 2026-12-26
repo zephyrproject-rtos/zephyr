@@ -14,7 +14,8 @@ tests:
   sample.display.dummy:
     platform_allow:
       - native_sim
-    extra_args: DTC_OVERLAY_FILE="dummy_dc.overlay"
+    extra_dtc_overlay_files:
+      - dummy_dc.overlay
     extra_configs:
       - CONFIG_SDL_DISPLAY=n
     harness: console
@@ -31,6 +32,8 @@ tests:
     filter: dt_chosen_enabled("zephyr,display")
     depends_on:
       - display
+    platform_exclude:
+      - da1469x_dk_pro/da14699
     harness: console
     harness_config:
       type: multi_line
@@ -39,8 +42,22 @@ tests:
         - "Display sample for (.*)"
         - "Display starts"
         - "Display sample test mode done (.*)"
-    extra_args:
-      - platform:da1469x_dk_pro/da14699:DTC_OVERLAY_FILE=da1469x_dk_pro_mipi_dbi.overlay
+  sample.display.builtin.da1469x_dk_pro:
+    filter: dt_chosen_enabled("zephyr,display")
+    depends_on:
+      - display
+    platform_allow:
+      - da1469x_dk_pro/da14699
+    extra_dtc_overlay_files:
+      - da1469x_dk_pro_mipi_dbi.overlay
+    harness: console
+    harness_config:
+      type: multi_line
+      ordered: true
+      regex:
+        - "Display sample for (.*)"
+        - "Display starts"
+        - "Display sample test mode done (.*)"
   sample.display.shield:
     # This test scenario builds the sample for shields with boards
     # known to support them. It is not intended to cover all combinations

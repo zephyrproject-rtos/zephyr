@@ -61,7 +61,8 @@ tests:
     depends_on: arduino_serial
     integration_platforms:
       - nucleo_g071rb           # max31826
-    extra_args: "DTC_OVERLAY_FILE=arduino_serial.overlay"
+    extra_dtc_overlay_files:
+      - arduino_serial.overlay
     extra_configs:
       - CONFIG_W1=y
     harness_config:

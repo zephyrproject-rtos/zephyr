@@ -27,5 +27,5 @@ tests:
       - nucleo_f413zh
     filter: dt_compat_enabled("adi,tmc6460")
     extra_args:
-      - DTC_OVERLAY_FILE=uart.overlay
+      - FILE_SUFFIX=uart
       - EXTRA_CONF_FILE=overlay-uart.conf

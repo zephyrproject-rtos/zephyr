@@ -30,7 +30,7 @@ tests:
     tags: ci_build
     extra_args:
       - EXTRA_CONF_FILE=usb-nrf-br.conf
-      - DTC_OVERLAY_FILE="usb.overlay"
+      - FILE_SUFFIX=usb
   sample.net.openthread.coprocessor.rcp:
     build_only: true
     platform_allow:

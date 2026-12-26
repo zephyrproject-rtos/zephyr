@@ -71,14 +71,13 @@ tests:
     build_only: true
     platform_allow: nrf52840dk/nrf52840
     extra_args:
-      - EXTRA_CONF_FILE=boards/nrf52840dk_nrf52840_ram_disk.conf
-      - DTC_OVERLAY_FILE=boards/nrf52840dk_nrf52840_ram_disk.overlay
+      - FILE_SUFFIX=ram_disk
   sample.filesystem.fat_fs.nrf52840dk_nrf52840_ram_disk_region:
     build_only: true
     platform_allow: nrf52840dk/nrf52840
     extra_args:
       - EXTRA_CONF_FILE=boards/nrf52840dk_nrf52840_ram_disk.conf
-      - DTC_OVERLAY_FILE=boards/nrf52840dk_nrf52840_ram_disk_region.overlay
+      - FILE_SUFFIX=ram_disk_region
   sample.filesystem.fat_fs.nrf54l15:
     build_only: true
     platform_allow:
@@ -88,8 +87,7 @@ tests:
     build_only: true
     platform_allow: nrf52840dk/nrf52840
     extra_args:
-      - EXTRA_CONF_FILE=boards/nrf52840dk_nrf52840_qspi.conf
-      - DTC_OVERLAY_FILE=boards/nrf52840dk_nrf52840_qspi.overlay
+      - FILE_SUFFIX=qspi
   sample.filesystem.fat_fs.has_sdmmc_disk:
     build_only: true
     filter: dt_compat_enabled("zephyr,sdmmc-disk")
@@ -123,7 +121,7 @@ tests:
         - "Memory Size"
         - "Disk mounted"
     extra_args:
-      - DTC_OVERLAY_FILE="boards/${BOARD}_sci_b_spi.overlay"
+      - FILE_SUFFIX=sci_b_spi
     integration_platforms:
       - ek_ra8m1
     platform_allow:
@@ -143,17 +141,15 @@ tests:
         - "Memory Size"
         - "Disk mounted"
     extra_args:
-      - DTC_OVERLAY_FILE="boards/${BOARD}_${NORMALIZED_BOARD_QUALIFIERS}_sci_b_spi.overlay"
+      - FILE_SUFFIX=sci_b_spi
     platform_allow:
       - ek_ra8p1/r7ka8p1kflcac/cm85
   sample.filesystem.fat_fs.sdhc_emul:
     platform_allow:
       - native_sim
       - native_sim/native/64
-    extra_dtc_overlay_files:
-      - boards/native_sim_sdhc.overlay
-    extra_overlay_confs:
-      - boards/native_sim_sdhc.conf
+    extra_args:
+      - FILE_SUFFIX=sdhc
     harness: console
     harness_config:
       type: multi_line

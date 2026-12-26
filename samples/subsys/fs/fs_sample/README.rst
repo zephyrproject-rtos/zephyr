@@ -52,13 +52,13 @@ Boards with default configurations, for example ``arduino_mkrzero`` or
 Where used example board ``nrf52840_blip`` should be replaced with desired board.
 
 In case when some more specific configuration is to be used for a given board,
-for example ``nrf52840dk/nrf52840`` with MX25 device over QSPI, configuration
-and DTS overlays need to be also selected. The command would look like this:
+for example ``nrf52840dk/nrf52840`` with MX25 device over QSPI, select the
+``qspi`` file suffix. The command would look like this:
 
 .. zephyr-app-commands::
    :zephyr-app: samples/subsys/fs/fs_sample
    :board: nrf52840dk/nrf52840
-   :gen-args: -DEXTRA_CONF_FILE=nrf52840dk_nrf52840_qspi.conf -DDTC_OVERLAY_FILE=nrf52840dk_nrf52840_qspi.overlay
+   :gen-args: -DFILE_SUFFIX=qspi
    :goals: build
    :compact:
 
