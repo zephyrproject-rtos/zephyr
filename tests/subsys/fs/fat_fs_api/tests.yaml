@@ -15,11 +15,15 @@ tests:
     platform_allow:
       - native_sim
   filesystem.fat.api.mmc:
+    integration_platforms:
+      - apollo4p_evb
     extra_args: CONF_FILE="prj_mmc.conf"
     filter: dt_compat_enabled("zephyr,mmc-disk")
     platform_type:
       - mcu
   filesystem.fat.api.sdmmc:
+    integration_platforms:
+      - frdm_k64f
     extra_args: CONF_FILE="prj_sdmmc.conf"
     filter: dt_compat_enabled("zephyr,sdmmc-disk")
     platform_type:

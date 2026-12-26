@@ -71,7 +71,7 @@ tests:
       - SB_CONFIG_APP_CPUFLPR_RUN=n
       - coresight_stm_CONFIG_LOG_PRINTK=n
 
-  boards.nrf.coresight_stm.local_uart.coverge:
+  boards.nrf.coresight_stm.local_uart.coverage:
     filter: CONFIG_COVERAGE
     harness: console
     harness_config:
