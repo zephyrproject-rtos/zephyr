@@ -313,7 +313,7 @@ typedef struct {
 
 struct arch_mem_domain {
 #ifdef CONFIG_RISCV_MMU
-	uint64_t *ptables; /* root page table for this domain */
+	uintptr_t *ptables; /* root page table for this domain */
 	uint16_t asid; /* ASID assigned to this domain */
 	sys_snode_t node; /* domain list linkage for kernel mapping sync */
 #else
@@ -348,6 +348,13 @@ static ALWAYS_INLINE void z_riscv_status_clear(unsigned long val)
 {
 	csr_clear(RV_STATUS_CSR, val);
 }
+
+#ifdef CONFIG_RISCV_SOC_HAS_CUSTOM_IRQ_LOCK_OPS
+/* Provided by the SoC */
+unsigned int z_soc_irq_lock(void);
+void z_soc_irq_unlock(unsigned int key);
+bool z_soc_irq_unlocked(unsigned int key);
+#endif
 
 /*
  * use atomic instruction csrrc to lock global irq

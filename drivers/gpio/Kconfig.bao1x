@@ -1,0 +1,10 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config GPIO_BAO1X
+	bool "Baochip bao1x GPIO driver"
+	default y
+	depends on DT_HAS_BAOCHIP_BAO1X_GPIO_ENABLED
+	help
+	  Enable the driver for ports A to F of the GPIO of the Baochip bao1x,
+	  which are part of its IOX.

@@ -1,0 +1,6 @@
+// Copyright (c) 2026 Baochip contributors
+// SPDX-License-Identifier: Apache-2.0
+//
+// The Dabao evaluation board: a bao1x, whose UART2 is on the header
+
+using "./bao1x.repl"

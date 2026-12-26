@@ -22,6 +22,11 @@ if(CONFIG_RISCV_S_MODE)
   string(APPEND qemu_riscv_cpu ",s=on,u=on,pmp=on,priv_spec=v1.12.0,sv32=on")
 endif()
 
+if(CONFIG_RISCV_MMU_SV32)
+  # The bare rv32i model keeps its MMU disabled unless requested.
+  string(APPEND qemu_riscv_cpu ",mmu=on")
+endif()
+
 set(QEMU_BOARD_FLAGS
   -machine ${QEMU_MACH}
   -bios none

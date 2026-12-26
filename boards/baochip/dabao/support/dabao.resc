@@ -1,0 +1,25 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+:name: Dabao
+:description: Run Zephyr on the Dabao
+
+$name?="dabao"
+
+using sysbus
+mach create $name
+machine LoadPlatformDescription $ORIGIN/dabao.repl
+
+showAnalyzer sysbus.uart2
+cpu PerformanceInMips 100
+
+sysbus LoadELF $elf false cpu
+$entry=`cpu PC`
+
+# A reset of the chip keeps the contents of its memory, so a reset of the machine
+# only starts the image again. Loading the image again would clear the RAM.
+macro reset
+"""
+    cpu PC $entry
+"""
+start
