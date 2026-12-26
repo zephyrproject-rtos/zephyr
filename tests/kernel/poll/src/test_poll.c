@@ -822,6 +822,83 @@ ZTEST(poll_api, test_poll_cancel_submits_every_work_poll)
 	}
 }
 
+
+static struct cancel_work_poll rejected_work_poll;
+static struct k_poll_signal rejected_signal;
+static struct k_sem rejected_sem;
+
+ZTEST(poll_api, test_work_poll_rejected_submission_recoverable)
+{
+	struct k_work_q unstarted_q;
+	struct k_poll_event events[2];
+	struct k_poll_event recovery_event;
+	int rc;
+
+	k_work_queue_init(&unstarted_q);
+	k_poll_signal_init(&rejected_signal);
+	zassert_ok(k_sem_init(&rejected_sem, 0, 1));
+	zassert_ok(k_sem_init(&rejected_work_poll.done, 0, 1));
+	k_work_poll_init(&rejected_work_poll.work, cancel_work_poll_handler);
+
+	/* 1. Event-triggered submission rejected by target workqueue */
+	rejected_work_poll.result = 0;
+	k_poll_event_init(&events[0], K_POLL_TYPE_SIGNAL,
+			  K_POLL_MODE_NOTIFY_ONLY, &rejected_signal);
+	k_poll_event_init(&events[1], K_POLL_TYPE_SEM_AVAILABLE,
+			  K_POLL_MODE_NOTIFY_ONLY, &rejected_sem);
+	zassert_ok(k_work_poll_submit_to_queue(&unstarted_q, &rejected_work_poll.work,
+					       events, ARRAY_SIZE(events), K_FOREVER));
+
+	zassert_ok(k_poll_signal_raise(&rejected_signal, 1));
+	zassert_equal(rejected_work_poll.work.poll_result, -ENODEV);
+	zassert_is_null(events[1].poller);
+	zassert_equal(k_sem_take(&rejected_work_poll.done, K_NO_WAIT), -EBUSY);
+
+	/* Item must be reusable on another workqueue without re-initializing */
+	k_poll_signal_reset(&rejected_signal);
+	k_poll_event_init(&recovery_event, K_POLL_TYPE_SIGNAL,
+			  K_POLL_MODE_NOTIFY_ONLY, &rejected_signal);
+	zassert_ok(k_work_poll_submit(&rejected_work_poll.work, &recovery_event, 1, K_FOREVER));
+	zassert_ok(k_poll_signal_raise(&rejected_signal, 2));
+	zassert_ok(k_sem_take(&rejected_work_poll.done, K_MSEC(CANCEL_POLL_WAIT_MS)));
+	zassert_equal(rejected_work_poll.result, 0);
+
+	/* 2. Timeout-triggered submission rejected by target workqueue */
+	k_poll_signal_reset(&rejected_signal);
+	k_poll_event_init(&events[0], K_POLL_TYPE_SIGNAL,
+			  K_POLL_MODE_NOTIFY_ONLY, &rejected_signal);
+	zassert_ok(k_work_poll_submit_to_queue(&unstarted_q, &rejected_work_poll.work,
+					       &events[0], 1, K_MSEC(20)));
+	k_sleep(K_MSEC(60));
+	zassert_equal(rejected_work_poll.work.poll_result, -ENODEV);
+	zassert_is_null(events[0].poller);
+	zassert_equal(k_sem_take(&rejected_work_poll.done, K_NO_WAIT), -EBUSY);
+
+	k_poll_event_init(&recovery_event, K_POLL_TYPE_SIGNAL,
+			  K_POLL_MODE_NOTIFY_ONLY, &rejected_signal);
+	zassert_ok(k_work_poll_submit(&rejected_work_poll.work, &recovery_event, 1, K_FOREVER));
+	zassert_ok(k_poll_signal_raise(&rejected_signal, 3));
+	zassert_ok(k_sem_take(&rejected_work_poll.done, K_MSEC(CANCEL_POLL_WAIT_MS)));
+	zassert_equal(rejected_work_poll.result, 0);
+
+	/* 3. Immediate K_NO_WAIT submission rejected by target workqueue */
+	k_poll_signal_reset(&rejected_signal);
+	k_poll_event_init(&events[0], K_POLL_TYPE_SIGNAL,
+			  K_POLL_MODE_NOTIFY_ONLY, &rejected_signal);
+	rc = k_work_poll_submit_to_queue(&unstarted_q, &rejected_work_poll.work,
+					 &events[0], 1, K_NO_WAIT);
+	zassert_equal(rc, -ENODEV);
+	zassert_equal(rejected_work_poll.work.poll_result, -ENODEV);
+	zassert_equal(k_sem_take(&rejected_work_poll.done, K_NO_WAIT), -EBUSY);
+
+	k_poll_event_init(&recovery_event, K_POLL_TYPE_SIGNAL,
+			  K_POLL_MODE_NOTIFY_ONLY, &rejected_signal);
+	zassert_ok(k_work_poll_submit(&rejected_work_poll.work, &recovery_event, 1, K_FOREVER));
+	zassert_ok(k_poll_signal_raise(&rejected_signal, 4));
+	zassert_ok(k_sem_take(&rejected_work_poll.done, K_MSEC(CANCEL_POLL_WAIT_MS)));
+	zassert_equal(rejected_work_poll.result, 0);
+}
+
 /* verify multiple pollers */
 static K_SEM_DEFINE(multi_sem, 0, 1);
 
