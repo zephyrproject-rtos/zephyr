@@ -190,13 +190,17 @@ static int usart_sam_baudrate_set(const struct device *dev, uint32_t baudrate)
 	__ASSERT(rate/16U >= baudrate,
 		 "MCK frequency is too small to set required baud rate");
 
-	divisor = rate / 16U / baudrate;
+	/*
+	 * baud = rate / (16 * (CD + FP / 8)): compute the divisor in eighths, rounded to nearest,
+	 * and split it into the integer (CD) and fractional (FP) parts.
+	 */
+	divisor = (rate + baudrate) / (2U * baudrate);
 
-	if (divisor > 0xFFFF) {
+	if ((divisor >> 3) > 0xFFFF) {
 		return -EINVAL;
 	}
 
-	usart->US_BRGR = US_BRGR_CD(divisor);
+	usart->US_BRGR = US_BRGR_CD(divisor >> 3) | US_BRGR_FP(divisor & 0x7U);
 	dev_data->baud_rate = baudrate;
 
 	return 0;
