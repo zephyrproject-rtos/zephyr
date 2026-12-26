@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+description: Counter capture initializer test fixture
+compatible: "test-counter-capture"
+properties:
+  test-counter-captures:
+    type: phandle-array
+    required: true
+  counter-capture-names:
+    type: string-array
