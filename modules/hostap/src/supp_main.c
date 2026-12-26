@@ -890,6 +890,13 @@ static void event_socket_handler(int sock, void *eloop_ctx, void *user_data)
 				os_free((char *)data->assoc_info.req_ies);
 				os_free((char *)data->assoc_info.resp_ies);
 				os_free((char *)data->assoc_info.resp_frame);
+				/* Only the supplicant wrapper copies beacon IEs. */
+#ifdef CONFIG_WIFI_NM_HOSTAPD_AP
+				if (!event_msg.hostapd)
+#endif
+				{
+					os_free((char *)data->assoc_info.beacon_ies);
+				}
 			} else if (event_msg.event == EVENT_ASSOC_REJECT) {
 				os_free((char *)data->assoc_reject.bssid);
 				os_free((char *)data->assoc_reject.resp_ies);
