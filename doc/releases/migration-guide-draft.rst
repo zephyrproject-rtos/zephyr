@@ -1149,6 +1149,11 @@ Sensor
   :c:enumerator:`SENSOR_CHAN_GAS_RES` values on boards with a BME688, such as Thingy:53, differ
   from earlier releases.
 
+* The ``CONFIG_I3G4250D`` Kconfig option of the :dtcompatible:`st,i3g4250d` driver is renamed to
+  :kconfig:option:`CONFIG_SENSOR_I3G4250D`, taking the ``SENSOR_`` prefix that
+  :ref:`kconfig_style` asks of sensor drivers. Rename the option in application
+  configurations.
+
 Serial
 ======
 
