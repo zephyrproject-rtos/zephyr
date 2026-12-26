@@ -45,6 +45,7 @@
 #define TEST_AREA_SIZE		PARTITION_SIZE(TEST_AREA)
 #define TEST_AREA_MAX		(TEST_AREA_OFFSET + TEST_AREA_SIZE)
 #define TEST_AREA_DEVICE	PARTITION_DEVICE(TEST_AREA)
+#define TEST_AREA_MEM_NODE	DT_MEM_FROM_PARTITION(DT_NODELABEL(TEST_AREA))
 
 #elif defined(TEST_AREA_DEV_NODE)
 
@@ -455,6 +456,21 @@ ZTEST(flash_driver, test_get_size)
 	ztest_test_skip();
 #endif
 }
+
+#if defined(CONFIG_FLASH_JESD216_API) && defined(TEST_AREA) &&	\
+	DT_NODE_HAS_PROP(TEST_AREA_MEM_NODE, jedec_id)
+ZTEST(flash_driver, test_read_jedec_id)
+{
+	static const uint8_t expected_id[] = DT_PROP(TEST_AREA_MEM_NODE, jedec_id);
+	uint8_t id[3] = {0};
+
+	BUILD_ASSERT(sizeof(expected_id) == sizeof(id));
+
+	zassert_ok(flash_read_jedec_id(flash_dev, id), "Cannot read JEDEC ID");
+	zassert_mem_equal(id, expected_id, sizeof(id), "Unexpected JEDEC ID: %02x %02x %02x", id[0],
+			  id[1], id[2]);
+}
+#endif
 
 ZTEST(flash_driver, test_flash_page_layout)
 {
