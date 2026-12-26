@@ -1,0 +1,12 @@
+/* Copyright (c) 2026 Swarovski Optik AG & Co KG
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&i2c0 {
+	bh1730: bh1730@29 {
+		compatible = "rohm,bh1730";
+		reg = <0x29>;
+		gain = <2>; /* x64; reset value is 0 */
+		itime = <0x80>; /* reset value is 0xDA */
+	};
+};
