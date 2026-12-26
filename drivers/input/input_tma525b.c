@@ -169,7 +169,6 @@ static int tma525b_process(const struct device *dev)
 		} else if (event == TOUCH_UP) {
 			input_report_key(dev, INPUT_BTN_TOUCH, 0);
 		}
-		input_sync(dev);
 
 		/* Store current touch for tracking */
 		data->prev_touches[i].id = touch_id;
@@ -198,9 +197,9 @@ static int tma525b_process(const struct device *dev)
 			input_touchscreen_report_pos(dev, data->prev_touches[i].x,
 						     data->prev_touches[i].y);
 			input_report_key(dev, INPUT_BTN_TOUCH, 0);
-			input_sync(dev);
 		}
 	}
+	input_sync(dev);
 
 	/* Update previous touch count */
 	data->prev_touch_count = touch_count;
