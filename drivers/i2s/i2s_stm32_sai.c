@@ -1178,7 +1178,7 @@ static DEVICE_API(i2s, i2s_stm32_sai_api) = {
 		.controller = DEVICE_DT_GET(DT_PARENT(node)),                                      \
 		.dir = COND_CODE_1(DT_DMAS_HAS_NAME(node, tx), (I2S_DIR_TX), (I2S_DIR_RX)),        \
 	};                                                                                         \
-	DEVICE_DT_DEFINE(node, &sai_sub_init, NULL, &sub_data_##node, &sub_cfg_##node,             \
+	DEVICE_DT_DEFINE(node, sai_sub_init, NULL, &sub_data_##node, &sub_cfg_##node,              \
 			 POST_KERNEL, CONFIG_I2S_INIT_PRIORITY, &i2s_stm32_sai_api);               \
 	K_MSGQ_DEFINE_STATIC_TYPE(queue_##node, struct queue_item,                                 \
 				  CONFIG_I2S_STM32_SAI_BLOCK_COUNT);
@@ -1198,7 +1198,7 @@ static DEVICE_API(i2s, i2s_stm32_sai_api) = {
 		.sai_ck = STM32_DT_INST_CLOCK_INFO_BY_NAME(inst, sai_ck),                          \
 		SAI_KER_CK_INIT(inst)                                                              \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(inst, &sai_init, NULL, NULL, &sai_cfg_##inst, POST_KERNEL,           \
+	DEVICE_DT_INST_DEFINE(inst, sai_init, NULL, NULL, &sai_cfg_##inst, POST_KERNEL,            \
 			      CONFIG_I2S_INIT_PRIORITY, NULL);                                     \
                                                                                                    \
 	DT_INST_FOREACH_CHILD_STATUS_OKAY(inst, SAI_SUB_INIT)

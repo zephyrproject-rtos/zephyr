@@ -2534,7 +2534,7 @@ static DEVICE_API(i2s, i2s_esp32_driver_api) = {
 		.pdm_tx_line_mode = DT_INST_ENUM_IDX_OR(index, pdm_tx_line_mode, UINT8_MAX),       \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(index, &i2s_esp32_initialize, NULL, &i2s_esp32_data_##index,         \
+	DEVICE_DT_INST_DEFINE(index, i2s_esp32_initialize, NULL, &i2s_esp32_data_##index,          \
 			      &i2s_esp32_config_##index, POST_KERNEL, CONFIG_I2S_INIT_PRIORITY,    \
 			      &i2s_esp32_driver_api);
 
