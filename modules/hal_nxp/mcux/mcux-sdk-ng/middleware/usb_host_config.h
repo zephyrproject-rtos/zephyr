@@ -26,6 +26,12 @@
 #define USB_HOST_CONFIG_BUFFER_PROPERTY_CACHEABLE (1U)
 #endif
 #endif
+
+/*
+ * No timeout in the HAL: a device may leave a bulk IN endpoint quiet for as
+ * long as it likes. Whoever waits for a transfer cancels it.
+ */
+#define USB_HOST_EHCI_CONTROL_BULK_TIME_OUT_VALUE (0U)
 #else
 #define USB_HOST_CONFIG_EHCI (0U)
 #endif /* CONFIG_USB_DC_NXP_EHCI */
