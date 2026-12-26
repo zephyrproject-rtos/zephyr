@@ -3668,7 +3668,7 @@ ZTEST(test_rx_unframed, test_rx_unframed_seq_pdu_err1)
 	uint16_t testdata_size;
 	uint32_t sdu_interval;
 	isoal_sdu_cnt_t seqn;
-	uint8_t testdata[43];
+	uint8_t testdata[53];
 	isoal_status_t err;
 	uint32_t latency;
 	uint8_t role;
@@ -3687,7 +3687,7 @@ ZTEST(test_rx_unframed, test_rx_unframed_seq_pdu_err1)
 	/* PDU 1 -------------------------------------------------------------*/
 	isoal_test_init_rx_pdu_buffer(&rx_pdu_meta_buf);
 	isoal_test_init_rx_sdu_buffer(&rx_sdu_frag_buf);
-	init_test_data_buffer(testdata, 43);
+	init_test_data_buffer(testdata, 53);
 	sdu_buffer.dbuf = &rx_sdu_frag_buf;
 	sdu_buffer.size = TEST_RX_SDU_FRAG_PAYLOAD_MAX;
 	payload_number = 1000 * BN;
