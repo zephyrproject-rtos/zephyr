@@ -13,6 +13,9 @@ tests:
   subsys.lorawan.native_region.au915:
     extra_configs:
       - CONFIG_LORAWAN_REGION_AU915=y
+  subsys.lorawan.native_region.in865:
+    extra_configs:
+      - CONFIG_LORAWAN_REGION_IN865=y
   subsys.lorawan.native_region.kr920:
     extra_configs:
       - CONFIG_LORAWAN_REGION_KR920=y

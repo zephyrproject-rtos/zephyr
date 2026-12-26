@@ -18,6 +18,9 @@ extern const struct lwan_region_ops au915_ops;
 extern const struct lwan_region_ops eu868_ops;
 #endif
 
+#ifdef CONFIG_LORAWAN_REGION_IN865
+extern const struct lwan_region_ops in865_ops;
+#endif
 #ifdef CONFIG_LORAWAN_REGION_KR920
 extern const struct lwan_region_ops kr920_ops;
 #endif
@@ -42,6 +45,10 @@ const struct lwan_region_ops *lwan_region_get(enum lorawan_region region)
 #ifdef CONFIG_LORAWAN_REGION_EU868
 	case LORAWAN_REGION_EU868:
 		return &eu868_ops;
+#endif
+#ifdef CONFIG_LORAWAN_REGION_IN865
+	case LORAWAN_REGION_IN865:
+		return &in865_ops;
 #endif
 #ifdef CONFIG_LORAWAN_REGION_KR920
 	case LORAWAN_REGION_KR920:
