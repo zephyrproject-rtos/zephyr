@@ -9,6 +9,7 @@
 #include <zephyr/dt-bindings/dma/renesas_rza2m_dma.h>
 #include <zephyr/drivers/dma.h>
 #include <zephyr/drivers/pinctrl.h>
+#include <zephyr/linker/section_tags.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/spinlock.h>
 #include <zephyr/irq.h>
@@ -1260,6 +1261,11 @@ static int dma_rza2m_init(const struct device *dev)
 
 #define DMA_RZA2M_POOL_SIZE (CONFIG_DMA_RZA2M_MAX_DESCRS * CONFIG_DMA_RZA2M_DESCRS_CHUNKS)
 
+/* Size in bytes of a descriptor pool block, which holds the chain of one channel */
+#define DMA_RZA2M_DESCR_BLK_SIZE(inst)                                                             \
+	WB_UP(ROUND_UP(CONFIG_DMA_RZA2M_MAX_DESCRS * sizeof(struct dma_rza2m_link_descriptor),     \
+		       DMA_BUF_ADDR_ALIGNMENT(DT_DRV_INST(inst))))
+
 #define DMA_RZA2M_PINCTRL_DT_INST_DEFINE(n)                                                        \
 	COND_CODE_1(DT_INST_NUM_PINCTRL_STATES(n), (PINCTRL_DT_INST_DEFINE(n);), (EMPTY))
 #define DMA_RZA2M_PINCTRL_DT_INST_DEV_CONFIG_GET(n)                                                \
@@ -1293,11 +1299,14 @@ static int dma_rza2m_init(const struct device *dev)
 		dma_rza2m_##inst##_channels[DT_INST_PROP(inst, dma_channels)];                     \
 	ATOMIC_DEFINE(dma_rza2m_atomic##inst, DT_INST_PROP(inst, dma_channels));                   \
                                                                                                    \
-	SYS_MEM_BLOCKS_DEFINE_STATIC(                                                              \
-		descr_pool_##inst,                                                                 \
-		ROUND_UP(CONFIG_DMA_RZA2M_MAX_DESCRS * sizeof(struct dma_rza2m_link_descriptor),   \
-			 DMA_BUF_ADDR_ALIGNMENT(DT_DRV_INST(inst))),                               \
-		CONFIG_DMA_RZA2M_DESCRS_CHUNKS, DMA_BUF_ADDR_ALIGNMENT(DT_DRV_INST(inst)));        \
+	/* Keep descriptors uncached */                                                            \
+	static uint8_t descr_pool_buf_##inst[CONFIG_DMA_RZA2M_DESCRS_CHUNKS *                      \
+					     DMA_RZA2M_DESCR_BLK_SIZE(inst)] __nocache_noinit      \
+		__aligned(WB_UP(DMA_BUF_ADDR_ALIGNMENT(DT_DRV_INST(inst))));                       \
+                                                                                                   \
+	SYS_MEM_BLOCKS_DEFINE_STATIC_WITH_EXT_BUF(                                                 \
+		descr_pool_##inst, DMA_RZA2M_DESCR_BLK_SIZE(inst), CONFIG_DMA_RZA2M_DESCRS_CHUNKS, \
+		descr_pool_buf_##inst);                                                            \
                                                                                                    \
 	static struct dma_rza2m_data dma_rza2m_##inst##_data = {                                   \
 		.ctx =                                                                             \

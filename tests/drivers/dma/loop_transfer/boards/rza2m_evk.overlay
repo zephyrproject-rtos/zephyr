@@ -5,6 +5,7 @@
  */
 
 &dma0 {
+	dma-buf-addr-alignment = <32>;
 	status = "okay";
 };
 
