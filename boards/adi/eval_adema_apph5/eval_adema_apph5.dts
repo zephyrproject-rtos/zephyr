@@ -127,6 +127,7 @@
 
 	spi1dev: spi-device@0 {
 		reg = <0>;
+		spi-max-frequency = <20000000>;
 	};
 };
 
@@ -142,6 +143,7 @@
 
 	spi6dev: spi-device@0 {
 		reg = <0>;
+		spi-max-frequency = <20000000>;
 	};
 };
 

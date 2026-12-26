@@ -55,6 +55,9 @@ like this:
      # You can constrain the children of the nodes matching this binding
      # using this key.
 
+   # Allow properties that the binding does not declare. They are ignored.
+   additional-properties: true
+
    # If the node describes bus hardware, like an SPI bus controller
    # on an SoC, use 'bus:' to say which one, like this:
    bus: spi
@@ -861,6 +864,28 @@ will apply to the ``grandchild`` node in this DTS:
                    };
            };
    };
+
+A child node with a ``compatible`` property for which no binding is found also
+gets the contents of ``child-binding`` as its binding.
+
+.. _dt-bindings-additional-properties:
+
+Additional properties
+*********************
+
+A node must not have properties that its binding does not declare, otherwise
+the build fails. Set ``additional-properties: true`` to allow such properties.
+They are ignored and no macros are generated for them. This is useful in a
+``child-binding`` that describes the common properties of devices whose own
+bindings are not known, like devices on a bus:
+
+.. code-block:: YAML
+
+   bus: spi
+
+   child-binding:
+     include: spi-device.yaml
+     additional-properties: true
 
 .. _dt-bindings-bus:
 

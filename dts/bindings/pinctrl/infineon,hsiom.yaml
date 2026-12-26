@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+title: Infineon HSIOM
+
+description: |
+  Infineon High-Speed I/O Matrix, which connects the pins to the peripheral
+  signals. The pin control driver programs it through the HAL.
+
+compatible: "infineon,hsiom"
+
+include: [base.yaml, "infineon,system-interrupts.yaml"]
+
+properties:
+  reg:
+    required: true

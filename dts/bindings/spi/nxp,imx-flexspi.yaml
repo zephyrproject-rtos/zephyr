@@ -5,7 +5,9 @@ description: NXP FlexSPI controller
 
 compatible: "nxp,imx-flexspi"
 
-include: [spi-controller.yaml, pinctrl-device.yaml]
+include: [base.yaml, pinctrl-device.yaml]
+
+bus: spi
 
 properties:
   reg:
