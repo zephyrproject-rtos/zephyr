@@ -1762,6 +1762,13 @@ Networking
   :c:enumerator:`NET_L2_ETHERNET_FRAMES`. An out-of-tree L2 or virtual interface that receives
   Ethernet frames must set this flag, or its Ethernet conditions are no longer true.
 
+* The Ethernet conditions of the packet filter in a send rule now use the type, VLAN tag and
+  link layer addresses that the Ethernet L2 writes into the header of the packet. The send rules
+  are applied before the L2 builds the header, and the conditions read the IP header as an
+  Ethernet header before, so an IP packet matched or failed an Ethernet type or address by
+  chance. A destination address condition is true for neither variant on an IPv4 unicast packet,
+  which gets its destination from ARP only after the send rules.
+
 * ``CONFIG_HTTP_SERVER_HUFFMAN_DECODE_BUFFER_SIZE`` is deprecated in favor of
   :kconfig:option:`CONFIG_HTTP_HUFFMAN_DECODE_BUFFER_SIZE`, which is shared by the
   HTTP server and the multiprotocol HTTP client. A non-zero value of the old

@@ -138,9 +138,35 @@ static enum net_verdict lock_evaluate(struct npf_rule_list *rules, struct net_pk
 	return result;
 }
 
+static bool rule_list_is_empty(struct npf_rule_list *rules)
+{
+	k_spinlock_key_t key = k_spin_lock(&rules->lock);
+	bool is_empty = sys_slist_is_empty(&rules->rule_head);
+
+	k_spin_unlock(&rules->lock, key);
+	return is_empty;
+}
+
 bool net_pkt_filter_send_ok(struct net_pkt *pkt)
 {
-	enum net_verdict result = lock_evaluate(&npf_send_rules, pkt);
+	enum net_verdict result;
+
+	/* Tell the conditions that the L2 has not built the link layer header */
+	net_pkt_set_npf_send(pkt, true);
+
+	/* The conditions run with the rule list lock held, so what they need
+	 * from state that is guarded by a mutex is looked up before. Without
+	 * any send rule no condition needs it.
+	 */
+	if (IS_ENABLED(CONFIG_NET_L2_ETHERNET) && !rule_list_is_empty(&npf_send_rules)) {
+		npf_eth_send_prepare(pkt);
+	}
+
+	result = lock_evaluate(&npf_send_rules, pkt);
+
+	net_pkt_set_npf_send(pkt, false);
+	net_pkt_set_npf_vlan_hdr(pkt, false);
+	net_pkt_set_npf_ipv4_bcast(pkt, false);
 
 	return result == NET_OK;
 }
