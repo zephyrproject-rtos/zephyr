@@ -102,6 +102,12 @@
 					reset-deassert-us = <10000>;
 					status = "okay";
 				};
+
+				ethernet-phy@b {
+					compatible = "brcm,bcm54213pe";
+					reg = <0xb>;
+					status = "okay";
+				};
 			};
 		};
 
