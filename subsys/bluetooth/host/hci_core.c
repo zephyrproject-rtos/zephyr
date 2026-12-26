@@ -6528,6 +6528,10 @@ static void rx_queue_put(struct net_buf *buf)
 		return;
 	}
 
+#if defined(CONFIG_BT_CLASSIC)
+	/* An event may outlive the discovery that was active when it arrived. */
+	bt_br_discovery_rx_tag(buf);
+#endif
 	net_buf_slist_put(&bt_dev.rx_queue, net_buf_take(&buf));
 
 	const int err = bt_work_submit(&rx_work);

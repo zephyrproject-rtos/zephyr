@@ -34,7 +34,32 @@ enum __packed resolve_name_state {
 struct bt_br_discovery_result *discovery_results;
 static size_t discovery_results_size;
 static size_t discovery_results_count;
+/* Inquiry Complete has been received, names are being resolved */
+static bool discovery_inquiry_complete;
+/* The Inquiry Complete of the last stopped discovery was already handled */
+static bool discovery_inquiry_complete_dropped;
+/* Counts the starts, so that an event handler can tell a restart */
+static uint32_t discovery_starts;
+/* Generation of the active discovery, or 0 when none is active. Read by the
+ * HCI RX path when an event enters the RX queue, without discovery_lock.
+ */
+static atomic_t discovery_rx_gen;
+/* Protects the discovery state shared with the event handlers. It is never
+ * held across a discovery callback or an HCI command.
+ */
+static K_MUTEX_DEFINE(discovery_lock);
+/* Serializes bt_br_discovery_start() and bt_br_discovery_stop() */
+static K_MUTEX_DEFINE(discovery_mutex);
 static sys_slist_t discovery_cbs = SYS_SLIST_STATIC_INIT(&discovery_cbs);
+
+#if defined(CONFIG_BT_TESTING)
+static void (*discovery_test_before_name_request)(void);
+
+void bt_br_discovery_test_before_name_request_set(void (*cb)(void))
+{
+	discovery_test_before_name_request = cb;
+}
+#endif
 
 static bt_br_conn_req_func_t br_conn_req_func;
 
@@ -419,83 +444,301 @@ static bool eir_has_name(const uint8_t *eir)
 	return false;
 }
 
-void bt_br_discovery_reset(void)
+static void discovery_reset_locked(void)
 {
 	discovery_results = NULL;
 	discovery_results_size = 0;
 	discovery_results_count = 0;
+	discovery_inquiry_complete = false;
+	discovery_inquiry_complete_dropped = false;
+	(void)atomic_set(&discovery_rx_gen, 0);
 }
 
-static bool check_request_name(void)
+void bt_br_discovery_reset(void)
 {
-	int i;
-	bool resolving_names = false;
+	(void)k_mutex_lock(&discovery_lock, K_FOREVER);
 
-	for (i = 0; i < discovery_results_count; i++) {
-		struct bt_br_discovery_priv *priv;
-
-		priv = &discovery_results[i]._priv;
-
-		if (eir_has_name(discovery_results[i].eir)) {
-			continue;
-		}
-
-		if (priv->resolve_state != RESOLVE_REMOTE_NAME_PENDING) {
-			continue;
-		}
-
-		if (request_name(&discovery_results[i].addr, priv->pscan_rep_mode,
-				 priv->clock_offset)) {
-			priv->resolve_state = RESOLVE_REMOTE_NAME_RESOLVED;
-			continue;
-		}
-
-		priv->resolve_state = RESOLVE_REMOTE_NAME_RESOLVING;
-		resolving_names = true;
-		break;
-	}
-
-	return resolving_names;
+	discovery_reset_locked();
+	(void)k_mutex_unlock(&discovery_lock);
 }
 
-static void report_discovery_results(void)
+void bt_br_discovery_rx_tag(struct net_buf *buf)
 {
-	int i;
-	struct bt_br_discovery_cb *listener, *next;
+	const struct bt_hci_evt_hdr *hdr;
+	uint32_t starts;
 
-	for (i = 0; i < discovery_results_count; i++) {
-		struct bt_br_discovery_priv *priv;
-
-		priv = &discovery_results[i]._priv;
-		priv->resolve_state = RESOLVE_REMOTE_NAME_PENDING;
-	}
-
-	if (check_request_name()) {
+	if (buf->len < sizeof(uint8_t) + sizeof(*hdr) || buf->data[0] != BT_HCI_H4_EVT) {
 		return;
 	}
 
-	atomic_clear_bit(bt_dev.flags, BT_DEV_INQUIRY);
+	hdr = (const void *)(buf->data + sizeof(uint8_t));
+	switch (hdr->evt) {
+	case BT_HCI_EVT_INQUIRY_RESULT_WITH_RSSI:
+	case BT_HCI_EVT_EXTENDED_INQUIRY_RESULT:
+	case BT_HCI_EVT_INQUIRY_COMPLETE:
+	case BT_HCI_EVT_REMOTE_NAME_REQ_COMPLETE:
+		break;
+	default:
+		return;
+	}
+
+	starts = (uint32_t)atomic_get(&discovery_rx_gen);
+	(void)memcpy(net_buf_user_data(buf), &starts, sizeof(starts));
+}
+
+static uint32_t discovery_rx_starts(const struct net_buf *buf)
+{
+	uint32_t starts;
+
+	(void)memcpy(&starts, net_buf_user_data(buf), sizeof(starts));
+
+	return starts;
+}
+
+static bool discovery_rx_current_locked(const struct net_buf *buf)
+{
+	uint32_t starts = discovery_rx_starts(buf);
+
+	return atomic_test_bit(bt_dev.flags, BT_DEV_INQUIRY) && starts != 0U &&
+	       starts == discovery_starts;
+}
+
+static bool discovery_recv_current(uint32_t starts)
+{
+	bool keep_going;
+
+	(void)k_mutex_lock(&discovery_lock, K_FOREVER);
+	keep_going = atomic_test_bit(bt_dev.flags, BT_DEV_INQUIRY) && discovery_starts == starts;
+	(void)k_mutex_unlock(&discovery_lock);
+
+	return keep_going;
+}
+
+/* Return false if a listener has stopped or restarted discovery */
+static bool discovery_recv(const struct bt_br_discovery_result *result, uint32_t starts)
+{
+	struct bt_br_discovery_cb *listener, *next;
 
 	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&discovery_cbs, listener, next, node) {
-		if (listener->timeout) {
-			listener->timeout(discovery_results, discovery_results_count);
+		if (listener->recv == NULL) {
+			continue;
+		}
+
+		if (!discovery_recv_current(starts)) {
+			return false;
+		}
+
+		listener->recv(result);
+
+		if (!discovery_recv_current(starts)) {
+			return false;
 		}
 	}
 
-	bt_br_discovery_reset();
+	return true;
+}
+
+static int remote_name_cancel(const bt_addr_t *addr)
+{
+	struct bt_hci_cp_remote_name_cancel *cp;
+	struct net_buf *buf;
+
+	buf = bt_hci_cmd_alloc(K_FOREVER);
+	if (buf == NULL) {
+		return -ENOBUFS;
+	}
+
+	cp = net_buf_add(buf, sizeof(*cp));
+	bt_addr_copy(&cp->bdaddr, addr);
+
+	return bt_hci_cmd_send_sync(BT_HCI_OP_REMOTE_NAME_CANCEL, net_buf_take_plain(&buf), NULL);
+}
+
+static bool check_request_name(uint32_t starts)
+{
+	for (;;) {
+		struct bt_br_discovery_result *result = NULL;
+		bt_addr_t addr;
+		uint8_t pscan_rep_mode = 0U;
+		uint16_t clock_offset = 0U;
+		size_t i;
+		int err;
+
+		(void)k_mutex_lock(&discovery_lock, K_FOREVER);
+		if (!atomic_test_bit(bt_dev.flags, BT_DEV_INQUIRY) || discovery_starts != starts) {
+			(void)k_mutex_unlock(&discovery_lock);
+			return false;
+		}
+
+		for (i = 0; i < discovery_results_count; i++) {
+			struct bt_br_discovery_priv *priv = &discovery_results[i]._priv;
+
+			if (eir_has_name(discovery_results[i].eir)) {
+				continue;
+			}
+
+			if (priv->resolve_state != RESOLVE_REMOTE_NAME_PENDING) {
+				continue;
+			}
+
+			result = &discovery_results[i];
+			bt_addr_copy(&addr, &result->addr);
+			pscan_rep_mode = priv->pscan_rep_mode;
+			clock_offset = priv->clock_offset;
+			priv->resolve_state = RESOLVE_REMOTE_NAME_RESOLVING;
+			break;
+		}
+
+		if (result == NULL) {
+			(void)k_mutex_unlock(&discovery_lock);
+			return false;
+		}
+
+		(void)k_mutex_unlock(&discovery_lock);
+
+#if defined(CONFIG_BT_TESTING)
+		if (discovery_test_before_name_request != NULL) {
+			discovery_test_before_name_request();
+		}
+#endif
+
+		err = request_name(&addr, pscan_rep_mode, clock_offset);
+		if (err == 0) {
+			bool current;
+
+			(void)k_mutex_lock(&discovery_lock, K_FOREVER);
+			current = atomic_test_bit(bt_dev.flags, BT_DEV_INQUIRY) &&
+				  discovery_starts == starts;
+			(void)k_mutex_unlock(&discovery_lock);
+
+			if (!current) {
+				/* Stop may have sent its cancel before the request went out. */
+				(void)remote_name_cancel(&addr);
+				return false;
+			}
+
+			return true;
+		}
+
+		(void)k_mutex_lock(&discovery_lock, K_FOREVER);
+		if (discovery_starts == starts && atomic_test_bit(bt_dev.flags, BT_DEV_INQUIRY)) {
+			result->_priv.resolve_state = RESOLVE_REMOTE_NAME_RESOLVED;
+		}
+		(void)k_mutex_unlock(&discovery_lock);
+	}
+}
+
+static void discovery_complete(uint32_t starts)
+{
+	struct bt_br_discovery_result *results;
+	size_t count;
+	struct bt_br_discovery_cb *listener, *next;
+	(void)k_mutex_lock(&discovery_lock, K_FOREVER);
+
+	if (!atomic_test_bit(bt_dev.flags, BT_DEV_INQUIRY) || discovery_starts != starts) {
+		(void)k_mutex_unlock(&discovery_lock);
+		return;
+	}
+	atomic_clear_bit(bt_dev.flags, BT_DEV_INQUIRY);
+	results = discovery_results;
+	count = discovery_results_count;
+
+	/* Reset before reporting, a listener may start a new discovery */
+	discovery_reset_locked();
+	(void)k_mutex_unlock(&discovery_lock);
+
+	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&discovery_cbs, listener, next, node) {
+		if (listener->timeout != NULL) {
+			listener->timeout(results, count);
+		}
+
+		/* A listener may have restarted discovery with the same storage. */
+		(void)k_mutex_lock(&discovery_lock, K_FOREVER);
+		if (discovery_starts != starts) {
+			(void)k_mutex_unlock(&discovery_lock);
+			return;
+		}
+		(void)k_mutex_unlock(&discovery_lock);
+	}
+}
+
+static void report_discovery_results(uint32_t starts)
+{
+	size_t i;
+
+	(void)k_mutex_lock(&discovery_lock, K_FOREVER);
+	if (!atomic_test_bit(bt_dev.flags, BT_DEV_INQUIRY) || discovery_starts != starts) {
+		(void)k_mutex_unlock(&discovery_lock);
+		return;
+	}
+
+	for (i = 0; i < discovery_results_count; i++) {
+		struct bt_br_discovery_priv *priv = &discovery_results[i]._priv;
+
+		priv->resolve_state = RESOLVE_REMOTE_NAME_PENDING;
+	}
+	(void)k_mutex_unlock(&discovery_lock);
+
+	if (check_request_name(starts)) {
+		return;
+	}
+
+	discovery_complete(starts);
 }
 
 void bt_hci_inquiry_complete(struct net_buf *buf)
 {
 	struct bt_hci_evt_inquiry_complete *evt = (void *)buf->data;
+	(void)k_mutex_lock(&discovery_lock, K_FOREVER);
+	uint32_t starts;
+
+	/* A result queued for an older discovery must not complete the new one. */
+	if (!discovery_rx_current_locked(buf)) {
+		if (!atomic_test_bit(bt_dev.flags, BT_DEV_INQUIRY)) {
+			discovery_inquiry_complete_dropped = true;
+		}
+		/* An Inquiry Complete handled while no discovery is active, or
+		 * queued for an older one, can be the one owed after a failed
+		 * Inquiry Cancel.
+		 */
+		atomic_clear_bit(bt_dev.flags, BT_DEV_INQUIRY_CANCEL_FAILED);
+		(void)k_mutex_unlock(&discovery_lock);
+		return;
+	}
+
+	/* The inquiry that stop failed to cancel, a new one may have started */
+	if (atomic_test_and_clear_bit(bt_dev.flags, BT_DEV_INQUIRY_CANCEL_FAILED)) {
+		(void)k_mutex_unlock(&discovery_lock);
+		return;
+	}
+
+	discovery_inquiry_complete = true;
+	starts = discovery_rx_starts(buf);
+	(void)k_mutex_unlock(&discovery_lock);
 
 	if (evt->status) {
 		LOG_ERR("Failed to complete inquiry");
 	}
 
-	report_discovery_results();
+	report_discovery_results(starts);
 }
 
+/* Called with discovery_lock held */
+static struct bt_br_discovery_result *find_resolving_result(const bt_addr_t *addr)
+{
+	size_t i;
+
+	for (i = 0; i < discovery_results_count; i++) {
+		if (bt_addr_eq(addr, &discovery_results[i].addr) &&
+		    discovery_results[i]._priv.resolve_state == RESOLVE_REMOTE_NAME_RESOLVING) {
+			return &discovery_results[i];
+		}
+	}
+
+	return NULL;
+}
+
+/* Called with discovery_lock held */
 static struct bt_br_discovery_result *get_result_slot(const bt_addr_t *addr, int8_t rssi)
 {
 	struct bt_br_discovery_result *result = NULL;
@@ -546,10 +789,7 @@ static struct bt_br_discovery_result *get_result_slot(const bt_addr_t *addr, int
 void bt_hci_inquiry_result_with_rssi(struct net_buf *buf)
 {
 	uint8_t num_reports = net_buf_pull_u8(buf);
-
-	if (!atomic_test_bit(bt_dev.flags, BT_DEV_INQUIRY)) {
-		return;
-	}
+	uint32_t starts;
 
 	LOG_DBG("number of results: %u", num_reports);
 
@@ -557,7 +797,6 @@ void bt_hci_inquiry_result_with_rssi(struct net_buf *buf)
 		struct bt_hci_evt_inquiry_result_with_rssi *evt;
 		struct bt_br_discovery_result *result;
 		struct bt_br_discovery_priv *priv;
-		struct bt_br_discovery_cb *listener, *next;
 
 		if (buf->len < sizeof(*evt)) {
 			LOG_ERR("Unexpected end to buffer");
@@ -567,8 +806,16 @@ void bt_hci_inquiry_result_with_rssi(struct net_buf *buf)
 		evt = net_buf_pull_mem(buf, sizeof(*evt));
 		LOG_DBG("%s rssi %d dBm", bt_addr_str(&evt->addr), evt->rssi);
 
+		(void)k_mutex_lock(&discovery_lock, K_FOREVER);
+		if (!discovery_rx_current_locked(buf)) {
+			(void)k_mutex_unlock(&discovery_lock);
+			return;
+		}
+		starts = discovery_rx_starts(buf);
+
 		result = get_result_slot(&evt->addr, evt->rssi);
-		if (!result) {
+		if (result == NULL) {
+			(void)k_mutex_unlock(&discovery_lock);
 			return;
 		}
 
@@ -581,11 +828,10 @@ void bt_hci_inquiry_result_with_rssi(struct net_buf *buf)
 
 		/* we could reuse slot so make sure EIR is cleared */
 		(void)memset(result->eir, 0, sizeof(result->eir));
+		(void)k_mutex_unlock(&discovery_lock);
 
-		SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&discovery_cbs, listener, next, node) {
-			if (listener->recv) {
-				listener->recv(result);
-			}
+		if (!discovery_recv(result, starts)) {
+			return;
 		}
 	}
 }
@@ -595,16 +841,20 @@ void bt_hci_extended_inquiry_result(struct net_buf *buf)
 	struct bt_hci_evt_extended_inquiry_result *evt = (void *)buf->data;
 	struct bt_br_discovery_result *result;
 	struct bt_br_discovery_priv *priv;
-	struct bt_br_discovery_cb *listener, *next;
+	(void)k_mutex_lock(&discovery_lock, K_FOREVER);
+	uint32_t starts;
 
-	if (!atomic_test_bit(bt_dev.flags, BT_DEV_INQUIRY)) {
+	if (!discovery_rx_current_locked(buf)) {
+		(void)k_mutex_unlock(&discovery_lock);
 		return;
 	}
+	starts = discovery_rx_starts(buf);
 
 	LOG_DBG("%s rssi %d dBm", bt_addr_str(&evt->addr), evt->rssi);
 
 	result = get_result_slot(&evt->addr, evt->rssi);
-	if (!result) {
+	if (result == NULL) {
+		(void)k_mutex_unlock(&discovery_lock);
 		return;
 	}
 
@@ -615,12 +865,9 @@ void bt_hci_extended_inquiry_result(struct net_buf *buf)
 	result->rssi = evt->rssi;
 	memcpy(result->cod, evt->cod, 3);
 	memcpy(result->eir, evt->eir, sizeof(result->eir));
+	(void)k_mutex_unlock(&discovery_lock);
 
-	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&discovery_cbs, listener, next, node) {
-		if (listener->recv) {
-			listener->recv(result);
-		}
-	}
+	(void)discovery_recv(result, starts);
 }
 
 void bt_hci_remote_name_request_complete(struct net_buf *buf)
@@ -628,12 +875,23 @@ void bt_hci_remote_name_request_complete(struct net_buf *buf)
 	struct bt_hci_evt_remote_name_req_complete *evt = (void *)buf->data;
 	struct bt_br_discovery_result *result;
 	struct bt_br_discovery_priv *priv;
+	uint32_t starts;
 	int eir_len = 240;
 	uint8_t *eir;
-	struct bt_br_discovery_cb *listener, *next;
+	(void)k_mutex_lock(&discovery_lock, K_FOREVER);
 
-	result = get_result_slot(&evt->bdaddr, RSSI_INVALID);
-	if (!result) {
+	if (!discovery_rx_current_locked(buf)) {
+		(void)k_mutex_unlock(&discovery_lock);
+		return;
+	}
+	starts = discovery_rx_starts(buf);
+
+	/* A request cancelled by a stop completes after it, maybe once a new
+	 * discovery has started
+	 */
+	result = find_resolving_result(&evt->bdaddr);
+	if (result == NULL) {
+		(void)k_mutex_unlock(&discovery_lock);
 		return;
 	}
 
@@ -641,6 +899,7 @@ void bt_hci_remote_name_request_complete(struct net_buf *buf)
 	priv->resolve_state = RESOLVE_REMOTE_NAME_RESOLVED;
 
 	if (evt->status) {
+		(void)k_mutex_unlock(&discovery_lock);
 		goto check_names;
 	}
 
@@ -683,26 +942,20 @@ void bt_hci_remote_name_request_complete(struct net_buf *buf)
 		eir += eir[0] + 1;
 	}
 
-	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&discovery_cbs, listener, next, node) {
-		if (listener->recv) {
-			listener->recv(result);
-		}
+	(void)k_mutex_unlock(&discovery_lock);
+
+	if (!discovery_recv(result, starts)) {
+		return;
 	}
 
 check_names:
 	/* if still need to request name */
-	if (check_request_name()) {
+	if (check_request_name(starts)) {
 		return;
 	}
 
 	/* all names resolved, report discovery results */
-	atomic_clear_bit(bt_dev.flags, BT_DEV_INQUIRY);
-
-	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&discovery_cbs, listener, next, node) {
-		if (listener->timeout) {
-			listener->timeout(discovery_results, discovery_results_count);
-		}
-	}
+	discovery_complete(starts);
 }
 
 void bt_hci_read_remote_features_complete(struct net_buf *buf)
@@ -1295,86 +1548,113 @@ int bt_br_discovery_start(const struct bt_br_discovery_param *param,
 		return -EINVAL;
 	}
 
-	if (atomic_test_bit(bt_dev.flags, BT_DEV_INQUIRY)) {
-		return -EALREADY;
+	err = k_mutex_lock(&discovery_mutex, K_NO_WAIT);
+	if (err != 0) {
+		return -EBUSY;
 	}
 
+	(void)k_mutex_lock(&discovery_lock, K_FOREVER);
+	if (atomic_test_bit(bt_dev.flags, BT_DEV_INQUIRY)) {
+		(void)k_mutex_unlock(&discovery_lock);
+		(void)k_mutex_unlock(&discovery_mutex);
+		return -EALREADY;
+	}
+	(void)k_mutex_unlock(&discovery_lock);
+
 	err = br_start_inquiry(param);
-	if (err) {
+	if (err != 0) {
+		(void)k_mutex_unlock(&discovery_mutex);
 		return err;
 	}
 
-	atomic_set_bit(bt_dev.flags, BT_DEV_INQUIRY);
-
 	(void)memset(results, 0, sizeof(*results) * cnt);
 
+	/* Publish the storage before marking the discovery active */
+	(void)k_mutex_lock(&discovery_lock, K_FOREVER);
 	discovery_results = results;
 	discovery_results_size = cnt;
 	discovery_results_count = 0;
+	discovery_starts++;
+	if (discovery_starts == 0U) {
+		/* Zero marks an event that was not queued for an active discovery. */
+		discovery_starts++;
+	}
+	discovery_inquiry_complete = false;
+	discovery_inquiry_complete_dropped = false;
+	(void)atomic_set(&discovery_rx_gen, (atomic_val_t)discovery_starts);
+	atomic_set_bit(bt_dev.flags, BT_DEV_INQUIRY);
+	(void)k_mutex_unlock(&discovery_lock);
+
+	(void)k_mutex_unlock(&discovery_mutex);
 
 	return 0;
 }
 
 int bt_br_discovery_stop(void)
 {
-	bool resolving_names = false;
+	struct bt_br_discovery_result *results;
+	size_t count;
+	bool inquiry_complete;
 	int err;
-	int i;
+	size_t i;
 
 	LOG_DBG("");
 
-	if (!atomic_test_bit(bt_dev.flags, BT_DEV_INQUIRY)) {
-		return -EALREADY;
+	if (!atomic_test_bit(bt_dev.flags, BT_DEV_READY)) {
+		return -EAGAIN;
 	}
 
-	for (i = 0; i < discovery_results_count; i++) {
-		struct bt_br_discovery_priv *priv;
-		struct bt_hci_cp_remote_name_cancel *cp;
-		struct net_buf *buf;
+	err = k_mutex_lock(&discovery_mutex, K_NO_WAIT);
+	if (err != 0) {
+		return -EBUSY;
+	}
 
-		priv = &discovery_results[i]._priv;
+	/* Retire the discovery and detach the storage: once the flag is clear
+	 * the event handlers neither write the storage nor call recv callbacks.
+	 */
+	(void)k_mutex_lock(&discovery_lock, K_FOREVER);
+	if (!atomic_test_and_clear_bit(bt_dev.flags, BT_DEV_INQUIRY)) {
+		(void)k_mutex_unlock(&discovery_lock);
+		(void)k_mutex_unlock(&discovery_mutex);
+		return -EALREADY;
+	}
+	results = discovery_results;
+	count = discovery_results_count;
+	inquiry_complete = discovery_inquiry_complete;
+	discovery_reset_locked();
+	(void)k_mutex_unlock(&discovery_lock);
+
+	for (i = 0; i < count; i++) {
+		struct bt_br_discovery_priv *priv = &results[i]._priv;
 
 		if (priv->resolve_state != RESOLVE_REMOTE_NAME_RESOLVING) {
 			continue;
 		}
 
-		resolving_names = true;
-
-		buf = bt_hci_cmd_alloc(K_FOREVER);
-		if (!buf) {
-			continue;
-		}
-
-		cp = net_buf_add(buf, sizeof(*cp));
-		bt_addr_copy(&cp->bdaddr, &discovery_results[i].addr);
-
-		bt_hci_cmd_send_sync(BT_HCI_OP_REMOTE_NAME_CANCEL, net_buf_take_plain(&buf), NULL);
+		(void)remote_name_cancel(&results[i].addr);
 	}
 
-	/* A remote name is only requested once the controller has reported
-	 * Inquiry Complete, and the Host is only told to issue Inquiry Cancel
-	 * before that event (Core Specification 6.3, Vol 4, Part E,
-	 * Section 7.1.2), so skip the cancel while a name is outstanding.
+	/* The Host is only told to issue Inquiry Cancel before the Inquiry
+	 * Complete event (Core Specification 6.3, Vol 4, Part E, Section 7.1.2),
+	 * so skip the cancel once names are being resolved.
 	 */
-	if (!resolving_names) {
+	if (!inquiry_complete) {
 		err = bt_hci_cmd_send_sync(BT_HCI_OP_INQUIRY_CANCEL, NULL, NULL);
-		/* The inquiry may complete while the cancel is in flight.
-		 * If the event started no name request it has already
-		 * cleared the flag, and a failure with the flag clear is
-		 * that completion, not an error. If it started one the flag
-		 * stays set until the last name request completes, and the
-		 * error is returned: discovery is still resolving names.
+		/* If the cancel fails the inquiry was not cancelled, and its
+		 * Inquiry Complete (Core Specification 6.3, Vol 4, Part E,
+		 * Section 7.1.1) may be handled once a new discovery has started.
 		 */
-		if (err != 0 && atomic_test_bit(bt_dev.flags, BT_DEV_INQUIRY)) {
-			return err;
+		if (err != 0) {
+			LOG_DBG("Inquiry Cancel failed (err %d)", err);
+			(void)k_mutex_lock(&discovery_lock, K_FOREVER);
+			if (!discovery_inquiry_complete_dropped) {
+				atomic_set_bit(bt_dev.flags, BT_DEV_INQUIRY_CANCEL_FAILED);
+			}
+			(void)k_mutex_unlock(&discovery_lock);
 		}
 	}
 
-	atomic_clear_bit(bt_dev.flags, BT_DEV_INQUIRY);
-
-	discovery_results = NULL;
-	discovery_results_size = 0;
-	discovery_results_count = 0;
+	(void)k_mutex_unlock(&discovery_mutex);
 
 	return 0;
 }

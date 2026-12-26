@@ -31,12 +31,26 @@
 
 LOG_MODULE_REGISTER(bt_buf, CONFIG_BT_LOG_LEVEL);
 
-/* The metadata of received ACL data. Received ISO data has buffers of its own,
- * see bt_iso_get_rx(), and without connections these buffers only carry
- * events, which have none.
+/* Discovery events carry the generation they were queued for. ACL buffers
+ * already use the user data for struct bt_conn_rx, so a shared pool takes the
+ * larger of the two. Event-only pools only need the generation.
  */
-#if defined(CONFIG_BT_CONN)
+#if defined(CONFIG_BT_CLASSIC)
+#define DISCOVERY_RX_USER_DATA_SIZE sizeof(uint32_t)
+#else
+#define DISCOVERY_RX_USER_DATA_SIZE 0U
+#endif
+
+/* The metadata of received ACL data. Received ISO data has buffers of its own,
+ * see bt_iso_get_rx(). A shared RX pool also needs room for the discovery
+ * event generation when Classic is enabled.
+ */
+#if defined(CONFIG_BT_CONN) && defined(CONFIG_BT_CLASSIC)
+#define RX_USER_DATA_SIZE MAX(sizeof(struct bt_conn_rx), DISCOVERY_RX_USER_DATA_SIZE)
+#elif defined(CONFIG_BT_CONN)
 #define RX_USER_DATA_SIZE sizeof(struct bt_conn_rx)
+#elif defined(CONFIG_BT_CLASSIC)
+#define RX_USER_DATA_SIZE DISCOVERY_RX_USER_DATA_SIZE
 #else
 #define RX_USER_DATA_SIZE 0
 #endif
@@ -96,7 +110,7 @@ NET_BUF_POOL_FIXED_DEFINE(sync_evt_pool, CONFIG_BT_BUF_SYNC_EVT_POOL_COUNT, SYNC
 
 NET_BUF_POOL_FIXED_DEFINE(discardable_pool, CONFIG_BT_BUF_EVT_DISCARDABLE_COUNT,
 			  BT_BUF_EVT_SIZE(CONFIG_BT_BUF_EVT_DISCARDABLE_SIZE),
-			  0, NULL);
+			  DISCOVERY_RX_USER_DATA_SIZE, NULL);
 
 #if defined(CONFIG_BT_HCI_ACL_FLOW_CONTROL)
 static void acl_in_pool_destroy(struct net_buf *buf)
@@ -115,8 +129,8 @@ NET_BUF_POOL_DEFINE(acl_in_pool, (BT_BUF_ACL_RX_COUNT_EXTRA + BT_BUF_HCI_ACL_RX_
 		    BT_BUF_ACL_SIZE(CONFIG_BT_BUF_ACL_RX_SIZE), sizeof(struct bt_conn_rx),
 		    acl_in_pool_destroy);
 
-NET_BUF_POOL_FIXED_DEFINE(evt_pool, CONFIG_BT_BUF_EVT_RX_COUNT, BT_BUF_EVT_RX_SIZE, 0,
-			  evt_pool_destroy);
+NET_BUF_POOL_FIXED_DEFINE(evt_pool, CONFIG_BT_BUF_EVT_RX_COUNT, BT_BUF_EVT_RX_SIZE,
+			  DISCOVERY_RX_USER_DATA_SIZE, evt_pool_destroy);
 #else
 static void hci_rx_pool_destroy(struct net_buf *buf)
 {

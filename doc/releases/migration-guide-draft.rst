@@ -1455,6 +1455,16 @@ Bluetooth Classic
   :c:func:`bt_l2cap_br_echo_rsp`. The stack answers a received ECHO request with an ECHO response
   without data, unless a registered ``req`` callback handles it.
 
+* :c:func:`bt_br_discovery_start` and :c:func:`bt_br_discovery_stop` now return
+  ``-EBUSY`` when called while another start or stop is in progress, and stop returns
+  ``-EAGAIN`` before the stack is ready. Once stop returns, the stack no longer writes the
+  results storage for the stopped discovery, while a
+  :c:member:`bt_br_discovery_cb.recv` or :c:member:`bt_br_discovery_cb.timeout` callback
+  already running or about to run may still finish. Stopping or restarting discovery from a
+  recv callback, or starting a new one from a timeout callback, also ends delivery of the
+  current event to the remaining listeners. Once stop has retired the discovery, an Inquiry
+  Cancel failure is handled internally rather than returned by stop.
+
 Bluetooth HCI
 =============
 
