@@ -1,0 +1,20 @@
+# Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Amlogic Meson G12A/G12B timer bank. Four 16-bit counters share
+  the timebase selection, mode and enable register.
+
+compatible: "amlogic,meson-g12a-timer"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+  "#address-cells":
+    const: 1
+    required: true
+  "#size-cells":
+    const: 0
+    required: true

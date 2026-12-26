@@ -1,0 +1,12 @@
+# Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+config COUNTER_MESON
+	bool "Amlogic Meson G12A/G12B counter driver"
+	default y
+	depends on DT_HAS_AMLOGIC_MESON_G12A_COUNTER_ENABLED
+	depends on ARCH_HAS_IRQ_PENDING_OPS
+	depends on TIMER_HAS_64BIT_CYCLE_COUNTER
+	help
+	  Enable the 16-bit general-purpose down-counters with periodic
+	  interrupts and a one microsecond timebase.
