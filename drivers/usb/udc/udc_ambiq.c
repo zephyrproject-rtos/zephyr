@@ -812,11 +812,11 @@ static int udc_ambiq_driver_init(const struct device *dev)
 	int ep_mps = 0;
 	int err;
 
-	if (cfg->speed_idx == 1) {
+	if (cfg->speed_idx == 1 || !IS_ENABLED(CONFIG_UDC_DRIVER_HIGH_SPEED_SUPPORT_ENABLED)) {
 		data->caps.hs = false;
 		priv->usb_speed = AM_HAL_USB_SPEED_FULL;
 		ep_mps = EP_FS_MPS;
-	} else if ((cfg->speed_idx == 2)) {
+	} else if (cfg->speed_idx == 2) {
 		data->caps.hs = true;
 		priv->usb_speed = AM_HAL_USB_SPEED_HIGH;
 		ep_mps = EP_HS_MPS;

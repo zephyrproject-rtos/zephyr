@@ -152,6 +152,10 @@ typedef PCD_HandleTypeDef		stm32_pcd_handle_t;
 		UTIL_AND(DT_NODE_HAS_PROP(usb_node, maximum_speed),			\
 			DT_ENUM_HAS_VALUE(usb_node, maximum_speed, full_speed)))
 
+#define UDC_STM32_NODE_HS_DISABLED(usb_node)						\
+	UTIL_OR(UTIL_NOT(IS_ENABLED(CONFIG_UDC_DRIVER_HIGH_SPEED_SUPPORT_ENABLED)),	\
+		UDC_STM32_NODE_LIMITED_TO_FS(usb_node))
+
 /*
  * Returns the 'PCD_Speed' value for 'usb_node', which indicates
  * the operation mode in which controller should be configured.
@@ -163,7 +167,7 @@ typedef PCD_HandleTypeDef		stm32_pcd_handle_t;
 #define UDC_STM32_NODE_SPEED(usb_node)					\
 	COND_CODE_0(USB_STM32_NODE_IS_HS_CAPABLE(usb_node),		\
 		(STM32_PCD_SPEED_FS),					\
-	(COND_CODE_1(UDC_STM32_NODE_LIMITED_TO_FS(usb_node),		\
+	(COND_CODE_1(UDC_STM32_NODE_HS_DISABLED(usb_node),		\
 		(STM32_PCD_SPEED_HS_IN_FS),				\
 		(STM32_PCD_SPEED_HS))))
 

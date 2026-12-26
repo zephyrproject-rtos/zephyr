@@ -3062,7 +3062,8 @@ static int udc_numaker_driver_preinit(const struct device *dev)
 
 	if (config->is_hsusbd) {
 		/* For HSUSBD, support both full-speed and high-speed */
-		if (config->speed_idx >= 2) {
+		if (config->speed_idx >= 2 &&
+		    IS_ENABLED(CONFIG_UDC_DRIVER_HIGH_SPEED_SUPPORT_ENABLED)) {
 			data->caps.hs = true;
 			mps = 1024;
 		}

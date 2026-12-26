@@ -910,7 +910,7 @@ static int udc_mcux_driver_preinit(const struct device *dev)
 	/* Requires udc_mcux_host_wakeup() implementation */
 	data->caps.rwup = false;
 	data->caps.mps0 = USB_MCUX_MPS0;
-	data->caps.hs = true;
+	data->caps.hs = IS_ENABLED(CONFIG_UDC_DRIVER_HIGH_SPEED_SUPPORT_ENABLED);
 #if (defined USB_DEVICE_CONFIG_DETACH_ENABLE) && (USB_DEVICE_CONFIG_DETACH_ENABLE > 0U)
 	data->caps.can_detect_vbus = true;
 #endif
