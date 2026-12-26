@@ -16,6 +16,7 @@ Protocols
    http_client
    http_client_multiprotocol
    http_server
+   ice
    lwm2m
    mcp
    mqtt

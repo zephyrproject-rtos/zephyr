@@ -47,6 +47,8 @@ source "subsys/net/lib/stun/Kconfig"
 
 source "subsys/net/lib/turn/Kconfig"
 
+source "subsys/net/lib/ice/Kconfig"
+
 endmenu
 
 menu "Network Libraries"
