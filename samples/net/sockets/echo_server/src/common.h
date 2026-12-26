@@ -23,6 +23,8 @@
 
 #define RECV_BUFFER_SIZE 1280
 #define STATS_TIMER 60 /* How often to print statistics (in seconds) */
+#define STOP_TIMEOUT K_MSEC(CONFIG_NET_SOCKET_MAX_SEND_WAIT + 2 * MSEC_PER_SEC)
+#define STOP_RETRY K_MSEC(100)
 
 #if defined(CONFIG_USERSPACE)
 #include <zephyr/app_memory/app_memdomain.h>
@@ -38,8 +40,10 @@ extern struct k_mem_domain app_domain;
 struct data {
 	const char *proto;
 
+	atomic_t stopping;
+
 	struct {
-		int sock;
+		atomic_t sock;
 		char recv_buffer[RECV_BUFFER_SIZE];
 		uint32_t counter;
 		atomic_t bytes_received;
@@ -47,12 +51,12 @@ struct data {
 	} udp;
 
 	struct {
-		int sock;
+		atomic_t sock;
 		atomic_t bytes_received;
 		struct k_work_delayable stats_print;
 
 		struct {
-			int sock;
+			atomic_t sock;
 			char recv_buffer[RECV_BUFFER_SIZE];
 			uint32_t counter;
 		} accepted[CONFIG_NET_SAMPLE_NUM_HANDLERS];
@@ -71,6 +75,8 @@ void stop_udp(void);
 
 void start_tcp(void);
 void stop_tcp(void);
+
+void stop_thread(k_tid_t thread, const atomic_t *published);
 
 void quit(void);
 
