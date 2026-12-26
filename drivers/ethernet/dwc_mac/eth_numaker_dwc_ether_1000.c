@@ -172,8 +172,6 @@ int dwmac_platform_init(const struct device *dev)
 	struct dwmac_priv *p = dev->data;
 	int ret;
 
-	DWMAC_REG_WRITE(DWMAC_DMABMR, DWMAC_DMABMR_AAL | DWMAC_DMABMR_FB);
-
 	p->tx_descs = dwmac_tx_descs;
 	p->rx_descs = dwmac_rx_descs;
 

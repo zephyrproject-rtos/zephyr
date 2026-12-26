@@ -36,3 +36,88 @@ properties:
       Number of MAC address (perfect) filter entries the hardware was
       configured with, including entry 0 which holds the station address.
       The default corresponds to the minimal hardware configuration.
+
+  snps,aal:
+    type: boolean
+    description: |
+      The bus master aligns its bursts to the address: the first burst
+      of a transfer is shortened so that the following ones start on a
+      boundary of the burst size.
+
+  snps,pbl:
+    type: int
+    enum: [1, 2, 4, 8, 16, 32]
+    description: |
+      Largest number of beats the DMA moves in a single burst, in both
+      directions. Without this property the bursts are limited to 8
+      beats. See snps,no-pbl-x8 for the multiplier applied to it.
+
+  snps,txpbl:
+    type: int
+    enum: [1, 2, 4, 8, 16, 32]
+    description: |
+      Burst limit for the transmit direction only. It takes precedence
+      over snps,pbl there.
+
+  snps,rxpbl:
+    type: int
+    enum: [1, 2, 4, 8, 16, 32]
+    description: |
+      Burst limit for the receive direction only. It takes precedence
+      over snps,pbl there.
+
+  snps,no-pbl-x8:
+    type: boolean
+    description: |
+      Take the burst limits as they are. Without this property the
+      hardware scales them, by a factor of 8 or, on GMAC cores older
+      than version 3.50, by a factor of 4.
+
+  snps,fixed-burst:
+    type: boolean
+    description: |
+      The bus master only issues bursts of fixed length (SINGLE and
+      INCRx on AHB, the enabled burst lengths on AXI) instead of bursts
+      of undefined length.
+
+  snps,mixed-burst:
+    type: boolean
+    description: |
+      The bus master uses fixed-length bursts up to 16 beats and bursts
+      of undefined length above that.
+
+  snps,force_thresh_dma_mode:
+    type: boolean
+    description: |
+      Neither FIFO waits for a complete frame: transmission and the
+      transfer of received data start once the thresholds given by
+      snps,tx-threshold and snps,rx-threshold are reached.
+
+  snps,tx-threshold:
+    type: int
+    default: 64
+    enum: [16, 24, 32, 40, 64, 96, 128, 192, 256, 384, 512]
+    description: |
+      Number of bytes in the TX FIFO at which the transmission of a
+      frame starts, if TX uses the threshold mode. Which values are
+      valid depends on the core: 16, 24, 32, 40, 64, 128, 192 and 256
+      for the GMAC, 32, 64, 96, 128, 192, 256, 384 and 512 for the
+      EQoS. The default is the initial threshold of the Linux driver.
+
+  snps,rx-threshold:
+    type: int
+    default: 64
+    enum: [32, 64, 96, 128]
+    description: |
+      Number of bytes in the RX FIFO at which a frame is forwarded to
+      the DMA, if RX uses the threshold mode. The default is the
+      initial threshold of the Linux driver.
+
+  snps,force_sf_dma_mode:
+    type: boolean
+    description: |
+      Both FIFOs hold back a frame until it is complete. It has no
+      effect together with snps,force_thresh_dma_mode. With neither
+      property, only the RX FIFO waits for complete frames; the TX FIFO
+      does so only if the MAC inserts checksums, as that needs the
+      whole frame, and otherwise starts at snps,tx-threshold.
