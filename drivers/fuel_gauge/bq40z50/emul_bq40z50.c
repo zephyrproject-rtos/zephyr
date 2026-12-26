@@ -24,6 +24,10 @@ struct bq40z50_emul_cfg {
 	uint16_t i2c_addr;
 };
 
+struct bq40z50_emul_data {
+	uint16_t battery_mode;
+};
+
 static int emul_bq40z70_buffer_read(int reg, uint8_t *buf, size_t len)
 {
 	static const char manufacturer_name[] = "Texas Inst.";
@@ -63,14 +67,10 @@ static int emul_bq40z70_buffer_read(int reg, uint8_t *buf, size_t len)
 	return 0;
 }
 
-static int emul_bq40z50_write(const struct emul *target, uint8_t *buf, size_t len)
-{
-	LOG_ERR("Write operation is not currently supported");
-	return -EIO;
-}
-
 static int emul_bq40z50_reg_read(const struct emul *target, int reg, uint16_t *val)
 {
+	const struct bq40z50_emul_data *data = target->data;
+
 	switch (reg) {
 	case BQ40Z50_MANUFACTURERACCESS:
 		*val = 1;
@@ -139,7 +139,7 @@ static int emul_bq40z50_reg_read(const struct emul *target, int reg, uint16_t *v
 		break;
 
 	case BQ40Z50_BATTERYMODE:
-		*val = 0;
+		*val = data->battery_mode;
 		break;
 
 	case BQ40Z50_ATRATEOK:
@@ -190,11 +190,29 @@ static int emul_bq40z50_read(const struct emul *target, int reg, uint8_t *buf, s
 	return 0;
 }
 
+static int emul_bq40z50_write(const struct emul *target, int reg, const uint8_t *buf, size_t len)
+{
+	switch (reg) {
+	case BQ40Z50_BATTERYMODE: {
+		struct bq40z50_emul_data *data = target->data;
+
+		if (len != sizeof(data->battery_mode)) {
+			LOG_ERR("Unexpected BatteryMode write length %zu", len);
+			return -EIO;
+		}
+		data->battery_mode = sys_get_le16(buf);
+		return 0;
+	}
+	default:
+		LOG_ERR("Unsupported write to register 0x%x", reg);
+		return -EIO;
+	}
+}
+
 static int bq40z50_emul_transfer_i2c(const struct emul *target, struct i2c_msg *msgs, int num_msgs,
 				     int addr)
 {
 	int reg;
-	int rc;
 	const struct bq40z50_emul_cfg *cfg = (const struct bq40z50_emul_cfg *)(target->cfg);
 
 	__ASSERT_NO_MSG(msgs && num_msgs);
@@ -212,7 +230,11 @@ static int bq40z50_emul_transfer_i2c(const struct emul *target, struct i2c_msg *
 			return -EIO;
 		}
 
-		return emul_bq40z50_write(target, msgs->buf, msgs->len);
+		if (msgs->len < 1U) {
+			LOG_ERR("Missing register address");
+			return -EIO;
+		}
+		return emul_bq40z50_write(target, msgs->buf[0], &msgs->buf[1], msgs->len - 1U);
 	case 2:
 		if (msgs->flags & I2C_MSG_READ) {
 			LOG_ERR("Unexpected read");
@@ -224,24 +246,15 @@ static int bq40z50_emul_transfer_i2c(const struct emul *target, struct i2c_msg *
 		}
 		reg = msgs->buf[0];
 
-		/* Now process the 'read' part of the message */
 		msgs++;
 		if (msgs->flags & I2C_MSG_READ) {
-			rc = emul_bq40z50_read(target, reg, msgs->buf, msgs->len);
-			if (rc) {
-				return rc;
-			}
-		} else {
-			LOG_ERR("Second message must be an I2C read");
-			return -EIO;
+			return emul_bq40z50_read(target, reg, msgs->buf, msgs->len);
 		}
-		return rc;
+		return emul_bq40z50_write(target, reg, msgs->buf, msgs->len);
 	default:
 		LOG_ERR("Invalid number of messages: %d", num_msgs);
 		return -EIO;
 	}
-
-	return 0;
 }
 
 static const struct i2c_emul_api bq40z50_emul_api_i2c = {
@@ -267,10 +280,11 @@ static int emul_bq40z50_init(const struct emul *target, const struct device *par
  * Main instantiation macro.
  */
 #define BQ40Z50_EMUL(n)                                                                            \
+	static struct bq40z50_emul_data bq40z50_emul_data_##n;                                     \
 	static const struct bq40z50_emul_cfg bq40z50_emul_cfg_##n = {                              \
 		.i2c_addr = DT_INST_REG_ADDR(n),                                                   \
 	};                                                                                         \
-	EMUL_DT_INST_DEFINE(n, emul_bq40z50_init, NULL, &bq40z50_emul_cfg_##n,                     \
+	EMUL_DT_INST_DEFINE(n, emul_bq40z50_init, &bq40z50_emul_data_##n, &bq40z50_emul_cfg_##n,   \
 			    &bq40z50_emul_api_i2c, NULL)
 
 DT_INST_FOREACH_STATUS_OKAY(BQ40Z50_EMUL)

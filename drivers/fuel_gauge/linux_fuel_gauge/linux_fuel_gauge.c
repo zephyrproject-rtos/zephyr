@@ -42,6 +42,7 @@ static int linux_fuel_gauge_error(int ret)
 		return -ENOTSUP;
 	case EINVAL:
 	case ERANGE:
+	case ENODATA:
 		return -err;
 	default:
 		return -EIO;
@@ -115,12 +116,37 @@ static int linux_fuel_gauge_get_property(const struct device *dev, fuel_gauge_pr
 		}
 		break;
 
-	/* FUEL_GAUGE_DESIGN_CAPACITY is mAh in a uint16_t; sysfs reports uAh */
-	case FUEL_GAUGE_DESIGN_CAPACITY:
+	/* Design charge capacity is mAh; sysfs reports uAh. */
+	case FUEL_GAUGE_DESIGN_CAPACITY_MAH:
 		ret = linux_fuel_gauge_read_attr(dev, "charge_full_design", 0,
 						 (int64_t)UINT16_MAX * 1000 + 999, &raw);
 		if (ret == 0) {
-			val->design_cap = (uint16_t)(raw / 1000);
+			val->design_cap_mah = (uint16_t)(raw / 1000);
+		}
+		break;
+
+	/* Convert sysfs uWh to whole units of 10 uWh. */
+	case FUEL_GAUGE_FULL_ENERGY_10_UWH:
+		ret = linux_fuel_gauge_read_attr(dev, "energy_full", 0,
+						 (int64_t)UINT32_MAX * 10 + 9, &raw);
+		if (ret == 0) {
+			val->full_energy_10_uwh = (uint32_t)(raw / 10);
+		}
+		break;
+
+	case FUEL_GAUGE_REMAINING_ENERGY_10_UWH:
+		ret = linux_fuel_gauge_read_attr(dev, "energy_now", 0, (int64_t)UINT32_MAX * 10 + 9,
+						 &raw);
+		if (ret == 0) {
+			val->remaining_energy_10_uwh = (uint32_t)(raw / 10);
+		}
+		break;
+
+	case FUEL_GAUGE_DESIGN_ENERGY_10_UWH:
+		ret = linux_fuel_gauge_read_attr(dev, "energy_full_design", 0,
+						 (int64_t)UINT32_MAX * 10 + 9, &raw);
+		if (ret == 0) {
+			val->design_energy_10_uwh = (uint32_t)(raw / 10);
 		}
 		break;
 

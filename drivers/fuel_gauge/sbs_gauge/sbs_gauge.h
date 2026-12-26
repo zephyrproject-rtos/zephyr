@@ -9,6 +9,10 @@
 
 #include <stdint.h>
 #include <zephyr/drivers/i2c.h>
+#include <zephyr/sys/util.h>
+
+/** BatteryMode() CAPACITY_MODE bit: capacity values are in 10 mWh when set, mAh when clear */
+#define SBS_GAUGE_BATTERY_MODE_CAPACITY_MODE BIT(15)
 
 /** Standard Commands */
 enum sbs_gauge_cmds {

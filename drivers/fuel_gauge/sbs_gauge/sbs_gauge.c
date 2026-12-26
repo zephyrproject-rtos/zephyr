@@ -16,6 +16,7 @@
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/fuel_gauge.h>
 #include <zephyr/drivers/i2c.h>
+#include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/util.h>
@@ -36,6 +37,10 @@ struct sbs_gauge_battery_cutoff_config {
 struct sbs_gauge_config {
 	struct i2c_dt_spec i2c;
 	const struct sbs_gauge_battery_cutoff_config *cutoff_cfg;
+};
+
+struct sbs_gauge_data {
+	struct k_mutex lock;
 };
 
 static int sbs_cmd_reg_read(const struct device *dev, uint8_t reg_addr, uint16_t *val)
@@ -83,6 +88,39 @@ static int sbs_cmd_buffer_read(const struct device *dev, uint8_t reg_addr, char 
 	return 0;
 }
 
+/* The lock keeps a BatteryMode write from landing between the mode check and the capacity read. */
+static int sbs_gauge_read_capacity(const struct device *dev, uint8_t reg, bool energy,
+				   uint16_t *value)
+{
+	struct sbs_gauge_data *data = dev->data;
+	uint16_t mode;
+	bool energy_mode;
+	int rc;
+
+	if (IS_ENABLED(CONFIG_MULTITHREADING)) {
+		k_mutex_lock(&data->lock, K_FOREVER);
+	}
+
+	rc = sbs_cmd_reg_read(dev, SBS_GAUGE_CMD_BATTERY_MODE, &mode);
+	if (rc == 0) {
+		energy_mode = (mode & SBS_GAUGE_BATTERY_MODE_CAPACITY_MODE) != 0;
+		if (energy_mode != energy) {
+			/* The register holds the other quantity. */
+			rc = -ENODATA;
+		}
+	}
+
+	if (rc == 0) {
+		rc = sbs_cmd_reg_read(dev, reg, value);
+	}
+
+	if (IS_ENABLED(CONFIG_MULTITHREADING)) {
+		k_mutex_unlock(&data->lock);
+	}
+
+	return rc;
+}
+
 static int sbs_gauge_get_prop(const struct device *dev, fuel_gauge_prop_t prop,
 			      union fuel_gauge_prop_val *val)
 {
@@ -103,12 +141,28 @@ static int sbs_gauge_get_prop(const struct device *dev, fuel_gauge_prop_t prop,
 		val->current_ua = (int16_t)tmp_val * 1000;
 		break;
 	case FUEL_GAUGE_FULL_CHARGE_CAPACITY_UAH:
-		rc = sbs_cmd_reg_read(dev, SBS_GAUGE_CMD_FULL_CAPACITY, &tmp_val);
-		val->full_charge_capacity_uah = tmp_val * 1000;
+	case FUEL_GAUGE_FULL_ENERGY_10_UWH:
+		rc = sbs_gauge_read_capacity(dev, SBS_GAUGE_CMD_FULL_CAPACITY,
+					     prop == FUEL_GAUGE_FULL_ENERGY_10_UWH, &tmp_val);
+		if (rc == 0) {
+			if (prop == FUEL_GAUGE_FULL_ENERGY_10_UWH) {
+				val->full_energy_10_uwh = tmp_val * 1000U;
+			} else {
+				val->full_charge_capacity_uah = tmp_val * 1000U;
+			}
+		}
 		break;
 	case FUEL_GAUGE_REMAINING_CAPACITY_UAH:
-		rc = sbs_cmd_reg_read(dev, SBS_GAUGE_CMD_REM_CAPACITY, &tmp_val);
-		val->remaining_capacity_uah = tmp_val * 1000;
+	case FUEL_GAUGE_REMAINING_ENERGY_10_UWH:
+		rc = sbs_gauge_read_capacity(dev, SBS_GAUGE_CMD_REM_CAPACITY,
+					     prop == FUEL_GAUGE_REMAINING_ENERGY_10_UWH, &tmp_val);
+		if (rc == 0) {
+			if (prop == FUEL_GAUGE_REMAINING_ENERGY_10_UWH) {
+				val->remaining_energy_10_uwh = tmp_val * 1000U;
+			} else {
+				val->remaining_capacity_uah = tmp_val * 1000U;
+			}
+		}
 		break;
 	case FUEL_GAUGE_RUNTIME_TO_EMPTY_MINS:
 		rc = sbs_cmd_reg_read(dev, SBS_GAUGE_CMD_RUNTIME2EMPTY, &tmp_val);
@@ -154,9 +208,17 @@ static int sbs_gauge_get_prop(const struct device *dev, fuel_gauge_prop_t prop,
 		rc = sbs_cmd_reg_read(dev, SBS_GAUGE_CMD_FLAGS, &tmp_val);
 		val->fg_status = tmp_val;
 		break;
-	case FUEL_GAUGE_DESIGN_CAPACITY:
-		rc = sbs_cmd_reg_read(dev, SBS_GAUGE_CMD_NOM_CAPACITY, &tmp_val);
-		val->design_cap = tmp_val;
+	case FUEL_GAUGE_DESIGN_CAPACITY_MAH:
+	case FUEL_GAUGE_DESIGN_ENERGY_10_UWH:
+		rc = sbs_gauge_read_capacity(dev, SBS_GAUGE_CMD_NOM_CAPACITY,
+					     prop == FUEL_GAUGE_DESIGN_ENERGY_10_UWH, &tmp_val);
+		if (rc == 0) {
+			if (prop == FUEL_GAUGE_DESIGN_ENERGY_10_UWH) {
+				val->design_energy_10_uwh = tmp_val * 1000U;
+			} else {
+				val->design_cap_mah = tmp_val;
+			}
+		}
 		break;
 	case FUEL_GAUGE_DESIGN_VOLTAGE_MV:
 		rc = sbs_cmd_reg_read(dev, SBS_GAUGE_CMD_DESIGN_VOLTAGE, &tmp_val);
@@ -197,16 +259,23 @@ static int sbs_gauge_do_battery_cutoff(const struct device *dev)
 {
 	int rc = -ENOTSUP;
 	const struct sbs_gauge_config *cfg = dev->config;
+	struct sbs_gauge_data *data = dev->data;
 
 	if (cfg->cutoff_cfg == NULL) {
 		return -ENOTSUP;
 	}
 
+	if (IS_ENABLED(CONFIG_MULTITHREADING)) {
+		k_mutex_lock(&data->lock, K_FOREVER);
+	}
 	for (int i = 0; i < cfg->cutoff_cfg->payload_size; i++) {
 		rc = sbs_cmd_reg_write(dev, cfg->cutoff_cfg->reg, cfg->cutoff_cfg->payload[i]);
 		if (rc != 0) {
-			return rc;
+			break;
 		}
+	}
+	if (IS_ENABLED(CONFIG_MULTITHREADING)) {
+		k_mutex_unlock(&data->lock);
 	}
 
 	return rc;
@@ -231,9 +300,19 @@ static int sbs_gauge_set_prop(const struct device *dev, fuel_gauge_prop_t prop,
 		rc = sbs_cmd_reg_write(dev, SBS_GAUGE_CMD_REM_TIME_ALARM,
 				       val.sbs_remaining_time_alarm_mins);
 		break;
-	case FUEL_GAUGE_SBS_MODE:
+	case FUEL_GAUGE_SBS_MODE: {
+		struct sbs_gauge_data *data = dev->data;
+
+		/* Serialize with the mode check in sbs_gauge_read_capacity(). */
+		if (IS_ENABLED(CONFIG_MULTITHREADING)) {
+			k_mutex_lock(&data->lock, K_FOREVER);
+		}
 		rc = sbs_cmd_reg_write(dev, SBS_GAUGE_CMD_BATTERY_MODE, val.sbs_mode);
+		if (IS_ENABLED(CONFIG_MULTITHREADING)) {
+			k_mutex_unlock(&data->lock);
+		}
 		break;
+	}
 	case FUEL_GAUGE_SBS_ATRATE:
 		rc = sbs_cmd_reg_write(dev, SBS_GAUGE_CMD_AR, val.sbs_at_rate);
 		break;
@@ -289,7 +368,11 @@ static int sbs_gauge_get_buffer_prop(const struct device *dev, fuel_gauge_prop_t
 static int sbs_gauge_init(const struct device *dev)
 {
 	const struct sbs_gauge_config *cfg;
+	struct sbs_gauge_data *data = dev->data;
 
+	if (IS_ENABLED(CONFIG_MULTITHREADING)) {
+		k_mutex_init(&data->lock);
+	}
 	cfg = dev->config;
 
 	if (!device_is_ready(cfg->i2c.bus)) {
@@ -335,9 +418,10 @@ static DEVICE_API(fuel_gauge, sbs_gauge_driver_api) = {
 		.i2c = I2C_DT_SPEC_INST_GET(index),                                                \
 		.cutoff_cfg = SBS_GAUGE_GET_BATTERY_CONFIG_NAME(index)};                           \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(index, sbs_gauge_init, NULL, NULL, &sbs_gauge_config_##index,        \
-			      POST_KERNEL, CONFIG_FUEL_GAUGE_INIT_PRIORITY,                        \
-			      &sbs_gauge_driver_api);
+	static struct sbs_gauge_data sbs_gauge_data_##index;                                       \
+	DEVICE_DT_INST_DEFINE(index, sbs_gauge_init, NULL, &sbs_gauge_data_##index,                \
+			      &sbs_gauge_config_##index, POST_KERNEL,                              \
+			      CONFIG_FUEL_GAUGE_INIT_PRIORITY, &sbs_gauge_driver_api);
 
 DT_INST_FOREACH_STATUS_OKAY(SBS_GAUGE_INIT)
 

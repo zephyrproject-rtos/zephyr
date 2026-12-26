@@ -700,6 +700,21 @@ Flash
              write-block-size = <16>;
      };
 
+Fuel Gauge
+==========
+
+* SBS and BQ40Z50 capacity getters leave ``CAPACITY_MODE`` unchanged and return ``-ENODATA``
+  when the requested quantity does not match the current mode. Applications that read energy
+  through charge properties must switch to ``FUEL_GAUGE_FULL_ENERGY_10_UWH``,
+  ``FUEL_GAUGE_REMAINING_ENERGY_10_UWH``, or ``FUEL_GAUGE_DESIGN_ENERGY_10_UWH`` and the
+  corresponding energy fields. (:github:`118944`)
+
+* For design charge, use ``FUEL_GAUGE_DESIGN_CAPACITY_MAH`` and ``design_cap_mah`` in place
+  of the deprecated ``FUEL_GAUGE_DESIGN_CAPACITY`` and ``design_cap``. (:github:`118944`)
+
+* ``FUEL_GAUGE_CUSTOM_BEGIN`` increased by three. Update any stored or transmitted custom
+  property IDs defined relative to it. (:github:`118944`)
+
 GPIO
 ====
 

@@ -533,29 +533,29 @@ static int lc709203f_get_prop(const struct device *dev, fuel_gauge_prop_t prop,
 	case FUEL_GAUGE_SBS_MODE:
 		rc = lc709203f_get_power_mode(dev, (enum lc709203f_power_mode *)&val->sbs_mode);
 		break;
-	case FUEL_GAUGE_DESIGN_CAPACITY: {
+	case FUEL_GAUGE_DESIGN_CAPACITY_MAH: {
 		enum lc709203f_battery_apa apa = LC709203F_APA_100MAH;
 
 		rc = lc709203f_get_apa(dev, &apa);
 
 		switch (apa) {
 		case LC709203F_APA_100MAH:
-			val->design_cap = 100;
+			val->design_cap_mah = 100;
 			break;
 		case LC709203F_APA_200MAH:
-			val->design_cap = 200;
+			val->design_cap_mah = 200;
 			break;
 		case LC709203F_APA_500MAH:
-			val->design_cap = 500;
+			val->design_cap_mah = 500;
 			break;
 		case LC709203F_APA_1000MAH:
-			val->design_cap = 1000;
+			val->design_cap_mah = 1000;
 			break;
 		case LC709203F_APA_2000MAH:
-			val->design_cap = 2000;
+			val->design_cap_mah = 2000;
 			break;
 		case LC709203F_APA_3000MAH:
-			val->design_cap = 3000;
+			val->design_cap_mah = 3000;
 			break;
 		default:
 			LOG_ERR("Invalid battery capacity: %d", apa);
