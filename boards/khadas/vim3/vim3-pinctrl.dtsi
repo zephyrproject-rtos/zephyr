@@ -3,6 +3,20 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+&i2c3_a_pins {
+	group1 {
+		bias-disable;
+		drive-strength-microamp = <3000>;
+	};
+};
+
+&i2c_ao_pins {
+	group1 {
+		bias-disable;
+		drive-strength-microamp = <3000>;
+	};
+};
+
 &uart_ao_a_pins {
 	group1 {
 		/* Keep UART TX/RX lines idle high when undriven. */
