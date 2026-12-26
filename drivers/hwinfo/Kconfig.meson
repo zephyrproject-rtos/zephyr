@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+config HWINFO_MESON
+	bool "Amlogic Meson HWINFO driver"
+	default y
+	depends on DT_HAS_AMLOGIC_MESON_GXBB_SM_ENABLED
+	depends on ARM64 && ARMV8_A_NS && MMU
+	select HWINFO_HAS_DRIVER
+	help
+	  Read the 96-bit chip serial number using the Meson secure monitor
+	  firmware interface. Requires the MMU for mapping the shared response
+	  buffer. The driver can also derive an EUI-64 from a board-provisioned
+	  EUI-48 in eFuse and report watchdog resets from the AO secure
+	  registers.

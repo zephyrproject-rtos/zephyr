@@ -1,0 +1,63 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+title: Amlogic Meson secure monitor
+
+description: |
+  Secure monitor providing firmware services through Secure Monitor Calls
+  with a shared memory buffer. The firmware reports the physical address of
+  the buffer at runtime.
+
+compatible: "amlogic,meson-gxbb-sm"
+
+include: base.yaml
+
+properties:
+  memory-region:
+    type: phandle
+    required: true
+    description: |
+      Reserved memory region containing the firmware's shared response
+      buffer. This bounds the physical address returned by the firmware
+      before mapping the buffer into the normal world's address space.
+      The region must have no-map, be MMU page aligned, and be separate
+      from Zephyr RAM.
+
+  amlogic,ao-secure:
+    type: phandle
+    target-compatibles:
+      - "amlogic,meson-gx-ao-secure"
+    description: |
+      Always-on secure register block containing the firmware boot reason.
+      When present, HWINFO can report a watchdog reset from the most recent
+      boot. The register is read-only to HWINFO. Other boot modes are not
+      reported as reset causes.
+
+  zephyr,eui48-ascii-efuse-offset:
+    type: int
+    min: 0
+    description: |
+      Byte offset of a board-provisioned IEEE EUI-48 stored as twelve ASCII
+      hexadecimal characters in the firmware-accessible eFuse user area.
+      This field is read using the secure monitor to obtain an EUI-64 for
+      HWINFO. Set this only for boards with a documented factory EUI-48
+      field. No EUI-64 is provided if the property is omitted or the EUI-48
+      is invalid.
+
+examples:
+  - |
+    reserved-memory {
+      ranges;
+      #address-cells = <2>;
+      #size-cells = <2>;
+
+      secmon_reserved: memory@5000000 {
+        reg = <0x0 0x05000000 0x0 0x300000>;
+        no-map;
+      };
+    };
+
+    secure-monitor {
+      compatible = "amlogic,meson-gxbb-sm";
+      memory-region = <&secmon_reserved>;
+    };
