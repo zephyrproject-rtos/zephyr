@@ -1,5 +1,5 @@
 /*
- * Copyright 2021,2024-2025 NXP
+ * Copyright 2021,2024-2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -210,5 +210,8 @@
 #define IMX_CCM_MEDIA_LDB_CLK      0x3300UL
 #define IMX_CCM_MIPI_PHY_CFG_CLK   0x3400UL
 #define IMX_CCM_CAM_PIX_CLK        0x3500UL
+
+/* LCDIF pixel clock root */
+#define IMX_CCM_LCDIF_CLK          0x3600UL
 
 #endif /* ZEPHYR_INCLUDE_DT_BINDINGS_CLOCK_IMX_CCM_REV2_H_ */

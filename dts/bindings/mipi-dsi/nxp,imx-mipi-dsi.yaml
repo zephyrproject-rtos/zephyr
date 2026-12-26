@@ -1,5 +1,5 @@
 #
-# Copyright 2022, NXP
+# Copyright 2022, 2026 NXP
 #
 # SPDX-License-Identifier: Apache-2.0
 #
@@ -10,6 +10,16 @@ compatible: "nxp,imx-mipi-dsi"
 include: mipi-dsi-host.yaml
 
 properties:
+  clocks:
+    required: true
+    description:
+      Clock providing the pixel clock to the DPI interface.
+
+  clock-names:
+    required: true
+    description:
+      Must contain "pixel".
+
   interrupts:
     required: true
 
