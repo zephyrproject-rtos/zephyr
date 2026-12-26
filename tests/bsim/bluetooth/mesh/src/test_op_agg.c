@@ -7,9 +7,11 @@
  */
 
 #include "mesh_test.h"
+#include "mesh/foundation.h"
 
 #include <string.h>
 
+#include <zephyr/bluetooth/byteorder.h>
 #include <zephyr/logging/log.h>
 
 LOG_MODULE_REGISTER(test_op_agg, LOG_LEVEL_INF);
@@ -162,6 +164,21 @@ static void op_agg_test_prov_and_conf(uint16_t addr)
 	}
 }
 
+static void agg_cli_seq_fill(uint16_t dst_addr)
+{
+	struct bt_mesh_msg_ctx ctx = {
+		.net_idx = 0,
+		.app_idx = 0,
+		.addr = dst_addr,
+	};
+
+	/* Populate the op_agg sequence */
+	for (int i = 0; i < TEST_SEND_ITR; i++) {
+		cli_sent_array[i] = i;
+		ASSERT_OK(dummy_vnd_mod_get(&elements[0].vnd_models[0], &ctx, i));
+	}
+}
+
 static void common_init(uint16_t own_addr, uint16_t dst_addr, bool agg_cli_fill)
 {
 	bt_mesh_test_cfg_set(NULL, WAIT_TIME);
@@ -176,17 +193,7 @@ static void common_init(uint16_t own_addr, uint16_t dst_addr, bool agg_cli_fill)
 		return;
 	}
 
-	struct bt_mesh_msg_ctx ctx = {
-		.net_idx = 0,
-		.app_idx = 0,
-		.addr = dst_addr,
-	};
-
-	/* Populate the op_agg sequence */
-	for (int i = 0; i < TEST_SEND_ITR; i++) {
-		cli_sent_array[i] = i;
-		ASSERT_OK(dummy_vnd_mod_get(&elements[0].vnd_models[0], &ctx, i));
-	}
+	agg_cli_seq_fill(dst_addr);
 }
 
 static void confirm_agg_seq(void)
@@ -275,6 +282,40 @@ static void test_dut_model_coex_loopback(void)
 	PASS();
 }
 
+static void test_dut_malformed_seq_loopback(void)
+{
+	/* Element address, an empty item, then a one-octet access message */
+	const uint8_t items[] = {BT_BYTES_LIST_LE16(SRV_ADDR), 0x00, 0x02, 0x04};
+	struct bt_mesh_msg_ctx ctx = {
+		.net_idx = 0,
+		.app_idx = 0,
+		.addr = SRV_ADDR,
+		.send_ttl = BT_MESH_TTL_DEFAULT,
+	};
+
+	BT_MESH_MODEL_BUF_DEFINE(msg, OP_OPCODES_AGGREGATOR_SEQUENCE, sizeof(items));
+
+	common_init(SRV_ADDR, SRV_ADDR, false);
+
+	/* 1. Send a Sequence message with an empty item to the server over loopback */
+	bt_mesh_model_msg_init(&msg, OP_OPCODES_AGGREGATOR_SEQUENCE);
+	net_buf_simple_add_mem(&msg, items, sizeof(items));
+	ASSERT_OK(bt_mesh_model_send(&elements[0].vnd_models[0], &ctx, &msg, NULL, NULL));
+
+	/* Let the server process and ignore the malformed message */
+	k_sleep(K_SECONDS(1));
+
+	/* 2. Send a regular aggregated sequence from the client */
+	agg_cli_seq_fill(SRV_ADDR);
+	ASSERT_OK(bt_mesh_op_agg_cli_seq_send());
+
+	/* 3. Check that every Get and every status message is received */
+	confirm_agg_seq();
+	confirm_agg_status();
+
+	PASS();
+}
+
 #define TEST_CASE(role, name, description)         \
 	{                                              \
 		.test_id = "op_agg_" #role "_" #name,      \
@@ -292,6 +333,8 @@ static const struct bst_test_instance test_op_agg[] = {
 		  "OpAggSrv will respond with a 380 Byte status message. "),
 	TEST_CASE(dut, model_coex, "DUT: Coexistence of OpAggSrv and OpAggCli."),
 	TEST_CASE(dut, model_coex_loopback, "DUT: Coexistence for OpAggSrv and OpAggCli loopback."),
+	TEST_CASE(dut, malformed_seq_loopback,
+		  "DUT: OpAggSrv ignores a Sequence message with an empty item on loopback."),
 
 	BSTEST_END_MARKER};
 
