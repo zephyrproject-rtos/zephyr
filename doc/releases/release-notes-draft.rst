@@ -373,6 +373,12 @@ Libraries / Subsystems
     request without ``kid context`` is matched to a context that has an ID Context.
   * CoAP server: with :kconfig:option:`CONFIG_COAP_OSCORE`, a resource handler that returns
     ``-EACCES`` is now answered with 4.01 (Unauthorized). Such a request got no reply before.
+  * DSA: A user port without a MAC address of its own takes the one of the conduit, so that a
+    board does not have to give each port of a switch an address.
+
+  * DSA: Switch chips that are managed through a bus are supported, with the Microchip KSZ8567
+    on SPI as the first one. Its user ports are separate network interfaces, and its integrated
+    PHYs are devices on an MDIO bus of the switch, see :ref:`dsa`.
 
   * Ethernet bridge
 
