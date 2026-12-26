@@ -411,7 +411,7 @@ manifest:
       revision: 7098f42a98ff89d6860f8a6e9a92dddbb433c53b
       path: modules/lib/uoscore-uedhoc
     - name: zcbor
-      revision: ba7a3b7139e6a3d24513384b58fe8bfd6894f2a8
+      revision: 5d893146f5a11f0541035e18572518accd52dd53
       path: modules/lib/zcbor
     - name: zephyr-xenlib
       revision: da54b29abe8997ca6d89c5795f562e805e21e98c
