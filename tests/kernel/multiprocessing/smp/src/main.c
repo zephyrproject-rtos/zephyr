@@ -7,7 +7,10 @@
 #include <zephyr/tc_util.h>
 #include <zephyr/ztest.h>
 #include <zephyr/kernel.h>
+#include <zephyr/kernel/smp.h>
 #include <zephyr/cache.h>
+#include <zephyr/devicetree.h>
+#include <zephyr/sys/atomic.h>
 #include <ksched.h>
 
 #if CONFIG_MP_MAX_NUM_CPUS < 2
@@ -838,6 +841,74 @@ ZTEST(smp, test_smp_num_cpus)
 	zassert_between_inclusive(num_cpus, 1, CONFIG_MP_MAX_NUM_CPUS,
 				  "active CPUs (%u) outside the configured range [1, %d]",
 				  num_cpus, CONFIG_MP_MAX_NUM_CPUS);
+}
+
+static atomic_t first_cpu_init_count[CONFIG_MP_MAX_NUM_CPUS];
+static atomic_t second_cpu_init_count[CONFIG_MP_MAX_NUM_CPUS];
+
+static void first_cpu_init(void)
+{
+	atomic_inc(&first_cpu_init_count[arch_curr_cpu()->id]);
+}
+K_SMP_CPU_INIT(first_cpu_init);
+
+static void second_cpu_init(void)
+{
+	atomic_inc(&second_cpu_init_count[arch_curr_cpu()->id]);
+}
+K_SMP_CPU_INIT(second_cpu_init);
+
+#if DT_NODE_EXISTS(DT_PATH(cpus))
+#define CPU_DEFERRED_START(node_id) || DT_PROP_OR(node_id, zephyr_deferred_start, 0)
+#define HAS_DEFERRED_CPUS (0 DT_FOREACH_CPU(CPU_DEFERRED_START))
+#else
+#define HAS_DEFERRED_CPUS 0
+#endif
+
+static void check_cpu_started(void *arg, void *unused1, void *unused2)
+{
+	ARG_UNUSED(unused1);
+	ARG_UNUSED(unused2);
+
+	zassert_equal(curr_cpu(), POINTER_TO_INT(arg), "thread ran on the wrong CPU");
+}
+
+/**
+ * @brief Verify secondary CPU initialization functions run at boot.
+ *
+ * @ingroup kernel_smp_tests
+ *
+ * @see K_SMP_CPU_INIT()
+ */
+ZTEST(smp, test_smp_cpu_init)
+{
+	unsigned int num_cpus = arch_num_cpus();
+
+	if (num_cpus < 2 || HAS_DEFERRED_CPUS) {
+		ztest_test_skip();
+		return;
+	}
+
+	/* Each secondary CPU runs its init hooks before scheduling threads. */
+	for (unsigned int cpu = 1; cpu < num_cpus; ++cpu) {
+		k_tid_t tid = k_thread_create(&t2, t2_stack, K_THREAD_STACK_SIZEOF(t2_stack),
+					      check_cpu_started, UINT_TO_POINTER(cpu), NULL, NULL,
+					      K_PRIO_PREEMPT(0), 0, K_FOREVER);
+
+		zassert_equal(k_thread_cpu_pin(tid, cpu), 0, "could not pin to CPU %u", cpu);
+		k_thread_start(tid);
+		zassert_equal(k_thread_join(tid, K_FOREVER), 0, "could not join CPU %u", cpu);
+	}
+
+	zassert_equal(atomic_get(&first_cpu_init_count[0]), 0, "first init ran on CPU0");
+	zassert_equal(atomic_get(&second_cpu_init_count[0]), 0, "second init ran on CPU0");
+
+	for (unsigned int cpu = 1; cpu < num_cpus; ++cpu) {
+		zassert_equal(atomic_get(&first_cpu_init_count[cpu]), 1,
+			      "first init did not run exactly once on CPU %u", cpu);
+		zassert_equal(atomic_get(&second_cpu_init_count[cpu]), 1,
+			      "second init did not run exactly once on CPU %u", cpu);
+	}
 }
 
 /* A statically defined kernel object lives in shared kernel data. */
