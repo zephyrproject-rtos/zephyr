@@ -352,6 +352,7 @@ static int element_token(enum json_tokens token)
 	case JSON_TOK_OBJ_ARRAY:
 	case JSON_TOK_TRUE:
 	case JSON_TOK_FALSE:
+	case JSON_TOK_NULL:
 		return 0;
 	default:
 		return -EINVAL;
@@ -1003,6 +1004,10 @@ static int64_t decode_value(struct json_obj *obj,
 
 		return decode_string_buf(value, str, descr->field.size);
 	}
+	case JSON_TOK_NULL:
+		/* Same as the mixed-array decoder: null clears the field. */
+		memset(field, 0, descr->field.size);
+		return 0;
 	default:
 		return -EINVAL;
 	}
