@@ -1,0 +1,186 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Common fields for the TI TLV320AIC3104 and TLV320AIC3106 audio codecs
+
+include: i2c-device.yaml
+
+properties:
+  reset-gpios:
+    type: phandle-array
+    description: |
+      GPIO for hardware reset (active-low). The codec needs a low pulse on
+      its RESET pin after power-up. Leave this out only on a board that
+      gives that pulse itself, for example from an RC network.
+
+  iovdd-supply:
+    type: phandle
+    description: |
+      Regulator of the digital I/O supply. The driver switches the given
+      supplies on in the order IOVDD, AVDD, DRVDD, DVDD, and off in the
+      reverse order. On a board that feeds IOVDD and DVDD from one
+      regulator, give it as dvdd-supply only.
+
+  avdd-supply:
+    type: phandle
+    description: Regulator of the analog supply
+
+  drvdd-supply:
+    type: phandle
+    description: Regulator of the output driver supply
+
+  dvdd-supply:
+    type: phandle
+    description: Regulator of the digital core supply
+
+  clocks:
+    description: |
+      MCLK provider. With it, audio_codec_configure() takes the MCLK rate
+      from this clock instead of audio_codec_cfg.mclk_freq. The rate of a
+      fixed-clock is read from devicetree. Any other provider is read and
+      switched on through the clock control API, and stays on; its
+      specifier has no cell or one "name" cell.
+
+  clock-names:
+    description: Must be "mclk" when clocks is present
+    enum:
+      - mclk
+
+  ai3x-micbias-vg:
+    type: int
+    enum:
+      - 1
+      - 2
+      - 3
+    description: |
+      MICBIAS output level the board's microphone needs. 1 = 2 V.
+      2 = 2.5 V. 3 = connected to AVDD. Leave it out on a board with no
+      bias-powered microphone; MICBIAS then stays powered down.
+
+  ai3x-ocmv:
+    type: int
+    default: 0
+    enum:
+      - 0
+      - 1
+      - 2
+      - 3
+    description: |
+      Output common-mode voltage, limited by the board's supplies.
+      0 = 1.35 V. 1 = 1.5 V, for AVDD and DRVDD of 3 V or more and DVDD of
+      1.65 V or more. 2 = 1.65 V, for 3.3 V and 1.8 V or more. 3 = 1.8 V,
+      for 3.6 V and 1.95 V. The default is the reset value and the only
+      setting valid over the whole supply range of the part.
+
+  adc-high-pass-filter:
+    type: int
+    default: 0
+    enum:
+      - 0
+      - 1
+      - 2
+      - 3
+    description: |
+      ADC high-pass filter corner for both channels, for a board whose
+      inputs carry DC or low-frequency noise. 0 = disabled, the default
+      because it is the reset value of the part.
+      1 = 0.0045 x fS(ADC). 2 = 0.0125 x fS(ADC). 3 = 0.025 x fS(ADC).
+
+  adc-pga-gain:
+    type: int
+    default: 0
+    description: |
+      ADC PGA gain of both channels after boot, in units of 0.1 dB: 0 to
+      595 in steps of 5, for the microphone or line source of the board.
+      The input volume that an application sets replaces it.
+
+  agc-enable:
+    type: boolean
+    description: |
+      Run the automatic gain control (AGC) of both ADC channels from boot.
+      It moves the PGA gain to hold a steady recording level. The other
+      agc- properties have no effect without this one, and an application
+      can replace all of them with tlv320aic3104_agc_set().
+
+  agc-target-level:
+    type: int
+    default: 170
+    enum: [55, 80, 100, 120, 140, 170, 200, 240]
+    description: |
+      Level that the AGC holds, in units of 0.1 dB below full scale. It is
+      an average, so leave room for peaks.
+
+  agc-max-gain:
+    type: int
+    default: 595
+    description: |
+      Highest PGA gain that the AGC applies, in units of 0.1 dB: 0 to 595
+      in steps of 5. The default is the reset value of the part.
+
+  agc-attack-time-ms:
+    type: int
+    default: 8
+    enum: [8, 11, 16, 20]
+    description: |
+      Time constant of a gain reduction. The default is the reset value of
+      the part.
+
+  agc-decay-time-ms:
+    type: int
+    default: 100
+    enum: [100, 200, 400, 500]
+    description: |
+      Time constant of a gain increase. The default is the reset value of
+      the part.
+
+  agc-noise-threshold:
+    type: int
+    default: 0
+    description: |
+      Noise gate, in dB below full scale: an even number from 30 to 90.
+      The AGC takes an input below this level for silence and returns the
+      gain to 0 dB. 0 switches the noise gate off, the reset state of the
+      part.
+
+  agc-noise-hysteresis:
+    type: int
+    default: 1
+    enum: [0, 1, 2, 3]
+    description: |
+      Hysteresis of the noise gate in dB, 0 for none. The default is the
+      reset value of the part.
+
+  agc-noise-debounce-us:
+    type: int
+    default: 0
+    enum: [0, 500, 1000, 2000, 4000, 8000, 16000, 32000, 64000, 128000,
+           192000, 256000, 320000, 384000, 448000, 512000, 576000, 640000,
+           704000, 768000, 832000, 896000, 960000, 1024000, 1088000,
+           1152000, 1216000, 1280000, 1344000, 1408000, 1472000, 1536000]
+    description: |
+      How long the input must stay below agc-noise-threshold before the
+      noise gate closes. The default is the reset value of the part.
+
+  agc-signal-debounce-us:
+    type: int
+    default: 0
+    enum: [0, 500, 1000, 2000, 4000, 8000, 16000, 32000]
+    description: |
+      How long the input must stay above agc-noise-threshold before the
+      noise gate opens. The default is the reset value of the part.
+
+  hprcom-vcm-output:
+    type: boolean
+    description: |
+      Set this on a board that returns the headphone load through HPRCOM
+      instead of ground: a jack whose sleeve is wired to the HPRCOM pin
+      rather than to GND. HPRCOM then carries a constant common-mode
+      voltage and the high-power outputs run in the capacitor-free
+      pseudo-differential configuration. Without it HPRCOM stays powered
+      down and high-impedance, and such a load has no return path: the
+      two channels end up in series with a floating midpoint, so only
+      their difference is audible and a mono source is silent.
+
+      Leave it out on a board that grounds the sleeve and ac-couples the
+      outputs. HPRCOM is then unused, and powering it would only burn
+      current.
