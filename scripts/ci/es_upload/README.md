@@ -133,6 +133,76 @@ python3 ./scripts/ci/upload_test_results_es.py \
 ```
 
 
+### Kernel latency benchmark
+
+Store the percentiles that the
+[Kernel Latency Benchmark](https://github.com/zephyrproject-rtos/zephyr/tree/main/tests/benchmarks/kernel_latency)
+records for each of its benchmarks. The `Kernel Performance Tracking` workflow uploads them
+every night to the index that the repository variable `KERNEL_LATENCY_TRACKING_INDEX` names, and
+skips the upload as long as the variable is not set.
+
+Create the index:
+```bash
+python3 ./scripts/ci/upload_test_results_es.py --create-index \
+    --index zephyr-kernel-latency-1 \
+    --map-file zephyr_twister_flat_kernel_latency_index.json
+```
+
+Upload data with 'flattened' test suites creating documents for each benchmark, with the ready
+queue algorithm of the build extracted from the scenario name as `sched`.
+```bash
+python3 ./scripts/ci/upload_test_results_es.py \
+    --index zephyr-kernel-latency-1 \
+    --exclude path run_id testcases \
+    --flatten recording \
+    --transform "{ 'name': '.*\.(?P<sched>[^.]+)$' }" \
+    ./twister-out/twister.json
+```
+
+[kernel_perf_kibana_dashboards.py](../kernel_perf_kibana_dashboards.py) creates the Kibana
+dashboard that shows the benchmarks over time, with its data view, or replaces them, on the
+Kibana server named by the environment variable `KIBANA_SERVER`. The API key in `KIBANA_KEY`
+needs the Kibana privilege `All` for `Dashboard` and for `Data View Management`, or for
+`Saved Objects Management`:
+```bash
+python3 ./scripts/ci/kernel_perf_kibana_dashboards.py --upload
+```
+
+With `-o FILE` in place of `--upload` the script writes a file for the `Saved Objects` page of
+Kibana. `--kernel-latency-indices` names the indices of the data view and `--branch` the branch
+that the dashboard shows when it opens.
+
+
+### Thread-Metric benchmark
+
+Store the operations that the tests of the
+[Thread-Metric](https://github.com/zephyrproject-rtos/zephyr/tree/main/tests/benchmarks/thread_metric)
+benchmark count in each period of 30 seconds. The `Kernel Performance Tracking` workflow uploads
+them every night to the index that the repository variable `THREAD_METRIC_TRACKING_INDEX` names,
+and skips the upload as long as the variable is not set.
+
+Create the index:
+```bash
+python3 ./scripts/ci/upload_test_results_es.py --create-index \
+    --index zephyr-thread-metric-1 \
+    --map-file zephyr_twister_flat_thread_metric_index.json
+```
+
+Upload data creating one document for each test suite, with the counts of all the periods in
+`recording_total_time_period` and the test extracted from the scenario name as `test`.
+```bash
+python3 ./scripts/ci/upload_test_results_es.py \
+    --index zephyr-thread-metric-1 \
+    --exclude path run_id testcases \
+    --flatten recording \
+    --transform "{ 'name': '.*\.(?P<test>[^.]+)$' }" \
+    ./twister-out/twister.json
+```
+
+[kernel_perf_kibana_dashboards.py](../kernel_perf_kibana_dashboards.py) creates the dashboard of
+this index too, and `--thread-metric-indices` names the indices of its data view.
+
+
 ### Memory Footprint results
 
 To store Memory Footprint data reported in `twister-footprint.json` (see Twister `--footprint-report`).
