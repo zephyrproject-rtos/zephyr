@@ -23,8 +23,8 @@
 #include <zephyr/bluetooth/classic/hfp_ag.h>
 #include <zephyr/settings/settings.h>
 
-#include "pcm.h"
 #include "codec.h"
+#include "voice.h"
 
 static struct bt_conn *default_conn;
 static struct bt_hfp_ag *hfp_ag;
@@ -62,7 +62,7 @@ static void ag_disconnected(struct bt_hfp_ag *ag)
 	printk("HFP AG disconnected!\n");
 }
 
-static void pcm_rx_cb(const uint8_t *data, uint32_t len)
+static void voice_data_rx_cb(const uint8_t *data, uint32_t len)
 {
 	int err;
 
@@ -72,7 +72,7 @@ static void pcm_rx_cb(const uint8_t *data, uint32_t len)
 
 	err = codec_tx(data, len);
 	if (err != 0) {
-		printk("Failed to transmit PCM data: %d\n", err);
+		printk("Failed to send voice data to the codec: %d\n", err);
 	}
 }
 
@@ -84,7 +84,7 @@ static void codec_rx_cb(const uint8_t *data, uint32_t len)
 		return;
 	}
 
-	err = pcm_tx(data, len);
+	err = voice_tx(data, len);
 	if (err != 0) {
 		printk("Failed to transmit Codec data: %d\n", err);
 	}
@@ -96,8 +96,6 @@ static void ag_sco_connected(struct bt_hfp_ag *ag, struct bt_conn *sco_conn)
 	int err;
 
 	printk("AG SCO connected\n");
-	active_sco_conn = bt_conn_ref(sco_conn);
-
 	err = bt_conn_get_info(sco_conn, &info);
 	if (err != 0) {
 		printk("Failed to get sco conn %p info\n", sco_conn);
@@ -106,11 +104,14 @@ static void ag_sco_connected(struct bt_hfp_ag *ag, struct bt_conn *sco_conn)
 
 	printk("SCO air mode %u\n", info.sco.air_mode);
 
-	err = pcm_init(info.sco.air_mode);
+	err = voice_init(sco_conn, info.sco.air_mode);
 	if (err != 0) {
-		printk("Failed to initialize PCM for air mode %u\n", info.sco.air_mode);
+		printk("Failed to initialize voice for air mode %u: %d\n", info.sco.air_mode,
+		       err);
 		return;
 	}
+
+	active_sco_conn = bt_conn_ref(sco_conn);
 
 	err = codec_init(info.sco.air_mode);
 	if (err != 0) {
@@ -118,9 +119,9 @@ static void ag_sco_connected(struct bt_hfp_ag *ag, struct bt_conn *sco_conn)
 		return;
 	}
 
-	err = pcm_rx_start(pcm_rx_cb);
+	err = voice_rx_start(voice_data_rx_cb);
 	if (err != 0) {
-		printk("Failed to start PCM\n");
+		printk("Failed to start voice RX: %d\n", err);
 		return;
 	}
 
@@ -141,14 +142,19 @@ static void ag_sco_disconnected(struct bt_conn *sco_conn, uint8_t reason)
 
 	bt_conn_drop(&active_sco_conn);
 
-	err = pcm_rx_stop();
+	err = voice_rx_stop();
 	if (err != 0) {
-		printk("Failed to stop PCM\n");
+		printk("Failed to stop voice RX: %d\n", err);
 	}
 
 	err = codec_rx_stop();
 	if (err != 0) {
 		printk("Failed to stop CODEC\n");
+	}
+
+	err = voice_deinit();
+	if (err != 0) {
+		printk("Failed to deinitialize voice: %d\n", err);
 	}
 
 	printk("HFP AG SCO disconnected %u!\n", reason);
