@@ -27,6 +27,10 @@
 	};
 };
 
+&sm {
+	zephyr,eui48-ascii-efuse-offset = <0>;
+};
+
 &uart_ao {
 	status = "okay";
 };
