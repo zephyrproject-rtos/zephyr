@@ -731,6 +731,7 @@ void bt_hci_conn_disconnected(struct bt_conn *conn, uint8_t reason);
 /* Scan HCI event handlers */
 void bt_hci_le_adv_report(struct net_buf *buf);
 void bt_hci_le_direct_adv_report(struct net_buf *buf);
+void bt_hci_le_vs_adv_report(struct net_buf *buf);
 void bt_hci_le_scan_timeout(struct net_buf *buf);
 void bt_hci_le_adv_ext_report(struct net_buf *buf);
 void bt_hci_le_per_adv_sync_established(struct net_buf *buf);
