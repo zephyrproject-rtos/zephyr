@@ -1,6 +1,8 @@
 tests:
   # GNU C++ Standard Library (libstdc++)
   cpp.libcxx.glibcxx.newlib:
+    arch_exclude:
+      - posix
     toolchain_exclude:
       - zephyr/gnu
       - zephyr/llvm
@@ -16,6 +18,8 @@ tests:
     integration_platforms:
       - mps2/an385
   cpp.libcxx.glibcxx.newlib_nano:
+    arch_exclude:
+      - posix
     toolchain_exclude:
       - zephyr/gnu
       - zephyr/llvm

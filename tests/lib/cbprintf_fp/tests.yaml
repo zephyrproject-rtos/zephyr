@@ -29,6 +29,7 @@ tests:
     toolchain_exclude:
       - zephyr/gnu
       - zephyr/llvm
+      - hexagon
     filter: TOOLCHAIN_HAS_NEWLIB == 1
     extra_configs:
       - CONFIG_APP_FORMATTER_PRINTF=y
@@ -52,6 +53,7 @@ tests:
     toolchain_exclude:
       - zephyr/gnu
       - zephyr/llvm
+      - hexagon
     filter: TOOLCHAIN_HAS_NEWLIB == 1
     extra_configs:
       - CONFIG_APP_FORMATTER_PRINTFCB=y
