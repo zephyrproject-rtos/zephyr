@@ -1,0 +1,63 @@
+/*
+ * Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	test_i2c: i2c {
+		compatible = "vnd,i2c";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		test_imager0: imager@0 {
+			compatible = "zephyr,video-emul-imager";
+			reg = <0>;
+
+			port {
+				test_imager0_out: endpoint {
+					remote-endpoint-label = "test_isi_ch0_in";
+				};
+			};
+		};
+
+		test_imager2: imager@2 {
+			compatible = "zephyr,video-emul-imager";
+			reg = <2>;
+
+			port {
+				test_imager2_out: endpoint {
+					remote-endpoint-label = "test_isi_ch2_in";
+				};
+			};
+		};
+	};
+};
+
+/* Build-only sources stand in for CSI receiver/formatter outputs. */
+&isi {
+	input-port = <1>;
+	status = "okay";
+};
+
+/* Exercise inherited input-port on channel 0 and its override on channel 2. */
+&isi_ch0 {
+	status = "okay";
+
+	port {
+		test_isi_ch0_in: endpoint {
+			remote-endpoint-label = "test_imager0_out";
+		};
+	};
+};
+
+&isi_ch2 {
+	input-port = <0>;
+	status = "okay";
+
+	port {
+		test_isi_ch2_in: endpoint {
+			remote-endpoint-label = "test_imager2_out";
+		};
+	};
+};
