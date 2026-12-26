@@ -16,6 +16,7 @@
 #include <esp_err.h>
 
 #include <esp_app_format.h>
+#include <esp_image_format.h>
 #include <zephyr/devicetree.h>
 #include <zephyr/storage/flash_map.h>
 #include <esp_flash.h>
@@ -216,6 +217,9 @@ void map_rom_segments(int core, struct rom_segments *map)
 
 		if (ram_segments == bootloader_image_hdr.segment_count && !checksum) {
 			offset += (CHECKSUM_ALIGN - 1) - (offset % CHECKSUM_ALIGN) + 1;
+			if (bootloader_image_hdr.hash_appended == 1U) {
+				offset += ESP_IMAGE_HASH_LEN;
+			}
 			checksum = true;
 		}
 
