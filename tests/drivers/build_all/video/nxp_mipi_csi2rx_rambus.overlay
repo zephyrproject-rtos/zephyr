@@ -1,0 +1,52 @@
+/*
+ * Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/video/video-interfaces.h>
+
+/ {
+	test {
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		test_i2c: i2c@11112222 {
+			compatible = "vnd,i2c";
+			reg = <0x11112222 0x1000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			clock-frequency = <100000>;
+			status = "okay";
+
+			test_ov5640: ov5640@3c {
+				compatible = "ovti,ov5640";
+				reg = <0x3c>;
+
+				port {
+					test_ov5640_out: endpoint {
+						remote-endpoint-label = "test_csi_in";
+						bus-type = <VIDEO_BUS_TYPE_CSI2_DPHY>;
+						data-lanes = <1 2>;
+					};
+				};
+			};
+		};
+	};
+};
+
+&mipi_csi2rx {
+	nxp,hs-settle = <9>;
+	status = "okay";
+
+	ports {
+		port@1 {
+			test_csi_in: endpoint {
+				remote-endpoint-label = "test_ov5640_out";
+				bus-type = <VIDEO_BUS_TYPE_CSI2_DPHY>;
+				data-lanes = <1 2>;
+				link-frequencies = <280000000>;
+			};
+		};
+	};
+};
