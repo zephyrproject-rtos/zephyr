@@ -1,0 +1,10 @@
+# Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+name: v851s-e907-uart-console
+description: Route the V851S E907 console to UART3 during bring-up.
+boards:
+  v851s_e907/v851s_e907:
+    append:
+      EXTRA_DTC_OVERLAY_FILE: v851s-e907-uart-console.overlay
+      EXTRA_CONF_FILE: v851s-e907-uart-console.conf
