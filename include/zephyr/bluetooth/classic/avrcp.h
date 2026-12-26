@@ -970,6 +970,11 @@ struct bt_avrcp_ct_cb {
 	 *
 	 *  Called when the Change Path process is completed.
 	 *
+	 *  Not called for a response with status BT_AVRCP_STATUS_OPERATION_COMPLETED
+	 *  that is too short to carry the Number of Items field. Such a response is
+	 *  dropped and the stack applies no timeout to the transaction, so the
+	 *  application has to time out the request itself.
+	 *
 	 *  @param ct        AVRCP CT connection object.
 	 *  @param tid       The transaction label of the response.
 	 *  @param status    Operation status (see @ref bt_avrcp_status_t).
