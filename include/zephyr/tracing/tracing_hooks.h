@@ -1817,6 +1817,23 @@
 #endif
 
 /**
+ * @brief Trace Message Queue put with overwrite attempt entry
+ * @param msgq Message Queue object
+ */
+#ifndef sys_port_trace_k_msgq_put_overwrite_enter
+#define sys_port_trace_k_msgq_put_overwrite_enter(msgq)
+#endif
+
+/**
+ * @brief Trace Message Queue put with overwrite attempt outcome
+ * @param msgq Message Queue object
+ * @param ret Return value, 1 if the message at the head was discarded
+ */
+#ifndef sys_port_trace_k_msgq_put_overwrite_exit
+#define sys_port_trace_k_msgq_put_overwrite_exit(msgq, ret)
+#endif
+
+/**
  * @brief Trace Message Queue get attempt entry
  * @param msgq Message Queue object
  * @param timeout Timeout period

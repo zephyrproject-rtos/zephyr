@@ -146,6 +146,19 @@ Note that this api will trigger reschedule.
         }
     }
 
+If only the data item at the head of the queue should be thrown away, use
+:c:func:`k_msgq_put_overwrite` instead. It never waits. If the message queue is
+full, it discards the data item at the head of the queue and adds the new one to
+the end in a single atomic operation. The data item at the head is the oldest
+one, unless :c:func:`k_msgq_put_front` is used.
+
+.. code-block:: c
+
+    /* send data to consumers, discarding the one at the head if needed */
+    if (k_msgq_put_overwrite(&my_msgq, &data) > 0) {
+        /* message queue was full: the data item at the head was discarded */
+    }
+
 Reading from a Message Queue
 ============================
 
