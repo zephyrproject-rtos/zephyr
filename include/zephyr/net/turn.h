@@ -55,6 +55,8 @@ extern "C" {
 #define TURN_METHOD_DATA              0x007U
 /** CreatePermission. */
 #define TURN_METHOD_CREATE_PERMISSION 0x008U
+/** ChannelBind. */
+#define TURN_METHOD_CHANNEL_BIND      0x009U
 /** @} */
 
 /**
@@ -62,6 +64,8 @@ extern "C" {
  * @rfc{8656,section-18}
  * @{
  */
+/** CHANNEL-NUMBER. */
+#define TURN_ATTR_CHANNEL_NUMBER      0x000CU
 /** LIFETIME. */
 #define TURN_ATTR_LIFETIME            0x000DU
 /** XOR-PEER-ADDRESS. */
@@ -74,18 +78,35 @@ extern "C" {
 #define TURN_ATTR_REQUESTED_TRANSPORT 0x0019U
 /** @} */
 
+/**
+ * @name Channels
+ * @rfc{8656,section-12}
+ * @{
+ */
+/** The lowest channel number. */
+#define TURN_CHANNEL_NUMBER_MIN       0x4000U
+/** The highest channel number. */
+#define TURN_CHANNEL_NUMBER_MAX       0x4FFFU
+/** Size of the header of a ChannelData message: the channel number and the length of the data. */
+#define TURN_CHANNEL_DATA_HEADER_SIZE 4U
+/** @} */
+
 /** @cond INTERNAL_HIDDEN */
 /* Room for the PASSWORD-ALGORITHMS value of a server: four algorithms without parameters. */
 #define TURN_PASSWORD_ALGORITHMS_MAX_LEN 16U
 /* Room for the SOFTWARE value of a request. */
 #define TURN_SOFTWARE_MAX_LEN            96U
-/* The largest request: the header, SOFTWARE, the attribute of the method (REQUESTED-TRANSPORT,
- * LIFETIME or XOR-PEER-ADDRESS, the largest an IPv6 address of 20 bytes), USERNAME or USERHASH,
- * REALM, NONCE, PASSWORD-ALGORITHMS, PASSWORD-ALGORITHM, MESSAGE-INTEGRITY-SHA256 and FINGERPRINT.
+/* The value of CHANNEL-NUMBER (RFC 8656 section 18.1). */
+#define TURN_CHANNEL_NUMBER_LEN          4U
+/* The largest request: the header, SOFTWARE, the attributes of the method (REQUESTED-TRANSPORT,
+ * LIFETIME, XOR-PEER-ADDRESS, or CHANNEL-NUMBER and XOR-PEER-ADDRESS, the largest with an IPv6
+ * address of 20 bytes), USERNAME or USERHASH, REALM, NONCE, PASSWORD-ALGORITHMS,
+ * PASSWORD-ALGORITHM, MESSAGE-INTEGRITY-SHA256 and FINGERPRINT.
  */
 #define TURN_REQUEST_SIZE                                                                          \
 	(STUN_HEADER_SIZE +                                                                        \
 	 STUN_ATTR_SIZE(TURN_SOFTWARE_MAX_LEN) +                                                   \
+	 STUN_ATTR_SIZE(TURN_CHANNEL_NUMBER_LEN) +                                                 \
 	 STUN_ATTR_SIZE(STUN_ADDRESS_IPV6_LEN) +                                                   \
 	 STUN_ATTR_SIZE(CONFIG_TURN_USERNAME_MAX_LEN) +                                            \
 	 STUN_ATTR_SIZE(CONFIG_TURN_REALM_MAX_LEN) +                                               \
@@ -166,6 +187,20 @@ struct turn_permission {
 	uint32_t expires_ms;
 };
 
+/** A channel binding of an allocation (@rfc{8656,section-12}). */
+struct turn_channel {
+	/**
+	 * The peer the channel is bound to, address and port, as given to
+	 * turn_channel_bind_start(). NET_AF_UNSPEC in an entry that holds no binding.
+	 */
+	struct net_sockaddr_storage peer;
+	/**
+	 * When the binding runs out, on the caller's millisecond clock: 600 seconds after the
+	 * start of the ChannelBind transaction that made or refreshed it.
+	 */
+	uint32_t expires_ms;
+};
+
 /**
  * @brief An allocation on a TURN server
  *
@@ -179,7 +214,8 @@ struct turn_allocation {
 	enum turn_allocation_state state;
 	/**
 	 * Why the last transaction failed: in @ref TURN_ALLOCATION_FAILED, and in
-	 * @ref TURN_ALLOCATION_ALLOCATED after a CreatePermission transaction that failed.
+	 * @ref TURN_ALLOCATION_ALLOCATED after a CreatePermission or ChannelBind transaction
+	 * that failed.
 	 */
 	enum turn_allocation_fail fail;
 	/** Error code of the server's error response, 0 if it carried none. */
@@ -205,6 +241,13 @@ struct turn_allocation {
 	 * None is in force once turn_allocation::expires_ms has passed.
 	 */
 	struct turn_permission permissions[CONFIG_TURN_MAX_PERMISSIONS];
+	/**
+	 * Channel bindings of the allocation: entry i is the channel of the number
+	 * @ref TURN_CHANNEL_NUMBER_MIN + i. The client counts one in force until its
+	 * turn_channel::expires_ms; an entry keeps its peer for 300 seconds more
+	 * (@rfc{8656,section-12}).
+	 */
+	struct turn_channel channels[CONFIG_TURN_MAX_CHANNELS];
 
 	/** @cond INTERNAL_HIDDEN */
 	struct net_sockaddr_storage server;
@@ -215,6 +258,7 @@ struct turn_allocation {
 	uint8_t req[TURN_REQUEST_SIZE];
 	size_t req_len;
 	uint16_t method;
+	uint16_t channel;
 	uint32_t req_lifetime_s;
 	uint8_t key[STUN_LONG_TERM_KEY_SHA256_LEN];
 	size_t key_len;
@@ -360,6 +404,43 @@ int turn_create_permission_start(struct turn_allocation *a, const struct net_soc
 				 struct stun_txn_step *step);
 
 /**
+ * @brief Start a ChannelBind transaction
+ *
+ * Builds a ChannelBind request that binds a channel to the address and port of a peer, with
+ * the credentials the allocation was made with (@rfc{8656,section-12.1}). The client takes the
+ * number of the channel: the one of the entry of turn_allocation::channels that holds the peer,
+ * else of an empty one. On success the binding lasts 600 seconds, and the permission for the IP
+ * address of the peer is installed or refreshed as by turn_create_permission_start(); a binding
+ * is refreshed the same way. The transaction ends as a CreatePermission transaction does.
+ *
+ * An entry keeps its peer for 300 seconds after its binding has run out, and no other peer
+ * gets its channel in that time (@rfc{8656,section-12}); both times count from the start of
+ * the transaction. A transaction that the server does not answer leaves the entries as they
+ * were, although the server may have made or refreshed the binding: a 400 error to a later
+ * ChannelBind request says that the two no longer agree, and the allocation is best deleted
+ * and made again (@rfc{8656,section-12.3}).
+ *
+ * @param[in,out] a Allocation in @ref TURN_ALLOCATION_ALLOCATED.
+ * @param peer Address and port of the peer, of the family of turn_allocation::relayed
+ *        (@rfc{8656,section-12.1}).
+ * @param txid A new transaction id, cryptographically random.
+ * @param now_ms The caller's millisecond clock.
+ * @param[out] step The first step: send the request.
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL NULL argument, or @p peer is not of the family of the relayed address.
+ * @retval -EALREADY A request of the allocation is in flight.
+ * @retval -EPERM The allocation is not in @ref TURN_ALLOCATION_ALLOCATED.
+ * @retval -ENOSPC Every entry of turn_allocation::channels holds another peer, or every entry
+ *         of turn_allocation::permissions holds a permission in force for another IP address.
+ * @retval -EMSGSIZE The request does not fit.
+ * @retval -EIO The cryptographic backend failed.
+ */
+int turn_channel_bind_start(struct turn_allocation *a, const struct net_sockaddr *peer,
+			    const uint8_t txid[STUN_TXID_SIZE], uint32_t now_ms,
+			    struct stun_txn_step *step);
+
+/**
  * @brief Get the next step of the transaction in flight
  *
  * Call it after sending what a step asked for, and when the time a
@@ -448,9 +529,9 @@ int turn_send_build(const struct turn_allocation *a, const struct net_sockaddr *
  * without a permission in force is refused, and so is data that arrives before the
  * CreatePermission transaction of its peer has succeeded.
  *
- * Give each datagram from the server to this function first, and one it returns -ENOENT for to
- * turn_allocation_on_datagram(): that function returns -EALREADY whenever no transaction is in
- * flight, whatever the datagram.
+ * Give each datagram from the server to this function before turn_allocation_on_datagram(),
+ * and one it returns -ENOENT for to that function, which returns -EALREADY whenever no
+ * transaction is in flight, whatever the datagram.
  *
  * @param a Allocation.
  * @param from Where the datagram came from.
@@ -474,6 +555,66 @@ int turn_send_build(const struct turn_allocation *a, const struct net_sockaddr *
 int turn_data_parse(const struct turn_allocation *a, const struct net_sockaddr *from,
 		    const uint8_t *buf, size_t len, uint32_t now_ms,
 		    struct net_sockaddr_storage *peer, const uint8_t **data, size_t *data_len);
+
+/**
+ * @brief Build a ChannelData message
+ *
+ * Writes into @p buf a ChannelData message that asks the server to relay @p data from the
+ * relayed address to @p peer (@rfc{8656,section-12.5}): the header and the data, without
+ * padding. It is not answered and not sent again. It can be built in any state of the
+ * allocation, a transaction in flight included.
+ *
+ * @param a Allocation with a channel binding in force for @p peer.
+ * @param peer Address and port of the peer.
+ * @param data Data; may be NULL if @p data_len is 0.
+ * @param data_len Its length.
+ * @param now_ms The caller's millisecond clock.
+ * @param[out] buf Buffer for the message.
+ * @param buf_size Its size.
+ *
+ * @return The length of the message in bytes: @ref TURN_CHANNEL_DATA_HEADER_SIZE and
+ *         @p data_len.
+ * @retval -EINVAL NULL argument, @p data is NULL while @p data_len is not 0, or @p data_len is
+ *         over 65535.
+ * @retval -EPERM No channel binding in force for @p peer, or no permission in force for its IP
+ *         address.
+ * @retval -EMSGSIZE The message does not fit into @p buf.
+ */
+int turn_channel_data_build(const struct turn_allocation *a, const struct net_sockaddr *peer,
+			    const uint8_t *data, size_t data_len, uint32_t now_ms, uint8_t *buf,
+			    size_t buf_size);
+
+/**
+ * @brief Read the data of a ChannelData message
+ *
+ * Takes a ChannelData message of the server: data the peer of a channel sent to the relayed
+ * address (@rfc{8656,section-12.6}). The message is not authenticated. Data on a channel
+ * without a binding in force is refused, and so is data that arrives before the ChannelBind
+ * transaction of its channel has succeeded.
+ *
+ * A datagram this function returns -ENOENT for goes to turn_data_parse().
+ *
+ * @param a Allocation.
+ * @param from Where the datagram came from.
+ * @param buf Datagram.
+ * @param len Its length.
+ * @param now_ms The caller's millisecond clock.
+ * @param[out] peer Address and port of the peer the channel is bound to, set on success.
+ * @param[out] data The data, inside @p buf, set on success.
+ * @param[out] data_len Its length, possibly 0, set on success.
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL NULL argument.
+ * @retval -ENOENT Not a ChannelData message: its first byte is not one of a channel number.
+ * @retval -EACCES Not from the server.
+ * @retval -EBADMSG Shorter than its header and the length of the data the header gives.
+ * @retval -EPERM No channel binding in force for the channel, or no permission in force for the
+ *         IP address of its peer.
+ */
+int turn_channel_data_parse(const struct turn_allocation *a, const struct net_sockaddr *from,
+			    const uint8_t *buf, size_t len, uint32_t now_ms,
+			    struct net_sockaddr_storage *peer, const uint8_t **data,
+			    size_t *data_len);
 
 #ifdef __cplusplus
 }
