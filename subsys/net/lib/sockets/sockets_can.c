@@ -460,8 +460,10 @@ static int can_close_socket(struct net_context *ctx)
 	return 0;
 }
 
-static int can_sock_close_vmeth(void *obj)
+static int can_sock_close2_vmeth(void *obj, int fd)
 {
+	ARG_UNUSED(fd);
+
 	int ret;
 
 	ret = can_close_socket(obj);
@@ -755,7 +757,7 @@ static const struct socket_op_vtable can_sock_fd_op_vtable = {
 	.fd_vtable = {
 		.read = can_sock_read_vmeth,
 		.write = can_sock_write_vmeth,
-		.close = can_sock_close_vmeth,
+		.close2 = can_sock_close2_vmeth,
 		.ioctl = can_sock_ioctl_vmeth,
 		.poll_prepare = can_sock_poll_prepare_vmeth,
 		.poll_update = can_sock_poll_update_vmeth,

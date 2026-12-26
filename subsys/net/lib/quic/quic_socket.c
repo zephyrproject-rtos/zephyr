@@ -708,8 +708,10 @@ ZTESTABLE_STATIC bool quic_ctx_queue_incoming_stream(struct quic_context *ctx,
 	return queued;
 }
 
-static int quic_ctx_close_vmeth(void *obj)
+static int quic_ctx_close2_vmeth(void *obj, int fd)
 {
+	ARG_UNUSED(fd);
+
 	struct quic_context *ctx = obj;
 
 	if (!PART_OF_ARRAY(contexts, ctx)) {
@@ -2600,8 +2602,10 @@ static int quic_stream_setsockopt_ctx(void *obj, int level, int optname,
 	return 0;
 }
 
-static int quic_stream_close_vmeth(void *obj)
+static int quic_stream_close2_vmeth(void *obj, int fd)
 {
+	ARG_UNUSED(fd);
+
 	struct quic_stream *stream = obj;
 	struct quic_endpoint *ep;
 	int sock = stream->sock;
@@ -2794,7 +2798,7 @@ out:
 
 static const struct socket_op_vtable quic_ctx_fd_op_vtable = {
 	.fd_vtable = {
-		.close = quic_ctx_close_vmeth,
+		.close2 = quic_ctx_close2_vmeth,
 		.ioctl = quic_ioctl_vmeth,
 		.poll_prepare = quic_ctx_poll_prepare_vmeth,
 		.poll_update = quic_ctx_poll_update_vmeth,
@@ -2808,7 +2812,7 @@ static const struct socket_op_vtable quic_stream_fd_op_vtable = {
 	.fd_vtable = {
 		.read = quic_stream_read_vmeth,
 		.write = quic_stream_write_vmeth,
-		.close = quic_stream_close_vmeth,
+		.close2 = quic_stream_close2_vmeth,
 		.ioctl = quic_ioctl_vmeth,
 		.poll_prepare = quic_stream_poll_prepare_vmeth,
 		.poll_update = quic_stream_poll_update_vmeth,
