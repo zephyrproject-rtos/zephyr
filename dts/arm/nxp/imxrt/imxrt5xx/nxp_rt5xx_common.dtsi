@@ -117,6 +117,13 @@
 		compatible = "nxp,rstctl";
 		reg = <0x0 0x80>;
 		#reset-cells = <1>;
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		sysrststat: hwinfo@0 {
+			compatible = "nxp,rstctl-hwinfo";
+			reg = <0x0 0x4>;
+		};
 	};
 
 	clkctl0: clkctl@1000 {
