@@ -254,9 +254,9 @@ struct pm_state_constraints {
 	{								       \
 		.state = PM_STATE_DT_INIT(node_id),			       \
 		.substate_id = DT_PROP_OR(node_id, substate_id, 0),	       \
+		.pm_device_disabled = DT_PROP(node_id, zephyr_pm_device_disabled),    \
 		.min_residency_us = DT_PROP_OR(node_id, min_residency_us, 0),  \
 		.exit_latency_us = DT_PROP_OR(node_id, exit_latency_us, 0),    \
-		.pm_device_disabled = DT_PROP(node_id, zephyr_pm_device_disabled),    \
 	}
 
 /**
@@ -265,8 +265,11 @@ struct pm_state_constraints {
  *
  * @param node_id A node identifier with compatible zephyr,power-state
  */
-#define PM_STATE_DT_INIT(node_id) \
-	DT_ENUM_IDX(node_id, power_state_name)
+#ifdef __cplusplus
+#define PM_STATE_DT_INIT(node_id) ((enum pm_state)DT_ENUM_IDX(node_id, power_state_name))
+#else
+#define PM_STATE_DT_INIT(node_id) DT_ENUM_IDX(node_id, power_state_name)
+#endif
 
 /**
  * @brief Obtain number of CPU power states supported and enabled by the given
