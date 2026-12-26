@@ -9,28 +9,32 @@
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/sys/byteorder.h>
 
-#include "lr11xx.h"
+#include "lora_lr_hal.h"
 
 #include <zephyr/logging/log.h>
-LOG_MODULE_REGISTER(lr11xx_hal, CONFIG_LORA_LOG_LEVEL);
+LOG_MODULE_REGISTER(lora_lr_hal, CONFIG_LORA_LOG_LEVEL);
 
 /* Timing constants
  * Reset pulse = 100 uS from DS
  */
-#define LR11XX_RESET_PULSE_MS		1
-#define LR11XX_RESET_WAIT_MS		5
-#define LR11XX_BUSY_DEFAULT_TIMEOUT	1000
+#define LORA_LR_RESET_PULSE_MS		1
+#define LORA_LR_RESET_WAIT_MS		5
+/* Datasheet 4.4.1: CS low for at least 100 us to leave sleep */
+#define LR20XX_WAKEUP_CS_LOW_US		120
+#define LORA_LR_BUSY_DEFAULT_TIMEOUT_MS	1000
+/* Most commands release BUSY within a few tens of us */
+#define LORA_LR_BUSY_SPIN_US		200
+#define LORA_LR_SLEEP_WAIT_US		500
 
-static inline struct lr11xx_hal_data *get_hal_data(const struct device *dev)
+#define LORA_LR_STAT_SIZE(cfg) ((cfg)->generation == LORA_GEN_3 ? 1 : 2)
+
+int lora_lr_wait_busy(const struct device *dev, uint32_t timeout_ms)
 {
-	struct lr11xx_data *data = dev->data;
+	if (WAIT_FOR(!lora_lr_is_busy(dev), LORA_LR_BUSY_SPIN_US, k_sleep(K_USEC(5)))) {
+		return 0;
+	}
 
-	return &data->hal;
-}
-
-int lr11xx_hal_wait_busy(const struct device *dev, uint32_t timeout_ms)
-{
-	if (!WAIT_FOR(!lr11xx_hal_is_busy(dev),
+	if (!WAIT_FOR(!lora_lr_is_busy(dev),
 		      timeout_ms * 1000,
 		      k_msleep(1))) {
 		LOG_WRN("Busy timeout after %u ms", timeout_ms);
@@ -45,13 +49,14 @@ static int spi_transfer(const struct device *dev,
 			uint8_t *data, size_t data_len, bool read,
 			uint8_t hdr_read[6])
 {
-	const struct lr11xx_hal_config *config = dev->config;
+	const struct lora_lr_hal_config_parent *config_parent = dev->config;
+	const struct lora_lr_hal_config *config = &(config_parent->hal);
 	int ret;
 	/* Dummy buffers because some SPI drivers require a buffer
 	 * and won't take NULL for 'use zeroes'
 	 */
 	uint8_t *hdr_buf = (uint8_t [6]) {0};
-	uint8_t dum_buf;
+	uint8_t dum_buf[2];
 
 	if (hdr_read != NULL) {
 		hdr_buf = hdr_read;
@@ -74,7 +79,7 @@ static int spi_transfer(const struct device *dev,
 			return ret;
 		}
 
-		ret = lr11xx_hal_wait_busy(dev, LR11XX_BUSY_DEFAULT_TIMEOUT);
+		ret = lora_lr_wait_busy(dev, LORA_LR_BUSY_DEFAULT_TIMEOUT_MS);
 		if (ret != 0) {
 			return ret;
 		}
@@ -82,7 +87,7 @@ static int spi_transfer(const struct device *dev,
 		if (data_len > 0) {
 			struct spi_buf rx_bufs_rx[] = {
 				/* Stat1 buffer always present in the response */
-				{ .buf = &dum_buf, .len = 1 },
+				{ .buf = dum_buf, .len = LORA_LR_STAT_SIZE(config) },
 				{ .buf = data, .len = data_len },
 			};
 			rx_set.buffers = rx_bufs_rx;
@@ -109,9 +114,10 @@ static int spi_transfer(const struct device *dev,
 	return ret;
 }
 
-int lr11xx_hal_reset(const struct device *dev)
+int lora_lr_reset(const struct device *dev)
 {
-	const struct lr11xx_hal_config *config = dev->config;
+	const struct lora_lr_hal_config_parent *config_parent = dev->config;
+	const struct lora_lr_hal_config *config = &(config_parent->hal);
 	int ret;
 
 	if (!gpio_is_ready_dt(&config->reset)) {
@@ -126,7 +132,7 @@ int lr11xx_hal_reset(const struct device *dev)
 		return ret;
 	}
 
-	k_msleep(LR11XX_RESET_PULSE_MS);
+	k_msleep(LORA_LR_RESET_PULSE_MS);
 
 	/* Release reset */
 	ret = gpio_pin_set_dt(&config->reset, 0);
@@ -135,10 +141,10 @@ int lr11xx_hal_reset(const struct device *dev)
 		return ret;
 	}
 
-	k_msleep(LR11XX_RESET_WAIT_MS);
+	k_msleep(LORA_LR_RESET_WAIT_MS);
 
 	/* Wait for chip to be ready */
-	ret = lr11xx_hal_wait_busy(dev, LR11XX_BUSY_DEFAULT_TIMEOUT);
+	ret = lora_lr_wait_busy(dev, LORA_LR_BUSY_DEFAULT_TIMEOUT_MS);
 	if (ret < 0) {
 		return ret;
 	}
@@ -147,9 +153,10 @@ int lr11xx_hal_reset(const struct device *dev)
 	return 0;
 }
 
-bool lr11xx_hal_is_busy(const struct device *dev)
+bool lora_lr_is_busy(const struct device *dev)
 {
-	const struct lr11xx_hal_config *config = dev->config;
+	const struct lora_lr_hal_config_parent *config_parent = dev->config;
+	const struct lora_lr_hal_config *config = &(config_parent->hal);
 
 	return gpio_pin_get_dt(&config->busy) != 0;
 }
@@ -157,18 +164,20 @@ bool lr11xx_hal_is_busy(const struct device *dev)
 static void irq_isr(const struct device *gpio, struct gpio_callback *cb,
 		    uint32_t pins)
 {
-	struct lr11xx_hal_data *data = CONTAINER_OF(cb, struct lr11xx_hal_data, irq_cb);
+	struct lora_lr_hal_data *data = CONTAINER_OF(cb, struct lora_lr_hal_data, irq_cb);
 
 	if (data->irq_callback != NULL) {
 		data->irq_callback(data->dev);
 	}
 }
 
-int lr11xx_hal_set_irq_callback(const struct device *dev,
+int lora_lr_set_irq_callback(const struct device *dev,
 				void (*callback)(const struct device *dev))
 {
-	const struct lr11xx_hal_config *config = dev->config;
-	struct lr11xx_hal_data *data = get_hal_data(dev);
+	const struct lora_lr_hal_config_parent *config_parent = dev->config;
+	const struct lora_lr_hal_config *config = &(config_parent->hal);
+	struct lora_lr_hal_data_parent *data_parent = dev->data;
+	struct lora_lr_hal_data *data = &(data_parent->hal);
 	int ret;
 
 	data->irq_callback = callback;
@@ -184,16 +193,12 @@ int lr11xx_hal_set_irq_callback(const struct device *dev,
 	return ret;
 }
 
-void lr11xx_hal_irq_enable(const struct device *dev)
+int lora_lr_init(const struct device *dev)
 {
-	/* GPIO interrupts auto re-arm after being serviced, no action needed */
-	ARG_UNUSED(dev);
-}
-
-int lr11xx_hal_init(const struct device *dev)
-{
-	const struct lr11xx_hal_config *config = dev->config;
-	struct lr11xx_hal_data *data = get_hal_data(dev);
+	const struct lora_lr_hal_config_parent *config_parent = dev->config;
+	const struct lora_lr_hal_config *config = &(config_parent->hal);
+	struct lora_lr_hal_data_parent *data_parent = dev->data;
+	struct lora_lr_hal_data *data = &(data_parent->hal);
 	int ret;
 
 	/* Store device reference for callbacks */
@@ -251,10 +256,11 @@ int lr11xx_hal_init(const struct device *dev)
 	return 0;
 }
 
-int lr11xx_hal_wakeup(const struct device *dev)
+int lora_lr_wakeup(const struct device *dev)
 {
-	const struct lr11xx_hal_config *config = dev->config;
-	uint8_t buf[6] = { LR11XX_OPCODE(LR11XX_CMD_GET_STATUS), 0x00, 0x00, 0x00, 0x00 };
+	const struct lora_lr_hal_config_parent *config_parent = dev->config;
+	const struct lora_lr_hal_config *config = &(config_parent->hal);
+	uint8_t buf[6] = { LORA_LR_OPCODE(LORA_LR_CMD_GET_STATUS), 0x00, 0x00, 0x00, 0x00 };
 	struct spi_buf tx_buf = {
 		.buf = buf,
 		.len = sizeof(buf),
@@ -263,6 +269,7 @@ int lr11xx_hal_wakeup(const struct device *dev)
 		.buffers = &tx_buf,
 		.count = 1,
 	};
+	const struct spi_dt_spec *spi = &config->spi;
 	int ret;
 
 	/*
@@ -270,21 +277,25 @@ int lr11xx_hal_wakeup(const struct device *dev)
 	 * the chip from sleep. Use spi_write_dt() (TX-only) rather than
 	 * spi_transceive_dt() because we are not interested in the status yet.
 	 */
-	ret = spi_write_dt(&config->spi, &tx_set);
+	ret = spi_write_dt(spi, &tx_set);
 	if (ret < 0) {
 		LOG_ERR("Wakeup SPI failed: %d", ret);
 		return ret;
 	}
 
-	return lr11xx_hal_wait_busy(dev, LR11XX_BUSY_DEFAULT_TIMEOUT);
+	return lora_lr_wait_busy(dev, LORA_LR_BUSY_DEFAULT_TIMEOUT_MS);
 }
 
-int lr11xx_hal_write_cmd(const struct device *dev, uint16_t opcode, const uint8_t *data, size_t len)
+int lora_lr_write_cmd(const struct device *dev, uint16_t opcode, const uint8_t *data, size_t len)
 {
-	uint8_t hdr[2] = { LR11XX_OPCODE(opcode) };
+	const struct lora_lr_hal_config_parent *config_parent = dev->config;
+	const struct lora_lr_hal_config *config = &(config_parent->hal);
+	const uint16_t set_sleep_cmd = config->generation == LORA_GEN_4 ?
+		LR20XX_CMD_SET_SLEEP : LR11XX_CMD_SET_SLEEP;
+	uint8_t hdr[2] = { LORA_LR_OPCODE(opcode) };
 	int ret;
 
-	ret = lr11xx_hal_wait_busy(dev, LR11XX_BUSY_DEFAULT_TIMEOUT);
+	ret = lora_lr_wait_busy(dev, LORA_LR_BUSY_DEFAULT_TIMEOUT_MS);
 	if (ret < 0) {
 		return ret;
 	}
@@ -295,34 +306,32 @@ int lr11xx_hal_write_cmd(const struct device *dev, uint16_t opcode, const uint8_
 		return ret;
 	}
 
-	if (opcode == LR11XX_CMD_SET_SLEEP) {
+	if (opcode == set_sleep_cmd) {
 		/*
 		 * The chip needs time to fully enter sleep mode before the
 		 * next NSS falling edge can wake it up reliably.
 		 */
-		k_busy_wait(500);
+		k_sleep(K_USEC(LORA_LR_SLEEP_WAIT_US));
 		return ret;
 	}
 
-	ret = lr11xx_hal_wait_busy(dev, LR11XX_BUSY_DEFAULT_TIMEOUT);
+	ret = lora_lr_read_status(dev, hdr, NULL);
 
-	lr11xx_hal_read_status(dev, hdr, NULL);
-
-	if (LR11XX_STAT1_CMD_GET(hdr[0]) != LR11XX_STAT1_CMD_OK
-	    && LR11XX_STAT1_CMD_GET(hdr[0]) != LR11XX_STAT1_CMD_DAT
+	if (LORA_LR_STAT1_CMD_GET(hdr[0]) != LORA_LR_STAT1_CMD_OK
+	    && LORA_LR_STAT1_CMD_GET(hdr[0]) != LORA_LR_STAT1_CMD_DAT
 	    && ret == 0) {
-		ret = LR11XX_NOT_API_ERR(LR11XX_STAT1_CMD_GET(hdr[0]));
+		ret = LORA_LR_NOT_API_ERR(LORA_LR_STAT1_CMD_GET(hdr[0]));
 	}
 
 	return ret;
 }
 
-int lr11xx_hal_read_cmd(const struct device *dev, uint16_t opcode, uint8_t *data, size_t len)
+int lora_lr_read_cmd(const struct device *dev, uint16_t opcode, uint8_t *data, size_t len)
 {
-	uint8_t hdr[2] = { LR11XX_OPCODE(opcode) };
+	uint8_t hdr[2] = { LORA_LR_OPCODE(opcode) };
 	int ret;
 
-	ret = lr11xx_hal_wait_busy(dev, LR11XX_BUSY_DEFAULT_TIMEOUT);
+	ret = lora_lr_wait_busy(dev, LORA_LR_BUSY_DEFAULT_TIMEOUT_MS);
 	if (ret < 0) {
 		return ret;
 	}
@@ -336,13 +345,16 @@ int lr11xx_hal_read_cmd(const struct device *dev, uint16_t opcode, uint8_t *data
 	return 0;
 }
 
-int lr11xx_hal_read_status(const struct device *dev, uint8_t stats[2], uint32_t *irq_status)
+int lora_lr_status_cmd(const struct device *dev, uint16_t opcode, uint32_t param,
+		       uint8_t stats[2], uint32_t *irq_status)
 {
-	uint8_t hdr[6] = { LR11XX_OPCODE(LR11XX_CMD_GET_STATUS), 0x0, 0x0, 0x0, 0x0 };
+	uint8_t hdr[6] = { LORA_LR_OPCODE(opcode) };
 	uint8_t status[6];
 	int ret;
 
-	ret = lr11xx_hal_wait_busy(dev, LR11XX_BUSY_DEFAULT_TIMEOUT);
+	sys_put_be32(param, &hdr[2]);
+
+	ret = lora_lr_wait_busy(dev, LORA_LR_BUSY_DEFAULT_TIMEOUT_MS);
 	if (ret < 0) {
 		return ret;
 	}
@@ -365,14 +377,20 @@ int lr11xx_hal_read_status(const struct device *dev, uint8_t stats[2], uint32_t 
 	return 0;
 }
 
-int lr11xx_hal_write_buffer(const struct device *dev, const uint8_t *data, size_t len)
+int lora_lr_read_status(const struct device *dev, uint8_t stats[2], uint32_t *irq_status)
 {
-	__ASSERT_NO_MSG(len <= LR11XX_MAX_PAYLOAD_LEN);
+	return lora_lr_status_cmd(dev, LORA_LR_CMD_GET_STATUS, 0, stats, irq_status);
+}
 
-	uint8_t hdr[2] = { LR11XX_OPCODE(LR11XX_CMD_WRITE_BUFFER) };
+#ifdef CONFIG_LORA_LR11XX_NATIVE
+int lora_lr_write_buffer(const struct device *dev, const uint8_t *data, size_t len)
+{
+	__ASSERT_NO_MSG(len <= LORA_LR_MAX_PAYLOAD_LEN);
+
+	uint8_t hdr[2] = { LORA_LR_OPCODE(LR11XX_CMD_WRITE_BUFFER) };
 	int ret;
 
-	ret = lr11xx_hal_wait_busy(dev, LR11XX_BUSY_DEFAULT_TIMEOUT);
+	ret = lora_lr_wait_busy(dev, LORA_LR_BUSY_DEFAULT_TIMEOUT_MS);
 	if (ret < 0) {
 		return ret;
 	}
@@ -383,17 +401,17 @@ int lr11xx_hal_write_buffer(const struct device *dev, const uint8_t *data, size_
 		return ret;
 	}
 
-	return lr11xx_hal_wait_busy(dev, LR11XX_BUSY_DEFAULT_TIMEOUT);
+	return lora_lr_wait_busy(dev, LORA_LR_BUSY_DEFAULT_TIMEOUT_MS);
 }
 
-int lr11xx_hal_read_buffer(const struct device *dev, uint8_t offset, uint8_t *data, size_t len)
+int lora_lr_read_buffer(const struct device *dev, uint8_t offset, uint8_t *data, size_t len)
 {
-	__ASSERT_NO_MSG(len <= LR11XX_MAX_PAYLOAD_LEN);
+	__ASSERT_NO_MSG(len <= LORA_LR_MAX_PAYLOAD_LEN);
 
-	uint8_t hdr[4] = { LR11XX_OPCODE(LR11XX_CMD_READ_BUFFER), offset, (uint8_t)len };
+	uint8_t hdr[4] = { LORA_LR_OPCODE(LR11XX_CMD_READ_BUFFER), offset, (uint8_t)len };
 	int ret;
 
-	ret = lr11xx_hal_wait_busy(dev, LR11XX_BUSY_DEFAULT_TIMEOUT);
+	ret = lora_lr_wait_busy(dev, LORA_LR_BUSY_DEFAULT_TIMEOUT_MS);
 	if (ret < 0) {
 		return ret;
 	}
@@ -405,4 +423,11 @@ int lr11xx_hal_read_buffer(const struct device *dev, uint8_t offset, uint8_t *da
 	}
 
 	return 0;
+}
+#endif
+
+void lora_lr_irq_enable(const struct device *dev)
+{
+	/* GPIO interrupts auto re-arm after being serviced, no action needed */
+	ARG_UNUSED(dev);
 }
