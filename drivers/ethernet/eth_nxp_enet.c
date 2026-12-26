@@ -458,6 +458,8 @@ static int eth_nxp_enet_tx(const struct device *dev, struct net_pkt *pkt)
 	if (ret != kStatus_Success) {
 		LOG_ERR("ENET_SendFrame error: %d", ret);
 		ENET_ReclaimTxDescriptor(data->base, &data->enet_handle, RING_ID);
+		/* The frame was not queued, so no TX event gives its buffer back */
+		k_sem_give(&data->tx_buf_sem);
 		return -EIO;
 	}
 
