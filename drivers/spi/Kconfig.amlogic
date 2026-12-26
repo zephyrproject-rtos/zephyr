@@ -1,0 +1,16 @@
+# Copyright (c) 2026 Amlogic, Inc. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+config SPI_AMLOGIC_SPICC
+	bool "Amlogic SPICC SPI driver"
+	default y
+	depends on DT_HAS_AMLOGIC_SPICC_ENABLED
+	depends on CLOCK_CONTROL
+	select GPIO
+	select PINCTRL
+	help
+	  Enable interrupt-driven PIO transfers in controller mode.
+
+	  Native chip select supports up to 15 words per transfer.
+	  Configure cs-gpios in devicetree to keep chip select active
+	  across multiple bursts for longer transfers.
