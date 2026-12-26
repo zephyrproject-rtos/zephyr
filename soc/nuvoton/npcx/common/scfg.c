@@ -108,31 +108,46 @@ void npcx_pinctrl_i2c_port_sel(int controller, int port)
 
 void npcx_i2c_target_start_wk_enable(int controller, bool enable)
 {
-	struct glue_reg *const inst_glue = HAL_GLUE_INST();
+	const uintptr_t base_glue = npcx_scfg_cfg.base_glue;
+
+	/* Reject an out-of-range controller before it corrupts an unrelated bit */
+	if (controller < NPCX_SMB_WKUP_CTRL_FIRST || controller > NPCX_SMB_WKUP_CTRL_LAST) {
+		LOG_ERR("SMB controller %d has no wake-up bit mapping", controller);
+		return;
+	}
 
 	if (enable) {
-		/* Clear Start condition detection status */
-		inst_glue->SMB_SBD |= BIT(controller);
+		/* Clear Start condition detection status (W1C: write only this bit) */
+		NPCX_SMB_SBD(base_glue, controller) = BIT(NPCX_SMB_WKUP_BIT(controller));
 		/* Enable wake up event assertion */
-		inst_glue->SMB_EEN |= BIT(controller);
+		NPCX_SMB_EEN(base_glue, controller) |= BIT(NPCX_SMB_WKUP_BIT(controller));
 	} else {
 		/* Disable wake up event assertion */
-		inst_glue->SMB_EEN &= ~BIT(controller);
+		NPCX_SMB_EEN(base_glue, controller) &= ~BIT(NPCX_SMB_WKUP_BIT(controller));
 	}
 }
 
-void npcx_i2c_target_clear_detection_event(void)
+bool npcx_i2c_target_clear_detection_event(int controller)
 {
-	struct glue_reg *const inst_glue = HAL_GLUE_INST();
-	uint8_t een = inst_glue->SMB_EEN;
-	uint8_t sbd = inst_glue->SMB_SBD;
+	const uintptr_t base_glue = npcx_scfg_cfg.base_glue;
+	uint8_t bit;
 
-	/* Clear Start condition detection status */
-	for (uint8_t i = 0; i < 8; i++) {
-		if ((een & BIT(i)) != 0 && (sbd & BIT(i)) != 0) {
-			inst_glue->SMB_SBD |= BIT(i);
-		}
+	/* Reject an out-of-range controller before it reads an unrelated bit */
+	if (controller < NPCX_SMB_WKUP_CTRL_FIRST || controller > NPCX_SMB_WKUP_CTRL_LAST) {
+		return false;
 	}
+
+	/* Controllers sharing one MIWU input only own the wake when their own bit is set */
+	bit = BIT(NPCX_SMB_WKUP_BIT(controller));
+	if ((NPCX_SMB_EEN(base_glue, controller) & bit) == 0 ||
+	    (NPCX_SMB_SBD(base_glue, controller) & bit) == 0) {
+		return false;
+	}
+
+	/* Clear Start condition detection status (W1C: write only this bit) */
+	NPCX_SMB_SBD(base_glue, controller) = bit;
+
+	return true;
 }
 
 int npcx_pinctrl_flash_write_protect_set(void)

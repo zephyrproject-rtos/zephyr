@@ -103,10 +103,14 @@ void npcx_i3c_target_sel(uint8_t module, bool enable);
 void npcx_i2c_target_start_wk_enable(int controller, bool enable);
 
 /**
- * @brief Clear  wake up event detection status in target mode
+ * @brief Clear the wake up event detection status of one controller in target mode
  *
+ * @param controller i2c controller index
+ *
+ * @retval true This controller owned the wake up event and its status was cleared.
+ * @retval false The event does not belong to this controller, or the index is out of range.
  */
-void npcx_i2c_target_clear_detection_event(void);
+bool npcx_i2c_target_clear_detection_event(int controller);
 
 #ifdef __cplusplus
 }

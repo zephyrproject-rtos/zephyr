@@ -551,9 +551,30 @@ static int i2c_ctrl_proc_read_msg(const struct device *dev, struct i2c_msg *msg)
 static void i2c_ctrl_target_isr(const struct device *dev, uint8_t status)
 {
 	struct smb_reg *const inst = HAL_I2C_INSTANCE(dev);
+	const struct i2c_ctrl_config *const config = dev->config;
 	struct i2c_ctrl_data *const data = dev->data;
 	const struct i2c_target_callbacks *target_cb = NULL;
 	uint8_t val = 0;
+
+	/*
+	 * 'End of Busy': the module left the transaction, either because the address did
+	 * not match any target address or because our own transfer ended. The wake-up ISR
+	 * takes the PM lock on every Start condition, but SLVSTP is only reported after an
+	 * address match. Release the lock here when no transfer is in progress. A matched
+	 * transfer still releases it on SLVSTP or BER, handled below: a write ends with
+	 * EO_BUSY and SLVSTP together, and a read reaches EO_BUSY on the final NACK, before
+	 * the Stop condition.
+	 */
+	if (IS_BIT_SET(inst->SMBCTL1, NPCX_SMBCTL1_EOBINTE) &&
+	    IS_BIT_SET(inst->SMBCST3, NPCX_SMBCST3_EO_BUSY)) {
+		/* Clear EO_BUSY bit (W1C) */
+		inst->SMBCST3 = BIT(NPCX_SMBCST3_EO_BUSY);
+#ifdef CONFIG_PM
+		if (data->oper_state == NPCX_I2C_IDLE) {
+			i2c_npcx_pm_policy_state_lock_put(dev, I2C_PM_POLICY_STATE_FLAG_TGT);
+		}
+#endif /* CONFIG_PM */
+	}
 
 	/* A 'Bus Error' has been identified */
 	if (IS_BIT_SET(status, NPCX_SMBST_BER)) {
@@ -576,6 +597,9 @@ static void i2c_ctrl_target_isr(const struct device *dev, uint8_t status)
 		 * is reset above.
 		 */
 		inst->SMBCTL1 |= BIT(NPCX_SMBCTL1_NMINTE) | BIT(NPCX_SMBCTL1_INTEN);
+		if (IS_ENABLED(CONFIG_PM) && config->wakeup_source) {
+			inst->SMBCTL1 |= BIT(NPCX_SMBCTL1_EOBINTE);
+		}
 		/* End of transaction */
 		data->oper_state = NPCX_I2C_IDLE;
 
@@ -951,12 +975,16 @@ int npcx_i2c_ctrl_target_register(const struct device *i2c_dev,
 		i2c_tgt_mask &= ~BIT(addr_idx);
 	}
 
+	/*
+	 * Set the port index before marking the address slot: the wake-up ISR takes the
+	 * controller index from data->port once registered_target_mask is non-zero.
+	 */
+	data->port = port;
+
 	/* Mark the selected address slot */
 	atomic_set_bit(&data->registered_target_mask, avail_addr_slot);
 
 	i2c_ctrl_irq_enable(i2c_dev, 0);
-
-	data->port = port; /* Update the I2C port index */
 
 	/* Config new address */
 	reg_smbaddr = npcx_i2c_ctrl_target_get_reg_smbaddr(i2c_dev, avail_addr_slot);
@@ -984,6 +1012,8 @@ int npcx_i2c_ctrl_target_register(const struct device *i2c_dev,
 		npcx_i2c_target_start_wk_enable(idx_ctrl, true);
 		/* Enable start detect in IDLE */
 		inst->SMBCTL3 |= BIT(NPCX_SMBCTL3_IDL_START);
+		/* Release the wake-up PM lock when a Start is not followed by our address */
+		inst->SMBCTL1 |= BIT(NPCX_SMBCTL1_EOBINTE);
 		/* Enable SMB's MIWU interrupts */
 		npcx_miwu_irq_enable(&config->smb_wui);
 	}
@@ -1061,14 +1091,17 @@ int npcx_i2c_ctrl_target_unregister(const struct device *i2c_dev,
 		/* Reconfigure SMBCTL1 */
 		inst->SMBCTL1 |= BIT(NPCX_SMBCTL1_INTEN);
 
-		/* Disable irq of smb wake-up event */
-		if (IS_ENABLED(CONFIG_PM)) {
+		/*
+		 * Disable the smb wake-up event. Only this controller's SMB_EEN bit is
+		 * cleared; its MIWU input is left enabled because it might be shared with
+		 * another controller that still has a target registered. With the SMB_EEN
+		 * bit cleared, this controller no longer generates an event on that input.
+		 */
+		if (IS_ENABLED(CONFIG_PM) && config->wakeup_source) {
 			/* Disable SMB wake up detection */
 			npcx_i2c_target_start_wk_enable(idx_ctrl, false);
 			/* Disable start detect in IDLE */
 			inst->SMBCTL3 &= ~BIT(NPCX_SMBCTL3_IDL_START);
-			/* Disable SMB's MIWU interrupts */
-			npcx_miwu_irq_disable(&config->smb_wui);
 		}
 	}
 
@@ -1079,8 +1112,20 @@ int npcx_i2c_ctrl_target_unregister(const struct device *i2c_dev,
 
 static void i2c_target_wk_isr(const struct device *dev, struct npcx_wui *wui)
 {
-	/* Clear wake up detection event status */
-	npcx_i2c_target_clear_detection_event();
+	struct i2c_ctrl_data *const data = dev->data;
+
+	/*
+	 * Controllers sharing one MIWU input all run this ISR. A controller without a
+	 * registered target has its wake up event disabled, so skip it.
+	 */
+	if (atomic_get(&data->registered_target_mask) == (atomic_val_t)0) {
+		return;
+	}
+
+	/* Bail out unless this controller owns the wake up event, then clear it */
+	if (!npcx_i2c_target_clear_detection_event((data->port & 0xF0) >> 4)) {
+		return;
+	}
 
 	/*
 	 * Suspend-to-idle stops SMB module clocks (derived from APB2/APB3), which must remain

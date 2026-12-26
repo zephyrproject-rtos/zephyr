@@ -41,9 +41,15 @@ static inline uint32_t npcx_devalt_offset(uint32_t n)
 #define NPCX_WKEN_OFFSET(n)   (0x01e + (n * 2) + ((n < 5) ? 0 : 0x012))
 #define NPCX_WKINEN_OFFSET(n) (0x01f + (n * 2) + ((n < 5) ? 0 : 0x012))
 
-/* NPCK6 SMB wake-up: SMB1..SMB6 in SMB_SBD/SMB_EEN, SMB7..SMB9 in SMB_SBD1/SMB_EEN1 */
-#define NPCX_SMB_WKUP_REG_CTRL_CNT  6
-#define NPCX_SMB_WKUP_REG1_CTRL_CNT 3
+/*
+ * NPCK6 SMB wake-up: SMB1..SMB6 in SMB_SBD/SMB_EEN (bit = controller - 1),
+ * SMB7..SMB9 in SMB_SBD1/SMB_EEN1 (bit = controller - 7)
+ */
+#define NPCX_SMB_SBD_OFFSET(n)   (((n) < 7) ? 0x002 : 0x004)
+#define NPCX_SMB_EEN_OFFSET(n)   (((n) < 7) ? 0x003 : 0x005)
+#define NPCX_SMB_WKUP_BIT(n)     (((n) < 7) ? ((n) - 1) : ((n) - 7))
+#define NPCX_SMB_WKUP_CTRL_FIRST 1
+#define NPCX_SMB_WKUP_CTRL_LAST  9
 
 /* NPCK6 PMC multi-registers */
 #define NPCX_PWDWN_CTL_OFFSET(n) (((n) < 7) ? (0x007 + (n)) : (0x014 + ((n) - 7)))

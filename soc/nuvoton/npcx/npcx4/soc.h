@@ -25,6 +25,13 @@
 #define NPCX_WKST_OFFSET(n)		(0x006 + (n * 0x010))
 #define NPCX_WKINEN_OFFSET(n)		(0x007 + (n * 0x010))
 
+/* NPCX4 SMB wake-up: SMB0..SMB7 in one bank (SMB_SBD/SMB_EEN), bit = controller */
+#define NPCX_SMB_SBD_OFFSET(n)		0x002
+#define NPCX_SMB_EEN_OFFSET(n)		0x003
+#define NPCX_SMB_WKUP_BIT(n)		(n)
+#define NPCX_SMB_WKUP_CTRL_FIRST	0
+#define NPCX_SMB_WKUP_CTRL_LAST		7
+
 /* NPCX4 PMC multi-registers */
 #define NPCX_PWDWN_CTL_OFFSET(n)	(((n - 1) < 6) ? (0x008 + (n - 1)) : (0x01e + (n - 1)))
 
