@@ -65,6 +65,16 @@ device. An application can, however, decide when to disable or enable runtime
 power management for a device. This can be useful, for example, if an
 application wants a particular device to be always active.
 
+Disabling runtime PM on a child keeps a reference to its runtime-managed power
+domain even when the child is idle. Re-enabling runtime PM releases the reference.
+Disabling runtime PM on a power domain returns ``-EBUSY`` if a child still holds
+a reference. Re-enable any disabled children that hold references, and release
+outstanding child references before disabling the domain. Direct references to
+the domain do not prevent this switch. To switch modes on both a domain and its
+children, disable the domain first and re-enable it last.
+This does not prevent system-managed device power management from suspending the
+device.
+
 Design principles
 *****************
 

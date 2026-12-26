@@ -24,7 +24,7 @@
 	};
 
 	test_domain_balanced: test_domain_balanced {
-		compatible = "power-domain";
+		compatible = "test-device-pm";
 		#power-domain-cells = <0>;
 		status = "okay";
 	};
@@ -48,7 +48,7 @@
 	};
 
 	test_domain_resume_fail: test_domain_resume_fail {
-		compatible = "power-domain";
+		compatible = "test-device-pm";
 		#power-domain-cells = <0>;
 		status = "okay";
 	};

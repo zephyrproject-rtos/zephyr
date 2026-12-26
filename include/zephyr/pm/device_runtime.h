@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2015 Intel Corporation.
  * Copyright (c) 2021 Nordic Semiconductor ASA
+ * Copyright (c) 2026 NXP.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -25,7 +26,7 @@ extern "C" {
  * @brief Device Runtime Power Management API
  * @defgroup subsys_pm_device_runtime Device Runtime
  * @since 3.0
- * @version 1.0.0
+ * @version 1.0.1
  * @ingroup subsys_pm
  * @{
  */
@@ -50,6 +51,14 @@ int pm_device_runtime_auto_enable(const struct device *dev);
  * This function will enable runtime PM on the given device. If the device is
  * in #PM_DEVICE_STATE_ACTIVE state, the device will be suspended.
  *
+ * A power-domain reference held by pm_device_runtime_disable() is released
+ * after the device is suspended. If suspension or release fails, runtime PM
+ * stays disabled and the reference is retained. On release failure, the core
+ * attempts to restore the device's previous state.
+ *
+ * @note Quiesce device users and wait for outstanding runtime PM calls before
+ * re-enabling runtime PM.
+ *
  * @pre_kernel_ok
  *
  * @param dev Device instance.
@@ -65,23 +74,43 @@ int pm_device_runtime_enable(const struct device *dev);
 /**
  * @brief Disable device runtime PM
  *
- * If the device is currently suspended it will be resumed.
+ * If the device needs resuming, it will be resumed. For a device on a
+ * runtime-managed power domain, this function obtains a reference to the
+ * domain if needed before resuming the device. The reference is held until
+ * runtime PM is re-enabled on the device.
+ *
+ * If the operation fails, runtime PM remains enabled. The core attempts to
+ * release any newly acquired or unused domain reference; a failed release is
+ * retained for retry.
+ *
+ * @note To switch both a power domain and its children out of runtime PM,
+ * release the children's references to the domain before disabling it, then
+ * disable the children. Re-enable the children before re-enabling the domain.
+ * References taken directly on the domain do not prevent this switch.
  *
  * @pre_kernel_ok
  *
  * @param dev Device instance.
  *
  * @return 0 on success, negative errno value on failure.
+ * @retval -EAGAIN A power domain could not power on a device or runtime PM was
+ * disabled on the domain while a reference was being acquired.
+ * @retval -EBUSY A child holds or is acquiring a runtime PM reference to this power domain.
  * @retval -ENOTSUP Device does not support PM.
+ * @retval -EWOULDBLOCK The runtime-managed domain of an ISR-safe device is not ISR-safe.
  */
 int pm_device_runtime_disable(const struct device *dev);
 
 /**
  * @brief Resume a device based on usage count.
  *
- * This function will resume the device if the device is suspended (usage count
- * equal to 0). In case of a resume failure, usage count and device state will
- * be left unchanged. In all other cases, usage count will be incremented.
+ * If runtime PM is not enabled or not available, no reference is taken.
+ * Otherwise, the usage count is incremented on success. A suspended device
+ * is resumed even if its usage count is already nonzero. If resume fails,
+ * the usage count and device state are left unchanged.
+ *
+ * If releasing a power-domain reference after a failed resume also fails,
+ * the reference is retained for retry.
  *
  * If the device is still being suspended as a result of calling
  * pm_device_runtime_put_async(), this function will wait for the operation to
@@ -108,14 +137,17 @@ int pm_device_runtime_get(const struct device *dev);
  * state will be left unchanged. In all other cases, usage count will be
  * decremented (down to 0).
  *
+ * If the device is already suspended when its last reference is released,
+ * no suspend action is run, but the core still attempts to release any held
+ * power-domain reference.
+ *
  * @pre_kernel_ok
  *
  * @param dev Device instance.
  *
  * @return 0 on success (including when runtime PM is not enabled or not
  * available), negative errno value on failure.
- * @retval -EALREADY Device is already suspended (can only happen if get/put
- * calls are unbalanced).
+ * @retval -EALREADY No usage reference to release.
  *
  * @see pm_device_runtime_put_async()
  */
@@ -128,9 +160,13 @@ int pm_device_runtime_put(const struct device *dev);
  * required (usage count equal to 0). In all other cases, usage count will be
  * decremented (down to 0).
  *
- * @note Asynchronous operations are not supported when in pre-kernel mode. In
- * this case, the function will be blocking (equivalent to
- * pm_device_runtime_put()).
+ * If the device is already suspended when its last reference is released,
+ * no suspend action is run. For a regular device, the deferred operation
+ * still attempts to release any held power-domain reference.
+ *
+ * @note When asynchronous runtime PM is available, this function is equivalent
+ * to pm_device_runtime_put() for ISR-safe devices and in pre-kernel mode,
+ * and ignores @p delay in both cases.
  *
  * @pre_kernel_ok @async @isr_ok
  *
@@ -140,8 +176,8 @@ int pm_device_runtime_put(const struct device *dev);
  * @return 0 on success (including when runtime PM is not enabled or not
  * available), negative errno value on failure.
  * @retval -EBUSY Device is busy.
- * @retval -EALREADY Device is already suspended (can only happen if get/put
- * calls are unbalanced).
+ * @retval -EALREADY No usage reference to release.
+ * @retval -ENOSYS Asynchronous runtime PM support is disabled.
  *
  * @see pm_device_runtime_put()
  */

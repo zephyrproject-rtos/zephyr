@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2018 Intel Corporation.
+ * Copyright (c) 2026 NXP.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -92,9 +93,8 @@ int pm_device_action_run(const struct device *dev,
 	}
 
 	pm->state = action_target_state[action];
-	/* Power up flags are no longer relevant */
+	/* Runtime PM owns the domain reference independently of the power state. */
 	if (action == PM_DEVICE_ACTION_TURN_OFF) {
-		atomic_clear_bit(&pm->flags, PM_DEVICE_FLAG_PD_CLAIMED);
 		atomic_clear_bit(&pm->flags, PM_DEVICE_FLAG_TURN_ON_FAILED);
 	}
 
@@ -106,9 +106,15 @@ static int power_domain_add_or_remove(const struct device *dev,
 				      bool add)
 {
 #if defined(CONFIG_DEVICE_DEPS_DYNAMIC) && defined(CONFIG_PM_DEVICE_POWER_DOMAIN)
+	struct pm_device_base *pm = dev->pm_base;
 	device_handle_t *rv = domain->deps;
 	device_handle_t dev_handle = -1;
 	size_t i = 0, region = 0;
+	bool claimed = pm != NULL && atomic_test_bit(&pm->flags, PM_DEVICE_FLAG_PD_CLAIMED);
+
+	if (add && claimed && pm->domain != domain) {
+		return -EBUSY;
+	}
 
 	/*
 	 * Supported devices are stored as device handle and not
@@ -145,6 +151,9 @@ static int power_domain_add_or_remove(const struct device *dev,
 		/* Check if the device is already in the power domain */
 		if (rv[i] == dev_handle) {
 			if (add == false) {
+				if (claimed) {
+					return -EBUSY;
+				}
 				/* Remove the device from the power domain */
 				dev->pm_base->domain = NULL;
 				rv[i] = DEVICE_HANDLE_NULL;
