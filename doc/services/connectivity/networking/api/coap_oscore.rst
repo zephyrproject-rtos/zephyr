@@ -207,8 +207,12 @@ These parameters are typically established through:
 Security Considerations
 =======================
 
-1. **Sequence number overflow**: The sender sequence number (SSN) must not exceed 2^23-1
-   for AES-CCM-16-64-128. The uoscore library enforces this limit.
+1. **Sequence number overflow**: The sender sequence number (SSN) is limited by the AEAD
+   algorithm of the context (:rfc:`8613#section-7.2.1`). The uoscore library enforces this
+   limit. Once it is reached, requests for the context are rejected with 4.01
+   (Unauthorized), and notifications to its observers are dropped rather than sent
+   unprotected. A context added with :c:func:`coap_oscore_context_add` stays until the
+   application removes it and installs a new one.
 
 2. **Master secret protection**: Master secrets must be stored securely (e.g., in
    secure storage or derived from EDHOC).
