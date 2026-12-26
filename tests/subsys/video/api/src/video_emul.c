@@ -132,6 +132,23 @@ ZTEST(video_common, test_video_frmival)
 	}
 }
 
+ZTEST(video_common, test_video_frmival_zero)
+{
+	struct video_frmival before, after;
+	struct video_frmival zero_num = {.numerator = 0, .denominator = 30};
+	struct video_frmival zero_den = {.numerator = 1, .denominator = 0};
+
+	zexpect_ok(video_get_frmival(imager_dev, &before));
+
+	/* A zero numerator or denominator has no frame rate and must be rejected */
+	zexpect_equal(video_set_frmival(imager_dev, &zero_num), -EINVAL);
+	zexpect_equal(video_set_frmival(imager_dev, &zero_den), -EINVAL);
+
+	/* The rejected requests must not change the current frame interval */
+	zexpect_ok(video_get_frmival(imager_dev, &after));
+	zexpect_equal(video_frmival_nsec(&before), video_frmival_nsec(&after));
+}
+
 ZTEST(video_common, test_video_ctrl)
 {
 	struct video_control ctrl = {.id = VIDEO_CID_PRIVATE_BASE + 0x01, .val = 30};
