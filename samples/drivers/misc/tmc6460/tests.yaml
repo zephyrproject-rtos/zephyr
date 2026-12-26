@@ -28,4 +28,4 @@ tests:
     filter: dt_compat_enabled("adi,tmc6460")
     extra_args:
       - DTC_OVERLAY_FILE=uart.overlay
-      - EXTRA_CONF_FILE=overlay-uart.conf
+      - EXTRA_CONF_FILE=uart.conf
