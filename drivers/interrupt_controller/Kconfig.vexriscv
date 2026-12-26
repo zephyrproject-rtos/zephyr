@@ -1,0 +1,14 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config VEXRISCV_INTC
+	bool "VexRiscv external interrupt array"
+	default y
+	depends on DT_HAS_SPINALHDL_VEXRISCV_INTC_ENABLED
+	depends on RISCV_PRIVILEGED
+	depends on !RISCV_HAS_PLIC && !RISCV_HAS_CLIC && !RISCV_HAS_AIA
+	select MULTI_LEVEL_INTERRUPTS
+	select 2ND_LEVEL_INTERRUPTS
+	help
+	  Second level interrupt controller for the external interrupt array
+	  of a VexRiscv CPU, which is masked and read through custom CSRs.

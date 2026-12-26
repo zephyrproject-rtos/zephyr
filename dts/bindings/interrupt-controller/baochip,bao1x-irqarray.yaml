@@ -1,0 +1,25 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  A bank of sixteen interrupts of the Baochip bao1x. The peripherals of the SoC raise
+  their interrupts through twenty of these banks, each of which is one input of the
+  external interrupt array of the VexRiscv CPU. A bank latches each of its inputs until
+  the handler has run.
+
+compatible: "baochip,bao1x-irqarray"
+
+include: [base.yaml, interrupt-controller.yaml]
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  "#interrupt-cells":
+    const: 1
+
+interrupt-cells:
+  - irq
