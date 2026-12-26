@@ -1565,9 +1565,6 @@ int _external_auth_ind(ke_msg_id_t const msgid, void *param, ke_task_id_t const 
 	struct bflb_supp_ctx *ctx = &g_supp_ctx;
 	struct zep_drv_if_ctx *drv_if_ctx;
 	union wpa_event_data event;
-	uint8_t *bssid_copy;
-	uint8_t *ssid_copy;
-	size_t ssid_len;
 
 	ARG_UNUSED(msgid);
 	ARG_UNUSED(dest_id);
@@ -1582,27 +1579,14 @@ int _external_auth_ind(ke_msg_id_t const msgid, void *param, ke_task_id_t const 
 		return 0;
 	}
 
-	ssid_copy = os_zalloc(MAC_SSID_LEN);
-	bssid_copy = os_zalloc(ETH_ALEN);
-	if (ssid_copy == NULL || bssid_copy == NULL) {
-		LOG_ERR("Failed to allocate SSID/BSSID");
-		os_free(ssid_copy);
-		os_free(bssid_copy);
-		return -ENOMEM;
-	}
-
-	/* The event handler calls os_free() */
-	ssid_len = MIN(ind->ssid.length, MAC_SSID_LEN);
-	memcpy(ssid_copy, ind->ssid.array, ssid_len);
-	memcpy(bssid_copy, ind->bssid.array, ETH_ALEN);
-
 	wl80211_glb.authenticating = 1;
 
 	memset(&event, 0, sizeof(event));
 	event.external_auth.action = EXT_AUTH_START;
-	event.external_auth.bssid = bssid_copy;
-	event.external_auth.ssid = ssid_copy;
-	event.external_auth.ssid_len = ssid_len;
+	/* The wrapper copies both buffers before queueing the event. */
+	event.external_auth.bssid = (const uint8_t *)ind->bssid.array;
+	event.external_auth.ssid = ind->ssid.array;
+	event.external_auth.ssid_len = MIN(ind->ssid.length, MAC_SSID_LEN);
 	event.external_auth.key_mgmt_suite = ind->akm;
 
 	drv_if_ctx = ctx->supp_drv_if_ctx;
