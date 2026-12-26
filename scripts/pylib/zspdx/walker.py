@@ -71,7 +71,7 @@ ZEPHYR_DEPS_COMMENT = (
 # Matches a git repository URL of the form '<protocol><host>/<namespace>/<package>',
 # capturing the host type (e.g. "github"), the namespace and the package name.
 COMMON_GIT_URL_REGEX = (
-    r'((git@|http(s)?:\/\/)(?P<type>[\w\.@]+)(\.\w+)(\/|:))'
+    r'((ssh:\/\/([\w\.\-]+@)?|git@|http(s)?:\/\/)(?P<type>[\w\.@]+)(\.\w+)(\/|:))'
     r'(?P<namespace>[\w,\-,\_\/]+)\/(?P<package>[\w,\-,\_]+)(.git){0,1}((\/){0,1})$'
 )
 
@@ -206,6 +206,16 @@ class Walker:
         if not match:
             return None
         return match.group("type"), match.group("namespace"), match.group("package")
+
+    @staticmethod
+    def _module_url(module):
+        """Return the URL identifying a module in its build metadata entry.
+
+        The manifest URL ("url") is preferred over the checkout's own remote
+        ("remote"), which may be a local mirror or an SSH URL; None when neither is
+        known.
+        """
+        return module.get("url") or module.get("remote")
 
     def _build_purl(self, url, version=None):
         parsed = self._parse_git_url(url)
@@ -643,8 +653,7 @@ class Walker:
         for module in modules:
             module_name = module.get("name", None)
             module_path = module.get("path", None)
-            # west may record the module remote as either "remote" or "url"
-            module_url = module.get("remote") or module.get("url")
+            module_url = self._module_url(module)
             module_revision = module.get("revision", None)
 
             if not module_name:
@@ -741,7 +750,7 @@ class Walker:
         for module in modules:
             module_name = module.get("name", None)
             module_security = module.get("security", None)
-            module_url = module.get("remote") or module.get("url")
+            module_url = self._module_url(module)
             module_revision = module.get("revision", None)
 
             if not module_name:
