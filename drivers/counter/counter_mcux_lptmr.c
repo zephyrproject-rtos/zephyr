@@ -338,6 +338,10 @@ static int mcux_lptmr_set_top_value(const struct device *dev,
 	const struct mcux_lptmr_config *config = dev->config;
 	struct mcux_lptmr_data *data = dev->data;
 
+	if (config->free_running) {
+		return -ENOTSUP;
+	}
+
 	if (cfg->ticks == 0) {
 		return -EINVAL;
 	}
@@ -401,6 +405,11 @@ static uint32_t mcux_lptmr_get_pending_int(const struct device *dev)
 static uint32_t mcux_lptmr_get_top_value(const struct device *dev)
 {
 	const struct mcux_lptmr_config *config = dev->config;
+
+	/* In free-running mode the counter resets only on overflow. */
+	if (config->free_running) {
+		return config->info.max_top_value;
+	}
 
 	return (config->base->CMR & LPTMR_CMR_COMPARE_MASK) + 1U;
 }

@@ -14,6 +14,10 @@ config COUNTER_MCUX_LPTMR
 	help
 	  Enable support for the MCUX Low Power Timer (LPTMR).
 
+	  In free-running mode, TOP is fixed at the counter's maximum
+	  value. Setting TOP returns -ENOTSUP regardless of whether
+	  alarm support is enabled.
+
 config COUNTER_MCUX_LPTMR_ALARM
 	bool "LPTMR alarm support"
 	depends on COUNTER_MCUX_LPTMR
