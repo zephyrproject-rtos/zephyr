@@ -210,7 +210,7 @@ void arm_gic_irq_set_priority(unsigned int intid, unsigned int prio, uint32_t fl
 		return;
 	}
 #endif
-	uint32_t mask = BIT(intid & (GIC_NUM_INTR_PER_REG - 1));
+	uint32_t mask = (uint32_t)BIT(intid & (GIC_NUM_INTR_PER_REG - 1));
 	uint32_t idx = GIC_IS_ESPI(intid) ? ((intid - GIC_ESPI_START) / GIC_NUM_INTR_PER_REG)
 					  : (intid / GIC_NUM_INTR_PER_REG);
 	uint32_t shift;
@@ -228,9 +228,10 @@ void arm_gic_irq_set_priority(unsigned int intid, unsigned int prio, uint32_t fl
 
 	/* PRIORITYR registers provide byte access */
 	if (GIC_IS_ESPI(intid)) {
-		sys_write8(prio & GIC_PRI_MASK, IPRIORITYRnE(base, intid - GIC_ESPI_START));
+		sys_write8((uint8_t)(prio & GIC_PRI_MASK),
+			   IPRIORITYRnE(base, intid - GIC_ESPI_START));
 	} else {
-		sys_write8(prio & GIC_PRI_MASK, IPRIORITYR(base, intid));
+		sys_write8((uint8_t)(prio & GIC_PRI_MASK), IPRIORITYR(base, intid));
 	}
 
 	/* Interrupt type config */
@@ -266,7 +267,7 @@ void arm_gic_irq_enable(unsigned int intid)
 		return;
 	}
 #endif
-	uint32_t mask = BIT(intid & (GIC_NUM_INTR_PER_REG - 1));
+	uint32_t mask = (uint32_t)BIT(intid & (GIC_NUM_INTR_PER_REG - 1));
 	uint32_t idx = GIC_IS_ESPI(intid) ? ((intid - GIC_ESPI_START) / GIC_NUM_INTR_PER_REG)
 					  : (intid / GIC_NUM_INTR_PER_REG);
 
@@ -298,7 +299,7 @@ void arm_gic_irq_disable(unsigned int intid)
 		return;
 	}
 #endif
-	uint32_t mask = BIT(intid & (GIC_NUM_INTR_PER_REG - 1));
+	uint32_t mask = (uint32_t)BIT(intid & (GIC_NUM_INTR_PER_REG - 1));
 	uint32_t idx = GIC_IS_ESPI(intid) ? ((intid - GIC_ESPI_START) / GIC_NUM_INTR_PER_REG)
 					  : (intid / GIC_NUM_INTR_PER_REG);
 
@@ -319,7 +320,7 @@ bool arm_gic_irq_is_enabled(unsigned int intid)
 		return arm_gic_lpi_is_enabled(intid);
 	}
 #endif
-	uint32_t mask = BIT(intid & (GIC_NUM_INTR_PER_REG - 1));
+	uint32_t mask = (uint32_t)BIT(intid & (GIC_NUM_INTR_PER_REG - 1));
 	uint32_t idx = GIC_IS_ESPI(intid) ? ((intid - GIC_ESPI_START) / GIC_NUM_INTR_PER_REG)
 					  : (intid / GIC_NUM_INTR_PER_REG);
 	uint32_t val;
@@ -337,7 +338,7 @@ bool arm_gic_irq_is_pending(unsigned int intid)
 		return false;
 	}
 
-	uint32_t mask = BIT(intid & (GIC_NUM_INTR_PER_REG - 1));
+	uint32_t mask = (uint32_t)BIT(intid & (GIC_NUM_INTR_PER_REG - 1));
 	uint32_t idx = GIC_IS_ESPI(intid) ? ((intid - GIC_ESPI_START) / GIC_NUM_INTR_PER_REG)
 					  : (intid / GIC_NUM_INTR_PER_REG);
 	uint32_t val;
@@ -355,7 +356,7 @@ void arm_gic_irq_set_pending(unsigned int intid)
 		return;
 	}
 
-	uint32_t mask = BIT(intid & (GIC_NUM_INTR_PER_REG - 1));
+	uint32_t mask = (uint32_t)BIT(intid & (GIC_NUM_INTR_PER_REG - 1));
 	uint32_t idx = GIC_IS_ESPI(intid) ? ((intid - GIC_ESPI_START) / GIC_NUM_INTR_PER_REG)
 					  : (intid / GIC_NUM_INTR_PER_REG);
 
@@ -373,7 +374,7 @@ void arm_gic_irq_clear_pending(unsigned int intid)
 		return;
 	}
 
-	uint32_t mask = BIT(intid & (GIC_NUM_INTR_PER_REG - 1));
+	uint32_t mask = (uint32_t)BIT(intid & (GIC_NUM_INTR_PER_REG - 1));
 	uint32_t idx = GIC_IS_ESPI(intid) ? ((intid - GIC_ESPI_START) / GIC_NUM_INTR_PER_REG)
 					  : (intid / GIC_NUM_INTR_PER_REG);
 
@@ -386,10 +387,10 @@ void arm_gic_irq_clear_pending(unsigned int intid)
 
 unsigned int arm_gic_get_active(void)
 {
-	int intid;
+	unsigned int intid;
 
 	/* (Pending -> Active / AP) or (AP -> AP) */
-	intid = read_sysreg(ICC_IAR1_EL1);
+	intid = (unsigned int)read_sysreg(ICC_IAR1_EL1);
 
 	return intid;
 }

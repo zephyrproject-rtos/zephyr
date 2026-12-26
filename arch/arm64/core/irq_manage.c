@@ -45,7 +45,7 @@ void arch_irq_disable(unsigned int irq)
 
 int arch_irq_is_enabled(unsigned int irq)
 {
-	return arm_gic_irq_is_enabled(irq);
+	return arm_gic_irq_is_enabled(irq) ? 1 : 0;
 }
 
 #if defined(CONFIG_ARCH_HAS_IRQ_PENDING_OPS)

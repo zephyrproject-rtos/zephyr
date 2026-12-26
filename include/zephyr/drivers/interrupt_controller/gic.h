@@ -361,7 +361,7 @@
  * The values of individual interrupt and default has to be chosen
  * carefully if PMR and BPR based nesting and preemption has to be done.
  */
-#define GIC_INT_DEF_PRI_X4 0xa0a0a0a0
+#define GIC_INT_DEF_PRI_X4 0xa0a0a0a0U
 
 /** GIC special interrupt id */
 #define GIC_INTID_SPURIOUS 1023

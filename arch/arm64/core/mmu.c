@@ -132,7 +132,7 @@ static inline void dec_table_ref(uint64_t *table)
 {
 	int ref_unit = XLAT_REF_COUNT_UNIT;
 
-	table_usage(table, -ref_unit);
+	(void)table_usage(table, -ref_unit);
 }
 
 static inline bool is_table_unused(uint64_t *table)
@@ -193,12 +193,12 @@ static inline uint64_t *pte_desc_table(uint64_t desc)
 	return (uint64_t *)address;
 }
 
-static inline bool is_desc_block_aligned(uint64_t desc, unsigned int level_size)
+static inline bool is_desc_block_aligned(uint64_t desc, uint64_t level_size)
 {
 	bool aligned = (desc & PTE_PHYSADDR_MASK & (level_size - 1)) == 0;
 
 	if (!aligned) {
-		MMU_DEBUG("misaligned desc 0x%016llx for block size 0x%x\n",
+		MMU_DEBUG("misaligned desc 0x%016llx for block size 0x%llx\n",
 			  desc, level_size);
 	}
 
@@ -315,15 +315,15 @@ static uint64_t *expand_to_table(uint64_t *pte, unsigned int level)
 
 		stride_shift = LEVEL_TO_VA_SIZE_SHIFT(level + 1);
 		for (i = 0U; i < Ln_XLAT_NUM_ENTRIES; i++) {
-			table[i] = desc | (i << stride_shift);
+			table[i] = desc | ((uint64_t)i << stride_shift);
 		}
-		table_usage(table, Ln_XLAT_NUM_ENTRIES);
+		(void)table_usage(table, Ln_XLAT_NUM_ENTRIES);
 	} else {
 		/*
 		 * Adjust usage count for parent table's entry
 		 * that will no longer be free.
 		 */
-		table_usage(pte, 1);
+		(void)table_usage(pte, 1);
 	}
 
 	/* Link the new table in place of the pte it replaces */
@@ -392,7 +392,7 @@ static int set_mapping(uint64_t *top_table, uintptr_t virt, size_t size,
 
 		/* Adjust usage count for corresponding table */
 		if (is_free_desc(*pte)) {
-			table_usage(pte, 1);
+			(void)table_usage(pte, 1);
 		}
 		/* Create block/page descriptor */
 		set_pte_block_desc(pte, desc, level);
@@ -456,7 +456,7 @@ static bool del_mapping(uint64_t *table, uintptr_t virt, size_t size,
 
 		/* free this entry */
 		*pte = 0;
-		table_usage(pte, -1);
+		(void)table_usage(pte, -1);
 	}
 
 	return success;
@@ -1175,6 +1175,7 @@ static ALWAYS_INLINE void invalidate_boot_stack(void)
 	uintptr_t sp;
 	size_t i;
 
+	/* Read the stack pointer. */
 	__asm__ volatile("mov %0, sp" : "=r"(sp));
 
 	/* sp - 1: an empty stack has sp at its slot top, i.e. the next slot's base */
@@ -1279,7 +1280,7 @@ void z_arm64_mm_init(bool is_primary_core)
 {
 	unsigned int flags = 0U;
 
-	__ASSERT(GET_EL(read_currentel()) == MODE_EL1,
+	__ASSERT(get_current_el() == MODE_EL1,
 		 "Exception level not EL1, MMU not enabled!\n");
 
 	/* Ensure that MMU is already not enabled */
@@ -1447,9 +1448,10 @@ int arch_mem_unmap(void *addr, size_t size)
 int arch_page_phys_get(void *virt, uintptr_t *phys)
 {
 	uint64_t par;
-	int key;
+	unsigned int key;
 
 	key = arch_irq_lock();
+	/* Translate for an EL1 read, the result goes to PAR_EL1. */
 	__asm__ volatile ("at S1E1R, %0" : : "r" (virt));
 	barrier_isync_fence_full();
 	par = read_par_el1();

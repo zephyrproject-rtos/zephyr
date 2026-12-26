@@ -35,14 +35,17 @@ static ALWAYS_INLINE void arch_current_thread_set(struct k_thread *thread)
 #endif
 
 /* Note: keep in sync with `get_cpu` in arch/arm64/core/macro_priv.inc */
-static ALWAYS_INLINE _cpu_t *arch_curr_cpu(void)
+static ALWAYS_INLINE struct _cpu *arch_curr_cpu(void)
 {
-	return (_cpu_t *)(read_tpidrro_el0() & TPIDRROEL0_CURR_CPU);
+	return (struct _cpu *)(read_tpidrro_el0() & TPIDRROEL0_CURR_CPU);
 }
 
 static ALWAYS_INLINE int arch_exception_depth(void)
 {
-	return (read_tpidrro_el0() & TPIDRROEL0_EXC_DEPTH) / TPIDRROEL0_EXC_UNIT;
+	/* The depth is the most significant field of the register. */
+	uint64_t depth = read_tpidrro_el0() >> TPIDRROEL0_EXC_SHIFT;
+
+	return (int)depth;
 }
 
 static ALWAYS_INLINE uint32_t arch_proc_id(void)

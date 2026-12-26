@@ -36,6 +36,7 @@ static inline uint64_t arch_k_cycle_get_64(void)
 
 static ALWAYS_INLINE void arch_nop(void)
 {
+	/* Execute one instruction without effect */
 	__asm__ volatile("nop");
 }
 
