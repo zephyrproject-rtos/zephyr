@@ -178,7 +178,7 @@ __extension__ ({							\
 #define UNALIGNED_PUT(v, p)                                             \
 do {                                                                    \
 	struct __attribute__((__packed__)) {                            \
-		__typeof__(*p) __v;                                     \
+		__typeof__(*(p)) __v;                                   \
 	} *__p = (__typeof__(__p)) (p);                                 \
 	__p->__v = (v);                                                 \
 	compiler_barrier();                                             \
@@ -189,7 +189,7 @@ do {                                                                    \
 #define UNALIGNED_PUT(v, p)                                             \
 do {                                                                    \
 	struct __attribute__((__packed__)) {                            \
-		__typeof__(*p) __v;                                     \
+		__typeof__(*(p)) __v;                                   \
 	} *__p = (__typeof__(__p)) (p);                                 \
 	__p->__v = (v);                                               \
 } while (false)
@@ -603,11 +603,13 @@ do {                                                                    \
 	|| defined(CONFIG_ARCH_POSIX) /*&& (__x86_64 or __i*86 or __aarch64__)*/ \
 	|| defined(CONFIG_X86)
 
+/* The c modifier prints the constant without the prefix of an immediate operand */
 #define GEN_ABSOLUTE_SYM(name, value)               \
 	__asm__ __volatile__(".globl\t" #name "\n\t.equ\t" #name \
 		",%c0"                              \
 		"\n\t.type\t" #name ",@object" :  : "n"(value))
 
+/* The value is part of the assembly text: it can be anything that the assembler accepts */
 #define GEN_ABSOLUTE_SYM_KCONFIG(name, value)       \
 	__asm__ __volatile__(".globl\t" #name                    \
 		"\n\t.equ\t" #name "," #value       \
@@ -674,6 +676,7 @@ do {                                                                    \
 #endif
 
 #define compiler_barrier() do { \
+	/* Keep the compiler from moving memory accesses across this point */ \
 	__asm__ __volatile__ ("" ::: "memory"); \
 } while (false)
 
