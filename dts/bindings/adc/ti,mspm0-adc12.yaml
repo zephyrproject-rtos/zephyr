@@ -8,7 +8,7 @@ description: TI MSPM0 ADC12
 
 compatible: "ti,mspm0-adc12"
 
-include: [adc-controller.yaml, pinctrl-device.yaml]
+include: [adc-controller.yaml, pinctrl-device.yaml, "ti,mspm0-event.yaml"]
 
 properties:
   reg:
