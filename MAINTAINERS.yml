@@ -228,6 +228,7 @@ ADI Platforms:
     - boards/shields/eval*ardz/
     - boards/shields/mikroe_accel_click/
     - boards/shields/mikroe_accel22_click/
+    - boards/shields/mikroe_ad_swio_3_click/
     - boards/shields/mikroe_adac_click/
     - boards/shields/mikroe_iso_adc_2_click/
     - boards/shields/mikroe_surface_temp_2_click/

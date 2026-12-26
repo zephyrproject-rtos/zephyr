@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Analog Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Analog Devices AD74115H digital input
+
+  Child node of an "adi,ad74115h" node, used with the digital input logic and
+  the loop powered digital input channel functions. GPIO pin 0 is the
+  debounced output of the comparator, which compares the I/OP voltage with a
+  threshold. The pin is input only.
+
+compatible: "adi,ad74115h-din"
+
+include: gpio-controller.yaml
+
+properties:
+  ngpios:
+    required: true
+    const: 1
+
+  adi,digital-input-threshold-mode-fixed:
+    type: boolean
+    description: |
+      When not present, the threshold scales with AVDD:
+      V = AVDD * (code - 48) / 50, from -0.96 * AVDD to AVDD.
+      When present, the threshold is a fixed voltage:
+      V = 2.5 V * (code - 38) / 5, from -19 V to 30 V in 0.5 V steps.
+
+  adi,digital-input-threshold:
+    type: int
+    default: 73
+    description: |
+      Comparator threshold code, 0 to 98, see
+      adi,digital-input-threshold-mode-fixed. The default is the value the
+      device selects for the digital input functions, AVDD / 2.
+
+gpio-cells:
+  - pin
+  - flags

@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Analog Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+config MFD_AD74115H
+	bool "Analog Devices AD74115H software configurable I/O"
+	default y
+	depends on DT_HAS_ADI_AD74115H_ENABLED
+	depends on SPI
+	select CRC
+	help
+	  Enable the driver for the Analog Devices AD74115H single-channel
+	  software configurable input/output. Child drivers provide its
+	  functions.
