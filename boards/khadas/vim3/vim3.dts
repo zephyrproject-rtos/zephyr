@@ -60,6 +60,22 @@
 	status = "okay";
 };
 
+/* The NOR bus shares pads with the eMMC data bus. Enable it only when eMMC is unused. */
+&spifc {
+	pinctrl-0 = <&nor_pins &nor_hold_wp_pins>;
+	pinctrl-names = "default";
+	status = "disabled";
+
+	spi_nor: flash@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		spi-max-frequency = <DT_FREQ_M(20)>;
+		jedec-id = [ef 60 18];
+		size = <DT_SIZE_M(128)>;
+		status = "disabled";
+	};
+};
+
 &uart_ao {
 	pinctrl-0 = <&uart_ao_a_pins>;
 	pinctrl-names = "default";

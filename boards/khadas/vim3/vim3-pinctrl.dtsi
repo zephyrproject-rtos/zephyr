@@ -3,6 +3,19 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+&nor_hold_wp_pins {
+	group1 {
+		/* Keep the active-low HOLD and WP inputs inactive. */
+		bias-pull-up;
+	};
+};
+
+&nor_pins {
+	group1 {
+		bias-disable;
+	};
+};
+
 &uart_ao_a_pins {
 	group1 {
 		/* Keep UART TX/RX lines idle high when undriven. */
