@@ -65,6 +65,7 @@ static uint8_t sync_iso_handle_get(struct ll_sync_iso_set *sync);
 static uint8_t sync_iso_handle_to_index(uint8_t handle);
 static struct stream *sync_iso_stream_acquire(void);
 static uint16_t sync_iso_stream_handle_get(struct lll_sync_iso_stream *stream);
+static struct node_rx_pdu *sync_iso_create_cancel(struct ll_sync_iso_set *sync_iso);
 static void timeout_cleanup(struct ll_sync_iso_set *sync_iso);
 static void ticker_cb(uint32_t ticks_at_expire, uint32_t ticks_drift,
 		      uint32_t remainder, uint16_t lazy, uint8_t force,
@@ -177,10 +178,11 @@ uint8_t ll_big_sync_create(uint8_t big_handle, uint16_t sync_handle,
 	sync_iso->timeout = sync_timeout;
 	sync_iso->timeout_reload = 0U;
 	sync_iso->timeout_expire = 0U;
+	sync_iso->is_estab_generated = 0U;
 
 	/* Setup the periodic sync to establish ISO sync */
 	node_rx->hdr.link = link_sync_estab;
-	sync->iso.node_rx_estab = node_rx;
+	sync_iso->node_rx_estab = node_rx;
 	sync_iso->node_rx_lost.rx.hdr.link = link_sync_lost;
 
 	/* Initialize sync LLL context */
@@ -244,8 +246,6 @@ uint8_t ll_big_sync_terminate(uint8_t big_handle, void **rx)
 	static struct mayfly mfy = {0, 0, &link, NULL, lll_flush};
 
 	struct ll_sync_iso_set *sync_iso;
-	memq_link_t *link_sync_estab;
-	struct node_rx_pdu *node_rx;
 	memq_link_t *link_sync_lost;
 	struct ll_sync_set *sync;
 	struct k_sem sem;
@@ -257,38 +257,15 @@ uint8_t ll_big_sync_terminate(uint8_t big_handle, void **rx)
 		return BT_HCI_ERR_UNKNOWN_ADV_IDENTIFIER;
 	}
 
+	/* Cancel the synchronization if the BIGInfo has not been received.
+	 * Once it has been, the periodic advertising sync may be used to
+	 * create another BIG sync, which does not prevent terminating this one.
+	 */
 	sync = sync_iso->sync;
-	if (sync && sync->iso.sync_iso) {
-		struct node_rx_sync_iso *se;
-
-		if (sync->iso.sync_iso != sync_iso) {
-			return BT_HCI_ERR_CMD_DISALLOWED;
-		}
+	if ((sync != NULL) && (sync->iso.sync_iso == sync_iso)) {
 		sync->iso.sync_iso = NULL;
 
-		node_rx = sync->iso.node_rx_estab;
-		link_sync_estab = node_rx->hdr.link;
-		link_sync_lost = sync_iso->node_rx_lost.rx.hdr.link;
-
-		ll_rx_link_release(link_sync_lost);
-		ll_rx_link_release(link_sync_estab);
-		ll_rx_release(node_rx);
-
-		node_rx = (void *)&sync_iso->node_rx_lost;
-		node_rx->hdr.type = NODE_RX_TYPE_SYNC_ISO;
-		node_rx->hdr.handle = big_handle;
-
-		/* NOTE: Since NODE_RX_TYPE_SYNC_ISO is only generated from ULL
-		 *       context, pass ULL context as parameter.
-		 */
-		node_rx->rx_ftr.param = sync_iso;
-
-		/* NOTE: struct node_rx_lost has uint8_t member store the reason.
-		 */
-		se = (void *)node_rx->pdu;
-		se->status = BT_HCI_ERR_OP_CANCELLED_BY_HOST;
-
-		*rx = node_rx;
+		*rx = sync_iso_create_cancel(sync_iso);
 
 		return BT_HCI_ERR_SUCCESS;
 	}
@@ -313,6 +290,18 @@ uint8_t ll_big_sync_terminate(uint8_t big_handle, void **rx)
 
 	k_sem_take(&sem, K_FOREVER);
 	sync_iso->flush_sem = NULL;
+
+	/* BIGInfo has been received but the BIG Sync Established has not been
+	 * generated: the synchronization is still pending, generate the BIG
+	 * Sync Established with the reason that it was cancelled by the Host.
+	 * The ticker has been stopped and the done events of its radio events
+	 * have been processed, hence the flag will not change here.
+	 */
+	if (sync_iso->is_estab_generated == 0U) {
+		*rx = sync_iso_create_cancel(sync_iso);
+
+		return BT_HCI_ERR_SUCCESS;
+	}
 
 	/* Release resources */
 	ull_sync_iso_stream_release(sync_iso);
@@ -687,9 +676,6 @@ void ull_sync_iso_setup(struct ll_sync_iso_set *sync_iso,
 		lll->payload_count += lll->bn;
 	}
 
-	/* setup to use ISO create prepare function until sync established */
-	mfy_lll_prepare.fp = lll_sync_iso_create_prepare;
-
 	handle = sync_iso_handle_get(sync_iso);
 	ret = ticker_start(TICKER_INSTANCE_ID_CTLR, TICKER_USER_ID_ULL_HIGH,
 			   (TICKER_ID_SCAN_SYNC_ISO_BASE +
@@ -712,15 +698,20 @@ void ull_sync_iso_estab_done(struct node_rx_event_done *done)
 	struct node_rx_sync_iso *se;
 	struct node_rx_pdu *rx;
 
-	if (done->extra.trx_cnt || done->extra.estab_failed) {
-		/* Switch to normal prepare */
-		mfy_lll_prepare.fp = lll_sync_iso_prepare;
+	/* Get reference to ULL context */
+	sync_iso = CONTAINER_OF(done->param, struct ll_sync_iso_set, ull);
 
-		/* Get reference to ULL context */
-		sync_iso = CONTAINER_OF(done->param, struct ll_sync_iso_set, ull);
+	/* Generate the BIG Sync Established only once, an event prepared before
+	 * it was generated is not to use its rx node again.
+	 */
+	if ((sync_iso->is_estab_generated == 0U) &&
+	    ((done->extra.trx_cnt != 0U) || (done->extra.estab_failed != 0U))) {
+		/* Switch to normal prepare, refer to ticker_cb() */
+		sync_iso->is_estab_generated = 1U;
 
 		/* Prepare BIG Sync Established */
-		rx = (void *)sync_iso->sync->iso.node_rx_estab;
+		rx = sync_iso->node_rx_estab;
+		sync_iso->node_rx_estab = NULL;
 		rx->hdr.type = NODE_RX_TYPE_SYNC_ISO;
 		rx->hdr.handle = sync_iso_handle_get(sync_iso);
 		rx->rx_ftr.param = sync_iso;
@@ -945,6 +936,43 @@ static uint16_t sync_iso_stream_handle_get(struct lll_sync_iso_stream *stream)
 	return mem_index_get(stream, stream_pool, sizeof(*stream));
 }
 
+/* Release the resources allocated to generate the BIG Sync Established and the
+ * BIG Sync Lost, and return the BIG Sync Established that reports to the Host
+ * that it cancelled the synchronization.
+ */
+static struct node_rx_pdu *sync_iso_create_cancel(struct ll_sync_iso_set *sync_iso)
+{
+	memq_link_t *link_sync_estab;
+	memq_link_t *link_sync_lost;
+	struct node_rx_sync_iso *se;
+	struct node_rx_pdu *node_rx;
+
+	node_rx = sync_iso->node_rx_estab;
+	sync_iso->node_rx_estab = NULL;
+	link_sync_estab = node_rx->hdr.link;
+	link_sync_lost = sync_iso->node_rx_lost.rx.hdr.link;
+
+	ll_rx_link_release(link_sync_lost);
+	ll_rx_link_release(link_sync_estab);
+	ll_rx_release(node_rx);
+
+	node_rx = (void *)&sync_iso->node_rx_lost;
+	node_rx->hdr.type = NODE_RX_TYPE_SYNC_ISO;
+	node_rx->hdr.handle = sync_iso_handle_get(sync_iso);
+
+	/* NOTE: Since NODE_RX_TYPE_SYNC_ISO is only generated from ULL
+	 *       context, pass ULL context as parameter.
+	 */
+	node_rx->rx_ftr.param = sync_iso;
+
+	/* NOTE: struct node_rx_lost has uint8_t member store the reason.
+	 */
+	se = (void *)node_rx->pdu;
+	se->status = BT_HCI_ERR_OP_CANCELLED_BY_HOST;
+
+	return node_rx;
+}
+
 static void timeout_cleanup(struct ll_sync_iso_set *sync_iso)
 {
 	struct node_rx_pdu *rx;
@@ -954,7 +982,7 @@ static void timeout_cleanup(struct ll_sync_iso_set *sync_iso)
 	rx->hdr.handle = sync_iso_handle_get(sync_iso);
 	rx->rx_ftr.param = sync_iso;
 
-	if (mfy_lll_prepare.fp == lll_sync_iso_prepare) {
+	if (sync_iso->is_estab_generated != 0U) {
 		rx->hdr.type = NODE_RX_TYPE_SYNC_ISO_LOST;
 		*((uint8_t *)rx->pdu) = BT_HCI_ERR_CONN_TIMEOUT;
 	} else {
@@ -992,6 +1020,15 @@ static void ticker_cb(uint32_t ticks_at_expire, uint32_t ticks_drift,
 	p.force = force;
 	p.param = lll;
 	mfy_lll_prepare.param = &p;
+
+	/* Use ISO create prepare function until the BIG Sync Established has
+	 * been generated. The mayfly is shared by all the ISO sync sets.
+	 */
+	if (sync_iso->is_estab_generated != 0U) {
+		mfy_lll_prepare.fp = lll_sync_iso_prepare;
+	} else {
+		mfy_lll_prepare.fp = lll_sync_iso_create_prepare;
+	}
 
 	/* Kick LLL prepare */
 	ret = mayfly_enqueue(TICKER_USER_ID_ULL_HIGH, TICKER_USER_ID_LLL, 0U,

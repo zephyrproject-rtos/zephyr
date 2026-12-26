@@ -82,8 +82,6 @@ struct ll_sync_set {
 
 #if defined(CONFIG_BT_CTLR_SYNC_ISO)
 	struct {
-		struct node_rx_pdu *node_rx_estab;
-
 		/* Non-Null when creating sync, reset in ISR context on
 		 * synchronisation state and checked in Thread context when
 		 * cancelling sync create, hence the volatile keyword.
@@ -129,6 +127,17 @@ struct ll_sync_iso_set {
 	uint16_t volatile timeout_reload; /* Non-zero when sync established */
 	uint16_t timeout_expire; /* timeout countdown */
 	uint8_t big_handle;
+
+	/* Set when the BIG Sync Established has been generated, checked in
+	 * Thread context when terminating the sync after its ticker has been
+	 * stopped.
+	 */
+	uint8_t is_estab_generated: 1;
+
+	/* node rx to generate the BIG Sync Established, NULL once it has been
+	 * used or released.
+	 */
+	struct node_rx_pdu *node_rx_estab;
 
 	/* Encryption */
 	uint8_t gltk[16];
