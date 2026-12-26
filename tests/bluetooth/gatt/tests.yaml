@@ -58,3 +58,20 @@ tests:
     tags:
       - bluetooth
       - gatt
+  bluetooth.gatt.deferred_init:
+    filter: CONFIG_BT_GATT_CACHING and CONFIG_MBEDTLS_PSA_CRYPTO_C
+    extra_args:
+      - EXTRA_DTC_OVERLAY_FILE="test.overlay"
+      - EXTRA_CONF_FILE="prj_psa_memory_leak.conf"
+    extra_configs:
+      - CONFIG_PSA_CRYPTO_PROVIDER_MBEDTLS=y
+      - CONFIG_MBEDTLS_INIT=n
+      - CONFIG_MBEDTLS_ENABLE_HEAP=n
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim
+    tags:
+      - bluetooth
+      - gatt

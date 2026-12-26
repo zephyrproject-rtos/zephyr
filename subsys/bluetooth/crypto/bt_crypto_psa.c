@@ -23,6 +23,12 @@ int bt_crypto_aes_cmac(const uint8_t *key, const uint8_t *in, size_t len, uint8_
 	size_t out_size;
 	psa_status_t status, destroy_status;
 
+	status = psa_crypto_init();
+	if (status != PSA_SUCCESS) {
+		LOG_ERR("psa_crypto_init() failed %d", status);
+		return -EIO;
+	}
+
 	psa_set_key_type(&key_attr, PSA_KEY_TYPE_AES);
 	psa_set_key_bits(&key_attr, 128);
 	psa_set_key_usage_flags(&key_attr, PSA_KEY_USAGE_SIGN_MESSAGE |
