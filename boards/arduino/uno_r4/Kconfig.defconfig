@@ -1,0 +1,16 @@
+# Copyright (c) 2026 Tristen Pierson <tpierson@electrohire.com>
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_ARDUINO_UNO_R4
+
+if BT && BOARD_REVISION = "wifi"
+
+# The ESP32-S3 reports HCI_Host_Buffer_Size as unsupported, and the
+# host treats that status as fatal during bring-up, so the HCI UART
+# transport must not attempt ACL flow control negotiation.
+config BT_HCI_ACL_FLOW_CONTROL
+	default n
+
+endif # BT && BOARD_REVISION = "wifi"
+
+endif # BOARD_ARDUINO_UNO_R4
