@@ -640,6 +640,11 @@ Other notable changes
     memory-mapped RAM and as the external memory of the shared multi-heap, see
     :dtcompatible:`raspberrypi,rp2350-qmi-psram`. It stays accessible after flash writes.
 
+  * Threads can be created with the CPU mask of the thread that created them by instead of
+    being allowed on all CPUs, with :kconfig:option:`CONFIG_SCHED_CPU_MASK_DEFAULT_INHERIT`. A
+    thread's mask can be widened with :c:func:`k_thread_cpu_mask_enable` while it is not runnable
+    (before it is started, or while it is blocked or suspended).
+
 * NXP
 
   * RW610 and RW612 SoC clock initialization now applies SVC voltage and

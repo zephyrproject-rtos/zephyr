@@ -116,6 +116,19 @@ explicitly allowed to run on them.  This option cannot be combined with
 :kconfig:option:`CONFIG_SCHED_CPU_MASK_PIN_ONLY`, which already pins
 threads to a single CPU.
 
+If :kconfig:option:`CONFIG_SCHED_CPU_MASK_DEFAULT_INHERIT` is enabled, new
+threads instead start with the same CPUs enabled in their mask as the thread
+that created them. This keeps a thread that is restricted to a set of CPUs,
+such as a user thread, from creating threads with wider masks.
+Idle threads are not affected by this config.
+Take care when using this config option along with other options that change
+the default mask of a thread, as child threads will now inherit the parent's
+mask instead of following the default mask.
+A thread can still run on other CPUs after :c:func:`k_thread_cpu_mask_enable`,
+:c:func:`k_thread_cpu_mask_enable_all`, or :c:func:`k_thread_cpu_pin` is called
+on them while they are prevented from running (before being started, or while
+blocked or suspended).
+
 Calling
 :c:func:`k_thread_cpu_mask_disable` with a particular CPU ID will prevent
 that thread from running on that CPU in the future.  Likewise
