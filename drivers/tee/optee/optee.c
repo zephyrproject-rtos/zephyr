@@ -807,7 +807,7 @@ static int optee_open_session(const struct device *dev, struct tee_open_session_
 		goto out;
 	}
 
-	rc = msg_param_to_param(param, num_param, marg->params);
+	rc = msg_param_to_param(param, num_param, marg->params + 2);
 	if (rc) {
 		arg->ret = TEEC_ERROR_COMMUNICATION;
 		arg->ret_origin = TEEC_ORIGIN_COMMS;

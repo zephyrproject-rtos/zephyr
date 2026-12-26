@@ -271,8 +271,9 @@ void normal_call(unsigned long a0, unsigned long a1, unsigned long a2, unsigned 
 	case 1:
 		zassert_equal(a0, 0x32000003, "%s failed with ret %lx", __func__, a0);
 		res->a0 = OPTEE_SMC_RETURN_RPC_PREFIX | OPTEE_SMC_RPC_FUNC_FREE;
-		res->a1 = a1;
-		res->a2 = a2;
+		/* The buffer cookie from the alloc reply */
+		res->a1 = a4;
+		res->a2 = a5;
 		res->a3 = a3;
 		res->a4 = a4;
 		res->a5 = a5;
@@ -378,6 +379,148 @@ static void u64_to_regs(uint64_t val, unsigned long *reg0, unsigned long *reg1)
 {
 	*reg0 = val >> 32;
 	*reg1 = val;
+}
+
+static void open_session_call(unsigned long a0, unsigned long a1, unsigned long a2,
+			      unsigned long a3, unsigned long a4, unsigned long a5,
+			      unsigned long a6, unsigned long a7, struct arm_smccc_res *res)
+{
+	struct optee_msg_arg *arg = (struct optee_msg_arg *)regs_to_u64(a1, a2);
+	/* The caller's parameters follow the two meta parameters */
+	struct optee_msg_param *p = arg->params + 2;
+	const uint8_t ta_uuid[TEE_UUID_LEN] = { 111 };
+
+	zassert_equal(arg->cmd, OPTEE_MSG_CMD_OPEN_SESSION, "Wrong cmd %u", arg->cmd);
+	zassert_equal(arg->num_params, 6, "Wrong num_params %u", arg->num_params);
+
+	zassert_equal(arg->params[0].attr, OPTEE_MSG_ATTR_TYPE_VALUE_INPUT | OPTEE_MSG_ATTR_META,
+		      "Wrong TA UUID attr");
+	zassert_mem_equal(&arg->params[0].u.value, ta_uuid, TEE_UUID_LEN, "Wrong TA UUID");
+	zassert_equal(arg->params[1].attr, OPTEE_MSG_ATTR_TYPE_VALUE_INPUT | OPTEE_MSG_ATTR_META,
+		      "Wrong client attr");
+	zassert_equal(arg->params[1].u.value.c, TEEC_LOGIN_USER, "Wrong login");
+
+	zassert_equal(p[0].attr, OPTEE_MSG_ATTR_TYPE_VALUE_INPUT, "Wrong attr 0");
+	zassert_equal(p[0].u.value.a, 1, "Wrong input a");
+	zassert_equal(p[0].u.value.b, 2, "Wrong input b");
+	zassert_equal(p[0].u.value.c, 3, "Wrong input c");
+
+	zassert_equal(p[1].attr, OPTEE_MSG_ATTR_TYPE_VALUE_OUTPUT, "Wrong attr 1");
+	p[1].u.value.a = 5555;
+	p[1].u.value.b = 6666;
+	p[1].u.value.c = 7777;
+
+	zassert_equal(p[2].attr, OPTEE_MSG_ATTR_TYPE_VALUE_INOUT, "Wrong attr 2");
+	zassert_equal(p[2].u.value.a, 3333, "Wrong inout a");
+	p[2].u.value.a = 4444;
+
+	zassert_equal(p[3].attr, OPTEE_MSG_ATTR_TYPE_RMEM_INOUT, "Wrong attr 3");
+	zassert_equal(p[3].u.rmem.offs, 16, "Wrong memref offset");
+	zassert_equal(p[3].u.rmem.size, 64, "Wrong memref size");
+	zassert_equal(p[3].u.rmem.shm_ref, 0x1000, "Wrong memref shm_ref");
+	/* The TA used only part of the buffer */
+	p[3].u.rmem.size = 8;
+
+	arg->ret = TEEC_SUCCESS;
+	arg->ret_origin = TEEC_ORIGIN_TRUSTED_APP;
+	arg->session = 7;
+	res->a0 = OPTEE_SMC_RETURN_OK;
+}
+
+ZTEST(optee_test_suite, test_open_session_params)
+{
+	int ret;
+	uint32_t session_id;
+	struct tee_open_session_arg arg = {};
+	struct tee_param param[4] = {
+		{ .attr = TEE_PARAM_ATTR_TYPE_VALUE_INPUT, .a = 1, .b = 2, .c = 3 },
+		{ .attr = TEE_PARAM_ATTR_TYPE_VALUE_OUTPUT },
+		{ .attr = TEE_PARAM_ATTR_TYPE_VALUE_INOUT, .a = 3333 },
+		/* a = offset, b = size, c = shared memory reference */
+		{ .attr = TEE_PARAM_ATTR_TYPE_MEMREF_INOUT, .a = 16, .b = 64, .c = 0x1000 },
+	};
+	const struct device *const dev = DEVICE_DT_GET_ONE(linaro_optee_tz);
+
+	zassert_not_null(dev, "Unable to get dev");
+
+	t_call.pending = 1;
+	t_call.num = 0;
+	t_call.smc_cb = open_session_call;
+
+	arg.uuid[0] = 111;
+	arg.clnt_login = TEEC_LOGIN_USER;
+	ret = tee_open_session(dev, &arg, ARRAY_SIZE(param), param, &session_id);
+	zassert_ok(ret, "tee_open_session failed with code %d", ret);
+	zassert_equal(session_id, 7, "Wrong session %u", session_id);
+	zassert_equal(arg.ret, TEEC_SUCCESS, "Wrong ret %u", arg.ret);
+	zassert_equal(arg.ret_origin, TEEC_ORIGIN_TRUSTED_APP, "Wrong origin %u",
+		      arg.ret_origin);
+
+	zassert_equal(param[0].attr, TEE_PARAM_ATTR_TYPE_VALUE_INPUT, "Wrong attr 0");
+	zassert_equal(param[0].a, 1, "Input a changed");
+	zassert_equal(param[0].b, 2, "Input b changed");
+	zassert_equal(param[0].c, 3, "Input c changed");
+
+	zassert_equal(param[1].attr, TEE_PARAM_ATTR_TYPE_VALUE_OUTPUT, "Wrong attr 1");
+	zassert_equal(param[1].a, 5555, "Wrong output a");
+	zassert_equal(param[1].b, 6666, "Wrong output b");
+	zassert_equal(param[1].c, 7777, "Wrong output c");
+
+	zassert_equal(param[2].attr, TEE_PARAM_ATTR_TYPE_VALUE_INOUT, "Wrong attr 2");
+	zassert_equal(param[2].a, 4444, "Wrong inout a");
+
+	zassert_equal(param[3].attr, TEE_PARAM_ATTR_TYPE_MEMREF_INOUT, "Wrong attr 3");
+	zassert_equal(param[3].a, 16, "Wrong memref offset");
+	zassert_equal(param[3].b, 8, "Wrong memref size");
+	zassert_equal(param[3].c, 0x1000, "Wrong memref shm_ref");
+
+	t_call.smc_cb = fast_call;
+	ret = tee_close_session(dev, session_id);
+	zassert_ok(ret, "close_session failed with code %d", ret);
+	t_call.pending = 0;
+}
+
+static void open_session_bad_param_call(unsigned long a0, unsigned long a1, unsigned long a2,
+					unsigned long a3, unsigned long a4, unsigned long a5,
+					unsigned long a6, unsigned long a7,
+					struct arm_smccc_res *res)
+{
+	struct optee_msg_arg *arg = (struct optee_msg_arg *)regs_to_u64(a1, a2);
+
+	if (arg->cmd == OPTEE_MSG_CMD_CLOSE_SESSION) {
+		zassert_equal(arg->session, 7, "Wrong session %u", arg->session);
+		t_call.num++;
+	} else {
+		zassert_equal(arg->cmd, OPTEE_MSG_CMD_OPEN_SESSION, "Wrong cmd %u", arg->cmd);
+		/* Not a parameter type */
+		arg->params[2].attr = OPTEE_MSG_ATTR_TYPE_MASK;
+		arg->ret = TEEC_SUCCESS;
+		arg->session = 7;
+	}
+
+	res->a0 = OPTEE_SMC_RETURN_OK;
+}
+
+ZTEST(optee_test_suite, test_open_session_bad_param)
+{
+	int ret;
+	uint32_t session_id;
+	struct tee_open_session_arg arg = {};
+	struct tee_param param = { .attr = TEE_PARAM_ATTR_TYPE_VALUE_OUTPUT };
+	const struct device *const dev = DEVICE_DT_GET_ONE(linaro_optee_tz);
+
+	zassert_not_null(dev, "Unable to get dev");
+
+	t_call.pending = 1;
+	t_call.num = 0;
+	t_call.smc_cb = open_session_bad_param_call;
+
+	ret = tee_open_session(dev, &arg, 1, &param, &session_id);
+	zassert_equal(ret, -EINVAL, "Wrong return %d", ret);
+	zassert_equal(arg.ret, TEEC_ERROR_COMMUNICATION, "Wrong ret %u", arg.ret);
+	zassert_equal(arg.ret_origin, TEEC_ORIGIN_COMMS, "Wrong origin %u", arg.ret_origin);
+	zassert_equal(t_call.num, 1, "Session closed %d times", t_call.num);
+	t_call.pending = 0;
 }
 
 uint64_t g_shm_ref;
