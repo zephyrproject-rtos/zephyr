@@ -44,6 +44,8 @@ audio transmission.
 
 When the SCO connection is established, the application will initialize the codec and pcm interface
 for voice streaming if the codec and pcm configurations are available.
+If an I2S transmit stream underruns, the application attempts to recover it when the next audio
+block arrives.
 
 The HFP application requires the following optional configuration options:
 The codec depends on the devicetree alias named ``i2s-rx0`` and ``i2s-tx0``.
