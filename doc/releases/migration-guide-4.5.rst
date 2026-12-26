@@ -3018,6 +3018,12 @@ MCUboot
 MCUmgr
 ======
 
+* When :kconfig:option:`CONFIG_THREAD_NAME` is disabled, the OS management taskstat command
+  now names threads by their index instead of their priority by default, so that each thread
+  gets a unique key in the response. Select
+  :kconfig:option:`CONFIG_MCUMGR_GRP_OS_TASKSTAT_USE_THREAD_PRIO_FOR_NAME` to keep the old
+  behaviour.
+
 * ``CONFIG_MCUMGR_GRP_OS_INFO_HARDWARE_INFO_SHORT_HARDWARE_PLATFORM`` has been removed. The
   :ref:`mcumgr_os_application_info` command now always reports the board target as hardware
   platform; the pre-4.3 board and board revision output is no longer available.
