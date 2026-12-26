@@ -1,0 +1,18 @@
+/*
+ * Copyright (c) 2026 Intel Corporation
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include "intel_adsp_iss.dtsi"
+
+/ {
+	model = "Intel NVL HiFi5 core ISS";
+
+	iss_boot: memory@fe000000 {
+		reg = <0xfe000000 DT_SIZE_M(1)>;
+		device_type = "memory";
+	};
+};
