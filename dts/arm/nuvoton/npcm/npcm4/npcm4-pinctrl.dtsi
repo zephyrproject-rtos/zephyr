@@ -450,6 +450,67 @@
 		};
 	};
 
+	/* Tachometer interfaces */
+	/omit-if-no-ref/ tach0_gpio83: periph-tach0 {
+		tach {
+			pinmux = <&pin_gpio83_ta0>;
+		};
+	};
+
+	/omit-if-no-ref/ tach1_gpio05: periph-tach1 {
+		tach {
+			pinmux = <&pin_gpio05_ta1>;
+		};
+	};
+
+	/omit-if-no-ref/ tach2_gpio37: periph-tach2 {
+		tach {
+			pinmux = <&pin_gpio37_ta2>;
+		};
+	};
+
+	/omit-if-no-ref/ tach3_gpio81: periph-tach3 {
+		tach {
+			pinmux = <&pin_gpio81_ta3>;
+		};
+	};
+
+	/omit-if-no-ref/ tach4_gpioa1: periph-tach4 {
+		tach {
+			pinmux = <&pin_gpioa1_ta4>;
+		};
+	};
+
+	/omit-if-no-ref/ tach5_gpioa4: periph-tach5 {
+		tach {
+			pinmux = <&pin_gpioa4_ta5>;
+		};
+	};
+
+	/omit-if-no-ref/ tach6_gpioa6: periph-tach6 {
+		tach {
+			pinmux = <&pin_gpioa6_ta6>;
+		};
+	};
+
+	/omit-if-no-ref/ tach7_gpio01: periph-tach7 {
+		tach {
+			pinmux = <&pin_gpio01_ta7>;
+		};
+	};
+
+	/omit-if-no-ref/ tach8_gpio03: periph-tach8 {
+		tach {
+			pinmux = <&pin_gpio03_ta8>;
+		};
+	};
+
+	/omit-if-no-ref/ tach9_gpio07: periph-tach9 {
+		tach {
+			pinmux = <&pin_gpio07_ta9>;
+		};
+	};
+
 	/* USB interfaces */
 	/omit-if-no-ref/ usbdphy_en_clk_external: periph-usbd-phy {
 		clk {

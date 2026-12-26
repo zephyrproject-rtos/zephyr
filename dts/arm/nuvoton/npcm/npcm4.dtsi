@@ -138,6 +138,12 @@
 		dsadc: adc@400d1100 {
 			channel-count = <24>;
 		};
+
+		/* The TA input pin of this module is fixed */
+		tach3: tach@400e5000 {
+			pinctrl-0 = <&tach3_gpio81>;
+			pinctrl-names = "default";
+		};
 	};
 
 	soc-if {};
