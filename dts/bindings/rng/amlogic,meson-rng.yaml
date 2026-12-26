@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+description: Amlogic Meson hardware random number generator
+
+compatible: "amlogic,meson-rng"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+    description: Read-only 32-bit random data register.
+
+  clocks:
+    min-len: 1
+    max-len: 1
+    description: Core clock for SoCs that expose a gate for the RNG.
+
+  clock-names:
+    const: [core]
