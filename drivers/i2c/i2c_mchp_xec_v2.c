@@ -241,7 +241,7 @@ uint8_t i2c_xec_get_lines(mm_reg_t regbase, const struct gpio_dt_spec *scl_gpio,
 		lines |= BIT(I2C_LINES_SCL_HI_POS);
 	}
 
-	if ((scl & BIT(sda_gpio->pin)) != 0) {
+	if ((sda & BIT(sda_gpio->pin)) != 0) {
 		lines |= BIT(I2C_LINES_SDA_HI_POS);
 	}
 
@@ -716,23 +716,23 @@ recov_exit:
 static int i2c_xec_v2_recover_bus(const struct device *dev)
 {
 	const struct i2c_xec_config *drvcfg = dev->config;
+	struct i2c_xec_data *const data = dev->data;
 	mm_reg_t rb = drvcfg->base_addr;
 	uint32_t dev_config = I2C_SPEED_SET(I2C_SPEED_STANDARD) | I2C_MODE_CONTROLLER;
+	uint32_t saved_config = data->dev_config;
+	int restore_rc = 0;
 	int rc = 0;
 
 	/* reset controller and configure for 100 KHz before recovery attempt */
 	rc = i2c_xec_v2_configure(dev, dev_config);
 	if (rc != 0) {
 		rc = i2c_xec_bus_recovery(rb);
-		if (rc != 0) {
-			return rc;
-		}
 	}
 
-	/* reconfigure controller at previous speed setting */
-	rc = i2c_xec_reset_config(dev);
+	/* Reset after bit-bang mode and restore the previous speed, even on failure */
+	restore_rc = i2c_xec_v2_configure(dev, saved_config);
 
-	return rc;
+	return (rc != 0) ? rc : restore_rc;
 }
 
 static int do_stop(const struct device *dev, uint32_t nwait)
@@ -982,7 +982,8 @@ static int i2c_xec_v2_transfer(const struct device *dev, struct i2c_msg *msgs, u
 		if (ret != 0) {
 			data->state = I2C_XEC_STATE_STOPPED;
 			data->read_discard = 0;
-			LOG_ERR("i2x_xfr: flags: %x error: %d", m->flags, ret);
+			LOG_ERR("i2x_xfr: target=0x%02x flags: %x error: %d", addr & 0x7FU,
+				m->flags, ret);
 			break;
 		}
 	}
@@ -1156,10 +1157,11 @@ static void i2c_xec_v2_isr(const struct device *dev)
 		sys_clear_bit(rb + XEC_I2C_CFG_OFS, XEC_I2C_CFG_IDLE_IEN_POS);
 
 		if ((status & BIT(XEC_I2C_SR_NBB_POS)) != 0) {
+			/* Re-arm before stop_cb so that a new START is ACKed */
+			restart_target(dev);
 			if ((tcbs != NULL) && (tcbs->stop != NULL)) {
 				tcbs->stop(tcfg);
 			}
-			restart_target(dev);
 #ifdef CONFIG_PM_DEVICE
 			i2c_xec_pm_policy_state_lock_put(data, I2C_XEC_PM_POLICY_STATE_TARGET_FLAG);
 #endif
