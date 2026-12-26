@@ -1,0 +1,17 @@
+# Copyright (c) 2026 Yunjie Ye
+#
+# SPDX-License-Identifier: Apache-2.0
+
+config XSI_DEVICE_IO
+	bool "X/Open Systems Device I/O"
+	default y if POSIX_API
+	select ZVFS
+	select ZVFS_FDTABLE
+	help
+	  Select 'y' here and Zephyr will provide implementations of
+	  fmtmsg(), readv(), and writev().
+
+	  For more information, please see
+	  https://pubs.opengroup.org/onlinepubs/9699919799/functions/fmtmsg.html
+	  https://pubs.opengroup.org/onlinepubs/9699919799/functions/readv.html
+	  https://pubs.opengroup.org/onlinepubs/9699919799/functions/writev.html
