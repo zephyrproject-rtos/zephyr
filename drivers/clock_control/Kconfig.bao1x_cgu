@@ -1,0 +1,10 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config CLOCK_CONTROL_BAO1X_CGU
+	bool "Clock generator of the bao1x"
+	default y
+	depends on DT_HAS_BAOCHIP_BAO1X_CGU_ENABLED
+	help
+	  Driver for the clock generator of the Baochip bao1x. It reports the
+	  frequencies of the clocks of the SoC and switches their gates.

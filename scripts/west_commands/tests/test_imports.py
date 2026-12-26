@@ -32,6 +32,7 @@ def test_runner_imports():
         'bossac',
         'canopen',
         'copy',
+        'dabao',
         'dediprog',
         'dfu-util',
         'ecpprog',
