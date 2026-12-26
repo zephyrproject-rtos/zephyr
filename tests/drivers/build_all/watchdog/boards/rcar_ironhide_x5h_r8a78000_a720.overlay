@@ -1,0 +1,14 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Renesas Electronics Corporation
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&ecm {
+	status = "okay";
+};
+
+&wwdt0 {
+	bus-clock-frequency = <16666667>;
+	counter-clock-frequency = <32768>;
+	status = "okay";
+};
