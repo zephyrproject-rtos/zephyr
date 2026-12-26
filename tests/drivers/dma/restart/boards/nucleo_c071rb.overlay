@@ -1,0 +1,15 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	zephyr,user {
+		/* DMA1 channel 2 through DMAMUX1 channel 1, idle request I2C2_RX:
+		 * I2C2 stays disabled
+		 */
+		dmas = <&dmamux1 1 12 0>;
+		/* DMA1 channels 2 and 3 share one interrupt line */
+		shared-irq-channels = <1 2>;
+	};
+};
