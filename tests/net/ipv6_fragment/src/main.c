@@ -25,7 +25,10 @@ LOG_MODULE_REGISTER(net_test, CONFIG_NET_IPV6_LOG_LEVEL);
 #include <zephyr/net_buf.h>
 #include <zephyr/net/net_ip.h>
 #include <zephyr/net/net_if.h>
+#include <zephyr/net/net_mgmt.h>
+#include <zephyr/net/net_stats.h>
 #include <zephyr/net/net_log.h>
+#include <zephyr/net/icmp.h>
 
 #define NET_LOG_ENABLED 1
 #include "net_private.h"
@@ -1553,11 +1556,35 @@ static enum net_verdict udp_data_received(struct net_conn *conn,
 	return NET_OK;
 }
 
+static bool capture_icmpv6_err;
+static uint8_t captured_icmpv6_count;
+static uint8_t captured_icmpv6_type;
+static uint8_t captured_icmpv6_code;
+static uint32_t captured_icmpv6_ptr;
+
 static int sender_iface(const struct device *dev, struct net_pkt *pkt)
 {
 	if (!pkt->buffer) {
 		NET_DBG("No data to send!");
 		return -ENODATA;
+	}
+
+	if (capture_icmpv6_err) {
+		struct net_ipv6_hdr ip_hdr;
+		struct net_icmp_hdr icmp_hdr;
+		uint32_t ptr = 0U;
+
+		net_pkt_cursor_init(pkt);
+		if (net_pkt_read(pkt, &ip_hdr, sizeof(ip_hdr)) == 0 &&
+		    ip_hdr.nexthdr == NET_IPPROTO_ICMPV6 &&
+		    net_pkt_read(pkt, &icmp_hdr, sizeof(icmp_hdr)) == 0 &&
+		    net_pkt_read_be32(pkt, &ptr) == 0) {
+			captured_icmpv6_type = icmp_hdr.type;
+			captured_icmpv6_code = icmp_hdr.code;
+			captured_icmpv6_ptr = ptr;
+			captured_icmpv6_count++;
+		}
+		return 0;
 	}
 
 	if (test_started) {
@@ -2655,6 +2682,242 @@ ZTEST(net_ipv6_fragment, test_reassembly_timeout_race)
 	zassert_equal(packets, 0, "Reassembly slot was not released");
 
 	net_icmp_cleanup_ctx(&ctx);
+}
+
+static struct net_pkt *make_ipv6_sized_fragment(uint32_t id,
+						uint16_t offset_bytes,
+						uint16_t payload_len,
+						bool with_hbh,
+						bool more,
+						struct net_ipv6_hdr *hdr_out)
+{
+	struct net_pkt_cursor backup;
+	struct net_pkt *pkt;
+	struct net_ipv6_hdr hdr;
+	struct net_ipv6_frag_hdr frag_hdr;
+	uint8_t hbh[8] = { NET_IPV6_NEXTHDR_FRAG, 0, NET_IPV6_EXT_HDR_OPT_PADN, 4, 0, 0, 0, 0 };
+	uint16_t hbh_len = with_hbh ? sizeof(hbh) : 0U;
+	uint16_t frag_start = NET_IPV6H_LEN + hbh_len;
+	uint16_t hdr_prev = with_hbh ? NET_IPV6H_LEN : offsetof(struct net_ipv6_hdr, nexthdr);
+	uint16_t ip_payload_len = hbh_len + sizeof(frag_hdr) + payload_len;
+	uint8_t fill[64];
+	uint16_t rem = payload_len;
+
+	memset(fill, 0x5A, sizeof(fill));
+	memset(&hdr, 0, sizeof(hdr));
+	hdr.vtc = 0x60U;
+	sys_put_be16(ip_payload_len, (uint8_t *)&hdr.len);
+	hdr.nexthdr = with_hbh ? NET_IPV6_NEXTHDR_HBHO : NET_IPV6_NEXTHDR_FRAG;
+	hdr.hop_limit = 64U;
+	memcpy(hdr.src, &my_addr2, sizeof(my_addr2));
+	memcpy(hdr.dst, &my_addr1, sizeof(my_addr1));
+
+	memset(&frag_hdr, 0, sizeof(frag_hdr));
+	frag_hdr.nexthdr = NET_IPPROTO_UDP;
+	frag_hdr.offset = net_htons((offset_bytes & ~0x7U) | (more ? 0x1U : 0x0U));
+	frag_hdr.id = net_htonl(id);
+
+	pkt = net_pkt_rx_alloc_with_buffer(iface1, NET_IPV6H_LEN + ip_payload_len,
+					   NET_AF_INET6, 0, K_NO_WAIT);
+	zassert_not_null(pkt, "Failed to allocate IPv6 fragment");
+
+	net_pkt_set_family(pkt, NET_AF_INET6);
+	net_pkt_set_ip_hdr_len(pkt, sizeof(struct net_ipv6_hdr));
+	net_pkt_set_ipv6_ext_len(pkt, hbh_len + sizeof(frag_hdr));
+	net_pkt_cursor_init(pkt);
+
+	zassert_ok(net_pkt_write(pkt, &hdr, sizeof(hdr)));
+	if (with_hbh) {
+		zassert_ok(net_pkt_write(pkt, hbh, sizeof(hbh)));
+	}
+	/* Advance cursor by 1 byte of frag_hdr (nexthdr), matching ipv6.c */
+	zassert_ok(net_pkt_write_u8(pkt, frag_hdr.nexthdr));
+	net_pkt_cursor_backup(pkt, &backup);
+	zassert_ok(net_pkt_write(pkt, ((uint8_t *)&frag_hdr) + 1U, sizeof(frag_hdr) - 1U));
+
+	while (rem > 0U) {
+		uint16_t chunk = MIN(rem, (uint16_t)sizeof(fill));
+
+		zassert_ok(net_pkt_write(pkt, fill, chunk));
+		rem -= chunk;
+	}
+
+	net_pkt_set_ipv6_hdr_prev(pkt, hdr_prev);
+	net_pkt_set_ipv6_fragment_start(pkt, frag_start);
+	net_pkt_set_overwrite(pkt, true);
+	net_pkt_cursor_restore(pkt, &backup);
+
+	*hdr_out = hdr;
+
+	return pkt;
+}
+
+static int rx_pkt_free_count(void)
+{
+	struct k_mem_slab *rx = NULL, *tx = NULL;
+	struct net_buf_pool *rx_data = NULL, *tx_data = NULL;
+
+	net_pkt_get_info(&rx, &tx, &rx_data, &tx_data);
+	zassert_not_null(rx);
+
+	return k_mem_slab_num_free_get(rx);
+}
+
+ZTEST(net_ipv6_fragment, test_oversized_single_fragment_drop)
+{
+	struct net_pkt *pkt;
+	struct net_ipv6_hdr hdr;
+	enum net_verdict verdict;
+	uint8_t packets = 0;
+	int free_before = rx_pkt_free_count();
+
+	/* offset=65528 + payload=8 = 65536 > UINT16_MAX */
+	captured_icmpv6_count = 0U;
+	captured_icmpv6_type = 0U;
+	captured_icmpv6_code = 0xFFU;
+	captured_icmpv6_ptr = 0U;
+	capture_icmpv6_err = true;
+
+	pkt = make_ipv6_sized_fragment(0x11223344U, 65528U, 8U, false, false, &hdr);
+	verdict = net_ipv6_handle_fragment_hdr(pkt, &hdr, NET_IPV6_NEXTHDR_FRAG);
+
+	capture_icmpv6_err = false;
+
+	zassert_equal(verdict, NET_DROP,
+		      "Expected oversized single IPv6 fragment to be dropped");
+	net_pkt_unref(pkt);
+
+	net_ipv6_frag_foreach(race_count_cb, &packets);
+	zassert_equal(packets, 0, "Oversized single IPv6 fragment must not allocate a slot");
+	zassert_equal(rx_pkt_free_count(), free_before,
+		      "RX packet leaked on oversized single IPv6 fragment");
+	zassert_equal(captured_icmpv6_count, 1U,
+		      "RFC 8200: expected ICMPv6 Parameter Problem for oversized fragment");
+	zassert_equal(captured_icmpv6_type, NET_ICMPV6_PARAM_PROBLEM);
+	zassert_equal(captured_icmpv6_code, NET_ICMPV6_PARAM_PROB_HEADER);
+	zassert_equal(captured_icmpv6_ptr,
+		      NET_IPV6H_LEN + offsetof(struct net_ipv6_frag_hdr, offset));
+}
+
+ZTEST(net_ipv6_fragment, test_reassembly_max_payload_limit)
+{
+#if defined(CONFIG_NET_STATISTICS_IPV6)
+	const uint16_t chunk = 1440U;
+	const int full_frags = 45; /* 45 * 1440 = 64800 */
+	struct net_pkt *pkt;
+	struct net_ipv6_hdr hdr;
+	struct net_stats_ip stats_before;
+	struct net_stats_ip stats_after;
+	enum net_verdict verdict;
+	uint8_t packets;
+	int free_before;
+
+	if (CONFIG_NET_IPV6_FRAGMENT_MAX_PKT < (full_frags + 1) ||
+	    CONFIG_NET_BUF_RX_COUNT < 300) {
+		ztest_test_skip();
+	}
+
+	/* Case 1: Fragment 0 carries 8B HBH header (frag_start=48), later fragments
+	 * have frag_start=40. Last fragment at offset 64800 has 728B payload:
+	 * ingress sees 64800 + 728 = 65528 <= 65535 (passes ingress),
+	 * reassembly sees 8 + 65528 = 65536 > 65535 (must drop in fragments_are_ready
+	 * and send ICMPv6 Parameter Problem Code 0).
+	 */
+	free_before = rx_pkt_free_count();
+	net_mgmt(NET_REQUEST_STATS_GET_IPV6, iface1, &stats_before, sizeof(stats_before));
+
+	pkt = make_ipv6_sized_fragment(0x22334455U, 0U, chunk, true, true, &hdr);
+	zassert_equal(net_ipv6_handle_fragment_hdr(pkt, &hdr, NET_IPV6_NEXTHDR_FRAG), NET_OK);
+
+	for (int i = 1; i < full_frags; i++) {
+		pkt = make_ipv6_sized_fragment(0x22334455U, i * chunk, chunk, false, true, &hdr);
+		zassert_equal(net_ipv6_handle_fragment_hdr(pkt, &hdr, NET_IPV6_NEXTHDR_FRAG),
+			      NET_OK);
+	}
+
+	captured_icmpv6_count = 0U;
+	captured_icmpv6_type = 0U;
+	captured_icmpv6_code = 0xFFU;
+	captured_icmpv6_ptr = 0U;
+	capture_icmpv6_err = true;
+
+	pkt = make_ipv6_sized_fragment(0x22334455U, full_frags * chunk, 728U, false, false, &hdr);
+	verdict = net_ipv6_handle_fragment_hdr(pkt, &hdr, NET_IPV6_NEXTHDR_FRAG);
+
+	capture_icmpv6_err = false;
+
+	zassert_equal(verdict, NET_DROP,
+		      "Expected oversized IPv6 reassembly to return NET_DROP");
+	net_pkt_unref(pkt);
+
+	k_sleep(K_MSEC(50));
+	packets = 0;
+	net_ipv6_frag_foreach(race_count_cb, &packets);
+	zassert_equal(packets, 0, "Expected oversized IPv6 reassembly slot to be freed");
+	zassert_equal(rx_pkt_free_count(), free_before,
+		      "RX packets leaked on oversized IPv6 reassembly");
+	net_mgmt(NET_REQUEST_STATS_GET_IPV6, iface1, &stats_after, sizeof(stats_after));
+	zassert_equal(stats_after.recv, stats_before.recv,
+		      "Oversized 65536-byte IPv6 payload must not be reassembled");
+	zassert_equal(captured_icmpv6_count, 1U,
+		      "RFC 8200: expected ICMPv6 Parameter Problem on oversized reassembly");
+	zassert_equal(captured_icmpv6_type, NET_ICMPV6_PARAM_PROBLEM);
+	zassert_equal(captured_icmpv6_code, NET_ICMPV6_PARAM_PROB_HEADER);
+	zassert_equal(captured_icmpv6_ptr,
+		      NET_IPV6H_LEN + offsetof(struct net_ipv6_frag_hdr, offset));
+
+	/* Case 2: Exact 65535-byte IPv6 payload (0 ext + 64800 + 735 = 65535) must succeed. */
+	free_before = rx_pkt_free_count();
+	net_mgmt(NET_REQUEST_STATS_GET_IPV6, iface1, &stats_before, sizeof(stats_before));
+
+	for (int i = 0; i < full_frags; i++) {
+		pkt = make_ipv6_sized_fragment(0x33445566U, i * chunk, chunk, false, true, &hdr);
+		zassert_equal(net_ipv6_handle_fragment_hdr(pkt, &hdr, NET_IPV6_NEXTHDR_FRAG),
+			      NET_OK);
+	}
+
+	pkt = make_ipv6_sized_fragment(0x33445566U, full_frags * chunk, 735U, false, false, &hdr);
+	zassert_equal(net_ipv6_handle_fragment_hdr(pkt, &hdr, NET_IPV6_NEXTHDR_FRAG), NET_OK);
+
+	k_sleep(K_MSEC(50));
+	packets = 0;
+	net_ipv6_frag_foreach(race_count_cb, &packets);
+	zassert_equal(packets, 0, "Expected 65535-byte IPv6 reassembly slot to complete");
+	zassert_equal(rx_pkt_free_count(), free_before,
+		      "RX packets leaked after 65535-byte IPv6 reassembly");
+	net_mgmt(NET_REQUEST_STATS_GET_IPV6, iface1, &stats_after, sizeof(stats_after));
+	zassert_equal(stats_after.recv, stats_before.recv + 1,
+		      "Expected exact 65535-byte IPv6 reassembled payload to reach IPv6 input");
+
+	/* Case 3: Exact 65535-byte IPv6 payload where only the last fragment carries an
+	 * 8B HBH header (fragment 0 has none). Reassembled unfragmentable headers come
+	 * from fragment 0, so the final payload is 65535 bytes and must not be dropped.
+	 */
+	free_before = rx_pkt_free_count();
+	net_mgmt(NET_REQUEST_STATS_GET_IPV6, iface1, &stats_before, sizeof(stats_before));
+
+	for (int i = 0; i < full_frags; i++) {
+		pkt = make_ipv6_sized_fragment(0x44556677U, i * chunk, chunk, false, true, &hdr);
+		zassert_equal(net_ipv6_handle_fragment_hdr(pkt, &hdr, NET_IPV6_NEXTHDR_FRAG),
+			      NET_OK);
+	}
+
+	pkt = make_ipv6_sized_fragment(0x44556677U, full_frags * chunk, 735U, true, false, &hdr);
+	zassert_equal(net_ipv6_handle_fragment_hdr(pkt, &hdr, NET_IPV6_NEXTHDR_FRAG), NET_OK);
+
+	k_sleep(K_MSEC(50));
+	packets = 0;
+	net_ipv6_frag_foreach(race_count_cb, &packets);
+	zassert_equal(packets, 0,
+		      "Expected 65535-byte IPv6 reassembly with HBH on last frag to complete");
+	zassert_equal(rx_pkt_free_count(), free_before,
+		      "RX packets leaked after HBH-on-last-fragment 65535-byte reassembly");
+	net_mgmt(NET_REQUEST_STATS_GET_IPV6, iface1, &stats_after, sizeof(stats_after));
+	zassert_equal(stats_after.recv, stats_before.recv + 1,
+		      "Expected 65535-byte payload with HBH on last fragment to reach IPv6 input");
+#else
+	ztest_test_skip();
+#endif
 }
 
 ZTEST_SUITE(net_ipv6_fragment, NULL, test_setup, NULL, NULL, NULL);

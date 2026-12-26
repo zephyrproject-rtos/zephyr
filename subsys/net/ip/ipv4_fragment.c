@@ -286,6 +286,10 @@ static struct net_pkt *ipv4_reassemble_packet(struct net_ipv4_reassembly *reass)
 		goto error;
 	}
 
+	if (net_pkt_get_len(pkt) > UINT16_MAX) {
+		goto error;
+	}
+
 	/* Fix the total length, offset and checksum of the IPv4 packet */
 	ipv4_hdr->len = net_htons(net_pkt_get_len(pkt));
 	ipv4_hdr->offset[0] = 0;
@@ -393,6 +397,10 @@ static int ipv4_fragments_are_ready(struct net_ipv4_reassembly *reass)
 		return 0;
 	}
 
+	if ((size_t)ipv4_frag_hdr_len(reass->pkt[0]) + expected_offset > UINT16_MAX) {
+		return -EBADMSG;
+	}
+
 	return 1;
 }
 
@@ -426,6 +434,9 @@ enum net_verdict net_ipv4_handle_fragment_hdr(struct net_pkt *pkt, struct net_ip
 {
 	struct net_ipv4_reassembly *reass = NULL;
 	struct net_pkt *reass_pkt = NULL;
+	size_t pkt_len;
+	size_t hdr_len;
+	size_t payload_len;
 	uint16_t flag;
 	bool found;
 	uint8_t more;
@@ -439,12 +450,28 @@ enum net_verdict net_ipv4_handle_fragment_hdr(struct net_pkt *pkt, struct net_ip
 	more = (flag & NET_IPV4_MORE_FRAG_MASK) ? true : false;
 	net_pkt_set_ipv4_fragment_flags(pkt, flag);
 
-	if (more && (ipv4_frag_payload_len(pkt) % 8) != 0) {
+	pkt_len = net_pkt_get_len(pkt);
+	hdr_len = ipv4_frag_hdr_len(pkt);
+	if (pkt_len < hdr_len) {
+		return NET_DROP;
+	}
+
+	payload_len = pkt_len - hdr_len;
+
+	if (more && (payload_len % 8U) != 0U) {
 		/* Fragment length is not multiple of 8, discard the packet and send bad IP
 		 * header error.
 		 */
 		net_icmpv4_send_error(pkt, NET_ICMPV4_BAD_IP_HEADER,
 				      NET_ICMPV4_BAD_IP_HEADER_LENGTH);
+		return NET_DROP;
+	}
+
+	/* RFC 791: reassembled IPv4 datagram cannot exceed 65535 bytes.
+	 * RFC 1122 section 3.2.2: do not send ICMPv4 errors for non-first fragments.
+	 */
+	if (sizeof(struct net_ipv4_hdr) + net_pkt_ipv4_fragment_offset(pkt) +
+	    payload_len > UINT16_MAX) {
 		return NET_DROP;
 	}
 
