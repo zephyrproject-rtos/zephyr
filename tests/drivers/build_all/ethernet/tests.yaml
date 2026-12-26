@@ -65,6 +65,15 @@ tests:
     platform_allow:
       - intel_socfpga_agilex5_socdk
 
+  net.ethernet.build.e1000:
+    extra_configs:
+      - CONFIG_ETH_E1000=y
+      - CONFIG_NET_QEMU_ETHERNET=y
+    platform_allow:
+      - qemu_cortex_a53
+      - qemu_x86
+      - qemu_x86_64
+
   net.ethernet.build.uart:
     depends_on:
       - eth
