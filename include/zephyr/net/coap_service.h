@@ -67,6 +67,11 @@ struct coap_service_data {
 	/* Interface the request came in on, sent back with the local address; 0 if unknown. */
 	int current_local_ifindex;
 	int pending_local_ifindex[CONFIG_COAP_SERVICE_PENDING_MESSAGES];
+	/* Local address and interface of each observer's registration, which its
+	 * notifications are sent from; unset (NET_AF_UNSPEC and 0) lets the OS pick.
+	 */
+	struct net_sockaddr_storage observer_local_addr[CONFIG_COAP_SERVICE_OBSERVERS];
+	int observer_local_ifindex[CONFIG_COAP_SERVICE_OBSERVERS];
 	/* Cached at coap_service_start() so the hot receive path doesn't recompute it. */
 	bool secure;
 	/* Set when the socket agreed to turn on PKTINFO. Some offloaded
@@ -413,6 +418,28 @@ int coap_service_send(const struct coap_service *service, const struct coap_pack
 int coap_resource_send(const struct coap_resource *resource, const struct coap_packet *cpkt,
 		       const struct net_sockaddr *addr, net_socklen_t addr_len,
 		       const struct coap_transmission_parameters *params);
+
+/**
+ * @brief Notify the observers of a resource of a service.
+ *
+ * Calls the resource's @a notify callback for every registered observer, as
+ * coap_resource_notify() does, under the service's lock, so that the server
+ * thread does not add or remove observers meanwhile. It may be called from any
+ * thread, including a resource handler, but not from an ISR.
+ *
+ * The callbacks may send (coap_resource_send()) and may remove the observer
+ * they were called for, but no other one, and must not wait for the server
+ * thread. Do not call this function while holding a lock that a resource
+ * handler takes: the handlers run under the same lock.
+ *
+ * @param service Service that owns the resource
+ * @param resource Resource that was updated
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL The resource does not belong to the service.
+ * @retval -ENOENT The resource has no notify callback.
+ */
+int coap_service_notify(const struct coap_service *service, struct coap_resource *resource);
 
 /**
  * @brief Parse a CoAP observe request for the provided @p resource .
