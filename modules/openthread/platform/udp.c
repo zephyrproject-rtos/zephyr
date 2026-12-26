@@ -429,9 +429,14 @@ static void udp_receive_handler(struct net_socket_service_event *evt)
 	struct net_sockaddr_in6 peer_addr = {0};
 	struct otbr_msg_ctx *req = NULL;
 	ssize_t rval = 0;
+	uint8_t discard;
 
 	VerifyOrExit(evt->event.revents & ZSOCK_POLLIN);
-	VerifyOrExit(openthread_border_router_allocate_message((void **)&req) == OT_ERROR_NONE);
+	if (openthread_border_router_allocate_message((void **)&req) != OT_ERROR_NONE) {
+		/* Drop the datagram, so that it does not stay queued on the socket */
+		(void)zsock_recv(evt->event.fd, &discard, sizeof(discard), ZSOCK_MSG_DONTWAIT);
+		goto exit;
+	}
 
 	openthread_mutex_lock();
 	for (otUdpSocket *ot_socket = otUdpGetSockets(ot_instance_ptr); ot_socket != NULL;
@@ -443,7 +448,11 @@ static void udp_receive_handler(struct net_socket_service_event *evt)
 	}
 	openthread_mutex_unlock();
 
-	VerifyOrExit(req->socket >= 0, openthread_border_router_deallocate_message((void *)req));
+	if (req->socket == NULL) {
+		/* The OpenThread socket may have been closed meanwhile: drop the datagram */
+		(void)zsock_recv(evt->event.fd, &discard, sizeof(discard), ZSOCK_MSG_DONTWAIT);
+		goto exit;
+	}
 
 	iov.iov_base = req->buffer;
 	iov.iov_len = sizeof(req->buffer);
@@ -489,7 +498,10 @@ static void udp_receive_handler(struct net_socket_service_event *evt)
 	req->message_info.mSockPort = req->socket->mSockName.mPort;
 
 	openthread_border_router_post_message(req);
+	req = NULL;
 
 exit:
-	return;
+	if (req != NULL) {
+		openthread_border_router_deallocate_message((void *)req);
+	}
 }
