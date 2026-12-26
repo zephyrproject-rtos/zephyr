@@ -108,6 +108,33 @@ static bool is_instant_or_past(uint16_t event_counter, uint16_t instant)
 	return instant_latency <= EVENT_INSTANT_LATENCY_MAX;
 }
 
+/* Use the new channel map if the event is at or past the instant, and request
+ * the removal of the Channel Map Update Indication from the ACAD. The two are
+ * done together, so that there is one request for each indication.
+ */
+static void chm_update(struct lll_adv_sync *lll, uint16_t event_counter)
+{
+	struct node_rx_pdu *rx;
+
+	if ((lll->chm_first == lll->chm_last) ||
+	    !is_instant_or_past(event_counter, lll->chm_instant)) {
+		return;
+	}
+
+	lll->chm_first = lll->chm_last;
+
+	/* Allocate, prepare and dispatch Channel Map Update complete message
+	 * towards ULL, then subsequently to the thread context.
+	 */
+	rx = ull_pdu_rx_alloc();
+	LL_ASSERT_ERR(rx != NULL);
+
+	rx->hdr.type = NODE_RX_TYPE_SYNC_CHM_COMPLETE;
+	rx->rx_ftr.param = lll;
+
+	ull_rx_put_sched(rx->hdr.link, rx);
+}
+
 static int prepare_cb(struct lll_prepare_param *p)
 {
 	struct lll_adv_sync *lll;
@@ -142,12 +169,10 @@ static int prepare_cb(struct lll_prepare_param *p)
 	/* Reset accumulated latencies */
 	lll->latency_prepare = 0;
 
-	/* Process channel map update, if any */
-	if ((lll->chm_first != lll->chm_last) &&
-	    is_instant_or_past(event_counter, lll->chm_instant)) {
-		/* At or past the instant, use channelMapNew */
-		lll->chm_first = lll->chm_last;
-	}
+	/* Process channel map update, if any, unless isr_done() of the event
+	 * before the instant did.
+	 */
+	chm_update(lll, event_counter);
 
 	/* Calculate the radio channel to use */
 	data_chan_map = lll->chm[lll->chm_first].data_chan_map;
@@ -324,25 +349,10 @@ static void isr_done(void *param)
 	}
 #endif /* CONFIG_BT_CTLR_DF_ADV_CTE_TX */
 
-	/* Signal thread mode to remove Channel Map Update Indication in the
-	 * ACAD.
+	/* Process channel map update, if any, ahead of the event at the instant,
+	 * so that the Channel Map Update Indication can be gone from its PDU.
 	 */
-	if ((lll->chm_first != lll->chm_last) &&
-	    is_instant_or_past(lll->event_counter, lll->chm_instant)) {
-		struct node_rx_pdu *rx;
-
-		/* Allocate, prepare and dispatch Channel Map Update
-		 * complete message towards ULL, then subsequently to
-		 * the thread context.
-		 */
-		rx = ull_pdu_rx_alloc();
-		LL_ASSERT_ERR(rx);
-
-		rx->hdr.type = NODE_RX_TYPE_SYNC_CHM_COMPLETE;
-		rx->rx_ftr.param = lll;
-
-		ull_rx_put_sched(rx->hdr.link, rx);
-	}
+	chm_update(lll, lll->event_counter);
 
 	lll_isr_done(lll);
 }
