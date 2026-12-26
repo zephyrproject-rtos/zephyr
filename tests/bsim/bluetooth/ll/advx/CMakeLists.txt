@@ -16,6 +16,7 @@ target_sources(app PRIVATE
   "src/main.c"
   "src/aux_time.c"
   "src/scan_req_tgta.c"
+  "src/scan_coded.c"
   "src/anonymous.c"
   "src/connect.c"
   "src/connect_cancel.c"
