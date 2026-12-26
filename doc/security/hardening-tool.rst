@@ -121,8 +121,8 @@ that code's maintainers:
   Defining the same symbol in two files is an error, as is defining profiles in a fragment.
 
 All files use the same JSON schema, :zephyr_file:`scripts/schemas/hardening-schema.yaml`. Each
-rule is keyed by the Kconfig symbol it applies to and recommends either an exact value or an
-integer constraint:
+rule is keyed by the Kconfig symbol it applies to and recommends an exact value, a list of
+allowed values or an integer constraint:
 
 .. code-block:: yaml
 
@@ -216,3 +216,18 @@ here whatever a product layers on top of it:
    west build -t hardenconfig -- \
      -DHARDENCONFIG_EXTRA_SOURCES=/path/to/acme-hardening.yaml \
      -DHARDENCONFIG_PROFILE=acme-production
+
+An extra file can also accept a finding of the in-tree database. Override the rule with a list of
+values: the check passes for each value in the list. ``[y, n]`` accepts any value of a ``bool``
+symbol. Give the reason in the ``rationale``:
+
+.. code-block:: yaml
+
+   rules:
+     PRINTK:
+       value: [y, n]
+       rationale: |
+         Accepted for now: release builds still print to the console.
+
+This also works for a symbol that is only reported because it is marked as experimental,
+deprecated or not secure.
