@@ -38,3 +38,7 @@ CONFIG_PM_CPU_OPS_PSCI=y
 # Enable SMP support
 CONFIG_SMP=y
 CONFIG_MP_MAX_NUM_CPUS=4
+
+# Translation tables for the low_ddr staging RAM mapping (about 2 GiB of
+# Normal non-cacheable memory, see dts/arm64/intel/intel_socfpga_agilex5.dtsi)
+CONFIG_MAX_XLAT_TABLES=128
