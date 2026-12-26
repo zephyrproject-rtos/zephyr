@@ -1416,6 +1416,26 @@ Wi-Fi
   it lose 6 GHz scanning and association. Out-of-tree Wi-Fi drivers must select the
   ``CONFIG_WIFI_HAS_*`` symbols for every band their hardware supports.
 
+* :kconfig:option:`CONFIG_WIFI_STA_AUTO_DHCPV4` is now handled by the Wi-Fi management layer:
+  it starts the native DHCPv4 client when a station connection succeeds on any native Wi-Fi
+  driver, including drivers that previously left DHCPv4 to the application. Offloaded interfaces
+  keep their firmware address configuration. Disable the option when the application manages
+  address configuration itself.
+
+* The ``CONFIG_RTK_WIFI_STA_AUTO_DHCPV4`` option has been removed. Use the common
+  :kconfig:option:`CONFIG_WIFI_STA_AUTO_DHCPV4` option to enable automatic DHCPv4 startup.
+
+* ``NET_EVENT_WIFI_CONNECT_RESULT`` now reports the Wi-Fi connection result before DHCPv4 has
+  acquired an address on ESP32 and Ameba. Applications that use an IPv4 address after this event
+  must also wait for ``NET_EVENT_IPV4_DHCP_BOUND`` or an IPv4 address notification.
+
+* AIROC, NXP and all builds with the supplicant now wait up to
+  :kconfig:option:`CONFIG_NET_DHCPV4_INITIAL_DELAY_MAX` seconds before the first DHCPv4
+  DISCOVER after a connection. On NXP without the supplicant this also delays
+  ``NET_EVENT_WIFI_CONNECT_RESULT``, because the HAL reports the connection only once DHCPv4 has
+  completed, or, with IPv6 connectivity, once DHCPv4 has timed out. Reconnects of an active client
+  still send the INIT-REBOOT request at once.
+
 .. zephyr-keep-sorted-stop
 
 Bluetooth
@@ -1802,6 +1822,14 @@ Networking
   :kconfig:option:`CONFIG_NET_DHCPV4_OPTION_CALLBACKS`. Applications that use
   :c:func:`net_dhcpv4_add_option_callback` must enable
   :kconfig:option:`CONFIG_NET_DHCPV4_OPTION_CALLBACKS` explicitly. (:github:`129926`)
+
+* The DHCPv4 client now keeps the initial random delay of up to
+  :kconfig:option:`CONFIG_NET_DHCPV4_INITIAL_DELAY_MAX` seconds (RFC 2131 section 4.4.1) when
+  the interface comes up after :c:func:`net_dhcpv4_start` was called. Applications on Ethernet,
+  PPP, USB or other interfaces that start DHCPv4 before the link is up no longer send the first
+  DISCOVER as soon as the link comes up. Applications using :ref:`net_config_interface` are not
+  affected, because it waits for the interface to come up before starting DHCPv4. A client that
+  already had a lease still recovers immediately when the interface comes back.
 
 Ethernet
 ========

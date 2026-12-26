@@ -13,7 +13,6 @@
 #include "os_wrapper_memory.h"
 
 #define DT_DRV_COMPAT         realtek_ameba_wifi
-#define DHCPV4_MASK           (NET_EVENT_IPV4_DHCP_BOUND | NET_EVENT_IPV4_DHCP_STOP)
 #define MAX_IP_ADDR_LEN       16
 
 struct rtk_wifi_status {
@@ -33,7 +32,6 @@ struct ameba_wifi_runtime {
 	scan_result_cb_t scan_cb;
 	uint8_t if_idx;
 	uint8_t state;
-	uint8_t dhcp_init;
 };
 
 enum ameba_system_event_id {

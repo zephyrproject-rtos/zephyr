@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "Wi-Fi DHCPv4 lifecycle test"
+
+config TEST_NON_SME
+	bool "Station driver without WPA_DRIVER_FLAGS_SME"
+	help
+	  Hide the SME capability of the station, so that the supplicant leaves
+	  authentication to the driver and only calls its associate op.
+
+source "Kconfig.zephyr"

@@ -247,6 +247,7 @@ static void handle_disconnect_event(struct bflb_wifi_dev *wdev, int value)
 		return;
 	}
 
+	net_if_dormant_on(wdev->iface);
 	net_if_carrier_off(wdev->iface);
 	wifi_mgmt_raise_disconnect_result_event(wdev->iface, reason_code);
 }
@@ -286,6 +287,7 @@ static void event_work_handler(struct k_work *work)
 			LOG_DBG("AP started");
 			wdev->ap_enabled = true;
 			net_if_carrier_on(wdev->iface);
+			net_if_dormant_off(wdev->iface);
 			if (wdev->ap_security == WIFI_SECURITY_TYPE_NONE) {
 				int i;
 
@@ -298,6 +300,7 @@ static void event_work_handler(struct k_work *work)
 		case WL80211_EVT_AP_STOPPED:
 			LOG_DBG("AP stopped");
 			wdev->ap_enabled = false;
+			net_if_dormant_on(wdev->iface);
 			net_if_carrier_off(wdev->iface);
 			break;
 
@@ -498,6 +501,7 @@ static void bflb_wifi_iface_init(struct net_if *iface)
 
 	eth_ctx->eth_if_type = L2_ETH_IF_TYPE_WIFI;
 	net_if_carrier_off(iface);
+	net_if_dormant_on(iface);
 	ethernet_init(iface);
 
 #if defined(CONFIG_WIFI_NM_WPA_SUPPLICANT_AP)

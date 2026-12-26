@@ -1,0 +1,42 @@
+tests:
+  net.wifi.dhcp_lifecycle:
+    platform_allow:
+      - native_sim
+    integration_platforms:
+      - native_sim
+    tags:
+      - wifi
+      - net
+  net.wifi.dhcp_lifecycle.skip_on_roam:
+    platform_allow:
+      - native_sim
+    extra_configs:
+      - CONFIG_WIFI_NM_WPA_SUPPLICANT_SKIP_DHCP_ON_ROAMING=y
+    tags:
+      - wifi
+      - net
+  net.wifi.dhcp_lifecycle.manual_start:
+    platform_allow:
+      - native_sim
+    extra_configs:
+      - CONFIG_WIFI_STA_AUTO_DHCPV4=n
+    tags:
+      - wifi
+      - net
+  net.wifi.dhcp_lifecycle.non_sme:
+    platform_allow:
+      - native_sim
+    extra_configs:
+      - CONFIG_TEST_NON_SME=y
+    tags:
+      - wifi
+      - net
+  net.wifi.dhcp_lifecycle.non_sme.skip_on_roam:
+    platform_allow:
+      - native_sim
+    extra_configs:
+      - CONFIG_TEST_NON_SME=y
+      - CONFIG_WIFI_NM_WPA_SUPPLICANT_SKIP_DHCP_ON_ROAMING=y
+    tags:
+      - wifi
+      - net
