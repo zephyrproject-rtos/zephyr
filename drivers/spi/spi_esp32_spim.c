@@ -50,6 +50,18 @@ LOG_MODULE_REGISTER(esp32_spi, CONFIG_SPI_LOG_LEVEL);
 
 #define SPI_DMA_MAX_BUFFER_SIZE 4092
 
+/* A chain takes at most half of the GDMA descriptor list, where the GDMA
+ * driver can still split the tail, and what the transaction length register
+ * holds.
+ */
+#if defined(CONFIG_DMA_ESP32)
+#define SPI_DMA_MAX_CHAIN_DESC MAX(CONFIG_DMA_ESP32_MAX_DESCRIPTOR_NUM / 2, 1)
+#define SPI_DMA_MAX_CHAIN_SIZE                                                                     \
+	MIN(SPI_LL_DMA_MAX_BIT_LEN / 8, SPI_DMA_MAX_CHAIN_DESC * SPI_DMA_MAX_BUFFER_SIZE)
+#else
+#define SPI_DMA_MAX_CHAIN_SIZE SPI_DMA_MAX_BUFFER_SIZE
+#endif
+
 BUILD_ASSERT(((CONFIG_SPI_ESP32_DMA_BUF_SIZE % 4U) == 0U) &&
 		     ((CONFIG_SPI_ESP32_DMA_BUF_SIZE == 0) || (CONFIG_SPI_ESP32_DMA_BUF_SIZE >= 8)),
 	     "CONFIG_SPI_ESP32_DMA_BUF_SIZE must be 0, or a multiple of 4 of at least 8");
@@ -738,7 +750,10 @@ static int IRAM_ATTR spi_esp32_transfer_start(const struct device *dev)
 	bool lsb = (ctx->config->operation & SPI_TRANSFER_LSB) != 0U;
 	bool packed = ((data->word_size % 8U) != 0U) || ((data->dfs > 1U) && !lsb);
 	bool bounce = packed || spi_esp32_tx_bounce(cfg, ctx->tx_buf);
-	size_t dma_max_sz = bounce ? CONFIG_SPI_ESP32_DMA_BUF_SIZE : SPI_DMA_MAX_BUFFER_SIZE;
+	bool chain = !bounce && (ctx->tx_buf != NULL) && (ctx->rx_buf == NULL) &&
+		     esp_ptr_dma_capable(ctx->tx_buf);
+	size_t dma_direct_sz = chain ? SPI_DMA_MAX_CHAIN_SIZE : SPI_DMA_MAX_BUFFER_SIZE;
+	size_t dma_max_sz = bounce ? CONFIG_SPI_ESP32_DMA_BUF_SIZE : dma_direct_sz;
 	size_t max_buf_sz = cfg->dma_enabled ? dma_max_sz : SOC_SPI_MAXIMUM_BUFFER_SIZE;
 	size_t max_frames = packed ? (max_buf_sz * 8U) / data->word_size : max_buf_sz / data->dfs;
 	size_t chunk = spi_context_max_continuous_chunk(&data->ctx);
