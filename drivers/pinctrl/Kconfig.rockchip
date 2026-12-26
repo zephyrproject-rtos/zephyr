@@ -8,3 +8,11 @@ config PINCTRL_ROCKCHIP
 	depends on SOC_RK3588
 	help
 	  Enable the Rockchip RK3588 IOC pin controller.
+
+config PINCTRL_ROCKCHIP_RK3568
+	bool "Rockchip RK3568 pin controller"
+	default y
+	depends on DT_HAS_ROCKCHIP_RK3568_PINCTRL_ENABLED
+	depends on SOC_RK3568
+	help
+	  Enable the Rockchip RK3568 pin controller.
