@@ -52,26 +52,35 @@ section at a time. Unlike the legacy IRQ locks, spinlocks are separable and
 must not be acquired recursively. See :ref:`spinlocks` for a full description,
 including ticket spinlocks and the API reference.
 
+.. _smp_irq_lock:
+
 Legacy irq_lock() emulation
 ===========================
 
-For the benefit of applications written to the uniprocessor locking
-API, :c:func:`irq_lock` and :c:func:`irq_unlock` continue to work compatibly on
-SMP systems with identical semantics to their legacy versions.  They
-are implemented as a single global spinlock, with a nesting count and
-the ability to be atomically reacquired on context switch into locked
-threads.  The kernel will ensure that only one thread across all CPUs
-can hold the lock at any time, that it is released on context switch,
-and that it is re-acquired when necessary to restore the lock state
-when a thread is switched in.  Other CPUs will spin waiting for the
-release to happen.
+To preserve the mutual exclusion that uniprocessor code relies on,
+:c:func:`irq_lock` and its namespaced equivalent :c:func:`k_irq_lock`
+mask interrupts on the local CPU before acquiring a single system-wide
+lock. The kernel tracks the nesting depth per thread, so nested calls do
+not reacquire the lock. The outermost unlock releases it. Although the
+kernel manages the global lock state internally during context switches,
+callers must not cause a context switch while holding the IRQ lock.
 
-The overhead involved in this process has measurable performance
-impact, however.  Unlike uniprocessor apps, SMP apps using
-:c:func:`irq_lock` are not simply invoking a very short (often ~1
-instruction) interrupt masking operation.  That, and the fact that the
-IRQ lock is global, means that code expecting to be run in an SMP
-context should be using the spinlock API wherever possible.
+All CPUs share this lock, even when their critical sections protect
+unrelated resources. Unlike on uniprocessor systems, :c:func:`irq_lock`
+under SMP is not a simple interrupt-masking operation and incurs measurable
+overhead. Moreover, a CPU waiting for the lock spins with interrupts
+masked, so holding the lock on one CPU can increase interrupt latency on
+other CPUs.
+
+Code expected to run on SMP systems should prefer the
+:ref:`spinlock <spinlocks>` API over :c:func:`irq_lock` wherever possible,
+using a separate :c:struct:`k_spinlock` for each independent resource.
+In thread context, use a higher-level synchronization primitive such as
+:c:struct:`k_mutex` if the critical section may be long or block.
+
+The underlying architecture primitives :c:func:`arch_irq_lock` and
+:c:func:`arch_irq_unlock` mask and restore interrupts on the local CPU
+without providing mutual exclusion across CPUs.
 
 Memory Coherence
 ================

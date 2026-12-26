@@ -252,20 +252,31 @@ irq_disconnect_dynamic(unsigned int irq, unsigned int priority,
  * @brief Lock interrupts.
  * @def irq_lock()
  *
- * This routine disables all interrupts on the CPU. It returns an unsigned
+ * This routine masks interrupts on the local CPU. It returns an unsigned
  * integer "lock-out key", which is an architecture-dependent indicator of
  * whether interrupts were locked prior to the call. The lock-out key must be
- * passed to irq_unlock() to re-enable interrupts.
+ * passed to irq_unlock() to restore the previous interrupt state.
  *
  * @note
  * This routine must also serve as a memory barrier to ensure the uniprocessor
  * implementation of spinlocks is correct.
  *
- * This routine can be called recursively, as long as the caller keeps track
- * of each lock-out key that is generated. Interrupts are re-enabled by
- * passing each of the keys to irq_unlock() in the reverse order they were
- * acquired. (That is, each call to irq_lock() must be balanced by
- * a corresponding call to irq_unlock().)
+ * @note
+ * When @kconfig{CONFIG_SMP} is enabled, this routine acquires a single
+ * system-wide lock after masking local interrupts. Nested calls do not
+ * reacquire the lock. This serializes irq_lock() critical sections across
+ * CPUs, even when they protect unrelated resources. Other CPUs trying to
+ * acquire the lock spin with interrupts masked until it is released.
+ *
+ * For mutual exclusion, prefer k_spin_lock() with a dedicated struct
+ * k_spinlock. When @kconfig{CONFIG_SMP} is disabled, k_spin_lock()
+ * reduces to masking interrupts on the local CPU. For critical sections
+ * that may be long or block, prefer a higher-level synchronization
+ * primitive. To mask interrupts on the local CPU without acquiring the
+ * global lock, use arch_irq_lock().
+ *
+ * Calls to irq_lock() can be nested. The caller must save each key and
+ * pass the keys to irq_unlock() in the reverse order they were acquired.
  *
  * This routine can only be invoked from supervisor mode. Some architectures
  * (for example, ARM) will fail silently if invoked from user mode instead
@@ -296,14 +307,21 @@ unsigned int z_smp_global_lock(void);
  * @brief Unlock interrupts.
  * @def irq_unlock()
  *
- * This routine reverses the effect of a previous call to irq_lock() using
- * the associated lock-out key. The caller must call the routine once for
- * each time it called irq_lock(), supplying the keys in the reverse order
- * they were acquired, before interrupts are enabled.
+ * This routine restores the interrupt state saved by irq_lock(). The caller
+ * must call irq_unlock() once for each call to irq_lock(), supplying the
+ * keys in the reverse order they were acquired.
  *
  * @note
  * This routine must also serve as a memory barrier to ensure the uniprocessor
  * implementation of spinlocks is correct.
+ *
+ * @note
+ * When @kconfig{CONFIG_SMP} is enabled, the outermost call to irq_unlock()
+ * releases the global lock before restoring the local CPU's interrupt
+ * state from @p key.
+ *
+ * Use k_spin_unlock() to release a lock acquired with k_spin_lock() and
+ * arch_irq_unlock() to restore the interrupt state saved by arch_irq_lock().
  *
  * This routine can only be invoked from supervisor mode. Some architectures
  * (for example, ARM) will fail silently if invoked from user mode instead
@@ -360,6 +378,8 @@ void z_smp_global_unlock(unsigned int key);
 /**
  * @brief Lock interrupts; namespaced equivalent of irq_lock().
  *
+ * See irq_lock() for details, including @kconfig{CONFIG_SMP} behavior.
+ *
  * @return An architecture-dependent lock-out key to pass to k_irq_unlock().
  */
 static ALWAYS_INLINE unsigned int k_irq_lock(void)
@@ -369,6 +389,8 @@ static ALWAYS_INLINE unsigned int k_irq_lock(void)
 
 /**
  * @brief Unlock interrupts; namespaced equivalent of irq_unlock().
+ *
+ * See irq_unlock() for details, including @kconfig{CONFIG_SMP} behavior.
  *
  * @param key Lock-out key returned by k_irq_lock().
  */
