@@ -29,7 +29,7 @@ static enum backend_fs_state backend_state = BACKEND_FS_NOT_INITIALIZED;
 static int file_ctr, newest, oldest;
 
 static int allocate_new_file(struct fs_file_t *file);
-static int del_oldest_log(void);
+static int del_oldest_log(bool keep_newest);
 static int get_log_file_id(struct fs_dirent *ent);
 static uint32_t log_format_current = CONFIG_LOG_BACKEND_FS_OUTPUT_DEFAULT;
 
@@ -180,18 +180,29 @@ int write_log_to_file(uint8_t *data, size_t length, void *ctx)
 		}
 
 		rc = fs_write(f, data, length);
-		if (rc >= 0) {
-			if (IS_ENABLED(CONFIG_LOG_BACKEND_FS_OVERWRITE) &&
-			    (rc != length)) {
-				del_oldest_log();
+		if (rc > 0) {
+			/* After a short write, the caller repeats the call with
+			 * the rest of the data.
+			 */
+			return rc;
+		}
 
+		if ((rc == -ENOSPC) || ((rc == 0) && (length != 0))) {
+			/* The volume is full. The newest file is open, so it
+			 * must not be deleted to make room.
+			 */
+			if (IS_ENABLED(CONFIG_LOG_BACKEND_FS_OVERWRITE) &&
+			    (del_oldest_log(true) == 0)) {
 				return 0;
 			}
-			/* If overwrite is disabled, full memory
-			 * cause the log record abandonment.
+
+			/* No room can be made, abandon the log record. The
+			 * caller repeats the call until all is processed.
 			 */
-			length = rc;
-		} else {
+			return length;
+		}
+
+		if (rc < 0) {
 			rc = check_log_file_exist(newest);
 			if (rc == 0) {
 				/* file was lost somehow
@@ -379,7 +390,7 @@ static int allocate_new_file(struct fs_file_t *file)
 		CONFIG_LOG_BACKEND_FS_FILE_SIZE)) {
 
 		if (IS_ENABLED(CONFIG_LOG_BACKEND_FS_OVERWRITE)) {
-			rc = del_oldest_log();
+			rc = del_oldest_log(false);
 			if (rc < 0) {
 				goto out;
 			}
@@ -407,27 +418,38 @@ out:
 	return rc;
 }
 
-static int del_oldest_log(void)
+static int del_oldest_log(bool keep_newest)
 {
-	int rc;
+	int rc = -ENOENT;
 	static char dellname[MAX_PATH_LEN];
 
-	while (true) {
+	while (file_ctr > 0) {
+		bool last = (oldest == newest);
+
+		if (last && keep_newest) {
+			return -ENOENT;
+		}
+
 		get_log_path(dellname, sizeof(dellname), oldest);
 		rc = fs_unlink(dellname);
 
-		if ((rc == 0) || (rc == -ENOENT)) {
-			oldest++;
-			if (oldest > MAX_FILE_NUMERAL) {
-				oldest = 0;
-			}
-
-			if (rc == 0) {
-				--file_ctr;
-				break;
-			}
-		} else {
+		if ((rc != 0) && (rc != -ENOENT)) {
 			break;
+		}
+
+		oldest++;
+		if (oldest > MAX_FILE_NUMERAL) {
+			oldest = 0;
+		}
+
+		if (rc == 0) {
+			--file_ctr;
+			break;
+		}
+
+		if (last) {
+			/* all files are gone, do not search forever */
+			file_ctr = 0;
 		}
 	}
 
