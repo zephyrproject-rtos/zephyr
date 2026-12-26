@@ -8472,6 +8472,31 @@ Xtensa arch:
     - arch
     - kernel
 
+ZVisor:
+  status: maintained
+  maintainers:
+    - zevorn
+  files:
+    - arch/arm64/core/zvisor/
+    - boards/zephyr/zvisor_vm_arm64/
+    - cmake/modules/zvisor*
+    - doc/build/cmake-ref/module/zvisor*
+    - doc/services/virtualization/images/zvisor*
+    - doc/services/virtualization/zvisor.rst
+    - dts/bindings/zvisor/
+    - include/zephyr/zvisor/
+    - samples/subsys/zvisor/
+    - scripts/tests/zvisor/
+    - scripts/zvisor/
+    - soc/zephyr/zvisor_arm64/
+    - subsys/zvisor/
+    - tests/subsys/zvisor/
+  labels:
+    - "area: Virtualization"
+  tests:
+    - sample.zvisor
+    - zvisor
+
 hawkBit:
   status: maintained
   maintainers:
