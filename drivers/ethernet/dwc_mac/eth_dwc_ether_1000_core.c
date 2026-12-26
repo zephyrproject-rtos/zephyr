@@ -151,7 +151,7 @@ static int dwmac_send(const struct device *dev, struct net_pkt *pkt)
 	des0_flags = TDES0_IC | cic;
 
 	NET_PKT_FRAG_FOR_EACH(pkt, frag) {
-		LOG_DBG("tx frag %p len=%zu", frag, frag->len);
+		LOG_DBG("tx frag %p len=%u", frag, (unsigned int)frag->len);
 
 		sys_cache_data_flush_range(frag->data, frag->len);
 
