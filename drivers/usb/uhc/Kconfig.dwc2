@@ -5,6 +5,7 @@ config UHC_DWC2
 	bool "DWC2 USB host controller driver"
 	default y
 	depends on DT_HAS_SNPS_DWC2_ENABLED
+	depends on !$(dt_compat_all_has_prop,$(DT_COMPAT_SNPS_DWC2),device-only,True)
 	select EVENTS
 	select REGULATOR if SOC_SERIES_NRF54L || SOC_SERIES_NRF71
 	help
