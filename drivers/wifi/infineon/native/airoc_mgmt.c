@@ -115,6 +115,8 @@ static bool airoc_scan_for_join(const struct airoc_scan *scan)
 	       scan->cb == NULL;
 }
 
+static void airoc_scan_send(const struct device *dev, uint16_t action, bool passive);
+
 static void airoc_scan_end(const struct device *dev, int status)
 {
 	struct airoc_data *data = dev->data;
@@ -131,7 +133,11 @@ static void airoc_scan_ctl_done(const struct device *dev, struct airoc_ctl *ctl)
 {
 	struct airoc_data *data = dev->data;
 
-	if (data->scan.state == AIROC_SCAN_ABORT) {
+	if (data->scan.state == AIROC_SCAN_ABORT && ctl->status == 0 &&
+	    sys_get_le16(&data->scan.params[AIROC_ESCAN_ACTION]) == AIROC_ESCAN_START) {
+		/* Given up while it started: stop it in the firmware too. */
+		airoc_scan_send(dev, AIROC_ESCAN_ABORT, false);
+	} else if (data->scan.state == AIROC_SCAN_ABORT) {
 		airoc_scan_end(dev, -ETIMEDOUT);
 	} else if (ctl->status != 0) {
 		airoc_scan_end(dev, ctl->status);
@@ -188,6 +194,21 @@ static int airoc_scan_request(const struct device *dev, const struct airoc_scan_
 			arg->params != NULL && arg->params->scan_type == WIFI_SCAN_TYPE_PASSIVE);
 
 	return 0;
+}
+
+/* Give up a scan. It ends with -ETIMEDOUT once the firmware has stopped it. */
+static void airoc_scan_abort(const struct device *dev)
+{
+	struct airoc_data *data = dev->data;
+
+	if (data->scan.state == AIROC_SCAN_RUN) {
+		data->scan.state = AIROC_SCAN_ABORT;
+		airoc_scan_send(dev, AIROC_ESCAN_ABORT, false);
+	} else if (data->scan.state == AIROC_SCAN_START) {
+		data->scan.state = AIROC_SCAN_ABORT;
+	} else {
+		/* Idle, or stopping already */
+	}
 }
 
 /* Security of a network from the privacy bit and the elements of its beacon. */
@@ -382,6 +403,10 @@ static void airoc_join_leave(const struct device *dev, int status)
 		join->status = status;
 		join->state = AIROC_JOIN_ABORT;
 	} else {
+		/* Otherwise its scan keeps the next scan or join waiting. */
+		if (join->state == AIROC_JOIN_SCAN) {
+			airoc_scan_abort(dev);
+		}
 		airoc_join_disassoc(dev, status);
 	}
 }
@@ -743,7 +768,7 @@ static int airoc_join_request(const struct device *dev, const struct wifi_connec
 	if (p->ssid == NULL || p->ssid_length == 0U || p->ssid_length > WIFI_SSID_MAX_LEN) {
 		return -EINVAL;
 	}
-	if (p->band > WIFI_FREQ_BAND_UNKNOWN) {
+	if (p->band > WIFI_FREQ_BAND_MAX && p->band != WIFI_FREQ_BAND_UNKNOWN) {
 		return -EINVAL;
 	}
 	/* Without the option only the SSID goes to the firmware. */
@@ -864,21 +889,22 @@ void airoc_auto_count(struct airoc_auto_bss *found, const struct wifi_scan_resul
 }
 
 /*
- * Access points with the same name can differ. Pick the security most of them
- * take, the stronger one on a tie, and return the strongest access point with
- * it, or NULL when none takes a security the driver can use. WPA-PSK cannot
- * have the MFP a join requires.
+ * Access points with the same name can differ. Pick the strongest security any
+ * of them takes, so beacons of a weaker one cannot pull the join down to it,
+ * and return the strongest access point with it, or NULL when none takes a
+ * security the driver can use. WPA-PSK cannot have the MFP a join requires.
  */
 static const struct airoc_auto_bss *airoc_auto_pick(const struct airoc_auto_bss *found,
 						    uint8_t mfp, enum wifi_security_type *security)
 {
 	const struct airoc_auto_bss *best = NULL;
 
+	/* airoc_auto_sec goes from the weakest security to the strongest. */
 	for (size_t i = 0; i < AIROC_AUTO_SECS; i++) {
 		if (mfp == WIFI_MFP_REQUIRED && airoc_auto_sec[i] == WIFI_SECURITY_TYPE_WPA_PSK) {
 			continue;
 		}
-		if (found[i].count > 0U && (best == NULL || found[i].count >= best->count)) {
+		if (found[i].count > 0U) {
 			best = &found[i];
 			*security = airoc_auto_sec[i];
 		}
@@ -936,7 +962,7 @@ static void airoc_join_scanned(const struct device *dev, int status)
 		best = &join->val.found[airoc_auto_slot(join->security)];
 		best = (best->count > 0U) ? best : NULL;
 	}
-	if (status == 0 && best != NULL) {
+	if (status == 0 && best != NULL && !sys_timepoint_expired(join->end)) {
 		/* Join the strongest access point with that security. */
 		memcpy(join->bssid, best->bssid, sizeof(join->bssid));
 		join->pin_bssid = true;
@@ -948,8 +974,13 @@ static void airoc_join_scanned(const struct device *dev, int status)
 	}
 	/* WPA auto can see the network and find no security it can use. */
 	seen = join->auto_sec ? join->security != WIFI_SECURITY_TYPE_UNKNOWN : best != NULL;
-	join->status = (status == 0 && !seen) ? WIFI_STATUS_CONN_AP_NOT_FOUND
-					      : WIFI_STATUS_CONN_FAIL;
+	if (sys_timepoint_expired(join->end)) {
+		join->status = WIFI_STATUS_CONN_TIMEOUT;
+	} else if (status == 0 && !seen) {
+		join->status = WIFI_STATUS_CONN_AP_NOT_FOUND;
+	} else {
+		join->status = WIFI_STATUS_CONN_FAIL;
+	}
 	airoc_join_end(dev);
 }
 
@@ -1193,6 +1224,10 @@ k_timepoint_t airoc_mgmt_deadline(const struct device *dev)
 	if (data->scan.state == AIROC_SCAN_RUN) {
 		t = data->scan.deadline;
 	}
+	/* The connect timeout bounds the scan of a join too. */
+	if (data->join.state == AIROC_JOIN_SCAN && sys_timepoint_cmp(data->join.end, t) < 0) {
+		t = data->join.end;
+	}
 	if ((data->join.state == AIROC_JOIN_ASSOC || data->join.state == AIROC_JOIN_SETTLE) &&
 	    sys_timepoint_cmp(data->join.deadline, t) < 0) {
 		t = data->join.deadline;
@@ -1205,9 +1240,9 @@ void airoc_mgmt_timeout(const struct device *dev)
 {
 	struct airoc_data *data = dev->data;
 
-	if (data->scan.state == AIROC_SCAN_RUN && sys_timepoint_expired(data->scan.deadline)) {
-		data->scan.state = AIROC_SCAN_ABORT;
-		airoc_scan_send(dev, AIROC_ESCAN_ABORT, false);
+	if ((data->scan.state == AIROC_SCAN_RUN && sys_timepoint_expired(data->scan.deadline)) ||
+	    (data->join.state == AIROC_JOIN_SCAN && sys_timepoint_expired(data->join.end))) {
+		airoc_scan_abort(dev);
 	}
 	if (!sys_timepoint_expired(data->join.deadline)) {
 		return;
