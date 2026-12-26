@@ -45,6 +45,10 @@ check the `HW models implementation status`_.
 
 Note that unlike a real nrf52 device, the nrf52_bsim has unlimited RAM and flash for code.
 
+The ``nrf52_bsim/native/neutral_2g4_radio`` variant of the board runs the Bluetooth LE Controller
+on a packet level 2.4GHz radio model that does not depend on a vendor, instead of the model of the
+nRF52 radio. See :ref:`bluetooth-ctlr-bsim-lll`.
+
 .. _BabbleSim:
    https://BabbleSim.github.io
 
