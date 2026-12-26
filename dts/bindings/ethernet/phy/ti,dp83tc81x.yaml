@@ -1,0 +1,56 @@
+# Copyright (c) 2026 ZAL Zentrum für Angewandte Luftfahrtforschung GmbH
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  TI DP83TC811, DP83TC812, DP83TC813 or DP83TC814 100BASE-T1 automotive
+  Ethernet PHY (the driver detects the model from the PHY identifier).
+
+  The link is always 100 Mbit/s full duplex. The MAC interface (MII, RMII,
+  RGMII, SGMII) is selected by strap pins, the master/slave role by strap
+  pins or by master-slave.
+
+compatible: "ti,dp83tc81x"
+
+include:
+  - name: ethernet-phy-common.yaml
+  - name: ethernet-phy-reset-gpios.yaml
+
+on-bus: mdio
+
+properties:
+  int-gpios:
+    type: phandle-array
+    description: |
+      Interrupt GPIO. If present, link changes are signalled by interrupt;
+      otherwise the link is polled every CONFIG_PHY_MONITOR_PERIOD.
+
+  reset-assert-us:
+    default: 25
+    description: |
+      Time in microseconds to hold the reset-gpios pin asserted. The PHYs need
+      at least 1 us (DP83TC811; DP83TC812/813/814: 720 ns), the default adds
+      margin.
+
+  reset-deassert-us:
+    default: 60000
+    description: |
+      Time in microseconds to wait before the first register access, after
+      deasserting reset-gpios or, without reset-gpios, at initialization.
+      The default is the longest time a supported PHY needs after power-up
+      (DP83TC811: 60 ms, DP83TC812/813/814: 10 ms). After a reset alone, 1 ms
+      is enough.
+
+  master-slave:
+    type: string
+    default: "default"
+    enum:
+      - "default"
+      - "master"
+      - "slave"
+    description: |
+      100BASE-T1 role of the PHY. Of the two PHYs on a link, one must be the
+      master (TI: leader) and the other the slave (TI: follower).
+      "default" keeps the role set by the strap pin (LED_0, on the DP83TC813
+      RX_D3; slave without an external pull-up). "master" or "slave" sets it
+      at initialization (bit 14 of MMD1 register 0x0834), whatever the strap.
+      The role in use is logged at startup.
