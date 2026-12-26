@@ -256,6 +256,17 @@ struct udc_stm32_config {
 
 #define hpcd2data(hpcd) CONTAINER_OF(hpcd, struct udc_stm32_data, pcd)
 
+#if defined(UDC_STM32_TARGET_IP_OTG)
+static struct usb_dwc2_reg *hpcd_get_otg_base(stm32_pcd_handle_t *hpcd)
+{
+#ifdef CONFIG_STM32_HAL2
+	return (void *)hpcd->instance;
+#else /* CONFIG_STM32_HAL2 */
+	return (void *)hpcd->Instance;
+#endif /* CONFIG_STM32_HAL2 */
+}
+#endif /* UDC_STM32_TARGET_IP_OTG */
+
 static stm32_status_t hal_udc_open_endpoint(stm32_pcd_handle_t *hpcd, uint8_t ep_addr,
 					    uint16_t ep_mps, uint8_t ep_type)
 {
@@ -405,16 +416,15 @@ void HAL_PCD_ResetCallback(stm32_pcd_handle_t *hpcd)
 		__ASSERT_NO_MSG(status == HAL_OK);
 	}
 
-#if !defined(CONFIG_STM32_HAL2) && defined(UDC_STM32_TARGET_IP_OTG)
+#if defined(UDC_STM32_TARGET_IP_OTG)
 	/*
 	 * HAL unmasks the OUT NAK IRQ on reset but never uses it. The resulting
 	 * IRQ storm can starve the threads that reply to host requests.
 	 */
-	USB_OTG_DeviceTypeDef *otg_dev =
-		(USB_OTG_DeviceTypeDef *)((uintptr_t)priv->pcd.Instance + USB_OTG_DEVICE_BASE);
+	struct usb_dwc2_reg *otg = hpcd_get_otg_base(&priv->pcd);
 
-	stm32_reg_clear_bits(&otg_dev->DOEPMSK, USB_OTG_DOEPMSK_NAKM);
-#endif
+	stm32_reg_clear_bits(&otg->doepmsk, USB_DWC2_DOEPINT_NAKINTRPT);
+#endif /* UDC_STM32_TARGET_IP_OTG */
 
 	udc_set_suspended(dev, false);
 	udc_submit_event(priv->dev, UDC_EVT_RESET, 0);
@@ -992,16 +1002,16 @@ static void st_usb_reset_data_toggle(stm32_pcd_handle_t *hpcd, uint8_t ep_addr)
 static inline void otg_set_ep_txfifo_cfg(stm32_pcd_handle_t *hpcd, uint8_t ep, uint16_t addr,
 					 uint16_t size)
 {
-	__ASSERT(ep != 0, "Control endpoint not supported");
+	/* DIEPTXF0_HNPTXFSIZ and DIEPTXFn have the same layout */
+	const uint32_t dieptxf = usb_dwc2_set_dieptxf_inepntxfstaddr(addr)
+		| usb_dwc2_set_dieptxf_inepntxfdep(size);
+	struct usb_dwc2_reg *otg = hpcd_get_otg_base(hpcd);
 
-	const uint32_t dieptxf =
-		_VAL2FLD(USB_OTG_DIEPTXF_INEPTXSA, addr) | _VAL2FLD(USB_OTG_DIEPTXF_INEPTXFD, size);
-
-#ifdef CONFIG_STM32_HAL2
-#error HAL2 OTG support not implemented yet
-#else /* CONFIG_STM32_HAL2 */
-	stm32_reg_write(&hpcd->Instance->DIEPTXF[ep - 1U], dieptxf);
-#endif /* CONFIG_STM32_HAL2 */
+	if (ep == 0U) {
+		stm32_reg_write(&otg->gnptxfsiz, dieptxf);
+	} else {
+		stm32_reg_write(&otg->dieptxf[ep - 1U], dieptxf);
+	}
 }
 
 /* Read back IN endpoint ep's TxFIFO start address and depth. See above. */
@@ -1010,14 +1020,19 @@ static inline void otg_get_ep_txfifo_cfg(stm32_pcd_handle_t *hpcd, uint8_t ep, u
 {
 	__ASSERT(ep != 0, "Control endpoint not supported");
 
-#ifdef CONFIG_STM32_HAL2
-#error HAL2 OTG support not implemented yet
-#else /* CONFIG_STM32_HAL2 */
-	const uint32_t dieptxf = stm32_reg_read(&hpcd->Instance->DIEPTXF[ep - 1U]);
+	const struct usb_dwc2_reg *otg = hpcd_get_otg_base(hpcd);
+	const uint32_t dieptxf = stm32_reg_read(&otg->dieptxf[ep - 1U]);
 
-	*addr = _FLD2VAL(USB_OTG_DIEPTXF_INEPTXSA, dieptxf);
-	*size = _FLD2VAL(USB_OTG_DIEPTXF_INEPTXFD, dieptxf);
-#endif /* CONFIG_STM32_HAL2 */
+	*addr = usb_dwc2_get_dieptxf_inepntxfstaddr(dieptxf);
+	*size = usb_dwc2_get_dieptxf_inepntxfdep(dieptxf);
+}
+
+/* Replacement for HAL_PCDEx_SetRxFiFo() */
+static inline void otg_set_rxfifo_size(stm32_pcd_handle_t *hpcd, uint16_t size)
+{
+	struct usb_dwc2_reg *otg = hpcd_get_otg_base(hpcd);
+
+	stm32_reg_write(&otg->grxfsiz, usb_dwc2_set_grxfsiz(size));
 }
 
 static void udc_stm32_mem_init(const struct device *dev)
@@ -1053,18 +1068,20 @@ static void udc_stm32_mem_init(const struct device *dev)
 
 	LOG_DBG("RxFIFO size: %uB", rxfifo_size * 4U);
 
-	status = HAL_PCDEx_SetRxFiFo(&priv->pcd, rxfifo_size);
-	__ASSERT_NO_MSG(status == HAL_OK);
-
-	/* The RxFIFO is at the start of the USB SRAM */
+	/*
+	 * Configure the RxFIFO and mark its space as reserved.
+	 * The RxFIFO is located at the start of the USB SRAM.
+	 */
+	otg_set_rxfifo_size(&priv->pcd, rxfifo_size);
 	(void)sys_bitarray_set_region(cfg->sram_bitmap, rxfifo_size, 0);
 
-	/* For EP0 TX, reserve only one MPS right after the RxFIFO. */
+	/*
+	 * Configure the EP0 TxFIFO and mark its space as reserved.
+	 * The EP0 TxFIFO is located right after the RxFIFO and
+	 * large enough to hold one bMaxPacketSize0-sized packet.
+	 */
 	ep0_words = DIV_ROUND_UP(UDC_STM32_EP0_MAX_PACKET_SIZE, 4U);
-	status = HAL_PCDEx_SetTxFiFo(&priv->pcd, 0, ep0_words);
-	__ASSERT_NO_MSG(status == HAL_OK);
-
-	/* The EP0 TxFIFO sits immediately above the RxFIFO. */
+	otg_set_ep_txfifo_cfg(&priv->pcd, 0, rxfifo_size, ep0_words);
 	(void)sys_bitarray_set_region(cfg->sram_bitmap, ep0_words, rxfifo_size);
 
 	/* Release every IN-endpoint TxFIFO. */
@@ -1593,7 +1610,7 @@ static int udc_stm32_ep_dequeue(const struct device *dev,
 	if (IS_ENABLED(UDC_STM32_TARGET_IP_ST) || USB_EP_DIR_IS_IN(ep_cfg->addr)) {
 		status = hal_udc_abort_endpoint_transfer(&priv->pcd, ep_cfg->addr);
 		if (status != HAL_OK) {
-			LOG_ERR("Failed to abort endpoint 0x%02x", ep_cfg->addr);
+			LOG_ERR("Failed to abort endpoint 0x%02x: %u", ep_cfg->addr, status);
 		}
 	}
 

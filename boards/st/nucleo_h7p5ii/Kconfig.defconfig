@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 STMicroelectronics
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_NUCLEO_H7P5II
+
+# For UCPD operation, the on-board TCPP01-M12's /DB pin must be set high.
+# This is done using a GPIO hog which requires CONFIG_GPIO=y to work.
+# Enable that option by default if UCPD is enabled.
+configdefault GPIO
+	default y if USBC_TCPC_STM32
+
+endif # BOARD_NUCLEO_H7P5II

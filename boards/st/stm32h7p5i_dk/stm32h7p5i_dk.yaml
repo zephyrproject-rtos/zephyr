@@ -20,7 +20,9 @@ supported:
   - i2c
   - gpio
   - rtc
+  - tcpc
   - uart
+  - usbd
   - spi
   - watchdog
 vendor: st

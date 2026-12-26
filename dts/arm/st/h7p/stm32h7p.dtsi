@@ -560,6 +560,23 @@
 			status = "disabled";
 		};
 
+		ucpd1: power-controller@4000ec00 {
+			compatible = "st,stm32-ucpd";
+			reg = <0x4000ec00 DT_SIZE_K(1)>;
+			clocks = <&rcc STM32_CLOCK(APB1_2, 27)>;
+			interrupts = <128 0>;
+
+			/*
+			 * ucpd_ker_ck is fixed to (hsi_osc_ck/4) so
+			 * UCPD internal prescalers can be configured
+			 * here in SoC DTSI since they will never need
+			 * to be adjusted on a per-board basis.
+			 */
+			psc-ucpdclk = <2>;
+			hbitclkdiv = <14>;
+			status = "disabled";
+		};
+
 		/* AHB1 peripherals */
 		gpdma1: dma@40021000 {
 			compatible = "st,stm32u5-dma";
@@ -573,6 +590,24 @@
 			dma-channels = <16>;
 			dma-requests = <145>;
 			status = "disabled";
+		};
+
+		usbotg_fs: usb@40080000 {
+			compatible = "st,stm32-otgfs";
+			reg = <0x40080000 DT_SIZE_K(1)>;
+			clocks = <&rcc STM32_CLOCK(AHB1, 27)>;
+			interrupts = <112 0>;
+			interrupt-names = "otgfs";
+			phys = <&otgfs_phy>;
+
+			num-bidir-endpoints = <6>;
+			ram-size = <1280>;
+			status = "disabled";
+
+			otgfs_phy: usb-phy {
+				compatible = "usb-nop-xceiv";
+				#phy-cells = <0>;
+			};
 		};
 
 		/* APB2 peripherals */
