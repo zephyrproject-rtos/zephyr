@@ -54,6 +54,7 @@ LOG_MODULE_REGISTER(LOG_MODULE_NAME);
 #include <string.h>
 #include <errno.h>
 #include <zephyr/init.h>
+#include <zephyr/sys/atomic.h>
 #include <zephyr/sys/minmax.h>
 #include <zephyr/sys/printk.h>
 #include <zephyr/net/socket.h>
@@ -145,6 +146,7 @@ struct lwm2m_rd_client_info {
  */
 static char query_buffer[MAX(32, sizeof("ep=") + CLIENT_EP_LEN)];
 static enum sm_engine_state suspended_client_state;
+static atomic_t suspend_count;
 
 static struct lwm2m_message *rd_get_message(void)
 {
@@ -1707,6 +1709,7 @@ int lwm2m_rd_client_pause(void)
 
 	suspended_client_state = get_sm_state();
 	set_sm_state(ENGINE_SUSPENDED);
+	atomic_inc(&suspend_count);
 
 	k_mutex_unlock(&client.mutex);
 
@@ -1831,21 +1834,33 @@ int lwm2m_rd_client_connection_resume(struct lwm2m_ctx *client_ctx)
 	return 0;
 }
 
-int lwm2m_rd_client_timeout(struct lwm2m_ctx *client_ctx)
+int lwm2m_rd_client_timeout(struct lwm2m_message *msg)
 {
-	if (client.ctx != client_ctx) {
+	if (client.ctx != msg->ctx) {
 		return -EPERM;
 	}
 
 	if (!sm_is_registered()) {
 		return 0;
 	}
+
+	/* Sent before the last suspend, on a connection that no longer exists */
+	if (msg->suspend_count != lwm2m_rd_client_suspend_count()) {
+		LOG_WRN("Confirmable Timeout from before suspend -> keep connection");
+		return 0;
+	}
+
 	k_mutex_lock(&client.mutex, K_FOREVER);
 	LOG_WRN("Confirmable Timeout -> Re-connect and register");
 	set_sm_state(ENGINE_DO_REGISTRATION);
 	next_event_at(0);
 	k_mutex_unlock(&client.mutex);
 	return 0;
+}
+
+uint32_t lwm2m_rd_client_suspend_count(void)
+{
+	return (uint32_t)atomic_get(&suspend_count);
 }
 
 bool lwm2m_rd_client_is_registred(struct lwm2m_ctx *client_ctx)
