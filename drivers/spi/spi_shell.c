@@ -49,6 +49,18 @@ struct spi_shell_device {
 	/* Device name. Either a spi bus or a spi device. */
 	const char *name;
 	struct spi_dt_spec spec;
+	/* spec.config holds the settings that "spi conf" and "spi cs" change. Transfers pass one
+	 * of these copies of it to the driver, see transfer_config().
+	 */
+	struct spi_config copies[3];
+	/* Configuration passed in the last transfer */
+	const struct spi_config *last;
+	/* Configuration passed in the last successful transfer, or in the first transfer while
+	 * none has succeeded
+	 */
+	const struct spi_config *last_ok;
+	/* *last holds the current settings of spec.config */
+	bool synced;
 };
 
 /* Struct used to map a label to a name of the associated spi_shell_device. */
@@ -278,6 +290,45 @@ static void get_spi_shell_device_name(size_t idx, struct shell_static_entry *ent
 
 SHELL_DYNAMIC_CMD_CREATE(dsub_get_spi_shell_device_name, get_spi_shell_device_name);
 
+/**
+ * @brief Get the configuration to pass to the driver in a transfer.
+ *
+ * A driver may detect a configuration change by comparing the pointer only, and may read
+ * the configuration it stored, for instance to compare it with the next one. The SPI API
+ * defines no way to make a driver drop the pointer it stored. The settings in spec.config
+ * are therefore passed in a copy, which is not rewritten while the driver may hold it:
+ * after a change, in the copy that is neither last, which the driver may have stored
+ * before the transfer failed, nor last_ok, which the driver still holds if every later
+ * transfer failed before storing its configuration. Not covered: a transfer that fails
+ * after the driver stored its configuration, followed by one that fails before. The
+ * driver then holds the third copy.
+ *
+ * @param[in] sdev SPI shell device of the transfer.
+ *
+ * @return Configuration with the current settings of sdev.
+ */
+static const struct spi_config *transfer_config(struct spi_shell_device *sdev)
+{
+	if (!sdev->synced) {
+		/* Read once, so that with two values to skip among three copies the loop ends
+		 * at index 2 at the latest.
+		 */
+		const struct spi_config *const last = sdev->last;
+		const struct spi_config *const last_ok = sdev->last_ok;
+		size_t i = 0U;
+
+		while ((&sdev->copies[i] == last) || (&sdev->copies[i] == last_ok)) {
+			i++;
+		}
+
+		sdev->copies[i] = sdev->spec.config;
+		sdev->last = &sdev->copies[i];
+		sdev->synced = true;
+	}
+
+	return sdev->last;
+}
+
 static int cmd_spi_transceive(const struct shell *ctx, size_t argc, char **argv)
 {
 	uint8_t rx_buffer[MAX_SPI_BYTES] = {0};
@@ -290,6 +341,7 @@ static int cmd_spi_transceive(const struct shell *ctx, size_t argc, char **argv)
 		return -ENODEV;
 	}
 
+	struct spi_shell_device *sdev = CONTAINER_OF(spec, struct spi_shell_device, spec);
 	int bytes_to_send = argc - TXRX_ARGV_BYTES;
 
 	for (int i = 0; i < bytes_to_send; i++) {
@@ -302,7 +354,11 @@ static int cmd_spi_transceive(const struct shell *ctx, size_t argc, char **argv)
 	const struct spi_buf_set tx_buf_set = {.buffers = &tx_buffers, .count = 1};
 	const struct spi_buf_set rx_buf_set = {.buffers = &rx_buffers, .count = 1};
 
-	int ret = spi_transceive_dt(spec, &tx_buf_set, &rx_buf_set);
+	int ret = spi_transceive(spec->bus, transfer_config(sdev), &tx_buf_set, &rx_buf_set);
+
+	if ((ret >= 0) || (sdev->last_ok == NULL)) {
+		sdev->last_ok = sdev->last;
+	}
 
 	if (ret < 0) {
 		shell_error(ctx, "spi_transceive returned %d", ret);
@@ -372,6 +428,7 @@ static int cmd_spi_conf(const struct shell *ctx, size_t argc, char **argv)
 out:
 	spec->config.frequency = frequency;
 	spec->config.operation = operation;
+	CONTAINER_OF(spec, struct spi_shell_device, spec)->synced = false;
 
 	return 0;
 }
@@ -400,10 +457,6 @@ static int cmd_spi_conf_cs(const struct shell *ctx, size_t argc, char **argv)
 		return -EINVAL;
 	}
 
-	spec->config.cs.gpio.port = dev;
-	spec->config.cs.gpio.pin = pin;
-	spec->config.cs.cs_is_gpio = true;
-
 	/* Include flags if provided */
 	if (argc == (CS_ARGV_GPIO_FLAGS + 1)) {
 		uint32_t flags = strtol(argv[CS_ARGV_GPIO_FLAGS], &endptr, 16);
@@ -415,6 +468,11 @@ static int cmd_spi_conf_cs(const struct shell *ctx, size_t argc, char **argv)
 
 		spec->config.cs.gpio.dt_flags = flags;
 	}
+
+	spec->config.cs.gpio.port = dev;
+	spec->config.cs.gpio.pin = pin;
+	spec->config.cs.cs_is_gpio = true;
+	CONTAINER_OF(spec, struct spi_shell_device, spec)->synced = false;
 
 	return 0;
 }
