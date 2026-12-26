@@ -973,6 +973,61 @@ class DT:
         node.parent = new_parent
         new_parent.nodes[new_name] = node
 
+    def _remove_nodes(self, nodes: Iterable[Node]):
+        targets = list(nodes)
+        for node in targets:
+            if node is self.root:
+                _err("the root node can't be removed")
+
+        removed: dict[Node, Node] = {}
+        for node in targets:
+            for sub in node.node_iter():
+                removed.setdefault(sub, node)
+
+        for other in self.node_iter():
+            if other in removed:
+                continue
+            for prop in other.props.values():
+                for offset, marker_type, _ in prop._markers:
+                    if marker_type is _MarkerType.PHANDLE:
+                        target = self.phandle2node[
+                            int.from_bytes(prop.value[offset:offset + 4], "big")]
+                    elif marker_type is _MarkerType.PATH:
+                        end = prop.value.index(b"\0", offset)
+                        target = self.get_node(prop.value[offset:end].decode("utf-8"))
+                    else:
+                        continue
+                    if target in removed:
+                        root = removed[target]
+                        _err(f"can't remove '{root.path}': '{target.path}' is referred to by "
+                             f"property '{prop.name}' of node '{other.path}'")
+
+        deleted: set[Node] = set()
+        for node in targets:
+            if node.parent not in removed and node not in deleted:
+                node._del()
+                deleted.add(node)
+
+        def without_removed(table, get_node):
+            return {key: val for key, val in table.items() if get_node(val) not in removed}
+
+        self.alias2node = without_removed(self.alias2node, lambda node: node)
+        self.label2node = without_removed(self.label2node, lambda node: node)
+        self.phandle2node = without_removed(self.phandle2node, lambda node: node)
+        self.label2prop = without_removed(self.label2prop, lambda prop: prop.node)
+        self.label2prop_offset = without_removed(self.label2prop_offset,
+                                                 lambda prop_offset: prop_offset[0].node)
+
+    def remove_node(self, node: Node):
+        """
+        Remove a node 'node' and the entire subtree rooted at it.
+
+        You cannot remove the root node, or a node that is referred to from
+        outside of the subtree with a phandle or a path reference (&label or
+        &{/path}). This method raises an exception in both cases.
+        """
+        self._remove_nodes([node])
+
     def node_iter(self) -> Iterable[Node]:
         """
         Returns a generator for iterating over all nodes in the devicetree.

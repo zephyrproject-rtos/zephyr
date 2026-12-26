@@ -2602,6 +2602,55 @@ memreservelabel: /memreserve/ 0xdeadbeef 0x4000;
     for node in dt.node_iter():
         assert node not in phandle2node_copy_values
 
+def test_remove_node():
+    # Test cases for DT.remove_node().
+
+    dt = parse('''
+/dts-v1/;
+
+/ {
+	aliases {
+		alias = &removed;
+		other-alias = &kept;
+	};
+	kept: kept {};
+	parent {
+		removed: removed {
+			prop_label: prop = <offset_label: &child>;
+			kept-ref = <&kept>;
+			child: child {};
+		};
+	};
+	user {
+		phandle-ref = <1 &child>;
+	};
+};
+''')
+    removed = dt.get_node('/parent/removed')
+
+    with dtlib_raises("the root node can't be removed"):
+        dt.remove_node(dt.root)
+
+    with dtlib_raises("can't remove '/parent/removed': '/parent/removed' is referred to by "
+                      "property 'alias' of node '/aliases'"):
+        dt.remove_node(removed)
+    del dt.get_node('/aliases').props['alias']
+
+    with dtlib_raises("can't remove '/parent/removed': '/parent/removed/child' is referred to by "
+                      "property 'phandle-ref' of node '/user'"):
+        dt.remove_node(removed)
+    del dt.get_node('/user').props['phandle-ref']
+
+    dt.remove_node(removed)
+    assert not dt.has_node('/parent/removed')
+    assert dt.has_node('/parent')
+    assert dt.label2node == {'kept': dt.get_node('/kept')}
+    assert dt.alias2node == {'other-alias': dt.get_node('/kept')}
+    assert list(dt.phandle2node.values()) == [dt.get_node('/kept')]
+    assert dt.label2prop == {}
+    assert dt.label2prop_offset == {}
+    assert 'removed' not in str(dt)
+
 def test_move_node():
     # Test cases for DT.move_node().
 
