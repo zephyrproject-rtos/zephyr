@@ -1,0 +1,29 @@
+/*
+ * Copyright (c) 2026 Process Mission
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/pinctrl/esp32s31-pinctrl.h>
+
+/* Console UART0 pads: U0TXD GPIO58, U0RXD GPIO59. */
+&pinctrl {
+	uart0_default: uart0_default {
+		group1 {
+			pinmux = <UART0_TX_GPIO58>;
+			output-high;
+		};
+
+		group2 {
+			pinmux = <UART0_RX_GPIO59>;
+			bias-pull-up;
+		};
+	};
+
+	/* On-board WS2812 RGB LED data line on GPIO42. */
+	rmt_default: rmt_default {
+		group1 {
+			pinmux = <RMT_OUT0_GPIO42>;
+		};
+	};
+};

@@ -1,0 +1,31 @@
+# Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: weact_esp32s31_a/esp32s31/hpcore
+name: WeAct Studio ESP32-S31-A HP Core
+vendor: weact
+type: mcu
+arch: riscv
+toolchain:
+  - zephyr
+supported:
+  - adc
+  - counter
+  - crypto
+  - dac
+  - dma
+  - entropy
+  - gpio
+  - hwinfo
+  - led_strip
+  - netif:openthread
+  - netif:wifi
+  - pinctrl
+  - pulse_io
+  - pwm
+  - retained_mem
+  - sensor
+  - spi
+  - uart
+  - usbd
+  - watchdog
