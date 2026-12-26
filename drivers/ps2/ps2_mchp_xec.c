@@ -344,7 +344,7 @@ static int ps2_xec_init(const struct device *dev)
 	XEC_PS2_PINCTRL_CFG(i);                                                                    \
 	XEC_PS2_CONFIG(i);                                                                         \
 	PM_DEVICE_DT_INST_DEFINE(i, ps2_xec_pm_action);                                            \
-	DEVICE_DT_INST_DEFINE(i, &ps2_xec_init, PM_DEVICE_DT_INST_GET(i), &ps2_xec_port_data_##i,  \
+	DEVICE_DT_INST_DEFINE(i, ps2_xec_init, PM_DEVICE_DT_INST_GET(i), &ps2_xec_port_data_##i,   \
 			      &ps2_xec_config_##i, POST_KERNEL, CONFIG_PS2_INIT_PRIORITY,          \
 			      &ps2_xec_driver_api);
 
