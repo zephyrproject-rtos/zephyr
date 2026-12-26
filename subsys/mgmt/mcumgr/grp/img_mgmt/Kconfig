@@ -95,6 +95,8 @@ config MCUMGR_GRP_IMG_ALLOW_ERASE_PENDING
 config MCUMGR_GRP_IMG_DIRECT_UPLOAD
 	bool "Allow direct image upload"
 	depends on !MCUBOOT_BOOTLOADER_MODE_FIRMWARE_UPDATER
+	select IMG_ALLOW_SWAP_USING_OFFSET_PRIMARY_UPLOAD if \
+		MCUBOOT_BOOTLOADER_MODE_SWAP_USING_OFFSET
 	help
 	  Enables directly uploading image to selected image partition. This changes how "image" is
 	  understood by MCUmgr: normally MCUmgr allows uploading to the first slot of the only

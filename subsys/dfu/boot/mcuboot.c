@@ -260,11 +260,39 @@ uint8_t boot_fetch_active_slot_number(void)
 }
 #endif /* CONFIG_MCUBOOT_ACTIVE_SLOT_FROM_BLINFO */
 
-#if defined(CONFIG_MCUBOOT_BOOTLOADER_MODE_SWAP_USING_OFFSET)
+#if defined(CONFIG_MCUBOOT_BOOTUTIL_LIB_FOR_SWAP_USING_OFFSET)
 size_t boot_get_image_start_offset(uint8_t area_id)
 {
 	size_t off = 0;
 	int image = IMAGE_INDEX_INVALID;
+
+#if defined(CONFIG_IMG_ALLOW_SWAP_USING_OFFSET_PRIMARY_UPLOAD)
+	if (area_id == PARTITION_ID(slot0_partition) ||
+#if PARTITION_EXISTS(slot2_partition)
+	    area_id == PARTITION_ID(slot2_partition) ||
+#endif
+#if PARTITION_EXISTS(slot4_partition)
+	    area_id == PARTITION_ID(slot4_partition) ||
+#endif
+#if PARTITION_EXISTS(slot6_partition)
+	    area_id == PARTITION_ID(slot6_partition) ||
+#endif
+#if PARTITION_EXISTS(slot8_partition)
+	    area_id == PARTITION_ID(slot8_partition) ||
+#endif
+#if PARTITION_EXISTS(slot10_partition)
+	    area_id == PARTITION_ID(slot10_partition) ||
+#endif
+#if PARTITION_EXISTS(slot12_partition)
+	    area_id == PARTITION_ID(slot12_partition) ||
+#endif
+#if PARTITION_EXISTS(slot14_partition)
+	    area_id == PARTITION_ID(slot14_partition) ||
+#endif
+	    0) {
+		goto done;
+	}
+#endif
 
 	if (area_id == PARTITION_ID(slot1_partition)) {
 		image = IMAGE_INDEX_0;
@@ -296,7 +324,6 @@ size_t boot_get_image_start_offset(uint8_t area_id)
 	} else if (area_id == PARTITION_ID(slot15_partition)) {
 		image = IMAGE_INDEX_7;
 #endif
-
 	}
 
 	if (image != IMAGE_INDEX_INVALID) {
@@ -341,7 +368,7 @@ done:
 	LOG_DBG("Start offset for area %u: 0x%x", area_id, off);
 	return off;
 }
-#endif /* CONFIG_MCUBOOT_BOOTLOADER_MODE_SWAP_USING_OFFSET */
+#endif /* CONFIG_MCUBOOT_BOOTUTIL_LIB_FOR_SWAP_USING_OFFSET */
 
 static int boot_read_v1_header(uint8_t area_id,
 			       struct mcuboot_v1_raw_header *v1_raw)
