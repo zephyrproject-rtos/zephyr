@@ -70,10 +70,10 @@ void arch_bss_zero(void)
 
 	bss_zeroing_relocation();
 #endif	/* CONFIG_CODE_DATA_RELOCATION */
-#ifdef CONFIG_COVERAGE_GCOV
+#if defined(CONFIG_COVERAGE_GCOV) && !defined(CONFIG_COVERAGE_GCOV_KEEP_EARLY_COUNTS)
 	arch_early_memset(&__gcov_bss_start, 0,
 		       ((uintptr_t) &__gcov_bss_end - (uintptr_t) &__gcov_bss_start));
-#endif /* CONFIG_COVERAGE_GCOV */
+#endif /* CONFIG_COVERAGE_GCOV && !CONFIG_COVERAGE_GCOV_KEEP_EARLY_COUNTS */
 #ifdef CONFIG_NOCACHE_MEMORY
 	arch_early_memset(&_nocache_noload_ram_start, 0, (uintptr_t)&_nocache_noload_ram_size);
 #endif
