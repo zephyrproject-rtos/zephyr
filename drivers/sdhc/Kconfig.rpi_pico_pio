@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Anastasios Kaltakis
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig SDHC_RPI_PICO_PIO
+	bool "Raspberry Pi Pico PIO SDHC driver"
+	default y
+	depends on DT_HAS_RASPBERRYPI_PICO_SDHC_PIO_ENABLED
+	select SDHC_COMMON
+	select SDHC_SUPPORTS_NATIVE_MODE
+	select PICOSDK_USE_PIO
+	select PINCTRL
+	select DMA
+	select CRC
+	select GPIO if $(dt_compat_any_has_prop,$(DT_COMPAT_RASPBERRYPI_PICO_SDHC_PIO),cd-gpios)
+	help
+	  Enable the SD host controller that runs the native SD bus on two
+	  state machines of a PIO block and two DMA channels, with one or four
+	  data lines at Default Speed. It serves SD memory cards only.
+
+if SDHC_RPI_PICO_PIO
+
+config SDHC_RPI_PICO_PIO_CARD_RELEASE
+	bool "Deselect the card while the bus is idle"
+	help
+	  Deselect the card with CMD7 once the bus has been idle for
+	  SDHC_RPI_PICO_PIO_CARD_RELEASE_DELAY_MS, and when the SD stack powers
+	  the card off, which this driver cannot do, so that the card waits in
+	  its stand-by state. The host selects the card again before the next
+	  command. A card that shows busy stays selected.
+
+config SDHC_RPI_PICO_PIO_CARD_RELEASE_DELAY_MS
+	int "Idle time before the card is deselected (ms)"
+	default 10
+	range 1 1000
+	depends on SDHC_RPI_PICO_PIO_CARD_RELEASE
+	help
+	  Time without bus activity after which the host deselects the card.
+
+endif # SDHC_RPI_PICO_PIO

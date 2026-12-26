@@ -1,0 +1,67 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Anastasios Kaltakis
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * An SD socket on GPIO 9 to 15, for the build check: CD 9, CLK 10, CMD 11, DAT0 to DAT3 12 to
+ * 15. The pins reach the Pico's header, but the overlay has not been run on a Pico.
+ */
+
+#include <zephyr/dt-bindings/clock/rpi_pico_rp2040_clock.h>
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/pinctrl/rpi-pico-rp2040-pinctrl.h>
+
+&pinctrl {
+	sdhc0_default: sdhc0_default {
+		clk-pins {
+			pinmux = <PIO0_P10>;
+			input-enable;
+			input-schmitt-enable;
+			bias-disable;
+			drive-strength = <4>;
+			slew-rate = <0>;
+		};
+
+		cmd-pins {
+			pinmux = <PIO0_P11>;
+			input-enable;
+			input-schmitt-enable;
+			bias-pull-up;
+			drive-strength = <4>;
+			slew-rate = <0>;
+		};
+
+		dat-pins {
+			pinmux = <PIO0_P12>, <PIO0_P13>, <PIO0_P14>, <PIO0_P15>;
+			input-enable;
+			input-schmitt-enable;
+			bias-pull-up;
+			drive-strength = <4>;
+			slew-rate = <0>;
+		};
+	};
+};
+
+&dma {
+	status = "okay";
+};
+
+&pio0 {
+	status = "okay";
+
+	sdhc0: sdhc {
+		compatible = "raspberrypi,pico-sdhc-pio";
+		pinctrl-0 = <&sdhc0_default>;
+		pinctrl-names = "default";
+		clocks = <&clocks RPI_PICO_CLKID_CLK_SYS>;
+		dmas = <&dma 0 0 0>, <&dma 1 0 0>;
+		dma-names = "tx", "rx";
+		cd-gpios = <&gpio0 9 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		bus-width = <4>;
+		max-bus-freq = <15625000>;
+		min-bus-freq = <400000>;
+		power-delay-ms = <1>;
+		status = "okay";
+	};
+};

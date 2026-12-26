@@ -1,0 +1,7 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Anastasios Kaltakis
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* The RISC-V cores of the RP2350A drive the same socket as its Arm cores */
+#include "rpi_pico2_rp2350a_m33_0.overlay"
