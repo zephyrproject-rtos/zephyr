@@ -25,12 +25,8 @@ LOG_MODULE_REGISTER(sample, LOG_LEVEL_INF);
 #define HEIGHT    (DT_PROP(DT_CHOSEN(zephyr_display), height))
 #define CROSS_DIM (WIDTH / CONFIG_SCREEN_WIDTH_TO_CROSS_DIM)
 
-#define PIXEL_FORMAT                                                                               \
-	COND_CODE_1(DT_NODE_HAS_PROP(DT_CHOSEN(zephyr_display), pixel_format),                     \
-		    (PIX_FMT_DT(DT_CHOSEN(zephyr_display))), (PIXEL_FORMAT_ARGB_8888))
-#define BPP          ((DISPLAY_BITS_PER_PIXEL(PIXEL_FORMAT)) / BITS_PER_BYTE)
-
-#define BUFFER_SIZE  (CROSS_DIM * CROSS_DIM * BPP)
+#define MAX_BPP      4
+#define BUFFER_SIZE  (CROSS_DIM * CROSS_DIM * MAX_BPP)
 #define REFRESH_RATE 100
 
 static const struct device *const display_dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_display));
@@ -80,7 +76,7 @@ static void touch_event_callback(struct input_event *evt, void *user_data)
 }
 INPUT_CALLBACK_DEFINE(touch_dev, touch_event_callback, NULL);
 
-static int clear_screen(void)
+static int clear_screen(size_t bpp)
 {
 	int x;
 	int y;
@@ -94,7 +90,7 @@ static int clear_screen(void)
 
 			ddesc.width = MIN(buf_desc.width, rem_w);
 			ddesc.height = MIN(buf_desc.height, rem_h);
-			ddesc.buf_size = ddesc.width * ddesc.height * BPP;
+			ddesc.buf_size = ddesc.width * ddesc.height * bpp;
 
 			ret = display_write(display_dev, x, y, &ddesc, buffer_cross_empty);
 			if (ret < 0) {
@@ -107,20 +103,20 @@ static int clear_screen(void)
 	return 0;
 }
 
-static void fill_cross_buffer(void)
+static void fill_cross_buffer(size_t bpp)
 {
 	int i;
 	int x;
 	int y;
 	int index;
 
-	for (i = 0; i < BPP; i++) {
+	for (i = 0; i < bpp; i++) {
 		for (x = 0; x < CROSS_DIM; x++) {
-			index = BPP * (CROSS_DIM / 2 * CROSS_DIM + x);
+			index = bpp * (CROSS_DIM / 2 * CROSS_DIM + x);
 			buffer_cross[index + i] = -1;
 		}
 		for (y = 0; y < CROSS_DIM; y++) {
-			index = BPP * (y * CROSS_DIM + CROSS_DIM / 2);
+			index = bpp * (y * CROSS_DIM + CROSS_DIM / 2);
 			buffer_cross[index + i] = -1;
 		}
 	}
@@ -141,6 +137,8 @@ static int get_draw_position(int value, int upper_bound)
 
 int main(void)
 {
+	struct display_capabilities capabilities;
+	size_t bpp;
 	int ret;
 
 	LOG_INF("Touch sample for touchscreen: %s, dc: %s", touch_dev->name, display_dev->name);
@@ -155,18 +153,21 @@ int main(void)
 		return 0;
 	}
 
-	if (BPP == 0 || BPP > 4) {
-		LOG_ERR("Unsupported BPP=%d", BPP);
+	display_get_capabilities(display_dev, &capabilities);
+	bpp = DISPLAY_BITS_PER_PIXEL(capabilities.current_pixel_format) / BITS_PER_BYTE;
+	if (bpp == 0 || bpp > MAX_BPP) {
+		LOG_ERR("Unsupported BPP=%zu", bpp);
 		return 0;
 	}
-	fill_cross_buffer();
+	buf_desc.buf_size = CROSS_DIM * CROSS_DIM * bpp;
+	fill_cross_buffer(bpp);
 	ret = display_blanking_off(display_dev);
 	if (ret < 0 && ret != -ENOSYS) {
 		LOG_ERR("Failed to turn blanking off (error %d)", ret);
 		return 0;
 	}
 
-	ret = clear_screen();
+	ret = clear_screen(bpp);
 	if (ret < 0) {
 		LOG_ERR("Failed to clear the screen");
 		return 0;
