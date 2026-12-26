@@ -87,7 +87,7 @@ static int server_addr_check(const struct net_sockaddr *server)
 static void transaction_failed(struct turn_allocation *a, enum turn_allocation_fail why,
 			       uint16_t error_code)
 {
-	if (a->method == TURN_METHOD_CREATE_PERMISSION && a->on_server) {
+	if (a->method == TURN_METHOD_CREATE_PERMISSION && a->server_holds_allocation) {
 		a->state = TURN_ALLOCATION_ALLOCATED;
 	} else {
 		a->state = TURN_ALLOCATION_FAILED;
@@ -97,9 +97,9 @@ static void transaction_failed(struct turn_allocation *a, enum turn_allocation_f
 }
 
 /* The server holds no allocation any more, and no permission with it. */
-static void allocation_set_gone(struct turn_allocation *a)
+static void allocation_clear_server_state(struct turn_allocation *a)
 {
-	a->on_server = false;
+	a->server_holds_allocation = false;
 	memset(a->permissions, 0, sizeof(a->permissions));
 }
 
@@ -467,7 +467,7 @@ int turn_refresh_start(struct turn_allocation *a, uint32_t lifetime_s,
 	if (a->state == TURN_ALLOCATION_IN_FLIGHT) {
 		return -EALREADY;
 	}
-	if (!a->on_server || a->state == TURN_ALLOCATION_CHALLENGED) {
+	if (!a->server_holds_allocation || a->state == TURN_ALLOCATION_CHALLENGED) {
 		return -EPERM;
 	}
 	/* An allocation whose relayed address is not known can only be deleted. */
@@ -718,7 +718,7 @@ static void allocate_succeeded(struct turn_allocation *a, const struct stun_msg 
 {
 	int rc = 0;
 
-	a->on_server = true;
+	a->server_holds_allocation = true;
 	rc = stun_get_xor_address(msg, TURN_ATTR_XOR_RELAYED_ADDRESS, net_sad(&a->relayed));
 	if (rc == -EAFNOSUPPORT) {
 		memset(&a->relayed, 0, sizeof(a->relayed));
@@ -743,7 +743,7 @@ static void allocate_succeeded(struct turn_allocation *a, const struct stun_msg 
 static void refresh_succeeded(struct turn_allocation *a, const struct stun_msg *msg)
 {
 	if (a->req_lifetime_s == 0U) {
-		allocation_set_gone(a);
+		allocation_clear_server_state(a);
 		a->lifetime_s = 0U;
 		a->state = TURN_ALLOCATION_RELEASED;
 		return;
@@ -873,7 +873,7 @@ int turn_allocation_on_datagram(struct turn_allocation *a, const struct net_sock
 		 * success (RFC 8656 section 8.3).
 		 */
 		if (a->method != TURN_METHOD_ALLOCATE && error_code == ERROR_ALLOCATION_MISMATCH) {
-			allocation_set_gone(a);
+			allocation_clear_server_state(a);
 			if (a->method == TURN_METHOD_REFRESH && a->req_lifetime_s == 0U) {
 				a->lifetime_s = 0U;
 				a->state = TURN_ALLOCATION_RELEASED;

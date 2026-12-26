@@ -227,7 +227,7 @@ struct turn_allocation {
 	size_t algorithms_len;
 	uint16_t algorithm;
 	uint8_t stale_count;
-	bool on_server;
+	bool server_holds_allocation;
 	bool anonymous;
 	bool has_challenge;
 	bool signed_request;
