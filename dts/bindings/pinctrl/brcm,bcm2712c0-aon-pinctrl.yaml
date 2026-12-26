@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+title: Broadcom BCM2712 C0 Always-on Pin Controller
+
+description: GPIO and SGPIO pin control for the BCM2712 C0 always-on bank.
+
+compatible: "brcm,bcm2712c0-aon-pinctrl"
+
+include: brcm,bcm2712-pinctrl-common.yaml
