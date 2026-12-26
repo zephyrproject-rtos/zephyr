@@ -354,7 +354,7 @@ static int display_mcux_mipi_dsi_init(const struct device *dev)
 	};											\
 	static struct display_mcux_mipi_dsi_data display_mcux_mipi_dsi_data_##id;		\
 	DEVICE_DT_INST_DEFINE(id,								\
-			    &display_mcux_mipi_dsi_init,					\
+			    display_mcux_mipi_dsi_init,						\
 			    NULL,								\
 			    &display_mcux_mipi_dsi_data_##id,					\
 			    &display_mcux_mipi_dsi_config_##id,					\
