@@ -14,11 +14,16 @@
 
 __weak void *__dso_handle;
 
-#if !defined(CONFIG_ARCH_POSIX)
+#if !defined(CONFIG_ARCH_POSIX) || defined(CONFIG_NATIVE_LIBRARY)
 /*
  * For the POSIX architecture we do not define an empty __cxa_atexit() as it otherwise
  * would override its host libC counterpart. And this would both disable the atexit()
  * hooks, and prevent possible test code global destructors from being registered.
+ *
+ * We make an exception for a native library: in that case, symbols starting with _ are
+ * localized before the runner links it, so the empty __cxa_atexit() only applies to the
+ * Zephyr image. Otherwise, the image's global destructors would run after Zephyr threads
+ * have been stopped.
  */
 
 /**
