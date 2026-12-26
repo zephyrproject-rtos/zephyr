@@ -30,7 +30,9 @@
  */
 static ALWAYS_INLINE bool mmu_is_enabled(void)
 {
-	return (read_sctlr_el1() & SCTLR_M_BIT) != 0U;
+	uint64_t sctlr = IS_ENABLED(CONFIG_ARM64_KERNEL_EL2) ? read_sctlr_el2() : read_sctlr_el1();
+
+	return (sctlr & SCTLR_M_BIT) != 0U;
 }
 
 /*

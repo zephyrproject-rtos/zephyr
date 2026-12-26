@@ -167,13 +167,17 @@ SECTION_FUNC(TEXT, z_arm64_sync_exc)
 	.cfi_sections .debug_frame
 	.cfi_startproc
 	.cfi_def_cfa sp, ___esf_t_SIZEOF
-	/* Return address (ELR_EL1) is saved at esf.spsr_elr + 8 */
+	/* Return address (ELR_ELn) is saved at esf.spsr_elr + 8 */
 	.cfi_offset 30, (___esf_t_spsr_elr_OFFSET + 8 - ___esf_t_SIZEOF)
 #ifdef CONFIG_FRAME_POINTER
 	.cfi_offset 29, (___esf_t_fp_OFFSET - ___esf_t_SIZEOF)
 #endif
 
+#ifdef CONFIG_ARM64_KERNEL_EL2
+	mrs	x0, esr_el2
+#else
 	mrs	x0, esr_el1
+#endif
 	lsr	x1, x0, #26
 
 #ifdef CONFIG_FPU_SHARING

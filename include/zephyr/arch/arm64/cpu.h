@@ -166,13 +166,18 @@
 #define ZCR_EL2			S3_4_C1_C2_0
 #define ZCR_EL3			S3_6_C1_C2_0
 
+#define HCR_VM_BIT		BIT(0)
 #define HCR_FMO_BIT		BIT(3)
 #define HCR_IMO_BIT		BIT(4)
 #define HCR_AMO_BIT		BIT(5)
 #define HCR_TGE_BIT		BIT(27)
 #define HCR_RW_BIT		BIT(31)
+#define HCR_E2H_BIT		BIT64(34)
 #define HCR_APK_BIT		BIT(40)	/* Trap pointer authentication key registers */
 #define HCR_API_BIT		BIT(41)	/* Trap pointer authentication instructions */
+
+/* Architecturally required translation-control fields for non-VHE EL2. */
+#define TCR_EL2_RES1		(BIT64(31) | BIT64(23))
 
 /* CNTHCTL_EL2: Counter-timer Hypervisor Control register */
 #define CNTHCTL_EL2_EL1PCTEN	BIT(0)	/* Enable EL1 access to physical counter */
@@ -215,6 +220,7 @@
 #define ICC_SRE_ELx_DFB_BIT	BIT(1)
 #define ICC_SRE_ELx_DIB_BIT	BIT(2)
 #define ICC_SRE_ELx_EN_BIT	BIT(3) /**< ICC SRE Enable */
+#define ICC_CTLR_EL1_EOI_MODE	BIT(1)
 
 /* ICC SGI macros */
 #define SGIR_TGT_MASK		(0xffff)
