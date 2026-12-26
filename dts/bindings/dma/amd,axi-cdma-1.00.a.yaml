@@ -1,0 +1,64 @@
+# Copyright (c) 2026 Advanced Micro Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+description: AMD AXI Central DMA (CDMA) LogiCORE IP controller
+
+compatible: "amd,axi-cdma-1.00.a"
+
+include: dma-controller.yaml
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  clocks:
+    description: |
+      Optional clocks of the IP, in the order of the clock-names below.
+
+  clock-names:
+    type: string-array
+    description: |
+      Names of the clocks. "s_axi_lite_aclk" is the register interface clock and "m_axi_aclk" is
+      the data interface clock.
+
+  "#dma-cells":
+    const: 1
+
+  xlnx,datawidth:
+    type: int
+    required: true
+    description: |
+      Width of the AXI data interface in bits, as configured in the IP (C_M_AXI_DATA_WIDTH,
+      a power of two from 32 to 1024).
+
+  xlnx,addrwidth:
+    type: int
+    required: true
+    description: |
+      Width of the AXI address interface in bits, as configured in the IP (C_ADDR_WIDTH, 32 to 64).
+
+  xlnx,include-dre:
+    type: boolean
+    description: |
+      Data realignment engine is included in the IP. This enables transfers with source and
+      destination addresses that are not aligned to the data width.
+
+  xlnx,lite-mode:
+    type: boolean
+    description: |
+      The IP is built with the DataMover Lite option. Without scatter-gather support the transfer
+      length is then limited to the data width in bytes times xlnx,max-burst-len.
+
+  xlnx,max-burst-len:
+    type: int
+    required: true
+    description: |
+      Maximum burst length of the AXI data interface, as configured in the IP. The driver only
+      uses it for lite builds without scatter-gather, where it limits a transfer to the data width
+      in bytes times this value.
+
+dma-cells:
+  - channel
