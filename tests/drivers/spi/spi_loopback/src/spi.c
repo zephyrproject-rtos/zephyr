@@ -804,6 +804,60 @@ ZTEST(spi_loopback, test_spi_word_size_32)
 				    sizeof(buffer_tx_32), &spec_copies[4], 32);
 }
 
+/* Second segment of the unaligned word size tests, past the first one */
+#define UNALIGNED_SEG2_OFFSET 64
+static __BUF_ALIGN uint8_t buffer_tx_unaligned[2 * UNALIGNED_SEG2_OFFSET] __NOCACHE;
+static __BUF_ALIGN uint8_t buffer_rx_unaligned[2 * UNALIGNED_SEG2_OFFSET] __NOCACHE;
+
+/*
+ * spi_buf has no alignment requirement, so words may start at an odd address.
+ * TX goes from an odd then an aligned segment, RX into an aligned then an odd one.
+ */
+static void spi_loopback_test_word_size_unaligned(struct spi_dt_spec *spec, const void *tx_data,
+						  struct spi_dt_spec *spec_copy,
+						  uint8_t word_size)
+{
+	const uint8_t *data = tx_data;
+	size_t half = BUFWIDE_SIZE / 2 * (word_size / BITS_PER_BYTE);
+	uint8_t *tx1 = buffer_tx_unaligned + 1;
+	uint8_t *tx2 = buffer_tx_unaligned + UNALIGNED_SEG2_OFFSET;
+	uint8_t *rx1 = buffer_rx_unaligned;
+	uint8_t *rx2 = buffer_rx_unaligned + UNALIGNED_SEG2_OFFSET + 1;
+
+	spec_copy->config = spec->config;
+	spec_copy->config.operation &= ~SPI_WORD_SIZE_MASK;
+	spec_copy->config.operation |= SPI_WORD_SET(word_size);
+	spec_copy->bus = spec->bus;
+
+	memcpy(tx1, data, half);
+	memcpy(tx2, data + half, half);
+	memset(buffer_rx_unaligned, 0, sizeof(buffer_rx_unaligned));
+
+	const struct spi_buf_set tx = spi_loopback_setup_xfer(tx_bufs_pool, 2,
+							      tx1, half, tx2, half);
+	const struct spi_buf_set rx = spi_loopback_setup_xfer(rx_bufs_pool, 2,
+							      rx1, half, rx2, half);
+
+	spi_loopback_transceive(spec_copy, &tx, &rx, 2);
+
+	zassert_mem_equal(rx1, data, half, "%d-bit words, first segment differs",
+			  word_size);
+	zassert_mem_equal(rx2, data + half, half, "%d-bit words, second segment differs",
+			  word_size);
+}
+
+ZTEST(spi_loopback, test_spi_word_size_16_unaligned)
+{
+	spi_loopback_test_word_size_unaligned(loopback_specs[spec_idx], tx_data_16,
+					      &spec_copies[2], 16);
+}
+
+ZTEST(spi_loopback, test_spi_word_size_32_unaligned)
+{
+	spi_loopback_test_word_size_unaligned(loopback_specs[spec_idx], tx_data_32,
+					      &spec_copies[4], 32);
+}
+
 static K_THREAD_STACK_DEFINE(thread_stack[3], CONFIG_ZTEST_STACK_SIZE +
 					      CONFIG_TEST_EXTRA_STACK_SIZE);
 static struct k_thread thread[3];
