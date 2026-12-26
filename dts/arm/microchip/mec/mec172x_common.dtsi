@@ -465,7 +465,7 @@ weektmr0: timer@4000ac80 {
 
 bbram: bb-ram@4000a800 {
 	compatible = "microchip,xec-bbram";
-	reg = <0x4000a800 0x100>;
+	reg = <0x4000a800 0x80>;
 	reg-names = "memory";
 };
 
