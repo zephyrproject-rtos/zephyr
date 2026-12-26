@@ -1,0 +1,169 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+ * SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <mem.h>
+
+/ {
+	soc {
+		pinctrl: pinctrl@5c800000 {
+			compatible = "infineon,pinctrl";
+			reg = <0x5c800000 0x20000>;
+		};
+
+		gpio_prt0: gpio@5c810000 {
+			compatible = "infineon,gpio";
+			reg = <0x5c810000 0x80>;
+			interrupts = <8 4>;
+			gpio-controller;
+			ngpios = <8>;
+			#gpio-cells = <2>;
+			status = "disabled";
+		};
+
+		gpio_prt1: gpio@5c810080 {
+			compatible = "infineon,gpio";
+			reg = <0x5c810080 0x80>;
+			interrupts = <9 4>;
+			gpio-controller;
+			ngpios = <8>;
+			#gpio-cells = <2>;
+			status = "disabled";
+		};
+
+		gpio_prt2: gpio@5c810100 {
+			compatible = "infineon,gpio";
+			reg = <0x5c810100 0x80>;
+			interrupts = <10 4>;
+			gpio-controller;
+			ngpios = <8>;
+			#gpio-cells = <2>;
+			status = "disabled";
+		};
+
+		gpio_prt3: gpio@5c810180 {
+			compatible = "infineon,gpio";
+			reg = <0x5c810180 0x80>;
+			interrupts = <11 4>;
+			gpio-controller;
+			ngpios = <8>;
+			#gpio-cells = <2>;
+			status = "disabled";
+		};
+
+		gpio_prt4: gpio@5c810200 {
+			compatible = "infineon,gpio";
+			reg = <0x5c810200 0x80>;
+			interrupts = <12 4>;
+			gpio-controller;
+			ngpios = <8>;
+			#gpio-cells = <2>;
+			status = "disabled";
+		};
+
+		gpio_prt5: gpio@5c810280 {
+			compatible = "infineon,gpio";
+			reg = <0x5c810280 0x80>;
+			interrupts = <13 4>;
+			gpio-controller;
+			ngpios = <8>;
+			#gpio-cells = <2>;
+			status = "disabled";
+		};
+
+		scb0: scb@5c990000 {
+			compatible = "infineon,mxs22scb-1.0", "infineon,scb";
+			reg = <0x5c990000 0xfd0>;
+			interrupts = <67 4>;
+			clk-dst = <0x200>;
+			status = "disabled";
+
+			scb0_uart: uart0 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+		};
+
+		scb1: scb@5c9a0000 {
+			compatible = "infineon,mxs22scb-1.0", "infineon,scb";
+			reg = <0x5c9a0000 0xfd0>;
+			interrupts = <68 4>;
+			clk-dst = <0x201>;
+			status = "disabled";
+
+			scb1_uart: uart1 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+		};
+
+		scb2: scb@5c9b0000 {
+			compatible = "infineon,mxs22scb-1.0", "infineon,scb";
+			reg = <0x5c9b0000 0xfd0>;
+			interrupts = <69 4>;
+			clk-dst = <0x202>;
+			status = "disabled";
+
+			scb2_uart: uart2 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+		};
+
+		scb3: scb@5c9c0000 {
+			compatible = "infineon,mxs22scb-1.0", "infineon,scb";
+			reg = <0x5c9c0000 0xfd0>;
+			interrupts = <70 4>;
+			clk-dst = <0x203>;
+			status = "disabled";
+
+			scb3_uart: uart3 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+		};
+
+		scb4: scb@5c9d0000 {
+			compatible = "infineon,mxs22scb-1.0", "infineon,scb";
+			reg = <0x5c9d0000 0xfd0>;
+			interrupts = <71 4>;
+			clk-dst = <0x204>;
+			status = "disabled";
+
+			scb4_uart: uart4 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+		};
+	};
+
+	sram0: memory@34000000 {
+		compatible = "mmio-sram";
+		reg = <0x34000000 0x40000>;
+		ranges = <0x0 0x34000000 0x40000>;
+		#address-cells = <1>;
+		#size-cells = <1>;
+	};
+
+	rram_controller: rram-controller@5c600000 {
+		compatible = "infineon,rram-controller";
+		reg = <0x5c600000 0x130000>;
+		ranges;
+		#address-cells = <1>;
+		#size-cells = <1>;
+		status = "disabled";
+
+		rram: rram@12029200 {
+			compatible = "soc-nv-flash";
+			reg = <0x12029200 0xd6e00>;
+			ranges = <0x0 0x12029200 0xd6e00>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			write-block-size = <16>;
+			erase-block-size = <16>;
+		};
+	};
+};
