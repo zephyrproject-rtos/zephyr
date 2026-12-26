@@ -6,3 +6,6 @@ shields:
       - display
       - input
       - mtd
+    supported_boards:
+      - nucleo_f446ze/stm32f446xx
+      - nucleo_u575zi_q/stm32u575xx

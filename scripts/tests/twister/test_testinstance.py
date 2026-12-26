@@ -605,6 +605,76 @@ def test_testinstance_check_runnable_fixture_only_dut(
     assert testinstance.check_runnable(options, mock.Mock(duts=[dut])) == expected
 
 
+@pytest.mark.parametrize(
+    ('extra_args', 'cmake_extra_args', 'expected'),
+    [
+        ([], [], []),
+        (['CONF_FILE=prj.conf'], [], []),
+        (['SHIELD=shield1'], [], ['shield1']),
+        (['platform:board1/soc1:SHIELD=shield1'], [], ['shield1']),
+        (['platform:alias1:SHIELD=shield1'], [], ['shield1']),
+        (['platform:board2/soc2:SHIELD=shield1'], [], []),
+        (['arch:arm:SHIELD=shield1'], [], ['shield1']),
+        (['arch:riscv:SHIELD=shield1'], [], []),
+        (['simulation:qemu:SHIELD=shield1'], [], []),
+        (['platform:board1/soc1:SHIELD="shield1;shield2"'], [], ['shield1', 'shield2']),
+        (['SHIELD=shield1', 'platform:board1/soc1:SHIELD=shield2'], [], ['shield2']),
+        (['platform:board1/soc1:SHIELD=shield2', 'platform:board2/soc2:SHIELD=shield3'], [],
+         ['shield2']),
+        ([], ['SHIELD=shield1'], ['shield1']),
+        ([], ['SHIELD="shield1;shield2"'], ['shield1', 'shield2']),
+        ([], ['USE_CCACHE=0'], []),
+        (['SHIELD=shield1'], ['SHIELD=shield2'], ['shield1']),
+        (['platform:board2/soc2:SHIELD=shield1'], ['SHIELD=shield2'], ['shield2']),
+    ],
+)
+def test_testinstance_get_required_shields(extra_args, cmake_extra_args, expected):
+    testsuite = mock.Mock(extra_args=extra_args)
+    platform = mock.Mock(aliases=['alias1'], arch='arm', simulation='na')
+    platform.name = 'board1/soc1'
+
+    assert (
+        TestInstance._get_required_shields(testsuite, platform, cmake_extra_args) == expected
+    )
+
+
+@pytest.mark.parametrize(
+    ('required_shields', 'dut_shields', 'expected'),
+    [
+        ([], [], True),
+        ([], ['shield1'], True),
+        (['shield1'], ['shield1'], True),
+        (['shield1'], [], False),
+        (['shield1'], ['shield2'], False),
+    ],
+)
+@pytest.mark.parametrize('testinstance', [{'testsuite_kind': 'tests'}], indirect=True)
+def test_testinstance_check_runnable_shields(
+    testinstance, required_shields, dut_shields, expected
+):
+    testinstance.testsuite.harness = 'console'
+    testinstance.testsuite.build_only = False
+    testinstance.testsuite.slow = False
+    testinstance.required_shields = required_shields
+    dut = mock.Mock(
+        platform=testinstance.platform.name,
+        serial='dummy_serial',
+        serial_pty=None,
+        fixtures=[],
+        shields=dut_shields,
+        run_with_fixture_only=False,
+    )
+    options = mock.Mock(
+        device_testing=True,
+        enable_slow=True,
+        filter='runnable',
+        fixture=[],
+        sim_name='qemu',
+    )
+
+    assert testinstance.check_runnable(options, mock.Mock(duts=[dut])) == expected
+
+
 TESTDATA_6 = [
     (True, 'build.log'),
     (False, ''),
