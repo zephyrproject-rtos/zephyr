@@ -3,6 +3,8 @@ tests:
     extra_args: PI_NUM_ITERATIONS=500
     arch_allow: arc
     filter: CONFIG_ISA_ARCV2 and CONFIG_CPU_HAS_FPU
+    integration_platforms:
+      - nsim/nsim_hs
     slow: true
     tags:
       - fpu
