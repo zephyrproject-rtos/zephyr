@@ -1,0 +1,93 @@
+# Copyright (c) 2026 Analog Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Analog Devices AD4630 / AD4631 / AD4632 dual-channel SAR ADCs, 16-, 20- and
+  24-bit grades. Only the ad4630-20 has been tested on hardware.
+
+  The ADC is a SPI child of an ADI AXI SPI Engine with offload. Conversion
+  data is read by the engine on every PWMGEN trigger and written to memory
+  by an ADI AXI DMAC. The AXI CLKGEN in "clocks" drives the SPI Engine; its
+  rate is the parent's adi,ref-clock-hz.
+
+compatible: "adi,ad463x"
+
+include: [adc-controller.yaml, spi-device.yaml]
+
+on-bus: spi
+
+properties:
+  "#io-channel-cells":
+    const: 1
+
+  adi,part:
+    type: string
+    required: true
+    enum:
+      - "ad4630-16"
+      - "ad4630-20"
+      - "ad4630-24"
+      - "ad4631-16"
+      - "ad4631-20"
+      - "ad4631-24"
+      - "ad4632-16"
+      - "ad4632-20"
+      - "ad4632-24"
+    description: |
+      Part variant. The suffix is the resolution in bits. The ad4632 parts
+      convert at up to 500 kSPS, the others at up to 2 MSPS; the cnv pwms
+      period is checked against it.
+
+  dmas:
+    required: true
+    description: AXI DMAC channel that receives the offload data.
+
+  dma-names:
+    required: true
+    description: Must be "rx".
+
+  clocks:
+    required: true
+    description: AXI CLKGEN driving the SPI Engine.
+
+  pwms:
+    type: phandle-array
+    required: true
+    description: |
+      Two AXI PWMGEN outputs with the same period: "trigger" starts the SPI
+      Engine offload readout, "cnv" drives the CNV pin. The period sets the
+      conversion rate.
+
+  pwm-names:
+    type: string-array
+    required: true
+    description: Must be "trigger", "cnv".
+
+  adi,lane-mode:
+    type: string
+    required: true
+    enum:
+      - "one"
+      - "two"
+      - "four"
+    description: |
+      SDO lanes per channel wired to the SPI Engine (MODES.LANE_MD).
+
+  adi,output-mode:
+    type: string
+    enum:
+      - "diff"
+      - "16-diff-8-cm"
+      - "diff-8-cm"
+      - "32-pattern"
+    default: "diff"
+    description: |
+      Output data mode (MODES.OUT_DATA_MD): differential at the part's full
+      resolution, 16-bit differential + 8-bit common mode, full-resolution
+      differential + 8-bit common mode (not on the -16 grades), or the 32-bit
+      test pattern.
+      Defaults to the reset value of MODES.OUT_DATA_MD (diff).
+
+  reset-gpios:
+    type: phandle-array
+    description: RST pin, active low. Pulsed by the driver at init when present.
