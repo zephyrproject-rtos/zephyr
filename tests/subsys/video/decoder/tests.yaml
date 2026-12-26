@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# The libavc decoder and encoder need about 8 MB together, so this only runs
+# where that much memory is available.
+common:
+  tags:
+    - drivers
+    - video
+  harness: ztest
+  modules:
+    - libavc
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+    - qemu_x86
+  integration_platforms:
+    - native_sim/native/64
+  extra_args:
+    - SNIPPET="video-libavc-enc;video-libavc-dec"
+
+tests:
+  video.decoder.h264.libavc:
+    extra_configs:
+      - CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE=9437184
+  video.decoder.h264.libavc.heap:
+    extra_configs:
+      - CONFIG_VIDEO_LIBAVC_HEAP_ALLOC=y
+      # Nothing large may come from the C library heap
+      - CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE=16384

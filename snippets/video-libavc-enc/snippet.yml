@@ -1,0 +1,7 @@
+name: video-libavc-enc
+description: |
+  Instantiates the libavc software H.264 encoder as the zephyr,videoenc
+  chosen node.
+append:
+  EXTRA_DTC_OVERLAY_FILE: video-libavc-enc.overlay
+  EXTRA_CONF_FILE: video-libavc-enc.conf
