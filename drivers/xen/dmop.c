@@ -155,3 +155,34 @@ int dmop_set_irq_level(domid_t domid, uint32_t irq, uint8_t level)
 
 	return err;
 }
+
+int dmop_set_pci_intx_level(domid_t domid, uint8_t device, uint8_t intx, bool level)
+{
+	struct xen_dm_op op = {
+		.op = XEN_DMOP_set_pci_intx_level,
+		.u.set_pci_intx_level = {
+			.device = device,
+			.intx = intx,
+			.level = level,
+		},
+	};
+	struct xen_dm_op_buf buf = {.size = sizeof(op)};
+
+	set_xen_guest_handle(buf.h, &op);
+	return HYPERVISOR_dm_op(domid, 1, &buf);
+}
+
+int dmop_inject_msi(domid_t domid, uint64_t addr, uint32_t data)
+{
+	struct xen_dm_op op = {
+		.op = XEN_DMOP_inject_msi,
+		.u.inject_msi = {
+			.addr = addr,
+			.data = data,
+		},
+	};
+	struct xen_dm_op_buf buf = {.size = sizeof(op)};
+
+	set_xen_guest_handle(buf.h, &op);
+	return HYPERVISOR_dm_op(domid, 1, &buf);
+}
