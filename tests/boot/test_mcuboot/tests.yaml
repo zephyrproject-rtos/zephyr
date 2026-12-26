@@ -22,6 +22,7 @@ tests:
       - frdm_mcxa156
       - frdm_mcxn236
       - frdm_mcxn947/mcxn947/cpu0
+      - frdm_mcxw70
       - frdm_mcxw71
       - frdm_rw612
       - lpcxpresso55s06

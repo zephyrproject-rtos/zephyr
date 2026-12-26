@@ -20,3 +20,6 @@ zephyr_linker_sources_ifdef(CONFIG_NXP_MCXW7XX_BOOT_HEADER
 set(SOC_LINKER_SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/linker.ld CACHE INTERNAL "")
 
 zephyr_linker_sources(RAM_SECTIONS sections.ld)
+
+# Use FLW address space for flash access on MCXW70
+zephyr_compile_definitions_ifdef(CONFIG_SOC_MCXW70AC CONFIG_FLASH_K4_FLW_OFFSET=1)
