@@ -1525,6 +1525,19 @@ Bluetooth Host
   :kconfig:option:`CONFIG_BT_CTLR_ISO_TX_BUFFERS` instead of
   :kconfig:option:`CONFIG_BT_CTLR_ISO_TX_BUFFER_SIZE`.
 
+* The Host now generates a new public key after every pairing, as the Bluetooth Core Specification
+  requires, and generates the first one when it is needed instead of in :c:func:`bt_enable`. This
+  affects applications that call :c:func:`bt_le_oob_get_local` or
+  :c:func:`bt_le_ext_adv_oob_get_local`:
+
+  * The LE Secure Connections OOB data cannot be used anymore once a pairing with any device has
+    ended, successfully or not. Get new OOB data for every pairing.
+  * When there is no public key, the functions generate one and wait for it. Where they cannot wait,
+    they return ``-EAGAIN`` until the key is there: on the Bluetooth workqueue, where most callbacks
+    run, and, without :kconfig:option:`CONFIG_BT_LONG_WQ`, on the system workqueue. Call them from
+    another thread, or use :c:func:`bt_id_get` or :c:func:`bt_le_ext_adv_get_info` if only the
+    address is needed.
+
 * :c:func:`bt_conn_auth_cb_register` now returns ``-EEXIST`` when the callbacks structure passed is
   already the registered one. ``-EALREADY`` is still returned when another callbacks structure is
   registered. (:github:`124803`)

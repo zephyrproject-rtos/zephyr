@@ -245,21 +245,19 @@ static void bap_broadcast_assistant_recv_state_cb(
 
 		/* If no PA sync was found, check for local advertisers */
 		for (int i = 0; i < ARRAY_SIZE(adv_sets); i++) {
-			struct bt_le_oob oob_local;
+			struct bt_le_ext_adv_info adv_info;
 
 			if (adv_sets[i] == NULL) {
 				continue;
 			}
 
-			err = bt_le_ext_adv_oob_get_local(adv_sets[i],
-							  &oob_local);
-
+			err = bt_le_ext_adv_get_info(adv_sets[i], &adv_info);
 			if (err != 0) {
-				bt_shell_error("Could not get local OOB %d", err);
+				bt_shell_error("Failed to get adv info: %d", err);
 				return;
 			}
 
-			if (bt_addr_le_eq(&oob_local.addr, &state->addr)) {
+			if (bt_addr_le_eq(adv_info.addr, &state->addr)) {
 				ext_adv = adv_sets[i];
 				break;
 			}
