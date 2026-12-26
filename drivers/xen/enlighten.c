@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021 EPAM Systems
+ * SPDX-FileCopyrightText: Copyright (c) 2021 EPAM Systems
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -7,7 +7,7 @@
 #include <xen/public/xen.h>
 #include <xen/public/memory.h>
 
-#include <zephyr/arch/arm64/hypercall.h>
+#include <zephyr/xen/hypercall.h>
 #include <zephyr/xen/events.h>
 #include <zephyr/xen/generic.h>
 
@@ -50,7 +50,7 @@ static int xen_enlighten_init(void)
 	shared_info_t *info = (shared_info_t *) shared_info_buf;
 
 	ret = xen_map_shared_info(info);
-	if (ret) {
+	if (ret != 0) {
 		LOG_ERR("%s: failed to map for Xen shared page, ret = %d\n",
 			__func__, ret);
 		return ret;
@@ -60,7 +60,7 @@ static int xen_enlighten_init(void)
 	HYPERVISOR_shared_info = info;
 
 	ret = xen_events_init();
-	if (ret) {
+	if (ret != 0) {
 		LOG_ERR("%s: failed init Xen event channels, ret = %d\n",
 			__func__, ret);
 		return ret;

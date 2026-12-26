@@ -1,7 +1,7 @@
-# Copyright (c) 2020 EPAM Systems
+# SPDX-FileCopyrightText: Copyright (c) 2020 EPAM Systems
 # SPDX-License-Identifier: Apache-2.0
 
-if BOARD_XENVM
+if BOARD_XENVM_ARM64
 
 config BUILD_OUTPUT_BIN
 	default y
@@ -9,4 +9,4 @@ config BUILD_OUTPUT_BIN
 config HEAP_MEM_POOL_SIZE
 	default 16384
 
-endif # BOARD_XENVM
+endif # BOARD_XENVM_ARM64

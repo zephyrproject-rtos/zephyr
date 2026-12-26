@@ -8,4 +8,4 @@ properties:
   reg:
     required: true
   interrupts:
-    required: true
+    description: Event channel interrupt on Arm. x86 PVH uses a callback vector.
