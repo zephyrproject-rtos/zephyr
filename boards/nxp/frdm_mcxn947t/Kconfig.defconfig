@@ -1,0 +1,19 @@
+# Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_FRDM_MCXN947T
+
+configdefault ETH_DRIVER
+	default y
+
+if SD_STACK
+
+config MAIN_STACK_SIZE
+	default 1536
+
+endif
+
+config TFM_BOARD
+	default "nxp/frdmmcxn947" if BOARD_FRDM_MCXN947T_MCXN947T_CPU0_NS
+
+endif
