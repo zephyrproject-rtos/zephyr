@@ -592,8 +592,13 @@ static int nvs_flash_wrt_entry(struct nvs_fs *fs, uint16_t id, const void *data,
  *
  * addr should point to the faulty closing ate and will be updated to the last
  * valid ate. If no valid ate is found it will be left untouched.
+ *
+ * In the open sector (open_sector true), ate's are written contiguously from
+ * the end of the sector downwards, so the first erased slot ends the search:
+ * what lies below it is data, possibly of a write that was interrupted before
+ * its ate was written, and such data can look like a valid ate.
  */
-static int nvs_recover_last_ate(struct nvs_fs *fs, uint32_t *addr)
+static int nvs_recover_last_ate(struct nvs_fs *fs, uint32_t *addr, bool open_sector)
 {
 	uint32_t data_end_addr, ate_end_addr;
 	struct nvs_ate end_ate;
@@ -612,6 +617,10 @@ static int nvs_recover_last_ate(struct nvs_fs *fs, uint32_t *addr)
 		rc = nvs_flash_ate_rd(fs, ate_end_addr, &end_ate);
 		if (rc) {
 			return rc;
+		}
+		if (open_sector &&
+		    (nvs_ate_cmp_const(&end_ate, fs->flash_parameters->erase_value) == 0)) {
+			break;
 		}
 		if (nvs_ate_valid(fs, ate_end_addr, &end_ate)) {
 			/* found a valid ate, update data_end_addr and *addr */
@@ -680,7 +689,7 @@ static int nvs_prev_ate(struct nvs_fs *fs, uint32_t *addr, struct nvs_ate *ate)
 	 * is kept at sector_end - 2*ate_size, the next read will contain
 	 * invalid data and continue with a sector jump
 	 */
-	return nvs_recover_last_ate(fs, addr);
+	return nvs_recover_last_ate(fs, addr, false);
 }
 
 static void nvs_sector_advance(struct nvs_fs *fs, uint32_t *addr)
@@ -841,7 +850,7 @@ static int nvs_gc(struct nvs_fs *fs, struct nvs_gc_write_entry *entry)
 		gc_addr &= ADDR_SECT_MASK;
 		gc_addr += close_ate.offset;
 	} else {
-		rc = nvs_recover_last_ate(fs, &gc_addr);
+		rc = nvs_recover_last_ate(fs, &gc_addr, false);
 		if (rc) {
 			return rc;
 		}
@@ -1033,7 +1042,7 @@ static int nvs_startup(struct nvs_fs *fs)
 	 * search for the last valid ate using the recover_last_ate routine
 	 */
 
-	rc = nvs_recover_last_ate(fs, &addr);
+	rc = nvs_recover_last_ate(fs, &addr, true);
 	if (rc) {
 		goto end;
 	}
