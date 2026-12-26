@@ -165,9 +165,20 @@ void usbh_class_probe_device(struct usb_device *const udev)
 	}
 
 	/* To support multi-function devices, match against each function */
+	const void *cfg_end;
+	const struct usb_cfg_descriptor *const cfg = udev->cfg_desc;
+
+	if (cfg == NULL || udev->cfg_desc_len == 0U) {
+		return;
+	}
+
+	if (usbh_desc_cfg_bounds(cfg, udev->cfg_desc_len, &cfg_end) != 0) {
+		LOG_ERR("Configuration descriptor bounds invalid");
+		return;
+	}
 
 	while (true) {
-		desc = usbh_desc_get_next_function(desc);
+		desc = usbh_desc_get_next_function(desc, cfg_end);
 		if (desc == NULL) {
 			break;
 		}
