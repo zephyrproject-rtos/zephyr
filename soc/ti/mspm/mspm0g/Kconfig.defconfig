@@ -9,4 +9,7 @@ if SOC_SERIES_MSPM0G
 config NUM_IRQS
 	default 32
 
+configdefault SHARED_IRQ_MAX_NUM_CLIENTS
+	default $(max, $(dt_max_shared_irqs), 2)
+
 endif # SOC_SERIES_MSPM0G

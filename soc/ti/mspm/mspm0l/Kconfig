@@ -18,6 +18,7 @@ config SOC_SERIES_MSPM0L
 	select CLOCK_CONTROL
 	select SOC_EARLY_INIT_HOOK
 	select CPU_HAS_ICACHE
+	select SHARED_INTERRUPTS if $(dt_max_shared_irqs) > 1
 
 config SOC_MSPM0L1117
 	select CPU_HAS_ARM_MPU
