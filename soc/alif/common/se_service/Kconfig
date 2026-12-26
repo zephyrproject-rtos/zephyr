@@ -46,11 +46,6 @@ config SOC_VENDOR_ALIF_SE_SERVICE_MAX_TRIES
 	  Number of times a request is sent to the SE before giving up
 
 
-# SE uses single-word MHUv2 protocol
-choice MBOX_MHUV2_PROTO
-	default MBOX_MHUV2_PROTO_SINGLE_WORD
-endchoice
-
 module = ALIF_SE
 module-str = "alif secure enclave service"
 source "subsys/logging/Kconfig.template.log_config"

@@ -12,6 +12,7 @@
 			      <0x0 0x88881000 0x0 0x1000>;
 			reg-names = "send", "recv";
 			interrupts = <GIC_SPI 88 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+			transport-protocol = "doorbell";
 			#mbox-cells = <1>;
 		};
 	};
