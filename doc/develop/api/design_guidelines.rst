@@ -135,3 +135,15 @@ not implemented or optional:
   requested in the call cannot be satisfied by the implementation the call shall
   return ``-ENOTSUP``. (For example, a request for a level-triggered GPIO interrupt on
   hardware that supports only edge-triggered interrupts)
+
+The error codes documented for a public function are part of its API:
+
+- The API header defines the codes and the conditions that produce them. A driver class uses a small
+  set of codes with a class-wide meaning, with ``-EIO`` for failures of the hardware and the layers
+  below it.
+- Implementations return only the documented codes, with the documented meaning. They translate
+  errors from lower layers at the API boundary and should log the original code there.
+- A code is added to the documentation before an implementation returns it. For a stable API, this
+  requires a minor version increment.
+
+See :ref:`doxygen_style` for how to document return values.
