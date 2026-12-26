@@ -44,6 +44,11 @@ tests:
     platform_allow:
       - fpb_ra0e1
     min_ram: 8
+  drivers.i2c.renesas_rx_sci_b_i2c.api:
+    filter: dt_alias_exists("i2c-0") and CONFIG_I2C_RENESAS_RX_SCI_B
+    platform_allow:
+      - ek_rx74m
+      - ek_rx74n
   drivers.i2c.stm32.interrupt_disabled:
     depends_on:
       - arduino_i2c
