@@ -1,0 +1,22 @@
+description: |
+  Infineon eCT flash controller (FLASHC).
+
+  This controller manages multiple NVM regions (main code flash and
+  work flash). Each region is described as an 'infineon,ect-flash-region'
+  compatible child node.
+
+compatible: "infineon,ect-flash-controller"
+
+include: flash-controller.yaml
+
+properties:
+  interrupts:
+    required: true
+
+  ipc-configs:
+    type: phandle-array
+    required: true
+    description: |
+      IPC instance, channel and interrupt structure this core uses for SROM
+      system calls. The channel is the one the TRM reserves for this core, and
+      the interrupt structure signals its release when the system call is done.

@@ -20,13 +20,14 @@
 
 	chosen {
 		zephyr,sram = &sram_m7_0;
-		zephyr,flash = &code_flash0;
+		zephyr,flash = &code_flash_large;
 		zephyr,dtcm = &dtcm;
 		zephyr,itcm = &itcm;
 		zephyr,code-partition = &m7_0_partition;
 		zephyr,console = &uart7;
 		zephyr,shell-uart = &uart7;
 		zephyr,canbus = &can0;
+		zephyr,flash-controller = &code_flash0;
 	};
 
 	transceiver0: can-phy0 {
@@ -101,5 +102,16 @@ can0: &can0_1 {
 };
 
 &watchdog0 {
+	status = "okay";
+};
+
+&ipc0 {
+	status = "okay";
+};
+
+&flash_controller {
+	interrupt-parent = <&intmux_ch3>;
+	interrupts = <2 0>;
+	ipc-configs = <&ipc0 1 2>;
 	status = "okay";
 };

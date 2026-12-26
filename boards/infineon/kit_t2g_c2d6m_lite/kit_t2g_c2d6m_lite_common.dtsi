@@ -33,16 +33,16 @@
 };
 
 /*
- * Code flash (6336 KB) layout - one execute-in-place partition per core:
+ * Code flash large sector (6080 KB) layout - one execute-in-place partition per core:
  *
  *   Offset     Size      Core   Partition
  *   0x000000   512 KB    M0+    m0p_partition
  *   0x080000   2656 KB   M7_0   m7_0_partition
- *   0x318000   3168 KB   M7_1   m7_1_partition
+ *   0x318000   2912 KB   M7_1   m7_1_partition
  *
  * The M0+ boots first and releases each M7 to run from its own partition.
  */
-&code_flash0 {
+&code_flash_large {
 	partitions {
 		ranges;
 		#address-cells = <1>;
@@ -62,7 +62,7 @@
 
 		m7_1_partition: partition@318000 {
 			compatible = "zephyr,mapped-partition";
-			reg = <0x318000 DT_SIZE_K(3168)>;
+			reg = <0x318000 DT_SIZE_K(2912)>;
 			label = "m7_1_partition";
 		};
 	};
