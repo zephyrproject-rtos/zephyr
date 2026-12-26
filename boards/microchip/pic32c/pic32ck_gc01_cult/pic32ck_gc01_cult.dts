@@ -21,6 +21,7 @@
 		zephyr,console = &sercom5;
 		zephyr,shell-uart = &sercom5;
 		zephyr,romstart = &boot_partition;
+		zephyr,entropy = &trng;
 	};
 
 	aliases {
@@ -345,4 +346,8 @@
 		address-width = <8>;
 		timeout = <5>;
 	};
+};
+
+&trng {
+	status = "okay";
 };
