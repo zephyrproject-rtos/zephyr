@@ -12,7 +12,7 @@
 #include <zephyr/sys/printk.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/toolchain.h>
-#include <zephyr/video/formats.h>
+#include <zephyr/pixel/formats.h>
 
 #include <zephyr/mpipe/mpipe_bin.h>
 #include <zephyr/mpipe/mpipe_element.h>
@@ -157,7 +157,7 @@ static const char *dump_name(const char *const *names, size_t count, uint8_t id)
 /* A pixel format is a fourcc, so show the four characters rather than a number */
 static void dump_fourcc(struct mpipe_dump_writer *w, uint32_t fourcc)
 {
-	const char *str = VIDEO_FOURCC_TO_STR(fourcc);
+	const char *str = PIX_FMT_FOURCC_TO_STR(fourcc);
 
 	for (int i = 0; i < 4; i++) {
 		if (isprint((unsigned char)str[i]) == 0) {

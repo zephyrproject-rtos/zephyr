@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include <zephyr/drivers/video.h>
+#include <zephyr/pixel/formats.h>
 #include <zephyr/net_buf.h>
 #include <zephyr/ztest.h>
 #include <zephyr/zbus/zbus.h>
@@ -110,7 +110,7 @@ static void set_caps(struct mpipe_app_src *app_src, struct mpipe_app_sink *app_s
 {
 	struct mpipe_structure caps;
 
-	grey_caps(&caps, VIDEO_PIX_FMT_GREY);
+	grey_caps(&caps, PIX_FMT_GREY);
 	zassert_ok(mpipe_object_set_properties((struct mpipe_object *)app_src,
 					       MPIPE_PROP_BASE_APP_SRC_CAPS, &caps,
 					       MPIPE_PROP_LIST_END),
@@ -179,7 +179,7 @@ ZTEST_F(test_app, test_push_callback)
 		v = mpipe_structure_get_value(&fixture->app_sink.sink.sink_pad.caps,
 					      MPIPE_CAPS_PIXEL_FORMAT);
 		zassert_not_null(v, "run %d: no pixel format negotiated on the sink", run);
-		zassert_equal(mpipe_value_get_uint(v), VIDEO_PIX_FMT_GREY,
+		zassert_equal(mpipe_value_get_uint(v), PIX_FMT_GREY,
 			      "run %d: negotiated caps differ from the property", run);
 
 		push_all(&fixture->app_src);
