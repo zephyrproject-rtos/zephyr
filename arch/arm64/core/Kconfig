@@ -303,6 +303,16 @@ config ARMV9_A
 	  performance, and machine learning capabilities while maintaining
 	  backward compatibility with ARMv8-A software.
 
+config ARMV8_A_CRC
+	bool
+	depends on ARMV8_A || ARMV9_A
+	default y if ARMV9_A
+	select ARCH_HAS_CRC if LITTLE_ENDIAN
+	help
+	  This option signifies the use of an ARMv8-A or ARMv9-A processor
+	  implementation supporting the CRC32 instructions (FEAT_CRC32).
+	  FEAT_CRC32 is optional in ARMv8.0-A and mandatory from ARMv8.1-A.
+
 rsource "xen/Kconfig"
 
 endif # CPU_CORTEX_A

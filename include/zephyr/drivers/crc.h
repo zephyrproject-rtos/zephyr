@@ -196,6 +196,32 @@ __subsystem struct crc_driver_api {
 /** @} */
 
 /**
+ * @brief Return the default CRC device if available.
+ *
+ * Returns in the following order:
+ *
+ * - The device chosen as "zephyr,crc", if available.
+ * - The architectural CRC device, if enabled.
+ * - NULL.
+ *
+ * @return Pointer to the default CRC device, or NULL if not available.
+ */
+static inline const struct device *crc_get_default_device(void)
+{
+	const struct device *dev = DEVICE_DT_GET_OR_NULL(DT_CHOSEN(zephyr_crc));
+
+#ifdef CONFIG_CRC_DRIVER_ARCH
+	if (dev == NULL) {
+		extern const struct device *const z_arch_crc_dev;
+
+		dev = z_arch_crc_dev;
+	}
+#endif
+
+	return dev;
+}
+
+/**
  * @brief  Configure CRC unit for calculation
  *
  * @param dev Pointer to the device structure

@@ -913,6 +913,13 @@ config ARCH_HAS_BIT_REV
 	  sys_bit_rev*() helpers when the toolchain does not offer a
 	  __builtin_bitreverse*() equivalent.
 
+config ARCH_HAS_CRC
+	bool
+	help
+	  This hidden option is selected by the target architecture if the
+	  architecture supports CRC instructions backed by an architectural
+	  CRC driver without a devicetree node.
+
 config ARCH_HAS_LLEXT_ET_DYN
 	bool
 	help

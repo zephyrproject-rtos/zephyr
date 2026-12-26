@@ -11,9 +11,6 @@ LOG_MODULE_REGISTER(crc_example, CONFIG_LOG_DEFAULT_LEVEL);
 #include <zephyr/device.h>
 #include <zephyr/drivers/crc.h>
 
-/* The devicetree node identifier for the "crc" */
-#define CRC_NODE DT_CHOSEN(zephyr_crc)
-
 /* Preselect CRC variant and constants via Kconfig */
 #if defined(CONFIG_SAMPLE_CRC_VARIANT_CRC8)
 #if !IS_ENABLED(CONFIG_CRC_DRIVER_HAS_CRC8)
@@ -60,17 +57,16 @@ LOG_MODULE_REGISTER(crc_example, CONFIG_LOG_DEFAULT_LEVEL);
 #endif
 
 /*
- * A build error on this line means your board is unsupported.
- * See the sample documentation for information on how to fix this.
+ * The sample returns -ENODEV at run time if no CRC device is available.
  */
 
 int main(void)
 {
-	static const struct device *const dev = DEVICE_DT_GET(CRC_NODE);
+	const struct device *const dev = crc_get_default_device();
 	uint8_t data[8] = {0x0A, 0x2B, 0x4C, 0x6D, 0x8E, 0x49, 0x00, 0xC4};
 	int ret;
 
-	if (!device_is_ready(dev)) {
+	if ((dev == NULL) || !device_is_ready(dev)) {
 		LOG_ERR("Device is not ready");
 		return -ENODEV;
 	}
