@@ -5,6 +5,7 @@ config CLOCK_CONTROL_TISCI
 	bool "TI SCI Clock Control driver"
 	default y
 	depends on DT_HAS_TI_K2G_SCI_CLK_ENABLED
+	depends on TISCI
 	help
 	  Driver for TISCI based clock control.
 

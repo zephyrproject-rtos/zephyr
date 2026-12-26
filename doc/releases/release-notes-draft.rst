@@ -665,6 +665,11 @@ Other notable changes
     selects the platforms, including with ``--all``. Unlike ``platform_allow``, it does not exclude
     the scenario from a platform requested on the command line. See :ref:`test_config_args`.
 
+* Watchdog
+
+  * The AM62L RTI watchdog runs from its 32768 Hz clock parent, so a timeout can reach 1024 s,
+    in steps of 250 ms.
+
 ..
   Any more descriptive subsystem or driver changes. Do you really want to write
   a paragraph or is it enough to link to the documentation of the change?
