@@ -107,7 +107,8 @@ struct _thread_arch {
 	int8_t exception_depth;
 #endif
 
-#if defined(CONFIG_ARM_STORE_EXC_RETURN) || defined(CONFIG_USERSPACE)
+#if defined(CONFIG_ARM_STORE_EXC_RETURN) || defined(CONFIG_USERSPACE) || \
+	(defined(CONFIG_FPU_SHARING) && defined(CONFIG_MPU_STACK_GUARD))
 	/*
 	 * Status variable holding several thread status flags
 	 * as follows:

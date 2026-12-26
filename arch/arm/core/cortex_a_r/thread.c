@@ -28,6 +28,25 @@
 #define FP_GUARD_EXTRA_SIZE	0
 #endif
 
+#if defined(CONFIG_MPU_STACK_GUARD) && defined(CONFIG_FPU_SHARING)
+#ifdef CONFIG_EXTRA_EXCEPTION_INFO
+#define STACKED_EXTRA_INFO_SIZE	(sizeof(struct __extra_esf_info) + \
+				 sizeof(_callee_saved_t))
+#else
+#define STACKED_EXTRA_INFO_SIZE	0
+#endif
+/*
+ * Exception entry stacks the basic frame, the FP context and the extra
+ * information below the lowest legitimate stack pointer, into the guard. A
+ * guard shorter than that frame leaves part of the frame in the object
+ * below the thread stack instead of faulting.
+ */
+BUILD_ASSERT(MPU_GUARD_ALIGN_AND_SIZE_FLOAT >=
+	     SIZEOF_FIELD(struct arch_esf, basic) + sizeof(struct __fpu_sf) +
+	     STACKED_EXTRA_INFO_SIZE,
+	     "FP MPU stack guard is shorter than the exception stack frame");
+#endif
+
 #ifndef EXC_RETURN_FTYPE
 /* bit [4] allocate stack for floating-point context: 0=done 1=skipped  */
 #define EXC_RETURN_FTYPE           (0x00000010UL)
@@ -109,27 +128,25 @@ void arch_new_thread(struct k_thread *thread, k_thread_stack_t *stack,
 	}
 #endif /* CONFIG_USERSPACE */
 #if FP_GUARD_EXTRA_SIZE > 0
-	if ((thread->base.user_options & K_FP_REGS) != 0) {
-		/* Larger guard needed due to lazy stacking of FP regs may
-		 * overshoot the guard area without writing anything. We
-		 * carve it out of the stack buffer as-needed instead of
-		 * unconditionally reserving it.
-		 */
-		thread->stack_info.start += FP_GUARD_EXTRA_SIZE;
-		thread->stack_info.size -= FP_GUARD_EXTRA_SIZE;
-	}
+	/* Exception entry stacks the FP context below the basic frame for
+	 * every thread, so every thread needs the FP-sized guard, not only
+	 * the ones tagged K_FP_REGS. Carve it out of the stack buffer here,
+	 * once, so that the guard which gets programmed can never be
+	 * narrower than the region this thread's exception frame reaches.
+	 */
+	thread->stack_info.start += FP_GUARD_EXTRA_SIZE;
+	thread->stack_info.size -= FP_GUARD_EXTRA_SIZE;
 #endif /* FP_GUARD_EXTRA_SIZE */
 #endif /* CONFIG_MPU_STACK_GUARD */
 
-#if defined(CONFIG_ARM_STORE_EXC_RETURN) || defined(CONFIG_USERSPACE)
+#if defined(CONFIG_ARM_STORE_EXC_RETURN) || defined(CONFIG_USERSPACE) || \
+	(defined(CONFIG_MPU_STACK_GUARD) && defined(CONFIG_FPU) && defined(CONFIG_FPU_SHARING))
 	thread->arch.mode = 0;
 #if defined(CONFIG_ARM_STORE_EXC_RETURN)
 	thread->arch.mode_exc_return = DEFAULT_EXC_RETURN;
 #endif
 #if FP_GUARD_EXTRA_SIZE > 0
-	if ((thread->base.user_options & K_FP_REGS) != 0) {
-		thread->arch.mode |= Z_ARM_MODE_MPU_GUARD_FLOAT_Msk;
-	}
+	thread->arch.mode |= Z_ARM_MODE_MPU_GUARD_FLOAT_Msk;
 #endif
 #endif
 
@@ -186,52 +203,28 @@ void arch_new_thread(struct k_thread *thread, k_thread_stack_t *stack,
 #if defined(CONFIG_MPU_STACK_GUARD) && defined(CONFIG_FPU) \
 	&& defined(CONFIG_FPU_SHARING)
 
-static inline void z_arm_thread_stack_info_adjust(struct k_thread *thread,
-	bool use_large_guard)
+/*
+ * Report the MPU stack guard size for a thread.
+ *
+ * The width is not a per-thread property on Cortex-A/R: exception entry
+ * stacks the FP context below the basic frame for every thread, whether or
+ * not that thread has executed an FP instruction (cortex_a_r/exc.S
+ * exception_entry, cortex_a_r/swap_helper.S SVC entry). Keying the width on
+ * K_FP_REGS would also make it change at the next context switch rather than
+ * when it starts to apply, since this is only consulted as the thread is
+ * switched in. The guard is therefore FP-sized for every thread, decided once
+ * in arch_new_thread(), where the space is carved out of the stack, and never
+ * adjusted afterwards.
+ */
+uint32_t z_arm_mpu_stack_guard_and_fpu_adjust(struct k_thread *thread)
 {
-	if (use_large_guard) {
-		/* Switch to use a large MPU guard if not already. */
-		if ((thread->arch.mode &
-			Z_ARM_MODE_MPU_GUARD_FLOAT_Msk) == 0) {
-			/* Default guard size is used. Update required. */
-			thread->arch.mode |= Z_ARM_MODE_MPU_GUARD_FLOAT_Msk;
-#if defined(CONFIG_USERSPACE)
-			if (thread->arch.priv_stack_start) {
-				/* User thread */
-				thread->arch.priv_stack_start +=
-					FP_GUARD_EXTRA_SIZE;
-			} else
-#endif /* CONFIG_USERSPACE */
-			{
-				/* Privileged thread */
-				thread->stack_info.start +=
-					FP_GUARD_EXTRA_SIZE;
-				thread->stack_info.size -=
-					FP_GUARD_EXTRA_SIZE;
-			}
-		}
-	} else {
-		/* Switch to use the default MPU guard size if not already. */
-		if ((thread->arch.mode &
-			Z_ARM_MODE_MPU_GUARD_FLOAT_Msk) != 0) {
-			/* Large guard size is used. Update required. */
-			thread->arch.mode &= ~Z_ARM_MODE_MPU_GUARD_FLOAT_Msk;
-#if defined(CONFIG_USERSPACE)
-			if (thread->arch.priv_stack_start) {
-				/* User thread */
-				thread->arch.priv_stack_start -=
-					FP_GUARD_EXTRA_SIZE;
-			} else
-#endif /* CONFIG_USERSPACE */
-			{
-				/* Privileged thread */
-				thread->stack_info.start -=
-					FP_GUARD_EXTRA_SIZE;
-				thread->stack_info.size +=
-					FP_GUARD_EXTRA_SIZE;
-			}
-		}
-	}
+	ARG_UNUSED(thread);
+
+#if FP_GUARD_EXTRA_SIZE > 0
+	return MPU_GUARD_ALIGN_AND_SIZE_FLOAT;
+#else
+	return MPU_GUARD_ALIGN_AND_SIZE;
+#endif
 }
 
 #endif
@@ -250,10 +243,8 @@ FUNC_NORETURN void arch_user_mode_enter(k_thread_entry_t user_entry,
 	 * which accounted for memory borrowed from the thread stack.
 	 */
 #if FP_GUARD_EXTRA_SIZE > 0
-	if ((_current->arch.mode & Z_ARM_MODE_MPU_GUARD_FLOAT_Msk) != 0) {
-		_current->stack_info.start -= FP_GUARD_EXTRA_SIZE;
-		_current->stack_info.size += FP_GUARD_EXTRA_SIZE;
-	}
+	_current->stack_info.start -= FP_GUARD_EXTRA_SIZE;
+	_current->stack_info.size += FP_GUARD_EXTRA_SIZE;
 #endif /* FP_GUARD_EXTRA_SIZE */
 	_current->stack_info.start -= MPU_GUARD_ALIGN_AND_SIZE;
 	_current->stack_info.size += MPU_GUARD_ALIGN_AND_SIZE;
