@@ -11,6 +11,7 @@
 #include <zephyr/sys/clock.h>
 #include <zephyr/irq.h>
 #include <zephyr/arch/riscv/csr.h>
+#include <zephyr/arch/riscv/mmode_access.h>
 
 #define DT_DRV_COMPAT riscv_machine_timer
 
@@ -36,6 +37,9 @@ static uintptr_t get_hart_mtimecmp(uint32_t hart_id)
 
 static void set_hart_mtimecmp(uint32_t hart_id, uint64_t cycles)
 {
+	/* mtimecmp may ignore writes made with less than M-mode privilege */
+	unsigned long key = z_riscv_mmode_access_begin();
+
 #if defined(CONFIG_64BIT) && !DT_INST_PROP(0, 32bit_mmio_mtimecmp)
 	*(volatile uint64_t *)get_hart_mtimecmp(hart_id) = cycles;
 #else
@@ -51,6 +55,8 @@ static void set_hart_mtimecmp(uint32_t hart_id, uint64_t cycles)
 	r[0] = (uint32_t)cycles;
 	r[1] = (uint32_t)(cycles >> 32);
 #endif
+
+	z_riscv_mmode_access_end(key);
 }
 
 static void set_mtimecmp(uint64_t cycles)
@@ -74,12 +80,41 @@ static void set_mtimecmp(uint64_t cycles)
 static uint64_t mtime(void)
 {
 #ifdef MTIME_REG
-	return *(volatile uint64_t *)MTIME_REG;
+	/* mtime may not be readable with less than M-mode privilege */
+	unsigned long key = z_riscv_mmode_access_begin();
+	uint64_t val = *(volatile uint64_t *)MTIME_REG;
+
+	z_riscv_mmode_access_end(key);
+
+	return val;
 #else
 	return csr_read(time);
 #endif
 }
 #else
+/*
+ * mtime may not be readable with less than M-mode privilege either. The TIME CSR
+ * is not affected.
+ */
+static ALWAYS_INLINE unsigned long mtime_access_begin(void)
+{
+#ifdef MTIME_REG
+	return z_riscv_mmode_access_begin();
+#else
+	return 0;
+#endif
+}
+
+static ALWAYS_INLINE void mtime_access_end(unsigned long key)
+{
+#ifdef MTIME_REG
+	z_riscv_mmode_access_end(key);
+#else
+	ARG_UNUSED(key);
+#endif
+}
+
+/* Call mtime_low() and mtime_high() between mtime_access_begin() and mtime_access_end() */
 static uint32_t mtime_low(void)
 {
 #ifdef MTIME_REG
@@ -100,6 +135,7 @@ static uint32_t mtime_high(void)
 
 static uint64_t mtime(void)
 {
+	unsigned long key = mtime_access_begin();
 	uint32_t lo, hi;
 
 	/* Likewise, must guard against rollover when reading */
@@ -107,6 +143,8 @@ static uint64_t mtime(void)
 		hi = mtime_high();
 		lo = mtime_low();
 	} while (mtime_high() != hi);
+
+	mtime_access_end(key);
 
 	return ((uint64_t)hi << 32U) | lo;
 }
@@ -127,7 +165,12 @@ static uint64_t mtime(void)
 
 uint32_t sys_clock_cycle_get_32(void)
 {
-	return mtime_low();
+	unsigned long key = mtime_access_begin();
+	uint32_t val = mtime_low();
+
+	mtime_access_end(key);
+
+	return val;
 }
 #endif
 
