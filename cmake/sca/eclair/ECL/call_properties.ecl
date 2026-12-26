@@ -61,13 +61,6 @@
 -doc_begin="These macros are designed to evaluate to either 0 or 1."
 -call_properties+={"macro(name(UTIL_NOT))",{"data_kind(0=int_bool)"}}
 -call_properties+={"macro(name(IS_ENABLED))",{"data_kind(0=int_bool)"}}
--call_properties+={"decl(name(isspace))",{"data_kind(0=int_bool)"}}
--call_properties+={"macro(name(isdigit))",{"data_kind(0=int_bool)"}}
--call_properties+={"decl(name(isdigit))",{"data_kind(0=int_bool)"}}
--call_properties+={"macro(name(isalpha))",{"data_kind(0=int_bool)"}}
--call_properties+={"decl(name(isalpha))",{"data_kind(0=int_bool)"}}
--call_properties+={"macro(name(isupper))",{"data_kind(0=int_bool)"}}
--call_properties+={"decl(name(isupper))",{"data_kind(0=int_bool)"}}
 -doc_end
 
 -doc="__builtin_alloca cannot interfere with other effects."
@@ -79,3 +72,11 @@
 
 # Not documented functions
 # device_map
+
+-doc_begin="arch_current_thread() returns the thread that calls it, so every call
+in an expression gives the same result and none of them has a side effect.
+z_smp_current_get(), which _current expands to where an architecture does not
+provide arch_current_thread(), is declared with the const attribute for the same
+reason."
+-call_properties+={"name(arch_current_thread)", {const}}
+-doc_end
