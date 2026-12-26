@@ -55,7 +55,21 @@ static int16_t data_r[SAMPLE_NO] = {
 #endif
 };
 
+/* A block holds data_l and data_r interleaved: one word of each per frame with
+ * two channels, consecutive words with one channel.
+ */
 #define BLOCK_SIZE (2 * sizeof(data_l))
+
+#if defined(CONFIG_I2S_TEST_FORMAT_PCM_SHORT)
+#define FORMAT   I2S_FMT_DATA_FORMAT_PCM_SHORT
+#define CHANNELS CONFIG_I2S_TEST_CHANNELS
+#elif defined(CONFIG_I2S_TEST_FORMAT_PCM_LONG)
+#define FORMAT   I2S_FMT_DATA_FORMAT_PCM_LONG
+#define CHANNELS CONFIG_I2S_TEST_CHANNELS
+#else
+#define FORMAT   I2S_FMT_DATA_FORMAT_I2S
+#define CHANNELS 2
+#endif
 
 #ifdef CONFIG_NOCACHE_MEMORY
 	#define MEM_SLAB_CACHE_ATTR __nocache
@@ -149,8 +163,8 @@ static int configure_stream(const struct device *dev_i2s, enum i2s_dir dir, uint
 	struct i2s_config i2s_cfg = {0};
 
 	i2s_cfg.word_size = 16U;
-	i2s_cfg.channels = 2U;
-	i2s_cfg.format = I2S_FMT_DATA_FORMAT_I2S;
+	i2s_cfg.channels = CHANNELS;
+	i2s_cfg.format = FORMAT;
 	i2s_cfg.frame_clk_freq = frame_clk_freq;
 	i2s_cfg.block_size = BLOCK_SIZE;
 	i2s_cfg.timeout = TIMEOUT;
