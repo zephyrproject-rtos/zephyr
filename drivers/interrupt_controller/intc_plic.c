@@ -352,22 +352,18 @@ void riscv_plic_irq_disable(uint32_t irq)
 	k_spin_unlock(&data->lock, key);
 }
 
-/* Check if the local IRQ of a PLIC instance is enabled */
+/* Check if the local IRQ of a PLIC instance is enabled on at least one CPU */
 static int local_irq_is_enabled(const struct device *dev, uint32_t local_irq)
 {
 	uint32_t bit_position = local_irq & PLIC_REG_MASK;
-	int is_enabled = IS_ENABLED(CONFIG_PLIC_IRQ_AFFINITY) ? 0 : 1;
+	int is_enabled = 0;
 
 	for (uint32_t cpu_num = 0; cpu_num < arch_num_cpus(); cpu_num++) {
 		mem_addr_t en_addr =
 			get_context_en_addr(dev, cpu_num) + local_irq_to_reg_offset(local_irq);
 		uint32_t en_value = sys_read32(en_addr);
 
-		if (IS_ENABLED(CONFIG_PLIC_IRQ_AFFINITY)) {
-			is_enabled |= !!(en_value & BIT(bit_position));
-		} else {
-			is_enabled &= !!(en_value & BIT(bit_position));
-		}
+		is_enabled |= !!(en_value & BIT(bit_position));
 	}
 
 	return is_enabled;
