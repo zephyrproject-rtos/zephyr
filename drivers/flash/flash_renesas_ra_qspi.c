@@ -359,13 +359,12 @@ static int qspi_flash_ra_erase(const struct device *dev, off_t offset, size_t le
 
 	acquire_device(dev);
 	while (len > 0) {
-
-		if (len < BLOCK_SIZE_32K) {
-			erase_size = BLOCK_SIZE_4K;
-		} else if (len < BLOCK_SIZE_64K) {
+		if ((len >= BLOCK_SIZE_64K) && ((uint32_t)offset % BLOCK_SIZE_64K == 0)) {
+			erase_size = BLOCK_SIZE_64K;
+		} else if ((len >= BLOCK_SIZE_32K) && ((uint32_t)offset % BLOCK_SIZE_32K == 0)) {
 			erase_size = BLOCK_SIZE_32K;
 		} else {
-			erase_size = BLOCK_SIZE_64K;
+			erase_size = BLOCK_SIZE_4K;
 		}
 		err = R_QSPI_Erase(&qspi_data->qspi_ctrl,
 				   (uint8_t *)(QSPI_DEVICE_START_ADDRESS +
@@ -427,7 +426,7 @@ static int qspi_flash_ra_write(const struct device *dev, off_t offset, const voi
 
 	acquire_device(dev);
 	while (remaining_bytes > 0) {
-		size = remaining_bytes > PAGE_SIZE_BYTE ? PAGE_SIZE_BYTE : remaining_bytes;
+		size = MIN(remaining_bytes, PAGE_SIZE_BYTE - ((uint32_t)offset % PAGE_SIZE_BYTE));
 		err = R_QSPI_Write(&qspi_data->qspi_ctrl, p_data,
 				   (uint8_t *)(QSPI_DEVICE_START_ADDRESS +
 					       (uintptr_t)offset), size);
