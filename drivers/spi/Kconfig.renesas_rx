@@ -34,6 +34,7 @@ config SPI_RENESAS_RX_DTC
 	bool "RSPI DTC activate"
 	default y
 	depends on DT_HAS_RENESAS_RX_DTC_ENABLED
+	depends on SPI_RENESAS_RX_INTERRUPT
 	select RENESAS_RX_DTC
 	select SPI_HAS_DMA
 	help
