@@ -39,6 +39,7 @@ tests:
       bsim_exe_name: tests_bsim_bluetooth_host_adv_periodic_prj_long_data_conf
       tests_scripts:
         - tests_scripts/per_adv_long_data.sh
+        - tests_scripts/per_adv_long_data_aux_ptr.sh
     extra_args:
       EXTRA_CONF_FILE=prj_long_data.conf
   bluetooth.host.adv.periodic.sync_term_leak:
