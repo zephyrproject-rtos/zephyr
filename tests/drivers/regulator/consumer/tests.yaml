@@ -1,0 +1,20 @@
+# Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim
+tests:
+  drivers.regulator.consumer:
+    tags:
+      - drivers
+      - regulator
+  drivers.regulator.consumer.nothreadsaferefcnt:
+    tags:
+      - drivers
+      - regulator
+    extra_configs:
+      - CONFIG_REGULATOR_THREAD_SAFE_REFCNT=n

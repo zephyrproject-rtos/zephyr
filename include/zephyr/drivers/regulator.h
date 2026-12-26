@@ -4,6 +4,7 @@
  * Copyright (c) 2022 Nordic Semiconductor ASA
  * Copyright (c) 2023 EPAM Systems
  * Copyright (c) 2023 Meta Platforms
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -39,6 +40,7 @@
 #ifdef CONFIG_REGULATOR_THREAD_SAFE_REFCNT
 #include <zephyr/kernel.h>
 #endif
+#include <zephyr/sys/slist.h>
 #include <zephyr/sys/util_macro.h>
 
 #ifdef __cplusplus
@@ -235,6 +237,12 @@ typedef int (*regulator_set_callback_t)(const struct device *dev,
 	regulator_callback_t cb, const void *const user_data);
 
 /**
+ * @brief Get the hardware enabled state.
+ * See regulator_is_enabled() for argument description.
+ */
+typedef int (*regulator_is_enabled_t)(const struct device *dev);
+
+/**
  * @driver_ops{Regulator}
  */
 __subsystem struct regulator_driver_api {
@@ -248,7 +256,12 @@ __subsystem struct regulator_driver_api {
 	regulator_list_voltage_t list_voltage;
 	/** @driver_ops_optional @copybrief regulator_set_voltage */
 	regulator_set_voltage_t set_voltage;
-	/** @driver_ops_optional @copybrief regulator_get_voltage */
+	/**
+	 * @driver_ops_optional @copybrief regulator_get_voltage
+	 *
+	 * Required if @kconfig{CONFIG_REGULATOR_CONSUMER} is enabled and @c set_voltage is
+	 * implemented.
+	 */
 	regulator_get_voltage_t get_voltage;
 	/** @driver_ops_optional @copybrief regulator_count_current_limits */
 	regulator_count_current_limits_t count_current_limits;
@@ -270,6 +283,8 @@ __subsystem struct regulator_driver_api {
 	regulator_get_error_flags_t get_error_flags;
 	/** @driver_ops_optional @copybrief regulator_set_callback */
 	regulator_set_callback_t set_callback;
+	/** @driver_ops_optional @copybrief regulator_is_enabled_t */
+	regulator_is_enabled_t is_enabled;
 };
 
 /** @} */
@@ -401,6 +416,11 @@ struct regulator_common_data {
 #endif
 	/** Reference count */
 	int refcnt;
+#if defined(CONFIG_REGULATOR_CONSUMER)
+	int opencnt;
+	bool exclusive;
+	sys_slist_t consumer_list;
+#endif
 };
 
 /**
@@ -558,6 +578,7 @@ static inline int regulator_parent_ship_mode(const struct device *dev)
 
 /** @} */
 
+#if !defined(CONFIG_REGULATOR_CONSUMER) || defined(__DOXYGEN__)
 /**
  * @brief Enable a regulator.
  *
@@ -578,8 +599,8 @@ int regulator_enable(const struct device *dev);
  *
  * @param dev Regulator device instance.
  *
- * @retval true Regulator is enabled.
- * @retval false Regulator is disabled.
+ * @retval true If regulator is enabled.
+ * @retval false If regulator is disabled.
  */
 bool regulator_is_enabled(const struct device *dev);
 
@@ -648,7 +669,9 @@ static inline int regulator_list_voltage(const struct device *dev,
 
 	return api->list_voltage(dev, idx, volt_uv);
 }
+#endif
 
+#if !defined(CONFIG_REGULATOR_CONSUMER) || defined(__DOXYGEN__)
 /**
  * @brief Check if a voltage within a window is supported.
  *
@@ -659,8 +682,7 @@ static inline int regulator_list_voltage(const struct device *dev,
  * @retval true Voltage is supported.
  * @retval false Voltage is not supported.
  */
-bool regulator_is_supported_voltage(const struct device *dev, int32_t min_uv,
-				    int32_t max_uv);
+bool regulator_is_supported_voltage(const struct device *dev, int32_t min_uv, int32_t max_uv);
 
 /**
  * @brief Set the output voltage.
@@ -892,6 +914,7 @@ static inline int regulator_get_error_flags(const struct device *dev,
 
 	return api->get_error_flags(dev, flags);
 }
+#endif
 
 /**
  * @brief Set event handler function.
