@@ -3281,6 +3281,530 @@ ZTEST(dns_resolve, test_dns_init_with_unsupported_family)
 	zassert_equal(ret, -EINVAL, "an init with no supported server returned %d", ret);
 }
 
+#define REMOVE_PRIO (CONFIG_ZTEST_THREAD_PRIORITY - 1)
+
+static void remove_first_server(void *p1, void *p2, void *p3)
+{
+	const struct net_sockaddr *remove_list[2] = { &test_servers[0], NULL };
+
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	renew_ret = dns_resolve_remove_server_addresses(&test_ctx, remove_list,
+							test_server_ifaces);
+}
+
+static void remove_interface_servers(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	renew_ret = dns_resolve_remove(&test_ctx, test_server_ifaces[0]);
+}
+
+static void close_resolver(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	renew_ret = dns_resolve_close(&test_ctx);
+}
+
+static void start_test_servers(int count)
+{
+	int ret;
+
+	if (test_ctx.state == DNS_RESOLVE_CONTEXT_ACTIVE) {
+		(void)dns_resolve_close(&test_ctx);
+	}
+
+	for (int i = 0; i < count; i++) {
+		zassert_true(net_ipaddr_parse(server_pool[i], strlen(server_pool[i]),
+					      &test_servers[i]),
+			     "Cannot parse server %s", server_pool[i]);
+		test_servers_sa[i] = &test_servers[i];
+		test_server_ifaces[i] = net_if_get_by_iface(iface1);
+	}
+
+	test_servers_sa[count] = NULL;
+
+	ret = dns_resolve_init_with_svc(&test_ctx, NULL, test_servers_sa, &test_resolve_svc, 0,
+					test_server_ifaces);
+	zassert_ok(ret, "Cannot init test resolver context (%d)", ret);
+}
+
+static void block_first_dispatcher(k_thread_entry_t entry)
+{
+	char state[32];
+
+	zassert_ok(k_mutex_lock(&test_ctx.servers[0].dispatcher.lock, K_FOREVER));
+
+	renew_ret = -EINPROGRESS;
+	k_thread_create(&renew_thread, renew_stack, K_THREAD_STACK_SIZEOF(renew_stack),
+			entry, NULL, NULL, NULL, REMOVE_PRIO, 0, K_NO_WAIT);
+
+	for (int i = 0; i < 100; i++) {
+		k_msleep(1);
+
+		if (strstr(k_thread_state_str(&renew_thread, state, sizeof(state)),
+			   "pending") != NULL) {
+			break;
+		}
+	}
+}
+
+static void start_blocked(k_thread_entry_t entry, const char *name)
+{
+	uint16_t dns_id = 0U;
+
+	timeout_query = true;
+	zassert_ok(start_query(&dns_id, name), "Cannot send the first query");
+	(void)dns_resolve_cancel(&test_ctx, dns_id);
+	timeout_query = false;
+
+	block_first_dispatcher(entry);
+}
+
+static void start_blocked_remove(const char *name)
+{
+	start_blocked(remove_first_server, name);
+}
+
+static void finish_blocked_remove(void)
+{
+	int unlock_ret = k_mutex_unlock(&test_ctx.servers[0].dispatcher.lock);
+	int join_ret = k_thread_join(&renew_thread, K_SECONDS(3));
+
+	if (join_ret != 0) {
+		k_thread_abort(&renew_thread);
+	}
+
+	zassert_ok(join_ret, "the remove never returned");
+	zassert_ok(unlock_ret, "the dispatcher was registered again during the remove");
+	zassert_ok(renew_ret, "the remove failed (%d)", renew_ret);
+	zassert_equal(test_ctx.servers[0].dns_server_addr.ss_family, 0,
+		      "the removed server still has an address");
+	zassert_true(test_ctx.servers[0].sock < 0, "the removed server still has a socket");
+}
+
+ZTEST(dns_resolve, test_dns_lookup_while_server_removed)
+{
+	uint16_t dns_id = 0U;
+	int remove_ret;
+	int ret;
+
+	start_test_servers(2);
+	start_blocked_remove(NAME4);
+	remove_ret = renew_ret;
+
+	timeout_query = true;
+	ret = start_query(&dns_id, NAME4);
+	k_msleep(100);
+
+	finish_blocked_remove();
+
+	(void)dns_resolve_cancel(&test_ctx, dns_id);
+	timeout_query = false;
+
+	zassert_equal(remove_ret, -EINPROGRESS, "the remove did not wait for the dispatch");
+	zassert_ok(ret, "the remaining server was not asked (%d)", ret);
+
+	check_all_servers_polled(&test_ctx, "after the remove");
+	(void)dns_resolve_close(&test_ctx);
+}
+
+ZTEST(dns_resolve, test_dns_add_while_server_removed)
+{
+	const struct net_sockaddr *new_servers[2] = { &replacement_server, NULL };
+	int remove_ret;
+	int ret;
+
+	zassert_true(net_ipaddr_parse(REPLACEMENT_SERVER, strlen(REPLACEMENT_SERVER),
+				      &replacement_server),
+		     "Cannot parse server %s", REPLACEMENT_SERVER);
+
+	start_test_servers(1);
+	start_blocked_remove(NAME4);
+	remove_ret = renew_ret;
+
+	ret = dns_resolve_reconfigure(&test_ctx, NULL, new_servers, DNS_SOURCE_MANUAL);
+
+	finish_blocked_remove();
+
+	zassert_equal(remove_ret, -EINPROGRESS, "the remove did not wait for the dispatch");
+	zassert_ok(ret, "Cannot add server (%d)", ret);
+	zassert_mem_equal(&net_sin(net_sad(&test_ctx.servers[1].dns_server_addr))->sin_addr,
+			  &net_sin(&replacement_server)->sin_addr, sizeof(struct net_in_addr),
+			  "the added server is not in the next slot");
+	zassert_true(test_ctx.servers[1].sock >= 0, "the added server has no socket");
+
+	check_all_servers_polled(&test_ctx, "after the remove");
+	(void)dns_resolve_close(&test_ctx);
+}
+
+ZTEST(dns_resolve, test_dns_use_while_resolver_closed)
+{
+	const struct net_sockaddr *new_servers[2] = { &replacement_server, NULL };
+	uint16_t dns_id = 0U;
+	int lookup_ret;
+	int close_ret;
+	int add_ret;
+
+	zassert_true(net_ipaddr_parse(REPLACEMENT_SERVER, strlen(REPLACEMENT_SERVER),
+				      &replacement_server),
+		     "Cannot parse server %s", REPLACEMENT_SERVER);
+
+	start_test_servers(2);
+	start_blocked(close_resolver, NAME4);
+	close_ret = renew_ret;
+
+	lookup_ret = start_query(&dns_id, NAME4);
+	add_ret = dns_resolve_reconfigure(&test_ctx, NULL, new_servers, DNS_SOURCE_MANUAL);
+
+	finish_blocked_remove();
+
+	zassert_equal(close_ret, -EINPROGRESS, "the close did not wait for the dispatch");
+	zassert_not_ok(lookup_ret, "a lookup started on a resolver being closed");
+	zassert_equal(add_ret, -EBUSY, "a server was added during the close (%d)", add_ret);
+	zassert_equal(test_ctx.state, DNS_RESOLVE_CONTEXT_INACTIVE, "the resolver is not closed");
+
+	ARRAY_FOR_EACH(test_ctx.servers, i) {
+		zassert_true(test_ctx.servers[i].sock < 0, "server %zu still has a socket", i);
+		zassert_equal(test_ctx.servers[i].dns_server_addr.ss_family, 0,
+			      "server %zu still has an address", i);
+	}
+
+	start_test_servers(2);
+	check_all_servers_polled(&test_ctx, "after the close");
+	(void)dns_resolve_close(&test_ctx);
+}
+
+static void reset_test_context(void)
+{
+	if (test_ctx.state == DNS_RESOLVE_CONTEXT_ACTIVE) {
+		(void)dns_resolve_close(&test_ctx);
+	}
+
+	test_ctx.state = DNS_RESOLVE_CONTEXT_UNINITIALIZED;
+}
+
+static void check_init_while_removed(k_thread_entry_t entry, int count)
+{
+	int remove_ret;
+	int close_ret;
+	int init_ret;
+
+	reset_test_context();
+	start_test_servers(count);
+	start_blocked(entry, NAME4);
+	remove_ret = renew_ret;
+
+	close_ret = dns_resolve_close(&test_ctx);
+	init_ret = dns_resolve_init_with_svc(&test_ctx, NULL, test_servers_sa, &test_resolve_svc,
+					     0, test_server_ifaces);
+
+	finish_blocked_remove();
+
+	zassert_equal(remove_ret, -EINPROGRESS, "the remove did not wait for the dispatch");
+	zassert_ok(close_ret, "Cannot close during the remove (%d)", close_ret);
+	zassert_equal(init_ret, -EBUSY, "the init during the remove returned %d", init_ret);
+
+	start_test_servers(count);
+	check_all_servers_polled(&test_ctx, "after the remove");
+	(void)dns_resolve_close(&test_ctx);
+}
+
+ZTEST(dns_resolve, test_dns_init_while_server_removed)
+{
+	check_init_while_removed(remove_first_server, 2);
+}
+
+ZTEST(dns_resolve, test_dns_init_while_interface_removed)
+{
+	check_init_while_removed(remove_interface_servers, 1);
+}
+
+static void check_readd_while_removed(const char *servers[],
+				      const struct net_sockaddr *servers_sa[])
+{
+	int remove_ret;
+	int ret;
+
+	start_test_servers(1);
+	start_blocked_remove(NAME4);
+	remove_ret = renew_ret;
+
+	ret = dns_resolve_reconfigure(&test_ctx, servers, servers_sa, DNS_SOURCE_MANUAL);
+
+	finish_blocked_remove();
+
+	zassert_equal(remove_ret, -EINPROGRESS, "the remove did not wait for the dispatch");
+	zassert_ok(ret, "Cannot add the server again (%d)", ret);
+	zassert_mem_equal(&net_sin(net_sad(&test_ctx.servers[1].dns_server_addr))->sin_addr,
+			  &net_sin(&test_servers[0])->sin_addr, sizeof(struct net_in_addr),
+			  "the server is gone although it was added again");
+	zassert_true(test_ctx.servers[1].sock >= 0, "the server has no socket");
+
+	(void)dns_resolve_close(&test_ctx);
+}
+
+ZTEST(dns_resolve, test_dns_readd_address_while_server_removed)
+{
+	const struct net_sockaddr *same_server[2] = { &test_servers[0], NULL };
+
+	check_readd_while_removed(NULL, same_server);
+}
+
+ZTEST(dns_resolve, test_dns_readd_name_while_server_removed)
+{
+	const char *same_server[2] = { "192.0.2.10", NULL };
+
+	check_readd_while_removed(same_server, NULL);
+}
+
+ZTEST(dns_resolve, test_dns_readd_mdns_after_failed_readd)
+{
+	const struct net_sockaddr *mdns_server[2] = { &test_servers[0], NULL };
+	struct dns_resolve_context *ctx = dns_resolve_get_default();
+	int again_ret;
+	int ret;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_MDNS_RESOLVER);
+
+	zassert_ok(dns_resolve_close(ctx), "Cannot close the default context");
+
+	if (test_ctx.state == DNS_RESOLVE_CONTEXT_ACTIVE) {
+		(void)dns_resolve_close(&test_ctx);
+	}
+
+	zassert_true(net_ipaddr_parse("224.0.0.251:5353", strlen("224.0.0.251:5353"),
+				      &test_servers[0]), "Cannot parse the mDNS server");
+	test_server_ifaces[0] = net_if_get_by_iface(iface1);
+	zassert_ok(dns_resolve_init_with_svc(&test_ctx, NULL, mdns_server, &test_resolve_svc, 0,
+					     test_server_ifaces), "Cannot init the context");
+
+	start_blocked_remove(NAME_MDNS);
+	ret = dns_resolve_reconfigure(&test_ctx, NULL, mdns_server, DNS_SOURCE_MANUAL);
+	finish_blocked_remove();
+
+	again_ret = dns_resolve_reconfigure(&test_ctx, NULL, mdns_server, DNS_SOURCE_MANUAL);
+
+	zexpect_equal(ret, -EADDRINUSE, "the add during the remove returned %d", ret);
+	zexpect_ok(again_ret, "Cannot add the server after the remove (%d)", again_ret);
+	zexpect_true(test_ctx.servers[0].sock >= 0, "the server was not added after the remove");
+
+	(void)dns_resolve_close(&test_ctx);
+	zassert_ok(dns_resolve_init_default(ctx), "Cannot init the default context");
+}
+
+static int take_all_sockets(int spare[CONFIG_ZVFS_OPEN_MAX])
+{
+	int count = 0;
+
+	while (count < CONFIG_ZVFS_OPEN_MAX) {
+		spare[count] = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+		if (spare[count] < 0) {
+			break;
+		}
+
+		count++;
+	}
+
+	return count;
+}
+
+static void release_sockets(const int *spare, int count)
+{
+	for (int i = 0; i < count; i++) {
+		(void)zsock_close(spare[i]);
+	}
+}
+
+ZTEST(dns_resolve, test_dns_init_again_while_server_removed)
+{
+	int spare[CONFIG_ZVFS_OPEN_MAX];
+	int remove_ret;
+	int first_ret;
+	int again_ret;
+	int count;
+
+	start_test_servers(2);
+	reset_test_context();
+
+	count = take_all_sockets(spare);
+	zassert_true(count > 0, "no socket to spare");
+	count--;
+	(void)zsock_close(spare[count]);
+	first_ret = dns_resolve_init_with_svc(&test_ctx, NULL, test_servers_sa,
+					      &test_resolve_svc, 0, test_server_ifaces);
+	release_sockets(spare, count);
+
+	zassert_true(first_ret < 0, "two servers were added with one descriptor to spare");
+	zassert_true(test_ctx.servers[0].sock >= 0, "the first server has no socket");
+
+	block_first_dispatcher(remove_first_server);
+	remove_ret = renew_ret;
+	again_ret = dns_resolve_init_with_svc(&test_ctx, NULL, test_servers_sa,
+					      &test_resolve_svc, 0, test_server_ifaces);
+
+	finish_blocked_remove();
+
+	zassert_equal(remove_ret, -EINPROGRESS, "the remove did not wait for the dispatch");
+	zassert_equal(again_ret, -EBUSY, "the init during the remove returned %d", again_ret);
+
+	start_test_servers(2);
+	check_all_servers_polled(&test_ctx, "after the remove");
+	(void)dns_resolve_close(&test_ctx);
+}
+
+ZTEST(dns_resolve, test_dns_init_drops_servers_of_failed_init)
+{
+	struct net_sockaddr_in6 unsupported = { .sin6_family = NET_AF_PACKET };
+	const struct net_sockaddr *bad_server[2] = { (struct net_sockaddr *)&unsupported, NULL };
+
+	reset_test_context();
+	zassert_not_ok(dns_resolve_init_with_svc(&test_ctx, NULL, bad_server, &test_resolve_svc,
+						 0, NULL),
+		       "a server of an unsupported address family was added");
+
+	start_test_servers(1);
+	zassert_mem_equal(&net_sin(net_sad(&test_ctx.servers[0].dns_server_addr))->sin_addr,
+			  &net_sin(&test_servers[0])->sin_addr, sizeof(struct net_in_addr),
+			  "the failed init kept its slot");
+	zassert_true(test_ctx.servers[0].sock >= 0, "the server has no socket");
+	(void)dns_resolve_close(&test_ctx);
+}
+
+ZTEST(dns_resolve, test_dns_init_mdns_server_in_llmnr_slot)
+{
+	struct net_sockaddr_storage addr = { 0 };
+	const struct net_sockaddr *server[2] = { net_sad(&addr), NULL };
+	uint16_t dns_id;
+	int llmnr_ret;
+	int mdns_ret;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_LLMNR_RESOLVER);
+
+	reset_test_context();
+	timeout_query = true;
+
+	zassert_true(net_ipaddr_parse("224.0.0.252", strlen("224.0.0.252"), net_sad(&addr)),
+		     "Cannot parse the LLMNR server");
+	zassert_ok(dns_resolve_init_with_svc(&test_ctx, NULL, server, &test_resolve_svc, 0, NULL),
+		   "Cannot init with the LLMNR server");
+	llmnr_ret = start_query(&dns_id, NAME_LLMNR);
+	(void)dns_resolve_close(&test_ctx);
+
+	zassert_true(net_ipaddr_parse("224.0.0.251", strlen("224.0.0.251"), net_sad(&addr)),
+		     "Cannot parse the mDNS server");
+	zassert_ok(dns_resolve_init_with_svc(&test_ctx, NULL, server, &test_resolve_svc, 0, NULL),
+		   "Cannot init with the mDNS server");
+	mdns_ret = start_query(&dns_id, NAME_LLMNR);
+	(void)dns_resolve_close(&test_ctx);
+
+	timeout_query = false;
+
+	zassert_ok(llmnr_ret, "Cannot send an LLMNR query to its server (%d)", llmnr_ret);
+	zassert_equal(mdns_ret, -ENOENT, "the mDNS server got an LLMNR query (%d)", mdns_ret);
+}
+
+static void fail_to_add_two_servers(void)
+{
+	const struct net_sockaddr *both[3] = { &replacement_server, &test_servers[1], NULL };
+	const struct net_sockaddr *second[2] = { &test_servers[1], NULL };
+	int interfaces[2];
+	int spare[CONFIG_ZVFS_OPEN_MAX];
+	int count;
+	int ret;
+
+	start_test_servers(2);
+	zassert_ok(dns_resolve_remove_server_addresses(&test_ctx, second, &test_server_ifaces[1]),
+		   "Cannot remove the second server");
+	zassert_true(net_ipaddr_parse(REPLACEMENT_SERVER, strlen(REPLACEMENT_SERVER),
+				      &replacement_server),
+		     "Cannot parse server %s", REPLACEMENT_SERVER);
+
+	interfaces[0] = test_server_ifaces[0];
+	interfaces[1] = test_server_ifaces[0];
+
+	count = take_all_sockets(spare);
+	ret = dns_resolve_reconfigure_with_interfaces(&test_ctx, NULL, both, interfaces,
+						      DNS_SOURCE_MANUAL);
+	release_sockets(spare, count);
+
+	zassert_true(ret < 0, "two servers were added with no descriptor to spare");
+}
+
+ZTEST(dns_resolve, test_dns_add_again_after_failed_add)
+{
+	const struct net_sockaddr *second[2] = { &test_servers[1], NULL };
+
+	fail_to_add_two_servers();
+
+	zassert_ok(dns_resolve_reconfigure(&test_ctx, NULL, second, DNS_SOURCE_MANUAL),
+		   "Cannot add the second server again");
+	zassert_mem_equal(&net_sin(net_sad(&test_ctx.servers[1].dns_server_addr))->sin_addr,
+			  &net_sin(&test_servers[1])->sin_addr, sizeof(struct net_in_addr),
+			  "the failed add kept its slot");
+	zassert_true(test_ctx.servers[1].sock >= 0, "the second server has no socket");
+
+	(void)dns_resolve_close(&test_ctx);
+}
+
+ZTEST(dns_resolve, test_dns_failed_add_keeps_server_without_socket)
+{
+	const struct net_sockaddr *first[2] = { &test_servers[0], NULL };
+	const struct net_sockaddr *added[2] = { &replacement_server, NULL };
+	int spare[CONFIG_ZVFS_OPEN_MAX];
+	int count;
+	int ret;
+
+	start_test_servers(2);
+	zassert_ok(dns_resolve_remove_server_addresses(&test_ctx, first, test_server_ifaces),
+		   "Cannot remove the first server");
+	zassert_true(net_ipaddr_parse(REPLACEMENT_SERVER, strlen(REPLACEMENT_SERVER),
+				      &replacement_server),
+		     "Cannot parse server %s", REPLACEMENT_SERVER);
+
+	zassert_ok(dns_dispatcher_unregister(&test_ctx.servers[1].dispatcher), "Cannot unregister");
+	ARRAY_FOR_EACH(test_ctx.fds, i) {
+		if (test_ctx.fds[i].fd == test_ctx.servers[1].sock) {
+			test_ctx.fds[i].fd = -1;
+		}
+	}
+	(void)zsock_close(test_ctx.servers[1].sock);
+	test_ctx.servers[1].sock = -1;
+
+	count = take_all_sockets(spare);
+	ret = dns_resolve_reconfigure(&test_ctx, NULL, added, DNS_SOURCE_MANUAL);
+	release_sockets(spare, count);
+
+	zassert_true(ret < 0, "a server was added with no descriptor to spare");
+	zassert_ok(dns_resolve_reconfigure(&test_ctx, NULL, added, DNS_SOURCE_MANUAL),
+		   "Cannot add the server again");
+	zassert_mem_equal(&net_sin(net_sad(&test_ctx.servers[1].dns_server_addr))->sin_addr,
+			  &net_sin(&test_servers[1])->sin_addr, sizeof(struct net_in_addr),
+			  "the failed add dropped another server");
+	zassert_true(test_ctx.servers[1].sock >= 0, "the other server did not get a socket again");
+
+	(void)dns_resolve_close(&test_ctx);
+}
+
+ZTEST(dns_resolve, test_dns_failed_add_clears_interface)
+{
+	fail_to_add_two_servers();
+
+	for (int i = 1; i < ARRAY_SIZE(test_ctx.servers); i++) {
+		zassert_equal(test_ctx.servers[i].if_index, 0,
+			      "slot %d kept the interface of a server", i);
+	}
+
+	(void)dns_resolve_close(&test_ctx);
+}
+
 struct query_capture {
 	uint8_t msg[sizeof(last_query_msg)];
 	size_t len;

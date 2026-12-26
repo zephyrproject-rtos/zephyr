@@ -1597,6 +1597,11 @@ Networking
   :kconfig:option:`CONFIG_NET_SOCKETS_DNS_PREFER_IPV4` to keep IPv4 first, for example with
   offloaded network interfaces, where reachability cannot be determined.
 
+* :c:func:`dns_resolve_init` now returns ``-EBUSY`` while another thread is still removing a server
+  from a closed context. Try again later. The callback set with
+  :c:func:`dns_resolve_enable_packet_forwarding` now stays installed when the context is closed and
+  initialized again. Pass ``NULL`` to remove it.
+
 * On an Ethernet interface, :c:func:`zsock_connect`, :c:func:`zsock_sendto` and the other send
   calls now fail with ``ENETUNREACH`` for an IPv4 destination that is neither on the link nor
   reachable through a route or the gateway. Such packets were dropped before, after the send call

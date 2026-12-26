@@ -453,10 +453,7 @@ static void dns_postprocess_server(struct dns_resolve_context *ctx, int idx)
 
 	if (addr->sa_family == NET_AF_INET) {
 		ctx->servers[idx].is_mdns = server_is_mdns(NET_AF_INET, addr);
-		if (!ctx->servers[idx].is_mdns) {
-			ctx->servers[idx].is_llmnr =
-				server_is_llmnr(NET_AF_INET, addr);
-		}
+		ctx->servers[idx].is_llmnr = server_is_llmnr(NET_AF_INET, addr);
 
 		if (net_sin(addr)->sin_port == 0U) {
 			if (IS_ENABLED(CONFIG_MDNS_RESOLVER) &&
@@ -501,10 +498,7 @@ static void dns_postprocess_server(struct dns_resolve_context *ctx, int idx)
 		}
 	} else {
 		ctx->servers[idx].is_mdns = server_is_mdns(NET_AF_INET6, addr);
-		if (!ctx->servers[idx].is_mdns) {
-			ctx->servers[idx].is_llmnr =
-				server_is_llmnr(NET_AF_INET6, addr);
-		}
+		ctx->servers[idx].is_llmnr = server_is_llmnr(NET_AF_INET6, addr);
 
 		if (net_sin6(addr)->sin6_port == 0U) {
 			if (IS_ENABLED(CONFIG_MDNS_RESOLVER) &&
@@ -736,6 +730,10 @@ static bool is_server_name_found(struct dns_resolve_context *ctx,
 				 const char *iface_str)
 {
 	ARRAY_FOR_EACH(ctx->servers, i) {
+		if (ctx->servers[i].removing) {
+			continue;
+		}
+
 		if (ctx->servers[i].dns_server_addr.ss_family == NET_AF_INET ||
 		    ctx->servers[i].dns_server_addr.ss_family == NET_AF_INET6) {
 			char addr_str[NET_INET6_ADDRSTRLEN];
@@ -860,6 +858,7 @@ static int dns_resolve_init_locked(struct dns_resolve_context *ctx,
 	const struct net_in6_addr *addr6 = NULL;
 	const struct net_in_addr *addr4 = NULL;
 	struct net_if *iface;
+	uint32_t added = 0U;
 	int ret, count;
 	int free_slot;
 
@@ -876,6 +875,10 @@ static int dns_resolve_init_locked(struct dns_resolve_context *ctx,
 
 		ARRAY_FOR_EACH(ctx->servers, j) {
 			ctx->servers[j].sock = -1;
+
+			if (!ctx->servers[j].removing) {
+				ctx->servers[j].dns_server_addr.ss_family = 0;
+			}
 		}
 
 		ARRAY_FOR_EACH(ctx->fds, j) {
@@ -958,6 +961,7 @@ static int dns_resolve_init_locked(struct dns_resolve_context *ctx,
 		}
 
 		ctx->servers[idx].source = source;
+		added |= BIT(idx);
 
 		addr = net_sad(&ctx->servers[idx].dns_server_addr);
 
@@ -1020,6 +1024,7 @@ static int dns_resolve_init_locked(struct dns_resolve_context *ctx,
 		}
 
 		ctx->servers[idx].source = source;
+		added |= BIT(idx);
 
 		memcpy(&ctx->servers[idx].dns_server_addr, servers_sa[i],
 		       servers_sa[i]->sa_family == NET_AF_INET6 ?
@@ -1054,6 +1059,10 @@ static int dns_resolve_init_locked(struct dns_resolve_context *ctx,
 
 	for (i = 0, count = 0;
 	     i < SERVER_COUNT && ctx->servers[i].dns_server_addr.ss_family != 0; i++) {
+
+		if (ctx->servers[i].removing) {
+			continue;
+		}
 
 		if (ctx->servers[i].dns_server_addr.ss_family == NET_AF_INET6) {
 #if defined(CONFIG_NET_IPV6)
@@ -1105,7 +1114,7 @@ static int dns_resolve_init_locked(struct dns_resolve_context *ctx,
 		if (ret < 0) {
 			ret = -errno;
 			NET_ERR("Cannot get socket (%d)", ret);
-			goto fail;
+			goto fail_server;
 		}
 
 		ctx->servers[i].sock = ret;
@@ -1206,7 +1215,7 @@ static int dns_resolve_init_locked(struct dns_resolve_context *ctx,
 
 			NET_DBG("Cannot register dispatcher for %s (%d)",
 				ctx->servers[i].is_mdns ? "mDNS" : "DNS", ret);
-			goto fail;
+			goto fail_server;
 		}
 
 		if (IS_ENABLED(CONFIG_NET_MGMT_EVENT_INFO)) {
@@ -1241,7 +1250,28 @@ skip_event:
 	ctx->init_called++;
 	ctx->state = DNS_RESOLVE_CONTEXT_ACTIVE;
 	ctx->buf_timeout = DNS_BUF_TIMEOUT;
-	ret = 0;
+
+	return 0;
+
+fail_server:
+	if (ctx->servers[i].sock >= 0) {
+		ARRAY_FOR_EACH(ctx->fds, j) {
+			if (ctx->fds[j].fd == ctx->servers[i].sock) {
+				ctx->fds[j].fd = -1;
+				break;
+			}
+		}
+
+		zsock_close(ctx->servers[i].sock);
+		ctx->servers[i].sock = -1;
+	}
+
+	ARRAY_FOR_EACH(ctx->servers, j) {
+		if ((added & BIT(j)) != 0U && ctx->servers[j].sock < 0) {
+			ctx->servers[j].dns_server_addr.ss_family = 0;
+			ctx->servers[j].if_index = 0;
+		}
+	}
 
 fail:
 	return ret;
@@ -1270,21 +1300,24 @@ int dns_resolve_init_with_svc(struct dns_resolve_context *ctx, const char *serve
 			ctx->queries[i].ctx = ctx;
 			k_work_init_delayable(&ctx->queries[i].timer, query_timeout);
 		}
-	} else if (ctx->init_called == 0) {
-		/* Reopened after a close: the queries and the lock stay as they
-		 * are, a query's work item may still be queued.
-		 */
-		(void)memset(ctx->servers, 0, sizeof(ctx->servers));
-		(void)memset(ctx->fds, 0, sizeof(ctx->fds));
-#if defined(CONFIG_DNS_RESOLVER_PACKET_FORWARDING)
-		ctx->pkt_fw_cb = NULL;
-#endif
 	}
 
 	k_mutex_lock(&ctx->lock, K_FOREVER);
+
+	if (ctx->state == DNS_RESOLVE_CONTEXT_INACTIVE) {
+		ARRAY_FOR_EACH(ctx->servers, i) {
+			if (ctx->servers[i].removing) {
+				NET_DBG("DNS server %zu is still being removed", i);
+				ret = -EBUSY;
+				goto unlock;
+			}
+		}
+	}
+
 	ret = dns_resolve_init_locked(ctx, servers, servers_sa, svc, port,
 				      interfaces, true, DNS_SOURCE_UNKNOWN);
 
+unlock:
 	k_mutex_unlock(&ctx->lock);
 	k_mutex_unlock(&lock);
 
@@ -3046,18 +3079,21 @@ int dns_resolve_name(struct dns_resolve_context *ctx,
 					 user_data, timeout, true);
 }
 
+/* ctx->lock must be held. It is released while the dispatcher is unregistered
+ * and the socket is closed, as a reply being dispatched on the socket needs the
+ * lock to finish, and it is held again on return.
+ */
 static int dns_server_close(struct dns_resolve_context *ctx,
 			    int server_idx)
 {
-	struct net_sockaddr_storage server_addr = { 0 };
+	struct dns_server_info *server = &ctx->servers[server_idx];
+	struct net_sockaddr_storage server_addr = server->dns_server_addr;
+	int closed_sock = server->sock;
 	struct net_if *iface;
-	int closed_sock;
 
-	if (ctx->servers[server_idx].sock < 0) {
+	if (closed_sock < 0) {
 		return -ENOENT;
 	}
-
-	closed_sock = ctx->servers[server_idx].sock;
 
 	ARRAY_FOR_EACH(ctx->fds, j) {
 		if (ctx->fds[j].fd == closed_sock) {
@@ -3066,14 +3102,21 @@ static int dns_server_close(struct dns_resolve_context *ctx,
 		}
 	}
 
-	(void)dns_dispatcher_unregister(&ctx->servers[server_idx].dispatcher);
+	server->sock = -1;
+	server->removing = true;
 
-	server_addr = ctx->servers[server_idx].dns_server_addr;
+	k_mutex_unlock(&ctx->lock);
+
+	(void)dns_dispatcher_unregister(&server->dispatcher);
 
 	zsock_close(closed_sock);
 
-	ctx->servers[server_idx].sock = -1;
-	ctx->servers[server_idx].dns_server_addr.ss_family = 0;
+	k_mutex_lock(&ctx->lock, K_FOREVER);
+
+	server->dns_server_addr.ss_family = 0;
+	server->removing = false;
+
+	k_mutex_unlock(&ctx->lock);
 
 	if (server_addr.ss_family == NET_AF_INET6) {
 		iface = net_if_ipv6_select_src_iface(&net_sin6(net_sad(&server_addr))->sin6_addr);
@@ -3091,6 +3134,8 @@ static int dns_server_close(struct dns_resolve_context *ctx,
 	} else {
 		net_mgmt_event_notify(NET_EVENT_DNS_SERVER_DEL, iface);
 	}
+
+	k_mutex_lock(&ctx->lock, K_FOREVER);
 
 	return 0;
 }
@@ -3111,17 +3156,6 @@ static int dns_resolve_close_locked(struct dns_resolve_context *ctx)
 	 */
 	dns_resolve_cancel_all(ctx);
 
-	/* ctx->net_ctx is never used in "deactivating" state. Additionally
-	 * following code is guaranteed to be executed only by one thread at a
-	 * time, due to required "active" -> "deactivating" state change. This
-	 * means that it is safe to put net_ctx with mutex released.
-	 *
-	 * Released mutex will prevent lower networking layers from deadlock
-	 * when calling cb_recv() (which acquires ctx->lock) just before closing
-	 * network context.
-	 */
-	k_mutex_unlock(&ctx->lock);
-
 	for (i = 0; i < SERVER_COUNT; i++) {
 		ret = dns_server_close(ctx, i);
 		if (ret < 0) {
@@ -3132,8 +3166,6 @@ static int dns_resolve_close_locked(struct dns_resolve_context *ctx)
 	if (--ctx->init_called <= 0) {
 		ctx->init_called = 0;
 	}
-
-	k_mutex_lock(&ctx->lock, K_FOREVER);
 
 	ctx->state = DNS_RESOLVE_CONTEXT_INACTIVE;
 
@@ -3217,6 +3249,10 @@ static bool dns_server_exists(struct dns_resolve_context *ctx,
 			      const struct net_sockaddr *addr)
 {
 	for (int i = 0; i < SERVER_COUNT; i++) {
+		if (ctx->servers[i].removing) {
+			continue;
+		}
+
 		if (IS_ENABLED(CONFIG_NET_IPV4) && (addr->sa_family == NET_AF_INET) &&
 		    (ctx->servers[i].dns_server_addr.ss_family == NET_AF_INET)) {
 			if (net_ipv4_addr_cmp(&net_sin(addr)->sin_addr,
@@ -3385,15 +3421,7 @@ static int dns_resolve_remove_and_check_source(struct dns_resolve_context *ctx, 
 
 		ctx->servers[i].if_index = 0;
 
-		/* See comment in dns_resolve_close_locked() about
-		 * releasing the lock before closing the server socket.
-		 */
-		k_mutex_unlock(&ctx->lock);
-
 		ret = dns_server_close(ctx, i);
-
-		k_mutex_lock(&ctx->lock, K_FOREVER);
-
 		if (ret < 0) {
 			st = ret;
 		}
@@ -3436,9 +3464,7 @@ int dns_resolve_remove_server_addresses(struct dns_resolve_context *ctx,
 		if (server_idx != -1) {
 			ctx->servers[server_idx].if_index = 0;
 
-			k_mutex_unlock(&ctx->lock);
 			ret = dns_server_close(ctx, server_idx);
-			k_mutex_lock(&ctx->lock, K_FOREVER);
 		}
 		i++;
 	} while (servers_sa[i] != NULL);
