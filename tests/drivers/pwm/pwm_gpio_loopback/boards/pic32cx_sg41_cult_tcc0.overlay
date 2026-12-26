@@ -1,9 +1,9 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2026 Microchip Technology Inc.
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Microchip Technology Inc.
  * SPDX-License-Identifier: Apache-2.0
  */
 
-/* connect PB14 to PB15 */
+/* connect PB14 to PB15 (EXT2 pins 7 and 8) */
 
 #define PWM_NODE    tcc0
 #define PWM_PINCTRL tcc0_pwm_default
@@ -12,13 +12,18 @@
 
 / {
 	zephyr,user {
-		pwms = <&tcc0 1 PWM_MSEC(20) 0>;
+		pwms = <&tcc0 2 PWM_MSEC(20) 0>;
 		gpios = <&portb 15 GPIO_ACTIVE_HIGH>;
 	};
 };
 
 &portb {
 	status = "okay";
+};
+
+/* The board enables tc5 on PB14/PB15, which would remux the loopback pins */
+&tc5 {
+	status = "disabled";
 };
 
 &pinctrl {
