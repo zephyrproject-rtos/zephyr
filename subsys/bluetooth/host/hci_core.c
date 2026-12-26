@@ -2201,7 +2201,7 @@ int bt_le_create_conn_synced(const struct bt_conn *conn, const struct bt_le_ext_
 
 	cp->subevent = subevent;
 	cp->adv_handle = adv->handle;
-	bt_addr_le_copy(&cp->peer_addr, &conn->le.dst);
+	bt_addr_le_copy(&cp->peer_addr, &conn->le.resp_addr);
 	cp->filter_policy = BT_HCI_LE_CREATE_CONN_FP_NO_FILTER;
 	cp->own_addr_type = own_addr_type;
 
