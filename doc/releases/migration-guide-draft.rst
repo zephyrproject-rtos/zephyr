@@ -408,6 +408,19 @@ ADC
 Audio Codec
 ===========
 
+* The :dtcompatible:`cirrus,cs47l63` binding now requires the ``reset-gpios`` property, because the
+  driver boots the codec with a hardware reset. Out-of-tree boards and overlays that enable such a
+  node without it must add the GPIO wired to the codec's reset input. The driver also needs the new
+  ``cirrus,fll-ref`` property, which names the reference clock of FLL1: without it,
+  :c:func:`audio_codec_configure` returns ``-EINVAL``. For a board that feeds the codec on MCLK1:
+
+  .. code-block:: devicetree
+
+     &cs47l63 {
+             reset-gpios = <&gpio0 18 GPIO_ACTIVE_LOW>;
+             cirrus,fll-ref = "mclk1";
+     };
+
 * The :dtcompatible:`wolfson,wm8904` binding now requires the ``clocks`` and ``clock-names``
   properties. The MCLK input must always be described in devicetree, either by a clock controller
   or by a :dtcompatible:`fixed-clock` node when it is not backed by a controllable clock source.
