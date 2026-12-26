@@ -16,6 +16,7 @@
 		blue-pwm-led = &blue_pwm_led;
 		green-pwm-led = &green_pwm_led;
 		red-pwm-led = &red_pwm_led;
+		rtc = &counter_rtc;
 		sw0 = &user_button_0;
 		wakeup-button = &user_button_0;
 	};
@@ -137,6 +138,14 @@ lptmr0: &lptmr_0 {
 };
 
 lptmr1: &lptmr_1 {
+	status = "okay";
+};
+
+&rtc_0 {
+	status = "okay";
+};
+
+&counter_rtc {
 	status = "okay";
 };
 
