@@ -878,6 +878,10 @@ Interrupt Controllers
   the capacity available to later requests, and retrying the same EventIDs returns ``-EBUSY``.
   Published indirect Device table pages also remain reserved after failed device setup.
 
+* The RISC-V PLIC binding (:dtcompatible:`sifive,plic-1.0.0`) now requires
+  ``interrupts-extended``, with one entry per context in the order of the context numbers. A PLIC
+  described with ``interrupt-parent`` and ``interrupts`` must use ``interrupts-extended`` instead.
+
 LoRa
 ====
 

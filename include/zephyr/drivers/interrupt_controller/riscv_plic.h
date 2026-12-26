@@ -55,7 +55,8 @@ void riscv_plic_set_priority(uint32_t irq, uint32_t prio);
  * @brief Set IRQ affinity.
  *
  * @param irq IRQ line.
- * @param cpumask CPU bit mask.
+ * @param cpumask CPU bit mask. Unless it is 0, the PLIC must have a context for at least one of
+ *                its CPUs.
  *
  * @return 0 if success, negative errno value otherwise
  */
