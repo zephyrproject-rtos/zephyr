@@ -17,6 +17,8 @@
 #include <zephyr/sys/clock.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/pm/device.h>
+#include <zephyr/pm/device_runtime.h>
+#include <zephyr/pm/policy.h>
 #include <fsl_wwdt.h>
 #include <fsl_clock.h>
 
@@ -50,6 +52,8 @@ struct mcux_wwdt_data {
 	wwdt_config_t wwdt_config;
 	enum mcux_wwdt_state state;
 	bool active_before_sleep;
+	bool busy_owned;
+	bool runtime_owned;
 };
 
 #if MCUX_WWDT_HAS_CLOCK_HALT
@@ -78,9 +82,11 @@ static int mcux_wwdt_get_divider(const struct device *dev, clock_div_name_t *div
 		return -ENOTSUP;
 	}
 }
+#endif
 
 static int mcux_wwdt_halt_clock(const struct device *dev)
 {
+#if MCUX_WWDT_HAS_CLOCK_HALT
 	clock_div_name_t divider;
 	int ret = mcux_wwdt_get_divider(dev, &divider);
 
@@ -95,8 +101,11 @@ static int mcux_wwdt_halt_clock(const struct device *dev)
 	CLOCK_SetClkDiv(divider, 0U);
 	return CLOCK_GetClkDiv(divider) == 0U ? 0 : -EIO;
 #endif
-}
+#else
+	ARG_UNUSED(dev);
+	return -ENOTSUP;
 #endif
+}
 
 static inline int mcux_wwdt_get_clock_frequency(const struct device *dev, uint32_t *freq)
 {
@@ -147,6 +156,24 @@ static inline int mcux_wwdt_get_clock_frequency(const struct device *dev, uint32
 	return 0;
 }
 
+static int mcux_wwdt_runtime_release(const struct device *dev)
+{
+	struct mcux_wwdt_data *data = dev->data;
+	int ret;
+
+	if (!data->runtime_owned) {
+		return 0;
+	}
+
+	ret = pm_device_runtime_put(dev);
+	if (ret != 0) {
+		LOG_ERR("Failed to release watchdog runtime reference: %d", ret);
+		return ret;
+	}
+	data->runtime_owned = false;
+	return 0;
+}
+
 static int mcux_wwdt_setup(const struct device *dev, uint8_t options)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
@@ -174,6 +201,39 @@ static int mcux_wwdt_setup(const struct device *dev, uint8_t options)
 		return -ENOTSUP;
 	}
 
+	if (MCUX_WWDT_HAS_CLOCK_HALT) {
+		enum pm_device_state state;
+		int ret;
+
+		if (!data->runtime_owned && pm_device_runtime_is_enabled(dev)) {
+			ret = pm_device_runtime_get(dev);
+			if (ret != 0) {
+				LOG_ERR("Failed to resume watchdog: %d", ret);
+				return ret;
+			}
+			data->runtime_owned = true;
+		}
+
+		ret = pm_device_state_get(dev, &state);
+		if (ret == 0 && state != PM_DEVICE_STATE_ACTIVE) {
+			ret = -EBUSY;
+		}
+		if (ret != 0) {
+			int err;
+
+			LOG_ERR("Cannot set up watchdog in its power state: %d", ret);
+			err = mcux_wwdt_runtime_release(dev);
+			return err != 0 ? err : ret;
+		}
+		pm_policy_device_power_lock_get(dev);
+		if (IS_ENABLED(CONFIG_PM_DEVICE)) {
+			data->busy_owned = !pm_device_is_busy(dev);
+			if (data->busy_owned) {
+				pm_device_busy_set(dev);
+			}
+		}
+	}
+
 	WWDT_Init(base, &data->wwdt_config);
 	data->state = MCUX_WWDT_RUNNING;
 	LOG_DBG("Setup the watchdog");
@@ -187,6 +247,10 @@ static int mcux_wwdt_disable(const struct device *dev)
 	struct mcux_wwdt_data *data = dev->data;
 
 	if (data->state != MCUX_WWDT_RUNNING) {
+		if (MCUX_WWDT_HAS_CLOCK_HALT && data->state == MCUX_WWDT_DISABLED &&
+		    data->runtime_owned) {
+			return mcux_wwdt_runtime_release(dev);
+		}
 		LOG_ERR("Cannot disable watchdog: not started");
 		return -EFAULT;
 	}
@@ -213,9 +277,14 @@ static int mcux_wwdt_disable(const struct device *dev)
 	data->callback = NULL;
 	data->active_before_sleep = false;
 	irq_unlock(key);
+	pm_policy_device_power_lock_put(dev);
+	if (data->busy_owned) {
+		pm_device_busy_clear(dev);
+		data->busy_owned = false;
+	}
 	LOG_DBG("Disabled the watchdog");
 
-	return 0;
+	return mcux_wwdt_runtime_release(dev);
 #else
 	LOG_ERR("The watchdog cannot be disabled once started");
 	return -EPERM;
@@ -372,47 +441,155 @@ static void mcux_wwdt_isr(const struct device *dev)
 }
 
 /*
- * Power Management:
- * When the system enters sleep mode, this driver maintains awareness
- * of whether the WWDT was active. After wake up, the WDT counter
- * resets to its reload value.
+ * The MCXN/MCXA driver holds one runtime reference from setup until successful
+ * hardware disable. Feed never drops that reference. A failed runtime release
+ * after hardware stop may be retried with disable.
  */
-static int mcux_wwdt_driver_pm_action(const struct device *dev,
-				      enum pm_device_action action)
+static int mcux_wwdt_prepare_register_access(const struct device *dev, bool keep_access)
+{
+	const struct mcux_wwdt_config *config = dev->config;
+	struct mcux_wwdt_data *data = dev->data;
+	WWDT_Type *base = config->base;
+	bool running = data->state == MCUX_WWDT_RUNNING;
+	uint32_t clock_freq;
+	int err = 0;
+	int ret = clock_control_on(config->clock_dev, config->clock_subsys);
+
+	if (ret != 0) {
+		LOG_ERR("Failed to enable watchdog access clock: %d", ret);
+		return ret;
+	}
+	if (data->state == MCUX_WWDT_DISABLED) {
+		if ((base->MOD & WWDT_MOD_WDEN_MASK) != 0U) {
+			ret = mcux_wwdt_halt_clock(dev);
+		}
+	} else if (running != ((base->MOD & WWDT_MOD_WDEN_MASK) != 0U)) {
+		LOG_ERR("Watchdog state was lost during power transition");
+		ret = -EIO;
+	} else if (!running) {
+		ret = mcux_wwdt_get_clock_frequency(dev, &clock_freq);
+		if (ret == 0) {
+			WWDT_ClearStatusFlags(base, WWDT_GetStatusFlags(base));
+			k_irq_clear_pending(config->irq);
+		}
+	}
+	if (ret == 0 && keep_access && data->state != MCUX_WWDT_DISABLED) {
+		irq_enable(config->irq);
+	} else {
+		irq_disable(config->irq);
+	}
+	if (ret != 0) {
+		LOG_ERR("Failed to restore watchdog power state: %d", ret);
+	}
+	if (ret != 0 || !keep_access) {
+		err = clock_control_off(config->clock_dev, config->clock_subsys);
+		if (err != 0) {
+			LOG_ERR("Failed to release watchdog access clock: %d", err);
+			if (ret == 0) {
+				ret = err;
+			}
+		}
+	}
+	return ret;
+}
+
+static int mcux_wwdt_suspend(const struct device *dev)
 {
 	const struct mcux_wwdt_config *config = dev->config;
 	struct mcux_wwdt_data *data = dev->data;
 	int err = 0;
 
-	switch (action) {
-	case PM_DEVICE_ACTION_RESUME:
-		break;
-	case PM_DEVICE_ACTION_TURN_ON:
-		if (data->active_before_sleep) {
-			err = mcux_wwdt_setup(dev, 0);
-			data->active_before_sleep = false;
-		}
-		break;
-	case PM_DEVICE_ACTION_SUSPEND:
-		break;
-	case PM_DEVICE_ACTION_TURN_OFF:
-		if (data->state == MCUX_WWDT_DISABLED) {
-			data->active_before_sleep = false;
-			break;
-		}
+	if (MCUX_WWDT_HAS_CLOCK_HALT && IS_ENABLED(CONFIG_PM_DEVICE)) {
+		bool irq_enabled;
 
 		if (data->state == MCUX_WWDT_RUNNING) {
-			data->state = MCUX_WWDT_INSTALLED;
+			return -ENOTSUP;
 		}
-		if (config->base->MOD & WWDT_MOD_WDEN_MASK) {
-			data->active_before_sleep = true;
+		irq_enabled = irq_is_enabled(config->irq) != 0;
+		irq_disable(config->irq);
+		err = clock_control_off(config->clock_dev, config->clock_subsys);
+		if (err != 0) {
+			if (irq_enabled) {
+				irq_enable(config->irq);
+			}
+			LOG_ERR("Failed to suspend watchdog access clock: %d", err);
 		}
-		break;
-	default:
-		err = -ENOTSUP;
+	}
+	return err;
+}
+
+static int mcux_wwdt_resume(const struct device *dev)
+{
+	if (MCUX_WWDT_HAS_CLOCK_HALT && IS_ENABLED(CONFIG_PM_DEVICE)) {
+		return mcux_wwdt_prepare_register_access(dev, true);
+	}
+	return 0;
+}
+
+static int mcux_wwdt_turn_on(const struct device *dev)
+{
+	if (MCUX_WWDT_HAS_CLOCK_HALT && IS_ENABLED(CONFIG_PM_DEVICE)) {
+		return mcux_wwdt_prepare_register_access(dev, false);
 	}
 
+	/*
+	 * Power Management:
+	 * When the system enters sleep mode, this driver maintains awareness
+	 * of whether the WWDT was active. After wake up, the WDT counter
+	 * resets to its reload value.
+	 */
+	struct mcux_wwdt_data *data = dev->data;
+	int err = 0;
+
+	if (data->active_before_sleep) {
+		err = mcux_wwdt_setup(dev, 0);
+		data->active_before_sleep = false;
+	}
 	return err;
+}
+
+static int mcux_wwdt_turn_off(const struct device *dev)
+{
+	const struct mcux_wwdt_config *config = dev->config;
+	struct mcux_wwdt_data *data = dev->data;
+
+	if (MCUX_WWDT_HAS_CLOCK_HALT && IS_ENABLED(CONFIG_PM_DEVICE)) {
+		if (data->state == MCUX_WWDT_RUNNING) {
+			LOG_ERR("Power removal requested for a running watchdog");
+			return -EBUSY;
+		}
+		return 0;
+	}
+
+	if (data->state == MCUX_WWDT_DISABLED) {
+		data->active_before_sleep = false;
+		return 0;
+	}
+
+	if (data->state == MCUX_WWDT_RUNNING) {
+		data->state = MCUX_WWDT_INSTALLED;
+	}
+	if (config->base->MOD & WWDT_MOD_WDEN_MASK) {
+		data->active_before_sleep = true;
+	}
+	return 0;
+}
+
+static int mcux_wwdt_driver_pm_action(const struct device *dev,
+				      enum pm_device_action action)
+{
+	switch (action) {
+	case PM_DEVICE_ACTION_RESUME:
+		return mcux_wwdt_resume(dev);
+	case PM_DEVICE_ACTION_SUSPEND:
+		return mcux_wwdt_suspend(dev);
+	case PM_DEVICE_ACTION_TURN_ON:
+		return mcux_wwdt_turn_on(dev);
+	case PM_DEVICE_ACTION_TURN_OFF:
+		return mcux_wwdt_turn_off(dev);
+	default:
+		return -ENOTSUP;
+	}
 }
 
 static int mcux_wwdt_init(const struct device *dev)
@@ -427,16 +604,14 @@ static int mcux_wwdt_init(const struct device *dev)
 		return ret;
 	}
 
-	ret = clock_control_on(config->clock_dev, config->clock_subsys);
-	if (ret) {
-		LOG_ERR("Failed to enable clock: %d", ret);
-		return ret;
+	if (!MCUX_WWDT_HAS_CLOCK_HALT || !IS_ENABLED(CONFIG_PM_DEVICE)) {
+		ret = clock_control_on(config->clock_dev, config->clock_subsys);
+		if (ret) {
+			LOG_ERR("Failed to enable clock: %d", ret);
+			return ret;
+		}
 	}
 
-	/* The rest of the device init is done from the
-	 * PM_DEVICE_ACTION_TURN_ON in the pm callback
-	 * which is invoked by pm_device_driver_init.
-	 */
 	config->irq_config_func(dev);
 	return pm_device_driver_init(dev, mcux_wwdt_driver_pm_action);
 }
@@ -472,11 +647,15 @@ static DEVICE_API(wdt, mcux_wwdt_api) = {
 	{                                                                                          \
 		IRQ_CONNECT(DT_INST_IRQN(id), DT_INST_IRQ(id, priority), mcux_wwdt_isr,            \
 			    DEVICE_DT_INST_GET(id), 0);                                            \
-		/* Defensive: clear any peripheral status and NVIC pending */                      \
-		WWDT_ClearStatusFlags((WWDT_Type *)DT_INST_REG_ADDR(id),                           \
-			      WWDT_GetStatusFlags((WWDT_Type *)DT_INST_REG_ADDR(id)));             \
-		k_irq_clear_pending(DT_INST_IRQN(id));                                            \
-		irq_enable(DT_INST_IRQN(id));                                                      \
+		if (MCUX_WWDT_HAS_CLOCK_HALT && IS_ENABLED(CONFIG_PM_DEVICE)) {                    \
+			irq_disable(DT_INST_IRQN(id));                                            \
+		} else {                                                                         \
+			/* Defensive: clear any peripheral status and NVIC pending */              \
+			WWDT_ClearStatusFlags((WWDT_Type *)DT_INST_REG_ADDR(id),                   \
+				      WWDT_GetStatusFlags((WWDT_Type *)DT_INST_REG_ADDR(id)));     \
+			k_irq_clear_pending(DT_INST_IRQN(id));                                    \
+			irq_enable(DT_INST_IRQN(id));                                              \
+		}                                                                                \
 	}
 
 DT_INST_FOREACH_STATUS_OKAY(MCUX_WWDT_INIT_CONFIG)
