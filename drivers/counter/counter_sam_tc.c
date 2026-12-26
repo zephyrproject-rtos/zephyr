@@ -73,7 +73,7 @@ struct counter_sam_dev_data {
 	struct counter_sam_alarm_data alarm[MAX_ALARMS_PER_TC_CHANNEL];
 };
 
-static const uint32_t sam_tc_input_freq_table[] = {
+static const uint32_t sam_tc_input_freq_table[] __maybe_unused = {
 #if defined(CONFIG_SOC_SERIES_SAMX7X)
 	USEC_PER_SEC,
 	SOC_ATMEL_SAM_MCK_FREQ_HZ / 8,
