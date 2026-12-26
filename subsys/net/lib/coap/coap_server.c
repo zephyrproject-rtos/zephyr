@@ -1556,6 +1556,23 @@ int coap_resource_send(const struct coap_resource *resource, const struct coap_p
 	return -ENOENT;
 }
 
+int coap_service_notify(const struct coap_service *service, struct coap_resource *resource)
+{
+	int ret;
+
+	if (!coap_service_in_section(service) || !COAP_SERVICE_HAS_RESOURCE(service, resource)) {
+		return -EINVAL;
+	}
+
+	__ASSERT_NO_MSG(!k_is_in_isr());
+
+	(void)k_mutex_lock(&lock, K_FOREVER);
+	ret = coap_resource_notify(resource);
+	(void)k_mutex_unlock(&lock);
+
+	return ret;
+}
+
 int coap_resource_parse_observe(struct coap_resource *resource, const struct coap_packet *request,
 				const struct net_sockaddr *addr)
 {
