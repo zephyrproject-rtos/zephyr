@@ -17,3 +17,13 @@ tests:
     integration_platforms:
       - qemu_cortex_a53
     extra_args: DTC_OVERLAY_FILE="virtio.overlay"
+
+  drivers.spi.build.meson_spifc:
+    platform_allow:
+      - vim3
+    integration_platforms:
+      - vim3
+    extra_configs:
+      - CONFIG_FLASH=y
+      - CONFIG_SPI_NOR_SFDP_RUNTIME=y
+      - CONFIG_SPI_RTIO=y
