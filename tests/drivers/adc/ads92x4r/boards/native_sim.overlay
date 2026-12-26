@@ -1,0 +1,57 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/adc/adc.h>
+
+/ {
+	zephyr,user {
+		io-channels = <&ads9224r 0>, <&ads9234r 0>;
+	};
+};
+
+&spi0 {
+	/* READY and PD/RST wired */
+	ads9224r: adc@0 {
+		compatible = "ti,ads9224r";
+		reg = <0>;
+		spi-max-frequency = <DT_FREQ_M(20)>;
+		convst-gpios = <&gpio0 0 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&gpio0 1 GPIO_ACTIVE_LOW>;
+		ready-gpios = <&gpio0 2 GPIO_ACTIVE_HIGH>;
+		#io-channel-cells = <1>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		ti,refby2-offset;
+
+		channel@0 {
+			reg = <0>;
+			zephyr,gain = "ADC_GAIN_1";
+			zephyr,reference = "ADC_REF_INTERNAL";
+			zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+			zephyr,differential;
+			zephyr,resolution = <16>;
+		};
+	};
+
+	/* CONVST only */
+	ads9234r: adc@1 {
+		compatible = "ti,ads9234r";
+		reg = <1>;
+		spi-max-frequency = <DT_FREQ_M(20)>;
+		convst-gpios = <&gpio0 3 GPIO_ACTIVE_HIGH>;
+		#io-channel-cells = <1>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		channel@0 {
+			reg = <0>;
+			zephyr,gain = "ADC_GAIN_1";
+			zephyr,reference = "ADC_REF_INTERNAL";
+			zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+			zephyr,differential;
+			zephyr,resolution = <14>;
+		};
+	};
+};

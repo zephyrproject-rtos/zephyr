@@ -1,0 +1,82 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  TI ADS9224R/ADS9234R dual, simultaneous-sampling SAR ADC
+
+  The device converts its two fully differential inputs, ADC_A and ADC_B,
+  at the same time, on the rising edge of CONVST. Registers are written in
+  16-bit SPI frames on SDI, and the result of ADC_A is read on SDO-0A
+  with the host's SCLK, in SPI mode 0 (leave spi-cpol and spi-cpha unset).
+
+  The result of ADC_B is only output on SDO-0B. An SPI controller with one
+  data input wired to SDO-0A cannot read it, so only channel 0 (ADC_A) is
+  supported.
+
+  The internal 2.5 V reference is buffered to 4.096 V for each ADC: the
+  full scale is +/-4.096 V, with the inputs between 0 V and 4.096 V. The
+  channel node uses zephyr,reference = "ADC_REF_INTERNAL",
+  zephyr,gain = "ADC_GAIN_1", zephyr,differential, and zephyr,resolution
+  of 16 (ADS9224R) or 14 (ADS9234R).
+
+  Example:
+
+    adc@0 {
+      compatible = "ti,ads9224r";
+      reg = <0>;
+      spi-max-frequency = <DT_FREQ_M(20)>;
+      convst-gpios = <&gpio0 1 GPIO_ACTIVE_HIGH>;
+      reset-gpios = <&gpio0 2 GPIO_ACTIVE_LOW>;
+      ready-gpios = <&gpio0 3 GPIO_ACTIVE_HIGH>;
+      #io-channel-cells = <1>;
+      #address-cells = <1>;
+      #size-cells = <0>;
+
+      channel@0 {
+        reg = <0>;
+        zephyr,gain = "ADC_GAIN_1";
+        zephyr,reference = "ADC_REF_INTERNAL";
+        zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+        zephyr,differential;
+        zephyr,resolution = <16>;
+      };
+    };
+
+include: [spi-device.yaml, adc-controller.yaml]
+
+properties:
+  "#io-channel-cells":
+    const: 1
+
+  convst-gpios:
+    type: phandle-array
+    required: true
+    description: |
+      GPIO connected to the CONVST pin. A rising edge starts a conversion;
+      CONVST stays high between conversions, as register accesses need it
+      high.
+
+  reset-gpios:
+    type: phandle-array
+    description: |
+      GPIO connected to the PD/RST pin, active low. The driver resets the
+      device with it at initialization. Without it, the registers keep the
+      values they had before the host restarted, until the driver writes
+      them again.
+
+  ready-gpios:
+    type: phandle-array
+    description: |
+      GPIO connected to the READY/STROBE pin, which outputs READY while CS
+      is high. The driver waits for READY to fall after a reset, and to
+      rise at the end of a conversion. Without it, the driver waits for the
+      longest time given in the datasheet.
+
+  ti,refby2-offset:
+    type: boolean
+    description: |
+      Raise the REFby2 output, the common-mode voltage for the input
+      drivers, from 2.048 V to 2.148 V.
+
+io-channel-cells:
+  - input
