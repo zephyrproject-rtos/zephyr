@@ -223,6 +223,16 @@ static inline void mtu_stop_counter(const struct device *dev)
 	WRITE_BIT(*config->reg.tstr, config->bit_idx, 0);
 }
 
+static inline void pwm_renesas_rx_tior_set_pwm(volatile uint8_t *tior, uint32_t channel,
+					       uint8_t pwm_state)
+{
+	uint8_t shift = (channel % 2U) * 4U;
+	uint8_t mask = (uint8_t)(0x0fU << shift);
+
+	tior[channel / 2U] = (tior[channel / 2U] & (uint8_t)~mask) |
+			     (uint8_t)(((pwm_state >> shift) & 0x0fU) << shift);
+}
+
 static int pwm_renesas_rx_set_cycles(const struct device *dev, uint32_t channel,
 				     uint32_t period_cycles, uint32_t pulse_cycles,
 				     pwm_flags_t flags)
@@ -271,7 +281,7 @@ static int pwm_renesas_rx_set_cycles(const struct device *dev, uint32_t channel,
 	mtu_output_enable(dev, channel, 1);
 
 	/* Set the timer I/O control register (TIOR) for a PWM, in this version using PWM mode 1*/
-	config->reg.tior[channel] = pwm_state;
+	pwm_renesas_rx_tior_set_pwm(config->reg.tior, channel, pwm_state);
 	pulse = (flags & PWM_POLARITY_INVERTED) ? period_cycles - pulse_cycles : pulse_cycles;
 	config->reg.tgr[channel] = (uint16_t)pulse;
 	pwm_rx_set_period(dev, channel, (uint16_t)period_cycles);
