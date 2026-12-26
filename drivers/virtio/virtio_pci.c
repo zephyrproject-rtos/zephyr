@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024 Antmicro <www.antmicro.com>
+ * SPDX-FileCopyrightText: Copyright (c) 2024 Antmicro <www.antmicro.com>
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -12,6 +12,7 @@
 #include <zephyr/sys/barrier.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/drivers/virtio.h>
+#include <zephyr/drivers/virtio/virtio_config.h>
 #include <zephyr/drivers/virtio/virtqueue.h>
 #include "virtio_common.h"
 #include "assert.h"
@@ -40,31 +41,6 @@ struct virtio_pci_cap {
 struct virtio_pci_notify_cap {
 	struct virtio_pci_cap cap;
 	uint32_t notify_off_multiplier;
-};
-
-struct virtio_pci_common_cfg {
-	uint32_t device_feature_select; /* read-write */
-	uint32_t device_feature;        /* read-only for driver */
-	uint32_t driver_feature_select; /* read-write */
-	uint32_t driver_feature;        /* read-write */
-	uint16_t config_msix_vector;    /* read-write */
-	uint16_t num_queues;            /* read-only for driver */
-	uint8_t device_status;          /* read-write */
-	uint8_t config_generation;      /* read-only for driver */
-
-	uint16_t queue_select;      /* read-write */
-	uint16_t queue_size;        /* read-write */
-	uint16_t queue_msix_vector; /* read-write */
-	uint16_t queue_enable;      /* read-write */
-	uint16_t queue_notify_off;  /* read-only for driver */
-	uint64_t queue_desc;        /* read-write */
-	uint64_t queue_driver;      /* read-write */
-	uint64_t queue_device;      /* read-write */
-	uint16_t queue_notify_data; /* read-only for driver */
-	uint16_t queue_reset;       /* read-write */
-
-	uint16_t admin_queue_index; /* read-only for driver */
-	uint16_t admin_queue_num;   /* read-only for driver */
 };
 
 #define VIRTIO_PCI_CAP_COMMON_CFG 1

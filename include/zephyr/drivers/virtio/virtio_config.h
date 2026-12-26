@@ -1,6 +1,6 @@
 /*
- * Copyright (c) 2025 Antmicro <www.antmicro.com>
- * Copyright (c) 2025 TOKITA Hiroshi
+ * SPDX-FileCopyrightText: Copyright (c) 2025 Antmicro <www.antmicro.com>
+ * SPDX-FileCopyrightText: Copyright (c) 2025 TOKITA Hiroshi
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -17,6 +17,8 @@
 
 #ifndef ZEPHYR_DRIVERS_VIRTIO_VIRTIO_CONFIG_H_
 #define ZEPHYR_DRIVERS_VIRTIO_VIRTIO_CONFIG_H_
+
+#include <stdint.h>
 
 /**
  * @name Virtio device status bits
@@ -167,6 +169,32 @@
 #define VIRTIO_DEVICE_CONFIGURATION_INTERRUPT 2
 
 /** @} */
+
+/** Virtio PCI common configuration layout (section 4.1.4.3). */
+struct virtio_pci_common_cfg {
+	uint32_t device_feature_select; /**< Read-write. */
+	uint32_t device_feature;        /**< Read-only for driver. */
+	uint32_t driver_feature_select; /**< Read-write. */
+	uint32_t driver_feature;        /**< Read-write. */
+	uint16_t msix_config;           /**< Read-write. */
+	uint16_t num_queues;            /**< Read-only for driver. */
+	uint8_t device_status;          /**< Read-write. */
+	uint8_t config_generation;      /**< Read-only for driver. */
+
+	uint16_t queue_select;      /**< Read-write. */
+	uint16_t queue_size;        /**< Read-write. */
+	uint16_t queue_msix_vector; /**< Read-write. */
+	uint16_t queue_enable;      /**< Read-write. */
+	uint16_t queue_notify_off;  /**< Read-only for driver. */
+	uint64_t queue_desc;        /**< Read-write. */
+	uint64_t queue_driver;      /**< Read-write. */
+	uint64_t queue_device;      /**< Read-write. */
+	uint16_t queue_notify_data; /**< Read-only for driver. */
+	uint16_t queue_reset;       /**< Read-write. */
+
+	uint16_t admin_queue_index; /**< Read-only for driver. */
+	uint16_t admin_queue_num;   /**< Read-only for driver. */
+};
 
 /**
  * @name VIRTIO-MMIO registers
