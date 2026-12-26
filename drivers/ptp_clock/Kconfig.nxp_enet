@@ -23,3 +23,17 @@ config PTP_CLOCK_NXP_ENET_MAX_RATIO_PPM
 	  the limit of the default 100 MHz timer clock; before this symbol the
 	  limit depended on the clock, 1 / (2 * tick in ns). A servo that follows
 	  a crystal needs a few hundred ppm at most.
+
+config PTP_CLOCK_NXP_ENET_OUTPUT
+	bool "Scheduled clock output"
+	default y
+	depends on PTP_CLOCK_NXP_ENET
+	depends on PRECISION_CLOCK_OUTPUT
+	help
+	  Expose the 1588 timer channels as scheduled-output channels of the
+	  PTP clock. A channel puts out a one-second waveform whose rising
+	  edge is the second boundary of the clock, with a programmable high
+	  time; the PPS service of the precision timing subsystem can drive
+	  it. Channel n drives the ENET_1588_EVENTn_OUT signal, which the
+	  pinctrl of the PTP clock node routes to a pin. The driver keeps
+	  channel 2 for itself.
