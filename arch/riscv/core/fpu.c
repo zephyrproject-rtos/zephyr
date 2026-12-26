@@ -90,6 +90,14 @@ static void z_riscv_fpu_load(void)
 	DBG("restore", _current);
 }
 
+#ifdef CONFIG_SMP
+/* Tagged fpu_owner value: the owner's context is being saved by its CPU. */
+static inline atomic_ptr_val_t fpu_owner_saving(struct k_thread *owner)
+{
+	return (atomic_ptr_val_t)((uintptr_t)owner | 1U);
+}
+#endif
+
 /*
  * Flush FPU content and clear ownership. If the saved FPU state is "clean"
  * then we know the in-memory copy is up to date and skip the FPU content
@@ -107,6 +115,14 @@ void arch_flush_local_fpu(void)
 
 	struct k_thread *owner = atomic_ptr_get(&_current_cpu->arch.fpu_owner);
 
+#ifdef CONFIG_SMP
+	/* If this fails, the owner was dropped by z_riscv_fpu_drop_thread(). */
+	if (owner != NULL &&
+	    !atomic_ptr_cas(&_current_cpu->arch.fpu_owner, owner, fpu_owner_saving(owner))) {
+		owner = NULL;
+	}
+#endif
+
 	if (owner != NULL) {
 		bool dirty = (_current_cpu->arch.fpu_state == MSTATUS_FS_DIRTY);
 
@@ -123,9 +139,8 @@ void arch_flush_local_fpu(void)
 		/* disable FPU access */
 		z_riscv_status_clear(MSTATUS_FS);
 
-		/* release ownership */
+		/* release ownership, the owner must not be accessed after this */
 		atomic_ptr_clear(&_current_cpu->arch.fpu_owner);
-		DBG("disable", owner);
 	}
 }
 
@@ -143,7 +158,7 @@ static void flush_owned_fpu(struct k_thread *thread)
 
 	for (i = 0; i < num_cpus; i++) {
 		owner = atomic_ptr_get(&_kernel.cpus[i].arch.fpu_owner);
-		if (owner != thread) {
+		if (owner != thread && owner != fpu_owner_saving(thread)) {
 			continue;
 		}
 		/* we found it live on CPU i */
@@ -174,7 +189,7 @@ static void flush_owned_fpu(struct k_thread *thread)
 			do {
 				arch_nop();
 				owner = atomic_ptr_get(&_kernel.cpus[i].arch.fpu_owner);
-			} while (owner == thread);
+			} while (owner == thread || owner == fpu_owner_saving(thread));
 		}
 		break;
 	}
@@ -358,7 +373,7 @@ static bool fpu_access_allowed(unsigned int exc_update_level)
 
 	if (_current->arch.exception_depth == exc_update_level) {
 		/* We're about to execute non-exception code */
-		if (_current_cpu->arch.fpu_owner == _current) {
+		if (atomic_ptr_get(&_current_cpu->arch.fpu_owner) == _current) {
 			/* everything is already in place */
 			return true;
 		}
@@ -453,13 +468,47 @@ void z_riscv_fpu_flush_thread(struct k_thread *thread)
 #ifdef CONFIG_SMP
 	flush_owned_fpu(thread);
 #else
-	if (thread == _current_cpu->arch.fpu_owner) {
+	if (thread == atomic_ptr_get(&_current_cpu->arch.fpu_owner)) {
 		z_riscv_fpu_disable();
 		arch_flush_local_fpu();
 	}
 #endif
 
 	arch_irq_unlock(key);
+}
+
+/*
+ * Drop the FPU context of a terminating thread without saving it. Nothing
+ * accesses the thread object through fpu_owner once this returns.
+ */
+void z_riscv_fpu_drop_thread(struct k_thread *thread)
+{
+	unsigned int key = arch_irq_lock();
+
+	if (atomic_ptr_get(&_current_cpu->arch.fpu_owner) == thread) {
+		z_riscv_fpu_disable();
+		atomic_ptr_clear(&_current_cpu->arch.fpu_owner);
+	}
+
+#ifdef CONFIG_SMP
+	unsigned int num_cpus = arch_num_cpus();
+
+	for (unsigned int i = 0; i < num_cpus; i++) {
+		atomic_ptr_t *owner = &_kernel.cpus[i].arch.fpu_owner;
+
+		if (!atomic_ptr_cas(owner, thread, NULL)) {
+			/* A save in progress runs with IRQs disabled and takes no locks. */
+			while (atomic_ptr_get(owner) == fpu_owner_saving(thread)) {
+				arch_nop();
+			}
+		}
+	}
+#endif
+
+	arch_irq_unlock(key);
+
+	thread->base.user_options &= ~K_FP_REGS;
+	thread->arch.fpu_recently_used = false;
 }
 
 int arch_float_disable(struct k_thread *thread)
