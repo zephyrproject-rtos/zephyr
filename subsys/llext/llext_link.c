@@ -135,7 +135,7 @@ static int llext_dependency_add(struct llext *ext, struct llext *dependency)
 		}
 	}
 
-	return -ENOENT;
+	return -ENOSPC;
 }
 
 void llext_dependency_remove_all(struct llext *ext)
@@ -160,32 +160,105 @@ struct llext_extension_sym {
 	struct llext *ext;
 	const char *sym;
 	const void *addr;
+	unsigned int matches;
+	bool strict;
 };
 
 static int llext_find_extension_sym_iterate(struct llext *ext, void *arg)
 {
 	struct llext_extension_sym *se = arg;
-	const void *addr = llext_find_sym(&ext->exp_tab, se->sym);
+	const void *addr;
 
-	if (addr) {
-		se->addr = addr;
-		se->ext = ext;
-		return 1;
+	if (IS_ENABLED(CONFIG_LLEXT_AUTH) && se->strict && !llext_auth_provider_eligible(ext)) {
+		return 0;
 	}
 
-	return 0;
+	addr = llext_find_sym(&ext->exp_tab, se->sym);
+	if (addr == NULL) {
+		return 0;
+	}
+
+	if (se->matches++ == 0U) {
+		se->addr = addr;
+		se->ext = ext;
+	}
+
+	/* A verified consumer must see every provider to detect ambiguity */
+	return se->strict ? 0 : 1;
 }
 
-static const void *llext_find_extension_sym(const char *sym_name, struct llext **ext)
+static const void *llext_find_extension_sym(const char *sym_name, struct llext **ext,
+					    unsigned int *matches)
 {
-	struct llext_extension_sym se = {.sym = sym_name};
+	struct llext_extension_sym se = {
+		.sym = sym_name,
+		.strict = IS_ENABLED(CONFIG_LLEXT_AUTH) && llext_auth_strict(),
+	};
 
 	llext_iterate(llext_find_extension_sym_iterate, &se);
 	if (ext) {
 		*ext = se.ext;
 	}
 
+	*matches = se.matches;
+
 	return se.addr;
+}
+
+/*
+ * Resolve an undefined global symbol from the built-in export table, then
+ * from the extension's own symbols if search_own is set, then from other
+ * loaded extensions. A provider extension is recorded as a dependency, so it cannot
+ * be unloaded while this extension uses it.
+ */
+static int llext_resolve_undefined(struct llext *ext, const char *name, const elf_sym_t *sym,
+				   bool search_own, const void **addr)
+{
+	struct llext *dep;
+	unsigned int matches;
+	int ret;
+
+	*addr = llext_find_sym(NULL, SYM_NAME_OR_SLID(name, sym->st_value));
+	if (*addr != NULL) {
+		if (IS_ENABLED(CONFIG_LLEXT_AUTH)) {
+			ret = llext_auth_check_builtin(name, *addr);
+			if (ret != 0) {
+				*addr = NULL;
+				return ret;
+			}
+		}
+
+		return 0;
+	}
+
+	if (search_own) {
+		*addr = llext_find_sym(&ext->sym_tab, name);
+		if (*addr != NULL) {
+			return 0;
+		}
+	}
+
+	*addr = llext_find_extension_sym(name, &dep, &matches);
+	if (*addr == NULL) {
+		return -ENOENT;
+	}
+
+	if (IS_ENABLED(CONFIG_LLEXT_AUTH) && matches > 1U) {
+		LOG_ERR("Symbol %s is exported by %u extensions", name, matches);
+		llext_auth_link_fail(LLEXT_AUTH_LINK_AMBIGUOUS);
+		*addr = NULL;
+		return -EEXIST;
+	}
+
+	ret = llext_dependency_add(ext, dep);
+	if (ret != 0) {
+		LOG_ERR("Cannot depend on %s for symbol %s: limit of %d providers reached",
+			dep->name, name, LLEXT_MAX_DEPENDENCIES);
+		*addr = NULL;
+		return ret;
+	}
+
+	return 0;
 }
 
 /*
@@ -237,17 +310,14 @@ int llext_lookup_symbol(struct llext_loader *ldr, struct llext *ext, uintptr_t *
 		*link_addr = 0;
 	} else if (sym->st_shndx == SHN_UNDEF) {
 		/* If symbol is undefined, then we need to look it up */
-		*link_addr = (uintptr_t)llext_find_sym(NULL, SYM_NAME_OR_SLID(name, sym->st_value));
+		const void *addr;
+		int ret = llext_resolve_undefined(ext, name, sym, false, &addr);
 
-		if (*link_addr == 0) {
-			/* Try loaded tables */
-			struct llext *dep;
-
-			*link_addr = (uintptr_t)llext_find_extension_sym(name, &dep);
-			if (*link_addr) {
-				llext_dependency_add(ext, dep);
-			}
+		if (ret != 0 && ret != -ENOENT) {
+			return ret;
 		}
+
+		*link_addr = (uintptr_t)addr;
 
 		/* An unresolved weak import of a shared library stays NULL. */
 		if (*link_addr == 0 && llext_has_et_dyn_image(ext) &&
@@ -283,6 +353,14 @@ int llext_lookup_symbol(struct llext_loader *ldr, struct llext *ext, uintptr_t *
 		LOG_DBG("found symbol %s at %#lx", name, *link_addr);
 	} else if (sym->st_shndx == SHN_ABS) {
 		/* Absolute symbol */
+		if (IS_ENABLED(CONFIG_LLEXT_AUTH)) {
+			int ret = llext_auth_check_abs(name);
+
+			if (ret != 0) {
+				return ret;
+			}
+		}
+
 		*link_addr = sym->st_value;
 	} else if ((sym->st_shndx < ldr->hdr.e_shnum) &&
 		   !IN_RANGE(sym->st_shndx, SHN_LORESERVE, SHN_HIRESERVE)) {
@@ -466,23 +544,12 @@ static int llext_link_plt(struct llext_loader *ldr, struct llext *ext, elf_shdr_
 
 		switch (stb) {
 		case STB_GLOBAL:
-			/* First try the global symbol table */
-			link_addr = llext_find_sym(NULL,
-				SYM_NAME_OR_SLID(name, sym.st_value));
-
-			if (!link_addr) {
-				/* Next try internal tables */
-				link_addr = llext_find_sym(&ext->sym_tab, name);
-			}
-
-			if (!link_addr) {
-				/* Finally try any loaded tables */
-				struct llext *dep;
-
-				link_addr = llext_find_extension_sym(name, &dep);
-				if (link_addr) {
-					llext_dependency_add(ext, dep);
+			ret = llext_resolve_undefined(ext, name, &sym, true, &link_addr);
+			if (ret != 0 && ret != -ENOENT) {
+				if (!link_err) {
+					link_err = ret;
 				}
+				break;
 			}
 
 			if (!link_addr) {

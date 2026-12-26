@@ -59,6 +59,20 @@ struct llext_const_symbol {
 BUILD_ASSERT(sizeof(struct llext_const_symbol) == 2 * sizeof(uintptr_t));
 
 /**
+ * @brief Export group of a built-in exported symbol
+ *
+ * With @kconfig{CONFIG_LLEXT_EXPORT_GROUP_TAGS}, each built-in exported symbol
+ * also gets one of these entries. They are keyed by address because the export
+ * table itself may be rewritten at build time.
+ */
+struct llext_export_group_tag {
+	/** Address of the exported symbol */
+	const void *const addr;
+	/** Name of the export group, e.g. "LIBC" */
+	const char *const group;
+};
+
+/**
  * @brief Symbols are named memory addresses
  *
  * Symbols may be named function or global objects that have been exported
@@ -215,10 +229,18 @@ struct z_llext_discarded_const_symbol {
 #define Z_EXPORT_SYMBOL_NAMED_IN_GROUP(group, sym_ident, sym_name)		\
 	Z_EXPORT_SYMBOL_NAMED(sym_ident, sym_name)
 #else
+#define Z_EXPORT_SYMBOL_GROUP_TAG(_grp, sym_ident, sym_name)			\
+	IF_ENABLED(CONFIG_LLEXT_EXPORT_GROUP_TAGS, (				\
+	static const STRUCT_SECTION_ITERABLE(llext_export_group_tag,		\
+					     __llext_grp_ ## sym_name) = {	\
+		.addr = (const void *)&(sym_ident), .group = #_grp,		\
+	};))
+
 /* LLEXT application: Export if relevant group is enabled */
 #define Z_EXPORT_SYMBOL_NAMED_IN_GROUP(group, sym_ident, sym_name)		\
 	COND_CODE_1(CONFIG_LLEXT_EXPORT_SYMBOL_GROUP_ ## group,			\
-		(Z_EXPORT_SYMBOL_NAMED(sym_ident, sym_name)),			\
+		(Z_EXPORT_SYMBOL_GROUP_TAG(group, sym_ident, sym_name)		\
+		 Z_EXPORT_SYMBOL_NAMED(sym_ident, sym_name)),			\
 		(Z_MARKUP_NOT_EXPORTED_SYMBOL(group, sym_ident, sym_name)))
 #endif /* defined(LL_EXTENSION_BUILD) */
 
