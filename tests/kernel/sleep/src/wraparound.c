@@ -26,12 +26,13 @@ K_TIMER_DEFINE(alarm, alarm_callback, NULL);
  * @details
  * When the system tick counter wraps around 2^32 while a thread is sleeping, the
  * timeout math must remain correct so an early k_wakeup() is honored and the
- * reported remaining time is sane. The tick counter is preset close to the wrap
- * point, a timer wakes the sleeper before its long timeout, and the test checks
- * the sleep returned early with a plausible remaining duration.
+ * reported remaining time is sane. The tick counter starts
+ * CONFIG_SYS_CLOCK_TICK_WRAP_SEC seconds before the wrap point, a timer wakes
+ * the sleeper before its long timeout, and the test checks the sleep returned
+ * early with a plausible remaining duration.
  *
  * Test steps:
- * - Set the tick counter just below the 32-bit wrap point.
+ * - Sleep until the tick counter is just below the 32-bit wrap point.
  * - Sleep for a long timeout while a timer fires an early k_wakeup().
  * - Verify k_sleep() returned with the expected non-zero remaining time.
  *
@@ -46,8 +47,10 @@ ZTEST(wraparound, test_tick_wraparound_in_sleep)
 	static const uint32_t start_ticks = 0xffffff00; /* It wraps around after 256 ticks! */
 	static const uint32_t timeout_ticks = 300;      /* 3 seconds @ 100Hz tick */
 	static const uint32_t wakeup_ticks = 10;        /* 100 ms @ 100Hz tick */
+	int64_t now = k_uptime_ticks();
 
-	sys_clock_tick_set(start_ticks);
+	zassert_true(now < (int64_t)start_ticks, "tick counter is already at %lld", now);
+	k_sleep(K_TICKS((int64_t)start_ticks - now));
 
 	/* Wake up myself by alarm */
 	thread_id = k_current_get();

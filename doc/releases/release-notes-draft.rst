@@ -633,6 +633,9 @@ Other notable changes
   * Added :kconfig:option:`CONFIG_TIMER_SINGLE_OWNER` (supported by
     :kconfig:option:`CONFIG_RISCV_MACHINE_TIMER`) to pin system timer interrupt handling to the boot
     CPU in SMP mode and avoid timeout blackouts when secondary CPUs mask local interrupts.
+  * The tick counter can start a few seconds before its lower 32 bits wrap, with
+    :kconfig:option:`CONFIG_SYS_CLOCK_TICK_WRAP_SEC`, so that a test meets the wraparound shortly
+    after boot.
 
 * Memory controllers
 

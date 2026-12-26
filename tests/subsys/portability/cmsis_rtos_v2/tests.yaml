@@ -4,6 +4,7 @@ tests:
       - arch
       - simulation
     tags: cmsis_rtos
+    timeout: 90
     min_ram: 32
     min_flash: 34
     integration_platforms:

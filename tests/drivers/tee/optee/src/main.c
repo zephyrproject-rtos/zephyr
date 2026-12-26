@@ -960,15 +960,11 @@ void cmd_gettime_call(unsigned long a0, unsigned long a1, unsigned long a2, unsi
 	t_call.num++;
 }
 
-#define TICKS 0xDEADBEEF
-#define TEST_SEC 37359285
-#define TEST_NSEC 590000000
-extern void z_vrfy_sys_clock_tick_set(uint64_t tick);
-
 ZTEST(optee_test_suite, test_gettime)
 {
 	int ret;
 	uint32_t session_id;
+	uint64_t before, after, reported;
 	struct tee_open_session_arg arg = {};
 	struct tee_invoke_func_arg invoke_arg = {};
 	struct tee_param param = {};
@@ -991,15 +987,17 @@ ZTEST(optee_test_suite, test_gettime)
 	t_call.num = 0;
 	t_call.smc_cb = cmd_gettime_call;
 
-	z_vrfy_sys_clock_tick_set(TICKS);
-
 	invoke_arg.func = 12;
 	invoke_arg.session = 1;
+	before = (uint64_t)k_uptime_ticks();
 	ret = tee_invoke_func(dev, &invoke_arg, 1, &param);
+	after = (uint64_t)k_uptime_ticks();
 	zassert_ok(ret, "tee_invoke_fn failed with code %d", ret);
 
-	zassert_equal(t_call.a6, TEST_SEC, "Unexpected secs");
-	zassert_equal(t_call.a7, TEST_NSEC, "Unexpected nsecs");
+	/* The driver reports the uptime it read while serving the request */
+	zassert_true(t_call.a7 < NSEC_PER_SEC, "Unexpected nsecs");
+	reported = k_sec_to_ticks_floor64(t_call.a6) + k_ns_to_ticks_ceil64(t_call.a7);
+	zassert_between_inclusive(reported, before, after, "Unexpected time");
 
 	t_call.num = 0;
 	t_call.smc_cb = fast_call;

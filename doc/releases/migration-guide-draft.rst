@@ -73,6 +73,12 @@ Kernel
 * ``z_clock_hw_cycles_per_sec`` can no longer be assigned. Timer drivers and SoC code that set the
   system timer frequency at run time must call ``z_sys_clock_hw_cycles_per_sec_set()`` instead.
 
+* ``sys_clock_tick_set()``, which Ztest builds provided to overwrite the kernel tick counter, has
+  been removed. It moved the time base under the timeouts that were already queued, which delayed
+  them with some timeout queue backends. A test that needs the tick counter close to its 32-bit
+  wraparound sets :kconfig:option:`CONFIG_SYS_CLOCK_TICK_WRAP_SEC` and waits for it. A test that
+  checks a time reported by other code compares it with the uptime read before and after.
+
 Boards
 ******
 
