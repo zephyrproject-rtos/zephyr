@@ -218,6 +218,7 @@ static int gpio_nrfx_pin_configure(const struct device *port, gpio_pin_t pin,
 			err = nrfx_gpiote_input_configure(cfg->gpiote,
 				abs_pin, &input_pin_config);
 			if (err < 0) {
+				ret = err;
 				goto end;
 			}
 		}
@@ -245,6 +246,7 @@ static int gpio_nrfx_pin_configure(const struct device *port, gpio_pin_t pin,
 		}
 
 		if (err < 0) {
+			ret = err;
 			goto end;
 		}
 	}
