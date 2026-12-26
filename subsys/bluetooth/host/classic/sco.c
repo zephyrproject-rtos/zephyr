@@ -359,7 +359,7 @@ static void bt_sco_chan_add(struct bt_conn *sco, struct bt_sco_chan *chan)
 static int sco_accept(struct bt_conn *acl, struct bt_conn *sco)
 {
 	struct bt_sco_accept_info accept_info;
-	struct bt_sco_chan *chan;
+	struct bt_sco_chan *chan = NULL;
 	int err;
 
 	if (!sco || sco->type != BT_CONN_TYPE_SCO) {
@@ -379,9 +379,14 @@ static int sco_accept(struct bt_conn *acl, struct bt_conn *sco)
 		return err;
 	}
 
-	if (chan->ops == NULL) {
-		LOG_ERR("invalid parameter: chan %p chan->ops %p", chan, chan->ops);
+	if (chan == NULL || chan->ops == NULL) {
+		LOG_ERR("invalid parameter: chan %p", chan);
 		return -EINVAL;
+	}
+
+	if (chan->sco != NULL) {
+		LOG_ERR("chan %p already has a link", chan);
+		return -EBUSY;
 	}
 
 	bt_sco_chan_add(sco, chan);
