@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Nordic Semiconductor ASA
+
+mainmenu "package_helper preamble (extra conf via EXTRA_CONF_FILE)"
+
+config PACKAGE_HELPER_PREAMBLE_EXTRA_CONF
+	bool "From preamble.conf via CMake EXTRA_CONF_FILE"
+	help
+	  Must not be set in prj.conf; package helper preamble test symbol.
+
+menu "Zephyr"
+source "Kconfig.zephyr"
+endmenu
