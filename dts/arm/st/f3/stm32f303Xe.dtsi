@@ -55,6 +55,12 @@
 			};
 		};
 
+		i2s3: i2s@40003c00 {
+			dmas = <&dma2 2 STM32_DMA_PRIORITY_HIGH>,
+			       <&dma2 1 STM32_DMA_PRIORITY_HIGH>;
+			dma-names = "tx", "rx";
+		};
+
 		i2c3: i2c@40007800 {
 			compatible = "st,stm32-i2c-v2";
 			reg = <0x40007800 0x400>;
