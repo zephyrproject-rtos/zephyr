@@ -7,3 +7,14 @@ config MBOX_NXP_IMX_MU
 	depends on DT_HAS_NXP_MBOX_IMX_MU_ENABLED
 	help
 	  Driver for NXP i.MX Message Unit.
+
+config MBOX_NXP_IMX_MU_REPORT_BUSY
+	bool "Report a still pending signal as -EBUSY"
+	depends on MBOX_NXP_IMX_MU
+	help
+	  When signalling a channel whose general interrupt is still pending,
+	  i.e. the remote core has not handled the previous signal yet, return
+	  -EBUSY from mbox_send() as documented by the MBOX API instead of
+	  silently succeeding. Enable this if the user needs to know whether
+	  its previous signal was consumed, for example a protocol that must not
+	  raise a new interrupt before the peer acknowledged the last one.

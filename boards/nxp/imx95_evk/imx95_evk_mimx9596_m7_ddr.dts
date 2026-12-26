@@ -20,4 +20,10 @@
 		reg = <0x80000000 DT_SIZE_M(42)>;
 		device_type = "memory";
 	};
+
+	sram1: memory@86000000 {
+		compatible = "mmio-sram";
+		reg = <0x86000000 DT_SIZE_K(16)>;
+		device_type = "memory";
+	};
 };

@@ -158,11 +158,12 @@
 		};
 
 		mailbox0: mailbox@30e70000 {
-			compatible = "nxp,imx-mu";
+			compatible = "nxp,mbox-imx-mu";
 			reg = <0x30e70000 0x10000>;
 			interrupt-parent = <&clic>;
 			interrupts = <7 0 0>;
-			rdc = <0>;
+			rx-channels = <4>;
+			#mbox-cells = <1>;
 			status = "disabled";
 		};
 	};
