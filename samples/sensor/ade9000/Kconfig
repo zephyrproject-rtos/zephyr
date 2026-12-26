@@ -1,0 +1,35 @@
+# Copyright (c) 2026 A-Eberle <Daniel.Kampert@a-eberle.de>
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "ADE9000 sample"
+
+config SAMPLE_PRINT_INTERVAL_MS
+	int "Interval of the measurement output in ms"
+	default 1000
+	range 100 60000
+	help
+	  The energy counters are fetched with every output and have to be
+	  fetched at least every 100 s, see <zephyr/drivers/sensor/ade9000.h>.
+
+config SAMPLE_WAVEFORM
+	bool "Read the waveform buffer"
+	default y
+	depends on SENSOR_ADE9000_TRIGGER
+	help
+	  Capture the PCF samples of IA, VA, IB, VB, IC and VC continuously in
+	  the waveform buffer, read every full half on the PAGE_FULL interrupt
+	  (IRQ0) and print the rms values computed from the samples.
+
+if SAMPLE_WAVEFORM
+
+config SAMPLE_WAVEFORM_STACK_SIZE
+	int "Stack size of the waveform thread"
+	default 2048
+
+config SAMPLE_WAVEFORM_PRIORITY
+	int "Priority of the waveform thread"
+	default 5
+
+endif # SAMPLE_WAVEFORM
+
+source "Kconfig.zephyr"
