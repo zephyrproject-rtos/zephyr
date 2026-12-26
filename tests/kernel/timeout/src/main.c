@@ -170,4 +170,28 @@ ZTEST(timeout, test_timeout_sum_relative)
 	zassert_true(K_TIMEOUT_EQ(result, K_FOREVER), "Expected K_FOREVER");
 }
 
+/**
+ * Verify that stopping a far-off timer leaves the expiry of a later one
+ * unchanged
+ */
+ZTEST(timeout, test_timeout_remove_keeps_later_expiry)
+{
+	static struct k_timer first;
+	static struct k_timer second;
+	k_ticks_t remaining;
+
+	k_timer_init(&first, NULL, NULL);
+	k_timer_init(&second, NULL, NULL);
+
+	k_timer_start(&first, K_TICKS(10000), K_NO_WAIT);
+	k_timer_start(&second, K_TICKS(20000), K_NO_WAIT);
+	k_timer_stop(&first);
+
+	remaining = k_timer_remaining_ticks(&second);
+	k_timer_stop(&second);
+
+	zassert_true(remaining > 19000, "remaining %lld ticks, expected about 20000",
+		     (long long)remaining);
+}
+
 ZTEST_SUITE(timeout, NULL, NULL, NULL, NULL, NULL);
