@@ -133,6 +133,8 @@ tests:
     extra_configs:
       - CONFIG_IPC_SERVICE_BACKEND_ICMSG=y
       - CONFIG_MULTITHREADING=n
+      # With no worker thread, ICMsg must allow a non-cooperative system workqueue priority.
+      - CONFIG_SYSTEM_WORKQUEUE_PRIORITY=0
   ipc.ipc_service_api.icbmsg.no_multithreading:
     platform_allow:
       - nrf5340dk/nrf5340/cpuapp

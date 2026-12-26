@@ -14,6 +14,12 @@
 #include <zephyr/kernel.h>
 #include <kernel_internal.h>
 
+#if defined(CONFIG_SYSTEM_WORKQUEUE_COOP_REQUIRED)
+BUILD_ASSERT(IN_RANGE(CONFIG_SYSTEM_WORKQUEUE_PRIORITY, K_HIGHEST_APPLICATION_THREAD_PRIO, -1),
+	     "System workqueue requires -CONFIG_NUM_COOP_PRIORITIES <= "
+	     "CONFIG_SYSTEM_WORKQUEUE_PRIORITY < 0");
+#endif
+
 static K_KERNEL_STACK_DEFINE(sys_work_q_stack,
 			     CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE);
 

@@ -542,8 +542,16 @@ config SYSTEM_WORKQUEUE_STACK_SIZE
 	default 2560 if WIFI_NM_WPA_SUPPLICANT
 	default 1024
 
+config SYSTEM_WORKQUEUE_COOP_REQUIRED
+	bool
+	help
+	  Selected by subsystems that require the system workqueue to run
+	  at a cooperative priority.
+
 config SYSTEM_WORKQUEUE_PRIORITY
 	int "System workqueue priority"
+	# NUM_COOP_PRIORITIES is at most 128. Check its configured value in system_work_q.c.
+	range -128 -1 if SYSTEM_WORKQUEUE_COOP_REQUIRED
 	default -2 if COOP_ENABLED && !PREEMPT_ENABLED
 	default  0 if !COOP_ENABLED
 	default -1
