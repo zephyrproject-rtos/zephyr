@@ -22,6 +22,7 @@ tests:
   sample.drivers.clock_monitor.check_freq:
     platform_allow:
       - frdm_mcxe31b
+      - frdm_mcxe32b/mcxe32b/cpu0
 
   sample.drivers.clock_monitor.check_freq.freqme:
     platform_allow:
