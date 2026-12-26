@@ -878,6 +878,16 @@ Interrupt Controllers
   the capacity available to later requests, and retrying the same EventIDs returns ``-EBUSY``.
   Published indirect Device table pages also remain reserved after failed device setup.
 
+* The ``port*-special-pins-*`` properties of :dtcompatible:`microchip,eic-g1-intc` have been
+  removed, and so have their ``#port*-special-pins-*-cells``. The driver now reads the EIC line
+  of each pin from one table per port, so an enabled node must have ``porta-eic-lines`` to
+  ``portc-eic-lines`` on PIC32CM JH, ``porta-eic-lines`` to ``portg-eic-lines`` on PIC32CZ CA,
+  and ``porta-eic-lines`` to ``portd-eic-lines`` on PIC32CX SG, SAM D5x/E5x and PIC32CM SG/GC.
+  The build fails without them. A table is 16 bytes: byte n holds the EIC line of pin 2n in its
+  low nibble and that of pin 2n + 1 in its high nibble. The ``eic`` nodes of the in-tree SoC
+  devicetree files already have these tables. Boards and overlays based on them only need to
+  delete the removed properties. (:github:`116809`)
+
 LoRa
 ====
 
