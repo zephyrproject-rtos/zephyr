@@ -1,0 +1,212 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/interrupt-controller/arm-gic.h>
+
+/* The single PL011 UART is assigned to vm0; the host uses semihosting console */
+&uart0 {
+	status = "disabled";
+};
+
+/* The first 64 MiB of RAM and CPU 0 are reserved for the host */
+&sram0 {
+	reg = <0x0 0x40000000 0x0 DT_SIZE_M(64)>;
+};
+
+/ {
+	chosen {
+		/delete-property/ zephyr,console;
+		/delete-property/ zephyr,shell-uart;
+	};
+
+	reserved-memory {
+		vm0_mem: memory@46000000 {
+			reg = <0x0 0x46000000 0x0 DT_SIZE_M(2)>;
+		};
+
+		vm1_mem: memory@46200000 {
+			reg = <0x0 0x46200000 0x0 DT_SIZE_M(2)>;
+		};
+
+		vm0_host_mem: memory@46400000 {
+			reg = <0x0 0x46400000 0x0 DT_SIZE_K(4)>;
+		};
+
+		vm1_host_mem: memory@46401000 {
+			reg = <0x0 0x46401000 0x0 DT_SIZE_K(4)>;
+		};
+
+		shared_mem: memory@46402000 {
+			reg = <0x0 0x46402000 0x0 DT_SIZE_K(4)>;
+		};
+	};
+
+	zvisor {
+		compatible = "zephyr,zvisor";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		vm@0 {
+			compatible = "zephyr,zvisor-vm";
+			reg = <0>;
+			#address-cells = <2>;
+			#size-cells = <2>;
+			interrupt-parent = <&vm0_gic>;
+
+			zephyr,zvisor-vcpus = <&vm0_cpu0 &{/cpus/cpu@1}>;
+			zephyr,zvisor-memory = <&vm0_ram &vm0_mem>;
+			zephyr,zvisor-shared-memory = <&vm0_host &vm0_host_mem>,
+						      <&vm0_shared &shared_mem>;
+			zephyr,zvisor-virtual = <&vm0_gic>;
+			zephyr,zvisor-passthrough = <&vm0_uart &uart0>;
+
+			aliases {
+				host-shm = &vm0_host;
+			};
+
+			config {
+				zephyr,sram = <&vm0_ram>;
+				zephyr,ipc_shm = <&vm0_shared>;
+				zephyr,console = <&vm0_uart>;
+			};
+
+			cpus {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				vm0_cpu0: cpu@0 {
+					compatible = "arm,cortex-a53";
+					reg = <0>;
+					device_type = "cpu";
+					enable-method = "psci";
+				};
+			};
+
+			psci {
+				compatible = "arm,psci-0.2";
+				method = "hvc";
+			};
+
+			timer {
+				compatible = "arm,armv8-timer";
+				interrupts = <GIC_PPI 13 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>,
+					     <GIC_PPI 14 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>,
+					     <GIC_PPI 11 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>,
+					     <GIC_PPI 10 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+			};
+
+			vm0_clk: clk {
+				compatible = "fixed-clock";
+				clock-frequency = <24000000>;
+				#clock-cells = <0>;
+			};
+
+			vm0_gic: interrupt-controller@8000000 {
+				compatible = "arm,gic-v3", "arm,gic";
+				reg = <0x0 0x08000000 0x0 DT_SIZE_K(64)>,
+				      <0x0 0x080a0000 0x0 DT_SIZE_K(128)>;
+				interrupt-controller;
+				#interrupt-cells = <4>;
+				#address-cells = <0>;
+			};
+
+			vm0_uart: serial@a000000 {
+				compatible = "arm,pl011";
+				reg = <0x0 0x0a000000 0x0 DT_SIZE_K(4)>;
+				interrupts = <GIC_SPI 5 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+				clocks = <&vm0_clk>;
+				current-speed = <115200>;
+			};
+
+			vm0_ram: memory@40000000 {
+				compatible = "mmio-sram";
+				reg = <0x0 0x40000000 0x0 DT_SIZE_M(2)>;
+			};
+
+			vm0_host: memory@50000000 {
+				compatible = "mmio-sram";
+				reg = <0x0 0x50000000 0x0 DT_SIZE_K(4)>;
+			};
+
+			vm0_shared: memory@50001000 {
+				compatible = "mmio-sram";
+				reg = <0x0 0x50001000 0x0 DT_SIZE_K(4)>;
+			};
+		};
+
+		/* No assigned UART; communicates with the host and vm0 via shared memory */
+		vm@1 {
+			compatible = "zephyr,zvisor-vm";
+			reg = <1>;
+			#address-cells = <2>;
+			#size-cells = <2>;
+			interrupt-parent = <&vm1_gic>;
+
+			zephyr,zvisor-vcpus = <&vm1_cpu0 &{/cpus/cpu@2}>;
+			zephyr,zvisor-memory = <&vm1_ram &vm1_mem>;
+			zephyr,zvisor-shared-memory = <&vm1_host &vm1_host_mem>,
+						      <&vm1_shared &shared_mem>;
+			zephyr,zvisor-virtual = <&vm1_gic>;
+
+			aliases {
+				host-shm = &vm1_host;
+			};
+
+			config {
+				zephyr,sram = <&vm1_ram>;
+				zephyr,ipc_shm = <&vm1_shared>;
+			};
+
+			cpus {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				vm1_cpu0: cpu@0 {
+					compatible = "arm,cortex-a53";
+					reg = <0>;
+					device_type = "cpu";
+					enable-method = "psci";
+				};
+			};
+
+			psci {
+				compatible = "arm,psci-0.2";
+				method = "hvc";
+			};
+
+			timer {
+				compatible = "arm,armv8-timer";
+				interrupts = <GIC_PPI 13 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>,
+					     <GIC_PPI 14 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>,
+					     <GIC_PPI 11 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>,
+					     <GIC_PPI 10 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+			};
+
+			vm1_gic: interrupt-controller@8000000 {
+				compatible = "arm,gic-v3", "arm,gic";
+				reg = <0x0 0x08000000 0x0 DT_SIZE_K(64)>,
+				      <0x0 0x080a0000 0x0 DT_SIZE_K(128)>;
+				interrupt-controller;
+				#interrupt-cells = <4>;
+				#address-cells = <0>;
+			};
+
+			vm1_ram: memory@40000000 {
+				compatible = "mmio-sram";
+				reg = <0x0 0x40000000 0x0 DT_SIZE_M(2)>;
+			};
+
+			vm1_host: memory@50000000 {
+				compatible = "mmio-sram";
+				reg = <0x0 0x50000000 0x0 DT_SIZE_K(4)>;
+			};
+
+			vm1_shared: memory@50001000 {
+				compatible = "mmio-sram";
+				reg = <0x0 0x50001000 0x0 DT_SIZE_K(4)>;
+			};
+		};
+	};
+};
