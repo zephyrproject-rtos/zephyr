@@ -23,6 +23,14 @@ config SYS_CLOCK_HW_CYCLES_PER_SEC
 config SYSCON_INIT_PRIORITY
 	default 20
 
+configdefault CORTEX_M_SYSTICK
+	default n if TI_MSPM0_SYSTEM_TIMER
+
+DT_CHOSEN_SYSTEM_TIMER_COMPANION := zephyr,system-timer-companion
+
+configdefault COUNTER
+	default y if PM && $(dt_chosen_enabled,$(DT_CHOSEN_SYSTEM_TIMER_COMPANION))
+
 if CPU_HAS_ICACHE
 
 configdefault CACHE_MANAGEMENT

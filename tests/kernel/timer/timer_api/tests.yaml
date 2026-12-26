@@ -71,3 +71,18 @@ tests:
       - CONFIG_MULTITHREADING=n
       - CONFIG_TEST_USERSPACE=n
       - CONFIG_SPIN_VALIDATE=n
+  kernel.timer.ti_mspm0.timg12:
+    tags:
+      - kernel
+      - timer
+    platform_allow:
+      - lp_mspm0g3507
+      - lp_mspm0g3519
+      - lp_mspm0l2228
+    integration_platforms:
+      - lp_mspm0g3507
+      - lp_mspm0l2228
+    extra_args:
+      - DTC_OVERLAY_FILE=ti_mspm0_timg12.overlay
+    extra_configs:
+      - CONFIG_TI_MSPM0_SYSTEM_TIMER=y
