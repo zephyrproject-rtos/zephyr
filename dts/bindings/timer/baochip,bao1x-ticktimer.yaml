@@ -1,0 +1,25 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Baochip bao1x TickTimer.
+
+  A 64-bit counter in the always-on clock domain of the CPU cluster, with
+  a compare register whose alarm stays asserted while the count is at or
+  past it. Unlike the CPU clock, its clock keeps running while the CPU
+  waits for an interrupt, so the alarm can wake the CPU.
+
+  The count advances once every clocks_per_tick + 1 cycles of the CPU
+  cluster clock. The system timer driver sets clocks_per_tick to 0, so
+  the count runs at the CPU clock rate.
+
+compatible: "baochip,bao1x-ticktimer"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
