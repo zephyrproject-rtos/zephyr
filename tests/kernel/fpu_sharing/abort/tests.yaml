@@ -1,0 +1,21 @@
+tests:
+  kernel.fpu_sharing.abort:
+    arch_allow:
+      - arm64
+    filter: CONFIG_SMP and CONFIG_MP_MAX_NUM_CPUS > 1 and CONFIG_CPU_HAS_FPU
+    tags:
+      - fpu
+      - kernel
+      - smp
+  kernel.fpu_sharing.abort.cpus3:
+    platform_allow:
+      - qemu_cortex_a53/qemu_cortex_a53/smp
+    extra_args:
+      - EXTRA_DTC_OVERLAY_FILE=cpus3.overlay
+    extra_configs:
+      - CONFIG_MP_MAX_NUM_CPUS=3
+      - CONFIG_TIMESLICING=n
+    tags:
+      - fpu
+      - kernel
+      - smp
