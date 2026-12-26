@@ -48,12 +48,16 @@ extern "C" {
  * constant expression when a is. The leading "0 +" keeps GCC from giving
  * -Wint-in-bool-context when the result is cast to bool and a and b are
  * both multiplies.
+ *
+ * Z_DIV64_IS_CONST(n) is the condition alone, as a Boolean.
  */
 #if HAS_BUILTIN(__builtin_constant_p) && HAS_BUILTIN(__builtin_clz) && HAS_BUILTIN(__builtin_ctz)
 #define Z_DIV64_IF_CONST(n, a, b) (0 + (__builtin_constant_p(n) ? (a) : (b)))
+#define Z_DIV64_IS_CONST(n)       (__builtin_constant_p(n) ? true : false)
 #else
 #define Z_DIV64_NO_BUILTINS
 #define Z_DIV64_IF_CONST(n, a, b) (a)
+#define Z_DIV64_IS_CONST(n)       true
 #endif
 
 /* Plain division for a constant divisor */
@@ -90,7 +94,7 @@ extern "C" {
  * d - e. A power of two d, 1 included, is a plain shift instead.
  */
 
-#define Z_DIV64_LOG2(d) (31 - __builtin_clz(((uint32_t)(d) - 1U) | 1U))
+#define Z_DIV64_LOG2(d) (31U - (uint32_t)__builtin_clz(((uint32_t)(d) - 1U) | 1U))
 #define Z_DIV64_P(d)    (1ULL << Z_DIV64_LOG2(d))
 #define Z_DIV64_Q(d)    (UINT64_MAX / (d))
 #define Z_DIV64_R(d)    ((UINT64_MAX % (d)) + 1ULL)
@@ -99,9 +103,9 @@ extern "C" {
 #define Z_DIV64_M0(d)                                                                              \
 	((Z_DIV64_Q(d) * Z_DIV64_P(d)) + ((Z_DIV64_R(d) * Z_DIV64_P(d)) / (d)) +                   \
 	 (((Z_DIV64_REM(d) != 0U) && !Z_DIV64_BIAS(d)) ? 1U : 0U))
-#define Z_DIV64_ZEROS(d) __builtin_ctz((uint32_t)Z_DIV64_M0(d) | (uint32_t)Z_DIV64_P(d))
+#define Z_DIV64_ZEROS(d) ((uint32_t)__builtin_ctz((uint32_t)Z_DIV64_M0(d) | (uint32_t)Z_DIV64_P(d)))
 #define Z_DIV64_M(d)     (Z_DIV64_M0(d) >> Z_DIV64_ZEROS(d))
-#define Z_DIV64_SHIFT(d) ((uint32_t)(Z_DIV64_LOG2(d) - Z_DIV64_ZEROS(d)))
+#define Z_DIV64_SHIFT(d) (Z_DIV64_LOG2(d) - Z_DIV64_ZEROS(d))
 #define Z_DIV64_LO(x)    ((x) & 0xffffffffULL)
 #define Z_DIV64_HI(x)    ((x) >> 32)
 
@@ -113,7 +117,7 @@ extern "C" {
 /* The short form of z_div64_mulhi() needs room for a carry between m's halves. */
 #define Z_DIV64_NO_OVF(d) ((Z_DIV64_HI(Z_DIV64_M(d)) + Z_DIV64_LO(Z_DIV64_M(d))) <= UINT32_MAX)
 
-#define Z_DIV64_ILOG2(d) (31 - __builtin_clz((uint32_t)(d)))
+#define Z_DIV64_ILOG2(d) (31U - (uint32_t)__builtin_clz((uint32_t)(d)))
 
 /* (n * m) >> 64, adding m first when @p bias is set. @p bias and @p no_ovf
  * are constant at each call site, so only one form is emitted.
@@ -418,7 +422,9 @@ static inline uint32_t sys_div64_recip_mod(uint64_t n, const struct sys_div64_re
 #if defined(Z_DIV64_PLAIN_RECIP)
 	return (uint32_t)(n % r->div);
 #else
-	return (uint32_t)n - ((uint32_t)sys_div64_recip_div(n, r) * r->div);
+	uint32_t quotient = (uint32_t)sys_div64_recip_div(n, r);
+
+	return (uint32_t)n - (quotient * r->div);
 #endif
 }
 
