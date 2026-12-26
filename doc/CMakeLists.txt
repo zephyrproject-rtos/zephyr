@@ -167,6 +167,18 @@ set(DOXY_OUT ${CMAKE_CURRENT_BINARY_DIR}/doxygen)
 set(DOXYFILE_IN ${CMAKE_CURRENT_LIST_DIR}/zephyr.doxyfile.in)
 set(DOXYFILE_OUT ${CMAKE_CURRENT_BINARY_DIR}/zephyr.doxyfile)
 set(ZEPHYR_VERSION "${Zephyr_VERSION}")
+# The input filters belong to this build system: ZEPHYR_BASE can be another tree.
+set(DOXY_FILTER_DIR ${CMAKE_CURRENT_LIST_DIR}/_scripts)
+# Doxygen passes the command of an input filter to the shell: quote the paths,
+# they can contain spaces. The Windows shell drops the quotes of a command that
+# starts with one, hence "call".
+set(DOXY_FILTER
+    "\\\"${PYTHON_EXECUTABLE}\\\" \\\"${DOXY_FILTER_DIR}/doxygen_attr_filter.py\\\""
+)
+if(CMAKE_HOST_WIN32)
+  string(REPLACE "/" "\\" DOXY_FILTER "call ${DOXY_FILTER}")
+endif()
+set(DOXY_FILTER_PATTERNS "\"*.h=${DOXY_FILTER}\"")
 
 configure_file(${DOXYFILE_IN} ${DOXYFILE_OUT} @ONLY)
 
