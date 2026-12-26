@@ -1,0 +1,20 @@
+/* SPDX-FileCopyrightText: Copyright 2026 NXP */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/ {
+	aliases {
+		spi-pm-gpio-cs = &lpspi_2;
+	};
+};
+
+&pinctrl {
+	spi_pm_unused_pins: spi-pm-unused-pins {};
+};
+
+&lpspi_2 {
+	pinctrl-0 = <&spi_pm_unused_pins>;
+	pinctrl-names = "default";
+	/* Use the active-high on-board LED to observe a held GPIO CS. */
+	cs-gpios = <&gpio_c 7 GPIO_ACTIVE_HIGH>;
+	status = "okay";
+};

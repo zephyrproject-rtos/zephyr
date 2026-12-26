@@ -6,6 +6,9 @@ description: |
   in and out a specified Power State. Power States that trigger this
   action is specified via the onoff-power-states property.
 
+  The domain is managed by system power management, not device runtime
+  power management. Child devices can still use device runtime PM.
+
 compatible: "power-domain-soc-state-change"
 
 include: power-domain.yaml

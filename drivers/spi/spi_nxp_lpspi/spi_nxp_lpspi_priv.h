@@ -1,5 +1,5 @@
 /*
- * Copyright 2018, 2024-2025 NXP
+ * Copyright 2018, 2024-2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -11,6 +11,7 @@
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/drivers/reset.h>
+#include <zephyr/pm/device.h>
 #include <zephyr/sys/__assert.h>
 #include <zephyr/irq.h>
 
@@ -49,6 +50,7 @@ struct lpspi_config {
 	uint8_t tx_fifo_size;
 	uint8_t rx_fifo_size;
 	uint8_t irqn;
+	bool init_controller;
 };
 
 struct lpspi_data {
@@ -58,6 +60,26 @@ struct lpspi_data {
 	size_t transfer_len;
 	uint8_t major_version;
 	uint32_t clock_freq;
+#ifdef CONFIG_PM_DEVICE
+	struct {
+		struct k_spinlock lock;
+		const struct spi_config *held_config;
+		uint32_t cfgr1;
+		uint32_t ccr;
+		uint32_t tcr;
+#ifndef DT_SPI_CTX_HAS_NO_CS_GPIOS
+		struct spi_cs_control held_gpio;
+#endif
+		bool initialized;
+		bool configured;
+		bool active;
+		bool hold_ref;
+		bool finishing;
+		bool suspended;
+		bool power_lost;
+		bool restore_tcr;
+	} pm;
+#endif
 };
 
 /* Common helper function to enable or disable the LPSPI module while
@@ -136,19 +158,126 @@ static inline uint8_t tx_fifo_cur_len(LPSPI_Type *base)
  */
 int lpspi_configure(const struct device *dev, const struct spi_config *spi_cfg);
 
-/* Does these things:
- * Set data.dev
- * Check clocks device is ready
- * Configure cs gpio pin if needed
- * Mux pinctrl to lpspi
- * Enable LPSPI IRQ at system level
- */
 int spi_nxp_init_common(const struct device *dev);
 
 /* common api function for now */
 int spi_lpspi_release(const struct device *dev, const struct spi_config *spi_cfg);
 
 int lpspi_wait_tx_fifo_empty(const struct device *dev);
+
+#ifdef CONFIG_PM_DEVICE_RUNTIME
+int lpspi_runtime_get(const struct device *dev);
+void lpspi_runtime_put(const struct device *dev);
+#else
+static inline int lpspi_runtime_get(const struct device *dev)
+{
+	ARG_UNUSED(dev);
+	return 0;
+}
+
+static inline void lpspi_runtime_put(const struct device *dev)
+{
+	ARG_UNUSED(dev);
+}
+#endif
+
+#ifdef CONFIG_PM_DEVICE
+int lpspi_pm_action(const struct device *dev, enum pm_device_action action);
+int lpspi_pm_start(const struct device *dev);
+void lpspi_pm_finish(const struct device *dev);
+void lpspi_pm_abort(const struct device *dev);
+bool lpspi_pm_active(const struct device *dev);
+int lpspi_assert_cs(const struct device *dev, const struct spi_config *owner);
+#else
+static inline int lpspi_pm_start(const struct device *dev)
+{
+	ARG_UNUSED(dev);
+	return 0;
+}
+
+static inline void lpspi_pm_finish(const struct device *dev)
+{
+	ARG_UNUSED(dev);
+}
+
+static inline void lpspi_pm_abort(const struct device *dev)
+{
+	ARG_UNUSED(dev);
+}
+
+static inline bool lpspi_pm_active(const struct device *dev)
+{
+	ARG_UNUSED(dev);
+	return true;
+}
+
+static inline int lpspi_assert_cs(const struct device *dev, const struct spi_config *owner)
+{
+	struct lpspi_data *data = dev->data;
+
+	ARG_UNUSED(owner);
+	ARG_UNUSED(data);
+	spi_context_cs_control(&data->ctx, true);
+	return 0;
+}
+#endif
+
+static inline bool lpspi_is_idle(LPSPI_Type *base)
+{
+	return tx_fifo_cur_len(base) == 0 && !(base->SR & LPSPI_SR_MBF_MASK);
+}
+
+static inline bool lpspi_pm_finish_pending(const struct device *dev)
+{
+#ifdef CONFIG_PM_DEVICE
+	const struct lpspi_data *data = dev->data;
+
+	return data->pm.finishing;
+#else
+	ARG_UNUSED(dev);
+	return false;
+#endif
+}
+
+static inline bool lpspi_pm_defer_finish(const struct device *dev, LPSPI_Type *base)
+{
+#ifdef CONFIG_PM_DEVICE
+	struct lpspi_data *data = dev->data;
+
+	if (data->pm.held_config == NULL && !lpspi_is_idle(base)) {
+		/* The final PCS command can still be in the FIFO when the data is done. */
+		data->pm.finishing = true;
+		base->FCR &= ~LPSPI_FCR_TXWATER_MASK;
+		base->IER = LPSPI_IER_TCIE_MASK | LPSPI_IER_TDIE_MASK;
+		return true;
+	}
+#else
+	ARG_UNUSED(dev);
+	ARG_UNUSED(base);
+#endif
+	return false;
+}
+
+static inline bool lpspi_pm_finish_ready(LPSPI_Type *base)
+{
+	if (!lpspi_is_idle(base)) {
+		/* Do not leave a stale completion flag or an empty FIFO interrupt armed. */
+		base->SR = LPSPI_SR_TCF_MASK;
+		if (tx_fifo_cur_len(base) == 0) {
+			base->IER = LPSPI_IER_TCIE_MASK;
+		}
+		if (!lpspi_is_idle(base)) {
+			return false;
+		}
+	}
+	base->IER = 0;
+	return true;
+}
+
+#if defined(CONFIG_SPI_NXP_LPSPI_DMA) || defined(CONFIG_SPI_NXP_LPSPI_RTIO_DMA)
+void lpspi_pm_stop_dma(const struct device *dev, const struct device *tx_dev, uint32_t tx_channel,
+		       const struct device *rx_dev, uint32_t rx_channel);
+#endif
 
 #define SPI_LPSPI_IRQ_FUNC_LP_FLEXCOMM(n)                                                     \
 	nxp_lp_flexcomm_setirqhandler(DEVICE_DT_GET(DT_INST_PARENT(n)), DEVICE_DT_INST_GET(n),     \
@@ -167,7 +296,7 @@ int lpspi_wait_tx_fifo_empty(const struct device *dev);
 #define LPSPI_IRQN(n) COND_CODE_1(DT_NODE_HAS_COMPAT(DT_INST_PARENT(n), nxp_lp_flexcomm),	   \
 					(DT_IRQN(DT_INST_PARENT(n))), (DT_INST_IRQN(n)))
 
-#define SPI_LPSPI_CONFIG_INIT(n)                                                              \
+#define SPI_LPSPI_CONFIG_INIT(n, init_as_controller)                                          \
 	static const struct lpspi_config lpspi_config_##n = {                                \
 		DEVICE_MMIO_NAMED_ROM_INIT(reg_base, DT_DRV_INST(n)),                              \
 		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n)),                                \
@@ -176,6 +305,7 @@ int lpspi_wait_tx_fifo_empty(const struct device *dev);
 			DT_INST_CLOCKS_HAS_NAME(n, source),                                        \
 			(DT_INST_CLOCKS_CELL_BY_NAME(n, source, name)), (0U)),                     \
 		.irq_config_func = lpspi_config_func_##n,                                          \
+		.init_controller = init_as_controller,                                            \
 		.pcs_sck_delay = DT_INST_PROP_OR(n, pcs_sck_delay, 0),                             \
 		.sck_pcs_delay = DT_INST_PROP_OR(n, sck_pcs_delay, 0),                             \
 		.transfer_delay = DT_INST_PROP_OR(n, transfer_delay, 0),                           \
@@ -190,6 +320,7 @@ int lpspi_wait_tx_fifo_empty(const struct device *dev);
 
 #define SPI_NXP_LPSPI_COMMON_INIT(n)                                                               \
 	PINCTRL_DT_INST_DEFINE(n);                                                                 \
+	PM_DEVICE_DT_INST_DEFINE(n, lpspi_pm_action);                                              \
                                                                                                    \
 	static void lpspi_config_func_##n(const struct device *dev)                                \
 	{                                                                                          \

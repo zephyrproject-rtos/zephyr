@@ -659,6 +659,12 @@ Other notable changes
     the variant ID register, including the BME690 compensation and the high-range gas
     measurement of both parts.
 
+* SPI
+
+  * NXP LPSPI controllers now support system-managed and runtime device PM. Controllers in
+    a power domain restore their SPI configuration after power loss before
+    resuming. In-flight transfers and held chip selects prevent suspend.
+
 * Twister
 
   * A test scenario can set ``platform_scope`` to name the platforms it is built on when twister

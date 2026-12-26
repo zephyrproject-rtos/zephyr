@@ -1,5 +1,8 @@
-# Copyright 2018, 2024-2025 NXP
+# Copyright 2018, 2024-2026 NXP
 # SPDX-License-Identifier: Apache-2.0
+
+LPSPI_LPM_PROP := zephyr,disabling-power-states
+LPSPI_LPM_CONSTRAINTS := $(dt_compat_any_has_prop,$(DT_COMPAT_NXP_LPSPI),$(LPSPI_LPM_PROP))
 
 config SPI_NXP_LPSPI
 	bool "NXP LPSPI peripheral"
@@ -7,6 +10,8 @@ config SPI_NXP_LPSPI
 	depends on DT_HAS_NXP_LPSPI_ENABLED
 	depends on CLOCK_CONTROL
 	select PINCTRL
+	select PM_DEVICE_RUNTIME_ASYNC if PM_DEVICE_RUNTIME
+	select PM_POLICY_DEVICE_CONSTRAINTS if PM && PM_DEVICE && $(LPSPI_LPM_CONSTRAINTS)
 	help
 	  Enable driver support for NXP LPSPI.
 
