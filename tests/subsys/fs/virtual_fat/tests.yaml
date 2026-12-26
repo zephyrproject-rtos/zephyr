@@ -1,0 +1,7 @@
+tests:
+  filesystem.virtual_fat:
+    tags: virtual_fat
+    harness: ztest
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
