@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config SPACEMIT_K3_SBI_TIMER
+	bool "SpacemiT K3 SBI system timer"
+	default y
+	depends on SOC_SPACEMIT_K3
+	depends on RISCV_S_MODE_EXTERNAL_SBI
+	depends on !RISCV_SUPERVISOR_TIMER
+	select TICKLESS_CAPABLE
+	select TIMER_HAS_64BIT_CYCLE_COUNTER
+	help
+	  Use the RISC-V supervisor timer implementation on
+	  SpacemiT K3 running under external SBI firmware. Timer
+	  deadlines are programmed through the SBI TIME extension.

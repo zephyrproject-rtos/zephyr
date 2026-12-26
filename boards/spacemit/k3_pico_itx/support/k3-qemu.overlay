@@ -1,0 +1,13 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&uart0 {
+	clock-frequency = <1843200>;
+};
+
+&sram0 {
+	/* Reserve the top 2 MiB for the firmware DTB during QEMU boot. */
+	reg = <0x1 0x02000000 0x1 0xfde00000>;
+};

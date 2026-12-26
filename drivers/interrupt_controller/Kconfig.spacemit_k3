@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config SPACEMIT_K3_AIA
+	bool "SpacemiT K3 supervisor interrupt controller"
+	default y
+	depends on SOC_SPACEMIT_K3 && RISCV_S_MODE && 64BIT
+	depends on RISCV_S_MODE_EXTERNAL_SBI
+	depends on RISCV_ISA_EXT_SSAIA
+	depends on DT_HAS_SPACEMIT_K3_APLIC_ENABLED
+	depends on DT_HAS_SPACEMIT_K3_IMSICS_ENABLED
+	select RISCV_HAS_AIA
+	select MULTI_LEVEL_INTERRUPTS
+	select 2ND_LEVEL_INTERRUPTS
+	select SOC_PER_CORE_INIT_HOOK if SMP
+	help
+	  Platform AIA backend for K3 running under an external SBI.
+	  Wired interrupts are routed to the boot hart; secondary harts
+	  initialize their own supervisor interrupt files.

@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+board:
+  name: k3_pico_itx
+  full_name: SpacemiT K3 Pico-ITX
+  vendor: spacemit
+  socs:
+    - name: spacemit_k3

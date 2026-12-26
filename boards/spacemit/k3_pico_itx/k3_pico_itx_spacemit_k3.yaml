@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: k3_pico_itx/spacemit_k3
+name: SpacemiT K3 Pico-ITX
+type: mcu
+arch: riscv
+ram: 8355840
+flash: 0
+toolchain:
+  - zephyr
+supported:
+  - uart
+vendor: spacemit
