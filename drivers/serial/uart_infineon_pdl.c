@@ -68,8 +68,8 @@ LOG_MODULE_REGISTER(uart_ifx, CONFIG_UART_LOG_LEVEL);
 #define IFX_UART_RTS_RX_FIFO_LEVEL 63UL
 
 #ifdef CONFIG_UART_ASYNC_API
+#include <zephyr/cache.h>
 #include <zephyr/drivers/dma.h>
-#include <cy_trigmux.h>
 
 struct ifx_cat1_dma_stream_rx {
 	const struct device *dma_dev;
@@ -993,6 +993,9 @@ static int ifx_cat1_uart_async_dma_config_buffer(const struct device *dev, bool 
 	struct ifx_cat1_dma_stream_rx *const dma_rx = &data->async.dma_rx;
 
 	if (tx) {
+		/* Write the data the CPU left in the cache back before the DMA reads it */
+		(void)sys_cache_data_flush_range((void *)dma_tx->buf, dma_tx->buf_len);
+
 		dma_tx->blk_cfg.source_address = (uint32_t)dma_tx->buf;
 		dma_tx->blk_cfg.block_size = dma_tx->buf_len;
 
@@ -1002,6 +1005,9 @@ static int ifx_cat1_uart_async_dma_config_buffer(const struct device *dev, bool 
 			ret = dma_start(dma_tx->dma_dev, dma_tx->dma_channel);
 		}
 	} else {
+		/* Keep dirty lines from being evicted over data written by the DMA */
+		(void)sys_cache_data_flush_and_invd_range(dma_rx->buf, dma_rx->buf_len);
+
 		dma_rx->blk_cfg.dest_address = (uint32_t)dma_rx->buf;
 		dma_rx->blk_cfg.block_size = dma_rx->buf_len;
 
@@ -1203,6 +1209,12 @@ static inline void async_evt_rx_rdy(struct ifx_cat1_uart_data *data)
 	dma_rx->offset = dma_rx->counter;
 
 	if (event.data.rx.len > 0 && async->cb) {
+		/*
+		 * Drop lines the CPU may have fetched while the DMA was writing. Flush
+		 * first so data sharing a cache line with the buffer is not discarded.
+		 */
+		(void)sys_cache_data_flush_and_invd_range(&event.data.rx.buf[event.data.rx.offset],
+							  event.data.rx.len);
 		async->cb(async->uart_dev, &event, async->user_data);
 	}
 }
@@ -1679,55 +1691,6 @@ int32_t ifx_cat1_uart_get_hw_block_num(CySCB_Type *reg_addr)
 	return -1;
 }
 
-#ifdef CONFIG_UART_ASYNC_API
-/* Route the SCB DMA triggers; must be redone after power loss. */
-static void ifx_cat1_uart_dma_trigmux_connect(const struct device *dev)
-{
-#if defined(CONFIG_SOC_FAMILY_INFINEON_EDGE) || defined(COMPONENT_CAT1B)
-	struct ifx_cat1_uart_data *const data = dev->data;
-	const struct ifx_cat1_dma_stream_rx *const dma_rx = &data->async.dma_rx;
-	const struct ifx_cat1_dma_stream_tx *const dma_tx = &data->async.dma_tx;
-
-	if (dma_rx->dma_dev != NULL) {
-#if defined(CONFIG_SOC_FAMILY_INFINEON_EDGE)
-		Cy_TrigMux_Connect(
-			PERI_0_TRIG_IN_MUX_0_SCB_RX_TR_OUT0 + data->hw_resource.block_num,
-			PERI_0_TRIG_OUT_MUX_0_PDMA0_TR_IN0 + dma_rx->dma_channel, false,
-			TRIGGER_TYPE_LEVEL);
-#elif defined(CONFIG_SOC_DIE_PSC3M6)
-		/* PSC3M6 trigger mux has 6 entries per SCB, so stride is 6. */
-		Cy_TrigMux_Connect(TRIG_IN_MUX_0_SCB_RX0 + (6 * data->hw_resource.block_num),
-				   TRIG_OUT_MUX_0_PDMA0_TR_IN0 + dma_rx->dma_channel,
-				   false, TRIGGER_TYPE_LEVEL);
-#else
-		Cy_TrigMux_Connect(TRIG_IN_MUX_0_SCB_RX0 + (3 * data->hw_resource.block_num),
-				   TRIG_OUT_MUX_0_PDMA0_TR_IN0 + dma_rx->dma_channel,
-				   false, TRIGGER_TYPE_LEVEL);
-#endif
-	}
-
-	if (dma_tx->dma_dev != NULL) {
-#if defined(CONFIG_SOC_FAMILY_INFINEON_EDGE)
-		Cy_TrigMux_Connect(
-			PERI_0_TRIG_IN_MUX_0_SCB_TX_TR_OUT0 + data->hw_resource.block_num,
-			PERI_0_TRIG_OUT_MUX_0_PDMA0_TR_IN0 + dma_tx->dma_channel, false,
-			TRIGGER_TYPE_EDGE);
-#elif defined(CONFIG_SOC_DIE_PSC3M6)
-		Cy_TrigMux_Connect(TRIG_IN_MUX_0_SCB_TX0 + (6 * data->hw_resource.block_num),
-				   TRIG_OUT_MUX_0_PDMA0_TR_IN0 + dma_tx->dma_channel,
-				   false, TRIGGER_TYPE_EDGE);
-#else
-		Cy_TrigMux_Connect(TRIG_IN_MUX_0_SCB_TX0 + (3 * data->hw_resource.block_num),
-				   TRIG_OUT_MUX_0_PDMA0_TR_IN0 + dma_tx->dma_channel,
-				   false, TRIGGER_TYPE_EDGE);
-#endif
-	}
-#else
-	ARG_UNUSED(dev);
-#endif
-}
-#endif /* CONFIG_UART_ASYNC_API */
-
 static int ifx_cat1_uart_init(const struct device *dev)
 {
 	struct ifx_cat1_uart_data *const data = dev->data;
@@ -1826,8 +1789,6 @@ static int ifx_cat1_uart_init(const struct device *dev)
 		dma_tx->dma_cfg.source_handshake = 1;
 	}
 
-	ifx_cat1_uart_dma_trigmux_connect(dev);
-
 	k_work_init_delayable(&dma_tx->timeout_work, ifx_cat1_uart_async_tx_timeout);
 	k_work_init_delayable(&dma_rx->timeout_work, ifx_cat1_uart_async_rx_timeout);
 #endif /* CONFIG_UART_ASYNC_API */
@@ -1907,11 +1868,6 @@ static int ifx_cat1_uart_pm_action(const struct device *dev, enum pm_device_acti
 			return ret;
 		}
 
-#ifdef CONFIG_UART_ASYNC_API
-		/* DMA trigger routing is lost with power; reconnect it. */
-		ifx_cat1_uart_dma_trigmux_connect(dev);
-#endif
-
 		/* Only interrupt-driven instances install a handler */
 		if (IS_ENABLED(CONFIG_UART_INTERRUPT_DRIVEN)) {
 			irq_enable(config->irq_num);
@@ -1976,6 +1932,7 @@ static DEVICE_API(uart, ifx_cat1_uart_driver_api) = {
 	.dma_dev = DEVICE_DT_GET(DT_INST_DMAS_CTLR_BY_NAME(index, dir)),                           \
 	.dma_channel = DT_INST_DMAS_CELL_BY_NAME(index, dir, channel),                             \
 	.dma_cfg = {                                                                               \
+		.dma_slot = DT_INST_DMAS_CELL_BY_NAME(index, dir, slot),                           \
 		.channel_direction = ch_dir,                                                       \
 		.source_data_size = src_data_size,                                                 \
 		.dest_data_size = dst_data_size,                                                   \

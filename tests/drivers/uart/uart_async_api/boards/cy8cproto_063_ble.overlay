@@ -13,6 +13,6 @@
 };
 
 dut: &scb5_uart {
-	dmas = <&dma0 22>, <&dma0 23>;
+	dmas = <&dma0 22 0>, <&dma0 23 0>;
 	dma-names = "tx", "rx";
 };

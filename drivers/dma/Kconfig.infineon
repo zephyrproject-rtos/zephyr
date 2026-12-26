@@ -19,6 +19,7 @@ config DMA_INFINEON_CAT1_PDL
 	default y
 	depends on DT_HAS_INFINEON_DMA_ENABLED
 	depends on !USE_INFINEON_LEGACY_HAL
+	depends on MUX || !DT_HAS_INFINEON_TRIGMUX_ENABLED
 	select USE_INFINEON_DMA
 	help
 	  This option enables the PDL-based DMA driver for Infineon CAT1 family.
@@ -28,6 +29,7 @@ config DMA_INFINEON_DW
 	default y
 	depends on DT_HAS_INFINEON_DATAWIRE_DMA_ENABLED
 	depends on !USE_INFINEON_LEGACY_HAL
+	depends on MUX || !DT_HAS_INFINEON_TRIGMUX_ENABLED
 	help
 	  This option enables the register-level DataWire (P-DMA) driver for
 	  Infineon devices.
