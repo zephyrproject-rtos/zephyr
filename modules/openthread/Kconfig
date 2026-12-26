@@ -579,6 +579,7 @@ config OPENTHREAD_ZEPHYR_BORDER_ROUTER_IPV4
 	bool "Border Router has IPV4 capabilities"
 	default y
 	select NET_DHCPV4
+	select NET_IPV4_IGMP
 	depends on NET_IPV4 && NET_UDP
 	help
 	  This configuration enables IPV4 communication.

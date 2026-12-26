@@ -96,7 +96,12 @@ static otError set_listening_enable(otInstance *instance, bool enable, uint32_t 
 	if (enable) {
 		SuccessOrExit(error = mdns_socket_init_v6(ail_iface_idx));
 #if defined(CONFIG_OPENTHREAD_ZEPHYR_BORDER_ROUTER_IPV4)
-		SuccessOrExit(error = mdns_socket_init_v4(ail_iface_idx));
+		error = mdns_socket_init_v4(ail_iface_idx);
+		if (error != OT_ERROR_NONE) {
+			/* Do not leave the IPv6 socket open when enabling fails */
+			(void)mdns_socket_deinit();
+			ExitNow();
+		}
 #endif /* CONFIG_OPENTHREAD_ZEPHYR_BORDER_ROUTER_IPV4 */
 
 		mdns_plat_monitor_interface(net_if_get_by_index(ail_iface_idx));
@@ -107,6 +112,14 @@ static otError set_listening_enable(otInstance *instance, bool enable, uint32_t 
 exit:
 	return error;
 
+}
+
+static void mdns_socket_close(int *sock)
+{
+	if (*sock >= 0) {
+		(void)zsock_close(*sock);
+		*sock = -1;
+	}
 }
 
 static otError mdns_socket_init_v6(uint32_t ail_iface_idx)
@@ -173,6 +186,12 @@ static otError mdns_socket_init_v6(uint32_t ail_iface_idx)
 		     error = OT_ERROR_FAILED);
 
 exit:
+	if (error != OT_ERROR_NONE) {
+		/* A half-configured socket is never read: close it */
+		sockfd_udp[0].fd = -1;
+		mdns_socket_close(&mdns_sock_v6);
+	}
+
 	return error;
 }
 
@@ -237,6 +256,12 @@ static otError mdns_socket_init_v4(uint32_t ail_iface_idx)
 		     error = OT_ERROR_FAILED);
 
 exit:
+	if (error != OT_ERROR_NONE) {
+		/* A half-configured socket is never read: close it */
+		sockfd_udp[1].fd = -1;
+		mdns_socket_close(&mdns_sock_v4);
+	}
+
 	return error;
 }
 #endif /* CONFIG_OPENTHREAD_ZEPHYR_BORDER_ROUTER_IPV4 */
@@ -246,17 +271,14 @@ static otError mdns_socket_deinit(void)
 	otError error = OT_ERROR_NONE;
 
 	VerifyOrExit(mdns_sock_v6 != -1, error = OT_ERROR_INVALID_STATE);
-	VerifyOrExit(zsock_close(mdns_sock_v6) == 0, error = OT_ERROR_FAILED);
 
 	sockfd_udp[0].fd = -1;
-	mdns_sock_v6 = -1;
+	mdns_socket_close(&mdns_sock_v6);
 
 #if defined(CONFIG_OPENTHREAD_ZEPHYR_BORDER_ROUTER_IPV4)
-	VerifyOrExit(mdns_sock_v4 != -1, error = OT_ERROR_INVALID_STATE);
-	VerifyOrExit(zsock_close(mdns_sock_v4) == 0, error = OT_ERROR_FAILED);
-
+	/* The IPv4 socket is not open if its setup failed */
 	sockfd_udp[1].fd = -1;
-	mdns_sock_v4 = -1;
+	mdns_socket_close(&mdns_sock_v4);
 #endif /* CONFIG_OPENTHREAD_ZEPHYR_BORDER_ROUTER_IPV4 */
 
 	VerifyOrExit(net_socket_service_register(&mdns_udp_service, sockfd_udp,
