@@ -242,6 +242,11 @@ set_property(TARGET app PROPERTY ARCHIVE_OUTPUT_DIRECTORY app)
 
 add_subdirectory(${ZEPHYR_BASE} ${__build_dir})
 
+# Zephyr libraries enabled with Kconfig LIBRARY_<NAME>_INTERFACE compile in
+# the target that links them. The application chooses that target, so check
+# once the application CMakeLists.txt is done.
+cmake_language(DEFER CALL zephyr_source_interface_libs_link)
+
 # Link 'app' with the Zephyr interface libraries.
 #
 # NB: This must be done here because 'app' can only be modified in the
