@@ -48,6 +48,9 @@ void arch_cpu_start(int cpu_num, k_thread_stack_t *stack, int sz,
 	}
 #endif
 
+	/* Order startup data stores before publishing the hart ID. */
+	__asm__ volatile("fence rw, w" ::: "memory");
+
 	while (riscv_cpu_boot_flag == 0U) {
 		riscv_cpu_wake_flag = _kernel.cpus[cpu_num].arch.hartid;
 	}
