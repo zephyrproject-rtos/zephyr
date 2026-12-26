@@ -748,7 +748,7 @@ static DEVICE_API(auxdisplay, auxdisplay_hd44780_auxdisplay_api) = {
 		.boot_delay = DT_INST_PROP(inst, boot_delay_ms),				\
 	};											\
 	DEVICE_DT_INST_DEFINE(inst,								\
-			&auxdisplay_hd44780_init,						\
+			auxdisplay_hd44780_init,						\
 			NULL,									\
 			&auxdisplay_hd44780_data_##inst,					\
 			&auxdisplay_hd44780_config_##inst,					\
