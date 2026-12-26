@@ -44,6 +44,9 @@ static int convert_freq_to_divider(int freq);
 #define MXC_SDHC_LIB_CMD23 0x171A
 #define MXC_SDHC_LIB_CMD24 0x183E
 #define MXC_SDHC_LIB_CMD25 0x193E
+#define MXC_SDHC_LIB_CMD32 0x201A
+#define MXC_SDHC_LIB_CMD33 0x211A
+#define MXC_SDHC_LIB_CMD38 0x261B
 #define MXC_SDHC_LIB_CMD55 0x371A
 
 /* Application commands (SD Card) which are prefixed by CMD55 */
@@ -64,6 +67,9 @@ static int convert_freq_to_divider(int freq);
 
 struct sdhc_max32_data {
 	struct sdhc_host_props props;
+	/* Last I/O settings, applied again after a controller reset */
+	unsigned int clk_div;
+	bool powered;
 };
 
 /* SDHC configuration. */
@@ -124,11 +130,29 @@ static void sdhc_max32_init_props(const struct device *dev)
 	sdhc_data->props.power_delay = sdhc_config->power_delay_ms;
 }
 
+static int sdhc_max32_hw_init(unsigned int clk_div)
+{
+	mxc_sdhc_cfg_t cfg = {
+		.bus_voltage = MXC_SDHC_Bus_Voltage_3_3,
+		.block_gap = 0,
+		.clk_div = clk_div,
+	};
+	int ret;
+
+	ret = MXC_SDHC_Init(&cfg);
+	if (ret != E_NO_ERROR) {
+		LOG_ERR("MXC_SDHC_Init error:%d", ret);
+		return -EIO;
+	}
+
+	return 0;
+}
+
 static int sdhc_max32_init(const struct device *dev)
 {
 	const struct sdhc_max32_config *sdhc_config = dev->config;
+	struct sdhc_max32_data *sdhc_data = dev->data;
 	int ret = 0;
-	mxc_sdhc_cfg_t cfg;
 
 	ret = pinctrl_apply_state(sdhc_config->pcfg, PINCTRL_STATE_DEFAULT);
 	if (ret < 0) {
@@ -142,14 +166,9 @@ static int sdhc_max32_init(const struct device *dev)
 		return ret;
 	}
 
-	cfg.bus_voltage = MXC_SDHC_Bus_Voltage_3_3;
-	cfg.block_gap = 0;
 	/* Maximum divide ratio, frequency must be 100 - 400 kHz during Card Identification"*/
-	cfg.clk_div = SDHC_SDHC_MAX_DIV_VAL;
-
-	ret = MXC_SDHC_Init(&cfg);
-	if (ret != E_NO_ERROR) {
-		LOG_ERR("MXC_SDHC_Init error:%d", ret);
+	ret = sdhc_max32_hw_init(SDHC_SDHC_MAX_DIV_VAL);
+	if (ret) {
 		return ret;
 	}
 
@@ -159,6 +178,7 @@ static int sdhc_max32_init(const struct device *dev)
 	k_sleep(K_MSEC(5));
 
 	sdhc_max32_init_props(dev);
+	sdhc_data->clk_div = SDHC_SDHC_MAX_DIV_VAL;
 
 	return 0;
 }
@@ -174,7 +194,23 @@ static int sdhc_max32_card_busy(const struct device *dev)
 
 static int sdhc_max32_reset(const struct device *dev)
 {
-	MXC_SDHC_Reset();
+	struct sdhc_max32_data *data = dev->data;
+	int ret;
+
+	/*
+	 * A full controller reset also clears the interrupt status enables, the
+	 * bus voltage and the data timeout. With the status enables cleared no
+	 * command ever completes, so program the controller again as init does
+	 * and keep the last clock and bus power settings.
+	 */
+	ret = sdhc_max32_hw_init(data->clk_div);
+	if (ret) {
+		return ret;
+	}
+
+	if (data->powered) {
+		MXC_SDHC_PowerUp();
+	}
 
 	return 0;
 }
@@ -284,12 +320,15 @@ static int sdhc_max32_set_io(const struct device *dev, struct sdhc_io *ios)
 		}
 		clk_div = convert_freq_to_divider(speed);
 		MXC_SDHC_Set_Clock_Config(clk_div);
+		data->clk_div = clk_div;
 	}
 
 	if (ios->power_mode == SDHC_POWER_OFF) {
 		MXC_SDHC_PowerDown();
+		data->powered = false;
 	} else {
 		MXC_SDHC_PowerUp();
+		data->powered = true;
 	}
 
 	return 0;
@@ -376,10 +415,16 @@ static int cmd_opcode_converter(int opcode, unsigned int *cmd)
 	case SD_APP_SEND_SCR:
 		*cmd = MXC_SDHC_LIB_ACMD51;
 		break;
-		/* todo: below are not defined in msdk, support might be added later */
 	case SD_ERASE_BLOCK_START:
+		*cmd = MXC_SDHC_LIB_CMD32;
+		break;
 	case SD_ERASE_BLOCK_END:
+		*cmd = MXC_SDHC_LIB_CMD33;
+		break;
 	case SD_ERASE_BLOCK_OPERATION:
+		*cmd = MXC_SDHC_LIB_CMD38;
+		break;
+		/* todo: below are not defined in msdk, support might be added later */
 	case SDIO_RW_DIRECT:
 	case SD_SEND_TUNING_BLOCK:
 	case SD_GO_INACTIVE_STATE:
