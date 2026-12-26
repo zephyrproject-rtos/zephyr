@@ -1,0 +1,132 @@
+# Copyright (c) 2026 Espressif Systems (Shanghai) Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+
+if BOOTLOADER_MCUBOOT && SOC_FAMILY_ESPRESSIF
+
+menu "Espressif hardware secure features"
+
+config SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION
+	bool "Hardware flash encryption on first boot"
+	help
+	  Enable Espressif hardware-assisted flash encryption in the MCUboot
+	  bootloader and application. On first boot, after image validation,
+	  the bootloader encrypts flash contents in place and burns the
+	  required eFuses.
+
+	  This is distinct from MCUboot software image encryption (BOOT_ENCRYPTION).
+
+	  Bootloader-only policy options (key size, JTAG/UART overrides,
+	  ROM download mode, XTS-AES pseudo-rounds, and similar) are configured
+	  on the MCUboot image (mcuboot_menuconfig, -Dmcuboot_CONFIG_<option>=y
+	  or -Dmcuboot_EXTRA_CONF_FILE=...), not in this sysbuild menu
+	  (see soc/espressif/common/Kconfig.security).
+	  Notice that setting mcuboot_EXTRA_CONF_FILE prevents sysbuild from
+	  applying a sample sysbuild/mcuboot.conf fragment.
+
+config SOC_FAMILY_ESPRESSIF_SECURE_BOOT
+	bool "Secure Boot v2 (ROM verifies MCUboot)"
+	help
+	  Espressif Secure Boot v2. The ROM authenticates the signed MCUboot
+	  image. MCUboot still authenticates applications with imgtool.
+	  Application images are not Secure Boot v2 signed.
+
+	  On first boot the bootloader burns the public-key digest and the
+	  Secure Boot enable bit. Those eFuse changes are permanent.
+
+	  JTAG, ROM BASIC, and UART ROM download mode are configured on the
+	  MCUboot image, the same way flash-encryption policy options are.
+
+if SOC_FAMILY_ESPRESSIF_SECURE_BOOT
+
+config SOC_FAMILY_ESPRESSIF_SECURE_BOOT_SIGNING_KEY
+	string "Secure Boot v2 signing key (PEM path)"
+	help
+	  Path to the PEM private key used to sign the MCUboot binary after
+	  elf2image. Absolute, or relative to the application source directory.
+	  RSA-3072 on every in-tree SoC except ESP32-C2 and ESP32-C61, which
+	  use ECDSA-P256. The build fails if the file is missing.
+
+choice SOC_FAMILY_ESPRESSIF_SECURE_BOOT_SCHEME
+	prompt "Secure Boot v2 signing scheme"
+	default SOC_FAMILY_ESPRESSIF_SECURE_BOOT_ECDSA_V2 if SOC_SERIES_ESP32C2 || \
+		SOC_SERIES_ESP32C61
+	default SOC_FAMILY_ESPRESSIF_SECURE_BOOT_RSA
+	help
+	  Scheme the ROM uses to verify MCUboot. ESP32-C2 and ESP32-C61 are
+	  ECDSA-P256 only. Other SoCs default to RSA-3072. Classic ESP32 uses
+	  RSA Secure Boot v2 (ECO3 and newer).
+
+config SOC_FAMILY_ESPRESSIF_SECURE_BOOT_RSA
+	bool "RSA-3072"
+	depends on !SOC_SERIES_ESP32C2 && !SOC_SERIES_ESP32C61
+
+config SOC_FAMILY_ESPRESSIF_SECURE_BOOT_ECDSA_V2
+	bool "ECDSA-P256"
+	depends on SOC_SERIES_ESP32C2 || SOC_SERIES_ESP32C61 || SOC_SERIES_ESP32C5 || \
+		SOC_SERIES_ESP32C6 || SOC_SERIES_ESP32H2 || SOC_SERIES_ESP32P4
+
+endchoice
+
+config SOC_FAMILY_ESPRESSIF_SECURE_BOOT_FLASH_ENC_KEYS_BURN_TOGETHER
+	bool
+	default y
+	depends on SOC_SERIES_ESP32C2 && SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION
+	help
+	  ESP32-C2 stores the Secure Boot digest and the flash encryption key
+	  in one eFuse block. Both features must be burned in the same batch.
+	  The first boot refuses to continue if one is already enabled and the
+	  other is not.
+
+endif # SOC_FAMILY_ESPRESSIF_SECURE_BOOT
+
+if SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION
+
+comment "Bootloader-associated secure options"
+
+# Options below are used by sysbuild to configure the bootloader image.
+
+choice SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION_MODE
+	prompt "Flash encryption usage mode"
+	default SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION_DEVELOPMENT
+	help
+	  Development mode allows UART re-flash with encryption and is intended
+	  for testing only. Release mode permanently disables UART encryption
+	  paths and is intended for production.
+
+	  Further first-boot eFuse policy for each mode is selected in the
+	  MCUboot image Kconfig (see soc/espressif/common/Kconfig.security).
+
+config SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION_DEVELOPMENT
+	bool "Development (NOT SECURE)"
+
+config SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION_RELEASE
+	bool "Release"
+
+endchoice
+
+endif # SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION
+
+config SOC_FAMILY_ESPRESSIF_EFUSE_VIRTUAL
+	bool "Simulate eFuses in RAM (testing only)"
+	select SOC_FAMILY_ESPRESSIF_EFUSE_VIRTUAL_KEEP_IN_FLASH \
+		if SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION || SOC_FAMILY_ESPRESSIF_SECURE_BOOT
+	help
+	  Redirect eFuse operations to RAM instead of hardware eFuses.
+	  FOR TESTING ONLY, provides no real security.
+
+	  When hardware flash encryption or Secure Boot is enabled, virtual
+	  eFuses must be persisted in flash across reboots, so
+	  SOC_FAMILY_ESPRESSIF_EFUSE_VIRTUAL_KEEP_IN_FLASH is selected
+	  automatically.
+
+config SOC_FAMILY_ESPRESSIF_EFUSE_VIRTUAL_KEEP_IN_FLASH
+	bool "Keep virtual eFuses in flash across reboots"
+	default y
+	depends on SOC_FAMILY_ESPRESSIF_EFUSE_VIRTUAL
+	help
+	  Persist virtual eFuse state in the sys_partition flash region across
+	  reboots. Requires a sys_partition in the devicetree.
+
+endmenu
+
+endif # BOOTLOADER_MCUBOOT && SOC_FAMILY_ESPRESSIF
