@@ -1,0 +1,25 @@
+# Copyright 2026 MASSDRIVER EI (massdriver.space)
+# SPDX-License-Identifier: Apache-2.0
+
+title: Generic Serial or RS232 Thermal Printer Display node
+
+description: |
+  Generic Thermal Printer Display node.
+  ESC/POS printers can print mono images as detailed as their dot resolution allows.
+
+compatible: "zephyr,generic-thermal-printer-display"
+
+include: display-controller.yaml
+
+on-bus: generic_thermal_printer
+
+properties:
+  double-width:
+    type: boolean
+    description: |
+      Print each pixel 2 dots wide. width must then be at most dots-per-line / 2.
+
+  double-height:
+    type: boolean
+    description: |
+      Print each pixel 2 dots high.
