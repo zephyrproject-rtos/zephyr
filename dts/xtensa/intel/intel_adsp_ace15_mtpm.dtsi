@@ -527,7 +527,7 @@
 			interrupt-controller;
 			#interrupt-cells = <3>;
 			interrupts = <4 0 0>;
-			num-irqs = <28>;
+			num-irqs = <30>;
 			interrupt-parent = <&core_intc>;
 		};
 
@@ -571,6 +571,26 @@
 			power-domains = <&io0_domain>;
 			zephyr,pm-device-runtime-auto;
 			status = "okay";
+		};
+
+		/*
+		 * Disabled by default: its interrupt uses the same software ISR
+		 * table entry as the one given to lpgpdma2, which must be
+		 * disabled to use it.
+		 */
+		dpdma0: dma@161000 {
+			compatible = "intel,adsp-dpdma";
+			reg = <0x00161000 0x800>;
+			shim = <0x00161800 0x10>;
+			#dma-cells = <1>;
+			dma-channels = <2>;
+			dma-buf-addr-alignment = <64>;
+			dma-buf-size-alignment = <8>;
+			dma-copy-alignment = <8>;
+			interrupts = <28 0 0>;
+			interrupt-parent = <&ace_intc>;
+			zephyr,pm-device-runtime-auto;
+			status = "disabled";
 		};
 
 		imria1: imria1@162080 {

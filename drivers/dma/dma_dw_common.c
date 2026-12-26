@@ -12,6 +12,7 @@
 #include <zephyr/device.h>
 #include <zephyr/init.h>
 #include <zephyr/drivers/dma.h>
+#include <zephyr/cache.h>
 #include <zephyr/pm/device.h>
 #include <zephyr/pm/device_runtime.h>
 #include <soc.h>
@@ -45,10 +46,9 @@ void dw_dma_isr(const struct device *dev)
 	status_block = dw_read(dev_cfg->base, DW_STATUS_BLOCK);
 	status_tfr = dw_read(dev_cfg->base, DW_STATUS_TFR);
 
-	/* TODO: handle errors, just clear them atm */
 	status_err = dw_read(dev_cfg->base, DW_STATUS_ERR);
 	if (status_err) {
-		LOG_ERR("%s: status_err = %d\n", dev->name, status_err);
+		LOG_ERR("%s: status_err = %#x", dev->name, status_err);
 		dw_write(dev_cfg->base, DW_CLEAR_ERR, status_err);
 	}
 
@@ -56,10 +56,38 @@ void dw_dma_isr(const struct device *dev)
 	dw_write(dev_cfg->base, DW_CLEAR_BLOCK, status_block);
 	dw_write(dev_cfg->base, DW_CLEAR_TFR, status_tfr);
 
+	/* Report errors through the channel callback instead of a completion */
+	status_block &= ~status_err;
+	status_tfr &= ~status_err;
+
+	while (status_err) {
+		channel = find_lsb_set(status_err) - 1;
+		status_err &= ~BIT(channel);
+		if (channel >= DW_CHAN_COUNT) {
+			continue;
+		}
+		chan_data = &dev_data->chan[channel];
+
+		/*
+		 * The channel may still be enabled after an error, so it stays
+		 * active until dma_stop(), which also handles a channel that has
+		 * already stopped.
+		 */
+
+		if (chan_data->dma_tfrcallback) {
+			chan_data->dma_tfrcallback(dev, chan_data->tfruser_data, channel, -EIO);
+		} else if (chan_data->dma_blkcallback) {
+			chan_data->dma_blkcallback(dev, chan_data->blkuser_data, channel, -EIO);
+		}
+	}
+
 	/* Dispatch callbacks for channels depending upon the bit set */
 	while (status_block) {
 		channel = find_lsb_set(status_block) - 1;
 		status_block &= ~(1 << channel);
+		if (channel >= DW_CHAN_COUNT) {
+			continue;
+		}
 		chan_data = &dev_data->chan[channel];
 
 		if (chan_data->dma_blkcallback) {
@@ -79,13 +107,18 @@ void dw_dma_isr(const struct device *dev)
 	while (status_tfr) {
 		channel = find_lsb_set(status_tfr) - 1;
 		status_tfr &= ~(1 << channel);
+		if (channel >= DW_CHAN_COUNT) {
+			continue;
+		}
 		chan_data = &dev_data->chan[channel];
 
 		/* Transfer complete, channel now idle, a reload
 		 * could safely occur in the callback via dma_config
 		 * and dma_start
 		 */
-		chan_data->state = DW_DMA_IDLE;
+		K_SPINLOCK(&dev_data->lock) {
+			chan_data->state = DW_DMA_IDLE;
+		}
 
 		if (chan_data->dma_tfrcallback) {
 			LOG_DBG("%s: Dispatching transfer callback for channel %d", dev->name,
@@ -121,6 +154,35 @@ static void dw_dma_mask_address(struct dma_block_config *block_cfg,
 	}
 }
 
+/*
+ * Encode a transfer width given in bytes as a CTL_LO SRC/DST_TR_WIDTH value.
+ * Widths above 4 bytes are only accepted when the controller advertises them
+ * through max_data_size.
+ */
+static int dw_dma_tr_width(const struct dw_dma_dev_data *dev_data, uint32_t data_size,
+			   uint32_t direction)
+{
+	uint32_t max_data_size = dev_data->max_data_size != 0U ? dev_data->max_data_size : 4U;
+
+	switch (data_size) {
+	case 1:
+		return 0;
+	case 2:
+		/* non peripheral copies are optimal using words */
+		return direction == MEMORY_TO_MEMORY ? 2 : 1;
+	case 4:
+	case 8:
+	case 16:
+	case 32:
+		if (data_size > max_data_size) {
+			return -EINVAL;
+		}
+		return find_lsb_set(data_size) - 1;
+	default:
+		return -EINVAL;
+	}
+}
+
 int dw_dma_config(const struct device *dev, uint32_t channel,
 			 struct dma_config *cfg)
 {
@@ -133,6 +195,8 @@ int dw_dma_config(const struct device *dev, uint32_t channel,
 	struct dw_lli *lli_desc_head;
 	struct dw_lli *lli_desc_tail;
 	uint32_t msize = 3;/* default msize, 8 bytes */
+	int src_width;
+	int dst_width;
 	int ret = 0;
 
 	if (channel >= DW_CHAN_COUNT) {
@@ -157,11 +221,18 @@ int dw_dma_config(const struct device *dev, uint32_t channel,
 	__ASSERT_NO_MSG(cfg->block_count > 0);
 	__ASSERT_NO_MSG(cfg->head_block != NULL);
 
-	if (cfg->source_data_size != 1 && cfg->source_data_size != 2 &&
-	    cfg->source_data_size != 4 && cfg->source_data_size != 8 &&
-	    cfg->source_data_size != 16) {
-		LOG_ERR("%s: channel %d 'invalid source_data_size' value %d", dev->name, channel,
+	src_width = dw_dma_tr_width(dev_data, cfg->source_data_size, cfg->channel_direction);
+	if (src_width < 0) {
+		LOG_ERR("%s: channel %d invalid src width %d", dev->name, channel,
 			cfg->source_data_size);
+		ret = -EINVAL;
+		goto out;
+	}
+
+	dst_width = dw_dma_tr_width(dev_data, cfg->dest_data_size, cfg->channel_direction);
+	if (dst_width < 0) {
+		LOG_ERR("%s: channel %d invalid dest width %d", dev->name, channel,
+			cfg->dest_data_size);
 		ret = -EINVAL;
 		goto out;
 	}
@@ -188,7 +259,7 @@ int dw_dma_config(const struct device *dev, uint32_t channel,
 	chan_data->cfg_hi = 0;
 
 	/* setup a list of lli structs. we don't need to allocate */
-	chan_data->lli = &dev_data->lli_pool[channel][0]; /* TODO allocate here */
+	chan_data->lli = &dev_data->lli_pool[channel].lli[0];
 	chan_data->lli_count = cfg->block_count;
 
 	/* zero the scatter gather list */
@@ -206,68 +277,9 @@ int dw_dma_config(const struct device *dev, uint32_t channel,
 		LOG_DBG("%s: copying block_cfg %p to lli_desc %p", dev->name, block_cfg, lli_desc);
 
 		/* write CTL_LO for each lli */
-		switch (cfg->source_data_size) {
-		case 1:
-			/* byte at a time transfer */
-			lli_desc->ctrl_lo |= DW_CTLL_SRC_WIDTH(0);
-			break;
-		case 2:
-			/* non peripheral copies are optimal using words */
-			switch (cfg->channel_direction) {
-			case MEMORY_TO_MEMORY:
-				/* config the src tr width for 32 bit words */
-				lli_desc->ctrl_lo |= DW_CTLL_SRC_WIDTH(2);
-				break;
-			default:
-				/* config the src width for 16 bit samples */
-				lli_desc->ctrl_lo |= DW_CTLL_SRC_WIDTH(1);
-				break;
-			}
-			break;
-		case 4:
-			/* config the src tr width for 24, 32 bit samples */
-			lli_desc->ctrl_lo |= DW_CTLL_SRC_WIDTH(2);
-			break;
-		default:
-			LOG_ERR("%s: channel %d invalid src width %d", dev->name, channel,
-				cfg->source_data_size);
-			ret = -EINVAL;
-			goto out;
-		}
+		lli_desc->ctrl_lo |= DW_CTLL_SRC_WIDTH(src_width) | DW_CTLL_DST_WIDTH(dst_width);
 
-		LOG_DBG("%s: source data size: lli_desc %p, ctrl_lo %x", dev->name,
-			lli_desc, lli_desc->ctrl_lo);
-
-		switch (cfg->dest_data_size) {
-		case 1:
-			/* byte at a time transfer */
-			lli_desc->ctrl_lo |= DW_CTLL_DST_WIDTH(0);
-			break;
-		case 2:
-			/* non peripheral copies are optimal using words */
-			switch (cfg->channel_direction) {
-			case MEMORY_TO_MEMORY:
-				/* config the dest tr width for 32 bit words */
-				lli_desc->ctrl_lo |= DW_CTLL_DST_WIDTH(2);
-				break;
-			default:
-				/* config the dest width for 16 bit samples */
-				lli_desc->ctrl_lo |= DW_CTLL_DST_WIDTH(1);
-				break;
-			}
-			break;
-		case 4:
-			/* config the dest tr width for 24, 32 bit samples */
-			lli_desc->ctrl_lo |= DW_CTLL_DST_WIDTH(2);
-			break;
-		default:
-			LOG_ERR("%s: channel %d invalid dest width %d", dev->name, channel,
-				cfg->dest_data_size);
-			ret = -EINVAL;
-			goto out;
-		}
-
-		LOG_DBG("%s: dest data size: lli_desc %p, ctrl_lo %x", dev->name,
+		LOG_DBG("%s: tr width: lli_desc %p, ctrl_lo %x", dev->name,
 			lli_desc, lli_desc->ctrl_lo);
 
 		lli_desc->ctrl_lo |= DW_CTLL_SRC_MSIZE(msize) |
@@ -397,6 +409,13 @@ int dw_dma_config(const struct device *dev, uint32_t channel,
 #endif
 	}
 
+	/*
+	 * The controller fetches the list from memory and writes back to it, so
+	 * write it back and drop it from the cache.
+	 */
+	sys_cache_data_flush_and_invd_range(chan_data->lli,
+					    sizeof(struct dw_lli) * chan_data->lli_count);
+
 	/* set the initial lli, mark the channel as prepared (ready to be started) */
 	chan_data->state = DW_DMA_PREPARED;
 	chan_data->lli_current = chan_data->lli;
@@ -416,10 +435,14 @@ int dw_dma_config(const struct device *dev, uint32_t channel,
 	if (cfg->complete_callback_en) {
 		chan_data->dma_blkcallback = cfg->dma_callback;
 		chan_data->blkuser_data = cfg->user_data;
+		chan_data->dma_tfrcallback = NULL;
+		dw_write(dev_cfg->base, DW_MASK_TFR, DW_CHAN_MASK(channel));
 		dw_write(dev_cfg->base, DW_MASK_BLOCK, DW_CHAN_UNMASK(channel));
 	} else {
 		chan_data->dma_tfrcallback = cfg->dma_callback;
 		chan_data->tfruser_data = cfg->user_data;
+		chan_data->dma_blkcallback = NULL;
+		dw_write(dev_cfg->base, DW_MASK_BLOCK, DW_CHAN_MASK(channel));
 		dw_write(dev_cfg->base, DW_MASK_TFR, DW_CHAN_UNMASK(channel));
 	}
 
@@ -479,7 +502,23 @@ int dw_dma_start(const struct device *dev, uint32_t channel)
 		goto out;
 	}
 
-	LOG_INF("%s: channel %d start", dev->name, channel);
+	/*
+	 * Keep the controller active until the channel is stopped. Take the
+	 * reference before the channel is enabled, as a short transfer may
+	 * complete and be stopped straight away.
+	 */
+	if (!chan_data->pm_held) {
+		ret = pm_device_runtime_get(dev);
+		if (ret < 0) {
+			goto out;
+		}
+
+		K_SPINLOCK(&dev_data->lock) {
+			chan_data->pm_held = true;
+		}
+	}
+
+	LOG_DBG("%s: channel %d start", dev->name, channel);
 
 	struct dw_lli *lli = chan_data->lli_current;
 
@@ -539,11 +578,12 @@ int dw_dma_start(const struct device *dev, uint32_t channel)
 	}
 #endif /* CONFIG_DMA_DW_HW_LLI */
 
-	chan_data->state = DW_DMA_ACTIVE;
+	K_SPINLOCK(&dev_data->lock) {
+		chan_data->state = DW_DMA_ACTIVE;
 
-	/* enable the channel */
-	dw_write(dev_cfg->base, DW_DMA_CHAN_EN, DW_CHAN_UNMASK(channel));
-	ret = pm_device_runtime_get(dev);
+		/* enable the channel */
+		dw_write(dev_cfg->base, DW_DMA_CHAN_EN, DW_CHAN_UNMASK(channel));
+	}
 
 out:
 	return ret;
@@ -555,6 +595,7 @@ int dw_dma_stop(const struct device *dev, uint32_t channel)
 	struct dw_dma_dev_data *dev_data = dev->data;
 	struct dw_dma_chan_data *chan_data = &dev_data->chan[channel];
 	enum pm_device_state pm_state;
+	bool put = false;
 	int ret = 0;
 
 	if (channel >= DW_CHAN_COUNT) {
@@ -572,17 +613,23 @@ int dw_dma_stop(const struct device *dev, uint32_t channel)
 		goto out;
 	}
 
+	ret = 0;
+
 	if (!dw_dma_is_enabled(dev, channel) && chan_data->state != DW_DMA_SUSPENDED) {
-		ret = 0;
-		goto out;
+		/*
+		 * The transfer has already completed on its own. Finish it as if
+		 * it had been stopped so the channel can be configured again and
+		 * the reference taken in dw_dma_start() is dropped.
+		 */
+		K_SPINLOCK(&dev_data->lock) {
+			if (chan_data->state == DW_DMA_ACTIVE) {
+				chan_data->state = DW_DMA_IDLE;
+			}
+		}
+		goto release;
 	}
 
-#ifdef CONFIG_DMA_DW_HW_LLI
-	struct dw_lli *lli = chan_data->lli;
-	int i;
-#endif
-
-	LOG_INF("%s: channel %d stop", dev->name, channel);
+	LOG_DBG("%s: channel %d stop", dev->name, channel);
 
 	/* Validate the channel state */
 	if (chan_data->state != DW_DMA_ACTIVE &&
@@ -622,14 +669,34 @@ int dw_dma_stop(const struct device *dev, uint32_t channel)
 		return -ETIMEDOUT;
 	}
 
+	K_SPINLOCK(&dev_data->lock) {
+		chan_data->state = DW_DMA_IDLE;
+	}
+
+release:
 #if CONFIG_DMA_DW_HW_LLI
-	for (i = 0; i < chan_data->lli_count; i++) {
-		lli->ctrl_hi &= ~DW_CTLH_DONE(1);
-		lli++;
+	if (chan_data->lli != NULL) {
+		const size_t lli_size = sizeof(struct dw_lli) * chan_data->lli_count;
+
+		/* the controller writes the DONE bits back to memory */
+		sys_cache_data_invd_range(chan_data->lli, lli_size);
+
+		for (int i = 0; i < chan_data->lli_count; i++) {
+			chan_data->lli[i].ctrl_hi &= ~DW_CTLH_DONE(1);
+		}
+
+		/* blocks with DONE still set in memory are skipped by the controller */
+		sys_cache_data_flush_and_invd_range(chan_data->lli, lli_size);
 	}
 #endif
-	chan_data->state = DW_DMA_IDLE;
-	ret = pm_device_runtime_put(dev);
+	K_SPINLOCK(&dev_data->lock) {
+		put = chan_data->pm_held;
+		chan_data->pm_held = false;
+	}
+
+	if (put) {
+		ret = pm_device_runtime_put(dev);
+	}
 out:
 	return ret;
 }

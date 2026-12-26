@@ -1,0 +1,14 @@
+/*
+ * Copyright (c) 2026 Intel Corporation
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* lpgpdma2 uses the same software ISR table entry as dpdma0 */
+&lpgpdma2 {
+	status = "disabled";
+};
+
+&dpdma0 {
+	status = "okay";
+};
