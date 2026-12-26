@@ -1,0 +1,49 @@
+/*
+ * Copyright 2026 Arm Limited and/or its affiliates <open-source-office@arm.com>
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	test_mbox: mailbox {
+		compatible = "vnd,mbox";
+		#mbox-cells = <1>;
+	};
+
+	ordinary: ipc-ordinary {
+		compatible = "zephyr,ipc-openamp-static-vrings";
+		role = "host";
+		memory-region = <&ordinary_memory>;
+		mboxes = <&test_mbox 0>, <&test_mbox 1>;
+		mbox-names = "tx", "rx";
+	};
+};
+
+&mapped {
+	compatible = "zephyr,ipc-openamp-static-vrings";
+	role = "host";
+	memory-region = <&mapped_memory>;
+	#address-cells = <1>;
+	#size-cells = <1>;
+	mboxes = <&test_mbox 2>, <&test_mbox 3>;
+	mbox-names = "tx", "rx";
+};
+
+&paged {
+	compatible = "zephyr,ipc-openamp-static-vrings";
+	role = "host";
+	memory-region = <&paged_memory>;
+	#address-cells = <1>;
+	#size-cells = <1>;
+	mboxes = <&test_mbox 4>, <&test_mbox 5>;
+	mbox-names = "tx", "rx";
+};
+
+&remote {
+	compatible = "zephyr,ipc-openamp-static-vrings";
+	role = "remote";
+	memory-region = <&remote_memory>;
+	#address-cells = <1>;
+	#size-cells = <1>;
+	mboxes = <&test_mbox 6>, <&test_mbox 7>;
+	mbox-names = "tx", "rx";
+};
