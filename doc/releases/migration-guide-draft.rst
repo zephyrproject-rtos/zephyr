@@ -73,6 +73,12 @@ Kernel
 * ``z_clock_hw_cycles_per_sec`` can no longer be assigned. Timer drivers and SoC code that set the
   system timer frequency at run time must call ``z_sys_clock_hw_cycles_per_sec_set()`` instead.
 
+* :file:`kernel/mempool.c` has been renamed to :file:`kernel/kmalloc.c`. Out-of-tree linker scripts
+  that place the system heap by matching the old file name no longer match it, which moves the heap
+  to the default RAM region without a build error. Match the section name instead, for example
+  ``*(".noinit.*kheap_buf__system_heap*")``. Calls to ``zephyr_code_relocate()`` that name the old
+  file must use the new one.
+
 Boards
 ******
 

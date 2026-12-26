@@ -10,7 +10,7 @@
 #include <zephyr/sys/memref.h>
 #include <zephyr/ztest.h>
 
-extern const struct memref_backend mempool_backend;
+extern const struct memref_backend k_heap_backend;
 extern const struct memref_block_backend memslab_backend;
 
 typedef void *(*memref_test_alloc_t)(void);

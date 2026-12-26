@@ -125,13 +125,13 @@ void memref_test_full_reuse(memref_test_alloc_t alloc, size_t capacity, size_t a
 
 static void *core_alloc(void)
 {
-	return memref_alloc(&mempool_backend, sizeof(uint32_t));
+	return memref_alloc(&k_heap_backend, sizeof(uint32_t));
 }
 
 static void *core_alloc_cb(memref_destroy_cb_t destroy)
 {
 #ifdef CONFIG_MEMREF_DESTROY_CB
-	return memref_alloc_with_destroy(&mempool_backend, sizeof(uint32_t), destroy);
+	return memref_alloc_with_destroy(&k_heap_backend, sizeof(uint32_t), destroy);
 #else
 	ARG_UNUSED(destroy);
 
@@ -154,12 +154,12 @@ ZTEST_SUITE(memref_core, NULL, NULL, NULL, NULL, NULL);
 
 ZTEST(memref_core, test_alloc_overflow)
 {
-	zassert_is_null(memref_alloc(&mempool_backend, SIZE_MAX), "alloc overflow not rejected");
+	zassert_is_null(memref_alloc(&k_heap_backend, SIZE_MAX), "alloc overflow not rejected");
 }
 
 ZTEST(memref_core, test_zero_size_alloc)
 {
-	zassert_is_null(memref_alloc(&mempool_backend, 0), "zero size alloc not rejected");
+	zassert_is_null(memref_alloc(&k_heap_backend, 0), "zero size alloc not rejected");
 }
 
 ZTEST(memref_core, test_drop)

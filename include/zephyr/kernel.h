@@ -561,18 +561,18 @@ FUNC_NORETURN void k_thread_user_mode_enter(k_thread_entry_t entry,
 	FOR_EACH_FIXED_ARG(k_object_access_grant, (;), (thread), __VA_ARGS__)
 
 /**
- * @brief Assign a resource memory pool to a thread
+ * @brief Assign a resource pool to a thread
  *
  * By default, threads have no resource pool assigned unless their parent
  * thread has a resource pool, in which case it is inherited. Multiple
- * threads may be assigned to the same memory pool.
+ * threads may be assigned the same resource pool.
  *
  * Changing a thread's resource pool will not migrate allocations from the
  * previous pool.
  *
- * @param thread Target thread to assign a memory pool for resource requests.
- * @param heap Heap object to use for resources,
- *             or NULL if the thread should no longer have a memory pool.
+ * @param thread Target thread to assign a resource pool to.
+ * @param heap Heap object to use as the resource pool,
+ *             or NULL if the thread should no longer have a resource pool.
  */
 static inline void k_thread_heap_assign(struct k_thread *thread,
 					struct k_heap *heap)
@@ -713,10 +713,10 @@ int k_thread_runtime_stack_safety_threshold_check(const struct k_thread *thread,
  * @brief Assign the system heap as a thread's resource pool
  *
  * Similar to k_thread_heap_assign(), but the thread will use
- * the kernel heap to draw memory.
+ * the system heap to draw memory.
  *
  * Use with caution, as a malicious thread could perform DoS attacks on the
- * kernel heap.
+ * system heap.
  *
  * @param thread Target thread to assign the system heap for resource requests
  *
@@ -6910,16 +6910,16 @@ int k_heap_array_get(struct k_heap **heap);
 
 /**
  * @defgroup heap_apis Heap APIs
- * @brief Memory allocation from the Heap
+ * @brief Memory allocation from the system heap
  * @ingroup kernel_apis
  * @{
  */
 
 /**
- * @brief Allocate memory from the heap with a specified alignment.
+ * @brief Allocate memory from the system heap with a specified alignment.
  *
  * This routine provides semantics similar to aligned_alloc(); memory is
- * allocated from the heap with a specified alignment. However, one minor
+ * allocated from the system heap with a specified alignment. However, one minor
  * difference is that k_aligned_alloc() accepts any non-zero @p size,
  * whereas aligned_alloc() only accepts a @p size that is an integral
  * multiple of @p align.
@@ -6936,10 +6936,10 @@ int k_heap_array_get(struct k_heap **heap);
 void *k_aligned_alloc(size_t align, size_t size);
 
 /**
- * @brief Allocate memory from the heap.
+ * @brief Allocate memory from the system heap.
  *
  * This routine provides traditional malloc() semantics. Memory is
- * allocated from the heap memory pool.
+ * allocated from the system heap.
  * Allocated memory is aligned on a multiple of pointer sizes.
  *
  * @param size Amount of memory requested (in bytes).
@@ -6949,10 +6949,11 @@ void *k_aligned_alloc(size_t align, size_t size);
 void *k_malloc(size_t size);
 
 /**
- * @brief Free memory allocated from heap.
+ * @brief Free memory allocated from the system heap.
  *
  * This routine provides traditional free() semantics. The memory being
- * returned must have been allocated from the heap memory pool.
+ * returned must have been allocated with k_malloc(), k_aligned_alloc(),
+ * k_calloc() or k_realloc(), or by the kernel from a thread's resource pool.
  *
  * If @a ptr is NULL, no operation is performed.
  *
@@ -6961,10 +6962,10 @@ void *k_malloc(size_t size);
 void k_free(void *ptr);
 
 /**
- * @brief Allocate memory from heap, array style
+ * @brief Allocate memory from the system heap, array style
  *
  * This routine provides traditional calloc() semantics. Memory is
- * allocated from the heap memory pool and zeroed.
+ * allocated from the system heap and zeroed.
  *
  * @param nmemb Number of elements in the requested array
  * @param size Size of each array element (in bytes).

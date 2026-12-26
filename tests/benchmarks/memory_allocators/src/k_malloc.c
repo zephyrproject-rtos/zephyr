@@ -6,7 +6,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/ztest.h>
 
-ZTEST_BENCHMARK_SUITE(mempool, NULL, NULL);
+ZTEST_BENCHMARK_SUITE(k_malloc, NULL, NULL);
 
 static void *ptr;
 static void _dealloc(void)
@@ -16,7 +16,7 @@ static void _dealloc(void)
 	ptr = NULL;
 }
 
-ZTEST_BENCHMARK(mempool, alloc, 1000, NULL, _dealloc)
+ZTEST_BENCHMARK(k_malloc, alloc, 1000, NULL, _dealloc)
 {
 	ptr = k_malloc(128);
 }
@@ -26,12 +26,12 @@ static void _alloc(void)
 	ptr = k_malloc(128);
 }
 
-ZTEST_BENCHMARK(mempool, free, 1000, _alloc, NULL)
+ZTEST_BENCHMARK(k_malloc, free, 1000, _alloc, NULL)
 {
 	k_free(ptr);
 }
 
-ZTEST_BENCHMARK(mempool, realloc, 1000, _alloc, _dealloc)
+ZTEST_BENCHMARK(k_malloc, realloc, 1000, _alloc, _dealloc)
 {
 	ptr = k_realloc(ptr, 256);
 }

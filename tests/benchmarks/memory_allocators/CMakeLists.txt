@@ -8,7 +8,7 @@ project(app)
 target_sources(app PRIVATE
   src/k_heap.c
   src/mem_slab.c
-  src/mempool.c
+  src/k_malloc.c
   src/sys_heap.c
   src/mem_blocks.c
 )
