@@ -23,7 +23,7 @@ config NUM_IRQS
 	default 1036
 
 config PMP_SLOTS
-	default 16
+	default 16 if RISCV_PMP
 
 config RISCV_HAS_PLIC
 	default y if !RISCV_HAS_AIA
