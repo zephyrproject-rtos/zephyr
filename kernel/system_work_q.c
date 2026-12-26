@@ -14,8 +14,14 @@
 #include <zephyr/kernel.h>
 #include <kernel_internal.h>
 
-static K_KERNEL_STACK_DEFINE(sys_work_q_stack,
-			     CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE);
+/*
+ * CMake enforces a positive stack size at configure time; keep this check
+ * as a redundant but cheap compile-time safety net.
+ */
+BUILD_ASSERT(K_SYSTEM_WORKQUEUE_STACK_SIZE > 0,
+	     "System workqueue stack size must be greater than 0");
+
+static K_KERNEL_STACK_DEFINE(sys_work_q_stack, K_SYSTEM_WORKQUEUE_STACK_SIZE);
 
 struct k_work_q k_sys_work_q;
 
