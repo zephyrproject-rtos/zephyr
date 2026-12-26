@@ -132,6 +132,7 @@ GTEXT(__soc_restore_context)
 
 GTEXT(z_riscv_fatal_error)
 GTEXT(z_get_next_switch_handle)
+GDATA(_thread_dummy)
 GTEXT(z_riscv_switch)
 GTEXT(z_riscv_thread_start)
 #ifdef CONFIG_RISCV_MMU
@@ -969,6 +970,16 @@ irq_done:
 	call z_riscv_custom_stack_guard_disable
 #endif /* CONFIG_CUSTOM_STACK_GUARD */
 
+#ifdef CONFIG_SMP
+	/*
+	 * If the interrupted thread was aborted by this ISR, _current is now
+	 * the dummy thread and the old stack may already be in use on another
+	 * CPU. Stay on the IRQ stack until we switch to the next thread.
+	 */
+	lr t0, ___cpu_t_current_OFFSET(s0)
+	la t1, _thread_dummy
+	beq t0, t1, check_reschedule
+#endif
 	/* nested count is back to 0: Return to thread stack */
 	lr sp, 0(sp)
 
