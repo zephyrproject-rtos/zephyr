@@ -1,0 +1,207 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 CisLunar Industries
+# SPDX-License-Identifier: Apache-2.0
+
+config SOC_SERIES_SAMRH7X
+	select ARM
+	select MICROCHIP_SAM
+	select CPU_CORTEX_M7
+	select CPU_CORTEX_M_HAS_DWT
+	select CPU_HAS_ARM_MPU
+	select CPU_HAS_FPU_DOUBLE_PRECISION
+	select VFP_DP_D16
+	select CPU_HAS_ICACHE
+	select CPU_HAS_DCACHE
+	select CLOCK_CONTROL
+	select INIT_ARCH_HW_AT_BOOT
+	select SOC_EARLY_RESET_HOOK
+	select SOC_RESET_HOOK
+	select SOC_EARLY_INIT_HOOK
+	select HAS_SWO
+	select XIP
+
+if SOC_SERIES_SAMRH7X
+
+menu "Clocks"
+
+config SOC_SAMRH7X_EXT_MAINCK
+	bool "Use external clock on XIN for main clock"
+	default y
+	help
+	  The main clock (MAINCK) drives the processor clock, directly or through PLLA. It can
+	  also drive PLLB.
+
+	  Say y to use an external clock signal on XIN (3-20MHz). XIN needs a clock signal, for
+	  example from an oscillator; a crystal can't be connected to it directly.
+
+	  Say n to use the internal Main RC oscillator. Its frequency can be up to 10% off, which
+	  is too inaccurate for most serial links.
+
+	  There is no bypass option, unlike SAME70/SAMV71: bit 1 of CKGR_MOR, which is MOSCXTBY
+	  on those parts, must always be written as 0 on SAMRH707.
+
+choice SOC_SAMRH7X_RC_MAINCK_FREQ
+	prompt "Main RC oscillator frequency"
+	depends on !SOC_SAMRH7X_EXT_MAINCK
+	default SOC_SAMRH7X_RC_MAINCK_8MHZ
+	help
+	  The PLL defaults below are for a 10MHz main clock, so set the cpu0 clock-frequency
+	  devicetree property to the resulting HCLK.
+
+config SOC_SAMRH7X_RC_MAINCK_4MHZ
+	bool "4MHz"
+	help
+	  The frequency the oscillator starts at after reset. It is below the PLLs' 8MHz minimum
+	  input, so it needs SOC_SAMRH7X_MCK_SOURCE_MAINCK, and can't be the source of PLLB. The
+	  build fails otherwise.
+
+config SOC_SAMRH7X_RC_MAINCK_8MHZ
+	bool "8MHz"
+	help
+	  With PLLA and its default settings, HCLK is 40MHz (44MHz at the oscillator's upper
+	  limit).
+
+config SOC_SAMRH7X_RC_MAINCK_10MHZ
+	bool "10MHz"
+	help
+	  With PLLA and its default settings, HCLK is nominally 50MHz, its maximum, and exceeds
+	  it whenever the oscillator runs fast. A MULA of 8 leaves a margin, with HCLK at 45MHz.
+
+config SOC_SAMRH7X_RC_MAINCK_12MHZ
+	bool "12MHz"
+	help
+	  With PLLA, needs a lower MULA than the default, for example 6 for an HCLK of 42MHz.
+
+endchoice
+
+choice SOC_SAMRH7X_RC2_FREQ
+	prompt "Second RC oscillator frequency"
+	default SOC_SAMRH7X_RC2_10MHZ
+	help
+	  The second internal RC oscillator (RC2CK) can be the input of PLLB, or drive peripherals
+	  directly as a generic clock (GCLK) source. It is on after reset, at 10MHz, and doesn't
+	  depend on the main clock. Its frequency isn't exact, like the main RC oscillator's.
+
+config SOC_SAMRH7X_RC2_4MHZ
+	bool "4MHz"
+	help
+	  Below PLLB's 8MHz minimum input, so the build fails if this is the source of PLLB.
+
+config SOC_SAMRH7X_RC2_8MHZ
+	bool "8MHz"
+
+config SOC_SAMRH7X_RC2_10MHZ
+	bool "10MHz"
+
+config SOC_SAMRH7X_RC2_12MHZ
+	bool "12MHz"
+
+endchoice
+
+choice SOC_SAMRH7X_MCK_SOURCE
+	prompt "Processor and master clock source"
+	default SOC_SAMRH7X_MCK_SOURCE_PLLA
+	help
+	  The clock that HCLK and MCK are divided down from. Set the cpu0 clock-frequency
+	  devicetree property to the resulting HCLK.
+
+config SOC_SAMRH7X_MCK_SOURCE_PLLA
+	bool "PLLA"
+	help
+	  Needs a main clock of 8-20MHz.
+
+config SOC_SAMRH7X_MCK_SOURCE_MAINCK
+	bool "Main clock"
+	help
+	  Run directly from the main clock and leave PLLA off. HCLK can't be higher than the main
+	  clock, which is 20MHz at most.
+
+endchoice
+
+menu "PLL A (system clock)"
+	depends on SOC_SAMRH7X_MCK_SOURCE_PLLA
+
+config SOC_SAMRH7X_PLLA_MULA
+	int "PLLA MULA"
+	default 9
+	range 1 25
+	help
+	  PLLA output = MAINCK * (MULA + 1) / DIVA. It must be 40-200MHz.
+
+	  Default (MULA=9, DIVA=1), with a 10MHz main clock, gives PLLA = 100MHz, one of the
+	  typical PLL configurations in datasheet DS60001634F, Table 27-1.
+
+config SOC_SAMRH7X_PLLA_DIVA
+	int "PLLA DIVA"
+	default 1
+	range 1 25
+
+endmenu # PLL A
+
+config SOC_SAMRH7X_PLLB
+	bool "Enable PLLB"
+	default y if SOC_SAMRH7X_MCK_SOURCE_PLLA
+	help
+	  PLLB can be used as a generic clock (GCLK) source, for example for the ADC. It can't
+	  drive the processor.
+
+menu "PLL B (peripheral clock)"
+	depends on SOC_SAMRH7X_PLLB
+
+choice SOC_SAMRH7X_PLLB_SOURCE
+	prompt "PLLB input clock"
+	default SOC_SAMRH7X_PLLB_SOURCE_MAINCK
+
+config SOC_SAMRH7X_PLLB_SOURCE_MAINCK
+	bool "Main clock"
+	help
+	  Needs a main clock of 8-20MHz.
+
+config SOC_SAMRH7X_PLLB_SOURCE_RC2
+	bool "Second RC oscillator"
+	help
+	  Needs a second RC oscillator frequency of at least 8MHz.
+
+endchoice
+
+config SOC_SAMRH7X_PLLB_MULB
+	int "PLLB MULB"
+	default 4 if SOC_SAMRH7X_PLLB_SOURCE_MAINCK && SOC_SAMRH7X_RC_MAINCK_8MHZ
+	default 4 if SOC_SAMRH7X_PLLB_SOURCE_RC2 && SOC_SAMRH7X_RC2_8MHZ
+	default 3
+	range 1 25
+	help
+	  PLLB output = input clock * (MULB + 1) / DIVB. It must be 40-200MHz.
+
+	  The defaults give PLLB = 40MHz with a 10MHz input or with either RC oscillator at 8MHz.
+
+config SOC_SAMRH7X_PLLB_DIVB
+	int "PLLB DIVB"
+	default 1
+	range 1 25
+
+endmenu # PLL B
+
+config SOC_SAMRH7X_MCK_PRESCALER
+	int "MCK/HCLK prescaler (PRES)"
+	default 1 if SOC_SAMRH7X_MCK_SOURCE_MAINCK
+	default 2
+	range 1 64
+	help
+	  Divides the selected source down to HCLK. Valid values: 1, 2, 4, 8, 16, 32, 64 -
+	  there is no /3 option, unlike SAME70/SAMV71.
+
+	  Default of 2, with PLLA=100MHz, gives HCLK=50MHz - the documented maximum.
+
+config SOC_SAMRH7X_MDIV
+	int "MCK divider relative to HCLK (MDIV)"
+	default 1
+	range 1 2
+	help
+	  Unlike SAME70/SAMV71 (which support a 2-bit MDIV: /1, /2, /3, /4), SAMRH707's
+	  MDIV is a single bit: MCK = HCLK / 1 or HCLK / 2.
+
+	  Default of 1 gives MCK = HCLK.
+
+endmenu # Clocks
+
+endif # SOC_SERIES_SAMRH7X

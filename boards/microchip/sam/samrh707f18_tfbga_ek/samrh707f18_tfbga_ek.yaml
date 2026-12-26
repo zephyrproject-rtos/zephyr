@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 CisLunar Industries
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: samrh707f18_tfbga_ek
+name: SAMRH707F18-TFBGA-EK
+type: mcu
+arch: arm
+toolchain:
+  - zephyr
+  - gnuarmemb
+ram: 128
+flash: 128
+supported:
+  - gpio
+  - uart
+vendor: microchip
