@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+
+common:
+  tags:
+    - kernel
+    - sched
+  platform_allow:
+    - qemu_x86_64
+tests:
+  kernel.sched.cbs.simple:
+    extra_configs:
+      - CONFIG_SCHED_SIMPLE=y
+  kernel.sched.cbs.scalable:
+    extra_configs:
+      - CONFIG_SCHED_SCALABLE=y
