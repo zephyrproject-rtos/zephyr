@@ -18,6 +18,7 @@
 		zephyr,sram = &sram0;
 		zephyr,console = &uart_ao;
 		zephyr,shell-uart = &uart_ao;
+		zephyr,entropy = &rng;
 	};
 
 	/* The on-demand policy checks load thresholds in descending order. */
@@ -53,6 +54,10 @@
 		reg = <0x0 0x08000000 0x0 DT_SIZE_M(64)>;
 		device_type = "memory";
 	};
+};
+
+&rng {
+	status = "okay";
 };
 
 &uart_ao {
