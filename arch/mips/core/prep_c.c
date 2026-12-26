@@ -15,19 +15,69 @@
 #include <zephyr/arch/common/xip.h>
 #include <zephyr/arch/common/init.h>
 
+#include <mips/mipsregs.h>
+
+#define EXC_VECTOR_OFFSET 0x180U
+#define EXC_VECTOR_SIZE   0x80U
+
+/* Line size from a CP0 Config1 field: 0 means no cache, otherwise 2 << n bytes */
+static size_t cache_line_size(uint32_t field)
+{
+	return (field == 0U) ? 0U : ((size_t)2U << field);
+}
+
+static void dcache_flush_range(uintptr_t start, uintptr_t end)
+{
+	uint32_t config1 = read_c0_config1();
+	size_t line = cache_line_size((config1 & CONF1_DL_MASK) >> CONF1_DL_SHIFT);
+
+	if (line == 0U) {
+		return;
+	}
+
+	for (uintptr_t addr = ROUND_DOWN(start, line); addr < end; addr += line) {
+		mips_cache_op(CACHE_HIT_WRITEBACK_INV_D, addr);
+	}
+
+	mips_sync();
+}
+
+static void icache_invalidate_range(uintptr_t start, uintptr_t end)
+{
+	uint32_t config1 = read_c0_config1();
+	size_t line = cache_line_size((config1 & CONF1_IL_MASK) >> CONF1_IL_SHIFT);
+
+	if (line == 0U) {
+		return;
+	}
+
+	for (uintptr_t addr = ROUND_DOWN(start, line); addr < end; addr += line) {
+		mips_cache_op(CACHE_HIT_INVALIDATE_I, addr);
+	}
+
+	mips_sync();
+}
+
 static void interrupt_init(void)
 {
 	extern char __isr_vec[];
 	extern uint32_t mips_cp0_status_int_mask;
-	unsigned long ebase;
+	uintptr_t vector;
 
 	irq_lock();
 
 	mips_cp0_status_int_mask = 0;
 
-	ebase = 0x80000000;
+	vector = 0x80000000U + EXC_VECTOR_OFFSET;
 
-	memcpy((void *)(ebase + 0x180), __isr_vec, 0x80);
+	memcpy((void *)vector, __isr_vec, EXC_VECTOR_SIZE);
+
+	/*
+	 * The vector was written through the data cache but is fetched
+	 * through the instruction cache.
+	 */
+	dcache_flush_range(vector, vector + EXC_VECTOR_SIZE);
+	icache_invalidate_range(vector, vector + EXC_VECTOR_SIZE);
 
 	/*
 	 * Disable boot exception vector in BOOTROM,
