@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <zephyr/irq_offload.h>
+
 #include "test_sched.h"
 #define THREADS_NUM     3
 #define DURATION	K_MSEC(1)
@@ -444,6 +446,201 @@ ZTEST(threads_scheduling, test_unlock_nested_sched_lock)
 
 	/* restore environment */
 	teardown_threads();
+}
+
+static void halt_waiter_entry(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p3);
+
+	(void)k_sem_take(p1, K_FOREVER);
+	*(bool *)p2 = true;
+}
+
+static void halt_bystander_entry(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	k_sleep(K_FOREVER);
+}
+
+static void halt_interrupt(const void *arg)
+{
+	ARG_UNUSED(arg);
+}
+
+/* A thread that the scheduler must not switch out makes a higher priority
+ * thread ready, halts a third thread and is interrupted. The higher priority
+ * thread runs only once the caller lets it.
+ */
+static void check_halt_keeps_cpu(bool lock, bool abort)
+{
+	static struct k_sem sem;
+	static bool waiter_ran;
+	int prio = lock ? K_PRIO_PREEMPT(5) : K_PRIO_COOP(5);
+	bool preempted;
+	bool released;
+
+	old_prio = k_thread_priority_get(k_current_get());
+	k_thread_priority_set(k_current_get(), prio);
+	k_sem_init(&sem, 0, 1);
+	waiter_ran = false;
+
+	k_thread_create(&tthread[0], tstacks[0], STACK_SIZE, halt_waiter_entry, &sem, &waiter_ran,
+			NULL, prio - 1, 0, K_NO_WAIT);
+	k_thread_create(&tthread[1], tstacks[1], STACK_SIZE, halt_bystander_entry, NULL, NULL, NULL,
+			prio + 1, 0, K_NO_WAIT);
+	/* let both threads block */
+	k_msleep(10);
+
+	if (lock) {
+		k_sched_lock();
+	}
+	k_sem_give(&sem);
+
+	if (abort) {
+		k_thread_abort(&tthread[1]);
+	} else {
+		k_thread_suspend(&tthread[1]);
+	}
+	/* an interrupt ends with a pass through the scheduler */
+	irq_offload(halt_interrupt, NULL);
+	preempted = waiter_ran;
+
+	if (lock) {
+		k_sched_unlock();
+	} else {
+		k_yield();
+	}
+	released = waiter_ran;
+
+	/* restore environment */
+	k_thread_abort(&tthread[0]);
+	k_thread_abort(&tthread[1]);
+	k_thread_priority_set(k_current_get(), old_prio);
+
+	zassert_false(preempted, "a higher priority thread ran after %s",
+		      abort ? "k_thread_abort()" : "k_thread_suspend()");
+	zassert_true(released, "the higher priority thread did not run");
+}
+
+/**
+ * @brief Verify that suspending another thread keeps the scheduler locked.
+ *
+ * @details
+ * A thread that holds the scheduler lock keeps its CPU when a higher
+ * priority thread becomes ready. Suspending a third thread must not end that:
+ * the lock still applies at the next interrupt.
+ *
+ * Test steps:
+ * - Create a higher priority thread that waits for a semaphore, and a lower
+ *   priority thread.
+ * - Lock the scheduler and give the semaphore.
+ * - Suspend the lower priority thread and take an interrupt.
+ * - Unlock the scheduler.
+ *
+ * Expected result:
+ * - The higher priority thread does not run before k_sched_unlock(), and runs
+ *   after it.
+ *
+ * @see k_sched_lock()
+ * @see k_sched_unlock()
+ * @see k_thread_suspend()
+ *
+ * @ingroup tests_kernel_sched
+ */
+ZTEST(threads_scheduling_1cpu, test_sched_lock_kept_on_suspend_other_thread)
+{
+	check_halt_keeps_cpu(true, false);
+}
+
+/**
+ * @brief Verify that aborting another thread keeps the scheduler locked.
+ *
+ * @details
+ * A thread that holds the scheduler lock keeps its CPU when a higher
+ * priority thread becomes ready. Aborting a third thread must not end that:
+ * the lock still applies at the next interrupt.
+ *
+ * Test steps:
+ * - Create a higher priority thread that waits for a semaphore, and a lower
+ *   priority thread.
+ * - Lock the scheduler and give the semaphore.
+ * - Abort the lower priority thread and take an interrupt.
+ * - Unlock the scheduler.
+ *
+ * Expected result:
+ * - The higher priority thread does not run before k_sched_unlock(), and runs
+ *   after it.
+ *
+ * @see k_sched_lock()
+ * @see k_sched_unlock()
+ * @see k_thread_abort()
+ *
+ * @ingroup tests_kernel_sched
+ */
+ZTEST(threads_scheduling_1cpu, test_sched_lock_kept_on_abort_other_thread)
+{
+	check_halt_keeps_cpu(true, true);
+}
+
+/**
+ * @brief Verify that suspending another thread does not preempt a cooperative thread.
+ *
+ * @details
+ * A cooperative thread keeps its CPU when a higher priority thread becomes
+ * ready. Suspending a third thread must not end that: the thread is not
+ * switched out at the next interrupt.
+ *
+ * Test steps:
+ * - Create a higher priority thread that waits for a semaphore, and a lower
+ *   priority thread.
+ * - Give the semaphore from a cooperative thread.
+ * - Suspend the lower priority thread and take an interrupt.
+ * - Yield.
+ *
+ * Expected result:
+ * - The higher priority thread does not run before k_yield(), and runs
+ *   after it.
+ *
+ * @see k_thread_suspend()
+ * @see k_yield()
+ *
+ * @ingroup tests_kernel_sched
+ */
+ZTEST(threads_scheduling_1cpu, test_sched_coop_kept_on_suspend_other_thread)
+{
+	check_halt_keeps_cpu(false, false);
+}
+
+/**
+ * @brief Verify that aborting another thread does not preempt a cooperative thread.
+ *
+ * @details
+ * A cooperative thread keeps its CPU when a higher priority thread becomes
+ * ready. Aborting a third thread must not end that: the thread is not
+ * switched out at the next interrupt.
+ *
+ * Test steps:
+ * - Create a higher priority thread that waits for a semaphore, and a lower
+ *   priority thread.
+ * - Give the semaphore from a cooperative thread.
+ * - Abort the lower priority thread and take an interrupt.
+ * - Yield.
+ *
+ * Expected result:
+ * - The higher priority thread does not run before k_yield(), and runs
+ *   after it.
+ *
+ * @see k_thread_abort()
+ * @see k_yield()
+ *
+ * @ingroup tests_kernel_sched
+ */
+ZTEST(threads_scheduling_1cpu, test_sched_coop_kept_on_abort_other_thread)
+{
+	check_halt_keeps_cpu(false, true);
 }
 
 /**
