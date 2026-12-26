@@ -95,7 +95,7 @@
 };
 
 &hfxt {
-	clock-frequency = <DT_FREQ_M(48)>;
+	clock-frequency = <DT_FREQ_M(40)>;
 	ti,xtal-startup-delay-us = <500>;
 };
 
