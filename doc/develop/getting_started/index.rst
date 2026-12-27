@@ -182,7 +182,16 @@ The current minimum required versions for the main dependencies are:
 
       .. note::
 
-         You may need to add the 7zip installation folder to your ``PATH``.
+         The Zephyr SDK installation requires 7-Zip on your ``PATH``. Otherwise,
+         ``west sdk install`` fails with an error saying that ``7z`` is
+         required. To check that it can be found, run ``where.exe 7z`` in a new
+         terminal window.
+
+         If it is not found, open :guilabel:`Edit the system environment
+         variables` from the Start menu, click :guilabel:`Environment Variables`
+         and add the 7-Zip installation folder (``C:\Program Files\7-Zip`` by
+         default) to the ``Path`` user variable. Then open a new terminal window
+         for the change to take effect.
 
 
 .. _winget: https://learn.microsoft.com/en-us/windows/package-manager/
