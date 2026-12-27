@@ -148,7 +148,9 @@ System Clock
 LoRa-E5 Development board System Clock could be driven by the low-power
 internal(MSI), High-speed internal(HSI) or High-speed external(HSE) oscillator,
 as well as main PLL clock.
-By default System clock is driven by the MSI clock at 48MHz.
+By default System clock is driven by the MSI clock at 48MHz, which is calibrated
+against the 32.768 kHz LSE crystal. The LSE also clocks the low-power timer
+LPTIM1, the system timer when power management is enabled.
 
 
 Programming and Debugging

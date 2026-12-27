@@ -84,7 +84,11 @@
 
 &lptim1 {
 	clocks = <&rcc STM32_CLOCK(APB1, 31)>,
-		 <&rcc STM32_SRC_LSI LPTIM1_SEL(1)>;
+		 <&rcc STM32_SRC_LSE LPTIM1_SEL(3)>;
+	status = "okay";
+};
+
+&clk_lse {
 	status = "okay";
 };
 
@@ -94,6 +98,8 @@
 
 &clk_msi {
 	msi-range = <11>;
+	/* Trimmed by the hardware against the LSE crystal */
+	msi-pll-mode;
 	status = "okay";
 };
 
