@@ -40,6 +40,7 @@ config ETH_WCH_HW_CHECKSUM
 
 config ETH_WCH_MULTICAST_FILTER
 	bool "Multicast hash filter support"
+	default y if ETH_MULTICAST_FILTER
 	select CRC
 	help
 	  Enable support for multicast hash filtering in the MAC.

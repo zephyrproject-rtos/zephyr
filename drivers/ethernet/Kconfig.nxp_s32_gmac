@@ -89,6 +89,7 @@ config ETH_NXP_S32_LOOPBACK
 
 config ETH_NXP_S32_MULTICAST_FILTER
 	bool "Multicast destination address filtering"
+	default y if ETH_MULTICAST_FILTER
 	help
 	  Enable support for multicast destination address filtering in the MAC.
 	  MAC performs imperfect filtering using a 64-bit hash table. The upper
