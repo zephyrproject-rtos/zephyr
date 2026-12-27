@@ -7,6 +7,7 @@
 #include <zephyr/ztest.h>
 #include <zephyr/usb/usbd.h>
 #include <zephyr/usb/usbh.h>
+#include <zephyr/usb/class/usbd_dfu.h>
 
 #include <usbh_ch9.h>
 #include <usbh_device.h>
@@ -573,3 +574,52 @@ static void usb_test_shutdown(void *f)
 }
 
 ZTEST_SUITE(device_next, NULL, usb_test_enable, NULL, NULL, usb_test_shutdown);
+
+/* An image whose name is a string that the class adds itself */
+USBD_DFU_DEFINE_IMG(test_image, "Test image", NULL, NULL, NULL, NULL);
+
+static void add_test_config(const enum usbd_speed speed, struct usbd_config_node *const cfg_nd)
+{
+	int err;
+
+	err = usbd_add_configuration(&test_usbd, speed, cfg_nd);
+	zassert_equal(err, 0, "Failed to add configuration (%d)", err);
+
+	err = usbd_register_class(&test_usbd, "dfu_dfu", speed, 1);
+	zassert_equal(err, 0, "Failed to register dfu_dfu class (%d)", err);
+}
+
+/* Strings that a class adds have to be there again after a shutdown */
+ZTEST(device_next_reinit, test_class_string)
+{
+	int err;
+
+	for (int i = 0; i < 2; i++) {
+		err = usbd_add_descriptor(&test_usbd, &test_lang);
+		zassert_equal(err, 0, "Failed to add descriptor (%d)", err);
+
+		err = usbd_add_descriptor(&test_usbd, &test_lang);
+		zassert_equal(err, 0, "Failed to add descriptor again (%d)", err);
+
+		if (USBD_SUPPORTS_HIGH_SPEED &&
+		    usbd_caps_speed(&test_usbd) == USBD_SPEED_HS) {
+			add_test_config(USBD_SPEED_HS, &test_hs_config);
+		}
+
+		add_test_config(USBD_SPEED_FS, &test_fs_config);
+
+		err = usbd_init(&test_usbd);
+		zassert_equal(err, 0, "Failed to initialize device support (%d)", err);
+
+		zassert_not_equal(usbd_str_desc_get_idx(&usbd_dfu_str_test_image), 0,
+				  "No string after init %d", i + 1);
+		zassert_equal(usbd_dfu_iface_test_image.iInterface,
+			      usbd_str_desc_get_idx(&usbd_dfu_str_test_image),
+			      "Wrong string index after init %d", i + 1);
+
+		err = usbd_shutdown(&test_usbd);
+		zassert_equal(err, 0, "Failed to shutdown device support (%d)", err);
+	}
+}
+
+ZTEST_SUITE(device_next_reinit, NULL, NULL, NULL, NULL, NULL);
