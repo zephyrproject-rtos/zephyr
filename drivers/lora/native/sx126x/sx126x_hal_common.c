@@ -24,6 +24,9 @@ LOG_MODULE_REGISTER(sx126x_hal_common, CONFIG_LORA_LOG_LEVEL);
  */
 #define SX126X_BUSY_SPIN_US 500U
 
+/* NSS must be low for this long to wake the radio (RM0461 4.7.2) */
+#define SX126X_WAKE_NSS_US 20U
+
 static int spi_transfer(const struct spi_dt_spec *spi,
 			const uint8_t *hdr, size_t hdr_len,
 			uint8_t *data, size_t data_len, bool read)
@@ -111,14 +114,17 @@ int sx126x_hal_configure_gpio(const struct gpio_dt_spec *gpio,
 int sx126x_hal_wakeup(const struct device *dev)
 {
 	const struct sx126x_hal_config *config = dev->config;
-	uint8_t buf[2] = { SX126X_CMD_GET_STATUS, 0x00 };
-	struct spi_buf tx_buf = {
-		.buf = buf,
-		.len = sizeof(buf),
+	uint8_t opcode = SX126X_CMD_GET_STATUS;
+	/* Bytes that keep NSS low for long enough at the fastest clock the bus may use */
+	size_t len = DIV_ROUND_UP((config->spi.config.frequency / 1000U) * SX126X_WAKE_NSS_US,
+				  1000U * BITS_PER_BYTE);
+	struct spi_buf tx_bufs[] = {
+		{ .buf = &opcode, .len = sizeof(opcode) },
+		{ .buf = NULL, .len = MAX(len, 2U) - sizeof(opcode) },
 	};
 	struct spi_buf_set tx_set = {
-		.buffers = &tx_buf,
-		.count = 1,
+		.buffers = tx_bufs,
+		.count = ARRAY_SIZE(tx_bufs),
 	};
 	int ret;
 
@@ -126,7 +132,8 @@ int sx126x_hal_wakeup(const struct device *dev)
 	 * Send a write-only GET_STATUS command. The NSS falling edge wakes
 	 * the chip from sleep. Use spi_write_dt() (TX-only) rather than
 	 * spi_transceive_dt() because the chip's SDO line is undefined
-	 * during sleep mode.
+	 * during sleep mode. The bytes that follow the opcode only make the
+	 * transfer last.
 	 */
 	ret = spi_write_dt(&config->spi, &tx_set);
 	if (ret < 0) {
