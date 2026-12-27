@@ -13,3 +13,6 @@ family:
       - name: rv1106
         socs:
           - name: rv1106
+            cpuclusters:
+              - name: ca7
+              - name: scr1

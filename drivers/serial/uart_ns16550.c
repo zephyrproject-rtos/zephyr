@@ -85,6 +85,11 @@ LOG_MODULE_REGISTER(uart_ns16550, CONFIG_UART_LOG_LEVEL);
 #define UART_NS16550_IOPORT_ENABLED \
 	(DT_INST_FOREACH_STATUS_OKAY_VARGS(UART_NS16550_DT_PROP_IOMAPPED_HELPER, io_mapped, 0) 0)
 
+#define UART_NS16550_DT_HAS_APB_CLK(inst) DT_INST_CLOCKS_HAS_NAME(inst, apb_pclk) ||
+
+#define UART_NS16550_APB_CLK_ENABLED \
+	(DT_INST_FOREACH_STATUS_OKAY(UART_NS16550_DT_HAS_APB_CLK) 0)
+
 /* register definitions */
 
 #define REG_THR 0x00  /* Transmitter holding reg.       */
@@ -340,6 +345,20 @@ static void uart_ns16550_async_rx_timeout(struct k_work *work);
 static void uart_ns16550_async_tx_timeout(struct k_work *work);
 #endif
 
+/* Enable the bus before the baud clock and disable it last. */
+enum ns16550_clock_id {
+#if UART_NS16550_APB_CLK_ENABLED
+	NS16550_APB_CLK,
+#endif
+	NS16550_BAUD_CLK,
+	NS16550_NUM_CLOCKS,
+};
+
+struct ns16550_clock {
+	const struct device *dev;
+	clock_control_subsys_t subsys;
+};
+
 /** Device config structure */
 struct uart_ns16550_dev_config {
 	union {
@@ -347,8 +366,7 @@ struct uart_ns16550_dev_config {
 		uint32_t port;
 	};
 	uint32_t sys_clk_freq;
-	const struct device *clock_dev;
-	clock_control_subsys_t clock_subsys;
+	struct ns16550_clock clocks[NS16550_NUM_CLOCKS];
 #if defined(CONFIG_UART_INTERRUPT_DRIVEN) || defined(CONFIG_UART_ASYNC_API)
 	uart_irq_config_func_t	irq_config_func;
 #endif
@@ -379,6 +397,7 @@ struct uart_ns16550_dev_data {
 	DEVICE_MMIO_RAM;
 	struct uart_config uart_config;
 	struct k_spinlock lock;
+	uint32_t enabled_clocks;
 	uint8_t fifo_size;
 
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
@@ -651,6 +670,22 @@ static void set_baud_rate(const struct device *dev, uint32_t baud_rate, uint32_t
 	}
 }
 
+static int ns16550_baud_clock_rate(const struct uart_ns16550_dev_config *cfg, uint32_t *rate)
+{
+	const struct ns16550_clock *clk = &cfg->clocks[NS16550_BAUD_CLK];
+
+	if (cfg->sys_clk_freq != 0U) {
+		*rate = cfg->sys_clk_freq;
+		return 0;
+	}
+
+	if (clk->dev == NULL) {
+		return -EINVAL;
+	}
+
+	return clock_control_get_rate(clk->dev, clk->subsys, rate);
+}
+
 static int ns16550_configure(const struct device *dev, const struct uart_config *cfg,
 			     bool keep_ier)
 {
@@ -665,6 +700,11 @@ static int ns16550_configure(const struct device *dev, const struct uart_config 
 	int ret;
 
 	k_spinlock_key_t key = k_spin_lock(&dev_data->lock);
+
+	ret = ns16550_baud_clock_rate(dev_cfg, &pclk);
+	if (ret != 0) {
+		goto out;
+	}
 
 #if defined(CONFIG_PINCTRL)
 	if (dev_cfg->pincfg != NULL) {
@@ -697,30 +737,6 @@ static int ns16550_configure(const struct device *dev, const struct uart_config 
 		MDR1_MODE_SELECT_FIELD_SHIFT)) & MDR1_MODE_SELECT_FIELD_MASK));
 	ns16550_outbyte(dev_cfg, MDR1(dev), mdr);
 #endif
-	/*
-	 * set clock frequency from clock_frequency property if valid,
-	 * otherwise, get clock frequency from clock manager
-	 */
-	if (dev_cfg->sys_clk_freq != 0U) {
-		pclk = dev_cfg->sys_clk_freq;
-	} else {
-		if (!device_is_ready(dev_cfg->clock_dev)) {
-			ret = -EINVAL;
-			goto out;
-		}
-
-		ret = clock_control_on(dev_cfg->clock_dev, dev_cfg->clock_subsys);
-		if (ret != 0 && ret != -EALREADY && ret != -ENOSYS) {
-			goto out;
-		}
-
-		if (clock_control_get_rate(dev_cfg->clock_dev,
-					   dev_cfg->clock_subsys,
-					   &pclk) != 0) {
-			ret = -EINVAL;
-			goto out;
-		}
-	}
 
 	if (keep_ier) {
 		ier = ns16550_inbyte(dev_cfg, IER(dev));
@@ -911,35 +927,72 @@ static inline void async_timer_start(struct k_work_delayable *work, size_t timeo
 
 #endif
 
+static int ns16550_clocks_off(const struct uart_ns16550_dev_config *cfg, uint32_t *mask)
+{
+	for (int i = NS16550_NUM_CLOCKS - 1; i >= 0; i--) {
+		const struct ns16550_clock *clk = &cfg->clocks[i];
+
+		if (clk->dev != NULL && (*mask & BIT(i)) != 0U) {
+			int ret = clock_control_off(clk->dev, clk->subsys);
+
+			if (ret != 0 && ret != -EALREADY && ret != -ENOSYS) {
+				return ret;
+			}
+
+			*mask &= ~BIT(i);
+		}
+	}
+
+	return 0;
+}
+
 static int uart_ns16550_pm_action(const struct device *dev, enum pm_device_action action)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
-	const struct uart_ns16550_dev_config * const dev_cfg = dev->config;
+	const struct uart_ns16550_dev_config *dev_cfg = dev->config;
 	struct uart_ns16550_dev_data *data = dev->data;
-	struct uart_config *uart_cfg = &data->uart_config;
-	int ret = 0;
+	int ret;
 
 	switch (action) {
 	case PM_DEVICE_ACTION_RESUME:
-		break;
 	case PM_DEVICE_ACTION_SUSPEND:
-		break;
-	case PM_DEVICE_ACTION_TURN_ON:
-		return ns16550_configure(dev, uart_cfg, false);
+		return 0;
 	case PM_DEVICE_ACTION_TURN_OFF:
-		if (dev_cfg->clock_dev != NULL) {
-			ret = clock_control_off(dev_cfg->clock_dev, dev_cfg->clock_subsys);
-		}
-		if (ret != 0 && ret != -EALREADY && ret != -ENOSYS) {
-			return ret;
-		}
+		return ns16550_clocks_off(dev_cfg, &data->enabled_clocks);
+	case PM_DEVICE_ACTION_TURN_ON:
 		break;
 	default:
 		return -ENOTSUP;
 	}
 
-	return 0;
+	for (int i = 0; i < NS16550_NUM_CLOCKS; i++) {
+		const struct ns16550_clock *clk = &dev_cfg->clocks[i];
+
+		if (clk->dev == NULL) {
+			continue;
+		}
+		if (!device_is_ready(clk->dev)) {
+			ret = -ENODEV;
+			goto rollback;
+		}
+		ret = clock_control_on(clk->dev, clk->subsys);
+		if (ret == 0) {
+			data->enabled_clocks |= BIT(i);
+		} else if (ret != -EALREADY && ret != -ENOSYS) {
+			goto rollback;
+		}
+	}
+
+	ret = ns16550_configure(dev, &data->uart_config, false);
+	if (ret == 0) {
+		return 0;
+	}
+
+rollback:
+	ns16550_clocks_off(dev_cfg, &data->enabled_clocks);
+	/* PM treats -ENOTSUP as an optional, unimplemented power action. */
+	return ret == -ENOTSUP ? -EIO : ret;
 }
 
 /**
@@ -1620,16 +1673,11 @@ static int uart_ns16550_line_ctrl_set(const struct device *dev,
 	uint32_t mdc, chg, pclk = 0U;
 	k_spinlock_key_t key;
 
-	if (dev_cfg->sys_clk_freq != 0U) {
-		pclk = dev_cfg->sys_clk_freq;
-	} else {
-		if (device_is_ready(dev_cfg->clock_dev)) {
-			clock_control_get_rate(dev_cfg->clock_dev, dev_cfg->clock_subsys, &pclk);
-		}
-	}
-
 	switch (ctrl) {
 	case UART_LINE_CTRL_BAUD_RATE:
+		if (ns16550_baud_clock_rate(dev_cfg, &pclk) != 0) {
+			return -EINVAL;
+		}
 		set_baud_rate(dev, val, pclk);
 		return 0;
 
@@ -1652,9 +1700,10 @@ static int uart_ns16550_line_ctrl_set(const struct device *dev,
 		ns16550_outbyte(dev_cfg, MDC(dev), mdc);
 		k_spin_unlock(&data->lock, key);
 		return 0;
-	}
 
-	return -ENOTSUP;
+	default:
+		return -ENOTSUP;
+	}
 }
 
 #endif /* CONFIG_UART_NS16550_LINE_CTRL */
@@ -2212,18 +2261,40 @@ static DEVICE_API(uart, uart_ns16550_driver_api) = {
 #endif /* CONFIG_UART_ASYNC_API */
 
 
+/* Fixed clocks need no gating and may have no clock control device. */
+#define NS16550_CLOCK(slot, node, id) \
+	IF_DISABLED(DT_NODE_HAS_COMPAT(node, fixed_clock), \
+		(.clocks[slot] = { \
+			.dev = DEVICE_DT_GET(node), \
+			.subsys = (clock_control_subsys_t)(id), \
+		},))
+
+#define NS16550_APB_CONFIG(n) \
+	IF_ENABLED(DT_INST_CLOCKS_HAS_NAME(n, apb_pclk), \
+		(NS16550_CLOCK(NS16550_APB_CLK, DT_INST_CLOCKS_CTLR_BY_NAME(n, apb_pclk), \
+			       DT_INST_CLOCKS_CELL_BY_NAME(n, apb_pclk, clkid))))
+
+/* An explicit UART frequency overrides the rate, but named clocks still need gating. */
+#define NS16550_BAUD_CLOCK(n, node, id) \
+	.sys_clk_freq = DT_INST_PROP_OR(n, clock_frequency, \
+				       COND_CODE_1(DT_NODE_HAS_COMPAT(node, fixed_clock), \
+						   (DT_PROP(node, clock_frequency)), (0U))), \
+	NS16550_CLOCK(NS16550_BAUD_CLK, node, id)
+
+#define NS16550_LEGACY_BAUD_CONFIG(n) \
+	COND_CODE_1(DT_INST_NODE_HAS_PROP(n, clock_frequency), \
+		(.sys_clk_freq = DT_INST_PROP(n, clock_frequency),), \
+		(NS16550_BAUD_CLOCK(n, DT_INST_CLOCKS_CTLR(n), DT_INST_CLOCKS_CELL(n, clkid))))
+
+#define NS16550_BAUD_CONFIG(n) \
+	COND_CODE_1(DT_INST_CLOCKS_HAS_NAME(n, baudclk), \
+		(NS16550_BAUD_CLOCK(n, DT_INST_CLOCKS_CTLR_BY_NAME(n, baudclk), \
+				    DT_INST_CLOCKS_CELL_BY_NAME(n, baudclk, clkid))), \
+		(NS16550_LEGACY_BAUD_CONFIG(n)))
+
 #define UART_NS16550_COMMON_DEV_CFG_INITIALIZER(n)                                   \
-		COND_CODE_1(DT_INST_NODE_HAS_PROP(n, clock_frequency), (             \
-				.sys_clk_freq = DT_INST_PROP(n, clock_frequency),    \
-				.clock_dev = NULL,                                   \
-				.clock_subsys = NULL,                                \
-			), (                                                         \
-				.sys_clk_freq = 0,                                   \
-				.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n)),  \
-				.clock_subsys = (clock_control_subsys_t) DT_INST_PHA(\
-								n, clocks, clkid),   \
-			)                                                            \
-		)                                                                    \
+		NS16550_APB_CONFIG(n)                                                \
+		NS16550_BAUD_CONFIG(n)                                               \
 		IF_ENABLED(DT_INST_NODE_HAS_PROP(n, pcp),                            \
 			(.pcp = DT_INST_PROP_OR(n, pcp, 0),))                        \
 		.reg_interval = (1 << DT_INST_PROP(n, reg_shift)),                   \
@@ -2291,6 +2362,10 @@ static DEVICE_API(uart, uart_ns16550_driver_api) = {
 	UART_NS16550_PCIE_IRQ_FUNC_DEFINE(n)
 
 #define UART_NS16550_DEVICE_INIT(n)                                                  \
+	BUILD_ASSERT(!DT_INST_CLOCKS_HAS_NAME(n, apb_pclk) ||                        \
+		     DT_INST_CLOCKS_HAS_NAME(n, baudclk) ||                          \
+		     DT_INST_NODE_HAS_PROP(n, clock_frequency),                      \
+		     "apb_pclk requires baudclk or clock-frequency");                \
 	COND_CODE_1(DT_INST_ON_BUS(n, pcie),                                         \
 		    (UART_NS16550_DEVICE_PCIE_INIT(n)),                              \
 		    (UART_NS16550_DEVICE_IO_MMIO_INIT(n)))

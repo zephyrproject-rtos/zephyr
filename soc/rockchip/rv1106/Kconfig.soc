@@ -14,3 +14,11 @@ config SOC
 
 config SOC_SERIES
 	default "rv1106" if SOC_SERIES_RV1106
+
+config SOC_RV1106_CA7
+	bool
+	select SOC_RV1106
+
+config SOC_RV1106_SCR1
+	bool
+	select SOC_RV1106

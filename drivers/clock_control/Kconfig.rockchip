@@ -7,3 +7,10 @@ config CLOCK_CONTROL_ROCKCHIP_RK3588
 	depends on DT_HAS_ROCKCHIP_RK3588_CRU_CLK_ENABLED
 	help
 	  Enable clock control for the Rockchip RK3588 CRU.
+
+config CLOCK_CONTROL_ROCKCHIP_RV1106
+	bool "Rockchip RV1106 CRU clock controller"
+	default y
+	depends on DT_HAS_ROCKCHIP_RV1106_CRU_ENABLED
+	help
+	  Enable the UART and interrupt multiplexer clocks on Rockchip RV1106.

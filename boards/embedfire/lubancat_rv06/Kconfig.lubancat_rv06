@@ -1,0 +1,5 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config BOARD_LUBANCAT_RV06
+	select SOC_RV1106_SCR1 if BOARD_LUBANCAT_RV06_RV1106_SCR1

@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Rockchip RV1106 Clock and Reset Unit. Clock IDs are defined in
+  include/zephyr/dt-bindings/clock/rv1106-cru.h.
+
+compatible: "rockchip,rv1106-cru"
+
+include: [clock-controller.yaml, base.yaml]
+
+properties:
+  reg:
+    required: true
+
+  rockchip,assigned-clocks:
+    type: phandle-array
+    specifier-space: clock
+    description: Peripheral clocks owned by this core to configure at startup.
+
+  rockchip,assigned-clock-rates:
+    type: array
+    description: Initial rates in Hz for rockchip,assigned-clocks. Zero keeps the current rate.
+
+  "#clock-cells":
+    const: 1
+
+clock-cells:
+  - clkid

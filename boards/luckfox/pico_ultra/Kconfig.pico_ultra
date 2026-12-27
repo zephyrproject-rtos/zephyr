@@ -2,4 +2,4 @@
 # SPDX-License-Identifier: Apache-2.0
 
 config BOARD_PICO_ULTRA
-	select SOC_RV1106
+	select SOC_RV1106_CA7 if BOARD_PICO_ULTRA_RV1106_CA7

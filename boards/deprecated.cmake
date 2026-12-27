@@ -142,3 +142,9 @@ set(rak11720/apollo3_blue_DEPRECATED
 set(rak11720_DEPRECATED
     rak11722
 )
+set(pico_ultra_DEPRECATED
+    pico_ultra/rv1106/ca7
+)
+set(pico_ultra/rv1106_DEPRECATED
+    pico_ultra/rv1106/ca7
+)

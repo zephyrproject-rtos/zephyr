@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright (C) 2023, Syntacore Ltd.
+# SPDX-License-Identifier: Apache-2.0
+# Adapted for devicetree selection and privileged RISC-V interrupt handling.
+
+config SCR_IPIC
+	bool "Syntacore Integrated Programmable Interrupt Controller"
+	default y
+	depends on DT_HAS_RISCV_SCR_IPIC_ENABLED
+	depends on RISCV && !RISCV_S_MODE && !SMP
+	select MULTI_LEVEL_INTERRUPTS
+	select 2ND_LEVEL_INTERRUPTS
+	help
+	  Enable the CSR-based external interrupt controller on Syntacore cores.
