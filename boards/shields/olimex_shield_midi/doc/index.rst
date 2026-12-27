@@ -18,6 +18,9 @@ keyboard (with buttons and serial resistors) making it ideal for drums projects.
 * 5 Piezzo sensors for drum implementation
 * Keyboard for piano implementation
 * Works with both 3.3V and 5V Arduino-like boards
+  (note that MIDI OUT uses 220 Ω resistors ``R6``, ``R7`` with an
+  unbuffered TXD pin, which may not reliably drive the 5 mA MIDI
+  current loop on 3.3 V boards)
 
 More information on the `SHIELD-MIDI website`_.
 
