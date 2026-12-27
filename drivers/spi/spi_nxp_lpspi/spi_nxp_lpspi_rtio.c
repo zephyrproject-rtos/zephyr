@@ -664,10 +664,13 @@ static void lpspi_rtio_iodev_start(const struct device *dev)
 
 #ifdef CONFIG_SPI_NXP_LPSPI_RTIO_DMA
 #ifdef CONFIG_SPI_NXP_LPSPI_RTIO_DMA_THRESHOLD
-	if (lpspi_data->total.words_to_clock > CONFIG_SPI_NXP_LPSPI_RTIO_DMA_THRESHOLD) {
+	const uint32_t dma_threshold = CONFIG_SPI_NXP_LPSPI_RTIO_DMA_THRESHOLD;
 #else
-	if (lpspi_data->total.words_to_clock > config->rx_fifo_size) {
+	const uint32_t dma_threshold = config->rx_fifo_size;
 #endif
+
+	if (lpspi_data->dma_tx.dma_dev != NULL && lpspi_data->dma_rx.dma_dev != NULL &&
+	    lpspi_data->total.words_to_clock > dma_threshold) {
 		base->FCR = LPSPI_FCR_TXWATER(0) | LPSPI_FCR_RXWATER(0);
 		base->IER = 0;
 		base->CR = LPSPI_CR_MEN_MASK;
