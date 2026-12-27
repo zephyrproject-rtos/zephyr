@@ -252,13 +252,20 @@ int k_mem_domain_add_partition(struct k_mem_domain *domain,
 		return -EINVAL;
 	}
 
+	key = k_spin_lock(&z_mem_domain_lock);
+
+	/* Check for an overlap with the lock held, so that the partitions of
+	 * the domain cannot change between the check and the addition.
+	 */
 	CHECKIF(!check_add_partition(domain, part)) {
 		LOG_ERR("invalid partition %p", part);
-		return -EINVAL;
+		ret = -EINVAL;
+		goto unlock_out;
 	}
 
-	key = k_spin_lock(&z_mem_domain_lock);
 	ret = add_partition_locked(domain, part);
+
+unlock_out:
 	k_spin_unlock(&z_mem_domain_lock, key);
 	return ret;
 }
