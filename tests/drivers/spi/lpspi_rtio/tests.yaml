@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - drivers
+    - spi
+    - rtio
+  platform_allow: frdm_mcxw70/mcxw70ac
+  integration_platforms:
+    - frdm_mcxw70/mcxw70ac
+tests:
+  drivers.spi.lpspi_rtio.irq: {}

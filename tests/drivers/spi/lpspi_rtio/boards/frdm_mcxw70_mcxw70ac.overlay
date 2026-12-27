@@ -1,0 +1,21 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&pinctrl {
+	lpspi2_loopback: lpspi2-loopback {
+		group0 {
+			pinmux = <LPSPI2_SOUT_PTA2>;
+			drive-strength = "low";
+			slew-rate = "fast";
+		};
+	};
+};
+
+&lpspi_2 {
+	pinctrl-0 = <&lpspi2_loopback>;
+	pinctrl-names = "default";
+	data-pin-config = "sdo-in,sdo-out";
+	status = "okay";
+};

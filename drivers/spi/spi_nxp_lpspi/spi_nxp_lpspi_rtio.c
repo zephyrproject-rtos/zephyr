@@ -1,5 +1,5 @@
 /*
- * Copyright 2024-2025 NXP
+ * Copyright 2024-2026 NXP
  * Copyright 2025 Croxel, Inc.
  * Copyright 2025 CogniPilot Foundation
  *
@@ -64,6 +64,7 @@ struct lpspi_driver_data {
 	} rx_curr;
 	uint32_t word_size_bytes;
 	uint32_t tcr_cmd;
+	bool tx_end_pending;
 #ifdef CONFIG_SPI_NXP_LPSPI_RTIO_DMA
 	struct spi_dma_stream dma_rx;
 	struct spi_dma_stream dma_tx;
@@ -232,6 +233,16 @@ static inline void lpspi_rtio_fill_tx_fifo_nop(LPSPI_Type *base, size_t fill_len
 	}
 }
 
+static inline void lpspi_rtio_try_queue_end_cmd(LPSPI_Type *base, const struct lpspi_config *config,
+					       struct lpspi_driver_data *lpspi_data)
+{
+	/* TCR shares the TX FIFO with TDR. Retry via TDIE if the FIFO is full. */
+	lpspi_data->tx_end_pending = tx_fifo_cur_len(base) >= config->tx_fifo_size;
+	if (!lpspi_data->tx_end_pending) {
+		base->TCR = lpspi_data->tcr_cmd & ~(LPSPI_TCR_CONT_MASK | LPSPI_TCR_CONTC_MASK);
+	}
+}
+
 /* handles refilling the TX fifo from empty */
 static inline bool lpspi_rtio_next_tx_fill(const struct device *dev)
 {
@@ -279,12 +290,7 @@ static inline bool lpspi_rtio_next_tx_fill(const struct device *dev)
 	}
 
 	if (lpspi_data->total.words_clocked_tx >= lpspi_data->total.words_to_clock) {
-		/* End the continuous transfer with a command composed from the
-		 * cached start command. A read-modify-write here can sample TCR
-		 * while it is being loaded from the FIFO and queue a corrupted
-		 * command word (see LPSPI_GetTcr() and ERR050606).
-		 */
-		base->TCR = lpspi_data->tcr_cmd & ~(LPSPI_TCR_CONT_MASK | LPSPI_TCR_CONTC_MASK);
+		lpspi_rtio_try_queue_end_cmd(base, config, lpspi_data);
 	}
 
 	return true;
@@ -552,10 +558,14 @@ static void lpspi_isr(const struct device *dev)
 		}
 	}
 
-	if (lpspi_data->total.words_to_clock != lpspi_data->total.words_clocked_tx) {
-		if (lpspi_rtio_next_tx_fill(dev)) {
+	if (lpspi_data->tx_end_pending) {
+		lpspi_rtio_try_queue_end_cmd(base, config, lpspi_data);
+		if (lpspi_data->tx_end_pending) {
 			irq_enable |= LPSPI_IER_TDIE_MASK;
 		}
+	} else if (lpspi_data->total.words_to_clock != lpspi_data->total.words_clocked_tx &&
+		   lpspi_rtio_next_tx_fill(dev)) {
+		irq_enable |= LPSPI_IER_TDIE_MASK;
 	}
 
 	if (status_flags & LPSPI_SR_TCF_MASK) {
@@ -594,8 +604,9 @@ static void lpspi_rtio_iodev_start(const struct device *dev)
 	struct lpspi_driver_data *lpspi_data = (struct lpspi_driver_data *)data->driver_data;
 	struct spi_rtio *rtio_ctx = lpspi_data->rtio_ctx;
 	struct rtio_sqe *sqe = &rtio_ctx->txn_head->sqe;
-	struct spi_dt_spec *spi_dt_spec = sqe->iodev->data;
-	struct spi_config *spi_cfg = &spi_dt_spec->config;
+	struct spi_dt_spec *spi_spec = sqe->iodev->data;
+	struct spi_config *spi_cfg = &spi_spec->config;
+	uint32_t irq_enable = LPSPI_IER_TCIE_MASK;
 	int ret = 0;
 
 	lpspi_data->word_size_bytes =
@@ -681,6 +692,7 @@ static void lpspi_rtio_iodev_start(const struct device *dev)
 	}
 
 	base->CR = LPSPI_CR_MEN_MASK;
+	lpspi_data->tx_end_pending = false;
 
 	if (lpspi_data->total.words_to_clock_rx == 0) {
 		/* Mask RX before the first data word is queued so no unread
@@ -702,10 +714,12 @@ static void lpspi_rtio_iodev_start(const struct device *dev)
 	}
 
 	if (lpspi_data->total.words_to_clock_rx > 0) {
-		base->IER = LPSPI_IER_RDIE_MASK | LPSPI_IER_TCIE_MASK;
-	} else {
-		base->IER = LPSPI_IER_TDIE_MASK | LPSPI_IER_TCIE_MASK;
+		irq_enable |= LPSPI_IER_RDIE_MASK;
 	}
+	if (lpspi_data->total.words_to_clock_rx == 0 || lpspi_data->tx_end_pending) {
+		irq_enable |= LPSPI_IER_TDIE_MASK;
+	}
+	base->IER = irq_enable;
 	return;
 
 lpspi_rtio_iodev_start_on_error:
