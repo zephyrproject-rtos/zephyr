@@ -354,7 +354,13 @@ int arch_irq_connect_dynamic(unsigned int irq, unsigned int priority,
 			     void (*routine)(const void *parameter),
 			     const void *parameter, uint32_t flags)
 {
-	z_isr_install(irq, routine, parameter);
+	int ret;
+
+	ret = z_isr_install(irq, routine, parameter);
+	if (ret != 0) {
+		return ret;
+	}
+
 	z_irq_priority_set(irq, priority, flags);
 	return irq;
 }
