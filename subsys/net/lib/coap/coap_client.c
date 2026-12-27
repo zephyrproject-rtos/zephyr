@@ -1791,6 +1791,34 @@ static int handle_response(struct coap_client *client, const struct net_sockaddr
 		}
 	}
 
+	/* Received echo option */
+	if (find_echo_option(response, &client->echo_option)) {
+		if (response_code != COAP_RESPONSE_CODE_UNAUTHORIZED) {
+			/* Send echo in next request */
+			client->send_echo = true;
+		} else if (response_type != COAP_TYPE_ACK &&
+			   internal_req->echo_challenge_id == (int32_t)response_id) {
+			/* The retry of an observation keeps its token, so a
+			 * challenge the server sends again still matches. It was
+			 * dropped above, unless it is remembered no more: the
+			 * request has answered it.
+			 */
+			return 0;
+		} else if (!awaits_response(internal_req)) {
+			/* With no request waiting there is nothing to retry, and
+			 * the challenge is an error response like any other.
+			 */
+		} else {
+			internal_req->echo_challenge_id =
+				(response_type != COAP_TYPE_ACK) ? (int32_t)response_id : -1;
+			ret = resend_with_echo(client, internal_req);
+			if (ret < 0) {
+				goto fail;
+			}
+			return 1;
+		}
+	}
+
 	if (!internal_req->request_ongoing) {
 		if (internal_req->is_observe) {
 			const struct net_sockaddr *rst_addr;

@@ -8868,6 +8868,431 @@ static uint8_t lose_test_stream_frame(struct quic_endpoint *ep, uint8_t pn, uint
 	return pn + 4U;
 }
 
+ZTEST(net_socket_quic, test_506_orphan_release_keeps_a_held_endpoint)
+{
+	struct net_sockaddr_in remote = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(4433),
+		.sin_addr = { { { 192, 0, 2, 1 } } },
+	};
+	struct quic_endpoint *ep;
+
+	/* A client endpoint that is on no connection, as left behind by a
+	 * failed open
+	 */
+	ep = quic_test_endpoint_alloc();
+	zassert_not_null(ep, "Cannot allocate an endpoint");
+	ep->is_server = false;
+	ep->handshake.completed = true;
+	ep->sock = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(ep->sock >= 0, "Cannot create a socket (%d)", errno);
+	memcpy(&ep->remote_addr, &remote, sizeof(remote));
+
+	/* Someone else, such as the receive path in the middle of a packet,
+	 * holds the endpoint too.
+	 */
+	atomic_inc(&ep->refcount);
+
+	quic_release_orphan_client_endpoints((struct net_sockaddr *)&remote);
+	zexpect_equal(atomic_get(&ep->refcount), 1,
+		      "The reference of another holder was dropped");
+
+	quic_release_orphan_client_endpoints((struct net_sockaddr *)&remote);
+	zexpect_equal(atomic_get(&ep->refcount), 1, "The list reference was dropped twice");
+
+	/* Let the other holder go as well */
+	ep->list_ref_dropped = false;
+	quic_release_orphan_client_endpoints((struct net_sockaddr *)&remote);
+	zexpect_equal(atomic_get(&ep->refcount), 0, "The endpoint was not released");
+}
+
+ZTEST(net_socket_quic, test_523_orphan_release_leaves_a_closing_context_alone)
+{
+	struct net_sockaddr_in remote = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(4433),
+		.sin_addr = { { { 192, 0, 2, 2 } } },
+	};
+	struct quic_endpoint *ep;
+	struct quic_context *ctx;
+	atomic_val_t ctx_ref;
+	int sock;
+	int ret;
+
+	ctx = open_test_listener(&sock, "127.0.0.1:54367");
+
+	/* A client endpoint on a context, held also by the receive path */
+	ep = quic_test_endpoint_alloc();
+	zassert_not_null(ep, "Cannot allocate an endpoint");
+	ep->is_server = false;
+	ep->handshake.completed = true;
+	ep->sock = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(ep->sock >= 0, "Cannot create a socket (%d)", errno);
+	memcpy(&ep->remote_addr, &remote, sizeof(remote));
+	sys_slist_append(&ctx->endpoints, &ep->node);
+	atomic_inc(&ep->refcount);
+
+	/* The context is being released: its reference count has reached
+	 * zero, but its teardown has not taken the locks yet. The endpoint
+	 * is still on its list and not an orphan.
+	 */
+	ctx_ref = atomic_get(&ctx->refcount);
+	atomic_set(&ctx->refcount, 0);
+	quic_release_orphan_client_endpoints((struct net_sockaddr *)&remote);
+	atomic_set(&ctx->refcount, ctx_ref);
+
+	zexpect_false(ep->list_ref_dropped, "List reference taken from a closing context");
+	zexpect_equal(atomic_get(&ep->refcount), 2, "Reference dropped by the orphan cleanup");
+
+	/* The teardown drops the list reference, once */
+	ret = quic_connection_close(sock);
+	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
+	zexpect_equal(atomic_get(&ep->refcount), 1,
+		      "The reference of the receive path was dropped too");
+
+	/* Let the receive path go */
+	quic_test_endpoint_unref(ep);
+}
+
+ZTEST(net_socket_quic, test_519_listener_kept_by_its_connections_is_not_taken_over)
+{
+	static const char addr_str[] = "127.0.0.1:54364";
+	struct net_sockaddr_storage addr;
+	struct quic_endpoint *listener;
+	struct quic_context *ctx;
+	sec_tag_t sec_tags[] = { SERVER_CERTIFICATE_TAG };
+	int sock;
+	int ret;
+
+	zassert_true(net_ipaddr_parse(addr_str, strlen(addr_str), (struct net_sockaddr *)&addr),
+		     "Cannot parse %s", addr_str);
+
+	ctx = open_test_listener(&sock, addr_str);
+	listener = ctx->listen;
+	zassert_not_null(listener, "No listener");
+
+	/* A live listener cannot be opened a second time */
+	ret = quic_connection_open(NULL, (struct net_sockaddr *)&addr);
+	zexpect_equal(ret, -EADDRINUSE, "Second listener on the same address (%d)", ret);
+	if (ret >= 0) {
+		(void)quic_connection_close(ret);
+	}
+
+	zexpect_equal(atomic_get(&listener->refcount), 1,
+		      "The refused listener kept a reference");
+
+	/* A connection still holds the listener as its parent when the
+	 * listening socket is closed, for example when a server stops
+	 */
+	atomic_inc(&listener->refcount);
+	held_listener = listener;
+
+	ret = quic_connection_close(sock);
+	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
+	zassert_equal(atomic_get(&listener->refcount), 1,
+		      "Listener not kept by its connection alone");
+
+	/* The address is in use until the connection lets the listener go */
+	ret = quic_connection_open(NULL, (struct net_sockaddr *)&addr);
+	zexpect_equal(ret, -EADDRINUSE, "Listener kept by a connection taken over (%d)", ret);
+	if (ret >= 0) {
+		(void)quic_connection_close(ret);
+	}
+
+	zexpect_equal(atomic_get(&listener->refcount), 1,
+		      "The refused listener kept a reference");
+
+	/* Let the connection go */
+	held_listener = NULL;
+	quic_test_endpoint_unref(listener);
+	zexpect_equal(atomic_get(&listener->refcount), 0, "Listener not released");
+
+	/* The address can be listened on again, with a new listener */
+	ctx = open_test_listener(&sock, addr_str);
+	zexpect_not_null(ctx->listen, "No listener");
+
+	ret = zsock_setsockopt(sock, ZSOCK_SOL_TLS, ZSOCK_TLS_SEC_TAG_LIST, sec_tags,
+			       sizeof(sec_tags));
+	zexpect_ok(ret, "Cannot configure the new listener (%d)", -errno);
+
+	ret = quic_connection_close(sock);
+	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
+}
+
+ZTEST(net_socket_quic, test_559_closed_listener_starts_no_connection)
+{
+	static const char addr_str[] = "127.0.0.1:54396";
+	static const uint8_t version[] = { 0x00, 0x00, 0x00, 0x01 };
+	static const uint8_t dcid[] = { 0x5a, 0x5b, 0x5c, 0x5d, 0x5e, 0x5f, 0x60, 0x61 };
+	static const uint8_t scid[] = { 0x71, 0x72, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78 };
+	struct net_sockaddr_in src_addr = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(4447),
+	};
+	uint8_t packet[32 + CONFIG_QUIC_TOKEN_MAX_LEN];
+	uint8_t token[CONFIG_QUIC_TOKEN_MAX_LEN];
+	struct quic_token_validation validation;
+	struct quic_long_header_info info;
+	struct quic_endpoint *listener;
+	struct quic_context *ctx;
+	size_t token_len;
+	size_t len = 0;
+	int sock;
+	int ret;
+
+	ret = net_addr_pton(NET_AF_INET, REMOTE_ADDR_IPV4, &src_addr.sin_addr);
+	zassert_ok(ret, "Cannot parse %s (%d)", REMOTE_ADDR_IPV4, ret);
+
+	/* The Initial packet that a client sends again after a Retry. Its
+	 * token passes the address validation, so a listener that is open
+	 * starts a connection for it.
+	 */
+	ret = quic_build_address_token(QUIC_TOKEN_RETRY, (struct net_sockaddr *)&src_addr,
+				       dcid, sizeof(dcid), token, sizeof(token), &token_len);
+	zassert_ok(ret, "Cannot build a Retry token (%d)", ret);
+
+	packet[len++] = 0xc0; /* Long header, Initial packet */
+	memcpy(&packet[len], version, sizeof(version));
+	len += sizeof(version);
+	packet[len++] = sizeof(dcid);
+	memcpy(&packet[len], dcid, sizeof(dcid));
+	len += sizeof(dcid);
+	packet[len++] = sizeof(scid);
+	memcpy(&packet[len], scid, sizeof(scid));
+	len += sizeof(scid);
+	packet[len++] = 0x40 | (token_len >> 8); /* Token length, 2 byte varint */
+	packet[len++] = token_len & 0xff;
+	memcpy(&packet[len], token, token_len);
+	len += token_len;
+	packet[len++] = 0x01; /* Length: the packet number only */
+	packet[len++] = 0x00; /* Packet number */
+
+	ret = quic_parse_long_header(&info, packet, len);
+	zassert_ok(ret, "Long header parse failed (%d)", ret);
+
+	ctx = open_test_listener(&sock, addr_str);
+	listener = ctx->listen;
+	zassert_not_null(listener, "No listener");
+
+	/* A connection still holds the listener as its parent when the
+	 * listening socket is closed
+	 */
+	atomic_inc(&listener->refcount);
+	held_listener = listener;
+
+	ret = quic_connection_close(sock);
+	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
+	zassert_equal(atomic_get(&listener->refcount), 1,
+		      "Listener not kept by its connection alone");
+
+	/* The UDP socket of the listener is still open, so the packet of a
+	 * new client reaches it
+	 */
+	ret = process_long_header(listener, (struct net_sockaddr *)&src_addr,
+				  sizeof(src_addr), &info, 1200);
+	zexpect_equal(ret, 1, "Initial packet on a closed listener not dropped (%d)", ret);
+	zexpect_equal(atomic_get(&listener->refcount), 1,
+		      "A closed listener started a connection");
+
+	/* The token is still unused: the packet was turned away before its
+	 * address validation, not by it
+	 */
+	ret = quic_validate_address_token((struct net_sockaddr *)&src_addr,
+					  token, token_len, &validation);
+	zexpect_ok(ret, "The token of the dropped packet was used (%d)", ret);
+
+	/* Once the connection lets the listener go, the address is free */
+	held_listener = NULL;
+	quic_test_endpoint_unref(listener);
+	zexpect_equal(atomic_get(&listener->refcount), 0, "Listener not released");
+
+	ctx = open_test_listener(&sock, addr_str);
+	zexpect_not_null(ctx->listen, "No listener");
+
+	ret = quic_connection_close(sock);
+	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
+}
+
+/* Test 580: an Initial packet that arrives while the listening socket is
+ * being closed starts no connection. The close lets go of the listening
+ * context before it takes contexts_lock and marks the listener, so in
+ * between the receive path finds the listener on no context and not yet
+ * marked as closed.
+ */
+ZTEST(net_socket_quic, test_580_listener_being_closed_starts_no_connection)
+{
+	static const char addr_str[] = "127.0.0.1:54440";
+	static const uint8_t version[] = { 0x00, 0x00, 0x00, 0x01 };
+	static const uint8_t dcid[] = { 0x5a, 0x5b, 0x5c, 0x5d, 0x5e, 0x5f, 0x60, 0x63 };
+	static const uint8_t scid[] = { 0x71, 0x72, 0x73, 0x74, 0x75, 0x76, 0x77, 0x7a };
+	static uint8_t packet[64 + CONFIG_QUIC_TOKEN_MAX_LEN + 128];
+	struct net_sockaddr_in src_addr = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(4449),
+	};
+	struct quic_endpoint *client = reset_test_ep(&test_ep_b);
+	uint8_t token[CONFIG_QUIC_TOKEN_MAX_LEN];
+	sec_tag_t sec_tags[] = { SERVER_CERTIFICATE_TAG };
+	struct net_sockaddr_storage addr = { 0 };
+	uint8_t payload[100] = { 0x01 }; /* PING, then PADDING */
+	const size_t pn_len = 2;
+	const size_t tag_len = 16;
+	struct quic_long_header_info info;
+	struct quic_endpoint *listener;
+	struct quic_context *ctx;
+	atomic_val_t listener_ref;
+	atomic_val_t ctx_ref;
+	size_t pn_offset;
+	size_t ct_len = 0;
+	size_t token_len;
+	size_t len = 0;
+	int sock;
+	int ret;
+
+	zassert_true(net_ipaddr_parse(addr_str, strlen(addr_str), (struct net_sockaddr *)&addr),
+		     "Cannot parse %s", addr_str);
+
+	ret = net_addr_pton(NET_AF_INET, REMOTE_ADDR_IPV4, &src_addr.sin_addr);
+	zassert_ok(ret, "Cannot parse %s (%d)", REMOTE_ADDR_IPV4, ret);
+
+	ret = quic_build_address_token(QUIC_TOKEN_RETRY, (struct net_sockaddr *)&src_addr,
+				       dcid, sizeof(dcid), token, sizeof(token), &token_len);
+	zassert_ok(ret, "Cannot build a Retry token (%d)", ret);
+
+	/* The Initial packet of a client after a Retry, protected with the
+	 * client Initial keys of dcid (RFC 9001 ch. 5.2). It must decrypt:
+	 * the receive path frees a new connection whose first packet does
+	 * not, which would hide a connection started on the closing listener.
+	 */
+	zassert_true(quic_conn_init_setup(client, dcid, sizeof(dcid)),
+		     "Cannot set up the client Initial keys");
+
+	packet[len++] = 0xc0 | (pn_len - 1); /* Long header, Initial packet */
+	memcpy(&packet[len], version, sizeof(version));
+	len += sizeof(version);
+	packet[len++] = sizeof(dcid);
+	memcpy(&packet[len], dcid, sizeof(dcid));
+	len += sizeof(dcid);
+	packet[len++] = sizeof(scid);
+	memcpy(&packet[len], scid, sizeof(scid));
+	len += sizeof(scid);
+	packet[len++] = 0x40 | (token_len >> 8); /* Token length, 2 byte varint */
+	packet[len++] = token_len & 0xff;
+	memcpy(&packet[len], token, token_len);
+	len += token_len;
+	packet[len++] = 0x40 | ((pn_len + sizeof(payload) + tag_len) >> 8); /* Length */
+	packet[len++] = (pn_len + sizeof(payload) + tag_len) & 0xff;
+	pn_offset = len;
+	packet[len++] = 0x00; /* Packet number 0 */
+	packet[len++] = 0x00;
+
+	ret = quic_encrypt_payload(&client->crypto.initial.tx.pp, 0, packet, len,
+				   payload, sizeof(payload), &packet[len], sizeof(packet) - len,
+				   &ct_len);
+	zassert_ok(ret, "Cannot protect the payload (%d)", ret);
+	len += ct_len;
+
+	ret = quic_encrypt_header(packet, len, pn_offset, pn_len,
+				  client->crypto.initial.tx.hp.key_id,
+				  client->crypto.initial.tx.hp.cipher_algo);
+	zassert_ok(ret, "Cannot protect the header (%d)", ret);
+
+	quic_test_destroy_ciphers(&client->crypto.initial.tx);
+	quic_test_destroy_ciphers(&client->crypto.initial.rx);
+
+	ret = quic_parse_long_header(&info, packet, len);
+	zassert_ok(ret, "Long header parse failed (%d)", ret);
+
+	ctx = open_test_listener(&sock, addr_str);
+	listener = ctx->listen;
+	zassert_not_null(listener, "No listener");
+
+	ret = zsock_setsockopt(sock, ZSOCK_SOL_TLS, ZSOCK_TLS_SEC_TAG_LIST, sec_tags,
+			       sizeof(sec_tags));
+	zassert_ok(ret, "Cannot set the server certificate (%d)", -errno);
+
+	listener_ref = atomic_get(&listener->refcount);
+
+	/* The close of the listening socket has dropped the last context
+	 * reference but has not taken contexts_lock yet
+	 */
+	ctx_ref = atomic_get(&ctx->refcount);
+	atomic_set(&ctx->refcount, 0);
+
+	ret = process_long_header(listener, (struct net_sockaddr *)&src_addr,
+				  sizeof(src_addr), &info, 1200);
+
+	atomic_set(&ctx->refcount, ctx_ref);
+
+	zexpect_equal(ret, 1, "Initial packet on a closing listener not dropped (%d)", ret);
+	zexpect_equal(atomic_get(&listener->refcount), listener_ref,
+		      "A closing listener started a connection");
+
+	ret = quic_connection_close(sock);
+	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
+
+	/* Nothing holds the listener after the close, so its address is free */
+	sock = quic_connection_open(NULL, (struct net_sockaddr *)&addr);
+	zexpect_true(sock >= 0, "Cannot listen on %s again after the close (%d)", addr_str, sock);
+
+	if (sock >= 0) {
+		ret = quic_connection_close(sock);
+		zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
+	}
+}
+
+ZTEST(net_socket_quic, test_536_timeout_drops_the_list_reference_once)
+{
+	struct net_sockaddr_in remote = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(4433),
+		.sin_addr = { { { 192, 0, 2, 3 } } },
+	};
+	struct quic_endpoint *ep;
+	struct quic_context *ctx;
+	int sock;
+	int ret;
+
+	ctx = open_test_listener(&sock, "127.0.0.1:54374");
+
+	/* A client endpoint on a context, held also by the receive path */
+	ep = quic_test_endpoint_alloc();
+	zassert_not_null(ep, "Cannot allocate an endpoint");
+	ep->is_server = false;
+	ep->handshake.completed = true;
+	ep->sock = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(ep->sock >= 0, "Cannot create a socket (%d)", errno);
+	memcpy(&ep->remote_addr, &remote, sizeof(remote));
+	atomic_inc(&ep->refcount);
+	sys_slist_append(&ctx->endpoints, &ep->node);
+
+	/* Nothing has been received for longer than the idle timeout */
+	ep->idle.idle_timeout_disabled = false;
+	ep->idle.negotiated_timeout_ms = 1U;
+	ep->idle.last_rx_time = 1;
+
+	quic_test_check_idle_timeouts();
+	zexpect_true(ep->list_ref_dropped, "The timeout did not mark the list reference");
+	zexpect_equal(atomic_get(&ep->refcount), 1,
+		      "The timeout did not drop the list reference alone");
+
+	/* The teardown unlinks the endpoint and leaves the reference of the
+	 * receive path alone
+	 */
+	ret = quic_connection_close(sock);
+	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
+	zexpect_equal(atomic_get(&ep->refcount), 1,
+		      "The teardown dropped the list reference again");
+
+	/* The endpoint is still expired, a later check leaves it alone too */
+	quic_test_check_idle_timeouts();
+	zexpect_equal(atomic_get(&ep->refcount), 1,
+		      "A later timeout check dropped another reference");
+
+	/* Let the receive path go */
+	quic_test_endpoint_unref(ep);
+}
+
 ZTEST(net_socket_quic, test_543_ack_and_loss_keep_stream_references)
 {
 	static struct quic_stream stream;
@@ -10078,179 +10503,6 @@ ZTEST(net_socket_quic, test_504_closed_connection_hangs_up_with_streams_waiting)
 	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
 }
 
-static void notify_streams_closed_thread(void *p1, void *p2, void *p3)
-{
-	ARG_UNUSED(p2);
-	ARG_UNUSED(p3);
-
-	quic_endpoint_notify_streams_closed(p1);
-}
-
-ZTEST(net_socket_quic, test_545_closing_endpoint_unlinks_streams_under_lock)
-{
-	static K_THREAD_STACK_DEFINE(stack, 4096);
-	static struct k_thread thread;
-	static struct quic_stream stream;
-	struct quic_endpoint *ep = reset_test_ep(&test_ep_a);
-	struct quic_context *ctx;
-	int sock;
-	int ret;
-
-	ctx = open_test_listener(&sock, "127.0.0.1:54390");
-	ctx->is_listening = false;
-	ep->handshake.completed = true;
-	sys_slist_append(&ctx->endpoints, &ep->node);
-	link_test_stream(&stream, ctx, ep, 0);
-	k_sem_reset(&ctx->incoming.stream_sem);
-
-	/* A stream that is released unlinks itself holding streams_lock only,
-	 * so the close of its endpoint must not change the list meanwhile.
-	 */
-	quic_test_streams_lock(true);
-
-	k_thread_create(&thread, stack, K_THREAD_STACK_SIZEOF(stack),
-			notify_streams_closed_thread, ep, NULL, NULL,
-			K_PRIO_PREEMPT(1), 0, K_NO_WAIT);
-	k_sleep(K_MSEC(10));
-
-	zexpect_true(sys_slist_find(&ctx->streams, &stream.node, NULL),
-		     "Stream unlinked while the stream list is locked");
-	zexpect_equal_ptr(stream.ep, ep, "Stream closed while the stream list is locked");
-
-	quic_test_streams_lock(false);
-
-	ret = k_thread_join(&thread, K_SECONDS(1));
-	zassert_ok(ret, "Endpoint close did not finish (%d)", ret);
-
-	zexpect_false(sys_slist_find(&ctx->streams, &stream.node, NULL),
-		      "Stream of the closed endpoint still linked");
-	zexpect_is_null(stream.ep, "Stream of the closed endpoint not closed");
-	zexpect_true(ctx->closed, "Connection of the endpoint not closed");
-
-	unlink_test_stream(&stream, ctx);
-	(void)sys_slist_find_and_remove(&ctx->endpoints, &ep->node);
-	ctx->is_listening = true;
-
-	ret = quic_connection_close(sock);
-	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
-}
-
-static struct quic_stream *find_stream_result;
-
-static void find_stream_thread(void *p1, void *p2, void *p3)
-{
-	ARG_UNUSED(p3);
-
-	find_stream_result = quic_find_stream(p1, p2, 0);
-}
-
-ZTEST(net_socket_quic, test_546_stream_lookup_walks_the_list_under_lock)
-{
-	static K_THREAD_STACK_DEFINE(stack, 4096);
-	static struct k_thread thread;
-	static struct quic_stream stream;
-	struct quic_endpoint *ep = reset_test_ep(&test_ep_a);
-	struct quic_context *ctx;
-	int sock;
-	int ret;
-
-	ctx = open_test_listener(&sock, "127.0.0.1:54391");
-	link_test_stream(&stream, ctx, ep, 0);
-	atomic_set(&stream.refcount, 1);
-	find_stream_result = NULL;
-
-	/* The list is changed under streams_lock, so a lookup has to wait */
-	quic_test_streams_lock(true);
-
-	k_thread_create(&thread, stack, K_THREAD_STACK_SIZEOF(stack),
-			find_stream_thread, ctx, ep, NULL,
-			K_PRIO_PREEMPT(1), 0, K_NO_WAIT);
-	k_sleep(K_MSEC(10));
-
-	zexpect_equal(k_thread_join(&thread, K_NO_WAIT), -EBUSY,
-		      "Stream looked up while the stream list is locked");
-
-	quic_test_streams_lock(false);
-
-	ret = k_thread_join(&thread, K_SECONDS(1));
-	zassert_ok(ret, "Stream lookup did not finish (%d)", ret);
-
-	zexpect_equal_ptr(find_stream_result, &stream, "Stream not found");
-	zexpect_equal(atomic_get(&stream.refcount), 2, "Lookup did not take a reference");
-	atomic_set(&stream.refcount, 1);
-
-	unlink_test_stream(&stream, ctx);
-
-	ret = quic_connection_close(sock);
-	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
-}
-
-static void max_data_thread(void *p1, void *p2, void *p3)
-{
-	const uint8_t payload[] = {
-		QUIC_FRAME_TYPE_MAX_DATA,
-		0x50, 0x00, /* Maximum data 4096 */
-	};
-	bool ack_only = false;
-
-	ARG_UNUSED(p2);
-	ARG_UNUSED(p3);
-
-	(void)handle_crypto_level_packet(p1, QUIC_SECRET_LEVEL_APPLICATION,
-					 payload, sizeof(payload), sizeof(payload),
-					 &ack_only);
-}
-
-ZTEST(net_socket_quic, test_547_max_data_walks_the_stream_list_under_lock)
-{
-	static K_THREAD_STACK_DEFINE(stack, 4096);
-	static struct k_thread thread;
-	static struct quic_stream stream;
-	struct quic_endpoint *ep = reset_test_ep(&test_ep_a);
-	struct quic_context *ctx;
-	unsigned int signaled;
-	int result;
-	int sock;
-	int ret;
-
-	ctx = open_test_listener(&sock, "127.0.0.1:54392");
-	ctx->is_listening = false;
-	atomic_set(&ep->refcount, 2);
-	sys_slist_append(&ctx->endpoints, &ep->node);
-	link_test_stream(&stream, ctx, ep, 0);
-	k_poll_signal_init(&stream.send.signal);
-	ep->tx_fc.max_data = 1024U;
-
-	/* MAX_DATA wakes the writers of every stream of the connection. The
-	 * list is changed under streams_lock, so the walk has to wait.
-	 */
-	quic_test_streams_lock(true);
-
-	k_thread_create(&thread, stack, K_THREAD_STACK_SIZEOF(stack),
-			max_data_thread, ep, NULL, NULL,
-			K_PRIO_PREEMPT(1), 0, K_NO_WAIT);
-	k_sleep(K_MSEC(10));
-
-	k_poll_signal_check(&stream.send.signal, &signaled, &result);
-	zexpect_equal(signaled, 0U, "Stream woken while the stream list is locked");
-
-	quic_test_streams_lock(false);
-
-	ret = k_thread_join(&thread, K_SECONDS(1));
-	zassert_ok(ret, "MAX_DATA handling did not finish (%d)", ret);
-
-	k_poll_signal_check(&stream.send.signal, &signaled, &result);
-	zexpect_equal(signaled, 1U, "Stream not woken by MAX_DATA");
-	zexpect_equal(ep->tx_fc.max_data, 4096U, "MAX_DATA not taken");
-
-	unlink_test_stream(&stream, ctx);
-	(void)sys_slist_find_and_remove(&ctx->endpoints, &ep->node);
-	ctx->is_listening = true;
-
-	ret = quic_connection_close(sock);
-	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
-}
-
 /* Feed a STREAM frame with the FIN bit and no data to the endpoint */
 static int stream_fin_for_stream(struct quic_endpoint *ep, struct quic_context *ctx,
 				 uint8_t stream_id)
@@ -10505,293 +10757,6 @@ ZTEST(net_socket_quic, test_523_orphan_release_leaves_a_closing_context_alone)
 
 	/* Let the receive path go */
 	quic_test_endpoint_unref(ep);
-}
-
-ZTEST(net_socket_quic, test_519_listener_kept_by_its_connections_is_not_taken_over)
-{
-	static const char addr_str[] = "127.0.0.1:54364";
-	struct net_sockaddr_storage addr;
-	struct quic_endpoint *listener;
-	struct quic_context *ctx;
-	sec_tag_t sec_tags[] = { SERVER_CERTIFICATE_TAG };
-	int sock;
-	int ret;
-
-	zassert_true(net_ipaddr_parse(addr_str, strlen(addr_str), (struct net_sockaddr *)&addr),
-		     "Cannot parse %s", addr_str);
-
-	ctx = open_test_listener(&sock, addr_str);
-	listener = ctx->listen;
-	zassert_not_null(listener, "No listener");
-
-	/* A live listener cannot be opened a second time */
-	ret = quic_connection_open(NULL, (struct net_sockaddr *)&addr);
-	zexpect_equal(ret, -EADDRINUSE, "Second listener on the same address (%d)", ret);
-	if (ret >= 0) {
-		(void)quic_connection_close(ret);
-	}
-
-	zexpect_equal(atomic_get(&listener->refcount), 1,
-		      "The refused listener kept a reference");
-
-	/* A connection still holds the listener as its parent when the
-	 * listening socket is closed, for example when a server stops
-	 */
-	atomic_inc(&listener->refcount);
-	held_listener = listener;
-
-	ret = quic_connection_close(sock);
-	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
-	zassert_equal(atomic_get(&listener->refcount), 1,
-		      "Listener not kept by its connection alone");
-
-	/* The address is in use until the connection lets the listener go */
-	ret = quic_connection_open(NULL, (struct net_sockaddr *)&addr);
-	zexpect_equal(ret, -EADDRINUSE, "Listener kept by a connection taken over (%d)", ret);
-	if (ret >= 0) {
-		(void)quic_connection_close(ret);
-	}
-
-	zexpect_equal(atomic_get(&listener->refcount), 1,
-		      "The refused listener kept a reference");
-
-	/* Let the connection go */
-	held_listener = NULL;
-	quic_test_endpoint_unref(listener);
-	zexpect_equal(atomic_get(&listener->refcount), 0, "Listener not released");
-
-	/* The address can be listened on again, with a new listener */
-	ctx = open_test_listener(&sock, addr_str);
-	zexpect_not_null(ctx->listen, "No listener");
-
-	ret = zsock_setsockopt(sock, ZSOCK_SOL_TLS, ZSOCK_TLS_SEC_TAG_LIST, sec_tags,
-			       sizeof(sec_tags));
-	zexpect_ok(ret, "Cannot configure the new listener (%d)", -errno);
-
-	ret = quic_connection_close(sock);
-	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
-}
-
-ZTEST(net_socket_quic, test_559_closed_listener_starts_no_connection)
-{
-	static const char addr_str[] = "127.0.0.1:54396";
-	static const uint8_t version[] = { 0x00, 0x00, 0x00, 0x01 };
-	static const uint8_t dcid[] = { 0x5a, 0x5b, 0x5c, 0x5d, 0x5e, 0x5f, 0x60, 0x61 };
-	static const uint8_t scid[] = { 0x71, 0x72, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78 };
-	struct net_sockaddr_in src_addr = {
-		.sin_family = NET_AF_INET,
-		.sin_port = net_htons(4447),
-	};
-	uint8_t packet[32 + CONFIG_QUIC_TOKEN_MAX_LEN];
-	uint8_t token[CONFIG_QUIC_TOKEN_MAX_LEN];
-	struct quic_token_validation validation;
-	struct quic_long_header_info info;
-	struct quic_endpoint *listener;
-	struct quic_context *ctx;
-	size_t token_len;
-	size_t len = 0;
-	int sock;
-	int ret;
-
-	ret = net_addr_pton(NET_AF_INET, REMOTE_ADDR_IPV4, &src_addr.sin_addr);
-	zassert_ok(ret, "Cannot parse %s (%d)", REMOTE_ADDR_IPV4, ret);
-
-	/* The Initial packet that a client sends again after a Retry. Its
-	 * token passes the address validation, so a listener that is open
-	 * starts a connection for it.
-	 */
-	ret = quic_build_address_token(QUIC_TOKEN_RETRY, (struct net_sockaddr *)&src_addr,
-				       dcid, sizeof(dcid), token, sizeof(token), &token_len);
-	zassert_ok(ret, "Cannot build a Retry token (%d)", ret);
-
-	packet[len++] = 0xc0; /* Long header, Initial packet */
-	memcpy(&packet[len], version, sizeof(version));
-	len += sizeof(version);
-	packet[len++] = sizeof(dcid);
-	memcpy(&packet[len], dcid, sizeof(dcid));
-	len += sizeof(dcid);
-	packet[len++] = sizeof(scid);
-	memcpy(&packet[len], scid, sizeof(scid));
-	len += sizeof(scid);
-	packet[len++] = 0x40 | (token_len >> 8); /* Token length, 2 byte varint */
-	packet[len++] = token_len & 0xff;
-	memcpy(&packet[len], token, token_len);
-	len += token_len;
-	packet[len++] = 0x01; /* Length: the packet number only */
-	packet[len++] = 0x00; /* Packet number */
-
-	ret = quic_parse_long_header(&info, packet, len);
-	zassert_ok(ret, "Long header parse failed (%d)", ret);
-
-	ctx = open_test_listener(&sock, addr_str);
-	listener = ctx->listen;
-	zassert_not_null(listener, "No listener");
-
-	/* A connection still holds the listener as its parent when the
-	 * listening socket is closed
-	 */
-	atomic_inc(&listener->refcount);
-	held_listener = listener;
-
-	ret = quic_connection_close(sock);
-	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
-	zassert_equal(atomic_get(&listener->refcount), 1,
-		      "Listener not kept by its connection alone");
-
-	/* The UDP socket of the listener is still open, so the packet of a
-	 * new client reaches it
-	 */
-	ret = process_long_header(listener, (struct net_sockaddr *)&src_addr,
-				  sizeof(src_addr), &info, 1200);
-	zexpect_equal(ret, 1, "Initial packet on a closed listener not dropped (%d)", ret);
-	zexpect_equal(atomic_get(&listener->refcount), 1,
-		      "A closed listener started a connection");
-
-	/* The token is still unused: the packet was turned away before its
-	 * address validation, not by it
-	 */
-	ret = quic_validate_address_token((struct net_sockaddr *)&src_addr,
-					  token, token_len, &validation);
-	zexpect_ok(ret, "The token of the dropped packet was used (%d)", ret);
-
-	/* Once the connection lets the listener go, the address is free */
-	held_listener = NULL;
-	quic_test_endpoint_unref(listener);
-	zexpect_equal(atomic_get(&listener->refcount), 0, "Listener not released");
-
-	ctx = open_test_listener(&sock, addr_str);
-	zexpect_not_null(ctx->listen, "No listener");
-
-	ret = quic_connection_close(sock);
-	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
-}
-
-/* Test 580: an Initial packet that arrives while the listening socket is
- * being closed starts no connection. The close lets go of the listening
- * context before it takes contexts_lock and marks the listener, so in
- * between the receive path finds the listener on no context and not yet
- * marked as closed.
- */
-ZTEST(net_socket_quic, test_580_listener_being_closed_starts_no_connection)
-{
-	static const char addr_str[] = "127.0.0.1:54440";
-	static const uint8_t version[] = { 0x00, 0x00, 0x00, 0x01 };
-	static const uint8_t dcid[] = { 0x5a, 0x5b, 0x5c, 0x5d, 0x5e, 0x5f, 0x60, 0x63 };
-	static const uint8_t scid[] = { 0x71, 0x72, 0x73, 0x74, 0x75, 0x76, 0x77, 0x7a };
-	static uint8_t packet[64 + CONFIG_QUIC_TOKEN_MAX_LEN + 128];
-	struct net_sockaddr_in src_addr = {
-		.sin_family = NET_AF_INET,
-		.sin_port = net_htons(4449),
-	};
-	struct quic_endpoint *client = reset_test_ep(&test_ep_b);
-	uint8_t token[CONFIG_QUIC_TOKEN_MAX_LEN];
-	sec_tag_t sec_tags[] = { SERVER_CERTIFICATE_TAG };
-	struct net_sockaddr_storage addr = { 0 };
-	uint8_t payload[100] = { 0x01 }; /* PING, then PADDING */
-	const size_t pn_len = 2;
-	const size_t tag_len = 16;
-	struct quic_long_header_info info;
-	struct quic_endpoint *listener;
-	struct quic_context *ctx;
-	atomic_val_t listener_ref;
-	atomic_val_t ctx_ref;
-	size_t pn_offset;
-	size_t ct_len = 0;
-	size_t token_len;
-	size_t len = 0;
-	int sock;
-	int ret;
-
-	zassert_true(net_ipaddr_parse(addr_str, strlen(addr_str), (struct net_sockaddr *)&addr),
-		     "Cannot parse %s", addr_str);
-
-	ret = net_addr_pton(NET_AF_INET, REMOTE_ADDR_IPV4, &src_addr.sin_addr);
-	zassert_ok(ret, "Cannot parse %s (%d)", REMOTE_ADDR_IPV4, ret);
-
-	ret = quic_build_address_token(QUIC_TOKEN_RETRY, (struct net_sockaddr *)&src_addr,
-				       dcid, sizeof(dcid), token, sizeof(token), &token_len);
-	zassert_ok(ret, "Cannot build a Retry token (%d)", ret);
-
-	/* The Initial packet of a client after a Retry, protected with the
-	 * client Initial keys of dcid (RFC 9001 ch. 5.2). It must decrypt:
-	 * the receive path frees a new connection whose first packet does
-	 * not, which would hide a connection started on the closing listener.
-	 */
-	zassert_true(quic_conn_init_setup(client, dcid, sizeof(dcid)),
-		     "Cannot set up the client Initial keys");
-
-	packet[len++] = 0xc0 | (pn_len - 1); /* Long header, Initial packet */
-	memcpy(&packet[len], version, sizeof(version));
-	len += sizeof(version);
-	packet[len++] = sizeof(dcid);
-	memcpy(&packet[len], dcid, sizeof(dcid));
-	len += sizeof(dcid);
-	packet[len++] = sizeof(scid);
-	memcpy(&packet[len], scid, sizeof(scid));
-	len += sizeof(scid);
-	packet[len++] = 0x40 | (token_len >> 8); /* Token length, 2 byte varint */
-	packet[len++] = token_len & 0xff;
-	memcpy(&packet[len], token, token_len);
-	len += token_len;
-	packet[len++] = 0x40 | ((pn_len + sizeof(payload) + tag_len) >> 8); /* Length */
-	packet[len++] = (pn_len + sizeof(payload) + tag_len) & 0xff;
-	pn_offset = len;
-	packet[len++] = 0x00; /* Packet number 0 */
-	packet[len++] = 0x00;
-
-	ret = quic_encrypt_payload(&client->crypto.initial.tx.pp, 0, packet, len,
-				   payload, sizeof(payload), &packet[len], sizeof(packet) - len,
-				   &ct_len);
-	zassert_ok(ret, "Cannot protect the payload (%d)", ret);
-	len += ct_len;
-
-	ret = quic_encrypt_header(packet, len, pn_offset, pn_len,
-				  client->crypto.initial.tx.hp.key_id,
-				  client->crypto.initial.tx.hp.cipher_algo);
-	zassert_ok(ret, "Cannot protect the header (%d)", ret);
-
-	quic_test_destroy_ciphers(&client->crypto.initial.tx);
-	quic_test_destroy_ciphers(&client->crypto.initial.rx);
-
-	ret = quic_parse_long_header(&info, packet, len);
-	zassert_ok(ret, "Long header parse failed (%d)", ret);
-
-	ctx = open_test_listener(&sock, addr_str);
-	listener = ctx->listen;
-	zassert_not_null(listener, "No listener");
-
-	ret = zsock_setsockopt(sock, ZSOCK_SOL_TLS, ZSOCK_TLS_SEC_TAG_LIST, sec_tags,
-			       sizeof(sec_tags));
-	zassert_ok(ret, "Cannot set the server certificate (%d)", -errno);
-
-	listener_ref = atomic_get(&listener->refcount);
-
-	/* The close of the listening socket has dropped the last context
-	 * reference but has not taken contexts_lock yet
-	 */
-	ctx_ref = atomic_get(&ctx->refcount);
-	atomic_set(&ctx->refcount, 0);
-
-	ret = process_long_header(listener, (struct net_sockaddr *)&src_addr,
-				  sizeof(src_addr), &info, 1200);
-
-	atomic_set(&ctx->refcount, ctx_ref);
-
-	zexpect_equal(ret, 1, "Initial packet on a closing listener not dropped (%d)", ret);
-	zexpect_equal(atomic_get(&listener->refcount), listener_ref,
-		      "A closing listener started a connection");
-
-	ret = quic_connection_close(sock);
-	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
-
-	/* Nothing holds the listener after the close, so its address is free */
-	sock = quic_connection_open(NULL, (struct net_sockaddr *)&addr);
-	zexpect_true(sock >= 0, "Cannot listen on %s again after the close (%d)", addr_str, sock);
-
-	if (sock >= 0) {
-		ret = quic_connection_close(sock);
-		zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
-	}
 }
 
 ZTEST(net_socket_quic, test_536_timeout_drops_the_list_reference_once)

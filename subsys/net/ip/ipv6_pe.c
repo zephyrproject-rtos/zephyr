@@ -309,7 +309,7 @@ void net_ipv6_pe_start(struct net_if *iface, const struct net_in6_addr *prefix,
 	struct net_if_addr *ifaddr;
 	struct net_if_ipv6 *ipv6;
 	struct net_in6_addr addr;
-	int ret, dad_count = 1;
+	int i, ret, dad_count = 1;
 	uint32_t desync, regen;
 	int32_t lifetime;
 	bool valid = false;

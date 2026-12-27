@@ -1494,26 +1494,15 @@ int handle_http_frame_data(struct http_client_ctx *client)
 		}
 	}
 
-	if (client->current_stream->current_detail == NULL) {
-		/* The request was answered before its body arrived, drop the body. */
-		size_t discard_len = MIN(frame->length, client->data_len);
+	ret = dynamic_post_put_req_v2(
+		(struct http_resource_detail_dynamic *)client->current_stream->current_detail,
+		client, false);
+	if (ret < 0 && ret == -ENOENT) {
+		ret = send_http2_404(client, frame);
+	}
 
-		frame->length -= discard_len;
-		client->cursor += discard_len;
-		client->data_len -= discard_len;
-	} else {
-		struct http_resource_detail_dynamic *dynamic_detail =
-			(struct http_resource_detail_dynamic *)
-				client->current_stream->current_detail;
-
-		ret = dynamic_post_put_req_v2(dynamic_detail, client, false);
-		if (ret < 0 && ret == -ENOENT) {
-			ret = send_http2_404(client, frame);
-		}
-
-		if (ret < 0) {
-			goto error;
-		}
+	if (ret < 0) {
+		goto error;
 	}
 
 	if (frame->length == 0) {

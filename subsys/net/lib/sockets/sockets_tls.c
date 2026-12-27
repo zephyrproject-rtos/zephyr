@@ -226,8 +226,6 @@ __net_socket struct tls_context {
 	 */
 	bool accept_deferred : 1;
 
-	bool is_rx_shutdown : 1;
-
 	/* TLS sessions associated with this socket. In most cases there will
 	 * be one session allocated per TLS context. DTLS server is an exception,
 	 * which can have multiple TLS sessions allocated at the same time.
@@ -2531,10 +2529,9 @@ static int tls_deferred_handshake(struct tls_context *ctx, k_timeout_t timeout)
 			return -EAGAIN;
 		}
 
-		ret = tls_wait_unlocked(ctx, timeout_to_ms(&timeout), ctx->handshake_want);
-		if (ret == TLS_WAIT_CTX_RELEASED) {
-			return -EINTR;
-		}
+		k_mutex_unlock(ctx->lock);
+		ret = wait_for_reason(ctx->sock, timeout_to_ms(&timeout), ctx->handshake_want);
+		k_mutex_lock(ctx->lock, K_FOREVER);
 
 		if (ret != 0) {
 			return ret;

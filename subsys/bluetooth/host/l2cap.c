@@ -3434,8 +3434,13 @@ int bt_l2cap_ecred_chan_connect(struct bt_conn *conn,
 		return -EINVAL;
 	}
 
-	if (!bt_conn_is_le(conn)) {
-		LOG_ERR("Invalid ACL conn %p type 0x%02x", conn, conn->type);
+	for (n = 0; n < BT_L2CAP_ECRED_CHAN_MAX_PER_REQ; n++) {
+		if (chan[n] == NULL) {
+			break;
+		}
+	}
+
+	if (n == 0) {
 		return -EINVAL;
 	}
 

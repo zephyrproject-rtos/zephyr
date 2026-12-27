@@ -351,6 +351,8 @@ static void conn_mgr_mon_handle_update(void)
 	conn_mgr_mon_iface_snapshot();
 	conn_mgr_mon_dns_snapshot();
 
+	conn_mgr_mon_iface_snapshot();
+
 	k_mutex_lock(&conn_mgr_mon_lock, K_FOREVER);
 
 	prev_gain_seq = gain_seq;
