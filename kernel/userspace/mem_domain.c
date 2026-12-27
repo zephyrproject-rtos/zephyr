@@ -275,9 +275,13 @@ static int remove_partition_locked(struct k_mem_domain *domain, struct k_mem_par
 	int p_idx;
 	int ret = 0;
 
-	/* find a partition that matches the given start and size */
+	/* Find a partition that matches the given start and size. A free slot
+	 * has a size of zero and keeps the start of the partition it held, so
+	 * it must not be taken for a match of a zero-sized partition.
+	 */
 	for (p_idx = 0; p_idx < max_partitions; p_idx++) {
-		if ((domain->partitions[p_idx].start == part->start) &&
+		if ((domain->partitions[p_idx].size != 0U) &&
+		    (domain->partitions[p_idx].start == part->start) &&
 		    (domain->partitions[p_idx].size == part->size)) {
 			break;
 		}
