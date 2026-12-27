@@ -210,11 +210,19 @@ static int sx126x_validate_config(const struct device *dev, const struct lora_mo
 
 static int sx126x_set_standby(const struct device *dev, uint8_t mode)
 {
+	const struct sx126x_hal_config *config = dev->config;
 	struct sx126x_data *data = dev->data;
+	uint32_t busy_ms = 0U;
 	int ret;
 
+	/* The radio gives a TCXO that is off the start-up time it is configured with */
+	if ((mode == SX126X_STANDBY_XOSC) && (data->chip_mode == SX126X_CHIP_STANDBY_RC) &&
+	    config->dio3_tcxo_enable) {
+		busy_ms = config->tcxo_startup_delay_ms;
+	}
+
 	data->chip_mode = SX126X_CHIP_OTHER;
-	ret = sx126x_hal_write_cmd(dev, SX126X_CMD_SET_STANDBY, &mode, 1);
+	ret = sx126x_hal_write_cmd_busy(dev, SX126X_CMD_SET_STANDBY, &mode, 1, busy_ms);
 	if (ret == 0) {
 		data->chip_mode = (mode == SX126X_STANDBY_XOSC) ? SX126X_CHIP_STANDBY_XOSC
 								: SX126X_CHIP_STANDBY_RC;

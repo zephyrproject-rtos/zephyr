@@ -72,6 +72,10 @@ bool sx126x_hal_is_busy(const struct device *dev);
 int sx126x_hal_write_cmd(const struct device *dev, uint8_t opcode,
 			 const uint8_t *data, size_t len);
 
+/* The same for a command that keeps the radio busy for busy_ms at least: sleep that long */
+int sx126x_hal_write_cmd_busy(const struct device *dev, uint8_t opcode,
+			      const uint8_t *data, size_t len, uint32_t busy_ms);
+
 int sx126x_hal_read_cmd(const struct device *dev, uint8_t opcode,
 			uint8_t *data, size_t len);
 

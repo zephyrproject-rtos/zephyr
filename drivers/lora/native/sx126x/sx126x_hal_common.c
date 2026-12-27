@@ -153,8 +153,8 @@ int sx126x_hal_wakeup(const struct device *dev)
 	return sx126x_hal_wait_busy(dev, SX126X_BUSY_DEFAULT_TIMEOUT);
 }
 
-int sx126x_hal_write_cmd(const struct device *dev, uint8_t opcode,
-			 const uint8_t *data, size_t len)
+int sx126x_hal_write_cmd_busy(const struct device *dev, uint8_t opcode,
+			      const uint8_t *data, size_t len, uint32_t busy_ms)
 {
 	const struct sx126x_hal_config *config = dev->config;
 	struct sx126x_data *drv_data = dev->data;
@@ -182,10 +182,20 @@ int sx126x_hal_write_cmd(const struct device *dev, uint8_t opcode,
 		drv_data->hal.asleep = sys_timepoint_calc(
 			K_TICKS(k_us_to_ticks_ceil32(SX126X_SLEEP_ENTRY_US) + 1U));
 	} else if (ret == 0) {
+		if (busy_ms > 0U) {
+			k_msleep(busy_ms);
+		}
+
 		ret = sx126x_hal_wait_busy(dev, SX126X_BUSY_DEFAULT_TIMEOUT);
 	}
 
 	return ret;
+}
+
+int sx126x_hal_write_cmd(const struct device *dev, uint8_t opcode,
+			 const uint8_t *data, size_t len)
+{
+	return sx126x_hal_write_cmd_busy(dev, opcode, data, len, 0U);
 }
 
 int sx126x_hal_read_cmd(const struct device *dev, uint8_t opcode,
