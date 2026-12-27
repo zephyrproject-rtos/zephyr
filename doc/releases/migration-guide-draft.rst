@@ -607,6 +607,12 @@ Interrupt Controllers
   the capacity available to later requests, and retrying the same EventIDs returns ``-EBUSY``.
   Published indirect Device table pages also remain reserved after failed device setup.
 
+LoRa
+====
+
+* The native SX126x driver now fails to initialize when the TCXO does not start. Check
+  ``dio3-tcxo-voltage`` and ``tcxo-power-startup-delay-ms`` in the devicetree of the board.
+
 MFD
 ===
 

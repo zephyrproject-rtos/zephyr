@@ -552,6 +552,20 @@ static int sx126x_clear_device_errors(const struct device *dev)
 	return sx126x_hal_write_cmd(dev, SX126X_CMD_CLR_DEVICE_ERRORS, buf, sizeof(buf));
 }
 
+/* Whether the crystal or TCXO has failed to start: 1 if so, 0 if not */
+static int sx126x_xosc_failed(const struct device *dev)
+{
+	uint8_t buf[2];
+	int ret;
+
+	ret = sx126x_hal_read_cmd(dev, SX126X_CMD_GET_DEVICE_ERRORS, buf, sizeof(buf));
+	if (ret < 0) {
+		return ret;
+	}
+
+	return (sys_get_be16(buf) & SX126X_DEVICE_ERROR_XOSC_START) != 0U;
+}
+
 static int sx126x_chip_init(const struct device *dev)
 {
 	const struct sx126x_hal_config *config = dev->config;
@@ -591,6 +605,28 @@ static int sx126x_chip_init(const struct device *dev)
 		ret = sx126x_calibrate(dev, SX126X_CALIBRATE_ALL);
 		if (ret < 0) {
 			LOG_ERR("Calibration failed: %d", ret);
+			return ret;
+		}
+	}
+
+	ret = sx126x_xosc_failed(dev);
+	if (ret < 0) {
+		LOG_ERR("Get device errors failed: %d", ret);
+		return ret;
+	}
+
+	if (ret > 0 && config->dio3_tcxo_enable) {
+		/* Cleared before the calibration, which needs the TCXO: the radio stays silent */
+		LOG_ERR("TCXO does not start: check its voltage and start-up time");
+		return -EIO;
+	}
+
+	if (ret > 0) {
+		/* From the reset, when a clock supplied from outside may not have run yet */
+		LOG_WRN("Oscillator did not start at reset");
+		ret = sx126x_clear_device_errors(dev);
+		if (ret < 0) {
+			LOG_ERR("Clear device errors failed: %d", ret);
 			return ret;
 		}
 	}

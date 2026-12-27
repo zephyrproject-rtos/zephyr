@@ -84,6 +84,9 @@
 #define SX126X_STANDBY_RC                   0x00
 #define SX126X_STANDBY_XOSC                 0x01
 
+/* Device errors, from GET_DEVICE_ERRORS */
+#define SX126X_DEVICE_ERROR_XOSC_START      BIT(5)
+
 /* Regulator Modes */
 #define SX126X_REGULATOR_LDO                0x00
 #define SX126X_REGULATOR_DCDC               0x01
