@@ -1,0 +1,12 @@
+# Copyright (c) 2026 Enbo Fan
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  drivers.sensor.magntek_mt6835:
+    tags:
+      - drivers
+      - sensor
+    platform_allow:
+      - native_sim
+    integration_platforms:
+      - native_sim

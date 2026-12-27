@@ -1,0 +1,32 @@
+# Copyright (c) 2026 Enbo Fan
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig MT6835
+	bool "MagnTek MT6826S / MT6835 Magnetic Angle Encoder"
+	default y
+	depends on DT_HAS_MAGNTEK_MT6826S_ENABLED || DT_HAS_MAGNTEK_MT6835_ENABLED
+	select SPI
+	select CRC
+	help
+	  Enable SPI driver for MagnTek MT6826S (15-bit) and MT6835 (21-bit)
+	  high-accuracy magnetic rotary angle encoders.
+
+if MT6835
+
+config MT6835_CRC_CHECK
+	bool "CRC-8 verification on SPI angle burst reads"
+	default y
+	help
+	  Verify the 8-bit CRC appended to SPI angle burst read frames
+	  (registers 0x003..0x006). Disabling this trades data integrity
+	  for slightly lower CPU overhead.
+
+config EMUL_MT6835
+	bool "Emulator for the MT6826S / MT6835"
+	default y
+	depends on EMUL
+	help
+	  Enable the SPI hardware emulator for MagnTek MT6826S and MT6835
+	  magnetic angle encoders.
+
+endif # MT6835
