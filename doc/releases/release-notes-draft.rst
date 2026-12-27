@@ -534,6 +534,11 @@ Libraries / Subsystems
     command was run without that argument and its remaining arguments, which usually failed
     with a wrong argument count.
 
+* Virtualization
+
+  * Added the :ref:`VHost <vhost>` subsystem for implementing VIRTIO device backends, with a
+    Xen MMIO controller (:dtcompatible:`xen,vhost-mmio`).
+
 * zbus
 
   * Channel operations, observer notifications, subscriber wake-ups and async listener
