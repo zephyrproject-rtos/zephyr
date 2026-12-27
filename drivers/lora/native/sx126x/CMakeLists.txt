@@ -23,3 +23,10 @@ zephyr_library_sources_ifdef(CONFIG_LORA_SX126X_NATIVE_STM32WL
 )
 
 zephyr_library_sources_ifdef(CONFIG_LORA_SX126X_EMUL sx126x_emul.c)
+
+if(CONFIG_LORA_SX126X_EMUL_AIR_NATIVE)
+  zephyr_library_sources(../sx127x/sx127x_air_native.c)
+  target_sources(native_simulator INTERFACE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../sx127x/sx127x_air_native_bottom.c
+  )
+endif()

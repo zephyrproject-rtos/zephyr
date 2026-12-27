@@ -82,6 +82,20 @@ config LORA_SX126X_EMUL
 
 if LORA_SX126X_EMUL
 
+config LORA_SX126X_EMUL_AIR_NATIVE
+	bool "Air medium between native_sim processes"
+	default y
+	depends on ARCH_POSIX
+	depends on NATIVE_LIBRARY
+	depends on !LORA_SX127X_EMUL_AIR_NATIVE
+	help
+	  Connect the SX126x emulator to the air medium of the SX127x
+	  emulator: native_sim processes with either radio exchange GFSK
+	  packets. The command line options are the same, --sx127x-air-id,
+	  --sx127x-air-nodes, --sx127x-air-port and --sx127x-air-rssi, see
+	  LORA_SX127X_EMUL_AIR_NATIVE. A process with both radios connects
+	  its SX127x only.
+
 module = LORA_SX126X_EMUL
 module-str = SX126x emulator
 source "subsys/logging/Kconfig.template.log_config"

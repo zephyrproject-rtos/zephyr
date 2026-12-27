@@ -2,9 +2,10 @@
  * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
  * SPDX-License-Identifier: Apache-2.0
  *
- * Air medium connecting the SX127x emulators of several native_sim processes. Every process
- * owns UDP port base + id on the loopback interface; each chunk of FSK bytes and each LoRa
- * packet put on air is sent to all other nodes, which play it on their emulator.
+ * Air medium connecting the SX127x or SX126x emulators of several native_sim processes. Every
+ * process owns UDP port base + id on the loopback interface; each chunk of FSK bytes and each
+ * LoRa packet put on air is sent to all other nodes, which play it on their emulator. The
+ * SX126x emulator only exchanges FSK bytes.
  */
 
 #include <stdint.h>
@@ -13,7 +14,6 @@
 #include <zephyr/arch/posix/posix_trace.h>
 #include <zephyr/device.h>
 #include <zephyr/drivers/emul.h>
-#include <zephyr/drivers/lora/sx127x_emul.h>
 #include <zephyr/init.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
@@ -25,7 +25,23 @@
 
 #include "sx127x_air_native_bottom.h"
 
-LOG_MODULE_REGISTER(sx127x_air_native, CONFIG_LORA_SX127X_EMUL_LOG_LEVEL);
+#ifdef CONFIG_LORA_SX127X_EMUL_AIR_NATIVE
+#include <zephyr/drivers/lora/sx127x_emul.h>
+
+#define AIR_RADIO_COMPAT    semtech_sx1276
+#define AIR_LOG_LEVEL       CONFIG_LORA_SX127X_EMUL_LOG_LEVEL
+#define air_radio_set_tx_cb sx127x_emul_set_tx_callback
+#define air_radio_receive   sx127x_emul_air_receive
+#else
+#include <zephyr/drivers/lora/sx126x_emul.h>
+
+#define AIR_RADIO_COMPAT    semtech_sx1262
+#define AIR_LOG_LEVEL       CONFIG_LORA_SX126X_EMUL_LOG_LEVEL
+#define air_radio_set_tx_cb sx126x_emul_set_tx_callback
+#define air_radio_receive   sx126x_emul_air_receive
+#endif
+
+LOG_MODULE_REGISTER(sx127x_air_native, AIR_LOG_LEVEL);
 
 #define AIR_DEFAULT_ID       0U
 #define AIR_DEFAULT_NODES    1U
@@ -99,7 +115,7 @@ static int32_t air_rssi = INT32_MAX;
 static uint32_t air_tx_id;
 
 static const struct emul *const air_emul =
-	EMUL_DT_GET(DT_COMPAT_GET_ANY_STATUS_OKAY(semtech_sx1276));
+	EMUL_DT_GET(DT_COMPAT_GET_ANY_STATUS_OKAY(AIR_RADIO_COMPAT));
 
 static void air_send(uint8_t modulation, uint32_t freq_hz, uint32_t bitrate, const uint8_t *data,
 		     size_t len, bool end)
@@ -140,6 +156,7 @@ static void air_tx_cb(const struct emul *target, uint32_t freq_hz, uint32_t bitr
 	}
 }
 
+#ifdef CONFIG_LORA_SX127X_EMUL_AIR_NATIVE
 static void air_lora_tx_cb(const struct emul *target, uint32_t freq_hz,
 			   const struct sx127x_emul_lora_params *params, const uint8_t *data,
 			   size_t len, void *user_data)
@@ -260,6 +277,7 @@ static void air_lora_receive(const uint8_t *hdr, const uint8_t *data, uint16_t l
 		air_lora_deliver(source, freq_hz, rssi, r->data, r->len);
 	}
 }
+#endif /* CONFIG_LORA_SX127X_EMUL_AIR_NATIVE */
 
 static void air_poll(struct k_timer *timer)
 {
@@ -293,15 +311,17 @@ static void air_poll(struct k_timer *timer)
 
 		switch (buf[7]) {
 		case AIR_MODULATION_FSK:
-			(void)sx127x_emul_air_receive(air_emul, buf[5], sys_get_le32(&buf[12]),
-						      sys_get_le32(&buf[16]), &buf[AIR_HEADER_SIZE],
-						      len, (int16_t)sys_get_le16(&buf[20]));
+			(void)air_radio_receive(air_emul, buf[5], sys_get_le32(&buf[12]),
+						sys_get_le32(&buf[16]), &buf[AIR_HEADER_SIZE], len,
+						(int16_t)sys_get_le16(&buf[20]));
 			break;
+#ifdef CONFIG_LORA_SX127X_EMUL_AIR_NATIVE
 		case AIR_MODULATION_LORA:
 			air_lora_receive(buf, &buf[AIR_HEADER_SIZE], len);
 			break;
+#endif
 		default:
-			/* Modulation of a newer build */
+			/* Modulation of a newer build, or one the radio does not emulate */
 			break;
 		}
 	}
@@ -317,8 +337,13 @@ static int sx127x_air_native_init(void)
 	}
 
 	sx127x_air_bottom_open(air_id, air_nodes, air_port);
-	sx127x_emul_set_tx_callback(air_emul, air_tx_cb, NULL);
+	air_radio_set_tx_cb(air_emul, air_tx_cb, NULL);
+#ifdef CONFIG_LORA_SX127X_EMUL_AIR_NATIVE
 	sx127x_emul_set_lora_tx_callback(air_emul, air_lora_tx_cb, NULL);
+#else
+	/* The host can hold up a datagram for longer than a carrier lasts without new bytes */
+	sx126x_emul_set_idle_noise(air_emul, false);
+#endif
 	k_timer_init(&poll_timer, air_poll, NULL);
 	k_timer_start(&poll_timer, AIR_POLL_PERIOD, AIR_POLL_PERIOD);
 	LOG_INF("Node %u of %u on UDP port %u, RSSI %d dBm", air_id, air_nodes, air_port + air_id,
@@ -377,7 +402,7 @@ static void sx127x_air_native_options(void)
 			.name = "id",
 			.type = 'u',
 			.dest = &air_id,
-			.descript = "Node id of this process on the SX127x emulator air medium "
+			.descript = "Node id of this process on the radio emulator air medium "
 				    "(default 0)",
 		},
 		{
@@ -385,7 +410,7 @@ static void sx127x_air_native_options(void)
 			.name = "count",
 			.type = 'u',
 			.dest = &air_nodes,
-			.descript = "Number of processes sharing the SX127x emulator air medium; "
+			.descript = "Number of processes sharing the radio emulator air medium; "
 				    "1 disables it (default 1)",
 		},
 		{
