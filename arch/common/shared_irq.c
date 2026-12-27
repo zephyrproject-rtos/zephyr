@@ -37,8 +37,7 @@ void z_shared_isr(const void *data)
 
 static struct k_spinlock lock;
 
-void z_isr_install(unsigned int irq, void (*routine)(const void *parameter),
-		   const void *param)
+int z_isr_install(unsigned int irq, void (*routine)(const void *parameter), const void *param)
 {
 	struct z_shared_isr_table_entry *shared_entry;
 	struct _isr_table_entry *entry;
@@ -51,7 +50,7 @@ void z_isr_install(unsigned int irq, void (*routine)(const void *parameter),
 
 	/* check for out of bounds table index */
 	if (table_idx >= IRQ_TABLE_SIZE) {
-		return;
+		return -EINVAL;
 	}
 
 	shared_entry = &z_shared_sw_isr_table[table_idx];
@@ -72,7 +71,7 @@ void z_isr_install(unsigned int irq, void (*routine)(const void *parameter),
 
 		k_spin_unlock(&lock, key);
 
-		return;
+		return 0;
 	} else if (entry->isr != z_shared_isr) {
 		/* INTID is being used by another ISR/arg pair.
 		 * Push back the ISR/arg pair registered in _sw_isr_table
@@ -101,6 +100,8 @@ void z_isr_install(unsigned int irq, void (*routine)(const void *parameter),
 	shared_entry->client_num++;
 
 	k_spin_unlock(&lock, key);
+
+	return 0;
 }
 
 static void swap_client_data(struct _isr_table_entry *a,

@@ -8,9 +8,10 @@
 #include <zephyr/sw_isr_table.h>
 #include <zephyr/irq.h>
 #include <zephyr/sys/__assert.h>
+#include <errno.h>
 
-void __weak z_isr_install(unsigned int irq, void (*routine)(const void *parameter),
-			  const void *param)
+int __weak z_isr_install(unsigned int irq, void (*routine)(const void *parameter),
+			 const void *param)
 {
 	unsigned int table_idx;
 
@@ -25,11 +26,18 @@ void __weak z_isr_install(unsigned int irq, void (*routine)(const void *paramete
 
 	table_idx = z_get_sw_isr_table_idx(irq);
 
+	/* check for out of bounds table index */
+	if (table_idx >= IRQ_TABLE_SIZE) {
+		return -EINVAL;
+	}
+
 	/* If dynamic IRQs are enabled, then the _sw_isr_table is in RAM and
 	 * can be modified
 	 */
 	_sw_isr_table[table_idx].arg = param;
 	_sw_isr_table[table_idx].isr = routine;
+
+	return 0;
 }
 
 /* Some architectures don't/can't interpret flags or priority and have
@@ -41,9 +49,15 @@ int __weak arch_irq_connect_dynamic(unsigned int irq,
 				    const void *parameter,
 				    uint32_t flags)
 {
+	int ret;
+
 	ARG_UNUSED(flags);
 	ARG_UNUSED(priority);
 
-	z_isr_install(irq, routine, parameter);
+	ret = z_isr_install(irq, routine, parameter);
+	if (ret != 0) {
+		return ret;
+	}
+
 	return irq;
 }
