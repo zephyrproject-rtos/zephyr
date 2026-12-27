@@ -103,8 +103,16 @@ int sx126x_hal_set_dio1_callback(const struct device *dev,
 
 void sx126x_hal_dio1_irq_enable(const struct device *dev)
 {
-	/* GPIO interrupts auto re-arm after being serviced, no action needed */
-	ARG_UNUSED(dev);
+	const struct sx126x_hal_config *config = dev->config;
+	struct sx126x_hal_data *data = get_hal_data(dev);
+
+	/*
+	 * The interrupt is on the edge. A status bit that rises after the status was read and
+	 * before it was cleared keeps DIO1 high, and no edge follows: take the level for it.
+	 */
+	if (data->dio1_callback != NULL && gpio_pin_get_dt(&config->dio1) > 0) {
+		data->dio1_callback(dev);
+	}
 }
 
 int sx126x_hal_init(const struct device *dev)

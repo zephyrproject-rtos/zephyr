@@ -88,6 +88,7 @@ int sx126x_hal_read_buffer(const struct device *dev, uint8_t offset,
 int sx126x_hal_set_dio1_callback(const struct device *dev,
 				 void (*callback)(const struct device *dev));
 
+/* Let the radio interrupt through again, one raised meanwhile included */
 void sx126x_hal_dio1_irq_enable(const struct device *dev);
 
 void sx126x_hal_set_antenna_enable(const struct device *dev, bool enable);
