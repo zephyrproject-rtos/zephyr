@@ -644,6 +644,7 @@ static int runtime_mode_init(struct usbd_class_data *const c_data)
 	data->alternate = 0;
 	data->state = APP_IDLE;
 	data->next = APP_IDLE;
+	data->status = ERR_OK;
 	data->image = NULL;
 	data->ctx = usbd_class_get_ctx(c_data);
 
@@ -815,6 +816,7 @@ static int dfu_mode_init(struct usbd_class_data *const c_data)
 	data->image = NULL;
 	data->state = DFU_IDLE;
 	data->next = DFU_IDLE;
+	data->status = ERR_OK;
 	data->ctx = usbd_class_get_ctx(c_data);
 
 	STRUCT_SECTION_FOREACH(usbd_dfu_image, image) {
