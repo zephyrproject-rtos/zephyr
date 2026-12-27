@@ -1297,6 +1297,58 @@ ZTEST(sx127x_gfsk, test_rssi_and_airtime)
 	zassert_equal(lora_rssi(lora_dev, &rssi), -EBUSY);
 }
 
+/* Read the RSSI, and tell how long that took */
+static uint32_t rssi_read_us(void)
+{
+	uint32_t start = k_cycle_get_32();
+	int16_t rssi;
+
+	zassert_ok(lora_rssi(lora_dev, &rssi));
+
+	return k_cyc_to_us_floor32(k_cycle_get_32() - start);
+}
+
+/* The RSSI is read once the receiver filter has started up and 8 samples are in, not before */
+ZTEST(sx127x_gfsk, test_rssi_settling)
+{
+	/* Bandwidth across both sidebands, start-up time of the filter plus the samples */
+	static const struct {
+		uint32_t bandwidth;
+		uint32_t settling_us;
+	} filters[] = {
+		{500000U, 66U + 8U},   {166666U, 126U + 24U},  {GFSK_BW, 151U + 40U},
+		{20282U, 631U + 200U}, {5200U, 2447U + 1000U},
+	};
+	/* Bus transfers and kernel calls around the wait */
+	const uint32_t margin_us = 50U;
+	struct lora_modem_config_gfsk config = gfsk_config();
+	uint32_t elapsed;
+
+	ARRAY_FOR_EACH_PTR(filters, filter) {
+		config.bandwidth = filter->bandwidth;
+		zassert_ok(lora_config_gfsk(lora_dev, &config));
+
+		zassert_ok(lora_recv_async(lora_dev, async_cb, NULL));
+		elapsed = rssi_read_us();
+		zassert_between_inclusive(elapsed + margin_us, filter->settling_us,
+					  filter->settling_us + (2U * margin_us),
+					  "Bandwidth %u: read after %u us", filter->bandwidth,
+					  elapsed);
+
+		/* Settled for the rest of the reception */
+		elapsed = rssi_read_us();
+		zassert_true(elapsed < margin_us, "Read again after %u us", elapsed);
+		zassert_ok(lora_recv_async(lora_dev, NULL, NULL));
+
+		/* The time the caller let go by since the start counts */
+		zassert_ok(lora_recv_async(lora_dev, async_cb, NULL));
+		k_busy_wait(filter->settling_us + margin_us);
+		elapsed = rssi_read_us();
+		zassert_true(elapsed < margin_us, "Read late after %u us", elapsed);
+		zassert_ok(lora_recv_async(lora_dev, NULL, NULL));
+	}
+}
+
 /* Without a sync word nothing is received, but the channel can be measured */
 ZTEST(sx127x_gfsk, test_no_sync_word)
 {

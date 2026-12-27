@@ -53,6 +53,9 @@ LOG_MODULE_DECLARE(sx127x, CONFIG_LORA_LOG_LEVEL);
 #define SX127X_GFSK_PREAMBLE_DETECT_MAX 3U
 #define SX127X_GFSK_PREAMBLE_DETECT_DEF 2U
 
+/* RSSI samples the radio averages, the reset value of RssiSmoothing */
+#define SX127X_GFSK_RSSI_SAMPLES 8U
+
 static bool sx127x_gfsk_variable(const struct lora_modem_config_gfsk *gfsk)
 {
 	return !gfsk->fixed_len && gfsk->packet_len_cb == NULL;
@@ -80,6 +83,38 @@ static int sx127x_gfsk_rx_bw(uint32_t bandwidth, uint8_t *reg)
 	}
 
 	return -ENOTSUP;
+}
+
+/*
+ * Time the RSSI takes to be valid once the receiver is on: the start-up time of its filter, then
+ * the samples the radio averages, which take 1 / (4 * RxBw) each, RxBw being the bandwidth of one
+ * sideband.
+ */
+static uint32_t sx127x_gfsk_rssi_wait_us(uint32_t bandwidth)
+{
+	/*
+	 * Start-up times of the data sheet in microseconds, with a margin of 5%, from the widest
+	 * filter (250 kHz on one sideband) to the narrowest (2.6 kHz)
+	 */
+	static const uint16_t startup_us[] = {
+		66,  78,  89,  105, 88,  126,  125,  151,  177,  226,  277,
+		329, 427, 529, 631, 831, 1033, 1239, 1638, 2037, 2447,
+	};
+	uint32_t bw_khz;
+	uint8_t bw_mant;
+	uint8_t bw_exp;
+	uint8_t reg;
+
+	if (sx127x_gfsk_rx_bw(bandwidth, &reg) < 0) {
+		return 0U;
+	}
+
+	bw_mant = reg >> 3;
+	bw_exp = reg & BIT_MASK(3);
+	bw_khz = (uint32_t)(SX127X_XTAL_HZ / ((16U + (4U * bw_mant)) << (bw_exp + 2U))) / 1000U;
+
+	return startup_us[((bw_exp - SX127X_GFSK_RX_BW_EXP_MIN) * 3U) + bw_mant] +
+	       ((SX127X_GFSK_RSSI_SAMPLES * USEC_PER_MSEC) / (4U * bw_khz));
 }
 
 static int sx127x_gfsk_shaping(enum lora_gfsk_pulse_shape shape, uint8_t *reg)
@@ -553,7 +588,9 @@ int sx127x_gfsk_rx_start(const struct device *dev)
 	/* Without a sync word nothing tells where a packet starts: only the RSSI is of use */
 	xfer->active = (gfsk->sync_word_len != 0U);
 
+	data->rssi_settled = false;
 	ret = sx127x_set_mode(dev, SX127X_OPMODE_RX);
+	data->rx_start_cyc = k_cycle_get_32();
 	if (ret < 0) {
 		xfer->active = false;
 	}
@@ -937,8 +974,22 @@ uint32_t sx127x_gfsk_airtime(const struct device *dev, uint32_t len)
 
 int sx127x_gfsk_rssi(const struct device *dev, int16_t *rssi)
 {
+	struct sx127x_data *data = dev->data;
+	uint32_t elapsed;
+	uint32_t wait;
 	uint8_t val;
 	int ret;
+
+	/* The register holds no valid level before the receiver has settled */
+	if (!data->rssi_settled) {
+		wait = k_us_to_cyc_ceil32(sx127x_gfsk_rssi_wait_us(data->gfsk_config.bandwidth));
+		elapsed = k_cycle_get_32() - data->rx_start_cyc;
+		if (elapsed < wait) {
+			k_busy_wait(k_cyc_to_us_ceil32(wait - elapsed));
+		}
+
+		data->rssi_settled = true;
+	}
 
 	ret = sx127x_read_reg(dev, SX127X_REG_RSSI_VALUE, &val);
 	if (ret == 0) {

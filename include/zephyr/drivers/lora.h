@@ -833,7 +833,12 @@ static inline int lora_cad_async(const struct device *dev, lora_cad_cb cb,
  * @brief Read the instantaneous RSSI of the current channel
  *
  * Samples the receiver's signal strength once, at the bandwidth configured by
- * @ref lora_config.
+ * @ref lora_config or @ref lora_config_gfsk.
+ *
+ * The level is only valid once the receiver has settled. If the reception has
+ * only just started, a driver that knows how long this takes blocks until
+ * then, so that the value read is a settled one. A driver that does not know it
+ * returns what the radio reports, which can be too low right after the start.
  *
  * The radio must already be receiving, set up by @ref lora_recv_async. The
  * value read outside of receive mode is undefined; the driver does not detect
