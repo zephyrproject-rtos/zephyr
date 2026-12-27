@@ -3,4 +3,5 @@
 # SPDX-License-Identifier: Apache-2.0
 
 rsource "bootloader/Kconfig"
+rsource "ext_flash_loader/Kconfig"
 rsource "firmware_loader/Kconfig"

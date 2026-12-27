@@ -12,6 +12,7 @@ ExternalZephyrProject_Add(
 
 # This allows for MCUboot to be included.
 sysbuild_add_subdirectory(bootloader)
+sysbuild_add_subdirectory(ext_flash_loader)
 sysbuild_add_subdirectory(firmware_loader)
 
 # Include zephyr modules generated sysbuild CMake file.
