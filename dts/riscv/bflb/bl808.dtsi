@@ -40,7 +40,7 @@
 		};
 
 		clk_crystal: clk-crystal {
-			compatible = "fixed-clock";
+			compatible = "bflb,crystal";
 			#clock-cells = <0>;
 			clock-frequency = <DT_FREQ_M(40)>;
 			status = "okay";
@@ -222,6 +222,11 @@
 				      "rc32k", "xtal32k", "f32k",
 				      "mm", "uhspll_top";
 			status = "okay";
+		};
+
+		wireless_frontend: wireless@20001000 {
+			compatible = "bflb,radio";
+			reg = <0x20001000 0x1000>;
 		};
 
 		adc0: adc@20002000 {

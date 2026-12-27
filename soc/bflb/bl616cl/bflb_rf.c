@@ -25,6 +25,8 @@ LOG_MODULE_REGISTER(bflb_rf, LOG_LEVEL_ERR);
 
 #define WIFI_NODE		DT_INST(0, bflb_wifi6)
 #define BT_NODE			DT_INST(0, bflb_bt_hci)
+#define FRONTEND_NODE		DT_INST(0, bflb_radio)
+#define CRYSTAL_NODE		DT_NODELABEL(clk_crystal)
 
 #define AON_XTAL_CFG_ADDR	(AON_BASE + AON_XTAL_CORE0_OFFSET)
 #define CAPCODE_IN_POS		AON_XTAL_CAPCODE_IN_AON_POS
@@ -243,40 +245,39 @@ int8_t rfparam_load(struct wl_param_t *param)
 	DT_COPY_PWR_OFFSET(WIFI_NODE, pwr_offset_lp, param->pwrcal.channel_lp_pwrcomp_wlan, 14);
 #endif
 
-#if DT_NODE_HAS_PROP(WIFI_NODE, xtal_capcode_in)
-	param->xtalcapcode_in = DT_PROP(WIFI_NODE, xtal_capcode_in);
+#if DT_NODE_HAS_PROP(CRYSTAL_NODE, capcode_in)
+	param->xtalcapcode_in = DT_PROP(CRYSTAL_NODE, capcode_in);
 #endif
-#if DT_NODE_HAS_PROP(WIFI_NODE, xtal_capcode_out)
-	param->xtalcapcode_out = DT_PROP(WIFI_NODE, xtal_capcode_out);
+#if DT_NODE_HAS_PROP(CRYSTAL_NODE, capcode_out)
+	param->xtalcapcode_out = DT_PROP(CRYSTAL_NODE, capcode_out);
 #endif
 
-#if DT_NODE_HAS_PROP(WIFI_NODE, tcal_linear_or_follow)
-	param->tcal.linear_or_follow = DT_PROP(WIFI_NODE, tcal_linear_or_follow);
+#if DT_NODE_HAS_PROP(FRONTEND_NODE, tcal_linear_or_follow)
+	param->tcal.linear_or_follow = DT_PROP(FRONTEND_NODE, tcal_linear_or_follow);
 #endif
-#if DT_NODE_HAS_PROP(WIFI_NODE, tcal_channels)
-	DT_COPY_I16(WIFI_NODE, tcal_channels, param->tcal.Tchannels, 5);
+#if DT_NODE_HAS_PROP(FRONTEND_NODE, tcal_channels)
+	DT_COPY_I16(FRONTEND_NODE, tcal_channels, param->tcal.Tchannels, 5);
 #endif
-#if DT_NODE_HAS_PROP(WIFI_NODE, tcal_channel_os)
-	DT_COPY_I16(WIFI_NODE, tcal_channel_os, param->tcal.Tchannel_os, 5);
+#if DT_NODE_HAS_PROP(FRONTEND_NODE, tcal_channel_os)
+	DT_COPY_I16(FRONTEND_NODE, tcal_channel_os, param->tcal.Tchannel_os, 5);
 #endif
-#if DT_NODE_HAS_PROP(WIFI_NODE, tcal_channel_os_low)
-	DT_COPY_I16(WIFI_NODE, tcal_channel_os_low, param->tcal.Tchannel_os_low, 5);
+#if DT_NODE_HAS_PROP(FRONTEND_NODE, tcal_channel_os_low)
+	DT_COPY_I16(FRONTEND_NODE, tcal_channel_os_low, param->tcal.Tchannel_os_low, 5);
 #endif
-#if DT_NODE_HAS_PROP(WIFI_NODE, tcal_troom_os)
-	param->tcal.Troom_os = (int16_t)(DT_PROP(WIFI_NODE, tcal_troom_os) - 256);
+#if DT_NODE_HAS_PROP(FRONTEND_NODE, tcal_troom_os)
+	param->tcal.Troom_os = (int16_t)(DT_PROP(FRONTEND_NODE, tcal_troom_os) - 256);
 #endif
-	if (DT_PROP(WIFI_NODE, tcal_enable)) {
-		param->tcal.en_tcal = 1;
-	}
-
-	if (DT_PROP(WIFI_NODE, tcap_enable)) {
-		param->tcap.en_tcap = 1;
-	}
-#if DT_NODE_HAS_PROP(WIFI_NODE, tcap_tsen)
-	DT_COPY_I8(WIFI_NODE, tcap_tsen, param->tcap.tcap_tsen, 10);
+#if DT_NODE_HAS_PROP(FRONTEND_NODE, tcal_enable)
+	param->tcal.en_tcal = DT_PROP(FRONTEND_NODE, tcal_enable) ? 1 : 0;
 #endif
-#if DT_NODE_HAS_PROP(WIFI_NODE, tcap_capcode)
-	DT_COPY_I8(WIFI_NODE, tcap_capcode, param->tcap.tcap_cap, 11);
+#if DT_NODE_HAS_PROP(FRONTEND_NODE, tcap_enable)
+	param->tcap.en_tcap = DT_PROP(FRONTEND_NODE, tcap_enable) ? 1 : 0;
+#endif
+#if DT_NODE_HAS_PROP(FRONTEND_NODE, tcap_tsen)
+	DT_COPY_I8(FRONTEND_NODE, tcap_tsen, param->tcap.tcap_tsen, 10);
+#endif
+#if DT_NODE_HAS_PROP(FRONTEND_NODE, tcap_capcode)
+	DT_COPY_I8(FRONTEND_NODE, tcap_capcode, param->tcap.tcap_cap, 11);
 #endif
 
 #if DT_NODE_HAS_PROP(BT_NODE, pwr_table_ble)
@@ -285,8 +286,8 @@ int8_t rfparam_load(struct wl_param_t *param)
 #if DT_NODE_HAS_PROP(BT_NODE, pwr_table_bt)
 	DT_COPY_I8(BT_NODE, pwr_table_bt, param->pwrtarget.pwr_bt, 3);
 #endif
-#if DT_NODE_HAS_PROP(BT_NODE, pwr_offset_bz)
-	DT_COPY_PWR_OFFSET(BT_NODE, pwr_offset_bz, param->pwrcal.channel_pwrcomp_bz, 5);
+#if DT_NODE_HAS_PROP(FRONTEND_NODE, pwr_offset_bz)
+	DT_COPY_PWR_OFFSET(FRONTEND_NODE, pwr_offset_bz, param->pwrcal.channel_pwrcomp_bz, 5);
 #endif
 
 	param->ef.Temperature_MP = TEMPERATURE_MP_DEFAULT;
@@ -373,7 +374,6 @@ int bflb_rf_init(void)
 		return -EIO;
 	}
 
-	atomic_set(&initialized, 0);
 	cfg->en_param_load = 0;
 	cfg->en_full_cal = 0;
 

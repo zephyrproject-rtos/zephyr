@@ -64,7 +64,7 @@
 		};
 
 		clk_crystal: clk-crystal {
-			compatible = "fixed-clock";
+			compatible = "bflb,crystal";
 			#clock-cells = <0>;
 			clock-frequency = <DT_FREQ_M(40)>;
 			status = "okay";
@@ -188,6 +188,19 @@
 				      "pll_top",
 				      "root", "bclk", "flash";
 			status = "okay";
+		};
+
+		wireless_frontend: wireless@20001000 {
+			compatible = "bflb,radio";
+			reg = <0x20001000 0x1000>;
+
+			tcal-channels = <2412 2427 2442 2457 2472>;
+			tcal-channel-os = <180 168 163 160 157>;
+			tcal-channel-os-low = <199 186 170 165 160>;
+			tcal-troom-os = <255>;
+			tcal-linear-or-follow = <1>;
+			tcap-tsen = <253 252 20 39 39 40 41 42 43 44>;
+			tcap-capcode = <28 29 30 31 32 33 34 35 36 37 38>;
 		};
 
 		sec_eng_trng: trng@20004000 {

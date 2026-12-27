@@ -26,12 +26,14 @@
 
 LOG_MODULE_REGISTER(bflb_wifi_plat, CONFIG_WIFI_LOG_LEVEL);
 
-#define WIFI_DT_NODE    DT_NODELABEL(wifi0)
-#define WIFI_REG_BASE   ((uint32_t)DT_REG_ADDR(WIFI_DT_NODE))
-#define RF_TOP0_IRQ_NUM DT_IRQ_BY_NAME(WIFI_DT_NODE, rf_top0, irq)
-#define RF_TOP0_IRQ_PRI DT_IRQ_BY_NAME(WIFI_DT_NODE, rf_top0, priority)
-#define RF_TOP1_IRQ_NUM DT_IRQ_BY_NAME(WIFI_DT_NODE, rf_top1, irq)
-#define RF_TOP1_IRQ_PRI DT_IRQ_BY_NAME(WIFI_DT_NODE, rf_top1, priority)
+#define WIFI_NODE	DT_INST(0, bflb_wifi4)
+#define WIFI_REG_BASE   ((uint32_t)DT_REG_ADDR(WIFI_NODE))
+#define RF_TOP0_IRQ_NUM DT_IRQ_BY_NAME(WIFI_NODE, rf_top0, irq)
+#define RF_TOP0_IRQ_PRI DT_IRQ_BY_NAME(WIFI_NODE, rf_top0, priority)
+#define RF_TOP1_IRQ_NUM DT_IRQ_BY_NAME(WIFI_NODE, rf_top1, irq)
+#define RF_TOP1_IRQ_PRI DT_IRQ_BY_NAME(WIFI_NODE, rf_top1, priority)
+
+#define CRYSTAL_NODE	DT_NODELABEL(clk_crystal)
 
 /* RF/AON tuning constants. */
 #define BFLB_AON_DELAY_SHORT_US   20U
@@ -39,7 +41,6 @@ LOG_MODULE_REGISTER(bflb_wifi_plat, CONFIG_WIFI_LOG_LEVEL);
 #define BFLB_AON_DELAY_LONG_US    100U
 #define BFLB_AHB_GATE_WIFI_MAC    BIT(6)
 #define BFLB_AHB_GATE_WIFI_PHY    BIT(7)
-#define BFLB_XTAL_CAPCODE_DEFAULT 50U
 
 /* MAC controller / sysctrl registers used by the wifi_main bring-up. */
 #define GLB_SWRST_CFG0        (GLB_BASE + GLB_SWRST_CFG0_OFFSET)
@@ -55,12 +56,12 @@ LOG_MODULE_REGISTER(bflb_wifi_plat, CONFIG_WIFI_LOG_LEVEL);
 #define MAC_SLEEP_GATE_BIT    BIT(0)
 #define WIFI_SUBSYS_CLK_REG   (WIFI_REG_BASE + 0x920004U)
 #define WIFI_SUBSYS_CLK_VAL   0x5010001FU
-#define RF_XTAL_HZ            DT_PROP(DT_NODELABEL(clk_crystal), clock_frequency)
+#define RF_XTAL_HZ            DT_PROP(CRYSTAL_NODE, clock_frequency)
 #define MAC_RESET_PULSE_US    100U
 
 #define BFLB_CRC32_STATE_INIT 0xFFFFFFFFU
 
-#define PWR_TABLE_INIT(prop) {DT_FOREACH_PROP_ELEM_SEP(WIFI_DT_NODE, prop, DT_PROP_BY_IDX, (,))}
+#define PWR_TABLE_INIT(prop) {DT_FOREACH_PROP_ELEM_SEP(WIFI_NODE, prop, DT_PROP_BY_IDX, (,))}
 
 /* CRC32 stream (used by the blob for beacon integrity checks). */
 struct utils_crc32_stream {
@@ -114,10 +115,7 @@ static void wifi_mac_reset_pulse(void);
 static void wifi_mac_ctrl_init_cycle(void);
 static void wifi_mac_sleep_gate_update(void);
 
-/* RF power-on: WB, MBG, LDO15RF, SFREG rails plus WiFi AHB clock ungate
- * and a default XTAL capcode (without it the crystal can be off enough
- * that RX never hears beacons).
- */
+/* RF power-on: WB, MBG, LDO15RF, SFREG rails plus WiFi AHB clock ungate */
 static void bflb_wifi_rf_power_on(void)
 {
 	uint32_t v;
@@ -143,13 +141,6 @@ static void bflb_wifi_rf_power_on(void)
 	v = sys_read32(GLB_BASE + GLB_CGEN_CFG0_OFFSET);
 	v |= BFLB_AHB_GATE_WIFI_MAC | BFLB_AHB_GATE_WIFI_PHY;
 	sys_write32(v, GLB_BASE + GLB_CGEN_CFG0_OFFSET);
-	k_busy_wait(BFLB_AON_DELAY_LONG_US);
-
-	v = sys_read32(AON_BASE + AON_XTAL_CFG_OFFSET);
-	v &= AON_XTAL_CAPCODE_IN_AON_UMSK & AON_XTAL_CAPCODE_OUT_AON_UMSK;
-	v |= (BFLB_XTAL_CAPCODE_DEFAULT << AON_XTAL_CAPCODE_IN_AON_POS) |
-	     (BFLB_XTAL_CAPCODE_DEFAULT << AON_XTAL_CAPCODE_OUT_AON_POS);
-	sys_write32(v, AON_BASE + AON_XTAL_CFG_OFFSET);
 	k_busy_wait(BFLB_AON_DELAY_LONG_US);
 }
 

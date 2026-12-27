@@ -49,15 +49,7 @@
 			pwr-table-11ax-he160 = <18 18 18 18 18 15 14 13 12 11 10 10>;
 			pwr-offset = <16 16 16 16 16 16 16 16 16 16 16 16 16 16>;
 			pwr-offset-lp = <16 16 16 16 16 16 16 16 16 16 16 16 16 16>;
-			xtal-capcode-in = <36>;
-			xtal-capcode-out = <36>;
-			tcal-channels = <2412 2427 2442 2457 2472>;
-			tcal-channel-os = <180 168 163 160 157>;
-			tcal-channel-os-low = <199 186 170 165 160>;
-			tcal-troom-os = <255>;
-			tcal-linear-or-follow = <1>;
-			tcap-tsen = <253 252 20 39 39 40 41 42 43 44>;
-			tcap-capcode = <28 29 30 31 32 33 34 35 36 37 38>;
+
 			status = "disabled";
 		};
 	};

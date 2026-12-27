@@ -1,0 +1,33 @@
+# Copyright (c) 2026 MASSDRIVER EI (massdriver.space)
+# SPDX-License-Identifier: Apache-2.0
+
+title: Bouffalo Lab HF crystal clock source
+
+description: |
+  The high frequency crystal clock source for Bouffalo Lab SoCs.
+
+compatible: "bflb,crystal"
+
+include: fixed-clock.yaml
+
+properties:
+  capcode-in:
+    min: 0
+    max: 255
+    type: int
+    description: |
+      Crystal load capacitor trim for input pin. 0-255 on BL616CL and BL70xL, 0-63 everywhere else.
+      The reset default is used when absent, then on BL61x and BL616CL, the RF blob replaces it
+      with its own default when the radio starts.
+
+  capcode-out:
+    type: int
+    min: 0
+    max: 255
+    description: |
+      Crystal load capacitor trim for output pin. 0-255 on BL616CL and BL70xL, 0-63 everywhere else.
+      The reset default is used when absent, then on BL61x and BL616CL, the RF blob replaces it
+      with its own default when the radio starts.
+
+  "#clock-cells":
+    const: 0

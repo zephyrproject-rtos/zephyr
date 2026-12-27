@@ -76,6 +76,21 @@ LOG_MODULE_REGISTER(clock_control_bl70x_l, CONFIG_CLOCK_CONTROL_LOG_LEVEL);
 
 #define TARGET_TIMEBASE_FREQ DT_PROP(DT_PATH(cpus), timebase_frequency)
 
+#define CRYSTAL_CAPCODE_UNSET	0xffffffffU
+
+/* Slightly different registers */
+#if defined(CONFIG_SOC_SERIES_BL70XL)
+#define AON_XTAL_CFG_REG_OFFSET AON_XTAL_CFG2_OFFSET
+#define AON_XTAL_CAPCODE_IN_AON_UMSK AON_XTAL_HF_CAPCODE_IN_AON_UMSK
+#define AON_XTAL_CAPCODE_IN_AON_POS AON_XTAL_HF_CAPCODE_IN_AON_POS
+#define AON_XTAL_CAPCODE_OUT_AON_UMSK AON_XTAL_HF_CAPCODE_OUT_AON_UMSK
+#define AON_XTAL_CAPCODE_OUT_AON_POS AON_XTAL_HF_CAPCODE_OUT_AON_POS
+#define AON_XTAL_CAPCODE_IN_AON_LEN AON_XTAL_HF_CAPCODE_IN_AON_LEN
+#define AON_XTAL_CAPCODE_OUT_AON_LEN AON_XTAL_HF_CAPCODE_OUT_AON_LEN
+#else
+#define AON_XTAL_CFG_REG_OFFSET AON_XTAL_CFG_OFFSET
+#endif
+
 enum bl70x_l_clkid {
 #if defined(CONFIG_SOC_SERIES_BL70XL)
 	bl70x_l_clkid_clk_root = BL70XL_CLKID_CLK_ROOT,
@@ -126,8 +141,14 @@ struct clock_control_bl70x_l_f32k_config {
 	bool xtal_enabled;
 };
 
+struct clock_control_bl70x_l_crystal_config {
+	bool enabled;
+	uint32_t capcode_in;
+	uint32_t capcode_out;
+};
+
 struct clock_control_bl70x_l_data {
-	bool crystal_enabled;
+	struct clock_control_bl70x_l_crystal_config crystal;
 	struct clock_control_bl70x_l_dll_config dll;
 	struct clock_control_bl70x_l_root_config root;
 	struct clock_control_bl70x_l_bclk_config bclk;
@@ -191,10 +212,23 @@ static int clock_control_bl70x_l_deinit_crystal(void)
 	return 0;
 }
 
-static int clock_control_bl70x_l_init_crystal(void)
+static int clock_control_bl70x_l_init_crystal(uint32_t capcode_in, uint32_t capcode_out)
 {
 	uint32_t tmp;
 	int count = CLOCK_TIMEOUT;
+
+	if (capcode_in != CRYSTAL_CAPCODE_UNSET || capcode_out != CRYSTAL_CAPCODE_UNSET) {
+		tmp = sys_read32(AON_BASE + AON_XTAL_CFG_REG_OFFSET);
+		if (capcode_in != CRYSTAL_CAPCODE_UNSET) {
+			tmp &= AON_XTAL_CAPCODE_IN_AON_UMSK;
+			tmp |= (capcode_in << AON_XTAL_CAPCODE_IN_AON_POS);
+		}
+		if (capcode_out != CRYSTAL_CAPCODE_UNSET) {
+			tmp &= AON_XTAL_CAPCODE_OUT_AON_UMSK;
+			tmp |= (capcode_out << AON_XTAL_CAPCODE_OUT_AON_POS);
+		}
+		sys_write32(tmp, AON_BASE + AON_XTAL_CFG_REG_OFFSET);
+	}
 
 	/* power crystal */
 	tmp = sys_read32(AON_BASE + AON_RF_TOP_AON_OFFSET);
@@ -769,8 +803,9 @@ static __bflb_critfunc int clock_control_bl70x_l_update_clocks(const struct devi
 		return ret;
 	}
 
-	if (data->crystal_enabled) {
-		if (clock_control_bl70x_l_init_crystal() < 0) {
+	if (data->crystal.enabled) {
+		if (clock_control_bl70x_l_init_crystal(data->crystal.capcode_in,
+						       data->crystal.capcode_out) < 0) {
 			return -EIO;
 		}
 	} else {
@@ -792,7 +827,7 @@ static __bflb_critfunc int clock_control_bl70x_l_update_clocks(const struct devi
 		}
 		clock_control_bl70x_l_init_root_as_dll(dev);
 	} else if (data->root.source == bl70x_l_clkid_clk_crystal) {
-		if (!data->crystal_enabled) {
+		if (!data->crystal.enabled) {
 			return -EINVAL;
 		}
 		clock_control_bl70x_l_init_root_as_crystal(dev);
@@ -898,13 +933,13 @@ static int clock_control_bl70x_l_on(const struct device *dev, clock_control_subs
 	key = irq_lock();
 
 	if ((enum bl70x_l_clkid)sys == bl70x_l_clkid_clk_crystal) {
-		if (data->crystal_enabled) {
+		if (data->crystal.enabled) {
 			ret = 0;
 		} else {
-			data->crystal_enabled = true;
+			data->crystal.enabled = true;
 			ret = clock_control_bl70x_l_update_clocks(dev);
 			if (ret < 0) {
-				data->crystal_enabled = false;
+				data->crystal.enabled = false;
 			}
 		}
 	} else if ((enum bl70x_l_clkid)sys == bl70x_l_clkid_clk_dll) {
@@ -962,13 +997,13 @@ static int clock_control_bl70x_l_off(const struct device *dev, clock_control_sub
 	key = irq_lock();
 
 	if ((enum bl70x_l_clkid)sys == bl70x_l_clkid_clk_crystal) {
-		if (!data->crystal_enabled) {
+		if (!data->crystal.enabled) {
 			ret = 0;
 		} else {
-			data->crystal_enabled = false;
+			data->crystal.enabled = false;
 			ret = clock_control_bl70x_l_update_clocks(dev);
 			if (ret < 0) {
-				data->crystal_enabled = true;
+				data->crystal.enabled = true;
 			}
 		}
 	} else if ((enum bl70x_l_clkid)sys == bl70x_l_clkid_clk_dll) {
@@ -998,7 +1033,7 @@ static enum clock_control_status clock_control_bl70x_l_get_status(const struct d
 	case bl70x_l_clkid_clk_rc32m:
 		return CLOCK_CONTROL_STATUS_ON;
 	case bl70x_l_clkid_clk_crystal:
-		if (data->crystal_enabled) {
+		if (data->crystal.enabled) {
 			return CLOCK_CONTROL_STATUS_ON;
 		}
 		return CLOCK_CONTROL_STATUS_OFF;
@@ -1058,8 +1093,14 @@ static DEVICE_API(clock_control, clock_control_bl70x_l_api) = {
 	.get_status = clock_control_bl70x_l_get_status,
 };
 
-static struct clock_control_bl70x_l_data clock_control_bl70x_l_data = {
-	.crystal_enabled = DT_NODE_HAS_STATUS_OKAY(DT_INST_CLOCKS_CTLR_BY_NAME(0, crystal)),
+static struct clock_control_bl70x_l_data clock_control_bl70x_l_data_ = {
+	.crystal = {
+		.enabled = DT_NODE_HAS_STATUS_OKAY(DT_INST_CLOCKS_CTLR_BY_NAME(0, crystal)),
+		.capcode_in = DT_PROP_OR(DT_INST_CLOCKS_CTLR_BY_NAME(0, crystal),
+					 capcode_in, CRYSTAL_CAPCODE_UNSET),
+		.capcode_out = DT_PROP_OR(DT_INST_CLOCKS_CTLR_BY_NAME(0, crystal),
+					  capcode_out, CRYSTAL_CAPCODE_UNSET),
+	},
 
 	.root = {
 #if CLK_SRC_IS(root, DLL_PRIMARY_NAME)
@@ -1145,5 +1186,11 @@ BUILD_ASSERT(TARGET_TIMEBASE_FREQ > KHZ(10) && TARGET_TIMEBASE_FREQ <= MHZ(72),
 	     "Timebase frequency should be greater than 10 KHz and <= than 72MHz");
 #endif
 
-DEVICE_DT_INST_DEFINE(0, clock_control_bl70x_l_init, NULL, &clock_control_bl70x_l_data, NULL,
+BUILD_ASSERT(DT_PROP_OR(DT_INST_CLOCKS_CTLR_BY_NAME(0, crystal), capcode_in, 0)
+	     < BIT(AON_XTAL_CAPCODE_IN_AON_LEN)
+	     && DT_PROP_OR(DT_INST_CLOCKS_CTLR_BY_NAME(0, crystal), capcode_out, 0)
+	     < BIT(AON_XTAL_CAPCODE_OUT_AON_LEN),
+	     "Crystal capcodes are 0-63 on BL70x and 0-255 on BL70xL");
+
+DEVICE_DT_INST_DEFINE(0, clock_control_bl70x_l_init, NULL, &clock_control_bl70x_l_data_, NULL,
 		      PRE_KERNEL_1, CONFIG_CLOCK_CONTROL_INIT_PRIORITY, &clock_control_bl70x_l_api);
