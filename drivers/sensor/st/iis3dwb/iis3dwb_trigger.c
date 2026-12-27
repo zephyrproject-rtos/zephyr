@@ -22,7 +22,7 @@ LOG_MODULE_DECLARE(IIS3DWB, CONFIG_SENSOR_LOG_LEVEL);
 /**
  * iis3dwb_route_int1 - enable selected int pin1 to generate interrupt
  */
-int iis3dwb_route_int1(const struct device *dev, iis3dwb_pin_int1_route_t pin_int)
+int iis3dwb_route_int1(const struct device *dev, iis3dwb_pin_int_route_t pin_int)
 {
 	const struct iis3dwb_config *config = dev->config;
 	stmdev_ctx_t *ctx = (stmdev_ctx_t *)&config->ctx;
@@ -40,7 +40,7 @@ int iis3dwb_route_int1(const struct device *dev, iis3dwb_pin_int1_route_t pin_in
 /**
  * iis3dwb_route_int2 - enable selected int pin2 to generate interrupt
  */
-int iis3dwb_route_int2(const struct device *dev, iis3dwb_pin_int2_route_t pin_int)
+int iis3dwb_route_int2(const struct device *dev, iis3dwb_pin_int_route_t pin_int)
 {
 	const struct iis3dwb_config *config = dev->config;
 	stmdev_ctx_t *ctx = (stmdev_ctx_t *)&config->ctx;
