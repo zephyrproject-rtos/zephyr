@@ -1,5 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
 
+# The HCI device of the Host and of the raw HCI layer. Tests can do without one.
+dt_chosen(hci_path PROPERTY "zephyr,bt-hci")
+if(DEFINED hci_path)
+  dt_node_has_status(hci_okay PATH "${hci_path}" STATUS okay)
+  if(NOT hci_okay)
+    message(FATAL_ERROR
+      "The zephyr,bt-hci chosen property points to a disabled node: ${hci_path}"
+    )
+  endif()
+elseif(NOT CONFIG_ZTEST)
+  message(FATAL_ERROR "The zephyr,bt-hci chosen property is missing in the devicetree")
+endif()
+
 zephyr_library()
 zephyr_library_link_libraries(subsys__bluetooth)
 

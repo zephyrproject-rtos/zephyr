@@ -87,8 +87,7 @@ LOG_MODULE_REGISTER(bt_hci_core);
 #define BT_HCI_NAME   BT_DT_HCI_NAME_GET(BT_HCI_NODE)
 #define BT_HCI_QUIRKS BT_DT_HCI_QUIRKS_GET(BT_HCI_NODE)
 #else
-/* The zephyr,bt-hci chosen property is mandatory, except for unit tests */
-BUILD_ASSERT(IS_ENABLED(CONFIG_ZTEST), "Missing DT chosen property for HCI");
+/* Only in tests, see CMakeLists.txt */
 #define BT_HCI_DEV    NULL
 #define BT_HCI_BUS    0
 #define BT_HCI_NAME   ""
