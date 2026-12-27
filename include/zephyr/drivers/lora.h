@@ -282,7 +282,9 @@ struct lora_modem_config_gfsk {
 	 * takes in one that is not there. It needs a longer preamble. A driver
 	 * shortens the detector to the longest one it has, and to
 	 * @ref preamble_len; without a preamble, the choice is left to the
-	 * driver. Not every driver supports it: one that does not ignores it.
+	 * driver. A driver whose radio asks for it also keeps the detector
+	 * shorter than the sync word, or off for a sync word of one byte. Not
+	 * every driver supports it: one that does not ignores it.
 	 */
 	uint8_t preamble_detect_len;
 

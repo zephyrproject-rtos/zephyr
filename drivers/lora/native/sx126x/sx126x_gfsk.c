@@ -145,18 +145,32 @@ static int sx126x_set_gfsk_modulation_params(const struct device *dev,
 	return sx126x_hal_write_cmd(dev, SX126X_CMD_SET_MODULATION_PARAMS, buf, 8);
 }
 
+/*
+ * Preamble detector: no longer than asked for, than the radio has, nor than the preamble. It must
+ * also be shorter than the sync word in all cases (DS_SX1261-2_V1.2, 6.2.2.1), which leaves none
+ * for a sync word of one byte: the radio then looks for the sync word at once. It tolerates no
+ * errors, preamble_detect_tol has no equivalent.
+ */
+static uint8_t sx126x_gfsk_detector(const struct lora_modem_config_gfsk *gfsk)
+{
+	uint16_t len = MIN(MAX(gfsk->preamble_detect_len, 1U), SX126X_GFSK_PREAMBLE_DETECT_MAX);
+
+	len = MIN(len, MAX(gfsk->preamble_len, 1U));
+	if (gfsk->sync_word_len > 0U) {
+		len = MIN(len, gfsk->sync_word_len - 1U);
+	}
+
+	return (len > 0U) ? SX126X_GFSK_PREAMBLE_DETECT_BYTES(len)
+			  : SX126X_GFSK_PREAMBLE_DETECT_OFF;
+}
+
 int sx126x_set_gfsk_packet_params(const struct device *dev,
 				  const struct lora_modem_config_gfsk *gfsk, uint8_t payload_len)
 {
 	uint8_t buf[9];
-	uint16_t detect;
 
 	sys_put_be16(gfsk->preamble_len * BITS_PER_BYTE, &buf[0]);
-	/* A detector no longer than the radio has, nor than the preamble */
-	detect = MIN(MIN(gfsk->preamble_detect_len, SX126X_GFSK_PREAMBLE_DETECT_MAX),
-		     MAX(gfsk->preamble_len, 1U));
-	buf[2] = (detect != 0U) ? SX126X_GFSK_PREAMBLE_DETECT_BYTES(detect)
-				: SX126X_GFSK_PREAMBLE_DETECT_8_BITS;
+	buf[2] = sx126x_gfsk_detector(gfsk);
 	buf[3] = gfsk->sync_word_len * BITS_PER_BYTE;
 	buf[4] = SX126X_GFSK_ADDR_FILTER_OFF;
 	buf[5] = gfsk->fixed_len ? SX126X_GFSK_PKT_FIX_LEN : SX126X_GFSK_PKT_VAR_LEN;

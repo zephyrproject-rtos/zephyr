@@ -134,7 +134,9 @@ Libraries / Subsystems
   * A GFSK configuration can set the length and tolerance of the preamble detector, through
     :c:member:`lora_modem_config_gfsk.preamble_detect_len` and
     :c:member:`lora_modem_config_gfsk.preamble_detect_tol`. The native SX127x driver takes
-    both, the native SX126x driver the length; the other drivers ignore them.
+    both, the native SX126x driver the length; the other drivers ignore them. The native SX126x
+    driver limits the length to less than the sync word, and turns the detector off for a sync
+    word of 1 byte.
 
 * LoRaWAN
 
