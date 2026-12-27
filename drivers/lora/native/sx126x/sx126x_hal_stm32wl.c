@@ -20,6 +20,12 @@ LOG_MODULE_REGISTER(sx126x_hal_stm32wl, CONFIG_LORA_LOG_LEVEL);
 
 #define SX126X_RESET_PULSE_MS       20
 #define SX126X_RESET_WAIT_MS        10
+/*
+ * BUSY rises up to 600 ns after NSS does (RM0461 5.3), which is 29 cycles of the fastest core
+ * clock, 48 MHz
+ */
+#define SX126X_BUSY_RISE_CYCLES     29
+
 #define SX126X_BUSY_DEFAULT_TIMEOUT 1000
 
 #define SX126X_OCP_60MA             0x18
@@ -62,6 +68,15 @@ int sx126x_hal_reset(const struct device *dev)
 bool sx126x_hal_is_busy(const struct device *dev)
 {
 	ARG_UNUSED(dev);
+
+	/*
+	 * Right after a transfer the flag does not tell yet that the radio is busy. The masked
+	 * flag, RFBUSYMS, covers that time, but it is reported to stay set after a register access,
+	 * which does not make the radio busy: waiting for it would then never end.
+	 */
+	for (int i = 0; i < SX126X_BUSY_RISE_CYCLES; i++) {
+		arch_nop();
+	}
 
 	return LL_PWR_IsActiveFlag_RFBUSYS() != 0;
 }
