@@ -1063,6 +1063,66 @@ ZTEST(sh, test_cmd_concurrent_fprintf)
 	shell_backend_dummy_clear_output(sh);
 }
 
+ZTEST(sh, test_shell_log_backend_drop_notification)
+{
+#if defined(CONFIG_SHELL_LOG_BACKEND) && defined(CONFIG_LOG_MODE_DEFERRED)
+	const struct shell *sh = shell_backend_dummy_get_ptr();
+	const struct shell_log_backend *backend = sh->log_backend;
+	uint32_t dropped_cnt;
+	uint32_t log_lost_cnt = 0U;
+
+	/* Drain pending logs first so the shell thread cannot clear
+	 * dropped_cnt while the test is checking it.
+	 */
+	log_flush();
+	zassert_true(WAIT_FOR(!mpsc_pbuf_is_pending(backend->mpsc_buffer),
+			      20000, k_msleep(1)),
+		     "Timed out waiting for pending log messages to drain");
+
+	/* Keep the shell thread from draining the shell log backend buffer so
+	 * that emitting enough messages overwrites entries in the MPSC buffer.
+	 */
+	z_shell_lock(sh);
+	shell_backend_dummy_clear_output(sh);
+
+	dropped_cnt = atomic_get(&backend->control_block->dropped_cnt);
+	if (IS_ENABLED(CONFIG_SHELL_STATS)) {
+		log_lost_cnt = atomic_get(&sh->stats->log_lost_cnt);
+	}
+
+	for (int i = 0; i < 32; i++) {
+		LOG_INF("log message %d", i);
+
+		/* Flush small batches so the logger core buffer does not
+		 * overflow before the messages reach the shell log backend.
+		 */
+		if ((i % 4) == 3) {
+			log_flush();
+		}
+	}
+	log_flush();
+
+	zassert_true(atomic_get(&backend->control_block->dropped_cnt) > dropped_cnt,
+		     "Overwritten log messages were not counted");
+	if (IS_ENABLED(CONFIG_SHELL_STATS)) {
+		zassert_true(atomic_get(&sh->stats->log_lost_cnt) > log_lost_cnt,
+			     "Overwritten log messages were not included in shell stats");
+	}
+
+	z_shell_unlock(sh);
+
+	test_shell_wait_for_output(sh, "messages dropped");
+	zassert_true(WAIT_FOR(!mpsc_pbuf_is_pending(backend->mpsc_buffer),
+			      20000, k_msleep(1)),
+		     "Timed out waiting for log messages to drain");
+	z_shell_lock(sh);
+	shell_backend_dummy_clear_output(sh);
+	z_shell_unlock(sh);
+#else
+	ztest_test_skip();
+#endif
+}
+
 ZTEST(sh, test_shell_log_panic_while_locked)
 {
 #if defined(CONFIG_SHELL_LOG_BACKEND)
