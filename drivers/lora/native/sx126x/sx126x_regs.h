@@ -157,6 +157,7 @@
 #define SX126X_GFSK_WHITENING_MSB_MASK 0x01
 
 /* GFSK packet parameter fields (for SET_PACKET_PARAMS) */
+#define SX126X_GFSK_PREAMBLE_LEN_MAX_BITS  0xFFFF
 #define SX126X_GFSK_PREAMBLE_DETECT_OFF    0x00
 #define SX126X_GFSK_PREAMBLE_DETECT_8_BITS 0x04
 /* Detector of 1 to 4 bytes */

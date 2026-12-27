@@ -901,15 +901,16 @@ static int sx126x_get_and_clear_irq(const struct device *dev, uint32_t *irq)
 }
 
 static int sx126x_set_configured_packet_params(const struct device *dev, uint8_t payload_len,
-					       bool adjust_len_implicit)
+					       bool rx)
 {
 	struct sx126x_data *data = dev->data;
 
 	if (SX126X_IS_GFSK(data)) {
-		return sx126x_set_gfsk_packet_params(dev, &data->gfsk_config, payload_len);
+		return sx126x_set_gfsk_packet_params(dev, &data->gfsk_config, payload_len, rx);
 	}
 
-	if (data->config.explicit_header_disable && !adjust_len_implicit &&
+	/* An implicit length is adjusted for a reception, and must match for a transmission */
+	if (data->config.explicit_header_disable && !rx &&
 	    payload_len != data->config.implicit_packet_length) {
 		return -EINVAL;
 	}

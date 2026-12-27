@@ -146,6 +146,22 @@ static int sx126x_set_gfsk_modulation_params(const struct device *dev,
 }
 
 /*
+ * Preamble length the receiver is set to, in bits. The receiver starts its search for the
+ * preamble over after that long, so it must be the length sent, or the maximum when that length
+ * varies (RM0461 4.5.5). It may vary for packets of a fixed length, which can follow each other
+ * with preambles shorter than the first one. The SX1261/2 data sheet only gives this rule for
+ * LoRa.
+ */
+static uint16_t sx126x_gfsk_rx_preamble_bits(const struct lora_modem_config_gfsk *gfsk)
+{
+	if (gfsk->fixed_len) {
+		return SX126X_GFSK_PREAMBLE_LEN_MAX_BITS;
+	}
+
+	return gfsk->preamble_len * BITS_PER_BYTE;
+}
+
+/*
  * Preamble detector: no longer than asked for, than the radio has, nor than the preamble. It must
  * also be shorter than the sync word in all cases (DS_SX1261-2_V1.2, 6.2.2.1), which leaves none
  * for a sync word of one byte: the radio then looks for the sync word at once. It tolerates no
@@ -165,11 +181,13 @@ static uint8_t sx126x_gfsk_detector(const struct lora_modem_config_gfsk *gfsk)
 }
 
 int sx126x_set_gfsk_packet_params(const struct device *dev,
-				  const struct lora_modem_config_gfsk *gfsk, uint8_t payload_len)
+				  const struct lora_modem_config_gfsk *gfsk, uint8_t payload_len,
+				  bool rx)
 {
 	uint8_t buf[9];
 
-	sys_put_be16(gfsk->preamble_len * BITS_PER_BYTE, &buf[0]);
+	sys_put_be16(rx ? sx126x_gfsk_rx_preamble_bits(gfsk) : gfsk->preamble_len * BITS_PER_BYTE,
+		     &buf[0]);
 	buf[2] = sx126x_gfsk_detector(gfsk);
 	buf[3] = gfsk->sync_word_len * BITS_PER_BYTE;
 	buf[4] = SX126X_GFSK_ADDR_FILTER_OFF;
@@ -187,16 +205,8 @@ static int sx126x_config_gfsk(const struct device *dev, const struct lora_modem_
 	uint8_t buf[2];
 	int ret;
 
+	/* The packet parameters differ by direction: each operation sets its own as it starts */
 	ret = sx126x_set_gfsk_modulation_params(dev, gfsk);
-	if (ret < 0) {
-		return ret;
-	}
-
-	/* The payload length only matters for a fixed-length packet; a
-	 * variable-length one carries its own and this caps what is accepted.
-	 */
-	ret = sx126x_set_gfsk_packet_params(
-		dev, gfsk, gfsk->fixed_len ? gfsk->payload_len : SX126X_MAX_PAYLOAD_LEN);
 	if (ret < 0) {
 		return ret;
 	}
