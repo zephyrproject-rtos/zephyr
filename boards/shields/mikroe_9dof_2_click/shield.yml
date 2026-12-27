@@ -1,0 +1,6 @@
+shield:
+  name: mikroe_9dof_2_click
+  full_name: 9DOF 2 Click
+  vendor: mikroe
+  supported_features:
+    - sensor

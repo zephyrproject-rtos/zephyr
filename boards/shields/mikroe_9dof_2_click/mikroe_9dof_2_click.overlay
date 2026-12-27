@@ -1,0 +1,25 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/gpio/mikro-bus.h>
+
+/ {
+	aliases {
+		accel0 = &icm20948_mikroe_9dof_2_click;
+		magn0 = &icm20948_mikroe_9dof_2_click;
+	};
+};
+
+&mikrobus_spi {
+	status = "okay";
+
+	icm20948_mikroe_9dof_2_click: icm20948@0 {
+		compatible = "invensense,icm20948";
+		reg = <0>;
+		spi-max-frequency = <1000000>;
+		irq-gpios = <&mikrobus_header MIKROBUS_INT GPIO_ACTIVE_HIGH>;
+		status = "okay";
+	};
+};
