@@ -144,6 +144,8 @@
 #define SX126X_REG_GFSK_CRC_INIT_MSB  0x06BC
 #define SX126X_REG_GFSK_CRC_POLY_MSB  0x06BE
 #define SX126X_REG_GFSK_WHITENING_MSB 0x06B8
+/* Generic bit synchronization */
+#define SX126X_REG_GFSK_BIT_SYNC      0x06AC
 
 /*
  * The CRC LoRaWAN's FSK datarate asks for is CRC-16-CCITT, whose seed and

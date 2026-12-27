@@ -175,7 +175,24 @@ static int sx126x_set_buffer_base_address(const struct device *dev,
 
 int sx126x_set_packet_type(const struct device *dev, uint8_t type)
 {
-	return sx126x_hal_write_cmd(dev, SX126X_CMD_SET_PACKET_TYPE, &type, 1);
+	const struct sx126x_hal_config *config = dev->config;
+	const uint8_t bit_sync = 0U;
+	int ret;
+
+	ret = sx126x_hal_write_cmd(dev, SX126X_CMD_SET_PACKET_TYPE, &type, 1);
+	if (ret < 0) {
+		return ret;
+	}
+
+	/*
+	 * The LoRa modem uses this register, and any other one needs it cleared (RM0461 4.10.7).
+	 * Only the STM32WL manual documents it.
+	 */
+	if (config->variant == SX126X_STM32WL && type != SX126X_PACKET_TYPE_LORA) {
+		return sx126x_hal_write_regs(dev, SX126X_REG_GFSK_BIT_SYNC, &bit_sync, 1);
+	}
+
+	return 0;
 }
 
 static int sx126x_set_dio_irq_params(const struct device *dev,
