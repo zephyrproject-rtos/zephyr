@@ -57,6 +57,10 @@
  * @{
  */
 
+/** Legacy devices notify the driver when the queue becomes empty. */
+#define VIRTIO_F_NOTIFY_ON_EMPTY    24
+/** Legacy devices accept arbitrary descriptor layouts. */
+#define VIRTIO_F_ANY_LAYOUT         27
 /** Indicates descriptors can reference descriptor tables. */
 #define VIRTIO_RING_F_INDIRECT_DESC 28
 /** Indicates driver/device use event index for notifications. */
@@ -65,6 +69,22 @@
 #define VIRTIO_F_VERSION_1          32
 /** Indicates device needs platform-specific handling. */
 #define VIRTIO_F_ACCESS_PLATFORM    33
+/** Indicates support for the packed virtqueue layout. */
+#define VIRTIO_F_RING_PACKED        34
+/** The device uses buffers in the order in which the driver makes them available. */
+#define VIRTIO_F_IN_ORDER           35
+/** Memory accesses follow platform ordering rules. */
+#define VIRTIO_F_ORDER_PLATFORM     36
+/** The PCI device supports single root I/O virtualization. */
+#define VIRTIO_F_SR_IOV             37
+/** The driver includes additional data in available buffer notifications. */
+#define VIRTIO_F_NOTIFICATION_DATA  38
+/** The driver uses a device-provided identifier instead of the queue index in notifications. */
+#define VIRTIO_F_NOTIF_CONFIG_DATA  39
+/** The driver can reset individual virtqueues. */
+#define VIRTIO_F_RING_RESET         40
+/** The device supports an administration virtqueue. */
+#define VIRTIO_F_ADMIN_VQ           41
 
 /** @} */
 
