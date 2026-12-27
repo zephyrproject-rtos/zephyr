@@ -8,15 +8,14 @@
 /dts-v1/;
 
 #include <espressif/esp32s3/esp32s3.dtsi>
-#include "heltec_wifi_lora32_v3-pinctrl.dtsi"
+#include "heltec_wifi_lora32-pinctrl.dtsi"
 #include <zephyr/dt-bindings/pwm/pwm.h>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 #include <zephyr/dt-bindings/lora/sx126x.h>
-#include <espressif/partitions_0x0_amp_8M.dtsi>
 
 / {
 	compatible = "espressif,esp32s3";
-	model = "Heltec Wi-Fi Lora32 V3 PROCPU";
+	model = "Heltec WiFi LoRa 32 PROCPU";
 
 	aliases {
 		led0 = &led0;
@@ -72,27 +71,13 @@
 		label = "Vext Control";
 	};
 
-	adc_ctrl: adc_ctrl {
-		compatible = "power-domain-gpio";
-		enable-gpios = <&gpio1 5 GPIO_ACTIVE_LOW>;
-		#power-domain-cells = <0>;
-		label = "ADC Control";
-	};
-
 	chosen {
 		zephyr,sram = &sram1;
-		zephyr,console = &uart0;
-		zephyr,shell-uart = &uart0;
 		zephyr,flash = &flash0;
 		zephyr,code-partition = &slot0_partition;
 		zephyr,bt-hci = &esp32_bt_hci;
 		zephyr,display = &ssd1306_128x64;
 	};
-};
-
-&flash0 {
-	reg = <0x0 DT_SIZE_M(8)>;
-	ranges = <0x0 0x0 DT_SIZE_M(8)>;
 };
 
 &adc0 {

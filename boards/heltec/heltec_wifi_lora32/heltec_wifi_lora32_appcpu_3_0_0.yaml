@@ -1,4 +1,4 @@
-identifier: heltec_wifi_lora32_v3/esp32s3/appcpu
+identifier: heltec_wifi_lora32@3.0.0/esp32s3/appcpu
 name: Heltec WiFi LoRa 32 (V3) APPCPU
 type: mcu
 arch: xtensa

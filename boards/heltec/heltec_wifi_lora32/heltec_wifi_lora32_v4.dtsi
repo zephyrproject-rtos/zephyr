@@ -1,0 +1,64 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/adc/adc.h>
+#include <espressif/partitions_0x0_amp_16M.dtsi>
+
+/ {
+	vfem: vfem {
+		compatible = "regulator-fixed";
+		regulator-name = "vfem";
+		enable-gpios = <&gpio0 7 GPIO_ACTIVE_HIGH>;
+		regulator-boot-on;
+	};
+
+	vbatt {
+		power-gpios = <&gpio1 5 GPIO_ACTIVE_HIGH>;
+		skip-calibration;
+	};
+
+	chosen {
+		zephyr,console = &usb_serial;
+		zephyr,shell-uart = &usb_serial;
+	};
+};
+
+&vext_ctrl {
+	startup-delay-us = <25000>;
+};
+
+&flash0 {
+	reg = <0x0 DT_SIZE_M(16)>;
+	ranges = <0x0 0x0 DT_SIZE_M(16)>;
+};
+
+&psram0 {
+	size = <DT_SIZE_M(2)>;
+};
+
+&adc0 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	channel@0 {
+		reg = <0>;
+		zephyr,gain = "ADC_GAIN_4_5";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,resolution = <12>;
+	};
+};
+
+&usb_serial {
+	status = "okay";
+};
+
+&ssd1306_128x64 {
+	compatible = "solomon,ssd1315";
+};
+
+&lora0 {
+	antenna-enable-gpios = <&gpio0 2 GPIO_ACTIVE_HIGH>;
+};
