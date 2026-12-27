@@ -63,3 +63,27 @@ config LORA_SX126X_NATIVE_LONG_TX
 	  either way. The STM32WL does not need the option: the driver checks
 	  its silicon revision, and only revision Z does not accept a new
 	  length.
+
+config LORA_SX126X_EMUL
+	bool "SX126x emulator"
+	default y
+	depends on LORA_MODULE_BACKEND_NATIVE
+	depends on EMUL
+	depends on SPI_EMUL
+	depends on GPIO_EMUL
+	depends on DT_HAS_SEMTECH_SX1262_ENABLED
+	select CRC
+	help
+	  Emulator of the Semtech SX1262 radio on an emulated SPI bus: its
+	  commands, registers, data buffer, mode changes and GFSK modem. The
+	  BUSY and DIO1 lines are driven on an emulated GPIO controller.
+	  Over-the-air traffic is exchanged through a back-end API, see
+	  zephyr/drivers/lora/sx126x_emul.h.
+
+if LORA_SX126X_EMUL
+
+module = LORA_SX126X_EMUL
+module-str = SX126x emulator
+source "subsys/logging/Kconfig.template.log_config"
+
+endif # LORA_SX126X_EMUL

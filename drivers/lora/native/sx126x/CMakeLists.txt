@@ -10,9 +10,9 @@ zephyr_library_sources_ifdef(CONFIG_LORA_SX126X_NATIVE
   sx126x_hal_common.c
 )
 
-zephyr_library_sources_ifdef(CONFIG_LORA_GFSK
-  sx126x_gfsk.c
-)
+if(CONFIG_LORA_SX126X_NATIVE)
+  zephyr_library_sources_ifdef(CONFIG_LORA_GFSK sx126x_gfsk.c)
+endif()
 
 zephyr_library_sources_ifdef(CONFIG_LORA_SX126X_NATIVE_STANDALONE
   sx126x_hal.c
@@ -21,3 +21,5 @@ zephyr_library_sources_ifdef(CONFIG_LORA_SX126X_NATIVE_STANDALONE
 zephyr_library_sources_ifdef(CONFIG_LORA_SX126X_NATIVE_STM32WL
   sx126x_hal_stm32wl.c
 )
+
+zephyr_library_sources_ifdef(CONFIG_LORA_SX126X_EMUL sx126x_emul.c)

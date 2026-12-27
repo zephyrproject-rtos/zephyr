@@ -143,6 +143,8 @@ Libraries / Subsystems
     both, the native SX126x driver the length; the other drivers ignore them. The native SX126x
     driver limits the length to less than the sync word, and turns the detector off for a sync
     word of 1 byte.
+  * An SX1262 emulator (:kconfig:option:`CONFIG_LORA_SX126X_EMUL`) lets the native SX126x driver
+    run on :zephyr:board:`native_sim`.
 
 * LoRaWAN
 
