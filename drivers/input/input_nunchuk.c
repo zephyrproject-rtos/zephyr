@@ -205,7 +205,7 @@ static int nunchuk_init(const struct device *dev)
                                                                                                    \
 	static struct nunchuk_data nunchuk_data_##inst;                                            \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &nunchuk_init, NULL, &nunchuk_data_##inst,                     \
+	DEVICE_DT_INST_DEFINE(inst, nunchuk_init, NULL, &nunchuk_data_##inst,                      \
 			      &nunchuk_config_##inst, POST_KERNEL, CONFIG_INPUT_INIT_PRIORITY,     \
 			      NULL);
 

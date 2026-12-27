@@ -250,7 +250,7 @@ static int seesaw_gamepad_init(const struct device *dev)
 	};                                                                                         \
                                                                                                    \
 	static struct seesaw_gamepad_data seesaw_data_##inst;                                      \
-	DEVICE_DT_INST_DEFINE(inst, &seesaw_gamepad_init, NULL, &seesaw_data_##inst,               \
+	DEVICE_DT_INST_DEFINE(inst, seesaw_gamepad_init, NULL, &seesaw_data_##inst,                \
 			      &seesaw_cfg_##inst, POST_KERNEL, CONFIG_INPUT_INIT_PRIORITY, NULL);
 
 DT_INST_FOREACH_STATUS_OKAY(SEESAW_GAMEPAD_INIT)

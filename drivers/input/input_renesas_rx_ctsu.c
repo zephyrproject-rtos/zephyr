@@ -632,7 +632,7 @@ static int renesas_rx_ctsu_init(const struct device *dev)
 		return renesas_rx_ctsu_init(dev);                                                  \
 	}                                                                                          \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(idx, &renesas_rx_ctsu_init_##idx, NULL, &renesas_rx_ctsu_data_##idx, \
+	DEVICE_DT_INST_DEFINE(idx, renesas_rx_ctsu_init_##idx, NULL, &renesas_rx_ctsu_data_##idx,  \
 			      &renesas_rx_ctsu_config_##idx, POST_KERNEL,                          \
 			      CONFIG_INPUT_INIT_PRIORITY, NULL);
 

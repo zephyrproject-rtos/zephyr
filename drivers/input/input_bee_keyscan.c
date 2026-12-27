@@ -361,7 +361,7 @@ static int bee_keyscan_init(const struct device *dev)
                                                                                                    \
 	static struct bee_keyscan_data bee_keyscan_data_##index;                                   \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(index, &bee_keyscan_init, NULL, &bee_keyscan_data_##index,           \
+	DEVICE_DT_INST_DEFINE(index, bee_keyscan_init, NULL, &bee_keyscan_data_##index,            \
 			      &bee_keyscan_cfg_##index, POST_KERNEL, CONFIG_INPUT_INIT_PRIORITY,   \
 			      NULL);                                                               \
                                                                                                    \

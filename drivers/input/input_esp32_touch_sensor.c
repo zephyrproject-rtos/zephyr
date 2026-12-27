@@ -504,7 +504,7 @@ static int esp32_touch_sensor_init(const struct device *dev)
                                                                                                    \
 	static struct esp32_touch_sensor_data esp32_touch_sensor_data_##inst;                      \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &esp32_touch_sensor_init, NULL,                                \
+	DEVICE_DT_INST_DEFINE(inst, esp32_touch_sensor_init, NULL,                                 \
 			      &esp32_touch_sensor_data_##inst, &esp32_touch_sensor_config_##inst,  \
 			      POST_KERNEL, CONFIG_INPUT_INIT_PRIORITY, NULL);
 
