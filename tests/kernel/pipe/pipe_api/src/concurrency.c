@@ -11,6 +11,8 @@
 
 LOG_MODULE_REGISTER(k_pipe_concurrency, LOG_LEVEL_DBG);
 ZTEST_SUITE(k_pipe_concurrency, NULL, NULL, NULL, NULL, NULL);
+ZTEST_SUITE(k_pipe_concurrency_1cpu, NULL, NULL, ztest_simple_1cpu_before, ztest_simple_1cpu_after,
+	    NULL);
 
 static const int partial_wait_time = 2000;
 #define DUMMY_DATA_SIZE 16
@@ -199,6 +201,120 @@ ZTEST(k_pipe_concurrency, test_pipe_reset_on_write)
 		"pipe should not have reset flag after all waiters are done");
 	zassert_true((pipe.flags & PIPE_FLAG_OPEN) != 0,
 		"pipe should continue to be open after pipe is reset");
+}
+
+static int waiter_rc;
+static bool waiter_done;
+static bool waiter_done_at_reset_return;
+
+static void thread_wait_read(void *arg1, void *arg2, void *arg3)
+{
+	uint8_t byte;
+
+	waiter_rc =
+		k_pipe_read((struct k_pipe *)arg1, &byte, sizeof(byte), K_MSEC(partial_wait_time));
+	waiter_done = true;
+}
+
+static void thread_wait_write(void *arg1, void *arg2, void *arg3)
+{
+	uint8_t byte = 0;
+
+	waiter_rc =
+		k_pipe_write((struct k_pipe *)arg1, &byte, sizeof(byte), K_MSEC(partial_wait_time));
+	waiter_done = true;
+}
+
+static void thread_reset_then_sample(void *arg1, void *arg2, void *arg3)
+{
+	k_pipe_reset((struct k_pipe *)arg1);
+	waiter_done_at_reset_return = waiter_done;
+}
+
+/*
+ * Block a thread on the pipe with @a waiter_entry, then reset the pipe from a
+ * preemptible thread of lower priority and check that the waiter completed
+ * before k_pipe_reset() returned.
+ */
+static void reset_from_lower_prio_thread(k_thread_entry_t waiter_entry)
+{
+	static K_THREAD_STACK_DEFINE(resetter_stack, 1024 + CONFIG_TEST_EXTRA_STACK_SIZE);
+	static struct k_thread resetter;
+	k_tid_t waiter_tid;
+	k_tid_t resetter_tid;
+
+	waiter_done = false;
+	waiter_done_at_reset_return = false;
+
+	/* Neither thread runs before this cooperative thread blocks in the join. */
+	waiter_tid = k_thread_create(&thread, stack, K_THREAD_STACK_SIZEOF(stack), waiter_entry,
+				     &pipe, NULL, NULL, K_PRIO_PREEMPT(0), 0, K_NO_WAIT);
+	resetter_tid = k_thread_create(
+		&resetter, resetter_stack, K_THREAD_STACK_SIZEOF(resetter_stack),
+		thread_reset_then_sample, &pipe, NULL, NULL, K_PRIO_PREEMPT(1), 0, K_NO_WAIT);
+	k_thread_join(resetter_tid, K_FOREVER);
+	k_thread_join(waiter_tid, K_FOREVER);
+
+	zassert_equal(waiter_rc, -ECANCELED, "waiter should return -ECANCELED, got %d", waiter_rc);
+	zassert_true(waiter_done_at_reset_return,
+		     "k_pipe_reset() returned before the higher priority waiter ran");
+}
+
+/**
+ * @brief Verify k_pipe_reset() switches to a higher priority blocked reader.
+ *
+ * @details
+ * Resetting a pipe makes its waiters ready, which is a reschedule point: a
+ * waiter of higher priority than a preemptible caller must run before
+ * k_pipe_reset() returns, not at some later reschedule point.
+ *
+ * Test steps:
+ * - Block a reader on an empty pipe.
+ * - Reset the pipe from a preemptible thread of lower priority.
+ * - Sample, right after k_pipe_reset() returns, whether the reader completed.
+ *
+ * Expected result:
+ * - The reader has returned -ECANCELED by the time k_pipe_reset() returns.
+ *
+ * @see k_pipe_reset()
+ * @see k_pipe_read()
+ */
+ZTEST(k_pipe_concurrency_1cpu, test_pipe_reset_preempts_for_reader)
+{
+	uint8_t buffer[DUMMY_DATA_SIZE];
+
+	k_pipe_init(&pipe, buffer, sizeof(buffer));
+
+	reset_from_lower_prio_thread(thread_wait_read);
+}
+
+/**
+ * @brief Verify k_pipe_reset() switches to a higher priority blocked writer.
+ *
+ * @details
+ * Same as the reader case, for a writer blocked on a full pipe.
+ *
+ * Test steps:
+ * - Fill the pipe and block a writer on it.
+ * - Reset the pipe from a preemptible thread of lower priority.
+ * - Sample, right after k_pipe_reset() returns, whether the writer completed.
+ *
+ * Expected result:
+ * - The writer has returned -ECANCELED by the time k_pipe_reset() returns.
+ *
+ * @see k_pipe_reset()
+ * @see k_pipe_write()
+ */
+ZTEST(k_pipe_concurrency_1cpu, test_pipe_reset_preempts_for_writer)
+{
+	uint8_t buffer[DUMMY_DATA_SIZE];
+	uint8_t garbage[DUMMY_DATA_SIZE] = {};
+
+	k_pipe_init(&pipe, buffer, sizeof(buffer));
+	zassert_equal(k_pipe_write(&pipe, garbage, sizeof(garbage), K_NO_WAIT),
+		      (int)sizeof(garbage), "Failed to fill the pipe");
+
+	reset_from_lower_prio_thread(thread_wait_write);
 }
 
 /**
