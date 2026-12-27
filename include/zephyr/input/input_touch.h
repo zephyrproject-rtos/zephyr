@@ -36,19 +36,19 @@ extern "C" {
  */
 struct input_touchscreen_common_config {
 	/** Horizontal resolution of the touch controller's own coordinate space */
-	uint32_t screen_width;
+	uint16_t screen_width;
 	/** Vertical resolution of the touch controller's own coordinate space */
-	uint32_t screen_height;
+	uint16_t screen_height;
+	/** Horizontal resolution of the panel to scale into, 0 to disable scaling */
+	uint16_t output_width;
+	/** Vertical resolution of the panel to scale into, 0 to disable scaling */
+	uint16_t output_height;
 	/** X axis is inverted */
 	bool inverted_x;
 	/** Y axis is inverted */
 	bool inverted_y;
 	/** X and Y axes are swapped */
 	bool swapped_x_y;
-	/** Horizontal resolution of the panel to scale into, 0 to disable scaling */
-	uint32_t output_width;
-	/** Vertical resolution of the panel to scale into, 0 to disable scaling */
-	uint32_t output_height;
 };
 
 /**

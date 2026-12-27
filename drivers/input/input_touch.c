@@ -29,8 +29,8 @@ void input_touchscreen_report_pos(const struct device *dev,
 	 * reported under, which swapped-x-y has already chosen.
 	 */
 	if (cfg->output_width > 0 && cfg->output_height > 0) {
-		const uint32_t dst_x = cfg->swapped_x_y ? cfg->output_height : cfg->output_width;
-		const uint32_t dst_y = cfg->swapped_x_y ? cfg->output_width : cfg->output_height;
+		const uint16_t dst_x = cfg->swapped_x_y ? cfg->output_height : cfg->output_width;
+		const uint16_t dst_y = cfg->swapped_x_y ? cfg->output_width : cfg->output_height;
 
 		__ASSERT(cfg->screen_width > 0 && cfg->screen_height > 0,
 			 "coordinate scaling requires screen-width and screen-height");
