@@ -27,6 +27,9 @@ LOG_MODULE_REGISTER(sx126x_hal_common, CONFIG_LORA_LOG_LEVEL);
 /* NSS must be low for this long to wake the radio (RM0461 4.7.2) */
 #define SX126X_WAKE_NSS_US 20U
 
+/* NSS must stay high for this long after the command that starts the sleep (RM0461 4.7.2) */
+#define SX126X_SLEEP_ENTRY_US 500U
+
 static int spi_transfer(const struct spi_dt_spec *spi,
 			const uint8_t *hdr, size_t hdr_len,
 			uint8_t *data, size_t data_len, bool read)
@@ -114,6 +117,7 @@ int sx126x_hal_configure_gpio(const struct gpio_dt_spec *gpio,
 int sx126x_hal_wakeup(const struct device *dev)
 {
 	const struct sx126x_hal_config *config = dev->config;
+	struct sx126x_data *data = dev->data;
 	uint8_t opcode = SX126X_CMD_GET_STATUS;
 	/* Bytes that keep NSS low for long enough at the fastest clock the bus may use */
 	size_t len = DIV_ROUND_UP((config->spi.config.frequency / 1000U) * SX126X_WAKE_NSS_US,
@@ -127,6 +131,11 @@ int sx126x_hal_wakeup(const struct device *dev)
 		.count = ARRAY_SIZE(tx_bufs),
 	};
 	int ret;
+
+	/* The radio may still be on its way to sleep mode */
+	if (!sys_timepoint_expired(data->hal.asleep)) {
+		k_busy_wait(SX126X_SLEEP_ENTRY_US);
+	}
 
 	/*
 	 * Send a write-only GET_STATUS command. The NSS falling edge wakes
@@ -148,6 +157,7 @@ int sx126x_hal_write_cmd(const struct device *dev, uint8_t opcode,
 			 const uint8_t *data, size_t len)
 {
 	const struct sx126x_hal_config *config = dev->config;
+	struct sx126x_data *drv_data = dev->data;
 	uint8_t hdr[1] = { opcode };
 	int ret;
 
@@ -164,10 +174,13 @@ int sx126x_hal_write_cmd(const struct device *dev, uint8_t opcode,
 	if (opcode == SX126X_CMD_SET_SLEEP) {
 		/*
 		 * The chip needs time to fully enter sleep mode before the
-		 * next NSS falling edge can wake it up reliably. It may have
-		 * got the command even if the transfer is reported to fail.
+		 * next NSS falling edge can wake it up reliably: a wake-up
+		 * that comes too early waits. The chip may have got the
+		 * command even if the transfer is reported to fail. A part of
+		 * the present tick has passed, hence one more.
 		 */
-		k_busy_wait(500);
+		drv_data->hal.asleep = sys_timepoint_calc(
+			K_TICKS(k_us_to_ticks_ceil32(SX126X_SLEEP_ENTRY_US) + 1U));
 	} else if (ret == 0) {
 		ret = sx126x_hal_wait_busy(dev, SX126X_BUSY_DEFAULT_TIMEOUT);
 	}

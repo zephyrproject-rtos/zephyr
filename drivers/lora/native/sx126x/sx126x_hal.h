@@ -57,6 +57,8 @@ struct sx126x_hal_data {
 	struct gpio_callback dio1_cb;
 	void (*dio1_callback)(const struct device *dev);
 	const struct device *dev;
+	/* When the radio has entered sleep mode, see sx126x_hal_wakeup() */
+	k_timepoint_t asleep;
 };
 
 int sx126x_hal_init(const struct device *dev);
