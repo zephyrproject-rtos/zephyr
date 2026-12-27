@@ -145,3 +145,13 @@ tests:
       - sam_e54_xpro
     extra_args:
       - FILE_SUFFIX=tc7
+
+  drivers.pwm.gpio_loopback.stm32.up:
+    platform_allow:
+      - stm32f4_disco
+
+  drivers.pwm.gpio_loopback.stm32.down:
+    platform_allow:
+      - stm32f4_disco
+    extra_args:
+      - EXTRA_DTC_OVERLAY_FILE=boards/stm32f4_disco_down.overlay

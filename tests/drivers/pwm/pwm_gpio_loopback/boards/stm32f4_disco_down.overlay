@@ -1,0 +1,10 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/timer/stm32-timer.h>
+
+&timers4 {
+	st,countermode = <STM32_TIM_COUNTERMODE_DOWN>;
+};
