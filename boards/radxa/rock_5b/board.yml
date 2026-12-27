@@ -6,3 +6,4 @@ board:
   - name: rk3588
     variants:
     - name: smp
+    - name: smp_el2

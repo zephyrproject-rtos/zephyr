@@ -8,7 +8,8 @@ SoC. The SoC combines four Arm Cortex-A76 and four Arm Cortex-A55 CPU cores.
 The board is available with up to 16 GB of LPDDR4X memory and provides eMMC,
 microSD, PCIe, USB, Ethernet, and a 40-pin expansion header.
 
-The SMP variant supports all four Cortex-A55 and four Cortex-A76 cores.
+The SMP variant supports all four Cortex-A55 and four Cortex-A76 cores. The
+``smp_el2`` variant keeps the kernel at Non-secure EL2 for virtualization.
 
 Hardware
 ********
@@ -70,6 +71,12 @@ To run Zephyr on all eight CPU cores, build the SMP variant:
    :host-os: unix
    :board: rock_5b//smp
    :goals: build
+
+To keep the kernel at Non-secure EL2 across all eight cores (for example with
+ZVisor), build the ``smp_el2`` variant with ``-b rock_5b//smp_el2``.
+The bootloader must hand off control at Non-secure EL2, and any guest
+``/reserved-memory`` regions added in an overlay must stay clear of host DRAM
+(``0x10000000``--``0x18000000``) and firmware regions (TF-A, U-Boot, OP-TEE).
 
 Create a legacy U-Boot image whose payload loads and runs at ``0x10000000``:
 

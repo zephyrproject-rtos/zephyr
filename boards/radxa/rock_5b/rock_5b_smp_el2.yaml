@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: rock_5b/rk3588/smp_el2
+name: Radxa ROCK 5B SMP (EL2 kernel)
+type: mcu
+arch: arm64
+toolchain:
+  - zephyr
+  - cross-compile
+ram: 131072
+supported:
+  - sdhc
+  - serial
+  - smp
+vendor: radxa
