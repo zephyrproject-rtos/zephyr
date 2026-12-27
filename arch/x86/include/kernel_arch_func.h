@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019 Intel Corporation
+ * SPDX-FileCopyrightText: Copyright (c) 2019 Intel Corporation
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -101,6 +101,8 @@ void z_x86_do_kernel_oops(const struct arch_esf *esf);
  * allocated vector, or -1 to start over.
  */
 int z_x86_allocate_vector(unsigned int priority, int prev_vector);
+
+void z_x86_vector_connect(uint8_t vector, void (*func)(const void *arg), const void *arg);
 
 /*
  * Connect a vector

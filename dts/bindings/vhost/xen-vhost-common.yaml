@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  num-queues:
+    type: int
+    required: true
+    description: |
+      Number of virtqueues exposed by this device instance.
+
+  queue-size-max:
+    type: int
+    required: true
+    description: |
+      Maximum number of entries supported in each virtqueue for this device.
+
+  device-id:
+    type: int
+    required: true
+    description: |
+      Virtio device ID value, as defined by the VIRTIO Specification, used to
+      identify the type of device implemented by this VHost instance.
+
+  stack-size:
+    type: int
+    description: |
+      Stack size (in bytes) for the instance-specific work_q thread.
+
+  priority:
+    type: int
+    description: |
+      Priority for the instance-specific work_q thread.
+
+  config-data:
+    type: uint8-array
+    description: |
+      Initial contents of the device-specific configuration space.

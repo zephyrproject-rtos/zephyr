@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TOKITA Hiroshi
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: xenvm_x86_64
+name: Xen x86-64 PVH Virtual Machine
+type: mcu
+arch: x86
+toolchain:
+  - zephyr
+ram: 16384
+supported:
+  - watchdog
+vendor: xen

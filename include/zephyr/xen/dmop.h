@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 TOKITA Hiroshi
+ * SPDX-FileCopyrightText: Copyright 2025 TOKITA Hiroshi
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -139,6 +139,29 @@ int dmop_nr_vcpus(domid_t domid);
  * @return 0 on success, negative errno value on failure.
  */
 int dmop_set_irq_level(domid_t domid, uint32_t irq, uint8_t level);
+
+/**
+ * @brief Set a PCI INTx pin on segment zero, bus zero.
+ *
+ * @param domid Guest domain identifier.
+ * @param device PCI device number.
+ * @param intx Pin index (0 for INTA through 3 for INTD).
+ * @param level True to assert the pin.
+ *
+ * @return Zero on success or a negative Xen error code.
+ */
+int dmop_set_pci_intx_level(domid_t domid, uint8_t device, uint8_t intx, bool level);
+
+/**
+ * @brief Inject a message-signaled interrupt into a guest.
+ *
+ * @param domid Guest domain identifier.
+ * @param addr MSI message address.
+ * @param data MSI message data.
+ *
+ * @return Zero on success or a negative Xen error code.
+ */
+int dmop_inject_msi(domid_t domid, uint64_t addr, uint32_t data);
 
 /** @} */
 

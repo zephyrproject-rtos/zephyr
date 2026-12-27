@@ -1,6 +1,6 @@
 /*
- * Copyright (c) 2025 Antmicro <www.antmicro.com>
- * Copyright (c) 2025 TOKITA Hiroshi
+ * SPDX-FileCopyrightText: Copyright (c) 2025 Antmicro <www.antmicro.com>
+ * SPDX-FileCopyrightText: Copyright (c) 2025 TOKITA Hiroshi
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -17,6 +17,8 @@
 
 #ifndef ZEPHYR_DRIVERS_VIRTIO_VIRTIO_CONFIG_H_
 #define ZEPHYR_DRIVERS_VIRTIO_VIRTIO_CONFIG_H_
+
+#include <stdint.h>
 
 /**
  * @name Virtio device status bits
@@ -57,6 +59,10 @@
  * @{
  */
 
+/** Legacy devices notify the driver when the queue becomes empty. */
+#define VIRTIO_F_NOTIFY_ON_EMPTY    24
+/** Legacy devices accept arbitrary descriptor layouts. */
+#define VIRTIO_F_ANY_LAYOUT         27
 /** Indicates descriptors can reference descriptor tables. */
 #define VIRTIO_RING_F_INDIRECT_DESC 28
 /** Indicates driver/device use event index for notifications. */
@@ -65,6 +71,22 @@
 #define VIRTIO_F_VERSION_1          32
 /** Indicates device needs platform-specific handling. */
 #define VIRTIO_F_ACCESS_PLATFORM    33
+/** Indicates support for the packed virtqueue layout. */
+#define VIRTIO_F_RING_PACKED        34
+/** The device uses buffers in the order in which the driver makes them available. */
+#define VIRTIO_F_IN_ORDER           35
+/** Memory accesses follow platform ordering rules. */
+#define VIRTIO_F_ORDER_PLATFORM     36
+/** The PCI device supports single root I/O virtualization. */
+#define VIRTIO_F_SR_IOV             37
+/** The driver includes additional data in available buffer notifications. */
+#define VIRTIO_F_NOTIFICATION_DATA  38
+/** The driver uses a device-provided identifier instead of the queue index in notifications. */
+#define VIRTIO_F_NOTIF_CONFIG_DATA  39
+/** The driver can reset individual virtqueues. */
+#define VIRTIO_F_RING_RESET         40
+/** The device supports an administration virtqueue. */
+#define VIRTIO_F_ADMIN_VQ           41
 
 /** @} */
 
@@ -147,6 +169,32 @@
 #define VIRTIO_DEVICE_CONFIGURATION_INTERRUPT 2
 
 /** @} */
+
+/** Virtio PCI common configuration layout (section 4.1.4.3). */
+struct virtio_pci_common_cfg {
+	uint32_t device_feature_select; /**< Read-write. */
+	uint32_t device_feature;        /**< Read-only for driver. */
+	uint32_t driver_feature_select; /**< Read-write. */
+	uint32_t driver_feature;        /**< Read-write. */
+	uint16_t msix_config;           /**< Read-write. */
+	uint16_t num_queues;            /**< Read-only for driver. */
+	uint8_t device_status;          /**< Read-write. */
+	uint8_t config_generation;      /**< Read-only for driver. */
+
+	uint16_t queue_select;      /**< Read-write. */
+	uint16_t queue_size;        /**< Read-write. */
+	uint16_t queue_msix_vector; /**< Read-write. */
+	uint16_t queue_enable;      /**< Read-write. */
+	uint16_t queue_notify_off;  /**< Read-only for driver. */
+	uint64_t queue_desc;        /**< Read-write. */
+	uint64_t queue_driver;      /**< Read-write. */
+	uint64_t queue_device;      /**< Read-write. */
+	uint16_t queue_notify_data; /**< Read-only for driver. */
+	uint16_t queue_reset;       /**< Read-write. */
+
+	uint16_t admin_queue_index; /**< Read-only for driver. */
+	uint16_t admin_queue_num;   /**< Read-only for driver. */
+};
 
 /**
  * @name VIRTIO-MMIO registers

@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025 TOKITA Hiroshi
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig VHOST
+	bool "VHost (VIRTIO backend) controller drivers"
+	help
+	  Enable VHost controller drivers. A VHost controller provides the
+	  hypervisor-specific transport for implementing VIRTIO device
+	  backends that serve VIRTIO drivers running in guest virtual
+	  machines.
+
+if VHOST
+
+if XEN_DOM0 && XEN_GRANT_TABLE && !XEN_STORE_SRV
+
+config VHOST_XEN_MMIO
+	bool "Xen MMIO VIRTIO backend controller"
+	default y
+	depends on DT_HAS_XEN_VHOST_MMIO_ENABLED
+	depends on XEN_DOM0
+	depends on !XEN_STORE_SRV
+	help
+	  Emulate a VIRTIO MMIO register window for a Xen guest.
+
+config VHOST_XEN_PCI
+	bool "Xen PCI VIRTIO backend controller"
+	default y
+	depends on DT_HAS_XEN_VHOST_PCI_ENABLED
+	help
+	  Emulate a modern VIRTIO PCI function with MSI-X and INTx for a Xen guest.
+
+config VHOST_XEN
+	def_bool VHOST_XEN_MMIO || VHOST_XEN_PCI
+	select XEN_STORE_CLIENT
+	select XEN_DMOP
+
+endif # XEN_DOM0 && XEN_GRANT_TABLE && !XEN_STORE_SRV
+
+module = VHOST
+module-str = VHOST
+source "subsys/logging/Kconfig.template.log_config"
+
+endif # VHOST

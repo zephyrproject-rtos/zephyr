@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Xen modern VIRTIO PCI backend using grant references, MSI-X and INTA.
+  The reg property specifies the fixed 8 KiB guest BAR0 window. Its base
+  must match the XenStore backend/virtio base and be reserved by the guest.
+
+compatible: "xen,vhost-pci"
+
+include: xen-vhost-common.yaml
+
+properties:
+  pci-device:
+    type: int
+    required: true
+    description: PCI device number (0 through 31) on segment 0, bus 0, function 0.

@@ -1,0 +1,50 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 TOKITA Hiroshi
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include <mem.h>
+
+/ {
+	compatible = "xen,xenvm";
+	model = "Xen x86-64 PVH Virtual Machine";
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	chosen {
+		zephyr,console = &xen_hvc;
+		zephyr,sram = &ram;
+	};
+
+	aliases {
+		watchdog0 = &xen_wdt;
+	};
+
+	xen_hvc: hvc {
+		compatible = "xen,hvc-uart";
+	};
+
+	ram: memory@0 {
+		reg = <0x0 DT_SIZE_M(16)>;
+		device_type = "memory";
+	};
+
+	xen_wdt: watchdog {
+		compatible = "xen,watchdog";
+	};
+
+	hypervisor: hypervisor@2000000 {
+		compatible = "xen,xen";
+		reg = <0x02000000 DT_SIZE_K(16)>;
+	};
+
+	intc_loapic: interrupt-controller@fee00000 {
+		compatible = "intel,loapic";
+		reg = <0xfee00000 0x1000>;
+		#address-cells = <1>;
+		#interrupt-cells = <3>;
+		interrupt-controller;
+	};
+};
