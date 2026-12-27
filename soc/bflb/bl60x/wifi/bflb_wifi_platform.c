@@ -406,16 +406,6 @@ void arch_delay_us(uint32_t us)
 	k_busy_wait(us);
 }
 
-void BL602_Delay_US(uint32_t us)
-{
-	k_busy_wait(us);
-}
-
-void BL602_Delay_MS(uint32_t ms)
-{
-	k_msleep(ms);
-}
-
 /* Host symbols the firmware blob imports but that need no work here. */
 void bl_main_event_handle(int param, void *tx_fc_field)
 {
