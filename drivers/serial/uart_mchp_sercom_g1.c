@@ -860,14 +860,15 @@ static void uart_enable_err_interrupt(sercom_registers_t *regs, bool is_clock_ex
  *
  * @param regs Pointer to the sercom_registers_t structure.
  * @param is_clock_external Boolean to indicate external or internal clock
+ * @param clear_txc Also clear the TX complete flag
  */
-static void uart_clear_interrupts(sercom_registers_t *regs, bool is_clock_external)
+static void uart_clear_interrupts(sercom_registers_t *regs, bool is_clock_external, bool clear_txc)
 {
 	sercom_usart_registers_t *usart = UART_GET_BASE_ADDR(regs, is_clock_external);
 
 	usart->SERCOM_INTFLAG = (SERCOM_USART_INTFLAG_ERROR_Msk | SERCOM_USART_INTFLAG_RXBRK_Msk |
 				 SERCOM_USART_INTFLAG_CTSIC_Msk | SERCOM_USART_INTFLAG_RXS_Msk |
-				 SERCOM_USART_INTFLAG_TXC_Msk);
+				 (clear_txc ? SERCOM_USART_INTFLAG_TXC_Msk : 0));
 }
 
 #ifdef CONFIG_UART_MCHP_ASYNC
@@ -907,7 +908,7 @@ static bool uart_mchp_handle_rx_error(const struct device *dev, sercom_registers
 		dev_data->async_cb(dev, &evt, dev_data->async_cb_data);
 	}
 
-	uart_clear_interrupts(regs, is_clock_external);
+	uart_clear_interrupts(regs, is_clock_external, true);
 	uart_err_clear_all(regs, is_clock_external);
 
 	return true;
@@ -1358,6 +1359,9 @@ static void uart_mchp_poll_out(const struct device *dev, unsigned char data)
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	const uart_mchp_dev_cfg_t *const cfg = dev->config;
+#ifdef CONFIG_UART_INTERRUPT_DRIVEN
+	uart_mchp_dev_data_t *const dev_data = dev->data;
+#endif
 	sercom_registers_t *regs = cfg->regs;
 	bool is_clock_external = cfg->is_clock_external;
 
@@ -1366,6 +1370,11 @@ static void uart_mchp_poll_out(const struct device *dev, unsigned char data)
 
 	/* send a character */
 	uart_tx_char(regs, is_clock_external, data);
+
+#ifdef CONFIG_UART_INTERRUPT_DRIVEN
+	/* A TX complete cached before this byte no longer holds */
+	dev_data->is_tx_completed_cache = false;
+#endif
 }
 
 /**
@@ -1448,6 +1457,7 @@ static int uart_mchp_fifo_fill(const struct device *dev, const uint8_t *tx_data,
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	const uart_mchp_dev_cfg_t *const cfg = dev->config;
+	uart_mchp_dev_data_t *const dev_data = dev->data;
 	sercom_registers_t *regs = cfg->regs;
 	bool is_clock_external = cfg->is_clock_external;
 	int retval = 0;
@@ -1455,6 +1465,8 @@ static int uart_mchp_fifo_fill(const struct device *dev, const uint8_t *tx_data,
 	if ((uart_is_tx_ready(regs, is_clock_external) == true) && (len >= 1)) {
 		uart_tx_char(regs, is_clock_external,
 			     tx_data[0]); /* Transmit the first character */
+		/* A TX complete cached before this byte no longer holds */
+		dev_data->is_tx_completed_cache = false;
 		retval = 1;
 	}
 
@@ -1512,10 +1524,13 @@ static int uart_mchp_irq_tx_complete(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
+	const uart_mchp_dev_cfg_t *const cfg = dev->config;
 	uart_mchp_dev_data_t *const dev_data = dev->data;
 	int retval = 0;
 
 	if (dev_data->is_tx_completed_cache == true) {
+		retval = 1;
+	} else if (uart_is_tx_complete(cfg->regs, cfg->is_clock_external) == true) {
 		retval = 1;
 	}
 
@@ -1690,7 +1705,7 @@ static void uart_mchp_irq_update(const struct device *dev)
 	 * after caching...this will cause TXC to never be cached.
 	 */
 	dev_data->is_tx_completed_cache = uart_is_tx_complete(regs, is_clock_external);
-	uart_clear_interrupts(regs, is_clock_external);
+	uart_clear_interrupts(regs, is_clock_external, dev_data->is_tx_completed_cache);
 }
 
 /**

@@ -1,0 +1,16 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <nxp/mcx/mcxa/nxp_mcxa344.dtsi>
+
+/delete-node/ &lpcmp2;
+/delete-node/ &opamp1;
+/delete-node/ &opamp2;
+
+&flash {
+	reg = <0x0 DT_SIZE_K(248)>;
+	ranges = <0x0 0x0 DT_SIZE_K(248)>;
+};

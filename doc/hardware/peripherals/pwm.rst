@@ -62,8 +62,10 @@ optional polarity flags:
 
 .. code-block:: dts
 
+   #include <zephyr/dt-bindings/pwm/pwm.h>
+
    / {
-       my_node {
+       zephyr,user {
            pwms = <&pwm0 0 PWM_MSEC(20) PWM_POLARITY_NORMAL>;
            pwm-names = "servo";
        };
@@ -74,7 +76,7 @@ In C, retrieve the spec with the :c:macro:`PWM_DT_SPEC_GET` family of macros:
 .. code-block:: c
 
    static const struct pwm_dt_spec servo =
-       PWM_DT_SPEC_GET(DT_NODELABEL(my_node));
+       PWM_DT_SPEC_GET(DT_PATH(zephyr_user));
 
 Usage Examples
 **************

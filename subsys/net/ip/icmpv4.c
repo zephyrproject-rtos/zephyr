@@ -605,6 +605,7 @@ int net_icmpv4_send_error(struct net_pkt *orig, uint8_t type, uint8_t code)
 	struct net_in_addr orig_src, orig_dst;
 	struct net_pkt *pkt;
 	size_t copy_len;
+	size_t orig_len;
 
 	net_pkt_cursor_init(orig);
 
@@ -649,14 +650,21 @@ int net_icmpv4_send_error(struct net_pkt *orig, uint8_t type, uint8_t code)
 		goto drop_no_pkt;
 	}
 
-	if (ip_hdr->proto == NET_IPPROTO_UDP) {
-		copy_len = sizeof(struct net_ipv4_hdr) +
-			sizeof(struct net_udp_hdr);
-	} else if (ip_hdr->proto == NET_IPPROTO_TCP) {
-		copy_len = sizeof(struct net_ipv4_hdr) +
-			sizeof(struct net_tcp_hdr);
+	/* RFC 1122 ch. 3.2.2, the error quotes the IPv4 header including its
+	 * options and at least the first 8 data octets of the datagram. The
+	 * whole TCP header is quoted.
+	 */
+	copy_len = (ip_hdr->vhl & NET_IPV4_IHL_MASK) * 4U;
+
+	if (ip_hdr->proto == NET_IPPROTO_TCP) {
+		copy_len += sizeof(struct net_tcp_hdr);
 	} else {
-		copy_len = 0;
+		copy_len += NET_ICMPV4_ERROR_DATA_LEN;
+	}
+
+	orig_len = net_pkt_get_len(orig);
+	if (copy_len > orig_len) {
+		copy_len = orig_len;
 	}
 
 	pkt = net_pkt_alloc_with_buffer(iface,
@@ -717,7 +725,7 @@ struct net_icmp_hdr *net_icmpv4_input(struct net_pkt *pkt, struct net_pkt_data_a
 	if (net_if_need_calc_rx_checksum(net_pkt_iface(pkt), NET_IF_CHECKSUM_IPV4_ICMP) ||
 	    net_pkt_is_ip_reassembled(pkt)) {
 
-		ret = net_calc_chksum_icmpv4(pkt, &chksum);
+		ret = net_calc_verify_chksum_icmpv4(pkt, &chksum);
 		if (ret < 0 || chksum != 0U) {
 			NET_DBG("DROP: Invalid checksum or error %d", ret);
 			goto drop;

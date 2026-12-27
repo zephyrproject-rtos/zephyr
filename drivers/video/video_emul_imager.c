@@ -391,7 +391,7 @@ int emul_imager_init(const struct device *dev)
 		.i2c = /* I2C_DT_SPEC_INST_GET(inst) */ {0},                                       \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &emul_imager_init, NULL, &emul_imager_data_##inst,             \
+	DEVICE_DT_INST_DEFINE(inst, emul_imager_init, NULL, &emul_imager_data_##inst,              \
 			      &emul_imager_cfg_##inst, POST_KERNEL, CONFIG_VIDEO_INIT_PRIORITY,    \
 			      &emul_imager_driver_api);                                            \
                                                                                                    \

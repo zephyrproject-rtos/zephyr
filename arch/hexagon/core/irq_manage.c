@@ -94,9 +94,12 @@ void z_hexagon_event_handler(unsigned int event_num, struct event_context *ctx)
 	/*
 	 * Disable interrupts before returning to the EVENT_EXIT assembly
 	 * path.  EVENT_EXIT expects IE=0 for the preemption check and
-	 * vmrte sequence.
+	 * vmrte sequence.  HVM clears IE on event entry and the interrupt
+	 * path never sets it, so skip the trap there.
 	 */
-	hexagon_vm_setie(VM_INT_DISABLE);
+	if (event_num != HEXAGON_EVENT_INTERRUPT) {
+		hexagon_vm_setie(VM_INT_DISABLE);
+	}
 }
 
 #ifdef CONFIG_HW_STACK_PROTECTION

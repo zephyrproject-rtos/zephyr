@@ -1371,6 +1371,73 @@ bool arch_gdb_mem_can_read(uintptr_t addr, size_t len);
  */
 bool arch_gdb_mem_can_write(uintptr_t addr, size_t len);
 
+/**
+ * @brief Describe a register for the LLDB qRegisterInfo packet.
+ *
+ * Only used with @kconfig{CONFIG_GDBSTUB_LLDB}.
+ *
+ * @param[in]  regno  Register number
+ * @param[out] buf    Buffer for the reply, without packet framing
+ * @param[in]  buflen Size of the buffer
+ *
+ * @return Length of the reply
+ * @retval 0 No such register
+ */
+size_t arch_gdb_reg_info(uint32_t regno, char *buf, size_t buflen);
+
+/**
+ * @brief Describe the target for the LLDB qHostInfo and qProcessInfo packets.
+ *
+ * Only used with @kconfig{CONFIG_GDBSTUB_LLDB}.
+ *
+ * @param[out] buf    Buffer for @c key:value; pairs
+ * @param[in]  buflen Size of the buffer
+ *
+ * @return Length of the reply
+ * @retval 0 Not supported
+ */
+size_t arch_gdb_host_info(char *buf, size_t buflen);
+
+/**
+ * @brief Get the number of watchpoints.
+ *
+ * Reported by the LLDB qWatchpointSupportInfo packet. Only used with
+ * @kconfig{CONFIG_GDBSTUB_LLDB}.
+ *
+ * @return Number of watchpoints
+ * @retval 0 Not supported
+ */
+uint32_t arch_gdb_num_watchpoints(void);
+
+/**
+ * @brief Add architecture specific @c key:value; pairs to a stop reply.
+ *
+ * @param[in]  ctx    GDB context
+ * @param[out] buf    Buffer for the pairs
+ * @param[in]  buflen Size of the buffer
+ *
+ * @return Length written
+ */
+size_t arch_gdb_stop_info(struct gdb_ctx *ctx, char *buf, size_t buflen);
+
+/**
+ * @brief Set the signal to deliver on resume.
+ *
+ * Called before arch_gdb_continue() or arch_gdb_step() with the signal
+ * of a C, S or vCont packet, or 0 if the packet has none.
+ *
+ * @param ctx GDB context
+ * @param sig GDB signal number
+ */
+void arch_gdb_resume_signal(struct gdb_ctx *ctx, uint8_t sig);
+
+/**
+ * @brief Detach the debugger.
+ *
+ * Remove all breakpoints and watchpoints.
+ */
+void arch_gdb_detach(void);
+
 #endif
 /** @} */
 

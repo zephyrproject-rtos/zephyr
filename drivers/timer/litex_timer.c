@@ -38,7 +38,7 @@ static void litex_timer_irq_handler(const void *device)
 {
 	unsigned int key = irq_lock();
 
-	sys_write8(TIMER_EV, TIMER_EV_PENDING_ADDR);
+	sys_write32(TIMER_EV, TIMER_EV_PENDING_ADDR);
 	sys_clock_announce(1);
 
 	irq_unlock(key);
@@ -50,7 +50,7 @@ uint32_t sys_clock_cycle_get_32(void)
 	uint32_t uptime_cycles;
 	k_spinlock_key_t key = k_spin_lock(&lock);
 
-	sys_write8(TIMER_UPTIME_LATCH, TIMER_UPTIME_LATCH_ADDR);
+	sys_write32(TIMER_UPTIME_LATCH, TIMER_UPTIME_LATCH_ADDR);
 	uptime_cycles = (uint32_t)litex_read64(TIMER_UPTIME_CYCLES_ADDR);
 
 	k_spin_unlock(&lock, key);
@@ -64,7 +64,7 @@ uint64_t sys_clock_cycle_get_64(void)
 	uint64_t uptime_cycles;
 	k_spinlock_key_t key = k_spin_lock(&lock);
 
-	sys_write8(TIMER_UPTIME_LATCH, TIMER_UPTIME_LATCH_ADDR);
+	sys_write32(TIMER_UPTIME_LATCH, TIMER_UPTIME_LATCH_ADDR);
 	uptime_cycles = litex_read64(TIMER_UPTIME_CYCLES_ADDR);
 
 	k_spin_unlock(&lock, key);
@@ -84,14 +84,14 @@ static int sys_clock_driver_init(void)
 			litex_timer_irq_handler, NULL, 0);
 	irq_enable(TIMER_IRQ);
 
-	sys_write8(TIMER_DISABLE, TIMER_EN_ADDR);
+	sys_write32(TIMER_DISABLE, TIMER_EN_ADDR);
 
 	sys_write32(k_ticks_to_cyc_floor32(1), TIMER_RELOAD_ADDR);
 	sys_write32(k_ticks_to_cyc_floor32(1), TIMER_LOAD_ADDR);
 
-	sys_write8(TIMER_ENABLE, TIMER_EN_ADDR);
-	sys_write8(sys_read8(TIMER_EV_PENDING_ADDR), TIMER_EV_PENDING_ADDR);
-	sys_write8(TIMER_EV, TIMER_EV_ENABLE_ADDR);
+	sys_write32(TIMER_ENABLE, TIMER_EN_ADDR);
+	sys_write32(sys_read32(TIMER_EV_PENDING_ADDR), TIMER_EV_PENDING_ADDR);
+	sys_write32(TIMER_EV, TIMER_EV_ENABLE_ADDR);
 
 	return 0;
 }

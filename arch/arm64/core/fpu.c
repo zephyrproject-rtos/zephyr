@@ -272,7 +272,7 @@ static bool simulate_str_q_insn(struct arch_esf *esf)
 		 *
 		 * where 0 <= <n> <= 7 and <pimm> is a 12-bits multiple of 16.
 		 */
-		if ((insn & 0xffc003f8) != 0x3d8003e0) {
+		if ((insn & 0xffc003f8U) != 0x3d8003e0U) {
 			break;
 		}
 

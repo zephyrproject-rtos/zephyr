@@ -155,6 +155,7 @@ static const clock_cguana_sxosc_config_t s_sxoscConfig = {
 	.xtal2CapTrim = DT_PROP_BY_IDX(SXOSC_NODE, nxp_cap_trim, 1),
 	.detTrim = DT_PROP(SXOSC_NODE, nxp_det_trim),
 	.clkDiv2En = DT_PROP(SXOSC_NODE, nxp_div2_enable),
+	.freqHz = DT_PROP(SXOSC_NODE, clock_frequency),
 };
 
 #define SOC_FRO192M_OTWB(hz)                                                                       \
@@ -294,7 +295,7 @@ static void soc_clock_apply_od_run(void);
 
 void soc_clock_init(void)
 {
-	POWER_EnterHpRun(soc_clock_apply_od_run);
+	POWER_EnterHpRun(900U, soc_clock_apply_od_run);
 }
 
 /*******************************************************************************
@@ -1198,7 +1199,6 @@ static void ConfigCGUDig_MAIN(void)
  */
 static void ConfigCGUDig_MEDIA(void)
 {
-	POWER_SetDomainRunMode(kPOWER_DomainMedia, kPDCON_EventNoneOrActive);
 	clock_root_config_t rootCfg = {0};
 
 	rootCfg.sndDiv = 1U;
@@ -1214,8 +1214,8 @@ static void ConfigCGUDig_MEDIA(void)
 
 /*
  * AUDIO domain (11 slices on AUDIO_CCM). Only the domain-base root is set
- * here: audio_clk (AUDIOBUS). The per-peripheral leaf roots (dmic, sai,
- * spdif, asrc) are not described anywhere yet and keep their reset values.
+ * here: audio_clk (AUDIOBUS). The SAI MCLK0 roots come from devicetree, and
+ * the remaining leaf roots (dmic, spdif, asrc) keep their reset values.
  */
 static void ConfigCGUDig_AUDIO(void)
 {

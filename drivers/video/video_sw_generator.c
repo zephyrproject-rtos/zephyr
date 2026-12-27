@@ -824,7 +824,7 @@ static int video_sw_generator_init(const struct device *dev)
 		},                                                                                 \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &video_sw_generator_init, NULL, &video_sw_generator_data_##n,     \
+	DEVICE_DT_INST_DEFINE(n, video_sw_generator_init, NULL, &video_sw_generator_data_##n,      \
 			      NULL, POST_KERNEL, CONFIG_VIDEO_INIT_PRIORITY,                       \
 			      &video_sw_generator_driver_api);                                     \
                                                                                                    \

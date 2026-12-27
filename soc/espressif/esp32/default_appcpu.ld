@@ -386,6 +386,21 @@ SECTIONS
   #include <zephyr/linker/common-rom/common-rom-debug.ld>
   #include <zephyr/linker/common-rom/common-rom-misc.ld>
   #include <zephyr/linker/thread-local-storage.ld>
+
+#ifdef CONFIG_GEN_ISR_TABLES
+  /*
+   * RODATA_REGION is DRAM in this image. The generic .intList snippet, placed
+   * with GROUP_ROM_LINK_IN, would land in DRAM in the pre-link image and move
+   * .dram0.noinit and .dram0.bss, so the ISR table generated from that image
+   * would hold stale addresses of BSS objects. Define it first, in IDT_LIST.
+   */
+#pragma push_macro("GROUP_ROM_LINK_IN")
+#undef GROUP_ROM_LINK_IN
+#define GROUP_ROM_LINK_IN(vregion, lregion) > vregion AT > lregion
+#include <zephyr/linker/intlist.ld>
+#pragma pop_macro("GROUP_ROM_LINK_IN")
+#endif
+
   #include <snippets-sections.ld>
 
   /* Create an explicit section at the end of all the data that shall be mapped into drom.

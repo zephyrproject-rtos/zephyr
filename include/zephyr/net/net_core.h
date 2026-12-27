@@ -210,10 +210,10 @@ struct net_l3_register {
 #define NET_L3_REGISTER(_l2_type, _name, _ptype, _handler)		\
 	static const STRUCT_SECTION_ITERABLE(net_l3_register,		\
 				    NET_L3_GET_NAME(_name, _ptype)) = { \
-		.ptype = _ptype,					\
-		.handler = _handler,					\
 		.name = STRINGIFY(_name),				\
 		.l2 = _l2_type,						\
+		.handler = _handler,					\
+		.ptype = _ptype,					\
 	};
 
 /* @endcond */

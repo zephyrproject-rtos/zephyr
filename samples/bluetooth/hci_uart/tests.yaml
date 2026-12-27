@@ -118,5 +118,6 @@ tests:
       - CONFIG_BUILD_ONLY_NO_BLOBS=y
     platform_allow:
       - esp32_devkitc/esp32/procpu
+      - esp32s31_function_coreboard/esp32s31/hpcore
       - sltb010a/efr32bg22c224f512im40
       - xg27_dk2602a/efr32bg27c140f768im40

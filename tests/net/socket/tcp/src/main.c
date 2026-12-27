@@ -3342,6 +3342,42 @@ ZTEST(net_socket_tcp, test_ioctl_fionread_v6)
 	test_ioctl_fionread_common(NET_AF_INET6);
 }
 
+/* A listening socket has connections to accept, not bytes to read */
+ZTEST(net_socket_tcp, test_ioctl_fionread_listen)
+{
+	struct net_sockaddr_in c_saddr;
+	struct net_sockaddr_in s_saddr;
+	struct net_sockaddr_in addr;
+	net_socklen_t addrlen = sizeof(addr);
+	int avail = 42;
+	int c_sock;
+	int s_sock;
+	int new_sock;
+
+	prepare_sock_tcp_v4(MY_IPV4_ADDR, ANY_PORT, &c_sock, &c_saddr);
+	prepare_sock_tcp_v4(MY_IPV4_ADDR, SERVER_PORT, &s_sock, &s_saddr);
+
+	test_bind(s_sock, (struct net_sockaddr *)&s_saddr, sizeof(s_saddr));
+	test_listen(s_sock);
+	test_connect(c_sock, (struct net_sockaddr *)&s_saddr, sizeof(s_saddr));
+
+	/* Let the connection reach the accept queue */
+	k_msleep(100);
+
+	errno = 0;
+	zexpect_equal(zsock_ioctl(s_sock, ZFD_IOCTL_FIONREAD, &avail), -1);
+	zexpect_equal(errno, EINVAL, "unexpected errno %d", errno);
+	zexpect_equal(avail, 42, "avail was written: %d", avail);
+
+	test_accept(s_sock, &new_sock, (struct net_sockaddr *)&addr, &addrlen);
+
+	test_close(new_sock);
+	test_close(c_sock);
+	test_close(s_sock);
+
+	test_context_cleanup();
+}
+
 /* With TCP_QUICKACK off on the receiver, the ACK of data with PSH set is
  * delayed, and a reply sent within the delay carries it. The client's Nagle
  * algorithm makes this visible: it holds its second byte until the first one

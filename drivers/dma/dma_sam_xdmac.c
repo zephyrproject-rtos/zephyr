@@ -583,7 +583,7 @@ static DEVICE_API(dma, sam_xdmac_driver_api) = {
 		.dma_ctx.atomic = dma_channels_atomic_##n,			\
 	};									\
 										\
-	DEVICE_DT_INST_DEFINE(n, &sam_xdmac_initialize, NULL,			\
+	DEVICE_DT_INST_DEFINE(n, sam_xdmac_initialize, NULL,			\
 			      &dma##n##_data, &dma##n##_config, POST_KERNEL,	\
 			      CONFIG_DMA_INIT_PRIORITY, &sam_xdmac_driver_api);
 

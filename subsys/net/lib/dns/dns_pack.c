@@ -223,6 +223,34 @@ int dns_unpack_answer(struct dns_msg_t *dns_msg, int dname_ptr, uint32_t *ttl,
 	return 0;
 }
 
+int dns_skip_answer(struct dns_msg_t *dns_msg)
+{
+	uint8_t *answer = dns_msg->msg + dns_msg->answer_offset;
+	uint32_t end;
+	int dname_len;
+
+	dname_len = skip_fqdn(answer, dns_msg->msg_size - dns_msg->answer_offset);
+	if (dname_len < 0) {
+		return dname_len;
+	}
+
+	/* type + class + ttl + rdlength, see RFC-1035 4.1.3 */
+	end = dns_msg->answer_offset + dname_len + DNS_COMMON_UINT_SIZE +
+	      DNS_COMMON_UINT_SIZE + DNS_TTL_LEN + DNS_RDLENGTH_LEN;
+	if (end > dns_msg->msg_size) {
+		return -EINVAL;
+	}
+
+	end += dns_answer_rdlength(dname_len, answer);
+	if (end > dns_msg->msg_size) {
+		return -EINVAL;
+	}
+
+	dns_msg->answer_offset = (uint16_t)end;
+
+	return 0;
+}
+
 int dns_unpack_response_header(struct dns_msg_t *msg, int src_id)
 {
 	uint8_t *dns_header;
@@ -372,27 +400,13 @@ int dns_unpack_response_query(struct dns_msg_t *dns_msg)
 
 	/* 4 bytes more due to qtype and qclass */
 	offset += DNS_QTYPE_LEN + DNS_QCLASS_LEN;
-	if (offset >= dns_msg->msg_size) {
+	if (offset > dns_msg->msg_size) {
 		return -ENOMEM;
 	}
 
 	buf = dns_query + qname_size;
-	if (dns_unpack_query_qtype(buf) != DNS_RR_TYPE_A &&
-	    dns_unpack_query_qtype(buf) != DNS_RR_TYPE_AAAA &&
-	    dns_unpack_query_qtype(buf) != DNS_RR_TYPE_PTR &&
-	    !handle_private_dns_query_type(dns_unpack_query_qtype(buf))) {
-		return -EINVAL;
-	}
-
 	if (dns_unpack_query_qclass(buf) != DNS_CLASS_IN) {
 		return -EINVAL;
-	}
-
-	offset = dns_msg->query_offset + qname_size +
-		 DNS_QTYPE_LEN + DNS_QCLASS_LEN;
-
-	if (offset >= dns_msg->msg_size) {
-		return -ENOMEM;
 	}
 
 	dns_msg->answer_offset = offset;

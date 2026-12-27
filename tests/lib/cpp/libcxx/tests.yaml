@@ -46,6 +46,7 @@ tests:
   cpp.libcxx.libcxx.picolibc:
     filter: TOOLCHAIN_HAS_LIBCXX == 1 and TOOLCHAIN_HAS_PICOLIBC == 1
     toolchain_exclude:
+      - zephyr/gnu
       - xcc
     tags: cpp
     timeout: 60

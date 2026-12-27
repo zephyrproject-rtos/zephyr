@@ -328,7 +328,7 @@ static void eth_nxp_enet_qos_phy_cb(const struct device *phy,
 		mac_configuration &= ~ENET_QOS_REG_PREP(MAC_CONFIGURATION, DM, 0b1);
 	}
 
-#if defined(CONFIG_NET_CHECKSUM_OFFLOAD)
+#if defined(CONFIG_NET_RX_CHECKSUM_OFFLOAD)
 	/* IPC enables the receive checksum offload engine, which
 	 * verifies the IPv4 header and the TCP, UDP and ICMP payload
 	 * checksums of incoming frames over both IPv4 and IPv6.
@@ -608,8 +608,11 @@ static enum ethernet_hw_caps eth_nxp_enet_qos_get_capabilities(const struct devi
 {
 	enum ethernet_hw_caps caps = ETHERNET_LINK_100BASE | ETHERNET_LINK_10BASE;
 
-#if defined(CONFIG_NET_CHECKSUM_OFFLOAD)
-	caps |= ETHERNET_HW_TX_CHKSUM_OFFLOAD | ETHERNET_HW_RX_CHKSUM_OFFLOAD;
+#if defined(CONFIG_NET_TX_CHECKSUM_OFFLOAD)
+	caps |= ETHERNET_HW_TX_CHKSUM_OFFLOAD;
+#endif
+#if defined(CONFIG_NET_RX_CHECKSUM_OFFLOAD)
+	caps |= ETHERNET_HW_RX_CHKSUM_OFFLOAD;
 #endif
 
 #if defined(CONFIG_NET_VLAN)

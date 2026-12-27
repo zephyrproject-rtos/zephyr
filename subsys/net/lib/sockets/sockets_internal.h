@@ -14,6 +14,10 @@
 #define SOCK_EOF 1
 #define SOCK_NONBLOCK 2
 #define SOCK_ERROR 4
+#define SOCK_ERROR_WAKE 8
+
+/* Must stay different from the TLS_POLL_TAG_* values in sockets_tls.c */
+#define ZSOCK_POLL_TAG_ERROR 4
 
 int zsock_close_ctx(struct net_context *ctx, int sock);
 int zsock_poll_internal(struct zsock_pollfd *fds, int nfds, k_timeout_t timeout);
@@ -27,13 +31,24 @@ int zsock_wait_data(struct net_context *ctx, k_timeout_t *timeout);
 extern const struct socket_op_vtable sock_fd_op_vtable;
 #endif
 
-static inline void sock_set_flag(struct net_context *ctx, uintptr_t mask,
-				 uintptr_t flag)
+extern struct k_spinlock zsock_flag_lock;
+
+static inline void sock_set_flag_locked(struct net_context *ctx, uintptr_t mask,
+					uintptr_t flag)
 {
 	uintptr_t val = POINTER_TO_UINT(ctx->socket_data);
 
 	val = (val & ~mask) | flag;
 	(ctx)->socket_data = UINT_TO_POINTER(val);
+}
+
+static inline void sock_set_flag(struct net_context *ctx, uintptr_t mask,
+				 uintptr_t flag)
+{
+	k_spinlock_key_t key = k_spin_lock(&zsock_flag_lock);
+
+	sock_set_flag_locked(ctx, mask, flag);
+	k_spin_unlock(&zsock_flag_lock, key);
 }
 
 static inline uintptr_t sock_get_flag(struct net_context *ctx, uintptr_t mask)
@@ -99,8 +114,11 @@ static inline bool sock_is_error(struct net_context *ctx)
  */
 static inline void sock_set_error(struct net_context *ctx, int err)
 {
+	k_spinlock_key_t key = k_spin_lock(&zsock_flag_lock);
+
 	ctx->sock_error = err;
-	sock_set_flag(ctx, SOCK_ERROR, SOCK_ERROR);
+	sock_set_flag_locked(ctx, SOCK_ERROR, SOCK_ERROR);
+	k_spin_unlock(&zsock_flag_lock, key);
 }
 
 /* Retrieve the pending socket error (positive errno) previously recorded
@@ -109,6 +127,22 @@ static inline void sock_set_error(struct net_context *ctx, int err)
 static inline int sock_get_error(struct net_context *ctx)
 {
 	return ctx->sock_error;
+}
+
+static inline int sock_take_error(struct net_context *ctx)
+{
+	k_spinlock_key_t key = k_spin_lock(&zsock_flag_lock);
+	int err = 0;
+
+	if (sock_get_flag(ctx, SOCK_ERROR) != 0U) {
+		err = ctx->sock_error;
+	}
+
+	ctx->sock_error = 0;
+	sock_set_flag_locked(ctx, SOCK_ERROR, 0);
+	k_spin_unlock(&zsock_flag_lock, key);
+
+	return err;
 }
 
 size_t msghdr_non_empty_iov_count(const struct net_msghdr *msg);

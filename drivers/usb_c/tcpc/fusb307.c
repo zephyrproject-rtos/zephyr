@@ -728,7 +728,7 @@ static int fusb307_dev_init(const struct device *dev)
 		.init_retries = 0,                                                                 \
 		.cc_changed = true,                                                                \
 	};                                                                                         \
-	static struct fusb307_cfg drv_cfg_fusb307##inst = {                                        \
+	static const struct fusb307_cfg drv_cfg_fusb307##inst = {                                  \
 		.bus = I2C_DT_SPEC_GET(DT_DRV_INST(inst)),                                         \
 		.alert_gpio = GPIO_DT_SPEC_GET(DT_DRV_INST(inst), irq_gpios),                      \
 		.transmit_retries = DT_PROP(DT_DRV_INST(inst), transmit_retries),                  \

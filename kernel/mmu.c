@@ -48,6 +48,11 @@ LOG_MODULE_DECLARE(os, CONFIG_KERNEL_LOG_LEVEL);
  */
 struct k_spinlock z_mm_lock;
 
+struct k_spinlock *z_mm_lock_get(void)
+{
+	return &z_mm_lock;
+}
+
 /*
  * General page frame management
  */
@@ -1359,8 +1364,6 @@ void z_mem_manage_init(void)
 	k_spinlock_key_t key = k_spin_lock(&z_mm_lock);
 
 	free_page_frame_list_init();
-
-	ARG_UNUSED(addr);
 
 #ifdef CONFIG_ARCH_HAS_RESERVED_PAGE_FRAMES
 	/* If some page frames are unavailable for use as memory, arch

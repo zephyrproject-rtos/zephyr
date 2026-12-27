@@ -342,7 +342,6 @@ ZTESTABLE_STATIC int quic_stream_receive_data(struct quic_stream *stream,
 					      bool is_fin);
 static struct quic_stream *quic_find_stream_by_id(struct quic_endpoint *ep,
 						  uint64_t stream_id);
-static struct quic_endpoint *quic_stream_endpoint_get(struct quic_stream *stream);
 static void quic_tls_cleanup(struct quic_tls_context *tls);
 static struct quic_tls_context *tls_init(struct quic_endpoint *ep);
 static int quic_handshake_complete(struct quic_endpoint *ep);
@@ -366,6 +365,11 @@ static int quic_send_max_stream_data(struct quic_endpoint *ep,
 static int quic_send_max_streams(struct quic_endpoint *ep, bool bidi);
 static uint64_t quic_base_pto_ms(const struct quic_endpoint *ep);
 ZTESTABLE_STATIC int64_t quic_endpoint_idle_timeout_ms(const struct quic_endpoint *ep);
+static int quic_rx_closed_stream_data(struct quic_endpoint *ep, uint64_t stream_id,
+				      uint64_t end, bool is_fin);
+ZTESTABLE_STATIC void quic_rx_stream_closed(struct quic_endpoint *ep, struct quic_stream *stream);
+ZTESTABLE_STATIC void quic_rx_stream_follow(struct quic_endpoint *ep, struct quic_stream *stream);
+static bool quic_endpoint_ref_unless_zero(struct quic_endpoint *ep);
 static int quic_send_data_blocked(struct quic_endpoint *ep);
 static int quic_send_stream_data_blocked(struct quic_endpoint *ep,
 					 struct quic_stream *stream);
@@ -3259,6 +3263,33 @@ static bool quic_stream_ref_if_used(struct quic_stream *stream)
 	return true;
 }
 
+/* Drop the last reference of a stream. The stream lookup of the receive
+ * path is locked out meanwhile, so that a frame for the stream finds either
+ * the stream or, once it is released, what is followed of it. Returns false
+ * when another reference was taken in between. The endpoint of the stream
+ * is handed out with a reference held, NULL when the stream has none.
+ */
+static bool quic_stream_drop_last_ref(struct quic_stream *stream, struct quic_endpoint **ep)
+{
+	bool dropped;
+
+	k_mutex_lock(&contexts_lock, K_FOREVER);
+	k_mutex_lock(&streams_lock, K_FOREVER);
+
+	dropped = atomic_cas(&stream->refcount, 1, 0);
+	if (dropped && stream->ep != NULL) {
+		if (quic_endpoint_ref_unless_zero(stream->ep)) {
+			*ep = stream->ep;
+			quic_rx_stream_follow(*ep, stream);
+		}
+	}
+
+	k_mutex_unlock(&streams_lock);
+	k_mutex_unlock(&contexts_lock);
+
+	return dropped;
+}
+
 #if defined(CONFIG_QUIC_LOG_LEVEL_DBG)
 static int quic_stream_unref_debug(struct quic_stream *stream, const char *caller, int line)
 #define quic_stream_unref(stream) quic_stream_unref_debug(stream, __func__, __LINE__)
@@ -3266,9 +3297,10 @@ static int quic_stream_unref_debug(struct quic_stream *stream, const char *calle
 static int quic_stream_unref(struct quic_stream *stream)
 #endif
 {
+	struct quic_endpoint *ep = NULL;
 	struct quic_context *conn;
-	struct quic_endpoint *ep;
 	atomic_val_t ref;
+	bool dropped;
 
 	do {
 		ref = atomic_get(&stream->refcount);
@@ -3277,7 +3309,14 @@ static int quic_stream_unref(struct quic_stream *stream)
 				stream, quic_get_by_stream(stream), stream->id);
 			return 0;
 		}
-	} while (!atomic_cas(&stream->refcount, ref, ref - 1));
+
+		/* A stream without an ID is not looked up by the receive path */
+		if (ref == 1 && stream->id != QUIC_STREAM_ID_UNASSIGNED) {
+			dropped = quic_stream_drop_last_ref(stream, &ep);
+		} else {
+			dropped = atomic_cas(&stream->refcount, ref, ref - 1);
+		}
+	} while (!dropped);
 
 	if (ref > 1) {
 #if defined(CONFIG_QUIC_LOG_LEVEL_DBG)
@@ -3305,14 +3344,15 @@ static int quic_stream_unref(struct quic_stream *stream)
 	 * Bidi streams have bit 1 == 0; uni streams have bit 1 == 1.
 	 *
 	 * The connection can be torn down by another thread while this runs,
-	 * which clears stream->ep, so one endpoint is taken with a reference
-	 * and used throughout.
+	 * which clears stream->ep, so the endpoint taken with a reference as
+	 * the last reference of the stream was dropped is used throughout.
 	 */
-	ep = stream->id != QUIC_STREAM_ID_UNASSIGNED ? quic_stream_endpoint_get(stream) : NULL;
 	if (ep != NULL) {
 		bool is_server = ep->is_server;
 		bool peer_init = ((stream->id & 1u) == 0u) == is_server;
 		bool is_bidi = (stream->id & 2u) == 0u;
+
+		quic_rx_stream_closed(ep, stream);
 
 		if (peer_init) {
 			if (is_bidi && ep->rx_sl.open_bidi > 0) {
@@ -5980,6 +6020,10 @@ static void quic_endpoint_init(struct quic_endpoint *ep)
 	ep->rx_fc.max_data = CONFIG_QUIC_INITIAL_MAX_DATA;
 	ep->rx_fc.bytes_received = 0;
 	ep->rx_fc.max_data_sent = CONFIG_QUIC_INITIAL_MAX_DATA;
+	ARRAY_FOR_EACH_PTR(ep->rx_fc.closed, closed) {
+		closed->stream_id = QUIC_STREAM_ID_UNASSIGNED;
+	}
+	ep->rx_fc.closed_next = 0;
 	ep->rx_sl.max_bidi = CONFIG_QUIC_INITIAL_MAX_STREAMS_BIDI;
 	ep->rx_sl.max_uni = CONFIG_QUIC_INITIAL_MAX_STREAMS_UNI;
 	ep->rx_sl.open_bidi = 0;
@@ -6125,54 +6169,67 @@ struct quic_endpoint *endpoint_alloc_from_slab(struct k_mem_slab *slab,
 #endif
 }
 
-static struct quic_endpoint *alloc_endpoint(struct quic_context *ctx,
-					    const struct net_sockaddr *remote_addr,
-					    const struct net_sockaddr *local_addr,
-					    k_timeout_t timeout)
+static void endpoint_free_uninitialized(struct quic_endpoint *ep)
+{
+	/* The endpoint never went through quic_endpoint_init(), so it has no
+	 * references or socket to tear down. Clear the reference count so the
+	 * endpoint scans skip the freed slot, as they do after the normal free
+	 * path, and leave the endpoints[] slot populated; endpoint_alloc()
+	 * reuses it when the slab block is allocated again.
+	 */
+	atomic_set(&ep->refcount, 0);
+	k_mem_slab_free(ep->slab, ep);
+}
+
+static int alloc_endpoint(struct quic_context *ctx,
+			  const struct net_sockaddr *remote_addr,
+			  const struct net_sockaddr *local_addr,
+			  k_timeout_t timeout,
+			  struct quic_endpoint **ep_out)
 {
 	struct quic_endpoint *ep;
+	int ret;
+
+	*ep_out = NULL;
 
 	k_mutex_lock(&endpoints_lock, K_FOREVER);
 
 	ep = endpoint_alloc_from_slab(&endpoints_slab, timeout);
 	if (ep == NULL) {
 		NET_ERR("No free endpoint available");
-		k_mutex_unlock(&endpoints_lock);
-		return NULL;
+		ret = -ENOMEM;
+		goto out;
 	}
 
-	if (IS_ENABLED(CONFIG_NET_IPV4) && remote_addr->sa_family == NET_AF_INET) {
-		struct net_sockaddr_in *raddr_in =
-			net_sin(net_sad(&ep->remote_addr));
+	ret = net_sockaddr_copy(&ep->remote_addr, remote_addr);
+	if (ret < 0) {
+		goto free_ep;
+	}
+
+	if (local_addr != NULL) {
+		ret = net_sockaddr_copy(&ep->local_addr, local_addr);
+		if (ret < 0) {
+			goto free_ep;
+		}
+
+		if (ep->local_addr.ss_family != ep->remote_addr.ss_family) {
+			ret = -EAFNOSUPPORT;
+			goto free_ep;
+		}
+	} else if (remote_addr->sa_family == NET_AF_INET) {
 		struct net_sockaddr_in *laddr_in =
 			net_sin(net_sad(&ep->local_addr));
 
-		memcpy(raddr_in, remote_addr, sizeof(struct net_sockaddr_in));
-
-		if (local_addr != NULL) {
-			memcpy(laddr_in, local_addr, sizeof(struct net_sockaddr_in));
-		} else {
-			laddr_in->sin_family = NET_AF_INET;
-			laddr_in->sin_port = 0;
-			laddr_in->sin_addr.s_addr = NET_INADDR_ANY;
-		}
-	}
-
-	if (IS_ENABLED(CONFIG_NET_IPV6) && remote_addr->sa_family == NET_AF_INET6) {
-		struct net_sockaddr_in6 *raddr_in =
-			net_sin6(net_sad(&ep->remote_addr));
+		laddr_in->sin_family = NET_AF_INET;
+		laddr_in->sin_port = 0;
+		laddr_in->sin_addr.s_addr = NET_INADDR_ANY;
+	} else if (remote_addr->sa_family == NET_AF_INET6) {
 		struct net_sockaddr_in6 *laddr_in =
 			net_sin6(net_sad(&ep->local_addr));
 
-		memcpy(raddr_in, remote_addr, sizeof(struct net_sockaddr_in6));
-
-		if (local_addr != NULL) {
-			memcpy(laddr_in, local_addr, sizeof(struct net_sockaddr_in6));
-		} else {
-			laddr_in->sin6_family = NET_AF_INET6;
-			laddr_in->sin6_port = 0;
-			net_ipaddr_copy(&laddr_in->sin6_addr, &net_in6addr_any);
-		}
+		laddr_in->sin6_family = NET_AF_INET6;
+		laddr_in->sin6_port = 0;
+		net_ipaddr_copy(&laddr_in->sin6_addr, &net_in6addr_any);
 	}
 
 	if (ctx != NULL) {
@@ -6185,15 +6242,24 @@ static struct quic_endpoint *alloc_endpoint(struct quic_context *ctx,
 
 	quic_endpoint_init(ep);
 
+	*ep_out = ep;
+
 	k_mutex_unlock(&endpoints_lock);
 
-	return ep;
+	return 0;
+
+free_ep:
+	endpoint_free_uninitialized(ep);
+out:
+	k_mutex_unlock(&endpoints_lock);
+	return ret;
 }
 
 /* Create a server connection endpoint for the listener ep. The new endpoint
  * is returned in created with a reference that the caller must release.
- * Returns -ESHUTDOWN if the listening socket of ep is closed and -ENOMEM if
- * no endpoint is free.
+ * Returns -ESHUTDOWN if the listening socket of ep is closed, -ENOMEM if no
+ * endpoint is free, or -EAFNOSUPPORT if the remote address family does not
+ * match the listener or is not supported by the build.
  */
 static int quic_endpoint_create(struct quic_endpoint *ep,
 				const struct net_sockaddr *remote_addr,
@@ -6241,8 +6307,9 @@ static int quic_endpoint_create(struct quic_endpoint *ep,
 	 * free while this waits. Waiting would only stall the receive path
 	 * and everything else that needs the lock.
 	 */
-	new_ep = alloc_endpoint(ctx, remote_addr, net_sad(&ep->local_addr), K_NO_WAIT);
-	if (new_ep != NULL) {
+	ret = alloc_endpoint(ctx, remote_addr, net_sad(&ep->local_addr), K_NO_WAIT,
+			     &new_ep);
+	if (ret == 0) {
 		if (peer_cid != NULL && peer_cid_len > 0 &&
 		    peer_cid_len <= MAX_CONN_ID_LEN) {
 			new_ep->peer_cid_len = peer_cid_len;
@@ -6309,7 +6376,6 @@ static int quic_endpoint_create(struct quic_endpoint *ep,
 			new_ep, quic_get_by_ep(new_ep), new_ep->sock, quic_get_by_ep(ep), ep);
 	} else {
 		NET_DBG("[EP:%p/%d] Cannot allocate new endpoint", ep, quic_get_by_ep(ep));
-		ret = -ENOMEM;
 	}
 
 	k_mutex_unlock(&contexts_lock);
@@ -6319,40 +6385,39 @@ static int quic_endpoint_create(struct quic_endpoint *ep,
 	return ret;
 }
 
-static struct quic_endpoint *alloc_local_endpoint(struct quic_context *ctx,
-						  const struct net_sockaddr *local_addr)
+static int alloc_local_endpoint(struct quic_context *ctx,
+				const struct net_sockaddr *local_addr,
+				struct quic_endpoint **ep_out)
 {
 	struct quic_endpoint *ep;
+	int ret;
+
+	*ep_out = NULL;
 
 	k_mutex_lock(&endpoints_lock, K_FOREVER);
 
 	ep = endpoint_alloc_from_slab(&endpoints_slab, SLAB_ALLOC_TIMEOUT);
 	if (ep == NULL) {
 		NET_ERR("No free endpoint available");
-		k_mutex_unlock(&endpoints_lock);
-		return NULL;
+		ret = -ENOMEM;
+		goto out;
 	}
 
-	if (IS_ENABLED(CONFIG_NET_IPV4) && local_addr->sa_family == NET_AF_INET) {
+	ret = net_sockaddr_copy(&ep->local_addr, local_addr);
+	if (ret < 0) {
+		goto free_ep;
+	}
+
+	if (local_addr->sa_family == NET_AF_INET) {
 		struct net_sockaddr_in *raddr_in =
 			net_sin(net_sad(&ep->remote_addr));
-		struct net_sockaddr_in *laddr_in =
-			net_sin(net_sad(&ep->local_addr));
-
-		memcpy(laddr_in, local_addr, sizeof(struct net_sockaddr_in));
 
 		raddr_in->sin_family = NET_AF_INET;
 		raddr_in->sin_port = 0;
 		raddr_in->sin_addr.s_addr = NET_INADDR_ANY;
-	}
-
-	if (IS_ENABLED(CONFIG_NET_IPV6) && local_addr->sa_family == NET_AF_INET6) {
+	} else if (local_addr->sa_family == NET_AF_INET6) {
 		struct net_sockaddr_in6 *raddr_in =
 			net_sin6(net_sad(&ep->remote_addr));
-		struct net_sockaddr_in6 *laddr_in =
-			net_sin6(net_sad(&ep->local_addr));
-
-		memcpy(laddr_in, local_addr, sizeof(struct net_sockaddr_in6));
 
 		raddr_in->sin6_family = NET_AF_INET6;
 		raddr_in->sin6_port = 0;
@@ -6364,9 +6429,17 @@ static struct quic_endpoint *alloc_local_endpoint(struct quic_context *ctx,
 
 	quic_endpoint_init(ep);
 
+	*ep_out = ep;
+
 	k_mutex_unlock(&endpoints_lock);
 
-	return ep;
+	return 0;
+
+free_ep:
+	endpoint_free_uninitialized(ep);
+out:
+	k_mutex_unlock(&endpoints_lock);
+	return ret;
 }
 
 static int endpoint_socket_create(struct quic_endpoint *ep)
@@ -6673,6 +6746,7 @@ static struct quic_stream *quic_stream_init(struct quic_stream *stream)
 	stream->local_max_data_sent = 0;
 	stream->fc_bytes_received = 0;
 	stream->highest_offset_received = 0;
+	stream->rx_credited = 0;
 	stream->read_closed = false;
 	stream->stop_sending_error_code = QUIC_ERROR_NO_ERROR;
 	stream->tx_reset = false;
@@ -8545,19 +8619,6 @@ ZTESTABLE_STATIC int quic_stream_receive_data(struct quic_stream *stream,
 		stream->final_size_known = true;
 	}
 
-	/*
-	 * If the application shut down the read half (SHUT_RD), discard
-	 * incoming data silently. We have already sent STOP_SENDING so the
-	 * peer should stop soon; any data in flight before that arrives is
-	 * simply dropped here.
-	 */
-	if (stream->read_closed) {
-		NET_DBG("[ST:%p/%d] stream %" PRIu64 ": discarding %zu bytes "
-			"(read half closed)", stream, quic_get_by_stream(stream),
-			stream->id, len);
-		goto unlock;
-	}
-
 	if (end > stream->local_max_data) {
 		NET_ERR("[ST:%p/%d] Stream data exceeds MAX_STREAM_DATA: "
 			"end=%" PRIu64 " limit=%" PRIu64,
@@ -8576,17 +8637,39 @@ ZTESTABLE_STATIC int quic_stream_receive_data(struct quic_stream *stream,
 		 * credit. Duplicate data must not be counted twice.
 		 */
 		new_bytes = end - stream->highest_offset_received;
-		if (ep != NULL &&
-		    (new_bytes > ep->rx_fc.max_data ||
-		     ep->rx_fc.bytes_received > ep->rx_fc.max_data - new_bytes)) {
+		if (ep != NULL && new_bytes > quic_rx_window_left(ep)) {
 			NET_ERR("[ST:%p/%d] Stream data exceeds MAX_DATA: "
-				"new=%" PRIu64 " conn_used=%" PRIu64
-				" conn_limit=%" PRIu64,
+				"new=%" PRIu64 " conn_used=%" PRIu64,
 				stream, quic_get_by_stream(stream), new_bytes,
-				ep->rx_fc.bytes_received, ep->rx_fc.max_data);
+				ep->rx_fc.bytes_received);
 			ret = -EPROTO;
 			goto flow_control_error;
 		}
+	}
+
+	/*
+	 * If the application shut down the read half (SHUT_RD), discard
+	 * incoming data silently. We have already sent STOP_SENDING so the
+	 * peer should stop soon; any data in flight before that arrives is
+	 * simply dropped here. The peer charged it to the connection window
+	 * all the same, so it counts as received and the credit is handed
+	 * back.
+	 */
+	if (stream->read_closed) {
+		NET_DBG("[ST:%p/%d] stream %" PRIu64 ": discarding %zu bytes "
+			"(read half closed)", stream, quic_get_by_stream(stream),
+			stream->id, len);
+		stream->highest_offset_received = MAX(stream->highest_offset_received, end);
+		stream->fc_bytes_received += new_bytes;
+		stream->rx_credited += new_bytes;
+
+		k_mutex_unlock(&stream->cond.data_available);
+
+		if (ep != NULL && new_bytes > 0U) {
+			quic_rx_credit(ep, new_bytes, new_bytes, false, NULL);
+		}
+
+		return 0;
 	}
 
 	/* For now, just log and store if this is in-order data */
@@ -8767,7 +8850,11 @@ ZTESTABLE_STATIC int quic_stream_receive_data(struct quic_stream *stream,
 		}
 	}
 
-	if (is_fin) {
+	/* All data up to the final size is in. The FIN may have come with data
+	 * that was held back out of order, which carries no FIN of its own.
+	 */
+	if (!buf->fin_received && stream->final_size_known &&
+	    buf->read_offset + (buf->tail - buf->head) == stream->peer_final_size) {
 		buf->fin_received = true;
 
 		/* Mark stream as having received all data */
@@ -8941,6 +9028,7 @@ static struct quic_stream *quic_create_stream_from_peer(struct quic_context *ctx
 	stream->local_max_data = quic_stream_local_rx_limit(ep, stream->type);
 	stream->fc_bytes_received = 0;
 	stream->highest_offset_received = 0;
+	stream->rx_credited = 0;
 	stream->local_max_data_sent = stream->local_max_data;
 
 	stream->tx_buf.base_offset = 0;

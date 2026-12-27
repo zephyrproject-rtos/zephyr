@@ -328,6 +328,16 @@ uint32_t lorawan_join_backoff(uint16_t join_airtime);
  */
 int lorawan_start(void);
 
+#if defined(CONFIG_LORAWAN_NATIVE) && defined(CONFIG_ZTEST)
+/**
+ * @brief Stop and reset the native LoRaWAN stack for testing.
+ *
+ * Restore all native stack state to its boot-time defaults. This function is
+ * only available in ZTEST builds.
+ */
+void lorawan_stop(void);
+#endif /* CONFIG_LORAWAN_NATIVE && CONFIG_ZTEST */
+
 /**
  * @brief Send data to the LoRaWAN network
  *

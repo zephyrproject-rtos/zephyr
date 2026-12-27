@@ -70,6 +70,9 @@ struct ht16k33_cfg {
 };
 
 struct ht16k33_data {
+#ifdef CONFIG_HT16K33_KEYSCAN
+	struct input_common_data common;
+#endif /* CONFIG_HT16K33_KEYSCAN */
 	const struct device *dev;
 	 /* Shadow buffer for the display data RAM */
 	uint8_t buffer[HT16K33_DISP_DATA_SIZE];
@@ -223,9 +226,10 @@ static bool ht16k33_process_keyscan_data(const struct device *dev)
 			if ((changed & BIT(col)) == 0) {
 				continue;
 			}
-			input_report_abs(dev, INPUT_ABS_X, col, false, K_FOREVER);
-			input_report_abs(dev, INPUT_ABS_Y, row, false, K_FOREVER);
-			input_report_key(dev, INPUT_BTN_TOUCH, state & BIT(col), true, K_FOREVER);
+			input_report_abs(dev, INPUT_ABS_X, col);
+			input_report_abs(dev, INPUT_ABS_Y, row);
+			input_report_key(dev, INPUT_BTN_TOUCH, state & BIT(col));
+			input_sync(dev);
 		}
 	}
 
@@ -413,7 +417,7 @@ static DEVICE_API(led, ht16k33_leds_api) = {
 									\
 	static struct ht16k33_data ht16k33_##id##_data;			\
 									\
-	DEVICE_DT_INST_DEFINE(id, &ht16k33_init, NULL,			\
+	DEVICE_DT_INST_DEFINE(id, ht16k33_init, NULL,			\
 			    &ht16k33_##id##_data,			\
 			    &ht16k33_##id##_cfg, POST_KERNEL,		\
 			    CONFIG_LED_INIT_PRIORITY, &ht16k33_leds_api)
@@ -428,7 +432,7 @@ static DEVICE_API(led, ht16k33_leds_api) = {
 									\
 	static struct ht16k33_data ht16k33_##id##_data;			\
 									\
-	DEVICE_DT_INST_DEFINE(id, &ht16k33_init, NULL,			\
+	DEVICE_DT_INST_DEFINE(id, ht16k33_init, NULL,			\
 			    &ht16k33_##id##_data,			\
 			    &ht16k33_##id##_cfg, POST_KERNEL,		\
 			    CONFIG_LED_INIT_PRIORITY, &ht16k33_leds_api)

@@ -16,7 +16,7 @@
  * @brief Interfaces for sensors.
  * @defgroup sensor_interface Sensor
  * @since 1.2
- * @version 1.0.0
+ * @version 1.0.1
  * @ingroup io_interfaces
  * @{
  *
@@ -946,12 +946,19 @@ static inline int sensor_trigger_set(const struct device *dev,
  * @param dev Pointer to the sensor device
  *
  * @return 0 if successful, negative errno code if failure.
+ * @retval -ENOSYS Driver does not implement the operation.
  */
 __syscall int sensor_sample_fetch(const struct device *dev);
 
 static inline int z_impl_sensor_sample_fetch(const struct device *dev)
 {
-	return DEVICE_API_GET(sensor, dev)->sample_fetch(dev, SENSOR_CHAN_ALL);
+	const struct sensor_driver_api *api = DEVICE_API_GET(sensor, dev);
+
+	if (api->sample_fetch == NULL) {
+		return -ENOSYS;
+	}
+
+	return api->sample_fetch(dev, SENSOR_CHAN_ALL);
 }
 
 /**
@@ -974,6 +981,7 @@ static inline int z_impl_sensor_sample_fetch(const struct device *dev)
  * @param type The channel that needs updated
  *
  * @return 0 if successful, negative errno code if failure.
+ * @retval -ENOSYS Driver does not implement the operation.
  */
 __syscall int sensor_sample_fetch_chan(const struct device *dev,
 				       enum sensor_channel type);
@@ -981,7 +989,13 @@ __syscall int sensor_sample_fetch_chan(const struct device *dev,
 static inline int z_impl_sensor_sample_fetch_chan(const struct device *dev,
 						  enum sensor_channel type)
 {
-	return DEVICE_API_GET(sensor, dev)->sample_fetch(dev, type);
+	const struct sensor_driver_api *api = DEVICE_API_GET(sensor, dev);
+
+	if (api->sample_fetch == NULL) {
+		return -ENOSYS;
+	}
+
+	return api->sample_fetch(dev, type);
 }
 
 /**
@@ -1004,6 +1018,7 @@ static inline int z_impl_sensor_sample_fetch_chan(const struct device *dev,
  * @param val Where to store the value
  *
  * @return 0 if successful, negative errno code if failure.
+ * @retval -ENOSYS Driver does not implement the operation.
  */
 __syscall int sensor_channel_get(const struct device *dev,
 				 enum sensor_channel chan,
@@ -1013,7 +1028,13 @@ static inline int z_impl_sensor_channel_get(const struct device *dev,
 					    enum sensor_channel chan,
 					    struct sensor_value *val)
 {
-	return DEVICE_API_GET(sensor, dev)->channel_get(dev, chan, val);
+	const struct sensor_driver_api *api = DEVICE_API_GET(sensor, dev);
+
+	if (api->channel_get == NULL) {
+		return -ENOSYS;
+	}
+
+	return api->channel_get(dev, chan, val);
 }
 
 #if defined(CONFIG_SENSOR_ASYNC_API) || defined(__DOXYGEN__)

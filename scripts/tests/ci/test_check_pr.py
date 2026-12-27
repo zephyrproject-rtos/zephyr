@@ -16,10 +16,17 @@ import check_pr  # noqa: E402
 from pr_checks import PullRequest, PullRequestCheck  # noqa: E402
 from pr_checks.description import Description  # noqa: E402
 from pr_checks.title import Title  # noqa: E402
+from pr_checks.title_myself import TitleMyself  # noqa: E402
 
 
 def pull_request(title, branch, body="Describes the change."):
-    return {"title": title, "body": body, "head": {"ref": branch}, "labels": []}
+    return {
+        "title": title,
+        "body": body,
+        "head": {"ref": branch},
+        "labels": [],
+        "user": {"login": "jdoe"},
+    }
 
 
 @pytest.fixture
@@ -54,6 +61,26 @@ def test_title(title, branch, rejected):
 
 
 @pytest.mark.parametrize(
+    "title, rejected",
+    [
+        ("MAINTAINERS: add myself as collaborator of Networking", True),
+        ("MAINTAINERS: Remove Myself from clock control", True),
+        ("MAINTAINERS.yml: move myself to collaborators", True),
+        ("doc: describe how to add myself to an area", True),
+        ("MAINTAINERS: add jdoe as collaborator of Networking", False),
+        ("doc: fix typo in myselfie", False),
+    ],
+)
+def test_title_myself(title, rejected):
+    pr = PullRequest.from_json(pull_request(title, "maintainers"))
+    failures = list(TitleMyself().run(pr))
+
+    assert bool(failures) == rejected
+    if rejected:
+        assert "for example 'jdoe'" in failures[0]
+
+
+@pytest.mark.parametrize(
     "body, rejected",
     [
         (None, True),
@@ -74,7 +101,11 @@ def test_pull_request_from_json():
     data["labels"] = [{"name": "area: Documentation"}]
 
     assert PullRequest.from_json(data) == PullRequest(
-        title="doc: fix typo", body="", head_ref="fix_typo", labels=("area: Documentation",)
+        title="doc: fix typo",
+        body="",
+        head_ref="fix_typo",
+        labels=("area: Documentation",),
+        author="jdoe",
     )
 
 

@@ -9,7 +9,6 @@
 #include <espressif/esp32c5/esp32c5.dtsi>
 #include "esp_sensairshuttle_hpcore-pinctrl.dtsi"
 #include <zephyr/dt-bindings/input/input-event-codes.h>
-#include <zephyr/dt-bindings/display/panel.h>
 #include <espressif/partitions_0x2000_default_16M.dtsi>
 
 / {
@@ -74,7 +73,7 @@
 			mdac = <0x00>;
 			gamma = <0x01>;
 			lcm = <0x2c>;
-			pixel-format = <PANEL_PIXEL_FORMAT_RGB_565>;
+			pixel-format = "rgb565";
 			porch-param = [0c 0c 00 33 33];
 			pwctrl1-param = [a4 a1];
 			ram-param = [00 f8];

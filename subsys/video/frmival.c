@@ -15,6 +15,11 @@ int video_set_frmival(const struct device *dev, struct video_frmival *frmival)
 		return -EINVAL;
 	}
 
+	/* Drivers divide by both fields to get a frame rate */
+	if ((frmival->numerator == 0U) || (frmival->denominator == 0U)) {
+		return -EINVAL;
+	}
+
 	return video_driver_set_frmival(dev, frmival);
 }
 

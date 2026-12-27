@@ -1,0 +1,15 @@
+# Copyright (c) 2026 GigaDevice Semiconductor Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  GD32H73x_75x flash controller.
+
+  The main flash starts at 0x08000000 and is erased by 4KB sector and
+  programmed in 32-bit words (1MB, 2MB or 3840KB depending on the part).
+
+  The main flash is a "gd,gd32-nv-flash" child node that also carries
+  "soc-nv-flash" and must use write-block-size = <4>.
+
+compatible: "gd,gd32h73x-75x-flash-controller"
+
+include: gd,gd32-flash-controller.yaml

@@ -4,7 +4,10 @@
 # This normally would be selected in the Kconfig of the driver, but since this is a test, we want
 # to enable it, so we set the default here. We can't use the prj.conf file to enable it, because
 # it is promptless.
-configdefault NET_CHECKSUM_OFFLOAD_SUPPORTED
+configdefault NET_RX_CHECKSUM_OFFLOAD_SUPPORTED
+	default y
+
+configdefault NET_TX_CHECKSUM_OFFLOAD_SUPPORTED
 	default y
 
 source "Kconfig.zephyr"

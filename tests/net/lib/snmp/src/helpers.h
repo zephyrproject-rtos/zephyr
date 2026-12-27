@@ -10,6 +10,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <sys/types.h>
 
 #include <zephyr/sys/util.h>
 
@@ -125,5 +126,27 @@ void expect_echo(const struct response *rsp, const struct req_vb *vbs, size_t co
 void get_display_string(const uint32_t *oid, size_t len, char *out, size_t size);
 /* GET one INTEGER instance. */
 int32_t get_int32(const uint32_t *oid, size_t len);
+
+/* Walk the sysORID column of sysORTable with GETNEXT, check that the rows are
+ * numbered from 1 without a gap, and return how many there are.
+ */
+size_t or_table_rows(void);
+
+/* Check that exactly one row of sysORTable lists oid, with descr as its
+ * sysORDescr. A MIB module's own tests call it for the module.
+ */
+void expect_capability_listed(const uint32_t *oid, size_t len, const char *descr);
+
+#if defined(CONFIG_HWINFO)
+/* The device ID the fake hwinfo driver reports. The tests start the agent
+ * with this one unless they change it.
+ */
+extern const uint8_t test_default_device_id[8];
+
+/* Make the fake hwinfo driver report the len bytes of id; a len of 0 reports
+ * no bytes and a negative one is the error it returns.
+ */
+void test_set_device_id(const uint8_t *id, ssize_t len);
+#endif
 
 #endif /* TESTS_NET_LIB_SNMP_SRC_HELPERS_H_ */

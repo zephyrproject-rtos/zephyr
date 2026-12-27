@@ -27,6 +27,9 @@ LOG_MODULE_REGISTER(i2c_ite_it8xxx2, CONFIG_I2C_LOG_LEVEL);
 /* Start smbus session from idle state */
 #define I2C_MSG_START BIT(5)
 
+/* Minimum interval between non-NACK error logs per call site */
+#define I2C_ERR_LOG_INTERVAL_MS 1000
+
 #define I2C_LINE_SCL_HIGH BIT(0)
 #define I2C_LINE_SDA_HIGH BIT(1)
 #define I2C_LINE_IDLE (I2C_LINE_SCL_HIGH | I2C_LINE_SDA_HIGH)
@@ -140,28 +143,15 @@ static int i2c_parsing_return_value(const struct device *dev)
 		return 0;
 	}
 
-	if (data->err == ETIMEDOUT) {
-		/* Connection timed out */
-		LOG_ERR("I2C ch%d Address:0x%X Transaction time out.",
+	/* Hardware also sets HOSTA_DVER alongside HOSTA_NACK on NACK. */
+	if ((data->err & HOSTA_NACK) && !(data->err & ~(HOSTA_NACK | HOSTA_DVER))) {
+		LOG_DBG("I2C ch%d Address:0x%X NACK error: device does not response ACK.",
 			config->port, data->addr_16bit);
 	} else {
-		/* Host error bits message*/
-		if (data->err & HOSTA_TMOE) {
-			LOG_ERR("I2C ch%d Address:0x%X Time-out error: hardware time-out error.",
-				config->port, data->addr_16bit);
-		}
-		if (data->err & HOSTA_NACK) {
-			LOG_DBG("I2C ch%d Address:0x%X NACK error: device does not response ACK.",
-				config->port, data->addr_16bit);
-		}
-		if (data->err & HOSTA_FAIL) {
-			LOG_ERR("I2C ch%d Address:0x%X Fail: a processing transmission is killed.",
-				config->port, data->addr_16bit);
-		}
-		if (data->err & HOSTA_BSER) {
-			LOG_ERR("I2C ch%d Address:0x%X BUS error: SMBus has lost arbitration.",
-				config->port, data->addr_16bit);
-		}
+		LOG_ERR_RATELIMIT_RATE(I2C_ERR_LOG_INTERVAL_MS,
+				       "I2C ch%d:0x%X err=0x%x (SMBPCTL=0x%02x)", config->port,
+				       data->addr_16bit, data->err,
+				       IT8XXX2_SMB_SMBPCTL(config->base));
 	}
 
 	return -EIO;
@@ -189,7 +179,7 @@ static int i2c_bus_not_available(const struct device *dev)
 {
 	if (i2c_is_busy(dev) ||
 		(i2c_get_line_levels(dev) != I2C_LINE_IDLE)) {
-		return -EIO;
+		return -EBUSY;
 	}
 
 	return 0;
@@ -950,6 +940,7 @@ static int i2c_it8xxx2_transfer(const struct device *dev, struct i2c_msg *msgs,
 
 	struct i2c_it8xxx2_data *data = dev->data;
 	const struct i2c_it8xxx2_config *config = dev->config;
+	bool timed_out = false;
 	int res, ret;
 
 	/* Lock mutex of i2c controller */
@@ -967,13 +958,8 @@ static int i2c_it8xxx2_transfer(const struct device *dev, struct i2c_msg *msgs,
 		/* Make sure we're in a good state to start */
 		if (i2c_bus_not_available(dev)) {
 			/* Recovery I2C bus */
-			i2c_recover_bus(dev);
-			/*
-			 * After resetting I2C bus, if I2C bus is not available
-			 * (No external pull-up), drop the transaction.
-			 */
-			if (i2c_bus_not_available(dev)) {
-				ret = -EIO;
+			ret = i2c_recover_bus(dev);
+			if (ret != 0) {
 				goto done;
 			}
 		}
@@ -1034,11 +1020,12 @@ static int i2c_it8xxx2_transfer(const struct device *dev, struct i2c_msg *msgs,
 		}
 
 		if (res != 0) {
-			data->err = ETIMEDOUT;
+			timed_out = true;
 			/* reset i2c port */
 			i2c_reset(dev);
-			LOG_ERR("I2C ch%d:0x%X reset cause %d",
-				config->port, data->addr_16bit, I2C_RC_TIMEOUT);
+			LOG_ERR_RATELIMIT_RATE(I2C_ERR_LOG_INTERVAL_MS,
+					       "I2C ch%d:0x%X reset cause %d", config->port,
+					       data->addr_16bit, I2C_RC_TIMEOUT);
 			/* If this message is sent fail, drop the transaction. */
 			break;
 		}
@@ -1066,11 +1053,16 @@ static int i2c_it8xxx2_transfer(const struct device *dev, struct i2c_msg *msgs,
 	}
 #endif
 	/* reset i2c channel status */
-	if (data->err || (data->active_msg->flags & I2C_MSG_STOP)) {
+	if (data->err || timed_out || (data->active_msg->flags & I2C_MSG_STOP)) {
 		data->i2ccs = I2C_CH_NORMAL;
 	}
 	/* Save return value. */
-	ret = i2c_parsing_return_value(dev);
+	ret = timed_out ? -EIO : i2c_parsing_return_value(dev);
+	/* Exclude HOSTA_DVER since hardware also sets it alongside HOSTA_NACK. */
+	if (!(data->err & ~HOSTA_ANY_ERROR) &&
+	    (data->err & (HOSTA_BSER | HOSTA_FAIL | HOSTA_TMOE))) {
+		i2c_reset(dev);
+	}
 
 done:
 	/* Discard completion tokens before allowing the next transfer. */
@@ -1262,7 +1254,8 @@ static int i2c_it8xxx2_recover_bus(const struct device *dev)
 
 	ret = i2c_bitbang_recover_bus(&data->bitbang);
 	if (ret != 0) {
-		LOG_ERR("%s: Failed to recover bus (err %d)", dev->name, ret);
+		LOG_ERR_RATELIMIT_RATE(I2C_ERR_LOG_INTERVAL_MS,
+				       "%s: Failed to recover bus (err %d)", dev->name, ret);
 	}
 
 	/* Set GPIO back to I2C alternate function of SCL */
@@ -1274,10 +1267,10 @@ static int i2c_it8xxx2_recover_bus(const struct device *dev)
 
 	/* reset i2c port */
 	i2c_reset(dev);
-	LOG_ERR("I2C ch%d reset cause %d", config->port,
-		I2C_RC_NO_IDLE_FOR_START);
+	LOG_ERR_RATELIMIT_RATE(I2C_ERR_LOG_INTERVAL_MS, "I2C ch%d reset cause %d", config->port,
+			       I2C_RC_NO_IDLE_FOR_START);
 
-	return 0;
+	return i2c_bus_not_available(dev);
 }
 
 static DEVICE_API(i2c, i2c_it8xxx2_driver_api) = {

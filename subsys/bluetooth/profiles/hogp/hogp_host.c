@@ -785,9 +785,8 @@ static uint8_t chrc_discover_cb(struct bt_conn *conn, const struct bt_gatt_attr 
 	chrc = attr->user_data;
 
 	/* Core Vol 3, Part G 3.3: the value of a characteristic follows its declaration, and both
-	 * are in the service. The GATT client does not check the handles against the range of the
-	 * discovery, and other handles, such as a value handle of 0, would make the reads, writes
-	 * and descriptor ranges of the discovery use the wrong attributes.
+	 * are in the service. Other handles would make the reads, writes and descriptor ranges of
+	 * the discovery use the wrong attributes.
 	 */
 	if (attr->handle <= hids->start_handle || chrc->value_handle <= attr->handle ||
 	    chrc->value_handle > hids->end_handle) {

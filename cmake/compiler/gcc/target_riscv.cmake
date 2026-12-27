@@ -240,5 +240,16 @@ set(LLEXT_APPEND_FLAGS
   -march=${riscv_march}
   -mcmodel=${riscv_mcmodel}
   -mno-relax
-  -msmall-data-limit=0
   )
+
+# Clang -fPIC ignores -msmall-data-limit and promotes that to an error.
+if(NOT (CONFIG_LLEXT_BUILD_PIC AND COMPILER STREQUAL "clang"))
+  list(APPEND LLEXT_APPEND_FLAGS -msmall-data-limit=0)
+endif()
+
+if(TOOLCHAIN_HAS_LLEXT_LLD)
+  set(LLEXT_SHAREDLIB_LINK_FLAGS -fuse-ld=lld)
+  if(TOOLCHAIN_LLEXT_LLD_DIR)
+    list(APPEND LLEXT_SHAREDLIB_LINK_FLAGS -B${TOOLCHAIN_LLEXT_LLD_DIR})
+  endif()
+endif()

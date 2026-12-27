@@ -22,6 +22,7 @@
 / {
 	chosen {
 		zephyr,crc = &crc;
+		zephyr,crypto-hash = &hash;
 		zephyr,flash-controller = &flash;
 		zephyr,entropy = &rng;
 	};

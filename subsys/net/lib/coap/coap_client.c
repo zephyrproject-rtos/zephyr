@@ -636,7 +636,11 @@ int coap_client_req(struct coap_client *client, int sock, const struct net_socka
 			goto release;
 		}
 
-		memcpy(&internal_req->addr, addr, internal_req->addrlen);
+		ret = net_sockaddr_copy(&internal_req->addr, addr);
+		if (ret < 0) {
+			ret = -ENOTSUP;
+			goto release;
+		}
 	}
 
 #if defined(CONFIG_COAP_CLIENT_MULTICAST)

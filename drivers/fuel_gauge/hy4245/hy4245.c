@@ -904,7 +904,7 @@ static DEVICE_API(fuel_gauge, hy4245_driver_api) = {
                                                                                                    \
 	static struct hy4245_data hy4245_data_##index;                                             \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(index, &hy4245_init, NULL, &hy4245_data_##index,                     \
+	DEVICE_DT_INST_DEFINE(index, hy4245_init, NULL, &hy4245_data_##index,                      \
 			      &hy4245_config_##index, POST_KERNEL,                                 \
 			      CONFIG_FUEL_GAUGE_INIT_PRIORITY, &hy4245_driver_api);
 

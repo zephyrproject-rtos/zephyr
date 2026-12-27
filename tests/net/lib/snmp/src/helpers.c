@@ -5,9 +5,16 @@
 
 #include <string.h>
 
+#include <zephyr/drivers/hwinfo.h>
+#include <zephyr/net/snmp.h>
 #include <zephyr/ztest.h>
 
 #include "helpers.h"
+
+/* The suites that register a storage of their own unregister it again,
+ * which leaves the agent with its storage in RAM.
+ */
+BUILD_ASSERT(IS_ENABLED(CONFIG_SNMP_STORAGE_RAM), "The tests need CONFIG_SNMP_STORAGE_RAM");
 
 uint8_t req_buf[512];
 uint8_t rsp_buf[512];
@@ -376,3 +383,101 @@ int32_t get_int32(const uint32_t *oid, size_t len)
 
 	return rsp->vb[0].i32;
 }
+
+#define SYS_OR_ID    1, 3, 6, 1, 2, 1, 1, 9, 1, 2
+#define SYS_OR_DESCR 1, 3, 6, 1, 2, 1, 1, 9, 1, 3
+
+/* Walk the sysORID column. Returns the number of rows; the row that lists
+ * oid, if any, goes to *row and the number of such rows to *matches.
+ */
+static size_t or_table_walk(const uint32_t *oid, size_t len, uint32_t *row, size_t *matches)
+{
+	static const uint32_t column[] = {SYS_OR_ID};
+	uint32_t name[ARRAY_SIZE(column) + 1];
+	struct req_vb vb = {column, ARRAY_SIZE(column), {0}};
+	const struct response *rsp;
+	size_t rows = 0U;
+
+	*row = 0U;
+	*matches = 0U;
+
+	for (;;) {
+		rsp = exchange(V2C, "public", SNMP_BER_TAG_GET_NEXT_REQUEST, 0, 0, &vb, 1);
+		zassert_not_null(rsp);
+		expect_ok(rsp, 1);
+
+		if (!snmp_oid_has_prefix(rsp->vb[0].oid, rsp->vb[0].oid_len, column,
+					 ARRAY_SIZE(column))) {
+			break;
+		}
+
+		rows++;
+		expect_oid(&rsp->vb[0], OID(SYS_OR_ID, rows), OID_LEN(SYS_OR_ID, rows));
+		zassert_equal(rsp->vb[0].tag, SNMP_BER_TAG_OID, "sysORID.%zu", rows);
+
+		if (oid != NULL &&
+		    snmp_oid_cmp(rsp->vb[0].val_oid, rsp->vb[0].val_oid_len, oid, len) == 0) {
+			*row = (uint32_t)rows;
+			(*matches)++;
+		}
+
+		memcpy(name, rsp->vb[0].oid, sizeof(name));
+		vb.oid = name;
+		vb.oid_len = ARRAY_SIZE(name);
+	}
+
+	return rows;
+}
+
+size_t or_table_rows(void)
+{
+	uint32_t row;
+	size_t matches;
+
+	return or_table_walk(NULL, 0U, &row, &matches);
+}
+
+void expect_capability_listed(const uint32_t *oid, size_t len, const char *descr)
+{
+	char buf[128];
+	uint32_t row;
+	size_t matches;
+
+	(void)or_table_walk(oid, len, &row, &matches);
+	zassert_equal(matches, 1U, "Listed in %zu rows of sysORTable", matches);
+
+	get_display_string(OID(SYS_OR_DESCR, row), OID_LEN(SYS_OR_DESCR, row), buf, sizeof(buf));
+	zassert_str_equal(buf, descr, "sysORDescr.%u", row);
+}
+
+#if defined(CONFIG_HWINFO)
+/* The prj.conf of a build with hwinfo leaves out the driver of the platform,
+ * so that this one takes its place.
+ */
+const uint8_t test_default_device_id[8] = {0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0};
+
+static uint8_t device_id[16] = {0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0};
+static ssize_t device_id_len = sizeof(test_default_device_id);
+
+ssize_t z_impl_hwinfo_get_device_id(uint8_t *buffer, size_t length)
+{
+	if (device_id_len < 0) {
+		return device_id_len;
+	}
+
+	length = MIN(length, (size_t)device_id_len);
+	memcpy(buffer, device_id, length);
+
+	return (ssize_t)length;
+}
+
+void test_set_device_id(const uint8_t *id, ssize_t len)
+{
+	if (len > 0) {
+		zassert_true((size_t)len <= sizeof(device_id));
+		memcpy(device_id, id, len);
+	}
+
+	device_id_len = len;
+}
+#endif /* CONFIG_HWINFO */

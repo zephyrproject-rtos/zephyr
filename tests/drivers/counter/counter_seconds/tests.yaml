@@ -21,3 +21,4 @@ tests:
     platform_allow:
       - pic32cx_sg61_cult
       - pic32cx_sg41_cult
+      - pic32cm_jh01_cnano

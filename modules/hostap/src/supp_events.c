@@ -9,6 +9,7 @@
 #include "includes.h"
 #include "common.h"
 #include "common/ieee802_11_defs.h"
+#include "common/ieee802_11_common.h"
 #include "wpa_supplicant/config.h"
 #include "wpa_supplicant_i.h"
 #include "supp_main.h"
@@ -639,7 +640,11 @@ static void wifi_mgmt_raise_nan_receive_event(struct net_if *iface,
 #ifdef CONFIG_AP
 static enum wifi_link_mode get_sta_link_mode(struct wpa_supplicant *wpa_s, struct sta_info *sta)
 {
-	if (sta->flags & WLAN_STA_HE) {
+	if (sta->flags & WLAN_STA_EHT) {
+		return WIFI_7;
+	} else if ((sta->flags & WLAN_STA_HE) && is_6ghz_freq(wpa_s->ap_iface->freq)) {
+		return WIFI_6E;
+	} else if (sta->flags & WLAN_STA_HE) {
 		return WIFI_6;
 	} else if (sta->flags & WLAN_STA_VHT) {
 		return WIFI_5;

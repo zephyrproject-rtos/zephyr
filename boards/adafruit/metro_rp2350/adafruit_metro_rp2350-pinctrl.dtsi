@@ -25,6 +25,7 @@
 
 		group2 {
 			pinmux = <I2C0_SCL_P21>;
+			input-enable;
 		};
 	};
 

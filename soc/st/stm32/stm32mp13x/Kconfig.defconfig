@@ -17,4 +17,8 @@ DT_STM32_CPU_CLOCK_FREQ := $(dt_node_int_prop_int,$(DT_STM32_CPU_CLOCK_PATH),clo
 config SYS_CLOCK_HW_CYCLES_PER_SEC
 	default $(DT_STM32_CPU_CLOCK_FREQ) if $(dt_nodelabel_enabled,cpusw)
 
+# The Cortex-A7 system counter and timer compare are 56 bits wide
+config ARM_ARCH_TIMER_COUNTER_WIDTH
+	default 56 if ARM_ARCH_TIMER
+
 endif # SOC_SERIES_STM32MP13X

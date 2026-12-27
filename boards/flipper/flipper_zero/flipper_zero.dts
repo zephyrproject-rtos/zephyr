@@ -261,6 +261,14 @@ zephyr_udc0: &usb {
 	status = "okay";
 };
 
+&vrefbuf {
+	regulator-init-microvolt = <2048000>;
+	regulator-boot-on;
+	regulator-always-on;
+	vrefp-output-enable;
+	status = "okay";
+};
+
 &adc1_common {
 	st,adc-clock-source = "SYNC";
 	st,adc-prescaler = <4>;

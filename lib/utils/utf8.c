@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021 Nordic Semiconductor ASA
+ * Copyright (c) 2021-2026 Nordic Semiconductor ASA
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -93,13 +93,26 @@ char *utf8_trunc(char *utf8_str)
 
 char *utf8_lcpy(char *dst, const char *src, size_t n)
 {
-	if (n > 0) {
-		strncpy(dst, src, n - 1);
-		dst[n - 1] = '\0';
+	size_t len;
 
-		if (n != 1) {
-			utf8_trunc(dst);
-		}
+	if (n == 0U) {
+		return dst;
+	}
+
+	const size_t max_dst_len = n - sizeof((char)'\0');
+
+	/* Effectively a call to strnlen, but without the `_POSIX_C_SOURCE 200809L` requirement */
+	for (len = 0U; len < max_dst_len && src[len] != '\0'; len++) {
+		/* Only inspect bytes that may be copied. */
+	}
+
+	if (len < max_dst_len || src[len] == '\0') {
+		/* src fits in dst, including its NULL terminator */
+		(void)memcpy(dst, src, len + sizeof((char)'\0'));
+	} else {
+		(void)memcpy(dst, src, max_dst_len);
+		dst[max_dst_len] = '\0';
+		(void)utf8_trunc(dst);
 	}
 
 	return dst;

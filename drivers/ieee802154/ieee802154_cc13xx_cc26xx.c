@@ -889,7 +889,7 @@ static struct ieee802154_cc13xx_cc26xx_data ieee802154_cc13xx_cc26xx_data = {
 			.triggerType = TRIG_REL_START,
 			.pastTrig = 1,
 		},
-		.endTime = IEEE802154_MAC_ACK_WAIT_DURATION *
+		.endTime = CC13XX_CC26XX_RX_ACK_WAIT_SYMBOLS *
 			   CC13XX_CC26XX_RAT_CYCLES_PER_SECOND /
 			   IEEE802154_2450MHZ_OQPSK_SYMBOLS_PER_SECOND,
 	},

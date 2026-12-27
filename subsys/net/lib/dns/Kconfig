@@ -251,6 +251,7 @@ config MDNS_RESPONDER
 	select NET_IPV6_MLD if NET_IPV6
 	select NET_SOCKETS
 	select NET_SOCKETS_SERVICE
+	select CRC if MDNS_RESPONDER_RATE_LIMIT_SIZE > 0
 	depends on NET_HOSTNAME_ENABLE
 	help
 	  This option enables the mDNS responder support for Zephyr.
@@ -274,6 +275,22 @@ config MDNS_RESPONDER_TTL
 	default 600
 	help
 	  DNS answers will use the TTL (in seconds).
+
+config MDNS_RESPONDER_RATE_LIMIT_SIZE
+	int "Multicast answers remembered for the rate limit"
+	default 8
+	range 0 255
+	help
+	  RFC 6762 section 6: a responder must not multicast a record on an
+	  interface again until a second has passed since it last did, or 250 ms
+	  to answer a probe. The responder remembers this many of its latest
+	  multicast answers, each by a hash of its records, its interface and its
+	  address family, and doesn't multicast the same answer on the same
+	  interface again within that time: the first one reached every host on
+	  the link, the one that asked again included. A host that asks through
+	  several interfaces on one link, or several hosts asking at once, then
+	  get one answer instead of one each. Unicast answers to legacy queries
+	  (RFC 6762 section 6.7) are always sent. 0 turns the limit off.
 
 config MDNS_RESPONDER_INIT_PRIO
 	int "Startup priority for the mDNS responder init"

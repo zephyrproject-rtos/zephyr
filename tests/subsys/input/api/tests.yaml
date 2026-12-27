@@ -19,6 +19,10 @@ tests:
   input.api.synchronous:
     extra_configs:
       - CONFIG_INPUT_MODE_SYNCHRONOUS=y
+  input.api.no_sync:
+    extra_configs:
+      - CONFIG_INPUT_MODE_SYNCHRONOUS=y
+      - CONFIG_INPUT_SYNC=n
   input.api.dedicated_workqueue:
     extra_configs:
       - CONFIG_INPUT_MODE_THREAD=y

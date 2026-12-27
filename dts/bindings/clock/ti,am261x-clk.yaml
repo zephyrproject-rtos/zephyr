@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Texas Instruments Incorporated
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  TI AM261x R5SS or SYS_CLK clock in TOP_RCM.
+
+  The R5SS clock clocks the R5F cores. Its source is the CORE PLL CLKOUT0 or
+  ETH PLL CLKOUT0 output, the crystal, EXT_REFCLK0 or the wake-up CPU clock.
+  SYS_CLK is the R5SS clock divided by clock-div.
+
+  The clock is programmed by the ti,am261x-rcm driver when the node is okay.
+  With status "reserved" it is not programmed, which is used on the core
+  that does not own these clocks.
+
+compatible: "ti,am261x-clk"
+
+include: [clock-controller.yaml, base.yaml]
+
+properties:
+  clocks:
+    required: true
+    description: Source clock.
+
+  "#clock-cells":
+    const: 0
+
+  clock-div:
+    type: int
+    min: 1
+    max: 16
+    description: Divide value. SYS_CLK only.

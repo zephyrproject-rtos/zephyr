@@ -230,12 +230,17 @@ static void cap_handover_broadcast_to_unicast_test_suite_after(void *f)
 	/* In the case of a test failing, we delete the source so that subsequent tests won't fail
 	 */
 	if (fixture->broadcast_source != NULL) {
+		bool can_delete;
+
 		err = bt_cap_initiator_broadcast_audio_stop(fixture->broadcast_source);
-		zassert_true(err == 0 || err == -EALREADY || err == -EBADMSG,
-			     "Unexpected error: %d", err);
-		err = bt_cap_initiator_broadcast_audio_delete(fixture->broadcast_source);
-		zassert_true(err == 0, "Unexpected error: %d", err);
-		fixture->broadcast_source = NULL;
+		can_delete = err == 0 || err == -EALREADY || err == -EBADMSG;
+		zassert_true(can_delete, "Unexpected error: %d", err);
+
+		if (can_delete) {
+			err = bt_cap_initiator_broadcast_audio_delete(fixture->broadcast_source);
+			zassert_true(err == 0, "Unexpected error: %d", err);
+			fixture->broadcast_source = NULL;
+		}
 	}
 
 	/* If a unicast group was created it exists as the 4th parameter in the callback */

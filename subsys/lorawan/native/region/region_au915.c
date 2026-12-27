@@ -103,7 +103,6 @@ static const struct lwan_dr_params au915_dl_dr_table[] = {
 };
 
 #define AU915_DL_DR_COUNT ARRAY_SIZE(au915_dl_dr_table)
-#define AU915_DL_DR_MAX   (AU915_DL_DR_MIN + AU915_DL_DR_COUNT - 1)
 
 /* RX1 downlink datarate mapping (Table 46) */
 #define AU915_MAX_RX1_DR_OFFSET 5
@@ -194,48 +193,6 @@ static int au915_get_rx1_params(uint32_t tx_freq, uint8_t tx_dr, uint8_t offset,
 	return 0;
 }
 
-static int au915_get_rx2_params(uint8_t dr, uint32_t *freq, struct lwan_dr_params *p)
-{
-	if (dr < AU915_DL_DR_MIN || dr > AU915_DL_DR_MAX) {
-		return -EINVAL;
-	}
-
-	*freq = AU915_RX2_FREQ;
-	*p = au915_dl_dr_table[dr - AU915_DL_DR_MIN];
-	return 0;
-}
-
-static int au915_validate_dl_settings(uint8_t rx1_dr_offset, uint8_t rx2_datarate)
-{
-	if (rx1_dr_offset > AU915_MAX_RX1_DR_OFFSET) {
-		return -EINVAL;
-	}
-
-	if (rx2_datarate < AU915_DL_DR_MIN || rx2_datarate > AU915_DL_DR_MAX) {
-		return -EINVAL;
-	}
-
-	return 0;
-}
-
-static int au915_validate_dr(uint8_t dr)
-{
-	if (dr > AU915_UL_DR_MAX) {
-		return -EINVAL;
-	}
-
-	return 0;
-}
-
-static int au915_validate_tx_power(uint8_t tx_power_idx)
-{
-	if (tx_power_idx > AU915_MAX_TX_POWER_IDX) {
-		return -EINVAL;
-	}
-
-	return 0;
-}
-
 static int au915_get_default_channels(struct lwan_channel *ch, size_t *count)
 {
 	return lwan_fixed_get_default_channels(&au915_plan, ch, count);
@@ -266,15 +223,22 @@ static int au915_select_data_channel(const struct lwan_channel *ch, size_t count
 	return lwan_fixed_select_in_range(ch, count, 0, count, dr, freq);
 }
 
+static struct lwan_fixed_join_cursor au915_join_cursor;
+
+#if defined(CONFIG_ZTEST)
+static void au915_reset(void)
+{
+	au915_join_cursor = (struct lwan_fixed_join_cursor){0};
+}
+#endif /* CONFIG_ZTEST */
+
 static int au915_select_join_channel(const struct lwan_channel *ch, size_t count, uint32_t *freq,
 				     uint8_t *dr, int32_t *delay_ms)
 {
-	static struct lwan_fixed_join_cursor cursor;
-
 	ARG_UNUSED(delay_ms);
 
-	return lwan_fixed_select_join_channel(&au915_plan, &cursor, ch, count, AU915_JOIN_DR_125,
-					      AU915_JOIN_DR_500, freq, dr);
+	return lwan_fixed_select_join_channel(&au915_plan, &au915_join_cursor, ch, count,
+					      AU915_JOIN_DR_125, AU915_JOIN_DR_500, freq, dr);
 }
 
 static void au915_record_tx(uint32_t freq, uint32_t airtime_ms)
@@ -289,17 +253,23 @@ const struct lwan_region_ops au915_ops = {
 	.default_rx2_dr = AU915_RX2_DR,
 	.max_eirp_dbm = AU915_MAX_EIRP_DBM,
 	.default_ul_dwell_time = true,
+	.ul_dr_count = AU915_UL_DR_COUNT,
+	.max_tx_power_idx = AU915_MAX_TX_POWER_IDX,
+	.max_rx1_dr_offset = AU915_MAX_RX1_DR_OFFSET,
+	.rx2_freq = AU915_RX2_FREQ,
+	.dl_dr_table = au915_dl_dr_table,
+	.dl_dr_base = AU915_DL_DR_MIN,
+	.dl_dr_count = AU915_DL_DR_COUNT,
 	.get_default_channels = au915_get_default_channels,
 	.get_tx_params = au915_get_tx_params,
 	.get_dwell_tx_params = au915_get_dwell_tx_params,
 	.get_rx1_params = au915_get_rx1_params,
-	.get_rx2_params = au915_get_rx2_params,
-	.validate_dl_settings = au915_validate_dl_settings,
 	.apply_cflist = au915_apply_cflist,
-	.validate_dr = au915_validate_dr,
-	.validate_tx_power = au915_validate_tx_power,
 	.apply_adr_channel_mask = au915_apply_adr_channel_mask,
 	.select_join_channel = au915_select_join_channel,
 	.select_data_channel = au915_select_data_channel,
 	.record_tx = au915_record_tx,
+#if defined(CONFIG_ZTEST)
+	.reset = au915_reset,
+#endif /* CONFIG_ZTEST */
 };

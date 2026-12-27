@@ -79,7 +79,7 @@ only enables the first core. CPU0 is the only target that can run standalone.
 CPU1 does not work without CPU0 enabling it.
 
 To enable CPU1, create System Build application project and enable the
-second core with config :kconfig:option:`CONFIG_SECOND_CORE_MCUX`.
+second core with config :kconfig:option:`CONFIG_SOC_FAMILY_MCXN_SECOND_CORE`.
 
 Please have a look at some already enabled samples:
 
@@ -209,7 +209,8 @@ Building a dual-core image
 The dual-core samples are run using ``mcx_n9xx_evk/mcxn947/cpu0`` target.
 
 Images built for ``mcx_n9xx_evk/mcxn947/cpu1`` will be loaded from flash
-and executed on the second core when :kconfig:option:`CONFIG_SECOND_CORE_MCUX` is selected.
+and executed on the second core when
+:kconfig:option:`CONFIG_SOC_FAMILY_MCXN_SECOND_CORE` is selected.
 
 For an example of building for both cores with System Build, see
 :zephyr:code-sample:`ipc-static-vrings`

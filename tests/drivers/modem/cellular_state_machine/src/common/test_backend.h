@@ -72,6 +72,9 @@ bool test_backend_has_periodic_script(const struct device *modem);
 /* Whether the init script of @p modem queries every modem info string */
 bool test_backend_has_modem_info_script(const struct device *modem);
 
+/* Whether @p modem runs its init sequence as several scripts */
+bool test_backend_has_multi_init_script(const struct device *modem);
+
 /* Whether @p modem dials the default PDP context, skipping the APN */
 bool test_backend_uses_default_pdp_context(const struct device *modem);
 

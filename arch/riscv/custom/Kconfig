@@ -8,6 +8,12 @@ rsource "andes/Kconfig.core"
 
 endif # DT_HAS_ANDESTECH_ANDESCORE_V5_ENABLED
 
+if DT_HAS_ESPRESSIF_RISCV_ENABLED
+
+rsource "espressif/Kconfig"
+
+endif # DT_HAS_ESPRESSIF_RISCV_ENABLED
+
 if DT_HAS_SPINALHDL_VEXRISCV_ENABLED
 
 rsource "vexriscv/Kconfig"

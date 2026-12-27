@@ -1623,9 +1623,14 @@ phyStatus_t plme_mac_sap_handler(void *msg, instanceId_t instance)
 		} else {
 			mcxw_ctx.tx_status = 0;
 		}
-		set_rx_state();
 
-		k_sem_give(&mcxw_ctx.cca_wait);
+		if (RADIO_STATE_CCA == mcxw_ctx.state) {
+			set_rx_state();
+			k_sem_give(&mcxw_ctx.cca_wait);
+		} else if (RADIO_STATE_TRANSMIT == mcxw_ctx.state) {
+			set_rx_state();
+			k_sem_give(&mcxw_ctx.tx_wait);
+		}
 		break;
 	case gPlmeEdCnf_c:
 		/* Scan done */

@@ -240,3 +240,21 @@ ZTEST_F(icm42688, test_interrupt)
 	/* Verify the handler was called */
 	zassert_equal(test_interrupt_trigger_handler_fake.call_count, 1);
 }
+
+ZTEST_F(icm42688, test_gyro_get_set_roundtrip)
+{
+	struct sensor_value request, first, second;
+
+	sensor_degrees_to_rad(32, &request);
+	zassert_ok(sensor_attr_set(fixture->dev, SENSOR_CHAN_GYRO_XYZ,
+				   SENSOR_ATTR_FULL_SCALE, &request));
+	zassert_ok(sensor_attr_get(fixture->dev, SENSOR_CHAN_GYRO_XYZ,
+				   SENSOR_ATTR_FULL_SCALE, &first));
+	zassert_ok(sensor_attr_set(fixture->dev, SENSOR_CHAN_GYRO_XYZ,
+				   SENSOR_ATTR_FULL_SCALE, &first));
+	zassert_ok(sensor_attr_get(fixture->dev, SENSOR_CHAN_GYRO_XYZ,
+				   SENSOR_ATTR_FULL_SCALE, &second));
+	printk("request=32 dps first=%d second=%d (urad/s)\n",
+	       (int)sensor_value_to_micro(&first), (int)sensor_value_to_micro(&second));
+	zassert_equal(sensor_value_to_micro(&first), sensor_value_to_micro(&second));
+}

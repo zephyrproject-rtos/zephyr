@@ -21,6 +21,7 @@
 		zephyr,flash-controller = &fmc;
 		zephyr,sram = &data_ram_app_0;
 		zephyr,entropy = &trng;
+		zephyr,crypto-hash = &sha256;
 	};
 
 	cpus {

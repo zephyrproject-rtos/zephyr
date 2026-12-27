@@ -162,7 +162,7 @@ BUILD_ASSERT(Z_IS_POW2(CBPRINTF_PACKAGE_ALIGNMENT));
  * @param n Number of string arguments considered as read-only.
  */
 #define CBPRINTF_PACKAGE_FIRST_RO_STR_CNT(n) \
-	(n << Z_CBPRINTF_PACKAGE_FIRST_RO_STR_OFFSET)
+	((n) << Z_CBPRINTF_PACKAGE_FIRST_RO_STR_OFFSET)
 
 /** @brief Get number of first format string arguments which are known to be read-only
  * string.

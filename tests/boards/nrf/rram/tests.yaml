@@ -34,14 +34,14 @@ tests:
   # nrf54l15 (boot/zephyr/boards/nrf54l15dk_nrf54l15_cpuapp.conf), see the
   # overlay file for why the Kconfig default of 1 cannot be used.
   boards.nrf.rram.radio_sync:
-    extra_args: EXTRA_CONF_FILE=overlay-radio_sync.conf
+    extra_args: EXTRA_CONF_FILE=radio_sync.conf
     platform_allow:
       - nrf54l15dk/nrf54l15/cpuapp
       - nrf54lv10dk/nrf54lv10a/cpuapp
     integration_platforms:
       - nrf54l15dk/nrf54l15/cpuapp
   boards.nrf.rram.radio_sync_skip:
-    extra_args: EXTRA_CONF_FILE=overlay-radio_sync_skip.conf
+    extra_args: EXTRA_CONF_FILE=radio_sync_skip.conf
     platform_allow:
       - nrf54l15dk/nrf54l15/cpuapp
       - nrf54lv10dk/nrf54lv10a/cpuapp

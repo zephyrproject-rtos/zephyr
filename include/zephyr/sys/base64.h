@@ -89,6 +89,57 @@ int base64_decode(uint8_t *dst, size_t dlen, size_t *olen, const uint8_t *src,
 		  size_t slen);
 
 /**
+ * @brief          Encode a buffer into unpadded base64url format
+ *
+ * Encodes with the URL and filename safe alphabet of RFC 4648 section 5,
+ * which uses '-' and '_' in place of '+' and '/', and omits the trailing
+ * '=' padding.
+ *
+ * @param dst      destination buffer
+ * @param dlen     size of the destination buffer
+ * @param olen     number of bytes written
+ * @param src      source buffer
+ * @param slen     amount of data to be encoded
+ *
+ * @retval 0       Success.
+ * @retval -ENOMEM The destination buffer is too small for the output and
+ *                 its NUL terminator.
+ *
+ * @note           *olen is always updated to the length of the output,
+ *                 excluding the NUL terminator, that has (or would have)
+ *                 been written. When the buffer is too small it is the
+ *                 required buffer size instead, including the terminator.
+ *                 Call this function with dlen = 0 to obtain the
+ *                 required buffer size in *olen.
+ */
+int base64url_encode(uint8_t *dst, size_t dlen, size_t *olen, const uint8_t *src, size_t slen);
+
+/**
+ * @brief          Decode a base64url-formatted buffer
+ *
+ * Decodes the URL and filename safe alphabet of RFC 4648 section 5. The
+ * trailing '=' padding is optional, but when present must complete the
+ * final group of four characters. The '+' and '/' characters of the
+ * standard alphabet, spaces and line breaks are rejected.
+ *
+ * @param dst      destination buffer (can be NULL for checking size)
+ * @param dlen     size of the destination buffer
+ * @param olen     number of bytes written
+ * @param src      source buffer
+ * @param slen     amount of data to be decoded
+ *
+ * @retval 0       Success.
+ * @retval -ENOMEM The destination buffer is NULL or too small.
+ * @retval -EINVAL The input is not valid base64url.
+ *
+ * @note           *olen is always updated to reflect the amount of data
+ *                 that has (or would have) been written. Call this
+ *                 function with dst = NULL or dlen = 0 to obtain the
+ *                 required buffer size in *olen.
+ */
+int base64url_decode(uint8_t *dst, size_t dlen, size_t *olen, const uint8_t *src, size_t slen);
+
+/**
  * @}
  */
 

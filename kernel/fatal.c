@@ -51,7 +51,7 @@ __weak void k_sys_fatal_error_handler(unsigned int reason,
 	z_fatal_pause_cpus();
 	LOG_PANIC();
 
-#if CONFIG_RESET_ON_FATAL_ERROR
+#ifdef CONFIG_RESET_ON_FATAL_ERROR
 	EXCEPTION_DUMP("Resetting system");
 	sys_reboot(SYS_REBOOT_WARM);
 #else

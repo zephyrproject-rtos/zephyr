@@ -6,6 +6,8 @@ simulation:
 arch: riscv
 toolchain:
   - zephyr
+supported:
+  - smp
 ram: 260096
 flash: 32768
 testing:

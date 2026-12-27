@@ -67,17 +67,11 @@ static K_KERNEL_STACK_ARRAY_DEFINE(z_idle_stacks,
 static void z_init_static_threads(void)
 {
 	STRUCT_SECTION_FOREACH(_static_thread_data, thread_data) {
-		z_setup_new_thread(
-			thread_data->init_thread,
-			thread_data->init_stack,
-			thread_data->init_stack_size,
-			thread_data->init_entry,
-			thread_data->init_p1,
-			thread_data->init_p2,
-			thread_data->init_p3,
-			thread_data->init_prio,
-			thread_data->init_options,
-			thread_data->init_name);
+		(void)z_setup_new_thread(thread_data->init_thread, thread_data->init_stack,
+					 thread_data->init_stack_size, thread_data->init_entry,
+					 thread_data->init_p1, thread_data->init_p2,
+					 thread_data->init_p3, thread_data->init_prio,
+					 thread_data->init_options, thread_data->init_name);
 
 		thread_data->init_thread->init_data = thread_data;
 	}
@@ -171,9 +165,6 @@ extern volatile uintptr_t __stack_chk_guard;
 #endif /* CONFIG_REQUIRES_STACK_CANARIES */
 
 bool z_sys_post_kernel;
-
-/* defined in device.c */
-extern int do_device_init(const struct device *dev);
 
 /**
  * @brief Initialize state for all static devices.
@@ -274,7 +265,7 @@ static void bg_thread_main(void *unused1, void *unused2, void *unused3)
 #endif /* CONFIG_MMU */
 	z_sys_post_kernel = true;
 
-#if CONFIG_IRQ_OFFLOAD
+#ifdef CONFIG_IRQ_OFFLOAD
 	arch_irq_offload_init();
 #endif
 
@@ -363,17 +354,15 @@ static void init_idle_thread(int i)
 	char tname[8];
 	snprintk(tname, 8, "idle %02d", i);
 #else
-	char *tname = "idle";
+	const char *tname = "idle";
 #endif /* CONFIG_MP_MAX_NUM_CPUS */
 
 #else
 	char *tname = NULL;
 #endif /* CONFIG_THREAD_NAME */
 
-	z_setup_new_thread(thread, stack,
-			  stack_size, idle, &_kernel.cpus[i],
-			  NULL, NULL, K_IDLE_PRIO, K_ESSENTIAL,
-			  tname);
+	(void)z_setup_new_thread(thread, stack, stack_size, idle, &_kernel.cpus[i], NULL, NULL,
+				 K_IDLE_PRIO, K_ESSENTIAL, tname);
 	z_mark_thread_as_not_sleeping(thread);
 	z_smp_thread_mark_idle(thread);
 }

@@ -163,7 +163,7 @@ Fortunately, the Zephyr project has an extensive test and CI
 infrastructure that provides coverage baselines, catches issues early,
 enforces policies and maintains such combinatorial explosions under some
 control. The ``tests/lib/cpp/cxx/`` are very useful in this context
-because their ``testcase.yaml`` configuration lets ``twister`` iterate
+because their ``tests.yaml`` configuration lets ``twister`` iterate
 quickly over a range of ``-std`` parameters: ``-std=c++98``,
 ``-std=c++11``, etc.
 

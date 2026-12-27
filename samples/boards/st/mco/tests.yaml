@@ -13,6 +13,8 @@ tests:
       - nucleo_wba55cg
       - nucleo_wl55jc
       - stm32f746g_disco
+      - stm32mp157x_dk2/stm32mp157cxx
+      - stm32mp157x_dk2/stm32mp157fxx
       - stm32n6570_dk/stm32n657xx/sb
     integration_platforms:
       - stm32f746g_disco

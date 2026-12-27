@@ -358,7 +358,7 @@ Test Scenario, Test Suite, and Test Case names must follow to these basic rules:
    of **at least three sections** delimited with a dot (``.``):
 
    * **Ztest tests**:
-     a Test Scenario identifier from the corresponding ``testcase.yaml`` file,
+     a Test Scenario identifier from the corresponding ``tests.yaml`` file,
      a Ztest suite name, and a Ztest test name:
      ``<Test Scenario identifier>.<Ztest suite name>.<Ztest test name>``
 
@@ -583,13 +583,47 @@ platform_allow: <list of platforms>
     Set of platforms that this test scenario should only be run for. Do not use
     this option to limit testing or building in CI due to time or resource
     constraints, this option should only be used if the test or sample can
-    only be run on the allowed platform and nothing else.
+    only be run on the allowed platform and nothing else. To limit where a
+    scenario is built without excluding other platforms, use ``platform_scope``.
+
+platform_scope: <list of platforms>
+    The platforms this test scenario is built and run on when no option names
+    platforms and twister selects them: by default, with ``--all``, and with
+    ``--integration`` if the scenario has no ``integration_platforms``. For
+    this scenario the list replaces the default platforms.
+
+    Use it for tests of hardware-independent code, where a few platforms give
+    all the coverage there is and building on more of them only costs time.
+
+    Unlike ``platform_allow``, the list is not a filter. A platform requested
+    with ``--platform``, ``--platform-pattern``, ``--platform-filter``,
+    ``--vendor``, ``--arch`` or ``--emulation-only`` is still built if it
+    passes the filters of the scenario:
+
+    .. code-block:: yaml
+
+      common:
+        platform_scope:
+          - native_sim
+          - mps2/an385
+        integration_platforms:
+          - native_sim
+
+    With this configuration, ``twister -T <test>`` and ``twister -T <test> --all``
+    build the scenarios on ``native_sim`` and ``mps2/an385``,
+    ``twister -T <test> --integration`` builds them on ``native_sim``, and
+    ``twister -T <test> -p frdm_k64f`` builds them on ``frdm_k64f``.
+
+    The list is not used either when the :ref:`test configuration
+    <twister_test_config>` names the platforms of a run: with
+    ``override_default_platforms`` in a run without ``--all``, or with
+    ``increased_platform_scope`` disabled.
 
 integration_platforms: <YML list of platforms/boards>
     This option limits the scope to the listed platforms when twister is
-    invoked with the ``--integration`` option. Use this instead of
-    platform_allow if the goal is to limit scope due to timing or
-    resource constraints.
+    invoked with the ``--integration`` option. It has no effect on other
+    invocations, where the listed platforms are added to the scope; use
+    ``platform_scope`` to limit those.
 
 integration_toolchains: <YML list of toolchain variants>
     This option expands the scope to all the listed toolchains variants and
@@ -657,7 +691,7 @@ sysbuild: <True|False> (default False)
     in tests requiring sysbuild support being skipped.
 
 harness: <string>
-    A harness keyword in the ``testcase.yaml`` file identifies a Twister
+    A harness keyword in the ``tests.yaml`` file identifies a Twister
     harness needed to run a test successfully. A harness is a feature of
     Twister and implemented by Twister, some harnesses are defined as
     placeholders and have no implementation yet.
@@ -1336,14 +1370,31 @@ Command line arguments define the initial scope in the following way:
 
 * ``-p/--platform <platform_name>`` (can be used multiple times): only platforms
   passed with this argument;
-* ``-l/--all``: all available platforms;
+* ``-l/--all``: all available platforms, or the ``platform_scope`` list of a
+  test that has one;
 * ``-G/--integration``: all platforms from an ``integration_platforms`` list in
-  a given test configuration file. If a test has no ``integration_platforms``
+  a given test configuration file. If a test has no ``integration_platforms``,
+  its ``platform_scope`` list is used, and without that list
   *"scope presumption"* will happen;
+* ``--vendor`` (can be used multiple times) and/or ``--platform-filter <EXPR>``:
+  platforms matching the given vendor and/or an expression over the
+  platform's static metadata attributes (``name``, ``arch``, ``vendor``,
+  ``soc``, ``soc_series`` and ``soc_family``), e.g.
+  ``--platform-filter 'soc_family == "stm32"'`` or
+  ``--platform-filter 'arch == "arm" and vendor == "st"``. The SoC attributes
+  are derived from the SoC's :file:`soc.yml` file and are not configurable in a
+  board's ``twister.yaml`` file. These filters compose:
+  when both are given, only platforms matching *all* of them are selected;
+  multiple ``--vendor`` values are combined with a logical "or". Use
+  "and"/"or"/parentheses inside the ``--platform-filter`` expression to
+  combine multiple conditions. When combined with ``--arch``, ``--vendor``
+  and ``--platform-filter`` choose the initial platform scope and
+  ``--arch`` narrows the resulting instances.
 * No scope argument: *"scope presumption"* will happen.
 
-*"Scope presumption"*: A list of Twister's :ref:`default platforms <twister_default_testing_board>`
-is used as the initial list. If nothing is left after the filtration, the ``platform_allow`` list
+*"Scope presumption"*: The ``platform_scope`` list of the test is used as the initial list. If the
+test has none, a list of Twister's :ref:`default platforms <twister_default_testing_board>`
+is used. If nothing is left after the filtration, the ``platform_allow`` list
 is used as the initial scope.
 
 Running in Integration Mode

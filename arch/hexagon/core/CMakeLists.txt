@@ -8,6 +8,7 @@ zephyr_library_sources(
   event_handlers.S
   switch.S
   prep_c.c
+  reboot.c
   thread.c
   cpu_idle.c
   fatal.c
@@ -28,6 +29,7 @@ zephyr_library_sources_ifdef(CONFIG_ARCH_STACKWALK stacktrace.c)
 zephyr_library_sources_ifdef(CONFIG_DEBUG_COREDUMP coredump.c)
 zephyr_library_sources_ifdef(CONFIG_TIMING_FUNCTIONS timing.c)
 zephyr_library_sources_ifdef(CONFIG_LLEXT elf.c)
+zephyr_library_sources_ifdef(CONFIG_CACHE_MANAGEMENT cache.c)
 
 zephyr_library_sources_ifdef(CONFIG_HEXAGON_HVX hvx.c hvx_context.S)
 set_source_files_properties(hvx_context.S PROPERTIES

@@ -191,6 +191,9 @@ struct bt_pacs_cb {
 	 * Called when a client wrote a location different from the current one. Not called for
 	 * locations set with bt_pacs_set_location().
 	 *
+	 * bt_pacs_register_cb() and bt_pacs_unregister_cb() return -EDEADLK when called from this
+	 * callback.
+	 *
 	 * Requires @kconfig{CONFIG_BT_PAC_SNK_LOC_WRITEABLE} or
 	 * @kconfig{CONFIG_BT_PAC_SRC_LOC_WRITEABLE}.
 	 *
@@ -210,10 +213,14 @@ struct bt_pacs_cb {
 /**
  * @brief Registers callbacks for PACS
  *
+ * @note Waits for a callback that is running on another thread. Do not call this while holding
+ *       a lock that a registered callback takes.
+ *
  * @param cb Pointer to the callback structure.
  *
  * @retval 0 on success
  * @retval -EINVAL if @p cb is NULL
+ * @retval -EDEADLK if called from a callback in @ref bt_pacs_cb
  * @retval -EEXIST if @p cb is already registered
  */
 int bt_pacs_register_cb(struct bt_pacs_cb *cb);
@@ -221,10 +228,15 @@ int bt_pacs_register_cb(struct bt_pacs_cb *cb);
 /**
  * @brief Unregisters callbacks for PACS
  *
+ * @note Waits for a callback that is running on another thread. When this returns 0, @p cb is
+ *       not being called and will not be called, so it can be freed. Do not call this while
+ *       holding a lock that a registered callback takes.
+ *
  * @param cb Pointer to the callback structure.
  *
  * @retval 0 on success
  * @retval -EINVAL if @p cb is NULL
+ * @retval -EDEADLK if called from a callback in @ref bt_pacs_cb
  * @retval -ENOENT if @p cb is not registered
  */
 int bt_pacs_unregister_cb(struct bt_pacs_cb *cb);

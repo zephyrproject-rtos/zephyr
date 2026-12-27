@@ -1,8 +1,12 @@
 /*
  * Copyright (c) 2019 Linaro Limited
+ * Copyright (c) 2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+
+#undef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L /* for gmtime_r() */
 
 #include <zephyr/drivers/rtc.h>
 #include <zephyr/kernel.h>
@@ -125,10 +129,13 @@ static int sntp_init_helper(struct sntp_time *tm)
 #ifdef CONFIG_NET_CONFIG_CLOCK_SNTP_SET_RTC
 static int timespec_to_rtc_time(const struct timespec *in, struct rtc_time *out)
 {
-	if (gmtime_r(&in->tv_sec, rtc_time_to_tm(out)) == NULL) {
+	struct tm tm_time;
+
+	if (gmtime_r(&in->tv_sec, &tm_time) == NULL) {
 		return -EINVAL;
 	}
 
+	rtc_time_from_tm(&tm_time, out);
 	out->tm_nsec = in->tv_nsec;
 
 	return 0;

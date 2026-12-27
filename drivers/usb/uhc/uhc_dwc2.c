@@ -200,18 +200,6 @@ static inline uint32_t calc_packet_count(const uint32_t size, const uint16_t mps
 	}
 }
 
-static inline uint8_t calc_next_pid(const uint8_t pid, const uint32_t pkt_cnt)
-{
-	/* If amount of packets are even - do not toggle */
-	if ((pkt_cnt & BIT(0)) == 0) {
-		return pid;
-	}
-
-	return (pid == USB_DWC2_HCTSIZ_PID_DATA0) ?
-		USB_DWC2_HCTSIZ_PID_DATA1 :
-		USB_DWC2_HCTSIZ_PID_DATA0;
-}
-
 static inline bool periodic_frame_overrun(uint16_t current_frame, uint16_t scheduled_frame)
 {
 	uint16_t delta;
@@ -1315,13 +1303,13 @@ static void ch_complete_data(const struct device *dev, struct uhc_dwc2_channel *
 {
 	struct uhc_transfer *const xfer = ch->xfer;
 	uint32_t actual_len = ch->length;
-	uint32_t pkt_cnt;
 	uint32_t hctsiz;
 	uint32_t remaining;
 
+	hctsiz = sys_read32((mem_addr_t)&ch->regs->hctsiz);
+
 	/* Add net buffer after IN stage */
 	if (USB_EP_DIR_IS_IN(xfer->ep)) {
-		hctsiz = sys_read32((mem_addr_t)&ch->regs->hctsiz);
 		remaining = usb_dwc2_get_hctsiz_xfersize(hctsiz);
 
 		/* Device may send a short packet, use the actual length */
@@ -1330,9 +1318,8 @@ static void ch_complete_data(const struct device *dev, struct uhc_dwc2_channel *
 		net_buf_add(xfer->buf, actual_len);
 	}
 
-	/* Precalculate next pid based on the packets actually transferred */
-	pkt_cnt = calc_packet_count(actual_len, xfer->mps);
-	ch->data->next_pid = calc_next_pid(ch->data->next_pid, pkt_cnt);
+	/* The core updates the PID in HCTSIZ for every packet, ZLPs included */
+	ch->data->next_pid = usb_dwc2_get_hctsiz_pid(hctsiz);
 
 	LOG_DBG("Data on channel%u, prog=%u, act=%u, len=%u, mps=%u, next_pid=%u",
 		ch->index, ch->length, actual_len, xfer->buf->len,
@@ -1991,6 +1978,11 @@ static bool xfer_is_active(struct uhc_dwc2_data *const priv,
 /*
  * Walk the transfer list and start any pending transfer that can be served
  * right now. Must be called with the internal lock (uhc_lock_internal()) held.
+ *
+ * Nothing starts while no device is on the root port: the core is reset on a
+ * disconnect, and a channel started on the empty port never runs and never
+ * halts, so its transfer could not even be cancelled. The transfers wait in
+ * the list until the device that queued them is removed and dequeues them.
  */
 static void submit_pending(const struct device *const dev)
 {
@@ -1998,6 +1990,10 @@ static void submit_pending(const struct device *const dev)
 	struct uhc_data *const data = dev->data;
 	struct uhc_transfer *xfer, *tmp;
 	int ret;
+
+	if (!priv->has_device) {
+		return;
+	}
 
 	SYS_DLIST_FOR_EACH_CONTAINER_SAFE(&data->ctrl_xfers, xfer, tmp, node) {
 		/* No channel can be claimed, stop walking the queue */
@@ -2332,8 +2328,14 @@ static void uhc_dwc2_thread(void *arg0, void *arg1, void *arg2)
 			}
 		}
 
-		/* Cancel transfers marked for dequeue */
-		if (event_mask & BIT(UHC_DWC2_EVENT_DEQUEUE)) {
+		/*
+		 * Cancel transfers marked for dequeue. On a disconnect the
+		 * channels are released, and a halt started to cancel a
+		 * transfer never ends: return those transfers too.
+		 */
+		if (event_mask & (BIT(UHC_DWC2_EVENT_DEQUEUE) |
+				  BIT(UHC_DWC2_EVENT_PORT_DISCONNECTION) |
+				  BIT(UHC_DWC2_EVENT_PORT_ERROR))) {
 			dequeue_cancelled(dev);
 		}
 

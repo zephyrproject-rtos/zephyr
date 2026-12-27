@@ -1,0 +1,22 @@
+/*
+ * Copyright (c) 2026 Process Mission
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&gpioe {
+	status = "okay";
+
+	lcd_led {
+		gpio-hog;
+		gpios = <10 GPIO_ACTIVE_LOW>;
+		output-high;
+	};
+};
+
+&spi4 {
+	pinctrl-0 = <&spi4_sck_pe12 &spi4_mosi_pe14>;
+	cs-gpios = <&gpioe 11 GPIO_ACTIVE_LOW>;
+	pinctrl-names = "default";
+	status = "okay";
+};

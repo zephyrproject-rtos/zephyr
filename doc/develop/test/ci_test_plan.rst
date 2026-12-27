@@ -302,7 +302,7 @@ following categories of tests are expected for each new strategy:
 
 **Unit tests (no Zephyr tree required)**
   Use a ``tmp_path`` fixture to create the minimum filesystem structures
-  (``board.yml``, ``snippet.yml``, ``testcase.yaml``, etc.) needed to exercise
+  (``board.yml``, ``snippet.yml``, ``tests.yaml``, etc.) needed to exercise
   each code path.  These tests should be fast and hermetic.
 
 **Helper method tests**

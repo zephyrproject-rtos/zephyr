@@ -45,7 +45,7 @@ static void spi_set_frequency(const struct device *dev, const struct spi_config 
 
 	uint16_t divisor = DIV_ROUND_UP(sys_clock_hw_cycles_per_sec(), config->frequency);
 
-	sys_write16(divisor, dev_config->clk_divider_addr);
+	sys_write32(divisor, dev_config->clk_divider_addr);
 }
 
 /* Helper Functions */
@@ -101,9 +101,9 @@ static int spi_config(const struct device *dev, const struct spi_config *config,
 	}
 
 	/* Set Loopback */
-	if (!sys_read8(dev_config->loopback_addr) != !(config->operation & SPI_MODE_LOOP)) {
-		sys_write8(((config->operation & SPI_MODE_LOOP) ? 0x1 : 0x0),
-			   dev_config->loopback_addr);
+	if (!sys_read32(dev_config->loopback_addr) != !(config->operation & SPI_MODE_LOOP)) {
+		sys_write32(((config->operation & SPI_MODE_LOOP) ? 0x1 : 0x0),
+			    dev_config->loopback_addr);
 	}
 	/* Set word size */
 	*control = (uint16_t) (SPI_WORD_SIZE_GET(config->operation)
@@ -112,7 +112,7 @@ static int spi_config(const struct device *dev, const struct spi_config *config,
 	dev_data->dfs = get_dfs_value(config);
 
 	/* Write configurations */
-	sys_write16(*control, dev_config->control_addr);
+	sys_write32(*control, dev_config->control_addr);
 
 	spi_set_frequency(dev, config);
 
@@ -126,9 +126,9 @@ static void spi_litex_send(const struct device *dev, uint32_t frame,
 	/* Write frame to register */
 	sys_write32(frame, dev_config->mosi_addr);
 	/* Start the transfer */
-	sys_write16(control | BIT(0), dev_config->control_addr);
+	sys_write32(control | BIT(0), dev_config->control_addr);
 	/* Wait until the transfer ends */
-	while (!(sys_read8(dev_config->status_addr) & BIT(0))) {
+	while (sys_test_bit(dev_config->status_addr, 0) == 0) {
 		;/* Wait */
 	}
 }
@@ -151,7 +151,7 @@ static void spi_litex_xfer(const struct device *dev,
 	uint32_t txd, rxd;
 
 	/* Set CS */
-	sys_write16(BIT(config->peripheral), dev_config->cs_addr);
+	sys_write32(BIT(config->peripheral), dev_config->cs_addr);
 
 	do {
 		/* Send a frame */
@@ -180,7 +180,7 @@ static void spi_litex_xfer(const struct device *dev,
 	spi_context_complete(ctx, dev, 0);
 
 	/* Clear CS */
-	sys_write16(0, dev_config->cs_addr);
+	sys_write32(0, dev_config->cs_addr);
 }
 
 /* API Functions */
@@ -220,7 +220,7 @@ static int spi_litex_release(const struct device *dev, const struct spi_config *
 
 	const struct spi_litex_cfg *dev_config = dev->config;
 
-	if (!(sys_read8(dev_config->status_addr) & BIT(0))) {
+	if (sys_test_bit(dev_config->status_addr, 0) == 0) {
 		return -EBUSY;
 	}
 	return 0;

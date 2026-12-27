@@ -1,7 +1,11 @@
 /*
- * Copyright (c) 2024-2025 Espressif Systems (Shanghai) Co., Ltd.
+ * Copyright (c) 2024-2026 Espressif Systems (Shanghai) Co., Ltd.
  *
  * SPDX-License-Identifier: Apache-2.0
+ *
+ * Generated file, do not edit. Change the scheme in hal_espressif and regenerate:
+ *   python3 zephyr/scripts/partitions/esp_genpartition.py
+ *     -s zephyr/scripts/partitions/schemes/amp.yml -b 0x0 $ZEPHYR_BASE/dts/vendor/espressif
  */
 
 &flash0 {
@@ -12,13 +16,13 @@
 
 		boot_partition: partition@0 {
 			compatible = "zephyr,mapped-partition";
-			reg = <0x0 DT_SIZE_K(64)>;
+			reg = <0x0 DT_SIZE_K(120)>;
 			label = "mcuboot";
 		};
 
-		sys_partition: partition@10000 {
+		sys_partition: partition@1e000 {
 			compatible = "zephyr,mapped-partition";
-			reg = <0x10000 DT_SIZE_K(64)>;
+			reg = <0x1e000 DT_SIZE_K(8)>;
 			label = "sys";
 		};
 
@@ -60,18 +64,14 @@
 
 		storage_partition: partition@1fb0000 {
 			compatible = "zephyr,mapped-partition";
-			reg = <0x1fb0000 DT_SIZE_K(192)>;
+			reg = <0x1fb0000 DT_SIZE_K(256)>;
 			label = "storage";
 		};
 
-		coredump_partition: partition@1fff000 {
+		coredump_partition: partition@1ff0000 {
 			compatible = "zephyr,mapped-partition";
-			reg = <0x1fff000 DT_SIZE_K(4)>;
+			reg = <0x1ff0000 DT_SIZE_K(64)>;
 			label = "coredump";
 		};
 	};
 };
-
-/* Remaining flash size is 0kB
- * Last used address is 0x1FFFFFF
- */

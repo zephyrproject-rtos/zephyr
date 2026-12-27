@@ -7,6 +7,10 @@
 #include <ite/it8xxx2.dtsi>
 
 / {
+	chosen {
+		zephyr,crypto-hash = &sha0;
+	};
+
 	pinctrl: pin-controller {
 		compatible = "ite,it8xxx2-pinctrl";
 		status = "okay";

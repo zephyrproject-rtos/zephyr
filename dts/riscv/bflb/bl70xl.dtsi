@@ -20,6 +20,10 @@
 	#address-cells = <1>;
 	#size-cells = <1>;
 
+	chosen {
+		zephyr,crypto-hash = &sec_eng_sha;
+	};
+
 	tsen: tsen {
 		compatible = "bflb,tsen";
 		io-channels = <&adc0 0>;

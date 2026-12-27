@@ -3,7 +3,7 @@
 
 config HEXAGON_TIMER
 	bool "Hexagon VM timer driver"
-	depends on HEXAGON
+	depends on DT_HAS_QCOM_HVM_TIMER_ENABLED
 	default y
 	select TICKLESS_CAPABLE
 	select TIMER_HAS_64BIT_CYCLE_COUNTER
@@ -16,14 +16,6 @@ config HEXAGON_TIMER
 	  hypervisor at boot.
 
 if HEXAGON_TIMER
-
-config HEXAGON_TIMER_IRQ
-	int "Timer interrupt number"
-	default 12
-	help
-	  The interrupt number for the Hexagon system timer.
-	  Under H2, the timer posts virtual interrupt 12
-	  (H2K_TIME_GUESTINT) to the guest.
 
 config HEXAGON_TIMER_PRIORITY
 	int "Timer interrupt priority"

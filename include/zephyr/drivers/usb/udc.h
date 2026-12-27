@@ -451,12 +451,12 @@ static inline int udc_set_address(const struct device *dev, const uint8_t addr)
 	const struct udc_api *api = (const struct udc_api *)dev->api;
 	int ret;
 
-	if (!udc_is_enabled(dev)) {
-		return -EPERM;
-	}
-
 	api->lock(dev);
-	ret = api->set_address(dev, addr);
+	if (!udc_is_enabled(dev)) {
+		ret = -EPERM;
+	} else {
+		ret = api->set_address(dev, addr);
+	}
 	api->unlock(dev);
 
 	return ret;
@@ -475,6 +475,7 @@ static inline int udc_set_address(const struct device *dev, const uint8_t addr)
  *                   enable test mode
  *
  * @return 0 on success, all other values should be treated as error.
+ * @retval -EPERM controller is not enabled (or not initialized)
  * @retval -ENOTSUP Test mode is not supported
  */
 static inline int udc_test_mode(const struct device *dev,
@@ -483,17 +484,15 @@ static inline int udc_test_mode(const struct device *dev,
 	const struct udc_api *api = (const struct udc_api *)dev->api;
 	int ret;
 
+	api->lock(dev);
 	if (!udc_is_enabled(dev)) {
-		return -EPERM;
-	}
-
-	if (api->test_mode != NULL) {
-		api->lock(dev);
+		ret = -EPERM;
+	} else if (api->test_mode != NULL) {
 		ret = api->test_mode(dev, mode, dryrun);
-		api->unlock(dev);
 	} else {
 		ret = -ENOTSUP;
 	}
+	api->unlock(dev);
 
 	return ret;
 }
@@ -513,12 +512,12 @@ static inline int udc_host_wakeup(const struct device *dev)
 	const struct udc_api *api = (const struct udc_api *)dev->api;
 	int ret;
 
-	if (!udc_is_enabled(dev)) {
-		return -EPERM;
-	}
-
 	api->lock(dev);
-	ret = api->host_wakeup(dev);
+	if (!udc_is_enabled(dev)) {
+		ret = -EPERM;
+	} else {
+		ret = api->host_wakeup(dev);
+	}
 	api->unlock(dev);
 
 	return ret;

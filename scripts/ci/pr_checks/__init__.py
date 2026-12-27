@@ -46,6 +46,8 @@ class PullRequest:
     # Name of the branch the changes come from.
     head_ref: str
     labels: tuple[str, ...]
+    # GitHub login of the author.
+    author: str
 
     @classmethod
     def from_json(cls, data: Mapping[str, Any]) -> Self:
@@ -60,6 +62,7 @@ class PullRequest:
             body=data["body"] or "",
             head_ref=data["head"]["ref"],
             labels=tuple(label["name"] for label in data["labels"]),
+            author=data["user"]["login"],
         )
 
 

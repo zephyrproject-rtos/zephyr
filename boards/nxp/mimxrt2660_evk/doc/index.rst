@@ -159,6 +159,23 @@ route them to LPSPI0. The board has no SPI target, so ``spi_loopback`` also need
 J56 pin 5 (SDO) shorted to J56 pin 6 (SDI). ``gpio_basic_api`` needs J51 pin 2
 shorted to pin 3; no jumper change is required for those pads.
 
+SRAMC Expansion Interface
+=========================
+
+J73 is a reserved SRAMC connector. The board pinctrl defines DA00..DA15 on
+PIO5_1..PIO5_16, CS0# on PIO5_0, WE# on PIO5_17, OE# on PIO5_18, ADV# on
+PIO5_19 and WAIT0 on PIO5_20. LB# and UB# are not routed to J73.
+
+On revision C1, the SRAMC routing resistors are unpopulated, and these PIO5
+pads connect to the XSPI1 PSRAM by default. Using J73 requires hardware rework
+and an external SRAM device. The SRAMC controller is disabled by default to
+preserve the boot-initialized PSRAM used for application data, stacks and heap.
+Hardware use also requires a memory layout that does not depend on that PSRAM.
+
+The :zephyr_file:`tests/drivers/build_all/memc` overlay enables SRAMC and
+supplies a hypothetical external SRAM and timings for compilation only.
+It must not be run with the default PSRAM memory layout.
+
 System Clock
 ============
 
@@ -292,7 +309,7 @@ module like so:
 NXP RK055HDMIPI4MA0 720p MIPI Display
 =====================================
 
-The :ref:`lcd_par_s035` connects to the board's LCD socket J94 directly, but some
+The :ref:`RK055HDMIPI4MA0` connects to the board's MIPI-DSI connecter J19 directly, but some
 modifications are required. See
 :zephyr_file:`boards/shields/rk055hdmipi4ma0/boards/mimxrt2660_evk_mimxrt2663_cm85.overlay`.
 Select J6 1&2 to use external power supply. The display sample can be built for this
@@ -301,6 +318,22 @@ module like so:
 .. zephyr-app-commands::
    :board: mimxrt2660_evk/mimxrt2663/cm85
    :shield: rk055hdmipi4ma0
+   :zephyr-app: samples/drivers/display
+   :goals: build
+   :compact:
+
+NXP LCM RGB 5" 800x480 Parallel RGB Panel
+=========================================
+
+The :ref:`lcm_rgb_5inch` connects to the board's Parallel RGB socket J98 directly, but some
+modifications are required. See
+:zephyr_file:`boards/shields/lcm_rgb_5inch/boards/mimxrt2660_evk_mimxrt2663_cm85.overlay`.
+Select J6 1&2 to use external power supply. The display sample can be built for this
+module like so:
+
+.. zephyr-app-commands::
+   :board: mimxrt2660_evk/mimxrt2663/cm85
+   :shield: lcm_rgb_5inch
    :zephyr-app: samples/drivers/display
    :goals: build
    :compact:

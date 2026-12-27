@@ -12,6 +12,10 @@
 /delete-node/ &sram2; /* different memory address */
 
 / {
+	chosen {
+		/delete-property/ zephyr,crypto-hash;
+	};
+
 	soc {
 		compatible = "st,stm32l4r5", "st,stm32l4", "simple-bus";
 

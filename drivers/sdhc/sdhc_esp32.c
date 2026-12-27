@@ -2082,7 +2082,7 @@ static DEVICE_API(sdhc, sdhc_api) = {
 		.timing = SDHC_TIMING_LEGACY,                                                      \
 		.s_host_ctx = {.event_queue = &sdhc##n##_queue}};                                  \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &sdhc_esp32_init, NULL, &sdhc_esp32_##n##_data,                   \
+	DEVICE_DT_INST_DEFINE(n, sdhc_esp32_init, NULL, &sdhc_esp32_##n##_data,                    \
 			      &sdhc_esp32_##n##_config, POST_KERNEL, CONFIG_SDHC_INIT_PRIORITY,    \
 			      &sdhc_api);
 

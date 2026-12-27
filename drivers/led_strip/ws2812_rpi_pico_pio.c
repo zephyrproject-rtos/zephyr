@@ -409,7 +409,7 @@ static int ws2812_rpi_pico_pio_init(const struct device *dev)
 		IF_ENABLED(CONFIG_DMA, (.dma_config = DMA_CFG_DECL(node),))                        \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_DEFINE(node, &ws2812_led_strip_init, NULL, &ws2812_led_strip_##node##_data,      \
+	DEVICE_DT_DEFINE(node, ws2812_led_strip_init, NULL, &ws2812_led_strip_##node##_data,       \
 			 &ws2812_led_strip_##node##_config, POST_KERNEL,                           \
 			 CONFIG_LED_STRIP_INIT_PRIORITY, &ws2812_led_strip_api);
 
@@ -458,7 +458,7 @@ static int ws2812_rpi_pico_pio_init(const struct device *dev)
                                                                                                    \
 	static struct ws2812_rpi_pico_pio_data rpi_pico_pio_ws2812_##inst##_data;                  \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &ws2812_rpi_pico_pio_init, NULL,                               \
+	DEVICE_DT_INST_DEFINE(inst, ws2812_rpi_pico_pio_init, NULL,                                \
 			      &rpi_pico_pio_ws2812_##inst##_data,                                  \
 			      &rpi_pico_pio_ws2812_##inst##_config, POST_KERNEL,                   \
 			      CONFIG_LED_STRIP_INIT_PRIORITY, NULL);

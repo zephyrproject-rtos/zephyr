@@ -19,6 +19,12 @@ configdefault SYS_CLOCK_HW_CYCLES_PER_SEC
 configdefault UART_NS16550_TI_K3
 	default y
 
+configdefault CLOCK_CONTROL
+	default y
+
+configdefault SYSCON_INIT_PRIORITY
+	default 20
+
 if SERIAL
 
 choice UART_NS16550_VARIANT

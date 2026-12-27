@@ -149,7 +149,7 @@ static int flash_cad_init(const struct device *dev)
 		},							\
 	};								\
 									\
-	static struct flash_cad_config flash_cad_config_##inst = {	\
+	static const struct flash_cad_config flash_cad_config_##inst = { \
 		DEVICE_MMIO_NAMED_ROM_INIT_BY_NAME(			\
 				qspi_reg, DT_DRV_INST(inst)),		\
 		DEVICE_MMIO_NAMED_ROM_INIT_BY_NAME(			\

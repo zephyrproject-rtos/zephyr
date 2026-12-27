@@ -3,12 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <errno.h>
 #include <string.h>
 
 #include <zephyr/net/snmp.h>
 #include <zephyr/ztest.h>
 
 #include "helpers.h"
+#include "mib2_snmp.h"
 #include "test_objects.h"
 
 #define SNMP_GROUP(n) 1, 3, 6, 1, 2, 1, 11, (n)
@@ -23,6 +25,12 @@
 #define PROXY_DROPS            SNMP_GROUP(32)
 #define SET_SERIAL_NO          1, 3, 6, 1, 6, 3, 1, 1, 6, 1
 
+#define MPD_MIB                 1, 3, 6, 1, 6, 3, 11
+#define MPD_STATS(n)            MPD_MIB, 2, 1, (n)
+#define UNKNOWN_SECURITY_MODELS MPD_STATS(1)
+#define INVALID_MSGS            MPD_STATS(2)
+#define UNKNOWN_PDU_HANDLERS    MPD_STATS(3)
+
 struct counters {
 	uint32_t in_pkts;
 	uint32_t in_bad_versions;
@@ -31,6 +39,9 @@ struct counters {
 	uint32_t in_asn_parse_errs;
 	uint32_t silent_drops;
 	uint32_t proxy_drops;
+	uint32_t unknown_security_models;
+	uint32_t invalid_msgs;
+	uint32_t unknown_pdu_handlers;
 };
 
 /* One GET, which itself counts as a received message. */
@@ -44,6 +55,9 @@ static void read_counters(struct counters *c)
 		VB_NULL(IN_ASN_PARSE_ERRS, 0),
 		VB_NULL(SILENT_DROPS, 0),
 		VB_NULL(PROXY_DROPS, 0),
+		VB_NULL(UNKNOWN_SECURITY_MODELS, 0),
+		VB_NULL(INVALID_MSGS, 0),
+		VB_NULL(UNKNOWN_PDU_HANDLERS, 0),
 	};
 	const struct response *rsp;
 
@@ -62,11 +76,99 @@ static void read_counters(struct counters *c)
 	c->in_asn_parse_errs = rsp->vb[4].u32;
 	c->silent_drops = rsp->vb[5].u32;
 	c->proxy_drops = rsp->vb[6].u32;
+	c->unknown_security_models = rsp->vb[7].u32;
+	c->invalid_msgs = rsp->vb[8].u32;
+	c->unknown_pdu_handlers = rsp->vb[9].u32;
+}
+
+/* A storage of snmpEnableAuthenTraps with failure injection; it ignores
+ * other items.
+ */
+static uint8_t traps_data[8];
+static size_t traps_len;
+static bool traps_present;
+static bool load_overflows;
+static bool store_fails;
+static int stores;
+
+static int fake_load(enum snmp_storage_item item, void *buf, size_t size)
+{
+	if (item != SNMP_STORAGE_AUTHEN_TRAPS) {
+		return -ENOENT;
+	}
+
+	if (load_overflows) {
+		return (int)size + 1;
+	}
+
+	if (!traps_present) {
+		return -ENOENT;
+	}
+
+	if (traps_len > size) {
+		return -EMSGSIZE;
+	}
+
+	memcpy(buf, traps_data, traps_len);
+
+	return (int)traps_len;
+}
+
+static int fake_store(enum snmp_storage_item item, const void *data, size_t len)
+{
+	if (item != SNMP_STORAGE_AUTHEN_TRAPS) {
+		return 0;
+	}
+
+	stores++;
+
+	if (store_fails) {
+		return -EIO;
+	}
+
+	zassert_true(len <= sizeof(traps_data));
+	memcpy(traps_data, data, len);
+	traps_len = len;
+	traps_present = true;
+
+	return 0;
+}
+
+static const struct snmp_storage fake = {.load = fake_load, .store = fake_store};
+
+static void preset(const void *data, size_t len)
+{
+	zassert_true(len <= sizeof(traps_data));
+	memcpy(traps_data, data, len);
+	traps_len = len;
+	traps_present = true;
+}
+
+static void expect_gen_err(void)
+{
+	const struct req_vb get[] = {VB_NULL(ENABLE_AUTHEN_TRAPS, 0)};
+	const struct response *rsp;
+
+	rsp = exchange(V2C, "public", SNMP_BER_TAG_GET_REQUEST, 0, 0, get, ARRAY_SIZE(get));
+	zassert_not_null(rsp);
+	expect_error(rsp, SNMP_ERR_GEN_ERR, 1);
+}
+
+static int32_t authen_traps(void)
+{
+	return get_int32(OID(ENABLE_AUTHEN_TRAPS, 0), OID_LEN(ENABLE_AUTHEN_TRAPS, 0));
 }
 
 static void before(void *fixture)
 {
 	ARG_UNUSED(fixture);
+
+	memset(traps_data, 0, sizeof(traps_data));
+	traps_len = 0U;
+	traps_present = false;
+	load_overflows = false;
+	store_fails = false;
+	stores = 0;
 
 	test_c_reset();
 	zassert_ok(snmp_agent_set_community(SNMP_COMMUNITY_READ, "public"));
@@ -91,11 +193,15 @@ ZTEST(snmp_mib2_snmp, test_counters)
 		0x30, 0x26, 0x02, 0x01, 0x00, 0x04, 0x06, 'p',  'u',  'b',  'l',  'i',  'c',  0xA4,
 		0x19, 0x06, 0x06, 0x2B, 0x06, 0x01, 0x04, 0x01, 0x09, 0x40, 0x04, 0x7F, 0x00, 0x00,
 		0x01, 0x02, 0x01, 0x00, 0x02, 0x01, 0x00, 0x43, 0x01, 0x00, 0x30, 0x00};
+	/* Version 2c, community "public" and a NULL where the PDU belongs */
+	static const uint8_t not_a_pdu[] = {0x30, 0x0D, 0x02, 0x01, 0x01, 0x04, 0x06, 0x70,
+					    0x75, 0x62, 0x6C, 0x69, 0x63, 0x05, 0x00};
+	uint8_t trailed[64];
 	struct counters c0, c1;
 	size_t req_start, req_len, rsp_start;
 	const struct response *rsp;
 	/* The messages below, without the one that is not always sent */
-	uint32_t sent = 14;
+	uint32_t sent = 19;
 
 	read_counters(&c0);
 
@@ -133,7 +239,9 @@ ZTEST(snmp_mib2_snmp, test_counters)
 					   &rsp_start),
 		      0);
 
-	/* PDU types the agent does not answer are no parse errors */
+	/* PDU types the agent does not answer are no parse errors, but PDUs no
+	 * application handles
+	 */
 	zassert_equal(snmp_process_message(trap_v1, sizeof(trap_v1), rsp_buf, sizeof(rsp_buf),
 					   &rsp_start),
 		      0);
@@ -143,6 +251,29 @@ ZTEST(snmp_mib2_snmp, test_counters)
 				 ARRAY_SIZE(get_a)));
 	zassert_is_null(exchange(V1, "public", SNMP_BER_TAG_GET_BULK_REQUEST, 0, 1, get_a,
 				 ARRAY_SIZE(get_a)));
+	zassert_is_null(
+		exchange(V2C, "public", SNMP_BER_TAG_TRAP_V2, 0, 0, get_a, ARRAY_SIZE(get_a)));
+	zassert_is_null(
+		exchange(V2C, "public", SNMP_BER_TAG_REPORT, 0, 0, get_a, ARRAY_SIZE(get_a)));
+
+	/* What is no PDU at all is a parse error: a NULL, a tag after the PDU
+	 * types and a response followed by more octets
+	 */
+	zassert_equal(snmp_process_message(not_a_pdu, sizeof(not_a_pdu), rsp_buf, sizeof(rsp_buf),
+					   &rsp_start),
+		      0);
+	zassert_is_null(exchange(V2C, "public", SNMP_BER_TAG_REPORT + 1U, 0, 0, get_a,
+				 ARRAY_SIZE(get_a)));
+	req_len = build_request(V2C, "public", SNMP_BER_TAG_RESPONSE, 0, 0, get_a,
+				ARRAY_SIZE(get_a), &req_start);
+	zassert_true(req_len + 2U <= sizeof(trailed) && req_buf[req_start + 1U] < 0x7EU);
+	memcpy(trailed, &req_buf[req_start], req_len);
+	trailed[1] += 2U;
+	trailed[req_len] = 0xDE;
+	trailed[req_len + 1U] = 0xAD;
+	zassert_equal(snmp_process_message(trailed, req_len + 2U, rsp_buf, sizeof(rsp_buf),
+					   &rsp_start),
+		      0);
 
 	/* Neither is a name longer than the agent holds, where SNMP allows one */
 	if (CONFIG_SNMP_OID_MAX_LEN < SNMP_BER_OID_ARCS_MAX) {
@@ -159,11 +290,42 @@ ZTEST(snmp_mib2_snmp, test_counters)
 	zassert_equal(c1.in_bad_community_names, c0.in_bad_community_names + 3,
 		      "snmpInBadCommunityNames");
 	zassert_equal(c1.in_bad_versions, c0.in_bad_versions + 1, "snmpInBadVersions");
-	zassert_equal(c1.in_asn_parse_errs, c0.in_asn_parse_errs + 3, "snmpInASNParseErrs");
+	zassert_equal(c1.in_asn_parse_errs, c0.in_asn_parse_errs + 6, "snmpInASNParseErrs");
 	zassert_equal(c1.in_bad_community_uses, c0.in_bad_community_uses + 2,
 		      "snmpInBadCommunityUses");
 	zassert_equal(c1.silent_drops, c0.silent_drops + 1, "snmpSilentDrops");
 	zassert_equal(c1.proxy_drops, 0, "snmpProxyDrops");
+	zassert_equal(c1.unknown_pdu_handlers, c0.unknown_pdu_handlers + 6,
+		      "snmpUnknownPDUHandlers");
+	/* Counted in the processing of SNMPv3 messages alone */
+	zassert_equal(c1.unknown_security_models, 0, "snmpUnknownSecurityModels");
+	zassert_equal(c1.invalid_msgs, 0, "snmpInvalidMsgs");
+}
+
+/* The SNMP-MPD-MIB of RFC 3412 is listed in sysORTable (RFC 3418); a walk
+ * of it visits its three counters.
+ */
+ZTEST(snmp_mib2_snmp, test_mpd_mib)
+{
+	const struct req_vb bulk[] = {VB_NULL(MPD_MIB)};
+	const struct response *rsp;
+
+	expect_capability_listed(OID(MPD_MIB), OID_LEN(MPD_MIB),
+				 "The MIB for Message Processing and Dispatching");
+
+	rsp = exchange(V2C, "public", SNMP_BER_TAG_GET_BULK_REQUEST, 0, 4, bulk, ARRAY_SIZE(bulk));
+	zassert_not_null(rsp);
+	expect_ok(rsp, 4);
+	expect_oid(&rsp->vb[0], OID(UNKNOWN_SECURITY_MODELS, 0),
+		   OID_LEN(UNKNOWN_SECURITY_MODELS, 0));
+	expect_oid(&rsp->vb[1], OID(INVALID_MSGS, 0), OID_LEN(INVALID_MSGS, 0));
+	expect_oid(&rsp->vb[2], OID(UNKNOWN_PDU_HANDLERS, 0), OID_LEN(UNKNOWN_PDU_HANDLERS, 0));
+	for (size_t i = 0; i < 3; i++) {
+		zassert_equal(rsp->vb[i].tag, SNMP_BER_TAG_COUNTER32, "Counter %zu", i + 1);
+	}
+	zassert_false(snmp_oid_has_prefix(rsp->vb[3].oid, rsp->vb[3].oid_len, OID(MPD_MIB),
+					  OID_LEN(MPD_MIB)),
+		      "A fourth object inside the module");
 }
 
 ZTEST(snmp_mib2_snmp, test_enable_authen_traps)
@@ -200,6 +362,91 @@ ZTEST(snmp_mib2_snmp, test_enable_authen_traps)
 	rsp = exchange(V2C, "public", SNMP_BER_TAG_GET_REQUEST, 0, 0, get, ARRAY_SIZE(get));
 	zassert_not_null(rsp);
 	zassert_equal(rsp->vb[0].i32, 1);
+}
+
+/* The switch is read from the storage at every read. Nothing stored means
+ * enabled; anything but one byte holding 1 or 2 is an error.
+ */
+ZTEST(snmp_mib2_snmp, test_authen_traps_stored)
+{
+	static const uint8_t disabled = 2;
+	static const uint8_t neither = 3;
+	static const uint8_t two_bytes[] = {1, 0};
+	bool enabled;
+
+	preset(&disabled, sizeof(disabled));
+	zassert_ok(snmp_agent_set_storage(&fake));
+	zassert_equal(authen_traps(), 2);
+	zassert_ok(snmp_mib2_snmp_authen_traps_get(&enabled));
+	zassert_false(enabled);
+
+	preset(&neither, sizeof(neither));
+	expect_gen_err();
+	zassert_equal(snmp_mib2_snmp_authen_traps_get(&enabled), -EIO);
+	preset(two_bytes, sizeof(two_bytes));
+	expect_gen_err();
+	preset(two_bytes, 0);
+	expect_gen_err();
+
+	/* A load that claims more than it had room for */
+	load_overflows = true;
+	expect_gen_err();
+	load_overflows = false;
+
+	traps_present = false;
+	zassert_equal(authen_traps(), 1);
+	zassert_ok(snmp_mib2_snmp_authen_traps_get(&enabled));
+	zassert_true(enabled);
+}
+
+/* A SET or the application stores the switch as one byte, and replaces a
+ * stored value that is not usable.
+ */
+ZTEST(snmp_mib2_snmp, test_authen_traps_store)
+{
+	static const uint8_t neither = 3;
+	const struct req_vb disable[] = {VB_INT(2, ENABLE_AUTHEN_TRAPS, 0)};
+	const struct req_vb enable[] = {VB_INT(1, ENABLE_AUTHEN_TRAPS, 0)};
+	const struct response *rsp;
+
+	preset(&neither, sizeof(neither));
+	zassert_ok(snmp_agent_set_storage(&fake));
+
+	rsp = exchange(V2C, "private", SNMP_BER_TAG_SET_REQUEST, 0, 0, disable,
+		       ARRAY_SIZE(disable));
+	zassert_not_null(rsp);
+	expect_ok(rsp, 1);
+	zassert_equal(stores, 1);
+	zassert_equal(traps_len, 1);
+	zassert_equal(traps_data[0], 2);
+	zassert_equal(authen_traps(), 2);
+
+	rsp = exchange(V2C, "private", SNMP_BER_TAG_SET_REQUEST, 0, 0, enable, ARRAY_SIZE(enable));
+	zassert_not_null(rsp);
+	expect_ok(rsp, 1);
+	zassert_equal(traps_data[0], 1);
+
+	zassert_ok(snmp_mib2_snmp_set_authen_traps(false));
+	zassert_equal(stores, 3);
+	zassert_equal(traps_data[0], 2);
+}
+
+/* A switch that cannot be stored stays as it was. */
+ZTEST(snmp_mib2_snmp, test_authen_traps_store_failure)
+{
+	const struct req_vb disable[] = {VB_INT(2, ENABLE_AUTHEN_TRAPS, 0)};
+	const struct response *rsp;
+
+	zassert_ok(snmp_agent_set_storage(&fake));
+	store_fails = true;
+
+	rsp = exchange(V2C, "private", SNMP_BER_TAG_SET_REQUEST, 0, 0, disable,
+		       ARRAY_SIZE(disable));
+	zassert_not_null(rsp);
+	expect_error(rsp, SNMP_ERR_COMMIT_FAILED, 1);
+	zassert_equal(authen_traps(), 1);
+	zassert_equal(snmp_mib2_snmp_set_authen_traps(false), -EIO);
+	zassert_equal(authen_traps(), 1);
 }
 
 /* RFC 2579 TestAndIncr: only the current value may be written, and doing
@@ -313,6 +560,8 @@ static void after(void *fixture)
 	ARG_UNUSED(fixture);
 
 	(void)snmp_agent_stop();
+	zassert_ok(snmp_agent_set_storage(NULL));
+	zassert_ok(snmp_mib2_snmp_set_authen_traps(true));
 }
 
 ZTEST_SUITE(snmp_mib2_snmp, NULL, NULL, before, after, NULL);

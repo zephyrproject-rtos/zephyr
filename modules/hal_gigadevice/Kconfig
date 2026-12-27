@@ -199,6 +199,11 @@ config USE_GD32_MISC
 	help
 	  Enable GD32 System Utilities (MISC) HAL module driver
 
+config USE_GD32_OSPI
+	bool
+	help
+	  Enable GD32 Octal-SPI (OSPI) HAL module driver
+
 config USE_GD32_PKCAU
 	bool
 	help
@@ -219,6 +224,17 @@ config USE_GD32_RTC
 	bool
 	help
 	  Enable GD32 Real-Time Clock (RTC) HAL module driver
+
+config USE_GD32_RSPDIF
+	bool
+	help
+	  Enable GD32 Receiver of Sony/Philips Digital Interface (RSPDIF)
+	  HAL module driver
+
+config USE_GD32_RTDEC
+	bool
+	help
+	  Enable GD32 Real-Time Decryption (RTDEC) HAL module driver
 
 config USE_GD32_SAI
 	bool
@@ -266,6 +282,11 @@ config USE_GD32_TMU
 	help
 	  Enable GD32 Trigonometric Math Unit (TMU) HAL module driver
 
+config USE_GD32_TRIGSEL
+	bool
+	help
+	  Enable GD32 Trigsel Registers (TRIGSEL) HAL module driver
+
 config USE_GD32_TRNG
 	bool
 	help
@@ -296,6 +317,8 @@ config USE_GD32_USBFS
 
 config USE_GD32_USBHS
 	bool
+	select USE_GD32_PMU
+	select USE_GD32_RCU
 	help
 	  Enable GD32 Universal Serial Bus High-Speed interface (USBHS) HAL
 	  module driver

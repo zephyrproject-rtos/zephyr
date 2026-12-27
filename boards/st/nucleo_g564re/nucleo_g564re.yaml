@@ -13,12 +13,14 @@ supported:
   - arduino_gpio
   - can
   - counter
+  - crc
+  - crypto
+  - entropy
   - gpio
   - i2c
   - pwm
   - rtc
   - spi
   - uart
-  - usb
   - usbd
   - watchdog

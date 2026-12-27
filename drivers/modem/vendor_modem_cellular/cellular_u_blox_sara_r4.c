@@ -57,12 +57,24 @@ MODEM_CHAT_SCRIPT_DEFINE(u_blox_sara_r4_periodic_chat_script,
 			 u_blox_sara_r4_periodic_chat_script_cmds, abort_matches,
 			 modem_cellular_chat_callback_handler, 4);
 
+MODEM_CHAT_SCRIPT_CMDS_DEFINE(u_blox_sara_r4_shutdown_chat_script_cmds,
+			      MODEM_CHAT_SCRIPT_CMD_RESP_NONE("AT", 100),
+			      MODEM_CHAT_SCRIPT_CMD_RESP_NONE("AT", 100),
+			      MODEM_CHAT_SCRIPT_CMD_RESP_NONE("AT", 100),
+			      MODEM_CHAT_SCRIPT_CMD_RESP("AT+CFUN=4", ok_match),
+			      MODEM_CHAT_SCRIPT_CMD_RESP("AT+CPWROFF", ok_match));
+
+MODEM_CHAT_SCRIPT_DEFINE(u_blox_sara_r4_shutdown_chat_script,
+			 u_blox_sara_r4_shutdown_chat_script_cmds, abort_matches,
+			 modem_cellular_chat_callback_handler, 15);
+
 static const struct modem_cellular_vendor_config_common u_blox_sara_r4_vendor = {
 	/* clang-format off */
 	.scripts = {
 		.init = &u_blox_sara_r4_init_chat_script,
 		.dial = &u_blox_sara_r4_dial_chat_script,
 		.periodic = &u_blox_sara_r4_periodic_chat_script,
+		.shutdown = &u_blox_sara_r4_shutdown_chat_script,
 	},
 	.unsol_matches = {
 		.matches = u_blox_sara_r4_unsol,

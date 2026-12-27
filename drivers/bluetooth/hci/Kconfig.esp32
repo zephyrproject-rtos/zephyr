@@ -9,14 +9,35 @@ config ESP32_BT_LE_BTDM_CTRL
 	  options that this port does not read are hidden.
 
 config HEAP_MEM_POOL_ADD_SIZE_ESP_BT
-	int
+	int "Heap reserved for the Bluetooth controller"
 	default 65536 if SOC_SERIES_ESP32S31
-	default 50000 if SOC_SERIES_ESP32C2 || SOC_SERIES_ESP32C5 || SOC_SERIES_ESP32C61 || \
-		SOC_SERIES_ESP32C6 || SOC_SERIES_ESP32H2
+	default 50000 if BT_HCI_RAW && (SOC_SERIES_ESP32C2 || SOC_SERIES_ESP32C5 || \
+		SOC_SERIES_ESP32C61 || SOC_SERIES_ESP32C6 || SOC_SERIES_ESP32H2)
+	default 34816 if BT_HCI_RAW && (SOC_SERIES_ESP32C3 || SOC_SERIES_ESP32S3)
+	default 25600 if BT_HCI_RAW
+	default 56320 if ESP32_BT_LE_CTLR_ADV_FAST_TX_EN && !ESP32_BT_LE_MSYS_BUF_FROM_HEAP
+	default 43008 if ESP32_BT_LE_CTLR_ADV_FAST_TX_EN
+	default 16384 if SOC_SERIES_ESP32 && BT_CLASSIC
+	default 13312 if SOC_SERIES_ESP32
+	default 33792 if SOC_SERIES_ESP32C3 || SOC_SERIES_ESP32S3
+	default 36864 if SOC_SERIES_ESP32C2
+	default 37888 if SOC_SERIES_ESP32H2 || !ESP32_BT_LE_MSYS_BUF_FROM_HEAP
 	default 25600
 	default 0
 	help
-	  Additional heap size reserved for Bluetooth driver usage.
+	  System heap reserved for the Bluetooth controller. The default
+	  covers the default controller configuration, one connection with
+	  legacy advertising, and includes the MSYS pools when they are
+	  allocated at controller init and the fast advertising TX buffers
+	  when that option is enabled. Applications that raise the controller
+	  limits for more connections, advertising sets or extended
+	  advertising need a larger value.
+	  On ESP32 each LE connection reserves about 1 KB at controller init
+	  and each BR/EDR link about 1.3 KB. On ESP32-C3 and ESP32-S3 each
+	  activity reserves about 830 bytes. On ESP32-C2, ESP32-C5, ESP32-C6,
+	  ESP32-C61 and ESP32-H2 each connection reserves about 0.7 KB at
+	  controller init (1.1 KB on ESP32-C2) and takes 3.5 to 4.5 KB more
+	  while it is active, and extended advertising adds about 3.5 KB.
 
 configdefault BT_BUF_ACL_RX_SIZE
 	default 255 if BT_CONN && !BT_CLASSIC
@@ -50,16 +71,17 @@ config ESP32_BT_CTLR_BR_EDR_MAX_SYNC_CONN
 	default 0
 	range 0 3
 	help
-	  Maximum number of synchronous connections (SCO/eSCO).
-	  Each connection uses approximately 2 KB of DRAM.
+	  Maximum number of synchronous connections (SCO/eSCO). The
+	  Hands-Free profiles need at least one.
 
 config ESP32_BT_CTLR_BR_EDR_MAX_ACL_CONN
 	int "BR/EDR ACL connection limit"
-	default 2
+	default 2 if ESP32_BT_LE_BTDM_CTRL
+	default 1
 	range 1 7
 	help
 	  Maximum number of BR/EDR ACL connections.
-	  Each connection uses about 1.2 KB of DRAM.
+	  Each connection uses about 1.3 KB of DRAM.
 
 config ESP32_BT_CTLR_BR_EDR_MIN_ENC_KEY_SZ_DFT
 	int "BR/EDR minimum encryption key size"
@@ -72,11 +94,12 @@ endif # BT_CLASSIC
 
 config ESP32_BT_CTLR_LE_MAX_CONN
 	int "BLE connection limit"
-	default 3
+	default 3 if BT_HCI_RAW
+	default 1
 	range 1 9
 	help
 	  Maximum number of concurrent BLE connections.
-	  Each connection consumes about 1 KB of DRAM.
+	  Each connection reserves about 1 KB of heap at controller init.
 
 config ESP32_BT_LE_SLEEP_CLOCK_ACCURACY_INDEX_EFF
 	int
@@ -86,11 +109,14 @@ config ESP32_BT_LE_SLEEP_CLOCK_ACCURACY_INDEX_EFF
 
 config ESP32_BT_CTLR_LE_MAX_ACT
 	int "BLE activity instance limit"
-	default 6
+	default 6 if BT_HCI_RAW
+	default 4
 	range 1 10
 	help
 	  Number of BLE activities (connections, scanning, advertising, synchronization).
-	  Each instance uses about 828 bytes of DRAM.
+	  Each instance uses about 830 bytes of DRAM. The default covers one connection,
+	  one advertising set and scanning, including connecting while advertising after a
+	  scan. Periodic advertising takes two activities per set.
 
 config ESP32_BT_CTLR_LE_STATIC_ACL_TX_BUF_NB
 	int "BLE static ACL TX buffer numbers"
@@ -463,17 +489,21 @@ config ESP32_BT_LE_MSYS_2_BLOCK_SIZE
 
 config ESP32_BT_LE_MSYS_BUF_FROM_HEAP
 	bool "Msys mbuf from heap"
-	default y
+	default y if !ESP_WIFI_HEAP_SYSTEM
 	depends on SOC_SERIES_ESP32C5 || SOC_SERIES_ESP32C61 || SOC_SERIES_ESP32C6
 	depends on ESP32_BT_LE_MSYS_INIT_IN_CONTROLLER
 	help
 	  Allocate MSYS mbufs from heap instead of mempool when set.
+	  Disabled by default when Wi-Fi buffers use the system heap, so
+	  the pools, about 10.5 KB, are allocated at controller init and
+	  Wi-Fi traffic cannot take the heap that BLE needs for ACL data.
 
 config ESP32_BT_LE_ACL_BUF_COUNT
 	int "ACL buffer count"
 	default 10
 	help
-	  Number of HCI ACL data buffers.
+	  Number of HCI ACL data buffers the controller reports to the host
+	  in LE Read Buffer Size.
 
 config ESP32_BT_LE_ACL_BUF_SIZE
 	int "ACL buffer size"
@@ -490,13 +520,15 @@ config ESP32_BT_LE_HCI_EVT_BUF_SIZE
 
 config ESP32_BT_LE_HCI_EVT_HI_BUF_COUNT
 	int "High-priority HCI event buffer count"
-	default 30
+	default 30 if ESP32_BT_LE_BTDM_CTRL
+	default 11
 	help
 	  Count of high-priority HCI event buffers (excluding advertising reports).
 
 config ESP32_BT_LE_HCI_EVT_LO_BUF_COUNT
 	int "Low-priority HCI event buffer count"
-	default 8
+	default 8 if BT_HCI_RAW || ESP32_BT_LE_BTDM_CTRL
+	default 3
 	help
 	  Count of low-priority HCI event buffers for advertising reports.
 
@@ -614,11 +646,13 @@ config ESP32_BT_LE_MAX_CONNECTIONS
 	range 1 35 if SOC_SERIES_ESP32H2
 	range 1 70 if SOC_SERIES_ESP32C5 || SOC_SERIES_ESP32C61 || SOC_SERIES_ESP32C6 || \
 		SOC_SERIES_ESP32S31
-	default 2 if SOC_SERIES_ESP32C2
-	default 3 if SOC_SERIES_ESP32C5 || SOC_SERIES_ESP32C61 || SOC_SERIES_ESP32C6 || \
-		SOC_SERIES_ESP32H2 || SOC_SERIES_ESP32S31
+	default 2 if SOC_SERIES_ESP32C2 && BT_HCI_RAW
+	default 3 if BT_HCI_RAW || ESP32_BT_LE_BTDM_CTRL
+	default 1
 	help
-	  Maximum number of BLE connections. Each uses ~1 KB of DRAM.
+	  Maximum number of BLE connections. Each one reserves about 0.7 KB
+	  of heap at controller init (1.1 KB on ESP32-C2) and takes 3.5 to
+	  4.5 KB more while it is active.
 
 choice ESP32_BT_LE_COEX_PHY_CODED_TX_RX_TLIM
 	prompt "Coexistence coded PHY TX/RX time limit"
@@ -833,8 +867,10 @@ config ESP32_BT_LE_CTLR_ADV_EVENT_INC_ON_FULL_TX_EN
 config ESP32_BT_LE_CTLR_ADV_FAST_TX_EN
 	bool "Fast advertising TX"
 	help
-	  Reduce inter-PDU spacing on advertising channels to increase
-	  advertisement rate. Higher power; may increase coex pressure.
+	  Run the BLE controller advertising TX path from IRAM to reduce the
+	  latency from advertising enable to the first packet on air.
+	  This places about 22 KB of controller code in IRAM and reserves
+	  about 15 KB of heap at controller init.
 
 config ESP32_BT_LE_CTLR_ADV_RAND_CH_IDX_EN
 	bool "Randomize advertising channel index"

@@ -28,7 +28,7 @@ int pwm_litex_init(const struct device *dev)
 {
 	const struct pwm_litex_cfg *cfg = dev->config;
 
-	sys_write8(REG_EN_ENABLE, cfg->reg_en);
+	sys_write32(REG_EN_ENABLE, cfg->reg_en);
 	return 0;
 }
 
@@ -42,10 +42,10 @@ int pwm_litex_set_cycles(const struct device *dev, uint32_t channel,
 		return -EINVAL;
 	}
 
-	sys_write8(REG_EN_DISABLE, cfg->reg_en);
+	sys_write32(REG_EN_DISABLE, cfg->reg_en);
 	sys_write32(pulse_cycles, cfg->reg_width);
 	sys_write32(period_cycles, cfg->reg_period);
-	sys_write8(REG_EN_ENABLE, cfg->reg_en);
+	sys_write32(REG_EN_ENABLE, cfg->reg_en);
 
 	return 0;
 }

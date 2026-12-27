@@ -21,6 +21,7 @@
 
 	chosen {
 		zephyr,entropy = &trng;
+		zephyr,crypto-hash = &sha;
 	};
 
 	cpus {

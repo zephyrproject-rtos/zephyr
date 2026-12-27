@@ -5,6 +5,7 @@
  */
 
 #include <zephyr/drivers/video.h>
+#include <zephyr/kernel.h>
 #include <zephyr/video/video.h>
 #include <zephyr/ztest.h>
 
@@ -132,6 +133,23 @@ ZTEST(video_common, test_video_frmival)
 	}
 }
 
+ZTEST(video_common, test_video_frmival_zero)
+{
+	struct video_frmival before, after;
+	struct video_frmival zero_num = {.numerator = 0, .denominator = 30};
+	struct video_frmival zero_den = {.numerator = 1, .denominator = 0};
+
+	zexpect_ok(video_get_frmival(imager_dev, &before));
+
+	/* A zero numerator or denominator has no frame rate and must be rejected */
+	zexpect_equal(video_set_frmival(imager_dev, &zero_num), -EINVAL);
+	zexpect_equal(video_set_frmival(imager_dev, &zero_den), -EINVAL);
+
+	/* The rejected requests must not change the current frame interval */
+	zexpect_ok(video_get_frmival(imager_dev, &after));
+	zexpect_equal(video_frmival_nsec(&before), video_frmival_nsec(&after));
+}
+
 ZTEST(video_common, test_video_ctrl)
 {
 	struct video_control ctrl = {.id = VIDEO_CID_PRIVATE_BASE + 0x01, .val = 30};
@@ -194,6 +212,63 @@ ZTEST(video_common, test_video_vbuf)
 
 	/* Nothing tested, but this should not crash */
 	video_buffer_release(vbuf);
+}
+
+ZTEST(video_emul, test_video_set_signal_null)
+{
+	struct k_poll_signal sig;
+	struct k_poll_event events[] = {
+		K_POLL_EVENT_INITIALIZER(K_POLL_TYPE_SIGNAL, K_POLL_MODE_NOTIFY_ONLY, &sig),
+	};
+	struct video_caps caps = {.type = VIDEO_BUF_TYPE_OUTPUT};
+	struct video_format fmt = {.type = VIDEO_BUF_TYPE_OUTPUT};
+	struct video_buffer *vbuf = NULL;
+	unsigned int signaled;
+	int result;
+
+	zexpect_true(device_is_ready(rx_dev));
+	k_poll_signal_init(&sig);
+
+	zexpect_ok(video_get_caps(rx_dev, &caps));
+	fmt.pixelformat = caps.format_caps[0].pixelformat;
+	fmt.width = caps.format_caps[0].width_max;
+	fmt.height = caps.format_caps[0].height_max;
+	zexpect_ok(video_set_format(rx_dev, &fmt));
+
+	vbuf = video_buffer_alloc(fmt.pitch * fmt.height, K_NO_WAIT);
+	zassert_not_null(vbuf);
+	vbuf->type = VIDEO_BUF_TYPE_OUTPUT;
+
+	/* Register a signal and verify duplicate registration fails */
+	zexpect_ok(video_set_signal(rx_dev, &sig));
+	zexpect_equal(video_set_signal(rx_dev, &sig), -EALREADY);
+
+	/* Registered signal is raised when a buffer completes */
+	zexpect_ok(video_stream_start(rx_dev, VIDEO_BUF_TYPE_OUTPUT));
+	zexpect_ok(video_enqueue(rx_dev, vbuf));
+	zexpect_ok(k_poll(events, ARRAY_SIZE(events), K_MSEC(100)));
+	k_poll_signal_check(&sig, &signaled, &result);
+	zexpect_equal(signaled, 1);
+	zexpect_equal(result, VIDEO_BUF_DONE);
+	zexpect_ok(video_dequeue(rx_dev, &vbuf, K_FOREVER));
+
+	/* A NULL signal unregisters the current one */
+	zexpect_ok(video_set_signal(rx_dev, NULL));
+	k_poll_signal_reset(&sig);
+
+	/* Unregistered signal is no longer raised */
+	zexpect_ok(video_enqueue(rx_dev, vbuf));
+	zexpect_ok(video_driver_flush(rx_dev, false));
+	zexpect_ok(video_dequeue(rx_dev, &vbuf, K_FOREVER));
+	k_poll_signal_check(&sig, &signaled, &result);
+	zexpect_equal(signaled, 0);
+
+	zexpect_ok(video_stream_stop(rx_dev, VIDEO_BUF_TYPE_OUTPUT));
+	video_buffer_release(vbuf);
+
+	/* Only the device is checked */
+	zexpect_equal(video_set_signal(NULL, &sig), -EINVAL);
+	zexpect_equal(video_set_signal(NULL, NULL), -EINVAL);
 }
 
 ZTEST_SUITE(video_emul, NULL, NULL, NULL, NULL, NULL);

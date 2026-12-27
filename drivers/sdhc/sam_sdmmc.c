@@ -1091,7 +1091,7 @@ static DEVICE_API(sdhc, sdmmc_api) = {
 												\
 	static struct sam_sdmmc_data sdmmc_##N##_data = {};					\
 												\
-	DEVICE_DT_INST_DEFINE(N, &sam_sdmmc_init, NULL, &sdmmc_##N##_data, &sdmmc_##N##_config,	\
+	DEVICE_DT_INST_DEFINE(N, sam_sdmmc_init, NULL, &sdmmc_##N##_data, &sdmmc_##N##_config,	\
 			      POST_KERNEL, CONFIG_SDHC_INIT_PRIORITY, &sdmmc_api);		\
 												\
 	static void sdmmc_##N##_irq_config_func(const struct device *dev)			\

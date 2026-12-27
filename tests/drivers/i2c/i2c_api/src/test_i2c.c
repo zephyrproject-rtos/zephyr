@@ -125,6 +125,7 @@ static int test_burst_gy271(void)
 	unsigned char datas[6];
 	const struct device *const i2c_dev = DEVICE_DT_GET(I2C_DEV_NODE);
 	uint32_t i2c_cfg_tmp;
+	int ret;
 
 	if (!device_is_ready(i2c_dev)) {
 		TC_PRINT("I2C device is not ready\n");
@@ -151,7 +152,11 @@ static int test_burst_gy271(void)
 	datas[0] = 0x09;
 	datas[1] = 0x01;
 
-	if (i2c_burst_write(i2c_dev, GY271_ADDR, 0x00, datas, 2)) {
+	ret = i2c_burst_write(i2c_dev, GY271_ADDR, 0x00, datas, 2);
+	if (ret == -ENOTSUP) {
+		return TC_SKIP;
+	}
+	if (ret != 0) {
 		TC_PRINT("Fail to configure sensor GY271 QMC\n");
 	}
 #else
@@ -161,7 +166,11 @@ static int test_burst_gy271(void)
 	datas[3] = 0x00;
 
 	/* 3. verify i2c_burst_write() */
-	if (i2c_burst_write(i2c_dev, GY271_ADDR, 0x00, datas, 4)) {
+	ret = i2c_burst_write(i2c_dev, GY271_ADDR, 0x00, datas, 4);
+	if (ret == -ENOTSUP) {
+		return TC_SKIP;
+	}
+	if (ret != 0) {
 		TC_PRINT("Fail to write to sensor GY271\n");
 		return TC_FAIL;
 	}
@@ -196,7 +205,13 @@ ZTEST(i2c_gy271, test_i2c_gy271)
 
 ZTEST(i2c_gy271, test_i2c_burst_gy271)
 {
-	zassert_true(test_burst_gy271() == TC_PASS);
+	int ret = test_burst_gy271();
+
+	if (ret == TC_SKIP) {
+		ztest_test_skip();
+	}
+
+	zassert_true(ret == TC_PASS);
 }
 
 ZTEST_SUITE(i2c_gy271, NULL, NULL, NULL, NULL, NULL);

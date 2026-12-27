@@ -228,6 +228,7 @@ static int sdmmc_spi_read_cxd(struct sd_card *card, uint32_t opcode, uint32_t *c
 	ret = sdhc_request(card->sdhc, &cmd, &data);
 	if (ret) {
 		LOG_DBG("CMD%d failed: %d", opcode, ret);
+		return ret;
 	}
 	/* Swap endianness of CXD */
 	for (i = 0; i < 4; i++) {

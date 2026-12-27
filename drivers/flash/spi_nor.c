@@ -1195,9 +1195,24 @@ static int spi_nor_sfdp_read(const struct device *dev, off_t addr,
 
 #endif /* CONFIG_FLASH_JESD216_API || CONFIG_SPI_NOR_SFDP_RUNTIME */
 
+/* Must not take a device runtime PM reference, as it is called from the PM action handler. */
+static int read_jedec_id(const struct device *dev, uint8_t *id)
+{
+	int ret;
+
+	acquire_device(dev);
+	ret = spi_nor_cmd_read(dev, SPI_NOR_CMD_RDID, id, SPI_NOR_MAX_ID_LEN);
+	release_device(dev);
+
+	return ret;
+}
+
+#if defined(CONFIG_FLASH_JESD216_API)
 static int spi_nor_read_jedec_id(const struct device *dev,
 				 uint8_t *id)
 {
+	int ret;
+
 	if (id == NULL) {
 		return -EINVAL;
 	}
@@ -1206,16 +1221,13 @@ static int spi_nor_read_jedec_id(const struct device *dev,
 		return -EIO;
 	}
 
-	acquire_device(dev);
-
-	int ret = spi_nor_cmd_read(dev, SPI_NOR_CMD_RDID, id, SPI_NOR_MAX_ID_LEN);
-
-	release_device(dev);
+	ret = read_jedec_id(dev, id);
 
 	(void)pm_device_runtime_put_async(dev, K_MSEC(ACTIVE_DWELL_MS));
 
 	return ret;
 }
+#endif /* CONFIG_FLASH_JESD216_API */
 
 /* Put the device into the appropriate address mode, if supported.
  *
@@ -1605,7 +1617,7 @@ static int spi_nor_configure(const struct device *dev)
 	 * connectivity by reading the JEDEC ID.
 	 */
 
-	rc = spi_nor_read_jedec_id(dev, jedec_id);
+	rc = read_jedec_id(dev, jedec_id);
 	if (rc != 0) {
 		LOG_ERR("JEDEC ID read failed: %d", rc);
 		return -ENODEV;

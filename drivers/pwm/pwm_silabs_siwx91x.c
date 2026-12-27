@@ -16,6 +16,7 @@
 #include <zephyr/pm/device.h>
 #include <zephyr/pm/device_runtime.h>
 #include <zephyr/types.h>
+#include <sl_wiseconnect_config.h>
 #include "sl_si91x_pwm.h"
 
 #define DT_DRV_COMPAT silabs_siwx91x_pwm

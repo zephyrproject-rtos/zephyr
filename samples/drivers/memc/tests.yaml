@@ -4,7 +4,7 @@ sample:
 common:
   tags: memc
   harness: console
-  harness_config:
+  harness_config: &common_harness_cfg
     type: one_line
     regex:
       - "Read data matches written data"
@@ -22,12 +22,19 @@ tests:
       - apollo3p_evb
       - apollo510_evb
     platform_exclude:
-      - stm32h7s78_dk
       - b_u585i_iot02a
+      - nrf7120dk/nrf7120/cpuapp
+      - nrf7120dk/nrf7120e/cpuapp
+      - stm32h7s78_dk
   sample.drivers.memc.nrf_mspi:
     tags: mspi
     filter: dt_alias_exists("psram0")
-    build_only: true
+    harness_config:
+      <<: *common_harness_cfg
+      fixture: external_flash
+    platform_allow:
+      - nrf7120dk/nrf7120/cpuapp
+      - nrf7120dk/nrf7120e/cpuapp
     integration_platforms:
       - nrf7120dk/nrf7120/cpuapp
   sample.drivers.memc.silabs_qspi:

@@ -223,7 +223,8 @@ static bool mspm0_lcd_write_symbol(const struct device *dev, uint8_t ch)
 	const uint16_t cols = cfg->panel_config.capabilities.columns;
 	uint8_t gap;
 
-	if (data->cursor_x == 0) {
+	/* No gap before the first column or after the last one. */
+	if (data->cursor_x == 0 || data->cursor_x >= (int16_t)cols) {
 		return false;
 	}
 

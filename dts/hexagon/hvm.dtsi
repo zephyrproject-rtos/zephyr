@@ -1,0 +1,33 @@
+/*
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* What every HVM guest sees: the vIRQ controller and the HVM timer */
+
+#include <zephyr/dt-bindings/interrupt-controller/qcom-hvm-pic.h>
+
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	soc {
+		ranges;
+		#address-cells = <1>;
+		#size-cells = <1>;
+		interrupt-parent = <&intc>;
+
+		intc: interrupt-controller {
+			compatible = "qcom,hvm-pic";
+			interrupt-controller;
+			#interrupt-cells = <2>;
+			#address-cells = <1>;
+		};
+
+		timer {
+			compatible = "qcom,hvm-timer";
+			interrupts = <HVM_IRQ_TIMER 0>;
+		};
+	};
+};

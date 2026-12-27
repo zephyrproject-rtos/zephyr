@@ -16,8 +16,8 @@
 		/delete-property/ zephyr,flash;
 	};
 
-	ddr: memory@80000000 {
-		reg = <0x80000000 DT_SIZE_M(4)>;
+	ddr: memory@90000000 {
+		reg = <0x90000000 DT_SIZE_M(4)>;
 		device_type = "memory";
 	};
 };

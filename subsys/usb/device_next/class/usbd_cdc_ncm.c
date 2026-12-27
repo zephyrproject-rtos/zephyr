@@ -421,6 +421,14 @@ static int verify_nth16(struct cdc_ncm_eth_data *const data,
 		return -EINVAL;
 	}
 
+	/* The whole datagram pointer table must be within the received data */
+	if (sys_le16_to_cpu(nthdr16->wNdpIndex) + sys_le16_to_cpu(ndphdr16->wLength) > len) {
+		LOG_DBG("DROP: %s end %d (%d)", "ndp16",
+			sys_le16_to_cpu(nthdr16->wNdpIndex) + sys_le16_to_cpu(ndphdr16->wLength),
+			len);
+		return -EINVAL;
+	}
+
 	if ((sys_le32_to_cpu(ndphdr16->dwSignature) != NDP16_SIGNATURE_NCM0) &&
 	    (sys_le32_to_cpu(ndphdr16->dwSignature) != NDP16_SIGNATURE_NCM1)) {
 		LOG_DBG("DROP: %s signature 0x%04x", "ndp16",

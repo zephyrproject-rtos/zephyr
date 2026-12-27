@@ -413,9 +413,15 @@ static void free_ext_record(struct dns_sd_rec *rec)
 	}
 }
 
+extern void mdns_test_reset_rate_limit(void);
+extern void mdns_test_fail_next_send(void);
+
 static void before(void *d)
 {
 	ARG_UNUSED(d);
+
+	/* Tests send the same queries: each starts with no answer sent */
+	mdns_test_reset_rate_limit();
 
 	/* Re-register every time: a test may unregister the records */
 	zassert_ok(mdns_responder_set_ext_records(records, EXT_RECORDS_NUM),
@@ -625,7 +631,10 @@ ZTEST(test_mdns_responder, test_external_records)
 	/* Remove record from the middle */
 	free_ext_record(records[1]);
 
-	/* Repeat service type enumeration */
+	/* Repeat service type enumeration: the records that stay are answered
+	 * again only once the answers sent less than a second ago are forgotten
+	 */
+	mdns_test_reset_rate_limit();
 	send_msg(dns_sd_service_enumeration_query, sizeof(dns_sd_service_enumeration_query));
 
 	/* Expect 3 packets */
@@ -677,6 +686,9 @@ ZTEST(test_mdns_responder, test_external_records_clear)
 	zassert_ok(mdns_responder_set_ext_records(records, EXT_RECORDS_NUM),
 		   "Failed to register the external records");
 
+	/* The static service was answered less than a second ago */
+	mdns_test_reset_rate_limit();
+
 	send_msg(dns_sd_service_enumeration_query, sizeof(dns_sd_service_enumeration_query));
 
 	for (int i = 0; i < 2; ++i) {
@@ -688,6 +700,92 @@ ZTEST(test_mdns_responder, test_external_records_clear)
 				     sizeof(payload_foo_udp_local));
 	check_service_type_enum_resp(response_pkts[2], payload_foo_tcp_local,
 				     sizeof(payload_foo_tcp_local));
+}
+
+struct ext_record_walk {
+	const struct dns_sd_rec *seen[EXT_RECORDS_NUM + 1];
+	int count;
+};
+
+static void collect_ext_record(const struct dns_sd_rec *record, void *user_data)
+{
+	struct ext_record_walk *walk = user_data;
+
+	if ((size_t)walk->count < ARRAY_SIZE(walk->seen)) {
+		walk->seen[walk->count] = record;
+	}
+
+	walk->count++;
+}
+
+/* mdns_responder_foreach_ext_record() visits every registered record once, in
+ * the order of the array, and none once they are unregistered.
+ */
+ZTEST(test_mdns_responder, test_foreach_ext_record)
+{
+	struct ext_record_walk walk = {0};
+
+	zassert_equal(mdns_responder_foreach_ext_record(NULL, &walk), -EINVAL,
+		      "A NULL callback must be rejected");
+
+	zassert_equal(mdns_responder_foreach_ext_record(collect_ext_record, &walk), EXT_RECORDS_NUM,
+		      "Wrong number of records reported");
+	zassert_equal(walk.count, EXT_RECORDS_NUM, "Callback not called once per record");
+
+	for (int i = 0; i < EXT_RECORDS_NUM; ++i) {
+		zassert_equal_ptr(walk.seen[i], &records[i], "Record %d out of order", i);
+	}
+
+	zassert_ok(mdns_responder_set_ext_records(NULL, 0),
+		   "Failed to unregister the external records");
+
+	walk = (struct ext_record_walk){0};
+
+	zassert_equal(mdns_responder_foreach_ext_record(collect_ext_record, &walk), 0,
+		      "Records reported after unregistering them");
+	zassert_equal(walk.count, 0, "Callback called with no records registered");
+}
+
+struct ext_record_replace_walk {
+	struct ext_record_walk walk;
+	bool replaced;
+};
+
+static void replace_ext_records(const struct dns_sd_rec *record, void *user_data)
+{
+	struct ext_record_replace_walk *replace = user_data;
+
+	collect_ext_record(record, &replace->walk);
+
+	if (!replace->replaced) {
+		replace->replaced = true;
+		zassert_ok(mdns_responder_set_ext_records(&records[EXT_RECORDS_NUM - 1], 1),
+			   "Failed to replace the external records from the callback");
+	}
+}
+
+/* A callback that replaces the records despite the documentation (the lock is
+ * recursive, so it doesn't deadlock) leaves the walk on the array it started
+ * with, and the next walk sees the new one.
+ */
+ZTEST(test_mdns_responder, test_foreach_ext_record_replaced_by_callback)
+{
+	struct ext_record_replace_walk replace = {0};
+	struct ext_record_walk walk = {0};
+
+	zassert_equal(mdns_responder_foreach_ext_record(replace_ext_records, &replace),
+		      EXT_RECORDS_NUM, "Wrong number of records reported");
+	zassert_equal(replace.walk.count, EXT_RECORDS_NUM, "Callback not called once per record");
+
+	for (int i = 0; i < EXT_RECORDS_NUM; ++i) {
+		zassert_equal_ptr(replace.walk.seen[i], &records[i],
+				  "Record %d not from the array the walk started with", i);
+	}
+
+	zassert_equal(mdns_responder_foreach_ext_record(collect_ext_record, &walk), 1,
+		      "Wrong number of records after the replacement");
+	zassert_equal_ptr(walk.seen[0], &records[EXT_RECORDS_NUM - 1],
+			  "The replacement isn't the registered array");
 }
 
 static void skip_labels(struct net_pkt *pkt)
@@ -993,6 +1091,307 @@ ZTEST(test_mdns_responder, test_legacy_unicast_query)
 		     "knows nothing of multicast DNS", net_ntohl(resp_record.ttl));
 }
 
+/* RFC 6762 6.7 and 10.2: an answer to a legacy unicast query for a DNS-SD name
+ * repeats the query's identifier and question, and none of its records carries
+ * the cache flush bit or lives longer than ten seconds, just as for the
+ * hostname. The query's question is its bytes after the header.
+ */
+static void check_legacy_dns_sd_resp(const uint8_t *query, size_t query_len, uint16_t ancount,
+				     uint16_t arcount)
+{
+	const size_t question_len = query_len - sizeof(struct dns_header);
+	struct dns_header resp_header;
+	struct dns_rr resp_record;
+	uint8_t question[64];
+	struct net_pkt *pkt;
+
+	zassert_true(question_len <= sizeof(question), "Question too long for the test");
+
+	send_msg_from_port(query, query_len, 45678);
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Did not receive a response");
+
+	pkt = response_pkts[0];
+	net_pkt_cursor_init(pkt);
+	net_pkt_set_overwrite(pkt, true);
+	zassert_ok(net_pkt_skip(pkt, NET_IPV6UDPH_LEN), "net_pkt skip failed");
+
+	zassert_ok(net_pkt_read(pkt, &resp_header, sizeof(resp_header)), "net_pkt read failed");
+	zassert_mem_equal(&resp_header.id, query, sizeof(resp_header.id),
+			  "Answer does not repeat the identifier");
+	zassert_equal(net_ntohs(resp_header.qdcount), 1, "Answer does not repeat the question");
+	zassert_equal(net_ntohs(resp_header.ancount), ancount, "Invalid answer count");
+	zassert_equal(net_ntohs(resp_header.arcount), arcount, "Invalid additional record count");
+
+	zassert_ok(net_pkt_read(pkt, question, question_len), "net_pkt read failed");
+	zassert_mem_equal(question, &query[sizeof(resp_header)], question_len,
+			  "Repeated question differs from the query's");
+
+	for (int i = 0; i < ancount + arcount; i++) {
+		skip_labels(pkt);
+		zassert_ok(net_pkt_read(pkt, &resp_record, sizeof(resp_record)),
+			   "net_pkt read failed");
+		zassert_equal(net_ntohs(resp_record.class_), DNS_CLASS_IN,
+			      "Record %d of type %u has class 0x%04x", i,
+			      net_ntohs(resp_record.type), net_ntohs(resp_record.class_));
+		zassert_true(net_ntohl(resp_record.ttl) <= 10, "Record %d of type %u has TTL %u", i,
+			     net_ntohs(resp_record.type), net_ntohl(resp_record.ttl));
+		zassert_ok(net_pkt_skip(pkt, net_ntohs(resp_record.rdlength)),
+			   "net_pkt skip failed");
+	}
+}
+
+ZTEST(test_mdns_responder, test_legacy_dns_sd_ptr_query)
+{
+	static const uint8_t query[] = {
+		/* Header, with an identifier the answer has to repeat */
+		0x51, 0x7e, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		/* _foo._udp.local */
+		0x04, 0x5f, 0x66, 0x6f, 0x6f, 0x04, 0x5f, 0x75, 0x64, 0x70, 0x05, 0x6c,
+		0x6f, 0x63, 0x61, 0x6c, 0x00,
+		/* PTR record */
+		0x00, 0x0c, 0x00, 0x01,
+	};
+
+	/* PTR, with TXT, SRV and two AAAA as additional records */
+	check_legacy_dns_sd_resp(query, sizeof(query), 1U, 4U);
+}
+
+ZTEST(test_mdns_responder, test_legacy_dns_sd_srv_query)
+{
+	static const uint8_t query[] = {
+		/* Header, with an identifier the answer has to repeat */
+		0x51, 0x7f, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		/* zephyr._foo._udp.local */
+		0x06, 0x7a, 0x65, 0x70, 0x68, 0x79, 0x72,
+		0x04, 0x5f, 0x66, 0x6f, 0x6f,
+		0x04, 0x5f, 0x75, 0x64, 0x70,
+		0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00,
+		/* SRV record */
+		0x00, 0x21, 0x00, 0x01,
+	};
+
+	/* SRV, with two AAAA as additional records */
+	check_legacy_dns_sd_resp(query, sizeof(query), 1U, 2U);
+}
+
+ZTEST(test_mdns_responder, test_legacy_dns_sd_txt_query)
+{
+	static const uint8_t query[] = {
+		/* Header, with an identifier the answer has to repeat */
+		0x51, 0x80, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		/* zephyr._foo._udp.local */
+		0x06, 0x7a, 0x65, 0x70, 0x68, 0x79, 0x72,
+		0x04, 0x5f, 0x66, 0x6f, 0x6f,
+		0x04, 0x5f, 0x75, 0x64, 0x70,
+		0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00,
+		/* TXT record */
+		0x00, 0x10, 0x00, 0x01,
+	};
+
+	check_legacy_dns_sd_resp(query, sizeof(query), 1U, 0U);
+}
+
+ZTEST(test_mdns_responder, test_legacy_dns_sd_service_type_enum)
+{
+	static const uint8_t query[] = {
+		/* Header, with an identifier the answer has to repeat */
+		0x51, 0x81, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		/* _services._dns-sd._udp.local */
+		0x09, 0x5f, 0x73, 0x65, 0x72, 0x76, 0x69, 0x63, 0x65, 0x73,
+		0x07, 0x5f, 0x64, 0x6e, 0x73, 0x2d, 0x73, 0x64,
+		0x04, 0x5f, 0x75, 0x64, 0x70,
+		0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00,
+		/* PTR record */
+		0x00, 0x0c, 0x00, 0x01,
+	};
+
+	/* The first service type, one answer per packet */
+	check_legacy_dns_sd_resp(query, sizeof(query), 1U, 0U);
+}
+
+/* zephyr.local, AAAA */
+static const uint8_t rate_limit_query[] = {
+	/* Header */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* zephyr.local */
+	0x06, 0x7a, 0x65, 0x70, 0x68, 0x79, 0x72, 0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00,
+	/* AAAA record */
+	0x00, 0x1c, 0x00, 0x01
+};
+
+/* _foo._udp.local, PTR */
+static const uint8_t rate_limit_other_query[] = {
+	/* Header */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* _foo._udp.local */
+	0x04, 0x5f, 0x66, 0x6f, 0x6f, 0x04, 0x5f, 0x75, 0x64, 0x70, 0x05, 0x6c,
+	0x6f, 0x63, 0x61, 0x6c, 0x00,
+	/* PTR record */
+	0x00, 0x0c, 0x00, 0x01
+};
+
+/* RFC 6762 section 6: an answer is multicast on an interface at most once a
+ * second, so a query asked again within the second, here or by another host,
+ * gets no second copy; a different question still gets its answer.
+ */
+ZTEST(test_mdns_responder, test_rate_limit_multicast_answer)
+{
+	int res;
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "First query not answered");
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	res = k_sem_take(&wait_data, RESPONSE_TIMEOUT);
+	if (CONFIG_MDNS_RESPONDER_RATE_LIMIT_SIZE > 0) {
+		zassert_equal(res, -EAGAIN, "Same answer multicast twice within a second");
+	} else {
+		zassert_ok(res, "Without the limit, every query is answered");
+	}
+
+	send_msg(rate_limit_other_query, sizeof(rate_limit_other_query));
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Another question not answered");
+
+	/* More than a second after the first answer, with the two waits above */
+	k_sleep(K_MSEC(1000));
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT),
+		   "Query not answered again after a second");
+}
+
+/* The answer to a legacy query goes back to the querier alone, which saw no
+ * earlier answer: the limit doesn't apply to it.
+ */
+ZTEST(test_mdns_responder, test_rate_limit_spares_legacy_queries)
+{
+	for (int i = 0; i < 2; i++) {
+		send_msg_from_port(rate_limit_query, sizeof(rate_limit_query), 45678);
+		zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Legacy query %d not answered",
+			   i + 1);
+	}
+}
+
+/* A probe for zephyr.local: a query with records in its authority section */
+static const uint8_t rate_limit_probe[] = {
+	/* Header, NSCOUNT = 1 */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
+	/* zephyr.local */
+	0x06, 0x7a, 0x65, 0x70, 0x68, 0x79, 0x72, 0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00,
+	/* AAAA record, unicast response (a real probe asks for ANY,
+	 * which the responder doesn't answer)
+	 */
+	0x00, 0x1c, 0x80, 0x01,
+	/* Authority: zephyr.local (a pointer to the question), AAAA, the
+	 * address the prober wants
+	 */
+	0xc0, 0x0c, 0x00, 0x1c, 0x00, 0x01, 0x00, 0x00, 0x00, 0x78, 0x00, 0x10,
+	0x20, 0x01, 0x0d, 0xb8, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x99,
+};
+
+/* RFC 6762 section 6: an answer to a probe (a query with records in its
+ * authority section) defends a name, and may be multicast 250 ms after the
+ * same answer, not a second. It counts as multicast like any other.
+ */
+ZTEST(test_mdns_responder, test_rate_limit_probe_answer)
+{
+	const bool limited = CONFIG_MDNS_RESPONDER_RATE_LIMIT_SIZE > 0;
+	int res;
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Query not answered");
+
+	send_msg(rate_limit_probe, sizeof(rate_limit_probe));
+	res = k_sem_take(&wait_data, RESPONSE_TIMEOUT);
+	if (limited) {
+		zassert_equal(res, -EAGAIN, "Probe answered within 250 ms of the same answer");
+	} else {
+		zassert_ok(res, "Without the limit, every probe is answered");
+	}
+
+	/* More than 250 ms after the answer, with the wait above */
+	k_sleep(K_MSEC(50));
+
+	send_msg(rate_limit_probe, sizeof(rate_limit_probe));
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Probe not answered after 250 ms");
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	res = k_sem_take(&wait_data, RESPONSE_TIMEOUT);
+	if (limited) {
+		zassert_equal(res, -EAGAIN, "Query answered within a second of the probe's answer");
+	} else {
+		zassert_ok(res, "Without the limit, every query is answered");
+	}
+}
+
+/* An answer whose send fails doesn't count as multicast, and doesn't erase
+ * the same answer's earlier multicast either: here a probe's answer, allowed
+ * 250 ms after the query's, fails, and the query's answer still holds back the
+ * next copy of the query for the rest of its second.
+ */
+ZTEST(test_mdns_responder, test_rate_limit_failed_send)
+{
+	const bool limited = CONFIG_MDNS_RESPONDER_RATE_LIMIT_SIZE > 0;
+	int res;
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Query not answered");
+
+	/* More than 250 ms after the answer, so the probe's answer is allowed */
+	k_sleep(K_MSEC(300));
+
+	mdns_test_fail_next_send();
+	send_msg(rate_limit_probe, sizeof(rate_limit_probe));
+	zassert_equal(k_sem_take(&wait_data, RESPONSE_TIMEOUT), -EAGAIN,
+		      "The probe's answer went out although its send failed");
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	res = k_sem_take(&wait_data, RESPONSE_TIMEOUT);
+	if (limited) {
+		zassert_equal(res, -EAGAIN,
+			      "Query answered within a second of the first answer, which the "
+			      "failed send erased");
+	} else {
+		zassert_ok(res, "Without the limit, every query is answered");
+	}
+
+	/* More than a second after the first answer, with the waits above */
+	k_sleep(K_MSEC(300));
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT),
+		   "Query not answered again after a second");
+}
+
+/* In a table of one entry, an answer that finds no entry of its own evicts the
+ * only one. If its send fails, the evicted answer is remembered again, and the
+ * failed one leaves nothing behind.
+ */
+ZTEST(test_mdns_responder, test_rate_limit_failed_send_evicts)
+{
+	if (CONFIG_MDNS_RESPONDER_RATE_LIMIT_SIZE != 1) {
+		ztest_test_skip();
+	}
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Query not answered");
+
+	mdns_test_fail_next_send();
+	send_msg(rate_limit_other_query, sizeof(rate_limit_other_query));
+	zassert_equal(k_sem_take(&wait_data, RESPONSE_TIMEOUT), -EAGAIN,
+		      "The other answer went out although its send failed");
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	zassert_equal(k_sem_take(&wait_data, RESPONSE_TIMEOUT), -EAGAIN,
+		      "Query answered again within a second: the failed send erased the "
+		      "answer it evicted");
+
+	send_msg(rate_limit_other_query, sizeof(rate_limit_other_query));
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT),
+		   "Other question not answered after its failed send");
+}
+
 static void check_basic_dns_sd_query_resp(struct net_pkt *pkt)
 {
 	struct dns_header resp_header;
@@ -1265,6 +1664,9 @@ static bool responder_answers_query(void)
 	while (k_sem_take(&wait_data, K_NO_WAIT) == 0) {
 		/* drain stale responses */
 	}
+
+	/* The same query again within a second would get no answer */
+	mdns_test_reset_rate_limit();
 
 	send_msg(recovery_probe_query, sizeof(recovery_probe_query));
 

@@ -2067,6 +2067,61 @@ static void l2cap_br_get_info(struct bt_l2cap_br *l2cap, uint16_t info_type)
 	l2cap_br_chan_send_req(&l2cap->chan, buf, L2CAP_BR_INFO_TIMEOUT);
 }
 
+#if defined(CONFIG_BT_L2CAP_LOG_LEVEL_DBG)
+static void bt_l2cap_br_chan_set_state_debug(struct bt_l2cap_chan *chan,
+					     bt_l2cap_chan_state_t state, const char *func,
+					     int line)
+{
+	struct bt_l2cap_br_chan *br_chan;
+
+	br_chan = BR_CHAN(chan);
+
+	LOG_DBG("chan %p psm 0x%04x %s -> %s", chan, br_chan->psm,
+		bt_l2cap_chan_state_str(br_chan->state), bt_l2cap_chan_state_str(state));
+
+	/* check transitions validness */
+	switch (state) {
+	case BT_L2CAP_DISCONNECTED:
+		/* regardless of old state always allows this state */
+		break;
+	case BT_L2CAP_CONNECTING:
+		if (br_chan->state != BT_L2CAP_DISCONNECTED) {
+			LOG_WRN("%s()%d: invalid transition", func, line);
+		}
+		break;
+	case BT_L2CAP_CONFIG:
+		if (br_chan->state != BT_L2CAP_CONNECTING) {
+			LOG_WRN("%s()%d: invalid transition", func, line);
+		}
+		break;
+	case BT_L2CAP_CONNECTED:
+		if (br_chan->state != BT_L2CAP_CONFIG &&
+		    br_chan->state != BT_L2CAP_CONNECTING) {
+			LOG_WRN("%s()%d: invalid transition", func, line);
+		}
+		break;
+	case BT_L2CAP_DISCONNECTING:
+		if (br_chan->state != BT_L2CAP_CONFIG && br_chan->state != BT_L2CAP_CONNECTED) {
+			LOG_WRN("%s()%d: invalid transition", func, line);
+		}
+		break;
+	default:
+		LOG_ERR("%s()%d: unknown (%u) state was set", func, line, state);
+		return;
+	}
+
+	br_chan->state = state;
+}
+
+#define bt_l2cap_br_chan_set_state(_chan, _state) \
+	bt_l2cap_br_chan_set_state_debug(_chan, _state, __func__, __LINE__)
+#else
+static void bt_l2cap_br_chan_set_state(struct bt_l2cap_chan *chan, bt_l2cap_chan_state_t state)
+{
+	BR_CHAN(chan)->state = state;
+}
+#endif /* CONFIG_BT_L2CAP_LOG_LEVEL_DBG */
+
 static void connect_fixed_channel(struct bt_l2cap_br_chan *chan)
 {
 	if (atomic_test_and_set_bit(chan->flags, L2CAP_FLAG_FIXED_CONNECTED)) {
@@ -3006,58 +3061,6 @@ static void l2cap_br_conn_req_reply(struct bt_l2cap_br *l2cap, struct bt_l2cap_c
 			       BR_CHAN(chan)->ident, result);
 	BR_CHAN(chan)->ident = 0U;
 }
-
-#if defined(CONFIG_BT_L2CAP_DYNAMIC_CHANNEL) && defined(CONFIG_BT_L2CAP_LOG_LEVEL_DBG)
-void bt_l2cap_br_chan_set_state_debug(struct bt_l2cap_chan *chan, bt_l2cap_chan_state_t state,
-				      const char *func, int line)
-{
-	struct bt_l2cap_br_chan *br_chan;
-
-	br_chan = BR_CHAN(chan);
-
-	LOG_DBG("chan %p psm 0x%04x %s -> %s", chan, br_chan->psm,
-		bt_l2cap_chan_state_str(br_chan->state), bt_l2cap_chan_state_str(state));
-
-	/* check transitions validness */
-	switch (state) {
-	case BT_L2CAP_DISCONNECTED:
-		/* regardless of old state always allows this state */
-		break;
-	case BT_L2CAP_CONNECTING:
-		if (br_chan->state != BT_L2CAP_DISCONNECTED) {
-			LOG_WRN("%s()%d: invalid transition", func, line);
-		}
-		break;
-	case BT_L2CAP_CONFIG:
-		if (br_chan->state != BT_L2CAP_CONNECTING) {
-			LOG_WRN("%s()%d: invalid transition", func, line);
-		}
-		break;
-	case BT_L2CAP_CONNECTED:
-		if (br_chan->state != BT_L2CAP_CONFIG &&
-		    br_chan->state != BT_L2CAP_CONNECTING) {
-			LOG_WRN("%s()%d: invalid transition", func, line);
-		}
-		break;
-	case BT_L2CAP_DISCONNECTING:
-		if (br_chan->state != BT_L2CAP_CONFIG &&
-		    br_chan->state != BT_L2CAP_CONNECTED) {
-			LOG_WRN("%s()%d: invalid transition", func, line);
-		}
-		break;
-	default:
-		LOG_ERR("%s()%d: unknown (%u) state was set", func, line, state);
-		return;
-	}
-
-	br_chan->state = state;
-}
-#else
-void bt_l2cap_br_chan_set_state(struct bt_l2cap_chan *chan, bt_l2cap_chan_state_t state)
-{
-	BR_CHAN(chan)->state = state;
-}
-#endif /* CONFIG_BT_L2CAP_LOG_LEVEL_DBG && CONFIG_BT_L2CAP_DYNAMIC_CHANNEL*/
 
 void bt_l2cap_br_chan_del(struct bt_l2cap_chan *chan)
 {

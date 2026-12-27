@@ -126,6 +126,6 @@ void nrf_802154_spinel_response_notifier_property_notify(spinel_prop_key_t prope
 		k_sem_give(&notify_sem);
 	} else {
 		/* TODO: Determine if this is an error condition. */
-		NRF_802154_SPINEL_LOG_RAW("Received property that noone is waiting for\n");
+		NRF_802154_SPINEL_LOG_RAW("Received property that no one is waiting for\n");
 	}
 }

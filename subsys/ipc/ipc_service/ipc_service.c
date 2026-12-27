@@ -190,7 +190,7 @@ int ipc_service_get_tx_buffer_size(struct ipc_ept *ept)
 	}
 
 	if (!backend->get_tx_buffer_size) {
-		LOG_ERR("No-copy feature not available");
+		LOG_DBG("TX buffer size query not supported by backend");
 		return -EIO;
 	}
 

@@ -181,11 +181,15 @@ int bt_le_scan_set_enable(uint8_t enable)
 	return 0;
 }
 
-void bt_hci_le_enh_conn_complete(struct bt_hci_evt_le_enh_conn_complete *evt,
-				 const struct bt_le_ext_adv *ext_adv)
+struct bt_conn *bt_hci_le_enh_conn_complete(struct bt_hci_evt_le_enh_conn_complete *evt,
+					    const struct bt_le_ext_adv *ext_adv,
+					    uint8_t cached_disconnect_reason)
 {
 	ARG_UNUSED(evt);
 	ARG_UNUSED(ext_adv);
+	ARG_UNUSED(cached_disconnect_reason);
+
+	return NULL;
 }
 
 struct bt_conn *bt_conn_add_le(uint8_t id, const bt_addr_le_t *peer)
@@ -242,6 +246,13 @@ int k_work_reschedule(struct k_work_delayable *dwork, k_timeout_t delay)
 }
 
 int k_work_cancel_delayable(struct k_work_delayable *dwork)
+{
+	ARG_UNUSED(dwork);
+
+	return 0;
+}
+
+int k_work_delayable_busy_get(const struct k_work_delayable *dwork)
 {
 	ARG_UNUSED(dwork);
 

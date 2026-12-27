@@ -24,6 +24,10 @@ tests:
     extra_configs:
       - CONFIG_SOC_FAMILY_ESPRESSIF_SPIRAM_SPEED_80M=y
       - CONFIG_SOC_FAMILY_ESPRESSIF_SPIRAM_MODE_OCT=y
+  sample.boards.espressif.spiram.octal_250m:
+    platform_allow: esp32s31_function_coreboard/esp32s31/hpcore
+    extra_configs:
+      - CONFIG_SOC_FAMILY_ESPRESSIF_SPIRAM_SPEED_250M=y
   sample.boards.espressif.spiram.octal_flash:
     platform_allow: esp32s3_devkitc/esp32s3/procpu
     build_only: true

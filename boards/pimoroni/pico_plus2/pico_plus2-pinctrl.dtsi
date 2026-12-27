@@ -36,6 +36,12 @@
 		};
 	};
 
+	qmi_cs1_default: qmi_cs1_default {
+		group1 {
+			pinmux = <XIP_CS1_P47>;
+		};
+	};
+
 	pwm_ch4b_default: pwm_ch4b_default {
 		group1 {
 			pinmux = <PWM_4B_P25>;

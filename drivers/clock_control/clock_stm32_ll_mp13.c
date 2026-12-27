@@ -50,6 +50,7 @@ int enabled_clock(uint32_t src_clk)
 	    (src_clk == STM32_SRC_PCLK4) ||
 	    (src_clk == STM32_SRC_PCLK5) ||
 	    (src_clk == STM32_SRC_PCLK6) ||
+	    (src_clk == STM32_SRC_HCLK2) ||
 	    (src_clk == STM32_SRC_HCLK6)) {
 		return 0;
 	}
@@ -259,6 +260,7 @@ static bool source_is_ready(uint32_t src)
 		case STM32_SRC_PCLK4:
 		case STM32_SRC_PCLK5:
 		case STM32_SRC_PCLK6:
+		case STM32_SRC_HCLK2:
 		case STM32_SRC_HCLK6:
 			/* Bus and timer group clocks run as long as the system does */
 			ready = true;
@@ -310,6 +312,9 @@ static uint32_t get_bus_rate(uint32_t src)
 		break;
 	case STM32_SRC_PCLK6:
 		rate = clocks.PCLK6_Frequency;
+		break;
+	case STM32_SRC_HCLK2:
+		rate = clocks.HCLK2_Frequency;
 		break;
 	case STM32_SRC_HCLK6:
 		rate = clocks.HCLK6_Frequency;
@@ -363,6 +368,7 @@ static int get_source_rate(uint32_t src, uint32_t *rate)
 		case STM32_SRC_PCLK4:
 		case STM32_SRC_PCLK5:
 		case STM32_SRC_PCLK6:
+		case STM32_SRC_HCLK2:
 		case STM32_SRC_HCLK6:
 			*rate = get_bus_rate(src);
 			break;
@@ -388,6 +394,15 @@ static int stm32_clock_control_get_subsys_rate(const struct device *dev,
 		/* The BSEC has no kernel clock, it runs on pclk5 */
 		if (pclken->enr == LL_APB5_GRP1_PERIPH_BSEC) {
 			*rate = get_bus_rate(STM32_SRC_PCLK5);
+		} else {
+			ret = -ENOTSUP;
+		}
+		break;
+	case STM32_CLOCK_BUS_AHB2:
+		/* The ADC bus interface runs on hclk2 */
+		if ((pclken->enr == LL_AHB2_GRP1_PERIPH_ADC1) ||
+		    (pclken->enr == LL_AHB2_GRP1_PERIPH_ADC2)) {
+			*rate = get_bus_rate(STM32_SRC_HCLK2);
 		} else {
 			ret = -ENOTSUP;
 		}

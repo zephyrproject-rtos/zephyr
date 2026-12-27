@@ -945,7 +945,12 @@ static int _api_dev_config(const struct device *dev,
 		}
 #endif
 
-		dev_data->baudr = dev_config->clock_frequency / cfg->freq;
+		/* Round the divider up so that SCK never exceeds the requested
+		 * frequency. SCKDV only holds even values (its LSB is fixed at 0).
+		 */
+		dev_data->baudr = ROUND_UP(DIV_ROUND_UP(dev_config->clock_frequency,
+							cfg->freq), 2);
+		dev_data->baudr = MIN(dev_data->baudr, 65534U);
 	}
 
 	if (param_mask & MSPI_DEVICE_CONFIG_DATA_RATE) {

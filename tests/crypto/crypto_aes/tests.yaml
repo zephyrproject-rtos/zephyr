@@ -14,6 +14,7 @@ tests:
       - esp32c3_devkitc
       - esp32c6_devkitc/esp32c6/hpcore
       - esp32h2_devkitm
+      - nucleo_g564re
       - nucleo_h753zi
       - nucleo_wba55cg
       - stm32mp135f_dk

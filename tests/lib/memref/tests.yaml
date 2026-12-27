@@ -1,0 +1,17 @@
+common:
+  tags: memref
+  integration_platforms:
+    - native_sim
+    - native_sim/native/64
+
+tests:
+  libraries.memref: {}
+  libraries.memref.no_assert:
+    build_only: true
+    extra_configs:
+      - CONFIG_ASSERT=n
+      - CONFIG_MEMREF_DEBUG=n
+  libraries.memref.minimal_ctrl_block:
+    extra_configs:
+      - CONFIG_MEMREF_DESTROY_CB=n
+      - CONFIG_MEMREF_DEBUG=n

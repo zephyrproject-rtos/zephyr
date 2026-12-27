@@ -173,13 +173,17 @@ static void bap_broadcast_source_test_suite_after(void *f)
 	int err;
 
 	if (fixture->source != NULL) {
-		err = bt_bap_broadcast_source_stop(fixture->source);
-		zassert_true(err == 0 || err == -EBADMSG || err == -EALREADY,
-			     "Unexpected error: %d", err);
+		bool can_delete;
 
-		err = bt_bap_broadcast_source_delete(fixture->source);
-		zassert_equal(0, err, "Unable to delete broadcast source: err %d", err);
-		fixture->source = NULL;
+		err = bt_bap_broadcast_source_stop(fixture->source);
+		can_delete = err == 0 || err == -EBADMSG || err == -EALREADY;
+		zassert_true(can_delete, "Unexpected error: %d", err);
+
+		if (can_delete) {
+			err = bt_bap_broadcast_source_delete(fixture->source);
+			zassert_equal(0, err, "Unable to delete broadcast source: err %d", err);
+			fixture->source = NULL;
+		}
 	}
 
 	param = fixture->param;

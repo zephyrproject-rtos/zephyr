@@ -598,8 +598,11 @@ static int rtc_mchp_set_alarm_time(const struct device *dev, uint16_t alarm_id, 
 		/* If the alarm mask is zero, turn off the alarm */
 		rtc_set_alarm_mask(cfg->regs, alarm_id, RTC_MCHP_ALARM_MASK_SEL_OFF);
 	} else {
-		/* Validate the provided RTC time */
-		if (rtc_utils_validate_rtc_time(timeptr, supported_mask) == false) {
+		set_mask = rtc_alarm_mask(alarm_mask);
+
+		/* Validate every field the hardware compares: all up to the highest enabled one */
+		if (rtc_utils_validate_rtc_time(timeptr, rtc_mask_from_alarm_msk(set_mask)) ==
+		    false) {
 			LOG_ERR("Invalid RTC time provided");
 			k_sem_give(&data->lock);
 			return -EINVAL;
@@ -617,8 +620,6 @@ static int rtc_mchp_set_alarm_time(const struct device *dev, uint16_t alarm_id, 
 		rtc_set_alarm_time(cfg->regs, alarm_id, &alarm_time);
 
 		/* Enable the interrupt for the specified alarm ID */
-		set_mask = rtc_alarm_mask(alarm_mask);
-
 		rtc_set_alarm_mask(cfg->regs, alarm_id, set_mask);
 
 		/* Enable the interrupt for the specified alarm ID */

@@ -874,7 +874,7 @@ static int ov5642_init(const struct device *dev)
 					VIDEO_BUS_TYPE_PARALLEL),		\
 	};									\
 										\
-	DEVICE_DT_INST_DEFINE(n, &ov5642_init, NULL, &ov5642_data_##n,		\
+	DEVICE_DT_INST_DEFINE(n, ov5642_init, NULL, &ov5642_data_##n,		\
 			&ov5642_cfg_##n,					\
 			POST_KERNEL, CONFIG_VIDEO_INIT_PRIORITY,		\
 			&ov5642_driver_api);					\

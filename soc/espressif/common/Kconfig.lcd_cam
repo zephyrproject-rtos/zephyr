@@ -11,7 +11,7 @@ configdefault VIDEO_BUFFER_SMH_ATTRIBUTE
 	default 2 if SOC_FAMILY_ESPRESSIF_SPIRAM
 
 configdefault VIDEO_BUFFER_POOL_ZEPHYR_REGION
-	default y
+	default y if SOC_FAMILY_ESPRESSIF_SPIRAM
 
 configdefault VIDEO_BUFFER_POOL_ZEPHYR_REGION_NAME
 	default ".ext_ram_noinit.video"

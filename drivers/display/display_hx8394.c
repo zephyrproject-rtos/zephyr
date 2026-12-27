@@ -9,6 +9,7 @@
 #include <zephyr/drivers/display.h>
 #include <zephyr/drivers/mipi_dsi.h>
 #include <zephyr/drivers/gpio.h>
+#include <zephyr/dt-bindings/mipi_dsi/mipi_dsi.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
@@ -472,8 +473,10 @@ static int hx8394_set_pixel_format(const struct device *dev,
 				    const pixel_format_t pixel_format)
 {
 	const struct hx8394_config *config = dev->config;
+	pixel_format_t current_fmt = config->pixel_format == MIPI_DSI_PIXFMT_RGB565 ?
+					PIXEL_FORMAT_RGB_565 : PIXEL_FORMAT_RGB_888;
 
-	if (pixel_format == config->pixel_format) {
+	if (pixel_format == current_fmt) {
 		return 0;
 	}
 	LOG_WRN("Pixel format change not implemented");
@@ -519,7 +522,8 @@ static void hx8394_get_capabilities(const struct device *dev,
 	capabilities->x_resolution = config->panel_width;
 	capabilities->y_resolution = config->panel_height;
 	capabilities->supported_pixel_formats = config->supported_pixel_formats;
-	capabilities->current_pixel_format = config->pixel_format;
+	capabilities->current_pixel_format = config->pixel_format == MIPI_DSI_PIXFMT_RGB565 ?
+					     PIXEL_FORMAT_RGB_565 : PIXEL_FORMAT_RGB_888;
 	capabilities->current_orientation = DISPLAY_ORIENTATION_NORMAL;
 }
 

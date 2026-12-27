@@ -25,9 +25,10 @@ concurrency:
 jobs:
   review:
     name: Review
-    # Gate on the label here so an unlabeled pull request event does not provision a runner.
+    # Gate on the label here so an unlabeled pull request event does not provision a runner. Draft
+    # pull requests are reviewed too, so that an author can act on the review before marking the
+    # pull request ready.
     if: >-
-      github.event.pull_request.draft == false &&
       contains(github.event.pull_request.labels.*.name, 'ai-review') &&
       (github.event.action != 'labeled' || github.event.label.name == 'ai-review')
     runs-on: ubuntu-24.04
@@ -61,6 +62,7 @@ jobs:
           suggestion_max_columns: "100"
           # Checked again by the action in case the label was removed before the run started.
           required_labels: ai-review
+          skip_draft: "false"
           # A push that carries the change already reviewed (a rebase) is not reviewed again, and
           # a re-review covers what changed since the earlier one, read from the artifact that
           # run uploaded below.

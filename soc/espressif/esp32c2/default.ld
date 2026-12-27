@@ -624,11 +624,11 @@ SECTIONS
   #include <snippets-ram-sections.ld>
   #include <zephyr/linker/cplusplus-ram.ld>
 
-  /* logging sections should be placed in RAM area to avoid flash cache disabled issues */
+  /* logging structures should be placed in RAM area to avoid flash cache disabled issues */
   #pragma push_macro("GROUP_ROM_LINK_IN")
   #undef GROUP_ROM_LINK_IN
   #define GROUP_ROM_LINK_IN GROUP_DATA_LINK_IN
-  #include <zephyr/linker/common-rom/common-rom-logging.ld>
+  #include <zephyr/linker/common-rom/common-rom-logging-structs.ld>
   #pragma pop_macro("GROUP_ROM_LINK_IN")
 
   .dram0.end :
@@ -874,6 +874,7 @@ SECTIONS
 
   #include <zephyr/linker/cplusplus-rom.ld>
   #include <zephyr/linker/common-rom/common-rom-init.ld>
+  #include <zephyr/linker/common-rom/common-rom-logging-strings.ld>
   #include <zephyr/linker/common-rom/common-rom-kernel-devices.ld>
   #include <zephyr/linker/common-rom/common-rom-ztest.ld>
   #include <zephyr/linker/common-rom/common-rom-net.ld>

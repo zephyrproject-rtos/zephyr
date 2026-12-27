@@ -40,10 +40,10 @@ static int ticks_to_sleep(int ticks)
 	uint32_t stop_time;
 
 	start_time = k_cycle_get_32();
-	k_sleep(K_MSEC(k_ticks_to_ms_floor64(ticks)));
+	k_sleep(K_TICKS(ticks));
 	stop_time = k_cycle_get_32();
 
-	return (stop_time - start_time) / k_ticks_to_cyc_floor32(1);
+	return k_cyc_to_ticks_floor32(stop_time - start_time);
 }
 
 
@@ -64,10 +64,10 @@ static int test_early_sleep_app(void)
 
 SYS_INIT(test_early_sleep_app, APPLICATION, CONFIG_KERNEL_INIT_PRIORITY_DEVICE);
 
-/*
+/**
  * @brief Test early sleep functionality
  *
- * @ingroup kernel_sleep_tests
+ * @ingroup tests_kernel_sleep
  *
  * This test verifies that k_sleep() can be used to put the calling thread to
  * sleep for a specified number of ticks during system initialization.  In this
@@ -77,6 +77,8 @@ SYS_INIT(test_early_sleep_app, APPLICATION, CONFIG_KERNEL_INIT_PRIORITY_DEVICE);
  * Note: We can not call k_sleep() during PRE_KERNEL1 or PRE_KERNEL2 level
  * because the core kernel objects and devices initialization happens at these
  * levels.
+ *
+ * @see k_sleep()
  */
 ZTEST(earlysleep, test_early_sleep)
 {

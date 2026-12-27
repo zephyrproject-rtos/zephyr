@@ -13,6 +13,7 @@ config FLASH_RENESAS_RZ_QSPI_XSPI
 	select USE_RZ_FSP_QSPI_XSPI
 	select FLASH_JESD216
 	select PINCTRL
+	select CACHE_MANAGEMENT if DCACHE
 	help
 	  Enable Quad-SPI XSPI Nor flash driver for RZ series
 
@@ -26,6 +27,7 @@ config FLASH_RENESAS_RZ_QSPI_SPIBSC
 	select USE_RZ_FSP_QSPI_SPIBSC
 	select FLASH_JESD216
 	select PINCTRL
+	select CACHE_MANAGEMENT if DCACHE
 	help
 	  Enable Quad-SPI SPIBSC Nor flash driver for RZ series
 
@@ -43,7 +45,7 @@ config FLASH_RENESAS_RZA2M_QSPI_SPIBSC
 
 config FLASH_RENESAS_RZ_MIRROR_OFFSET
 	hex
-	default 0x0 if SOC_SERIES_RZA3UL
 	default 0x20000000 if SOC_SERIES_RZT2M || SOC_SERIES_RZN2L || SOC_SERIES_RZT2L
+	default 0x0
 	help
 	  Offset of mirror area in flash memory

@@ -1,0 +1,28 @@
+# Copyright (c) 2026 Analog Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+config ADC_AD7091R
+	bool "AD7091R ADC driver"
+	default y
+	depends on DT_HAS_ADI_AD7091R_ENABLED
+	select SPI
+	select GPIO
+	help
+	  Enable the ADC driver for the Analog Devices AD7091R 12-bit,
+	  1 MSPS successive approximation ADC.
+
+if ADC_AD7091R
+
+config ADC_AD7091R_ACQUISITION_THREAD_STACK_SIZE
+	int "Stack size for the ADC data acquisition thread"
+	default 512
+	help
+	  Size of the stack used for the internal data acquisition thread.
+
+config ADC_AD7091R_ACQUISITION_THREAD_PRIO
+	int "Priority for the ADC data acquisition thread"
+	default 0
+	help
+	  Priority level for the internal data acquisition thread.
+
+endif # ADC_AD7091R

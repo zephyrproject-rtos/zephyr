@@ -8,6 +8,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <zephyr/bluetooth/att.h>
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/conn.h>
 #include <zephyr/bluetooth/gatt.h>
@@ -198,9 +199,12 @@ static void test_main(void)
 	attr_b = bt_gatt_find_by_uuid(NULL, 0, TEST_CHRC_B_UUID);
 	TEST_ASSERT(attr_a != NULL && attr_b != NULL, "Test characteristics not found");
 
-	/* Both notification and indication values are limited to ATT_MTU - 3 */
+	/* Both notification and indication values are limited to ATT_MTU - 3 and
+	 * 512 (BT_ATT_MAX_ATTRIBUTE_LEN)
+	 */
 	max_ntf_size = bt_att_get_max_notify_size(g_conn, BT_ATT_CHAN_OPT_NONE);
-	TEST_ASSERT(max_ntf_size == bt_gatt_get_mtu(g_conn) - 3U /* header size */,
+	TEST_ASSERT((max_ntf_size == MIN(bt_gatt_get_mtu(g_conn) - 3U /* header size */,
+					 BT_ATT_MAX_ATTRIBUTE_LEN)),
 		    "Unexpected maximum notification size %d for ATT_MTU %u", max_ntf_size,
 		    bt_gatt_get_mtu(g_conn));
 	TEST_ASSERT(bt_att_get_max_indicate_size(g_conn, BT_ATT_CHAN_OPT_NONE) == max_ntf_size,

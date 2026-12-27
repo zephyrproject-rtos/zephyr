@@ -1098,7 +1098,7 @@ BUILD_ASSERT(DT_INST_ENUM_HAS_VALUE(0, phy_connection_type, mii) ||
 		     DT_INST_ENUM_HAS_VALUE(0, phy_connection_type, rmii),
 	     "Only mii and rmii are supported");
 
-static struct eth_xmc4xxx_config eth_xmc4xxx_config = {
+static const struct eth_xmc4xxx_config eth_xmc4xxx_cfg = {
 	.regs = (ETH_GLOBAL_TypeDef *)DT_INST_REG_ADDR(0),
 	.irq_config_func = eth_xmc4xxx_irq_config,
 	.phy_dev = DEVICE_DT_GET(DT_INST_PHANDLE(0, phy_handle)),
@@ -1127,7 +1127,7 @@ static struct eth_xmc4xxx_data eth_xmc4xxx_data = {
 	.mac_addr = DT_INST_PROP_OR(0, local_mac_address, {0}),
 };
 
-ETH_NET_DEVICE_DT_INST_DEFINE(0, eth_xmc4xxx_init, NULL, &eth_xmc4xxx_data, &eth_xmc4xxx_config,
+ETH_NET_DEVICE_DT_INST_DEFINE(0, eth_xmc4xxx_init, NULL, &eth_xmc4xxx_data, &eth_xmc4xxx_cfg,
 			      CONFIG_ETH_INIT_PRIORITY, &eth_xmc4xxx_api, NET_ETH_MTU);
 
 #if defined(CONFIG_PTP_CLOCK_XMC4XXX)
@@ -1243,7 +1243,7 @@ static DEVICE_API(ptp_clock, ptp_api_xmc4xxx) = {
 	.adjust_rate = eth_xmc4xxx_ptp_clock_adjust_rate,
 };
 
-DEVICE_DT_INST_DEFINE(0, NULL, NULL, &eth_xmc4xxx_data, &eth_xmc4xxx_config, POST_KERNEL,
+DEVICE_DT_INST_DEFINE(0, NULL, NULL, &eth_xmc4xxx_data, &eth_xmc4xxx_cfg, POST_KERNEL,
 		      CONFIG_PTP_CLOCK_INIT_PRIORITY, &ptp_api_xmc4xxx);
 
 #endif /* CONFIG_PTP_CLOCK_XMC4XXX */

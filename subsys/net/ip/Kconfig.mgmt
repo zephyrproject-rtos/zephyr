@@ -131,6 +131,13 @@ config NET_MGMT_EVENT_INFO
 
 if NET_MGMT_EVENT_INFO
 
+config NET_MGMT_EVENT_OWNED_INFO
+	bool
+	depends on MEMREF
+	help
+	  Allow network subsystems to transfer a memref payload to event callbacks
+	  without copying it into the event queue.
+
 config NET_MGMT_EVENT_INFO_DEFAULT_DATA_SIZE
 	int "Default size of event information data"
 	default 32

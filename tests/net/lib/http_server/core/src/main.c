@@ -2021,7 +2021,7 @@ ZTEST(server_function_tests, test_http1_upgrade_websocket_disabled_get)
 
 ZTEST(server_function_tests, test_http1_upgrade_unknown_post)
 {
-	static const char expected_response[] = "HTTP/1.1 200\r\n"
+	static const char expected_response[] = "HTTP/1.1 200 \r\n"
 						"Transfer-Encoding: chunked\r\n"
 						"Content-Type: text/plain\r\n"
 						"\r\n"
@@ -2319,7 +2319,7 @@ static void common_verify_http1_dynamic_post(const char *method)
 		"Content-Length: 17\r\n"
 		"\r\n"
 		TEST_DYNAMIC_POST_PAYLOAD;
-	static const char expected_response[] = "HTTP/1.1 200\r\n"
+	static const char expected_response[] = "HTTP/1.1 200 \r\n"
 						"Transfer-Encoding: chunked\r\n"
 						"Content-Type: text/plain\r\n"
 						"\r\n"
@@ -2354,7 +2354,7 @@ ZTEST(server_function_tests, test_http1_dynamic_post)
 /* Send a chunked POST in the given parts and verify the application gets only the chunk data */
 static void verify_http1_dynamic_post_chunked(const char *const parts[], size_t part_count)
 {
-	static const char expected_response[] = "HTTP/1.1 200\r\n"
+	static const char expected_response[] = "HTTP/1.1 200 \r\n"
 						"Transfer-Encoding: chunked\r\n"
 						"Content-Type: text/plain\r\n"
 						"\r\n"
@@ -2584,7 +2584,7 @@ ZTEST(server_function_tests, test_http1_dynamic_get)
 		"Accept: */*\r\n"
 		"Accept-Encoding: deflate, gzip, br\r\n"
 		"\r\n";
-	static const char expected_response[] = "HTTP/1.1 200\r\n"
+	static const char expected_response[] = "HTTP/1.1 200 \r\n"
 						"Transfer-Encoding: chunked\r\n"
 						"Content-Type: text/plain\r\n"
 						"\r\n"
@@ -3300,7 +3300,7 @@ ZTEST(server_function_tests, test_http1_dynamic_delete)
 		"Host: 127.0.0.1:8080\r\n"
 		"User-Agent: curl/7.68.0\r\n"
 		"\r\n";
-	static const char expected_response[] = "HTTP/1.1 200\r\n"
+	static const char expected_response[] = "HTTP/1.1 200 \r\n"
 						"Transfer-Encoding: chunked\r\n"
 						"Content-Type: text/plain\r\n"
 						"\r\n"
@@ -3328,7 +3328,7 @@ static const struct http1_exchange followup_delete = {
 	.request = "DELETE /dynamic HTTP/1.1\r\n"
 		   "Host: 127.0.0.1:8080\r\n"
 		   "\r\n",
-	.response = "HTTP/1.1 200\r\n"
+	.response = "HTTP/1.1 200 \r\n"
 		    "Transfer-Encoding: chunked\r\n"
 		    "Content-Type: text/plain\r\n"
 		    "\r\n"
@@ -3453,7 +3453,7 @@ ZTEST(server_function_tests, test_http1_not_found_split_body)
 
 ZTEST(server_function_tests, test_http1_dynamic_get_split_body)
 {
-	static const char expected_response[] = "HTTP/1.1 200\r\n"
+	static const char expected_response[] = "HTTP/1.1 200 \r\n"
 						"Transfer-Encoding: chunked\r\n"
 						"Content-Type: text/plain\r\n"
 						"\r\n"
@@ -3472,7 +3472,7 @@ ZTEST(server_function_tests, test_http1_dynamic_get_split_body)
 
 ZTEST(server_function_tests, test_http1_dynamic_post_split_body)
 {
-	static const char expected_response[] = "HTTP/1.1 200\r\n"
+	static const char expected_response[] = "HTTP/1.1 200 \r\n"
 						"Transfer-Encoding: chunked\r\n"
 						"Content-Type: text/plain\r\n"
 						"\r\n"
@@ -3596,7 +3596,7 @@ ZTEST(server_function_tests, test_http1_dynamic_get_params)
 		"User-Agent: curl/7.68.0\r\n"
 		"Accept: */*\r\n"
 		"\r\n";
-	static const char expected_response[] = "HTTP/1.1 200\r\n"
+	static const char expected_response[] = "HTTP/1.1 200 \r\n"
 						"Transfer-Encoding: chunked\r\n"
 						"Content-Type: text/plain\r\n"
 						"\r\n"
@@ -4201,6 +4201,76 @@ ZTEST(server_function_tests, test_http1_upgrade_settings_too_long)
 		"\r\n");
 }
 
+/* The server upgrades with the given HTTP2-Settings header and serves the
+ * static resource over HTTP/2.
+ */
+static void common_verify_http1_upgrade_settings_applied(const char *settings)
+{
+	char request[256];
+	size_t offset = 0;
+	int len;
+	int ret;
+
+	len = snprintk(request, sizeof(request),
+		       "GET / HTTP/1.1\r\n"
+		       "Host: 127.0.0.1:8080\r\n"
+		       "Connection: Upgrade, HTTP2-Settings\r\n"
+		       "Upgrade: h2c\r\n"
+		       "%s"
+		       "\r\n",
+		       settings);
+	zassert_true(len > 0 && len < sizeof(request), "Request does not fit");
+
+	ret = zsock_send(client_fd, request, len, 0);
+	zassert_not_equal(ret, -1, "send() failed (%d)", errno);
+
+	memset(buf, 0, sizeof(buf));
+
+	expect_http1_switching_protocols(&offset);
+	expect_http2_settings_frame(&offset, false);
+	expect_http2_headers_frame(&offset, UPGRADE_STREAM_ID, HTTP2_FLAG_END_HEADERS, NULL, 0);
+	expect_http2_data_frame(&offset, UPGRADE_STREAM_ID, TEST_STATIC_PAYLOAD,
+				strlen(TEST_STATIC_PAYLOAD), HTTP2_FLAG_END_STREAM);
+}
+
+/* Whitespace around a field value is not part of it */
+ZTEST(server_function_tests, test_http1_upgrade_settings_trailing_whitespace)
+{
+	common_verify_http1_upgrade_settings_applied(
+		"HTTP2-Settings: \t " TEST_UPGRADE_SETTING " \t \r\n");
+}
+
+/* Eight settings fill the buffer, the trailing whitespace does not fit */
+ZTEST(server_function_tests, test_http1_upgrade_settings_full_trailing_whitespace)
+{
+	common_verify_http1_upgrade_settings_applied(
+		"HTTP2-Settings: "
+		TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING
+		TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING
+		TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING
+		"  \r\n");
+}
+
+/* Whitespace inside the value is not base64url. Two spaces keep the length
+ * valid for base64url, so the value is rejected for the spaces themselves.
+ */
+ZTEST(server_function_tests, test_http1_upgrade_settings_inner_whitespace)
+{
+	common_verify_http1_upgrade_settings_ignored(
+		"HTTP2-Settings: " TEST_UPGRADE_SETTING "  " TEST_UPGRADE_SETTING "\r\n");
+}
+
+/* Eight settings fill the buffer, the value continues after whitespace */
+ZTEST(server_function_tests, test_http1_upgrade_settings_full_inner_whitespace)
+{
+	common_verify_http1_upgrade_settings_ignored(
+		"HTTP2-Settings: "
+		TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING
+		TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING
+		TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING
+		" AA\r\n");
+}
+
 /* An h2c upgrade without "Connection: Upgrade" is ignored, and so are its
  * settings. HTTP/2 that follows on the same connection starts from the
  * default initial window, so a stream window can be raised by 1.
@@ -4799,7 +4869,7 @@ ZTEST(server_function_tests, test_http2_rst_stream)
 	zassert_equal(ret, 0, "Connection should've been closed");
 }
 
-static const char http1_header_capture_common_response[] = "HTTP/1.1 200\r\n"
+static const char http1_header_capture_common_response[] = "HTTP/1.1 200 \r\n"
 							   "Transfer-Encoding: chunked\r\n"
 							   "Content-Type: text/plain\r\n"
 							   "\r\n"
@@ -5187,7 +5257,7 @@ static void test_http2_dynamic_response_headers_default(const struct http_header
 
 static void test_http1_dynamic_response_header_none(bool post)
 {
-	static const char response[] = "HTTP/1.1 200\r\n"
+	static const char response[] = "HTTP/1.1 200 \r\n"
 				       "Transfer-Encoding: chunked\r\n"
 				       "Content-Type: text/plain\r\n"
 				       "\r\n"
@@ -5234,7 +5304,7 @@ ZTEST(server_function_tests, test_http2_dynamic_post_response_header_none)
 
 static void test_http1_dynamic_response_header_422(bool post)
 {
-	static const char response[] = "HTTP/1.1 422\r\n"
+	static const char response[] = "HTTP/1.1 422 \r\n"
 				       "Transfer-Encoding: chunked\r\n"
 				       "Content-Type: text/plain\r\n"
 				       "\r\n"
@@ -5301,7 +5371,7 @@ static void test_http1_dynamic_response_header_no_body(uint8_t variant, const ch
 
 static void test_http1_dynamic_response_header_204(bool post)
 {
-	static const char response[] = "HTTP/1.1 204\r\n"
+	static const char response[] = "HTTP/1.1 204 \r\n"
 				       "Content-Type: text/plain\r\n"
 				       "\r\n";
 
@@ -5321,7 +5391,7 @@ ZTEST(server_function_tests, test_http1_dynamic_post_response_header_204)
 
 ZTEST(server_function_tests, test_http1_dynamic_get_response_header_304)
 {
-	static const char response[] = "HTTP/1.1 304\r\n"
+	static const char response[] = "HTTP/1.1 304 \r\n"
 				       "Content-Type: text/plain\r\n"
 				       "\r\n";
 
@@ -5355,7 +5425,7 @@ ZTEST(server_function_tests, test_http2_dynamic_post_response_header_422)
 
 static void test_http1_dynamic_response_header_extra(bool post)
 {
-	static const char response[] = "HTTP/1.1 200\r\n"
+	static const char response[] = "HTTP/1.1 200 \r\n"
 				       "Transfer-Encoding: chunked\r\n"
 				       "Test-Header: test_data\r\n"
 				       "Content-Type: text/plain\r\n"
@@ -5464,7 +5534,7 @@ ZTEST(server_function_tests, test_http2_dynamic_response_header_upgrade)
 
 static void test_http1_dynamic_response_header_override(bool post)
 {
-	static const char response[] = "HTTP/1.1 200\r\n"
+	static const char response[] = "HTTP/1.1 200 \r\n"
 				       "Transfer-Encoding: chunked\r\n"
 				       "Content-Type: application/json\r\n"
 				       "\r\n"
@@ -5487,7 +5557,7 @@ ZTEST(server_function_tests, test_http1_dynamic_post_response_header_override)
 
 static void test_http1_dynamic_response_header_long_name(bool post)
 {
-	static const char response[] = "HTTP/1.1 200\r\n"
+	static const char response[] = "HTTP/1.1 200 \r\n"
 				       "Transfer-Encoding: chunked\r\n"
 				       TEST_LONG_HEADER_NAME ": test_data\r\n"
 				       "Content-Type: text/plain\r\n"
@@ -5518,7 +5588,7 @@ static void test_http1_dynamic_response_long_content_type(bool post)
 					   "Accept: */*\r\n"
 					   "Content-Length: 17\r\n"
 					   "\r\n" TEST_DYNAMIC_POST_PAYLOAD;
-	static const char response[] = "HTTP/1.1 200\r\n"
+	static const char response[] = "HTTP/1.1 200 \r\n"
 				       "Transfer-Encoding: chunked\r\n"
 				       "Content-Type: " TEST_LONG_CONTENT_TYPE "\r\n"
 				       "\r\n"
@@ -5565,7 +5635,7 @@ ZTEST(server_function_tests, test_http2_dynamic_post_response_header_override)
 
 static void test_http1_dynamic_response_header_separate(bool post)
 {
-	static const char response[] = "HTTP/1.1 200\r\n"
+	static const char response[] = "HTTP/1.1 200 \r\n"
 				       "Transfer-Encoding: chunked\r\n"
 				       "Test-Header: test_data\r\n"
 				       "Content-Type: text/plain\r\n"
@@ -5615,7 +5685,7 @@ ZTEST(server_function_tests, test_http2_dynamic_post_response_header_separate)
 
 static void test_http1_dynamic_response_header_combined(bool post)
 {
-	static const char response[] = "HTTP/1.1 200\r\n"
+	static const char response[] = "HTTP/1.1 200 \r\n"
 				       "Transfer-Encoding: chunked\r\n"
 				       "Test-Header: test_data\r\n"
 				       "Content-Type: text/plain\r\n"
@@ -5707,7 +5777,7 @@ ZTEST(server_function_tests, test_http2_dynamic_post_no_body_response_header_422
 
 ZTEST(server_function_tests, test_http1_dynamic_get_response_header_long)
 {
-	static const char response[] = "HTTP/1.1 200\r\n"
+	static const char response[] = "HTTP/1.1 200 \r\n"
 				       "Transfer-Encoding: chunked\r\n"
 				       "Content-Type: text/plain\r\n"
 				       "\r\n"
@@ -5726,7 +5796,7 @@ ZTEST(server_function_tests, test_http1_dynamic_post_response_header_long)
 				      "Accept: */*\r\n"
 				      "Content-Length: 512\r\n"
 				      "\r\n" TEST_LONG_PAYLOAD_CHUNK_1 TEST_LONG_PAYLOAD_CHUNK_2;
-	static const char response[] = "HTTP/1.1 200\r\n"
+	static const char response[] = "HTTP/1.1 200 \r\n"
 				       "Transfer-Encoding: chunked\r\n"
 				       "Content-Type: text/plain\r\n"
 				       "\r\n"
@@ -5801,7 +5871,7 @@ ZTEST(server_function_tests, test_http2_dynamic_post_response_header_long)
 
 static void test_http1_dynamic_response_header_long_headers(bool post)
 {
-	static const char response[] = "HTTP/1.1 200\r\n"
+	static const char response[] = "HTTP/1.1 200 \r\n"
 				       "Transfer-Encoding: chunked\r\n"
 				       "Test-Header: test_data\r\n"
 				       "Test-Long-Header: " TEST_LONG_PAYLOAD_CHUNK_1 "\r\n"
@@ -5832,7 +5902,7 @@ static void test_sendall_iov(const struct socket_op_vtable *vtable, size_t max_w
 	static const char request[] = "GET /sendall_iov HTTP/1.1\r\n"
 				      "Accept: */*\r\n"
 				      "\r\n";
-	static const char response[] = "HTTP/1.1 200\r\n"
+	static const char response[] = "HTTP/1.1 200 \r\n"
 				       "Transfer-Encoding: chunked\r\n"
 				       "Content-Type: text/plain\r\n"
 				       "\r\n"
@@ -5917,7 +5987,7 @@ static void test_http1_dynamic_response_writes(bool post)
 					   "Accept: */*\r\n"
 					   "Content-Length: 17\r\n"
 					   "\r\n" TEST_DYNAMIC_POST_PAYLOAD;
-	static const char response[] = "HTTP/1.1 200\r\n"
+	static const char response[] = "HTTP/1.1 200 \r\n"
 				       "Transfer-Encoding: chunked\r\n"
 				       "Content-Type: text/plain\r\n"
 				       "\r\n"
@@ -5969,7 +6039,7 @@ ZTEST(server_function_tests, test_http1_dynamic_post_response_early_body)
 					    "\r\n"
 					    "Test dyn";
 	static const char request_part2[] = "amic POST";
-	static const char response_part1[] = "HTTP/1.1 200\r\n"
+	static const char response_part1[] = "HTTP/1.1 200 \r\n"
 					     "Transfer-Encoding: chunked\r\n"
 					     "Content-Type: text/plain\r\n"
 					     "\r\n"
@@ -6014,7 +6084,7 @@ static void test_http1_dynamic_post_response_early_no_body(uint8_t variant)
 					    "\r\n"
 					    "Test dyn";
 	static const char request_part2[] = "amic POST";
-	static const char response[] = "HTTP/1.1 204\r\n"
+	static const char response[] = "HTTP/1.1 204 \r\n"
 				       "Content-Type: text/plain\r\n"
 				       "\r\n";
 	size_t offset = 0;
@@ -6794,6 +6864,43 @@ ZTEST(server_function_tests, test_http2_static_fs)
 	expect_http2_headers_frame(&offset, TEST_STREAM_ID_2, HTTP2_FLAG_END_HEADERS, NULL, 0);
 	expect_http2_data_frame(&offset, TEST_STREAM_ID_2, TEST_STATIC_FS_PAYLOAD,
 				strlen(TEST_STATIC_FS_PAYLOAD), HTTP2_FLAG_END_STREAM);
+}
+
+/* A response to an empty file has no content, so its HEADERS frame must end
+ * the stream.
+ */
+ZTEST(server_function_tests, test_http2_static_fs_empty_file)
+{
+	static const uint8_t request_get_static_fs[] = {
+		TEST_HTTP2_MAGIC,
+		TEST_HTTP2_SETTINGS,
+		TEST_HTTP2_SETTINGS_ACK,
+		TEST_HTTP2_HEADERS_GET_STATIC_FS(TEST_STREAM_ID_1),
+	};
+	struct fs_file_t file;
+	size_t offset = 0;
+	int ret;
+
+	ret = setup_fs("");
+	zassert_equal(ret, TC_PASS, "Failed to mount fs");
+
+	/* Empty the file the setup wrote */
+	fs_file_t_init(&file);
+	ret = fs_open(&file, TEST_DIR_PATH "/" TEST_FILE, FS_O_WRITE | FS_O_TRUNC);
+	zassert_ok(ret, "Failed to truncate the file (%d)", ret);
+	ret = fs_close(&file);
+	zassert_ok(ret, "Failed to close the file (%d)", ret);
+
+	ret = zsock_send(client_fd, request_get_static_fs, sizeof(request_get_static_fs), 0);
+	zassert_not_equal(ret, -1, "send() failed (%d)", errno);
+
+	memset(buf, 0, sizeof(buf));
+
+	expect_http2_settings_frame(&offset, false);
+	expect_http2_settings_frame(&offset, true);
+	expect_http2_headers_frame(&offset, TEST_STREAM_ID_1,
+				   HTTP2_FLAG_END_HEADERS | HTTP2_FLAG_END_STREAM, NULL, 0);
+	zassert_equal(offset, 0, "Unexpected data after the headers");
 }
 
 /* HPACK-encoded "GET /static_file.html?v=1" request, encoded as above. */
@@ -7683,7 +7790,7 @@ ZTEST(server_function_tests, test_http1_fallback_resource_abort)
 	zassert_ok(ret, "Fallback resource not notified about the aborted transaction");
 
 	/* The resource must be free again. */
-	fallback_expect_response("HTTP/1.1 200\r\n");
+	fallback_expect_response("HTTP/1.1 200 \r\n");
 }
 
 static void http_server_tests_before(void *fixture)

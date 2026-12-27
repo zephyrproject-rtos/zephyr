@@ -152,6 +152,10 @@ static void render_task(void)
 
 static void test_touch_keys_cb_handler(struct input_event *evt, void *user_data)
 {
+	if (evt->type == INPUT_EV_SYN) {
+		return;
+	}
+
 	switch (evt->code) {
 	case TOUCH_BUTTON_1:
 		if (evt->value == 0) {

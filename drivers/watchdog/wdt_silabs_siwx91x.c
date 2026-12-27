@@ -13,6 +13,7 @@
 #include <zephyr/drivers/watchdog.h>
 #include <zephyr/drivers/clock_control.h>
 #include <math.h>
+#include <sl_wiseconnect_config.h>
 #include "rsi_wwdt.h"
 #include "rsi_sysrtc.h"
 

@@ -424,13 +424,21 @@ send:
 }
 #endif /* CONFIG_BT_HCI_SET_PUBLIC_ADDR */
 
-static bool is_hci_event_discardable(const uint8_t *evt_data)
+static bool is_hci_event_discardable(const uint8_t *evt_data, size_t len,
+				     bool *truncated)
 {
 	bool ret = false;
 	uint8_t evt_type = evt_data[0];
 
+	*truncated = false;
+
 	switch (evt_type) {
 	case BT_HCI_EVT_LE_META_EVENT: {
+		if (len <= sizeof(struct bt_hci_evt_hdr)) {
+			*truncated = true;
+			return false;
+		}
+
 		uint8_t subevt_type = evt_data[sizeof(struct bt_hci_evt_hdr)];
 
 		switch (subevt_type) {
@@ -439,11 +447,23 @@ static bool is_hci_event_discardable(const uint8_t *evt_data)
 			break;
 #if defined(CONFIG_BT_EXT_ADV)
 		case BT_HCI_EVT_LE_EXT_ADVERTISING_REPORT: {
-			const struct bt_hci_evt_le_ext_advertising_report *ext_adv =
-				(void *)&evt_data[3];
-			uint16_t adv_evt_type = sys_le16_to_cpu(ext_adv->adv_info[0].evt_type);
+			const size_t ext_adv_off = BT_HCI_EVT_HDR_SIZE +
+				sizeof(struct bt_hci_evt_le_meta_event);
+			const struct bt_hci_evt_le_ext_advertising_report *adv;
+			uint16_t adv_evt_type;
+			const size_t min_len = ext_adv_off + sizeof(*adv) +
+				sizeof(adv->adv_info[0].evt_type);
 
-			return (ext_adv->num_reports == 1) &&
+			if (len < min_len) {
+				*truncated = true;
+				return false;
+			}
+
+			adv = (const void *)&evt_data[ext_adv_off];
+			adv_evt_type =
+				sys_le16_to_cpu(adv->adv_info[0].evt_type);
+
+			return (adv->num_reports == 1) &&
 			       ((adv_evt_type & BT_HCI_LE_ADV_EVT_TYPE_LEGACY) != 0);
 		}
 #endif
@@ -465,23 +485,28 @@ static struct net_buf *bt_evt_recv(uint8_t *data, size_t len)
 	uint8_t payload_len;
 	uint8_t evt_hdr;
 	bool discardable_evt;
+	bool truncated;
 	size_t space_in_buffer;
-
-	payload_len = data[1];
-	evt_hdr = data[0];
-	discardable_evt = false;
 
 	/* Data Check */
 	if (len < BT_HCI_EVT_HDR_SIZE) {
 		LOG_ERR("Event header is missing");
 		return NULL;
 	}
+	payload_len = data[1];
+	evt_hdr = data[0];
+
 	if ((len - BT_HCI_EVT_HDR_SIZE) != payload_len) {
 		LOG_ERR("Event payload length is incorrect");
 		return NULL;
 	}
 
-	discardable_evt = is_hci_event_discardable(data);
+	discardable_evt = is_hci_event_discardable(data, len, &truncated);
+	if (truncated) {
+		LOG_ERR("Truncated HCI event fields (evt=0x%02x, len=%zu)",
+			evt_hdr, len);
+		return NULL;
+	}
 
 	/* Allocate a buffer for the HCI Event */
 	buf = bt_buf_get_evt(evt_hdr, discardable_evt, (discardable_evt ? K_NO_WAIT : K_FOREVER));

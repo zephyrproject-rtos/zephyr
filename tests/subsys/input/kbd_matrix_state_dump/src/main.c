@@ -24,9 +24,10 @@ static void report_matrix_entry(int row, int col, int val)
 {
 	const struct device *dev = &DEVICE_NAME_GET(kbd_matrix);
 
-	input_report_abs(dev, INPUT_ABS_X, col, false, K_FOREVER);
-	input_report_abs(dev, INPUT_ABS_Y, row, false, K_FOREVER);
-	input_report_key(dev, INPUT_BTN_TOUCH, val, true, K_FOREVER);
+	input_report_abs(dev, INPUT_ABS_X, col);
+	input_report_abs(dev, INPUT_ABS_Y, row);
+	input_report_key(dev, INPUT_BTN_TOUCH, val);
+	input_sync(dev);
 }
 
 int main(void)

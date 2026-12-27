@@ -216,6 +216,7 @@ enum esp_data_flag {
 /* driver data */
 struct esp_data {
 	struct net_if *net_iface;
+	bool iface_ready;
 
 	uint8_t flags;
 	uint8_t mode;

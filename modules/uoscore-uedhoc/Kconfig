@@ -26,6 +26,7 @@ menuconfig UEDHOC
 	depends on ZCBOR
 	depends on ZCBOR_CANONICAL
 	select UOSCORE_UEDHOC_CRYPTO_COMMON
+	select MBEDTLS_X509_CRT_PARSE_C
 	help
 	  This option enables the UEDHOC library.
 
@@ -40,6 +41,7 @@ if UOSCORE || UEDHOC
 
 config UOSCORE_UEDHOC_CRYPTO_COMMON
 	bool
+	select MBEDTLS
 	select PSA_CRYPTO
 	select PSA_WANT_ALG_ECDH
 	select PSA_WANT_ALG_ECDSA

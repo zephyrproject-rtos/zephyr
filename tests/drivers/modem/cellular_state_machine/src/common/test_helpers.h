@@ -130,6 +130,9 @@ void advance_to(const struct device *dev, enum boot_step target);
 /* Suspend @p dev from a separate thread, as it blocks until the modem is powered down */
 void start_suspend(const struct device *dev);
 
+/* Assert that the suspend started by start_suspend() has not completed yet */
+void expect_suspend_pending(void);
+
 /* Assert that the suspend started by start_suspend() completed into idle */
 void finish_suspend(const struct device *dev);
 

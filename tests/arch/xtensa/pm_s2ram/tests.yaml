@@ -1,0 +1,18 @@
+common:
+  tags:
+    - pm
+  arch_allow: xtensa
+  filter: CONFIG_PM_S2RAM
+tests:
+  arch.xtensa.pm_s2ram:
+    platform_allow:
+      - qemu_xtensa/dc233c
+      - qemu_xtensa/sample_controller32/mpu
+      - xt-sim/xtensa_sample_controller
+    integration_platforms:
+      - qemu_xtensa/dc233c
+  arch.xtensa.pm_s2ram.dt_region.dc233c:
+    platform_allow:
+      - qemu_xtensa/dc233c
+    extra_args:
+      - EXTRA_DTC_OVERLAY_FILE=dt_region_dc233c.overlay

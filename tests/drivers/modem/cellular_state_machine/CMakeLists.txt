@@ -28,6 +28,7 @@ else()
     src/gpio.c
     src/main.c
     src/modem_info.c
+    src/multi_init.c
     src/network_status.c
     src/periodic.c
     src/ppp_dead.c

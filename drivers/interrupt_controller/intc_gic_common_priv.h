@@ -69,6 +69,6 @@
 #else
 #define GET_DIST_BASE(intid)                                                                       \
 	((intid < GIC_SPI_INT_BASE) ? (gic_get_rdist() + GICR_SGI_BASE_OFF) : GIC_DIST_BASE)
-#define GIC_IS_ESPI(intid) ((intid >= GIC_ESPI_START) && (intid <= GIC_ESPI_END))
+#define GIC_IS_ESPI(intid) (((intid) >= GIC_ESPI_START) && ((intid) <= GIC_ESPI_END))
 #endif
 #endif /* ZEPHYR_INCLUDE_DRIVERS_INTC_GIC_COMMON_PRIV_H */

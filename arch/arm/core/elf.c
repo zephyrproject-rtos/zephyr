@@ -441,7 +441,6 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 {
 	int ret = 0;
 	elf_word reloc_type = ELF32_R_TYPE(rel->r_info);
-	const uintptr_t load_bias = (uintptr_t)ext->mem[LLEXT_MEM_TEXT];
 	const uintptr_t loc = llext_get_reloc_instruction_location(ldr, ext, shdr->sh_info, rel);
 	elf_sym_t sym;
 	uintptr_t sym_base_addr;
@@ -520,7 +519,8 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 		break;
 
 	case R_ARM_RELATIVE:
-		*(uint32_t *)loc += load_bias;
+		/* B + A, the addend being the in-place link VMA */
+		*(uint32_t *)loc += llext_et_dyn_bias(ext);
 		break;
 
 	case R_ARM_GLOB_DAT:

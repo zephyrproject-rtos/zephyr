@@ -6,3 +6,7 @@ project(mipi_dbi_api)
 
 FILE(GLOB app_sources src/*.c)
 target_sources(app PRIVATE ${app_sources})
+
+if(CONFIG_CPP)
+  set_source_files_properties(src/main.c PROPERTIES LANGUAGE CXX)
+endif()

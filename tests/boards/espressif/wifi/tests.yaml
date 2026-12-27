@@ -1,6 +1,3 @@
-common:
-  integration_platforms:
-    - esp32c3_devkitc
 tests:
   esp.wifi.sec.none:
     tags: wifi

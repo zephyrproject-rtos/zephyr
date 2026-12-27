@@ -34,6 +34,8 @@ struct i2c_cc13xx_cc26xx_data {
 #endif /* I2C_TARGET */
 #ifdef CONFIG_PM
 	Power_NotifyObj postNotify;
+#endif
+#if defined(CONFIG_PM) || defined(CONFIG_PM_DEVICE)
 	uint32_t dev_config;
 #endif
 };
@@ -195,7 +197,7 @@ static int i2c_cc13xx_cc26xx_configure(const struct device *dev,
 	/* Enables and configures I2C controller */
 	I2CMasterInitExpClk(config->base, CPU_FREQ, fast);
 
-#ifdef CONFIG_PM
+#if defined(CONFIG_PM) || defined(CONFIG_PM_DEVICE)
 	struct i2c_cc13xx_cc26xx_data *data = dev->data;
 
 	data->dev_config = dev_config;

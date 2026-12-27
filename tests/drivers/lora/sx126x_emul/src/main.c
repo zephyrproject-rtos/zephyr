@@ -21,8 +21,7 @@
 #define IS_LLCC68 DT_NODE_HAS_COMPAT(LORA_NODE, semtech_llcc68)
 
 #define REST_MODE                                                                                  \
-	(IS_ENABLED(CONFIG_LORA_SX126X_NATIVE_SLEEP) ? SX126X_EMUL_MODE_SLEEP                      \
-						     : SX126X_EMUL_MODE_STDBY_RC)
+	(IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME) ? SX126X_EMUL_MODE_SLEEP : SX126X_EMUL_MODE_STDBY_RC)
 
 /* IRQs the driver routes to DIO1: TX done, RX done, CRC error and timeout */
 #define DRIVER_IRQ_MASK (BIT(0) | BIT(1) | BIT(6) | BIT(9))
@@ -637,7 +636,7 @@ ZTEST(sx126x_emul, test_emulator_flags_misuse)
 	zassert_equal(sx126x_emul_errors_get(lora_emul), 1);
 	sx126x_emul_errors_clear(lora_emul);
 
-	if (IS_ENABLED(CONFIG_LORA_SX126X_NATIVE_SLEEP)) {
+	if (IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME)) {
 		/* Put the radio back to sleep behind the driver's back, once it has woken */
 		zassert_true(WAIT_FOR(gpio_pin_get_dt(&busy) == 0, 100000, k_msleep(1)));
 		buf.buf = sleep;

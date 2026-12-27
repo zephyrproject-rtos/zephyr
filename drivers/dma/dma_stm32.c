@@ -938,6 +938,8 @@ static int dma_stm32_configure(const struct device *dev,
 		LL_DMA_EnableFifoMode(dma, dma_stm32_id_to_stream(id));
 	} else {
 		LL_DMA_DisableFifoMode(dma, dma_stm32_id_to_stream(id));
+		LL_DMA_SetMemoryBurstxfer(dma, dma_stm32_id_to_stream(id), LL_DMA_MBURST_SINGLE);
+		LL_DMA_SetPeriphBurstxfer(dma, dma_stm32_id_to_stream(id), LL_DMA_PBURST_SINGLE);
 	}
 	/* FIFO error can be ignored, since it doesn't imply loss of data,
 	 * and errors caused by a wrong configuration are handled by
@@ -950,8 +952,6 @@ static int dma_stm32_configure(const struct device *dev,
 #endif
 	return ret;
 }
-
-static int dma_stm32_start(const struct device *dev, uint32_t id);
 
 static int dma_stm32_reload(const struct device *dev, uint32_t id,
 			    uint32_t src, uint32_t dst,
@@ -996,8 +996,6 @@ static int dma_stm32_reload(const struct device *dev, uint32_t id,
 				     size / stream->dst_size);
 	}
 
-	/* STM32-specific historical quirk: reload() implies start() */
-	dma_stm32_start(dev, id + STM32_DMA_STREAM_OFFSET);
 	return 0;
 }
 

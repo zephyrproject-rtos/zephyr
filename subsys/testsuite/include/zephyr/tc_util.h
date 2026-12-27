@@ -184,8 +184,11 @@ static inline void print_nothing(const char *fmt, ...)
 #ifndef Z_TC_END_RESULT
 #define Z_TC_END_RESULT(result, func)						\
 	do {									\
+		const char *_result_str = TC_RESULT_TO_STR(result);		\
+										\
+		ARG_UNUSED(_result_str);					\
 		TC_END_PRINT(result, " %s - %s in %u.%03u seconds\n",		\
-			TC_RESULT_TO_STR(result), func, tc_spend_time/1000,	\
+			_result_str, func, tc_spend_time/1000,			\
 			tc_spend_time%1000);					\
 	} while (0)
 #endif

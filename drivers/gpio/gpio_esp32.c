@@ -20,6 +20,9 @@
 #include <esp_system.h>
 #include <hal/rtc_io_hal.h>
 #include <esp_private/io_mux.h>
+#if defined(CONFIG_PM) || defined(CONFIG_POWEROFF)
+#include <esp_private/sleep_gpio.h>
+#endif
 
 #include <soc.h>
 #include <errno.h>
@@ -144,6 +147,16 @@ static int IRAM_ATTR gpio_esp32_config(const struct device *dev, gpio_pin_t pin,
 	rtcio_pull = !gpio_pull;
 	rtcio_wakeup = rtc_gpio_is_valid_gpio(io_pin) && (flags & GPIO_INT_WAKEUP);
 
+#if (defined(CONFIG_PM) || defined(CONFIG_POWEROFF)) && defined(SOC_LP_IO_CLOCK_IS_INDEPENDENT)
+	/* Wakeup sampling uses the LP IO clock, not the LP IO matrix. Enable
+	 * it before the RTC pull writes: those writes are dropped while the
+	 * clock is gated, and it starts gated on power-on reset.
+	 */
+	if (rtcio_wakeup && (flags & GPIO_INPUT) && esp_sleep_is_valid_wakeup_gpio(io_pin)) {
+		io_mux_enable_lp_io_clock(io_pin, true);
+	}
+#endif
+
 	if (flags & GPIO_PULL_UP) {
 		if (gpio_pull) {
 			gpio_ll_pullup_en(&GPIO, io_pin);
@@ -260,14 +273,6 @@ static int IRAM_ATTR gpio_esp32_config(const struct device *dev, gpio_pin_t pin,
 				int polarity = (flags & GPIO_ACTIVE_LOW) ? 0 : 1;
 				int err;
 
-#if SOC_LP_IO_CLOCK_IS_INDEPENDENT
-				/* LP IO wakeup sampling uses this clock (not the LP IO
-				 * matrix). Enable it when programming wakeup on RTCIO.
-				 */
-				if (rtc_gpio_is_valid_gpio(io_pin)) {
-					io_mux_enable_lp_io_clock(io_pin, true);
-				}
-#endif
 #if SOC_PM_SUPPORT_EXT1_WAKEUP
 				err = esp_sleep_enable_ext1_wakeup_io(BIT64(io_pin), polarity);
 
@@ -567,26 +572,19 @@ static int gpio_esp32_pm_action(const struct device *dev, enum pm_device_action 
 
 static int gpio_esp32_sys_init(void)
 {
-#if CONFIG_PM
-	uint32_t reason = esp_reset_reason();
+#if defined(CONFIG_PM) || defined(CONFIG_POWEROFF)
+	if (esp_sleep_startup_init() != ESP_OK) {
+		return -EIO;
+	}
+#endif
 
-	if (reason == ESP_RST_DEEPSLEEP) {
+#if defined(CONFIG_PM)
+	if (esp_reset_reason() == ESP_RST_DEEPSLEEP) {
 		/* Coming back from deep sleep, we need to release hold state for the
 		 * pins that were not held by application before entering sleep.
 		 */
 		esp32_sleep_gpio_restore();
 	}
-
-	/* Configure GPIO sleep-state registers to isolate all pins.
-	 * This disables input, output, pull-up and pull-down while the
-	 * system is in sleep mode, reducing leakage current.
-	 */
-	esp_sleep_config_gpio_isolate();
-
-	/* Enable automatic hardware switching between the active and
-	 * sleep GPIO configurations when entering and exiting sleep.
-	 */
-	esp_sleep_enable_gpio_switch(true);
 
 #if !SOC_GPIO_SUPPORT_HOLD_SINGLE_IO_IN_DSLP
 	gpio_deep_sleep_hold_en();

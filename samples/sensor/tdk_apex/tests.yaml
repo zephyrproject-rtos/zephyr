@@ -4,6 +4,8 @@ tests:
   sample.sensor.icm42670.apex:
     build_only: true
     tags: sensors
-    filter: dt_alias_exists("tdk_apex_sensor0")
+    extra_args: DTC_OVERLAY_FILE="boards/nrf52dk_nrf52832_i2c.overlay"
+    platform_allow:
+      - nrf52dk/nrf52832
     integration_platforms:
       - nrf52dk/nrf52832

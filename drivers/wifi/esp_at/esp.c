@@ -975,7 +975,7 @@ MODEM_CMD_DEFINE(on_cmd_ready)
 	k_sem_give(&dev->sem_if_ready);
 
 
-	if (net_if_is_carrier_ok(dev->net_iface)) {
+	if (dev->iface_ready && net_if_is_carrier_ok(dev->net_iface)) {
 		net_if_dormant_on(dev->net_iface);
 		net_if_carrier_off(dev->net_iface);
 		LOG_ERR("Unexpected reset");
@@ -991,7 +991,9 @@ MODEM_CMD_DEFINE(on_cmd_ready)
 	dev->mode = 0;
 
 #if defined(CONFIG_NET_NATIVE_IPV4)
-	net_if_ipv4_addr_rm(dev->net_iface, &dev->ip);
+	if (dev->iface_ready) {
+		net_if_ipv4_addr_rm(dev->net_iface, &dev->ip);
+	}
 #endif
 	k_work_submit_to_queue(&dev->workq, &dev->init_work);
 
@@ -1481,8 +1483,10 @@ static void esp_init_work(struct k_work *work)
 	}
 #endif
 
-	net_if_set_link_addr(dev->net_iface, dev->mac_addr,
-			     sizeof(dev->mac_addr), NET_LINK_ETHERNET);
+	if (dev->iface_ready) {
+		net_if_set_link_addr(dev->net_iface, dev->mac_addr,
+				     sizeof(dev->mac_addr), NET_LINK_ETHERNET);
+	}
 
 	if (IS_ENABLED(CONFIG_WIFI_ESP_AT_VERSION_1_7)) {
 		/* This is the mode entered in above setup commands */
@@ -1498,7 +1502,9 @@ static void esp_init_work(struct k_work *work)
 	LOG_INF("ESP Wi-Fi ready");
 
 	/* L1 network layer (physical layer) is up */
-	net_if_carrier_on(dev->net_iface);
+	if (dev->iface_ready) {
+		net_if_carrier_on(dev->net_iface);
+	}
 
 	k_sem_give(&dev->sem_if_up);
 }
@@ -1507,10 +1513,6 @@ static int esp_reset(const struct device *dev)
 {
 	struct esp_data *data = dev->data;
 	int ret = -EAGAIN;
-
-	if (net_if_is_carrier_ok(data->net_iface)) {
-		net_if_carrier_off(data->net_iface);
-	}
 
 #if DT_INST_NODE_HAS_PROP(0, power_gpios)
 	const struct esp_config *config = dev->config;
@@ -1558,7 +1560,12 @@ static int esp_reset(const struct device *dev)
 
 static void esp_iface_init(struct net_if *iface)
 {
+	struct esp_data *data = net_if_get_device(iface)->data;
+
 	esp_offload_init(iface);
+	net_if_set_link_addr(iface, data->mac_addr, sizeof(data->mac_addr),
+			     NET_LINK_ETHERNET);
+	data->iface_ready = true;
 
 	/* Not currently connected to a network */
 	net_if_dormant_on(iface);

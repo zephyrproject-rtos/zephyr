@@ -226,6 +226,21 @@ static enum ethernet_hw_caps eth_fake_get_no_capabilities(const struct device *d
 	return 0;
 }
 
+/* When set, the group that the device is told to leave is joined again from
+ * another thread, before the device has applied the leave.
+ */
+static struct net_if *eth_filter_rejoin_iface;
+static struct net_eth_addr eth_filter_rejoin_addr;
+
+static void eth_filter_rejoin_handler(struct k_work *work)
+{
+	ARG_UNUSED(work);
+
+	(void)net_eth_mcast_addr_add(eth_filter_rejoin_iface, &eth_filter_rejoin_addr);
+}
+
+static K_WORK_DEFINE(eth_filter_rejoin_work, eth_filter_rejoin_handler);
+
 static int eth_fake_set_config(const struct device *dev, struct net_if *iface,
 			       enum ethernet_config_type type,
 			       const struct ethernet_config *config)
@@ -234,6 +249,12 @@ static int eth_fake_set_config(const struct device *dev, struct net_if *iface,
 
 	if (type != ETHERNET_CONFIG_TYPE_FILTER) {
 		return -ENOTSUP;
+	}
+
+	if (eth_filter_rejoin_iface != NULL && !config->filter.set) {
+		eth_filter_rejoin_addr = config->filter.mac_address;
+		k_work_submit(&eth_filter_rejoin_work);
+		k_sleep(K_MSEC(10));
 	}
 
 	eth_filter_data.iface = iface;
@@ -2061,6 +2082,27 @@ ZTEST(socket_packet, test_packet_sock_membership_eth_filter_alias)
 
 	zassert_equal(eth_filter_data.count, 2, "Filter not removed");
 	zassert_false(eth_filter_data.set, "Filter not disabled");
+}
+
+/* A group that is joined again while the device is told to leave it stays
+ * joined, so the device must listen to it in the end.
+ */
+ZTEST(socket_packet, test_packet_sock_membership_eth_filter_rejoin)
+{
+	static const struct net_eth_addr addr = {{0x01, 0x00, 0x5e, 0x00, 0x00, 0x7e}};
+	struct k_work_sync sync;
+
+	zassert_ok(net_eth_mcast_addr_add(ud.first, &addr), "Cannot join the group");
+
+	eth_filter_rejoin_iface = ud.first;
+	zassert_ok(net_eth_mcast_addr_rm(ud.first, &addr), "Cannot leave the group");
+	(void)k_work_flush(&eth_filter_rejoin_work, &sync);
+	eth_filter_rejoin_iface = NULL;
+
+	zexpect_true(eth_filter_data.set, "The device does not listen to a joined group");
+
+	zassert_ok(net_eth_mcast_addr_rm(ud.first, &addr), "Group not joined again");
+	zexpect_false(eth_filter_data.set, "The device still listens to the group");
 }
 
 /* An interface can only track so many addresses, and a group that does not

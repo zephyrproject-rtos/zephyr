@@ -14,6 +14,7 @@ common:
     - nsim/nsim_hs/mpuv6
     - nsim/nsim_hs5x
     - nsim/nsim_hs6x
+    - qemu_hexagon/qemu_hexagon_virt
   integration_platforms:
     - qemu_cortex_m3
     - nsim/nsim_em

@@ -1,0 +1,13 @@
+# Copyright (c) 2026 Mario Paja
+# SPDX-License-Identifier: Apache-2.0
+
+config ETH_IPC
+	bool "Ethernet link between cores over the IPC service"
+	default y
+	depends on DT_HAS_ZEPHYR_IPC_ETHERNET_ENABLED
+	select IPC_SERVICE
+	select MBOX
+	help
+	  Point-to-point Ethernet link between two cores: each frame is one
+	  message on an IPC service endpoint. Bridged with a real Ethernet port
+	  on one core, it gives the other core its own address on the LAN.

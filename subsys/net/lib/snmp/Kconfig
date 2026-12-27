@@ -120,6 +120,24 @@ config SNMP_STORAGE_RAM
 	  While there is no storage, the objects have their initial values
 	  and cannot be changed.
 
+config SNMP_ENTERPRISE_NUMBER
+	int "Private Enterprise Number"
+	depends on SNMP_MIB2_SYSTEM || SNMP_FRAMEWORK_MIB
+	default 0
+	range 0 $(INT32_MAX)
+	help
+	  Private Enterprise Number that IANA assigned to the vendor of the
+	  device, under which the vendor places its own MIB objects:
+	  1.3.6.1.4.1.<number>. It must be the vendor's own assignment. Zero
+	  means that none is configured.
+
+	  With a number, sysObjectID is 1.3.6.1.4.1.<number> until the
+	  application sets another identifier, preferably one below it that
+	  names the product.
+
+	  With CONFIG_SNMP_FRAMEWORK_MIB, the number is also used to derive
+	  the engine ID, unless the application sets one.
+
 menuconfig SNMP_MIB2_SYSTEM
 	bool "MIB-2 system group"
 	default y
@@ -179,6 +197,19 @@ config SNMP_SYS_STRING_MAX_LEN
 	  that can be set, in bytes. RFC 1213 allows up to 255.
 
 endif # SNMP_MIB2_SYSTEM
+
+config SNMP_FRAMEWORK_MIB
+	bool "SNMP-FRAMEWORK-MIB"
+	imply HWINFO
+	help
+	  Implement the snmpEngineGroup of the SNMP-FRAMEWORK-MIB of RFC 3411:
+	  snmpEngineID, snmpEngineBoots, snmpEngineTime and
+	  snmpEngineMaxMessageSize.
+
+	  The engine ID is set with snmp_agent_set_engine_id() or derived
+	  from CONFIG_SNMP_ENTERPRISE_NUMBER and the hwinfo device identifier.
+	  snmpEngineBoots is kept in the storage; to count across resets,
+	  register a storage that keeps its values.
 
 module = SNMP
 module-dep = NET_LOG

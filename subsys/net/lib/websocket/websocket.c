@@ -445,7 +445,9 @@ int websocket_connect(int sock, struct websocket_request *wreq,
 		ret = wreq->cb(fd, &req, user_data);
 		if (ret < 0) {
 			NET_DBG("[%p] Connection aborted (%d)", ctx, ret);
-			goto out;
+			/* Closing the websocket releases the context */
+			(void)zsock_close(fd);
+			return ret;
 		}
 	}
 
@@ -465,10 +467,6 @@ int websocket_connect(int sock, struct websocket_request *wreq,
 	return fd;
 
 out:
-	if (fd >= 0) {
-		(void)zsock_close(fd);
-	}
-
 	websocket_context_unref(ctx);
 	return ret;
 }
@@ -812,6 +810,14 @@ static int websocket_prepare_and_send(struct websocket_context *ctx,
 	}
 
 	ret = sendmsg_all(ctx->real_sock, &msg, sys_timepoint_calc(tout), &sent);
+
+	if (ret == -ETIMEDOUT && sent == 0 && timeout == 0) {
+		/* Nothing reached the socket, so the frame is still intact and
+		 * the caller may try the same one again.
+		 */
+		return -EAGAIN;
+	}
+
 	if (ret < 0 && (sent > 0 || timeout != 0)) {
 		/* Part of the frame may be on the wire, or be held by a TLS
 		 * layer that will flush it later; either way any later frame
@@ -858,10 +864,18 @@ int websocket_send_msg(int ws_sock, const uint8_t *payload, size_t payload_len,
 	if (!PART_OF_ARRAY(contexts, ctx)) {
 		return -ENOENT;
 	}
+
+	/* The transmit queue is shared by everything writing to this
+	 * connection (the shell backend and, when enabled, the log backend).
+	 * A frame that is only half written must not be interleaved with
+	 * another one, so hold the send lock for the whole frame.
+	 */
+	k_mutex_lock(&ctx->send_lock, K_FOREVER);
 #endif /* !defined(CONFIG_NET_TEST) */
 
 	if (ctx->tx_broken) {
-		return -EPIPE;
+		ret = -EPIPE;
+		goto quit;
 	}
 
 	NET_DBG("[%p] Len %zd %s/%d/%s", ctx, payload_len, opcode2str(opcode),
@@ -912,7 +926,8 @@ int websocket_send_msg(int ws_sock, const uint8_t *payload, size_t payload_len,
 		if ((payload != NULL) && (payload_len > 0)) {
 			data_to_send = websocket_alloc(payload_len);
 			if (!data_to_send) {
-				return -ENOMEM;
+				ret = -ENOMEM;
+				goto quit;
 			}
 
 			memcpy(data_to_send, payload, payload_len);
@@ -926,8 +941,7 @@ int websocket_send_msg(int ws_sock, const uint8_t *payload, size_t payload_len,
 	ret = websocket_prepare_and_send(ctx, header, hdr_len,
 					 data_to_send, payload_len, timeout);
 	if (ret < 0) {
-		NET_DBG("Cannot send ws msg (%d)", -errno);
-		goto quit;
+		NET_DBG("Cannot send ws msg (%d)", -ret);
 	}
 
 	if (opcode == WEBSOCKET_OPCODE_CLOSE && final) {
@@ -942,6 +956,10 @@ int websocket_send_msg(int ws_sock, const uint8_t *payload, size_t payload_len,
 	}
 
 quit:
+#if !defined(CONFIG_NET_TEST)
+	k_mutex_unlock(&ctx->send_lock);
+#endif /* !defined(CONFIG_NET_TEST) */
+
 	if (data_to_send != payload) {
 		websocket_free(data_to_send);
 	}
@@ -1536,4 +1554,9 @@ void websocket_context_foreach(websocket_context_cb_t cb, void *user_data)
 void websocket_init(void)
 {
 	k_sem_init(&contexts_lock, 1, K_SEM_MAX_LIMIT);
+
+	for (int i = 0; i < ARRAY_SIZE(contexts); i++) {
+		k_mutex_init(&contexts[i].lock);
+		k_mutex_init(&contexts[i].send_lock);
+	}
 }

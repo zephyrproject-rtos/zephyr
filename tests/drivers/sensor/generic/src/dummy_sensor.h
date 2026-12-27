@@ -12,6 +12,8 @@
 #include <zephyr/drivers/sensor.h>
 #define DUMMY_SENSOR_NAME	"dummy_sensor"
 #define DUMMY_SENSOR_NAME_NO_TRIG	"dummy_sensor_no_trig"
+#define DUMMY_SENSOR_NAME_NO_FETCH	"dummy_sensor_no_fetch"
+#define DUMMY_SENSOR_NAME_NO_GET	"dummy_sensor_no_get"
 #define SENSOR_CHANNEL_NUM	5
 
 struct dummy_sensor_data {

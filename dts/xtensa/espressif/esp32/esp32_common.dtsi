@@ -21,6 +21,7 @@
 		zephyr,entropy = &trng0;
 		zephyr,flash-controller = &flash;
 		zephyr,bt-hci = &esp32_bt_hci;
+		zephyr,crypto-hash = &sha;
 	};
 
 	cpus {
@@ -87,6 +88,14 @@
 		slow-clk-src = <ESP32_RTC_SLOW_CLK_SRC_RC_SLOW>;
 		#clock-cells = <1>;
 		status = "okay";
+	};
+
+	brownout: brownout {
+		compatible = "espressif,esp32-brownout";
+		interrupts = <RTC_CORE_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
+		interrupt-parent = <&intc>;
+		brown-out-threshold-microvolt = <2430000>;
+		status = "disabled";
 	};
 
 	soc {

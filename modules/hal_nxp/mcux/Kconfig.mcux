@@ -245,6 +245,11 @@ config NXP_IEEE802154_MAC
 	   If enabled, the NBU firmware used by the device will be use the 802.15.4
 	   MAC interface.
 
+config NXP_IEEE802154_SMAC
+	bool "Include 802.15.4 SMAC module"
+	help
+	   If enabled, the 802.15.4 SMAC module will be included.
+
 config NXP_SNPS_BLE_CTRL
 	bool "Include NXP SNPS BLE Controller"
 	depends on BT
@@ -295,5 +300,12 @@ config BT_NXP_PCM_PINS_DIR_REVERSE
 	depends on BT_H4_NXP_CTLR
 	help
 	  If enabled, PCM pins direction for the Bluetooth module will be reversed.
+
+config BT_NXP_VOICE_OVER_HCI
+	bool
+	depends on BT_H4_NXP_CTLR && BT_VOICE_OVER_HCI
+	default y
+	help
+	  If enabled, voice data can be sent over HCI for the Bluetooth module.
 
 rsource "mcux-sdk-ng/middleware/Kconfig"

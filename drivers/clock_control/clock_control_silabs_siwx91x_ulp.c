@@ -20,6 +20,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 
+#include <sl_wiseconnect_config.h>
 #include "clock_control_silabs_siwx91x_common.h"
 
 #include "rsi_power_save.h"

@@ -179,6 +179,19 @@ static int entropy_cc13xx_cc26xx_get_entropy_isr(const struct device *dev,
 
 	key = irq_lock();
 	cnt = ring_buf_get(&data->pool, buf, len);
+
+	/* The ISR stops the refill when the pool fills; restart it here too, or a caller that only
+	 * uses this getter drains the pool once and then reads 0 bytes.
+	 */
+	if (ring_buf_space_get(&data->pool) >= sizeof(num)) {
+#ifdef CONFIG_PM
+		if (!data->constrained) {
+			pm_policy_state_lock_get(PM_STATE_STANDBY, PM_ALL_SUBSTATES);
+			data->constrained = true;
+		}
+#endif
+		TRNGIntEnable(TRNG_NUMBER_READY);
+	}
 	irq_unlock(key);
 
 	if ((cnt == len) || ((flags & ENTROPY_BUSYWAIT) == 0U)) {

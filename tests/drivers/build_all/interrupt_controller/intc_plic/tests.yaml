@@ -6,22 +6,28 @@ common:
     - qemu_riscv32/qemu_virt_riscv32/smp
     - qemu_riscv64
     - qemu_riscv64/qemu_virt_riscv64/smp
-  integration_platforms:
-    - qemu_riscv32
-    - qemu_riscv64
   tags:
     - drivers
     - interrupt
     - plic
 tests:
-  drivers.interrupt_controller.intc_plic.build: {}
+  drivers.interrupt_controller.intc_plic.build:
+    integration_platforms:
+      - qemu_riscv32
+      - qemu_riscv64
   drivers.interrupt_controller.intc_plic.plic_shell.build:
+    integration_platforms:
+      - qemu_riscv32
+      - qemu_riscv64
     tags:
       - shell
     extra_configs:
       - CONFIG_SHELL=y
       - CONFIG_PLIC_SHELL=y
   drivers.interrupt_controller.intc_plic.multi_instance.build:
+    integration_platforms:
+      - qemu_riscv32
+      - qemu_riscv64
     extra_args:
       DTC_OVERLAY_FILE="./app.multi_instance.overlay"
     extra_configs:
@@ -33,6 +39,9 @@ tests:
       - CONFIG_2ND_LVL_INTR_01_OFFSET=8
       - CONFIG_UART_INTERRUPT_DRIVEN=y
   drivers.interrupt_controller.intc_plic.irq_affinity.build:
+    integration_platforms:
+      - qemu_riscv32/qemu_virt_riscv32/smp
+      - qemu_riscv64/qemu_virt_riscv64/smp
     filter: CONFIG_SMP
     tags:
       - smp
@@ -41,5 +50,8 @@ tests:
       - CONFIG_PLIC_IRQ_AFFINITY=y
       - CONFIG_PLIC_IRQ_AFFINITY_MASK=0xf
   drivers.interrupt_controller.intc_plic.warm_boot.build:
+    integration_platforms:
+      - qemu_riscv32
+      - qemu_riscv64
     extra_configs:
       - CONFIG_PLIC_WARM_BOOT=y

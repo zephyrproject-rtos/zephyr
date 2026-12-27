@@ -15,6 +15,10 @@
 	compatible = "microchip,sama7g5";
 	model = "Microchip SAMA7G5 family SoC";
 
+	chosen {
+		zephyr,crypto-hash = &sha;
+	};
+
 	cpus {
 		#address-cells = <1>;
 		#size-cells = <0>;

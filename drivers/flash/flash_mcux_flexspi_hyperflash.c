@@ -708,7 +708,7 @@ static DEVICE_API(flash, flash_flexspi_hyperflash_api) = {
 	}								\
 
 #define FLASH_FLEXSPI_HYPERFLASH(n)					\
-	static struct flash_flexspi_hyperflash_config			\
+	static const struct flash_flexspi_hyperflash_config		\
 		flash_flexspi_hyperflash_config_##n = {			\
 		.controller = DEVICE_DT_GET(DT_INST_BUS(n)),		\
 	};								\

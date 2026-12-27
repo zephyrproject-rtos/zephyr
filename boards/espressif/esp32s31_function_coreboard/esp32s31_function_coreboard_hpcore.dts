@@ -101,6 +101,27 @@
 	status = "okay";
 };
 
+&eth {
+	phy-connection-type = "rgmii-id";
+	phy-handle = <&phy>;
+	pinctrl-0 = <&rgmii_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&mdio {
+	pinctrl-0 = <&mdio_default>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	phy: ethernet-phy@0 {
+		compatible = "motorcomm,yt8531";
+		reg = <0>;
+		motorcomm,rxc-delay-en;
+		motorcomm,tx-delay-sel = <13>;
+	};
+};
+
 &wdt0 {
 	status = "okay";
 };
@@ -121,14 +142,12 @@
 	status = "okay";
 };
 
-/* Internal LDO channel 1 powers the on-board PSRAM at 1.8 V. */
+/* Internal LDO channel 1 powers the on-board PSRAM and MPLL at 1.8 V. */
 &ldo {
 	status = "okay";
 
 	ldo1@1 {
 		regulator-init-microvolt = <1800000>;
-		regulator-boot-on;
-		regulator-always-on;
 	};
 };
 

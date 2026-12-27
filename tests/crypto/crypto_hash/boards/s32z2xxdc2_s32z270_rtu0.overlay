@@ -4,6 +4,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/ {
+	chosen {
+		zephyr,crypto-hash = &mub0;
+	};
+};
+
 &mub0 {
 	status = "okay";
 };

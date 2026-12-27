@@ -1025,7 +1025,10 @@ class Gtest(Harness):
             )
     TEST_START_PATTERN = f".*\\[ RUN      \\] {_SUITE_TEST_NAME_PATTERN}"
     TEST_PASS_PATTERN = f".*\\[       OK \\] {_SUITE_TEST_NAME_PATTERN}"
-    TEST_SKIP_PATTERN = f".*\\[ DISABLED \\] {_SUITE_TEST_NAME_PATTERN}"
+    # A test skipped at run time (GTEST_SKIP()) starts with "[ RUN      ]" like any other test.
+    TEST_SKIP_PATTERN = f".*\\[  SKIPPED \\] {_SUITE_TEST_NAME_PATTERN}"
+    # A disabled test (DISABLED_ name prefix) never starts: this line is all Google Test prints.
+    TEST_DISABLED_PATTERN = f".*\\[ DISABLED \\] {_SUITE_TEST_NAME_PATTERN}"
     TEST_FAIL_PATTERN = f".*\\[  FAILED  \\] {_SUITE_TEST_NAME_PATTERN}"
     FINISHED_PATTERN = (
         ".*(?:\\[==========\\] Done running all tests\\.|"
@@ -1092,6 +1095,15 @@ class Gtest(Harness):
                 tc.status = TwisterStatus.PASS
             return
 
+        # Check if a disabled test was reported. It has no "[ RUN      ]" line, so there is
+        # no running test to match it against and the running test, if any, is not affected.
+        disabled_match = re.search(self.TEST_DISABLED_PATTERN, non_ansi_line)
+        if disabled_match:
+            tc = self.instance.get_case_or_create(self._internal_name(disabled_match))
+            tc.status = TwisterStatus.SKIP
+            tc.reason = "Gtest disabled"
+            return
+
         # Check if the individual test finished
         state, name = self._check_result(non_ansi_line)
         if state == TwisterStatus.NONE or name is None:
@@ -1109,7 +1121,9 @@ class Gtest(Harness):
 
         # Update the status of the test
         tc.status = state
-        if tc.status == TwisterStatus.FAIL:
+        if tc.status == TwisterStatus.SKIP:
+            tc.reason = "Gtest skip"
+        elif tc.status == TwisterStatus.FAIL:
             self.has_failures = True
             self.reason = f"Gtest failure - failed test {tc}"
             tc.output = self.testcase_output

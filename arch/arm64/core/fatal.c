@@ -415,6 +415,21 @@ static void esf_unwind(const struct arch_esf *esf)
 }
 #endif /* CONFIG_EXCEPTION_STACK_TRACE */
 
+static void esf_fatal_error(unsigned int reason, struct arch_esf *esf)
+{
+#ifdef CONFIG_EXCEPTION_DEBUG
+	if (esf != NULL) {
+		esf_dump(esf);
+	}
+
+#ifdef CONFIG_EXCEPTION_STACK_TRACE
+	esf_unwind(esf);
+#endif /* CONFIG_EXCEPTION_STACK_TRACE */
+#endif /* CONFIG_EXCEPTION_DEBUG */
+
+	z_fatal_error(reason, esf);
+}
+
 #ifdef CONFIG_ARM64_STACK_PROTECTION
 static bool z_arm64_stack_corruption_check(struct arch_esf *esf, uint64_t esr, uint64_t far)
 {
@@ -593,7 +608,7 @@ static void dump_ptable_walk(uintptr_t addr)
 }
 #endif
 
-void z_arm64_fatal_error(unsigned int reason, struct arch_esf *esf)
+static void arm64_fatal_error(unsigned int reason, struct arch_esf *esf, bool allow_demand_paging)
 {
 	uint64_t esr = 0;
 	uint64_t elr = 0;
@@ -616,6 +631,9 @@ void z_arm64_fatal_error(unsigned int reason, struct arch_esf *esf)
 			elr = read_elr_el3();
 			break;
 #endif /* CONFIG_ARMV8_R */
+		default:
+			/* The fault registers are not read at other exception levels */
+			break;
 		}
 
 #ifdef CONFIG_ARM64_STACK_PROTECTION
@@ -629,9 +647,8 @@ void z_arm64_fatal_error(unsigned int reason, struct arch_esf *esf)
 			reason = K_ERR_CPU_EXCEPTION;
 		}
 
-		if (IS_ENABLED(CONFIG_DEMAND_PAGING) &&
-		    reason != K_ERR_STACK_CHK_FAIL &&
-		    z_arm64_do_demand_paging(esf, esr, far)) {
+		if (IS_ENABLED(CONFIG_DEMAND_PAGING) && allow_demand_paging &&
+		    reason != K_ERR_STACK_CHK_FAIL && z_arm64_do_demand_paging(esf, esr, far)) {
 			return;
 		}
 
@@ -660,17 +677,17 @@ void z_arm64_fatal_error(unsigned int reason, struct arch_esf *esf)
 		}
 	}
 
-#ifdef CONFIG_EXCEPTION_DEBUG
-	if (esf != NULL) {
-		esf_dump(esf);
-	}
+	esf_fatal_error(reason, esf);
+}
 
-#ifdef CONFIG_EXCEPTION_STACK_TRACE
-	esf_unwind(esf);
-#endif /* CONFIG_EXCEPTION_STACK_TRACE */
-#endif /* CONFIG_EXCEPTION_DEBUG */
+void z_arm64_fatal_error(unsigned int reason, struct arch_esf *esf)
+{
+	arm64_fatal_error(reason, esf, false);
+}
 
-	z_fatal_error(reason, esf);
+void z_arm64_sync_exc_fatal(unsigned int reason, struct arch_esf *esf)
+{
+	arm64_fatal_error(reason, esf, true);
 }
 
 /**
@@ -700,7 +717,8 @@ void z_arm64_do_kernel_oops(struct arch_esf *esf)
 #ifdef CONFIG_USERSPACE
 FUNC_NORETURN void arch_syscall_oops(void *ssf_ptr)
 {
-	z_arm64_fatal_error(K_ERR_KERNEL_OOPS, ssf_ptr);
+	/* raised inside a system call: the syndrome registers hold an earlier exception */
+	esf_fatal_error(K_ERR_KERNEL_OOPS, ssf_ptr);
 	CODE_UNREACHABLE;
 }
 #endif

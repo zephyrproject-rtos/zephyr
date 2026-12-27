@@ -5,6 +5,17 @@
 
 if BOARD_ENSEMBLE_E8_AK
 
+configdefault I2C_DW_CLOCK_SPEED
+	default 100
+
+if INPUT
+
+# The controller has an interrupt line, so there is no reason to poll it.
+configdefault INPUT_GT911_INTERRUPT
+	default y
+
+endif # INPUT
+
 configdefault ETH_DRIVER
 	default y if $(dt_nodelabel_enabled,eth)
 

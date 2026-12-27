@@ -229,7 +229,7 @@ static bool br_sufficient_key_size(struct bt_conn *conn)
 	return key_size >= CONFIG_BT_BR_MIN_ENC_KEY_SIZE;
 }
 
-bool bt_br_update_sec_level(struct bt_conn *conn)
+static bool br_sec_level_update(struct bt_conn *conn)
 {
 	if (!conn->encrypt) {
 		conn->sec_level = BT_SECURITY_L1;
@@ -253,12 +253,20 @@ bool bt_br_update_sec_level(struct bt_conn *conn)
 
 	if (!br_sufficient_key_size(conn)) {
 		LOG_ERR("Encryption key size is not sufficient");
-		bt_conn_disconnect(conn, BT_HCI_ERR_AUTH_FAIL);
 		return false;
 	}
 
 	if (conn->required_sec_level > conn->sec_level) {
 		LOG_ERR("Failed to set required security level");
+		return false;
+	}
+
+	return true;
+}
+
+bool bt_br_update_sec_level(struct bt_conn *conn)
+{
+	if (!br_sec_level_update(conn)) {
 		bt_conn_disconnect(conn, BT_HCI_ERR_AUTH_FAIL);
 		return false;
 	}
@@ -289,6 +297,7 @@ void bt_hci_synchronous_conn_complete(struct net_buf *buf)
 
 	sco_conn->handle = handle;
 	sco_conn->sco.air_mode = evt->air_mode;
+	sco_conn->sco.interval = evt->tx_interval;
 
 	if (sco_conn->sco.link_type != evt->link_type) {
 		LOG_WRN("link type mismatch %u != %u", sco_conn->sco.link_type, evt->link_type);
@@ -324,7 +333,8 @@ void bt_hci_conn_complete(struct net_buf *buf)
 	conn->err = 0U;
 	conn->encrypt = evt->encr_enabled;
 
-	if (!bt_br_update_sec_level(conn)) {
+	if (!br_sec_level_update(conn)) {
+		bt_conn_br_refuse(conn, BT_HCI_ERR_AUTH_FAIL);
 		bt_conn_unref(conn);
 		return;
 	}
@@ -852,7 +862,7 @@ void bt_hci_link_mode_change(struct net_buf *buf)
 		return;
 	}
 
-	LOG_DBG("hdl 0x%x mode %d intervel %d", handle, evt->mode, interval);
+	LOG_DBG("hdl 0x%x mode %d interval %d", handle, evt->mode, interval);
 
 	conn->br.mode = evt->mode;
 	bt_conn_notify_mode_changed(conn, evt->mode, interval);
@@ -900,7 +910,7 @@ static int read_ext_features(void)
 	return 0;
 }
 
-void device_supported_pkt_type(void)
+static void device_supported_pkt_type(void)
 {
 	/* Device supported features and sco packet types */
 	if (BT_FEAT_LMP_SCO_CAPABLE(bt_dev.features)) {
@@ -940,6 +950,25 @@ void device_supported_pkt_type(void)
 	}
 }
 
+static void read_sco_buffer_size_complete(struct bt_hci_rp_read_buffer_size *rp)
+{
+	uint16_t sco_pkts;
+
+	bt_dev.br.sco_mtu = rp->sco_max_len;
+	sco_pkts = sys_le16_to_cpu(rp->sco_max_num);
+
+	LOG_DBG("SCO BR/EDR buffers: pkts %u mtu %u", sco_pkts, bt_dev.br.sco_mtu);
+
+	if (rp->sco_max_len == 0 || sco_pkts == 0) {
+		/* Clear bt_dev.br.sco_mtu if sco_pkts is 0. */
+		bt_dev.br.sco_mtu = 0;
+		LOG_WRN("Voice over HCI unsupported");
+		return;
+	}
+
+	k_sem_init(&bt_dev.br.sco_pkts, sco_pkts, sco_pkts);
+}
+
 static void read_buffer_size_complete(struct net_buf *buf)
 {
 	struct bt_hci_rp_read_buffer_size *rp = (void *)buf->data;
@@ -953,6 +982,80 @@ static void read_buffer_size_complete(struct net_buf *buf)
 	LOG_DBG("ACL BR/EDR buffers: pkts %u mtu %u", pkts, bt_dev.br.mtu);
 
 	k_sem_init(&bt_dev.br.pkts, pkts, pkts);
+
+	if (IS_ENABLED(CONFIG_BT_VOICE_OVER_HCI)) {
+		read_sco_buffer_size_complete(rp);
+	}
+}
+
+#define SCO_H2C_FC_ENABLED(_fc) ((_fc) == BT_HCI_SYNC_FLOW_ENABLE)
+
+static int read_sync_flow_control_enable(void)
+{
+	struct net_buf *buf;
+	struct net_buf *rsp = NULL;
+	struct bt_hci_rp_read_sync_flow_enable *rp;
+	int err;
+
+	/* Do nothing if command not supported by the controller */
+	if (!bt_dev_cmd_supported(BT_DEV_CMD_READ_SYNC_FLOW_ENABLE)) {
+		return 0;
+	}
+
+	buf = bt_hci_cmd_alloc(K_FOREVER);
+	if (buf == NULL) {
+		return -ENOBUFS;
+	}
+	err = bt_hci_cmd_send_sync(BT_HCI_OP_READ_SYNC_FLOW_ENABLE, net_buf_take_plain(&buf), &rsp);
+	if (err != 0) {
+		return err;
+	}
+
+	if (rsp == NULL) {
+		return -EIO;
+	}
+
+	if (rsp->len < sizeof(*rp)) {
+		net_buf_unref(rsp);
+		return -ENODATA;
+	}
+
+	rp = (void *)rsp->data;
+	if (rp->status != BT_HCI_ERR_SUCCESS) {
+		net_buf_unref(rsp);
+		return -EIO;
+	}
+
+	bt_dev.br.sco_h2c_fc_enabled = SCO_H2C_FC_ENABLED(rp->sync_flow_enable);
+	net_buf_unref(rsp);
+	return 0;
+}
+
+static int write_sync_flow_control_enable(uint8_t sync_flow_enable)
+{
+	struct net_buf *buf;
+	struct bt_hci_cp_write_sync_flow_enable *cp;
+	int err;
+
+	/* Use the controller's current setting if it cannot be written. */
+	if (!bt_dev_cmd_supported(BT_DEV_CMD_WRITE_SYNC_FLOW_ENABLE)) {
+		return read_sync_flow_control_enable();
+	}
+
+	buf = bt_hci_cmd_alloc(K_FOREVER);
+	if (buf == NULL) {
+		return -ENOBUFS;
+	}
+
+	cp = net_buf_add(buf, sizeof(*cp));
+	cp->sync_flow_enable = sync_flow_enable;
+	err = bt_hci_cmd_send_sync(BT_HCI_OP_WRITE_SYNC_FLOW_ENABLE, net_buf_take_plain(&buf),
+				   NULL);
+	if (err == 0) {
+		bt_dev.br.sco_h2c_fc_enabled = SCO_H2C_FC_ENABLED(sync_flow_enable);
+	}
+
+	return err;
 }
 
 int bt_br_init(void)
@@ -1122,6 +1225,15 @@ int bt_br_init(void)
 		if (err) {
 			return err;
 		}
+	}
+
+	if (IS_ENABLED(CONFIG_BT_VOICE_OVER_HCI)) {
+		bt_dev.br.sco_h2c_fc_enabled = false;
+		err = write_sync_flow_control_enable(BT_HCI_SYNC_FLOW_ENABLE);
+		if (err != 0) {
+			LOG_WRN("Failed to enable SCO Host-to-Controller flow control (%d)", err);
+		}
+		LOG_DBG("SCO H2C flow control: %s", bt_dev.br.sco_h2c_fc_enabled ? "on" : "off");
 	}
 
 	return 0;

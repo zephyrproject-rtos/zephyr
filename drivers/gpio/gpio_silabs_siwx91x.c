@@ -6,6 +6,7 @@
 
 #define DT_DRV_COMPAT silabs_siwx91x_gpio
 
+#include <sl_wiseconnect_config.h>
 #include "sl_si91x_driver_gpio.h"
 #include "sl_status.h"
 

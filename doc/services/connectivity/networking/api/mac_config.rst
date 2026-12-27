@@ -134,6 +134,13 @@ from a management interface) need to enable the networking management API with
 :c:macro:`NET_REQUEST_ETHERNET_SET_MAC_ADDRESS`.
 The request internally calls the driver's :c:func:`ethernet_driver_api.set_config` implementation.
 
+The request is rejected with ``-EINVAL`` if the address is not a valid unicast address, and with
+``-EACCES`` while the interface is running (see :c:func:`net_if_is_up`). The interface may be
+administratively up, for example while the carrier is off or the interface is dormant. A driver
+that can only apply the address while it is stopped rejects the request itself, in which case the
+interface must be brought administratively down first. The request never brings the interface
+down and back up by itself.
+
 .. code-block:: c
 
    static int app_set_mac_address(const struct device *dev)
@@ -143,7 +150,7 @@ The request internally calls the driver's :c:func:`ethernet_driver_api.set_confi
            .mac_address = { { 0x02, 0x00, 0x5E, 0x01, 0x02, 0x03 } },
        };
 
-       /* Make sure the iface is down */
+       /* Make sure the iface is not running */
 
        return net_mgmt(NET_REQUEST_ETHERNET_SET_MAC_ADDRESS, iface,
                        &params, sizeof(params));

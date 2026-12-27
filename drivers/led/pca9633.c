@@ -210,7 +210,7 @@ static DEVICE_API(led, pca9633_led_api) = {
 		.disable_allcall = DT_INST_PROP(id, disable_allcall),	\
 	};								\
 									\
-	DEVICE_DT_INST_DEFINE(id, &pca9633_led_init, NULL,		\
+	DEVICE_DT_INST_DEFINE(id, pca9633_led_init, NULL,		\
 			NULL,						\
 			&pca9633_##id##_cfg, POST_KERNEL,		\
 			CONFIG_LED_INIT_PRIORITY,			\

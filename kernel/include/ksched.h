@@ -219,6 +219,12 @@ void z_sched_unpend_all_locked(_wait_q_t *wait_q);
  */
 void z_sched_unready_locked(struct k_thread *thread);
 
+/* Remove a thread from the run queue; for benchmarks only */
+void z_unready_thread(struct k_thread *thread);
+
+/* Move the current thread to the end of its priority queue; for tests only */
+void z_yield_testing_only(void);
+
 /**
  * @brief Yield the current thread's remaining time slice.
  *

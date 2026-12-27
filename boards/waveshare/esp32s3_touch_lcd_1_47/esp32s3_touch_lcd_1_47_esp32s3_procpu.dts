@@ -8,7 +8,6 @@
 #include <espressif/esp32s3/esp32s3.dtsi>
 #include <zephyr/dt-bindings/adc/adc.h>
 #include <zephyr/dt-bindings/battery/battery.h>
-#include <zephyr/dt-bindings/display/panel.h>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 #include <zephyr/dt-bindings/pwm/pwm.h>
 #include <espressif/partitions_0x0_amp_16M.dtsi>
@@ -101,7 +100,7 @@
 			x-offset = <34>;
 			y-offset = <0>;
 			mdac = <0x48>;	/* MX, BGR */
-			pixel-format = <PANEL_PIXEL_FORMAT_RGB_565X>;
+			pixel-format = "rgb565x";
 			inversion-off;
 			status = "okay";
 		};

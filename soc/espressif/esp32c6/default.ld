@@ -338,6 +338,9 @@ SECTIONS
     _iram_text_start = ABSOLUTE(.);
 
     *(.iram1 .iram1.*)
+#if defined(CONFIG_ESP32_BT_LE_CTLR_ADV_FAST_TX_EN)
+    *(.adv_fast_execute_code_iram1 .adv_fast_execute_code_iram1.*)
+#endif
     *(.iram0.literal .iram.literal .iram.text.literal .iram0.text .iram.text)
     /* Input sections named with zephyr_linker_sources(RAMFUNC_SECTION ...) */
     #include <snippets-ramfunc-section.ld>
@@ -793,11 +796,11 @@ SECTIONS
   #include <snippets-ram-sections.ld>
   #include <zephyr/linker/cplusplus-ram.ld>
 
-  /* logging sections should be placed in RAM area to avoid flash cache disabled issues */
+  /* logging structures should be placed in RAM area to avoid flash cache disabled issues */
   #pragma push_macro("GROUP_ROM_LINK_IN")
   #undef GROUP_ROM_LINK_IN
   #define GROUP_ROM_LINK_IN GROUP_DATA_LINK_IN
-  #include <zephyr/linker/common-rom/common-rom-logging.ld>
+  #include <zephyr/linker/common-rom/common-rom-logging-structs.ld>
   #pragma pop_macro("GROUP_ROM_LINK_IN")
 
   /*
@@ -967,7 +970,9 @@ SECTIONS
 #endif
 #endif
 
+#if !defined(CONFIG_ESP32_BT_LE_CTLR_ADV_FAST_TX_EN)
     *(.adv_fast_execute_code_iram1 .adv_fast_execute_code_iram1.*)
+#endif
     *(.literal .text .literal.* .text.*)
     *(.stub .gnu.warning .gnu.linkonce.literal.* .gnu.linkonce.t.*.literal .gnu.linkonce.t.*)
     *(.irom0.text) /* catch stray ICACHE_RODATA_ATTR */
@@ -1080,6 +1085,7 @@ SECTIONS
 
   #include <zephyr/linker/cplusplus-rom.ld>
   #include <zephyr/linker/common-rom/common-rom-init.ld>
+  #include <zephyr/linker/common-rom/common-rom-logging-strings.ld>
   #include <zephyr/linker/common-rom/common-rom-kernel-devices.ld>
   #include <zephyr/linker/common-rom/common-rom-ztest.ld>
   #include <zephyr/linker/common-rom/common-rom-net.ld>

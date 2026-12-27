@@ -230,7 +230,7 @@ static DEVICE_API(mdio, mdio_gpio_driver_api) = {
 };
 
 #define MDIO_GPIO_CONFIG(inst)                                                                     \
-	static struct mdio_gpio_config mdio_gpio_dev_config_##inst = {                             \
+	static const struct mdio_gpio_config mdio_gpio_dev_config_##inst = {                       \
 		.mdc_gpio = GPIO_DT_SPEC_INST_GET(inst, mdc_gpios),                                \
 		.mdio_gpio = GPIO_DT_SPEC_INST_GET(inst, mdio_gpios),                              \
 	};

@@ -308,8 +308,10 @@ const struct shell_static_entry *z_shell_cmd_get(
 
 	if (parent->subcmd) {
 		if (is_dynamic_cmd(parent->subcmd)) {
-			dloc->args.remote_cmd = 0;
-			parent->subcmd->dynamic_get(idx, dloc);
+			const union shell_cmd_entry *subcmd = parent->subcmd;
+
+			memset(dloc, 0, sizeof(*dloc));
+			subcmd->dynamic_get(idx, dloc);
 			if (dloc->syntax != NULL) {
 				res = dloc;
 			}

@@ -470,7 +470,7 @@ static DEVICE_API(sdhc, sdif_api) = {
 	};									\
 										\
 	DEVICE_DT_INST_DEFINE(n,						\
-		&mcux_sdif_init,						\
+		mcux_sdif_init,							\
 		NULL,								\
 		&sdif_##n##_data,						\
 		&sdif_##n##_config,						\

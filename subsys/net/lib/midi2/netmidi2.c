@@ -60,6 +60,9 @@ NET_BUF_POOL_DEFINE(netmidi2_pool, 2 + CONFIG_NETMIDI2_HOST_MAX_CLIENTS,
 #define NAK_COMMAND_MALFORMED		0x03
 #define NAK_BAD_PING_REPLY		0x20
 
+/* See netmidi10: 6.16 / Table 27: List of Bye Reasons */
+#define BYE_AUTH_FAILED			0x43
+
 /* Logging macros that include the peer's address:port */
 #define SESS_LOG_DBG(_s, _fmt, ...) SESS_LOG(DBG, _s, _fmt, ##__VA_ARGS__)
 #define SESS_LOG_INF(_s, _fmt, ...) SESS_LOG(INFO, _s, _fmt, ##__VA_ARGS__)
@@ -83,14 +86,22 @@ NET_BUF_POOL_DEFINE(netmidi2_pool, 2 + CONFIG_NETMIDI2_HOST_MAX_CLIENTS,
 #include <zephyr/random/random.h>
 
 static inline const struct netmidi2_user *netmidi2_find_user(const struct netmidi2_ep *ep,
-							     const char *name, size_t namelen)
+							     const char *name, size_t maxlen)
 {
+	/* The received name ends at the first zero byte or at the end of
+	 * the payload. See netmidi10: 5.3 String Encoding
+	 */
+	const char *end = memchr(name, '\0', maxlen);
+	const size_t namelen = (end != NULL) ? (size_t)(end - name) : maxlen;
+
 	if (ep->auth_type != NETMIDI2_AUTH_USER_PASSWORD) {
 		return NULL;
 	}
 
 	for (size_t i = 0; i < ep->userlist->n_users; i++) {
-		if (strncmp(ep->userlist->users[i].name, name, namelen) == 0) {
+		const char *user_name = ep->userlist->users[i].name;
+
+		if (strlen(user_name) == namelen && memcmp(user_name, name, namelen) == 0) {
 			return &ep->userlist->users[i];
 		}
 	}
@@ -619,6 +630,16 @@ static int netmidi2_dispatch_cmdpkt(struct netmidi2_ep *ep,
 			netmidi2_quick_nak(ep, peer_addr, peer_addr_len,
 					   NAK_COMMAND_NOT_EXPECTED, cmd_header);
 			LOG_WRN("No session to authenticate found");
+			return -1;
+		}
+
+		/* Accept only the invitation that the Invitation Reply asked for */
+		if ((ep->auth_type == NETMIDI2_AUTH_USER_PASSWORD) !=
+		    (cmd_code == COMMAND_INVITATION_WITH_USER_AUTH)) {
+			SESS_LOG_WRN(session, "Invitation for another authentication type");
+			netmidi2_quick_reply(ep, peer_addr, peer_addr_len, COMMAND_BYE,
+					     BYE_AUTH_FAILED << 8, NULL, 0);
+			netmidi2_free_session(session);
 			return -1;
 		}
 

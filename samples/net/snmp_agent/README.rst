@@ -8,14 +8,16 @@ Overview
 ********
 
 This sample runs the :ref:`SNMP agent <snmp_interface>` with the MIB-2 system and snmp
-groups and two objects of its own: ``sampleUpTime``, the seconds since boot, and
-``sampleLevel``, a writable integer between 0 and 100. Changing ``sampleLevel`` with a SET
-request sends the ``sampleLevelChanged`` notification, carrying the new value of
-``sampleLevel``, to the configured receiver. The sample also lists itself in ``sysORTable`` and
-sets ``sysObjectID`` to its own subtree.
+groups, the SNMP-MPD-MIB, the SNMP-FRAMEWORK-MIB and two objects of its own: ``sampleUpTime``,
+the seconds since boot, and ``sampleLevel``, a writable integer between 0 and 100. Changing
+``sampleLevel`` with a SET request sends the ``sampleLevelChanged`` notification, carrying the
+new value of ``sampleLevel``, to the configured receiver. The sample also lists itself in
+``sysORTable`` and sets ``sysObjectID`` to its own subtree.
 
-The sample's objects live under the experimental subtree ``1.3.6.1.3.9``. An application
-places its objects under its own enterprise number.
+The sample's objects live below its product identifier ``1.3.6.1.4.1.32473.1``, in the subtree
+of the enterprise number 32473, which :rfc:`5612` reserves for documentation and the sample sets
+in :kconfig:option:`CONFIG_SNMP_ENTERPRISE_NUMBER`. An application places its objects under the
+enterprise number IANA assigned to its vendor.
 
 Requirements
 ************
@@ -43,29 +45,38 @@ default, which the sample's objects are not part of:
 
    snmpwalk -v2c -c public 192.0.2.1 1.3.6.1
 
-The output lists the system group, the snmp group, the sample's objects and
-``snmpSetSerialNo``, in the order of their identifiers:
+The output lists the system group, the snmp group, the sample's objects, ``snmpSetSerialNo``,
+the objects of the SNMP-FRAMEWORK-MIB and the counters of the SNMP-MPD-MIB, in the order of
+their identifiers:
 
 .. code-block:: console
 
    SNMPv2-MIB::sysDescr.0 = STRING: Zephyr 4.5.99 qemu_x86
-   SNMPv2-MIB::sysObjectID.0 = OID: SNMPv2-SMI::experimental.9
+   SNMPv2-MIB::sysObjectID.0 = OID: SNMPv2-SMI::enterprises.32473.1
    DISMAN-EVENT-MIB::sysUpTimeInstance = Timeticks: (1234) 0:00:12.34
    SNMPv2-MIB::sysContact.0 = STRING: admin@example.com
    SNMPv2-MIB::sysName.0 = STRING: zephyr
    ...
    SNMPv2-MIB::snmpInPkts.0 = Counter32: 3
    ...
-   SNMPv2-SMI::experimental.9.1.1.0 = Counter32: 12
-   SNMPv2-SMI::experimental.9.1.2.0 = INTEGER: 50
+   SNMPv2-SMI::enterprises.32473.1.1.1.0 = Counter32: 12
+   SNMPv2-SMI::enterprises.32473.1.1.2.0 = INTEGER: 50
    SNMPv2-MIB::snmpSetSerialNo.0 = INTEGER: 1278335803
+   SNMP-FRAMEWORK-MIB::snmpEngineID.0 = Hex-STRING: 80 00 7E D9 04 73 6E 6D 70 2D 61 67 65 6E 74 2D
+   73 61 6D 70 6C 65
+   SNMP-FRAMEWORK-MIB::snmpEngineBoots.0 = INTEGER: 1
+   SNMP-FRAMEWORK-MIB::snmpEngineTime.0 = INTEGER: 12 seconds
+   SNMP-FRAMEWORK-MIB::snmpEngineMaxMessageSize.0 = INTEGER: 512
+   SNMP-MPD-MIB::snmpUnknownSecurityModels.0 = Counter32: 0
+   SNMP-MPD-MIB::snmpInvalidMsgs.0 = Counter32: 0
+   SNMP-MPD-MIB::snmpUnknownPDUHandlers.0 = Counter32: 0
 
 Change a value with the write community, and read it back:
 
 .. code-block:: console
 
-   snmpset -v2c -c private 192.0.2.1 1.3.6.1.3.9.1.2.0 i 75
-   snmpget -v2c -c public 192.0.2.1 1.3.6.1.3.9.1.2.0
+   snmpset -v2c -c private 192.0.2.1 1.3.6.1.4.1.32473.1.1.2.0 i 75
+   snmpget -v2c -c public 192.0.2.1 1.3.6.1.4.1.32473.1.1.2.0
    snmpset -v2c -c private 192.0.2.1 sysContact.0 s "ops@example.com"
    snmpget -v2c -c public 192.0.2.1 sysContact.0
 
@@ -90,14 +101,14 @@ To receive notifications, start a receiver on the host and point the sample at i
    :compact:
 
 The receiver logs a ``coldStart`` when the agent starts, an ``authenticationFailure`` for a
-request with a wrong community, and ``experimental.9.0.1`` whenever ``sampleLevel`` is set,
+request with a wrong community, and ``enterprises.32473.1.0.1`` whenever ``sampleLevel`` is set,
 with the new value as its binding:
 
 .. code-block:: console
 
    DISMAN-EVENT-MIB::sysUpTimeInstance = Timeticks: (2345) 0:00:23.45
-   SNMPv2-MIB::snmpTrapOID.0 = OID: SNMPv2-SMI::experimental.9.0.1
-   SNMPv2-SMI::experimental.9.1.2.0 = INTEGER: 75
+   SNMPv2-MIB::snmpTrapOID.0 = OID: SNMPv2-SMI::enterprises.32473.1.0.1
+   SNMPv2-SMI::enterprises.32473.1.1.2.0 = INTEGER: 75
 
 Set :kconfig:option:`CONFIG_SAMPLE_SNMP_TRAP_V1` to send SNMPv1 traps instead.
 
@@ -109,3 +120,8 @@ The community strings and the notification receiver are options of the sample, s
 :kconfig:option:`CONFIG_SNMP_SYS_NAME`, :kconfig:option:`CONFIG_SNMP_SYS_CONTACT` and
 :kconfig:option:`CONFIG_SNMP_SYS_LOCATION`; a manager can change them, and an application that
 wants such changes to survive a reset registers its own :c:struct:`snmp_storage`.
+
+The agent derives its engine identifier, ``snmpEngineID``, from the enterprise number and the
+device identifier of the board's hwinfo driver. On a board without one, such as
+:zephyr:board:`qemu_x86`, the sample assigns the text identifier ``snmp-agent-sample`` instead,
+as shown above; a product gives every device an identifier of its own.

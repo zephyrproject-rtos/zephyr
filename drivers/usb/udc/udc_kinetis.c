@@ -1033,7 +1033,7 @@ static const struct udc_api usbfsotg_api = {
 	static struct udc_ep_config						\
 		ep_cfg_in_##n[DT_INST_PROP(n, num_bidir_endpoints)];		\
 										\
-	static struct usbfsotg_config priv_config_##n = {			\
+	static const struct usbfsotg_config priv_config_##n = {			\
 		.base = (USB_Type *)DT_INST_REG_ADDR(n),			\
 		.bdt = bdt_##n,							\
 		.irq_enable_func = udc_irq_enable_func##n,			\

@@ -1,0 +1,30 @@
+common:
+  extra_args:
+    - EXTRA_DTC_OVERLAY_FILE="test.overlay"
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim
+  tags:
+    - bluetooth
+    - host
+    - smp
+
+tests:
+  # The Controller supports the 7.0 encryption commands and events
+  bluetooth.host_enc_mic:
+    {}
+  # The Controller does not support LE Enable Encryption [v2], as one that supports only the
+  # Peripheral role may do, but sends the v3 and v2 events
+  bluetooth.host_enc_mic.no_v2_cmd:
+    extra_configs:
+      - CONFIG_TEST_CMD_LE_START_ENCRYPTION_V2=n
+  # The Controller can not set the event mask page 2
+  bluetooth.host_enc_mic.no_event_mask_page_2:
+    extra_configs:
+      - CONFIG_TEST_CMD_SET_EVENT_MASK_PAGE_2=n
+  # The Host is built without the 7.0 encryption commands and events, the Controller supports them
+  bluetooth.host_enc_mic.no_eks:
+    extra_configs:
+      - CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE=n

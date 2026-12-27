@@ -299,7 +299,7 @@ static const usb_host_controller_interface_t uhc_mcux_if = {
                                                                                                    \
 	PINCTRL_DT_INST_DEFINE(n);                                                                 \
                                                                                                    \
-	static struct uhc_mcux_ip3516hs_config priv_config_##n = {                                 \
+	static const struct uhc_mcux_ip3516hs_config priv_config_##n = {                           \
 		.uhc_config = {                                                                    \
 			.base = DT_INST_REG_ADDR(n),                                               \
 			.irq_enable_func = uhc_irq_enable_func##n,                                 \

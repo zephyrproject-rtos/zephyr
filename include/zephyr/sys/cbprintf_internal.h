@@ -589,13 +589,13 @@ extern "C" {
 	_cv; \
 })
 #define Z_CBPRINTF_ARG_SIZE(v) ({\
-	__auto_type __v = Z_ARGIFY(Z_CONSTIFY(v)); \
+	__auto_type __measured_arg = Z_ARGIFY(Z_CONSTIFY(v)); \
 	/* Static code analysis may complain about unused variable. */ \
-	(void)__v; \
+	(void)__measured_arg; \
 	size_t __measured_size = _Generic((v), \
 		float : sizeof(double), \
 		default : \
-			sizeof((__v)) /* NOLINT(bugprone-sizeof-expression) */ \
+			sizeof((__measured_arg)) /* NOLINT(bugprone-sizeof-expression) */ \
 		); \
 	__measured_size; \
 })

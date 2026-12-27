@@ -34,11 +34,43 @@ struct uart_renesas_rx_sci_b_data {
 	struct st_sci_b_baud_setting_t fsp_baud_setting;
 };
 
+static int uart_renesas_rx_sci_b_err_check(const struct device *dev)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	const struct uart_renesas_rx_sci_b_config *cfg = dev->config;
+
+	const uint32_t status = cfg->regs->SSR;
+	int errors = 0;
+
+	if ((status & R_SCI_B0_SSR_ORER_Msk) != 0) {
+		errors |= UART_ERROR_OVERRUN;
+	}
+	if ((status & R_SCI_B0_SSR_APER_Msk) != 0) {
+		errors |= UART_ERROR_PARITY;
+	}
+	if ((status & R_SCI_B0_SSR_AFER_Msk) != 0) {
+		errors |= UART_ERROR_FRAMING;
+	}
+
+	/* SSCR is write-only, a plain write clears the flags seen above and only those */
+	cfg->regs->SSCR = status & (R_SCI_B0_SSCR_ORERC_Msk | R_SCI_B0_SSCR_APERC_Msk |
+				    R_SCI_B0_SSCR_AFERC_Msk);
+
+	return errors;
+}
+
 static int uart_renesas_rx_sci_b_poll_in(const struct device *dev, unsigned char *c)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	const struct uart_renesas_rx_sci_b_config *cfg = dev->config;
+
+	/*
+	 * An overrun stops the receiver until ORER is cleared, so clear the
+	 * receive error flags here or reception never recovers.
+	 */
+	(void)uart_renesas_rx_sci_b_err_check(dev);
 
 	if (cfg->regs->SSR_b.RDRF == 0U) {
 		/* There are no characters available to read. */
@@ -158,6 +190,7 @@ static int uart_rx_sci_b_apply_config(const struct uart_config *config,
 static DEVICE_API(uart, uart_renesas_rx_sci_b_driver_api) = {
 	.poll_in = uart_renesas_rx_sci_b_poll_in,
 	.poll_out = uart_renesas_rx_sci_b_poll_out,
+	.err_check = uart_renesas_rx_sci_b_err_check,
 };
 
 static int uart_renesas_rx_sci_b_init(const struct device *dev)

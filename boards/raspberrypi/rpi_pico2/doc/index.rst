@@ -64,24 +64,29 @@ Multi-Core AMP (Cortex-M33)
 ===========================
 
 The Pico 2 supports running a Zephyr image on both Cortex-M33 cores
-simultaneously. The CPU0 image boots normally and is responsible for launching
-the CPU1 image.
+simultaneously using the :ref:`rp2xxx-cpu1<rp2xxx-cpu1>` or
+:ref:`rp2xxx-cpu1-xip<rp2xxx-cpu1-xip>` snippets. The CPU0 image boots normally
+and is responsible for launching the CPU1 image.
 
-An example application using sysbuild to build for both cores can be found in
-the :zephyr:code-sample:`sysbuild_hello_world` application.
+The :zephyr:code-sample:`mbox_data` sample demonstrates simple inter-processor
+communication between the two cores. Build it with:
 
 .. zephyr-app-commands::
-    :zephyr-app: samples/sysbuild/hello_world
+    :zephyr-app: samples/drivers/mbox_data
     :board: rpi_pico2/rp2350a/m33_0
     :goals: build flash
     :west-args: --sysbuild
+    :snippets: rp2xxx-cpu1
     :flash-args: --openocd /usr/local/bin/openocd
+
+Use the :ref:`rp2xxx-cpu1-xip<rp2xxx-cpu1-xip>` snippet instead to execute the
+CPU1 image from Flash instead of SRAM.
 
 .. note::
 
    The ``rpi_pico2/rp2350a/m33_1`` board target cannot be built standalone.
    It must be built as part of a sysbuild configuration launched by the main
-   board target.
+   board target best done with the ``rp2xxx-cpu*`` snippets.
 
 Wi-Fi Firmware Setup
 =====================

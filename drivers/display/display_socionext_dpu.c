@@ -12,7 +12,6 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/irq.h>
 #include <fsl_dpu.h>
-#include <zephyr/dt-bindings/display/panel.h>
 
 #define APP_DPU_DC ((DISPLAY_SEERIS_Type *)0x4B780000U)
 
@@ -20,8 +19,6 @@ LOG_MODULE_REGISTER(display_socionext_dpu, CONFIG_DISPLAY_LOG_LEVEL);
 
 #define DPU_FB_PITCH_ALIGN (32U)
 
-static const uint32_t dpu_supported_fmts =
-	PIXEL_FORMAT_RGB_565 | PIXEL_FORMAT_RGB_888 | PIXEL_FORMAT_ARGB_8888;
 static const pixel_format_t dpu_supported_pixel_formats[] = {
 	PIXEL_FORMAT_RGB_565,
 	PIXEL_FORMAT_RGB_888,
@@ -46,8 +43,6 @@ struct dpu_data {
 	/* Pointer to active framebuffer */
 	const uint8_t *active_fb;
 	uint8_t *fb[CONFIG_DPU_FB_NUM];
-	/* DT value: PANEL_PIXEL_FORMAT_* */
-	uint32_t panel_pixel_format;
 	/* Runtime/Zephyr value: PIXEL_FORMAT_* */
 	pixel_format_t pixel_format;
 	dpu_pixel_format_t rgb_format;
@@ -168,11 +163,6 @@ static int dpu_set_pixel_format(const struct device *dev,
 	const struct dpu_config *config = dev->config;
 	struct dpu_data *data = dev->data;
 
-	if (!(pixel_format & dpu_supported_fmts)) {
-		LOG_ERR("Unsupported pixel format");
-		return -ENOTSUP;
-	}
-
 	switch (pixel_format) {
 	case PIXEL_FORMAT_RGB_565:
 		data->rgb_format = kDPU_PixelFormatRGB565;
@@ -187,6 +177,7 @@ static int dpu_set_pixel_format(const struct device *dev,
 		data->pixel_bytes = 4;
 		break;
 	default:
+		LOG_ERR("Unsupported pixel format");
 		return -ENOTSUP;
 	}
 
@@ -220,21 +211,6 @@ static int dpu_init(const struct device *dev)
 
 	config->irq_config_func(dev);
 	data->started = false;
-
-	switch (data->panel_pixel_format) {
-	case PANEL_PIXEL_FORMAT_RGB_565:
-		data->pixel_format = PIXEL_FORMAT_RGB_565;
-		break;
-	case PANEL_PIXEL_FORMAT_RGB_888:
-		data->pixel_format = PIXEL_FORMAT_RGB_888;
-		break;
-	case PANEL_PIXEL_FORMAT_ARGB_8888:
-		data->pixel_format = PIXEL_FORMAT_ARGB_8888;
-		break;
-	default:
-		LOG_ERR("Pixel format not supported");
-		return -ENOTSUP;
-	}
 
 	ret = dpu_set_pixel_format(dev, data->pixel_format);
 	if (ret) {
@@ -358,11 +334,11 @@ static DEVICE_API(display, dpu_api) = {
 		irq_enable(DT_INST_IRQN(id));                                                      \
 	}                                                                                          \
 	DPU_FRAMEBUFFER_DECL(id);                                                                  \
-	struct dpu_data dpu_data_##id = {                                                          \
+	static struct dpu_data dpu_data_##id = {                                                   \
 		.next_idx = 0,                                                                     \
-		.panel_pixel_format = DT_INST_PROP(id, pixel_format),                              \
+		.pixel_format = PIX_FMT_DT_INST(id),                                               \
 	};                                                                                         \
-	struct dpu_config dpu_config_##id = {                                                      \
+	static const struct dpu_config dpu_config_##id = {                                         \
 		.base = (DISPLAY_SEERIS_Type *)DT_INST_REG_ADDR(id),                               \
 		.display_timing =                                                                  \
 			{                                                                          \

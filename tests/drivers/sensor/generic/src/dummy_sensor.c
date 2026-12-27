@@ -177,6 +177,16 @@ static DEVICE_API(sensor, dummy_sensor_no_trig_api) = {
 	.trigger_set = NULL,
 };
 
+static DEVICE_API(sensor, dummy_sensor_no_fetch_api) = {
+	.sample_fetch = NULL,
+	.channel_get = &dummy_sensor_channel_get,
+};
+
+static DEVICE_API(sensor, dummy_sensor_no_get_api) = {
+	.sample_fetch = &dummy_sensor_sample_fetch,
+	.channel_get = NULL,
+};
+
 DEVICE_DEFINE(dummy_sensor, DUMMY_SENSOR_NAME, &dummy_sensor_init,
 		    NULL, &dummy_data, &dummy_config, POST_KERNEL,
 		    CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &dummy_sensor_api);
@@ -184,3 +194,11 @@ DEVICE_DEFINE(dummy_sensor, DUMMY_SENSOR_NAME, &dummy_sensor_init,
 DEVICE_DEFINE(dummy_sensor_no_trig, DUMMY_SENSOR_NAME_NO_TRIG, &dummy_sensor_init,
 		    NULL, &dummy_data, &dummy_config, POST_KERNEL,
 		    CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &dummy_sensor_no_trig_api);
+
+DEVICE_DEFINE(dummy_sensor_no_fetch, DUMMY_SENSOR_NAME_NO_FETCH, &dummy_sensor_init,
+		    NULL, &dummy_data, &dummy_config, POST_KERNEL,
+		    CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &dummy_sensor_no_fetch_api);
+
+DEVICE_DEFINE(dummy_sensor_no_get, DUMMY_SENSOR_NAME_NO_GET, &dummy_sensor_init,
+		    NULL, &dummy_data, &dummy_config, POST_KERNEL,
+		    CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &dummy_sensor_no_get_api);

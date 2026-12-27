@@ -993,5 +993,5 @@ static int stm32_venc_init(const struct device *dev)
 	return 0;
 }
 
-DEVICE_DT_INST_DEFINE(0, &stm32_venc_init, NULL, &stm32_venc_data_0, &stm32_venc_config_0,
+DEVICE_DT_INST_DEFINE(0, stm32_venc_init, NULL, &stm32_venc_data_0, &stm32_venc_config_0,
 		      POST_KERNEL, CONFIG_VIDEO_INIT_PRIORITY, &stm32_venc_driver_api);

@@ -1,0 +1,77 @@
+# Copyright (c) 2026 GigaDevice Semiconductor Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+title: GigaDevice GD32H73x/75x PLL Clock
+
+description: |
+  GigaDevice GD32H73x/75x PLL clock node.
+
+  The GD32H73x/75x RCU has three PLLs (PLL0, PLL1, PLL2) with the same
+  PSC/N/P/Q/R layout. PLL0P can drive the system clock CK_SYS; PLL0Q,
+  PLL0R and the PLL1/PLL2 outputs feed peripheral clock muxes.
+
+  The output frequencies are computed as:
+
+    f(VCO clock) = f(PLL input clock) / PLLPSC * PLLN
+    f(PLLxP)     = f(VCO clock) / PLLP
+    f(PLLxQ)     = f(VCO clock) / PLLQ
+    f(PLLxR)     = f(VCO clock) / PLLR
+
+  The PLL input clock source is selected by the "clocks" property: the
+  hxtal node selects HXTAL, the irc64m node selects IRC64MDIV. The source
+  select field (PLLSEL in RCU_PLLALL) is shared by all PLLs.
+
+  The input range (PLLxRNG) and VCO range (PLLxVCOSEL) fields are derived
+  from these properties at build time:
+    - f(PLL input clock) / PLLPSC must be within 1-16 MHz
+    - f(VCO clock) must be within 150-836 MHz; the wide VCO (192-836 MHz)
+      is used when possible, otherwise the narrow VCO (150-420 MHz)
+
+compatible: "gd,gd32h73x-75x-pll-clock"
+
+include: [clock-controller.yaml, base.yaml]
+
+properties:
+  "#clock-cells":
+    const: 0
+
+  clocks:
+    required: true
+    description: |
+      PLL input clock source. Reference the hxtal node (HXTAL) or the
+      irc64m node (IRC64MDIV).
+
+  pll-psc:
+    type: int
+    required: true
+    description: PLL VCO source clock prescaler.
+    min: 1
+    max: 63
+
+  pll-n:
+    type: int
+    required: true
+    description: PLL VCO clock multiplication factor.
+    min: 9
+    max: 512
+
+  pll-p:
+    type: int
+    required: true
+    description: PLLxP output frequency division factor.
+    min: 1
+    max: 128
+
+  pll-q:
+    type: int
+    required: true
+    description: PLLxQ output frequency division factor.
+    min: 1
+    max: 128
+
+  pll-r:
+    type: int
+    required: true
+    description: PLLxR output frequency division factor.
+    min: 1
+    max: 128

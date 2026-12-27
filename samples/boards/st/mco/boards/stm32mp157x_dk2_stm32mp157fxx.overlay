@@ -1,0 +1,32 @@
+/*
+ * Copyright (c) 2026 Witekio
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Source clocks are configured by the Cortex-A. The
+ * selected source must be running, otherwise the MCO device is not ready.
+ */
+
+&mco1 {
+	clocks = <&rcc MCO1CFGR_REG MCOX_ON>,
+		 <&rcc STM32_SRC_HSI MCO1_SEL(MCO1_SEL_HSI)>;
+	clock-names = "clken", "clksel";
+	/* 64 MHz (HSI, HSIDIV = 1) / 8 => 8 MHz on the output */
+	prescaler = <MCO1_PRE(MCO_PRE_DIV_8)>;
+	pinctrl-0 = <&rcc_mco_1_pa8>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&mco2 {
+	clocks = <&rcc MCO2CFGR_REG MCOX_ON>,
+		 <&rcc STM32_SRC_HSE MCO2_SEL(MCO2_SEL_HSE)>;
+	clock-names = "clken", "clksel";
+	/* 24 MHz (HSE) / 4 => 6 MHz on the output */
+	prescaler = <MCO2_PRE(MCO_PRE_DIV_4)>;
+	pinctrl-0 = <&rcc_mco_2_pg2>;
+	pinctrl-names = "default";
+	status = "okay";
+};

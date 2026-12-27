@@ -19,6 +19,14 @@
 	clock-frequency = <DT_FREQ_M(40)>;
 };
 
+&pll_clk1 {
+	clock-frequency = <DT_FREQ_M(160)>;
+};
+
+&syst_refclk {
+	clock-frequency = <DT_FREQ_M(80)>;
+};
+
 /* E1C I3C core clock is SYST_ACLK */
 &i3c0 {
 	clocks = <&clockctrl ALIF_I3C0_SYST_ACLK>;

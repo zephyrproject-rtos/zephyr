@@ -14,7 +14,13 @@
 #include <zephyr/net/snmp.h>
 
 /* Everything the tests register lives under an unassigned arc that sorts
- * after every standard object, so that walks end in the test subtree.
+ * after every standard object, so that walks end in the test subtree;
+ * test_test_objects_last checks that it does.
+ *
+ * The tests of a MIB module go in a file of their own, built when the module
+ * is, and check its row of sysORTable with expect_capability_listed(). The
+ * other suites do not name the objects of a module, so that adding one
+ * leaves them as they are.
  */
 #define TEST_BASE 1, 3, 6, 1, 7, 1
 

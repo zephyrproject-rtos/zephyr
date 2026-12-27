@@ -278,7 +278,7 @@ zephyr_udc0: &usbotg_fs {
 		     &octospim_p1_io0_pb1 &octospim_p1_io1_pb0
 		     &octospim_p1_io2_pa7 &octospim_p1_io3_pa6>;
 	pinctrl-names = "default";
-	dmas = <&dma1 0 40 0x480>; /* request 40 for OCTOSPI1 */
+	dmas = <&dma1 1 40 0x480>; /* channel 1 request 40 for OCTOSPI1 */
 	dma-names = "tx_rx";
 
 	status = "okay";

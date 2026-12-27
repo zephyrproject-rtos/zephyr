@@ -406,8 +406,7 @@ restart:
 		}
 
 		if (ret == 0) {
-			/* should not happen because timeout is -1 */
-			break;
+			continue;
 		}
 
 		/* Process work here */

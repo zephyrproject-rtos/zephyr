@@ -1,0 +1,14 @@
+# Copyright (c) 2026 Nordic Semiconductor ASA
+# SPDX-License-Identifier: Apache-2.0
+
+# What the stub Controller reports in its supported commands
+
+config TEST_CMD_LE_START_ENCRYPTION_V2
+	bool "The Controller supports LE Enable Encryption [v2]"
+	default y
+
+config TEST_CMD_SET_EVENT_MASK_PAGE_2
+	bool "The Controller supports Set Event Mask Page 2"
+	default y
+
+source "Kconfig.zephyr"

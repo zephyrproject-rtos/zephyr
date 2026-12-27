@@ -301,10 +301,15 @@ static int renesas_ra_eth_tx(const struct device *dev, struct net_pkt *pkt)
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	struct renesas_ra_eth_context *ctx = dev->data;
-	uint16_t len = net_pkt_get_len(pkt);
+	size_t len = net_pkt_get_len(pkt);
 	uint8_t *tx_buf;
 	fsp_err_t err;
 	int ret;
+
+	if (len > NET_ETH_MAX_FRAME_SIZE) {
+		LOG_DBG("TX packet too large");
+		return -EMSGSIZE;
+	}
 
 	/*
 	 * Instead of immediately dropping the packet,
@@ -492,7 +497,7 @@ static struct eth_renesas_ra_buf_header eth_0_txb_header[] = {
 
 #define ETHER_RA_INIT(idx)                                                                         \
 	PINCTRL_DT_INST_DEFINE(0);                                                                 \
-	static struct renesas_ra_eth_config eth_0_config = {                                       \
+	static const struct renesas_ra_eth_config eth_0_config = {                                 \
 		.p_cfg = &g_ether0_cfg,                                                            \
 		.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(0),                                       \
 		.clk_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(0)),                                  \

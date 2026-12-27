@@ -798,6 +798,16 @@ class ProjectBuilder(FilterBuilder):
                 processing_queue, processing_ready, message, lock, results
             )
 
+    def _apply_runtime_filter(self, results):
+        logger.debug(f"filtering {self.instance.name}")
+        self.instance.status = TwisterStatus.FILTER
+        self.instance.reason = RUNTIME_FILTER_REASON
+        if self.options.integration:
+            change_skip_to_error_if_integration(self.options, self.instance)
+        if self.instance.status == TwisterStatus.FILTER:
+            results.filtered_runtime_increment()
+        self.instance.add_missing_case_status(self.instance.status)
+
     def _op_filter(self, processing_queue, processing_ready, message, lock, results):
         next_op = None
         try:
@@ -807,11 +817,7 @@ class ProjectBuilder(FilterBuilder):
             else:
                 # Here we check the dt/kconfig filter results coming from running cmake
                 if self.instance.name in ret['filter'] and ret['filter'][self.instance.name]:
-                    logger.debug(f"filtering {self.instance.name}")
-                    self.instance.status = TwisterStatus.FILTER
-                    self.instance.reason = RUNTIME_FILTER_REASON
-                    results.filtered_runtime_increment()
-                    self.instance.add_missing_case_status(TwisterStatus.FILTER)
+                    self._apply_runtime_filter(results)
                     next_op = 'report'
                 else:
                     next_op = 'cmake'
@@ -837,11 +843,7 @@ class ProjectBuilder(FilterBuilder):
             else:
                 # Here we check the runtime filter results coming from running cmake
                 if self.instance.name in ret['filter'] and ret['filter'][self.instance.name]:
-                    logger.debug(f"filtering {self.instance.name}")
-                    self.instance.status = TwisterStatus.FILTER
-                    self.instance.reason = RUNTIME_FILTER_REASON
-                    results.filtered_runtime_increment()
-                    self.instance.add_missing_case_status(TwisterStatus.FILTER)
+                    self._apply_runtime_filter(results)
                     next_op = 'report'
                 else:
                     next_op = 'build'

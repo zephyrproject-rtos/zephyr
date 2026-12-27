@@ -8,7 +8,10 @@
 #include <zephyr/ztest.h>
 #include <zephyr/device.h>
 
-static const struct device fake_dev;
+static struct input_common_data fake_dev_data;
+static const struct device fake_dev = {
+	.data = &fake_dev_data,
+};
 static int message_count_filtered;
 static int message_count_unfiltered;
 
@@ -59,20 +62,20 @@ ZTEST(input_api, test_sequence_thread)
 	/* fill the queue */
 	for (i = 0; i < CONFIG_INPUT_QUEUE_MAX_MSGS; i++) {
 		TC_PRINT("report: %d\n", i);
-		ret = input_report_key(&fake_dev, i, 1, false, K_FOREVER);
+		ret = input_report_key(&fake_dev, i, 1);
 		zassert_equal(ret, 0, "ret: %d", ret);
 	}
 
 	/* one extra with no dev to acconut for the message pending in the
 	 * locked cb
 	 */
-	ret = input_report_key(NULL, 0, 1, false, K_FOREVER);
+	ret = input_report_key(NULL, 0, 1);
 	zassert_equal(ret, 0, "ret: %d", ret);
 
 	zassert_false(input_queue_empty());
 
 	/* next message finds the queue full */
-	ret = input_report_key(&fake_dev, 0, 1, false, K_NO_WAIT);
+	ret = input_report(&fake_dev, INPUT_EV_KEY, 0, 1, K_NO_WAIT);
 	zassert_equal(ret, -ENOMSG, "ret: %d", ret);
 
 	k_sem_give(&cb_start);
@@ -107,10 +110,10 @@ ZTEST(input_api, test_synchronous)
 	message_count_filtered = 0;
 	message_count_unfiltered = 0;
 
-	ret = input_report_key(&fake_dev, 0, 1, false, K_FOREVER);
+	ret = input_report_key(&fake_dev, 0, 1);
 	zassert_equal(ret, 0, "ret: %d", ret);
 
-	ret = input_report_key(NULL, 0, 1, false, K_FOREVER);
+	ret = input_report_key(NULL, 0, 1);
 	zassert_equal(ret, 0, "ret: %d", ret);
 
 	zassert_equal(message_count_filtered, 1);
@@ -129,61 +132,95 @@ ZTEST(input_api, test_report_apis)
 {
 	int ret;
 
-	ret = input_report_key(&fake_dev, INPUT_KEY_A, 1, false, K_FOREVER);
+	ret = input_report_key(&fake_dev, INPUT_KEY_A, 1);
 	zassert_equal(ret, 0);
 	zassert_equal(last_event.dev, &fake_dev);
 	zassert_equal(last_event.type, INPUT_EV_KEY);
 	zassert_equal(last_event.code, INPUT_KEY_A);
 	zassert_equal(last_event.value, 1);
-	zassert_equal(last_event.sync, 0);
 
-	ret = input_report_key(&fake_dev, INPUT_KEY_B, 1234, true, K_FOREVER);
+	ret = input_report_key(&fake_dev, INPUT_KEY_B, 1234);
 	zassert_equal(ret, 0);
 	zassert_equal(last_event.dev, &fake_dev);
 	zassert_equal(last_event.type, INPUT_EV_KEY);
 	zassert_equal(last_event.code, INPUT_KEY_B);
 	zassert_equal(last_event.value, 1); /* key events are always 0 or 1 */
-	zassert_equal(last_event.sync, 1);
 
-	ret = input_report_abs(&fake_dev, INPUT_ABS_X, 100, false, K_FOREVER);
+	ret = input_report_abs(&fake_dev, INPUT_ABS_X, 100);
 	zassert_equal(ret, 0);
 	zassert_equal(last_event.dev, &fake_dev);
 	zassert_equal(last_event.type, INPUT_EV_ABS);
 	zassert_equal(last_event.code, INPUT_ABS_X);
 	zassert_equal(last_event.value, 100);
-	zassert_equal(last_event.sync, 0);
 
-	ret = input_report_rel(&fake_dev, INPUT_REL_Y, -100, true, K_FOREVER);
+	ret = input_report_rel(&fake_dev, INPUT_REL_Y, -100);
 	zassert_equal(ret, 0);
 	zassert_equal(last_event.dev, &fake_dev);
 	zassert_equal(last_event.type, INPUT_EV_REL);
 	zassert_equal(last_event.code, INPUT_REL_Y);
 	zassert_equal(last_event.value, -100);
-	zassert_equal(last_event.sync, 1);
 
-	ret = input_report(&fake_dev, INPUT_EV_MSC, INPUT_MSC_SCAN, 0x12341234, true, K_FOREVER);
+	ret = input_report(&fake_dev, INPUT_EV_MSC, INPUT_MSC_SCAN, 0x12341234, K_FOREVER);
 	zassert_equal(ret, 0);
 	zassert_equal(last_event.dev, &fake_dev);
 	zassert_equal(last_event.type, INPUT_EV_MSC);
 	zassert_equal(last_event.code, INPUT_MSC_SCAN);
 	zassert_equal(last_event.value, 0x12341234);
-	zassert_equal(last_event.sync, 1);
 
-	ret = input_report(&fake_dev, INPUT_EV_VENDOR_START, 0xaaaa, 0xaaaaaaaa, true, K_FOREVER);
+	ret = input_report(&fake_dev, INPUT_EV_VENDOR_START, 0xaaaa, 0xaaaaaaaaU, K_FOREVER);
 	zassert_equal(ret, 0);
 	zassert_equal(last_event.dev, &fake_dev);
 	zassert_equal(last_event.type, INPUT_EV_VENDOR_START);
 	zassert_equal(last_event.code, 0xaaaa);
-	zassert_equal(last_event.value, 0xaaaaaaaa);
-	zassert_equal(last_event.sync, 1);
+	zassert_equal(last_event.value, 0xaaaaaaaaU);
 
-	ret = input_report(&fake_dev, INPUT_EV_VENDOR_STOP, 0x5555, 0x55555555, true, K_FOREVER);
+	ret = input_report(&fake_dev, INPUT_EV_VENDOR_STOP, 0x5555, 0x55555555, K_FOREVER);
 	zassert_equal(ret, 0);
 	zassert_equal(last_event.dev, &fake_dev);
 	zassert_equal(last_event.type, INPUT_EV_VENDOR_STOP);
 	zassert_equal(last_event.code, 0x5555);
 	zassert_equal(last_event.value, 0x55555555);
-	zassert_equal(last_event.sync, 1);
+
+	message_count_unfiltered = 0;
+	ret = input_sync(&fake_dev);
+	zassert_equal(ret, 0);
+	if (IS_ENABLED(CONFIG_INPUT_SYNC)) {
+		zassert_equal(message_count_unfiltered, 1);
+		zassert_equal(last_event.dev, &fake_dev);
+		zassert_equal(last_event.type, INPUT_EV_SYN);
+		zassert_equal(last_event.code, INPUT_SYN_REPORT);
+		zassert_equal(last_event.value, 0);
+	} else {
+		zassert_equal(message_count_unfiltered, 0);
+		zassert_equal(last_event.type, INPUT_EV_VENDOR_STOP);
+	}
+
+	/* Second sync with no intervening event is automatically skipped */
+	message_count_unfiltered = 0;
+	ret = input_sync(&fake_dev);
+	zassert_equal(ret, 0);
+	zassert_equal(message_count_unfiltered, 0);
+
+	/* Sync with NULL device is emitted unconditionally when enabled */
+	message_count_unfiltered = 0;
+	ret = input_sync(NULL);
+	zassert_equal(ret, 0);
+	if (IS_ENABLED(CONFIG_INPUT_SYNC)) {
+		zassert_equal(message_count_unfiltered, 1);
+		zassert_is_null(last_event.dev);
+		zassert_equal(last_event.type, INPUT_EV_SYN);
+		zassert_equal(last_event.code, INPUT_SYN_REPORT);
+		zassert_equal(last_event.value, 0);
+	} else {
+		zassert_equal(message_count_unfiltered, 0);
+	}
+
+	ret = input_report(&fake_dev, INPUT_EV_KEY, INPUT_KEY_C, 1, K_NO_WAIT);
+	zassert_equal(ret, 0);
+	zassert_equal(last_event.dev, &fake_dev);
+	zassert_equal(last_event.type, INPUT_EV_KEY);
+	zassert_equal(last_event.code, INPUT_KEY_C);
+	zassert_equal(last_event.value, 1);
 }
 
 #endif /* CONFIG_INPUT_MODE_THREAD */

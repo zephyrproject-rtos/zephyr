@@ -11,10 +11,10 @@ and :c:group:`stepper_hw_driver` APIs respectively. An example of such device is
 
    / {
        aliases {
-           x_axis_stepper_ctrl = &tmc50xx_0_motion_controller;
-           y_axis_stepper_ctrl =  &tmc50xx_1_motion_controller;
-           x_axis_stepper_driver = &tmc50xx_0_stepper_driver;
-           y_axis_stepper_driver = &tmc50xx_1_stepper_driver;
+           x-axis-stepper-ctrl = &tmc50xx_0_motion_controller;
+           y-axis-stepper-ctrl = &tmc50xx_1_motion_controller;
+           x-axis-stepper-driver = &tmc50xx_0_stepper_driver;
+           y-axis-stepper-driver = &tmc50xx_1_stepper_driver;
        };
    };
 
@@ -45,8 +45,6 @@ and :c:group:`stepper_hw_driver` APIs respectively. An example of such device is
                vmax = <900000>;
                amax = <50000>;
                ...
-               activate-stallguard2;
-               ...
             };
 
            tmc50xx_1_stepper_driver: stepper-driver-1 {
@@ -63,7 +61,6 @@ and :c:group:`stepper_hw_driver` APIs respectively. An example of such device is
                ...
                vstart = <1000>;
                ...
-               stallguard-threshold-velocity=<200000>;
             };
         };
    };

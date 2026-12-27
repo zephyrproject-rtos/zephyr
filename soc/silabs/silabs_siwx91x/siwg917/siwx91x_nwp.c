@@ -18,6 +18,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/devicetree.h>
 
+#include <sl_wiseconnect_config.h>
 #include "siwx91x_nwp.h"
 #include <nwp_fw_version.h>
 #include <sl_wifi_callback_framework.h>

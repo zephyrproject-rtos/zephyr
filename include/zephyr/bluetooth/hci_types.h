@@ -49,11 +49,42 @@ extern "C" {
 #define BT_HCI_SYNC_HANDLE_INVALID      0xffff
 #define BT_HCI_PAWR_SUBEVENT_MAX        128
 
+/** SCO Packet Status Flag values: Good data */
+#define BT_HCI_SCO_CORRECTLY_RECEIVED   0x00
+/** SCO Packet Status Flag values: Possible errors */
+#define BT_HCI_SCO_POSSIBLY_INVALID     0x01
+/** SCO Packet Status Flag values: Lost data */
+#define BT_HCI_SCO_NO_DATA_RECEIVED     0x02
+/** SCO Packet Status Flag values: Partially lost  */
+#define BT_HCI_SCO_DATA_PARTIALLY_LOST  0x03
+
+/**
+ * @brief Extract SCO connection handle from packed handle value
+ * @param h Packed handle value containing both handle and flags
+ * @return SCO connection handle (12-bit value)
+ */
+#define bt_sco_handle(h) FIELD_GET(GENMASK(11, 0), (h))
+/**
+ * @brief Extract packet status flag from packed handle value
+ * @param h Packed handle value containing both handle and flags
+ * @return Packet status flag (2-bit value)
+ */
+#define bt_sco_flag(h) FIELD_GET(GENMASK(13, 12), (h))
+/**
+ * @brief Pack SCO connection handle and packet status into single value
+ * @param h SCO connection handle (12-bit value)
+ * @param ps Packet status flag (2-bit value)
+ * @return Packed handle value with status flag in upper bits
+ */
+#define bt_sco_handle_pack(h, ps) (FIELD_PREP(GENMASK(11, 0), (h)) | \
+	FIELD_PREP(GENMASK(13, 12), (ps)))
+
 /* Bluetooth spec v5.4 Vol 4, Part E - 5.4.3 HCI Synchronous Data Packets */
 struct bt_hci_sco_hdr {
 	uint16_t handle; /* 12 bit handle, 2 bit Packet Status Flag, 1 bit RFU */
 	uint8_t  len;
 } __packed;
+/** SCO Packet Header size in bytes */
 #define BT_HCI_SCO_HDR_SIZE             3
 
 /* Bluetooth spec v5.4 Vol 4, Part E - 5.4.4 HCI Event Packet */
@@ -977,10 +1008,52 @@ struct bt_hci_cp_le_subrate_request {
 	uint16_t supervision_timeout;
 } __packed;
 
+/** Support HCI command: READ_SYNC_FLOW_ENABLE */
+#define BT_HCI_READ_SYNC_FLOW_ENABLE_SUPPORTED(supported_commands) \
+	BT_CMD_TEST((supported_commands), 10, 3)
+
+/** Synchronous Flow Control is disabled. */
+#define BT_HCI_SYNC_FLOW_DISABLE                0x00
+/** Synchronous Flow Control is enabled. */
+#define BT_HCI_SYNC_FLOW_ENABLE                 0x01
+/** HCI opcode for Read Synchronous Flow Control Enable. */
+#define BT_HCI_OP_READ_SYNC_FLOW_ENABLE         BT_OP(BT_OGF_BASEBAND, 0x002e) /* 0x0c2e */
+/** HCI return parameters for Read Synchronous Flow Control Enable. */
+struct bt_hci_rp_read_sync_flow_enable {
+	/** Status of the command */
+	uint8_t  status;
+	/** Synchronous Flow Control Enable */
+	uint8_t  sync_flow_enable;
+} __packed;
+
+/** Support HCI command: WRITE_SYNC_FLOW_ENABLE */
+#define BT_HCI_WRITE_SYNC_FLOW_ENABLE_SUPPORTED(supported_commands) \
+	BT_CMD_TEST((supported_commands), 10, 4)
+
+/** HCI opcode for Write Synchronous Flow Control Enable. */
+#define BT_HCI_OP_WRITE_SYNC_FLOW_ENABLE        BT_OP(BT_OGF_BASEBAND, 0x002f) /* 0x0c2f */
+/** HCI command parameters for Write Synchronous Flow Control Enable. */
+struct bt_hci_cp_write_sync_flow_enable {
+	/** Synchronous Flow Control Enable */
+	uint8_t  sync_flow_enable;
+} __packed;
+
+/** Controller to Host Flow Control: Disabled */
 #define BT_HCI_CTL_TO_HOST_FLOW_DISABLE         0x00
+/** Controller to Host Flow Control: Enabled */
 #define BT_HCI_CTL_TO_HOST_FLOW_ENABLE          0x01
+/** Controller to Host Flow Control: ACL on, SCO off */
+#define BT_HCI_CTL_TO_HOST_FLOW_ACL_ON_SCO_OFF  BT_HCI_CTL_TO_HOST_FLOW_ENABLE
+/** Controller to Host Flow Control: ACL off, SCO on */
+#define BT_HCI_CTL_TO_HOST_FLOW_ACL_OFF_SCO_ON  0x02
+/** Controller to Host Flow Control: ACL on, SCO on */
+#define BT_HCI_CTL_TO_HOST_FLOW_ACL_ON_SCO_ON   0x03
+
+/** HCI opcode for Set Controller To Host Flow Control. */
 #define BT_HCI_OP_SET_CTL_TO_HOST_FLOW          BT_OP(BT_OGF_BASEBAND, 0x0031) /* 0x0c31 */
+/** HCI command parameters for Set Controller To Host Flow Control. */
 struct bt_hci_cp_set_ctl_to_host_flow {
+	/** Flow control enable setting */
 	uint8_t  flow_enable;
 } __packed;
 
@@ -1079,6 +1152,8 @@ struct bt_hci_cp_write_ssp_mode {
 } __packed;
 
 #define BT_HCI_OP_SET_EVENT_MASK_PAGE_2         BT_OP(BT_OGF_BASEBAND, 0x0063) /* 0x0c63 */
+/** Test if Set Event Mask Page 2 command is supported (octet 22, bit 2). */
+#define BT_SET_EVENT_MASK_PAGE_2_SUPPORTED(cmd) BT_CMD_TEST(cmd, 22, 2)
 struct bt_hci_cp_set_event_mask_page_2 {
 	uint8_t  events_page_2[8];
 } __packed;
@@ -1554,6 +1629,43 @@ struct bt_hci_cp_le_start_encryption {
 	/** 16-bit encrypted diversifier for LTK identification. */
 	uint8_t  ediv[2];
 	uint8_t  ltk[16];
+} __packed;
+
+/** MIC length is 32 bits. Used on the LE 1M, LE 2M and LE Coded PHYs. */
+#define BT_HCI_ENC_MIC_LENGTH_32BIT             0x00
+/** MIC length is 64 bits. Can be used on the LE HDT PHY. */
+#define BT_HCI_ENC_MIC_LENGTH_64BIT             0x01
+/** MIC length is 128 bits. Can be used on the LE HDT PHY. */
+#define BT_HCI_ENC_MIC_LENGTH_128BIT            0x02
+
+/** Encryption Key Schedule (EKS) based encryption is not used */
+#define BT_HCI_KEY_SCHEDULE_NONE                0x00
+/** Encryption Key Schedule (EKS) based encryption is used */
+#define BT_HCI_KEY_SCHEDULE_EKS                 0x01
+/** Encryption Key Schedule (EKS) based opportunistic encryption is used */
+#define BT_HCI_KEY_SCHEDULE_OPPORTUNISTIC       0x02
+
+/** Encryption_Type: use the LTK provided in the command */
+#define BT_HCI_LE_ENC_TYPE_LTK                  0x00
+
+/** HCI LE Enable Encryption [v2] command opcode */
+#define BT_HCI_OP_LE_START_ENCRYPTION_V2        BT_OP(BT_OGF_LE, 0x00af) /* 0x20af */
+/** Test if LE Enable Encryption [v2] command is supported (octet 50, bit 4). */
+#define BT_LE_START_ENCRYPTION_V2_SUPPORTED(cmd) BT_CMD_TEST(cmd, 50, 4)
+/** HCI LE Enable Encryption [v2] command parameters */
+struct bt_hci_cp_le_start_encryption_v2 {
+	/** Connection handle */
+	uint16_t handle;
+	/** 64-bit random number for LTK identification. */
+	uint8_t  rand_num[8];
+	/** 16-bit encrypted diversifier for LTK identification. */
+	uint8_t  ediv[2];
+	/** 128-bit Long Term Key. */
+	uint8_t  ltk[16];
+	/** MIC length to use on the HDT PHY, one of BT_HCI_ENC_MIC_LENGTH_64BIT or _128BIT. */
+	uint8_t  hdt_mic_length;
+	/** One of BT_HCI_LE_ENC_TYPE_*. */
+	uint8_t  encryption_type;
 } __packed;
 
 #define BT_HCI_OP_LE_LTK_REQ_REPLY              BT_OP(BT_OGF_LE, 0x001a) /* 0x201a */
@@ -3518,6 +3630,26 @@ struct bt_hci_evt_encrypt_change {
 	uint8_t  encrypt;
 } __packed;
 
+/** HCI Encryption Change [v3] event code */
+#define BT_HCI_EVT_ENCRYPT_CHANGE_V3            0x5a
+/** HCI Encryption Change [v3] event parameters */
+struct bt_hci_evt_encrypt_change_v3 {
+	/** Status of the encryption change */
+	uint8_t  status;
+	/** Connection handle */
+	uint16_t handle;
+	/** New encryption state of the connection */
+	uint8_t  encrypt;
+	/** Encryption key size in octets, ignored for LE connections */
+	uint8_t  enc_key_size;
+	/** MIC length in use, one of BT_HCI_ENC_MIC_LENGTH_* */
+	uint8_t  mic_length;
+	/** Encryption Key Schedule usage, one of BT_HCI_KEY_SCHEDULE_* */
+	uint8_t  key_schedule_enabled;
+	/** Whether the debug key pair was used for the Encryption Key Schedule (0x01) or not */
+	uint8_t  key_schedule_debug_flag;
+} __packed;
+
 #define BT_HCI_EVT_REMOTE_FEATURES              0x0b
 struct bt_hci_evt_remote_features {
 	uint8_t  status;
@@ -3780,6 +3912,22 @@ struct bt_hci_evt_encrypt_key_refresh_complete {
 	uint16_t handle;
 } __packed;
 
+/** HCI Encryption Key Refresh Complete [v2] event code */
+#define BT_HCI_EVT_ENCRYPT_KEY_REFRESH_COMPLETE_V2 0x5b
+/** HCI Encryption Key Refresh Complete [v2] event parameters */
+struct bt_hci_evt_encrypt_key_refresh_complete_v2 {
+	/** Status of the key refresh */
+	uint8_t  status;
+	/** Connection handle */
+	uint16_t handle;
+	/** MIC length in use, one of BT_HCI_ENC_MIC_LENGTH_* */
+	uint8_t  mic_length;
+	/** Encryption Key Schedule usage, one of BT_HCI_KEY_SCHEDULE_* */
+	uint8_t  key_schedule_enabled;
+	/** Whether the debug key pair was used for the Encryption Key Schedule (0x01) or not */
+	uint8_t  key_schedule_debug_flag;
+} __packed;
+
 #define BT_HCI_EVT_IO_CAPA_REQ                  0x31
 struct bt_hci_evt_io_capa_req {
 	bt_addr_t bdaddr;
@@ -3865,9 +4013,6 @@ struct bt_hci_evt_le_advertising_report {
 #define BT_HCI_LE_SUPERVISION_TIMEOUT_MIN 0x000a
 /** Maximum LE supervision timeout (3200 ms) */
 #define BT_HCI_LE_SUPERVISION_TIMEOUT_MAX 0x0c80
-/* Deprecated misspelled aliases: use BT_HCI_LE_SUPERVISION_TIMEOUT_{MIN,MAX} instead. */
-#define BT_HCI_LE_SUPERVISON_TIMEOUT_MIN BT_HCI_LE_SUPERVISION_TIMEOUT_MIN __DEPRECATED_MACRO
-#define BT_HCI_LE_SUPERVISON_TIMEOUT_MAX BT_HCI_LE_SUPERVISION_TIMEOUT_MAX __DEPRECATED_MACRO
 
 #define BT_HCI_LE_INTERVAL_UNIT_US (1250U)
 
@@ -4849,6 +4994,10 @@ struct bt_hci_evt_le_conn_rate_change {
 #define BT_EVT_MASK_INQUIRY_RSP_NOT              BT_EVT_BIT(22)
 #define BT_EVT_MASK_AUTH_PAYLOAD_TIMEOUT_EXP     BT_EVT_BIT(23)
 #define BT_EVT_MASK_SAM_STATUS_CHANGE            BT_EVT_BIT(24)
+/** Event mask page 2 bit of the Encryption Change [v3] event */
+#define BT_EVT_MASK_ENCRYPT_CHANGE_V3            BT_EVT_BIT(26)
+/** Event mask page 2 bit of the Encryption Key Refresh Complete [v2] event */
+#define BT_EVT_MASK_ENCRYPT_KEY_REFRESH_COMPLETE_V2 BT_EVT_BIT(27)
 
 #define BT_EVT_MASK_LE_CONN_COMPLETE             BT_EVT_BIT(0)
 #define BT_EVT_MASK_LE_ADVERTISING_REPORT        BT_EVT_BIT(1)

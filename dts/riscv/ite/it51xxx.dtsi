@@ -24,6 +24,10 @@
 	#address-cells = <1>;
 	#size-cells = <1>;
 
+	chosen {
+		zephyr,crypto-hash = &sha256;
+	};
+
 	pinctrl: pin-controller {
 		compatible = "ite,it8xxx2-pinctrl";
 		status = "okay";

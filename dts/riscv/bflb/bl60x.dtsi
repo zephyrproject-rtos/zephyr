@@ -21,6 +21,10 @@
 	#address-cells = <1>;
 	#size-cells = <1>;
 
+	chosen {
+		zephyr,crypto-hash = &sec_eng_sha;
+	};
+
 	bt_hci_bflb: bt-hci {
 		compatible = "bflb,bt-hci";
 		status = "disabled";

@@ -1,0 +1,17 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Carve the save area region out of the top of RAM */
+&sram0 {
+	reg = <0x00000000 0x00fff000>;
+};
+
+/ {
+	pm_s2ram: memory@fff000 {
+		compatible = "zephyr,memory-region", "mmio-sram";
+		reg = <0x00fff000 0x1000>;
+		zephyr,memory-region = "pm_s2ram";
+	};
+};

@@ -100,6 +100,19 @@ extern void r_rmac_disable_reception(rmac_instance_ctrl_t *p_instance_ctrl);
 extern fsp_err_t rmac_do_link(rmac_instance_ctrl_t *const p_instance_ctrl,
 			      const layer3_switch_magic_packet_detection_t mode);
 
+static void rmac_emergency_clock_set(struct eth_renesas_ra_data *data, bool enable)
+{
+	R_RMAC0_Type *p_reg_rmac = (R_RMAC0_Type *)
+		(R_RMAC0_BASE + (RENESAS_RA_ETHA_REG_SIZE * data->fsp_cfg.channel));
+
+	/* FSP R_LAYER3_SWITCH_ConfigurePort() waits forever on EAMS.OPS if the
+	 * PHY-derived clock is stopped. Enable the RMAC emergency clock (MIOC)
+	 * so the ETHA mode transitions complete, mirroring the recovery path
+	 * in r_rmac_phy_set_operation_mode() and FSP r_rmac_phy.
+	 */
+	p_reg_rmac->MIOC_b.MIOC = enable ? 0x01 : 0x00;
+}
+
 static void phy_link_cb(const struct device *phy_dev, struct phy_link_state *state, void *eth_dev)
 {
 	const struct device *dev = (struct device *)eth_dev;
@@ -112,7 +125,9 @@ static void phy_link_cb(const struct device *phy_dev, struct phy_link_state *sta
 	if (!state->is_up) {
 		if (data->phy_link_up == true) {
 			/* phy state change from up to down */
+			rmac_emergency_clock_set(data, true);
 			r_rmac_disable_reception(&data->fsp_ctrl);
+			rmac_emergency_clock_set(data, false);
 			data->phy_link_up = false;
 
 			data->fsp_ctrl.link_establish_status = ETHER_LINK_ESTABLISH_STATUS_DOWN;
@@ -157,7 +172,10 @@ static void phy_link_cb(const struct device *phy_dev, struct phy_link_state *sta
 	rmac_init_descriptors(&data->fsp_ctrl);
 	rmac_configure_reception_filter(&data->fsp_ctrl);
 
-	fsp_err = rmac_do_link(&data->fsp_ctrl, LAYER3_SWITCH_MAGIC_PACKET_DETECTION_DISABLE);
+	rmac_emergency_clock_set(data, true);
+	fsp_err = rmac_do_link(&data->fsp_ctrl,
+			       LAYER3_SWITCH_MAGIC_PACKET_DETECTION_DISABLE);
+	rmac_emergency_clock_set(data, false);
 	if (fsp_err != FSP_SUCCESS) {
 		LOG_ERR("Link MAC failed, err=%d", fsp_err);
 		return;
@@ -383,6 +401,11 @@ static int eth_renesas_ra_tx(const struct device *dev, struct net_pkt *pkt)
 	int ret = 0;
 	uint8_t *tx_buf;
 
+	if (len > NET_ETH_MAX_FRAME_SIZE) {
+		LOG_DBG("TX packet too large");
+		return -EMSGSIZE;
+	}
+
 	tx_buf = data->tx_buf_header[data->tx_buf_idx].buf;
 	data->tx_buf_idx = (data->tx_buf_idx + 1) % (data->tx_buf_num);
 
@@ -393,12 +416,6 @@ static int eth_renesas_ra_tx(const struct device *dev, struct net_pkt *pkt)
 	ret = net_pkt_read(pkt, tx_buf, len);
 	if (ret < 0) {
 		LOG_DBG("Failed to read TX packet");
-		goto tx_end;
-	}
-
-	if (len > NET_ETH_MAX_FRAME_SIZE) {
-		ret = -EINVAL;
-		LOG_DBG("TX packet too large");
 		goto tx_end;
 	}
 
@@ -580,7 +597,7 @@ static struct eswm_renesas_ra_data eswm_data = {
 	.fsp_ctrl = &eswm_ctrl,
 	.fsp_cfg = &eswm_cfg,
 };
-static struct eswm_renesas_ra_config eswm_config = {
+static const struct eswm_renesas_ra_config eswm_config = {
 	.gwcaclk_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR_BY_NAME(0, gwcaclk)),
 	.pclk_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR_BY_NAME(0, pclk)),
 	.eswclk_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR_BY_NAME(0, eswclk)),

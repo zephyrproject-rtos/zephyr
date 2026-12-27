@@ -36,6 +36,15 @@ config OCPP_RECV_BUFFER_SIZE
 	help
 	   OCPP websocket receive buffer size
 
+config HEAP_MEM_POOL_ADD_SIZE_OCPP
+	int "Kernel heap size for the OCPP library"
+	default 10240 if 64BIT
+	default 8192
+	help
+	  Kernel heap (in bytes) reserved for the library context and the
+	  sessions. The context holds three times OCPP_RECV_BUFFER_SIZE, so
+	  increase this option together with the receive buffer size.
+
 config OCPP_INTERNAL_MSGQ_CNT
 	int "OCPP internal message queue count"
 	default 10

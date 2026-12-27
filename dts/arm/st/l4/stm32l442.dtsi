@@ -1,0 +1,14 @@
+/*
+ * Copyright (c) 2026 STMicroelectronics
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <st/l4/stm32l432.dtsi>
+#include <st/l4/stm32l4_crypt.dtsi>
+
+/ {
+	soc {
+		compatible = "st,stm32l442", "st,stm32l4", "simple-bus";
+	};
+};

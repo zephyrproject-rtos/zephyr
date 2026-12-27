@@ -422,7 +422,50 @@ static void test_prepare_tls_connection(net_sa_family_t family)
 	test_work_wait(&test_data.work);
 }
 
-static void test_prepare_dtls_connection(net_sa_family_t family)
+/* A socket family that hands out the next native UDP socket with recvmsg()
+ * removed from its vtable, as offloaded sockets without recvmsg() support do.
+ * It is placed ahead of both the TLS layer and the native sockets, and only
+ * accepts a socket while wrap_next_udp_socket is set.
+ */
+static bool wrap_next_udp_socket;
+static int wrapped_udp_sockets;
+static struct socket_op_vtable no_recvmsg_vtable;
+
+static bool no_recvmsg_is_supported(int family, int type, int proto)
+{
+	return wrap_next_udp_socket && type == NET_SOCK_DGRAM && proto == NET_IPPROTO_UDP;
+}
+
+static int no_recvmsg_socket(int family, int type, int proto)
+{
+	const struct fd_op_vtable *vtable;
+	struct k_mutex *lock;
+	void *obj;
+	int fd;
+
+	wrap_next_udp_socket = false;
+
+	fd = zsock_socket(family, type, proto);
+	if (fd < 0) {
+		return fd;
+	}
+
+	obj = zvfs_get_fd_obj_and_vtable(fd, &vtable, &lock);
+	zassert_not_null(obj, "No object for the native socket");
+
+	no_recvmsg_vtable = *(const struct socket_op_vtable *)vtable;
+	no_recvmsg_vtable.recvmsg = NULL;
+	zvfs_finalize_typed_fd(fd, obj, &no_recvmsg_vtable.fd_vtable, ZVFS_MODE_IFSOCK);
+
+	wrapped_udp_sockets++;
+
+	return fd;
+}
+
+NET_SOCKET_REGISTER(no_recvmsg_udp, 40, NET_AF_UNSPEC, no_recvmsg_is_supported,
+		    no_recvmsg_socket);
+
+static void prepare_dtls_connection(net_sa_family_t family, bool server_without_recvmsg)
 {
 	struct net_sockaddr c_saddr;
 	struct net_sockaddr s_saddr;
@@ -440,6 +483,7 @@ static void test_prepare_dtls_connection(net_sa_family_t family)
 		prepare_sock_dtls_v6(MY_IPV6_ADDR, ANY_PORT, &c_sock,
 				     (struct net_sockaddr_in6 *)&c_saddr,
 				     NET_IPPROTO_DTLS_1_2);
+		wrap_next_udp_socket = server_without_recvmsg;
 		prepare_sock_dtls_v6(MY_IPV6_ADDR, ANY_PORT, &s_sock,
 				     (struct net_sockaddr_in6 *)&s_saddr,
 				     NET_IPPROTO_DTLS_1_2);
@@ -447,6 +491,7 @@ static void test_prepare_dtls_connection(net_sa_family_t family)
 		prepare_sock_dtls_v4(MY_IPV4_ADDR, ANY_PORT, &c_sock,
 				     (struct net_sockaddr_in *)&c_saddr,
 				     NET_IPPROTO_DTLS_1_2);
+		wrap_next_udp_socket = server_without_recvmsg;
 		prepare_sock_dtls_v4(MY_IPV4_ADDR, ANY_PORT, &s_sock,
 				     (struct net_sockaddr_in *)&s_saddr,
 				     NET_IPPROTO_DTLS_1_2);
@@ -480,6 +525,11 @@ static void test_prepare_dtls_connection(net_sa_family_t family)
 	zassert_equal(ret, sizeof(rx_buf), "zsock_recv() failed");
 
 	test_work_wait(&test_data.work);
+}
+
+static void test_prepare_dtls_connection(net_sa_family_t family)
+{
+	prepare_dtls_connection(family, false);
 }
 
 ZTEST(net_socket_tls, test_v4_msg_waitall)
@@ -2429,6 +2479,261 @@ ZTEST(net_socket_tls, test_send_block)
 	k_sleep(TCP_TEARDOWN_TIMEOUT);
 }
 
+/* Two buffers, a 4 byte header and a payload. After the prime, the peer window
+ * has room for the record of the header only, so the write stops between the
+ * buffers.
+ */
+#define PARTIAL_TEST_HDR_LEN     4
+#define PARTIAL_TEST_PAYLOAD_LEN 1000
+#define PARTIAL_TEST_RCVBUF      300
+
+/* One buffer that is a little larger than the payload of two TLS records. Here
+ * a record carries 1024 bytes at most: sockets_tls.c sets the maximum fragment
+ * length from CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN (1500). After the prime, the
+ * peer window has room for the first record only, so the write stops between
+ * two records of the same buffer. The third record makes sure that the retry
+ * also writes data after the record that mbed TLS holds.
+ * The prime record stays in the peer until the first EAGAIN. With the cipher
+ * suite of this test, an SO_RCVBUF from 1194 to 2302 bytes lets one record of
+ * 1024 bytes in, but not two. 1700 is near the middle of this range.
+ */
+#define PARTIAL_TEST_CHUNKED_PAYLOAD_LEN 2100
+#define PARTIAL_TEST_CHUNKED_RCVBUF      1700
+
+#define PARTIAL_TEST_PAYLOAD_MAX MAX(PARTIAL_TEST_PAYLOAD_LEN, PARTIAL_TEST_CHUNKED_PAYLOAD_LEN)
+#define PARTIAL_TEST_RCVBUF_OPEN 8192
+#define PARTIAL_TEST_MAX_TRIES   20
+
+static const char partial_test_prime[] = "PRIM";
+static const char partial_test_hdr[] = "H001";
+static uint8_t partial_test_payload[PARTIAL_TEST_PAYLOAD_MAX];
+static uint8_t partial_test_expected[sizeof(partial_test_prime) - 1 + sizeof(partial_test_hdr) - 1 +
+				     PARTIAL_TEST_PAYLOAD_MAX];
+/* Room for the expected data and one more copy of it, enough to see duplicated
+ * data. The drain stops when the buffer is full.
+ */
+static uint8_t partial_test_rx[2 * sizeof(partial_test_expected)];
+
+/* Read all the data the socket has now, without blocking. */
+static size_t partial_test_drain(int sock, size_t rx_len)
+{
+	ssize_t ret;
+
+	while (rx_len < sizeof(partial_test_rx)) {
+		ret = zsock_recv(sock, partial_test_rx + rx_len, sizeof(partial_test_rx) - rx_len,
+				 ZSOCK_MSG_DONTWAIT);
+		if (ret <= 0) {
+			break;
+		}
+
+		rx_len += ret;
+	}
+
+	return rx_len;
+}
+
+/* Skip the bytes that sendmsg() reported as sent, as the callers in the tree
+ * do (websocket sendmsg_all(), mqtt_client_tls_write_msg()).
+ */
+static void partial_test_skip_sent(struct net_msghdr *msg, size_t sent)
+{
+	for (int i = 0; i < msg->msg_iovlen && sent > 0; i++) {
+		size_t len = MIN(sent, msg->msg_iov[i].iov_len);
+
+		msg->msg_iov[i].iov_base = (uint8_t *)msg->msg_iov[i].iov_base + len;
+		msg->msg_iov[i].iov_len -= len;
+		sent -= len;
+	}
+}
+
+/* A sender that writes a message with MSG_DONTWAIT into a peer window that
+ * has room for the first part of it only, then retries like the websocket
+ * sendmsg_all(): the same message after -1/EAGAIN, the rest of it after a
+ * positive return. The peer must get each byte exactly once, and a call that
+ * returned -1/EAGAIN must not have sent anything.
+ *
+ * The first buffer has hdr_len bytes of partial_test_hdr (0 for an empty
+ * buffer), the second one payload_len bytes. rcvbuf is the SO_RCVBUF of the
+ * peer until the first EAGAIN.
+ */
+static void test_sendmsg_non_block_partial(int tx_sock, int rx_sock, const char *name,
+					   size_t hdr_len, size_t payload_len, int rcvbuf)
+{
+	const size_t prime_len = sizeof(partial_test_prime) - 1;
+	const size_t msg_len = hdr_len + payload_len;
+	const size_t expected_len = prime_len + msg_len;
+	struct net_iovec iov[2] = {
+		{.iov_base = (void *)partial_test_hdr, .iov_len = hdr_len},
+		{.iov_base = partial_test_payload, .iov_len = payload_len},
+	};
+	struct net_msghdr msg = {.msg_iov = iov, .msg_iovlen = ARRAY_SIZE(iov)};
+	int optval = rcvbuf;
+	size_t msg_sent = 0;
+	size_t rx_len = 0;
+	size_t rx_after_eagain = 0;
+	size_t sent_before_eagain = 0;
+	size_t first_diff;
+	size_t extra_copies = 0;
+	bool eagain_seen = false;
+	int tries = 0;
+	ssize_t ret;
+
+	zassert_true(hdr_len <= sizeof(partial_test_hdr) - 1, "header too long");
+	zassert_true(payload_len > 0 && payload_len <= sizeof(partial_test_payload),
+		     "invalid payload length");
+
+	/* The pattern repeats every 251 bytes. This period does not divide the
+	 * record payload of 1024 bytes, so a record that is sent two times
+	 * does not look like the correct data.
+	 */
+	for (size_t i = 0; i < payload_len; i++) {
+		partial_test_payload[i] = (uint8_t)((i % 251U) * 7U + 3U);
+	}
+
+	memcpy(partial_test_expected, partial_test_prime, prime_len);
+	memcpy(partial_test_expected + prime_len, partial_test_hdr, hdr_len);
+	memcpy(partial_test_expected + prime_len + hdr_len, partial_test_payload, payload_len);
+
+	ret = zsock_setsockopt(rx_sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_RCVBUF, &optval, sizeof(optval));
+	zassert_equal(ret, 0, "zsock_setsockopt() failed (%d)", errno);
+
+	/* The sender learns the small window from the ACK of this data. */
+	ret = zsock_send(tx_sock, partial_test_prime, prime_len, 0);
+	zassert_equal(ret, prime_len, "zsock_send() failed (%d)", errno);
+	k_sleep(K_MSEC(150));
+
+	while (msg_sent < msg_len && tries < PARTIAL_TEST_MAX_TRIES) {
+		ret = zsock_sendmsg(tx_sock, &msg, ZSOCK_MSG_DONTWAIT);
+		printk("%s: sendmsg() try %d: %zd (errno %d)\n", name, tries, ret,
+		       ret < 0 ? errno : 0);
+		tries++;
+
+		if (ret < 0) {
+			struct zsock_pollfd pfd = {.fd = tx_sock, .events = ZSOCK_POLLOUT};
+
+			zassert_equal(errno, EAGAIN, "zsock_sendmsg() failed (%d)", errno);
+
+			k_sleep(K_MSEC(50));
+			rx_len = partial_test_drain(rx_sock, rx_len);
+			if (!eagain_seen) {
+				/* Only the prime and the bytes reported as sent
+				 * may be there.
+				 */
+				rx_after_eagain = rx_len;
+				sent_before_eagain = msg_sent;
+				eagain_seen = true;
+
+				/* Open the window so that the retries can finish. */
+				optval = PARTIAL_TEST_RCVBUF_OPEN;
+				ret = zsock_setsockopt(rx_sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_RCVBUF,
+						       &optval, sizeof(optval));
+				zassert_equal(ret, 0, "zsock_setsockopt() failed (%d)", errno);
+			}
+
+			(void)zsock_poll(&pfd, 1, 200);
+			continue;
+		}
+
+		msg_sent += ret;
+		partial_test_skip_sent(&msg, ret);
+	}
+
+	zassert_equal(msg_sent, msg_len, "sender did not finish (%zu of %zu bytes)", msg_sent,
+		      msg_len);
+
+	/* Let everything that the sender put on the wire arrive. */
+	for (int i = 0; i < 5; i++) {
+		k_sleep(K_MSEC(100));
+		rx_len = partial_test_drain(rx_sock, rx_len);
+	}
+
+	for (first_diff = 0; first_diff < MIN(rx_len, expected_len); first_diff++) {
+		if (partial_test_rx[first_diff] != partial_test_expected[first_diff]) {
+			break;
+		}
+	}
+
+	/* Count the copies of the payload after the expected data. */
+	for (size_t off = expected_len; off + payload_len <= rx_len; off += payload_len) {
+		if (memcmp(partial_test_rx + off, partial_test_payload, payload_len) != 0) {
+			break;
+		}
+
+		extra_copies++;
+	}
+
+	printk("%s: at the first EAGAIN the peer had %zu bytes (prime %zu + %zu reported "
+	       "as sent), sender reported %zu of %zu message bytes, peer got %zu bytes "
+	       "in total (expected %zu), first difference at %zu, extra payload copies %zu\n",
+	       name, rx_after_eagain, prime_len, sent_before_eagain, msg_sent, msg_len, rx_len,
+	       expected_len, first_diff, extra_copies);
+
+	zassert_true(eagain_seen, "the window was never full, the test proves nothing");
+	zassert_equal(rx_after_eagain, prime_len + sent_before_eagain,
+		      "sendmsg() returned -1/EAGAIN, but the peer got %zu unreported bytes",
+		      rx_after_eagain - prime_len - sent_before_eagain);
+	zassert_equal(rx_len, expected_len, "peer got %zu bytes, expected %zu", rx_len,
+		      expected_len);
+	zassert_mem_equal(partial_test_rx, partial_test_expected, expected_len,
+			  "invalid data received");
+
+	/* The data is correct. Also make sure that the first call stopped part
+	 * way, else the case did not test a partial count.
+	 */
+	zassert_true(sent_before_eagain > 0 && sent_before_eagain < msg_len,
+		     "no partial count before the first EAGAIN, the test proves nothing");
+}
+
+ZTEST(net_socket_tls, test_sendmsg_non_block_partial_tls)
+{
+	test_prepare_tls_connection(NET_AF_INET6);
+
+	test_sendmsg_non_block_partial(c_sock, new_sock, "tls", PARTIAL_TEST_HDR_LEN,
+				       PARTIAL_TEST_PAYLOAD_LEN, PARTIAL_TEST_RCVBUF);
+
+	test_sockets_close();
+
+	k_sleep(TCP_TEARDOWN_TIMEOUT);
+}
+
+/* One buffer, and the write stops between two TLS records of it. */
+ZTEST(net_socket_tls, test_sendmsg_non_block_partial_tls_chunked)
+{
+	test_prepare_tls_connection(NET_AF_INET6);
+
+	test_sendmsg_non_block_partial(c_sock, new_sock, "tls chunked", 0,
+				       PARTIAL_TEST_CHUNKED_PAYLOAD_LEN,
+				       PARTIAL_TEST_CHUNKED_RCVBUF);
+
+	test_sockets_close();
+
+	k_sleep(TCP_TEARDOWN_TIMEOUT);
+}
+
+/* Control: the same sender on plain TCP. */
+ZTEST(net_socket_tls, test_sendmsg_non_block_partial_tcp)
+{
+	struct net_sockaddr_in6 c_saddr;
+	struct net_sockaddr_in6 s_saddr;
+	struct net_sockaddr_storage addr = { 0 };
+	net_socklen_t addrlen = sizeof(addr);
+
+	prepare_sock_tcp_v6(MY_IPV6_ADDR, ANY_PORT, &c_sock, &c_saddr);
+	prepare_sock_tcp_v6(MY_IPV6_ADDR, SERVER_PORT, &s_sock, &s_saddr);
+
+	test_bind(s_sock, (struct net_sockaddr *)&s_saddr, sizeof(s_saddr));
+	test_listen(s_sock);
+	test_connect(c_sock, (struct net_sockaddr *)&s_saddr, sizeof(s_saddr));
+	test_accept(s_sock, &new_sock, net_sad(&addr), &addrlen);
+
+	test_sendmsg_non_block_partial(c_sock, new_sock, "tcp", PARTIAL_TEST_HDR_LEN,
+				       PARTIAL_TEST_PAYLOAD_LEN, PARTIAL_TEST_RCVBUF);
+
+	test_sockets_close();
+
+	k_sleep(TCP_TEARDOWN_TIMEOUT);
+}
+
 ZTEST(net_socket_tls, test_send_on_close)
 {
 	uint8_t rx_buf[sizeof(TEST_STR_SMALL) - 1] = { 0 };
@@ -2575,6 +2880,186 @@ ZTEST(net_socket_tls, test_so_sndtimeo)
 	/* Check that the recv work received correct data */
 	test_work_wait(&test_data.work);
 	zassert_false(test_data.failed);
+
+	test_sockets_close();
+
+	k_sleep(TCP_TEARDOWN_TIMEOUT);
+}
+
+/* A blocking sendmsg() of several TLS records to a peer that reads slowly. The
+ * peer window has room for one record, and the peer reads all its data every
+ * SLOW_PEER_READ_INTERVAL_MS, which is shorter than the send timeout. So the
+ * sender can write one more record each time. SO_SNDTIMEO must limit the whole
+ * call, as on a TCP socket: when the time ends, the call returns the count of
+ * the records sent. With a new timeout for each record, the call waits for all
+ * of them: about 930 ms on native_sim. The partial count shows the old
+ * behavior. The time check only shows that the call ends near the send
+ * timeout, with a margin for platforms that run in real time, such as
+ * qemu_x86.
+ */
+#define SLOW_PEER_SNDTIMEO_MS      500
+#define SLOW_PEER_READ_INTERVAL_MS 300
+#define SLOW_PEER_MAX_CALL_MS      (SLOW_PEER_SNDTIMEO_MS + 2 * SLOW_PEER_READ_INTERVAL_MS)
+/* One buffer per record: a record carries 1024 bytes at most here (see
+ * PARTIAL_TEST_CHUNKED_PAYLOAD_LEN).
+ */
+#define SLOW_PEER_RECORD_LEN       1024
+#define SLOW_PEER_RECORDS          6
+/* Room for one record of 1024 bytes, but not two (see
+ * PARTIAL_TEST_CHUNKED_RCVBUF).
+ */
+#define SLOW_PEER_RCVBUF           1700
+#define SLOW_PEER_MAX_TRIES        20
+#define SLOW_PEER_MAX_WAITS        10
+
+struct slow_peer {
+	struct k_work_delayable work;
+	int sock;
+	atomic_t rx_len;
+};
+
+static struct slow_peer slow_peer_state;
+static uint8_t slow_peer_payload[SLOW_PEER_RECORDS * SLOW_PEER_RECORD_LEN];
+/* Room for one more record, to see duplicated data */
+static uint8_t slow_peer_rx[sizeof(partial_test_prime) - 1 + sizeof(slow_peer_payload) +
+			    SLOW_PEER_RECORD_LEN];
+
+/* Read all the data that the socket has now, then read again later. Stop when
+ * the socket is closed, so that a failed test does not read from the sockets of
+ * a later test.
+ */
+static void slow_peer_read(struct k_work *work)
+{
+	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
+	struct slow_peer *peer = CONTAINER_OF(dwork, struct slow_peer, work);
+	size_t rx_len = (size_t)atomic_get(&peer->rx_len);
+	bool closed = false;
+	ssize_t ret;
+
+	while (rx_len < sizeof(slow_peer_rx)) {
+		ret = zsock_recv(peer->sock, slow_peer_rx + rx_len, sizeof(slow_peer_rx) - rx_len,
+				 ZSOCK_MSG_DONTWAIT);
+		if (ret > 0) {
+			rx_len += ret;
+			continue;
+		}
+
+		closed = !((ret < 0) && (errno == EAGAIN));
+		break;
+	}
+
+	atomic_set(&peer->rx_len, rx_len);
+
+	if (!closed) {
+		test_work_reschedule(dwork, K_MSEC(SLOW_PEER_READ_INTERVAL_MS));
+	}
+}
+
+ZTEST(net_socket_tls, test_sendmsg_sndtimeo_whole_call)
+{
+	const size_t prime_len = sizeof(partial_test_prime) - 1;
+	const size_t expected_len = prime_len + sizeof(slow_peer_payload);
+	struct timeval timeo_optval = {
+		.tv_sec = 0,
+		.tv_usec = SLOW_PEER_SNDTIMEO_MS * USEC_PER_MSEC,
+	};
+	struct net_iovec iov[SLOW_PEER_RECORDS];
+	struct net_msghdr msg = {.msg_iov = iov, .msg_iovlen = ARRAY_SIZE(iov)};
+	int optval = SLOW_PEER_RCVBUF;
+	uint32_t start_time, time_diff;
+	size_t rx_len;
+	ssize_t first_ret;
+	int first_errno;
+	size_t sent;
+	int tries = 0;
+	ssize_t ret;
+
+	for (size_t i = 0; i < sizeof(slow_peer_payload); i++) {
+		slow_peer_payload[i] = (uint8_t)((i % 251U) * 7U + 3U);
+	}
+
+	for (int i = 0; i < SLOW_PEER_RECORDS; i++) {
+		iov[i].iov_base = slow_peer_payload + i * SLOW_PEER_RECORD_LEN;
+		iov[i].iov_len = SLOW_PEER_RECORD_LEN;
+	}
+
+	test_prepare_tls_connection(NET_AF_INET6);
+
+	ret = zsock_setsockopt(c_sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_SNDTIMEO, &timeo_optval,
+			       sizeof(timeo_optval));
+	zassert_equal(ret, 0, "zsock_setsockopt() failed (%d)", errno);
+
+	ret = zsock_setsockopt(new_sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_RCVBUF, &optval,
+			       sizeof(optval));
+	zassert_equal(ret, 0, "zsock_setsockopt() failed (%d)", errno);
+
+	/* The sender learns the small window from the ACK of this data. */
+	ret = zsock_send(c_sock, partial_test_prime, prime_len, 0);
+	zassert_equal(ret, prime_len, "zsock_send() failed (%d)", errno);
+	k_sleep(K_MSEC(150));
+
+	slow_peer_state.sock = new_sock;
+	atomic_set(&slow_peer_state.rx_len, 0);
+	k_work_init_delayable(&slow_peer_state.work, slow_peer_read);
+	test_work_reschedule(&slow_peer_state.work, K_MSEC(SLOW_PEER_READ_INTERVAL_MS));
+
+	start_time = k_uptime_get_32();
+	first_ret = zsock_sendmsg(c_sock, &msg, 0);
+	first_errno = errno;
+	time_diff = k_uptime_get_32() - start_time;
+
+	/* Send the rest, as the callers in the tree do. */
+	sent = (first_ret > 0) ? first_ret : 0;
+	partial_test_skip_sent(&msg, sent);
+
+	while (sent < sizeof(slow_peer_payload) && tries < SLOW_PEER_MAX_TRIES) {
+		ret = zsock_sendmsg(c_sock, &msg, 0);
+		tries++;
+
+		if (ret < 0) {
+			if (errno != EAGAIN) {
+				break;
+			}
+
+			continue;
+		}
+
+		sent += ret;
+		partial_test_skip_sent(&msg, ret);
+	}
+
+	/* Let the peer read the last records, and once more to see any data after
+	 * them. Stop it before the checks, so that it does not stay active after a
+	 * failed check.
+	 */
+	for (int i = 0; i < SLOW_PEER_MAX_WAITS; i++) {
+		if ((size_t)atomic_get(&slow_peer_state.rx_len) >= expected_len) {
+			break;
+		}
+
+		k_sleep(K_MSEC(SLOW_PEER_READ_INTERVAL_MS));
+	}
+
+	k_sleep(K_MSEC(SLOW_PEER_READ_INTERVAL_MS));
+	test_work_wait(&slow_peer_state.work);
+	rx_len = (size_t)atomic_get(&slow_peer_state.rx_len);
+
+	printk("first sendmsg() returned %zd after %u ms\n", first_ret, time_diff);
+	zassert_true(first_ret > 0 && (size_t)first_ret < sizeof(slow_peer_payload),
+		     "expected a partial count, got %zd (errno %d)", first_ret, first_errno);
+	zassert_true(time_diff >= SLOW_PEER_SNDTIMEO_MS,
+		     "sendmsg() returned after %u ms, before the send timeout", time_diff);
+	zassert_true(time_diff < SLOW_PEER_MAX_CALL_MS,
+		     "sendmsg() took %u ms, the send timeout did not limit the whole call",
+		     time_diff);
+	zassert_equal(sent, sizeof(slow_peer_payload),
+		      "sender did not finish (%zu of %zu bytes, errno %d)", sent,
+		      sizeof(slow_peer_payload), errno);
+	zassert_equal(rx_len, expected_len, "peer got %zu bytes, expected %zu", rx_len,
+		      expected_len);
+	zassert_mem_equal(slow_peer_rx, partial_test_prime, prime_len, "invalid data received");
+	zassert_mem_equal(slow_peer_rx + prime_len, slow_peer_payload, sizeof(slow_peer_payload),
+			  "invalid data received");
 
 	test_sockets_close();
 
@@ -2741,6 +3226,72 @@ ZTEST(net_socket_tls, test_poll_dtls_pollin)
 
 	/* Small delay for the final alert exchange */
 	k_msleep(10);
+}
+
+/* A DTLS server whose underlying socket has no recvmsg() must still complete
+ * the handshake and exchange data, reading the datagrams with recvfrom().
+ */
+static void test_dtls_server_without_recvmsg(net_sa_family_t family)
+{
+	uint8_t rx_buf[sizeof(TEST_STR_SMALL) - 1];
+	struct send_data test_data = {
+		.data = TEST_STR_SMALL,
+		.datalen = sizeof(TEST_STR_SMALL) - 1
+	};
+	struct zsock_pollfd fds[1];
+	int ret;
+
+	wrapped_udp_sockets = 0;
+
+	prepare_dtls_connection(family, true);
+
+	zassert_equal(wrapped_udp_sockets, 1, "Server socket was not created without recvmsg()");
+
+	test_data.sock = c_sock;
+	test_data.peer_sock = &s_sock;
+	k_work_init_delayable(&test_data.tx_work, send_work_handler);
+	test_work_reschedule(&test_data.tx_work, K_NO_WAIT);
+
+	fds[0].fd = s_sock;
+	fds[0].events = ZSOCK_POLLIN;
+
+	ret = zsock_poll(fds, 1, 100);
+	zassert_equal(ret, 1, "poll() should've report event");
+	zexpect_equal(fds[0].revents, ZSOCK_POLLIN, "No POLLIN event");
+
+	ret = zsock_recv(s_sock, rx_buf, sizeof(rx_buf), ZSOCK_MSG_DONTWAIT);
+	zassert_equal(ret, sizeof(TEST_STR_SMALL) - 1, "zsock_recv() failed");
+	zexpect_mem_equal(rx_buf, TEST_STR_SMALL, ret, "Invalid data received");
+
+	test_work_wait(&test_data.tx_work);
+
+	/* The reply goes out with sendto(), as no local address is known. */
+	ret = zsock_send(s_sock, TEST_STR_SMALL, sizeof(TEST_STR_SMALL) - 1, 0);
+	zassert_equal(ret, sizeof(TEST_STR_SMALL) - 1, "zsock_send() failed");
+
+	fds[0].fd = c_sock;
+
+	ret = zsock_poll(fds, 1, 100);
+	zassert_equal(ret, 1, "poll() should've report event");
+
+	ret = zsock_recv(c_sock, rx_buf, sizeof(rx_buf), ZSOCK_MSG_DONTWAIT);
+	zassert_equal(ret, sizeof(TEST_STR_SMALL) - 1, "zsock_recv() failed");
+	zexpect_mem_equal(rx_buf, TEST_STR_SMALL, ret, "Invalid data received");
+
+	test_sockets_close();
+
+	/* Small delay for the final alert exchange */
+	k_msleep(10);
+}
+
+ZTEST(net_socket_tls, test_v4_dtls_server_without_recvmsg)
+{
+	test_dtls_server_without_recvmsg(NET_AF_INET);
+}
+
+ZTEST(net_socket_tls, test_v6_dtls_server_without_recvmsg)
+{
+	test_dtls_server_without_recvmsg(NET_AF_INET6);
 }
 
 static uint8_t coalesce_buf[512];
@@ -4406,7 +4957,7 @@ ZTEST(net_socket_tls, test_mfl_reset_to_default)
 	test_close(accepted);
 
 	/* CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN and CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN
-	 * default to 1500, which auto-derives to MFL_1024.
+	 * are set to 1500 in prj.conf, which auto-derives to MFL_1024.
 	 */
 	ssl = ztls_get_mbedtls_ssl_context(c_sock);
 	zassert_not_null(ssl, "Failed to get mbedTLS context");

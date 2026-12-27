@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 RAKwireless Technology Limited
+# SPDX-License-Identifier: Apache-2.0
+
+config SHIELD_RAKWIRELESS_RAK12020_SENSOR_A
+	def_bool $(shields_list_contains,rakwireless_rak12020_sensor_a)
+
+config SHIELD_RAKWIRELESS_RAK12020_SENSOR_C
+	def_bool $(shields_list_contains,rakwireless_rak12020_sensor_c)
+
+config SHIELD_RAKWIRELESS_RAK12020_SENSOR_D
+	def_bool $(shields_list_contains,rakwireless_rak12020_sensor_d)
+
+config SHIELD_RAKWIRELESS_RAK12020_SENSOR_E
+	def_bool $(shields_list_contains,rakwireless_rak12020_sensor_e)
+
+config SHIELD_RAKWIRELESS_RAK12020_SENSOR_F
+	def_bool $(shields_list_contains,rakwireless_rak12020_sensor_f)
+
+config SHIELD_RAKWIRELESS_RAK12020
+	def_bool SHIELD_RAKWIRELESS_RAK12020_SENSOR_A || \
+		SHIELD_RAKWIRELESS_RAK12020_SENSOR_C || \
+		SHIELD_RAKWIRELESS_RAK12020_SENSOR_D || \
+		SHIELD_RAKWIRELESS_RAK12020_SENSOR_E || \
+		SHIELD_RAKWIRELESS_RAK12020_SENSOR_F

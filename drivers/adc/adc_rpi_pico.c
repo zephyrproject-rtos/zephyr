@@ -334,8 +334,9 @@ static int adc_rpi_init(const struct device *dev)
 	struct adc_rpi_data *data = dev->data;
 	int ret;
 
+	/* No pinctrl state is needed when only the internal channels are used */
 	ret = pinctrl_apply_state(config->pcfg, PINCTRL_STATE_DEFAULT);
-	if (ret < 0) {
+	if (ret < 0 && ret != -ENOENT) {
 		return ret;
 	}
 

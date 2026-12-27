@@ -137,11 +137,7 @@ int ssh_transport_start(struct ssh_transport *transport, bool server, void *pare
 				      BIT(SSH_AUTH_PUBKEY)
 	};
 
-	if (addr->sa_family == NET_AF_INET) {
-		memcpy(&transport->addr, addr, sizeof(struct net_sockaddr_in));
-	} else if (addr->sa_family == NET_AF_INET6) {
-		memcpy(&transport->addr, addr, sizeof(struct net_sockaddr_in6));
-	} else {
+	if (net_sockaddr_copy(&transport->addr, addr) < 0) {
 		return -EPROTONOSUPPORT;
 	}
 

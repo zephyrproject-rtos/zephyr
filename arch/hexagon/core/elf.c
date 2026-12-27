@@ -12,8 +12,10 @@
  * instruction word given by a bit mask. Constant-extended (*_X) types
  * pair an immext word carrying bits 31:6 (R_HEX_B32_PCREL_X,
  * R_HEX_32_6_X) with an instruction carrying bits 5:0. Bit masks follow
- * the Hexagon ABI relocation table. GP-relative, GOT, PLT and TLS types
- * are not supported: build extensions with -G0 and without -fPIC.
+ * the Hexagon ABI relocation table. GP-relative and TLS types are not
+ * supported: build extensions with -G0. In a shared library the linker
+ * resolves GOT and PLT references, leaving GLOB_DAT, JMP_SLOT, RELATIVE
+ * and R_HEX_32 for the loader.
  */
 
 #include <zephyr/llext/elf.h>
@@ -52,6 +54,9 @@ LOG_MODULE_REGISTER(elf, CONFIG_LLEXT_LOG_LEVEL);
 #define R_HEX_8_X         28
 #define R_HEX_6_X         30
 #define R_HEX_32_PCREL    31
+#define R_HEX_GLOB_DAT    33
+#define R_HEX_JMP_SLOT    34
+#define R_HEX_RELATIVE    35
 #define R_HEX_6_PCREL_X   65
 
 /* Parse field, bits 15:14: 01 = more in packet, 11 = end of packet, 00 = duplex */
@@ -321,7 +326,14 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 
 	switch (type) {
 	case R_HEX_32:
+	case R_HEX_GLOB_DAT:
+	case R_HEX_JMP_SLOT:
 		sys_put_le32(val, (uint8_t *)loc);
+		break;
+	case R_HEX_RELATIVE:
+		/* B + A */
+		sys_put_le32((uint32_t)llext_et_dyn_bias(ext) + (uint32_t)rel->r_addend,
+			     (uint8_t *)loc);
 		break;
 	case R_HEX_16:
 		sys_put_le16((uint16_t)val, (uint8_t *)loc);

@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 
 description: |
-  Input driver for STM32 Tocuh Sensing Controller (TSC).
+  Input driver for STM32 Touch Sensing Controller (TSC).
 
   This node is a st,stm32-tsc grandchild node and applies filters and
   calculations to detect an input event on a group which is the child of
-  st,stm32-tsc. For more information see drivers/misc/st,stm32-tsc.yaml
+  st,stm32-tsc. For more information see dts/bindings/input/st,stm32-tsc.yaml
 
 compatible: "tsc-keys"
 
@@ -65,6 +65,7 @@ examples:
           sampling-interval-ms = <10>;
           oversampling = <10>;
           noise-threshold = <50>;
+          sticky-key-timeout-ms = <10000>;
           zephyr,code = <INPUT_KEY_0>;
         };
       };

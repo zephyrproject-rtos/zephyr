@@ -130,7 +130,7 @@ static DEVICE_API(can_transceiver, can_transceiver_gpio_driver_api) = {
 		CAN_TRANSCEIVER_GPIO_COND(inst, standby)		\
 	};								\
 									\
-	DEVICE_DT_INST_DEFINE(inst, &can_transceiver_gpio_init,		\
+	DEVICE_DT_INST_DEFINE(inst, can_transceiver_gpio_init,		\
 			NULL, NULL, &can_transceiver_gpio_config_##inst,\
 			POST_KERNEL, CONFIG_CAN_TRANSCEIVER_INIT_PRIORITY, \
 			&can_transceiver_gpio_driver_api);		\

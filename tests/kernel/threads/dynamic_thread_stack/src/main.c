@@ -325,6 +325,63 @@ ZTEST(dynamic_thread_stack, test_dynamic_thread_stack_alloc)
 	}
 }
 
+K_SEM_DEFINE(in_use_sem, 0, 1);
+
+static void in_use_func(void *arg1, void *arg2, void *arg3)
+{
+	ARG_UNUSED(arg2);
+	ARG_UNUSED(arg3);
+
+	k_sem_take((struct k_sem *)arg1, K_FOREVER);
+}
+
+/**
+ * @brief Verify that a stack used by a live thread cannot be freed.
+ *
+ * @ingroup kernel_thread_tests
+ *
+ * @details
+ * k_thread_stack_free() must refuse to free a stack while a thread that is
+ * not dead still runs on it. With a stack guard or memory mapped stacks the
+ * thread-writable area does not start at the stack object, so the check has
+ * to match the stack object itself. Skipped when no dynamic stack can be
+ * allocated.
+ *
+ * Test steps:
+ * - Allocate a stack and start a thread on it that blocks on a semaphore.
+ * - Try to free the stack while the thread is blocked.
+ * - Release the thread, join it and free the stack.
+ *
+ * Expected result:
+ * - Freeing the stack of the live thread fails with -EBUSY, and freeing it
+ *   after the thread has exited succeeds.
+ *
+ * @see k_thread_stack_free()
+ * @see k_thread_stack_alloc()
+ */
+ZTEST(dynamic_thread_stack, test_dynamic_thread_stack_free_in_use)
+{
+	static struct k_thread th;
+	k_thread_stack_t *stack;
+	k_tid_t tid;
+
+	stack = k_thread_stack_alloc(CONFIG_DYNAMIC_THREAD_STACK_SIZE,
+				     IS_ENABLED(CONFIG_USERSPACE) ? K_USER : 0);
+	if (stack == NULL) {
+		ztest_test_skip();
+	}
+
+	tid = k_thread_create(&th, stack, CONFIG_DYNAMIC_THREAD_STACK_SIZE, in_use_func,
+			      &in_use_sem, NULL, NULL, 0, 0, K_NO_WAIT);
+
+	zassert_equal(k_thread_stack_free(stack), -EBUSY, "stack %p of a live thread was freed",
+		      stack);
+
+	k_sem_give(&in_use_sem);
+	zassert_ok(k_thread_join(tid, K_MSEC(TIMEOUT_MS)));
+	zassert_ok(k_thread_stack_free(stack));
+}
+
 /** @brief Reject dynamically allocated kernel stacks with overflowing sizes. */
 ZTEST(dynamic_thread_stack, test_dynamic_thread_stack_size_overflow)
 {

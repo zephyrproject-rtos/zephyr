@@ -666,7 +666,7 @@ static DEVICE_API(charger, max20335_driver_api) = {
 		.therm_mon_mode = DT_INST_PROP(inst, thermistor_monitoring_mode),		\
 	};											\
 												\
-	DEVICE_DT_INST_DEFINE(inst, &max20335_init, NULL, &charger_max20335_data_##inst,	\
+	DEVICE_DT_INST_DEFINE(inst, max20335_init, NULL, &charger_max20335_data_##inst,		\
 			      &charger_max20335_config_##inst,					\
 			      POST_KERNEL, CONFIG_MFD_INIT_PRIORITY,				\
 			      &max20335_driver_api);

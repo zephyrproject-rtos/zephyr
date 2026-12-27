@@ -216,6 +216,8 @@ family:
     - name: stm32l431xx
     - name: stm32l432xx
     - name: stm32l433xx
+    - name: stm32l442xx
+    - name: stm32l443xx
     - name: stm32l451xx
     - name: stm32l452xx
     - name: stm32l462xx
@@ -228,7 +230,10 @@ family:
     - name: stm32l4p5xx
     - name: stm32l4q5xx
     - name: stm32l4s5xx
+    - name: stm32l4s7xx
+    - name: stm32l4s9xx
     - name: stm32l4r5xx
+    - name: stm32l4r7xx
     - name: stm32l4r9xx
   - name: stm32l5x
     socs:

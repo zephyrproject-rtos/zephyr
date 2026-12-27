@@ -64,10 +64,25 @@
 		};
 	};
 
+	gpio6_default: gpio6_default {
+		group0 {
+			/* GT911 reset on P6_5 */
+			pinmux = <PIN_P6_5__GPIO>;
+		};
+	};
+
 	gpio7_default: gpio7_default {
 		group0 {
 			/* Multicolor LED0: green on P7_4 */
 			pinmux = <PIN_P7_4__GPIO>;
+		};
+	};
+
+	gpio9_default: gpio9_default {
+		group0 {
+			/* GT911 IRQ on P9_4 */
+			pinmux = <PIN_P9_4__GPIO>;
+			input-enable;
 		};
 	};
 
@@ -105,6 +120,24 @@
 			pinmux = <PIN_P7_6__LPI3C_SDA_B>,
 				 <PIN_P7_7__LPI3C_SCL_B>;
 			input-enable;
+		};
+	};
+
+	i2c0_default: i2c0_default {
+		group0 {
+			pinmux = <PIN_P3_5__I2C0_SDA_B>,
+				 <PIN_P3_4__I2C0_SCL_B>;
+			input-enable;
+			drive-strength = <12>;
+		};
+	};
+
+	i2c1_default: i2c1_default {
+		group0 {
+			pinmux = <PIN_P7_2__I2C1_SDA_C>,
+				 <PIN_P7_3__I2C1_SCL_C>;
+			input-enable;
+			drive-strength = <12>;
 		};
 	};
 };

@@ -128,10 +128,11 @@ hello_world sample, you should see output similar to:
 
 .. code-block:: console
 
-    *** Booting Zephyr OS build v4.5.0-rc3-6392-g597bc7fca6f3 ***
+    *** Booting Zephyr OS build v4.5.0-rc3-8548-g1a7957810917 ***
+    Secondary CPU core 1 (MPID:0x1) is up
     Hello World! sk_am64/am6442/a53
 
-This indicates that A53 core0 have successfully booted.
+This indicates that two A53 cores have successfully booted.
 
 References
 **********

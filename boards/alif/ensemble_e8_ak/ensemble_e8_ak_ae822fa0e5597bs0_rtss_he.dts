@@ -20,6 +20,7 @@
 		zephyr,sram = &dtcm;
 		zephyr,console = &uart2;
 		zephyr,shell-uart = &uart2;
+		zephyr,touch = &gt911;
 	};
 };
 

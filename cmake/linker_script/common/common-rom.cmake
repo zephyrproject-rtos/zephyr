@@ -111,6 +111,10 @@ if(CONFIG_BT_CONN)
   zephyr_iterable_section(NAME bt_conn_cb KVMA RAM_REGION GROUP RODATA_REGION)
 endif()
 
+if(CONFIG_BT_HCI)
+  zephyr_iterable_section(NAME bt_hci_cb KVMA RAM_REGION GROUP RODATA_REGION)
+endif()
+
 zephyr_iterable_section(NAME bt_gatt_service_static KVMA RAM_REGION GROUP RODATA_REGION)
 
 if(CONFIG_BT_MESH)

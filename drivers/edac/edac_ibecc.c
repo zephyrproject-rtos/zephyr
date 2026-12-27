@@ -347,7 +347,7 @@ static int edac_ibecc_init(const struct device *dev)
 
 static struct ibecc_data ibecc_data;
 
-DEVICE_DT_DEFINE(DEVICE_NODE, &edac_ibecc_init,
+DEVICE_DT_DEFINE(DEVICE_NODE, edac_ibecc_init,
 		 NULL, &ibecc_data, NULL, POST_KERNEL,
 		 CONFIG_KERNEL_INIT_PRIORITY_DEVICE, &api);
 

@@ -850,7 +850,7 @@ static int ambiq_sdio_pm_action(const struct device *dev, enum pm_device_action 
                                                                                                    \
 	static struct ambiq_sdio_data ambiq_sdio_data_##n;                                         \
 	PM_DEVICE_DT_INST_DEFINE(n, ambiq_sdio_pm_action);                                         \
-	DEVICE_DT_INST_DEFINE(n, &ambiq_sdio_init, PM_DEVICE_DT_INST_GET(n), &ambiq_sdio_data_##n, \
+	DEVICE_DT_INST_DEFINE(n, ambiq_sdio_init, PM_DEVICE_DT_INST_GET(n), &ambiq_sdio_data_##n,  \
 			      &ambiq_sdio_config_##n, POST_KERNEL, CONFIG_SDHC_INIT_PRIORITY,      \
 			      &ambiq_sdio_api);
 

@@ -46,8 +46,8 @@ enum flash_region {
 struct flash_hp_ra_cmd_interface {
 	struct st_flash_hp_instance_ctrl flash_ctrl;
 	struct st_flash_cfg fsp_config;
-#if defined(CONFIG_FLASH_RENESAS_RA_HP_BGO)
 	struct k_sem interface_sem;
+#if defined(CONFIG_FLASH_RENESAS_RA_HP_BGO)
 	atomic_t flags;
 #endif /* CONFIG_FLASH_RENESAS_RA_HP_BGO */
 };
@@ -462,7 +462,9 @@ static int flash_ra_cmd_interface_init(const struct device *dev)
 
 	k_sem_init(&data->interface_sem, 1, 1);
 
+#if defined(CONFIG_FLASH_RENESAS_RA_HP_BGO)
 	data->fsp_config.p_context = &data->flags;
+#endif /* CONFIG_FLASH_RENESAS_RA_HP_BGO */
 
 	err = R_FLASH_HP_Open(&data->flash_ctrl, &data->fsp_config);
 	if (err != FSP_SUCCESS) {
@@ -493,7 +495,7 @@ static DEVICE_API(flash, flash_ra_api) = {
 		.area_address = DT_RANGES_PARENT_BUS_ADDRESS_BY_IDX(nv_node, 0),                   \
 		.area_size = DT_RANGES_LENGTH_BY_IDX(nv_node, 0),                                  \
 	};                                                                                         \
-	static struct flash_hp_ra_config flash_hp_ra_config_##index = {                            \
+	static const struct flash_hp_ra_config flash_hp_ra_config_##index = {                      \
 		.flash_ra_parameters =                                                             \
 			{                                                                          \
 				.write_block_size = DT_PROP(nv_node, write_block_size),            \

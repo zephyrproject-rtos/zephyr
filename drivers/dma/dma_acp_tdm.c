@@ -655,7 +655,7 @@ static DEVICE_API(dma, acptdm_dma_ops) = {
 static struct acp_dma_dev_data acp_tdm_dma_data;
 
 DEVICE_DT_DEFINE(DT_NODELABEL(acp_tdm_dma),
-		 &acp_tdm_dma_init,
+		 acp_tdm_dma_init,
 		 NULL,
 		 &acp_tdm_dma_data,
 		 NULL, POST_KERNEL,

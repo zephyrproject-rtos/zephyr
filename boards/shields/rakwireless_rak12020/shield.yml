@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 RAKwireless Technology Limited
+# SPDX-License-Identifier: Apache-2.0
+
+shields:
+  - name: rakwireless_rak12020_sensor_a
+    full_name: RAK12020 WisBlock Light Sensor on Sensor Slot A
+    vendor: rakwireless
+    supported_features:
+      - sensor
+
+  - name: rakwireless_rak12020_sensor_c
+    full_name: RAK12020 WisBlock Light Sensor on Sensor Slot C
+    vendor: rakwireless
+    supported_features:
+      - sensor
+
+  - name: rakwireless_rak12020_sensor_d
+    full_name: RAK12020 WisBlock Light Sensor on Sensor Slot D
+    vendor: rakwireless
+    supported_features:
+      - sensor
+
+  - name: rakwireless_rak12020_sensor_e
+    full_name: RAK12020 WisBlock Light Sensor on Sensor Slot E
+    vendor: rakwireless
+    supported_features:
+      - sensor
+
+  - name: rakwireless_rak12020_sensor_f
+    full_name: RAK12020 WisBlock Light Sensor on Sensor Slot F
+    vendor: rakwireless
+    supported_features:
+      - sensor

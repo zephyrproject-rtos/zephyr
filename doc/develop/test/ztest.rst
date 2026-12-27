@@ -289,7 +289,7 @@ accepts the following arguments:
 * :c:type:`ztest_suite_before_t` - An optional before function which will run before every single
   test in this suite.
 * :c:type:`ztest_suite_after_t` - An optional after function which will run after every single
-  test in this suite.
+  test in this suite. It is not called if the setup function failed.
 * :c:type:`ztest_suite_teardown_t` - An optional teardown function which will run at the end of
   all the tests in the suite.
 

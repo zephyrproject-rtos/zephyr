@@ -1117,6 +1117,9 @@ static int fw_uploading(const uint8_t *fw, uint32_t fw_length)
 }
 
 #ifdef CONFIG_BT_NXP_CTRL_BSP_TRIGGER
+/* Wait for BT CPU to enter boot-sleep-patch state, then send
+ * RTS trigger to wake it up for FW download in coex scenario.
+ */
 static int fw_upload_wake_bt_from_bootsleep(void)
 {
 	int err;
@@ -1323,13 +1326,13 @@ static int bt_nxp_ctlr_init(bool is_ir_req)
 	uart_irq_rx_enable(uart_dev);
 
 #ifdef CONFIG_BT_NXP_CTRL_BSP_TRIGGER
-	/* Wait for BT CPU to enter boot-sleep-patch state, then send
-	 * RTS trigger to wake it up for FW download in coex scenario.
-	 */
-	err = fw_upload_wake_bt_from_bootsleep();
-	if (err) {
-		LOG_ERR("Fail to wake BT CPU from boot sleep");
-		return err;
+	/* Skip BSP wakeup after independent reset. */
+	if (!is_ir_req) {
+		err = fw_upload_wake_bt_from_bootsleep();
+		if (err != 0) {
+			LOG_ERR("Fail to wake BT CPU from boot sleep");
+			return err;
+		}
 	}
 #endif /* CONFIG_BT_NXP_CTRL_BSP_TRIGGER */
 	err = fw_uploading(bt_fw_bin, bt_fw_bin_len);

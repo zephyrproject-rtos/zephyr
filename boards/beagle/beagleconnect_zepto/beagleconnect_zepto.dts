@@ -31,8 +31,10 @@
 		zephyr,sram = &sram0;
 		zephyr,flash = &flash0;
 		zephyr,console = &uart0;
+		zephyr,shell-uart = &uart0;
 		zephyr,entropy = &trng;
 		zephyr,rtc = &rtc;
+		zephyr,crc = &crc;
 	};
 
 	zephyr,user {
@@ -217,5 +219,11 @@
 	ti,cc-index = <1>;
 	ti,pwm-mode = "EDGE_ALIGN_UP";
 	ti,period = <1000>;
+	status = "okay";
+};
+
+&i2c0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c0_sda_pa0 &i2c0_scl_pa1>;
 	status = "okay";
 };

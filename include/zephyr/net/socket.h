@@ -21,7 +21,7 @@
  * @brief BSD Sockets compatible API
  * @defgroup bsd_sockets BSD Sockets compatible API
  * @since 1.9
- * @version 1.0.0
+ * @version 1.0.1
  * @ingroup networking
  * @{
  */
@@ -531,8 +531,9 @@ __syscall int zsock_close(int sock);
  * @details
  * See POSIX.1-2017 article
  * http://pubs.opengroup.org/onlinepubs/9699919799/functions/shutdown.html
- * for normative description, but currently this function has no effect in
- * Zephyr and provided solely for compatibility with existing code.
+ * for normative description.
+ * Native sockets support only `ZSOCK_SHUT_RD`: with `ZSOCK_SHUT_WR` or
+ * `ZSOCK_SHUT_RDWR` the call fails with `ENOTSUP`.
  * This function is also exposed as `shutdown()`
  * if @kconfig{CONFIG_POSIX_API} is defined.
  */
@@ -721,21 +722,24 @@ static inline int zsock_fcntl_wrapper(int sock, int cmd, ...)
  * This function is also exposed as `ioctl()`
  * if @kconfig{CONFIG_POSIX_API} is defined (in which case
  * it may conflict with generic POSIX `ioctl()` function).
+ *
+ * @p arg is the single argument of @p request. Call it through
+ * zsock_ioctl(), which takes the argument from its variable arguments.
  */
-__syscall int zsock_ioctl_impl(int sock, unsigned long request, va_list ap);
+__syscall int zsock_ioctl_impl(int sock, unsigned long request, void *arg);
 
 /** @cond INTERNAL_HIDDEN */
 
 static inline int zsock_ioctl_wrapper(int sock, unsigned long request, ...)
 {
-	int ret;
 	va_list args;
+	void *arg;
 
 	va_start(args, request);
-	ret = zsock_ioctl_impl(sock, request, args);
+	arg = va_arg(args, void *);
 	va_end(args);
 
-	return ret;
+	return zsock_ioctl_impl(sock, request, arg);
 }
 
 #define zsock_ioctl zsock_ioctl_wrapper

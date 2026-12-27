@@ -52,9 +52,9 @@ BUILD_ASSERT((WRITE_BLOCK_SIZE % MRAM_WORD_SIZE) == 0,
 BUILD_ASSERT((ERASE_BLOCK_SIZE % WRITE_BLOCK_SIZE) == 0,
 	     "erase-block-size expected to be a multiple of write-block-size");
 
-struct nrf_mram_data_t {
+struct flash_nrf_mram_data {
 	uint32_t ironside_se_ver;
-	struct k_mutex nrf_mram_mutex;
+	struct k_mutex mutex;
 };
 
 /**
@@ -70,7 +70,7 @@ struct nrf_mram_data_t {
  * @retval 0 Read completed without BusFault.
  * @retval non-zero BusFault was observed during the read.
  */
-static uint32_t nrf_mram_detect_corrupt_word(uint32_t addr)
+static uint32_t flash_nrf_mram_detect_corrupt_word(uint32_t addr)
 {
 	uint32_t rdata;
 	uint32_t faulted;
@@ -113,7 +113,7 @@ static uint32_t nrf_mram_detect_corrupt_word(uint32_t addr)
 /**
  * Write data to an aligned MRAM word and verify the write succeeded.
  *
- * Writes @p len bytes to @p addr and then calls nrf_mram_detect_corrupt_word()
+ * Writes @p len bytes to @p addr and then calls flash_nrf_mram_detect_corrupt_word()
  * to confirm the write did not leave a corrupted word. The operation is retried
  * up to CONFIG_NRF_MRAM_MAX_RETRIES times before returning an error.
  *
@@ -124,7 +124,7 @@ static uint32_t nrf_mram_detect_corrupt_word(uint32_t addr)
  * @retval 0       Write succeeded and no corruption was detected.
  * @retval -EIO    Write failed after all retries.
  */
-static int nrf_mram_write_and_verify_word(uint32_t addr, const void *data, size_t len)
+static int flash_nrf_mram_write_and_verify_word(uint32_t addr, const void *data, size_t len)
 {
 	uint8_t retries = CONFIG_NRF_MRAM_MAX_RETRIES;
 
@@ -140,7 +140,7 @@ static int nrf_mram_write_and_verify_word(uint32_t addr, const void *data, size_
 			memcpy((void *)addr, data, len);
 		}
 
-		if (!nrf_mram_detect_corrupt_word(addr)) {
+		if (!flash_nrf_mram_detect_corrupt_word(addr)) {
 			return 0;
 		}
 		LOG_ERR("MRAM write verification failed at address 0x%x, retrying... (%u retries "
@@ -155,7 +155,7 @@ static int nrf_mram_write_and_verify_word(uint32_t addr, const void *data, size_
  * Erase an aligned MRAM word region and verify the erase succeeded.
  *
  * Fills @p len bytes starting at @p addr with ERASE_VALUE (0xFF) and then
- * calls nrf_mram_detect_corrupt_word() to confirm the operation did not leave
+ * calls flash_nrf_mram_detect_corrupt_word() to confirm the operation did not leave
  * a corrupted word. The operation is retried up to CONFIG_NRF_MRAM_MAX_RETRIES
  * times before returning an error.
  *
@@ -165,7 +165,7 @@ static int nrf_mram_write_and_verify_word(uint32_t addr, const void *data, size_
  * @retval 0       Erase succeeded and no corruption was detected.
  * @retval -EIO    Erase failed after all retries.
  */
-static int nrf_mram_erase_and_verify_word(uint32_t addr, size_t len)
+static int flash_nrf_mram_erase_and_verify_word(uint32_t addr, size_t len)
 {
 	uint8_t retries = CONFIG_NRF_MRAM_MAX_RETRIES;
 
@@ -173,7 +173,7 @@ static int nrf_mram_erase_and_verify_word(uint32_t addr, size_t len)
 		for (size_t i = 0; i < len / 4; i++) {
 			((uint32_t *)addr)[i] = 0xffffffffU;
 		}
-		if (!nrf_mram_detect_corrupt_word(addr)) {
+		if (!flash_nrf_mram_detect_corrupt_word(addr)) {
 			return 0;
 		}
 		LOG_ERR("MRAM erase verification failed at address 0x%x, retrying... (%u retries "
@@ -185,7 +185,7 @@ static int nrf_mram_erase_and_verify_word(uint32_t addr, size_t len)
 }
 
 #if USE_MRAM_LATENCY_SERVICE
-static inline bool nrf_mram_ready(uint32_t addr, uint32_t ironside_se_ver)
+static inline bool flash_nrf_mram_ready(uint32_t addr, uint32_t ironside_se_ver)
 {
 	if (ironside_se_ver < IRONSIDE_SE_SUPPORT_READY_VER) {
 		return true;
@@ -198,7 +198,7 @@ static inline bool nrf_mram_ready(uint32_t addr, uint32_t ironside_se_ver)
 	}
 }
 #else
-static inline bool nrf_mram_ready(uint32_t addr, uint32_t ironside_se_ver)
+static inline bool flash_nrf_mram_ready(uint32_t addr, uint32_t ironside_se_ver)
 {
 	ARG_UNUSED(addr);
 	ARG_UNUSED(ironside_se_ver);
@@ -232,7 +232,7 @@ static uintptr_t validate_and_map_addr(off_t offset, size_t len, bool must_align
 	return addr;
 }
 
-static int nrf_mram_read(const struct device *dev, off_t offset, void *data, size_t len)
+static int flash_nrf_mram_read(const struct device *dev, off_t offset, void *data, size_t len)
 {
 	ARG_UNUSED(dev);
 
@@ -249,10 +249,11 @@ static int nrf_mram_read(const struct device *dev, off_t offset, void *data, siz
 	return 0;
 }
 
-static int nrf_mram_write(const struct device *dev, off_t offset, const void *data, size_t len)
+static int flash_nrf_mram_write(const struct device *dev, off_t offset, const void *data,
+				size_t len)
 {
-	struct nrf_mram_data_t *nrf_mram_data = dev->data;
-	uint32_t ironside_se_ver = nrf_mram_data->ironside_se_ver;
+	struct flash_nrf_mram_data *dev_data = dev->data;
+	uint32_t ironside_se_ver = dev_data->ironside_se_ver;
 	int ret = 0;
 
 	const uintptr_t addr = validate_and_map_addr(offset, len, true);
@@ -263,7 +264,7 @@ static int nrf_mram_write(const struct device *dev, off_t offset, const void *da
 
 	LOG_DBG("write: %p:%zu", (void *)addr, len);
 
-	k_mutex_lock(&nrf_mram_data->nrf_mram_mutex, K_FOREVER);
+	k_mutex_lock(&dev_data->mutex, K_FOREVER);
 
 	if (ironside_se_ver >= IRONSIDE_SE_SUPPORT_READY_VER) {
 #if USE_MRAM_LATENCY_SERVICE
@@ -278,10 +279,10 @@ static int nrf_mram_write(const struct device *dev, off_t offset, const void *da
 	}
 
 	for (uint32_t i = 0; i < (len / MRAM_WORD_SIZE); i++) {
-		while (!nrf_mram_ready(addr + (i * MRAM_WORD_SIZE), ironside_se_ver)) {
+		while (!flash_nrf_mram_ready(addr + (i * MRAM_WORD_SIZE), ironside_se_ver)) {
 			/* Wait until MRAM controller is ready */
 		}
-		ret = nrf_mram_write_and_verify_word(
+		ret = flash_nrf_mram_write_and_verify_word(
 			addr + (i * MRAM_WORD_SIZE),
 			(void *)((uintptr_t)data + (i * MRAM_WORD_SIZE)), MRAM_WORD_SIZE);
 		if (ret) {
@@ -303,14 +304,14 @@ latency_release:
 #if USE_MRAM_LATENCY_SERVICE
 unlock:
 #endif
-	k_mutex_unlock(&nrf_mram_data->nrf_mram_mutex);
+	k_mutex_unlock(&dev_data->mutex);
 	return ret;
 }
 
-static int nrf_mram_erase(const struct device *dev, off_t offset, size_t size)
+static int flash_nrf_mram_erase(const struct device *dev, off_t offset, size_t size)
 {
-	struct nrf_mram_data_t *nrf_mram_data = dev->data;
-	uint32_t ironside_se_ver = nrf_mram_data->ironside_se_ver;
+	struct flash_nrf_mram_data *dev_data = dev->data;
+	uint32_t ironside_se_ver = dev_data->ironside_se_ver;
 	int ret = 0;
 
 	const uintptr_t addr = validate_and_map_addr(offset, size, true);
@@ -321,7 +322,7 @@ static int nrf_mram_erase(const struct device *dev, off_t offset, size_t size)
 
 	LOG_DBG("erase: %p:%zu", (void *)addr, size);
 
-	k_mutex_lock(&nrf_mram_data->nrf_mram_mutex, K_FOREVER);
+	k_mutex_lock(&dev_data->mutex, K_FOREVER);
 
 	/* Ensure that the mramc banks are powered on */
 	if (ironside_se_ver >= IRONSIDE_SE_SUPPORT_READY_VER) {
@@ -337,10 +338,11 @@ static int nrf_mram_erase(const struct device *dev, off_t offset, size_t size)
 	}
 
 	for (uint32_t i = 0; i < (size / MRAM_WORD_SIZE); i++) {
-		while (!nrf_mram_ready(addr + (i * MRAM_WORD_SIZE), ironside_se_ver)) {
+		while (!flash_nrf_mram_ready(addr + (i * MRAM_WORD_SIZE), ironside_se_ver)) {
 			/* Wait until MRAM controller is ready */
 		}
-		ret = nrf_mram_erase_and_verify_word(addr + (i * MRAM_WORD_SIZE), MRAM_WORD_SIZE);
+		ret = flash_nrf_mram_erase_and_verify_word(addr + (i * MRAM_WORD_SIZE),
+							   MRAM_WORD_SIZE);
 		if (ret) {
 			goto latency_release;
 		}
@@ -360,11 +362,11 @@ latency_release:
 #if USE_MRAM_LATENCY_SERVICE
 unlock:
 #endif
-	k_mutex_unlock(&nrf_mram_data->nrf_mram_mutex);
+	k_mutex_unlock(&dev_data->mutex);
 	return ret;
 }
 
-static int nrf_mram_get_size(const struct device *dev, uint64_t *size)
+static int flash_nrf_mram_get_size(const struct device *dev, uint64_t *size)
 {
 	ARG_UNUSED(dev);
 
@@ -373,7 +375,7 @@ static int nrf_mram_get_size(const struct device *dev, uint64_t *size)
 	return 0;
 }
 
-static const struct flash_parameters *nrf_mram_get_parameters(const struct device *dev)
+static const struct flash_parameters *flash_nrf_mram_get_parameters(const struct device *dev)
 {
 	ARG_UNUSED(dev);
 
@@ -389,8 +391,9 @@ static const struct flash_parameters *nrf_mram_get_parameters(const struct devic
 }
 
 #if defined(CONFIG_FLASH_PAGE_LAYOUT)
-static void nrf_mram_page_layout(const struct device *dev, const struct flash_pages_layout **layout,
-				 size_t *layout_size)
+static void flash_nrf_mram_page_layout(const struct device *dev,
+				       const struct flash_pages_layout **layout,
+				       size_t *layout_size)
 {
 	ARG_UNUSED(dev);
 
@@ -404,33 +407,33 @@ static void nrf_mram_page_layout(const struct device *dev, const struct flash_pa
 }
 #endif
 
-static DEVICE_API(flash, nrf_mram_api) = {
-	.read = nrf_mram_read,
-	.write = nrf_mram_write,
-	.erase = nrf_mram_erase,
-	.get_size = nrf_mram_get_size,
-	.get_parameters = nrf_mram_get_parameters,
+static DEVICE_API(flash, flash_nrf_mram_api) = {
+	.read = flash_nrf_mram_read,
+	.write = flash_nrf_mram_write,
+	.erase = flash_nrf_mram_erase,
+	.get_size = flash_nrf_mram_get_size,
+	.get_parameters = flash_nrf_mram_get_parameters,
 #if defined(CONFIG_FLASH_PAGE_LAYOUT)
-	.page_layout = nrf_mram_page_layout,
+	.page_layout = flash_nrf_mram_page_layout,
 #endif
 };
 
-static int nrf_mram_init(const struct device *dev)
+static int flash_nrf_mram_init(const struct device *dev)
 {
-	struct nrf_mram_data_t *nrf_mram_data = dev->data;
+	struct flash_nrf_mram_data *dev_data = dev->data;
 #if defined(CONFIG_HAS_IRONSIDE_SE) && defined(IRONSIDE_SE_BOOT_REPORT)
-	nrf_mram_data->ironside_se_ver = IRONSIDE_SE_BOOT_REPORT->ironside_se_version_int;
+	dev_data->ironside_se_ver = IRONSIDE_SE_BOOT_REPORT->ironside_se_version_int;
 #else
-	nrf_mram_data->ironside_se_ver = 0;
+	dev_data->ironside_se_ver = 0;
 #endif
-	LOG_DBG("Ironside SE version: %u", nrf_mram_data->ironside_se_ver);
+	LOG_DBG("Ironside SE version: %u", dev_data->ironside_se_ver);
 
-	k_mutex_init(&nrf_mram_data->nrf_mram_mutex);
+	k_mutex_init(&dev_data->mutex);
 
 	return 0;
 }
 
-static struct nrf_mram_data_t nrf_mram_data;
+static struct flash_nrf_mram_data flash_nrf_mram_dev_data;
 
-DEVICE_DT_INST_DEFINE(0, nrf_mram_init, NULL, &nrf_mram_data, NULL, POST_KERNEL,
-		      CONFIG_FLASH_INIT_PRIORITY, &nrf_mram_api);
+DEVICE_DT_INST_DEFINE(0, flash_nrf_mram_init, NULL, &flash_nrf_mram_dev_data, NULL, POST_KERNEL,
+		      CONFIG_FLASH_INIT_PRIORITY, &flash_nrf_mram_api);

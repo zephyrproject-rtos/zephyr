@@ -24,10 +24,6 @@ LOG_MODULE_REGISTER(LOG_MODULE_NAME);
 #include "lwm2m_engine.h"
 #include "lwm2m_util.h"
 
-#define BASE64_OUTPUT_MIN_LENGTH 4
-#define BASE64_MODULO_LENGTH(x) (x % BASE64_OUTPUT_MIN_LENGTH)
-#define BASE64_BYTES_TO_MODULO(x) (BASE64_OUTPUT_MIN_LENGTH - x)
-
 struct senml_string_bn_payload {
 	const char *base_name;
 	const char *name;
@@ -859,7 +855,7 @@ static int put_bool(struct lwm2m_output_context *out, struct lwm2m_obj_path *pat
 #define SEN_BASE64_SIZE_T_MAX	((size_t) -1)
 
 /*
- * Encode a buffer into base64 format
+ * Length of a buffer encoded into base64 format without padding
  */
 static size_t base64_encoded_length(size_t slen)
 {
@@ -876,7 +872,13 @@ static size_t base64_encoded_length(size_t slen)
 	}
 
 	n *= 4;
-	return  n;
+
+	if ((slen % 3) != 0) {
+		/* The one or two padding characters are omitted */
+		n -= 3 - (slen % 3);
+	}
+
+	return n;
 }
 
 static bool json_base64_encode_data(struct json_out_formatter_data *fd, const char *buf)
@@ -900,33 +902,14 @@ static int json_append_bytes_base64(const char *bytes, size_t len, void *data)
 	out = fd->out;
 
 	if (json_base64_encode_data(fd, bytes)) {
-		if (base64_encode(CPKT_BUF_W_PTR(out->out_cpkt), CPKT_BUF_W_SIZE(out->out_cpkt),
-				  &temp_length, bytes, len)) {
-			/* No space available for base64 data */
+		if (base64url_encode(CPKT_BUF_W_PTR(out->out_cpkt), CPKT_BUF_W_SIZE(out->out_cpkt),
+				     &temp_length, bytes, len)) {
+			/* No space available for base64url data */
 			return -ENOMEM;
 		}
 
-		/* Change base64 data to URL-safe BASE64 data without padding */
-		int padding_removed = 0;
-
-		for (int i = 0; i < temp_length; i++) {
-			switch (CPKT_BUF_W_PTR(out->out_cpkt)[i]) {
-			case '+':
-				CPKT_BUF_W_PTR(out->out_cpkt)[i] = '-';
-				break;
-			case '/':
-				CPKT_BUF_W_PTR(out->out_cpkt)[i] = '_';
-				break;
-			case '=':
-				CPKT_BUF_W_PTR(out->out_cpkt)[i] = 0;
-				padding_removed++;
-				break;
-			default:
-				break;
-			}
-		}
 		/* Update Data offset */
-		out->out_cpkt->offset += (temp_length - padding_removed);
+		out->out_cpkt->offset += temp_length;
 	} else {
 		if (buf_append(CPKT_BUF_WRITE(fd->out->out_cpkt), bytes, len) < 0) {
 			return -ENOMEM;
@@ -1193,54 +1176,13 @@ static int get_bool(struct lwm2m_input_context *in, bool *value)
 	return 1;
 }
 
-static void base64_url_safe_decode(uint8_t *data_buf, size_t buf_len)
-{
-	uint8_t *ptr = data_buf;
-
-	for (size_t i = 0; i < buf_len; i++) {
-		if (*ptr == '-') {
-			/* replace '-' with "+" */
-			*ptr = '+';
-		} else if (*ptr == '_') {
-			/* replace '_' with "/" */
-			*ptr = '/';
-		}
-		ptr++;
-	}
-}
-
-static int store_padded_modulo(uint16_t *padded_length, uint8_t *padded_buf, uint8_t *data_tail,
-			       uint16_t data_length)
-{
-	uint16_t padded_len = BASE64_MODULO_LENGTH(data_length);
-
-	if (data_length < padded_len) {
-		return -ENODATA;
-	}
-	*padded_length = padded_len;
-
-	if (padded_len) {
-		uint8_t *tail_ptr;
-
-		tail_ptr = data_tail - padded_len;
-		memcpy(padded_buf, tail_ptr, padded_len);
-		for (size_t i = padded_len; i < BASE64_OUTPUT_MIN_LENGTH; i++) {
-			padded_buf[i] = '=';
-		}
-	}
-	return 0;
-}
-
 static int get_opaque(struct lwm2m_input_context *in, uint8_t *value, size_t buflen,
 			 struct lwm2m_opaque_context *opaque, bool *last_block)
 {
 	struct json_in_formatter_data *fd;
 	struct json_obj_token *val_opaque;
 	uint8_t *data_ptr;
-	int in_len, ret;
-	uint16_t padded_length = 0;
-	uint8_t padded_buf[BASE64_OUTPUT_MIN_LENGTH];
-	size_t buffer_base64_length;
+	int in_len;
 
 	fd = engine_get_in_user_data(in);
 	if (!fd || !JSON_BIT_CHECK(fd->object_bit_field, JSON_VD_TYPE)) {
@@ -1250,35 +1192,15 @@ static int get_opaque(struct lwm2m_input_context *in, uint8_t *value, size_t buf
 
 	data_ptr = val_opaque->start;
 
-	/* Decode from url safe to normal */
-	base64_url_safe_decode(data_ptr, val_opaque->length);
-
 	if (opaque->offset == 0) {
-		size_t original_size = val_opaque->length;
-		size_t base64_length;
+		size_t decoded_length;
 
-		ret = store_padded_modulo(&padded_length, padded_buf, data_ptr + original_size,
-					  original_size);
-		if (ret) {
-			return ret;
-		}
-
-		if (base64_decode(data_ptr, val_opaque->length, &base64_length, data_ptr,
-				  val_opaque->length) < 0) {
+		if (base64url_decode(data_ptr, val_opaque->length, &decoded_length, data_ptr,
+				     val_opaque->length) < 0) {
 			return -ENODATA;
 		}
 
-		val_opaque->length = base64_length;
-		if (padded_length) {
-			if (base64_decode(padded_buf, BASE64_OUTPUT_MIN_LENGTH,
-					  &buffer_base64_length, padded_buf,
-					  BASE64_OUTPUT_MIN_LENGTH) < 0) {
-				return -ENODATA;
-			}
-			/* Add padded tail */
-			memcpy(data_ptr + val_opaque->length, padded_buf, buffer_base64_length);
-			val_opaque->length += buffer_base64_length;
-		}
+		val_opaque->length = decoded_length;
 		opaque->len = val_opaque->length;
 	}
 

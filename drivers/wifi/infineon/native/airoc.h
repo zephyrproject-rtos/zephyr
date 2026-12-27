@@ -96,11 +96,13 @@ struct airoc_cdc {
 
 /* Firmware events */
 #define AIROC_E_SET_SSID     0U
+#define AIROC_E_AUTH         3U
 #define AIROC_E_DEAUTH       5U
 #define AIROC_E_DEAUTH_IND   6U
 #define AIROC_E_DISASSOC     11U
 #define AIROC_E_DISASSOC_IND 12U
 #define AIROC_E_LINK         16U
+#define AIROC_E_ROAM         19U
 #define AIROC_E_PSK_SUP      46U
 #define AIROC_E_ESCAN_RESULT 69U
 #define AIROC_E_MASK_LEN     24U
@@ -183,17 +185,56 @@ enum airoc_join_state {
 	AIROC_JOIN_UP,
 	AIROC_JOIN_ABORT, /* waits for the request in flight, then leaves */
 	AIROC_JOIN_LEAVE, /* disconnect sent */
+	AIROC_JOIN_SCAN,  /* looks for the access point to pin the join to */
 };
+
+/* Access points of one security found by the scan of an auto join, and the strongest */
+struct airoc_auto_bss {
+	uint8_t count;
+	int8_t rssi;
+	uint8_t channel;
+	uint8_t band;
+	uint8_t bssid[WIFI_MAC_ADDR_LEN];
+};
+
+#define AIROC_AUTO_SECS 3U /* WPA-PSK, WPA2-PSK and WPA3-SAE */
+
+/* What scans found of a network */
+struct airoc_cache_entry {
+	uint32_t stamp;   /* uptime in ms of the last result */
+	uint16_t sync_id; /* scan the results came from */
+	uint8_t ssid_len; /* 0: unused */
+	uint8_t ssid[WIFI_SSID_MAX_LEN];
+	struct airoc_auto_bss found[AIROC_AUTO_SECS];
+};
+
+#if defined(CONFIG_WIFI_AIROC_HOST_SCAN_CACHE)
+struct airoc_cache {
+	struct airoc_cache_entry entry[CONFIG_WIFI_AIROC_HOST_SCAN_CACHE_SIZE];
+	struct airoc_cache_entry *used; /* by the join */
+};
+#endif
+
+/* Count a scan result under each security a WPA auto join can use with it. */
+void airoc_auto_count(struct airoc_auto_bss *found, const struct wifi_scan_result *res);
+/* Scan cache, with CONFIG_WIFI_AIROC_HOST_SCAN_CACHE */
+void airoc_cache_add(const struct device *dev, const struct wifi_scan_result *res);
+bool airoc_cache_find(const struct device *dev);
+void airoc_cache_drop(const struct device *dev);
 
 struct airoc_join {
 	enum airoc_join_state state;
 	uint8_t step; /* setting being sent in AIROC_JOIN_CONFIG */
-	uint8_t tries;
+	uint8_t tries_left; /* 0: no limit but end */
+	uint8_t mfp;        /* asked for, enum wifi_mfp_options */
 	uint8_t seen; /* AIROC_SEEN_* events of this attempt */
 	bool was_up;
 	bool user_left; /* a disconnect request ends this join */
+	bool cached;    /* WPA auto: the join took the scan cache instead of a scan */
+	bool auto_sec;  /* WPA auto: the scan picks the security */
 	int status;     /* reported when the join ends */
-	k_timepoint_t deadline;
+	k_timepoint_t deadline; /* of the step that waits */
+	k_timepoint_t end;      /* of the whole join */
 	struct airoc_ctl ctl;
 	enum wifi_security_type security;
 	uint8_t ssid_len;
@@ -201,10 +242,18 @@ struct airoc_join {
 	uint8_t ssid[WIFI_SSID_MAX_LEN];
 	uint8_t key[WIFI_SAE_PSWD_MAX_LEN];
 	uint8_t bssid[WIFI_MAC_ADDR_LEN];
+	/* With pin set, every attempt keeps to the BSSID or channel asked for. */
+	uint8_t channel; /* or WIFI_CHANNEL_ANY */
+	uint8_t band;
+	bool pin;
+	bool pin_bssid;
+	bool pin_asked; /* the request named the BSSID or channel */
 	/* Value of the setting in flight */
 	union {
 		uint32_t word[2];
 		uint8_t raw[WIFI_SAE_PSWD_MAX_LEN + 4];
+		/* While an auto join scans, no setting is in flight. */
+		struct airoc_auto_bss found[AIROC_AUTO_SECS];
 	} val;
 };
 
@@ -348,10 +397,9 @@ struct airoc_tx {
 	uint8_t stop;          /* per-priority bits; data waits while any is set */
 	bool blocked;          /* pkt waits for credit or for stop to clear */
 	k_timepoint_t poke_at; /* next credit poke while blocked */
-	bool starved;          /* frames or requests wait and there is no credit */
-	k_timepoint_t starve_end;
 	k_timepoint_t pace_end; /* data frames are spaced until then */
 	k_timepoint_t pace_at;  /* earliest time of the next spaced data frame */
+	k_timepoint_t stall_at; /* when the blocked pkt marks a stall, then when to query */
 };
 
 /* Control path state: one request in flight at a time */
@@ -360,9 +408,13 @@ struct airoc_ctl_path {
 	struct airoc_ctl *cur;  /* sent, waits for its reply */
 	uint16_t id;            /* id of cur; the reply carries it back */
 	bool poked;             /* cur got its one poke */
-	uint8_t timeouts;       /* requests in a row that got no reply */
+	uint8_t timeouts;       /* requests in a row that timed out */
 	k_timepoint_t poke_at;  /* when to poke for cur's reply */
 	k_timepoint_t deadline; /* when cur fails with -ETIMEDOUT */
+	bool waiting;           /* pending waits for credit */
+	k_timepoint_t wait_end; /* when the first of pending fails with -ETIMEDOUT */
+	struct airoc_ctl alive; /* asks in a stall whether the firmware still answers */
+	uint32_t magic;         /* the answer */
 };
 
 struct airoc_data {
@@ -373,6 +425,7 @@ struct airoc_data {
 	/* Inputs of the driver thread */
 	struct k_event events;
 	struct k_fifo txq;
+	atomic_t txq_stalled; /* the firmware takes no frames; txq drops packets */
 	struct k_fifo reqq;
 
 	/* Everything below belongs to the driver thread. */
@@ -383,6 +436,9 @@ struct airoc_data {
 
 	struct airoc_scan scan;
 	struct airoc_join join;
+#if defined(CONFIG_WIFI_AIROC_HOST_SCAN_CACHE)
+	struct airoc_cache cache;
+#endif
 	struct airoc_status status;
 
 	union airoc_bus_data bus;

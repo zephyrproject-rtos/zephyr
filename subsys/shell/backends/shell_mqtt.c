@@ -25,6 +25,10 @@ LOG_MODULE_REGISTER(shell_mqtt, CONFIG_SHELL_MQTT_LOG_LEVEL);
 #define MQTT_SEND_DELAY_MS K_MSEC(100)
 #define PROCESS_INTERVAL K_MSEC(CONFIG_SHELL_MQTT_WORK_DELAY_MS)
 #define SHELL_MQTT_WORKQ_STACK_SIZE 2048
+#define MQTT_RX_POLL_MS             100
+
+/* A reset changes both ring indices and must exclude the shell reader. */
+static struct k_spinlock rx_lock;
 
 struct shell_mqtt *sh_mqtt;
 K_KERNEL_STACK_DEFINE(sh_mqtt_workq_stack, SHELL_MQTT_WORKQ_STACK_SIZE);
@@ -51,6 +55,14 @@ static inline int sh_mqtt_context_lock(k_timeout_t timeout)
 static inline void sh_mqtt_context_unlock(void)
 {
 	(void)k_mutex_unlock(&sh_mqtt->lock);
+}
+
+static void sh_mqtt_rx_reset(struct shell_mqtt *sh)
+{
+	k_spinlock_key_t key = k_spin_lock(&rx_lock);
+
+	ring_buf_reset(&sh->rx_rb);
+	k_spin_unlock(&rx_lock, key);
 }
 
 bool __weak shell_mqtt_get_devid(char *id, int id_max_len)
@@ -553,10 +565,9 @@ static void mqtt_evt_handler(struct mqtt_client *const client, const struct mqtt
 		break;
 
 	case MQTT_EVT_PUBLISH: {
+		static const uint8_t crlf[] = {'\r', '\n'};
 		const struct mqtt_publish_param *pub = &evt->param.publish;
 		uint32_t payload_left;
-		size_t size;
-		int rc;
 
 		payload_left = pub->message.payload.len;
 
@@ -571,41 +582,59 @@ static void mqtt_evt_handler(struct mqtt_client *const client, const struct mqtt
 			(void)mqtt_publish_qos1_ack(client, &puback);
 		}
 
-		while (payload_left > 0) {
-			/* Attempt to claim `payload_left` bytes of buffer in rb */
-			size = (size_t)MIN(ring_buf_put_ptr(&sh->rx_rb, &sh->rx_rb_ptr, 0),
-					   payload_left);
-			/* Read `size` bytes of payload from mqtt */
-			rc = mqtt_read_publish_payload_blocking(client, sh->rx_rb_ptr, size);
+		/* Reserve time for mqtt_live() across both payload and CRLF waits. */
+		int32_t left_ms = mqtt_keepalive_time_left(client);
+		int32_t wait_ms = left_ms < 0 ? 1000 : left_ms - MQTT_RX_POLL_MS;
+		int64_t end = k_uptime_get() + wait_ms;
 
-			/* errno value, return */
-			if (rc < 0) {
-				ring_buf_reset(&sh->rx_rb);
+		while (true) {
+			size_t needed = payload_left > 0U ? 1U : sizeof(crlf);
+			uint32_t size;
+			int rc;
+
+			if (sh->network_state != SHELL_MQTT_NETWORK_CONNECTED ||
+			    sh->transport_state != SHELL_MQTT_TRANSPORT_CONNECTED) {
+				LOG_WRN("Disconnected while receiving shell input");
+				sh_mqtt_rx_reset(sh);
 				return;
 			}
 
-			size = (size_t)rc;
-			/* Indicate that `size` bytes of payload has been written into rb */
-			ring_buf_commit(&sh->rx_rb, size);
-			/* Update `payload_left` */
-			payload_left -= size;
-			/* Tells the shell that we have new data for it */
-			sh->shell_handler(SHELL_TRANSPORT_EVT_RX_RDY, sh->shell_context);
-			/* Arbitrary sleep for the shell to do its thing */
-			(void)k_msleep(100);
-		}
+			if (ring_buf_space_get(&sh->rx_rb) < needed) {
+				int64_t remaining = end - k_uptime_get();
 
-		/* Shell won't execute the cmds without \r\n */
-		while (true) {
-			/* Check if rb's free space is enough to fit in \r\n */
-			size = ring_buf_space_get(&sh->rx_rb);
-			if (size >= sizeof("\r\n")) {
-				(void)ring_buf_put(&sh->rx_rb, "\r\n", sizeof("\r\n"));
+				if (remaining > 0) {
+					(void)k_msleep(MIN(remaining, MQTT_RX_POLL_MS));
+					continue;
+				}
+
+				LOG_WRN("Timed out waiting for RX buffer space");
+				sh_mqtt_rx_reset(sh);
+				if (payload_left > 0U) {
+					/* Unread payload blocks the next mqtt_input(). */
+					(void)mqtt_abort(client);
+				}
+				return;
+			}
+
+			if (payload_left == 0U) {
 				break;
 			}
-			/* Arbitrary sleep for the shell to do its thing */
-			(void)k_msleep(100);
+
+			size = ring_buf_put_ptr(&sh->rx_rb, &sh->rx_rb_ptr, 0);
+			size = MIN(size, payload_left);
+			rc = mqtt_read_publish_payload_blocking(client, sh->rx_rb_ptr, size);
+			if (rc <= 0) {
+				sh_mqtt_rx_reset(sh);
+				return;
+			}
+
+			size = (uint32_t)rc;
+			ring_buf_commit(&sh->rx_rb, size);
+			payload_left -= size;
+			sh->shell_handler(SHELL_TRANSPORT_EVT_RX_RDY, sh->shell_context);
 		}
+
+		(void)ring_buf_put(&sh->rx_rb, crlf, sizeof(crlf));
 
 		sh->shell_handler(SHELL_TRANSPORT_EVT_RX_RDY, sh->shell_context);
 		break;
@@ -783,6 +812,8 @@ static int read_data(const struct shell_transport *transport, void *data, size_t
 {
 	ARG_UNUSED(transport);
 	struct shell_mqtt *sh = sh_mqtt;
+	k_spinlock_key_t key;
+	bool pending;
 
 	/* Not initialized yet */
 	if (sh == NULL) {
@@ -795,10 +826,13 @@ static int read_data(const struct shell_transport *transport, void *data, size_t
 		return 0;
 	}
 
+	key = k_spin_lock(&rx_lock);
 	*cnt = ring_buf_get(&sh->rx_rb, data, length);
+	pending = ring_buf_size_get(&sh->rx_rb) > 0U;
+	k_spin_unlock(&rx_lock, key);
 
 	/* Inform the shell if there are still data in the rb */
-	if (ring_buf_size_get(&sh->rx_rb) > 0) {
+	if (pending) {
 		sh->shell_handler(SHELL_TRANSPORT_EVT_RX_RDY, sh->shell_context);
 	}
 

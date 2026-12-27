@@ -19,6 +19,13 @@ config PICOSDK_USE_FLASH
 	help
 	  Use the flash driver from pico-sdk
 
+config PICOSDK_USE_PSRAM
+	bool
+	select PICOSDK_USE_FLASH
+	select PICOSDK_USE_GPIO
+	help
+	  Use the PSRAM driver from pico-sdk
+
 config PICOSDK_USE_PWM
 	bool
 	help

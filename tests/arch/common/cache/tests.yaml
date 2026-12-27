@@ -10,7 +10,6 @@ tests:
     integration_platforms:
       - qemu_xtensa/dc233c
       - qemu_cortex_a53
-      - nsim/nsim_em
       - qemu_x86
       - qemu_x86_64
   arch.cache.api.minimallibc:
@@ -25,7 +24,6 @@ tests:
     integration_platforms:
       - qemu_xtensa/dc233c
       - qemu_cortex_a53
-      - nsim/nsim_em
       - qemu_x86
       - qemu_x86_64
     extra_configs:

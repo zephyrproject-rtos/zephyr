@@ -1181,7 +1181,7 @@ static int ov2640_init_0(const struct device *dev)
 	return ov2640_init(dev);
 }
 
-DEVICE_DT_INST_DEFINE(0, &ov2640_init_0, NULL, &ov2640_data_0, &ov2640_cfg_0, POST_KERNEL,
+DEVICE_DT_INST_DEFINE(0, ov2640_init_0, NULL, &ov2640_data_0, &ov2640_cfg_0, POST_KERNEL,
 		      CONFIG_VIDEO_INIT_PRIORITY, &ov2640_driver_api);
 
 VIDEO_DEVICE_DEFINE(ov2640, DEVICE_DT_INST_GET(0), NULL);

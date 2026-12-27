@@ -176,6 +176,12 @@ static void answer_init(const struct device *dev, enum boot_step target)
 	};
 
 	ok(TEST_BACKEND_PIPE_UART);
+	if (test_backend_has_multi_init_script(dev)) {
+		expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_MULTI_INIT_2_CMD);
+		ok(TEST_BACKEND_PIPE_UART);
+		expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_MULTI_INIT_3_CMD);
+		ok(TEST_BACKEND_PIPE_UART);
+	}
 	if (!test_backend_has_modem_info_script(dev)) {
 		zassert_not_equal(BOOT_MODEM_INFO, target, "%s has no modem info script",
 				  dev->name);
@@ -341,6 +347,11 @@ void start_suspend(const struct device *dev)
 	/* Outranks this cooperative thread, so runs until it blocks with the request queued */
 	k_yield();
 	flush_driver_events();
+}
+
+void expect_suspend_pending(void)
+{
+	zassert_equal(-EBUSY, k_thread_join(&suspend_thread, K_NO_WAIT), "suspend completed");
 }
 
 void finish_suspend(const struct device *dev)

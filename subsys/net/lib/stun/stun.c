@@ -45,7 +45,6 @@
 LOG_MODULE_REGISTER(net_stun, CONFIG_STUN_LOG_LEVEL);
 
 #define FINGERPRINT_XOR 0x5354554eU
-#define FINGERPRINT_LEN 4U
 
 /* Fields of the message header (RFC 8489 section 5): the type comes first. */
 #define HDR_LENGTH_OFFSET 2U
@@ -73,8 +72,6 @@ LOG_MODULE_REGISTER(net_stun, CONFIG_STUN_LOG_LEVEL);
 #define ADDR_IP_OFFSET         4U
 #define ADDR_FAMILY_VALUE_IPV4 0x01U
 #define ADDR_FAMILY_VALUE_IPV6 0x02U
-#define ADDR_LEN_IPV4          (ADDR_IP_OFFSET + NET_IPV4_ADDR_SIZE)
-#define ADDR_LEN_IPV6          (ADDR_IP_OFFSET + NET_IPV6_ADDR_SIZE)
 
 /* The port is XORed with the top half of the magic cookie (RFC 8489 section 14.2). */
 #define PORT_XOR_KEY ((uint16_t)(STUN_MAGIC_COOKIE >> 16))
@@ -377,6 +374,26 @@ bool stun_has_valid_header(const uint8_t *buf, size_t len)
 	return true;
 }
 
+bool stun_is_response(const uint8_t *req, size_t req_len, const uint8_t *buf, size_t len)
+{
+	enum stun_class cls = STUN_CLASS_REQUEST;
+	uint16_t req_type = 0U;
+	uint16_t type = 0U;
+
+	if (!stun_has_valid_header(req, req_len) || !stun_has_valid_header(buf, len)) {
+		return false;
+	}
+	req_type = sys_get_be16(req);
+	type = sys_get_be16(buf);
+	cls = stun_msg_type_get_class(type);
+	if (stun_msg_type_get_class(req_type) != STUN_CLASS_REQUEST ||
+	    stun_msg_type_get_method(type) != stun_msg_type_get_method(req_type) ||
+	    (cls != STUN_CLASS_SUCCESS && cls != STUN_CLASS_ERROR)) {
+		return false;
+	}
+	return memcmp(buf + HDR_TXID_OFFSET, req + HDR_TXID_OFFSET, STUN_TXID_SIZE) == 0;
+}
+
 /* The bit that marks SOFTWARE, REALM or NONCE as seen, see
  * mark_first_occurrence(). Any other type gets SEEN_NONE: every occurrence of it
  * is then checked, rather than taken for a repeat of another type and skipped.
@@ -431,12 +448,12 @@ static int address_check(const uint8_t *val, uint16_t addr_len)
 
 	switch (val[ADDR_FAMILY_OFFSET]) {
 	case ADDR_FAMILY_VALUE_IPV4:
-		if (addr_len != ADDR_LEN_IPV4) {
+		if (addr_len != STUN_ADDRESS_IPV4_LEN) {
 			return -EBADMSG;
 		}
 		return 0;
 	case ADDR_FAMILY_VALUE_IPV6:
-		if (addr_len != ADDR_LEN_IPV6) {
+		if (addr_len != STUN_ADDRESS_IPV6_LEN) {
 			return -EBADMSG;
 		}
 		return 0;
@@ -772,7 +789,7 @@ int stun_parse(const uint8_t *buf, size_t len, struct stun_msg *out)
 		}
 
 		if (attr_type == STUN_ATTR_FINGERPRINT) {
-			if (attr_len != FINGERPRINT_LEN) {
+			if (attr_len != STUN_FINGERPRINT_LEN) {
 				LOG_DBG("FINGERPRINT of %u bytes at offset %zu", attr_len,
 					attr_offset);
 				return -EBADMSG;
@@ -1132,16 +1149,55 @@ int stun_verify_integrity_sha256(const struct stun_msg *msg, const uint8_t *key,
 			   buf + attr_offset + ATTR_HEADER_SIZE, mac_len);
 }
 
+/* Hash the strings joined by ":" with the algorithm into out, which is out_len
+ * bytes, the length of that hash.
+ */
+static int hash_joined(psa_algorithm_t alg, const char *const parts[], size_t n_parts,
+		       uint8_t *out, size_t out_len)
+{
+	static const uint8_t colon = (uint8_t)':';
+	psa_hash_operation_t op = PSA_HASH_OPERATION_INIT;
+	psa_status_t status = PSA_SUCCESS;
+	size_t written = 0U;
+
+	/* Repeatable: once the backend is up, the call just succeeds. */
+	status = psa_crypto_init();
+	if (status != PSA_SUCCESS) {
+		LOG_ERR("PSA cannot initialise (%d)", (int)status);
+		return -EIO;
+	}
+
+	status = psa_hash_setup(&op, alg);
+	for (size_t i = 0U; i < n_parts && status == PSA_SUCCESS; i++) {
+		if (i > 0U) {
+			status = psa_hash_update(&op, &colon, sizeof(colon));
+		}
+		if (status == PSA_SUCCESS) {
+			status = psa_hash_update(&op, (const uint8_t *)parts[i], strlen(parts[i]));
+		}
+	}
+	if (status == PSA_SUCCESS) {
+		status = psa_hash_finish(&op, out, out_len, &written);
+	}
+	if (status != PSA_SUCCESS) {
+		(void)psa_hash_abort(&op);
+		LOG_ERR("PSA cannot compute the hash (%d)", (int)status);
+		return -EIO;
+	}
+	if (written != out_len) {
+		LOG_ERR("PSA wrote %zu bytes of hash, not %zu", written, out_len);
+		return -EIO;
+	}
+	return 0;
+}
+
 /* Hash username ":" realm ":" password with the algorithm into the key, which
  * is key_len bytes, the length of that hash.
  */
 static int long_term_key(psa_algorithm_t alg, const char *username, const char *realm,
 			 const char *password, uint8_t *key, size_t key_len)
 {
-	static const uint8_t colon = (uint8_t)':';
-	psa_hash_operation_t op = PSA_HASH_OPERATION_INIT;
-	psa_status_t status = PSA_SUCCESS;
-	size_t written = 0U;
+	const char *const parts[] = {username, realm, password};
 
 	if (username == NULL || realm == NULL || password == NULL || key == NULL) {
 		return -EINVAL;
@@ -1154,42 +1210,7 @@ static int long_term_key(psa_algorithm_t alg, const char *username, const char *
 		return -EINVAL;
 	}
 
-	/* Repeatable: once the backend is up, the call just succeeds. */
-	status = psa_crypto_init();
-	if (status != PSA_SUCCESS) {
-		LOG_ERR("PSA cannot initialise (%d)", (int)status);
-		return -EIO;
-	}
-
-	status = psa_hash_setup(&op, alg);
-	if (status == PSA_SUCCESS) {
-		status = psa_hash_update(&op, (const uint8_t *)username, strlen(username));
-	}
-	if (status == PSA_SUCCESS) {
-		status = psa_hash_update(&op, &colon, sizeof(colon));
-	}
-	if (status == PSA_SUCCESS) {
-		status = psa_hash_update(&op, (const uint8_t *)realm, strlen(realm));
-	}
-	if (status == PSA_SUCCESS) {
-		status = psa_hash_update(&op, &colon, sizeof(colon));
-	}
-	if (status == PSA_SUCCESS) {
-		status = psa_hash_update(&op, (const uint8_t *)password, strlen(password));
-	}
-	if (status == PSA_SUCCESS) {
-		status = psa_hash_finish(&op, key, key_len, &written);
-	}
-	if (status != PSA_SUCCESS) {
-		(void)psa_hash_abort(&op);
-		LOG_ERR("PSA cannot compute the long-term key (%d)", (int)status);
-		return -EIO;
-	}
-	if (written != key_len) {
-		LOG_ERR("PSA wrote %zu bytes of key, not %zu", written, key_len);
-		return -EIO;
-	}
-	return 0;
+	return hash_joined(alg, parts, ARRAY_SIZE(parts), key, key_len);
 }
 
 int stun_long_term_key(const char *username, const char *realm, const char *password,
@@ -1203,6 +1224,23 @@ int stun_long_term_key_sha256(const char *username, const char *realm, const cha
 {
 	return long_term_key(PSA_ALG_SHA_256, username, realm, password, key,
 			     STUN_LONG_TERM_KEY_SHA256_LEN);
+}
+
+int stun_userhash(const char *username, const char *realm, uint8_t userhash[STUN_USERHASH_LEN])
+{
+	const char *const parts[] = {username, realm};
+
+	if (username == NULL || realm == NULL || userhash == NULL) {
+		return -EINVAL;
+	}
+	if (!utf8_is_valid(username, strlen(username)) || !utf8_is_valid(realm, strlen(realm))) {
+		return -EINVAL;
+	}
+	if (strlen(username) > STUN_USERNAME_MAX_LEN || strlen(realm) > STUN_TEXT_MAX_LEN) {
+		return -EINVAL;
+	}
+
+	return hash_joined(PSA_ALG_SHA_256, parts, ARRAY_SIZE(parts), userhash, STUN_USERHASH_LEN);
 }
 
 int stun_verify_fingerprint(const struct stun_msg *msg)
@@ -1541,7 +1579,7 @@ int stun_add_xor_address(struct stun_builder *builder, uint16_t attr_type,
 	if (addr->sa_family == NET_AF_INET) {
 		const struct net_sockaddr_in *sin4 = net_sin(addr);
 
-		val = attr_reserve(builder, attr_type, ADDR_LEN_IPV4);
+		val = attr_reserve(builder, attr_type, STUN_ADDRESS_IPV4_LEN);
 		if (val == NULL) {
 			return builder->err;
 		}
@@ -1560,7 +1598,7 @@ int stun_add_xor_address(struct stun_builder *builder, uint16_t attr_type,
 	if (addr->sa_family == NET_AF_INET6) {
 		const struct net_sockaddr_in6 *sin6 = net_sin6(addr);
 
-		val = attr_reserve(builder, attr_type, ADDR_LEN_IPV6);
+		val = attr_reserve(builder, attr_type, STUN_ADDRESS_IPV6_LEN);
 		if (val == NULL) {
 			return builder->err;
 		}
@@ -1789,7 +1827,7 @@ int stun_add_fingerprint(struct stun_builder *builder)
 	 * FINGERPRINT, which is what reserving the attribute leaves there.
 	 */
 	attr_offset = builder->msg_len;
-	value = attr_reserve(builder, STUN_ATTR_FINGERPRINT, FINGERPRINT_LEN);
+	value = attr_reserve(builder, STUN_ATTR_FINGERPRINT, STUN_FINGERPRINT_LEN);
 	if (value == NULL) {
 		return builder->err;
 	}

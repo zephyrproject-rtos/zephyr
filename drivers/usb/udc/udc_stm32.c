@@ -963,6 +963,26 @@ static int udc_stm32_ep_mem_config(const struct device *dev,
 
 	return 0;
 }
+
+static void st_usb_reset_data_toggle(stm32_pcd_handle_t *hpcd, uint8_t ep_addr)
+{
+	const uint8_t ep_idx = USB_EP_GET_IDX(ep_addr);
+	const bool in_ep = USB_EP_DIR_IS_IN(ep_addr);
+
+#ifdef CONFIG_STM32_HAL2
+	if (in_ep) {
+		USB_DRD_PCD_CLEAR_TX_DTOG((uint32_t)hpcd->instance, (usb_core_phy_chep_t)ep_idx);
+	} else {
+		USB_DRD_PCD_CLEAR_RX_DTOG((uint32_t)hpcd->instance, (usb_core_phy_chep_t)ep_idx);
+	}
+#else /* CONFIG_STM32_HAL2 */
+	if (in_ep) {
+		PCD_CLEAR_TX_DTOG(hpcd->Instance, ep_idx);
+	} else {
+		PCD_CLEAR_RX_DTOG(hpcd->Instance, ep_idx);
+	}
+#endif /* CONFIG_STM32_HAL2 */
+}
 #else /* UDC_STM32_TARGET_IP_ST */
 /*
  * Replacement for HAL_PCDEx_SetTxFiFo() which allows configuring
@@ -1485,6 +1505,23 @@ static int udc_stm32_ep_clear_halt(const struct device *dev,
 	int ret = 0;
 
 	LOG_DBG("Clear halt for ep 0x%02x", ep_cfg->addr);
+
+#if defined(UDC_STM32_TARGET_IP_ST)
+	/*
+	 * A host may send ClearFeature(ENDPOINT_HALT) to an endpoint that is
+	 * not halted, e.g. when it resets a pipe. The HAL implementation of
+	 * ClearEndpointStall() for the ST USB IP will always set IN endpoints
+	 * to NAK status, but this will prevent any further transfer if the
+	 * endpoint is already armed. It will also set OUT endpoints to VALID
+	 * status even though we may have no buffer ready to receive data.
+	 * Perform the data toggle reset required by the USB Specification
+	 * manually in this case to work around the HAL issue.
+	 */
+	if (!ep_cfg->stat.halted) {
+		st_usb_reset_data_toggle(&priv->pcd, ep_cfg->addr);
+		return 0;
+	}
+#endif /* UDC_STM32_TARGET_IP_ST */
 
 	status = hal_udc_clear_endpoint_stall(&priv->pcd, ep_cfg->addr);
 	if (status != HAL_OK) {

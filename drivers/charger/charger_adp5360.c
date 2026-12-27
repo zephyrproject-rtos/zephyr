@@ -1415,7 +1415,7 @@ static DEVICE_API(charger, adp5360_charger_driver_api) = {
 			},                                                                         \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &charger_adp5360_init, NULL, &charger_adp5360_data_##inst,     \
+	DEVICE_DT_INST_DEFINE(inst, charger_adp5360_init, NULL, &charger_adp5360_data_##inst,      \
 			      &charger_adp5360_config_##inst, POST_KERNEL,                         \
 			      CONFIG_CHARGER_ADP5360_INIT_PRIORITY, &adp5360_charger_driver_api);
 

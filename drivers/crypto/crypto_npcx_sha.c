@@ -9,15 +9,21 @@
 #include <errno.h>
 #include <zephyr/kernel.h>
 #include <zephyr/crypto/crypto.h>
+#include <zephyr/sys/util.h>
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(sha_npcx, CONFIG_CRYPTO_LOG_LEVEL);
 
 #include "soc_ncl.h"
 
-#define NPCX_HASH_CAPS_SUPPORT  (CAP_SEPARATE_IO_BUFS | CAP_SYNC_OPS)
-#define NPCX_SHA256_HANDLE_SIZE DT_INST_PROP(0, context_buffer_size)
-#define NPCX_SHA_MAX_SESSION    1
+#define NPCX_HASH_CAPS_SUPPORT   (CAP_SEPARATE_IO_BUFS | CAP_SYNC_OPS)
+#define NPCX_SHA256_HANDLE_SIZE  DT_INST_PROP(0, context_buffer_size)
+#define NPCX_SHA_MAX_SESSION     1
+#define NPCX_SHA_MAX_BLOCK_SIZE  128U
+#define NPCX_SHA_MAX_DIGEST_SIZE 64U
+#define NPCX_SHA_STAGING_SIZE    CONFIG_CRYPTO_NPCX_SHA_STAGING_SIZE
+BUILD_ASSERT((NPCX_SHA_STAGING_SIZE % NPCX_SHA_MAX_BLOCK_SIZE) == 0,
+	     "CONFIG_CRYPTO_NPCX_SHA_STAGING_SIZE must be a multiple of 128");
 
 /* The following table holds the function pointer for each SHA API in NPCX ROM. */
 struct npcx_ncl_sha {
@@ -61,6 +67,17 @@ struct npcx_sha_context {
 
 struct npcx_sha_session {
 	struct npcx_sha_context npcx_sha_ctx;
+	/*
+	 * The ROM reads input and writes the digest with word accesses, which
+	 * fault on unaligned addresses when CONFIG_TRAP_UNALIGNED_ACCESS=y.
+	 * Input is handed to the ROM only in whole blocks, so the ROM never
+	 * keeps a partial block whose completion would leave its read pointer
+	 * unaligned; the bytes of an incomplete block wait here until it fills
+	 * up or the hash is finished. Grouping small updates into whole blocks
+	 * also reduces the number of ROM calls.
+	 */
+	uint8_t block[NPCX_SHA_STAGING_SIZE] __aligned(4);
+	size_t block_len;
 	enum hash_algo algo;
 	bool in_use;
 };
@@ -88,22 +105,167 @@ static int npcx_get_unused_session_index(void)
 
 	return -1;
 }
+
+/*
+ * The ROM accesses caller memory with word LDR/STR, which the core performs
+ * on unaligned addresses unless the unaligned access trap is enabled. In that
+ * case an unaligned buffer must be staged through aligned memory.
+ */
+static inline bool npcx_sha_buf_needs_alignment(const void *buf)
+{
+	return IS_ENABLED(CONFIG_TRAP_UNALIGNED_ACCESS) && !IS_ALIGNED(buf, sizeof(uint32_t));
+}
+
+/*
+ * Byte copy for caller memory that may be unaligned. A library memcpy() may use
+ * unaligned word accesses, which fault with CONFIG_TRAP_UNALIGNED_ACCESS=y; the
+ * barrier keeps the compiler from turning the loop back into a memcpy() call or
+ * merging the byte accesses.
+ */
+static void npcx_sha_copy_bytes(uint8_t *dst, const uint8_t *src, size_t len)
+{
+	if (len == 0U) {
+		return;
+	}
+
+	do {
+		*dst = *src;
+		dst++;
+		src++;
+		compiler_barrier();
+	} while (--len != 0U);
+}
+
+/*
+ * Copy len bytes from src, which is not 4-byte aligned, to the 4-byte-aligned
+ * dst, where len is a multiple of 4 and at least 8. The inner words are built
+ * from two aligned source words each (little-endian), so the copy makes no
+ * unaligned access and reads nothing outside src[0..len).
+ */
+static __noinline void npcx_sha_copy_unaligned(uint8_t *dst, const uint8_t *src, size_t len)
+{
+	uint32_t k = (uintptr_t)src & 3U;
+	uint32_t lsh = 8U * k;
+	uint32_t rsh = 32U - lsh;
+	const uint32_t *s = (const uint32_t *)(src + (4U - k));
+	uint32_t *d = (uint32_t *)dst;
+	size_t words = len / 4U;
+	uint32_t head = 0U;
+	uint32_t tail = 0U;
+	uint32_t prev;
+	size_t i;
+
+	npcx_sha_copy_bytes((uint8_t *)&head, src, 4U - k);
+	npcx_sha_copy_bytes((uint8_t *)&tail, &src[len - k], k);
+
+	prev = s[0];
+	d[0] = head | (prev << rsh);
+
+	/* Four words per iteration to spread the loop overhead. */
+	for (i = 1U; (i + 4U) <= (words - 1U); i += 4U) {
+		uint32_t n0 = s[i];
+		uint32_t n1 = s[i + 1U];
+		uint32_t n2 = s[i + 2U];
+		uint32_t n3 = s[i + 3U];
+
+		d[i] = (prev >> lsh) | (n0 << rsh);
+		d[i + 1U] = (n0 >> lsh) | (n1 << rsh);
+		d[i + 2U] = (n1 >> lsh) | (n2 << rsh);
+		d[i + 3U] = (n2 >> lsh) | (n3 << rsh);
+		prev = n3;
+	}
+	for (; i < (words - 1U); i++) {
+		uint32_t next = s[i];
+
+		d[i] = (prev >> lsh) | (next << rsh);
+		prev = next;
+	}
+	d[words - 1U] = (prev >> lsh) | (tail << rsh);
+}
+
+static enum ncl_status npcx_sha_feed(struct npcx_sha_session *npcx_session, const uint8_t *data,
+				     size_t len, size_t block_size)
+{
+	void *handle = npcx_session->npcx_sha_ctx.handle;
+	enum ncl_status ret;
+	size_t n;
+
+	if (npcx_session->block_len != 0U) {
+		n = MIN(len, block_size - npcx_session->block_len);
+		npcx_sha_copy_bytes(&npcx_session->block[npcx_session->block_len], data, n);
+		npcx_session->block_len += n;
+		data += n;
+		len -= n;
+
+		if (npcx_session->block_len < block_size) {
+			return NCL_STATUS_OK;
+		}
+
+		ret = NPCX_NCL_SHA->update(handle, npcx_session->block, block_size);
+		if (ret != NCL_STATUS_OK) {
+			return ret;
+		}
+		npcx_session->block_len = 0U;
+	}
+
+	/* SHA block sizes are powers of two. */
+	n = len & ~(block_size - 1U);
+	if ((n != 0U) && !npcx_sha_buf_needs_alignment(data)) {
+		ret = NPCX_NCL_SHA->update(handle, data, n);
+		if (ret != NCL_STATUS_OK) {
+			return ret;
+		}
+		data += n;
+		len -= n;
+	}
+
+	/*
+	 * Whole blocks left here are unaligned with the trap enabled. Copy as
+	 * many as fit per ROM call to limit the call overhead.
+	 */
+	while (len >= block_size) {
+		n = MIN(len, sizeof(npcx_session->block)) & ~(block_size - 1U);
+		npcx_sha_copy_unaligned(npcx_session->block, data, n);
+		ret = NPCX_NCL_SHA->update(handle, npcx_session->block, n);
+		if (ret != NCL_STATUS_OK) {
+			return ret;
+		}
+		data += n;
+		len -= n;
+	}
+
+	if (len != 0U) {
+		npcx_sha_copy_bytes(npcx_session->block, data, len);
+	}
+	npcx_session->block_len = len;
+
+	return NCL_STATUS_OK;
+}
+
 static int npcx_sha_compute(struct hash_ctx *ctx, struct hash_pkt *pkt, bool finish)
 {
 	enum ncl_status ret;
 	struct npcx_sha_session *npcx_session = ctx->drv_sessn_state;
 	struct npcx_sha_context *npcx_ctx = &npcx_session->npcx_sha_ctx;
 	enum ncl_sha_type sha_type;
+	size_t block_size;
+	size_t digest_size;
 
 	switch (npcx_session->algo) {
 	case CRYPTO_HASH_ALGO_SHA256:
 		sha_type = NCL_SHA_TYPE_2_256;
+		block_size = 64U;
+		digest_size = 32U;
 		break;
 	case CRYPTO_HASH_ALGO_SHA384:
 		sha_type = NCL_SHA_TYPE_2_384;
+		block_size = 128U;
+		digest_size = 48U;
 		break;
 	case CRYPTO_HASH_ALGO_SHA512:
 		sha_type = NCL_SHA_TYPE_2_512;
+		block_size = 128U;
+		digest_size = 64U;
 		break;
 	default:
 		LOG_ERR("Unexpected algo: %d", npcx_session->algo);
@@ -116,11 +278,12 @@ static int npcx_sha_compute(struct hash_ctx *ctx, struct hash_pkt *pkt, bool fin
 			LOG_ERR("Could not compute the hash, err:%d", ret);
 			return -EINVAL;
 		}
+		npcx_session->block_len = 0U;
 		ctx->started = true;
 	}
 
 	if (pkt->in_len != 0) {
-		ret = NPCX_NCL_SHA->update(npcx_ctx->handle, pkt->in_buf, pkt->in_len);
+		ret = npcx_sha_feed(npcx_session, pkt->in_buf, pkt->in_len, block_size);
 		if (ret != NCL_STATUS_OK) {
 			LOG_ERR("Could not update the hash, err:%d", ret);
 			ctx->started = false;
@@ -129,8 +292,28 @@ static int npcx_sha_compute(struct hash_ctx *ctx, struct hash_pkt *pkt, bool fin
 	}
 
 	if (finish) {
+		uint8_t digest[NPCX_SHA_MAX_DIGEST_SIZE] __aligned(4);
+
 		ctx->started = false;
-		ret = NPCX_NCL_SHA->finish(npcx_ctx->handle, pkt->out_buf);
+
+		if (npcx_session->block_len != 0U) {
+			ret = NPCX_NCL_SHA->update(npcx_ctx->handle, npcx_session->block,
+						   npcx_session->block_len);
+			npcx_session->block_len = 0U;
+			if (ret != NCL_STATUS_OK) {
+				LOG_ERR("Could not update the hash, err:%d", ret);
+				return -EINVAL;
+			}
+		}
+
+		if (npcx_sha_buf_needs_alignment(pkt->out_buf)) {
+			ret = NPCX_NCL_SHA->finish(npcx_ctx->handle, digest);
+			if (ret == NCL_STATUS_OK) {
+				npcx_sha_copy_bytes(pkt->out_buf, digest, digest_size);
+			}
+		} else {
+			ret = NPCX_NCL_SHA->finish(npcx_ctx->handle, pkt->out_buf);
+		}
 		if (ret != NCL_STATUS_OK) {
 			LOG_ERR("Could not compute the hash, err:%d", ret);
 			return -EINVAL;

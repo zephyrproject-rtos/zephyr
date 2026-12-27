@@ -5,8 +5,10 @@
  */
 
 /*
- * TURN allocation, RFC 8656 sections 7 and 8: the Allocate and Refresh
- * transactions with the long-term credential mechanism of RFC 8489 section 9.2.
+ * TURN allocation, RFC 8656 sections 7 to 10: the Allocate, Refresh and
+ * CreatePermission transactions with the long-term credential mechanism of
+ * RFC 8489 section 9.2.
+ * Section 11: the Send and Data indications.
  * No sockets and no clock: the caller moves the bytes and tells the time.
  */
 
@@ -21,34 +23,14 @@
 #include <zephyr/net/turn.h>
 #include <zephyr/sys/base64.h>
 #include <zephyr/sys/byteorder.h>
+#include <zephyr/sys/clock.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/sys/util_utf8.h>
 
-#include <psa/crypto.h>
-
 LOG_MODULE_REGISTER(net_turn, CONFIG_TURN_LOG_LEVEL);
 
-/* The transaction id is the last field of the header (RFC 8489 section 5). */
-#define TXID_OFFSET (STUN_HEADER_SIZE - STUN_TXID_SIZE)
-
-/* Attributes of the long-term credential mechanism (RFC 8489 section 18.3). */
-#define ATTR_PASSWORD_ALGORITHM  0x001DU
-#define ATTR_USERHASH            0x001EU
-#define ATTR_PASSWORD_ALGORITHMS 0x8002U
-
-/* Password algorithms (RFC 8489 section 18.5). */
-#define PASSWORD_ALGORITHM_MD5    0x0001U
-#define PASSWORD_ALGORITHM_SHA256 0x0002U
-
-/* An entry of PASSWORD-ALGORITHMS: the algorithm and the length of its
- * parameters, then the parameters (RFC 8489 section 14.11).
- */
-#define ALGORITHM_HEADER_SIZE 4U
-
-/* Error codes (RFC 8489 section 15.6, RFC 8656 section 19). */
-#define ERROR_UNAUTHORIZED        401U
+/* 437 (Allocation Mismatch) (RFC 8656 section 19). */
 #define ERROR_ALLOCATION_MISMATCH 437U
-#define ERROR_STALE_NONCE         438U
 
 /* A NONCE of a server of RFC 8489 starts with this and the base64 of the 24
  * bits of its security features (RFC 8489 section 9.2).
@@ -63,9 +45,6 @@ LOG_MODULE_REGISTER(net_turn, CONFIG_TURN_LOG_LEVEL);
 #define FEATURE_PASSWORD_ALGORITHMS BIT(0)
 #define FEATURE_USERNAME_ANONYMITY  BIT(1)
 
-/* The length of USERHASH, a SHA-256 hash (RFC 8489 section 14.4). */
-#define USERHASH_LEN 32U
-
 /* REQUESTED-TRANSPORT of a UDP allocation: protocol 17 in the first byte
  * (RFC 8656 section 18.8).
  */
@@ -74,7 +53,10 @@ LOG_MODULE_REGISTER(net_turn, CONFIG_TURN_LOG_LEVEL);
 /* How many 438 (Stale Nonce) responses in a row a request is sent again after. */
 #define STALE_NONCE_MAX 3U
 
-BUILD_ASSERT(CONFIG_TURN_USERNAME_MAX_LEN >= USERHASH_LEN);
+/* How long a permission lasts: 300 seconds (RFC 8656 section 9). */
+#define PERMISSION_LIFETIME_MS 300000U
+
+BUILD_ASSERT(CONFIG_TURN_USERNAME_MAX_LEN >= STUN_USERHASH_LEN);
 
 /* Can the allocation be made on this server? Its family has to be one this
  * build has a stack for, and it has to have a port and an address that is not
@@ -99,13 +81,101 @@ static int server_addr_check(const struct net_sockaddr *server)
 	return -EAFNOSUPPORT;
 }
 
-/* End the transaction as failed and keep the reason. */
-static void allocation_set_failed(struct turn_allocation *a, enum turn_allocation_fail why,
-				  uint16_t error_code)
+/* End the transaction as failed and keep the reason. A CreatePermission
+ * transaction leaves an allocation the server holds in ALLOCATED.
+ */
+static void transaction_failed(struct turn_allocation *a, enum turn_allocation_fail why,
+			       uint16_t error_code)
 {
-	a->state = TURN_ALLOCATION_FAILED;
+	if (a->method == TURN_METHOD_CREATE_PERMISSION && a->on_server) {
+		a->state = TURN_ALLOCATION_ALLOCATED;
+	} else {
+		a->state = TURN_ALLOCATION_FAILED;
+	}
 	a->fail = why;
 	a->error_code = error_code;
+}
+
+/* The server holds no allocation any more, and no permission with it. */
+static void allocation_set_gone(struct turn_allocation *a)
+{
+	a->on_server = false;
+	memset(a->permissions, 0, sizeof(a->permissions));
+}
+
+/* Is the IP address of a the one of b? A permission is for an IP address,
+ * whatever the port (RFC 8656 section 9).
+ */
+static bool peer_ip_equal(const struct net_sockaddr *a, const struct net_sockaddr *b)
+{
+	if (a->sa_family != b->sa_family) {
+		return false;
+	}
+	if (IS_ENABLED(CONFIG_NET_IPV4) && a->sa_family == NET_AF_INET) {
+		return net_ipv4_addr_cmp(&net_sin(a)->sin_addr, &net_sin(b)->sin_addr);
+	}
+	if (IS_ENABLED(CONFIG_NET_IPV6) && a->sa_family == NET_AF_INET6) {
+		return net_ipv6_addr_cmp(&net_sin6(a)->sin6_addr, &net_sin6(b)->sin6_addr);
+	}
+	return false;
+}
+
+/* Does the entry hold a permission that has not run out? */
+static bool permission_is_active(const struct turn_permission *p, uint32_t now_ms)
+{
+	bool holds_peer = p->peer.ss_family != NET_AF_UNSPEC;
+	/* Negative once the time has passed, also across a wrap of the clock. */
+	int32_t remaining_ms = (int32_t)(p->expires_ms - now_ms);
+
+	return holds_peer && remaining_ms > 0;
+}
+
+/* Is a permission in force for the IP address of the peer? */
+static bool permitted(const struct turn_allocation *a, const struct net_sockaddr *peer,
+		      uint32_t now_ms)
+{
+	/* None is once the allocation has run out (RFC 8656 section 9). */
+	if ((int32_t)(a->expires_ms - now_ms) <= 0) {
+		return false;
+	}
+	for (size_t i = 0U; i < ARRAY_SIZE(a->permissions); i++) {
+		const struct turn_permission *p = &a->permissions[i];
+
+		if (permission_is_active(p, now_ms) && peer_ip_equal(net_sad(&p->peer), peer)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* Empty the entries whose permission has run out. */
+static void permissions_sweep(struct turn_allocation *a, uint32_t now_ms)
+{
+	for (size_t i = 0U; i < ARRAY_SIZE(a->permissions); i++) {
+		if (!permission_is_active(&a->permissions[i], now_ms)) {
+			memset(&a->permissions[i], 0, sizeof(a->permissions[i]));
+		}
+	}
+}
+
+/* The entry of the IP address of the peer, else an empty one, else NULL. */
+static struct turn_permission *permission_entry(struct turn_allocation *a,
+						const struct net_sockaddr *peer)
+{
+	struct turn_permission *empty = NULL;
+
+	for (size_t i = 0U; i < ARRAY_SIZE(a->permissions); i++) {
+		struct turn_permission *p = &a->permissions[i];
+
+		if (p->peer.ss_family == NET_AF_UNSPEC) {
+			if (empty == NULL) {
+				empty = p;
+			}
+		} else if (peer_ip_equal(net_sad(&p->peer), peer)) {
+			return p;
+		}
+	}
+	return empty;
 }
 
 /* Fill the step with an order to send the request of the transaction. */
@@ -139,10 +209,10 @@ static uint32_t nonce_features(const uint8_t *nonce, size_t nonce_len)
 /* Can this build compute the key of the password algorithm? */
 static bool algorithm_supported(uint16_t algorithm)
 {
-	if (algorithm == PASSWORD_ALGORITHM_SHA256) {
+	if (algorithm == STUN_PASSWORD_ALGORITHM_SHA256) {
 		return IS_ENABLED(CONFIG_PSA_WANT_ALG_SHA_256);
 	}
-	if (algorithm == PASSWORD_ALGORITHM_MD5) {
+	if (algorithm == STUN_PASSWORD_ALGORITHM_MD5) {
 		return IS_ENABLED(CONFIG_PSA_WANT_ALG_MD5);
 	}
 	return false;
@@ -160,15 +230,18 @@ static int algorithm_choose(const uint8_t *value, size_t value_len, uint16_t *al
 	bool has_sha256 = false;
 	size_t offset = 0U;
 
+	/* An entry of PASSWORD-ALGORITHMS: the algorithm and the length of its
+	 * parameters, then the parameters (RFC 8489 section 14.11).
+	 */
 	while (offset < value_len) {
 		uint16_t entry = 0U;
 		size_t params_len = 0U;
 
-		if (value_len - offset < ALGORITHM_HEADER_SIZE) {
+		if (value_len - offset < STUN_PASSWORD_ALGORITHM_MIN_LEN) {
 			return -EBADMSG;
 		}
 		params_len = ROUND_UP(sys_get_be16(value + offset + sizeof(uint16_t)), 4U);
-		if (params_len > value_len - offset - ALGORITHM_HEADER_SIZE) {
+		if (params_len > value_len - offset - STUN_PASSWORD_ALGORITHM_MIN_LEN) {
 			return -EBADMSG;
 		}
 		entry = sys_get_be16(value + offset);
@@ -177,49 +250,16 @@ static int algorithm_choose(const uint8_t *value, size_t value_len, uint16_t *al
 				first = entry;
 				has_first = true;
 			}
-			if (entry == PASSWORD_ALGORITHM_SHA256) {
+			if (entry == STUN_PASSWORD_ALGORITHM_SHA256) {
 				has_sha256 = true;
 			}
 		}
-		offset += ALGORITHM_HEADER_SIZE + params_len;
+		offset += STUN_PASSWORD_ALGORITHM_MIN_LEN + params_len;
 	}
 	if (!has_first) {
 		return -ENOTSUP;
 	}
-	*algorithm = has_sha256 ? PASSWORD_ALGORITHM_SHA256 : first;
-	return 0;
-}
-
-/* Compute USERHASH, SHA-256(username ":" realm) (RFC 8489 section 14.4). */
-static int userhash_compute(const char *username, const char *realm,
-			    uint8_t userhash[USERHASH_LEN])
-{
-	static const uint8_t colon = (uint8_t)':';
-	psa_hash_operation_t op = PSA_HASH_OPERATION_INIT;
-	psa_status_t status = PSA_SUCCESS;
-	size_t written = 0U;
-
-	status = psa_crypto_init();
-	if (status == PSA_SUCCESS) {
-		status = psa_hash_setup(&op, PSA_ALG_SHA_256);
-	}
-	if (status == PSA_SUCCESS) {
-		status = psa_hash_update(&op, (const uint8_t *)username, strlen(username));
-	}
-	if (status == PSA_SUCCESS) {
-		status = psa_hash_update(&op, &colon, sizeof(colon));
-	}
-	if (status == PSA_SUCCESS) {
-		status = psa_hash_update(&op, (const uint8_t *)realm, strlen(realm));
-	}
-	if (status == PSA_SUCCESS) {
-		status = psa_hash_finish(&op, userhash, USERHASH_LEN, &written);
-	}
-	if (status != PSA_SUCCESS || written != USERHASH_LEN) {
-		(void)psa_hash_abort(&op);
-		LOG_ERR("PSA cannot compute USERHASH (%d)", (int)status);
-		return -EIO;
-	}
+	*algorithm = has_sha256 ? STUN_PASSWORD_ALGORITHM_SHA256 : first;
 	return 0;
 }
 
@@ -245,16 +285,18 @@ static int request_build(struct turn_allocation *a, const uint8_t txid[STUN_TXID
 	if (a->method == TURN_METHOD_ALLOCATE) {
 		sys_put_be32(REQUESTED_TRANSPORT_UDP, value);
 		(void)stun_add_attr(&req, TURN_ATTR_REQUESTED_TRANSPORT, value, sizeof(value));
-	} else {
+	} else if (a->method == TURN_METHOD_REFRESH) {
 		sys_put_be32(a->req_lifetime_s, value);
 		(void)stun_add_attr(&req, TURN_ATTR_LIFETIME, value, sizeof(value));
+	} else {
+		(void)stun_add_xor_address(&req, TURN_ATTR_XOR_PEER_ADDRESS, net_sad(&a->peer));
 	}
 
 	a->signed_request = a->key_len != 0U;
 	if (!a->signed_request) {
 		rc = stun_finish_plain(&req);
 	} else {
-		uint16_t user_type = a->anonymous ? ATTR_USERHASH : STUN_ATTR_USERNAME;
+		uint16_t user_type = a->anonymous ? STUN_ATTR_USERHASH : STUN_ATTR_USERNAME;
 
 		(void)stun_add_attr(&req, user_type, a->user, a->user_len);
 		(void)stun_add_attr(&req, STUN_ATTR_REALM, (const uint8_t *)a->realm,
@@ -269,9 +311,10 @@ static int request_build(struct turn_allocation *a, const uint8_t txid[STUN_TXID
 			 * alone.
 			 */
 			sys_put_be32((uint32_t)a->algorithm << 16, value);
-			(void)stun_add_attr(&req, ATTR_PASSWORD_ALGORITHMS, a->algorithms,
+			(void)stun_add_attr(&req, STUN_ATTR_PASSWORD_ALGORITHMS, a->algorithms,
 					    a->algorithms_len);
-			(void)stun_add_attr(&req, ATTR_PASSWORD_ALGORITHM, value, sizeof(value));
+			(void)stun_add_attr(&req, STUN_ATTR_PASSWORD_ALGORITHM, value,
+					    sizeof(value));
 			(void)stun_add_integrity_sha256(&req, a->key, a->key_len);
 			rc = stun_finish_plain(&req);
 		}
@@ -284,7 +327,9 @@ static int request_build(struct turn_allocation *a, const uint8_t txid[STUN_TXID
 	return 0;
 }
 
-/* Build the request, start its timer and give it to send. */
+/* Build the request, start its timer and give it to send. Permissions that have
+ * run out are let go here.
+ */
 static int transaction_start(struct turn_allocation *a, const uint8_t txid[STUN_TXID_SIZE],
 			     uint32_t now_ms, struct stun_txn_step *step)
 {
@@ -293,6 +338,8 @@ static int transaction_start(struct turn_allocation *a, const uint8_t txid[STUN_
 	if (rc != 0) {
 		return rc;
 	}
+	permissions_sweep(a, now_ms);
+	a->start_ms = now_ms;
 	a->state = TURN_ALLOCATION_IN_FLIGHT;
 	a->fail = TURN_ALLOCATION_FAIL_NONE;
 	a->error_code = 0U;
@@ -372,7 +419,7 @@ int turn_allocation_authenticate(struct turn_allocation *a, const char *username
 		return -EINVAL;
 	}
 
-	if (a->algorithm == PASSWORD_ALGORITHM_SHA256) {
+	if (a->algorithm == STUN_PASSWORD_ALGORITHM_SHA256) {
 		key_len = STUN_LONG_TERM_KEY_SHA256_LEN;
 		rc = stun_long_term_key_sha256(username, a->realm, password, key);
 	} else {
@@ -384,8 +431,8 @@ int turn_allocation_authenticate(struct turn_allocation *a, const char *username
 	}
 
 	if (a->anonymous) {
-		user_len = USERHASH_LEN;
-		rc = userhash_compute(username, a->realm, user);
+		user_len = STUN_USERHASH_LEN;
+		rc = stun_userhash(username, a->realm, user);
 		if (rc != 0) {
 			return rc;
 		}
@@ -434,6 +481,37 @@ int turn_refresh_start(struct turn_allocation *a, uint32_t lifetime_s,
 	return transaction_start(a, txid, now_ms, step);
 }
 
+int turn_create_permission_start(struct turn_allocation *a, const struct net_sockaddr *peer,
+				 const uint8_t txid[STUN_TXID_SIZE], uint32_t now_ms,
+				 struct stun_txn_step *step)
+{
+	if (step != NULL) {
+		memset(step, 0, sizeof(*step));
+	}
+	if (a == NULL || peer == NULL || txid == NULL || step == NULL) {
+		return -EINVAL;
+	}
+	if (a->state == TURN_ALLOCATION_IN_FLIGHT) {
+		return -EALREADY;
+	}
+	if (a->state != TURN_ALLOCATION_ALLOCATED) {
+		return -EPERM;
+	}
+	/* A peer of the family of the relayed address only (RFC 8656 section 10.1). */
+	if (peer->sa_family != a->relayed.ss_family) {
+		return -EINVAL;
+	}
+	permissions_sweep(a, now_ms);
+	if (permission_entry(a, peer) == NULL) {
+		return -ENOSPC;
+	}
+
+	(void)net_sockaddr_copy(&a->peer, peer);
+	a->method = TURN_METHOD_CREATE_PERMISSION;
+	a->stale_count = 0U;
+	return transaction_start(a, txid, now_ms, step);
+}
+
 int turn_allocation_next_step(struct turn_allocation *a, uint32_t now_ms,
 			      struct stun_txn_step *step)
 {
@@ -452,6 +530,13 @@ int turn_allocation_next_step(struct turn_allocation *a, uint32_t now_ms,
 	case TURN_ALLOCATION_CHALLENGED:
 		return -EACCES;
 	case TURN_ALLOCATION_ALLOCATED:
+		/* A CreatePermission transaction that failed leaves ALLOCATED. */
+		if (a->fail != TURN_ALLOCATION_FAIL_NONE) {
+			step->action = STUN_TXN_FAILED;
+			return 0;
+		}
+		step->action = STUN_TXN_DONE;
+		return 0;
 	case TURN_ALLOCATION_RELEASED:
 		step->action = STUN_TXN_DONE;
 		return 0;
@@ -472,36 +557,16 @@ int turn_allocation_next_step(struct turn_allocation *a, uint32_t now_ms,
 		/* Answers that failed the integrity check are not a silent
 		 * server (RFC 8489 section 9.2.5).
 		 */
-		allocation_set_failed(a,
-				      a->integrity_failed ? TURN_ALLOCATION_FAIL_INTEGRITY
-							  : TURN_ALLOCATION_FAIL_TIMEOUT,
-				      0U);
+		transaction_failed(a,
+				   a->integrity_failed ? TURN_ALLOCATION_FAIL_INTEGRITY
+						       : TURN_ALLOCATION_FAIL_TIMEOUT,
+				   0U);
 		step->action = STUN_TXN_FAILED;
 		return 0;
 	}
 
 	step_set_send(a, step);
 	return 0;
-}
-
-/* True for a response, success or error, to the request in flight: its method
- * and its transaction id. The sender is not looked at.
- */
-static bool is_response(const struct turn_allocation *a, const uint8_t *buf, size_t len)
-{
-	enum stun_class cls = STUN_CLASS_REQUEST;
-	uint16_t type = 0U;
-
-	if (!stun_has_valid_header(buf, len)) {
-		return false;
-	}
-	type = sys_get_be16(buf);
-	cls = stun_msg_type_get_class(type);
-	if (stun_msg_type_get_method(type) != a->method ||
-	    (cls != STUN_CLASS_SUCCESS && cls != STUN_CLASS_ERROR)) {
-		return false;
-	}
-	return memcmp(buf + TXID_OFFSET, a->req + TXID_OFFSET, STUN_TXID_SIZE) == 0;
 }
 
 /* Keep the realm, the nonce and the password algorithms of a 401 or 438
@@ -516,7 +581,7 @@ static void challenge_take(struct turn_allocation *a, const struct stun_msg *msg
 	const uint8_t *realm = NULL;
 	const uint8_t *nonce = NULL;
 	uint16_t algorithms_len = 0U;
-	uint16_t algorithm = PASSWORD_ALGORITHM_MD5;
+	uint16_t algorithm = STUN_PASSWORD_ALGORITHM_MD5;
 	uint16_t realm_len = 0U;
 	uint16_t nonce_len = 0U;
 	uint32_t features = 0U;
@@ -524,44 +589,44 @@ static void challenge_take(struct turn_allocation *a, const struct stun_msg *msg
 	int rc = 0;
 
 	if (stun_find_attr(msg, STUN_ATTR_NONCE, &nonce, &nonce_len) != 0 || nonce_len == 0U) {
-		allocation_set_failed(a, TURN_ALLOCATION_FAIL_BAD_RESPONSE, error_code);
+		transaction_failed(a, TURN_ALLOCATION_FAIL_BAD_RESPONSE, error_code);
 		return;
 	}
 	/* A 438 may leave the realm out: the one of the 401 stands. */
 	if (stun_find_attr(msg, STUN_ATTR_REALM, &realm, &realm_len) != 0) {
 		if (!a->has_challenge) {
-			allocation_set_failed(a, TURN_ALLOCATION_FAIL_BAD_RESPONSE, error_code);
+			transaction_failed(a, TURN_ALLOCATION_FAIL_BAD_RESPONSE, error_code);
 			return;
 		}
 	} else if (realm_len == 0U || memchr(realm, '\0', realm_len) != NULL ||
 		   !utf8_is_valid((const char *)realm, realm_len)) {
-		allocation_set_failed(a, TURN_ALLOCATION_FAIL_BAD_RESPONSE, error_code);
+		transaction_failed(a, TURN_ALLOCATION_FAIL_BAD_RESPONSE, error_code);
 		return;
 	}
-	has_algorithms =
-		stun_find_attr(msg, ATTR_PASSWORD_ALGORITHMS, &algorithms, &algorithms_len) == 0;
+	has_algorithms = stun_find_attr(msg, STUN_ATTR_PASSWORD_ALGORITHMS, &algorithms,
+					&algorithms_len) == 0;
 
 	/* A nonce that announces password algorithms, and no list of them: an
 	 * attacker may have taken the list away.
 	 */
 	features = nonce_features(nonce, nonce_len);
 	if ((features & FEATURE_PASSWORD_ALGORITHMS) != 0U && !has_algorithms) {
-		allocation_set_failed(a, TURN_ALLOCATION_FAIL_BAD_RESPONSE, error_code);
+		transaction_failed(a, TURN_ALLOCATION_FAIL_BAD_RESPONSE, error_code);
 		return;
 	}
 
 	if (nonce_len > sizeof(a->nonce) || realm_len > sizeof(a->realm) - 1U ||
 	    (has_algorithms && algorithms_len > sizeof(a->algorithms))) {
-		allocation_set_failed(a, TURN_ALLOCATION_FAIL_NO_ROOM, error_code);
+		transaction_failed(a, TURN_ALLOCATION_FAIL_NO_ROOM, error_code);
 		return;
 	}
 	if (has_algorithms) {
 		rc = algorithm_choose(algorithms, algorithms_len, &algorithm);
 		if (rc != 0) {
-			allocation_set_failed(a,
-					      (rc == -ENOTSUP) ? TURN_ALLOCATION_FAIL_UNSUPPORTED
-							       : TURN_ALLOCATION_FAIL_BAD_RESPONSE,
-					      error_code);
+			transaction_failed(a,
+					   (rc == -ENOTSUP) ? TURN_ALLOCATION_FAIL_UNSUPPORTED
+							    : TURN_ALLOCATION_FAIL_BAD_RESPONSE,
+					   error_code);
 			return;
 		}
 	} else {
@@ -591,7 +656,7 @@ static void challenge_take(struct turn_allocation *a, const struct stun_msg *msg
 static bool stale_nonce_keeps_credentials(const struct turn_allocation *a,
 					  const struct stun_msg *msg)
 {
-	uint16_t algorithm = PASSWORD_ALGORITHM_MD5;
+	uint16_t algorithm = STUN_PASSWORD_ALGORITHM_MD5;
 	const uint8_t *value = NULL;
 	uint16_t value_len = 0U;
 	bool anonymous = false;
@@ -607,7 +672,7 @@ static bool stale_nonce_keeps_credentials(const struct turn_allocation *a,
 			return false;
 		}
 	}
-	if (stun_find_attr(msg, ATTR_PASSWORD_ALGORITHMS, &value, &value_len) != 0) {
+	if (stun_find_attr(msg, STUN_ATTR_PASSWORD_ALGORITHMS, &value, &value_len) != 0) {
 		return a->algorithms_len == 0U;
 	}
 	return a->algorithms_len != 0U && algorithm_choose(value, value_len, &algorithm) == 0 &&
@@ -638,6 +703,14 @@ static bool lifetime_get(const struct stun_msg *msg, uint32_t *lifetime_s)
 	return true;
 }
 
+/* Count the time the allocation runs out from the start of the transaction. The
+ * time is capped at the longest one a 32-bit clock that wraps can be compared with.
+ */
+static void expiry_set(struct turn_allocation *a)
+{
+	a->expires_ms = a->start_ms + MIN(a->lifetime_s, INT32_MAX / MSEC_PER_SEC) * MSEC_PER_SEC;
+}
+
 /* End an Allocate transaction with the allocation the server made
  * (RFC 8656 section 7.3).
  */
@@ -649,17 +722,18 @@ static void allocate_succeeded(struct turn_allocation *a, const struct stun_msg 
 	rc = stun_get_xor_address(msg, TURN_ATTR_XOR_RELAYED_ADDRESS, net_sad(&a->relayed));
 	if (rc == -EAFNOSUPPORT) {
 		memset(&a->relayed, 0, sizeof(a->relayed));
-		allocation_set_failed(a, TURN_ALLOCATION_FAIL_ADDRESS_FAMILY, 0U);
+		transaction_failed(a, TURN_ALLOCATION_FAIL_ADDRESS_FAMILY, 0U);
 		return;
 	}
 	if (rc != 0 || !lifetime_get(msg, &a->lifetime_s)) {
 		memset(&a->relayed, 0, sizeof(a->relayed));
-		allocation_set_failed(a, TURN_ALLOCATION_FAIL_BAD_RESPONSE, 0U);
+		transaction_failed(a, TURN_ALLOCATION_FAIL_BAD_RESPONSE, 0U);
 		return;
 	}
 	if (stun_get_xor_mapped_address(msg, net_sad(&a->mapped)) != 0) {
 		memset(&a->mapped, 0, sizeof(a->mapped));
 	}
+	expiry_set(a);
 	a->state = TURN_ALLOCATION_ALLOCATED;
 }
 
@@ -669,14 +743,32 @@ static void allocate_succeeded(struct turn_allocation *a, const struct stun_msg 
 static void refresh_succeeded(struct turn_allocation *a, const struct stun_msg *msg)
 {
 	if (a->req_lifetime_s == 0U) {
-		a->on_server = false;
+		allocation_set_gone(a);
 		a->lifetime_s = 0U;
 		a->state = TURN_ALLOCATION_RELEASED;
 		return;
 	}
 	if (!lifetime_get(msg, &a->lifetime_s)) {
-		allocation_set_failed(a, TURN_ALLOCATION_FAIL_BAD_RESPONSE, 0U);
+		transaction_failed(a, TURN_ALLOCATION_FAIL_BAD_RESPONSE, 0U);
 		return;
+	}
+	expiry_set(a);
+	a->state = TURN_ALLOCATION_ALLOCATED;
+}
+
+/* End a CreatePermission transaction: the permission of the peer runs out 300
+ * seconds after the start of the transaction (RFC 8656 section 9).
+ */
+static void permission_succeeded(struct turn_allocation *a)
+{
+	/* turn_create_permission_start() made sure of an entry, and only this
+	 * transaction fills entries until it ends.
+	 */
+	struct turn_permission *p = permission_entry(a, net_sad(&a->peer));
+
+	if (p != NULL) {
+		(void)net_sockaddr_copy(&p->peer, net_sad(&a->peer));
+		p->expires_ms = a->start_ms + PERMISSION_LIFETIME_MS;
 	}
 	a->state = TURN_ALLOCATION_ALLOCATED;
 }
@@ -686,10 +778,11 @@ int turn_allocation_on_datagram(struct turn_allocation *a, const struct net_sock
 {
 	static const uint16_t known[] = {
 		TURN_ATTR_LIFETIME,
+		TURN_ATTR_XOR_PEER_ADDRESS,
 		TURN_ATTR_XOR_RELAYED_ADDRESS,
 		TURN_ATTR_REQUESTED_TRANSPORT,
-		ATTR_PASSWORD_ALGORITHM,
-		ATTR_USERHASH,
+		STUN_ATTR_PASSWORD_ALGORITHM,
+		STUN_ATTR_USERHASH,
 	};
 	enum stun_class cls = STUN_CLASS_REQUEST;
 	const uint8_t *value = NULL;
@@ -707,7 +800,7 @@ int turn_allocation_on_datagram(struct turn_allocation *a, const struct net_sock
 	/* Whatever is not the server's answer is ignored: a datagram from
 	 * elsewhere must not end the transaction.
 	 */
-	if (!is_response(a, buf, len)) {
+	if (!stun_is_response(a->req, a->req_len, buf, len)) {
 		return -ENOENT;
 	}
 	if (!net_sockaddr_cmp(from, net_sad(&a->server))) {
@@ -724,28 +817,28 @@ int turn_allocation_on_datagram(struct turn_allocation *a, const struct net_sock
 	 * (RFC 8489 section 9.2.4). One with an attribute nobody understands
 	 * fails the transaction before it is looked at (RFC 8489 section 6.3.4).
 	 */
-	if ((error_code == ERROR_UNAUTHORIZED ||
-	     (error_code == ERROR_STALE_NONCE && a->signed_request)) &&
+	if ((error_code == STUN_ERROR_UNAUTHENTICATED ||
+	     (error_code == STUN_ERROR_STALE_NONCE && a->signed_request)) &&
 	    stun_unknown_attrs(&msg, known, ARRAY_SIZE(known), NULL, 0U) != 0) {
-		allocation_set_failed(a, TURN_ALLOCATION_FAIL_BAD_RESPONSE, error_code);
+		transaction_failed(a, TURN_ALLOCATION_FAIL_BAD_RESPONSE, error_code);
 		return 0;
 	}
-	if (error_code == ERROR_UNAUTHORIZED && !a->signed_request) {
+	if (error_code == STUN_ERROR_UNAUTHENTICATED && !a->signed_request) {
 		challenge_take(a, &msg, error_code);
 		return 0;
 	}
-	if (error_code == ERROR_UNAUTHORIZED) {
-		allocation_set_failed(a, TURN_ALLOCATION_FAIL_UNAUTHORIZED, error_code);
+	if (error_code == STUN_ERROR_UNAUTHENTICATED) {
+		transaction_failed(a, TURN_ALLOCATION_FAIL_UNAUTHENTICATED, error_code);
 		return 0;
 	}
-	if (error_code == ERROR_STALE_NONCE && a->signed_request) {
+	if (error_code == STUN_ERROR_STALE_NONCE && a->signed_request) {
 		if (!stale_nonce_keeps_credentials(a, &msg)) {
 			a->integrity_failed = true;
 			return -EBADMSG;
 		}
 		a->stale_count++;
 		if (a->stale_count > STALE_NONCE_MAX) {
-			allocation_set_failed(a, TURN_ALLOCATION_FAIL_ERROR_RESPONSE, error_code);
+			transaction_failed(a, TURN_ALLOCATION_FAIL_ERROR_RESPONSE, error_code);
 			return 0;
 		}
 		challenge_take(a, &msg, error_code);
@@ -763,7 +856,7 @@ int turn_allocation_on_datagram(struct turn_allocation *a, const struct net_sock
 	}
 	if (stun_find_attr(&msg, STUN_ATTR_NONCE, &value, &value_len) == 0 &&
 	    (nonce_features(value, value_len) & FEATURE_PASSWORD_ALGORITHMS) != 0U &&
-	    stun_find_attr(&msg, ATTR_PASSWORD_ALGORITHMS, &value, &value_len) != 0) {
+	    stun_find_attr(&msg, STUN_ATTR_PASSWORD_ALGORITHMS, &value, &value_len) != 0) {
 		return -EBADMSG;
 	}
 
@@ -771,29 +864,112 @@ int turn_allocation_on_datagram(struct turn_allocation *a, const struct net_sock
 	 * other (RFC 8489 sections 6.3.3 and 6.3.4).
 	 */
 	if (stun_unknown_attrs(&msg, known, ARRAY_SIZE(known), NULL, 0U) != 0) {
-		allocation_set_failed(a, TURN_ALLOCATION_FAIL_BAD_RESPONSE, error_code);
+		transaction_failed(a, TURN_ALLOCATION_FAIL_BAD_RESPONSE, error_code);
 		return 0;
 	}
 	if (cls == STUN_CLASS_ERROR) {
-		/* The allocation a Refresh request is about is gone; for a
-		 * request to delete it that is success (RFC 8656 section 8.3).
+		/* The allocation a request other than Allocate is about is gone
+		 * (RFC 8656 section 5); for a request to delete it that is
+		 * success (RFC 8656 section 8.3).
 		 */
-		if (a->method == TURN_METHOD_REFRESH && error_code == ERROR_ALLOCATION_MISMATCH) {
-			a->on_server = false;
-			if (a->req_lifetime_s == 0U) {
+		if (a->method != TURN_METHOD_ALLOCATE && error_code == ERROR_ALLOCATION_MISMATCH) {
+			allocation_set_gone(a);
+			if (a->method == TURN_METHOD_REFRESH && a->req_lifetime_s == 0U) {
 				a->lifetime_s = 0U;
 				a->state = TURN_ALLOCATION_RELEASED;
 				return 0;
 			}
 		}
-		allocation_set_failed(a, TURN_ALLOCATION_FAIL_ERROR_RESPONSE, error_code);
+		transaction_failed(a, TURN_ALLOCATION_FAIL_ERROR_RESPONSE, error_code);
 		return 0;
 	}
 
 	if (a->method == TURN_METHOD_ALLOCATE) {
 		allocate_succeeded(a, &msg);
-	} else {
+	} else if (a->method == TURN_METHOD_REFRESH) {
 		refresh_succeeded(a, &msg);
+	} else {
+		permission_succeeded(a);
 	}
+	return 0;
+}
+
+int turn_send_build(const struct turn_allocation *a, const struct net_sockaddr *peer,
+		    const uint8_t *data, size_t data_len, const uint8_t txid[STUN_TXID_SIZE],
+		    uint32_t now_ms, uint8_t *buf, size_t buf_size)
+{
+	uint16_t type = stun_msg_type_compose(TURN_METHOD_SEND, STUN_CLASS_INDICATION);
+	struct stun_builder ind = {0};
+	int rc = 0;
+
+	if (a == NULL || peer == NULL || txid == NULL || buf == NULL) {
+		return -EINVAL;
+	}
+	/* Data only to a peer with a permission (RFC 8656 section 11.1). */
+	if (!permitted(a, peer, now_ms)) {
+		return -EPERM;
+	}
+
+	rc = stun_builder_init(&ind, buf, buf_size, type, txid);
+	if (rc != 0) {
+		return rc;
+	}
+	rc = stun_add_xor_address(&ind, TURN_ATTR_XOR_PEER_ADDRESS, peer);
+	if (rc != 0) {
+		return rc;
+	}
+	rc = stun_add_attr(&ind, TURN_ATTR_DATA, data, data_len);
+	if (rc != 0) {
+		return rc;
+	}
+	return stun_finish_plain(&ind);
+}
+
+int turn_data_parse(const struct turn_allocation *a, const struct net_sockaddr *from,
+		    const uint8_t *buf, size_t len, uint32_t now_ms,
+		    struct net_sockaddr_storage *peer, const uint8_t **data, size_t *data_len)
+{
+	static const uint16_t known[] = {
+		TURN_ATTR_XOR_PEER_ADDRESS,
+		TURN_ATTR_DATA,
+	};
+	uint16_t type = stun_msg_type_compose(TURN_METHOD_DATA, STUN_CLASS_INDICATION);
+	struct net_sockaddr_storage sender = {0};
+	const uint8_t *value = NULL;
+	uint16_t value_len = 0U;
+	struct stun_msg msg = {0};
+
+	if (a == NULL || from == NULL || buf == NULL || peer == NULL || data == NULL ||
+	    data_len == NULL) {
+		return -EINVAL;
+	}
+	if (!stun_has_valid_header(buf, len) || sys_get_be16(buf) != type) {
+		return -ENOENT;
+	}
+	if (!net_sockaddr_cmp(from, net_sad(&a->server))) {
+		return -EACCES;
+	}
+	if (stun_parse(buf, len, &msg) != 0 ||
+	    (msg.has_fingerprint && stun_verify_fingerprint(&msg) != 0)) {
+		return -EBADMSG;
+	}
+
+	/* RFC 8489 section 6.3.2, then RFC 8656 section 11.4: the peer, its
+	 * permission, the data.
+	 */
+	if (stun_unknown_attrs(&msg, known, ARRAY_SIZE(known), NULL, 0U) != 0 ||
+	    stun_get_xor_address(&msg, TURN_ATTR_XOR_PEER_ADDRESS, net_sad(&sender)) != 0) {
+		return -EBADMSG;
+	}
+	if (!permitted(a, net_sad(&sender), now_ms)) {
+		return -EPERM;
+	}
+	if (stun_find_attr(&msg, TURN_ATTR_DATA, &value, &value_len) != 0) {
+		return -EBADMSG;
+	}
+
+	memcpy(peer, &sender, sizeof(*peer));
+	*data = value;
+	*data_len = value_len;
 	return 0;
 }

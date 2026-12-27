@@ -794,6 +794,7 @@ static void init_client_ctx(struct http_client_ctx *client, const struct http_se
 	client->send_window_size = HTTP2_INITIAL_WINDOW_SIZE;
 	client->peer_initial_window_size = HTTP2_INITIAL_WINDOW_SIZE;
 	client->send_timed_out = false;
+	client->send_wait_ticks = 0;
 
 	if (IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_3)) {
 		client->is_h3 = false;
@@ -1360,6 +1361,9 @@ static void handle_http_data(struct http_server_ctx *ctx, int i)
 
 	client->data_len += ret;
 	http_client_timer_restart(client);
+
+	/* The time limit of the sends applies to the answer to this data */
+	client->send_wait_ticks = 0;
 
 	ret = handle_http_request(client);
 	if (ret < 0 && ret != -EAGAIN) {
@@ -2038,10 +2042,47 @@ static int handle_send_error(struct http_client_ctx *client, int err)
 	return -ETIMEDOUT;
 }
 
+/* Fail the next send when the server has already waited in sends for
+ * CONFIG_HTTP_SERVER_RESPONSE_SEND_TIMEOUT to answer the data that the client
+ * sent last. The send timeout of the socket starts again for each send, so
+ * without this limit a client that takes a little data before each send
+ * timeout keeps the server thread for as long as the response lasts. The check
+ * comes before a send: a send that has started can still wait for the send
+ * timeout of the socket. HTTP/3 streams do not use this limit.
+ */
+static int check_send_wait(struct http_client_ctx *client)
+{
+	const int64_t limit_ticks = k_sec_to_ticks_ceil64(CONFIG_HTTP_SERVER_RESPONSE_SEND_TIMEOUT);
+
+	if ((CONFIG_HTTP_SERVER_RESPONSE_SEND_TIMEOUT == 0) ||
+	    (IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_3) && client->is_h3) ||
+	    (client->send_wait_ticks < limit_ticks)) {
+		return 0;
+	}
+
+	return handle_send_error(client, EAGAIN);
+}
+
 int http_server_sendall(struct http_client_ctx *client, const void *buf, size_t len)
 {
 	while (len) {
-		ssize_t out_len = zsock_send(client->fd, buf, len, 0);
+		ssize_t out_len;
+		int ret;
+
+		ret = check_send_wait(client);
+		if (ret < 0) {
+			return ret;
+		}
+
+		/* With no limit, do not read the uptime around the send */
+		if (CONFIG_HTTP_SERVER_RESPONSE_SEND_TIMEOUT == 0) {
+			out_len = zsock_send(client->fd, buf, len, 0);
+		} else {
+			int64_t send_start = k_uptime_ticks();
+
+			out_len = zsock_send(client->fd, buf, len, 0);
+			client->send_wait_ticks += k_uptime_ticks() - send_start;
+		}
 
 		if (out_len < 0) {
 			return handle_send_error(client, errno);
@@ -2080,7 +2121,23 @@ int http_server_sendall_iov(struct http_client_ctx *client, struct net_iovec *io
 	}
 
 	while (msg.msg_iovlen > 0) {
-		ssize_t out_len = zsock_sendmsg(client->fd, &msg, 0);
+		ssize_t out_len;
+		int ret;
+
+		ret = check_send_wait(client);
+		if (ret < 0) {
+			return ret;
+		}
+
+		/* With no limit, do not read the uptime around the send */
+		if (CONFIG_HTTP_SERVER_RESPONSE_SEND_TIMEOUT == 0) {
+			out_len = zsock_sendmsg(client->fd, &msg, 0);
+		} else {
+			int64_t send_start = k_uptime_ticks();
+
+			out_len = zsock_sendmsg(client->fd, &msg, 0);
+			client->send_wait_ticks += k_uptime_ticks() - send_start;
+		}
 
 		if (out_len < 0) {
 			if (errno != EOPNOTSUPP && errno != ENOTSUP) {
@@ -2091,8 +2148,8 @@ int http_server_sendall_iov(struct http_client_ctx *client, struct net_iovec *io
 			 * buffers one by one instead.
 			 */
 			for (size_t i = 0; i < msg.msg_iovlen; i++) {
-				int ret = http_server_sendall(client, msg.msg_iov[i].iov_base,
-							      msg.msg_iov[i].iov_len);
+				ret = http_server_sendall(client, msg.msg_iov[i].iov_base,
+							  msg.msg_iov[i].iov_len);
 
 				if (ret < 0) {
 					return ret;

@@ -22,3 +22,24 @@
 &rti1 {
 	status = "okay";
 };
+
+/* The PLLs, R5SS and SYS_CLK are set up from core 0 */
+&pll_core {
+	status = "reserved";
+};
+
+&pll_per {
+	status = "reserved";
+};
+
+&pll_eth {
+	status = "reserved";
+};
+
+&r5ss_clk {
+	status = "reserved";
+};
+
+&sys_clk {
+	status = "reserved";
+};

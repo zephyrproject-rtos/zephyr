@@ -5,6 +5,9 @@
 
 /* The snmp group of RFC 3418, 1.3.6.1.2.1.11, and snmpSetSerialNo. The
  * objects of RFC 1213 that RFC 3418 made obsolete are not implemented.
+ *
+ * Also the SNMP-MPD-MIB of RFC 3412, whose counters of message processing
+ * and dispatching go with those of the snmp group.
  */
 
 #include <errno.h>
@@ -23,6 +26,9 @@
 #define MIB2_SNMP(n)       1, 3, 6, 1, 2, 1, 11, (n)
 /* snmpSetSerialNo is { snmpMIBObjects 6 1 } under snmpModules. */
 #define SNMP_SET_SERIAL_NO 1, 3, 6, 1, 6, 3, 1, 1, 6, 1
+#define SNMP_MPD_MIB       1, 3, 6, 1, 6, 3, 11
+/* snmpMPDStats is { snmpMPDMIBObjects 1 }, snmpMPDMIBObjects { snmpMPDMIB 2 }. */
+#define SNMP_MPD_STATS(n)  SNMP_MPD_MIB, 2, 1, (n)
 
 /* snmpEnableAuthenTraps is stored as one byte with the object's own
  * encoding; it is enabled while nothing is stored.
@@ -32,6 +38,13 @@
 
 /* The agent forwards nothing, so snmpProxyDrops never moves. */
 static const uint32_t proxy_drops;
+
+/* RFC 3412 increments snmpUnknownSecurityModels and snmpInvalidMsgs in the
+ * processing of SNMPv3 messages alone. The agent counts a version 3 message
+ * in snmpInBadVersions instead, so neither moves.
+ */
+static const uint32_t unknown_security_models;
+static const uint32_t invalid_msgs;
 
 static int32_t set_serial_no;
 /* Atomic: set where the agent is started, which is not the agent's context. */
@@ -200,3 +213,12 @@ SNMP_SCALAR_DEFINE(mib2_snmp_proxy_drops, SNMP_TYPE_COUNTER32, counter_get, NULL
 		   (void *)&proxy_drops, MIB2_SNMP(32));
 SNMP_SCALAR_DEFINE(mib2_snmp_set_serial_no, SNMP_TYPE_INTEGER, set_serial_no_get, set_serial_no_set,
 		   NULL, SNMP_SET_SERIAL_NO);
+SNMP_SCALAR_DEFINE(snmp_mpd_unknown_security_models, SNMP_TYPE_COUNTER32, counter_get, NULL,
+		   (void *)&unknown_security_models, SNMP_MPD_STATS(1));
+SNMP_SCALAR_DEFINE(snmp_mpd_invalid_msgs, SNMP_TYPE_COUNTER32, counter_get, NULL,
+		   (void *)&invalid_msgs, SNMP_MPD_STATS(2));
+SNMP_SCALAR_DEFINE(snmp_mpd_unknown_pdu_handlers, SNMP_TYPE_COUNTER32, counter_get, NULL,
+		   &snmp_stats.unknown_pdu_handlers, SNMP_MPD_STATS(3));
+
+SNMP_CAPABILITY_DEFINE(snmp_mpd_mib, "The MIB for Message Processing and Dispatching",
+		       SNMP_MPD_MIB);

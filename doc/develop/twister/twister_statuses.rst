@@ -38,7 +38,7 @@ of Instances and Cases after the conclusion of their Twister runs.
       .. tab:: ``TestSuite``
 
          ``TestSuite``, also called Suite, is a grouping of Cases.
-         One can modify Twister's behaviour on a per-Suite basis via ``testcase.yaml`` files.
+         One can modify Twister's behaviour on a per-Suite basis via ``tests.yaml`` files.
          Such grouped Cases should have enough in common
          for it to make sense to treat them all the same by Twister.
 

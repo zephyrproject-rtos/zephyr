@@ -129,10 +129,10 @@ static inline size_t spair_read_avail(struct spair *spair)
 	return ring_buf_size_get(&spair->recv_q);
 }
 
-/** Swap two 32-bit integers */
-static inline void swap32(uint32_t *a, uint32_t *b)
+/** Swap two file descriptors */
+static inline void swap_fd(int *a, int *b)
 {
-	uint32_t c;
+	int c;
 
 	c = *b;
 	*b = *a;
@@ -328,7 +328,7 @@ int z_impl_zsock_socketpair(int family, int type, int proto, int *sv)
 	}
 
 	/* connect the two endpoints */
-	swap32(&obj[0]->remote, &obj[1]->remote);
+	swap_fd(&obj[0]->remote, &obj[1]->remote);
 
 	for (i = 0; i < 2; ++i) {
 		sv[i] = obj[i]->remote;
@@ -492,8 +492,10 @@ static ssize_t spair_write_common(void *obj, const void *buffer, size_t count, b
 			goto out;
 		}
 
-		for (int signaled = false, result = -1; !signaled;
-			result = -1) {
+		unsigned int signaled = 0U;
+
+		while (signaled == 0U) {
+			int result = -1;
 
 			struct k_poll_event events[] = {
 				K_POLL_EVENT_INITIALIZER(
@@ -686,8 +688,10 @@ static ssize_t spair_read_common(void *obj, void *buffer, size_t count, bool don
 			goto out;
 		}
 
-		for (int signaled = false, result = -1; !signaled;
-			result = -1) {
+		unsigned int signaled = 0U;
+
+		while (signaled == 0U) {
+			int result = -1;
 
 			struct k_poll_event events[] = {
 				K_POLL_EVENT_INITIALIZER(
@@ -843,7 +847,7 @@ static int spair_poll_update_ctx(struct spair *const obj,
 				 struct k_poll_event **pev)
 {
 	int res;
-	int signaled;
+	unsigned int signaled;
 	int result;
 	struct spair *remote = NULL;
 	bool have_remote_sem = false;
@@ -873,7 +877,7 @@ static int spair_poll_update_ctx(struct spair *const obj,
 		}
 
 		/* check to see if op was canceled */
-		signaled = false;
+		signaled = 0U;
 		k_poll_signal_check(&remote->writeable, &signaled, &result);
 		if (signaled) {
 			/* Cannot be SPAIR_SIG_DATA, because
@@ -900,7 +904,7 @@ pollout_done:
 		}
 
 		/* check to see if op was canceled */
-		signaled = false;
+		signaled = 0U;
 		k_poll_signal_check(&obj->readable, &signaled, &result);
 		if (signaled) {
 			/* Cannot be SPAIR_SIG_DATA, because

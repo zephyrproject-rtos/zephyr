@@ -14,6 +14,7 @@ if MEMC
 config MEMC_INIT_PRIORITY
 	int "Initialization priority"
 	default 80 if MSPI
+	default KERNEL_INIT_PRIORITY_DEVICE if MEMC_RP2350_QMI_PSRAM
 	default 0
 	help
 	  Memory controllers initialization priority.
@@ -23,10 +24,12 @@ source "drivers/memc/Kconfig.bflb"
 source "drivers/memc/Kconfig.max32_hpb"
 source "drivers/memc/Kconfig.mcux"
 source "drivers/memc/Kconfig.mspi"
+source "drivers/memc/Kconfig.nxp_ahb_sramc"
 source "drivers/memc/Kconfig.nxp_s32_qspi"
 source "drivers/memc/Kconfig.nxp_s32_xspi"
 source "drivers/memc/Kconfig.nxp_sramc"
 source "drivers/memc/Kconfig.renesas_ra"
+source "drivers/memc/Kconfig.rpi_pico"
 source "drivers/memc/Kconfig.sam"
 source "drivers/memc/Kconfig.sifive"
 source "drivers/memc/Kconfig.siwx91x_qspi"

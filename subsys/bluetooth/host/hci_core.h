@@ -11,6 +11,7 @@
 
 #include <zephyr/autoconf.h>
 #include <zephyr/bluetooth/addr.h>
+#include <zephyr/bluetooth/buf.h>
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/conn.h>
 #include <zephyr/bluetooth/hci_types.h>
@@ -27,6 +28,10 @@
 #define LE_CONN_LATENCY		0x0000
 #define LE_CONN_TIMEOUT		0x002a
 
+/* The command deadline: how long the HCI command path may go without
+ * progress before the Host fails the waiting commands, see
+ * cmd_deadline_expired() in hci_core.c.
+ */
 #define HCI_CMD_TIMEOUT K_SECONDS(10)
 
 #if defined(CONFIG_BT_CLASSIC)
@@ -44,6 +49,7 @@ enum {
 	BT_DEV_DISABLING,   /* Host stack is being disabled */
 	BT_DEV_OPEN,        /* HCI transport is open */
 	BT_DEV_CTLR_RX,     /* Controller has sent a packet during bt_enable() */
+	BT_DEV_CMD_FAILED,  /* The controller stopped responding to commands */
 	BT_DEV_READY,       /* Host stack has completed init */
 	BT_DEV_PRESET_ID,
 	BT_DEV_HAS_PUB_KEY,
@@ -97,6 +103,7 @@ enum {
 				 BIT(BT_DEV_DISABLING) | \
 				 BIT(BT_DEV_OPEN) | \
 				 BIT(BT_DEV_CTLR_RX) | \
+				 BIT(BT_DEV_CMD_FAILED) | \
 				 BIT(BT_DEV_PRESET_ID))
 
 #if defined(CONFIG_BT_EXT_ADV_LEGACY_SUPPORT)
@@ -127,8 +134,10 @@ enum {
 	 * of the RPA timeout.
 	 */
 	BT_ADV_RPA_VALID,
-	/* The private random address of the advertiser is being updated. */
-	BT_ADV_RPA_UPDATE,
+	/* Paused for an RPA update. The RPA rotation enables the advertising set again, unless the
+	 * set is stopped first.
+	 */
+	BT_ADV_PAUSED_FOR_RPA_UPDATE,
 	/* The advertiser set is limited by a timeout, or number of advertising
 	 * events, or both.
 	 */
@@ -376,8 +385,21 @@ struct bt_dev_le {
 struct bt_dev_br {
 	/* Max controller's acceptable ACL packet length */
 	uint16_t         mtu;
-	struct k_sem  pkts;
+	struct k_sem     pkts;
+
+	/* Max controller's acceptable SCO packet length */
+	uint8_t          sco_mtu;
+	struct k_sem     sco_pkts;
+
 	uint16_t         esco_pkt_type;
+
+	/* The flag if the SCO flow control from host to controller is enabled */
+	bool             sco_h2c_fc_enabled;
+
+#if defined(CONFIG_BT_HCI_SCO_FLOW_CONTROL)
+	/* The flag if the SCO flow control from controller to host is enabled */
+	bool             sco_c2h_fc_enabled;
+#endif /* CONFIG_BT_HCI_SCO_FLOW_CONTROL */
 };
 
 /* The theoretical max for these is 8 and 64, but there's no point
@@ -421,6 +443,14 @@ enum bt_dev_cmd {
 	BT_DEV_CMD_LE_SET_DECISION_DATA,
 	/* LE Set Decision Instructions */
 	BT_DEV_CMD_LE_SET_DECISION_INSTRUCTIONS,
+	/* LE Enable Encryption [v2], called LE Start Encryption in the Host */
+	BT_DEV_CMD_LE_START_ENCRYPTION_V2,
+	/* Set Event Mask Page 2 */
+	BT_DEV_CMD_SET_EVENT_MASK_PAGE_2,
+	/* Read Synchronous Flow Control Enable */
+	BT_DEV_CMD_READ_SYNC_FLOW_ENABLE,
+	/* Write Synchronous Flow Control Enable */
+	BT_DEV_CMD_WRITE_SYNC_FLOW_ENABLE,
 
 	/* Total number of commands - must be at the end */
 	BT_DEV_CMD_NUM,
@@ -458,8 +488,12 @@ struct bt_dev {
 	 * the LE Enhanced Connection Complete event. Therefore we need to cache
 	 * this event until its advertising set is known.
 	 */
-	struct {
+	struct bt_dev_cached_conn_complete {
 		bool valid;
+		/* Reason of a disconnection reported ahead of the advertising set terminated
+		 * event, BT_HCI_ERR_SUCCESS if there was none.
+		 */
+		uint8_t disconnect_reason;
 		struct bt_hci_evt_le_enh_conn_complete evt;
 	} cached_conn_complete[MIN(CONFIG_BT_MAX_CONN,
 				CONFIG_BT_EXT_ADV_MAX_ADV_SET)];
@@ -502,14 +536,26 @@ struct bt_dev {
 	/* Number of commands controller can accept */
 	struct k_sem		ncmd_sem;
 
-	/* Last sent HCI command */
+	/* Last sent HCI command, protected by cmd_lock */
 	struct net_buf		*sent_cmd;
 
 	/* Queue for incoming HCI events & ACL data */
 	sys_slist_t rx_queue;
 
-	/* Queue for outgoing HCI commands */
-	struct k_fifo		cmd_tx_queue;
+	/* Queue for outgoing HCI commands, protected by cmd_lock */
+	sys_slist_t		cmd_tx_queue;
+	struct k_spinlock	cmd_lock;
+
+#if defined(CONFIG_BT_CONN)
+	/* cmd_op_queue holds the asynchronous commands that wait for a
+	 * command buffer, and cmd_done_list those whose completion callback
+	 * has not run yet. Both are protected by cmd_lock. They are only
+	 * built with CONFIG_BT_CONN, as the only user so far is the HCI
+	 * Disconnect of a connection, see conn_hci_send() in conn.c.
+	 */
+	sys_slist_t		cmd_op_queue;
+	sys_slist_t		cmd_done_list;
+#endif /* CONFIG_BT_CONN */
 
 	const struct device *hci;
 
@@ -616,6 +662,12 @@ void bt_hci_cmd_state_set_init(struct net_buf *buf,
 
 int bt_hci_disconnect(uint16_t handle, uint8_t reason);
 
+/* Finish the teardown of a connection that the controller no longer knows,
+ * once the connection is in BT_CONN_DISCONNECT_COMPLETE. This does what the
+ * handling of a Disconnection Complete event does.
+ */
+void bt_hci_conn_lost(struct bt_conn *conn);
+
 bool bt_le_conn_params_valid(const struct bt_le_conn_param *param);
 int bt_le_set_data_len(struct bt_conn *conn, uint16_t tx_octets, uint16_t tx_time);
 int bt_le_set_default_phy(uint8_t all_phys, uint8_t pref_tx_phy, uint8_t pref_rx_phy);
@@ -652,7 +704,7 @@ int bt_setup_public_id_addr(void);
 
 void bt_finalize_init(int err);
 
-void bt_hci_host_num_completed_packets(struct net_buf *buf);
+void bt_hci_host_num_completed_packets(struct net_buf *buf, enum bt_buf_type type);
 
 /* HCI event handlers */
 void bt_hci_pin_code_req(struct net_buf *buf);
@@ -667,8 +719,14 @@ void bt_hci_user_passkey_req(struct net_buf *buf);
 void bt_hci_auth_complete(struct net_buf *buf);
 
 /* Common HCI event handlers */
-void bt_hci_le_enh_conn_complete(struct bt_hci_evt_le_enh_conn_complete *evt,
-				 const struct bt_le_ext_adv *ext_adv);
+/* Returns a new reference to the connection that the event set up, or NULL */
+struct bt_conn *bt_hci_le_enh_conn_complete(struct bt_hci_evt_le_enh_conn_complete *evt,
+					    const struct bt_le_ext_adv *ext_adv,
+					    uint8_t cached_disconnect_reason);
+/* Takes the connection down after a Disconnection Complete event, and releases
+ * the reference
+ */
+void bt_hci_conn_disconnected(struct bt_conn *conn, uint8_t reason);
 
 /* Scan HCI event handlers */
 void bt_hci_le_adv_report(struct net_buf *buf);

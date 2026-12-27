@@ -176,7 +176,7 @@ static DEVICE_API(mdio, mdio_api) = {
 	static struct intel_igc_mdio_data mdio_data_##n = {                                        \
 		.mutex = Z_MUTEX_INITIALIZER(mdio_data_##n.mutex),                                 \
 	};                                                                                         \
-	static struct intel_igc_mdio_cfg mdio_cfg_##n = {                                          \
+	static const struct intel_igc_mdio_cfg mdio_cfg_##n = {                                    \
 		.platform = DEVICE_DT_GET(DT_INST_PARENT(n)),                                      \
 	};                                                                                         \
 	DEVICE_DT_INST_DEFINE(n, NULL, NULL, &mdio_data_##n, &mdio_cfg_##n, POST_KERNEL,           \

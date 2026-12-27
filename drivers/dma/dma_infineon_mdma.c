@@ -830,7 +830,7 @@ static DEVICE_API(dma, ifx_mdma_api) = {
 		CONFIGURE_ALL_IRQS(n, DT_NUM_IRQS(DT_DRV_INST(n)));                                \
 	}                                                                                          \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &ifx_mdma_init, NULL, &ifx_mdma_data##n, &ifx_mdma_config##n,     \
+	DEVICE_DT_INST_DEFINE(n, ifx_mdma_init, NULL, &ifx_mdma_data##n, &ifx_mdma_config##n,      \
 			      PRE_KERNEL_1, CONFIG_DMA_INIT_PRIORITY, &ifx_mdma_api);
 
 DT_INST_FOREACH_STATUS_OKAY(INFINEON_MDMA_INIT)

@@ -32,15 +32,14 @@ LOG_MODULE_DECLARE(net_stun, CONFIG_STUN_LOG_LEVEL);
 /* An attribute is a header and its value (RFC 8489 section 14); the value of
  * FINGERPRINT is a CRC-32 (section 14.7).
  */
-#define ATTR_HEADER_SIZE      4U
-#define FINGERPRINT_VALUE_LEN 4U
+#define ATTR_HEADER_SIZE 4U
 
 /* The request of a transaction has room for the header, a SOFTWARE attribute
  * and FINGERPRINT: a description that does not fit would fail every query.
  */
 #define SOFTWARE_MAX_LEN                                                                           \
 	(STUN_BINDING_REQUEST_SIZE - STUN_HEADER_SIZE - ATTR_HEADER_SIZE -                         \
-	 (ATTR_HEADER_SIZE + FINGERPRINT_VALUE_LEN))
+	 (ATTR_HEADER_SIZE + STUN_FINGERPRINT_LEN))
 
 BUILD_ASSERT(sizeof(CONFIG_STUN_CLIENT_SOFTWARE) - 1U <= SOFTWARE_MAX_LEN,
 	     "CONFIG_STUN_CLIENT_SOFTWARE does not fit into a Binding request");

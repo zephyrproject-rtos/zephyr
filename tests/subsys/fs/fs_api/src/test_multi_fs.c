@@ -124,6 +124,9 @@ static int test_fs_external(void)
  *@{
  */
 
+/**
+ * @brief Register and unregister file system implementations
+ */
 ZTEST(fs_api_register_mount, test_fs_register)
 {
 	zassert_true(test_fs_init() == 0, "Failed to register filesystems");

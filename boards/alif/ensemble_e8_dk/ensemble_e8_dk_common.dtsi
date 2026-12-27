@@ -22,6 +22,25 @@
 		led4 = &led1_blue;
 		led5 = &led1_green;
 		sw0 = &joy_center;
+		sdhc0 = &sdmmc;
+	};
+
+	sd_vmmc: sd-vmmc-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "sd-vmmc";
+		enable-gpios = <&gpio14 7 GPIO_ACTIVE_HIGH>;
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		startup-delay-us = <2000>;
+	};
+
+	sd_vsel: regulator-sd-vsel {
+		compatible = "regulator-gpio";
+		regulator-name = "sd-vsel";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <3300000>;
+		gpios = <&gpio6 3 GPIO_ACTIVE_HIGH>;
+		states = <1800000 1>, <3300000 0>;
 	};
 
 	leds {
@@ -140,6 +159,10 @@
 	status = "okay";
 };
 
+&gpio14 {
+	status = "okay";
+};
+
 &lpgpio {
 	pinctrl-0 = <&lpgpio_default>;
 	pinctrl-names = "default";
@@ -220,6 +243,25 @@ mikrobus_spi: &spi3 {
 	pinctrl-0 = <&spi3_default>;
 	pinctrl-names = "default";
 	cs-gpios = <&mikrobus_header MIKROBUS_CS GPIO_ACTIVE_LOW>;
+	status = "okay";
+};
+
+&sdmmc {
+	pinctrl-0 = <&sdmmc_default>;
+	pinctrl-names = "default";
+	bus-width = <4>;
+	vmmc-supply = <&sd_vmmc>;
+	vqmmc-supply = <&sd_vsel>;
+	cd-gpios = <&gpio3 3 GPIO_ACTIVE_LOW>;
+	max-bus-freq = <DT_FREQ_M(50)>;
+
+	sdmmc {
+		compatible = "zephyr,sdmmc-disk";
+		disk-name = "SD";
+	};
+};
+
+&gpio3 {
 	status = "okay";
 };
 

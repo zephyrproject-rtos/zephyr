@@ -4,19 +4,15 @@
 description: |
   Qualcomm Hexagon HVM virtual timer.
 
-  This timer is provided by the H2 hypervisor via the vmtimerop interface.
+  This timer is provided by HVM via the vmtimerop interface.
   The guest programs timeouts through trap1 hypercalls and receives
-  timer expiry as a virtual interrupt.
+  timer expiry as a virtual interrupt. It has no registers.
 
 compatible: "qcom,hvm-timer"
 
 include: base.yaml
 
 properties:
-  reg:
-    required: true
-    description: Base address and size of the timer register block.
-
   interrupts:
     required: true
     description: Virtual interrupt number delivered on timer expiry.

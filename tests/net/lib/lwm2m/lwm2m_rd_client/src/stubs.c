@@ -41,17 +41,34 @@ int coap_packet_append_option_fake_err(struct coap_packet *cpkt, uint16_t code,
 DEFINE_FAKE_VALUE_FUNC(int, coap_packet_append_payload_marker, struct coap_packet *);
 DEFINE_FAKE_VALUE_FUNC(int, coap_find_options, const struct coap_packet *, uint16_t,
 		       struct coap_option *, uint16_t);
+static int location_path_reply(struct coap_option *options, const char *segment, uint16_t len)
+{
+	options[0].len = 2U;
+	memcpy(options[0].value, "rd", 2U);
+	options[1].len = len;
+	memcpy(options[1].value, segment, len);
+	return 2;
+}
+
 int coap_find_options_do_registration_reply_cb_ok(const struct coap_packet *cpkt, uint16_t code,
 						  struct coap_option *options, uint16_t veclen)
 {
-	char options0[] = "rd";
-	char options1[] = "jATO2yn9u7";
+	return location_path_reply(options, "jATO2yn9u7", 10U);
+}
 
-	options[1].len = sizeof(options0);
-	memcpy(&options[1].value, &options0, sizeof(options0));
-	options[1].len = sizeof(options1);
-	memcpy(&options[1].value, &options1, sizeof(options1));
-	return 3;
+static const char *location_segment;
+static uint16_t location_segment_len;
+
+void stub_set_location_path(const char *segment, uint16_t len)
+{
+	location_segment = segment;
+	location_segment_len = len;
+}
+
+int coap_find_options_location_path(const struct coap_packet *cpkt, uint16_t code,
+				    struct coap_option *options, uint16_t veclen)
+{
+	return location_path_reply(options, location_segment, location_segment_len);
 }
 
 DEFINE_FAKE_VALUE_FUNC(uint16_t, coap_next_id);

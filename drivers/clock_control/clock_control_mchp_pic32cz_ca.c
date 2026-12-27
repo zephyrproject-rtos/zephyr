@@ -1541,6 +1541,14 @@ void clock_dpll_init(const struct device *dev, struct clock_dpll_init *dpll_init
 		}
 	}
 
+	if ((*(&oscctrl_regs->OSCCTRL_PLL0CTRL + (inst * DPLLREG_OFFSET)) &
+	     OSCCTRL_PLL0CTRL_ENABLE_Msk) != 0) {
+		LOG_INF("%s: skipping dpll_%d_init, as the DPLL is already running", __func__,
+			inst);
+		data->dpll_on_request |= BIT(inst);
+		return;
+	}
+
 	/* DPLLFBDIV, access DPLL0 or DPLL1 registers based on inst and offset */
 	/* macro value is same for both DPLL0 and DPLL1 */
 	val32 = *(&oscctrl_regs->OSCCTRL_PLL0FBDIV + (inst * DPLLREG_OFFSET));
@@ -1595,7 +1603,7 @@ void clock_dpll_out_init(const struct device *dev, struct clock_dpll_out_init *d
 	struct clock_mchp_data *data = dev->data;
 	oscctrl_registers_t *oscctrl_regs = config->oscctrl_regs;
 
-	uint32_t val32, pos_postdiv;
+	uint32_t val32, pos_postdiv, pos_en;
 	int inst = dpll_out_init->subsys.bits.inst;
 	int pll;
 
@@ -1607,9 +1615,20 @@ void clock_dpll_out_init(const struct device *dev, struct clock_dpll_out_init *d
 	}
 
 	pos_postdiv = (inst % PLLOUT_COUNT) * PLLOUT_POSTDIV_SPAN;
+	pos_en = (((inst % PLLOUT_COUNT) + 1) * PLLOUT_POSTDIV_SPAN) - 1;
 
 	/* same macro for both DPLL0 and DPLL1 */
 	pll = inst / PLLOUT_COUNT;
+	if (((*(&oscctrl_regs->OSCCTRL_PLL0CTRL + (pll * DPLLREG_OFFSET)) &
+	      OSCCTRL_PLL0CTRL_ENABLE_Msk) != 0) &&
+	    ((*(&oscctrl_regs->OSCCTRL_PLL0POSTDIVA + (pll * DPLLREG_OFFSET)) & BIT(pos_en)) !=
+	     0)) {
+		LOG_INF("%s: skipping dpll_%d_out_%d_init, as the output is already enabled",
+			__func__, pll, inst % PLLOUT_COUNT);
+		data->gclkgen_src_on_status |= BIT(CLOCK_MCHP_GCLK_SRC_DPLL0_CLKOUT0 + inst);
+		return;
+	}
+
 	val32 = *(&oscctrl_regs->OSCCTRL_PLL0POSTDIVA + (pll * DPLLREG_OFFSET)) &
 		~(PLLPOSTDIV_Msk << pos_postdiv);
 	val32 |= (dpll_out_init->output_division_factor << pos_postdiv);

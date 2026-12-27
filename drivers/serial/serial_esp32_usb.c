@@ -185,10 +185,17 @@ static int serial_esp32_usb_irq_tx_ready(const struct device *dev)
 
 static void serial_esp32_usb_irq_rx_enable(const struct device *dev)
 {
-	ARG_UNUSED(dev);
+	struct serial_esp32_usb_data *data = dev->data;
+	unsigned int key = irq_lock();
 
 	usb_serial_jtag_ll_clr_intsts_mask(USB_SERIAL_JTAG_INTR_SERIAL_OUT_RECV_PKT);
 	usb_serial_jtag_ll_ena_intr_mask(USB_SERIAL_JTAG_INTR_SERIAL_OUT_RECV_PKT);
+
+	if (data->irq_cb != NULL && usb_serial_jtag_ll_rxfifo_data_available() != 0) {
+		data->irq_cb(dev, data->irq_cb_data);
+	}
+
+	irq_unlock(key);
 }
 
 static void serial_esp32_usb_irq_rx_disable(const struct device *dev)
@@ -209,7 +216,9 @@ static int serial_esp32_usb_irq_rx_ready(const struct device *dev)
 {
 	ARG_UNUSED(dev);
 
-	return usb_serial_jtag_ll_rxfifo_data_available();
+	return (usb_serial_jtag_ll_rxfifo_data_available() != 0) &&
+	       ((usb_serial_jtag_ll_get_intr_ena_status() &
+		 USB_SERIAL_JTAG_INTR_SERIAL_OUT_RECV_PKT) != 0U);
 }
 
 static void serial_esp32_usb_irq_err_enable(const struct device *dev)

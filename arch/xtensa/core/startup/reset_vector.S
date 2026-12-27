@@ -13,6 +13,11 @@
 #include <xtensa/config/system.h>  /* for XSHAL_USE_ABSOLUTE_LITERALS only */
 #include <xtensa/xtruntime-core-state.h>
 #include <zephyr/arch/xtensa/cp_sharing.h>
+#include <xtensa_s2ram.h>
+
+#if XCHAL_HAVE_MPU
+#include <xtensa/mpuasm.h>
+#endif
 
 /*
  * The following reset vector avoids initializing certain registers already
@@ -362,6 +367,31 @@ _ResetHandler:
 .Lcoldstart:
 #endif
 
+#ifdef CONFIG_PM_S2RAM
+	/* Resume from suspend-to-RAM if arch_pm_s2ram_suspend() left its marker */
+	movi	a2, xtensa_s2ram_area
+	l32i	a1, a2, XTENSA_S2RAM_MAGIC_OFFSET
+	movi	a3, XTENSA_S2RAM_MAGIC
+	bne	a1, a3, .Lno_s2ram_resume
+	addi	a3, a2, XTENSA_S2RAM_CORE_STATE_OFFSET
+	movi	a2, 0
+#if XCHAL_HAVE_ICACHE_DYN_WAYS || XCHAL_HAVE_DCACHE_DYN_WAYS
+	/*
+	 * The cache tags did not survive, but the ways can still be enabled, and
+	 * MEMCTL invalidates them only when they go from disabled to enabled.
+	 */
+	movi	a0, 0
+	wsr	a0, MEMCTL
+	isync
+	movi	a0, __memctl_default
+	wsr	a0, MEMCTL
+	isync
+#endif
+	call0	xthal_core_restore_nw
+	/*  (does not return) */
+.Lno_s2ram_resume:
+#endif
+
 #if XCHAL_HAVE_PREFETCH
 	/* Enable cache prefetch if present.  */
 	movi	a2, XCHAL_CACHE_PREFCTL_DEFAULT
@@ -381,6 +411,24 @@ _ResetHandler:
 	 *  memory protection mechanism, the following code has no effect.)
 	 */
 #if XCHAL_HAVE_MPU
+	/*
+	 * Program the MPU from __xt_mpu_init_table if the SoC or application
+	 * provides one. The table and its size must be readable before .data
+	 * and .bss are set up (e.g. in .rodata).
+	 */
+	.weak	__xt_mpu_init_table
+	.weak	__xt_mpu_init_table_size
+
+	movi	a2, __xt_mpu_init_table
+	movi	a3, __xt_mpu_init_table_size
+	beqz	a2, .Lno_user_mpu
+	beqz	a3, .Lno_user_mpu
+	l32i	a3, a3, 0
+	beqz	a3, .Lno_user_mpu
+	mpu_write_map	a2, a3, a12, a13, a14, a15
+	j	.Lno_default_mpu
+
+.Lno_user_mpu:
 	/*  If there's an empty background map, setup foreground maps to mimic
 	 *  region protection:
 	 */
@@ -440,6 +488,7 @@ _xtos_mpu_attribs:
 	movi	a9, XCHAL_MPU_BG_CACHEADRDIS
 # endif
 	wsr.cacheadrdis a9			 /* update cacheadrdis */
+.Lno_default_mpu:
 #elif XCHAL_HAVE_CACHEATTR || XCHAL_HAVE_MIMIC_CACHEATTR \
 		|| XCHAL_HAVE_XLT_CACHEATTR \
 		|| (XCHAL_HAVE_PTP_MMU && XCHAL_HAVE_SPANNING_WAY)

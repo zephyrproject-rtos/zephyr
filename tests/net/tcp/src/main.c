@@ -137,6 +137,8 @@ static enum test_case_no {
 	TEST_CLIENT_RTT = 34,
 	TEST_SERVER_RTT = 35,
 	TEST_CLIENT_SACK = 36,
+	TEST_CLIENT_CWND = 37,
+	TEST_SERVER_GRO = 38,
 } test_case_no;
 
 static enum test_state t_state;
@@ -173,6 +175,7 @@ static void handle_client_seq_validation_test(net_sa_family_t af, struct tcphdr 
 static void handle_server_ack_validation_test(struct net_pkt *pkt);
 static void handle_server_fin_ack_after_data_test(net_sa_family_t af, struct tcphdr *th);
 static void handle_server_ack_at_window_edge_test(struct tcphdr *th);
+static void handle_server_gro(struct tcphdr *th);
 
 static void verify_flags(struct tcphdr *th, uint8_t flags,
 			 const char *fun, int line)
@@ -324,6 +327,9 @@ static uint8_t tcp_sack_syn_options[8] = {
 	0x01, 0x01, /* NOP, NOP */
 	0x04, 0x02 /* SACK permitted */ };
 
+/* Options on the SYN-ACK of the congestion window tests: no SACK */
+static uint8_t tcp_mss_syn_options[4] = {0x02, 0x04, 0x00, TESTER_SACK_MSS /* Max segment */};
+
 /* Options on the other segments of the SACK tests */
 static uint8_t tester_sack_opts[4 + (NET_TCP_SACK_MAX_BLOCKS * NET_TCP_SACK_BLOCK_SIZE)];
 static uint8_t tester_sack_opts_len;
@@ -375,6 +381,12 @@ static uint8_t tester_options(uint8_t flags, const uint8_t **opts)
 
 		*opts = tester_sack_opts;
 		return tester_sack_opts_len;
+	case TEST_CLIENT_CWND:
+		if ((flags & SYN) != 0) {
+			*opts = tcp_mss_syn_options;
+			return sizeof(tcp_mss_syn_options);
+		}
+		break;
 	default:
 		break;
 	}
@@ -835,6 +847,7 @@ static int tester_send(const struct device *dev, struct net_pkt *pkt)
 		break;
 	case TEST_CLIENT_RTT:
 	case TEST_CLIENT_SACK:
+	case TEST_CLIENT_CWND:
 		handle_rtt_client(pkt, &th);
 		break;
 	case TEST_SERVER_RTT:
@@ -896,6 +909,9 @@ static int tester_send(const struct device *dev, struct net_pkt *pkt)
 		break;
 	case TEST_SERVER_ACK_AT_WINDOW_EDGE:
 		handle_server_ack_at_window_edge_test(&th);
+		break;
+	case TEST_SERVER_GRO:
+		handle_server_gro(&th);
 		break;
 	case TEST_TCP_PKT_LINEARIZE_FRAG_CHAIN:
 		/* Ignore RST/response TX while exercising tcp_pkt_linearize(). */
@@ -3211,6 +3227,638 @@ ZTEST(net_tcp, test_client_zero_window_reopen_after_close)
 	k_msleep(10);
 }
 
+#if defined(CONFIG_NET_TCP_FAST_RETRANSMIT) && defined(CONFIG_NET_TCP_CONGESTION_AVOIDANCE)
+/* Full-sized segments in flight in the congestion window test */
+#define CWND_TEST_SEGMENTS 6U
+
+/* Run the losses of test_client_cwnd_rto_in_fast_recovery on a new
+ * connection. The first segment and segment acked_segs are lost.
+ */
+static void cwnd_rto_in_fast_recovery(uint32_t acked_segs)
+{
+	static const uint8_t data[TESTER_SACK_MSS];
+	struct net_context *ctx;
+	struct tcp *conn;
+	uint32_t mss;
+	uint32_t base;
+	int ret;
+
+	tester_win = NET_IPV6_MTU;
+	ctx = rtt_connect_as(TEST_CLIENT_CWND, 70U, false);
+	conn = ctx->tcp;
+	mss = conn_mss(conn);
+	zassert_equal(mss, TESTER_SACK_MSS, "MSS %u", mss);
+	zassert_false(conn->sack_perm, "SACK negotiated");
+
+	/* Open the congestion window, so that all segments are sent at once */
+	conn->ca.cwnd = 16U * mss;
+	conn->ca.ssthresh = conn->ca.cwnd;
+
+	base = conn->seq;
+	rtt_hold = true;
+	rtt_segments = 0U;
+	for (uint32_t i = 0U; i < CWND_TEST_SEGMENTS; i++) {
+		ret = net_context_send(ctx, data, mss, NULL, K_NO_WAIT, NULL);
+		zassert_equal(ret, (int)mss, "Failed to send data (%d)", ret);
+	}
+
+	zassert_equal(rtt_segments, CWND_TEST_SEGMENTS, "%u segments sent", rtt_segments);
+
+	/* The segments after the first loss bring three duplicate ACKs */
+	for (int i = 0; i < 3; i++) {
+		rtt_inject_ack(base);
+	}
+
+	zassert_equal(rtt_segments, CWND_TEST_SEGMENTS + 1U, "No fast retransmit");
+	zassert_equal(rtt_last_seq, base, "Fast retransmit of %u", rtt_last_seq - base);
+	zexpect_equal(conn->ca.pending_fast_retransmit_bytes, CWND_TEST_SEGMENTS * mss,
+		      "Not in fast recovery (%u bytes)", conn->ca.pending_fast_retransmit_bytes);
+
+	/* The fast retransmit is lost. One RTO, the next one comes after
+	 * 1.5 times as long.
+	 */
+	k_msleep((net_tcp_get_rto(conn) * 5U) / 4U);
+	zassert_equal(rtt_segments, CWND_TEST_SEGMENTS + 2U, "No retransmission after the RTO");
+	zexpect_equal(rtt_last_seq, base, "Retransmission of %u", rtt_last_seq - base);
+	zexpect_equal(conn->ca.cwnd, mss, "cwnd %u after the RTO", conn->ca.cwnd);
+
+	/* The retransmission arrives, the next loss stops the ACK */
+	rtt_segments = 0U;
+	rtt_inject_ack(base + (acked_segs * mss));
+
+	zexpect_equal(conn->ca.pending_fast_retransmit_bytes, 0U,
+		      "Fast recovery kept across the RTO (%u bytes)",
+		      conn->ca.pending_fast_retransmit_bytes);
+	zexpect_equal(conn->ca.cwnd, 2U * mss, "cwnd %u, expected %u", conn->ca.cwnd, 2U * mss);
+	zexpect_equal(rtt_segments, 2U, "%u segments sent after the ACK of %u", rtt_segments,
+		      acked_segs);
+	if (rtt_segments > 0U) {
+		zexpect_equal(rtt_tx_seq[0], base + (acked_segs * mss), "Sent %u",
+			      rtt_tx_seq[0] - base);
+	}
+
+	rtt_hold = false;
+	rtt_close(ctx);
+}
+#endif /* CONFIG_NET_TCP_FAST_RETRANSMIT && CONFIG_NET_TCP_CONGESTION_AVOIDANCE */
+
+/* Test case scenario IPv4, the peer does not offer SACK
+ *   send 6 segments, the first one is lost,
+ *   the segments after it bring three duplicate ACKs,
+ *   expect a fast retransmit of the first segment, which is lost too,
+ *   expect the first segment again after the RTO,
+ *   the peer acknowledges the segments up to a second loss,
+ *   expect the RTO to have ended the fast recovery (RFC 6582 section 3.2,
+ *   step 4: exit the fast recovery procedure), so that cwnd starts again
+ *   from the loss window of 1 MSS (RFC 5681 section 3.1) and the ACK adds
+ *   1 MSS: a cwnd of 2 MSS and two segments sent.
+ *   Run it with the second loss right after the first segment (an ACK of
+ *   one segment) and one segment later (an ACK of two segments).
+ */
+ZTEST(net_tcp, test_client_cwnd_rto_in_fast_recovery)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_FAST_RETRANSMIT);
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_CONGESTION_AVOIDANCE);
+
+#if defined(CONFIG_NET_TCP_FAST_RETRANSMIT) && defined(CONFIG_NET_TCP_CONGESTION_AVOIDANCE)
+	cwnd_rto_in_fast_recovery(1U);
+	cwnd_rto_in_fast_recovery(2U);
+#endif
+}
+
+#if defined(CONFIG_NET_TCP_FAST_RETRANSMIT) && defined(CONFIG_NET_TCP_CONGESTION_AVOIDANCE)
+/* Full-sized segments in flight in the partial ACK test */
+#define CWND_PARTIAL_ACK_SEGMENTS 10U
+
+/* Run the losses of test_client_cwnd_partial_ack_in_fast_recovery on a new
+ * connection. The first segment and segment acked_segs are lost, and the
+ * partial ACK acknowledges acked_segs segments.
+ */
+static void cwnd_partial_ack_in_fast_recovery(uint32_t acked_segs, uint32_t expected_cwnd_segs)
+{
+	static const uint8_t data[TESTER_SACK_MSS];
+	struct net_context *ctx;
+	struct tcp *conn;
+	uint32_t mss;
+	uint32_t base;
+	int ret;
+
+	tester_win = NET_IPV6_MTU;
+	ctx = rtt_connect_as(TEST_CLIENT_CWND, 70U, false);
+	conn = ctx->tcp;
+	mss = conn_mss(conn);
+	zassert_equal(mss, TESTER_SACK_MSS, "MSS %u", mss);
+	zassert_false(conn->sack_perm, "SACK negotiated");
+
+	/* Open the congestion window, so that all segments are sent at once */
+	conn->ca.cwnd = 16U * mss;
+	conn->ca.ssthresh = conn->ca.cwnd;
+
+	base = conn->seq;
+	rtt_hold = true;
+	rtt_segments = 0U;
+	for (uint32_t i = 0U; i < CWND_PARTIAL_ACK_SEGMENTS; i++) {
+		ret = net_context_send(ctx, data, mss, NULL, K_NO_WAIT, NULL);
+		zassert_equal(ret, (int)mss, "Failed to send data (%d)", ret);
+	}
+
+	zassert_equal(rtt_segments, CWND_PARTIAL_ACK_SEGMENTS, "%u segments sent", rtt_segments);
+
+	/* Three duplicate ACKs arrive, the later ones are lost */
+	for (int i = 0; i < 3; i++) {
+		rtt_inject_ack(base);
+	}
+
+	/* Only the fast retransmit, no RTO before the partial ACK */
+	zassert_equal(rtt_segments, CWND_PARTIAL_ACK_SEGMENTS + 1U, "%u segments sent",
+		      rtt_segments);
+	zassert_equal(rtt_last_seq, base, "Fast retransmit of %u", rtt_last_seq - base);
+	zassert_equal(conn->ca.pending_fast_retransmit_bytes, CWND_PARTIAL_ACK_SEGMENTS * mss,
+		      "Not in fast recovery (%u bytes)", conn->ca.pending_fast_retransmit_bytes);
+	zassert_equal(conn->ca.ssthresh, 5U * mss, "ssthresh %u", conn->ca.ssthresh);
+	zassert_equal(conn->ca.cwnd, 8U * mss, "cwnd %u after the fast retransmit", conn->ca.cwnd);
+
+	/* The fast retransmit arrives, the ACK stops at the second loss */
+	rtt_inject_ack(base + (acked_segs * mss));
+
+	zexpect_equal(conn->ca.pending_fast_retransmit_bytes,
+		      (CWND_PARTIAL_ACK_SEGMENTS - acked_segs) * mss,
+		      "Fast recovery ended (%u bytes)", conn->ca.pending_fast_retransmit_bytes);
+	zexpect_equal(conn->ca.cwnd, expected_cwnd_segs * mss, "cwnd %u, expected %u",
+		      conn->ca.cwnd, expected_cwnd_segs * mss);
+
+	rtt_hold = false;
+	rtt_close(ctx);
+}
+#endif /* CONFIG_NET_TCP_FAST_RETRANSMIT && CONFIG_NET_TCP_CONGESTION_AVOIDANCE */
+
+/* Test case scenario IPv4, the peer does not offer SACK
+ *   send 10 segments, the first one is lost,
+ *   three duplicate ACKs arrive, the later ones are lost,
+ *   expect a fast retransmit of the first segment with an ssthresh of
+ *   5 MSS and a cwnd of 8 MSS,
+ *   the fast retransmit arrives and the peer acknowledges the segments up
+ *   to a second loss (a partial ACK),
+ *   expect cwnd to be deflated by the acknowledged data, but not below 0,
+ *   and 1 MSS to be added back (the deflation part of RFC 6582 section 3.2,
+ *   step 3): an ACK of one segment keeps a cwnd of 8 MSS, an ACK of nine
+ *   segments, more than cwnd, gives a cwnd of 0 + 1 MSS and does not wrap
+ *   it.
+ */
+ZTEST(net_tcp, test_client_cwnd_partial_ack_in_fast_recovery)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_FAST_RETRANSMIT);
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_CONGESTION_AVOIDANCE);
+
+#if defined(CONFIG_NET_TCP_FAST_RETRANSMIT) && defined(CONFIG_NET_TCP_CONGESTION_AVOIDANCE)
+	cwnd_partial_ack_in_fast_recovery(1U, 8U);
+	cwnd_partial_ack_in_fast_recovery(9U, 1U);
+#endif
+}
+
+/* Prepare the RTT tester for a new test. An earlier test that failed can
+ * leave a reply of the tester pending: the reply would go to the new
+ * connection, and rtt_reply_after() would fail in the thread that sends.
+ * An assertion in tester_send() stops the thread that sends while that
+ * thread holds the TX lock of the interface. Each later send then waits for
+ * the lock forever: fail at once in that case.
+ */
+static void rtt_test_start(void)
+{
+	(void)k_work_cancel_delayable(&rtt_reply_work);
+	if (rtt_reply != NULL) {
+		net_pkt_unref(rtt_reply);
+		rtt_reply = NULL;
+	}
+
+	zassert_ok(k_mutex_lock(&net_iface->tx_lock, K_MSEC(100)),
+		   "TX lock of the interface held: an earlier test failed in tester_send()");
+	k_mutex_unlock(&net_iface->tx_lock);
+}
+
+/* Duplicate ACK count of the connection, 0 without fast retransmit */
+static uint8_t dup_ack_count(struct tcp *conn)
+{
+#ifdef CONFIG_NET_TCP_FAST_RETRANSMIT
+	return conn->dup_ack_cnt;
+#else
+	ARG_UNUSED(conn);
+	return 0U;
+#endif
+}
+
+#ifdef CONFIG_NET_TCP_CONGESTION_AVOIDANCE
+/* Test case scenario IPv4, with a peer that does not use SACK
+ *   connect, send two segments, the peer answers none,
+ *   the peer acknowledges the first one with a zero window,
+ *   expect the RTO to set cwnd to one MSS,
+ *   the peer answers five zero window probes,
+ *   the peer opens its window with an ACK of no new data,
+ *   expect cwnd to stay at one MSS: these ACKs acknowledge no new data, and
+ *   they are not duplicate ACKs (RFC 5681, section 2), as no data is in
+ *   flight after the RTO and the window update changes the window.
+ */
+ZTEST(net_tcp, test_client_zero_window_reopen_cwnd)
+{
+	struct net_context *ctx;
+	struct tcp *conn;
+	uint32_t base;
+	uint32_t mss;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_FAST_RETRANSMIT);
+	Z_TEST_SKIP_IFDEF(CONFIG_NET_TCP_RANDOMIZED_RTO);
+	rtt_test_start();
+
+	ctx = zero_window_stall(2);
+	conn = ctx->tcp;
+	base = conn->seq;
+	mss = (uint32_t)conn_mss(conn);
+	zexpect_equal(conn->ca.cwnd, mss, "cwnd %u after the RTO, MSS %u", conn->ca.cwnd, mss);
+
+	for (int i = 0; i < 5; i++) {
+		rtt_inject_ack(base);
+	}
+
+	tester_win = NET_IPV6_MTU;
+	rtt_inject_ack(base);
+
+	zexpect_equal(conn->ca.cwnd, mss, "cwnd %u (%u MSS) after the window update", conn->ca.cwnd,
+		      conn->ca.cwnd / mss);
+
+	rtt_hold = false;
+	rtt_close(ctx);
+}
+
+/* cwnd must never be 0, and never wrap to a value above the largest window */
+static void expect_valid_cwnd(struct tcp *conn, const char *step)
+{
+	zexpect_true((conn->ca.cwnd > 0U) && (conn->ca.cwnd <= NET_TCP_MAX_WINDOW),
+		     "cwnd %u after %s", conn->ca.cwnd, step);
+}
+
+/* Test case scenario IPv4, with a peer that does not use SACK
+ *   connect, open cwnd, send four full-sized segments, the peer answers
+ *   none,
+ *   the peer acknowledges the first one with a zero window, then sends three
+ *   more ACKs of it with a zero window, which are not duplicate ACKs: no
+ *   data can go into a zero window,
+ *   expect no change of cwnd, ssthresh and the duplicate ACK count, and no
+ *   fast recovery,
+ *   expect the RTO to set cwnd to one MSS,
+ *   the peer opens its window with an ACK of the second segment,
+ *   expect the third segment to be sent,
+ *   the peer acknowledges the third segment, then the fourth,
+ *   expect the fourth segment to be sent,
+ *   expect cwnd never to be 0 or above the largest window.
+ *
+ * If the zero window ACKs start a fast retransmit, the fast recovery is
+ * still active after the RTO, as tcp_new_reno_timeout() does not clear
+ * pending_fast_retransmit_bytes. The ACKs of the data then take cwnd to 0,
+ * so nothing is sent, and the next ACK wraps cwnd. That is a separate bug.
+ * The checks after the zero window ACKs test the rule directly, so they
+ * stay useful when that bug is fixed.
+ */
+ZTEST(net_tcp, test_client_zero_window_acks_cwnd)
+{
+	struct net_context *ctx;
+	struct tcp *conn;
+	uint32_t ssthresh;
+	uint32_t base;
+	uint32_t cwnd;
+	uint32_t mss;
+	int ret;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_FAST_RETRANSMIT);
+	Z_TEST_SKIP_IFDEF(CONFIG_NET_TCP_RANDOMIZED_RTO);
+	rtt_test_start();
+
+	/* A handshake of 70 ms gives an RTO of about 210 ms, so that the RTO
+	 * comes after all the zero window ACKs.
+	 */
+	ctx = rtt_connect(70U, false);
+	conn = ctx->tcp;
+	base = conn->seq;
+	mss = (uint32_t)conn_mss(conn);
+	if (mss > sizeof(lorem_ipsum)) {
+		rtt_close(ctx);
+		zassert_unreachable("MSS %u above the test data", mss);
+	}
+
+	/* Room for four segments in flight without slow start */
+	conn->ca.cwnd = 16U * mss;
+	conn->ca.ssthresh = conn->ca.cwnd;
+
+	/* From here on, a zexpect check that fails lets the test go on to
+	 * rtt_close(): data in flight from a connection left open would go to
+	 * the tester of the next tests. An assertion that fails in a helper,
+	 * such as rtt_inject_ack(), still ends the test at once.
+	 */
+	rtt_hold = true;
+	rtt_segments = 0U;
+	for (int i = 0; i < 4; i++) {
+		ret = net_context_send(ctx, lorem_ipsum, mss, NULL, K_NO_WAIT, NULL);
+		zexpect_equal(ret, (int)mss, "Failed to send data (%d)", ret);
+	}
+
+	k_msleep(10);
+	zexpect_equal(rtt_segments, 4U, "%u of 4 segments sent", rtt_segments);
+	zexpect_equal(rtt_tx_len[0], mss, "Segment of %u bytes, MSS %u", rtt_tx_len[0], mss);
+
+	tester_win = 0U;
+	rtt_inject_ack(base + mss);
+	expect_valid_cwnd(conn, "a zero window ACK");
+
+	/* The ACK of new data can grow cwnd, the next ACKs must not change it */
+	cwnd = conn->ca.cwnd;
+	ssthresh = conn->ca.ssthresh;
+	for (int i = 0; i < 3; i++) {
+		rtt_inject_ack(base + mss);
+		expect_valid_cwnd(conn, "a zero window ACK");
+	}
+
+	zexpect_equal(conn->send_win, 0U, "Send window %u, expected 0", conn->send_win);
+	zexpect_equal(conn->ca.cwnd, cwnd, "cwnd %u after the zero window ACKs, expected %u",
+		      conn->ca.cwnd, cwnd);
+	zexpect_equal(conn->ca.ssthresh, ssthresh,
+		      "ssthresh %u after the zero window ACKs, expected %u", conn->ca.ssthresh,
+		      ssthresh);
+	zexpect_equal(conn->ca.pending_fast_retransmit_bytes, 0U, "Fast recovery of %u bytes",
+		      conn->ca.pending_fast_retransmit_bytes);
+	zexpect_equal(dup_ack_count(conn), 0U, "%u duplicate ACKs counted", dup_ack_count(conn));
+
+	k_msleep(conn->rto + 20U);
+	zexpect_equal(conn->ca.cwnd, mss, "cwnd %u after the RTO, MSS %u", conn->ca.cwnd, mss);
+
+	rtt_segments = 0U;
+	tester_win = NET_IPV6_MTU;
+	rtt_inject_ack(base + 2U * mss);
+	expect_valid_cwnd(conn, "the window update");
+	zexpect_true(rtt_segments > 0U, "No data sent after the window update");
+	zexpect_equal(rtt_tx_seq[0], base + 2U * mss, "Segment sent from %u, expected %u",
+		      rtt_tx_seq[0] - base, 2U * mss);
+
+	rtt_inject_ack(base + 3U * mss);
+	expect_valid_cwnd(conn, "the ACK of the third segment");
+	zexpect_equal(rtt_last_seq, base + 3U * mss, "Last segment sent from %u, expected %u",
+		      rtt_last_seq - base, 3U * mss);
+
+	rtt_inject_ack(base + 4U * mss);
+	expect_valid_cwnd(conn, "the ACK of the fourth segment");
+
+	rtt_hold = false;
+	rtt_close(ctx);
+}
+#endif /* CONFIG_NET_TCP_CONGESTION_AVOIDANCE */
+
+/* Test case scenario IPv4, with a peer that does not use SACK
+ *   connect, send two segments, the peer answers none,
+ *   the peer sends two duplicate ACKs, then a window update with an ACK of
+ *   no new data,
+ *   expect no fast retransmit: a window update is not a duplicate ACK
+ *   (RFC 5681, section 2),
+ *   the peer sends one more duplicate ACK,
+ *   expect the fast retransmit of the first segment.
+ */
+ZTEST(net_tcp, test_client_window_update_no_dup_ack)
+{
+	struct net_context *ctx;
+	struct tcp *conn;
+	uint32_t base;
+	int ret;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_FAST_RETRANSMIT);
+	rtt_test_start();
+
+	/* A handshake of 70 ms gives an RTO of about 210 ms, so that no RTO
+	 * resends the data during the test.
+	 */
+	ctx = rtt_connect(70U, false);
+	conn = ctx->tcp;
+	base = conn->seq;
+
+	/* A zexpect check that fails lets the test go on to rtt_close(). An
+	 * assertion that fails in a helper still ends the test at once.
+	 */
+	rtt_hold = true;
+	for (int i = 0; i < 2; i++) {
+		ret = net_context_send(ctx, "A", 1U, NULL, K_NO_WAIT, NULL);
+		zexpect_equal(ret, 1, "Failed to send data (%d)", ret);
+	}
+
+	rtt_segments = 0U;
+	rtt_inject_ack(base);
+	rtt_inject_ack(base);
+
+	tester_win = NET_IPV6_MTU / 2U;
+	rtt_inject_ack(base);
+	zexpect_equal(rtt_segments, 0U, "%u segments after the window update", rtt_segments);
+
+	rtt_inject_ack(base);
+	zexpect_equal(rtt_segments, 1U, "%u segments after three duplicate ACKs", rtt_segments);
+	zexpect_equal(rtt_last_seq, base, "Fast retransmit from %u, expected %u", rtt_last_seq,
+		      base);
+
+	rtt_hold = false;
+	rtt_close(ctx);
+}
+
+/* Test case scenario IPv4, with a peer that does not use SACK
+ *   connect, send two segments, the peer answers none,
+ *   the peer sends three duplicate ACKs,
+ *   expect the fast retransmit of the first segment,
+ *   the peer sends data after a hole, then a window update, both with an
+ *   ACK of no new data,
+ *   expect no second fast retransmit: these ACKs are not duplicate ACKs.
+ */
+ZTEST(net_tcp, test_client_fast_retransmit_once)
+{
+	struct net_context *ctx;
+	struct net_pkt *data;
+	struct tcp *conn;
+	uint32_t base;
+	int ret;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_FAST_RETRANSMIT);
+	rtt_test_start();
+
+	/* A handshake of 70 ms gives an RTO of about 210 ms, so that no RTO
+	 * resends the data during the test.
+	 */
+	ctx = rtt_connect(70U, false);
+	conn = ctx->tcp;
+	base = conn->seq;
+
+	/* A zexpect check that fails lets the test go on to rtt_close(). An
+	 * assertion that fails in a helper still ends the test at once.
+	 */
+	rtt_hold = true;
+	for (int i = 0; i < 2; i++) {
+		ret = net_context_send(ctx, "A", 1U, NULL, K_NO_WAIT, NULL);
+		zexpect_equal(ret, 1, "Failed to send data (%d)", ret);
+	}
+
+	rtt_segments = 0U;
+	for (int i = 0; i < 3; i++) {
+		rtt_inject_ack(base);
+	}
+
+	zexpect_equal(rtt_segments, 1U, "%u segments after three duplicate ACKs", rtt_segments);
+
+	/* Data after a hole, which the stack does not pass to the application */
+	ack = base;
+	seq += 10U;
+	data = prepare_data_packet(NET_AF_INET, net_htons(MY_PORT), rtt_port, "B", 1U);
+	seq -= 10U;
+	if (data == NULL) {
+		rtt_close(ctx);
+		zassert_unreachable("Failed to prepare data");
+	}
+
+	zexpect_ok(net_recv_data(net_iface, data), "Failed to send data");
+	k_msleep(5);
+	zexpect_equal(rtt_segments, 1U, "%u segments after data from the peer", rtt_segments);
+
+	tester_win = NET_IPV6_MTU / 2U;
+	rtt_inject_ack(base);
+	zexpect_equal(rtt_segments, 1U, "%u segments after the window update", rtt_segments);
+
+	rtt_hold = false;
+	rtt_close(ctx);
+}
+
+/* Test case scenario IPv4, with a peer that does not use SACK
+ *   connect, send two segments, the peer answers none,
+ *   the peer sends two duplicate ACKs,
+ *   expect a duplicate ACK count of 2,
+ *   the peer sends a FIN with an ACK of no new data and the same window,
+ *   expect no fast retransmit: a segment with FIN is not a duplicate ACK
+ *   (RFC 5681, section 2).
+ */
+ZTEST(net_tcp, test_client_fin_no_dup_ack)
+{
+	struct net_context *ctx;
+	struct net_pkt *fin;
+	struct tcp *conn;
+	uint32_t base;
+	int ret;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_FAST_RETRANSMIT);
+	rtt_test_start();
+
+	/* A handshake of 70 ms gives an RTO of about 210 ms, so that no RTO
+	 * resends the data during the test.
+	 */
+	tester_win = NET_IPV6_MTU;
+	ctx = rtt_connect(70U, false);
+	conn = ctx->tcp;
+	base = conn->seq;
+
+	/* A zexpect check that fails lets the test go on to rtt_close(). An
+	 * assertion that fails in a helper still ends the test at once.
+	 */
+	rtt_hold = true;
+	for (int i = 0; i < 2; i++) {
+		ret = net_context_send(ctx, "A", 1U, NULL, K_NO_WAIT, NULL);
+		zexpect_equal(ret, 1, "Failed to send data (%d)", ret);
+	}
+
+	rtt_segments = 0U;
+	rtt_inject_ack(base);
+	rtt_inject_ack(base);
+	zexpect_equal(dup_ack_count(conn), 2U, "%u duplicate ACKs counted", dup_ack_count(conn));
+
+	ack = base;
+	fin = prepare_fin_ack_packet(NET_AF_INET, net_htons(MY_PORT), rtt_port);
+	if (fin == NULL) {
+		rtt_close(ctx);
+		zassert_unreachable("Failed to prepare FIN");
+	}
+
+	zexpect_ok(net_recv_data(net_iface, fin), "Failed to send FIN");
+	/* The FIN takes one sequence number: the RST of rtt_close() follows it */
+	seq++;
+	k_msleep(5);
+	zexpect_equal(rtt_segments, 0U, "%u segments after the FIN", rtt_segments);
+	zexpect_equal(dup_ack_count(conn), 2U, "%u duplicate ACKs after the FIN",
+		      dup_ack_count(conn));
+
+	rtt_hold = false;
+	rtt_close(ctx);
+}
+
+/* Test case scenario IPv4, with a peer that does not use SACK
+ *   connect, send one segment, the peer acknowledges it with a window above
+ *   send_win_max, the limit of the send window,
+ *   send two segments, the peer answers none,
+ *   the peer sends two duplicate ACKs, then an ACK of no new data with a
+ *   different window above the limit,
+ *   expect no fast retransmit: the window has changed, also if the stack
+ *   limits both windows to the same send window,
+ *   the peer sends one more duplicate ACK,
+ *   expect the fast retransmit of the second segment.
+ */
+ZTEST(net_tcp, test_client_window_change_above_limit)
+{
+	struct net_context *ctx;
+	struct tcp *conn;
+	uint32_t base;
+	uint32_t win;
+	int ret;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_FAST_RETRANSMIT);
+	rtt_test_start();
+
+	/* A handshake of 70 ms gives an RTO of about 210 ms, so that no RTO
+	 * resends the data during the test.
+	 */
+	tester_win = NET_IPV6_MTU;
+	ctx = rtt_connect(70U, false);
+	conn = ctx->tcp;
+	base = conn->seq;
+
+	/* The tester does not scale its window, so the window field of 16 bits
+	 * must have room for two windows above the limit.
+	 */
+	win = conn->send_win_max + 1000U;
+	if ((win + 1000U) > UINT16_MAX) {
+		rtt_close(ctx);
+		ztest_test_skip();
+	}
+
+	/* A zexpect check that fails lets the test go on to rtt_close(). An
+	 * assertion that fails in a helper still ends the test at once.
+	 */
+	rtt_hold = true;
+	ret = net_context_send(ctx, "A", 1U, NULL, K_NO_WAIT, NULL);
+	zexpect_equal(ret, 1, "Failed to send data (%d)", ret);
+
+	tester_win = (uint16_t)win;
+	base++;
+	rtt_inject_ack(base);
+
+	for (int i = 0; i < 2; i++) {
+		ret = net_context_send(ctx, "A", 1U, NULL, K_NO_WAIT, NULL);
+		zexpect_equal(ret, 1, "Failed to send data (%d)", ret);
+	}
+
+	rtt_segments = 0U;
+	rtt_inject_ack(base);
+	rtt_inject_ack(base);
+
+	tester_win = (uint16_t)(win + 1000U);
+	rtt_inject_ack(base);
+	zexpect_equal(rtt_segments, 0U, "%u segments after the window change", rtt_segments);
+
+	rtt_inject_ack(base);
+	zexpect_equal(rtt_segments, 1U, "%u segments after three duplicate ACKs", rtt_segments);
+	zexpect_equal(rtt_last_seq, base, "Fast retransmit from %u, expected %u", rtt_last_seq,
+		      base);
+
+	tester_win = NET_IPV6_MTU;
+	rtt_hold = false;
+	rtt_close(ctx);
+}
+
 #if defined(CONFIG_NET_TCP_SACK_RECV) || defined(CONFIG_NET_TCP_SACK_SEND)
 /* Connect to a tester that offers SACK and an MSS of TESTER_SACK_MSS. The
  * handshake takes 70 ms, so the RTO of about 210 ms leaves time for the ACKs
@@ -3461,6 +4109,121 @@ ZTEST(net_tcp, test_client_sack_plain_dup_acks)
 #endif
 
 	rtt_inject_ack(base + SEG(8));
+	zexpect_false(conn->sack_recovery, "Recovery did not end");
+
+	sack_close(ctx);
+}
+
+/* Test case scenario IPv4
+ *   connect with SACK and with Nagle's algorithm on, send one full-sized
+ *   segment, then a small one that Nagle's algorithm holds back,
+ *   the peer acknowledges the first segment with a zero window,
+ *   before the RTO, the peer opens its window with an ACK of no new data,
+ *   expect the small segment to be sent, and the window update not to count
+ *   as a duplicate ACK (RFC 5681, section 2): it changes the window, and
+ *   the data in flight was sent after it,
+ *   the peer sends two duplicate ACKs,
+ *   expect no loss recovery,
+ *   the peer sends one more duplicate ACK,
+ *   expect the loss recovery to send the small segment again.
+ */
+ZTEST(net_tcp, test_client_sack_zero_window_reopen)
+{
+	struct net_context *ctx;
+	struct tcp *conn;
+	uint32_t base;
+	int no_delay = 0;
+	int ret;
+
+	rtt_test_start();
+
+	ctx = sack_connect();
+	conn = ctx->tcp;
+	base = conn->seq;
+
+	/* A zexpect check that fails lets the test go on to sack_close(). An
+	 * assertion that fails in a helper still ends the test at once.
+	 */
+	zexpect_ok(net_tcp_set_option(ctx, TCP_OPT_NODELAY, &no_delay, sizeof(no_delay)),
+		   "Failed to enable Nagle");
+
+	sack_send(ctx, 1U, TESTER_SACK_MSS);
+	ret = net_context_send(ctx, "BBBBB", 5U, NULL, K_NO_WAIT, NULL);
+	zexpect_equal(ret, 5, "Failed to send data (%d)", ret);
+	zexpect_equal(rtt_segments, 0U, "%u segments with Nagle's algorithm", rtt_segments);
+
+	tester_win = 0U;
+	rtt_inject_ack(base + SEG(1));
+	zexpect_equal(conn->send_win, 0U, "Send window %u, expected 0", conn->send_win);
+
+	tester_win = NET_IPV6_MTU;
+	rtt_inject_ack(base + SEG(1));
+	zexpect_equal(rtt_segments, 1U, "%u segments after the window update", rtt_segments);
+	zexpect_equal(rtt_tx_seq[0], base + SEG(1), "Sent %u", rtt_tx_seq[0] - base);
+
+	rtt_inject_ack(base + SEG(1));
+	rtt_inject_ack(base + SEG(1));
+	zexpect_false(conn->sack_recovery, "Loss recovery after two duplicate ACKs");
+	zexpect_equal(rtt_segments, 1U, "%u segments after two duplicate ACKs", rtt_segments);
+
+	rtt_inject_ack(base + SEG(1));
+	zexpect_true(conn->sack_recovery, "No loss recovery");
+	zexpect_equal(rtt_segments, 2U, "%u segments after three duplicate ACKs", rtt_segments);
+	zexpect_equal(rtt_tx_seq[1], base + SEG(1), "Resent %u", rtt_tx_seq[1] - base);
+
+	rtt_inject_ack(base + SEG(1) + 5U);
+	zexpect_false(conn->sack_recovery, "Recovery did not end");
+
+	sack_close(ctx);
+}
+
+/* Test case scenario IPv4
+ *   connect with SACK, send one segment, the peer acknowledges it,
+ *   the peer sends three more ACKs of it, with no data in flight,
+ *   expect no duplicate ACK count: with no data in flight, these ACKs are
+ *   not duplicate ACKs (RFC 5681, section 2),
+ *   send one segment, the peer answers none,
+ *   the peer sends one duplicate ACK,
+ *   expect no loss recovery,
+ *   the peer sends two more duplicate ACKs,
+ *   expect the loss recovery to send the segment again.
+ */
+ZTEST(net_tcp, test_client_sack_idle_acks)
+{
+	struct net_context *ctx;
+	struct tcp *conn;
+	uint32_t base;
+
+	rtt_test_start();
+
+	ctx = sack_connect();
+	conn = ctx->tcp;
+	base = conn->seq;
+
+	/* A zexpect check that fails lets the test go on to sack_close(). An
+	 * assertion that fails in a helper still ends the test at once.
+	 */
+	sack_send(ctx, 1U, TESTER_SACK_MSS);
+	rtt_inject_ack(base + SEG(1));
+	for (int i = 0; i < 3; i++) {
+		rtt_inject_ack(base + SEG(1));
+	}
+
+	zexpect_equal(dup_ack_count(conn), 0U, "%u duplicate ACKs with no data in flight",
+		      dup_ack_count(conn));
+
+	sack_send(ctx, 1U, TESTER_SACK_MSS);
+	rtt_inject_ack(base + SEG(1));
+	zexpect_false(conn->sack_recovery, "Loss recovery after one duplicate ACK");
+	zexpect_equal(rtt_segments, 0U, "%u segments after one duplicate ACK", rtt_segments);
+
+	rtt_inject_ack(base + SEG(1));
+	rtt_inject_ack(base + SEG(1));
+	zexpect_true(conn->sack_recovery, "No loss recovery");
+	zexpect_equal(rtt_segments, 1U, "%u segments after three duplicate ACKs", rtt_segments);
+	zexpect_equal(rtt_tx_seq[0], base + SEG(1), "Resent %u", rtt_tx_seq[0] - base);
+
+	rtt_inject_ack(base + SEG(2));
 	zexpect_false(conn->sack_recovery, "Recovery did not end");
 
 	sack_close(ctx);
@@ -4412,6 +5175,65 @@ ZTEST(net_tcp, test_client_fin_wait_2_ipv4_failure)
 	zassert_equal(closed, true, "Connection was not closed!");
 }
 
+static struct tcp *release_test_conn;
+static k_tid_t release_test_thread;
+static bool release_test_work_in_conn;
+static K_SEM_DEFINE(release_test_done, 0, 1);
+
+static void release_test_closed(struct tcp *conn, void *user_data)
+{
+	ARG_UNUSED(user_data);
+
+	release_test_conn = conn;
+	release_test_thread = k_current_get();
+}
+
+#if defined(CONFIG_TRACING_USER)
+/* Check the work item whose handler released the connection. Only its
+ * address is used, as the connection is already freed.
+ */
+void sys_trace_k_work_handler_exit_user(struct k_work *work)
+{
+	uintptr_t conn_start = (uintptr_t)release_test_conn;
+	uintptr_t work_addr = (uintptr_t)work;
+
+	if (release_test_thread == NULL || k_current_get() != release_test_thread) {
+		return;
+	}
+
+	release_test_thread = NULL;
+	release_test_work_in_conn = work_addr >= conn_start &&
+				    work_addr < conn_start + sizeof(struct tcp);
+	k_sem_give(&release_test_done);
+}
+#endif /* CONFIG_TRACING_USER */
+
+/* The work queue uses a work item after its handler returns, so the work
+ * item that frees a connection must not be a part of that connection.
+ */
+ZTEST(net_tcp, test_conn_release_work_item)
+{
+	struct net_context *ctx;
+	int ret;
+
+	if (!IS_ENABLED(CONFIG_TRACING_USER)) {
+		ztest_test_skip();
+	}
+
+	ret = net_context_get(NET_AF_INET, NET_SOCK_STREAM, NET_IPPROTO_TCP, &ctx);
+	zassert_ok(ret, "Failed to get net_context");
+
+	k_sem_reset(&release_test_done);
+	tcp_install_close_cb(ctx, release_test_closed, NULL);
+
+	net_context_put(ctx);
+
+	ret = k_sem_take(&release_test_done, K_SECONDS(1));
+	zassert_ok(ret, "Connection was not released");
+	zassert_false(release_test_work_in_conn,
+		      "Connection freed by a work item that it contains");
+}
+
 static uint32_t get_rel_seq(struct tcphdr *th)
 {
 	return net_ntohl(th->th_seq) - device_initial_seq;
@@ -5262,6 +6084,144 @@ ZTEST(net_tcp, test_server_out_of_order_data)
 {
 	test_server_recv_out_of_order_data();
 	test_server_timeout_out_of_order_data();
+}
+
+#define GRO_SEG_LEN 60U
+
+static uint32_t gro_acks;
+static uint32_t gro_last_ack;
+static uint32_t gro_rx_pkts;
+static size_t gro_rx_len;
+static bool gro_rx_bad;
+
+static void handle_server_gro(struct tcphdr *th)
+{
+	if ((th->th_flags & (SYN | FIN | RST)) == 0U && (th->th_flags & ACK) != 0U) {
+		gro_acks++;
+		gro_last_ack = net_ntohl(th->th_ack);
+	}
+}
+
+static void gro_recv_cb(struct net_context *context, struct net_pkt *pkt,
+			union net_ip_header *ip_hdr, union net_proto_header *proto_hdr, int status,
+			void *user_data)
+{
+	uint8_t data[GRO_SEG_LEN];
+	size_t len;
+
+	if (pkt == NULL) {
+		return;
+	}
+
+	gro_rx_pkts++;
+	len = net_pkt_remaining_data(pkt);
+
+	while (len > 0U) {
+		size_t chunk = MIN(len, sizeof(data));
+
+		if (gro_rx_len + chunk > sizeof(lorem_ipsum) ||
+		    net_pkt_read(pkt, data, chunk) < 0 ||
+		    memcmp(data, &lorem_ipsum[gro_rx_len], chunk) != 0) {
+			gro_rx_bad = true;
+			break;
+		}
+
+		gro_rx_len += chunk;
+		len -= chunk;
+	}
+
+	net_pkt_unref(pkt);
+}
+
+/* Queue the data segments at the given indexes after base while the RX
+ * thread cannot run, so that they reach it as one burst. Byte n of the
+ * stream is lorem_ipsum[n - data_start].
+ */
+static void gro_send_burst(uint32_t data_start, uint32_t base, const uint8_t *idx, size_t count)
+{
+	k_sched_lock();
+
+	for (size_t i = 0; i < count; i++) {
+		struct net_pkt *pkt;
+
+		seq = base + idx[i] * GRO_SEG_LEN;
+		/* PSH only on the last one, as a sender with segmentation
+		 * offload sets it
+		 */
+		pkt = tester_prepare_tcp_pkt(NET_AF_INET6, net_htons(MY_PORT), net_htons(PEER_PORT),
+					     (i + 1U == count) ? (PSH | ACK) : ACK,
+					     (const uint8_t *)&lorem_ipsum[seq - data_start],
+					     GRO_SEG_LEN);
+		zassert_not_null(pkt, "Cannot create pkt");
+		zassert_ok(net_recv_data(net_iface, pkt));
+	}
+
+	k_sched_unlock();
+
+	/* Let the RX thread and the ACK out */
+	k_msleep(50);
+}
+
+/* Segments that arrive together reach TCP as one packet. TCP takes all of
+ * it, acknowledges it once, and queues a merged packet that arrives after
+ * a gap until the gap is filled.
+ */
+ZTEST(net_tcp, test_server_gro)
+{
+	static const uint8_t run[] = {0, 1, 2, 3, 4, 5};
+	static const uint8_t after_gap[] = {1, 2, 3, 4};
+	static const uint8_t gap[] = {0};
+	struct net_context *ctx;
+	struct net_pkt *rst;
+	uint32_t data_start;
+	uint32_t base;
+
+	if (!IS_ENABLED(CONFIG_NET_GRO)) {
+		ztest_test_skip();
+	}
+
+	ctx = create_server_socket(0, 0);
+	zassert_ok(net_context_recv(accepted_ctx, gro_recv_cb, K_NO_WAIT, NULL));
+
+	gro_acks = 0U;
+	gro_rx_pkts = 0U;
+	gro_rx_len = 0U;
+	gro_rx_bad = false;
+	test_case_no = TEST_SERVER_GRO;
+
+	/* The first data byte follows the SYN */
+	data_start = 1U;
+	gro_send_burst(data_start, data_start, run, ARRAY_SIZE(run));
+
+	zexpect_equal(gro_rx_pkts, 1U, "%u packets for one burst", gro_rx_pkts);
+	zexpect_equal(gro_rx_len, ARRAY_SIZE(run) * GRO_SEG_LEN);
+	zexpect_false(gro_rx_bad, "Received data differs");
+	zexpect_equal(gro_acks, 1U, "%u ACKs for one merged packet", gro_acks);
+	zexpect_equal(gro_last_ack, data_start + ARRAY_SIZE(run) * GRO_SEG_LEN);
+
+	/* A merged packet after a gap waits in the receive queue */
+	base = data_start + ARRAY_SIZE(run) * GRO_SEG_LEN;
+	gro_send_burst(data_start, base, after_gap, ARRAY_SIZE(after_gap));
+
+	zexpect_equal(gro_rx_len, ARRAY_SIZE(run) * GRO_SEG_LEN, "Data after a gap delivered");
+	zexpect_true(gro_acks >= 2U, "No duplicate ACK for the gap");
+	zexpect_equal(gro_last_ack, base);
+
+	gro_send_burst(data_start, base, gap, ARRAY_SIZE(gap));
+
+	zexpect_equal(gro_rx_len, (ARRAY_SIZE(run) + 1U + ARRAY_SIZE(after_gap)) * GRO_SEG_LEN);
+	zexpect_false(gro_rx_bad, "Received data differs");
+	zexpect_equal(gro_last_ack, base + (1U + ARRAY_SIZE(after_gap)) * GRO_SEG_LEN);
+
+	/* Abort the connection rather than closing it */
+	seq = gro_last_ack;
+	rst = prepare_rst_packet(NET_AF_INET6, net_htons(MY_PORT), net_htons(PEER_PORT));
+	zassert_not_null(rst);
+	zassert_ok(net_recv_data(net_iface, rst));
+	k_msleep(50);
+
+	net_context_put(ctx);
+	net_context_put(accepted_ctx);
 }
 
 static void handle_server_rst_on_closed_port(net_sa_family_t af, struct tcphdr *th)

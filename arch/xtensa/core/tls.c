@@ -13,7 +13,7 @@
 #include <zephyr/app_memory/app_memdomain.h>
 #include <zephyr/sys/util.h>
 
-#if XCHAL_HAVE_THREADPTR
+#if XCHAL_HAVE_THREADPTR && !defined(CONFIG_XTENSA_EMULATED_TLS)
 
 size_t arch_tls_stack_setup(struct k_thread *new_thread, char *stack_ptr)
 {
@@ -47,6 +47,10 @@ size_t arch_tls_stack_setup(struct k_thread *new_thread, char *stack_ptr)
 }
 
 #elif defined(CONFIG_XTENSA_EMULATED_TLS)
+
+#if XCHAL_HAVE_THREADPTR && !defined(__XT_CLANG__)
+#error "CONFIG_XTENSA_EMULATED_TLS on a core with THREADPTR requires xt-clang"
+#endif
 
 LOG_MODULE_DECLARE(os, CONFIG_KERNEL_LOG_LEVEL);
 

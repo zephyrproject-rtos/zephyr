@@ -152,7 +152,7 @@ selected_cmd_get(const struct shell *sh)
 }
 
 static void tab_item_print(const struct shell *sh, const char *option,
-			   uint16_t longest_option)
+			   int32_t longest_option)
 {
 	static const char *tab = "  ";
 	uint16_t columns;
@@ -166,9 +166,14 @@ static void tab_item_print(const struct shell *sh, const char *option,
 
 	longest_option += z_shell_strlen(tab);
 
+	/* Signed division handles terminal widths smaller than the indentation. */
 	columns = (sh->ctx->vt100_ctx.cons.terminal_wid
 			- z_shell_strlen(tab)) / longest_option;
-	__ASSERT_NO_MSG(columns != 0);
+	if (columns == 0U) {
+		z_shell_fprintf(sh, SHELL_OPTION, "\n%s%s", tab, option);
+		return;
+	}
+
 	diff = longest_option - z_shell_strlen(option);
 
 	if (sh->ctx->vt100_ctx.printed_cmd++ % columns == 0U) {
@@ -1060,7 +1065,7 @@ static int execute(const struct shell *sh)
 	const char *argv[CONFIG_SHELL_ARGC_MAX + 1] = {0}; /* +1 reserved for NULL */
 	const struct shell_static_entry *parent = selected_cmd_get(sh);
 	const struct shell_static_entry *entry = NULL;
-	struct shell_static_entry help_entry;
+	struct shell_static_entry help_entry = {.help = NULL};
 	size_t cmd_lvl = 0;
 	size_t cmd_with_handler_lvl = 0;
 	bool wildcard_found = false;
@@ -1116,7 +1121,6 @@ static int execute(const struct shell *sh)
 				   &cmd_lvl, &cmd_with_handler_lvl, &args_left);
 		cmd_lvl++;
 	} else {
-		help_entry.help = NULL;
 		argvp = &argv[0];
 	}
 

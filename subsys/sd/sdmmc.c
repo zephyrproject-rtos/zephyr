@@ -556,7 +556,11 @@ static int sdmmc_init_uhs(struct sd_card *card)
 	    card->card_speed == SD_TIMING_DDR50) {
 		/* SDR104, SDR50, and DDR50 mode need tuning */
 		ret = sdhc_execute_tuning(card->sdhc);
-		if (ret) {
+		if ((ret != 0) && (card->card_speed == SD_TIMING_DDR50)) {
+			/* Not every card answers the tuning command in DDR50 mode */
+			LOG_WRN("DDR50 tuning failed: %d, using the fixed sampling clock", ret);
+			ret = 0;
+		} else if (ret != 0) {
 			LOG_ERR("SD tuning failed: %d", ret);
 		}
 	}

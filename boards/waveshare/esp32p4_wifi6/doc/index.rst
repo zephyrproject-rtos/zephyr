@@ -38,8 +38,9 @@ LP core images, followed by a 192 KB ``storage`` partition; the
 ``image-scratch`` and ``coredump`` partitions are located at the end of the
 flash.
 
-Three internal LDO regulators are configured as always-on: ``ldo1`` and
-``ldo4`` at 3.3 V, and ``ldo2`` at 1.8 V. MIPI DSI/CSI, I2S audio and the
+The internal LDO regulators ``ldo1`` and ``ldo4`` are always on at 3.3 V.
+``ldo2`` supplies the PSRAM at 1.8 V and is only enabled when the PSRAM is
+used. MIPI DSI/CSI, I2S audio and the
 ESP32-C6 SDIO wireless co-processor are not enabled in this initial board
 port.
 

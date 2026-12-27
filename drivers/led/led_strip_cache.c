@@ -126,7 +126,7 @@ static DEVICE_API(led, led_strip_cache_api) = {
 		.strip = led_strip_cache_##inst,				\
 	};									\
 										\
-	DEVICE_DT_INST_DEFINE(inst, &led_strip_cache_init, NULL,		\
+	DEVICE_DT_INST_DEFINE(inst, led_strip_cache_init, NULL,			\
 			      NULL, &led_strip_cache_config_##inst,		\
 			      POST_KERNEL, CONFIG_LED_INIT_PRIORITY,		\
 			      &led_strip_cache_api);

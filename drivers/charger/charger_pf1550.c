@@ -670,7 +670,7 @@ static DEVICE_API(charger, pf1550_driver_api) = {
 			DT_INST_PROP(inst, constant_charge_voltage_max_microvolt),                 \
 	};                                                                                         \
 												   \
-	DEVICE_DT_INST_DEFINE(inst, &pf1550_init, NULL, &charger_pf1550_data_##inst,               \
+	DEVICE_DT_INST_DEFINE(inst, pf1550_init, NULL, &charger_pf1550_data_##inst,                \
 			      &charger_pf1550_config_##inst, POST_KERNEL,                          \
 			      CONFIG_MFD_INIT_PRIORITY, &pf1550_driver_api);
 

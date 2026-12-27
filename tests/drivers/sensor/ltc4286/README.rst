@@ -35,7 +35,7 @@ Test Files
 3. ``src/ltc4286_emul.c`` - I2C emulator for the LTC4286 device
 4. ``src/ltc4286_emul.h`` - Emulator header file
 5. ``boards/native_sim.overlay`` - Device tree overlay for test configuration
-6. ``testcase.yaml`` - Twister test case definition
+6. ``tests.yaml`` - Twister test case definition
 
 Test Suites
 ===========

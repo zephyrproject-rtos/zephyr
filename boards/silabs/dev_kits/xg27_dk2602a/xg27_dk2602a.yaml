@@ -11,6 +11,7 @@ supported:
   - bluetooth
   - counter
   - gpio
+  - i2s
   - uart
   - dma
   - clock_control

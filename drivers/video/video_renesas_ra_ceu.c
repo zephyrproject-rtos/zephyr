@@ -528,7 +528,7 @@ static DEVICE_API(video, video_renesas_ra_ceu_driver_api) = {
 		.fsp_extend_cfg = &video_renesas_ra_ceu_fsp_extend_cfg##inst,                      \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &video_renesas_ra_ceu_init, NULL,                              \
+	DEVICE_DT_INST_DEFINE(inst, video_renesas_ra_ceu_init, NULL,                               \
 			      &video_renesas_ra_ceu_data##inst,                                    \
 			      &video_renesas_ra_ceu_config##inst, POST_KERNEL,                     \
 			      CONFIG_VIDEO_INIT_PRIORITY, &video_renesas_ra_ceu_driver_api);       \

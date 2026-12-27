@@ -2339,6 +2339,9 @@ concatenated together, so no document separators are needed.""")
         with open(GIT_TOP / fname, encoding="utf-8") as f:
             contents = f.read()
 
+        if not contents:
+            return
+
         if not contents.endswith("\n"):
             self.failure(f"Missing newline at end of '{fname}'. Check your text editor settings.")
 

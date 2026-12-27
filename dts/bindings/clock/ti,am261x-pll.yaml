@@ -1,0 +1,53 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Texas Instruments Incorporated
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  TI AM261x ADPLLLJ PLL (CORE, PER or ETH). The registers are in TOP_RCM,
+  which the ti,am261x-rcm driver accesses through its syscon node.
+
+  The reference clock is selected with the clocks property: the crystal
+  oscillator or the EXT_REFCLK0 pad.
+
+compatible: "ti,am261x-pll"
+
+include: [clock-controller.yaml, base.yaml]
+
+properties:
+  reg:
+    required: true
+    description: PLL registers, at the PLL offset.
+
+  clocks:
+    required: true
+    description: Reference clock, the crystal or EXT_REFCLK0.
+
+  "#clock-cells":
+    const: 1
+
+  ti,mult:
+    type: int
+    required: true
+    min: 2
+    max: 4095
+    description: Multiplier M.
+
+  ti,prediv:
+    type: int
+    required: true
+    min: 1
+    max: 256
+    description: Reference divider N + 1.
+
+  ti,hsdiv:
+    type: array
+    required: true
+    min-len: 4
+    max-len: 4
+    min: 0
+    max: 32
+    description: |
+      HSDIVIDER CLKOUT0 to CLKOUT3 divide values. Outputs set to 0 are left
+      unchanged. The ETH PLL has the CLKOUT0 and CLKOUT2 outputs only.
+
+clock-cells:
+  - output

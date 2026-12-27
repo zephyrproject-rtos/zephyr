@@ -536,7 +536,7 @@ ZTEST(dns_sd, test_dns_sd_handle_ptr_query)
 						 NULL,
 						 &actual_rsp[0],
 						 sizeof(actual_rsp) -
-						 sizeof(struct dns_header), false);
+						 sizeof(struct dns_header), false, NULL);
 
 	zassert_true(actual_int > 0,
 		     "dns_sd_handle_ptr_query() failed (%d)",
@@ -551,7 +551,7 @@ ZTEST(dns_sd, test_dns_sd_handle_ptr_query)
 	nonconst_port = 0;
 	zassert_equal(-EHOSTDOWN, dns_sd_handle_ptr_query(NULL, &nasxxxxxx_ephemeral,
 		&addr, NULL, &actual_rsp[0], sizeof(actual_rsp) -
-		sizeof(struct dns_header), false), "port zero should not "
+		sizeof(struct dns_header), false, NULL), "port zero should not "
 		"produce any DNS-SD query response");
 
 	/* show advertisement for initialized port */
@@ -559,12 +559,12 @@ ZTEST(dns_sd, test_dns_sd_handle_ptr_query)
 	expected_int = sizeof(expected_rsp);
 	zassert_equal(expected_int, dns_sd_handle_ptr_query(NULL, &nasxxxxxx_ephemeral,
 		&addr, NULL, &actual_rsp[0], sizeof(actual_rsp) -
-		sizeof(struct dns_header), false), "");
+		sizeof(struct dns_header), false, NULL), "");
 
 	zassert_equal(-EINVAL, dns_sd_handle_ptr_query(
 		NULL, &invalid_dns_sd_record,
 		&addr, NULL, &actual_rsp[0], sizeof(actual_rsp) -
-		sizeof(struct dns_header), false), "");
+		sizeof(struct dns_header), false, NULL), "");
 }
 
 ZTEST(dns_sd, test_dns_sd_handle_srv_query)
@@ -587,7 +587,7 @@ ZTEST(dns_sd, test_dns_sd_handle_srv_query)
 	int actual_len;
 
 	actual_len = dns_sd_handle_srv_query(NULL, &nasxxxxxx, &addr, NULL,
-					     actual_rsp, sizeof(actual_rsp));
+					     actual_rsp, sizeof(actual_rsp), NULL);
 	zassert_equal(actual_len, sizeof(expected_rsp), "Unexpected response size");
 	zassert_mem_equal(actual_rsp, expected_rsp, sizeof(expected_rsp),
 			  "Unexpected SRV response");
@@ -595,15 +595,15 @@ ZTEST(dns_sd, test_dns_sd_handle_srv_query)
 	nonconst_port = 0U;
 	zassert_equal(-EHOSTDOWN,
 		dns_sd_handle_srv_query(NULL, &nasxxxxxx_ephemeral, &addr, NULL,
-					actual_rsp, sizeof(actual_rsp)),
+					actual_rsp, sizeof(actual_rsp), NULL),
 		"Uninitialized service was advertised");
 	zassert_equal(-EINVAL,
 		dns_sd_handle_srv_query(NULL, &invalid_dns_sd_record, &addr, NULL,
-					actual_rsp, sizeof(actual_rsp)),
+					actual_rsp, sizeof(actual_rsp), NULL),
 		"Invalid service was advertised");
 	zassert_equal(-ENOSPC,
 		dns_sd_handle_srv_query(NULL, &nasxxxxxx, &addr, NULL, actual_rsp,
-					sizeof(struct dns_header)),
+					sizeof(struct dns_header), NULL),
 		"Undersized buffer was accepted");
 }
 
@@ -624,7 +624,7 @@ ZTEST(dns_sd, test_dns_sd_handle_txt_query)
 	int actual_len;
 
 	actual_len = dns_sd_handle_txt_query(&nasxxxxxx, &addr, NULL,
-					     actual_rsp, sizeof(actual_rsp));
+					     actual_rsp, sizeof(actual_rsp), NULL);
 	zassert_equal(actual_len, sizeof(expected_rsp), "Unexpected response size");
 	zassert_mem_equal(actual_rsp, expected_rsp, sizeof(expected_rsp),
 			  "Unexpected TXT response");
@@ -632,15 +632,15 @@ ZTEST(dns_sd, test_dns_sd_handle_txt_query)
 	nonconst_port = 0U;
 	zassert_equal(-EHOSTDOWN,
 		dns_sd_handle_txt_query(&nasxxxxxx_ephemeral, &addr, NULL,
-					actual_rsp, sizeof(actual_rsp)),
+					actual_rsp, sizeof(actual_rsp), NULL),
 		"Uninitialized service was advertised");
 	zassert_equal(-EINVAL,
 		dns_sd_handle_txt_query(&invalid_dns_sd_record, &addr, NULL,
-					actual_rsp, sizeof(actual_rsp)),
+					actual_rsp, sizeof(actual_rsp), NULL),
 		"Invalid service was advertised");
 	zassert_equal(-ENOSPC,
 		dns_sd_handle_txt_query(&nasxxxxxx, &addr, NULL, actual_rsp,
-					sizeof(struct dns_header)),
+					sizeof(struct dns_header), NULL),
 		"Undersized buffer was accepted");
 }
 
@@ -667,7 +667,7 @@ ZTEST(dns_sd, test_dns_sd_handle_ptr_query_announce)
 	int expected_int = sizeof(expected_rsp);
 	int actual_int =
 		dns_sd_handle_ptr_query(NULL, &nasxxxxxx, &addr, NULL, &actual_rsp[0],
-					sizeof(actual_rsp) - sizeof(struct dns_header), true);
+					sizeof(actual_rsp) - sizeof(struct dns_header), true, NULL);
 
 	zassert_true(actual_int > 0, "dns_sd_handle_ptr_query() failed (%d)", actual_int);
 
@@ -699,9 +699,9 @@ ZTEST(dns_sd, test_dns_sd_handle_service_type_enum)
 		0x74, 0x04, 0x5f, 0x74, 0x63, 0x70, 0xc0, 0x23,
 	};
 	int expected_int = sizeof(expected_rsp);
-	int actual_int =
-		dns_sd_handle_service_type_enum(&chromecast, &addr, NULL, &actual_rsp[0],
-						sizeof(actual_rsp) - sizeof(struct dns_header));
+	int actual_int = dns_sd_handle_service_type_enum(
+		&chromecast, &addr, NULL, &actual_rsp[0],
+		sizeof(actual_rsp) - sizeof(struct dns_header), NULL);
 
 	zassert_true(actual_int > 0, "dns_sd_handle_service_type_enum() failed (%d)", actual_int);
 
@@ -711,18 +711,152 @@ ZTEST(dns_sd, test_dns_sd_handle_service_type_enum)
 
 	/* show non-advertisement for uninitialized port */
 	nonconst_port = 0;
-	zassert_equal(
-		-EHOSTDOWN,
-		dns_sd_handle_service_type_enum(&nasxxxxxx_ephemeral, &addr, NULL, &actual_rsp[0],
-						sizeof(actual_rsp) - sizeof(struct dns_header)),
-		"port zero should not "
-		"produce any DNS-SD query response");
+	zassert_equal(-EHOSTDOWN,
+		      dns_sd_handle_service_type_enum(
+			      &nasxxxxxx_ephemeral, &addr, NULL, &actual_rsp[0],
+			      sizeof(actual_rsp) - sizeof(struct dns_header), NULL),
+		      "port zero should not "
+		      "produce any DNS-SD query response");
 
-	zassert_equal(
-		-EINVAL,
-		dns_sd_handle_service_type_enum(&invalid_dns_sd_record, &addr, NULL, &actual_rsp[0],
-						sizeof(actual_rsp) - sizeof(struct dns_header)),
-		"");
+	zassert_equal(-EINVAL,
+		      dns_sd_handle_service_type_enum(
+			      &invalid_dns_sd_record, &addr, NULL, &actual_rsp[0],
+			      sizeof(actual_rsp) - sizeof(struct dns_header), NULL),
+		      "");
+}
+
+/* An answer to a legacy unicast query (RFC 6762 6.7): the responder writes the
+ * question after the header, and the answer repeats it with the query's
+ * identifier, after the same records as a multicast answer, which have no cache
+ * flush bit and live at most DNS_SD_LEGACY_TTL seconds. Each expected answer is
+ * its multicast one above with the question inserted and its name pointers
+ * moved past it.
+ */
+static uint8_t legacy_rsp[512];
+
+static struct dns_sd_legacy_query write_legacy_question(const uint8_t *question, size_t len)
+{
+	memset(legacy_rsp, 0, sizeof(legacy_rsp));
+	memcpy(&legacy_rsp[sizeof(struct dns_header)], question, len);
+
+	return (struct dns_sd_legacy_query){
+		.id = 0x1234,
+		.question_len = len,
+	};
+}
+
+static void check_legacy_rsp(int actual_len, const uint8_t *expected, size_t expected_len)
+{
+	zassert_equal(actual_len, expected_len, "act: %d exp: %zu", actual_len, expected_len);
+	zassert_mem_equal(legacy_rsp, expected, expected_len, "");
+}
+
+ZTEST(dns_sd, test_dns_sd_handle_ptr_query_legacy)
+{
+	struct net_in_addr addr = {{{177, 5, 240, 13}}};
+	static const uint8_t question[] = {
+		/* _http._tcp.local, PTR */
+		0x05, 0x5f, 0x68, 0x74, 0x74, 0x70, 0x04, 0x5f, 0x74, 0x63, 0x70,
+		0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00, 0x00, 0x0c, 0x00, 0x01,
+	};
+	static const uint8_t expected_rsp[] = {
+		0x12, 0x34, 0x84, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x03, 0x05, 0x5f,
+		0x68, 0x74, 0x74, 0x70, 0x04, 0x5f, 0x74, 0x63, 0x70, 0x05, 0x6c, 0x6f, 0x63, 0x61,
+		0x6c, 0x00, 0x00, 0x0c, 0x00, 0x01, 0x05, 0x5f, 0x68, 0x74, 0x74, 0x70, 0x04, 0x5f,
+		0x74, 0x63, 0x70, 0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00, 0x00, 0x0c, 0x00, 0x01,
+		0x00, 0x00, 0x00, 0x0a, 0x00, 0x0c, 0x09, 0x4e, 0x41, 0x53, 0x58, 0x58, 0x58, 0x58,
+		0x58, 0x58, 0xc0, 0x22, 0xc0, 0x3e, 0x00, 0x10, 0x00, 0x01, 0x00, 0x00, 0x00, 0x0a,
+		0x00, 0x07, 0x06, 0x70, 0x61, 0x74, 0x68, 0x3d, 0x2f, 0xc0, 0x3e, 0x00, 0x21, 0x00,
+		0x01, 0x00, 0x00, 0x00, 0x0a, 0x00, 0x12, 0x00, 0x00, 0x00, 0x00, 0x1f, 0x90, 0x09,
+		0x4e, 0x41, 0x53, 0x58, 0x58, 0x58, 0x58, 0x58, 0x58, 0xc0, 0x2d, 0xc0, 0x6f, 0x00,
+		0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x0a, 0x00, 0x04, 0xb1, 0x05, 0xf0, 0x0d,
+	};
+	const struct dns_sd_legacy_query legacy = write_legacy_question(question, sizeof(question));
+	int actual_len = dns_sd_handle_ptr_query(NULL, &nasxxxxxx, &addr, NULL, legacy_rsp,
+						 sizeof(legacy_rsp), false, &legacy);
+
+	check_legacy_rsp(actual_len, expected_rsp, sizeof(expected_rsp));
+}
+
+ZTEST(dns_sd, test_dns_sd_handle_srv_query_legacy)
+{
+	struct net_in_addr addr = {{{177, 5, 240, 13}}};
+	static const uint8_t question[] = {
+		/* NASXXXXXX._http._tcp.local, SRV */
+		0x09, 0x4e, 0x41, 0x53, 0x58, 0x58, 0x58, 0x58, 0x58, 0x58, 0x05,
+		0x5f, 0x68, 0x74, 0x74, 0x70, 0x04, 0x5f, 0x74, 0x63, 0x70, 0x05,
+		0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00, 0x00, 0x21, 0x00, 0x01,
+	};
+	static const uint8_t expected_rsp[] = {
+		0x12, 0x34, 0x84, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x09,
+		0x4e, 0x41, 0x53, 0x58, 0x58, 0x58, 0x58, 0x58, 0x58, 0x05, 0x5f, 0x68, 0x74,
+		0x74, 0x70, 0x04, 0x5f, 0x74, 0x63, 0x70, 0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c,
+		0x00, 0x00, 0x21, 0x00, 0x01, 0x09, 0x4e, 0x41, 0x53, 0x58, 0x58, 0x58, 0x58,
+		0x58, 0x58, 0x05, 0x5f, 0x68, 0x74, 0x74, 0x70, 0x04, 0x5f, 0x74, 0x63, 0x70,
+		0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00, 0x00, 0x21, 0x00, 0x01, 0x00, 0x00,
+		0x00, 0x0a, 0x00, 0x12, 0x00, 0x00, 0x00, 0x00, 0x1f, 0x90, 0x09, 0x4e, 0x41,
+		0x53, 0x58, 0x58, 0x58, 0x58, 0x58, 0x58, 0xc0, 0x41, 0xc0, 0x58, 0x00, 0x01,
+		0x00, 0x01, 0x00, 0x00, 0x00, 0x0a, 0x00, 0x04, 0xb1, 0x05, 0xf0, 0x0d,
+	};
+	const struct dns_sd_legacy_query legacy = write_legacy_question(question, sizeof(question));
+	int actual_len = dns_sd_handle_srv_query(NULL, &nasxxxxxx, &addr, NULL, legacy_rsp,
+						 sizeof(legacy_rsp), &legacy);
+
+	check_legacy_rsp(actual_len, expected_rsp, sizeof(expected_rsp));
+}
+
+ZTEST(dns_sd, test_dns_sd_handle_txt_query_legacy)
+{
+	struct net_in_addr addr = {{{177, 5, 240, 13}}};
+	static const uint8_t question[] = {
+		/* NASXXXXXX._http._tcp.local, TXT */
+		0x09, 0x4e, 0x41, 0x53, 0x58, 0x58, 0x58, 0x58, 0x58, 0x58, 0x05,
+		0x5f, 0x68, 0x74, 0x74, 0x70, 0x04, 0x5f, 0x74, 0x63, 0x70, 0x05,
+		0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00, 0x00, 0x10, 0x00, 0x01,
+	};
+	static const uint8_t expected_rsp[] = {
+		0x12, 0x34, 0x84, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x09,
+		0x4e, 0x41, 0x53, 0x58, 0x58, 0x58, 0x58, 0x58, 0x58, 0x05, 0x5f, 0x68, 0x74,
+		0x74, 0x70, 0x04, 0x5f, 0x74, 0x63, 0x70, 0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c,
+		0x00, 0x00, 0x10, 0x00, 0x01, 0x09, 0x4e, 0x41, 0x53, 0x58, 0x58, 0x58, 0x58,
+		0x58, 0x58, 0x05, 0x5f, 0x68, 0x74, 0x74, 0x70, 0x04, 0x5f, 0x74, 0x63, 0x70,
+		0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00, 0x00, 0x10, 0x00, 0x01, 0x00, 0x00,
+		0x00, 0x0a, 0x00, 0x07, 0x06, 0x70, 0x61, 0x74, 0x68, 0x3d, 0x2f,
+	};
+	const struct dns_sd_legacy_query legacy = write_legacy_question(question, sizeof(question));
+	int actual_len = dns_sd_handle_txt_query(&nasxxxxxx, &addr, NULL, legacy_rsp,
+						 sizeof(legacy_rsp), &legacy);
+
+	check_legacy_rsp(actual_len, expected_rsp, sizeof(expected_rsp));
+}
+
+ZTEST(dns_sd, test_dns_sd_handle_service_type_enum_legacy)
+{
+	DNS_SD_REGISTER_TCP_SERVICE(chromecast_legacy, "Chromecast-abcd", "_googlecast", "local",
+				    DNS_SD_EMPTY_TXT, CONST_PORT);
+
+	struct net_in_addr addr = {{{177, 5, 240, 13}}};
+	static const uint8_t question[] = {
+		/* _services._dns-sd._udp.local, PTR */
+		0x09, 0x5f, 0x73, 0x65, 0x72, 0x76, 0x69, 0x63, 0x65, 0x73, 0x07, 0x5f,
+		0x64, 0x6e, 0x73, 0x2d, 0x73, 0x64, 0x04, 0x5f, 0x75, 0x64, 0x70, 0x05,
+		0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00, 0x00, 0x0c, 0x00, 0x01,
+	};
+	static const uint8_t expected_rsp[] = {
+		0x12, 0x34, 0x84, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x09, 0x5f,
+		0x73, 0x65, 0x72, 0x76, 0x69, 0x63, 0x65, 0x73, 0x07, 0x5f, 0x64, 0x6e, 0x73, 0x2d,
+		0x73, 0x64, 0x04, 0x5f, 0x75, 0x64, 0x70, 0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00,
+		0x00, 0x0c, 0x00, 0x01, 0x09, 0x5f, 0x73, 0x65, 0x72, 0x76, 0x69, 0x63, 0x65, 0x73,
+		0x07, 0x5f, 0x64, 0x6e, 0x73, 0x2d, 0x73, 0x64, 0x04, 0x5f, 0x75, 0x64, 0x70, 0x05,
+		0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00, 0x00, 0x0c, 0x00, 0x01, 0x00, 0x00, 0x00, 0x0a,
+		0x00, 0x13, 0x0b, 0x5f, 0x67, 0x6f, 0x6f, 0x67, 0x6c, 0x65, 0x63, 0x61, 0x73, 0x74,
+		0x04, 0x5f, 0x74, 0x63, 0x70, 0xc0, 0x45,
+	};
+	const struct dns_sd_legacy_query legacy = write_legacy_question(question, sizeof(question));
+	int actual_len = dns_sd_handle_service_type_enum(&chromecast_legacy, &addr, NULL,
+							 legacy_rsp, sizeof(legacy_rsp), &legacy);
+
+	check_legacy_rsp(actual_len, expected_rsp, sizeof(expected_rsp));
 }
 
 /** Test @ref dns_sd_rec_match */

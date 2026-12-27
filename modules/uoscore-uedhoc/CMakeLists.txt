@@ -20,6 +20,7 @@ if(CONFIG_UOSCORE OR CONFIG_UEDHOC)
 
   zephyr_library_sources(
     ${UOSCORE_UEDHOC_SRC_DIR}/common/byte_array.c
+    ${UOSCORE_UEDHOC_SRC_DIR}/common/crypto_p256.c
     ${UOSCORE_UEDHOC_SRC_DIR}/common/crypto_wrapper.c
     ${UOSCORE_UEDHOC_SRC_DIR}/common/memcpy_s.c
     ${UOSCORE_UEDHOC_SRC_DIR}/common/print_util.c
@@ -91,6 +92,7 @@ if(CONFIG_UOSCORE OR CONFIG_UEDHOC)
       ${UOSCORE_UEDHOC_SRC_DIR}/edhoc/edhoc_cose.c
       ${UOSCORE_UEDHOC_SRC_DIR}/edhoc/edhoc_exporter.c
       ${UOSCORE_UEDHOC_SRC_DIR}/edhoc/edhoc_method_type.c
+      ${UOSCORE_UEDHOC_SRC_DIR}/edhoc/error_message.c
       ${UOSCORE_UEDHOC_SRC_DIR}/edhoc/hkdf_info.c
       ${UOSCORE_UEDHOC_SRC_DIR}/edhoc/initiator.c
       ${UOSCORE_UEDHOC_SRC_DIR}/edhoc/int_encode_decode.c
@@ -111,8 +113,6 @@ if(CONFIG_UOSCORE OR CONFIG_UEDHOC)
       ${UOSCORE_UEDHOC_SRC_DIR}/cbor/edhoc_decode_message_1.c
       ${UOSCORE_UEDHOC_SRC_DIR}/cbor/edhoc_decode_message_2.c
       ${UOSCORE_UEDHOC_SRC_DIR}/cbor/edhoc_decode_message_3.c
-      ${UOSCORE_UEDHOC_SRC_DIR}/cbor/edhoc_decode_plaintext2.c
-      ${UOSCORE_UEDHOC_SRC_DIR}/cbor/edhoc_decode_plaintext3.c
       ${UOSCORE_UEDHOC_SRC_DIR}/cbor/edhoc_encode_bstr_type.c
       ${UOSCORE_UEDHOC_SRC_DIR}/cbor/edhoc_encode_data_2.c
       ${UOSCORE_UEDHOC_SRC_DIR}/cbor/edhoc_encode_enc_structure.c

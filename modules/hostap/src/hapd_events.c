@@ -6,6 +6,7 @@
 
 #include "includes.h"
 #include "common.h"
+#include "common/ieee802_11_common.h"
 #include "ap/sta_info.h"
 #include "ap/ieee802_11.h"
 #include "ap/hostapd.h"
@@ -17,7 +18,11 @@
 static enum wifi_link_mode hapd_get_sta_link_mode(struct hostapd_iface *iface,
 						  struct sta_info *sta)
 {
-	if (sta->flags & WLAN_STA_HE) {
+	if (sta->flags & WLAN_STA_EHT) {
+		return WIFI_7;
+	} else if ((sta->flags & WLAN_STA_HE) && is_6ghz_freq(iface->freq)) {
+		return WIFI_6E;
+	} else if (sta->flags & WLAN_STA_HE) {
 		return WIFI_6;
 	} else if (sta->flags & WLAN_STA_VHT) {
 		return WIFI_5;

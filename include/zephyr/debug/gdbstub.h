@@ -19,6 +19,8 @@
 #define GDB_MEM_REGION_NO_ACCESS            0UL
 #define GDB_MEM_REGION_READ                 BIT(0)
 #define GDB_MEM_REGION_WRITE                BIT(1)
+/** Executable memory region, reported to LLDB by qMemoryRegionInfo */
+#define GDB_MEM_REGION_EXEC                 BIT(2)
 
 #define GDB_MEM_REGION_RO \
 	(GDB_MEM_REGION_READ)
@@ -31,7 +33,7 @@ struct gdb_mem_region {
 	/** Start address of a memory region */
 	uintptr_t start;
 
-	/** End address of a memory region */
+	/** Last address of a memory region, inclusive */
 	uintptr_t end;
 
 	/** Memory region attributes */

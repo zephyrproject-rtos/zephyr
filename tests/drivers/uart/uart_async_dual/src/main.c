@@ -601,11 +601,12 @@ static void var_packet(uint32_t baudrate, enum test_tx_mode tx_mode,
 	(void)uart_rx_disable(rx_dev);
 
 	/* Flush all TX data that may be already started. */
-	k_msleep(10);
+	k_msleep(5);
 	(void)uart_rx_enable(rx_dev, rx_data.buf, sizeof(rx_data.buf), rx_data.timeout);
-	k_msleep(10);
+	/* At least the time needed to receive 255 bytes at 115200. */
+	k_msleep(25);
 	(void)uart_rx_disable(rx_dev);
-	k_msleep(10);
+	k_msleep(5);
 
 	TC_PRINT("Received %d bytes for %d ms, CPU load:%d.%d\n",
 		 rx_data.rx_cnt, CONFIG_UART_ASYNC_DUAL_TEST_TIMEOUT, load / 10, load % 10);

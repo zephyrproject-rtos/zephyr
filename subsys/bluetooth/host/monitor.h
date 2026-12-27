@@ -79,35 +79,6 @@ struct bt_monitor_user_logging {
 	uint8_t  ident_len;
 } __packed;
 
-enum bt_monitor_dir {
-	BT_MONITOR_TX,
-	BT_MONITOR_RX,
-};
-
-static inline uint8_t bt_monitor_opcode(uint8_t type, enum bt_monitor_dir dir)
-{
-	switch (type) {
-	case BT_HCI_H4_CMD:
-		return BT_MONITOR_COMMAND_PKT;
-	case BT_HCI_H4_EVT:
-		return BT_MONITOR_EVENT_PKT;
-	case BT_HCI_H4_ACL:
-		if (dir == BT_MONITOR_TX) {
-			return BT_MONITOR_ACL_TX_PKT;
-		} else {
-			return BT_MONITOR_ACL_RX_PKT;
-		}
-	case BT_HCI_H4_ISO:
-		if (dir == BT_MONITOR_TX) {
-			return BT_MONITOR_ISO_TX_PKT;
-		} else {
-			return BT_MONITOR_ISO_RX_PKT;
-		}
-	default:
-		return BT_MONITOR_NOP;
-	}
-}
-
 /* TODO: Remove guard and replace with IS_ENABLED(CONFIG_BT_MONITOR) */
 #if defined(CONFIG_BT_MONITOR)
 

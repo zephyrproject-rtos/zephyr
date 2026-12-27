@@ -13,13 +13,16 @@ LOG_MODULE_REGISTER(snmp_sample, LOG_LEVEL_INF);
 #include <zephyr/net/net_ip.h>
 #include <zephyr/net/snmp.h>
 #include <zephyr/net/socket.h>
+#include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/util.h>
 
-/* The sample's objects live under the experimental subtree of RFC 2578. An
- * application places its objects under its own enterprise number, registered
- * with IANA: 1.3.6.1.4.1.<enterprise>.
+/* The sample's objects live below its product identifier in the subtree of
+ * CONFIG_SNMP_ENTERPRISE_NUMBER. The sample uses 32473, which RFC 5612
+ * reserves for documentation; an application uses the enterprise number IANA
+ * assigned to its vendor.
  */
-#define SAMPLE_BASE          1, 3, 6, 1, 3, 9
+#define SAMPLE_ENTERPRISE    1, 3, 6, 1, 4, 1, CONFIG_SNMP_ENTERPRISE_NUMBER
+#define SAMPLE_BASE          SAMPLE_ENTERPRISE, 1
 #define SAMPLE_NOTIFICATIONS SAMPLE_BASE, 0
 #define SAMPLE_OBJECTS       SAMPLE_BASE, 1
 #define SAMPLE_CAPABILITIES  SAMPLE_BASE, 2
@@ -131,6 +134,40 @@ static int add_notification_receiver(void)
 	return snmp_agent_add_notification_target(&target);
 }
 
+/* Start the agent. Its engine identifier is derived from the enterprise
+ * number and the device identifier of hwinfo; on a board whose hwinfo driver
+ * has none, the sample assigns one of its own.
+ */
+static int start_agent(void)
+{
+	static const char text[] = "snmp-agent-sample";
+	uint8_t engine_id[5 + sizeof(text) - 1];
+	int ret;
+
+	ret = snmp_agent_start();
+	if (ret != -ENODATA) {
+		return ret;
+	}
+
+	LOG_INF("No device ID, assigning the engine ID");
+
+	/* The SnmpEngineID format of RFC 3411: four octets with the enterprise
+	 * number in network byte order and its first bit set, which marks this
+	 * format, then the format octet, 4 for administratively assigned text,
+	 * and the text without its NUL terminator.
+	 */
+	sys_put_be32(0x80000000U | (uint32_t)CONFIG_SNMP_ENTERPRISE_NUMBER, engine_id);
+	engine_id[4] = 4;
+	memcpy(&engine_id[5], text, sizeof(text) - 1);
+
+	ret = snmp_agent_set_engine_id(engine_id, sizeof(engine_id));
+	if (ret != 0) {
+		return ret;
+	}
+
+	return snmp_agent_start();
+}
+
 int main(void)
 {
 	/* Reported as sysObjectID */
@@ -162,7 +199,7 @@ int main(void)
 		return 0;
 	}
 
-	ret = snmp_agent_start();
+	ret = start_agent();
 	if (ret != 0) {
 		LOG_ERR("Cannot start the SNMP agent (%d)", ret);
 		return 0;

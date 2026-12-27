@@ -1,0 +1,14 @@
+identifier: apard32690/max32690/m4/esp_hosted
+name: apard32690 m4 esp_hosted
+vendor: adi
+type: mcu
+arch: arm
+toolchain:
+  - zephyr
+  - gnuarmemb
+supported:
+  - gpio
+  - serial
+  - netif:wifi
+ram: 128
+flash: 3072

@@ -185,10 +185,57 @@ static inline void wait_for_thread_to_switch_out(struct k_thread *thread)
 	arch_irq_unlock(key);
 }
 
+static inline uint8_t cpuhold_curr_cpu_id(void)
+{
+	unsigned int key = arch_irq_lock();
+	uint8_t id = arch_curr_cpu()->id;
+
+	arch_irq_unlock(key);
+	return id;
+}
+
+static void cpu_hold(void *arg1, void *arg2, void *arg3);
+
+static void cpuhold_spawn(int slot, struct k_thread *parent, unsigned int idx, unsigned int cpu)
+{
+#ifdef CONFIG_SCHED_CPU_MASK
+	/* Pin before the thread can run: with a restrictive default mask
+	 * (e.g. CONFIG_SCHED_CPU_MASK_PIN_ONLY) a thread  created ready
+	 * would only ever be eligible for CPU 0.
+	 */
+	k_timeout_t delay = K_FOREVER;
+#else
+	k_timeout_t delay = K_NO_WAIT;
+
+	ARG_UNUSED(cpu);
+#endif
+
+	cpuhold_pool_items[slot].used = true;
+
+	k_tid_t tid = k_thread_create(&cpuhold_pool_items[slot].thread, cpuhold_stacks[slot],
+				      CPUHOLD_STACK_SZ, cpu_hold, parent, (void *)(uintptr_t)idx,
+				      NULL, K_HIGHEST_THREAD_PRIO, 0, delay);
+
+#ifdef CONFIG_SCHED_CPU_MASK
+	int ret = k_thread_cpu_pin(tid, cpu);
+
+	__ASSERT_NO_MSG(ret == 0);
+	ARG_UNUSED(ret);
+
+	k_thread_start(tid);
+#else
+	ARG_UNUSED(tid);
+#endif
+}
+
 /* "Holds" a CPU for use with the "1cpu" test cases.  Note that we
  * can't use tools like the cpumask feature because we have tests that
  * may need to control that configuration themselves.  We do this at
- * the lowest level, but locking interrupts directly and spinning.
+ * the lowest level by locking interrupts directly and spinning.
+ *
+ * With CONFIG_SCHED_CPU_MASK the hold threads, which only ztest owns,
+ * are pinned to their CPU so that they can start there; no other
+ * thread's mask is changed.
  */
 static void cpu_hold(void *arg1, void *arg2, void *arg3)
 {
@@ -197,7 +244,10 @@ static void cpu_hold(void *arg1, void *arg2, void *arg3)
 
 	ARG_UNUSED(arg3);
 
-	if (arch_proc_id() == 0) {
+	/* With CPU masks every hold thread is pinned to its own CPU other
+	 * than 0 and can never start on CPU 0, so no respawn is needed.
+	 */
+	if (!IS_ENABLED(CONFIG_SCHED_CPU_MASK) && cpuhold_curr_cpu_id() == 0U) {
 		int i;
 
 		i = find_unused_thread();
@@ -206,10 +256,7 @@ static void cpu_hold(void *arg1, void *arg2, void *arg3)
 
 		cpuhold_spawned = false;
 
-		cpuhold_pool_items[i].used = true;
-		k_thread_create(&cpuhold_pool_items[i].thread, cpuhold_stacks[i], CPUHOLD_STACK_SZ,
-				cpu_hold, k_current_get(), (void *)(uintptr_t)idx, NULL,
-				K_HIGHEST_THREAD_PRIO, 0, K_NO_WAIT);
+		cpuhold_spawn(i, k_current_get(), idx, idx + 1);
 
 		/*
 		 * Busy-wait until we know the spawned thread is running to
@@ -288,10 +335,7 @@ void z_impl_z_test_1cpu_start(void)
 
 		__ASSERT_NO_MSG(j != -1);
 
-		cpuhold_pool_items[j].used = true;
-		k_thread_create(&cpuhold_pool_items[j].thread, cpuhold_stacks[j], CPUHOLD_STACK_SZ,
-				cpu_hold, NULL, (void *)(uintptr_t)i, NULL, K_HIGHEST_THREAD_PRIO,
-				0, K_NO_WAIT);
+		cpuhold_spawn(j, NULL, i, i + 1);
 		k_sem_take(&cpuhold_sem, K_FOREVER);
 	}
 #endif
@@ -745,10 +789,12 @@ static int run_test(struct ztest_suite_node *suite, struct ztest_unit_test *test
 	}
 
 	__ztest_set_test_phase(TEST_PHASE_AFTER);
-	if (suite->after != NULL) {
-		suite->after(data);
+	if (test_result != ZTEST_RESULT_SUITE_FAIL) {
+		if (suite->after != NULL) {
+			suite->after(data);
+		}
+		run_test_rules(/*is_before=*/false, test, data);
 	}
-	run_test_rules(/*is_before=*/false, test, data);
 
 	get_test_duration_ms();
 	if (tc_spend_time > test->stats->duration_worst_ms) {
@@ -1063,6 +1109,7 @@ static void __ztest_show_suite_summary_oneline(struct ztest_suite_node *suite)
 	int expanded_pass = 0, expanded_passrate = 0;
 	int passrate_major = 0, passrate_minor = 0, passrate_tail = 0;
 	int suite_result = TC_PASS;
+	const char *result_str;
 
 	struct ztest_unit_test *test = NULL;
 	unsigned int suite_duration_worst_ms = 0;
@@ -1100,9 +1147,10 @@ static void __ztest_show_suite_summary_oneline(struct ztest_suite_node *suite)
 		}
 	}
 
+	result_str = TC_RESULT_TO_STR(suite_result);
 	TC_SUMMARY_PRINT("SUITE %s - %3d.%02d%% [%s]: pass = %d, fail = %d, "
 			 "skip = %d, total = %d duration = %u.%03u seconds\n",
-			 TC_RESULT_TO_STR(suite_result), passrate_major, passrate_minor,
+			 result_str, passrate_major, passrate_minor,
 			 suite->name, distinct_pass, distinct_fail, distinct_skip, distinct_total,
 			 suite_duration_worst_ms / 1000, suite_duration_worst_ms % 1000);
 	log_flush();
@@ -1112,6 +1160,7 @@ static void __ztest_show_suite_summary_verbose(struct ztest_suite_node *suite)
 {
 	struct ztest_unit_test *test = NULL;
 	int tc_result = TC_PASS;
+	const char *result_str;
 	int flush_frequency = 0;
 
 	if (IS_ENABLED(CONFIG_ZTEST_VERBOSE_SUMMARY) == 0) {
@@ -1132,17 +1181,18 @@ static void __ztest_show_suite_summary_verbose(struct ztest_suite_node *suite)
 			tc_result = TC_FLAKY;
 		}
 
+		result_str = TC_RESULT_TO_STR(tc_result);
 		if (tc_result == TC_FLAKY) {
 			TC_SUMMARY_PRINT(
 				" - %s - [%s.%s] - (Failed %d of %d attempts)"
 				" - duration = %u.%03u seconds\n",
-				TC_RESULT_TO_STR(tc_result), test->test_suite_name, test->name,
+				result_str, test->test_suite_name, test->name,
 				test->stats->run_count - test->stats->pass_count,
 				test->stats->run_count, test->stats->duration_worst_ms / 1000,
 				test->stats->duration_worst_ms % 1000);
 		} else {
 			TC_SUMMARY_PRINT(" - %s - [%s.%s] duration = %u.%03u seconds\n",
-					 TC_RESULT_TO_STR(tc_result), test->test_suite_name,
+					 result_str, test->test_suite_name,
 					 test->name, test->stats->duration_worst_ms / 1000,
 					 test->stats->duration_worst_ms % 1000);
 		}

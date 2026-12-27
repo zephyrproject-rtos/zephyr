@@ -6,6 +6,7 @@
 
 #include <zephyr/ztest.h>
 #include <errno.h>
+#include <string.h>
 #include <zephyr/device.h>
 #include <zephyr/kernel.h>
 #include <zephyr/fs/fs.h>
@@ -293,6 +294,62 @@ LLEXT_LOAD_UNLOAD(hello_world,
 	.kernel_only = true
 )
 
+/* The ET_DYN image loader leaves the file buffer untouched, so it can be loaded twice. */
+#if defined(CONFIG_LLEXT_TYPE_ELF_SHAREDLIB) && defined(CONFIG_ARCH_HAS_LLEXT_ET_DYN)
+ZTEST(llext, test_sharedlib_load_twice)
+{
+	const struct llext_test test_case = {
+		.name = "hello_world",
+		.buf = hello_world_ext,
+		.buf_len = sizeof(hello_world_ext),
+		.kernel_only = true,
+	};
+
+	load_call_unload(&test_case);
+	load_call_unload(&test_case);
+}
+#endif
+
+ZTEST(llext, test_reject_malformed_elf)
+{
+	static uint8_t bad_magic[64];
+	struct llext_buf_loader bad_loader = LLEXT_BUF_LOADER(bad_magic, sizeof(bad_magic));
+	struct llext *ext = NULL;
+	int res;
+
+	memcpy(bad_magic, "NOPE", 4);
+	res = llext_load(&bad_loader.loader, "bad-magic", &ext, NULL);
+	zassert_equal(res, -ENOEXEC, "malformed ELF magic should fail, got %d", res);
+	zassert_is_null(ext, "failed load must not publish an extension");
+
+	/* Valid header for this target, but ET_EXEC (unsupported). */
+	static elf_ehdr_t exec_elf;
+
+	memcpy(&exec_elf, hello_world_ext, sizeof(exec_elf));
+	exec_elf.e_type = ET_EXEC;
+
+	struct llext_buf_loader exec_loader =
+		LLEXT_BUF_LOADER((const uint8_t *)&exec_elf, sizeof(exec_elf));
+
+	ext = NULL;
+	res = llext_load(&exec_loader.loader, "et-exec", &ext, NULL);
+	zassert_true(res < 0, "ET_EXEC should be rejected, got %d", res);
+	zassert_is_null(ext, "rejected image must not stay loaded");
+
+	if (IS_ENABLED(CONFIG_ARCH_HAS_LLEXT_ET_DYN)) {
+		/* Only the ELF type selected by LLEXT_TYPE is accepted. */
+		exec_elf.e_type = IS_ENABLED(CONFIG_LLEXT_TYPE_ELF_SHAREDLIB) ? ET_REL : ET_DYN;
+
+		struct llext_buf_loader type_loader =
+			LLEXT_BUF_LOADER((const uint8_t *)&exec_elf, sizeof(exec_elf));
+
+		ext = NULL;
+		res = llext_load(&type_loader.loader, "wrong-type", &ext, NULL);
+		zassert_equal(res, -ENOEXEC, "unselected ELF type should fail, got %d", res);
+		zassert_is_null(ext, "rejected image must not stay loaded");
+	}
+}
+
 /* When compiled with CCAC, init_fini's sections are unfixably out of order */
 #if !defined(CONFIG_LLEXT_TYPE_ELF_SHAREDLIB) && !defined(__CCAC__)
 static LLEXT_CONST uint8_t init_fini_ext[] LLEXT_SECT ELF_ALIGN = {
@@ -349,7 +406,8 @@ static LLEXT_CONST uint8_t align_ext[] LLEXT_SECT ELF_ALIGN = {
 };
 LLEXT_LOAD_UNLOAD(align)
 
-#if defined(CONFIG_ARM64) && defined(CONFIG_THREAD_LOCAL_STORAGE)
+#if defined(CONFIG_ARM64) && defined(CONFIG_THREAD_LOCAL_STORAGE) && \
+	!defined(CONFIG_LLEXT_TYPE_ELF_SHAREDLIB)
 /*
  * TLS local-exec relocation test (arm64). The extension (tls_ext.c) reads and
  * writes the thread-local errno through R_AARCH64_TLSLE_ADD_TPREL_* relocations.
@@ -576,14 +634,15 @@ static LLEXT_CONST uint8_t multi_file_ext[] LLEXT_SECT ELF_ALIGN = {
 };
 LLEXT_LOAD_UNLOAD(multi_file)
 
-#if defined(CONFIG_RISCV) && defined(CONFIG_RISCV_ISA_EXT_C)
+#if !defined(CONFIG_LLEXT_TYPE_ELF_SHAREDLIB) && defined(CONFIG_RISCV) && \
+	defined(CONFIG_RISCV_ISA_EXT_C)
 static LLEXT_CONST uint8_t riscv_edge_case_cb_type_ext[] ELF_ALIGN = {
 	#include "riscv_edge_case_cb_type.inc"
 };
 LLEXT_LOAD_UNLOAD(riscv_edge_case_cb_type)
 #endif /* CONFIG_RISCV && CONFIG_RISCV_ISA_EXT_C */
 
-#if defined(CONFIG_RISCV)
+#if !defined(CONFIG_LLEXT_TYPE_ELF_SHAREDLIB) && defined(CONFIG_RISCV)
 static LLEXT_CONST uint8_t riscv_edge_case_non_paired_hi20_lo12_ext[] ELF_ALIGN = {
 	#include "riscv_edge_case_non_paired_hi20_lo12.inc"
 };
@@ -620,7 +679,7 @@ ZTEST(llext, test_inter_ext)
 	struct llext_loader *loader_dependent = &buf_loader_dependent.loader;
 	const struct llext_load_param ldr_parm = LLEXT_LOAD_PARAM_DEFAULT;
 	struct llext *ext_dependency = NULL, *ext_dependent = NULL;
-	int ret = llext_load(loader_dependency, "inter_ext_dependency", &ext_dependency, &ldr_parm);
+	int ret = llext_load(loader_dependency, "inter_ext_dep", &ext_dependency, &ldr_parm);
 
 	zassert_ok(ret, "dependency load should succeed");
 
@@ -631,10 +690,13 @@ ZTEST(llext, test_inter_ext)
 	int (*test_entry_fn)() = llext_find_sym(&ext_dependent->exp_tab, "test_entry");
 
 	zassert_not_null(test_entry_fn, "test_entry should be an exported symbol");
+
+	/* The dependent holds a reference that keeps the dependency loaded */
+	zassert_equal(llext_unload(&ext_dependency), 1, "dependent should hold a reference");
 	test_entry_fn();
 
-	llext_unload(&ext_dependent);
-	llext_unload(&ext_dependency);
+	zassert_equal(llext_unload(&ext_dependent), 0, "dependent should be unloaded");
+	zassert_is_null(llext_by_name("inter_ext_dep"), "dependency should be unloaded");
 }
 #endif
 

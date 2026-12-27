@@ -14,6 +14,7 @@
 #include <zephyr/bluetooth/addr.h>
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/buf.h>
+#include <zephyr/bluetooth/classic/sco.h>
 #include <zephyr/bluetooth/conn.h>
 #include <zephyr/bluetooth/hci.h>
 #include <zephyr/bluetooth/hci_types.h>
@@ -27,6 +28,8 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/ztest.h>
 
+#include "host/conn_internal.h"
+#include "host/hci_core.h"
 #include "host/classic/sco_internal.h"
 
 #define DT_DRV_COMPAT zephyr_bt_hci_test
@@ -37,8 +40,10 @@
 #define GENERIC_RP_SIZE 64U
 
 #define CONN_HANDLE 0x0001U
+#define SCO_HANDLE  0x0002U
 #define ACL_MAX_LEN 255U
 #define ACL_PKTS    4U
+#define SCO_PKTS    2U
 
 /* More than any test waits for */
 #define SENT_CMDS_MAX 8U
@@ -90,6 +95,16 @@ static atomic_t is_io_capa_req_open;
 
 static K_SEM_DEFINE(pairing_failed_sem, 0, 1);
 static enum bt_security_err pairing_failed_reason;
+
+#if defined(CONFIG_BT_VOICE_OVER_HCI)
+static K_SEM_DEFINE(sco_sent_sem, 0, 2);
+static K_SEM_DEFINE(sco_disconnected_sem, 0, 1);
+static atomic_t sco_disconnect_during_send;
+static atomic_t sco_flow_control_supported;
+static struct bt_sco_stream sco_stream;
+NET_BUF_POOL_FIXED_DEFINE(sco_tx_pool, 1, BT_SCO_SDU_SIZE(1), CONFIG_BT_CONN_TX_USER_DATA_SIZE,
+			  NULL);
+#endif
 
 static void evt_send(struct net_buf *buf)
 {
@@ -210,8 +225,22 @@ static void read_buffer_size(const uint8_t *params, struct sent_cmd *sent)
 	rp.status = BT_HCI_ERR_SUCCESS;
 	rp.acl_max_len = sys_cpu_to_le16(ACL_MAX_LEN);
 	rp.acl_max_num = sys_cpu_to_le16(ACL_PKTS);
+	rp.sco_max_len = 48U;
+	rp.sco_max_num = sys_cpu_to_le16(SCO_PKTS);
 	cmd_complete(sent->opcode, &rp, sizeof(rp));
 }
+
+#if defined(CONFIG_BT_VOICE_OVER_HCI)
+static void write_sync_flow_enable(const uint8_t *params, struct sent_cmd *sent)
+{
+	const uint8_t status = atomic_get(&sco_flow_control_supported) ?
+			       BT_HCI_ERR_SUCCESS : BT_HCI_ERR_UNKNOWN_CMD;
+
+	ARG_UNUSED(params);
+
+	cmd_complete(sent->opcode, &status, sizeof(status));
+}
+#endif
 
 /* The commands that the controller answers with a Command Status event, and
  * for which the test sends the events that follow if it needs them.
@@ -264,21 +293,26 @@ static void io_capa_neg_reply(const uint8_t *params, struct sent_cmd *sent)
 	}
 }
 
-static void disconnect(const uint8_t *params, struct sent_cmd *sent)
+static void disconnect_complete(uint16_t handle, uint8_t reason)
 {
-	const struct bt_hci_cp_disconnect *cp = (const void *)params;
 	struct bt_hci_evt_disconn_complete *evt;
 	struct net_buf *buf;
-
-	sent->reason = cp->reason;
-	cmd_status(sent->opcode, BT_HCI_ERR_SUCCESS);
 
 	buf = evt_create(BT_HCI_EVT_DISCONN_COMPLETE, sizeof(*evt));
 	evt = net_buf_add(buf, sizeof(*evt));
 	evt->status = BT_HCI_ERR_SUCCESS;
-	evt->handle = cp->handle;
-	evt->reason = BT_HCI_ERR_LOCALHOST_TERM_CONN;
+	evt->handle = sys_cpu_to_le16(handle);
+	evt->reason = reason;
 	evt_send(buf);
+}
+
+static void disconnect(const uint8_t *params, struct sent_cmd *sent)
+{
+	const struct bt_hci_cp_disconnect *cp = (const void *)params;
+
+	sent->reason = cp->reason;
+	cmd_status(sent->opcode, BT_HCI_ERR_SUCCESS);
+	disconnect_complete(sys_le16_to_cpu(cp->handle), BT_HCI_ERR_LOCALHOST_TERM_CONN);
 }
 
 static void cmd_handle(struct net_buf *buf)
@@ -295,6 +329,9 @@ static void cmd_handle(struct net_buf *buf)
 		{ BT_HCI_OP_IO_CAPABILITY_REPLY, io_capa_reply },
 		{ BT_HCI_OP_IO_CAPABILITY_NEG_REPLY, io_capa_neg_reply },
 		{ BT_HCI_OP_DISCONNECT, disconnect },
+#if defined(CONFIG_BT_VOICE_OVER_HCI)
+		{ BT_HCI_OP_WRITE_SYNC_FLOW_ENABLE, write_sync_flow_enable },
+#endif
 	};
 	void (*handler)(const uint8_t *params, struct sent_cmd *sent) = generic_success;
 	const struct bt_hci_cmd_hdr *hdr = net_buf_pull_mem(buf, sizeof(*hdr));
@@ -336,14 +373,22 @@ static int driver_close(const struct device *dev)
 
 static int driver_send(const struct device *dev, struct net_buf *buf)
 {
+	uint8_t type = net_buf_pull_u8(buf);
+
 	ARG_UNUSED(dev);
 
 	/* ACL data is taken, but its completion is never reported */
-	if (net_buf_pull_u8(buf) == BT_HCI_H4_CMD) {
+	if (type == BT_HCI_H4_CMD) {
 		cmd_handle(buf);
 	}
 
 	net_buf_unref(buf);
+
+#if defined(CONFIG_BT_VOICE_OVER_HCI)
+	if (type == BT_HCI_H4_SCO && atomic_cas(&sco_disconnect_during_send, 1, 0)) {
+		disconnect_complete(SCO_HANDLE, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+	}
+#endif
 
 	return 0;
 }
@@ -536,6 +581,129 @@ static void after(void *f)
 }
 
 ZTEST_SUITE(br_reject, NULL, setup, before, after, NULL);
+
+#if defined(CONFIG_BT_VOICE_OVER_HCI)
+static void sco_sent(struct bt_sco_stream *stream)
+{
+	ARG_UNUSED(stream);
+	k_sem_give(&sco_sent_sem);
+}
+
+static void sco_disconnected(struct bt_sco_chan *chan, uint8_t reason)
+{
+	ARG_UNUSED(chan);
+	zassert_equal(reason, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+	k_sem_give(&sco_disconnected_sem);
+}
+
+static void send_sco_packet(void)
+{
+	struct net_buf *buf = net_buf_alloc_fixed(&sco_tx_pool, HOST_TIMEOUT);
+
+	zassert_not_null(buf);
+	net_buf_reserve(buf, BT_SCO_CHAN_SEND_RESERVE);
+	net_buf_add_u8(buf, 0U);
+	zassert_ok(bt_sco_stream_send(&sco_stream, buf));
+}
+
+static void sco_tx_disconnect_during_send(struct br_reject_fixture *fixture, bool flow_control)
+{
+	static const struct bt_sco_stream_ops stream_ops = {
+		.sent = sco_sent,
+	};
+	static const struct bt_sco_chan_ops chan_ops = {
+		.disconnected = sco_disconnected,
+	};
+	static struct bt_sco_chan chan = {
+		.ops = &chan_ops,
+		.state = BT_SCO_STATE_CONNECTING,
+	};
+	struct bt_conn *sco;
+	struct k_sem *credits;
+
+	zassert_equal(bt_dev.br.sco_h2c_fc_enabled, flow_control);
+	connect(fixture);
+	sco = bt_conn_add_sco(&peer, BT_HCI_SCO);
+	zassert_not_null(sco);
+	sco->handle = SCO_HANDLE;
+	sco->sco.chan = &chan;
+	chan.sco = sco;
+	bt_conn_set_state(sco, BT_CONN_CONNECTED);
+	zassert_ok(bt_sco_stream_cb_register(&sco_stream, &stream_ops));
+	zassert_ok(bt_sco_stream_connect(sco, &sco_stream));
+	credits = bt_conn_get_pkts(sco);
+
+	if (!flow_control) {
+		send_sco_packet();
+		zassert_ok(k_sem_take(&sco_sent_sem, HOST_TIMEOUT), "No software TX completion");
+		zassert_equal(k_sem_count_get(credits), SCO_PKTS);
+	}
+
+	/* Keep one credit in reserve so a duplicate return cannot be hidden
+	 * by the semaphore limit.
+	 */
+	zassert_ok(k_sem_take(credits, K_NO_WAIT), "Could not reserve a SCO credit");
+	atomic_set(&sco_disconnect_during_send, 1);
+	send_sco_packet();
+	zassert_ok(k_sem_take(&sco_disconnected_sem, HOST_TIMEOUT), "Missing SCO disconnection");
+	zassert_equal(k_sem_count_get(credits), SCO_PKTS - 1U,
+		      "Disconnect must return exactly one SCO credit");
+	zassert_equal(atomic_get(&sco->in_ll), 0, "SCO TX still pending after disconnect");
+	k_sem_give(credits);
+	zassert_equal(k_sem_count_get(&sco_sent_sem), 0U, "Disconnected TX completed as sent");
+	zassert_ok(bt_sco_stream_disconnect(&sco_stream));
+	zassert_ok(bt_sco_stream_cb_unregister(&sco_stream));
+	bt_conn_unref(sco);
+}
+
+static ZTEST_F(br_reject, test_sco_tx_disconnect_during_send)
+{
+	sco_tx_disconnect_during_send(fixture, false);
+}
+
+static ZTEST_F(br_reject, test_sco_tx_disconnect_with_flow_control)
+{
+	int err;
+
+	atomic_clear(&is_recording);
+	zassert_ok(bt_disable());
+	atomic_set(&sco_flow_control_supported, 1);
+	err = bt_enable(NULL);
+	atomic_clear(&sco_flow_control_supported);
+	zassert_ok(err);
+	atomic_set(&is_recording, 1);
+	sco_tx_disconnect_during_send(fixture, true);
+}
+
+static ZTEST_F(br_reject, test_sco_stream_callbacks_while_bound)
+{
+	static const struct bt_sco_stream_ops ops;
+	static const struct bt_sco_stream_ops replacement;
+	struct bt_sco_chan chan = { .state = BT_SCO_STATE_CONNECTING };
+	struct bt_sco_stream stream = { 0 };
+	struct bt_conn *sco;
+
+	connect(fixture);
+	sco = bt_conn_add_sco(&peer, BT_HCI_SCO);
+	zassert_not_null(sco);
+	sco->handle = SCO_HANDLE;
+	sco->sco.chan = &chan;
+	chan.sco = sco;
+	bt_conn_set_state(sco, BT_CONN_CONNECTED);
+
+	zassert_ok(bt_sco_stream_cb_register(&stream, &ops));
+	zassert_ok(bt_sco_stream_connect(sco, &stream));
+	zassert_equal(bt_sco_stream_cb_register(&stream, &replacement), -EBUSY);
+	zassert_equal(bt_sco_stream_cb_unregister(&stream), -EBUSY);
+	zassert_equal_ptr(stream.ops, &ops);
+
+	bt_conn_set_state(sco, BT_CONN_DISCONNECT_COMPLETE);
+	bt_conn_set_state(sco, BT_CONN_DISCONNECTED);
+	zassert_ok(bt_sco_stream_disconnect(&stream));
+	zassert_ok(bt_sco_stream_cb_unregister(&stream));
+	bt_conn_unref(sco);
+}
+#endif
 
 /* A request on a link below the level that the SCO server requires gets the
  * reject command for synchronous links, with the reason of that check.

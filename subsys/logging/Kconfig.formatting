@@ -126,7 +126,9 @@ config LOG_CORE_ID_PREFIX
 	help
 	  Enable support for prefixing log message with core/processor ID.
 	  This is useful for multicore systems to identify which CPU core
-	  generated each log message.
+	  generated each log message. On SMP systems, the logical CPU ID is
+	  recorded; on non-SMP systems, the low 8 bits of arch_proc_id() are
+	  used.
 
 config LOG_CUSTOM_FORMAT_SUPPORT
 	bool "Custom format support"

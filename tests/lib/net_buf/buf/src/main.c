@@ -1415,6 +1415,25 @@ static ZTEST(net_buf_tests, test_net_buf_take_plain)
 	zassert_equal(destroy_called, 1, "Incorrect destroy callback count");
 }
 
+static ZTEST(net_buf_tests, test_net_buf_to_simple)
+{
+	static const uint8_t data[] = {0x01, 0x02, 0x03};
+	struct net_buf_simple *simple;
+	struct net_buf *buf;
+
+	buf = net_buf_alloc_len(&bufs_pool, sizeof(data), K_NO_WAIT);
+	zassert_not_null(buf, "Failed to get buffer");
+
+	(void)net_buf_add_mem(buf, data, sizeof(data));
+	simple = net_buf_to_simple(buf);
+
+	zexpect_equal(net_buf_simple_pull_u8(simple), data[0], "Wrong first byte");
+	zexpect_equal(net_buf_pull_u8(buf), data[1], "Pull through the simple buffer not seen");
+	zexpect_equal(simple->len, 1U, "Pull through the buffer not seen");
+
+	net_buf_unref(buf);
+}
+
 ZTEST(net_buf_tests, test_net_buf_drop)
 {
 	struct net_buf *buf, *new_ref;

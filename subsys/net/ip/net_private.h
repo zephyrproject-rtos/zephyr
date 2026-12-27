@@ -81,12 +81,32 @@ int net_mgmt_event_wait_copy(struct net_if *iface, uint64_t mgmt_event_mask, uin
 			     struct net_if **event_iface, void *buf, size_t *length,
 			     k_timeout_t timeout);
 
+/*
+ * Transfer one reference to a memref allocation to net_mgmt without copying
+ * the payload. Pass the allocation's original payload pointer and a length
+ * greater than zero that fits in the allocation. The notifier must hold a
+ * separate reference to use the payload after this call.
+ *
+ * Static and dynamic callbacks borrow the read-only payload for the duration
+ * of their callback. Waiters with a destination buffer receive a copy.
+ * Waiters that request a pointer receive NULL and zero length.
+ *
+ * net_mgmt releases the transferred reference after all callbacks return,
+ * or before returning if the event is filtered, cannot be queued or is
+ * delivered directly.
+ */
+void net_mgmt_event_notify_owned_info(uint64_t event, struct net_if *iface,
+				      void *owned_info, size_t length);
+
 extern void net_if_init(void);
 extern void net_if_post_init(void);
 extern void net_if_stats_reset(struct net_if *iface);
 extern void net_if_stats_reset_all(void);
 extern const char *net_if_oper_state2str(enum net_if_oper_state state);
 extern void net_process_rx_packet(struct net_pkt *pkt);
+struct net_gro;
+extern void net_process_rx_packet_gro(struct net_pkt *pkt, struct net_gro *gro);
+extern void net_core_gro_ip_input(struct net_pkt *pkt);
 extern void net_process_tx_packet(struct net_pkt *pkt);
 
 extern struct net_if_addr *net_if_ipv4_addr_get_first_by_index(int ifindex);
@@ -498,6 +518,18 @@ extern char *net_sprint_ll_addr_buf(const uint8_t *ll, uint8_t ll_len,
 extern uint16_t calc_chksum(uint16_t sum_in, const uint8_t *data, size_t len);
 extern int net_calc_chksum(struct net_pkt *pkt, uint8_t proto, uint16_t *out_chksum);
 
+/* For the check of a received packet only: a reassembled IPv4 packet with a
+ * payload sum is checked from that sum, any other packet as net_calc_chksum().
+ */
+#if defined(CONFIG_NET_PKT_RX_PAYLOAD_SUM)
+extern int net_calc_verify_chksum(struct net_pkt *pkt, uint8_t proto, uint16_t *out_chksum);
+#else
+static inline int net_calc_verify_chksum(struct net_pkt *pkt, uint8_t proto, uint16_t *out_chksum)
+{
+	return net_calc_chksum(pkt, proto, out_chksum);
+}
+#endif /* CONFIG_NET_PKT_RX_PAYLOAD_SUM */
+
 /**
  * @brief Deliver the incoming packet through the recv_cb of the net_context
  *        to the upper layers
@@ -548,6 +580,11 @@ static inline int net_calc_chksum_icmpv4(struct net_pkt *pkt, uint16_t *out_chks
 	return net_calc_chksum(pkt, NET_IPPROTO_ICMP, out_chksum);
 }
 
+static inline int net_calc_verify_chksum_icmpv4(struct net_pkt *pkt, uint16_t *out_chksum)
+{
+	return net_calc_verify_chksum(pkt, NET_IPPROTO_ICMP, out_chksum);
+}
+
 static inline int net_calc_chksum_udp(struct net_pkt *pkt, uint16_t *out_chksum)
 {
 	uint16_t chksum = 0;
@@ -567,7 +604,7 @@ static inline int net_calc_chksum_udp(struct net_pkt *pkt, uint16_t *out_chksum)
 
 static inline int net_calc_verify_chksum_udp(struct net_pkt *pkt, uint16_t *out_chksum)
 {
-	return net_calc_chksum(pkt, NET_IPPROTO_UDP, out_chksum);
+	return net_calc_verify_chksum(pkt, NET_IPPROTO_UDP, out_chksum);
 }
 
 static inline int net_calc_chksum_tcp(struct net_pkt *pkt, uint16_t *out_chksum)

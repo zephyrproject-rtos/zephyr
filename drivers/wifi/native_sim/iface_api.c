@@ -412,6 +412,13 @@ int wifi_if_set_config(const struct device *dev,
 
 		memcpy(context->mac_addr, config->mac_address.addr,
 		       sizeof(context->mac_addr));
+
+		if (context->supplicant_drv_ctx != NULL &&
+		    context->supplicant_callbacks.mac_changed != NULL) {
+			context->supplicant_callbacks.mac_changed(context->supplicant_drv_ctx);
+		}
+	} else {
+		/* Nothing to do */
 	}
 
 	return ret;

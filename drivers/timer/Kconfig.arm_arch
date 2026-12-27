@@ -25,3 +25,18 @@ config ARM_ARCH_TIMER_ERRATUM_740657
 	  document ID032315) which leads to an additional, spurious interrupt
 	  indication upon every actual timer interrupt. This option activates
 	  the workaround for the erratum within the timer driver.
+
+config ARM_ARCH_TIMER_COUNTER_WIDTH
+	int "ARM architected timer counter width in bits"
+	depends on ARM_ARCH_TIMER
+	range 56 64
+	default 64
+	help
+	  Width of the system counter and of the timer compare value. Before
+	  Armv8.6 the architecture only guarantees a 56-bit system counter,
+	  and the compare value may be implemented at the same width, with the
+	  upper bits RES0. A deadline further ahead than half of that range
+	  then reads as already passed, so the timer interrupt fires at once
+	  and again every time it is rearmed. Set it to 56 on SoCs where this
+	  applies, so that the timer driver keeps its deadlines within the
+	  range the compare can represent.

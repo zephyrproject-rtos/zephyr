@@ -32,3 +32,13 @@ tests:
       - CONFIG_MDNS_RESPONDER_IFACE_POLICY_ALLOWLIST=y
       - CONFIG_MDNS_RESPONDER_IFACE_LIST="dummy0"
       - CONFIG_MDNS_RESPONDER_RUNTIME_IFACE_CONTROL=y
+  net.mdns.no_rate_limit:
+    min_ram: 21
+    extra_configs:
+      # Every query answered, however often it comes.
+      - CONFIG_MDNS_RESPONDER_RATE_LIMIT_SIZE=0
+  net.mdns.rate_limit_one_entry:
+    min_ram: 21
+    extra_configs:
+      # One remembered answer, so a new answer evicts it.
+      - CONFIG_MDNS_RESPONDER_RATE_LIMIT_SIZE=1

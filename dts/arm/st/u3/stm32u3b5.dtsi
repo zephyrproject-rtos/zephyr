@@ -8,6 +8,10 @@
 #include <st/u3/stm32u3.dtsi>
 
 / {
+	chosen {
+		zephyr,crypto-hash = &hash;
+	};
+
 	soc {
 		compatible = "st,stm32u3b5", "st,stm32u3", "simple-bus";
 

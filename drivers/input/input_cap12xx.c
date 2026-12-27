@@ -57,6 +57,7 @@ struct cap12xx_config {
 };
 
 struct cap12xx_data {
+	struct input_common_data common;
 	const struct device *dev;
 	struct k_work work;
 	uint8_t prev_input_state;
@@ -156,14 +157,11 @@ static int cap12xx_process(const struct device *dev)
 	}
 
 	for (uint8_t i = 0; i < config->input_channels; i++) {
-		if (input_state & BIT(i)) {
-			input_report_key(dev, config->input_codes[i], input_state & BIT(i), true,
-					 K_FOREVER);
-		} else if (data->prev_input_state & BIT(i)) {
-			input_report_key(dev, config->input_codes[i], input_state & BIT(i), true,
-					 K_FOREVER);
+		if ((input_state & BIT(i)) != 0 || (data->prev_input_state & BIT(i)) != 0) {
+			input_report_key(dev, config->input_codes[i], input_state & BIT(i));
 		}
 	}
+	input_sync(dev);
 	data->prev_input_state = input_state;
 
 	return 0;

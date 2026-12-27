@@ -6107,7 +6107,51 @@ This has been fixed in main for v4.5.0
 :cve:`2026-16511`
 -----------------
 
-Under embargo until 2026-11-02
+Unvalidated user pointers in RTIO syscall verifiers allow a user-mode thread to write kernel memory
+
+Two RTIO syscall verifiers, in subsys/rtio/rtio_syscalls.c (subsys/rtio/rtio_handlers.c
+before v4.3.0), did not validate user-supplied pointers before the kernel wrote through
+them.
+
+z_vrfy_rtio_sqe_cancel() performed no validation at all. It passed the caller's struct
+rtio_sqe pointer straight to z_impl_rtio_sqe_cancel(), which converts it with
+CONTAINER_OF to a struct rtio_iodev_sqe, ORs RTIO_SQE_CANCELED (BIT(3)) into its 16-bit
+flags field in supervisor mode, then loads its next pointer and repeats until that
+pointer is NULL. The syscall takes no RTIO context argument, so it needs no object
+grant: any user-mode thread on a CONFIG_USERSPACE build can set that bit in a 16-bit
+word at an address of its choosing in kernel memory, and the kernel continues the write
+along whatever pointer chain it finds at the corresponding offset. Setting chosen bits
+in kernel data structures, such as object permission or thread state fields, can be used
+to escalate privilege from user mode.
+
+z_vrfy_rtio_sqe_copy_in_get_handles() validated its RTIO context and the input SQE
+array, but only NULL-checked the handle out-parameter before writing a kernel SQE
+pointer through it, with no K_SYSCALL_MEMORY_WRITE check. A user thread that holds a
+granted RTIO context can therefore make the kernel store a pointer value at an arbitrary
+address.
+
+The fixes validate the handle out-parameter as writable, bound the cancel handle to real
+submission-pool storage, and require permission on the RTIO context that owns the
+matching pool. Without that last check a bounded handle still let any user thread cancel
+submissions belonging to other contexts, silently aborting their I/O. Systems built
+without CONFIG_USERSPACE or without CONFIG_RTIO are unaffected.
+
+- `Zephyr project bug tracker GHSA-3rh4-hpgj-jrww
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-3rh4-hpgj-jrww>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 111315 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/111315>`_
+
+- `PR 114321 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/114321>`_
+
+- `PR 114322 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/114322>`_
+
+- `PR 114323 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/114323>`_
 
 :cve:`2026-16512`
 -----------------
@@ -8322,7 +8366,61 @@ This has been fixed in main for v4.5.0
 :cve:`2026-19809`
 -----------------
 
-Under embargo until 2026-11-12
+Kernel stack information disclosure in the charger_get_prop() system call handler
+
+The user-mode system call verifier ``z_vrfy_charger_get_prop()`` in
+``drivers/charger/charger_handlers.c`` declares an uninitialized ``union charger_propval
+k_val`` on the kernel (privileged) stack, passes it to the charger driver back end via
+``z_impl_charger_get_prop()``, and then copies the full ``sizeof(union
+charger_propval)`` back into the calling user thread's buffer with
+``k_usermode_to_copy()``. That discloses kernel stack contents on two paths:
+
+- **On error.** The copy-out ignores the driver's return code. In-tree back ends return
+  an error without writing through the value pointer for properties they do not
+  implement: ``charger_gpio_get_prop()`` returns ``-ENOTSUP`` unconditionally, and
+  ``bq24190_get_prop()`` has a ``default: return -ENOTSUP;`` arm that never touches
+  ``val``. The whole union is then stack residue.
+- **On success.** A back end writes only the one union member the requested property
+  selects (for example ``sbs_charger.c`` writes the one-byte ``val->present`` for
+  ``CHARGER_PROP_PRESENT`` and returns 0), yet the handler still copies the whole union,
+  so every byte beyond that member is uninitialized.
+
+The handler is compiled only when ``CONFIG_USERSPACE=y`` and is reachable by any
+user-mode thread that has been granted access to a charger device object.
+``K_SYSCALL_DRIVER_CHARGER()`` validates only the device object and its API pointer, not
+the property identifier, so an unprivileged thread can choose ``prop`` freely: an
+unimplemented property forces the error path, a narrow one the success path, and the
+call can be repeated at will.
+
+Each call discloses up to the size of the union (12 bytes on a 32-bit target, 16 bytes
+on 64-bit targets where the function-pointer members widen it) of supervisor-stack
+memory. The bytes are residue of earlier kernel-side frames on the thread's privileged
+stack and can contain kernel object addresses and saved return addresses, which an
+unprivileged thread cannot otherwise observe and which help defeat address-layout
+assumptions when exploiting a separate memory-safety defect. There is no integrity or
+availability impact.
+
+Two commits fix it, and both are needed. ``5054384e983c`` skips the copy-out when the
+back end reports an error. ``c31cac727d02`` zeroes the union before the driver call, so
+the bytes copied out on success are driver-written data or zeros. A tree carrying only
+the first still leaks on every successful call.
+
+- `Zephyr project bug tracker GHSA-rghm-r3c9-92qc
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-rghm-r3c9-92qc>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 116280 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/116280>`_
+
+- `PR 117062 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117062>`_
+
+- `PR 117060 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117060>`_
+
+- `PR 117061 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117061>`_
 
 :cve:`2026-19935`
 -----------------
@@ -9045,7 +9143,72 @@ This has been fixed in main for v4.5.0
 :cve:`2026-77685`
 -----------------
 
-Under embargo until 2026-11-10
+Bluetooth Classic RFCOMM: integer underflow in the MCC TEST command handler leads to out-of-bounds read disclosed to the peer and out-of-bounds write
+
+The RFCOMM multiplexer control-channel handler in
+``subsys/bluetooth/host/classic/rfcomm.c`` computed the echo length for a
+``BT_RFCOMM_TEST`` command as ``buf->len - 1`` and passed it to ``rfcomm_send_test()``,
+whose length parameter is a ``uint8_t``. A malformed but FCS-valid UIH frame on DLCI 0
+can leave ``buf->len == 0`` after ``rfcomm_handle_msg()`` pulls the two-byte MCC header,
+so ``buf->len - 1`` underflows and narrows to ``255``.
+
+``rfcomm_send_test()`` then copies 255 bytes out of a receive buffer that holds no
+remaining valid data, and appends them to an outgoing L2CAP PDU allocated with only
+``CONFIG_BT_L2CAP_TX_MTU`` (253 by default for ``CONFIG_BT_CLASSIC``) bytes of tailroom.
+The source read runs past the end of the ACL receive buffer into adjacent buffers of the
+same ``net_buf`` pool, and the destination copy overruns the transmit buffer by about
+eight bytes; ``net_buf_add_mem()`` performs no runtime bounds check in ordinary builds,
+where the underlying ``__ASSERT_NO_MSG()`` is compiled out.
+
+The trigger is a single five-byte RFCOMM frame on the multiplexer control channel, which
+is processed as soon as the L2CAP channel for PSM 3 is established — before any DLC
+exists and independent of RFCOMM session state. ``bt_rfcomm_init()`` registers that
+L2CAP server with ``.sec_level = BT_SECURITY_L1``, which ``l2cap_br_conn_security()``
+accepts without any link key from a peer that does not claim host Secure Simple Pairing
+support, so an unpaired BR/EDR device in radio range of a connectable target with
+``CONFIG_BT_RFCOMM`` enabled (SPP, HFP, HSP, GOEP and similar profiles all enable it)
+can reach the defect.
+
+The resulting 255-byte ``TEST`` response is transmitted back to the attacker, disclosing
+roughly 255 bytes of adjacent stack/pool memory — including the contents of neighbouring
+receive buffers, which an attacker can prime with earlier packets — and the accompanying
+out-of-bounds write corrupts memory following the transmit buffer, which can crash the
+Bluetooth host. The request is trivially repeatable, so both the disclosure and the
+corruption can be driven at will.
+
+Two fixes are needed, and the first on its own does not close the out-of-bounds write.
+Fix 1 (``0040ef781e1d``, #115768) strips the FCS byte in ``rfcomm_recv()`` and echoes
+``buf->len``, rejecting anything over ``UINT8_MAX``, which removes the underflow and the
+over-read. But ``rfcomm_make_uih_msg()`` still allocates the response with
+``bt_l2cap_create_pdu()`` and never compares the requested length with the buffer's
+tailroom, so a well-formed ``TEST`` command carrying a pattern of about 248 bytes or
+more still builds a response (3-byte frame header, 2-byte message header, pattern, FCS)
+larger than the 253 bytes available. A pattern that long can only be received when the
+RFCOMM L2CAP receive MTU (``CONFIG_BT_RFCOMM_L2CAP_MTU``, which defaults to
+``CONFIG_BT_BUF_ACL_RX_SIZE``) exceeds ``CONFIG_BT_L2CAP_TX_MTU``. The plain BR/EDR
+defaults (200 against 253) cannot reach it, but from v4.3.0 enabling ``CONFIG_BT_GOEP``
+raises ``CONFIG_BT_BUF_ACL_RX_SIZE`` to 264 (265 from v4.4.0), so GOEP builds with only
+fix 1 applied still overrun the transmit buffer by up to eight bytes. This includes
+v4.3.2, the last v4.3 release, which carries fix 1 but will not receive fix 2. Fix 2
+(``214530895dd3``, #118293) checks the tailroom on every RFCOMM PDU allocation and
+closes this residual write.
+
+- `Zephyr project bug tracker GHSA-mhhp-8w67-cggv
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-mhhp-8w67-cggv>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 115768 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/115768>`_
+
+- `PR 117055 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117055>`_
+
+- `PR 117054 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117054>`_
+
+- `PR 117053 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117053>`_
 
 :cve:`2026-78116`
 -----------------
@@ -9886,382 +10049,3850 @@ This has been fixed in main for v4.5.0
 :cve:`2026-82391`
 -----------------
 
-Under embargo until 2026-11-10
+Out-of-bounds write in Zephyr HTTP/2 server static-filesystem handler via corrupted receive-buffer length
+
+The HTTP/2 front-end of the Zephyr HTTP server aliased connection receive state as a
+scratch output. In ``subsys/net/lib/http/http_server_http2.c``,
+``handle_http2_static_fs_resource()`` passed ``&client->data_len`` as the ``file_size``
+out-parameter of ``http_server_find_file()``. ``client->data_len`` is the count of
+unprocessed bytes remaining in the fixed-size per-connection receive buffer
+``client->buffer[CONFIG_HTTP_SERVER_CLIENT_BUFFER_SIZE]`` (256 bytes by default), an
+invariant every frame handler and the socket receive path rely on. Serving any static
+file therefore replaced that bounded value with the file's on-disk size, and nothing
+resets it afterwards.
+
+The defect is reached by an unauthenticated HTTP/2 ``GET`` for any file under the web
+root, in applications that register a static-filesystem resource
+(``HTTP_RESOURCE_TYPE_STATIC_FS``) with ``CONFIG_FILE_SYSTEM=y``;
+``CONFIG_HTTP_SERVER_VERSION_2`` is enabled by default and no TLS or credentials are
+required on this path. Once ``client->data_len`` exceeds the buffer size, the frame
+dispatch loop in ``subsys/net/lib/http/http_server_core.c`` keeps parsing past the end
+of the received data, and the peer controls the bytes at ``client->cursor``, so it can
+choose which fabricated frame the state machine consumes next by appending bytes after
+its request.
+
+The inflated length defeats the only guards on the buffer. ``parse_http_frame_header()``
+and the per-frame handlers read and skip up to a 24-bit frame length beyond the buffer
+(out-of-bounds read); the compaction ``memmove(client->buffer, client->cursor,
+client->data_len)`` at the end of request handling copies the file-size number of bytes
+into the 256-byte buffer, overflowing the rest of ``struct http_client_ctx`` — including
+the ``current_detail``/``current_stream`` pointers, the ``parser_settings``
+function-pointer table and the ``inactivity_timer`` work handler — and the adjacent
+client contexts in static memory; and the subsequent ``zsock_recv(client->fd,
+client->buffer + client->data_len, sizeof(client->buffer) - client->data_len, 0)``
+underflows its size argument, writing attacker-supplied data of attacker-chosen length
+out of bounds.
+
+The impact is remote memory corruption in the server's single address space: at minimum
+a crash or hang of the device, and plausibly control-data overwrite leading to code
+execution. The HTTP/1 and HTTP/3 static-filesystem handlers already used a local
+variable and are unaffected; the fix makes the HTTP/2 handler use a local ``size_t
+file_size`` as well.
+
+- `Zephyr project bug tracker GHSA-8jrg-wx88-g75j
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-8jrg-wx88-g75j>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 117267 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117267>`_
+
+- `PR 117603 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117603>`_
+
+- `PR 117602 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117602>`_
 
 :cve:`2026-82961`
 -----------------
 
-Under embargo until 2026-10-27
+Unvalidated pin index in GPIO syscall handlers allows out-of-bounds kernel writes from user mode
+
+The GPIO syscall handlers in ``drivers/gpio/gpio_handlers.c`` did not validate the
+``pin`` argument supplied by a user-mode caller. ``z_vrfy_gpio_pin_configure()``,
+``z_vrfy_gpio_pin_get_config()`` and ``z_vrfy_gpio_pin_interrupt_configure()`` verified
+only the *device object* (``K_SYSCALL_DRIVER_GPIO()`` / ``K_SYSCALL_OBJ()``) and then
+passed the caller-supplied ``gpio_pin_t`` straight through to ``z_impl_gpio_pin_*()``
+and on to the driver. The only pin check in ``include/zephyr/drivers/gpio.h`` was
+``__ASSERT(gpio_port_pin_is_supported(cfg->port_pin_mask, pin), ...)``, which compiles
+to nothing unless ``CONFIG_ASSERT`` is enabled, so in a production build no check
+existed at all.
+
+GPIO drivers use ``pin`` as a shift count and as an array index on the documented
+assumption that it is a pin the controller supports. On STM32, for example,
+``gpio_stm32_pin_interrupt_configure()`` turns ``pin`` into an EXTI line and
+``stm32_gpio_intc_set_irq_callback()`` writes ``data->cb[line_num].cb`` and
+``data->cb[line_num].data`` into a ``NUM_EXTI_LINES``-entry array (default 16) in
+``drivers/interrupt_controller/intc_gpio_stm32.c``, guarded only by a compiled-out
+``__ASSERT_NO_MSG()``; the same function then reads ``exti_irq_table[line_num]`` and
+calls ``irq_enable()`` on the result. Other controllers index fixed-size per-pin
+configuration tables the same way — ``drivers/gpio/gpio_ite_it8xxx2_v2.c`` reads an MMIO
+base *pointer* out of ``wuc_base[8]`` with the caller's ``pin`` and performs a
+read-modify-write through it.
+
+The issue is reachable only in builds with ``CONFIG_USERSPACE=y`` (the file is compiled
+under that symbol), by a user-mode thread that has been granted access to a GPIO device
+object. Such a grant is intended to authorize control of that port's pins; the missing
+validation instead lets the thread drive a supervisor-mode out-of-bounds write of a
+function pointer and an associated ``void *`` past a kernel ``.bss`` array, and
+out-of-bounds reads that feed ``irq_enable()`` and MMIO accesses — an escape from the
+user-mode sandbox that can lead to kernel memory corruption, arbitrary code execution,
+or a crash.
+
+The fix validates ``pin`` against the controller's ``gpio_driver_config.port_pin_mask``
+with ``gpio_port_pin_is_supported()`` in every pin-taking ``z_vrfy_`` handler and
+returns ``-EINVAL`` otherwise, complemented by an unconditional ``pin >=
+GPIO_MAX_PINS_PER_PORT`` range check added to the shared ``z_impl_gpio_pin_*()``
+inlines.
+
+- `Zephyr project bug tracker GHSA-4f2x-8qw8-jjgf
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-4f2x-8qw8-jjgf>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 116980 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/116980>`_
+
+- `PR 117885 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117885>`_
+
+- `PR 117886 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117886>`_
+
+- `PR 117887 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117887>`_
 
 :cve:`2026-82962`
 -----------------
 
-Under embargo until 2026-10-27
+Out-of-bounds write in Zephyr Ethernet L2 when adding the link-layer header to a forwarded packet
+
+``ethernet_fill_header()`` in ``subsys/net/l2/ethernet/ethernet.c`` can prepend the
+Ethernet header in place, by pushing it into the headroom of the packet's first
+fragment, instead of allocating a separate header fragment. Before this fix the in-place
+path was selected purely from the build-time value of
+``CONFIG_NET_L2_ETHERNET_RESERVE_HEADER``, with no check that the packet actually has
+that headroom, and then called ``net_buf_push(pkt->buffer, hdr_len)``. Only Ethernet TX
+allocations reserve that space: ``net_pkt_alloc_buffer()`` invokes the L2 ``alloc`` hook
+(``ethernet_l2_alloc()``) only when ``is_pkt_tx()`` is true and the packet's interface
+is the Ethernet interface.
+
+A packet that was allocated by a different L2 and then handed to Ethernet for
+transmission therefore has too little (usually zero) headroom. Such packets are produced
+by ordinary routing and tunnelling paths: ``net_route_packet_if()`` re-targets a
+received packet to another interface when ``CONFIG_NET_IPV4_FORWARDING`` /
+``CONFIG_NET_IPV6_FORWARDING`` are enabled (for example an 802.15.4/OpenThread or PPP
+interface forwarding to Wi-Fi/Ethernet), ``net_route_ipv6_mcast_forward_packet()``
+forwards an RX-slab clone that carries no reserve, and the IPIP tunnel
+``interface_send()`` prepends an outer IP header allocated on the virtual interface. In
+these configurations a remote or adjacent attacker triggers the condition simply by
+sending traffic that the device forwards.
+
+Because ``net_buf_simple_push()`` only asserts on the headroom bound, a build without
+``CONFIG_ASSERT`` (and without the newer ``CONFIG_NET_BUF_HARDENING``) moves the
+fragment data pointer below the start of its data block and writes 14 bytes — 18 with
+VLAN — of Ethernet header out of bounds. With the default fixed-size buffer pools this
+overwrites the tail of the neighbouring buffer's payload or memory preceding the pool
+array; with variable-size pools it overwrites the buffer reference count and the heap
+chunk header. The attacker controls neither the written bytes nor the offset, so the
+practical impact is memory corruption leading to a crash, packet corruption, or heap
+inconsistency rather than controlled code execution. The fix takes the in-place path
+only when ``net_buf_headroom(pkt->buffer)`` is large enough and otherwise falls back to
+a separate header fragment.
+
+- `Zephyr project bug tracker GHSA-56gp-jq94-c9hh
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-56gp-jq94-c9hh>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 117462 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117462>`_
+
+- `PR 117875 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117875>`_
+
+- `PR 117873 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117873>`_
 
 :cve:`2026-85032`
 -----------------
 
-Under embargo until 2026-10-30
+Use-after-free in the MCTP over USB binding when the host disables the class while RX parsing is in progress
+
+The MCTP over USB device class in ``subsys/pmci/mctp/mctp_usb.c`` splits RX handling
+across two threads: the system workqueue runs ``mctp_usb_class_out_work()``, which
+parses host OUT data byte by byte and fills a packet buffer at ``usb->rx_pkt``, while
+the USB device stack thread runs ``mctp_usb_class_disable()``. The disable handler used
+``k_work_cancel()``, which removes a queued work item but returns immediately without
+waiting for a handler that is already running, and then called
+``mctp_usb_reset_rx_state()`` to ``mctp_pktbuf_free()`` the packet buffer the worker may
+still be using.
+
+Both entry points into ``mctp_usb_class_disable()`` are driven by the attached USB host:
+a ``SET_CONFIGURATION`` request and a USB bus reset both reach it via
+``usbd_config_reset()`` in ``subsys/usb/device_next/usbd_config.c``. A host that streams
+partial MCTP frames on the bulk OUT endpoint and repeatedly forces a configuration
+change or bus reset therefore controls both the data being parsed and the moment the
+teardown runs, and can retry the race indefinitely without credentials or user
+interaction.
+
+If the free lands while the worker holds the pointer, the worker writes host-supplied
+bytes into freed memory of the dedicated MCTP heap (``CONFIG_MCTP_HEAP_SIZE`` in
+``subsys/pmci/mctp/mctp_memory.c``), corrupting recycled buffers or ``sys_heap``
+free-block metadata; this window requires genuine parallelism, i.e. ``CONFIG_SMP`` or a
+preemptible ``CONFIG_SYSTEM_WORKQUEUE_PRIORITY``. With the default cooperative workqueue
+the worker can still yield inside ``mctp_bus_rx()`` (application callback or a
+control-message reply blocking in ``mctp_usb_tx()``), after which it resumes and calls
+``mctp_pktbuf_free(usb->rx_pkt)`` on a pointer the teardown has NULLed, dereferencing
+NULL and faulting on targets with null-pointer detection.
+
+The fix replaces the cancel with ``k_work_cancel_sync()`` plus a new ``struct
+k_work_sync out_work_sync``, so disable waits for the RX worker to finish before
+draining the FIFO and freeing the packet buffer. The affected code is the ``MCTP``
+subsystem, which is marked experimental, built only with ``CONFIG_MCTP_USB``.
+
+- `Zephyr project bug tracker GHSA-pp5m-jr2h-qp3f
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-pp5m-jr2h-qp3f>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 117659 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117659>`_
+
+- `PR 118949 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118949>`_
 
 :cve:`2026-85033`
 -----------------
 
-Under embargo until 2026-10-31
+Bluetooth Classic AVRCP Target: missing TX cleanup on disconnect permanently stalls vendor-dependent responses and leaks them to the next peer
+
+The AVRCP Target role in ``subsys/bluetooth/host/classic/avrcp.c`` keeps its
+vendor-dependent response transmit state in a per-connection object selected by
+connection index (``get_avrcp_tg()``), with the per-transfer context (``tid``,
+``sent_len``, and the ``BT_AVRCP_TG_FLAG_TX_ONGOING`` flag) stored in the ``user_data``
+of the queued response ``net_buf``. The AVCTP teardown handler ``avrcp_disconnected()``
+did not cancel ``tg->vd_rsp_tx_work`` and did not release the buffers still queued on
+``tg->vd_rsp_tx_pending``, so a link drop in the middle of a fragmented response left
+the buffer on the list with ``TX_ONGOING`` still set.
+
+A remote AVRCP Controller can trigger this deterministically: it issues a
+vendor-dependent command whose response exceeds one AVRCP fragment (for example
+``GetElementAttributes`` or ``GetCapabilities``), lets ``bt_avrcp_tg_vendor_tx_work()``
+emit the START fragment, and then drops the ACL link instead of sending
+``REQUEST_CONTINUING_RESPONSE``. The AVCTP control channel requires an encrypted BR/EDR
+link (``BT_SECURITY_L2``), so the attacker must be a paired peer within radio range; no
+user interaction is needed.
+
+Because the Target objects are static and reused, the next connection landing on the
+same connection index finds the stale buffer at the head of ``vd_rsp_tx_pending``. Every
+run of the TX work sees ``TX_ONGOING`` and returns immediately, so all further
+vendor-dependent responses queue behind the stale head and are never sent — a persistent
+loss of AVRCP Target function that no timeout clears and only a reboot recovers. Each
+cycle also leaks one response buffer from a shallow application pool, and a new peer
+that sends ``REQUEST_CONTINUING_RESPONSE`` clears the stale ``TX_ONGOING`` via
+``bt_avrcp_tg_process_continuing_cmd()``, causing the un-sent remainder of the
+*previous* peer's response to be transmitted to it.
+
+The fix cancels ``tg->vd_rsp_tx_work`` and unrefs every buffer on
+``tg->vd_rsp_tx_pending`` in ``avrcp_disconnected()``; since the TX context lives in the
+buffer ``user_data``, releasing the buffers also resets the TX state machine. There is
+no memory corruption: the pre-fix buffer is leaked with a live reference, so no
+use-after-free arises.
+
+- `Zephyr project bug tracker GHSA-2fqc-xhj4-qvp7
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-2fqc-xhj4-qvp7>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 116196 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/116196>`_
+
+- `PR 118951 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118951>`_
 
 :cve:`2026-85034`
 -----------------
 
-Under embargo until 2026-10-31
+Out-of-bounds write in the Bluetooth GATT client: oversized notification and indication values delivered to subscribers
+
+The Bluetooth host's GATT client passed the value of a received Handle Value
+Notification, Handle Value Indication or Multiple Handle Value Notification to
+``bt_gatt_subscribe_params::notify`` callbacks using only the length derived from the
+received ATT PDU. ``bt_att_recv()`` in ``subsys/bluetooth/host/att.c`` validates only a
+minimum PDU length and does not enforce the negotiated ATT MTU, and the fixed ATT L2CAP
+channel in ``subsys/bluetooth/host/l2cap.c`` applies no ``rx.mtu`` check either, so the
+only ceiling was the ACL reassembly buffer ``CONFIG_BT_BUF_ACL_RX_SIZE``. Values longer
+than the 512-octet maximum attribute length defined by the Bluetooth Core Specification
+(Vol 3, Part F, Section 3.2.9) could therefore be handed to subscribers that size their
+buffers to that documented limit.
+
+A remote peer that a device has connected and subscribed to — a malicious, spoofed or
+compromised GATT server within radio range — triggers the flaw by sending a notification
+or indication whose value exceeds 512 octets on a subscribed handle. In the LE Audio
+unicast client this reaches a concrete out-of-bounds write:
+``unicast_client_ep_notify()`` in ``subsys/bluetooth/audio/bap_unicast_client.c`` copies
+the notification into the 512-byte ``att_buf`` of ``struct unicast_client`` with
+``net_buf_simple_add_mem()`` and no tailroom check whenever ``length`` equals
+``bt_audio_get_max_ntf_size()``, i.e. the negotiated ATT MTU minus three.
+``notify_handler()`` in ``subsys/bluetooth/audio/bap_broadcast_assistant.c`` has the
+same shape. Reaching the overflow requires a build whose ATT MTU exceeds 515 octets
+(``CONFIG_BT_L2CAP_TX_MTU`` and ``CONFIG_BT_BUF_ACL_RX_SIZE`` set for full-length
+attribute support); the shipped defaults are far smaller.
+
+The overflow writes peer-controlled bytes past ``att_buf`` directly over the adjacent
+``struct net_buf_simple net_buf`` — its ``data``, ``__buf``, ``len`` and ``size`` fields
+— which the subsequent long-read accumulation then uses as its destination, turning a
+small linear overflow into a controlled write. ``net_buf_simple_add()`` only asserts on
+insufficient tailroom unless ``CONFIG_NET_BUF_HARDENING`` is enabled, and that option is
+disabled by default, so ordinary production builds perform the copy. Beyond the in-tree
+LE Audio clients, any application subscriber that sized its receive buffer to the
+specification's 512-octet limit was exposed to the same overflow.
+
+The fix rejects notification, indication and multiple-notification values longer than
+``BT_ATT_MAX_ATTRIBUTE_LEN`` in ``call_notify_cb_and_maybe_unsubscribe()`` in
+``subsys/bluetooth/host/gatt.c`` before any subscriber callback is invoked, so no
+subscriber can be handed more than the specified maximum. Remaining tuples of a multiple
+handle value notification are still delivered and oversized indications are still
+confirmed.
+
+- `Zephyr project bug tracker GHSA-47vq-phhp-rhxq
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-47vq-phhp-rhxq>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 117275 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117275>`_
+
+- `PR 118962 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118962>`_
+
+- `PR 118961 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118961>`_
+
+- `PR 118960 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118960>`_
 
 :cve:`2026-85035`
 -----------------
 
-Under embargo until 2026-10-31
+Use-after-free via dynamically allocated message queue retained by the CAN RX filter
+
+The ``can_add_rx_filter_msgq()`` system call installs a CAN RX filter whose callback
+(``can_msgq_put()`` in ``drivers/can/can_common.c``) is handed the caller's ``struct
+k_msgq *`` as ``user_data``. The controller driver stores that raw pointer in its filter
+table and dereferences it from the RX path every time a matching frame arrives. The
+system call verifier ``z_vrfy_can_add_rx_filter_msgq()`` in
+``drivers/can/can_handlers.c`` validated the queue only with ``K_SYSCALL_OBJ()``, which
+is a point-in-time check of type, initialization and caller permission and says nothing
+about the object's lifetime.
+
+On a build with ``CONFIG_USERSPACE=y`` and ``CONFIG_DYNAMIC_OBJECTS=y``, an unprivileged
+user-mode thread that has been granted access to a CAN device can obtain a message queue
+whose lifetime it fully controls: ``k_object_alloc(K_OBJ_MSGQ)`` followed by
+``k_msgq_alloc_init()``. The lifetime of such an object is driven solely by its
+permission bitmask, and a pointer retained by the kernel is not represented there. After
+registering the filter, the thread calls ``k_object_release()`` — or simply terminates —
+and ``unref_check()`` frees the ``struct k_msgq`` storage while the CAN driver still
+holds the pointer.
+
+The next matching CAN frame causes ``k_msgq_put()`` to run in supervisor context against
+freed memory that the attacker can have groomed with another kernel allocation: the
+frame payload is ``memcpy()``\ d through the reused block's ``write_ptr``, and the
+queue's ``wait_q`` (and ``poll_events`` under ``CONFIG_POLL``) list nodes are
+manipulated. This yields kernel-heap corruption reachable from a user-mode thread,
+defeating the isolation ``CONFIG_USERSPACE`` is intended to provide; the same dangling
+pointer also arises benignly when an application thread exits without calling
+``can_remove_rx_filter()``.
+
+The fix validates the queue with ``K_SYSCALL_OBJ_STATIC()``, which additionally rejects
+objects carrying ``K_OBJ_FLAG_ALLOC``, so only statically defined queues
+(``CAN_MSGQ_DEFINE()``) may be registered from user mode. Supervisor-mode callers bypass
+the verifier and must themselves keep the queue valid until the filter is removed.
+
+- `Zephyr project bug tracker GHSA-6pxv-r7ww-3g2q
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-6pxv-r7ww-3g2q>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 117256 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117256>`_
+
+- `PR 123584 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123584>`_
+
+- `PR 123583 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123583>`_
+
+- `PR 123582 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123582>`_
 
 :cve:`2026-85036`
 -----------------
 
-Under embargo until 2026-10-31
+Bluetooth Classic AVDTP session reuse re-initializes a queued work item, corrupting the system work queue
+
+The Bluetooth Classic AVDTP layer defers releasing a session's stream endpoints:
+``bt_avdtp_l2cap_disconnected()`` in ``subsys/bluetooth/host/classic/avdtp.c`` ends with
+``k_work_submit(&session->_release_work)``, placing the embedded ``struct k_work`` on
+the system work queue's ``pending`` list. When the same ``struct bt_avdtp`` object is
+immediately reused for a new signalling connection, the session memory is re-initialized
+— ``a2dp_get_connection()`` in ``subsys/bluetooth/host/classic/a2dp.c`` ``memset()``\ s
+the whole ``struct bt_a2dp``, and ``bt_avdtp_l2cap_accept()`` / ``bt_avdtp_connect()``
+call ``k_work_init()`` on ``session->_release_work`` — while that work item is still
+linked into ``k_sys_work_q.pending``. Zeroing a linked ``sys_snode_t`` truncates the
+list while its ``tail`` pointer keeps pointing past the truncation.
+
+The reuse window is deterministic rather than a race. All host RX processing runs on the
+Bluetooth RX work queue at a cooperative priority (``CONFIG_BT_RX_PRIO``), while
+``_release_work`` is submitted to the lower-priority system work queue, so the release
+handler cannot run until the RX thread blocks. Because ``l2cap_br_recv()`` processes
+every signalling command contained in a single L2CAP signalling PDU back-to-back, a peer
+can send one PDU holding an L2CAP Disconnection Request for the AVDTP signalling channel
+followed by a Connection Request for PSM ``0x0019``; the second command reaches the
+session-reuse path with the release work provably still queued. The peer must already
+hold an encrypted AVDTP signalling channel, i.e. be a paired/bonded BR/EDR device.
+
+The result is corruption of the global system work queue's pending list: either the
+queue silently stops executing any work at all (subsequent submissions are appended to a
+chain the head can no longer reach, and the orphaned items keep their ``K_WORK_QUEUED``
+flag forever) or, in the tail variant, the list acquires a self-referencing node that
+the queue thread spins on. The written values are pointers to other ``struct k_work``
+objects and are not attacker-controlled, so the impact is a device-wide, reboot-required
+denial of service rather than a controllable write primitive. Only builds with
+``CONFIG_BT_CLASSIC`` and ``CONFIG_BT_A2DP`` are affected.
+
+The fix is a **two-commit unit**, and neither commit closes the path on its own.
+``ec822ceed83b`` adds a pending-release check to ``bt_avdtp_connect()`` and
+``bt_avdtp_l2cap_accept()``, but the A2DP upper layer's ``a2dp_get_connection()``
+``memset()``\ s the session — including the queued work item's list node and flags —
+*before* those checks run, so ``k_work_busy_get()`` would observe an already-cleared
+state. ``2bd5ea88c69b`` closes that by making ``a2dp_get_connection()`` itself skip the
+reuse and return ``NULL`` while the release work is still pending, which both callers
+already handle by rejecting the connection attempt. Apply both commits together; either
+one alone leaves the device vulnerable.
+
+- `Zephyr project bug tracker GHSA-ffxg-752w-mv9x
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-ffxg-752w-mv9x>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 116197 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/116197>`_
+
+- `PR 118963 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118963>`_
+
+- `PR 118964 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118964>`_
 
 :cve:`2026-86086`
 -----------------
 
-Under embargo until 2026-12-01
+Unvalidated userspace pointer dereference in zsock_getsockopt syscall verifier allows limited kernel memory disclosure and system halt
+
+The ``CONFIG_USERSPACE`` syscall verifier for ``getsockopt()`` in
+``subsys/net/lib/sockets/sockets.c`` dereferenced the caller-supplied ``optlen`` pointer
+without validating it. ``z_vrfy_zsock_getsockopt()`` began with ``net_socklen_t
+kernel_optlen = *(net_socklen_t *)optlen;``, reading four bytes through an unprivileged
+thread's pointer while executing in supervisor mode, before any
+``K_SYSCALL_MEMORY_READ`` or ``k_usermode_from_copy()`` check. Every sibling verifier in
+the same file — ``z_vrfy_zsock_accept()``, ``z_vrfy_zsock_recvfrom()``,
+``z_vrfy_zsock_getpeername()``, ``z_vrfy_zsock_getsockname()`` — validated the
+equivalent ``addrlen`` pointer correctly; ``getsockopt`` was the sole outlier.
+
+``zsock_getsockopt()`` is declared ``__syscall`` in ``include/zephyr/net/socket.h``, so
+any user-mode thread holding (or able to create) a socket can invoke it directly with an
+arbitrary pointer value. No preparation, race, or heap grooming is required: a single
+call is enough. The issue is only present in builds with ``CONFIG_USERSPACE=y`` and
+``CONFIG_NET_SOCKETS=y``, which is precisely the configuration intended to contain an
+untrusted thread.
+
+The word read is not returned to the caller directly: the trailing
+``k_usermode_to_copy()`` writes the updated length back through ``optlen`` itself, and
+for a kernel address that write is rejected with a kernel oops. The leak is instead an
+oracle. The word read through ``optlen`` becomes the length checked by
+``K_SYSCALL_MEMORY_WRITE(optval, kernel_optlen)``: a value larger than the caller's
+writable span at ``optval`` fails cleanly with ``-EPERM``, while a smaller one proceeds
+to the oopsing write-back (or, for a large value, to a failed
+``k_usermode_alloc_from_copy()``). A thread can therefore learn whether a chosen kernel
+word is below a chosen threshold, but every "yes" answer costs a fatal error, which
+keeps the disclosure limited. That fatal error is the larger impact: the default
+``k_sys_fatal_error_handler()`` halts or warm-reboots the whole system on a kernel oops
+rather than aborting only the offending thread, and passing ``NULL`` or an address not
+mapped for supervisor access as ``optlen`` faults in supervisor mode with the same
+result. The subsequent length-bounded copies remain checked, so there is no
+out-of-bounds write.
+
+The fix replaces the raw dereference with ``K_OOPS(k_usermode_from_copy(&kernel_optlen,
+optlen, sizeof(net_socklen_t)))``, which validates read access before copying and turns
+a malicious pointer into a clean kernel oops on the calling thread.
+
+- `Zephyr project bug tracker GHSA-mh59-wmcw-fpxj
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-mh59-wmcw-fpxj>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 118350 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118350>`_
+
+- `PR 121326 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121326>`_
+
+- `PR 121325 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121325>`_
+
+- `PR 121324 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121324>`_
 
 :cve:`2026-86092`
 -----------------
 
-Under embargo until 2026-12-03
+Use-after-free in the I2S configure system call when a dynamically allocated memory slab is retained by the driver
+
+The user-mode verifier for the I2S ``configure`` system call, ``z_vrfy_i2s_configure()``
+in ``drivers/i2s/i2s_handlers.c``, validated the caller-supplied ``struct k_mem_slab *``
+with ``K_SYSCALL_OBJ()``. That is a point-in-time check: it confirms the object type,
+that the object is initialized, and that the calling thread holds permission on it, but
+it places no hold on the object's lifetime. The validated pointer is then copied into
+the driver's per-direction stream state (for example ``drv_data->rx.cfg.mem_slab`` in
+``drivers/i2s/i2s_nrfx.c``) and is dereferenced long after the system call returns.
+
+The lifetime of a kernel object allocated with ``k_object_alloc()`` is driven solely by
+its permission bitmask; a pointer retained by the kernel is not represented there. A
+user thread that holds the last permission on such a slab can free it at any time after
+the check, either by calling ``k_object_release()`` or simply by terminating, at which
+point ``unref_check()`` in ``kernel/userspace/userspace.c`` releases both the object
+metadata and the ``struct k_mem_slab`` storage back to the kernel heap. The subsequent
+``i2s_buf_write()``, ``i2s_buf_read()``, or driver DMA/ISR completion then calls
+``k_mem_slab_alloc()`` / ``k_mem_slab_free()`` through the stale pointer.
+
+The result is a supervisor-mode use-after-free reachable from an unprivileged user
+thread: the freed block is read and written (``free_list``, wait queue,
+``info.num_used``) after the attacker can have caused it to be reused by an unrelated
+kernel object, which undermines the isolation that ``CONFIG_USERSPACE`` is meant to
+provide. Exploitation requires ``CONFIG_USERSPACE`` together with
+``CONFIG_DYNAMIC_OBJECTS``, and an application that hands a dynamically allocated,
+initialized memory slab to a user thread that becomes its last permission holder —
+``k_mem_slab_init()`` is not itself a system call, so a user thread cannot create such a
+slab unaided. Builds that use only statically declared slabs (``K_MEM_SLAB_DEFINE``) are
+unaffected.
+
+The fix replaces the check with ``K_SYSCALL_OBJ_STATIC()``, which additionally rejects
+objects carrying ``K_OBJ_FLAG_ALLOC``, so only slabs that can never be freed reach the
+driver.
+
+- `Zephyr project bug tracker GHSA-qr8w-2jr5-q974
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-qr8w-2jr5-q974>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 118354 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118354>`_
+
+- `PR 128211 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/128211>`_
 
 :cve:`2026-87038`
 -----------------
 
-Under embargo until 2026-11-02
+Time-of-check/time-of-use double fetch in the Zephyr i3c_transfer() syscall handler allows kernel-mode control-flow hijack from user mode
+
+The user-mode verification handler for the ``i3c_transfer()`` system call,
+``z_vrfy_i3c_transfer()`` in ``drivers/i3c/i3c_handlers.c``, validated the
+caller-supplied ``struct i3c_device_desc`` in place instead of snapshotting it. It
+confirmed only that the descriptor was readable by the calling thread
+(``K_SYSCALL_MEMORY_READ()``), read ``target->bus`` once to check it with
+``K_SYSCALL_OBJ()``, and then passed the caller's live pointer down. The implementation
+``z_impl_i3c_transfer()`` re-reads ``target->bus`` from that user memory and dispatches
+through it as ``DEVICE_API_GET(i3c, target->bus)->i3c_xfers(...)``, so the bus that was
+validated is not necessarily the bus that is used. ``DEVICE_API_GET()`` performs no
+runtime type check outside ``CONFIG_DEVICE_API_ASSERT`` builds.
+
+On a build with ``CONFIG_USERSPACE`` and an I3C controller driver, a user thread that
+has been granted an I3C device object can exploit this with a second thread in the same
+memory domain: one thread calls ``i3c_transfer()`` while the other rewrites the ``bus``
+field of the descriptor. The window between the check and the use spans the ``num_msgs``
+validation, the message-array access check, a stack VLA allocation and a ``memcpy()`` of
+up to 32 ``struct i3c_msg``, so the race is repeatable and can simply be retried until
+it lands.
+
+When the substitution succeeds, the kernel dereferences an attacker-chosen pointer as a
+``struct device``, loads a function pointer from the attacker-controlled ``api`` table
+and calls it in supervisor mode with attacker-influenced arguments. This yields
+kernel-mode code execution from an unprivileged user thread — a complete escape of the
+userspace memory-protection sandbox; lesser outcomes are an arbitrary two-level kernel
+read or a kernel fault. Builds without ``CONFIG_USERSPACE``, or without an I3C driver,
+are unaffected.
+
+The fix copies the descriptor into a kernel-stack local with ``k_usermode_from_copy()``,
+validates the bus in that copy, and dispatches on the copy, so the validated value is
+provably the value used.
+
+- `Zephyr project bug tracker GHSA-86xj-2q6x-h82w
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-86xj-2q6x-h82w>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 117939 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117939>`_
+
+- `PR 119058 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119058>`_
+
+- `PR 119057 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119057>`_
+
+- `PR 119056 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119056>`_
 
 :cve:`2026-87039`
 -----------------
 
-Under embargo until 2026-11-02
+I2S configure syscall handler passes an unvalidated user-supplied kernel object pointer to drivers
+
+The user-mode syscall verifier ``z_vrfy_i2s_configure()`` in
+``drivers/i2s/i2s_handlers.c`` copies the caller's ``struct i2s_config`` in from user
+memory and then, when ``cfg->frame_clk_freq`` is ``0`` (the API's "unconfigure the
+stream" request), jumps straight to ``z_impl_i2s_configure()`` without performing the
+``K_SYSCALL_OBJ(config.mem_slab, K_OBJ_MEM_SLAB)`` ownership/type check or the
+``block_size`` sanity check. The ``mem_slab`` field is a ``struct k_mem_slab *``, so on
+that path a completely unvalidated, user-chosen pointer reaches driver code that is
+entitled to trust it as a real kernel object.
+
+Any thread running under ``CONFIG_USERSPACE`` that has access to an I2S device object
+can trigger this with a single ``i2s_configure()`` call. Most in-tree drivers
+special-case ``frame_clk_freq == 0`` and never store the caller's structure, but
+``drivers/i2s/i2s_litex.c`` does not: ``i2s_litex_configure()`` only logs a warning for
+a mismatched frame clock, then ``memcpy()``\ s the caller's config into ``stream->cfg``
+and marks the stream ``I2S_STATE_READY``. A subsequent ``i2s_trigger()`` with
+``I2S_TRIGGER_START`` enables the FIFO interrupt, and the interrupt handlers
+``i2s_litex_isr_rx()`` / ``i2s_litex_isr_tx()`` then call ``k_mem_slab_alloc()`` and
+``k_mem_slab_free()`` on the attacker-supplied pointer in supervisor context.
+
+The result is an arbitrary-pointer read/write primitive executed by the kernel on behalf
+of an unprivileged thread — ``k_mem_slab_alloc()`` takes a spinlock at ``slab->lock``
+and reads and writes ``slab->free_list`` and the link word inside the returned "block" —
+which defeats the ``CONFIG_USERSPACE`` isolation boundary entirely. The same missing
+validation is a hazard for out-of-tree I2S drivers that retain the configuration on the
+unconfigure path. Builds without ``CONFIG_USERSPACE`` are unaffected, since the verifier
+is not used.
+
+The fix zeroes ``config.mem_slab`` and ``config.block_size`` on the unconfigure path so
+the driver can never receive an unvalidated pointer, while still allowing a stream to be
+unconfigured by a caller that does not own a memory slab, as the API documents.
+
+- `Zephyr project bug tracker GHSA-g43m-x6vj-5cg2
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-g43m-x6vj-5cg2>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 117942 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117942>`_
+
+- `PR 119090 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119090>`_
 
 :cve:`2026-87040`
 -----------------
 
-Under embargo until 2026-11-02
+Bluetooth LE Controller accepts received PDUs whose length field exceeds the configured maximum receive length, causing out-of-bounds read and write
+
+The nRF link-layer receive paths of the open-source Bluetooth LE Controller did not
+validate the on-air ``LENGTH`` field of a received PDU against the maximum receive
+length that was used to program the radio. ``isr_rx_pdu()`` in
+``subsys/bluetooth/controller/ll_sw/nordic/lll/lll_conn.c`` enqueued any non-empty data
+PDU after only the sequence-number and (for encrypted links) MIC checks, and the
+corresponding ``isr_rx()`` handlers in ``lll_central_iso.c``, ``lll_peripheral_iso.c``,
+``lll_sync_iso.c`` and ``lll_scan_aux.c`` did the same for ISO and extended-advertising
+PDUs. The nRF radio stores the received header verbatim and truncates only the payload
+at ``PCNF1.MAXLEN``, so a frame declaring more octets than were configured leaves a node
+buffer whose ``len`` field describes more data than the buffer holds.
+
+An attacker within radio range that can emit a hand-crafted link-layer PDU — for a
+connection, any peer that establishes an unencrypted LE connection to a connectable
+advertiser; for ``CONFIG_BT_CTLR_SYNC_ISO``, any broadcaster the device is synchronised
+to — can set the length byte up to 255 while the controller has programmed a much
+smaller maximum (``lll->dle.eff.max_rx_octets``, which is 27 until a Data Length Update,
+or the negotiated ``cis_lll->rx.max_pdu``). No pairing, authentication or user
+interaction is required. On encrypted links the CCM MIC check normally rejects such a
+frame first, so the exposure is on unencrypted traffic, which is why the added check is
+placed after decryption.
+
+The unchecked length reaches ``hci_acl_encode()`` in
+``subsys/bluetooth/controller/hci/hci.c``, which performs ``net_buf_add(buf,
+pdu_data->len)`` followed by a ``memcpy()`` of that many bytes out of the ``node_rx``
+pool element. Because ``CONFIG_BT_CTLR_DATA_LENGTH_MAX`` and
+``CONFIG_BT_BUF_ACL_RX_SIZE`` both default to 27, this is an out-of-bounds read of up to
+roughly 228 bytes past the received PDU and a corresponding out-of-bounds write past the
+HCI ACL buffer into neighbouring buffers of the same pool; the tailroom test in
+``net_buf_simple_add()`` is only enforced when ``CONFIG_NET_BUF_HARDENING`` (or
+``CONFIG_ASSERT``) is enabled. On the ISO paths the same unchecked length makes
+``isoal_rx_append_to_sdu()`` read past the ISO node buffer and emit adjacent controller
+RAM to the host as ISO data. The practical result is remote memory corruption and
+controller crashes, plus disclosure of controller memory into the host data path.
+
+The fix rejects any received PDU whose length exceeds the value that was used to
+configure the radio reception. Note that ``lll_sync.c`` (periodic advertising sync
+reception) was not changed and still enqueues received PDUs without an equivalent bound.
+
+- `Zephyr project bug tracker GHSA-grqr-q9fh-8ff2
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-grqr-q9fh-8ff2>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 115927 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/115927>`_
+
+- `PR 119038 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119038>`_
+
+- `PR 119037 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119037>`_
+
+- `PR 119053 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119053>`_
 
 :cve:`2026-87041`
 -----------------
 
-Under embargo until 2026-11-02
+Inverted memory-permission check in the RTIO syscall verifier allows a user-mode thread to read and write arbitrary kernel memory
+
+The RTIO submission-queue verifier ``rtio_vrfy_sqe()`` in
+``subsys/rtio/rtio_syscalls.c`` (``subsys/rtio/rtio_handlers.c`` before v4.3.0)
+accumulated the results of ``K_SYSCALL_MEMORY()`` into its ``valid_sqe`` flag with
+``&=``. That macro returns *nonzero on failure* (it is built on
+``K_SYSCALL_VERIFY_MSG()``, which yields ``!(expr)``), so every buffer permission check
+contributed the opposite of its result. A submission whose ``tx.buf``, ``rx.buf`` or
+``txrx.tx_buf``/``txrx.rx_buf`` pointer was **not** accessible to the calling thread was
+accepted, while a legitimate, thread-owned buffer caused the calling thread to be killed
+with a kernel oops.
+
+The verifier runs on behalf of the ``rtio_sqe_copy_in_get_handles()`` system call (also
+reached through the inline ``rtio_sqe_copy_in()`` wrapper), so it is driven directly by
+untrusted user-mode input on any image built with ``CONFIG_USERSPACE``. A user thread
+that has been granted an RTIO context and an ``rtio_iodev`` object — the intended usage
+of RTIO userspace support, established via ``rtio_access_grant()`` — can submit an SQE
+whose buffer pointer and length name arbitrary kernel memory; the object check on
+``sqe->iodev`` is unaffected and still passes, and the crafted SQE is forwarded to the
+bus driver unchanged.
+
+Downstream consumers dereference the pointer with supervisor privilege. The generic I2C
+and I3C RTIO fallback handlers (``drivers/i2c/i2c_rtio_default.c``,
+``drivers/i3c/i3c_rtio_default.c``) copy ``sqe.rx.buf``/``sqe.tx.buf`` into ``struct
+i2c_msg`` and call ``i2c_transfer()``, and the vendor SPI/I2C RTIO drivers behave
+equivalently. An ``RTIO_OP_RX`` submission therefore has peripheral data written into
+kernel memory of the attacker's choosing (arbitrary kernel write), an ``RTIO_OP_TX``
+submission clocks kernel memory out over the bus (kernel memory disclosure), and a
+pointer to unmapped memory faults the kernel. This is a full escape from the user-mode
+isolation boundary that ``CONFIG_USERSPACE`` exists to enforce.
+
+The defect was masked for years because the in-tree user-mode RTIO tests only exercise
+``RTIO_OP_NOP`` and mempool-backed reads, neither of which reaches the affected checks.
+The fix negates each ``K_SYSCALL_MEMORY()`` result and additionally validates the TXRX
+transmit buffer read-only, matching the SPI, I2C and I3C handlers.
+
+- `Zephyr project bug tracker GHSA-mvxr-jx9h-jxh4
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-mvxr-jx9h-jxh4>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 117927 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117927>`_
+
+- `PR 119041 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119041>`_
+
+- `PR 119042 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119042>`_
+
+- `PR 119054 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119054>`_
 
 :cve:`2026-87042`
 -----------------
 
-Under embargo until 2026-11-03
+Zephyr PTP: unvalidated Delay_Resp message interval lets an on-link peer wedge the PTP thread and flood the network
+
+The IEEE 1588 (PTP) port implementation in ``subsys/net/lib/ptp/port.c`` adopted the
+``logMessageInterval`` field of a received ``Delay_Resp`` message without any
+validation. ``port_delay_resp_msg_process()`` stored the raw wire value (a full-range
+``int8_t``) into ``port_ds.log_min_delay_req_interval``, and that value is later used as
+a shift count by ``port_timer_set_timeout()`` when the Delay_Req timer is armed. Values
+below about -30 truncate the computed timeout to zero, and values with a magnitude of 64
+or more perform an undefined shift of a ``uint64_t``; the standards-defined "not
+applicable" encoding ``0x7F`` fell into the latter case as well.
+
+PTP messages are received over unauthenticated link-local traffic (UDP multicast on
+224.0.1.129, IPv6 multicast, or raw IEEE 802.3), and the handler accepts a
+``Delay_Resp`` from any sender as long as the port is a time receiver using the
+end-to-end delay mechanism and the message echoes the port identity and a pending
+sequence id — both of which the victim itself broadcasts in its ``Delay_Req``. Any node
+on the same link can therefore inject a single crafted ``Delay_Resp``, or simply become
+the time transmitter and advertise the bogus interval.
+
+Once the delay timer is armed with a zero timeout, the cooperative PTP thread re-arms
+and retransmits a ``Delay_Req`` on every tick. Each transmission takes a buffer from the
+fixed ``CONFIG_PTP_MSG_POLL_SIZE`` message slab (default 10) and holds it on
+``port->delay_req_list`` for three seconds, so the slab is emptied within milliseconds
+and ``ptp_msg_alloc()`` then blocks with ``K_FOREVER`` inside the only thread that frees
+those buffers — permanently stalling time synchronization until reboot. Where a
+transmit-timestamp callback on another thread keeps recycling buffers, the result is
+instead a sustained multicast ``Delay_Req`` flood and continuous CPU consumption. There
+is no memory corruption and no disclosure of data; the impact is availability of the PTP
+subsystem and of the local network segment.
+
+The fix rejects intervals outside a representable range and treats ``0x7F`` as "not
+applicable" as required by IEEE 1588-2019 Table 42. The equivalent unchecked adoption of
+``logMessageInterval`` from ``Sync`` messages in ``port_sync_msg_process()``, a weaker
+variant of the same issue, is fixed by the companion change 334bf57f416f (#118150),
+which applies the same range check, ignores the field for unicast ``Sync`` messages and
+treats ``0x7F`` as not applicable.
+
+- `Zephyr project bug tracker GHSA-cx9q-8hq3-7hpr
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-cx9q-8hq3-7hpr>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 117351 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117351>`_
+
+- `PR 119094 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119094>`_
+
+- `PR 119093 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119093>`_
+
+- `PR 119092 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119092>`_
 
 :cve:`2026-87043`
 -----------------
 
-Under embargo until 2026-11-03
+sys_rand_get() silently returns an unwritten buffer when the entropy device is not ready
+
+The entropy-device random number generator in ``subsys/random/random_entropy_device.c``
+returned early with ``-ENODEV`` from ``rand_get()`` as soon as ``device_is_ready()``
+failed, before reaching the non-cryptographic system-timer fallback further down the
+same function. Because ``z_impl_sys_rand_get()`` returns ``void`` and discards that
+error — and the public ``sys_rand_get()`` syscall is itself declared ``void``, so it
+cannot report failure — the caller's output buffer was left untouched and its previous
+contents were handed back as random data. The thin wrappers make this a plain
+uninitialized read: ``sys_rand32_get()`` declares ``uint32_t ret;``, calls
+``sys_rand_get(&ret, sizeof(ret))`` and returns ``ret``.
+
+The "not ready" state is a normal runtime condition rather than a fault. Entropy drivers
+initialise at ``PRE_KERNEL_1`` with ``CONFIG_ENTROPY_INIT_PRIORITY`` (default ``50``),
+so any earlier initialiser — kernel objects run at priority ``30`` — observes an unready
+device; the sibling generator ``subsys/random/random_xoshiro128.c`` and
+``z_early_rand_get()`` in ``kernel/init.c`` both already carried an explicit timer
+fallback for exactly this case. The state is also permanent for the boot when an entropy
+driver's init hook fails, which several in-tree drivers can do on real hardware
+(``entropy_stm32`` on an RNG clock configuration error, ``entropy_psa_crypto`` when
+``psa_crypto_init()`` fails, ``entropy_nrf_cracen``, ``entropy_esp32``,
+``entropy_virtio``).
+
+When this occurs, every non-cryptographic random value in the system is either a
+constant or stale memory. ``coap_next_token()`` in ``subsys/net/lib/coap/coap.c`` fills
+a ``static`` buffer, so every CoAP token becomes the same ``.bss`` constant;
+``tcp_init_isn()`` in ``subsys/net/ip/tcp.c`` returns an uninitialized stack word as the
+TCP initial sequence number; DHCPv4/DHCPv6 transaction IDs, WebSocket masking keys and
+RTP SSRCs are similarly degraded, and ``arch/arm64/core/pac.c`` derives per-thread
+Pointer Authentication keys from the same source. Where the bytes are transmitted
+directly — SSH packet padding, the netmidi2 session nonce, a DTLS connection ID on
+builds without ``CONFIG_CSPRNG_ENABLED`` — stale caller stack or heap contents are
+disclosed on the wire.
+
+The fix initialises ``ret`` to ``-ENODEV`` and only calls ``entropy_get_entropy()`` when
+the device is ready, so the not-ready case now falls through to the timer fallback and
+the buffer is always written. The cryptographically secure path is unchanged:
+``sys_csrand_get()`` still propagates the error to the caller and never silently
+degrades. An attacker cannot induce the unready state, but can observe and exploit the
+resulting non-random values remotely on an affected device.
+
+- `Zephyr project bug tracker GHSA-j6p3-2pm6-rrj9
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-j6p3-2pm6-rrj9>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 118027 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118027>`_
+
+- `PR 119111 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119111>`_
 
 :cve:`2026-87044`
 -----------------
 
-Under embargo until 2026-11-03
+Memory leak in the Mbed TLS crypto shim on failed cipher/AEAD operations leads to remotely triggered crypto denial of service
+
+The Mbed TLS crypto shim driver in ``drivers/crypto/crypto_mbedtls_shim.c`` drives PSA
+*multipart* cipher and AEAD operations. In ``mbedtls_cbc()`` and ``mbedtls_aead()``,
+every error path after a successful ``psa_cipher_encrypt_setup()`` /
+``psa_aead_decrypt_setup()`` returned directly without calling ``psa_cipher_abort()`` /
+``psa_aead_abort()``. Because the abort is the only thing that reaches
+``mbedtls_cipher_free()``, each failed operation permanently leaked the heap-allocated
+``mbedtls_aes_context`` (roughly 288 bytes) that setup had allocated from Mbed TLS's
+fixed static heap (``_mbedtls_heap[CONFIG_MBEDTLS_HEAP_SIZE]``, default 512 bytes). With
+``CONFIG_PSA_CRYPTO_PROVIDER_TFM`` the leaked object is instead a finite
+secure-partition multipart-operation slot.
+
+The failure is chosen by an unauthenticated attacker. With
+``CONFIG_NET_L2_IEEE802154_SECURITY`` backed by this driver,
+``ieee802154_decrypt_auth()`` in ``subsys/net/l2/ieee802154/ieee802154_security.c``
+invokes ``cipher_ccm_op()`` on every received secured frame, with no authentication
+ahead of the MIC check. A device in radio range can transmit a stream of syntactically
+valid 802.15.4 frames carrying a bogus MIC; each one makes ``psa_aead_verify()`` fail
+and leaks a block. The CBC path is reachable the same way through the OSDP secure
+channel, where ``CONFIG_OSDP_SC_ENABLED`` selects this shim and ``osdp_encrypt()`` /
+``osdp_decrypt()`` leave ``out_buf_max`` unset, so every operation fails inside
+``psa_cipher_update()``.
+
+Exhausting the Mbed TLS heap — which the default configuration reaches after a couple of
+failed operations, and any realistic configuration reaches in well under a second of
+frames — makes all subsequent ``mbedtls_calloc()`` calls fail. Every later cryptographic
+operation in the image then fails permanently, including link-layer security and any
+TLS/DTLS sharing the same heap, until the device is rebooted. There is no memory
+corruption or information disclosure: frames with an invalid MIC are still rejected, so
+the impact is limited to availability.
+
+The fix routes all post-setup failures in ``mbedtls_cbc()`` and ``mbedtls_aead()``
+through a common ``error:`` label that calls the matching PSA abort before returning.
+Setup failures need no change, since the PSA core aborts the operation itself when setup
+fails.
+
+- `Zephyr project bug tracker GHSA-r8x3-637f-c986
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-r8x3-637f-c986>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 118027 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118027>`_
+
+- `PR 119111 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119111>`_
 
 :cve:`2026-87045`
 -----------------
 
-Under embargo until 2026-11-06
+NULL pointer dereference in the Zephyr HTTP/2 server when a header block is completed by a CONTINUATION frame
+
+The HTTP/2 server in ``subsys/net/lib/http/http_server_http2.c`` clears the connection's
+stream binding at the start of every frame. ``handle_http_frame_header()`` executed
+``client->current_stream = NULL`` unconditionally, but a ``CONTINUATION`` frame does not
+open a new stream and ``enter_http_frame_continuation_state()`` never re-bound one, so
+the rest of the header block was processed with ``client->current_stream`` unset. Two
+paths then write through the NULL pointer. A request for an unregistered resource, or a
+method the matched resource does not support, is answered by ``send_http2_404()`` or
+``send_http2_405()``, and both call ``send_headers_frame()``, which unconditionally sets
+``client->current_stream->headers_sent = true``. A ``POST``, ``PUT`` or ``PATCH`` to a
+registered dynamic resource reaches ``handle_http2_dynamic_resource()``, which unlike
+its siblings (``handle_http2_static_resource()``, ``dynamic_get_del_opts_req_v2()``,
+``dynamic_post_put_req_v2()``) had no ``client->current_stream == NULL`` guard, and
+stores through the pointer with ``client->current_stream->current_detail =
+dynamic_detail``.
+
+Any peer that can reach the server can trigger this without authentication or prior
+state. A single stray ``CONTINUATION`` frame with ``END_HEADERS`` set, sent right after
+the client preface and requesting any unregistered path, is enough, because nothing
+rejected a ``CONTINUATION`` that no ``HEADERS`` frame had opened. A legitimate split
+header block (a ``HEADERS`` frame with ``END_HEADERS`` clear whose payload ends on a
+header-field boundary, then a ``CONTINUATION`` with ``END_HEADERS`` set) reaches the
+same state. The in-tree test ``test_http2_post_headers_with_continuation()`` did not
+catch this because it splits the header block mid field, which takes the
+``handle_incomplete_http_header()`` shortcut that keeps the stream bound.
+
+The result is a write to a fixed low address (a small offset into ``struct
+http2_stream_ctx``), which faults on mainstream targets (flash/vector-table region on
+Cortex-M, or a trap under MPU/MMU null-pointer detection), and the default fatal-error
+handler halts the system. Impact is an unauthenticated, remotely triggerable denial of
+service against any device running the HTTP/2 server: the 404 path needs no particular
+resource to be registered, and HTTP/2 is built into ``CONFIG_HTTP_SERVER`` with
+cleartext h2c accepted, so TLS does not prevent it. Neither the target address nor the
+written value is attacker-controlled, so there is no confidentiality or integrity
+impact. Applications built without ``CONFIG_HTTP_SERVER`` are not affected.
+
+- `Zephyr project bug tracker GHSA-cw8r-2jj2-w8fw
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-cw8r-2jj2-w8fw>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 118082 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118082>`_
+
+- `PR 118488 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118488>`_
+
+- `PR 118487 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118487>`_
 
 :cve:`2026-90585`
 -----------------
 
-Under embargo until 2026-11-07
+Renesas RA SCI UART driver: unacknowledged receive-error interrupt causes a permanent interrupt storm and CPU lockup
+
+The Renesas RA SCI UART driver's receive-error ISR, ``uart_ra_sci_eri_isr()`` in
+``drivers/serial/uart_renesas_ra_sci.c``, acknowledged the error condition only when a
+Zephyr interrupt-driven callback had already been registered. With
+``CONFIG_UART_INTERRUPT_DRIVEN=y`` and ``CONFIG_UART_ASYNC_API=n``, if ``data->user_cb``
+is ``NULL`` the ISR body is empty: the SCI error flags (``SSR.ORER``, ``SSR.FER``,
+``SSR.PER``) are left set and the ICU event flag ``R_ICU->IELSR_b[eri_irq].IR`` is never
+cleared, so the interrupt re-pends immediately and the ISR is re-entered without end.
+
+The error interrupt is masked at boot by ``uart_ra_sci_init()``, but FSP's
+``R_SCI_UART_Open()`` unconditionally re-enables it, and ``uart_ra_sci_configure()`` -
+the back end of the public ``uart_configure()`` API, enabled by default via
+``CONFIG_UART_USE_RUNTIME_CONFIGURE`` - performs a ``Close()``/``Open()`` pair without
+re-masking it. Any runtime ``uart_configure()`` therefore leaves the error interrupt
+live regardless of whether a callback has been set, as does calling
+``uart_irq_err_enable()`` on its own. An instance used with the polling API, or the
+window between ``uart_configure()`` and ``uart_irq_callback_user_data_set()``, thus runs
+with the error interrupt unmasked and no callback registered.
+
+The trigger is an ordinary receive line error - overrun, framing, parity, or a break
+condition - which is fully determined by the device attached to the serial link. A peer
+able to assert a break or transmit at a mismatched baud rate produces such an error at
+will, so a single frame is enough to enter the state.
+
+The impact is availability only: the CPU is captured in the re-entering ISR and never
+returns to thread context, hanging the entire system until an external reset or hardware
+watchdog fires. There is no memory corruption or information disclosure. Builds using
+the asynchronous UART API are unaffected, because the fall-through to FSP's
+``sci_uart_eri_isr()`` clears both the error flags and the pending IRQ.
+
+- `Zephyr project bug tracker GHSA-p99p-qqr7-mqcx
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-p99p-qqr7-mqcx>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 118003 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118003>`_
+
+- `PR 119099 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119099>`_
+
+- `PR 119100 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119100>`_
 
 :cve:`2026-90586`
 -----------------
 
-Under embargo until 2026-11-08
+Xtensa MMU userspace: uninitialized thread page-table pointer leads to out-of-bounds supervisor-mode writes
+
+The Xtensa MMU userspace port never initialized the per-thread page-table pointer
+``thread->arch.ptables`` during thread setup, while ``arch_mem_domain_thread_add()`` in
+``arch/xtensa/core/ptables.c`` uses a non-``NULL`` value of that field as its "this
+thread is migrating from another memory domain" predicate. For a thread whose ``struct
+k_thread`` backing memory is not zeroed, the field holds stale data and the kernel takes
+the migration branch, passing that stale value to ``reset_region()`` as the base of a
+level-1 page table. The equivalent field on x86 is explicitly cleared in
+``z_x86_userspace_prepare_thread()`` for exactly this reason; the Xtensa port adopted
+the predicate without the initialization.
+
+The condition is reachable from an unprivileged user-mode thread on a build with
+``CONFIG_XTENSA_MMU``, ``CONFIG_USERSPACE`` and dynamically allocated kernel objects.
+``k_object_alloc(K_OBJ_THREAD)`` is a system call and allocates the thread object from
+the caller's resource pool without zeroing it, and the ``k_thread_create()`` verifier
+accepts such an object while forcing the ``K_USER`` option, so the migration branch is
+taken whenever the recycled heap bytes at that offset are non-zero. Because a user
+thread can also allocate, fill and free other kernel objects from the same heap, the
+stale bytes are groomable rather than merely random.
+
+Walking the bogus table in ``region_map_update()`` performs an unguarded index into
+``l2_page_tables_counter[]``, may copy from and write through the attacker-influenceable
+level-1 base in ``dup_l2_table_if_needed()``, and finally writes a page-table entry
+through a second pointer read out of that memory — once per page of the new thread's
+stack. The result is out-of-bounds reads and writes executed in supervisor mode, ranging
+from an immediate kernel panic (observed as Xtensa ``EXCAUSE 13`` on Intel ADSP DSP
+firmware with user threads) to corruption of kernel memory and escape from the user-mode
+sandbox.
+
+- `Zephyr project bug tracker GHSA-334c-qm73-x5mv
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-334c-qm73-x5mv>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 118492 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118492>`_
+
+- `PR 119369 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119369>`_
+
+- `PR 119368 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119368>`_
+
+- `PR 119397 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119397>`_
 
 :cve:`2026-90587`
 -----------------
 
-Under embargo until 2026-11-08
+NULL pointer dereference in the Zephyr USB host stack when a device reports zero configurations
+
+``usbh_device_init()`` in ``subsys/usb/host/usbh_device.c`` rejects a device whose
+device descriptor advertises ``bNumConfigurations == 0``, but it only logs the error and
+jumps to the cleanup label without setting the return code. At that point the local
+``err`` is still ``0`` from the preceding successful descriptor read, so the function
+returns success while having skipped ``usbh_device_set_configuration()`` — the only
+place ``udev->cfg_desc`` is allocated. The device structure is zero-initialised by
+``usbh_device_alloc()``, so ``udev->cfg_desc`` remains ``NULL``.
+
+``usbh_device_connect()`` treats the zero return as a successful enumeration and calls
+``usbh_class_probe_device()``, which starts its descriptor walk from ``udev->cfg_desc``.
+``usbh_desc_get_next_function()`` passes that ``NULL`` pointer to
+``usbh_desc_is_valid()``, whose only guard compares the caller-supplied size, so
+``head->bLength`` is read through a ``NULL`` pointer.
+
+The condition is triggered entirely by the attached peripheral: attaching a USB device
+(or any USB gadget emulating one) that reports ``bNumConfigurations = 0`` reaches the
+defect directly from the ``UHC_EVT_DEV_CONNECTED_FS``/``_HS`` event handler in
+``subsys/usb/host/usbh_core.c``, with no authentication and no user interaction beyond
+the physical attachment.
+
+On targets where page zero is unmapped or ``CONFIG_NULL_POINTER_EXCEPTION_DETECTION`` is
+enabled this raises a fatal exception in the USB host thread, denying service to the
+host. Where address zero is readable, the descriptor walker instead parses low memory as
+a descriptor chain and can dispatch a class ``probe()`` with attacker-influenced values,
+causing further out-of-bounds reads through the still-``NULL`` ``udev->cfg_desc`` in
+``usbh_desc_get_iface()``. No attacker-controlled write was identified, so the impact is
+availability plus a bounded out-of-bounds read. Note that ``CONFIG_USB_HOST_STACK`` is
+marked experimental.
+
+- `Zephyr project bug tracker GHSA-9pxv-6992-2g24
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-9pxv-6992-2g24>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 118486 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118486>`_
+
+- `PR 119109 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119109>`_
+
+- `PR 119108 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119108>`_
 
 :cve:`2026-90588`
 -----------------
 
-Under embargo until 2026-11-08
+Out-of-bounds read in Zephyr HTTP client debug logging of response header fields
+
+The HTTP client's debug helper ``print_header_field()`` in
+``subsys/net/lib/http/http_client.c`` formatted an ``http_parser`` data-callback slice
+with a ``%s`` conversion: ``snprintk(output, len + 1, "%s", str)``. The parser hands its
+callbacks a pointer and a length into the caller's receive buffer, and those bytes are
+not NUL terminated. The ``size`` argument of ``snprintk()`` bounds only the destination,
+while the ``%s`` conversion measures the source first — ``lib/os/cbprintf_complete.c``
+uses ``strlen()`` when no precision is given, and ``lib/os/cbprintf_nano.c`` uses
+``strlen()`` unconditionally — so the read walks past the end of the header field and
+past the end of the receive buffer until it finds a zero byte.
+
+The slice reaches the helper from ``on_url()``, ``on_header_field()`` and
+``on_header_value()``, which the parser invokes on bytes that ``http_wait_data()`` read
+straight off the socket into the application-supplied ``recv_buf``. A malicious or
+compromised HTTP server, or an attacker able to answer a plaintext request, therefore
+controls both the header field and the bytes that follow it in the buffer, and can
+guarantee that no zero byte appears before the buffer ends, forcing the over-read. The
+in-tree ``tests/net/lib/http_client`` suite reproduces the over-read under
+``CONFIG_ASAN=y`` on an ordinary GET.
+
+The impact is bounded. The whole helper body is compiled only when the HTTP client log
+module is explicitly set to Debug (``CONFIG_NET_HTTP_LOG_LEVEL_DBG=y``, which the global
+``CONFIG_LOG_DEFAULT_LEVEL`` does not set), so default builds are unaffected. No
+out-of-bounds write occurs and none of the over-read bytes are emitted into the log, so
+there is no information disclosure; the consequence is an out-of-bounds read that can
+fault and panic the device where the buffer abuts an unmapped or MPU/MMU-protected
+region.
+
+The fix copies exactly the ``len`` bytes the parser offered with ``memcpy()`` and
+terminates them, instead of relying on a ``%s`` conversion (a ``%.*s`` precision would
+not have sufficed, since ``cbprintf_nano.c`` measures the source in full before applying
+it).
+
+- `Zephyr project bug tracker GHSA-pmg7-7q9m-mx35
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-pmg7-7q9m-mx35>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 118004 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118004>`_
+
+- `PR 119105 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119105>`_
+
+- `PR 119106 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119106>`_
+
+- `PR 119104 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119104>`_
 
 :cve:`2026-90589`
 -----------------
 
-Under embargo until 2026-11-08
+Memory-mapped thread stack is never unmapped when a thread is aborted by another thread, exhausting kernel virtual address space
+
+When ``CONFIG_THREAD_STACK_MEM_MAPPED`` is enabled, each thread stack is mapped into the
+kernel virtual address space with a guard page on either side, and the mapping is
+released during abort cleanup. ``k_thread_abort_cleanup()`` in ``kernel/thread.c`` has
+two paths: a deferred one for self-abort, which stashes the mapping in
+``thread_cleanup_stack_addr``/``thread_cleanup_stack_sz``, and an immediate one for a
+thread aborted by some other thread. The immediate path called ``do_thread_cleanup()``,
+which ignored its ``thread`` argument and only ever unmapped the stashed address — a
+value populated exclusively by the self-abort path. The mapped stack of a thread aborted
+by another thread was therefore never unmapped.
+
+Every ``k_thread_abort()`` of a non-current thread leaks the thread's stack region plus
+its two guard pages from the kernel virtual address space. Threads that end by returning
+from their entry function take the working self-abort path, so the leak is specific to
+explicit cancellation — ``k_thread_abort()``, ``pthread_cancel()``,
+``osThreadTerminate()``, or the ``kernel thread kill`` shell command. Both
+``k_thread_create()`` and ``k_thread_abort()`` are system calls, so with
+``CONFIG_USERSPACE`` an unprivileged user-mode thread that has been granted a thread
+object and a user-capable stack object can drive the leak from user mode, consuming a
+kernel-side resource it cannot otherwise touch.
+
+With ``CONFIG_KERNEL_VM_SIZE`` defaulting to 8 MB, a few hundred create/abort cycles
+exhaust the runtime mapping region. ``k_mem_map_phys_guard()`` then returns ``NULL``,
+and ``map_thread_stack()`` guards that only with ``__ASSERT_NO_MSG()``, which is
+compiled out of production builds; thread creation proceeds to write through a
+``NULL``-derived stack base and faults in kernel mode. The impact is a persistent denial
+of service — a kernel fatal error requiring a reboot — with no memory disclosure or
+corruption, and it is limited to configurations where memory-mapped thread stacks are
+enabled (x86 targets with ``X86_MMU`` and demand paging disabled, where the option is
+implied by default).
+
+- `Zephyr project bug tracker GHSA-xj93-xhq8-g5p4
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-xj93-xhq8-g5p4>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 116180 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/116180>`_
+
+- `PR 119101 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119101>`_
+
+- `PR 119102 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119102>`_
+
+- `PR 119103 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119103>`_
 
 :cve:`2026-90590`
 -----------------
 
-Under embargo until 2026-11-09
+Permanent loss of transmit capability in the NXP ENET QoS Ethernet driver after an Ethernet link drop
+
+The NXP ENET QoS Ethernet driver in ``drivers/ethernet/eth_nxp_enet_qos`` serialises
+transmission with a binary semaphore, ``data->tx.tx_sem``, taken in
+``eth_nxp_enet_qos_tx()`` and returned only by the transmit-completion interrupt handler
+``tx_dma_done()``. A frame that has been handed to the transmit DMA when the Ethernet
+link goes down is never written back, so that completion interrupt never arrives. The
+PHY callback ``eth_nxp_enet_qos_phy_cb()`` reacts to carrier loss only by calling
+``net_eth_carrier_set()``; it does not stop the DMA, take the descriptors back or
+release the outstanding frame, and no timeout exists to do so.
+
+The trigger is a link-down/link-up transition that lands while a frame is under the
+transmit DMA. It can be produced by anyone who controls the link partner or the cable —
+for example by administratively downing and restoring the attached switch port, or by
+restarting auto-negotiation from a peer device — and can be made reliable by generating
+traffic that keeps the device transmitting and repeating the transition. No credentials
+or user interaction are required, and the trigger is at the link layer rather than over
+IP.
+
+Because the semaphore is never given back, every subsequent call to
+``eth_nxp_enet_qos_tx()`` fails with ``-EBUSY`` for the remaining life of the boot;
+restoring the link does not recover the interface, since the link-up path only rewrites
+``MAC_CONFIGURATION``. The affected interface continues to receive but can no longer
+transmit anything — no ARP replies, no TCP acknowledgements, no DHCP renewals — until
+the device is reset. The ``net_pkt`` and the ``net_buf`` fragments of the abandoned
+frame are likewise never unreferenced and never return to their pools. The
+security-relevant property is persistence: a momentary link flap leaves the interface
+permanently unable to send, so the denial of service outlasts the attacker's access to
+the link. There is no confidentiality or integrity impact.
+
+The fix adds a claim/release pair around the outstanding packet so that completion and
+abandonment are mutually exclusive, aborts an outstanding frame from the PHY callback on
+carrier loss (stopping the DMA, flushing the MTL transmit queue and reinitialising the
+descriptor ring), and arms a transmit watchdog,
+``CONFIG_ETH_NXP_ENET_QOS_TX_TIMEOUT_MS``, so that any non-completing DMA — not only a
+carrier loss — reclaims the transmit slot and the packet.
+
+- `Zephyr project bug tracker GHSA-996m-g5pm-w3gv
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-996m-g5pm-w3gv>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 117399 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117399>`_
+
+- `PR 119400 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119400>`_
+
+- `PR 119399 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119399>`_
+
+- `PR 119398 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119398>`_
 
 :cve:`2026-90591`
 -----------------
 
-Under embargo until 2026-11-09
+NXP ENET-QOS Ethernet driver re-arms RX descriptors with a clobbered DMA buffer address on packet drop
+
+The NXP ENET-QOS Ethernet driver's receive work handler ``eth_nxp_enet_qos_rx()`` in
+``drivers/ethernet/eth_nxp_enet_qos`` hands each processed descriptor back to the DMA by
+writing ``desc->read.control = rx_desc_refresh_flags``, which sets ``OWN_FLAG`` and
+``BUF1_ADDR_VALID_FLAG``. RDES0 of a receive descriptor is the DMA buffer address in
+read format, but the hardware write-back aliases that word with the VLAN tag fields (or,
+for a context descriptor, the timestamp low word), so it is destroyed on every
+completion. The success path rewrites ``desc->read.buf1_addr`` before re-arming; the
+four drop paths — errored or non-first descriptor, ``net_pkt_rx_alloc()`` failure,
+invalid descriptor length, and ``net_pkt_get_frag()`` failure — did not, re-arming the
+ring slot with the write-back residue as its DMA target address.
+
+The drop paths are driven entirely by received traffic and need no privilege or special
+configuration. With the defaults for this driver (``CONFIG_NET_BUF_DATA_SIZE`` of 128
+and 16 receive descriptors) a single full-size frame consumes twelve ring slots and
+twelve ``K_NO_WAIT`` fragment allocations, so a short burst of frames sent to the device
+exhausts the receive pools and reaches the allocation-failure paths; a frame with a
+receive error, or any frame whose first descriptor was already dropped, reaches the
+non-first-descriptor path.
+
+Once a slot has been poisoned, the DMA writes the next frame received in that slot to an
+address derived from the frame's VLAN tag fields rather than to a receive buffer. On the
+supported MCX SoCs that address falls in flash or reserved space, so the transfer raises
+a fatal bus error that the driver only logs — there is no reset or recovery path — and
+reception stops permanently until the device is rebooted; where the write is silently
+discarded instead, the untouched buffer is later handed to the network stack with a
+length, delivering stale buffer contents as if they were a received frame. A single
+triggering event is enough to make the condition persistent, so an attacker able to send
+traffic to the device can permanently disable its network interface.
+
+- `Zephyr project bug tracker GHSA-pm7x-98w8-92pm
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-pm7x-98w8-92pm>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 117399 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117399>`_
+
+- `PR 119400 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119400>`_
+
+- `PR 119399 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119399>`_
+
+- `PR 119398 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119398>`_
+
+:cve:`2026-90592`
+-----------------
+
+Out-of-bounds read in it51xxx I2C target FIFO ISR on oversized read transaction
+
+The ITE ``it51xxx`` I2C driver, when operating as an I2C target (slave) in buffer mode
+(``CONFIG_I2C_TARGET`` + ``CONFIG_I2C_TARGET_BUFFER_MODE``), transmits response data
+from the fixed-size ``data->target_out_buffer`` inside its target FIFO interrupt handler
+``target_i2c_isr_fifo()`` in ``drivers/i2c/i2c_ite_it51xxx.c``. On every data interrupt
+of a host read transaction the handler pushes a fixed 16 bytes from
+``target_out_buffer[i + data->r_index]`` into the hardware FIFO and then advances
+``data->r_index`` by 16, without ever checking that index against the size of the
+buffer.
+
+``data->r_index`` is reset to zero only on a STOP or timeout condition, so within a
+single transaction it only accumulates. An I2C host that keeps clocking read bytes
+without issuing STOP drives ``data->r_index`` past the end of the buffer after sixteen
+interrupts (default ``CONFIG_I2C_TARGET_IT51XXX_MAX_BUF_SIZE`` = 256 bytes), and every
+interrupt after that reads 16 bytes from beyond ``target_out_buffer`` and places them on
+the bus. What follows the buffer in the driver's device data structure is
+``data->target_shared_fifo`` and the remaining static device state, so a sufficiently
+long read transaction streams adjacent firmware memory to the host.
+
+The same handler, and the shared-FIFO arm of ``target_i2c_isr_pio()``, also declare the
+transfer length uninitialised and invoke the optional ``buf_read_requested()`` callback
+without checking that it is registered. A target that supplies no read callback leaves
+the source pointer NULL and the length indeterminate; when that length compares below
+the destination size, ``memcpy()`` runs with a NULL source. Because the transmit path
+feeds the FIFO whether or not the callback provided data, such a target also places
+whatever the previous request left in the buffer onto the bus.
+
+The trigger is a malicious or misbehaving I2C master on the same bus (for example a
+compromised application processor or a rogue device on an exposed I2C bus); no software
+privilege on the victim is required and the handler runs in the target's kernel/firmware
+context. The disclosed bytes are not attacker-chosen, but their extent is: the host
+controls how long the transaction runs and therefore how far past the buffer the driver
+reads.
+
+This is the read-direction counterpart of CVE-2026-14986, which closed the write
+direction of the same routine without adding the matching bound on the read path.
+
+- `Zephyr project bug tracker GHSA-964p-663m-2mw6
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-964p-663m-2mw6>`_
+
+This has been fixed in main for v4.6.0
 
 :cve:`2026-90832`
 -----------------
 
-Under embargo until 2026-11-10
+Out-of-bounds read in Bluetooth Host periodic advertising report reassembly due to unvalidated report length
+
+``bt_hci_le_per_adv_report_common()`` in ``subsys/bluetooth/host/scan.c`` handles the
+``HCI_LE_Periodic_Advertising_Report`` (and ``_v2``) event. It verified that the fixed
+event header was present and that the controller-declared ``Data_Length`` fits the
+tailroom of the periodic-sync reassembly buffer, but never checked that the event
+actually carried as many data bytes as ``evt->length`` claims. Both reassembly paths —
+``DATA_STATUS_PARTIAL``, and ``DATA_STATUS_COMPLETE`` while a chain is already in
+progress — then called ``net_buf_simple_add_mem(&per_adv_sync->reassembly, buf->data,
+evt->length)``, copying up to 255 bytes starting past the end of the event's real
+payload.
+
+The ``Data_Length`` field originates in the HCI controller, so the flaw is reachable in
+host-only/split builds where the controller is a separate part reached over H4 UART,
+SPI, USB or an inter-core IPC transport: a malicious, compromised or buggy controller
+(or an attacker able to inject on that link) can send a report declaring a length larger
+than the event payload. The generic event dispatcher in
+``subsys/bluetooth/host/hci_core.c`` only enforces a per-event minimum length and never
+cross-checks the subevent's internal length field, so nothing else catches it. Builds
+using Zephyr's own in-image controller are not affected, because the controller always
+emits a length matching the bytes it appends.
+
+Exploitation additionally requires ``CONFIG_BT_PER_ADV_SYNC`` with
+``CONFIG_BT_PER_ADV_SYNC_BUF_SIZE > 0`` (the option defaults to ``0``, which compiles
+the reassembly block out; LE Audio broadcast-sink and Public Broadcast Profile
+applications that reassemble fragmented periodic advertising data set it), and an
+established periodic advertising sync.
+
+The consequence is an out-of-bounds read of adjacent HCI RX-pool memory — including
+stale contents of previously received HCI events — which is copied into the reassembly
+buffer and then delivered to every registered ``bt_le_per_adv_sync_cb.recv`` listener as
+if it were received advertising data, so the disclosed memory becomes
+application-visible and may be forwarded off-device. The write side remains in bounds
+because the tailroom check uses the same length value, so there is no memory corruption;
+impact is limited to information disclosure and undefined behaviour on the over-read.
+The fix drops any report whose declared length exceeds the remaining event payload,
+matching the guard already present in the extended and legacy advertising report
+handlers.
+
+- `Zephyr project bug tracker GHSA-2q4q-gv2c-997j
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-2q4q-gv2c-997j>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 117589 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117589>`_
+
+- `PR 119403 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119403>`_
+
+- `PR 119402 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119402>`_
+
+- `PR 119401 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119401>`_
 
 :cve:`2026-90833`
 -----------------
 
-Under embargo until 2026-11-10
+Signed offset bypasses bounds check in simulated EEPROM driver, allowing out-of-bounds kernel memory read and write from user mode
+
+The simulated EEPROM driver validated access ranges in ``eeprom_range_is_valid()``
+(``drivers/eeprom/eeprom_simulator.c``) with a single test, ``(offset + len) <=
+config->size``. Because ``offset`` is a signed ``off_t`` and ``len`` an unsigned
+``size_t`` of the same rank, the addition is evaluated in unsigned arithmetic: a
+negative ``offset`` combined with a compensating ``len`` wraps the sum back into the
+accepted range. ``eeprom_sim_read()`` and ``eeprom_sim_write()`` then ``memcpy()``
+through the ``EEPROM(addr)`` macro, which is plain pointer arithmetic on the driver's
+static ``mock_eeprom`` array, so the copy addresses memory located before that array.
+
+``eeprom_read()`` and ``eeprom_write()`` are ``__syscall`` entry points, and their
+verification handlers in ``drivers/eeprom/eeprom_handlers.c`` check only the device
+object and the caller's own data buffer
+(``K_SYSCALL_MEMORY_READ``/``K_SYSCALL_MEMORY_WRITE``) — the ``offset`` argument is
+passed to the driver unvalidated. With ``CONFIG_USERSPACE=y``, a
+``CONFIG_EEPROM_SIMULATOR`` device instance, and the device object granted to a user
+thread (the usage the in-tree ``tests/drivers/eeprom/api`` suite exercises from
+``ZTEST_USER`` threads), an unprivileged thread could supply a negative offset and have
+the kernel perform the copy on its behalf.
+
+The result is an out-of-bounds read of kernel ``.bss`` returned into the caller's buffer
+and, via the write path, an out-of-bounds write of caller-supplied bytes over kernel
+memory preceding ``mock_eeprom``. Both the start address and the length of the affected
+span are attacker-selected, so the primitive is sufficient to corrupt adjacent kernel
+state and escape the user-mode sandbox. Exposure is limited to builds that instantiate
+the simulated EEPROM (``status = "okay"`` by default on ``qemu_x86`` and ``native_sim``,
+otherwise added by a devicetree overlay) together with userspace isolation.
+
+The fix rejects negative offsets and performs the remaining bound check without
+overflow.
+
+- `Zephyr project bug tracker GHSA-vf6j-hcx8-44vh
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-vf6j-hcx8-44vh>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 118774 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118774>`_
+
+- `PR 119415 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119415>`_
+
+- `PR 119414 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119414>`_
+
+- `PR 119416 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119416>`_
 
 :cve:`2026-90834`
 -----------------
 
-Under embargo until 2026-11-10
+UART wide-data syscall verifiers check the 8-bit driver op, allowing a user-mode thread to trigger a NULL function-pointer call in kernel mode
+
+The user-mode syscall verifiers for the 16-bit ("wide data") UART API in
+``drivers/serial/uart_handlers.c`` validated the wrong driver operation.
+``z_vrfy_uart_poll_out_u16()``, ``z_vrfy_uart_tx_u16()`` and
+``z_vrfy_uart_rx_enable_u16()`` each ran ``K_SYSCALL_DRIVER_UART()`` against the 8-bit
+op (``poll_out``, ``tx``, ``rx_enable``) rather than the 16-bit op that the
+corresponding implementation dereferences (``poll_out_u16``, ``tx_u16``,
+``rx_enable_u16``). ``z_impl_uart_poll_out_u16()``, ``z_impl_uart_tx_u16()`` and
+``z_impl_uart_rx_enable_u16()`` in ``include/zephyr/drivers/uart/uart_internal.h`` call
+their op unconditionally, with no ``NULL`` guard of their own, because the verifier is
+supposed to have established that the op exists.
+
+``CONFIG_UART_WIDE_DATA`` is an application-selectable option that no driver ``select``\
+s, and only a handful of the serial drivers in the tree implement any ``_u16``
+operation; every other driver leaves those ``struct uart_driver_api`` members ``NULL``
+while still providing the 8-bit ops the old check inspected. In a build with
+``CONFIG_USERSPACE`` and ``CONFIG_UART_WIDE_DATA`` (plus ``CONFIG_UART_ASYNC_API`` for
+the ``uart_tx_u16()`` and ``uart_rx_enable_u16()`` variants), an unprivileged user-mode
+thread that legitimately holds access to such a UART device object can invoke the
+``_u16`` syscall: the object, permission and op checks all pass, and the kernel-side
+implementation then performs an indirect call through a ``NULL`` function pointer while
+running at supervisor privilege.
+
+The result is a CPU exception taken in kernel context instead of the intended ``K_OOPS``
+or ``-ENOSYS`` return. With the default ``k_sys_fatal_error_handler()`` this halts the
+system (or warm-reboots it under ``CONFIG_RESET_ON_FATAL_ERROR``), so a thread confined
+by the userspace sandbox can deny service to the whole device — a capability the
+user-mode privilege boundary is specifically meant to withhold. The call target is a
+fixed ``NULL``, so there is no attacker-controlled code execution and no memory
+disclosure; the separate
+``K_SYSCALL_MEMORY_ARRAY_READ()``/``K_SYSCALL_MEMORY_ARRAY_WRITE()`` bounds checks on
+the caller's buffer were and remain correct. The fix points each verifier at the
+matching ``_u16`` op, using a plain ``K_SYSCALL_OBJ()`` object check where the op does
+not exist or where the implementation already tests it for ``NULL``.
+
+- `Zephyr project bug tracker GHSA-xvwx-ww79-r346
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-xvwx-ww79-r346>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 117941 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117941>`_
+
+- `PR 119388 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119388>`_
+
+- `PR 119389 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119389>`_
+
+- `PR 119387 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119387>`_
 
 :cve:`2026-91007`
 -----------------
 
-Under embargo until 2026-11-12
+Arbitrary supervisor-mode function pointer injection via charger_set_prop() syscall in the charger driver API
+
+The user-mode syscall verifiers for the charger driver API in
+``drivers/charger/charger_handlers.c`` did not inspect the ``prop`` argument before
+copying ``union charger_propval`` across the user/kernel boundary. Two members of that
+union are function pointers — ``status_notification``
+(``CHARGER_PROP_STATUS_NOTIFICATION``) and ``online_notification``
+(``CHARGER_PROP_ONLINE_NOTIFICATION``), declared in ``include/zephyr/drivers/charger.h``
+— and ``z_vrfy_charger_set_prop()`` forwarded the caller-supplied union verbatim to the
+driver's ``set_property`` callback for any property. ``z_vrfy_charger_get_prop()`` had
+the mirror defect and copied the stored kernel callback address back out to user memory.
+
+With ``CONFIG_USERSPACE`` enabled, any user-mode thread that has been granted a charger
+device object could call ``charger_set_prop()`` with
+``CHARGER_PROP_STATUS_NOTIFICATION`` or ``CHARGER_PROP_ONLINE_NOTIFICATION`` and an
+arbitrary pointer value. Drivers that implement these properties —
+``drivers/charger/charger_max20335.c``, ``drivers/charger/charger_pf1550.c`` and
+``drivers/charger/charger_bq2518x.c`` — store the pointer in device data and later
+invoke it from their interrupt work handlers, which run in supervisor mode, on any
+charger state change such as a cable plug/unplug.
+
+The result is a control-flow hijack at kernel privilege from an unprivileged thread,
+defeating the isolation that ``CONFIG_USERSPACE`` is meant to provide; the read path
+additionally disclosed a kernel code address to user mode, and clearing a notifier
+installed by a supervisor thread let user mode suppress charger notifications.
+Supervisor-mode callers of ``charger_set_prop()``/``charger_get_prop()`` are unaffected.
+
+The fix makes both verifiers reject the two notifier properties outright — including
+when the supplied callback is ``NULL``, since the notifiers are device state — and adds
+a ``BUILD_ASSERT`` on ``CHARGER_PROP_COMMON_COUNT`` so that new properties force a
+re-review of the union's user-mode safety.
+
+- `Zephyr project bug tracker GHSA-jr35-f52j-fm88
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-jr35-f52j-fm88>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 117932 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117932>`_
+
+- `PR 119988 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119988>`_
+
+- `PR 119987 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119987>`_
+
+- `PR 119989 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119989>`_
 
 :cve:`2026-92241`
 -----------------
 
-Under embargo until 2026-11-13
+Bluetooth Classic AVRCP browsing channel can deadlock the Bluetooth receive thread, hanging the host
+
+The AVRCP browsing channel's L2CAP receive-buffer callback,
+``browsing_avrcp_l2cap_alloc_buf()`` in ``subsys/bluetooth/host/classic/avrcp.c``,
+allocated from the shared ``avctp_browsing_rx_pool`` with ``K_FOREVER``. L2CAP invokes
+that callback from the Bluetooth RX work queue thread (``bt_workq``, "BT RX WQ"), both
+for the head buffer of a new SDU and — through ``l2cap_br_alloc_frag()`` and
+``net_buf_append_bytes()`` — for every further fragment of a reassembled SDU. That same
+thread is the only context that ever releases these buffers, after
+``bt_l2cap_br_recv_seg()`` delivers a completed SDU and calls ``net_buf_unref()``, so a
+wait taken there can never be satisfied.
+
+The pool holds ``CONFIG_BT_MAX_CONN + 1`` buffers of
+``CONFIG_BT_AVRCP_BROWSING_L2CAP_MTU`` bytes (two buffers of 339 bytes in the default
+configuration). A connected browsing peer can drain it because
+``bt_l2cap_br_recv_seg()`` in ``subsys/bluetooth/host/classic/l2cap_br.c`` accepts the
+SDU length declared in an ``SAR_START`` segment without bounding it by
+``br_chan->rx.mtu``: a peer that announces a large SDU and then streams continuation
+segments forces one pool buffer per segment-worth of data. Once the pool is empty the
+next allocation blocks forever inside the callback.
+
+Triggering the flaw requires a build with ``CONFIG_BT_CLASSIC`` and the experimental
+``CONFIG_BT_AVRCP_BROWSING`` option, an application that registers AVRCP callbacks, and
+a BR/EDR peer that has established the AVRCP control channel and then the browsing
+channel, which requires an encrypted (paired) link. No malformed packet is needed — a
+few hundred bytes of ordinary segmented L2CAP traffic suffice.
+
+The consequence is a permanent hang of the whole Bluetooth host, not just of AVRCP: the
+blocked thread drains ``bt_dev.rx_queue`` for all HCI ACL data and low-priority events
+and also runs the host's internal work items, so all connections stop being serviced and
+the state is unrecoverable without a reboot. There is no memory-corruption or
+information-disclosure component. The fix allocates with ``K_NO_WAIT``, so an empty pool
+now yields a local-busy indication or a channel disconnect that the application can
+recover from.
+
+- `Zephyr project bug tracker GHSA-8vpg-4235-9qjj
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-8vpg-4235-9qjj>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 118673 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118673>`_
+
+- `PR 119991 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119991>`_
 
 :cve:`2026-92242`
 -----------------
 
-Under embargo until 2026-12-14
+Permanent Bluetooth host hang via GOEP L2CAP RX buffer pool exhaustion
+
+The GOEP (OBEX) L2CAP transport in ``subsys/bluetooth/host/classic/goep.c`` supplies
+``l2cap_alloc_buf()`` as the ``.alloc_buf`` receive-buffer operation for every GOEP v2
+channel, and it allocates from the shared, statically sized ``goep_rx_pool`` with
+``K_FOREVER``. That callback runs on the Bluetooth RX work queue (``bt_workq``, thread
+``BT RX WQ``), which is also the only context that ever releases those buffers —
+``bt_l2cap_br_recv_seg()`` calls ``goep_l2cap_recv()`` and then ``net_buf_unref()`` on
+the same stack, and ``bt_obex_recv()`` never defers ownership. A wait there can
+therefore never be satisfied. The sibling AVRCP browsing allocator was changed from
+``K_FOREVER`` to ``K_NO_WAIT`` for exactly this reason, but GOEP was not.
+
+A remote BR/EDR peer that reaches an encrypted link and connects a GOEP/OBEX PSM (PBAP,
+MAP, OPP or BIP) can drain the pool with about four L2CAP I-frames.
+``bt_l2cap_br_recv_seg()`` in ``subsys/bluetooth/host/classic/l2cap_br.c`` accepts the
+peer-supplied 16-bit SDU length on a ``SAR_START`` I-frame without validating it against
+``br_chan->rx.mtu`` — the check its ``seg_recv`` twin and the LE path both perform — and
+its only accumulation guard compares ``br_chan->_sdu->len``, the head fragment's length
+rather than the chain total, so it stops bounding reassembly as soon as fragments are
+needed. Continuation frames then drive ``net_buf_append_bytes()`` through
+``l2cap_br_alloc_frag()``, which discards the caller's ``K_NO_WAIT`` and re-enters
+GOEP's blocking allocator. Independently, because ``goep_rx_pool`` is shared across all
+GOEP channels while its depth only scales with ``CONFIG_BT_MAX_CONN``, peers that open a
+``SAR_START`` and stall can pin the pool without sending oversized SDUs at all.
+
+Once the pool is empty the RX work-queue thread sleeps in ``net_buf_alloc()`` holding
+the very buffers it is waiting for. All HCI receive processing stops for every
+connection and every protocol, disconnect and link-loss handling never runs, and an
+application calling ``bt_conn_disconnect()`` only queues work onto the wedged queue. The
+hang is permanent until reset. Impact is availability only — there is no out-of-bounds
+access and no information disclosure. Exploitation requires ``CONFIG_BT_GOEP``
+(experimental, opt-in, pulled in by the OBEX profiles) with an application-registered
+GOEP v2 L2CAP transport; the GOEP-over-RFCOMM transport is unaffected.
+
+- `Zephyr project bug tracker GHSA-p7qm-r2xp-m8fm
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-p7qm-r2xp-m8fm>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 119209 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119209>`_
+
+- `PR 121331 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121331>`_
+
+- `PR 121330 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121330>`_
 
 :cve:`2026-93466`
 -----------------
 
-Under embargo until 2026-12-06
+Integer wraparound in bbram_read and bbram_write syscalls allows user threads to read and overwrite kernel memory below the BBRAM region
+
+The BBRAM system call verifiers ``z_vrfy_bbram_read()`` and ``z_vrfy_bbram_write()`` in
+``drivers/bbram/bbram_handlers.c`` validated the device object and the user buffer but
+never validated the caller-supplied ``offset`` and ``size``. Range checking was left to
+the individual BBRAM drivers (``bbram_emul``, ``bbram_it8xxx2``, ``bbram_npcx``,
+``bbram_rts5912``, ``bbram_stm32``, ``bbram_xec``), which all use the check ``offset +
+size > capacity``. That sum wraps for large ``offset`` values: with ``offset = SIZE_MAX
+- k + 1`` and ``size = k + j`` (``j`` no larger than the capacity), the sum wraps to
+``j``, the check passes, and the driver accesses ``base + offset``, which wraps to ``k``
+bytes below the BBRAM region.
+
+A user-mode thread that has been granted access to a BBRAM device object chooses both
+values, so ``k`` is bounded only by the size of the user buffer it supplies. Through
+``bbram_read()`` the kernel copies that much memory from below the BBRAM window into the
+user buffer; through ``bbram_write()`` it copies attacker-controlled bytes over it. On
+the emulated driver that memory is kernel RAM: the reporter's proof of concept on
+``qemu_x86`` reads and overwrites a byte of an adjacent kernel MMIO pointer, and the
+kernel faults on its next use. On hardware it is the peripheral register space below the
+BBRAM window (on ``bbram_stm32``, reached through a backup-register index that wraps
+below the register base). A user thread can therefore disclose and corrupt
+supervisor-only memory, and an access to an unmapped or side-effecting address in
+supervisor mode can raise a fatal fault.
+
+The bbram syscalls are only present in the image when ``CONFIG_USERSPACE`` is enabled
+and ``bbram.h`` is emitted as a syscall header: in released versions this requires
+``CONFIG_EMIT_ALL_SYSCALLS=y`` or an application-level ``zephyr_syscall_header()``
+registration (without it a userspace build with BBRAM does not compile). In development
+builds after the header was registered by default, it applies to any
+``CONFIG_USERSPACE`` build with a BBRAM driver.
+
+The fix adds an overflow-safe range check against the device capacity (``offset >
+capacity - size``) in both syscall handlers before the driver is invoked:
+``8438d3b9c1a9`` for the read path and ``c3ea409fc4a0`` for the write path.
+
+- `Zephyr project bug tracker GHSA-727q-63v2-99pw
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-727q-63v2-99pw>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 119525 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119525>`_
+
+- `PR 121329 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121329>`_
+
+- `PR 121328 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121328>`_
+
+- `PR 121327 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121327>`_
 
 :cve:`2026-93666`
 -----------------
 
-Under embargo until 2026-11-15
+Bluetooth Classic SDP client can deadlock the Bluetooth workqueue on buffer allocation
+
+The Bluetooth Classic SDP client built its outgoing request PDUs with
+``bt_sdp_create_pdu()``, which allocates from the ``sdp_pool`` net-buf pool with a
+``K_FOREVER`` timeout and no failure handling, in ``sdp_client_ss_search()``,
+``sdp_client_sa_search()`` and ``sdp_client_ssa_search()`` in
+``subsys/bluetooth/host/classic/sdp.c``. All of these run on the Bluetooth workqueue
+``bt_workq`` (via ``sdp_client_work_handler()``, the L2CAP ``sdp_client_connected()``
+callback, or the continuation-state follow-up from a received response), which is the
+same single thread that dispatches incoming HCI ACL and event traffic, drives L2CAP, and
+performs connection and channel teardown. ``sdp_pool`` holds only ``CONFIG_BT_MAX_CONN``
+buffers (one by default) and is shared with the SDP server role.
+
+An unauthenticated peer within BR/EDR range can drive both halves of the trigger. The
+SDP L2CAP server is registered at ``BT_SECURITY_L0``, so any inbound SDP request makes
+the device allocate the pool's buffer for a response, which is held until the controller
+has transmitted it. The same peer can then cause a client request to be issued while the
+pool is empty: in-tree profiles start SDP discovery from inbound connection callbacks
+(for example ``hfp_hf_accept()`` calls ``bt_sdp_discover()`` through
+``hfp_hf_create()``, and ``hfp_ag.c`` mirrors this), and a peer acting as an SDP server
+can force repeated client requests by answering with partial responses carrying
+continuation state.
+
+With the pool empty, the allocation blocks uninterruptibly and freezes the entire
+Bluetooth host. The stall becomes permanent when the release of the outstanding buffer
+itself depends on the blocked workqueue: if the link carrying the queued PDU is dropped
+or stalls, ``hci_disconn_complete()`` and the L2CAP channel cleanup that purges the
+channel TX queue are themselves ``bt_workq`` work items, so the buffer is never
+returned. The result is an unrecoverable denial of service of all Bluetooth
+functionality until reboot; there is no memory-safety, confidentiality or integrity
+impact.
+
+The fix allocates client PDUs with ``K_NO_WAIT`` via a new ``sdp_client_create_pdu()``,
+propagates ``-ENOBUFS``, parks the session on a new ``SDP_CLIENT_FLAG_WAIT_FOR_TX_BUF``
+flag, and adds an ``sdp_pool`` destructor that re-submits the SDP client worker when a
+buffer becomes available. Note that the SDP *server* role still allocated from the same
+pool with ``K_FOREVER`` at this commit; that path was addressed separately.
+
+- `Zephyr project bug tracker GHSA-4jg5-72vw-fj94
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-4jg5-72vw-fj94>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 118858 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118858>`_
+
+- `PR 120012 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120012>`_
 
 :cve:`2026-93667`
 -----------------
 
-Under embargo until 2026-11-15
+Function pointer type confusion in Zephyr Virtual L2 when a VLAN-tagged frame finds no handling virtual interface
+
+The Virtual L2 receive handler ``virtual_recv()`` in ``subsys/net/l2/virtual/virtual.c``
+ends with a fall-through path meant for a virtual interface that has nothing attached
+below it: it takes ``net_if_get_device(iface)->api``, treats it as a ``struct
+virtual_interface_api``, and calls ``api->recv(iface, pkt)``. That handler is however
+also invoked with a **non**-virtual interface: ``ethernet_recv()`` in
+``subsys/net/l2/ethernet/ethernet.c`` deliberately passes the *Ethernet* interface so
+that a tagged frame can be dispatched over the VLAN interfaces attached to it. For an
+Ethernet interface ``dev->api`` is a ``struct ethernet_api``, whose layout only shares
+the leading ``struct net_if_api``, so the slot read as ``recv`` is actually
+``get_config()`` (default) or ``get_capabilities()`` (when
+``CONFIG_NET_STATISTICS_ETHERNET`` is enabled).
+
+The fall-through is reached whenever no attached virtual interface claims the frame -
+most simply when the VLAN interface owning the frame's tag exists but is
+administratively down, since ``net_eth_get_vlan_iface()`` resolves the tag without
+checking link state while ``virtual_recv()`` skips interfaces that are not up. Any host
+able to place an 802.1Q-tagged Ethernet frame on the same link can then trigger the
+mistyped indirect call; no authentication, IP reachability or user interaction is
+required, because the frame is consumed at L2 before any address check.
+
+The resulting call passes a ``struct net_if *`` where the driver expects a ``struct
+device *`` and a ``struct net_pkt *`` where it expects a ``struct net_if *``, with the
+callee's remaining parameters left as whatever the call site happens to leave in the
+argument registers. Driver implementations dereference these values:
+``get_capabilities()`` typically reads ``dev->config``/``dev->data`` (a wild read
+through a non-pointer field of ``struct net_if``), and ``get_config()`` implementations
+write through the uninitialized ``struct ethernet_config *`` argument. The practical
+impact is undefined behaviour in the network RX path - crashes and uncontrolled memory
+corruption - plus mis-handling of the packet when a capability bitmask is returned as a
+``net_verdict``. The attacker controls neither the corrupted address nor the value
+written, so this is a denial-of-service and memory-corruption issue rather than a
+controllable write primitive.
+
+The same defective fall-through is reachable through ``any_recv()`` in
+``subsys/net/l2/dummy/any/any.c``, which passes a dummy interface whose ``struct
+dummy_api`` is shorter than the offset read, producing an out-of-bounds read of the
+driver's API object followed by an indirect call. The fix drops any packet whose
+interface is not a Virtual L2 interface, closing both entry points.
+
+- `Zephyr project bug tracker GHSA-5q52-q965-fwp8
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-5q52-q965-fwp8>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 118485 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118485>`_
+
+- `PR 119255 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119255>`_
+
+- `PR 119254 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119254>`_
 
 :cve:`2026-93668`
 -----------------
 
-Under embargo until 2026-11-15
+Bluetooth BR/EDR SDP server blocks the Bluetooth workqueue indefinitely when the SDP buffer pool is empty
+
+The Bluetooth Classic SDP server in ``subsys/bluetooth/host/classic/sdp.c`` allocated
+every response PDU through ``bt_sdp_create_pdu()``, which expands to
+``bt_l2cap_create_pdu()`` and therefore uses a ``K_FOREVER`` timeout. The allocation is
+made from ``sdp_pool``, a fixed pool holding only ``CONFIG_BT_MAX_CONN`` buffers (one in
+the default configuration) that is shared with the SDP client role. When the pool is
+empty the call blocks without a bound.
+
+The allocation is reached from ``bt_sdp_recv()`` on the Bluetooth host's RX context: the
+``bt_workq`` "BT RX WQ" workqueue in the default configuration since v3.1.0, and the
+dedicated "BT RX" thread before that. This context processes all normal-priority HCI
+events and all received ACL data. The SDP L2CAP server is registered on PSM 0x0001 with
+no security requirement (``BT_SECURITY_L0``), so an unpaired, unauthenticated BR/EDR
+peer within radio range of a connectable device can drive it. Every malformed or
+unrecognised SDP PDU reaches ``send_err_rsp()``, and the ``sdp_svc_search_req()``,
+``sdp_svc_att_req()`` and ``sdp_svc_search_att_req()`` handlers allocate as well, so a
+short burst of pipelined requests drains the pool and parks the RX context in the
+blocking allocation.
+
+A pool buffer is released only once its response has been sent, and a peer that
+withholds baseband acknowledgements keeps the controller's buffers for the link full, so
+the response is never sent. While the RX context is blocked, the entire Bluetooth host,
+for all connections and both LE and BR/EDR, stops processing normal-priority HCI events
+and received data. In most affected releases the stall is permanent. Queued PDUs are
+freed only by connection or channel teardown, which waits for the normal-priority
+Disconnection Complete handler, and that handler runs on the blocked RX context, so the
+host does not recover without a reset. In v3.7.0 through v4.1.x the TX processor
+discards the queued response once the link supervision timeout drops the connection, so
+each stall ends at that timeout, but the peer can reconnect and repeat it for as long as
+it stays in range. The impact is limited to availability; no memory corruption or
+information disclosure is involved.
+
+The fix adds ``sdp_svc_create_pdu()`` using ``K_NO_WAIT``, pre-allocates the response
+buffer once in ``bt_sdp_recv()``, stashes the request in ``sdp->recv_pending`` when no
+buffer is available, and retries it from a work handler once a buffer is freed by the
+pool destroy callback.
+
+- `Zephyr project bug tracker GHSA-769h-ph6c-2xf5
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-769h-ph6c-2xf5>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 118858 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118858>`_
+
+- `PR 120012 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120012>`_
 
 :cve:`2026-93669`
 -----------------
 
-Under embargo until 2026-11-15
+NULL pointer dereference in the ITE IT8xxx2 SHI host-command backend when a host transaction arrives before backend initialization
+
+The ITE IT8xxx2 SHI host-command backend in
+``subsys/mgmt/ec_host_cmd/backends/ec_host_cmd_backend_shi_ite.c`` arms the SPI
+peripheral before its receive context exists. ``shi_ite_init_registers()`` sets the
+state machine to ``SHI_STATE_READY_TO_RECV`` and calls ``irq_enable()`` while the device
+initializes at ``POST_KERNEL`` priority ``CONFIG_KERNEL_INIT_PRIORITY_DEFAULT`` (40),
+but ``data->rx_ctx`` and ``data->tx`` are only assigned later by
+``shi_ite_backend_init()``, which ``ec_host_cmd_init()`` invokes at
+``CONFIG_EC_HOST_CMD_INIT_PRIORITY`` (default 80).
+
+If the attached host processor starts a SPI transaction inside that window, the
+Rx-valid-length interrupt fires, ``shi_ite_int_handler()`` passes its state check and
+calls ``shi_ite_parse_header()``, which stores the host-derived request length through
+the still-``NULL`` ``data->rx_ctx``. On the IT8xxx2 low addresses are not backed by RAM,
+and with ``CONFIG_NULL_POINTER_EXCEPTION_DETECTION_PMP`` the first bytes of the address
+space are explicitly made inaccessible, so the store raises a fatal access fault in
+interrupt context. The window widens further when
+``CONFIG_EC_HOST_CMD_INITIALIZE_AT_BOOT`` is disabled and the application calls
+``ec_host_cmd_init()`` itself.
+
+The result is a kernel panic on the embedded controller: with Zephyr's default fatal
+handler the CPU halts, so the controller stops servicing host commands until a hardware
+reset. Because the trigger is traffic from the attached host processor -- an untrusted
+peer from the controller firmware's point of view -- software on that host can provoke
+the fault by forcing a controller reset and issuing transactions during the reboot,
+turning a recoverable reset into a persistent outage. Impact is limited to availability:
+the faulting address is fixed and not attacker-chosen, so no memory-corruption primitive
+follows.
+
+The fix leaves the interface at ``SHI_STATE_DISABLED`` with the interrupt masked during
+device init, moves ``irq_enable()`` into ``shi_ite_backend_init()`` after the buffers
+are published, and makes ``shi_ite_int_handler()`` reject a ``NULL`` ``data->rx_ctx``
+while write-clearing ``IT83XX_SPI_ISR`` and ``IT83XX_SPI_RX_VLISR`` so that an
+unexpected early interrupt cannot storm.
+
+- `Zephyr project bug tracker GHSA-xqxg-8rx7-42hq
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-xqxg-8rx7-42hq>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 118512 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118512>`_
+
+- `PR 119993 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119993>`_
+
+- `PR 119995 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119995>`_
+
+- `PR 119994 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119994>`_
 
 :cve:`2026-93670`
 -----------------
 
-Under embargo until 2026-11-16
+Out-of-bounds write in the DesignWare I3C driver when the device address table is full
+
+The Synopsys DesignWare I3C controller driver (``drivers/i3c/i3c_dw.c``) tracks free
+Device Address Table (DAT) slots with ``get_free_pos()``, which signals an exhausted
+table by returning ``-1``. The helper declared its return type as ``uint8_t``, so the
+sentinel was truncated to ``255``, and both consumers (``dw_i3c_attach_device()`` and
+``dw_i3c_i2c_attach_device()``) also stored it in a ``uint8_t`` before testing ``if (pos
+< 0)`` — a comparison that is never true for an unsigned value. The exhaustion guard was
+therefore inert in every build.
+
+With the guard defeated, an attach attempted on a full DAT proceeds with ``pos == 255``:
+it writes ``data->dw_i3c_i2c_priv_data[255].id``, more than 200 bytes past the end of
+the 32-element ``dw_i3c_i2c_priv_data`` array and past the end of ``struct
+dw_i3c_data``; it stores the resulting out-of-bounds address in
+``desc->controller_priv``, from which later detach, reattach and IBI operations read the
+slot index back; and it performs a 32-bit MMIO store 1020 bytes beyond the hardware DAT
+base, outside the table the controller reports. The attach still returns success, so the
+upper layer believes the device is bound.
+
+The DAT is smaller than the software array (its depth is read from
+``DEVICE_ADDR_TABLE_POINTER``, commonly 8 or 16 entries), so exhaustion is reachable. In
+a dual-role build (``CONFIG_I3C_DUAL_ROLE`` with ``CONFIG_I3C_USE_IBI``) acting as a
+secondary controller, the attach count is supplied by the bus's active controller:
+``i3c_sec_handoffed()`` attaches one device per entry of the received DEFTGTS list, so a
+hostile or malfunctioning controller on the local I3C bus that declares more targets
+than the local DAT depth triggers the condition once per surplus entry. Exhaustion can
+also be reached from a devicetree that declares more devices than the table holds, or by
+repeated ``i3c attach`` shell commands.
+
+Impact is bounded: the out-of-bounds store is a single byte of fixed value at a fixed
+displacement, with no attacker-chosen data or offset, so the realistic outcomes are
+corruption of neighbouring static driver state, writes into reserved controller
+registers, and inconsistent driver bookkeeping (a crash or a wedged I3C bus) rather than
+a controllable memory-write primitive. The attack vector is the local chip-to-chip I3C
+bus; there is no network-reachable path.
+
+- `Zephyr project bug tracker GHSA-5jhj-95j8-x5gf
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-5jhj-95j8-x5gf>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 118929 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118929>`_
+
+- `PR 120020 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120020>`_
+
+- `PR 120019 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120019>`_
 
 :cve:`2026-93671`
 -----------------
 
-Under embargo until 2026-11-16
+Out-of-bounds read logging a mismatched Sec-WebSocket-Accept header in the Zephyr websocket client
+
+The websocket client's HTTP header callback ``on_header_value()`` in
+``subsys/net/lib/websocket/websocket.c`` receives the ``Sec-WebSocket-Accept`` header
+value as a pointer/length pair from the HTTP parser. The referenced bytes live inside
+the application-supplied receive buffer and are not NUL terminated. When the received
+value did not match the expected accept key, the pointer was passed directly to a ``%s``
+conversion in a ``NET_DBG()`` call, so the logging code measured the string with
+``strlen()`` and read on past the end of the header value looking for a terminator.
+
+The value is supplied by the peer during the WebSocket handshake, before any
+application-level authentication, so a malicious or man-in-the-middle server reached
+over a ``ws://`` (or otherwise attacker-terminated) connection can trigger the mismatch
+branch at will simply by answering with a wrong accept key. By sizing the response so
+the header value ends at the tail of the buffer passed to ``websocket_connect()`` as
+``wreq->tmp_buf``, the peer can make the scan run off the end of that buffer and into
+adjacent memory. The defective log statement is compiled in only when websocket debug
+logging is enabled (``CONFIG_NET_WEBSOCKET_LOG_LEVEL_DBG=y``, or
+``CONFIG_LOG_DEFAULT_LEVEL=4``); it is absent from a default build, which bounds
+exposure to diagnostic configurations.
+
+The consequence is an out-of-bounds read whose contents are emitted to the log stream:
+memory adjacent to the receive buffer is disclosed wherever the device's logs are
+collected or displayed. On targets where the memory following the buffer is not mapped,
+the scan can instead fault and terminate the connection or thread. No out-of-bounds
+write occurs, so there is no integrity impact.
+
+The fix copies at most ``sizeof(got) - 1`` bytes of the parser-provided slice into a
+bounded stack buffer, NUL terminates the copy, and logs that instead, so the formatter
+never reads beyond the bytes the parser actually offered.
+
+- `Zephyr project bug tracker GHSA-686p-f363-q695
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-686p-f363-q695>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 118007 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118007>`_
+
+- `PR 120003 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120003>`_
+
+- `PR 120006 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120006>`_
+
+- `PR 120004 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120004>`_
 
 :cve:`2026-93672`
 -----------------
 
-Under embargo until 2026-11-16
+NULL pointer dereference in the Bluetooth host ATT request lookup (bt_att_find_req_by_user_data)
+
+``bt_att_find_req_by_user_data()`` in ``subsys/bluetooth/host/att.c`` walks every ATT
+channel attached to a connection and dereferences ``chan->req->user_data`` without
+checking ``chan->req``. An ATT channel with no client request in flight holds
+``chan->req == NULL`` — that is its normal idle state, set by ``att_handle_rsp()`` when
+a response resolves the transaction and tested by ``att_req_send_process()`` to pick a
+free channel — so the lookup reads through a NULL pointer as soon as it visits an idle
+channel. Every other ``chan->req`` user in the file already guards the pointer.
+
+The lookup is reached from the public ``bt_gatt_cancel()`` API and, more importantly,
+from the host itself: ``bt_gatt_unsubscribe()`` calls ``bt_gatt_cancel()`` while a
+subscribe CCC write is still outstanding (``BT_GATT_SUBSCRIBE_FLAG_WRITE_PENDING``), and
+``call_notify_cb_and_maybe_unsubscribe()`` in ``subsys/bluetooth/host/gatt.c`` invokes
+``bt_gatt_unsubscribe()`` from the RX path whenever an application notify callback
+returns ``BT_GATT_ITER_STOP``. A malicious or malfunctioning peer can hold the trigger
+window open by withholding the ATT Write Response to the CCC write and then sending a
+notification for the subscribed handle. With ``CONFIG_BT_EATT`` the traversal is very
+likely to meet an idle sibling channel, since ATT channels are prepended to the list and
+a channel opened after the pending request was sent is visited first.
+
+The dereference is a read of a small constant offset from address zero, so the impact is
+availability only: no memory corruption, no attacker-chosen address and no information
+disclosure. On platforms and configurations where a near-NULL read traps — TrustZone
+non-secure images, MMU targets, ``native_sim``, or builds with
+``CONFIG_NULL_POINTER_EXCEPTION_DETECTION_MPU``/``_DWT`` — the fault occurs in the
+Bluetooth RX context and results in a fatal error and device reset. On a plain Cortex-M
+build with the vector table mapped at address 0 and null-pointer detection disabled (the
+default) the read succeeds and the defect is inert.
+
+The fix adds an explicit ``chan->req != NULL`` test to the channel traversal and
+additionally rejects a ``NULL`` ``user_data`` argument, which would otherwise have
+matched, and cancelled, an unrelated request.
+
+- `Zephyr project bug tracker GHSA-9vrw-g886-pqrf
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-9vrw-g886-pqrf>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 118780 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118780>`_
+
+- `PR 120017 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120017>`_
+
+- `PR 120016 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120016>`_
+
+- `PR 120015 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120015>`_
 
 :cve:`2026-93673`
 -----------------
 
-Under embargo until 2026-11-16
+WebSocket client accepts a handshake without verifying the full Sec-WebSocket-Accept value
+
+The Zephyr WebSocket client validates the server's handshake response in
+``on_header_value()`` in ``subsys/net/lib/websocket/websocket.c``. The comparison was
+performed as ``strncmp(at, str, length)``, where ``length`` is the length of the value
+the *server* sent rather than the length of the expected value, so the check only asked
+whether the received value was a prefix of the expected ``base64(SHA-1(key || GUID))``.
+A server that returned a handful of correct characters passed, and a response carrying
+an empty ``Sec-WebSocket-Accept:`` header caused ``strncmp()`` to be called with a count
+of zero, which returns 0 and set ``ctx->sec_accept_ok`` with no comparison performed at
+all. The header-value callback also cleared ``ctx->sec_accept_present`` after the first
+chunk, so a value split across receive-buffer boundaries was only ever examined in part.
+
+``ctx->sec_accept_ok`` is the sole WebSocket-specific gate in ``websocket_connect()``;
+the client does not check the HTTP status code or the ``Upgrade:``/``Connection:``
+headers. Any HTTP response containing an empty or prefix-matching
+``Sec-WebSocket-Accept`` header therefore completed the handshake, after which the
+socket is finalized as a WebSocket and all further peer bytes are parsed as frames. The
+affected path is driven directly by remote input through
+``subsys/net/lib/http/http_parser.c``, and is reached by every user of
+``websocket_connect()``, including MQTT over WebSocket
+(``subsys/net/lib/mqtt/mqtt_transport_websocket.c``) and ``subsys/net/lib/ocpp/ocpp.c``.
+
+The ``Sec-WebSocket-Accept`` exchange is not a secret-based authentication -- an
+endpoint or on-path attacker that sees the request can compute the expected value -- so
+the impact is bounded to parties that never observed the handshake request: a caching or
+transparent intermediary replaying a canned response, an off-path attacker injecting a
+spoofed response, or a non-WebSocket endpoint the client was induced to talk to. For
+those, the per-connection binding that RFC 6455 requires the client to enforce provided
+no protection at all, letting a single crafted response convince the device it holds a
+live WebSocket session and causing it to send application data to, and accept frames
+from, an unverified peer. There is no memory-safety consequence.
+
+The fix compares each delivered chunk against the expected value at the position reached
+so far, refuses a chunk that would overrun it, and accepts only once every byte of the
+expected value -- and no more -- has been matched; ``on_header_field()`` now also clears
+the flag for any other header so a partial value cannot be continued across an
+intervening header.
+
+- `Zephyr project bug tracker GHSA-vcpg-3c2r-7mxf
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-vcpg-3c2r-7mxf>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 118007 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118007>`_
+
+- `PR 120003 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120003>`_
+
+- `PR 120006 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120006>`_
+
+- `PR 120004 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120004>`_
 
 :cve:`2026-95821`
 -----------------
 
-Under embargo until 2026-11-17
+Dangling stack pointer left installed as TCP receive callback after a failed SOCKS5 handshake
+
+The SOCKS5 client in ``subsys/net/lib/socks/socks.c`` passes the addresses of two of
+``socks5_tcp_connect()``'s own stack variables, ``method_rsp`` and ``cmd_rsp``, to
+``net_context_recv()`` as the user data for the negotiation and CONNECT response
+callbacks. For a TCP context ``net_context_recv()`` reaches ``net_tcp_recv()``, which
+only stores ``context->recv_cb`` and ``conn->recv_user_data`` and never removes them. On
+the success path ``zsock_connect_ctx()`` immediately replaces them with
+``zsock_received_cb()``, but on every error path nothing did, so the network context was
+left holding a pointer into a stack frame that had already been destroyed.
+
+Any remote peer acting as the proxy can arm this with a protocol-legal response:
+answering the method negotiation with NO ACCEPTABLE METHODS (``0xFF``), sending a bad
+version byte, returning a non-success ``REP`` in the CONNECT reply, or simply stalling
+until ``CONFIG_NET_SOCKETS_CONNECT_TIMEOUT`` expires all make ``socks5_tcp_connect()``
+return an error while the callbacks stay installed. The dangling pointer is then
+dereferenced asynchronously from the networking threads: ``tcp_conn_close()`` in
+``subsys/net/ip/tcp.c`` invokes ``context->recv_cb()`` on FIN, RST or timeout, and the
+callback ``memset()``\ s through the stale pointer, while any further data on the socket
+reaches ``net_context_packet_received()`` and makes ``net_pkt_read()`` write
+peer-supplied bytes there.
+
+The result is a write of two to four bytes (zeroes on the teardown path, peer-chosen
+bytes on the data path) into a stack region of the thread that called ``connect()``, at
+a moment when that thread may have reused the memory for a live frame. The write address
+is not attacker-controlled, so the practical impact is limited corruption or a crash
+rather than a directed memory-write primitive; the author observed it as a SEGV in
+``tcp_conn_close()`` under ``CONFIG_ASAN``. Only configurations with ``CONFIG_SOCKS``
+enabled and a SOCKS5 proxy configured on the socket are affected.
+
+The fix routes the error returns through a common exit that calls
+``net_context_recv(ctx, NULL, K_NO_WAIT, NULL)``, uninstalling the callback and the
+user-data pointer before the stack frame goes away.
+
+- `Zephyr project bug tracker GHSA-jc9q-r4vv-8jjx
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-jc9q-r4vv-8jjx>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 117987 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117987>`_
+
+- `PR 119591 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119591>`_
+
+- `PR 119945 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119945>`_
+
+- `PR 119946 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119946>`_
 
 :cve:`2026-95822`
 -----------------
 
-Under embargo until 2026-11-17
+Out-of-bounds read and kernel stack disclosure in the SOCKS5 client when the destination address family differs from the proxy address family
+
+The SOCKS5 client in ``subsys/net/lib/socks/socks.c`` built the CONNECT request in
+``socks5_tcp_connect()`` by choosing the SOCKS5 address type from the address family of
+the *proxy* (``proxy->sa_family``) while reading the bytes out of the *destination*
+address supplied to ``connect()``. A SOCKS5 request encodes the destination
+independently of the transport used to reach the proxy, so the two families are
+unrelated and nothing in the path forces them to agree: ``set_context_proxy()`` only
+requires the proxy family to match the socket, and ``zsock_connect_ctx()`` enters the
+SOCKS branch before any destination validation. With an IPv6 proxy and an ``AF_INET``
+destination the code treated an 8-byte ``struct net_sockaddr_in`` as a ``struct
+net_sockaddr_in6`` and copied the 16-byte ``sin6_addr`` from it, reading 12 bytes past
+the end of the object and transmitting them to the proxy.
+
+With ``CONFIG_USERSPACE`` enabled, ``z_vrfy_zsock_connect()`` copies only ``addrlen``
+user bytes into a stack-resident ``struct net_sockaddr_storage`` and enforces no
+per-family minimum length, so the oversized read stays within the storage but returns
+stale, uninitialised kernel-stack bytes. An unprivileged user-mode thread can therefore
+open an ``AF_INET6`` stream socket, point ``setsockopt(SO_SOCKS5)`` at a proxy it
+controls, and call ``connect()`` with a short ``AF_INET`` destination to have the kernel
+send it 12 bytes of supervisor stack residue per attempt. Without ``CONFIG_USERSPACE``
+the read runs past the end of the caller's own ``struct net_sockaddr_in``, disclosing
+adjacent memory to the proxy; the family mismatch can arise unintentionally when a
+destination is obtained from DNS while an IPv6 proxy is configured.
+
+Impact is limited to information disclosure of at most 12 bytes per ``connect()`` call,
+with no write primitive; the leak is delivered to whoever operates the SOCKS5 proxy. The
+mirrored pairing (IPv6 destination through an IPv4 proxy) is memory-safe but encoded the
+destination as ``SOCKS5_ATYP_IPV4`` from the first four bytes of the IPv6 address,
+causing the proxy to connect to an unrelated host. Exploitation requires the non-default
+``CONFIG_SOCKS`` option, a socket with ``SO_SOCKS5`` configured, and both IPv4 and IPv6
+support in the image.
+
+The fix moves the encoding into a helper that selects the address type from
+``dest->sa_family`` and validates ``dest_len`` against the matching ``struct
+net_sockaddr_in``/``struct net_sockaddr_in6`` before copying, rejecting under-length or
+unsupported destinations with an error.
+
+- `Zephyr project bug tracker GHSA-xvvw-v57r-7rwm
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-xvvw-v57r-7rwm>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 117987 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117987>`_
+
+- `PR 119591 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119591>`_
+
+- `PR 119945 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119945>`_
+
+- `PR 119946 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119946>`_
 
 :cve:`2026-95823`
 -----------------
 
-Under embargo until 2026-11-18
+Use-after-free and net_buf leak in Zephyr TCP header linearization (tcp_pkt_linearize)
+
+``tcp_pkt_linearize()`` in ``subsys/net/ip/tcp.c`` is used by ``th_get()`` whenever a
+received TCP header is not contiguous in a single ``net_buf``. While pulling the header
+bytes out of the following fragments, the loop called ``net_buf_unref()`` on an emptied
+fragment without first detaching its ``frags`` pointer. ``net_buf_unref()`` walks the
+whole fragment list, so the payload buffers still linked behind that fragment were freed
+as well, and the stale pointer was then reinstalled into the packet as ``buf->frags``,
+producing a use-after-free and a later double free during packet teardown. The same loop
+also advanced to ``second->frags`` unconditionally: when the fragment still held payload
+after the header remainder was pulled, it was spliced out of the packet without ever
+being unreferenced, permanently leaking that buffer and silently dropping the data it
+carried.
+
+The defect is reached from ``tcp_recv()`` via ``th_get()`` on every received TCP
+segment, before connection lookup or any header validation, so a single unauthenticated
+segment that matches a listening socket is sufficient. An attacker only needs the TCP
+header to straddle a ``net_buf`` boundary, which they can arrange from off-link: IPv6
+extension headers are accepted on receive and their length is added to the header offset
+by ``th_get()``, so a Destination Options header of a suitable length places the TCP
+header across the boundary of the fixed-size receive buffers
+(``CONFIG_NET_BUF_DATA_SIZE``). Packet chains assembled from several sources - IPv4/IPv6
+reassembly, 6LoWPAN/802.15.4 reassembly, tunnel or virtual interfaces that strip an
+outer header, or drivers producing scatter-gather chains - can additionally present a
+short interior fragment that the loop empties exactly, which is the case that frees the
+remainder of the packet while it is still in use.
+
+The reliably reachable consequence is exhaustion of the receive buffer pool: each
+crafted segment leaks one ``net_buf`` from the fixed ``CONFIG_NET_BUF_RX_COUNT`` pool,
+the buffers are never reclaimed, and once the pool is empty the device can no longer
+receive network traffic until it is rebooted. Where a fragment is emptied exactly, the
+impact rises to memory corruption: freed pool buffers are written through by the
+remainder of the loop, their contents may be delivered to the application, and the
+packet is double-freed on teardown.
+
+The fix saves and clears ``second->frags`` before the ``net_buf_unref()`` so only the
+emptied header fragment is released, and advances to the next fragment only when
+``second->len == 0``, keeping any fragment that still holds payload in the packet. This
+restores the detach-before-unref ownership pattern used elsewhere in the stack, for
+example in ``net_pkt_trim_buffer()``.
+
+- `Zephyr project bug tracker GHSA-5g8m-jj22-82f5
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-5g8m-jj22-82f5>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 118338 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118338>`_
+
+- `PR 120851 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120851>`_
+
+- `PR 120850 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120850>`_
+
+- `PR 120849 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120849>`_
 
 :cve:`2026-95824`
 -----------------
 
-Under embargo until 2026-11-20
+Infinite loop in IPv6 Router Advertisement handling when the RA omits the source link-layer address option
+
+The IPv6 Neighbor Discovery code in ``subsys/net/ip/ipv6_nbr.c`` flushes a neighbour's
+queued packets at the end of ``handle_ra_input()``. The Source Link-Layer Address Option
+(SLLAO) is optional in a Router Advertisement; when it is absent, ``handle_ra_input()``
+still obtains (or creates) a neighbour cache entry for the RA source via
+``net_ipv6_nbr_add()`` with a ``NULL`` link-layer address, so the entry stays in
+``NET_IPV6_NBR_STATE_INCOMPLETE`` with ``nbr->idx == NET_NBR_LLADDR_UNKNOWN``. The
+pending-packet drain loop was entered unconditionally for that unresolved entry.
+
+Each ``net_send_data()`` in the drain loop runs synchronously into
+``net_ipv6_prepare_for_send()``, which finds the neighbour still unresolved and hands
+the packet to ``net_ipv6_send_ns()``, which puts it straight back onto the same
+``pending_queue``. The loop therefore never sees an empty queue. With a single queued
+packet it transmits a fresh Neighbor Solicitation on every iteration; with two or more
+queued packets it rotates the queue with no allocation and no transmission at all. The
+loop runs in the network RX thread with the global IPv6 neighbour mutex held.
+
+An unauthenticated attacker on the same link can trigger this deterministically:
+advertise itself as a router, induce the victim to queue off-link traffic toward that
+router (for example by sending echo requests with an off-link source address) while
+leaving the solicitation unanswered, then send a second Router Advertisement without an
+SLLAO option. Spoofing an SLLAO-less RA from the legitimate router's link-local address
+has the same effect whenever traffic is queued for it. Router Advertisements are
+processed with no authentication whenever ``CONFIG_NET_IPV6_ND`` is enabled, which is
+the default for IPv6-capable builds.
+
+The result is a permanent denial of service: the RX thread spins forever holding the
+neighbour lock, so all IPv6 transmission and every other user of the neighbour cache
+blocks, and the Neighbor Advertisement that would resolve the entry can no longer be
+processed. The ``ipv6_ns_reply_timer`` work item that would normally drop the pending
+packets also blocks on the same mutex. In the single-packet variant the loop
+additionally floods the link with Neighbor Solicitations. The fix restricts the flush to
+resolved entries (``nbr->idx != NET_NBR_LLADDR_UNKNOWN``), leaving the packets queued
+for the NS reply timeout. There is no memory-safety impact.
+
+- `Zephyr project bug tracker GHSA-4vjh-7rhp-982m
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-4vjh-7rhp-982m>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 119483 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119483>`_
+
+- `PR 120103 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120103>`_
+
+- `PR 120104 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120104>`_
 
 :cve:`2026-95825`
 -----------------
 
-Under embargo until 2026-11-20
+Reference-count underflow in Zephyr network interface address removal releases an IP address that is still in use
+
+``net_if_ipv4_addr_rm()`` and ``net_if_ipv6_addr_rm()`` in ``subsys/net/ip/net_if.c``
+unconditionally called ``net_if_addr_unref()`` on the target address. When an earlier
+removal could not complete because another subsystem still held a reference (the TCP
+stack takes one on the local address of every connection, in ``tcp_conn_new()`` and on
+``connect()``), the address is left in place with ``is_added`` cleared and ``is_used``
+still set. A second removal of such an address decremented the reference count again,
+consuming a reference owned by that other holder. When it was the last one, the address
+slot was released, its ``NET_EVENT_IPV*_ADDR_DEL`` event fired, and the slot became
+reusable while the holder still believed it owned a reference.
+
+Every address lookup helper matches on ``is_used`` and not on ``is_added``, so a
+half-removed address stays visible to the rest of the stack and repeat removals are
+readily reachable from remote input. Under IPv6 SLAAC, an on-link node that sends a
+Router Advertisement with a short valid lifetime causes the address to expire into the
+deferred state; a refreshing Router Advertisement is handled by
+``net_if_ipv6_addr_update_lifetime()``, which re-arms the lifetime timer without
+restoring the reference, so the next expiry performs the second, reference-stealing
+removal. With ``CONFIG_NET_IPV4_ACD`` and DHCPv4, repeated spoofed ARP conflicts for the
+device's lease drive ``dhcpv4_acd_event_handler()`` into calling
+``net_if_ipv4_addr_rm()`` more than once on the same address. Where ``CONFIG_USERSPACE``
+is enabled, the ``net_if_ipv4_addr_rm_by_index()`` and
+``net_if_ipv6_addr_rm_by_index()`` system calls let an unprivileged user-mode thread
+trigger the same kernel-side release deterministically.
+
+The impact is loss of a configured IP address while connections are still using it, and
+a corrupted reference count that propagates: the slot can be handed to a newly added
+address, and when the stale holder later tears down, ``net_if_addr_unref()`` resolves
+the address by value and drops the new incarnation's only reference, removing a live
+address a second time. The affected objects are static array slots and the counter is
+never decremented below zero, so there is no memory corruption or information
+disclosure; the consequence is denial of service against the device's network
+connectivity, repeatable at the attacker's pace.
+
+The fix resolves the address before touching the reference count and returns ``false``
+without calling ``net_if_addr_unref()`` when the address is already marked as removed,
+so the public removal API can no longer consume a reference it does not own.
+
+- `Zephyr project bug tracker GHSA-gfv3-7jx7-4jhc
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-gfv3-7jx7-4jhc>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 119502 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119502>`_
+
+- `PR 120911 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120911>`_
+
+- `PR 120910 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120910>`_
+
+- `PR 126580 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/126580>`_
 
 :cve:`2026-95826`
 -----------------
 
-Under embargo until 2026-11-20
+Out-of-bounds write in the SMSC911x Ethernet driver when transmitting frames larger than the staging buffer
+
+The SMSC911x/LAN9220 Ethernet driver stages every outgoing frame in a fixed-size static
+buffer before pushing it to the controller FIFO. ``eth_tx()`` in
+``drivers/ethernet/eth_smsc911x.c`` took the frame length from ``net_pkt_get_len(pkt)``
+and passed it directly to ``net_pkt_read(pkt, tx_buf, total_len)``, with no comparison
+against the size of ``tx_buf`` (``NET_ETH_MAX_FRAME_SIZE``). ``net_pkt_read()`` takes no
+destination size and only fails when the packet is *shorter* than the requested length,
+so any packet longer than the staging buffer was copied past its end.
+
+Nothing between the IP layer and the driver bounds the frame to what the link can carry:
+``ethernet_send()`` in ``subsys/net/l2/ethernet/ethernet.c`` performs no length check,
+and the IPv6 output path only compares the packet against the interface MTU when
+``CONFIG_NET_IPV6_FRAGMENT`` is enabled (it is disabled by default). The size the stack
+will build is therefore governed by the interface MTU, and that MTU is remotely
+settable: ``handle_ra_input()`` in ``subsys/net/ip/ipv6_nbr.c`` honours the MTU option
+of any Router Advertisement with a value up to ``0xffff``, gated only by the standard
+hop-limit-255 and link-local-source checks. An unauthenticated attacker on the same link
+can raise the MTU and then have the device emit a single frame of several kilobytes, for
+example as a TCP segment from any service that returns more than ~1.5 KB or as an
+oversized UDP datagram.
+
+The result is an out-of-bounds write into ``.bss`` immediately after ``tx_buf``, with
+the overrun length and much of its content derived from the transmitted frame.
+Consequences range from corruption of adjacent kernel data and a crash to potential
+control-flow influence where the clobbered globals hold pointers; the practical overrun
+size is bounded by the network buffer pool rather than by the advertised MTU. The fix
+rejects frames larger than ``NET_ETH_MAX_FRAME_SIZE`` with ``-EMSGSIZE`` before any
+``TX_DATA_PORT`` write, so the controller FIFO is also not left holding a command word
+without its payload.
+
+- `Zephyr project bug tracker GHSA-r2gv-c3q9-4fmj
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-r2gv-c3q9-4fmj>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 118994 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118994>`_
+
+- `PR 120046 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120046>`_
+
+- `PR 120048 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120048>`_
+
+- `PR 120047 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120047>`_
 
 :cve:`2026-95827`
 -----------------
 
-Under embargo until 2026-11-20
+Network packet reference leak in IPv6 Router Advertisement handling leads to buffer pool exhaustion
+
+The IPv6 neighbour discovery code in ``subsys/net/ip/ipv6_nbr.c`` keeps packets that are
+waiting for address resolution on a per-neighbour pending queue. A queued packet holds
+two references: the one handed over by the sender and a second one taken by
+``net_ipv6_send_ns()`` when the packet is put on the queue. The Router Advertisement
+handler ``handle_ra_input()`` popped each packet off the queue and passed it to
+``net_send_data()``, relying on a trailing ``nbr_clear_ns_pending()`` call to release
+the queue reference — but that call then found the queue already empty and released
+nothing, so one reference was leaked for every pending packet flushed on an RA.
+
+Router Advertisements are unauthenticated link-local ICMPv6 messages, so any node on the
+same link can trigger the flush. An attacker can make the leak deterministic by
+advertising itself as a router without a source link-layer address option, so the
+victim's neighbour entry stays ``INCOMPLETE``, then inducing the victim to transmit
+through that next hop (the packet is queued and a neighbour solicitation is sent),
+leaving the solicitation unanswered and sending a further RA to drain the queue. Each
+round leaks one ``struct net_pkt`` together with its ``net_buf`` chain.
+
+Leaked packets are never returned to the fixed-size pools, so the loss is permanent for
+the lifetime of the boot. With ``CONFIG_NET_PKT_TX_COUNT`` defaulting to 4 (14 with
+``CONFIG_NET_PKT_LARGE_DEFAULTS``), a small number of repetitions exhausts the transmit
+packet slab and the node stops being able to send any traffic. The impact is
+availability only: the reference count is always too high, never too low, so no
+use-after-free or memory corruption arises.
+
+The fix moves the flush into a helper, ``nbr_send_pending()``, which releases the queue
+reference for every packet it takes off the queue before handing the remaining reference
+to ``net_send_data()``, and releases that one too if the send is refused.
+
+- `Zephyr project bug tracker GHSA-r5mf-pgjr-5jrh
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-r5mf-pgjr-5jrh>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 119483 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119483>`_
+
+- `PR 120103 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120103>`_
+
+- `PR 120104 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120104>`_
 
 :cve:`2026-100374`
 ------------------
 
-Under embargo until 2026-11-23
+Missing user buffer validation in SMBus block read and block process call syscalls allows kernel memory writes
+
+The system call verification handlers for ``smbus_block_read()`` and
+``smbus_block_pcall()`` in ``drivers/smbus/smbus_handlers.c``
+(``z_vrfy_smbus_block_read()`` and ``z_vrfy_smbus_block_pcall()``) validated the device
+object, the count pointers and (for process call) the send buffer, but never validated
+the receive buffer (``buf`` / ``rcv_buf``). The call then proceeds into the driver
+implementation, which runs in supervisor mode and writes the bytes received from the
+SMBus peripheral through that pointer.
+
+A user-mode thread on a system built with ``CONFIG_USERSPACE`` that has been granted
+access to an SMBus device object can pass an arbitrary address, including kernel data or
+another thread's memory, as the receive buffer. The driver then writes up to
+``SMBUS_BLOCK_BYTES_MAX`` (32) bytes of peripheral-supplied data there (the STM32 driver
+writes as many bytes as the peripheral's length byte announces, up to 255). The address
+is fully attacker-chosen; the written content comes from the bus and is typically
+influenceable by the caller through the choice of peripheral and command, or by first
+writing data to a device that echoes it back.
+
+This breaks the user/kernel isolation boundary: it gives an unprivileged thread a
+kernel-memory write primitive usable for privilege escalation, or at minimum to corrupt
+kernel state or crash the system. The fix adds ``K_SYSCALL_MEMORY_WRITE()`` checks of
+the receive buffer for the documented worst case, ``SMBUS_BLOCK_BYTES_MAX``. Systems
+without ``CONFIG_USERSPACE`` are not affected.
+
+- `Zephyr project bug tracker GHSA-jm6g-v88h-f7c6
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-jm6g-v88h-f7c6>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 119850 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119850>`_
+
+- `PR 121231 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121231>`_
+
+- `PR 121229 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121229>`_
 
 :cve:`2026-102948`
 ------------------
 
-Under embargo until 2026-11-21
+NULL pointer dereference in Bluetooth LE Audio callbacks on BR/EDR connections
+
+Several Bluetooth LE Audio services in ``subsys/bluetooth/audio`` register global
+connection and authentication callbacks but assume every connection is LE. When
+``CONFIG_BT_CLASSIC`` is enabled, the host also invokes these callbacks for BR/EDR
+connections. For such connections ``bt_conn_get_dst()`` returns ``NULL``, and
+``bt_conn_get_info()`` leaves ``info.le.dst`` unset (zero or uninitialized stack data).
+The CSIP Set Member (``csip_disconnected()``, ``handle_csip_disconnect()``,
+``handle_csip_auth_complete()``), PACS (``pacs_auth_pairing_complete()``,
+``pacs_security_changed()``) and HAS (``security_changed()``, ``client_alloc()``,
+``client_free()``) callbacks then compare or copy a Bluetooth address through that NULL
+or uninitialized pointer.
+
+A remote device within Bluetooth range can trigger this against a dual-mode device that
+exposes LE Audio server roles and accepts BR/EDR connections. Opening and closing a
+BR/EDR ACL link, with no pairing, reaches the CSIP Set Member disconnect path.
+Completing SSP pairing (for example Just Works) or encryption reaches the PACS and HAS
+paths.
+
+The impact is denial of service. With ``CONFIG_ASSERT`` enabled, the device halts on an
+assertion (``bt_keys_find_addr()``, ``context_alloc()``). On platforms that trap NULL or
+wild reads, it crashes. Otherwise, internal PACS/CSIP/HAS client state is corrupted with
+bogus addresses. The defects are reads only, and the attacker does not control the
+address that is dereferenced. The fix adds ``bt_conn_is_type(conn, BT_CONN_TYPE_LE)``
+checks at the top of the affected callbacks.
+
+- `Zephyr project bug tracker GHSA-9qxr-43pv-88v9
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-9qxr-43pv-88v9>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 114459 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/114459>`_
+
+- `PR 120913 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120913>`_
+
+- `PR 120912 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120912>`_
 
 :cve:`2026-102949`
 ------------------
 
-Under embargo until 2026-11-22
+Stale completion after I2C timeout causes use-after-return of transfer buffer in Intel SEDI I2C driver
+
+The Intel SEDI I2C controller driver (``drivers/i2c/i2c_sedi.c``, used on Intel ISH
+platforms) waits for each asynchronous transfer with ``k_sem_take()`` on a
+per-controller completion semaphore and a 1 s timeout. When the wait times out,
+``i2c_sedi_api_full_io()`` aborts the transfer via ``SEDI_I2C_ABORT_TRANSFER``, but if
+the controller's completion interrupt fires between the timeout expiring and the abort
+masking interrupts, the callback ``k_sem_give()``\ s the semaphore and the token is
+never discarded.
+
+The next transfer on that bus then takes the stale token immediately and returns success
+(the stale ``context->err`` is usually 0) while the controller is still executing it.
+The HAL interrupt handler (or DMA) keeps copying received bytes into the caller's
+``msgs[i].buf``. Since I2C callers typically pass stack buffers, this writes into a
+stack frame that has already been returned from, and the caller also consumes incomplete
+data. The desynchronization can persist across later transfers.
+
+Triggering the race requires a transfer to complete just after the 1 s timeout. A device
+on the I2C bus that controls clock stretching (for example a malicious or tampered
+peripheral) can steer this timing, and it also supplies the bytes that get written.
+Exploitation therefore needs physical access to the bus and is timing-dependent. The
+impact is corruption of kernel or thread stack memory with data the peripheral controls,
+which can lead to a crash or potentially to code execution. The fix calls
+``k_sem_reset()`` and clears ``context->err`` after the abort, while the transfer mutex
+is still held.
+
+- `Zephyr project bug tracker GHSA-cq29-vfwj-ph7w
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-cq29-vfwj-ph7w>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 119674 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119674>`_
+
+- `PR 120918 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120918>`_
+
+- `PR 120917 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120917>`_
+
+- `PR 120916 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120916>`_
 
 :cve:`2026-102950`
 ------------------
 
-Under embargo until 2026-11-22
+ZMS mount recovery treats stored value data as allocation table entries, allowing forged entries and storage corruption
+
+The mount-time recovery scan of the Zephyr Memory Storage (ZMS) key-value store,
+``zms_recover_last_ate()`` in ``subsys/kvss/zms/zms.c`` (``subsys/fs/zms/zms.c`` in
+older releases), computes the end of the sector's data area incorrectly. Every valid
+allocation table entry (ATE) reset the data-end bound to the start of the sector,
+including entries whose value is stored inline (8 bytes or less) and delete entries.
+When the newest ATE in the active sector is one of these, the scan continues past the
+ATE area into the payload area and reads stored value bytes as ``struct zms_ate``
+records.
+
+Any payload slot that passes the ATE check (a CRC8 plus the one-byte sector cycle count)
+is adopted as the newest entry. ``zms_init()`` then sets ``fs->ate_wra`` and
+``fs->data_wra`` from it. The pointers are only this weak check away from data an
+application may have stored on behalf of a remote party: a BLE-writable device name,
+provisioned credentials, or configuration received over the network. An attacker who can
+get about 16 bytes of chosen content persisted in a ZMS value can plant a forged ATE.
+The forged entry takes effect after the next mount, provided the newest entry in that
+sector is small or a delete. Random data can also match by chance, which is how the
+issue was found.
+
+A forged or accidentally matched ATE overrides the stored entry for any chosen ``id``.
+Its inline data or its ``offset``/``len`` pointer controls what later reads of that key
+return. The misplaced write pointers also make later writes place ATEs and payloads over
+other entries' existing data, silently corrupting persistent configuration such as
+``settings`` values stored in ZMS. The effects are limited to the active flash sector
+and to what ZMS returns to its callers. No RAM out-of-bounds access was identified.
+
+- `Zephyr project bug tracker GHSA-h4rx-fm5f-vh9r
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-h4rx-fm5f-vh9r>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 119635 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119635>`_
+
+- `PR 120066 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120066>`_
+
+- `PR 120915 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120915>`_
 
 :cve:`2026-102951`
 ------------------
 
-Under embargo until 2026-11-23
+Agilex5 System Manager registers mapped read/write for user mode threads
+
+The Intel SoC FPGA Agilex5 SoC's static MMU region table in
+``soc/intel/intel_socfpga/agilex5/mmu_regions.c`` mapped the System Manager peripheral
+(``sysmgr``) with ``MT_P_RW_U_RW``. That sets the EL0 access-permission bit in the
+page-table descriptor, so user mode can read and write the block. The other peripheral
+windows in the same table, and the same block on the sibling Agilex SoC, are correctly
+mapped ``MT_P_RW_U_NA``.
+
+On arm64, memory-domain page tables are cloned from the kernel page tables
+(``arch_mem_domain_init()``). When ``CONFIG_USERSPACE`` is enabled, every user mode
+thread therefore gets direct load/store access to the System Manager registers, with no
+partition grant or system call. Any untrusted code running as a user thread can exploit
+this.
+
+The System Manager controls system-wide state that only the kernel should own:
+NoC/FPGA-bridge idle requests, SDMMC and EMAC interface configuration, FPGA interface
+enables and boot scratch registers. A user thread can stall the interconnect or
+reconfigure peripherals out from under kernel drivers, causing denial of service and
+integrity loss for the platform, and can read that configuration. This breaks the
+userspace isolation boundary. Builds without ``CONFIG_USERSPACE`` (the default) are not
+affected. The fix maps the region ``MT_P_RW_U_NA``.
+
+- `Zephyr project bug tracker GHSA-2xcm-hcv2-95wc
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-2xcm-hcv2-95wc>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 119908 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119908>`_
+
+- `PR 121232 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121232>`_
 
 :cve:`2026-102952`
 ------------------
 
-Under embargo until 2026-11-23
+TFTP client accepts a transfer from any source, allowing hijack of TFTP get/put
+
+The Zephyr TFTP client in ``subsys/net/lib/tftp/tftp_client.c`` does not check where the
+reply to its request comes from. After sending a read or write request to the configured
+server, ``send_request()`` accepts the first UDP datagram that arrives on the client's
+socket from any address and port. It then calls ``zsock_connect()`` to that sender, so
+the sender becomes the peer for the rest of the transfer. RFC 1350 requires a client to
+discard datagrams whose source does not match the transfer ID it expects.
+
+A host that can send a UDP datagram to the client's ephemeral port before the real
+server replies can take over the transfer. It can reply from its own address and does
+not need to spoof the server. A host on the same network segment that sees the request
+can do this easily. An off-path attacker must guess the randomized ephemeral port and
+win the race, which is easier when the server is slow or unreachable. No authentication
+or user interaction is needed beyond the device starting a transfer through
+``tftp_get()`` or ``tftp_put()``, for example from an application or the ``net tftp``
+shell command.
+
+For ``tftp_get()``, the attacker chooses the entire content handed to the application's
+data callback. For ``tftp_put()``, the whole upload buffer is sent to the attacker.
+There is no memory corruption. TFTP itself has no authentication, and after the fix an
+attacker who can spoof the server's IP address can still interfere with a transfer. The
+fix checks the server's address on the first reply and the full address and port on
+every later datagram, and drops mismatches without using up the transfer's retries.
+
+- `Zephyr project bug tracker GHSA-4v8g-6m69-3f4w
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-4v8g-6m69-3f4w>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 117262 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117262>`_
+
+- `PR 120934 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120934>`_
+
+- `PR 120933 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120933>`_
+
+- `PR 120932 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120932>`_
 
 :cve:`2026-102953`
 ------------------
 
-Under embargo until 2026-11-23
+Use-after-free of control transfer buffer on timeout in USB host usbh_req_setup
+
+``usbh_req_setup()`` in ``subsys/usb/host/usbh_ch9.c`` returns ``-ETIMEDOUT`` as soon as
+a control request times out, even though the transfer is still in flight.
+``usbh_xfer_dequeue()`` only requests cancellation, and the host controller driver keeps
+the transfer and its data buffer until it returns it through the completion callback.
+Callers such as ``usbh_req_desc_dev()`` and ``usbh_req_desc_cfg()`` free the buffer
+(``net_buf_unref()``) right after ``usbh_req_setup()`` returns. Separately, a single
+global semaphore (``ch9_req_sync``) with no mutual exclusion lets a late or foreign
+completion wake the wrong waiter. That waiter then returns early and its caller frees a
+buffer the controller is still filling.
+
+A malicious USB device attached to a Zephyr USB host port can trigger this during
+enumeration. It NAKs a ``GET_DESCRIPTOR`` request until the 5-second timeout expires,
+then answers with data around the cancellation, or delays its answer to the next request
+after leaving a stale semaphore signal. The controller driver (for example the MAX3421E
+``max3421e_hrslt_success()`` path) then writes device-controlled bytes into the freed
+net_buf and updates its length.
+
+The result is a use-after-free write into the USB host buffer pool with attacker-chosen
+contents, which can corrupt buffers that have been reallocated to other transfers, plus
+a leak of transfer objects. Crashes or memory corruption follow. The fix serializes
+``usbh_req_setup()`` with a mutex, resets the semaphore before each request, and waits
+for the driver to return a cancelled transfer before freeing it. Only builds with the
+experimental ``CONFIG_USB_HOST_STACK`` are affected.
+
+- `Zephyr project bug tracker GHSA-6f9f-h56f-m65x
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-6f9f-h56f-m65x>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 119688 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119688>`_
+
+- `PR 121142 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121142>`_
 
 :cve:`2026-102954`
 ------------------
 
-Under embargo until 2026-11-23
+Out-of-bounds write from peripheral-supplied block count in STM32 SMBus driver
+
+The STM32 SMBus driver (``drivers/smbus/smbus_stm32.c``) implements
+``smbus_block_read()`` and ``smbus_block_pcall()`` by issuing a single
+``i2c_transfer()`` in which the byte-count byte returned by the peripheral is read
+directly into the ``len`` field of the following ``i2c_msg``. That message then receives
+data straight into the caller-supplied buffer. Nothing bounds the count, so
+``smbus_stm32_block_read()`` and ``smbus_stm32_block_pcall()`` read up to 255 bytes into
+a buffer that the SMBus API documents (and the syscall verifiers validate) as holding at
+most ``SMBUS_BLOCK_BYTES_MAX`` (32) bytes.
+
+The count is chosen by the addressed SMBus peripheral. A malicious, counterfeit or
+faulty device on the bus (for example a removable smart battery, PMBus supply or plug-in
+module), or anyone able to drive the bus lines, can report a block count above 32 and
+cause the driver to write up to 223 bytes past the end of the caller's buffer. Callers
+typically pass a 32-byte stack buffer, as the in-tree ``smbus block_read`` shell command
+does, so the overflow lands on the caller's stack before any caller-side count check can
+run.
+
+The result is attacker-controlled stack or memory corruption in the context of the
+calling thread, which can crash the system or potentially be leveraged for code
+execution. When the call arrives through the ``smbus_block_read``/``smbus_block_pcall``
+system calls, the out-of-bounds write happens in supervisor mode beyond the 32-byte
+region validated for the user thread. The fix receives the block into a driver-local
+255-byte buffer and copies it out only when the count is at most
+``SMBUS_BLOCK_BYTES_MAX``, returning ``-ENODATA`` otherwise.
+
+- `Zephyr project bug tracker GHSA-9xp6-5g46-jvrg
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-9xp6-5g46-jvrg>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 119850 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119850>`_
+
+- `PR 121231 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121231>`_
+
+- `PR 121229 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121229>`_
 
 :cve:`2026-102955`
 ------------------
 
-Under embargo until 2026-11-23
+OpenThread RCP transmits MAC-secured 802.15.4 frames without applying the MAC key when using the PSA crypto backend
+
+The OpenThread PSA crypto platform backend in
+``modules/openthread/platform/crypto_psa.c`` only supported PSA key references.
+``otPlatCryptoAesSetKey()`` copied ``aKey->mKeyRef`` into the AES context
+unconditionally. On an OpenThread Radio Co-Processor (RCP) build,
+``CONFIG_OPENTHREAD_CRYPTO_PSA`` does not select ``CONFIG_OPENTHREAD_PLATFORM_KEY_REF``,
+so OpenThread passes the MAC key as literal bytes and ``mKeyRef`` is uninitialized.
+``psa_cipher_encrypt()`` in ``otPlatCryptoAesEncrypt()`` then fails without writing its
+output, and the error is only caught by an OpenThread assertion that is compiled to a
+no-op when ``CONFIG_ASSERT`` is disabled.
+
+When the RCP handles transmit security in software, AES-CCM* is never keyed. That is the
+case with Thread 1.2 or later, where
+``CONFIG_OPENTHREAD_MAC_SOFTWARE_TX_SECURITY_ENABLE`` defaults to y, on a radio driver
+without ``IEEE802154_HW_TX_SEC``. Every MAC key-id-mode-1 frame goes out with its
+payload XORed against a single 16-byte pad of stale stack data, reused for every block,
+and with an unkeyed MIC. ``CONFIG_OPENTHREAD_CRYPTO_PSA`` is enabled by default since
+v4.4.0.
+
+A passive attacker within 802.15.4 radio range can recover the pad from predictable
+plaintext (for example 6LoWPAN headers) and read the payload of the frames the device
+transmits. The practical impact is limited. The configuration is not the default (the
+default Thread version is 1.1), and the same defect makes peers reject every secured
+data frame, so an affected device cannot exchange data on the network. Received traffic
+and key distribution are not affected. With ``CONFIG_ASSERT`` enabled, the RCP halts on
+the first secured transmission instead.
+
+- `Zephyr project bug tracker GHSA-f224-g5x3-j62g
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-f224-g5x3-j62g>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 119293 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119293>`_
+
+- `PR 121137 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121137>`_
 
 :cve:`2026-102956`
 ------------------
 
-Under embargo until 2026-11-23
+Ethernet L2 net_pkt reference-count error on ARP request send failure can free an unrelated packet
+
+``ethernet_send()`` in ``subsys/net/l2/ethernet/ethernet.c`` dropped the caller's
+reference on an IPv4 packet whenever ``net_arp_prepare()`` returned
+``NET_ARP_PKT_REPLACED``. That return value is also used when ARP could not queue the
+packet because every ARP cache entry is already pending. In that case ARP holds no
+reference of its own, so the original packet was freed before the replacing ARP request
+was transmitted.
+
+If transmitting the ARP request then failed (a driver ``send`` error or an
+``ethernet_fill_header()`` failure), the error path called ``net_pkt_ref()`` on the
+freed packet. ``net_if_tx()`` then called ``net_pkt_unref()`` on it again. If the freed
+``net_pkt`` slab slot was reallocated in between, the stray unref releases a reference
+owned by an unrelated packet, which is freed while still in use.
+
+An attacker on the local link can drive the ARP cache into the all-pending state.
+``CONFIG_NET_ARP_TABLE_SIZE`` defaults to 2, so it is enough to elicit replies to a few
+spoofed, non-responding on-subnet addresses. Reaching the memory corruption also needs a
+transmit failure the attacker does not directly control and a narrow slab-reuse race.
+The practical impact is corruption or a crash of the network stack (denial of service).
+
+- `Zephyr project bug tracker GHSA-rwfj-w5cf-pw39
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-rwfj-w5cf-pw39>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 119596 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119596>`_
+
+- `PR 121140 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121140>`_
+
+- `PR 121139 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121139>`_
 
 :cve:`2026-102957`
 ------------------
 
-Under embargo until 2026-11-24
+PWM capture syscall leaves callback armed on a dead kernel stack frame when called with K_NO_WAIT
+
+``z_impl_pwm_capture_cycles()`` in ``drivers/pwm/pwm_capture.c`` stores its capture
+context (``struct z_pwm_capture_cb_data``, including a ``struct k_sem``) on its own
+stack and registers a pointer to it as the driver capture callback's ``user_data``. When
+called with a ``K_NO_WAIT`` timeout, ``k_sem_take()`` returns ``-EBUSY``, which the
+function did not handle: it fell through, returned the uninitialized ``status`` field,
+copied uninitialized ``period``/``pulse`` values to the caller when that status happened
+to be zero, and returned without disabling the capture or clearing the callback.
+
+``pwm_capture_cycles()`` is a system call, and ``z_vrfy_pwm_capture_cycles()`` passes
+the caller's timeout through unchanged. With ``CONFIG_USERSPACE`` and
+``CONFIG_PWM_CAPTURE`` enabled, an unprivileged user-mode thread that has been granted
+access to a capture-capable PWM device can pass ``K_NO_WAIT`` to trigger the defect.
+Without userspace the function is only reachable from trusted application code.
+
+The uninitialized values come from the thread's privileged (kernel) stack, so a
+user-mode caller can read up to 8 bytes of stale kernel stack memory per call. More
+seriously, when the capture later completes, the driver ISR invokes
+``z_pwm_capture_cycles_callback()`` with the dangling pointer. The callback writes into
+the expired kernel stack region and calls ``k_sem_give()`` on whatever memory now
+occupies it, which can corrupt live kernel stack frames and make the scheduler walk a
+forged wait queue. The result is kernel memory corruption from interrupt context,
+leading at least to a crash and possibly to privilege escalation out of the userspace
+sandbox. The fix rejects ``K_NO_WAIT`` with ``-EINVAL`` before any capture is
+configured.
+
+- `Zephyr project bug tracker GHSA-gmqw-xpww-374m
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-gmqw-xpww-374m>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 119972 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119972>`_
+
+- `PR 121239 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121239>`_
+
+- `PR 121238 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121238>`_
+
+- `PR 121237 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121237>`_
 
 :cve:`2026-102958`
 ------------------
 
-Under embargo until 2026-12-12
+NULL pointer dereference in I3C CCC handling reachable from user mode via the i3c_do_ccc() syscall
+
+``i3c_do_ccc()`` is a system call. Its verification handler, ``z_vrfy_i3c_do_ccc()`` in
+``drivers/i3c/i3c_handlers.c``, range-checks the Common Command Code data buffer
+``payload->ccc.data`` and the target array ``payload->targets.payloads`` only when they
+are non-NULL, and does not require the corresponding length to be zero when they are
+NULL. A user-mode thread that has been granted access to an I3C controller device can
+therefore submit a payload with a NULL ``ccc.data`` and a non-zero ``ccc.data_len``, or
+a NULL ``targets.payloads`` and a non-zero ``targets.num_targets``. That payload passes
+verification and is handed to the controller driver in supervisor mode.
+
+Several controller drivers do not re-check these pointers. The Synopsys DesignWare
+driver (``drivers/i3c/i3c_dw.c``, ``dw_i3c_do_ccc()``) uses ``payload->ccc.data`` and
+each ``payload->targets.payloads[i].data`` whenever the matching length is non-zero,
+reads the direct-CCC defining byte from ``ccc.data[0]``, and hands the buffers to
+``write_tx_fifo()`` and ``read_rx_fifo()``, which are guarded only by an ``__ASSERT()``.
+The NXP MCUX driver (``drivers/i3c/i3c_mcux.c``, ``mcux_i3c_do_ccc()``) likewise
+transmits from ``payload->ccc.data`` for ``data_len`` bytes and iterates
+``payload->targets.payloads[idx]`` for ``num_targets`` entries with no NULL check. Other
+drivers (for example ``i3c_cdns.c`` and ``i3c_npcx.c``) read ``payload->ccc.data[0]``
+unchecked.
+
+The kernel then reads from, and for read-direction CCCs writes to, memory starting at
+address 0. On typical targets this raises a CPU fault in kernel context, which by
+default halts or resets the system: an unprivileged thread can deny service to the whole
+device, and the fault can occur with the controller lock held. On SoCs where address 0
+is writable RAM or TCM (for example NXP i.MX RT6xx), the write direction overwrites
+kernel memory at fixed low addresses with data returned by the bus target, bypassing
+userspace memory isolation. Only builds with ``CONFIG_USERSPACE`` enabled and an I3C
+controller exposed to user threads are affected.
+
+The root-cause fix rejects any NULL buffer paired with a non-zero length or count in the
+syscall verifier; the DesignWare driver additionally rejects such payloads itself.
+
+- `Zephyr project bug tracker GHSA-2pgq-2x5p-5vhr
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-2pgq-2x5p-5vhr>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 118932 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118932>`_
+
+- `PR 121246 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121246>`_
+
+- `PR 121245 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121245>`_
 
 :cve:`2026-102959`
 ------------------
 
-Under embargo until 2026-11-25
+Stack use-after-return on RX timeout in Grow R502-A fingerprint sensor driver
+
+The Grow R502-A fingerprint sensor driver (``drivers/sensor/grow_r502a/grow_r502a.c``)
+points ``drv_data->rx_buf.data`` at an ``rx_packet`` buffer on the caller's stack and
+enables the UART RX interrupt before waiting 1500 ms for a reply. When the wait timed
+out, ``transceive_packet()`` returned ``-ETIMEDOUT`` but left the RX interrupt enabled
+and ``rx_buf.data`` still pointing at the caller's buffer.
+
+Once the caller's frame has returned, any bytes that arrive late on the UART are written
+by the interrupt handler ``uart_cb_handler()`` through the dangling pointer into stack
+memory that the thread has since reused. The bytes come from the device on the other end
+of the UART. An attacker with physical access who replaces or impersonates the
+fingerprint module can trigger this by delaying a reply past the timeout and then
+sending a packet. A slow or faulty genuine module can also trigger it by accident.
+
+The result is a write of attacker-chosen bytes into a live thread stack. The write
+length comes from the header of the late packet. Commit 96968fac22b, which landed
+together with this fix, bounds it to a header plus ``CONFIG_R502A_DATA_PKT_SIZE`` bytes;
+affected releases do not have that bound. This can crash the device and may allow
+control-flow hijacking, depending on what occupies the reused stack region. The fix
+disables the RX interrupt, resets the RX semaphore and clears ``rx_buf.data`` on
+timeout, and the interrupt handler now refuses to write when no receive buffer is armed.
+
+- `Zephyr project bug tracker GHSA-4j4w-72jr-q9g2
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-4j4w-72jr-q9g2>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 118782 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118782>`_
+
+- `PR 121242 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121242>`_
+
+- `PR 121241 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121241>`_
+
+- `PR 121240 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121240>`_
 
 :cve:`2026-102960`
 ------------------
 
-Under embargo until 2026-11-25
+Stack buffer overflow in Grow R502-A fingerprint sensor driver UART RX handler
+
+The Grow R502-A fingerprint sensor driver (``drivers/sensor/grow_r502a/grow_r502a.c``)
+receives sensor responses in the UART interrupt handler ``uart_cb_handler()``. Once the
+9-byte header has arrived, the handler reads the 16-bit package length from the header
+and uses it as the byte count for further ``uart_fifo_read()`` calls into
+``rx_buf.data``. It never checks that length against the destination buffer. That buffer
+is a ``union r502a_packet`` on the calling thread's stack, set up by
+``transceive_packet()``, and is only ``CONFIG_R502A_DATA_PKT_SIZE + 12`` bytes long (140
+bytes by default).
+
+A malicious or counterfeit sensor module, or an attacker who tampers with the UART
+wiring, can reply to any driver command with a header that declares a length of up to
+65535 bytes. The ISR then writes that many attacker-supplied bytes past the end of the
+stack buffer. The existing length check in ``r502a_validate_rx_packet()`` runs only
+after the data has been written, so it does not prevent the overflow. Every sensor
+transaction is affected, including the ones issued by ``fps_init()`` during device
+initialization.
+
+The result is a stack overwrite with attacker-controlled length and content in the
+calling thread. This can corrupt control data and may lead to arbitrary code execution
+on the host MCU, which would undermine any function the fingerprint sensor is meant to
+protect. The fix validates the declared length against ``CONFIG_R502A_DATA_PKT_SIZE`` as
+soon as the header is complete and aborts the reception if it is out of range.
+
+- `Zephyr project bug tracker GHSA-57rq-g4p4-w57g
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-57rq-g4p4-w57g>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 118782 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118782>`_
+
+- `PR 121242 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121242>`_
+
+- `PR 121241 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121241>`_
+
+- `PR 121240 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121240>`_
 
 :cve:`2026-102961`
 ------------------
 
-Under embargo until 2026-11-29
+Race between IP fragment reassembly and its timeout handler causes use-after-free in the Zephyr IPv6, IPv4 and 6LoWPAN stacks
+
+Zephyr's IPv6, IPv4 and IEEE 802.15.4 (6LoWPAN) fragment reassembly implementations each
+keep a global reassembly cache that two threads modify with no synchronization. In the
+IPv6 code in ``subsys/net/ip/ipv6_fragment.c``, the receive path runs
+``net_ipv6_handle_fragment_hdr()`` and ``reassemble_packet()``, and the
+``reassembly_timeout()`` delayable-work handler runs on the system workqueue. When a
+datagram completes, ``reassemble_packet()`` calls only the non-synchronous
+``k_work_cancel_delayable()``, which does not stop a timeout handler that is already
+running. Separately, ``reassembly_get()`` treats a slot as free as soon as its timer is
+no longer pending, even while that slot's handler is still running. The IPv4 code in
+``subsys/net/ip/ipv4_fragment.c`` has the same structure. In the 6LoWPAN code in
+``subsys/net/l2/ieee802154/ieee802154_6lo_fragment.c``, the ``reass_timeout()`` handler
+frees a cache entry's packet and releases the entry while ``fragment_add_to_cache()`` on
+the receive path may still be using it, and ``set_reass_cache()`` re-initializes the
+entry's timer on every allocation.
+
+A remote, unauthenticated attacker who can send fragmented packets to a device built
+with ``CONFIG_NET_IPV6_FRAGMENT``, ``CONFIG_NET_IPV4_FRAGMENT`` or
+``CONFIG_NET_L2_IEEE802154_FRAGMENT`` (for 6LoWPAN, from within IEEE 802.15.4 radio
+range) can time fragments around the reassembly timeout. In the IPv6 code two
+interleavings are reachable. In the first, the timeout handler frees the stored
+fragments with ``reassembly_cancel()`` while the receive path is still merging them. In
+the second, the receive path reuses the slot and frees a stale first fragment while the
+handler is blocked inside ``net_icmpv6_send_error()`` still using that fragment as the
+source of the ICMPv6 Time Exceeded message. The race is widest with preemptive network
+threads, driver-context receive processing, or SMP. With the default cooperative threads
+on a single core, the attacker needs the handler to block while allocating a buffer.
+
+Winning the race causes use-after-free, double free of ``net_pkt`` objects, or a NULL
+pointer dereference in the network receive or workqueue thread. The typical result is a
+crash, which is a remote denial of service. The fixes add a mutex to each implementation
+that serializes its cache between the receive path and the timeout handler (and, for
+IPv6 and IPv4, the slot iterator ``net_ipv6_frag_foreach()`` /
+``net_ipv4_frag_foreach()``), and make a handler whose entry was released or reused
+while it waited leave that entry alone. The IPv6 fix also detaches the first fragment
+before sending the ICMPv6 error, and the 6LoWPAN fix initializes the entry timers once
+instead of on every allocation.
+
+- `Zephyr project bug tracker GHSA-rwm8-p5fg-rwq7
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-rwm8-p5fg-rwq7>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 119012 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119012>`_
+
+- `PR 120064 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120064>`_
+
+- `PR 120074 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120074>`_
+
+- `PR 120075 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120075>`_
 
 :cve:`2026-102962`
 ------------------
 
-Under embargo until 2026-11-27
+MCUmgr SMP client accepts responses from any transport, allowing spoofed command results
+
+The MCUmgr SMP client matched an incoming response to a pending command in
+``smp_client_response_discover()`` (``subsys/mgmt/mcumgr/smp_client/src/client.c``)
+using only the 8-bit sequence number and the operation. It did not check the transport
+the response arrived on, or the group and command ID. ``smp_process_request_packet()``
+hands every ``MGMT_OP_READ_RSP``/``MGMT_OP_WRITE_RSP`` packet received on any SMP
+transport to ``smp_client_single_response()``, so a response from any SMP peer could
+complete any pending client command.
+
+On a device that is both an SMP server (for example over Bluetooth LE or UDP) and an SMP
+client (``CONFIG_SMP_CLIENT``, for example using ``img_mgmt_client`` to update a
+companion MCU over UART), a peer on the server transport can send up to 256 forged
+response packets while a client operation is pending and have one of them accepted as
+the reply from the managed device. Non-matching responses are dropped silently. The
+response path bypasses the server command handlers, so restricting which server groups a
+peer may use does not prevent it.
+
+The attacker can forge the results of client operations. For example, a forged
+image-upload offset makes ``img_mgmt_client_upload()`` report success after only part of
+the image was sent, a forged image-state response can report arbitrary versions or
+flags, and any pending command can be forced to fail. No memory corruption results: the
+response callbacks bound-check the decoded data. The target's own image validation
+limits the result to failed or suppressed updates and disrupted management operations.
+The fix restricts matching to commands sent on the same transport with the same group
+and command ID. Responses from a different peer on the same transport are still not
+distinguished.
+
+- `Zephyr project bug tracker GHSA-7vjf-63w6-f743
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-7vjf-63w6-f743>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 118346 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118346>`_
+
+- `PR 121301 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121301>`_
+
+- `PR 121300 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121300>`_
+
+- `PR 121299 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121299>`_
 
 :cve:`2026-102963`
 ------------------
 
-Under embargo until 2026-11-27
+Use-after-return in getaddrinfo() when a DNS query that followed a CNAME cannot be cancelled
+
+``dns_resolve_cancel_with_name()`` in ``subsys/net/lib/dns/resolve.c`` looks up the
+pending query to cancel by DNS id plus a hash of the name the caller originally asked
+for. When a reply contains only a CNAME, the resolver sends a new query for the alias
+and overwrites the slot's ``query_hash`` with the hash of the alias name. After one or
+more CNAME hops, cancelling by the original name silently fails with ``-ENOENT`` and the
+query stays pending.
+
+``zsock_getaddrinfo()`` (``exec_query()`` in ``subsys/net/lib/sockets/getaddrinfo.c``)
+passes a pointer to its stack-local ``ai_state`` as the resolver callback context. When
+its semaphore wait times out, it calls ``dns_cancel_addr_info_with_name()``, ignores the
+result, and returns. The CNAME re-query restarts the resolver timer, so a CNAME-only
+response that arrives more than about 100 ms after the query lets the ``getaddrinfo()``
+wait expire first. The cancel then fails and ``getaddrinfo()`` returns. An attacker who
+can supply DNS responses can trigger this reliably: a malicious or compromised DNS
+server, an on-path attacker, or any host on the link for mDNS/LLMNR lookups. The device
+only has to resolve a name with ``getaddrinfo()``.
+
+When the orphaned query later times out, ``dns_resolve_cb()`` writes the status and
+calls ``k_sem_give()`` on the dead stack frame. If the attacker answers the alias query
+instead, the callback copies attacker-supplied address data through a stale ``ai_arr``
+pointer read from the reused stack. The result is a kernel fault (denial of service) or
+memory corruption in the calling thread's stack and whatever memory the stale pointer
+references.
+
+- `Zephyr project bug tracker GHSA-j577-282h-9jjr
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-j577-282h-9jjr>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 120194 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120194>`_
+
+- `PR 121186 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121186>`_
 
 :cve:`2026-104376`
 ------------------
 
-Under embargo until 2026-11-28
+Use-after-free write through dangling object-core list node in Zephyr kernel obj_core
+
+The kernel object core framework (``kernel/obj_core.c``) linked every participating
+kernel object (semaphores, mutexes, message queues, stacks, pipes, events, and so on)
+into a per-type singly linked list through a ``sys_snode_t`` embedded in the object
+itself. ``k_obj_core_link()`` appended the object with ``sys_slist_append()``, and
+nothing ever unlinked these objects except threads. When an object's storage was freed,
+went out of scope, or was reused while it was the list tail, the list kept pointing into
+dead memory. The next ``k_obj_core_init_and_link()`` (for example from ``k_sem_init()``)
+then wrote a pointer through that stale node. Re-initializing the current tail object
+also made the list self-referential, so ``k_obj_type_walk_locked()`` /
+``k_obj_type_walk_unlocked()`` loop forever.
+
+When ``CONFIG_OBJ_CORE``, ``CONFIG_USERSPACE`` and ``CONFIG_DYNAMIC_OBJECTS`` are all
+enabled, an unprivileged user-mode thread can trigger this through system calls alone.
+It allocates a semaphore with ``k_object_alloc()``, initializes it with
+``k_sem_init()``, and releases it with ``k_object_release()``. ``unref_check()`` then
+frees the object without unlinking it, and the thread's next ``k_sem_init()`` makes the
+kernel write a kernel pointer into the freed (and possibly reallocated) kernel heap
+chunk. In kernel-only builds with ``CONFIG_OBJ_CORE`` enabled, the same defect corrupts
+memory during ordinary operation, because ``k_work_flush()`` and
+``k_work_cancel_sync()`` initialize semaphores on the caller's stack.
+
+The result is supervisor-mode memory corruption that crosses the userspace isolation
+boundary. It can crash the system, corrupt unrelated kernel objects that reuse the freed
+memory, or hang any walker of the object-core lists. ``CONFIG_OBJ_CORE`` is disabled by
+default. The fix replaces the intrusive lists with a kernel-owned registry keyed by
+object address, so the code no longer writes into registered objects' storage.
+
+- `Zephyr project bug tracker GHSA-444q-r3f3-h2x4
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-444q-r3f3-h2x4>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 119031 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119031>`_
+
+- `PR 126054 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/126054>`_
+
+- `PR 123620 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123620>`_
 
 :cve:`2026-104377`
 ------------------
 
-Under embargo until 2026-11-29
+Out-of-bounds read via unterminated TFTP ERROR message in Zephyr TFTP client
+
+The Zephyr TFTP client library (``subsys/net/lib/tftp/tftp_client.c``) reports server
+ERROR packets to the application through a ``TFTP_EVT_ERROR`` event whose
+``evt.param.error.msg`` field is a bare ``char *`` pointing at ``client->tftp_buf +
+TFTP_HEADER_SIZE``, with no length. RFC 1350 requires the ERROR message to be
+NUL-terminated, but ``tftp_get()``, ``tftp_put()`` and ``send_data()`` never checked or
+enforced this before invoking the callback.
+
+A TFTP server (or an on-path/spoofing attacker able to inject a UDP datagram from the
+server's address) can answer a client request with a full-size 516-byte ERROR datagram
+whose message has no terminator. The callback then receives a string that runs to the
+end of ``tftp_buf``, which is the last member of the application-owned ``struct tftpc``,
+so any string operation on it (for example the ``%s`` logging done by the in-tree sample
+and ``net tftp`` shell callbacks) reads past the end of the object until a stray zero
+byte is found. A 4-byte ERROR with no message similarly exposes stale, possibly
+unterminated buffer contents from the previous packet.
+
+The impact is an out-of-bounds read of memory adjacent to the ``struct tftpc`` object in
+the context of the application callback. Depending on what the application does with the
+message, this can disclose adjacent memory (e.g. into logs or anything the application
+forwards) or fault if the read reaches unmapped or protected memory. No out-of-bounds
+write is possible. The fix NUL-terminates the message inside ``tftp_buf`` at the
+received length, clamped to the last byte of the buffer.
+
+- `Zephyr project bug tracker GHSA-g2h6-wxf8-crvg
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-g2h6-wxf8-crvg>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 117181 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117181>`_
+
+- `PR 121307 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121307>`_
+
+- `PR 121306 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121306>`_
+
+- `PR 121305 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121305>`_
 
 :cve:`2026-104378`
 ------------------
 
-Under embargo until 2026-11-29
+Out-of-bounds write in DesignWare I3C driver direct CCC handling via unbounded target count
+
+The Synopsys DesignWare I3C controller driver (``drivers/i3c/i3c_dw.c``) builds one
+command descriptor per target when issuing a direct CCC in ``dw_i3c_do_ccc()``. It
+stored ``payload->targets.num_targets`` in ``xfer->ncmds`` and filled ``xfer->cmds[i]``
+for every target without checking the count against the size of the ``cmds[]`` array
+(``DW_I3C_MAX_CMD_BUF_SIZE``, 16 entries). A direct CCC with more than 16 targets wrote
+command descriptors past the end of ``struct dw_i3c_xfer``, which is embedded in the
+driver's per-instance ``struct dw_i3c_data``.
+
+``i3c_do_ccc()`` is a system call. On builds with ``CONFIG_USERSPACE``, a user-mode
+thread that has been granted access to the I3C controller device can supply the payload.
+In released versions the ``z_vrfy_i3c_do_ccc()`` handler only checked that the caller's
+target array was accessible user memory and placed no upper bound on ``num_targets``;
+the driver therefore performed the out-of-bounds writes in supervisor mode. The only
+requirement for each target is an address the controller already knows (the same address
+may be repeated), and the writes happen before any bus transaction.
+
+The overflowing descriptors contain values the caller largely controls (data length,
+defining byte, CCC id, a user buffer pointer and transfer lengths). They overwrite the
+rest of the driver data, including the device-index table, the ``deftgts_work`` work
+item and device pointer when both controller and target roles are enabled, and any
+memory that follows. This lets an unprivileged thread corrupt kernel memory, which can
+lead to privilege escalation or denial of service. In-kernel callers in the tree only
+issue single-target direct CCCs, so builds without ``CONFIG_USERSPACE`` are only exposed
+to their own application code.
+
+- `Zephyr project bug tracker GHSA-gfvp-74wv-q953
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-gfvp-74wv-q953>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 117177 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117177>`_
+
+- `PR 121304 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121304>`_
+
+- `PR 121303 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121303>`_
 
 :cve:`2026-104379`
 ------------------
 
-Under embargo until 2026-11-29
+Use-after-free of transmitted IPv6 packet in Zephyr net_if_try_send_data
+
+``net_if_try_send_data()`` in ``subsys/net/ip/net_if.c`` reads ``net_pkt_family(pkt)`` a
+second time after calling ``net_ipv6_prepare_for_send()``. When that function returns
+``NET_CONTINUE`` it has already handed the packet off: IPv6 fragmentation
+(``CONFIG_NET_IPV6_FRAGMENT``) unreferences it before returning, and the neighbor
+discovery path queues it on the neighbor's pending queue, from where the RX thread may
+transmit and free it as soon as a Neighbor Advertisement arrives, or the NS error and
+timeout paths may free it.
+
+If the freed ``net_pkt`` is reallocated to an IPv4 or ARP packet before the sending
+thread resumes (the slab free list is LIFO, so the next TX allocation receives it), the
+stale pointer now reports ``NET_AF_INET``. ``net_ipv4_prepare_for_send()`` then runs on
+a packet the caller does not own, replaces the ``NET_CONTINUE`` verdict with ``NET_OK``,
+and ``net_if_try_queue_tx()`` queues the foreign packet for transmission a second time.
+The packet is then transmitted and unreferenced twice, or the TX thread dereferences an
+already released buffer.
+
+On a dual-stack device an adjacent attacker can open this window by answering the
+device's Neighbor Solicitations while sending IPv4 traffic that makes the stack allocate
+TX packets, such as ICMPv4 echo requests. The result is a double free or use-after-free
+of network packet and buffer memory in the kernel network stack, which typically crashes
+the device. Exploiting it requires winning a race, and ordinary dual-stack traffic can
+also trigger it.
+
+- `Zephyr project bug tracker GHSA-h75p-j842-39jq
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-h75p-j842-39jq>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 119690 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119690>`_
+
+- `PR 121310 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121310>`_
+
+- `PR 121309 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121309>`_
+
+- `PR 121308 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121308>`_
 
 :cve:`2026-104928`
 ------------------
 
-Under embargo until 2026-11-27
+Kernel object validation bypass in k_thread_stack_space_get syscall verifier with CONFIG_NO_RUNTIME_CHECKS
+
+The system call verifier ``z_vrfy_k_thread_stack_space_get()`` in ``kernel/thread.c``
+checked the result of ``K_SYSCALL_OBJ(thread, K_OBJ_THREAD)`` with the ``CHECKIF()``
+macro instead of ``K_OOPS()``. ``CHECKIF()`` compiles to ``if (0)`` when
+``CONFIG_NO_RUNTIME_CHECKS`` is selected, and becomes an assertion when
+``CONFIG_ASSERT_ON_ERRORS`` is selected. In both cases, the kernel-object validation
+result for the user-supplied ``thread`` pointer is ignored, or is a no-op when
+assertions are disabled.
+
+On builds with ``CONFIG_USERSPACE``, ``CONFIG_INIT_STACKS`` and
+``CONFIG_THREAD_STACK_INFO`` plus one of those check modes, a user-mode thread can call
+``k_thread_stack_space_get()`` with an arbitrary pointer. That pointer can be a fake
+``struct k_thread`` in its own memory, or a thread object it has no permission on.
+``z_impl_k_thread_stack_space_get()`` then dereferences ``thread->stack_info`` in
+supervisor mode and scans memory starting at the attacker-chosen ``stack_info.start``.
+
+The syscall returns the number of leading ``0xAA`` bytes at that address. This gives an
+unprivileged thread a limited oracle on arbitrary kernel or peripheral memory, and
+allows privileged reads of attacker-selected addresses, including MMIO. No write
+primitive results. The default ``CONFIG_RUNTIME_ERROR_CHECKS`` configuration is not
+affected. The fix replaces the ``CHECKIF()`` with ``K_OOPS()`` so the object check is
+always enforced.
+
+- `Zephyr project bug tracker GHSA-9rqv-pm73-2p49
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-9rqv-pm73-2p49>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 117947 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/117947>`_
+
+- `PR 121249 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121249>`_
+
+- `PR 121248 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121248>`_
+
+- `PR 121247 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121247>`_
 
 :cve:`2026-104929`
 ------------------
 
-Under embargo until 2026-11-29
+Remote Bluetooth RX livelock in STM32WBA HCI driver when receive errors are reported as busy
+
+The STM32WBA HCI driver (``drivers/bluetooth/hci/hci_stm32wba.c``) receives every HCI
+event and ACL/ISO packet from the ST link-layer library through ``BLECB_Indication()``.
+Returning ``1`` from this callback, together with setting ``ll_state_busy``, tells the
+controller that the host has no buffers. The controller then holds the packet and
+indicates it again later. Before this fix, ``receive_data()`` turned *every* failure
+from ``treat_evt()``, ``treat_acl()`` and ``treat_iso()`` into ``-ENOMEM``, and
+``BLECB_Indication()`` reported it as busy. Malformed packets and packets too large for
+the host RX buffer were included.
+
+A packet that can never be accepted is therefore re-indicated, rejected and held again
+indefinitely. Any remote device that can open a BLE connection can trigger this without
+pairing. The attacker negotiates the LE Data Length Extension and sends an ACL data PDU
+whose payload exceeds the host RX buffer tailroom. With default configurations,
+``CONFIG_BT_BUF_ACL_RX_SIZE`` is typically 27 to 70 bytes and
+``CONFIG_BT_HCI_ACL_FLOW_CONTROL`` is not enabled, while the controller delivers up to
+251 bytes. This makes ``treat_acl()`` fail its tailroom check on every attempt.
+
+The result is a permanent stall of the Bluetooth receive path for all connections, plus
+continuous reprocessing in the cooperative-priority controller workqueue, until the
+device is reset. Separately, the pre-fix ``treat_evt()`` asserted on event-buffer
+allocation failure, including for discardable advertising reports. With
+``CONFIG_ASSERT=y``, an advertising flood during scanning could therefore panic the
+system. The fix reports busy only for genuine buffer exhaustion (``-ENOMEM``) and drops
+all other bad packets. There is no memory corruption; the impact is limited to
+availability.
+
+- `Zephyr project bug tracker GHSA-h6hh-rjcc-w28j
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-h6hh-rjcc-w28j>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 120519 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120519>`_
+
+- `PR 121320 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121320>`_
+
+- `PR 121318 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121318>`_
 
 :cve:`2026-104930`
 ------------------
 
-Under embargo until 2026-11-29
+STM32 Ethernet driver (HAL API v2) RX path stalls permanently after a dropped frame
+
+The STM32 Ethernet driver built with ``CONFIG_ETH_STM32_HAL_API_V2`` can stop receiving
+permanently after it drops one frame. ``eth_stm32_rx()`` in
+``drivers/ethernet/eth_stm32_hal_v2.c`` drops a received frame when
+``net_pkt_rx_alloc_with_buffer()`` or ``net_pkt_write()`` fails. It releases the frame's
+DMA buffers and returns NULL. ``rx_thread()`` reads that NULL as "ring empty" and blocks
+on ``rx_int_sem``. The HAL only re-arms RX descriptors inside the next
+``HAL_ETH_ReadData()`` call, because the dropped frame's buffers were still marked in
+use while ``HAL_ETH_ReadData()`` ran. So that frame's descriptors are left without DMA
+ownership.
+
+The drop path is reachable over the network. A remote sender can exhaust the RX packet
+pool (``CONFIG_NET_PKT_RX_COUNT`` defaults to 4) by flooding the device or by filling
+queues that hold received packets. If the drop happens while the rest of the small
+descriptor ring is already full and the burst's RX-complete interrupts have been merged,
+no DMA-owned descriptor is left to raise another interrupt. Nothing then calls
+``HAL_ETH_ReadData()`` again. Hitting this window is timing-dependent.
+
+When it happens, Ethernet reception stays dead after the attack stops and after the
+packet pool recovers, until the interface is restarted or the device reboots. There is
+no memory corruption or information disclosure. The fix gives ``rx_int_sem`` again after
+a dropped frame, so the RX thread re-runs ``HAL_ETH_ReadData()`` and the descriptors are
+re-armed.
+
+- `Zephyr project bug tracker GHSA-m9q6-cg3f-c43h
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-m9q6-cg3f-c43h>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 120512 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120512>`_
+
+- `PR 121317 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121317>`_
+
+- `PR 121316 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121316>`_
+
+- `PR 121315 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121315>`_
 
 :cve:`2026-104931`
 ------------------
 
-Under embargo until 2026-11-30
+NULL pointer dereference in USB device_next class handlers on zero-length control OUT requests
+
+Since the control-transfer rework in the ``device_next`` USB device stack,
+``usbd_handle_ctrl_xfer()`` in ``subsys/usb/device_next/usbd_ch9.c`` calls a class's
+``control_to_dev`` handler with a ``NULL`` buffer when a host-to-device request has no
+data stage (``wLength == 0``). Several in-tree handlers dereference that buffer anyway:
+``bt_hci_ctd()`` (Bluetooth HCI over USB), ``usbd_hid_ctd()``/``handle_set_report()``
+(HID ``SET_REPORT``), ``uvc_control_to_dev()`` (UVC ``SET_CUR``, reaching
+``uvc_set_vs_probe()``, ``uvc_set_vs_commit()`` and ``uvc_set_vc_ctrl()``), and
+``lb_control_to_dev()`` (loopback test class). Each reads ``buf->data``/``buf->len``
+from a ``NULL`` pointer.
+
+The USB host controls every SETUP field. Any host the device is connected to can trigger
+the bug by sending one class or vendor OUT control request with ``wLength = 0`` to the
+affected interface. No authentication is involved. HID devices are affected when the
+application registers a ``set_report`` callback, for example keyboards with LED output
+reports.
+
+On platforms that trap NULL accesses (MPU/DWT null-pointer detection, unmapped low
+memory, MMU-based targets), the result is a fault that crashes or resets the device. On
+Cortex-M parts without null-pointer detection (the default), the handlers read a bogus
+pointer and length from the vector table near address 0 and pass them on, for example to
+the application's HID ``set_report`` callback, which is undefined behavior. The in-tree
+copies stay bounded by destination sizes, so the impact is denial of service.
+
+- `Zephyr project bug tracker GHSA-3hxv-w767-m933
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-3hxv-w767-m933>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 110983 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/110983>`_
+
+- `PR 121323 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121323>`_
 
 :cve:`2026-105415`
 ------------------
 
-Under embargo until 2026-11-29
+Out-of-bounds write via unchecked channel index in ESP32 MCPWM PWM driver set_cycles syscall
+
+The Espressif MCPWM PWM driver (``drivers/pwm/pwm_mc_esp32.c``) indexed its per-channel
+configuration array ``config->channel_config[]`` with the caller-supplied
+``channel_idx`` in ``mcpwm_esp32_set_cycles()`` without any bounds check; the existing
+``if (!channel)`` test can never fail. The driver then wrote ``channel->freq``,
+``channel->duty`` and ``channel->inverted`` through the out-of-bounds element and used
+out-of-bounds ``timer_id``/``operator_id``/``generator_id`` values to index MCPWM
+hardware registers.
+
+``pwm_set_cycles()`` is a system call, and neither ``z_vrfy_pwm_set_cycles()`` nor
+``z_impl_pwm_set_cycles()`` validates the channel. With ``CONFIG_USERSPACE`` enabled on
+an Espressif RISC-V SoC with PMP (ESP32-C6, and ESP32-C5 in later code), an unprivileged
+user-mode thread that has been granted access to the MCPWM device can pass an arbitrary
+channel number and cause the kernel-mode driver to write outside the array.
+
+The configuration object is a writable static in kernel RAM, so this gives a user thread
+a partially controlled kernel memory write (and stray peripheral register writes), which
+can crash the system and may be leveraged for privilege escalation. Builds without
+``CONFIG_USERSPACE`` are not affected in a security sense, since only trusted code can
+call the driver. The fix adds a channel bounds check to ``mcpwm_esp32_set_cycles()``.
+
+- `Zephyr project bug tracker GHSA-wjc6-4j74-9wrh
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-wjc6-4j74-9wrh>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 115158 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/115158>`_
+
+- `PR 122044 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122044>`_
 
 :cve:`2026-105416`
 ------------------
 
-Under embargo until 2026-12-01
+UART RX interrupt storm denial of service in ESP32 serial driver async API
+
+The ESP32 UART driver (``drivers/serial/uart_esp32.c``) arms the
+``UART_INTR_RXFIFO_FULL`` and ``UART_INTR_RXFIFO_TOUT`` interrupts with a FIFO threshold
+of one byte when asynchronous reception is started via ``uart_rx_enable()``. Neither
+asynchronous stop point masked these interrupts again. These are
+``uart_esp32_dma_rx_done()`` when a buffer completes with no successor supplied, and
+``uart_esp32_async_rx_disable()``. In addition, the RX timeout work could run after the
+buffer was released and report ``UART_RX_RDY`` with a NULL buffer.
+
+Once the DMA receive channel has stopped, nothing drains the UART RX FIFO. A single byte
+sent by the remote UART peer keeps the level-triggered RXFIFO-full condition asserted.
+``uart_esp32_isr()`` clears the status without reading the FIFO and is re-entered
+continuously. In-tree users such as the async Modbus serial transport (which calls
+``uart_rx_disable()`` around every transmission), the async shell UART backend (which
+stops RX when its buffers are exhausted) and the async modem UART backend (on close) all
+reach this state during normal operation. A peer can also force buffer exhaustion by
+flooding the line.
+
+The resulting interrupt storm starves the system timer and all threads, hanging the
+device until a watchdog or manual reset. A device on the UART link (for example another
+node on an RS-485 bus or an external modem/sensor) can therefore cause a persistent
+denial of service. Only ESP32 SoCs using the UART asynchronous (DMA) API are affected;
+the interrupt-driven and polling APIs are not.
+
+- `Zephyr project bug tracker GHSA-f84r-84g4-c53p
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-f84r-84g4-c53p>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 119804 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/119804>`_
+
+- `PR 122048 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122048>`_
+
+- `PR 122047 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122047>`_
+
+- `PR 122046 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122046>`_
 
 :cve:`2026-105417`
 ------------------
 
-Under embargo until 2026-12-01
+Memory domain partition removal does not revoke user-thread access on ARMv8-R AArch64 MPU
+
+On ARMv8-R AArch64 (Cortex-R) targets using the MPU,
+``arch_mem_domain_partition_remove()`` in ``arch/arm64/core/cortex_r/arm_mpu.c`` ignored
+its ``partition_id`` argument and rebuilt every member thread's MPU context by
+rescanning the whole domain. The generic kernel code in
+``k_mem_domain_remove_partition()`` only marks the partition free
+(``partitions[p_idx].size = 0``) after this arch hook returns, so the rescan found the
+partition still present and programmed it straight back into each thread's cached region
+set (``thread->arch.regions``).
+
+Because context switches on this architecture replay the cached regions rather than
+recomputing them, a user-mode thread kept its read/write (or other granted) access to a
+partition after the kernel had revoked it, until some later reconfiguration of that same
+thread. An untrusted or compromised user thread can therefore keep accessing memory that
+supervisor code believes it has withdrawn, for example a buffer that is handed to
+another memory domain or reused after the revocation.
+
+The impact is limited to the address range of the removed partition and requires an
+application that uses ``CONFIG_USERSPACE`` and removes memory domain partitions at
+runtime while member threads remain active. The same commit also fixes a counting error
+in ``configure_dynamic_mpu_regions()`` that caused partitions after a free slot to be
+left unmapped; that defect fails closed (spurious faults) and does not grant access.
+
+- `Zephyr project bug tracker GHSA-wgj6-mqx5-q5c2
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-wgj6-mqx5-q5c2>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 115181 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/115181>`_
+
+- `PR 122045 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122045>`_
 
 :cve:`2026-105418`
 ------------------
 
-Under embargo until 2026-12-02
+NULL pointer dereference in SocketCAN getsockopt/setsockopt on an unbound socket
+
+The SocketCAN socket layer in ``subsys/net/lib/sockets/sockets_can.c`` dereferences a
+NULL device pointer when a ``NET_SOL_CAN_RAW`` socket option is read or written on a CAN
+socket that has not yet been bound. A freshly created CAN socket has interface index
+``-1``. ``net_context_get_iface()`` therefore returns ``NULL``, ``net_if_get_device()``
+returns ``NULL``, and ``can_sock_setsockopt_vmeth()`` / ``can_sock_getsockopt_vmeth()``
+read ``dev->api`` without a check and then call through the resulting pointer.
+
+Any thread that can create a CAN socket can trigger the dereference by calling
+``setsockopt()`` or ``getsockopt()`` at level ``SOL_CAN_RAW`` before ``bind()``. That
+ordering is common in code ported from Linux. Because ``zsock_socket``,
+``zsock_setsockopt`` and ``zsock_getsockopt`` are system calls, an unprivileged
+user-mode thread on a ``CONFIG_USERSPACE`` build with ``CONFIG_NET_SOCKETS_CAN`` enabled
+can make the kernel perform the faulting access in supervisor mode.
+
+The result is a kernel fatal error that halts or resets the system: a local denial of
+service across the user/kernel boundary. On targets without NULL-pointer fault
+detection, the kernel instead makes an indirect call through a value read from low
+memory, which the attacker does not control. Builds without ``CONFIG_USERSPACE`` gain no
+privilege boundary from this defect. The fix makes both socket-option handlers fail with
+``ENODEV`` until the socket is bound to a CAN interface.
+
+- `Zephyr project bug tracker GHSA-r5vr-3m56-grq2
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-r5vr-3m56-grq2>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 120653 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120653>`_
+
+- `PR 121497 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121497>`_
+
+- `PR 121498 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121498>`_
+
+- `PR 121499 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121499>`_
 
 :cve:`2026-105419`
 ------------------
@@ -10271,77 +13902,683 @@ Under embargo until 2026-12-19
 :cve:`2026-107467`
 ------------------
 
-Under embargo until 2026-12-05
+Out-of-bounds read in Bluetooth Mesh Firmware Distribution Server Receivers Get handler
+
+The Bluetooth Mesh Firmware Distribution Server handles Receivers Get in
+``handle_receivers_get()`` (``subsys/bluetooth/mesh/dfd_srv.c``). This handler limits
+the number of returned entries with ``MIN(cnt, srv->target_cnt - first)``, where
+``first`` is the First Index taken from the message. When ``first`` is greater than
+``srv->target_cnt``, the subtraction is negative after integer promotion. The ``MIN()``
+macro then returns that negative value, and storing it in the ``uint16_t`` ``cnt`` wraps
+it to a large count. The loop then reads ``srv->targets[first + i]`` with no bound other
+than the response buffer's tailroom.
+
+Any mesh node holding an application key bound to the Firmware Distribution Server model
+can trigger this. Within radio or relay range, it sends a 4-byte Receivers Get message
+whose First Index is beyond the current receiver count. For example, any non-zero index
+when no receivers are configured, which is the default state. Because First Index can be
+as large as 65535, the reads can land up to roughly 1.3 MB past the ``targets`` array
+(with the default ``CONFIG_BT_MESH_DFD_SRV_TARGETS_MAX`` of 8).
+
+The server copies bit fields from the out-of-bounds memory into the Receivers List
+response and sends it to the requester. This leaks fragments of adjacent device RAM. A
+large index can also make the read hit unmapped or protected memory and fault, crashing
+the distributor node. The fix sends an empty list when First Index is out of range, as
+the Mesh DFU specification requires.
+
+- `Zephyr project bug tracker GHSA-4g7f-2gp9-3mrg
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-4g7f-2gp9-3mrg>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 120969 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120969>`_
+
+- `PR 121490 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121490>`_
+
+- `PR 121489 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121489>`_
+
+- `PR 121488 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121488>`_
 
 :cve:`2026-107468`
 ------------------
 
-Under embargo until 2026-12-05
+Predictable TCP initial sequence numbers in Zephyr TCP stack due to undersized RFC 6528 hash buffer
+
+The RFC 6528 initial sequence number (ISN) generator in the Zephyr TCP stack
+(``subsys/net/ip/tcp.c``, ``tcpv4_init_isn()`` / ``tcpv6_init_isn()``) asked
+``psa_hash_compute()`` for a SHA-256 digest into a 16-byte buffer and ignored the return
+status. SHA-256 needs 32 bytes, so the call always failed with
+``PSA_ERROR_BUFFER_TOO_SMALL``. With the built-in Mbed TLS / TF-PSA-Crypto driver, the
+output buffer is filled with ``'!'`` on failure, so the keyed hash term was the constant
+``0x21212121``. With other PSA drivers the term was uninitialized stack contents. In
+both cases the ISN no longer depends on the secret key or on the connection four-tuple.
+
+As a result, the ISN of every TCP connection (active and passive opens) was a constant
+plus a coarse uptime-derived counter (``k_ticks_to_ns_floor32(k_uptime_ticks()) >> 6``).
+This affects any build with ``CONFIG_NET_TCP`` and ``CONFIG_NET_TCP_ISN_RFC6528``. That
+option is enabled by default whenever ``PSA_WANT_ALG_SHA_256`` is selected, for example
+by the TLS ciphersuites, ``tls_credentials``, mcumgr, updatehub, or the IPv6 privacy
+options. An off-path network attacker can learn the current counter phase by observing a
+single SYN-ACK from the device, then predict the sequence numbers of other connections.
+
+With predictable ISNs, an off-path attacker can blind-spoof TCP connections from trusted
+source addresses, inject data into unencrypted TCP sessions, or reset established
+connections with in-window RST segments. This is the attack class RFC 6528 is meant to
+prevent. Sessions protected end to end (for example by TLS) are exposed only to
+connection resets. The fix sizes the buffer with ``PSA_HASH_LENGTH()``, checks the PSA
+status, and falls back to ``sys_rand32_get()`` when the hash cannot be computed.
+
+- `Zephyr project bug tracker GHSA-vrhm-4557-8r42
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-vrhm-4557-8r42>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 120989 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120989>`_
+
+- `PR 122103 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122103>`_
+
+- `PR 122102 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122102>`_
+
+- `PR 122101 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122101>`_
 
 :cve:`2026-107469`
 ------------------
 
-Under embargo until 2026-12-06
+LwM2M client write handlers skip access checks for payload-supplied paths, allowing servers to write the Security object
+
+The LwM2M client in ``subsys/net/lib/lwm2m`` enforces authorization in
+``handle_request()`` only against the path in the CoAP request URI: the per-server
+access control list (``CONFIG_LWM2M_ACCESS_CONTROL_ENABLE``) and the LwM2M rule that a
+non-bootstrap server must not operate on the Security object (Object 0). The JSON, SenML
+JSON and SenML CBOR write handlers (``do_write_op_json()``, ``do_write_op_senml_json()``
+and ``do_write_op_item()``), however, take each record's target path from the payload
+(``bn``/``n`` fields), overwrite ``msg->path`` with it, and create or write that path
+without re-checking access.
+
+A registered device-management server can therefore send a write (for example ``PUT`` to
+an object it may access, or a composite ``iPATCH`` whose request path is empty) carrying
+records that address ``/0/...`` or any object denied to it by the access control list.
+The only remaining gate, ``lwm2m_engine_validate_write_access()``, checks static
+resource permissions, and Security object resources such as Server URI, Security Mode,
+keys and the Bootstrap-Server flag are writable, so the write succeeds.
+
+This lets a device-management server overwrite the bootstrap and server credentials and
+URIs held in the Security object, persistently redirecting the device to an
+attacker-chosen server or breaking its connectivity, and lets one server bypass access
+control lists protecting objects belonging to another server in multi-server
+deployments. No memory corruption is involved.
+
+- `Zephyr project bug tracker GHSA-jf7q-pwp8-9cg8
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-jf7q-pwp8-9cg8>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 121129 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121129>`_
+
+- `PR 122067 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122067>`_
+
+- `PR 122065 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122065>`_
+
+- `PR 122066 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122066>`_
 
 :cve:`2026-107470`
 ------------------
 
-Under embargo until 2026-12-06
+Out-of-bounds write in WINC1500 Wi-Fi offload driver via firmware-reported socket IDs on accept
+
+The WINC1500 Wi-Fi offload driver (``drivers/wifi/winc1500/wifi_winc1500.c``) keeps
+per-socket state in ``w1500_data.socket_data[]``, sized by
+``CONFIG_WIFI_WINC1500_OFFLOAD_MAX_SOCKETS`` (default 2). The socket event callback
+``winc1500_socket_cb()`` and the accept handler ``handle_socket_msg_accept()`` indexed
+this array with socket IDs reported by the WINC1500 firmware without any bounds check.
+In the accept handler, a negative (error) socket ID also fell through into the indexing
+path because the error branch did not return.
+
+The firmware assigns the socket ID of each inbound TCP connection from its own pool of 7
+TCP sockets, independent of the 2-entry Zephyr table. When an application runs a TCP
+server over the WINC1500 offloaded interface, a remote network peer that opens
+connections can cause the firmware to report an accepted socket ID of 2 or higher.
+``handle_socket_msg_accept()`` then ``memcpy()``\ s a full ``struct socket_data`` past
+the end of ``socket_data[]``, and later receive callbacks and
+``winc1500_recv()``/``winc1500_put()`` read and write further out-of-bounds state for
+that ID.
+
+The out-of-bounds writes corrupt adjacent driver state, including ``w1500_data.iface``
+and the ``scan_cb`` function pointer, as well as following static data, and the driver
+later calls through function pointers loaded from the corrupted memory. The written
+contents are mostly copies of the listening socket's state rather than attacker-chosen
+bytes, so the practical impact is memory corruption leading to a crash (remote denial of
+service), with integrity impact possible. A malicious or compromised WINC1500 module
+could also trigger the same out-of-bounds accesses with arbitrary socket IDs.
+
+- `Zephyr project bug tracker GHSA-m3ww-cpm9-p2xg
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-m3ww-cpm9-p2xg>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 121045 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121045>`_
+
+- `PR 122061 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122061>`_
+
+- `PR 122062 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122062>`_
+
+- `PR 122060 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122060>`_
 
 :cve:`2026-107923`
 ------------------
 
-Under embargo until 2026-12-07
+Race in EC host command STM32 SPI backend lets the SPI host overwrite a request after validation
+
+The STM32 SPI backend for the EC host command subsystem
+(``subsys/mgmt/ec_host_cmd/backends/ec_host_cmd_backend_spi_stm32.c``) could re-arm RX
+DMA into the shared request buffer while the handler thread was still processing a
+request it had already validated. In ``gpio_cb_nss()``, a chip-select assertion during
+the ``SPI_HOST_CMD_STATE_PROCESSING`` or ``SPI_HOST_CMD_STATE_SENDING`` states fell
+through to the ``spi_bad_rx`` path and set the state to ``SPI_HOST_CMD_STATE_RX_BAD``.
+The following chip-select deassertion then skipped the deferral check and called
+``prepare_rx()``, which restarts RX DMA at the start of ``rx_ctx->buf``.
+
+An SPI host that toggles chip-select in this pattern and then clocks in new bytes can
+overwrite the request header and payload after ``verify_rx()`` has checked the protocol
+version, length and checksum. ``ec_host_cmd_thread()`` re-reads ``cmd_id``, ``cmd_ver``
+and ``data_len`` from the live buffer to build the handler arguments, so
+``args.input_buf_size`` can be set to an unvalidated value of up to 0xFFFF. The receive
+buffer is only ``CONFIG_EC_HOST_CMD_HANDLER_RX_BUFFER_SIZE`` bytes (544 by default). The
+handler's input can also change while the handler is running. Exploiting this requires
+control of the SPI controller (normally the host processor) and winning a narrow timing
+window.
+
+The impact is a bypass of host-command request validation. Handlers that trust
+``input_buf_size``, or that read their parameters more than once, may read beyond the
+receive buffer or act on inconsistent input. This matters in deployments where the host
+processor is outside the EC's trust boundary. The fix ignores unexpected chip-select
+assertions while a command is being processed or a response is being sent, and defers RX
+re-arming until the TX transfer completes.
+
+- `Zephyr project bug tracker GHSA-5g2q-4qvh-9qgc
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-5g2q-4qvh-9qgc>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 121127 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121127>`_
+
+- `PR 122089 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122089>`_
+
+- `PR 122090 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122090>`_
+
+- `PR 122091 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122091>`_
 
 :cve:`2026-107924`
 ------------------
 
-Under embargo until 2026-12-07
+Zephyr CoAP client cancels all requests on a single malformed datagram
+
+The CoAP client library (``subsys/net/lib/coap/coap_client.c``) treated any CoAP parse
+failure in ``recv_response()`` as a socket error. When ``coap_packet_parse()`` rejected
+a received datagram (for example one shorter than the 4-byte CoAP header, or one with a
+reserved token length), ``handle_poll()`` called ``cancel_requests_with(client, -EIO)``,
+which aborts every ongoing request, blockwise transfer and Observe registration of that
+client. In addition, a zero-length datagram made ``recv_response()`` return success
+without initializing the ``struct coap_packet``, so ``handle_response()`` dereferenced
+an uninitialized packet structure.
+
+The malformed-packet path runs before ``handle_response()``, so it skips the
+source-address check and token matching that protect normal response handling. Any host
+that can deliver a UDP datagram to the client's socket can trigger it with one tiny
+packet and no knowledge of tokens or message IDs. That covers any source for an
+unconnected socket, and a spoofed server address for a connected one. Repeating the
+packet blocks all CoAP client exchanges for as long as the attacker keeps sending.
+DTLS-protected sockets are not exposed to unauthenticated senders, because the TLS layer
+discards such records.
+
+The impact is denial of service against applications that use the CoAP client: their
+requests fail with ``-EIO`` and their observations are torn down. The uninitialized
+packet on the zero-length path can also cause a wild read and a crash, depending on
+leftover stack contents. The fix normalizes parse failures to ``-EBADMSG`` and drops
+only the offending packet, answering a malformed Confirmable message with a Reset as RFC
+7252 requires. Zero-length datagrams are now dropped the same way.
+
+- `Zephyr project bug tracker GHSA-86q5-4p6r-2rp2
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-86q5-4p6r-2rp2>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 118206 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/118206>`_
+
+- `PR 122083 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122083>`_
+
+- `PR 122082 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122082>`_
 
 :cve:`2026-107925`
 ------------------
 
-Under embargo until 2026-12-07
+Race in IPv6 next-hop neighbor lookup leads to NULL interface dereference in net_ipv6_prepare_for_send
+
+``net_ipv6_prepare_for_send()`` in ``subsys/net/ip/ipv6_nbr.c`` resolves the outgoing
+interface for a next hop that is not on-link by prefix. This covers a link-local
+destination, and also the default router's link-local address for any routed packet. It
+does so by calling ``net_ipv6_nbr_lookup()`` and then reading ``nbr->iface``.
+``net_ipv6_nbr_lookup()`` releases the neighbor-cache lock before it returns, so the
+read happens without the lock.
+
+If another thread removes the neighbor entry between the unlock and the read,
+``net_nbr_unlink()`` clears ``nbr->iface`` to NULL. The removing thread can be the ND
+reachable-timer work on the system work queue or the RX thread evicting a stale entry.
+The packet's interface is then set to NULL, the second neighbor lookup misses, and
+``net_ipv6_send_ns()`` is called with a NULL interface. ``get_llao_len()`` then fails
+``NET_ASSERT(lladdr != NULL)`` or, with assertions disabled, dereferences a NULL
+pointer.
+
+An attacker on the same link can drive neighbor removal by stopping its replies to
+neighbor-unreachability probes or by forcing cache eviction with spoofed solicitations.
+The attacker can also cause the target to send traffic through this path. Winning the
+race depends on thread scheduling that the attacker does not control, so it is
+probabilistic. It is more likely with preemptible sender threads or on SMP systems. A
+won race crashes the network stack (denial of service). No memory corruption beyond the
+NULL dereference has been identified.
+
+- `Zephyr project bug tracker GHSA-hc4m-gxv7-847p
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-hc4m-gxv7-847p>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 121264 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121264>`_
+
+- `PR 122095 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122095>`_
+
+- `PR 122094 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122094>`_
+
+- `PR 122093 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122093>`_
 
 :cve:`2026-107926`
 ------------------
 
-Under embargo until 2026-12-07
+Single malformed or foreign-version packet resets the PTP port in Zephyr IEEE 1588 stack
+
+In the Zephyr IEEE 1588 (PTP) stack, ``ptp_port_event_gen()`` in
+``subsys/net/lib/ptp/port.c`` treated every message rejected by ``ptp_msg_post_recv()``
+as a port fault and returned ``PTP_EVT_FAULT_DETECTED``. It did the same for a
+zero-length datagram. ``ptp_msg_post_recv()`` rejects messages that are shorter than the
+size of their type, messages whose PTP version is not 2, messages whose TLV suffix is
+malformed (``-EBADMSG``), and messages whose length does not match the ``messageLength``
+field of their header (``-EMSGSIZE``). A legitimate PTPv1 packet is therefore rejected
+too.
+
+The PTP sockets accept traffic from anyone who can reach them: UDP ports 319/320 bound
+to ``INADDR_ANY`` and joined to the PTP multicast groups, and the L2 ethertype socket.
+No authentication or source check happens before these checks. A single empty,
+truncated, malformed or foreign-version datagram from any host on the network therefore
+drives the port through ``PTP_PS_FAULTY`` and back to ``PTP_PS_INITIALIZING``.
+``port_disable()`` then closes and reopens the transport and discards all foreign
+time-transmitter records, the selected best master and the sync/delay state.
+
+A synchronised time receiver loses synchronisation and must restart master selection
+from LISTENING. Sending such packets periodically keeps the port in LISTENING
+indefinitely, so PTP time synchronisation is denied while the rest of the system keeps
+running. Even benign PTPv1 equipment on the same segment triggers this. The fix discards
+unsupported and malformed messages without faulting the port.
+
+- `Zephyr project bug tracker GHSA-vcwj-r43m-v5gq
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-vcwj-r43m-v5gq>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 121088 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121088>`_
+
+- `PR 122106 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122106>`_
+
+- `PR 122105 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122105>`_
+
+- `PR 122104 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122104>`_
 
 :cve:`2026-108512`
 ------------------
 
-Under embargo until 2026-12-12
+Out-of-bounds write in Quectel BG9x modem driver ICCID response handling
+
+The Quectel BG9x offloaded modem driver strips the ``+QCCID:`` prefix from the modem's
+ICCID response in ``on_cmd_atcmdinfo_iccid()``
+(``drivers/modem/vendor_standalone/quectel/bg9x/quectel-bg9x.c``) using ``memmove()``.
+The length passed to ``memmove()`` was the length of the entire response line (``len``)
+rather than the length of the remainder held in the 32-byte ``mdata.mdm_iccid`` buffer
+(``out_len``). Every prefixed response caused an out-of-bounds read, and any response
+line of 32 characters or more caused an out-of-bounds write of up to about 1 KiB past
+``mdm_iccid``.
+
+The response is processed during modem setup when ``CONFIG_MODEM_SIM_NUMBERS`` is
+enabled (the default). The line length is bounded only by the command handler's match
+buffer (``MDM_RECV_BUF_SIZE``, 1024 bytes). A genuine modem with a standards-compliant
+SIM returns a 20-digit ICCID, which does not trigger the write. The overflow therefore
+requires control of the modem's UART output: a malicious or compromised modem firmware,
+or physical access to the host-to-modem serial lines.
+
+The write corrupts the remaining members of ``struct modem_data``, including the
+driver's ``k_sem`` semaphores and socket state, and adjacent static data. The
+overwritten bytes are mostly existing memory shifted by an attacker-chosen offset, so
+the realistic impact is a crash or hang of the host and corruption of driver state.
+Arbitrary code execution is not straightforward. The fix limits the copy to ``out_len +
+1`` bytes, which keeps both source and destination inside ``mdm_iccid``.
+
+- `Zephyr project bug tracker GHSA-qj3x-64vp-45c8
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-qj3x-64vp-45c8>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 121755 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121755>`_
+
+- `PR 122243 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122243>`_
+
+- `PR 122244 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122244>`_
+
+- `PR 122242 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122242>`_
 
 :cve:`2026-110173`
 ------------------
 
-Under embargo until 2026-12-08
+EC host command request length truncation allows out-of-bounds read via USB backend
+
+The EC host command framework's ``verify_rx()`` in
+``subsys/mgmt/ec_host_cmd/ec_host_cmd_handler.c`` computed the expected request size
+``rx_header->data_len + RX_HEADER_SIZE`` into a ``uint16_t``. A host-supplied
+``data_len`` of ``0xFFF8``-``0xFFFF`` makes the size wrap to 0-7 bytes. The length check
+against ``rx->len`` then passes, and the checksum is computed over zero or a few header
+bytes, so the request is accepted. The framework then passes the bogus ``data_len`` (up
+to 65535) to the debug request hexdump and to command handlers as
+``args->input_buf_size``, which the API documents as the number of valid bytes in
+``input_buf``.
+
+The USB backend (``CONFIG_EC_HOST_CMD_BACKEND_USB``) forwards a request to the framework
+as soon as its expected length exceeds ``rx_ctx->len_max``. A USB host can therefore
+trigger the flaw with one bulk OUT transfer that carries only an 8-byte header with
+``data_len = 0xFFF8``. The UART, SPI (STM32), SHI (NPCX/ITE) and eSPI backends reject
+such requests themselves.
+
+As a result, the EC reads up to about 64 KiB past the RX buffer. This happens in
+``ec_host_cmd_log_request()`` when ``CONFIG_EC_HOST_CMD_LOG_DBG_BUFFERS`` is enabled,
+and in any registered handler that trusts ``input_buf_size``. Depending on the handler
+and memory layout, this can crash the controller by reading past the end of RAM, or leak
+memory contents back to the host. The fix computes the size as ``size_t`` and also
+rejects requests larger than ``rx->len_max``.
+
+- `Zephyr project bug tracker GHSA-qxmq-65hh-cwch
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-qxmq-65hh-cwch>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 121460 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121460>`_
+
+- `PR 122096 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122096>`_
+
+- `PR 122100 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122100>`_
+
+- `PR 122107 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122107>`_
 
 :cve:`2026-110174`
 ------------------
 
-Under embargo until 2026-12-09
+Uninitialized kernel stack disclosure in hwinfo reset-cause syscalls
+
+The syscall verification handlers ``z_vrfy_hwinfo_get_reset_cause()`` and
+``z_vrfy_hwinfo_get_supported_reset_cause()`` in ``drivers/hwinfo/hwinfo_handlers.c``
+declare an uninitialized local ``uint32_t`` on the kernel stack, pass its address to the
+driver implementation, and then unconditionally copy it to the caller's user-space
+buffer with ``k_usermode_to_copy()``, regardless of the implementation's return value.
+
+Whenever the implementation does not write the output, the stale stack contents are
+disclosed to user mode. This happens with the weak default implementations in
+``drivers/hwinfo/hwinfo_weak_impl.c`` (which simply return ``-ENOSYS`` and are used on
+every platform whose hwinfo driver only supports device IDs, such as SAM, SAM0, i.MX RT,
+PSoC6 and Renesas RA), on driver error paths (e.g. ``hwinfo_andes.c``), and in drivers
+that leave the value unset for unrecognized reset sources (e.g.
+``hwinfo_cc13xx_cc26xx.c``). Both functions are ``__syscall``\ s requiring no
+kernel-object permission, so any user-mode thread on a ``CONFIG_USERSPACE`` build can
+trigger the leak repeatedly.
+
+Each call discloses 4 bytes of uninitialized supervisor-stack memory left over from
+earlier kernel execution on that thread's privileged stack, which may include kernel
+pointers or data processed in kernel mode. There is no integrity or availability impact.
+The fix zero-initializes both locals before calling the implementation.
+
+- `Zephyr project bug tracker GHSA-9g2j-5v76-m6f3
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-9g2j-5v76-m6f3>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 121695 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121695>`_
+
+- `PR 122097 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122097>`_
+
+- `PR 122098 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122098>`_
+
+- `PR 122099 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122099>`_
 
 :cve:`2026-110175`
 ------------------
 
-Under embargo until 2026-12-11
+Bluetooth host TX processor self-deadlock and assert when an HCI send fails
+
+When ``send_buf()`` fails in the Bluetooth host's ``bt_conn_tx_processor()``
+(``subsys/bluetooth/host/conn.c``), the TX processor calls ``bt_conn_disconnect()``
+inline. For a connected link this calls ``bt_hci_cmd_send_sync()`` for HCI Disconnect,
+which queues the command and waits for it to complete. With
+``CONFIG_BT_TX_PROCESSOR_THREAD`` (the default on nearly all SoCs since v4.4.0), only
+the TX processor's own workqueue thread can transmit that command, and that thread is
+the one blocked waiting. The Bluetooth stack therefore stalls for the 10-second
+``HCI_CMD_TIMEOUT``, after which ``BT_ASSERT_MSG`` fires (``CONFIG_BT_ASSERT`` is
+enabled by default) and the system halts with a fatal error.
+
+With the integrated Zephyr link-layer controller, a remote peer can trigger the send
+failure. When a link terminates, the controller invalidates the connection handle in ISR
+context before the host processes the Disconnection Complete event. If the host is
+sending ACL data at that moment, ``ll_tx_mem_enqueue()`` rejects it with ``-EINVAL``. An
+unauthenticated BLE peer within radio range can keep the victim busy sending (for
+example with ATT requests or notifications) and then end the link with
+``LL_TERMINATE_IND`` or a supervision timeout, retrying until the timing lands in the
+window. Transport failures in external-controller drivers hit the same deadlock but are
+not attacker-controlled.
+
+The impact is denial of service: all Bluetooth traffic stops for about 10 seconds,
+followed by a fatal error that halts or resets the device. Confidentiality and integrity
+are not affected. The fix defers the disconnect to the Bluetooth workqueue and holds
+back further transmission on the failed connection until the disconnect completes.
+
+- `Zephyr project bug tracker GHSA-w6xx-cwfj-9x6j
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-w6xx-cwfj-9x6j>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 120508 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/120508>`_
+
+- `PR 122108 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122108>`_
 
 :cve:`2026-110731`
 ------------------
 
-Under embargo until 2026-12-12
+Type confusion in I2C target register/unregister syscalls allows user-mode kernel crash
+
+The system-call verifiers ``z_vrfy_i2c_target_driver_register()`` and
+``z_vrfy_i2c_target_driver_unregister()`` in ``drivers/i2c/i2c_handlers.c`` validated
+the device argument as ``K_OBJ_DRIVER_I2C``, which is the kernel-object type of I2C
+*controller* devices. The implementations then cast ``dev->api`` to ``struct
+i2c_target_driver_api`` and called its ``driver_register``/``driver_unregister`` slots.
+As a result, the only devices that passed the check were controllers. For each of them
+the kernel interpreted the controller's ``struct i2c_driver_api`` as a target API.
+
+A user-mode thread that has been granted access to any I2C controller device (the normal
+setup for a user thread allowed to perform I2C transfers) can call
+``i2c_target_driver_unregister()`` on that controller. The kernel then calls the
+controller's optional ``get_config`` slot in supervisor mode. Many in-tree controller
+drivers do not implement ``get_config``, so this is a NULL function-pointer call. The
+syscalls are present in every ``CONFIG_USERSPACE`` build; ``CONFIG_I2C_TARGET`` is not
+required.
+
+The reliable impact is a fatal kernel exception, which is a denial of service of the
+whole system triggered by an unprivileged thread. On controllers that do implement
+``get_config``, the callee writes a 32-bit value through an unvalidated pointer argument
+left over from the syscall path, which corrupts kernel memory at an address the attacker
+does not directly choose. The fix validates the device with
+``K_SYSCALL_DRIVER_I2C_TARGET()``, which checks the ``K_OBJ_DRIVER_I2C_TARGET`` object
+type and that the requested op is non-NULL.
+
+- `Zephyr project bug tracker GHSA-vj3w-596q-44m9
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-vj3w-596q-44m9>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 121700 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121700>`_
+
+- `PR 122237 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122237>`_
+
+- `PR 122238 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122238>`_
+
+- `PR 122236 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122236>`_
+
+:cve:`2026-111112`
+------------------
+
+Under embargo until 2027-01-12
 
 :cve:`2026-111176`
 ------------------
 
-Under embargo until 2026-12-13
+Attacker-controlled pointer write in PTP management TLV forwarding (tlv_mgmt_pre_send)
+
+The PTP stack's ``tlv_mgmt_pre_send()`` in ``subsys/net/lib/ptp/tlv.c`` recovers the TLV
+container for a CLOCK_DESCRIPTION management TLV with ``CONTAINER_OF()`` applied to the
+TLV pointer itself rather than to the container's ``tlv`` member. The computed
+``container->clock_desc`` therefore overlays the received message bytes, and
+``clock_desc->protocol_addr`` is read directly from attacker-supplied data.
+``tlv_htons()`` is then applied to ``protocol_addr->protocol`` and
+``protocol_addr->addr_len``, reading and writing back byte-swapped 16-bit values at an
+address chosen by the sender.
+
+The path runs when a boundary clock (``CONFIG_PTP_BOUNDARY_CLOCK``, two or more ports)
+forwards a multicast-flagged management message with non-zero ``boundaryHops`` to its
+other ports: ``ptp_clock_management_msg_process()`` calls
+``clock_forward_management_msg()``, which calls ``ptp_msg_pre_send()`` and then
+``ptp_tlv_pre_send()``. The target clock identity may be all-ones, and forwarding occurs
+before the management ID is checked for support. PTP management messages are
+unauthenticated, and the UDP transport sockets are bound to ``INADDR_ANY``, so any host
+able to deliver a PTP general message to the device can trigger it.
+
+An unauthenticated remote attacker can make the device swap bytes at an arbitrary
+address. An invalid address crashes the device; a chosen address corrupts kernel data
+such as pointers or lengths, with potential for further compromise. On mainline releases
+the same defect is largely masked on 32-bit targets by an earlier bug in the receive
+path. It becomes directly exploitable once the receive-side fix ("net: ptp: Fix
+PTP_TLV_TYPE_MANAGEMENT / PTP_MGMT_CLOCK_DESCRIPTION") is applied without this one, as
+on ``v3.7-branch`` (``v3.7.3-rc1``). The same commit also fixes a USER_DESCRIPTION parse
+that stored a pointer inside the received message instead of the container (in-object
+only on 32-bit targets).
+
+- `Zephyr project bug tracker GHSA-v86r-5vw6-jvrg
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-v86r-5vw6-jvrg>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 121629 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121629>`_
+
+- `PR 123071 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123071>`_
+
+- `PR 123070 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123070>`_
+
+- `PR 123069 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123069>`_
 
 :cve:`2026-111177`
 ------------------
 
-Under embargo until 2026-12-14
+Use-after-free of USB transfer buffers in RP2040 and Renesas RA UDC drivers on transfer start failure
+
+The ``udc_rpi_pico`` and ``udc_renesas_ra`` USB device controller drivers handle a
+failed transfer start incorrectly. ``rpi_pico_handle_xfer_next()`` and
+``udc_event_xfer_next()`` take the next request with ``udc_buf_peek()``, which leaves
+the ``net_buf`` in the endpoint FIFO. If arming the hardware fails
+(``rpi_pico_prep_tx()``/``rpi_pico_prep_rx()`` returning ``-EBUSY``, or
+``R_USBD_XferStart()`` returning an error), the buffer is passed to
+``udc_submit_ep_event()`` with ``-ECONNREFUSED`` while it is still linked into the FIFO.
+
+The device stack appends the buffer to its event list through the same ``node`` field
+the FIFO uses, then gives it to the owning class. On error the class frees or recycles
+it, for example ``usbd_cdc_acm_request()`` through ``usbd_ep_buf_free()``. The endpoint
+FIFO head is left pointing at freed memory. When the transfer later completes,
+``rpi_pico_handle_buff_status_in()`` and ``rpi_pico_handle_evt_din()`` access that stale
+buffer and submit it again. The result is a use-after-free, a double free of a pool
+buffer, and corrupted linked lists.
+
+On RP2040 a USB host can reach the failing path with standard requests. It sends
+``SET_FEATURE(ENDPOINT_HALT)`` and then ``CLEAR_FEATURE(ENDPOINT_HALT)`` on an IN
+endpoint that has a transfer pending. ``udc_rpi_pico_ep_clear_halt()`` then calls
+``rpi_pico_handle_xfer_next()`` while the hardware buffer is still marked available. On
+Renesas RA the failure depends on control-transfer stage or endpoint-configuration
+timing. The impact is memory corruption in the USB device stack, most realistically a
+crash or denial of service, triggered by a physically attached USB host.
+
+- `Zephyr project bug tracker GHSA-5696-fvxx-35h6
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-5696-fvxx-35h6>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 121518 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121518>`_
+
+- `PR 123077 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123077>`_
+
+- `PR 123078 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123078>`_
 
 :cve:`2026-111394`
 ------------------
@@ -10351,42 +14588,368 @@ Under embargo until 2027-01-09
 :cve:`2026-112925`
 ------------------
 
-Under embargo until 2026-12-13
+Type confusion in PTP CLOCK_DESCRIPTION management TLV parsing corrupts the received message and dereferences a corrupted pointer
+
+The PTP stack's management TLV parser, ``tlv_mgmt_post_recv()`` in
+``subsys/net/lib/ptp/tlv.c``, finds the ``struct ptp_tlv_container`` for a received
+``PTP_MGMT_CLOCK_DESCRIPTION`` TLV by applying ``CONTAINER_OF()`` to the TLV pointer
+itself. That pointer points into the received message buffer, not at the container's
+``tlv`` member. The parser therefore treats bytes inside the message as
+``container->clock_desc`` and writes up to ten pointer values (40 bytes on 32-bit
+targets, 80 bytes on 64-bit targets) over the TLV and past its end. It also byte-swaps
+the stored pointer values instead of the fields they point to, and then dereferences one
+of the swapped pointers: ``*clock_desc->phy_addr_len`` reads from an address whose low
+16 bits are byte-swapped.
+
+This code runs for every received PTP Management message carrying a CLOCK_DESCRIPTION
+TLV with data, before any target-identity check. ``ptp_msg_post_recv()`` calls it from
+the port receive path. Any host that can send a PTP message to the device can trigger
+it, with no authentication: over UDP (the default ``CONFIG_PTP_UDP_IPV4_PROTOCOL``
+socket is bound to ``INADDR_ANY`` on port 320) or over IEEE 802.3 multicast.
+
+The consequences depend on the memory layout of the build. The wild 16-bit read can
+fault, and so stop the system, if the swapped address is unmapped, guarded by the MPU or
+misaligned on cores that trap misaligned loads. The out-of-place writes corrupt the
+received message, including the management ID that the clock later dispatches on. When a
+near-MTU frame is received on 64-bit targets, the writes can run past the message buffer
+into the ``ref``, ``node`` and ``tlvs`` fields of the same ``struct ptp_msg``. A
+corrupted ``ref`` keeps the message from being freed and can exhaust the message slab.
+The attacker cannot choose the values written, because they are addresses inside the
+receive buffer.
+
+- `Zephyr project bug tracker GHSA-qj4j-w7vp-m746
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-qj4j-w7vp-m746>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 121629 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121629>`_
+
+- `PR 123071 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123071>`_
+
+- `PR 123070 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123070>`_
+
+- `PR 123069 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123069>`_
 
 :cve:`2026-112926`
 ------------------
 
-Under embargo until 2026-12-14
+Out-of-bounds write in Bluetooth Host HCI command completion when a Command Complete response exceeds the command buffer
+
+``hci_cmd_done()`` in ``subsys/bluetooth/host/hci_core.c`` copies the return parameters
+of an HCI Command Complete event into the original command buffer with
+``net_buf_add_mem()`` and does not check the length. Command buffers come from
+``hci_cmd_pool`` and are sized ``MAX(BT_BUF_EVT_RX_SIZE, BT_BUF_CMD_TX_SIZE)``, which is
+71 bytes with the default ``CONFIG_BT_BUF_EVT_RX_SIZE=68`` /
+``CONFIG_BT_BUF_CMD_TX_SIZE=65``. Command Complete events, however, are received into
+the 255-byte ``sync_evt_pool`` and can carry up to 252 bytes of return parameters. The
+tailroom check in ``net_buf_add_mem()`` is only an assertion, so in production builds
+the copy writes past the end of the command buffer.
+
+The length and contents of the response come from the Bluetooth controller. The trigger
+is any Command Complete whose opcode matches the outstanding command (for example one
+sent during ``bt_enable()``). A malicious or compromised controller, or an attacker able
+to inject on the HCI transport (UART/SPI/USB H4, or the IPC link to a network core), can
+therefore send an oversized response. An application whose vendor command legitimately
+returns a long response also hits the overflow. Builds that raise both buffer sizes to
+255 (for example with extended advertising plus observer, periodic sync, BR/EDR or
+Channel Sounding) are not affected. In combined builds with Zephyr's own controller, a
+radio peer cannot influence the response length.
+
+The overflow writes up to about 180 controller-supplied bytes into static RAM after the
+command buffer. The result is memory corruption that leads at least to a crash and
+potentially to control of Host data or code flow from the controller side. The fix fails
+the command with ``BT_HCI_ERR_UNSPECIFIED`` when the response does not fit in the
+command buffer.
+
+- `Zephyr project bug tracker GHSA-382x-63r7-jf6x
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-382x-63r7-jf6x>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 121266 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121266>`_
+
+- `PR 123084 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123084>`_
+
+- `PR 123083 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123083>`_
+
+- `PR 123082 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123082>`_
 
 :cve:`2026-112927`
 ------------------
 
-Under embargo until 2026-12-14
+Unchecked control message length in NET_CMSG_NXTHDR allows kernel hang and out-of-bounds write from user mode via sendmsg/recvmsg
+
+The ``NET_CMSG_NXTHDR()`` macro in ``include/zephyr/net/net_ip.h`` advances to the next
+ancillary-data header by the ``cmsg_len`` value stored in the current header, and only
+checks that the resulting pointer plus a header size does not pass the end of the
+control buffer. It does not reject a length smaller than a header, or one larger than
+the space left. A zero length makes the next header equal to the current one. On 32-bit
+targets, a length near ``UINT32_MAX`` either makes the aligned length wrap to zero, or
+wraps the pointer addition so that it points *before* the buffer while still passing the
+end check.
+
+With ``CONFIG_USERSPACE``, ``zsock_sendmsg()`` and ``zsock_recvmsg()`` copy the caller's
+``msg_control`` bytes verbatim into a kernel buffer, and the kernel then walks them with
+this macro. On send, ``set_pkt_hoplimit()``, ``get_pkt_dont_fragment()``,
+``set_pkt_txtime()`` and ``get_msg_src_addr_hint()`` in ``subsys/net/ip/net_context.c``
+loop forever in kernel mode on a zero-length header, holding the socket's
+``context->lock`` and a TX packet. A wrapped length makes them read from an address the
+attacker chooses. On receive with timestamping, ``IP_PKTINFO`` or hop-limit reporting
+enabled, ``insert_pktinfo()`` in ``subsys/net/lib/sockets/sockets_inet.c`` follows the
+wrapped pointer outside the heap allocation and writes a control-message header and
+payload there.
+
+An unprivileged user-mode thread that can open a socket can therefore hang a kernel code
+path, crash the system through a supervisor-mode fault (the default fatal-error policy
+halts or resets the system), or corrupt kernel heap memory at an offset it chooses
+relative to the copied control buffer. The written bytes are only partly
+attacker-influenced and the target must start with a zero word, which limits but does
+not remove the potential for privilege escalation. Without ``CONFIG_USERSPACE`` the
+control buffer comes from trusted application code and there is no privilege boundary to
+cross. On 64-bit targets only the zero-length hang applies.
+
+The fix makes ``NET_CMSG_NXTHDR()`` return NULL when ``cmsg_len`` is smaller than
+``sizeof(struct net_cmsghdr)`` or larger than the bytes remaining in the buffer, so
+every walk terminates and stays inside the control buffer.
+
+- `Zephyr project bug tracker GHSA-92v9-75h6-43fg
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-92v9-75h6-43fg>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 121930 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121930>`_
+
+- `PR 123080 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123080>`_
+
+- `PR 123324 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123324>`_
+
+- `PR 123323 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123323>`_
 
 :cve:`2026-112928`
 ------------------
 
-Under embargo until 2026-12-14
+PTP message pool exhaustion permanently deadlocks the PTP thread
+
+``ptp_msg_alloc()`` in ``subsys/net/lib/ptp/msg.c`` allocates every PTP message from a
+fixed ``k_mem_slab`` (``CONFIG_PTP_MSG_POLL_SIZE``, 10 by default) with ``K_FOREVER``.
+Allocations and the release of retained messages both happen on the single PTP thread.
+If the pool is empty, the thread blocks in the allocation and nothing else can free a
+block, so it deadlocks. The ``NULL``/fault handling in every caller is dead code.
+
+Received Announce messages are retained in the foreign timeTransmitter records.
+``ptp_port_add_foreign_tt()`` keeps up to three per sender, and
+``CONFIG_PTP_FOREIGN_TIME_TRANSMITTER_RECORD_SIZE`` defaults to 5 records.
+``ptp_port_best_foreign()`` does not reliably release records that compare worse. An
+unauthenticated sender on the PTP UDP ports 319/320, either multicast or unicast to the
+device, can therefore send Announces from a handful of spoofed source port identities.
+Those messages fill the pool, and the next allocation in ``ptp_port_event_gen()`` or on
+any transmit path blocks forever.
+
+The PTP stack then stops permanently: it sends no Announce, Sync or Delay messages and
+does no further receive processing until the device is rebooted, even after the attacker
+stops sending. Other threads are unaffected. The fix allocates with ``K_NO_WAIT``, so
+the receive path reports a port fault, and the port reset releases the retained
+messages.
+
+- `Zephyr project bug tracker GHSA-fxj5-w8m7-8hqq
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-fxj5-w8m7-8hqq>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 121998 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121998>`_
+
+- `PR 123093 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123093>`_
+
+- `PR 123092 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123092>`_
+
+- `PR 123091 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123091>`_
 
 :cve:`2026-112929`
 ------------------
 
-Under embargo until 2026-12-14
+Remote deadlock of the PTP stack via a message with many TLVs
+
+The PTP stack in ``subsys/net/lib/ptp`` allocates one TLV container from the fixed-size
+``tlv_slab`` (default ``2 * CONFIG_PTP_MSG_POLL_SIZE`` = 20 blocks) for every TLV of a
+received message. ``ptp_tlv_alloc()`` called ``k_mem_slab_alloc()`` with ``K_FOREVER``,
+so when the slab ran out the caller blocked rather than receiving ``NULL``. The caller
+is the PTP thread, which is the only thread that returns containers to the slab, so it
+deadlocks on itself.
+
+``msg_tlv_post_recv()`` allocates the containers while it walks the TLV suffix, before
+the message's overall length or contents are validated. An unauthenticated remote
+attacker can send one PTP message carrying more zero-length TLVs than there are free
+containers (about 21 TLVs, roughly 84 bytes, with default configuration). The message
+can be sent over UDP to ports 319/320, since the socket is bound to ``INADDR_ANY``, or
+as an IEEE 802.3 PTP frame.
+
+The PTP thread then blocks permanently. Time synchronization and all PTP message
+handling stop until the device is rebooted. There is no memory corruption or information
+disclosure. The fix allocates with ``K_NO_WAIT``, so an oversized message is rejected
+with ``-ENOMEM`` and its containers are released.
+
+- `Zephyr project bug tracker GHSA-jq99-9864-8c8v
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-jq99-9864-8c8v>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 121998 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121998>`_
+
+- `PR 123093 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123093>`_
+
+- `PR 123092 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123092>`_
+
+- `PR 123091 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123091>`_
 
 :cve:`2026-112930`
 ------------------
 
-Under embargo until 2026-12-14
+Websocket context refcount corruption on non-final CLOSE frame enables remote denial of service
+
+``websocket_recv_msg()`` in ``subsys/net/lib/websocket/websocket.c`` called
+``websocket_internal_disconnect()`` whenever the parsed ``message_type`` was exactly
+``WEBSOCKET_FLAG_CLOSE``. That only happens for a CLOSE frame with the FIN bit clear.
+The disconnect sent a CLOSE reply and dropped the context reference owned by the
+still-open websocket fd. The slot then looked free while the fd still pointed at it.
+
+Any remote websocket peer can send such a frame (a single header byte with opcode CLOSE
+and FIN=0), with no authentication. Exposed users include unauthenticated clients of the
+HTTP server websocket upgrade path (for example the websocket shell backend), and
+malicious or man-in-the-middle servers for websocket clients such as MQTT-over-websocket
+and OCPP.
+
+When the application then closes the websocket as usual, the reference is released
+again. The refcount goes to -1 and the slot stays marked as used forever, so every later
+``websocket_connect()``/``websocket_register()`` fails with ``-ENOENT`` until reboot.
+``CONFIG_WEBSOCKET_MAX_CONTEXTS`` defaults to 1, so one frame is enough. On the shell
+backend path, ``websocket_unregister()`` can no longer find the context, so the
+websocket fd and the TCP socket leak on every attack, which can exhaust the fd and
+network-context pools. Between the two releases, the slot can also be handed to a new
+connection while the stale fd still aliases it. Closing the stale fd then tears down and
+drops the reference of the other connection's context.
+
+- `Zephyr project bug tracker GHSA-mmc5-p53v-mmq2
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-mmc5-p53v-mmq2>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 122023 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/122023>`_
+
+- `PR 123327 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123327>`_
+
+- `PR 123326 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123326>`_
 
 :cve:`2026-112931`
 ------------------
 
-Under embargo until 2026-12-14
+IPv6 hosts relay foreign packets without hop-limit decrement, enabling a broadcast storm
+
+In the Zephyr IPv6 stack, ``net_ipv6_input()`` passes every unicast packet not addressed
+to the receiving interface to ``ipv6_route_packet()`` in ``subsys/net/ip/ipv6.c``. That
+function was built whenever ``CONFIG_NET_ROUTE`` / ``CONFIG_NET_IPV6_ROUTE`` was set,
+and that symbol is enabled by default with the IPv6 neighbor cache. So a plain host with
+forwarding disabled (``CONFIG_NET_ROUTING`` / ``CONFIG_NET_IPV6_FORWARDING`` off)
+re-sent foreign packets. When the destination was in an on-link prefix, the packet went
+through ``net_route_packet_if()`` without decrementing the hop limit, and it kept the
+link-layer destination of the received frame.
+
+An unauthenticated attacker on the same Ethernet or Wi-Fi segment can send one frame
+with a broadcast or multicast destination MAC and a unicast IPv6 destination that is an
+unused address in an on-link prefix. The attacker can advertise that prefix itself with
+a Router Advertisement. Every Zephyr host on the segment then re-sends the frame
+unchanged as an L2 broadcast, and the other hosts do the same. Two hosts bounce the
+packet forever, and three or more multiply it exponentially, because the hop limit never
+limits it.
+
+The result is a self-sustaining broadcast storm that saturates the link and the hosts'
+network buffers, which denies service to every device on the segment. The same defect
+also lets multi-homed hosts relay unicast traffic between interfaces even though
+forwarding is disabled. The fix builds ``ipv6_route_packet()`` only with
+``CONFIG_NET_IPV6_FORWARDING`` and decrements the hop limit on every relayed packet.
+
+- `Zephyr project bug tracker GHSA-w728-7p25-36rw
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-w728-7p25-36rw>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 121977 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121977>`_
+
+- `PR 123088 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123088>`_
+
+- `PR 123087 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123087>`_
+
+- `PR 123086 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123086>`_
 
 :cve:`2026-112932`
 ------------------
 
-Under embargo until 2026-12-15
+Integer wraparound in LED write_channels syscall enables out-of-bounds kernel write from user mode
+
+The ``led_write_channels()`` system call verifier ``z_vrfy_led_write_channels()`` in
+``drivers/led/led_handlers.c`` checked the device object and that ``buf`` is readable
+for ``num_channels`` bytes, but passed the caller-supplied ``start_channel`` to the
+driver unchecked. Several LED drivers bound the request with a 32-bit ``start_channel +
+num_channels > MAX`` comparison, which wraps when ``start_channel`` is close to
+``UINT32_MAX``.
+
+A user-mode thread that has been granted access to an affected LED device can choose
+``start_channel = 2^32 - num_channels + k`` so that the sum wraps to a small value and
+passes the driver check. In ``is31fl3733_led_write_channels()`` the driver then computes
+``data->scratch_buf + start_channel`` and copies ``num_channels`` attacker-supplied
+bytes there, which is a write of attacker-chosen length and content at an offset before
+the driver's data buffer in kernel memory. In ``is31fl3216a_led_write_channels()`` the
+same wrap overflows a 17-byte kernel stack buffer. ``is31fl319x_write_channels()`` (an
+out-of-bounds read of the channel map) is also reachable.
+
+A successful attack corrupts kernel memory from an unprivileged thread, so a sandboxed
+thread can escalate to supervisor mode or crash the system. Only systems built with
+``CONFIG_USERSPACE`` that enable one of the affected LED controllers are exposed. The
+fix rejects ranges where ``start_channel + num_channels`` overflows by checking with
+``u32_add_overflow()`` in the syscall verifier.
+
+- `Zephyr project bug tracker GHSA-j5mh-r5p5-qp8h
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-j5mh-r5p5-qp8h>`_
+
+This has been fixed in main for v4.6.0
+
+- `PR 121697 fix for main
+  <https://github.com/zephyrproject-rtos/zephyr/pull/121697>`_
+
+- `PR 123102 fix for v4.4
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123102>`_
+
+- `PR 123101 fix for v4.3
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123101>`_
+
+- `PR 123100 fix for v3.7
+  <https://github.com/zephyrproject-rtos/zephyr/pull/123100>`_
 
 :cve:`2026-114480`
 ------------------
@@ -10507,3 +15070,837 @@ Under embargo until 2026-12-21
 ------------------
 
 Under embargo until 2026-12-21
+
+:cve:`2026-118032`
+------------------
+
+Under embargo until 2026-12-21
+
+:cve:`2026-120020`
+------------------
+
+Under embargo until 2026-12-27
+
+:cve:`2026-120021`
+------------------
+
+Under embargo until 2026-12-27
+
+:cve:`2026-120022`
+------------------
+
+Under embargo until 2026-12-27
+
+:cve:`2026-120023`
+------------------
+
+Under embargo until 2026-12-27
+
+:cve:`2026-120024`
+------------------
+
+Under embargo until 2026-12-27
+
+:cve:`2026-120025`
+------------------
+
+Under embargo until 2026-12-27
+
+:cve:`2026-120026`
+------------------
+
+Under embargo until 2026-12-27
+
+:cve:`2026-120027`
+------------------
+
+Under embargo until 2026-12-27
+
+:cve:`2026-120028`
+------------------
+
+Under embargo until 2026-12-27
+
+:cve:`2026-120029`
+------------------
+
+Under embargo until 2026-12-27
+
+:cve:`2026-120030`
+------------------
+
+Under embargo until 2026-12-28
+
+:cve:`2026-120031`
+------------------
+
+Under embargo until 2026-12-28
+
+:cve:`2026-120032`
+------------------
+
+Under embargo until 2027-01-19
+
+:cve:`2026-120669`
+------------------
+
+Under embargo until 2026-12-29
+
+:cve:`2026-123401`
+------------------
+
+Under embargo until 2027-01-01
+
+:cve:`2026-123402`
+------------------
+
+Under embargo until 2027-01-01
+
+:cve:`2026-123403`
+------------------
+
+Under embargo until 2027-01-01
+
+:cve:`2026-123404`
+------------------
+
+Under embargo until 2027-01-01
+
+:cve:`2026-123405`
+------------------
+
+Under embargo until 2027-01-01
+
+:cve:`2026-123406`
+------------------
+
+Under embargo until 2027-01-01
+
+:cve:`2026-123407`
+------------------
+
+Under embargo until 2027-01-01
+
+:cve:`2026-123408`
+------------------
+
+Under embargo until 2027-01-02
+
+:cve:`2026-123409`
+------------------
+
+Under embargo until 2027-01-02
+
+:cve:`2026-123410`
+------------------
+
+Under embargo until 2027-01-02
+
+:cve:`2026-123411`
+------------------
+
+Under embargo until 2027-01-02
+
+:cve:`2026-123412`
+------------------
+
+Under embargo until 2027-01-03
+
+:cve:`2026-123413`
+------------------
+
+Under embargo until 2027-01-03
+
+:cve:`2026-123414`
+------------------
+
+Under embargo until 2027-01-03
+
+:cve:`2026-123415`
+------------------
+
+Under embargo until 2027-01-03
+
+:cve:`2026-123444`
+------------------
+
+Under embargo until 2027-01-03
+
+:cve:`2026-123880`
+------------------
+
+Under embargo until 2027-01-04
+
+:cve:`2026-125418`
+------------------
+
+Under embargo until 2027-01-05
+
+:cve:`2026-125419`
+------------------
+
+Under embargo until 2027-01-05
+
+:cve:`2026-126577`
+------------------
+
+Under embargo until 2027-01-08
+
+:cve:`2026-126578`
+------------------
+
+Under embargo until 2027-01-08
+
+:cve:`2026-126579`
+------------------
+
+Under embargo until 2027-01-08
+
+:cve:`2026-126580`
+------------------
+
+Under embargo until 2027-01-08
+
+:cve:`2026-126581`
+------------------
+
+Under embargo until 2027-01-08
+
+:cve:`2026-126582`
+------------------
+
+Under embargo until 2027-01-08
+
+:cve:`2026-126583`
+------------------
+
+Under embargo until 2027-01-08
+
+:cve:`2026-126584`
+------------------
+
+Under embargo until 2027-01-08
+
+:cve:`2026-126585`
+------------------
+
+Under embargo until 2027-01-08
+
+:cve:`2026-126683`
+------------------
+
+Under embargo until 2027-01-09
+
+:cve:`2026-126684`
+------------------
+
+Under embargo until 2027-01-09
+
+:cve:`2026-126685`
+------------------
+
+Under embargo until 2027-01-09
+
+:cve:`2026-126686`
+------------------
+
+Under embargo until 2027-02-04
+
+:cve:`2026-127198`
+------------------
+
+Under embargo until 2027-01-21
+
+:cve:`2026-127199`
+------------------
+
+Under embargo until 2027-02-01
+
+:cve:`2026-129146`
+------------------
+
+Under embargo until 2027-01-11
+
+:cve:`2026-129147`
+------------------
+
+Under embargo until 2027-01-11
+
+:cve:`2026-129148`
+------------------
+
+Under embargo until 2027-01-11
+
+:cve:`2026-129463`
+------------------
+
+Under embargo until 2027-01-12
+
+:cve:`2026-130477`
+------------------
+
+Kernel user mode: dynamic thread and stack objects can be freed while their thread is still running or exiting (use-after-free)
+
+In the kernel's user-mode object management, ``unref_check()`` in
+``kernel/userspace/userspace.c`` frees a dynamically allocated kernel object as soon as
+its permission bitmap becomes empty. It does not check the object type or whether the
+kernel still uses the object. ``k_thread_create()`` keeps pointers to a dynamic ``struct
+k_thread`` (from ``k_object_alloc(K_OBJ_THREAD)``) and a dynamic stack (from
+``k_object_alloc_size(K_OBJ_THREAD_STACK_ELEMENT, ...)`` or ``k_thread_stack_alloc()``
+with ``K_USER``) for the whole life of the thread, but nothing in the bitmap records
+this. ``z_thread_user_init()`` gives the new thread permission on its own thread object
+only, not on its stack. When the thread terminates, ``halt_thread()`` calls
+``z_thread_release()``, and its ``z_thread_user_exit()`` drops all of the thread's
+permissions. If that leaves the bitmap empty, the thread's own ``struct k_thread`` (and
+a stack it holds the last permission on) is freed before the abort path and the context
+switch are done with it.
+
+Any user thread with a resource pool can trigger this through syscalls it is allowed to
+make. If it creates a thread on a dynamic stack and then calls ``k_object_release()`` on
+the stack, or exits, the stack block is freed while the child still runs on it. With
+``CONFIG_GEN_PRIV_STACKS`` that block also holds the privileged stack and
+``z_stack_data``, and the child keeps user-mode access to it. Once the creator has
+released a dynamic thread object, the thread itself can call ``k_object_release()`` on
+its own thread object and free its ``struct k_thread`` while it is running.
+``z_vrfy_k_object_release()`` checks only that the caller holds permission on the
+object. If the creator has dropped its permissions, the child's ordinary termination
+frees the thread object inside ``halt_thread()``. The kernel then still reads and writes
+the freed memory: ``thread->stack_obj``, the thread state, ``swap_retval`` and
+``switch_handle``, and CPUs waiting for the halt spin on it. On SMP builds, another CPU
+can reallocate the memory in that window. All of this needs ``CONFIG_USERSPACE`` and
+``CONFIG_DYNAMIC_OBJECTS``.
+
+Freed blocks go back to the thread's resource pool, which also serves later kernel
+allocations such as other dynamic kernel objects and their metadata. A user thread can
+then read and write kernel heap memory it was never granted, overwrite kernel data later
+placed there, or control the contents of a ``struct k_thread`` that the scheduler still
+uses. This breaks kernel integrity (P1) and user-mode isolation (P2) from an
+unprivileged user thread. The supervisor-only ``k_object_free()`` states that it is not
+exposed to user mode because the kernel cannot tell whether an object is still in use,
+and ``k_thread_stack_free()`` refuses to free a stack in use. Dropping permissions gets
+around both.
+
+- `Zephyr project bug tracker GHSA-624h-x2xx-2h3w
+  <https://github.com/zephyrproject-rtos/zephyr/security/advisories/GHSA-624h-x2xx-2h3w>`_
+
+This has been fixed in main for v4.6.0
+
+:cve:`2026-131158`
+------------------
+
+Under embargo until 2027-01-15
+
+:cve:`2026-131159`
+------------------
+
+Under embargo until 2027-01-15
+
+:cve:`2026-131160`
+------------------
+
+Under embargo until 2027-01-15
+
+:cve:`2026-131161`
+------------------
+
+Under embargo until 2027-01-15
+
+:cve:`2026-131162`
+------------------
+
+Under embargo until 2027-01-21
+
+:cve:`2026-132628`
+------------------
+
+Under embargo until 2027-01-16
+
+:cve:`2026-132629`
+------------------
+
+Under embargo until 2027-01-16
+
+:cve:`2026-132630`
+------------------
+
+Under embargo until 2027-01-16
+
+:cve:`2026-132631`
+------------------
+
+Under embargo until 2027-01-16
+
+:cve:`2026-132632`
+------------------
+
+Under embargo until 2027-01-16
+
+:cve:`2026-132633`
+------------------
+
+Under embargo until 2027-01-16
+
+:cve:`2026-132786`
+------------------
+
+Under embargo until 2027-02-16
+
+:cve:`2026-133214`
+------------------
+
+Under embargo until 2027-01-16
+
+:cve:`2026-133215`
+------------------
+
+Under embargo until 2027-01-17
+
+:cve:`2026-133216`
+------------------
+
+Under embargo until 2027-01-17
+
+:cve:`2026-133969`
+------------------
+
+Under embargo until 2027-01-18
+
+:cve:`2026-133970`
+------------------
+
+Under embargo until 2027-01-18
+
+:cve:`2026-135682`
+------------------
+
+Under embargo until 2027-01-19
+
+:cve:`2026-135683`
+------------------
+
+Under embargo until 2027-01-21
+
+:cve:`2026-137174`
+------------------
+
+Under embargo until 2027-01-22
+
+:cve:`2026-137175`
+------------------
+
+Under embargo until 2027-01-22
+
+:cve:`2026-137176`
+------------------
+
+Under embargo until 2027-01-22
+
+:cve:`2026-137177`
+------------------
+
+Under embargo until 2027-01-22
+
+:cve:`2026-137178`
+------------------
+
+Under embargo until 2027-01-23
+
+:cve:`2026-137670`
+------------------
+
+Under embargo until 2027-01-24
+
+:cve:`2026-137671`
+------------------
+
+Under embargo until 2027-01-24
+
+:cve:`2026-137672`
+------------------
+
+Under embargo until 2027-01-24
+
+:cve:`2026-137673`
+------------------
+
+Under embargo until 2027-01-24
+
+:cve:`2026-138441`
+------------------
+
+Under embargo until 2027-01-25
+
+:cve:`2026-140289`
+------------------
+
+Under embargo until 2027-01-25
+
+:cve:`2026-140290`
+------------------
+
+Under embargo until 2027-01-25
+
+:cve:`2026-140291`
+------------------
+
+Under embargo until 2027-01-25
+
+:cve:`2026-140292`
+------------------
+
+Under embargo until 2027-01-26
+
+:cve:`2026-140293`
+------------------
+
+Under embargo until 2027-01-26
+
+:cve:`2026-140294`
+------------------
+
+Under embargo until 2027-01-26
+
+:cve:`2026-140295`
+------------------
+
+Under embargo until 2027-01-26
+
+:cve:`2026-140297`
+------------------
+
+Under embargo until 2027-01-26
+
+:cve:`2026-140298`
+------------------
+
+Under embargo until 2027-01-26
+
+:cve:`2026-140299`
+------------------
+
+Under embargo until 2027-01-26
+
+:cve:`2026-140300`
+------------------
+
+Under embargo until 2027-01-26
+
+:cve:`2026-140301`
+------------------
+
+Under embargo until 2027-01-27
+
+:cve:`2026-140302`
+------------------
+
+Under embargo until 2027-01-27
+
+:cve:`2026-140303`
+------------------
+
+Under embargo until 2027-01-27
+
+:cve:`2026-140304`
+------------------
+
+Under embargo until 2027-01-27
+
+:cve:`2026-140306`
+------------------
+
+Under embargo until 2027-01-27
+
+:cve:`2026-141389`
+------------------
+
+Under embargo until 2027-01-29
+
+:cve:`2026-141390`
+------------------
+
+Under embargo until 2027-01-29
+
+:cve:`2026-141391`
+------------------
+
+Under embargo until 2027-01-29
+
+:cve:`2026-141392`
+------------------
+
+Under embargo until 2027-01-29
+
+:cve:`2026-141393`
+------------------
+
+Under embargo until 2027-01-29
+
+:cve:`2026-141394`
+------------------
+
+Under embargo until 2027-01-29
+
+:cve:`2026-141395`
+------------------
+
+Under embargo until 2027-01-29
+
+:cve:`2026-141396`
+------------------
+
+Under embargo until 2027-01-29
+
+:cve:`2026-144289`
+------------------
+
+Under embargo until 2027-03-03
+
+:cve:`2026-144309`
+------------------
+
+Under embargo until 2027-01-30
+
+:cve:`2026-144310`
+------------------
+
+Under embargo until 2027-01-31
+
+:cve:`2026-144311`
+------------------
+
+Under embargo until 2027-01-31
+
+:cve:`2026-144312`
+------------------
+
+Under embargo until 2027-01-31
+
+:cve:`2026-145838`
+------------------
+
+Under embargo until 2027-02-01
+
+:cve:`2026-145839`
+------------------
+
+Under embargo until 2027-02-01
+
+:cve:`2026-145840`
+------------------
+
+Under embargo until 2027-02-01
+
+:cve:`2026-145841`
+------------------
+
+Under embargo until 2027-02-01
+
+:cve:`2026-145842`
+------------------
+
+Under embargo until 2027-02-01
+
+:cve:`2026-145843`
+------------------
+
+Under embargo until 2027-02-01
+
+:cve:`2026-145844`
+------------------
+
+Under embargo until 2027-02-01
+
+:cve:`2026-145845`
+------------------
+
+Under embargo until 2027-02-01
+
+:cve:`2026-145846`
+------------------
+
+Under embargo until 2027-02-01
+
+:cve:`2026-145847`
+------------------
+
+Under embargo until 2027-02-01
+
+:cve:`2026-145848`
+------------------
+
+Under embargo until 2027-02-02
+
+:cve:`2026-145849`
+------------------
+
+Under embargo until 2027-02-02
+
+:cve:`2026-145850`
+------------------
+
+Under embargo until 2027-02-02
+
+:cve:`2026-145851`
+------------------
+
+Under embargo until 2027-02-02
+
+:cve:`2026-145852`
+------------------
+
+Under embargo until 2027-02-02
+
+:cve:`2026-145853`
+------------------
+
+Under embargo until 2027-02-02
+
+:cve:`2026-145854`
+------------------
+
+Under embargo until 2027-02-26
+
+:cve:`2026-145856`
+------------------
+
+Under embargo until 2027-02-02
+
+:cve:`2026-145857`
+------------------
+
+Under embargo until 2027-02-02
+
+:cve:`2026-147620`
+------------------
+
+Under embargo until 2027-02-05
+
+:cve:`2026-147621`
+------------------
+
+Under embargo until 2027-02-05
+
+:cve:`2026-148483`
+------------------
+
+Under embargo until 2027-02-06
+
+:cve:`2026-148484`
+------------------
+
+Under embargo until 2027-02-06
+
+:cve:`2026-149655`
+------------------
+
+Under embargo until 2027-02-06
+
+:cve:`2026-149656`
+------------------
+
+Under embargo until 2027-02-06
+
+:cve:`2026-149657`
+------------------
+
+Under embargo until 2027-02-07
+
+:cve:`2026-149658`
+------------------
+
+Under embargo until 2027-02-07
+
+:cve:`2026-149659`
+------------------
+
+Under embargo until 2027-02-07
+
+:cve:`2026-149660`
+------------------
+
+Under embargo until 2027-02-07
+
+:cve:`2026-150166`
+------------------
+
+Under embargo until 2027-02-08
+
+:cve:`2026-150167`
+------------------
+
+Under embargo until 2027-02-08
+
+:cve:`2026-150168`
+------------------
+
+Under embargo until 2027-02-08
+
+:cve:`2026-150169`
+------------------
+
+Under embargo until 2027-02-08
+
+:cve:`2026-150170`
+------------------
+
+Under embargo until 2027-02-08
+
+:cve:`2026-150171`
+------------------
+
+Under embargo until 2027-02-08
+
+:cve:`2026-151087`
+------------------
+
+Under embargo until 2027-02-09
+
+:cve:`2026-151088`
+------------------
+
+Under embargo until 2027-02-09
+
+:cve:`2026-151089`
+------------------
+
+Under embargo until 2027-02-09
+
+:cve:`2026-151090`
+------------------
+
+Under embargo until 2027-02-09
+
+:cve:`2026-151091`
+------------------
+
+Under embargo until 2027-02-09
+
+:cve:`2026-151092`
+------------------
+
+Under embargo until 2027-02-09
+
+:cve:`2026-151093`
+------------------
+
+Under embargo until 2027-02-09
+
+:cve:`2026-151094`
+------------------
+
+Under embargo until 2027-02-09
+
+:cve:`2026-151095`
+------------------
+
+Under embargo until 2027-03-01
+
+:cve:`2026-152111`
+------------------
+
+Under embargo until 2027-02-11
+
+:cve:`2026-152698`
+------------------
+
+Under embargo until 2027-02-12
