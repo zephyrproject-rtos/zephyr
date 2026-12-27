@@ -43,12 +43,12 @@ static const struct {
 	{467000, SX126X_GFSK_BW_467000},
 };
 
-static int sx126x_gfsk_bw_to_reg(uint32_t bandwidth, uint8_t *reg)
+/* Index of the filter for a bandwidth */
+static int sx126x_gfsk_find_bw(uint32_t bandwidth)
 {
 	for (int i = 0; i < ARRAY_SIZE(sx126x_gfsk_bw); i++) {
 		if (sx126x_gfsk_bw[i].bandwidth >= bandwidth) {
-			*reg = sx126x_gfsk_bw[i].reg;
-			return 0;
+			return i;
 		}
 	}
 
@@ -146,7 +146,7 @@ static int sx126x_validate_gfsk_config(const struct lora_modem_config_gfsk *gfsk
 		return -EINVAL;
 	}
 
-	if (sx126x_gfsk_bw_to_reg(gfsk->bandwidth, &reg) < 0) {
+	if (sx126x_gfsk_find_bw(gfsk->bandwidth) < 0) {
 		LOG_ERR("Unsupported GFSK bandwidth: %u Hz", gfsk->bandwidth);
 		return -ENOTSUP;
 	}
@@ -158,13 +158,13 @@ static int sx126x_set_gfsk_modulation_params(const struct device *dev,
 					     const struct lora_modem_config_gfsk *gfsk)
 {
 	uint8_t buf[8];
-	uint8_t bw_reg;
 	uint8_t shape_reg;
+	int bw;
 	int ret;
 
-	ret = sx126x_gfsk_bw_to_reg(gfsk->bandwidth, &bw_reg);
-	if (ret < 0) {
-		return ret;
+	bw = sx126x_gfsk_find_bw(gfsk->bandwidth);
+	if (bw < 0) {
+		return bw;
 	}
 
 	ret = sx126x_gfsk_pulse_shape_to_reg(gfsk->pulse_shape, &shape_reg);
@@ -174,7 +174,7 @@ static int sx126x_set_gfsk_modulation_params(const struct device *dev,
 
 	sys_put_be24(SX126X_GFSK_BR_TO_REG(gfsk->bitrate), &buf[0]);
 	buf[3] = shape_reg;
-	buf[4] = bw_reg;
+	buf[4] = sx126x_gfsk_bw[bw].reg;
 	sys_put_be24(SX126X_FREQ_TO_REG(gfsk->freq_deviation), &buf[5]);
 
 	return sx126x_write_setting(dev, SX126X_SETTING_MODULATION,
@@ -805,6 +805,41 @@ int sx126x_gfsk_rx_start(const struct device *dev)
 
 failed:
 	return sx126x_gfsk_start_failed(dev, ret);
+}
+
+/*
+ * Time from the start of a reception until the radio reports a level: before that, it reports the
+ * lowest one there is. The manuals do not give it. On an STM32WLE5, with receiver filters of
+ * 9.7 kHz to 467 kHz, it is about 150 us and 11 periods of the bandwidth of the filter, measured
+ * from before the command. Counted from after it, as here, that leaves a margin.
+ */
+static uint32_t sx126x_gfsk_rssi_wait_us(uint32_t bandwidth)
+{
+	int i = sx126x_gfsk_find_bw(bandwidth);
+
+	/* The configuration has been checked */
+	__ASSERT_NO_MSG(i >= 0);
+
+	return 150U + DIV_ROUND_UP(12U * USEC_PER_SEC, sx126x_gfsk_bw[i].bandwidth);
+}
+
+void sx126x_gfsk_wait_rssi(const struct device *dev)
+{
+	struct sx126x_data *data = dev->data;
+	uint32_t elapsed;
+	uint32_t wait;
+
+	if (data->rssi_settled) {
+		return;
+	}
+
+	wait = k_us_to_cyc_ceil32(sx126x_gfsk_rssi_wait_us(data->gfsk_config.bandwidth));
+	elapsed = k_cycle_get_32() - data->rx_start_cyc;
+	if (elapsed < wait) {
+		k_busy_wait(k_cyc_to_us_ceil32(wait - elapsed));
+	}
+
+	data->rssi_settled = true;
 }
 
 /*

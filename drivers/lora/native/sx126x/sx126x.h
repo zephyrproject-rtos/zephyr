@@ -99,6 +99,9 @@ struct sx126x_data {
 	 */
 	bool slept;
 	enum sx126x_chip_mode chip_mode;
+	/* When the reception started, and whether the RSSI has had the time to settle since */
+	uint32_t rx_start_cyc;
+	bool rssi_settled;
 	struct sx126x_setting_value settings[SX126X_SETTING_COUNT];
 
 	/* Current configuration */

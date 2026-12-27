@@ -625,10 +625,24 @@ int sx126x_set_rx(const struct device *dev, uint32_t timeout_ms)
 	}
 
 	uint8_t buf[3];
+	int ret;
+
+	/* How long the RSSI takes is known for a start with the crystal or TCXO running */
+	if (SX126X_IS_GFSK(data)) {
+		ret = sx126x_ensure_standby(dev, SX126X_STANDBY_XOSC);
+		if (ret < 0) {
+			return ret;
+		}
+	}
 
 	data->chip_mode = SX126X_CHIP_OTHER;
 	sys_put_be24(timeout, buf);
-	return sx126x_hal_write_cmd(dev, SX126X_CMD_SET_RX, buf, 3);
+	ret = sx126x_hal_write_cmd(dev, SX126X_CMD_SET_RX, buf, 3);
+
+	data->rx_start_cyc = k_cycle_get_32();
+	data->rssi_settled = false;
+
+	return ret;
 }
 
 static int sx126x_get_rx_buffer_status(const struct device *dev,
@@ -1516,6 +1530,15 @@ int sx126x_get_rssi_inst(const struct device *dev, int16_t *rssi)
 	return ret;
 }
 
+static int sx126x_rssi(const struct device *dev, int16_t *rssi)
+{
+	if (SX126X_IS_GFSK((struct sx126x_data *)dev->data)) {
+		sx126x_gfsk_wait_rssi(dev);
+	}
+
+	return sx126x_get_rssi_inst(dev, rssi);
+}
+
 static int sx126x_start_cw(const struct device *dev, uint32_t frequency, int8_t tx_power)
 {
 	struct sx126x_data *data = dev->data;
@@ -1563,7 +1586,7 @@ static const struct lora_radio_ops sx126x_radio_ops = {
 	.rx_read = sx126x_read_packet,
 	.cw_start = sx126x_start_cw,
 	.airtime = sx126x_airtime,
-	.rssi = sx126x_get_rssi_inst,
+	.rssi = sx126x_rssi,
 };
 
 static DEVICE_API(lora, sx126x_lora_api) = {
