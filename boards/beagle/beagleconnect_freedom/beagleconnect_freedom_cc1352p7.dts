@@ -45,14 +45,8 @@
 			label = "image-1";
 		};
 
-		/* Allocate 128 KiB scratch for image swap */
-		scratch_partition: partition@a0000 {
-			reg = <0x000a0000 DT_SIZE_K(128)>;
-			label = "image-scratch";
-		};
-
-		storage_partition: partition@c0000 {
-			reg = <0x000c0000 DT_SIZE_K(1280)>;
+		storage_partition: partition@a0000 {
+			reg = <0x000a0000 DT_SIZE_K(1408)>;
 			label = "storage";
 		};
 	};
