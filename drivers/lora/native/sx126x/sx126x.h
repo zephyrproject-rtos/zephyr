@@ -13,11 +13,35 @@
 #include "sx126x_hal.h"
 #include "sx126x_regs.h"
 
+/* Settings the chip keeps, asleep too, and that are only written when they change */
+enum sx126x_setting {
+	SX126X_SETTING_PACKET_TYPE,
+	SX126X_SETTING_IMAGE_CAL,
+	SX126X_SETTING_FREQUENCY,
+	SX126X_SETTING_POWER,
+	SX126X_SETTING_MODULATION,
+	SX126X_SETTING_PACKET,
+	SX126X_SETTING_SYNC_WORD,
+	SX126X_SETTING_RX_GAIN,
+	SX126X_SETTING_COUNT,
+};
+
+/* The longest one, the GFSK packet parameters */
+#define SX126X_SETTING_LEN_MAX 9U
+
+struct sx126x_setting_value {
+	/* 0 when what the chip holds is not known */
+	uint8_t len;
+	uint8_t val[SX126X_SETTING_LEN_MAX];
+};
+
 struct sx126x_data {
 	/* Must be first */
 	struct lora_radio_data common;
 
 	struct sx126x_hal_data hal;
+
+	struct sx126x_setting_value settings[SX126X_SETTING_COUNT];
 
 	/* Current configuration */
 	struct lora_modem_config config;
@@ -27,6 +51,20 @@ struct sx126x_data {
 	struct lora_modem_config_gfsk gfsk_config;
 	bool gfsk;
 };
+
+/*
+ * Whether the chip holds this value of a setting. If not, the setting is marked as not known: the
+ * caller writes it, and tells with sx126x_setting_written() when that has worked.
+ */
+bool sx126x_setting_is(struct sx126x_data *data, enum sx126x_setting setting, const void *val,
+		       size_t len);
+void sx126x_setting_written(struct sx126x_data *data, enum sx126x_setting setting, const void *val,
+			    size_t len);
+/* Send a command that sets a setting, unless the chip holds the value already */
+int sx126x_write_setting(const struct device *dev, enum sx126x_setting setting, uint8_t opcode,
+			 const uint8_t *buf, size_t len);
+/* Have everything written again */
+void sx126x_forget_settings(struct sx126x_data *data);
 
 int sx126x_set_packet_type(const struct device *dev, uint8_t type);
 int sx126x_set_rx_gain(const struct device *dev, bool boosted);

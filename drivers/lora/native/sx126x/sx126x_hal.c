@@ -17,7 +17,6 @@ LOG_MODULE_REGISTER(sx126x_hal, CONFIG_LORA_LOG_LEVEL);
 #define SX126X_RESET_PULSE_MS       5
 #define SX126X_RESET_WAIT_MS        5
 #define SX126X_BUSY_DEFAULT_TIMEOUT 1000
-#define SX126X_FREQ_400MHZ         400000000
 
 static inline struct sx126x_hal_data *get_hal_data(const struct device *dev)
 {

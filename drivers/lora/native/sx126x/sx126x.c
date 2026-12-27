@@ -99,6 +99,55 @@ static int bandwidth_to_hz(enum lora_signal_bandwidth bw, uint32_t *bw_hz)
 	}
 }
 
+bool sx126x_setting_is(struct sx126x_data *data, enum sx126x_setting setting, const void *val,
+		       size_t len)
+{
+	struct sx126x_setting_value *known = &data->settings[setting];
+
+	if (known->len == len && memcmp(known->val, val, len) == 0) {
+		return true;
+	}
+
+	/* Before the write: one that fails must not leave the old value behind as known */
+	known->len = 0U;
+
+	return false;
+}
+
+void sx126x_setting_written(struct sx126x_data *data, enum sx126x_setting setting, const void *val,
+			    size_t len)
+{
+	struct sx126x_setting_value *known = &data->settings[setting];
+
+	__ASSERT_NO_MSG(len <= sizeof(known->val));
+
+	memcpy(known->val, val, len);
+	known->len = len;
+}
+
+int sx126x_write_setting(const struct device *dev, enum sx126x_setting setting, uint8_t opcode,
+			 const uint8_t *buf, size_t len)
+{
+	struct sx126x_data *data = dev->data;
+	int ret;
+
+	if (sx126x_setting_is(data, setting, buf, len)) {
+		return 0;
+	}
+
+	ret = sx126x_hal_write_cmd(dev, opcode, buf, len);
+	if (ret == 0) {
+		sx126x_setting_written(data, setting, buf, len);
+	}
+
+	return ret;
+}
+
+void sx126x_forget_settings(struct sx126x_data *data)
+{
+	memset(data->settings, 0, sizeof(data->settings));
+}
+
 static bool should_enable_ldro(enum lora_datarate sf, enum lora_signal_bandwidth bw,
 			       const struct sx126x_hal_config *config)
 {
@@ -176,8 +225,16 @@ static int sx126x_set_buffer_base_address(const struct device *dev,
 int sx126x_set_packet_type(const struct device *dev, uint8_t type)
 {
 	const struct sx126x_hal_config *config = dev->config;
+	struct sx126x_data *data = dev->data;
 	const uint8_t bit_sync = 0U;
 	int ret;
+
+	if (sx126x_setting_is(data, SX126X_SETTING_PACKET_TYPE, &type, sizeof(type))) {
+		return 0;
+	}
+
+	/* Selecting a modem resets the parameters of both */
+	sx126x_forget_settings(data);
 
 	ret = sx126x_hal_write_cmd(dev, SX126X_CMD_SET_PACKET_TYPE, &type, 1);
 	if (ret < 0) {
@@ -189,8 +246,13 @@ int sx126x_set_packet_type(const struct device *dev, uint8_t type)
 	 * Only the STM32WL manual documents it.
 	 */
 	if (config->variant == SX126X_STM32WL && type != SX126X_PACKET_TYPE_LORA) {
-		return sx126x_hal_write_regs(dev, SX126X_REG_GFSK_BIT_SYNC, &bit_sync, 1);
+		ret = sx126x_hal_write_regs(dev, SX126X_REG_GFSK_BIT_SYNC, &bit_sync, 1);
+		if (ret < 0) {
+			return ret;
+		}
 	}
+
+	sx126x_setting_written(data, SX126X_SETTING_PACKET_TYPE, &type, sizeof(type));
 
 	return 0;
 }
@@ -255,6 +317,11 @@ static int sx126x_calibrate(const struct device *dev, uint8_t mask)
 	return sx126x_hal_write_cmd(dev, SX126X_CMD_CALIBRATE, &mask, 1);
 }
 
+/*
+ * The calibration holds for the band, but also only as long as the temperature stays within 20
+ * degrees of what it was (RM0461 4.7.3). The driver has no temperature to compare: an application
+ * that needs a new calibration gets one by a change of band or modem.
+ */
 static int sx126x_calibrate_image(const struct device *dev, uint32_t freq)
 {
 	uint8_t buf[2];
@@ -276,7 +343,8 @@ static int sx126x_calibrate_image(const struct device *dev, uint32_t freq)
 		buf[1] = 0x6F;
 	}
 
-	return sx126x_hal_write_cmd(dev, SX126X_CMD_CALIBRATE_IMAGE, buf, 2);
+	return sx126x_write_setting(dev, SX126X_SETTING_IMAGE_CAL, SX126X_CMD_CALIBRATE_IMAGE, buf,
+				    sizeof(buf));
 }
 
 static int sx126x_set_rf_frequency(const struct device *dev, uint32_t freq)
@@ -286,7 +354,8 @@ static int sx126x_set_rf_frequency(const struct device *dev, uint32_t freq)
 
 	sys_put_be32(freq_reg, buf);
 
-	return sx126x_hal_write_cmd(dev, SX126X_CMD_SET_RF_FREQUENCY, buf, 4);
+	return sx126x_write_setting(dev, SX126X_SETTING_FREQUENCY, SX126X_CMD_SET_RF_FREQUENCY, buf,
+				    sizeof(buf));
 }
 
 static int sx126x_set_modulation_params(const struct device *dev,
@@ -384,8 +453,19 @@ static int sx126x_set_sync_word(const struct device *dev, const struct lora_mode
 int sx126x_set_rx_gain(const struct device *dev, bool boosted)
 {
 	uint8_t val = boosted ? SX126X_RX_GAIN_BOOSTED : SX126X_RX_GAIN_POWER_SAVING;
+	struct sx126x_data *data = dev->data;
+	int ret;
 
-	return sx126x_hal_write_regs(dev, SX126X_REG_RX_GAIN, &val, 1);
+	if (sx126x_setting_is(data, SX126X_SETTING_RX_GAIN, &val, sizeof(val))) {
+		return 0;
+	}
+
+	ret = sx126x_hal_write_regs(dev, SX126X_REG_RX_GAIN, &val, 1);
+	if (ret == 0) {
+		sx126x_setting_written(data, SX126X_SETTING_RX_GAIN, &val, sizeof(val));
+	}
+
+	return ret;
 }
 
 static int sx126x_set_tx(const struct device *dev, uint32_t timeout_ms)
@@ -586,7 +666,10 @@ static int sx126x_xosc_failed(const struct device *dev)
 static int sx126x_chip_init(const struct device *dev)
 {
 	const struct sx126x_hal_config *config = dev->config;
+	struct sx126x_data *data = dev->data;
 	int ret;
+
+	sx126x_forget_settings(data);
 
 	/* Hardware reset */
 	ret = sx126x_hal_reset(dev);
@@ -781,6 +864,7 @@ static int sx126x_reconnect_rf_gpios(const struct device *dev)
 static int sx126x_set_sleep(const struct device *dev)
 {
 	uint8_t cfg = SX126X_SLEEP_WARM_START;
+	int ret;
 
 	if (!IS_ENABLED(CONFIG_LORA_SX126X_NATIVE_SLEEP)) {
 		sx126x_set_rf_path(dev, false, false);
@@ -792,7 +876,12 @@ static int sx126x_set_sleep(const struct device *dev)
 
 	sx126x_set_rf_path(dev, false, false);
 
-	return sx126x_hal_write_cmd(dev, SX126X_CMD_SET_SLEEP, &cfg, 1);
+	ret = sx126x_hal_write_cmd(dev, SX126X_CMD_SET_SLEEP, &cfg, 1);
+	if (ret < 0) {
+		sx126x_forget_settings(dev->data);
+	}
+
+	return ret;
 }
 
 static int sx126x_ensure_ready(const struct device *dev)
@@ -819,6 +908,7 @@ static int sx126x_ensure_ready(const struct device *dev)
 	 */
 	ret = sx126x_hal_wakeup(dev);
 	if (ret < 0) {
+		sx126x_forget_settings(dev->data);
 		return ret;
 	}
 
@@ -847,8 +937,13 @@ static int sx126x_stop(const struct device *dev, enum lora_radio_op op)
 	}
 
 	ret = sx126x_set_standby(dev, SX126X_STANDBY_RC);
-	if ((ret < 0) || (op != LORA_RADIO_OP_CW) || !data->common.configured) {
+	if (ret < 0) {
+		sx126x_forget_settings(data);
 		return ret;
+	}
+
+	if (op != LORA_RADIO_OP_CW || !data->common.configured) {
+		return 0;
 	}
 
 	/* The continuous wave replaced the configured frequency and power */
@@ -896,12 +991,13 @@ static int sx126x_read_packet(const struct device *dev, uint32_t irq_status,
 /* Read and clear the pending interrupts */
 static int sx126x_get_and_clear_irq(const struct device *dev, uint32_t *irq)
 {
+	struct sx126x_data *data = dev->data;
 	uint16_t irq_status = 0;
 	int ret;
 
 	ret = sx126x_get_irq_status(dev, &irq_status);
 	if (ret < 0) {
-		return ret;
+		goto failed;
 	}
 
 	LOG_DBG("IRQ status: 0x%04x", irq_status);
@@ -909,12 +1005,17 @@ static int sx126x_get_and_clear_irq(const struct device *dev, uint32_t *irq)
 	/* Clear handled IRQs */
 	ret = sx126x_clear_irq_status(dev, irq_status);
 	if (ret < 0) {
-		return ret;
+		goto failed;
 	}
 
 	*irq = irq_status;
 
 	return 0;
+
+failed:
+	sx126x_forget_settings(data);
+
+	return ret;
 }
 
 static int sx126x_set_configured_packet_params(const struct device *dev, uint8_t payload_len,
@@ -945,6 +1046,25 @@ static int sx126x_set_configured_packet_params(const struct device *dev, uint8_t
 				SX126X_LORA_IQ_STANDARD);
 }
 
+static int sx126x_set_tx_power(const struct device *dev, int8_t tx_power, uint32_t frequency)
+{
+	struct sx126x_data *data = dev->data;
+	/* The power amplifier settings of the SX1261 also depend on the side of 400 MHz */
+	const uint8_t val[2] = { (uint8_t)tx_power, frequency >= SX126X_FREQ_400MHZ };
+	int ret;
+
+	if (sx126x_setting_is(data, SX126X_SETTING_POWER, val, sizeof(val))) {
+		return 0;
+	}
+
+	ret = sx126x_hal_configure_tx_params(dev, tx_power, frequency, SX126X_RAMP_200_US);
+	if (ret == 0) {
+		sx126x_setting_written(data, SX126X_SETTING_POWER, val, sizeof(val));
+	}
+
+	return ret;
+}
+
 /* Frequency and transmit power are reached the same way whichever modem the
  * rest of the configuration is for.
  */
@@ -962,7 +1082,7 @@ int sx126x_config_carrier(const struct device *dev, uint32_t frequency, int8_t t
 		return ret;
 	}
 
-	return sx126x_hal_configure_tx_params(dev, tx_power, frequency, SX126X_RAMP_200_US);
+	return sx126x_set_tx_power(dev, tx_power, frequency);
 }
 
 static int sx126x_apply_lora_config(const struct device *dev, const void *cfg)
@@ -995,8 +1115,9 @@ static int sx126x_apply_lora_config(const struct device *dev, const void *cfg)
 	 * 13.4.2). The radio also keeps whichever type was last selected, so
 	 * say it every time rather than relying on the one set at init: a
 	 * GFSK setup in between would otherwise leave LoRa parameters going
-	 * to the wrong modem.
+	 * to the wrong modem. The rest is written in full with it.
 	 */
+	sx126x_forget_settings(data);
 	ret = sx126x_set_packet_type(dev, SX126X_PACKET_TYPE_LORA);
 	if (ret < 0) {
 		return ret;
@@ -1150,7 +1271,11 @@ static int sx126x_get_rssi_inst(const struct device *dev, int16_t *rssi)
 
 static int sx126x_start_cw(const struct device *dev, uint32_t frequency, int8_t tx_power)
 {
+	struct sx126x_data *data = dev->data;
 	int ret;
+
+	/* The next configuration is written in full */
+	sx126x_forget_settings(data);
 
 	/* Set frequency */
 	ret = sx126x_set_rf_frequency(dev, frequency);
@@ -1159,8 +1284,7 @@ static int sx126x_start_cw(const struct device *dev, uint32_t frequency, int8_t 
 	}
 
 	/* Set PA config and TX power */
-	ret = sx126x_hal_configure_tx_params(dev, tx_power, frequency,
-						SX126X_RAMP_200_US);
+	ret = sx126x_set_tx_power(dev, tx_power, frequency);
 	if (ret < 0) {
 		return ret;
 	}

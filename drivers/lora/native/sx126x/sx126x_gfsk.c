@@ -142,7 +142,8 @@ static int sx126x_set_gfsk_modulation_params(const struct device *dev,
 	buf[4] = bw_reg;
 	sys_put_be24(SX126X_FREQ_TO_REG(gfsk->freq_deviation), &buf[5]);
 
-	return sx126x_hal_write_cmd(dev, SX126X_CMD_SET_MODULATION_PARAMS, buf, 8);
+	return sx126x_write_setting(dev, SX126X_SETTING_MODULATION,
+				    SX126X_CMD_SET_MODULATION_PARAMS, buf, sizeof(buf));
 }
 
 /*
@@ -197,11 +198,13 @@ int sx126x_set_gfsk_packet_params(const struct device *dev,
 	buf[7] = gfsk->packet_crc_disable ? SX126X_GFSK_CRC_OFF : SX126X_GFSK_CRC_2_BYTES_INV;
 	buf[8] = gfsk->whitening ? SX126X_GFSK_WHITENING_ON : SX126X_GFSK_WHITENING_OFF;
 
-	return sx126x_hal_write_cmd(dev, SX126X_CMD_SET_PACKET_PARAMS, buf, 9);
+	return sx126x_write_setting(dev, SX126X_SETTING_PACKET, SX126X_CMD_SET_PACKET_PARAMS, buf,
+				    sizeof(buf));
 }
 
 static int sx126x_config_gfsk(const struct device *dev, const struct lora_modem_config_gfsk *gfsk)
 {
+	struct sx126x_data *data = dev->data;
 	uint8_t buf[2];
 	int ret;
 
@@ -211,12 +214,17 @@ static int sx126x_config_gfsk(const struct device *dev, const struct lora_modem_
 		return ret;
 	}
 
-	if (gfsk->sync_word_len > 0) {
+	if (gfsk->sync_word_len > 0 &&
+	    !sx126x_setting_is(data, SX126X_SETTING_SYNC_WORD, gfsk->sync_word,
+			       gfsk->sync_word_len)) {
 		ret = sx126x_hal_write_regs(dev, SX126X_REG_GFSK_SYNC_WORD, gfsk->sync_word,
 					    gfsk->sync_word_len);
 		if (ret < 0) {
 			return ret;
 		}
+
+		sx126x_setting_written(data, SX126X_SETTING_SYNC_WORD, gfsk->sync_word,
+				       gfsk->sync_word_len);
 	}
 
 	if (!gfsk->packet_crc_disable) {

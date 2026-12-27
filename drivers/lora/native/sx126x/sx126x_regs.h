@@ -317,6 +317,9 @@
 #define SX126X_FREQ_TO_REG(freq) \
 	((uint32_t)(((uint64_t)(freq) << 25) / SX126X_XTAL_FREQ))
 
+/* The SX1261 takes other power amplifier settings from this frequency on */
+#define SX126X_FREQ_400MHZ                  400000000UL
+
 /* Maximum payload size */
 #define SX126X_MAX_PAYLOAD_LEN              255
 
