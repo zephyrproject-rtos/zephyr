@@ -9,32 +9,54 @@
 bool intc_mtk_adsp_get_enable(const struct device *dev, int irq);
 void intc_mtk_adsp_set_enable(const struct device *dev, int irq, bool val);
 
-/* Sort of annoying: assumes there are exactly two controller devices
- * and that their instance IDs (i.e. the order in which they appear in
- * the .dts file) match their order in the _sw_isr_table[].  A better
- * scheme would be able to enumerate the tree at runtime.
+#if defined(CONFIG_SOC_SERIES_MT8195) || defined(CONFIG_SOC_SERIES_MT8196)
+struct intc_vector {
+	unsigned int vector;
+	const struct device *dev;
+};
+
+#define INTC_VECTOR(node_id) { DT_IRQN(node_id), DEVICE_DT_GET(node_id) },
+
+static const struct intc_vector intc_vectors[] = {
+	DT_FOREACH_STATUS_OKAY(mediatek_adsp_intc, INTC_VECTOR)
+};
+
+/* The controller wired to Xtensa interrupt 'vector'.  It is looked up
+ * by its interrupt rather than its instance number, as the instance
+ * numbers follow the order of the nodes in the devicetree, which lists
+ * them by address.
  */
+static const struct device *intc_on_vector(unsigned int vector)
+{
+	for (size_t i = 0; i < ARRAY_SIZE(intc_vectors); i++) {
+		if (intc_vectors[i].vector == vector) {
+			return intc_vectors[i].dev;
+		}
+	}
+
+	__ASSERT(false, "no interrupt controller on vector %u", vector);
+	return NULL;
+}
+#endif
+
 static const struct device *irq_dev(unsigned int *irq_inout)
 {
 #ifdef CONFIG_SOC_SERIES_MT8195
-	/* Controller 0 is on Xtensa vector 1, controller 1 on vector 23. */
+	/* The two controllers are on Xtensa vectors 1 and 23. */
 	if ((*irq_inout & 0xff) == 1) {
 		*irq_inout >>= 8;
-		return DEVICE_DT_GET(DT_INST(0, mediatek_adsp_intc));
+		return intc_on_vector(1);
 	}
 	__ASSERT_NO_MSG((*irq_inout & 0xff) == 23);
 	*irq_inout = (*irq_inout >> 8) - 1;
-	return DEVICE_DT_GET(DT_INST(1, mediatek_adsp_intc));
+	return intc_on_vector(23);
 #elif defined(CONFIG_SOC_SERIES_MT8196)
 	/* Two subcontrollers on core IRQs 1 and 2 */
 	uint32_t lvl1 = *irq_inout & 0xff;
 
 	*irq_inout = (*irq_inout >> 8) - 1;
-	if (lvl1 == 1) {
-		return DEVICE_DT_GET(DT_INST(0, mediatek_adsp_intc));
-	}
-	__ASSERT_NO_MSG(lvl1 == 2);
-	return DEVICE_DT_GET(DT_INST(1, mediatek_adsp_intc));
+	__ASSERT_NO_MSG(lvl1 == 1 || lvl1 == 2);
+	return intc_on_vector(lvl1);
 #elif defined(CONFIG_SOC_SERIES_MT8365)
 	/* Controller 0 is on Xtensa vector 1 */
 	if ((*irq_inout & 0xff) == 1) {
