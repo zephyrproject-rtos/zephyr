@@ -1,0 +1,5 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+config BOARD_ZVISOR_VM_ARM64
+	select SOC_ZVISOR_ARM64

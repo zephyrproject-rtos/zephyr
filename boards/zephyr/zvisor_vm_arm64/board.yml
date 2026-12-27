@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+board:
+  name: zvisor_vm_arm64
+  full_name: ZVisor Virtual Machine (ARM64)
+  vendor: zephyr
+  socs:
+    - name: zvisor_arm64

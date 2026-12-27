@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+# Guests run at Non-secure EL1
+CONFIG_ARMV8_A_NS=y
+
+# The image does not depend on the timer of the host
+CONFIG_TIMER_READS_ITS_FREQUENCY_AT_RUNTIME=y
