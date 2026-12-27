@@ -36,6 +36,7 @@ def test_runner_imports():
         'dfu-util',
         'ecpprog',
         'esp32',
+        'ext_flash_loader',
         'ezflashcli',
         'gd32isp',
         'hi3861',
