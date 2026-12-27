@@ -6,6 +6,8 @@
 
 #include <zephyr/ztest.h>
 #include <zephyr/interrupt_util.h>
+#include <zephyr/irq_multilevel.h>
+#include <zephyr/sys/iterable_sections.h>
 
 #define ISR_DYN_ARG	0xab249cfd
 
@@ -68,6 +70,87 @@ ZTEST(interrupt_feature, test_isr_dynamic)
 	zassert_true(_sw_isr_table[i + IRQ_OFFSET].isr == dyn_isr &&
 		     _sw_isr_table[i + IRQ_OFFSET].arg == argval,
 		     "dynamic isr did not install successfully");
+}
+
+static void never_installed_isr(const void *arg)
+{
+	ARG_UNUSED(arg);
+}
+
+/* Get an interrupt line that has no entry in the software ISR table */
+static unsigned int invalid_irq_get(void)
+{
+#if defined(CONFIG_2ND_LEVEL_INTERRUPTS)
+	/* A level 2 line of a level 1 line that has no aggregator */
+	for (unsigned int parent = IRQ_OFFSET;
+	     parent <= IRQ_OFFSET + CONFIG_NUM_2ND_LEVEL_AGGREGATORS; parent++) {
+		bool has_aggregator = false;
+
+		STRUCT_SECTION_FOREACH_ALTERNATE(intc_table, _irq_parent_entry, intc) {
+			if ((intc->level == 2) && (intc->irq == parent)) {
+				has_aggregator = true;
+			}
+		}
+
+		if (!has_aggregator) {
+			return (irq_to_level_2(0) | parent) - IRQ_OFFSET;
+		}
+	}
+
+	zassert_unreachable("every level 1 line has an aggregator");
+#endif /* CONFIG_2ND_LEVEL_INTERRUPTS */
+
+	/* The first line past the table */
+	return CONFIG_GEN_IRQ_START_VECTOR + IRQ_TABLE_SIZE - IRQ_OFFSET;
+}
+
+/**
+ * @brief Test dynamic ISR installation for an invalid interrupt line
+ *
+ * @ingroup kernel_interrupt_tests
+ *
+ * @details An interrupt line without an entry in the software ISR table
+ * cannot be connected: a line beyond the table or, with multi-level
+ * interrupts, a level 2 line of a level 1 line that has no aggregator. The
+ * request must be rejected with an error instead of being dropped silently,
+ * written past the end of the table or installed on another line. With
+ * assertions enabled such a line fails an assertion first, so the test only
+ * runs without them.
+ *
+ * Test steps:
+ * - Connect an ISR to an interrupt line without an entry in the software ISR
+ *   table.
+ * - Look for the ISR in the software ISR table and, with shared interrupts,
+ *   among the clients of every line.
+ *
+ * Expected result:
+ * - arch_irq_connect_dynamic() returns -EINVAL and the ISR is not installed
+ *   anywhere.
+ *
+ * @see arch_irq_connect_dynamic()
+ */
+ZTEST(interrupt_feature, test_isr_dynamic_invalid_irq)
+{
+	int ret;
+
+	if (IS_ENABLED(CONFIG_ASSERT)) {
+		ztest_test_skip();
+	}
+
+	ret = arch_irq_connect_dynamic(invalid_irq_get(), 0, never_installed_isr, NULL, 0);
+
+	for (unsigned int i = 0; i < IRQ_TABLE_SIZE; i++) {
+		zassert_true(_sw_isr_table[i].isr != never_installed_isr,
+			     "isr for an invalid line was installed at index %u", i);
+#if defined(CONFIG_SHARED_INTERRUPTS)
+		for (size_t j = 0; j < CONFIG_SHARED_IRQ_MAX_NUM_CLIENTS; j++) {
+			zassert_true(z_shared_sw_isr_table[i].clients[j].isr != never_installed_isr,
+				     "isr for an invalid line is client %zu of index %u", j, i);
+		}
+#endif /* CONFIG_SHARED_INTERRUPTS */
+	}
+
+	zassert_equal(ret, -EINVAL, "connecting an invalid line returned %d", ret);
 }
 #else
 /*
