@@ -39,13 +39,6 @@ config BT_BFLB_BL70X
 
 if BT_BFLB
 
-config HEAP_MEM_POOL_ADD_SIZE_BFLB_BT
-	int
-	default 8192
-	help
-	  Additional heap memory reserved for BLE controller usage
-	  (task stacks, message queues, etc.)
-
 config BT_BFLB_CTLR_TASK_PRIO
 	int "BLE controller task priority (FreeRTOS-style)"
 	default 5
