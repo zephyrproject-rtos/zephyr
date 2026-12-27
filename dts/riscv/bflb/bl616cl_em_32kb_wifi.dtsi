@@ -1,0 +1,9 @@
+/*
+ * Copyright The Zephyr Project Contributors
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <bflb/bl616cl_em_32kb.dtsi>
+/* Second as it re-overrides all_ram */
+#include <bflb/bl616cl_wifi.dtsi>

@@ -1,0 +1,44 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * BL60x WiFi DT snippet.
+ *
+ * all_ram is scaled down so the linker enforces the WIFI_RAM
+ * boundary; Zephyr's automatic .bss/.data placement stays in sram0's
+ * lower portion as long as RAM usage is below 136 KB.
+ */
+
+&all_ram {
+	reg = <0x42014000 DT_SIZE_K(184)>;
+	ranges = <0x0 0x42014000 DT_SIZE_K(184)>;
+};
+
+/ {
+	soc {
+		wifi_ram: memory@42042000 {
+			compatible = "zephyr,memory-region", "mmio-sram";
+			reg = <0x42042000 DT_SIZE_K(32)>;
+			ranges = <0x0 0x42042000 DT_SIZE_K(32)>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			zephyr,memory-region = "WIFI_RAM";
+		};
+
+		wifi0: wifi@44000000 {
+			compatible = "bflb,wifi4";
+			reg = <0x44000000 0x1000>;
+			interrupts = <70 1>, <79 1>, <21 1>, <22 1>;
+			interrupt-names = "wifi", "wifi-ipc", "rf-top0", "rf-top1";
+			interrupt-parent = <&clic>;
+
+			pwr-table-11b = <20 20 20 18>;
+			pwr-table-11g = <18 18 18 18 18 18 14 14>;
+			pwr-table-11n = <18 18 18 18 18 16 14 14>;
+			status = "disabled";
+		};
+	};
+};
