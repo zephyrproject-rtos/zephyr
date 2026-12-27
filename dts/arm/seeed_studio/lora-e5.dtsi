@@ -20,8 +20,9 @@
 	status = "okay";
 
 	lora: radio@0 {
-		tx-enable-gpios = <&gpioa 4 GPIO_ACTIVE_LOW>;
-		rx-enable-gpios = <&gpioa 5 GPIO_ACTIVE_LOW>;
+		/* Both low: the RF switch is off */
+		tx-enable-gpios = <&gpioa 5 GPIO_ACTIVE_HIGH>;
+		rx-enable-gpios = <&gpioa 4 GPIO_ACTIVE_HIGH>;
 		dio3-tcxo-voltage = <SX126X_DIO3_TCXO_1V7>;
 		tcxo-power-startup-delay-ms = <5>;
 		power-amplifier-output = "rfo-hp";
