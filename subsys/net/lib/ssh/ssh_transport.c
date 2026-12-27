@@ -155,6 +155,16 @@ int ssh_transport_start(struct ssh_transport *transport, bool server, void *pare
 		return -EIO;
 	}
 
+	/* Packets are small and always sent as a whole. Nagle's algorithm would
+	 * hold back the second of two consecutive packets until the peer's
+	 * (delayed) ACK.
+	 */
+	ret = zsock_setsockopt(sock, NET_IPPROTO_TCP, ZSOCK_TCP_NODELAY, &(int){ 1 },
+			       sizeof(int));
+	if (ret < 0) {
+		NET_DBG("Failed to set TCP_NODELAY on socket %d (%d)", sock, -errno);
+	}
+
 	ret = send_identity(transport);
 	if (ret == 0) {
 		transport->running = true;
