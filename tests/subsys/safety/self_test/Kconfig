@@ -1,0 +1,28 @@
+# Copyright (c) 2026 Aerlync Labs Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+choice
+	prompt "Critical boot test registered by this suite"
+	default SELF_TEST_TESTS_BOOT_PASS
+	help
+	  Which critical boot test the suite registers. self_test_boot_passed()
+	  has three answers and they need three different sets of registered
+	  tests, which is a compile-time property.
+
+config SELF_TEST_TESTS_BOOT_PASS
+	bool "one that passes"
+
+config SELF_TEST_TESTS_BOOT_FAIL
+	bool "one that fails"
+
+config SELF_TEST_TESTS_BOOT_NONE
+	bool "none at all"
+
+endchoice
+
+# Where the hook exists, the start-up tests report from it. Elsewhere from EARLY.
+config SELF_TEST_STARTUP_HOOK
+	bool
+	default y if CPU_CORTEX_M
+
+source "Kconfig.zephyr"
