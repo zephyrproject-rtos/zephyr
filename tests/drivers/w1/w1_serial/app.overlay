@@ -1,0 +1,15 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	test_uart: test-uart {
+		compatible = "vnd,w1-test-uart";
+
+		w1_bus: w1 {
+			compatible = "zephyr,w1-serial";
+			overdrive-data-baud = <921600>;
+		};
+	};
+};

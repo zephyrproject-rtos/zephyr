@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - drivers
+    - w1
+  harness: ztest
+
+tests:
+  drivers.w1.serial.configure:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
