@@ -84,6 +84,11 @@
 #define SX126X_STANDBY_RC                   0x00
 #define SX126X_STANDBY_XOSC                 0x01
 
+/* Modes to go to after a transmission or a single reception */
+#define SX126X_FALLBACK_STANDBY_RC          0x20
+#define SX126X_FALLBACK_STANDBY_XOSC        0x30
+#define SX126X_FALLBACK_FS                  0x40
+
 /* Device errors, from GET_DEVICE_ERRORS */
 #define SX126X_DEVICE_ERROR_XOSC_START      BIT(5)
 

@@ -206,7 +206,35 @@ static int sx126x_validate_config(const struct device *dev, const struct lora_mo
 
 static int sx126x_set_standby(const struct device *dev, uint8_t mode)
 {
-	return sx126x_hal_write_cmd(dev, SX126X_CMD_SET_STANDBY, &mode, 1);
+	struct sx126x_data *data = dev->data;
+	int ret;
+
+	data->chip_mode = SX126X_CHIP_OTHER;
+	ret = sx126x_hal_write_cmd(dev, SX126X_CMD_SET_STANDBY, &mode, 1);
+	if (ret == 0) {
+		data->chip_mode = (mode == SX126X_STANDBY_XOSC) ? SX126X_CHIP_STANDBY_XOSC
+								: SX126X_CHIP_STANDBY_RC;
+	}
+
+	return ret;
+}
+
+static int sx126x_ensure_standby(const struct device *dev, uint8_t mode)
+{
+	struct sx126x_data *data = dev->data;
+	enum sx126x_chip_mode wanted = (mode == SX126X_STANDBY_XOSC) ? SX126X_CHIP_STANDBY_XOSC
+								     : SX126X_CHIP_STANDBY_RC;
+
+	if (data->chip_mode == wanted) {
+		return 0;
+	}
+
+	return sx126x_set_standby(dev, mode);
+}
+
+static int sx126x_set_fallback_mode(const struct device *dev, uint8_t mode)
+{
+	return sx126x_hal_write_cmd(dev, SX126X_CMD_SET_RX_TX_FALLBACK_MODE, &mode, 1);
 }
 
 static int sx126x_set_regulator_mode(const struct device *dev, uint8_t mode)
@@ -324,7 +352,9 @@ static int sx126x_calibrate(const struct device *dev, uint8_t mask)
  */
 static int sx126x_calibrate_image(const struct device *dev, uint32_t freq)
 {
+	struct sx126x_data *data = dev->data;
 	uint8_t buf[2];
+	int ret;
 
 	if (freq > 900000000) {
 		buf[0] = 0xE1;
@@ -342,6 +372,18 @@ static int sx126x_calibrate_image(const struct device *dev, uint32_t freq)
 		buf[0] = 0x6B;
 		buf[1] = 0x6F;
 	}
+
+	if (sx126x_setting_is(data, SX126X_SETTING_IMAGE_CAL, buf, sizeof(buf))) {
+		return 0;
+	}
+
+	/* Calibrations start from this mode */
+	ret = sx126x_ensure_standby(dev, SX126X_STANDBY_RC);
+	if (ret < 0) {
+		return ret;
+	}
+
+	data->chip_mode = SX126X_CHIP_OTHER;
 
 	return sx126x_write_setting(dev, SX126X_SETTING_IMAGE_CAL, SX126X_CMD_CALIBRATE_IMAGE, buf,
 				    sizeof(buf));
@@ -470,9 +512,11 @@ int sx126x_set_rx_gain(const struct device *dev, bool boosted)
 
 static int sx126x_set_tx(const struct device *dev, uint32_t timeout_ms)
 {
+	struct sx126x_data *data = dev->data;
 	uint32_t timeout = SX126X_MS_TO_TIMEOUT(timeout_ms);
 	uint8_t buf[3];
 
+	data->chip_mode = SX126X_CHIP_OTHER;
 	sys_put_be24(timeout, buf);
 	return sx126x_hal_write_cmd(dev, SX126X_CMD_SET_TX, buf, 3);
 }
@@ -527,22 +571,34 @@ static int sx126x_set_stop_timer_on_preamble(const struct device *dev,
 static int sx126x_set_rx_duty_cycle(const struct device *dev,
 				    uint32_t rx_ms, uint32_t sleep_ms)
 {
+	struct sx126x_data *data = dev->data;
 	uint8_t buf[6];
 	int ret;
 
 	sys_put_be24(SX126X_MS_TO_TIMEOUT(rx_ms), &buf[0]);
 	sys_put_be24(SX126X_MS_TO_TIMEOUT(sleep_ms), &buf[3]);
 
+	/* The cycle starts from this mode, and a packet leaves the radio in the fallback mode */
+	ret = sx126x_ensure_standby(dev, SX126X_STANDBY_RC);
+	if (ret < 0) {
+		return ret;
+	}
+
 	ret = sx126x_set_stop_timer_on_preamble(dev, true);
 	if (ret < 0) {
 		return ret;
 	}
+
+	data->chip_mode = SX126X_CHIP_OTHER;
+	/* Not put to sleep by the driver, which still takes it to be awake */
+	data->slept = true;
 
 	return sx126x_hal_write_cmd(dev, SX126X_CMD_SET_RX_DUTY_CYCLE, buf, 6);
 }
 
 static int sx126x_set_rx(const struct device *dev, uint32_t timeout_ms)
 {
+	struct sx126x_data *data = dev->data;
 	uint32_t timeout;
 
 	if (timeout_ms == 0) {
@@ -553,6 +609,7 @@ static int sx126x_set_rx(const struct device *dev, uint32_t timeout_ms)
 
 	uint8_t buf[3];
 
+	data->chip_mode = SX126X_CHIP_OTHER;
 	sys_put_be24(timeout, buf);
 	return sx126x_hal_write_cmd(dev, SX126X_CMD_SET_RX, buf, 3);
 }
@@ -762,6 +819,17 @@ static int sx126x_chip_init(const struct device *dev)
 		return ret;
 	}
 
+	/*
+	 * Keep the crystal or TCXO running after a transmission, so that the next operation does
+	 * not wait for it to start. Unless kept awake, the radio is put to sleep or on its RC
+	 * oscillator right after.
+	 */
+	ret = sx126x_set_fallback_mode(dev, SX126X_FALLBACK_STANDBY_XOSC);
+	if (ret < 0) {
+		LOG_ERR("Set fallback mode failed: %d", ret);
+		return ret;
+	}
+
 	/* Configure IRQs on DIO1: TX done, RX done, timeout */
 	uint16_t irq_mask = SX126X_IRQ_TX_DONE | SX126X_IRQ_RX_DONE |
 			    SX126X_IRQ_RX_TX_TIMEOUT | SX126X_IRQ_CRC_ERR;
@@ -861,43 +929,91 @@ static int sx126x_reconnect_rf_gpios(const struct device *dev)
 }
 #endif /* CONFIG_PM_DEVICE */
 
-static int sx126x_set_sleep(const struct device *dev)
+static int sx126x_sleep(const struct device *dev)
 {
+	struct sx126x_data *data = dev->data;
 	uint8_t cfg = SX126X_SLEEP_WARM_START;
 	int ret;
 
-	if (!IS_ENABLED(CONFIG_LORA_SX126X_NATIVE_SLEEP)) {
-		sx126x_set_rf_path(dev, false, false);
+	sx126x_set_rf_path(dev, false, false);
+
+	/* BUSY is high in sleep mode: a command would wait for it in vain */
+	if (!data->awake) {
 		return 0;
+	}
+
+	if (!IS_ENABLED(CONFIG_LORA_SX126X_NATIVE_SLEEP)) {
+		/* The crystal or TCXO off, which the fallback mode leaves running */
+		ret = sx126x_ensure_standby(dev, SX126X_STANDBY_RC);
+		if (ret < 0) {
+			sx126x_forget_settings(data);
+			data->awake = false;
+		}
+
+		return ret;
+	}
+
+	/* It takes the command in standby only: a stop that failed has left it in an operation */
+	if (data->chip_mode == SX126X_CHIP_OTHER) {
+		(void)sx126x_set_standby(dev, SX126X_STANDBY_RC);
 	}
 
 	/* Disable DIO1 interrupt during sleep */
 	sx126x_hal_set_dio1_callback(dev, NULL);
 
-	sx126x_set_rf_path(dev, false, false);
+	/* If this fails too: waking a radio that is awake does no harm */
+	data->awake = false;
+	data->chip_mode = SX126X_CHIP_OTHER;
 
 	ret = sx126x_hal_write_cmd(dev, SX126X_CMD_SET_SLEEP, &cfg, 1);
 	if (ret < 0) {
-		sx126x_forget_settings(dev->data);
+		sx126x_forget_settings(data);
 	}
 
 	return ret;
 }
 
-static int sx126x_ensure_ready(const struct device *dev)
+/* Between operations kept awake: the crystal or TCXO running. A radio left asleep stays asleep. */
+static int sx126x_standby(const struct device *dev)
 {
-	const struct sx126x_hal_config *config = dev->config;
+	struct sx126x_data *data = dev->data;
 	int ret;
 
-	/* Re-enable DIO1 interrupt */
-	ret = sx126x_hal_set_dio1_callback(dev, lora_radio_irq);
-	if (ret < 0) {
-		return ret;
+	if (!data->awake) {
+		return sx126x_sleep(dev);
 	}
 
-	if (!IS_ENABLED(CONFIG_LORA_SX126X_NATIVE_SLEEP)) {
-		return 0;
+	sx126x_set_rf_path(dev, false, false);
+
+	ret = sx126x_ensure_standby(dev, SX126X_STANDBY_XOSC);
+	if (ret < 0) {
+		/* Wake it from scratch for the next operation */
+		sx126x_forget_settings(data);
+		data->awake = false;
 	}
+
+	return ret;
+}
+
+/* Set again what the chip lost while it was asleep */
+static int sx126x_restore_after_sleep(const struct device *dev)
+{
+	struct sx126x_data *data = dev->data;
+	int ret;
+
+	/* The base addresses are not retained in sleep mode (RM0461 4.6) */
+	ret = sx126x_set_buffer_base_address(dev, 0x00, 0x00);
+	data->slept = (ret < 0);
+
+	return ret;
+}
+
+/* Wake the chip up and get it ready for commands */
+static int sx126x_wake_chip(const struct device *dev)
+{
+	const struct sx126x_hal_config *config = dev->config;
+	struct sx126x_data *data = dev->data;
+	int ret;
 
 	/*
 	 * Wake the chip from sleep by sending GET_STATUS. The NSS edge
@@ -908,23 +1024,63 @@ static int sx126x_ensure_ready(const struct device *dev)
 	 */
 	ret = sx126x_hal_wakeup(dev);
 	if (ret < 0) {
-		sx126x_forget_settings(dev->data);
+		return ret;
+	}
+
+	data->chip_mode = SX126X_CHIP_STANDBY_RC;
+
+	ret = sx126x_restore_after_sleep(dev);
+	if (ret < 0) {
 		return ret;
 	}
 
 	/* Clear TCXO startup errors before starting a new radio operation. */
 	if (config->dio3_tcxo_enable) {
-		return sx126x_clear_device_errors(dev);
+		ret = sx126x_clear_device_errors(dev);
+		if (ret < 0) {
+			return ret;
+		}
 	}
 
-	return 0;
+	return data->common.keep_awake ? sx126x_set_standby(dev, SX126X_STANDBY_XOSC) : 0;
+}
+
+static int sx126x_wake(const struct device *dev, enum lora_radio_op op)
+{
+	struct sx126x_data *data = dev->data;
+	int ret;
+
+	ARG_UNUSED(op);
+
+	if (data->awake) {
+		/* Left off by the interrupt that ended the operation before this one */
+		sx126x_hal_dio1_irq_enable(dev);
+
+		return data->slept ? sx126x_restore_after_sleep(dev) : 0;
+	}
+
+	/* Re-enable DIO1 interrupt */
+	ret = sx126x_hal_set_dio1_callback(dev, lora_radio_irq);
+	if (ret < 0) {
+		return ret;
+	}
+
+	/* Set first: when waking it fails half way, there is a radio to put to sleep again */
+	data->awake = true;
+	data->slept = true;
+	ret = sx126x_wake_chip(dev);
+	if (ret < 0) {
+		sx126x_forget_settings(data);
+	}
+
+	return ret;
 }
 
 /* Take the radio out of the operation it is busy with */
 static int sx126x_stop(const struct device *dev, enum lora_radio_op op)
 {
 	struct sx126x_data *data = dev->data;
-	int ret;
+	int ret = 0;
 
 	/*
 	 * During duty cycle the BUSY pin stays asserted even in the
@@ -936,7 +1092,15 @@ static int sx126x_stop(const struct device *dev, enum lora_radio_op op)
 		sx126x_hal_wakeup(dev);
 	}
 
-	ret = sx126x_set_standby(dev, SX126X_STANDBY_RC);
+	/*
+	 * A radio kept awake does not pass through the other mode: it stops the TCXO, and the next
+	 * operation would wait for it to start again.
+	 */
+	if (data->chip_mode == SX126X_CHIP_OTHER) {
+		ret = sx126x_set_standby(dev, data->common.keep_awake ? SX126X_STANDBY_XOSC
+								      : SX126X_STANDBY_RC);
+	}
+
 	if (ret < 0) {
 		sx126x_forget_settings(data);
 		return ret;
@@ -1006,6 +1170,11 @@ static int sx126x_get_and_clear_irq(const struct device *dev, uint32_t *irq)
 	ret = sx126x_clear_irq_status(dev, irq_status);
 	if (ret < 0) {
 		goto failed;
+	}
+
+	/* The fallback mode */
+	if ((irq_status & SX126X_IRQ_TX_DONE) != 0U && data->chip_mode == SX126X_CHIP_OTHER) {
+		data->chip_mode = SX126X_CHIP_STANDBY_XOSC;
 	}
 
 	*irq = irq_status;
@@ -1293,14 +1462,8 @@ static int sx126x_start_cw(const struct device *dev, uint32_t frequency, int8_t 
 	sx126x_set_rf_path(dev, true, true);
 
 	/* Start CW transmission */
+	data->chip_mode = SX126X_CHIP_OTHER;
 	return sx126x_hal_write_cmd(dev, SX126X_CMD_SET_TX_CONTINUOUS_WAVE, NULL, 0);
-}
-
-static int sx126x_wake(const struct device *dev, enum lora_radio_op op)
-{
-	ARG_UNUSED(op);
-
-	return sx126x_ensure_ready(dev);
 }
 
 static const struct lora_radio_ops sx126x_radio_ops = {
@@ -1309,7 +1472,8 @@ static const struct lora_radio_ops sx126x_radio_ops = {
 	.irq_timeout = SX126X_IRQ_RX_TX_TIMEOUT,
 	.sleeps = IS_ENABLED(CONFIG_LORA_SX126X_NATIVE_SLEEP),
 	.wake = sx126x_wake,
-	.sleep = sx126x_set_sleep,
+	.sleep = sx126x_sleep,
+	.standby = sx126x_standby,
 	.stop = sx126x_stop,
 	.irq_get = sx126x_get_and_clear_irq,
 	.irq_rearm = sx126x_hal_dio1_irq_enable,
@@ -1338,6 +1502,7 @@ static DEVICE_API(lora, sx126x_lora_api) = {
 	.airtime = lora_radio_airtime,
 	.test_cw = lora_radio_test_cw,
 	.rssi = lora_radio_rssi,
+	.keep_awake = lora_radio_keep_awake,
 };
 
 #ifdef CONFIG_PM_DEVICE
@@ -1358,6 +1523,7 @@ static int sx126x_pm_action(const struct device *dev,
 
 static int sx126x_init(const struct device *dev)
 {
+	struct sx126x_data *data = dev->data;
 	int ret;
 
 	/* Initialize data structures */
@@ -1384,6 +1550,8 @@ static int sx126x_init(const struct device *dev)
 		return ret;
 	}
 
+	data->awake = true;
+
 	/*
 	 * Place the radio into sleep mode upon boot.
 	 * The required lora_config call before transmission or reception
@@ -1391,7 +1559,7 @@ static int sx126x_init(const struct device *dev)
 	 * mode upon TX or RX completion.
 	 */
 	if (IS_ENABLED(CONFIG_LORA_SX126X_NATIVE_SLEEP)) {
-		ret = sx126x_set_sleep(dev);
+		ret = sx126x_sleep(dev);
 		if (ret < 0) {
 			LOG_ERR("Initial sleep failed: %d", ret);
 			return ret;

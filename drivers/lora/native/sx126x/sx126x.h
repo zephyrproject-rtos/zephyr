@@ -13,6 +13,15 @@
 #include "sx126x_hal.h"
 #include "sx126x_regs.h"
 
+/* Standby mode the chip is known to be in */
+enum sx126x_chip_mode {
+	/* Receiving, sending, asleep, or not known */
+	SX126X_CHIP_OTHER = 0,
+	SX126X_CHIP_STANDBY_RC,
+	/* The crystal or TCXO running */
+	SX126X_CHIP_STANDBY_XOSC,
+};
+
 /* Settings the chip keeps, asleep too, and that are only written when they change */
 enum sx126x_setting {
 	SX126X_SETTING_PACKET_TYPE,
@@ -41,6 +50,14 @@ struct sx126x_data {
 
 	struct sx126x_hal_data hal;
 
+	/* Woken since it was last put to sleep */
+	bool awake;
+	/*
+	 * It has lost what it does not retain in sleep mode: until a wake-up is complete, and
+	 * after a duty cycle, in which it sleeps by itself
+	 */
+	bool slept;
+	enum sx126x_chip_mode chip_mode;
 	struct sx126x_setting_value settings[SX126X_SETTING_COUNT];
 
 	/* Current configuration */

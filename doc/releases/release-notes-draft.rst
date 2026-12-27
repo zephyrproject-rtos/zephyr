@@ -128,9 +128,12 @@ Libraries / Subsystems
     :c:member:`lora_modem_config_gfsk.tx_fill_cb` and
     :c:member:`lora_modem_config_gfsk.rx_drain_cb`. The native SX127x driver supports both.
   * :c:func:`lora_keep_awake` keeps the radio in standby between operations, so that the next
-    one starts without the start-up time of its oscillator. The native SX127x driver supports
-    it, and wakes a sleeping radio for a configuration only to calibrate its receiver: the
-    first time, and when the frequency is more than 10 MHz away from the last calibration.
+    one starts without the start-up time of its oscillator. The native SX127x and SX126x drivers
+    support it. The SX127x driver wakes a sleeping radio for a configuration only to calibrate
+    its receiver: the first time, and when the frequency is more than 10 MHz away from the last
+    calibration. The SX126x driver calibrates at each LoRa configuration, and at a GFSK
+    configuration for another band or after LoRa. The oscillator stops for this and starts again,
+    also when the radio is kept awake.
   * A GFSK configuration can set the length and tolerance of the preamble detector, through
     :c:member:`lora_modem_config_gfsk.preamble_detect_len` and
     :c:member:`lora_modem_config_gfsk.preamble_detect_tol`. The native SX127x driver takes

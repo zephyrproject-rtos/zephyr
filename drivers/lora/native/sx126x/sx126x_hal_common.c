@@ -159,17 +159,17 @@ int sx126x_hal_write_cmd(const struct device *dev, uint8_t opcode,
 	ret = spi_transfer(&config->spi, hdr, sizeof(hdr), (uint8_t *)data, len, false);
 	if (ret < 0) {
 		LOG_ERR("SPI write failed: %d", ret);
-		return ret;
 	}
 
-	if (opcode != SX126X_CMD_SET_SLEEP) {
-		ret = sx126x_hal_wait_busy(dev, SX126X_BUSY_DEFAULT_TIMEOUT);
-	} else {
+	if (opcode == SX126X_CMD_SET_SLEEP) {
 		/*
 		 * The chip needs time to fully enter sleep mode before the
-		 * next NSS falling edge can wake it up reliably.
+		 * next NSS falling edge can wake it up reliably. It may have
+		 * got the command even if the transfer is reported to fail.
 		 */
 		k_busy_wait(500);
+	} else if (ret == 0) {
+		ret = sx126x_hal_wait_busy(dev, SX126X_BUSY_DEFAULT_TIMEOUT);
 	}
 
 	return ret;
