@@ -963,11 +963,11 @@ ZTEST(sx126x_emul, test_rx_noise)
 		}
 
 		wait_irq(IRQ_RX_DONE);
-		/* The noise starts within the two bytes the carrier may take to go on */
+		/* The noise starts within the two bytes, or ticks, the carrier may take to go on */
 		zassert_between_inclusive(dio1_rise_ns - start,
 					  (int64_t)(HEADER_LEN + len) * byte_ns(),
-					  (int64_t)(HEADER_LEN + len + 2U) * byte_ns() +
-						  2 * TICK_NS);
+					  (int64_t)(HEADER_LEN + len) * byte_ns() +
+						  MAX(2 * byte_ns(), 2 * TICK_NS) + 2 * TICK_NS);
 		buffer_read(0U, readback, len);
 		zassert_mem_equal(readback, payload, 30U);
 		zassert_true(memcmp(&readback[30], &payload[30], len - 30U) != 0);

@@ -201,10 +201,11 @@ void sx126x_emul_set_tx_callback(const struct emul *target, sx126x_emul_tx_cb_t 
  *
  * The bytes are queued and played at @p bitrate, starting now or, if earlier bytes of the
  * same source with the same frequency and bit rate are still being played, right after them.
- * While bytes are played, and for two more byte times, the carrier is present: the
- * instantaneous RSSI is @p rssi_dbm when the chip is tuned within 5 kHz of @p freq_hz. A byte
- * is demodulated only if, when it ends, the chip is in GFSK reception mode, tuned within 5 kHz
- * of @p freq_hz and set to the same bit rate. Bytes arriving otherwise are lost.
+ * While bytes are played, and for two more byte times or kernel ticks, whichever is longer, the
+ * carrier is present: the instantaneous RSSI is @p rssi_dbm when the chip is tuned within 5 kHz
+ * of @p freq_hz. A byte is demodulated only if, when it ends, the chip is in GFSK reception mode,
+ * tuned within 5 kHz of @p freq_hz and set to the same bit rate. Bytes arriving otherwise are
+ * lost.
  *
  * Carriers of different sources overlapping in time on the channel the chip is tuned to
  * collide: during the overlap the chip demodulates noise in place of the bytes of the carrier
@@ -243,9 +244,9 @@ void sx126x_emul_set_noise_floor(const struct emul *target, int16_t dbm);
  *
  * Past the sync word, the chip does not know that a carrier is gone: it takes noise for the rest
  * of the packet, or for the length of one. The noise starts when the carrier is no longer
- * present, two byte times after its last byte. The default is true. False makes the receiver wait
- * for the next bytes instead, for a back-end that cannot give the bytes of a carrier in time. A
- * reset does not change it.
+ * present, two byte times or kernel ticks after its last byte, whichever is longer. The default
+ * is true. False makes the receiver wait for the next bytes instead, for a back-end that cannot
+ * give the bytes of a carrier in time. A reset does not change it.
  *
  * @param target Emulator instance.
  * @param enable True to demodulate noise.

@@ -46,8 +46,12 @@ LOG_MODULE_REGISTER(sx126x_emul, CONFIG_LORA_SX126X_EMUL_LOG_LEVEL);
 #define SX126X_CARRIER_COUNT  4U
 /* Bytes queued per carrier */
 #define SX126X_CARRIER_SIZE   1024U
-/* Byte times a carrier stays present after its last byte, for the RSSI */
-#define SX126X_CARRIER_HOLD   2
+/*
+ * Byte times a carrier stays present after its last byte, for the RSSI, and ticks at least: another
+ * emulator gives the bytes it sends on ticks, which can be further apart than the bytes on air
+ */
+#define SX126X_CARRIER_HOLD       2
+#define SX126X_CARRIER_HOLD_TICKS 2
 /* Transmitted bytes waiting to be handed to the TX callback */
 #define SX126X_TX_CHUNK_COUNT 8U
 #define SX126X_TX_CHUNK_SIZE  64U
@@ -1114,7 +1118,9 @@ static void carrier_slot(struct sx126x_emul_data *data, struct sx126x_emul_carri
 	c->head = (c->head + 1U) % SX126X_CARRIER_SIZE;
 	c->count--;
 	if (c->count == 0U) {
-		c->hold_ns = c->next_ns + SX126X_CARRIER_HOLD * c->byte_ns;
+		int64_t hold_ns = k_ticks_to_ns_ceil64(SX126X_CARRIER_HOLD_TICKS);
+
+		c->hold_ns = c->next_ns + MAX(SX126X_CARRIER_HOLD * c->byte_ns, hold_ns);
 	}
 	c->next_ns += c->byte_ns;
 
