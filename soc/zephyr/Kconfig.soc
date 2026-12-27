@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+config SOC_FAMILY_ZVISOR
+	bool
+
+config SOC_FAMILY
+	default "zvisor" if SOC_FAMILY_ZVISOR
+
+rsource "*/Kconfig.soc"
