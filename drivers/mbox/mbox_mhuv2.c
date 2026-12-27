@@ -560,7 +560,7 @@ static struct mhuv2_data mhuv2_data_##n = {                                     
 };                                                                              \
 										\
 DEVICE_DT_INST_DEFINE(n,							\
-		      &mhuv2_init,						\
+		      mhuv2_init,						\
 		      NULL,							\
 		      &mhuv2_data_##n,						\
 		      &mhuv2_cfg_##n,						\
