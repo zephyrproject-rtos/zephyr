@@ -103,6 +103,13 @@
 	status = "okay";
 };
 
+/* Random numbers. The RNG runs from the PLL by default, which the board leaves off. */
+&rng {
+	clocks = <&rcc STM32_CLOCK(AHB3, 18)>,
+		 <&rcc STM32_SRC_MSI RNG_SEL(3)>;
+	status = "okay";
+};
+
 &rcc {
 	clocks = <&clk_msi>;
 	clock-frequency = <DT_FREQ_M(48)>;
