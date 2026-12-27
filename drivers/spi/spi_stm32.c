@@ -1560,7 +1560,13 @@ static int spi_stm32_configure(const struct device *dev,
 	const int shift = (scaler[0] == STM32_SPI_BAUD_RATE_PRESCALER_2) ? 1 : 0;
 
 #ifndef CONFIG_SPI_RTIO
-	if (spi_context_configured(&data->ctx, config)) {
+	/*
+	 * A low-power mode can reset the registers, such as Stop 2 on the STM32WL: a controller
+	 * is then no longer in controller mode, and is configured again.
+	 */
+	if (spi_context_configured(&data->ctx, config) &&
+	    ((SPI_OP_MODE_GET(config->operation) != SPI_OP_MODE_CONTROLLER) ||
+	     (LL_SPI_GetMode(spi) == LL_SPI_MODE_MASTER))) {
 		spi_stm32_set_transfer_direction(dev, config, write, read);
 		return 0;
 	}
