@@ -177,17 +177,9 @@ static int adc_xec_channel_setup(const struct device *dev,
 
 static bool adc_xec_validate_buffer_size(const struct adc_sequence *sequence)
 {
-	int chan_count = 0;
 	size_t buff_need;
-	uint32_t chan_mask;
 
-	for (chan_mask = 0x80; chan_mask != 0; chan_mask >>= 1) {
-		if (chan_mask & sequence->channels) {
-			chan_count++;
-		}
-	}
-
-	buff_need = chan_count * sizeof(uint16_t);
+	buff_need = POPCOUNT(sequence->channels) * sizeof(uint16_t);
 
 	if (sequence->options) {
 		buff_need *= 1 + sequence->options->extra_samplings;
