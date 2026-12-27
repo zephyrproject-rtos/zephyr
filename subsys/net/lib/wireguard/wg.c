@@ -92,13 +92,9 @@ static int wg_work_reschedule(struct k_work_delayable *dwork, k_timeout_t delay)
 
 NET_PKT_SLAB_DEFINE(decrypted_pkts, WG_BUF_COUNT);
 
-#if defined(CONFIG_NET_BUF_FIXED_DATA_SIZE)
+/* Always fixed size: each buffer must hold a whole WireGuard message */
 NET_BUF_POOL_FIXED_DEFINE(msg_pool, WG_BUF_COUNT,
 			  WG_MAX_BUF_SIZE, 0, NULL);
-#else
-NET_BUF_POOL_VAR_DEFINE(msg_pool, WG_BUF_COUNT,
-			WG_MAX_BUF_SIZE, 0, NULL);
-#endif
 
 static const uint8_t zero_key[WG_PUBLIC_KEY_LEN];
 
