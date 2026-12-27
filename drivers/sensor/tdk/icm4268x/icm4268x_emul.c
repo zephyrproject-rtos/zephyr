@@ -434,4 +434,6 @@ static const struct emul_sensor_driver_api icm4268x_emul_sensor_driver_api = {
 	};                                                                                         \
 	ICM4268X_EMUL_DEFINE(n, icm4268x_emul_spi_api)
 
-DT_INST_FOREACH_STATUS_OKAY(ICM4268X_EMUL_SPI)
+#define ICM4268X_EMUL_INIT(n) IF_ENABLED(DT_INST_ON_BUS(n, spi), (ICM4268X_EMUL_SPI(n)))
+
+DT_INST_FOREACH_STATUS_OKAY(ICM4268X_EMUL_INIT)
