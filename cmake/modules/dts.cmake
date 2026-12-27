@@ -116,6 +116,8 @@ set(DEVICETREE_BINDINGS_USED    ${PROJECT_BINARY_DIR}/dts_bindings_used.txt)
 # Generated build system internals.
 set(DTS_POST_CPP                ${PROJECT_BINARY_DIR}/zephyr.dts.pre)
 set(DTS_DEPS                    ${PROJECT_BINARY_DIR}/zephyr.dts.d)
+# The devicetrees of the ZVisor virtual machines, if there are any.
+set(ZVISOR_DTS_DIR              ${PROJECT_BINARY_DIR}/zvisor)
 
 # This generates DT information needed by the Kconfig APIs.
 set(GEN_DRIVER_KCONFIG_SCRIPT   ${DT_SCRIPTS}/gen_driver_kconfig_dts.py)
@@ -327,6 +329,7 @@ function(dts_edt_pickle)
     --workspace-dir ${gen_edt_workspace_dir}
     --dts-out ${ZEPHYR_DTS}.new # for debugging and dtc
     --edt-pickle-out ${EDT_PICKLE}.new
+    --zvisor-out ${ZVISOR_DTS_DIR}
     ${EXTRA_GEN_EDT_ARGS}
   )
 
@@ -338,6 +341,17 @@ function(dts_edt_pickle)
   file(COPY_FILE ${ZEPHYR_DTS}.new ${ZEPHYR_DTS} ONLY_IF_DIFFERENT)
   file(COPY_FILE ${EDT_PICKLE}.new ${EDT_PICKLE} ONLY_IF_DIFFERENT)
   file(REMOVE ${ZEPHYR_DTS}.new ${EDT_PICKLE}.new)
+  if(EXISTS ${ZVISOR_DTS_DIR}/zvisor_vms.inc)
+    file(STRINGS ${ZVISOR_DTS_DIR}/bindings.txt zvisor_bindings)
+    set_property(DIRECTORY APPEND PROPERTY
+      CMAKE_CONFIGURE_DEPENDS
+      ${zvisor_bindings}
+      ${ZEPHYR_BASE}/scripts/zvisor/dts/extract.py
+      ${ZEPHYR_BASE}/scripts/zvisor/dts/generate.py
+      ${ZEPHYR_BASE}/scripts/zvisor/dts/split.py
+      ${ZEPHYR_BASE}/scripts/zvisor/dts/validate.py
+    )
+  endif()
   message(STATUS "Generated zephyr.dts: ${ZEPHYR_DTS}")
   message(STATUS "Generated pickled edt: ${EDT_PICKLE}")
 endfunction()

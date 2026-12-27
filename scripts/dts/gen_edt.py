@@ -23,7 +23,9 @@
 import argparse
 import os
 import pickle
+import re
 import sys
+from pathlib import Path
 from typing import NoReturn
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'python-devicetree', 'src'))
@@ -54,6 +56,11 @@ def main():
             vendor_prefixes=vendor_prefixes,
             warn_bus_mismatch=args.warn_bus_mismatch,
         )
+        if args.zvisor_out:
+            if "zephyr,zvisor" in edt.compat2nodes:
+                edt = split_zvisor(edt, args.zvisor_out)
+            elif args.zvisor_out.is_dir():
+                clean_zvisor_out(args.zvisor_out)
     except edtlib.EDTError as e:
         sys.exit(f"devicetree error: {e}")
 
@@ -62,6 +69,27 @@ def main():
         print(edt.dts_source, file=f)
 
     write_pickled_edt(edt, args.edt_pickle_out)
+
+
+def clean_zvisor_out(out_dir: Path) -> None:
+    for name in ("zvisor_vms.inc", "fingerprints.txt", "bindings.txt"):
+        (out_dir / name).unlink(missing_ok=True)
+    for path in out_dir.glob("vm*.dts"):
+        if re.fullmatch(r"vm\d+\.dts", path.name):
+            path.unlink()
+
+
+def split_zvisor(edt: edtlib.EDT, out_dir: Path) -> edtlib.EDT:
+    # Moves the virtual machines of ZVisor out of the devicetree of the host
+
+    sys.path.insert(0, str(Path(__file__).parents[1]))
+    from zvisor.dts import split
+    from zvisor.dts.validate import ZvisorError
+
+    try:
+        return split.split(edt, out_dir)
+    except ZvisorError as e:
+        sys.exit(f"devicetree error: {e}")
 
 
 def parse_args() -> argparse.Namespace:
@@ -109,6 +137,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="warn when devicetree nodes are on buses that "
         "don't match available binding expectations",
+    )
+    parser.add_argument(
+        "--zvisor-out",
+        type=Path,
+        help="directory for the devicetrees of ZVisor virtual machines, if there are any",
     )
 
     return parser.parse_args()

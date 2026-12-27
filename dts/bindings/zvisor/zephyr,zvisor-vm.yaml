@@ -1,0 +1,93 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  ZVisor virtual machine.
+
+  The child nodes are the hardware that the guest sees. They have the same
+  compatibles, bindings and properties as in any other Zephyr devicetree, and
+  become the devicetree of the guest. The zephyr,zvisor-* properties map them to
+  the hardware of the host, or to an emulation. Every enabled node with
+  registers has to be in one of them, or below a node that is.
+
+  A child node named config holds the properties of the /chosen node of the
+  guest, as phandles. zephyr,sram is required there, and has to be one of the
+  private memory nodes in zephyr,zvisor-memory.
+
+  Only ZVisor and the guest see the child nodes. They are not part of the
+  devicetree that the other code of the host uses.
+
+compatible: "zephyr,zvisor-vm"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+    min-len: 1
+    max-len: 1
+    description: Identifier of the virtual machine
+
+  "#address-cells":
+    enum: [1, 2]
+    required: true
+
+  "#size-cells":
+    enum: [1, 2]
+    required: true
+
+  interrupt-parent:
+    dependency-mode: child-ignore
+
+  zephyr,zvisor-vcpus:
+    type: phandles
+    required: true
+    dependency-mode: child-ignore
+    description: |
+      Pairs of <&guest_cpu &host_cpu>. Each physical CPU can be assigned to at
+      most one virtual CPU. The CPU on which the host boots may be assigned to
+      a virtual CPU, in which case host threads share that physical CPU with it.
+
+  zephyr,zvisor-boot-cpu:
+    type: int
+    default: 0
+    description: |
+      CPU that starts with the virtual machine, as the reg value of its node in
+      the guest.
+
+  zephyr,zvisor-memory:
+    type: phandles
+    required: true
+    dependency-mode: child-ignore
+    description: |
+      Pairs of <&guest_memory &host_memory> for the private RAM of the virtual
+      machine. Each host_memory is a node of /reserved-memory whose reg entries
+      are at least as large in total; multiple reg entries are mapped
+      consecutively to back one guest region. Private memory cannot overlap
+      with host RAM, other virtual machines or shared memory, and is cleared
+      when the virtual machine is reset.
+
+  zephyr,zvisor-shared-memory:
+    type: phandles
+    dependency-mode: child-ignore
+    description: |
+      Pairs of <&guest_memory &host_memory> for memory shared between virtual
+      machines or with the host. Multiple virtual machines can map the same
+      /reserved-memory node with the exact same physical slices (partial
+      overlaps are rejected), and its contents are kept across resets.
+
+  zephyr,zvisor-passthrough:
+    type: phandles
+    dependency-mode: child-ignore
+    description: |
+      Pairs of <&guest_device &host_device>, to assign devices of the host. The
+      host node has to be disabled. The registers of a device can be at another
+      address in the guest, and its interrupts can have other numbers.
+
+  zephyr,zvisor-virtual:
+    type: phandles
+    dependency-mode: child-ignore
+    description: |
+      Virtual devices with emulated MMIO registers (such as the interrupt
+      controller). Architecture facilities without MMIO registers need no
+      mapping.
