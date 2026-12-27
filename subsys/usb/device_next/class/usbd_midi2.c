@@ -346,7 +346,7 @@ static int usbd_midi_class_init(struct usbd_class_data *const class_data)
 	for (size_t i = 0; i < ARRAY_SIZE(desc->grptrm_blocks); i++) {
 		struct usbd_desc_node *name = config->grptrm_names[i];
 
-		if (name == NULL || desc->grptrm_blocks[i].iBlockItem != 0U) {
+		if (name == NULL) {
 			continue;
 		}
 
