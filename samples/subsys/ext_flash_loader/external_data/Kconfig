@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Filip Stojanovic <filipembedded@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "External data sample"
+
+config APP_EXT_DATA_WORDS
+	int "Number of 32-bit words in the external flash"
+	range 1 4096
+	default 1024
+	help
+	  Size of the table that the application places in the external flash.
+	  The maximum is the limit of the LISTIFY() macro that fills it.
+
+source "Kconfig.zephyr"
