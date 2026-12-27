@@ -272,7 +272,7 @@ static struct it8xxx2_kbd_data it8xxx2_kbd_data_0;
 
 PM_DEVICE_DT_INST_DEFINE(0, input_kbd_matrix_pm_action);
 
-DEVICE_DT_INST_DEFINE(0, &it8xxx2_kbd_init, PM_DEVICE_DT_INST_GET(0),
+DEVICE_DT_INST_DEFINE(0, it8xxx2_kbd_init, PM_DEVICE_DT_INST_GET(0),
 		      &it8xxx2_kbd_data_0, &it8xxx2_kbd_cfg_0,
 		      POST_KERNEL, CONFIG_INPUT_INIT_PRIORITY, NULL);
 

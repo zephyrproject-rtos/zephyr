@@ -219,7 +219,7 @@ static const struct input_kbd_matrix_api kbd_it8801_api = {
 		.reg_ksiier = DT_INST_REG_ADDR_BY_IDX(inst, 3),                                    \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &kbd_it8801_init, PM_DEVICE_DT_INST_GET(inst),                 \
+	DEVICE_DT_INST_DEFINE(inst, kbd_it8801_init, PM_DEVICE_DT_INST_GET(inst),                  \
 			      &kbd_it8801_data_##inst, &kbd_it8801_cfg_##inst, POST_KERNEL,        \
 			      CONFIG_MFD_INIT_PRIORITY, NULL);                                     \
 
