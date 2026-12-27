@@ -1025,5 +1025,52 @@ ZTEST(mem_protect_domain, test_mem_part_remove_error_zerosize)
 		0, "should fail to remove memory partition");
 }
 
+/**
+ * @brief Test that a zero sized partition does not match a free slot
+ *
+ * @details
+ * A free slot of a domain has a size of zero and keeps the start address of
+ * the partition it held. Removing a zero sized partition with that start
+ * address must not take the free slot for a match.
+ *
+ * Test steps:
+ * - Remove ro_part from the domain, which leaves a free slot.
+ * - Try to remove a zero sized partition that starts where ro_part does.
+ * - Add ro_part back.
+ *
+ * Expected result:
+ * - The second removal returns -ENOENT and leaves the number of partitions
+ *   of the domain unchanged.
+ *
+ * @ingroup kernel_memprotect_tests
+ *
+ * @see k_mem_domain_remove_partition()
+ */
+ZTEST(mem_protect_domain, test_mem_part_remove_zerosize_free_slot)
+{
+	struct k_mem_partition zerosize_part = {
+		.start = ro_part.start,
+		.size = 0U,
+		.attr = ro_part.attr,
+	};
+	uint8_t num_partitions;
+	int ret;
+
+	set_fault_valid(false);
+
+	zassert_equal(k_mem_domain_remove_partition(&test_domain, &ro_part), 0,
+		      "failed to remove memory partition");
+
+	num_partitions = test_domain.num_partitions;
+	ret = k_mem_domain_remove_partition(&test_domain, &zerosize_part);
+	num_partitions -= test_domain.num_partitions;
+
+	zassert_equal(k_mem_domain_add_partition(&test_domain, &ro_part), 0,
+		      "failed to add memory partition");
+
+	zassert_equal(ret, -ENOENT, "removing a zero sized partition returned %d", ret);
+	zassert_equal(num_partitions, 0U, "failed removal changed the number of partitions");
+}
+
 ZTEST_SUITE(mem_protect_domain, NULL, test_mem_domain_setup, NULL,
 		NULL, test_mem_domain_teardown);
