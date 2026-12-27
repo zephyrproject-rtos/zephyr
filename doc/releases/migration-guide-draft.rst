@@ -502,6 +502,23 @@ Clock control
                       <&rcc STM32_SRC_PLL3_Q SPI23_SEL(1)>;
      };
 
+* The crystal load capacitance of Bouffalo Lab SoCs is now set with the ``capcode-in`` and
+  ``capcode-out`` properties of the ``clk_crystal`` node (:dtcompatible:`bflb,crystal`). They
+  replace the ``xtal-capcode-in`` and ``xtal-capcode-out`` properties of the
+  :dtcompatible:`bflb,wifi6` node, and apply whether or not Wi-Fi is enabled. For example:
+
+  .. code-block:: devicetree
+
+     &clk_crystal {
+             capcode-in = <36>;
+             capcode-out = <36>;
+     };
+
+  The previous defaults, 36 on BL61x and BL616CL and 50 on BL60x with Wi-Fi enabled, are no longer
+  applied. When the properties are absent, BL61x and BL616CL use the default of the RF library once
+  the radio starts, and the other SoCs keep the reset value. Boards that relied on the previous
+  defaults should check their crystal frequency offset and set both properties if needed.
+
 Comparator
 ==========
 
@@ -1482,6 +1499,20 @@ Wi-Fi
   it lose 6 GHz scanning and association. Out-of-tree Wi-Fi drivers must select the
   ``CONFIG_WIFI_HAS_*`` symbols for every band their hardware supports.
 
+* The ``wifi0`` node of the Bouffalo Lab BL60x, BL61x and BL616CL SoCs is no longer part of the
+  base SoC devicetree. Out-of-tree boards that use it must include a snippet that provides it,
+  after the SoC file: :file:`bl60x_wifi.dtsi`, :file:`bl61x_wifi.dtsi` or
+  :file:`bl616cl_wifi.dtsi` for Wi-Fi alone, or the variant that also reserves the Bluetooth
+  exchange memory, such as :file:`bl61x_em_32kb_wifi.dtsi`, for Wi-Fi and Bluetooth. Boards that
+  already include one of the latter need no change.
+
+* The RF configuration of Bouffalo Lab SoCs moved to the new ``wireless_frontend`` node
+  (:dtcompatible:`bflb,radio`), which is shared by Wi-Fi, Bluetooth and IEEE 802.15.4.
+  Out-of-tree boards must move the ``tcal-*`` and ``tcap-*`` properties from the
+  :dtcompatible:`bflb,wifi6` node, and the ``pwr-offset-bz`` property from the
+  :dtcompatible:`bflb,bt-hci` or :dtcompatible:`bflb,ieee802154` node, to
+  ``&wireless_frontend``.
+
 .. zephyr-keep-sorted-stop
 
 Bluetooth
@@ -1548,6 +1579,13 @@ Bluetooth HCI
 
 * In out-of-tree HCI drivers, replace ``select BT_SYSTEM_WORKQUEUE_COOP`` with
   ``select SYSTEM_WORKQUEUE_COOP_REQUIRED`` to keep the system workqueue at a cooperative priority.
+
+* The Bouffalo Lab HCI driver (:dtcompatible:`bflb,bt-hci`) no longer adds 8192 bytes to the
+  system heap, and ``CONFIG_HEAP_MEM_POOL_ADD_SIZE_BFLB_BT`` has been removed. The controller
+  allocates from its own heap, sized by :kconfig:option:`CONFIG_BFLB_SHIM_HEAP_SIZE`. Applications
+  that use :c:func:`k_malloc` or other system heap allocations must set
+  :kconfig:option:`CONFIG_HEAP_MEM_POOL_SIZE` to the size they need. Values below 8192 are no
+  longer raised to 8192 when Bluetooth is enabled.
 
 Bluetooth Host
 ==============
