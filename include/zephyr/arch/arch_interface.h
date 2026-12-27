@@ -468,7 +468,9 @@ unsigned int arch_irq_get_active(void);
  * @param parameter ISR parameter
  * @param flags Arch-specific IRQ configuration flag
  *
- * @return The vector assigned to this interrupt
+ * @return The vector assigned to this interrupt, or a negative errno value
+ *         on failure
+ * @retval -EINVAL @p irq is not a valid interrupt line
  */
 int arch_irq_connect_dynamic(unsigned int irq, unsigned int priority,
 			     void (*routine)(const void *parameter),

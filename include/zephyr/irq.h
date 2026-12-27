@@ -61,7 +61,9 @@ extern "C" {
  * @param parameter ISR parameter
  * @param flags Arch-specific IRQ configuration flags
  *
- * @return The vector assigned to this interrupt
+ * @return The vector assigned to this interrupt, or a negative errno value
+ *         on failure
+ * @retval -EINVAL @p irq is not a valid interrupt line
  */
 static inline int
 irq_connect_dynamic(unsigned int irq, unsigned int priority,
