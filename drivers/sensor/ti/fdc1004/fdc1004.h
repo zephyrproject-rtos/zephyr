@@ -68,9 +68,7 @@
 #define FDC1004_MEAS_CHB_CAPDAC    4   /* CHB value for single-ended mode */
 
 /* Physical constants */
-/* Full-scale range: ±15 pF (2^23 raw counts = 15 pF); 96.875 pF CAPDAC range */
-#define FDC1004_FULL_SCALE_PF      15
-/* CAPDAC step size in nano-picofarads (3.125 pF = 3125000 nPF) */
+/* CAPDAC step size in millionths of a picofarad (3.125 pF) */
 #define FDC1004_CAPDAC_STEP_NPF    3125000LL
 
 /* Sensor channels */
