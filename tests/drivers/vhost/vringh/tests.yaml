@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025 TOKITA Hiroshi
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  drivers.vhost.vringh:
+    tags:
+      - drivers
+      - vhost
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+      - qemu_cortex_a53
+    integration_platforms:
+      - native_sim
