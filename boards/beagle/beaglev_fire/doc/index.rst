@@ -82,7 +82,7 @@ and load the binary:
 
    set arch riscv:rv64
    set mem inaccessible-by-default off
-   file <path_to_zehyr.elf>
+   file <path_to_zephyr.elf>
    target extended-remote localhost:3333
    load
    break main
@@ -90,7 +90,15 @@ and load the binary:
 
 Flashing
 ========
-When using the PolarFire `Hart Software Services <https://github.com/polarfire-soc/hart-software-services>`_ along with Zephyr, you need to use the `hss-payload-generator <https://github.com/polarfire-soc/hart-software-services/tree/master/tools/hss-payload-generator>`_ tool to generate an image that HSS can boot.
+
+To boot Zephyr with PolarFire `Hart Software Services
+<https://github.com/polarfire-soc/hart-software-services>`_
+(HSS), use `hss-payload-generator
+<https://github.com/polarfire-soc/hart-software-services/tree/master/tools/hss-payload-generator>`_
+to package the Zephyr ELF file into an HSS boot image.
+
+Save the following configuration as ``config.yaml``, replacing ``<path_to_zephyr.elf>`` with
+the path to your Zephyr ELF file.
 
 .. code-block:: yaml
 
@@ -108,7 +116,21 @@ When using the PolarFire `Hart Software Services <https://github.com/polarfire-s
       priv-mode: prv_m  # Start in Machine mode
       skip-opensbi: true  # Boot directly without OpenSBI
 
-After generating the image, you can flash it to the board by restarting a board that's connected over USB and UART, interrupting the HSS boot process with a key press, and then running the ``mmc`` and ``usbdmsc`` commands:
+On a 64-bit Linux host with ``hss-payload-generator`` on your ``PATH``, generate
+the boot image and inspect its contents:
+
+.. code-block:: bash
+
+   hss-payload-generator -c config.yaml payload.bin
+   hss-payload-generator -d payload.bin
+
+Verify that ``entryPoint[0]`` matches the address specified for ``u54_1`` in
+``config.yaml``. If it shows ``0xffffffff`` instead of ``0x1000000000``, do not
+flash the image. This can happen when the generator parses addresses with a
+32-bit ``unsigned long`` on Windows.
+
+Connect the board over USB and UART and restart it. Interrupt the HSS boot
+process with a key press and run the ``mmc`` and ``usbdmsc`` commands:
 
 .. code-block:: bash
 
@@ -128,8 +150,16 @@ After generating the image, you can flash it to the board by restarting a board 
   USB Host connected. Waiting for disconnect... (CTRL-C to quit)
   / 0 bytes written, 219136 bytes read
 
-This will cause the board to appear as a USB mass storage device. You can then then flash the image with ``dd`` or other tools like `BalenaEtcher <https://www.balena.io/etcher/>`_:
+The board appears as a USB mass storage device. On Linux, use
+``lsblk -o NAME,SIZE,PARTTYPE`` to identify the board and its partitions.
+For GPT boot, HSS looks for partition type
+``21686148-6449-6e6f-744e-656564454649``. Confirm the target against the
+board's partition layout and back up its contents before proceeding.
+
+Replace ``/dev/sdXD`` with the device path of the board's HSS boot partition.
+The following command overwrites data on the selected partition and requires
+write access to it.
 
 .. code-block:: bash
 
-  dd if=<path_to_zephyr.elf> of=/dev/sdXD bs=4M status=progress oflag=sync
+   dd if=payload.bin of=/dev/sdXD bs=4M status=progress oflag=sync
