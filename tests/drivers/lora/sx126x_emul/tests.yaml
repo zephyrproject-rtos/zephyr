@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - lora
+    - emulation
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim/native/64
+tests:
+  drivers.lora.sx126x_emul: {}
+  drivers.lora.sx126x_emul.fine_tick:
+    extra_configs:
+      - CONFIG_SYS_CLOCK_TICKS_PER_SEC=100000
