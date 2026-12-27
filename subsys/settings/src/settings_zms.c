@@ -67,6 +67,65 @@ static void settings_zms_dst(struct settings_zms *cf)
 	settings_dst_register(&cf->cf_store);
 }
 
+/* A failed write can leave the ZMS write pointers or the cached linked list
+ * tail out of sync with storage; cf->last_hash_id is cleared to 0 to mark
+ * that state. Remount ZMS and re-read the linked list before the next access.
+ */
+static int settings_zms_recover(struct settings_zms *cf)
+{
+	int rc;
+
+	if (cf->last_hash_id >= ZMS_LL_HEAD_HASH_ID) {
+		return 0;
+	}
+
+	LOG_WRN("Last write failed, reading the storage again");
+	rc = zms_mount(&cf->cf_zms);
+	if (rc == 0) {
+		rc = settings_zms_get_last_hash_ids(cf);
+	}
+	if (rc < 0) {
+		/* Only part of the linked list may have been read. */
+		cf->last_hash_id = 0U;
+	}
+
+	return rc;
+}
+
+/* Check whether a linked list node is currently reachable from the list head.
+ * Returns 1 if linked, 0 if not linked, or a negative errno on read error.
+ */
+static int settings_zms_ll_node_linked(struct settings_zms *cf, uint32_t ll_node)
+{
+	struct settings_hash_linked_list settings_element;
+	uint32_t ll_hash_id = ZMS_LL_HEAD_HASH_ID;
+	ssize_t rc;
+
+	rc = zms_read(&cf->cf_zms, ll_node, &settings_element,
+		      sizeof(struct settings_hash_linked_list));
+	if (rc == -ENOENT) {
+		/* The node does not exist, no need to walk the list. */
+		return 0;
+	}
+	if (rc < 0) {
+		return rc;
+	}
+
+	while ((ll_hash_id != 0U) && (ll_hash_id != ll_node)) {
+		rc = zms_read(&cf->cf_zms, ll_hash_id, &settings_element,
+			      sizeof(struct settings_hash_linked_list));
+		if (rc < 0) {
+			return rc;
+		}
+		if (settings_element.next_hash == ll_hash_id) {
+			break;
+		}
+		ll_hash_id = settings_element.next_hash;
+	}
+
+	return (ll_hash_id == ll_node) ? 1 : 0;
+}
+
 #ifndef CONFIG_SETTINGS_ZMS_NO_LL_DELETE
 static int settings_zms_unlink_ll_node(struct settings_zms *cf, uint32_t name_hash)
 {
@@ -259,6 +318,11 @@ static ssize_t settings_zms_load_one(struct settings_store *cs, const char *name
 		return -EINVAL;
 	}
 
+	rc = settings_zms_recover(cf);
+	if (rc < 0) {
+		return rc;
+	}
+
 	name_hash = settings_zms_find_hash_from_name(cf, name);
 	if (name_hash) {
 		/* we found a name_hash corresponding to name */
@@ -318,6 +382,11 @@ static int settings_zms_load(struct settings_store *cs, const struct settings_lo
 	uint32_t prev_ll_hash_id;
 	uint32_t ll_cache_index = 0;
 
+	ret = settings_zms_recover(cf);
+	if (ret < 0) {
+		return ret;
+	}
+
 #ifdef CONFIG_SETTINGS_ZMS_LOAD_SUBTREE_PATH
 	/* If arg->subtree is not null we must first load settings in that subtree */
 	if (arg->subtree != NULL) {
@@ -375,6 +444,7 @@ static int settings_zms_load(struct settings_store *cs, const struct settings_lo
 			 */
 			ret = settings_zms_delete(cf, ZMS_NAME_ID_FROM_LL_NODE(prev_ll_hash_id));
 			if (ret < 0) {
+				cf->last_hash_id = 0U;
 				return ret;
 			}
 #endif /* CONFIG_SETTINGS_ZMS_NO_LL_DELETE */
@@ -390,15 +460,25 @@ static int settings_zms_load(struct settings_store *cs, const struct settings_lo
 		if (ret) {
 			return ret;
 		}
+
+		/* A write performed by the handler may have failed. */
+		if (cf->last_hash_id < ZMS_LL_HEAD_HASH_ID) {
+			ret = settings_zms_recover(cf);
+			if (ret < 0) {
+				return ret;
+			}
+#ifdef CONFIG_SETTINGS_ZMS_LL_CACHE
+			ll_cache_index = cf->ll_cache_next;
+#endif
+		}
 	}
 
 	return ret;
 }
 
-static int settings_zms_save(struct settings_store *cs, const char *name, const char *value,
-			     size_t val_len)
+static int settings_zms_write_setting(struct settings_zms *cf, const char *name,
+				      const char *value, size_t val_len)
 {
-	struct settings_zms *cf = CONTAINER_OF(cs, struct settings_zms, cf_store);
 	struct settings_hash_linked_list settings_element;
 	char rdname[SETTINGS_FULL_NAME_LEN];
 	uint32_t name_hash;
@@ -409,10 +489,6 @@ static int settings_zms_save(struct settings_store *cs, const char *name, const 
 	int rc = 0;
 	int first_available_hash_index = -1;
 	size_t name_len;
-
-	if (!name) {
-		return -EINVAL;
-	}
 
 	/* get the name length */
 	name_len = strnlen(name, SETTINGS_FULL_NAME_LEN);
@@ -498,30 +574,20 @@ no_hash_collision:
 
 	/* write the name if required */
 	if (write_name) {
-		/* First let's update the linked list */
-#ifdef CONFIG_SETTINGS_ZMS_NO_LL_DELETE
-		/* verify that the ll_node doesn't exist otherwise do not update it */
-		rc = zms_read(&cf->cf_zms, ZMS_LL_NODE_FROM_NAME_ID(name_hash), &settings_element,
-			      sizeof(struct settings_hash_linked_list));
-		if (rc >= 0) {
-			goto no_ll_update;
-		} else if (rc != -ENOENT) {
+		/* Update the linked list unless this node is already linked.
+		 * A node without a name can remain in the list after a failed
+		 * name write, reset, or incomplete delete; appending it again
+		 * would corrupt the list or create a self-loop.
+		 */
+		rc = settings_zms_ll_node_linked(cf, ZMS_LL_NODE_FROM_NAME_ID(name_hash));
+		if (rc < 0) {
 			return rc;
 		}
-		/* else the LL node doesn't exist let's update it */
-#endif /* CONFIG_SETTINGS_ZMS_NO_LL_DELETE */
+		if (rc > 0) {
+			goto no_ll_update;
+		}
 		/* write linked list structure element */
 		settings_element.next_hash = 0;
-		/* Verify first that the linked list last element is not broken.
-		 * Settings subsystem uses ID that starts from ZMS_LL_HEAD_HASH_ID.
-		 */
-		if (cf->last_hash_id < ZMS_LL_HEAD_HASH_ID) {
-			LOG_WRN("Linked list for hashes is broken, Trying to recover");
-			rc = settings_zms_get_last_hash_ids(cf);
-			if (rc < 0) {
-				return rc;
-			}
-		}
 		settings_element.previous_hash = cf->last_hash_id;
 		rc = zms_write(&cf->cf_zms, ZMS_LL_NODE_FROM_NAME_ID(name_hash), &settings_element,
 			       sizeof(struct settings_hash_linked_list));
@@ -545,9 +611,7 @@ no_hash_collision:
 			cf->ll_cache_next = cf->ll_cache_next + 1;
 		}
 #endif
-#ifdef CONFIG_SETTINGS_ZMS_NO_LL_DELETE
 no_ll_update:
-#endif /* CONFIG_SETTINGS_ZMS_NO_LL_DELETE */
 		/* Now let's write the name */
 		rc = zms_write(&cf->cf_zms, name_hash, name, name_len);
 		if (rc < 0) {
@@ -557,14 +621,43 @@ no_ll_update:
 	return 0;
 }
 
+static int settings_zms_save(struct settings_store *cs, const char *name, const char *value,
+			     size_t val_len)
+{
+	struct settings_zms *cf = CONTAINER_OF(cs, struct settings_zms, cf_store);
+	int rc;
+
+	if (!name) {
+		return -EINVAL;
+	}
+
+	rc = settings_zms_recover(cf);
+	if (rc < 0) {
+		return rc;
+	}
+
+	rc = settings_zms_write_setting(cf, name, value, val_len);
+	if (rc < 0) {
+		cf->last_hash_id = 0U;
+	}
+
+	return rc;
+}
+
 static ssize_t settings_zms_get_val_len(struct settings_store *cs, const char *name)
 {
 	struct settings_zms *cf = CONTAINER_OF(cs, struct settings_zms, cf_store);
 	uint32_t name_hash = 0;
+	int rc;
 
 	/* verify that name is not NULL */
 	if (!name) {
 		return -EINVAL;
+	}
+
+	rc = settings_zms_recover(cf);
+	if (rc < 0) {
+		return rc;
 	}
 
 	name_hash = settings_zms_find_hash_from_name(cf, name);
@@ -631,21 +724,36 @@ static int settings_zms_get_last_hash_ids(struct settings_zms *cf)
 			return rc;
 		}
 
+		bool repair_node = false;
+
 		if (settings_element.previous_hash != previous_ll_hash_id) {
 			/* This is a special case that can happen when a power down occurred
 			 * when deleting a linked list node.
 			 * If the power down occurred after updating the previous linked list node,
 			 * then we would end up with a state where the previous_hash of the linked
-			 * list is broken. Let's recover from this
+			 * list is broken. Let's recover from this.
+			 * Do not delete the current node if it was corrupted into a self-loop.
 			 */
-			rc = zms_delete(&cf->cf_zms, settings_element.previous_hash);
-			if (rc < 0) {
-				return rc;
+			if ((settings_element.previous_hash != 0U) &&
+			    (settings_element.previous_hash != ll_last_hash_id)) {
+				rc = zms_delete(&cf->cf_zms, settings_element.previous_hash);
+				if (rc < 0) {
+					return rc;
+				}
 			}
-			/* Now recover the linked list */
 			settings_element.previous_hash = previous_ll_hash_id;
+			repair_node = true;
+		}
+
+		if (settings_element.next_hash == ll_last_hash_id) {
+			/* A node appended twice can end up linked to itself; end the list here. */
+			settings_element.next_hash = 0U;
+			repair_node = true;
+		}
+
+		if (repair_node) {
 			rc = zms_write(&cf->cf_zms, ll_last_hash_id, &settings_element,
-				  sizeof(struct settings_hash_linked_list));
+				       sizeof(struct settings_hash_linked_list));
 			if (rc < 0) {
 				return rc;
 			}
