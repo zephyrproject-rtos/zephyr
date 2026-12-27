@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - drivers
+    - lora
+    - emulation
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim/native/64
+tests:
+  drivers.lora.native.sx126x: {}
+  drivers.lora.native.sx126x.no_sleep:
+    extra_configs:
+      - CONFIG_LORA_SX126X_NATIVE_SLEEP=n
+  # The default: the radio is not taken to accept a new length during a transmission
+  drivers.lora.native.sx126x.no_long_tx:
+    extra_configs:
+      - CONFIG_LORA_SX126X_NATIVE_LONG_TX=n
+  # The tick of the low power timer of an STM32WL, a quarter of a byte on air
+  drivers.lora.native.sx126x.coarse_tick:
+    extra_configs:
+      - CONFIG_SYS_CLOCK_TICKS_PER_SEC=4096
+  drivers.lora.native.sx126x.fine_tick:
+    extra_configs:
+      - CONFIG_SYS_CLOCK_TICKS_PER_SEC=100000
