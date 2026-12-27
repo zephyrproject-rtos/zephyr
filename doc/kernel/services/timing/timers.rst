@@ -27,7 +27,7 @@ A timer has the following key properties:
 
 * A **period** specifying the time interval between all timer
   expirations after the first one, also a :c:type:`k_timeout_t`. It must be
-  non-negative.  A period of ``K_NO_WAIT`` (i.e. zero) or
+  non-negative and cannot be an absolute timeout.  A period of ``K_NO_WAIT`` (i.e. zero) or
   ``K_FOREVER`` means that the timer is a one-shot timer that stops
   after a single expiration. (For example then, if a timer is started
   with a duration of 200 and a period of 75, it will first expire

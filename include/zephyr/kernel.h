@@ -41,7 +41,7 @@ BUILD_ASSERT(sizeof(intptr_t) == sizeof(long));
  * @brief Kernel APIs
  * @defgroup kernel_apis Kernel APIs
  * @since 1.0
- * @version 1.0.0
+ * @version 1.0.1
  * @{
  * @}
  */
@@ -2026,7 +2026,9 @@ void k_timer_init(struct k_timer *timer,
  *
  * @param timer     Address of timer.
  * @param duration  Initial timer duration.
- * @param period    Timer period.
+ * @param period    Timer period, as a relative timeout. With K_NO_WAIT or
+ *                  K_FOREVER the timer expires only once. An absolute timeout
+ *                  is not a valid period and is handled as K_FOREVER.
  */
 __syscall void k_timer_start(struct k_timer *timer,
 			     k_timeout_t duration, k_timeout_t period);
