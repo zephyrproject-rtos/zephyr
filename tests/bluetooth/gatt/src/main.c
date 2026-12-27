@@ -133,6 +133,26 @@ static struct bt_gatt_attr unreg_attrs[] = {
 
 static struct bt_gatt_service unreg_svc = BT_GATT_SERVICE(unreg_attrs);
 
+static ssize_t read_unregister_iter_a(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+				      void *buf, uint16_t len, uint16_t offset)
+{
+	/* The test checks that the service is gone */
+	(void)bt_gatt_service_unregister(&iter_a_svc);
+
+	return bt_gatt_attr_read_service(conn, attr, buf, len, offset);
+}
+
+static struct bt_uuid_128 hash_uuid = BT_UUID_INIT_128(
+	0xfa, 0xde, 0xbc, 0x9a, 0x78, 0x56, 0x34, 0x12,
+	0x78, 0x56, 0x34, 0x12, 0x78, 0x56, 0x34, 0x12);
+
+static struct bt_gatt_attr hash_attrs[] = {
+	BT_GATT_ATTRIBUTE(BT_UUID_GATT_PRIMARY, BT_GATT_PERM_READ, read_unregister_iter_a, NULL,
+			  &hash_uuid),
+};
+
+static struct bt_gatt_service hash_svc = BT_GATT_SERVICE(hash_attrs);
+
 static K_THREAD_STACK_DEFINE(iter_stack, CONFIG_ZTEST_STACK_SIZE + CONFIG_TEST_EXTRA_STACK_SIZE);
 static K_THREAD_STACK_DEFINE(unregister_stack,
 			     CONFIG_ZTEST_STACK_SIZE + CONFIG_TEST_EXTRA_STACK_SIZE);
@@ -174,6 +194,10 @@ static void test_gatt_after(void *fixture)
 
 	if (bt_gatt_service_is_registered(&unreg_svc)) {
 		zassert_ok(bt_gatt_service_unregister(&unreg_svc), "Cleanup unregister failed");
+	}
+
+	if (bt_gatt_service_is_registered(&hash_svc)) {
+		zassert_ok(bt_gatt_service_unregister(&hash_svc), "Cleanup unregister failed");
 	}
 }
 
@@ -930,4 +954,40 @@ ZTEST(test_gatt, test_gatt_db_hash_psa_dynamic_register_no_leak)
 			     "db_hash_gen failed",
 			     settle_ms, i);
 	}
+}
+
+ZTEST_SUITE(test_gatt_db_hash, NULL, NULL, NULL, test_gatt_after, NULL);
+
+/* The database changes while its hash is computed: the computation has hashed
+ * iter_a_svc when it reads the declaration of hash_svc, which unregisters
+ * iter_a_svc.
+ */
+static ZTEST(test_gatt_db_hash, test_change_during_computation)
+{
+	uint8_t expected[BT_GATT_DB_HASH_SIZE];
+	uint8_t hash[BT_GATT_DB_HASH_SIZE];
+	const struct bt_gatt_attr *attr;
+	ssize_t len;
+
+	/* Changes before this do not invalidate the hash */
+	bt_gatt_init();
+
+	attr = bt_gatt_find_by_uuid(NULL, 0, BT_UUID_GATT_DB_HASH);
+	zassert_not_null(attr, "No Database Hash");
+
+	zassert_ok(bt_gatt_service_register(&iter_a_svc), "Service A registration failed");
+	zassert_ok(bt_gatt_service_register(&hash_svc), "Hash service registration failed");
+
+	len = attr->read(NULL, attr, hash, sizeof(hash), 0U);
+	zassert_equal(len, sizeof(hash), "Hash read failed (%d)", (int)len);
+	zassert_false(bt_gatt_service_is_registered(&iter_a_svc), "Database not changed");
+
+	/* A change and its revert make the next read compute the hash again */
+	zassert_ok(bt_gatt_service_register(&iter_b_svc), "Service B registration failed");
+	zassert_ok(bt_gatt_service_unregister(&iter_b_svc), "Service B unregister failed");
+
+	len = attr->read(NULL, attr, expected, sizeof(expected), 0U);
+	zassert_equal(len, sizeof(expected), "Hash read failed (%d)", (int)len);
+	zassert_mem_equal(hash, expected, sizeof(expected),
+			  "Hash of the database before the change");
 }
