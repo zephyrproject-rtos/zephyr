@@ -16,6 +16,14 @@ LOG_MODULE_REGISTER(sx126x_hal_common, CONFIG_LORA_LOG_LEVEL);
 
 #define SX126X_BUSY_DEFAULT_TIMEOUT 1000
 
+/*
+ * How long BUSY is polled without sleeping. Most commands take tens of microseconds, so a sleep
+ * of a kernel tick or more would dominate. The longest transition that does not wait for a TCXO
+ * or a calibration is the one from sleep with retention to standby, 340 us (RM0461, sub-GHz radio
+ * operating mode transitions).
+ */
+#define SX126X_BUSY_SPIN_US 500U
+
 static int spi_transfer(const struct spi_dt_spec *spi,
 			const uint8_t *hdr, size_t hdr_len,
 			uint8_t *data, size_t data_len, bool read)
@@ -41,6 +49,10 @@ static int spi_transfer(const struct spi_dt_spec *spi,
 
 int sx126x_hal_wait_busy(const struct device *dev, uint32_t timeout_ms)
 {
+	if (WAIT_FOR(!sx126x_hal_is_busy(dev), SX126X_BUSY_SPIN_US, NULL)) {
+		return 0;
+	}
+
 	if (!WAIT_FOR(!sx126x_hal_is_busy(dev),
 		      timeout_ms * 1000,
 		      k_msleep(1))) {
