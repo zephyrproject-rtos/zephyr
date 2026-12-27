@@ -1556,7 +1556,7 @@ static const struct mbox_mhuv3_config mhuv3_cfg_##n = {			\
 struct mbox_mhuv3_data mhuv3_data_##n;					\
 									\
 DEVICE_DT_INST_DEFINE(n,						\
-		      &mbox_mhuv3_init,					\
+		      mbox_mhuv3_init,					\
 		      NULL,						\
 		      &mhuv3_data_##n,					\
 		      &mhuv3_cfg_##n,					\

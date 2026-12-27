@@ -346,7 +346,7 @@ static DEVICE_API(mbox, esp32_mbox_driver_api) = {
 				   ESP32_MBOX_SHM_SIZE_BY_IDX(idx) / 2,                            \
 		.control = (struct esp32_mbox_control *)DT_INST_REG_ADDR(idx),                     \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(idx, &esp32_mbox_init, NULL, &esp32_mbox_device_data_##idx,          \
+	DEVICE_DT_INST_DEFINE(idx, esp32_mbox_init, NULL, &esp32_mbox_device_data_##idx,           \
 			      &esp32_mbox_device_cfg_##idx, PRE_KERNEL_2,                          \
 			      CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &esp32_mbox_driver_api);
 
