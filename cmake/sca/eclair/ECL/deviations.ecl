@@ -430,13 +430,9 @@ disapplying the rule does not lose coverage of the dangerous cases."
 -config=MC3A2.R12.1,reports+={disapplied,"any()"}
 -doc_end
 
--doc_begin="The shift counts of the reciprocal macros in <zephyr/sys/div64.h> come
-from __builtin_clz() and __builtin_ctz(), whose result range the tool does not
-model. Z_DIV64_LOG2() counts the leading zeros of a 32-bit value that has bit 0
-set, so it is in 0..31. Z_DIV64_ZEROS() counts the trailing zeros of a value that
-has bit Z_DIV64_LOG2() set, so it is not above Z_DIV64_LOG2(), and
-Z_DIV64_SHIFT(), their difference, is in 0..31 as well."
--config=MC3A2.R12.2,reports+={safe,"any_area(any_loc(any_exp(macro(name(Z_DIV64_LOG2||Z_DIV64_ZEROS||Z_DIV64_SHIFT)))))"}
+-doc_begin="For Rule 12.2, use the C standard type instead of the essential type of an expression
+to derive the bounds for shifts; this delimits reports to just the possibly or definitely unsafe cases."
+-config=MC3A2.R12.2,out_of_bounds=negative_or_too_big_for_type
 -doc_end
 
 -doc_begin="K_SPINLOCK and the iteration macros below expand to the header of a
