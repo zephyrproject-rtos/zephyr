@@ -679,8 +679,8 @@ static int sx126x_chip_init(const struct device *dev)
 	}
 
 	/*
-	 * Preserve RX gain and TX modulation settings across warm-start
-	 * sleep cycles by adding them to the chip's retention list.
+	 * Preserve the registers written directly across warm-start sleep
+	 * cycles by adding them to the chip's retention list.
 	 */
 	ret = sx126x_add_reg_to_retention(dev, SX126X_REG_RX_GAIN);
 	if (ret < 0) {
@@ -691,6 +691,18 @@ static int sx126x_chip_init(const struct device *dev)
 	ret = sx126x_add_reg_to_retention(dev, SX126X_REG_TX_MODULATION);
 	if (ret < 0) {
 		LOG_ERR("Add TX_MODULATION to retention failed: %d", ret);
+		return ret;
+	}
+
+	ret = sx126x_add_reg_to_retention(dev, SX126X_REG_TX_CLAMP_CFG);
+	if (ret < 0) {
+		LOG_ERR("Add TX_CLAMP_CFG to retention failed: %d", ret);
+		return ret;
+	}
+
+	ret = sx126x_add_reg_to_retention(dev, SX126X_REG_OCP);
+	if (ret < 0) {
+		LOG_ERR("Add OCP to retention failed: %d", ret);
 		return ret;
 	}
 
