@@ -345,7 +345,7 @@ static const struct imx_mu_config imx_mu_b_config = {
 static struct imx_mu_data imx_mu_b_data;
 
 DEVICE_DT_INST_DEFINE(0,
-		    &imx_mu_init,
+		    imx_mu_init,
 		    NULL,
 		    &imx_mu_b_data, &imx_mu_b_config,
 		    PRE_KERNEL_1, CONFIG_KERNEL_INIT_PRIORITY_DEFAULT,

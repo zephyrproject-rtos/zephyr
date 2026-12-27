@@ -202,7 +202,7 @@ static const struct stm32_hsem_mailbox_config stm32_hsem_mailbox_0_config = {
 		     "multiple instances not supported");			\
 										\
 	DEVICE_DT_INST_DEFINE(0,						\
-			      &stm32_hsem_mailbox_init,				\
+			      stm32_hsem_mailbox_init,				\
 			      NULL,						\
 			      &stm32_hsem_mailbox_0_data,			\
 			      &stm32_hsem_mailbox_0_config,			\

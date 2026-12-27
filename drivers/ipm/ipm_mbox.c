@@ -135,7 +135,7 @@ static DEVICE_API(ipm, ipm_mbox_funcs) = {
 		.mbox_rx = MBOX_DT_SPEC_INST_GET(n, rx),		\
 	};								\
 	DEVICE_DT_INST_DEFINE(n,					\
-			      &ipm_mbox_init,				\
+			      ipm_mbox_init,				\
 			      NULL,					\
 			      &ipm_mbox_data_##n,			\
 			      &ipm_mbox_config_##n,			\
