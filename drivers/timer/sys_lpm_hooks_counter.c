@@ -104,7 +104,8 @@ uint64_t z_sys_clock_lpm_exit(void)
 {
 	/* Compute how much time elapsed according to the counter */
 	uint32_t counter_top, post_lpm_ticks, ticks_elapsed;
-	uint64_t alarm_target_ticks = (uint64_t)counter_pre_lpm_ticks + counter_scheduled_lpm_ticks;
+	uint32_t pre_ticks, post_ticks;
+	uint64_t alarm_target_ticks;
 	bool alarm_expired, wraparound_occurred;
 
 	/* The alarm ISR may have cleared pending status before timer resume. */
@@ -112,6 +113,17 @@ uint64_t z_sys_clock_lpm_exit(void)
 
 	counter_top = counter_get_top_value(lpm_counter);
 	counter_get_value(lpm_counter, &post_lpm_ticks);
+
+	/* Normalize to elapsed ticks for both counting directions */
+	if (counter_is_counting_up(lpm_counter)) {
+		pre_ticks = counter_pre_lpm_ticks;
+		post_ticks = post_lpm_ticks;
+	} else {
+		pre_ticks = counter_top - counter_pre_lpm_ticks;
+		post_ticks = counter_top - post_lpm_ticks;
+	}
+
+	alarm_target_ticks = (uint64_t)pre_ticks + counter_scheduled_lpm_ticks;
 
 	/*
 	 * Check for counter overflow/wraparound.
@@ -122,11 +134,10 @@ uint64_t z_sys_clock_lpm_exit(void)
 	 * used to tell these cases apart, as an alarm scheduled to cross the top value can only
 	 * expire after the counter has wrapped.
 	 */
-	/* TODO: this works only for upcounting timers! */
-	if (counter_pre_lpm_ticks > post_lpm_ticks) {
+	if (pre_ticks > post_ticks) {
 		/* Pre > Post: the value went backwards, so the counter must have wrapped. */
 		wraparound_occurred = true;
-	} else if (counter_pre_lpm_ticks == post_lpm_ticks) {
+	} else if (pre_ticks == post_ticks) {
 		/*
 		 * Pre == Post: either no time passed or exactly one full period did. The latter
 		 * is only possible if the alarm expired.
@@ -142,9 +153,9 @@ uint64_t z_sys_clock_lpm_exit(void)
 	}
 
 	if (wraparound_occurred) {
-		ticks_elapsed = (counter_top - counter_pre_lpm_ticks) + post_lpm_ticks + 1;
+		ticks_elapsed = (counter_top - pre_ticks) + post_ticks + 1;
 	} else {
-		ticks_elapsed = post_lpm_ticks - counter_pre_lpm_ticks;
+		ticks_elapsed = post_ticks - pre_ticks;
 	}
 
 	return (uint64_t)counter_ticks_to_us(lpm_counter, ticks_elapsed);
