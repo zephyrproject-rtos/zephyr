@@ -882,6 +882,80 @@ ZTEST(net_socket_offload_tls, test_tls_native_iface_native_bindtodevice_only)
 	zassert_ok(ret, "sendto() should've been dispatched to native iface");
 }
 
+static void check_zerocopy_native(int sock, int expected_err)
+{
+	struct net_ifreq ifreq = {
+#if defined(CONFIG_NET_INTERFACE_NAME)
+		.ifr_name = "dummy0"
+#else
+		.ifr_name = "dummy_native"
+#endif
+	};
+	int optval = 1;
+	int ret;
+
+	ret = zsock_setsockopt(sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_BINDTODEVICE,
+			       &ifreq, sizeof(ifreq));
+	zexpect_ok(ret, "setsockopt() failed");
+
+	errno = 0;
+	ret = zsock_setsockopt(sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_ZEROCOPY,
+			       &optval, sizeof(optval));
+	zexpect_equal(ret, (expected_err == 0) ? 0 : -1, "setsockopt() returned %d", ret);
+	zexpect_equal(errno, expected_err, "Unexpected errno %d", errno);
+}
+
+/* Verify that the native socket under a native TLS socket has no error queue,
+ * although it is created only after the TLS socket.
+ */
+ZTEST(net_socket_offload_tls, test_tls_native_no_errqueue)
+{
+	int tls_native = 1;
+	int ret;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_SOCKETS_ZEROCOPY);
+
+	ret = zsock_setsockopt(test_sock, ZSOCK_SOL_TLS, ZSOCK_TLS_NATIVE,
+			       &tls_native, sizeof(tls_native));
+	zassert_ok(ret, "setsockopt() failed");
+
+	check_zerocopy_native(test_sock, EOPNOTSUPP);
+}
+
+/* Verify that dispatched UDP sockets have an error queue, also the one that
+ * takes the dispatcher context the socket under a TLS socket had.
+ */
+ZTEST(net_socket_offload_udp, test_udp_native_errqueue)
+{
+	/* test_sock uses one of the dispatcher contexts */
+	int socks[CONFIG_NET_SOCKETS_OFFLOAD_DISPATCHER_CONTEXT_MAX - 1];
+	int tls_native = 1;
+	int tls_sock;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_SOCKETS_ZEROCOPY);
+
+	tls_sock = zsock_socket(NET_AF_INET, NET_SOCK_STREAM, NET_IPPROTO_TLS_1_2);
+	zassert_true(tls_sock >= 0, "Failed to create socket");
+	zexpect_ok(zsock_setsockopt(tls_sock, ZSOCK_SOL_TLS, ZSOCK_TLS_NATIVE,
+				    &tls_native, sizeof(tls_native)), "setsockopt() failed");
+	zexpect_ok(zsock_close(tls_sock), "close() failed");
+
+	/* Take all contexts before the first socket is dispatched */
+	ARRAY_FOR_EACH(socks, i) {
+		socks[i] = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+		zexpect_true(socks[i] >= 0, "Failed to create socket");
+	}
+
+	check_zerocopy_native(test_sock, 0);
+
+	ARRAY_FOR_EACH(socks, i) {
+		if (socks[i] >= 0) {
+			check_zerocopy_native(socks[i], 0);
+			zexpect_ok(zsock_close(socks[i]), "close() failed");
+		}
+	}
+}
+
 ZTEST_SUITE(net_socket_offload_udp, NULL, NULL, test_socket_setup_udp,
 	    test_socket_teardown, NULL);
 ZTEST_SUITE(net_socket_offload_tls, NULL, NULL, test_socket_setup_tls,

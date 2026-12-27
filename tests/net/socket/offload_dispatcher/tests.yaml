@@ -6,3 +6,9 @@ tests:
     tags:
       - net
       - socket
+  net.socket.offload.dispatcher.zerocopy:
+    tags:
+      - net
+      - socket
+    extra_configs:
+      - CONFIG_NET_SOCKETS_ZEROCOPY=y
