@@ -18,8 +18,12 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(sx126x_hal_stm32wl, CONFIG_LORA_LOG_LEVEL);
 
-#define SX126X_RESET_PULSE_MS       20
-#define SX126X_RESET_WAIT_MS        10
+/* Only bounds the wait for a reset flag that never changes */
+#define SX126X_RESET_TIMEOUT_US     10000
+
+/* The radio starts within 2 ms of a reset, unless the reset found it asleep */
+#define SX126X_START_TIMEOUT_US     10000
+#define SX126X_START_POLL_US        100
 /*
  * BUSY rises up to 600 ns after NSS does (RM0461 5.3), which is 29 cycles of the fastest core
  * clock, 48 MHz
@@ -44,17 +48,32 @@ int sx126x_hal_reset(const struct device *dev)
 {
 	int ret;
 
-	/* Use RCC to reset the radio subsystem */
+	/*
+	 * Use RCC to reset the radio subsystem. Its flag tells when the reset has taken effect and
+	 * when it is over: the radio must not be accessed in between (RM0461 6.1.4).
+	 */
 	LL_RCC_RF_EnableReset();
-	k_msleep(SX126X_RESET_PULSE_MS);
+	if (!WAIT_FOR(LL_RCC_IsRFUnderReset() != 0U, SX126X_RESET_TIMEOUT_US, NULL)) {
+		LOG_ERR("Radio does not enter reset");
+		return -ETIMEDOUT;
+	}
 
 	LL_RCC_RF_DisableReset();
-	k_msleep(SX126X_RESET_WAIT_MS);
+	if (!WAIT_FOR(LL_RCC_IsRFUnderReset() == 0U, SX126X_RESET_TIMEOUT_US, NULL)) {
+		LOG_ERR("Radio does not leave reset");
+		return -ETIMEDOUT;
+	}
 
 	/*
-	 * After RCC reset, the radio is in sleep mode. Send a wakeup command
-	 * to transition into STDBY_RC so that BUSY can be properly checked.
+	 * The radio now starts by itself, with BUSY high. NSS must stay high meanwhile: a falling
+	 * edge a few microseconds into it cuts the start short, and the radio then reports ready
+	 * but ignores the configuration of its TCXO and the calibration. A radio that was in sleep
+	 * mode with retention stays asleep, with BUSY high for good.
 	 */
+	(void)WAIT_FOR(!sx126x_hal_is_busy(dev), SX126X_START_TIMEOUT_US,
+		       k_usleep(SX126X_START_POLL_US));
+
+	/* Wakes the radio if it is still asleep, and does nothing otherwise */
 	ret = sx126x_hal_wakeup(dev);
 	if (ret < 0) {
 		LOG_ERR("Wakeup failed: %d", ret);
