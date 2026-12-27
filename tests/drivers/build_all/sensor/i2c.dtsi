@@ -33,6 +33,7 @@
 #include <zephyr/dt-bindings/sensor/tmp11x.h>
 #include <zephyr/dt-bindings/sensor/tmp114.h>
 #include <zephyr/dt-bindings/sensor/icm566xx.h>
+#include <zephyr/dt-bindings/sensor/mlx90640.h>
 
 /****************************************
  * PLEASE KEEP REG ADDRESSES SEQUENTIAL *
@@ -1831,4 +1832,10 @@ test_i2c_pac193x: pac193x@ea {
 		microchip,vbus-mode = <PAC193X_UNIPOLAR_FSR>;
 		microchip,vsense-mode = <PAC193X_UNIPOLAR_FSR>;
 	};
+};
+
+test_i2c_mlx90640: mlx90640@eb {
+	compatible = "melexis,mlx90640";
+	reg = <0xeb>;
+	refresh-rate = <MLX90640_REFRESH_2_HZ>;
 };
