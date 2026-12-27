@@ -76,7 +76,9 @@ config LORA_HAS_GFSK_STREAM
 	help
 	  Selected by a driver whose GFSK modem can stream the bytes of
 	  packets of any length, through lora_modem_config_gfsk.tx_fill_cb
-	  while it sends them and rx_drain_cb while it receives them.
+	  while it sends them and rx_drain_cb while it receives them. Some
+	  radios send no more than 255 bytes in a packet: sending a longer one
+	  then fails with -ENOTSUP.
 
 config LORA_HAS_RSSI
 	bool

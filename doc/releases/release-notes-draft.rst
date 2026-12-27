@@ -126,7 +126,10 @@ Libraries / Subsystems
     :c:member:`lora_modem_config_gfsk.packet_len_cb`, and stream the bytes of packets of any
     length while they are sent and received, through
     :c:member:`lora_modem_config_gfsk.tx_fill_cb` and
-    :c:member:`lora_modem_config_gfsk.rx_drain_cb`. The native SX127x driver supports both.
+    :c:member:`lora_modem_config_gfsk.rx_drain_cb`. The native SX127x and SX126x drivers support
+    both. With the SX126x driver, a packet sent cannot be longer than 255 bytes on revision Z of
+    the STM32WL, nor on the discrete radios unless
+    :kconfig:option:`CONFIG_LORA_SX126X_NATIVE_LONG_TX` is enabled.
   * :c:func:`lora_keep_awake` keeps the radio in standby between operations, so that the next
     one starts without the start-up time of its oscillator. The native SX127x and SX126x drivers
     support it. The SX127x driver wakes a sleeping radio for a configuration only to calibrate

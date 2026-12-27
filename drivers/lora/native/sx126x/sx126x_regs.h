@@ -149,8 +149,15 @@
 #define SX126X_REG_GFSK_CRC_INIT_MSB  0x06BC
 #define SX126X_REG_GFSK_CRC_POLY_MSB  0x06BE
 #define SX126X_REG_GFSK_WHITENING_MSB 0x06B8
+/* Same register as the high byte of the whitening seed: always read, modify and write it */
+#define SX126X_REG_GFSK_PKT_CTRL1     0x06B8
+/* Ring address, relative to the buffer base, at which a packet ends */
+#define SX126X_REG_GFSK_PAYLOAD_LEN   0x06BB
 /* Generic bit synchronization */
 #define SX126X_REG_GFSK_BIT_SYNC      0x06AC
+
+/* The packet goes on when the payload length is changed while it is sent */
+#define SX126X_GFSK_PKT_CTRL1_INFINITE_SEQ BIT(1)
 
 /*
  * The CRC LoRaWAN's FSK datarate asks for is CRC-16-CCITT, whose seed and
@@ -263,6 +270,10 @@
 #define SX126X_REG_RX_GAIN                  0x08AC
 #define SX126X_RX_GAIN_POWER_SAVING         0x94
 #define SX126X_RX_GAIN_BOOSTED              0x96
+
+/* Ring address of the next byte sent, and of the next byte received */
+#define SX126X_REG_TX_ADDR_PTR              0x0802
+#define SX126X_REG_RX_ADDR_PTR              0x0803
 
 /* TX Clamp Config (workaround for SX1262) */
 #define SX126X_REG_TX_CLAMP_CFG             0x08D8

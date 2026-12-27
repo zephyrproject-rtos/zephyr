@@ -23,6 +23,10 @@ LOG_MODULE_REGISTER(sx126x, CONFIG_LORA_LOG_LEVEL);
 #define SX126X_IS_GFSK(data) false
 #endif
 
+/* Whether the driver, and not the radio, finds where the packets end */
+#define SX126X_GFSK_OWN_LEN(data)                                                                  \
+	(SX126X_IS_GFSK(data) && (data)->gfsk_config.packet_len_cb != NULL)
+
 static int bandwidth_to_reg(enum lora_signal_bandwidth bw, uint8_t *reg)
 {
 	switch (bw) {
@@ -219,7 +223,7 @@ static int sx126x_set_standby(const struct device *dev, uint8_t mode)
 	return ret;
 }
 
-static int sx126x_ensure_standby(const struct device *dev, uint8_t mode)
+int sx126x_ensure_standby(const struct device *dev, uint8_t mode)
 {
 	struct sx126x_data *data = dev->data;
 	enum sx126x_chip_mode wanted = (mode == SX126X_STANDBY_XOSC) ? SX126X_CHIP_STANDBY_XOSC
@@ -285,21 +289,27 @@ int sx126x_set_packet_type(const struct device *dev, uint8_t type)
 	return 0;
 }
 
-static int sx126x_set_dio_irq_params(const struct device *dev,
-				     uint16_t irq_mask, uint16_t dio1_mask,
-				     uint16_t dio2_mask, uint16_t dio3_mask)
+/* Let the interrupts of the current configuration through to DIO1 */
+static int sx126x_set_irq_mask(const struct device *dev)
 {
-	uint8_t buf[8];
+	struct sx126x_data *data = dev->data;
+	uint16_t mask = SX126X_IRQ_TX_DONE | SX126X_IRQ_RX_DONE | SX126X_IRQ_RX_TX_TIMEOUT |
+			SX126X_IRQ_CRC_ERR;
+	uint8_t buf[8] = {0};
 
-	sys_put_be16(irq_mask, &buf[0]);
-	sys_put_be16(dio1_mask, &buf[2]);
-	sys_put_be16(dio2_mask, &buf[4]);
-	sys_put_be16(dio3_mask, &buf[6]);
+	/* One mask for both directions, which saves writing it at each change of direction */
+	if (SX126X_GFSK_OWN_LEN(data)) {
+		mask |= SX126X_IRQ_SYNC_WORD_VALID;
+	}
 
-	return sx126x_hal_write_cmd(dev, SX126X_CMD_SET_DIO_IRQ_PARAMS, buf, 8);
+	sys_put_be16(mask, &buf[0]);
+	sys_put_be16(mask, &buf[2]);
+
+	return sx126x_write_setting(dev, SX126X_SETTING_IRQ_MASK, SX126X_CMD_SET_DIO_IRQ_PARAMS,
+				    buf, sizeof(buf));
 }
 
-static int sx126x_clear_irq_status(const struct device *dev, uint16_t mask)
+int sx126x_clear_irq_status(const struct device *dev, uint16_t mask)
 {
 	uint8_t buf[2];
 
@@ -417,7 +427,7 @@ static int sx126x_set_modulation_params(const struct device *dev,
  * for 500 kHz LoRa; every other LoRa bandwidth and every GFSK setup wants
  * it set.
  */
-static int sx126x_apply_tx_modulation_workaround(const struct device *dev, bool lora_bw_500)
+int sx126x_apply_tx_modulation_workaround(const struct device *dev, bool lora_bw_500)
 {
 	uint8_t reg_val;
 	int ret;
@@ -510,7 +520,8 @@ int sx126x_set_rx_gain(const struct device *dev, bool boosted)
 	return ret;
 }
 
-static int sx126x_set_tx(const struct device *dev, uint32_t timeout_ms)
+/* Transmit, without limit when timeout_ms is 0 */
+int sx126x_set_tx(const struct device *dev, uint32_t timeout_ms)
 {
 	struct sx126x_data *data = dev->data;
 	uint32_t timeout = SX126X_MS_TO_TIMEOUT(timeout_ms);
@@ -575,6 +586,12 @@ static int sx126x_set_rx_duty_cycle(const struct device *dev,
 	uint8_t buf[6];
 	int ret;
 
+	/* The driver follows such a packet with a timer, and asleep the radio has no answer */
+	if (SX126X_GFSK_OWN_LEN(data)) {
+		LOG_ERR("No duty cycle with a packet length callback");
+		return -ENOTSUP;
+	}
+
 	sys_put_be24(SX126X_MS_TO_TIMEOUT(rx_ms), &buf[0]);
 	sys_put_be24(SX126X_MS_TO_TIMEOUT(sleep_ms), &buf[3]);
 
@@ -596,7 +613,7 @@ static int sx126x_set_rx_duty_cycle(const struct device *dev,
 	return sx126x_hal_write_cmd(dev, SX126X_CMD_SET_RX_DUTY_CYCLE, buf, 6);
 }
 
-static int sx126x_set_rx(const struct device *dev, uint32_t timeout_ms)
+int sx126x_set_rx(const struct device *dev, uint32_t timeout_ms)
 {
 	struct sx126x_data *data = dev->data;
 	uint32_t timeout;
@@ -830,10 +847,8 @@ static int sx126x_chip_init(const struct device *dev)
 		return ret;
 	}
 
-	/* Configure IRQs on DIO1: TX done, RX done, timeout */
-	uint16_t irq_mask = SX126X_IRQ_TX_DONE | SX126X_IRQ_RX_DONE |
-			    SX126X_IRQ_RX_TX_TIMEOUT | SX126X_IRQ_CRC_ERR;
-	ret = sx126x_set_dio_irq_params(dev, irq_mask, irq_mask, 0, 0);
+	/* Configure IRQs on DIO1 */
+	ret = sx126x_set_irq_mask(dev);
 	if (ret < 0) {
 		LOG_ERR("Set IRQ params failed: %d", ret);
 		return ret;
@@ -878,7 +893,7 @@ static int sx126x_chip_init(const struct device *dev)
 	return 0;
 }
 
-static void sx126x_set_rf_path(const struct device *dev, bool enable, bool tx)
+void sx126x_set_rf_path(const struct device *dev, bool enable, bool tx)
 {
 	sx126x_hal_set_antenna_enable(dev, enable);
 	/* GPIOs may control external amplifiers even when DIO2 controls the RF switch. */
@@ -1001,6 +1016,10 @@ static int sx126x_restore_after_sleep(const struct device *dev)
 	struct sx126x_data *data = dev->data;
 	int ret;
 
+	if (IS_ENABLED(CONFIG_LORA_GFSK)) {
+		sx126x_gfsk_sleep(dev);
+	}
+
 	/* The base addresses are not retained in sleep mode (RM0461 4.6) */
 	ret = sx126x_set_buffer_base_address(dev, 0x00, 0x00);
 	data->slept = (ret < 0);
@@ -1082,6 +1101,10 @@ static int sx126x_stop(const struct device *dev, enum lora_radio_op op)
 	struct sx126x_data *data = dev->data;
 	int ret = 0;
 
+	if (IS_ENABLED(CONFIG_LORA_GFSK)) {
+		sx126x_gfsk_stop(dev);
+	}
+
 	/*
 	 * During duty cycle the BUSY pin stays asserted even in the
 	 * sleep phase. Wake the radio via a raw NSS edge (bypasses
@@ -1094,11 +1117,16 @@ static int sx126x_stop(const struct device *dev, enum lora_radio_op op)
 
 	/*
 	 * A radio kept awake does not pass through the other mode: it stops the TCXO, and the next
-	 * operation would wait for it to start again.
+	 * operation would wait for it to start again. A packet the driver ended has the radio in
+	 * standby already.
 	 */
 	if (data->chip_mode == SX126X_CHIP_OTHER) {
 		ret = sx126x_set_standby(dev, data->common.keep_awake ? SX126X_STANDBY_XOSC
 								      : SX126X_STANDBY_RC);
+	}
+
+	if (IS_ENABLED(CONFIG_LORA_GFSK) && ret == 0) {
+		ret = sx126x_gfsk_clean_up(dev);
 	}
 
 	if (ret < 0) {
@@ -1123,9 +1151,14 @@ static int sx126x_stop(const struct device *dev, enum lora_radio_op op)
 static int sx126x_read_packet(const struct device *dev, uint32_t irq_status,
 			      uint8_t *buf, uint8_t size, int16_t *rssi, int8_t *snr)
 {
+	struct sx126x_data *data = dev->data;
 	uint8_t payload_len = 0, offset = 0;
 	uint8_t len;
 	int ret;
+
+	if (SX126X_GFSK_OWN_LEN(data)) {
+		return sx126x_gfsk_rx_read(dev, buf, size, rssi, snr);
+	}
 
 	ret = sx126x_get_rx_buffer_status(dev, &payload_len, &offset);
 	if (ret < 0) {
@@ -1166,10 +1199,12 @@ static int sx126x_get_and_clear_irq(const struct device *dev, uint32_t *irq)
 
 	LOG_DBG("IRQ status: 0x%04x", irq_status);
 
-	/* Clear handled IRQs */
-	ret = sx126x_clear_irq_status(dev, irq_status);
-	if (ret < 0) {
-		goto failed;
+	/* Clear handled IRQs, and only those: another one may have been raised since */
+	if (irq_status != 0U) {
+		ret = sx126x_clear_irq_status(dev, irq_status);
+		if (ret < 0) {
+			goto failed;
+		}
 	}
 
 	/* The fallback mode */
@@ -1179,7 +1214,10 @@ static int sx126x_get_and_clear_irq(const struct device *dev, uint32_t *irq)
 
 	*irq = irq_status;
 
-	return 0;
+	ret = SX126X_GFSK_OWN_LEN(data) ? sx126x_gfsk_service(dev, irq) : 0;
+	if (ret >= 0 || ret == -ECANCELED) {
+		return ret;
+	}
 
 failed:
 	sx126x_forget_settings(data);
@@ -1354,6 +1392,11 @@ static int sx126x_tx_check(const struct device *dev, uint32_t data_len)
 		return -EINVAL;
 	}
 
+	if (SX126X_GFSK_OWN_LEN(data) && data_len == 0U) {
+		LOG_ERR("Empty packet");
+		return -EINVAL;
+	}
+
 	return 0;
 }
 
@@ -1362,6 +1405,15 @@ static int sx126x_send_packet(const struct device *dev, const uint8_t *data_buf,
 {
 	struct sx126x_data *data = dev->data;
 	int ret;
+
+	ret = sx126x_set_irq_mask(dev);
+	if (ret < 0) {
+		return ret;
+	}
+
+	if (SX126X_GFSK_OWN_LEN(data)) {
+		return sx126x_gfsk_tx_start(dev, data_buf, data_len);
+	}
 
 	/* Set packet parameters */
 	ret = sx126x_set_configured_packet_params(dev, data_len, false);
@@ -1385,22 +1437,46 @@ static int sx126x_send_packet(const struct device *dev, const uint8_t *data_buf,
 	sx126x_set_rf_path(dev, true, true);
 
 	/* Start transmission with 10 second timeout */
-	return sx126x_set_tx(dev, 10000);
+	return sx126x_set_tx(dev, SX126X_TX_TIMEOUT_MS);
 }
 
 /* Set the radio up for the receptions that follow */
 static int sx126x_rx_prepare(const struct device *dev)
 {
+	struct sx126x_data *data = dev->data;
 	int ret;
 
-	ret = sx126x_set_configured_packet_params(dev, SX126X_MAX_PAYLOAD_LEN, true);
+	ret = sx126x_set_irq_mask(dev);
 	if (ret < 0) {
 		return ret;
+	}
+
+	/* Else set at each start, see sx126x_gfsk_rx_start() */
+	if (!SX126X_GFSK_OWN_LEN(data)) {
+		ret = sx126x_set_configured_packet_params(dev, SX126X_MAX_PAYLOAD_LEN, true);
+		if (ret < 0) {
+			return ret;
+		}
 	}
 
 	sx126x_set_rf_path(dev, true, false);
 
 	return 0;
+}
+
+static int sx126x_rx_start(const struct device *dev, uint32_t timeout_ms)
+{
+	struct sx126x_data *data = dev->data;
+
+	/*
+	 * Without the timeout of the radio, which could end a long packet: the one who waits for
+	 * the packet stops the reception
+	 */
+	if (SX126X_GFSK_OWN_LEN(data)) {
+		return sx126x_gfsk_rx_start(dev);
+	}
+
+	return sx126x_set_rx(dev, timeout_ms);
 }
 
 static uint32_t sx126x_airtime(const struct device *dev, uint32_t data_len)
@@ -1410,7 +1486,9 @@ static uint32_t sx126x_airtime(const struct device *dev, uint32_t data_len)
 	int ret;
 
 	if (IS_ENABLED(CONFIG_LORA_GFSK) && data->gfsk) {
-		return lora_radio_gfsk_airtime_ms(&data->gfsk_config, data_len, 8U);
+		/* No length byte when the framing is the caller's */
+		return lora_radio_gfsk_airtime_ms(&data->gfsk_config, data_len,
+						  SX126X_GFSK_OWN_LEN(data) ? 0U : BITS_PER_BYTE);
 	}
 
 	ret = bandwidth_to_hz(data->config.bandwidth, &bw_hz);
@@ -1424,7 +1502,7 @@ static uint32_t sx126x_airtime(const struct device *dev, uint32_t data_len)
 					!data->config.packet_crc_disable, data_len);
 }
 
-static int sx126x_get_rssi_inst(const struct device *dev, int16_t *rssi)
+int sx126x_get_rssi_inst(const struct device *dev, int16_t *rssi)
 {
 	uint8_t buf[1];
 	int ret;
@@ -1480,7 +1558,7 @@ static const struct lora_radio_ops sx126x_radio_ops = {
 	.tx_check = sx126x_tx_check,
 	.tx_start = sx126x_send_packet,
 	.rx_prepare = sx126x_rx_prepare,
-	.rx_start = sx126x_set_rx,
+	.rx_start = sx126x_rx_start,
 	.rx_duty_cycle_start = sx126x_set_rx_duty_cycle,
 	.rx_read = sx126x_read_packet,
 	.cw_start = sx126x_start_cw,
@@ -1528,6 +1606,9 @@ static int sx126x_init(const struct device *dev)
 
 	/* Initialize data structures */
 	lora_radio_init(dev);
+	if (IS_ENABLED(CONFIG_LORA_GFSK)) {
+		sx126x_gfsk_init(dev);
+	}
 
 	/* Initialize HAL */
 	ret = sx126x_hal_init(dev);

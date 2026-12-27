@@ -12,6 +12,7 @@
 #include <stm32_ll_exti.h>
 #include <stm32_ll_pwr.h>
 #include <stm32_ll_rcc.h>
+#include <stm32_ll_system.h>
 
 #include "sx126x.h"
 
@@ -24,12 +25,19 @@ LOG_MODULE_REGISTER(sx126x_hal_stm32wl, CONFIG_LORA_LOG_LEVEL);
 /* The radio starts within 2 ms of a reset, unless the reset found it asleep */
 #define SX126X_START_TIMEOUT_US     10000
 #define SX126X_START_POLL_US        100
+
 /*
  * BUSY rises up to 600 ns after NSS does (RM0461 5.3), which is 29 cycles of the fastest core
  * clock, 48 MHz
  */
 #define SX126X_BUSY_RISE_CYCLES     29
 
+/*
+ * The silicon revision that does not take a new payload length during a transmission (AN5687 2.1
+ * and 2.2). Tested for alone: the errata sheets give the next one, revision Y, as 0x1002 or as
+ * 0x1003.
+ */
+#define SX126X_STM32WL_REV_Z        0x1001
 #define SX126X_BUSY_DEFAULT_TIMEOUT 1000
 
 #define SX126X_OCP_60MA             0x18
@@ -98,6 +106,13 @@ bool sx126x_hal_is_busy(const struct device *dev)
 	}
 
 	return LL_PWR_IsActiveFlag_RFBUSYS() != 0;
+}
+
+bool sx126x_hal_can_extend_tx(const struct device *dev)
+{
+	ARG_UNUSED(dev);
+
+	return LL_DBGMCU_GetRevisionID() != SX126X_STM32WL_REV_Z;
 }
 
 static void radio_isr(const struct device *dev)

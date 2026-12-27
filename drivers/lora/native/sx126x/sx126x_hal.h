@@ -91,6 +91,12 @@ int sx126x_hal_set_dio1_callback(const struct device *dev,
 /* Let the radio interrupt through again, one raised meanwhile included */
 void sx126x_hal_dio1_irq_enable(const struct device *dev);
 
+/*
+ * Whether the radio takes a new payload length during a transmission, which a packet of more than
+ * 255 bytes needs
+ */
+bool sx126x_hal_can_extend_tx(const struct device *dev);
+
 void sx126x_hal_set_antenna_enable(const struct device *dev, bool enable);
 
 void sx126x_hal_set_rf_switch(const struct device *dev, bool enable, bool tx);

@@ -330,9 +330,12 @@ struct lora_modem_config_gfsk {
 	 * goes out as it is given, and a reception ends at the length this
 	 * callback gets from the first @ref packet_len_hdr bytes. Not used with
 	 * @ref fixed_len. The radio checks no CRC on such packets, and a driver
-	 * can require @ref packet_crc_disable. Drivers that select
-	 * CONFIG_LORA_HAS_GFSK_PACKET_LEN_CB support it, others refuse the
-	 * configuration with -ENOTSUP.
+	 * can require @ref packet_crc_disable, and @ref whitening to be off: it
+	 * refuses the configuration with -ENOTSUP otherwise. A driver can also
+	 * refuse a duty cycled reception of such packets:
+	 * lora_recv_duty_cycle() and lora_recv_duty_cycle_async() then return
+	 * -ENOTSUP. Drivers that select CONFIG_LORA_HAS_GFSK_PACKET_LEN_CB
+	 * support this callback, others refuse the configuration with -ENOTSUP.
 	 */
 	lora_gfsk_packet_len_cb packet_len_cb;
 
@@ -348,7 +351,9 @@ struct lora_modem_config_gfsk {
 	/**
 	 * Optional, with @ref packet_len_cb only. Continue the packets sent with
 	 * lora_send() and lora_send_async() past the bytes given to them, with
-	 * the bytes this callback gives, so that a packet has no length limit.
+	 * the bytes this callback gives, so that a packet can be longer than 255
+	 * bytes. Some radios cannot send such a packet: lora_send() and
+	 * lora_send_async() then return -ENOTSUP, before anything is on air.
 	 * Drivers that select CONFIG_LORA_HAS_GFSK_STREAM support it, others
 	 * refuse the configuration with -ENOTSUP.
 	 */
@@ -703,7 +708,10 @@ static inline uint32_t lora_airtime(const struct device *dev, uint32_t data_len)
  * @param dev       LoRa device
  * @param data      Data to be sent
  * @param data_len  Length of the data to be sent
- * @return 0 on success, negative on error
+ * @retval 0 Success
+ * @retval -ENOTSUP The radio cannot send a packet this long, see
+ *         @ref lora_modem_config_gfsk.tx_fill_cb
+ * @return Another negative errno value on other failures
  */
 static inline int lora_send(const struct device *dev,
 			    uint8_t *data, uint32_t data_len)
@@ -725,7 +733,10 @@ static inline int lora_send(const struct device *dev,
  * @param async A pointer to a valid and ready to be signaled
  *        struct k_poll_signal. (Note: if NULL this function will not
  *        notify the end of the transmission).
- * @return 0 on success, negative on error
+ * @retval 0 Success
+ * @retval -ENOTSUP The radio cannot send a packet this long, see
+ *         @ref lora_modem_config_gfsk.tx_fill_cb
+ * @return Another negative errno value on other failures
  */
 static inline int lora_send_async(const struct device *dev,
 				  uint8_t *data, uint32_t data_len,

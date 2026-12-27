@@ -114,6 +114,13 @@ void sx126x_hal_dio1_irq_enable(const struct device *dev)
 	}
 }
 
+bool sx126x_hal_can_extend_tx(const struct device *dev)
+{
+	ARG_UNUSED(dev);
+
+	return IS_ENABLED(CONFIG_LORA_SX126X_NATIVE_LONG_TX);
+}
+
 int sx126x_hal_init(const struct device *dev)
 {
 	const struct sx126x_hal_config *config = dev->config;
