@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Swarovski Optik AG & Co. KG
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Texas Instruments ADS7142 Nanopower, Dual-Channel, Programmable Sensor Monitor.
+  See more info at: https://www.ti.com/product/ADS7142
+
+  Example:
+
+    &i2c0 {
+            ads7142: ads7142@1f {
+                    compatible = "ti,ads7142";
+                    reg = <0x1f>;
+                    dual-channel;
+                    avdd-microvolt = <3300000>;
+                    alert-gpios = <&gpiob 1 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+                    busy-gpios = <&gpiob 2 GPIO_ACTIVE_HIGH>;
+            };
+    };
+
+compatible: "ti,ads7142"
+
+include: [sensor-device.yaml, i2c-device.yaml]
+
+properties:
+  dual-channel:
+    type: boolean
+    description: |
+      Convert AIN0 and AIN1 (two-channel, single-ended). If absent, only
+      AIN0 is converted.
+
+  avdd-microvolt:
+    type: int
+    required: true
+    description: |
+      AVDD supply voltage in microvolts. AVDD is the ADC reference, so
+      this value scales all voltage readings. No default: a wrong value
+      would silently scale every reading and threshold.
+
+  alert-gpios:
+    type: phandle-array
+    description: |
+      ALERT pin (window comparator output). The pin is GPIO_ACTIVE_LOW and
+      open drain (needs pullup, external or GPIO_PULL_UP).
+      Required for the autonomous monitoring mode (SENSOR_TRIG_THRESHOLD).
+
+  busy-gpios:
+    type: phandle-array
+    description: |
+      BUSY/RDY pin. The device drives it high while busy (GPIO_ACTIVE_HIGH).
+      Optional. If present, the driver polls it to wait for the end of the
+      offset calibration, of a sequence abort and of the sequence before
+      reading the alert buffer (timeout CONFIG_ADS7142_READY_TIMEOUT_US).
+      If absent, the driver waits fixed delays instead:
+      CONFIG_ADS7142_READY_TIMEOUT_US after the offset calibration and the
+      datasheet worst case (5.4 ms) after an abort.

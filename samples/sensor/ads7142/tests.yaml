@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Swarovski Optik AG & Co. KG
+# SPDX-License-Identifier: Apache-2.0
+
+sample:
+  name: ADS7142 sensor monitor
+common:
+  platform_allow: xg24_ek2703a
+  integration_platforms:
+    - xg24_ek2703a
+  tags: sensors
+  build_only: true
+tests:
+  sample.sensor.ads7142.poll: {}
+  sample.sensor.ads7142.monitor:
+    extra_args:
+      - EXTRA_CONF_FILE=overlay-monitor.conf

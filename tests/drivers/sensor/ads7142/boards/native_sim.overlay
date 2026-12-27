@@ -1,0 +1,18 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Swarovski Optik AG & Co. KG
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ADS7142 on the native_sim I2C emulator controller
+ * ALERT and BUSY are gpio_emul pins; the test emulator drives ALERT.
+ */
+
+&i2c0 {
+	ads7142: ads7142@1f {
+		compatible = "ti,ads7142";
+		reg = <0x1f>;
+		dual-channel;
+		avdd-microvolt = <3300000>;
+		alert-gpios = <&gpio0 1 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		busy-gpios = <&gpio0 2 GPIO_ACTIVE_HIGH>;
+	};
+};
