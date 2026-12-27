@@ -3,7 +3,19 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+&edma {
+	status = "okay";
+};
+
 &pinctrl {
+	lpspi1_loopback: lpspi1-loopback {
+		group0 {
+			pinmux = <LPSPI1_SOUT_PTB3>;
+			drive-strength = "low";
+			slew-rate = "fast";
+		};
+	};
+
 	lpspi2_loopback: lpspi2-loopback {
 		group0 {
 			pinmux = <LPSPI2_SOUT_PTA2>;
@@ -11,6 +23,17 @@
 			slew-rate = "fast";
 		};
 	};
+};
+
+&lpspi_1 {
+	pinctrl-0 = <&lpspi1_loopback>;
+	data-pin-config = "sdo-in,sdo-out";
+	dmas = <&edma 4 28>, <&edma 5 27>;
+	dma-names = "tx", "rx";
+};
+
+&mx25r6435fm2il0 {
+	status = "disabled";
 };
 
 &lpspi_2 {

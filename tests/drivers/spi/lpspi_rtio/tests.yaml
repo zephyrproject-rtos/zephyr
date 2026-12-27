@@ -10,4 +10,11 @@ common:
   integration_platforms:
     - frdm_mcxw70/mcxw70ac
 tests:
-  drivers.spi.lpspi_rtio.irq: {}
+  drivers.spi.lpspi_rtio.irq:
+    testcases:
+      - lpspi_rtio.irq_loopback
+  drivers.spi.lpspi_rtio.dma:
+    tags:
+      - dma
+    extra_configs:
+      - CONFIG_SPI_NXP_LPSPI_RTIO_DMA=y
