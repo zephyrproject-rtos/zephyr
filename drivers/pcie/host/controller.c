@@ -37,8 +37,8 @@ uint32_t pcie_conf_read(pcie_bdf_t bdf, unsigned int reg)
 	const struct device *dev;
 
 	dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_pcie_controller));
-	if (!dev) {
-		LOG_ERR("Failed to get PCIe root complex");
+	if (!device_is_ready(dev)) {
+		LOG_ERR_DEVICE_NOT_READY(dev);
 		return 0xffffffff;
 	}
 
@@ -50,8 +50,8 @@ void pcie_conf_write(pcie_bdf_t bdf, unsigned int reg, uint32_t data)
 	const struct device *dev;
 
 	dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_pcie_controller));
-	if (!dev) {
-		LOG_ERR("Failed to get PCIe root complex");
+	if (!device_is_ready(dev)) {
+		LOG_ERR_DEVICE_NOT_READY(dev);
 		return;
 	}
 
@@ -504,8 +504,8 @@ uint8_t arch_pcie_msi_vectors_allocate(unsigned int priority,
 	const struct device *dev;
 
 	dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_pcie_controller));
-	if (!dev) {
-		LOG_ERR("Failed to get PCIe root complex");
+	if (!device_is_ready(dev)) {
+		LOG_ERR_DEVICE_NOT_READY(dev);
 		return 0;
 	}
 

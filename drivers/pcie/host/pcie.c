@@ -132,8 +132,8 @@ static bool pcie_get_bar(pcie_bdf_t bdf,
 
 #ifdef CONFIG_PCIE_CONTROLLER
 	dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_pcie_controller));
-	if (!dev) {
-		LOG_ERR("Failed to get PCIe root complex");
+	if (!device_is_ready(dev)) {
+		LOG_ERR_DEVICE_NOT_READY(dev);
 		return false;
 	}
 #endif
@@ -572,7 +572,11 @@ static int pcie_init(void)
 
 	data.found = 0;
 
-	/* Scan default bus 0 */
+	/* Scan the chosen controller's root bus when defined, otherwise bus 0. */
+#if defined(CONFIG_PCIE_CONTROLLER) && DT_HAS_CHOSEN(zephyr_pcie_controller) && \
+	DT_NODE_HAS_PROP(DT_CHOSEN(zephyr_pcie_controller), bus_range)
+	opt.bus = DT_PROP_BY_IDX(DT_CHOSEN(zephyr_pcie_controller), bus_range, 0);
+#endif
 	pcie_scan(&opt);
 
 	/* Scan additional buses defined in devicetree scan-buses property */
