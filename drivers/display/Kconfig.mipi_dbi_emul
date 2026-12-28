@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: 2026 Muhammad Waleed Badar
+# SPDX-License-Identifier: Apache-2.0
+
+config MIPI_DBI_EMUL
+	bool "Emulated MIPI DBI panel"
+	default y
+	depends on DT_HAS_ZEPHYR_MIPI_DBI_PANEL_EMUL_ENABLED
+	depends on MIPI_DBI_SPI
+	select EMUL
+	select GPIO
+	help
+	  Enable the emulated MIPI DBI panel. It takes the MIPI DCS commands
+	  and the pixels a display driver sends over an emulated SPI bus and
+	  keeps the screen of the panel.
+
+if MIPI_DBI_EMUL
+
+config MIPI_DBI_EMUL_SDL
+	bool "Show the emulated MIPI DBI panels in SDL windows"
+	depends on ARCH_POSIX
+	select HAS_SDL
+	help
+	  Show the screen of each emulated MIPI DBI panel in an SDL window.
+
+config MIPI_DBI_EMUL_ZOOM_PCT
+	int "Zoom of the emulated MIPI DBI panel windows"
+	default 100
+	range 10 10000
+	help
+	  Size of a screen pixel in the SDL window, in percent. Used with
+	  MIPI_DBI_EMUL_SDL.
+
+endif # MIPI_DBI_EMUL
