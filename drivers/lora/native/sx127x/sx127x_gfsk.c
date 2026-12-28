@@ -278,6 +278,8 @@ int sx127x_gfsk_apply(const struct device *dev, const void *cfg)
 
 	/* Written again in full if this fails half way: the sync word kept below included */
 	data->gfsk_regs_valid = false;
+	/* The LoRa modem has other registers at the same addresses */
+	data->lora_regs_valid = false;
 	data->gfsk_config = *gfsk;
 	data->gfsk = true;
 

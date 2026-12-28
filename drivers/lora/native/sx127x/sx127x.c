@@ -494,6 +494,18 @@ static int sx127x_lora_validate(const struct device *dev, const struct lora_mode
 	return 0;
 }
 
+/* Whether both configurations give the same LoRa registers: the carrier is set on its own */
+static bool sx127x_lora_same_regs(const struct lora_modem_config *a,
+				  const struct lora_modem_config *b)
+{
+	struct lora_modem_config other = *a;
+
+	other.tx = b->tx;
+	other.tx_power = b->tx_power;
+
+	return memcmp(&other, b, sizeof(other)) == 0;
+}
+
 static int sx127x_lora_apply(const struct device *dev, const void *cfg)
 {
 	const struct lora_modem_config *lora = cfg;
@@ -503,8 +515,11 @@ static int sx127x_lora_apply(const struct device *dev, const void *cfg)
 	uint8_t sync_word;
 	uint32_t bw_hz;
 	uint8_t bw;
+	bool known = data->lora_regs_valid && sx127x_lora_same_regs(&data->config, lora);
 	int ret;
 
+	/* Written again in full if this fails half way */
+	data->lora_regs_valid = false;
 	data->config = *lora;
 	data->gfsk = false;
 	/* The LoRa modem has other registers at the same addresses */
@@ -524,6 +539,16 @@ static int sx127x_lora_apply(const struct device *dev, const void *cfg)
 
 	ret = sx127x_config_carrier(dev, true, lora->frequency, lora->tx_power);
 	if (ret < 0) {
+		return ret;
+	}
+
+	if (known) {
+		/* The one register that a transmission changes */
+		ret = sx127x_write_reg(dev, SX127X_REG_LR_PAYLOAD_LENGTH,
+				       lora->explicit_header_disable ? lora->implicit_packet_length
+								     : UINT8_MAX);
+		data->lora_regs_valid = (ret == 0);
+
 		return ret;
 	}
 
@@ -610,6 +635,7 @@ static int sx127x_lora_apply(const struct device *dev, const void *cfg)
 	}
 
 	data->has_config = true;
+	data->lora_regs_valid = true;
 	LOG_DBG("Config: freq=%u, SF=%d, BW=%u, CR=%d, power=%d", lora->frequency, lora->datarate,
 		bw_hz, lora->coding_rate, lora->tx_power);
 
@@ -978,8 +1004,9 @@ static int sx127x_cw_start(const struct device *dev, uint32_t frequency, int8_t 
 		return ret;
 	}
 
-	/* The deviation below is no longer the configured one */
+	/* The deviation below is no longer the configured one, and the FSK modem is selected */
 	data->gfsk_regs_valid = false;
+	data->lora_regs_valid = false;
 
 	/*
 	 * In continuous mode DIO1 carries the data clock and DIO0 nothing the operation waits

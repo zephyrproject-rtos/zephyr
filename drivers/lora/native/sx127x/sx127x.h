@@ -115,6 +115,9 @@ struct sx127x_data {
 	bool gfsk_regs_valid;
 	uint8_t gfsk_regs[SX127X_GFSK_REGS];
 
+	/* The LoRa registers hold config */
+	bool lora_regs_valid;
+
 	/* Cycle count at the last start of the GFSK receiver */
 	uint32_t rx_start_cyc;
 	/* The RSSI is valid since that start, see sx127x_gfsk_rssi() */
