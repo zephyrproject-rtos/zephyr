@@ -15,7 +15,7 @@
  * @brief Connection management
  * @defgroup bt_conn Connection management
  * @since 1.0
- * @version 2.2.0
+ * @version 2.2.1
  * @ingroup bluetooth
  * @{
  */
@@ -2449,6 +2449,7 @@ struct bt_conn_cb {
 	 *
 	 *  @param conn Connection object.
 	 *  @param reason BT_HCI_ERR_* reason for the disconnection.
+	 *                @ref BT_HCI_ERR_UNSPECIFIED if bt_disable() has ended the connection.
 	 */
 	void (*disconnected)(struct bt_conn *conn, uint8_t reason);
 

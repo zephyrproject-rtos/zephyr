@@ -1037,10 +1037,26 @@ error_return:
 	return err;
 }
 
+/* Held for every write of conn->state, and for the check before it */
+static struct k_spinlock conn_state_lock;
+
 static void conn_destroy(struct bt_conn *conn, void *data)
 {
 	if (conn->state == BT_CONN_CONNECTED ||
 	    conn->state == BT_CONN_DISCONNECTING) {
+		k_spinlock_key_t key;
+
+		/* A connection that the Host has refused has its reason already.
+		 * The lock keeps hci_disconn_complete_prio() from setting one
+		 * between the check and the change: a controller that has not
+		 * been reset can still report a disconnection.
+		 */
+		key = k_spin_lock(&conn_state_lock);
+		if (conn->err == 0U) {
+			conn->err = BT_HCI_ERR_UNSPECIFIED;
+		}
+		k_spin_unlock(&conn_state_lock, key);
+
 		bt_conn_set_state(conn, BT_CONN_DISCONNECT_COMPLETE);
 	}
 
@@ -1658,9 +1674,6 @@ static struct bt_conn *conn_lookup_handle(struct bt_conn *conns, size_t size,
 
 	return NULL;
 }
-
-/* Held for every write of conn->state, and for the check before it */
-static struct k_spinlock conn_state_lock;
 
 /* Run the exit and entry actions of a transition from old_state to state,
  * after the new state has been stored
@@ -2821,15 +2834,18 @@ int bt_conn_disconnect(struct bt_conn *conn, uint8_t reason)
 
 static void notify_connected(struct bt_conn *conn)
 {
+	/* bt_disable() called in one of the callbacks sets conn->err */
+	const uint8_t err = conn->err;
+
 	BT_CONN_CB_DYNAMIC_FOREACH(callback) {
 		if (callback->connected) {
-			callback->connected(conn, conn->err);
+			callback->connected(conn, err);
 		}
 	}
 
 	STRUCT_SECTION_FOREACH(bt_conn_cb, cb) {
 		if (cb->connected) {
-			cb->connected(conn, conn->err);
+			cb->connected(conn, err);
 		}
 	}
 }
