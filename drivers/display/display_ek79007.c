@@ -18,20 +18,6 @@ LOG_MODULE_REGISTER(ek79007, CONFIG_DISPLAY_LOG_LEVEL);
 #define EK79007_PAD_CONTROL 0xB2
 #define EK79007_DSI_2_LANE  0x10
 
-struct ek79007_init_cmd {
-	uint8_t cmd;
-	uint8_t data;
-	uint8_t len;
-	uint16_t delay_ms;
-};
-
-static const struct ek79007_init_cmd ek79007_init_cmds[] = {
-	{0x80, 0x8B, 1, 0}, {0x81, 0x78, 1, 0},
-	{0x82, 0x84, 1, 0}, {0x83, 0x88, 1, 0},
-	{0x84, 0xA8, 1, 0}, {0x85, 0xE3, 1, 0},
-	{0x86, 0x88, 1, 0}, {MIPI_DCS_EXIT_SLEEP_MODE, 0x00, 0, 120},
-};
-
 struct ek79007_config {
 	const struct device *mipi_dsi;
 	const struct gpio_dt_spec reset_gpio;
@@ -42,12 +28,16 @@ struct ek79007_config {
 	uint16_t panel_width;
 	uint16_t panel_height;
 	uint8_t channel;
+	uint32_t init_commands_amount;
+	const uint8_t *init_commands;
 	uint32_t hbp;
 	uint32_t hsync;
 	uint32_t hfp;
 	uint32_t vbp;
 	uint32_t vsync;
 	uint32_t vfp;
+	bool lpm_mode;
+	bool attach_before_init_commands;
 };
 
 static int ek79007_blanking_off(const struct device *dev)
@@ -97,8 +87,7 @@ static void ek79007_get_capabilities(const struct device *dev,
 	capabilities->current_orientation = DISPLAY_ORIENTATION_NORMAL;
 }
 
-static int ek79007_set_pixel_format(const struct device *dev,
-				    const pixel_format_t pixel_format)
+static int ek79007_set_pixel_format(const struct device *dev, const pixel_format_t pixel_format)
 {
 	const struct ek79007_config *config = dev->config;
 
@@ -166,6 +155,9 @@ static int ek79007_init(const struct device *dev)
 	mdev.pixfmt = config->pixel_format;
 	mdev.data_lanes = config->num_of_lanes;
 	mdev.mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_BURST;
+	if (config->lpm_mode) {
+		mdev.mode_flags |= MIPI_DSI_MODE_LPM;
+	}
 	mdev.timings.hactive = config->panel_width;
 	mdev.timings.hfp = config->hfp;
 	mdev.timings.hbp = config->hbp;
@@ -181,6 +173,14 @@ static int ek79007_init(const struct device *dev)
 		return -ENOTSUP;
 	}
 
+	if (config->attach_before_init_commands) {
+		ret = mipi_dsi_attach(config->mipi_dsi, config->channel, &mdev);
+		if (ret < 0) {
+			LOG_ERR("Failed to attach to MIPI DSI host (%d)", ret);
+			return ret;
+		}
+	}
+
 	uint8_t lane_cmd = EK79007_DSI_2_LANE;
 
 	ret = mipi_dsi_dcs_write(config->mipi_dsi, config->channel, EK79007_PAD_CONTROL, &lane_cmd,
@@ -190,17 +190,25 @@ static int ek79007_init(const struct device *dev)
 		return ret;
 	}
 
-	for (size_t i = 0; i < ARRAY_SIZE(ek79007_init_cmds); i++) {
-		const struct ek79007_init_cmd *c = &ek79007_init_cmds[i];
+	for (size_t i = 0; i < config->init_commands_amount; i++) {
+		uint8_t command = config->init_commands[4 * i + 0];
+		uint8_t data = config->init_commands[4 * i + 1];
+		uint32_t len = config->init_commands[4 * i + 2];
+		uint32_t delay_ms = config->init_commands[4 * i + 3];
 
-		ret = mipi_dsi_dcs_write(config->mipi_dsi, config->channel, c->cmd, &c->data,
-					 c->len);
+		if (len > 1) {
+			LOG_ERR("Init command 0x%02x: only 0 or 1 data bytes supported", command);
+			return -EINVAL;
+		}
+
+		ret = mipi_dsi_dcs_write(config->mipi_dsi, config->channel, command, &data, len);
+
 		if (ret < 0) {
-			LOG_ERR("Panel init command 0x%02x failed (%d)", c->cmd, ret);
+			LOG_ERR("Panel init command 0x%02x failed (%d)", command, ret);
 			return ret;
 		}
-		if (c->delay_ms > 0) {
-			k_msleep(c->delay_ms);
+		if (delay_ms > 0) {
+			k_msleep(delay_ms);
 		}
 	}
 
@@ -212,10 +220,12 @@ static int ek79007_init(const struct device *dev)
 	}
 	k_msleep(50);
 
-	ret = mipi_dsi_attach(config->mipi_dsi, config->channel, &mdev);
-	if (ret < 0) {
-		LOG_ERR("Failed to attach to MIPI DSI host (%d)", ret);
-		return ret;
+	if (!config->attach_before_init_commands) {
+		ret = mipi_dsi_attach(config->mipi_dsi, config->channel, &mdev);
+		if (ret < 0) {
+			LOG_ERR("Failed to attach to MIPI DSI host (%d)", ret);
+			return ret;
+		}
 	}
 
 	LOG_INF("EK79007 panel initialized (%ux%u)", config->panel_width, config->panel_height);
@@ -224,9 +234,15 @@ static int ek79007_init(const struct device *dev)
 }
 
 #define EK79007_PANEL(id)                                                                          \
-	static const pixel_format_t ek79007_formats_##id[] = { \
-		(DT_INST_PROP(id, pixel_format) == MIPI_DSI_PIXFMT_RGB565) ? \
-			PIXEL_FORMAT_RGB_565 : PIXEL_FORMAT_RGB_888, 0}; \
+                                                                                                   \
+	BUILD_ASSERT(((DT_INST_PROP_LEN(id, init_commands) % 4) == 0),                             \
+		     "init-commands length must be divisible by 4");                               \
+	static const uint8_t init_commands_##id[] = DT_INST_PROP(id, init_commands);               \
+                                                                                                   \
+	static const pixel_format_t ek79007_formats_##id[] = {                                     \
+		(DT_INST_PROP(id, pixel_format) == MIPI_DSI_PIXFMT_RGB565) ? PIXEL_FORMAT_RGB_565  \
+									   : PIXEL_FORMAT_RGB_888, \
+		0};                                                                                \
 	static const struct ek79007_config ek79007_config_##id = {                                 \
 		.supported_pixel_formats = ek79007_formats_##id,                                   \
 		.mipi_dsi = DEVICE_DT_GET(DT_INST_BUS(id)),                                        \
@@ -237,12 +253,16 @@ static int ek79007_init(const struct device *dev)
 		.panel_width = DT_INST_PROP(id, width),                                            \
 		.panel_height = DT_INST_PROP(id, height),                                          \
 		.channel = DT_INST_REG_ADDR(id),                                                   \
+		.init_commands_amount = DT_INST_PROP_LEN(id, init_commands) / 4,                   \
+		.init_commands = init_commands_##id,                                               \
 		.hbp = DT_PROP(DT_INST_CHILD(id, display_timings), hback_porch),                   \
 		.hsync = DT_PROP(DT_INST_CHILD(id, display_timings), hsync_len),                   \
 		.hfp = DT_PROP(DT_INST_CHILD(id, display_timings), hfront_porch),                  \
 		.vbp = DT_PROP(DT_INST_CHILD(id, display_timings), vback_porch),                   \
 		.vsync = DT_PROP(DT_INST_CHILD(id, display_timings), vsync_len),                   \
 		.vfp = DT_PROP(DT_INST_CHILD(id, display_timings), vfront_porch),                  \
+		.lpm_mode = DT_INST_PROP(id, allow_lpm_transmission),                              \
+		.attach_before_init_commands = DT_INST_PROP(id, attach_before_init_commands),      \
 	};                                                                                         \
 	DEVICE_DT_INST_DEFINE(id, ek79007_init, NULL, NULL, &ek79007_config_##id, POST_KERNEL,     \
 			      CONFIG_DISPLAY_EK79007_INIT_PRIORITY, &ek79007_api);
