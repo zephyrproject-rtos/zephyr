@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config LIN_SAM0
+	bool "Atmel SAM0 series SERCOM LIN driver"
+	default y
+	depends on DT_HAS_ATMEL_SAM0_LIN_ENABLED
+	select PINCTRL
+	help
+	  Enable the LIN controller driver for the SERCOM USART of Atmel SAM0
+	  MCUs.

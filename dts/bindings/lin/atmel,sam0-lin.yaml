@@ -1,0 +1,72 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+title: Atmel SAM0 SERCOM LIN controller
+
+description: |
+  LIN controller using the USART mode of an Atmel SAM0 SERCOM.
+
+  The function of a SERCOM is selected by its compatible, as for
+  "atmel,sam0-uart", "atmel,sam0-spi" and "atmel,sam0-i2c".
+
+compatible: "atmel,sam0-lin"
+
+include:
+  - name: lin-controller.yaml
+  - name: pinctrl-device.yaml
+  - name: atmel,assigned-clocks.yaml
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  clocks:
+    required: true
+
+  clock-names:
+    required: true
+
+  atmel,assigned-clocks:
+    required: true
+
+  atmel,assigned-clock-names:
+    required: true
+
+  pinctrl-0:
+    required: true
+
+  pinctrl-names:
+    required: true
+
+  rxpo:
+    type: int
+    required: true
+    enum: [0, 1, 2, 3]
+    description: |
+      Receive Data Pinout: number of the SERCOM pad used as RXD.
+
+  txpo:
+    type: int
+    required: true
+    enum: [0, 1]
+    description: |
+      Transmit Data Pinout: value of the CTRLA.TXPO field.
+      - 0: TXD on SERCOM pad 0
+      - 1: TXD on SERCOM pad 2 (reserved on SAM D5x/E5x)
+
+examples:
+  - |
+    &sercom4 {
+      compatible = "atmel,sam0-lin";
+      rxpo = <1>;
+      txpo = <0>;
+      commander;
+      phys = <&transceiver0>;
+
+      pinctrl-0 = <&sercom4_default>;
+      pinctrl-names = "default";
+      status = "okay";
+    };
