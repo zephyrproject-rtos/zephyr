@@ -1023,6 +1023,15 @@
 			status = "disabled";
 		};
 
+		usbh2: usbh@4042c000 {
+			compatible = "nxp,uhc-ehci";
+			reg = <0x4042c000 0x200>;
+			interrupts = <135 1>;
+			interrupt-names = "usb_otg";
+			clocks = <&xtal>;
+			status = "disabled";
+		};
+
 		usb1: usbd@40430000 {
 			compatible = "nxp,ehci";
 			reg = <0x40430000 0x200>;
@@ -1030,6 +1039,15 @@
 			interrupt-names = "usb_otg";
 			clocks = <&xtal>;
 			num-bidir-endpoints = <8>;
+			status = "disabled";
+		};
+
+		usbh1: usbh@40430000 {
+			compatible = "nxp,uhc-ehci";
+			reg = <0x40430000 0x200>;
+			interrupts = <136 1>;
+			interrupt-names = "usb_otg";
+			clocks = <&xtal>;
 			status = "disabled";
 		};
 
