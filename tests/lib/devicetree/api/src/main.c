@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020 Nordic Semiconductor ASA
+ * SPDX-FileCopyrightText: Copyright (c) 2020 Nordic Semiconductor ASA
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -2764,6 +2764,10 @@ ZTEST(devicetree_api, test_cs_gpios)
 
 ZTEST(devicetree_api, test_chosen)
 {
+	zassert_true(IS_ENABLED(CONFIG_TEST_DT_CHOSEN_ON_BUS));
+	zassert_false(IS_ENABLED(CONFIG_TEST_DT_CHOSEN_ON_OTHER_BUS));
+	zassert_false(IS_ENABLED(CONFIG_TEST_DT_CHOSEN_ON_BUS_MISSING));
+
 	zassert_equal(DT_HAS_CHOSEN(ztest_xxxx), 0, "");
 	zassert_equal(DT_HAS_CHOSEN(ztest_gpio), 1, "");
 	zassert_true(!strcmp(TO_STRING(DT_CHOSEN(ztest_gpio)),

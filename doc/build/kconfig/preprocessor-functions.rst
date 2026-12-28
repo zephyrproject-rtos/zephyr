@@ -36,6 +36,7 @@ property type whose value is a single integer, i.e. ``int`` and
    $(dt_chosen_enabled,<property in /chosen>)
    $(dt_chosen_has_compat,<property in /chosen>,<compatible string>)
    $(dt_chosen_label,<property in /chosen>)
+   $(dt_chosen_on_bus,<property in /chosen>,<bus>)
    $(dt_chosen_partition,addr_hex,<chosen>[,<index>,<unit>])
    $(dt_chosen_partition,addr_int,<chosen>[,<index>,<unit>])
    $(dt_chosen_path,<property in /chosen>)

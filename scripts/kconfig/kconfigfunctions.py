@@ -1,5 +1,5 @@
-# Copyright (c) 2018-2019 Linaro
-# Copyright (c) 2019 Nordic Semiconductor ASA
+# SPDX-FileCopyrightText: Copyright (c) 2018-2019 Linaro
+# SPDX-FileCopyrightText: Copyright (c) 2019 Nordic Semiconductor ASA
 #
 # SPDX-License-Identifier: Apache-2.0
 
@@ -116,6 +116,26 @@ def dt_chosen_has_compat(kconf, _, chosen, compat):
         return "y"
 
     return "n"
+
+
+def dt_chosen_on_bus(kconf, _, chosen, bus):
+    """
+    This function takes a /chosen node property and returns 'y' if the
+    node referenced by /chosen property 'chosen' is on 'bus'.
+    """
+    if doc_mode or edt is None:
+        return "n"
+
+    node = edt.chosen_node(chosen)
+
+    if node is None:
+        return "n"
+
+    if bus in node.on_buses:
+        return "y"
+
+    return "n"
+
 
 def dt_node_enabled(kconf, name, node):
     """
@@ -1385,6 +1405,7 @@ functions = {
         "dt_chosen_enabled": (dt_chosen_enabled, 1, 1),
         "dt_chosen_path": (dt_chosen_path, 1, 1),
         "dt_chosen_has_compat": (dt_chosen_has_compat, 2, 2),
+        "dt_chosen_on_bus": (dt_chosen_on_bus, 2, 2),
         "dt_path_enabled": (dt_node_enabled, 1, 1),
         "dt_alias_enabled": (dt_node_enabled, 1, 1),
         "dt_nodelabel_exists": (dt_nodelabel_exists, 1, 1),
