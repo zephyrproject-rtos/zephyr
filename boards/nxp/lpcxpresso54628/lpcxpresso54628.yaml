@@ -24,6 +24,7 @@ supported:
   - gpio
   - hwinfo
   - i2c
+  - memc
   - netif:eth
   - ptp_clock
   - pwm
