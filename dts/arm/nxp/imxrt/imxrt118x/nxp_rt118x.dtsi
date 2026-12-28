@@ -403,7 +403,6 @@
 		interrupts = <93 0>;
 		voltage-ref = <1>;
 		calibration-average = <128>;
-		no-power-level;
 		offset-value-a = <10>;
 		offset-value-b = <10>;
 		#io-channel-cells = <1>;
@@ -1197,7 +1196,6 @@
 		clk-source = <0>;
 		voltage-ref = <1>;
 		calibration-average = <128>;
-		no-power-level;
 		offset-value-a = <10>;
 		offset-value-b = <10>;
 		#io-channel-cells = <1>;
