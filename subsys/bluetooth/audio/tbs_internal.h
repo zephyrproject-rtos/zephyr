@@ -263,7 +263,12 @@ struct bt_tbs_terminate_reason {
 	uint8_t reason;
 } __packed;
 
-struct bt_tbs_in_uri {
+struct bt_tbs_incoming_call_target_bearer_uri {
+	uint8_t call_index;
+	char uri[CONFIG_BT_TBS_MAX_URI_LENGTH + sizeof((char)'\0')];
+} __packed;
+
+struct bt_tbs_incoming_call {
 	uint8_t call_index;
 	char uri[CONFIG_BT_TBS_MAX_URI_LENGTH + 1];
 } __packed;
