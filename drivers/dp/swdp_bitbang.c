@@ -38,7 +38,11 @@ LOG_MODULE_REGISTER(swdp, CONFIG_DP_DRIVER_LOG_LEVEL);
 #define SWDP_DEFAULT_SWCLK_FREQUENCY	1000000U
 
 #define DELAY_FAST_CYCLES		2U
+#if defined(CONFIG_CPU_CORTEX_M7)
+#define DELAY_SLOW_CYCLES		1U
+#else
 #define DELAY_SLOW_CYCLES		3U
+#endif
 
 struct sw_config {
 	struct gpio_dt_spec clk;

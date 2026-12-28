@@ -8,10 +8,18 @@
 #include <zephyr/drivers/gpio.h>
 #include <soc.h>
 
+#if defined(CONFIG_CPU_CORTEX_M7)
+/* The delay loop takes 1 cycle per iteration if within a single 64-bit fetch */
+#define PIN_DELAY_ALIGN ".balign 8\n"
+#else
+#define PIN_DELAY_ALIGN
+#endif
+
 static ALWAYS_INLINE void pin_delay_asm(uint32_t delay)
 {
 #if defined(CONFIG_CPU_CORTEX_M)
 	__asm volatile (".syntax unified\n"
+			PIN_DELAY_ALIGN
 			".start_%=:\n"
 			"subs %0, #1\n"
 			"bne .start_%=\n"
