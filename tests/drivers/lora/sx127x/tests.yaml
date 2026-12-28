@@ -16,3 +16,8 @@ tests:
   drivers.lora.native.sx127x.fine_tick:
     extra_configs:
       - CONFIG_SYS_CLOCK_TICKS_PER_SEC=100000
+  # A crystal instead of a TCXO that the driver controls
+  drivers.lora.native.sx127x.crystal:
+    extra_dtc_overlay_files:
+      - app.overlay
+      - crystal.overlay

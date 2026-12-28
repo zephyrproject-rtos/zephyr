@@ -35,6 +35,7 @@
 #define GFSK_BW      100000U
 #define PREAMBLE_LEN 4U
 
+#define REG_OPMODE          0x01U
 #define REG_PA_CONFIG       0x09U
 #define REG_PA_RAMP         0x0AU
 #define REG_OCP             0x0BU
@@ -46,11 +47,16 @@
 #define REG_PREAMBLE_DETECT 0x1FU
 #define REG_PA_DAC          0x4DU
 
-#define REG_LR_IF_FREQ_1     0x2FU
-#define REG_LR_IF_FREQ_2     0x30U
-#define REG_LR_DETECT_OPT    0x31U
-#define REG_LR_HIGH_BW_OPT_1 0x36U
-#define REG_LR_HIGH_BW_OPT_2 0x3AU
+#define REG_LR_MODEM_CONFIG_2 0x1EU
+#define REG_LR_PAYLOAD_LENGTH 0x22U
+#define REG_LR_IF_FREQ_1      0x2FU
+#define REG_LR_IF_FREQ_2      0x30U
+#define REG_LR_DETECT_OPT     0x31U
+#define REG_LR_HIGH_BW_OPT_1  0x36U
+#define REG_LR_HIGH_BW_OPT_2  0x3AU
+
+/* Start-up time of a crystal. The driver has waited for a TCXO before it wakes the radio. */
+#define OSC_STARTUP_US (DT_NODE_HAS_PROP(LORA_NODE, tcxo_power_gpios) ? 0U : 250U)
 
 #define STREAM_MAX 600U
 #define AIR_SLOTS  4U
@@ -61,7 +67,7 @@ static const struct emul *const radio = EMUL_DT_GET(LORA_NODE);
 static const struct gpio_dt_spec rfi = GPIO_DT_SPEC_GET(LORA_NODE, rfi_enable_gpios);
 static const struct gpio_dt_spec rfo = GPIO_DT_SPEC_GET(LORA_NODE, rfo_enable_gpios);
 static const struct gpio_dt_spec boost = GPIO_DT_SPEC_GET(LORA_NODE, pa_boost_enable_gpios);
-static const struct gpio_dt_spec tcxo = GPIO_DT_SPEC_GET(LORA_NODE, tcxo_power_gpios);
+static const struct gpio_dt_spec tcxo = GPIO_DT_SPEC_GET_OR(LORA_NODE, tcxo_power_gpios, {0});
 
 /* What the emulated chip sent with its FSK modem */
 static uint8_t fsk_stream[STREAM_MAX];
@@ -298,10 +304,50 @@ static struct sx127x_emul_lora_params lora_params_of(const struct lora_modem_con
 	return params;
 }
 
+/* Member by member: the padding of the structure has no defined value */
+static void check_lora_params(const struct sx127x_emul_lora_params *params,
+			      const struct sx127x_emul_lora_params *expected)
+{
+	zassert_equal(params->bandwidth_hz, expected->bandwidth_hz, "%u Hz", params->bandwidth_hz);
+	zassert_equal(params->preamble_len, expected->preamble_len, "%u symbols",
+		      params->preamble_len);
+	zassert_equal(params->spreading_factor, expected->spreading_factor, "SF%u",
+		      params->spreading_factor);
+	zassert_equal(params->coding_rate, expected->coding_rate, "4/%u", params->coding_rate + 4U);
+	zassert_equal(params->sync_word, expected->sync_word, "0x%02x", params->sync_word);
+	zassert_equal(params->implicit_header, expected->implicit_header);
+	zassert_equal(params->crc, expected->crc);
+	zassert_equal(params->iq_inverted, expected->iq_inverted);
+	zassert_equal(params->low_data_rate_optimize, expected->low_data_rate_optimize);
+}
+
 static uint8_t expected_sleep_mode(void)
 {
 	return IS_ENABLED(CONFIG_LORA_SX127X_NATIVE_SLEEP) ? SX127X_EMUL_MODE_SLEEP
 							   : SX127X_EMUL_MODE_STANDBY;
+}
+
+static void check_tcxo(bool on)
+{
+	if (tcxo.port != NULL) {
+		zassert_equal(gpio_emul_output_get_dt(&tcxo), on ? 1 : 0);
+	}
+}
+
+/* Read the RSSI. Returns how long that took. */
+static uint32_t rssi_read_us(int16_t *rssi)
+{
+	uint32_t start = k_cycle_get_32();
+
+	zassert_ok(lora_rssi(lora_dev, rssi));
+
+	return k_cyc_to_us_floor32(k_cycle_get_32() - start);
+}
+
+/* What the start of the oscillator adds to the first RSSI read of a reception started now */
+static uint32_t osc_wait_us(void)
+{
+	return (sx127x_emul_get_mode(radio) == SX127X_EMUL_MODE_SLEEP) ? OSC_STARTUP_US : 0U;
 }
 
 static void async_cb(const struct device *dev, uint8_t *data, uint16_t size, int16_t rssi,
@@ -362,6 +408,7 @@ static void after(void *fixture)
 	}
 
 	(void)lora_recv_async(lora_dev, NULL, NULL);
+	(void)lora_keep_awake(lora_dev, false);
 }
 
 /* LoRa */
@@ -388,7 +435,7 @@ ZTEST(sx127x_lora, test_tx)
 	zassert_within(lora_freq_hz, FREQ_HZ, FREQ_STEP_HZ);
 	zassert_equal(lora_packet_len, sizeof(payload));
 	zassert_mem_equal(lora_packet, payload, sizeof(payload));
-	zassert_mem_equal(&lora_params, &expected, sizeof(expected));
+	check_lora_params(&lora_params, &expected);
 	zassert_equal(sx127x_emul_get_mode(radio), expected_sleep_mode());
 }
 
@@ -409,7 +456,7 @@ ZTEST(sx127x_lora, test_tx_options)
 	zassert_ok(lora_send(lora_dev, payload, sizeof(payload)));
 	expected = lora_params_of(&config);
 	zassert_true(expected.low_data_rate_optimize);
-	zassert_mem_equal(&lora_params, &expected, sizeof(expected));
+	check_lora_params(&lora_params, &expected);
 
 	/* Implicit header, the length is fixed */
 	config = lora_config_default();
@@ -420,7 +467,7 @@ ZTEST(sx127x_lora, test_tx_options)
 	zassert_equal(lora_send(lora_dev, payload, sizeof(payload) - 1U), -EINVAL);
 	zassert_ok(lora_send(lora_dev, payload, sizeof(payload)));
 	expected = lora_params_of(&config);
-	zassert_mem_equal(&lora_params, &expected, sizeof(expected));
+	check_lora_params(&lora_params, &expected);
 	zassert_equal(lora_packet_len, sizeof(payload));
 
 	/* SF6 needs the implicit header */
@@ -581,6 +628,177 @@ ZTEST(sx127x_lora, test_rx_async)
 
 	zassert_ok(lora_recv_async(lora_dev, NULL, NULL));
 	zassert_equal(sx127x_emul_get_mode(radio), expected_sleep_mode());
+}
+
+/* A reception goes on until it is stopped, also after the other modem and after sleep */
+ZTEST(sx127x_lora, test_rx_after_switch)
+{
+	struct lora_modem_config config = lora_config_default();
+	struct sx127x_emul_lora_params params = lora_params_of(&config);
+	struct lora_modem_config_gfsk gfsk = gfsk_config();
+	uint8_t frame[STREAM_MAX];
+	uint8_t payload[60];
+	size_t frame_len;
+
+	fill(payload, sizeof(payload), 0x70U);
+	frame_len = gfsk_frame(&gfsk, payload, sizeof(payload), true, frame);
+	for (unsigned int i = 0U; i < 4U; i++) {
+		zassert_ok(lora_keep_awake(lora_dev, (i % 2U) != 0U));
+
+		zassert_ok(lora_config_gfsk(lora_dev, &gfsk));
+		atomic_set(&async_count, 0);
+		zassert_ok(lora_recv_async(lora_dev, async_cb, NULL));
+		air_fsk_at(0, 20U, frame, frame_len);
+		zassert_ok(k_sem_take(&async_sem, K_MSEC(500)));
+		zassert_equal(async_len[0], sizeof(payload));
+		zassert_mem_equal(async_data[0], payload, sizeof(payload));
+		zassert_ok(lora_recv_async(lora_dev, NULL, NULL));
+
+		zassert_ok(lora_config(lora_dev, &config));
+		for (unsigned int j = 0U; j < 2U; j++) {
+			atomic_set(&async_count, 0);
+			zassert_ok(lora_recv_async(lora_dev, async_cb, NULL));
+			k_sleep(K_SECONDS(30));
+			zassert_equal(sx127x_emul_get_mode(radio), SX127X_EMUL_MODE_RX);
+			air_lora_at(0, 1U, SOURCE, &params, payload, sizeof(payload), RSSI_DBM);
+			zassert_ok(k_sem_take(&async_sem, K_MSEC(500)));
+			zassert_equal(async_len[0], sizeof(payload));
+			zassert_mem_equal(async_data[0], payload, sizeof(payload));
+			zassert_ok(lora_recv_async(lora_dev, NULL, NULL));
+		}
+	}
+
+	zassert_ok(lora_keep_awake(lora_dev, false));
+}
+
+/* Registers written since the counts were last cleared, apart from the mode and the length */
+static unsigned int count_config_writes(void)
+{
+	unsigned int count = 0U;
+
+	for (uint8_t addr = REG_OPMODE + 1U; addr <= REG_PA_DAC; addr++) {
+		if (addr != REG_LR_PAYLOAD_LENGTH) {
+			count += sx127x_emul_get_write_count(radio, addr);
+		}
+	}
+
+	return count;
+}
+
+/* A configuration that only changes the direction or the power does not write the rest again */
+ZTEST(sx127x_lora, test_config_changes_only)
+{
+	struct lora_modem_config config = lora_config_default();
+	struct lora_modem_config_gfsk gfsk = gfsk_config();
+	struct sx127x_emul_lora_params expected;
+	uint8_t payload[20];
+
+	fill(payload, sizeof(payload), 0x80U);
+	for (unsigned int i = 0U; i < 2U; i++) {
+		config = lora_config_default();
+		zassert_ok(lora_keep_awake(lora_dev, i != 0U));
+		zassert_ok(lora_config_gfsk(lora_dev, &gfsk));
+		sx127x_emul_clear_write_counts(radio);
+		zassert_ok(lora_config(lora_dev, &config));
+		zassert_true(sx127x_emul_get_write_count(radio, REG_LR_MODEM_CONFIG_2) > 0U,
+			     "not written after the other modem");
+
+		/* A transmission leaves its length, which a reception needs to be the longest */
+		config.tx = true;
+		zassert_ok(lora_config(lora_dev, &config));
+		zassert_ok(lora_send(lora_dev, payload, sizeof(payload)));
+		config.tx = false;
+		sx127x_emul_clear_write_counts(radio);
+		zassert_ok(lora_config(lora_dev, &config));
+		zassert_equal(count_config_writes(), 0U, "%u registers written",
+			      count_config_writes());
+		zassert_equal(sx127x_emul_reg_peek(radio, REG_LR_PAYLOAD_LENGTH), UINT8_MAX);
+
+		/* Another power */
+		config.tx_power = 5;
+		sx127x_emul_clear_write_counts(radio);
+		zassert_ok(lora_config(lora_dev, &config));
+		zassert_true(sx127x_emul_get_write_count(radio, REG_PA_CONFIG) > 0U);
+		zassert_equal(sx127x_emul_get_write_count(radio, REG_LR_MODEM_CONFIG_2), 0U);
+
+		/* Another frequency or modulation, then as it was: everything */
+		for (unsigned int j = 0U; j < 4U; j++) {
+			if (j < 2U) {
+				config.frequency = (j == 0U) ? FREQ_HZ + 200000U : FREQ_HZ;
+			} else {
+				config.datarate = (j == 2U) ? SF_9 : SF_7;
+			}
+			sx127x_emul_clear_write_counts(radio);
+			zassert_ok(lora_config(lora_dev, &config));
+			zassert_true(sx127x_emul_get_write_count(radio, REG_LR_MODEM_CONFIG_2) > 0U,
+				     "change %u not written", j);
+			zassert_ok(lora_send(lora_dev, payload, sizeof(payload)));
+			expected = lora_params_of(&config);
+			check_lora_params(&lora_params, &expected);
+			zassert_within(lora_freq_hz, config.frequency, FREQ_STEP_HZ);
+		}
+
+		/* A continuous wave uses the other modem */
+		sx127x_emul_clear_write_counts(radio);
+		zassert_ok(lora_test_cw(lora_dev, FREQ_HZ + 1000000U, 0, 1));
+		zassert_ok(lora_config(lora_dev, &config));
+		zassert_true(sx127x_emul_get_write_count(radio, REG_LR_MODEM_CONFIG_2) > 0U);
+		zassert_ok(lora_send(lora_dev, payload, sizeof(payload)));
+		check_lora_params(&lora_params, &expected);
+		zassert_within(lora_freq_hz, FREQ_HZ, FREQ_STEP_HZ);
+	}
+
+	zassert_ok(lora_keep_awake(lora_dev, false));
+}
+
+/*
+ * The level read right after the start of a reception is the one on the channel. The time that
+ * takes depends on the bandwidth, and only the first read waits for it.
+ */
+ZTEST(sx127x_lora, test_rssi_start)
+{
+	static const struct {
+		enum lora_signal_bandwidth bandwidth;
+		uint32_t hz;
+	} cases[] = {
+		{BW_7_KHZ, 7810U},     {BW_15_KHZ, 15630U},   {BW_31_KHZ, 31250U},
+		{BW_62_KHZ, 62500U},   {BW_125_KHZ, 125000U}, {BW_250_KHZ, 250000U},
+		{BW_500_KHZ, 500000U},
+	};
+	static const enum lora_datarate datarates[] = {SF_7, SF_12};
+	struct lora_modem_config config = lora_config_default();
+	uint32_t osc_us;
+	int16_t rssi;
+	uint32_t us;
+
+	sx127x_emul_set_noise_floor(radio, -95);
+	/* A change of modem starts the oscillator again: not in what follows */
+	zassert_ok(lora_config(lora_dev, &config));
+	k_busy_wait(OSC_STARTUP_US + 1U);
+	for (unsigned int i = 0U; i < 2U * ARRAY_SIZE(datarates); i++) {
+		zassert_ok(lora_keep_awake(lora_dev, (i % 2U) != 0U));
+		config.datarate = datarates[i / 2U];
+		ARRAY_FOR_EACH_PTR(cases, c) {
+			uint32_t settling_us = 60U + DIV_ROUND_UP(25U * USEC_PER_SEC, c->hz);
+
+			config.bandwidth = c->bandwidth;
+			zassert_ok(lora_config(lora_dev, &config));
+			for (unsigned int k = 0U; k < 2U; k++) {
+				osc_us = osc_wait_us();
+				zassert_ok(lora_recv_async(lora_dev, async_cb, NULL));
+				us = rssi_read_us(&rssi);
+				zassert_equal(rssi, -95, "%d dBm at %u Hz", rssi, c->hz);
+				zassert_true(us <= osc_us + settling_us + 10U, "%u us at %u Hz", us,
+					     c->hz);
+				us = rssi_read_us(&rssi);
+				zassert_equal(rssi, -95);
+				zassert_true(us < 10U, "Waited %u us again", us);
+				zassert_ok(lora_recv_async(lora_dev, NULL, NULL));
+			}
+		}
+	}
+
+	zassert_ok(lora_keep_awake(lora_dev, false));
 }
 
 ZTEST(sx127x_lora, test_airtime)
@@ -1297,17 +1515,6 @@ ZTEST(sx127x_gfsk, test_rssi_and_airtime)
 	zassert_equal(lora_rssi(lora_dev, &rssi), -EBUSY);
 }
 
-/* Read the RSSI, and tell how long that took */
-static uint32_t rssi_read_us(void)
-{
-	uint32_t start = k_cycle_get_32();
-	int16_t rssi;
-
-	zassert_ok(lora_rssi(lora_dev, &rssi));
-
-	return k_cyc_to_us_floor32(k_cycle_get_32() - start);
-}
-
 /* The RSSI is read once the receiver filter has started up and 8 samples are in, not before */
 ZTEST(sx127x_gfsk, test_rssi_settling)
 {
@@ -1323,27 +1530,33 @@ ZTEST(sx127x_gfsk, test_rssi_settling)
 	const uint32_t margin_us = 50U;
 	struct lora_modem_config_gfsk config = gfsk_config();
 	uint32_t elapsed;
+	uint32_t wait_us;
+	int16_t rssi;
 
+	/* A change of modem starts the oscillator again: not in what follows */
+	zassert_ok(lora_config_gfsk(lora_dev, &config));
+	k_busy_wait(OSC_STARTUP_US + 1U);
 	ARRAY_FOR_EACH_PTR(filters, filter) {
 		config.bandwidth = filter->bandwidth;
 		zassert_ok(lora_config_gfsk(lora_dev, &config));
 
+		wait_us = osc_wait_us() + filter->settling_us;
 		zassert_ok(lora_recv_async(lora_dev, async_cb, NULL));
-		elapsed = rssi_read_us();
-		zassert_between_inclusive(elapsed + margin_us, filter->settling_us,
-					  filter->settling_us + (2U * margin_us),
+		elapsed = rssi_read_us(&rssi);
+		zassert_between_inclusive(elapsed + margin_us, wait_us, wait_us + (2U * margin_us),
 					  "Bandwidth %u: read after %u us", filter->bandwidth,
 					  elapsed);
 
 		/* Settled for the rest of the reception */
-		elapsed = rssi_read_us();
+		elapsed = rssi_read_us(&rssi);
 		zassert_true(elapsed < margin_us, "Read again after %u us", elapsed);
 		zassert_ok(lora_recv_async(lora_dev, NULL, NULL));
 
 		/* The time the caller let go by since the start counts */
+		wait_us = osc_wait_us() + filter->settling_us;
 		zassert_ok(lora_recv_async(lora_dev, async_cb, NULL));
-		k_busy_wait(filter->settling_us + margin_us);
-		elapsed = rssi_read_us();
+		k_busy_wait(wait_us + margin_us);
+		elapsed = rssi_read_us(&rssi);
 		zassert_true(elapsed < margin_us, "Read late after %u us", elapsed);
 		zassert_ok(lora_recv_async(lora_dev, NULL, NULL));
 	}
@@ -1493,7 +1706,7 @@ ZTEST(sx127x_power, test_sleep)
 
 	zassert_ok(lora_config(lora_dev, &config));
 	zassert_equal(sx127x_emul_get_mode(radio), expected_sleep_mode());
-	zassert_equal(gpio_emul_output_get_dt(&tcxo), sleeps ? 0 : 1);
+	check_tcxo(!sleeps);
 	zassert_equal(gpio_emul_output_get_dt(&rfi), 0);
 	zassert_equal(gpio_emul_output_get_dt(&rfo), 0);
 	zassert_equal(gpio_emul_output_get_dt(&boost), 0);
@@ -1508,20 +1721,20 @@ ZTEST(sx127x_power, test_sleep)
 		zassert_ok(lora_config(lora_dev, &config));
 		zassert_equal(k_uptime_ticks(), start, "configuration waited for the TCXO");
 		zassert_equal(sx127x_emul_get_mode(radio), SX127X_EMUL_MODE_SLEEP);
-		zassert_equal(gpio_emul_output_get_dt(&tcxo), 0);
+		check_tcxo(false);
 	}
 
 	/* Receiving: TCXO on, receive path */
 	zassert_ok(lora_recv_async(lora_dev, async_cb, NULL));
 	zassert_equal(sx127x_emul_get_mode(radio), SX127X_EMUL_MODE_RX);
-	zassert_equal(gpio_emul_output_get_dt(&tcxo), 1);
+	check_tcxo(true);
 	zassert_equal(gpio_emul_output_get_dt(&rfi), 1);
 	zassert_equal(gpio_emul_output_get_dt(&rfo), 0);
 	zassert_equal(gpio_emul_output_get_dt(&boost), 0);
 
 	zassert_ok(lora_recv_async(lora_dev, NULL, NULL));
 	zassert_equal(sx127x_emul_get_mode(radio), expected_sleep_mode());
-	zassert_equal(gpio_emul_output_get_dt(&tcxo), sleeps ? 0 : 1);
+	check_tcxo(!sleeps);
 	zassert_equal(gpio_emul_output_get_dt(&rfi), 0);
 
 	/* The configuration survives sleep: the modem in use too */
@@ -1550,7 +1763,7 @@ ZTEST(sx127x_power, test_keep_awake)
 	/* The first operation wakes the radio, which then waits in standby, TCXO on */
 	zassert_ok(lora_send(lora_dev, (uint8_t *)"one", 3U));
 	zassert_equal(sx127x_emul_get_mode(radio), SX127X_EMUL_MODE_STANDBY);
-	zassert_equal(gpio_emul_output_get_dt(&tcxo), 1);
+	check_tcxo(true);
 	zassert_equal(gpio_emul_output_get_dt(&rfo), 0);
 	zassert_equal(gpio_emul_output_get_dt(&boost), 0);
 
@@ -1566,12 +1779,80 @@ ZTEST(sx127x_power, test_keep_awake)
 	/* A configuration leaves it in standby too */
 	zassert_ok(lora_config(lora_dev, &config));
 	zassert_equal(sx127x_emul_get_mode(radio), SX127X_EMUL_MODE_STANDBY);
-	zassert_equal(gpio_emul_output_get_dt(&tcxo), 1);
+	check_tcxo(true);
 
 	/* Let go: asleep at once */
 	zassert_ok(lora_keep_awake(lora_dev, false));
 	zassert_equal(sx127x_emul_get_mode(radio), expected_sleep_mode());
-	zassert_equal(gpio_emul_output_get_dt(&tcxo), sleeps ? 0 : 1);
+	check_tcxo(!sleeps);
+}
+
+/* RSSI settling times of the modems as lora_config_default() and gfsk_config() set them */
+#define LORA_SETTLING_US (60U + 200U)
+#define GFSK_SETTLING_US (151U + 40U)
+
+/* The first RSSI read of a reception takes wait_us, and no other one waits */
+static void check_first_read(uint32_t wait_us)
+{
+	int16_t rssi;
+	uint32_t us;
+
+	zassert_ok(lora_recv_async(lora_dev, async_cb, NULL));
+	us = rssi_read_us(&rssi);
+	zassert_within(rssi, -95, 1);
+	zassert_between_inclusive(us, wait_us, wait_us + 10U, "%u us, not %u", us, wait_us);
+	us = rssi_read_us(&rssi);
+	zassert_true(us < 10U, "Waited %u us again", us);
+	zassert_ok(lora_recv_async(lora_dev, NULL, NULL));
+}
+
+/*
+ * A radio that leaves sleep starts its crystal, and its receiver once that runs: the first RSSI
+ * read waits for both. It does not when the oscillator runs already: a TCXO, or the crystal of a
+ * radio kept awake, unless a change of modem took it through sleep.
+ */
+ZTEST(sx127x_power, test_oscillator_start)
+{
+	struct lora_modem_config config = lora_config_default();
+	struct lora_modem_config_gfsk gfsk = gfsk_config();
+	uint32_t wake_us = IS_ENABLED(CONFIG_LORA_SX127X_NATIVE_SLEEP) ? OSC_STARTUP_US : 0U;
+
+	sx127x_emul_set_noise_floor(radio, -95);
+	zassert_ok(lora_config_gfsk(lora_dev, &gfsk));
+	k_busy_wait(OSC_STARTUP_US + 1U);
+
+	/* Asleep between the receptions */
+	check_first_read(wake_us + GFSK_SETTLING_US);
+	check_first_read(wake_us + GFSK_SETTLING_US);
+
+	/* Kept awake after the first one. A configuration of the same modem changes nothing. */
+	zassert_ok(lora_keep_awake(lora_dev, true));
+	check_first_read(wake_us + GFSK_SETTLING_US);
+	check_first_read(GFSK_SETTLING_US);
+	gfsk.frequency += 200000U;
+	zassert_ok(lora_config_gfsk(lora_dev, &gfsk));
+	check_first_read(GFSK_SETTLING_US);
+
+	/* The other modem, which the awake radio only takes in sleep mode */
+	zassert_ok(lora_config(lora_dev, &config));
+	check_first_read(OSC_STARTUP_US + LORA_SETTLING_US);
+	check_first_read(LORA_SETTLING_US);
+	zassert_ok(lora_config_gfsk(lora_dev, &gfsk));
+	check_first_read(OSC_STARTUP_US + GFSK_SETTLING_US);
+	check_first_read(GFSK_SETTLING_US);
+
+	/* The time since then counts, also that of a transmission */
+	zassert_ok(lora_config(lora_dev, &config));
+	k_busy_wait(100U);
+	check_first_read(((OSC_STARTUP_US > 0U) ? OSC_STARTUP_US - 100U : 0U) + LORA_SETTLING_US);
+	zassert_ok(lora_config_gfsk(lora_dev, &gfsk));
+	zassert_ok(lora_config(lora_dev, &config));
+	zassert_ok(lora_send(lora_dev, (uint8_t *)"one", 3U));
+	check_first_read(LORA_SETTLING_US);
+
+	/* Asleep again */
+	zassert_ok(lora_keep_awake(lora_dev, false));
+	check_first_read(wake_us + LORA_SETTLING_US);
 }
 
 ZTEST(sx127x_power, test_tx_power)

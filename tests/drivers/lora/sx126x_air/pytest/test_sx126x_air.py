@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""GFSK packets between an emulated SX1262 and an emulated SX1276, each in its own process."""
+"""Packets between an emulated SX1262 and an emulated SX1276, each in its own process."""
 
 import random
 import socket
@@ -36,21 +36,32 @@ def find_free_udp_ports() -> int:
 
 def launch(node: DeviceAdapter, args: list[str]) -> None:
     node.generate_command()
-    node.command += ['--rt', '--gfsk', '--sx127x-air-nodes=2', *args]
+    node.command += ['--rt', '--sx127x-air-nodes=2', *args]
     node.launch()
 
 
 @pytest.mark.parametrize('sx1262_sends', [False, True], ids=['to_sx1262', 'from_sx1262'])
-def test_packet(unlaunched_duts: list[DeviceAdapter], sx1262_sends: bool):
+@pytest.mark.parametrize(
+    'modem_args, length',
+    [
+        pytest.param(['--gfsk'], 32, id='gfsk'),
+        pytest.param([], 32, id='lora'),
+        # With its 12 bytes of parameters, more than the 256 data bytes a datagram holds
+        pytest.param([], 255, id='lora_split'),
+    ],
+)
+def test_packet(
+    unlaunched_duts: list[DeviceAdapter], modem_args: list[str], length: int, sx1262_sends: bool
+):
     sx1262, sx1276 = unlaunched_duts
     sender, receiver = (sx1262, sx1276) if sx1262_sends else (sx1276, sx1262)
-    packet = bytes(range(32))
-    port = f'--sx127x-air-port={find_free_udp_ports()}'
+    packet = bytes(range(length))
+    args = [f'--sx127x-air-port={find_free_udp_ports()}', *modem_args]
 
-    launch(receiver, [port, '--sx127x-air-id=0'])
+    launch(receiver, [*args, '--sx127x-air-id=0'])
     receiver.readlines_until(regex='^Listening$', timeout=TIMEOUT)
 
-    launch(sender, [port, '--sx127x-air-id=1', f'--send={packet.hex()}'])
+    launch(sender, [*args, '--sx127x-air-id=1', f'--send={packet.hex()}'])
     sender.readlines_until(regex='^Sent ', timeout=TIMEOUT)
 
     received = receiver.readlines_until(regex='^Received: ', timeout=TIMEOUT)[-1]

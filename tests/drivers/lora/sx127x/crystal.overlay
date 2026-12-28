@@ -1,0 +1,10 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* A radio with a crystal, which only runs while the radio is awake */
+&lora0 {
+	/delete-property/ tcxo-power-gpios;
+	/delete-property/ tcxo-power-startup-delay-ms;
+};
