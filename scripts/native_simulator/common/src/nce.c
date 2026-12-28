@@ -30,6 +30,8 @@ struct nce_status_t {
 	sem_t sem_sw; /* Semaphore to hold the CPU/SW thread(s) */
 	sem_t sem_hw; /* Semaphore to hold the HW thread */
 	bool cpu_halted;
+	bool unlocking;
+	bool irq_deferred;
 	bool terminate; /* Are we terminating the program == cleaning up */
 	void (*start_routine)(void);
 };
@@ -196,6 +198,42 @@ void nce_halt_cpu(void *this_arg)
 	NSI_SAFE_CALL(nce_sem_rewait(&this->sem_sw));
 
 	NCE_DEBUG("CPU awaken, HW thread held\n");
+}
+
+/*
+ * Called from the SW thread before dispatching an interrupt. During atomic
+ * halt, leave the IRQ pending for the caller to handle on return instead.
+ */
+bool nce_defer_irq(void *this_arg)
+{
+	struct nce_status_t *this = this_arg;
+
+	if (this->unlocking) {
+		this->irq_deferred = true;
+		return true;
+	}
+	return false;
+}
+
+/*
+ * Unlock interrupts and halt as one operation on the SW thread. The
+ * controller can raise an IRQ synchronously from unlock(). Hardware models
+ * cannot run until nce_halt_cpu() releases the HW thread.
+ *
+ * The caller must dispatch pending IRQs on return in either case.
+ */
+void nce_halt_cpu_atomic(void *this_arg, void (*unlock)(void))
+{
+	struct nce_status_t *this = this_arg;
+
+	this->irq_deferred = false;
+	this->unlocking = true;
+	unlock();
+	this->unlocking = false;
+
+	if (!this->irq_deferred) {
+		nce_halt_cpu(this);
+	}
 }
 
 /*

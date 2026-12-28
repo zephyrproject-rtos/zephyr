@@ -132,14 +132,7 @@ void nsif_cpu0_irq_raised_from_sw(void)
 	 * handler
 	 */
 	if (hw_irq_ctrl_get_highest_prio_irq() != -1) {
-		if (!posix_is_cpu_running()) { /* LCOV_EXCL_BR_LINE */
-			/* LCOV_EXCL_START */
-			posix_print_error_and_exit("programming error: %s "
-					"called from a HW model thread\n",
-					__func__);
-			/* LCOV_EXCL_STOP */
-		}
-		posix_irq_handler();
+		posix_interrupt_raised_from_sw();
 	}
 }
 

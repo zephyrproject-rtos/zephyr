@@ -72,13 +72,24 @@ void posix_interrupt_raised(void)
 	nce_wake_cpu(nce_st);
 }
 
+/* The interrupt controller calls this synchronously from the CPU thread. */
+void posix_interrupt_raised_from_sw(void)
+{
+	if (posix_is_cpu_running() == 0) { /* LCOV_EXCL_BR_LINE */
+		/* LCOV_EXCL_START */
+		posix_print_error_and_exit("programming error: %s called from a HW model thread\n",
+					   __func__);
+		/* LCOV_EXCL_STOP */
+	}
+
+	if (!nce_defer_irq(nce_st)) {
+		posix_irq_handler();
+	}
+}
 
 /**
- * Normally called from arch_cpu_idle():
- *   the idle loop will call this function to set the CPU to "sleep".
- * Others may also call this function with care. The CPU will be set to sleep
- * until some interrupt awakes it.
- * Interrupts should be enabled before calling.
+ * Halt the CPU without changing the interrupt mask. This is also used by
+ * the busy-wait implementation, which may run with interrupts locked.
  */
 void posix_halt_cpu(void)
 {
@@ -109,9 +120,11 @@ void posix_halt_cpu(void)
  */
 void posix_atomic_halt_cpu(unsigned int imask)
 {
-	posix_irq_full_unlock();
-	posix_halt_cpu();
-	posix_irq_unlock(imask);
+	nce_halt_cpu_atomic(nce_st, posix_irq_full_unlock);
+	posix_irq_handler();
+	if (imask != 0U) {
+		posix_irq_unlock(imask);
+	}
 }
 
 /**
