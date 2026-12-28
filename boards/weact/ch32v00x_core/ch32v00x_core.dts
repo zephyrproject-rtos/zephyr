@@ -105,7 +105,3 @@
 &esig {
 	status = "okay";
 };
-
-&adc1 {
-	status = "okay";
-};
