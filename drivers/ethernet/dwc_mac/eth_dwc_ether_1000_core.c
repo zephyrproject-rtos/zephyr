@@ -27,16 +27,16 @@ LOG_MODULE_REGISTER(dwmac_core, CONFIG_ETHERNET_LOG_LEVEL);
 
 #define INC_WRAP(idx, size) ((idx) = ((idx) + 1) % (size))
 
-#define TDES0_OWN BIT(31)
-#define TDES0_IC  BIT(30)
-#define TDES0_LS  BIT(29)
-#define TDES0_FS  BIT(28)
-#define TDES0_TER BIT(21)
-#define TDES0_TCH BIT(20)
-#define TDES0_TTSE BIT(25)
-#define TDES0_TTSS BIT(17)
-#define TDES0_ES  BIT(15)
-#define TDES0_CIC GENMASK(23, 22)
+#define TDES0_OWN        BIT(31)
+#define TDES0_IC         BIT(30)
+#define TDES0_LS         BIT(29)
+#define TDES0_FS         BIT(28)
+#define TDES0_TER        BIT(21)
+#define TDES0_TCH        BIT(20)
+#define TDES0_TTSE       BIT(25)
+#define TDES0_TTSS       BIT(17)
+#define TDES0_ES         BIT(15)
+#define TDES0_CIC        GENMASK(23, 22)
 /* Checksum Insertion Control values */
 #define TDES0_CIC_IP_HDR FIELD_PREP(TDES0_CIC, 1)
 #define TDES0_CIC_FULL   FIELD_PREP(TDES0_CIC, 3)
@@ -101,7 +101,8 @@ static __maybe_unused unsigned int net_pkt_get_nbfrags(struct net_pkt *pkt)
 {
 	unsigned int nbfrags = 0U;
 
-	NET_PKT_FRAG_FOR_EACH(pkt, frag) {
+	NET_PKT_FRAG_FOR_EACH(pkt, frag)
+	{
 		nbfrags++;
 	}
 
@@ -133,10 +134,12 @@ static int dwmac_send(const struct device *dev, struct net_pkt *pkt)
 
 	LOG_DBG("pkt len/frags=%zu/%u", net_pkt_get_len(pkt), net_pkt_get_nbfrags(pkt));
 
-	NET_PKT_FRAG_FOR_EACH(pkt, frag) {
+	NET_PKT_FRAG_FOR_EACH(pkt, frag)
+	{
 		if (k_sem_take(&p->free_tx_descs, TX_AVAIL_WAIT) != 0) {
 			LOG_DBG("no more free tx descriptors");
-			NET_PKT_FRAG_FOR_EACH(pkt, frag1) {
+			NET_PKT_FRAG_FOR_EACH(pkt, frag1)
+			{
 				if (frag1 == frag) {
 					break;
 				}
@@ -158,7 +161,8 @@ static int dwmac_send(const struct device *dev, struct net_pkt *pkt)
 	d_idx = first_d_idx;
 	des0_flags = TDES0_IC | cic;
 
-	NET_PKT_FRAG_FOR_EACH(pkt, frag) {
+	NET_PKT_FRAG_FOR_EACH(pkt, frag)
+	{
 		LOG_DBG("tx frag %p len=%u", frag, (unsigned int)frag->len);
 
 		sys_cache_data_flush_range(frag->data, frag->len);
@@ -190,8 +194,7 @@ static int dwmac_send(const struct device *dev, struct net_pkt *pkt)
 
 	des0_flags = TDES0_OWN | TDES0_FS;
 
-	if (IS_ENABLED(CONFIG_PTP_CLOCK_DWC_MAC) &&
-		net_pkt_is_tx_timestamping(pkt)) {
+	if (IS_ENABLED(CONFIG_PTP_CLOCK_DWC_MAC) && net_pkt_is_tx_timestamping(pkt)) {
 		des0_flags |= TDES0_TTSE;
 	}
 
@@ -240,7 +243,7 @@ static void dwmac_tx_release(const struct device *dev)
 #if defined(CONFIG_ETH_DWC_ETHER_1000_CORE_EDFE)
 					pkt->timestamp.second = d->des7;
 					pkt->timestamp.nanosecond = DWMAC_PTP_SUBSEC_TO_NS(d->des6);
-#else /* CONFIG_ETH_DWC_ETHER_1000_CORE_EDFE */
+#else  /* CONFIG_ETH_DWC_ETHER_1000_CORE_EDFE */
 					pkt->timestamp.second = d->des3;
 					pkt->timestamp.nanosecond = DWMAC_PTP_SUBSEC_TO_NS(d->des2);
 #endif /* CONFIG_ETH_DWC_ETHER_1000_CORE_EDFE */
@@ -589,23 +592,14 @@ static void dwmac_iface_init(struct net_if *iface)
 			K_ESSENTIAL, K_NO_WAIT);
 	k_thread_name_set(&p->rx_refill_thread, "dwmac_rx_refill");
 
-	DWMAC_REG_WRITE(DWMAC_DMAIER,
-			DWMAC_DMAIER_NISE |
-			DWMAC_DMAIER_RIE |
-			DWMAC_DMAIER_TIE |
-			DWMAC_DMAIER_AISE);
+	DWMAC_REG_WRITE(DWMAC_DMAIER, DWMAC_DMAIER_NISE | DWMAC_DMAIER_RIE | DWMAC_DMAIER_TIE |
+					      DWMAC_DMAIER_AISE);
 
 	DWMAC_REG_WRITE(DWMAC_DMAOMR,
-			DWMAC_REG_READ(DWMAC_DMAOMR) |
-			DWMAC_DMAOMR_SR |
-			DWMAC_DMAOMR_ST);
+			DWMAC_REG_READ(DWMAC_DMAOMR) | DWMAC_DMAOMR_SR | DWMAC_DMAOMR_ST);
 
-	DWMAC_REG_WRITE(DWMAC_MACCR,
-			DWMAC_REG_READ(DWMAC_MACCR) |
-			DWMAC_MACCR_APCS |
-			DWMAC_MACCR_CSTF |
-			DWMAC_MACCR_TE |
-			DWMAC_MACCR_RE);
+	DWMAC_REG_WRITE(DWMAC_MACCR, DWMAC_REG_READ(DWMAC_MACCR) | DWMAC_MACCR_APCS |
+					     DWMAC_MACCR_CSTF | DWMAC_MACCR_TE | DWMAC_MACCR_RE);
 }
 
 #if defined(CONFIG_NET_STATISTICS_ETHERNET)
@@ -707,8 +701,7 @@ int dwmac_probe(const struct device *dev)
 		LOG_DBG("Multiple MAC Addr Reg: %s",
 			(p->feature0 & DWMAC_HWFR_ADDMAC) ? "yes" : "no");
 		LOG_DBG("PCS register support: %s", (p->feature0 & DWMAC_HWFR_PCS) ? "yes" : "no");
-		LOG_DBG("SMA(MDIO) support: %s",
-			(p->feature0 & DWMAC_HWFR_SMA) ? "yes" : "no");
+		LOG_DBG("SMA(MDIO) support: %s", (p->feature0 & DWMAC_HWFR_SMA) ? "yes" : "no");
 		LOG_DBG("PMT Remote Wakeup support: %s",
 			(p->feature0 & DWMAC_HWFR_PMTW) ? "yes" : "no");
 		LOG_DBG("PMT Magic Packet support: %s",
