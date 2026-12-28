@@ -274,6 +274,11 @@ static inline bool lpspi_pm_finish_ready(LPSPI_Type *base)
 	return true;
 }
 
+#if defined(CONFIG_SPI_NXP_LPSPI_DMA) || defined(CONFIG_SPI_NXP_LPSPI_RTIO_DMA)
+void lpspi_pm_stop_dma(const struct device *dev, const struct device *tx_dev, uint32_t tx_channel,
+		       const struct device *rx_dev, uint32_t rx_channel);
+#endif
+
 #define SPI_LPSPI_IRQ_FUNC_LP_FLEXCOMM(n)                                                     \
 	nxp_lp_flexcomm_setirqhandler(DEVICE_DT_GET(DT_INST_PARENT(n)), DEVICE_DT_INST_GET(n),     \
 				      LP_FLEXCOMM_PERIPH_LPSPI, lpspi_isr);

@@ -20,6 +20,7 @@
   */
 #define DT_DRV_COMPAT nxp_lpspi
 
+#include <zephyr/drivers/dma.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/pm/device_runtime.h>
 #include <zephyr/pm/policy.h>
@@ -434,6 +435,25 @@ static int lpspi_pm_action(const struct device *dev, enum pm_device_action actio
 	}
 
 	return action == PM_DEVICE_ACTION_RESUME ? 0 : -ENOTSUP;
+}
+#endif
+
+#if defined(CONFIG_SPI_NXP_LPSPI_DMA) || defined(CONFIG_SPI_NXP_LPSPI_RTIO_DMA)
+void lpspi_pm_stop_dma(const struct device *dev, const struct device *tx_dev, uint32_t tx_channel,
+		       const struct device *rx_dev, uint32_t rx_channel)
+{
+	if (IS_ENABLED(CONFIG_PM_DEVICE)) {
+		LPSPI_Type *base = (LPSPI_Type *)DEVICE_MMIO_NAMED_GET(dev, reg_base);
+		int tx_ret;
+		int rx_ret;
+
+		base->DER = 0;
+		tx_ret = dma_stop(tx_dev, tx_channel);
+		rx_ret = dma_stop(rx_dev, rx_channel);
+		if (tx_ret != 0 || rx_ret != 0) {
+			LOG_ERR("Failed to stop LPSPI DMA (TX %d, RX %d)", tx_ret, rx_ret);
+		}
+	}
 }
 #endif
 
