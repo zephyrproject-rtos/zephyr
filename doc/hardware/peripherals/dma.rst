@@ -78,6 +78,35 @@ for reference.
        SUSPENDED -> CONFIGURED [label=dma_stop];
    }
 
+.. _dma_api_emul_dev:
+
+DMA emulator
+************
+
+Use the DMA emulator to test memory-to-memory transfers without a hardware DMA controller.
+The emulator copies data and invokes the completion callback on a dedicated workqueue.
+It does not model hardware transfer timing or support suspending and resuming transfers.
+
+To run the :zephyr_file:`DMA loop transfer test <tests/drivers/dma/loop_transfer>` on
+:zephyr:board:`native_sim` under Linux, use the following commands:
+
+.. zephyr-app-commands::
+   :zephyr-app: tests/drivers/dma/loop_transfer
+   :host-os: unix
+   :board: native_sim/native/64
+   :goals: build run
+
+The test includes the required configuration. To use the emulator in your own application
+on ``native_sim/native/64``, enable :kconfig:option:`CONFIG_DMA`, :kconfig:option:`CONFIG_DMA_EMUL`,
+and :kconfig:option:`CONFIG_DMA_64BIT` for 64-bit buffer addresses. The board already defines
+a :dtcompatible:`zephyr,dma-emul` node. Set the number of channels in your devicetree overlay:
+
+.. code-block:: devicetree
+
+   &dma {
+       dma-channels = <2>;
+   };
+
 API Reference
 *************
 
