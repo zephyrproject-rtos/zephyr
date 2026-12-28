@@ -30,16 +30,16 @@
  * - Bounded chain walk: the ownership-chain walk stops after
  *   MUTEX_CHAIN_WALK_MAX_HOPS hops. Owners beyond that hop count keep their
  *   pre-boost priority. This is a deliberate bound on the work done under
- *   mutex_lock, not a claim that chains longer than the limit cannot
+ *   z_mutex_spinlock, not a claim that chains longer than the limit cannot
  *   legally form.
  * - Deferred priority drop on timeout: when a waiter times out, the owner's
  *   priority is adjusted in the waiter's context after it resumes, not at ISR
  *   level. The owner may run at a slightly higher priority than it should for
  *   a short time, but all threads will eventually run correctly.
- *   Fixing this requires acquiring mutex_lock from the timer handler, which
- *   is not safe: on single-core, mutex_lock disables interrupts and the ISR
+ *   Fixing this requires acquiring z_mutex_spinlock from the timer handler, which
+ *   is not safe: on single-core, z_mutex_spinlock disables interrupts and the ISR
  *   would spin forever if a thread holds it; on SMP, it reverses the lock
- *   ordering in k_mutex_unlock (mutex_lock -> _sched_spinlock) and deadlocks.
+ *   ordering in k_mutex_unlock (z_mutex_spinlock -> _sched_spinlock) and deadlocks.
  * - Chain priority-down not propagated on timeout: when a timeout occurs in a
  *   multi-hop ownership chain, only the immediate owner's priority is adjusted;
  *   deeper owners remain over-boosted until they release their mutexes. The
@@ -55,6 +55,7 @@
 #include <ksched.h>
 #include <scheduler.h>
 #include <kthread.h>
+#include <kmutex.h>
 #include <wait_q.h>
 #include <errno.h>
 #include <zephyr/init.h>
@@ -72,14 +73,14 @@ LOG_MODULE_DECLARE(os, CONFIG_KERNEL_LOG_LEVEL);
  * fields (owner, mutex_pended_on, held_mutexes) belonging to mutexes
  * other than the one passed to the API entry point.
  */
-static struct k_spinlock mutex_lock;
+struct k_spinlock z_mutex_spinlock;
 
 #ifdef CONFIG_OBJ_CORE_MUTEX
 K_OBJ_TYPE_DEFINE(obj_type_mutex, k_mutex, K_OBJ_TYPE_MUTEX_ID, NULL);
 #endif /* CONFIG_OBJ_CORE_MUTEX */
 
 /*
- * Reset the mutex under mutex_lock so a concurrent k_mutex_lock() cannot
+ * Reset the mutex under z_mutex_spinlock so a concurrent k_mutex_lock() cannot
  * observe a half-initialized object. With refuse_if_owned set, a mutex that
  * has an owner is left untouched: resetting it would leave its held_node
  * linked in the owner's held_mutexes list and reset the wait queue under
@@ -87,10 +88,10 @@ K_OBJ_TYPE_DEFINE(obj_type_mutex, k_mutex, K_OBJ_TYPE_MUTEX_ID, NULL);
  */
 static int mutex_init(struct k_mutex *mutex, bool refuse_if_owned)
 {
-	k_spinlock_key_t key = k_spin_lock(&mutex_lock);
+	k_spinlock_key_t key = k_spin_lock(&z_mutex_spinlock);
 
 	if (refuse_if_owned && (mutex->owner != NULL)) {
-		k_spin_unlock(&mutex_lock, key);
+		k_spin_unlock(&z_mutex_spinlock, key);
 		return -EBUSY;
 	}
 
@@ -103,7 +104,7 @@ static int mutex_init(struct k_mutex *mutex, bool refuse_if_owned)
 	mutex->held_node.next = NULL;
 #endif
 
-	k_spin_unlock(&mutex_lock, key);
+	k_spin_unlock(&z_mutex_spinlock, key);
 
 	k_object_init(mutex);
 
@@ -142,7 +143,7 @@ static inline int z_vrfy_k_mutex_init(struct k_mutex *mutex)
 #if Z_MUTEX_PI_ENABLED
 /*
  * Upper bound on ownership-chain walk hops. This is a bound on walk cost
- * under mutex_lock, not a real limit on chain length -- equal-priority
+ * under z_mutex_spinlock, not a real limit on chain length -- equal-priority
  * threads can legally form longer chains.
  */
 #define MUTEX_CHAIN_WALK_MAX_HOPS 16
@@ -210,7 +211,7 @@ int z_impl_k_mutex_lock(struct k_mutex *mutex, k_timeout_t timeout)
 
 	SYS_PORT_TRACING_OBJ_FUNC_ENTER(k_mutex, lock, mutex, timeout);
 
-	key = k_spin_lock(&mutex_lock);
+	key = k_spin_lock(&z_mutex_spinlock);
 
 	if (likely((mutex->lock_count == 0U) || (mutex->owner == _current))) {
 
@@ -237,7 +238,7 @@ int z_impl_k_mutex_lock(struct k_mutex *mutex, k_timeout_t timeout)
 			_current, mutex, mutex->lock_count);
 #endif
 
-		k_spin_unlock(&mutex_lock, key);
+		k_spin_unlock(&z_mutex_spinlock, key);
 
 		SYS_PORT_TRACING_OBJ_FUNC_EXIT(k_mutex, lock, mutex, timeout, 0);
 
@@ -245,7 +246,7 @@ int z_impl_k_mutex_lock(struct k_mutex *mutex, k_timeout_t timeout)
 	}
 
 	if (unlikely(K_TIMEOUT_EQ(timeout, K_NO_WAIT))) {
-		k_spin_unlock(&mutex_lock, key);
+		k_spin_unlock(&z_mutex_spinlock, key);
 
 		SYS_PORT_TRACING_OBJ_FUNC_EXIT(k_mutex, lock, mutex, timeout, -EBUSY);
 
@@ -324,7 +325,7 @@ int z_impl_k_mutex_lock(struct k_mutex *mutex, k_timeout_t timeout)
 			 * Cap the walk to prevent spinning on a cycle that
 			 * does not pass through the starting mutex.
 			 * MUTEX_CHAIN_WALK_MAX_HOPS bounds walk cost under
-			 * mutex_lock; it is not a real limit on chain length.
+			 * z_mutex_spinlock; it is not a real limit on chain length.
 			 * The chain_mutex == mutex check is a fast path for
 			 * the common 2-hop cycle through the starting mutex.
 			 */
@@ -337,7 +338,7 @@ int z_impl_k_mutex_lock(struct k_mutex *mutex, k_timeout_t timeout)
 	}
 #endif
 
-	int got_mutex = z_pend_curr(&mutex_lock, key, &mutex->wait_q, timeout);
+	int got_mutex = z_pend_curr(&z_mutex_spinlock, key, &mutex->wait_q, timeout);
 
 	LOG_DBG("on mutex %p got_mutex value: %d", mutex, got_mutex);
 
@@ -356,10 +357,10 @@ int z_impl_k_mutex_lock(struct k_mutex *mutex, k_timeout_t timeout)
 
 	LOG_DBG("%p timeout on mutex %p", _current, mutex);
 
-	key = k_spin_lock(&mutex_lock);
+	key = k_spin_lock(&z_mutex_spinlock);
 
 	/*
-	 * Clear mutex_pended_on under mutex_lock so no concurrent chain walk
+	 * Clear mutex_pended_on under z_mutex_spinlock so no concurrent chain walk
 	 * can observe the stale pointer and detect a false deadlock cycle.
 	 */
 	_current->mutex_pended_on = NULL;
@@ -383,9 +384,9 @@ int z_impl_k_mutex_lock(struct k_mutex *mutex, k_timeout_t timeout)
 	}
 
 	if (resched) {
-		z_reschedule(&mutex_lock, key);
+		z_reschedule(&z_mutex_spinlock, key);
 	} else {
-		k_spin_unlock(&mutex_lock, key);
+		k_spin_unlock(&z_mutex_spinlock, key);
 	}
 
 	SYS_PORT_TRACING_OBJ_FUNC_EXIT(k_mutex, lock, mutex, timeout, -EAGAIN);
@@ -449,7 +450,7 @@ int z_impl_k_mutex_unlock(struct k_mutex *mutex)
 		goto k_mutex_unlock_return;
 	}
 
-	k_spinlock_key_t key = k_spin_lock(&mutex_lock);
+	k_spinlock_key_t key = k_spin_lock(&z_mutex_spinlock);
 
 #if Z_MUTEX_PI_ENABLED
 	/* Remove this mutex from the owner's list of held mutexes */
@@ -500,9 +501,9 @@ int z_impl_k_mutex_unlock(struct k_mutex *mutex)
 	}
 
 	if (unlikely(new_owner != NULL)) {
-		z_reschedule(&mutex_lock, key);
+		z_reschedule(&z_mutex_spinlock, key);
 	} else {
-		k_spin_unlock(&mutex_lock, key);
+		k_spin_unlock(&z_mutex_spinlock, key);
 	}
 
 
