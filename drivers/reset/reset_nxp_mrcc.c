@@ -17,7 +17,7 @@
 
 /*
  * The MRCC reset registers carry different instance and field names across MCX
- * families. So the names need to be abstracted.
+ * families and SDK versions.
  */
 #if defined(CONFIG_SOC_FAMILY_MCXL)
 #define Z_MRCC_INST           MRCC
@@ -30,7 +30,11 @@
 #define Z_MRCC_GLB_RST        MRCC_GLB_RST0
 #define Z_MRCC_GLB_RST_SET    MRCC_GLB_RST0_SET
 #define Z_MRCC_GLB_RST_CLR    MRCC_GLB_RST0_CLR
+#if defined(SYSCON_CLKUNLOCK_LOCK_MASK)
+#define Z_MRCC_CLKUNLOCK_MASK SYSCON_CLKUNLOCK_LOCK_MASK
+#else
 #define Z_MRCC_CLKUNLOCK_MASK SYSCON_CLKUNLOCK_UNLOCK_MASK
+#endif
 #endif
 
 static int reset_mrcc_status(const struct device *dev, uint32_t id, uint8_t *status)
