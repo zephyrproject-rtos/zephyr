@@ -1,0 +1,6 @@
+board:
+  name: frdm_imx937
+  full_name: FRDM-IMX937
+  vendor: nxp
+  socs:
+  - name: mimx9375

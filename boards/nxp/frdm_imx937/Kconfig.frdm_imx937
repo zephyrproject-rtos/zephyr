@@ -1,0 +1,6 @@
+# Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+config BOARD_FRDM_IMX937
+	select SOC_MIMX9375_M7 if BOARD_FRDM_IMX937_MIMX9375_M7
+	select SOC_PART_NUMBER_MIMX9375XXVZX
