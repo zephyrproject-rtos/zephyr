@@ -1133,13 +1133,10 @@ static int nvs_startup(struct nvs_fs *fs)
 		fs->ate_wra += (fs->sector_size - 2 * ate_size);
 		fs->data_wra = (fs->ate_wra & ADDR_SECT_MASK);
 #ifdef CONFIG_NVS_LOOKUP_CACHE
-		/**
-		 * At this point, the lookup cache wasn't built but the gc function need to use it.
-		 * So, temporarily, we set the lookup cache to the end of the fs.
-		 * The cache will be rebuilt afterwards
-		 **/
-		for (i = 0; i < CONFIG_NVS_LOOKUP_CACHE_SIZE; i++) {
-			fs->lookup_cache[i] = fs->ate_wra;
+		/* Without the cache, gc walks the whole fs for each entry it checks */
+		rc = nvs_lookup_cache_rebuild(fs);
+		if (rc) {
+			goto end;
 		}
 #endif
 		rc = nvs_gc(fs, NULL);
