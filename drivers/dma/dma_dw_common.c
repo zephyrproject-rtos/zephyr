@@ -98,6 +98,35 @@ void dw_dma_isr(const struct device *dev)
 	}
 }
 
+/* write interrupt clear registers for the channel
+ * ClearTfr, ClearBlock, ClearSrcTran, ClearDstTran, ClearErr
+ */
+static void dw_dma_clear_chan_status(const struct dw_dma_dev_cfg *dev_cfg, uint32_t channel)
+{
+	dw_write(dev_cfg->base, DW_CLEAR_TFR, DW_CHAN(channel));
+	dw_write(dev_cfg->base, DW_CLEAR_BLOCK, DW_CHAN(channel));
+	dw_write(dev_cfg->base, DW_CLEAR_SRC_TRAN, DW_CHAN(channel));
+	dw_write(dev_cfg->base, DW_CLEAR_DST_TRAN, DW_CHAN(channel));
+	dw_write(dev_cfg->base, DW_CLEAR_ERR, DW_CHAN(channel));
+}
+
+/* Unmask the error interrupt and exactly one completion interrupt for the
+ * channel: block complete when @block is true, transfer complete otherwise.
+ * Pending status must be cleared first so a stale event is not dispatched.
+ */
+static void dw_dma_unmask_chan_irq(const struct dw_dma_dev_cfg *dev_cfg, uint32_t channel,
+				   bool block)
+{
+	if (block) {
+		dw_write(dev_cfg->base, DW_MASK_TFR, DW_CHAN_MASK(channel));
+		dw_write(dev_cfg->base, DW_MASK_BLOCK, DW_CHAN_UNMASK(channel));
+	} else {
+		dw_write(dev_cfg->base, DW_MASK_BLOCK, DW_CHAN_MASK(channel));
+		dw_write(dev_cfg->base, DW_MASK_TFR, DW_CHAN_UNMASK(channel));
+	}
+
+	dw_write(dev_cfg->base, DW_MASK_ERR, DW_CHAN_UNMASK(channel));
+}
 
 /* mask address for dma to identify memory space. */
 static void dw_dma_mask_address(struct dma_block_config *block_cfg,
@@ -410,31 +439,29 @@ int dw_dma_config(const struct device *dev, uint32_t channel,
 	chan_data->ptr_data.current_ptr = chan_data->ptr_data.start_ptr;
 	chan_data->ptr_data.hw_ptr = chan_data->ptr_data.start_ptr;
 
+	/* Clear stale status before unmasking so an event latched by a previous
+	 * transfer is not dispatched against this configuration.
+	 */
+	dw_dma_clear_chan_status(dev_cfg, channel);
+
 	/* Configure a callback appropriately depending on whether the
 	 * interrupt is requested at the end of transaction completion or
-	 * at the end of each block.
+	 * at the end of each block. Clear the other callback so a stale one
+	 * from an earlier configuration is never used.
 	 */
 	if (cfg->complete_callback_en) {
 		chan_data->dma_blkcallback = cfg->dma_callback;
 		chan_data->blkuser_data = cfg->user_data;
-		dw_write(dev_cfg->base, DW_MASK_BLOCK, DW_CHAN_UNMASK(channel));
+		chan_data->dma_tfrcallback = NULL;
+		chan_data->tfruser_data = NULL;
 	} else {
 		chan_data->dma_tfrcallback = cfg->dma_callback;
 		chan_data->tfruser_data = cfg->user_data;
-		dw_write(dev_cfg->base, DW_MASK_TFR, DW_CHAN_UNMASK(channel));
+		chan_data->dma_blkcallback = NULL;
+		chan_data->blkuser_data = NULL;
 	}
 
-	dw_write(dev_cfg->base, DW_MASK_ERR, DW_CHAN_UNMASK(channel));
-
-	/* write interrupt clear registers for the channel
-	 * ClearTfr, ClearBlock, ClearSrcTran, ClearDstTran, ClearErr
-	 */
-	dw_write(dev_cfg->base, DW_CLEAR_TFR, 0x1 << channel);
-	dw_write(dev_cfg->base, DW_CLEAR_BLOCK, 0x1 << channel);
-	dw_write(dev_cfg->base, DW_CLEAR_SRC_TRAN, 0x1 << channel);
-	dw_write(dev_cfg->base, DW_CLEAR_DST_TRAN, 0x1 << channel);
-	dw_write(dev_cfg->base, DW_CLEAR_ERR, 0x1 << channel);
-
+	dw_dma_unmask_chan_irq(dev_cfg, channel, cfg->complete_callback_en);
 
 out:
 	return ret;
@@ -483,6 +510,9 @@ int dw_dma_start(const struct device *dev, uint32_t channel)
 	LOG_INF("%s: channel %d start", dev->name, channel);
 
 	sys_cache_data_flush_range(chan_data->lli, sizeof(struct dw_lli) * chan_data->lli_count);
+
+	/* Status latched before a runtime-PM suspend/resume can still be set */
+	dw_dma_clear_chan_status(dev_cfg, channel);
 
 	struct dw_lli *lli = chan_data->lli_current;
 
@@ -541,6 +571,11 @@ int dw_dma_start(const struct device *dev, uint32_t channel)
 			 DW_DSR_DSC(words_per_tfr) | DW_DSR_DSI(words_per_tfr));
 	}
 #endif /* CONFIG_DMA_DW_HW_LLI */
+
+	/* dw_dma_setup() masks all channel interrupts when the controller is
+	 * resumed, so the masks applied in dw_dma_config() may have been lost.
+	 */
+	dw_dma_unmask_chan_irq(dev_cfg, channel, chan_data->dma_blkcallback != NULL);
 
 	chan_data->state = DW_DMA_ACTIVE;
 
