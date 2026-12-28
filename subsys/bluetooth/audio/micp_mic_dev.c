@@ -25,6 +25,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/__assert.h>
+#include <zephyr/sys/atomic.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/sys/util_macro.h>
@@ -39,10 +40,27 @@ struct bt_micp_server {
 	struct bt_micp_mic_dev_cb *cb;
 	struct bt_gatt_service *service_p;
 	struct bt_aics *aics_insts[CONFIG_BT_MICP_MIC_DEV_AICS_INSTANCE_COUNT];
+	atomic_t notify;
+	ATOMIC_DEFINE(notify_conn, CONFIG_BT_MAX_CONN);
 	struct k_work_delayable notify_work;
 };
 
 static struct bt_micp_server micp_inst;
+
+static void micp_disconnected(struct bt_conn *conn, uint8_t reason)
+{
+	ARG_UNUSED(reason);
+
+	if (!bt_conn_is_type(conn, BT_CONN_TYPE_LE)) {
+		return;
+	}
+
+	atomic_clear_bit(micp_inst.notify_conn, bt_conn_index(conn));
+}
+
+BT_CONN_CB_DEFINE(micp_conn_callbacks) = {
+	.disconnected = micp_disconnected,
+};
 
 static void mute_cfg_changed(const struct bt_gatt_attr *attr, uint16_t value)
 {
@@ -61,26 +79,91 @@ static ssize_t read_mute(struct bt_conn *conn,
 				 &micp_inst.mute, sizeof(micp_inst.mute));
 }
 
+struct micp_notify_ctx {
+	struct bt_micp_server *server;
+	const struct bt_gatt_attr *attr;
+	bool changed;
+	bool retry;
+};
+
+static void notify_conn_cb(struct bt_conn *conn, void *user_data)
+{
+	struct micp_notify_ctx *ctx = user_data;
+	struct bt_micp_server *server = ctx->server;
+	struct bt_conn_info info;
+	uint8_t idx;
+	int err;
+
+	err = bt_conn_get_info(conn, &info);
+	if (err != 0 || info.state != BT_CONN_STATE_CONNECTED) {
+		return;
+	}
+
+	idx = bt_conn_index(conn);
+	if (ctx->changed) {
+		atomic_set_bit(server->notify_conn, idx);
+	}
+	if (!atomic_test_and_clear_bit(server->notify_conn, idx)) {
+		return;
+	}
+
+	if (!bt_gatt_is_subscribed(conn, ctx->attr, BT_GATT_CCC_NOTIFY)) {
+		return;
+	}
+
+	err = bt_gatt_notify(conn, ctx->attr, &server->mute, sizeof(server->mute));
+	if (err == -ENOMEM) {
+		atomic_set_bit(server->notify_conn, idx);
+		ctx->retry = true;
+	} else if (err < 0 && err != -ENOTCONN) {
+		LOG_ERR("Mute state notification err %d", err);
+	} else {
+		/* Notification sent successfully or peer disconnected */
+	}
+}
+
 static void notify_work_handler(struct k_work *work)
 {
 	struct k_work_delayable *d_work = k_work_delayable_from_work(work);
 	struct bt_micp_server *server = CONTAINER_OF(d_work, struct bt_micp_server, notify_work);
+	struct micp_notify_ctx ctx = {
+		.server = server,
+		.attr = bt_gatt_find_by_uuid(server->service_p->attrs,
+					     server->service_p->attr_count, BT_UUID_MICS_MUTE),
+		.retry = false,
+	};
+
+	if (ctx.attr == NULL) {
+		LOG_ERR("Failed to find attribute for mute state");
+		return;
+	}
+
+	ctx.changed = atomic_set(&server->notify, 0) != 0;
+
+	bt_conn_foreach(BT_CONN_TYPE_LE, notify_conn_cb, &ctx);
+
+	if (ctx.retry) {
+		int err = k_work_schedule(d_work, K_USEC(BT_AUDIO_NOTIFY_RETRY_DELAY_US));
+
+		if (err >= 0) {
+			LOG_WRN("Out of buffers for mute state notification. Will retry in %dus",
+				BT_AUDIO_NOTIFY_RETRY_DELAY_US);
+		} else {
+			LOG_ERR("Failed to reschedule mute state notification err %d", err);
+		}
+	}
+}
+
+static void value_changed(struct bt_micp_server *server)
+{
 	int err;
 
-	err = bt_gatt_notify_uuid(NULL, BT_UUID_MICS_MUTE, server->service_p->attrs, &server->mute,
-				  sizeof(server->mute));
-	if (err == 0 || err == -ENOTCONN) {
-		return;
-	}
+	atomic_set(&server->notify, 1);
 
-	if (err == -ENOMEM &&
-	    k_work_reschedule(d_work, K_USEC(BT_AUDIO_NOTIFY_RETRY_DELAY_US)) >= 0) {
-		LOG_WRN("Out of buffers for mute state notification. Will retry in %dms",
-			BT_AUDIO_NOTIFY_RETRY_DELAY_US);
-		return;
+	err = k_work_reschedule(&server->notify_work, K_NO_WAIT);
+	if (err < 0) {
+		LOG_ERR("Failed to schedule mute state notification err %d", err);
 	}
-
-	LOG_ERR("Mute state notification err %d", err);
 }
 
 static ssize_t write_mute(struct bt_conn *conn, const struct bt_gatt_attr *attr,
@@ -112,14 +195,9 @@ static ssize_t write_mute(struct bt_conn *conn, const struct bt_gatt_attr *attr,
 	LOG_DBG("%u", *val);
 
 	if (*val != micp_inst.mute) {
-		int err;
-
 		micp_inst.mute = *val;
 
-		err = k_work_reschedule(&micp_inst.notify_work, K_NO_WAIT);
-		if (err < 0) {
-			LOG_ERR("Failed to schedule mute state notification err %d", err);
-		}
+		value_changed(&micp_inst);
 
 		if (micp_inst.cb != NULL && micp_inst.cb->mute != NULL) {
 			micp_inst.cb->mute(micp_inst.mute);
@@ -222,6 +300,10 @@ int bt_micp_mic_dev_register(struct bt_micp_mic_dev_register_param *param)
 
 	micp_inst.cb = param->cb;
 
+	atomic_clear(&micp_inst.notify);
+	for (size_t i = 0U; i < ARRAY_SIZE(micp_inst.notify_conn); i++) {
+		atomic_clear(&micp_inst.notify_conn[i]);
+	}
 	k_work_init_delayable(&micp_inst.notify_work, notify_work_handler);
 
 	registered = true;
