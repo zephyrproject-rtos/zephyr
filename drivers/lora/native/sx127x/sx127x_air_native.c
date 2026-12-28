@@ -4,8 +4,7 @@
  *
  * Air medium connecting the SX127x or SX126x emulators of several native_sim processes. Every
  * process owns UDP port base + id on the loopback interface; each chunk of FSK bytes and each
- * LoRa packet put on air is sent to all other nodes, which play it on their emulator. The
- * SX126x emulator only exchanges FSK bytes.
+ * LoRa packet put on air is sent to all other nodes, which play it on their emulator.
  */
 
 #include <stdint.h>
@@ -28,17 +27,21 @@
 #ifdef CONFIG_LORA_SX127X_EMUL_AIR_NATIVE
 #include <zephyr/drivers/lora/sx127x_emul.h>
 
-#define AIR_RADIO_COMPAT    semtech_sx1276
-#define AIR_LOG_LEVEL       CONFIG_LORA_SX127X_EMUL_LOG_LEVEL
-#define air_radio_set_tx_cb sx127x_emul_set_tx_callback
-#define air_radio_receive   sx127x_emul_air_receive
+#define AIR_RADIO_COMPAT         semtech_sx1276
+#define AIR_LOG_LEVEL            CONFIG_LORA_SX127X_EMUL_LOG_LEVEL
+#define air_radio_set_tx_cb      sx127x_emul_set_tx_callback
+#define air_radio_receive        sx127x_emul_air_receive
+#define air_radio_set_lora_tx_cb sx127x_emul_set_lora_tx_callback
+#define air_radio_receive_lora   sx127x_emul_air_receive_lora
 #else
 #include <zephyr/drivers/lora/sx126x_emul.h>
 
-#define AIR_RADIO_COMPAT    semtech_sx1262
-#define AIR_LOG_LEVEL       CONFIG_LORA_SX126X_EMUL_LOG_LEVEL
-#define air_radio_set_tx_cb sx126x_emul_set_tx_callback
-#define air_radio_receive   sx126x_emul_air_receive
+#define AIR_RADIO_COMPAT         semtech_sx1262
+#define AIR_LOG_LEVEL            CONFIG_LORA_SX126X_EMUL_LOG_LEVEL
+#define air_radio_set_tx_cb      sx126x_emul_set_tx_callback
+#define air_radio_receive        sx126x_emul_air_receive
+#define air_radio_set_lora_tx_cb sx126x_emul_set_lora_tx_callback
+#define air_radio_receive_lora   sx126x_emul_air_receive_lora
 #endif
 
 LOG_MODULE_REGISTER(sx127x_air_native, AIR_LOG_LEVEL);
@@ -156,7 +159,6 @@ static void air_tx_cb(const struct emul *target, uint32_t freq_hz, uint32_t bitr
 	}
 }
 
-#ifdef CONFIG_LORA_SX127X_EMUL_AIR_NATIVE
 static void air_lora_tx_cb(const struct emul *target, uint32_t freq_hz,
 			   const struct sx127x_emul_lora_params *params, const uint8_t *data,
 			   size_t len, void *user_data)
@@ -211,9 +213,8 @@ static void air_lora_deliver(uint8_t source, uint32_t freq_hz, int16_t rssi, con
 	params.iq_inverted = (buf[9] & AIR_LORA_FLAG_IQ) != 0U;
 	params.low_data_rate_optimize = (buf[9] & AIR_LORA_FLAG_LDRO) != 0U;
 
-	(void)sx127x_emul_air_receive_lora(air_emul, source, freq_hz, &params,
-					   &buf[AIR_LORA_PARAMS_SIZE], len - AIR_LORA_PARAMS_SIZE,
-					   rssi);
+	(void)air_radio_receive_lora(air_emul, source, freq_hz, &params, &buf[AIR_LORA_PARAMS_SIZE],
+				     len - AIR_LORA_PARAMS_SIZE, rssi);
 }
 
 /* Collect the datagrams of a LoRa packet and play it once complete */
@@ -277,7 +278,6 @@ static void air_lora_receive(const uint8_t *hdr, const uint8_t *data, uint16_t l
 		air_lora_deliver(source, freq_hz, rssi, r->data, r->len);
 	}
 }
-#endif /* CONFIG_LORA_SX127X_EMUL_AIR_NATIVE */
 
 static void air_poll(struct k_timer *timer)
 {
@@ -315,13 +315,11 @@ static void air_poll(struct k_timer *timer)
 						sys_get_le32(&buf[16]), &buf[AIR_HEADER_SIZE], len,
 						(int16_t)sys_get_le16(&buf[20]));
 			break;
-#ifdef CONFIG_LORA_SX127X_EMUL_AIR_NATIVE
 		case AIR_MODULATION_LORA:
 			air_lora_receive(buf, &buf[AIR_HEADER_SIZE], len);
 			break;
-#endif
 		default:
-			/* Modulation of a newer build, or one the radio does not emulate */
+			/* Modulation of a newer build */
 			break;
 		}
 	}
@@ -338,9 +336,8 @@ static int sx127x_air_native_init(void)
 
 	sx127x_air_bottom_open(air_id, air_nodes, air_port);
 	air_radio_set_tx_cb(air_emul, air_tx_cb, NULL);
-#ifdef CONFIG_LORA_SX127X_EMUL_AIR_NATIVE
-	sx127x_emul_set_lora_tx_callback(air_emul, air_lora_tx_cb, NULL);
-#else
+	air_radio_set_lora_tx_cb(air_emul, air_lora_tx_cb, NULL);
+#ifdef CONFIG_LORA_SX126X_EMUL_AIR_NATIVE
 	/* The host can hold up a datagram for longer than a carrier lasts without new bytes */
 	sx126x_emul_set_idle_noise(air_emul, false);
 #endif

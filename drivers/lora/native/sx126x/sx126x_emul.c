@@ -2,8 +2,8 @@
  * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
  * SPDX-License-Identifier: Apache-2.0
  *
- * Command level emulator of the Semtech SX1262: the GFSK modem byte by byte, and the
- * configuration and airtime of the LoRa modem.
+ * Command level emulator of the Semtech SX1262: the GFSK modem byte by byte, and the LoRa modem
+ * packet by packet.
  *
  * Time is evaluated lazily: every access (SPI transfer, back-end call, timer expiry) first plays
  * all events whose time has passed, in order and each at its own time, so the buffer, its
@@ -56,6 +56,10 @@ LOG_MODULE_REGISTER(sx126x_emul, CONFIG_LORA_SX126X_EMUL_LOG_LEVEL);
 #define SX126X_TX_CHUNK_COUNT 8U
 #define SX126X_TX_CHUNK_SIZE  64U
 
+/* LoRa packets that can be on air at the same time */
+#define SX126X_LORA_PACKET_COUNT 4U
+#define SX126X_LORA_MAX_LEN      255U
+
 /* Commands */
 #define CMD_RESET_STATS          0x00U
 #define CMD_CLR_IRQ_STATUS       0x02U
@@ -107,6 +111,7 @@ LOG_MODULE_REGISTER(sx126x_emul, CONFIG_LORA_SX126X_EMUL_LOG_LEVEL);
 #define REG_CRC_INIT       0x06BCU
 #define REG_CRC_POLY       0x06BEU
 #define REG_SYNC_WORD      0x06C0U
+#define REG_LORA_SYNC_WORD 0x0740U
 #define REG_ANALOG_FIRST   0x0800U
 #define REG_TX_ADDR_PTR    0x0802U
 #define REG_RX_ADDR_PTR    0x0803U
@@ -141,6 +146,7 @@ LOG_MODULE_REGISTER(sx126x_emul, CONFIG_LORA_SX126X_EMUL_LOG_LEVEL);
 #define IRQ_RX_DONE           BIT(1)
 #define IRQ_PREAMBLE_DETECTED BIT(2)
 #define IRQ_SYNC_WORD_VALID   BIT(3)
+#define IRQ_HEADER_VALID      BIT(4)
 #define IRQ_CRC_ERR           BIT(6)
 #define IRQ_TIMEOUT           BIT(9)
 
@@ -174,10 +180,19 @@ LOG_MODULE_REGISTER(sx126x_emul, CONFIG_LORA_SX126X_EMUL_LOG_LEVEL);
 #define CALIBRATION_NS       3500000
 /*
  * In GFSK reception, the RSSI is the lowest value there is until this long after SetRx in standby
- * on the crystal, plus this many periods of the receiver bandwidth: measured on an STM32WLE5
+ * on the crystal, plus this many periods of the receiver bandwidth: measured on an STM32WLE5. In
+ * LoRa reception, it is until that many periods after the start.
  */
-#define RSSI_START_NS        150000
-#define RSSI_START_PERIODS   11ULL
+#define RSSI_START_NS           150000
+#define RSSI_START_PERIODS      11ULL
+#define RSSI_LORA_START_PERIODS 128ULL
+/* Range of the signal-to-noise ratio of a LoRa packet */
+#define LORA_SNR_MAX_DB         10
+#define LORA_SNR_MIN_DB         (-20)
+/* Preamble symbols a LoRa receiver needs to lock on a packet */
+#define LORA_LOCK_SYMBOLS       4U
+/* Symbols of the header of a LoRa packet, with the start of the payload they carry */
+#define LORA_HEADER_SYMBOLS     8
 /* NSS must stay high after SetSleep, and low to leave sleep mode */
 #define SLEEP_ENTRY_NS       500000
 #define WAKE_NSS_LOW_NS      20000
@@ -198,7 +213,7 @@ enum sx126x_tx_state {
 	TX_LENGTH,
 	TX_PAYLOAD,
 	TX_CRC,
-	/* On air without anything to give to the TX callback: continuous wave, LoRa */
+	/* On air without bytes to give to the TX callback: continuous wave, LoRa */
 	TX_CARRIER,
 };
 
@@ -208,7 +223,10 @@ enum sx126x_event {
 	EVENT_TX_BYTE,
 	EVENT_CARRIER_BYTE,
 	EVENT_NOISE_BYTE,
+	EVENT_LORA_TX_START,
 	EVENT_LORA_TX_DONE,
+	EVENT_LORA_PACKET_END,
+	EVENT_LORA_SYMB_TIMEOUT,
 	EVENT_TIMEOUT,
 };
 
@@ -249,15 +267,24 @@ struct sx126x_emul_gfsk {
 	uint8_t max_len;
 };
 
-struct sx126x_emul_lora {
-	uint32_t bandwidth_hz;
-	uint16_t preamble_len;
-	uint8_t spreading_factor;
-	uint8_t coding_rate;
+struct sx126x_emul_lora_packet {
+	struct sx127x_emul_lora_params params;
+	uint32_t source;
+	uint32_t freq_hz;
+	int16_t rssi_dbm;
+	bool used;
+	bool collided;
 	uint8_t len;
-	bool low_data_rate_optimize;
-	bool implicit_header;
-	bool crc;
+	int64_t start_ns;
+	int64_t end_ns;
+	uint8_t data[SX126X_LORA_MAX_LEN];
+};
+
+struct sx126x_emul_lora_tx {
+	struct sx127x_emul_lora_params params;
+	uint32_t freq_hz;
+	uint8_t len;
+	uint8_t data[SX126X_LORA_MAX_LEN];
 };
 
 /* What a reset sets to 0 */
@@ -284,7 +311,12 @@ struct sx126x_emul_chip {
 	uint16_t device_errors;
 	uint8_t cmd_status;
 	struct sx126x_emul_gfsk gfsk;
-	struct sx126x_emul_lora lora;
+	/* Without the sync word, which is in registers */
+	struct sx127x_emul_lora_params lora;
+	uint8_t lora_len;
+	/* SetLoRaSymbNumTimeout has been sent, and its parameter */
+	bool lora_symb_num_set;
+	uint8_t lora_symb_num;
 
 	uint16_t irq_status;
 	uint16_t irq_mask;
@@ -306,10 +338,10 @@ struct sx126x_emul_chip {
 	uint16_t rx_crc_received;
 	uint16_t rx_pn9;
 	int32_t rx_rssi_sync;
-	/* The last packet received */
-	uint8_t packet_status;
-	uint8_t packet_rssi_sync;
-	uint8_t packet_rssi_avg;
+	/* Reception without a LoRa packet ends then, whatever the timeout of SetRx */
+	int64_t lora_symb_timeout_ns;
+	/* The last packet received, and what GetPacketStatus tells of it */
+	uint8_t packet_status[3];
 	uint8_t packet_len;
 	uint8_t packet_start;
 
@@ -326,6 +358,7 @@ struct sx126x_emul_chip {
 	uint32_t tx_bitrate;
 	int64_t tx_byte_ns;
 	int64_t tx_next_ns;
+	int64_t lora_tx_start_ns;
 	int64_t lora_tx_end_ns;
 };
 
@@ -351,6 +384,7 @@ struct sx126x_emul_data {
 	bool idle_noise;
 	uint32_t rng;
 	struct sx126x_emul_carrier carriers[SX126X_CARRIER_COUNT];
+	struct sx126x_emul_lora_packet lora_packets[SX126X_LORA_PACKET_COUNT];
 
 	struct sx126x_emul_chunk chunks[SX126X_TX_CHUNK_COUNT];
 	uint8_t chunk_head;
@@ -359,6 +393,11 @@ struct sx126x_emul_data {
 	bool paused;
 	sx126x_emul_tx_cb_t tx_cb;
 	void *tx_cb_data;
+	struct sx126x_emul_lora_tx lora_tx;
+	struct sx126x_emul_lora_tx lora_tx_flushed;
+	bool lora_tx_pending;
+	sx126x_emul_lora_tx_cb_t lora_tx_cb;
+	void *lora_tx_cb_data;
 
 	struct sx126x_emul_cmd cmds[SX126X_EMUL_CMD_COUNT];
 	size_t cmd_count;
@@ -533,6 +572,11 @@ static bool carrier_present(const struct sx126x_emul_carrier *c, int64_t now)
 	return c->count != 0U || now < c->hold_ns;
 }
 
+static bool lora_carrier_present(const struct sx126x_emul_lora_packet *p, int64_t now)
+{
+	return p->used && p->start_ns <= now && now < p->end_ns;
+}
+
 static int32_t channel_rssi(const struct sx126x_emul_data *data)
 {
 	int32_t rssi = data->noise_dbm;
@@ -541,6 +585,13 @@ static int32_t channel_rssi(const struct sx126x_emul_data *data)
 		if (carrier_present(c, data->now_ns) &&
 		    freq_matches(c->freq_hz, data->chip.freq_hz)) {
 			rssi = MAX(rssi, c->rssi_dbm);
+		}
+	}
+
+	ARRAY_FOR_EACH_PTR(data->lora_packets, p) {
+		if (lora_carrier_present(p, data->now_ns) &&
+		    freq_matches(p->freq_hz, data->chip.freq_hz)) {
+			rssi = MAX(rssi, p->rssi_dbm);
 		}
 	}
 
@@ -697,9 +748,9 @@ static void rx_done(struct sx126x_emul_data *data, bool crc_ok)
 {
 	struct sx126x_emul_chip *chip = &data->chip;
 
-	chip->packet_status = RX_STATUS_PACKET_RECEIVED | (crc_ok ? 0U : RX_STATUS_CRC_ERROR);
-	chip->packet_rssi_sync = rssi_to_reg(chip->rx_rssi_sync);
-	chip->packet_rssi_avg = rssi_to_reg(channel_rssi(data));
+	chip->packet_status[0] = RX_STATUS_PACKET_RECEIVED | (crc_ok ? 0U : RX_STATUS_CRC_ERROR);
+	chip->packet_status[1] = rssi_to_reg(chip->rx_rssi_sync);
+	chip->packet_status[2] = rssi_to_reg(channel_rssi(data));
 	chip->packet_start = chip->rx_start;
 	chip->packet_len = *rx_ptr(data) - chip->rx_start;
 	chip->cmd_status = CMD_STATUS_DATA_READY;
@@ -992,27 +1043,165 @@ static void tx_slot(struct sx126x_emul_data *data)
 	}
 }
 
-/* Airtime of a LoRa packet, from the data sheet of the SX1262. 0 for invalid parameters. */
-static int64_t lora_airtime_ns(const struct sx126x_emul_lora *lora)
+static int64_t lora_symbol_ns(const struct sx127x_emul_lora_params *params)
 {
-	int32_t sf = lora->spreading_factor;
+	return (int64_t)((BIT64(params->spreading_factor) * NSEC_PER_SEC) / params->bandwidth_hz);
+}
+
+/* From the data sheet of the SX1262 */
+int64_t sx126x_emul_lora_airtime_ns(const struct sx127x_emul_lora_params *params, size_t len)
+{
+	int32_t sf = params->spreading_factor;
 	bool low_sf = sf < 7;
-	int32_t bits_per_symbol = 4 * (sf - (lora->low_data_rate_optimize ? 2 : 0));
+	int32_t bits_per_symbol = 4 * (sf - (params->low_data_rate_optimize ? 2 : 0));
 	int32_t bits;
 	int64_t symbols4;
 
-	if (sf < 5 || sf > 12 || lora->bandwidth_hz == 0U) {
+	if (sf < 5 || sf > 12 || !IN_RANGE(params->coding_rate, 1U, 4U) ||
+	    params->bandwidth_hz == 0U) {
 		return 0;
 	}
 
-	bits = 8 * lora->len + (lora->crc ? 16 : 0) - 4 * sf + (low_sf ? 0 : 8) +
-	       (lora->implicit_header ? 0 : 20);
+	bits = 8 * (int32_t)len + (params->crc ? 16 : 0) - 4 * sf + (low_sf ? 0 : 8) +
+	       (params->implicit_header ? 0 : 20);
 	/* In quarter symbols: preamble, sync word, header and payload */
-	symbols4 =
-		4LL * lora->preamble_len + (low_sf ? 25 : 17) +
-		4LL * (8 + DIV_ROUND_UP(MAX(bits, 0), bits_per_symbol) * (lora->coding_rate + 4));
+	symbols4 = 4LL * params->preamble_len + (low_sf ? 25 : 17) +
+		   4LL * (8 + DIV_ROUND_UP(MAX(bits, 0), bits_per_symbol) *
+				      (params->coding_rate + 4));
 
-	return (int64_t)((symbols4 * BIT64(sf) * NSEC_PER_SEC) / (4ULL * lora->bandwidth_hz));
+	return (int64_t)((symbols4 * BIT64(sf) * NSEC_PER_SEC) / (4ULL * params->bandwidth_hz));
+}
+
+/* Sync word in the format of the SX127x: its digits are the high ones of both registers */
+static uint8_t lora_sync_word(const struct sx126x_emul_data *data)
+{
+	return (data->regs[REG_LORA_SYNC_WORD] & 0xF0U) |
+	       (data->regs[REG_LORA_SYNC_WORD + 1U] >> 4);
+}
+
+/* The LoRa packet in the buffer goes on air */
+static void lora_tx_start(struct sx126x_emul_data *data)
+{
+	struct sx126x_emul_chip *chip = &data->chip;
+	struct sx126x_emul_lora_tx *tx = &data->lora_tx;
+
+	tx->freq_hz = chip->freq_hz;
+	tx->params = chip->lora;
+	tx->params.sync_word = lora_sync_word(data);
+	tx->len = chip->lora_len;
+	for (uint16_t i = 0U; i < tx->len; i++) {
+		tx->data[i] = data->buffer[(uint8_t)(chip->tx_base + i)];
+	}
+
+	data->lora_tx_pending = true;
+	chip->lora_tx_start_ns = INT64_MAX;
+}
+
+/* Last moment the receiver may start listening and still lock on a packet */
+static int64_t lora_lock_deadline(const struct sx126x_emul_lora_packet *p)
+{
+	uint16_t symbols = (p->params.preamble_len > LORA_LOCK_SYMBOLS)
+				   ? p->params.preamble_len - LORA_LOCK_SYMBOLS
+				   : 0U;
+
+	return p->start_ns + symbols * lora_symbol_ns(&p->params);
+}
+
+/* Whether the receiver, as it is set now, gets the packet */
+static bool lora_packet_matches(const struct sx126x_emul_data *data,
+				const struct sx126x_emul_lora_packet *p)
+{
+	const struct sx126x_emul_chip *chip = &data->chip;
+	const struct sx127x_emul_lora_params *rx = &chip->lora;
+
+	if (chip->mode != SX126X_EMUL_MODE_RX || is_gfsk(data) ||
+	    !freq_matches(p->freq_hz, chip->freq_hz) || chip->rx_since_ns > lora_lock_deadline(p)) {
+		return false;
+	}
+
+	if (rx->spreading_factor != p->params.spreading_factor ||
+	    rx->bandwidth_hz != p->params.bandwidth_hz ||
+	    lora_sync_word(data) != p->params.sync_word ||
+	    rx->iq_inverted != p->params.iq_inverted ||
+	    rx->implicit_header != p->params.implicit_header) {
+		return false;
+	}
+
+	/* With a header, the longest packet to accept */
+	return rx->implicit_header ? (chip->lora_len == p->len) : (chip->lora_len >= p->len);
+}
+
+/* End of a LoRa packet on air */
+static void lora_packet_end(struct sx126x_emul_data *data, struct sx126x_emul_lora_packet *p)
+{
+	struct sx126x_emul_chip *chip = &data->chip;
+	uint16_t irq = IRQ_RX_DONE | IRQ_PREAMBLE_DETECTED;
+	uint8_t *ptr = rx_ptr(data);
+	int32_t snr;
+
+	p->used = false;
+	if (!lora_packet_matches(data, p)) {
+		return;
+	}
+
+	chip->packet_start = *ptr;
+	chip->packet_len = p->len;
+	for (uint16_t i = 0U; i < p->len; i++) {
+		data->buffer[*ptr] = p->collided ? noise_byte(data) : p->data[i];
+		(*ptr)++;
+	}
+
+	/* RSSI of the channel during the packet, SNR in quarters of a dB, RSSI of the signal */
+	snr = CLAMP((int32_t)p->rssi_dbm - data->noise_dbm, LORA_SNR_MIN_DB, LORA_SNR_MAX_DB);
+	chip->packet_status[0] = rssi_to_reg(MAX(p->rssi_dbm, data->noise_dbm));
+	chip->packet_status[1] = (uint8_t)(int8_t)(snr * 4);
+	chip->packet_status[2] = rssi_to_reg(p->rssi_dbm);
+	chip->cmd_status = CMD_STATUS_DATA_READY;
+
+	irq |= p->params.implicit_header ? 0U : IRQ_HEADER_VALID;
+	irq |= (p->collided && p->params.crc) ? IRQ_CRC_ERR : 0U;
+	raise_irq(data, irq);
+
+	if (!chip->rx_continuous) {
+		chip->timeout_ns = INT64_MAX;
+		chip->lora_symb_timeout_ns = INT64_MAX;
+		set_mode(data, fallback_mode(data), 0);
+	}
+}
+
+/* When the receiver has seen enough of the preamble of a packet to detect it */
+static int64_t lora_preamble_ns(const struct sx126x_emul_data *data,
+				const struct sx126x_emul_lora_packet *p)
+{
+	return MAX(p->start_ns, data->chip.rx_since_ns) +
+	       LORA_LOCK_SYMBOLS * lora_symbol_ns(&p->params);
+}
+
+/* When the receiver has got the header of a packet, or its sync word if it has no header */
+static int64_t lora_header_ns(const struct sx126x_emul_lora_packet *p)
+{
+	/* In quarter symbols, as in sx126x_emul_lora_airtime_ns() */
+	int64_t symbols4 = 4LL * p->params.preamble_len +
+			   ((p->params.spreading_factor < 7U) ? 25 : 17) +
+			   (p->params.implicit_header ? 0 : 4 * LORA_HEADER_SYMBOLS);
+
+	return p->start_ns + symbols4 * lora_symbol_ns(&p->params) / 4;
+}
+
+/*
+ * Whether a packet stops a timer of the LoRa receiver by now: from its preamble on, or only from
+ * its header on
+ */
+static bool lora_locked(const struct sx126x_emul_data *data, bool preamble)
+{
+	ARRAY_FOR_EACH_PTR(data->lora_packets, p) {
+		if (lora_carrier_present(p, data->now_ns) && lora_packet_matches(data, p) &&
+		    data->now_ns >= (preamble ? lora_preamble_ns(data, p) : lora_header_ns(p))) {
+			return true;
+		}
+	}
+
+	return false;
 }
 
 /* Whether the receiver is set to the channel and to the bit rate of a carrier */
@@ -1148,7 +1337,9 @@ static void stop_radio(struct sx126x_emul_data *data)
 
 	chip->tx_state = TX_OFF;
 	chip->rx_state = RX_OFF;
+	chip->lora_tx_start_ns = INT64_MAX;
 	chip->lora_tx_end_ns = INT64_MAX;
+	chip->lora_symb_timeout_ns = INT64_MAX;
 	chip->timeout_ns = INT64_MAX;
 }
 
@@ -1161,9 +1352,8 @@ static void timeout_elapsed(struct sx126x_emul_data *data)
 	set_mode(data, SX126X_EMUL_MODE_STDBY_RC, 0);
 }
 
-/* Earliest event */
-static enum sx126x_event next_event(struct sx126x_emul_data *data, int64_t *at,
-				    struct sx126x_emul_carrier **carrier)
+/* Earliest event, and the carrier or LoRa packet it is of */
+static enum sx126x_event next_event(struct sx126x_emul_data *data, int64_t *at, void **obj)
 {
 	const struct sx126x_emul_chip *chip = &data->chip;
 	enum sx126x_event event = EVENT_NONE;
@@ -1184,7 +1374,7 @@ static enum sx126x_event next_event(struct sx126x_emul_data *data, int64_t *at,
 		if (c->count != 0U && c->next_ns < next) {
 			next = c->next_ns;
 			event = EVENT_CARRIER_BYTE;
-			*carrier = c;
+			*obj = c;
 		}
 	}
 
@@ -1193,9 +1383,27 @@ static enum sx126x_event next_event(struct sx126x_emul_data *data, int64_t *at,
 		event = EVENT_NOISE_BYTE;
 	}
 
+	if (chip->lora_tx_start_ns < next) {
+		next = chip->lora_tx_start_ns;
+		event = EVENT_LORA_TX_START;
+	}
+
 	if (chip->lora_tx_end_ns < next) {
 		next = chip->lora_tx_end_ns;
 		event = EVENT_LORA_TX_DONE;
+	}
+
+	ARRAY_FOR_EACH_PTR(data->lora_packets, p) {
+		if (p->used && p->end_ns < next) {
+			next = p->end_ns;
+			event = EVENT_LORA_PACKET_END;
+			*obj = p;
+		}
+	}
+
+	if (chip->lora_symb_timeout_ns < next) {
+		next = chip->lora_symb_timeout_ns;
+		event = EVENT_LORA_SYMB_TIMEOUT;
 	}
 
 	if (chip->timeout_ns < next) {
@@ -1211,13 +1419,13 @@ static enum sx126x_event next_event(struct sx126x_emul_data *data, int64_t *at,
 /* Play all events happening at or before now, in order */
 static void advance(struct sx126x_emul_data *data, int64_t now)
 {
-	struct sx126x_emul_carrier *carrier = NULL;
 	enum sx126x_event event;
+	void *obj = NULL;
 	int64_t at;
 
 	data->paused = false;
 	while (true) {
-		event = next_event(data, &at, &carrier);
+		event = next_event(data, &at, &obj);
 		if (event == EVENT_NONE || at > now) {
 			break;
 		}
@@ -1238,16 +1446,33 @@ static void advance(struct sx126x_emul_data *data, int64_t now)
 			tx_slot(data);
 			break;
 		case EVENT_CARRIER_BYTE:
-			carrier_slot(data, carrier);
+			carrier_slot(data, obj);
 			break;
 		case EVENT_NOISE_BYTE:
 			rx_byte(data, noise_byte(data));
 			break;
+		case EVENT_LORA_TX_START:
+			lora_tx_start(data);
+			break;
 		case EVENT_LORA_TX_DONE:
 			tx_done(data);
 			break;
+		case EVENT_LORA_PACKET_END:
+			lora_packet_end(data, obj);
+			break;
+		case EVENT_LORA_SYMB_TIMEOUT:
+			if (data->chip.lora_symb_num_set && lora_locked(data, true)) {
+				data->chip.lora_symb_timeout_ns = INT64_MAX;
+			} else {
+				timeout_elapsed(data);
+			}
+			break;
 		default:
-			timeout_elapsed(data);
+			if (lora_locked(data, data->chip.stop_timer_on_preamble)) {
+				data->chip.timeout_ns = INT64_MAX;
+			} else {
+				timeout_elapsed(data);
+			}
 			break;
 		}
 	}
@@ -1257,10 +1482,10 @@ static void advance(struct sx126x_emul_data *data, int64_t now)
 
 static void schedule(struct sx126x_emul_data *data)
 {
-	struct sx126x_emul_carrier *carrier;
+	void *obj;
 	int64_t next;
 
-	(void)next_event(data, &next, &carrier);
+	(void)next_event(data, &next, &obj);
 
 	if (next == data->timer_deadline) {
 		return;
@@ -1324,6 +1549,21 @@ static void flush(const struct emul *target)
 			key = k_spin_lock(&data->lock);
 		}
 
+		if (data->lora_tx_pending) {
+			/* Only the flushing context uses lora_tx_flushed */
+			struct sx126x_emul_lora_tx *tx = &data->lora_tx_flushed;
+			sx126x_emul_lora_tx_cb_t cb = data->lora_tx_cb;
+			void *user_data = data->lora_tx_cb_data;
+
+			*tx = data->lora_tx;
+			data->lora_tx_pending = false;
+			k_spin_unlock(&data->lock, key);
+			if (cb != NULL) {
+				cb(target, tx->freq_hz, &tx->params, tx->data, tx->len, user_data);
+			}
+			key = k_spin_lock(&data->lock);
+		}
+
 		levels = get_levels(data);
 		for (uint8_t i = 0U; i < PIN_COUNT; i++) {
 			const struct gpio_dt_spec *pin = &cfg->pins[i];
@@ -1354,7 +1594,7 @@ static void flush(const struct emul *target)
 		}
 
 		key = k_spin_lock(&data->lock);
-	} while (data->flush_again || data->chunk_count != 0U);
+	} while (data->flush_again || data->chunk_count != 0U || data->lora_tx_pending);
 
 	data->flushing = false;
 	k_spin_unlock(&data->lock, key);
@@ -1428,7 +1668,9 @@ static void reset_locked(struct sx126x_emul_data *data)
 	stop_radio(data);
 	memset(chip, 0, sizeof(*chip));
 	chip->timeout_ns = INT64_MAX;
+	chip->lora_tx_start_ns = INT64_MAX;
 	chip->lora_tx_end_ns = INT64_MAX;
+	chip->lora_symb_timeout_ns = INT64_MAX;
 	chip->fallback_mode = FALLBACK_STDBY_RC;
 	chip->ramp_ns = sx126x_ramp_us[0] * NSEC_PER_USEC;
 	chip->tx_base = 0x80U;
@@ -1640,7 +1882,9 @@ static void set_tx(struct sx126x_emul_data *data, uint32_t timeout)
 	}
 
 	if (!is_gfsk(data)) {
-		chip->lora_tx_end_ns = start_ns + lora_airtime_ns(&chip->lora);
+		chip->lora_tx_start_ns = start_ns;
+		chip->lora_tx_end_ns =
+			start_ns + sx126x_emul_lora_airtime_ns(&chip->lora, chip->lora_len);
 		return;
 	}
 
@@ -1677,15 +1921,25 @@ static void set_rx(struct sx126x_emul_data *data, uint32_t timeout, bool continu
 		chip->rssi_since_ns += RSSI_START_NS - SWITCH_XOSC_TO_RX_NS;
 		chip->rssi_since_ns +=
 			(int64_t)(RSSI_START_PERIODS * NSEC_PER_SEC / chip->gfsk.bandwidth_hz);
+	} else {
+		chip->rssi_since_ns +=
+			(int64_t)(RSSI_LORA_START_PERIODS * NSEC_PER_SEC / chip->lora.bandwidth_hz);
 	}
 	chip->rx_continuous = continuous;
 	if (!continuous && timeout != TIMEOUT_NONE) {
 		chip->timeout_ns = chip->rx_since_ns + (int64_t)timeout * TIMEOUT_STEP_NS;
 	}
 
+	*rx_ptr(data) = chip->rx_base;
 	if (is_gfsk(data)) {
-		*rx_ptr(data) = chip->rx_base;
 		rx_search(data);
+	} else if (!chip->lora_symb_num_set) {
+		chip->lora_symb_timeout_ns = chip->rx_since_ns;
+	} else if (chip->lora_symb_num != 0U) {
+		chip->lora_symb_timeout_ns =
+			chip->rx_since_ns + chip->lora_symb_num * lora_symbol_ns(&chip->lora);
+	} else {
+		/* No limit */
 	}
 }
 
@@ -1706,6 +1960,7 @@ static void set_packet_type(struct sx126x_emul_data *data, uint8_t type)
 static void set_modulation(struct sx126x_emul_data *data, const uint8_t *args, size_t len)
 {
 	struct sx126x_emul_chip *chip = &data->chip;
+	struct sx127x_emul_lora_params lora = chip->lora;
 	uint32_t bandwidth_hz;
 	uint32_t divider;
 
@@ -1722,15 +1977,17 @@ static void set_modulation(struct sx126x_emul_data *data, const uint8_t *args, s
 		chip->gfsk.bitrate = (uint32_t)(32U * SX126X_XTAL_HZ / divider);
 		chip->gfsk.bandwidth_hz = bandwidth_hz;
 	} else {
-		chip->lora.spreading_factor = args[0];
-		chip->lora.bandwidth_hz =
+		lora.spreading_factor = args[0];
+		lora.bandwidth_hz =
 			(args[1] < ARRAY_SIZE(sx126x_lora_bw_hz)) ? sx126x_lora_bw_hz[args[1]] : 0U;
-		chip->lora.coding_rate = args[2];
-		chip->lora.low_data_rate_optimize = args[3] != 0U;
-		if (lora_airtime_ns(&chip->lora) == 0) {
+		lora.coding_rate = args[2];
+		lora.low_data_rate_optimize = args[3] != 0U;
+		if (sx126x_emul_lora_airtime_ns(&lora, 0U) == 0) {
 			fault(data, SX126X_EMUL_FAULT_COMMAND, CMD_SET_MODULATION);
 			return;
 		}
+
+		chip->lora = lora;
 	}
 
 	chip->modulation_set = true;
@@ -1759,8 +2016,9 @@ static void set_packet_params(struct sx126x_emul_data *data, const uint8_t *args
 	} else {
 		chip->lora.preamble_len = sys_get_be16(&args[0]);
 		chip->lora.implicit_header = args[2] != 0U;
-		chip->lora.len = args[3];
+		chip->lora_len = args[3];
 		chip->lora.crc = args[4] != 0U;
+		chip->lora.iq_inverted = args[5] != 0U;
 	}
 
 	chip->packet_set = true;
@@ -1821,9 +2079,7 @@ static void read_command(struct sx126x_emul_data *data, uint8_t opcode, uint8_t 
 		vals[1] = chip->packet_start;
 		break;
 	case CMD_GET_PACKET_STATUS:
-		vals[0] = chip->packet_status;
-		vals[1] = chip->packet_rssi_sync;
-		vals[2] = chip->packet_rssi_avg;
+		memcpy(vals, chip->packet_status, sizeof(chip->packet_status));
 		break;
 	case CMD_GET_RSSI_INST:
 		/* Without the receiver, or before it measures, no signal: the lowest value */
@@ -1857,7 +2113,10 @@ static void run_command(struct sx126x_emul_data *data, uint8_t opcode, const uin
 	case CMD_SET_CAD_PARAMS:
 	case CMD_SET_REGULATOR_MODE:
 	case CMD_SET_DIO2_AS_SWITCH:
+		break;
 	case CMD_SET_LORA_SYMB_NUM:
+		chip->lora_symb_num_set = true;
+		chip->lora_symb_num = args[0];
 		break;
 	case CMD_GET_STATS:
 	case CMD_GET_PACKET_TYPE:
@@ -2113,6 +2372,17 @@ void sx126x_emul_set_tx_callback(const struct emul *target, sx126x_emul_tx_cb_t 
 	k_spin_unlock(&data->lock, key);
 }
 
+void sx126x_emul_set_lora_tx_callback(const struct emul *target, sx126x_emul_lora_tx_cb_t cb,
+				      void *user_data)
+{
+	struct sx126x_emul_data *data = target->data;
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
+
+	data->lora_tx_cb = cb;
+	data->lora_tx_cb_data = user_data;
+	k_spin_unlock(&data->lock, key);
+}
+
 void sx126x_emul_set_cmd_callback(const struct emul *target, sx126x_emul_cmd_cb_t cb,
 				  void *user_data)
 {
@@ -2202,6 +2472,61 @@ int sx126x_emul_air_receive(const struct emul *target, uint32_t source, uint32_t
 	}
 
 	return ret;
+}
+
+int sx126x_emul_air_receive_lora(const struct emul *target, uint32_t source, uint32_t freq_hz,
+				 const struct sx127x_emul_lora_params *params, const uint8_t *buf,
+				 size_t len, int16_t rssi_dbm)
+{
+	struct sx126x_emul_data *data = target->data;
+	struct sx126x_emul_lora_packet *packet = NULL;
+	int64_t airtime = sx126x_emul_lora_airtime_ns(params, len);
+	k_spinlock_key_t key;
+
+	if (airtime == 0 || len > SX126X_LORA_MAX_LEN) {
+		return -EINVAL;
+	}
+
+	key = play_and_lock(target);
+
+	ARRAY_FOR_EACH_PTR(data->lora_packets, p) {
+		if (!p->used) {
+			packet = p;
+			break;
+		}
+	}
+
+	if (packet != NULL) {
+		packet->params = *params;
+		packet->source = source;
+		packet->freq_hz = freq_hz;
+		packet->rssi_dbm = rssi_dbm;
+		packet->len = (uint8_t)len;
+		packet->start_ns = data->now_ns;
+		packet->end_ns = data->now_ns + airtime;
+		packet->collided = false;
+		memcpy(packet->data, buf, len);
+
+		/* Packets of the same spreading factor on the channel collide */
+		ARRAY_FOR_EACH_PTR(data->lora_packets, p) {
+			if (p->used && freq_matches(p->freq_hz, freq_hz) &&
+			    p->params.spreading_factor == params->spreading_factor) {
+				p->collided = true;
+				packet->collided = true;
+			}
+		}
+
+		packet->used = true;
+	}
+
+	unlock_and_flush(target, key);
+
+	if (packet == NULL) {
+		LOG_WRN_RATELIMIT("Dropped LoRa packet on air at %u Hz", freq_hz);
+		return -ENOMEM;
+	}
+
+	return 0;
 }
 
 void sx126x_emul_set_noise_floor(const struct emul *target, int16_t dbm)

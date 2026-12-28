@@ -17,6 +17,7 @@
 #include <stdint.h>
 
 #include <zephyr/drivers/emul.h>
+#include <zephyr/drivers/lora/sx127x_emul.h>
 #include <zephyr/sys/util.h>
 
 #ifdef __cplusplus
@@ -31,14 +32,18 @@ extern "C" {
  * @since 4.6
  * @version 0.1.0
  *
- * The GFSK modem is emulated byte by byte. The LoRa modem only takes its configuration and
- * the time a transmission lasts: it puts nothing on air and receives nothing.
+ * The GFSK modem is emulated byte by byte, the LoRa modem packet by packet. The LoRa modem has no
+ * channel activity detection.
  *
  * When a carrier ends, the receiver goes on with noise up to the end of the packet it expects,
  * see sx126x_emul_set_idle_noise(). Noise never passes for a preamble or a sync word. The length
  * of the preamble the receiver is set to has no effect: the emulator does not start the search
  * for a sync word over after that time. The sleep phases of a duty cycled reception take no time,
  * but what the chip does not keep in sleep mode is lost.
+ *
+ * The timeout of SetRx stops with the sync word of a GFSK packet and with the header of a LoRa
+ * packet, or with its sync word if it has no header. After StopTimerOnPreamble, it stops with the
+ * preamble. A packet that has not got that far by then is lost.
  *
  * The following is not stated clearly by the manuals. It was measured on an STM32WLE5 of revision
  * Y, which has the same radio, but not on an SX1262:
@@ -51,15 +56,20 @@ extern "C" {
  *   infinite sequence bit;
  * - in GFSK reception, the instantaneous RSSI is the lowest value, -127.5 dBm, until 150 us and
  *   11 periods of the receiver bandwidth after SetRx;
- * - sleep with warm start loses the buffer.
+ * - in LoRa reception, it is until 128 periods of the bandwidth after the start, whatever the
+ *   spreading factor;
+ * - after a reset, every LoRa reception ends with a timeout at once until SetLoRaSymbNumTimeout
+ *   has been sent. A change of modem and sleep with warm start keep what it set;
+ * - sleep with warm start loses the buffer;
+ * - a LoRa reception that follows CalibrateImage without a SetStandby in between sometimes never
+ *   receives anything. The emulator does not do that: a test has to look at the commands.
  *
  * These have not been confirmed by a measurement:
  *
  * - the payload length does not move without the infinite sequence bit, nor on revision Z;
  * - sleep with warm start loses the base addresses and the analog registers outside the retention
  *   list, in a duty cycle too. The STM32WLE5 kept them in sleep mode. The manuals do not promise
- *   that, and the emulator is as strict as they are;
- * - with LoRa, the instantaneous RSSI is right at once.
+ *   that, and the emulator is as strict as they are.
  *
  * Tests against the emulator do not prove any of these.
  *
@@ -171,6 +181,27 @@ typedef void (*sx126x_emul_tx_cb_t)(const struct emul *target, uint32_t freq_hz,
 				    const uint8_t *data, size_t len, bool end, void *user_data);
 
 /**
+ * @brief Callback receiving the packets the emulated chip sends with its LoRa modem.
+ *
+ * Called once per packet, when it starts on air: the packet then takes
+ * sx126x_emul_lora_airtime_ns(). The sync word is in the format of the SX127x, as in
+ * lora_modem_config.sync_word: 0x12 for 0x1424 in the registers of the chip.
+ *
+ * The callback may be invoked from interrupt context and must not block. It may call
+ * sx126x_emul_air_receive_lora() and sx127x_emul_air_receive_lora().
+ *
+ * @param target Emulator instance that transmits.
+ * @param freq_hz Carrier frequency in Hz.
+ * @param params Modulation of the packet.
+ * @param data Payload.
+ * @param len Number of bytes in @p data.
+ * @param user_data User data given to sx126x_emul_set_lora_tx_callback().
+ */
+typedef void (*sx126x_emul_lora_tx_cb_t)(const struct emul *target, uint32_t freq_hz,
+					 const struct sx127x_emul_lora_params *params,
+					 const uint8_t *data, size_t len, void *user_data);
+
+/**
  * @brief Callback called before the emulated chip handles a command.
  *
  * Called in the context of the SPI transfer, for every transfer. It may use the back-end API,
@@ -192,6 +223,16 @@ typedef void (*sx126x_emul_cmd_cb_t)(const struct emul *target, const struct sx1
  */
 void sx126x_emul_set_tx_callback(const struct emul *target, sx126x_emul_tx_cb_t cb,
 				 void *user_data);
+
+/**
+ * @brief Set the callback receiving packets transmitted with the LoRa modem.
+ *
+ * @param target Emulator instance.
+ * @param cb Callback, or NULL to discard transmitted packets.
+ * @param user_data Opaque pointer passed to @p cb.
+ */
+void sx126x_emul_set_lora_tx_callback(const struct emul *target, sx126x_emul_lora_tx_cb_t cb,
+				      void *user_data);
 
 /**
  * @brief Make an over-the-air GFSK byte stream arrive at the emulated chip.
@@ -228,6 +269,47 @@ void sx126x_emul_set_tx_callback(const struct emul *target, sx126x_emul_tx_cb_t 
  */
 int sx126x_emul_air_receive(const struct emul *target, uint32_t source, uint32_t freq_hz,
 			    uint32_t bitrate, const uint8_t *data, size_t len, int16_t rssi_dbm);
+
+/**
+ * @brief Make a LoRa packet arrive at the emulated chip.
+ *
+ * Behaves as sx127x_emul_air_receive_lora(), whose parameters it takes: what the LoRa
+ * transmission callback of an emulator of either chip gives can be handed to the emulator of the
+ * other one. A spreading factor of 5 is accepted too.
+ *
+ * The packet starts now and lasts sx126x_emul_lora_airtime_ns(). It is received when it ends if
+ * the chip is then in LoRa reception mode, set to the same modulation and to a length that allows
+ * it, and has been listening since early enough to see at least four symbols of the preamble. The
+ * carrier raises the RSSI of a chip tuned to it with either modem. Packets with the same spreading
+ * factor overlapping on a channel are received corrupted.
+ *
+ * May be called from interrupt context.
+ *
+ * @param target Emulator instance.
+ * @param source Identifier of the transmitter, chosen by the caller.
+ * @param freq_hz Carrier frequency in Hz.
+ * @param params Modulation of the packet.
+ * @param data Payload.
+ * @param len Number of bytes in @p data, at most 255.
+ * @param rssi_dbm Received signal strength in dBm.
+ *
+ * @retval 0 The packet is on air.
+ * @retval -EINVAL Invalid modulation parameters or length.
+ * @retval -ENOMEM Too many LoRa packets are on air at the same time.
+ */
+int sx126x_emul_air_receive_lora(const struct emul *target, uint32_t source, uint32_t freq_hz,
+				 const struct sx127x_emul_lora_params *params, const uint8_t *data,
+				 size_t len, int16_t rssi_dbm);
+
+/**
+ * @brief Time on air of a LoRa packet, from the data sheet of the SX1262.
+ *
+ * @param params Modulation of the packet.
+ * @param len Payload length in bytes.
+ *
+ * @return Time on air in nanoseconds, 0 for invalid parameters.
+ */
+int64_t sx126x_emul_lora_airtime_ns(const struct sx127x_emul_lora_params *params, size_t len);
 
 /**
  * @brief Set the noise floor, the instantaneous RSSI without a carrier.

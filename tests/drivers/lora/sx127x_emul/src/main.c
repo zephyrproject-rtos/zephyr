@@ -41,6 +41,7 @@
 #define REG_DIOMAPPING1    0x40U
 #define REG_VERSION        0x42U
 #define REG_LR_FIFOADDRPTR 0x0DU
+#define REG_LR_RSSIVALUE   0x1BU
 #define REG_LR_MODEMCONFIG 0x1DU
 
 #define OPMODE_SLEEP   0x00U
@@ -72,6 +73,8 @@
 #define SYNC_0       0xE6U
 #define SYNC_1       0xD0U
 #define RSSI_DBM     (-70)
+/* Value of the LoRa RSSI register at 0 dBm */
+#define LR_RSSI_0DBM 157
 #define SOURCE_A     1U
 #define SOURCE_B     2U
 
@@ -698,6 +701,57 @@ ZTEST(sx127x_emul, test_rssi)
 	zassert_equal(reg_read(REG_RSSIVALUE), 100U, "carrier still on air");
 	k_msleep(60);
 	zassert_equal(reg_read(REG_RSSIVALUE), 200U);
+}
+
+/* In LoRa reception, 15 dB too low until 25 periods of the bandwidth after the start */
+ZTEST(sx127x_emul, test_lora_rssi_start)
+{
+	static const struct {
+		uint8_t bandwidth;
+		uint32_t start_us;
+	} cases[] = {{9U, 50U}, {8U, 100U}, {7U, 200U}, {0U, 3201U}};
+
+	radio_config(DIOMAPPING1_RX, 0x83U);
+	reg_write(REG_OPMODE, OPMODE_SLEEP);
+	reg_write(REG_OPMODE, OPMODE_LORA | OPMODE_SLEEP);
+	reg_write(REG_OPMODE, OPMODE_LORA | OPMODE_STANDBY);
+	sx127x_emul_set_noise_floor(radio, -90);
+	ARRAY_FOR_EACH_PTR(cases, c) {
+		/* Coding rate 4/5 */
+		reg_write(REG_LR_MODEMCONFIG, (c->bandwidth << 4) | 0x02U);
+		reg_write(REG_OPMODE, OPMODE_LORA | OPMODE_RX);
+		k_busy_wait(c->start_us - 2U);
+		zassert_equal(reg_read(REG_LR_RSSIVALUE), LR_RSSI_0DBM - 105, "too early, %u",
+			      c->bandwidth);
+		k_busy_wait(4U);
+		zassert_equal(reg_read(REG_LR_RSSIVALUE), LR_RSSI_0DBM - 90, "%u", c->bandwidth);
+		reg_write(REG_OPMODE, OPMODE_LORA | OPMODE_STANDBY);
+	}
+}
+
+ZTEST(sx127x_emul, test_write_counts)
+{
+	static const uint8_t vals[] = {0x12U, 0x34U, 0x56U};
+
+	sx127x_emul_clear_write_counts(radio);
+	reg_write(REG_NODEADRS, 1U);
+	reg_write(REG_NODEADRS, 1U);
+	burst_write(REG_SYNCVALUE1, vals, sizeof(vals));
+	burst_write(REG_FIFO, vals, sizeof(vals));
+	(void)reg_read(REG_FIFOTHRESH);
+	sx127x_emul_reg_poke(radio, REG_FIFOTHRESH, 1U);
+	zassert_equal(sx127x_emul_get_write_count(radio, REG_NODEADRS), 2U);
+	for (uint8_t i = 0U; i < sizeof(vals); i++) {
+		zassert_equal(sx127x_emul_get_write_count(radio, REG_SYNCVALUE1 + i), 1U);
+	}
+	zassert_equal(sx127x_emul_get_write_count(radio, REG_SYNCVALUE1 + sizeof(vals)), 0U);
+	zassert_equal(sx127x_emul_get_write_count(radio, REG_FIFO), sizeof(vals));
+	zassert_equal(sx127x_emul_get_write_count(radio, REG_FIFOTHRESH), 0U);
+
+	sx127x_emul_reset(radio);
+	zassert_equal(sx127x_emul_get_write_count(radio, REG_NODEADRS), 2U);
+	sx127x_emul_clear_write_counts(radio);
+	zassert_equal(sx127x_emul_get_write_count(radio, REG_NODEADRS), 0U);
 }
 
 ZTEST(sx127x_emul, test_rx_restart)

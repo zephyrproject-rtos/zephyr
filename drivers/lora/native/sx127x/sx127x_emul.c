@@ -189,6 +189,12 @@ LOG_MODULE_REGISTER(sx127x_emul, CONFIG_LORA_SX127X_EMUL_LOG_LEVEL);
 #define LORA_SNR_MIN_DB      (-20)
 /* Preamble symbols the receiver needs to lock on a packet */
 #define LORA_LOCK_SYMBOLS    4U
+/*
+ * For this many periods of the bandwidth after the start of a LoRa reception, the RSSI reads too
+ * low, by about that much: measured on an SX1276
+ */
+#define LORA_RSSI_START_PERIODS 25ULL
+#define LORA_RSSI_START_ERR_DB  15
 
 /* DIO lines whose change cuts a batch of events: all but DIO3 (FifoEmpty) */
 #define DIO_EVENT_MASK (BIT(0) | BIT(1) | BIT(2) | BIT(4) | BIT(5))
@@ -275,6 +281,8 @@ struct sx127x_emul_data {
 	int64_t now_ns;
 
 	uint8_t regs[SX127X_REG_COUNT];
+	/* Writes to each address on the SPI bus */
+	uint32_t write_counts[SX127X_REG_COUNT];
 	uint8_t lora_regs[REG_MODEM_COUNT];
 	uint8_t lora_fifo[SX127X_LORA_FIFO_SIZE];
 
@@ -919,6 +927,15 @@ static int32_t lora_rssi_offset(const struct sx127x_emul_data *data)
 							  : LORA_RSSI_OFFSET_HF;
 }
 
+/* End of the time the RSSI takes to rise in a LoRa reception */
+static int64_t lora_rssi_since_ns(const struct sx127x_emul_data *data)
+{
+	uint8_t bw = FIELD_GET(LR_MODEMCONFIG1_BW, lora_reg_get(data, REG_LR_MODEMCONFIG1));
+
+	return data->lora_rx_since_ns +
+	       (int64_t)(LORA_RSSI_START_PERIODS * NSEC_PER_SEC / lora_bw_hz(bw));
+}
+
 static void update_rssi(struct sx127x_emul_data *data)
 {
 	int32_t rssi;
@@ -926,6 +943,9 @@ static void update_rssi(struct sx127x_emul_data *data)
 
 	if (in_lora_rx(data)) {
 		rssi = channel_rssi(data);
+		if (data->now_ns < lora_rssi_since_ns(data)) {
+			rssi -= LORA_RSSI_START_ERR_DB;
+		}
 		*lora_reg(data, REG_LR_RSSIVALUE) =
 			(uint8_t)CLAMP(rssi + lora_rssi_offset(data), 0, UINT8_MAX);
 		return;
@@ -2105,6 +2125,7 @@ static int sx127x_emul_io(const struct emul *target, const struct spi_config *co
 		tx = spi_buf_set_byte(tx_bufs, i);
 		rx = spi_buf_set_byte(rx_bufs, i);
 		if (write) {
+			data->write_counts[addr]++;
 			reg_write(data, addr, (tx != NULL) ? *tx : 0U);
 			if (rx != NULL) {
 				*rx = 0U;
@@ -2405,6 +2426,27 @@ void sx127x_emul_reg_poke(const struct emul *target, uint8_t addr, uint8_t val)
 
 	schedule_and_unlock(data, key);
 	flush(target);
+}
+
+void sx127x_emul_clear_write_counts(const struct emul *target)
+{
+	struct sx127x_emul_data *data = target->data;
+
+	K_SPINLOCK(&data->lock) {
+		memset(data->write_counts, 0, sizeof(data->write_counts));
+	}
+}
+
+uint32_t sx127x_emul_get_write_count(const struct emul *target, uint8_t addr)
+{
+	struct sx127x_emul_data *data = target->data;
+	uint32_t count = 0U;
+
+	K_SPINLOCK(&data->lock) {
+		count = data->write_counts[addr & (uint8_t)(SX127X_REG_COUNT - 1U)];
+	}
+
+	return count;
 }
 
 uint8_t sx127x_emul_get_mode(const struct emul *target)

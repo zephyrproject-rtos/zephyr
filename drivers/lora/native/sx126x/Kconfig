@@ -75,8 +75,9 @@ config LORA_SX126X_EMUL
 	select CRC
 	help
 	  Emulator of the Semtech SX1262 radio on an emulated SPI bus: its
-	  commands, registers, data buffer, mode changes and GFSK modem. The
-	  BUSY and DIO1 lines are driven on an emulated GPIO controller.
+	  commands, registers, data buffer, mode changes, GFSK modem and LoRa
+	  modem. The BUSY and DIO1 lines are driven on an emulated GPIO
+	  controller.
 	  Over-the-air traffic is exchanged through a back-end API, see
 	  zephyr/drivers/lora/sx126x_emul.h.
 
@@ -90,8 +91,8 @@ config LORA_SX126X_EMUL_AIR_NATIVE
 	depends on !LORA_SX127X_EMUL_AIR_NATIVE
 	help
 	  Connect the SX126x emulator to the air medium of the SX127x
-	  emulator: native_sim processes with either radio exchange GFSK
-	  packets. The command line options are the same, --sx127x-air-id,
+	  emulator: native_sim processes with either radio exchange GFSK and
+	  LoRa packets. The command line options are the same, --sx127x-air-id,
 	  --sx127x-air-nodes, --sx127x-air-port and --sx127x-air-rssi, see
 	  LORA_SX127X_EMUL_AIR_NATIVE. A process with both radios connects
 	  its SX127x only.

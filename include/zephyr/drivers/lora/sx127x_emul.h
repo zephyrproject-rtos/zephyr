@@ -29,6 +29,9 @@ extern "C" {
  * @ingroup lora_interface
  * @since 4.6
  * @version 0.1.0
+ *
+ * In LoRa reception, the RSSI register reads 15 dB too low until 25 periods of the bandwidth after
+ * the start, about as measured on an SX1276. With the FSK modem it is right at once.
  * @{
  */
 
@@ -255,6 +258,27 @@ uint8_t sx127x_emul_reg_peek(const struct emul *target, uint8_t addr);
  * @param val Value to store.
  */
 void sx127x_emul_reg_poke(const struct emul *target, uint8_t addr, uint8_t val);
+
+/**
+ * @brief Forget how often each register was written.
+ *
+ * @param target Emulator instance.
+ */
+void sx127x_emul_clear_write_counts(const struct emul *target);
+
+/**
+ * @brief Get how often a register was written on the SPI bus.
+ *
+ * Counts since the last sx127x_emul_clear_write_counts(), whatever the modem selected. A burst
+ * counts once for each register it writes, or for each byte it puts in the FIFO. A reset does not
+ * change the counts, and sx127x_emul_reg_poke() is not counted.
+ *
+ * @param target Emulator instance.
+ * @param addr Register address, 0x00 to 0x7F.
+ *
+ * @return Number of writes.
+ */
+uint32_t sx127x_emul_get_write_count(const struct emul *target, uint8_t addr);
 
 /**
  * @brief Get the operating mode.

@@ -44,6 +44,8 @@
 #define CMD_SET_FALLBACK_MODE    0x93U
 #define CMD_SET_RX_DUTY_CYCLE    0x94U
 #define CMD_SET_DIO3_AS_TCXO     0x97U
+#define CMD_STOP_TIMER_PREAMBLE  0x9FU
+#define CMD_SET_LORA_SYMB_NUM    0xA0U
 #define CMD_GET_STATUS           0xC0U
 #define CMD_SET_TX_CW            0xD1U
 
@@ -51,6 +53,7 @@
 #define REG_PKT_CTRL1      0x06B8U
 #define REG_PAYLOAD_LEN    0x06BBU
 #define REG_SYNC_WORD      0x06C0U
+#define REG_LORA_SYNC_WORD 0x0740U
 #define REG_TX_ADDR_PTR    0x0802U
 #define REG_RX_ADDR_PTR    0x0803U
 #define REG_TX_MODULATION  0x0889U
@@ -62,6 +65,7 @@
 #define IRQ_RX_DONE           BIT(1)
 #define IRQ_PREAMBLE_DETECTED BIT(2)
 #define IRQ_SYNC_WORD_VALID   BIT(3)
+#define IRQ_HEADER_VALID      BIT(4)
 #define IRQ_CRC_ERR           BIT(6)
 #define IRQ_TIMEOUT           BIT(9)
 #define IRQ_ALL               0x03FFU
@@ -129,6 +133,13 @@ static uint32_t tx_end_count;
 static uint32_t tx_freq_hz;
 static uint32_t tx_bitrate;
 
+/* LoRa packets on air */
+static uint8_t lora_packet[255];
+static size_t lora_packet_len;
+static uint32_t lora_packet_count;
+static uint32_t lora_freq_hz;
+static struct sx127x_emul_lora_params lora_params;
+
 static uint8_t payload[LONG_LEN];
 static uint8_t frame[LONG_LEN + HEADER_LEN];
 static uint8_t readback[LONG_LEN];
@@ -169,6 +180,20 @@ static void tx_cb(const struct emul *target, uint32_t freq_hz, uint32_t bitrate,
 	tx_freq_hz = freq_hz;
 	tx_bitrate = bitrate;
 	tx_end_count += end ? 1U : 0U;
+}
+
+static void lora_tx_cb(const struct emul *target, uint32_t freq_hz,
+		       const struct sx127x_emul_lora_params *params, const uint8_t *data,
+		       size_t len, void *user_data)
+{
+	ARG_UNUSED(target);
+	ARG_UNUSED(user_data);
+
+	lora_freq_hz = freq_hz;
+	lora_params = *params;
+	lora_packet_len = len;
+	memcpy(lora_packet, data, len);
+	lora_packet_count++;
 }
 
 /* What the peer sends arrives at the radio, and the other way around */
@@ -290,9 +315,15 @@ static void set_tx(uint32_t timeout)
 	COMMAND(CMD_SET_TX, timeout >> 16, timeout >> 8, timeout);
 }
 
-static void set_rx(uint32_t timeout)
+/* Without a look at BUSY, which only changes on ticks */
+static void start_rx(uint32_t timeout)
 {
 	COMMAND(CMD_SET_RX, timeout >> 16, timeout >> 8, timeout);
+}
+
+static void set_rx(uint32_t timeout)
+{
+	start_rx(timeout);
 	wait_ready();
 }
 
@@ -396,6 +427,7 @@ static void before(void *fixture)
 	sx127x_emul_reset(peer);
 	sx127x_emul_set_tx_callback(peer, NULL, NULL);
 	sx126x_emul_set_tx_callback(radio, tx_cb, NULL);
+	sx126x_emul_set_lora_tx_callback(radio, lora_tx_cb, NULL);
 	sx126x_emul_set_cmd_callback(radio, NULL, NULL);
 	sx126x_emul_set_noise_floor(radio, -120);
 	sx126x_emul_set_revision(radio, SX126X_EMUL_REVISION_Y);
@@ -414,6 +446,7 @@ static void before(void *fixture)
 	memset(readback, 0, sizeof(readback));
 	tx_stream_len = 0U;
 	tx_end_count = 0U;
+	lora_packet_count = 0U;
 }
 
 ZTEST(sx126x_emul, test_registers_and_buffer)
@@ -1174,23 +1207,426 @@ ZTEST(sx126x_emul, test_crc_error)
 	zassert_equal(irq_get(), IRQ_SYNC_WORD_VALID | IRQ_RX_DONE | IRQ_CRC_ERR);
 }
 
-/* The LoRa modem takes the time of a packet */
-ZTEST(sx126x_emul, test_lora_airtime)
-{
-	int64_t start;
+/* Bandwidth codes of SetModulationParams */
+#define LORA_BW_7_8_KHZ 0x00U
+#define LORA_BW_62_KHZ  0x03U
+#define LORA_BW_125_KHZ 0x04U
+#define LORA_BW_500_KHZ 0x06U
 
+/* SF7, 125 kHz, 4/5, 8 symbols of preamble, header and CRC, for packets of up to len bytes */
+static void lora_radio_config(uint8_t len)
+{
 	radio_config();
 	COMMAND(CMD_SET_PACKET_TYPE, 1U);
-	/* SF7, 125 kHz, 4/5: 8 symbols of preamble and 20 bytes take 56.576 ms */
-	COMMAND(CMD_SET_MODULATION, 7U, 4U, 1U, 0U);
-	COMMAND(CMD_SET_PACKET_PARAMS, 0U, 8U, 0U, 20U, 1U, 0U);
+	COMMAND(CMD_SET_MODULATION, 7U, LORA_BW_125_KHZ, 1U, 0U);
+	COMMAND(CMD_SET_PACKET_PARAMS, 0U, 8U, 0U, len, 1U, 0U);
+	irq_setup(IRQ_TX_DONE | IRQ_RX_DONE | IRQ_CRC_ERR | IRQ_HEADER_VALID | IRQ_TIMEOUT);
+	irq_clear(IRQ_ALL);
+	k_sem_reset(&dio1_rise);
+}
+
+/* A packet sent as lora_radio_config() sets the radio */
+static struct sx127x_emul_lora_params lora_params_default(void)
+{
+	return (struct sx127x_emul_lora_params){
+		.bandwidth_hz = 125000U,
+		.preamble_len = 8U,
+		.spreading_factor = 7U,
+		.coding_rate = 1U,
+		.sync_word = 0x12U,
+		.crc = true,
+	};
+}
+
+/* Member by member: the padding of the structure has no defined value */
+static void check_lora_params(const struct sx127x_emul_lora_params *params,
+			      const struct sx127x_emul_lora_params *expected)
+{
+	zassert_equal(params->bandwidth_hz, expected->bandwidth_hz, "%u Hz", params->bandwidth_hz);
+	zassert_equal(params->preamble_len, expected->preamble_len, "%u symbols",
+		      params->preamble_len);
+	zassert_equal(params->spreading_factor, expected->spreading_factor, "SF%u",
+		      params->spreading_factor);
+	zassert_equal(params->coding_rate, expected->coding_rate, "4/%u", params->coding_rate + 4U);
+	zassert_equal(params->sync_word, expected->sync_word, "0x%02x", params->sync_word);
+	zassert_equal(params->implicit_header, expected->implicit_header);
+	zassert_equal(params->crc, expected->crc);
+	zassert_equal(params->iq_inverted, expected->iq_inverted);
+	zassert_equal(params->low_data_rate_optimize, expected->low_data_rate_optimize);
+}
+
+static void receive_lora(const struct sx127x_emul_lora_params *params, uint32_t freq_hz, size_t len,
+			 int16_t rssi)
+{
+	zassert_ok(sx126x_emul_air_receive_lora(radio, SOURCE_A, freq_hz, params, payload, len,
+						rssi));
+}
+
+/* A LoRa packet is on air for its time, with the modulation the chip is set to */
+ZTEST(sx126x_emul, test_lora_tx)
+{
+	struct sx127x_emul_lora_params expected = lora_params_default();
+	int64_t start;
+
+	lora_radio_config(20U);
+	reg_write(REG_LORA_SYNC_WORD, 0x14U);
+	reg_write(REG_LORA_SYNC_WORD + 1U, 0x24U);
+	buffer_write(0U, payload, 20U);
+	/* 8 symbols of preamble and 20 bytes take 56.576 ms */
+	zassert_equal(sx126x_emul_lora_airtime_ns(&expected, 20U), 56576000LL);
 	start = now_ns();
 	set_tx(0U);
+	k_msleep(20);
+	zassert_equal(lora_packet_count, 1U, "given when it starts");
 	wait_irq(IRQ_TX_DONE);
 	zassert_between_inclusive(dio1_rise_ns - start, 56576000LL,
 				  56576000LL + 2 * TICK_NS + 500000, "%lld ns",
 				  (long long)(dio1_rise_ns - start));
 	zassert_equal(tx_stream_len, 0U);
+	zassert_equal(lora_packet_count, 1U);
+	zassert_equal(lora_packet_len, 20U);
+	zassert_mem_equal(lora_packet, payload, 20U);
+	check_lora_params(&lora_params, &expected);
+	zassert_within(lora_freq_hz, FREQ_HZ, 1U);
+	zassert_equal(sx126x_emul_get_mode(radio), SX126X_EMUL_MODE_STDBY_XOSC);
+
+	/* All other settings, from another place of the buffer */
+	COMMAND(CMD_SET_BUFFER_BASE, 250U, 0U);
+	buffer_write(250U, &payload[100], 30U);
+	COMMAND(CMD_SET_MODULATION, 12U, LORA_BW_62_KHZ, 4U, 1U);
+	COMMAND(CMD_SET_PACKET_PARAMS, 0U, 10U, 1U, 30U, 0U, 1U);
+	reg_write(REG_LORA_SYNC_WORD, 0x34U);
+	reg_write(REG_LORA_SYNC_WORD + 1U, 0x44U);
+	expected = (struct sx127x_emul_lora_params){
+		.bandwidth_hz = 62500U,
+		.preamble_len = 10U,
+		.spreading_factor = 12U,
+		.coding_rate = 4U,
+		.sync_word = 0x34U,
+		.implicit_header = true,
+		.iq_inverted = true,
+		.low_data_rate_optimize = true,
+	};
+	set_tx(0U);
+	k_msleep(20);
+	zassert_equal(lora_packet_count, 2U);
+	zassert_equal(lora_packet_len, 30U);
+	zassert_mem_equal(lora_packet, &payload[100], 30U);
+	check_lora_params(&lora_params, &expected);
+
+	/* Aborted */
+	COMMAND(CMD_SET_STANDBY, STANDBY_XOSC);
+	zassert_equal(irq_get(), 0U);
+
+	/* No such coding rate */
+	COMMAND(CMD_SET_MODULATION, 7U, LORA_BW_125_KHZ, 5U, 0U);
+	zassert_equal(sx126x_emul_get_faults(radio), SX126X_EMUL_FAULT_COMMAND);
+}
+
+/* A modulation the chip does not have is refused, and leaves the one before */
+ZTEST(sx126x_emul, test_lora_invalid_modulation)
+{
+	static const uint8_t invalid[][4] = {
+		/* Spreading factor, bandwidth and coding rate */
+		{4U, LORA_BW_125_KHZ, 1U, 0U},
+		{8U, 0x07U, 2U, 0U},
+		{8U, 0xFFU, 2U, 0U},
+		{8U, LORA_BW_500_KHZ, 0U, 1U},
+	};
+	struct sx127x_emul_lora_params params = lora_params_default();
+
+	lora_radio_config(255U);
+	COMMAND(CMD_SET_LORA_SYMB_NUM, 0U);
+	reg_write(REG_LORA_SYNC_WORD, 0x14U);
+	reg_write(REG_LORA_SYNC_WORD + 1U, 0x24U);
+	ARRAY_FOR_EACH(invalid, i) {
+		command(CMD_SET_MODULATION, invalid[i], sizeof(invalid[i]));
+		zassert_equal(sx126x_emul_get_faults(radio), SX126X_EMUL_FAULT_COMMAND);
+		sx126x_emul_clear_faults(radio);
+
+		set_rx(RX_CONTINUOUS);
+		receive_lora(&params, FREQ_HZ, 20U, RSSI_DBM);
+		wait_irq(IRQ_RX_DONE | IRQ_HEADER_VALID);
+		COMMAND(CMD_SET_STANDBY, STANDBY_XOSC);
+	}
+	zassert_equal(sx126x_emul_get_faults(radio), 0U);
+}
+
+static void check_lora_packet(uint8_t start, uint8_t len, int16_t rssi, int8_t snr)
+{
+	uint8_t vals[3];
+
+	query(CMD_GET_RX_BUFFER_STATUS, vals, 2U);
+	zassert_equal(vals[0], len);
+	zassert_equal(vals[1], start);
+	buffer_read(start, readback, len);
+	zassert_mem_equal(readback, payload, len);
+	query(CMD_GET_PACKET_STATUS, vals, 3U);
+	zassert_equal(vals[0], -2 * rssi, "RSSI %u", vals[0]);
+	zassert_equal((int8_t)vals[1], 4 * snr, "SNR %d", (int8_t)vals[1]);
+}
+
+ZTEST(sx126x_emul, test_lora_rx)
+{
+	struct sx127x_emul_lora_params params = lora_params_default();
+	int64_t start;
+	uint8_t val;
+
+	lora_radio_config(40U);
+	COMMAND(CMD_SET_LORA_SYMB_NUM, 0U);
+	reg_write(REG_LORA_SYNC_WORD, 0x14U);
+	reg_write(REG_LORA_SYNC_WORD + 1U, 0x24U);
+
+	/* In a continuous reception, packets are stored one after the other */
+	set_rx(RX_CONTINUOUS);
+	start = now_ns();
+	receive_lora(&params, FREQ_HZ, 20U, RSSI_DBM);
+	k_msleep(20);
+	query(CMD_GET_RSSI_INST, &val, 1U);
+	zassert_equal(val, -2 * RSSI_DBM, "Carrier");
+	wait_irq(IRQ_RX_DONE | IRQ_HEADER_VALID);
+	zassert_between_inclusive(dio1_rise_ns - start, 56576000LL,
+				  56576000LL + 2 * TICK_NS + 500000);
+	check_lora_packet(0U, 20U, RSSI_DBM, 10);
+	query(CMD_GET_RSSI_INST, &val, 1U);
+	zassert_equal(val, 240U, "No carrier");
+	receive_lora(&params, FREQ_HZ, 40U, -115);
+	wait_irq(IRQ_RX_DONE | IRQ_HEADER_VALID);
+	check_lora_packet(20U, 40U, -115, 5);
+	/* Below the noise, which is what the channel measures */
+	receive_lora(&params, FREQ_HZ, 10U, -126);
+	wait_irq(IRQ_RX_DONE | IRQ_HEADER_VALID);
+	check_lora_packet(60U, 10U, -120, -6);
+
+	/* Not received: too long, or not what the receiver is set to */
+	receive_lora(&params, FREQ_HZ, 41U, RSSI_DBM);
+	k_msleep(200);
+	receive_lora(&params, FREQ_HZ + 100000U, 20U, RSSI_DBM);
+	k_msleep(200);
+	for (unsigned int i = 0U; i < 5U; i++) {
+		params = lora_params_default();
+		params.bandwidth_hz = (i == 0U) ? 250000U : params.bandwidth_hz;
+		params.spreading_factor = (i == 1U) ? 8U : params.spreading_factor;
+		params.sync_word = (i == 2U) ? 0x34U : params.sync_word;
+		params.iq_inverted = (i == 3U);
+		params.implicit_header = (i == 4U);
+		receive_lora(&params, FREQ_HZ, 20U, RSSI_DBM);
+		k_msleep(200);
+	}
+	zassert_equal(irq_get(), 0U);
+
+	/* Listening too late for the preamble */
+	params = lora_params_default();
+	COMMAND(CMD_SET_STANDBY, STANDBY_XOSC);
+	receive_lora(&params, FREQ_HZ, 20U, RSSI_DBM);
+	k_msleep(20);
+	set_rx(RX_CONTINUOUS);
+	k_msleep(200);
+	zassert_equal(irq_get(), 0U);
+
+	/* Two at a time */
+	receive_lora(&params, FREQ_HZ, 20U, RSSI_DBM);
+	k_msleep(20);
+	receive_lora(&params, FREQ_HZ, 20U, RSSI_DBM);
+	wait_irq(IRQ_RX_DONE | IRQ_HEADER_VALID | IRQ_CRC_ERR);
+	wait_irq(IRQ_RX_DONE | IRQ_HEADER_VALID | IRQ_CRC_ERR);
+	COMMAND(CMD_SET_STANDBY, STANDBY_XOSC);
+
+	params.coding_rate = 0U;
+	zassert_equal(sx126x_emul_air_receive_lora(radio, SOURCE_A, FREQ_HZ, &params, payload, 20U,
+						   RSSI_DBM),
+		      -EINVAL);
+	zassert_equal(sx126x_emul_get_faults(radio), 0U);
+}
+
+/* A reception of one packet ends with it, or with its timeout if no packet has started */
+ZTEST(sx126x_emul, test_lora_rx_timeout)
+{
+	struct sx127x_emul_lora_params params = lora_params_default();
+	int64_t start;
+
+	lora_radio_config(255U);
+	COMMAND(CMD_SET_LORA_SYMB_NUM, 0U);
+	start = now_ns();
+	set_rx(TIMEOUT_MS(50U));
+	wait_irq(IRQ_TIMEOUT);
+	zassert_between_inclusive(dio1_rise_ns - start, 50 * NSEC_PER_MSEC,
+				  50 * NSEC_PER_MSEC + 2 * TICK_NS + 500000);
+	zassert_equal(sx126x_emul_get_mode(radio), SX126X_EMUL_MODE_STDBY_RC);
+
+	reg_write(REG_LORA_SYNC_WORD, 0x14U);
+	reg_write(REG_LORA_SYNC_WORD + 1U, 0x24U);
+	COMMAND(CMD_SET_STANDBY, STANDBY_XOSC);
+	/* Not rounded up to ticks: the header has to come before the timeout */
+	start_rx(TIMEOUT_MS(50U));
+	k_busy_wait(20U * USEC_PER_MSEC);
+	receive_lora(&params, FREQ_HZ, 60U, RSSI_DBM);
+	wait_irq(IRQ_RX_DONE | IRQ_HEADER_VALID);
+	check_lora_packet(0U, 60U, RSSI_DBM, 10);
+	zassert_equal(sx126x_emul_get_mode(radio), SX126X_EMUL_MODE_STDBY_XOSC);
+	k_msleep(100);
+	zassert_equal(irq_get(), 0U);
+	zassert_equal(sx126x_emul_get_faults(radio), 0U);
+}
+
+/*
+ * The header of a packet stops the timeout, its sync word if it has none, and its preamble only
+ * after StopTimerOnPreamble. A packet that starts too late for that is lost.
+ */
+ZTEST(sx126x_emul, test_lora_rx_timeout_limit)
+{
+	static const struct {
+		uint8_t sf;
+		bool implicit;
+		bool preamble;
+		/* From the start of the packet, in microseconds */
+		uint32_t stop_us;
+	} cases[] = {
+		/* 8 symbols of preamble, 4.25 of sync word and 8 of header, of 1.024 ms each */
+		{7U, false, false, 20736U},
+		{7U, true, false, 12544U},
+		{7U, false, true, 4096U},
+		/* 6.25 of sync word, of 256 us */
+		{5U, false, false, 5696U},
+	};
+	struct sx127x_emul_lora_params params = lora_params_default();
+	uint16_t irq;
+
+	lora_radio_config(60U);
+	COMMAND(CMD_SET_LORA_SYMB_NUM, 0U);
+	reg_write(REG_LORA_SYNC_WORD, 0x14U);
+	reg_write(REG_LORA_SYNC_WORD + 1U, 0x24U);
+	ARRAY_FOR_EACH_PTR(cases, c) {
+		/* 62 us from standby to reception */
+		uint32_t latest_us = 62U + 50U * USEC_PER_MSEC - c->stop_us;
+
+		params.spreading_factor = c->sf;
+		params.implicit_header = c->implicit;
+		COMMAND(CMD_SET_MODULATION, c->sf, LORA_BW_125_KHZ, 1U, 0U);
+		COMMAND(CMD_SET_PACKET_PARAMS, 0U, 8U, c->implicit, 60U, 1U, 0U);
+		COMMAND(CMD_STOP_TIMER_PREAMBLE, c->preamble);
+
+		COMMAND(CMD_SET_STANDBY, STANDBY_XOSC);
+		wait_ready();
+		start_rx(TIMEOUT_MS(50U));
+		k_busy_wait(latest_us - 50U);
+		receive_lora(&params, FREQ_HZ, 60U, RSSI_DBM);
+		irq = IRQ_RX_DONE | (c->implicit ? 0U : IRQ_HEADER_VALID);
+		wait_irq(irq);
+
+		COMMAND(CMD_SET_STANDBY, STANDBY_XOSC);
+		wait_ready();
+		start_rx(TIMEOUT_MS(50U));
+		k_busy_wait(latest_us + 50U);
+		receive_lora(&params, FREQ_HZ, 60U, RSSI_DBM);
+		wait_irq(IRQ_TIMEOUT);
+		zassert_equal(sx126x_emul_get_mode(radio), SX126X_EMUL_MODE_STDBY_RC);
+		k_msleep(200);
+		zassert_equal(irq_get(), 0U);
+	}
+	zassert_equal(sx126x_emul_get_faults(radio), 0U);
+}
+
+/* Until SetLoRaSymbNumTimeout has been sent, no LoRa reception goes on, not even without timeout */
+ZTEST(sx126x_emul, test_lora_symb_timeout)
+{
+	struct sx127x_emul_lora_params params = lora_params_default();
+	int64_t start;
+
+	lora_radio_config(255U);
+	reg_write(REG_LORA_SYNC_WORD, 0x14U);
+	reg_write(REG_LORA_SYNC_WORD + 1U, 0x24U);
+	for (unsigned int i = 0U; i < 3U; i++) {
+		/* Without the start of the TCXO, which standby on the RC oscillator stops */
+		wait_ready();
+		start = now_ns();
+		COMMAND(CMD_SET_RX, 0xFFU, 0xFFU, 0xFFU);
+		wait_irq(IRQ_TIMEOUT);
+		zassert_true(dio1_rise_ns - start < 2 * TICK_NS + NSEC_PER_MSEC);
+		zassert_equal(sx126x_emul_get_mode(radio), SX126X_EMUL_MODE_STDBY_RC);
+		COMMAND(CMD_SET_STANDBY, STANDBY_XOSC);
+	}
+
+	/* What it sets stays through the other modem and sleep */
+	COMMAND(CMD_SET_LORA_SYMB_NUM, 0U);
+	radio_config();
+	lora_radio_config(255U);
+	set_rx(RX_CONTINUOUS);
+	k_msleep(1000);
+	zassert_equal(irq_get(), 0U);
+	COMMAND(CMD_SET_STANDBY, STANDBY_RC);
+	COMMAND(CMD_SET_SLEEP, SLEEP_WARM);
+	k_msleep(20);
+	wake_pulse();
+	COMMAND(CMD_SET_STANDBY, STANDBY_XOSC);
+	set_rx(RX_CONTINUOUS);
+	receive_lora(&params, FREQ_HZ, 60U, RSSI_DBM);
+	wait_irq(IRQ_RX_DONE | IRQ_HEADER_VALID);
+
+	/* A number of symbols, of 1.024 ms here, which a packet stops */
+	COMMAND(CMD_SET_LORA_SYMB_NUM, 100U);
+	COMMAND(CMD_SET_STANDBY, STANDBY_XOSC);
+	start = now_ns();
+	set_rx(RX_CONTINUOUS);
+	wait_irq(IRQ_TIMEOUT);
+	zassert_between_inclusive(dio1_rise_ns - start, 102400000LL,
+				  102400000LL + 2 * TICK_NS + 500000);
+	COMMAND(CMD_SET_STANDBY, STANDBY_XOSC);
+	set_rx(RX_CONTINUOUS);
+	k_msleep(20);
+	receive_lora(&params, FREQ_HZ, 100U, RSSI_DBM);
+	wait_irq(IRQ_RX_DONE | IRQ_HEADER_VALID);
+	zassert_equal(sx126x_emul_get_mode(radio), SX126X_EMUL_MODE_RX);
+	COMMAND(CMD_SET_STANDBY, STANDBY_XOSC);
+
+	/* One whose preamble has just begun does not */
+	start_rx(RX_CONTINUOUS);
+	k_busy_wait(102400U - 3U * 1024U);
+	receive_lora(&params, FREQ_HZ, 20U, RSSI_DBM);
+	wait_irq(IRQ_TIMEOUT);
+	k_msleep(200);
+	zassert_equal(irq_get(), 0U);
+
+	/* A reset loses it */
+	sx126x_emul_reset(radio);
+	lora_radio_config(255U);
+	COMMAND(CMD_SET_RX, 0xFFU, 0xFFU, 0xFFU);
+	wait_irq(IRQ_TIMEOUT);
+	zassert_equal(sx126x_emul_get_faults(radio), 0U);
+}
+
+/* In LoRa reception, no signal until 128 periods of the bandwidth after the start */
+ZTEST(sx126x_emul, test_lora_rssi_start)
+{
+	static const struct {
+		uint8_t sf;
+		uint8_t bandwidth;
+		uint32_t start_us;
+	} cases[] = {
+		/* 62 us from standby to reception */
+		{7U, LORA_BW_500_KHZ, 62U + 256U},   {12U, LORA_BW_500_KHZ, 62U + 256U},
+		{7U, LORA_BW_125_KHZ, 62U + 1024U},  {9U, LORA_BW_125_KHZ, 62U + 1024U},
+		{7U, LORA_BW_7_8_KHZ, 62U + 16389U},
+	};
+	static const uint8_t get_rssi[] = {CMD_GET_RSSI_INST, 0U};
+	uint8_t rssi;
+
+	lora_radio_config(255U);
+	COMMAND(CMD_SET_LORA_SYMB_NUM, 0U);
+	sx126x_emul_set_noise_floor(radio, -90);
+	ARRAY_FOR_EACH_PTR(cases, c) {
+		COMMAND(CMD_SET_MODULATION, c->sf, c->bandwidth, 1U, 0U);
+		COMMAND(CMD_SET_RX, 0xFFU, 0xFFU, 0xFFU);
+		/* Not after a look at BUSY, which only changes on ticks */
+		k_busy_wait(c->start_us - 2U);
+		transfer(&radio_spi, get_rssi, sizeof(get_rssi), NULL, &rssi, 1U);
+		zassert_equal(rssi, RSSI_LOWEST, "too early, 0x%02x", c->bandwidth);
+		k_busy_wait(4U);
+		transfer(&radio_spi, get_rssi, sizeof(get_rssi), NULL, &rssi, 1U);
+		zassert_equal(rssi, 180U, "0x%02x", c->bandwidth);
+		COMMAND(CMD_SET_STANDBY, STANDBY_XOSC);
+	}
+	zassert_equal(sx126x_emul_get_faults(radio), 0U);
 }
 
 ZTEST_SUITE(sx126x_emul, NULL, suite_setup, before, NULL, NULL);
