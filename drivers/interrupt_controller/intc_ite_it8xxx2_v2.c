@@ -30,7 +30,6 @@ LOG_MODULE_REGISTER(intc_it8xxx2_v2, LOG_LEVEL_DBG);
 #define IT8XXX2_INTC_IPOLR(g)	ECREG(IT8XXX2_INTC_BASE_SHIFT(g) + \
 				((g) < 4 ? 0x3 : 0x7))
 
-#define IT8XXX2_INTC_GROUP_CNT      24
 #define MAX_REGISR_IRQ_NUM          8
 #define IVECT_OFFSET_WITH_IRQ       0x10
 
@@ -88,6 +87,32 @@ void ite_intc_isr_clear(unsigned int irq)
 	index = irq % MAX_REGISR_IRQ_NUM;
 
 	IT8XXX2_INTC_ISR(group) = BIT(index);
+}
+
+void ite_intc_snapshot_pending_irqs(struct ite_intc_pending_snapshot *snapshot)
+{
+	for (size_t i = 0; i < ARRAY_SIZE(snapshot->pending); i++) {
+		snapshot->pending[i] = IT8XXX2_INTC_ISR(i) & IT8XXX2_INTC_IER(i);
+	}
+}
+
+void ite_intc_log_pending_irqs(const struct ite_intc_pending_snapshot *snapshot)
+{
+	bool found = false;
+
+	for (size_t i = 0; i < ARRAY_SIZE(snapshot->pending); i++) {
+		if (snapshot->pending[i] != 0) {
+			if (!found) {
+				printk_unlocked("INTC pending:");
+				found = true;
+			}
+			printk_unlocked(" g%zu=0x%02x", i, snapshot->pending[i]);
+		}
+	}
+
+	if (found) {
+		printk_unlocked("\n");
+	}
 }
 
 void __soc_ram_code ite_intc_irq_enable(unsigned int irq)

@@ -212,6 +212,7 @@ static void wdt_it8xxx2_isr(const struct device *dev)
 	const struct wdt_it8xxx2_config *const wdt_config = dev->config;
 	struct wdt_it8xxx2_data *data = dev->data;
 	struct wdt_it8xxx2_regs *const inst = wdt_config->base;
+	struct ite_intc_pending_snapshot pending;
 
 	/* clear pre-warning timer1 interrupt status */
 	ite_intc_isr_clear(DT_INST_IRQN(0));
@@ -219,9 +220,17 @@ static void wdt_it8xxx2_isr(const struct device *dev)
 	/* reset pre-warning timer1 */
 	inst->ETWCTRL |= IT8XXX2_WDT_ET1RST;
 
+	if (IS_ENABLED(CONFIG_PRINTK)) {
+		ite_intc_snapshot_pending_irqs(&pending);
+	}
+
 	/* callback function, ex. print warning message */
 	if (data->callback) {
 		data->callback(dev, 0);
+	}
+
+	if (IS_ENABLED(CONFIG_PRINTK)) {
+		ite_intc_log_pending_irqs(&pending);
 	}
 
 	if (IS_ENABLED(CONFIG_WDT_ITE_REDUCE_WARNING_LEADING_TIME)) {

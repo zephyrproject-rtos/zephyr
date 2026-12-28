@@ -111,6 +111,34 @@ void ite_intc_isr_clear(unsigned int irq)
 	*isr = BIT(i);
 }
 
+void ite_intc_snapshot_pending_irqs(struct ite_intc_pending_snapshot *snapshot)
+{
+	BUILD_ASSERT(IT8XXX2_IER_COUNT == ARRAY_SIZE(snapshot->pending));
+
+	for (size_t i = 0; i < ARRAY_SIZE(snapshot->pending); i++) {
+		snapshot->pending[i] = *reg_status[i] & *reg_enable[i];
+	}
+}
+
+void ite_intc_log_pending_irqs(const struct ite_intc_pending_snapshot *snapshot)
+{
+	bool found = false;
+
+	for (size_t i = 0; i < ARRAY_SIZE(snapshot->pending); i++) {
+		if (snapshot->pending[i] != 0) {
+			if (!found) {
+				printk_unlocked("INTC pending:");
+				found = true;
+			}
+			printk_unlocked(" g%zu=0x%02x", i, snapshot->pending[i]);
+		}
+	}
+
+	if (found) {
+		printk_unlocked("\n");
+	}
+}
+
 void __soc_ram_code ite_intc_irq_enable(unsigned int irq)
 {
 	uint32_t g, i;
