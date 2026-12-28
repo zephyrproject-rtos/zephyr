@@ -102,6 +102,7 @@ struct bt_vocs_server {
 	struct bt_gatt_service *service_p;
 
 	ATOMIC_DEFINE(notify, NOTIFY_NUM);
+	ATOMIC_DEFINE(notify_conn[CONFIG_BT_MAX_CONN], NOTIFY_NUM);
 	struct k_work_delayable notify_work;
 };
 
