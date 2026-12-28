@@ -6,7 +6,10 @@
 #include <zephyr/ztest.h>
 #include <zephyr/interrupt_util.h>
 
-#if defined(CONFIG_HEXAGON)
+#if defined(CONFIG_ARCH_POSIX)
+#include <soc.h>
+#define TEST_IRQ_LINE() OFFLOAD_SW_IRQ
+#elif defined(CONFIG_HEXAGON)
 #define TEST_IRQ_LINE() 5U
 #else
 #define TEST_IRQ_LINE() get_available_nvic_line(CONFIG_NUM_IRQS)
@@ -73,6 +76,31 @@ ZTEST(irq_pending, test_irq_pending_without_clear)
 	k_irq_disable(irq);
 
 	zassert_equal(handler_runs, 1, "latched interrupt was not delivered (%u)", handler_runs);
+}
+
+/**
+ * @brief Disabling a pending IRQ defers delivery until the line is enabled again.
+ *
+ * @ingroup kernel_interrupt_tests
+ */
+ZTEST(irq_pending, test_disable_pending_irq)
+{
+	unsigned int irq = connect_disabled_irq_line();
+	unsigned int key;
+
+	k_irq_enable(irq);
+	key = irq_lock();
+	k_irq_set_pending(irq);
+	k_irq_disable(irq);
+	irq_unlock(key);
+
+	zassert_equal(handler_runs, 0U, "handler ran while the line was disabled");
+	zassert_true(k_irq_is_pending(irq), "disabling the line cleared the pending IRQ");
+
+	k_irq_enable(irq);
+	k_irq_disable(irq);
+
+	zassert_equal(handler_runs, 1U, "pending IRQ was not delivered exactly once");
 }
 
 /**
