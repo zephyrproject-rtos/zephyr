@@ -172,6 +172,7 @@ enum {
 	L2CAP_FLAG_CONN_REQ,              /* retry conn req */
 	L2CAP_FLAG_DISCONN_REQ,           /* retry disconn req */
 	L2CAP_FLAG_CONN_CLOSE,            /* closed locally while connecting */
+	L2CAP_FLAG_CONN_CONNECTED,        /* channel was connected */
 
 	/* Signaling channel flags */
 	L2CAP_FLAG_SIG_INFO_FEAT_REQ, /* need to send l2cap info (feature) req */
@@ -4254,6 +4255,22 @@ static void l2cap_br_flush_timeout_apply(struct bt_l2cap_chan *chan)
 	conn->br.auto_flush_to = br_chan->_flush_timeout;
 }
 
+/* The configuration of a dynamic channel is complete in both directions */
+static void l2cap_br_chan_connected(struct bt_l2cap_chan *chan)
+{
+	struct bt_l2cap_br_chan *br_chan = BR_CHAN(chan);
+
+	LOG_DBG("scid 0x%04x rx MTU %u dcid 0x%04x tx MTU %u", br_chan->rx.cid, br_chan->rx.mtu,
+		br_chan->tx.cid, br_chan->tx.mtu);
+
+	bt_l2cap_br_chan_set_state(chan, BT_L2CAP_CONNECTED);
+	atomic_set_bit(br_chan->flags, L2CAP_FLAG_CONN_CONNECTED);
+
+	if ((chan->ops != NULL) && (chan->ops->connected != NULL)) {
+		chan->ops->connected(chan);
+	}
+}
+
 static void l2cap_br_conf_rsp(struct bt_l2cap_br *l2cap, uint8_t ident, uint16_t len,
 			      struct net_buf *buf)
 {
@@ -4326,13 +4343,7 @@ static void l2cap_br_conf_rsp(struct bt_l2cap_br *l2cap, uint8_t ident, uint16_t
 		}
 		if (br_chan->state == BT_L2CAP_CONFIG &&
 		    atomic_test_bit(br_chan->flags, L2CAP_FLAG_CONN_RCONF_DONE)) {
-			LOG_DBG("scid 0x%04x rx MTU %u dcid 0x%04x tx MTU %u", br_chan->rx.cid,
-				br_chan->rx.mtu, br_chan->tx.cid, br_chan->tx.mtu);
-
-			bt_l2cap_br_chan_set_state(chan, BT_L2CAP_CONNECTED);
-			if (chan->ops && chan->ops->connected) {
-				chan->ops->connected(chan);
-			}
+			l2cap_br_chan_connected(chan);
 		}
 		break;
 	case BT_L2CAP_CONF_UNACCEPT:
@@ -5069,13 +5080,7 @@ static void l2cap_br_config_rsp_complete(struct bt_l2cap_chan *chan)
 	}
 
 	if (BR_CHAN(chan)->state == BT_L2CAP_CONFIG) {
-		LOG_DBG("scid 0x%04x rx MTU %u dcid 0x%04x tx MTU %u", BR_CHAN(chan)->rx.cid,
-			BR_CHAN(chan)->rx.mtu, BR_CHAN(chan)->tx.cid, BR_CHAN(chan)->tx.mtu);
-
-		bt_l2cap_br_chan_set_state(chan, BT_L2CAP_CONNECTED);
-		if (chan->ops != NULL && chan->ops->connected != NULL) {
-			chan->ops->connected(chan);
-		}
+		l2cap_br_chan_connected(chan);
 	}
 }
 
@@ -7313,6 +7318,17 @@ void bt_l2cap_br_recv(struct bt_conn *conn, struct net_buf *buf)
 
 	if (BR_CHAN(chan)->state < BT_L2CAP_CONNECTED) {
 		LOG_ERR("Chan %p in invalid state %u, ignoring data", chan, BR_CHAN(chan)->state);
+		goto done;
+	}
+
+	/* A dynamic channel that is disconnected before it was connected gets no data, as its
+	 * connected() callback was never called (Core v7.0 Vol 3 Part A 6.1.6, Table 6.8). A
+	 * channel that was connected still gets data while it disconnects: its user may wait
+	 * for a response, and the retransmission modes for acknowledgments.
+	 */
+	if ((BR_CHAN(chan)->state == BT_L2CAP_DISCONNECTING) && L2CAP_BR_CID_IS_DYN(cid) &&
+	    !atomic_test_bit(BR_CHAN(chan)->flags, L2CAP_FLAG_CONN_CONNECTED)) {
+		LOG_WRN("Chan %p was never connected, ignoring data", chan);
 		goto done;
 	}
 
