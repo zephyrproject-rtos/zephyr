@@ -67,10 +67,26 @@ struct bt_vcp_vol_rend {
 	struct bt_aics *aics_insts[CONFIG_BT_VCP_VOL_REND_AICS_INSTANCE_COUNT];
 
 	ATOMIC_DEFINE(notify, NOTIFY_NUM);
+	ATOMIC_DEFINE(notify_conn[CONFIG_BT_MAX_CONN], NOTIFY_NUM);
 	struct k_work_delayable notify_work;
 };
 
 static struct bt_vcp_vol_rend vol_rend;
+
+static void vol_rend_disconnected(struct bt_conn *conn, uint8_t reason)
+{
+	ARG_UNUSED(reason);
+
+	if (!bt_conn_is_type(conn, BT_CONN_TYPE_LE)) {
+		return;
+	}
+
+	atomic_clear(vol_rend.notify_conn[bt_conn_index(conn)]);
+}
+
+BT_CONN_CB_DEFINE(vol_rend_conn_callbacks) = {
+	.disconnected = vol_rend_disconnected,
+};
 
 static void volume_state_cfg_changed(const struct bt_gatt_attr *attr,
 				     uint16_t value)
@@ -104,33 +120,73 @@ static const char *vol_rend_notify_str(enum vol_rend_notify notify)
 	}
 }
 
-static void notify_work_reschedule(struct bt_vcp_vol_rend *inst, enum vol_rend_notify notify,
-				   k_timeout_t delay)
+static bool notify_conn(struct bt_conn *conn, struct bt_vcp_vol_rend *inst,
+			enum vol_rend_notify notify, const struct bt_uuid *uuid, const void *data,
+			uint16_t len)
 {
+	const struct bt_gatt_attr *attr;
 	int err;
 
-	atomic_set_bit(inst->notify, notify);
-
-	err = k_work_reschedule(&inst->notify_work, delay);
-	if (err < 0) {
-		LOG_ERR("Failed to reschedule %s notification err %d", vol_rend_notify_str(notify),
-			err);
-	} else if (!K_TIMEOUT_EQ(delay, K_NO_WAIT)) {
-		LOG_DBG("%s notification scheduled in %dms", vol_rend_notify_str(notify),
-			k_ticks_to_ms_floor32(k_work_delayable_remaining_get(&inst->notify_work)));
+	attr = bt_gatt_find_by_uuid(inst->service_p->attrs, inst->service_p->attr_count, uuid);
+	if (attr == NULL || !bt_gatt_is_subscribed(conn, attr, BT_GATT_CCC_NOTIFY)) {
+		return false;
 	}
-}
 
-static void notify(struct bt_vcp_vol_rend *inst, enum vol_rend_notify notify,
-		   const struct bt_uuid *uuid, const void *data, uint16_t len)
-{
-	int err;
-
-	err = bt_gatt_notify_uuid(NULL, uuid, inst->service_p->attrs, data, len);
+	err = bt_gatt_notify(conn, attr, data, len);
 	if (err == -ENOMEM) {
-		notify_work_reschedule(inst, notify, K_USEC(BT_AUDIO_NOTIFY_RETRY_DELAY_US));
+		atomic_set_bit(inst->notify_conn[bt_conn_index(conn)], notify);
+		return true;
 	} else if (err < 0 && err != -ENOTCONN) {
 		LOG_ERR("Notify %s err %d", vol_rend_notify_str(notify), err);
+	} else {
+		/* Notification sent successfully or peer disconnected */
+	}
+
+	return false;
+}
+
+struct vol_rend_work_ctx {
+	struct bt_vcp_vol_rend *inst;
+	bool state_changed;
+	bool flags_changed;
+	bool retry;
+};
+
+static void notify_conn_cb(struct bt_conn *conn, void *user_data)
+{
+	struct vol_rend_work_ctx *ctx = user_data;
+	struct bt_vcp_vol_rend *inst = ctx->inst;
+	struct bt_conn_info info;
+	uint8_t idx;
+	int err;
+
+	err = bt_conn_get_info(conn, &info);
+	if (err != 0 || info.state != BT_CONN_STATE_CONNECTED) {
+		return;
+	}
+
+	idx = bt_conn_index(conn);
+
+	if (ctx->state_changed) {
+		atomic_set_bit(inst->notify_conn[idx], NOTIFY_STATE);
+	}
+	if (atomic_test_and_clear_bit(inst->notify_conn[idx], NOTIFY_STATE)) {
+		if (notify_conn(conn, inst, NOTIFY_STATE, BT_UUID_VCS_STATE, &inst->state,
+				sizeof(inst->state))) {
+			ctx->retry = true;
+		}
+	}
+
+	if (IS_ENABLED(CONFIG_BT_VCP_VOL_REND_VOL_FLAGS_NOTIFIABLE)) {
+		if (ctx->flags_changed) {
+			atomic_set_bit(inst->notify_conn[idx], NOTIFY_FLAGS);
+		}
+		if (atomic_test_and_clear_bit(inst->notify_conn[idx], NOTIFY_FLAGS)) {
+			if (notify_conn(conn, inst, NOTIFY_FLAGS, BT_UUID_VCS_FLAGS, &inst->flags,
+					sizeof(inst->flags))) {
+				ctx->retry = true;
+			}
+		}
 	}
 }
 
@@ -138,20 +194,40 @@ static void notify_work_handler(struct k_work *work)
 {
 	struct k_work_delayable *d_work = k_work_delayable_from_work(work);
 	struct bt_vcp_vol_rend *inst = CONTAINER_OF(d_work, struct bt_vcp_vol_rend, notify_work);
+	struct vol_rend_work_ctx ctx = {
+		.inst = inst,
+		.retry = false,
+	};
 
-	if (atomic_test_and_clear_bit(inst->notify, NOTIFY_STATE)) {
-		notify(inst, NOTIFY_STATE, BT_UUID_VCS_STATE, &inst->state, sizeof(inst->state));
-	}
+	ctx.state_changed = atomic_test_and_clear_bit(inst->notify, NOTIFY_STATE);
+	ctx.flags_changed = IS_ENABLED(CONFIG_BT_VCP_VOL_REND_VOL_FLAGS_NOTIFIABLE) &&
+			    atomic_test_and_clear_bit(inst->notify, NOTIFY_FLAGS);
 
-	if (IS_ENABLED(CONFIG_BT_VCP_VOL_REND_VOL_FLAGS_NOTIFIABLE) &&
-	    atomic_test_and_clear_bit(inst->notify, NOTIFY_FLAGS)) {
-		notify(inst, NOTIFY_FLAGS, BT_UUID_VCS_FLAGS, &inst->flags, sizeof(inst->flags));
+	bt_conn_foreach(BT_CONN_TYPE_LE, notify_conn_cb, &ctx);
+
+	if (ctx.retry) {
+		int err = k_work_schedule(d_work, K_USEC(BT_AUDIO_NOTIFY_RETRY_DELAY_US));
+
+		if (err < 0) {
+			LOG_ERR("Failed to reschedule notification err %d", err);
+		} else {
+			LOG_DBG("Notification scheduled in %dms",
+				k_ticks_to_ms_floor32(k_work_delayable_remaining_get(d_work)));
+		}
 	}
 }
 
 static void value_changed(struct bt_vcp_vol_rend *inst, enum vol_rend_notify notify)
 {
-	notify_work_reschedule(inst, notify, K_NO_WAIT);
+	int err;
+
+	atomic_set_bit(inst->notify, notify);
+
+	err = k_work_reschedule(&inst->notify_work, K_NO_WAIT);
+	if (err < 0) {
+		LOG_ERR("Failed to reschedule %s notification err %d", vol_rend_notify_str(notify),
+			err);
+	}
 }
 
 static ssize_t write_vcs_control(struct bt_conn *conn,
@@ -495,6 +571,9 @@ int bt_vcp_vol_rend_register(struct bt_vcp_vol_rend_register_param *param)
 	vol_rend.cb = param->cb;
 
 	atomic_clear(vol_rend.notify);
+	for (size_t i = 0U; i < ARRAY_SIZE(vol_rend.notify_conn); i++) {
+		atomic_clear(vol_rend.notify_conn[i]);
+	}
 	k_work_init_delayable(&vol_rend.notify_work, notify_work_handler);
 
 	registered = true;
