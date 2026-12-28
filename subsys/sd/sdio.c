@@ -30,6 +30,7 @@ static int sdio_send_ocr(struct sd_card *card, uint32_t ocr)
 	struct sdhc_command cmd = {0};
 	int ret;
 	int retries;
+	uint32_t resp = 0;
 
 	cmd.opcode = SDIO_SEND_OP_COND;
 	cmd.arg = ocr;
@@ -45,13 +46,16 @@ static int sdio_send_ocr(struct sd_card *card, uint32_t ocr)
 			}
 			return ret;
 		}
+
+		resp = card->host_props.is_spi ? cmd.response[1] : cmd.response[0];
+
 		if (ocr == 0) {
 			/* We are probing card, check number of IO functions */
-			card->num_io = (cmd.response[0] & SDIO_OCR_IO_NUMBER)
+			card->num_io = (resp & SDIO_OCR_IO_NUMBER)
 				>> SDIO_OCR_IO_NUMBER_SHIFT;
 			if ((card->num_io == 0) ||
-				((cmd.response[0] & SDIO_IO_OCR_MASK) == 0)) {
-				if (cmd.response[0] & SDIO_OCR_MEM_PRESENT_FLAG) {
+				((resp & SDIO_IO_OCR_MASK) == 0)) {
+				if (resp & SDIO_OCR_MEM_PRESENT_FLAG) {
 					/* Card is not an SDIO card */
 					return SD_NOT_SDIO;
 				}
@@ -64,7 +68,7 @@ static int sdio_send_ocr(struct sd_card *card, uint32_t ocr)
 			return 0;
 		}
 		/* Check to see if card is busy with power up */
-		if (cmd.response[0] & SD_OCR_PWR_BUSY_FLAG) {
+		if (resp & SD_OCR_PWR_BUSY_FLAG) {
 			break;
 		}
 		/* Delay before retrying command */
@@ -76,10 +80,9 @@ static int sdio_send_ocr(struct sd_card *card, uint32_t ocr)
 		return -ETIMEDOUT;
 	}
 	LOG_DBG("SDIO responded to CMD5 after %d attempts", retries);
-	if (!card->host_props.is_spi) {
-		/* Save OCR */
-		card->ocr = cmd.response[0U];
-	}
+
+	/* Save OCR */
+	card->ocr = resp;
 	return 0;
 }
 

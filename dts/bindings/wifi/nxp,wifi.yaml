@@ -41,6 +41,13 @@ properties:
       property value should ensure the flags properly describe the signal
       that is presented to the driver.
 
+  spi-int-gpios:
+    type: phandle-array
+    description: |
+      SPI interrupt GPIO pin for SDIO-over-SPI mode.
+      Device asserts this pin (active low, falling edge) to signal
+      data ready to host.
+
 child-binding:
   description: WiFi antenna information
   properties:
