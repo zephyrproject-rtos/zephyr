@@ -3101,6 +3101,38 @@ static int usbh_uvc_dequeue(const struct device *dev, struct video_buffer **vbuf
 	return 0;
 }
 
+/* Move the queued video buffers to the outgoing queue */
+static int usbh_uvc_flush(const struct device *dev, bool cancel)
+{
+	struct uvc_host_data *const host_data = dev->data;
+	struct video_buffer *vbuf;
+
+	if (!cancel) {
+		while (!k_fifo_is_empty(&host_data->fifo_in)) {
+			k_sleep(K_MSEC(1));
+		}
+
+		return 0;
+	}
+
+	k_mutex_lock(&host_data->lock, K_FOREVER);
+
+	host_data->current_vbuf = NULL;
+
+	while ((vbuf = k_fifo_get(&host_data->fifo_in, K_NO_WAIT)) != NULL) {
+		vbuf->bytesused = 0;
+		k_fifo_put(&host_data->fifo_out, vbuf);
+
+		if (IS_ENABLED(CONFIG_POLL) && host_data->sig != NULL) {
+			k_poll_signal_raise(host_data->sig, VIDEO_BUF_ABORTED);
+		}
+	}
+
+	k_mutex_unlock(&host_data->lock);
+
+	return 0;
+}
+
 static struct usbh_class_api usbh_uvc_class_api = {
 	.init = usbh_uvc_init,
 	.probe = usbh_uvc_probe,
@@ -3132,6 +3164,7 @@ static DEVICE_API(video, uvc_host_video_api) = {
 	.set_stream = usbh_uvc_set_stream,
 	.enqueue = usbh_uvc_enqueue,
 	.dequeue = usbh_uvc_dequeue,
+	.flush = usbh_uvc_flush,
 };
 
 #define USBH_VIDEO_DEVICE_DEFINE(n, _)						\
