@@ -21,3 +21,29 @@ properties:
     type: phandle-array
     description: |
       Backlight control GPIO pin (active high).
+
+  allow-lpm-transmission:
+    type: boolean
+    description: |
+      Allow transmission of data in low power mode.
+
+  attach-before-init-commands:
+    type: boolean
+    description: |
+      Makes mipi_dsi_attach happen before initialization
+      commands. Required by some displays.
+
+  init-commands:
+    type: uint8-array
+    default: [0x80, 0x8B, 1, 0,
+              0x81, 0x78, 1, 0,
+              0x82, 0x84, 1, 0,
+              0x83, 0x88, 1, 0,
+              0x84, 0xA8, 1, 0,
+              0x85, 0xE3, 1, 0,
+              0x86, 0x88, 1, 0,
+              0x11, 0x00, 0, 120] # MIPI_DCS_EXIT_SLEEP_MODE is 0x11
+    description: |
+      Display init commands as a flat list of groups of four values:
+        command   data   length   delay_ms (after)
+      length must be 0 or 1, and delay_ms cannot exceed 255 ms.
