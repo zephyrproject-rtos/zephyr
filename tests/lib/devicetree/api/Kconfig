@@ -1,6 +1,17 @@
 # Copyright The Zephyr Project Contributors
 # SPDX-License-Identifier: Apache-2.0
 
+ZTEST_SPI_DEVICE := ztest,spi-device
+
+config TEST_DT_CHOSEN_ON_BUS
+	def_bool $(dt_chosen_on_bus,$(ZTEST_SPI_DEVICE),spi)
+
+config TEST_DT_CHOSEN_ON_OTHER_BUS
+	def_bool $(dt_chosen_on_bus,$(ZTEST_SPI_DEVICE),i2c)
+
+config TEST_DT_CHOSEN_ON_BUS_MISSING
+	def_bool $(dt_chosen_on_bus,missing,spi)
+
 config TEST_DT_CLASS_ENABLED
 	def_bool $(dt_class_enabled,vnd-class-a)
 
