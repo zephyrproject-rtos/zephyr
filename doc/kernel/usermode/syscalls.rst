@@ -207,12 +207,47 @@ arguments.
 There is always a ``uintptr_t`` type return value, which may be neglected if
 not needed.
 
-.. figure:: syscall_flow.png
-   :alt: System Call execution flow
-   :width: 80%
-   :align: center
+.. mermaid::
+   :caption: System Call execution flow
+   :alt: Flowchart of Zephyr system call execution: an API call checks whether
+         the caller is in user mode; supervisor-mode callers invoke the
+         implementation function directly, while user-mode callers marshal
+         arguments, trigger a software interrupt, validate the call ID (calling
+         K_OOPS() if invalid), look up the unmarshaller in the dispatch table,
+         and verify parameters. Fatal verification failures, such as invalid
+         kernel objects or memory accesses, invoke K_OOPS() rather than returning.
+         Some other failures return an error code; on successful verification,
+         the implementation is called. Both returning paths marshal the return
+         value before exiting the interrupt.
 
-   System Call execution flow
+   ---
+   config:
+     flowchart:
+       useMaxWidth: false
+       rankSpacing: 34
+       nodeSpacing: 30
+   ---
+   flowchart TD
+       subgraph inline ["Generated API Inline Invocation Function"]
+           call(["API Call"]) --> um{"User<br/>Mode?"}
+           um -->|Yes| marshal["Marshal args,<br/>Trigger SW IRQ"]
+       end
+
+       um -->|No| impl_direct["Implementation<br/>Function"]
+       impl_direct --> ret(["Return to Caller"])
+
+       marshal --> valid{"Valid<br/>Call ID?"}
+       valid -->|No| oops(["K_OOPS()"])
+       valid -->|Yes| lookup["Lookup unmarshaller<br/>in dispatch table"]
+       lookup --> verify{"Verify"}
+       verify -->|Pass| impl_sys["Implementation"]
+       verify -->|"Fatal failure<br/>e.g. bad object or memory"| oops
+       verify -->|Returnable failure| err(["Return error code"])
+       impl_sys --> exit_irq["Marshal Return Value,<br/>exit IRQ"]
+       err --> exit_irq
+       exit_irq --> ret
+
+       style inline fill:none,stroke:#d97706,stroke-width:2px,stroke-dasharray:6 4
 
 Some system calls may have more than six arguments, but number of arguments
 passed via registers is limited to six for all architectures.
