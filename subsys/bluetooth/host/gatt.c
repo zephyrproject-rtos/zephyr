@@ -6593,7 +6593,7 @@ static int gatt_unsub_ccc_revalidate(struct bt_conn *conn, void *params)
 	/* A resubscription may have queued a write during the waits, whose
 	 * completion could come after the one that hands the params back.
 	 */
-	if (atomic_test_bit(sub_params->flags, BT_GATT_SUBSCRIBE_FLAG_WRITE_PENDING)) {
+	if (atomic_test_and_clear_bit(sub_params->flags, BT_GATT_SUBSCRIBE_FLAG_WRITE_PENDING)) {
 		gatt_cancel(conn, params, false);
 	}
 
