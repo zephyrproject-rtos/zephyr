@@ -94,14 +94,18 @@ static void progress_timeout(struct k_timer *timer)
 	}
 
 	for (uint32_t i = thread_data_start_index; i < cnt; i++) {
-		if (thread_data[i].exec_cnt == 0 && thread_data[i].preempt_cnt == 0) {
+		/* thread_data holds only the thread contexts: skip the timer. */
+		const struct ztress_context_data *data =
+			&thread_data[i - thread_data_start_index];
+
+		if (data->exec_cnt == 0 && data->preempt_cnt == 0) {
 			continue;
 		}
 
-		uint32_t exec_progress = (thread_data[i].exec_cnt) ?
-				(100 * exec_cnt[i]) / thread_data[i].exec_cnt : 100;
-		uint32_t preempt_progress = (thread_data[i].preempt_cnt) ?
-				(100 * preempt_cnt[i]) / thread_data[i].preempt_cnt : 100;
+		uint32_t exec_progress = (data->exec_cnt) ?
+				(100 * exec_cnt[i]) / data->exec_cnt : 100;
+		uint32_t preempt_progress = (data->preempt_cnt) ?
+				(100 * preempt_cnt[i]) / data->preempt_cnt : 100;
 		uint32_t thread_progress = MIN(exec_progress, preempt_progress);
 
 		progress = MIN(progress, thread_progress);
