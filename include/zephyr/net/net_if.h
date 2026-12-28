@@ -722,6 +722,7 @@ struct net_if_ipv4_autoconf {
 };
 #endif /* CONFIG_NET_IPV4_AUTO */
 
+#if defined(CONFIG_NET_IP)
 /**
  * @brief Network interface IP address configuration.
  */
@@ -734,6 +735,7 @@ struct net_if_ip {
 	struct net_if_ipv4 *ipv4;
 #endif /* CONFIG_NET_IPV4 */
 };
+#endif /* CONFIG_NET_IP */
 
 /**
  * @brief IP and other configuration related data for network interface.
@@ -770,6 +772,16 @@ struct net_if_config {
 	 * to search a network interface using this name.
 	 */
 	char name[CONFIG_NET_INTERFACE_NAME_LEN + 1];
+#endif
+
+#if !defined(CONFIG_NET_IP) && !defined(CONFIG_NET_L2_VIRTUAL) && \
+	!defined(CONFIG_NET_INTERFACE_NAME)
+	/**
+	 * The structure would otherwise have no members, with a size of 0
+	 * in C and of 1 in C++, so the two languages would disagree on the
+	 * offsets of the struct net_if members that follow it.
+	 */
+	uint8_t _dummy;
 #endif
 };
 
