@@ -320,6 +320,7 @@ void lpspi_pm_stop_dma(const struct device *dev, const struct device *tx_dev, ui
 
 #define SPI_NXP_LPSPI_COMMON_INIT(n)                                                               \
 	PINCTRL_DT_INST_DEFINE(n);                                                                 \
+	PM_DEVICE_DT_INST_DEFINE(n, lpspi_pm_action);                                              \
                                                                                                    \
 	static void lpspi_config_func_##n(const struct device *dev)                                \
 	{                                                                                          \
