@@ -15,6 +15,23 @@
 #include <host/hci_core.h>
 #include <host/conn_internal.h>
 
+#include <util/util.h>
+#include <util/memq.h>
+#include <util/dbuf.h>
+
+#include <hal/ccm.h>
+
+#include <pdu_df.h>
+#include <lll/pdu_vendor.h>
+#include <pdu.h>
+#include <lll.h>
+#include <lll/lll_df_types.h>
+#include <lll_conn.h>
+
+#include <ull_tx_queue.h>
+#include <ull_conn_types.h>
+#include <ull_conn_internal.h>
+
 #include <bt_common.h>
 #include <bt_conn_common.h>
 #include "test_cte_set_rx_params.h"
@@ -237,6 +254,32 @@ static ZTEST(test_hci_set_conn_cte_rx_params, test_conn_cte_rx_enable_and_disabl
 
 	err = bt_df_conn_cte_rx_disable(&conn);
 	zexpect_equal(err, 0, "Failed to disable CTE RX (err %d)", err);
+}
+
+ZTEST(test_hci_set_conn_cte_rx_params, test_set_conn_cte_rx_params_keeps_params_in_use)
+{
+	uint8_t new_ant_ids[] = {0x11, 0x12, 0x13, 0x14, 0x15};
+	struct lll_df_conn_rx_cfg *cfg;
+	int err;
+
+	cfg = &ll_conn_get(g_conn_handle)->lll.df_rx_cfg;
+
+	err = send_set_conn_cte_rx_params(g_conn_handle, &g_params, true);
+	zassert_equal(err, 0, "Unexpected error value for set iq sampling params");
+
+	/* Take the parameters into use, as LLL does at the start of a connection event */
+	(void)dbuf_latest_get(&cfg->hdr, NULL);
+
+	g_params.switch_pattern_len = ARRAY_SIZE(new_ant_ids);
+	g_params.ant_ids = new_ant_ids;
+
+	err = send_set_conn_cte_rx_params(g_conn_handle, &g_params, true);
+	zassert_equal(err, 0, "Unexpected error value for set iq sampling params");
+
+	zassert_mem_equal(cfg->params[cfg->hdr.first].ant_ids, g_ant_ids, sizeof(g_ant_ids),
+			  "Parameters in use were modified");
+	zassert_mem_equal(cfg->params[cfg->hdr.last].ant_ids, new_ant_ids, sizeof(new_ant_ids),
+			  "New parameters were not stored");
 }
 
 static void connection_setup(void *data)
