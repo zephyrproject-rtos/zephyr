@@ -1,0 +1,10 @@
+/*
+ * Copyright The Zephyr Project Contributors
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* The modem activates the default context (cid 0) itself, no APN is configured */
+&modem_on_demand {
+	zephyr,use-default-pdp-ctx = <1>;
+};
