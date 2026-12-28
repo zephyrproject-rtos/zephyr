@@ -7,6 +7,7 @@ set_property(TARGET linker PROPERTY c_library "")
 zephyr_system_include_directories(include)
 
 zephyr_library()
+zephyr_library_include_directories(${ZEPHYR_BASE}/lib/libc/common/source/time)
 
 set(GEN_DIR ${ZEPHYR_BINARY_DIR}/include/generated)
 set(STRERROR_TABLE_H ${GEN_DIR}/libc/minimal/strerror_table.h)
@@ -24,7 +25,6 @@ zephyr_library_sources(
   source/stdlib/exit.c
   source/stdlib/qsort.c
   source/string/strerror.c
-  source/string/strncasecmp.c
   source/string/strstr.c
   source/string/string.c
   source/string/strspn.c
@@ -52,3 +52,8 @@ add_custom_command(
   DEPENDS include/errno.h
   WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
 )
+
+if(CONFIG_STD_C23)
+  zephyr_library_sources(${ZEPHYR_BASE}/subsys/portability/posix/c_lang_support_r/gmtime_r.c)
+  zephyr_library_sources(${ZEPHYR_BASE}/subsys/portability/posix/c_lang_support_r/localtime_r.c)
+endif()

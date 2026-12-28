@@ -16,6 +16,7 @@ config MODEM_HL78XX
 	select EXPERIMENTAL
 	depends on !MODEM_CELLULAR
 	imply GPIO
+	select POSIX_C_LANG_SUPPORT_R # strtok_r()
 	help
 	  Choose this setting to enable Sierra Wireless HL78XX driver LTE-CatM1/NB-IoT modem
 	  driver.

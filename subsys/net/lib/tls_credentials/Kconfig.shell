@@ -6,6 +6,8 @@ menuconfig TLS_CREDENTIALS_SHELL
 	depends on TLS_CREDENTIALS
 	depends on SHELL
 	depends on BASE64
+	select POSIX_C_LANG_SUPPORT_R if !STD_C23 # gmtime_r()
+	select POSIX_C_LIB_EXT # strcasecmp()
 	help
 	  Enable shell commands to manage TLS credentials.
 

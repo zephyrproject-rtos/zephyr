@@ -247,6 +247,7 @@ config MBEDTLS_SSL_SERVER_NAME_INDICATION
 
 config MBEDTLS_HAVE_TIME_DATE
 	bool "Date/time validation in mbed TLS"
+	select POSIX_C_LANG_SUPPORT_R # gmtime_r()
 	help
 	  System has time.h, time(), and an implementation for gmtime_r().
 	  There also need to be a valid time source in the system, as Mbed TLS

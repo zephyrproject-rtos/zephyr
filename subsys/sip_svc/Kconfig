@@ -69,6 +69,7 @@ config ARM_SIP_SVC_SUBSYS_SINGLY_OPEN
 config ARM_SIP_SVC_SUBSYS_SHELL
 	bool "ARM SiP SVC service shell"
 	depends on SHELL
+	select POSIX_C_LANG_SUPPORT_R if ARM_SIP_SVC_HAS_INTEL_SDM_MAILBOX_FIFO # strtok_r()
 	help
 	  Enable ARM SiP SVC service shell support to communicate with EL3/EL2
 	  layers using SMC/HVC calls.

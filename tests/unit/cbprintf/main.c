@@ -4,6 +4,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
 #define CONFIG_CBPRINTF_LIBC_SUBSTS 1
 
 #include <zephyr/ztest.h>

@@ -4,6 +4,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
+
 #include <zephyr/kernel.h>
 #include <zephyr/internal/syscall_handler.h>
 #include <zephyr/ztest.h>
@@ -320,7 +324,7 @@ ZTEST_USER(syscalls, test_syscall_string_nlen)
 /**
  * @brief Test that string_nlen with maxlen 0 does not touch the string
  *
- * @details strnlen() semantics require examining at most maxlen bytes,
+ * @details strnlen_s() semantics require examining at most maxlen bytes,
  * so with maxlen == 0 the source pointer must not be dereferenced at
  * all: even an inaccessible address must yield length 0 and no error.
  * Regression test for arch implementations that loaded the string

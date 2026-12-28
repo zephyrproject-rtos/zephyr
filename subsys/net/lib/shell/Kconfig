@@ -6,6 +6,7 @@
 menuconfig NET_SHELL
 	bool "Network shell utilities"
 	select SHELL
+	select POSIX_C_LIB_EXT # strcasecmp(), strncasecmp()
 	help
 	  Activate shell module that provides network commands like
 	  ping to the console.
@@ -261,6 +262,7 @@ config NET_SHELL_SSH_SUPPORTED
 	bool "SSH server / client"
 	default y
 	depends on NET_SHELL_SHOW_DISABLED_COMMANDS || SSH_SHELL
+	select POSIX_C_LANG_SUPPORT_R # strtok_r()
 
 config NET_SHELL_STUN_SUPPORTED
 	bool "STUN client"

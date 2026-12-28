@@ -7,6 +7,7 @@ config ZEPHYR_LVGL_MODULE
 
 config LVGL
 	bool "LVGL support"
+	select POSIX_C_LIB_EXT # strnlen()
 	help
 	  This option enables the LVGL graphics library.
 

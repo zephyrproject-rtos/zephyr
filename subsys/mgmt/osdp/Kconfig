@@ -25,6 +25,7 @@ config OSDP_MODE_PD
 
 config OSDP_MODE_CP
 	bool "Configure OSDP in Control Panel mode"
+	select POSIX_C_LANG_SUPPORT_R # strtok_r()
 	help
 	  Configure this device to operate as a CP (Control Panel)
 

@@ -6,6 +6,9 @@
 
 #undef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
 
 #include <string.h>
 #include <stdio.h>
@@ -309,7 +312,7 @@ int shm_open(const char *name, int oflag, mode_t mode)
 	bool creat = (oflag & O_CREAT) != 0;
 	bool excl = (oflag & O_EXCL) != 0;
 	bool trunc = (oflag & O_TRUNC) != 0;
-	size_t name_len = (name == NULL) ? 0 : strnlen(name, PATH_MAX);
+	size_t name_len = (name == NULL) ? 0 : strnlen_s(name, PATH_MAX);
 
 	/* revisit when file-based permissions are available */
 	if ((mode & 0777) == 0) {
@@ -390,7 +393,7 @@ int shm_unlink(const char *name)
 {
 	uint32_t key;
 	struct shm_obj *shm;
-	size_t name_len = (name == NULL) ? 0 : strnlen(name, PATH_MAX);
+	size_t name_len = (name == NULL) ? 0 : strnlen_s(name, PATH_MAX);
 
 	if (!shm_obj_name_valid(name, name_len)) {
 		errno = EINVAL;

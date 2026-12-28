@@ -19,6 +19,10 @@
  * event task.
  */
 
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
+
 #include <string.h>
 
 #include <zephyr/kernel.h>
@@ -231,15 +235,15 @@ int esp_wifi_mesh_set_config(const struct esp_wifi_mesh_config *config)
 		return -EBUSY;
 	}
 
-	if (strnlen(config->ssid, sizeof(config->ssid)) >= sizeof(config->ssid)) {
+	if (strnlen_s(config->ssid, sizeof(config->ssid)) >= sizeof(config->ssid)) {
 		return -EINVAL;
 	}
 
-	if (strnlen(config->password, sizeof(config->password)) >= sizeof(config->password)) {
+	if (strnlen_s(config->password, sizeof(config->password)) >= sizeof(config->password)) {
 		return -EINVAL;
 	}
 
-	mesh_password_len = strnlen(config->mesh_password, sizeof(config->mesh_password));
+	mesh_password_len = strnlen_s(config->mesh_password, sizeof(config->mesh_password));
 	if (mesh_password_len >= sizeof(config->mesh_password) ||
 	    (mesh_password_len != 0 && (mesh_password_len < 8 || mesh_password_len > 63))) {
 		return -EINVAL;

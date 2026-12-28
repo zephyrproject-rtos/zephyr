@@ -11,6 +11,7 @@ if XEN
 
 config XEN_STORE_COMMON
 	bool
+	select POSIX_C_LIB_EXT # strnlen()
 	help
 	  Common code for handling xenstore.
 
@@ -64,6 +65,7 @@ config XEN_STORE_SRV_SHELL_CMDS
 
 config XEN_LIBFDT
 	bool "libfdt support"
+	select POSIX_C_LIB_EXT # strnlen()
 	help
 	  Enable libfdt module. This module allows you to generate
 	  Domain device tree based on the parameters set in the
@@ -78,6 +80,7 @@ config PARTIAL_DEVICE_TREE_SIZE
 
 config XEN_DOMAIN_MANAGEMENT
 	bool "Xen Domain Management"
+	select POSIX_C_LIB_EXT # strnlen()
 	select CACHE_MANAGEMENT if DCACHE
 	help
 	  Enable domain management library. This library allows you

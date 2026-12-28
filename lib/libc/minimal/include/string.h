@@ -25,6 +25,20 @@ extern char  *strchr(const char *s, int c);
 extern char  *strrchr(const char *s, int c);
 extern size_t strlen(const char *s);
 extern size_t strnlen(const char *s, size_t maxlen);
+#if (defined(__STDC_WANT_LIB_EXT1__) && (__STDC_WANT_LIB_EXT1__ == 1)) || defined(__DOXYGEN__)
+/**
+ * @brief Get the length of a string, examining at most @p maxsize characters.
+ *
+ * This is the ISO C Annex K function, declared when `__STDC_WANT_LIB_EXT1__` is defined as 1.
+ *
+ * @param s String to measure, which may be NULL.
+ * @param maxsize Maximum number of characters to examine.
+ *
+ * @return 0 if @p s is NULL, otherwise the length of @p s, or @p maxsize if there is no
+ *         null terminator in the first @p maxsize characters.
+ */
+extern size_t strnlen_s(const char *s, size_t maxsize);
+#endif
 extern int    strcmp(const char *s1, const char *s2);
 extern int    strncmp(const char *s1, const char *s2, size_t n);
 extern char  *strtok_r(char *str, const char *sep, char **state);

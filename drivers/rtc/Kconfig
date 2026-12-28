@@ -38,6 +38,7 @@ config RTC_CALIBRATION
 config RTC_SHELL
 	bool "RTC Shell commands"
 	depends on SHELL
+	select POSIX_C_LANG_SUPPORT_R if !STD_C23 # gmtime_r()
 	help
 	  RTC Shell commands
 

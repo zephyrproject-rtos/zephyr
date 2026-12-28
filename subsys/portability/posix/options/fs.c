@@ -6,6 +6,9 @@
 
 #undef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
 
 #include <errno.h>
 #include <zephyr/kernel.h>
@@ -112,11 +115,10 @@ struct dirent *readdir(DIR *dirp)
 	 * With FAT long file names MAX_FILE_NAME (CONFIG_FS_FATFS_MAX_LFN, up
 	 * to 255) exceeds NAME_MAX, so a long directory entry name would
 	 * overrun d_name; with 8.3 short names it is only 12, so the source is
-	 * the shorter one. strnlen() keeps the read inside fdirent.name even
+	 * the shorter one. strnlen_s() keeps the read inside fdirent.name even
 	 * if the filesystem left the name unterminated.
 	 */
-	rc = (int)strnlen(fdirent.name,
-			  MIN(sizeof(pdirent.d_name), sizeof(fdirent.name)) - 1);
+	rc = (int)strnlen_s(fdirent.name, MIN(sizeof(pdirent.d_name), sizeof(fdirent.name)) - 1);
 	(void)memcpy(pdirent.d_name, fdirent.name, rc);
 
 	/* Make sure the name is NULL terminated */

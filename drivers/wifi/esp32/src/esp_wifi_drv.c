@@ -6,6 +6,10 @@
 
 #define DT_DRV_COMPAT espressif_esp32_wifi
 
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
+
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(esp32_wifi, CONFIG_WIFI_LOG_LEVEL);
 
@@ -568,7 +572,7 @@ static void scan_done_handler(const wifi_event_sta_scan_done_t *evt)
 	while ((ret = esp_wifi_scan_get_ap_record(&ap_record)) == ESP_OK) {
 		memset(&res, 0, sizeof(struct wifi_scan_result));
 
-		int ssid_len = strnlen(ap_record.ssid, WIFI_SSID_MAX_LEN);
+		int ssid_len = strnlen_s(ap_record.ssid, WIFI_SSID_MAX_LEN);
 
 		res.ssid_length = ssid_len;
 		strncpy(res.ssid, ap_record.ssid, ssid_len);

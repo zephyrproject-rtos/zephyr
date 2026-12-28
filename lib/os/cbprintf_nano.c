@@ -6,8 +6,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#undef _POSIX_C_SOURCE
-#define _POSIX_C_SOURCE 200809L /* for strnlen() */
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
 
 #include <stdarg.h>
 #include <stdint.h>
@@ -300,12 +301,12 @@ start:
 
 			data = va_arg(ap, char *);
 			/*
-			 * Use strnlen() when a precision is given so the scan
+			 * Use strnlen_s() when a precision is given so the scan
 			 * for the NUL terminator stops at the precision and
 			 * does not read past a buffer that lacks a terminator.
 			 */
 			if (precision >= 0) {
-				data_len = strnlen(data, precision);
+				data_len = strnlen_s(data, precision);
 			} else {
 				data_len = strlen(data);
 			}

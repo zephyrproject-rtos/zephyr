@@ -5,8 +5,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#undef _POSIX_C_SOURCE
-#define _POSIX_C_SOURCE 200809L /* For strnlen() */
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(net_wifi_mgmt, CONFIG_NET_L2_WIFI_MGMT_LOG_LEVEL);
@@ -868,13 +869,13 @@ void wifi_mgmt_raise_neighbor_rep_recv_event(struct net_if *iface, char *inbuf, 
 			memcpy((char *)roaming_params.neighbor_rep.neighbor_ap[idx].bssid,
 			       bssid,
 			       sizeof(roaming_params.neighbor_rep.neighbor_ap[idx].bssid));
-			len = strnlen(bssid, sizeof(bssid) - 1);
+			len = strnlen_s(bssid, sizeof(bssid) - 1);
 			roaming_params.neighbor_rep.neighbor_ap[idx].bssid[len] = (uint8_t)'\0';
 
 			memcpy((char *)roaming_params.neighbor_rep.neighbor_ap[idx].bssid_info,
 			       bssid_info,
 			       sizeof(roaming_params.neighbor_rep.neighbor_ap[idx].bssid_info));
-			len = strnlen(bssid_info, sizeof(bssid_info) - 1);
+			len = strnlen_s(bssid_info, sizeof(bssid_info) - 1);
 			roaming_params.neighbor_rep.neighbor_ap[idx].bssid_info[len] =
 				(uint8_t)'\0';
 

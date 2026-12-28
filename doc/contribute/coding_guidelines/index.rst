@@ -1231,7 +1231,7 @@ Description
      strncat(),ISO/IEC 9899:2011
      strncmp(),ISO/IEC 9899:2011
      strncpy(),ISO/IEC 9899:2011
-     `strnlen()`_,POSIX.1-2008
+     `strnlen_s()`_,ISO/IEC 9899:2011 Annex K
      strrchr(),ISO/IEC 9899:2011
      strspn(),ISO/IEC 9899:2011
      strstr(),ISO/IEC 9899:2011
@@ -1251,10 +1251,10 @@ Description
   :ref:`minimal libc <c_library_minimal>` to ensure that the Zephyr kernel can
   build with the minimal libc.
 
-  In addition, any functions from the above list that are not part of the
-  ISO/IEC 9899:2011 standard must be implemented by the
-  :ref:`common libc <c_library_common>` to ensure their availability across
-  multiple C standard libraries.
+  A source file that calls ``strnlen_s()`` defines ``__STDC_WANT_LIB_EXT1__``
+  to ``1`` before including any header. The
+  :ref:`common libc <c_library_common>` implements ``strnlen_s()`` for C
+  standard libraries that do not.
 
   Introducing new C standard library functions to the Zephyr kernel is allowed
   with justification given that the above requirements are satisfied.
@@ -1290,8 +1290,8 @@ Severity
 Description
   The use of the C standard library functions and macros in the Zephyr codebase
   shall be limited to the functions, excluding the Annex K "Bounds-checking
-  interfaces", from the ISO/IEC 9899:2011 standard, also known as C11, unless
-  exempted by this rule.
+  interfaces" other than ``strnlen_s()``, from the ISO/IEC 9899:2011 standard,
+  also known as C11, unless exempted by this rule.
 
   The "Zephyr codebase" in this context refers to all embedded source code files committed
   to the `main Zephyr repository`_, except the Zephyr kernel as defined by the
@@ -1300,27 +1300,29 @@ Description
   targets, and therefore excludes host tooling, and code specific for the
   :ref:`native <boards_posix>` test targets.
 
-  The following non-ISO 9899:2011, hereinafter referred to as non-standard,
-  functions and macros are exempt from this rule and allowed to be used in the
-  Zephyr codebase:
+  The following functions, which appear in both ISO C and POSIX specifications,
+  may be subject to additional configuration options:
 
-  .. csv-table:: List of allowed non-standard libc functions
+  .. csv-table:: List of permitted standard functions that require additional configuration
      :header: Function,Source
      :widths: auto
 
-     `gmtime_r()`_,POSIX.1-2001
-     `strnlen()`_,POSIX.1-2008
-     `strtok_r()`_,POSIX.1-2001
+     `gmtime_r()`_,POSIX.1-2001 and ISO/IEC 9899:2024
 
-  All non-standard functions and macros listed above must be implemented by the
-  :ref:`common libc <c_library_common>` in order to make sure that these
-  functions can be made available when using a C standard library that does not
-  implement these functions.
+  ``gmtime_r()`` and ``localtime_r()`` are part of ISO C since C23, and are part
+  of the :kconfig:option:`CONFIG_POSIX_C_LANG_SUPPORT_R` Option Group otherwise.
+  Enable them with :kconfig:option:`CONFIG_STD_C23` or
+  :kconfig:option:`CONFIG_POSIX_C_LANG_SUPPORT_R`.
 
-  Adding a new non-standard function from common C standard libraries to the
-  above list is allowed with justification, given that the above requirement is
-  satisfied. However, when there exists a standard function that is functionally
-  equivalent, the standard function shall be used.
+  Code that relies on POSIX extensions to the C library must enable the
+  appropriate Kconfig option, for example
+  :kconfig:option:`CONFIG_POSIX_C_LIB_EXT` for ``strnlen()`` or ``fnmatch()``,
+  and :kconfig:option:`CONFIG_POSIX_C_LANG_SUPPORT_R` for ``strtok_r()``.
+
+  Adding another function to the above list is allowed with justification.
+  However, when there exists a standard function that is functionally
+  equivalent, the standard function, including any appropriate Kconfig
+  options, shall be used.
 
 Rationale
   Some C standard libraries, such as Newlib and Picolibc, include additional
@@ -1333,6 +1335,5 @@ Rationale
   toolchains that come with their own C standard libraries.
 
   .. _main Zephyr repository: https://github.com/zephyrproject-rtos/zephyr
-  .. _gmtime_r(): https://pubs.opengroup.org/onlinepubs/9699919799/functions/gmtime_r.html
-  .. _strnlen(): https://pubs.opengroup.org/onlinepubs/9699919799/functions/strlen.html
-  .. _strtok_r(): https://pubs.opengroup.org/onlinepubs/9699919799/functions/strtok.html
+  .. _gmtime_r(): https://en.cppreference.com/w/c/chrono/gmtime
+  .. _strnlen_s(): https://en.cppreference.com/w/c/string/byte/strlen
