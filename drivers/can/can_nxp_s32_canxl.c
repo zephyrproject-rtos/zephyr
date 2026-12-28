@@ -462,6 +462,7 @@ static int can_nxp_s32_recover(const struct device *dev, k_timeout_t timeout)
 			if (!K_TIMEOUT_EQ(timeout, K_FOREVER) &&
 				k_uptime_ticks() - start_time >= timeout.ticks) {
 				ret = -EAGAIN;
+				break;
 			}
 
 			can_nxp_s32_get_state(dev, &state, NULL);
