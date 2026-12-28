@@ -229,36 +229,118 @@ static const char *aics_notify_str(enum bt_aics_notify notify)
 	}
 }
 
-static void notify_work_reschedule(struct bt_aics *inst, enum bt_aics_notify notify,
-				   k_timeout_t delay)
+static void aics_disconnected(struct bt_conn *conn, uint8_t reason)
 {
-	int err;
+	ARG_UNUSED(reason);
 
-	BT_AUDIO_LOCK_ASSERT(&aics_mutex);
+	if (!bt_conn_is_type(conn, BT_CONN_TYPE_LE)) {
+		return;
+	}
 
-	atomic_set_bit(inst->srv.notify, notify);
-
-	err = k_work_reschedule(&inst->srv.notify_work, delay);
-	if (err < 0) {
-		LOG_ERR("Failed to reschedule %s notification err %d",
-			aics_notify_str(notify), err);
+	for (size_t i = 0U; i < ARRAY_SIZE(aics_insts); i++) {
+		atomic_clear(aics_insts[i].srv.notify_conn[bt_conn_index(conn)]);
 	}
 }
 
-static void notify(struct bt_aics *inst, enum bt_aics_notify notify, const struct bt_uuid *uuid,
-		   const void *data, uint16_t len)
+BT_CONN_CB_DEFINE(aics_conn_callbacks) = {
+	.disconnected = aics_disconnected,
+};
+
+static bool notify_conn(struct bt_conn *conn, struct bt_aics *inst, enum bt_aics_notify notify,
+			const struct bt_uuid *uuid, const void *data, uint16_t len)
 {
+	const struct bt_gatt_attr *attr;
 	int err;
 
 	BT_AUDIO_LOCK_ASSERT(&aics_mutex);
 
-	err = bt_gatt_notify_uuid(NULL, uuid, inst->srv.service_p->attrs, data, len);
+	attr = bt_gatt_find_by_uuid(inst->srv.service_p->attrs, inst->srv.service_p->attr_count,
+				    uuid);
+	if (attr == NULL || !bt_gatt_is_subscribed(conn, attr, BT_GATT_CCC_NOTIFY)) {
+		return false;
+	}
+
+	if (notify == AICS_NOTIFY_DESCRIPTION) {
+		int max_ntf_size = bt_att_get_max_notify_size(conn, BT_ATT_CHAN_OPT_NONE);
+
+		if (max_ntf_size < 0) {
+			__ASSERT(max_ntf_size != -EINVAL, "Unexpected -EINVAL");
+			LOG_DBG("Failed to get max notification size for %p: %d", (void *)conn,
+				max_ntf_size);
+			return false;
+		}
+
+		if (len > (uint16_t)max_ntf_size) {
+			LOG_DBG("Truncating %s notification to %d (was %u) for %p",
+				aics_notify_str(notify), max_ntf_size, len, (void *)conn);
+			len = (uint16_t)max_ntf_size;
+		}
+	}
+
+	err = bt_gatt_notify(conn, attr, data, len);
 	if (err == -ENOMEM) {
-		notify_work_reschedule(inst, notify, K_USEC(BT_AUDIO_NOTIFY_RETRY_DELAY_US));
+		atomic_set_bit(inst->srv.notify_conn[bt_conn_index(conn)], notify);
+		return true;
 	} else if (err < 0 && err != -ENOTCONN) {
 		LOG_ERR("Notify %s err %d", aics_notify_str(notify), err);
 	} else {
-		/* Notification sent successfully */
+		/* Notification sent successfully or peer disconnected */
+	}
+
+	return false;
+}
+
+struct aics_work_ctx {
+	struct bt_aics *inst;
+	bool state_changed;
+	bool desc_changed;
+	bool status_changed;
+	bool retry;
+};
+
+static void notify_conn_cb(struct bt_conn *conn, void *user_data)
+{
+	struct aics_work_ctx *ctx = user_data;
+	struct bt_aics *inst = ctx->inst;
+	struct bt_conn_info info;
+	uint8_t idx;
+	int err;
+
+	err = bt_conn_get_info(conn, &info);
+	if (err != 0 || info.state != BT_CONN_STATE_CONNECTED) {
+		return;
+	}
+
+	idx = bt_conn_index(conn);
+
+	if (ctx->state_changed) {
+		atomic_set_bit(inst->srv.notify_conn[idx], AICS_NOTIFY_STATE);
+	}
+	if (atomic_test_and_clear_bit(inst->srv.notify_conn[idx], AICS_NOTIFY_STATE)) {
+		if (notify_conn(conn, inst, AICS_NOTIFY_STATE, BT_UUID_AICS_STATE, &inst->srv.state,
+				sizeof(inst->srv.state))) {
+			ctx->retry = true;
+		}
+	}
+
+	if (ctx->desc_changed) {
+		atomic_set_bit(inst->srv.notify_conn[idx], AICS_NOTIFY_DESCRIPTION);
+	}
+	if (atomic_test_and_clear_bit(inst->srv.notify_conn[idx], AICS_NOTIFY_DESCRIPTION)) {
+		if (notify_conn(conn, inst, AICS_NOTIFY_DESCRIPTION, BT_UUID_AICS_DESCRIPTION,
+				&inst->srv.description, strlen(inst->srv.description))) {
+			ctx->retry = true;
+		}
+	}
+
+	if (ctx->status_changed) {
+		atomic_set_bit(inst->srv.notify_conn[idx], AICS_NOTIFY_STATUS);
+	}
+	if (atomic_test_and_clear_bit(inst->srv.notify_conn[idx], AICS_NOTIFY_STATUS)) {
+		if (notify_conn(conn, inst, AICS_NOTIFY_STATUS, BT_UUID_AICS_INPUT_STATUS,
+				&inst->srv.status, sizeof(inst->srv.status))) {
+			ctx->retry = true;
+		}
 	}
 }
 
@@ -266,6 +348,10 @@ static void notify_work_handler(struct k_work *work)
 {
 	struct k_work_delayable *d_work = k_work_delayable_from_work(work);
 	struct bt_aics *inst = CONTAINER_OF(d_work, struct bt_aics, srv.notify_work);
+	struct aics_work_ctx ctx = {
+		.inst = inst,
+		.retry = false,
+	};
 	int err;
 
 	err = k_mutex_lock(&aics_mutex, K_NO_WAIT);
@@ -279,19 +365,17 @@ static void notify_work_handler(struct k_work *work)
 		return;
 	}
 
-	if (atomic_test_and_clear_bit(inst->srv.notify, AICS_NOTIFY_STATE)) {
-		notify(inst, AICS_NOTIFY_STATE, BT_UUID_AICS_STATE, &inst->srv.state,
-		       sizeof(inst->srv.state));
-	}
+	ctx.state_changed = atomic_test_and_clear_bit(inst->srv.notify, AICS_NOTIFY_STATE);
+	ctx.desc_changed = atomic_test_and_clear_bit(inst->srv.notify, AICS_NOTIFY_DESCRIPTION);
+	ctx.status_changed = atomic_test_and_clear_bit(inst->srv.notify, AICS_NOTIFY_STATUS);
 
-	if (atomic_test_and_clear_bit(inst->srv.notify, AICS_NOTIFY_DESCRIPTION)) {
-		notify(inst, AICS_NOTIFY_DESCRIPTION, BT_UUID_AICS_DESCRIPTION,
-		       &inst->srv.description, strlen(inst->srv.description));
-	}
+	bt_conn_foreach(BT_CONN_TYPE_LE, notify_conn_cb, &ctx);
 
-	if (atomic_test_and_clear_bit(inst->srv.notify, AICS_NOTIFY_STATUS)) {
-		notify(inst, AICS_NOTIFY_STATUS, BT_UUID_AICS_INPUT_STATUS, &inst->srv.status,
-		       sizeof(inst->srv.status));
+	if (ctx.retry) {
+		err = k_work_schedule(d_work, K_USEC(BT_AUDIO_NOTIFY_RETRY_DELAY_US));
+		if (err < 0) {
+			LOG_ERR("Failed to reschedule notification err %d", err);
+		}
 	}
 
 	bt_audio_mutex_unlock(&aics_mutex);
@@ -299,7 +383,15 @@ static void notify_work_handler(struct k_work *work)
 
 static void value_changed(struct bt_aics *inst, enum bt_aics_notify notify)
 {
-	notify_work_reschedule(inst, notify, K_NO_WAIT);
+	int err;
+
+	atomic_set_bit(inst->srv.notify, notify);
+
+	err = k_work_reschedule(&inst->srv.notify_work, K_NO_WAIT);
+	if (err < 0) {
+		LOG_ERR("Failed to reschedule %s notification err %d", aics_notify_str(notify),
+			err);
+	}
 }
 #else
 #define value_changed(...)
@@ -746,6 +838,9 @@ int bt_aics_register(struct bt_aics *aics, struct bt_aics_register_param *param)
 	aics->srv.cb = param->cb;
 
 	atomic_clear(aics->srv.notify);
+	for (size_t i = 0U; i < ARRAY_SIZE(aics->srv.notify_conn); i++) {
+		atomic_clear(aics->srv.notify_conn[i]);
+	}
 	k_work_init_delayable(&aics->srv.notify_work, notify_work_handler);
 
 	if (param->description) {

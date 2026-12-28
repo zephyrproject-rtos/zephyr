@@ -16,6 +16,7 @@
 
 #include <zephyr/autoconf.h>
 #include <zephyr/bluetooth/bluetooth.h>
+#include <zephyr/bluetooth/conn.h>
 #include <zephyr/bluetooth/gatt.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/atomic.h>
@@ -120,6 +121,7 @@ struct bt_aics_server {
 	struct bt_gatt_service *service_p;
 
 	ATOMIC_DEFINE(notify, AICS_NOTIFY_NUM);
+	ATOMIC_DEFINE(notify_conn[CONFIG_BT_MAX_CONN], AICS_NOTIFY_NUM);
 	struct k_work_delayable notify_work;
 };
 
