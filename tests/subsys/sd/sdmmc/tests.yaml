@@ -13,6 +13,20 @@ tests:
     min_ram: 32
     integration_platforms:
       - mimxrt1064_evk
+  sd.sdmmc.dw_mmc_idmac:
+    harness: ztest
+    harness_config:
+      fixture: fixture_sdhc
+    filter: dt_compat_enabled("zephyr,sdmmc-disk")
+    tags: sdhc
+    min_ram: 32
+    extra_configs:
+      - CONFIG_SDHC_DW_MMC_IDMAC=y
+    platform_allow:
+      - radxa_zero_3e/rk3566
+      - radxa_zero_3e/rk3566/smp
+    integration_platforms:
+      - radxa_zero_3e/rk3566
   sd.sdmmc.pm:
     harness: ztest
     harness_config:
