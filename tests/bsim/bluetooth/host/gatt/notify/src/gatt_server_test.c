@@ -26,9 +26,12 @@ DEFINE_FLAG_STATIC(flag_short_subscribe);
 DEFINE_FLAG_STATIC(flag_long_subscribe);
 DEFINE_FLAG_STATIC(flag_both_subscribe);
 DEFINE_FLAG_STATIC(flag_both_indicated);
+DEFINE_FLAG_STATIC(flag_both_ind_destroyed);
 DEFINE_FLAG_STATIC(flag_both_notified);
 
 static struct bt_conn *g_conn;
+static atomic_t write_count;
+static atomic_t ind_confirm_count;
 
 #define ARRAY_ITEM(i, _) i
 const uint8_t chrc_data[] = { LISTIFY(CHRC_SIZE, ARRAY_ITEM, (,)) }; /* 1, 2, 3 ... */
@@ -43,7 +46,9 @@ static void connected(struct bt_conn *conn, uint8_t err)
 
 	printk("Connected to %s\n", bt_conn_dst_str(conn));
 
-	g_conn = bt_conn_ref(conn);
+	if (g_conn == NULL) {
+		g_conn = bt_conn_ref(conn);
+	}
 	SET_FLAG(flag_is_connected);
 }
 
@@ -122,6 +127,7 @@ static ssize_t write_test_chrc(struct bt_conn *conn, const struct bt_gatt_attr *
 	}
 
 	(void)memcpy(write_chrc_data + offset, buf, len);
+	(void)atomic_inc(&write_count);
 
 	return len;
 }
@@ -360,6 +366,75 @@ static void test_main_broadcast(void)
 	TEST_PASS("GATT server passed");
 }
 
+static void both_ind_destroyed(struct bt_gatt_indicate_params *params)
+{
+	ARG_UNUSED(params);
+
+	SET_FLAG(flag_both_ind_destroyed);
+}
+
+static void both_indicated_count(struct bt_conn *conn, struct bt_gatt_indicate_params *params,
+				 uint8_t err)
+{
+	ARG_UNUSED(conn);
+	ARG_UNUSED(params);
+
+	TEST_ASSERT(err == 0U, "Indication failed (err 0x%02x)", err);
+
+	(void)atomic_inc(&ind_confirm_count);
+}
+
+/* Two subscribers connect sequentially, one with ATT MTU 23 and one with a
+ * larger MTU. A broadcast value that exceeds MTU 23 must still reach the
+ * large-MTU subscriber regardless of subscription order.
+ */
+static void test_main_broadcast_mtu(void)
+{
+	const struct bt_data ad[] = {
+		BT_DATA_BYTES(BT_DATA_FLAGS, (BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR)),
+	};
+	static struct bt_gatt_indicate_params ind_params = {
+		.data = long_chrc_data,
+		.len = LONG_CHRC_SIZE,
+		.func = both_indicated_count,
+		.destroy = both_ind_destroyed,
+	};
+	const struct bt_gatt_attr *attr;
+	int err;
+
+	atomic_set(&write_count, 0);
+	atomic_set(&ind_confirm_count, 0);
+
+	advertise_and_wait_connected();
+	WAIT_FOR_VAL(write_count, 1);
+
+	err = bt_le_adv_start(BT_LE_ADV_CONN_FAST_1, ad, ARRAY_SIZE(ad), NULL, 0);
+	TEST_ASSERT(err == 0, "Failed to restart advertising (err %d)", err);
+	WAIT_FOR_VAL(write_count, 2);
+
+	attr = bt_gatt_find_by_uuid(attr_test_svc, ARRAY_SIZE(attr_test_svc), TEST_BOTH_CHRC_UUID);
+	TEST_ASSERT(attr != NULL, "Characteristic value not found");
+
+	err = bt_gatt_notify(NULL, attr, long_chrc_data, LONG_CHRC_SIZE);
+	TEST_ASSERT(err == 0, "Long notification broadcast failed (err %d)", err);
+
+	UNSET_FLAG(flag_both_ind_destroyed);
+	ind_params.attr = attr;
+	err = bt_gatt_indicate(NULL, &ind_params);
+	TEST_ASSERT(err == 0, "Long indication broadcast failed (err %d)", err);
+	WAIT_FOR_FLAG(flag_both_ind_destroyed);
+	TEST_ASSERT(atomic_get(&ind_confirm_count) == 1,
+		    "Expected 1 indication confirmation, got %ld",
+		    (long)atomic_get(&ind_confirm_count));
+
+	err = bt_gatt_notify(NULL, attr, chrc_data, CHRC_SIZE);
+	TEST_ASSERT(err == 0, "Short marker broadcast failed (err %d)", err);
+
+	WAIT_FOR_VAL(write_count, 4);
+
+	TEST_PASS("GATT server passed");
+}
+
 /* A client that sets a Reserved bit next to the notify bit is subscribed:
  * short_subscribe(), which compares the value with BT_GATT_CCC_NOTIFY, has to
  * see it that way, and a notification sent to all peers has to reach it.
@@ -398,6 +473,10 @@ static const struct bst_test_instance test_gatt_server[] = {
 	{
 		.test_id = "gatt_server_broadcast",
 		.test_main_f = test_main_broadcast,
+	},
+	{
+		.test_id = "gatt_server_broadcast_mtu",
+		.test_main_f = test_main_broadcast_mtu,
 	},
 	{
 		.test_id = "gatt_server_reserved_bit",
