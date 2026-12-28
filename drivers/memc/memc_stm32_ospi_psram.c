@@ -403,7 +403,7 @@ static int memc_stm32_ospi_psram_init(const struct device *dev)
 
 PINCTRL_DT_DEFINE(STM32_OSPI_NODE);
 
-static struct memc_stm32_ospi_psram_config memc_stm32_ospi_config = {
+static const struct memc_stm32_ospi_psram_config memc_stm32_ospi_config = {
 	.pclken = STM32_DT_CLOCK_INFO_BY_NAME(STM32_OSPI_NODE, ospix),
 	.pcfg = PINCTRL_DT_DEV_CONFIG_GET(STM32_OSPI_NODE),
 	.memory_size = DT_INST_PROP(0, size) / 8, /* In Bytes */
