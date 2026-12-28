@@ -1121,7 +1121,7 @@ void z_arm_fault(uint32_t msp, uint32_t psp, uint32_t exc_return, _callee_saved_
 	/* Create a stack-ed copy of the ESF to be used during
 	 * the fault handling process.
 	 */
-	struct arch_esf esf_copy;
+	struct arch_esf esf_copy = {0};
 
 	/* Force unlock interrupts */
 	arch_irq_unlock(0);
@@ -1167,9 +1167,9 @@ void z_arm_fault(uint32_t msp, uint32_t psp, uint32_t exc_return, _callee_saved_
 		return;
 	}
 
-	/* Copy ESF */
+	/* Copy ESF. A standard frame has no FP registers: copy only what was stacked */
+	memcpy(&esf_copy, esf, z_arm_esf_copy_size(exc_return));
 #if !defined(CONFIG_EXTRA_EXCEPTION_INFO)
-	memcpy(&esf_copy, esf, sizeof(struct arch_esf));
 	ARG_UNUSED(callee_regs);
 #else
 	_callee_saved_t *fault_callee_regs = callee_regs;
@@ -1198,10 +1198,6 @@ void z_arm_fault(uint32_t msp, uint32_t psp, uint32_t exc_return, _callee_saved_
 	}
 #endif /* CONFIG_ARM_SECURE_FIRMWARE */
 
-	/* the extra exception info is not present in the original esf
-	 * so we only copy the fields before those.
-	 */
-	memcpy(&esf_copy, esf, offsetof(struct arch_esf, extra_info));
 	esf_copy.extra_info.callee = fault_callee_regs;
 	esf_copy.extra_info.exc_return = exc_return;
 	esf_copy.extra_info.msp = msp;

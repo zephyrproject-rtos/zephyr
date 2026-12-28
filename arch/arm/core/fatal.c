@@ -160,21 +160,28 @@ void z_do_kernel_oops(const struct arch_esf *esf, _callee_saved_t *callee_regs, 
 
 #endif /* CONFIG_USERSPACE */
 
-#if !defined(CONFIG_EXTRA_EXCEPTION_INFO)
-	z_arm_fatal_error(reason, esf);
-#else
+	const struct arch_esf *fatal_esf = esf;
+
+#if defined(CONFIG_CPU_CORTEX_M)
+	struct arch_esf esf_copy = {0};
+
+	memcpy(&esf_copy, esf, z_arm_esf_copy_size(exc_return));
+	fatal_esf = &esf_copy;
+#elif defined(CONFIG_EXTRA_EXCEPTION_INFO)
 	struct arch_esf esf_copy;
 
 	memcpy(&esf_copy, esf, offsetof(struct arch_esf, extra_info));
-	/* extra exception info is collected in callee_reg. */
+	fatal_esf = &esf_copy;
+#endif
 
+#if defined(CONFIG_EXTRA_EXCEPTION_INFO)
 	esf_copy.extra_info = (struct __extra_esf_info) {
 		.callee = callee_regs,
 		.exc_return = exc_return,
 	};
-
-	z_arm_fatal_error(reason, &esf_copy);
 #endif /* CONFIG_EXTRA_EXCEPTION_INFO */
+
+	z_arm_fatal_error(reason, fatal_esf);
 }
 
 #ifdef CONFIG_USERSPACE

@@ -72,6 +72,18 @@ static volatile uint32_t expected_msp;
 static K_THREAD_STACK_DEFINE(esf_collection_stack, 2048 + CONFIG_TEST_EXTRA_STACK_SIZE);
 static struct k_thread esf_collection_thread;
 
+#define TEST_EXC_RETURN_PREFIX              0xff000000U
+#define TEST_EXC_RETURN_EXCEPTION_SECURE    BIT(0)
+#define TEST_EXC_RETURN_SPSEL_PROCESS       BIT(2)
+#define TEST_EXC_RETURN_MODE_THREAD         BIT(3)
+#define TEST_EXC_RETURN_STANDARD_FRAME      BIT(4)
+#define TEST_EXC_RETURN_CALLEE_STACK        BIT(5)
+#define TEST_EXC_RETURN_RETURN_STACK_SECURE BIT(6)
+
+#if defined(CONFIG_FPU) && defined(CONFIG_FPU_SHARING)
+static volatile bool run_oops_esf_validation;
+#endif
+
 #if defined(CONFIG_ARM_SECURE_FIRMWARE) && defined(CONFIG_FPU) && defined(CONFIG_FPU_SHARING) && \
 	defined(CONFIG_EXTRA_EXCEPTION_INFO)
 static volatile int run_secure_fpu_esf_validation;
@@ -82,14 +94,6 @@ static struct k_thread secure_fpu_esf_collection_thread;
 static K_THREAD_STACK_DEFINE(secure_fpu_skipped_callee_esf_collection_stack,
 			     2048 + CONFIG_TEST_EXTRA_STACK_SIZE);
 static struct k_thread secure_fpu_skipped_callee_esf_collection_thread;
-
-#define TEST_EXC_RETURN_PREFIX              0xff000000U
-#define TEST_EXC_RETURN_EXCEPTION_SECURE    BIT(0)
-#define TEST_EXC_RETURN_SPSEL_PROCESS       BIT(2)
-#define TEST_EXC_RETURN_MODE_THREAD         BIT(3)
-#define TEST_EXC_RETURN_STANDARD_FRAME      BIT(4)
-#define TEST_EXC_RETURN_CALLEE_STACK        BIT(5)
-#define TEST_EXC_RETURN_RETURN_STACK_SECURE BIT(6)
 
 #define TEST_INTEGRITY_SIGNATURE_EXT              0xfefa125aU
 #define TEST_ADDITIONAL_STATE_CONTEXT_WORDS       10
@@ -109,11 +113,36 @@ extern void z_arm_fault(uint32_t msp, uint32_t psp, uint32_t exc_return,
 #define MAIN_PRIORITY 7
 #define PRIORITY      5
 
+#if defined(CONFIG_FPU) && defined(CONFIG_FPU_SHARING)
+static int check_standard_frame(const struct arch_esf *pEsf)
+{
+	static const struct __fpu_sf empty_fpu;
+
+#if defined(CONFIG_EXTRA_EXCEPTION_INFO)
+	if ((pEsf->extra_info.exc_return & TEST_EXC_RETURN_STANDARD_FRAME) == 0U) {
+		printk("Expected a standard exception frame\n");
+		return -1;
+	}
+#endif
+	if (memcmp(&pEsf->fpu, &empty_fpu, sizeof(empty_fpu)) != 0) {
+		printk("Standard frame contains unexpected FP register data\n");
+		return -1;
+	}
+
+	return 0;
+}
+#endif
+
 /**
  * Validates that pEsf matches state from set_regs_with_known_pattern()
  */
 static int check_esf_matches_expectations(const struct arch_esf *pEsf)
 {
+#if defined(CONFIG_FPU) && defined(CONFIG_FPU_SHARING)
+	if (check_standard_frame(pEsf) != 0) {
+		return -1;
+	}
+#endif
 	const uint16_t expected_fault_instruction = 0xde5a; /* udf #90 */
 	const bool caller_regs_match_expected =
 		(pEsf->basic.r0 == 0) && (pEsf->basic.r1 == 1) && (pEsf->basic.r2 == 2) &&
@@ -324,6 +353,15 @@ void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf *pEsf)
 		run_esf_validation = 0;
 	}
 
+#if defined(CONFIG_FPU) && defined(CONFIG_FPU_SHARING)
+	if (run_oops_esf_validation) {
+		if (check_standard_frame(pEsf) == 0) {
+			esf_validation_rv = TC_PASS;
+		}
+		run_oops_esf_validation = false;
+	}
+#endif
+
 #if defined(CONFIG_ARM_SECURE_FIRMWARE) && defined(CONFIG_FPU) && defined(CONFIG_FPU_SHARING) && \
 	defined(CONFIG_EXTRA_EXCEPTION_INFO)
 	if (run_secure_fpu_esf_validation) {
@@ -345,6 +383,31 @@ void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf *pEsf)
 	expected_reason = -1;
 }
 
+#if defined(CONFIG_CPU_CORTEX_M) && defined(CONFIG_FPU) && defined(CONFIG_FPU_SHARING)
+/* A full-size ESF copy would pick up these words as FP registers. */
+static void prepare_standard_frame(volatile uint32_t *marker, size_t count)
+{
+	for (size_t i = 0; i < count; ++i) {
+		marker[i] = 0xa5a5a5a5U;
+	}
+
+	/* Force a standard frame even if thread startup used the FPU. */
+	__set_CONTROL(__get_CONTROL() & ~CONTROL_FPCA_Msk);
+}
+
+static void trigger_oops(void *p1, void *p2, void *p3)
+{
+	volatile uint32_t marker[sizeof(struct __fpu_sf) / sizeof(uint32_t)];
+
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	prepare_standard_frame(marker, ARRAY_SIZE(marker));
+	k_oops();
+}
+#endif
+
 /**
  * Set ARM registers with a known pattern:
  *  r0-r12 are set to 0...12, respectively
@@ -362,6 +425,12 @@ void set_regs_with_known_pattern(void *p1, void *p2, void *p3)
 	ARG_UNUSED(p1);
 	ARG_UNUSED(p2);
 	ARG_UNUSED(p3);
+
+#if defined(CONFIG_CPU_CORTEX_M) && defined(CONFIG_FPU) && defined(CONFIG_FPU_SHARING)
+	volatile uint32_t marker[sizeof(struct __fpu_sf) / sizeof(uint32_t)];
+
+	prepare_standard_frame(marker, ARRAY_SIZE(marker));
+#endif
 
 	__asm__ volatile("mov r1, #1\n"
 			 "mov r2, #2\n"
@@ -543,6 +612,22 @@ ZTEST(arm_interrupt, test_arm_esf_collection)
 
 	zassert_not_equal(test_validation_rv, TC_FAIL, "ESF fault collection failed");
 }
+
+#if defined(CONFIG_FPU) && defined(CONFIG_FPU_SHARING)
+ZTEST(arm_interrupt, test_arm_oops_standard_frame)
+{
+	esf_validation_rv = TC_FAIL;
+	run_oops_esf_validation = true;
+	expected_reason = K_ERR_KERNEL_OOPS;
+
+	k_thread_priority_set(_current, K_PRIO_PREEMPT(MAIN_PRIORITY));
+	k_thread_create(&esf_collection_thread, esf_collection_stack,
+			K_THREAD_STACK_SIZEOF(esf_collection_stack), trigger_oops, NULL, NULL, NULL,
+			K_PRIO_COOP(PRIORITY), 0, K_NO_WAIT);
+
+	zassert_equal(esf_validation_rv, TC_PASS, "Kernel oops ESF collection failed");
+}
+#endif
 
 #if defined(CONFIG_ARM_SECURE_FIRMWARE) && defined(CONFIG_FPU) && defined(CONFIG_FPU_SHARING) && \
 	defined(CONFIG_EXTRA_EXCEPTION_INFO)
