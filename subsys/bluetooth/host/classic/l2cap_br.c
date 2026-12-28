@@ -4283,6 +4283,18 @@ static void l2cap_br_conf_rsp(struct bt_l2cap_br *l2cap, uint8_t ident, uint16_t
 	}
 
 	br_chan = BR_CHAN(chan);
+
+	/* An L2CAP_CONFIGURATION_RSP is handled only in BT_L2CAP_CONFIG, the state in
+	 * which this side sends its L2CAP_CONFIGURATION_REQ. Core v7.0 Vol 3 Part A 6.1,
+	 * Tables 6.2, 6.3 and 6.8 have the response ignored while the channel is
+	 * connecting or disconnecting.
+	 */
+	if (br_chan->state != BT_L2CAP_CONFIG) {
+		LOG_WRN("Configuration Response for chan %p in state %s", chan,
+			bt_l2cap_chan_state_str(br_chan->state));
+		return;
+	}
+
 	if (br_chan->ident != ident) {
 		LOG_WRN("ident mismatch (%u != %u)!", br_chan->ident, ident);
 		return;
