@@ -437,6 +437,9 @@ ADC
   conversions of :c:func:`adc_raw_to_millivolts_dt` and :c:func:`adc_raw_to_millivolts` are
   6.25% too low.
 
+* The ``no-power-level`` property of :dtcompatible:`nxp,lpc-lpadc` is deprecated and has no effect.
+  Remove it from devicetree overlays.
+
 Audio Codec
 ===========
 

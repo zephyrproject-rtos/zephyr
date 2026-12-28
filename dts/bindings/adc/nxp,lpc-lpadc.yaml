@@ -49,8 +49,10 @@ properties:
 
   no-power-level:
     type: boolean
+    deprecated: true
     description: |
       There is no power level selection function.
+      Deprecated. The property has no effect, remove it.
 
   power-level:
     type: int
