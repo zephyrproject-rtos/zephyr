@@ -982,6 +982,65 @@ static uint16_t dap_process_cmd(struct dap_link_context *const ctx,
 	return (1U + retval);
 }
 
+/* Get the length of a request, including the command byte */
+static uint32_t dap_request_len(const uint8_t *const request)
+{
+	uint32_t len;
+	uint8_t info;
+
+	switch (request[0]) {
+	case ID_DAP_INFO:
+	case ID_DAP_CONNECT:
+	case ID_DAP_SWDP_CONFIGURE:
+		return 2U;
+	case ID_DAP_HOST_STATUS:
+	case ID_DAP_DELAY:
+		return 3U;
+	case ID_DAP_SWJ_CLOCK:
+		return 5U;
+	case ID_DAP_TRANSFER_CONFIGURE:
+	case ID_DAP_WRITE_ABORT:
+		return 6U;
+	case ID_DAP_SWJ_PINS:
+		return 7U;
+	case ID_DAP_SWJ_SEQUENCE:
+		/* 0 stands for 256 bits */
+		return 2U + (request[1] == 0U ? 32U : DIV_ROUND_UP(request[1], 8U));
+	case ID_DAP_SWDP_SEQUENCE:
+		len = 2U;
+		for (uint8_t i = 0U; i < request[1]; i++) {
+			info = request[len++];
+			if ((info & BIT(7)) == 0U) {
+				/* 0 stands for 64 cycles */
+				info &= BIT_MASK(6);
+				len += info == 0U ? 8U : DIV_ROUND_UP(info, 8U);
+			}
+		}
+
+		return len;
+	case ID_DAP_TRANSFER:
+		len = 3U;
+		for (uint8_t i = 0U; i < request[2]; i++) {
+			info = request[len++];
+			if ((info & SWDP_REQUEST_RnW) == 0U ||
+			    (info & DAP_TRANSFER_MATCH_VALUE) != 0U) {
+				len += sizeof(uint32_t);
+			}
+		}
+
+		return len;
+	case ID_DAP_TRANSFER_BLOCK:
+		len = 5U;
+		if ((request[4] & SWDP_REQUEST_RnW) == 0U) {
+			len += sys_get_le16(&request[2]) * sizeof(uint32_t);
+		}
+
+		return len;
+	default:
+		return 1U;
+	}
+}
+
 /*
  * Execute DAP command (process request and prepare response)
  *   request:  pointer to request data
@@ -1003,11 +1062,11 @@ uint32_t dap_link_execute_cmd(struct dap_link_context *const dap_link_ctx,
 		response[0] = count;
 		response += sizeof(count);
 		retval = sizeof(count) + 1U;
-		LOG_WRN("(untested) ID DAP EXECUTE_COMMANDS count %u", count);
+		LOG_DBG("execute commands count %u", count);
 		while (count--) {
 			n = dap_process_cmd(dap_link_ctx, request, response);
 			retval += n;
-			request += n;
+			request += dap_request_len(request);
 			response += n;
 		}
 		return retval;
