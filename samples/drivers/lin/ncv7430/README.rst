@@ -51,6 +51,25 @@ The sample can be built and executed for the EK-RA8M1 as follows:
    :shield: mikroe_lin_click
    :compact:
 
+Building and Running for SAM L21 Xplained Pro
+=============================================
+
+Connect a :ref:`mikroe_lin_click_shield` to the EXT2 header of the :zephyr:board:`saml21_xpro` board. The
+board overlay of the sample describes the transceiver, so the shield is not passed to the build:
+
+- PA18 (TXD, EXT2 pin 14) <--> LIN Click transceiver TxD input
+- PA19 (RXD, EXT2 pin 13) <--> LIN Click transceiver RxD output
+- PA17 (EXT2 pin 15) <-------> EN mikroe LIN Click
+- PB12 (EXT2 pin 7) <--------> WK mikroe LIN Click
+- GND (EXT2 pin 19) <--------> GND mikroe LIN Click
+- VCC (EXT2 pin 20) <--------> 3V3 mikroe LIN Click
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/drivers/lin/ncv7430
+   :board: saml21_xpro
+   :goals: build flash
+   :compact:
+
 Observe the LED color changes on the NCV7430 evaluation board as the application cycles through
 the predefined colors.
 

@@ -1,0 +1,29 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	aliases {
+		lin0 = &sercom1;
+	};
+
+	/* TLE7259-3GE on a MikroElektronika LIN Click wired to EXT2 */
+	transceiver0: lin-phy0 {
+		compatible = "lin-transceiver-gpio";
+		enable-gpios = <&porta 17 GPIO_ACTIVE_HIGH>;
+		wakeup-gpios = <&portb 12 GPIO_ACTIVE_HIGH>;
+		min-bitrate = <2400>;
+		max-bitrate = <20000>;
+		startup-delay-us = <165>;
+		#phy-cells = <0>;
+	};
+};
+
+&sercom1 {
+	compatible = "atmel,sam0-lin";
+	/delete-property/ current-speed;
+	/* TXD is on PA18, SERCOM1 pad 2 */
+	txpo = <1>;
+	phys = <&transceiver0>;
+};

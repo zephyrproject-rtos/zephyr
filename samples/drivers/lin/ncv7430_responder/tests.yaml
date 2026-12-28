@@ -5,6 +5,7 @@ tests:
     tags: lin
     platform_allow:
       - ek_ra8m1/r7fa8m1ahecbd
+      - saml21_xpro
     integration_platforms:
       - ek_ra8m1/r7fa8m1ahecbd
     build_only: true
