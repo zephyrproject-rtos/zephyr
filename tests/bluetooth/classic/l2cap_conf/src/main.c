@@ -963,3 +963,99 @@ static ZTEST(l2cap_br_conf, test_disconnect_acceptor_security_pending)
 	/* The security procedure the Connection Request started is not for the other cases */
 	acl_disconnect();
 }
+
+/* The peer asks for a channel to a server that needs security first. The Host accepts the
+ * channel and answers that the connection is pending, as the link is not encrypted yet.
+ * Returns the server, which the caller unregisters.
+ */
+static struct bt_l2cap_server *acceptor_pending(uint16_t scid)
+{
+	static struct bt_l2cap_server server = {
+		.psm = SERVER_PSM,
+		.sec_level = BT_SECURITY_L2,
+		.accept = server_accept,
+	};
+	struct net_buf *buf;
+
+	zassert_ok(bt_l2cap_br_server_register(&server));
+
+	buf = sig_cmd(BT_L2CAP_CONN_REQ, PEER_IDENT);
+	net_buf_add_le16(buf, SERVER_PSM);
+	net_buf_add_le16(buf, scid);
+	recv_sig(buf);
+
+	zassert_equal(tx_sig(BT_L2CAP_CONN_RSP), PEER_IDENT);
+	zassert_equal(acceptor.state, BT_L2CAP_CONNECTING);
+
+	return &server;
+}
+
+/* An accepted channel that waits for security has not sent a request, so an
+ * L2CAP_CONNECTION_RSP and an L2CAP_CONFIGURATION_RSP for it are ignored (Core v7.0 Vol 3
+ * Part A 6.1.3, Table 6.3). The channel keeps waiting for security and is configured with the
+ * Source CID of the request once the link is encrypted.
+ */
+static ZTEST(l2cap_br_conf, test_rsp_acceptor_security_pending)
+{
+	struct bt_l2cap_server *server;
+	struct net_buf *buf;
+
+	server = acceptor_pending(PEER_CID + 16U);
+
+	recv_sig(conn_rsp(PEER_IDENT, &acceptor, PEER_CID + 17U));
+	tx_none();
+
+	buf = sig_cmd(BT_L2CAP_CONF_RSP, PEER_IDENT);
+	net_buf_add_le16(buf, acceptor.rx.cid);
+	net_buf_add_le16(buf, 0U);
+	net_buf_add_le16(buf, BT_L2CAP_CONF_REJECT);
+	recv_sig(buf);
+	tx_none();
+
+	zexpect_equal(acceptor.state, BT_L2CAP_CONNECTING);
+
+	deliver_encrypt_change();
+
+	zexpect_equal(tx_sig(BT_L2CAP_CONN_RSP), PEER_IDENT);
+	(void)tx_sig(BT_L2CAP_CONF_REQ);
+	zexpect_equal(acceptor.state, BT_L2CAP_CONFIG);
+	zexpect_equal(acceptor.tx.cid, PEER_CID + 16U);
+
+	zassert_ok(bt_l2cap_br_server_unregister(server));
+
+	/* The other cases need an unencrypted link without channels */
+	acl_disconnect();
+}
+
+/* A channel object keeps no identifier from its previous connection. While the channel waits
+ * for security before it sends its L2CAP_CONNECTION_REQ, an L2CAP_CONNECTION_RSP with the
+ * identifier of the earlier request is ignored, and the request is sent once the link is
+ * encrypted.
+ */
+static ZTEST(l2cap_br_conf, test_conn_rsp_ident_of_previous_connection)
+{
+	static struct bt_l2cap_br_chan chan;
+	uint8_t ident;
+
+	/* A repeated run must not start with the level that the previous run set */
+	chan.required_sec_level = BT_SECURITY_L0;
+	ident = chan_connecting(&chan);
+
+	/* The channel is released with its request unanswered, and connects again on a new ACL */
+	acl_disconnect();
+	acl_connect();
+
+	chan.required_sec_level = BT_SECURITY_L2;
+	zassert_ok(bt_l2cap_chan_connect(conn, &chan.chan, SDP_PSM));
+	tx_none();
+
+	recv_sig(conn_rsp(ident, &chan, PEER_CID + 18U));
+	tx_none();
+	zexpect_equal(chan.state, BT_L2CAP_CONNECTING);
+
+	deliver_encrypt_change();
+	(void)tx_sig(BT_L2CAP_CONN_REQ);
+
+	/* The other cases need an unencrypted link without channels */
+	acl_disconnect();
+}
