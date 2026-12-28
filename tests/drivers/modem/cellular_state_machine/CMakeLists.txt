@@ -38,4 +38,5 @@ else()
     src/suspend.c
     src/unsolicited.c
   )
+  target_sources_ifdef(CONFIG_MODEM_AT_USER_PIPE app PRIVATE src/at_user_pipe.c)
 endif()

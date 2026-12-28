@@ -42,6 +42,7 @@ struct test_pipe {
 	uint8_t rx_buf[512];
 	enum test_backend_pipe_id id;
 	bool open;
+	bool open_hold;
 	char line[128];
 	size_t line_len;
 };
@@ -182,6 +183,11 @@ static int test_pipe_open(void *data)
 {
 	struct test_pipe *tpipe = data;
 
+	/* Opening continues in the background until test_backend_pipe_open_finish() */
+	if (tpipe->open_hold) {
+		return 0;
+	}
+
 	tpipe->open = true;
 	modem_pipe_notify_opened(&tpipe->pipe);
 	return 0;
@@ -248,6 +254,12 @@ void test_backend_reset(const struct device *modem)
 	active_backend->dlci2_pipe.open = false;
 	active_backend->user3_pipe.open = false;
 	active_backend->user4_pipe.open = false;
+
+	active_backend->uart_pipe.open_hold = false;
+	active_backend->dlci1_pipe.open_hold = false;
+	active_backend->dlci2_pipe.open_hold = false;
+	active_backend->user3_pipe.open_hold = false;
+	active_backend->user4_pipe.open_hold = false;
 
 	active_backend->uart_pipe.line_len = 0;
 	active_backend->dlci1_pipe.line_len = 0;
@@ -382,6 +394,20 @@ void test_backend_respond(enum test_backend_pipe_id pipe, const char *response)
 bool test_backend_pipe_is_open(enum test_backend_pipe_id pipe)
 {
 	return test_backend_pipe(pipe)->open;
+}
+
+void test_backend_pipe_open_hold(enum test_backend_pipe_id pipe, bool hold)
+{
+	test_backend_pipe(pipe)->open_hold = hold;
+}
+
+void test_backend_pipe_open_finish(enum test_backend_pipe_id pipe)
+{
+	struct test_pipe *tpipe = test_backend_pipe(pipe);
+
+	tpipe->open_hold = false;
+	tpipe->open = true;
+	modem_pipe_notify_opened(&tpipe->pipe);
 }
 
 bool test_backend_wait_for_read(enum test_backend_pipe_id pipe, k_timeout_t timeout)

@@ -105,4 +105,12 @@ void test_backend_cmux_power_save(void);
 /* Whether the driver has @p pipe open. */
 bool test_backend_pipe_is_open(enum test_backend_pipe_id pipe);
 
+/* Leave openings of @p pipe pending until test_backend_pipe_open_finish(). */
+void test_backend_pipe_open_hold(enum test_backend_pipe_id pipe, bool hold);
+
+/* Complete the pending opening of @p pipe, even after a close was requested, as a CMUX DLCI
+ * whose open keeps being retried does.
+ */
+void test_backend_pipe_open_finish(enum test_backend_pipe_id pipe);
+
 #endif /* TEST_BACKEND_H_ */
