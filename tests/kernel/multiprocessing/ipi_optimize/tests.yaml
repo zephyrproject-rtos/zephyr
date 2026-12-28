@@ -5,6 +5,16 @@ tests:
       - smp
     filter: (CONFIG_MP_MAX_NUM_CPUS > 1)
 
+  kernel.ipi_optimize.smp_no_optimize:
+    tags:
+      - kernel
+      - smp
+    extra_configs:
+      - CONFIG_IPI_OPTIMIZE=n
+    filter: >-
+      (CONFIG_MP_MAX_NUM_CPUS > 2) and
+      CONFIG_ARCH_HAS_DIRECTED_IPIS
+
   kernel.ipi_optimize.smp_idle:
     tags:
       - kernel

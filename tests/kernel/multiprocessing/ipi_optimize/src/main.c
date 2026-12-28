@@ -708,6 +708,10 @@ ZTEST(ipi, test_ipi_low_thread_wake_sends_none)
 	int priority;
 	unsigned int i;
 
+	if (!IS_ENABLED(CONFIG_IPI_OPTIMIZE)) {
+		ztest_test_skip();
+	}
+
 	priority = k_thread_priority_get(k_current_get());
 	atomic_clear(&busy_started);
 
@@ -899,6 +903,117 @@ ZTEST(ipi, test_ipi_priority_set_lower_sends)
 	zassert_true(set[id] == 0, "Current CPU got %u IPI(s).\n", set[id]);
 }
 
+static atomic_t halt_isr_done;
+static atomic_t halt_isr_cpu;
+static atomic_t halt_target_cpu;
+
+static void remote_halt_timer_cb(struct k_timer *timer)
+{
+	unsigned int isr_cpu = _current_cpu->id;
+	unsigned int target_cpu = CONFIG_MP_MAX_NUM_CPUS;
+	unsigned int target_idx = NUM_THREADS;
+
+	ARG_UNUSED(timer);
+
+	for (unsigned int i = 0; i < CONFIG_MP_MAX_NUM_CPUS; i++) {
+		if (i == isr_cpu) {
+			continue;
+		}
+		for (unsigned int t = 0; t < NUM_THREADS; t++) {
+			if (_kernel.cpus[i].current == &thread[t]) {
+				target_cpu = i;
+				target_idx = t;
+				break;
+			}
+		}
+		if (target_idx < NUM_THREADS) {
+			break;
+		}
+	}
+
+	if (target_idx < NUM_THREADS) {
+		atomic_set(&halt_isr_cpu, (atomic_val_t)isr_cpu);
+		atomic_set(&halt_target_cpu, (atomic_val_t)target_cpu);
+		clear_ipi_counts();
+		k_thread_abort(&thread[target_idx]);
+	}
+
+	atomic_set(&halt_isr_done, 1);
+}
+
+/**
+ * @brief Verify that halting a remote executing thread directs its IPI.
+ *
+ * @ingroup kernel_smp_tests
+ *
+ * @details
+ * Aborting a thread currently executing on another CPU from ISR context
+ * invokes z_smp_halt_remote() without putting the caller on a wait queue
+ * (avoiding an unrelated thread wakeup broadcast when CONFIG_IPI_OPTIMIZE
+ * is disabled). Where directed IPIs are supported, only the CPU executing
+ * that thread should be interrupted.
+ *
+ * @see k_thread_abort()
+ */
+ZTEST(ipi, test_ipi_remote_halt_sends)
+{
+	static struct k_timer halt_timer;
+	uint32_t set[CONFIG_MP_MAX_NUM_CPUS];
+	uint32_t isr_cpu;
+	uint32_t target_cpu;
+	uint32_t expected_mask;
+	int priority;
+	unsigned int i;
+
+	priority = k_thread_priority_get(k_current_get());
+
+	(void)busy_threads_create(priority - 1);
+
+	atomic_set(&halt_isr_done, 0);
+	atomic_set(&halt_isr_cpu, CPU_UNSET);
+	atomic_set(&halt_target_cpu, CPU_UNSET);
+
+	k_timer_init(&halt_timer, remote_halt_timer_cb, NULL);
+	k_timer_start(&halt_timer, K_TICKS(1), K_NO_WAIT);
+
+	zassert_true(WAIT_FOR(atomic_get(&halt_isr_done) != 0,
+			      WAIT_FOR_IPIS_US, k_busy_wait(10)),
+		     "Timed out waiting for remote halt ISR.\n");
+
+	isr_cpu = (uint32_t)atomic_get(&halt_isr_cpu);
+	target_cpu = (uint32_t)atomic_get(&halt_target_cpu);
+	zassert_true(target_cpu < CONFIG_MP_MAX_NUM_CPUS,
+		     "No remote busy thread found to abort.\n");
+
+	k_busy_wait(IPI_POST_SETTLE_US);
+	get_ipi_counts(set, CONFIG_MP_MAX_NUM_CPUS);
+
+	expected_mask = IPI_ALL_CPUS_MASK ^ BIT(isr_cpu);
+#ifdef CONFIG_ARCH_HAS_DIRECTED_IPIS
+	expected_mask = BIT(target_cpu);
+#endif
+
+	for (i = 0; i < CONFIG_MP_MAX_NUM_CPUS; i++) {
+		if (i == isr_cpu) {
+			continue;
+		}
+
+#ifdef CONFIG_ARCH_HAS_DIRECTED_IPIS
+		if ((expected_mask & BIT(i)) != 0U) {
+			zassert_true(set[i] == 1U, "CPU%u got %u IPIs.\n",
+				     i, set[i]);
+		} else {
+			zassert_true(set[i] == 0U, "CPU%u got %u IPI(s).\n",
+				     i, set[i]);
+		}
+#else
+		zassert_true(set[i] == 1U, "CPU%u got %u IPIs", i, set[i]);
+#endif
+	}
+
+	zassert_true(set[isr_cpu] == 0U, "ISR CPU got %u IPI(s).\n", set[isr_cpu]);
+}
+
 /**
  * @brief Verify that no IPIs are sent to CPUs running cooperative threads.
  *
@@ -930,6 +1045,10 @@ ZTEST(ipi, test_ipi_coop_cpus_receive_none)
 	uint32_t  id;
 	int priority;
 	unsigned int i;
+
+	if (!IS_ENABLED(CONFIG_IPI_OPTIMIZE)) {
+		ztest_test_skip();
+	}
 
 	priority = k_thread_priority_get(k_current_get());
 	atomic_clear(&busy_started);
