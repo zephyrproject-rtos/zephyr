@@ -601,6 +601,11 @@ Display
      * - ``PANEL_PIXEL_FORMAT_NV12``
        - ``"nv12"``
 
+* The :dtcompatible:`st,stm32-ltdc`, :dtcompatible:`nxp,imx-elcdif`,
+  :dtcompatible:`espressif,esp-dsi-display` and :dtcompatible:`renesas,ra-glcdc` drivers now return
+  ``-ENOTSUP`` instead of ``-ENOSYS`` from blanking and brightness calls when there is no panel or
+  backlight to drive. Applications ignoring ``-ENOSYS`` from them must ignore ``-ENOTSUP`` too.
+
 DMA
 ===
 
