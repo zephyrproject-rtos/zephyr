@@ -579,12 +579,29 @@ static void before(void *fixture)
 	close_count = 0U;
 }
 
+static void connected_disable(struct bt_conn *conn, uint8_t err)
+{
+	ARGS_UNUSED(conn, err);
+
+	zexpect_ok(bt_disable(), "Bluetooth disable failed");
+}
+
+static struct bt_conn_cb disable_callbacks = {
+	.connected = connected_disable,
+};
+
 /* A test can fail while disable_thread is still in bt_disable(). Stop the
  * thread in that case, so that it does not run during the tests that follow.
+ * For the same reason, unregister the callbacks that call bt_disable().
  */
 static void bt_disable_after(void *fixture)
 {
 	ARG_UNUSED(fixture);
+
+	if (IS_ENABLED(CONFIG_BT_CONN_DYNAMIC_CALLBACKS)) {
+		/* Fails after the tests that have not registered them */
+		(void)bt_conn_cb_unregister(&disable_callbacks);
+	}
 
 	/* k_thread_abort() is called only for a thread that was created. On
 	 * native_sim it crashes for a thread that was never created, as it reads
@@ -862,6 +879,7 @@ ZTEST_SUITE(bt_send_blocks, NULL, NULL, NULL, NULL, NULL);
 static K_SEM_DEFINE(connected_sem, 0, 1);
 static K_SEM_DEFINE(disconnected_sem, 0, 1);
 static unsigned int disconnected_count;
+static uint8_t disconnected_reason;
 static struct bt_conn *test_conn;
 
 static void connected(struct bt_conn *conn, uint8_t err)
@@ -875,9 +893,9 @@ static void connected(struct bt_conn *conn, uint8_t err)
 static void disconnected(struct bt_conn *conn, uint8_t reason)
 {
 	ARG_UNUSED(conn);
-	ARG_UNUSED(reason);
 
 	disconnected_count++;
+	disconnected_reason = reason;
 	k_sem_give(&disconnected_sem);
 }
 
@@ -1199,6 +1217,70 @@ static ZTEST(bt_disable, test_param_update_during_disable)
 		      conn_update_count);
 	expect_conn_released();
 }
+
+static void peer_disconnects(void)
+{
+	struct bt_hci_evt_disconn_complete *evt;
+	struct net_buf *buf;
+
+	buf = bt_buf_get_evt(BT_HCI_EVT_DISCONN_COMPLETE, false, K_FOREVER);
+	evt_create(buf, BT_HCI_EVT_DISCONN_COMPLETE, sizeof(*evt));
+	evt = net_buf_add(buf, sizeof(*evt));
+	evt->status = BT_HCI_ERR_SUCCESS;
+	evt->handle = sys_cpu_to_le16(TEST_CONN_HANDLE);
+	evt->reason = BT_HCI_ERR_REMOTE_USER_TERM_CONN;
+	bt_hci_recv(DEVICE_DT_GET(DT_DRV_INST(0)), buf);
+}
+
+/* A connection that bt_disable() ends has an error as the reason. One that the
+ * peer has ended keeps the reason of the peer, also when bt_disable() discards
+ * the event before the Host has handled all of it.
+ */
+static ZTEST(bt_disable, test_disconnect_reason)
+{
+	if (IS_ENABLED(CONFIG_TEST_DRIVER_NO_CLOSE)) {
+		ztest_test_skip();
+	}
+
+	k_sem_reset(&disconnected_sem);
+	connect_as_peripheral();
+	zassert_ok(bt_disable(), "Bluetooth disable failed");
+	zassert_ok(k_sem_take(&disconnected_sem, DISABLE_TIMEOUT), "No disconnection");
+	bt_conn_drop(&test_conn);
+	zexpect_equal(disconnected_reason, BT_HCI_ERR_UNSPECIFIED, "Reason 0x%02x",
+		      disconnected_reason);
+
+	zassert_ok(bt_enable(NULL), "Bluetooth init after a disable failed");
+	connect_as_peripheral();
+	peer_disconnects();
+	zassert_ok(bt_disable(), "Bluetooth disable failed");
+	zassert_ok(k_sem_take(&disconnected_sem, DISABLE_TIMEOUT), "No disconnection");
+	bt_conn_drop(&test_conn);
+	zexpect_equal(disconnected_reason, BT_HCI_ERR_REMOTE_USER_TERM_CONN, "Reason 0x%02x",
+		      disconnected_reason);
+}
+
+#if defined(CONFIG_BT_CONN_DYNAMIC_CALLBACKS)
+/* When the first connected callback calls bt_disable(), the next one must still
+ * be told that the connection was established: connected() checks that.
+ */
+static ZTEST(bt_disable, test_disable_in_connected)
+{
+	if (IS_ENABLED(CONFIG_TEST_DRIVER_NO_CLOSE)) {
+		ztest_test_skip();
+	}
+
+	k_sem_reset(&disconnected_sem);
+
+	/* Registered callbacks are called before those of BT_CONN_CB_DEFINE().
+	 * bt_disable_after() unregisters them.
+	 */
+	zassert_ok(bt_conn_cb_register(&disable_callbacks), "Registering the callbacks failed");
+	connect_as_peripheral();
+	bt_conn_drop(&test_conn);
+	zassert_ok(k_sem_take(&disconnected_sem, DISABLE_TIMEOUT), "No disconnection");
+}
+#endif /* CONFIG_BT_CONN_DYNAMIC_CALLBACKS */
 
 static K_SEM_DEFINE(syswq_release, 0, 1);
 
