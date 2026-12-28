@@ -5677,6 +5677,7 @@ static void l2cap_br_conn_rsp(struct bt_l2cap_br *l2cap, uint8_t ident, struct n
 	bt_l2cap_chan_state_t state = BT_L2CAP_DISCONNECTED;
 	bool matched = false;
 	bool dcid_valid = false;
+	bool accepted = false;
 
 	if (buf->len < sizeof(*rsp)) {
 		LOG_ERR("Too small L2CAP conn rsp packet size");
@@ -5703,7 +5704,14 @@ static void l2cap_br_conn_rsp(struct bt_l2cap_br *l2cap, uint8_t ident, struct n
 
 	br_chan = BR_CHAN(chan);
 	state = br_chan->state;
-	if ((br_chan->ident != ident) || atomic_test_bit(br_chan->flags, L2CAP_FLAG_CONN_CLOSE)) {
+
+	/* A channel that this side accepted has not sent an L2CAP_CONNECTION_REQ, so
+	 * an L2CAP_CONNECTION_RSP for it is ignored (Core v7.0 Vol 3 Part A 6.1,
+	 * Tables 6.3, 6.7 and 6.8)
+	 */
+	accepted = atomic_test_bit(br_chan->flags, L2CAP_FLAG_CONN_ACCEPTOR);
+	if (accepted || (br_chan->ident != ident) ||
+	    atomic_test_bit(br_chan->flags, L2CAP_FLAG_CONN_CLOSE)) {
 		goto unlock;
 	}
 
@@ -5745,6 +5753,11 @@ unlock:
 
 	if (chan == NULL) {
 		LOG_ERR("No scid 0x%04x channel found", scid);
+		return;
+	}
+
+	if (accepted) {
+		LOG_WRN("Connection Response for accepted chan %p", chan);
 		return;
 	}
 
