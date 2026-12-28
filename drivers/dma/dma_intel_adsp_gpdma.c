@@ -169,13 +169,40 @@ static int intel_adsp_gpdma_config(const struct device *dev, uint32_t channel,
 	return res;
 }
 
+/* Channel has been started and not yet stopped (or completed). Software state
+ * is used so the check does not touch hardware that may be powered off.
+ */
+static inline bool intel_adsp_gpdma_is_running(const struct device *dev, uint32_t channel)
+{
+	struct intel_adsp_gpdma_data *const gpdma_data = dev->data;
+	enum dw_dma_state state = gpdma_data->dw_data.chan[channel].state;
+
+	return state == DW_DMA_ACTIVE || state == DW_DMA_SUSPENDED;
+}
+
 static int intel_adsp_gpdma_start(const struct device *dev, uint32_t channel)
 {
 	int ret = 0;
 #if CONFIG_PM_DEVICE && CONFIG_SOC_SERIES_INTEL_ADSP_ACE
 	bool first_use = false;
 	enum pm_device_state state;
+#endif
 
+	if (channel >= DW_CHAN_COUNT) {
+		return -EINVAL;
+	}
+
+	/* dw_dma_config() refuses to reconfigure a running channel, so a repeated
+	 * start can only be for the current configuration. Keep dw_dma_start()
+	 * semantics and return success, but do not touch the LLP registers of an
+	 * in-flight transfer.
+	 */
+	if (intel_adsp_gpdma_is_running(dev, channel)) {
+		LOG_WRN("%s: channel %u already started", dev->name, channel);
+		return 0;
+	}
+
+#if CONFIG_PM_DEVICE && CONFIG_SOC_SERIES_INTEL_ADSP_ACE
 	/* We need to power-up device before using it. So in case of a GPDMA, we need to check if
 	 * the current instance is already active, and if not, we let the power manager know that
 	 * we want to use it.
@@ -212,8 +239,18 @@ static int intel_adsp_gpdma_start(const struct device *dev, uint32_t channel)
 
 static int intel_adsp_gpdma_stop(const struct device *dev, uint32_t channel)
 {
-	int ret = dw_dma_stop(dev, channel);
+	int ret;
 
+	if (channel >= DW_CHAN_COUNT) {
+		return -EINVAL;
+	}
+
+	if (!intel_adsp_gpdma_is_running(dev, channel)) {
+		LOG_DBG("%s: channel %u already stopped", dev->name, channel);
+		return 0;
+	}
+
+	ret = dw_dma_stop(dev, channel);
 	if (ret == 0) {
 		intel_adsp_gpdma_llp_disable(dev, channel);
 	}
