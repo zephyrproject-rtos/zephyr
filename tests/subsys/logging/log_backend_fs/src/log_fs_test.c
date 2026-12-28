@@ -17,6 +17,7 @@
 #include <zephyr/fs/fs.h>
 #include <zephyr/fff.h>
 #include <zephyr/logging/log_backend.h>
+#include <zephyr/logging/log_backend_fs.h>
 
 #define DT_DRV_COMPAT zephyr_fstab_littlefs
 #define TEST_AUTOMOUNT DT_PROP(DT_DRV_INST(0), automount)
@@ -242,6 +243,68 @@ ZTEST(test_log_backend_fs, test_log_fs_files_max)
 		      CONFIG_LOG_BACKEND_FS_FILES_LIMIT, file_ctr);
 	/*expected files: log.0001, log.0002, log.0003, log.0004 */
 	zassert_equal(test_mask, 0b11110, "Unexpected file numeration");
+}
+
+static const uint8_t test_header[] = "Custom header";
+
+static size_t test_header_write(const struct log_output *output, uint8_t *buf, size_t size)
+{
+	ARG_UNUSED(output);
+
+	if (size < sizeof(test_header)) {
+		return 0;
+	}
+
+	memcpy(buf, test_header, sizeof(test_header));
+	return sizeof(test_header);
+}
+
+ZTEST(test_log_backend_fs, test_log_fs_file_header)
+{
+	static char fname[MAX_PATH_LEN];
+	struct fs_file_t file;
+	uint8_t to_log[] = "Text Log";
+	uint8_t log_read[CONFIG_LOG_BACKEND_FS_FILE_SIZE];
+	ssize_t bytes_read;
+	int rc;
+	int i;
+
+	fs_file_t_init(&file);
+	log_backend_fs_header_set(test_header_write);
+
+	/* Appending to an existing file must not write a header. */
+	rc = write_log_to_file(to_log, sizeof(to_log), NULL);
+	ARG_UNUSED(rc);
+
+	sprintf(fname, "%s/%s0004", CONFIG_LOG_BACKEND_FS_DIR, log_prefix);
+	zassert_equal(fs_open(&file, fname, FS_O_READ), 0, "Can not open log file.");
+	bytes_read = fs_read(&file, log_read, sizeof(to_log));
+	zassert_equal(bytes_read, sizeof(to_log), "Can not read log file.");
+	zassert_mem_equal(log_read, to_log, sizeof(to_log));
+	zassert_equal(fs_close(&file), 0, "Can not close log file.");
+
+	/* Force a new file and check that it starts with the header. */
+	for (i = 0; i < CONFIG_LOG_BACKEND_FS_FILE_SIZE / sizeof(to_log) + 2; i++) {
+		rc = write_log_to_file(to_log, sizeof(to_log), NULL);
+		ARG_UNUSED(rc);
+	}
+	backend->api->notify(backend, LOG_BACKEND_EVT_PROCESS_THREAD_DONE, NULL);
+
+	sprintf(fname, "%s/%s0005", CONFIG_LOG_BACKEND_FS_DIR, log_prefix);
+	zassert_equal(fs_open(&file, fname, FS_O_READ), 0, "Can not open log file.");
+	bytes_read = fs_read(&file, log_read, sizeof(log_read));
+	zassert_true(bytes_read >= (ssize_t)(sizeof(test_header) + sizeof(to_log)),
+		     "Can not read log file.");
+	zassert_mem_equal(log_read, test_header, sizeof(test_header));
+	zassert_equal(((size_t)bytes_read - sizeof(test_header)) % sizeof(to_log), 0,
+		      "Unexpected log file layout.");
+
+	for (size_t offset = sizeof(test_header); offset + sizeof(to_log) <= (size_t)bytes_read;
+	     offset += sizeof(to_log)) {
+		zassert_mem_equal(&log_read[offset], to_log, sizeof(to_log));
+	}
+
+	zassert_equal(fs_close(&file), 0, "Can not close log file.");
 }
 
 static const struct log_backend *backend_find(char const *name)

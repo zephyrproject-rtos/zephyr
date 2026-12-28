@@ -190,6 +190,11 @@ Libraries / Subsystems
     console, semihosting, the IPM console sender, WCH SDI, whisper and the
     Bluetooth monitor, is now LF-only, matching ``printk()``.
 
+* Logging
+
+  * The file system backend can write an application-defined header at the
+    start of each new log file with :c:func:`log_backend_fs_header_set`.
+
 * LoRaWAN
 
   * The native backend now supports the KR920, AS923, US915, RU864 and AU915

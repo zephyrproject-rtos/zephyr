@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <zephyr/logging/log_backend.h>
+#include <zephyr/logging/log_backend_fs.h>
 #include <zephyr/logging/log_output_dict.h>
 #include <zephyr/logging/log_backend_std.h>
 #include <assert.h>
@@ -30,6 +31,7 @@ static int file_ctr, newest, oldest;
 
 static int allocate_new_file(struct fs_file_t *file);
 static int del_oldest_log(void);
+static int write_file_header(struct fs_file_t *file);
 static int get_log_file_id(struct fs_dirent *ent);
 static uint32_t log_format_current = CONFIG_LOG_BACKEND_FS_OUTPUT_DEFAULT;
 
@@ -345,6 +347,12 @@ static int allocate_new_file(struct fs_file_t *file)
 			 * a new one or delete old ones at this point.
 			 */
 			if (file_ctr == 0) {
+				rc = write_file_header(file);
+				if (rc < 0) {
+					fs_close(file);
+					fs_unlink(fname);
+					goto out;
+				}
 				++file_ctr;
 			}
 			backend_state = BACKEND_FS_OK;
@@ -400,6 +408,12 @@ static int allocate_new_file(struct fs_file_t *file)
 	if (rc < 0) {
 		goto out;
 	}
+	rc = write_file_header(file);
+	if (rc < 0) {
+		fs_close(file);
+		fs_unlink(fname);
+		goto out;
+	}
 	++file_ctr;
 	newest = curr_file_num;
 
@@ -439,6 +453,40 @@ BUILD_ASSERT(!IS_ENABLED(CONFIG_LOG_MODE_IMMEDIATE),
 
 static uint8_t __aligned(4) buf[MAX_FLASH_WRITE_SIZE];
 LOG_OUTPUT_DEFINE(log_output, write_log_to_file, buf, MAX_FLASH_WRITE_SIZE);
+
+static log_backend_fs_header_t header_func;
+
+void log_backend_fs_header_set(log_backend_fs_header_t header)
+{
+	header_func = header;
+}
+
+static int write_file_header(struct fs_file_t *file)
+{
+	static uint8_t __aligned(4) header_buf[MAX_FLASH_WRITE_SIZE];
+	size_t length;
+	ssize_t rc;
+
+	if (header_func == NULL) {
+		return 0;
+	}
+
+	length = header_func(&log_output, header_buf, sizeof(header_buf));
+	if (length == 0U) {
+		return 0;
+	}
+
+	if (length > sizeof(header_buf)) {
+		return -EINVAL;
+	}
+
+	rc = fs_write(file, header_buf, length);
+	if (rc < 0) {
+		return rc;
+	}
+
+	return (size_t)rc == length ? 0 : -EIO;
+}
 
 static void log_backend_fs_init(const struct log_backend *const backend)
 {
