@@ -579,10 +579,7 @@ int bt_sdp_register_service(struct bt_sdp_record *service);
  *
  *  Remove a previously registered Service Record from the SDP database.
  *  The function checks for active SDP L2CAP channels and returns -EBUSY
- *  if any exist. A residual race window remains between the check and
- *  the actual removal; the caller is responsible for ensuring no new SDP
- *  connections are established during this call (e.g., by disconnecting
- *  BR/EDR links or disabling connectable mode beforehand).
+ *  if any exist.
  *
  *  @param service Service record to unregister.
  *

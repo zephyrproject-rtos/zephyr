@@ -1787,15 +1787,22 @@ void bt_sdp_init(void)
 int bt_sdp_register_service(struct bt_sdp_record *service)
 {
 	uint8_t index = 0;
+	int err = 0;
 
 	if (!service) {
 		LOG_ERR("No service record specified");
 		return 0;
 	}
 
+	/* The SDP database is also changed by the BT RX workqueue when GATT
+	 * over BR/EDR rebuilds its records.
+	 */
+	bt_dev_lock();
+
 	if (sys_slist_find(&sdp_db, &service->node, NULL)) {
 		LOG_ERR("Service already registered");
-		return -EEXIST;
+		err = -EEXIST;
+		goto unlock;
 	}
 
 	if (!sys_slist_is_empty(&sdp_db)) {
@@ -1806,7 +1813,8 @@ int bt_sdp_register_service(struct bt_sdp_record *service)
 
 		if (last->index > index) {
 			LOG_ERR("Registered record is full");
-			return -EOVERFLOW;
+			err = -EOVERFLOW;
+			goto unlock;
 		}
 	}
 
@@ -1818,30 +1826,42 @@ int bt_sdp_register_service(struct bt_sdp_record *service)
 
 	LOG_DBG("Service registered at %u", service->handle);
 
-	return 0;
+unlock:
+	bt_dev_unlock();
+
+	return err;
 }
 
 int bt_sdp_unregister_service(struct bt_sdp_record *service)
 {
+	int err = 0;
+
 	if (service == NULL) {
 		return -EINVAL;
 	}
+
+	bt_dev_lock();
 
 	ARRAY_FOR_EACH(bt_sdp_pool, i) {
 		if (bt_sdp_pool[i].chan.chan.conn != NULL) {
 			LOG_WRN("Active SDP channel exists on conn %p",
 				(void *)bt_sdp_pool[i].chan.chan.conn);
-			return -EBUSY;
+			err = -EBUSY;
+			goto unlock;
 		}
 	}
 
 	if (!sys_slist_find_and_remove(&sdp_db, &service->node)) {
-		return -ENOENT;
+		err = -ENOENT;
+		goto unlock;
 	}
 
 	LOG_DBG("Service unregistered at %u", service->handle);
 
-	return 0;
+unlock:
+	bt_dev_unlock();
+
+	return err;
 }
 
 static void sdp_client_req_cleanup(struct bt_sdp_client *session)
