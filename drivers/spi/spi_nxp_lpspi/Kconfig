@@ -38,6 +38,17 @@ config SPI_NXP_LPSPI_DMA
 	  immediately with CPU, so there could be more latency between
 	  the point of requesting a transfer and when it actually starts.
 
+config SPI_NXP_LPSPI_DMA_SHORT_WRITE_US
+	int "Longest write to send without DMA, in microseconds"
+	default 10
+	range 0 100
+	depends on SPI_NXP_LPSPI_DMA
+	help
+	  For a few bytes, setting up the DMA takes longer than the transfer.
+	  A synchronous write that fits in the TX FIFO and takes at most this
+	  long on the bus is sent by the CPU, which waits for its end.
+	  Set to 0 to always use the DMA.
+
 config SPI_NXP_LPSPI_CPU
 	bool "NXP LPSPI CPU-based driver"
 	default y
