@@ -5,6 +5,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/*
+ * With device runtime PM enabled, the caller owns the reference for polling
+ * I/O. Acquire it with a successful pm_device_runtime_get() before calling
+ * uart_poll_in() or uart_poll_out() and hold it for the entire session.
+ * Release it with pm_device_runtime_put() once polling has ended and any
+ * pending TX has finished on the wire.
+ */
+
 #define DT_DRV_COMPAT nxp_lpuart
 
 #define LPUART_ASYNC_ENABLE \
