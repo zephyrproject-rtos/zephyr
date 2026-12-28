@@ -1059,6 +1059,8 @@ static void test_main_discover_retry(void)
 
 	WAIT_FOR_FLAG(flag_discovery_complete);
 
+	backchannel_sync_send_all(); /* trigger notification on server */
+
 	/* Only arrives through the subscription made by the retried discovery */
 	WAIT_FOR_FLAG(flag_recv_state_removed);
 

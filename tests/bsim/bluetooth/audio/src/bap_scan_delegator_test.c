@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021-2025 Nordic Semiconductor ASA
+ * Copyright (c) 2021-2026 Nordic Semiconductor ASA
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -1025,6 +1025,8 @@ static void test_main_discover_retry(void)
 	}
 
 	setup_connectable_adv(&ext_adv);
+
+	backchannel_sync_wait_any(); /* wait for signal to send notification */
 
 	WAIT_FOR_FLAG(flag_ccc_enabled);
 
