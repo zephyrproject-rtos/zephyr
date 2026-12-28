@@ -231,15 +231,20 @@ When the modem dials the default PDP context itself
 (cid 0). It stays active while the modem is attached and only a detach
 ends it, so both choices detach without querying it first.
 
+:kconfig:option:`CONFIG_MODEM_CELLULAR_DETACH_ON_POWER_OFF` detaches
+before the modem is powered off, whether the shutdown script, the power
+key or neither then powers it down.
+
 The driver detaches a modem only with the ``detach`` and ``attach``
 scripts of its vendor configuration, as modems differ in how they act on
 a detach and some support ``AT+CGATT`` only for testing.
 ``MODEM_CELLULAR_COMMON_PACKET_DOMAIN_CHAT_SCRIPTS()`` defines scripts
 sending ``AT+CGATT=0`` and ``AT+CGATT=1`` for a modem that supports them.
 A modem without these scripts is never detached: a hang-up only
-deactivates the context, which an LTE modem can keep active, and a
-hang-up of the default EPS bearer does nothing more than terminate PPP.
-A failed or timed out step does not stop the hang-up.
+deactivates the context, which an LTE modem can keep active, a hang-up of
+the default EPS bearer does nothing more than terminate PPP, and
+:kconfig:option:`CONFIG_MODEM_CELLULAR_DETACH_ON_POWER_OFF` has no effect.
+A failed or timed out step does not stop the hang-up or the power-off.
 
 Shutdown
 ---------

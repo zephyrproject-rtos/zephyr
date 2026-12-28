@@ -245,7 +245,8 @@ Libraries / Subsystems
 * Modem
 
   * The cellular modem driver can end the data session on the network side, instead of only
-    terminating PPP, when it hangs up in on-demand mode. See :ref:`cellular-modem`.
+    terminating PPP, when it hangs up in on-demand mode and before it powers the modem off.
+    See :ref:`cellular-modem`.
 
 * Networking
 

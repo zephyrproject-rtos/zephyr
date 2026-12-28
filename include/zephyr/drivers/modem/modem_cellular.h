@@ -260,7 +260,7 @@ struct modem_cellular_data {
 	bool restart_in_progress;
 	/** Step the data session end has reached. */
 	enum modem_cellular_end_session_step end_session_step;
-	/** Set when a suspend arrived while the data session was ending. */
+	/** Set when the data session ends before powering off, rather than on hang-up. */
 	bool end_session_power_off;
 	/** Set when the last AT+CGACT? reported the data call's PDP context active. */
 	bool context_active;
@@ -322,9 +322,9 @@ struct modem_cellular_config_scripts {
 	const struct modem_chat_script *dlci_setup;
 	/**
 	 * Optional script that detaches the modem from the packet domain, ending the data
-	 * session, when a hang-up ends it. Set it together with @p attach, for instance to
-	 * the scripts MODEM_CELLULAR_COMMON_PACKET_DOMAIN_CHAT_SCRIPTS() defines, once the
-	 * modem is known to support it. NULL for a modem that is never detached.
+	 * session, when a hang-up or power-off ends it. Set it together with @p attach, for
+	 * instance to the scripts MODEM_CELLULAR_COMMON_PACKET_DOMAIN_CHAT_SCRIPTS() defines,
+	 * once the modem is known to support it. NULL for a modem that is never detached.
 	 */
 	const struct modem_chat_script *detach;
 	/**
