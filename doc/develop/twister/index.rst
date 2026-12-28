@@ -384,13 +384,14 @@ explained in this document.
               - bluetooth
           bluetooth.gatt.br:
             build_only: true
-            extra_args:
-              -CONF_FILE="prj_br.conf"
+            extra_conf_files:
+              - prj_br.conf
             filter: not CONFIG_DEBUG
             platform_exclude:
-              -up_squared
+              - up_squared
             platform_allow:
-              - qemu_cortex_m3 qemu_x86
+              - qemu_cortex_m3
+              - qemu_x86
             tags:
               - bluetooth
 
@@ -1177,7 +1178,7 @@ specific DT conditions. For example:
 .. code-block:: yaml
 
    tests:
-     - test: my_test
+     my_test:
        filter: dt_compat_enabled("my-compat-string")
 
 The test scenario ``my_test`` will only build for boards where a DT node with ``my-compat-string``
