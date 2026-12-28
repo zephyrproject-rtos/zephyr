@@ -22,6 +22,7 @@ static uint16_t regs[REG_CALIB + 1];
 static unsigned int bus_reads;
 static unsigned int ready_on_read;
 static bool fail_retry;
+static bool preempt;
 
 static int transfer(const struct emul *target, struct i2c_msg *msgs, int count, int addr)
 {
@@ -56,7 +57,12 @@ static int transfer(const struct emul *target, struct i2c_msg *msgs, int count, 
 		}
 	}
 	sys_put_be16(regs[reg], msgs[1].buf);
-
+	if (reg == REG_BUS && bus_reads == 1 && preempt) {
+		/* The conversion ends while the thread is off the CPU. */
+		regs[REG_BUS] |= CNVR;
+		/* Cross the deadline even at 100 ticks per second. */
+		k_sleep(K_MSEC(30));
+	}
 	return 0;
 }
 
@@ -76,6 +82,7 @@ static void before(void *fixture)
 	bus_reads = 0;
 	ready_on_read = 0;
 	fail_retry = false;
+	preempt = false;
 }
 
 static void check_conversion(unsigned int ready_at)
@@ -95,6 +102,19 @@ ZTEST(ina219, test_normal)
 	check_conversion(1);
 }
 
+ZTEST(ina219, test_stuck_cnvr)
+{
+	zassert_equal(sensor_sample_fetch(sensor), -ETIMEDOUT);
+	zassert_true(bus_reads > 1);
+}
+
+ZTEST(ina219, test_recovery)
+{
+	zassert_equal(sensor_sample_fetch(sensor), -ETIMEDOUT);
+	bus_reads = 0;
+	check_conversion(1);
+}
+
 ZTEST(ina219, test_retry_error)
 {
 	fail_retry = true;
@@ -105,6 +125,13 @@ ZTEST(ina219, test_retry_error)
 ZTEST(ina219, test_delayed_conversion)
 {
 	check_conversion(2);
+}
+
+ZTEST(ina219, test_ready_while_preempted)
+{
+	preempt = true;
+	check_conversion(0);
+	zassert_true(bus_reads > 1);
 }
 
 ZTEST_SUITE(ina219, NULL, NULL, before, NULL, NULL);
