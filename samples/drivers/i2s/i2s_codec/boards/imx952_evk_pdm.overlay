@@ -1,0 +1,20 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	aliases {
+		dmic0 = &pdm;
+	};
+};
+
+/* The onboard microphones and CAN1 share the PDM_CLK and PDM_BIT_STREAM0 pads. */
+&flexcan1 {
+	status = "disabled";
+};
+
+&pdm {
+	status = "okay";
+};
