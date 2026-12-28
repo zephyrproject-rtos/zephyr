@@ -41,6 +41,11 @@ int main(void)
 	lv_demo_stress();
 #elif defined(CONFIG_LV_Z_DEMO_WIDGETS)
 	lv_demo_widgets();
+
+#ifdef CONFIG_LV_Z_DEMO_WIDGETS_SLIDESHOW
+	lv_demo_widgets_start_slideshow();
+#endif
+
 #elif defined(CONFIG_LV_Z_DEMO_KEYPAD_AND_ENCODER)
 	lv_demo_keypad_encoder();
 #elif defined(CONFIG_LV_Z_DEMO_RENDER)

@@ -87,6 +87,14 @@ your board name to build for a real board.
    :zephyr-app: samples/modules/lvgl/demos
    :host-os: unix
    :board: native_sim
+   :gen-args: -DCONFIG_LV_Z_DEMO_WIDGETS=y -DCONFIG_LV_Z_DEMO_WIDGETS_SLIDESHOW=y
+   :goals: run
+   :compact:
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/modules/lvgl/demos
+   :host-os: unix
+   :board: native_sim
    :gen-args: -DCONFIG_LV_Z_DEMO_KEYPAD_AND_ENCODER=y
    :goals: run
    :compact:
