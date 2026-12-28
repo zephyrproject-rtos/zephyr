@@ -218,7 +218,8 @@ static void renesas_ra_sau_spi_update_context(struct renesas_ra_sau_spi_data *da
  * interrupt has a single pending bit, so the second is lost whenever the first is not taken
  * within a frame time, and FSP then waits for a frame it has already received. A short chunk at
  * a high bit rate closes that window while the calling thread is still parking itself, so the
- * received frame is drained here instead.
+ * received frame is drained here instead. In continuous mode BFF is also set by a transmit frame
+ * waiting in SDR, so it does not show a received frame and nothing is drained.
  */
 static void renesas_ra_sau_spi_isr(const struct device *dev)
 {
@@ -228,7 +229,8 @@ static void renesas_ra_sau_spi_isr(const struct device *dev)
 
 	sau_spi_txrxi_isr();
 
-	if (data->fsp_ctrl.transfer_in_progress &&
+	if ((data->fsp_ext_cfg.transfer_mode == SAU_SPI_TRANSFER_MODE_SINGLE) &&
+	    data->fsp_ctrl.transfer_in_progress &&
 	    ((sau_reg->SSR[channel] & R_SAU0_SSR_BFF_Msk) != 0U)) {
 		sau_spi_txrxi_isr();
 
@@ -472,6 +474,20 @@ static int renesas_ra_sau_spi_configure(const struct device *dev, const struct s
 	data->fsp_ext_cfg.data_phase = ((SPI_MODE_GET(config->operation) & SPI_MODE_CPHA) != 0U)
 					       ? SAU_SPI_DATA_PHASE_START
 					       : SAU_SPI_DATA_PHASE_HALF_CYCLE_START;
+#ifdef CONFIG_SPI_RENESAS_RA_SAU_DTC
+	/*
+	 * With CPHA 0 a peripheral needs its next frame as soon as the current one ends, which is
+	 * too early for a DTC started by the transfer end interrupt. Continuous mode requests the
+	 * frame one frame ahead. FSP sets up the DTC for it in the first interrupt, which with
+	 * CPHA 1 only comes once the clock starts and can take longer than the first frame, so
+	 * single mode is kept there.
+	 */
+	data->fsp_ext_cfg.transfer_mode =
+		((SPI_OP_MODE_GET(config->operation) == SPI_OP_MODE_PERIPHERAL) &&
+		 ((SPI_MODE_GET(config->operation) & SPI_MODE_CPHA) == 0U))
+			? SAU_SPI_TRANSFER_MODE_CONTINUOUS
+			: SAU_SPI_TRANSFER_MODE_SINGLE;
+#endif /* CONFIG_SPI_RENESAS_RA_SAU_DTC */
 	data->bit_width = (word_size == 7U) ? SPI_BIT_WIDTH_7_BITS : SPI_BIT_WIDTH_8_BITS;
 
 	if (data->fsp_ctrl.open != 0U) {
@@ -490,6 +506,26 @@ static int renesas_ra_sau_spi_configure(const struct device *dev, const struct s
 		if (ret < 0) {
 			LOG_ERR("Failed to apply the pinctrl state: %d", ret);
 			return ret;
+		}
+
+		/*
+		 * While SSI00 is high the SAU keeps the last SCK level it saw, and takes a
+		 * different level as a clock edge once SSI00 goes low. Leave it the idle level:
+		 * an unselected pin reads high, one with its digital input disabled reads low.
+		 */
+		if ((data->fsp_ext_cfg.sau_unit == 0U) && (data->fsp_cfg.channel == 0U)) {
+			uint32_t cfg = 0U;
+
+			if ((SPI_MODE_GET(config->operation) & SPI_MODE_CPOL) == 0U) {
+				cfg = data->fsp_ext_cfg.sck_pin_settings.cfg;
+				cfg &= ~R_PFS_PORT_PIN_PmnPFS_PDR_Msk;
+				cfg |= R_PFS_PORT_PIN_PmnPFS_PMC_Msk;
+			}
+
+			R_PORGA->ISC_b.SSIE00 = 0U;
+			R_BSP_PinAccessEnable();
+			R_BSP_PinCfg(data->fsp_ext_cfg.sck_pin_settings.pin, cfg);
+			R_BSP_PinAccessDisable();
 		}
 	}
 
