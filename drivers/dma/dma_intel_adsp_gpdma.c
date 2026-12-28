@@ -244,7 +244,12 @@ static int intel_adsp_gpdma_start(const struct device *dev, uint32_t channel)
 	 * calls are balanced.
 	 */
 	if (first_use) {
-		ret = pm_device_runtime_put(dev);
+		int pm_ret = pm_device_runtime_put(dev);
+
+		/* do not hide a dw_dma_start() failure */
+		if (ret == 0) {
+			ret = pm_ret;
+		}
 	}
 #endif
 
@@ -254,6 +259,12 @@ static int intel_adsp_gpdma_start(const struct device *dev, uint32_t channel)
 static int intel_adsp_gpdma_stop(const struct device *dev, uint32_t channel)
 {
 	int ret;
+#if CONFIG_PM_DEVICE
+	enum pm_device_state state;
+#endif
+#if CONFIG_PM_DEVICE && CONFIG_SOC_SERIES_INTEL_ADSP_ACE
+	bool pm_held = false;
+#endif
 
 	if (channel >= DW_CHAN_COUNT) {
 		return -EINVAL;
@@ -264,10 +275,38 @@ static int intel_adsp_gpdma_stop(const struct device *dev, uint32_t channel)
 		return 0;
 	}
 
+#if CONFIG_PM_DEVICE
+	if (pm_device_state_get(dev, &state) != -ENOSYS) {
+		/* dw_dma_stop() does nothing on a suspended controller and the
+		 * LLP registers must not be touched while it is powered off.
+		 */
+		if (state != PM_DEVICE_STATE_ACTIVE) {
+			LOG_DBG("%s: channel %u controller suspended", dev->name, channel);
+			return 0;
+		}
+#if CONFIG_SOC_SERIES_INTEL_ADSP_ACE
+		/* dw_dma_stop() drops the reference taken by dw_dma_start(), which
+		 * can power the controller off. Hold it until LLP is disabled.
+		 */
+		pm_held = pm_device_runtime_get(dev) == 0;
+#endif
+	}
+#endif
+
 	ret = dw_dma_stop(dev, channel);
 	if (ret == 0) {
 		intel_adsp_gpdma_llp_disable(dev, channel);
 	}
+
+#if CONFIG_PM_DEVICE && CONFIG_SOC_SERIES_INTEL_ADSP_ACE
+	if (pm_held) {
+		int pm_ret = pm_device_runtime_put(dev);
+
+		if (ret == 0) {
+			ret = pm_ret;
+		}
+	}
+#endif
 
 	return ret;
 }
