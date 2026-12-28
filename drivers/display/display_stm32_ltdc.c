@@ -498,7 +498,7 @@ static int stm32_ltdc_display_blanking_off(const struct device *dev)
 	int err;
 
 	if (!display_dev && !config->bl_ctrl_gpio.port) {
-		return -ENOSYS;
+		return -ENOTSUP;
 	}
 
 	/* Turn on backlight (if its GPIO is defined in device tree) */
@@ -536,7 +536,7 @@ static int stm32_ltdc_display_blanking_on(const struct device *dev)
 	int err;
 
 	if (!display_dev && !config->bl_ctrl_gpio.port) {
-		return -ENOSYS;
+		return -ENOTSUP;
 	}
 
 	/* Turn off backlight (if its GPIO is defined in device tree) */
