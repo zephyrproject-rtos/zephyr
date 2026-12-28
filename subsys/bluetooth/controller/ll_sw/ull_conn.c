@@ -1194,10 +1194,10 @@ void ull_conn_done(struct node_rx_event_done *done)
 			 * supervision timeout.
 			 */
 			if (conn->supervision_expire <= 6U) {
-				force_lll = 1U;
-
 				force = 1U;
+				force_lll = 1U;
 			}
+
 #if defined(CONFIG_BT_CTLR_CONN_RANDOM_FORCE)
 			/* use randomness to force peripheral role when anchor
 			 * points are being missed.
@@ -1205,6 +1205,7 @@ void ull_conn_done(struct node_rx_event_done *done)
 			else if (lll->role) {
 				if (latency_event) {
 					force = 1U;
+					force_lll = 1U;
 				} else {
 					force = conn->periph.force & 0x01;
 
@@ -1212,10 +1213,13 @@ void ull_conn_done(struct node_rx_event_done *done)
 					conn->periph.force >>= 1U;
 					if (force) {
 						conn->periph.force |= BIT(31);
+
+						force_lll = 1U;
 					}
 				}
 			}
 #endif /* CONFIG_BT_CTLR_CONN_RANDOM_FORCE */
+
 		} else {
 			conn_cleanup(conn, BT_HCI_ERR_CONN_TIMEOUT);
 
