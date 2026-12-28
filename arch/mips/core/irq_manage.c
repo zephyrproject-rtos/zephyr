@@ -99,16 +99,3 @@ void z_mips_enter_irq(uint32_t ipending)
 		z_check_stack_sentinel();
 	}
 }
-
-#ifdef CONFIG_DYNAMIC_INTERRUPTS
-int arch_irq_connect_dynamic(unsigned int irq, unsigned int priority,
-			     void (*routine)(const void *parameter),
-			     const void *parameter, uint32_t flags)
-{
-	ARG_UNUSED(flags);
-	ARG_UNUSED(priority);
-
-	z_isr_install(irq, routine, parameter);
-	return irq;
-}
-#endif /* CONFIG_DYNAMIC_INTERRUPTS */
