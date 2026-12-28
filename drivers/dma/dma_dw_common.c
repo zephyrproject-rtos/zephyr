@@ -25,6 +25,46 @@ LOG_MODULE_REGISTER(dma_dw_common);
 /* number of tries to wait for reset */
 #define DW_DMA_CFG_TRIES	10000
 
+/* Take the channel's runtime PM reference unless it already holds it, e.g.
+ * when a completed transfer is restarted from its callback.
+ */
+static int dw_dma_pm_ref_get(const struct device *dev, struct dw_dma_chan_data *chan_data)
+{
+	int ret;
+
+	if (!atomic_cas(&chan_data->pm_ref, 0, 1)) {
+		return 0;
+	}
+
+	ret = pm_device_runtime_get(dev);
+	if (ret < 0) {
+		atomic_clear(&chan_data->pm_ref);
+	}
+
+	return ret;
+}
+
+/* Drop the channel's runtime PM reference if it holds it. The atomic claim
+ * keeps the ISR and dw_dma_stop() from both releasing it.
+ */
+static int dw_dma_pm_ref_put(const struct device *dev, struct dw_dma_chan_data *chan_data,
+			     bool async)
+{
+	int ret;
+
+	if (!atomic_cas(&chan_data->pm_ref, 1, 0)) {
+		return 0;
+	}
+
+	ret = async ? pm_device_runtime_put_async(dev, K_NO_WAIT) : pm_device_runtime_put(dev);
+	if (ret < 0) {
+		/* still held: dw_dma_stop() will retry */
+		atomic_set(&chan_data->pm_ref, 1);
+	}
+
+	return ret;
+}
+
 void dw_dma_isr(const struct device *dev)
 {
 	const struct dw_dma_dev_cfg *const dev_cfg = dev->config;
@@ -94,6 +134,15 @@ void dw_dma_isr(const struct device *dev)
 			chan_data->dma_tfrcallback(dev,
 						   chan_data->tfruser_data,
 						   channel, DMA_STATUS_COMPLETE);
+		}
+
+		/* Unless the callback started a new transfer, the channel no
+		 * longer needs the controller powered. Nobody may call
+		 * dw_dma_stop() for a completed transfer, so release the
+		 * reference taken by dw_dma_start() here.
+		 */
+		if (chan_data->state != DW_DMA_ACTIVE) {
+			(void)dw_dma_pm_ref_put(dev, chan_data, true);
 		}
 	}
 }
@@ -581,7 +630,7 @@ int dw_dma_start(const struct device *dev, uint32_t channel)
 
 	/* enable the channel */
 	dw_write(dev_cfg->base, DW_DMA_CHAN_EN, DW_CHAN_UNMASK(channel));
-	ret = pm_device_runtime_get(dev);
+	ret = dw_dma_pm_ref_get(dev, chan_data);
 
 out:
 	return ret;
@@ -611,7 +660,10 @@ int dw_dma_stop(const struct device *dev, uint32_t channel)
 	}
 
 	if (!dw_dma_is_enabled(dev, channel) && chan_data->state != DW_DMA_SUSPENDED) {
-		ret = 0;
+		/* transfer already completed: drop its PM reference if the ISR
+		 * could not
+		 */
+		ret = dw_dma_pm_ref_put(dev, chan_data, false);
 		goto out;
 	}
 
@@ -667,7 +719,7 @@ int dw_dma_stop(const struct device *dev, uint32_t channel)
 	}
 #endif
 	chan_data->state = DW_DMA_IDLE;
-	ret = pm_device_runtime_put(dev);
+	ret = dw_dma_pm_ref_put(dev, chan_data, false);
 out:
 	return ret;
 }

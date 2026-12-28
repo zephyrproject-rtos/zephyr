@@ -258,6 +258,7 @@ static int intel_adsp_gpdma_start(const struct device *dev, uint32_t channel)
 
 static int intel_adsp_gpdma_stop(const struct device *dev, uint32_t channel)
 {
+	struct intel_adsp_gpdma_data *const gpdma_data = dev->data;
 	int ret;
 #if CONFIG_PM_DEVICE
 	enum pm_device_state state;
@@ -270,7 +271,11 @@ static int intel_adsp_gpdma_stop(const struct device *dev, uint32_t channel)
 		return -EINVAL;
 	}
 
-	if (!intel_adsp_gpdma_is_running(dev, channel)) {
+	/* A completed transfer may still hold its PM reference (e.g. block
+	 * callback mode), let dw_dma_stop() release it.
+	 */
+	if (!intel_adsp_gpdma_is_running(dev, channel) &&
+	    !atomic_get(&gpdma_data->dw_data.chan[channel].pm_ref)) {
 		LOG_DBG("%s: channel %u already stopped", dev->name, channel);
 		return 0;
 	}
