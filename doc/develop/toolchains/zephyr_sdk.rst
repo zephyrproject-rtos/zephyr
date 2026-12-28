@@ -10,6 +10,10 @@ tools, such as custom QEMU and OpenOCD.
 Use of the Zephyr SDK is highly recommended and may even be required under
 certain conditions (for example, running tests in QEMU for some architectures).
 
+For additional details on aspects of the SDK such as version compatibility and
+the release plan/process of future versions of the SDK please see the
+`Zephyr SDK Wiki <https://github.com/zephyrproject-rtos/sdk-ng/wiki>`_.
+
 Supported architectures
 ***********************
 
