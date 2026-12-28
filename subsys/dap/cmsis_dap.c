@@ -243,9 +243,9 @@ static uint16_t dap_delay(struct dap_link_context *const ctx,
 {
 	uint16_t delay = sys_get_le16(&request[0]);
 
-	LOG_DBG("dap delay %u ms", delay);
+	LOG_DBG("dap delay %u us", delay);
 
-	k_busy_wait(delay * USEC_PER_MSEC);
+	k_busy_wait(delay);
 	response[0] = DAP_OK;
 
 	return 1U;
