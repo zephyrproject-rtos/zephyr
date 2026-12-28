@@ -16,8 +16,10 @@
 #include <string.h>
 
 #include <zephyr/bluetooth/att.h>
+#include <zephyr/bluetooth/classic/sdp.h>
 #include <zephyr/bluetooth/gatt.h>
 #include <zephyr/bluetooth/uuid.h>
+#include <zephyr/shell/shell.h>
 
 #define TEST_SVC_UUID                                                                              \
 	BT_UUID_DECLARE_128(BT_UUID_128_ENCODE(0x9b0a0000U, 0x7c1e, 0x4c64, 0x9a3b, 0x5f2d1e8c0a01))
@@ -81,3 +83,63 @@ BT_GATT_SERVICE_DEFINE(test_svc2,
 	BT_GATT_CHARACTERISTIC(TEST_SVC2_VAL_UUID, BT_GATT_CHRC_READ, BT_GATT_PERM_READ,
 			       read_value, NULL, NULL),
 );
+
+/* An application SDP record, to check that the GATT SDP records keep their
+ * handles when they are rebuilt behind it.
+ */
+#define APP_SDP_SVC_UUID 0x9999
+
+static struct bt_sdp_attribute app_sdp_attrs[] = {
+	BT_SDP_NEW_SERVICE,
+	BT_SDP_LIST(
+		BT_SDP_ATTR_SVCLASS_ID_LIST,
+		BT_SDP_TYPE_SIZE_VAR(BT_SDP_SEQ8, 3),
+		BT_SDP_DATA_ELEM_LIST(
+		{
+			BT_SDP_TYPE_SIZE(BT_SDP_UUID16),
+			BT_SDP_ARRAY_16(APP_SDP_SVC_UUID),
+		},
+		)
+	),
+};
+
+static struct bt_sdp_record app_sdp_record = BT_SDP_RECORD(app_sdp_attrs);
+
+static int cmd_app_sdp_register(const struct shell *sh, size_t argc, char **argv)
+{
+	int err;
+
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+
+	err = bt_sdp_register_service(&app_sdp_record);
+	if (err != 0) {
+		shell_error(sh, "Failed to register application SDP record (%d)", err);
+		return err;
+	}
+
+	shell_print(sh, "Registered application SDP record");
+	return 0;
+}
+
+static int cmd_app_sdp_unregister(const struct shell *sh, size_t argc, char **argv)
+{
+	int err;
+
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+
+	err = bt_sdp_unregister_service(&app_sdp_record);
+	if (err != 0) {
+		shell_error(sh, "Failed to unregister application SDP record (%d)", err);
+		return err;
+	}
+
+	shell_print(sh, "Unregistered application SDP record");
+	return 0;
+}
+
+SHELL_CMD_REGISTER(app_sdp_register, NULL, "Register an application SDP record",
+		   cmd_app_sdp_register);
+SHELL_CMD_REGISTER(app_sdp_unregister, NULL, "Unregister the application SDP record",
+		   cmd_app_sdp_unregister);

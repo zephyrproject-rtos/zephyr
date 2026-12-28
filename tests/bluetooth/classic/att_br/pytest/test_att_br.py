@@ -52,6 +52,7 @@ from bumble.sdp import (
     SDP_PROTOCOL_DESCRIPTOR_LIST_ATTRIBUTE_ID,
     SDP_PUBLIC_BROWSE_ROOT,
     SDP_SERVICE_CLASS_ID_LIST_ATTRIBUTE_ID,
+    SDP_SERVICE_RECORD_HANDLE_ATTRIBUTE_ID,
 )
 from bumble.sdp import Client as SDP_Client
 from bumble.snoop import BtSnooper
@@ -328,6 +329,78 @@ def cleanup_services(shell: Shell, *cmds: str) -> None:
     """Remove the services that a test registered, also if it failed."""
     for cmd in cmds:
         shell.exec_command(cmd)
+
+
+async def sdp_services_with_handles(
+    connection: Connection,
+) -> dict[UUID, tuple[int, int, int]]:
+    """Return {service UUID: (record handle, start handle, end handle)}."""
+    sdp_client = SDP_Client(connection)
+    await sdp_client.connect()
+    try:
+        records = await sdp_client.search_attributes(
+            [BT_ATT_PROTOCOL_ID],
+            [
+                SDP_SERVICE_RECORD_HANDLE_ATTRIBUTE_ID,
+                SDP_SERVICE_CLASS_ID_LIST_ATTRIBUTE_ID,
+                SDP_PROTOCOL_DESCRIPTOR_LIST_ATTRIBUTE_ID,
+                SDP_BROWSE_GROUP_LIST_ATTRIBUTE_ID,
+            ],
+        )
+    finally:
+        await sdp_client.disconnect()
+
+    services = {}
+    for record in records:
+        attrs = {attr.id: attr.value for attr in record}
+        uuid = attrs[SDP_SERVICE_CLASS_ID_LIST_ATTRIBUTE_ID].value[0].value
+        handle = attrs[SDP_SERVICE_RECORD_HANDLE_ATTRIBUTE_ID].value
+        l2cap, att = attrs[SDP_PROTOCOL_DESCRIPTOR_LIST_ATTRIBUTE_ID].value
+        assert l2cap.value[0].value == BT_L2CAP_PROTOCOL_ID
+        assert l2cap.value[1].value == ATT_PSM
+        assert att.value[0].value == BT_ATT_PROTOCOL_ID
+        groups = [group.value for group in attrs[SDP_BROWSE_GROUP_LIST_ATTRIBUTE_ID].value]
+        assert groups == [SDP_PUBLIC_BROWSE_ROOT]
+        assert uuid not in services, f'two records for {uuid}'
+        services[uuid] = (handle, att.value[1].value, att.value[2].value)
+    logger.info(f'SDP services with handles {services}')
+    return services
+
+
+async def sdp_services_match_discovery(
+    hci_port: str, shell: Shell, dut: DeviceAdapter, address: str, snoop_file: BinaryIO
+) -> None:
+    async with await open_transport_or_link(hci_port) as hci_transport:
+        device = await open_peer(hci_transport, snoop_file)
+        connection = await connect_encrypted(shell, dut, device, address)
+        _, bearer = await open_att(connection)
+        services = await att_services(bearer)
+        await wait_for_sdp_services(connection, services)
+
+        await send_cmd_to_iut(shell, dut, "app_sdp_register", "Registered application SDP record")
+        try:
+            before = await sdp_services_with_handles(connection)
+            assert {uuid: (start, end) for uuid, (_, start, end) in before.items()} == services
+
+            # Registering a service rebuilds the GATT SDP records, but the
+            # records of the services that did not change keep their handles.
+            await send_cmd_to_iut(shell, dut, "gatt register", "Registered test vendor service")
+            services2 = await att_services(bearer)
+            assert len(services2) == len(services) + 2
+            await wait_for_sdp_services(connection, services2)
+            after = await sdp_services_with_handles(connection)
+            for uuid, handles in before.items():
+                assert after[uuid] == handles, f'SDP record handle of {uuid} changed'
+
+            # Removing them keeps the handles of the remaining services too.
+            await send_cmd_to_iut(shell, dut, "gatt unregister", "Unregistered test vendor service")
+            await wait_for_sdp_services(connection, services)
+            after = await sdp_services_with_handles(connection)
+            assert after == before
+        finally:
+            cleanup_services(shell, "gatt unregister", "app_sdp_unregister")
+
+        await disconnect(dut, device, connection)
 
 
 async def sdp_records_follow_registration(
@@ -615,6 +688,14 @@ class TestAttBr:
         hci, iut_address = att_br_dut
         with open(f"bumble_hci_{sys._getframe().f_code.co_name}.log", "wb") as snoop_file:
             asyncio.run(sdp_records_match_discovery(hci, shell, dut, iut_address, snoop_file))
+
+    def test_sdp_records_handles(
+        self, shell: Shell, dut: DeviceAdapter, att_br_dut: tuple[str, str]
+    ) -> None:
+        """Unchanged services keep their SDP record handles when records are rebuilt."""
+        hci, iut_address = att_br_dut
+        with open(f"bumble_hci_{sys._getframe().f_code.co_name}.log", "wb") as snoop_file:
+            asyncio.run(sdp_services_match_discovery(hci, shell, dut, iut_address, snoop_file))
 
     def test_sdp_records_registration(
         self, shell: Shell, dut: DeviceAdapter, att_br_dut: tuple[str, str]

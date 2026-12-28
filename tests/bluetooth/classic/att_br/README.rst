@@ -16,6 +16,7 @@ The suite covers:
 
 * an SDP record for each primary service, with the handle range of the ATT discovery, and the
   records following service registration and unregistration, also when an SDP session was open,
+  with the handles of unchanged services kept when the records are rebuilt,
 * a service beyond :kconfig:option:`CONFIG_BT_ATT_BR_SDP_RECORDS` reported and without a record,
   while the others keep theirs,
 * the ATT MTU negotiated by L2CAP, read, write, insufficient authentication, the rejection of
