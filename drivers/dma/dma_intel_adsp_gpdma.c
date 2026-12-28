@@ -44,6 +44,11 @@ LOG_MODULE_REGISTER(dma_intel_adsp_gpdma);
 /* Device run time data */
 struct intel_adsp_gpdma_data {
 	struct dw_dma_dev_data dw_data;
+	/* Per-channel 7-bit GPDMA_CHLLPC_DHRS handshake slot, programmed on
+	 * start because the shim may be powered off at config time, or -1
+	 * when the channel has no peripheral handshake.
+	 */
+	int32_t dma_slot[DW_CHAN_COUNT];
 };
 
 /* Device constant configuration parameters */
@@ -149,20 +154,24 @@ static inline void intel_adsp_gpdma_llp_read(const struct device *dev,
 static int intel_adsp_gpdma_config(const struct device *dev, uint32_t channel,
 				struct dma_config *cfg)
 {
+	struct intel_adsp_gpdma_data *const gpdma_data = dev->data;
 	int res = dw_dma_config(dev, channel, cfg);
 
 	if (res != 0) {
 		return res;
 	}
 
-	/* Assume all scatter/gathers are for the same device? */
+	/* Assume all scatter/gathers are for the same device? LLP itself is
+	 * programmed in intel_adsp_gpdma_start() once the controller is powered.
+	 */
 	switch (cfg->channel_direction) {
 	case MEMORY_TO_PERIPHERAL:
 	case PERIPHERAL_TO_MEMORY:
-		LOG_DBG("%s: channel %d configuring llp for %x", dev->name, channel, cfg->dma_slot);
-		intel_adsp_gpdma_llp_config(dev, channel, cfg->dma_slot);
+		LOG_DBG("%s: channel %d llp slot %x", dev->name, channel, cfg->dma_slot);
+		gpdma_data->dma_slot[channel] = cfg->dma_slot;
 		break;
 	default:
+		gpdma_data->dma_slot[channel] = -1;
 		break;
 	}
 
@@ -182,6 +191,7 @@ static inline bool intel_adsp_gpdma_is_running(const struct device *dev, uint32_
 
 static int intel_adsp_gpdma_start(const struct device *dev, uint32_t channel)
 {
+	struct intel_adsp_gpdma_data *const gpdma_data = dev->data;
 	int ret = 0;
 #if CONFIG_PM_DEVICE && CONFIG_SOC_SERIES_INTEL_ADSP_ACE
 	bool first_use = false;
@@ -218,6 +228,10 @@ static int intel_adsp_gpdma_start(const struct device *dev, uint32_t channel)
 	}
 #endif
 
+	/* Program LLP only now: shim writes made while it is powered off are lost */
+	if (gpdma_data->dma_slot[channel] >= 0) {
+		intel_adsp_gpdma_llp_config(dev, channel, gpdma_data->dma_slot[channel]);
+	}
 	intel_adsp_gpdma_llp_enable(dev, channel);
 	ret = dw_dma_start(dev, channel);
 	if (ret != 0) {
@@ -505,7 +519,12 @@ static int gpdma_pm_action(const struct device *dev, enum pm_device_action actio
 
 int intel_adsp_gpdma_init(const struct device *dev)
 {
-	struct dw_dma_dev_data *const dev_data = dev->data;
+	struct intel_adsp_gpdma_data *const gpdma_data = dev->data;
+	struct dw_dma_dev_data *const dev_data = &gpdma_data->dw_data;
+
+	for (int i = 0; i < DW_CHAN_COUNT; i++) {
+		gpdma_data->dma_slot[i] = -1;
+	}
 
 	/* Setup context and atomics for channels */
 	dev_data->dma_ctx.magic = DMA_MAGIC;
