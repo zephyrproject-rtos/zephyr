@@ -366,7 +366,8 @@ static int sx126x_calibrate(const struct device *dev, uint8_t mask)
 /*
  * The calibration holds for the band, but also only as long as the temperature stays within 20
  * degrees of what it was (RM0461 4.7.3). The driver has no temperature to compare: an application
- * that needs a new calibration gets one by a change of band or modem.
+ * that needs a new calibration gets one by a change of band or modem, or by a LoRa configuration
+ * of a radio that sleeps or is not kept awake.
  */
 static int sx126x_calibrate_image(const struct device *dev, uint32_t freq)
 {
@@ -403,8 +404,17 @@ static int sx126x_calibrate_image(const struct device *dev, uint32_t freq)
 
 	data->chip_mode = SX126X_CHIP_OTHER;
 
-	return sx126x_write_setting(dev, SX126X_SETTING_IMAGE_CAL, SX126X_CMD_CALIBRATE_IMAGE, buf,
-				    sizeof(buf));
+	ret = sx126x_write_setting(dev, SX126X_SETTING_IMAGE_CAL, SX126X_CMD_CALIBRATE_IMAGE, buf,
+				   sizeof(buf));
+	if (ret < 0) {
+		return ret;
+	}
+
+	/*
+	 * Not documented: on an STM32WLE5, a LoRa reception that follows the calibration without
+	 * this command sometimes never receives anything, until the radio is put in standby.
+	 */
+	return sx126x_set_standby(dev, SX126X_STANDBY_RC);
 }
 
 static int sx126x_set_rf_frequency(const struct device *dev, uint32_t freq)
@@ -424,7 +434,8 @@ static int sx126x_set_modulation_params(const struct device *dev,
 {
 	uint8_t buf[4] = { sf, bw, cr, ldro };
 
-	return sx126x_hal_write_cmd(dev, SX126X_CMD_SET_MODULATION_PARAMS, buf, 4);
+	return sx126x_write_setting(dev, SX126X_SETTING_MODULATION,
+				    SX126X_CMD_SET_MODULATION_PARAMS, buf, sizeof(buf));
 }
 
 /*
@@ -494,8 +505,10 @@ static int sx126x_set_packet_params(const struct device *dev,
 
 static int sx126x_set_sync_word(const struct device *dev, const struct lora_modem_config *config)
 {
+	struct sx126x_data *data = dev->data;
 	uint16_t sync_word;
 	uint8_t buf[2];
+	int ret;
 
 	if (config->sync_word) {
 		/* Matching behaviour for other LoRa backends */
@@ -507,7 +520,16 @@ static int sx126x_set_sync_word(const struct device *dev, const struct lora_mode
 	}
 
 	sys_put_be16(sync_word, buf);
-	return sx126x_hal_write_regs(dev, SX126X_REG_LORA_SYNC_WORD_MSB, buf, 2);
+	if (sx126x_setting_is(data, SX126X_SETTING_SYNC_WORD, buf, sizeof(buf))) {
+		return 0;
+	}
+
+	ret = sx126x_hal_write_regs(dev, SX126X_REG_LORA_SYNC_WORD_MSB, buf, sizeof(buf));
+	if (ret == 0) {
+		sx126x_setting_written(data, SX126X_SETTING_SYNC_WORD, buf, sizeof(buf));
+	}
+
+	return ret;
 }
 
 int sx126x_set_rx_gain(const struct device *dev, bool boosted)
@@ -762,6 +784,7 @@ static int sx126x_xosc_failed(const struct device *dev)
 static int sx126x_chip_init(const struct device *dev)
 {
 	const struct sx126x_hal_config *config = dev->config;
+	const uint8_t symb_num = 0U;
 	struct sx126x_data *data = dev->data;
 	int ret;
 
@@ -880,6 +903,17 @@ static int sx126x_chip_init(const struct device *dev)
 	ret = sx126x_clear_irq_status(dev, SX126X_IRQ_ALL);
 	if (ret < 0) {
 		LOG_ERR("Clear IRQ failed: %d", ret);
+		return ret;
+	}
+
+	/*
+	 * No limit on the symbols a LoRa reception waits for. That is the default, but on an
+	 * STM32WLE5 every LoRa reception timed out at once until this command was sent after the
+	 * reset. Changes of modem and warm-start sleep keep it.
+	 */
+	ret = sx126x_hal_write_cmd(dev, SX126X_CMD_SET_LORA_SYMB_NUM_TIMEOUT, &symb_num, 1);
+	if (ret < 0) {
+		LOG_ERR("Set symbol timeout failed: %d", ret);
 		return ret;
 	}
 
@@ -1091,8 +1125,6 @@ static int sx126x_wake(const struct device *dev, enum lora_radio_op op)
 	struct sx126x_data *data = dev->data;
 	int ret;
 
-	ARG_UNUSED(op);
-
 	if (data->awake) {
 		/* Left off by the interrupt that ended the operation before this one */
 		sx126x_hal_dio1_irq_enable(dev);
@@ -1109,6 +1141,7 @@ static int sx126x_wake(const struct device *dev, enum lora_radio_op op)
 	/* Set first: when waking it fails half way, there is a radio to put to sleep again */
 	data->awake = true;
 	data->slept = true;
+	data->cal_due = (op == LORA_RADIO_OP_CONFIG);
 	ret = sx126x_wake_chip(dev);
 	if (ret < 0) {
 		sx126x_forget_settings(data);
@@ -1341,15 +1374,21 @@ static int sx126x_apply_lora_config(const struct device *dev, const void *cfg)
 	/*
 	 * Selecting the modem resets part of the radio, so it comes before
 	 * everything the configuration then sets (DS.SX1261-2.W.APP Rev 2.2,
-	 * 13.4.2). The radio also keeps whichever type was last selected, so
-	 * say it every time rather than relying on the one set at init: a
-	 * GFSK setup in between would otherwise leave LoRa parameters going
-	 * to the wrong modem. The rest is written in full with it.
+	 * 13.4.2). Like the settings below, it is only written when it changes.
 	 */
-	sx126x_forget_settings(data);
 	ret = sx126x_set_packet_type(dev, SX126X_PACKET_TYPE_LORA);
 	if (ret < 0) {
 		return ret;
+	}
+
+	/*
+	 * Each configuration calibrates again, which follows the temperature. Not once the radio
+	 * is awake and kept so: a dialog that configures each direction would then start to
+	 * receive later than a short preamble lasts.
+	 */
+	if (data->cal_due || !data->common.keep_awake) {
+		data->settings[SX126X_SETTING_IMAGE_CAL].len = 0U;
+		data->cal_due = false;
 	}
 
 	ret = sx126x_config_carrier(dev, config->frequency, config->tx_power);

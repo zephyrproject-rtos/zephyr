@@ -93,6 +93,8 @@ struct sx126x_data {
 
 	/* Woken since it was last put to sleep */
 	bool awake;
+	/* Woken by a configuration, before which the image calibration may have aged */
+	bool cal_due;
 	/*
 	 * It has lost what it does not retain in sleep mode: until a wake-up is complete, and
 	 * after a duty cycle, in which it sleeps by itself
