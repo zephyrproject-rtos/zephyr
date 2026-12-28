@@ -60,7 +60,15 @@ extern void ite_intc_irq_disable(unsigned int irq);
 extern ite_irq_t ite_intc_get_irq_num(void);
 extern int ite_intc_irq_is_enable(unsigned int irq);
 extern void ite_intc_irq_polarity_set(unsigned int irq, unsigned int flags);
+#define IT8XXX2_INTC_GROUP_CNT 24
+
+struct ite_intc_pending_snapshot {
+	uint8_t pending[IT8XXX2_INTC_GROUP_CNT];
+};
+
 extern void ite_intc_isr_clear(unsigned int irq);
+void ite_intc_snapshot_pending_irqs(struct ite_intc_pending_snapshot *snapshot);
+void ite_intc_log_pending_irqs(const struct ite_intc_pending_snapshot *snapshot);
 void ite_intc_init(void);
 bool ite_intc_no_irq(void);
 #endif /* CONFIG_HAS_ITE_INTC */
