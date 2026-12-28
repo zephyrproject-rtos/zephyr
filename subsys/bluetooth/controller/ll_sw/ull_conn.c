@@ -1137,10 +1137,12 @@ void ull_conn_done(struct node_rx_event_done *done)
 #endif /* CONFIG_BT_PERIPHERAL */
 	}
 
+	force = 0U;
+	force_lll = 0U;
 	elapsed_event = lll->lazy_prepare + 1U;
 
 	/* Reset supervision countdown */
-	if (done->extra.crc_valid && !done->extra.is_aborted) {
+	if ((done->extra.crc_valid != 0U) && (done->extra.is_aborted == 0U)) {
 		conn->supervision_expire = 0U;
 	}
 
@@ -1148,6 +1150,9 @@ void ull_conn_done(struct node_rx_event_done *done)
 	else if (conn->connect_expire) {
 		if (conn->connect_expire > elapsed_event) {
 			conn->connect_expire -= elapsed_event;
+
+			force = 1U;
+			force_lll = 1U;
 		} else {
 			conn_cleanup(conn, BT_HCI_ERR_CONN_FAIL_TO_ESTAB);
 
@@ -1178,8 +1183,6 @@ void ull_conn_done(struct node_rx_event_done *done)
 	}
 
 	/* check supervision timeout */
-	force = 0U;
-	force_lll = 0U;
 	if (conn->supervision_expire) {
 		if (conn->supervision_expire > elapsed_event) {
 			conn->supervision_expire -= elapsed_event;
