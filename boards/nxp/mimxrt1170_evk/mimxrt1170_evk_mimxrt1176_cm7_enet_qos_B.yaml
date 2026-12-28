@@ -29,6 +29,7 @@ supported:
   - pwm
   - spi
   - usbd
+  - usbh
   - video
   - watchdog
 vendor: nxp
