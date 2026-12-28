@@ -25,7 +25,8 @@ extern "C" {
  *
  * @param irq IRQ number in its zephyr format
  *
- * @return corresponding index in _sw_isr_table
+ * @return corresponding index in _sw_isr_table. An index of IRQ_TABLE_SIZE or
+ *         above means that the IRQ has no entry in the table.
  */
 unsigned int z_get_sw_isr_table_idx(unsigned int irq);
 

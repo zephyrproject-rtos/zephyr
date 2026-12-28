@@ -130,15 +130,13 @@ ZTEST(intc_multi_level_backend, test_table_idx_from_irq)
 		const unsigned int first_level_agg = 8;
 		const unsigned int unhandled_irqn = IRQ_TO_L2(TEST_IRQ_1) | first_level_agg;
 
-		zassert_equal(z_get_sw_isr_table_idx(unhandled_irqn),
-			      unhandled_irqn - CONFIG_GEN_IRQ_START_VECTOR);
+		zassert_true(z_get_sw_isr_table_idx(unhandled_irqn) >= IRQ_TABLE_SIZE);
 
 		/* local_irq exceeded CONFIG_MAX_IRQ_PER_2ND_LEVEL_AGGREGATOR */
 		const unsigned int local_irq = CONFIG_MAX_IRQ_PER_2ND_LEVEL_AGGREGATOR + 1;
 		const unsigned int overflown_irqn = IRQ_TO_L2(local_irq) | INTC_1_IRQN;
 
-		zassert_equal(z_get_sw_isr_table_idx(overflown_irqn),
-			      local_irq + INTC_1_OFFSET - CONFIG_GEN_IRQ_START_VECTOR);
+		zassert_true(z_get_sw_isr_table_idx(overflown_irqn) >= IRQ_TABLE_SIZE);
 
 		/* Overflow SW ISR table */
 		const unsigned int local_irq2 = (CONFIG_MAX_IRQ_PER_3RD_LEVEL_AGGREGATOR - 1);
