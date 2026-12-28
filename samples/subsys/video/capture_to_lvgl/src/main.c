@@ -161,7 +161,7 @@ int main(void)
 	}
 
 	err = display_blanking_off(display_dev);
-	if (err < 0 && err != -ENOSYS) {
+	if (err < 0 && err != -ENOSYS && err != -ENOTSUP) {
 		LOG_ERR("Failed to turn blanking off (error %d)", err);
 		return 0;
 	}

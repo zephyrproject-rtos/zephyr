@@ -488,7 +488,7 @@ int sample_display_draw(void)
 	}
 
 	ret = display_blanking_off(display_dev);
-	if (ret < 0 && ret != -ENOSYS) {
+	if (ret < 0 && ret != -ENOSYS && ret != -ENOTSUP) {
 		LOG_ERR("Failed to turn blanking off (error %d)", ret);
 		goto end;
 	}
