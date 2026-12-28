@@ -17,7 +17,7 @@
  *          information, see @ref bt_gatt_client and @ref bt_gatt_server.
  * @defgroup bt_gatt Generic Attribute Profile (GATT)
  * @since 1.0
- * @version 2.3.2
+ * @version 2.3.3
  * @ingroup bluetooth
  * @{
  */
@@ -1893,10 +1893,20 @@ struct bt_gatt_notify_params {
  *  parameters, when using this method the attribute if provided is used as the
  *  start range when looking up for possible matches.
  *
+ *  If @p conn is NULL, all eligible subscribers are attempted independently.
+ *  When every attempt fails, the first send error is returned; if no send is
+ *  attempted, -ENOTCONN is returned (note that -ENOTCONN can also be returned
+ *  as a send error if a peer's ATT context is no longer active). A return
+ *  value of 0 does not guarantee that every subscriber was notified.
+ *  Applications requiring per-peer error handling and retries must notify
+ *  each connection separately. Retrying a broadcast can duplicate values
+ *  already queued for other subscribers.
+ *
  *  @param conn Connection object.
  *  @param params Notification parameters.
  *
- *  @return 0 in case of success or negative value in case of error.
+ *  @return 0 on success (or, when @p conn is NULL, if at least one
+ *          notification was queued), or a negative error code otherwise.
  */
 int bt_gatt_notify_cb(struct bt_conn *conn,
 		      struct bt_gatt_notify_params *params);
@@ -1962,6 +1972,8 @@ int bt_gatt_notify_multiple(struct bt_conn *conn,
  *  all peer that have notification enabled via CCC otherwise do a direct
  *  notification only the given connection.
  *
+ *  See @ref bt_gatt_notify_cb for broadcast return values and retry semantics.
+ *
  *  The attribute object on the parameters can be the so called Characteristic
  *  Declaration, which is usually declared with BT_GATT_CHARACTERISTIC followed
  *  by BT_GATT_CCC, or the Characteristic Value Declaration which is
@@ -1977,7 +1989,8 @@ int bt_gatt_notify_multiple(struct bt_conn *conn,
  *  @param data Pointer to Attribute data.
  *  @param len Attribute value length.
  *
- *  @return 0 in case of success or negative value in case of error.
+ *  @return 0 on success (or, when @p conn is NULL, if at least one
+ *          notification was queued), or a negative error code otherwise.
  */
 static inline int bt_gatt_notify(struct bt_conn *conn,
 				 const struct bt_gatt_attr *attr,
@@ -2003,6 +2016,8 @@ static inline int bt_gatt_notify(struct bt_conn *conn,
  *  all peer that have notification enabled via CCC otherwise do a direct
  *  notification only on the given connection.
  *
+ *  See @ref bt_gatt_notify_cb for broadcast return values and retry semantics.
+ *
  *  The attribute object is the starting point for the search of the UUID.
  *
  *  @param conn Connection object.
@@ -2014,7 +2029,8 @@ static inline int bt_gatt_notify(struct bt_conn *conn,
  *  @param data Pointer to Attribute data.
  *  @param len  Attribute value length.
  *
- *  @return 0 in case of success or negative value in case of error.
+ *  @return 0 on success (or, when @p conn is NULL, if at least one
+ *          notification was queued), or a negative error code otherwise.
  */
 static inline int bt_gatt_notify_uuid(struct bt_conn *conn,
 				      const struct bt_uuid *uuid,
@@ -2119,10 +2135,21 @@ struct bt_gatt_indicate_params {
  *        remains valid while it is active. The procedure is active until
  *        the destroy callback is run.
  *
+ *  If @p conn is NULL, all eligible subscribers are attempted independently.
+ *  When every attempt fails, the first send error is returned; if no send is
+ *  attempted, -ENOTCONN is returned (note that -ENOTCONN can also be returned
+ *  as a send error if a peer's ATT context is no longer active). A return
+ *  value of 0 does not guarantee that every subscriber was indicated or that
+ *  any indication has been confirmed. Parameters must remain valid until the
+ *  destroy callback, including when only some sends succeed. Applications
+ *  requiring per-peer error handling and retries must indicate each
+ *  connection separately.
+ *
  *  @param conn Connection object.
  *  @param params Indicate parameters.
  *
- *  @return 0 in case of success or negative value in case of error.
+ *  @return 0 on success (or, when @p conn is NULL, if at least one
+ *          indication was queued), or a negative error code otherwise.
  */
 int bt_gatt_indicate(struct bt_conn *conn,
 		     struct bt_gatt_indicate_params *params);

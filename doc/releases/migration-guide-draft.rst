@@ -1483,6 +1483,15 @@ Bluetooth HCI
 Bluetooth Host
 ==============
 
+* GATT notifications and indications with a ``NULL`` connection now attempt every eligible
+  subscriber even when a send fails. They return 0 when at least one send is accepted, the
+  first send error when all attempts fail, or ``-ENOTCONN`` when none is attempted (note that
+  ``-ENOTCONN`` can also be returned as a send error if a peer's ATT context is no longer
+  active). Success does not imply delivery to every subscriber or confirmation of an
+  indication. Applications requiring retries for individual peers must send on each connection
+  separately; retrying a broadcast can duplicate values already accepted for another peer.
+  The return values for sends on a specific connection are unchanged.
+
 * :c:func:`bt_gatt_service_unregister` now returns ``-EBUSY`` and leaves the service registered
   while the stack is calling back for an attribute of the service in another thread. Once it
   returns 0, the memory of the service can be freed or reused, once the calling thread has returned
