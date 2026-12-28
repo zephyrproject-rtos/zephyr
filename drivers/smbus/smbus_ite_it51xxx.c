@@ -1461,7 +1461,7 @@ BUILD_ASSERT((IT51XXX_SMBUS_FIFO_ENABLE_COUNT + IT51XXX_I2C_FIFO_ENABLE_COUNT) <
 		IRQ_CONNECT(DT_INST_IRQN(inst), 0, smbus_it51xxx_isr, DEVICE_DT_INST_GET(inst),    \
 			    0);                                                                    \
 	};                                                                                         \
-	static struct smbus_it51xxx_config smbus_it51xxx_config_##inst = {                         \
+	static const struct smbus_it51xxx_config smbus_it51xxx_config_##inst = {                   \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(inst),                                      \
 		.alert_gpio = GPIO_DT_SPEC_INST_GET_OR(inst, alert_gpios, {0}),                    \
 		.host_base = DT_INST_REG_ADDR(inst),                                               \
