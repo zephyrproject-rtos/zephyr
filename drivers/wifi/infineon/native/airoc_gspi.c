@@ -50,6 +50,10 @@ LOG_MODULE_DECLARE(airoc, CONFIG_WIFI_LOG_LEVEL);
 #define GSPI_WATERMARK       32U
 /* Frame control register: drop the frame the device is sending */
 #define GSPI_FCTL_RD_TERM    BIT(0)
+/* Function 1 GPIO output register: from bus core revision 24, bit 7 enables the EOF latch */
+#define GSPI_F1_GPIO_OUTPUT  0x10006U
+#define GSPI_EOF_LATCH_EN    BIT(7)
+#define GSPI_EOF_LATCH_REV   24U
 
 #define GSPI_CMD(wr, fn, addr, len)                                                                \
 	(((uint32_t)(wr) << 31) | BIT(30) | ((uint32_t)(fn) << 28) | (((addr) & 0x1FFFFU) << 11) | \
@@ -281,6 +285,23 @@ static bool gspi_f2_ready(const struct device *dev, int *ret)
 	return *ret != 0 || (status & GSPI_ST_F2_READY) != 0U;
 }
 
+/* Without the EOF latch the host can miss notifications for queued RX frames. */
+static int gspi_enable_eof_latch(const struct device *dev)
+{
+	uint8_t val;
+	int ret;
+
+	if (AIROC_SDIOD_REV < GSPI_EOF_LATCH_REV) {
+		return 0;
+	}
+	ret = airoc_reg_read(dev, GSPI_F1_GPIO_OUTPUT, &val);
+	if (ret == 0) {
+		ret = airoc_reg_write(dev, GSPI_F1_GPIO_OUTPUT, val | GSPI_EOF_LATCH_EN);
+	}
+
+	return ret;
+}
+
 static int gspi_start(const struct device *dev)
 {
 	int ret = 0;
@@ -289,8 +310,11 @@ static int gspi_start(const struct device *dev)
 	if (!WAIT_FOR(gspi_f2_ready(dev, &ret), 3 * USEC_PER_SEC, k_msleep(1))) {
 		return -ETIMEDOUT;
 	}
+	if (ret != 0) {
+		return ret;
+	}
 
-	return ret;
+	return gspi_enable_eof_latch(dev);
 }
 
 /* The status register tells whether a frame waits and how long it is. */

@@ -44,6 +44,9 @@
 #define AIROC_CORE_CHIP_ID       0x330U
 #define AIROC_CORE_INT_HOST      0xF0U /* the interrupts meant for the host */
 
+/* Revision of the SDIO/gSPI bus core */
+#define AIROC_SDIOD_REV COND_CODE_1(CONFIG_CYW55500, (31U), (21U))
+
 /* Largest frame on function 2, and the buffer alignment the SD hosts ask for */
 #define AIROC_FRAME_MAX 2048U
 #define AIROC_BUF_ALIGN 32U
