@@ -42,3 +42,19 @@ tests:
       - nucleo_f207zg
       - nucleo_wb09ke
       - nucleo_wl55jc
+
+  drivers.rtc.rtc_api.stm32.alarm_monthday:
+    tags:
+      - drivers
+      - rtc
+      - api
+    filter: dt_alias_exists("rtc") and dt_compat_enabled("st,stm32-rtc") and
+      not CONFIG_SOC_SERIES_STM32WB0X
+    depends_on: rtc
+    timeout: 100
+    extra_configs:
+      - CONFIG_RTC_ALARM=y
+      # SECOND | MINUTE | HOUR | MONTHDAY
+      - CONFIG_TEST_RTC_ALARM_TIME_MASK=15
+    integration_platforms:
+      - nucleo_h563zi
