@@ -367,7 +367,7 @@ static inline void ring_buf_commit(struct ring_buf *rb, size_t size)
  *         total amount of valid data if the data wraps around the end of the
  *         buffer.
  */
-static inline uint32_t ring_buf_get_ptr(struct ring_buf *rb, uint8_t **data, size_t offset)
+static inline uint32_t ring_buf_get_ptr(const struct ring_buf *rb, uint8_t **data, size_t offset)
 {
 	ring_buf_idx_t read_idx = rb_load_relaxed(&rb->read_idx);
 	ring_buf_idx_t write_idx = rb_load_acquire(&rb->write_idx);
@@ -488,7 +488,7 @@ static inline uint32_t ring_buf_peek(const struct ring_buf *rb, uint8_t *data, u
 	uint32_t total = 0;
 
 	do {
-		avail = ring_buf_get_ptr((struct ring_buf *)rb, &src, total);
+		avail = ring_buf_get_ptr(rb, &src, total);
 		chunk = MIN(avail, size - total);
 		if (chunk == 0U) {
 			break;
