@@ -311,8 +311,8 @@ static int modem_backend_uart_async_close(void *data)
 	}
 	ret = pm_device_runtime_put_async(backend->uart, K_NO_WAIT);
 	if (ret < 0) {
+		/* The close has started and the closed event will follow */
 		LOG_ERR_PM_DEVICE_RUNTIME_PUT(backend->uart, ret);
-		return ret;
 	}
 	return 0;
 }
