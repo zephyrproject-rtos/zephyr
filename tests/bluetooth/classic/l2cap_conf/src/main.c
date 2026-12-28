@@ -1059,3 +1059,42 @@ static ZTEST(l2cap_br_conf, test_conn_rsp_ident_of_previous_connection)
 	/* The other cases need an unencrypted link without channels */
 	acl_disconnect();
 }
+
+/* Data for a channel that was connected is still delivered while the Host disconnects it */
+static ZTEST(l2cap_br_conf, test_data_disconnecting_after_connected)
+{
+	static struct bt_l2cap_br_chan chan;
+
+	chan_config_held(&chan, PEER_CID + 19U);
+	release();
+	zassert_ok(k_sem_take(&connected_sem, TX_TIMEOUT));
+
+	zassert_ok(bt_l2cap_chan_disconnect(&chan.chan));
+	zassert_equal(chan.state, BT_L2CAP_DISCONNECTING);
+
+	recv_data(&chan);
+	zexpect_equal(atomic_get(&recv_count), 1);
+
+	disconnect_expect_released(&chan);
+}
+
+/* Data for a channel that the Host disconnects during the configuration is ignored: the
+ * channel was never connected
+ */
+static ZTEST(l2cap_br_conf, test_data_disconnecting_before_connected)
+{
+	static struct bt_l2cap_br_chan chan;
+
+	chan_config_held(&chan, PEER_CID + 20U);
+
+	zassert_ok(bt_l2cap_chan_disconnect(&chan.chan));
+	zassert_equal(chan.state, BT_L2CAP_DISCONNECTING);
+
+	recv_data(&chan);
+	zexpect_equal(atomic_get(&recv_count), 0);
+
+	/* The request of the Host goes out once the held Configuration Response is complete */
+	release();
+	disconnect_expect_released(&chan);
+	zexpect_equal(atomic_get(&connected_count), 0);
+}
