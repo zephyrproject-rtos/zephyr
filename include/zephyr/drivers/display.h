@@ -486,6 +486,7 @@ static inline int display_write(const struct device *dev, const uint16_t x,
  *
  * @return 0 on success else negative errno code.
  * @retval -ENOSYS Not implemented.
+ * @retval -ENOTSUP Not supported by the hardware.
  * @retval -EINVAL Invalid descriptor/rectangle/buffer.
  * @retval -EAGAIN Device busy/not started (driver-specific transient).
  * @retval -EIO Transfer/programming failure.
@@ -511,6 +512,7 @@ static inline int display_read(const struct device *dev, const uint16_t x,
  *
  * @return 0 on success else negative errno code.
  * @retval -ENOSYS Not implemented.
+ * @retval -ENOTSUP Not supported by the hardware.
  */
 static inline int display_clear(const struct device *dev)
 {
@@ -561,6 +563,7 @@ static inline void *display_get_framebuffer(const struct device *dev)
  *
  * @return 0 on success else negative errno code.
  * @retval -ENOSYS Not implemented.
+ * @retval -ENOTSUP Not supported by the hardware.
  * @retval -ENODEV Dependent device not ready
  */
 static inline int display_blanking_on(const struct device *dev)
@@ -585,6 +588,7 @@ static inline int display_blanking_on(const struct device *dev)
  *
  * @return 0 on success else negative errno code.
  * @retval -ENOSYS Not implemented.
+ * @retval -ENOTSUP Not supported by the hardware.
  * @retval -ENODEV Dependent device not ready
  */
 static inline int display_blanking_off(const struct device *dev)
@@ -609,6 +613,7 @@ static inline int display_blanking_off(const struct device *dev)
  *
  * @return 0 on success else negative errno code.
  * @retval -ENOSYS Not implemented.
+ * @retval -ENOTSUP Not supported by the hardware.
  * @retval -ENODEV Dependent device not ready
  */
 static inline int display_set_brightness(const struct device *dev,
@@ -634,6 +639,7 @@ static inline int display_set_brightness(const struct device *dev,
  *
  * @return 0 on success else negative errno code.
  * @retval -ENOSYS Not implemented.
+ * @retval -ENOTSUP Not supported by the hardware.
  */
 static inline int display_set_contrast(const struct device *dev, uint8_t contrast)
 {
