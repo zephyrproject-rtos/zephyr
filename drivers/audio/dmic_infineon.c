@@ -867,7 +867,7 @@ static DEVICE_API(dmic, dmic_ops) = {
                                                                                                    \
 	PINCTRL_DT_INST_DEFINE(index);                                                             \
                                                                                                    \
-	static struct ifx_dmic_config dmic_config_##index = {                                      \
+	static const struct ifx_dmic_config dmic_config_##index = {                                \
 		.reg_addr = (PDM_Type *)DT_INST_REG_ADDR(index),                                   \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(index),                                     \
 		.clk_dst = DT_INST_PROP(index, clk_dst),                                           \

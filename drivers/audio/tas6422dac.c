@@ -371,7 +371,7 @@ static DEVICE_API(audio_codec, codec_driver_api) = {
 #define TAS6422DAC_INIT(n)                                                                         \
 	static struct codec_driver_data codec_device_data_##n;                                     \
                                                                                                    \
-	static struct codec_driver_config codec_device_config_##n = {                              \
+	static const struct codec_driver_config codec_device_config_##n = {                        \
 		.bus = I2C_DT_SPEC_INST_GET(n), TAS6422DAC_MUTE_GPIO_INIT(n)};                     \
                                                                                                    \
 	DEVICE_DT_INST_DEFINE(n, codec_initialize, NULL, &codec_device_data_##n,                   \

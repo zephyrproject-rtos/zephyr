@@ -33,7 +33,7 @@ struct codec_driver_data {
 	struct reg_addr	reg_addr_cache;
 };
 
-static struct codec_driver_config codec_device_config = {
+static const struct codec_driver_config codec_device_config = {
 	.bus		= I2C_DT_SPEC_INST_GET(0),
 	.reset_gpio	= GPIO_DT_SPEC_INST_GET(0, reset_gpios),
 	.speaker_gain	= DT_INST_PROP(0, speaker_gain),
