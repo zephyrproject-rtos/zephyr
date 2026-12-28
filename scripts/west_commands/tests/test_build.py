@@ -180,6 +180,42 @@ def test_cmake_args(monkeypatch, test_case):
     b._run_cmake(board='any', origin=None)
 
 
+@pytest.mark.parametrize(
+    'board, expected',
+    [
+        (
+            'native_sim//64',
+            ['-DCONFIG_SHELL_PROMPT_UART="a:b"', '-DSNIPPET=example', '-DCONFIG_LOG=y'],
+        ),
+        ('qemu_cortex_m3', ['-DCONFIG_DEBUG=y', '-DDTC_OVERLAY_FILE=arm.overlay']),
+        ('external_board', ['-DEXTRA_CONF_FILE=external.conf']),
+    ],
+)
+def test_test_item_conditional_options(tmp_path, board, expected):
+    (tmp_path / 'tests.yaml').write_text(
+        'common:\n'
+        '  extra_args:\n'
+        '    - arch:posix:SNIPPET=example\n'
+        '    - arch:posix:CONFIG_SHELL_PROMPT_UART="a:b"\n'
+        '    - platform:qemu_cortex_m3/ti_lm3s6965:DTC_OVERLAY_FILE="arm.overlay"\n'
+        '    - platform:external_board:EXTRA_CONF_FILE=external.conf\n'
+        '    - simulation:qemu:CONFIG_DEBUG=y\n'
+        'tests:\n'
+        '  sample.test:\n'
+        '    extra_configs:\n'
+        '      - arch:posix:CONFIG_LOG=y\n'
+        '      - CONFIG_PRINTK=y\n'
+    )
+    build = Build()
+    build.config = _FakeConfig()
+    build.manifest = Namespace(get_projects=lambda _: [], abspath=None)
+    build.args = Namespace(source_dir=str(tmp_path), cmake_opts=[], test_item='sample.test')
+
+    build._resolve_test_item(board)
+
+    assert build.args.cmake_opts == [*expected, '-DCONFIG_PRINTK=y']
+
+
 def test_test_item_updates_source_dir(tmp_path, monkeypatch):
     """Test: _resolve_test_item sets source_dir from test path, not CWD."""
     sample_dir = tmp_path / 'samples' / 'app'
