@@ -4545,6 +4545,7 @@ static inline k_tid_t k_work_queue_thread_get(struct k_work_q *queue);
  *
  * @retval 1 if call had to wait for the drain to complete
  * @retval 0 if call did not have to wait
+ * @retval -ENODEV if the work queue is not started or was aborted
  * @retval negative if wait was interrupted or failed
  */
 int k_work_queue_drain(struct k_work_q *queue, bool plug);
@@ -4896,6 +4897,8 @@ enum {
 	K_WORK_QUEUE_PLUGGED = BIT(K_WORK_QUEUE_PLUGGED_BIT),
 	K_WORK_QUEUE_STOP_BIT = 4,
 	K_WORK_QUEUE_STOP = BIT(K_WORK_QUEUE_STOP_BIT),
+	K_WORK_QUEUE_ABORTING_BIT = 5,
+	K_WORK_QUEUE_ABORTING = BIT(K_WORK_QUEUE_ABORTING_BIT),
 
 	/* Static work queue flags */
 	K_WORK_QUEUE_NO_YIELD_BIT = 8,
@@ -5131,8 +5134,14 @@ struct k_work_queue_config {
 	 * If non-zero, and CONFIG_WORKQUEUE_WORK_TIMEOUT is enabled,
 	 * the work queue will monitor the duration of each work item.
 	 * If the work item handler takes longer than the specified
-	 * time to execute, the work queue thread will be aborted, and
-	 * an error will be logged if CONFIG_LOG is enabled.
+	 * time to execute, an error will be logged if CONFIG_LOG is
+	 * enabled and the work queue thread will be aborted.
+	 *
+	 * If the work queue thread is marked @ref essential (such as
+	 * the system work queue), aborting it triggers a fatal kernel
+	 * error. Otherwise, the queue transitions to the stopped state,
+	 * rejecting subsequent submissions and drains with -ENODEV and
+	 * releasing any pending flush, cancel, or drain waiters.
 	 */
 	uint32_t work_timeout_ms;
 };
