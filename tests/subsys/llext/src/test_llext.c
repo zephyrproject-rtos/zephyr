@@ -750,6 +750,86 @@ ZTEST(llext, test_reloc_offset_oob)
 }
 #endif
 
+#if !defined(CONFIG_LLEXT_TYPE_ELF_SHAREDLIB) && defined(CONFIG_RISCV)
+/*
+ * Each extension holds one "jal" at the start of .text with an R_RISCV_JAL
+ * relocation resolving to the given PC-relative offset. The J-type immediate
+ * is 21 bits signed with an implicit zero LSB: [-1048576, 1048574].
+ */
+static LLEXT_CONST uint8_t riscv_jal_min_ext[] LLEXT_SECT ELF_ALIGN = {
+	#include "riscv_jal_min.inc"
+};
+static LLEXT_CONST uint8_t riscv_jal_max_ext[] LLEXT_SECT ELF_ALIGN = {
+	#include "riscv_jal_max.inc"
+};
+static LLEXT_CONST uint8_t riscv_jal_below_min_ext[] LLEXT_SECT ELF_ALIGN = {
+	#include "riscv_jal_below_min.inc"
+};
+static LLEXT_CONST uint8_t riscv_jal_above_max_ext[] LLEXT_SECT ELF_ALIGN = {
+	#include "riscv_jal_above_max.inc"
+};
+
+static int32_t riscv_jal_imm(uint32_t insn)
+{
+	uint32_t imm = ((insn >> 31) & 0x1U) << 20 |
+		       ((insn >> 12) & 0xffU) << 12 |
+		       ((insn >> 20) & 0x1U) << 11 |
+		       ((insn >> 21) & 0x3ffU) << 1;
+
+	return sign_extend(imm, 20);
+}
+
+static void riscv_jal_load(const uint8_t *buf, size_t len, const char *name, int32_t offset,
+			   bool fits)
+{
+	struct llext_buf_loader buf_loader = LLEXT_BUF_LOADER(buf, len);
+	struct llext_loader *loader = &buf_loader.loader;
+	struct llext_load_param ldr_parm = LLEXT_LOAD_PARAM_DEFAULT;
+	struct llext *ext = NULL;
+	uint32_t insn;
+	int res;
+
+	res = llext_load(loader, name, &ext, &ldr_parm);
+
+	if (!fits) {
+		zassert_equal(res, -ENOEXEC, "offset %d: load should fail with -ENOEXEC, got %d",
+			      offset, res);
+		zassert_is_null(ext, "ext should be NULL after a failed load");
+		return;
+	}
+
+	zassert_ok(res, "offset %d: load should succeed, got %d", offset, res);
+	memcpy(&insn, ext->mem[LLEXT_MEM_TEXT], sizeof(insn));
+	zassert_equal(riscv_jal_imm(insn), offset, "jal encodes %d, expected %d",
+		      riscv_jal_imm(insn), offset);
+	llext_unload(&ext);
+}
+
+ZTEST(llext, test_riscv_jal_min)
+{
+	riscv_jal_load(riscv_jal_min_ext, sizeof(riscv_jal_min_ext), "riscv_jal_min",
+		       -1048576, true);
+}
+
+ZTEST(llext, test_riscv_jal_max)
+{
+	riscv_jal_load(riscv_jal_max_ext, sizeof(riscv_jal_max_ext), "riscv_jal_max",
+		       1048574, true);
+}
+
+ZTEST(llext, test_riscv_jal_below_min)
+{
+	riscv_jal_load(riscv_jal_below_min_ext, sizeof(riscv_jal_below_min_ext),
+		       "riscv_jal_below_min", -1048578, false);
+}
+
+ZTEST(llext, test_riscv_jal_above_max)
+{
+	riscv_jal_load(riscv_jal_above_max_ext, sizeof(riscv_jal_above_max_ext),
+		       "riscv_jal_above_max", 1048576, false);
+}
+#endif /* !CONFIG_LLEXT_TYPE_ELF_SHAREDLIB && CONFIG_RISCV */
+
 #define LOAD_COUNT (1024)
 
 static LLEXT_CONST uint8_t failed_load_ext[] LLEXT_SECT ELF_ALIGN = {

@@ -222,3 +222,20 @@ if(NOT CONFIG_LLEXT_TYPE_ELF_OBJECT AND NOT CONFIG_LLEXT_TYPE_ELF_SHAREDLIB AND 
     ${ZEPHYR_BINARY_DIR}/include/generated/riscv_edge_case_non_paired_hi20_lo12.inc
   )
 endif()
+
+# R_RISCV_JAL at both ends of the 21-bit J-type range and one step past each
+if(NOT CONFIG_LLEXT_TYPE_ELF_SHAREDLIB AND CONFIG_RISCV)
+  foreach(jal_case min:-1048576 max:1048574 below_min:-1048578 above_max:1048576)
+    string(REPLACE ":" ";" jal_case ${jal_case})
+    list(GET jal_case 0 jal_name)
+    list(GET jal_case 1 jal_offset)
+    add_llext_target(riscv_jal_${jal_name}_ext
+      OUTPUT  ${PROJECT_BINARY_DIR}/llext/riscv_jal_${jal_name}.llext
+      SOURCES ${PROJECT_SOURCE_DIR}/src/riscv_jal_range.S
+    )
+    llext_compile_definitions(riscv_jal_${jal_name}_ext RISCV_JAL_OFFSET=${jal_offset})
+    generate_inc_file_for_target(app ${PROJECT_BINARY_DIR}/llext/riscv_jal_${jal_name}.llext
+      ${ZEPHYR_BINARY_DIR}/include/generated/riscv_jal_${jal_name}.inc
+    )
+  endforeach()
+endif()
