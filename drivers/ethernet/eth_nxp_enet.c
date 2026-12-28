@@ -214,6 +214,131 @@ static void eth_nxp_enet_rx_free(ENET_Type *base, void *buffer, void *user_data,
 }
 #endif /* CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY */
 
+#ifdef CONFIG_ETH_NXP_ENET_RX_PAYLOAD_SUM
+#ifndef ENET_ENHANCEDBUFFERDESCRIPTOR_MODE
+#error "ETH_NXP_ENET_RX_PAYLOAD_SUM needs the enhanced buffer descriptors of the SDK"
+#endif
+
+/* First byte of an IPv4 header: version 4, header length 5 words, no options */
+#define NXP_ENET_IPV4_VHL_NO_OPTIONS 0x45U
+
+/*
+ * One's complement sum of the bytes as 16-bit words in network order, an odd
+ * last byte padded with zero: the domain of the ENET payload checksum.
+ */
+static uint16_t eth_nxp_enet_ones_sum(const uint8_t *data, size_t len)
+{
+	uint32_t sum = 0U;
+	size_t i;
+
+	for (i = 0U; (i + 1U) < len; i += 2U) {
+		sum += sys_get_be16(&data[i]);
+	}
+
+	if ((len % 2U) != 0U) {
+		sum += (uint32_t)data[len - 1U] << 8;
+	}
+
+	sum = (sum & 0xFFFFU) + (sum >> 16);
+	sum = (sum & 0xFFFFU) + (sum >> 16);
+
+	return (uint16_t)sum;
+}
+
+/*
+ * Offset of the IPv4 header in a frame without a tag or with one 802.1Q tag,
+ * if the header has no options. 0 for any other frame, which gets no sum.
+ * The frame bytes decide, not the VLAN flag of the descriptor.
+ */
+static size_t eth_nxp_enet_rx_ipv4_offset(const uint8_t *frame, size_t len)
+{
+	size_t ip_off = sizeof(struct net_eth_hdr);
+	uint16_t type;
+
+	/* Every frame with an IPv4 fragment is longer than this */
+	if (len < (sizeof(struct net_eth_vlan_hdr) + sizeof(struct net_ipv4_hdr))) {
+		return 0U;
+	}
+
+	type = sys_get_be16(&frame[offsetof(struct net_eth_hdr, type)]);
+
+	/* Without VLAN support the IPv4 input never gets a tagged frame */
+	if (IS_ENABLED(CONFIG_NET_VLAN) && (type == NET_ETH_PTYPE_VLAN)) {
+		ip_off = sizeof(struct net_eth_vlan_hdr);
+		type = sys_get_be16(&frame[offsetof(struct net_eth_vlan_hdr, type)]);
+	}
+
+	if ((type != NET_ETH_PTYPE_IP) || (frame[ip_off] != NXP_ENET_IPV4_VHL_NO_OPTIONS)) {
+		return 0U;
+	}
+
+	return ip_off;
+}
+
+/*
+ * The ENET gives no sum for a fragment with an IP payload of 1 or 2 bytes:
+ * it sets the IP header error flag (ICE) on it, with a good header too (RM of
+ * the i.MX RT1170, rev. 5, Table 60-34), and RACC[IPDIS] does not drop it.
+ * So check the header here, since the stack does not check it with the
+ * hardware acceleration on, and sum the payload.
+ * Returns -EBADMSG if the header checksum is wrong.
+ */
+static int eth_nxp_enet_rx_short_fragment_sum(struct net_pkt *pkt, const uint8_t *ip, size_t len)
+{
+	const size_t hdr_len = sizeof(struct net_ipv4_hdr);
+	size_t total_len = sys_get_be16(&ip[offsetof(struct net_ipv4_hdr, len)]);
+
+	if (eth_nxp_enet_ones_sum(ip, hdr_len) != 0xFFFFU) {
+		return -EBADMSG;
+	}
+
+	/* A good header with a longer payload is not expected here: no sum */
+	if ((total_len <= hdr_len) || (total_len > (hdr_len + 2U)) || (total_len > len)) {
+		return 0;
+	}
+
+	net_pkt_set_rx_payload_sum(pkt, eth_nxp_enet_ones_sum(&ip[hdr_len], total_len - hdr_len));
+
+	return 0;
+}
+
+/*
+ * Give an IPv4 fragment the sum of its IP payload, so the stack can verify
+ * the checksum of the reassembled datagram without reading the payload.
+ * Other frames get no sum, and the stack checks them as before. The flags
+ * come from the last descriptor of the frame, the bytes from the first
+ * buffer: every read is bounded by the length of that buffer, not of the
+ * frame. Returns -EBADMSG for a fragment to drop.
+ */
+static int eth_nxp_enet_rx_payload_sum(struct net_pkt *pkt, const enet_rx_frame_attribute_t *attr)
+{
+	const struct net_buf *buf = pkt->buffer;
+	size_t ip_off;
+
+	/* The one test that most frames take: they are not fragments */
+	if ((attr->controlExtend0 & ENET_BUFFDESCRIPTOR_RX_IPV4_MASK) == 0U) {
+		return 0;
+	}
+
+	/* The SDK can return a frame of length 0: the packet has no buffer */
+	if (buf == NULL) {
+		return 0;
+	}
+
+	ip_off = eth_nxp_enet_rx_ipv4_offset(buf->data, buf->len);
+	if (ip_off == 0U) {
+		return 0;
+	}
+
+	if ((attr->controlExtend0 & ENET_BUFFDESCRIPTOR_RX_IPHEADCHECKSUM_MASK) == 0U) {
+		net_pkt_set_rx_payload_sum(pkt, attr->payloadCheckSum);
+		return 0;
+	}
+
+	return eth_nxp_enet_rx_short_fragment_sum(pkt, &buf->data[ip_off], buf->len - ip_off);
+}
+#endif /* CONFIG_ETH_NXP_ENET_RX_PAYLOAD_SUM */
+
 static K_KERNEL_STACK_DEFINE(enet_rx_stack, CONFIG_ETH_NXP_ENET_RX_THREAD_STACK_SIZE);
 static struct k_work_q rx_work_queue;
 
@@ -623,6 +748,12 @@ static int eth_nxp_enet_rx(const struct device *dev)
 		LOG_ERR_RATELIMIT("frame of %u bytes came back as %u", frame.totLen, taken);
 		goto drop;
 	}
+
+#ifdef CONFIG_ETH_NXP_ENET_RX_PAYLOAD_SUM
+	if (eth_nxp_enet_rx_payload_sum(pkt, &frame.rxAttribute) < 0) {
+		goto drop;
+	}
+#endif
 
 	eth_nxp_enet_rx_timestamp(dev, pkt, frame.rxAttribute.timestamp);
 
