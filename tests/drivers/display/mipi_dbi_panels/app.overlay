@@ -36,6 +36,72 @@
 		#size-cells = <0>;
 		status = "okay";
 	};
+
+	ili9342c-emul {
+		compatible = "zephyr,mipi-dbi-panel-emul";
+		panel = <&test_mipi_dbi_ili9342c>;
+		lsb-first;
+		bgr-panel;
+	};
+
+	st7796s-emul {
+		compatible = "zephyr,mipi-dbi-panel-emul";
+		panel = <&test_mipi_dbi_st7796s>;
+	};
+
+	st7735r-emul {
+		compatible = "zephyr,mipi-dbi-panel-emul";
+		panel = <&test_mipi_dbi_st7735r>;
+		lsb-first;
+	};
+
+	st7789v-emul {
+		compatible = "zephyr,mipi-dbi-panel-emul";
+		panel = <&test_st7789v>;
+		lsb-first;
+		inverted-panel;
+	};
+
+	gc9x01x-emul {
+		compatible = "zephyr,mipi-dbi-panel-emul";
+		panel = <&test_spi_gc9x01x>;
+		lsb-first;
+		bgr-panel;
+	};
+
+	ili9163c-emul {
+		compatible = "zephyr,mipi-dbi-panel-emul";
+		panel = <&test_mipi_dbi_ili9163c>;
+		lsb-first;
+		bgr-panel;
+	};
+
+	rm67162-emul {
+		compatible = "zephyr,mipi-dbi-panel-emul";
+		panel = <&test_mipi_dbi_rm67162>;
+	};
+
+	ili9340-emul {
+		compatible = "zephyr,mipi-dbi-panel-emul";
+		panel = <&test_mipi_dbi_ili9340>;
+		inverted-panel;
+	};
+
+	ili9341-emul {
+		compatible = "zephyr,mipi-dbi-panel-emul";
+		panel = <&test_mipi_dbi_ili9341>;
+		lsb-first;
+		bgr-panel;
+	};
+
+	ili9488-emul {
+		compatible = "zephyr,mipi-dbi-panel-emul";
+		panel = <&test_mipi_dbi_ili9488>;
+	};
+};
+
+&test_mipi_dbi_st7735r {
+	colmod = <0x05>;
 };
 
 &sdl_dc {

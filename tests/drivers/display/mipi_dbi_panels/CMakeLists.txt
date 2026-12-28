@@ -12,6 +12,7 @@ project(mipi_dbi_panels)
 target_include_directories(app PRIVATE ../common/include)
 target_sources(app PRIVATE
   src/main.c
+  src/panel_screen.c
   src/spi_sink_emul.c
   ../common/src/display_api_check.c
 )

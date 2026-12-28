@@ -70,11 +70,13 @@ static int spi_sink_init(const struct emul *target, const struct device *parent)
 	EMUL_DT_DEFINE(node_id, spi_sink_init, &spi_sink_##node_id, NULL, NULL, NULL);
 
 #define SPI_SINK_REGISTER(node_id)                                                                 \
-	spi_sink_##node_id.link.target = EMUL_DT_GET(node_id);                                    \
-	ret = spi_emul_register(DEVICE_DT_GET(DT_PHANDLE(DT_PARENT(node_id), spi_dev)),            \
-				&spi_sink_##node_id.link);                                         \
-	if (ret < 0) {                                                                             \
-		return ret;                                                                        \
+	if (!SPI_SINK_REPLACED(node_id)) {                                                         \
+		spi_sink_##node_id.link.target = EMUL_DT_GET(node_id);                             \
+		ret = spi_emul_register(DEVICE_DT_GET(DT_PHANDLE(DT_PARENT(node_id), spi_dev)),    \
+					&spi_sink_##node_id.link);                                 \
+		if (ret < 0) {                                                                     \
+			return ret;                                                                \
+		}                                                                                  \
 	}
 
 #define HOST_SINKS_DEFINE(inst) DT_INST_FOREACH_CHILD_STATUS_OKAY(inst, SPI_SINK_DEFINE)
