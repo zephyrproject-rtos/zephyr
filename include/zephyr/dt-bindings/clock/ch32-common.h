@@ -27,5 +27,7 @@
 #define CH32_CLOCK_CLOCK_ID_SHIFT 5
 /** @brief Mask that extracts the clock ID */
 #define CH32_CLOCK_CLOCK_ID_MASK  GENMASK(6, 5)
+/** @brief Set if this clock is behind the ADC prescaler */
+#define CH32_CLOCK_IS_ADC_SHIFT   7
 
 #endif /* ZEPHYR_INCLUDE_DT_BINDINGS_CLOCK_CH32_COMMON_H_ */

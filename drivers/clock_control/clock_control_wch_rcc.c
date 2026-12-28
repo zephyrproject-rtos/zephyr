@@ -47,6 +47,7 @@
 #define WCH_RCC_HB_PRESCALER        DT_INST_PROP_OR(0, hb_prescaler, 1)
 #define WCH_RCC_PB1_PRESCALER       DT_INST_PROP_OR(0, pb1_prescaler, 1)
 #define WCH_RCC_PB2_PRESCALER       DT_INST_PROP_OR(0, pb2_prescaler, 1)
+#define WCH_RCC_ADC_PRESCALER       DT_INST_PROP_OR(0, adc_prescaler, 2)
 #define WCH_RCC_HCLK                DT_PROP(DT_NODELABEL(cpu0), clock_frequency)
 #define WCH_RCC_SYSCLK              (WCH_RCC_HCLK * WCH_RCC_HB_PRESCALER)
 
@@ -178,17 +179,18 @@ static int clock_control_wch_rcc_get_rate(const struct device *dev, clock_contro
 #if defined(RCC_PPRE2)
 		if ((cfgr0 & RCC_PPRE2) < RCC_PPRE2_DIV2) {
 			/* 0xx is /1 */
-			*rate = hclk;
-			return 0;
+		} else {
+			/* 0b100 is /2, 0b101 is /4... */
+			hclk >>= ((cfgr0 & (RCC_PPRE2_0 | RCC_PPRE2_1)) / RCC_PPRE2_0 + 1);
 		}
-
-		/* 0b100 is /2, 0b101 is /4... */
-		*rate = hclk >> ((cfgr0 & (RCC_PPRE2_0 | RCC_PPRE2_1)) / RCC_PPRE2_0 + 1);
-		return 0;
 #else
+		/* No prescaler */
+#endif
+		if (((uint32_t)sys & BIT(CH32_CLOCK_IS_ADC_SHIFT)) != 0) {
+			hclk /= WCH_RCC_ADC_PRESCALER;
+		}
 		*rate = hclk;
 		return 0;
-#endif
 	case CH32_CLOCK_HB_CLOCK_ID:
 		*rate = hclk;
 		return 0;
@@ -253,6 +255,43 @@ static uint32_t clock_control_wch_rcc_ppre2_cfg(uint32_t prescaler)
 }
 
 #endif
+
+/* Returns the register value for the given ADC prescale factor */
+static uint32_t clock_control_wch_rcc_adcpre_cfg(uint32_t prescaler)
+{
+#if defined(RCC_ADCPRE_DIV128)
+	switch (prescaler) {
+	case 2:
+		return RCC_ADCPRE_DIV2;
+	case 4:
+		return RCC_ADCPRE_DIV4;
+	case 6:
+		return RCC_ADCPRE_DIV6;
+	case 8:
+		return RCC_ADCPRE_DIV8;
+	case 12:
+		return RCC_ADCPRE_DIV12;
+	case 16:
+		return RCC_ADCPRE_DIV16;
+	case 24:
+		return RCC_ADCPRE_DIV24;
+	case 32:
+		return RCC_ADCPRE_DIV32;
+	case 48:
+		return RCC_ADCPRE_DIV48;
+	case 64:
+		return RCC_ADCPRE_DIV64;
+	case 96:
+		return RCC_ADCPRE_DIV96;
+	case 128:
+		return RCC_ADCPRE_DIV128;
+	default:
+		return RCC_ADCPRE_DIV2;
+	}
+#else
+	return (prescaler / 2 - 1) * RCC_ADCPRE_0;
+#endif
+}
 
 static void clock_control_wch_rcc_setup_flash(void)
 {
@@ -430,8 +469,9 @@ static int clock_control_wch_rcc_init(const struct device *dev)
 	 * Set the prescaler before switching the clock source so the chip always runs
 	 * at or less than the intended rate.
 	 */
-	RCC->CFGR0 =
-		(RCC->CFGR0 & ~RCC_HPRE) | clock_control_wch_rcc_hpre_cfg(WCH_RCC_HB_PRESCALER);
+	RCC->CFGR0 = (RCC->CFGR0 & ~(RCC_HPRE | RCC_ADCPRE)) |
+		     clock_control_wch_rcc_hpre_cfg(WCH_RCC_HB_PRESCALER) |
+		     clock_control_wch_rcc_adcpre_cfg(WCH_RCC_ADC_PRESCALER);
 #if defined(RCC_PPRE1)
 	RCC->CFGR0 = (RCC->CFGR0 & ~(RCC_PPRE1 | RCC_PPRE2)) |
 		     clock_control_wch_rcc_ppre1_cfg(WCH_RCC_PB1_PRESCALER) |

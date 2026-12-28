@@ -35,3 +35,23 @@ properties:
       - 64
       - 128
       - 256
+
+  adc-prescaler:
+    type: int
+    default: 2
+    description: |
+      ADC clock prescaler. The ADC clock is HCLK divided by this value.
+      The default matches the RCC reset value, which divides HCLK by 2.
+    enum:
+      - 2
+      - 4
+      - 6
+      - 8
+      - 12
+      - 16
+      - 24
+      - 32
+      - 48
+      - 64
+      - 96
+      - 128

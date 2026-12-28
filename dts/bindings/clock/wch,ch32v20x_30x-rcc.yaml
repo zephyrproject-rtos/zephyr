@@ -57,3 +57,15 @@ properties:
       - 4
       - 8
       - 16
+
+  adc-prescaler:
+    type: int
+    default: 2
+    description: |
+      ADC clock prescaler. The ADC clock is PCLK2 divided by this value.
+      The default matches the RCC reset value, which divides PCLK2 by 2.
+    enum:
+      - 2
+      - 4
+      - 6
+      - 8

@@ -9,9 +9,15 @@
 
 #include "ch32-common.h"
 
-#define CH32V00X_CLOCK_CONFIG(bus, bit) \
-	(((CH32_CLOCK_##bus##_CLOCK_ID) << CH32_CLOCK_CLOCK_ID_SHIFT) | \
+#include <zephyr/dt-bindings/dt-util.h>
+
+#define CH32V00X_CLOCK_CONFIG(bus, bit)                                                            \
+	(((CH32_CLOCK_##bus##_CLOCK_ID) << CH32_CLOCK_CLOCK_ID_SHIFT) |                            \
 	 ((bit) << CH32_CLOCK_BIT_SHIFT))
+
+#define CH32V00X_ADC_CLOCK_CONFIG(bus, bit)                                                        \
+	(((CH32_CLOCK_##bus##_CLOCK_ID) << CH32_CLOCK_CLOCK_ID_SHIFT) |                            \
+	 ((bit) << CH32_CLOCK_BIT_SHIFT) | BIT(CH32_CLOCK_IS_ADC_SHIFT))
 
 #define CH32V00X_CLOCK_DMA1 CH32V00X_CLOCK_CONFIG(HB, 0)
 #define CH32V00X_CLOCK_SRAM CH32V00X_CLOCK_CONFIG(HB, 2)
@@ -21,7 +27,7 @@
 #define CH32V00X_CLOCK_IOPB   CH32V00X_CLOCK_CONFIG(PB2, 3)
 #define CH32V00X_CLOCK_IOPC   CH32V00X_CLOCK_CONFIG(PB2, 4)
 #define CH32V00X_CLOCK_IOPD   CH32V00X_CLOCK_CONFIG(PB2, 5)
-#define CH32V00X_CLOCK_ADC1   CH32V00X_CLOCK_CONFIG(PB2, 9)
+#define CH32V00X_CLOCK_ADC1   CH32V00X_ADC_CLOCK_CONFIG(PB2, 9)
 #define CH32V00X_CLOCK_TIM1   CH32V00X_CLOCK_CONFIG(PB2, 11)
 #define CH32V00X_CLOCK_SPI1   CH32V00X_CLOCK_CONFIG(PB2, 12)
 #define CH32V00X_CLOCK_USART2 CH32V00X_CLOCK_CONFIG(PB2, 13)
