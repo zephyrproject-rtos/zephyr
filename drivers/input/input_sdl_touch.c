@@ -9,10 +9,17 @@
 
 #include <stdbool.h>
 #include <zephyr/input/input.h>
+#include <zephyr/input/input_touch.h>
 #include <zephyr/logging/log.h>
 #include "input_sdl_touch_bottom.h"
 
 LOG_MODULE_REGISTER(sdl_input, CONFIG_INPUT_LOG_LEVEL);
+
+struct sdl_touch_config {
+	struct input_touchscreen_common_config common;
+};
+
+INPUT_TOUCH_STRUCT_CHECK(struct sdl_touch_config);
 
 struct sdl_touch_data {
 	struct input_common_data common;
@@ -28,8 +35,7 @@ static void sdl_input_callback(struct sdl_input_data *data)
 	}
 
 	if (data->pressed) {
-		input_report_abs(data->dev, INPUT_ABS_X, data->x);
-		input_report_abs(data->dev, INPUT_ABS_Y, data->y);
+		input_touchscreen_report_pos(data->dev, data->x, data->y);
 		input_report_key(data->dev, INPUT_BTN_TOUCH, 1);
 		input_sync(data->dev);
 	}
@@ -66,13 +72,23 @@ static int sdl_init(const struct device *dev)
 	return 0;
 }
 
+/* The pointer position is already in pixels of the display: it is not scaled to it */
 #define INPUT_SDL_TOUCH_DEFINE(inst)                                                               \
+	static const struct sdl_touch_config sdl_config_##inst = {                                 \
+		.common = {                                                                        \
+			.screen_width = DT_INST_PROP(inst, screen_width),                          \
+			.screen_height = DT_INST_PROP(inst, screen_height),                        \
+			.inverted_x = DT_INST_PROP(inst, inverted_x),                              \
+			.inverted_y = DT_INST_PROP(inst, inverted_y),                              \
+			.swapped_x_y = DT_INST_PROP(inst, swapped_x_y),                            \
+		},                                                                                 \
+	};                                                                                         \
 	static struct sdl_touch_data sdl_data_##inst = {                                           \
 		.bottom = {                                                                        \
 			.display_dev = DEVICE_DT_GET_OR_NULL(DT_INST_PHANDLE(inst, display)),      \
 		},                                                                                 \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(inst, sdl_init, NULL, &sdl_data_##inst, NULL, POST_KERNEL,           \
-			      CONFIG_INPUT_INIT_PRIORITY, NULL);
+	DEVICE_DT_INST_DEFINE(inst, sdl_init, NULL, &sdl_data_##inst, &sdl_config_##inst,          \
+			      POST_KERNEL, CONFIG_INPUT_INIT_PRIORITY, NULL);
 
 DT_INST_FOREACH_STATUS_OKAY(INPUT_SDL_TOUCH_DEFINE)

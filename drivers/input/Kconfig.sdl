@@ -6,5 +6,6 @@ config INPUT_SDL_TOUCH
 	default y
 	depends on DT_HAS_ZEPHYR_INPUT_SDL_TOUCH_ENABLED
 	depends on HAS_SDL
+	select INPUT_TOUCH
 	help
 	  Enable driver for the SDL mouse event filter.
