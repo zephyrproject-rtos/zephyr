@@ -60,6 +60,14 @@
 			status = "disabled";
 		};
 
+		pwm0: pwm@30000 {
+			compatible = "shakti,pwm";
+			reg = <0x30000 0x100>;
+			#pwm-cells = <3>;
+			clock-frequency = <DT_FREQ_M(40)>;
+			status = "disabled";
+		};
+
 		clint: clint@2000000 {
 			compatible = "sifive,clint0";
 			reg = <0x2000000 0x10000>;
