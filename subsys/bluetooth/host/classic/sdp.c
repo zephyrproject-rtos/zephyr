@@ -1832,6 +1832,24 @@ unlock:
 	return err;
 }
 
+bool bt_sdp_has_active_channel(void)
+{
+	bool active = false;
+
+	bt_dev_lock();
+
+	ARRAY_FOR_EACH(bt_sdp_pool, i) {
+		if (bt_sdp_pool[i].chan.chan.conn != NULL) {
+			active = true;
+			break;
+		}
+	}
+
+	bt_dev_unlock();
+
+	return active;
+}
+
 int bt_sdp_unregister_service(struct bt_sdp_record *service)
 {
 	int err = 0;

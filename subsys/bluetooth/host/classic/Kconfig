@@ -239,6 +239,23 @@ config BT_ATT_BR
 	  L2CAP configuration and the Exchange MTU procedure is not supported
 	  on this bearer.
 
+config BT_ATT_BR_SDP_RECORDS
+	int "Number of SDP records for GATT services"
+	depends on BT_ATT_BR
+	default 8
+	range 2 64
+	help
+	  Maximum number of primary services published in the SDP database
+	  with the ATT bearer over BR/EDR. Core v7.0 Vol 3 Part C 15.4
+	  requires a record for every GATT-based service supported on BR/EDR;
+	  the GATT server currently publishes every primary service, also the
+	  ones not supported on BR/EDR yet. Secondary services have no record.
+	  The GATT service, and the GAP service when
+	  present, are built first so that they always fit in this many
+	  records. Services beyond this number are not published and a warning
+	  is logged. Each record takes about 224 octets of RAM on a 32-bit
+	  target.
+
 config BT_RFCOMM
 	bool "Bluetooth RFCOMM protocol support [EXPERIMENTAL]"
 	select EXPERIMENTAL
