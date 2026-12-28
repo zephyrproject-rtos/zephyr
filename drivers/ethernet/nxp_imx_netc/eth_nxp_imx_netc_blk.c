@@ -30,7 +30,7 @@ LOG_MODULE_REGISTER(nxp_imx_netc_blk);
 #define NETCSR_STATE BIT(1)
 
 /* NETCMIX CFG Link register */
-#ifdef CONFIG_SOC_MIMX9596
+#if defined(CONFIG_SOC_MIMX9596) || defined(CONFIG_SOC_MIMX9529)
 
 #define CFG_LINK_MII_PROT 0x10
 enum {
@@ -45,6 +45,7 @@ enum {
 #define CFG_LINK_MII_PROT_1_SHIFT 4
 #define CFG_LINK_MII_PROT_2_SHIFT 8
 #define MII_PROT_N(prot, n)	  ((prot) << CFG_LINK_MII_PROT_##n##_SHIFT)
+#define MII_PROT_MASK(n)	  MII_PROT_N(0xf, n)
 
 #elif defined(CONFIG_SOC_MIMX94398)
 
@@ -184,6 +185,23 @@ static int netcmix_init(const struct device *dev)
 	reg_val = MII_PROT_N(RGMII, 0) | MII_PROT_N(RGMII, 1) | MII_PROT_N(XGMII, 2);
 	sys_write32(reg_val, base + CFG_LINK_MII_PROT);
 	sys_write32(CFG_LINK_PCS_PROT_10G_SXGMII, base + CFG_LINK_PCS_PROT_2);
+
+	return 0;
+}
+#elif defined(CONFIG_SOC_MIMX9529)
+static void ierb_init(const struct device *dev)
+{
+	ARG_UNUSED(dev);
+}
+
+static int netcmix_init(const struct device *dev)
+{
+	uintptr_t base = DEVICE_MMIO_NAMED_GET(dev, netcmix);
+	uint32_t reg_val = sys_read32(base + CFG_LINK_MII_PROT);
+
+	reg_val &= ~MII_PROT_MASK(0);
+	reg_val |= MII_PROT_N(RGMII, 0);
+	sys_write32(reg_val, base + CFG_LINK_MII_PROT);
 
 	return 0;
 }

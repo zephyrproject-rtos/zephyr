@@ -962,10 +962,10 @@
 			status = "disabled";
 		};
 
-		netc_blk_ctrl: netc-blk-ctrl@4cde0000 {
+		netc_blk_ctrl: netc-blk-ctrl@4cd20000 {
 			compatible = "nxp,imx-netc-blk-ctrl";
-			reg = <0x4cde0000 0x10000>,
-			      <0x4cdf0000 0x10000>,
+			reg = <0x4cd20000 0x10000>,
+			      <0x4cd30000 0x10000>,
 			      <0x4c810000 0x18>;
 			ranges;
 			reg-names = "ierb", "prb", "netcmix";
@@ -981,10 +981,10 @@
 				#address-cells = <1>;
 				#size-cells = <1>;
 
-				emdio: mdio@4cb00000 {
+				emdio: mdio@4ca02000 {
 					compatible = "nxp,imx-netc-emdio";
-					reg = <0x4cb00000 0x100000>,
-					      <0x4cce0000 0x2000>;
+					reg = <0x4ca02000 0x1000>,
+					      <0x4cca0000 0x2000>;
 					reg-names = "pfconfig", "basic";
 					clocks = <&scmi_clk IMX952_CLK_ENET>;
 					#address-cells = <1>;
