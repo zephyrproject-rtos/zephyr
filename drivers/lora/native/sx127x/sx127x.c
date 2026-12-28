@@ -41,6 +41,9 @@ LOG_MODULE_REGISTER(sx127x, CONFIG_LORA_LOG_LEVEL);
 /* LoRa symbols longer than this need the low data rate optimization */
 #define SX127X_LDRO_SYMBOL_US 16000U
 
+/* Start-up time of the crystal oscillator, TS_OSC in the data sheet */
+#define SX127X_OSC_STARTUP_US 250U
+
 /* Most transmit power on each output, in dBm */
 #define SX127X_RFO_POWER_MIN      (-4)
 #define SX127X_RFO_POWER_MAX      15
@@ -110,6 +113,20 @@ int sx127x_set_mode(const struct device *dev, uint8_t mode)
 					SX127X_OPMODE_LF_ON | mode);
 }
 
+/* From sleep mode to standby, which starts the oscillator */
+static int sx127x_leave_sleep(const struct device *dev)
+{
+	struct sx127x_data *data = dev->data;
+	int ret;
+
+	ret = sx127x_set_mode(dev, SX127X_OPMODE_STANDBY);
+	data->wake_cyc = k_cycle_get_32();
+	/* With control of the TCXO, its start-up time has passed */
+	data->woken = !data->tcxo_on;
+
+	return ret;
+}
+
 /*
  * The modem can only be changed in sleep mode. The radio goes back to standby if an operation
  * has it awake, else it stays asleep: a configuration only writes registers, which the radio
@@ -131,7 +148,7 @@ static int sx127x_select_modem(const struct device *dev, bool lora)
 		return ret;
 	}
 
-	return sx127x_set_mode(dev, SX127X_OPMODE_STANDBY);
+	return sx127x_leave_sleep(dev);
 }
 
 static void sx127x_gpio_set(const struct gpio_dt_spec *spec, bool active)
@@ -669,7 +686,8 @@ static int sx127x_wake(const struct device *dev, enum lora_radio_op op)
 		}
 
 		sx127x_set_tcxo(dev, true);
-		ret = sx127x_set_mode(dev, SX127X_OPMODE_STANDBY);
+		ret = data->awake ? sx127x_set_mode(dev, SX127X_OPMODE_STANDBY)
+				  : sx127x_leave_sleep(dev);
 		if (ret < 0) {
 			return ret;
 		}
@@ -888,6 +906,32 @@ static int sx127x_rx_prepare(const struct device *dev)
 	return 0;
 }
 
+int sx127x_set_mode_rx(const struct device *dev)
+{
+	struct sx127x_data *data = dev->data;
+	/* The oscillator may have started at any time within the cycle counted */
+	uint32_t osc = k_us_to_cyc_ceil32(SX127X_OSC_STARTUP_US) + 1U;
+	uint32_t elapsed;
+	int ret;
+
+	data->rssi_settled = false;
+	ret = sx127x_set_mode(dev, SX127X_OPMODE_RX);
+	data->rx_start_cyc = k_cycle_get_32();
+
+	/* The receiver starts once the oscillator runs */
+	data->rx_osc_us = 0U;
+	if (data->woken) {
+		elapsed = data->rx_start_cyc - data->wake_cyc;
+		if (elapsed < osc) {
+			data->rx_osc_us = k_cyc_to_us_ceil32(osc - elapsed);
+		}
+
+		data->woken = false;
+	}
+
+	return ret;
+}
+
 /*
  * The radio listens continuously: a reception with a timeout is ended by the common code,
  * and a LoRa receiver stays listening after a packet.
@@ -902,7 +946,7 @@ static int sx127x_rx_start(const struct device *dev, uint32_t timeout_ms)
 		return sx127x_gfsk_rx_start(dev);
 	}
 
-	return sx127x_set_mode(dev, SX127X_OPMODE_RX);
+	return sx127x_set_mode_rx(dev);
 }
 
 static int sx127x_rx_duty_cycle_start(const struct device *dev, uint32_t rx_ms, uint32_t sleep_ms)
@@ -1072,6 +1116,36 @@ static uint32_t sx127x_airtime(const struct device *dev, uint32_t len)
 					  len);
 }
 
+void sx127x_wait_rssi(const struct device *dev, uint32_t wait_us)
+{
+	struct sx127x_data *data = dev->data;
+
+	if (data->rssi_settled) {
+		return;
+	}
+
+	lora_radio_wait_since(data->rx_start_cyc, data->rx_osc_us + wait_us);
+	data->rssi_settled = true;
+}
+
+/*
+ * Time the RSSI takes to be valid once the LoRa receiver is on. The data sheet gives the start-up
+ * time of the FSK receiver only (TS_RE). Measured on an SX1276, it takes about 25 periods of the
+ * bandwidth to get to the level on the channel, which reads up to 20 dB too low before. The 60 us
+ * are for the synthesizer (TS_FS).
+ */
+static uint32_t sx127x_lora_rssi_wait_us(const struct lora_modem_config *lora)
+{
+	uint32_t bw_hz;
+	uint8_t reg;
+
+	if (sx127x_lora_bandwidth(lora->bandwidth, &reg, &bw_hz) < 0) {
+		return 0U;
+	}
+
+	return 60U + DIV_ROUND_UP(25U * USEC_PER_SEC, bw_hz);
+}
+
 static int sx127x_rssi(const struct device *dev, int16_t *rssi)
 {
 	struct sx127x_data *data = dev->data;
@@ -1081,6 +1155,8 @@ static int sx127x_rssi(const struct device *dev, int16_t *rssi)
 	if (IS_ENABLED(CONFIG_LORA_GFSK) && data->gfsk) {
 		return sx127x_gfsk_rssi(dev, rssi);
 	}
+
+	sx127x_wait_rssi(dev, sx127x_lora_rssi_wait_us(&data->config));
 
 	ret = sx127x_read_reg(dev, SX127X_REG_LR_RSSI_VALUE, &val);
 	if (ret == 0) {

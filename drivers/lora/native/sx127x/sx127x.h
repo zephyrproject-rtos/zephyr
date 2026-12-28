@@ -118,9 +118,14 @@ struct sx127x_data {
 	/* The LoRa registers hold config */
 	bool lora_regs_valid;
 
-	/* Cycle count at the last start of the GFSK receiver */
+	/* Cycle count at the last start of the oscillator, while no reception followed it */
+	uint32_t wake_cyc;
+	bool woken;
+	/* Cycle count at the last start of the receiver */
 	uint32_t rx_start_cyc;
-	/* The RSSI is valid since that start, see sx127x_gfsk_rssi() */
+	/* What was left of the start-up time of the oscillator then */
+	uint32_t rx_osc_us;
+	/* The RSSI is valid since that start, see sx127x_wait_rssi() */
 	bool rssi_settled;
 
 	struct sx127x_fsk_xfer fsk;
@@ -141,6 +146,10 @@ int sx127x_check_frequency(const struct device *dev, uint32_t freq);
 /* Write RegOpMode for the selected modem */
 int sx127x_set_mode(const struct device *dev, uint8_t mode);
 void sx127x_set_rf_path(const struct device *dev, bool enable, bool tx);
+/* Set the radio to receive, and note when */
+int sx127x_set_mode_rx(const struct device *dev);
+/* Wait until the reception has gone on for wait_us, for a valid RSSI */
+void sx127x_wait_rssi(const struct device *dev, uint32_t wait_us);
 
 /* GFSK modem, sx127x_gfsk.c */
 int sx127x_lora_config_gfsk(const struct device *dev, const struct lora_modem_config_gfsk *config);

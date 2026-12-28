@@ -165,6 +165,8 @@ int lora_radio_test_cw(const struct device *dev, uint32_t frequency, int8_t tx_p
 		       uint16_t duration);
 int lora_radio_rssi(const struct device *dev, int16_t *rssi);
 int lora_radio_keep_awake(const struct device *dev, bool enable);
+/* Wait until wait_us have passed since the cycle count start_cyc, asleep as far as ticks allow */
+void lora_radio_wait_since(uint32_t start_cyc, uint32_t wait_us);
 uint32_t lora_radio_airtime(const struct device *dev, uint32_t data_len);
 
 /**

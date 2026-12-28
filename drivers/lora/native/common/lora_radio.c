@@ -628,6 +628,31 @@ int lora_radio_rssi(const struct device *dev, int16_t *rssi)
 	return ret;
 }
 
+void lora_radio_wait_since(uint32_t start_cyc, uint32_t wait_us)
+{
+	/* The start may be anywhere within the cycle counted */
+	uint32_t wait = k_us_to_cyc_ceil32(wait_us) + 1U;
+	uint32_t elapsed = k_cycle_get_32() - start_cyc;
+	uint32_t ticks;
+
+	if (elapsed >= wait) {
+		return;
+	}
+
+	/* A sleep of n ticks takes up to n + 1 of them */
+	ticks = k_cyc_to_ticks_floor32(wait - elapsed);
+	if (ticks >= 2U) {
+		k_sleep(K_TICKS(ticks - 1U));
+
+		elapsed = k_cycle_get_32() - start_cyc;
+		if (elapsed >= wait) {
+			return;
+		}
+	}
+
+	k_busy_wait(k_cyc_to_us_ceil32(wait - elapsed));
+}
+
 int lora_radio_keep_awake(const struct device *dev, bool enable)
 {
 	const struct lora_radio_config *config = dev->config;

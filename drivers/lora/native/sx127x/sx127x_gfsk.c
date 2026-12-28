@@ -590,9 +590,7 @@ int sx127x_gfsk_rx_start(const struct device *dev)
 	/* Without a sync word nothing tells where a packet starts: only the RSSI is of use */
 	xfer->active = (gfsk->sync_word_len != 0U);
 
-	data->rssi_settled = false;
-	ret = sx127x_set_mode(dev, SX127X_OPMODE_RX);
-	data->rx_start_cyc = k_cycle_get_32();
+	ret = sx127x_set_mode_rx(dev);
 	if (ret < 0) {
 		xfer->active = false;
 	}
@@ -977,21 +975,10 @@ uint32_t sx127x_gfsk_airtime(const struct device *dev, uint32_t len)
 int sx127x_gfsk_rssi(const struct device *dev, int16_t *rssi)
 {
 	struct sx127x_data *data = dev->data;
-	uint32_t elapsed;
-	uint32_t wait;
 	uint8_t val;
 	int ret;
 
-	/* The register holds no valid level before the receiver has settled */
-	if (!data->rssi_settled) {
-		wait = k_us_to_cyc_ceil32(sx127x_gfsk_rssi_wait_us(data->gfsk_config.bandwidth));
-		elapsed = k_cycle_get_32() - data->rx_start_cyc;
-		if (elapsed < wait) {
-			k_busy_wait(k_cyc_to_us_ceil32(wait - elapsed));
-		}
-
-		data->rssi_settled = true;
-	}
+	sx127x_wait_rssi(dev, sx127x_gfsk_rssi_wait_us(data->gfsk_config.bandwidth));
 
 	ret = sx127x_read_reg(dev, SX127X_REG_RSSI_VALUE, &val);
 	if (ret == 0) {

@@ -61,8 +61,8 @@ int sx126x_gfsk_rx_start(const struct device *dev);
 int sx126x_gfsk_rx_read(const struct device *dev, uint8_t *buf, uint8_t size, int16_t *rssi,
 			int8_t *snr);
 
-/** @brief Wait until the reception has gone on for long enough to have a valid RSSI */
-void sx126x_gfsk_wait_rssi(const struct device *dev);
+/** @brief Bandwidth of the receiver filter the configuration selects, in Hz */
+uint32_t sx126x_gfsk_rx_bandwidth(const struct device *dev);
 
 /**
  * @brief Move the packet on air forward

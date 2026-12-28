@@ -658,11 +658,9 @@ int sx126x_set_rx(const struct device *dev, uint32_t timeout_ms)
 	int ret;
 
 	/* How long the RSSI takes is known for a start with the crystal or TCXO running */
-	if (SX126X_IS_GFSK(data)) {
-		ret = sx126x_ensure_standby(dev, SX126X_STANDBY_XOSC);
-		if (ret < 0) {
-			return ret;
-		}
+	ret = sx126x_ensure_standby(dev, SX126X_STANDBY_XOSC);
+	if (ret < 0) {
+		return ret;
 	}
 
 	data->chip_mode = SX126X_CHIP_OTHER;
@@ -1577,11 +1575,42 @@ int sx126x_get_rssi_inst(const struct device *dev, int16_t *rssi)
 	return ret;
 }
 
+/*
+ * Wait until the radio reports a level after the start of a reception: before that, it reports the
+ * lowest one there is. The manuals do not give the time. Measured on an STM32WLE5:
+ * - GFSK, with receiver filters of 9.7 kHz to 467 kHz: about 150 us and 11 periods of the
+ *   bandwidth of the filter, from before the command. Counted from after it, as here, that leaves
+ *   a margin.
+ * - LoRa, at 15.6 kHz to 500 kHz: 128 periods of the bandwidth from after the command, whatever
+ *   the spreading factor.
+ */
+static void sx126x_wait_rssi(const struct device *dev)
+{
+	struct sx126x_data *data = dev->data;
+	uint32_t bw_hz = 0U;
+	uint32_t periods;
+
+	if (data->rssi_settled) {
+		return;
+	}
+
+	if (SX126X_IS_GFSK(data)) {
+		bw_hz = sx126x_gfsk_rx_bandwidth(dev);
+		periods = 12U;
+	} else {
+		(void)bandwidth_to_hz(data->config.bandwidth, &bw_hz);
+		periods = 128U;
+	}
+
+	__ASSERT_NO_MSG(bw_hz != 0U);
+	lora_radio_wait_since(data->rx_start_cyc,
+			      150U + DIV_ROUND_UP(periods * USEC_PER_SEC, bw_hz));
+	data->rssi_settled = true;
+}
+
 static int sx126x_rssi(const struct device *dev, int16_t *rssi)
 {
-	if (SX126X_IS_GFSK((struct sx126x_data *)dev->data)) {
-		sx126x_gfsk_wait_rssi(dev);
-	}
+	sx126x_wait_rssi(dev);
 
 	return sx126x_get_rssi_inst(dev, rssi);
 }
