@@ -194,6 +194,20 @@ should see the following message in the terminal:
    *** Booting Zephyr OS build v3.6.0-4478-ge6c3a42f5f52 ***
    Hello World! frdm_mcxn236/mcxn236
 
+Building with TF-M
+==================
+
+The ``frdm_mcxn236/mcxn236/ns`` board target builds Zephyr as a non-secure
+application together with Trusted Firmware-M (TF-M) and its BL2 bootloader. Here
+is an example for the :zephyr:code-sample:`tfm_ipc` sample:
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/tfm_integration/tfm_ipc
+   :board: frdm_mcxn236/mcxn236/ns
+   :goals: flash
+
+``west flash`` programs ``tfm_merged.hex``, which holds BL2, TF-M and Zephyr.
+
 Troubleshooting
 ===============
 
