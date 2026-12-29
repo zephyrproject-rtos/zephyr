@@ -6,9 +6,11 @@
  *
  */
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <zephyr/kernel.h>
+#include <zephyr/sys/atomic.h>
 
 #include <zephyr/bluetooth/addr.h>
 #include <zephyr/bluetooth/conn.h>
@@ -39,6 +41,8 @@ static uint16_t gatt_handles[NUM_HANDLES] = {0};
 
 static struct bt_gatt_subscribe_params subscribe_params;
 static uint16_t subscribe_value = BT_GATT_CCC_INDICATE;
+static atomic_t indication_count;
+static bool encrypt_on_reconnect;
 
 static void sc_subscribed(struct bt_conn *conn,
 			  uint8_t err,
@@ -53,8 +57,13 @@ static uint8_t sc_indicated(struct bt_conn *conn,
 			    const void *data,
 			    uint16_t length)
 {
+	if (data == NULL) {
+		return BT_GATT_ITER_CONTINUE;
+	}
+
 	LOG_DBG("indication received");
 
+	atomic_inc(&indication_count);
 	SET_FLAG(flag_indicated);
 
 	return BT_GATT_ITER_CONTINUE;
@@ -234,6 +243,25 @@ void central_reboot_resubscribe(void)
 	TEST_PASS("PASS");
 }
 
+static void encrypt_connected(struct bt_conn *conn, uint8_t conn_err)
+{
+	int err;
+
+	if (conn_err != 0) {
+		return;
+	}
+
+	/* Encrypt before the Service Changed indication sent at connection is
+	 * confirmed
+	 */
+	err = bt_conn_set_security(conn, BT_SECURITY_L2);
+	TEST_ASSERT(err == 0, "bt_conn_set_security failed (%d)", err);
+}
+
+static struct bt_conn_cb encrypt_conn_cb = {
+	.connected = encrypt_connected,
+};
+
 void central(void)
 {
 	/*
@@ -243,7 +271,7 @@ void central(void)
 	 *
 	 * the central will connect, bond with the peripheral and then
 	 * disconnect after doing that, the central will try to connect again,
-	 * this time it will not elevate the security
+	 * this time it will not elevate the security (central_encrypt does)
 	 *
 	 * to pass the test, the central will wait to receive the service
 	 * changed indication
@@ -290,13 +318,35 @@ void central(void)
 	k_sleep(K_SECONDS(CONFIG_BT_RPA_TIMEOUT + 1));
 #endif
 
+	if (encrypt_on_reconnect) {
+		err = bt_conn_cb_register(&encrypt_conn_cb);
+		TEST_ASSERT(err == 0, "bt_conn_cb_register failed (%d)", err);
+	}
+
 	scan_connect_to_first_result();
 	wait_connected();
 
 	/* wait for service change indication */
 	WAIT_FOR_FLAG(flag_indicated);
 
+	if (encrypt_on_reconnect) {
+		/* The saved range is indicated once, not again on encryption */
+		k_sleep(K_SECONDS(2));
+		TEST_ASSERT(bt_conn_get_security(get_g_conn()) >= BT_SECURITY_L2,
+			    "Reconnected link not encrypted");
+		TEST_ASSERT(atomic_get(&indication_count) == 1,
+			    "%ld Service Changed indications, expected 1",
+			    atomic_get(&indication_count));
+	}
+
 	TEST_PASS("PASS");
+}
+
+void central_encrypt(void)
+{
+	encrypt_on_reconnect = true;
+
+	central();
 }
 
 void central_reserved_bit(void)
