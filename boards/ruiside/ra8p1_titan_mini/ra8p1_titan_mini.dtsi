@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <zephyr/dt-bindings/flash_controller/ospi.h>
 #include <zephyr/dt-bindings/gpio/gpio.h>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 #include "ra8p1_titan_mini-pinctrl.dtsi"
@@ -152,6 +153,12 @@
 	status = "okay";
 };
 
+&octaspiclk {
+	clocks = <&pll2r>;
+	div = <4>;
+	status = "okay";
+};
+
 &trng {
 	status = "okay";
 };
@@ -218,6 +225,34 @@
 
 &usbhs_phy {
 	phys-clock-src = "xtal";
+};
+
+&ospi0 {
+	pinctrl-0 = <&ospi0_default>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	ext_flash_ctrl: flash-controller@1 {
+		compatible = "renesas,ra-ospi-b-nor";
+		reg = <1>;
+		ranges = <0x0 0x90000000 DT_SIZE_M(256)>;
+		protocol-mode = <OSPI_QUAD_MODE>;
+		nor-max-frequency = <DT_FREQ_M(133)>;
+		jedec-id = [ef 40 17];
+		#address-cells = <1>;
+		#size-cells = <1>;
+		status = "disabled";
+
+		ext_flash: w25q64jv: nor-flash@0 {
+			compatible = "soc-nv-flash";
+			reg = <0x0 DT_SIZE_M(8)>;
+			ranges = <0x0 0x0 DT_SIZE_M(8)>;
+			write-block-size = <16>;
+			erase-block-size = <DT_SIZE_K(4)>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+		};
+	};
 };
 
 &sdram {
