@@ -599,15 +599,8 @@ class DevicetreeBindingsCheck(ComplianceTest):
     doc = zephyr_doc_detail_builder("/build/dts/bindings.html")
 
     def run(self, full=True):
-        bindings_diff, bindings = self.get_yaml_bindings()
-
-        # If no bindings are changed, skip this check.
-        try:
-            subprocess.check_call(['git', 'diff', '--quiet', COMMIT_RANGE] + bindings_diff)
-            nodiff = True
-        except subprocess.CalledProcessError:
-            nodiff = False
-        if nodiff:
+        changed, paths = self.get_yaml_bindings()
+        if not changed:
             self.skip('no changes to bindings were made')
 
         def check(binding, callback, children=True):
@@ -618,22 +611,25 @@ class DevicetreeBindingsCheck(ComplianceTest):
             else:
                 callback(binding)
 
-        for binding in bindings:
+        for binding in edtlib.bindings_from_paths(paths, ignore_errors=True):
             check(binding, self.check_yaml_property_name)
             check(binding, self.required_false_check)
             check(binding, self.compatible_and_file_name_match_check, children=False)
 
+        fname2path = {os.path.basename(path): path for path in paths}
+        for path in changed:
+            self.check_default_descriptions(path, fname2path)
+
     def get_yaml_bindings(self):
-        """
-        Returns a list of 'dts/bindings/**/*.yaml'
-        """
+        """Return changed binding files and all bindings in their search paths."""
         from glob import glob
 
         BINDINGS_PATH = 'dts/bindings/'
-        bindings_diff_dir, bindings = set(), []
+        bindings_diff_dir, bindings, changed = set(), [], []
 
         for file_name in get_files(filter='d'):
-            if BINDINGS_PATH in file_name:
+            if BINDINGS_PATH in file_name and file_name.endswith('.yaml'):
+                changed.append(file_name)
                 p = file_name.partition(BINDINGS_PATH)
                 bindings_diff_dir.add(os.path.join(p[0], p[1]))
 
@@ -641,8 +637,47 @@ class DevicetreeBindingsCheck(ComplianceTest):
             yamls = glob(f'{os.fspath(path)}/**/*.yaml', recursive=True)
             bindings.extend(yamls)
 
-        bindings = edtlib.bindings_from_paths(bindings, ignore_errors=True)
-        return list(bindings_diff_dir), bindings
+        return changed, bindings
+
+    def check_default_descriptions(self, path, fname2path):
+        def fields(node):
+            if isinstance(node, yaml.MappingNode):
+                return {key.value: value for key, value in node.value}
+            return {}
+
+        # Include common bindings without a compatible. Use the merged properties
+        # for descriptions, but the original YAML for the location of each default.
+        try:
+            binding = edtlib.Binding(
+                path, fname2path, require_compatible=False, require_description=False
+            )
+            with open(path, encoding='utf-8') as f:
+                node = yaml.compose(f, Loader=SafeLoader)
+        except (edtlib.EDTError, yaml.YAMLError):
+            return
+
+        added = None
+        while binding and node:
+            entries = fields(node)
+            for name, prop in fields(entries.get('properties')).items():
+                if (binding.prop2specs[name].description or '').strip():
+                    continue
+                default = next((key for key, _ in prop.value if key.value == 'default'), None)
+                if default is None:
+                    continue
+                if added is None:
+                    added = added_lines(path)
+                line = default.start_mark.line + 1
+                if line in added:
+                    self.fmtd_failure(
+                        'error',
+                        self.name,
+                        path,
+                        line,
+                        desc=f'Property "{name}" needs a description explaining its default value.',
+                    )
+            binding = binding.child_binding
+            node = entries.get('child-binding')
 
     def check_yaml_property_name(self, binding):
         """
