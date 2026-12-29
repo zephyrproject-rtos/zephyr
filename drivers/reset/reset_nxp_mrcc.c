@@ -30,8 +30,23 @@
 #define Z_MRCC_GLB_RST        MRCC_GLB_RST0
 #define Z_MRCC_GLB_RST_SET    MRCC_GLB_RST0_SET
 #define Z_MRCC_GLB_RST_CLR    MRCC_GLB_RST0_CLR
+#if defined(CONFIG_SOC_SERIES_MCXC4X)
+#define Z_MRCC_CLKUNLOCK_MASK SYSCON_CLKUNLOCK_LOCK_MASK
+#else
 #define Z_MRCC_CLKUNLOCK_MASK SYSCON_CLKUNLOCK_UNLOCK_MASK
 #endif
+#endif
+
+static void reset_mrcc_write(volatile uint32_t *ctrl_reg, uint32_t value)
+{
+	uint32_t saved = SYSCON->CLKUNLOCK;
+
+	SYSCON->CLKUNLOCK = saved & ~Z_MRCC_CLKUNLOCK_MASK;
+	*ctrl_reg = value;
+	if (IS_ENABLED(CONFIG_SOC_SERIES_MCXC4X)) {
+		SYSCON->CLKUNLOCK = saved;
+	}
+}
 
 static int reset_mrcc_status(const struct device *dev, uint32_t id, uint8_t *status)
 {
@@ -45,8 +60,7 @@ static int reset_mrcc_line_assert(const struct device *dev, uint32_t id)
 {
 	volatile uint32_t *ctrl_reg =
 		((uint32_t *)(&(Z_MRCC_INST->Z_MRCC_GLB_RST_CLR))) + (LPC_RESET_OFFSET(id) << 2);
-	SYSCON->CLKUNLOCK &= ~Z_MRCC_CLKUNLOCK_MASK;
-	*ctrl_reg = FIELD_PREP(LPC_RESET_BIT(id), 0b1);
+	reset_mrcc_write(ctrl_reg, LPC_RESET_BIT(id));
 	return 0;
 }
 
@@ -54,8 +68,7 @@ static int reset_mrcc_line_deassert(const struct device *dev, uint32_t id)
 {
 	volatile uint32_t *ctrl_reg =
 		((uint32_t *)(&(Z_MRCC_INST->Z_MRCC_GLB_RST_SET))) + (LPC_RESET_OFFSET(id) << 2);
-	SYSCON->CLKUNLOCK &= ~Z_MRCC_CLKUNLOCK_MASK;
-	*ctrl_reg = FIELD_PREP(LPC_RESET_BIT(id), 0b1);
+	reset_mrcc_write(ctrl_reg, LPC_RESET_BIT(id));
 	return 0;
 }
 
