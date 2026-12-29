@@ -9,12 +9,16 @@ common:
   harness: ztest
 
 tests:
-  drivers.mspi.api:
+  drivers.mspi.api: &mspi_emul
     filter: dt_compat_enabled("zephyr,mspi-emul-controller")
     platform_allow:
       - native_sim
     integration_platforms:
       - native_sim
+  drivers.mspi.api.minimal_libc:
+    <<: *mspi_emul
+    extra_configs:
+      - CONFIG_MINIMAL_LIBC=y
   drivers.mspi.api.ambiq:
     filter: dt_compat_enabled("ambiq,mspi-controller")
     platform_allow:
