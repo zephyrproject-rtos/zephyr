@@ -15,6 +15,10 @@ extern void central_reboot_subscribe_bond(void);
 extern void central_reboot_resubscribe(void);
 extern void peripheral_reboot_bond(void);
 extern void peripheral_reboot_indicate(void);
+extern void server_unconfirmed_indicate(void);
+extern void client_unconfirmed_indicate(void);
+extern void server_unconfirmed_restore(void);
+extern void client_unconfirmed_restore(void);
 
 static const struct bst_test_instance test_to_add[] = {
 	{
@@ -57,6 +61,30 @@ static const struct bst_test_instance test_to_add[] = {
 			      "disconnected, then advertise so it can reconnect and receive the "
 			      "Service Changed indication.",
 		.test_main_f = peripheral_reboot_indicate,
+	},
+	{
+		.test_id = "server_unconfirmed_indicate",
+		.test_descr = "Drop the link right after the Service Changed indication for a "
+			      "new service is sent.",
+		.test_main_f = server_unconfirmed_indicate,
+	},
+	{
+		.test_id = "client_unconfirmed_indicate",
+		.test_descr = "With robust caching, stay change-unaware until a Service Changed "
+			      "indication is confirmed.",
+		.test_main_f = client_unconfirmed_indicate,
+	},
+	{
+		.test_id = "server_unconfirmed_restore",
+		.test_descr = "Drop the link right after the restored Service Changed indication "
+			      "is sent.",
+		.test_main_f = server_unconfirmed_restore,
+	},
+	{
+		.test_id = "client_unconfirmed_restore",
+		.test_descr = "With robust caching, stay change-unaware until the restored "
+			      "Service Changed indication is confirmed.",
+		.test_main_f = client_unconfirmed_restore,
 	},
 	BSTEST_END_MARKER,
 };
