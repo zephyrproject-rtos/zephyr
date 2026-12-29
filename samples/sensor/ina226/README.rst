@@ -20,8 +20,8 @@ Connect the INA226 to the board's I2C bus. The sample overlay for
 the ``blackpill_f411ce`` board places the device at I2C address
 ``0x40`` on ``i2c1`` with a 100 mOhm shunt resistor; adjust the
 overlay for your board, address and shunt value. The ``ti,ina226``
-devicetree binding documents the ``shunt-resistor-ohms`` and
-``current-lsb-microamps`` properties used to scale the current and
+devicetree binding documents the ``shunt-milliohm`` and
+``lsb-microamp`` properties used to scale the current and
 power readings.
 
 Building and Running
