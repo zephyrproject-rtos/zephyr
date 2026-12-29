@@ -525,22 +525,6 @@ static void set_ctl_to_host_flow(struct net_buf *buf, struct net_buf **evt)
 	hci_hbuf_total = -hci_hbuf_total;
 }
 
-/* Host Number of Completed Packets command does not follow normal flow
- * control of HCI commands and the Controller side HCI drivers that
- * allocates HCI command buffers with K_NO_WAIT can end up running out
- * of command buffers.
- *
- * Host will generate up to acl_pkts number of Host Number of Completed
- * Packets command plus a number of normal HCI commands.
- *
- * Normal HCI commands follow the HCI command flow control using
- * Num_HCI_Command_Packets return in HCI command complete and status.
- *
- * Note: Zephyr Controller does not support Num_HCI_Command_Packets > 1.
- */
-BUILD_ASSERT(BT_BUF_HCI_ACL_RX_COUNT < BT_BUF_CMD_TX_COUNT,
-	     "Too low HCI command buffers compare to ACL Rx buffers.");
-
 static void host_buffer_size(struct net_buf *buf, struct net_buf **evt)
 {
 	struct bt_hci_cp_host_buffer_size *cmd = (void *)buf->data;
@@ -565,23 +549,11 @@ static void host_buffer_size(struct net_buf *buf, struct net_buf **evt)
 		return;
 	}
 
-	/* Host Number of Completed Packets command does not follow normal flow
-	 * control of HCI commands and the Controller side HCI drivers that
-	 * allocates HCI command buffers with K_NO_WAIT can end up running out
-	 * of command buffers.
-	 *
-	 * Host will generate up to acl_pkts number of Host Number of Completed
-	 * Packets command plus a number of normal HCI commands.
-	 *
-	 * Normal HCI commands follow the HCI command flow control using
-	 * Num_HCI_Command_Packets return in HCI command complete and status.
-	 *
-	 * Note: Zephyr Controller does not support Num_HCI_Command_Packets > 1.
-	 */
-	if (acl_pkts >= BT_BUF_CMD_TX_COUNT) {
-		LOG_WRN("FC: Host ACL packets (%u), BT_BUF_CMD_TX_COUNT (%u)", acl_pkts,
-			BT_BUF_CMD_TX_COUNT);
-		acl_pkts = BT_BUF_CMD_TX_COUNT - CONFIG_BT_CTLR_HCI_NUM_CMD_PKT_MAX;
+	/* Each outstanding ACL packet may be acknowledged separately. */
+	if (acl_pkts > BT_BUF_HCI_ACL_RX_COUNT) {
+		LOG_WRN("FC: limiting Host ACL packets from %u to %u", acl_pkts,
+			BT_BUF_HCI_ACL_RX_COUNT);
+		acl_pkts = BT_BUF_HCI_ACL_RX_COUNT;
 	}
 
 	LOG_DBG("FC: host buf size %u count %u", acl_mtu, acl_pkts);

@@ -177,31 +177,19 @@ config BT_BUF_CMD_TX_COUNT
 	default 2 if BT_MESH
 	default 1
 	help
-	  Number of buffers available for outgoing HCI commands from the Host.
+	  Base number of buffers for ordinary HCI commands. The controller
+	  limits how many of these commands can be sent using the
+	  Num_HCI_Command_Packets field of Command Complete and Command Status
+	  events. The Host adds buffers for automatic procedures such as
+	  reading the remote version and updating the PHY or data length.
 
-	  HCI Controllers may not support Num_HCI_Command_Packets > 1, hence they default to 1 when
-	  not enabling Controller to Host data flow control (BT_HCI_ACL_FLOW_CONTROL), Read Remote
-	  Version Information (BT_REMOTE_VERSION), Auto-Initiate PHY update
-	  (BT_AUTO_PHY_CENTRAL and BT_AUTO_PHY_PERIPHERAL choices), or Auto-Initiate Data Length
-	  Update (BT_AUTO_DATA_LEN_UPDATE).
+	  Host Number Of Completed Packets commands are exempt from command
+	  flow control. With Controller to Host flow control enabled, the Host
+	  uses a separate pool of short commands to return packet credits even
+	  when all ordinary command buffers are in use.
 
-	  Normal HCI commands follow the HCI command flow control using Num_HCI_Command_Packets
-	  return in HCI command complete and status.
-
-	  The Host Number of Completed Packets command does not follow normal flow control of HCI
-	  commands and the Controller side HCI drivers that allocates HCI command buffers with
-	  K_NO_WAIT can end up running out of command buffers.
-
-	  When Controller to Host data flow control is enabled in the Host-only or combined
-	  Host plus Controller build, the internal BT_BUF_CMD_TX_COUNT is adjusted accordingly
-	  taking into considerations the enabled auto-initiated procedures, and to follow the normal
-	  HCI command flow control to be able to send Ncmd normal HCI commands and
-	  BT_BUF_ACL_RX_COUNT of Host Number of Completed Packets command down to the Controller.
-
-	  When Controller to Host data flow control is supported in the Controller-only build,
-	  the internal BT_BUF_CMD_TX_COUNT is adjusted to be equal to (BT_BUF_RX_COUNT + Ncmd).
-
-	  Where Ncmd is supported maximum Num_HCI_Command_Packets in the Controller implementation.
+	  A Controller-only build with flow control uses a single pool for
+	  ordinary commands and Host Number Of Completed Packets commands.
 
 endmenu
 
