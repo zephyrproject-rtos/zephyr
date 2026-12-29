@@ -60,7 +60,7 @@ extern "C" {
  *
  * @defgroup bt_gap Generic Access Profile (GAP)
  * @since 1.0
- * @version 1.2.1
+ * @version 1.2.2
  * @ingroup bluetooth
  * @{
  */
@@ -713,7 +713,8 @@ enum bt_le_adv_opt {
 	 * in use. In that case, defer starting the advertiser until
 	 * @ref bt_conn_cb.recycled. To continue after a disconnection,
 	 * listen for @ref bt_conn_cb.recycled.
-
+	 *
+	 * @kconfig_dep{CONFIG_BT_PERIPHERAL}
 	 */
 	BT_LE_ADV_OPT_CONN = BIT(0) | BIT(1),
 
@@ -1386,12 +1387,18 @@ struct bt_le_per_adv_param {
  * @return Zero on success or (negative) error code otherwise.
  * @return -ENOMEM No free connection objects available for connectable
  *                 advertiser.
- * @retval -ENOTSUP The Controller does not support LE, or
- *                  @ref BT_LE_ADV_OPT_DIR_ADDR_RPA was used and the peer is
- *                  known not to support address resolution, as reported by
- *                  @ref bt_le_bond_addr_res_support, or the advertising data
- *                  has the @ref BT_LE_AD_LIMITED flag and
- *                  @kconfig{CONFIG_BT_LIM_ADV} is disabled.
+ * @retval -ENOTSUP
+ *     - The Controller does not support LE.
+ *     - @ref BT_LE_ADV_OPT_CONN was used and @kconfig{CONFIG_BT_PERIPHERAL} is
+ *       disabled.
+ *     - @ref BT_LE_ADV_OPT_DIR_ADDR_RPA was used and the Controller does not
+ *       support LL Privacy.
+ *     - @ref BT_LE_ADV_OPT_DIR_ADDR_RPA was used and the peer is known not to
+ *       support address resolution, as reported by
+ *       @ref bt_le_bond_addr_res_support.
+ *     - Random generation is unsupported.
+ *     - The advertising data has the @ref BT_LE_AD_LIMITED flag and
+ *       @kconfig{CONFIG_BT_LIM_ADV} is disabled.
  * @return -ECONNREFUSED When connectable advertising is requested and there
  *                       is already maximum number of connections established
  *                       in the controller.
@@ -1447,6 +1454,18 @@ int bt_le_adv_stop(void);
  * @param[out] adv  Valid advertising set object on success.
  *
  * @return Zero on success or (negative) error code otherwise.
+ * @retval -ENOTSUP
+ *     - The Controller does not support LE.
+ *     - @ref BT_LE_ADV_OPT_CONN was used and @kconfig{CONFIG_BT_PERIPHERAL} is
+ *       disabled.
+ *     - @ref BT_LE_ADV_OPT_DIR_ADDR_RPA was used and the Controller does not
+ *       support LL Privacy.
+ *     - @ref BT_LE_ADV_OPT_DIR_ADDR_RPA was used and the peer is known not to
+ *       support address resolution, as reported by
+ *       @ref bt_le_bond_addr_res_support.
+ *     - @ref BT_LE_ADV_OPT_DECISION_PDUS was used and the Controller does not
+ *       support Decision-Based Advertising Filtering.
+ *     - Random generation is unsupported.
  */
 int bt_le_ext_adv_create(const struct bt_le_adv_param *param,
 			 const struct bt_le_ext_adv_cb *cb,
@@ -1593,6 +1612,17 @@ int bt_le_ext_adv_set_data(struct bt_le_ext_adv *adv,
  * @param param Advertising parameters.
  *
  * @return Zero on success or (negative) error code otherwise.
+ * @retval -ENOTSUP
+ *     - @ref BT_LE_ADV_OPT_CONN was used and @kconfig{CONFIG_BT_PERIPHERAL} is
+ *       disabled.
+ *     - @ref BT_LE_ADV_OPT_DIR_ADDR_RPA was used and the Controller does not
+ *       support LL Privacy.
+ *     - @ref BT_LE_ADV_OPT_DIR_ADDR_RPA was used and the peer is known not to
+ *       support address resolution, as reported by
+ *       @ref bt_le_bond_addr_res_support.
+ *     - @ref BT_LE_ADV_OPT_DECISION_PDUS was used and the Controller does not
+ *       support Decision-Based Advertising Filtering.
+ *     - Random generation is unsupported.
  */
 int bt_le_ext_adv_update_param(struct bt_le_ext_adv *adv,
 			       const struct bt_le_adv_param *param);

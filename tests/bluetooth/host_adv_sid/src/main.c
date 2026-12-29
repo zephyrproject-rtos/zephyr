@@ -172,3 +172,29 @@ static ZTEST(bt_adv_sid, test_update_param_updates_sid)
 	err = bt_le_ext_adv_delete(adv);
 	zassert_ok(err, "Failed to delete advertising set: %d", err);
 }
+
+/* The build has the Broadcaster role only. */
+static ZTEST(bt_adv_sid, test_connectable_rejected_without_peripheral)
+{
+	struct bt_le_adv_param param = adv_param_get(BT_GAP_SID_MIN, true);
+	struct bt_le_ext_adv *conn_adv;
+	struct bt_le_ext_adv *adv;
+	int err;
+
+	err = bt_le_adv_start(BT_LE_ADV_CONN_FAST_1, NULL, 0U, NULL, 0U);
+	zexpect_equal(err, -ENOTSUP, "Starting connectable advertising returned %d", err);
+
+	err = bt_le_ext_adv_create(&param, NULL, &adv);
+	zassert_ok(err, "Failed to create advertising set: %d", err);
+
+	param.options |= BT_LE_ADV_OPT_CONN;
+
+	err = bt_le_ext_adv_update_param(adv, &param);
+	zexpect_equal(err, -ENOTSUP, "Updating to connectable advertising returned %d", err);
+
+	err = bt_le_ext_adv_create(&param, NULL, &conn_adv);
+	zexpect_equal(err, -ENOTSUP, "Creating a connectable advertising set returned %d", err);
+
+	err = bt_le_ext_adv_delete(adv);
+	zassert_ok(err, "Failed to delete advertising set: %d", err);
+}
