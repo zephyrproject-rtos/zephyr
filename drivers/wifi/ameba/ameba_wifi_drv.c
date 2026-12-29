@@ -275,6 +275,7 @@ report:
 static void ameba_wifi_handle_connect_event(void)
 {
 	net_eth_carrier_on(ameba_wifi_iface[STA_WLAN_INDEX]);
+	net_if_dormant_off(ameba_wifi_iface[STA_WLAN_INDEX]);
 
 	if (IS_ENABLED(CONFIG_RTK_WIFI_STA_AUTO_DHCPV4)) {
 		if (ameba_data[STA_WLAN_INDEX].dhcp_init == 0) {
@@ -293,6 +294,8 @@ static void ameba_wifi_handle_connect_event(void)
 
 static void ameba_wifi_handle_disconnect_event(void)
 {
+	net_if_dormant_on(ameba_wifi_iface[STA_WLAN_INDEX]);
+
 	if (ameba_data[STA_WLAN_INDEX].state != RTK_STA_CONNECTED) {
 		wifi_mgmt_raise_disconnect_result_event(ameba_wifi_iface[STA_WLAN_INDEX], -1);
 		return;
@@ -605,6 +608,13 @@ static void ameba_wifi_init(struct net_if *iface)
 
 	ethernet_init(iface);
 	net_if_carrier_off(iface);
+
+	if (if_init_idx == STA_WLAN_INDEX) {
+		/* Carrier may be enabled before association. Keep the STA dormant
+		 * until the connected event reports that the link is usable.
+		 */
+		net_if_dormant_on(iface);
+	}
 
 #ifndef CONFIG_SINGLE_CORE_WIFI
 	ameba_wifi_internal_reg_rxcb(0, eth_rtk_rx);
