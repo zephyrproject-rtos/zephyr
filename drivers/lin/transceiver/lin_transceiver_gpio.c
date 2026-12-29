@@ -10,6 +10,7 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/lin/transceiver.h>
+#include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
 LOG_MODULE_REGISTER(lin_transceiver_gpio, CONFIG_LIN_LOG_LEVEL);
@@ -21,6 +22,7 @@ LOG_MODULE_REGISTER(lin_transceiver_gpio, CONFIG_LIN_LOG_LEVEL);
 #define ANY_INST_HAS_WAKEUP_GPIOS DT_ANY_INST_HAS_PROP_STATUS_OKAY(wakeup_gpios)
 
 struct lin_transceiver_gpio_config {
+	uint32_t startup_delay_us;
 #if ANY_INST_HAS_ENABLE_GPIOS
 	struct gpio_dt_spec enable_gpio;
 #endif /* ANY_INST_HAS_ENABLE_GPIOS */
@@ -59,9 +61,21 @@ static int lin_transceiver_gpio_set_state(const struct device *dev, bool enabled
 
 static int lin_transceiver_gpio_enable(const struct device *dev, uint8_t flags)
 {
+	const struct lin_transceiver_gpio_config *config = dev->config;
+	int err;
+
 	ARG_UNUSED(flags);
 
-	return lin_transceiver_gpio_set_state(dev, true);
+	err = lin_transceiver_gpio_set_state(dev, true);
+	if (err != 0) {
+		return err;
+	}
+
+	if (config->startup_delay_us > 0U) {
+		k_usleep(config->startup_delay_us);
+	}
+
+	return 0;
 }
 
 static int lin_transceiver_gpio_disable(const struct device *dev)
@@ -126,6 +140,7 @@ static DEVICE_API(lin_transceiver, lin_transceiver_gpio_driver_api) = {
 		     "Missing GPIO property on " DT_NODE_FULL_NAME(DT_DRV_INST(inst)));            \
                                                                                                    \
 	static const struct lin_transceiver_gpio_config lin_transceiver_gpio_config_##inst = {     \
+		.startup_delay_us = DT_INST_PROP_OR(inst, startup_delay_us, 0),                    \
 		LIN_TRANSCEIVER_GPIO_COND(inst, enable)                                            \
 		LIN_TRANSCEIVER_GPIO_COND(inst, wakeup)                                            \
 	};                                                                                         \

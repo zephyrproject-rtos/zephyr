@@ -21,3 +21,9 @@ properties:
       GPIO to use to wake up the LIN transceiver from standby. This GPIO is driven
       inactive when the LIN transceiver is enabled and active when the LIN
       transceiver is disabled.
+
+  startup-delay-us:
+    type: int
+    description: |
+      Time to wait after enabling the LIN transceiver, in microseconds, before it
+      can transmit. There is no wait if this property is not set.
