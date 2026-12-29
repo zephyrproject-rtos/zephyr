@@ -39,8 +39,14 @@ elseif(CONFIG_BOARD_MPS2_AN386)
     -vga none
     )
 elseif(CONFIG_BOARD_MPS2_AN500)
-  set(SUPPORTED_EMU_PLATFORMS armfvp)
+  set(SUPPORTED_EMU_PLATFORMS qemu armfvp)
   set(ARMFVP_BIN_NAME FVP_MPS2_Cortex-M7)
+  set(QEMU_CPU_TYPE cortex-m7)
+  set(QEMU_BOARD_FLAGS
+    -cpu ${QEMU_CPU_TYPE}
+    -machine mps2-an500
+    -vga none
+    )
 elseif(CONFIG_BOARD_MPS2_AN521_CPU0 OR CONFIG_BOARD_MPS2_AN521_CPU0_NS OR CONFIG_BOARD_MPS2_AN521_CPU1)
   set(SUPPORTED_EMU_PLATFORMS qemu)
   set(QEMU_CPU_TYPE cortex-m33)
