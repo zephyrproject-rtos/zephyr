@@ -2675,6 +2675,9 @@ static DEVICE_API(wifi_native, nxp_wifi_sta_apis) = {
 	.wifi_mgmt_api = &nxp_wifi_sta_mgmt,
 #if defined(CONFIG_WIFI_NM_WPA_SUPPLICANT)
 	.wifi_drv_ops = &nxp_wifi_drv_ops,
+#else
+	/* The HAL reports the connection only once DHCPv4 is done. */
+	.sta_dhcpv4_driver_managed = true,
 #endif
 };
 
