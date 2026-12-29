@@ -521,5 +521,18 @@ ZTEST(basic, test_pop_rearms_delayed)
 	zassert_equal(-EAGAIN, workq_fifo_run(&q, K_NO_WAIT), "popped item should not run");
 }
 
+ZTEST(basic, test_system_workq)
+{
+	struct workq_fifo_work item;
+
+	k_sem_init(&started_sem, 0, 1);
+	k_sem_init(&block_sem, 1, 1);
+	workq_fifo_work_init(&item, work_fn_block);
+
+	zassert_ok(workq_fifo_submit(&sys_workq_fifo, &item), "workq_fifo_submit failed");
+	zassert_ok(k_sem_take(&started_sem, K_MSEC(100)), "system queue did not run the work");
+	zassert_ok(workq_fifo_drain(&sys_workq_fifo, K_MSEC(100)), "system queue did not drain");
+}
+
 ZTEST_SUITE(basic, NULL, NULL, ztest_simple_1cpu_before,
 	    ztest_simple_1cpu_after, NULL);

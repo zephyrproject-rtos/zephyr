@@ -268,6 +268,8 @@ static inline int workq_fifo_thread_stop(struct workq_thread *wt, k_timeout_t ti
 #define WORKQ_FIFO_THREAD_INITIALIZE(obj, workq, cfg_name, sstack, sstack_size) \
 	Z_WORKQ_THREAD_INITIALIZE(obj, &(workq)->engine, cfg_name, sstack, sstack_size)
 
+extern struct workq_fifo sys_workq_fifo;
+
 /** @} */
 
 #endif /* ZEPHYR_INCLUDE_WORKQS_FIFO_H_ */

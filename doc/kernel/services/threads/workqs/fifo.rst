@@ -249,6 +249,21 @@ Binding several :c:struct:`workq_thread` instances to one queue lets I/O-bound w
 parallel. Items are dequeued in submission order, but because callbacks may run for different
 durations, their completion order is not guaranteed.
 
+System FIFO Work Queue
+======================
+
+``sys_workq_fifo`` is a shared queue with one worker thread, for code that does not need a queue of
+its own:
+
+.. code-block:: c
+
+   workq_fifo_submit(&sys_workq_fifo, &c->item);
+
+The queue, its thread and its stack are only linked in when something references
+``sys_workq_fifo``. :kconfig:option:`CONFIG_SYSTEM_WORKQ_FIFO_STACK_SIZE` and
+:kconfig:option:`CONFIG_SYSTEM_WORKQ_FIFO_PRIORITY` configure the worker thread. Because the queue
+is shared, do not close, freeze or pop it, and avoid callbacks that block for long.
+
 Worker Priority
 ===============
 
