@@ -14,7 +14,7 @@ A regular expression filter can be applied to select only the required sections 
 Example of content in such an input file would be::
 
    SRAM2:COPY:/home/xyz/zephyr/samples/hello_world/src/main.c,.*foo|.*bar
-   SRAM1:COPY:/home/xyz/zephyr/samples/hello_world/src/main2.c,.*bar
+   SRAM1:COPY;LMA=FLASH_2:/home/xyz/zephyr/samples/hello_world/src/main2.c,.*bar
    FLASH2:NOCOPY:/home/xyz/zephyr/samples/hello_world/src/main3.c,
 
 One can also specify the program header for a given memory region:
@@ -123,19 +123,19 @@ SECTION_LOAD_MEMORY_SEQ = """
 
 LOAD_ADDRESS_LOCATION_FLASH = """
 #ifdef CONFIG_XIP
-GROUP_DATA_LINK_IN({0}, ROMABLE_REGION)
+GROUP_DATA_LINK_IN({0}, {lma}){phdr}
 #else
-GROUP_DATA_LINK_IN({0}, {0})
+GROUP_DATA_LINK_IN({0}, {0}){phdr}
 #endif
 """
 
 LOAD_ADDRESS_LOCATION_FLASH_NOCOPY = """
-GROUP_LINK_IN({0})
+GROUP_LINK_IN({0}){phdr}
 """
 
-LOAD_ADDRESS_LOCATION_BSS = "GROUP_NOLOAD_LINK_IN({0}, {0})"
+LOAD_ADDRESS_LOCATION_BSS = "GROUP_NOLOAD_LINK_IN({0}, {0}){phdr}"
 
-LOAD_ADDRESS_LOCATION_NOLOAD = "GROUP_NOLOAD_LINK_IN({0}, {0})"
+LOAD_ADDRESS_LOCATION_NOLOAD = "GROUP_NOLOAD_LINK_IN({0}, {0}){phdr}"
 
 MPU_RO_REGION_START = """
 
@@ -286,25 +286,36 @@ def find_sections(filename: str, symbol_filter: str) -> 'dict[SectionKind, list[
 
 
 def assign_to_correct_mem_region(
-    memory_region: str, full_list_of_sections: 'dict[SectionKind, list[OutputSection]]'
+    memory_region: str,
+    full_list_of_sections: 'dict[SectionKind, list[OutputSection]]',
+    phdrs: dict[str, str],
+    lmas: dict[str, str],
 ) -> 'dict[MemoryRegion, dict[SectionKind, list[OutputSection]]]':
     """
     Generate a mapping of memory region to collection of output sections to be
     placed in each region.
     """
+    # Split off the PHDR and flags before parsing section and alignment suffixes.
+    # In SRAM_4||COPY|LMA=FLASH_TEXT, 4 is the alignment and _TEXT is part of the load region.
+    memory_region, phdr, *flags = memory_region.split('|')
     use_section_kinds, memory_region = section_kinds_from_memory_region(memory_region)
 
-    # Split |COPY/|NOKEEP flags before the numeric align suffix, else a region
-    # like "SRAM_4|COPY" makes int("4|COPY") throw.
-    memory_region, sep, flags = memory_region.partition('|')
-    flags = sep + flags
     memory_region, _, align_size = memory_region.partition('_')
     if align_size:
         mpu_align[memory_region] = int(align_size)
-    memory_region = memory_region + flags
 
-    keep_sections = '|NOKEEP' not in memory_region
-    memory_region = memory_region.replace('|NOKEEP', '')
+    # Directives for the same destination share one PHDR and LMA across section kinds.
+    if phdr:
+        phdrs[memory_region] = f' :{phdr}'
+    for flag in flags:
+        if flag.startswith('LMA='):
+            lma = flag.removeprefix('LMA=')
+            previous = lmas.setdefault(memory_region, lma)
+            if previous != lma:
+                sys.exit(f'Conflicting LMA for {memory_region}: {previous} and {lma}')
+
+    keep_sections = 'NOKEEP' not in flags
+    memory_region += '|COPY' if 'COPY' in flags else '|NOCOPY'
 
     output_sections = {}
     for used_kind in use_section_kinds:
@@ -351,18 +362,15 @@ def print_linker_sections(list_sections: 'list[OutputSection]'):
     return out
 
 
-def add_phdr(memory_type, phdrs):
-    return f'{memory_type} {phdrs.get(memory_type, "")}'
-
-
 def string_create_helper(
     kind: SectionKind,
-    memory_type,
+    memory_type: str,
     full_list_of_sections: 'dict[SectionKind, list[OutputSection]]',
-    load_address_in_flash,
-    is_copy,
-    phdrs,
-):
+    load_address_in_flash: bool,
+    is_copy: bool,
+    phdrs: dict[str, str],
+    lma: str | None = None,
+) -> str:
     linker_string = ''
 
     if load_address_in_flash:
@@ -376,7 +384,9 @@ def string_create_helper(
         else:
             phdr_template = LOAD_ADDRESS_LOCATION_BSS
 
-    load_address_string = phdr_template.format(add_phdr(memory_type, phdrs))
+    load_address_string = phdr_template.format(
+        memory_type, phdr=phdrs.get(memory_type, ''), lma=lma or 'ROMABLE_REGION'
+    )
 
     if full_list_of_sections[kind]:
         # Create a complete list of funcs/ variables that goes in for this
@@ -418,15 +428,21 @@ def string_create_helper(
 
 
 def generate_linker_script(
-    linker_file, sram_data_linker_file, sram_bss_linker_file, complete_list_of_sections, phdrs
-):
+    linker_file: str,
+    sram_data_linker_file: str,
+    sram_bss_linker_file: str,
+    complete_list_of_sections: dict[MemoryRegion, dict[SectionKind, list[OutputSection]]],
+    phdrs: dict[str, str],
+    lmas: dict[str, str],
+) -> None:
     gen_string = ''
     gen_string_sram_data = ''
     gen_string_sram_bss = ''
 
-    for memory_type, full_list_of_sections in sorted(complete_list_of_sections.items()):
-        is_copy = bool("|COPY" in memory_type)
-        memory_type = memory_type.split("|", 1)[0]
+    for region_key, full_list_of_sections in sorted(complete_list_of_sections.items()):
+        is_copy = bool("|COPY" in region_key)
+        memory_type = region_key.split("|", 1)[0]
+        lma = lmas.get(memory_type)
 
         if region_is_default_ram(memory_type) and is_copy:
             gen_string += MPU_RO_REGION_START.format(
@@ -440,12 +456,13 @@ def generate_linker_script(
             True,
             is_copy,
             phdrs,
+            lma,
         )
         gen_string += string_create_helper(
-            SectionKind.TEXT, memory_type, full_list_of_sections, True, is_copy, phdrs
+            SectionKind.TEXT, memory_type, full_list_of_sections, True, is_copy, phdrs, lma
         )
         gen_string += string_create_helper(
-            SectionKind.RODATA, memory_type, full_list_of_sections, True, is_copy, phdrs
+            SectionKind.RODATA, memory_type, full_list_of_sections, True, is_copy, phdrs, lma
         )
 
         if region_is_default_ram(memory_type) and is_copy:
@@ -459,6 +476,7 @@ def generate_linker_script(
                 True,
                 True,
                 phdrs,
+                lma,
             )
             + string_create_helper(
                 SectionKind.BSS,
@@ -593,6 +611,8 @@ def get_obj_filename(all_obj_files, filename):
 # <mem_region>[\ :program_header]:<flag_1>[;<flag_2>...]:<file_1>[;<file_2>...][,filter]
 # Returns a 5-tuple with them: (mem_region, program_header, flags, files, filter)
 # If no `program_header` is defined, returns an empty string
+# `LMA=<region>` is optional in flags. XIP copies default to ROMABLE_REGION
+# if no directive for the destination specifies an LMA.
 # If no `filter` is defined, returns an empty string
 def parse_input_string(line):
     # Be careful when splitting by : to avoid breaking absolute paths on Windows
@@ -615,10 +635,8 @@ def parse_input_string(line):
 
 # Create a dict with key as memory type and (files, symbol_filter) tuple
 # as a list of values.
-# Also, return another dict with program headers for memory regions
-def create_dict_wrt_mem():
-    rel_dict = dict()
-    phdrs = dict()
+def create_dict_wrt_mem() -> dict[str, list[tuple[str, str]]]:
+    rel_dict: dict[str, list[tuple[str, str]]] = {}
 
     input_rel_dict = args.input_rel_dict.read().splitlines()
     if not input_rel_dict:
@@ -629,10 +647,6 @@ def create_dict_wrt_mem():
             continue
 
         mem_region, phdr, flag_list, file_list, symbol_filter = parse_input_string(line)
-
-        # Handle any program header
-        if phdr != '':
-            phdrs[mem_region] = f':{phdr}'
 
         file_name_list = []
         for file_name in file_list:
@@ -657,14 +671,14 @@ def create_dict_wrt_mem():
         # Apply filter on files
         file_name_filter_list = [(f, symbol_filter) for f in file_name_list]
 
-        mem_region = "|".join((mem_region, *flag_list))
+        mem_region = "|".join((mem_region, phdr, *flag_list))
 
         if mem_region in rel_dict:
             rel_dict[mem_region].extend(file_name_filter_list)
         else:
             rel_dict[mem_region] = file_name_filter_list
 
-    return rel_dict, phdrs
+    return rel_dict
 
 
 def main():
@@ -676,7 +690,9 @@ def main():
     linker_file = args.output
     sram_data_linker_file = args.output_sram_data
     sram_bss_linker_file = args.output_sram_bss
-    rel_dict, phdrs = create_dict_wrt_mem()
+    rel_dict = create_dict_wrt_mem()
+    phdrs: dict[str, str] = {}
+    lmas: dict[str, str] = {}
     complete_list_of_sections: dict[MemoryRegion, dict[SectionKind, list[OutputSection]]] = (
         defaultdict(lambda: defaultdict(list))
     )
@@ -700,13 +716,20 @@ def main():
                 full_list_of_sections[category].extend(sections)
 
         # cleanup and attach the sections to the memory type after cleanup.
-        sections_by_category = assign_to_correct_mem_region(memory_type, full_list_of_sections)
+        sections_by_category = assign_to_correct_mem_region(
+            memory_type, full_list_of_sections, phdrs, lmas
+        )
         for region, section_category_map in sections_by_category.items():
             for category, sections in section_category_map.items():
                 complete_list_of_sections[region][category].extend(sections)
 
     generate_linker_script(
-        linker_file, sram_data_linker_file, sram_bss_linker_file, complete_list_of_sections, phdrs
+        linker_file,
+        sram_data_linker_file,
+        sram_bss_linker_file,
+        complete_list_of_sections,
+        phdrs,
+        lmas,
     )
 
     code_generation = {"copy_code": '', "zero_code": '', "extern": ''}

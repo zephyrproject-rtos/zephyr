@@ -140,6 +140,23 @@ you can pass ``NOKEEP`` to your ``zephyr_code_relocate()`` call.
 The example above will help ensure that any unused code found in the .text
 sections of ``file1.c`` will not stick to SRAM2.
 
+Load memory region
+==================
+
+With :kconfig:option:`CONFIG_XIP`, the initial contents of relocated sections normally reside
+in ``ROMABLE_REGION``. Use ``LMA`` to select the memory region for the load memory address.
+The region must be readable when startup code copies the sections to ``LOCATION``.
+For example, to run code from ``SRAM2`` but store it in external flash:
+
+.. code-block:: cmake
+
+   zephyr_code_relocate(FILES src/file.c LOCATION SRAM2_TEXT LMA EXTFLASH)
+
+All calls targeting the same destination region share the load region, even when they select
+different sections. Specify ``LMA`` once or repeat the same value. It cannot be combined with
+``NOCOPY`` and has no effect without XIP. Sections that are not copied, such as ``.bss`` and
+``.noinit``, and data handled by the default RAM section are unaffected.
+
 NOCOPY flag
 ===========
 

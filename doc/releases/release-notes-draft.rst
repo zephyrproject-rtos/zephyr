@@ -628,6 +628,9 @@ Other notable changes
 
 * Kernel
 
+  * XIP applications can use ``LMA`` with ``zephyr_code_relocate()`` to load code and data
+    from a second flash region at boot, freeing space in the primary flash region.
+    See :ref:`code_data_relocation`.
   * Threads can be created pinned to CPU 0 by default instead of being allowed on all CPUs, with
     :kconfig:option:`CONFIG_SCHED_CPU_MASK_DEFAULT_SINGLE_CPU`. A thread's mask can be widened with
     :c:func:`k_thread_cpu_mask_enable` while it is not runnable (before it is started, or while
