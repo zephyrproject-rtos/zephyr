@@ -1,0 +1,85 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 RAKwireless Technology Limited
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/gpio/wisblock-io-slot.h>
+#include <zephyr/dt-bindings/gpio/wisblock-sensor-slot.h>
+#include <zephyr/dt-bindings/battery/battery.h>
+
+/ {
+	aliases {
+		led0 = &wisblock_led1;
+		led1 = &wisblock_led2;
+		fuel-gauge0 = &wisblock_vbat;
+	};
+
+	wisblock_sensor_c: wisblock-sensor-c {
+		compatible = "wisblock-sensor-slot";
+		#gpio-cells = <2>;
+		gpio-map-mask = <0xffffffff 0xffffffc0>;
+		gpio-map-pass-thru = <0 0x3f>;
+		gpio-map = <WISBLOCK_SENSOR_TXD 0 &wisblock_io WISBLOCK_IO_TXD1 0>,
+			   <WISBLOCK_SENSOR_SPI_CS 0 &wisblock_io WISBLOCK_IO_SPI_CS 0>,
+			   <WISBLOCK_SENSOR_SPI_CLK 0 &wisblock_io WISBLOCK_IO_SPI_CLK 0>,
+			   <WISBLOCK_SENSOR_SPI_MISO 0 &wisblock_io WISBLOCK_IO_SPI_MISO 0>,
+			   <WISBLOCK_SENSOR_SPI_MOSI 0 &wisblock_io WISBLOCK_IO_SPI_MOSI 0>,
+			   <WISBLOCK_SENSOR_I2C_SCL 0 &wisblock_io WISBLOCK_IO_I2C1_SCL 0>,
+			   <WISBLOCK_SENSOR_I2C_SDA 0 &wisblock_io WISBLOCK_IO_I2C1_SDA 0>,
+			   <WISBLOCK_SENSOR_GPIO1 0 &wisblock_io WISBLOCK_IO_IO4 0>,
+			   <WISBLOCK_SENSOR_GPIO2 0 &wisblock_io WISBLOCK_IO_IO3 0>,
+			   <WISBLOCK_SENSOR_RXD 0 &wisblock_io WISBLOCK_IO_RXD1 0>;
+	};
+
+	wisblock_sensor_d: wisblock-sensor-d {
+		compatible = "wisblock-sensor-slot";
+		#gpio-cells = <2>;
+		gpio-map-mask = <0xffffffff 0xffffffc0>;
+		gpio-map-pass-thru = <0 0x3f>;
+		gpio-map = <WISBLOCK_SENSOR_TXD 0 &wisblock_io WISBLOCK_IO_TXD1 0>,
+			   <WISBLOCK_SENSOR_SPI_CS 0 &wisblock_io WISBLOCK_IO_SPI_CS 0>,
+			   <WISBLOCK_SENSOR_SPI_CLK 0 &wisblock_io WISBLOCK_IO_SPI_CLK 0>,
+			   <WISBLOCK_SENSOR_SPI_MISO 0 &wisblock_io WISBLOCK_IO_SPI_MISO 0>,
+			   <WISBLOCK_SENSOR_SPI_MOSI 0 &wisblock_io WISBLOCK_IO_SPI_MOSI 0>,
+			   <WISBLOCK_SENSOR_I2C_SCL 0 &wisblock_io WISBLOCK_IO_I2C1_SCL 0>,
+			   <WISBLOCK_SENSOR_I2C_SDA 0 &wisblock_io WISBLOCK_IO_I2C1_SDA 0>,
+			   <WISBLOCK_SENSOR_GPIO1 0 &wisblock_io WISBLOCK_IO_IO6 0>,
+			   <WISBLOCK_SENSOR_GPIO2 0 &wisblock_io WISBLOCK_IO_IO5 0>,
+			   <WISBLOCK_SENSOR_RXD 0 &wisblock_io WISBLOCK_IO_RXD1 0>;
+	};
+
+	wisblock_3v3_s: wisblock-3v3-s {
+		compatible = "power-domain-gpio";
+		enable-gpios = <&wisblock_io WISBLOCK_IO_IO2 GPIO_ACTIVE_HIGH>;
+		#power-domain-cells = <0>;
+		status = "disabled";
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		wisblock_led1: led0 {
+			gpios = <&wisblock_io WISBLOCK_IO_LED1 GPIO_ACTIVE_HIGH>;
+		};
+
+		wisblock_led2: led1 {
+			gpios = <&wisblock_io WISBLOCK_IO_LED2 GPIO_ACTIVE_HIGH>;
+		};
+	};
+
+	rak19003_vdiv: vdiv {
+		compatible = "voltage-divider";
+		io-channels = <&wisblock_adc WISBLOCK_ADC_AIN0>;
+		output-ohms = <1500000>;
+		full-ohms = <2500000>;
+		skip-calibration;
+	};
+
+	wisblock_vbat: vbatt {
+		compatible = "zephyr,fuel-gauge-composite";
+		source-primary = <&rak19003_vdiv>;
+		device-chemistry = "lithium-ion-polymer";
+		ocv-capacity-table-0 = <BATTERY_OCV_CURVE_LITHIUM_ION_POLYMER_DEFAULT>;
+	};
+};
