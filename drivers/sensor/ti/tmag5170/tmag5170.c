@@ -241,7 +241,7 @@ static void tmag5170_convert_temp_reading_to_celsius(struct sensor_value *output
 						     uint16_t chan_reading)
 {
 	/* Apply value conversion as shown in the datasheet */
-	int64_t result = chan_reading - TMAG5170_T_ADC_T0;
+	int64_t result = (int64_t)chan_reading - TMAG5170_T_ADC_T0;
 
 	result = (TMAG5170_T_SENS_T0 * 1000000LL) +
 		 (1000000LL * result / (int64_t)TMAG5170_T_ADC_RES);
