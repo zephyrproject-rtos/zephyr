@@ -102,7 +102,7 @@ Options:
   --list-types               list the possible message types
   --types TYPE(,TYPE2...)    show only these comma separated message types
   --ignore TYPE(,TYPE2...)   ignore various comma separated message types
-  --exclude DIR (--exclude DIR2...)   exclude directories
+  --exclude PATH             exclude a file or directory (repeatable)
   --show-types               show the specific message type in the output
   --max-line-length=n        set the maximum line length, (default $max_line_length)
                              if exceeded, warn on patches
@@ -2766,8 +2766,9 @@ sub process {
 		}
 		my $skipme = 0;
 		foreach (@exclude) {
-			if ($realfile =~ m@^(?:$_/)@) {
+			if ($realfile eq $_ || index($realfile, "$_/") == 0) {
 				$skipme = 1;
+				last;
 			}
 		}
 		if ($skipme) {

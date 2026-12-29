@@ -22,10 +22,10 @@ OPERATOR_RE = re.compile(r"that '([^']+)'")
 ANGLE_OPS = frozenset("<>")
 
 
-def checkpatch_diagnostics(patch):
+def checkpatch_diagnostics(patch, *options):
     """Return (kind, line, operator-or-None) tuples from checkpatch."""
     result = subprocess.run(
-        [CHECKPATCH, "--no-tree", "--show-types", "-"],
+        [CHECKPATCH, "--no-tree", "--show-types", *options, "-"],
         input=patch,
         text=True,
         capture_output=True,
@@ -344,6 +344,33 @@ def test_template_identifier_in_c_file_is_not_treated_as_cxx():
     )
 
     assert angle_counts(diagnostics) == Counter({("SPACING", 2, ">"): 1})
+
+
+@pytest.mark.parametrize(
+    "path, excluded",
+    [
+        ("test.conf", True),
+        ("testXconf", False),
+        ("test.conf.old", False),
+        ("src/test.conf", False),
+        ("src/import.c", True),
+        ("vendor/driver.c", True),
+        ("vendor2/driver.c", False),
+    ],
+)
+def test_exclude_paths(path, excluded):
+    patch = (
+        f"diff --git a/{path} b/{path}\n"
+        f"--- a/{path}\n"
+        f"+++ b/{path}\n"
+        "@@ -0,0 +1 @@\n"
+        "+text with trailing whitespace \n"
+    )
+    diagnostics = checkpatch_diagnostics(
+        patch, "--exclude", "test.conf", "--exclude", "src/import.c", "--exclude", "vendor"
+    )
+    reported = any(kind == "TRAILING_WHITESPACE" for kind, _, _ in diagnostics)
+    assert reported == (not excluded)
 
 
 @pytest.mark.parametrize(
