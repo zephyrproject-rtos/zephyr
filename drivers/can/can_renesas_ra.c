@@ -156,11 +156,28 @@ static const can_bit_timing_cfg_t classic_can_data_timing_default = {
 	.synchronization_jump_width = 1,
 };
 
+#ifdef CONFIG_CAN_FD_MODE
+struct can_renesas_ra_opclk_limit {
+	uint32_t max_nominal_bitrate;
+	uint32_t max_data_bitrate;
+	uint32_t op_min_freq;
+};
+#endif
+
+struct can_renesas_ra_variant {
+	uint32_t op_min_freq;
+#ifdef CONFIG_CAN_FD_MODE
+	const struct can_renesas_ra_opclk_limit *fd_limits;
+	size_t fd_limit_count;
+#endif
+};
+
 struct can_renesas_ra_global_cfg {
 	const struct device *op_clk;
 	const struct device *ram_clk;
 	const struct clock_control_ra_subsys_cfg op_subsys;
 	const struct clock_control_ra_subsys_cfg ram_subsys;
+	const struct can_renesas_ra_variant *variant;
 	const unsigned int dll_min_freq;
 	const unsigned int dll_max_freq;
 	void (*irq_configure)(void);
@@ -466,6 +483,75 @@ static int can_renesas_ra_get_capabilities(const struct device *dev, can_mode_t 
 	return 0;
 }
 
+#ifdef CONFIG_CAN_FD_MODE
+static uint32_t can_renesas_ra_calc_bitrate(uint32_t dll_rate, const can_bit_timing_cfg_t *timing)
+{
+	uint32_t tq = 1U + timing->time_segment_1 + timing->time_segment_2;
+	uint32_t divisor = timing->baud_rate_prescaler * tq;
+
+	return DIV_ROUND_UP(dll_rate, divisor);
+}
+
+static uint32_t can_renesas_ra_get_fd_op_min_freq(const struct can_renesas_ra_variant *variant,
+						  uint32_t dll_rate,
+						  const can_bit_timing_cfg_t *bit_timing,
+						  const can_bit_timing_cfg_t *data_timing)
+{
+	uint32_t nominal_bitrate = can_renesas_ra_calc_bitrate(dll_rate, bit_timing);
+	uint32_t data_bitrate = can_renesas_ra_calc_bitrate(dll_rate, data_timing);
+
+	for (size_t i = 0U; i < variant->fd_limit_count; i++) {
+		if ((nominal_bitrate <= variant->fd_limits[i].max_nominal_bitrate) &&
+		    (data_bitrate <= variant->fd_limits[i].max_data_bitrate)) {
+			return variant->fd_limits[i].op_min_freq;
+		}
+	}
+
+	return variant->fd_limits[variant->fd_limit_count - 1U].op_min_freq;
+}
+#endif /* CONFIG_CAN_FD_MODE */
+
+static int can_renesas_ra_check_opclk(const struct device *dev)
+{
+	const struct can_renesas_ra_cfg *cfg = dev->config;
+	const struct can_renesas_ra_global_cfg *global_cfg = cfg->global_dev->config;
+	const struct can_renesas_ra_variant *variant = global_cfg->variant;
+	uint32_t op_min_freq = variant->op_min_freq;
+	uint32_t op_rate;
+	int ret;
+
+	ret = clock_control_get_rate(global_cfg->op_clk,
+				     (clock_control_subsys_t)&global_cfg->op_subsys, &op_rate);
+	if (ret < 0) {
+		return -EIO;
+	}
+
+#ifdef CONFIG_CAN_FD_MODE
+	struct can_renesas_ra_data *data = dev->data;
+
+	if ((data->common.mode & CAN_MODE_FD) != 0U) {
+		uint32_t dll_rate;
+
+		ret = clock_control_get_rate(cfg->dll_clk, (clock_control_subsys_t)&cfg->dll_subsys,
+					     &dll_rate);
+		if (ret < 0) {
+			return -EIO;
+		}
+
+		op_min_freq = can_renesas_ra_get_fd_op_min_freq(
+			variant, dll_rate, &data->bit_timing, &data->data_timing);
+	}
+#endif
+
+	if (op_rate < op_min_freq) {
+		LOG_ERR("%s frequency (%u Hz) must be at least %u Hz for current mode/bitrate",
+			global_cfg->op_clk->name, (unsigned int)op_rate, (unsigned int)op_min_freq);
+		return -EIO;
+	}
+
+	return 0;
+}
+
 static int can_renesas_ra_start(const struct device *dev)
 {
 	const struct can_renesas_ra_cfg *cfg = dev->config;
@@ -484,6 +570,11 @@ static int can_renesas_ra_start(const struct device *dev)
 
 	if (data->common.started) {
 		ret = -EALREADY;
+		goto end;
+	}
+
+	ret = can_renesas_ra_check_opclk(dev);
+	if (ret != 0) {
 		goto end;
 	}
 
@@ -1043,17 +1134,6 @@ static inline int can_renesas_module_clock_init(const struct device *dev)
 		return -ENOTSUP;
 	}
 
-	/* Clock constraint: refer to '34.1.2 Clock restriction' - RA8M1 MCU group HWM */
-	/*
-	 * Operation clock rate must be at least 40Mhz in case CANFD mode.
-	 * Otherwise, it must be at least 32MHz.
-	 */
-	if (IS_ENABLED(CONFIG_CAN_FD_MODE) ? op_rate < MHZ(40) : op_rate < MHZ(32)) {
-		LOG_ERR("%s frequency should be at least %d", global_cfg->op_clk->name,
-			IS_ENABLED(CONFIG_CAN_FD_MODE) ? MHZ(40) : MHZ(32));
-		return -ENOTSUP;
-	}
-
 	/*
 	 * (RAM clock rate / 2) >= DLL rate
 	 * (CANFD operation clock rate) >= DLL rate
@@ -1159,7 +1239,27 @@ static DEVICE_API(can, can_renesas_ra_driver_api) = {
 #endif /* CONFIG_CAN_FD_MODE */
 };
 
-#define CAN_RENESAS_RA_GLOBAL_DEFINE(id)                                                           \
+#if DT_HAS_COMPAT_STATUS_OKAY(renesas_ra_canfd_global)
+BUILD_ASSERT(BSP_FEATURE_CANFD_LITE == 1UL, "renesas,ra-canfd-global requires a CANFD Lite MCU");
+
+#ifdef CONFIG_CAN_FD_MODE
+/* Clock restriction limits for CANFD Lite (CANFD_B) */
+static const struct can_renesas_ra_opclk_limit can_renesas_ra_lite_fd_limits[] = {
+	{.max_nominal_bitrate = 500000U, .max_data_bitrate = 5000000U, .op_min_freq = MHZ(32)},
+	{.max_nominal_bitrate = 1000000U, .max_data_bitrate = 8000000U, .op_min_freq = MHZ(40)},
+};
+#endif
+
+static const struct can_renesas_ra_variant can_renesas_ra_lite_variant = {
+	.op_min_freq = MHZ(32),
+#ifdef CONFIG_CAN_FD_MODE
+	.fd_limits = can_renesas_ra_lite_fd_limits,
+	.fd_limit_count = ARRAY_SIZE(can_renesas_ra_lite_fd_limits),
+#endif
+};
+#endif
+
+#define CAN_RENESAS_RA_GLOBAL_DEFINE(id, variant_cfg)                                              \
 	BUILD_ASSERT(BSP_FEATURE_CANFD_LITE ||                                                     \
 			     (CANFD_CFG_AFL_CH0_RULE_NUM + CANFD_CFG_AFL_CH1_RULE_NUM <=           \
 			      DT_PROP(id, afl_max_rules)),                                         \
@@ -1204,6 +1304,7 @@ static DEVICE_API(can, can_renesas_ra_driver_api) = {
 				.mstp = DT_CLOCKS_CELL_BY_NAME(id, ramclk, mstp),                  \
 				.stop_bit = DT_CLOCKS_CELL_BY_NAME(id, ramclk, stop_bit),          \
 			},                                                                         \
+		.variant = (variant_cfg),                                                          \
 		.dll_min_freq = DT_PROP_OR(id, dll_min_freq, 0),                                   \
 		.dll_max_freq = DT_PROP_OR(id, dll_max_freq, UINT_MAX),                            \
 		.irq_configure = can_renesas_ra_global_irq_configure##id,                          \
@@ -1213,7 +1314,8 @@ static DEVICE_API(can, can_renesas_ra_driver_api) = {
 			 &can_renesas_ra_global_cfg##id, PRE_KERNEL_2, CONFIG_CAN_INIT_PRIORITY,   \
 			 NULL)
 
-DT_FOREACH_STATUS_OKAY(renesas_ra_canfd_global, CAN_RENESAS_RA_GLOBAL_DEFINE)
+DT_FOREACH_STATUS_OKAY_VARGS(renesas_ra_canfd_global, CAN_RENESAS_RA_GLOBAL_DEFINE,
+			     &can_renesas_ra_lite_variant)
 
 #define EVENT_CAN_COMFRX(channel) BSP_PRV_IELS_ENUM(CONCAT(EVENT_CAN, channel, _COMFRX))
 #define EVENT_CAN_TX(channel)     BSP_PRV_IELS_ENUM(CONCAT(EVENT_CAN, channel, _TX))
