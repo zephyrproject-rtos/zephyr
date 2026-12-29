@@ -460,7 +460,7 @@ static DEVICE_API(dma, dma_bflb_api) = {
 	static struct dma_bflb_data bflb_dma_data##inst = {					\
 		.channels = (struct dma_bflb_channel[DT_INST_PROP(inst, dma_channels)]) {},	\
 	};											\
-	static struct dma_bflb_config bflb_dma_config##inst = {					\
+	static const struct dma_bflb_config bflb_dma_config##inst = {				\
 		.clk_addr = BFLB_DMA_CLOCK_ADDR(inst),						\
 		.clk_value = BFLB_DMA_CLOCK_VAL(inst),						\
 		.base_reg = DT_INST_REG_ADDR(inst),						\
