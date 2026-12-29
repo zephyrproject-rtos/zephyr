@@ -10,3 +10,33 @@ config I2C_GD32
 	select USE_GD32_I2C
 	help
 	  Enables GigaDevice GD32 I2C driver
+
+config I2C_GD32_DMA
+	bool "GD32 I2C DMA support"
+	depends on I2C_GD32 && DMA
+	help
+	  Enable DMA support for GD32 I2C controllers that have "dmas"
+	  in devicetree. Larger transfers are then moved by the DMA
+	  controller instead of the CPU.
+
+if I2C_GD32_DMA
+
+config I2C_GD32_DMA_THRESHOLD
+	int "DMA transfer threshold (bytes)"
+	range 1 255
+	default 8
+	help
+	  Minimum message length in bytes to use DMA instead of PIO mode.
+	  Shorter messages use PIO mode.
+
+config I2C_GD32_DMA_TIMEOUT
+	int "DMA transfer timeout (ms)"
+	range 100 10000
+	default 500
+	help
+	  Timeout in milliseconds for a DMA transfer. A transfer that does
+	  not complete in time is aborted with a STOP condition and an error
+	  is returned; the data is not resent. PIO mode is only used instead
+	  when the DMA channel cannot be started, before anything is sent.
+
+endif # I2C_GD32_DMA

@@ -19,7 +19,18 @@
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/logging/log.h>
 
+#ifdef CONFIG_I2C_GD32_DMA
+#include <zephyr/drivers/dma.h>
+#include <zephyr/drivers/dma/dma_gd32.h>
+#endif
+
 #include <gd32_i2c.h>
+
+#if defined(CONFIG_I2C_GD32_DMA) &&                                                                \
+	(defined(CONFIG_SOC_SERIES_GD32E50X) || defined(CONFIG_SOC_SERIES_GD32VF103))
+/* The E50x and VF103 HALs name the legacy-IP DMA switch i2c_dma_enable() */
+#define i2c_dma_config i2c_dma_enable
+#endif
 
 LOG_MODULE_REGISTER(i2c_gd32, CONFIG_I2C_LOG_LEVEL);
 
@@ -34,6 +45,28 @@ LOG_MODULE_REGISTER(i2c_gd32, CONFIG_I2C_LOG_LEVEL);
 /* I2C bus busy */
 #define I2C_GD32_ERR_BUSY BIT(4)
 
+#ifdef CONFIG_I2C_GD32_DMA
+enum i2c_gd32_dma_direction {
+	RX = 0,
+	TX,
+	NUM_OF_DIRECTION
+};
+
+struct i2c_gd32_dma_config {
+	const struct device *dev;
+	uint32_t channel;
+	uint32_t config;
+	uint32_t slot;
+	uint32_t fifo_threshold;
+};
+
+struct i2c_gd32_dma_data {
+	struct dma_config config;
+	struct dma_block_config block;
+	uint32_t count;
+};
+#endif
+
 struct i2c_gd32_config {
 	uint32_t reg;
 	uint32_t bitrate;
@@ -41,6 +74,9 @@ struct i2c_gd32_config {
 	struct reset_dt_spec reset;
 	const struct pinctrl_dev_config *pcfg;
 	void (*irq_cfg_func)(void);
+#ifdef CONFIG_I2C_GD32_DMA
+	const struct i2c_gd32_dma_config dma[NUM_OF_DIRECTION];
+#endif
 };
 
 struct i2c_gd32_data {
@@ -55,7 +91,32 @@ struct i2c_gd32_data {
 	bool is_restart;
 	/* BTC/RBNE/TBE seen before ADDSEND still belong to the previous message */
 	bool addr_done;
+#ifdef CONFIG_I2C_GD32_DMA
+	struct i2c_gd32_dma_data dma[NUM_OF_DIRECTION];
+	bool dma_enabled;
+	/* Mode chosen for the current transfer; current->len changes as PIO walks grouped msgs */
+	bool dma_active;
+	uint32_t msg_count;
+#endif
 };
+
+#ifdef CONFIG_I2C_GD32_DMA
+static uint32_t dummy_tx;
+static uint32_t dummy_rx;
+
+static void i2c_gd32_dma_callback(const struct device *dma_dev, void *arg, uint32_t channel,
+				  int status);
+
+static inline void i2c_gd32_enable_dma_interrupts(const struct i2c_gd32_config *cfg)
+{
+	/* Legacy IP: Enable error and event interrupts only */
+	i2c_interrupt_enable(cfg->reg, I2C_INT_ERR); /* Error interrupt */
+	i2c_interrupt_enable(cfg->reg, I2C_INT_EV);  /* Event interrupt */
+	/* Disable buffer interrupts - DMA handles data transfer */
+	i2c_interrupt_disable(cfg->reg, I2C_INT_BUF); /* Disable buffer interrupt (TBE/RBNE) */
+	/* DMAON bit will be set after ADDSEND event handling per manual */
+}
+#endif
 
 static inline void i2c_gd32_disable_interrupts(const struct i2c_gd32_config *cfg)
 {
@@ -64,6 +125,282 @@ static inline void i2c_gd32_disable_interrupts(const struct i2c_gd32_config *cfg
 	i2c_interrupt_disable(cfg->reg, I2C_INT_EV);  /* Event interrupt */
 	i2c_interrupt_disable(cfg->reg, I2C_INT_BUF); /* Buffer interrupt */
 }
+
+#ifdef CONFIG_I2C_GD32_DMA
+static bool i2c_gd32_dma_enabled(const struct device *dev)
+{
+	const struct i2c_gd32_config *cfg = dev->config;
+
+	if (cfg->dma[TX].dev && cfg->dma[RX].dev) {
+		return true;
+	}
+
+	return false;
+}
+
+static size_t i2c_gd32_dma_enabled_num(const struct device *dev)
+{
+	return i2c_gd32_dma_enabled(dev) ? 2 : 0;
+}
+
+static uint32_t i2c_gd32_dma_setup(const struct device *dev, const uint32_t dir)
+{
+	const struct i2c_gd32_config *cfg = dev->config;
+	struct i2c_gd32_data *data = dev->data;
+	struct dma_config *dma_cfg = &data->dma[dir].config;
+	struct dma_block_config *block_cfg = &data->dma[dir].block;
+	const struct i2c_gd32_dma_config *dma = &cfg->dma[dir];
+	int ret;
+
+	memset(dma_cfg, 0, sizeof(struct dma_config));
+	memset(block_cfg, 0, sizeof(struct dma_block_config));
+
+	dma_cfg->source_burst_length = 1;
+	dma_cfg->dest_burst_length = 1;
+	dma_cfg->user_data = (void *)dev;
+	dma_cfg->dma_callback = i2c_gd32_dma_callback;
+	dma_cfg->block_count = 1U;
+	dma_cfg->head_block = block_cfg;
+	dma_cfg->dma_slot = cfg->dma[dir].slot;
+	dma_cfg->channel_priority = GD32_DMA_CONFIG_PRIORITY(cfg->dma[dir].config);
+	dma_cfg->channel_direction = GD32_DMA_CONFIG_DIRECTION(cfg->dma[dir].config);
+	/* I2C always uses 8-bit transfers */
+	dma_cfg->source_data_size = 1;
+	dma_cfg->dest_data_size = 1;
+
+	block_cfg->block_size = data->current->len;
+	/* Set DMALST bit for read operations with length >= 2 per manual */
+	if (dir == RX && data->current->len >= 2 && (data->current->flags & I2C_MSG_READ)) {
+		i2c_dma_last_transfer_config(cfg->reg, I2C_DMALST_ON);
+		LOG_DBG("Legacy IP: DMALST set for multi-byte reception");
+	}
+	if (dir == TX) {
+		block_cfg->dest_address = (uint32_t)&I2C_DATA(cfg->reg);
+		block_cfg->dest_addr_adj = DMA_ADDR_ADJ_NO_CHANGE;
+		if (data->current->buf) {
+			block_cfg->source_address = (uint32_t)data->current->buf;
+			block_cfg->source_addr_adj = DMA_ADDR_ADJ_INCREMENT;
+		} else {
+			block_cfg->source_address = (uint32_t)&dummy_tx;
+			block_cfg->source_addr_adj = DMA_ADDR_ADJ_NO_CHANGE;
+		}
+	}
+
+	if (dir == RX) {
+		block_cfg->source_address = (uint32_t)&I2C_DATA(cfg->reg);
+		block_cfg->source_addr_adj = DMA_ADDR_ADJ_NO_CHANGE;
+
+		if (data->current->buf) {
+			block_cfg->dest_address = (uint32_t)data->current->buf;
+			block_cfg->dest_addr_adj = DMA_ADDR_ADJ_INCREMENT;
+		} else {
+			block_cfg->dest_address = (uint32_t)&dummy_rx;
+			block_cfg->dest_addr_adj = DMA_ADDR_ADJ_NO_CHANGE;
+		}
+	}
+
+	ret = dma_config(dma->dev, dma->channel, dma_cfg);
+	if (ret < 0) {
+		LOG_ERR("dma_config %p failed %d\n", dma->dev, ret);
+		return ret;
+	}
+	ret = dma_start(dma->dev, dma->channel);
+	if (ret < 0) {
+		LOG_ERR("dma_start %p failed %d\n", dma->dev, ret);
+		return ret;
+	}
+
+	return 0;
+}
+
+static int i2c_gd32_start_dma_transceive(const struct device *dev)
+{
+	const struct i2c_gd32_config *cfg = dev->config;
+	struct i2c_gd32_data *data = dev->data;
+	const size_t chunk_len = data->current->len;
+	struct dma_status stat;
+	int ret = 0;
+
+	for (size_t i = 0; i < i2c_gd32_dma_enabled_num(dev); i++) {
+		dma_get_status(cfg->dma[i].dev, cfg->dma[i].channel, &stat);
+		if ((chunk_len != data->dma[i].count) && !stat.busy) {
+			ret = i2c_gd32_dma_setup(dev, i);
+			if (ret < 0) {
+				goto on_error;
+			}
+		}
+	}
+
+on_error:
+	if (ret < 0) {
+		for (size_t i = 0; i < i2c_gd32_dma_enabled_num(dev); i++) {
+			dma_stop(cfg->dma[i].dev, cfg->dma[i].channel);
+		}
+	}
+	return ret;
+}
+
+static void i2c_gd32_complete(const struct device *dev, int status)
+{
+	struct i2c_gd32_data *data = dev->data;
+	const struct i2c_gd32_config *cfg = dev->config;
+
+	/* Generate STOP signal in DMA transfer complete ISR per manual */
+	if (data->current->flags & I2C_MSG_STOP) {
+		/* Legacy IP read: Generate STOP immediately after DMA complete */
+		i2c_stop_on_bus(cfg->reg);
+		LOG_DBG("Legacy IP: STOP generated after DMA RX completion");
+	}
+	/* Legacy IP: Disable DMA functionality and clear DMALST bit */
+	i2c_dma_config(cfg->reg, I2C_DMA_OFF);
+	/* Clear DMALST bit if it was set previously */
+	if (data->current && (data->current->flags & I2C_MSG_READ) && data->current->len >= 2) {
+		i2c_dma_last_transfer_config(cfg->reg, I2C_DMALST_OFF);
+		LOG_DBG("Legacy IP: DMALST cleared after DMA completion");
+	}
+	LOG_DBG("Legacy IP: DMAON disabled after transfer completion");
+
+	for (size_t i = 0; i < i2c_gd32_dma_enabled_num(dev); i++) {
+		dma_stop(cfg->dma[i].dev, cfg->dma[i].channel);
+	}
+
+	/* Update context for completed transfer */
+	data->current->len = 0;
+
+	/* If status indicates error, mark it in data->errs */
+	if (status < 0 && data->errs == 0U) {
+		data->errs |= I2C_GD32_ERR_AERR; /* Generic error if not already set */
+	}
+
+	/* Signal completion via semaphore */
+	k_sem_give(&data->sync_sem);
+}
+
+static bool i2c_gd32_chunk_transfer_finished(const struct device *dev)
+{
+	struct i2c_gd32_data *data = dev->data;
+	struct i2c_gd32_dma_data *dma = data->dma;
+	const size_t chunk_len = data->current->len;
+
+	/* I2C is half-duplex: only one direction active at a time */
+	if (data->current->flags & I2C_MSG_READ) {
+		/* For read operations, only check RX DMA count */
+		return (dma[RX].count >= chunk_len);
+	}
+	/* For write operations, only check TX DMA count */
+	return (dma[TX].count >= chunk_len);
+}
+
+static void i2c_gd32_dma_callback(const struct device *dma_dev, void *arg, uint32_t channel,
+				  int status)
+{
+	const struct device *dev = (const struct device *)arg;
+	const struct i2c_gd32_config *cfg = dev->config;
+	struct i2c_gd32_data *data = dev->data;
+	const size_t chunk_len = data->current->len;
+	int err = 0;
+
+	if (status < 0) {
+		LOG_ERR("dma:%p ch:%d callback gets error: %d", dma_dev, channel, status);
+		i2c_gd32_complete(dev, status);
+		return;
+	}
+
+	/* Check operation type and only process corresponding DMA completion */
+	if ((data->current->flags & I2C_MSG_READ)) {
+		bool is_rx_dma = false;
+
+		/* Check if this callback is from RX DMA channel */
+		if (dma_dev == cfg->dma[RX].dev && channel == cfg->dma[RX].channel) {
+			is_rx_dma = true;
+		}
+		/* For read operations, only process RX DMA completion */
+		if (!is_rx_dma) {
+			LOG_DBG("DMA callback: Ignoring TX DMA completion for read operation");
+			return;
+		}
+	} else {
+		/* Write operation - only process TX DMA completion */
+		bool is_tx_dma = false;
+
+		/* Check if this callback is from TX DMA channel */
+		if (dma_dev == cfg->dma[TX].dev && channel == cfg->dma[TX].channel) {
+			is_tx_dma = true;
+		}
+		/* For write operations, only process TX DMA completion */
+		if (!is_tx_dma) {
+			LOG_DBG("DMA callback: Ignoring RX DMA completion for write operation");
+			return;
+		}
+	}
+
+	/* Check if I2C errors occurred during DMA transfer */
+	if (data->errs != 0U) {
+		/* Special handling for EEPROM write operations */
+		bool is_eeprom_write =
+			(data->addr1 == 0x50) && !(data->current->flags & I2C_MSG_READ);
+
+		if (is_eeprom_write && (data->errs & I2C_GD32_ERR_AERR)) {
+			/* EEPROM NACK during write - this is expected during
+			 * internal write cycle
+			 */
+			LOG_DBG("EEPROM NACK in DMA callback (expected), "
+				"will retry in transfer function");
+			/* Don't treat as fatal error - let the transfer function handle retry */
+			i2c_gd32_complete(dev, -EIO); /* This will trigger retry logic */
+			return;
+		}
+		/* Other I2C errors are fatal */
+		LOG_ERR("I2C error detected in DMA callback: 0x%02x, "
+			"stopping transfer",
+			data->errs);
+		i2c_gd32_complete(dev, -EIO);
+		return;
+	}
+
+	for (size_t i = 0; i < ARRAY_SIZE(cfg->dma); i++) {
+		if (dma_dev == cfg->dma[i].dev && channel == cfg->dma[i].channel) {
+			LOG_DBG("DMA callback: dev=%p ch=%d, old_count=%d, chunk_len=%d", dma_dev,
+				channel, data->dma[i].count, chunk_len);
+			data->dma[i].count += chunk_len;
+			LOG_DBG("DMA callback: new_count=%d", data->dma[i].count);
+		}
+	}
+
+	/* Check if current chunk transfer finished */
+	if (i2c_gd32_chunk_transfer_finished(dev)) {
+		/* Update I2C message context - move to next message if available */
+		data->current->len = 0;
+		data->xfer_len -= chunk_len;
+
+		/* Check if there are more messages in the transfer sequence */
+		if (data->xfer_len > 0U &&
+		    (data->current + 1) < (data->current + data->msg_count)) {
+			/* Move to next message */
+			data->current++;
+			/* Reset DMA counts for next message */
+			for (size_t i = 0; i < ARRAY_SIZE(data->dma); i++) {
+				data->dma[i].count = 0;
+			}
+			/* Continue with next message */
+			err = i2c_gd32_start_dma_transceive(dev);
+			if (err) {
+				i2c_gd32_complete(dev, err);
+			}
+		} else {
+			/* All messages complete */
+			i2c_gd32_complete(dev, 0);
+		}
+		return;
+	}
+
+	/* Continue with current chunk if not finished */
+	err = i2c_gd32_start_dma_transceive(dev);
+	if (err) {
+		i2c_gd32_complete(dev, err);
+	}
+}
+#endif /* CONFIG_I2C_GD32_DMA */
 
 static inline void i2c_gd32_enable_interrupts(const struct i2c_gd32_config *cfg)
 {
@@ -98,6 +435,14 @@ static void i2c_gd32_handle_rbne(const struct device *dev)
 	struct i2c_gd32_data *data = dev->data;
 	const struct i2c_gd32_config *cfg = dev->config;
 
+#ifdef CONFIG_I2C_GD32_DMA
+	/* This function should not be called in DMA mode */
+	if (data->dma_active) {
+		i2c_interrupt_disable(cfg->reg, I2C_INT_BUF);
+		return;
+	}
+#endif
+
 	switch (data->xfer_len) {
 	case 0:
 		/* Unwanted data received, ignore it. */
@@ -126,6 +471,14 @@ static void i2c_gd32_handle_tbe(const struct device *dev)
 {
 	struct i2c_gd32_data *data = dev->data;
 	const struct i2c_gd32_config *cfg = dev->config;
+
+#ifdef CONFIG_I2C_GD32_DMA
+	/* This function should not be called in DMA mode */
+	if (data->dma_active) {
+		i2c_interrupt_disable(cfg->reg, I2C_INT_BUF);
+		return;
+	}
+#endif
 
 	if (data->xfer_len > 0U) {
 		data->xfer_len--;
@@ -200,6 +553,23 @@ static void i2c_gd32_handle_addsend(const struct device *dev)
 	/* Clear ADDSEND bit */
 	i2c_flag_clear(cfg->reg, I2C_FLAG_ADDSEND);
 
+#ifdef CONFIG_I2C_GD32_DMA
+	/* Set DMAON bit after clearing ADDSEND in DMA mode per manual */
+	if (data->dma_active) {
+		/* DMAON bit must be set after ADDSEND is cleared per manual */
+		i2c_dma_config(cfg->reg, I2C_DMA_ON);
+
+		/* Special handling for single byte read */
+		if ((data->current->flags & I2C_MSG_READ) && (data->xfer_len == 1U)) {
+			/* Single byte read: set NACK and STOP immediately */
+			i2c_ack_config(cfg->reg, I2C_ACK_DISABLE);
+			i2c_stop_on_bus(cfg->reg);
+			LOG_DBG("Legacy IP: Single byte read - NACK and STOP set");
+		}
+		return;
+	}
+#endif
+
 	if (data->is_restart) {
 		data->is_restart = false;
 		data->current->flags &= ~I2C_MSG_RW_MASK;
@@ -229,7 +599,13 @@ static void i2c_gd32_event_isr(const struct device *dev)
 		/* Start bit sent: send address + direction via HAL */
 		if (data->current->flags & I2C_MSG_READ) {
 			i2c_master_addressing(cfg->reg, (data->addr1 << 1U), I2C_RECEIVER);
+#ifdef CONFIG_I2C_GD32_DMA
+			if (!data->dma_active) {
+				i2c_interrupt_enable(cfg->reg, I2C_INT_BUF);
+			}
+#else
 			i2c_interrupt_enable(cfg->reg, I2C_INT_BUF);
+#endif
 		} else {
 			i2c_master_addressing(cfg->reg, (data->addr1 << 1U), I2C_TRANSMITTER);
 		}
@@ -240,6 +616,14 @@ static void i2c_gd32_event_isr(const struct device *dev)
 									    : I2C_TRANSMITTER);
 	} else if (stat & I2C_STAT0_ADDSEND) {
 		i2c_gd32_handle_addsend(dev);
+#ifdef CONFIG_I2C_GD32_DMA
+		/* Skip data transfer interrupts (TBE/RBNE) in DMA mode */
+		if (data->dma_active) {
+			/* Handle only BTC interrupt for transfer control */
+			i2c_interrupt_disable(cfg->reg, I2C_INT_EV); /* Event interrupt */
+			return; /* Skip other data interrupts in DMA mode */
+		}
+#endif
 	}
 
 	/* Data transfer handling for PIO mode */
@@ -278,6 +662,15 @@ static void i2c_gd32_error_isr(const struct device *dev)
 	if (stat & I2C_STAT0_AERR) {
 		i2c_flag_clear(cfg->reg, I2C_FLAG_AERR);
 		data->errs |= I2C_GD32_ERR_AERR;
+#ifdef CONFIG_I2C_GD32_DMA
+		/* Stop DMA on NACK error */
+		if (data->dma_active) {
+			i2c_dma_config(cfg->reg, I2C_DMA_OFF);
+			for (size_t i = 0; i < i2c_gd32_dma_enabled_num(dev); i++) {
+				dma_stop(cfg->dma[i].dev, cfg->dma[i].channel);
+			}
+		}
+#endif
 	}
 
 	if (data->errs != 0U) {
@@ -404,6 +797,14 @@ static void i2c_gd32_xfer_begin(const struct device *dev)
 			data->current->flags &= ~I2C_MSG_RW_MASK;
 		}
 	}
+	/* Use DMA-specific interrupt configuration if DMA is active */
+#ifdef CONFIG_I2C_GD32_DMA
+	if (data->dma_active) {
+		i2c_start_on_bus(cfg->reg);
+		i2c_gd32_enable_dma_interrupts(cfg);
+		return;
+	}
+#endif
 	/* START bounds the stale-BTC window that addr_done filters in the ISR */
 	i2c_start_on_bus(cfg->reg);
 	i2c_gd32_enable_interrupts(cfg);
@@ -436,9 +837,84 @@ static int i2c_gd32_xfer_end(const struct device *dev)
 	return 0;
 }
 
+#ifdef CONFIG_I2C_GD32_DMA
+/* The transfer stalled after START: end it with STOP and never replay it over PIO */
+static int i2c_gd32_dma_timeout_abort(const struct device *dev)
+{
+	struct i2c_gd32_data *data = dev->data;
+	const struct i2c_gd32_config *cfg = dev->config;
+	bool has_stop = (data->current->flags & I2C_MSG_STOP) != 0U;
+
+	/* complete() already requests STOP for STOP-terminated messages */
+	i2c_gd32_complete(dev, -ETIMEDOUT);
+	if (!has_stop) {
+		i2c_stop_on_bus(cfg->reg);
+	}
+	data->dma_active = false;
+	(void)i2c_gd32_xfer_end(dev);
+
+	return -ETIMEDOUT;
+}
+#endif
+
 static int i2c_gd32_msg_read(const struct device *dev)
 {
 	struct i2c_gd32_data *data = dev->data;
+
+#ifdef CONFIG_I2C_GD32_DMA
+	int ret;
+
+	data->dma_active = false;
+
+	/* Use DMA for transfers larger than threshold and if DMA is enabled */
+	if (data->dma_enabled && data->current->len >= CONFIG_I2C_GD32_DMA_THRESHOLD &&
+	    i2c_gd32_dma_enabled(dev)) {
+		/* Additional safety checks before DMA transfer */
+		if (!data->current->buf) {
+			LOG_ERR("Invalid RX buffer pointer");
+			return -EINVAL;
+		}
+
+		/* Ensure buffer is in valid memory range */
+		if ((uint32_t)data->current->buf < 0x20000000 ||
+		    (uint32_t)data->current->buf >= 0x30000000) {
+			LOG_ERR("RX buffer outside SRAM range: 0x%08x",
+				(uint32_t)data->current->buf);
+			return -EFAULT;
+		}
+		/* Reset DMA counts */
+		for (size_t i = 0; i < ARRAY_SIZE(data->dma); i++) {
+			data->dma[i].count = 0;
+		}
+		/* Clear any previous I2C errors before starting DMA transfer */
+		data->errs = 0U;
+		/* Start DMA transfer */
+		ret = i2c_gd32_start_dma_transceive(dev);
+		if (ret == 0) {
+			data->dma_active = true;
+			/* Begin I2C transfer setup */
+			i2c_gd32_xfer_begin(dev);
+			/* Wait for DMA completion */
+			ret = k_sem_take(&data->sync_sem, K_MSEC(CONFIG_I2C_GD32_DMA_TIMEOUT));
+			if (ret == 0) {
+				/* Check for I2C errors even if DMA completed */
+				if (data->errs != 0U) {
+					LOG_ERR("RX DMA completed but I2C errors detected: 0x%02x",
+						data->errs);
+					i2c_gd32_log_err(data);
+					return i2c_gd32_xfer_end(dev);
+				}
+				/* Send STOP signal for successful DMA read completion */
+				return i2c_gd32_xfer_end(dev);
+			}
+			LOG_ERR("DMA RX transfer timeout");
+			return i2c_gd32_dma_timeout_abort(dev);
+		}
+		/* If DMA start failed, fall back to PIO mode */
+		LOG_WRN("DMA RX start failed, falling back to PIO mode");
+		data->dma_active = false;
+	}
+#endif
 
 	/* PIO mode transfer */
 	i2c_gd32_xfer_begin(dev);
@@ -451,6 +927,60 @@ static int i2c_gd32_msg_read(const struct device *dev)
 static int i2c_gd32_msg_write(const struct device *dev)
 {
 	struct i2c_gd32_data *data = dev->data;
+#ifdef CONFIG_I2C_GD32_DMA
+	int ret = 0;
+
+	data->dma_active = false;
+
+	/* Use DMA for transfers larger than threshold and if DMA is enabled */
+	if (data->dma_enabled && data->current->len >= CONFIG_I2C_GD32_DMA_THRESHOLD &&
+	    i2c_gd32_dma_enabled(dev)) {
+		/* Additional safety checks before DMA transfer */
+		if (!data->current->buf) {
+			LOG_ERR("Invalid TX buffer pointer");
+			return -EINVAL;
+		}
+
+		/* Ensure buffer is in valid memory range */
+		if ((uint32_t)data->current->buf < 0x20000000 ||
+		    (uint32_t)data->current->buf >= 0x30000000) {
+			LOG_ERR("TX buffer outside SRAM range: 0x%08x",
+				(uint32_t)data->current->buf);
+			return -EFAULT;
+		}
+
+		/* Reset DMA counts */
+		for (size_t i = 0; i < ARRAY_SIZE(data->dma); i++) {
+			data->dma[i].count = 0;
+		}
+
+		/* Clear any previous I2C errors before starting DMA transfer */
+		data->errs = 0U;
+		/* Start DMA transfer */
+		ret = i2c_gd32_start_dma_transceive(dev);
+		if (ret == 0) {
+			data->dma_active = true;
+			/* Begin I2C transfer setup */
+			i2c_gd32_xfer_begin(dev);
+			/* Wait for DMA completion */
+
+			ret = k_sem_take(&data->sync_sem, K_MSEC(CONFIG_I2C_GD32_DMA_TIMEOUT));
+			if (ret == 0) {
+				/* Check for I2C errors even if DMA completed */
+				if (data->errs != 0U) {
+					i2c_gd32_log_err(data);
+					return i2c_gd32_xfer_end(dev);
+				}
+				return i2c_gd32_xfer_end(dev);
+			}
+			LOG_ERR("DMA TX transfer timeout");
+			return i2c_gd32_dma_timeout_abort(dev);
+		}
+		/* If DMA start failed, fall back to PIO mode */
+		LOG_WRN("DMA TX start failed, falling back to PIO mode");
+		data->dma_active = false;
+	}
+#endif
 
 	/* PIO mode transfer */
 	i2c_gd32_xfer_begin(dev);
@@ -516,12 +1046,20 @@ static int i2c_gd32_transfer(const struct device *dev, struct i2c_msg *msgs, uin
 		data->current = &msgs[i];
 		data->xfer_len = msgs[i].len;
 
+#ifdef CONFIG_I2C_GD32_DMA
+		/* Set message count for DMA transfers */
+		data->msg_count = 1;
+#endif
+
 		for (itr = i + 1; itr < num_msgs; itr++) {
 			if ((data->current->flags & I2C_MSG_RW_MASK) !=
 			    (msgs[itr].flags & I2C_MSG_RW_MASK)) {
 				break;
 			}
 			data->xfer_len += msgs[itr].len;
+#ifdef CONFIG_I2C_GD32_DMA
+			data->msg_count++;
+#endif
 		}
 
 		/* If we grouped several same-direction msgs, carry STOP flag from the last one */
@@ -678,8 +1216,67 @@ static int i2c_gd32_init(const struct device *dev)
 
 	(void)i2c_gd32_configure(dev, I2C_MODE_CONTROLLER | i2c_map_dt_bitrate(cfg->bitrate));
 
+#ifdef CONFIG_I2C_GD32_DMA
+	if ((cfg->dma[RX].dev && !cfg->dma[TX].dev) || (cfg->dma[TX].dev && !cfg->dma[RX].dev)) {
+		LOG_ERR("DMA must be enabled for both TX and RX channels");
+		return -ENODEV;
+	}
+
+	for (size_t i = 0; i < i2c_gd32_dma_enabled_num(dev); i++) {
+		uint32_t ch_filter;
+
+		if (!device_is_ready(cfg->dma[i].dev)) {
+			LOG_ERR("DMA %s not ready", cfg->dma[i].dev->name);
+			return -ENODEV;
+		}
+
+		ch_filter = BIT(cfg->dma[i].channel);
+		err = dma_request_channel(cfg->dma[i].dev, &ch_filter);
+		if (err < 0) {
+			LOG_ERR("dma_request_channel failed %d", err);
+			return err;
+		}
+	}
+
+	data->dma_enabled = true;
+#endif
+
 	return 0;
 }
+
+#ifdef CONFIG_I2C_GD32_DMA
+/*
+ * DMA cells per controller binding:
+ * gd,gd32-dma: channel, config
+ * gd,gd32-dma-v1: channel, slot, config, fifo_threshold
+ */
+#define I2C_GD32_DMA_IS_V1(idx, dir)                                                               \
+	DT_NODE_HAS_COMPAT(DT_INST_DMAS_CTLR_BY_NAME(idx, dir), gd_gd32_dma_v1)
+
+#define I2C_GD32_DMA_GET_SLOT(idx, dir)                                                            \
+	COND_CODE_1(I2C_GD32_DMA_IS_V1(idx, dir),                                                  \
+		    (DT_INST_DMAS_CELL_BY_NAME(idx, dir, slot)), (0))
+
+#define I2C_GD32_DMA_GET_FIFO_THRESHOLD(idx, dir)                                                  \
+	COND_CODE_1(I2C_GD32_DMA_IS_V1(idx, dir),                                                  \
+		    (DT_INST_DMAS_CELL_BY_NAME(idx, dir, fifo_threshold)), (0))
+
+#define I2C_GD32_DMA_INITIALIZER(idx, dir)                                                         \
+	{                                                                                          \
+		.dev = DEVICE_DT_GET(DT_INST_DMAS_CTLR_BY_NAME(idx, dir)),                         \
+		.channel = DT_INST_DMAS_CELL_BY_NAME(idx, dir, channel),                           \
+		.slot = I2C_GD32_DMA_GET_SLOT(idx, dir),                                           \
+		.config = DT_INST_DMAS_CELL_BY_NAME(idx, dir, config),                             \
+		.fifo_threshold = I2C_GD32_DMA_GET_FIFO_THRESHOLD(idx, dir),                       \
+	}
+
+#define I2C_GD32_DMA_BY_NAME(idx, dir)                                                             \
+	COND_CODE_1(DT_INST_DMAS_HAS_NAME(idx, dir), (I2C_GD32_DMA_INITIALIZER(idx, dir)), ({0}))
+
+#define I2C_GD32_DMAS_DECL(idx) {I2C_GD32_DMA_BY_NAME(idx, rx), I2C_GD32_DMA_BY_NAME(idx, tx)}
+#endif /* CONFIG_I2C_GD32_DMA */
+
+#define I2C_GD32_DMA_CFG(n) IF_ENABLED(CONFIG_I2C_GD32_DMA, (.dma = I2C_GD32_DMAS_DECL(n),))
 
 #define I2C_GD32_INIT(inst)                                                                        \
 	PINCTRL_DT_INST_DEFINE(inst);                                                              \
@@ -703,7 +1300,7 @@ static int i2c_gd32_init(const struct device *dev)
 		.reset = RESET_DT_SPEC_INST_GET(inst),                                             \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(inst),                                      \
 		.irq_cfg_func = i2c_gd32_irq_cfg_func_##inst,                                      \
-	};                                                                                         \
+		I2C_GD32_DMA_CFG(inst)};                                                           \
 	I2C_DEVICE_DT_INST_DEFINE(inst, i2c_gd32_init, NULL, &i2c_gd32_data_##inst,                \
 				  &i2c_gd32_cfg_##inst, POST_KERNEL, CONFIG_I2C_INIT_PRIORITY,     \
 				  &i2c_gd32_driver_api);
