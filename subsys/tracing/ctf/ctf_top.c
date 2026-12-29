@@ -31,6 +31,32 @@ __weak uint64_t ctf_top_timestamp_get(void)
 }
 #endif /* CONFIG_TRACING_CTF_CONFIGURABLE_TIMESTAMP */
 
+#if defined(CONFIG_TRACING_CTF_TIMESTAMP) && defined(CONFIG_TRACING_SYSCALL)
+/* Per-CPU re-entrancy guard for CTF_EVENT. See the comment in ctf_top.h: taking
+ * a timestamp may issue a traced syscall whose hooks re-enter CTF_EVENT. Set
+ * while an event is being emitted so the nested event is dropped. CTF_EVENT
+ * holds irq_lock(), so the current CPU cannot change and no lock is needed.
+ */
+static bool ctf_emitting[CONFIG_MP_MAX_NUM_CPUS];
+
+bool ctf_top_event_begin(void)
+{
+	bool *flag = &ctf_emitting[_current_cpu->id];
+
+	if (*flag) {
+		return true;
+	}
+
+	*flag = true;
+	return false;
+}
+
+void ctf_top_event_end(void)
+{
+	ctf_emitting[_current_cpu->id] = false;
+}
+#endif /* CONFIG_TRACING_CTF_TIMESTAMP && CONFIG_TRACING_SYSCALL */
+
 static void _get_thread_name(struct k_thread *thread, ctf_bounded_string_t *name)
 {
 	const char *tname = k_thread_name_get(thread);
