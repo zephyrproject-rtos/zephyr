@@ -112,6 +112,7 @@ extern "C" {
 #define EISCONN 127         /**< Socket is already connected */
 #define ENOTCONN 128        /**< Socket is not connected */
 #define ETOOMANYREFS 129    /**< Too many references: can't splice */
+#define ESTALE 133          /**< Stale file handle */
 #define ENOTSUP 134         /**< Unsupported value */
 #define EILSEQ 138          /**< Illegal byte sequence */
 #define EOVERFLOW 139       /**< Value overflow */
