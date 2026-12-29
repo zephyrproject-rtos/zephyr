@@ -25,6 +25,7 @@
 			reg = <0xd00001b0 0x8 0xd00001b8 0x8>;
 			interrupts-extended = <&intc 29 RPI_PICO_DEFAULT_IRQ_PRIORITY>;
 			reg-names = "mtime", "mtimecmp";
+			hart-local-mtimecmp;
 		};
 	};
 };
