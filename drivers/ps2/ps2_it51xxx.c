@@ -388,7 +388,7 @@ static inline int it51xxx_ps2_pm_action(const struct device *dev, enum pm_device
 		IRQ_CONNECT(DT_INST_IRQN(n), 0, it51xxx_ps2_isr, DEVICE_DT_INST_GET(n), 0);        \
 		irq_enable(DT_INST_IRQN(n));                                                       \
 	};                                                                                         \
-	static struct it51xxx_ps2_config ps2_config_##n = {                                        \
+	static const struct it51xxx_ps2_config ps2_config_##n = {                                  \
 		.base = DT_INST_REG_ADDR(n),                                                       \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),                                         \
 		.irq_num = DT_INST_IRQ(n, irq),                                                    \
