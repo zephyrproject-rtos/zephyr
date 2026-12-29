@@ -478,6 +478,87 @@ ZTEST_USER(counter_no_callback, test_set_top_value_without_alarm)
 			   set_top_value_capable);
 }
 
+/*
+ * Ticks the counter may advance between the reset and the following read:
+ * processing latency plus one tick of quantization.
+ */
+static uint32_t reset_tolerance(const struct device *dev)
+{
+	return counter_us_to_ticks(dev, PROCESSING_LIMIT_US) + 1U;
+}
+
+static uint32_t distance_from_initial(const struct device *dev, uint32_t ticks)
+{
+	return counter_is_counting_up(dev) ? ticks : counter_get_top_value(dev) - ticks;
+}
+
+static bool reset_capable(const struct device *dev)
+{
+	int err = counter_reset(dev);
+
+	if ((err == -ENOSYS) || (err == -ENOTSUP)) {
+		return false;
+	}
+
+	/* Need enough range to tell a reset counter from one that kept counting. */
+	return counter_get_top_value(dev) > (4U * reset_tolerance(dev));
+}
+
+/*
+ * Test validates that counter_reset() returns a running counter to its
+ * initial value and that the counter keeps counting afterwards.
+ */
+static void test_reset_instance(const struct device *dev)
+{
+	uint32_t tol = reset_tolerance(dev);
+	uint32_t before;
+	uint32_t after;
+	uint32_t later;
+	int64_t deadline;
+	int err;
+
+	err = counter_start(dev);
+	zassert_equal(0, err, "%s: Counter failed to start (err: %d)", dev->name, err);
+
+	/* Let the counter move clearly away from its initial value. */
+	deadline = k_uptime_get() +
+		   (int64_t)(counter_ticks_to_us(dev, (2U * tol) + 2U) / USEC_PER_MSEC) + 100;
+	do {
+		err = counter_get_value(dev, &before);
+		zassert_equal(0, err, "%s: Counter read failed (err: %d)", dev->name, err);
+	} while ((distance_from_initial(dev, before) <= (2U * tol)) &&
+		 (k_uptime_get() < deadline));
+	zassert_true(distance_from_initial(dev, before) > (2U * tol),
+		     "%s: Counter did not progress (%u)", dev->name, before);
+
+	err = counter_reset(dev);
+	zassert_equal(0, err, "%s: Counter failed to reset (err: %d)", dev->name, err);
+
+	err = counter_get_value(dev, &after);
+	zassert_equal(0, err, "%s: Counter read failed (err: %d)", dev->name, err);
+	zassert_true(distance_from_initial(dev, after) <= tol,
+		     "%s: Counter not reset (before: %u, after: %u, tolerance: %u)",
+		     dev->name, before, after, tol);
+
+	/*
+	 * Reset must not stop a running counter. The first tick after a reset
+	 * may take longer than one period, e.g. when a prescaler restarts.
+	 */
+	deadline = k_uptime_get() +
+		   (int64_t)(counter_ticks_to_us(dev, 3U) / USEC_PER_MSEC) + 100;
+	do {
+		err = counter_get_value(dev, &later);
+		zassert_equal(0, err, "%s: Counter read failed (err: %d)", dev->name, err);
+	} while ((later == after) && (k_uptime_get() < deadline));
+	zassert_not_equal(later, after, "%s: Counter stopped after reset (%u)",
+			  dev->name, later);
+}
+
+ZTEST_USER(counter_no_callback, test_reset)
+{
+	test_all_instances(test_reset_instance, reset_capable);
+}
+
 static void alarm_handler(const struct device *dev, uint8_t chan_id,
 			  uint32_t counter,
 			  void *user_data)
