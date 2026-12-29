@@ -150,6 +150,7 @@ void hw_irq_ctrl_clear_all_irqs(void)
 void hw_irq_ctrl_disable_irq(unsigned int irq)
 {
 	irq_mask &= ~((uint64_t)1<<irq);
+	irq_status &= irq_mask;
 }
 
 int hw_irq_ctrl_is_irq_enabled(unsigned int irq)
