@@ -310,6 +310,11 @@ static int cmd_test(const struct shell *sh, size_t argc, char *argv[])
 		return result;
 	}
 
+	if (argc < 4U) {
+		shell_error(sh, "Missing repeat count.");
+		return -EINVAL;
+	}
+
 	size = strtoul(argv[2], NULL, 16);
 	repeat = strtoul(argv[3], NULL, 16);
 	if (size > CONFIG_FLASH_SHELL_BUFFER_SIZE) {
@@ -735,6 +740,11 @@ static int cmd_load(const struct shell *sh, size_t argc, char *argv[])
 	result = parse_helper(sh, &argc, &argv, &flash_dev, &addr);
 	if (result) {
 		return result;
+	}
+
+	if (argc < 3U) {
+		shell_error(sh, "Missing size.");
+		return -EINVAL;
 	}
 
 	size = strtoul(argv[2], NULL, 0);
