@@ -245,6 +245,8 @@ uint16_t spsc_pbuf_claim(struct spsc_pbuf *pb, char **buf);
  *
  * Packet must be claimed (@ref spsc_pbuf_claim) before it can be freed.
  *
+ * If the length differs from the claimed length, the packet remains claimed.
+ *
  * @param pb	A packet buffer from which packet was claimed.
  * @param len	Claimed packet length.
  */
