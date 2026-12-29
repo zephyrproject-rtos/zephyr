@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <zephyr/dt-bindings/mspi/mspi.h>
+
 /* Replace the octospi1 by a "st,stm32-ospi-controller" compatible */
 /delete-node/ &octospi1;
 
@@ -38,9 +40,13 @@
 				reg = <0>;
 				size = <DT_SIZE_M(512)>;
 				mspi-max-frequency = <DT_FREQ_M(50)>;
+				/* MX25LM51245G requires 4.5 ns setup and 3 ns hold. CE high time is
+				 * 10 ns between reads and 40 ns from write, erase or program
+				 * to status read.
+				 */
 				mspi-io-mode = "MSPI_IO_MODE_OCTAL";
 				mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
-				mspi-hardware-ce-num = <0>;
+				mspi-ce = <0 MSPI_CE_LOW>;
 				read-command = <0xec13>;
 				write-command = <0x12ed>;
 				command-length = "INSTR_2_BYTE";

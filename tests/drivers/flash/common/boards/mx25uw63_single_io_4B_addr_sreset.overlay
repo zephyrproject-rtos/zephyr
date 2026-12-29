@@ -50,11 +50,12 @@
 	pinctrl-0 = <&exmif_default>;
 	pinctrl-1 = <&exmif_sleep>;
 	pinctrl-names = "default", "sleep";
-	ce-gpios = <&gpio6 3 GPIO_ACTIVE_LOW>;
 	status = "okay";
 };
 
 &mx25uw63 {
+	/delete-property/ mspi-ce;
+	ce-gpio = <&gpio6 3 GPIO_ACTIVE_LOW>;
 	mspi-max-frequency = <DT_FREQ_M(50)>;
 	mspi-io-mode = "MSPI_IO_MODE_SINGLE";
 	use-4byte-addressing;

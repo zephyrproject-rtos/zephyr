@@ -5,6 +5,7 @@
  */
 
 #include <zephyr/dt-bindings/dma/mchp-xec-dmac.h>
+#include <zephyr/dt-bindings/mspi/mspi.h>
 
 /* mec_assy6941 EVB with MEC1753 daughter card.
  * Winbond 25Q128JVSM +3.3V installed in socket U7
@@ -70,8 +71,11 @@
 		compatible = "jedec,nor";
 		reg = <0>;
 
-		mspi-hardware-ce-num = <0>;
+		mspi-ce = <0 MSPI_CE_LOW>;
 		mspi-max-frequency = <DT_FREQ_M(12)>;
+		/* W25Q128JV requires 3 ns setup and hold. CE high time is 10 ns
+		 * after reads (tSHSL1) and 50 ns after erase, program or write (tSHSL2).
+		 */
 		mspi-io-mode = "MSPI_IO_MODE_SINGLE";
 		mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
 		mspi-endian = "MSPI_BIG_ENDIAN";
