@@ -140,6 +140,70 @@ static void test_disable_async_init(void)
 	TEST_PASS("disable async init test passed");
 }
 
+/* Delay between starting the roles and bt_disable(), swept in steps that are
+ * not a multiple of the radio event timing, so that some iterations disable
+ * the controller while the LLL preempt timeout ticker is still running. The
+ * extended advertising auxiliary events overlap with the scan window.
+ */
+#define DISABLE_DELAY_STEP_US 37U
+#define DISABLE_DELAY_MAX_US  3000U
+
+static void scan_recv(const bt_addr_le_t *addr, int8_t rssi, uint8_t adv_type,
+		      struct net_buf_simple *buf)
+{
+	ARG_UNUSED(addr);
+	ARG_UNUSED(rssi);
+	ARG_UNUSED(adv_type);
+	ARG_UNUSED(buf);
+}
+
+static void test_disable_with_adv_scan(void)
+{
+	const struct bt_le_scan_param scan_param = {
+		.type = BT_LE_SCAN_TYPE_PASSIVE,
+		.interval = BT_GAP_MS_TO_SCAN_INTERVAL(20U),
+		.window = BT_GAP_MS_TO_SCAN_WINDOW(10U),
+	};
+	struct bt_le_ext_adv *adv;
+
+	for (uint32_t delay_us = 0U; delay_us < DISABLE_DELAY_MAX_US;
+	     delay_us += DISABLE_DELAY_STEP_US) {
+		int err;
+
+		err = bt_enable(NULL);
+		if (err != 0) {
+			TEST_FAIL("Enable failed (err %d)", err);
+		}
+
+		err = bt_le_ext_adv_create(BT_LE_ADV_PARAM(BT_LE_ADV_OPT_EXT_ADV,
+							   BT_GAP_MS_TO_ADV_INTERVAL(20U),
+							   BT_GAP_MS_TO_ADV_INTERVAL(20U), NULL),
+					   NULL, &adv);
+		if (err != 0) {
+			TEST_FAIL("Advertising set failed to be created (err %d)", err);
+		}
+
+		err = bt_le_ext_adv_start(adv, BT_LE_EXT_ADV_START_DEFAULT);
+		if (err != 0) {
+			TEST_FAIL("Advertising failed to start (err %d)", err);
+		}
+
+		err = bt_le_scan_start(&scan_param, scan_recv);
+		if (err != 0) {
+			TEST_FAIL("Scanning failed to start (err %d)", err);
+		}
+
+		k_sleep(K_USEC(delay_us));
+
+		err = bt_disable();
+		if (err != 0) {
+			TEST_FAIL("Disable failed (err %d)", err);
+		}
+	}
+
+	TEST_PASS("Disable with extended advertising and scanning test passed");
+}
+
 static const struct bst_test_instance test_def[] = {
 	{
 		.test_id = "disable",
@@ -155,6 +219,11 @@ static const struct bst_test_instance test_def[] = {
 		.test_id = "disable_async_init",
 		.test_descr = "bt_disable during async bt_init returns -EAGAIN",
 		.test_main_f = test_disable_async_init
+	},
+	{
+		.test_id = "disable_with_adv_scan",
+		.test_descr = "bt_disable while extended advertising and scanning",
+		.test_main_f = test_disable_with_adv_scan
 	},
 	BSTEST_END_MARKER
 };
