@@ -1,4 +1,5 @@
 # Copyright (c) 2021 BrainCo Inc.
+# Copyright (c) 2026 GigaDevice Semiconductor Inc.
 # SPDX-License-Identifier: Apache-2.0
 
 config I2C_GD32
@@ -6,5 +7,6 @@ config I2C_GD32
 	default y
 	depends on DT_HAS_GD_GD32_I2C_ENABLED
 	select PINCTRL
+	select USE_GD32_I2C
 	help
 	  Enables GigaDevice GD32 I2C driver
