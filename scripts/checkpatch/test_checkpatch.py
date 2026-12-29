@@ -548,3 +548,26 @@ def test_mixed_line_reports_only_the_comparison(lines, expected):
 )
 def test_known_limitations_are_unchanged(lines, expected):
     assert angle_counts(run_checkpatch(lines)) == Counter(expected)
+
+
+@pytest.mark.parametrize(
+    "context, last, expected",
+    [
+        (["\tif (a) {"], "return;", True),
+        (["\tif (a) {", "\t\tfoo();", "\t} else if (b) {"], "return;", False),
+        (["\tif (a) {", "\t\tfoo();", "\t} else if (b) {"], "break;", False),
+        (["\tif (a) {", "\t\treturn;", "\t} else if (b) {"], "break;", True),
+        (["\tif (a) {", "\t\tbreak;", "\t\t/* Done */", "\t} else if (b) {"], "return;", True),
+        (["\t} else if (b) {"], "return;", False),
+        (
+            ["\tif (a) {", "\t\tfoo();", "\t} else if (b) {", "\t\tbreak;", "\t} else if (c) {"],
+            "return;",
+            False,
+        ),
+    ],
+)
+def test_unnecessary_else(context, last, expected):
+    diagnostics = run_checkpatch(
+        [f"\t\t{last}", "\t} else {", "\t\tbar();", "\t}"], context_lines=context
+    )
+    assert any(kind == "UNNECESSARY_ELSE" for kind, _, _ in diagnostics) == expected
