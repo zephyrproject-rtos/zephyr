@@ -85,6 +85,17 @@ static void mempool_common_tests(osMemoryPoolId_t mp_id, const char *expected_na
 		zassert_true(status == osOK, "mempool free failed");
 	}
 
+	/* The memory pool should be completely available again at this point */
+	zassert_equal(osMemoryPoolGetCount(mp_id), 0,
+		      "Something's wrong with osMemoryPoolGetCount!");
+	zassert_equal(osMemoryPoolGetSpace(mp_id), MAX_BLOCKS,
+		      "Something's wrong with osMemoryPoolGetSpace!");
+
+	/* The freed blocks should be available for new allocations */
+	addr_list[0] = (struct mem_block *)osMemoryPoolAlloc(mp_id, 0);
+	zassert_true(addr_list[0] != NULL, "mempool allocation after free failed");
+	zassert_equal(osMemoryPoolFree(mp_id, addr_list[0]), osOK, "mempool free failed");
+
 	zassert_equal(osMemoryPoolDelete(dummy_id), osErrorParameter,
 		      "mempool delete worked unexpectedly!");
 
