@@ -152,7 +152,7 @@ manifest:
       groups:
         - hal
     - name: hal_afbr
-      revision: effa58cab4a5e5f38d03357c73a65600d7414a67
+      revision: 7d325e556fd6ca6822c579812dc32e963c26cc55
       path: modules/hal/afbr
       groups:
         - hal
