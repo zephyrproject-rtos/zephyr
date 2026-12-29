@@ -61,6 +61,7 @@ static uint32_t preempt_ticker_start(struct lll_event *first,
 				     struct lll_event *prev,
 				     struct lll_event *next);
 static uint32_t preempt_ticker_stop(void);
+static void preempt_state_reset(void);
 static void preempt_ticker_cb(uint32_t ticks_at_expire, uint32_t ticks_drift,
 			      uint32_t remainder, uint16_t lazy, uint8_t force,
 			      void *param);
@@ -75,6 +76,13 @@ static void ticker_op_job_disable(uint32_t status, void *op_context);
 void lll_prepare_pipeline_init(void)
 {
 	event.curr.abort_cb = NULL;
+}
+
+void lll_prepare_pipeline_reset(void)
+{
+#if !defined(CONFIG_BT_CTLR_LOW_LAT)
+	preempt_state_reset();
+#endif /* !CONFIG_BT_CTLR_LOW_LAT */
 }
 
 void lll_disable(void *param)
@@ -478,6 +486,19 @@ static uint8_t volatile preempt_stop_req;
 static uint8_t preempt_stop_ack;
 static uint8_t preempt_req;
 static uint8_t volatile preempt_ack;
+
+static void preempt_state_reset(void)
+{
+	/* NOTE: Called in LLL context on controller reset, after ll_reset() has
+	 *       stopped the preempt timeout ticker and all ticker operations
+	 *       requested by LLL have completed. The ticker may have been
+	 *       stopped without the request and acknowledge counts being
+	 *       updated, hence make them consistent for the next start.
+	 */
+	preempt_start_ack = preempt_start_req;
+	preempt_stop_ack = preempt_stop_req;
+	preempt_req = preempt_ack;
+}
 
 static void ticker_stop_op_cb(uint32_t status, void *param)
 {

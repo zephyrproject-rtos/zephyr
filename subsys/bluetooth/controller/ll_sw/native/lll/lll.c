@@ -171,6 +171,8 @@ int lll_deinit(void)
 
 int lll_reset(void)
 {
+	lll_prepare_pipeline_reset();
+
 	return 0;
 }
 
