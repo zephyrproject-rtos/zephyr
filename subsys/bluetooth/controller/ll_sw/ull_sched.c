@@ -265,6 +265,13 @@ static void after_cen_offset_get(uint16_t conn_interval, uint32_t ticks_slot,
 					   &ticks_anchor_offset,
 					   win_offset_us);
 	if (err) {
+		/* No central role to place the connection after. Do not keep
+		 * the offset of an earlier initiator event: it keeps falling
+		 * further into the past, and the initiator ISR would add as
+		 * many connection intervals to bring it back.
+		 */
+		*win_offset_us = 0U;
+
 		return;
 	}
 
