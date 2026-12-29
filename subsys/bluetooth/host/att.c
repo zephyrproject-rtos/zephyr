@@ -835,13 +835,38 @@ static struct bt_att_req *get_first_req_matching_chan(sys_slist_t *reqs, struct 
 	}
 }
 
+/* With CONFIG_BT_GATT_ENFORCE_CHANGE_UNAWARE, whether buf is a notification
+ * that must not be sent, as the client is change-unaware
+ */
+static bool att_notify_blocked(struct bt_conn *conn, const struct net_buf *buf)
+{
+	return IS_ENABLED(CONFIG_BT_GATT_ENFORCE_CHANGE_UNAWARE) &&
+	       (att_op_get_type(buf->data[0]) == ATT_NOTIFICATION) &&
+	       !bt_gatt_change_aware(conn, false);
+}
+
 static int process_queue(struct bt_att_chan *chan, struct k_fifo *queue)
 {
 	struct net_buf *buf;
 	int err;
 
-	buf = get_first_buf_matching_chan(queue, chan);
-	if (buf) {
+	while ((buf = get_first_buf_matching_chan(queue, chan)) != NULL) {
+		/* The client can have become change-unaware while the
+		 * notification was queued, for example while all the bearers
+		 * that it can be sent on were busy
+		 */
+		if (att_notify_blocked(chan->att->conn, buf)) {
+			LOG_DBG("Dropping notification to change-unaware client");
+
+			/* A send attempt on a busy bearer sets the opcode: clear
+			 * it so that the callback does not run, as it was not
+			 * sent
+			 */
+			att_get_tx_meta_data(buf)->opcode = 0U;
+			net_buf_unref(buf);
+			continue;
+		}
+
 		err = bt_att_chan_send(chan, buf);
 		if (err) {
 			/* Push it back if it could not be send */
@@ -6106,6 +6131,20 @@ int bt_att_send(struct bt_conn *conn, struct net_buf *buf)
 		bt_dev_unlock();
 		net_buf_unref(buf);
 		return -ENOTCONN;
+	}
+
+	/* GATT checks that the client is change-aware when it creates a
+	 * notification, but the database can change before the notification
+	 * gets here, for example while it is batched. Check again with the
+	 * host and scheduler locks held, just before queuing, and again in
+	 * process_queue() before sending.
+	 */
+	if (att_notify_blocked(conn, buf)) {
+		k_sched_unlock();
+		bt_dev_unlock();
+		LOG_DBG("Dropping notification to change-unaware client");
+		net_buf_unref(buf);
+		return -EAGAIN;
 	}
 
 	/* A single notification may have been allocated before the request

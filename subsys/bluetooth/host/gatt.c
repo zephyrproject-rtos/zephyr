@@ -767,6 +767,18 @@ static void settings_store_all_cf(void)
 	}
 }
 
+#if defined(CONFIG_BT_GATT_ENFORCE_CHANGE_UNAWARE) && defined(CONFIG_BT_GATT_NOTIFY_MULTIPLE) && \
+	(CONFIG_BT_GATT_NOTIFY_MULTIPLE_FLUSH_MS != 0) &&                                          \
+	(defined(CONFIG_BT_GATT_DYNAMIC_DB) || defined(CONFIG_BT_SETTINGS))
+static void flush_notify_peer(uint8_t id, const bt_addr_le_t *peer);
+#else
+static __maybe_unused void flush_notify_peer(uint8_t id, const bt_addr_le_t *peer)
+{
+	ARG_UNUSED(id);
+	ARG_UNUSED(peer);
+}
+#endif
+
 static void set_all_change_unaware(void)
 {
 #if defined(CONFIG_BT_SETTINGS)
@@ -777,17 +789,26 @@ static void set_all_change_unaware(void)
 	 *   been called.
 	 * - Expensive to call, as it will write the new status to settings
 	 *   right away.
+	 *
+	 * Send what was batched for a client with robust caching before it
+	 * becomes change-unaware, under the host lock as in db_changed(). The
+	 * settings are stored without it.
 	 */
+	bt_dev_lock();
 	for (size_t i = 0; i < ARRAY_SIZE(cf_cfg); i++) {
 		struct gatt_cf_cfg *cfg = &cf_cfg[i];
-		/* A copy, as bt_unpair() can clear the entry meanwhile */
-		bt_addr_le_t peer = cfg->peer;
 
-		if (!bt_addr_le_eq(&peer, BT_ADDR_LE_ANY)) {
+		if (!bt_addr_le_eq(&cfg->peer, BT_ADDR_LE_ANY)) {
+			if (CF_ROBUST_CACHING(cfg)) {
+				flush_notify_peer(cfg->id, &cfg->peer);
+			}
+
 			set_change_aware_no_store(cfg, false);
-			bt_gatt_store_cf(cfg->id, &peer);
 		}
 	}
+	bt_dev_unlock();
+
+	settings_store_all_cf();
 #endif	/* CONFIG_BT_SETTINGS */
 }
 
@@ -2098,6 +2119,7 @@ static void db_changed(void)
 				bt_conn_unref(conn);
 			}
 
+			flush_notify_peer(cfg->id, &cfg->peer);
 			atomic_clear_bit(cfg->flags, CF_DB_HASH_READ);
 			set_change_aware(cfg, false);
 		}
@@ -3095,6 +3117,38 @@ static int gatt_notify_flush(struct bt_conn *conn)
 	return err;
 }
 
+#if defined(CONFIG_BT_GATT_ENFORCE_CHANGE_UNAWARE) && defined(CONFIG_BT_GATT_NOTIFY_MULTIPLE) && \
+	(CONFIG_BT_GATT_NOTIFY_MULTIPLE_FLUSH_MS != 0) &&                                          \
+	(defined(CONFIG_BT_GATT_DYNAMIC_DB) || defined(CONFIG_BT_SETTINGS))
+/* Send the batches to the connections of a client, before it becomes
+ * change-unaware. Called with the host lock held: gatt_notify_mult() checks
+ * under it that the client is change-aware before batching.
+ */
+static void flush_notify_peer(uint8_t id, const bt_addr_le_t *peer)
+{
+	BT_DEV_LOCK_ASSERT();
+
+	for (uint8_t i = 0; i < ARRAY_SIZE(nfy_mult); i++) {
+		struct bt_conn *conn;
+
+		if (nfy_mult[i] == NULL) {
+			continue;
+		}
+
+		conn = bt_conn_lookup_index(i);
+		if (conn == NULL) {
+			continue;
+		}
+
+		if (gatt_conn_is_peer(conn, id, peer)) {
+			(void)gatt_notify_flush(conn);
+		}
+
+		bt_conn_unref(conn);
+	}
+}
+#endif
+
 static void cleanup_notify(struct bt_conn *conn)
 {
 	struct net_buf **buf = &nfy_mult[bt_conn_index(conn)];
@@ -3127,6 +3181,17 @@ static int gatt_notify_mult(struct bt_conn *conn, uint16_t handle,
 	LOG_DBG("handle 0x%04x len %u", handle, params->len);
 
 	bt_dev_lock();
+
+#if defined(CONFIG_BT_GATT_ENFORCE_CHANGE_UNAWARE)
+	/* The database may have changed since gatt_notify() checked. A change
+	 * sends the batch and marks the client change-unaware under the host
+	 * lock, so nothing batched from here is sent to a change-unaware client.
+	 */
+	if (!bt_gatt_change_aware(conn, false)) {
+		bt_dev_unlock();
+		return -EAGAIN;
+	}
+#endif
 
 	/* Check if we can fit more data into it, in case it doesn't fit send
 	 * the existing buffer and proceed to create a new one. The ATT buffers
@@ -3181,6 +3246,14 @@ static int gatt_notify_mult(struct bt_conn *conn, uint16_t handle,
 		net_buf_unref(new_buf);
 		return -ENOTCONN;
 	}
+
+#if defined(CONFIG_BT_GATT_ENFORCE_CHANGE_UNAWARE)
+	if (!bt_gatt_change_aware(conn, false)) {
+		bt_dev_unlock();
+		net_buf_unref(new_buf);
+		return -EAGAIN;
+	}
+#endif
 
 	if (*buf != NULL) {
 		ret = gatt_notify_mult_send(conn, *buf);

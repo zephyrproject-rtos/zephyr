@@ -17,7 +17,7 @@
  *          information, see @ref bt_gatt_client and @ref bt_gatt_server.
  * @defgroup bt_gatt Generic Attribute Profile (GATT)
  * @since 1.0
- * @version 2.3.3
+ * @version 2.3.4
  * @ingroup bluetooth
  * @{
  */
@@ -1841,6 +1841,11 @@ ssize_t bt_gatt_attr_read_cpf(struct bt_conn *conn,
  *  callback releases a resource, also release it in
  *  @ref bt_conn_cb.disconnected in case the callback never runs.
  *
+ *  With @kconfig{CONFIG_BT_GATT_ENFORCE_CHANGE_UNAWARE}, a queued notification
+ *  is also dropped if the client is change-unaware when ATT is about to send it.
+ *  The callback does not run then either, although the connection stays up, so
+ *  do not rely on it alone to release a resource.
+ *
  *  @param conn Connection object.
  *  @param user_data Data passed in by the user.
  */
@@ -1882,7 +1887,8 @@ struct bt_gatt_notify_params {
  *  This function works in the same way as @ref bt_gatt_notify.
  *  With the addition that after sending the notification the
  *  callback function will be called. The callback is not called if the
- *  connection is lost first, see @ref bt_gatt_complete_func_t.
+ *  notification is dropped first, for example as the connection is lost, see
+ *  @ref bt_gatt_complete_func_t.
  *
  *  The callback runs in a thread context, never in an ISR; see
  *  @rstref{Callback execution contexts <bluetooth_callback_contexts>}.
@@ -1918,7 +1924,8 @@ int bt_gatt_notify_cb(struct bt_conn *conn,
  *
  *  All `params` must have the same `func` and `user_data` (due to
  *  implementation limitation). But `func(user_data)` will be invoked for each
- *  parameter.
+ *  parameter once the PDU is sent. It is not invoked if the PDU is dropped
+ *  first, see @ref bt_gatt_complete_func_t.
  *
  *  As this API may block to wait for Bluetooth Host resources, it is not
  *  recommended to call it from a cooperative thread or a Bluetooth callback.
