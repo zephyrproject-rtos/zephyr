@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Common properties for Rockchip pin controller groups.
+
+include:
+  - name: pincfg-node.yaml
+    property-allowlist:
+      - bias-disable
+      - bias-pull-down
+      - bias-pull-up
+      - input-schmitt-enable
+      - input-schmitt-disable
+
+properties:
+  pinmux:
+    type: array
+    required: true
+    description: |
+      Encoded bank, bank-local pin, and mux function values created with the
+      Rockchip RK35xx pinmux macro.

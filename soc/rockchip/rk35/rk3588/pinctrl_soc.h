@@ -33,7 +33,7 @@ typedef enum rk3588_pinctrl_bias {
 struct rk3588_pinctrl_soc_pin {
 	uint8_t pin;
 	uint8_t function;
-	rk3588_pinctrl_bias_t bias;
+	uint8_t bias;
 	uint8_t drive_strength_ohms;
 	uint8_t flags;
 };
@@ -58,7 +58,7 @@ typedef struct rk3588_pinctrl_soc_pin pinctrl_soc_pin_t;
 	{                                                                                          \
 		.pin = (uint8_t)RK3588_DT_PIN(DT_PROP_BY_IDX(node_id, prop, idx)),                 \
 		.function = (uint8_t)RK3588_PINMUX_FUNCTION(DT_PROP_BY_IDX(node_id, prop, idx)),   \
-		.bias = (rk3588_pinctrl_bias_t)RK3588_DT_BIAS(node_id),                            \
+		.bias = (uint8_t)RK3588_DT_BIAS(node_id),                                          \
 		.drive_strength_ohms =                                                             \
 			(uint8_t)DT_PROP_OR(node_id, rockchip_drive_strength_ohms, 0),             \
 		.flags = (uint8_t)RK3588_DT_FLAGS(node_id),                                        \

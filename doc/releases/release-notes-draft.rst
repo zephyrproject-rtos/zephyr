@@ -650,6 +650,12 @@ Other notable changes
     initialization, including builds without system power management. See the
     :ref:`migration guide <migration_4.6>` for downstream voltage configuration.
 
+* Pin control
+
+  * Added the Rockchip RK3568 pin controller driver, supporting pin multiplexing, bias,
+    drive strength, and Schmitt trigger configuration. Use
+    :dtcompatible:`rockchip,rk3568-pinctrl`.
+
 * Raspberry Pi
 
   * RP2040 now supports 200 MHz system and peripheral clocks. The default remains 125 MHz.

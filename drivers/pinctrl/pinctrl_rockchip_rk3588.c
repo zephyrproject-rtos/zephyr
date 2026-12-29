@@ -15,6 +15,8 @@
 #include <zephyr/sys/sys_io.h>
 #include <zephyr/sys/util.h>
 
+#include "pinctrl_rockchip_common.h"
+
 #define RK3588_PMU1_IOC     0x0000U
 #define RK3588_PMU2_IOC     0x4000U
 #define RK3588_BUS_IOC      0x8000U
@@ -24,21 +26,7 @@
 #define RK3588_VCCIO6_IOC   0xc000U
 #define RK3588_EMMC_IOC     0xd000U
 
-#define RK3588_PINCTRL_BIAS_COUNT(node_id)                                                         \
-	(DT_PROP(node_id, bias_disable) + DT_PROP(node_id, bias_pull_down) +                       \
-	 DT_PROP(node_id, bias_pull_up))
-
-#define RK3588_PINCTRL_ASSERT_GROUP(node_id)                                                       \
-	BUILD_ASSERT(RK3588_PINCTRL_BIAS_COUNT(node_id) <= 1,                                      \
-		     "RK3588 pinctrl group must specify at most one bias property");
-
-#define RK3588_PINCTRL_ASSERT_STATE(node_id, unused)                                               \
-	DT_FOREACH_CHILD(node_id, RK3588_PINCTRL_ASSERT_GROUP)
-
-#define RK3588_PINCTRL_ASSERT_CONTROLLER(node_id)                                                  \
-	DT_FOREACH_CHILD_VARGS(node_id, RK3588_PINCTRL_ASSERT_STATE, 0)
-
-DT_FOREACH_STATUS_OKAY(rockchip_rk3588_pinctrl, RK3588_PINCTRL_ASSERT_CONTROLLER)
+ROCKCHIP_PINCTRL_DECLARE_ASSERTIONS(rockchip_rk3588_pinctrl)
 
 struct rk3588_reg_range {
 	uint16_t start_pin;
@@ -222,8 +210,7 @@ static int rk3588_validate_pin(const pinctrl_soc_pin_t *pin)
 	} else {
 		ret = rk3588_validate_mux(pin->pin, pin->function);
 		if (ret == 0) {
-			if ((pin->bias < RK3588_PINCTRL_BIAS_NONE) ||
-			    (pin->bias > RK3588_PINCTRL_BIAS_PULL_UP)) {
+			if (pin->bias > RK3588_PINCTRL_BIAS_PULL_UP) {
 				ret = -EINVAL;
 			}
 		}
@@ -245,30 +232,17 @@ static int rk3588_validate_pin(const pinctrl_soc_pin_t *pin)
 			}
 		}
 
-		if ((ret == 0) && ((pin->flags & (RK3588_PINCTRL_SCHMITT_ENABLE |
-						  RK3588_PINCTRL_SCHMITT_DISABLE)) != 0U)) {
-			if (((pin->flags & RK3588_PINCTRL_SCHMITT_ENABLE) != 0U) &&
-			    ((pin->flags & RK3588_PINCTRL_SCHMITT_DISABLE) != 0U)) {
-				ret = -EINVAL;
-			}
+		if ((ret == 0) &&
+		    rockchip_pinctrl_schmitt_conflict(pin->flags, RK3588_PINCTRL_SCHMITT_ENABLE,
+						      RK3588_PINCTRL_SCHMITT_DISABLE)) {
+			ret = -EINVAL;
 		}
 	}
 
 	return ret;
 }
 
-static void rk3588_write_field(uintptr_t base, uint32_t reg, uint32_t bit, uint32_t width,
-			       uint32_t value)
-{
-	uint32_t mask = (UINT32_C(1) << width) - 1U;
-	uint32_t data;
-
-	mask <<= bit;
-	data = (value << bit) & mask;
-	sys_write32((mask << 16U) | data, base + (uintptr_t)reg);
-}
-
-static int rk3588_set_pull(uint8_t pin, rk3588_pinctrl_bias_t bias, uintptr_t base)
+static int rk3588_set_pull(uint8_t pin, uint8_t bias, uintptr_t base)
 {
 	static const struct rk3588_reg_range rk3588_pull_ranges[] = {
 		{0U, RK3588_PMU1_IOC + 0x0020U},       {8U, RK3588_PMU1_IOC + 0x0024U},
@@ -313,7 +287,7 @@ static int rk3588_set_pull(uint8_t pin, rk3588_pinctrl_bias_t bias, uintptr_t ba
 								    8U, 10U, 12U, 14U};
 				uint32_t bit = bit_mod2[pin % 8U];
 
-				rk3588_write_field(base, reg, bit, 2U, value);
+				rockchip_pinctrl_write_field(base, reg, bit, 2U, value);
 			}
 		}
 	}
@@ -360,7 +334,8 @@ static int rk3588_set_drive(uint8_t pin, uint8_t ohms, uintptr_t base)
 			if (drive_code >= 0) {
 				uint32_t bit = drive_bits[pin % 4U];
 
-				rk3588_write_field(base, reg, bit, width, (uint32_t)drive_code);
+				rockchip_pinctrl_write_field(base, reg, bit, width,
+							     (uint32_t)drive_code);
 			} else {
 				ret = drive_code;
 			}
@@ -394,7 +369,7 @@ static int rk3588_set_input_enable(uint8_t pin, uint8_t flags, uintptr_t base)
 		if (ret == 0) {
 			uint32_t value = (((flags & RK3588_PINCTRL_INPUT_ENABLE) != 0U) ? 1U : 0U);
 
-			rk3588_write_field(base, reg, pin % 8U, 1U, value);
+			rockchip_pinctrl_write_field(base, reg, pin % 8U, 1U, value);
 		}
 	}
 
@@ -427,7 +402,7 @@ static int rk3588_set_schmitt(uint8_t pin, uint8_t flags, uintptr_t base)
 			uint32_t value =
 				(((flags & RK3588_PINCTRL_SCHMITT_ENABLE) != 0U) ? 1U : 0U);
 
-			rk3588_write_field(base, reg, pin % 8U, 1U, value);
+			rockchip_pinctrl_write_field(base, reg, pin % 8U, 1U, value);
 		}
 	}
 
@@ -453,24 +428,25 @@ static int rk3588_set_mux(uint8_t pin, uint8_t function, uintptr_t base)
 	if (bank == 0U) {
 		if (local < 12U) {
 			mux_reg = group_offsets[local / 8U] + half_offsets[(local % 8U) / 4U];
-			rk3588_write_field(base, mux_reg, bit, 4U, function);
+			rockchip_pinctrl_write_field(base, mux_reg, bit, 4U, function);
 		} else {
 			uint32_t route_reg = route_offsets[local];
 
 			mux_reg = RK3588_BUS_IOC + 0x0cU + route_reg;
 			if (function < 8U) {
-				rk3588_write_field(base, RK3588_PMU2_IOC + route_reg, bit, 4U,
-						   function);
+				rockchip_pinctrl_write_field(
+					base, RK3588_PMU2_IOC + route_reg, bit, 4U, function);
 			} else {
-				rk3588_write_field(base, RK3588_PMU2_IOC + route_reg, bit, 4U, 8U);
-				rk3588_write_field(base, mux_reg, bit, 4U, function);
+				rockchip_pinctrl_write_field(
+					base, RK3588_PMU2_IOC + route_reg, bit, 4U, 8U);
+				rockchip_pinctrl_write_field(base, mux_reg, bit, 4U, function);
 			}
 		}
 	} else {
 		mux_reg = bank_offsets[bank];
 		mux_reg += group_offsets[local / 8U];
 		mux_reg += half_offsets[(local % 8U) / 4U];
-		rk3588_write_field(base, mux_reg, bit, 4U, function);
+		rockchip_pinctrl_write_field(base, mux_reg, bit, 4U, function);
 	}
 
 	return 0;
