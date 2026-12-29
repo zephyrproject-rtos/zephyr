@@ -1400,12 +1400,20 @@ Wi-Fi
   acquired an address on ESP32 and Ameba. Applications that use an IPv4 address after this event
   must also wait for ``NET_EVENT_IPV4_DHCP_BOUND`` or an IPv4 address notification.
 
-* Without the supplicant, AIROC and NXP now wait up to
+* AIROC, NXP and all builds with the supplicant now wait up to
   :kconfig:option:`CONFIG_NET_DHCPV4_INITIAL_DELAY_MAX` seconds before the first DHCPv4
-  DISCOVER after a connection. On NXP this also delays ``NET_EVENT_WIFI_CONNECT_RESULT``, because
-  the HAL reports the connection only once DHCPv4 has completed, or, with IPv6 connectivity, once
-  DHCPv4 has timed out. Reconnects of an active client still send the INIT-REBOOT request at
-  once.
+  DISCOVER after a connection. On NXP without the supplicant this also delays
+  ``NET_EVENT_WIFI_CONNECT_RESULT``, because the HAL reports the connection only once DHCPv4 has
+  completed, or, with IPv6 connectivity, once DHCPv4 has timed out. Reconnects of an active client
+  still send the INIT-REBOOT request at once.
+
+* The supplicant no longer restarts the DHCPv4 client when the port is authorized, except after a
+  roam. Out-of-tree drivers that use the supplicant must make the station interface dormant when
+  the link is lost, and clear that in the ``set_supp_port`` op when the port is authorized, but
+  must not make it dormant only because a roam closes the port. Without this, a client keeps the
+  lease of the previous connection. The ops in ``struct zep_wpa_supp_dev_ops`` describe what is
+  expected. A driver that starts the DHCPv4 client itself must set
+  :c:member:`wifi_native_driver_api.sta_dhcpv4_driver_managed`.
 
 .. zephyr-keep-sorted-stop
 
