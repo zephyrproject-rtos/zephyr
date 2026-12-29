@@ -6,3 +6,5 @@ description: RMPSG UART device
 compatible: "rpmsg-uart"
 
 include: [base.yaml]
+
+class: uart

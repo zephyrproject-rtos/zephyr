@@ -5,6 +5,8 @@ description: UART over Bluetooth Classic SPP (RFCOMM) server
 
 compatible: "zephyr,bt-spp-uart"
 
+class: uart
+
 properties:
   channel:
     type: int

@@ -1231,6 +1231,11 @@ Serial
   :kconfig:option:`DT_HAS_INFINEON_UART_ENABLED` must use
   :kconfig:option:`DT_HAS_INFINEON_SCB_UART_ENABLED` instead.
 
+* :zephyr_file:`dts/bindings/serial/uart-controller.yaml` now declares the ``uart`` device class (see
+  :ref:`dt-bindings-class`). The binding of an out-of-tree UART driver has to include it or declare
+  ``class: uart`` itself, otherwise its devices fail the device class check
+  (:kconfig:option:`CONFIG_DEVICE_DT_CLASS_CHECK`).
+
 SPI
 ===
 

@@ -6,3 +6,5 @@ description: VIRTIO Console device
 compatible: "virtio,console"
 
 include: [base.yaml]
+
+class: uart
