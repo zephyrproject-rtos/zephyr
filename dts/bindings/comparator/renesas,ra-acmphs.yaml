@@ -58,7 +58,7 @@ description: |
 
 compatible: "renesas,ra-acmphs"
 
-include: [base.yaml, pinctrl-device.yaml]
+include: [comparator-controller.yaml, pinctrl-device.yaml]
 
 properties:
   channel:

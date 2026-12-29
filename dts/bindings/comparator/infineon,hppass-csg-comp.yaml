@@ -23,7 +23,7 @@ description: |
 
 compatible: "infineon,hppass-csg-comp"
 
-include: [base.yaml]
+include: [comparator-controller.yaml]
 
 properties:
   reg:

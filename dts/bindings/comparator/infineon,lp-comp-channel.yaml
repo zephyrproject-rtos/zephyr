@@ -9,6 +9,8 @@ description: |
 
 compatible: "infineon,lp-comp-channel"
 
+include: comparator-controller.yaml
+
 properties:
   channel:
     type: int

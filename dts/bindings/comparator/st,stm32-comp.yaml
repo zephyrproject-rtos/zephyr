@@ -36,7 +36,7 @@ description: |
 compatible: "st,stm32-comp"
 
 include:
-  - base.yaml
+  - comparator-controller.yaml
   - pinctrl-device.yaml
 
 properties:

@@ -531,6 +531,12 @@ Comparator
   :zephyr_file:`tests/drivers/comparator/gpio_loopback` test provides an example of the comparator
   API. (:github:`124232`).
 
+* The bindings of the in-tree comparators now include
+  :zephyr_file:`dts/bindings/comparator/comparator-controller.yaml`, which declares the
+  ``comparator`` device class (see :ref:`dt-bindings-class`). The binding of an out-of-tree
+  comparator driver has to include it too, otherwise its devices fail the device class check
+  (:kconfig:option:`CONFIG_DEVICE_DT_CLASS_CHECK`).
+
 DALI
 ====
 

@@ -7,7 +7,7 @@ description: |
 compatible: "nxp,hscmp"
 
 include:
-  - base.yaml
+  - comparator-controller.yaml
   - pinctrl-device.yaml
   - reset-device.yaml
 

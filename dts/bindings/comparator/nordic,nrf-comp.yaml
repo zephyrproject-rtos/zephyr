@@ -10,7 +10,7 @@ description: |
 
 compatible: "nordic,nrf-comp"
 
-include: base.yaml
+include: comparator-controller.yaml
 
 properties:
   main-mode:

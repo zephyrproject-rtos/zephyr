@@ -39,7 +39,7 @@ description: |
 compatible: "nxp,kinetis-acmp"
 
 include:
-  - base.yaml
+  - comparator-controller.yaml
   - pinctrl-device.yaml
   - reset-device.yaml
 

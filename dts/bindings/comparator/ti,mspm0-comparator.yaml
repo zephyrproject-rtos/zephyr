@@ -8,7 +8,7 @@ description: |
 
 compatible: "ti,mspm0-comparator"
 include:
-  - base.yaml
+  - comparator-controller.yaml
   - pinctrl-device.yaml
 
 properties:
