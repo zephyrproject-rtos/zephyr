@@ -129,12 +129,23 @@ void z_arm_fatal_error(unsigned int reason, const struct arch_esf *esf)
  *   a processor fault (e.g. stacking error) will be generated, and the
  *   fault handler will executed instead of the SVC.
  *
- * @param esf exception frame
+ * @param frame Stack frame supplied by the SVC handler
  * @param callee_regs Callee-saved registers (R4-R11)
  * @param exc_return EXC_RETURN value present in LR after exception entry.
  */
-void z_do_kernel_oops(const struct arch_esf *esf, _callee_saved_t *callee_regs, uint32_t exc_return)
+void z_do_kernel_oops(const void *frame, _callee_saved_t *callee_regs, uint32_t exc_return)
 {
+#if defined(CONFIG_EXTRA_EXCEPTION_INFO) && !defined(CONFIG_CPU_CORTEX_M)
+	/* Cortex-A/R SVC reserves lazy FP space but no leading extra_info. */
+	const size_t offset = COND_CODE_1(CONFIG_FPU_SHARING, (sizeof(struct __fpu_sf)), (0U));
+	struct arch_esf esf_copy = {0};
+	const struct arch_esf *esf = &esf_copy;
+
+	memcpy(&esf_copy.basic, (const uint8_t *)frame + offset, sizeof(esf_copy.basic));
+#else
+	const struct arch_esf *esf = frame;
+#endif
+
 #if !(defined(CONFIG_EXTRA_EXCEPTION_INFO) && defined(CONFIG_ARMV7_M_ARMV8_M_MAINLINE))
 	ARG_UNUSED(callee_regs);
 #endif
@@ -160,7 +171,7 @@ void z_do_kernel_oops(const struct arch_esf *esf, _callee_saved_t *callee_regs, 
 
 #endif /* CONFIG_USERSPACE */
 
-#if !defined(CONFIG_EXTRA_EXCEPTION_INFO)
+#if !defined(CONFIG_EXTRA_EXCEPTION_INFO) || !defined(CONFIG_CPU_CORTEX_M)
 	z_arm_fatal_error(reason, esf);
 #else
 	struct arch_esf esf_copy;
