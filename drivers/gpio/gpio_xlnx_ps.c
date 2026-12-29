@@ -23,12 +23,6 @@ LOG_MODULE_REGISTER(LOG_MODULE_NAME);
 #define DEV_CFG(_dev) ((const struct gpio_xlnx_ps_dev_cfg *)(_dev)->config)
 #define DEV_DATA(_dev) ((struct gpio_xlnx_ps_dev_data *const)(_dev)->data)
 
-/*
- * An API is required for this driver, but as no pin access is provided at
- * this level, use the default API contents provided by the driver subsystem.
- */
-static DEVICE_API(gpio, gpio_xlnx_ps_default_apis);
-
 /**
  * @brief Initialize a Xilinx PS GPIO controller parent device
  *
@@ -149,7 +143,7 @@ static void gpio_xlnx_ps##idx##_irq_config(const struct device *dev)\
 #define GPIO_XLNX_PS_DEV_DEFINE(idx)\
 DEVICE_DT_INST_DEFINE(idx, gpio_xlnx_ps_init, NULL,\
 	&gpio_xlnx_ps##idx##_data, &gpio_xlnx_ps##idx##_cfg,\
-	PRE_KERNEL_1, CONFIG_GPIO_INIT_PRIORITY, &gpio_xlnx_ps_default_apis);
+	PRE_KERNEL_1, CONFIG_GPIO_INIT_PRIORITY, NULL);
 
 /*
  * Top-level device initialization macro, executed for each PS GPIO
