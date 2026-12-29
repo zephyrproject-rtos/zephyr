@@ -65,4 +65,48 @@ config RENESAS_PN_NUMBER_OF_CORES
 	help
 	  Number of SoC cores
 
+choice RENESAS_RA_LVD0_THRESHOLD
+	prompt "LVD0 voltage detection threshold"
+	default RENESAS_RA_LVD0_DISABLE
+	help
+	  Detection voltage of the voltage monitor 0 reset (PVD0). The setting
+	  is written to the OFS1 option-setting memory.
+
+config RENESAS_RA_LVD0_DISABLE
+	bool "Disabled"
+
+config RENESAS_RA_LVD0_2850MV
+	bool "2.85 V"
+	depends on SOC_SERIES_RA8P1
+
+config RENESAS_RA_LVD0_2580MV
+	bool "2.58 V"
+	depends on SOC_SERIES_RA8P1
+
+config RENESAS_RA_LVD0_2150MV
+	bool "2.15 V"
+	depends on SOC_SERIES_RA8P1
+
+config RENESAS_RA_LVD0_2000MV
+	bool "2.00 V"
+	depends on SOC_SERIES_RA8P1
+
+config RENESAS_RA_LVD0_1900MV
+	bool "1.90 V"
+	depends on SOC_SERIES_RA8P1
+
+config RENESAS_RA_LVD0_1800MV
+	bool "1.80 V"
+	depends on SOC_SERIES_RA8P1
+
+config RENESAS_RA_LVD0_1670MV
+	bool "1.67 V"
+	depends on SOC_SERIES_RA8P1
+
+config RENESAS_RA_LVD0_1560MV
+	bool "1.56 V"
+	depends on SOC_SERIES_RA8P1
+
+endchoice
+
 endif # SOC_SERIES_RA8P1

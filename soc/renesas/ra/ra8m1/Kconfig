@@ -41,4 +41,48 @@ config RENESAS_PN_PACKAGE_TYPE
 	  4 -> FB: LQFP 144 pins
 	  5 -> FP: LQFP 100 pins
 
+choice RENESAS_RA_LVD0_THRESHOLD
+	prompt "LVD0 voltage detection threshold"
+	default RENESAS_RA_LVD0_DISABLE
+	help
+	  Detection voltage of the voltage monitor 0 reset (PVD0). The setting
+	  is written to the OFS1 option-setting memory.
+
+config RENESAS_RA_LVD0_DISABLE
+	bool "Disabled"
+
+config RENESAS_RA_LVD0_2850MV
+	bool "2.85 V"
+	depends on SOC_SERIES_RA8M1
+
+config RENESAS_RA_LVD0_2580MV
+	bool "2.58 V"
+	depends on SOC_SERIES_RA8M1
+
+config RENESAS_RA_LVD0_2150MV
+	bool "2.15 V"
+	depends on SOC_SERIES_RA8M1
+
+config RENESAS_RA_LVD0_2000MV
+	bool "2.00 V"
+	depends on SOC_SERIES_RA8M1
+
+config RENESAS_RA_LVD0_1900MV
+	bool "1.90 V"
+	depends on SOC_SERIES_RA8M1
+
+config RENESAS_RA_LVD0_1800MV
+	bool "1.80 V"
+	depends on SOC_SERIES_RA8M1
+
+config RENESAS_RA_LVD0_1700MV
+	bool "1.70 V"
+	depends on SOC_SERIES_RA8M1
+
+config RENESAS_RA_LVD0_1600MV
+	bool "1.60 V"
+	depends on SOC_SERIES_RA8M1
+
+endchoice
+
 endif # SOC_SERIES_RA8M1
