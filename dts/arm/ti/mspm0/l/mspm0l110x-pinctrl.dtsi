@@ -23,6 +23,9 @@
 
 	/omit-if-no-ref/ i2c0_sda_pa0: i2c0_sda_pa0 {
 		pinmux = <MSP_PINMUX(1, MSPM0_PIN_FUNCTION_3)>;
+		input-enable;
+		drive-open-drain;
+		bias-disable;
 	};
 
 	/omit-if-no-ref/ timg1_c0_pa0: timg1_c0_pa0 {
@@ -50,6 +53,9 @@
 
 	/omit-if-no-ref/ i2c0_scl_pa1: i2c0_scl_pa1 {
 		pinmux = <MSP_PINMUX(2, MSPM0_PIN_FUNCTION_3)>;
+		input-enable;
+		drive-open-drain;
+		bias-disable;
 	};
 
 	/omit-if-no-ref/ timg1_c1_pa1: timg1_c1_pa1 {
@@ -253,6 +259,9 @@
 
 	/omit-if-no-ref/ i2c0_sda_pa10: i2c0_sda_pa10 {
 		pinmux = <MSP_PINMUX(11, MSPM0_PIN_FUNCTION_4)>;
+		input-enable;
+		drive-open-drain;
+		bias-disable;
 	};
 
 	/omit-if-no-ref/ timg4_c0_pa10: timg4_c0_pa10 {
@@ -280,6 +289,9 @@
 
 	/omit-if-no-ref/ i2c0_scl_pa11: i2c0_scl_pa11 {
 		pinmux = <MSP_PINMUX(12, MSPM0_PIN_FUNCTION_4)>;
+		input-enable;
+		drive-open-drain;
+		bias-disable;
 	};
 
 	/omit-if-no-ref/ timg4_c1_pa11: timg4_c1_pa11 {
