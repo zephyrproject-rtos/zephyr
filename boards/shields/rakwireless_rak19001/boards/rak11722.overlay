@@ -1,0 +1,18 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 RAKwireless Technology Limited
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/delete-node/ &wisblock_buttons;
+
+/ {
+	aliases {
+		/delete-property/ sw0;
+	};
+};
+
+wisblock_sensor_a_uart: &wisblock_uart0 {};
+
+wisblock_sensor_e_uart: &wisblock_uart0 {};
+
+wisblock_sensor_f_uart: &wisblock_uart1 {};

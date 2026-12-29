@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 RAKwireless Technology Limited
+# SPDX-License-Identifier: Apache-2.0
+
+if SHIELD_RAKWIRELESS_RAK19001
+
+if FUEL_GAUGE
+
+configdefault SENSOR
+	default y
+
+endif # FUEL_GAUGE
+
+endif # SHIELD_RAKWIRELESS_RAK19001
