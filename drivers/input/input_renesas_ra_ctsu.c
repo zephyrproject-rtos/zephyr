@@ -439,8 +439,7 @@ __maybe_unused static void ctsu_renesas_ra_slider_cb(const struct device *dev, v
 	struct renesas_ra_ctsu_device_cb CTSU_GROUP_VAR_NAME(id, _wheel_cb)[] = {                  \
 		FOREACH_CHILD(id, CTSU_DEVICE_WHEEL_CALLBACK_DEFINE, renesas_ra_ctsu_wheel)};      \
                                                                                                    \
-	struct renesas_ra_ctsu_group_cfg CONCAT(renesas_ra_ctsu_, DT_NODE_FULL_NAME_TOKEN(id),     \
-						_cfg) = {                                          \
+	const struct renesas_ra_ctsu_group_cfg CTSU_GROUP_VAR_NAME(id, _cfg) = {                   \
 		.ctsu_dev = DEVICE_DT_GET(DT_PARENT(id)),                                          \
 		.num_button = ARRAY_SIZE(CTSU_GROUP_VAR_NAME(id, _button_cfg)),                    \
 		.num_slider = ARRAY_SIZE(CTSU_GROUP_VAR_NAME(id, _slider_cfg)),                    \
@@ -529,7 +528,7 @@ __maybe_unused static void ctsu_renesas_ra_slider_cb(const struct device *dev, v
 	struct renesas_ra_ctsu_device_cb CTSU_GROUP_VAR_NAME(id, _wheel_cb)[] = {                  \
 		FOREACH_CHILD(id, CTSU_DEVICE_WHEEL_CALLBACK_DEFINE, renesas_ra_ctsu_wheel)};      \
                                                                                                    \
-	struct renesas_ra_ctsu_group_cfg CTSU_GROUP_VAR_NAME(id, _cfg) = {                         \
+	const struct renesas_ra_ctsu_group_cfg CTSU_GROUP_VAR_NAME(id, _cfg) = {                   \
 		.ctsu_dev = DEVICE_DT_GET(DT_PARENT(id)),                                          \
 		.num_button = ARRAY_SIZE(CTSU_GROUP_VAR_NAME(id, _button_cb)),                     \
 		.num_slider = ARRAY_SIZE(CTSU_GROUP_VAR_NAME(id, _slider_cb)),                     \
