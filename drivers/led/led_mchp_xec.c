@@ -267,7 +267,7 @@ static DEVICE_API(led, xec_bbled_api) = {
 #define XEC_BBLED_PINCTRL_DEF(i) PINCTRL_DT_INST_DEFINE(i)
 
 #define XEC_BBLED_CONFIG(i)						\
-static struct xec_bbled_config xec_bbled_config_##i = {			\
+static const struct xec_bbled_config xec_bbled_config_##i = {		\
 	.regs = (struct xec_bbled_regs * const)DT_INST_REG_ADDR(i),	\
 	.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(i),			\
 	.pcr_id = (uint8_t)DT_INST_PROP_BY_IDX(i, pcrs, 0),		\
