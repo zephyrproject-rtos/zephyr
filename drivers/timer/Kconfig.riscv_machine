@@ -12,7 +12,8 @@ config RISCV_MACHINE_TIMER
 	select TICKLESS_CAPABLE
 	select TIMER_HAS_64BIT_CYCLE_COUNTER
 	select SYSTEM_CLOCK_LONG_WAIT_CAPABLE
-	select SYSTEM_TIMER_HAS_SINGLE_OWNER_SUPPORT if RISCV_ISA_BASE_FENCE
+	select SYSTEM_TIMER_HAS_SINGLE_OWNER_SUPPORT if RISCV_ISA_BASE_FENCE && \
+		!$(dt_compat_any_has_prop,$(DT_COMPAT_RISCV_MACHINE_TIMER),hart-local-mtimecmp,True)
 	help
 	  This module implements a kernel device driver for the generic RISCV machine
 	  timer driver. It provides the standard "system clock driver" interfaces.
