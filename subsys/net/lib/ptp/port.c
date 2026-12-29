@@ -1507,6 +1507,14 @@ static struct ptp_msg *port_management_resp_prepare(struct ptp_port *port, struc
 	return resp;
 }
 
+/* IEEE 1588 has no grandmaster value for portState: such a port is a time transmitter, and the
+ * values of the states after it are lower by one than in enum ptp_port_state.
+ */
+static uint8_t port_state_to_tlv(enum ptp_port_state state)
+{
+	return state >= PTP_PS_GRAND_MASTER ? state - 1 : state;
+}
+
 static int port_management_resp_tlv_fill(struct ptp_port *port,
 					 struct ptp_msg *req,
 					 struct ptp_msg *resp,
@@ -1581,7 +1589,7 @@ static int port_management_resp_tlv_fill(struct ptp_port *port,
 
 		length = sizeof(struct ptp_tlv_port_ds);
 		tlv_port_ds->id = port->port_ds.id;
-		tlv_port_ds->state = port->port_ds.state;
+		tlv_port_ds->state = port_state_to_tlv(port->port_ds.state);
 		tlv_port_ds->log_min_delay_req_interval = port->port_ds.log_min_delay_req_interval;
 		tlv_port_ds->mean_link_delay = port->port_ds.mean_link_delay;
 		tlv_port_ds->log_announce_interval = port->port_ds.log_announce_interval;

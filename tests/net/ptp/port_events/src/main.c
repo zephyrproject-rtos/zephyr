@@ -1379,6 +1379,35 @@ ZTEST(ptp_port_events, test_management_response_port_data_set)
 	zassert_equal(data->version, 0x12, "wrong versionNumber");
 }
 
+ZTEST(ptp_port_events, test_management_response_port_state_values)
+{
+	/* portState values of IEEE 1588 */
+	static const struct {
+		enum ptp_port_state state;
+		uint8_t value;
+	} states[] = {
+		{PTP_PS_INITIALIZING, 1},
+		{PTP_PS_FAULTY, 2},
+		{PTP_PS_DISABLED, 3},
+		{PTP_PS_LISTENING, 4},
+		{PTP_PS_PRE_TIME_TRANSMITTER, 5},
+		{PTP_PS_TIME_TRANSMITTER, 6},
+		{PTP_PS_GRAND_MASTER, 6},
+		{PTP_PS_PASSIVE, 7},
+		{PTP_PS_UNCALIBRATED, 8},
+		{PTP_PS_TIME_RECEIVER, 9},
+	};
+	const struct ptp_tlv_port_ds *data;
+	struct ptp_port port;
+
+	ARRAY_FOR_EACH_PTR(states, entry) {
+		init_port(&port, entry->state);
+		data = get_data_set(&port, PTP_MGMT_PORT_DATA_SET, sizeof(*data));
+		zassert_equal(data->state, entry->value, "state %d sent as %d", entry->state,
+			      data->state);
+	}
+}
+
 ZTEST(ptp_port_events, test_management_set_rejects_delay_mechanism_and_sets_pdelay_interval)
 {
 	uint8_t storage[sizeof(struct ptp_tlv_mgmt) + 2] = {0};
