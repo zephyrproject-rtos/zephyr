@@ -17,6 +17,7 @@ tests:
         - test_scripts/sc_indicate_reserved_bit.sh
         - test_scripts/sc_indicate_unconfirmed_indicate.sh
         - test_scripts/sc_indicate_unconfirmed_restore.sh
+        - test_scripts/sc_indicate_encrypt.sh
   bluetooth.host.gatt.sc_indicate_privacy:
     extra_args:
       - EXTRA_CONF_FILE=overlay-privacy.conf
