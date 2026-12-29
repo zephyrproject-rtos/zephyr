@@ -1,0 +1,61 @@
+# Copyright (c) 2026 Amlogic, Inc. All rights reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+title: Amlogic GPIO bank
+
+description: |
+  Amlogic GPIO bank, a child of an amlogic,pinctrl node. The bank carries
+  the named "gpio" register region and, when the bank has mux registers
+  outside the "gpio" region, the named "mux" region. The "gpio" region
+  holds the input, output, output-enable, pull-enable, pull-direction and
+  drive-strength words at fixed offsets; the mux region holds the 4-bit
+  mux fields. Pins whose mux fields are split into an amlogic,pinmux
+  sibling still use this node's "gpio" region for pull and drive-strength.
+
+  The bank id and pin range used by the pin controller are carried in the
+  first gpio-ranges entry: the GPIO base, the pinctrl base (bank id << 8)
+  and the pin count. This matches the Amlogic pin numbering in
+  <zephyr/dt-bindings/pinctrl/amlogic-pinctrl-common.h>.
+
+compatible: "amlogic,gpio"
+
+include: [gpio-controller.yaml, base.yaml]
+
+properties:
+  reg:
+    required: true
+  reg-names:
+    type: string-array
+    required: true
+    description: |
+      Names of the register regions. "gpio" is required; "mux" is present
+      when the bank has mux registers in a separate region.
+  gpio-ranges:
+    type: phandle-array
+    required: true
+    description: |
+      Translation from the GPIO and pinctrl pin numbers to the pin
+      controller node. A single entry must be present and carries the GPIO
+      base (0, the bank covers its whole pin range from bank-local pin 0),
+      the pinctrl base (bank id << 8) and the pin count.
+  ngpios:
+    required: true
+    min: 1
+    max: 32
+    description: |
+      Number of pins in the bank. Must match the pin count in gpio-ranges.
+  amlogic,mux-shift:
+    type: int
+    default: 0
+    description: |
+      Bit offset of the first mux field inside the "mux" region. Normally
+      0; a bank whose mux field shares a word with another bank uses the
+      offset of its field.
+
+  "#gpio-cells":
+    const: 2
+
+gpio-cells:
+  - pin
+  - flags
