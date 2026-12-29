@@ -79,6 +79,23 @@ static uint32_t expected_ppre2(void)
 	}
 }
 
+static uint32_t expected_adcpre(void)
+{
+	switch (DT_PROP(RCC_NODE, adc_prescaler)) {
+	case 2:
+		return RCC_ADCPRE_DIV2;
+	case 4:
+		return RCC_ADCPRE_DIV4;
+	case 6:
+		return RCC_ADCPRE_DIV6;
+	case 8:
+		return RCC_ADCPRE_DIV8;
+	default:
+		ztest_test_fail();
+		return 0;
+	}
+}
+
 ZTEST(wch_clock_configuration, test_sysclk_source)
 {
 	uint32_t cfgr0 = RCC->CFGR0;
@@ -139,6 +156,15 @@ ZTEST(wch_clock_configuration, test_pb2_prescaler)
 		      DT_PROP(RCC_NODE, pb2_prescaler), RCC->CFGR0 & RCC_PPRE2, expected);
 }
 
+ZTEST(wch_clock_configuration, test_adc_prescaler)
+{
+	uint32_t expected = expected_adcpre();
+
+	zassert_equal(RCC->CFGR0 & RCC_ADCPRE, expected,
+		      "adc-prescaler %u: CFGR0 ADCPRE 0x%x, expected 0x%x",
+		      DT_PROP(RCC_NODE, adc_prescaler), RCC->CFGR0 & RCC_ADCPRE, expected);
+}
+
 ZTEST(wch_clock_configuration, test_hclk_freq)
 {
 	uint32_t rate = 0;
@@ -174,6 +200,26 @@ ZTEST(wch_clock_configuration, test_bus_rates)
 		zassert_equal(rate, expected,
 			      "Expected rate %u for clock 0x%x, got %u",
 			      expected, cases[i].clock_id, rate);
+	}
+}
+
+ZTEST(wch_clock_configuration, test_adc_rate)
+{
+	static const uint32_t clocks[] = {
+		CH32V20X_V30X_CLOCK_ADC1,
+		CH32V20X_V30X_CLOCK_ADC2,
+	};
+	uint32_t expected = CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC /
+			    (DT_PROP(RCC_NODE, pb2_prescaler) * DT_PROP(RCC_NODE, adc_prescaler));
+
+	for (size_t i = 0; i < ARRAY_SIZE(clocks); i++) {
+		uint32_t rate = 0;
+
+		zassert_ok(clock_control_get_rate(RCC_DEVICE,
+						  (clock_control_subsys_t)clocks[i], &rate));
+		zassert_equal(rate, expected,
+			      "Expected ADC rate %u for clock 0x%x, got %u", expected,
+			      clocks[i], rate);
 	}
 }
 

@@ -30,4 +30,5 @@
 	/delete-property/ hb-prescaler;
 	/delete-property/ pb1-prescaler;
 	/delete-property/ pb2-prescaler;
+	/delete-property/ adc-prescaler;
 };

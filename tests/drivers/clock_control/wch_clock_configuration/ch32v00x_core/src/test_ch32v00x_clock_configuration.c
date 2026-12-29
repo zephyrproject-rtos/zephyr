@@ -49,6 +49,39 @@ static uint32_t expected_hpre(void)
 	}
 }
 
+static uint32_t expected_adcpre(void)
+{
+	switch (DT_PROP(RCC_NODE, adc_prescaler)) {
+	case 2:
+		return RCC_ADCPRE_DIV2;
+	case 4:
+		return RCC_ADCPRE_DIV4;
+	case 6:
+		return RCC_ADCPRE_DIV6;
+	case 8:
+		return RCC_ADCPRE_DIV8;
+	case 12:
+		return RCC_ADCPRE_DIV12;
+	case 16:
+		return RCC_ADCPRE_DIV16;
+	case 24:
+		return RCC_ADCPRE_DIV24;
+	case 32:
+		return RCC_ADCPRE_DIV32;
+	case 48:
+		return RCC_ADCPRE_DIV48;
+	case 64:
+		return RCC_ADCPRE_DIV64;
+	case 96:
+		return RCC_ADCPRE_DIV96;
+	case 128:
+		return RCC_ADCPRE_DIV128;
+	default:
+		ztest_test_fail();
+		return 0;
+	}
+}
+
 static uint32_t expected_flash_latency(void)
 {
 	uint32_t hclk = CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC;
@@ -114,6 +147,15 @@ ZTEST(wch_clock_configuration, test_hb_prescaler)
 		      DT_PROP(RCC_NODE, hb_prescaler), RCC->CFGR0 & RCC_HPRE, expected);
 }
 
+ZTEST(wch_clock_configuration, test_adc_prescaler)
+{
+	uint32_t expected = expected_adcpre();
+
+	zassert_equal(RCC->CFGR0 & RCC_ADCPRE, expected,
+		      "adc-prescaler %u: CFGR0 ADCPRE 0x%x, expected 0x%x",
+		      DT_PROP(RCC_NODE, adc_prescaler), RCC->CFGR0 & RCC_ADCPRE, expected);
+}
+
 ZTEST(wch_clock_configuration, test_hclk_freq)
 {
 	uint32_t rate = 0;
@@ -154,6 +196,16 @@ ZTEST(wch_clock_configuration, test_bus_rates)
 			      "Expected rate %u for clock 0x%x, got %u",
 			      CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC, clocks[i], rate);
 	}
+}
+
+ZTEST(wch_clock_configuration, test_adc_rate)
+{
+	uint32_t rate = 0;
+	uint32_t expected = CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC / DT_PROP(RCC_NODE, adc_prescaler);
+
+	zassert_ok(clock_control_get_rate(RCC_DEVICE, (clock_control_subsys_t)CH32V00X_CLOCK_ADC1,
+					  &rate));
+	zassert_equal(rate, expected, "Expected ADC rate %u, got %u", expected, rate);
 }
 
 ZTEST(wch_clock_configuration, test_clock_enable)

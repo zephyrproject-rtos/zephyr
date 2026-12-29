@@ -19,6 +19,7 @@
 	hb-prescaler = <2>;
 	pb1-prescaler = <2>;
 	pb2-prescaler = <4>;
+	adc-prescaler = <6>;
 };
 
 &cpu0 {

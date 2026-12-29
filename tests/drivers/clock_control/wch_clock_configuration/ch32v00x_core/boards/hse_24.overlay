@@ -12,6 +12,7 @@
 &rcc {
 	clocks = <&clk_hse>;
 	hb-prescaler = <1>;
+	adc-prescaler = <12>;
 };
 
 &cpu0 {

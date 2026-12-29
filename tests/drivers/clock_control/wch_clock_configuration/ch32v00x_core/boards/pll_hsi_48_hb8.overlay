@@ -17,6 +17,7 @@
 &rcc {
 	clocks = <&pll>;
 	hb-prescaler = <8>;
+	adc-prescaler = <128>;
 };
 
 &cpu0 {
