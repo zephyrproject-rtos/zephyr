@@ -441,6 +441,9 @@ Libraries / Subsystems
     hold no value, such as a reset or a one-shot capture trigger, for which the driver is called on
     each write. :c:macro:`VIDEO_CTRL_FLAG_EXECUTE_ON_WRITE` makes a control with a value, such as
     a relative pan or zoom step, call the driver on each write even when the value does not change.
+  * Added standard video encoder controls for bitrate, GOP size, key frame requests, stream
+    headers, quantization, and H.264 profile and level. The control IDs and menu values match
+    Linux V4L2.
 
 * Shell
 

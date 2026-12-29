@@ -182,6 +182,146 @@ enum video_colorfx {
 #define VIDEO_CID_CODEC_CLASS_BASE 0x00990900
 
 /**
+ * Distance between IDR frames. As a Zephyr extension, 0 means that only the first frame is an
+ * IDR frame: Linux does not define that value.
+ */
+#define VIDEO_CID_MPEG_VIDEO_GOP_SIZE (VIDEO_CID_CODEC_CLASS_BASE + 203)
+
+/**
+ * Rate control mode, see @ref video_mpeg_video_bitrate_mode.
+ */
+#define VIDEO_CID_MPEG_VIDEO_BITRATE_MODE (VIDEO_CID_CODEC_CLASS_BASE + 206)
+
+/** Rate control modes */
+enum video_mpeg_video_bitrate_mode {
+	/** Variable bitrate */
+	VIDEO_MPEG_VIDEO_BITRATE_MODE_VBR = 0,
+	/** Constant bitrate */
+	VIDEO_MPEG_VIDEO_BITRATE_MODE_CBR = 1,
+	/** Constant quality, see @ref VIDEO_CID_MPEG_VIDEO_CONSTANT_QUALITY */
+	VIDEO_MPEG_VIDEO_BITRATE_MODE_CQ = 2,
+};
+
+/**
+ * Target bitrate in bits per second.
+ */
+#define VIDEO_CID_MPEG_VIDEO_BITRATE (VIDEO_CID_CODEC_CLASS_BASE + 207)
+
+/**
+ * Enables frame-level rate control. When disabled, frames use the I and P frame QP controls.
+ */
+#define VIDEO_CID_MPEG_VIDEO_FRAME_RC_ENABLE (VIDEO_CID_CODEC_CLASS_BASE + 215)
+
+/**
+ * Where the stream header (SPS and PPS) goes, see @ref video_mpeg_video_header_mode.
+ */
+#define VIDEO_CID_MPEG_VIDEO_HEADER_MODE (VIDEO_CID_CODEC_CLASS_BASE + 216)
+
+/** Stream header modes */
+enum video_mpeg_video_header_mode {
+	/** The stream header is returned alone in the first output buffer */
+	VIDEO_MPEG_VIDEO_HEADER_MODE_SEPARATE = 0,
+	/** The stream header is prepended to the first encoded frame */
+	VIDEO_MPEG_VIDEO_HEADER_MODE_JOINED_WITH_1ST_FRAME = 1,
+};
+
+/**
+ * Enables macroblock-level rate control.
+ */
+#define VIDEO_CID_MPEG_VIDEO_MB_RC_ENABLE (VIDEO_CID_CODEC_CLASS_BASE + 218)
+
+/**
+ * Button: forces a key (IDR) frame for the next queued buffer.
+ */
+#define VIDEO_CID_MPEG_VIDEO_FORCE_KEY_FRAME (VIDEO_CID_CODEC_CLASS_BASE + 229)
+
+/**
+ * QP of I frames when frame-level rate control is disabled, 0 to 51.
+ */
+#define VIDEO_CID_MPEG_VIDEO_H264_I_FRAME_QP (VIDEO_CID_CODEC_CLASS_BASE + 350)
+
+/**
+ * QP of P frames when frame-level rate control is disabled, 0 to 51.
+ */
+#define VIDEO_CID_MPEG_VIDEO_H264_P_FRAME_QP (VIDEO_CID_CODEC_CLASS_BASE + 351)
+
+/**
+ * Minimum QP chosen by rate control, 0 to 51.
+ */
+#define VIDEO_CID_MPEG_VIDEO_H264_MIN_QP (VIDEO_CID_CODEC_CLASS_BASE + 353)
+
+/**
+ * Maximum QP chosen by rate control, 0 to 51.
+ */
+#define VIDEO_CID_MPEG_VIDEO_H264_MAX_QP (VIDEO_CID_CODEC_CLASS_BASE + 354)
+
+/**
+ * H.264 level, see @ref video_mpeg_video_h264_level.
+ */
+#define VIDEO_CID_MPEG_VIDEO_H264_LEVEL (VIDEO_CID_CODEC_CLASS_BASE + 359)
+
+/** H.264 levels */
+enum video_mpeg_video_h264_level {
+	VIDEO_MPEG_VIDEO_H264_LEVEL_1_0 = 0,  /**< Level 1.0 */
+	VIDEO_MPEG_VIDEO_H264_LEVEL_1B = 1,   /**< Level 1b */
+	VIDEO_MPEG_VIDEO_H264_LEVEL_1_1 = 2,  /**< Level 1.1 */
+	VIDEO_MPEG_VIDEO_H264_LEVEL_1_2 = 3,  /**< Level 1.2 */
+	VIDEO_MPEG_VIDEO_H264_LEVEL_1_3 = 4,  /**< Level 1.3 */
+	VIDEO_MPEG_VIDEO_H264_LEVEL_2_0 = 5,  /**< Level 2.0 */
+	VIDEO_MPEG_VIDEO_H264_LEVEL_2_1 = 6,  /**< Level 2.1 */
+	VIDEO_MPEG_VIDEO_H264_LEVEL_2_2 = 7,  /**< Level 2.2 */
+	VIDEO_MPEG_VIDEO_H264_LEVEL_3_0 = 8,  /**< Level 3.0 */
+	VIDEO_MPEG_VIDEO_H264_LEVEL_3_1 = 9,  /**< Level 3.1 */
+	VIDEO_MPEG_VIDEO_H264_LEVEL_3_2 = 10, /**< Level 3.2 */
+	VIDEO_MPEG_VIDEO_H264_LEVEL_4_0 = 11, /**< Level 4.0 */
+	VIDEO_MPEG_VIDEO_H264_LEVEL_4_1 = 12, /**< Level 4.1 */
+	VIDEO_MPEG_VIDEO_H264_LEVEL_4_2 = 13, /**< Level 4.2 */
+	VIDEO_MPEG_VIDEO_H264_LEVEL_5_0 = 14, /**< Level 5.0 */
+	VIDEO_MPEG_VIDEO_H264_LEVEL_5_1 = 15, /**< Level 5.1 */
+	VIDEO_MPEG_VIDEO_H264_LEVEL_5_2 = 16, /**< Level 5.2 */
+	VIDEO_MPEG_VIDEO_H264_LEVEL_6_0 = 17, /**< Level 6.0 */
+	VIDEO_MPEG_VIDEO_H264_LEVEL_6_1 = 18, /**< Level 6.1 */
+	VIDEO_MPEG_VIDEO_H264_LEVEL_6_2 = 19, /**< Level 6.2 */
+};
+
+/**
+ * H.264 profile, see @ref video_mpeg_video_h264_profile.
+ */
+#define VIDEO_CID_MPEG_VIDEO_H264_PROFILE (VIDEO_CID_CODEC_CLASS_BASE + 363)
+
+/** H.264 profiles */
+enum video_mpeg_video_h264_profile {
+	VIDEO_MPEG_VIDEO_H264_PROFILE_BASELINE = 0,             /**< Baseline profile */
+	VIDEO_MPEG_VIDEO_H264_PROFILE_CONSTRAINED_BASELINE = 1, /**< Constrained Baseline profile */
+	VIDEO_MPEG_VIDEO_H264_PROFILE_MAIN = 2,                 /**< Main profile */
+	VIDEO_MPEG_VIDEO_H264_PROFILE_EXTENDED = 3,             /**< Extended profile */
+	VIDEO_MPEG_VIDEO_H264_PROFILE_HIGH = 4,                 /**< High profile */
+	VIDEO_MPEG_VIDEO_H264_PROFILE_HIGH_10 = 5,              /**< High 10 profile */
+	VIDEO_MPEG_VIDEO_H264_PROFILE_HIGH_422 = 6,             /**< High 4:2:2 profile */
+	VIDEO_MPEG_VIDEO_H264_PROFILE_HIGH_444_PREDICTIVE = 7, /**< High 4:4:4 Predictive profile */
+	VIDEO_MPEG_VIDEO_H264_PROFILE_HIGH_10_INTRA = 8,       /**< High 10 Intra profile */
+	VIDEO_MPEG_VIDEO_H264_PROFILE_HIGH_422_INTRA = 9,      /**< High 4:2:2 Intra profile */
+	VIDEO_MPEG_VIDEO_H264_PROFILE_HIGH_444_INTRA = 10,     /**< High 4:4:4 Intra profile */
+	VIDEO_MPEG_VIDEO_H264_PROFILE_CAVLC_444_INTRA = 11,    /**< CAVLC 4:4:4 Intra profile */
+	VIDEO_MPEG_VIDEO_H264_PROFILE_SCALABLE_BASELINE = 12,  /**< Scalable Baseline profile */
+	VIDEO_MPEG_VIDEO_H264_PROFILE_SCALABLE_HIGH = 13,      /**< Scalable High profile */
+	VIDEO_MPEG_VIDEO_H264_PROFILE_SCALABLE_HIGH_INTRA = 14, /**< Scalable High Intra profile */
+	VIDEO_MPEG_VIDEO_H264_PROFILE_STEREO_HIGH = 15,         /**< Stereo High profile */
+	VIDEO_MPEG_VIDEO_H264_PROFILE_MULTIVIEW_HIGH = 16,      /**< Multiview High profile */
+	VIDEO_MPEG_VIDEO_H264_PROFILE_CONSTRAINED_HIGH = 17,    /**< Constrained High profile */
+};
+
+/**
+ * Repeats the SPS and PPS before every IDR frame.
+ */
+#define VIDEO_CID_MPEG_VIDEO_PREPEND_SPSPPS_TO_IDR (VIDEO_CID_CODEC_CLASS_BASE + 644)
+
+/**
+ * Target quality in @ref VIDEO_MPEG_VIDEO_BITRATE_MODE_CQ mode, 1 (lowest) to 100 (highest).
+ */
+#define VIDEO_CID_MPEG_VIDEO_CONSTANT_QUALITY (VIDEO_CID_CODEC_CLASS_BASE + 645)
+
+/**
  * @}
  */
 

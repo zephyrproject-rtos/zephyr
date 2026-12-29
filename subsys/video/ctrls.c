@@ -331,6 +331,38 @@ static inline const char *video_get_ctrl_name(uint32_t id)
 	case VIDEO_CID_CAMERA_SENSOR_ROTATION:
 		return "Camera Sensor Rotation";
 
+	/* Codec controls */
+	case VIDEO_CID_MPEG_VIDEO_GOP_SIZE:
+		return "Video GOP Size";
+	case VIDEO_CID_MPEG_VIDEO_BITRATE_MODE:
+		return "Video Bitrate Mode";
+	case VIDEO_CID_MPEG_VIDEO_BITRATE:
+		return "Video Bitrate";
+	case VIDEO_CID_MPEG_VIDEO_FRAME_RC_ENABLE:
+		return "Frame Level Rate Control Enable";
+	case VIDEO_CID_MPEG_VIDEO_HEADER_MODE:
+		return "Sequence Header Mode";
+	case VIDEO_CID_MPEG_VIDEO_MB_RC_ENABLE:
+		return "H264 MB Level Rate Control";
+	case VIDEO_CID_MPEG_VIDEO_FORCE_KEY_FRAME:
+		return "Force Key Frame";
+	case VIDEO_CID_MPEG_VIDEO_H264_I_FRAME_QP:
+		return "H264 I-Frame QP Value";
+	case VIDEO_CID_MPEG_VIDEO_H264_P_FRAME_QP:
+		return "H264 P-Frame QP Value";
+	case VIDEO_CID_MPEG_VIDEO_H264_MIN_QP:
+		return "H264 Minimum QP Value";
+	case VIDEO_CID_MPEG_VIDEO_H264_MAX_QP:
+		return "H264 Maximum QP Value";
+	case VIDEO_CID_MPEG_VIDEO_H264_LEVEL:
+		return "H264 Level";
+	case VIDEO_CID_MPEG_VIDEO_H264_PROFILE:
+		return "H264 Profile";
+	case VIDEO_CID_MPEG_VIDEO_PREPEND_SPSPPS_TO_IDR:
+		return "Prepend SPS and PPS to IDR";
+	case VIDEO_CID_MPEG_VIDEO_CONSTANT_QUALITY:
+		return "Constant Quality";
+
 	/* JPEG encoder controls */
 	case VIDEO_CID_JPEG_COMPRESSION_QUALITY:
 		return "Compression Quality";
