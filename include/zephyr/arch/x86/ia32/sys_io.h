@@ -42,14 +42,7 @@ static ALWAYS_INLINE
 static ALWAYS_INLINE
 	int sys_io_test_bit(io_port_t port, unsigned int bit)
 {
-	uint32_t ret;
-
-	__asm__ volatile("inl	%w1, %0\n\t"
-			 "btl	%2, %0\n\t"
-			 : "=a" (ret)
-			 : "Nd" (port), "Ir" (bit));
-
-	return (ret & 1U);
+	return (int)((sys_in32(port) >> (bit & 31U)) & 1U);
 }
 
 static ALWAYS_INLINE
