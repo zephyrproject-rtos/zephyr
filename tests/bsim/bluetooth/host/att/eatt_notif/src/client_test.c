@@ -36,6 +36,8 @@ DEFINE_FLAG_STATIC(flag_is_encrypted);
 DEFINE_FLAG_STATIC(flag_mtu_exchanged);
 DEFINE_FLAG_STATIC(flag_small_sent);
 DEFINE_FLAG_STATIC(flag_small_indicated);
+DEFINE_FLAG_STATIC(flag_long_write_done);
+DEFINE_FLAG_STATIC(flag_multi_sent);
 
 static struct bt_conn *g_conn;
 static const struct bt_gatt_attr *local_attr;
@@ -162,12 +164,34 @@ static void gatt_discover(void)
 	}
 }
 
+static ssize_t write_long_chrc(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+			       const void *buf, uint16_t len, uint16_t offset, uint8_t flags)
+{
+	static uint8_t long_write_buf[100];
+
+	ARG_UNUSED(conn);
+	ARG_UNUSED(attr);
+
+	if ((flags & BT_GATT_WRITE_FLAG_PREPARE) != 0U) {
+		return 0;
+	}
+
+	if (offset + len > sizeof(long_write_buf)) {
+		return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
+	}
+
+	memcpy(&long_write_buf[offset], buf, len);
+	return len;
+}
+
 BT_GATT_SERVICE_DEFINE(g_svc,
 	BT_GATT_PRIMARY_SERVICE(TEST_SERVICE_UUID),
 	BT_GATT_CHARACTERISTIC(TEST_CHRC_UUID, BT_GATT_CHRC_NOTIFY | BT_GATT_CHRC_INDICATE,
 			       BT_GATT_PERM_READ, NULL, NULL, NULL),
 	BT_GATT_CCC(NULL,
-		    BT_GATT_PERM_READ | BT_GATT_PERM_WRITE));
+		    BT_GATT_PERM_READ | BT_GATT_PERM_WRITE),
+	BT_GATT_CHARACTERISTIC(TEST_LONG_CHRC_UUID, BT_GATT_CHRC_WRITE,
+			       BT_GATT_PERM_WRITE, NULL, write_long_chrc, NULL));
 
 static void test_main(void)
 {
@@ -317,30 +341,126 @@ static void mtu_test_setup(bool exchange_mtu)
 	bk_sync_wait();
 }
 
-static void test_mtu(void)
+static void write_cb(struct bt_conn *conn, uint8_t err, struct bt_gatt_write_params *params)
+{
+	ARG_UNUSED(conn);
+	ARG_UNUSED(params);
+
+	if (err != BT_ATT_ERR_SUCCESS) {
+		TEST_FAIL("Long write failed (err 0x%02x)", err);
+	}
+
+	SET_FLAG(flag_long_write_done);
+}
+
+static atomic_t multi_sent_count;
+
+static void multi_sent(struct bt_conn *conn, void *user_data)
+{
+	ARG_UNUSED(conn);
+	ARG_UNUSED(user_data);
+
+	if (atomic_inc(&multi_sent_count) + 1 == 2) {
+		SET_FLAG(flag_multi_sent);
+	}
+}
+
+static void check_chan_opt_mtu(enum bt_att_chan_opt chan_opt, uint16_t large_mtu)
 {
 	static const uint8_t data[100];
 	struct bt_gatt_notify_params params = {
 		.attr = &g_svc.attrs[1],
 		.data = data,
-		.chan_opt = BT_ATT_CHAN_OPT_ENHANCED_ONLY,
+		.chan_opt = chan_opt,
+	};
+	struct bt_gatt_notify_params multi_params[2] = {
+		{
+			.attr = &g_svc.attrs[1],
+			.data = data,
+			.chan_opt = chan_opt,
+		},
+		{
+			.attr = &g_svc.attrs[1],
+			.data = data,
+			.chan_opt = chan_opt,
+		},
+	};
+	struct bt_gatt_write_params write_params = {
+		.func = write_cb,
+		.handle = bt_gatt_attr_get_handle(&g_svc.attrs[5]),
+		.offset = 0U,
+		.data = data,
+		.chan_opt = chan_opt,
 	};
 	int err;
 
-	mtu_test_setup(true);
-
-	/* With this configuration the EATT bearers have a smaller ATT_MTU than
-	 * the UATT bearer, so a notification that fills the UATT ATT_MTU fits
-	 * no bearer it is restricted to and must be rejected with -ENOMEM.
+	/* Oversized single notification restricted to the smaller-MTU bearer
+	 * must be rejected with -ENOMEM.
 	 */
-	params.len = bt_gatt_get_uatt_mtu(g_conn) - 3U;
-	TEST_ASSERT(params.len <= sizeof(data), "UATT MTU too large");
+	params.len = large_mtu - 3U;
+	TEST_ASSERT(params.len <= sizeof(data), "ATT_MTU too large");
 	err = bt_gatt_notify_cb(g_conn, &params);
 	if (err != -ENOMEM) {
-		TEST_FAIL("Oversized notification of %u octets expected -ENOMEM, got %d",
-			  params.len, err);
+		TEST_FAIL("Oversized notification expected -ENOMEM, got %d", err);
 	}
 
+	/* Long write restricted to the smaller-MTU bearer must partition via
+	 * Prepare Write using the restricted bearer's MTU instead of failing.
+	 */
+	UNSET_FLAG(flag_long_write_done);
+	write_params.length = params.len;
+	err = bt_gatt_write(g_conn, &write_params);
+	if (err != 0) {
+		TEST_FAIL("Long write over restricted bearer failed (err %d)", err);
+	}
+	WAIT_FOR_FLAG(flag_long_write_done);
+
+	/* bt_gatt_notify_multiple(): mismatched chan_opt must fail with -EINVAL. */
+	multi_params[0].len = 2U;
+	multi_params[1].len = 2U;
+	multi_params[1].chan_opt = BT_ATT_CHAN_OPT_NONE;
+	err = bt_gatt_notify_multiple(g_conn, ARRAY_SIZE(multi_params), multi_params);
+	if (err != -EINVAL) {
+		TEST_FAIL("Mismatched chan_opt notify_multiple expected -EINVAL, got %d", err);
+	}
+
+	/* bt_gatt_notify_multiple(): invalid chan_opt must fail with -EINVAL. */
+	multi_params[0].chan_opt =
+		BT_ATT_CHAN_OPT_UNENHANCED_ONLY | BT_ATT_CHAN_OPT_ENHANCED_ONLY;
+	multi_params[1].chan_opt = multi_params[0].chan_opt;
+	err = bt_gatt_notify_multiple(g_conn, ARRAY_SIZE(multi_params), multi_params);
+	if (err != -EINVAL) {
+		TEST_FAIL("Invalid chan_opt notify_multiple expected -EINVAL, got %d", err);
+	}
+
+	/* bt_gatt_notify_multiple(): PDU that fits the unrestricted bearer MTU
+	 * but exceeds the restricted bearer MTU must fail with -ERANGE.
+	 */
+	multi_params[0].chan_opt = chan_opt;
+	multi_params[1].chan_opt = chan_opt;
+	multi_params[0].len = large_mtu - 10U;
+	multi_params[1].len = 1U;
+	err = bt_gatt_notify_multiple(g_conn, ARRAY_SIZE(multi_params), multi_params);
+	if (err != -ERANGE) {
+		TEST_FAIL("Oversized notify_multiple expected -ERANGE, got %d", err);
+	}
+
+	/* bt_gatt_notify_multiple(): small PDU fitting the restricted bearer
+	 * must succeed.
+	 */
+	atomic_set(&multi_sent_count, 0);
+	UNSET_FLAG(flag_multi_sent);
+	multi_params[0].len = 2U;
+	multi_params[1].len = 2U;
+	multi_params[0].func = multi_sent;
+	multi_params[1].func = multi_sent;
+	err = bt_gatt_notify_multiple(g_conn, ARRAY_SIZE(multi_params), multi_params);
+	if (err != 0) {
+		TEST_FAIL("Small notify_multiple failed (err %d)", err);
+	}
+	WAIT_FOR_FLAG(flag_multi_sent);
+
+	/* Final 1-octet notification signals the server to finish the test. */
 	params.len = 1U;
 	params.func = small_sent;
 	err = bt_gatt_notify_cb(g_conn, &params);
@@ -349,6 +469,31 @@ static void test_mtu(void)
 	}
 
 	WAIT_FOR_FLAG(flag_small_sent);
+}
+
+static void test_mtu(void)
+{
+	mtu_test_setup(true);
+
+	/* With this configuration the EATT bearers have a smaller ATT_MTU than
+	 * the UATT bearer.
+	 */
+	check_chan_opt_mtu(BT_ATT_CHAN_OPT_ENHANCED_ONLY, bt_gatt_get_uatt_mtu(g_conn));
+
+	TEST_PASS("Client Passed");
+}
+
+static void test_uatt_notif_mtu(void)
+{
+	mtu_test_setup(false);
+
+	/* Without an ATT_MTU exchange the UATT bearer keeps the default ATT_MTU,
+	 * which is smaller than that of the EATT bearers.
+	 */
+	TEST_ASSERT(bt_gatt_get_uatt_mtu(g_conn) < bt_gatt_get_mtu(g_conn),
+		    "UATT MTU not smaller than EATT MTU");
+
+	check_chan_opt_mtu(BT_ATT_CHAN_OPT_UNENHANCED_ONLY, bt_gatt_get_mtu(g_conn));
 
 	TEST_PASS("Client Passed");
 }
@@ -435,6 +580,10 @@ static const struct bst_test_instance test_vcs[] = {
 	{
 		.test_id = "client_mtu",
 		.test_main_f = test_mtu
+	},
+	{
+		.test_id = "client_uatt_notif_mtu",
+		.test_main_f = test_uatt_notif_mtu
 	},
 	{
 		.test_id = "client_ind_mtu",

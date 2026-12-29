@@ -26,8 +26,10 @@ extern enum bst_result_t bst_result;
 
 DEFINE_FLAG_STATIC(flag_is_connected);
 DEFINE_FLAG_STATIC(flag_small_received);
+DEFINE_FLAG_STATIC(flag_csf_written);
 
 static struct bt_conn *g_conn;
+static uint16_t csf_handle;
 
 static void connected(struct bt_conn *conn, uint8_t err)
 {
@@ -222,6 +224,79 @@ static void test_main(void)
 	TEST_PASS("Server Passed");
 }
 
+static void csf_write_cb(struct bt_conn *conn, uint8_t err, struct bt_gatt_write_params *params)
+{
+	ARG_UNUSED(conn);
+	ARG_UNUSED(params);
+
+	if (err != BT_ATT_ERR_SUCCESS) {
+		TEST_FAIL("CSF write failed (err 0x%02x)", err);
+	}
+
+	SET_FLAG(flag_csf_written);
+}
+
+static uint8_t csf_discover_func(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+				 struct bt_gatt_discover_params *params)
+{
+	ARG_UNUSED(conn);
+
+	if (attr == NULL) {
+		SET_FLAG(flag_discover_complete);
+		return BT_GATT_ITER_STOP;
+	}
+
+	if (params->type == BT_GATT_DISCOVER_CHARACTERISTIC) {
+		const struct bt_gatt_chrc *chrc = (struct bt_gatt_chrc *)attr->user_data;
+
+		if (bt_uuid_cmp(chrc->uuid, BT_UUID_GATT_CLIENT_FEATURES) == 0) {
+			csf_handle = chrc->value_handle;
+			SET_FLAG(flag_discover_complete);
+			return BT_GATT_ITER_STOP;
+		}
+	}
+
+	return BT_GATT_ITER_CONTINUE;
+}
+
+static void enable_multi_ntf(void)
+{
+	static const uint8_t csf_val[] = { BIT(2) };
+	static struct bt_gatt_discover_params csf_disc;
+	static struct bt_gatt_write_params csf_write;
+	int err;
+
+	UNSET_FLAG(flag_discover_complete);
+	csf_handle = 0U;
+	csf_disc.uuid = BT_UUID_GATT_CLIENT_FEATURES;
+	csf_disc.func = csf_discover_func;
+	csf_disc.start_handle = BT_ATT_FIRST_ATTRIBUTE_HANDLE;
+	csf_disc.end_handle = BT_ATT_LAST_ATTRIBUTE_HANDLE;
+	csf_disc.type = BT_GATT_DISCOVER_CHARACTERISTIC;
+	csf_disc.chan_opt = BT_ATT_CHAN_OPT_NONE;
+
+	err = bt_gatt_discover(g_conn, &csf_disc);
+	if (err != 0) {
+		TEST_FAIL("CSF discover failed (err %d)", err);
+	}
+	WAIT_FOR_FLAG(flag_discover_complete);
+	TEST_ASSERT(csf_handle != 0U, "Did not discover Client Supported Features");
+
+	UNSET_FLAG(flag_csf_written);
+	csf_write.func = csf_write_cb;
+	csf_write.handle = csf_handle;
+	csf_write.offset = 0U;
+	csf_write.data = csf_val;
+	csf_write.length = sizeof(csf_val);
+	csf_write.chan_opt = BT_ATT_CHAN_OPT_NONE;
+
+	err = bt_gatt_write(g_conn, &csf_write);
+	if (err != 0) {
+		TEST_FAIL("CSF write failed (err %d)", err);
+	}
+	WAIT_FOR_FLAG(flag_csf_written);
+}
+
 static void mtu_test(uint16_t ccc_value)
 {
 	int err;
@@ -247,6 +322,11 @@ static void mtu_test(uint16_t ccc_value)
 		k_sleep(K_TICKS(1));
 	}
 
+	if (ccc_value == BT_GATT_CCC_NOTIFY) {
+		enable_multi_ntf();
+	}
+
+	UNSET_FLAG(flag_discover_complete);
 	gatt_discover();
 	gatt_subscribe(ccc_value);
 
