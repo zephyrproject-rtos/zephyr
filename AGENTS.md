@@ -130,8 +130,9 @@ trip. Fix the cause, never work around a check.
   related changes and linked to the documentation. Never add lists of new, deprecated or removed
   APIs, Kconfig options, bindings, boards, drivers or samples: that inventory is generated from
   the tree at release time (`scripts/release/gen_change_inventory.py`). A change that adds no
-  capability and needs no user action gets no entry. Stable APIs follow
-  `doc/develop/api/api_lifecycle.rst`.
+  capability and needs no user action gets no entry. A change that only affects use that the
+  documentation of the previous release ruled out gets no migration guide entry. Stable APIs
+  follow `doc/develop/api/api_lifecycle.rst`.
 - A stable API (version 1.0.0 or above) bumps its version in the same PR, in the `@version`
   tag of the header's Doxygen group (`doc/develop/api/overview.rst`): patch for bug fixes
   only; minor for new or deprecated public functionality, or optionally for substantial
