@@ -105,6 +105,15 @@ config SHELL_BACKEND_SERIAL_NEEDS_LARGE_RING_BUFFER
 	  This is a helper Kconfig to select RING_BUFFER_LARGE when the implementation
 	  requires a ring buffer of > 32kB.
 
+config SHELL_BACKEND_SERIAL_BYPASS_RAW_RX
+	bool "Pass all received data to the bypass callback"
+	depends on MCUMGR_TRANSPORT_SHELL
+	help
+	  While a bypass callback is set (shell_set_bypass()), pass every
+	  received byte to it. Otherwise the MCUmgr shell transport first takes
+	  the bytes that look like the start of an SMP frame, which corrupts
+	  binary data received in bypass mode.
+
 if SHELL_BACKEND_SERIAL_API_ASYNC
 
 config SHELL_BACKEND_SERIAL_ASYNC_RX_TIMEOUT

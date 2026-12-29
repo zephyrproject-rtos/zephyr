@@ -531,6 +531,11 @@ Libraries / Subsystems
 
 * Shell
 
+  * With :kconfig:option:`CONFIG_SHELL_BACKEND_SERIAL_BYPASS_RAW_RX`, the UART backend passes every
+    byte received while a bypass callback is set to that callback. Without it, the MCUmgr shell
+    transport takes bytes that look like the start of an SMP frame, so binary data received in
+    bypass mode can be corrupted.
+
   * With :kconfig:option:`CONFIG_SHELL_WILDCARD` enabled, an argument containing ``*`` or ``?``
     that matches no subcommand is now passed to the command handler unchanged. Previously the
     command was run without that argument and its remaining arguments, which usually failed

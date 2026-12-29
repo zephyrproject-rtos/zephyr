@@ -58,7 +58,7 @@ extern "C" {
 /**
  * @defgroup shell_api Shell
  * @since 1.14
- * @version 1.0.1
+ * @version 1.0.2
  * @ingroup os_services
  * @{
  */

@@ -429,6 +429,40 @@ SHELL_DEFINE(shell_dut_uart, "", &shell_transport_dut_uart,
 	     CONFIG_SHELL_BACKEND_SERIAL_LOG_MESSAGE_QUEUE_SIZE,
 	     CONFIG_SHELL_BACKEND_SERIAL_LOG_MESSAGE_QUEUE_TIMEOUT, SHELL_FLAG_OLF_CRLF);
 
+#if defined(CONFIG_SHELL_BACKEND_SERIAL_BYPASS_RAW_RX) && defined(TEST_USE_EMUL)
+static uint8_t bypass_rx[32];
+static size_t bypass_rx_len;
+
+static void bypass_collect(const struct shell *sh, uint8_t *data, size_t len, void *user_data)
+{
+	ARG_UNUSED(sh);
+	ARG_UNUSED(user_data);
+
+	len = MIN(len, sizeof(bypass_rx) - bypass_rx_len);
+	memcpy(&bypass_rx[bypass_rx_len], data, len);
+	bypass_rx_len += len;
+}
+
+ZTEST_F(shell_backend_uart, test_bypass_gets_smp_frame_bytes)
+{
+	/* An SMP packet start (0x06 0x09) and a fragment start (0x04 0x14), each followed by a
+	 * newline: without the option the MCUmgr shell transport takes all of them.
+	 */
+	static const uint8_t data[] = {
+		0x06, 0x09, 'a', 'b', '\n', 0x04, 0x14, 'c', '\n', 0x00, 0xff,
+	};
+
+	bypass_rx_len = 0;
+	shell_set_bypass(&shell_dut_uart, bypass_collect, NULL);
+	test_put_shell_cmd(fixture, (const char *)data, sizeof(data));
+	k_msleep(10);
+	shell_set_bypass(&shell_dut_uart, NULL, NULL);
+
+	zassert_equal(bypass_rx_len, sizeof(data), "bypass got %zu bytes", bypass_rx_len);
+	zassert_mem_equal(bypass_rx, data, sizeof(data));
+}
+#endif
+
 static void *setup_common(void)
 {
 	static struct shell_backend_uart_fixture fixture = {
