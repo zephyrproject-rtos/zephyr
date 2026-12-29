@@ -40,7 +40,7 @@ The board included peripherals:
 
 The internal LDO regulators ``ldo1`` and ``ldo4`` are always on at 3.3 V.
 ``ldo2`` supplies the PSRAM at 1.8 V and is only enabled when the PSRAM is
-used. MIPI DSI/CSI and I2S audio.
+used. MIPI DSI/CSI and I2S audio are not enabled in this initial board port.
 
 Wi-Fi and Bluetooth
 ===================
