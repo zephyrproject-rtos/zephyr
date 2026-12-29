@@ -3,6 +3,10 @@
 
 cmake_minimum_required(VERSION 3.28.0)
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
-project(dma_mcux_edma_priority)
+project(mcux_edma)
 
-target_sources(app PRIVATE src/main.c)
+if(CONFIG_TEST_MCUX_EDMA_PRIORITY)
+  target_sources(app PRIVATE src/priority.c)
+else()
+  target_sources(app PRIVATE src/halt_on_error.c)
+endif()

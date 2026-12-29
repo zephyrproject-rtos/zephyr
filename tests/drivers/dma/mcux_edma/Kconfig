@@ -1,0 +1,11 @@
+# Copyright (c) 2026 Powersoft S.p.A.
+# SPDX-License-Identifier: Apache-2.0
+
+config TEST_MCUX_EDMA_PRIORITY
+	bool "Test the channel priorities"
+	help
+	  Build the test of the nxp,channel-priorities and
+	  nxp,channel-preemption properties. It needs priority.overlay.
+	  Without this option, the test of the halt-on-error bit is built.
+
+source "Kconfig.zephyr"
