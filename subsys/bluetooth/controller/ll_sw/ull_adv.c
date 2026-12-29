@@ -251,6 +251,13 @@ uint8_t ll_adv_params_set(uint16_t interval, uint8_t adv_type,
 		return BT_HCI_ERR_CMD_DISALLOWED;
 	}
 
+	/* High duty cycle directed advertising is scheduled, and stopped after
+	 * 1.28 s, by the Peripheral role implementation.
+	 */
+	if (!IS_ENABLED(CONFIG_BT_PERIPHERAL) && (adv_type == BT_HCI_ADV_DIRECT_IND)) {
+		return BT_HCI_ERR_UNSUPP_FEATURE_PARAM_VAL;
+	}
+
 #if defined(CONFIG_BT_CTLR_ADV_EXT)
 	/* TODO: check and fail (0x12, invalid HCI cmd param) if invalid
 	 * evt_prop bits.
@@ -262,6 +269,12 @@ uint8_t ll_adv_params_set(uint16_t interval, uint8_t adv_type,
 		if (evt_prop & BT_HCI_LE_ADV_PROP_LEGACY) {
 			if (evt_prop & BT_HCI_LE_ADV_PROP_ANON) {
 				return BT_HCI_ERR_UNSUPP_FEATURE_PARAM_VAL;
+			}
+
+			/* Event type not supported without the Peripheral role */
+			if (!IS_ENABLED(CONFIG_BT_PERIPHERAL) &&
+			    (evt_prop & BT_HCI_LE_ADV_PROP_HI_DC_CONN)) {
+				return BT_HCI_ERR_INVALID_PARAM;
 			}
 
 #if defined(CONFIG_BT_CTLR_ADV_PERIODIC)
