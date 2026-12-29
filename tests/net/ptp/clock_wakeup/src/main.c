@@ -603,6 +603,7 @@ ZTEST(ptp_clock_wakeup, test_pdelay_rejects_negative_and_incomplete_samples)
 		      "incomplete Pdelay timestamps should be rejected");
 	zassert_equal(port.port_ds.mean_link_delay, (ptp_timeinterval)123 << 16,
 		      "incomplete sample should not update meanLinkDelay");
+	zassert_false(port.mean_link_delay_valid, "rejected samples should not be valid");
 }
 
 ZTEST(ptp_clock_wakeup, test_pdelay_accepts_configured_maximum_only)
@@ -622,6 +623,7 @@ ZTEST(ptp_clock_wakeup, test_pdelay_accepts_configured_maximum_only)
 	zassert_equal(port.port_ds.mean_link_delay,
 		      (ptp_timeinterval)CONFIG_PTP_PEER_DELAY_MAX_NS << 16,
 		      "rejected sample should preserve meanLinkDelay");
+	zassert_true(port.mean_link_delay_valid, "the last valid sample should stay valid");
 }
 
 ZTEST(ptp_clock_wakeup, test_pdelay_updates_neighbor_rate_ratio_after_second_sample)
@@ -1248,6 +1250,25 @@ ZTEST(ptp_clock_wakeup, test_zero_delay_sample_keeps_servo_running)
 	ptp_clock_synchronize(sync_rx, sync_rx - offset, true);
 	zassert_equal(fake_ptp_clock_rate_adjust_calls, rate_calls + 1,
 		      "a Sync after the rejected sample should still use the delay of 0 ns");
+}
+
+ZTEST(ptp_clock_wakeup, test_zero_peer_delay_disciplines_phc)
+{
+	struct ptp_port port = {0};
+	const uint64_t sync_rx = NSEC_PER_SEC;
+
+	fake_ptp_clock_time.second = 1;
+	zassert_ok(ptp_clock_pdelay(&port, 1000, 1500, 1800, 1300, 0, 0),
+		   "a peer delay of 0 ns should be valid");
+	zassert_equal(port.port_ds.mean_link_delay, 0, "the peer delay should be 0 ns");
+	zassert_true(port.mean_link_delay_valid, "the peer delay should be valid");
+
+	ptp_clock_synchronize_with_delay(sync_rx, sync_rx - 1000, port.port_ds.mean_link_delay,
+					 true);
+	zassert_equal(fake_ptp_clock_rate_adjust_calls, 1,
+		      "a Sync should adjust the rate with a peer delay of 0 ns");
+	zassert_equal(ptp_clk.current_ds.offset_from_tt, (ptp_timeinterval)1000 << 16,
+		      "offset mismatch");
 }
 
 ZTEST(ptp_clock_wakeup, test_synchronize_resets_locked_servo_after_rate_adjust_failure)

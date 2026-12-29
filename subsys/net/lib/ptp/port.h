@@ -110,6 +110,8 @@ struct ptp_port {
 	double neighbor_rate_ratio;
 	/** True if neighbor_rate_ratio was computed from two valid P2P samples. */
 	bool neighbor_rate_ratio_valid;
+	/** True if port_ds.mean_link_delay is a measured value, which can be 0 ns. */
+	bool mean_link_delay_valid;
 	/** Previous peer Pdelay_Resp origin timestamp used for rate ratio. */
 	int64_t pdelay_prev_resp_origin_ns;
 	/** Previous local Pdelay_Resp ingress timestamp used for rate ratio. */

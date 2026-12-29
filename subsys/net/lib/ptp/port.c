@@ -283,11 +283,14 @@ static void port_synchronize(struct ptp_port *port,
 
 	ptp_clock_sync_interval_set(port->port_ds.log_sync_interval);
 
-	if (port->port_ds.delay_mechanism == PTP_DM_P2P) {
+	if (port->port_ds.delay_mechanism != PTP_DM_P2P) {
+		ptp_clock_synchronize(t2, t1c, ingress_ts_valid);
+	} else if (port->mean_link_delay_valid) {
 		ptp_clock_synchronize_with_delay(t2, t1c, port->port_ds.mean_link_delay,
 						 ingress_ts_valid);
 	} else {
-		ptp_clock_synchronize(t2, t1c, ingress_ts_valid);
+		LOG_DBG("Port %d has no valid peer delay, Sync not used",
+			port->port_ds.id.port_number);
 	}
 
 	port_timer_set_timeout(&port->timers.sync,
@@ -347,6 +350,7 @@ static int64_t port_timestamp_to_ns(const struct net_ptp_time *ts)
 static void port_pdelay_reset_measurement(struct ptp_port *port)
 {
 	port->port_ds.mean_link_delay = 0;
+	port->mean_link_delay_valid = false;
 	port->neighbor_rate_ratio = 1.0;
 	port->neighbor_rate_ratio_valid = false;
 	port->pdelay_prev_resp_origin_ns = 0;
@@ -1909,6 +1913,7 @@ void ptp_port_init(struct net_if *iface, void *user_data)
 	port->last_pdelay_resp = NULL;
 	port->last_pdelay_resp_fup = NULL;
 	port->pdelay_req_sequence_id = 0;
+	port->mean_link_delay_valid = false;
 	port->neighbor_rate_ratio = 1.0;
 	port->neighbor_rate_ratio_valid = false;
 	port->pdelay_prev_resp_origin_ns = 0;

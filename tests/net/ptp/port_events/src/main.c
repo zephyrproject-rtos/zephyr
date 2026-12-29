@@ -1424,6 +1424,7 @@ ZTEST(ptp_port_events, test_event_gen_sync_uses_mean_link_delay_for_p2p)
 	init_port(&port, PTP_PS_TIME_RECEIVER);
 	port.port_ds.delay_mechanism = PTP_DM_P2P;
 	port.port_ds.mean_link_delay = (ptp_timeinterval)50 << 16;
+	port.mean_link_delay_valid = true;
 	init_rx_msg(PTP_MSG_SYNC, 0x61);
 	scripted_rx_msg.header.sequence_id = 12;
 	scripted_rx_msg.timestamp.host.second = 5;
@@ -1439,6 +1440,40 @@ ZTEST(ptp_port_events, test_event_gen_sync_uses_mean_link_delay_for_p2p)
 	zassert_equal(clock_sync_with_delay_calls, 1,
 		      "P2P sync should use explicit mean link delay");
 	zassert_equal(last_sync_mean_delay, (ptp_timeinterval)50 << 16, "mean link delay mismatch");
+	stop_port_timers(&port);
+}
+
+ZTEST(ptp_port_events, test_event_gen_sync_waits_for_valid_peer_delay)
+{
+	struct ptp_port port;
+
+	init_port(&port, PTP_PS_TIME_RECEIVER);
+	port.port_ds.delay_mechanism = PTP_DM_P2P;
+	last_sync_mean_delay = -1;
+
+	for (int i = 0; i < 2; i++) {
+		/* The value is 0 in both cases, only the second one is a measured delay */
+		port.mean_link_delay_valid = (i == 1);
+		init_rx_msg(PTP_MSG_SYNC, 0x61);
+		scripted_rx_msg.header.sequence_id = 12 + i;
+		scripted_rx_msg.timestamp.host.second = 5;
+		scripted_rx_msg.timestamp.host.nanosecond = 200;
+		scripted_rx_msg.timestamp.protocol.second = 5;
+		scripted_rx_msg.timestamp.protocol.nanosecond = 100;
+		scripted_rx_msg.rx_timestamp_valid = true;
+		fake_parent_ds.port_id = scripted_rx_msg.header.src_port_id;
+
+		zassert_equal(ptp_port_event_gen(&port, PTP_SOCKET_EVENT), PTP_EVT_NONE,
+			      "Sync should not change port event state");
+		zassert_equal(clock_sync_with_delay_calls, i,
+			      "only a Sync with a valid peer delay should be used");
+		zassert_true(k_timer_remaining_ticks(&port.timers.sync) > 0,
+			     "each Sync should restart the Sync receipt timer");
+		k_timer_stop(&port.timers.sync);
+	}
+
+	zassert_equal(last_sync_mean_delay, 0, "the peer delay of 0 ns should be used");
+	zassert_equal(clock_sync_calls, 0, "P2P sync should not use E2E mean delay path");
 	stop_port_timers(&port);
 }
 
@@ -1570,6 +1605,7 @@ ZTEST(ptp_port_events, test_disable_resets_pdelay_measurement_state)
 	port.port_ds.enable = true;
 	port.port_ds.delay_mechanism = PTP_DM_P2P;
 	port.port_ds.mean_link_delay = (ptp_timeinterval)100 << 16;
+	port.mean_link_delay_valid = true;
 	port.neighbor_rate_ratio = 1.0001;
 	port.neighbor_rate_ratio_valid = true;
 	port.pdelay_prev_resp_origin_ns = 1000;
@@ -1580,6 +1616,7 @@ ZTEST(ptp_port_events, test_disable_resets_pdelay_measurement_state)
 	ptp_port_event_handle(&port, PTP_EVT_DESIGNATED_DISABLED, false);
 
 	zassert_equal(port.port_ds.mean_link_delay, 0, "meanLinkDelay should be reset");
+	zassert_false(port.mean_link_delay_valid, "meanLinkDelay should not be valid");
 	zassert_equal(port.neighbor_rate_ratio, 1.0, "neighbor rate ratio should reset");
 	zassert_false(port.neighbor_rate_ratio_valid, "neighbor rate ratio should be invalid");
 	zassert_false(port.pdelay_prev_rate_sample_valid, "previous rate sample should reset");

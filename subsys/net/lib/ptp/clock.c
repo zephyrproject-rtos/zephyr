@@ -1026,7 +1026,7 @@ void ptp_clock_synchronize_with_delay(uint64_t ingress, uint64_t egress,
 				      ptp_timeinterval mean_delay, bool ingress_ts_valid)
 {
 	ptp_clk.current_ds.mean_delay = mean_delay;
-	ptp_clk.mean_delay_valid = (mean_delay != 0);
+	ptp_clk.mean_delay_valid = true;
 	clock_synchronize_with_delay(ingress, egress, mean_delay, ingress_ts_valid);
 }
 
@@ -1091,6 +1091,7 @@ int ptp_clock_pdelay(struct ptp_port *port, int64_t t1, int64_t t2, int64_t t3, 
 
 	LOG_DBG("Peer delay %lldns", delay);
 	port->port_ds.mean_link_delay = clock_ns_to_timeinterval(delay);
+	port->mean_link_delay_valid = true;
 
 	clock_update_neighbor_rate_ratio(port, t3 + correction_resp_ns + correction_fup_ns, t4);
 
