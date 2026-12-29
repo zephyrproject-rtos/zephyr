@@ -1,0 +1,31 @@
+# Copyright (c) 2026 GigaDevice Semiconductor Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  GigaDevice GD32 I2C, V2 IP variant (TIMING/STAT/STATC/RDATA/TDATA registers).
+  The legacy GD32 I2C IP (STAT0/STAT1/CKCFG registers) uses "gd,gd32-i2c".
+  Only Standard (100 kHz) and Fast (400 kHz) modes are supported; any other
+  clock-frequency is rejected at build time.
+
+compatible: "gd,gd32-i2c-v2"
+
+include: [i2c-controller.yaml, reset-device.yaml, pinctrl-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  resets:
+    required: true
+
+  clocks:
+    required: true
+
+  pinctrl-0:
+    required: true
+
+  pinctrl-names:
+    required: true

@@ -5,11 +5,25 @@
 config I2C_GD32
 	bool "GigaDevice GD32 I2C driver"
 	default y
-	depends on DT_HAS_GD_GD32_I2C_ENABLED
+	depends on DT_HAS_GD_GD32_I2C_ENABLED || DT_HAS_GD_GD32_I2C_V2_ENABLED
 	select PINCTRL
 	select USE_GD32_I2C
 	help
 	  Enables GigaDevice GD32 I2C driver
+
+if I2C_GD32
+
+config I2C_GD32_V1
+	def_bool DT_HAS_GD_GD32_I2C_ENABLED
+	help
+	  Driver for the legacy GD32 I2C IP (gd,gd32-i2c).
+
+config I2C_GD32_V2
+	def_bool DT_HAS_GD_GD32_I2C_V2_ENABLED
+	help
+	  Driver for the GD32 V2 I2C IP with TIMING register (gd,gd32-i2c-v2).
+
+endif # I2C_GD32
 
 config I2C_GD32_DMA
 	bool "GD32 I2C DMA support"
