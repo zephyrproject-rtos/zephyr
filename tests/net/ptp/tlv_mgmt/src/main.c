@@ -9,6 +9,7 @@
 #include <zephyr/net/net_ip.h>
 #include <zephyr/ztest.h>
 
+#include "ds.h"
 #include "tlv.h"
 
 /* Bytes after the TLV that the parser must not touch */
@@ -179,6 +180,109 @@ ZTEST(ptp_tlv_mgmt, test_management_error_status_short_tlv_is_rejected)
 	assert_guard_intact(sizeof(short_mgmt_err_tlv));
 
 	ptp_tlv_free(container);
+}
+
+/* Send a data set, given in host byte order, and compare the bytes with the expected ones */
+static void assert_data_set_sent(enum ptp_mgmt_id id, const void *data, const uint8_t *wire,
+				 size_t len)
+{
+	struct ptp_tlv_container *container = ptp_tlv_alloc();
+	struct ptp_tlv_mgmt *mgmt = (struct ptp_tlv_mgmt *)rx_buf;
+
+	zassert_not_null(container, "no TLV container");
+	zassert_true(sizeof(*mgmt) + len + GUARD_LEN <= sizeof(rx_buf), "test TLV too long");
+
+	memset(rx_buf, GUARD_BYTE, sizeof(rx_buf));
+	mgmt->type = PTP_TLV_TYPE_MANAGEMENT;
+	mgmt->length = sizeof(mgmt->id) + len;
+	mgmt->id = id;
+	memcpy(mgmt->data, data, len);
+	container->tlv = (struct ptp_tlv *)rx_buf;
+
+	ptp_tlv_pre_send(&container->tlv);
+
+	zassert_mem_equal(mgmt->data, wire, len, "wrong bytes for management ID 0x%04x", id);
+	assert_guard_intact(sizeof(*mgmt) + len);
+
+	ptp_tlv_free(container);
+}
+
+ZTEST(ptp_tlv_mgmt, test_current_data_set_is_sent_in_network_order)
+{
+	static const uint8_t wire[] = {
+		0x12, 0x34,                                     /* stepsRemoved */
+		0xfe, 0xfd, 0xfc, 0xfb, 0xfa, 0xf9, 0xf8, 0xf8, /* offsetFromTT */
+		0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, /* meanDelay */
+	};
+	const struct ptp_tlv_current_ds data = {
+		.steps_rm = 0x1234,
+		.offset_from_tt = -0x0102030405060708LL,
+		.mean_delay = 0x1112131415161718LL,
+	};
+
+	BUILD_ASSERT(sizeof(data) == sizeof(wire));
+	assert_data_set_sent(PTP_MGMT_CURRENT_DATA_SET, &data, wire, sizeof(wire));
+}
+
+ZTEST(ptp_tlv_mgmt, test_parent_data_set_is_sent_in_network_order)
+{
+	static const uint8_t wire[] = {
+		1,    2,    3,    4,    5, 6, 7, 8, /* parentPortIdentity: clockIdentity */
+		0x01, 0x02,                         /* parentPortIdentity: portNumber */
+		0,    0,                            /* parentStats, reserved */
+		0xab, 0xcd,                         /* observedParentOffsetScaledLogVariance */
+		0x7f, 0x01, 0x02, 0x03,             /* observedParentClockPhaseChangeRate */
+		100,                                /* grandmasterPriority1 */
+		6,    0x21, 0x4e, 0x5d,             /* grandmasterClockQuality */
+		101,                                /* grandmasterPriority2 */
+		8,    7,    6,    5,    4, 3, 2, 1, /* grandmasterIdentity */
+	};
+	const struct ptp_tlv_parent_ds data = {
+		.port_id = {.clk_id = {{1, 2, 3, 4, 5, 6, 7, 8}}, .port_number = 0x0102},
+		.obsreved_parent_offset_scaled_log_variance = 0xabcd,
+		.obsreved_parent_clk_phase_change_rate = 0x7f010203,
+		.gm_priority1 = 100,
+		.gm_clk_quality = {.cls = 6,
+				   .accuracy = 0x21,
+				   .offset_scaled_log_variance = 0x4e5d},
+		.gm_priority2 = 101,
+		.gm_id = {{8, 7, 6, 5, 4, 3, 2, 1}},
+	};
+
+	BUILD_ASSERT(sizeof(data) == sizeof(wire));
+	assert_data_set_sent(PTP_MGMT_PARENT_DATA_SET, &data, wire, sizeof(wire));
+}
+
+ZTEST(ptp_tlv_mgmt, test_port_data_set_is_sent_in_network_order)
+{
+	static const uint8_t wire[] = {
+		1,    2,    3,    4,    5,    6,    7,    8,    /* clockIdentity */
+		0x01, 0x02,                                     /* portNumber */
+		9,                                              /* portState */
+		0xff,                                           /* logMinDelayReqInterval */
+		0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, /* meanLinkDelay */
+		1,                                              /* logAnnounceInterval */
+		3,                                              /* announceReceiptTimeout */
+		0xfe,                                           /* logSyncInterval */
+		2,                                              /* delayMechanism */
+		0xfd,                                           /* logMinPdelayReqInterval */
+		0x12,                                           /* versionNumber */
+	};
+	const struct ptp_tlv_port_ds data = {
+		.id = {.clk_id = {{1, 2, 3, 4, 5, 6, 7, 8}}, .port_number = 0x0102},
+		.state = 9,
+		.log_min_delay_req_interval = -1,
+		.mean_link_delay = 0x1112131415161718LL,
+		.log_announce_interval = 1,
+		.announce_receipt_timeout = 3,
+		.log_sync_interval = -2,
+		.delay_mechanism = PTP_DM_P2P,
+		.log_min_pdelay_req_interval = -3,
+		.version = 0x12,
+	};
+
+	BUILD_ASSERT(sizeof(data) == sizeof(wire));
+	assert_data_set_sent(PTP_MGMT_PORT_DATA_SET, &data, wire, sizeof(wire));
 }
 
 ZTEST_SUITE(ptp_tlv_mgmt, NULL, NULL, NULL, NULL, NULL);
