@@ -80,7 +80,9 @@ struct mspi_ambiq_data {
 	am_hal_mspi_dqs_t                hal_dqs_cfg;
 	am_hal_mspi_timing_scan_t        hal_timing;
 
-	struct mspi_dev_id              *dev_id;
+	const struct mspi_dev_id        *dev_id;
+	/* Last successfully configured device, retained across bus releases. */
+	const struct mspi_dev_id        *configured_id;
 	struct k_mutex                   lock;
 
 	struct mspi_dev_cfg              dev_cfg;
@@ -390,22 +392,6 @@ static int mspi_get_mem_apsize(const struct mspi_ambiq_config *cfg, uint32_t mem
 	}
 }
 
-static inline void mspi_context_ce_control(struct mspi_context *ctx, bool on)
-{
-	if (ctx->owner) {
-		if (ctx->xfer.hold_ce &&
-		    ctx->xfer.ce_sw_ctrl.gpio.port != NULL) {
-			if (on) {
-				gpio_pin_set_dt(&ctx->xfer.ce_sw_ctrl.gpio, 1);
-				k_busy_wait(ctx->xfer.ce_sw_ctrl.delay);
-			} else {
-				k_busy_wait(ctx->xfer.ce_sw_ctrl.delay);
-				gpio_pin_set_dt(&ctx->xfer.ce_sw_ctrl.gpio, 0);
-			}
-		}
-	}
-}
-
 static inline void mspi_context_release(struct mspi_context *ctx)
 {
 	ctx->owner = NULL;
@@ -414,8 +400,6 @@ static inline void mspi_context_release(struct mspi_context *ctx)
 
 static inline void mspi_context_unlock_unconditionally(struct mspi_context *ctx)
 {
-	mspi_context_ce_control(ctx, false);
-
 	if (!k_sem_count_get(&ctx->lock)) {
 		ctx->owner = NULL;
 		k_sem_give(&ctx->lock);
@@ -480,25 +464,19 @@ static inline int mspi_verify_device(const struct device      *controller,
 				     const struct mspi_dev_id *dev_id)
 {
 	const struct mspi_ambiq_config *cfg = controller->config;
+	const struct gpio_dt_spec      *gpio = &dev_id->ce.ce_gpio;
 
-	int device_index = cfg->mspicfg.num_periph;
-	int ret          = 0;
+	const uint16_t idx = dev_id->dev_idx;
 
-	for (int i = 0; i < cfg->mspicfg.num_periph; i++) {
-		if (dev_id->ce.port == cfg->mspicfg.ce_group[i].port &&
-		    dev_id->ce.pin == cfg->mspicfg.ce_group[i].pin &&
-		    dev_id->ce.dt_flags == cfg->mspicfg.ce_group[i].dt_flags) {
-			device_index = i;
-		}
-	}
-
-	if (device_index >= cfg->mspicfg.num_periph ||
-	    device_index != dev_id->dev_idx) {
+	if (idx >= cfg->mspicfg.num_periph || idx >= cfg->mspicfg.num_ce_gpios ||
+	    gpio->port == NULL || gpio->port != cfg->mspicfg.ce_group[idx].port ||
+	    gpio->pin != cfg->mspicfg.ce_group[idx].pin ||
+	    gpio->dt_flags != cfg->mspicfg.ce_group[idx].dt_flags) {
 		LOG_INST_ERR(cfg->log, "%u, invalid device ID.", __LINE__);
 		return -ENODEV;
 	}
 
-	return ret;
+	return 0;
 }
 
 static int mspi_ambiq_deinit(const struct device *controller)
@@ -575,6 +553,7 @@ static int mspi_ambiq_deinit(const struct device *controller)
 	return ret;
 
 e_deinit_return:
+	data->configured_id = NULL;
 	k_mutex_unlock(&data->lock);
 	return ret;
 }
@@ -763,6 +742,7 @@ static int mspi_ambiq_config(const struct mspi_dt_spec *spec)
 		}
 	}
 
+	data->configured_id = NULL;
 	ret = am_hal_mspi_initialize(config->channel_num, &data->mspiHandle);
 	if (ret) {
 		LOG_INST_ERR(cfg->log, "%u, fail to initialize MSPI, code:%d.",
@@ -843,14 +823,36 @@ static int mspi_ambiq_dev_config(const struct device         *controller,
 				 const enum mspi_dev_cfg_mask param_mask,
 				 const struct mspi_dev_cfg   *dev_cfg)
 {
-	const struct mspi_ambiq_config *cfg         = controller->config;
-	struct mspi_ambiq_data         *data        = controller->data;
-	am_hal_mspi_dev_config_t        hal_dev_cfg = data->hal_dev_cfg;
-	am_hal_mspi_rxcfg_t             hal_rx_cfg  = data->hal_rx_cfg;
+	const struct mspi_ambiq_config *cfg  = controller->config;
+	struct mspi_ambiq_data         *data = controller->data;
 
+	am_hal_mspi_dev_config_t hal_dev_cfg;
+	am_hal_mspi_rxcfg_t      hal_rx_cfg;
+
+	bool acquired = false;
 	int ret = 0;
 
+	if (dev_id == NULL) {
+		return -EINVAL;
+	}
+
+	/* Validate the fixed device identity before touching session state so a
+	 * rejected device leaves any held or retained configuration intact.
+	 */
+	if (dev_id->ce.ce_mode != MSPI_CE_MODE_HARDWARE ||
+	    dev_id->ce.ce_polarity != MSPI_CE_ACTIVE_LOW ||
+	    dev_id->ce.ce_num >= MSPI_MAX_DEVICE) {
+		return -ENOTSUP;
+	}
+
 	if (data->dev_id != dev_id) {
+		if (param_mask != MSPI_DEVICE_CONFIG_NONE &&
+		    param_mask != MSPI_DEVICE_CONFIG_ALL) {
+			LOG_INST_ERR(cfg->log, "%u, must configure all parameters for new device.",
+				     __LINE__);
+			return -EINVAL;
+		}
+
 		if (k_mutex_lock(&data->lock, K_MSEC(CONFIG_MSPI_COMPLETION_TIMEOUT_TOLERANCE))) {
 			LOG_INST_ERR(cfg->log, "%u, fail to gain controller access.", __LINE__);
 			return -EBUSY;
@@ -858,32 +860,51 @@ static int mspi_ambiq_dev_config(const struct device         *controller,
 
 		ret = mspi_verify_device(controller, dev_id);
 		if (ret) {
-			goto e_return;
+			goto unlock;
 		}
 
-		data->dev_id = (struct mspi_dev_id *)dev_id;
+		if (param_mask == MSPI_DEVICE_CONFIG_NONE &&
+		    data->configured_id != dev_id) {
+			ret = -ESTALE;
+			goto unlock;
+		}
+
+		data->dev_id = dev_id;
 
 		ret = pm_device_runtime_get(controller);
 		if (ret) {
 			LOG_INST_ERR_PM_DEVICE_RUNTIME_GET(cfg->log, controller, __LINE__);
-			goto e_return;
+			data->dev_id = NULL;
+			data->configured_id = NULL;
+			goto unlock;
 		}
+		acquired = true;
 	}
 
+	/* A busy bus is a transient condition: nothing was written, so drop the
+	 * session but keep configured_id for the device still set up in hardware.
+	 */
 	if (mspi_is_inp(controller)) {
-		ret = -EBUSY;
-		goto e_return;
+		data->dev_id = NULL;
+		if (acquired) {
+			if (pm_device_runtime_put(controller)) {
+				LOG_INST_ERR_PM_DEVICE_RUNTIME_PUT(cfg->log, controller, __LINE__);
+			}
+		}
+		k_mutex_unlock(&data->lock);
+		return -EBUSY;
 	}
 
-	if (param_mask == MSPI_DEVICE_CONFIG_NONE &&
-	    !cfg->mspicfg.sw_multi_periph) {
-		/* Do nothing except obtaining the controller lock */
-		return ret;
+	if (param_mask == MSPI_DEVICE_CONFIG_NONE) {
+		return 0;
+	}
 
-	} else if (param_mask != MSPI_DEVICE_CONFIG_ALL) {
+	hal_dev_cfg = data->hal_dev_cfg;
+	hal_rx_cfg  = data->hal_rx_cfg;
+
+	if (param_mask != MSPI_DEVICE_CONFIG_ALL) {
 		if ((param_mask & (~(MSPI_DEVICE_CONFIG_FREQUENCY |
 				     MSPI_DEVICE_CONFIG_IO_MODE |
-				     MSPI_DEVICE_CONFIG_CE_NUM |
 				     MSPI_DEVICE_CONFIG_DATA_RATE |
 				     MSPI_DEVICE_CONFIG_CMD_LEN |
 				     MSPI_DEVICE_CONFIG_ADDR_LEN |
@@ -939,22 +960,14 @@ static int mspi_ambiq_dev_config(const struct device         *controller,
 		}
 
 		if ((param_mask & MSPI_DEVICE_CONFIG_IO_MODE) ||
-		    (param_mask & MSPI_DEVICE_CONFIG_CE_NUM) ||
 		    (param_mask & MSPI_DEVICE_CONFIG_DATA_RATE)) {
 			enum mspi_io_mode   io_mode;
 			enum mspi_data_rate data_rate;
-			uint8_t             ce_num;
 
 			if (param_mask & MSPI_DEVICE_CONFIG_IO_MODE) {
 				io_mode = dev_cfg->io_mode;
 			} else {
 				io_mode = data->dev_cfg.io_mode;
-			}
-
-			if (param_mask & MSPI_DEVICE_CONFIG_CE_NUM) {
-				ce_num = dev_cfg->ce_num;
-			} else {
-				ce_num = data->dev_cfg.ce_num;
 			}
 
 			if (param_mask & MSPI_DEVICE_CONFIG_DATA_RATE) {
@@ -963,7 +976,8 @@ static int mspi_ambiq_dev_config(const struct device         *controller,
 				data_rate = data->dev_cfg.data_rate;
 			}
 
-			hal_dev_cfg.eDeviceConfig = mspi_set_line(io_mode, data_rate, ce_num);
+			hal_dev_cfg.eDeviceConfig = mspi_set_line(io_mode, data_rate,
+								  data->dev_id->ce.ce_num);
 			if (hal_dev_cfg.eDeviceConfig == AM_HAL_MSPI_FLASH_MAX ||
 			    (data->hal_cfg.bClkonD4 &&
 			     io_mode > MSPI_IO_MODE_QUAD_1_4_4)) {
@@ -981,9 +995,8 @@ static int mspi_ambiq_dev_config(const struct device         *controller,
 				ret = -EHOSTDOWN;
 				goto e_return;
 			}
-			data->dev_cfg.freq      = io_mode;
+			data->dev_cfg.io_mode   = io_mode;
 			data->dev_cfg.data_rate = data_rate;
-			data->dev_cfg.ce_num    = ce_num;
 
 			if (cfg->apmemory_supp || cfg->hyperbus_supp) {
 				hal_rx_cfg.ui8Sfturn  = data_rate ? 2 : 1;
@@ -1112,7 +1125,6 @@ static int mspi_ambiq_dev_config(const struct device         *controller,
 			}
 			data->hal_dqs_cfg.bDQSEnable = dev_cfg->dqs_enable;
 		}
-
 	} else {
 
 		ret = pinctrl_apply_state(cfg->pcfg,
@@ -1121,10 +1133,23 @@ static int mspi_ambiq_dev_config(const struct device         *controller,
 			goto e_return;
 		}
 
-		if (memcmp(&data->dev_cfg, dev_cfg, sizeof(struct mspi_dev_cfg)) == 0) {
-			/** Nothing to config */
-			return ret;
+		am_hal_mspi_device_e device_config;
+
+		device_config = mspi_set_line(dev_cfg->io_mode, dev_cfg->data_rate,
+					      data->dev_id->ce.ce_num);
+		if (device_config == AM_HAL_MSPI_FLASH_MAX ||
+		    (data->hal_cfg.bClkonD4 && dev_cfg->io_mode > MSPI_IO_MODE_QUAD_1_4_4)) {
+			ret = -ENOTSUP;
+			goto e_return;
 		}
+
+		if (data->configured_id == dev_id &&
+		    device_config == data->hal_dev_cfg.eDeviceConfig &&
+		    memcmp(&data->dev_cfg, dev_cfg, sizeof(struct mspi_dev_cfg)) == 0) {
+			return 0;
+		}
+
+		hal_dev_cfg.eDeviceConfig = device_config;
 
 		if (dev_cfg->endian != MSPI_XFER_LITTLE_ENDIAN) {
 			LOG_INST_ERR(cfg->log, "%u, only support MSB first.", __LINE__);
@@ -1142,16 +1167,6 @@ static int mspi_ambiq_dev_config(const struct device         *controller,
 		hal_dev_cfg.eClockFreq = mspi_set_freq(dev_cfg->data_rate, dev_cfg->freq);
 		if (hal_dev_cfg.eClockFreq == AM_HAL_MSPI_CLK_INVALID) {
 			LOG_INST_ERR(cfg->log, "%u,Frequency not supported!", __LINE__);
-			ret = -ENOTSUP;
-			goto e_return;
-		}
-
-		hal_dev_cfg.eDeviceConfig = mspi_set_line(dev_cfg->io_mode,
-							  dev_cfg->data_rate,
-							  dev_cfg->ce_num);
-		if (hal_dev_cfg.eDeviceConfig == AM_HAL_MSPI_FLASH_MAX ||
-		    (data->hal_cfg.bClkonD4 &&
-		     dev_cfg->io_mode > MSPI_IO_MODE_QUAD_1_4_4)) {
 			ret = -ENOTSUP;
 			goto e_return;
 		}
@@ -1194,6 +1209,15 @@ static int mspi_ambiq_dev_config(const struct device         *controller,
 			hal_dev_cfg.ui16WriteInstr = (uint16_t)dev_cfg->write_cmd;
 		}
 
+		/* TODO: Check setup, hold and inactive requirements against fixed CE
+		 * timing at the selected clock. The DMABOUNDARY limit only bounds the
+		 * active interval.
+		 */
+		if (dev_cfg->ce_timing.t_ce_setup || dev_cfg->ce_timing.t_ce_hold ||
+		    dev_cfg->ce_timing.t_ce_min_inact) {
+			LOG_INST_WRN(cfg->log, "CE setup, hold and inactive times left unchanged");
+		}
+
 		hal_dev_cfg.eDMABoundary = mspi_set_mem_boundary(dev_cfg->mem_boundary);
 		if (hal_dev_cfg.eDMABoundary >= AM_HAL_MSPI_BOUNDARY_MAX) {
 			LOG_INST_ERR(cfg->log, "%u, mem_boundary too large.", __LINE__);
@@ -1201,8 +1225,13 @@ static int mspi_ambiq_dev_config(const struct device         *controller,
 			goto e_return;
 		}
 
+		/* The HAL masks the 100 ns count to 12 bits. Zero disables the limit. */
+		if (dev_cfg->ce_timing.t_ce_max_act > MSPI0_DEV0BOUNDARY_DMATIMELIMIT0_Msk / 10U) {
+			ret = -ENOTSUP;
+			goto e_return;
+		}
 		hal_dev_cfg.ui16DMATimeLimit = mspi_set_time_limit(hal_dev_cfg.eClockFreq,
-								   dev_cfg->time_to_break);
+								   dev_cfg->ce_timing.t_ce_max_act);
 
 		if (hal_dev_cfg.eClockFreq >= AM_HAL_MSPI_CLK_96MHZ &&
 		    hal_dev_cfg.bEmulateDDR) {
@@ -1286,6 +1315,7 @@ static int mspi_ambiq_dev_config(const struct device         *controller,
 			goto e_return;
 		}
 		data->dev_cfg = *dev_cfg;
+		data->configured_id = dev_id;
 	}
 	data->hal_dev_cfg = hal_dev_cfg;
 	data->hal_rx_cfg  = hal_rx_cfg;
@@ -1293,9 +1323,15 @@ static int mspi_ambiq_dev_config(const struct device         *controller,
 	return ret;
 
 e_return:
-	if (pm_device_runtime_put(controller)) {
-		LOG_INST_ERR_PM_DEVICE_RUNTIME_PUT(cfg->log, controller, __LINE__);
+	/* A rejected configuration leaves no valid hardware state behind. */
+	data->configured_id = NULL;
+	data->dev_id = NULL;
+	if (acquired) {
+		if (pm_device_runtime_put(controller)) {
+			LOG_INST_ERR_PM_DEVICE_RUNTIME_PUT(cfg->log, controller, __LINE__);
+		}
 	}
+unlock:
 	k_mutex_unlock(&data->lock);
 	return ret;
 }
@@ -1488,6 +1524,7 @@ static int mspi_ambiq_get_channel_status(const struct device *controller, uint8_
 
 	data->dev_id = NULL;
 	if (pm_device_runtime_put(controller)) {
+		data->configured_id = NULL;
 		LOG_INST_ERR_PM_DEVICE_RUNTIME_PUT(cfg->log, controller, __LINE__);
 	}
 	k_mutex_unlock(&data->lock);

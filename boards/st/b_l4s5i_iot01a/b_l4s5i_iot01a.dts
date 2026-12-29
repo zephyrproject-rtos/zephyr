@@ -9,6 +9,7 @@
 #include <st/l4/stm32l4s5vitx-pinctrl.dtsi>
 #include "arduino_r3_connector.dtsi"
 #include <zephyr/dt-bindings/input/input-event-codes.h>
+#include <zephyr/dt-bindings/mspi/mspi.h>
 
 / {
 	compatible = "st,b-l4s5i-iot01a";
@@ -282,9 +283,12 @@ zephyr_udc0: &usbotg_fs {
 			    30 b0 30 b0 f7 c4 d5 5c
 			    00 be 29 ff f0 d0 ff ff];
 		mspi-max-frequency = <DT_FREQ_M(26)>; /* for Voltage Range 2 */
+		/* MX25R6435F requires 5 ns setup and hold. CE high time is 5 ns
+		 * between reads and 30 ns from write, erase or program to status read.
+		 */
 		mspi-io-mode = "MSPI_IO_MODE_QUAD_1_4_4";
 		mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
-		mspi-hardware-ce-num = <0>;
+		mspi-ce = <0 MSPI_CE_LOW>;
 
 		status = "okay";
 

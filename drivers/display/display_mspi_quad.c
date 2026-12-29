@@ -6,36 +6,13 @@
 #include <errno.h>
 
 #include <zephyr/display/mipi_display.h>
+#include <zephyr/drivers/mspi/mspi_helper.h>
+#include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 
 #include "display_mspi_quad.h"
 
-static void display_mspi_quad_acquire(const struct display_mspi_quad_config *config,
-				      struct display_mspi_quad_data *data,
-				      enum mspi_io_mode io_mode)
-{
-	(void)k_sem_take(&data->lock, K_FOREVER);
-
-	if (config->sw_multi_periph) {
-		while (mspi_dev_config(config->bus, &config->dev_id, MSPI_DEVICE_CONFIG_ALL,
-				       &data->dev_cfg) != 0) {
-			;
-		}
-	} else {
-		while (mspi_dev_config(config->bus, &config->dev_id, MSPI_DEVICE_CONFIG_NONE,
-				       NULL) != 0) {
-			;
-		}
-	}
-
-	if (data->dev_cfg.io_mode != io_mode) {
-		data->dev_cfg.io_mode = io_mode;
-		while (mspi_dev_config(config->bus, &config->dev_id, MSPI_DEVICE_CONFIG_IO_MODE,
-				       &data->dev_cfg) != 0) {
-			;
-		}
-	}
-}
+LOG_MODULE_REGISTER(display_mspi_quad, CONFIG_DISPLAY_LOG_LEVEL);
 
 static void display_mspi_quad_release(const struct display_mspi_quad_config *config,
 				      struct display_mspi_quad_data *data)
@@ -45,6 +22,39 @@ static void display_mspi_quad_release(const struct display_mspi_quad_config *con
 	}
 
 	k_sem_give(&data->lock);
+}
+
+static int display_mspi_quad_acquire(const struct display_mspi_quad_config *config,
+				     struct display_mspi_quad_data *data,
+				     enum mspi_io_mode io_mode)
+{
+	int ret;
+
+	(void)k_sem_take(&data->lock, K_FOREVER);
+
+	ret = mspi_device_acquire(config->bus, &config->dev_id, config->sw_multi_periph,
+				  &data->dev_cfg);
+	if (ret < 0) {
+		LOG_ERR("Failed to obtain the MSPI bus: %d", ret);
+		k_sem_give(&data->lock);
+		return ret;
+	}
+
+	if (data->dev_cfg.io_mode != io_mode) {
+		enum mspi_io_mode previous = data->dev_cfg.io_mode;
+
+		data->dev_cfg.io_mode = io_mode;
+		ret = mspi_dev_config(config->bus, &config->dev_id, MSPI_DEVICE_CONFIG_IO_MODE,
+				      &data->dev_cfg);
+		if (ret < 0) {
+			LOG_ERR("Failed to set the IO mode: %d", ret);
+			data->dev_cfg.io_mode = previous;
+			display_mspi_quad_release(config, data);
+			return ret;
+		}
+	}
+
+	return 0;
 }
 
 static int display_mspi_quad_transfer(const struct device *dev, enum mspi_io_mode io_mode,
@@ -67,7 +77,10 @@ static int display_mspi_quad_transfer(const struct device *dev, enum mspi_io_mod
 	};
 	int ret;
 
-	display_mspi_quad_acquire(config, data, io_mode);
+	ret = display_mspi_quad_acquire(config, data, io_mode);
+	if (ret < 0) {
+		return ret;
+	}
 
 	/* Data longer than the controller's limit continues with chip enable held */
 	do {
@@ -126,9 +139,6 @@ int display_mspi_quad_init(const struct device *dev)
 
 	k_sem_init(&data->lock, 1, 1);
 
-	return mspi_dev_config(config->bus, &config->dev_id,
-			       MSPI_DEVICE_CONFIG_IO_MODE | MSPI_DEVICE_CONFIG_CPP |
-				       MSPI_DEVICE_CONFIG_CE_NUM | MSPI_DEVICE_CONFIG_CE_POL |
-				       MSPI_DEVICE_CONFIG_FREQUENCY,
+	return mspi_dev_config(config->bus, &config->dev_id, MSPI_DEVICE_CONFIG_ALL,
 			       &data->dev_cfg);
 }

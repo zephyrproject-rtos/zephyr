@@ -15,15 +15,9 @@ LOG_MODULE_REGISTER(mspi_boot_reset, CONFIG_FLASH_LOG_LEVEL);
 /* Generic 8D-8D-8D to 1S-1S-1S reset for any MSPI flash */
 static int mspi_reset_flash_from_8d8d8d(const struct device *mspi_dev,
 					const struct mspi_dev_id *dev_id,
-					uint32_t reset_recovery_us)
+					struct mspi_dev_cfg *boot_cfg, uint32_t reset_recovery_us)
 {
 	int rc;
-
-	struct mspi_dev_cfg boot_8d_cfg = {
-		.io_mode = MSPI_IO_MODE_OCTAL,
-		.data_rate = MSPI_DATA_RATE_DUAL,
-		.cmd_length = 2,
-	};
 
 	struct mspi_dev_cfg boot_1s_cfg = {
 		.io_mode = MSPI_IO_MODE_SINGLE,
@@ -40,10 +34,10 @@ static int mspi_reset_flash_from_8d8d8d(const struct device *mspi_dev,
 		.cmd_length = 2,
 	};
 
-	rc = mspi_dev_config(mspi_dev, dev_id,
-			     MSPI_DEVICE_CONFIG_IO_MODE | MSPI_DEVICE_CONFIG_CMD_LEN |
-				     MSPI_DEVICE_CONFIG_DATA_RATE,
-			     &boot_8d_cfg);
+	boot_cfg->io_mode = MSPI_IO_MODE_OCTAL;
+	boot_cfg->data_rate = MSPI_DATA_RATE_DUAL;
+	boot_cfg->cmd_length = 2;
+	rc = mspi_dev_config(mspi_dev, dev_id, MSPI_DEVICE_CONFIG_ALL, boot_cfg);
 	if (rc < 0) {
 		LOG_ERR("Failed to configure MSPI for 8D-8D-8D mode: %d", rc);
 		return rc;
@@ -101,13 +95,12 @@ static int mspi_flash_boot_reset_init(void)
 	/* Loop through all children of the MSPI controller and apply 8D-8D-8D reset */
 #define APPLY_RESET_TO_MSPI_CHILD(node_id)                                                         \
 	do {                                                                                       \
-		struct mspi_dev_id dev_id = {                                                      \
-			.dev_idx = DT_REG_ADDR(node_id),                                           \
-		};                                                                                 \
+		const struct mspi_dev_id dev_id = MSPI_DEVICE_ID_DT(node_id);                      \
+		struct mspi_dev_cfg boot_cfg = MSPI_DEVICE_CONFIG_DT(node_id);                     \
 		LOG_INF("Attempting to reset flash from 8D-8D-8D mode for MSPI device at idx %d",  \
 			dev_id.dev_idx);                                                           \
 		uint32_t reset_recovery_us = DT_PROP_OR(node_id, t_reset_recovery, 0) / 1000;      \
-		int ret = mspi_reset_flash_from_8d8d8d(flash_controller, &dev_id,                  \
+		int ret = mspi_reset_flash_from_8d8d8d(flash_controller, &dev_id, &boot_cfg,       \
 						       reset_recovery_us);                         \
 		if (ret < 0) {                                                                     \
 			LOG_WRN("Failed to reset MSPI device at idx %d: %d", dev_id.dev_idx, ret); \

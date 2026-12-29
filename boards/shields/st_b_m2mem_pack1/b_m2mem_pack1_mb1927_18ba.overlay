@@ -5,6 +5,7 @@
 
 #include <freq.h>
 #include <mem.h>
+#include <zephyr/dt-bindings/mspi/mspi.h>
 
 #include "b_m2mem_pack1_common.dtsi"
 
@@ -19,7 +20,7 @@
 		mspi-max-frequency = <DT_FREQ_M(50)>;
 		mspi-io-mode = "MSPI_IO_MODE_OCTAL";
 		mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
-		mspi-hardware-ce-num = <0>;
+		mspi-ce = <0 MSPI_CE_LOW>;
 
 		read-command = <0xec13>;
 		write-command = <0x12ed>;

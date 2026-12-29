@@ -128,17 +128,14 @@ struct qmspi_io_decode {
 /* struct mspi_dev_cfg members we don't need
  * enum mspi_data_rate data_rate  HW is MSPI_DATE_RATE_SINGLE (can't do DDR)
  * enum mspi_endian endian        HW is MSPI_XFER_BIG_ENDIAN only
- * enum mspi_ce_polarity ce_polarity We can change polarity but it requires changing
- *                                   it in device tree for CE pin(s).
- *                                   Driver will not support this.
- *                                   Always is MSPI_CE_ACTIVE_LOW
+ * GPSPI supports only active-low hardware CE0.
  * bool dqs_enable HW does not support DQS operations
  */
 struct mspi_xec_dev_cfg {
 	uint32_t read_cmd;
 	uint32_t write_cmd;
 	uint32_t mem_boundary;
-	uint32_t time_to_break;
+	struct mspi_ce_timing ce_timing;
 	struct qmspi_io_decode iom;
 	uint16_t freq_div;
 	uint16_t rx_dummy;
@@ -146,7 +143,6 @@ struct mspi_xec_dev_cfg {
 	uint8_t cpp;
 	uint8_t cmd_len;
 	uint8_t adr_len;
-	uint8_t ce_num;
 	bool valid;
 };
 
@@ -488,22 +484,8 @@ static uint8_t cpp_to_mode_bits(enum mspi_cpp_mode cpp, uint32_t freq_hz)
 }
 
 /* Per-param save helpers — see the QMSPI driver for the design rationale.
- * GPSPI is single-CE so save_ce_num rejects any ce_num > 0. Freq base for the
- * clock divider is XEC_GPSPI_FREQ_MAX (48 MHz) rather than QMSPI's 96 MHz.
+ * The clock divider uses XEC_GPSPI_FREQ_MAX (48 MHz).
  */
-
-static int save_ce_num(struct mspi_xec_dev_cfg *xdcfg, enum mspi_dev_cfg_mask mask,
-		       const struct mspi_dev_cfg *dev_cfg)
-{
-	if ((mask & MSPI_DEVICE_CONFIG_CE_NUM) == 0) {
-		return 0;
-	}
-	if (dev_cfg->ce_num > 0) {
-		return -ENOTSUP;
-	}
-	xdcfg->ce_num = dev_cfg->ce_num;
-	return 0;
-}
 
 static int save_freq(struct mspi_xec_gp_xdat *xdat, struct mspi_xec_dev_cfg *xdcfg,
 		     enum mspi_dev_cfg_mask mask, const struct mspi_dev_cfg *dev_cfg)
@@ -603,8 +585,17 @@ static void save_scalar_fields(struct mspi_xec_dev_cfg *xdcfg, enum mspi_dev_cfg
 	if ((mask & MSPI_DEVICE_CONFIG_MEM_BOUND) != 0) {
 		xdcfg->mem_boundary = dev_cfg->mem_boundary;
 	}
-	if ((mask & MSPI_DEVICE_CONFIG_BREAK_TIME) != 0) {
-		xdcfg->time_to_break = dev_cfg->time_to_break;
+	if ((mask & MSPI_DEVICE_CONFIG_CE_TIMING) != 0U) {
+		const struct mspi_ce_timing *timing = &dev_cfg->ce_timing;
+
+		/* TODO: Verify the CS timing clock and field encodings before
+		 * programming per-device delays in apply_dev_config().
+		 */
+		if (timing->t_ce_setup || timing->t_ce_hold || timing->t_ce_min_inact ||
+		    timing->t_ce_max_act) {
+			LOG_WRN_ONCE("Requested CE timing is not applied");
+		}
+		xdcfg->ce_timing = *timing;
 	}
 }
 
@@ -624,10 +615,6 @@ static int mspi_mchp_xec_dev_cfg_save(const struct device *ctrl,
 		return -EINVAL;
 	}
 
-	rc = save_ce_num(xdcfg, param_mask, dev_cfg);
-	if (rc != 0) {
-		return rc;
-	}
 	rc = save_freq(xdat, xdcfg, param_mask, dev_cfg);
 	if (rc != 0) {
 		return rc;
@@ -708,7 +695,17 @@ static int api_mspi_mchp_xec_gpspi_dev_cfg(const struct device *ctrl,
 	int rc = 0;
 	bool locked = false;
 
+	if (param_mask == MSPI_DEVICE_CONFIG_NONE &&
+	    (xdat->dev_id == NULL || xdat->dev_id != dev_id)) {
+		return -ESTALE;
+	}
+
 	if (xdat->dev_id != dev_id) {
+		if (param_mask != MSPI_DEVICE_CONFIG_ALL) {
+			LOG_ERR("must configure all parameters for new device");
+			return -EINVAL;
+		}
+
 #ifdef CONFIG_MULTITHREADING
 		rc = k_mutex_lock(&xdat->lock, K_FOREVER);
 #else
@@ -731,15 +728,20 @@ static int api_mspi_mchp_xec_gpspi_dev_cfg(const struct device *ctrl,
 		goto exit_dev_cfg;
 	}
 
-	/* Use current device configuration */
 	if (param_mask == MSPI_DEVICE_CONFIG_NONE) {
-		if (xdat->dev_cfg_ok == false) {
-			rc = -EPERM;
-			goto exit_dev_cfg;
-		}
-		xdat->dev_id = dev_id;
-		apply_dev_config(ctrl);
 		return 0;
+	}
+
+	if (dev_id == NULL) {
+		rc = -EINVAL;
+		goto exit_dev_cfg;
+	}
+
+	if (dev_id->ce.ce_mode != MSPI_CE_MODE_HARDWARE ||
+	    dev_id->ce.ce_polarity != MSPI_CE_ACTIVE_LOW ||
+	    dev_id->ce.ce_num != 0) {
+		rc = -ENOTSUP;
+		goto exit_dev_cfg;
 	}
 
 	rc = mspi_mchp_xec_dev_cfg_save(ctrl, param_mask, cfg);
@@ -768,9 +770,7 @@ exit_dev_cfg:
 }
 
 /* Release the current session. Waits for any in-flight transfer, releases
- * the cfg mutex, and clears dev_id. The cached dev_cfg (dev_cfg_ok flag) is
- * preserved so a follow-up dev_config(dev_id, NONE) still cheaply re-selects
- * the same device.
+ * the cfg mutex, and clears dev_id.
  *
  * Must be called from the same thread that owns the cfg mutex (the thread
  * that did the dev_config on this dev_id). If called from a different thread,

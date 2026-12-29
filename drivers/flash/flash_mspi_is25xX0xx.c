@@ -15,6 +15,7 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/mspi.h>
+#include <zephyr/drivers/mspi/mspi_helper.h>
 #include <zephyr/cache.h>
 #include <zephyr/drivers/flash.h>
 #include "spi_nor.h"
@@ -200,24 +201,21 @@ static int flash_mspi_is25xX0xx_command_read(const struct device *flash, uint8_t
 	return ret;
 }
 
-static void acquire(const struct device *flash)
+static int acquire(const struct device *flash)
 {
 	const struct flash_mspi_is25xX0xx_config *cfg  = flash->config;
 	struct flash_mspi_is25xX0xx_data         *data = flash->data;
+	int                                       ret;
 
 	k_sem_take(&data->lock, K_FOREVER);
 
-	if (cfg->sw_multi_periph) {
-		while (mspi_dev_config(cfg->bus, &cfg->dev_id,
-				       MSPI_DEVICE_CONFIG_ALL, &data->dev_cfg)) {
-			;
-		}
-	} else {
-		while (mspi_dev_config(cfg->bus, &cfg->dev_id,
-				       MSPI_DEVICE_CONFIG_NONE, NULL)) {
-			;
-		}
+	ret = mspi_device_acquire(cfg->bus, &cfg->dev_id, cfg->sw_multi_periph, &data->dev_cfg);
+	if (ret < 0) {
+		LOG_ERR("Failed to obtain the MSPI bus: %d", ret);
+		k_sem_give(&data->lock);
 	}
+
+	return ret;
 }
 
 static void release(const struct device *flash)
@@ -494,7 +492,10 @@ static int flash_mspi_is25xX0xx_read(const struct device *flash, off_t offset, v
 	struct flash_mspi_is25xX0xx_data         *data = flash->data;
 	int                                       ret;
 
-	acquire(flash);
+	ret = acquire(flash);
+	if (ret < 0) {
+		return ret;
+	}
 
 #if CONFIG_FLASH_MSPI_MEMMAP_READ
 	if (cfg->tar_memmap_cfg.enable) {
@@ -502,62 +503,64 @@ static int flash_mspi_is25xX0xx_read(const struct device *flash, off_t offset, v
 				    cfg->tar_memmap_cfg.address_offset + offset;
 
 		memcpy(rdata, (void *)xip_addr, len);
-	} else {
-#endif /* CONFIG_FLASH_MSPI_MEMMAP_READ */
+		release(flash);
 
-#if CONFIG_FLASH_MSPI_HANDLE_CACHE
-		if (!buf_in_nocache((uintptr_t)rdata, len)) {
-			if (len > CONFIG_FLASH_MSPI_RANGE_HANDLE_CACHE_SIZE) {
-				sys_cache_data_flush_all();
-			} else {
-				sys_cache_data_flush_range(rdata, len);
-			}
-		}
-#endif /* CONFIG_FLASH_MSPI_HANDLE_CACHE */
-
-		data->packet.dir              = MSPI_RX;
-		data->packet.cmd              = data->dev_cfg.read_cmd;
-		data->packet.address          = offset;
-		data->packet.data_buf         = rdata;
-		data->packet.num_bytes        = len;
-
-		data->trans.async             = false;
-		data->trans.xfer_mode         = MSPI_DMA;
-		data->trans.tx_dummy          = data->dev_cfg.tx_dummy;
-		data->trans.rx_dummy          = data->dev_cfg.rx_dummy;
-		data->trans.cmd_length        = data->dev_cfg.cmd_length;
-		data->trans.addr_length       = data->dev_cfg.addr_length;
-		data->trans.hold_ce           = false;
-		data->trans.priority          = MSPI_XFER_PRIORITY_MEDIUM;
-		data->trans.packets           = &data->packet;
-		data->trans.num_packet        = 1;
-		data->trans.timeout           = CONFIG_MSPI_COMPLETION_TIMEOUT_TOLERANCE;
-
-		LOG_DBG("Read %d bytes from 0x%08zx", len, (ssize_t)offset);
-
-		ret = mspi_transceive(cfg->bus, &cfg->dev_id,
-				      (const struct mspi_xfer *)&data->trans);
-		if (ret) {
-			LOG_ERR("MSPI read transaction failed with code: %d/%u", ret, __LINE__);
-			return -EIO;
-		}
-
-#if CONFIG_FLASH_MSPI_HANDLE_CACHE
-		if (!buf_in_nocache((uintptr_t)rdata, len)) {
-			if (len > CONFIG_FLASH_MSPI_RANGE_HANDLE_CACHE_SIZE) {
-				sys_cache_data_flush_and_invd_all();
-			} else {
-				sys_cache_data_invd_range(rdata, len);
-			}
-		}
-#endif /* CONFIG_FLASH_MSPI_HANDLE_CACHE */
-#if CONFIG_FLASH_MSPI_MEMMAP_READ
+		return 0;
 	}
 #endif /* CONFIG_FLASH_MSPI_MEMMAP_READ */
 
+#if CONFIG_FLASH_MSPI_HANDLE_CACHE
+	if (!buf_in_nocache((uintptr_t)rdata, len)) {
+		if (len > CONFIG_FLASH_MSPI_RANGE_HANDLE_CACHE_SIZE) {
+			sys_cache_data_flush_all();
+		} else {
+			sys_cache_data_flush_range(rdata, len);
+		}
+	}
+#endif /* CONFIG_FLASH_MSPI_HANDLE_CACHE */
+
+	data->packet.dir              = MSPI_RX;
+	data->packet.cmd              = data->dev_cfg.read_cmd;
+	data->packet.address          = offset;
+	data->packet.data_buf         = rdata;
+	data->packet.num_bytes        = len;
+
+	data->trans.async             = false;
+	data->trans.xfer_mode         = MSPI_DMA;
+	data->trans.tx_dummy          = data->dev_cfg.tx_dummy;
+	data->trans.rx_dummy          = data->dev_cfg.rx_dummy;
+	data->trans.cmd_length        = data->dev_cfg.cmd_length;
+	data->trans.addr_length       = data->dev_cfg.addr_length;
+	data->trans.hold_ce           = false;
+	data->trans.priority          = MSPI_XFER_PRIORITY_MEDIUM;
+	data->trans.packets           = &data->packet;
+	data->trans.num_packet        = 1;
+	data->trans.timeout           = CONFIG_MSPI_COMPLETION_TIMEOUT_TOLERANCE;
+
+	LOG_DBG("Read %d bytes from 0x%08zx", len, (ssize_t)offset);
+
+	ret = mspi_transceive(cfg->bus, &cfg->dev_id,
+			      (const struct mspi_xfer *)&data->trans);
+	if (ret) {
+		LOG_ERR("MSPI read transaction failed with code: %d/%u", ret, __LINE__);
+		release(flash);
+
+		return -EIO;
+	}
+
+#if CONFIG_FLASH_MSPI_HANDLE_CACHE
+	if (!buf_in_nocache((uintptr_t)rdata, len)) {
+		if (len > CONFIG_FLASH_MSPI_RANGE_HANDLE_CACHE_SIZE) {
+			sys_cache_data_flush_and_invd_all();
+		} else {
+			sys_cache_data_invd_range(rdata, len);
+		}
+	}
+#endif /* CONFIG_FLASH_MSPI_HANDLE_CACHE */
+
 	release(flash);
 
-	return ret;
+	return 0;
 }
 
 static int flash_mspi_is25xX0xx_write(const struct device *flash, off_t offset, const void *wdata,
@@ -571,7 +574,10 @@ static int flash_mspi_is25xX0xx_write(const struct device *flash, off_t offset, 
 	size_t size = len;
 #endif
 
-	acquire(flash);
+	ret = acquire(flash);
+	if (ret < 0) {
+		return ret;
+	}
 
 #if CONFIG_FLASH_MSPI_HANDLE_CACHE
 	if (!buf_in_nocache((uintptr_t)src, len)) {
@@ -583,57 +589,56 @@ static int flash_mspi_is25xX0xx_write(const struct device *flash, off_t offset, 
 	}
 #endif
 
-	while (len) {
-		/* If the offset isn't a multiple of the NOR page size, we first need
-		 * to write the remaining part that fits, otherwise the write could
-		 * be wrapped around within the same page
-		 */
-		i = MIN(SPI_NOR_PAGE_SIZE - (offset % SPI_NOR_PAGE_SIZE), len);
+	do {
+		while (len) {
+			/* If the offset isn't a multiple of the NOR page size, we first
+			 * need to write the remaining part that fits, otherwise the
+			 * write could be wrapped around within the same page
+			 */
+			i = MIN(SPI_NOR_PAGE_SIZE - (offset % SPI_NOR_PAGE_SIZE), len);
 
-		ret = flash_mspi_is25xX0xx_enter_command_mode(flash);
-		if (ret) {
-			return ret;
+			ret = flash_mspi_is25xX0xx_enter_command_mode(flash);
+			if (ret) {
+				break;
+			}
+
+			ret = flash_mspi_is25xX0xx_write_enable(flash);
+			if (ret) {
+				break;
+			}
+
+			ret = flash_mspi_is25xX0xx_exit_command_mode(flash);
+			if (ret) {
+				break;
+			}
+
+			ret = flash_mspi_is25xX0xx_page_program(flash, offset, src, i);
+			if (ret) {
+				break;
+			}
+
+			ret = flash_mspi_is25xX0xx_enter_command_mode(flash);
+			if (ret) {
+				break;
+			}
+
+			ret = flash_mspi_is25xX0xx_busy_wait(flash, 3);
+			if (ret) {
+				break;
+			}
+
+			ret = flash_mspi_is25xX0xx_exit_command_mode(flash);
+			if (ret) {
+				break;
+			}
+
+			src    += i;
+			offset += i;
+			len    -= i;
 		}
 
-		ret = flash_mspi_is25xX0xx_write_enable(flash);
-		if (ret) {
-			return ret;
-		}
-
-		ret = flash_mspi_is25xX0xx_exit_command_mode(flash);
-		if (ret) {
-			return ret;
-		}
-
-		ret = flash_mspi_is25xX0xx_page_program(flash, offset, src, i);
-		if (ret) {
-			return ret;
-		}
-
-		ret = flash_mspi_is25xX0xx_enter_command_mode(flash);
-		if (ret) {
-			return ret;
-		}
-
-		ret = flash_mspi_is25xX0xx_busy_wait(flash, 3);
-		if (ret) {
-			return ret;
-		}
-
-		ret = flash_mspi_is25xX0xx_exit_command_mode(flash);
-		if (ret) {
-			return ret;
-		}
-
-		src    += i;
-		offset += i;
-		len    -= i;
-	}
-
-	ret = flash_mspi_is25xX0xx_write_disable(flash);
-	if (ret) {
-		return ret;
-	}
+		ret = flash_mspi_is25xX0xx_write_disable(flash);
+	} while (0);
 
 #if CONFIG_FLASH_MSPI_HANDLE_CACHE && CONFIG_FLASH_MSPI_MEMMAP_READ
 	const struct flash_mspi_is25xX0xx_config *cfg = flash->config;
@@ -657,6 +662,7 @@ static int flash_mspi_is25xX0xx_write(const struct device *flash, off_t offset, 
 	return ret;
 }
 
+/* Erase @p size bytes at @p offset. The caller holds the bus. */
 static int flash_mspi_is25xX0xx_erase(const struct device *flash, off_t offset, size_t size)
 {
 	const struct flash_mspi_is25xX0xx_config *cfg = flash->config;
@@ -665,8 +671,6 @@ static int flash_mspi_is25xX0xx_erase(const struct device *flash, off_t offset, 
 	const size_t num_32k_sectors = size / IS25XX0XX_32KSECTOR_SIZE;
 	const size_t num_blocks      = size / IS25XX0XX_BLOCK_SIZE;
 	int          i;
-
-	acquire(flash);
 
 	if (offset % SPI_NOR_SECTOR_SIZE) {
 		LOG_ERR("Invalid offset");
@@ -678,91 +682,95 @@ static int flash_mspi_is25xX0xx_erase(const struct device *flash, off_t offset, 
 		return -EINVAL;
 	}
 
-	ret = flash_mspi_is25xX0xx_enter_command_mode(flash);
-	if (ret) {
+	ret = acquire(flash);
+	if (ret < 0) {
 		return ret;
 	}
 
-	if ((offset == 0) && (size == cfg->mem_size)) {
-		ret = flash_mspi_is25xX0xx_write_enable(flash);
+	do {
+		ret = flash_mspi_is25xX0xx_enter_command_mode(flash);
 		if (ret) {
-			return ret;
+			break;
 		}
 
-		ret = flash_mspi_is25xX0xx_erase_chip(flash);
-		if (ret) {
-			return ret;
-		}
-
-		ret = flash_mspi_is25xX0xx_busy_wait(flash, 45000);
-		if (ret) {
-			return ret;
-		}
-	} else if ((0 == (offset % IS25XX0XX_BLOCK_SIZE)) &&
-		   (0 == (size % IS25XX0XX_BLOCK_SIZE))) {
-		for (i = 0; i < num_blocks; i++) {
+		if ((offset == 0) && (size == cfg->mem_size)) {
 			ret = flash_mspi_is25xX0xx_write_enable(flash);
 			if (ret) {
-				return ret;
+				break;
 			}
 
-			ret = flash_mspi_is25xX0xx_erase_block(flash, offset);
+			ret = flash_mspi_is25xX0xx_erase_chip(flash);
 			if (ret) {
-				return ret;
+				break;
 			}
 
-			ret = flash_mspi_is25xX0xx_busy_wait(flash, 1000);
+			ret = flash_mspi_is25xX0xx_busy_wait(flash, 45000);
 			if (ret) {
-				return ret;
+				break;
 			}
+		} else if ((0 == (offset % IS25XX0XX_BLOCK_SIZE)) &&
+			   (0 == (size % IS25XX0XX_BLOCK_SIZE))) {
+			for (i = 0; i < num_blocks; i++) {
+				ret = flash_mspi_is25xX0xx_write_enable(flash);
+				if (ret) {
+					break;
+				}
 
-			offset += IS25XX0XX_BLOCK_SIZE;
+				ret = flash_mspi_is25xX0xx_erase_block(flash, offset);
+				if (ret) {
+					break;
+				}
+
+				ret = flash_mspi_is25xX0xx_busy_wait(flash, 1000);
+				if (ret) {
+					break;
+				}
+
+				offset += IS25XX0XX_BLOCK_SIZE;
+			}
+		} else if ((0 == (offset % IS25XX0XX_32KSECTOR_SIZE)) &&
+			   (0 == (size % IS25XX0XX_32KSECTOR_SIZE))) {
+			for (i = 0; i < num_32k_sectors; i++) {
+				ret = flash_mspi_is25xX0xx_write_enable(flash);
+				if (ret) {
+					break;
+				}
+
+				ret = flash_mspi_is25xX0xx_erase_32k_sector(flash, offset);
+				if (ret) {
+					break;
+				}
+
+				ret = flash_mspi_is25xX0xx_busy_wait(flash, 1000);
+				if (ret) {
+					break;
+				}
+
+				offset += IS25XX0XX_32KSECTOR_SIZE;
+			}
+		} else {
+			for (i = 0; i < num_sectors; i++) {
+				ret = flash_mspi_is25xX0xx_write_enable(flash);
+				if (ret) {
+					break;
+				}
+
+				ret = flash_mspi_is25xX0xx_erase_sector(flash, offset);
+				if (ret) {
+					break;
+				}
+
+				ret = flash_mspi_is25xX0xx_busy_wait(flash, 400);
+				if (ret) {
+					break;
+				}
+
+				offset += SPI_NOR_SECTOR_SIZE;
+			}
 		}
-	} else if ((0 == (offset % IS25XX0XX_32KSECTOR_SIZE)) &&
-		   (0 == (size % IS25XX0XX_32KSECTOR_SIZE))) {
-		for (i = 0; i < num_32k_sectors; i++) {
-			ret = flash_mspi_is25xX0xx_write_enable(flash);
-			if (ret) {
-				return ret;
-			}
 
-			ret = flash_mspi_is25xX0xx_erase_32k_sector(flash, offset);
-			if (ret) {
-				return ret;
-			}
-
-			ret = flash_mspi_is25xX0xx_busy_wait(flash, 1000);
-			if (ret) {
-				return ret;
-			}
-
-			offset += IS25XX0XX_32KSECTOR_SIZE;
-		}
-	} else {
-		for (i = 0; i < num_sectors; i++) {
-			ret = flash_mspi_is25xX0xx_write_enable(flash);
-			if (ret) {
-				return ret;
-			}
-
-			ret = flash_mspi_is25xX0xx_erase_sector(flash, offset);
-			if (ret) {
-				return ret;
-			}
-
-			ret = flash_mspi_is25xX0xx_busy_wait(flash, 400);
-			if (ret) {
-				return ret;
-			}
-
-			offset += SPI_NOR_SECTOR_SIZE;
-		}
-	}
-
-	ret = flash_mspi_is25xX0xx_exit_command_mode(flash);
-	if (ret) {
-		return ret;
-	}
+		ret = flash_mspi_is25xX0xx_exit_command_mode(flash);
+	} while (0);
 
 	release(flash);
 
@@ -918,7 +926,10 @@ static int flash_mspi_is25xX0xx_read_sfdp(const struct device *flash, off_t addr
 	struct flash_mspi_is25xX0xx_data         *data = flash->data;
 	int                                       ret;
 
-	acquire(flash);
+	ret = acquire(flash);
+	if (ret < 0) {
+		return ret;
+	}
 
 	data->packet.dir              = MSPI_RX;
 	data->packet.cmd              = 0x5A;
@@ -974,13 +985,11 @@ static DEVICE_API(flash, flash_mspi_is25xX0xx_api) = {
 
 #define MSPI_DEVICE_CONFIG_SERIAL(n)                                                              \
 	{                                                                                         \
-		.ce_num             = DT_INST_PROP(n, mspi_hardware_ce_num),                      \
 		.freq               = 12000000,                                                   \
 		.io_mode            = MSPI_IO_MODE_SINGLE,                                        \
 		.data_rate          = MSPI_DATA_RATE_SINGLE,                                      \
 		.cpp                = MSPI_CPP_MODE_0,                                            \
 		.endian             = MSPI_XFER_LITTLE_ENDIAN,                                    \
-		.ce_polarity        = MSPI_CE_ACTIVE_LOW,                                         \
 		.dqs_enable         = false,                                                      \
 		.rx_dummy           = 8,                                                          \
 		.tx_dummy           = 0,                                                          \
@@ -989,7 +998,7 @@ static DEVICE_API(flash, flash_mspi_is25xX0xx_api) = {
 		.cmd_length         = 1,                                                          \
 		.addr_length        = 3,                                                          \
 		.mem_boundary       = 0,                                                          \
-		.time_to_break      = 0,                                                          \
+		.ce_timing          = MSPI_DEVICE_CE_TIMING_DT_INST(n),                           \
 	}
 
 #define MSPI_TIMING_CONFIG(n)                                                                     \

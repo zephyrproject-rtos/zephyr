@@ -6,6 +6,7 @@
 
 #include <freq.h>
 #include <mem.h>
+#include <zephyr/dt-bindings/mspi/mspi.h>
 
 / {
 	aliases {
@@ -32,11 +33,12 @@
 			    00 00 00 00 04 bd d5 5c 00 00 00 00 11 10 00 00
 			    00 00 00 00 00 00 00 00 00 00 00 00 ff ff ff ff];
 		mspi-max-frequency = <DT_FREQ_M(50)>;
+		/* M95P32-I/E requires 5 ns setup and hold and 50 ns between transactions. */
 		mspi-io-mode = "MSPI_IO_MODE_SINGLE";
 		read-io-mode = "MSPI_IO_MODE_QUAD_1_1_4";
 		write-io-mode = "MSPI_IO_MODE_SINGLE";
 		mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
-		mspi-hardware-ce-num = <0>;
+		mspi-ce = <0 MSPI_CE_LOW>;
 		read-command = <0x6b>; /* FQREAD: 1-1-4 quad-output fast read */
 		write-command = <0x0a>; /* PGPR: single-line page program */
 		command-length = "INSTR_1_BYTE";

@@ -5,6 +5,7 @@
 
 #include <freq.h>
 #include <mem.h>
+#include <zephyr/dt-bindings/mspi/mspi.h>
 
 #include "b_m2mem_pack1_common.dtsi"
 
@@ -17,9 +18,13 @@
 		size = <DT_SIZE_M(512)>; /* 512 Mbits */
 
 		mspi-max-frequency = <DT_FREQ_M(50)>;
+		/* MX25LM51245G requires 4.5 ns setup and 3 ns hold. CE high time is
+		 * 10 ns between reads and 40 ns from write, erase or program
+		 * to status read.
+		 */
 		mspi-io-mode = "MSPI_IO_MODE_OCTAL";
 		mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
-		mspi-hardware-ce-num = <0>;
+		mspi-ce = <0 MSPI_CE_LOW>;
 
 		read-command = <0xec13>;
 		write-command = <0x12ed>;

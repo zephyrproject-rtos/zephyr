@@ -53,8 +53,8 @@ static bool in_octal_io(const struct device *dev)
 {
 	struct flash_mspi_nor_data *dev_data = dev->data;
 
-	return dev_data->last_applied_cfg &&
-		dev_data->last_applied_cfg->io_mode == MSPI_IO_MODE_OCTAL;
+	return dev_data->applied_cfg_valid &&
+		dev_data->applied_cfg.io_mode == MSPI_IO_MODE_OCTAL;
 }
 
 
@@ -62,8 +62,88 @@ static bool in_ddr(const struct device *dev)
 {
 	struct flash_mspi_nor_data *dev_data = dev->data;
 
-	return dev_data->last_applied_cfg &&
-	       dev_data->last_applied_cfg->data_rate == MSPI_DATA_RATE_DUAL;
+	return dev_data->applied_cfg_valid &&
+	       dev_data->applied_cfg.data_rate == MSPI_DATA_RATE_DUAL;
+}
+
+/*
+ * Merge the fields selected by @p mask from @p cfg into @p applied, so @p
+ * applied always describes the complete configuration the controller holds.
+ * MSPI_DEVICE_CONFIG_ALL replaces it outright.
+ */
+static void merge_dev_cfg(struct mspi_dev_cfg *applied, enum mspi_dev_cfg_mask mask,
+			  const struct mspi_dev_cfg *cfg)
+{
+	if (mask == MSPI_DEVICE_CONFIG_ALL) {
+		*applied = *cfg;
+		return;
+	}
+
+	if (mask & MSPI_DEVICE_CONFIG_FREQUENCY) {
+		applied->freq = cfg->freq;
+	}
+	if (mask & MSPI_DEVICE_CONFIG_IO_MODE) {
+		applied->io_mode = cfg->io_mode;
+	}
+	if (mask & MSPI_DEVICE_CONFIG_DATA_RATE) {
+		applied->data_rate = cfg->data_rate;
+	}
+	if (mask & MSPI_DEVICE_CONFIG_CPP) {
+		applied->cpp = cfg->cpp;
+	}
+	if (mask & MSPI_DEVICE_CONFIG_ENDIAN) {
+		applied->endian = cfg->endian;
+	}
+	if (mask & MSPI_DEVICE_CONFIG_CE_TIMING) {
+		applied->ce_timing = cfg->ce_timing;
+	}
+	if (mask & MSPI_DEVICE_CONFIG_DQS) {
+		applied->dqs_enable = cfg->dqs_enable;
+	}
+	if (mask & MSPI_DEVICE_CONFIG_RX_DUMMY) {
+		applied->rx_dummy = cfg->rx_dummy;
+	}
+	if (mask & MSPI_DEVICE_CONFIG_TX_DUMMY) {
+		applied->tx_dummy = cfg->tx_dummy;
+	}
+	if (mask & MSPI_DEVICE_CONFIG_READ_CMD) {
+		applied->read_cmd = cfg->read_cmd;
+	}
+	if (mask & MSPI_DEVICE_CONFIG_WRITE_CMD) {
+		applied->write_cmd = cfg->write_cmd;
+	}
+	if (mask & MSPI_DEVICE_CONFIG_CMD_LEN) {
+		applied->cmd_length = cfg->cmd_length;
+	}
+	if (mask & MSPI_DEVICE_CONFIG_ADDR_LEN) {
+		applied->addr_length = cfg->addr_length;
+	}
+	if (mask & MSPI_DEVICE_CONFIG_MEM_BOUND) {
+		applied->mem_boundary = cfg->mem_boundary;
+	}
+}
+
+/*
+ * Program @p cfg into the controller and record the resulting complete
+ * configuration. All configuration changes go through here so the recorded
+ * state never drifts from the hardware.
+ */
+static int apply_dev_cfg(const struct device *dev, enum mspi_dev_cfg_mask mask,
+			 const struct mspi_dev_cfg *cfg)
+{
+	const struct flash_mspi_nor_config *dev_config = dev->config;
+	struct flash_mspi_nor_data *dev_data = dev->data;
+	int rc;
+
+	rc = mspi_dev_config(dev_config->bus, &dev_config->mspi_id, mask, cfg);
+	if (rc < 0) {
+		return rc;
+	}
+
+	merge_dev_cfg(&dev_data->applied_cfg, mask, cfg);
+	dev_data->applied_cfg_valid = true;
+
+	return 0;
 }
 
 static bool is_quad_enable_needed(const struct mspi_dev_cfg *cfg)
@@ -154,14 +234,15 @@ static int perform_xfer(const struct device *dev, uint8_t cmd)
 		}
 	}
 
-	if (cfg && cfg != dev_data->last_applied_cfg) {
-		rc = mspi_dev_config(dev_config->bus, &dev_config->mspi_id,
+	if (cfg && (!dev_data->applied_cfg_valid ||
+		    cfg->io_mode != dev_data->applied_cfg.io_mode ||
+		    cfg->freq != dev_data->applied_cfg.freq)) {
+		rc = apply_dev_cfg(dev,
 			MSPI_DEVICE_CONFIG_IO_MODE | MSPI_DEVICE_CONFIG_FREQUENCY, cfg);
 		if (rc < 0) {
 			LOG_ERR("%s: dev_config() failed: %d", __func__, rc);
 			return rc;
 		}
-		dev_data->last_applied_cfg = cfg;
 	}
 
 	rc = mspi_transceive(dev_config->bus, &dev_config->mspi_id,
@@ -299,26 +380,27 @@ static int _acquire(const struct device *dev)
 	if (rc < 0) {
 		LOG_ERR_PM_DEVICE_RUNTIME_GET(dev_config->bus, rc);
 	} else {
-		enum mspi_dev_cfg_mask mask;
-
 		if (dev_config->multiperipheral_bus) {
-			mask = NON_XIP_DEV_CFG_MASK;
+			/*
+			 * Another device may have used the bus since the last
+			 * release, so the controller must be given the complete
+			 * configuration. Replay the merged state so a
+			 * configuration derived at run time, such as the one
+			 * used for memory-mapped access, is restored rather
+			 * than overwritten.
+			 */
+			rc = apply_dev_cfg(dev, MSPI_DEVICE_CONFIG_ALL,
+					   dev_data->applied_cfg_valid
+						   ? &dev_data->applied_cfg
+						   : &dev_config->mspi_nor_cfg);
 		} else {
-			mask = MSPI_DEVICE_CONFIG_NONE;
+			rc = mspi_dev_config(dev_config->bus, &dev_config->mspi_id,
+					     MSPI_DEVICE_CONFIG_NONE, NULL);
 		}
 
-		/* This acquires the MSPI controller and reconfigures it
-		 * if needed for the flash device.
-		 */
-		rc = mspi_dev_config(dev_config->bus, &dev_config->mspi_id,
-				     mask, &dev_config->mspi_nor_cfg);
 		if (rc < 0) {
 			LOG_ERR("mspi_dev_config() failed: %d", rc);
 		} else {
-			if (dev_config->multiperipheral_bus) {
-				dev_data->last_applied_cfg = &dev_config->mspi_nor_cfg;
-			}
-
 			return 0;
 		}
 
@@ -1211,13 +1293,10 @@ static int switch_to_target_io_mode(const struct device *dev)
 		}
 	}
 
-	rc = mspi_dev_config(dev_config->bus, &dev_config->mspi_id,
-			       NON_XIP_DEV_CFG_MASK,
-			       &dev_config->mspi_nor_cfg);
+	rc = apply_dev_cfg(dev, NON_XIP_DEV_CFG_MASK, &dev_config->mspi_nor_cfg);
 	if (rc < 0) {
 		return rc;
 	}
-	dev_data->last_applied_cfg = &dev_config->mspi_nor_cfg;
 
 	return 0;
 }
@@ -1768,35 +1847,30 @@ static int soft_reset_66_99(const struct device *dev)
 static int soft_reset(const struct device *dev)
 {
 	const struct flash_mspi_nor_config *dev_config = dev->config;
-	struct flash_mspi_nor_data *dev_data = dev->data;
 	int rc;
 
 	/* If the flash may expect commands sent in multi-line mode,
 	 * send additionally the reset sequence this way.
 	 */
 	if (dev_config->multi_io_cmd) {
-		rc = mspi_dev_config(dev_config->bus, &dev_config->mspi_id,
-				     MSPI_DEVICE_CONFIG_IO_MODE,
-				     &dev_config->mspi_nor_cfg);
+		rc = apply_dev_cfg(dev, MSPI_DEVICE_CONFIG_IO_MODE,
+				   &dev_config->mspi_nor_cfg);
 		if (rc < 0) {
 			LOG_ERR("%s: dev_config() failed: %d", __func__, rc);
 			return rc;
 		}
-		dev_data->last_applied_cfg = &dev_config->mspi_nor_cfg;
 
 		rc = soft_reset_66_99(dev);
 		if (rc < 0) {
 			return rc;
 		}
 
-		rc = mspi_dev_config(dev_config->bus, &dev_config->mspi_id,
-				     MSPI_DEVICE_CONFIG_IO_MODE,
-				     &dev_config->mspi_control_cfg);
+		rc = apply_dev_cfg(dev, MSPI_DEVICE_CONFIG_IO_MODE,
+				   &dev_config->mspi_control_cfg);
 		if (rc < 0) {
 			LOG_ERR("%s: dev_config() failed: %d", __func__, rc);
 			return rc;
 		}
-		dev_data->last_applied_cfg = &dev_config->mspi_control_cfg;
 	}
 
 	rc = soft_reset_66_99(dev);
@@ -1821,9 +1895,8 @@ static int flash_chip_init(const struct device *dev)
 	/* Do initial checks at max 50MHz required to be supported by JEDEC */
 	memcpy(&mspi_nor_init_cfg, &dev_config->mspi_control_cfg, sizeof(mspi_nor_init_cfg));
 	mspi_nor_init_cfg.freq = MIN(dev_config->mspi_control_cfg.freq, MHZ(50));
-	rc = mspi_dev_config(dev_config->bus, &dev_config->mspi_id,
-			     NON_XIP_DEV_CFG_MASK,
-			     &mspi_nor_init_cfg);
+	/* The first call must supply the complete settings. */
+	rc = apply_dev_cfg(dev, MSPI_DEVICE_CONFIG_ALL, &mspi_nor_init_cfg);
 	if (rc < 0) {
 		LOG_ERR("%s: dev_config() failed: %d", __func__, rc);
 		return rc;
@@ -1996,12 +2069,19 @@ static int flash_chip_init(const struct device *dev)
 #if defined(CONFIG_MSPI_MEMMAP)
 	/* Enable XIP access for this chip if specified so in DT. */
 	if (dev_config->memmap_cfg.enable) {
-		struct mspi_dev_cfg mspi_cfg = {
-			.io_mode = dev_config->read_io_mode,
-			.addr_length = dev_data->cmd_info.uses_4byte_addr
-				     ? 4 : 3,
-			.rx_dummy = get_rx_dummy(dev),
-		};
+		struct mspi_dev_cfg mspi_cfg;
+
+		/*
+		 * Start from the devicetree configuration so the fields that
+		 * memory-mapped access does not derive at run time keep their
+		 * configured values, then apply the discovered command shape.
+		 * The result is a complete configuration, which apply_dev_cfg()
+		 * records as the state to restore when the bus is reacquired.
+		 */
+		mspi_cfg = dev_config->mspi_nor_cfg;
+		mspi_cfg.io_mode = dev_config->read_io_mode;
+		mspi_cfg.addr_length = dev_data->cmd_info.uses_4byte_addr ? 4 : 3;
+		mspi_cfg.rx_dummy = get_rx_dummy(dev);
 
 		if (dev_data->cmd_info.cmd_extension != CMD_EXTENSION_NONE) {
 			mspi_cfg.cmd_length = 2;
@@ -2015,8 +2095,7 @@ static int flash_chip_init(const struct device *dev)
 			mspi_cfg.write_cmd = dev_data->cmd_info.pp_cmd;
 		}
 
-		rc = mspi_dev_config(dev_config->bus, &dev_config->mspi_id,
-				     XIP_DEV_CFG_MASK, &mspi_cfg);
+		rc = apply_dev_cfg(dev, MSPI_DEVICE_CONFIG_ALL, &mspi_cfg);
 		if (rc < 0) {
 			LOG_ERR("Failed to configure controller for XIP: %d",
 				rc);
@@ -2141,16 +2220,29 @@ static DEVICE_API(flash, drv_api) = {
 
 #define FLASH_MSPI_MAX_FREQ(inst) DT_INST_PROP(inst, mspi_max_frequency)
 
-#define FLASH_CONTROL_CMD_CONFIG(inst)					\
-{									\
-	.ce_num = DT_INST_PROP_OR(inst, mspi_hardware_ce_num, 0),	\
-	.freq = FLASH_MSPI_MAX_FREQ(inst),				\
-	.io_mode = MSPI_IO_MODE_SINGLE,					\
-	.data_rate = MSPI_DATA_RATE_SINGLE,				\
-	.cpp = MSPI_CPP_MODE_0,						\
-	.endian = DT_INST_ENUM_IDX_OR(inst, mspi_endian, MSPI_XFER_BIG_ENDIAN),	\
-	.ce_polarity = MSPI_CE_ACTIVE_LOW,				\
-	.dqs_enable = false,						\
+/*
+ * Two distinct configurations share this one initializer:
+ *
+ * - Initialization: applied once with MSPI_DEVICE_CONFIG_ALL to select CE and
+ *   establish the JEDEC default state. Every field matters here, including
+ *   cmd_length = 1, because a JEDEC init command is a single opcode byte with
+ *   no address or dummy phase. The zero fields are correct JEDEC values.
+ *
+ * - Runtime control commands: only io_mode and freq are consumed, through a
+ *   partial MSPI_DEVICE_CONFIG_IO_MODE | MSPI_DEVICE_CONFIG_FREQUENCY update in
+ *   perform_xfer(). data_rate and cmd_length are inert on that path because
+ *   perform_xfer() sets the command length and opcode per transfer.
+ *
+ */
+#define FLASH_CONTROL_CMD_CONFIG(inst)						\
+{										\
+	.freq = FLASH_MSPI_MAX_FREQ(inst),					\
+	.io_mode = MSPI_IO_MODE_SINGLE,						\
+	.data_rate = MSPI_DATA_RATE_SINGLE,					\
+	.cpp = MSPI_CPP_MODE_0,							\
+	.endian = DT_INST_ENUM_IDX_OR(inst, mspi_endian, MSPI_XFER_BIG_ENDIAN), \
+	.cmd_length = 1,							\
+	.dqs_enable = false,							\
 }
 
 #define FLASH_QUIRKS(inst) FLASH_MSPI_QUIRKS_GET(DT_DRV_INST(inst))

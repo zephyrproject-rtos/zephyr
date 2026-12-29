@@ -10,6 +10,7 @@
 #include "arduino_r3_connector.dtsi"
 #include "stmod_connector.dtsi"
 #include <zephyr/dt-bindings/input/input-event-codes.h>
+#include <zephyr/dt-bindings/mspi/mspi.h>
 
 /*
  * WARNING:
@@ -400,7 +401,7 @@ st_cam_i2c: &i2c1 {
 		mspi-max-frequency = <DT_FREQ_M(50)>;
 		mspi-io-mode = "MSPI_IO_MODE_OCTAL";
 		mspi-data-rate = "MSPI_DATA_RATE_S_D_D";
-		mspi-hardware-ce-num = <0>;
+		mspi-ce = <0 MSPI_CE_LOW>;
 		read-command = <0x20>;
 		write-command = <0xa0>;
 		command-length = "INSTR_1_BYTE";
@@ -409,7 +410,13 @@ st_cam_i2c: &i2c1 {
 		tx-dummy = <5>;
 		memmap-config = <1 0 DT_SIZE_M(64) 0>;
 		aps-version = "APS6408L";
-		ce-break-config = <1024 4>;
+		memory-boundary = <1024>;
+		mspi-ce-timing = <0 0 0 4>;
+		/* APS256XXN-OBR-BG at 200 MHz requires 2 ns setup and hold, tCSP2 of
+		 * 1.5 ns, tCPH of 24 ns and at least three active clocks. The 4 us
+		 * limit excludes HalfSleep exit. OBRX-BG requires 1 us at extended
+		 * temperatures.
+		 */
 		st,timing-config = <1>;
 		st,mem-type = "apmem";
 
@@ -448,7 +455,7 @@ st_cam_i2c: &i2c1 {
 		mspi-max-frequency = <DT_FREQ_M(50)>;
 		mspi-io-mode = "MSPI_IO_MODE_OCTAL";
 		mspi-data-rate = "MSPI_DATA_RATE_DUAL";
-		mspi-hardware-ce-num = <0>;
+		mspi-ce = <0 MSPI_CE_LOW>;
 		command-length = "INSTR_2_BYTE";
 
 		/*
