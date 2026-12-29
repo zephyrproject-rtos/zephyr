@@ -947,6 +947,71 @@ Modem
   :c:macro:`MODEM_CELLULAR_COMMON_BAUDRATE_CHAT_SCRIPT` to define the standard baudrate script.
   (:github:`122583`)
 
+MSPI
+====
+
+* Keep each device's ``reg``. For hardware CE, replace ``mspi-hardware-ce-num``
+  and ``mspi-ce-polarity`` with ``mspi-ce = <0 MSPI_CE_LOW>;``, adjusting the
+  output number and polarity for the device. Include
+  ``<zephyr/dt-bindings/mspi/mspi.h>`` for the polarity constants.
+  ``mspi-hardware-ce-num`` and ``mspi-ce-polarity`` have been removed from the
+  device binding and are no longer read. DesignWare continues to select
+  hardware outputs by ``reg``.
+* MSPI polarity now matches GPIO polarity. Active low is 1 and active high
+  is 0. Replace raw polarity values with the named constants. A zero-initialized
+  C device ID selects active-high CE0. Set ``.ce.ce_polarity = MSPI_CE_ACTIVE_LOW``
+  explicitly for active-low hardware, or use :c:macro:`MSPI_DEVICE_ID_DT`.
+  The devicetree default remains active low.
+* For software CE, put ``ce-gpio`` on the device or keep its existing entry
+  in the controller's ``ce-gpios`` array. The device property takes precedence.
+  Remove any inherited ``mspi-ce`` in GPIO overlays, including on DesignWare.
+  ``mspi-ce`` requests hardware CE even when a GPIO is present.
+* Controller ``ce-gpios`` is optional unless the controller binding requires
+  it and may be deprecated in the future. On Ambiq, keep the GPIO in this
+  array for identity checks and specify the hardware output on the device.
+  See :ref:`mspi-ce-selection`.
+* :c:macro:`MSPI_DEVICE_ID_DT` initializes the CE selection in
+  :c:struct:`mspi_dev_id`. In manual device IDs, use
+  ``.ce = MSPI_DEVICE_CE_DT(node_id)`` and keep ``.dev_idx`` equal to ``reg``.
+  Move the former GPIO in ``.ce`` to ``.ce.ce_gpio`` and set ``.ce.ce_mode``.
+  Hardware CE can retain a GPIO identity alongside the output and polarity.
+* Move ``.ce_num`` and ``.ce_polarity`` from :c:struct:`mspi_dev_cfg` to
+  ``.ce.ce_num`` and ``.ce.ce_polarity`` in the device ID. Remove
+  ``MSPI_DEVICE_CONFIG_CE_NUM`` and ``MSPI_DEVICE_CONFIG_CE_POL`` from the mask.
+  Keep the device ID and CE selection fixed for the lifetime of the device.
+  To switch devices, release the bus and call :c:func:`mspi_dev_config` with
+  the other device's ID, :c:enumerator:`MSPI_DEVICE_CONFIG_ALL` and its
+  complete settings. A partial mask is valid only if CE stays the same.
+* In the peripheral driver, serialize access to the device from
+  :c:func:`mspi_dev_config` through :c:func:`mspi_get_channel_status`.
+  When ``software-multiperipheral`` is enabled, use
+  :c:enumerator:`MSPI_DEVICE_CONFIG_ALL` on every acquisition. Otherwise,
+  pass :c:enumerator:`MSPI_DEVICE_CONFIG_NONE` with the same static device ID
+  used to acquire the bus. Do not retry on ``-ESTALE``: a controller returns it
+  only when the caller is not holding the bus, which is a caller error. Direct
+  callers have the same responsibilities.
+  See :ref:`mspi-bus-ownership`.
+* ``struct mspi_ce_control``, ``mspi_xfer.ce_sw_ctrl``, ``MSPI_CE_CONTROL_INIT``
+  and ``MSPI_CE_CONTROL_INIT_INST`` have been removed. Move the GPIO to
+  ``dev_id->ce.ce_gpio`` and set ``dev_id->ce.ce_mode`` to :c:enumerator:`MSPI_CE_MODE_GPIO`.
+  For a former delay of ``d`` microseconds, set both ``ce_timing.t_ce_setup``
+  and ``ce_timing.t_ce_hold`` to ``d * 1000000ULL`` picoseconds. For runtime delays
+  of 4295 microseconds or more, enable :kconfig:option:`CONFIG_MSPI_CE_TIMING_64BIT`
+  unless devicetree already widens both fields. Apply the selection and timing
+  together with :c:func:`mspi_dev_config`. Keep ``hold_ce`` in :c:struct:`mspi_xfer`.
+* Replace ``struct mspi_dev_cfg.time_to_break`` with ``ce_timing.t_ce_max_act`` in microseconds.
+  Use :c:enumerator:`MSPI_DEVICE_CONFIG_CE_TIMING` in place of ``MSPI_DEVICE_CONFIG_BREAK_TIME``.
+  Use picoseconds for setup, hold and minimum inactive times in both CE modes.
+  :c:enumerator:`MSPI_DEVICE_CONFIG_CE_TIMING` updates timing for the
+  selected device. Switching CE requires :c:enumerator:`MSPI_DEVICE_CONFIG_ALL`.
+* Replace ``ce-break-config = <1024 4>;`` with ``memory-boundary = <1024>;`` and
+  ``mspi-ce-timing = <0 0 0 4>;``. The first three values are minimum setup,
+  hold and inactive times in picoseconds. The last value is the maximum active
+  time in microseconds. For ``ce-break-config = <0 0>;``, omit both properties
+  if they are optional and have no nonzero defaults or other timing requirements.
+  Otherwise, use zero for each unused constraint where the binding permits it.
+  Overlays replace all four values together. See :ref:`mspi-ce-timing`.
+
 NXP
 ===
 

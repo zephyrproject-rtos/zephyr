@@ -48,24 +48,32 @@ properties:
   software-multiperipheral:
     type: boolean
     description: |
-      Indicate whether the controller driver enables support for
-      software managed multi peripheral feature.
-      At the minimum, the controller driver should use it to allow
-      or disallow calling mspi_dev_config with MSPI_DEVICE_CONFIG_NONE.
+      Declares that the controller can switch between peripherals in software
+      in mspi_dev_config(). Set this in the controller node when the driver
+      implements the switch.
+
+      When enabled, each peripheral driver supplies its complete settings with
+      MSPI_DEVICE_CONFIG_ALL whenever it acquires the bus. When disabled, the
+      peripheral driver acquires with MSPI_DEVICE_CONFIG_NONE, which fails with
+      -ESTALE if another device has used the bus since the last release.
+      Changing CE always requires MSPI_DEVICE_CONFIG_ALL.
 
   ce-gpios:
     type: phandle-array
     description: |
-      An array of chip select GPIOs to use. Each element
-      in the array specifies a GPIO. The index in the array
-      corresponds to the child node that the CE gpio controls.
+      Optional chip enable GPIOs indexed by the child device's reg value.
+      This property may be deprecated in the future. Prefer ce-gpio on the
+      device. A device without ce-gpio inherits its entry from this array.
+
+      Some controller bindings, including Ambiq, still require this array
+      for device identification even when hardware drives CE. In that case
+      specify the GPIO here once and omit ce-gpio on the device.
 
       Example:
 
-        mspi@... {
+        mspi@abcd0000 {
                 ce-gpios = <&gpio0 23 GPIO_ACTIVE_LOW>,
-                              <&gpio1 10 GPIO_ACTIVE_LOW>,
-                              ...;
+                           <&gpio1 10 GPIO_ACTIVE_LOW>;
 
                 mspi-device@0 {
                         reg = <0>;
@@ -77,21 +85,6 @@ properties:
                 };
                 ...
         };
-
-      The child node "mspi-device@0" specifies a mspi device with
-      chip select controller gpio0, pin 23, and devicetree
-      GPIO flags GPIO_ACTIVE_LOW. Similarly, "mspi-device@1" has CE GPIO
-      controller gpio1, pin 10, and flags GPIO_ACTIVE_LOW. Additional
-      devices can be configured in the same way.
-
-      If unsure about the flags cell, GPIO_ACTIVE_LOW is generally a safe
-      choice for a typical "CEn" pin. GPIO_ACTIVE_HIGH may be used if
-      intervening hardware inverts the signal to the peripheral device or
-      the line itself is active high.
-
-      Regardless of whether the CE pin may need software control or MSPI
-      controller has dedicated CE pin, this field should be defined to
-      help manage multiple devices on the same MSPI controller.
 
   packet-data-limit:
     type: int

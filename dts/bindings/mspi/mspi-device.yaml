@@ -52,12 +52,28 @@ properties:
       In device tree, it is normally the target data rate
       after initialization.
 
-  mspi-hardware-ce-num:
-    type: int
+  ce-gpio:
+    type: phandle-array
+    specifier-space: gpio
+    min-len: 1
+    max-len: 1
     description: |
-      MSPI hardware CE number.
-      MSPI controller may natively support multiple peripheral devices
-      on the same MSPI instance by assigning designated CE numbers.
+      GPIO associated with this device's chip enable (CE). This overrides the
+      controller's ce-gpios entry indexed by reg. If mspi-ce is not present,
+      software drives this GPIO using its flags. With a hardware CE selection,
+      the GPIO identifies the pin.
+
+  mspi-ce:
+    type: array
+    min-len: 2
+    max-len: 2
+    description: |
+      Request hardware chip enable, even if a CE GPIO is specified. The first
+      cell is the hardware CE output number. The second is the active level,
+      MSPI_CE_LOW (1) or MSPI_CE_HIGH (0) from zephyr/dt-bindings/mspi/mspi.h.
+      These use the same polarity values as GPIO_ACTIVE_LOW and GPIO_ACTIVE_HIGH.
+      Only the active level belongs in this cell. Put other GPIO flags in ce-gpio.
+      Controllers that route CE by reg retain that routing.
 
   mspi-cpp-mode:
     type: string
@@ -80,14 +96,6 @@ properties:
       - "MSPI_BIG_ENDIAN"
     description: |
       MSPI transfer MSB or LSB first.
-
-  mspi-ce-polarity:
-    type: string
-    enum:
-      - "MSPI_CE_ACTIVE_LOW"
-      - "MSPI_CE_ACTIVE_HIGH"
-    description: |
-      MSPI CE polarity. In most cases, it is active low.
 
   mspi-dqs-enable:
     type: boolean
@@ -193,20 +201,30 @@ properties:
         .size           = 0;
       >
 
-  ce-break-config:
-    type: array
+  memory-boundary:
+    type: int
     description: |
-      Array of parameters to configure the auto CE break feature.
-      mem_boundary: Memory boundary in bytes of a device that a transfer
-                    shouldn't cross.
-      time_to_break: The maximum time of a transfer shouldn't exceed for
-                     a device in micro seconds(us).
+      Memory boundary in bytes that a transfer must not cross. Zero disables
+      boundary-based splitting.
 
-      This is typically used with devices that has memory boundaries or
-      requires periodic internal refresh. e.g. psram
+  mspi-ce-timing:
+    type: array
+    min: 0
+    min-len: 4
+    max-len: 7
+    description: |
+      Chip enable timing for both hardware and GPIO CE. The first four
+      cells specify the following constraints in order.
 
-      default =
-      <
-        .mem_boundary    = 0;
-        .time_to_break   = 0;
-      >
+      - Minimum setup time from CE assertion to the first clock edge, in ps.
+      - Minimum hold time from the last clock edge to CE deassertion, in ps.
+      - Minimum inactive time between CE deassertion and reassertion, in ps.
+      - Maximum active time before splitting a transfer, in microseconds.
+
+      Zero disables the corresponding constraint. For example, <2500 0 0 4>
+      requests 2.5 ns of setup time and a 4 us active time limit.
+
+      For delays above 4294967295 ps, use MSPI_CE_TIMING_64() from
+      zephyr/dt-bindings/mspi/mspi.h with the same four arguments.
+      Cells 4 through 6 contain the upper 32 bits of the setup, hold and
+      inactive times respectively. Omitted upper cells are zero.
