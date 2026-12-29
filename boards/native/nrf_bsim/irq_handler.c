@@ -340,6 +340,8 @@ static void offload_sw_irq_handler(const void *a)
  */
 void posix_irq_offload(void (*routine)(const void *), const void *parameter)
 {
+	__ASSERT(!hw_irq_ctrl_get_current_lock(CONFIG_NATIVE_SIMULATOR_MCU_N),
+		 "irq_offload called with interrupts locked");
 	off_routine = routine;
 	off_parameter = parameter;
 	posix_isr_declare(OFFLOAD_SW_IRQ, 0, offload_sw_irq_handler, NULL);
