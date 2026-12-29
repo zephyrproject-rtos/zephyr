@@ -631,11 +631,12 @@ static int adxl345_init(const struct device *dev)
 		return -EIO;
 	}
 
-	rc = adxl345_reg_write_byte(dev, ADXL345_RATE_REG, ADXL345_RATE_25HZ);
+	rc = adxl345_set_odr(dev, cfg->odr);
 	if (rc < 0) {
 		LOG_ERR("Rate setting failed\n");
 		return -EIO;
 	}
+	data->odr = cfg->odr;
 
 	rc = adxl345_configure_fifo(dev,
 				    IS_ENABLED(CONFIG_ADXL345_STREAM) ? ADXL345_FIFO_STREAMED :
@@ -661,13 +662,6 @@ static int adxl345_init(const struct device *dev)
 		LOG_ERR("Failed to initialize interrupt!");
 		return -EIO;
 	}
-
-	rc = adxl345_set_odr(dev, cfg->odr);
-	if (rc) {
-		return rc;
-	}
-
-	data->odr = cfg->odr;
 #endif
 
 	rc = adxl345_reg_read_byte(dev, ADXL345_DATA_FORMAT_REG, &full_res);
