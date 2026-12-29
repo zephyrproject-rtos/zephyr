@@ -1045,6 +1045,10 @@ PCIe
 Pin Control
 ===========
 
+* On NXP LPC54xxx and LPC51U68 SoCs, pin control now disables the digital input filter by
+  default. To keep the filter enabled, add ``nxp,digital-filter`` to the affected pin groups in
+  devicetree.
+
 * The Renesas RZ ``pinctrl-rz*-common.h`` devicetree binding headers now only hold the helper
   macros shared by an RZ series. The port and dedicated-pin definitions moved to a header per
   SoC, which includes the common header. Out-of-tree boards must include the header of their

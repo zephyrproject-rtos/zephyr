@@ -1,0 +1,17 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&pinctrl {
+	filter-test {
+		unfiltered: group0 {
+			pinmux = <IOCON_MUX(0, IOCON_TYPE_D, 0)>;
+		};
+
+		filtered: group1 {
+			pinmux = <IOCON_MUX(1, IOCON_TYPE_D, 0)>;
+			nxp,digital-filter;
+		};
+	};
+};
