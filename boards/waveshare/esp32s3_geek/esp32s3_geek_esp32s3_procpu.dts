@@ -120,7 +120,9 @@
 	status = "okay";
 };
 
-zephyr_udc0: &usb_otg {};
+zephyr_udc0: &usb_otg {
+	status = "okay";
+};
 
 &sdhc {
 	sdhc0: sdhc@0 {
