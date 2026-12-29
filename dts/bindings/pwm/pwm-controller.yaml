@@ -3,6 +3,8 @@
 
 # Common fields for PWM controllers
 
+class: pwm
+
 properties:
   "#pwm-cells":
     type: int

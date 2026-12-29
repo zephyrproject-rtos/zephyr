@@ -1137,6 +1137,14 @@ PTP Clock
   apply whenever :kconfig:option:`CONFIG_PTP_CLOCK_STM32_HAL` is enabled, even if
   :kconfig:option:`CONFIG_PTP_CLOCK_STM32_HAL_OUTPUT` is disabled. (:github:`121471`)
 
+PWM
+===
+
+* :zephyr_file:`dts/bindings/pwm/pwm-controller.yaml` now declares the ``pwm`` device class (see
+  :ref:`dt-bindings-class`). The binding of an out-of-tree PWM driver has to include it or declare
+  ``class: pwm`` itself, otherwise its devices fail the device class check
+  (:kconfig:option:`CONFIG_DEVICE_DT_CLASS_CHECK`).
+
 Regulator
 =========
 
