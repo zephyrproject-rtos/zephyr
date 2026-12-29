@@ -11,7 +11,6 @@ source ${ZEPHYR_BASE}/tests/bsim/sh_common.source
 test_exe="bs_${BOARD_TS}_tests_bsim_bluetooth_host_gatt_enforce_change_unaware_prj_conf"
 simulation_id="${BOARD_TS}_enforce_change_unaware"
 verbosity_level=2
-EXECUTE_TIMEOUT=120
 
 cd ${BSIM_OUT_PATH}/bin
 

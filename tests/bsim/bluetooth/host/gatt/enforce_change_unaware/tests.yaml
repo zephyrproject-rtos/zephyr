@@ -13,3 +13,6 @@ tests:
       bsim_exe_name: tests_bsim_bluetooth_host_gatt_enforce_change_unaware_prj_conf
       tests_scripts:
         - test_scripts/enforce_change_unaware.sh
+        - test_scripts/enforce_change_unaware_batched.sh
+        - test_scripts/enforce_change_unaware_batched_other_id.sh
+        - test_scripts/enforce_change_unaware_queued.sh
