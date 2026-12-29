@@ -14,8 +14,6 @@
 
 LOG_MODULE_REGISTER(can_renesas_ra, CONFIG_CAN_LOG_LEVEL);
 
-#define DT_DRV_COMPAT renesas_ra_canfd
-
 #define CAN_RENESAS_RA_TIMING_MAX                                                                  \
 	{                                                                                          \
 		.sjw = 128,                                                                        \
@@ -165,6 +163,7 @@ struct can_renesas_ra_opclk_limit {
 #endif
 
 struct can_renesas_ra_variant {
+	bool is_lite;
 	uint32_t op_min_freq;
 #ifdef CONFIG_CAN_FD_MODE
 	const struct can_renesas_ra_opclk_limit *fd_limits;
@@ -555,6 +554,7 @@ static int can_renesas_ra_check_opclk(const struct device *dev)
 static int can_renesas_ra_start(const struct device *dev)
 {
 	const struct can_renesas_ra_cfg *cfg = dev->config;
+	const struct can_renesas_ra_global_cfg *global_cfg = cfg->global_dev->config;
 	struct can_renesas_ra_global_data *global_data = cfg->global_dev->data;
 	struct can_renesas_ra_data *data = dev->data;
 	const can_api_t *can_api = data->fsp_can.p_api;
@@ -592,7 +592,7 @@ static int can_renesas_ra_start(const struct device *dev)
 	k_mutex_lock(&global_data->mutex, K_FOREVER);
 
 	if (data->fsp_canfd_ctrl.open != 0) {
-		if (!BSP_FEATURE_CANFD_LITE) {
+		if (!global_cfg->variant->is_lite) {
 			/* Mask shared RX FIFO IRQ while close/open clears gp_ctrl[ch] */
 			irq_disable(VECTOR_NUMBER_CAN_RXF);
 			rxf_disabled = true;
@@ -1251,6 +1251,7 @@ static const struct can_renesas_ra_opclk_limit can_renesas_ra_lite_fd_limits[] =
 #endif
 
 static const struct can_renesas_ra_variant can_renesas_ra_lite_variant = {
+	.is_lite = true,
 	.op_min_freq = MHZ(32),
 #ifdef CONFIG_CAN_FD_MODE
 	.fd_limits = can_renesas_ra_lite_fd_limits,
@@ -1259,11 +1260,30 @@ static const struct can_renesas_ra_variant can_renesas_ra_lite_variant = {
 };
 #endif
 
+#if DT_HAS_COMPAT_STATUS_OKAY(renesas_ra_canfd_full_global)
+BUILD_ASSERT(BSP_FEATURE_CANFD_LITE == 0UL,
+	     "renesas,ra-canfd-full-global requires a CANFD Full MCU");
+
+#ifdef CONFIG_CAN_FD_MODE
+/* Clock restriction limits for CANFD Full (e.g. RA6M5) */
+static const struct can_renesas_ra_opclk_limit can_renesas_ra_full_fd_limits[] = {
+	{.max_nominal_bitrate = 1000000U, .max_data_bitrate = 2000000U, .op_min_freq = MHZ(20)},
+	{.max_nominal_bitrate = 1000000U, .max_data_bitrate = 5000000U, .op_min_freq = MHZ(28)},
+	{.max_nominal_bitrate = 1000000U, .max_data_bitrate = 8000000U, .op_min_freq = MHZ(32)},
+};
+#endif
+
+static const struct can_renesas_ra_variant can_renesas_ra_full_variant = {
+	.is_lite = false,
+	.op_min_freq = MHZ(16),
+#ifdef CONFIG_CAN_FD_MODE
+	.fd_limits = can_renesas_ra_full_fd_limits,
+	.fd_limit_count = ARRAY_SIZE(can_renesas_ra_full_fd_limits),
+#endif
+};
+#endif
+
 #define CAN_RENESAS_RA_GLOBAL_DEFINE(id, variant_cfg)                                              \
-	BUILD_ASSERT(BSP_FEATURE_CANFD_LITE ||                                                     \
-			     (CANFD_CFG_AFL_CH0_RULE_NUM + CANFD_CFG_AFL_CH1_RULE_NUM <=           \
-			      DT_PROP(id, afl_max_rules)),                                         \
-		     "Total rx-max-filters exceeds afl-max-rules");                                \
 	static void can_renesas_ra_global_irq_configure##id(void)                                  \
 	{                                                                                          \
 		R_ICU->IELSR_b[VECTOR_NUMBER_CAN_GLERR].IELS = BSP_PRV_IELS_ENUM(EVENT_CAN_GLERR); \
@@ -1316,6 +1336,8 @@ static const struct can_renesas_ra_variant can_renesas_ra_lite_variant = {
 
 DT_FOREACH_STATUS_OKAY_VARGS(renesas_ra_canfd_global, CAN_RENESAS_RA_GLOBAL_DEFINE,
 			     &can_renesas_ra_lite_variant)
+DT_FOREACH_STATUS_OKAY_VARGS(renesas_ra_canfd_full_global, CAN_RENESAS_RA_GLOBAL_DEFINE,
+			     &can_renesas_ra_full_variant)
 
 #define EVENT_CAN_COMFRX(channel) BSP_PRV_IELS_ENUM(CONCAT(EVENT_CAN, channel, _COMFRX))
 #define EVENT_CAN_TX(channel)     BSP_PRV_IELS_ENUM(CONCAT(EVENT_CAN, channel, _TX))
@@ -1325,9 +1347,6 @@ DT_FOREACH_STATUS_OKAY_VARGS(renesas_ra_canfd_global, CAN_RENESAS_RA_GLOBAL_DEFI
 	BUILD_ASSERT(DT_INST_PROP(index, rx_max_filters) ==                                        \
 			     CAN_RENESAS_RA_AFL_RULE_NUM(DT_INST_PROP(index, channel)),            \
 		     "rx-max-filters must be set on a node labeled canfd<channel>");               \
-	BUILD_ASSERT(DT_INST_PROP(index, rx_max_filters) <=                                        \
-			     DT_PROP(DT_INST_PARENT(index), afl_max_rules),                        \
-		     "rx-max-filters exceeds afl-max-rules");                                      \
 	PINCTRL_DT_INST_DEFINE(index);                                                             \
 	static canfd_afl_entry_t canfd_afl##index[DT_INST_PROP(index, rx_max_filters)];            \
 	struct can_renesas_ra_filter                                                               \
@@ -1403,4 +1422,28 @@ DT_FOREACH_STATUS_OKAY_VARGS(renesas_ra_canfd_global, CAN_RENESAS_RA_GLOBAL_DEFI
 				  &can_renesas_ra_cfg##index, POST_KERNEL,                         \
 				  CONFIG_CAN_INIT_PRIORITY, &can_renesas_ra_driver_api);
 
-DT_INST_FOREACH_STATUS_OKAY(CAN_RENESAS_RA_INIT)
+/* CANFD Lite: each channel has its own AFL */
+#define CAN_RENESAS_RA_LITE_INIT(index)                                                            \
+	BUILD_ASSERT(DT_NODE_HAS_COMPAT(DT_INST_PARENT(index), renesas_ra_canfd_global),           \
+		     "renesas,ra-canfd requires a renesas,ra-canfd-global parent");                \
+	BUILD_ASSERT(DT_INST_PROP(index, rx_max_filters) <=                                        \
+			     DT_PROP(DT_INST_PARENT(index), afl_max_rules),                        \
+		     "rx-max-filters exceeds afl-max-rules");                                      \
+	CAN_RENESAS_RA_INIT(index)
+
+/* CANFD Full: the channels divide the AFL of the module */
+#define CAN_RENESAS_RA_FULL_INIT(index)                                                            \
+	BUILD_ASSERT(DT_NODE_HAS_COMPAT(DT_INST_PARENT(index), renesas_ra_canfd_full_global),      \
+		     "renesas,ra-canfd-full requires a renesas,ra-canfd-full-global parent");      \
+	BUILD_ASSERT(CANFD_CFG_AFL_CH0_RULE_NUM + CANFD_CFG_AFL_CH1_RULE_NUM <=                    \
+			     DT_PROP(DT_INST_PARENT(index), afl_max_rules),                        \
+		     "Total rx-max-filters exceeds afl-max-rules");                                \
+	CAN_RENESAS_RA_INIT(index)
+
+#define DT_DRV_COMPAT renesas_ra_canfd
+DT_INST_FOREACH_STATUS_OKAY(CAN_RENESAS_RA_LITE_INIT)
+#undef DT_DRV_COMPAT
+
+#define DT_DRV_COMPAT renesas_ra_canfd_full
+DT_INST_FOREACH_STATUS_OKAY(CAN_RENESAS_RA_FULL_INIT)
+#undef DT_DRV_COMPAT
