@@ -324,7 +324,11 @@ static int flash_renesas_ra_ospi_b_sfdp_read(const struct device *dev, off_t off
 
 			for (uint8_t i = 0; i <= sfdp->header.nph; i++) {
 				off_t start = jesd216_param_addr(&sfdp->phdr[i]);
-				size_t sz = sfdp->phdr[i].len_dw * sizeof(uint32_t);
+				size_t sz = jesd216_param_len(&sfdp->phdr[i]);
+
+				if (jesd216_param_id(&sfdp->phdr[i]) == JESD216_SFDP_PARAM_ID_BFP) {
+					sz = MIN(sz, sizeof(sfdp->bfp_buf));
+				}
 
 				/* cur is not inside this table's range */
 				if (cur < start || cur >= (off_t)(start + sz)) {
@@ -2324,16 +2328,19 @@ static int flash_ospi_b_nor_probe(const struct device *dev)
 		goto _exit;
 	}
 
-	if (sfdp_region->phdr[0].len_dw < OSPI_B_BFP_MAX_DWORDS) {
-		LOG_DBG("BFP table too short: %u DWORDs (need %u)", sfdp_region->phdr[0].len_dw,
-			OSPI_B_BFP_MAX_DWORDS);
+	/* Only DW1 through DW9 are mandatory. Later fields depend on the SFDP revision. */
+	size_t bfp_len = jesd216_param_len(&sfdp_region->phdr[0]);
+
+	if (bfp_len < sizeof(struct jesd216_bfp)) {
+		LOG_DBG("BFP table too short: %zu bytes (need %zu)", bfp_len,
+			sizeof(struct jesd216_bfp));
 		ret = -EIO;
 		goto _exit;
 	}
 
 	ret = flash_ospi_b_sfdp_read_helper(&data->ospi_b_ctrl, sfdp_region->bfp_buf,
 					    jesd216_param_addr(&sfdp_region->phdr[0]),
-					    OSPI_B_BFP_MAX_DWORDS * sizeof(uint32_t));
+					    MIN(bfp_len, sizeof(sfdp_region->bfp_buf)));
 	if (ret != 0) {
 		LOG_DBG("Failed to read BFP table");
 		goto _exit;
