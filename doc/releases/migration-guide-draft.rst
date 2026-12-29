@@ -740,6 +740,11 @@ GPIO
   ``GPIO_INT_WAKEUP`` must enable :kconfig:option:`CONFIG_WUC`,
   otherwise the interrupt configuration returns ``-ENOTSUP``.
 
+* :zephyr_file:`dts/bindings/gpio/gpio-controller.yaml` now declares the ``gpio`` device class (see
+  :ref:`dt-bindings-class`). The binding of an out-of-tree GPIO driver has to include it or declare
+  ``class: gpio`` itself, otherwise its devices fail the device class check
+  (:kconfig:option:`CONFIG_DEVICE_DT_CLASS_CHECK`).
+
 Hardware Information
 ====================
 
