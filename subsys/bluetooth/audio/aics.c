@@ -589,6 +589,28 @@ static ssize_t write_description(struct bt_conn *conn,
 }
 #endif /* CONFIG_BT_AICS */
 
+/* On success the caller holds aics_mutex until it has finished accessing the server. */
+static int aics_server_lock(const struct bt_aics *inst)
+{
+	if (inst == NULL) {
+		LOG_DBG("NULL instance");
+		return -EINVAL;
+	}
+
+	if (inst->client_instance) {
+		return -ENOTSUP;
+	}
+
+	bt_audio_mutex_lock_forever(&aics_mutex);
+	if (!inst->srv.initialized) {
+		LOG_DBG("Instance %p is not registered", inst);
+		bt_audio_mutex_unlock(&aics_mutex);
+		return -EAGAIN;
+	}
+
+	return 0;
+}
+
 static int aics_local_control_write(struct bt_aics *inst, struct bt_aics_gain_control *cp,
 				    uint16_t len)
 {
@@ -598,8 +620,12 @@ static int aics_local_control_write(struct bt_aics *inst, struct bt_aics_gain_co
 	uint8_t mute = 0U;
 	int8_t gain = 0;
 	ssize_t ret;
+	int err;
 
-	bt_audio_mutex_lock_forever(&aics_mutex);
+	err = aics_server_lock(inst);
+	if (err != 0) {
+		return err;
+	}
 
 	cp->cp.counter = inst->srv.state.change_counter;
 	ret = aics_control_write(inst, cp, len, 0U, &state_change);
@@ -649,17 +675,11 @@ void *bt_aics_svc_decl_get(struct bt_aics *aics)
 {
 	void *ret;
 
-	if (!aics) {
-		LOG_DBG("NULL instance");
+	if (aics_server_lock(aics) != 0) {
 		return NULL;
 	}
 
-	bt_audio_mutex_lock_forever(&aics_mutex);
-	if (aics->srv.service_p == NULL) {
-		ret = NULL;
-	} else {
-		ret = aics->srv.service_p->attrs;
-	}
+	ret = aics->srv.service_p->attrs;
 	bt_audio_mutex_unlock(&aics_mutex);
 
 	return ret;
@@ -817,17 +837,12 @@ struct bt_aics *bt_aics_free_instance_get(void)
 int bt_aics_deactivate(struct bt_aics *inst)
 {
 	bt_aics_status_cb status_cb = NULL;
+	int err;
 
-	if (!inst) {
-		LOG_DBG("NULL instance");
-		return -EINVAL;
+	err = aics_server_lock(inst);
+	if (err != 0) {
+		return err;
 	}
-
-	if (IS_ENABLED(CONFIG_BT_AICS_CLIENT) && inst->client_instance) {
-		return -ENOTSUP;
-	}
-
-	bt_audio_mutex_lock_forever(&aics_mutex);
 
 	if (inst->srv.status == BT_AICS_STATUS_ACTIVE) {
 		inst->srv.status = BT_AICS_STATUS_INACTIVE;
@@ -854,17 +869,12 @@ int bt_aics_deactivate(struct bt_aics *inst)
 int bt_aics_activate(struct bt_aics *inst)
 {
 	bt_aics_status_cb status_cb = NULL;
+	int err;
 
-	if (!inst) {
-		LOG_DBG("NULL instance");
-		return -EINVAL;
+	err = aics_server_lock(inst);
+	if (err != 0) {
+		return err;
 	}
-
-	if (IS_ENABLED(CONFIG_BT_AICS_CLIENT) && inst->client_instance) {
-		return -ENOTSUP;
-	}
-
-	bt_audio_mutex_lock_forever(&aics_mutex);
 
 	if (inst->srv.status == BT_AICS_STATUS_INACTIVE) {
 		inst->srv.status = BT_AICS_STATUS_ACTIVE;
@@ -891,12 +901,12 @@ int bt_aics_activate(struct bt_aics *inst)
 #endif /* CONFIG_BT_AICS */
 int bt_aics_gain_set_manual_only(struct bt_aics *inst)
 {
-	if (!inst) {
-		LOG_DBG("NULL instance");
-		return -EINVAL;
-	}
+	int err;
 
-	bt_audio_mutex_lock_forever(&aics_mutex);
+	err = aics_server_lock(inst);
+	if (err != 0) {
+		return err;
+	}
 
 	inst->srv.state.gain_mode = BT_AICS_MODE_MANUAL_ONLY;
 	value_changed(inst, AICS_NOTIFY_STATE);
@@ -908,12 +918,12 @@ int bt_aics_gain_set_manual_only(struct bt_aics *inst)
 
 int bt_aics_gain_set_auto_only(struct bt_aics *inst)
 {
-	if (!inst) {
-		LOG_DBG("NULL instance");
-		return -EINVAL;
-	}
+	int err;
 
-	bt_audio_mutex_lock_forever(&aics_mutex);
+	err = aics_server_lock(inst);
+	if (err != 0) {
+		return err;
+	}
 
 	inst->srv.state.gain_mode = BT_AICS_MODE_AUTO_ONLY;
 	value_changed(inst, AICS_NOTIFY_STATE);
@@ -937,8 +947,12 @@ int bt_aics_state_get(struct bt_aics *inst)
 		uint8_t gain_mode = 0U;
 		uint8_t mute = 0U;
 		int8_t gain = 0;
+		int err;
 
-		bt_audio_mutex_lock_forever(&aics_mutex);
+		err = aics_server_lock(inst);
+		if (err != 0) {
+			return err;
+		}
 
 		if (inst->srv.cb && inst->srv.cb->state) {
 			state_cb = inst->srv.cb->state;
@@ -975,8 +989,12 @@ int bt_aics_gain_setting_get(struct bt_aics *inst)
 		int8_t minimum = 0;
 		int8_t maximum = 0;
 		uint8_t units = 0U;
+		int err;
 
-		bt_audio_mutex_lock_forever(&aics_mutex);
+		err = aics_server_lock(inst);
+		if (err != 0) {
+			return err;
+		}
 
 		if (inst->srv.cb && inst->srv.cb->gain_setting) {
 			setting_cb = inst->srv.cb->gain_setting;
@@ -1011,8 +1029,12 @@ int bt_aics_type_get(struct bt_aics *inst)
 	} else if (IS_ENABLED(CONFIG_BT_AICS) && !inst->client_instance) {
 		bt_aics_type_cb type_cb = NULL;
 		uint8_t type = 0U;
+		int err;
 
-		bt_audio_mutex_lock_forever(&aics_mutex);
+		err = aics_server_lock(inst);
+		if (err != 0) {
+			return err;
+		}
 
 		if (inst->srv.cb && inst->srv.cb->type) {
 			type_cb = inst->srv.cb->type;
@@ -1045,8 +1067,12 @@ int bt_aics_status_get(struct bt_aics *inst)
 	} else if (IS_ENABLED(CONFIG_BT_AICS) && !inst->client_instance) {
 		bt_aics_status_cb status_cb = NULL;
 		bool active = false;
+		int err;
 
-		bt_audio_mutex_lock_forever(&aics_mutex);
+		err = aics_server_lock(inst);
+		if (err != 0) {
+			return err;
+		}
 
 		if (inst->srv.cb && inst->srv.cb->status) {
 			status_cb = inst->srv.cb->status;
@@ -1069,12 +1095,12 @@ int bt_aics_status_get(struct bt_aics *inst)
 
 int bt_aics_disable_mute(struct bt_aics *inst)
 {
-	if (!inst) {
-		LOG_DBG("NULL instance");
-		return -EINVAL;
-	}
+	int err;
 
-	bt_audio_mutex_lock_forever(&aics_mutex);
+	err = aics_server_lock(inst);
+	if (err != 0) {
+		return err;
+	}
 
 	inst->srv.state.mute = BT_AICS_STATE_MUTE_DISABLED;
 	value_changed(inst, AICS_NOTIFY_STATE);
@@ -1197,8 +1223,12 @@ int bt_aics_description_get(struct bt_aics *inst)
 	} else if (IS_ENABLED(CONFIG_BT_AICS) && !inst->client_instance) {
 		bt_aics_description_cb description_cb = NULL;
 		char description[sizeof(inst->srv.description)];
+		int err;
 
-		bt_audio_mutex_lock_forever(&aics_mutex);
+		err = aics_server_lock(inst);
+		if (err != 0) {
+			return err;
+		}
 
 		if (inst->srv.cb && inst->srv.cb->description) {
 			description_cb = inst->srv.cb->description;
@@ -1238,8 +1268,12 @@ int bt_aics_description_set(struct bt_aics *inst, const char *description)
 		char desc[BT_AICS_DESC_BUF_SIZE];
 		bool state_change = false;
 		ssize_t ret;
+		int err;
 
-		bt_audio_mutex_lock_forever(&aics_mutex);
+		err = aics_server_lock(inst);
+		if (err != 0) {
+			return err;
+		}
 
 		ret = aics_description_write(inst, description, strlen(description), 0U,
 					     &state_change);

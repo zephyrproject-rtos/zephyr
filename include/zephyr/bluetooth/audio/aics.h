@@ -209,6 +209,9 @@ struct bt_aics_discover_param {
 /**
  * @brief Get a free instance of Audio Input Control Service from the pool.
  *
+ * Register the instance with bt_aics_register() before using it. Until registration
+ * succeeds, local reads and writes return -EAGAIN.
+ *
  * @return Audio Input Control Service instance in case of success or NULL in case of error.
  */
 struct bt_aics *bt_aics_free_instance_get(void);
@@ -220,7 +223,7 @@ struct bt_aics *bt_aics_free_instance_get(void);
  *
  * @param aics Audio Input Control Service instance.
  *
- * @return Pointer to the attributes of the service.
+ * @return Pointer to the service attributes, or NULL if @p aics is not a registered server.
  */
 void *bt_aics_svc_decl_get(struct bt_aics *aics);
 

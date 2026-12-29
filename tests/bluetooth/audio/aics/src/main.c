@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <errno.h>
 #include <stdint.h>
 
 #include <zephyr/bluetooth/att.h>
@@ -55,6 +56,38 @@ static void aics_before(void *fixture)
 }
 
 ZTEST_SUITE(aics, NULL, aics_setup, aics_before, NULL, NULL);
+
+static ZTEST(aics, test_unregistered_instance)
+{
+	static struct bt_aics *inst;
+
+	if (inst == NULL) {
+		inst = bt_aics_free_instance_get();
+		zassert_not_null(inst);
+	}
+
+	zassert_equal(bt_aics_gain_setting_get(inst), -EAGAIN);
+	zassert_equal(bt_aics_state_get(inst), -EAGAIN);
+	zassert_equal(bt_aics_status_get(inst), -EAGAIN);
+	zassert_equal(bt_aics_type_get(inst), -EAGAIN);
+	zassert_equal(bt_aics_description_get(inst), -EAGAIN);
+	zassert_is_null(bt_aics_svc_decl_get(inst));
+
+	zassert_equal(bt_aics_activate(inst), -EAGAIN);
+	zassert_equal(bt_aics_deactivate(inst), -EAGAIN);
+	zassert_equal(bt_aics_mute(inst), -EAGAIN);
+	zassert_equal(bt_aics_unmute(inst), -EAGAIN);
+	zassert_equal(bt_aics_disable_mute(inst), -EAGAIN);
+	zassert_equal(bt_aics_gain_set_manual_only(inst), -EAGAIN);
+	zassert_equal(bt_aics_gain_set_auto_only(inst), -EAGAIN);
+	zassert_equal(bt_aics_manual_gain_set(inst), -EAGAIN);
+	zassert_equal(bt_aics_automatic_gain_set(inst), -EAGAIN);
+	zassert_equal(bt_aics_gain_set(inst, 1), -EAGAIN);
+	zassert_equal(bt_aics_description_set(inst, "Mic"), -EAGAIN);
+
+	zassert_not_null(bt_aics_svc_decl_get(aics));
+	zassert_ok(bt_aics_gain_setting_get(aics));
+}
 
 static ZTEST(aics, test_set_gain_without_operand)
 {
