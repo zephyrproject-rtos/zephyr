@@ -7,7 +7,7 @@ description: Realtek RTS5912 UART
 
 compatible: "realtek,rts5912-uart"
 
-include: [uart-controller.yaml, pinctrl-device.yaml]
+include: [base.yaml, pinctrl-device.yaml]
 
 properties:
   reg:
