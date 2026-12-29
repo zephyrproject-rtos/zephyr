@@ -35,6 +35,7 @@
 #include "ull_tx_queue.h"
 #include "isoal.h"
 #include "ull_iso_types.h"
+#include "ull_cs_types.h"
 #include "ull_conn_types.h"
 #include "ull_conn_iso_types.h"
 
@@ -377,6 +378,35 @@ void helper_pdu_encode_length_rsp(struct pdu_data *pdu, void *param)
 	pdu->llctrl.length_req.max_tx_octets = p->max_tx_octets;
 	pdu->llctrl.length_req.max_rx_time = p->max_rx_time;
 	pdu->llctrl.length_req.max_tx_time = p->max_tx_time;
+}
+
+void helper_pdu_encode_fsu_req(struct pdu_data *pdu, void *param)
+{
+	struct pdu_data_llctrl_fsu_req *p = param;
+
+	pdu->ll_id = PDU_DATA_LLID_CTRL;
+	pdu->len = offsetof(struct pdu_data_llctrl, fsu_req) +
+		   sizeof(struct pdu_data_llctrl_fsu_req);
+	pdu->llctrl.opcode = PDU_DATA_LLCTRL_TYPE_FRAME_SPACE_REQ;
+
+	pdu->llctrl.fsu_req.fsu_min = sys_cpu_to_le16(p->fsu_min);
+	pdu->llctrl.fsu_req.fsu_max = sys_cpu_to_le16(p->fsu_max);
+	pdu->llctrl.fsu_req.phys = p->phys;
+	pdu->llctrl.fsu_req.spacing_type = sys_cpu_to_le16(p->spacing_type);
+}
+
+void helper_pdu_encode_fsu_rsp(struct pdu_data *pdu, void *param)
+{
+	struct pdu_data_llctrl_fsu_rsp *p = param;
+
+	pdu->ll_id = PDU_DATA_LLID_CTRL;
+	pdu->len = offsetof(struct pdu_data_llctrl, fsu_rsp) +
+		   sizeof(struct pdu_data_llctrl_fsu_rsp);
+	pdu->llctrl.opcode = PDU_DATA_LLCTRL_TYPE_FRAME_SPACE_RSP;
+
+	pdu->llctrl.fsu_rsp.fsu = sys_cpu_to_le16(p->fsu);
+	pdu->llctrl.fsu_rsp.phys = p->phys;
+	pdu->llctrl.fsu_rsp.spacing_type = sys_cpu_to_le16(p->spacing_type);
 }
 void helper_pdu_encode_cte_req(struct pdu_data *pdu, void *param)
 {
@@ -967,6 +997,220 @@ void helper_node_verify_conn_update(const char *file, uint32_t line, struct node
 	zassert_equal(pdu->status, p->status, "Status mismatch.\nCalled at %s:%d\n", file, line);
 }
 
+void helper_pdu_encode_subrate_req(struct pdu_data *pdu, void *param)
+{
+	struct pdu_data_llctrl_subrate_req *p = param;
+
+	pdu->ll_id = PDU_DATA_LLID_CTRL;
+	pdu->len = offsetof(struct pdu_data_llctrl, subrate_req) +
+		   sizeof(struct pdu_data_llctrl_subrate_req);
+	pdu->llctrl.opcode = PDU_DATA_LLCTRL_TYPE_SUBRATE_REQ;
+	pdu->llctrl.subrate_req.subrate_factor_min = sys_cpu_to_le16(p->subrate_factor_min);
+	pdu->llctrl.subrate_req.subrate_factor_max = sys_cpu_to_le16(p->subrate_factor_max);
+	pdu->llctrl.subrate_req.max_latency = sys_cpu_to_le16(p->max_latency);
+	pdu->llctrl.subrate_req.continuation_number = sys_cpu_to_le16(p->continuation_number);
+	pdu->llctrl.subrate_req.timeout = sys_cpu_to_le16(p->timeout);
+}
+
+void helper_pdu_encode_subrate_ind(struct pdu_data *pdu, void *param)
+{
+	struct pdu_data_llctrl_subrate_ind *p = param;
+
+	pdu->ll_id = PDU_DATA_LLID_CTRL;
+	pdu->len = offsetof(struct pdu_data_llctrl, subrate_ind) +
+		   sizeof(struct pdu_data_llctrl_subrate_ind);
+	pdu->llctrl.opcode = PDU_DATA_LLCTRL_TYPE_SUBRATE_IND;
+	pdu->llctrl.subrate_ind.subrate_factor = sys_cpu_to_le16(p->subrate_factor);
+	pdu->llctrl.subrate_ind.subrate_base_event = sys_cpu_to_le16(p->subrate_base_event);
+	pdu->llctrl.subrate_ind.latency = sys_cpu_to_le16(p->latency);
+	pdu->llctrl.subrate_ind.continuation_number = sys_cpu_to_le16(p->continuation_number);
+	pdu->llctrl.subrate_ind.timeout = sys_cpu_to_le16(p->timeout);
+}
+
+void helper_pdu_verify_subrate_req(const char *file, uint32_t line, struct pdu_data *pdu,
+				   void *param)
+{
+	struct pdu_data_llctrl_subrate_req *p = param;
+
+	zassert_equal(pdu->ll_id, PDU_DATA_LLID_CTRL, "Not a Control PDU.\nCalled at %s:%d\n", file,
+		      line);
+	zassert_equal(pdu->llctrl.opcode, PDU_DATA_LLCTRL_TYPE_SUBRATE_REQ,
+		      "Not a LL_SUBRATE_REQ.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->llctrl.subrate_req.subrate_factor_min,
+		      sys_cpu_to_le16(p->subrate_factor_min),
+		      "SubrateFactorMin mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->llctrl.subrate_req.subrate_factor_max,
+		      sys_cpu_to_le16(p->subrate_factor_max),
+		      "SubrateFactorMax mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->llctrl.subrate_req.max_latency, sys_cpu_to_le16(p->max_latency),
+		      "Max_Latency mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->llctrl.subrate_req.continuation_number,
+		      sys_cpu_to_le16(p->continuation_number),
+		      "ContinuationNumber mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->llctrl.subrate_req.timeout, sys_cpu_to_le16(p->timeout),
+		      "Timeout mismatch.\nCalled at %s:%d\n", file, line);
+}
+
+void helper_pdu_verify_subrate_ind(const char *file, uint32_t line, struct pdu_data *pdu,
+				   void *param)
+{
+	struct pdu_data_llctrl_subrate_ind *p = param;
+
+	zassert_equal(pdu->ll_id, PDU_DATA_LLID_CTRL, "Not a Control PDU.\nCalled at %s:%d\n", file,
+		      line);
+	zassert_equal(pdu->llctrl.opcode, PDU_DATA_LLCTRL_TYPE_SUBRATE_IND,
+		      "Not a LL_SUBRATE_IND.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->llctrl.subrate_ind.subrate_factor, sys_cpu_to_le16(p->subrate_factor),
+		      "SubrateFactor mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->llctrl.subrate_ind.latency, sys_cpu_to_le16(p->latency),
+		      "Latency mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->llctrl.subrate_ind.continuation_number,
+		      sys_cpu_to_le16(p->continuation_number),
+		      "ContinuationNumber mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->llctrl.subrate_ind.timeout, sys_cpu_to_le16(p->timeout),
+		      "Timeout mismatch.\nCalled at %s:%d\n", file, line);
+}
+
+#if defined(CONFIG_BT_CTLR_SUBRATING)
+void helper_node_verify_subrate_change(const char *file, uint32_t line, struct node_rx_pdu *rx,
+				       void *param)
+{
+	struct node_rx_subrate_change *pdu = (struct node_rx_subrate_change *)rx->pdu;
+	struct node_rx_subrate_change *p = param;
+
+	zassert_equal(rx->hdr.type, NODE_RX_TYPE_SUBRATE_CHANGE,
+		      "Not a SUBRATE_CHANGE node.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->status, p->status, "Status mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->subrate_factor, p->subrate_factor,
+		      "SubrateFactor mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->peripheral_latency, p->peripheral_latency,
+		      "PeripheralLatency mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->continuation_number, p->continuation_number,
+		      "ContinuationNumber mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->supervision_timeout, p->supervision_timeout,
+		      "SupervisionTimeout mismatch.\nCalled at %s:%d\n", file, line);
+}
+#endif /* CONFIG_BT_CTLR_SUBRATING */
+
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+void helper_pdu_encode_conn_rate_req(struct pdu_data *pdu, void *param)
+{
+	struct pdu_data_llctrl_conn_rate_req *p = param;
+	struct pdu_data_llctrl_conn_rate_req *d = &pdu->llctrl.conn_rate_req;
+
+	pdu->ll_id = PDU_DATA_LLID_CTRL;
+	pdu->len = offsetof(struct pdu_data_llctrl, conn_rate_req) +
+		   sizeof(struct pdu_data_llctrl_conn_rate_req);
+	pdu->llctrl.opcode = PDU_DATA_LLCTRL_TYPE_CONN_RATE_REQ;
+	d->interval_min = sys_cpu_to_le16(p->interval_min);
+	d->interval_max = sys_cpu_to_le16(p->interval_max);
+	d->subrate_factor_min = sys_cpu_to_le16(p->subrate_factor_min);
+	d->subrate_factor_max = sys_cpu_to_le16(p->subrate_factor_max);
+	d->max_latency = sys_cpu_to_le16(p->max_latency);
+	d->continuation_number = sys_cpu_to_le16(p->continuation_number);
+	d->timeout = sys_cpu_to_le16(p->timeout);
+	d->preferred_periodicity = sys_cpu_to_le16(p->preferred_periodicity);
+	d->reference_conn_event_count = sys_cpu_to_le16(p->reference_conn_event_count);
+	d->offset0 = sys_cpu_to_le16(p->offset0);
+	d->offset1 = sys_cpu_to_le16(p->offset1);
+	d->offset2 = sys_cpu_to_le16(p->offset2);
+	d->offset3 = sys_cpu_to_le16(p->offset3);
+}
+
+void helper_pdu_encode_conn_rate_ind(struct pdu_data *pdu, void *param)
+{
+	struct pdu_data_llctrl_conn_rate_ind *p = param;
+	struct pdu_data_llctrl_conn_rate_ind *d = &pdu->llctrl.conn_rate_ind;
+
+	pdu->ll_id = PDU_DATA_LLID_CTRL;
+	pdu->len = offsetof(struct pdu_data_llctrl, conn_rate_ind) +
+		   sizeof(struct pdu_data_llctrl_conn_rate_ind);
+	pdu->llctrl.opcode = PDU_DATA_LLCTRL_TYPE_CONN_RATE_IND;
+	d->win_offset = sys_cpu_to_le16(p->win_offset);
+	d->interval = sys_cpu_to_le16(p->interval);
+	d->instant = sys_cpu_to_le16(p->instant);
+	d->subrate_factor = sys_cpu_to_le16(p->subrate_factor);
+	d->latency = sys_cpu_to_le16(p->latency);
+	d->continuation_number = sys_cpu_to_le16(p->continuation_number);
+	d->timeout = sys_cpu_to_le16(p->timeout);
+}
+
+void helper_pdu_verify_conn_rate_req(const char *file, uint32_t line, struct pdu_data *pdu,
+				     void *param)
+{
+	struct pdu_data_llctrl_conn_rate_req *p = param;
+	struct pdu_data_llctrl_conn_rate_req *d = &pdu->llctrl.conn_rate_req;
+
+	zassert_equal(pdu->ll_id, PDU_DATA_LLID_CTRL, "Not a Control PDU.\nCalled at %s:%d\n", file,
+		      line);
+	zassert_equal(pdu->llctrl.opcode, PDU_DATA_LLCTRL_TYPE_CONN_RATE_REQ,
+		      "Not a LL_CONNECTION_RATE_REQ.\nCalled at %s:%d\n", file, line);
+	zassert_equal(d->interval_min, sys_cpu_to_le16(p->interval_min),
+		      "IntervalMin mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(d->interval_max, sys_cpu_to_le16(p->interval_max),
+		      "IntervalMax mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(d->subrate_factor_min, sys_cpu_to_le16(p->subrate_factor_min),
+		      "SubrateFactorMin mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(d->subrate_factor_max, sys_cpu_to_le16(p->subrate_factor_max),
+		      "SubrateFactorMax mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(d->max_latency, sys_cpu_to_le16(p->max_latency),
+		      "MaxLatency mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(d->continuation_number, sys_cpu_to_le16(p->continuation_number),
+		      "ContinuationNumber mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(d->timeout, sys_cpu_to_le16(p->timeout),
+		      "Timeout mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(d->offset0, sys_cpu_to_le16(p->offset0),
+		      "Offset0 mismatch.\nCalled at %s:%d\n", file, line);
+}
+
+void helper_pdu_verify_conn_rate_ind(const char *file, uint32_t line, struct pdu_data *pdu,
+				     void *param)
+{
+	struct pdu_data_llctrl_conn_rate_ind *p = param;
+	struct pdu_data_llctrl_conn_rate_ind *d = &pdu->llctrl.conn_rate_ind;
+
+	zassert_equal(pdu->ll_id, PDU_DATA_LLID_CTRL, "Not a Control PDU.\nCalled at %s:%d\n", file,
+		      line);
+	zassert_equal(pdu->llctrl.opcode, PDU_DATA_LLCTRL_TYPE_CONN_RATE_IND,
+		      "Not a LL_CONNECTION_RATE_IND.\nCalled at %s:%d\n", file, line);
+	zassert_equal(d->win_offset, sys_cpu_to_le16(p->win_offset),
+		      "WinOffset mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(d->interval, sys_cpu_to_le16(p->interval),
+		      "Interval mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(d->instant, sys_cpu_to_le16(p->instant),
+		      "Instant mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(d->subrate_factor, sys_cpu_to_le16(p->subrate_factor),
+		      "SubrateFactor mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(d->latency, sys_cpu_to_le16(p->latency),
+		      "Latency mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(d->continuation_number, sys_cpu_to_le16(p->continuation_number),
+		      "ContinuationNumber mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(d->timeout, sys_cpu_to_le16(p->timeout),
+		      "Timeout mismatch.\nCalled at %s:%d\n", file, line);
+}
+
+void helper_node_verify_conn_rate_change(const char *file, uint32_t line,
+					 struct node_rx_pdu *rx, void *param)
+{
+	struct node_rx_conn_rate_change *pdu = (struct node_rx_conn_rate_change *)rx->pdu;
+	struct node_rx_conn_rate_change *p = param;
+
+	zassert_equal(rx->hdr.type, NODE_RX_TYPE_CONN_RATE_CHANGE,
+		      "Not a CONN_RATE_CHANGE node.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->status, p->status, "Status mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->interval, p->interval, "Interval mismatch.\nCalled at %s:%d\n", file,
+		      line);
+	zassert_equal(pdu->subrate_factor, p->subrate_factor,
+		      "SubrateFactor mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->peripheral_latency, p->peripheral_latency,
+		      "PeripheralLatency mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->continuation_number, p->continuation_number,
+		      "ContinuationNumber mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->supervision_timeout, p->supervision_timeout,
+		      "SupervisionTimeout mismatch.\nCalled at %s:%d\n", file, line);
+}
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
+
 void helper_pdu_verify_terminate_ind(const char *file, uint32_t line, struct pdu_data *pdu,
 				     void *param)
 {
@@ -1048,6 +1292,50 @@ void helper_pdu_verify_length_rsp(const char *file, uint32_t line, struct pdu_da
 		      "max_rx_time mismatch.\nCalled at %s:%d\n", file, line);
 	zassert_equal(pdu->llctrl.length_rsp.max_tx_time, p->max_tx_time,
 		      "max_tx_time mismatch.\nCalled at %s:%d\n", file, line);
+}
+
+void helper_pdu_verify_fsu_req(const char *file, uint32_t line, struct pdu_data *pdu,
+			       void *param)
+{
+	struct pdu_data_llctrl_fsu_req *p = param;
+
+	zassert_equal(pdu->ll_id, PDU_DATA_LLID_CTRL, "Not a Control PDU.\nCalled at %s:%d\n", file,
+		      line);
+	zassert_equal(pdu->len,
+		      offsetof(struct pdu_data_llctrl, fsu_req) +
+			      sizeof(struct pdu_data_llctrl_fsu_req),
+		      "Wrong length.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->llctrl.opcode, PDU_DATA_LLCTRL_TYPE_FRAME_SPACE_REQ,
+		      "Not a LL_FRAME_SPACE_REQ.\nCalled at %s:%d\n", file, line);
+	zassert_equal(sys_le16_to_cpu(pdu->llctrl.fsu_req.fsu_min), p->fsu_min,
+		      "fsu_min mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(sys_le16_to_cpu(pdu->llctrl.fsu_req.fsu_max), p->fsu_max,
+		      "fsu_max mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->llctrl.fsu_req.phys, p->phys,
+		      "phys mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(sys_le16_to_cpu(pdu->llctrl.fsu_req.spacing_type), p->spacing_type,
+		      "spacing_type mismatch.\nCalled at %s:%d\n", file, line);
+}
+
+void helper_pdu_verify_fsu_rsp(const char *file, uint32_t line, struct pdu_data *pdu,
+			       void *param)
+{
+	struct pdu_data_llctrl_fsu_rsp *p = param;
+
+	zassert_equal(pdu->ll_id, PDU_DATA_LLID_CTRL, "Not a Control PDU.\nCalled at %s:%d\n", file,
+		      line);
+	zassert_equal(pdu->len,
+		      offsetof(struct pdu_data_llctrl, fsu_rsp) +
+			      sizeof(struct pdu_data_llctrl_fsu_rsp),
+		      "Wrong length.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->llctrl.opcode, PDU_DATA_LLCTRL_TYPE_FRAME_SPACE_RSP,
+		      "Not a LL_FRAME_SPACE_RSP.\nCalled at %s:%d\n", file, line);
+	zassert_equal(sys_le16_to_cpu(pdu->llctrl.fsu_rsp.fsu), p->fsu,
+		      "fsu mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->llctrl.fsu_rsp.phys, p->phys,
+		      "phys mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(sys_le16_to_cpu(pdu->llctrl.fsu_rsp.spacing_type), p->spacing_type,
+		      "spacing_type mismatch.\nCalled at %s:%d\n", file, line);
 }
 
 void helper_pdu_verify_cte_req(const char *file, uint32_t line, struct pdu_data *pdu, void *param)
@@ -1331,3 +1619,295 @@ void helper_pdu_verify_periodic_sync_ind(const char *file, uint32_t line, struct
 			  "adv_addr mismatch.\nCalled at %s:%d\n", file, line);
 }
 #endif /* CONFIG_BT_CTLR_SYNC_TRANSFER_SENDER || CONFIG_BT_CTLR_SYNC_TRANSFER_RECEIVER */
+
+#if defined(CONFIG_BT_CTLR_CHANNEL_SOUNDING)
+void helper_pdu_encode_cs_fae_req(struct pdu_data *pdu, void *param)
+{
+	pdu->ll_id = PDU_DATA_LLID_CTRL;
+	pdu->len = PDU_DATA_LLCTRL_LEN(cs_fae_req);
+	pdu->llctrl.opcode = PDU_DATA_LLCTRL_TYPE_CS_FAE_REQ;
+}
+
+void helper_pdu_encode_cs_fae_rsp(struct pdu_data *pdu, void *param)
+{
+	struct pdu_data_llctrl_cs_fae_rsp *p = param;
+
+	pdu->ll_id = PDU_DATA_LLID_CTRL;
+	pdu->len = PDU_DATA_LLCTRL_LEN(cs_fae_rsp);
+	pdu->llctrl.opcode = PDU_DATA_LLCTRL_TYPE_CS_FAE_RSP;
+	memcpy(pdu->llctrl.cs_fae_rsp.ch_fae, p->ch_fae, sizeof(p->ch_fae));
+}
+
+void helper_pdu_encode_cs_capabilities_req(struct pdu_data *pdu, void *param)
+{
+	struct pdu_data_llctrl_cs_capabilities_req *p = param;
+
+	pdu->ll_id = PDU_DATA_LLID_CTRL;
+	pdu->len = PDU_DATA_LLCTRL_LEN(cs_capabilities_req);
+	pdu->llctrl.opcode = PDU_DATA_LLCTRL_TYPE_CS_CAPABILITIES_REQ;
+	pdu->llctrl.cs_capabilities_req = *p;
+}
+
+void helper_pdu_encode_cs_capabilities_rsp(struct pdu_data *pdu, void *param)
+{
+	struct pdu_data_llctrl_cs_capabilities_rsp *p = param;
+
+	pdu->ll_id = PDU_DATA_LLID_CTRL;
+	pdu->len = PDU_DATA_LLCTRL_LEN(cs_capabilities_rsp);
+	pdu->llctrl.opcode = PDU_DATA_LLCTRL_TYPE_CS_CAPABILITIES_RSP;
+	pdu->llctrl.cs_capabilities_rsp = *p;
+}
+
+void helper_pdu_encode_cs_sec_req(struct pdu_data *pdu, void *param)
+{
+	struct pdu_data_llctrl_cs_sec_req *p = param;
+
+	pdu->ll_id = PDU_DATA_LLID_CTRL;
+	pdu->len = PDU_DATA_LLCTRL_LEN(cs_sec_req);
+	pdu->llctrl.opcode = PDU_DATA_LLCTRL_TYPE_CS_SEC_REQ;
+	pdu->llctrl.cs_sec_req = *p;
+}
+
+void helper_pdu_encode_cs_sec_rsp(struct pdu_data *pdu, void *param)
+{
+	struct pdu_data_llctrl_cs_sec_rsp *p = param;
+
+	pdu->ll_id = PDU_DATA_LLID_CTRL;
+	pdu->len = PDU_DATA_LLCTRL_LEN(cs_sec_rsp);
+	pdu->llctrl.opcode = PDU_DATA_LLCTRL_TYPE_CS_SEC_RSP;
+	pdu->llctrl.cs_sec_rsp = *p;
+}
+
+void helper_pdu_encode_cs_config_req(struct pdu_data *pdu, void *param)
+{
+	struct pdu_data_llctrl_cs_config_req *p = param;
+
+	pdu->ll_id = PDU_DATA_LLID_CTRL;
+	pdu->len = PDU_DATA_LLCTRL_LEN(cs_config_req);
+	pdu->llctrl.opcode = PDU_DATA_LLCTRL_TYPE_CS_CONFIG_REQ;
+	pdu->llctrl.cs_config_req = *p;
+}
+
+void helper_pdu_encode_cs_config_rsp(struct pdu_data *pdu, void *param)
+{
+	struct pdu_data_llctrl_cs_config_rsp *p = param;
+
+	pdu->ll_id = PDU_DATA_LLID_CTRL;
+	pdu->len = PDU_DATA_LLCTRL_LEN(cs_config_rsp);
+	pdu->llctrl.opcode = PDU_DATA_LLCTRL_TYPE_CS_CONFIG_RSP;
+	pdu->llctrl.cs_config_rsp.config_id = p->config_id;
+}
+
+void helper_pdu_encode_cs_req(struct pdu_data *pdu, void *param)
+{
+	struct pdu_data_llctrl_cs_req *p = param;
+
+	pdu->ll_id = PDU_DATA_LLID_CTRL;
+	pdu->len = PDU_DATA_LLCTRL_LEN(cs_req);
+	pdu->llctrl.opcode = PDU_DATA_LLCTRL_TYPE_CS_REQ;
+	pdu->llctrl.cs_req = *p;
+}
+
+void helper_pdu_encode_cs_rsp(struct pdu_data *pdu, void *param)
+{
+	struct pdu_data_llctrl_cs_rsp *p = param;
+
+	pdu->ll_id = PDU_DATA_LLID_CTRL;
+	pdu->len = PDU_DATA_LLCTRL_LEN(cs_rsp);
+	pdu->llctrl.opcode = PDU_DATA_LLCTRL_TYPE_CS_RSP;
+	pdu->llctrl.cs_rsp = *p;
+}
+
+void helper_pdu_encode_cs_ind(struct pdu_data *pdu, void *param)
+{
+	struct pdu_data_llctrl_cs_ind *p = param;
+
+	pdu->ll_id = PDU_DATA_LLID_CTRL;
+	pdu->len = PDU_DATA_LLCTRL_LEN(cs_ind);
+	pdu->llctrl.opcode = PDU_DATA_LLCTRL_TYPE_CS_IND;
+	pdu->llctrl.cs_ind = *p;
+}
+
+void helper_pdu_encode_cs_terminate_req(struct pdu_data *pdu, void *param)
+{
+	struct pdu_data_llctrl_cs_terminate_req *p = param;
+
+	pdu->ll_id = PDU_DATA_LLID_CTRL;
+	pdu->len = PDU_DATA_LLCTRL_LEN(cs_terminate_req);
+	pdu->llctrl.opcode = PDU_DATA_LLCTRL_TYPE_CS_TERMINATE_REQ;
+	pdu->llctrl.cs_terminate_req.config_id = p->config_id;
+	pdu->llctrl.cs_terminate_req.error_code = p->error_code;
+}
+
+void helper_pdu_encode_cs_terminate_rsp(struct pdu_data *pdu, void *param)
+{
+	struct pdu_data_llctrl_cs_terminate_rsp *p = param;
+
+	pdu->ll_id = PDU_DATA_LLID_CTRL;
+	pdu->len = PDU_DATA_LLCTRL_LEN(cs_terminate_rsp);
+	pdu->llctrl.opcode = PDU_DATA_LLCTRL_TYPE_CS_TERMINATE_RSP;
+	pdu->llctrl.cs_terminate_rsp.config_id = p->config_id;
+	pdu->llctrl.cs_terminate_rsp.error_code = p->error_code;
+}
+
+void helper_pdu_verify_cs_fae_req(const char *file, uint32_t line, struct pdu_data *pdu,
+				  void *param)
+{
+	zassert_equal(pdu->ll_id, PDU_DATA_LLID_CTRL, "Not a Control PDU.\nCalled at %s:%d\n",
+		      file, line);
+	zassert_equal(pdu->llctrl.opcode, PDU_DATA_LLCTRL_TYPE_CS_FAE_REQ,
+		      "Not a LL_CS_FAE_REQ.\nCalled at %s:%d\n", file, line);
+}
+
+void helper_pdu_verify_cs_fae_rsp(const char *file, uint32_t line, struct pdu_data *pdu,
+				  void *param)
+{
+	struct pdu_data_llctrl_cs_fae_rsp *p = param;
+
+	zassert_equal(pdu->ll_id, PDU_DATA_LLID_CTRL, "Not a Control PDU.\nCalled at %s:%d\n",
+		      file, line);
+	zassert_equal(pdu->llctrl.opcode, PDU_DATA_LLCTRL_TYPE_CS_FAE_RSP,
+		      "Not a LL_CS_FAE_RSP.\nCalled at %s:%d\n", file, line);
+	zassert_mem_equal(pdu->llctrl.cs_fae_rsp.ch_fae, p->ch_fae,
+			  sizeof(p->ch_fae),
+			  "ch_fae mismatch.\nCalled at %s:%d\n", file, line);
+}
+
+void helper_pdu_verify_cs_capabilities_req(const char *file, uint32_t line, struct pdu_data *pdu,
+					   void *param)
+{
+	struct pdu_data_llctrl_cs_capabilities_req *p = param;
+
+	zassert_equal(pdu->ll_id, PDU_DATA_LLID_CTRL, "Not a Control PDU.\nCalled at %s:%d\n",
+		      file, line);
+	zassert_equal(pdu->llctrl.opcode, PDU_DATA_LLCTRL_TYPE_CS_CAPABILITIES_REQ,
+		      "Not a LL_CS_CAPABILITIES_REQ.\nCalled at %s:%d\n", file, line);
+	zassert_mem_equal(&pdu->llctrl.cs_capabilities_req, p, sizeof(*p),
+			  "cs_capabilities_req mismatch.\nCalled at %s:%d\n", file, line);
+}
+
+void helper_pdu_verify_cs_capabilities_rsp(const char *file, uint32_t line, struct pdu_data *pdu,
+					   void *param)
+{
+	struct pdu_data_llctrl_cs_capabilities_rsp *p = param;
+
+	zassert_equal(pdu->ll_id, PDU_DATA_LLID_CTRL, "Not a Control PDU.\nCalled at %s:%d\n",
+		      file, line);
+	zassert_equal(pdu->llctrl.opcode, PDU_DATA_LLCTRL_TYPE_CS_CAPABILITIES_RSP,
+		      "Not a LL_CS_CAPABILITIES_RSP.\nCalled at %s:%d\n", file, line);
+	zassert_mem_equal(&pdu->llctrl.cs_capabilities_rsp, p, sizeof(*p),
+			  "cs_capabilities_rsp mismatch.\nCalled at %s:%d\n", file, line);
+}
+
+void helper_pdu_verify_cs_sec_req(const char *file, uint32_t line, struct pdu_data *pdu,
+				  void *param)
+{
+	struct pdu_data_llctrl_cs_sec_req *p = param;
+
+	zassert_equal(pdu->ll_id, PDU_DATA_LLID_CTRL, "Not a Control PDU.\nCalled at %s:%d\n",
+		      file, line);
+	zassert_equal(pdu->llctrl.opcode, PDU_DATA_LLCTRL_TYPE_CS_SEC_REQ,
+		      "Not a LL_CS_SEC_REQ.\nCalled at %s:%d\n", file, line);
+	zassert_mem_equal(&pdu->llctrl.cs_sec_req, p, sizeof(*p),
+			  "cs_sec_req mismatch.\nCalled at %s:%d\n", file, line);
+}
+
+void helper_pdu_verify_cs_sec_rsp(const char *file, uint32_t line, struct pdu_data *pdu,
+				  void *param)
+{
+	struct pdu_data_llctrl_cs_sec_rsp *p = param;
+
+	zassert_equal(pdu->ll_id, PDU_DATA_LLID_CTRL, "Not a Control PDU.\nCalled at %s:%d\n",
+		      file, line);
+	zassert_equal(pdu->llctrl.opcode, PDU_DATA_LLCTRL_TYPE_CS_SEC_RSP,
+		      "Not a LL_CS_SEC_RSP.\nCalled at %s:%d\n", file, line);
+	zassert_mem_equal(&pdu->llctrl.cs_sec_rsp, p, sizeof(*p),
+			  "cs_sec_rsp mismatch.\nCalled at %s:%d\n", file, line);
+}
+
+void helper_pdu_verify_cs_config_req(const char *file, uint32_t line, struct pdu_data *pdu,
+				     void *param)
+{
+	struct pdu_data_llctrl_cs_config_req *p = param;
+
+	zassert_equal(pdu->ll_id, PDU_DATA_LLID_CTRL, "Not a Control PDU.\nCalled at %s:%d\n",
+		      file, line);
+	zassert_equal(pdu->llctrl.opcode, PDU_DATA_LLCTRL_TYPE_CS_CONFIG_REQ,
+		      "Not a LL_CS_CONFIG_REQ.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->llctrl.cs_config_req.config_id, p->config_id,
+		      "config_id mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->llctrl.cs_config_req.action, p->action,
+		      "action mismatch.\nCalled at %s:%d\n", file, line);
+}
+
+void helper_pdu_verify_cs_config_rsp(const char *file, uint32_t line, struct pdu_data *pdu,
+				     void *param)
+{
+	struct pdu_data_llctrl_cs_config_rsp *p = param;
+
+	zassert_equal(pdu->ll_id, PDU_DATA_LLID_CTRL, "Not a Control PDU.\nCalled at %s:%d\n",
+		      file, line);
+	zassert_equal(pdu->llctrl.opcode, PDU_DATA_LLCTRL_TYPE_CS_CONFIG_RSP,
+		      "Not a LL_CS_CONFIG_RSP.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->llctrl.cs_config_rsp.config_id, p->config_id,
+		      "config_id mismatch.\nCalled at %s:%d\n", file, line);
+}
+
+void helper_pdu_verify_cs_req(const char *file, uint32_t line, struct pdu_data *pdu, void *param)
+{
+	struct pdu_data_llctrl_cs_req *p = param;
+
+	zassert_equal(pdu->ll_id, PDU_DATA_LLID_CTRL, "Not a Control PDU.\nCalled at %s:%d\n",
+		      file, line);
+	zassert_equal(pdu->llctrl.opcode, PDU_DATA_LLCTRL_TYPE_CS_REQ,
+		      "Not a LL_CS_REQ.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->llctrl.cs_req.config_id, p->config_id,
+		      "config_id mismatch.\nCalled at %s:%d\n", file, line);
+}
+
+void helper_pdu_verify_cs_rsp(const char *file, uint32_t line, struct pdu_data *pdu, void *param)
+{
+	zassert_equal(pdu->ll_id, PDU_DATA_LLID_CTRL, "Not a Control PDU.\nCalled at %s:%d\n",
+		      file, line);
+	zassert_equal(pdu->llctrl.opcode, PDU_DATA_LLCTRL_TYPE_CS_RSP,
+		      "Not a LL_CS_RSP.\nCalled at %s:%d\n", file, line);
+}
+
+void helper_pdu_verify_cs_ind(const char *file, uint32_t line, struct pdu_data *pdu, void *param)
+{
+	zassert_equal(pdu->ll_id, PDU_DATA_LLID_CTRL, "Not a Control PDU.\nCalled at %s:%d\n",
+		      file, line);
+	zassert_equal(pdu->llctrl.opcode, PDU_DATA_LLCTRL_TYPE_CS_IND,
+		      "Not a LL_CS_IND.\nCalled at %s:%d\n", file, line);
+}
+
+void helper_pdu_verify_cs_terminate_req(const char *file, uint32_t line, struct pdu_data *pdu,
+					void *param)
+{
+	struct pdu_data_llctrl_cs_terminate_req *p = param;
+
+	zassert_equal(pdu->ll_id, PDU_DATA_LLID_CTRL, "Not a Control PDU.\nCalled at %s:%d\n",
+		      file, line);
+	zassert_equal(pdu->llctrl.opcode, PDU_DATA_LLCTRL_TYPE_CS_TERMINATE_REQ,
+		      "Not a LL_CS_TERMINATE_REQ.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->llctrl.cs_terminate_req.config_id, p->config_id,
+		      "config_id mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->llctrl.cs_terminate_req.error_code, p->error_code,
+		      "error_code mismatch.\nCalled at %s:%d\n", file, line);
+}
+
+void helper_pdu_verify_cs_terminate_rsp(const char *file, uint32_t line, struct pdu_data *pdu,
+					void *param)
+{
+	struct pdu_data_llctrl_cs_terminate_rsp *p = param;
+
+	zassert_equal(pdu->ll_id, PDU_DATA_LLID_CTRL, "Not a Control PDU.\nCalled at %s:%d\n",
+		      file, line);
+	zassert_equal(pdu->llctrl.opcode, PDU_DATA_LLCTRL_TYPE_CS_TERMINATE_RSP,
+		      "Not a LL_CS_TERMINATE_RSP.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->llctrl.cs_terminate_rsp.config_id, p->config_id,
+		      "config_id mismatch.\nCalled at %s:%d\n", file, line);
+	zassert_equal(pdu->llctrl.cs_terminate_rsp.error_code, p->error_code,
+		      "error_code mismatch.\nCalled at %s:%d\n", file, line);
+}
+#endif /* CONFIG_BT_CTLR_CHANNEL_SOUNDING */

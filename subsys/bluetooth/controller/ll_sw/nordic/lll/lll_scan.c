@@ -44,12 +44,18 @@
 #include "lll_prof_internal.h"
 #include "lll_scan_internal.h"
 
+#if defined(CONFIG_BT_CTLR_COEX_NRF71)
+#include "coex/coex_nrf71.h"
+#endif /* CONFIG_BT_CTLR_COEX_NRF71 */
+
 #include "hal/debug.h"
 
 /* Maximum primary Advertising Radio Channels to scan */
 #define ADV_CHAN_MAX 3U
 
 static int init_reset(void);
+static inline bool is_tx_granted(void);
+static inline void coex_revoked_release(void);
 static int prepare_cb(struct lll_prepare_param *p);
 static int resume_prepare_cb(struct lll_prepare_param *p);
 static int common_prepare_cb(struct lll_prepare_param *p, bool is_resume);
@@ -71,6 +77,12 @@ static void isr_abort(void *param);
 	* (EVENT_OVERHEAD_PREEMPT_US <= EVENT_OVERHEAD_PREEMPT_MIN_US)
 	*/
 static void isr_done_cleanup(void *param);
+#if defined(CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER) || \
+	defined(CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER)
+static bool is_pipeline_dup(const struct lll_scan *lll);
+#endif /* CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER ||
+	* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER
+	*/
 
 static inline int isr_rx_pdu(struct lll_scan *lll, struct pdu_adv *pdu_adv_rx,
 			     uint8_t devmatch_ok, uint8_t devmatch_id,
@@ -127,7 +139,7 @@ void lll_scan_prepare(void *param)
 
 void lll_scan_isr_resume(void *param)
 {
-	static struct lll_prepare_param p;
+	struct lll_prepare_param p;
 
 	/* Clear radio status and events */
 	lll_isr_status_reset();
@@ -211,6 +223,26 @@ static int init_reset(void)
 	return 0;
 }
 
+/* Check if a transmission does not wait for the coexistence grant in its TX ramp-up */
+static inline bool is_tx_granted(void)
+{
+#if defined(CONFIG_BT_CTLR_COEX_NRF71)
+	return coex_nrf71_is_granted();
+#else /* !CONFIG_BT_CTLR_COEX_NRF71 */
+	return true;
+#endif /* !CONFIG_BT_CTLR_COEX_NRF71 */
+}
+
+/* Release a revoked radio to Wi-Fi until the scan event is prepared or resumed again */
+static inline void coex_revoked_release(void)
+{
+#if defined(CONFIG_BT_CTLR_COEX_NRF71)
+	if (coex_nrf71_is_revoked()) {
+		coex_nrf71_release();
+	}
+#endif /* CONFIG_BT_CTLR_COEX_NRF71 */
+}
+
 static int prepare_cb(struct lll_prepare_param *p)
 {
 	return common_prepare_cb(p, false);
@@ -218,10 +250,16 @@ static int prepare_cb(struct lll_prepare_param *p)
 
 static int resume_prepare_cb(struct lll_prepare_param *p)
 {
+	uint32_t ticks_offset;
 	struct ull_hdr *ull;
+	uint32_t ticks_now;
 
 	ull = HDR_LLL2ULL(p->param);
-	p->ticks_at_expire = ticker_ticks_now_get() - lll_event_offset_get(ull);
+	ticks_offset = lll_event_offset_get(ull);
+	ticks_offset += HAL_TICKER_US_TO_TICKS(EVENT_OVERHEAD_START_US - EVENT_OVERHEAD_RESUME_US);
+	ticks_now = ticker_ticks_now_get();
+
+	p->ticks_at_expire = ticker_ticks_diff_get(ticks_now, ticks_offset);
 	p->remainder = 0;
 	p->lazy = 0;
 
@@ -411,7 +449,7 @@ static int common_prepare_cb(struct lll_prepare_param *p, bool is_resume)
 		static memq_link_t link;
 		static struct mayfly mfy_after_cen_offset_get = {
 			0U, 0U, &link, NULL, ull_sched_mfy_after_cen_offset_get};
-		struct lll_prepare_param *prepare_param;
+		static struct lll_prepare_param *prepare_param;
 
 		/* Copy the required values to calculate the offsets */
 		prepare_param = &lll->prepare_param;
@@ -437,7 +475,33 @@ static int common_prepare_cb(struct lll_prepare_param *p, bool is_resume)
 
 static int is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb)
 {
-	struct lll_scan *lll = curr;
+	struct lll_scan *lll;
+
+	lll = curr;
+
+	/* Prepare being cancelled */
+	if (next == NULL) {
+#if defined(CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER) || \
+	defined(CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER)
+		/* Continuous scanning is deferred, to be resumed when the current event
+		 * yields or is done, unless already in the prepare pipeline.
+		 */
+		if ((lll->ticks_window == 0U) && (lll->is_stop == 0U) &&
+#if defined(CONFIG_BT_CTLR_ADV_EXT)
+		    (!lll->duration_reload || lll->duration_expire) &&
+#endif /* CONFIG_BT_CTLR_ADV_EXT */
+		    !is_pipeline_dup(lll)) {
+			*resume_cb = resume_prepare_cb;
+
+			return -EAGAIN;
+		}
+#endif /* CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER ||
+	* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER
+	*/
+
+		/* No resume for scan */
+		return 0;
+	}
 
 #if defined(CONFIG_BT_CENTRAL)
 	/* Irrespective of same state/role (initiator radio event) or different
@@ -447,7 +511,7 @@ static int is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb)
 	 */
 	if (lll->conn && lll->conn->central.initiated) {
 		/* Connection Establishment initiated, do not abort */
-		return 0;
+		return -EBUSY;
 	}
 #endif /* CONFIG_BT_CENTRAL */
 
@@ -576,14 +640,51 @@ static void abort_cb(struct lll_prepare_param *prepare_param, void *param)
 		return;
 	}
 
+#if defined(CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER) || \
+	defined(CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER)
+	/* Being put back into the pipeline as deferred event, keep the preparations */
+	if (param != NULL) {
+		return;
+	}
+#endif /* CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER ||
+	* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER
+	*/
+
 	/* NOTE: Else clean the top half preparations of the aborted event
 	 * currently in preparation pipeline.
 	 */
 	err = lll_hfclock_off();
 	LL_ASSERT_ERR(err >= 0);
 
-	lll_done(param);
+	lll_done(prepare_param->param);
 }
+
+#if defined(CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER) || \
+	defined(CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER)
+/* Check if the prepare pipeline has more than one prepare of the scan instance */
+static bool is_pipeline_dup(const struct lll_scan *lll)
+{
+	struct lll_event *e;
+	uint8_t count;
+	void *idx;
+
+	count = 0U;
+	idx = NULL;
+	while ((e = ull_prepare_dequeue_iter(&idx)) != NULL) {
+		if ((e->is_aborted == 0U) && (e->prepare_param.param == lll)) {
+			count++;
+		}
+
+		if (idx == NULL) {
+			break;
+		}
+	}
+
+	return count > 1U;
+}
+#endif /* CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER ||
+	* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER
+	*/
 
 static void ticker_stop_cb(uint32_t ticks_at_expire, uint32_t ticks_drift,
 			   uint32_t remainder, uint16_t lazy, uint8_t force,
@@ -629,6 +730,15 @@ static void isr_rx(void *param)
 
 	/* Read radio status and events */
 	trx_done = radio_is_done();
+
+	if (IS_ENABLED(CONFIG_BT_CTLR_PROFILE_ISR) && !trx_done) {
+		/* ISR latency is measured from the on-air packet END
+		 * timestamp, no END captured when the ISR is due to Rx timeout
+		 * or explicit radio disable, hence do not measure latency.
+		 */
+		lll_prof_latency_invalidate();
+	}
+
 	if (trx_done) {
 		crc_ok = radio_crc_is_valid();
 		devmatch_ok = radio_filter_has_match();
@@ -652,6 +762,8 @@ static void isr_rx(void *param)
 	lll_isr_status_reset();
 
 	lll = param;
+
+	coex_revoked_release();
 
 	/* No Rx */
 	if (!trx_done || !crc_ok) {
@@ -783,6 +895,10 @@ static void isr_tx(void *param)
 
 	radio_rssi_measure();
 
+	if (IS_ENABLED(CONFIG_BT_CTLR_PROFILE_ISR)) {
+		radio_tmr_end_capture();
+	}
+
 #if defined(HAL_RADIO_GPIO_HAVE_LNA_PIN)
 	radio_gpio_lna_setup();
 	radio_gpio_pa_lna_enable(radio_tmr_tifs_base_get() + EVENT_IFS_US - 4 -
@@ -888,6 +1004,8 @@ static void isr_window(void *param)
 	struct lll_scan *lll;
 
 	isr_common_done(param);
+
+	coex_revoked_release();
 
 	lll = param;
 
@@ -1246,6 +1364,7 @@ static inline int isr_rx_pdu(struct lll_scan *lll, struct pdu_adv *pdu_adv_rx,
 			 */
 			lll_prof_radio_end_backup();
 		}
+
 		radio_gpio_pa_setup();
 		radio_gpio_pa_lna_enable(radio_tmr_tifs_base_get() +
 					 EVENT_IFS_US -
@@ -1318,7 +1437,7 @@ static inline int isr_rx_pdu(struct lll_scan *lll, struct pdu_adv *pdu_adv_rx,
 		    (pdu_adv_rx->type == PDU_ADV_TYPE_SCAN_IND)) &&
 		   (pdu_adv_rx->len >= offsetof(struct pdu_adv_adv_ind, data)) &&
 		   (pdu_adv_rx->len <= sizeof(struct pdu_adv_adv_ind)) &&
-		   lll->type && !lll->state &&
+		   lll->type && !lll->state && is_tx_granted() &&
 #if defined(CONFIG_BT_CENTRAL)
 		   !lll->conn) {
 #else /* !CONFIG_BT_CENTRAL */
@@ -1375,7 +1494,6 @@ static inline int isr_rx_pdu(struct lll_scan *lll, struct pdu_adv *pdu_adv_rx,
 
 		if (IS_ENABLED(CONFIG_BT_CTLR_PROFILE_ISR)) {
 			lll_prof_cputime_capture();
-
 		}
 
 		/* capture end of Tx-ed PDU, used to calculate HCTO. */

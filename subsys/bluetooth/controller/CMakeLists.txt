@@ -95,8 +95,13 @@ if(CONFIG_BT_CONN)
     ll_sw/ull_llcp_local.c
     ll_sw/ull_llcp_pdu.c
     ll_sw/ull_llcp_conn_upd.c
+    ll_sw/ull_llcp_subrate.c
     ll_sw/ull_llcp_chmu.c
     ll_sw/ull_llcp_remote.c
+    )
+  zephyr_library_sources_ifdef(
+    CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS
+    ll_sw/ull_llcp_conn_rate.c
     )
     if(CONFIG_BT_CTLR_SYNC_TRANSFER_SENDER OR
         CONFIG_BT_CTLR_SYNC_TRANSFER_RECEIVER)
@@ -130,6 +135,13 @@ zephyr_library_sources_ifdef(
 zephyr_library_sources_ifdef(
   CONFIG_BT_CTLR_DF
   ll_sw/ull_df.c
+  )
+
+zephyr_library_sources_ifdef(
+  CONFIG_BT_CTLR_CHANNEL_SOUNDING
+  ll_sw/ull_cs.c
+  ll_sw/ull_cs_drbg.c
+  ll_sw/ull_llcp_cs.c
   )
 
 zephyr_library_sources_ifdef(

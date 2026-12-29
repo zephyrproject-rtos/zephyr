@@ -40,6 +40,8 @@ int write_cmd(struct bt_conn *conn);
  */
 k_timeout_t conn_interval_get(struct bt_conn *conn);
 
+k_timeout_t data_pause_get(void);
+
 /**
  * @brief Advance the notification flow and check if this side may transmit.
  *

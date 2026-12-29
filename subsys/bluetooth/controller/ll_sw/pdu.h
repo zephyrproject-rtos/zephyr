@@ -9,7 +9,7 @@
  * PDU fields sizes
  */
 
-#define PDU_PREAMBLE_SIZE(phy) (phy&0x3)
+#define PDU_PREAMBLE_SIZE(phy) ((((phy) & PHY_4M) != 0U) ? 2U : ((phy) & 0x3))
 #define PDU_ACCESS_ADDR_SIZE   4
 #define PDU_HEADER_SIZE        2
 #define PDU_MIC_SIZE           4
@@ -224,9 +224,31 @@
 #define PHY_1M           BIT(0)
 #define PHY_2M           BIT(1)
 #define PHY_CODED        BIT(2)
+/* Nordic proprietary 4 Mbps PHY, uses a Reserved for Future Use bit of the PHY fields in
+ * the LL_PHY_REQ, LL_PHY_RSP and LL_PHY_UPDATE_IND PDUs. Peers ignore RFU bits on receipt,
+ * hence the PHY is only selected when both peers support it.
+ */
+#define PHY_4M           BIT(3)
+
+/* Bit rate as power of two of 1 Mbps, uncoded PHYs */
+#define PDU_PHY_RATE_SHIFT(phy) ((((phy) & PHY_2M) >> 1) | (((phy) & PHY_4M) >> 2))
 #define PHY_FLAGS_UNUSED 0U
 #define PHY_FLAGS_S2     0U
 #define PHY_FLAGS_S8     BIT(0)
+
+/* Frame Space Update, PHYs a frame space applies to */
+#define FSU_PHYS_MASK          (PHY_1M | PHY_2M | PHY_CODED)
+
+/* Frame Space Update, spacing types */
+#define T_IFS_ACL_CP           BIT(0U)
+#define T_IFS_ACL_PC           BIT(1U)
+#define T_MCES                 BIT(2U)
+#define T_IFS_CIS              BIT(3U)
+#define T_MSS_CIS              BIT(4U)
+#define T_SPACING_TYPE_MASK    (T_IFS_ACL_CP | T_IFS_ACL_PC | T_MCES | T_IFS_CIS | T_MSS_CIS)
+
+/* Frame Space Update, maximum frame space in microseconds */
+#define FSU_FRAME_SPACE_MAX_US 10000U
 
 /* Macros for getting/setting did/sid from pdu_adv_adi */
 #define PDU_ADV_ADI_DID_GET(adi) ((adi)->did_sid_packed[0] | \
@@ -276,7 +298,7 @@
 					     (octets) + \
 					     (mic) + \
 					     (PDU_CRC_SIZE)) << 3) / \
-					   BIT(((phy) & 0x03) >> 1)))
+					   BIT(PDU_PHY_RATE_SHIFT(phy))))
 
 #define PDU_MAX_US(octets, mic, phy)     PDU_US((octets), (mic), (phy), \
 						PHY_FLAGS_S8)
@@ -288,7 +310,7 @@
 					    (octets) + \
 					    (mic) + \
 					    (PDU_CRC_SIZE)) << 3) / \
-					  BIT(((phy) & 0x03) >> 1))
+					  BIT(PDU_PHY_RATE_SHIFT(phy)))
 
 #define PDU_MAX_US(octets, mic, phy)     PDU_US((octets), (mic), (phy), 0)
 #endif /* !CONFIG_BT_CTLR_PHY_CODED */
@@ -566,6 +588,26 @@ enum pdu_data_llctrl_type {
 	PDU_DATA_LLCTRL_TYPE_CIS_RSP = 0x20,
 	PDU_DATA_LLCTRL_TYPE_CIS_IND = 0x21,
 	PDU_DATA_LLCTRL_TYPE_CIS_TERMINATE_IND = 0x22,
+	PDU_DATA_LLCTRL_TYPE_SUBRATE_REQ = 0x26,
+	PDU_DATA_LLCTRL_TYPE_SUBRATE_IND = 0x27,
+	PDU_DATA_LLCTRL_TYPE_CS_SEC_RSP = 0x2D,
+	PDU_DATA_LLCTRL_TYPE_CS_CAPABILITIES_REQ = 0x2E,
+	PDU_DATA_LLCTRL_TYPE_CS_CAPABILITIES_RSP = 0x2F,
+	PDU_DATA_LLCTRL_TYPE_CS_CONFIG_REQ = 0x30,
+	PDU_DATA_LLCTRL_TYPE_CS_CONFIG_RSP = 0x31,
+	PDU_DATA_LLCTRL_TYPE_CS_REQ = 0x32,
+	PDU_DATA_LLCTRL_TYPE_CS_RSP = 0x33,
+	PDU_DATA_LLCTRL_TYPE_CS_IND = 0x34,
+	PDU_DATA_LLCTRL_TYPE_CS_TERMINATE_REQ = 0x35,
+	PDU_DATA_LLCTRL_TYPE_CS_FAE_REQ = 0x36,
+	PDU_DATA_LLCTRL_TYPE_CS_FAE_RSP = 0x37,
+	PDU_DATA_LLCTRL_TYPE_CS_CHANNEL_MAP_IND = 0x38,
+	PDU_DATA_LLCTRL_TYPE_CS_SEC_REQ = 0x39,
+	PDU_DATA_LLCTRL_TYPE_CS_TERMINATE_RSP = 0x3A,
+	PDU_DATA_LLCTRL_TYPE_FRAME_SPACE_REQ = 0x3B,
+	PDU_DATA_LLCTRL_TYPE_FRAME_SPACE_RSP = 0x3C,
+	PDU_DATA_LLCTRL_TYPE_CONN_RATE_REQ = 0x3E,
+	PDU_DATA_LLCTRL_TYPE_CONN_RATE_IND = 0x3F,
 	PDU_DATA_LLCTRL_TYPE_UNUSED = 0xFF
 };
 
@@ -730,6 +772,19 @@ struct pdu_data_llctrl_length_req_rsp_common {
 	uint16_t max_tx_time;
 } __packed;
 
+struct pdu_data_llctrl_fsu_req {
+	uint16_t fsu_min;
+	uint16_t fsu_max;
+	uint8_t phys;
+	uint16_t spacing_type;
+} __packed;
+
+struct pdu_data_llctrl_fsu_rsp {
+	uint16_t fsu;
+	uint8_t phys;
+	uint16_t spacing_type;
+} __packed;
+
 struct pdu_data_llctrl_phy_req {
 	uint8_t tx_phys;
 	uint8_t rx_phys;
@@ -834,6 +889,313 @@ struct pdu_data_llctrl_cis_terminate_ind {
 	uint8_t  error_code;
 } __packed;
 
+/* LL_SUBRATE_REQ, Core Spec v5.3+ Vol 6, Part B, Section 2.4.2.36 */
+struct pdu_data_llctrl_subrate_req {
+	uint16_t subrate_factor_min;
+	uint16_t subrate_factor_max;
+	uint16_t max_latency;
+	uint16_t continuation_number;
+	uint16_t timeout;
+} __packed;
+
+/* LL_SUBRATE_IND, Core Spec v5.3+ Vol 6, Part B, Section 2.4.2.37 */
+struct pdu_data_llctrl_subrate_ind {
+	uint16_t subrate_factor;
+	uint16_t subrate_base_event;
+	uint16_t latency;
+	uint16_t continuation_number;
+	uint16_t timeout;
+} __packed;
+
+/* LL_CONNECTION_RATE_REQ, Core Spec v6.2 Vol 6, Part B, Section 2.4.2.54
+ * Intervals, periodicity and offsets in 125 us units, timeout in 10 ms units.
+ */
+struct pdu_data_llctrl_conn_rate_req {
+	uint16_t interval_min;
+	uint16_t interval_max;
+	uint16_t subrate_factor_min;
+	uint16_t subrate_factor_max;
+	uint16_t max_latency;
+	uint16_t continuation_number;
+	uint16_t timeout;
+	uint16_t preferred_periodicity;
+	uint16_t reference_conn_event_count;
+	uint16_t offset0;
+	uint16_t offset1;
+	uint16_t offset2;
+	uint16_t offset3;
+} __packed;
+
+/* LL_CONNECTION_RATE_IND, Core Spec v6.2 Vol 6, Part B, Section 2.4.2.55
+ * Window offset and interval in 125 us units, timeout in 10 ms units.
+ */
+struct pdu_data_llctrl_conn_rate_ind {
+	uint16_t win_offset;
+	uint16_t interval;
+	uint16_t instant;
+	uint16_t subrate_factor;
+	uint16_t latency;
+	uint16_t continuation_number;
+	uint16_t timeout;
+} __packed;
+
+struct pdu_data_llctrl_cs_capabilities_req {
+	uint8_t  mode_types;
+	uint8_t  rtt_capability;
+	uint8_t  rtt_aa_only_n;
+	uint8_t  rtt_sounding_n;
+	uint8_t  rtt_random_sequence_n;
+	uint16_t nadm_sounding_capability;
+	uint16_t nadm_random_capability;
+	uint8_t  cs_sync_phy_capability;
+#ifdef CONFIG_LITTLE_ENDIAN
+	uint8_t  num_ant:4;
+	uint8_t  max_ant_path:4;
+	uint8_t  role:2;
+	uint8_t  rfu0:1;
+	uint8_t  no_fae:1;
+	uint8_t  channel_selection_3c:1;
+	uint8_t  sounding_pct_estimate:1;
+	uint8_t  rfu1:2;
+#else
+	uint8_t  max_ant_path:4;
+	uint8_t  num_ant:4;
+	uint8_t  rfu1:2;
+	uint8_t  sounding_pct_estimate:1;
+	uint8_t  channel_selection_3c:1;
+	uint8_t  no_fae:1;
+	uint8_t  rfu0:1;
+	uint8_t  role:2;
+#endif /* CONFIG_LITTLE_ENDIAN */
+	uint8_t  num_configs;
+	uint16_t max_procedures_supported;
+	uint8_t  t_sw;
+	uint16_t t_ip1_capability;
+	uint16_t t_ip2_capability;
+	uint16_t t_fcs_capability;
+	uint16_t t_pm_capability;
+#ifdef CONFIG_LITTLE_ENDIAN
+	uint8_t  rfu2:1;
+	uint8_t  tx_snr_capability:7;
+#else
+	uint8_t  tx_snr_capability:7;
+	uint8_t  rfu2:1;
+#endif /* CONFIG_LITTLE_ENDIAN */
+} __packed;
+
+struct pdu_data_llctrl_cs_capabilities_rsp {
+	uint8_t  mode_types;
+	uint8_t  rtt_capability;
+	uint8_t  rtt_aa_only_n;
+	uint8_t  rtt_sounding_n;
+	uint8_t  rtt_random_sequence_n;
+	uint16_t nadm_sounding_capability;
+	uint16_t nadm_random_capability;
+	uint8_t  cs_sync_phy_capability;
+#ifdef CONFIG_LITTLE_ENDIAN
+	uint8_t  num_ant:4;
+	uint8_t  max_ant_path:4;
+	uint8_t  role:2;
+	uint8_t  rfu0:1;
+	uint8_t  no_fae:1;
+	uint8_t  channel_selection_3c:1;
+	uint8_t  sounding_pct_estimate:1;
+	uint8_t  rfu1:2;
+#else
+	uint8_t  max_ant_path:4;
+	uint8_t  num_ant:4;
+	uint8_t  rfu1:2;
+	uint8_t  sounding_pct_estimate:1;
+	uint8_t  channel_selection_3c:1;
+	uint8_t  no_fae:1;
+	uint8_t  rfu0:1;
+	uint8_t  role:2;
+#endif /* CONFIG_LITTLE_ENDIAN */
+	uint8_t  num_configs;
+	uint16_t max_procedures_supported;
+	uint8_t  t_sw;
+	uint16_t t_ip1_capability;
+	uint16_t t_ip2_capability;
+	uint16_t t_fcs_capability;
+	uint16_t t_pm_capability;
+#ifdef CONFIG_LITTLE_ENDIAN
+	uint8_t  rfu2:1;
+	uint8_t  tx_snr_capability:7;
+#else
+	uint8_t  tx_snr_capability:7;
+	uint8_t  rfu2:1;
+#endif /* CONFIG_LITTLE_ENDIAN */
+} __packed;
+
+struct pdu_data_llctrl_cs_config_req {
+#ifdef CONFIG_LITTLE_ENDIAN
+	uint8_t  config_id:6;
+	uint8_t  action:2;
+#else
+	uint8_t  action:2;
+	uint8_t  config_id:6;
+#endif /* CONFIG_LITTLE_ENDIAN */
+	uint8_t  channel_map[10];
+	uint8_t  channel_map_repetition;
+	uint8_t  main_mode;
+	uint8_t  sub_mode;
+	uint8_t  main_mode_min_steps;
+	uint8_t  main_mode_max_steps;
+	uint8_t  main_mode_repetition;
+	uint8_t  mode_0_steps;
+	uint8_t  cs_sync_phy;
+#ifdef CONFIG_LITTLE_ENDIAN
+	uint8_t  rtt_type:4;
+	uint8_t  role:2;
+	uint8_t  rfu0:2;
+	uint8_t  chsel:4;
+	uint8_t  ch3c_shape:4;
+#else
+	uint8_t  rfu0:2;
+	uint8_t  role:2;
+	uint8_t  rtt_type:4;
+	uint8_t  ch3c_shape:4;
+	uint8_t  chsel:4;
+#endif /* CONFIG_LITTLE_ENDIAN */
+	uint8_t  ch3c_jump;
+	uint8_t  t_ip1;
+	uint8_t  t_ip2;
+	uint8_t  t_fcs;
+	uint8_t  t_pm;
+	uint8_t  rfu1;
+} __packed;
+
+struct pdu_data_llctrl_cs_config_rsp {
+#ifdef CONFIG_LITTLE_ENDIAN
+	uint8_t  config_id:6;
+	uint8_t  rfu:2;
+#else
+	uint8_t  rfu:2;
+	uint8_t  config_id:6;
+#endif /* CONFIG_LITTLE_ENDIAN */
+} __packed;
+
+struct pdu_data_llctrl_cs_sec_req {
+	uint8_t  cs_iv_c[8];
+	uint8_t  cs_in_c[4];
+	uint8_t  cs_pv_c[8];
+} __packed;
+
+struct pdu_data_llctrl_cs_sec_rsp {
+	uint8_t  cs_iv_p[8];
+	uint8_t  cs_in_p[4];
+	uint8_t  cs_pv_p[8];
+} __packed;
+
+struct pdu_data_llctrl_cs_req {
+#ifdef CONFIG_LITTLE_ENDIAN
+	uint8_t  config_id:6;
+	uint8_t  rfu0:2;
+#else
+	uint8_t  rfu0:2;
+	uint8_t  config_id:6;
+#endif /* CONFIG_LITTLE_ENDIAN */
+	uint16_t conn_event_count;
+	uint8_t  offset_min[3];
+	uint8_t  offset_max[3];
+	uint16_t max_procedure_len;
+	uint16_t event_interval;
+	uint8_t  subevents_per_event;
+	uint16_t subevent_interval;
+	uint8_t  subevent_len[3];
+	uint16_t procedure_interval;
+	uint16_t procedure_count;
+	uint8_t  aci;
+	uint8_t  preferred_peer_ant;
+	uint8_t  phy;
+	int8_t   pwr_delta;
+#ifdef CONFIG_LITTLE_ENDIAN
+	uint8_t  tx_snr_i:4;
+	uint8_t  tx_snr_r:4;
+#else
+	uint8_t  tx_snr_r:4;
+	uint8_t  tx_snr_i:4;
+#endif /* CONFIG_LITTLE_ENDIAN */
+} __packed;
+
+struct pdu_data_llctrl_cs_rsp {
+#ifdef CONFIG_LITTLE_ENDIAN
+	uint8_t  config_id:6;
+	uint8_t  rfu0:2;
+#else
+	uint8_t  rfu0:2;
+	uint8_t  config_id:6;
+#endif /* CONFIG_LITTLE_ENDIAN */
+	uint16_t conn_event_count;
+	uint8_t  offset_min[3];
+	uint8_t  offset_max[3];
+	uint16_t event_interval;
+	uint8_t  subevents_per_event;
+	uint16_t subevent_interval;
+	uint8_t  subevent_len[3];
+	uint8_t  aci;
+	uint8_t  phy;
+	int8_t   pwr_delta;
+	uint8_t  rfu1;
+} __packed;
+
+struct pdu_data_llctrl_cs_ind {
+#ifdef CONFIG_LITTLE_ENDIAN
+	uint8_t  config_id:6;
+	uint8_t  rfu0:2;
+#else
+	uint8_t  rfu0:2;
+	uint8_t  config_id:6;
+#endif /* CONFIG_LITTLE_ENDIAN */
+	uint16_t conn_event_count;
+	uint8_t  offset[3];
+	uint16_t event_interval;
+	uint8_t  subevents_per_event;
+	uint16_t subevent_interval;
+	uint8_t  subevent_len[3];
+	uint8_t  aci;
+	uint8_t  phy;
+	int8_t   pwr_delta;
+	uint8_t  rfu1;
+} __packed;
+
+struct pdu_data_llctrl_cs_terminate_req {
+#ifdef CONFIG_LITTLE_ENDIAN
+	uint8_t  config_id:6;
+	uint8_t  rfu:2;
+#else
+	uint8_t  rfu:2;
+	uint8_t  config_id:6;
+#endif /* CONFIG_LITTLE_ENDIAN */
+	uint16_t proc_count;
+	uint8_t  error_code;
+} __packed;
+
+struct pdu_data_llctrl_cs_terminate_rsp {
+#ifdef CONFIG_LITTLE_ENDIAN
+	uint8_t  config_id:6;
+	uint8_t  rfu:2;
+#else
+	uint8_t  rfu:2;
+	uint8_t  config_id:6;
+#endif /* CONFIG_LITTLE_ENDIAN */
+	uint16_t proc_count;
+	uint8_t  error_code;
+} __packed;
+
+struct pdu_data_llctrl_cs_fae_req {
+	/* no members */
+} __packed;
+
+struct pdu_data_llctrl_cs_fae_rsp {
+	int8_t   ch_fae[72];
+} __packed;
+
+struct pdu_data_llctrl_cs_channel_map_ind {
+	uint8_t  channel_map[10];
+	uint16_t instant;
+} __packed;
+
 struct pdu_data_llctrl_periodic_sync_ind {
 	uint16_t id;
 	struct pdu_adv_sync_info sync_info;
@@ -878,6 +1240,8 @@ struct pdu_data_llctrl {
 		struct pdu_data_llctrl_ping_rsp ping_rsp;
 		struct pdu_data_llctrl_length_req length_req;
 		struct pdu_data_llctrl_length_rsp length_rsp;
+		struct pdu_data_llctrl_fsu_req fsu_req;
+		struct pdu_data_llctrl_fsu_rsp fsu_rsp;
 		struct pdu_data_llctrl_phy_req phy_req;
 		struct pdu_data_llctrl_phy_rsp phy_rsp;
 		struct pdu_data_llctrl_phy_upd_ind phy_upd_ind;
@@ -889,6 +1253,12 @@ struct pdu_data_llctrl {
 		struct pdu_data_llctrl_cis_rsp cis_rsp;
 		struct pdu_data_llctrl_cis_ind cis_ind;
 		struct pdu_data_llctrl_cis_terminate_ind cis_terminate_ind;
+		struct pdu_data_llctrl_subrate_req subrate_req;
+		struct pdu_data_llctrl_subrate_ind subrate_ind;
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+		struct pdu_data_llctrl_conn_rate_req conn_rate_req;
+		struct pdu_data_llctrl_conn_rate_ind conn_rate_ind;
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
 		/* Larger than conn_param_rsp: only with their feature, as they size the maximum */
 #if defined(CONFIG_BT_CTLR_CONN_ISO)
 		struct pdu_data_llctrl_cis_req cis_req;
@@ -896,6 +1266,22 @@ struct pdu_data_llctrl {
 #if defined(CONFIG_BT_CTLR_SYNC_TRANSFER_SENDER) || defined(CONFIG_BT_CTLR_SYNC_TRANSFER_RECEIVER)
 		struct pdu_data_llctrl_periodic_sync_ind periodic_sync_ind;
 #endif /* CONFIG_BT_CTLR_SYNC_TRANSFER_SENDER || CONFIG_BT_CTLR_SYNC_TRANSFER_RECEIVER */
+#if defined(CONFIG_BT_CTLR_CHANNEL_SOUNDING)
+		struct pdu_data_llctrl_cs_capabilities_req cs_capabilities_req;
+		struct pdu_data_llctrl_cs_capabilities_rsp cs_capabilities_rsp;
+		struct pdu_data_llctrl_cs_config_req cs_config_req;
+		struct pdu_data_llctrl_cs_config_rsp cs_config_rsp;
+		struct pdu_data_llctrl_cs_sec_req cs_sec_req;
+		struct pdu_data_llctrl_cs_sec_rsp cs_sec_rsp;
+		struct pdu_data_llctrl_cs_req cs_req;
+		struct pdu_data_llctrl_cs_rsp cs_rsp;
+		struct pdu_data_llctrl_cs_ind cs_ind;
+		struct pdu_data_llctrl_cs_terminate_req cs_terminate_req;
+		struct pdu_data_llctrl_cs_terminate_rsp cs_terminate_rsp;
+		struct pdu_data_llctrl_cs_fae_req cs_fae_req;
+		struct pdu_data_llctrl_cs_fae_rsp cs_fae_rsp;
+		struct pdu_data_llctrl_cs_channel_map_ind cs_channel_map_ind;
+#endif /* CONFIG_BT_CTLR_CHANNEL_SOUNDING */
 	} __packed;
 } __packed;
 
@@ -914,10 +1300,12 @@ struct profile {
 	uint16_t lll;
 	uint16_t ull_high;
 	uint16_t ull_low;
-	uint8_t  radio_ticks;
-	uint8_t  lll_ticks;
-	uint8_t  ull_high_ticks;
-	uint8_t  ull_low_ticks;
+	uint16_t overhead;
+	uint16_t overhead_max;
+	uint16_t radio_ticks;
+	uint16_t lll_ticks;
+	uint16_t ull_high_ticks;
+	uint16_t ull_low_ticks;
 } __packed;
 #endif /* CONFIG_BT_CTLR_PROFILE_ISR */
 

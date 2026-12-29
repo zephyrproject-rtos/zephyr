@@ -29,6 +29,7 @@
 #include "lll_df_types.h"
 #include "lll_scan.h"
 #include "lll_sync.h"
+#include "lll_sync_iso.h"
 
 #include "lll_internal.h"
 #include "lll_tim_internal.h"
@@ -524,6 +525,22 @@ static int is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb)
 	 */
 	ARG_UNUSED(resume_cb);
 
+	/* Prepare being cancelled (no resume for periodic sync) */
+	if (next == NULL) {
+#if defined(CONFIG_BT_CTLR_SCAN_AUX_SYNC_RESERVE_MIN)
+		struct lll_sync *sync_lll;
+
+		sync_lll = curr;
+		if ((sync_lll->forced == 0U) && (sync_lll->abort_count == 0U)) {
+			return -ECANCELED;
+		}
+
+		return 0;
+#else /* !CONFIG_BT_CTLR_SCAN_AUX_SYNC_RESERVE_MIN */
+		return -ECANCELED;
+#endif /* !CONFIG_BT_CTLR_SCAN_AUX_SYNC_RESERVE_MIN */
+	}
+
 	/* Different radio event overlap */
 	if (next != curr) {
 		struct lll_scan_aux *lll_aux;
@@ -534,7 +551,7 @@ static int is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb)
 			/* Do not abort current periodic sync event as next
 			 * event is a scan event.
 			 */
-			return 0;
+			return -EBUSY;
 		}
 
 		lll_aux = ull_scan_aux_lll_is_valid_get(next);
@@ -554,9 +571,20 @@ static int is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb)
 		if (!lll_sync_next) {
 			lll_sync_curr = curr;
 
+#if defined(CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER)
+			/* Do not abort, defer the ISO sync event when it can receive a
+			 * repetition of its payloads after the periodic sync event.
+			 */
+			const struct ull_hdr *hdr = HDR_LLL2ULL(curr);
+
+			if (lll_sync_iso_is_defer_lossless(next, hdr->ticks_slot)) {
+				return -EBUSY;
+			}
+#endif /* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER */
+
 			/* Do not abort if near supervision timeout */
 			if (lll_sync_curr->forced) {
-				return 0;
+				return -EBUSY;
 			}
 
 			/* Abort current event as next event is not a
@@ -567,18 +595,11 @@ static int is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb)
 
 		lll_sync_curr = curr;
 		if (lll_sync_curr->abort_count < lll_sync_next->abort_count) {
-			if (lll_sync_curr->abort_count < UINT8_MAX) {
-				lll_sync_curr->abort_count++;
-			}
 
 			/* Abort current event as next event has higher abort
 			 * count.
 			 */
 			return -ECANCELED;
-		}
-
-		if (lll_sync_next->abort_count < UINT8_MAX) {
-			lll_sync_next->abort_count++;
 		}
 
 #else /* !CONFIG_BT_CTLR_SCAN_AUX_SYNC_RESERVE_MIN */
@@ -603,6 +624,16 @@ static void abort_cb(struct lll_prepare_param *prepare_param, void *param)
 
 	/* NOTE: This is not a prepare being cancelled */
 	if (!prepare_param) {
+		/* Get reference to LLL connection context */
+		lll = param;
+
+#if defined(CONFIG_BT_CTLR_SCAN_AUX_SYNC_RESERVE_MIN)
+		/* Increment abort count */
+		if (lll->abort_count < UINT8_MAX) {
+			lll->abort_count++;
+		}
+#endif /* CONFIG_BT_CTLR_SCAN_AUX_SYNC_RESERVE_MIN */
+
 		/* Perform event abort here.
 		 * After event has been cleanly aborted, clean up resources
 		 * and dispatch event done.
@@ -633,6 +664,13 @@ static void abort_cb(struct lll_prepare_param *prepare_param, void *param)
 		lll->window_widening_prepare_us = lll->window_widening_max_us;
 	}
 
+#if defined(CONFIG_BT_CTLR_SCAN_AUX_SYNC_RESERVE_MIN)
+	/* Increment abort count */
+	if (lll->abort_count < UINT8_MAX) {
+		lll->abort_count++;
+	}
+#endif /* CONFIG_BT_CTLR_SCAN_AUX_SYNC_RESERVE_MIN */
+
 	/* Extra done event, to check sync lost */
 	e = ull_event_done_extra_get();
 	LL_ASSERT_ERR(e);
@@ -647,7 +685,7 @@ static void abort_cb(struct lll_prepare_param *prepare_param, void *param)
 	* CONFIG_BT_CTLR_CTEINLINE_SUPPORT
 	*/
 
-	lll_done(param);
+	lll_done(prepare_param->param);
 }
 
 static void isr_aux_setup(void *param)
@@ -743,6 +781,9 @@ static void isr_aux_setup(void *param)
 	aux_start_us -= lll_radio_rx_ready_delay_get(phy_aux, PHY_FLAGS_S8);
 	aux_start_us -= window_widening_us;
 	aux_start_us -= EVENT_JITTER_US;
+
+	/* +1 us radio_tmr_start_us compensation */
+	aux_start_us -= 1U;
 
 	start_us = radio_tmr_start_us(0, aux_start_us);
 	LL_ASSERT_ERR(start_us == (aux_start_us + 1U));
@@ -952,6 +993,17 @@ static void isr_rx_adv_sync_estab(void *param)
 	/* Clear radio rx status and events */
 	lll_isr_rx_status_reset();
 
+#if defined(CONFIG_BT_CTLR_CHAN_METRICS_EVENT)
+	/* Increase good channel count for successful reception, else bad channel count for
+	 * reception timeout or CRC error.
+	 */
+	if (crc_ok != 0U) {
+		lll_chan_metrics_chan_good(lll_chan_get());
+	} else {
+		lll_chan_metrics_chan_bad(lll_chan_get());
+	}
+#endif /* CONFIG_BT_CTLR_CHAN_METRICS_EVENT */
+
 	/* No Rx */
 	if (!trx_done) {
 		/* TODO: Combine the early exit with above if-then-else block
@@ -1041,6 +1093,17 @@ static void isr_rx_adv_sync(void *param)
 	/* Clear radio rx status and events */
 	lll_isr_rx_status_reset();
 
+#if defined(CONFIG_BT_CTLR_CHAN_METRICS_EVENT)
+	/* Increase good channel count for successful reception, else bad channel count for
+	 * reception timeout or CRC error.
+	 */
+	if (crc_ok != 0U) {
+		lll_chan_metrics_chan_good(lll_chan_get());
+	} else {
+		lll_chan_metrics_chan_bad(lll_chan_get());
+	}
+#endif /* CONFIG_BT_CTLR_CHAN_METRICS_EVENT */
+
 	/* No Rx */
 	if (!trx_done) {
 		/* TODO: Combine the early exit with above if-then-else block
@@ -1114,6 +1177,17 @@ static void isr_rx_aux_chain(void *param)
 
 	/* Clear radio rx status and events */
 	lll_isr_rx_status_reset();
+
+#if defined(CONFIG_BT_CTLR_CHAN_METRICS_EVENT)
+	/* Increase good channel count for successful reception, else bad channel count for
+	 * reception timeout or CRC error.
+	 */
+	if (crc_ok != 0U) {
+		lll_chan_metrics_chan_good(lll_chan_get());
+	} else {
+		lll_chan_metrics_chan_bad(lll_chan_get());
+	}
+#endif /* CONFIG_BT_CTLR_CHAN_METRICS_EVENT */
 
 	/* No Rx */
 	if (!trx_done) {

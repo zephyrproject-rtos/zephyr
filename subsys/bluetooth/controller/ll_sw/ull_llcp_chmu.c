@@ -34,14 +34,17 @@
 #include "ull_tx_queue.h"
 
 #include "isoal.h"
-#include "ull_iso_types.h"
-#include "ull_conn_iso_types.h"
-#include "ull_conn_iso_internal.h"
 
+#include "ull_iso_types.h"
+#include "ull_cs_types.h"
 #include "ull_conn_types.h"
-#include "ull_llcp.h"
+#include "ull_conn_iso_types.h"
+
 #include "ull_llcp_internal.h"
 #include "ull_conn_internal.h"
+#include "ull_conn_iso_internal.h"
+
+#include "ull_llcp.h"
 
 #include <soc.h>
 #include "hal/debug.h"
@@ -104,7 +107,7 @@ static void lp_chmu_tx(struct ll_conn *conn, struct proc_ctx *ctx)
 
 static void lp_chmu_complete(struct ll_conn *conn, struct proc_ctx *ctx, uint8_t evt, void *param)
 {
-	ull_conn_chan_map_set(conn, ctx->data.chmu.chm);
+	ull_conn_chan_map_set(conn, ctx->data.chmu.chm, ctx->data.chmu.instant);
 	llcp_lr_complete(conn);
 	ctx->state = LP_CHMU_STATE_IDLE;
 }
@@ -119,7 +122,7 @@ static void lp_chmu_send_channel_map_update_ind(struct ll_conn *conn, struct pro
 		llcp_rr_set_incompat(conn, INCOMPAT_RESOLVABLE);
 
 		ctx->data.chmu.instant = ull_conn_event_counter(conn) + conn->lll.latency +
-					 CHMU_INSTANT_DELTA;
+					 llcp_instant_delta_get(&conn->lll, CHMU_INSTANT_DELTA);
 
 		lp_chmu_tx(conn, ctx);
 
@@ -216,7 +219,7 @@ bool llcp_lp_chmu_awaiting_instant(struct proc_ctx *ctx)
  */
 static void rp_chmu_complete(struct ll_conn *conn, struct proc_ctx *ctx, uint8_t evt, void *param)
 {
-	ull_conn_chan_map_set(conn, ctx->data.chmu.chm);
+	ull_conn_chan_map_set(conn, ctx->data.chmu.chm, ctx->data.chmu.instant);
 	llcp_rr_complete(conn);
 	ctx->state = RP_CHMU_STATE_IDLE;
 }

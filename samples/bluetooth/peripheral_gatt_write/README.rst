@@ -28,6 +28,38 @@ Build and flash the sample as follows, replacing ``<board>`` with your target bo
    :goals: build flash
    :compact:
 
+Shorter Connection Intervals
+****************************
+
+The samples enable the Bluetooth 6.2 Shorter Connection Intervals feature. Before
+each iteration of connection parameter updates, the peripheral requests the
+smallest frame space supported by both peers, then the minimum connection interval
+supported by the Controller (read using
+:c:func:`bt_conn_le_read_min_conn_interval`) and a 1 ms connection interval using
+the Connection Rate Request procedure, and finally restores the default 150 us
+frame space.
+
+On the nRF54L15 DK the Controller supports connection intervals down to 125 us,
+using the radio PLLEN state based tIFS switching
+(``CONFIG_BT_CTLR_TIFS_LOWEST``). Build and flash the central and the peripheral
+samples on two nRF54L15 DKs:
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/bluetooth/peripheral_gatt_write
+   :board: nrf54l15dk/nrf54l15/cpuapp
+   :goals: build flash
+   :compact:
+
+Data pause
+**********
+
+After each connection interval change (Connection Update or Connection Rate),
+frame space change or PHY change, both peers pause data transmission for
+``CONFIG_USE_DATA_PAUSE_MS`` milliseconds (3 seconds by default in the samples),
+so that only empty PDUs are exchanged, before resuming high throughput and
+continuing with the next iteration. Set ``CONFIG_USE_DATA_PAUSE_MS=0`` to
+disable the pause.
+
 Notification modes
 ******************
 

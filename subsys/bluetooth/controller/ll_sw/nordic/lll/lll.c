@@ -16,6 +16,7 @@
 #include <zephyr/drivers/entropy.h>
 #include <zephyr/irq.h>
 
+#include "hal/cpu.h"
 #include "hal/swi.h"
 #include "hal/ccm.h"
 #include "hal/cntr.h"
@@ -244,59 +245,68 @@ int lll_init(void)
 	/* Connect ISRs */
 #if defined(CONFIG_BT_CTLR_DYNAMIC_INTERRUPTS)
 #if defined(CONFIG_DYNAMIC_DIRECT_INTERRUPTS)
-	ARM_IRQ_DIRECT_DYNAMIC_CONNECT(HAL_RADIO_IRQn, CONFIG_BT_CTLR_LLL_PRIO,
+#if defined(CONFIG_CPU_CORTEX_M)
+	ARM_IRQ_DIRECT_DYNAMIC_CONNECT(HAL_RADIO_IRQn, HAL_IRQ_PRIO(CONFIG_BT_CTLR_LLL_PRIO),
 				       IRQ_CONNECT_FLAGS, no_reschedule);
-	irq_connect_dynamic(HAL_RADIO_IRQn, CONFIG_BT_CTLR_LLL_PRIO,
+#endif /* CONFIG_CPU_CORTEX_M */
+	irq_connect_dynamic(HAL_RADIO_IRQn, HAL_IRQ_PRIO(CONFIG_BT_CTLR_LLL_PRIO),
 			    radio_nrf5_isr, NULL, IRQ_CONNECT_FLAGS);
 #if defined(CONFIG_BT_CTLR_RADIO_TIMER_ISR)
-	ARM_IRQ_DIRECT_DYNAMIC_CONNECT(TIMER0_IRQn, CONFIG_BT_CTLR_LLL_PRIO,
+#if defined(CONFIG_CPU_CORTEX_M)
+	ARM_IRQ_DIRECT_DYNAMIC_CONNECT(EVENT_TIMER_IRQn, HAL_IRQ_PRIO(CONFIG_BT_CTLR_LLL_PRIO),
 				       IRQ_CONNECT_FLAGS, no_reschedule);
-	irq_connect_dynamic(TIMER0_IRQn, CONFIG_BT_CTLR_LLL_PRIO,
+#endif /* CONFIG_CPU_CORTEX_M */
+	irq_connect_dynamic(EVENT_TIMER_IRQn, HAL_IRQ_PRIO(CONFIG_BT_CTLR_LLL_PRIO),
 			    timer_nrf5_isr, NULL, IRQ_CONNECT_FLAGS);
 #endif /* CONFIG_BT_CTLR_RADIO_TIMER_ISR */
 #else /* !CONFIG_DYNAMIC_DIRECT_INTERRUPTS */
-	IRQ_DIRECT_CONNECT(HAL_RADIO_IRQn, CONFIG_BT_CTLR_LLL_PRIO,
+	IRQ_DIRECT_CONNECT(HAL_RADIO_IRQn, HAL_IRQ_PRIO(CONFIG_BT_CTLR_LLL_PRIO),
 			   radio_nrf5_isr, IRQ_CONNECT_FLAGS);
 #if defined(CONFIG_BT_CTLR_RADIO_TIMER_ISR)
-	IRQ_DIRECT_CONNECT(TIMER0_IRQn, CONFIG_BT_CTLR_LLL_PRIO,
+	IRQ_DIRECT_CONNECT(EVENT_TIMER_IRQn, HAL_IRQ_PRIO(CONFIG_BT_CTLR_LLL_PRIO),
 			   timer_nrf5_isr, IRQ_CONNECT_FLAGS);
 #endif /* CONFIG_BT_CTLR_RADIO_TIMER_ISR */
 #endif /* !CONFIG_DYNAMIC_DIRECT_INTERRUPTS */
-	irq_connect_dynamic(HAL_RTC_IRQn, CONFIG_BT_CTLR_ULL_HIGH_PRIO,
+	irq_connect_dynamic(HAL_RTC_IRQn, HAL_IRQ_PRIO(CONFIG_BT_CTLR_ULL_HIGH_PRIO),
 			    rtc0_nrf5_isr, NULL, 0U);
-	irq_connect_dynamic(HAL_SWI_RADIO_IRQ, CONFIG_BT_CTLR_LLL_PRIO,
+	irq_connect_dynamic(HAL_SWI_RADIO_IRQ, HAL_IRQ_PRIO(CONFIG_BT_CTLR_LLL_PRIO),
 			    swi_lll_nrf5_isr, NULL, IRQ_CONNECT_FLAGS);
 #if defined(CONFIG_BT_CTLR_LOW_LAT) || \
 	(CONFIG_BT_CTLR_ULL_HIGH_PRIO != CONFIG_BT_CTLR_ULL_LOW_PRIO)
-	irq_connect_dynamic(HAL_SWI_JOB_IRQ, CONFIG_BT_CTLR_ULL_LOW_PRIO,
+	irq_connect_dynamic(HAL_SWI_JOB_IRQ, HAL_IRQ_PRIO(CONFIG_BT_CTLR_ULL_LOW_PRIO),
 			    swi_ull_low_nrf5_isr, NULL, 0U);
 #endif
 
 #else /* !CONFIG_BT_CTLR_DYNAMIC_INTERRUPTS */
-	IRQ_DIRECT_CONNECT(HAL_RADIO_IRQn, CONFIG_BT_CTLR_LLL_PRIO,
+	IRQ_DIRECT_CONNECT(HAL_RADIO_IRQn, HAL_IRQ_PRIO(CONFIG_BT_CTLR_LLL_PRIO),
 			   radio_nrf5_isr, IRQ_CONNECT_FLAGS);
 #if defined(CONFIG_BT_CTLR_RADIO_TIMER_ISR)
-	IRQ_DIRECT_CONNECT(TIMER0_IRQn, CONFIG_BT_CTLR_LLL_PRIO,
+	IRQ_DIRECT_CONNECT(EVENT_TIMER_IRQn, HAL_IRQ_PRIO(CONFIG_BT_CTLR_LLL_PRIO),
 			   timer_nrf5_isr, IRQ_CONNECT_FLAGS);
 #endif /* CONFIG_BT_CTLR_RADIO_TIMER_ISR */
-	IRQ_CONNECT(HAL_RTC_IRQn, CONFIG_BT_CTLR_ULL_HIGH_PRIO,
+	IRQ_CONNECT(HAL_RTC_IRQn, HAL_IRQ_PRIO(CONFIG_BT_CTLR_ULL_HIGH_PRIO),
 		    rtc0_nrf5_isr, NULL, 0);
 #if defined(CONFIG_BT_CTLR_ZLI)
-	IRQ_DIRECT_CONNECT(HAL_SWI_RADIO_IRQ, CONFIG_BT_CTLR_LLL_PRIO,
+	IRQ_DIRECT_CONNECT(HAL_SWI_RADIO_IRQ, HAL_IRQ_PRIO(CONFIG_BT_CTLR_LLL_PRIO),
 			   swi_lll_nrf5_isr, IRQ_CONNECT_FLAGS);
 #else /* !CONFIG_BT_CTLR_ZLI */
-	IRQ_CONNECT(HAL_SWI_RADIO_IRQ, CONFIG_BT_CTLR_LLL_PRIO,
+	IRQ_CONNECT(HAL_SWI_RADIO_IRQ, HAL_IRQ_PRIO(CONFIG_BT_CTLR_LLL_PRIO),
 		    swi_lll_nrf5_isr, NULL, IRQ_CONNECT_FLAGS);
 #endif /* !CONFIG_BT_CTLR_ZLI */
 #if defined(CONFIG_BT_CTLR_LOW_LAT) || \
 	(CONFIG_BT_CTLR_ULL_HIGH_PRIO != CONFIG_BT_CTLR_ULL_LOW_PRIO)
-	IRQ_CONNECT(HAL_SWI_JOB_IRQ, CONFIG_BT_CTLR_ULL_LOW_PRIO,
+	IRQ_CONNECT(HAL_SWI_JOB_IRQ, HAL_IRQ_PRIO(CONFIG_BT_CTLR_ULL_LOW_PRIO),
 		    swi_ull_low_nrf5_isr, NULL, 0);
 #endif
 #endif /* !CONFIG_BT_CTLR_DYNAMIC_INTERRUPTS */
 
 	/* Enable Radio interrupt on radio state disabled; after tx or rx or explicitly disabled */
+#if defined(CONFIG_BT_CTLR_TIFS_PLLEN)
+	nrf_radio_int_enable(NRF_RADIO, (HAL_RADIO_INTENSET_END_Msk |
+					 HAL_RADIO_INTENSET_DISABLED_Msk));
+#else /* !CONFIG_BT_CTLR_TIFS_PLLEN */
 	nrf_radio_int_enable(NRF_RADIO, HAL_RADIO_INTENSET_DISABLED_Msk);
+#endif /* !CONFIG_BT_CTLR_TIFS_PLLEN */
 
 	/* Enable IRQs */
 	irq_enable(HAL_RADIO_IRQn);
@@ -346,34 +356,34 @@ int lll_deinit(void)
 #if defined(CONFIG_BT_CTLR_DYNAMIC_INTERRUPTS)
 #if defined(CONFIG_SHARED_INTERRUPTS)
 #if defined(CONFIG_DYNAMIC_DIRECT_INTERRUPTS)
-	irq_disconnect_dynamic(HAL_RADIO_IRQn, CONFIG_BT_CTLR_LLL_PRIO,
+	irq_disconnect_dynamic(HAL_RADIO_IRQn, HAL_IRQ_PRIO(CONFIG_BT_CTLR_LLL_PRIO),
 			       radio_nrf5_isr, NULL, IRQ_CONNECT_FLAGS);
 #if defined(CONFIG_BT_CTLR_RADIO_TIMER_ISR)
-	irq_disconnect_dynamic(TIMER0_IRQn, CONFIG_BT_CTLR_LLL_PRIO,
+	irq_disconnect_dynamic(EVENT_TIMER_IRQn, HAL_IRQ_PRIO(CONFIG_BT_CTLR_LLL_PRIO),
 			       timer_nrf5_isr, NULL, IRQ_CONNECT_FLAGS);
 #endif /* CONFIG_BT_CTLR_RADIO_TIMER_ISR */
 #endif /* CONFIG_DYNAMIC_DIRECT_INTERRUPTS */
-	irq_disconnect_dynamic(HAL_RTC_IRQn, CONFIG_BT_CTLR_ULL_HIGH_PRIO,
+	irq_disconnect_dynamic(HAL_RTC_IRQn, HAL_IRQ_PRIO(CONFIG_BT_CTLR_ULL_HIGH_PRIO),
 			       rtc0_nrf5_isr, NULL, 0U);
-	irq_disconnect_dynamic(HAL_SWI_RADIO_IRQ, CONFIG_BT_CTLR_LLL_PRIO,
+	irq_disconnect_dynamic(HAL_SWI_RADIO_IRQ, HAL_IRQ_PRIO(CONFIG_BT_CTLR_LLL_PRIO),
 			       swi_lll_nrf5_isr, NULL, IRQ_CONNECT_FLAGS);
 #if defined(CONFIG_BT_CTLR_LOW_LAT) || \
 	(CONFIG_BT_CTLR_ULL_HIGH_PRIO != CONFIG_BT_CTLR_ULL_LOW_PRIO)
-	irq_disconnect_dynamic(HAL_SWI_JOB_IRQ, CONFIG_BT_CTLR_ULL_LOW_PRIO,
+	irq_disconnect_dynamic(HAL_SWI_JOB_IRQ, HAL_IRQ_PRIO(CONFIG_BT_CTLR_ULL_LOW_PRIO),
 			       swi_ull_low_nrf5_isr, NULL, 0U);
 #endif
 #else /* !CONFIG_SHARED_INTERRUPTS */
 #if defined(CONFIG_DYNAMIC_DIRECT_INTERRUPTS)
-	irq_connect_dynamic(HAL_RADIO_IRQn, CONFIG_BT_CTLR_LLL_PRIO, NULL, NULL,
+	irq_connect_dynamic(HAL_RADIO_IRQn, HAL_IRQ_PRIO(CONFIG_BT_CTLR_LLL_PRIO), NULL, NULL,
 			    IRQ_CONNECT_FLAGS);
 #endif /* CONFIG_DYNAMIC_DIRECT_INTERRUPTS */
-	irq_connect_dynamic(HAL_RTC_IRQn, CONFIG_BT_CTLR_ULL_HIGH_PRIO, NULL, NULL,
+	irq_connect_dynamic(HAL_RTC_IRQn, HAL_IRQ_PRIO(CONFIG_BT_CTLR_ULL_HIGH_PRIO), NULL, NULL,
 			    0U);
-	irq_connect_dynamic(HAL_SWI_RADIO_IRQ, CONFIG_BT_CTLR_LLL_PRIO, NULL,
+	irq_connect_dynamic(HAL_SWI_RADIO_IRQ, HAL_IRQ_PRIO(CONFIG_BT_CTLR_LLL_PRIO), NULL,
 			    NULL, IRQ_CONNECT_FLAGS);
 #if defined(CONFIG_BT_CTLR_LOW_LAT) || \
 	(CONFIG_BT_CTLR_ULL_HIGH_PRIO != CONFIG_BT_CTLR_ULL_LOW_PRIO)
-	irq_connect_dynamic(HAL_SWI_JOB_IRQ, CONFIG_BT_CTLR_ULL_LOW_PRIO, NULL,
+	irq_connect_dynamic(HAL_SWI_JOB_IRQ, HAL_IRQ_PRIO(CONFIG_BT_CTLR_ULL_LOW_PRIO), NULL,
 			    NULL, 0U);
 #endif
 #endif /* !CONFIG_SHARED_INTERRUPTS */
@@ -446,8 +456,42 @@ int lll_reset(void)
 	return 0;
 }
 
+#if defined(CONFIG_BT_CTLR_ZLI)
+static void mfy_ll_rx_sched(void *param)
+{
+	ARG_UNUSED(param);
+
+	ll_rx_sched();
+}
+
+void ll_iso_rx_sched(void)
+{
+	static memq_link_t link;
+	static struct mayfly mfy = {0, 0, &link, NULL, mfy_ll_rx_sched};
+
+	/* Ignore mayfly_enqueue failure on repeated enqueue call */
+	(void)mayfly_enqueue(TICKER_USER_ID_LLL, TICKER_USER_ID_ULL_HIGH, 0,
+			     &mfy);
+}
+
+#else /* !CONFIG_BT_CTLR_ZLI */
+void ll_iso_rx_sched(void)
+{
+	ll_rx_sched();
+}
+#endif /* !CONFIG_BT_CTLR_ZLI */
+
 int lll_is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb)
 {
+	ARG_UNUSED(resume_cb);
+
+	/* Prepare being cancelled (by a state/role in its unreserve time) */
+	if (next == NULL) {
+		/* We do not want to be cancelled */
+		return 0;
+	}
+
+	/* Lets yield */
 	return -ECANCELED;
 }
 
@@ -472,7 +516,7 @@ void lll_abort_cb(struct lll_prepare_param *prepare_param, void *param)
 	err = lll_hfclock_off();
 	LL_ASSERT_ERR(err >= 0);
 
-	lll_done(param);
+	lll_done(prepare_param->param);
 }
 
 uint32_t lll_event_offset_get(struct ull_hdr *ull)
@@ -492,7 +536,7 @@ uint32_t lll_preempt_calc(struct ull_hdr *ull, uint8_t ticker_id,
 		return 0;
 	}
 
-	diff += HAL_TICKER_CNTR_CMP_OFFSET_MIN +
+	diff += 1U + HAL_TICKER_CNTR_CMP_OFFSET_MIN +
 		HAL_TICKER_US_TO_TICKS_CEIL(HAL_RADIO_ISR_LATENCY_MAX_US);
 	if (diff > HAL_TICKER_US_TO_TICKS(EVENT_OVERHEAD_START_US)) {
 		/* TODO: for Low Latency Feature with Advanced XTAL feature.
@@ -504,11 +548,29 @@ uint32_t lll_preempt_calc(struct ull_hdr *ull, uint8_t ticker_id,
 		return diff;
 	}
 
+	if (IS_ENABLED(CONFIG_BT_CTLR_PROFILE_ISR)) {
+		lll_prof_overhead(diff);
+	}
+
 	return 0U;
 }
 
+#if defined(CONFIG_BT_CTLR_CHAN_METRICS_EVENT)
+/* Channel index of the current radio reception, attributes the channel metrics */
+static uint8_t chan_curr;
+
+uint8_t lll_chan_get(void)
+{
+	return chan_curr;
+}
+#endif /* CONFIG_BT_CTLR_CHAN_METRICS_EVENT */
+
 void lll_chan_set(uint32_t chan)
 {
+#if defined(CONFIG_BT_CTLR_CHAN_METRICS_EVENT)
+	chan_curr = chan;
+#endif /* CONFIG_BT_CTLR_CHAN_METRICS_EVENT */
+
 	switch (chan) {
 	case 37:
 		radio_freq_chan_set(2);
@@ -535,7 +597,6 @@ void lll_chan_set(uint32_t chan)
 
 	radio_whiten_iv_set(chan);
 }
-
 
 uint32_t lll_radio_is_idle(void)
 {

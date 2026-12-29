@@ -36,6 +36,7 @@
 
 #include "isoal.h"
 #include "ull_iso_types.h"
+#include "ull_cs_types.h"
 #include "ull_conn_iso_types.h"
 #include "ull_conn_iso_internal.h"
 #include "ull_conn_types.h"
@@ -101,6 +102,29 @@ helper_pdu_encode_func_t *const helper_pdu_encode[] = {
 #if defined(CONFIG_BT_CTLR_SYNC_TRANSFER_SENDER) || defined(CONFIG_BT_CTLR_SYNC_TRANSFER_RECEIVER)
 	[LL_PERIODIC_SYNC_IND] = helper_pdu_encode_periodic_sync_ind,
 #endif /* CONFIG_BT_CTLR_SYNC_TRANSFER_SENDER || CONFIG_BT_CTLR_SYNC_TRANSFER_RECEIVER */
+	[LL_FRAME_SPACE_REQ] = helper_pdu_encode_fsu_req,
+	[LL_FRAME_SPACE_RSP] = helper_pdu_encode_fsu_rsp,
+	[LL_SUBRATE_REQ] = helper_pdu_encode_subrate_req,
+	[LL_SUBRATE_IND] = helper_pdu_encode_subrate_ind,
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+	[LL_CONN_RATE_REQ] = helper_pdu_encode_conn_rate_req,
+	[LL_CONN_RATE_IND] = helper_pdu_encode_conn_rate_ind,
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
+#if defined(CONFIG_BT_CTLR_CHANNEL_SOUNDING)
+	[LL_CS_FAE_REQ] = helper_pdu_encode_cs_fae_req,
+	[LL_CS_FAE_RSP] = helper_pdu_encode_cs_fae_rsp,
+	[LL_CS_CAPABILITIES_REQ] = helper_pdu_encode_cs_capabilities_req,
+	[LL_CS_CAPABILITIES_RSP] = helper_pdu_encode_cs_capabilities_rsp,
+	[LL_CS_SEC_REQ] = helper_pdu_encode_cs_sec_req,
+	[LL_CS_SEC_RSP] = helper_pdu_encode_cs_sec_rsp,
+	[LL_CS_CONFIG_REQ] = helper_pdu_encode_cs_config_req,
+	[LL_CS_CONFIG_RSP] = helper_pdu_encode_cs_config_rsp,
+	[LL_CS_REQ] = helper_pdu_encode_cs_req,
+	[LL_CS_RSP] = helper_pdu_encode_cs_rsp,
+	[LL_CS_IND] = helper_pdu_encode_cs_ind,
+	[LL_CS_TERMINATE_REQ] = helper_pdu_encode_cs_terminate_req,
+	[LL_CS_TERMINATE_RSP] = helper_pdu_encode_cs_terminate_rsp,
+#endif /* CONFIG_BT_CTLR_CHANNEL_SOUNDING */
 	[LL_ZERO] = helper_pdu_encode_zero,
 };
 
@@ -144,6 +168,29 @@ helper_pdu_verify_func_t *const helper_pdu_verify[] = {
 #if defined(CONFIG_BT_CTLR_SYNC_TRANSFER_SENDER) || defined(CONFIG_BT_CTLR_SYNC_TRANSFER_RECEIVER)
 	[LL_PERIODIC_SYNC_IND] = helper_pdu_verify_periodic_sync_ind,
 #endif /* CONFIG_BT_CTLR_SYNC_TRANSFER_SENDER || CONFIG_BT_CTLR_SYNC_TRANSFER_RECEIVER */
+	[LL_FRAME_SPACE_REQ] = helper_pdu_verify_fsu_req,
+	[LL_FRAME_SPACE_RSP] = helper_pdu_verify_fsu_rsp,
+	[LL_SUBRATE_REQ] = helper_pdu_verify_subrate_req,
+	[LL_SUBRATE_IND] = helper_pdu_verify_subrate_ind,
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+	[LL_CONN_RATE_REQ] = helper_pdu_verify_conn_rate_req,
+	[LL_CONN_RATE_IND] = helper_pdu_verify_conn_rate_ind,
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
+#if defined(CONFIG_BT_CTLR_CHANNEL_SOUNDING)
+	[LL_CS_FAE_REQ] = helper_pdu_verify_cs_fae_req,
+	[LL_CS_FAE_RSP] = helper_pdu_verify_cs_fae_rsp,
+	[LL_CS_CAPABILITIES_REQ] = helper_pdu_verify_cs_capabilities_req,
+	[LL_CS_CAPABILITIES_RSP] = helper_pdu_verify_cs_capabilities_rsp,
+	[LL_CS_SEC_REQ] = helper_pdu_verify_cs_sec_req,
+	[LL_CS_SEC_RSP] = helper_pdu_verify_cs_sec_rsp,
+	[LL_CS_CONFIG_REQ] = helper_pdu_verify_cs_config_req,
+	[LL_CS_CONFIG_RSP] = helper_pdu_verify_cs_config_rsp,
+	[LL_CS_REQ] = helper_pdu_verify_cs_req,
+	[LL_CS_RSP] = helper_pdu_verify_cs_rsp,
+	[LL_CS_IND] = helper_pdu_verify_cs_ind,
+	[LL_CS_TERMINATE_REQ] = helper_pdu_verify_cs_terminate_req,
+	[LL_CS_TERMINATE_RSP] = helper_pdu_verify_cs_terminate_rsp,
+#endif /* CONFIG_BT_CTLR_CHANNEL_SOUNDING */
 };
 
 helper_pdu_ntf_verify_func_t *const helper_pdu_ntf_verify[] = {
@@ -181,6 +228,15 @@ helper_pdu_ntf_verify_func_t *const helper_pdu_ntf_verify[] = {
 	[LL_CIS_IND] = NULL,
 	[LL_CIS_TERMINATE_IND] = NULL,
 	[LL_PERIODIC_SYNC_IND] = NULL,
+	[LL_FRAME_SPACE_REQ] = NULL,
+	[LL_FRAME_SPACE_RSP] = NULL,
+	[LL_CS_FAE_REQ] = NULL,
+	[LL_CS_FAE_RSP] = NULL,
+	[LL_CS_REQ] = NULL,
+	[LL_CS_RSP] = NULL,
+	[LL_CS_IND] = NULL,
+	[LL_CS_TERMINATE_REQ] = NULL,
+	[LL_CS_TERMINATE_RSP] = NULL,
 };
 
 helper_node_encode_func_t *const helper_node_encode[] = {
@@ -215,6 +271,15 @@ helper_node_encode_func_t *const helper_node_encode[] = {
 	[LL_CIS_IND] = NULL,
 	[LL_CIS_TERMINATE_IND] = NULL,
 	[LL_PERIODIC_SYNC_IND] = NULL,
+	[LL_FRAME_SPACE_REQ] = NULL,
+	[LL_FRAME_SPACE_RSP] = NULL,
+	[LL_CS_FAE_REQ] = NULL,
+	[LL_CS_FAE_RSP] = NULL,
+	[LL_CS_REQ] = NULL,
+	[LL_CS_RSP] = NULL,
+	[LL_CS_IND] = NULL,
+	[LL_CS_TERMINATE_REQ] = NULL,
+	[LL_CS_TERMINATE_RSP] = NULL,
 };
 
 helper_node_verify_func_t *const helper_node_verify[] = {
@@ -225,6 +290,12 @@ helper_node_verify_func_t *const helper_node_verify[] = {
 	[NODE_CIS_REQUEST] = helper_node_verify_cis_request,
 	[NODE_CIS_ESTABLISHED] = helper_node_verify_cis_established,
 	[NODE_PEER_SCA_UPDATE] = helper_node_verify_peer_sca_update,
+#if defined(CONFIG_BT_CTLR_SUBRATING)
+	[NODE_SUBRATE_CHANGE] = helper_node_verify_subrate_change,
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+	[NODE_CONN_RATE_CHANGE] = helper_node_verify_conn_rate_change,
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
+#endif /* CONFIG_BT_CTLR_SUBRATING */
 };
 
 /*

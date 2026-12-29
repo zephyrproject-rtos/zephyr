@@ -28,6 +28,7 @@
 #include "lll.h"
 #include "lll_vendor.h"
 #include "lll_clock.h"
+#include "lll_chan.h"
 #include "lll_filter.h"
 #include "lll_scan.h"
 #include "lll_scan_aux.h"
@@ -48,9 +49,15 @@
 
 #include <soc.h>
 #include <ull_scan_types.h>
+
+#if defined(CONFIG_BT_CTLR_COEX_NRF71)
+#include "coex/coex_nrf71.h"
+#endif /* CONFIG_BT_CTLR_COEX_NRF71 */
+
 #include "hal/debug.h"
 
 static int init_reset(void);
+static inline bool is_tx_granted(void);
 static int prepare_cb(struct lll_prepare_param *p);
 static int is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb);
 static void abort_cb(struct lll_prepare_param *prepare_param, void *param);
@@ -236,6 +243,18 @@ uint8_t lll_scan_aux_setup(struct pdu_adv *pdu, uint8_t pdu_phy,
 		return 0;
 	}
 
+#if defined(CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER)
+	/* Do not extend the current event by the auxiliary PDU reception when an ISO sync event
+	 * deferred by the current event would lose a payload.
+	 */
+	if (lll_sync_iso_is_pending_lossy(HAL_TICKER_US_TO_TICKS(aux_offset_us + window_size_us +
+								  window_widening_us +
+								  PDU_AC_MAX_US(PDU_AC_EXT_PAYLOAD_SIZE_MAX,
+										phy)))) {
+		return 0;
+	}
+#endif /* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER */
+
 	node_rx = ull_pdu_rx_alloc_peek(1);
 	LL_ASSERT_DBG(node_rx);
 
@@ -364,6 +383,9 @@ void lll_scan_aux_isr_aux_setup(void *param)
 	LL_ASSERT_ERR(aux_start_us > window_widening_us);
 	aux_start_us -= window_widening_us;
 
+	/* +1 us radio_tmr_start_us compensation */
+	aux_start_us -= 1U;
+
 	start_us = radio_tmr_start_us(0, aux_start_us);
 	if (IS_ENABLED(CONFIG_BT_CTLR_PROFILE_ISR)) {
 		uint32_t aa_us;
@@ -463,6 +485,16 @@ bool lll_scan_aux_addr_match_get(const struct lll_scan *lll,
 static int init_reset(void)
 {
 	return 0;
+}
+
+/* Check if a transmission does not wait for the coexistence grant in its TX ramp-up */
+static inline bool is_tx_granted(void)
+{
+#if defined(CONFIG_BT_CTLR_COEX_NRF71)
+	return coex_nrf71_is_granted();
+#else /* !CONFIG_BT_CTLR_COEX_NRF71 */
+	return true;
+#endif /* !CONFIG_BT_CTLR_COEX_NRF71 */
 }
 
 static int prepare_cb(struct lll_prepare_param *p)
@@ -639,7 +671,7 @@ sync_aux_prepare_done:
 		static memq_link_t link;
 		static struct mayfly mfy_after_cen_offset_get = {
 			0U, 0U, &link, NULL, ull_sched_mfy_after_cen_offset_get};
-		struct lll_prepare_param *prepare_param;
+		static struct lll_prepare_param *prepare_param;
 
 		/* Copy the required values to calculate the offsets
 		 *
@@ -676,6 +708,11 @@ static int is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb)
 	 */
 	ARG_UNUSED(resume_cb);
 
+	/* Prepare being cancelled (no resume for scan aux) */
+	if (next == NULL) {
+		return 0;
+	}
+
 	/* Auxiliary event shall not overlap as they are not periodically
 	 * scheduled.
 	 */
@@ -691,18 +728,44 @@ static int is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb)
 		/* If a CONNECT_REQ PDU has been enqueued for transmission then initiator shall not
 		 * abort.
 		 */
-		return 0;
+		return -EBUSY;
 	}
 
 #endif /* CONFIG_BT_CENTRAL */
 
 	lll = ull_scan_lll_is_valid_get(next);
 	if (lll != NULL) {
-		/* Next event is scan context, let the current auxiliary scan
-		 * continue.
-		 */
+		/* Do not abort current ISO sync event as next event is a scan event. */
+		return -EBUSY;
+	}
+
+#if defined(CONFIG_BT_CTLR_SCAN_AUX_SYNC_RESERVE_MIN) && \
+	defined(CONFIG_BT_CTLR_SYNC_PERIODIC_SKIP_ON_SCAN_AUX)
+	struct lll_sync *sync_lll;
+
+	/* Do not abort sync if near supervision timeout or previously aborted */
+	sync_lll = ull_sync_lll_is_valid_get(next);
+
+	if ((sync_lll != NULL) && (sync_lll->forced == 0U) && (sync_lll->abort_count == 0U)) {
 		return 0;
 	}
+#endif /* CONFIG_BT_CTLR_SCAN_AUX_SYNC_RESERVE_MIN &&
+	* CONFIG_BT_CTLR_SYNC_PERIODIC_SKIP_ON_SCAN_AUX
+	*/
+
+#if defined(CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER) && \
+	!defined(CONFIG_BT_CTLR_SYNC_ISO_SCAN_AUX_NO_YIELD)
+	/* Do not abort, defer the ISO sync event when it can receive a repetition of its payloads
+	 * after the auxiliary event.
+	 */
+	const struct ull_hdr *hdr = HDR_LLL2ULL(curr);
+
+	if (lll_sync_iso_is_defer_lossless(next, hdr->ticks_slot)) {
+		return -EBUSY;
+	}
+#endif /* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER &&
+	* !CONFIG_BT_CTLR_SYNC_ISO_SCAN_AUX_NO_YIELD
+	*/
 
 	/* Yield current auxiliary event to other than scan events */
 	return -ECANCELED;
@@ -778,10 +841,10 @@ static void abort_cb(struct lll_prepare_param *prepare_param, void *param)
 	LL_ASSERT_ERR(e);
 
 #if defined(CONFIG_BT_CTLR_SCAN_AUX_USE_CHAINS)
-	e->lll = param;
+	e->lll = prepare_param->param;
 #endif /* CONFIG_BT_CTLR_SCAN_AUX_USE_CHAINS */
 
-	lll_done(param);
+	lll_done(prepare_param->param);
 }
 
 static void isr_done(void *param)
@@ -905,6 +968,15 @@ static void isr_rx(struct lll_scan *lll, struct lll_scan_aux *lll_aux,
 
 	/* Read radio status and events */
 	trx_done = radio_is_done();
+
+	if (IS_ENABLED(CONFIG_BT_CTLR_PROFILE_ISR) && !trx_done) {
+		/* ISR latency is measured from the on-air packet END
+		 * timestamp, no END captured when the ISR is due to Rx timeout
+		 * or explicit radio disable, hence do not measure latency.
+		 */
+		lll_prof_latency_invalidate();
+	}
+
 	if (trx_done) {
 		crc_ok = radio_crc_is_valid();
 		devmatch_ok = radio_filter_has_match();
@@ -926,6 +998,17 @@ static void isr_rx(struct lll_scan *lll, struct lll_scan_aux *lll_aux,
 
 	/* Clear radio rx status and events */
 	lll_isr_rx_status_reset();
+
+#if defined(CONFIG_BT_CTLR_CHAN_METRICS_EVENT)
+	/* Increase good channel count for successful reception, else bad channel count for
+	 * reception timeout or CRC error.
+	 */
+	if (crc_ok != 0U) {
+		lll_chan_metrics_chan_good(lll_chan_get());
+	} else {
+		lll_chan_metrics_chan_bad(lll_chan_get());
+	}
+#endif /* CONFIG_BT_CTLR_CHAN_METRICS_EVENT */
 
 	/* No Rx */
 	if (unlikely(!trx_done || !crc_ok)) {
@@ -1265,6 +1348,7 @@ static int isr_rx_pdu(struct lll_scan *lll, struct lll_scan_aux *lll_aux,
 		   ((lll_aux && !lll_aux->state) ||
 		    (lll->lll_aux && !lll->lll_aux->state)) &&
 		   (pdu->adv_ext_ind.adv_mode & BT_HCI_LE_ADV_PROP_SCAN) &&
+		   is_tx_granted() &&
 		   lll_scan_ext_tgta_check(lll, false, false, pdu, rl_idx,
 					   &dir_report, NULL)) {
 #else /* !CONFIG_BT_CENTRAL */
@@ -1272,6 +1356,7 @@ static int isr_rx_pdu(struct lll_scan *lll, struct lll_scan_aux *lll_aux,
 		   ((lll_aux && !lll_aux->state) ||
 		    (lll->lll_aux && !lll->lll_aux->state)) &&
 		   (pdu->adv_ext_ind.adv_mode & BT_HCI_LE_ADV_PROP_SCAN) &&
+		   is_tx_granted() &&
 		   lll_scan_ext_tgta_check(lll, false, false, pdu, rl_idx,
 					   &dir_report, NULL)) {
 #endif /* !CONFIG_BT_CENTRAL */
@@ -1662,6 +1747,17 @@ static void isr_rx_connect_rsp(void *param)
 
 	/* Clear radio rx status and events */
 	lll_isr_rx_status_reset();
+
+#if defined(CONFIG_BT_CTLR_CHAN_METRICS_EVENT)
+	/* Increase good channel count for successful reception, else bad channel count for
+	 * reception timeout or CRC error.
+	 */
+	if (crc_ok != 0U) {
+		lll_chan_metrics_chan_good(lll_chan_get());
+	} else {
+		lll_chan_metrics_chan_bad(lll_chan_get());
+	}
+#endif /* CONFIG_BT_CTLR_CHAN_METRICS_EVENT */
 
 	/* Get the reference to primary scanner's LLL context */
 	lll_aux = param;

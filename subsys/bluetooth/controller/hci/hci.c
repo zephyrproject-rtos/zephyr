@@ -40,6 +40,7 @@
 
 #include "ll_sw/lll.h"
 #include "lll/lll_vendor.h"
+#include "ll_sw/lll_chan.h"
 #include "ll_sw/lll_adv_types.h"
 #include "ll_sw/lll_adv.h"
 #include "ll_sw/lll_adv_pdu.h"
@@ -58,8 +59,9 @@
 #include "ll_sw/ull_adv_types.h"
 #include "ll_sw/ull_scan_types.h"
 #include "ll_sw/ull_sync_types.h"
-#include "ll_sw/ull_conn_types.h"
 #include "ll_sw/ull_iso_types.h"
+#include "ll_sw/ull_cs_types.h"
+#include "ll_sw/ull_conn_types.h"
 #include "ll_sw/ull_conn_iso_types.h"
 #include "ll_sw/ull_conn_iso_internal.h"
 #include "ll_sw/ull_df_types.h"
@@ -72,6 +74,7 @@
 #include "ll_sw/ull_sync_iso_internal.h"
 #include "ll_sw/ull_iso_internal.h"
 #include "ll_sw/ull_df_internal.h"
+#include "ll_sw/ull_cs_internal.h"
 
 #include "ll.h"
 #include "ll_feat.h"
@@ -886,6 +889,15 @@ static void read_supported_commands(struct net_buf *buf, struct net_buf **evt)
 #endif /* CONFIG_BT_CTLR_CRYPTO */
 	/* LE Rand */
 	rp->commands[27] |= BIT(7);
+
+#if defined(CONFIG_BT_CENTRAL) || \
+	(defined(CONFIG_BT_BROADCASTER) && defined(CONFIG_BT_CTLR_ADV_EXT))
+	/* Set Host Channel Classification */
+	rp->commands[27] |= BIT(3);
+#endif /* CONFIG_BT_CENTRAL ||
+	* (CONFIG_BT_BROADCASTER && CONFIG_BT_CTLR_ADV_EXT)
+	*/
+
 	/* LE Read Supported States */
 	rp->commands[28] |= BIT(3);
 
@@ -950,8 +962,6 @@ static void read_supported_commands(struct net_buf *buf, struct net_buf **evt)
 #if defined(CONFIG_BT_CENTRAL)
 	/* LE Create Connection, LE Create Connection Cancel */
 	rp->commands[26] |= BIT(4) | BIT(5);
-	/* Set Host Channel Classification */
-	rp->commands[27] |= BIT(3);
 
 #if defined(CONFIG_BT_CTLR_ADV_EXT)
 	/* LE Extended Create Connection */
@@ -1018,7 +1028,22 @@ static void read_supported_commands(struct net_buf *buf, struct net_buf **evt)
 	/* LE Request Peer SCA */
 	rp->commands[43] |= BIT(2);
 #endif /* CONFIG_BT_CTLR_SCA_UPDATE */
+#if defined(CONFIG_BT_CTLR_FRAME_SPACE_UPDATE)
+	/* LE Frame Space Update */
+	rp->commands[48] |= BIT(1);
+#endif /* CONFIG_BT_CTLR_FRAME_SPACE_UPDATE */
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+	/* LE Connection Rate Request, LE Set Default Rate Parameters,
+	 * LE Read Minimum Supported Connection Interval
+	 */
+	rp->commands[48] |= BIT(5) | BIT(6) | BIT(7);
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
 #endif /* CONFIG_BT_CONN */
+
+#if defined(CONFIG_BT_CTLR_EXTENDED_FEAT_SET)
+	/* LE Read All Local Supported Features */
+	rp->commands[47] |= BIT(2);
+#endif /* CONFIG_BT_CTLR_EXTENDED_FEAT_SET */
 
 #if defined(CONFIG_BT_CTLR_DTM_HCI)
 	/* LE RX Test, LE TX Test, LE Test End */
@@ -1130,6 +1155,23 @@ static void read_supported_commands(struct net_buf *buf, struct net_buf **evt)
 	/* Read Supported Codecs [v2], Codec Capabilities, Controller Delay, Configure Data Path */
 	rp->commands[45] |= BIT(2) | BIT(3) | BIT(4) | BIT(5);
 #endif /* CONFIG_BT_CTLR_HCI_CODEC_AND_DELAY_INFO */
+
+#if defined(CONFIG_BT_CTLR_CHANNEL_SOUNDING)
+	/* LE CS Read Local Supported Capabilities,
+	 * LE CS Read Remote Supported Capabilities,
+	 * LE CS Write Cached Remote Supported Capabilities,
+	 * LE CS Security Enable, LE CS Set Default Settings,
+	 * LE CS Read Remote FAE Table, LE CS Write Cached Remote FAE Table,
+	 * LE CS Create Config
+	 */
+	rp->commands[46] |= BIT(0) | BIT(1) | BIT(2) | BIT(3) | BIT(4) | BIT(5) |
+			    BIT(6) | BIT(7);
+	/* LE CS Remove Config, LE CS Set Channel Classification,
+	 * LE CS Set Procedure Parameters, LE CS Procedure Enable,
+	 * LE CS Test, LE CS Test End
+	 */
+	rp->commands[47] |= BIT(0) | BIT(1) | BIT(2) | BIT(3) | BIT(4) | BIT(5);
+#endif /* CONFIG_BT_CTLR_CHANNEL_SOUNDING */
 }
 
 static void read_local_features(struct net_buf *buf, struct net_buf **evt)
@@ -1469,6 +1511,29 @@ static void le_read_local_features(struct net_buf *buf, struct net_buf **evt)
 	(void)memset(&rp->features[0], 0x00, sizeof(rp->features));
 	sys_put_le64(ll_feat_get(), rp->features);
 }
+
+#if defined(CONFIG_BT_CTLR_EXTENDED_FEAT_SET)
+static void le_read_all_local_supported_features(struct net_buf *buf, struct net_buf **evt)
+{
+	struct bt_hci_rp_le_read_all_local_supported_features *rp;
+	uint64_t feat_ext;
+
+	rp = hci_cmd_complete(evt, sizeof(*rp));
+
+	rp->status = 0x00;
+
+	(void)memset(&rp->features[0], 0x00, sizeof(rp->features));
+
+	/* Page 0, feature bits 0 to 63 */
+	sys_put_le64(ll_feat_get(), &rp->features[0]);
+
+	/* Page 1, feature bits 64 to 255, of which this Controller supports bits 64 to 127 */
+	feat_ext = ll_feat_ext_get();
+	sys_put_le64(feat_ext, &rp->features[sizeof(uint64_t)]);
+
+	rp->max_page = (feat_ext != 0U) ? 1U : 0U;
+}
+#endif /* CONFIG_BT_CTLR_EXTENDED_FEAT_SET */
 
 static void le_set_random_address(struct net_buf *buf, struct net_buf **evt)
 {
@@ -1913,6 +1978,21 @@ static void le_big_terminate_sync(struct net_buf *buf, struct net_buf **evt,
 #endif /* CONFIG_BT_CTLR_SYNC_ISO */
 #endif /* CONFIG_BT_OBSERVER */
 
+#if defined(CONFIG_BT_CENTRAL) || \
+	(defined(CONFIG_BT_BROADCASTER) && defined(CONFIG_BT_CTLR_ADV_EXT))
+static void le_set_host_chan_classif(struct net_buf *buf, struct net_buf **evt)
+{
+	struct bt_hci_cp_le_set_host_chan_classif *cmd = (void *)buf->data;
+	uint8_t status;
+
+	status = ll_chm_update(&cmd->ch_map[0]);
+
+	*evt = cmd_complete_status(status);
+}
+#endif /* CONFIG_BT_CENTRAL ||
+	* (CONFIG_BT_BROADCASTER && CONFIG_BT_CTLR_ADV_EXT)
+	*/
+
 #if defined(CONFIG_BT_CENTRAL)
 static uint8_t check_cconn_params(bool ext, uint16_t scan_interval,
 				  uint16_t scan_window,
@@ -2016,16 +2096,6 @@ static void le_create_conn_cancel(struct net_buf *buf, struct net_buf **evt,
 	uint8_t status;
 
 	status = ll_connect_disable(node_rx);
-
-	*evt = cmd_complete_status(status);
-}
-
-static void le_set_host_chan_classif(struct net_buf *buf, struct net_buf **evt)
-{
-	struct bt_hci_cp_le_set_host_chan_classif *cmd = (void *)buf->data;
-	uint8_t status;
-
-	status = ll_chm_update(&cmd->ch_map[0]);
 
 	*evt = cmd_complete_status(status);
 }
@@ -2549,6 +2619,28 @@ static void le_req_peer_sca(struct net_buf *buf, struct net_buf **evt)
 }
 #endif /* CONFIG_BT_CTLR_SCA_UPDATE */
 
+#if defined(CONFIG_BT_CTLR_FRAME_SPACE_UPDATE)
+static void le_frame_space_update(struct net_buf *buf, struct net_buf **evt)
+{
+	struct bt_hci_cp_le_frame_space_update *cmd = (void *)buf->data;
+	uint16_t frame_space_min;
+	uint16_t frame_space_max;
+	uint16_t spacing_types;
+	uint16_t handle;
+	uint8_t status;
+
+	handle = sys_le16_to_cpu(cmd->handle);
+	frame_space_min = sys_le16_to_cpu(cmd->frame_space_min);
+	frame_space_max = sys_le16_to_cpu(cmd->frame_space_max);
+	spacing_types = sys_le16_to_cpu(cmd->spacing_types);
+
+	status = ll_fsu_req_send(handle, frame_space_min, frame_space_max, cmd->phys,
+				 spacing_types);
+
+	*evt = cmd_status(status);
+}
+#endif /* CONFIG_BT_CTLR_FRAME_SPACE_UPDATE */
+
 #if defined(CONFIG_BT_CENTRAL) || defined(CONFIG_BT_CTLR_PER_INIT_FEAT_XCHG)
 static void le_read_remote_features(struct net_buf *buf, struct net_buf **evt)
 {
@@ -2602,6 +2694,128 @@ static void le_conn_update(struct net_buf *buf, struct net_buf **evt)
 
 	*evt = cmd_status(status);
 }
+
+#if defined(CONFIG_BT_CTLR_SUBRATING)
+static void le_set_default_subrate(struct net_buf *buf, struct net_buf **evt)
+{
+	struct bt_hci_cp_le_set_default_subrate *cmd = (void *)buf->data;
+	uint8_t *rp;
+
+	ll_subrate_defaults_set(sys_le16_to_cpu(cmd->subrate_min),
+				sys_le16_to_cpu(cmd->subrate_max),
+				sys_le16_to_cpu(cmd->max_latency),
+				sys_le16_to_cpu(cmd->continuation_number),
+				sys_le16_to_cpu(cmd->supervision_timeout));
+
+	rp = hci_cmd_complete(evt, sizeof(*rp));
+	*rp = BT_HCI_ERR_SUCCESS;
+}
+
+static void le_subrate_request(struct net_buf *buf, struct net_buf **evt)
+{
+	struct bt_hci_cp_le_subrate_request *cmd = (void *)buf->data;
+	uint16_t handle;
+	uint8_t status;
+
+	handle = sys_le16_to_cpu(cmd->handle);
+
+	status = ll_subrate_req(handle, sys_le16_to_cpu(cmd->subrate_min),
+				sys_le16_to_cpu(cmd->subrate_max),
+				sys_le16_to_cpu(cmd->max_latency),
+				sys_le16_to_cpu(cmd->continuation_number),
+				sys_le16_to_cpu(cmd->supervision_timeout));
+
+	*evt = cmd_status(status);
+}
+#endif /* CONFIG_BT_CTLR_SUBRATING */
+
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+static void le_connection_rate_request(struct net_buf *buf, struct net_buf **evt)
+{
+	struct bt_hci_op_le_connection_rate_request *cmd = (void *)buf->data;
+	uint8_t status;
+
+	status = ll_conn_rate_req(sys_le16_to_cpu(cmd->handle),
+				  sys_le16_to_cpu(cmd->conn_interval_min),
+				  sys_le16_to_cpu(cmd->conn_interval_max),
+				  sys_le16_to_cpu(cmd->subrate_min),
+				  sys_le16_to_cpu(cmd->subrate_max),
+				  sys_le16_to_cpu(cmd->max_latency),
+				  sys_le16_to_cpu(cmd->continuation_number),
+				  sys_le16_to_cpu(cmd->supervision_timeout),
+				  sys_le16_to_cpu(cmd->min_ce_len),
+				  sys_le16_to_cpu(cmd->max_ce_len));
+
+	*evt = cmd_status(status);
+}
+
+static void le_set_default_rate_parameters(struct net_buf *buf, struct net_buf **evt)
+{
+	struct bt_hci_op_le_set_default_rate_parameters *cmd = (void *)buf->data;
+	uint16_t supervision_timeout;
+	uint16_t continuation_number;
+	uint16_t interval_min;
+	uint16_t interval_max;
+	uint16_t subrate_min;
+	uint16_t subrate_max;
+	uint16_t max_latency;
+	uint16_t min_ce_len;
+	uint16_t max_ce_len;
+	uint8_t *rp;
+
+	interval_min = sys_le16_to_cpu(cmd->conn_interval_min);
+	interval_max = sys_le16_to_cpu(cmd->conn_interval_max);
+	subrate_min = sys_le16_to_cpu(cmd->subrate_min);
+	subrate_max = sys_le16_to_cpu(cmd->subrate_max);
+	max_latency = sys_le16_to_cpu(cmd->max_latency);
+	continuation_number = sys_le16_to_cpu(cmd->continuation_number);
+	supervision_timeout = sys_le16_to_cpu(cmd->supervision_timeout);
+	min_ce_len = sys_le16_to_cpu(cmd->min_ce_len);
+	max_ce_len = sys_le16_to_cpu(cmd->max_ce_len);
+
+	rp = hci_cmd_complete(evt, sizeof(*rp));
+
+	if ((interval_min < 0x0003U) || (interval_max > 0x7D00U) ||
+	    (interval_min > interval_max) ||
+	    (subrate_min < 0x0001U) || (subrate_max > 0x01F4U) || (subrate_min > subrate_max) ||
+	    (max_latency > 0x01F3U) || (continuation_number >= subrate_max) ||
+	    (supervision_timeout < 0x000AU) || (supervision_timeout > 0x0C80U) ||
+	    ((uint32_t)subrate_max * (max_latency + 1U) > 500U) ||
+	    (min_ce_len > max_ce_len) || (max_ce_len > BT_HCI_LE_SCI_CE_LEN_MAX_125US)) {
+		*rp = BT_HCI_ERR_INVALID_PARAM;
+		return;
+	}
+
+	if (interval_max < ll_conn_rate_interval_min_get()) {
+		*rp = BT_HCI_ERR_UNSUPP_FEATURE_PARAM_VAL;
+		return;
+	}
+
+	ll_default_rate_params_set(interval_min, interval_max, subrate_min, subrate_max,
+				   max_latency, continuation_number, supervision_timeout);
+
+	*rp = BT_HCI_ERR_SUCCESS;
+}
+
+static void le_read_min_supported_conn_interval(struct net_buf *buf, struct net_buf **evt)
+{
+	struct bt_hci_op_le_read_min_supported_conn_interval *rp;
+	uint16_t interval_min;
+
+	interval_min = ll_conn_rate_interval_min_get();
+
+	rp = hci_cmd_complete(evt, sizeof(*rp) + sizeof(rp->groups[0]));
+	rp->status = BT_HCI_ERR_SUCCESS;
+	rp->min_supported_conn_interval = interval_min;
+
+	/* All intervals from the minimum up to 7.5 ms in steps of 125 us are supported */
+	rp->num_groups = 1U;
+	rp->groups[0].group_min = sys_cpu_to_le16(interval_min);
+	rp->groups[0].group_max =
+		sys_cpu_to_le16(BT_HCI_LE_MIN_SUPP_CONN_INT_MAX_US / CONN_SCI_INT_UNIT_US);
+	rp->groups[0].group_stride = sys_cpu_to_le16(1U);
+}
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
 
 #if defined(CONFIG_BT_CTLR_CONN_PARAM_REQ)
 static void le_conn_param_req_reply(struct net_buf *buf, struct net_buf **evt)
@@ -2744,9 +2958,15 @@ static void le_set_default_phy(struct net_buf *buf, struct net_buf **evt)
 
 	if (cmd->all_phys & BT_HCI_LE_PHY_TX_ANY) {
 		cmd->tx_phys = 0x07;
+		if (IS_ENABLED(CONFIG_BT_CTLR_PHY_4M)) {
+			cmd->tx_phys |= PHY_4M;
+		}
 	}
 	if (cmd->all_phys & BT_HCI_LE_PHY_RX_ANY) {
 		cmd->rx_phys = 0x07;
+		if (IS_ENABLED(CONFIG_BT_CTLR_PHY_4M)) {
+			cmd->rx_phys |= PHY_4M;
+		}
 	}
 
 	status = ll_phy_default_set(cmd->tx_phys, cmd->rx_phys);
@@ -2772,6 +2992,9 @@ static void le_set_phy(struct net_buf *buf, struct net_buf **evt)
 	if (IS_ENABLED(CONFIG_BT_CTLR_PHY_CODED)) {
 		mask_phys |= BT_HCI_LE_PHY_PREFER_CODED;
 	}
+	if (IS_ENABLED(CONFIG_BT_CTLR_PHY_4M)) {
+		mask_phys |= PHY_4M;
+	}
 
 	if (cmd->all_phys & BT_HCI_LE_PHY_TX_ANY) {
 		cmd->tx_phys |= mask_phys;
@@ -2786,8 +3009,8 @@ static void le_set_phy(struct net_buf *buf, struct net_buf **evt)
 		return;
 	}
 
-	if (!(cmd->tx_phys & 0x07) ||
-	    !(cmd->rx_phys & 0x07)) {
+	if (!(cmd->tx_phys & mask_phys) ||
+	    !(cmd->rx_phys & mask_phys)) {
 		*evt = cmd_status(BT_HCI_ERR_INVALID_PARAM);
 
 		return;
@@ -3376,6 +3599,190 @@ static void le_df_read_ant_inf(struct net_buf *buf, struct net_buf **evt)
 	rp->status = 0x00;
 }
 #endif /* CONFIG_BT_CTLR_DF */
+
+#if defined(CONFIG_BT_CTLR_CHANNEL_SOUNDING)
+static void le_cs_read_local_supported_capabilities(struct net_buf *buf,
+						    struct net_buf **evt)
+{
+	struct bt_hci_rp_le_read_local_supported_capabilities *rp;
+
+	rp = hci_cmd_complete(evt, sizeof(*rp));
+	ll_cs_read_local_supported_capabilities(rp);
+}
+
+static void le_cs_read_remote_supported_capabilities(struct net_buf *buf,
+						     struct net_buf **evt)
+{
+	struct bt_hci_cp_le_read_remote_supported_capabilities *cmd =
+		(void *)buf->data;
+	uint16_t handle;
+	uint8_t status;
+
+	handle = sys_le16_to_cpu(cmd->handle);
+	status = ll_cs_read_remote_supported_capabilities(handle);
+
+	*evt = cmd_status(status);
+}
+
+static void le_cs_write_cached_remote_supported_capabilities(struct net_buf *buf,
+							     struct net_buf **evt)
+{
+	struct bt_hci_cp_le_write_cached_remote_supported_capabilities *cmd =
+		(void *)buf->data;
+	uint8_t status;
+
+	status = ll_cs_write_cached_remote_supported_capabilities(cmd);
+
+	*evt = cmd_complete_status(status);
+}
+
+static void le_cs_security_enable(struct net_buf *buf, struct net_buf **evt)
+{
+	struct bt_hci_cp_le_security_enable *cmd = (void *)buf->data;
+	uint16_t handle;
+	uint8_t status;
+
+	handle = sys_le16_to_cpu(cmd->handle);
+	status = ll_cs_security_enable(handle);
+
+	*evt = cmd_status(status);
+}
+
+static void le_cs_set_default_settings(struct net_buf *buf,
+				       struct net_buf **evt)
+{
+	struct bt_hci_cp_le_cs_set_default_settings *cmd = (void *)buf->data;
+	uint8_t status;
+
+	status = ll_cs_set_default_settings(cmd);
+
+	*evt = cmd_complete_status(status);
+}
+
+static void le_cs_read_remote_fae_table(struct net_buf *buf,
+					struct net_buf **evt)
+{
+	struct bt_hci_cp_le_read_remote_fae_table *cmd = (void *)buf->data;
+	uint16_t handle;
+	uint8_t status;
+
+	handle = sys_le16_to_cpu(cmd->handle);
+	status = ll_cs_read_remote_fae_table(handle);
+
+	*evt = cmd_status(status);
+}
+
+static void le_cs_write_cached_remote_fae_table(struct net_buf *buf,
+						struct net_buf **evt)
+{
+	struct bt_hci_cp_le_write_cached_remote_fae_table *cmd =
+		(void *)buf->data;
+	uint8_t status;
+
+	status = ll_cs_write_cached_remote_fae_table(cmd);
+
+	*evt = cmd_complete_status(status);
+}
+
+static void le_cs_create_config(struct net_buf *buf, struct net_buf **evt)
+{
+	struct bt_hci_cp_le_cs_create_config *cmd = (void *)buf->data;
+	uint8_t config_id;
+	uint8_t status;
+
+	status = ll_cs_create_config(cmd, &config_id);
+
+	*evt = cmd_status(status);
+}
+
+static void le_cs_remove_config(struct net_buf *buf, struct net_buf **evt)
+{
+	struct bt_hci_cp_le_cs_remove_config *cmd = (void *)buf->data;
+	uint16_t handle;
+	uint8_t status;
+
+	handle = sys_le16_to_cpu(cmd->handle);
+	status = ll_cs_remove_config(handle, cmd->config_id);
+
+	*evt = cmd_status(status);
+}
+
+static void le_cs_set_channel_classification(struct net_buf *buf,
+					     struct net_buf **evt)
+{
+	uint8_t *channel_map = (void *)buf->data;
+	uint8_t status;
+
+	status = ll_cs_set_channel_classification(channel_map);
+
+	*evt = cmd_complete_status(status);
+}
+
+static void le_cs_set_procedure_parameters(struct net_buf *buf,
+					   struct net_buf **evt)
+{
+	struct bt_hci_cp_le_set_procedure_parameters *cmd = (void *)buf->data;
+	uint8_t status;
+
+	status = ll_cs_set_procedure_parameters(cmd);
+
+	*evt = cmd_status(status);
+}
+
+static void le_cs_procedure_enable(struct net_buf *buf, struct net_buf **evt)
+{
+	struct bt_hci_cp_le_procedure_enable *cmd = (void *)buf->data;
+	uint16_t handle;
+	uint8_t status;
+
+	handle = sys_le16_to_cpu(cmd->handle);
+	status = ll_cs_procedure_enable(handle, cmd->config_id, cmd->enable);
+
+	*evt = cmd_status(status);
+}
+
+#if defined(CONFIG_BT_CTLR_CS_TEST)
+static void le_cs_test(struct net_buf *buf, struct net_buf **evt)
+{
+	struct bt_hci_op_le_cs_test *cmd = (void *)buf->data;
+	uint8_t status;
+
+	if ((buf->len < sizeof(*cmd)) ||
+	    (buf->len < (sizeof(*cmd) + cmd->override_parameters_length))) {
+		*evt = cmd_complete_status(BT_HCI_ERR_INVALID_PARAM);
+
+		return;
+	}
+
+	status = ll_cs_test(cmd);
+
+	*evt = cmd_complete_status(status);
+}
+
+static void le_cs_test_end(struct net_buf *buf, struct net_buf **evt)
+{
+	uint8_t status;
+
+	status = ll_cs_test_end();
+
+	*evt = cmd_complete_status(status);
+}
+#endif /* CONFIG_BT_CTLR_CS_TEST */
+
+static void le_cs_test_end_complete(struct pdu_data *pdu, struct net_buf *buf)
+{
+	struct bt_hci_evt_le_cs_test_end_complete *sep;
+	struct node_rx_csound *cs = (void *)pdu;
+
+	if (!(event_mask & BT_EVT_MASK_LE_META_EVENT) ||
+	    !(le_event_mask & BT_EVT_MASK_LE_CS_TEST_END_COMPLETE)) {
+		return;
+	}
+
+	sep = meta_evt(buf, BT_HCI_EVT_LE_CS_TEST_END_COMPLETE, sizeof(*sep));
+	sep->status = cs->status;
+}
+#endif /* CONFIG_BT_CTLR_CHANNEL_SOUNDING */
 
 #if defined(CONFIG_BT_CTLR_DTM_HCI)
 static void le_rx_test(struct net_buf *buf, struct net_buf **evt)
@@ -4578,6 +4985,12 @@ static int controller_cmd_handle(uint16_t  ocf, struct net_buf *cmd,
 		le_read_local_features(cmd, evt);
 		break;
 
+#if defined(CONFIG_BT_CTLR_EXTENDED_FEAT_SET)
+	case BT_OCF(BT_HCI_OP_LE_READ_ALL_LOCAL_SUPPORTED_FEATURES):
+		le_read_all_local_supported_features(cmd, evt);
+		break;
+#endif /* CONFIG_BT_CTLR_EXTENDED_FEAT_SET */
+
 	case BT_OCF(BT_HCI_OP_LE_SET_RANDOM_ADDRESS):
 		le_set_random_address(cmd, evt);
 		break;
@@ -4670,6 +5083,15 @@ static int controller_cmd_handle(uint16_t  ocf, struct net_buf *cmd,
 #endif /* CONFIG_BT_CTLR_SYNC_ISO */
 #endif /* CONFIG_BT_OBSERVER */
 
+#if defined(CONFIG_BT_CENTRAL) || \
+	(defined(CONFIG_BT_BROADCASTER) && defined(CONFIG_BT_CTLR_ADV_EXT))
+	case BT_OCF(BT_HCI_OP_LE_SET_HOST_CHAN_CLASSIF):
+		le_set_host_chan_classif(cmd, evt);
+		break;
+#endif /* CONFIG_BT_CENTRAL ||
+	* (CONFIG_BT_BROADCASTER && CONFIG_BT_CTLR_ADV_EXT)
+	*/
+
 #if defined(CONFIG_BT_CENTRAL)
 	case BT_OCF(BT_HCI_OP_LE_CREATE_CONN):
 		le_create_connection(cmd, evt);
@@ -4677,10 +5099,6 @@ static int controller_cmd_handle(uint16_t  ocf, struct net_buf *cmd,
 
 	case BT_OCF(BT_HCI_OP_LE_CREATE_CONN_CANCEL):
 		le_create_conn_cancel(cmd, evt, node_rx);
-		break;
-
-	case BT_OCF(BT_HCI_OP_LE_SET_HOST_CHAN_CLASSIF):
-		le_set_host_chan_classif(cmd, evt);
 		break;
 
 #if defined(CONFIG_BT_CTLR_LE_ENC)
@@ -4731,6 +5149,12 @@ static int controller_cmd_handle(uint16_t  ocf, struct net_buf *cmd,
 		le_req_peer_sca(cmd, evt);
 		break;
 #endif /* CONFIG_BT_CTLR_SCA_UPDATE */
+
+#if defined(CONFIG_BT_CTLR_FRAME_SPACE_UPDATE)
+	case BT_OCF(BT_HCI_OP_LE_FRAME_SPACE_UPDATE):
+		le_frame_space_update(cmd, evt);
+		break;
+#endif /* CONFIG_BT_CTLR_FRAME_SPACE_UPDATE */
 
 #if defined(CONFIG_BT_CTLR_ISO)
 	case BT_OCF(BT_HCI_OP_LE_SETUP_ISO_PATH):
@@ -4797,6 +5221,30 @@ static int controller_cmd_handle(uint16_t  ocf, struct net_buf *cmd,
 		le_conn_param_req_neg_reply(cmd, evt);
 		break;
 #endif /* CONFIG_BT_CTLR_CONN_PARAM_REQ */
+
+#if defined(CONFIG_BT_CTLR_SUBRATING)
+	case BT_OCF(BT_HCI_OP_LE_SET_DEFAULT_SUBRATE):
+		le_set_default_subrate(cmd, evt);
+		break;
+
+	case BT_OCF(BT_HCI_OP_LE_SUBRATE_REQUEST):
+		le_subrate_request(cmd, evt);
+		break;
+#endif /* CONFIG_BT_CTLR_SUBRATING */
+
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+	case BT_OCF(BT_HCI_OP_LE_CONNECTION_RATE_REQUEST):
+		le_connection_rate_request(cmd, evt);
+		break;
+
+	case BT_OCF(BT_HCI_OP_LE_SET_DEFAULT_RATE_PARAMETERS):
+		le_set_default_rate_parameters(cmd, evt);
+		break;
+
+	case BT_OCF(BT_HCI_OP_LE_READ_MIN_SUPPORTED_CONN_INTERVAL):
+		le_read_min_supported_conn_interval(cmd, evt);
+		break;
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
 
 #if defined(CONFIG_BT_CTLR_DATA_LENGTH)
 	case BT_OCF(BT_HCI_OP_LE_SET_DATA_LEN):
@@ -5042,6 +5490,53 @@ static int controller_cmd_handle(uint16_t  ocf, struct net_buf *cmd,
 		break;
 #endif /* CONFIG_BT_CTLR_DF_CONN_CTE_RSP */
 #endif /* CONFIG_BT_CTLR_DF */
+
+#if defined(CONFIG_BT_CTLR_CHANNEL_SOUNDING)
+	case BT_OCF(BT_HCI_OP_LE_CS_READ_LOCAL_SUPPORTED_CAPABILITIES):
+		le_cs_read_local_supported_capabilities(cmd, evt);
+		break;
+	case BT_OCF(BT_HCI_OP_LE_CS_READ_REMOTE_SUPPORTED_CAPABILITIES):
+		le_cs_read_remote_supported_capabilities(cmd, evt);
+		break;
+	case BT_OCF(BT_HCI_OP_LE_CS_WRITE_CACHED_REMOTE_SUPPORTED_CAPABILITIES):
+		le_cs_write_cached_remote_supported_capabilities(cmd, evt);
+		break;
+	case BT_OCF(BT_HCI_OP_LE_CS_SECURITY_ENABLE):
+		le_cs_security_enable(cmd, evt);
+		break;
+	case BT_OCF(BT_HCI_OP_LE_CS_SET_DEFAULT_SETTINGS):
+		le_cs_set_default_settings(cmd, evt);
+		break;
+	case BT_OCF(BT_HCI_OP_LE_CS_READ_REMOTE_FAE_TABLE):
+		le_cs_read_remote_fae_table(cmd, evt);
+		break;
+	case BT_OCF(BT_HCI_OP_LE_CS_WRITE_CACHED_REMOTE_FAE_TABLE):
+		le_cs_write_cached_remote_fae_table(cmd, evt);
+		break;
+	case BT_OCF(BT_HCI_OP_LE_CS_CREATE_CONFIG):
+		le_cs_create_config(cmd, evt);
+		break;
+	case BT_OCF(BT_HCI_OP_LE_CS_REMOVE_CONFIG):
+		le_cs_remove_config(cmd, evt);
+		break;
+	case BT_OCF(BT_HCI_OP_LE_CS_SET_CHANNEL_CLASSIFICATION):
+		le_cs_set_channel_classification(cmd, evt);
+		break;
+	case BT_OCF(BT_HCI_OP_LE_CS_SET_PROCEDURE_PARAMETERS):
+		le_cs_set_procedure_parameters(cmd, evt);
+		break;
+	case BT_OCF(BT_HCI_OP_LE_CS_PROCEDURE_ENABLE):
+		le_cs_procedure_enable(cmd, evt);
+		break;
+#if defined(CONFIG_BT_CTLR_CS_TEST)
+	case BT_OCF(BT_HCI_OP_LE_CS_TEST):
+		le_cs_test(cmd, evt);
+		break;
+	case BT_OCF(BT_HCI_OP_LE_CS_TEST_END):
+		le_cs_test_end(cmd, evt);
+		break;
+#endif /* CONFIG_BT_CTLR_CS_TEST */
+#endif /* CONFIG_BT_CTLR_CHANNEL_SOUNDING */
 
 #if defined(CONFIG_BT_CTLR_DTM_HCI)
 	case BT_OCF(BT_HCI_OP_LE_RX_TEST):
@@ -8518,6 +9013,20 @@ static void le_vs_scan_req_received(struct pdu_data *pdu,
 #endif /* CONFIG_BT_CTLR_VS_SCAN_REQ_RX */
 #endif /* CONFIG_BT_CTLR_SCAN_REQ_NOTIFY */
 
+#if defined(CONFIG_BT_CTLR_CHAN_METRICS_EVENT)
+static void le_vs_chan_metrics(struct net_buf *buf)
+{
+	struct bt_hci_evt_vs_chan_metrics *sep;
+
+	if (!(vs_events_mask & BT_EVT_MASK_VS_CHAN_METRICS)) {
+		return;
+	}
+
+	sep = vs_event(buf, BT_HCI_EVT_VS_CHAN_METRICS, sizeof(*sep));
+	lll_chan_metrics_get(sep->success, ARRAY_SIZE(sep->success), sep->chan_map);
+}
+#endif /* CONFIG_BT_CTLR_CHAN_METRICS_EVENT */
+
 #if defined(CONFIG_BT_CONN)
 static void le_conn_complete(struct pdu_data *pdu_data, uint16_t handle,
 			     struct net_buf *buf)
@@ -8678,6 +9187,65 @@ static void le_conn_update_complete(struct pdu_data *pdu_data, uint16_t handle,
 	sep->supv_timeout = sys_cpu_to_le16(cu->timeout);
 }
 
+#if defined(CONFIG_BT_CTLR_SUBRATING)
+static void le_subrate_change_event(struct pdu_data *pdu_data, uint16_t handle,
+				    struct net_buf *buf)
+{
+	struct bt_hci_evt_le_subrate_change *sep;
+	struct node_rx_subrate_change *sr;
+	void *node;
+
+	if (!(event_mask & BT_EVT_MASK_LE_META_EVENT) ||
+	    !(le_event_mask & BT_EVT_MASK_LE_SUBRATE_CHANGE)) {
+		return;
+	}
+
+	sep = meta_evt(buf, BT_HCI_EVT_LE_SUBRATE_CHANGE, sizeof(*sep));
+
+	/* Check for pdu field being aligned before accessing subrate change event. */
+	node = pdu_data;
+	LL_ASSERT(IS_PTR_ALIGNED(node, struct node_rx_subrate_change));
+
+	sr = node;
+	sep->status = sr->status;
+	sep->handle = sys_cpu_to_le16(handle);
+	sep->subrate_factor = sys_cpu_to_le16(sr->subrate_factor);
+	sep->peripheral_latency = sys_cpu_to_le16(sr->peripheral_latency);
+	sep->continuation_number = sys_cpu_to_le16(sr->continuation_number);
+	sep->supervision_timeout = sys_cpu_to_le16(sr->supervision_timeout);
+}
+#endif /* CONFIG_BT_CTLR_SUBRATING */
+
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+static void le_conn_rate_change_event(struct pdu_data *pdu_data, uint16_t handle,
+				      struct net_buf *buf)
+{
+	struct bt_hci_evt_le_conn_rate_change *sep;
+	struct node_rx_conn_rate_change *cr;
+	void *node;
+
+	if (!(event_mask & BT_EVT_MASK_LE_META_EVENT) ||
+	    !(le_event_mask & BT_EVT_MASK_LE_CONN_RATE_CHANGE)) {
+		return;
+	}
+
+	sep = meta_evt(buf, BT_HCI_EVT_LE_CONN_RATE_CHANGE, sizeof(*sep));
+
+	/* Check for pdu field being aligned before accessing connection rate change event */
+	node = pdu_data;
+	LL_ASSERT(IS_PTR_ALIGNED(node, struct node_rx_conn_rate_change));
+
+	cr = node;
+	sep->status = cr->status;
+	sep->handle = sys_cpu_to_le16(handle);
+	sep->conn_interval = sys_cpu_to_le16(cr->interval);
+	sep->subrate_factor = sys_cpu_to_le16(cr->subrate_factor);
+	sep->peripheral_latency = sys_cpu_to_le16(cr->peripheral_latency);
+	sep->continuation_number = sys_cpu_to_le16(cr->continuation_number);
+	sep->supervision_timeout = sys_cpu_to_le16(cr->supervision_timeout);
+}
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
+
 #if defined(CONFIG_BT_CTLR_LE_ENC)
 static void enc_refresh_complete(struct pdu_data *pdu_data, uint16_t handle,
 				 struct net_buf *buf)
@@ -8785,6 +9353,282 @@ static void le_req_peer_sca_complete(struct pdu_data *pdu, uint16_t handle,
 	sep->sca = scau->sca;
 }
 #endif /* CONFIG_BT_CTLR_SCA_UPDATE */
+
+#if defined(CONFIG_BT_CTLR_CHANNEL_SOUNDING)
+static void le_cs_read_remote_supported_capabilities_complete(struct pdu_data *pdu,
+							      uint16_t handle,
+							      struct net_buf *buf)
+{
+	struct bt_hci_evt_le_cs_read_remote_supported_capabilities_complete *sep;
+	struct node_rx_csound *cs = (void *)pdu;
+	struct ll_conn *conn;
+
+	if (!(event_mask & BT_EVT_MASK_LE_META_EVENT) ||
+	    !(le_event_mask & BT_EVT_MASK_LE_CS_READ_REMOTE_SUPPORTED_CAPABILITIES_COMPLETE)) {
+		return;
+	}
+
+	sep = meta_evt(buf, BT_HCI_EVT_LE_CS_READ_REMOTE_SUPPORTED_CAPABILITIES_COMPLETE,
+		       sizeof(*sep));
+
+	memset(sep, 0, sizeof(*sep));
+	sep->status = cs->status;
+	sep->conn_handle = sys_cpu_to_le16(handle);
+
+	conn = ll_connected_get(handle);
+	if (conn) {
+		struct ll_conn_cs_data *cs_data = &conn->llcp.cs;
+
+		sep->num_config_supported = cs_data->remote_capabilities.num_config_supported;
+		sep->max_consecutive_procedures_supported = sys_cpu_to_le16(
+			cs_data->remote_capabilities.max_consecutive_procedures_supported);
+		sep->num_antennas_supported =
+			cs_data->remote_capabilities.num_antennas_supported;
+		sep->max_antenna_paths_supported =
+			cs_data->remote_capabilities.max_antenna_paths_supported;
+		sep->roles_supported = cs_data->remote_capabilities.roles_supported;
+		sep->modes_supported = cs_data->remote_capabilities.modes_supported;
+		sep->rtt_capability = cs_data->remote_capabilities.rtt_capability;
+		sep->rtt_aa_only_n = cs_data->remote_capabilities.rtt_aa_only_n;
+		sep->rtt_sounding_n = cs_data->remote_capabilities.rtt_sounding_n;
+		sep->rtt_random_payload_n =
+			cs_data->remote_capabilities.rtt_random_payload_n;
+		sep->nadm_sounding_capability = sys_cpu_to_le16(
+			cs_data->remote_capabilities.nadm_sounding_capability);
+		sep->nadm_random_capability = sys_cpu_to_le16(
+			cs_data->remote_capabilities.nadm_random_capability);
+		sep->cs_sync_phys_supported =
+			cs_data->remote_capabilities.cs_sync_phys_supported;
+		sep->subfeatures_supported = sys_cpu_to_le16(
+			cs_data->remote_capabilities.subfeatures_supported);
+		sep->t_ip1_times_supported = sys_cpu_to_le16(
+			cs_data->remote_capabilities.t_ip1_times_supported);
+		sep->t_ip2_times_supported = sys_cpu_to_le16(
+			cs_data->remote_capabilities.t_ip2_times_supported);
+		sep->t_fcs_times_supported = sys_cpu_to_le16(
+			cs_data->remote_capabilities.t_fcs_times_supported);
+		sep->t_pm_times_supported = sys_cpu_to_le16(
+			cs_data->remote_capabilities.t_pm_times_supported);
+		sep->t_sw_time_supported =
+			cs_data->remote_capabilities.t_sw_time_supported;
+		sep->tx_snr_capability = cs_data->remote_capabilities.tx_snr_capability;
+	}
+}
+
+static void le_cs_read_remote_fae_table_complete(struct pdu_data *pdu, uint16_t handle,
+						 struct net_buf *buf)
+{
+	struct bt_hci_evt_le_cs_read_remote_fae_table_complete *sep;
+	struct node_rx_csound *cs = (void *)pdu;
+	struct ll_conn *conn;
+
+	if (!(event_mask & BT_EVT_MASK_LE_META_EVENT) ||
+	    !(le_event_mask & BT_EVT_MASK_LE_CS_READ_REMOTE_FAE_TABLE_COMPLETE)) {
+		return;
+	}
+
+	sep = meta_evt(buf, BT_HCI_EVT_LE_CS_READ_REMOTE_FAE_TABLE_COMPLETE, sizeof(*sep));
+
+	memset(sep, 0, sizeof(*sep));
+	sep->status = cs->status;
+	sep->conn_handle = sys_cpu_to_le16(handle);
+
+	conn = ll_connected_get(handle);
+	if (conn) {
+		memcpy(sep->remote_fae_table, conn->llcp.cs.remote_fae_table,
+		       sizeof(sep->remote_fae_table));
+	}
+}
+
+static void le_cs_security_enable_complete(struct pdu_data *pdu, uint16_t handle,
+					   struct net_buf *buf)
+{
+	struct bt_hci_evt_le_cs_security_enable_complete *sep;
+	struct node_rx_csound *cs = (void *)pdu;
+
+	if (!(event_mask & BT_EVT_MASK_LE_META_EVENT) ||
+	    !(le_event_mask & BT_EVT_MASK_LE_CS_SECURITY_ENABLE_COMPLETE)) {
+		return;
+	}
+
+	sep = meta_evt(buf, BT_HCI_EVT_LE_CS_SECURITY_ENABLE_COMPLETE, sizeof(*sep));
+
+	sep->status = cs->status;
+	sep->handle = sys_cpu_to_le16(handle);
+}
+
+static void le_cs_config_complete(struct pdu_data *pdu, uint16_t handle, struct net_buf *buf)
+{
+	struct bt_hci_evt_le_cs_config_complete *sep;
+	struct node_rx_csound *cs = (void *)pdu;
+	struct ll_conn *conn;
+
+	if (!(event_mask & BT_EVT_MASK_LE_META_EVENT) ||
+	    !(le_event_mask & BT_EVT_MASK_LE_CS_CONFIG_COMPLETE)) {
+		return;
+	}
+
+	sep = meta_evt(buf, BT_HCI_EVT_LE_CS_CONFIG_COMPLETE, sizeof(*sep));
+
+	memset(sep, 0, sizeof(*sep));
+	sep->status = cs->status;
+	sep->handle = sys_cpu_to_le16(handle);
+	sep->config_id = cs->config_id;
+	sep->action = cs->action;
+
+	conn = ll_connected_get(handle);
+	if (conn && cs->action == BT_HCI_LE_CS_CONFIG_ACTION_CREATED &&
+	    cs->config_id < CONFIG_BT_CTLR_CHANNEL_SOUNDING_MAX_CONFIG) {
+		struct ll_conn_cs_data *cs_data = &conn->llcp.cs;
+
+		sep->main_mode_type = cs_data->config[cs->config_id].main_mode_type;
+		sep->sub_mode_type = cs_data->config[cs->config_id].sub_mode_type;
+		sep->min_main_mode_steps = cs_data->config[cs->config_id].min_main_mode_steps;
+		sep->max_main_mode_steps = cs_data->config[cs->config_id].max_main_mode_steps;
+		sep->main_mode_repetition =
+			cs_data->config[cs->config_id].main_mode_repetition;
+		sep->mode_0_steps = cs_data->config[cs->config_id].mode_0_steps;
+		sep->role = cs_data->config[cs->config_id].role;
+		sep->rtt_type = cs_data->config[cs->config_id].rtt_type;
+		sep->cs_sync_phy = cs_data->config[cs->config_id].cs_sync_phy;
+		memcpy(sep->channel_map, cs_data->config[cs->config_id].channel_map,
+		       sizeof(sep->channel_map));
+		sep->channel_map_repetition =
+			cs_data->config[cs->config_id].channel_map_repetition;
+		sep->channel_selection_type =
+			cs_data->config[cs->config_id].channel_selection_type;
+		sep->ch3c_shape = cs_data->config[cs->config_id].ch3c_shape;
+		sep->ch3c_jump = cs_data->config[cs->config_id].ch3c_jump;
+		/* Only the mandatory step timings are supported */
+		sep->t_ip1_time = 145U;
+		sep->t_ip2_time = 145U;
+		sep->t_fcs_time = 150U;
+		sep->t_pm_time = 40U;
+	}
+}
+
+static void le_cs_procedure_enable_complete(struct pdu_data *pdu, uint16_t handle,
+					    struct net_buf *buf)
+{
+	struct bt_hci_evt_le_cs_procedure_enable_complete *sep;
+	struct node_rx_csound *cs = (void *)pdu;
+	struct ll_conn *conn;
+
+	if (!(event_mask & BT_EVT_MASK_LE_META_EVENT) ||
+	    !(le_event_mask & BT_EVT_MASK_LE_CS_PROCEDURE_ENABLE_COMPLETE)) {
+		return;
+	}
+
+	sep = meta_evt(buf, BT_HCI_EVT_LE_CS_PROCEDURE_ENABLE_COMPLETE, sizeof(*sep));
+
+	memset(sep, 0, sizeof(*sep));
+	sep->status = cs->status;
+	sep->handle = sys_cpu_to_le16(handle);
+	sep->config_id = cs->config_id;
+	sep->state = cs->state;
+
+	conn = ll_connected_get(handle);
+	if (conn) {
+		struct ll_conn_cs_data *cs_data = &conn->llcp.cs;
+
+		sep->tone_antenna_config_selection =
+			cs_data->tone_antenna_config_selection;
+		sep->selected_tx_power = (uint8_t)cs_data->max_tx_power;
+		if (cs_data->schedule.valid) {
+			memcpy(sep->subevent_len, cs_data->schedule.subevent_len,
+			       sizeof(sep->subevent_len));
+			sep->subevents_per_event = cs_data->schedule.subevents_per_event;
+			sep->subevent_interval =
+				sys_cpu_to_le16(cs_data->schedule.subevent_interval);
+			sep->event_interval = sys_cpu_to_le16(cs_data->schedule.event_interval);
+			sep->procedure_interval =
+				sys_cpu_to_le16(cs_data->schedule.procedure_interval);
+			sep->procedure_count =
+				sys_cpu_to_le16(cs_data->schedule.procedure_count);
+			sep->max_procedure_len =
+				sys_cpu_to_le16(cs_data->schedule.max_procedure_len);
+		} else {
+			memcpy(sep->subevent_len, cs_data->max_subevent_len,
+			       sizeof(sep->subevent_len));
+			sep->subevents_per_event = 1U;
+			sep->event_interval = sys_cpu_to_le16(1U);
+			sep->procedure_interval =
+				sys_cpu_to_le16(cs_data->max_procedure_interval);
+			sep->procedure_count =
+				sys_cpu_to_le16(cs_data->max_procedure_count);
+			sep->max_procedure_len =
+				sys_cpu_to_le16(cs_data->max_procedure_len);
+		}
+	}
+}
+
+static void le_cs_subevent_result_continue(struct node_rx_csound *cs, uint16_t handle,
+					   struct net_buf *buf)
+{
+	struct bt_hci_evt_le_cs_subevent_result_continue *sep;
+
+	if (!(event_mask & BT_EVT_MASK_LE_META_EVENT) ||
+	    !(le_event_mask & BT_EVT_MASK_LE_CS_SUBEVENT_RESULT_CONTINUE)) {
+		return;
+	}
+
+	sep = meta_evt(buf, BT_HCI_EVT_LE_CS_SUBEVENT_RESULT_CONTINUE,
+		       sizeof(*sep) + cs->step_data_len);
+
+	sep->conn_handle = sys_cpu_to_le16(handle);
+	sep->config_id = cs->config_id;
+	sep->procedure_done_status = cs->procedure_done_status;
+	sep->subevent_done_status = cs->subevent_done_status;
+	sep->procedure_abort_reason = cs->abort_reason & 0x0FU;
+	sep->subevent_abort_reason = cs->abort_reason >> 4;
+	sep->num_antenna_paths = cs->num_antenna_paths;
+	sep->num_steps_reported = cs->num_steps_reported;
+
+	if (cs->step_data_len > 0U) {
+		memcpy(sep->steps, cs->step_data, cs->step_data_len);
+	}
+}
+
+static void le_cs_subevent_result(struct pdu_data *pdu, uint16_t handle, struct net_buf *buf)
+{
+	struct bt_hci_evt_le_cs_subevent_result *sep;
+	struct node_rx_csound *cs = (void *)pdu;
+
+	if (cs->continued != 0U) {
+		le_cs_subevent_result_continue(cs, handle, buf);
+
+		return;
+	}
+
+	if (!(event_mask & BT_EVT_MASK_LE_META_EVENT) ||
+	    !(le_event_mask & BT_EVT_MASK_LE_CS_SUBEVENT_RESULT)) {
+		return;
+	}
+
+	sep = meta_evt(buf, BT_HCI_EVT_LE_CS_SUBEVENT_RESULT,
+		       sizeof(*sep) + cs->step_data_len);
+
+	sep->conn_handle = sys_cpu_to_le16(handle);
+	sep->config_id = cs->config_id;
+	sep->start_acl_conn_event_counter =
+		sys_cpu_to_le16(cs->start_acl_conn_event);
+	sep->procedure_counter = sys_cpu_to_le16(cs->procedure_counter);
+	sep->frequency_compensation =
+		sys_cpu_to_le16(cs->frequency_compensation);
+	sep->reference_power_level = cs->reference_power_level;
+	sep->procedure_done_status = cs->procedure_done_status;
+	sep->subevent_done_status = cs->subevent_done_status;
+	sep->procedure_abort_reason = cs->abort_reason & 0x0FU;
+	sep->subevent_abort_reason = cs->abort_reason >> 4;
+	sep->num_antenna_paths = cs->num_antenna_paths;
+	sep->num_steps_reported = cs->num_steps_reported;
+
+	if (cs->step_data_len > 0U) {
+		memcpy(sep->steps, cs->step_data, cs->step_data_len);
+	}
+}
+#endif /* CONFIG_BT_CTLR_CHANNEL_SOUNDING */
+
 #if defined(CONFIG_BT_CTLR_LE_PATH_LOSS_MONITORING)
 static void le_path_loss_threshold(struct pdu_data *pdu,
 				   uint16_t handle,
@@ -8952,6 +9796,18 @@ static void encode_control(struct node_rx_pdu *node_rx,
 		le_conn_update_complete(pdu_data, handle, buf);
 		break;
 
+#if defined(CONFIG_BT_CTLR_SUBRATING)
+	case NODE_RX_TYPE_SUBRATE_CHANGE:
+		le_subrate_change_event(pdu_data, handle, buf);
+		break;
+#endif /* CONFIG_BT_CTLR_SUBRATING */
+
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+	case NODE_RX_TYPE_CONN_RATE_CHANGE:
+		le_conn_rate_change_event(pdu_data, handle, buf);
+		break;
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
+
 #if defined(CONFIG_BT_CTLR_LE_ENC)
 	case NODE_RX_TYPE_ENC_REFRESH:
 		enc_refresh_complete(pdu_data, handle, buf);
@@ -8982,6 +9838,12 @@ static void encode_control(struct node_rx_pdu *node_rx,
 		return;
 #endif /* CONFIG_BT_CTLR_CONN_RSSI_EVENT */
 
+#if defined(CONFIG_BT_CTLR_CHAN_METRICS_EVENT)
+	case NODE_RX_TYPE_CHAN_METRICS:
+		le_vs_chan_metrics(buf);
+		return;
+#endif /* CONFIG_BT_CTLR_CHAN_METRICS_EVENT */
+
 #if defined(CONFIG_BT_CTLR_PERIPHERAL_ISO)
 	case NODE_RX_TYPE_CIS_REQUEST:
 		le_cis_request(pdu_data, node_rx, buf);
@@ -8999,6 +9861,30 @@ static void encode_control(struct node_rx_pdu *node_rx,
 		le_req_peer_sca_complete(pdu_data, handle, buf);
 		return;
 #endif /* CONFIG_BT_CTLR_SCA_UPDATE */
+
+#if defined(CONFIG_BT_CTLR_CHANNEL_SOUNDING)
+	case NODE_RX_TYPE_CS_READ_REMOTE_SUPPORTED_CAPABILITIES_COMPLETE:
+		le_cs_read_remote_supported_capabilities_complete(pdu_data, handle, buf);
+		return;
+	case NODE_RX_TYPE_CS_READ_REMOTE_FAE_TABLE_COMPLETE:
+		le_cs_read_remote_fae_table_complete(pdu_data, handle, buf);
+		return;
+	case NODE_RX_TYPE_CS_SECURITY_ENABLE_COMPLETE:
+		le_cs_security_enable_complete(pdu_data, handle, buf);
+		return;
+	case NODE_RX_TYPE_CS_CONFIG_COMPLETE:
+		le_cs_config_complete(pdu_data, handle, buf);
+		return;
+	case NODE_RX_TYPE_CS_PROCEDURE_ENABLE_COMPLETE:
+		le_cs_procedure_enable_complete(pdu_data, handle, buf);
+		return;
+	case NODE_RX_TYPE_CS_SUBEVENT_RESULT:
+		le_cs_subevent_result(pdu_data, handle, buf);
+		return;
+	case NODE_RX_TYPE_CS_TEST_END_COMPLETE:
+		le_cs_test_end_complete(pdu_data, buf);
+		return;
+#endif /* CONFIG_BT_CTLR_CHANNEL_SOUNDING */
 
 #if defined(CONFIG_BT_CTLR_DF_CONN_CTE_RX)
 	case NODE_RX_TYPE_CONN_IQ_SAMPLE_REPORT:
@@ -9031,13 +9917,15 @@ static void encode_control(struct node_rx_pdu *node_rx,
 
 #if defined(CONFIG_BT_CTLR_PROFILE_ISR)
 	case NODE_RX_TYPE_PROFILE:
-		printk("l: %u, %u, %u; t: %u, %u, %u; cpu: %u (%u), %u (%u), %u (%u), %u (%u) %u\n",
+		printk("l: %u, %u, %u; t: %u, %u, %u; cpu: %u (%u), %u (%u), %u (%u), %u (%u)"
+		       " %u (%u/%u)\n",
 		       pdu_data->profile.lcur, pdu_data->profile.lmin, pdu_data->profile.lmax,
 		       pdu_data->profile.cur, pdu_data->profile.min, pdu_data->profile.max,
 		       pdu_data->profile.radio, pdu_data->profile.radio_ticks,
 		       pdu_data->profile.lll, pdu_data->profile.lll_ticks,
 		       pdu_data->profile.ull_high, pdu_data->profile.ull_high_ticks,
 		       pdu_data->profile.ull_low, pdu_data->profile.ull_low_ticks,
+		       pdu_data->profile.overhead, pdu_data->profile.overhead_max,
 		       EVENT_OVERHEAD_START_US);
 		return;
 #endif /* CONFIG_BT_CTLR_PROFILE_ISR */
@@ -9129,6 +10017,50 @@ static void le_remote_feat_complete(uint8_t status, struct pdu_data *pdu_data,
 	}
 }
 
+#if defined(CONFIG_BT_CTLR_FRAME_SPACE_UPDATE)
+static void le_frame_space_update_complete(uint8_t status, struct pdu_data *pdu_data,
+					   uint16_t handle, struct net_buf *buf)
+{
+	struct bt_hci_evt_le_frame_space_update_complete *sep;
+
+	if (((event_mask & BT_EVT_MASK_LE_META_EVENT) == 0U) ||
+	    ((le_event_mask & BT_EVT_MASK_LE_FRAME_SPACE_UPDATE_COMPLETE) == 0U)) {
+		return;
+	}
+
+	sep = meta_evt(buf, BT_HCI_EVT_LE_FRAME_SPACE_UPDATE_COMPLETE, sizeof(*sep));
+
+	sep->status = status;
+	sep->handle = sys_cpu_to_le16(handle);
+
+	/* Only the Host initiates a local procedure, a failed procedure has no frame space */
+	if (status != BT_HCI_ERR_SUCCESS) {
+		sep->initiator = BT_HCI_LE_FRAME_SPACE_UPDATE_INITIATOR_LOCAL_HOST;
+		sep->frame_space = 0U;
+		sep->phys = 0U;
+		sep->spacing_types = 0U;
+
+		return;
+	}
+
+	/* PDU fields are little-endian. A peer initiated procedure is notified as
+	 * LL_FRAME_SPACE_REQ with the selected frame space, a locally initiated procedure as
+	 * LL_FRAME_SPACE_RSP.
+	 */
+	if (pdu_data->llctrl.opcode == PDU_DATA_LLCTRL_TYPE_FRAME_SPACE_REQ) {
+		sep->initiator = BT_HCI_LE_FRAME_SPACE_UPDATE_INITIATOR_PEER;
+		sep->frame_space = pdu_data->llctrl.fsu_req.fsu_min;
+		sep->phys = pdu_data->llctrl.fsu_req.phys;
+		sep->spacing_types = pdu_data->llctrl.fsu_req.spacing_type;
+	} else {
+		sep->initiator = BT_HCI_LE_FRAME_SPACE_UPDATE_INITIATOR_LOCAL_HOST;
+		sep->frame_space = pdu_data->llctrl.fsu_rsp.fsu;
+		sep->phys = pdu_data->llctrl.fsu_rsp.phys;
+		sep->spacing_types = pdu_data->llctrl.fsu_rsp.spacing_type;
+	}
+}
+#endif /* CONFIG_BT_CTLR_FRAME_SPACE_UPDATE */
+
 static void le_unknown_rsp(struct pdu_data *pdu_data, uint16_t handle,
 			   struct net_buf *buf)
 {
@@ -9143,6 +10075,12 @@ static void le_unknown_rsp(struct pdu_data *pdu_data, uint16_t handle,
 		le_df_cte_req_failed(BT_HCI_ERR_UNSUPP_REMOTE_FEATURE, handle, buf);
 		break;
 #endif /* CONFIG_BT_CTLR_DF_CONN_CTE_REQ */
+#if defined(CONFIG_BT_CTLR_FRAME_SPACE_UPDATE)
+	case PDU_DATA_LLCTRL_TYPE_FRAME_SPACE_REQ:
+		le_frame_space_update_complete(BT_HCI_ERR_UNSUPP_REMOTE_FEATURE, pdu_data, handle,
+					       buf);
+		break;
+#endif /* CONFIG_BT_CTLR_FRAME_SPACE_UPDATE */
 	default:
 		LOG_WRN("type: 0x%02x",	pdu_data->llctrl.unknown_rsp.type);
 		break;
@@ -9157,6 +10095,12 @@ static void le_reject_ext_ind(struct pdu_data *pdu, uint16_t handle, struct net_
 		le_df_cte_req_failed(pdu->llctrl.reject_ext_ind.error_code, handle, buf);
 		break;
 #endif /* CONFIG_BT_CTLR_DF_CONN_CTE_REQ */
+#if defined(CONFIG_BT_CTLR_FRAME_SPACE_UPDATE)
+	case PDU_DATA_LLCTRL_TYPE_FRAME_SPACE_REQ:
+		le_frame_space_update_complete(pdu->llctrl.reject_ext_ind.error_code, pdu, handle,
+					       buf);
+		break;
+#endif /* CONFIG_BT_CTLR_FRAME_SPACE_UPDATE */
 	default:
 		LOG_WRN("reject opcode: 0x%02x", pdu->llctrl.reject_ext_ind.reject_opcode);
 		break;
@@ -9277,6 +10221,13 @@ static void encode_data_ctrl(struct node_rx_pdu *node_rx,
 		le_data_len_change(pdu_data, handle, buf);
 		break;
 #endif /* CONFIG_BT_CTLR_DATA_LENGTH */
+
+#if defined(CONFIG_BT_CTLR_FRAME_SPACE_UPDATE)
+	case PDU_DATA_LLCTRL_TYPE_FRAME_SPACE_REQ:
+	case PDU_DATA_LLCTRL_TYPE_FRAME_SPACE_RSP:
+		le_frame_space_update_complete(BT_HCI_ERR_SUCCESS, pdu_data, handle, buf);
+		break;
+#endif /* CONFIG_BT_CTLR_FRAME_SPACE_UPDATE */
 
 #if defined(CONFIG_BT_CTLR_DF_CONN_CTE_REQ)
 	case PDU_DATA_LLCTRL_TYPE_CTE_RSP:
@@ -9480,6 +10431,13 @@ uint8_t hci_get_class(struct node_rx_pdu *node_rx)
 		case NODE_RX_TYPE_TERMINATE:
 		case NODE_RX_TYPE_CONN_UPDATE:
 
+#if defined(CONFIG_BT_CTLR_SUBRATING)
+		case NODE_RX_TYPE_SUBRATE_CHANGE:
+#endif /* CONFIG_BT_CTLR_SUBRATING */
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+		case NODE_RX_TYPE_CONN_RATE_CHANGE:
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
+
 #if defined(CONFIG_BT_CTLR_LE_ENC)
 		case NODE_RX_TYPE_ENC_REFRESH:
 #endif /* CONFIG_BT_CTLR_LE_ENC */
@@ -9487,6 +10445,10 @@ uint8_t hci_get_class(struct node_rx_pdu *node_rx)
 #if defined(CONFIG_BT_CTLR_CONN_RSSI_EVENT)
 		case NODE_RX_TYPE_RSSI:
 #endif /* CONFIG_BT_CTLR_CONN_RSSI_EVENT */
+
+#if defined(CONFIG_BT_CTLR_CHAN_METRICS_EVENT)
+		case NODE_RX_TYPE_CHAN_METRICS:
+#endif /* CONFIG_BT_CTLR_CHAN_METRICS_EVENT */
 
 #if defined(CONFIG_BT_CTLR_LE_PING)
 		case NODE_RX_TYPE_APTO:
@@ -9516,6 +10478,17 @@ uint8_t hci_get_class(struct node_rx_pdu *node_rx)
 		case NODE_RX_TYPE_DTM_IQ_SAMPLE_REPORT:
 			return HCI_CLASS_EVT_REQUIRED;
 #endif /* CONFIG_BT_CTLR_DTM_HCI_DF_IQ_REPORT */
+
+#if defined(CONFIG_BT_CTLR_CHANNEL_SOUNDING)
+		case NODE_RX_TYPE_CS_READ_REMOTE_SUPPORTED_CAPABILITIES_COMPLETE:
+		case NODE_RX_TYPE_CS_READ_REMOTE_FAE_TABLE_COMPLETE:
+		case NODE_RX_TYPE_CS_SECURITY_ENABLE_COMPLETE:
+		case NODE_RX_TYPE_CS_CONFIG_COMPLETE:
+		case NODE_RX_TYPE_CS_PROCEDURE_ENABLE_COMPLETE:
+		case NODE_RX_TYPE_CS_SUBEVENT_RESULT:
+		case NODE_RX_TYPE_CS_TEST_END_COMPLETE:
+			return HCI_CLASS_EVT_REQUIRED;
+#endif /* CONFIG_BT_CTLR_CHANNEL_SOUNDING */
 
 #if CONFIG_BT_CTLR_USER_EVT_RANGE > 0
 		case NODE_RX_TYPE_USER_START ... NODE_RX_TYPE_USER_END - 1:

@@ -19,6 +19,7 @@ void ll_reset(void);
 /* Features Interfaces */
 uint8_t ll_set_host_feature(uint8_t bit_number, uint8_t bit_value);
 uint64_t ll_feat_get(void);
+uint64_t ll_feat_ext_get(void);
 
 /* Device Address Interfaces */
 uint8_t ll_addr_set(uint8_t addr_type, uint8_t const *const p_bdaddr);
@@ -240,6 +241,20 @@ uint8_t ll_create_connection(uint16_t scan_interval, uint16_t scan_window,
 uint8_t ll_connect_disable(void **rx);
 uint8_t ll_conn_update(uint16_t handle, uint8_t cmd, uint8_t status, uint16_t interval_min,
 		    uint16_t interval_max, uint16_t latency, uint16_t timeout, uint16_t *offset);
+void ll_subrate_defaults_set(uint16_t subrate_min, uint16_t subrate_max, uint16_t max_latency,
+			     uint16_t continuation_number, uint16_t supervision_timeout);
+uint8_t ll_subrate_req(uint16_t handle, uint16_t subrate_min, uint16_t subrate_max,
+		       uint16_t max_latency, uint16_t continuation_number,
+		       uint16_t supervision_timeout);
+void ll_default_rate_params_set(uint16_t interval_min, uint16_t interval_max,
+				uint16_t subrate_min, uint16_t subrate_max,
+				uint16_t max_latency, uint16_t continuation_number,
+				uint16_t supervision_timeout);
+uint16_t ll_conn_rate_interval_min_get(void);
+uint8_t ll_conn_rate_req(uint16_t handle, uint16_t interval_min, uint16_t interval_max,
+			 uint16_t subrate_min, uint16_t subrate_max, uint16_t max_latency,
+			 uint16_t continuation_number, uint16_t supervision_timeout,
+			 uint16_t min_ce_len, uint16_t max_ce_len);
 uint8_t ll_chm_update(uint8_t const *const chm);
 uint8_t ll_chm_get(uint16_t handle, uint8_t *const chm);
 uint8_t ll_enc_req_send(uint16_t handle, uint8_t const *const rand_num, uint8_t const *const ediv,
@@ -261,6 +276,8 @@ uint8_t ll_apto_get(uint16_t handle, uint16_t *const apto);
 uint8_t ll_apto_set(uint16_t handle, uint16_t apto);
 
 uint8_t ll_length_req_send(uint16_t handle, uint16_t tx_octets, uint16_t tx_time);
+uint8_t ll_fsu_req_send(uint16_t handle, uint16_t fsu_min, uint16_t fsu_max, uint8_t phys,
+			uint16_t spacing_type);
 void ll_length_default_get(uint16_t *const max_tx_octets,
 			   uint16_t *const max_tx_time);
 uint8_t ll_length_default_set(uint16_t max_tx_octets, uint16_t max_tx_time);
