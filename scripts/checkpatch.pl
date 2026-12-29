@@ -1697,6 +1697,29 @@ sub ctx_statement_level {
 	return ctx_block_get($linenr, $remain, 0, '(', ')', $off);
 }
 
+# The last branch exits. Walk back to the matching if and check each earlier
+# branch at the same indentation, stopping at the start of the hunk.
+sub ctx_if_chain_exits {
+	my ($first_line, $else_line, $indent) = @_;
+	my $need_exit = 0;
+
+	for (my $nr = $else_line - 1; $nr >= $first_line; $nr--) {
+		my $line = $lines[$nr - 1];
+
+		next if ($line =~ /^-/ || $line =~ /^[+ ]?[\s$;]*$/);
+		if ($need_exit) {
+			return 0 if ($line !~ /^[+ ]$indent\t(?:break|return)\b/);
+			$need_exit = 0;
+		}
+		next if ($line =~ /^[+ ]$indent\s/);
+		return 1 if ($line =~ /^[+ ]\Q$indent\Eif\s*\(/);
+		return 0 if ($line !~ /^[+ ]$indent(?:}\s*)?else\s+if\s*\(/);
+		$need_exit = 1;
+	}
+
+	return 0;
+}
+
 sub ctx_locate_comment {
 	my ($first_line, $end_line) = @_;
 
@@ -3813,11 +3836,12 @@ sub process {
 # (but not if it is a multiple line "if (foo) return bar; else return baz;")
 # if the previous line is a break or return and is indented 1 tab more...
 		if ($sline =~ /^\+([\t]+)(?:}[ \t]*)?else(?:[ \t]*{)?\s*$/) {
-			my $tabs = length($1) + 1;
-			if ($prevline =~ /^\+\t{$tabs,$tabs}break\b/ ||
-			    ($prevline =~ /^\+\t{$tabs,$tabs}return\b/ &&
-			     defined $lines[$linenr] &&
-			     $lines[$linenr] !~ /^[ \+]\t{$tabs,$tabs}return/)) {
+			my $indent = $1;
+			if (($prevline =~ /^\+$indent\tbreak\b/ ||
+			     ($prevline =~ /^\+$indent\treturn\b/ &&
+			      defined $lines[$linenr] &&
+			      $lines[$linenr] !~ /^[+ ]$indent\treturn/)) &&
+			    ctx_if_chain_exits($first_line, $linenr, $indent)) {
 				WARN("UNNECESSARY_ELSE",
 				     "else is not generally useful after a break or return\n" . $hereprev);
 			}
