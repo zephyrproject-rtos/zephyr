@@ -58,9 +58,17 @@ enum pm_device_flag {
 	PM_DEVICE_FLAG_RUNTIME_AUTO,
 	/** Indicates that device runtime PM supports suspending and resuming from any context. */
 	PM_DEVICE_FLAG_ISR_SAFE,
-	/** Indicates the device was suspended by its power domain and must be resumed by it. */
+	/**
+	 * Track a child the domain suspended successfully in the current system PM attempt.
+	 * The domain consumes this flag on rollback or the matching domain resume.
+	 */
 	PM_DEVICE_FLAG_PD_SUSPENDED,
-	/** Indicates a failed power domain rollback still requires a resume. */
+	/**
+	 * Track a child whose rollback resume failed in the SoC state-change power domain.
+	 * The provider retries only on a later domain resume, not another rollback.
+	 * It clears this flag after recovery or when it observes an active child or a zero
+	 * runtime PM usage count. Runtime PM does not access this flag.
+	 */
 	PM_DEVICE_FLAG_PD_RESUME_PENDING,
 };
 

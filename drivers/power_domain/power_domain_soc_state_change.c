@@ -53,6 +53,7 @@ static int pd_resume_children(const struct device *domain, const device_handle_t
 	for (size_t i = 0; i < count; i++) {
 		size_t index = power_on ? i : count - 1 - i;
 		const struct device *child = pd_child(domain, handles[index]);
+		bool resume_pending = false;
 		int ret;
 
 		if (child == NULL) {
@@ -64,12 +65,14 @@ static int pd_resume_children(const struct device *domain, const device_handle_t
 
 		/* Only the domain's resume action retries a failed rollback. */
 		if (!atomic_test_and_clear_bit(&child->pm_base->flags,
-					       PM_DEVICE_FLAG_PD_SUSPENDED) &&
-		    (!power_on || !pd_resume_pending(child))) {
-			continue;
+					       PM_DEVICE_FLAG_PD_SUSPENDED)) {
+			resume_pending = power_on && pd_resume_pending(child);
+			if (!resume_pending) {
+				continue;
+			}
 		}
-		if (power_on && atomic_test_bit(&child->pm_base->flags,
-						PM_DEVICE_FLAG_TURN_ON_FAILED)) {
+		if (power_on &&
+		    atomic_test_bit(&child->pm_base->flags, PM_DEVICE_FLAG_TURN_ON_FAILED)) {
 			LOG_WRN("%s: not resuming, power up failed", child->name);
 			continue;
 		}
@@ -83,7 +86,7 @@ static int pd_resume_children(const struct device *domain, const device_handle_t
 			if (error == 0) {
 				error = ret;
 			}
-		} else {
+		} else if (resume_pending) {
 			atomic_clear_bit(&child->pm_base->flags, PM_DEVICE_FLAG_PD_RESUME_PENDING);
 		}
 	}
@@ -95,6 +98,7 @@ static int pd_suspend_children(const struct device *domain)
 	size_t count = 0;
 	const device_handle_t *handles = device_supported_handles_get(domain, &count);
 
+	/* Check every child before changing any child's state. */
 	for (size_t i = 0; i < count; i++) {
 		const struct device *child = pd_child(domain, handles[i]);
 
@@ -108,6 +112,7 @@ static int pd_suspend_children(const struct device *domain)
 		}
 	}
 
+	/* Suspend only active children and track the ones suspended in this attempt. */
 	for (size_t i = 0; i < count; i++) {
 		const struct device *child = pd_child(domain, handles[i]);
 		int ret;
@@ -115,7 +120,10 @@ static int pd_suspend_children(const struct device *domain)
 		if (child == NULL || child->pm_base->state != PM_DEVICE_STATE_ACTIVE) {
 			continue;
 		}
-		atomic_clear_bit(&child->pm_base->flags, PM_DEVICE_FLAG_PD_RESUME_PENDING);
+		/* Runtime PM may have resumed this child after a failed rollback. */
+		if (atomic_test_bit(&child->pm_base->flags, PM_DEVICE_FLAG_PD_RESUME_PENDING)) {
+			atomic_clear_bit(&child->pm_base->flags, PM_DEVICE_FLAG_PD_RESUME_PENDING);
+		}
 		ret = pm_device_action_run(child, PM_DEVICE_ACTION_SUSPEND);
 		if (ret < 0) {
 			int rollback_error = pd_resume_children(domain, handles, i, false);
@@ -133,6 +141,7 @@ static int pd_suspend_children(const struct device *domain)
 		atomic_set_bit(&child->pm_base->flags, PM_DEVICE_FLAG_PD_SUSPENDED);
 	}
 
+	/* Notify children of power loss only after all suspends succeeded. */
 	for (size_t i = 0; i < count; i++) {
 		const struct device *child = pd_child(domain, handles[i]);
 
