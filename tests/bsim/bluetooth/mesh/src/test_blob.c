@@ -23,6 +23,7 @@ LOG_MODULE_REGISTER(LOG_MODULE_NAME, LOG_LEVEL_INF);
 #define IMPOSTER_MODEL_ID 0xe000
 
 static bool is_pull_mode;
+static bool change_chunk_size;
 static enum {
 	BLOCK_GET_FAIL = 0,
 	XFER_GET_FAIL = 1
@@ -38,6 +39,13 @@ static void test_args_parse(int argc, char *argv[])
 			.name = "{0, 1}",
 			.option = "use-pull-mode",
 			.descript = "Set transfer type to pull mode"
+		},
+		{
+			.dest = &change_chunk_size,
+			.type = 'b',
+			.name = "{0, 1}",
+			.option = "change-chunk-size",
+			.descript = "Change the chunk size on resume"
 		},
 		{
 			.dest = &msg_fail_type,
@@ -1086,7 +1094,7 @@ static void test_cli_trans_resume(void)
 	blob_cli_xfer.xfer.size = CONFIG_BT_MESH_BLOB_BLOCK_SIZE_MIN * 4;
 	blob_cli_xfer.xfer.id = 1;
 	blob_cli_xfer.xfer.block_size_log = 9;
-	blob_cli_xfer.xfer.chunk_size = 377;
+	blob_cli_xfer.xfer.chunk_size = change_chunk_size ? 32 : 377;
 	blob_cli_xfer.inputs.timeout_base = 10;
 
 	err = bt_mesh_blob_cli_send(&blob_cli, &blob_cli_xfer.inputs,
@@ -1104,6 +1112,14 @@ static void test_cli_trans_resume(void)
 	}
 
 	ASSERT_TRUE(blob_cli.state == BT_MESH_BLOB_CLI_STATE_SUSPENDED);
+
+	if (change_chunk_size) {
+		/* Emulate a client choosing a new chunk size per block
+		 * (MshMBTv1.0, section 6.2.4). The Zephyr client API
+		 * does not support this during a transfer.
+		 */
+		blob_cli_xfer.xfer.chunk_size = 377;
+	}
 
 	/* Initiate resumption of BLOB transfer */
 	err = bt_mesh_blob_cli_resume(&blob_cli);
