@@ -16,6 +16,10 @@ app=tests/bsim/bluetooth/ll/advx \
 app=tests/bsim/bluetooth/ll/advx conf_overlay=overlay-scan_aux_use_chains.conf compile
 app=tests/bsim/bluetooth/ll/advx conf_overlay=overlay-chained.conf compile
 
+if [ "${BOARD}" == "nrf52_bsim/native" ]; then
+  app=tests/bsim/bluetooth/ll/broadcaster compile
+fi
+
 app=tests/bsim/bluetooth/ll/conn conf_file=prj_split.conf compile
 app=tests/bsim/bluetooth/ll/conn conf_file=prj_split_1ms.conf compile
 app=tests/bsim/bluetooth/ll/conn conf_file=prj_split_tx_defer.conf compile
