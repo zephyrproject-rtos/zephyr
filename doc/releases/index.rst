@@ -226,6 +226,10 @@ in the migration guide. This includes:
 - Anything else that can affect the compilation or runtime behavior of an
   existing application
 
+A change gets no entry if it only affects use that the documentation of the
+previous release ruled out, in the API description, the Kconfig help or the pages
+about the feature. Use that the documentation did not mention is not ruled out.
+
 Each entry in the migration guide must include a brief explanation of the change
 as well as refer to the Pull Request that introduced it, in order for the user
 to be able to understand the context of the change.
