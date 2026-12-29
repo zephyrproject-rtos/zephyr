@@ -24,6 +24,7 @@ endchoice # SECURE_STORAGE_ITS_IMPLEMENTATION
 
 config SECURE_STORAGE_ITS_MAX_DATA_SIZE
 	int "Maximum data size of an ITS entry in bytes"
+	default SECURE_STORAGE_PS_MAX_DATA_SIZE if SECURE_STORAGE_PS_IMPLEMENTATION_ITS
 	default 128
 	help
 	  The maximum size, in bytes, that the data of an ITS entry can be.

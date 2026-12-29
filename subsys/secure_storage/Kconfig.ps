@@ -53,6 +53,9 @@ config SECURE_STORAGE_PS_MAX_DATA_SIZE
 	  With SECURE_STORAGE_PS_IMPLEMENTATION_ZEPHYR, PS API calls also call into the
 	  ITS API to handle the replay protection values, so their stack usage also
 	  depends on SECURE_STORAGE_ITS_MAX_DATA_SIZE.
+	  With SECURE_STORAGE_PS_IMPLEMENTATION_ITS, PS entries are stored as ITS ones, so
+	  this must not be greater than SECURE_STORAGE_ITS_MAX_DATA_SIZE, whose default
+	  value is raised accordingly.
 
 menuconfig SECURE_STORAGE_PS_TRANSFORM_MODULE
 	bool "PS transform module"

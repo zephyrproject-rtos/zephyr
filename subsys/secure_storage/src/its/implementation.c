@@ -23,6 +23,11 @@ BUILD_ASSERT(SECURE_STORAGE_ITS_CALLER_ID_BIT_SIZE + SECURE_STORAGE_ITS_UID_BIT_
 #define UID_FMT           "%u/" PSA_UID_FMT
 #define UID_ARGS(its_uid) (its_uid).caller_id, PSA_UID_ARGS((its_uid).uid)
 
+#ifdef CONFIG_SECURE_STORAGE_PS_IMPLEMENTATION_ITS
+BUILD_ASSERT(CONFIG_SECURE_STORAGE_PS_MAX_DATA_SIZE <= CONFIG_SECURE_STORAGE_ITS_MAX_DATA_SIZE,
+	     "PS entries are stored as ITS ones, which must be able to hold them.");
+#endif
+
 static psa_status_t make_its_uid(secure_storage_its_caller_id_t caller_id, psa_storage_uid_t uid,
 				 secure_storage_its_uid_t *its_uid)
 {
