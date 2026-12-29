@@ -30,7 +30,7 @@ The application note for each of the board can be found as follows:
 - AN386 can be found at `Application Note AN386`_
 - AN500 can be found at `Application Note AN500`_
 
-AN385 is also supported to run with QEMU, and is set to run with QEMU by default.
+AN385, AN386 and AN500 are also supported to run with QEMU, and are set to run with QEMU by default.
 
 .. note::
    These board targets makes no claims about its suitability for use
