@@ -29,3 +29,8 @@ target_sources_ifdef(
   app PRIVATE
   src/irq_offload.c
 )
+
+# Only these architectures implement the I/O port functions
+if(CONFIG_ISA_ARCV2 OR (CONFIG_X86 AND NOT CONFIG_X86_64))
+  target_sources(app PRIVATE src/sys_io.c)
+endif()
