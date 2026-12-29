@@ -54,6 +54,7 @@ struct msix_vector {
 	uint32_t vector_ctrl;
 } __packed;
 
+#if defined(CONFIG_PCIE_CONTROLLER) || defined(CONFIG_PCIE_MSI)
 struct msi_vector {
 	pcie_bdf_t bdf;
 	arch_msi_vector_t arch;
@@ -62,6 +63,7 @@ struct msi_vector {
 	bool msix;
 #endif /* CONFIG_PCIE_MSI_X */
 };
+#endif
 
 typedef struct msi_vector msi_vector_t;
 
@@ -166,6 +168,11 @@ extern bool pcie_is_msi(pcie_bdf_t bdf);
 #define PCIE_MSI_MCR_MME_SHIFT	20
 #define PCIE_MSI_MCR_64		0x00800000U  /* 64-bit MSI */
 
+/** Largest valid Multiple Message Capable or Multiple Message Enable encoding. */
+#define PCIE_MSI_MAX_EXPONENT 5
+/** Maximum number of MSI vectors per function. */
+#define PCIE_MSI_MAX_VECTORS BIT(PCIE_MSI_MAX_EXPONENT)
+
 /*
  * The MAP follows the MCR. If PCIE_MSI_MCR_64, then the MAP
  * is two words long. The MDR follows immediately after the MAP.
@@ -189,9 +196,15 @@ extern bool pcie_is_msi(pcie_bdf_t bdf);
 #define PCIE_MSIX_MCR_TSIZE_SHIFT	16
 #define PCIE_MSIR_TABLE_ENTRY_SIZE	16
 
+/** Maximum number of MSI-X vectors per function. Table Size encodes the count minus one. */
+#define PCIE_MSIX_MAX_VECTORS ((PCIE_MSIX_MCR_TSIZE >> PCIE_MSIX_MCR_TSIZE_SHIFT) + 1U)
+
 #define PCIE_MSIX_TR			1U
 #define PCIE_MSIX_TR_BIR		0x00000007U /* Table BIR mask */
 #define PCIE_MSIX_TR_OFFSET		0xFFFFFFF8U /* Offset mask */
+
+/** MSI-X table alignment in bytes. The BIR occupies the low bits of the table register. */
+#define PCIE_MSIX_TABLE_ALIGN (PCIE_MSIX_TR_BIR + 1U)
 
 #define PCIE_MSIX_PBA			2U
 #define PCIE_MSIX_PBA_BIR		0x00000007U /* PBA BIR mask */
