@@ -6,11 +6,12 @@
  */
 
 /*
- * With device runtime PM enabled, the caller owns the reference for polling
- * I/O. Acquire it with a successful pm_device_runtime_get() before calling
- * uart_poll_in() or uart_poll_out() and hold it for the entire session.
- * Release it with pm_device_runtime_put() once polling has ended and any
- * pending TX has finished on the wire.
+ * With device runtime PM enabled, uart_poll_out() acquires its own reference
+ * before accessing the UART and releases it after transmission completes.
+ *
+ * For polling RX, the caller must acquire a reference with a successful
+ * pm_device_runtime_get() before calling uart_poll_in(). Hold the reference
+ * for the entire RX session, then release it with pm_device_runtime_put().
  */
 
 #define DT_DRV_COMPAT nxp_lpuart
