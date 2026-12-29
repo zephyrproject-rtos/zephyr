@@ -111,8 +111,11 @@ static inline void blob_chunk_missing_set_all(struct bt_mesh_blob_block *block)
 
 	memset(block->missing, 0xff, bytes);
 	if (block->chunk_count % 8) {
-		block->missing[bytes] = BIT_MASK(block->chunk_count % 8);
+		block->missing[bytes++] = BIT_MASK(block->chunk_count % 8);
 	}
+
+	/* A previous block may have had more chunks. */
+	memset(&block->missing[bytes], 0, sizeof(block->missing) - bytes);
 }
 
 static inline void blob_chunk_missing_set_none(struct bt_mesh_blob_block *block)
