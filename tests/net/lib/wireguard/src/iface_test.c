@@ -114,6 +114,8 @@ ZTEST(wireguard_iface, test_z_oversized_tx_does_not_overflow)
 	set_private_key();
 	peer_id = wireguard_peer_add(&config, &peer_iface);
 	zassert_true(peer_id > 0 && peer_iface != NULL, "Peer add failed (%d)", peer_id);
+	zassert_true(net_if_get_mtu(peer_iface) <= ROUND_DOWN(CONFIG_WIREGUARD_BUF_LEN - 32U, 16U),
+		     "MTU does not fit in a buffer");
 	ret = wireguard_test_install_session(
 		peer_id, &(struct wireguard_test_session){.local_index = 1, .remote_index = 2});
 	zassert_equal(ret, 0, "Session install failed (%d)", ret);
