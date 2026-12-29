@@ -61,5 +61,6 @@ tests:
     platform_allow:
       - ek_ra8m1
       - ek_ra8p1/r7ka8p1kflcac/cm85
+      - ra8p1_titan_mini/r7ka8p1kflcac/cm85
     extra_args:
       - DTC_OVERLAY_FILE="./boards/ra8_ospi_b_nor.overlay"
