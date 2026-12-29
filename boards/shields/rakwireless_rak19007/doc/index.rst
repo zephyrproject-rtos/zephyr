@@ -146,6 +146,16 @@ WisBlock Sensor Slot A-D Pin Assignments
 | GND      | GND      | GND      | GND      | 23  | 24  | RXD1     | NC       | NC       | RXD1     |
 +----------+----------+----------+----------+-----+-----+----------+----------+----------+----------+
 
+Sensor Slot UART
+****************
+
+Slots A and D carry TXD1 and RXD1. A module can drive the two pins as GPIO
+through the Slot nexus. To use them as a UART instead, refer to
+``wisblock_sensor_a_uart`` or ``wisblock_sensor_d_uart``, which the shield
+points at the controller the WisBlock Core module brings out on those lines. A Core
+module that uses that controller for its own console brings out no such node, which
+leaves both Slots without a UART on ``rak11162``.
+
 
 Programming
 ***********

@@ -3,13 +3,9 @@
  * Copyright (c) 2026 RAKwireless Technology Limited
  */
 
-#include <wisblock/wisblock_sensor_a.dtsi>
-#include <wisblock/wisblock_sensor_b.dtsi>
-#include <wisblock/wisblock_sensor_c.dtsi>
-#include <wisblock/wisblock_sensor_d.dtsi>
-
 #include <zephyr/dt-bindings/gpio/gpio.h>
 #include <zephyr/dt-bindings/gpio/wisblock-io-slot.h>
+#include <zephyr/dt-bindings/gpio/wisblock-sensor-slot.h>
 #include <zephyr/dt-bindings/battery/battery.h>
 
 / {
@@ -17,6 +13,70 @@
 		led0 = &wisblock_led1;
 		led1 = &wisblock_led2;
 		fuel-gauge0 = &wisblock_vbat;
+	};
+
+	wisblock_sensor_a: wisblock-sensor-a {
+		compatible = "wisblock-sensor-slot";
+		#gpio-cells = <2>;
+		gpio-map-mask = <0xffffffff 0xffffffc0>;
+		gpio-map-pass-thru = <0 0x3f>;
+		gpio-map = <WISBLOCK_SENSOR_TXD 0 &wisblock_io WISBLOCK_IO_TXD1 0>,
+			   <WISBLOCK_SENSOR_SPI_CS 0 &wisblock_io WISBLOCK_IO_SPI_CS 0>,
+			   <WISBLOCK_SENSOR_SPI_CLK 0 &wisblock_io WISBLOCK_IO_SPI_CLK 0>,
+			   <WISBLOCK_SENSOR_SPI_MISO 0 &wisblock_io WISBLOCK_IO_SPI_MISO 0>,
+			   <WISBLOCK_SENSOR_SPI_MOSI 0 &wisblock_io WISBLOCK_IO_SPI_MOSI 0>,
+			   <WISBLOCK_SENSOR_I2C_SCL 0 &wisblock_io WISBLOCK_IO_I2C1_SCL 0>,
+			   <WISBLOCK_SENSOR_I2C_SDA 0 &wisblock_io WISBLOCK_IO_I2C1_SDA 0>,
+			   <WISBLOCK_SENSOR_GPIO1 0 &wisblock_io WISBLOCK_IO_IO2 0>,
+			   <WISBLOCK_SENSOR_GPIO2 0 &wisblock_io WISBLOCK_IO_IO1 0>,
+			   <WISBLOCK_SENSOR_RXD 0 &wisblock_io WISBLOCK_IO_RXD1 0>;
+	};
+
+	wisblock_sensor_b: wisblock-sensor-b {
+		compatible = "wisblock-sensor-slot";
+		#gpio-cells = <2>;
+		gpio-map-mask = <0xffffffff 0xffffffc0>;
+		gpio-map-pass-thru = <0 0x3f>;
+		gpio-map = <WISBLOCK_SENSOR_SPI_CS 0 &wisblock_io WISBLOCK_IO_SPI_CS 0>,
+			   <WISBLOCK_SENSOR_SPI_CLK 0 &wisblock_io WISBLOCK_IO_SPI_CLK 0>,
+			   <WISBLOCK_SENSOR_SPI_MISO 0 &wisblock_io WISBLOCK_IO_SPI_MISO 0>,
+			   <WISBLOCK_SENSOR_SPI_MOSI 0 &wisblock_io WISBLOCK_IO_SPI_MOSI 0>,
+			   <WISBLOCK_SENSOR_I2C_SCL 0 &wisblock_io WISBLOCK_IO_I2C1_SCL 0>,
+			   <WISBLOCK_SENSOR_I2C_SDA 0 &wisblock_io WISBLOCK_IO_I2C1_SDA 0>,
+			   <WISBLOCK_SENSOR_GPIO1 0 &wisblock_io WISBLOCK_IO_IO1 0>,
+			   <WISBLOCK_SENSOR_GPIO2 0 &wisblock_io WISBLOCK_IO_IO2 0>;
+	};
+
+	wisblock_sensor_c: wisblock-sensor-c {
+		compatible = "wisblock-sensor-slot";
+		#gpio-cells = <2>;
+		gpio-map-mask = <0xffffffff 0xffffffc0>;
+		gpio-map-pass-thru = <0 0x3f>;
+		gpio-map = <WISBLOCK_SENSOR_SPI_CS 0 &wisblock_io WISBLOCK_IO_SPI_CS 0>,
+			   <WISBLOCK_SENSOR_SPI_CLK 0 &wisblock_io WISBLOCK_IO_SPI_CLK 0>,
+			   <WISBLOCK_SENSOR_SPI_MISO 0 &wisblock_io WISBLOCK_IO_SPI_MISO 0>,
+			   <WISBLOCK_SENSOR_SPI_MOSI 0 &wisblock_io WISBLOCK_IO_SPI_MOSI 0>,
+			   <WISBLOCK_SENSOR_I2C_SCL 0 &wisblock_io WISBLOCK_IO_I2C1_SCL 0>,
+			   <WISBLOCK_SENSOR_I2C_SDA 0 &wisblock_io WISBLOCK_IO_I2C1_SDA 0>,
+			   <WISBLOCK_SENSOR_GPIO1 0 &wisblock_io WISBLOCK_IO_IO4 0>,
+			   <WISBLOCK_SENSOR_GPIO2 0 &wisblock_io WISBLOCK_IO_IO3 0>;
+	};
+
+	wisblock_sensor_d: wisblock-sensor-d {
+		compatible = "wisblock-sensor-slot";
+		#gpio-cells = <2>;
+		gpio-map-mask = <0xffffffff 0xffffffc0>;
+		gpio-map-pass-thru = <0 0x3f>;
+		gpio-map = <WISBLOCK_SENSOR_TXD 0 &wisblock_io WISBLOCK_IO_TXD1 0>,
+			   <WISBLOCK_SENSOR_SPI_CS 0 &wisblock_io WISBLOCK_IO_SPI_CS 0>,
+			   <WISBLOCK_SENSOR_SPI_CLK 0 &wisblock_io WISBLOCK_IO_SPI_CLK 0>,
+			   <WISBLOCK_SENSOR_SPI_MISO 0 &wisblock_io WISBLOCK_IO_SPI_MISO 0>,
+			   <WISBLOCK_SENSOR_SPI_MOSI 0 &wisblock_io WISBLOCK_IO_SPI_MOSI 0>,
+			   <WISBLOCK_SENSOR_I2C_SCL 0 &wisblock_io WISBLOCK_IO_I2C1_SCL 0>,
+			   <WISBLOCK_SENSOR_I2C_SDA 0 &wisblock_io WISBLOCK_IO_I2C1_SDA 0>,
+			   <WISBLOCK_SENSOR_GPIO1 0 &wisblock_io WISBLOCK_IO_IO6 0>,
+			   <WISBLOCK_SENSOR_GPIO2 0 &wisblock_io WISBLOCK_IO_IO5 0>,
+			   <WISBLOCK_SENSOR_RXD 0 &wisblock_io WISBLOCK_IO_RXD1 0>;
 	};
 
 	wisblock_3v3_s: wisblock-3v3-s {

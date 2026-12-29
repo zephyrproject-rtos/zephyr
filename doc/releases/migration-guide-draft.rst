@@ -125,6 +125,12 @@ Boards
      configdefault BUILD_WITH_TFM
              default y if BOARD_MY_BOARD_NRF9160_NS
 
+* The WisBlock Sensor Slot nodes moved out of :file:`dts/common/wisblock/` into the Base Board
+  shield that provides them, because both the number of Slots and the lines each Slot reaches are
+  properties of the Base Board. Out-of-tree Base Boards that included
+  :file:`wisblock/wisblock_sensor_<slot>.dtsi` must declare their own ``wisblock_sensor_<slot>``
+  nodes, following :file:`boards/shields/rakwireless_rak19007/rakwireless_rak19007.overlay`.
+
 * :zephyr:board:`stm32_min_dev` now declares two SoCs, so the SoC qualifier is
   mandatory. Applications and test configurations that used ``stm32_min_dev``,
   ``stm32_min_dev@blue`` or ``stm32_min_dev@black`` must use
