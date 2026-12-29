@@ -1295,6 +1295,90 @@ ZTEST(ptp_port_events, test_management_response_fills_port_tlv)
 		     "management TLV should extend response length");
 }
 
+/* Send the response to a GET of a data set and return the TLV data, in host byte order: the fake
+ * ptp_msg_pre_send() does not convert it.
+ */
+static const void *get_data_set(struct ptp_port *port, enum ptp_mgmt_id id, size_t data_len)
+{
+	const struct ptp_tlv_mgmt *resp_tlv =
+		(const struct ptp_tlv_mgmt *)last_tx_msg.management.suffix;
+	struct ptp_tlv_mgmt tlv = {.id = id};
+	struct ptp_msg req;
+
+	memset(&req, 0, sizeof(req));
+	req.management.action = PTP_MGMT_GET;
+
+	zassert_ok(ptp_port_management_resp(port, &req, &tlv), "response should be sent");
+	zassert_equal(resp_tlv->type, PTP_TLV_TYPE_MANAGEMENT, "unexpected TLV type");
+	zassert_equal(resp_tlv->id, id, "unexpected management ID");
+	zassert_equal(resp_tlv->length, sizeof(resp_tlv->id) + data_len, "unexpected TLV length");
+
+	return resp_tlv->data;
+}
+
+ZTEST(ptp_port_events, test_management_response_current_data_set)
+{
+	const struct ptp_tlv_current_ds *data;
+	struct ptp_port port;
+
+	init_port(&port, PTP_PS_TIME_RECEIVER);
+	fake_current_ds.steps_rm = 0x1234;
+	fake_current_ds.offset_from_tt = -0x0102030405060708LL;
+	fake_current_ds.mean_delay = 0x1112131415161718LL;
+
+	data = get_data_set(&port, PTP_MGMT_CURRENT_DATA_SET, sizeof(*data));
+
+	zassert_equal(data->steps_rm, 0x1234, "wrong stepsRemoved");
+	zassert_equal(data->offset_from_tt, -0x0102030405060708LL, "wrong offsetFromTT");
+	zassert_equal(data->mean_delay, 0x1112131415161718LL, "wrong meanDelay");
+}
+
+ZTEST(ptp_port_events, test_management_response_time_properties_data_set)
+{
+	const struct ptp_tlv_time_prop_ds *data;
+	struct ptp_port port;
+
+	init_port(&port, PTP_PS_TIME_RECEIVER);
+	fake_time_prop_ds.current_utc_offset = -37;
+	fake_time_prop_ds.flags = 0x3C;
+	fake_time_prop_ds.time_src = 0x20;
+
+	data = get_data_set(&port, PTP_MGMT_TIME_PROPERTIES_DATA_SET, sizeof(*data));
+
+	zassert_equal(data->current_utc_offset, -37, "wrong currentUtcOffset");
+	zassert_equal(data->flags, 0x3C, "wrong flags");
+	zassert_equal(data->time_src, 0x20, "wrong timeSource");
+}
+
+ZTEST(ptp_port_events, test_management_response_port_data_set)
+{
+	const struct ptp_tlv_port_ds *data;
+	struct ptp_port port;
+
+	init_port(&port, PTP_PS_LISTENING);
+	port.port_ds.log_min_delay_req_interval = -1;
+	port.port_ds.mean_link_delay = 0x1112131415161718LL;
+	port.port_ds.log_announce_interval = 1;
+	port.port_ds.announce_receipt_timeout = 3;
+	port.port_ds.log_sync_interval = -2;
+	port.port_ds.delay_mechanism = PTP_DM_P2P;
+	port.port_ds.log_min_pdelay_req_interval = -3;
+	port.port_ds.version = 0x12;
+
+	data = get_data_set(&port, PTP_MGMT_PORT_DATA_SET, sizeof(*data));
+
+	zassert_mem_equal(&data->id, &port.port_ds.id, sizeof(data->id), "wrong portIdentity");
+	zassert_equal(data->state, 4, "wrong portState");
+	zassert_equal(data->log_min_delay_req_interval, -1, "wrong logMinDelayReqInterval");
+	zassert_equal(data->mean_link_delay, 0x1112131415161718LL, "wrong meanLinkDelay");
+	zassert_equal(data->log_announce_interval, 1, "wrong logAnnounceInterval");
+	zassert_equal(data->announce_receipt_timeout, 3, "wrong announceReceiptTimeout");
+	zassert_equal(data->log_sync_interval, -2, "wrong logSyncInterval");
+	zassert_equal(data->delay_mechanism, PTP_DM_P2P, "wrong delayMechanism");
+	zassert_equal(data->log_min_pdelay_req_interval, -3, "wrong logMinPdelayReqInterval");
+	zassert_equal(data->version, 0x12, "wrong versionNumber");
+}
+
 ZTEST(ptp_port_events, test_management_set_rejects_delay_mechanism_and_sets_pdelay_interval)
 {
 	uint8_t storage[sizeof(struct ptp_tlv_mgmt) + 2] = {0};

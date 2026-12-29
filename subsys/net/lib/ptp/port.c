@@ -1515,7 +1515,9 @@ static int port_management_resp_tlv_fill(struct ptp_port *port,
 	int length = 0;
 	struct ptp_tlv_mgmt *mgmt;
 	struct ptp_tlv_default_ds *tlv_dds;
+	struct ptp_tlv_current_ds *tlv_cds;
 	struct ptp_tlv_parent_ds *tlv_pds;
+	struct ptp_tlv_port_ds *tlv_port_ds;
 	const struct ptp_parent_ds *pds = ptp_clock_parent_ds();
 	const struct ptp_current_ds *cds = ptp_clock_current_ds();
 	const struct ptp_default_ds *dds = ptp_clock_default_ds();
@@ -1545,8 +1547,12 @@ static int port_management_resp_tlv_fill(struct ptp_port *port,
 		memcpy(&tlv_dds->clk_quality, &dds->clk_quality, sizeof(tlv_dds->clk_quality));
 		break;
 	case PTP_MGMT_CURRENT_DATA_SET:
+		tlv_cds = (struct ptp_tlv_current_ds *)mgmt->data;
+
 		length = sizeof(struct ptp_tlv_current_ds);
-		memcpy(mgmt->data, cds, sizeof(struct ptp_tlv_current_ds));
+		tlv_cds->steps_rm = cds->steps_rm;
+		tlv_cds->offset_from_tt = cds->offset_from_tt;
+		tlv_cds->mean_delay = cds->mean_delay;
 		break;
 	case PTP_MGMT_PARENT_DATA_SET:
 		tlv_pds = (struct ptp_tlv_parent_ds *)mgmt->data;
@@ -1571,8 +1577,20 @@ static int port_management_resp_tlv_fill(struct ptp_port *port,
 		memcpy(mgmt->data, tpds, sizeof(struct ptp_tlv_time_prop_ds));
 		break;
 	case PTP_MGMT_PORT_DATA_SET:
+		tlv_port_ds = (struct ptp_tlv_port_ds *)mgmt->data;
+
 		length = sizeof(struct ptp_tlv_port_ds);
-		memcpy(mgmt->data, &port->port_ds, sizeof(struct ptp_tlv_port_ds));
+		tlv_port_ds->id = port->port_ds.id;
+		tlv_port_ds->state = port->port_ds.state;
+		tlv_port_ds->log_min_delay_req_interval = port->port_ds.log_min_delay_req_interval;
+		tlv_port_ds->mean_link_delay = port->port_ds.mean_link_delay;
+		tlv_port_ds->log_announce_interval = port->port_ds.log_announce_interval;
+		tlv_port_ds->announce_receipt_timeout = port->port_ds.announce_receipt_timeout;
+		tlv_port_ds->log_sync_interval = port->port_ds.log_sync_interval;
+		tlv_port_ds->delay_mechanism = port->port_ds.delay_mechanism;
+		tlv_port_ds->log_min_pdelay_req_interval =
+			port->port_ds.log_min_pdelay_req_interval;
+		tlv_port_ds->version = port->port_ds.version;
 		break;
 	case PTP_MGMT_PRIORITY1:
 		length = sizeof(dds->priority1);
