@@ -1,0 +1,16 @@
+# Copyright (c) 2026 Amlogic, Inc. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+config AMLOGIC_PADCTRL_COMMON
+	bool
+	help
+	  Shared Amlogic PADCTRL register access and bank layout, selected by
+	  the Amlogic pin controller driver. Not user selectable.
+
+if AMLOGIC_PADCTRL_COMMON
+
+module = AMLOGIC_PADCTRL
+module-str = amlogic_padctrl
+source "subsys/logging/Kconfig.template.log_config"
+
+endif # AMLOGIC_PADCTRL_COMMON

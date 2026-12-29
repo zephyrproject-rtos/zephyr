@@ -1,0 +1,11 @@
+# Copyright (c) 2026 Amlogic, Inc. All rights reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+family:
+  - name: amlogic
+    series:
+      - name: a1
+        socs:
+          - name: a1_aarch64
+          - name: a1_aarch32

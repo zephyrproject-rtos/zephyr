@@ -1,0 +1,9 @@
+# Copyright (c) 2026 Amlogic, Inc. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Shared PADCTRL helper. It is sourced unconditionally because the helper is
+# also built by driver-only tests on native_sim, which do not select the
+# Amlogic SoC family. Source per-series Kconfig files under an
+# "if SOC_FAMILY_AMLOGIC" guard when Amlogic SoC series are added.
+
+rsource "common/Kconfig"
