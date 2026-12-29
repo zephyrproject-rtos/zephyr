@@ -1393,6 +1393,18 @@ Wi-Fi
   keep their firmware address configuration. Disable the option when the application manages
   address configuration itself.
 
+* The ``CONFIG_RTK_WIFI_STA_AUTO_DHCPV4`` option has been removed. Use the common
+  :kconfig:option:`CONFIG_WIFI_STA_AUTO_DHCPV4` option to enable automatic DHCPv4 startup.
+
+* ``NET_EVENT_WIFI_CONNECT_RESULT`` now reports the Wi-Fi connection result before DHCPv4 has
+  acquired an address on ESP32 and Ameba. Applications that use an IPv4 address after this event
+  must also wait for ``NET_EVENT_IPV4_DHCP_BOUND`` or an IPv4 address notification.
+
+* Without the supplicant, AIROC now waits up to
+  :kconfig:option:`CONFIG_NET_DHCPV4_INITIAL_DELAY_MAX` seconds before the first DHCPv4
+  DISCOVER after a connection. Reconnects of an active client still send the INIT-REBOOT request
+  at once.
+
 .. zephyr-keep-sorted-stop
 
 Bluetooth
