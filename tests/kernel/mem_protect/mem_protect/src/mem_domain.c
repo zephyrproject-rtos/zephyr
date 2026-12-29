@@ -534,7 +534,7 @@ ZTEST(mem_protect_domain, test_mem_part_overlap)
  *
  * Test steps:
  * - Build a partition whose attribute allows both write and execute.
- * - Try to add it to a freshly initialized, empty domain.
+ * - Try to add it to the test domain.
  * - Try to initialize another domain containing it.
  *
  * Expected result:
@@ -567,25 +567,15 @@ ZTEST(mem_protect_domain, test_mem_part_wx_rejected)
 
 	set_fault_valid(false);
 
-	/* Use an empty domain: test_domain is already at the partition limit
-	 * and would reject any partition with -ENOSPC.
+	/* Partitions are validated before the free slot check and before any
+	 * architecture-specific initialization, so neither call needs a free
+	 * partition slot or allocates arch state such as x86 page tables.
 	 */
-	zassert_equal(k_mem_domain_init(&wx_domain, 0, NULL), 0,
-		      "failed to initialize an empty domain");
-
-	zassert_equal(k_mem_domain_add_partition(&wx_domain, &wx_part), -EINVAL,
+	zassert_equal(k_mem_domain_add_partition(&test_domain, &wx_part), -EINVAL,
 		      "writable and executable partition was accepted");
 
 	zassert_equal(k_mem_domain_init(&wx_domain, ARRAY_SIZE(wx_parts), wx_parts), -EINVAL,
 		      "domain init accepted a writable and executable partition");
-
-	if (IS_ENABLED(CONFIG_ARCH_MEM_DOMAIN_SUPPORTS_DEINIT)) {
-		/* Release the architecture state the successful empty
-		 * initialization allocated for the scratch domain.
-		 */
-		zassert_ok(k_mem_domain_deinit(&wx_domain),
-			   "failed to release the scratch domain");
-	}
 #else
 	ztest_test_skip();
 #endif
