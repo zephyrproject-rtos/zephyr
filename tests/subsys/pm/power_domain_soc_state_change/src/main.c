@@ -375,6 +375,34 @@ ZTEST(power_domain_soc_state_change_1cpu, test_rollback_recovery_skips_released_
 	zassert_equal(child_state(children[0]), PM_DEVICE_STATE_SUSPENDED);
 }
 
+#ifdef CONFIG_PM_DEVICE_POWER_DOMAIN_DYNAMIC
+ZTEST(power_domain_soc_state_change_1cpu, test_rollback_recovery_ends_at_detach)
+{
+	struct child_data *detached = activate_child(children[0]);
+	struct child_data *rejecting = activate_child(children[2]);
+
+	detached->resume_error = -EIO;
+	rejecting->suspend_error = -EBUSY;
+	attempt_state(PM_STATE_STANDBY);
+
+	check_veto();
+	zassert_equal(detached->resume_count, 1);
+	zassert_equal(child_state(children[0]), PM_DEVICE_STATE_SUSPENDED);
+
+	zassert_ok(pm_device_power_domain_remove(children[0], TEST_DOMAIN));
+	zassert_ok(pm_device_power_domain_add(children[0], TEST_DOMAIN));
+
+	detached->resume_error = 0;
+	rejecting->suspend_error = 0;
+	attempt_state(PM_STATE_STANDBY);
+
+	zassert_equal(state_entries, 1);
+	zassert_equal(detached->turn_off_count, 1);
+	zassert_equal(detached->resume_count, 1, "reattached child inherited a failed rollback");
+	zassert_equal(child_state(children[0]), PM_DEVICE_STATE_SUSPENDED);
+}
+#endif
+
 ZTEST(power_domain_soc_state_change_1cpu, test_turn_on_failure_leaves_child_suspended)
 {
 	struct child_data *data = activate_child(children[0]);

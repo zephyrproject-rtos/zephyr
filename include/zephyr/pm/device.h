@@ -68,6 +68,7 @@ enum pm_device_flag {
 	 * The provider retries only on a later domain resume, not another rollback.
 	 * It clears this flag after recovery or when it observes an active child or a zero
 	 * runtime PM usage count. Runtime PM does not access this flag.
+	 * The PM core clears it on a domain change without resuming the child.
 	 */
 	PM_DEVICE_FLAG_PD_RESUME_PENDING,
 };

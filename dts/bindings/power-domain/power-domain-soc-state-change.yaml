@@ -22,6 +22,7 @@ properties:
       suspend, the domain resumes only the children suspended in that attempt.
       A child whose rollback failed remains suspended. On a later domain resume,
       the domain retries the child's resume if it still needs to be active.
+      Detaching a child ends the domain's responsibility for that recovery.
 
   "#power-domain-cells":
     const: 0
