@@ -21,6 +21,7 @@
 
 	zephyr,user {
 		ph = <&test_gpio_1>;
+		gpio-path = &test_gpio_1;
 		string = "foo";
 	};
 
