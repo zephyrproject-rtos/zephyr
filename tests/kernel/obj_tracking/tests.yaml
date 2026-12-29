@@ -1,3 +1,6 @@
+common:
+  extra_configs:
+    - arch:posix:CONFIG_ARCH_POSIX_UPDATE_STACK_INFO=y
 tests:
   kernel.objects.tracking:
     tags: kernel

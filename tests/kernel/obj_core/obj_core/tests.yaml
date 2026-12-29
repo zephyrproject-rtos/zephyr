@@ -5,6 +5,8 @@ tests:
       - qemu_x86
     platform_exclude:
       - qemu_x86_tiny
+    extra_configs:
+      - arch:posix:CONFIG_ARCH_POSIX_UPDATE_STACK_INFO=y
   kernel.obj_core.userspace:
     tags: kernel
     filter: CONFIG_ARCH_HAS_USERSPACE
