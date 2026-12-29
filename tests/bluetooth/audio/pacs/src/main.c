@@ -423,6 +423,58 @@ static ZTEST(pacs_test_suite, test_pacs_unregister_cb_inval_not_registered)
 	zassert_equal(err, -ENOENT, "Unexpected return value %d", err);
 }
 
+static ZTEST(pacs_test_suite, test_pacs_contexts_unregistered)
+{
+	const struct bt_pacs_register_param param = PACS_REGISTER_PARAM(true, true, true, true);
+	const enum bt_audio_dir dir =
+		IS_ENABLED(CONFIG_BT_PAC_SNK) ? BT_AUDIO_DIR_SINK : BT_AUDIO_DIR_SOURCE;
+
+	zassert_ok(bt_pacs_register(&param));
+	zassert_ok(bt_pacs_set_available_contexts(dir, BT_AUDIO_CONTEXT_TYPE_UNSPECIFIED));
+	zassert_ok(bt_pacs_unregister());
+
+	zassert_equal(bt_pacs_get_available_contexts(dir), BT_AUDIO_CONTEXT_TYPE_NONE);
+	zassert_equal(bt_pacs_set_available_contexts(dir, BT_AUDIO_CONTEXT_TYPE_NONE), -EINVAL);
+	zassert_equal(bt_pacs_set_supported_contexts(dir, BT_AUDIO_CONTEXT_TYPE_MEDIA), -EINVAL);
+
+	zassert_ok(bt_pacs_register(&param));
+	zassert_equal(bt_pacs_get_available_contexts(dir), BT_AUDIO_CONTEXT_TYPE_UNSPECIFIED);
+}
+
+static ZTEST(pacs_test_suite, test_pacs_cap_unregistered)
+{
+	const struct bt_pacs_register_param param = PACS_REGISTER_PARAM(true, true, true, true);
+	const enum bt_audio_dir dir =
+		IS_ENABLED(CONFIG_BT_PAC_SNK) ? BT_AUDIO_DIR_SINK : BT_AUDIO_DIR_SOURCE;
+	static const struct bt_audio_codec_cap codec_cap;
+	static struct bt_pacs_cap cap = {.codec_cap = &codec_cap};
+
+	zassert_ok(bt_pacs_register(&param));
+	zassert_ok(bt_pacs_cap_register(dir, &cap));
+	zassert_ok(bt_pacs_unregister());
+
+	zassert_equal(bt_pacs_cap_unregister(dir, &cap), -EINVAL);
+
+	zassert_ok(bt_pacs_register(&param));
+	zassert_ok(bt_pacs_cap_unregister(dir, &cap));
+}
+
+static ZTEST(pacs_test_suite, test_pacs_set_location_inval)
+{
+	const struct bt_pacs_register_param param = PACS_REGISTER_PARAM(true, false, true, false);
+	const enum bt_audio_location loc = BT_AUDIO_LOCATION_FRONT_LEFT;
+	const int snk_err = IS_ENABLED(CONFIG_BT_PAC_SNK_LOC) ? -ENOENT : -EINVAL;
+	const int src_err = IS_ENABLED(CONFIG_BT_PAC_SRC_LOC) ? -ENOENT : -EINVAL;
+
+	zassert_equal(bt_pacs_set_location((enum bt_audio_dir)0, loc), -EINVAL);
+	zassert_equal(bt_pacs_set_location(BT_AUDIO_DIR_SINK, loc), snk_err);
+	zassert_equal(bt_pacs_set_location(BT_AUDIO_DIR_SOURCE, loc), src_err);
+
+	zassert_ok(bt_pacs_register(&param));
+	zassert_equal(bt_pacs_set_location(BT_AUDIO_DIR_SINK, loc), snk_err);
+	zassert_equal(bt_pacs_set_location(BT_AUDIO_DIR_SOURCE, loc), src_err);
+}
+
 static ZTEST(pacs_test_suite, test_pacs_get_location_inval)
 {
 	enum bt_audio_location location;
@@ -462,6 +514,12 @@ static void test_get_location(enum bt_audio_dir dir)
 	zassert_equal(err, 0, "Unexpected return value %d", err);
 	zassert_equal(location, BT_AUDIO_LOCATION_FRONT_RIGHT, "Unexpected location 0x%08x",
 		      location);
+
+	zassert_ok(bt_pacs_unregister());
+	zassert_equal(bt_pacs_set_location(dir, BT_AUDIO_LOCATION_FRONT_LEFT), -ENOENT);
+	zassert_ok(bt_pacs_register(&pacs_param));
+	zassert_ok(bt_pacs_get_location(dir, &location));
+	zassert_equal(location, BT_AUDIO_LOCATION_FRONT_RIGHT);
 
 	zassert_equal(mock_pacs_location_cb_fake.call_count, 0);
 }
