@@ -77,11 +77,11 @@ osMemoryPoolId_t osMemoryPoolNew(uint32_t block_count, uint32_t block_size,
 
 	int rc = k_mem_slab_init(&mslab->z_mslab, mslab->pool, block_size, block_count);
 	if (rc != 0) {
-		if (mslab->is_cb_dynamic_allocation) {
-			k_mem_slab_free(&cv2_mem_slab, (void *)mslab);
-		}
 		if (attr->mp_mem == NULL) {
 			k_free(mslab->pool);
+		}
+		if (mslab->is_cb_dynamic_allocation) {
+			k_mem_slab_free(&cv2_mem_slab, (void *)mslab);
 		}
 		return NULL;
 	}
