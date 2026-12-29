@@ -13,6 +13,7 @@
 		enable-gpios = <&mikrobus_header MIKROBUS_CS GPIO_ACTIVE_HIGH>;
 		min-bitrate = <2400>;
 		max-bitrate = <20000>;
+		startup-delay-us = <165>;
 		#phy-cells = <0>;
 	};
 };
