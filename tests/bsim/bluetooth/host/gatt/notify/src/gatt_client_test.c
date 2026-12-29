@@ -447,9 +447,37 @@ static void setup(void)
 	printk("EATT connected\n");
 }
 
+static void mtu_exchange_cb(struct bt_conn *conn, uint8_t err,
+			    struct bt_gatt_exchange_params *params)
+{
+	ARG_UNUSED(conn);
+	ARG_UNUSED(params);
+
+	TEST_ASSERT(err == 0U, "MTU exchange failed (err 0x%02x)", err);
+
+	SET_FLAG(flag_mtu_exchanged);
+}
+
+static void exchange_mtu(void)
+{
+	static struct bt_gatt_exchange_params exchange_params = {
+		.func = mtu_exchange_cb,
+	};
+	int err;
+
+	UNSET_FLAG(flag_mtu_exchanged);
+	err = bt_gatt_exchange_mtu(g_conn, &exchange_params);
+	if (err != 0) {
+		TEST_FAIL("MTU exchange failed (err %d)", err);
+	}
+
+	WAIT_FOR_FLAG(flag_mtu_exchanged);
+}
+
 static void test_main_none(void)
 {
 	setup();
+	exchange_mtu();
 
 	gatt_discover(BT_ATT_CHAN_OPT_NONE);
 	gatt_subscribe_short(BT_ATT_CHAN_OPT_NONE);
@@ -475,6 +503,7 @@ static void test_main_none(void)
 static void test_main_unenhanced(void)
 {
 	setup();
+	exchange_mtu();
 
 	gatt_discover(BT_ATT_CHAN_OPT_UNENHANCED_ONLY);
 	gatt_subscribe_short(BT_ATT_CHAN_OPT_UNENHANCED_ONLY);
@@ -501,6 +530,7 @@ static void test_main_unenhanced(void)
 static void test_main_enhanced(void)
 {
 	setup();
+	exchange_mtu();
 
 	gatt_discover(BT_ATT_CHAN_OPT_ENHANCED_ONLY);
 	gatt_subscribe_short(BT_ATT_CHAN_OPT_ENHANCED_ONLY);
@@ -527,6 +557,7 @@ static void test_main_enhanced(void)
 static void test_main_mixed(void)
 {
 	setup();
+	exchange_mtu();
 
 	gatt_discover(BT_ATT_CHAN_OPT_ENHANCED_ONLY);
 	gatt_subscribe_short(BT_ATT_CHAN_OPT_ENHANCED_ONLY);
@@ -784,17 +815,6 @@ static void test_main_broadcast(void)
 
 static atomic_t num_broadcast_long;
 static atomic_t num_broadcast_short;
-
-static void mtu_exchange_cb(struct bt_conn *conn, uint8_t err,
-			    struct bt_gatt_exchange_params *params)
-{
-	ARG_UNUSED(conn);
-	ARG_UNUSED(params);
-
-	TEST_ASSERT(err == 0U, "MTU exchange failed (err 0x%02x)", err);
-
-	SET_FLAG(flag_mtu_exchanged);
-}
 
 static uint8_t broadcast_mtu_notify_cb(struct bt_conn *conn,
 				       struct bt_gatt_subscribe_params *params, const void *data,

@@ -331,15 +331,14 @@ static void test_mtu(void)
 
 	/* With this configuration the EATT bearers have a smaller ATT_MTU than
 	 * the UATT bearer, so a notification that fills the UATT ATT_MTU fits
-	 * no bearer it is restricted to. It is accepted as the UATT bearer is
-	 * large enough (#119817), and must not hold up the notification after
-	 * it.
+	 * no bearer it is restricted to and must be rejected with -ENOMEM.
 	 */
 	params.len = bt_gatt_get_uatt_mtu(g_conn) - 3U;
 	TEST_ASSERT(params.len <= sizeof(data), "UATT MTU too large");
 	err = bt_gatt_notify_cb(g_conn, &params);
-	if (err != 0) {
-		TEST_FAIL("Notification of %u octets failed (err %d)", params.len, err);
+	if (err != -ENOMEM) {
+		TEST_FAIL("Oversized notification of %u octets expected -ENOMEM, got %d",
+			  params.len, err);
 	}
 
 	params.len = 1U;
@@ -365,8 +364,8 @@ static void small_indicated(struct bt_conn *conn, struct bt_gatt_indicate_params
 }
 
 /* Indicate a value whose PDU fills @p mtu, which no bearer that @p chan_opt
- * allows can carry, and then a one-octet value, which must not wait for the
- * first one.
+ * allows can carry, verifying that it is rejected and that a subsequent
+ * one-octet indication succeeds.
  */
 static void indicate_beyond_mtu(enum bt_att_chan_opt chan_opt, uint16_t mtu)
 {
@@ -382,8 +381,9 @@ static void indicate_beyond_mtu(enum bt_att_chan_opt chan_opt, uint16_t mtu)
 	TEST_ASSERT(large.len <= sizeof(data), "ATT_MTU too large");
 
 	err = bt_gatt_indicate(g_conn, &large);
-	if (err != 0) {
-		TEST_FAIL("Indication of %u octets failed (err %d)", large.len, err);
+	if (err != -ENOMEM) {
+		TEST_FAIL("Oversized indication of %u octets expected -ENOMEM, got %d",
+			  large.len, err);
 	}
 
 	small.attr = &g_svc.attrs[1];
@@ -418,8 +418,7 @@ static void test_uatt_ind_mtu(void)
 
 	/* Without an ATT_MTU exchange the UATT bearer keeps the default ATT_MTU,
 	 * which is smaller than that of the EATT bearers. An indication
-	 * restricted to UATT that fills the EATT ATT_MTU is accepted all the
-	 * same.
+	 * restricted to UATT that fills the EATT ATT_MTU must be rejected.
 	 */
 	TEST_ASSERT(bt_gatt_get_uatt_mtu(g_conn) < bt_gatt_get_mtu(g_conn),
 		    "UATT MTU not smaller than EATT MTU");

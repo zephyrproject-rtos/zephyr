@@ -3135,7 +3135,7 @@ static int gatt_notify_mult(struct bt_conn *conn, uint16_t handle,
 	 */
 	if (*buf && ((net_buf_tailroom(*buf) < sizeof(struct bt_att_notify_mult) + params->len) ||
 	    ((*buf)->len + sizeof(struct bt_att_notify_mult) + params->len >
-	     bt_att_get_mtu(conn)) ||
+	     bt_att_get_chan_mtu(conn, BT_ATT_CHAN_OPT(params))) ||
 	    !bt_att_tx_meta_data_match(*buf, params->func, params->user_data,
 				       BT_ATT_CHAN_OPT(params)))) {
 		ret = gatt_notify_mult_send(conn, *buf);
@@ -3162,7 +3162,8 @@ static int gatt_notify_mult(struct bt_conn *conn, uint16_t handle,
 
 	/* The allocation can block, so the host lock is not held across it */
 	new_buf = bt_att_create_pdu(conn, BT_ATT_OP_NOTIFY_MULT,
-				    sizeof(struct bt_att_notify_mult) + params->len);
+				    sizeof(struct bt_att_notify_mult) + params->len,
+				    BT_ATT_CHAN_OPT(params));
 	if (new_buf == NULL) {
 		return -ENOMEM;
 	}
@@ -3273,7 +3274,8 @@ static int gatt_notify(struct bt_conn *conn, uint16_t handle,
 #endif /* CONFIG_BT_GATT_NOTIFY_MULTIPLE */
 
 	buf = bt_att_create_pdu(conn, BT_ATT_OP_NOTIFY,
-				sizeof(*nfy) + params->len);
+				sizeof(*nfy) + params->len,
+				BT_ATT_CHAN_OPT(params));
 	if (!buf) {
 		LOG_DBG("No buffer available to send notification");
 		return -ENOMEM;
@@ -3383,7 +3385,7 @@ static int gatt_req_send_revalidated(struct bt_conn *conn, bt_att_func_t func, v
 		return -ENOMEM;
 	}
 
-	buf = bt_att_create_pdu(conn, op, len);
+	buf = bt_att_create_pdu(conn, op, len, chan_opt);
 	if (!buf) {
 		bt_att_req_free(req);
 		return -ENOMEM;
@@ -3476,7 +3478,8 @@ static int gatt_indicate(struct bt_conn *conn, uint16_t handle,
 		return -ENOMEM;
 	}
 
-	buf = bt_att_create_pdu(conn, BT_ATT_OP_INDICATE, len);
+	buf = bt_att_create_pdu(conn, BT_ATT_OP_INDICATE, len,
+				BT_ATT_CHAN_OPT(params));
 	if (!buf) {
 		LOG_DBG("No buffer available to send indication");
 		bt_att_req_free(req);
@@ -3772,6 +3775,11 @@ static int gatt_notify_multiple_verify_args(struct bt_conn *conn,
 		return -ENOTCONN;
 	}
 
+	if (IS_ENABLED(CONFIG_BT_EATT) &&
+	    !bt_att_chan_opt_valid(conn, BT_ATT_CHAN_OPT(params))) {
+		return -EINVAL;
+	}
+
 #if defined(CONFIG_BT_GATT_ENFORCE_CHANGE_UNAWARE)
 	/* BLUETOOTH CORE SPECIFICATION Version 5.3
 	 * Vol 3, Part G 2.5.3 (page 1479):
@@ -3826,11 +3834,12 @@ static int gatt_notify_multiple_verify_params(struct bt_conn *conn,
 			return -EPERM;
 		}
 
-		/* The current implementation requires the same callbacks and
-		 * user_data.
+		/* The current implementation requires the same callbacks,
+		 * user_data, and channel options.
 		 */
 		if ((params[0].func != params[i].func) ||
-		    (params[0].user_data != params[i].user_data)) {
+		    (params[0].user_data != params[i].user_data) ||
+		    (BT_ATT_CHAN_OPT(&params[0]) != BT_ATT_CHAN_OPT(&params[i]))) {
 			return -EINVAL;
 		}
 
@@ -3854,7 +3863,8 @@ static int gatt_notify_multiple_verify_params(struct bt_conn *conn,
 	}
 
 	/* Check there is a bearer with a high enough MTU. */
-	if (bt_att_get_mtu(conn) < (sizeof(struct bt_att_hdr) + *total_len)) {
+	if (bt_att_get_chan_mtu(conn, BT_ATT_CHAN_OPT(params)) <
+	    (sizeof(struct bt_att_hdr) + *total_len)) {
 		return -ERANGE;
 	}
 
@@ -3889,7 +3899,8 @@ int bt_gatt_notify_multiple(struct bt_conn *conn,
 	gatt_notify_flush(conn);
 
 	/* Build the PDU */
-	buf = bt_att_create_pdu(conn, BT_ATT_OP_NOTIFY_MULT, total_len);
+	buf = bt_att_create_pdu(conn, BT_ATT_OP_NOTIFY_MULT, total_len,
+				BT_ATT_CHAN_OPT(params));
 	if (!buf) {
 		return -ENOMEM;
 	}
@@ -6253,7 +6264,8 @@ int bt_gatt_write_without_response_cb(struct bt_conn *conn, uint16_t handle,
 		return -ENOTSUP;
 	}
 
-	buf = bt_att_create_pdu(conn, BT_ATT_OP_WRITE_CMD, sizeof(*cmd) + length);
+	buf = bt_att_create_pdu(conn, BT_ATT_OP_WRITE_CMD, sizeof(*cmd) + length,
+				BT_ATT_CHAN_OPT_NONE);
 	if (!buf) {
 		return -ENOMEM;
 	}
@@ -6418,12 +6430,12 @@ static int gatt_prepare_write(struct bt_conn *conn,
 			      struct bt_gatt_write_params *params)
 {
 	uint16_t len, req_len;
-	uint16_t mtu = bt_att_get_mtu(conn);
+	uint16_t mtu = bt_att_get_chan_mtu(conn, BT_ATT_CHAN_OPT(params));
 
 	req_len = sizeof(struct bt_att_prepare_write_req);
 
 	/** MTU size is bigger than the ATT_PREPARE_WRITE_REQ header (5 bytes),
-	 * unless there's no connection.
+	 * unless there's no matching bearer.
 	 */
 	if (mtu == 0) {
 		return -ENOTCONN;
@@ -6459,6 +6471,7 @@ static int gatt_write_encode(struct net_buf *buf, size_t len, void *user_data)
 
 int bt_gatt_write(struct bt_conn *conn, struct bt_gatt_write_params *params)
 {
+	uint16_t mtu;
 	size_t len;
 
 	__ASSERT(conn, "invalid parameters\n");
@@ -6469,10 +6482,20 @@ int bt_gatt_write(struct bt_conn *conn, struct bt_gatt_write_params *params)
 		return -ENOTCONN;
 	}
 
+	if (IS_ENABLED(CONFIG_BT_EATT) &&
+	    !bt_att_chan_opt_valid(conn, BT_ATT_CHAN_OPT(params))) {
+		return -EINVAL;
+	}
+
+	mtu = bt_att_get_chan_mtu(conn, BT_ATT_CHAN_OPT(params));
+	if (mtu == 0) {
+		return -ENOTCONN;
+	}
+
 	len = sizeof(struct bt_att_write_req) + params->length;
 
 	/* Use Prepare Write if offset is set or Long Write is required */
-	if (params->offset || len > (bt_att_get_mtu(conn) - 1)) {
+	if (params->offset || len > (mtu - 1)) {
 		return gatt_prepare_write(conn, params);
 	}
 

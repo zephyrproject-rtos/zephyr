@@ -262,7 +262,7 @@ static void hold_work_handler(struct k_work *work)
 
 	/* This runs on the system work queue, where the allocation never waits */
 	while (held_cnt < ARRAY_SIZE(held)) {
-		buf = bt_att_create_pdu(g_conn, BT_ATT_OP_NOTIFY, 0);
+		buf = bt_att_create_pdu(g_conn, BT_ATT_OP_NOTIFY, 0, BT_ATT_CHAN_OPT_NONE);
 		if (buf == NULL) {
 			break;
 		}
@@ -301,7 +301,7 @@ static void spare_work_handler(struct k_work *work)
 	struct net_buf *buf;
 
 	/* This runs on the system work queue, where the allocation never waits */
-	buf = bt_att_create_pdu(g_conn, BT_ATT_OP_NOTIFY, 0);
+	buf = bt_att_create_pdu(g_conn, BT_ATT_OP_NOTIFY, 0, BT_ATT_CHAN_OPT_NONE);
 	if (buf == NULL) {
 		TEST_FAIL("The deferred read holds an ATT buffer");
 

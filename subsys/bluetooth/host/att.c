@@ -4353,10 +4353,11 @@ static struct bt_att *att_get(struct bt_conn *conn)
 	return att_chan->att;
 }
 
-/* Find a bearer that the PDU fits in. Called with the host lock held, see
- * att_get().
+/* Find a bearer that matches @p chan_opt and fits the PDU. Called with the
+ * host lock held, see att_get().
  */
-static struct bt_att_chan *att_pdu_chan(struct bt_conn *conn, uint8_t op, size_t len)
+static struct bt_att_chan *att_pdu_chan(struct bt_conn *conn, uint8_t op, size_t len,
+					enum bt_att_chan_opt chan_opt)
 {
 	struct bt_att *att;
 	struct bt_att_chan *chan, *tmp;
@@ -4367,17 +4368,19 @@ static struct bt_att_chan *att_pdu_chan(struct bt_conn *conn, uint8_t op, size_t
 	}
 
 	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&att->chans, chan, tmp, node) {
-		if (len + sizeof(op) <= bt_att_mtu(chan)) {
+		if (att_chan_matches_chan_opt(chan, chan_opt) &&
+		    len + sizeof(op) <= bt_att_mtu(chan)) {
 			return chan;
 		}
 	}
 
-	LOG_WRN("No ATT channel for MTU %zu", len + sizeof(op));
+	LOG_WRN("No ATT channel for MTU %zu (chan_opt %d)", len + sizeof(op), chan_opt);
 
 	return NULL;
 }
 
-struct net_buf *bt_att_create_pdu(struct bt_conn *conn, uint8_t op, size_t len)
+struct net_buf *bt_att_create_pdu(struct bt_conn *conn, uint8_t op, size_t len,
+				  enum bt_att_chan_opt chan_opt)
 {
 	struct bt_att_chan *chan;
 	struct net_buf *buf;
@@ -4388,7 +4391,7 @@ struct net_buf *bt_att_create_pdu(struct bt_conn *conn, uint8_t op, size_t len)
 	 * nothing can send
 	 */
 	bt_dev_lock();
-	chan = att_pdu_chan(conn, op, len);
+	chan = att_pdu_chan(conn, op, len, chan_opt);
 	bt_dev_unlock();
 
 	if (chan == NULL) {
@@ -4404,7 +4407,7 @@ struct net_buf *bt_att_create_pdu(struct bt_conn *conn, uint8_t op, size_t len)
 	/* The bearer may have gone while the allocation waited */
 	bt_dev_lock();
 
-	chan = att_pdu_chan(conn, op, len);
+	chan = att_pdu_chan(conn, op, len, chan_opt);
 	if (chan != NULL) {
 		att_pdu_init(chan, buf, op);
 	}
@@ -5794,7 +5797,7 @@ void bt_att_init(void)
 #endif /* CONFIG_BT_ATT_BR */
 }
 
-uint16_t bt_att_get_mtu(struct bt_conn *conn)
+uint16_t bt_att_get_chan_mtu(struct bt_conn *conn, enum bt_att_chan_opt chan_opt)
 {
 	struct bt_att_chan *chan, *tmp;
 	struct bt_att *att;
@@ -5809,7 +5812,7 @@ uint16_t bt_att_get_mtu(struct bt_conn *conn)
 	}
 
 	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&att->chans, chan, tmp, node) {
-		if (bt_att_mtu(chan) > mtu) {
+		if (att_chan_matches_chan_opt(chan, chan_opt) && (bt_att_mtu(chan) > mtu)) {
 			mtu = bt_att_mtu(chan);
 		}
 	}
@@ -5817,6 +5820,11 @@ uint16_t bt_att_get_mtu(struct bt_conn *conn)
 	bt_dev_unlock();
 
 	return mtu;
+}
+
+uint16_t bt_att_get_mtu(struct bt_conn *conn)
+{
+	return bt_att_get_chan_mtu(conn, BT_ATT_CHAN_OPT_NONE);
 }
 
 uint16_t bt_att_get_uatt_mtu(struct bt_conn *conn)
@@ -6186,14 +6194,14 @@ bool bt_att_tx_meta_data_match(const struct net_buf *buf, bt_gatt_complete_func_
 
 bool bt_att_chan_opt_valid(struct bt_conn *conn, enum bt_att_chan_opt chan_opt)
 {
-	if ((chan_opt & (BT_ATT_CHAN_OPT_ENHANCED_ONLY | BT_ATT_CHAN_OPT_UNENHANCED_ONLY)) ==
-	    (BT_ATT_CHAN_OPT_ENHANCED_ONLY | BT_ATT_CHAN_OPT_UNENHANCED_ONLY)) {
-		/* Enhanced and Unenhanced are mutually exclusive */
+	if (chan_opt != BT_ATT_CHAN_OPT_NONE &&
+	    chan_opt != BT_ATT_CHAN_OPT_UNENHANCED_ONLY &&
+	    chan_opt != BT_ATT_CHAN_OPT_ENHANCED_ONLY) {
 		return false;
 	}
 
 	/* Choosing EATT requires EATT channels connected and encryption enabled */
-	if (chan_opt & BT_ATT_CHAN_OPT_ENHANCED_ONLY) {
+	if (chan_opt == BT_ATT_CHAN_OPT_ENHANCED_ONLY) {
 		return (bt_conn_get_security(conn) > BT_SECURITY_L1) &&
 		       !bt_att_fixed_chan_only(conn);
 	}

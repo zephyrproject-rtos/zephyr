@@ -251,7 +251,7 @@ static struct net_buf *att_pdu(uint8_t op, const void *data, uint16_t len)
 {
 	struct net_buf *buf;
 
-	buf = bt_att_create_pdu(g_conn, op, len);
+	buf = bt_att_create_pdu(g_conn, op, len, chan_opt);
 	if (buf == NULL) {
 		return NULL;
 	}
@@ -971,7 +971,7 @@ static int bearer_request(struct bearer_rsp *rsp, enum bt_att_chan_opt opt, uint
 		return -ENOMEM;
 	}
 
-	buf = bt_att_create_pdu(g_conn, op, len);
+	buf = bt_att_create_pdu(g_conn, op, len, opt);
 	if (buf == NULL) {
 		bt_att_req_free(req);
 

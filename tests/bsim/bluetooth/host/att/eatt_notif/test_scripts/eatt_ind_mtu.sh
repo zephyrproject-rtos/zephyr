@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # An indication restricted to EATT that exceeds the ATT_MTU of every EATT
-# bearer must not hold up the indication queued after it.
+# bearer must be rejected immediately and not hold up a subsequent indication.
 
 set -eu
 
