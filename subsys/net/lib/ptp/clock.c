@@ -129,6 +129,8 @@ struct ptp_clock {
 	uint8_t sync_servo_outlier_samples;
 	bool sync_servo_locked;
 	int8_t sync_log_interval;
+	/* True if current_ds.mean_delay is a measured value, which can be 0 ns */
+	bool mean_delay_valid;
 	/* Sync origin time of the last sample applied by the servo, 0 if none */
 	uint64_t sync_servo_last_t1;
 };
@@ -205,6 +207,7 @@ static void clock_selected_tt_update(const struct ptp_foreign_tt_clock *best, bo
 		 */
 		memset(&ptp_clk.timestamp, 0, sizeof(ptp_clk.timestamp));
 		ptp_clk.current_ds.mean_delay = 0;
+		ptp_clk.mean_delay_valid = false;
 		/* Do not keep the rate correction of the last offset of the previous
 		 * path: it makes the first delay samples of the new path wrong by half
 		 * of that rate times the time from the Sync to the Delay_Req, and with
@@ -302,6 +305,7 @@ static int clock_management_set(struct ptp_port *port,
 static void clock_update_grandmaster(void)
 {
 	memset(&ptp_clk.current_ds, 0, sizeof(struct ptp_current_ds));
+	ptp_clk.mean_delay_valid = false;
 
 	memcpy(&ptp_clk.parent_ds.port_id.clk_id,
 	       &ptp_clk.default_ds.clk_id,
@@ -884,6 +888,7 @@ static __noinline int clock_step(const struct precision_clock *precision_clk,
 	 */
 	memset(&ptp_clk.timestamp, 0, sizeof(ptp_clk.timestamp));
 	ptp_clk.current_ds.mean_delay = 0;
+	ptp_clk.mean_delay_valid = false;
 	clock_servo_reset();
 
 	LOG_WRN("Set clock time: %" PRIu64 ".%09u", (uint64_t)(target_time / NSEC_PER_SEC),
@@ -978,7 +983,7 @@ static void clock_synchronize_with_delay(uint64_t ingress, uint64_t egress,
 	ptp_clk.timestamp.t1 = egress;
 	ptp_clk.timestamp.t2 = ingress;
 
-	if (mean_delay == 0) {
+	if (!ptp_clk.mean_delay_valid) {
 		return;
 	}
 
@@ -1021,6 +1026,7 @@ void ptp_clock_synchronize_with_delay(uint64_t ingress, uint64_t egress,
 				      ptp_timeinterval mean_delay, bool ingress_ts_valid)
 {
 	ptp_clk.current_ds.mean_delay = mean_delay;
+	ptp_clk.mean_delay_valid = (mean_delay != 0);
 	clock_synchronize_with_delay(ingress, egress, mean_delay, ingress_ts_valid);
 }
 
@@ -1046,7 +1052,7 @@ void ptp_clock_delay(uint64_t egress, uint64_t ingress)
 		 * correction that is still applied stays. Measure the next sample at
 		 * the nominal rate.
 		 */
-		if (ptp_clk.current_ds.mean_delay == 0) {
+		if (!ptp_clk.mean_delay_valid) {
 			clock_servo_reset();
 		}
 		return;
@@ -1054,6 +1060,7 @@ void ptp_clock_delay(uint64_t egress, uint64_t ingress)
 
 	LOG_DBG("Delay %lldns", delay);
 	ptp_clk.current_ds.mean_delay = clock_ns_to_timeinterval(delay);
+	ptp_clk.mean_delay_valid = true;
 }
 
 int ptp_clock_pdelay(struct ptp_port *port, int64_t t1, int64_t t2, int64_t t3, int64_t t4,

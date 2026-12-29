@@ -348,6 +348,12 @@ static void clock_wakeup_before(void *fixture)
 	reset_clock_state();
 }
 
+static void set_mean_delay(int64_t delay)
+{
+	ptp_clk.current_ds.mean_delay = (ptp_timeinterval)delay << 16;
+	ptp_clk.mean_delay_valid = true;
+}
+
 ZTEST(ptp_clock_wakeup, test_clock_init_uses_configured_domain)
 {
 	zassert_not_null(ptp_clock_init(), "clock init failed");
@@ -465,7 +471,7 @@ ZTEST(ptp_clock_wakeup, test_delay_rejects_one_second_timestamp_error)
 
 	ptp_clk.timestamp.t1 = 1000 - delay;
 	ptp_clk.timestamp.t2 = 1000;
-	ptp_clk.current_ds.mean_delay = (ptp_timeinterval)delay << 16;
+	set_mean_delay(delay);
 
 	/* receiveTimestamp of the Delay_Resp one second high: sample of about +0.5 s */
 	ptp_clock_delay(dreq_tx, dreq_tx + delay + NSEC_PER_SEC);
@@ -513,7 +519,7 @@ ZTEST(ptp_clock_wakeup, test_one_second_delay_error_does_not_step_locked_clock)
 		     "a 0.5 s delay sample is valid with this limit");
 
 	fake_ptp_clock_time.second = 1;
-	ptp_clk.current_ds.mean_delay = (ptp_timeinterval)delay << 16;
+	set_mean_delay(delay);
 	for (int i = 0; i < SYNC_SERVO_LOCK_SAMPLES; i++) {
 		ptp_clock_synchronize(sync_rx, sync_rx - delay, true);
 	}
@@ -540,7 +546,7 @@ ZTEST(ptp_clock_wakeup, test_pdelay_updates_mean_link_delay_with_corrections)
 	struct ptp_port port = {0};
 
 	port.port_ds.delay_asymmetry = (ptp_timeinterval)20 << 16;
-	ptp_clk.current_ds.mean_delay = (ptp_timeinterval)42 << 16;
+	set_mean_delay(42);
 
 	zassert_ok(ptp_clock_pdelay(&port, 1000, 1500, 1800, 2600, (ptp_timeinterval)30 << 16,
 				    (ptp_timeinterval)10 << 16),
@@ -668,7 +674,7 @@ ZTEST(ptp_clock_wakeup, test_synchronize_uses_phc_time_when_ingress_timestamp_ou
 ZTEST(ptp_clock_wakeup, test_synchronize_stops_when_phc_read_fails)
 {
 	ptp_clk.phc = DEVICE_GET(fake_phc);
-	ptp_clk.current_ds.mean_delay = (ptp_timeinterval)100 << 16;
+	set_mean_delay(100);
 	ptp_clk.timestamp.t1 = 1234;
 	ptp_clk.timestamp.t2 = 5678;
 	fake_ptp_clock_get_ret = -EIO;
@@ -706,7 +712,7 @@ ZTEST(ptp_clock_wakeup, test_unrepresentable_pi_output_resets_locked_servo)
 	const int64_t offset = 1;
 
 	ptp_clk.phc = DEVICE_GET(fake_phc);
-	ptp_clk.current_ds.mean_delay = (ptp_timeinterval)delay << 16;
+	set_mean_delay(delay);
 	fake_ptp_clock_time.second = 1;
 	ptp_clk.sync_servo_locked = true;
 	ptp_clk.sync_servo_lock_samples = SYNC_SERVO_LOCK_SAMPLES;
@@ -731,7 +737,7 @@ ZTEST(ptp_clock_wakeup, test_unrepresentable_pi_output_steps_while_unlocked)
 	const int64_t offset = 1;
 
 	ptp_clk.phc = DEVICE_GET(fake_phc);
-	ptp_clk.current_ds.mean_delay = (ptp_timeinterval)delay << 16;
+	set_mean_delay(delay);
 	fake_ptp_clock_time.second = 1;
 	precision_pi_init(&ptp_clk.pi, DBL_MAX, 0.0);
 
@@ -753,7 +759,7 @@ ZTEST(ptp_clock_wakeup, test_unrepresentable_pi_output_steps_while_unlocked)
 ZTEST(ptp_clock_wakeup, test_synchronize_applies_pi_rate_adjustment)
 {
 	ptp_clk.phc = DEVICE_GET(fake_phc);
-	ptp_clk.current_ds.mean_delay = (ptp_timeinterval)100 << 16;
+	set_mean_delay(100);
 	fake_ptp_clock_time.second = 0;
 	fake_ptp_clock_time.nanosecond = 10000;
 
@@ -916,7 +922,7 @@ static void set_e2e_path_samples(void)
 	ptp_clk.timestamp.t2 = 1100;
 	ptp_clk.timestamp.t3 = 1200;
 	ptp_clk.timestamp.t4 = 1300;
-	ptp_clk.current_ds.mean_delay = (ptp_timeinterval)100 << 16;
+	set_mean_delay(100);
 }
 
 static void assert_e2e_path_samples_cleared(const char *change)
@@ -927,6 +933,7 @@ static void assert_e2e_path_samples_cleared(const char *change)
 	zassert_equal(ptp_clk.timestamp.t3, 0, "%s: forget t3", change);
 	zassert_equal(ptp_clk.timestamp.t4, 0, "%s: forget t4", change);
 	zassert_equal(ptp_clk.current_ds.mean_delay, 0, "%s: forget the mean delay", change);
+	zassert_false(ptp_clk.mean_delay_valid, "%s: no valid mean delay", change);
 }
 
 ZTEST(ptp_clock_wakeup, test_time_transmitter_change_forgets_last_sample)
@@ -960,6 +967,14 @@ ZTEST(ptp_clock_wakeup, test_time_transmitter_change_forgets_last_sample)
 	assert_e2e_path_samples_cleared("new time transmitter");
 }
 
+ZTEST(ptp_clock_wakeup, test_grandmaster_has_no_valid_mean_delay)
+{
+	set_mean_delay(100);
+	clock_update_grandmaster();
+	zassert_equal(ptp_clk.current_ds.mean_delay, 0, "the mean delay should be reset");
+	zassert_false(ptp_clk.mean_delay_valid, "a grandmaster has no valid mean delay");
+}
+
 ZTEST(ptp_clock_wakeup, test_time_transmitter_change_waits_for_new_delay)
 {
 	struct ptp_foreign_tt_clock first = {0};
@@ -981,7 +996,7 @@ ZTEST(ptp_clock_wakeup, test_time_transmitter_change_waits_for_new_delay)
 	fake_ptp_clock_time.second = 10;
 
 	clock_selected_tt_update(&first, false);
-	ptp_clk.current_ds.mean_delay = (ptp_timeinterval)first_delay << 16;
+	set_mean_delay(first_delay);
 	for (int i = 0; i < SYNC_SERVO_LOCK_SAMPLES; i++) {
 		ptp_clock_synchronize(sync_rx, sync_rx - first_delay, true);
 	}
@@ -1062,7 +1077,7 @@ ZTEST(ptp_clock_wakeup, test_time_transmitter_change_restarts_servo_at_nominal_r
 	fake_ptp_clock_time.second = 10;
 
 	clock_selected_tt_update(&first, false);
-	ptp_clk.current_ds.mean_delay = (ptp_timeinterval)first_delay << 16;
+	set_mean_delay(first_delay);
 	ptp_clock_synchronize(sync_rx, sync_rx - first_delay - offset, true);
 	zassert_true(fake_ptp_clock_applied_scaled_ppm < 0, "the servo should slow the PHC");
 	zassert_false(ptp_clk.sync_servo_locked, "the servo should not be locked");
@@ -1089,7 +1104,7 @@ static int64_t lock_servo_with_learned_rate(uint64_t sync_rx)
 	const int64_t delay = 100;
 	int64_t learned_rate;
 
-	ptp_clk.current_ds.mean_delay = (ptp_timeinterval)delay << 16;
+	set_mean_delay(delay);
 	for (int i = 0; i < SYNC_SERVO_LOCK_SAMPLES; i++) {
 		ptp_clock_synchronize(sync_rx, sync_rx - delay - NSEC_PER_MSEC, true);
 	}
@@ -1199,37 +1214,46 @@ ZTEST(ptp_clock_wakeup, test_learned_rate_that_does_not_fit_is_dropped)
 	zassert_false(ptp_clk.sync_servo_locked, "the servo should acquire the new path");
 }
 
-ZTEST(ptp_clock_wakeup, test_rejected_sample_without_mean_delay_restarts_servo)
+/* A valid delay sample can be exactly 0 ns, for example when the rate correction
+ * of the PHC between the Sync and the Delay_Req cancels a short path delay.
+ */
+ZTEST(ptp_clock_wakeup, test_zero_delay_sample_keeps_servo_running)
 {
+	const int64_t offset = NSEC_PER_MSEC;
+	const int64_t long_delay = (int64_t)CONFIG_PTP_MEAN_DELAY_MAX_NS + 1000;
 	const uint64_t sync_rx = 10ULL * NSEC_PER_SEC;
 	const uint64_t dreq_tx = sync_rx + NSEC_PER_MSEC;
-	const int64_t delay = 100;
-	const int64_t offset = 50LL * NSEC_PER_MSEC;
-	const int64_t sync_path = delay + offset;
-	const int64_t long_delay = (int64_t)CONFIG_PTP_MEAN_DELAY_MAX_NS + 1000;
+	int rate_calls;
 
 	fake_ptp_clock_time.second = 10;
-	ptp_clk.current_ds.mean_delay = (ptp_timeinterval)delay << 16;
-	ptp_clock_synchronize(sync_rx, sync_rx - sync_path, true);
-	zassert_true(fake_ptp_clock_applied_scaled_ppm < 0, "the servo should slow the PHC");
+	(void)lock_servo_with_learned_rate(sync_rx);
 
-	/* A valid sample of 0 ns also leaves no mean delay, and the servo keeps
-	 * its rate correction.
-	 */
-	ptp_clock_delay(dreq_tx, dreq_tx - sync_path);
+	ptp_clock_delay(dreq_tx, dreq_tx - (ptp_clk.timestamp.t2 - ptp_clk.timestamp.t1));
 	zassert_equal(ptp_clk.current_ds.mean_delay, 0, "the sample should be 0 ns");
-	zassert_true(fake_ptp_clock_applied_scaled_ppm < 0, "no Sync changes the rate");
 
-	ptp_clock_delay(dreq_tx, dreq_tx - sync_path + 2 * long_delay);
-	zassert_equal(ptp_clk.current_ds.mean_delay, 0, "the sample should be rejected");
-	zassert_equal(fake_ptp_clock_applied_scaled_ppm, 0, "nominal rate after the rejection");
-	zassert_equal(ptp_clk.pi.integral, 0.0, "the servo should start again");
+	rate_calls = fake_ptp_clock_rate_adjust_calls;
+	ptp_clock_synchronize(sync_rx, sync_rx - offset, true);
+	zassert_equal(fake_ptp_clock_rate_adjust_calls, rate_calls + 1,
+		      "a Sync after a sample of 0 ns should adjust the rate");
+	zassert_equal(ptp_clk.current_ds.offset_from_tt, clock_ns_to_timeinterval(offset),
+		      "the offset should use the delay of 0 ns");
+
+	/* A rejected sample keeps the last valid delay, also when it is 0 ns */
+	rate_calls = fake_ptp_clock_rate_adjust_calls;
+	ptp_clock_delay(dreq_tx, dreq_tx + 2 * long_delay);
+	zassert_equal(fake_ptp_clock_rate_adjust_calls, rate_calls,
+		      "a rejected sample should not change the rate");
+	zassert_true(ptp_clk.sync_servo_locked, "the servo should stay locked");
+	zassert_true(ptp_clk.pi.integral < 0.0, "the servo should keep the learned rate");
+	ptp_clock_synchronize(sync_rx, sync_rx - offset, true);
+	zassert_equal(fake_ptp_clock_rate_adjust_calls, rate_calls + 1,
+		      "a Sync after the rejected sample should still use the delay of 0 ns");
 }
 
 ZTEST(ptp_clock_wakeup, test_synchronize_resets_locked_servo_after_rate_adjust_failure)
 {
 	ptp_clk.phc = DEVICE_GET(fake_phc);
-	ptp_clk.current_ds.mean_delay = (ptp_timeinterval)100 << 16;
+	set_mean_delay(100);
 	fake_ptp_clock_time.second = 0;
 	fake_ptp_clock_time.nanosecond = 10000;
 	ptp_clk.sync_servo_locked = true;
@@ -1256,7 +1280,7 @@ ZTEST(ptp_clock_wakeup, test_synchronize_steps_while_unlocked_after_rate_adjust_
 
 	/* Below the 100 ms fast path: a strict PHC must reject the PI request. */
 	ptp_clk.phc = DEVICE_GET(fake_phc);
-	ptp_clk.current_ds.mean_delay = (ptp_timeinterval)delay << 16;
+	set_mean_delay(delay);
 	fake_ptp_clock_time.second = 1;
 	zassert_ok(fake_ptp_clock_adjust_rate(DEVICE_GET(fake_phc), FAKE_SLOW_SCALED_PPM));
 	fake_ptp_clock_rate_adjust_calls = 0;
@@ -1441,7 +1465,7 @@ ZTEST(ptp_clock_wakeup, test_synchronize_steps_persistent_offset_after_locked_ou
 	const int64_t persistent_offset = 200LL * NSEC_PER_MSEC;
 
 	ptp_clk.phc = DEVICE_GET(fake_phc);
-	ptp_clk.current_ds.mean_delay = (ptp_timeinterval)delay << 16;
+	set_mean_delay(delay);
 	fake_ptp_clock_time.second = 1;
 
 	for (int i = 0; i < SYNC_SERVO_LOCK_SAMPLES; i++) {
@@ -1486,7 +1510,7 @@ ZTEST(ptp_clock_wakeup, test_synchronize_steps_large_offset_while_unlocked)
 	const int64_t offset = -(SYNC_SERVO_UNLOCKED_STEP_NS + 1);
 
 	ptp_clk.phc = DEVICE_GET(fake_phc);
-	ptp_clk.current_ds.mean_delay = (ptp_timeinterval)delay << 16;
+	set_mean_delay(delay);
 	fake_ptp_clock_time.second = 1;
 
 	ptp_clock_synchronize(ingress, ingress - delay - offset, true);
@@ -1508,7 +1532,7 @@ ZTEST(ptp_clock_wakeup, test_synchronize_slews_unlocked_offset_above_outlier_thr
 	const int64_t offset = 80LL * NSEC_PER_MSEC;
 
 	ptp_clk.phc = DEVICE_GET(fake_phc);
-	ptp_clk.current_ds.mean_delay = (ptp_timeinterval)delay << 16;
+	set_mean_delay(delay);
 	fake_ptp_clock_time.second = 1;
 
 	ptp_clock_synchronize(ingress, ingress - delay - offset, true);
@@ -1528,7 +1552,7 @@ ZTEST(ptp_clock_wakeup, test_synchronize_good_sample_clears_locked_outlier_count
 	const int64_t outlier_offset = 200LL * NSEC_PER_MSEC;
 
 	ptp_clk.phc = DEVICE_GET(fake_phc);
-	ptp_clk.current_ds.mean_delay = (ptp_timeinterval)delay << 16;
+	set_mean_delay(delay);
 	fake_ptp_clock_time.second = 1;
 
 	for (int i = 0; i < SYNC_SERVO_LOCK_SAMPLES; i++) {
@@ -1548,7 +1572,7 @@ ZTEST(ptp_clock_wakeup, test_synchronize_good_sample_clears_locked_outlier_count
 ZTEST(ptp_clock_wakeup, test_synchronize_hard_steps_large_offset_and_resets_delay)
 {
 	ptp_clk.phc = DEVICE_GET(fake_phc);
-	ptp_clk.current_ds.mean_delay = (ptp_timeinterval)100 << 16;
+	set_mean_delay(100);
 	ptp_clk.timestamp.t3 = 1234;
 	ptp_clk.timestamp.t4 = 5678;
 	fake_ptp_clock_time.second = 10;
@@ -1562,6 +1586,7 @@ ZTEST(ptp_clock_wakeup, test_synchronize_hard_steps_large_offset_and_resets_dela
 	zassert_equal(fake_ptp_clock_last_set_time.nanosecond, 100,
 		      "hard-step nanoseconds mismatch");
 	zassert_equal(ptp_clk.current_ds.mean_delay, 0, "hard step should reset mean delay");
+	zassert_false(ptp_clk.mean_delay_valid, "hard step should leave no valid mean delay");
 	zassert_equal(ptp_clk.timestamp.t1, 0, "hard step should clear timestamps");
 	zassert_equal(fake_ptp_clock_rate_adjust_calls, 1, "hard step should reset servo rate");
 	zassert_equal(fake_ptp_clock_applied_scaled_ppm, 0,
@@ -1571,7 +1596,7 @@ ZTEST(ptp_clock_wakeup, test_synchronize_hard_steps_large_offset_and_resets_dela
 ZTEST(ptp_clock_wakeup, test_synchronize_stops_when_hard_step_phc_read_fails)
 {
 	ptp_clk.phc = DEVICE_GET(fake_phc);
-	ptp_clk.current_ds.mean_delay = (ptp_timeinterval)100 << 16;
+	set_mean_delay(100);
 	fake_ptp_clock_time.second = 10;
 	fake_ptp_clock_time.nanosecond = 500;
 	fake_ptp_clock_get_second_ret = -EIO;
