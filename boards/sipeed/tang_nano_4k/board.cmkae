@@ -1,0 +1,4 @@
+# SPDX-FileCopyrightText: Copyright (C) 2026 Sahaj Sarup
+# SPDX-License-Identifier: Apache-2.0
+
+include(${ZEPHYR_BASE}/boards/common/openocd.board.cmake)

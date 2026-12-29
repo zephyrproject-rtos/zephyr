@@ -1,0 +1,27 @@
+identifier: tang_nano_4k
+name: TangNano 4K LiteX GOWIN EMCU
+type: mcu
+arch: arm
+toolchain:
+  - zephyr
+supported:
+  - uart
+testing:
+  ignore_tags:
+    - net
+    - bluetooth
+    - flash
+    - cpp
+    - posix
+    - watchdog
+    - logging
+    - kernel
+    - pm
+    - gpio
+    - crypto
+    - eeprom
+    - heap
+    - cmsis_rtos
+    - jwt
+    - zdsp
+vendor: sipeed

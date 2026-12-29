@@ -1,0 +1,5 @@
+# SPDX-FileCopyrightText: Copyright (C) 2026 Sahaj Sarup
+# SPDX-License-Identifier: Apache-2.0
+
+config BOARD_TANG_NANO_4K
+	select SOC_LITEX_GW1NS4C_EMCU
