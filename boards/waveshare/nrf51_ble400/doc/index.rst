@@ -153,10 +153,10 @@ USART1
 UART (USB)
 ----------
 
-* RX = P0.9
-* TX = P0.11
-* CTS = P0.8
-* RTS = P0.10
+* RX = P0.11
+* TX = P0.9
+* CTS = P0.10
+* RTS = P0.8
 
 Programming and Debugging
 *************************
@@ -180,7 +180,7 @@ First, run your favorite terminal program to listen for output.
 
    $ minicom -D <tty_device> -b 115200
 
-Replace :code:`<tty_device>` with the port where the board nRF51 DK
+Replace :code:`<tty_device>` with the port where the board BLE400
 can be found. For example, under Linux, :code:`/dev/ttyACM0`.
 
 Then build and flash the application in the usual way.
@@ -197,8 +197,8 @@ Refer to the :ref:`nordic_segger` page to learn about debugging Nordic boards wi
 Segger IC.
 
 
-Testing the LEDs and buttons in the nRF51 DK
-********************************************
+Testing the LEDs and buttons on the BLE400
+******************************************
 
 There are samples below that allow you to test that the buttons (switches) and LEDs on
 the board are working properly with Zephyr:
@@ -217,10 +217,9 @@ References
 
 .. target-notes::
 
-.. _nRF51 DK website: https://www.nordicsemi.com/Software-and-Tools/Development-Kits/nRF51-DK
 .. _Nordic Semiconductor Infocenter: https://infocenter.nordicsemi.com
 .. _Waveshare Wiki BLE400: https://www.waveshare.com/wiki/BLE400
-.. _Waveshare WiKi Core51822: https://www.waveshare.com/wiki/Core51822
+.. _Waveshare Wiki Core51822: https://www.waveshare.com/wiki/Core51822
 .. _User manual: https://www.waveshare.com/w/upload/b/b7/NRF51822-Eval-Kit-UserManual-EN.pdf
 .. _Schematic: https://www.waveshare.com/w/upload/1/1b/BLE400-Schematic.pdf
 .. _Code samples: https://www.waveshare.com/w/upload/5/53/NRF51822-Code.7z
