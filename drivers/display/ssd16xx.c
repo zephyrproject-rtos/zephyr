@@ -117,6 +117,7 @@ struct ssd16xx_config {
 	uint16_t height;
 	uint16_t width;
 	bool ram_ping_pong_mode2;
+	bool source_output_s8_s167;
 	uint8_t tssv;
 	uint8_t gdo_flags;
 	bool h_mirror;
@@ -843,6 +844,15 @@ static int ssd16xx_set_profile(const struct device *dev,
 		return err;
 	}
 
+	if (config->source_output_s8_s167) {
+		const uint8_t ctrl1[] = {0U, SSD16XX_CTRL1_SOURCE_OUTPUT_S8_S167};
+
+		err = ssd16xx_write_cmd(dev, SSD16XX_CMD_UPDATE_CTRL1, ctrl1, sizeof(ctrl1));
+		if (err < 0) {
+			return err;
+		}
+	}
+
 	if (config->softstart.len) {
 		err = ssd16xx_write_cmd(dev, SSD16XX_CMD_SOFTSTART,
 					config->softstart.data,
@@ -1169,6 +1179,7 @@ static struct ssd16xx_quirks quirks_solomon_ssd1683 = {
 		.height = DT_PROP(n, height),				\
 		.width = DT_PROP(n, width),				\
 		.ram_ping_pong_mode2 = DT_PROP_OR(n, ram_ping_pong_mode2, false),	\
+		.source_output_s8_s167 = DT_PROP_OR(n, source_output_s8_s167, false),	\
 		.rotation = DT_PROP(n, rotation),			\
 		.tssv = DT_PROP_OR(n, tssv, 0),				\
 		.gdo_flags = DT_PROP(n, gdo_flags),			\

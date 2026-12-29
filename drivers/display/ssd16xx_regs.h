@@ -65,6 +65,8 @@
 #define SSD16XX_CTRL1_INITIAL_UPDATE_LH		0x01
 #define SSD16XX_CTRL1_INITIAL_UPDATE_HL		0x02
 #define SSD16XX_CTRL1_INITIAL_UPDATE_HH		0x03
+/* Second parameter byte (SSD1680) */
+#define SSD16XX_CTRL1_SOURCE_OUTPUT_S8_S167	0x80
 
 /* Options for display update sequence */
 #define SSD16XX_CTRL2_ENABLE_CLK		0x80
