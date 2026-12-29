@@ -301,6 +301,9 @@ enum nrf_wifi_status nrf_wifi_if_carr_state_chg(void *os_vif_ctx,
 	vif_ctx_zep = os_vif_ctx;
 
 	vif_ctx_zep->if_carr_state = carr_state;
+	if (carr_state != NRF_WIFI_FMAC_IF_CARR_STATE_ON) {
+		nrf_wifi_sta_link_carrier_off(&vif_ctx_zep->sta_link, vif_ctx_zep->authorized);
+	}
 
 	LOG_DBG("%s: Carrier state: %d", __func__, carr_state);
 
