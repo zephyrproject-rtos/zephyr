@@ -90,8 +90,20 @@ static struct bt_gatt_attr additional_attributes[] = {
 
 static struct bt_gatt_service additional_gatt_service = BT_GATT_SERVICE(additional_attributes);
 
-static void test_main_common(bool connect_eatt)
+static struct bt_gatt_attr second_attributes[] = {
+	BT_GATT_CHARACTERISTIC(TEST_SECOND_CHRC_UUID, 0, BT_GATT_PERM_NONE, NULL, NULL, NULL),
+};
+
+static struct bt_gatt_service second_gatt_service = BT_GATT_SERVICE(second_attributes);
+
+/* other_id: advertise with an identity other than the default one.
+ * second_change: change the database again after the client has seen Database
+ * Out Of Sync for the first change.
+ */
+static void test_main_common(bool connect_eatt, bool other_id, bool second_change)
 {
+	struct bt_le_adv_param adv_param = *BT_LE_ADV_CONN_FAST_1;
+	struct bt_conn_info info;
 	int err;
 	const struct bt_data ad[] = { BT_DATA_BYTES(BT_DATA_FLAGS,
 						    (BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR)) };
@@ -107,7 +119,13 @@ static void test_main_common(bool connect_eatt)
 
 	printk("Bluetooth initialized\n");
 
-	err = bt_le_adv_start(BT_LE_ADV_CONN_FAST_1, ad, ARRAY_SIZE(ad), NULL, 0);
+	if (other_id) {
+		err = bt_id_create(NULL, NULL);
+		TEST_ASSERT(err > 0, "Creating identity failed (err %d)", err);
+		adv_param.id = err;
+	}
+
+	err = bt_le_adv_start(&adv_param, ad, ARRAY_SIZE(ad), NULL, 0);
 	if (err != 0) {
 		TEST_FAIL("Advertising failed to start (err %d)", err);
 
@@ -117,6 +135,10 @@ static void test_main_common(bool connect_eatt)
 	printk("Advertising successfully started\n");
 
 	WAIT_FOR_FLAG(flag_is_connected);
+
+	err = bt_conn_get_info(g_conn, &info);
+	TEST_ASSERT(err == 0, "Getting connection info failed (err %d)", err);
+	TEST_ASSERT(info.id == adv_param.id, "Connected on identity %u", info.id);
 
 	if (connect_eatt) {
 		WAIT_FOR_FLAG(flag_is_encrypted);
@@ -141,6 +163,18 @@ static void test_main_common(bool connect_eatt)
 	/* Signal to client that additional service is registered */
 	bk_sync_send();
 
+	if (second_change) {
+		/* Wait for client to get Database Out Of Sync */
+		bk_sync_wait();
+
+		printk("Registering second service\n");
+		err = bt_gatt_service_register(&second_gatt_service);
+		TEST_ASSERT(err == 0, "Registering second service failed (err %d)", err);
+
+		/* Signal to client that second service is registered */
+		bk_sync_send();
+	}
+
 	/* Wait for client to be done reading */
 	bk_sync_wait();
 
@@ -149,12 +183,32 @@ static void test_main_common(bool connect_eatt)
 
 static void test_main_eatt(void)
 {
-	test_main_common(true);
+	test_main_common(true, false, false);
 }
 
 static void test_main_no_eatt(void)
 {
-	test_main_common(false);
+	test_main_common(false, false, false);
+}
+
+static void test_main_second_change_eatt(void)
+{
+	test_main_common(true, false, true);
+}
+
+static void test_main_second_change_no_eatt(void)
+{
+	test_main_common(false, false, true);
+}
+
+static void test_main_second_change_other_id_eatt(void)
+{
+	test_main_common(true, true, true);
+}
+
+static void test_main_second_change_other_id_no_eatt(void)
+{
+	test_main_common(false, true, true);
 }
 
 static const struct bst_test_instance test_gatt_server[] = {
@@ -165,6 +219,22 @@ static const struct bst_test_instance test_gatt_server[] = {
 	{
 		.test_id = "gatt_server_no_eatt",
 		.test_main_f = test_main_no_eatt,
+	},
+	{
+		.test_id = "gatt_server_second_change_eatt",
+		.test_main_f = test_main_second_change_eatt,
+	},
+	{
+		.test_id = "gatt_server_second_change_no_eatt",
+		.test_main_f = test_main_second_change_no_eatt,
+	},
+	{
+		.test_id = "gatt_server_second_change_other_id_eatt",
+		.test_main_f = test_main_second_change_other_id_eatt,
+	},
+	{
+		.test_id = "gatt_server_second_change_other_id_no_eatt",
+		.test_main_f = test_main_second_change_other_id_no_eatt,
 	},
 	BSTEST_END_MARKER,
 };

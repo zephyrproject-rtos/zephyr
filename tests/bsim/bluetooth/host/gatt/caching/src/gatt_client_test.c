@@ -526,6 +526,81 @@ static void test_main_retry_reads_no_eatt(void)
 	TEST_PASS("GATT client Passed");
 }
 
+/* The database changes again after the client got Database Out Of Sync, before
+ * it became change-aware. The server shall send the error again. The client
+ * reads the same handle on purpose, to check what the server answers.
+ */
+static void test_main_second_change_eatt(void)
+{
+	test_main_common(true);
+
+	chan_1_read.func = gatt_read_expect_err_out_of_sync_cb;
+	chan_2_read.func = gatt_read_expect_err_out_of_sync_cb;
+	gatt_read(&chan_1_read);
+	gatt_read(&chan_2_read);
+	WAIT_FOR_FLAG(flag_chan_1_read);
+	WAIT_FOR_FLAG(flag_chan_2_read);
+
+	/* Tell the server to change the database again, and wait for it */
+	bk_sync_send();
+	bk_sync_wait();
+
+	UNSET_FLAG(flag_chan_1_read);
+	UNSET_FLAG(flag_chan_2_read);
+	gatt_read(&chan_1_read);
+	gatt_read(&chan_2_read);
+	WAIT_FOR_FLAG(flag_chan_1_read);
+	WAIT_FOR_FLAG(flag_chan_2_read);
+
+	/* Read the DB hash to become change-aware */
+	db_hash_read.func = gatt_read_expect_success_cb;
+	gatt_read(&db_hash_read);
+	WAIT_FOR_FLAG(flag_db_hash_read);
+
+	/* These shall now succeed */
+	chan_1_read.func = gatt_read_expect_success_cb;
+	chan_2_read.func = gatt_read_expect_success_cb;
+	UNSET_FLAG(flag_chan_1_read);
+	UNSET_FLAG(flag_chan_2_read);
+	gatt_read(&chan_1_read);
+	gatt_read(&chan_2_read);
+	WAIT_FOR_FLAG(flag_chan_1_read);
+	WAIT_FOR_FLAG(flag_chan_2_read);
+
+	/* Signal to server that reads are done */
+	bk_sync_send();
+
+	TEST_PASS("GATT client Passed");
+}
+
+static void test_main_second_change_no_eatt(void)
+{
+	test_main_common(false);
+
+	chan_1_read.func = gatt_read_expect_err_out_of_sync_cb;
+	gatt_read(&chan_1_read);
+	WAIT_FOR_FLAG(flag_chan_1_read);
+
+	/* Tell the server to change the database again, and wait for it */
+	bk_sync_send();
+	bk_sync_wait();
+
+	UNSET_FLAG(flag_chan_1_read);
+	gatt_read(&chan_1_read);
+	WAIT_FOR_FLAG(flag_chan_1_read);
+
+	/* Read again to become change-aware */
+	chan_1_read.func = gatt_read_expect_success_cb;
+	UNSET_FLAG(flag_chan_1_read);
+	gatt_read(&chan_1_read);
+	WAIT_FOR_FLAG(flag_chan_1_read);
+
+	/* Signal to server that reads are done */
+	bk_sync_send();
+
+	TEST_PASS("GATT client Passed");
+}
+
 static const struct bst_test_instance test_vcs[] = {
 	{
 		.test_id = "gatt_client_db_hash_read_eatt",
@@ -550,6 +625,14 @@ static const struct bst_test_instance test_vcs[] = {
 	{
 		.test_id = "gatt_client_retry_reads_no_eatt",
 		.test_main_f = test_main_retry_reads_no_eatt,
+	},
+	{
+		.test_id = "gatt_client_second_change_eatt",
+		.test_main_f = test_main_second_change_eatt,
+	},
+	{
+		.test_id = "gatt_client_second_change_no_eatt",
+		.test_main_f = test_main_second_change_no_eatt,
 	},
 	BSTEST_END_MARKER,
 };
