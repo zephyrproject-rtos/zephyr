@@ -754,7 +754,7 @@ static void interrupt_config_function_##inst(void)				\
 	EDMA_CONNECT_INTERRUPTS(inst);						\
 }										\
 										\
-static struct edma_config edma_config_##inst = {				\
+static const struct edma_config edma_config_##inst = {				\
 	.regmap_phys = DT_INST_REG_ADDR(inst),					\
 	.regmap_size = DT_INST_REG_SIZE(inst),					\
 	.irq_config = interrupt_config_function_##inst,				\
