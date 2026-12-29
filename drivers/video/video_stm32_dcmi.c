@@ -169,7 +169,9 @@ static int stm32_dma_init(const struct device *dev)
 
 	/* Proceed to the minimum Zephyr DMA driver init */
 	dma_cfg->user_data = &hdma;
+#if !DT_HAS_COMPAT_STATUS_OKAY(st_stm32u5_dma)
 	dma_cfg->cyclic = 1;
+#endif
 	/* HACK: This field is used to inform driver that it is overridden */
 	dma_cfg->linked_channel = STM32_DMA_HAL_OVERRIDE;
 	ret = dma_config(dma->dma_dev, dma->channel, dma_cfg);
@@ -177,9 +179,6 @@ static int stm32_dma_init(const struct device *dev)
 		LOG_ERR("Failed to configure DMA channel %d", dma->channel);
 		return ret;
 	}
-
-	dma_cfg->dma_slot = DMA_REQUEST_DCMI;
-	dma_cfg->channel_direction = PERIPHERAL_TO_MEMORY;
 
 #if DT_HAS_COMPAT_STATUS_OKAY(st_stm32_dma_v1)
 	/* Only the v1 nodes carry the features cell holding the FIFO threshold. */
@@ -199,10 +198,43 @@ static int stm32_dma_init(const struct device *dev)
 	/* Initialize DMA HAL */
 	__HAL_LINKDMA(&data->hdcmi, DMA_Handle, hdma);
 
+#if DT_HAS_COMPAT_STATUS_OKAY(st_stm32u5_dma)
+	/*
+	 * The GPDMA has no circular mode outside of linked-list: use a single node queue looping
+	 * on itself. HAL_DCMI_Start_DMA() fills in the node addresses and block size.
+	 */
+	static DMA_NodeTypeDef node;
+	static DMA_QListTypeDef queue;
+	DMA_NodeConfTypeDef node_cfg = {0};
+
+	node_cfg.NodeType = DMA_GPDMA_LINEAR_NODE;
+	node_cfg.Init = hdma.Init;
+	node_cfg.Init.TransferAllocatedPort = DMA_SRC_ALLOCATED_PORT0 | DMA_DEST_ALLOCATED_PORT1;
+	node_cfg.Init.TransferEventMode = DMA_TCEM_BLOCK_TRANSFER;
+	node_cfg.TriggerConfig.TriggerPolarity = DMA_TRIG_POLARITY_MASKED;
+	node_cfg.DataHandlingConfig.DataExchange = DMA_EXCHANGE_NONE;
+	node_cfg.DataHandlingConfig.DataAlignment = DMA_DATA_RIGHTALIGN_ZEROPADDED;
+
+	hdma.InitLinkedList.Priority = hdma.Init.Priority;
+	hdma.InitLinkedList.LinkStepMode = DMA_LSM_FULL_EXECUTION;
+	hdma.InitLinkedList.LinkAllocatedPort = DMA_LINK_ALLOCATED_PORT0;
+	hdma.InitLinkedList.TransferEventMode = DMA_TCEM_LAST_LL_ITEM_TRANSFER;
+	hdma.InitLinkedList.LinkedListMode = DMA_LINKEDLIST_CIRCULAR;
+
+	if ((HAL_DMAEx_List_BuildNode(&node_cfg, &node) != HAL_OK) ||
+	    (HAL_DMAEx_List_InsertNode_Tail(&queue, &node) != HAL_OK) ||
+	    (HAL_DMAEx_List_SetCircularMode(&queue) != HAL_OK) ||
+	    (HAL_DMAEx_List_Init(&hdma) != HAL_OK) ||
+	    (HAL_DMAEx_List_LinkQ(&hdma, &queue) != HAL_OK)) {
+		LOG_ERR("DCMI DMA linked-list init failed");
+		return -EIO;
+	}
+#else
 	if (HAL_DMA_Init(&hdma) != HAL_OK) {
 		LOG_ERR("DCMI DMA Init failed");
 		return -EIO;
 	}
+#endif
 
 	return 0;
 }
