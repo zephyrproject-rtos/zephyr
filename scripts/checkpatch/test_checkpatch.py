@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Regression tests for C++ template angle brackets in checkpatch."""
+"""Regression tests for checkpatch diagnostics."""
 
 import re
 import subprocess
@@ -63,6 +63,33 @@ def run_checkpatch(lines, context_lines=None, test_file=TEST_FILE):
     )
 
     return checkpatch_diagnostics(patch)
+
+
+@pytest.mark.parametrize("suffix", ["dts", "dtsi", "overlay", "c", "h"])
+def test_c99_comments(suffix):
+    diagnostics = run_checkpatch(
+        [
+            "// Comment",
+            'url = "https://example.org";',
+            "/* A // inside a block comment */",
+            'status = "okay"; // Enabled',
+        ],
+        context_lines=["// Existing comment"],
+        test_file=f"test.{suffix}",
+    )
+    assert [line for kind, line, _ in diagnostics if kind == "C99_COMMENTS"] == [2, 5]
+
+
+def test_fix_c99_comment_after_url(tmp_path):
+    source = tmp_path / "test.dts"
+    source.write_text('url = "https://example.org"; // Link\n')
+    subprocess.run(
+        [CHECKPATCH, "--no-tree", "--types", "C99_COMMENTS", "--fix-inplace", "-f", source],
+        cwd=ZEPHYR_BASE,
+        capture_output=True,
+        check=False,
+    )
+    assert source.read_text() == 'url = "https://example.org"; /* Link */\n'
 
 
 def angle_counts(diagnostics):
