@@ -29,9 +29,15 @@ const int32_t z_sys_timer_irq_for_test = TIMER_IRQN;
 static uint32_t boot_hart_id;
 #endif
 
+#if DT_INST_PROP(0, hart_local_mtimecmp)
+#define MTIMECMP_HART_ID_STRIDE 0U
+#else
+#define MTIMECMP_HART_ID_STRIDE sizeof(uint64_t)
+#endif
+
 static uintptr_t get_hart_mtimecmp(uint32_t hart_id)
 {
-	return (uintptr_t)MTIMECMP_REG + ((uintptr_t)hart_id * sizeof(uint64_t));
+	return (uintptr_t)MTIMECMP_REG + ((uintptr_t)hart_id * MTIMECMP_HART_ID_STRIDE);
 }
 
 static void set_hart_mtimecmp(uint32_t hart_id, uint64_t cycles)

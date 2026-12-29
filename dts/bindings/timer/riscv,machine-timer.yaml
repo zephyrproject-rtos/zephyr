@@ -26,3 +26,14 @@ properties:
     description: |
       Some RISC-V implementations do not support atomic 64-bit MMIO stores to mtimecmp.
       This enables using the 32-bit write sequence (high=max, low=val, high=val) on 64-bit targets.
+
+  hart-local-mtimecmp:
+    type: boolean
+    description: |
+      Some RISC-V implementations give each hart its own private mtimecmp
+      register, and every hart accesses that register at the same address.
+      When this property is present, every hart uses the mtimecmp reg address
+      as-is, regardless of its hart ID.
+
+      When this property is absent, the mtimecmp registers of all harts are
+      expected to be laid out contiguously, one register per hart.
