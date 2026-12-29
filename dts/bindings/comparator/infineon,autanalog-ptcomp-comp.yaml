@@ -26,7 +26,7 @@ description: |
 
 compatible: "infineon,autanalog-ptcomp-comp"
 
-include: [base.yaml]
+include: [comparator-controller.yaml]
 
 properties:
   reg:

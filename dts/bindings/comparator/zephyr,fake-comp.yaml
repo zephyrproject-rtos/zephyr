@@ -5,4 +5,4 @@ description: Fake comparator device used as stub or mock for testing
 
 compatible: "zephyr,fake-comp"
 
-include: base.yaml
+include: comparator-controller.yaml

@@ -5,7 +5,7 @@ description: ITE, it51xxx Voltage Comparator node
 
 compatible: "ite,it51xxx-vcmp"
 
-include: base.yaml
+include: comparator-controller.yaml
 
 properties:
   reg:

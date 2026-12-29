@@ -9,7 +9,7 @@ description: |
 
 compatible: "nordic,nrf-lpcomp"
 
-include: base.yaml
+include: comparator-controller.yaml
 
 properties:
   psel:

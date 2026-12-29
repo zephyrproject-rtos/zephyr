@@ -77,7 +77,7 @@ description: |
 compatible: "silabs,acmp"
 
 include:
-  - base.yaml
+  - comparator-controller.yaml
   - pinctrl-device.yaml
 
 properties:

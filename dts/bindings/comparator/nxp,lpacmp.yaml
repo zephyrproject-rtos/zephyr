@@ -6,7 +6,7 @@ description: |
 
 compatible: "nxp,lpacmp"
 
-include: base.yaml
+include: comparator-controller.yaml
 
 properties:
   reg:

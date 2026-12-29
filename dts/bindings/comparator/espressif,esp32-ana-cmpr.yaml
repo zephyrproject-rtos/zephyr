@@ -27,7 +27,7 @@ description: |
 
 compatible: "espressif,esp32-ana-cmpr"
 
-include: [base.yaml]
+include: [comparator-controller.yaml]
 
 properties:
   interrupts:

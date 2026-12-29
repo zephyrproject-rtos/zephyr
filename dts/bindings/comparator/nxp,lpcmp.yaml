@@ -7,10 +7,8 @@ description: |
 compatible: "nxp,lpcmp"
 
 include:
-  - base.yaml
+  - comparator-controller.yaml
   - pinctrl-device.yaml
-
-class: sensor
 
 properties:
   reg:

@@ -7,7 +7,7 @@ description: |
 compatible: "nxp,acomp"
 
 include:
-  - base.yaml
+  - comparator-controller.yaml
   - pinctrl-device.yaml
 
 properties:

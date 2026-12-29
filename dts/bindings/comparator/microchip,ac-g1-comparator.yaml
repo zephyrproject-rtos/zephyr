@@ -13,7 +13,7 @@ description: |
 compatible: "microchip,ac-g1-comparator"
 
 include:
-  - name: base.yaml
+  - name: comparator-controller.yaml
   - name: pinctrl-device.yaml
 
 properties:

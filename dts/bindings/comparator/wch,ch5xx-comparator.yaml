@@ -30,7 +30,7 @@ examples:
 compatible: "wch,ch5xx-comparator"
 
 include:
-  - name: base.yaml
+  - name: comparator-controller.yaml
   - name: pinctrl-device.yaml
 
 properties:
