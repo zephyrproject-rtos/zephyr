@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Chen Ren
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  WCH CH32X035 on-chip Code Flash controller. The CH32X035 SDK specifies
+  256-byte fast erase pages and fast programming through a page buffer loaded
+  with 32-bit words. The memory node below describes the 62 KiB Code Flash.
+
+compatible: "wch,ch32x035-flash-controller"
+
+include: flash-controller.yaml
+
+properties:
+  ranges:
+    required: true
+
+child-binding:
+  description: CH32X035 256-byte page Code Flash region
+  properties:
+    compatible:
+      type: string
+      const: soc-nv-flash
+    reg:
+      type: array
+      required: true
+    erase-block-size:
+      type: int
+      const: 256
+    write-block-size:
+      type: int
+      const: 256

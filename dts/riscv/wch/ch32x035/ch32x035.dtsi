@@ -14,6 +14,11 @@
 #include <zephyr/dt-bindings/reset/ch32x035-reset.h>
 
 / {
+	chosen {
+		zephyr,flash-controller = &flash_ctrl;
+		zephyr,flash = &flash0;
+	};
+
 	clocks {
 		/*
 		 * The CH32X035 has a single fixed 48 MHz HSI oscillator as the
@@ -258,13 +263,19 @@
 			};
 		};
 
-		flash0: flash@8000000 {
-			compatible = "soc-nv-flash";
-			reg = <0x08000000 DT_SIZE_K(62)>;
-			erase-block-size = <256>;
-			write-block-size = <256>;
+		flash_ctrl: flash-controller@40022000 {
+			compatible = "wch,ch32x035-flash-controller";
+			reg = <0x40022000 0x2c>;
+			ranges = <0x08000000 0x08000000 DT_SIZE_K(62)>;
 			#address-cells = <1>;
 			#size-cells = <1>;
+
+			flash0: flash@8000000 {
+				compatible = "soc-nv-flash";
+				reg = <0x08000000 DT_SIZE_K(62)>;
+				erase-block-size = <256>;
+				write-block-size = <256>;
+			};
 		};
 	};
 };
