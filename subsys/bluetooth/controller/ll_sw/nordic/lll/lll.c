@@ -443,6 +443,8 @@ int lll_reset(void)
 		return err;
 	}
 
+	lll_prepare_pipeline_reset();
+
 	return 0;
 }
 

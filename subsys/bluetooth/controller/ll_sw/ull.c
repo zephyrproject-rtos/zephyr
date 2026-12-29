@@ -967,6 +967,28 @@ void ll_reset(void)
 	/* Re-initialize the prep mfifo */
 	MFIFO_INIT(prep);
 
+#if !defined(CONFIG_BT_CTLR_LOW_LAT)
+	/* Stop the LLL preempt timeout ticker. It is left running when the
+	 * prepare it was started for is executed before the timeout expires,
+	 * and ll_deinit() fails with the ticker still queued. The ULL roles have
+	 * been reset and the prepare pipeline is empty, hence the LLL will not
+	 * start it again.
+	 */
+	{
+		uint32_t volatile ret_cb;
+		uint32_t ret;
+
+		ret_cb = TICKER_STATUS_BUSY;
+		ret = ticker_stop(TICKER_INSTANCE_ID_CTLR, TICKER_USER_ID_THREAD,
+				  TICKER_ID_LLL_PREEMPT, ull_ticker_status_give,
+				  (void *)&ret_cb);
+		/* Failure status is expected if the ticker has already
+		 * expired or was not started.
+		 */
+		(void)ull_ticker_status_take(ret, &ret_cb);
+	}
+#endif /* !CONFIG_BT_CTLR_LOW_LAT */
+
 	/* Re-initialize the free rx mfifo */
 	MFIFO_INIT(pdu_rx_free);
 
