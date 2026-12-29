@@ -9,6 +9,7 @@
  *
  */
 
+#include <errno.h>
 #include <zephyr/kernel.h>
 #include <zephyr/ztest.h>
 #include <zephyr/device.h>
@@ -24,6 +25,17 @@
 #define SOC_NV_FLASH_NODE DT_CHILD(DT_INST(0, zephyr_sim_flash), flash_sim_0)
 #endif /* CONFIG_ARCH_POSIX */
 #define FLASH_SIMULATOR_BASE_OFFSET DT_REG_ADDR(SOC_NV_FLASH_NODE)
+#define FLASH_DEV_NAME              DEVICE_DT_NAME(DT_CHOSEN(zephyr_flash_controller))
+
+ZTEST(shell_flash, test_flash_test_missing_repeat)
+{
+	zassert_equal(shell_execute_cmd(NULL, "flash test " FLASH_DEV_NAME " 0 0x1000"), -EINVAL);
+}
+
+ZTEST(shell_flash, test_flash_load_missing_size)
+{
+	zassert_equal(shell_execute_cmd(NULL, "flash load " FLASH_DEV_NAME " 0"), -EINVAL);
+}
 
 /* Test 'flash read' shell command */
 ZTEST(shell_flash, test_flash_read)
@@ -53,6 +65,7 @@ ZTEST(shell_flash, test_flash_read)
 	ret = flash_write(flash_dev, test_base, data, test_size);
 	zassert_equal(0, ret, "flash_write() failed: %d", ret);
 
+	shell_backend_dummy_clear_output(sh);
 	ret = shell_execute_cmd(NULL, "flash read 0 0x23");
 	zassert_equal(0, ret, "flash read failed: %d", ret);
 
