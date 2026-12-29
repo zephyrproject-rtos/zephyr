@@ -19,6 +19,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/net_buf.h>
 #include <zephyr/settings/settings.h>
+#include <zephyr/sys/atomic.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/ztest.h>
@@ -463,12 +464,28 @@ static void *id_setup(void)
 		zassert_equal(bt_id_reset_irk(BT_ID_DEFAULT, NULL), -EAGAIN,
 			      "IRK reset was allowed before the stack was ready");
 	}
+#if defined(CONFIG_BT_PRIVACY)
+	{
+		bt_addr_le_t rpa = *BT_ADDR_LE_ANY;
+
+		zassert_equal(bt_le_get_local_rpa(&rpa), -EAGAIN,
+			      "Local RPA read was allowed before the stack was ready");
+	}
+#endif
 
 	int err;
 
 	err = bt_enable(NULL);
 	zassert_ok(err, "Bluetooth init failed: %d", err);
 	zassert_equal(identity_count(), 1U, "Expected exactly one default identity");
+#if defined(CONFIG_BT_PRIVACY)
+	{
+		bt_addr_le_t rpa = *BT_ADDR_LE_ANY;
+
+		zassert_equal(bt_le_get_local_rpa(&rpa), -ENOENT,
+			      "Local RPA read succeeded before any RPA was programmed");
+	}
+#endif
 
 	return NULL;
 }
@@ -1008,6 +1025,27 @@ static ZTEST(bt_id_public_api, test_nrpa_adv_rejects_oob_get_local)
 	zassert_equal(err, -EINVAL, "Getting OOB data next to the advertiser gave %d", err);
 }
 
+static ZTEST(bt_id_public_api, test_get_local_rpa_rejects_nrpa)
+{
+	bt_addr_le_t addr = *BT_ADDR_LE_ANY;
+	bt_addr_t nrpa;
+	bt_addr_t after;
+	int err;
+
+	zassert_ok(bt_le_adv_start(NRPA_ADV_PARAM, NULL, 0U, NULL, 0U),
+		   "Failed to start advertising");
+	bt_addr_copy(&nrpa, &random_addr);
+	zassert_true(BT_ADDR_IS_NRPA(&nrpa), "The advertiser does not use an NRPA");
+
+	err = bt_le_get_local_rpa(&addr);
+	bt_addr_copy(&after, &random_addr);
+	zassert_ok(bt_le_adv_stop(), "Failed to stop advertising");
+
+	zassert_equal(err, -ENOENT, "Reading RPA while advertising with NRPA gave %d", err);
+	zassert_true(bt_addr_eq(&after, &nrpa), "Reading RPA changed the advertiser's NRPA");
+	zassert_true(bt_addr_le_eq(&addr, BT_ADDR_LE_ANY), "Output address was modified on error");
+}
+
 #if defined(CONFIG_BT_CENTRAL) && defined(CONFIG_BT_SMP)
 static ZTEST(bt_id_public_api, test_nrpa_adv_rejects_conn_create_with_host_resolving)
 {
@@ -1125,6 +1163,107 @@ static ZTEST(bt_id_public_api, test_rpa_timer_stops_without_active_scanner)
 	zassert_true(active_pending, "The RPA timer stopped for an active scanner");
 }
 #endif /* CONFIG_BT_OBSERVER && !CONFIG_BT_BROADCASTER && CONFIG_BT_RPA_TIMEOUT_DYNAMIC */
+
+static ZTEST(bt_id_public_api, test_get_local_rpa_returns_current_rpa_unchanged)
+{
+	struct bt_le_oob oob = {0};
+	bt_addr_le_t addr = *BT_ADDR_LE_ANY;
+	bt_addr_le_t addr2 = *BT_ADDR_LE_ANY;
+
+	zassert_equal(bt_le_get_local_rpa(NULL), -EINVAL, "NULL output pointer was accepted");
+
+	zassert_ok(bt_le_oob_get_local(BT_ID_DEFAULT, &oob), "Failed to get a new RPA");
+	zassert_true(bt_addr_le_is_rpa(&oob.addr), "OOB address is not an RPA");
+
+	zassert_ok(bt_le_get_local_rpa(&addr), "Failed to read the local RPA");
+	zassert_true(bt_addr_le_eq(&addr, &oob.addr), "Returned address differs from active RPA");
+	zassert_true(bt_addr_eq(&addr.a, &random_addr),
+		     "Controller random address changed while reading RPA");
+
+	zassert_ok(bt_le_get_local_rpa(&addr2), "Second read of the local RPA failed");
+	zassert_true(bt_addr_le_eq(&addr2, &addr), "Reading the local RPA rotated the address");
+	zassert_true(bt_addr_eq(&addr2.a, &random_addr),
+		     "Controller random address changed on repeated RPA read");
+}
+
+#if defined(CONFIG_BT_RPA_TIMEOUT_DYNAMIC) &&                                                      \
+	(defined(CONFIG_BT_CENTRAL) || !defined(CONFIG_BT_BROADCASTER))
+static ZTEST(bt_id_public_api, test_get_local_rpa_unchanged_after_rpa_timeout)
+{
+	const uint16_t rpa_timeout_s = 1U;
+	struct bt_le_oob oob = {0};
+	bt_addr_le_t addr = *BT_ADDR_LE_ANY;
+	bt_addr_t after;
+	bool valid_before;
+	bool valid_after;
+	int err;
+
+	zassert_ok(bt_le_set_rpa_timeout(rpa_timeout_s), "Failed to set the RPA timeout");
+	/* Program an RPA and schedule its expiry under the short timeout. */
+	zassert_ok(bt_le_oob_get_local(BT_ID_DEFAULT, &oob), "Failed to get a new RPA");
+
+	/* Let rpa_timeout() fire with no role running: BT_DEV_RPA_VALID is
+	 * cleared while the controller keeps the programmed RPA.
+	 */
+	(void)k_sleep(K_MSEC(rpa_timeout_s * MSEC_PER_SEC + 500U));
+	valid_before = atomic_test_bit(bt_dev.flags, BT_DEV_RPA_VALID);
+
+	err = bt_le_get_local_rpa(&addr);
+	bt_addr_copy(&after, &random_addr);
+	valid_after = atomic_test_bit(bt_dev.flags, BT_DEV_RPA_VALID);
+
+	zassert_ok(bt_le_set_rpa_timeout(CONFIG_BT_RPA_TIMEOUT),
+		   "Failed to restore the RPA timeout");
+
+	zassert_false(valid_before, "BT_DEV_RPA_VALID was not cleared on RPA timeout");
+	zassert_ok(err, "Reading RPA after timeout failed: %d", err);
+	zassert_true(bt_addr_le_eq(&addr, &oob.addr),
+		     "RPA changed after RPA timeout with no role running");
+	zassert_true(bt_addr_eq(&after, &oob.addr.a),
+		     "Controller random address changed after RPA timeout");
+	zassert_false(valid_after, "Reading RPA re-set BT_DEV_RPA_VALID");
+}
+
+#if defined(CONFIG_BT_OBSERVER)
+static ZTEST(bt_id_public_api, test_get_local_rpa_with_passive_scanner_after_rpa_timeout)
+{
+	const uint16_t rpa_timeout_s = 1U;
+	struct bt_le_oob oob = {0};
+	bt_addr_le_t addr = *BT_ADDR_LE_ANY;
+	bt_addr_t before;
+	bt_addr_t after;
+	int scan_err;
+	int stop_err = 0;
+	int err = -EIO;
+
+	zassert_ok(bt_le_set_rpa_timeout(rpa_timeout_s), "Failed to set the RPA timeout");
+	/* Program an RPA and schedule its expiry under the short timeout. */
+	zassert_ok(bt_le_oob_get_local(BT_ID_DEFAULT, &oob), "Failed to get a new RPA");
+
+	scan_err = bt_le_scan_start(BT_LE_SCAN_PASSIVE, NULL);
+	if (scan_err == 0) {
+		(void)k_sleep(K_MSEC(rpa_timeout_s * MSEC_PER_SEC + 500U));
+		bt_addr_copy(&before, &random_addr);
+
+		err = bt_le_get_local_rpa(&addr);
+		bt_addr_copy(&after, &random_addr);
+		stop_err = bt_le_scan_stop();
+	}
+
+	zassert_ok(bt_le_set_rpa_timeout(CONFIG_BT_RPA_TIMEOUT),
+		   "Failed to restore the RPA timeout");
+
+	zassert_ok(scan_err, "Passive scanning failed: %d", scan_err);
+	zassert_ok(stop_err, "Stopping passive scanning failed: %d", stop_err);
+	zassert_ok(err, "Reading RPA next to a passive scanner failed: %d", err);
+	zassert_true(bt_addr_le_is_rpa(&addr), "Returned address is not an RPA");
+	zassert_true(bt_addr_eq(&addr.a, &after),
+		     "Returned RPA differs from controller random address");
+	zassert_true(bt_addr_eq(&after, &before),
+		     "Controller random address changed next to a passive scanner");
+}
+#endif /* defined(CONFIG_BT_OBSERVER) */
+#endif /* CONFIG_BT_RPA_TIMEOUT_DYNAMIC && (CONFIG_BT_CENTRAL || !CONFIG_BT_BROADCASTER) */
 #endif /* defined(CONFIG_BT_PRIVACY) */
 
 /* The public identity address reaches the driver through the common driver

@@ -499,8 +499,9 @@ struct bt_dev {
 				CONFIG_BT_EXT_ADV_MAX_ADV_SET)];
 #endif
 #endif
-	/* Current local Random Address */
+	/* Current local Random Address, protected by random_addr_lock */
 	bt_addr_t                  random_addr;
+	struct k_spinlock          random_addr_lock;
 	uint8_t                    adv_conn_id;
 
 	/* Controller version & manufacturer information */
@@ -611,6 +612,22 @@ static inline bool bt_dev_cmd_supported(enum bt_dev_cmd cmd)
 static inline bool bt_dev_le_supported(void)
 {
 	return !IS_ENABLED(CONFIG_BT_CLASSIC) || BT_FEAT_LE(bt_dev.features);
+}
+
+static inline void bt_dev_random_addr_get(bt_addr_t *addr)
+{
+	k_spinlock_key_t key = k_spin_lock(&bt_dev.random_addr_lock);
+
+	bt_addr_copy(addr, &bt_dev.random_addr);
+	k_spin_unlock(&bt_dev.random_addr_lock, key);
+}
+
+static inline void bt_dev_random_addr_set(const bt_addr_t *addr)
+{
+	k_spinlock_key_t key = k_spin_lock(&bt_dev.random_addr_lock);
+
+	bt_addr_copy(&bt_dev.random_addr, addr);
+	k_spin_unlock(&bt_dev.random_addr_lock, key);
 }
 
 /* Assert that the current thread holds the host lock. k_mutex resets the

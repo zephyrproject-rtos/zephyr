@@ -3075,8 +3075,10 @@ struct bt_conn *bt_hci_le_enh_conn_complete(struct bt_hci_evt_le_enh_conn_comple
 							     &evt->local_rpa,
 							     BT_ADDR_LE_RANDOM);
 				} else {
-					bt_addr_le_copy_addr(&conn->le.resp_addr,
-							     &bt_dev.random_addr,
+					bt_addr_t rpa;
+
+					bt_dev_random_addr_get(&rpa);
+					bt_addr_le_copy_addr(&conn->le.resp_addr, &rpa,
 							     BT_ADDR_LE_RANDOM);
 				}
 			} else {
@@ -3109,8 +3111,10 @@ struct bt_conn *bt_hci_le_enh_conn_complete(struct bt_hci_evt_le_enh_conn_comple
 				bt_addr_le_copy_addr(&conn->le.init_addr,
 						     &evt->local_rpa, BT_ADDR_LE_RANDOM);
 			} else {
-				bt_addr_le_copy_addr(&conn->le.init_addr,
-						     &bt_dev.random_addr, BT_ADDR_LE_RANDOM);
+				bt_addr_t rpa;
+
+				bt_dev_random_addr_get(&rpa);
+				bt_addr_le_copy_addr(&conn->le.init_addr, &rpa, BT_ADDR_LE_RANDOM);
 			}
 		} else {
 			bt_addr_le_copy(&conn->le.init_addr,
@@ -3362,7 +3366,7 @@ static void le_legacy_conn_complete(struct net_buf *buf)
 	bt_addr_le_copy(&enh.peer_addr, &evt->peer_addr);
 
 	if (IS_ENABLED(CONFIG_BT_PRIVACY)) {
-		bt_addr_copy(&enh.local_rpa, &bt_dev.random_addr);
+		bt_dev_random_addr_get(&enh.local_rpa);
 	} else {
 		bt_addr_copy(&enh.local_rpa, BT_ADDR_ANY);
 	}
@@ -7063,7 +7067,7 @@ int bt_disable(void)
 #endif
 
 	/* If random address was set up - clear it */
-	bt_addr_copy(&bt_dev.random_addr, BT_ADDR_ANY);
+	bt_dev_random_addr_set(BT_ADDR_ANY);
 
 	bt_monitor_send(BT_MONITOR_CLOSE_INDEX, NULL, 0);
 

@@ -2996,6 +2996,38 @@ int bt_le_set_chan_map(uint8_t chan_map[5]);
 int bt_le_set_rpa_timeout(uint16_t new_rpa_timeout);
 
 /**
+ * @brief Get the local Resolvable Private Address (RPA) programmed in the controller.
+ *
+ * Reads the current device-wide LE random address programmed in the controller
+ * (via LE Set Random Address, used for scanning, initiating, legacy advertising,
+ * and PAwR sync connection acceptance) without modifying it or triggering an RPA
+ * rotation.
+ *
+ * The returned address can change at an RPA timeout or when another role starts,
+ * so it should be read again each time it is sent.
+ *
+ * To get the address of an extended advertising set, use
+ * @ref bt_le_ext_adv_get_info. To generate and program a new device-wide RPA
+ * (for example, before any role has set one), use @ref bt_le_oob_get_local.
+ *
+ * @note If controller-based privacy is used, the controller may substitute a
+ *       locally generated RPA towards a peer in its resolving list that the host
+ *       cannot observe. The host-programmed random address is reported in that
+ *       case.
+ *
+ * @kconfig_dep{CONFIG_BT_PRIVACY}.
+ *
+ * @param[out] addr Buffer to store the active LE random address.
+ *
+ * @retval 0        Success.
+ * @retval -EINVAL  @p addr is NULL.
+ * @retval -EAGAIN  Bluetooth is not ready.
+ * @retval -ENOTSUP Controller does not support LE.
+ * @retval -ENOENT  No RPA is currently programmed in the controller.
+ */
+int bt_le_get_local_rpa(bt_addr_le_t *addr);
+
+/**
  * @brief Helper for parsing advertising (or EIR or OOB) data.
  *
  * A helper for parsing the basic AD Types used for Extended Inquiry
@@ -3048,7 +3080,8 @@ struct bt_le_oob {
  * generating new Resolvable Private Address (RPA) that is valid for
  * @kconfig{CONFIG_BT_RPA_TIMEOUT} seconds. This address will be used for
  * advertising started by @ref bt_le_adv_start, active scanning and
- * connection creation.
+ * connection creation. To read the current device-wide RPA without rotating
+ * it or generating OOB data, use @ref bt_le_get_local_rpa.
  *
  * @note If privacy is enabled the RPA cannot be refreshed in the following
  *       cases:

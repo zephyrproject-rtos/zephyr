@@ -132,12 +132,14 @@ static void adv_unpause_enabled(struct bt_le_ext_adv *adv, void *data)
 static int set_random_address(const bt_addr_t *addr)
 {
 	struct net_buf *buf;
+	bt_addr_t current;
 	int err;
 
 	LOG_DBG("%s", bt_addr_str(addr));
 
 	/* Do nothing if we already have the right address */
-	if (bt_addr_eq(addr, &bt_dev.random_addr)) {
+	bt_dev_random_addr_get(&current);
+	if (bt_addr_eq(addr, &current)) {
 		return 0;
 	}
 
@@ -162,7 +164,8 @@ static int set_random_address(const bt_addr_t *addr)
 		return err;
 	}
 
-	bt_addr_copy(&bt_dev.random_addr, addr);
+	bt_dev_random_addr_set(addr);
+
 	return 0;
 }
 
@@ -501,7 +504,8 @@ int bt_id_set_adv_private_addr(struct bt_le_ext_adv *adv, uint32_t options)
 			le_rpa_timeout_submit();
 		}
 
-		err = bt_id_set_adv_random_addr(adv, &bt_dev.random_addr);
+		bt_dev_random_addr_get(&rpa);
+		err = bt_id_set_adv_random_addr(adv, &rpa);
 		if (!err) {
 			atomic_set_bit(adv->flags, BT_ADV_RPA_VALID);
 		}
@@ -2412,9 +2416,10 @@ void bt_id_save_adv_addr(struct bt_le_ext_adv *adv, uint8_t own_addr_type)
 			 * when scanning with a static random identity it is
 			 * already in place.
 			 */
-			bt_addr_le_copy_addr(&adv->adv_addr,
-					     &bt_dev.random_addr,
-					     BT_ADDR_LE_RANDOM);
+			bt_addr_t rpa;
+
+			bt_dev_random_addr_get(&rpa);
+			bt_addr_le_copy_addr(&adv->adv_addr, &rpa, BT_ADDR_LE_RANDOM);
 		}
 		break;
 	default:
@@ -2442,6 +2447,35 @@ int bt_br_oob_get_local(struct bt_br_oob *oob)
 	return 0;
 }
 #endif /* CONFIG_BT_CLASSIC */
+
+#if defined(CONFIG_BT_PRIVACY)
+int bt_le_get_local_rpa(bt_addr_le_t *addr)
+{
+	bt_addr_t rpa;
+
+	if (addr == NULL) {
+		return -EINVAL;
+	}
+
+	if (!atomic_test_bit(bt_dev.flags, BT_DEV_READY)) {
+		return -EAGAIN;
+	}
+
+	if (!bt_dev_le_supported()) {
+		return -ENOTSUP;
+	}
+
+	bt_dev_random_addr_get(&rpa);
+
+	if (!BT_ADDR_IS_RPA(&rpa)) {
+		return -ENOENT;
+	}
+
+	bt_addr_le_copy_addr(addr, &rpa, BT_ADDR_LE_RANDOM);
+
+	return 0;
+}
+#endif /* CONFIG_BT_PRIVACY */
 
 int bt_le_oob_get_local(uint8_t id, struct bt_le_oob *oob)
 {
@@ -2473,6 +2507,8 @@ int bt_le_oob_get_local(uint8_t id, struct bt_le_oob *oob)
 	      atomic_test_bit(adv->flags, BT_ADV_ENABLED) &&
 	      atomic_test_bit(adv->flags, BT_ADV_USE_IDENTITY) &&
 	      bt_dev.id_addr[id].type == BT_ADDR_LE_RANDOM)) {
+		bt_addr_t rpa;
+
 		if (IS_ENABLED(CONFIG_BT_CENTRAL) &&
 		    atomic_test_bit(bt_dev.flags, BT_DEV_INITIATING)) {
 			struct bt_conn *conn;
@@ -2517,7 +2553,8 @@ int bt_le_oob_get_local(uint8_t id, struct bt_le_oob *oob)
 
 		le_force_rpa_timeout();
 
-		bt_addr_le_copy_addr(&oob->addr, &bt_dev.random_addr, BT_ADDR_LE_RANDOM);
+		bt_dev_random_addr_get(&rpa);
+		bt_addr_le_copy_addr(&oob->addr, &rpa, BT_ADDR_LE_RANDOM);
 	} else {
 		bt_addr_le_copy(&oob->addr, &bt_dev.id_addr[id]);
 	}
