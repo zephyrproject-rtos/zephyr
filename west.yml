@@ -348,7 +348,7 @@ manifest:
       groups:
         - tools
     - name: nrf_hw_models
-      revision: 0569cfac3d8dd9c69f959dbc877f386139ebffcf
+      revision: 8cde974ad7f0ee24113f887cc868a06131840122
       path: modules/bsim_hw_models/nrf_hw_models
     - name: nrf_wifi
       revision: 45cb18fd563d7212d2a828da94d1a16455ec80e5
