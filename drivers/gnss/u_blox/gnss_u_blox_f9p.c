@@ -137,22 +137,22 @@ static int u_blox_f9p_init(const struct device *dev)
 
 static int ubx_f9p_start(const struct device *dev, enum gnss_start_mode mode)
 {
-	struct ubx_cfg_rst rst = { .reserved = 0 };
+	struct ubx_cfg_rst rst = {
+		.reset_mode = UBX_CFG_RST_MODE_SW_GNSS_ONLY,
+		.reserved = 0,
+	};
 
 	switch (mode) {
 	case GNSS_HOT_START:
 		rst.nav_bbr_mask = (uint16_t)UBX_CFG_RST_HOT_START;
-		rst.reset_mode = (uint8_t)UBX_CFG_RST_MODE_GNSS_START;
 		break;
 
 	case GNSS_WARM_START:
 		rst.nav_bbr_mask = (uint16_t)UBX_CFG_RST_WARM_START;
-		rst.reset_mode = (uint8_t)UBX_CFG_RST_MODE_GNSS_START;
 		break;
 
 	case GNSS_COLD_START:
 		rst.nav_bbr_mask = (uint16_t)UBX_CFG_RST_COLD_START;
-		rst.reset_mode = (uint8_t)UBX_CFG_RST_MODE_GNSS_START;
 		break;
 
 	default:
