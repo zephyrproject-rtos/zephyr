@@ -2110,7 +2110,7 @@ static void db_changed(void)
 			 * becomes change-aware in which case the error response
 			 * shall be sent again.
 			 */
-			conn = gatt_conn_lookup(BT_ID_DEFAULT, &cfg->peer);
+			conn = gatt_conn_lookup(cfg->id, &cfg->peer);
 			if (conn) {
 				bt_att_clear_out_of_sync_sent(conn);
 				bt_conn_unref(conn);
