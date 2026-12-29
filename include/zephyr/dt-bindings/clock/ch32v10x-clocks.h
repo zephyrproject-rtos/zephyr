@@ -12,75 +12,69 @@
  * @brief CH32V10x peripheral clock identifiers for devicetree bindings
  */
 
-/** @brief AHB bus register offset */
-#define CH32V10X_AHB_PCENR_OFFSET  0
-/** @brief APB2 bus register offset */
-#define CH32V10X_APB2_PCENR_OFFSET 1
-/** @brief APB1 bus register offset */
-#define CH32V10X_APB1_PCENR_OFFSET 2
+#include "ch32-common.h"
 
-/**
- * @brief Encode a clock identifier from bus and bit position
- */
-#define CH32V10X_CLOCK_CONFIG(bus, bit) (((CH32V10X_##bus##_PCENR_OFFSET) << 5) | (bit))
+#define CH32V10X_CLOCK_CONFIG(bus, bit) \
+	(((CH32_CLOCK_##bus##_CLOCK_ID) << CH32_CLOCK_CLOCK_ID_SHIFT) | \
+	 ((bit) << CH32_CLOCK_BIT_SHIFT))
 
-/** @brief DMA1 clock (AHB) */
-#define CH32V10X_CLOCK_DMA1  CH32V10X_CLOCK_CONFIG(AHB, 0)
-/** @brief SRAM clock (AHB) */
-#define CH32V10X_CLOCK_SRAM  CH32V10X_CLOCK_CONFIG(AHB, 2)
-/** @brief Flash interface clock (AHB) */
-#define CH32V10X_CLOCK_FLITF CH32V10X_CLOCK_CONFIG(AHB, 4)
-/** @brief CRC clock (AHB) */
-#define CH32V10X_CLOCK_CRC   CH32V10X_CLOCK_CONFIG(AHB, 6)
-/** @brief FSMC clock (AHB) */
-#define CH32V10X_CLOCK_FSMC  CH32V10X_CLOCK_CONFIG(AHB, 8)
-/** @brief USB HD clock (AHB) */
-#define CH32V10X_CLOCK_USBHD CH32V10X_CLOCK_CONFIG(AHB, 12)
+/** @brief DMA1 clock (HB) */
+#define CH32V10X_CLOCK_DMA1  CH32V10X_CLOCK_CONFIG(HB, 0)
+/** @brief SRAM clock (HB) */
+#define CH32V10X_CLOCK_SRAM  CH32V10X_CLOCK_CONFIG(HB, 2)
+/** @brief Flash interface clock (HB) */
+#define CH32V10X_CLOCK_FLITF CH32V10X_CLOCK_CONFIG(HB, 4)
+/** @brief CRC clock (HB) */
+#define CH32V10X_CLOCK_CRC   CH32V10X_CLOCK_CONFIG(HB, 6)
+/** @brief FSMC clock (HB) */
+#define CH32V10X_CLOCK_FSMC  CH32V10X_CLOCK_CONFIG(HB, 8)
+/** @brief USB HD clock (HB) */
+#define CH32V10X_CLOCK_USBHD CH32V10X_CLOCK_CONFIG(HB, 12)
 
-/** @brief AFIO clock (APB2) */
-#define CH32V10X_CLOCK_AFIO   CH32V10X_CLOCK_CONFIG(APB2, 0)
-/** @brief GPIO port A clock (APB2) */
-#define CH32V10X_CLOCK_IOPA   CH32V10X_CLOCK_CONFIG(APB2, 2)
-/** @brief GPIO port B clock (APB2) */
-#define CH32V10X_CLOCK_IOPB   CH32V10X_CLOCK_CONFIG(APB2, 3)
-/** @brief GPIO port C clock (APB2) */
-#define CH32V10X_CLOCK_IOPC   CH32V10X_CLOCK_CONFIG(APB2, 4)
-/** @brief GPIO port D clock (APB2) */
-#define CH32V10X_CLOCK_IOPD   CH32V10X_CLOCK_CONFIG(APB2, 5)
-/** @brief ADC1 clock (APB2) */
-#define CH32V10X_CLOCK_ADC1   CH32V10X_CLOCK_CONFIG(APB2, 9)
-/** @brief TIM1 clock (APB2) */
-#define CH32V10X_CLOCK_TIM1   CH32V10X_CLOCK_CONFIG(APB2, 11)
-/** @brief SPI1 clock (APB2) */
-#define CH32V10X_CLOCK_SPI1   CH32V10X_CLOCK_CONFIG(APB2, 12)
-/** @brief USART1 clock (APB2) */
-#define CH32V10X_CLOCK_USART1 CH32V10X_CLOCK_CONFIG(APB2, 14)
+/** @brief AFIO clock (PB2) */
+#define CH32V10X_CLOCK_AFIO   CH32V10X_CLOCK_CONFIG(PB2, 0)
+/** @brief GPIO port A clock (PB2) */
+#define CH32V10X_CLOCK_IOPA   CH32V10X_CLOCK_CONFIG(PB2, 2)
+/** @brief GPIO port B clock (PB2) */
+#define CH32V10X_CLOCK_IOPB   CH32V10X_CLOCK_CONFIG(PB2, 3)
+/** @brief GPIO port C clock (PB2) */
+#define CH32V10X_CLOCK_IOPC   CH32V10X_CLOCK_CONFIG(PB2, 4)
+/** @brief GPIO port D clock (PB2) */
+#define CH32V10X_CLOCK_IOPD   CH32V10X_CLOCK_CONFIG(PB2, 5)
+/** @brief ADC1 clock (PB2) */
+#define CH32V10X_CLOCK_ADC1   CH32V10X_CLOCK_CONFIG(PB2, 9)
+/** @brief TIM1 clock (PB2) */
+#define CH32V10X_CLOCK_TIM1   CH32V10X_CLOCK_CONFIG(PB2, 11)
+/** @brief SPI1 clock (PB2) */
+#define CH32V10X_CLOCK_SPI1   CH32V10X_CLOCK_CONFIG(PB2, 12)
+/** @brief USART1 clock (PB2) */
+#define CH32V10X_CLOCK_USART1 CH32V10X_CLOCK_CONFIG(PB2, 14)
 
-/** @brief TIM2 clock (APB1) */
-#define CH32V10X_CLOCK_TIM2   CH32V10X_CLOCK_CONFIG(APB1, 0)
-/** @brief TIM3 clock (APB1) */
-#define CH32V10X_CLOCK_TIM3   CH32V10X_CLOCK_CONFIG(APB1, 1)
-/** @brief TIM4 clock (APB1) */
-#define CH32V10X_CLOCK_TIM4   CH32V10X_CLOCK_CONFIG(APB1, 2)
-/** @brief WWDG clock (APB1) */
-#define CH32V10X_CLOCK_WWDG   CH32V10X_CLOCK_CONFIG(APB1, 11)
-/** @brief SPI2 clock (APB1) */
-#define CH32V10X_CLOCK_SPI2   CH32V10X_CLOCK_CONFIG(APB1, 14)
-/** @brief USART2 clock (APB1) */
-#define CH32V10X_CLOCK_USART2 CH32V10X_CLOCK_CONFIG(APB1, 17)
-/** @brief USART3 clock (APB1) */
-#define CH32V10X_CLOCK_USART3 CH32V10X_CLOCK_CONFIG(APB1, 18)
-/** @brief I2C1 clock (APB1) */
-#define CH32V10X_CLOCK_I2C1   CH32V10X_CLOCK_CONFIG(APB1, 21)
-/** @brief I2C2 clock (APB1) */
-#define CH32V10X_CLOCK_I2C2   CH32V10X_CLOCK_CONFIG(APB1, 22)
-/** @brief USB device clock (APB1) */
-#define CH32V10X_CLOCK_USBD   CH32V10X_CLOCK_CONFIG(APB1, 23)
-/** @brief CAN1 clock (APB1) */
-#define CH32V10X_CLOCK_CAN1   CH32V10X_CLOCK_CONFIG(APB1, 25)
-/** @brief Backup domain clock (APB1) */
-#define CH32V10X_CLOCK_BKP    CH32V10X_CLOCK_CONFIG(APB1, 27)
-/** @brief Power interface clock (APB1) */
-#define CH32V10X_CLOCK_PWR    CH32V10X_CLOCK_CONFIG(APB1, 28)
+/** @brief TIM2 clock (PB1) */
+#define CH32V10X_CLOCK_TIM2   CH32V10X_CLOCK_CONFIG(PB1, 0)
+/** @brief TIM3 clock (PB1) */
+#define CH32V10X_CLOCK_TIM3   CH32V10X_CLOCK_CONFIG(PB1, 1)
+/** @brief TIM4 clock (PB1) */
+#define CH32V10X_CLOCK_TIM4   CH32V10X_CLOCK_CONFIG(PB1, 2)
+/** @brief WWDG clock (PB1) */
+#define CH32V10X_CLOCK_WWDG   CH32V10X_CLOCK_CONFIG(PB1, 11)
+/** @brief SPI2 clock (PB1) */
+#define CH32V10X_CLOCK_SPI2   CH32V10X_CLOCK_CONFIG(PB1, 14)
+/** @brief USART2 clock (PB1) */
+#define CH32V10X_CLOCK_USART2 CH32V10X_CLOCK_CONFIG(PB1, 17)
+/** @brief USART3 clock (PB1) */
+#define CH32V10X_CLOCK_USART3 CH32V10X_CLOCK_CONFIG(PB1, 18)
+/** @brief I2C1 clock (PB1) */
+#define CH32V10X_CLOCK_I2C1   CH32V10X_CLOCK_CONFIG(PB1, 21)
+/** @brief I2C2 clock (PB1) */
+#define CH32V10X_CLOCK_I2C2   CH32V10X_CLOCK_CONFIG(PB1, 22)
+/** @brief USB device clock (PB1) */
+#define CH32V10X_CLOCK_USBD   CH32V10X_CLOCK_CONFIG(PB1, 23)
+/** @brief CAN1 clock (PB1) */
+#define CH32V10X_CLOCK_CAN1   CH32V10X_CLOCK_CONFIG(PB1, 25)
+/** @brief Backup domain clock (PB1) */
+#define CH32V10X_CLOCK_BKP    CH32V10X_CLOCK_CONFIG(PB1, 27)
+/** @brief Power interface clock (PB1) */
+#define CH32V10X_CLOCK_PWR    CH32V10X_CLOCK_CONFIG(PB1, 28)
 
 #endif /* ZEPHYR_INCLUDE_DT_BINDINGS_CLOCK_CH32V10X_CLOCKS_H_ */
