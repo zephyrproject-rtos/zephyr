@@ -23,7 +23,7 @@ struct stored_entry {
 BUILD_ASSERT(sizeof(struct stored_entry) == SECURE_STORAGE_ITS_TRANSFORM_MAX_STORED_DATA_SIZE);
 
 /** @return The length of a `struct stored_entry` whose `ciphertext` is `len` bytes long. */
-#define STORED_ENTRY_LEN(len) (sizeof(struct stored_entry) - CIPHERTEXT_MAX_SIZE + len)
+#define STORED_ENTRY_LEN(len) (sizeof(struct stored_entry) - CIPHERTEXT_MAX_SIZE + (len))
 
 struct additional_data {
 	secure_storage_its_uid_t uid;
@@ -37,21 +37,21 @@ psa_status_t secure_storage_its_transform_to_store(
 		size_t *stored_data_len)
 {
 	psa_status_t ret;
-	struct stored_entry *stored_entry = (struct stored_entry *)stored_data;
+	struct stored_entry *entry = (struct stored_entry *)stored_data;
 	const struct additional_data add_data = {.uid = uid, .create_flags = create_flags};
 	size_t ciphertext_len;
 
-	stored_entry->create_flags = create_flags;
+	entry->create_flags = create_flags;
 
-	ret = secure_storage_its_transform_aead_get_nonce(stored_entry->nonce);
+	ret = secure_storage_its_transform_aead_get_nonce(entry->nonce);
 	if (ret != PSA_SUCCESS) {
 		return ret;
 	}
 
 	ret = secure_storage_its_transform_aead_crypt(
-			PSA_KEY_USAGE_ENCRYPT, uid, stored_entry->nonce, sizeof(add_data),
+			PSA_KEY_USAGE_ENCRYPT, uid, entry->nonce, sizeof(add_data),
 			(const uint8_t *)&add_data, data_len, data,
-			sizeof(stored_entry->ciphertext), stored_entry->ciphertext,
+			sizeof(entry->ciphertext), entry->ciphertext,
 			&ciphertext_len);
 	if (ret == PSA_SUCCESS) {
 		__ASSERT_NO_MSG(ciphertext_len == data_len
@@ -72,19 +72,19 @@ psa_status_t secure_storage_its_transform_from_store(
 	}
 
 	psa_status_t ret;
-	struct stored_entry *stored_entry = (struct stored_entry *)stored_data;
+	struct stored_entry *entry = (struct stored_entry *)stored_data;
 	const struct additional_data add_data = {.uid = uid,
-						 .create_flags = stored_entry->create_flags};
+						 .create_flags = entry->create_flags};
 	const size_t ciphertext_len = stored_data_len - STORED_ENTRY_LEN(0);
 
 	ret = secure_storage_its_transform_aead_crypt(
-			PSA_KEY_USAGE_DECRYPT, uid, stored_entry->nonce, sizeof(add_data),
-			(const uint8_t *)&add_data, ciphertext_len, stored_entry->ciphertext,
+			PSA_KEY_USAGE_DECRYPT, uid, entry->nonce, sizeof(add_data),
+			(const uint8_t *)&add_data, ciphertext_len, entry->ciphertext,
 			data_size, data, data_len);
 	if (ret == PSA_SUCCESS) {
 		__ASSERT_NO_MSG(*data_len == ciphertext_len
 					     - SECURE_STORAGE_ITS_TRANSFORM_AEAD_TAG_SIZE);
-		*create_flags = stored_entry->create_flags;
+		*create_flags = entry->create_flags;
 	}
 	return ret;
 }
