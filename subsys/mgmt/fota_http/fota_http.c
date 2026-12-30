@@ -5,7 +5,7 @@
  */
 
 #include <errno.h>
-#include <stdlib.h>
+#include <stdint.h>
 #include <string.h>
 #include <strings.h>
 
@@ -71,9 +71,6 @@ struct fota_http_ctx {
 	size_t header_name_len;
 	bool header_name_done;
 	bool header_is_location;
-	bool header_is_range;
-	char content_range[FOTA_HTTP_RANGE_HEADER_MAX];
-	size_t content_range_len;
 	bool header_is_etag;
 	bool header_is_modified;
 	char etag[FOTA_HTTP_VALIDATOR_MAX];
@@ -477,7 +474,6 @@ static int on_header_field(struct http_parser *parser, const char *at, size_t le
 		dl->header_name_done = false;
 		dl->header_name_len = 0;
 		dl->header_is_location = false;
-		dl->header_is_range = false;
 		dl->header_is_etag = false;
 		dl->header_is_modified = false;
 	}
@@ -501,12 +497,8 @@ static int on_header_value(struct http_parser *parser, const char *at, size_t le
 	if (!dl->header_name_done) {
 		dl->header_name_done = true;
 		dl->header_is_location = header_is(dl, "Location");
-		dl->header_is_range = header_is(dl, "Content-Range");
 		if (dl->header_is_location) {
 			dl->location_len = 0;
-		}
-		if (dl->header_is_range) {
-			dl->content_range_len = 0;
 		}
 		dl->header_is_etag = header_is(dl, "ETag");
 		dl->header_is_modified = header_is(dl, "Last-Modified");
@@ -520,41 +512,12 @@ static int on_header_value(struct http_parser *parser, const char *at, size_t le
 
 	if (dl->header_is_location) {
 		append_value(dl->location, sizeof(dl->location), &dl->location_len, at, length);
-	} else if (dl->header_is_range) {
-		append_value(dl->content_range, sizeof(dl->content_range), &dl->content_range_len,
-			     at, length);
 	} else if (dl->header_is_etag) {
 		append_value(dl->etag, sizeof(dl->etag), &dl->etag_len, at, length);
 	} else if (dl->header_is_modified) {
 		append_value(dl->last_modified, sizeof(dl->last_modified), &dl->last_modified_len,
 			     at, length);
 	}
-
-	return 0;
-}
-
-static int parse_content_range(const struct fota_http_ctx *dl, size_t *start, size_t *total)
-{
-	const char *p = dl->content_range;
-	char *end;
-
-	if (dl->content_range_len == 0 || dl->content_range_len >= sizeof(dl->content_range) ||
-	    strncmp(p, "bytes ", 6) != 0) {
-		return -EBADMSG;
-	}
-
-	p += 6;
-	*start = strtoul(p, &end, 10);
-	if (end == p || *end != '-') {
-		return -EBADMSG;
-	}
-
-	p = strchr(end, '/');
-	if (p == NULL) {
-		return -EBADMSG;
-	}
-
-	*total = (p[1] == '*') ? 0 : strtoul(p + 1, NULL, 10);
 
 	return 0;
 }
@@ -577,8 +540,6 @@ static const struct http_parser_settings parser_cb = {
 static int check_response(struct fota_http_ctx *dl, const struct http_response *rsp)
 {
 	int status = rsp->http_status_code;
-	size_t start;
-	size_t total;
 	int ret;
 
 	dl->progress.http_status = status;
@@ -591,13 +552,17 @@ static int check_response(struct fota_http_ctx *dl, const struct http_response *
 	}
 
 	if (status == 206 && dl->resume_offset > 0) {
-		ret = parse_content_range(dl, &start, &total);
-		if (ret != 0 || start != dl->resume_offset) {
+		if (!rsp->cr_present ||
+		    rsp->content_range.start != dl->resume_offset ||
+		    rsp->content_range.end < rsp->content_range.start ||
+		    (rsp->content_range.total > 0 &&
+		     (rsp->content_range.end >= rsp->content_range.total ||
+		      (uint64_t)(size_t)rsp->content_range.total != rsp->content_range.total))) {
 			LOG_ERR("Unexpected Content-Range for offset %zu", dl->resume_offset);
 			return -EBADMSG;
 		}
 		if (dl->progress.total == 0) {
-			dl->progress.total = total;
+			dl->progress.total = (size_t)rsp->content_range.total;
 		}
 		ret = 0;
 	} else if (status == 200) {
@@ -738,8 +703,6 @@ static int do_request(struct fota_http_ctx *dl)
 	dl->header_name_len = 0;
 	dl->header_name_done = false;
 	dl->header_is_location = false;
-	dl->header_is_range = false;
-	dl->content_range_len = 0;
 	dl->header_is_etag = false;
 	dl->header_is_modified = false;
 	dl->etag_len = 0;
