@@ -258,7 +258,7 @@ bool bt_cap_common_conn_in_active_proc(const struct bt_conn *conn)
 		return false;
 	}
 
-	for (size_t i = 0U; i < active_proc.proc_initiated_cnt; i++) {
+	for (size_t i = 0U; i < active_proc.proc_cnt; i++) {
 #if defined(CONFIG_BT_CAP_INITIATOR_UNICAST)
 		if (bt_cap_common_active_proc_is_initiator()) {
 			if (active_proc.proc_param.initiator[i].stream->bap_stream.conn == conn) {
@@ -324,7 +324,7 @@ static void bt_cap_common_disconnected(struct bt_conn *conn, uint8_t reason)
 			/* For Initiator procedures, we may have multiple procedures per connection,
 			 * so loop through and count the ones that we consider "done"
 			 */
-			for (size_t i = 0U; i < active_proc_ptr->proc_initiated_cnt; i++) {
+			for (size_t i = 0U; i < active_proc_ptr->proc_cnt; i++) {
 				struct bt_cap_initiator_proc_param *proc_param =
 					&active_proc_ptr->proc_param.initiator[i];
 
