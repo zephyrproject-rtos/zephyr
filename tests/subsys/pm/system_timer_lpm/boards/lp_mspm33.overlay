@@ -1,0 +1,43 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Texas Instruments
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	chosen {
+		zephyr,system-timer-companion = &counterg4_0;
+	};
+
+	zephyr,user {
+		/* Exercise RUN, STOP, then STANDBY at three durations. */
+		sleep-durations-ms = <6 9 12 1413 2590>;
+	};
+};
+
+&counterg4_0 {
+	wakeup-source;
+	status = "okay";
+};
+
+&timg4_0 {
+	clocks = <&ckm MSPM0_CLOCK_LFCLK>;
+	wakeup-source;
+	ti,clk-prescaler = <0>;
+	status = "okay";
+};
+
+&run {
+	exit-latency-us = <200>;
+};
+
+&stop {
+	exit-latency-us = <500>;
+};
+
+&stdby0 {
+	exit-latency-us = <1000>;
+};
+
+&stdby1 {
+	exit-latency-us = <1000>;
+};

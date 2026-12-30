@@ -1,0 +1,15 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Texas Instruments
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* RUN, STOP and STANDBY0 */
+&cpu0 {
+	cpu-power-states = <&run &stop &stdby0>;
+};
+
+/ {
+	zephyr,user {
+		expected-pm-states = <&run &stop &stdby0 &stdby0 &stdby0>;
+	};
+};
