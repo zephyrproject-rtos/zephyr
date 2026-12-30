@@ -626,6 +626,8 @@ int hapd_config_network(struct hostapd_iface *iface,
 						: 2)) {
 					goto out;
 				}
+			} else if (!hostapd_cli_cmd_v("set sae_pwe 0")) {
+				goto out;
 			}
 		} else if (params->security == WIFI_SECURITY_TYPE_WPA_AUTO_PERSONAL) {
 			if (!hostapd_cli_cmd_v("set wpa 2")) {
@@ -686,11 +688,11 @@ int hapd_config_network(struct hostapd_iface *iface,
 			goto out;
 		}
 
-		if (params->transition_disable) {
-			if (!hostapd_cli_cmd_v("set transition_disable %d",
-				   params->transition_disable)) {
-				goto out;
-			}
+		/* Overwrite the saved bitmap on each start, including zero. */
+		if (!hostapd_cli_cmd_v("set transition_disable %x",
+				       (unsigned int)params->transition_disable)) {
+			ret = -EIO;
+			goto out;
 		}
 	} else {
 		if (!hostapd_cli_cmd_v("set wpa 0")) {
