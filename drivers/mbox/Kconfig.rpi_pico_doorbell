@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config MBOX_RPI_PICO_DOORBELL
+	bool "Inter-processor doorbell driver for the RP2350 SoC"
+	default y
+	depends on DT_HAS_RASPBERRYPI_PICO_DOORBELL_ENABLED
+	help
+	  Raspberry Pi Pico signalling-only mailbox driver based on the
+	  RP2350 SIO hardware doorbells (SIO_IRQ_BELL).

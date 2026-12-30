@@ -501,6 +501,13 @@
 				#mbox-cells = <0>;
 				status = "disabled";
 			};
+
+			doorbell: doorbell {
+				compatible = "raspberrypi,pico-doorbell";
+				interrupts = <26 RPI_PICO_DEFAULT_IRQ_PRIORITY>;
+				#mbox-cells = <1>;
+				status = "disabled";
+			};
 		};
 	};
 
