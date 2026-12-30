@@ -158,6 +158,97 @@ extern int z_stack_adjust_initialized;
 extern struct k_thread z_main_thread;
 #endif /* CONFIG_MULTITHREADING */
 
+#ifdef CONFIG_USERSPACE
+/* thread and stack objects under the kernel-object collector (kernel/userspace.c) */
+/* an OWNED object is about to be disposed: its pool drops the bookkeeping (weak in
+ * the kernel, provided by lib/os); may run under the scheduler lock
+ */
+struct k_object;
+void z_kobj_owner_release(struct k_object *ko, bool sched_locked);
+void z_kobj_halt_begin(const void *obj);
+void z_kobj_halt_clear(const void *obj);
+void z_kobj_collect(const void *obj, bool sched_locked);
+void z_kobj_graveyard_flush(void);
+void z_kobj_halt_end(const void *obj, bool sched_locked);
+void z_kobj_bind_stack(const void *stack);
+void z_kobj_reap(struct k_thread *thread, bool sched_locked);
+#else
+static inline void z_kobj_halt_begin(const void *obj)
+{
+	ARG_UNUSED(obj);
+}
+
+static inline void z_kobj_halt_clear(const void *obj)
+{
+	ARG_UNUSED(obj);
+}
+
+static inline void z_kobj_collect(const void *obj, bool sched_locked)
+{
+	ARG_UNUSED(obj);
+	ARG_UNUSED(sched_locked);
+}
+
+static inline void z_kobj_graveyard_flush(void)
+{
+}
+
+static inline void z_kobj_halt_end(const void *obj, bool sched_locked)
+{
+	ARG_UNUSED(obj);
+	ARG_UNUSED(sched_locked);
+}
+
+static inline void z_kobj_bind_stack(const void *stack)
+{
+	ARG_UNUSED(stack);
+}
+
+static inline void z_kobj_reap(struct k_thread *thread, bool sched_locked)
+{
+	ARG_UNUSED(thread);
+	ARG_UNUSED(sched_locked);
+}
+#endif /* CONFIG_USERSPACE */
+
+/* Explicit reclaim of a pooled thread (and its pooled stack) when there are no
+ * permission bits to count: provided by lib/os, -EINVAL for a thread the pool
+ * does not own. Only reached from the graveyard drain and the join epilogue.
+ */
+int z_sys_thread_reclaim(struct k_thread *thread, bool sched_locked);
+/* whether the pool owns this k_thread (weak false in the kernel) */
+bool z_sys_thread_owned(const struct k_thread *thread);
+
+#ifdef CONFIG_THREAD_ABORT_NEED_CLEANUP
+/* end of halt_thread(): park the thread in the graveyard; nothing is disposed
+ * under the scheduler lock. self: it halted on its own stack.
+ */
+void z_thread_retire(struct k_thread *thread, bool self, bool reap);
+/* a reap event (join, detach of a dead thread, process reap): finish any deferred
+ * disposal of the thread, then end every reference to it
+ */
+void z_thread_reap(struct k_thread *thread, bool sched_locked);
+/* dispose every graveyard entry, waiting for threads still switching out */
+void z_thread_graveyard_flush(void);
+#else
+static inline void z_thread_retire(struct k_thread *thread, bool self, bool reap)
+{
+	ARG_UNUSED(thread);
+	ARG_UNUSED(self);
+	ARG_UNUSED(reap);
+}
+
+static inline void z_thread_reap(struct k_thread *thread, bool sched_locked)
+{
+	z_kobj_reap(thread, sched_locked);
+}
+
+static inline void z_thread_graveyard_flush(void)
+{
+}
+#endif /* CONFIG_THREAD_ABORT_NEED_CLEANUP */
+
+
 
 K_KERNEL_STACK_ARRAY_DECLARE(z_interrupt_stacks, CONFIG_MP_MAX_NUM_CPUS,
 				    CONFIG_ISR_STACK_SIZE);
@@ -170,6 +261,20 @@ extern uint8_t *z_priv_stack_find(k_thread_stack_t *stack);
 /* Calculate stack usage. */
 int z_stack_space_get(const uint8_t *stack_start, size_t size, size_t *unused_ptr);
 
+#ifdef CONFIG_ZVFS_MMAP
+/* Release the memory mappings an exiting thread owns (lib/os/zvfs) */
+void z_zvfs_mmap_thread_exit(struct k_thread *thread);
+#endif /* CONFIG_ZVFS_MMAP */
+
+#ifdef CONFIG_MEM_WRITE_FAULT_HOOK
+/*
+ * Offered a write fault on a present page before it is treated as fatal.
+ * Returns true when the fault has been resolved and the access may retry.
+ * Runs in exception context: it must not block.
+ */
+bool z_mem_write_fault(void *addr);
+#endif /* CONFIG_MEM_WRITE_FAULT_HOOK */
+
 #ifdef CONFIG_GDBSTUB
 struct gdb_ctx;
 
@@ -178,6 +283,122 @@ struct gdb_ctx;
  */
 extern int z_gdb_main_loop(struct gdb_ctx *ctx);
 #endif /* CONFIG_GDBSTUB */
+
+struct k_poll_signal;
+
+/* raise @a sig to every poller registered on it, where k_poll_signal_raise() wakes one */
+void z_poll_signal_raise_all(struct k_poll_signal *sig, int result);
+
+#ifdef CONFIG_SIGNAL
+/*
+ * A blocking wait signals interrupt: it polls @a sig, which a signal queued to
+ * the thread raises. begin() is false when a signal is already due (do not
+ * wait); end() is true when one was claimed during the wait or is due now. The
+ * wait returns -EINTR in either case.
+ */
+bool z_sig_wait_begin(struct k_poll_signal *sig, unsigned long *token);
+bool z_sig_wait_end(unsigned long token);
+/* a deliverable signal is pending for the current thread: unblocked, not ignored */
+bool z_sig_interrupts(void);
+/*
+ * The current thread's next pend is one signals interrupt: a deliverable
+ * signal queued meanwhile returns it -EINTR. begin() is false when one is
+ * already due (do not wait); end() is true when the wait is to return -EINTR.
+ */
+bool z_sig_pend_begin(unsigned long *token);
+bool z_sig_pend_end(unsigned long token);
+/* a signal for @a thread: its interruptible pend returns -EINTR, its sleep ends */
+void z_sched_sig_interrupt(struct k_thread *thread);
+/*
+ * A signal interrupted the wait the system call in progress began when the delivery count was
+ * @a token. The call restarts when no handler runs and, unless @a restart is false, after a
+ * handler installed with K_SIG_SA_RESTART; otherwise it fails with EINTR. A kernel thread runs
+ * the handler here: true means the wait goes on, keeping @a end, the end of its timeout. A user
+ * thread's call returns, false, and the return to user mode delivers the signal; a restart
+ * re-enters the call, which z_sig_deadline() gives @a end.
+ */
+bool z_sig_interrupted(unsigned long token, bool restart, k_timepoint_t end);
+/* the end of the timeout a call starts with: the interrupted call's when this call restarts it */
+k_timepoint_t z_sig_deadline(k_timeout_t timeout);
+/* the system call in progress restarts one a signal interrupted */
+bool z_sig_restarting(void);
+/*
+ * The calling thread waits under @a mask: the mask in force is set aside and comes back when
+ * the call returns (unswap), or, when a signal the wait let through is delivered at that return,
+ * when its handler returns. K_SIG_KILL and K_SIG_STOP stay deliverable.
+ */
+void z_sig_mask_swap(const struct k_sig_set *mask);
+void z_sig_mask_unswap(void);
+/* k_sig_ctx.restart */
+enum {
+	Z_SIG_RESTART_NONE,
+	/* the call fails with EINTR; it restarts after a K_SIG_SA_RESTART handler */
+	Z_SIG_RESTART_EINTR,
+	/* the call fails with EINTR; it restarts only when no handler runs */
+	Z_SIG_RESTART_EINTR_ONLY,
+	/* the handler in progress returns into the interrupted call */
+	Z_SIG_RESTART_PENDING,
+	/* the call in progress restarts an interrupted one */
+	Z_SIG_RESTART_CALL,
+};
+#else
+static inline bool z_sig_wait_begin(struct k_poll_signal *sig, unsigned long *token)
+{
+	ARG_UNUSED(sig);
+	*token = 0;
+	return true;
+}
+
+static inline bool z_sig_wait_end(unsigned long token)
+{
+	ARG_UNUSED(token);
+	return false;
+}
+
+static inline bool z_sig_interrupts(void)
+{
+	return false;
+}
+
+static inline bool z_sig_pend_begin(unsigned long *token)
+{
+	*token = 0;
+	return true;
+}
+
+static inline bool z_sig_pend_end(unsigned long token)
+{
+	ARG_UNUSED(token);
+	return false;
+}
+
+static inline bool z_sig_interrupted(unsigned long token, bool restart, k_timepoint_t end)
+{
+	ARG_UNUSED(token);
+	ARG_UNUSED(restart);
+	ARG_UNUSED(end);
+	return false;
+}
+
+static inline k_timepoint_t z_sig_deadline(k_timeout_t timeout)
+{
+	return sys_timepoint_calc(timeout);
+}
+
+static inline bool z_sig_restarting(void)
+{
+	return false;
+}
+
+static inline void z_sig_mask_swap(const struct k_sig_set *mask)
+{
+	ARG_UNUSED(mask);
+}
+
+static inline void z_sig_mask_unswap(void)
+{
+}
+#endif /* CONFIG_SIGNAL */
 
 #ifdef CONFIG_INSTRUMENT_THREAD_SWITCHING
 void z_thread_mark_switched_in(void);
@@ -271,32 +492,162 @@ int z_kernel_stats_query(struct k_obj_core *obj_core, void *stats);
 
 #if defined(CONFIG_THREAD_ABORT_NEED_CLEANUP)
 /**
- * Perform cleanup at the end of k_thread_abort().
+ * Finish any deferred disposal of a thread object about to be reused.
  *
- * This performs additional cleanup steps at the end of k_thread_abort()
- * where these steps require that the thread is no longer running.
- * If the target thread is not the current running thread, the cleanup
- * steps will be performed immediately. However, if the target thread is
- * the current running thread (e.g. k_thread_abort(_current)), it defers
- * the cleanup steps to later when the work will be finished in another
- * context.
- *
- * @param thread Pointer to thread to be cleaned up.
- */
-void k_thread_abort_cleanup(struct k_thread *thread);
-
-/**
- * Check if thread is the same as the one waiting for cleanup.
- *
- * This is used to guard against reusing the same thread object
- * before the previous cleanup has finished. This will perform
- * the necessary cleanups before the thread object can be
- * reused. Should mainly be used during thread creation.
+ * A thread that halted on its own stack is disposed from the graveyard later;
+ * reusing its k_thread for a new thread must complete that first. Should
+ * mainly be used during thread creation.
  *
  * @param thread Pointer to thread to be checked.
  */
 void k_thread_abort_cleanup_check_reuse(struct k_thread *thread);
 #endif /* CONFIG_THREAD_ABORT_NEED_CLEANUP */
+
+#ifdef CONFIG_THREAD_RESULT
+/* cleanup handlers, thread-specific storage destructors, then abort; runs in the caller's mode */
+FUNC_NORETURN void z_thread_teardown(void);
+#endif /* CONFIG_THREAD_RESULT */
+
+#ifdef CONFIG_THREAD_CANCEL
+FUNC_NORETURN void z_thread_cancel_actuate(void);
+bool z_thread_cancel_try_actuate(void);
+/* the trampoline-side action that actuates a cancellation */
+void z_thread_cancel_handler(int sig, struct k_sig_info *info, void *ucontext);
+
+static inline bool z_thread_cancel_is_async(struct k_thread *thread)
+{
+	return (thread->base.user_options & K_CANCEL_ASYNC) != 0U;
+}
+
+static inline bool z_thread_cancel_is_enabled(struct k_thread *thread)
+{
+	return (thread->base.user_options & K_CANCEL_DISABLED) == 0U;
+}
+
+/* actuate the pending request when thread next returns from a system call */
+static inline void z_thread_cancel_arm(struct k_thread *thread)
+{
+	atomic_set(&thread->base.cancel_armed, 1);
+}
+#endif /* CONFIG_THREAD_CANCEL */
+
+#ifdef CONFIG_SYSCALL_RETURN_HOOK
+/* the trampoline: fetch the pending action with k_sig_current(), run it, k_sig_return() */
+void z_sig_trampoline(void);
+#endif /* CONFIG_SYSCALL_RETURN_HOOK */
+
+#ifdef CONFIG_SIGNAL_FAULT
+/* a fault's default action ends the faulting thread's process: without processes, the thread */
+static inline FUNC_NORETURN void z_process_exit_signaled(int sig)
+{
+	ARG_UNUSED(sig);
+	k_thread_abort(_current);
+	CODE_UNREACHABLE;
+}
+
+/* the calling thread belongs to one of the kernel-reserved processes */
+static inline bool z_process_self_is_reserved(void)
+{
+	return true;
+}
+#endif /* CONFIG_SIGNAL_FAULT */
+
+/*
+ * A signal operation holds the thread it works on from the moment it has the pointer
+ * until it is done with it: a pinned thread's object is not disposed of, and a join
+ * of it does not return.
+ */
+#ifdef CONFIG_SIGNAL
+static inline void z_sig_pin(struct k_thread *thread)
+{
+	atomic_inc(&thread->base.sig.pins);
+}
+
+static inline void z_sig_unpin(struct k_thread *thread)
+{
+	atomic_dec(&thread->base.sig.pins);
+}
+
+static inline bool z_sig_pinned(struct k_thread *thread)
+{
+	return atomic_get(&thread->base.sig.pins) > 0;
+}
+#else
+static inline bool z_sig_pinned(struct k_thread *thread)
+{
+	ARG_UNUSED(thread);
+
+	return false;
+}
+#endif /* CONFIG_SIGNAL */
+
+#ifdef CONFIG_SIGNAL_TARGET
+/*
+ * A stored reference to a thread: set while the thread lives (-ESRCH otherwise),
+ * cleared before its storage goes. With @a follow it passes to another thread of
+ * the process when its thread ends. z_sig_target_pin() gives the thread pinned,
+ * for the caller to z_sig_unpin(); z_sig_target_get() only tells whether one is there.
+ */
+void z_sig_target_init(struct k_sig_target *ref);
+int z_sig_target_set(struct k_sig_target *ref, k_tid_t tid, bool follow);
+void z_sig_target_clear(struct k_sig_target *ref);
+k_tid_t z_sig_target_get(const struct k_sig_target *ref);
+k_tid_t z_sig_target_pin(const struct k_sig_target *ref);
+/* a second reference to the same thread, for use once @a from's storage may be gone */
+void z_sig_target_copy(struct k_sig_target *ref, const struct k_sig_target *from);
+#ifdef CONFIG_USERSPACE
+/* @a child takes the object permissions of the thread @a ref names; -ESRCH when it is gone */
+int z_sig_target_perms_inherit(const struct k_sig_target *ref, struct k_thread *child);
+#endif /* CONFIG_USERSPACE */
+#endif /* CONFIG_SIGNAL_TARGET */
+
+#ifdef CONFIG_SIGNAL
+/* claim the next deliverable signal for the current thread into its context; 1 when claimed */
+int z_sig_claim(struct k_thread *tid);
+#ifdef CONFIG_SIGNAL_FAULT
+/* fault progress of the current thread (struct k_sig_ctx fault) */
+#define K_SIG_FAULT_NONE      0
+#define K_SIG_FAULT_PENDING   1 /* a handler is to run */
+#define K_SIG_FAULT_DELIVERED 2 /* the handler runs; its return ends the process */
+#define K_SIG_FAULT_FORCED    3 /* the default action ends the process */
+/*
+ * From the arch fault handler, interrupts locked: turn a user-mode fault of the current thread
+ * into a signal. True when the arch is to resume the thread in z_sig_fault_entry().
+ */
+bool z_sig_fault(int signo, int code, void *addr);
+/* a pending fault signal becomes the action being handled; 1 when claimed */
+int z_sig_fault_claim(struct k_thread *tid);
+#endif /* CONFIG_SIGNAL_FAULT */
+#ifdef CONFIG_USERSPACE
+/* user-mode code a faulting or killed thread resumes in: k_sig_fault(), forever */
+FUNC_NORETURN void z_sig_fault_entry(void);
+#endif /* CONFIG_USERSPACE */
+/* the current thread ends as a K_SIG_KILL ends it */
+FUNC_NORETURN void z_sig_kill_self(void);
+/* interrupt the CPU @a thread runs on, if another, so that it passes its exit path */
+void z_sched_kick(struct k_thread *thread);
+/* a signal may be deliverable to tid (its own or its process's) */
+bool z_sig_pending_any(struct k_thread *tid);
+#endif /* CONFIG_SIGNAL */
+
+#ifdef CONFIG_TIMER_REALTIME
+/* re-target armed absolute-realtime timers after a realtime clock change (internal) */
+void z_timer_realtime_settime(void);
+#endif /* CONFIG_TIMER_REALTIME */
+
+#ifdef CONFIG_TIMER_SIGNAL
+/* attach/detach signal-based expiry notification (internal; used by sys_timer) */
+void z_timer_sig_attach(struct k_timer *timer, k_pid_t target, int signo, union k_sig_val value);
+void z_timer_sig_detach(struct k_timer *timer);
+
+/* generation-side plumbing between kernel/timer.c and kernel/signal.c (internal) */
+int z_sig_queue_timer(struct k_timer *timer, k_pid_t pid, int signo, union k_sig_val value);
+void z_sig_purge_timer(struct k_timer *timer);
+
+/* delivery-side hooks: atomics only - must never take the timer lock (internal) */
+void z_timer_sig_delivered(struct k_timer *timer);
+void z_timer_sig_discarded(struct k_timer *timer);
+#endif /* CONFIG_TIMER_SIGNAL */
 
 #ifdef __cplusplus
 }

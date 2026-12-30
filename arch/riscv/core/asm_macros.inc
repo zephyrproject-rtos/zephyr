@@ -85,3 +85,15 @@
 #define RV_E(op...) op
 #define RV_I(op...) op
 #endif
+
+/*
+ * The fence after a satp write. A table change is fenced for every ASID that
+ * can hold its translations (mmu.c) and an ASID is never reused, so a switch
+ * alone leaves nothing stale and the TLB keeps both address spaces. Another
+ * hart's table changes are not fenced here yet (mmu.c, SMP TLB shootdown).
+ */
+#ifdef CONFIG_SMP
+#define RISCV_MMU_SWITCH_FENCE sfence.vma
+#else
+#define RISCV_MMU_SWITCH_FENCE
+#endif

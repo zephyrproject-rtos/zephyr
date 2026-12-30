@@ -63,7 +63,26 @@ struct x86_ssf {
 	unsigned long rsi;
 	char fxsave[X86_FXSAVE_SIZE];
 	unsigned long rdi;
+	/* Syscall return value stash (signal delivery), zeroed at entry */
+	unsigned long rax;
+	/* the syscall id, read back at exit; also keeps the fxsave area 16-byte aligned */
+	unsigned long syscall_id;
 	unsigned long rsp;
+};
+
+struct arch_sig_ctx {
+	unsigned long rip;
+	unsigned long rax;
+	unsigned long rsp;
+	unsigned long rflags;
+	/*
+	 * Callee-saved registers of the interrupted context. The signal trampoline chain
+	 * clobbers them per the ABI, and k_sig_return() resumes the interrupted context
+	 * without unwinding the trampoline's frames, so they are captured at redirection
+	 * and restored on the k_sig_return() exit path.
+	 */
+	unsigned long s[6]; /* rbx, rbp, r12..r15 */
+	unsigned long args[6]; /* rdi, rsi, rdx, r10, r8, r9: system call arguments */
 };
 
 #ifdef __cplusplus

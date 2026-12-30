@@ -112,7 +112,8 @@ config X86_CPU_HAS_SSE4A
 	bool
 
 config X86_CPU_HAS_CET
-	select ARCH_HAS_HW_SHADOW_STACK if !USERSPACE && !DYNAMIC_THREAD_ALLOC
+	select ARCH_HAS_HW_SHADOW_STACK \
+		if !USERSPACE && !(SYS_THREAD_STACK_MAX > SYS_THREAD_STACK_MIN)
 	bool
 
 if FPU || X86_64
@@ -331,6 +332,7 @@ config X86_VERY_EARLY_CONSOLE
 config X86_MMU
 	bool "Memory Management Unit"
 	select MMU
+	select ARCH_HAS_MEM_WRITE_FAULT
 	help
 	  This options enables the memory management unit present in x86
 	  and creates a set of page tables at boot time that is runtime-
@@ -536,6 +538,10 @@ config X86_CET_SOC_PREPARE_SHADOW_STACK_SWITCH
 	  When enabled, call SoC code just before switching shadow stacks.
 	  Code should be provided via soc_prepare_shadow_stack_switch assembler
 	  macro.
+
+config ARCH_SUPPORTS_USERSPACE_SIGNALS
+	bool
+	default y
 
 source "arch/x86/core/Kconfig.ia32"
 source "arch/x86/core/Kconfig.intel64"

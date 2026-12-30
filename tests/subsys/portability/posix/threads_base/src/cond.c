@@ -142,7 +142,7 @@ static void *static_cond_waiter(void *arg)
  */
 ZTEST(cond, test_cond_static_initializer_multithread)
 {
-	if (!IS_ENABLED(CONFIG_DYNAMIC_THREAD)) {
+	if (!IS_ENABLED(CONFIG_SYS_THREAD)) {
 		/* skip test if dynamic thread creation is not configured */
 		ztest_test_skip();
 		return;
@@ -210,7 +210,7 @@ static void *cond_contender_thread(void *arg)
  */
 ZTEST(cond, test_cond_static_initializer_contention)
 {
-	if (!IS_ENABLED(CONFIG_DYNAMIC_THREAD)) {
+	if (!IS_ENABLED(CONFIG_SYS_THREAD)) {
 		ztest_test_skip();
 		return;
 	}

@@ -10,6 +10,7 @@
 #include <stdint.h>
 #include <time.h>
 
+#include <zephyr/kernel.h>
 #include <zephyr/sys/clock.h>
 #include <zephyr/sys/timeutil.h>
 
