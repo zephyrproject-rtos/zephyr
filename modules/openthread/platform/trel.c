@@ -122,11 +122,16 @@ static void trel_receive_handler(struct net_socket_service_event *evt)
 	net_socklen_t addrlen = sizeof(addr);
 	ssize_t len = 0;
 	struct otbr_msg_ctx *req = NULL;
+	uint8_t discard;
 
 	trel_counters.mRxPackets++;
 
 	VerifyOrExit(evt->event.revents & ZSOCK_POLLIN);
-	VerifyOrExit(openthread_border_router_allocate_message((void **)&req) == OT_ERROR_NONE);
+	if (openthread_border_router_allocate_message((void **)&req) != OT_ERROR_NONE) {
+		/* Drop the datagram, so that it does not stay queued on the socket */
+		(void)zsock_recv(evt->event.fd, &discard, sizeof(discard), ZSOCK_MSG_DONTWAIT);
+		goto exit;
+	}
 
 	len = zsock_recvfrom(trel_sock, req->buffer, sizeof(req->buffer), 0,
 			     (struct net_sockaddr *)&addr, &addrlen);
@@ -140,9 +145,12 @@ static void trel_receive_handler(struct net_socket_service_event *evt)
 	req->cb = process_trel_message;
 
 	openthread_border_router_post_message(req);
+	req = NULL;
 
 exit:
-	return;
+	if (req != NULL) {
+		openthread_border_router_deallocate_message((void *)req);
+	}
 }
 
 static void process_trel_message(struct otbr_msg_ctx *msg_ctx_ptr)
