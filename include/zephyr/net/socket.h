@@ -561,6 +561,12 @@ __syscall int zsock_bind(int sock, const struct net_sockaddr *addr,
  * for normative description.
  * This function is also exposed as `connect()`
  * if @kconfig{CONFIG_POSIX_API} is defined.
+ *
+ * @retval 0 On success
+ * @retval -1 On error, with errno set: EINTR when a caught signal interrupted the wait for the
+ *            connection, which is then established asynchronously. After a handler installed
+ *            with @c K_SIG_SA_RESTART the call waits on for its connection instead, unless
+ *            @kconfig{CONFIG_NET_SOCKETS_CONNECT_RESTART} is disabled.
  */
 __syscall int zsock_connect(int sock, const struct net_sockaddr *addr,
 			    net_socklen_t addrlen);
@@ -586,6 +592,12 @@ __syscall int zsock_listen(int sock, int backlog);
  * for normative description.
  * This function is also exposed as `accept()`
  * if @kconfig{CONFIG_POSIX_API} is defined.
+ *
+ * @retval >=0 File descriptor of the accepted connection
+ * @retval -1 On error, with errno set: EINTR when a caught signal interrupted the wait. After
+ *            a handler installed with @c K_SIG_SA_RESTART the wait goes on instead, to its
+ *            original receive timeout unless @kconfig{CONFIG_NET_SOCKETS_TIMEOUT_RESTART} is
+ *            disabled.
  */
 __syscall int zsock_accept(int sock, struct net_sockaddr *addr, net_socklen_t *addrlen);
 
@@ -641,6 +653,12 @@ __syscall ssize_t zsock_sendmsg(int sock, const struct net_msghdr *msg,
  * for normative description.
  * This function is also exposed as `recvfrom()`
  * if @kconfig{CONFIG_POSIX_API} is defined.
+ *
+ * @retval >=0 Number of bytes received
+ * @retval -1 On error, with errno set: EINTR when a caught signal interrupted the wait. After
+ *            a handler installed with @c K_SIG_SA_RESTART the wait goes on instead, to its
+ *            original receive timeout unless @kconfig{CONFIG_NET_SOCKETS_TIMEOUT_RESTART} is
+ *            disabled.
  */
 __syscall ssize_t zsock_recvfrom(int sock, void *buf, size_t max_len,
 				 int flags, struct net_sockaddr *src_addr,
@@ -655,6 +673,12 @@ __syscall ssize_t zsock_recvfrom(int sock, void *buf, size_t max_len,
  * for normative description.
  * This function is also exposed as `recvmsg()`
  * if @kconfig{CONFIG_POSIX_API} is defined.
+ *
+ * @retval >=0 Number of bytes received
+ * @retval -1 On error, with errno set: EINTR when a caught signal interrupted the wait. After
+ *            a handler installed with @c K_SIG_SA_RESTART the wait goes on instead, to its
+ *            original receive timeout unless @kconfig{CONFIG_NET_SOCKETS_TIMEOUT_RESTART} is
+ *            disabled.
  */
 __syscall ssize_t zsock_recvmsg(int sock, struct net_msghdr *msg, int flags);
 

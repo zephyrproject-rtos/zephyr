@@ -19,8 +19,14 @@ static bool detached_thread_has_finished;
 
 /*
  * This should be discarded by the linker, in this specific testsuite, if
- * CONFIG_DYNAMIC_THREAD_ALLOC is not set
+ * stacks cannot be allocated beyond the static minimum
  */
+#if defined(CONFIG_SYS_THREAD) && (CONFIG_SYS_THREAD_STACK_MAX > CONFIG_SYS_THREAD_STACK_MIN)
+#define STACK_ALLOC true
+#else
+#define STACK_ALLOC false
+#endif
+
 #define STATIC_THREAD_STACK_SIZE (MAX(1024, PTHREAD_STACK_MIN + CONFIG_TEST_EXTRA_STACK_SIZE))
 static K_THREAD_STACK_DEFINE(static_thread_stack, STATIC_THREAD_STACK_SIZE);
 
@@ -158,7 +164,7 @@ ZTEST(xsi_threads_ext, test_pthread_attr_setstack)
 		zassert_equal(pthread_attr_setstack(&attr, stackaddr, stacksize - 1), EINVAL);
 	}
 
-	if (IS_ENABLED(CONFIG_DYNAMIC_THREAD_ALLOC)) {
+	if (STACK_ALLOC) {
 		/* ensure we can set a dynamic stack */
 		k_thread_stack_t *stack;
 
@@ -259,7 +265,7 @@ ZTEST(xsi_threads_ext, test_pthread_attr_setstacksize)
 		zassert_equal(pthread_attr_setstacksize(&attr, stacksize - 1), EINVAL);
 	}
 
-	if (IS_ENABLED(CONFIG_DYNAMIC_THREAD_ALLOC)) {
+	if (STACK_ALLOC) {
 		zassert_ok(pthread_attr_setstacksize(&attr, 2 * stacksize));
 		/* ensure we read back the same values as we specified */
 		zassert_ok(pthread_attr_getstacksize(&attr, &new_stacksize));
@@ -273,7 +279,7 @@ static void before(void *arg)
 	ARG_UNUSED(arg);
 
 	zassert_ok(pthread_attr_init(&attr));
-	if (!IS_ENABLED(CONFIG_DYNAMIC_THREAD_ALLOC)) {
+	if (!STACK_ALLOC) {
 		zassert_ok(pthread_attr_setstack(&attr, &static_thread_stack,
 						 STATIC_THREAD_STACK_SIZE));
 	}
