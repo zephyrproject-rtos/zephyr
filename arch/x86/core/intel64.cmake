@@ -20,3 +20,11 @@ zephyr_library_sources_ifdef(CONFIG_IRQ_OFFLOAD		intel64/irq_offload.c)
 zephyr_library_sources_ifdef(CONFIG_USERSPACE	intel64/userspace.S)
 zephyr_library_sources_ifdef(CONFIG_THREAD_LOCAL_STORAGE	intel64/tls.c)
 zephyr_library_sources_ifdef(CONFIG_DEBUG_COREDUMP	intel64/coredump.c)
+
+if(CONFIG_XEN)
+  zephyr_library_sources(
+    xen/hypercall.c
+    xen/hypercall.S
+  )
+  set_property(SOURCE xen/hypercall.S APPEND PROPERTY COMPILE_DEFINITIONS __ASSEMBLY__)
+endif()
