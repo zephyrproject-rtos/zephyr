@@ -35,6 +35,14 @@ for other uses.
 
 The board's blue LED is connected to PB4 and is available as ``led0``.
 
+The RST button is connected to PB23, the external reset input (RST#). It is
+exposed as the ``reset_button`` ``gpio-keys`` node and is disabled by default.
+It works only after ``CFG_RESET_EN`` is enabled with the ISP tool; then enable
+the node in an application overlay with ``&reset_button { status = "okay"; };``.
+
+The BOOT button is connected to PB22, the ISP download select pin, and is
+exposed as the ``boot_button`` ``gpio-keys`` node.
+
 Programming and Debugging
 **************************
 
