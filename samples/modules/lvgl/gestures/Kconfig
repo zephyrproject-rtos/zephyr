@@ -1,0 +1,25 @@
+# Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config LV_Z_DEMO_GESTURES_PINCH_UP_THRESHOLD
+	int "Pinch-out threshold (%)"
+	range 101 1000
+	default 160
+	help
+	  Finger separation scale ratio that triggers pinch-out zoom.
+
+config LV_Z_DEMO_GESTURES_PINCH_DOWN_THRESHOLD
+	int "Pinch-in threshold (%)"
+	range 1 99
+	default 65
+	help
+	  Finger separation scale ratio that triggers pinch-in zoom.
+
+config LV_Z_DEMO_GESTURES_ROTATION_THRESHOLD
+	int "Rotation threshold (milliradians)"
+	range 1 3141
+	default 200
+	help
+	  Two-finger rotation angle that triggers card rotation.
+
+source "Kconfig.zephyr"
