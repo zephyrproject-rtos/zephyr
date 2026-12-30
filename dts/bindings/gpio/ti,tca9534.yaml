@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  TI TCA9534 and TCA9534A 8-bit I2C GPIO expanders
+
+  The two parts differ only in the I2C address: 0x20 to 0x27 for the TCA9534,
+  0x38 to 0x3f for the TCA9534A. They have no reset pin.
+
+  The parts have no internal pull-up or pull-down and no interrupt mask. Do not
+  leave an unused pin without an external one as an input, which is the default:
+  if it floats, it can assert the interrupt output all the time. The datasheets
+  configure the unused pins of their application example as outputs. A GPIO hog
+  does this:
+
+    gpio@20 {
+      compatible = "ti,tca9534";
+      reg = <0x20>;
+      gpio-controller;
+      #gpio-cells = <2>;
+      ngpios = <8>;
+
+      unused-hog {
+        gpio-hog;
+        gpios = <6 GPIO_ACTIVE_HIGH>, <7 GPIO_ACTIVE_HIGH>;
+        output-low;
+      };
+    };
+
+  CONFIG_GPIO_HOGS_INIT_PRIORITY must be higher than
+  CONFIG_GPIO_PCA_SERIES_INIT_PRIORITY, which is not the case by default.
+  This delays the hogs of all GPIO controllers, also those of the SoC.
+
+compatible: "ti,tca9534"
+
+include:
+  - name: nxp,pca_series.yaml
+    property-blocklist:
+      - reset-gpios
+
+properties:
+  ngpios:
+    const: 8

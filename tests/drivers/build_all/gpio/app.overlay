@@ -481,6 +481,15 @@
 				int-gpios = <&test_gpio 0 0>;
 			};
 
+			test_i2c_tca9534: tca9534@25 {
+				compatible = "ti,tca9534";
+				reg = <0x25>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				ngpios = <8>;
+				int-gpios = <&test_gpio 0 0>;
+			};
+
 			test_i2c_pcal6534a: pcal6534@42 {
 				compatible = "nxp,pcal6534";
 				reg = <0x42>;
