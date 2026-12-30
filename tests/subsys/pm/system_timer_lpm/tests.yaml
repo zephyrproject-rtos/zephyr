@@ -19,7 +19,7 @@ tests:
       - kit_psc3m6_eval/psc3m6ges3ahq1
       - kit_pse84_eval/pse846gps2dbzc4a/m33
       - kit_pse84_eval/pse846gps2dbzc4a/m55
-  pm.system_timer_lpm.mspm0.policy0:
+  pm.system_timer_lpm.ti.policy0:
     platform_allow:
       - lp_mspm0g3507
       - lp_mspm0g3519
@@ -28,9 +28,9 @@ tests:
       - lp_mspm0g3519
       - lp_mspm0l2228
     extra_args:
-      - EXTRA_CONF_FILE=boards/lp_mspm0.conf
-      - EXTRA_DTC_OVERLAY_FILE=boards/lp_mspm0.overlay;boards/lp_mspm0_policy0.overlay
-  pm.system_timer_lpm.mspm0.policy1:
+      - platform:lp_mspm0:EXTRA_CONF_FILE=boards/lp_mspm0.conf
+      - platform:lp_mspm0:EXTRA_DTC_OVERLAY_FILE=boards/lp_mspm0.overlay;boards/lp_mspm0_policy0.overlay
+  pm.system_timer_lpm.ti.policy1:
     platform_allow:
       - lp_mspm0g3507
       - lp_mspm0g3519
@@ -39,9 +39,9 @@ tests:
       - lp_mspm0g3519
       - lp_mspm0l2228
     extra_args:
-      - EXTRA_CONF_FILE=boards/lp_mspm0.conf
-      - EXTRA_DTC_OVERLAY_FILE=boards/lp_mspm0.overlay;boards/lp_mspm0_policy1.overlay
-  pm.system_timer_lpm.mspm0.policy2:
+      - platform:lp_mspm0:EXTRA_CONF_FILE=boards/lp_mspm0.conf
+      - platform:lp_mspm0:EXTRA_DTC_OVERLAY_FILE=boards/lp_mspm0.overlay;boards/lp_mspm0_policy1.overlay
+  pm.system_timer_lpm.ti.policy2:
     platform_allow:
       - lp_mspm0g3507
       - lp_mspm0g3519
@@ -50,5 +50,5 @@ tests:
       - lp_mspm0g3519
       - lp_mspm0l2228
     extra_args:
-      - EXTRA_CONF_FILE=boards/lp_mspm0.conf
-      - EXTRA_DTC_OVERLAY_FILE=boards/lp_mspm0.overlay;boards/lp_mspm0_policy2.overlay
+      - platform:lp_mspm0:EXTRA_CONF_FILE=boards/lp_mspm0.conf
+      - platform:lp_mspm0:EXTRA_DTC_OVERLAY_FILE=boards/lp_mspm0.overlay;boards/lp_mspm0_policy2.overlay
