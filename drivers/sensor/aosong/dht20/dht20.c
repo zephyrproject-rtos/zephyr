@@ -37,6 +37,13 @@
 #define DHT20_RESET_REGISTER_1 0x1C
 #define DHT20_RESET_REGISTER_2 0x1E
 
+/*
+ * According to AHT20 datasheet V1.1, section 5.4,
+ * send the initialization command if calibration bit 3 is clear.
+ */
+#define AHT20_CALIBRATION_BIT BIT(3)
+#define AHT20_INIT_COMMAND   0xBE
+
 /** Measurement frame data indexes */
 #define DHT20_MEAS_STATUS_IDX      0
 #define DHT20_MEAS_HUMIDITY_IDX    1
@@ -58,8 +65,15 @@
 
 LOG_MODULE_REGISTER(DHT20, CONFIG_SENSOR_LOG_LEVEL);
 
+enum dht20_model {
+	DHT20_MODEL_DHT20,
+	DHT20_MODEL_AHT20,
+	DHT20_MODEL_AM2301B,
+};
+
 struct dht20_config {
 	struct i2c_dt_spec bus;
+	enum dht20_model model;
 };
 
 struct dht20_data {
@@ -124,6 +138,7 @@ static inline int initialize_status_register(const struct device *dev)
 {
 	int rc;
 	uint8_t status;
+	const struct dht20_config *cfg = dev->config;
 
 	rc = read_status(dev, &status);
 	if (rc < 0) {
@@ -131,7 +146,18 @@ static inline int initialize_status_register(const struct device *dev)
 		return rc;
 	}
 
-	if ((status & DHT20_STATUS_MASK_CHECK) != DHT20_STATUS_MASK_CHECK) {
+	if (cfg->model == DHT20_MODEL_AHT20) {
+		if ((status & AHT20_CALIBRATION_BIT) == 0) {
+			uint8_t tx_buf[] = {AHT20_INIT_COMMAND, 0x08, 0x00};
+
+			rc = i2c_write_dt(&cfg->bus, tx_buf, sizeof(tx_buf));
+			if (rc < 0) {
+				LOG_ERR("Failed to initialize AHT20.");
+				return rc;
+			}
+			k_msleep(DHT20_STATUS_RESET_SEQUENCE_WAIT_MS);
+		}
+	} else if ((status & DHT20_STATUS_MASK_CHECK) != DHT20_STATUS_MASK_CHECK) {
 		/*
 		 * According to datasheet 7.4
 		 * Reset register 0x1B, 0x1C and 0x1E if status does not match expected value
@@ -317,7 +343,10 @@ static DEVICE_API(sensor, dht20_driver_api) = {
 #define DEFINE_DHT20(n)                                                                            \
 	static struct dht20_data dht20_data_##n;                                                   \
                                                                                                    \
-	static const struct dht20_config dht20_config_##n = {.bus = I2C_DT_SPEC_INST_GET(n)};      \
+	static const struct dht20_config dht20_config_##n = {	\
+		.bus = I2C_DT_SPEC_INST_GET(n),	\
+		.model = DHT20_MODEL_DHT20,	\
+	};	\
                                                                                                    \
 	SENSOR_DEVICE_DT_INST_DEFINE(n, dht20_init, NULL, &dht20_data_##n, &dht20_config_##n,      \
 				     POST_KERNEL, CONFIG_SENSOR_INIT_PRIORITY, &dht20_driver_api);
@@ -333,7 +362,10 @@ DT_INST_FOREACH_STATUS_OKAY(DEFINE_DHT20)
 #define DEFINE_AHT20(n)                                                                            \
 	static struct dht20_data aht20_data_##n;                                                   \
                                                                                                    \
-	static const struct dht20_config aht20_config_##n = {.bus = I2C_DT_SPEC_INST_GET(n)};      \
+	static const struct dht20_config aht20_config_##n = {	\
+		.bus = I2C_DT_SPEC_INST_GET(n),	\
+		.model = DHT20_MODEL_AHT20,	\
+	};	\
                                                                                                    \
 	SENSOR_DEVICE_DT_INST_DEFINE(n, dht20_init, NULL, &aht20_data_##n, &aht20_config_##n,      \
 				     POST_KERNEL, CONFIG_SENSOR_INIT_PRIORITY, &dht20_driver_api);
@@ -349,7 +381,10 @@ DT_INST_FOREACH_STATUS_OKAY(DEFINE_AHT20)
 #define DEFINE_AM2301B(n)                                                                          \
 	static struct dht20_data am2301b_data_##n;                                                 \
                                                                                                    \
-	static const struct dht20_config am2301b_config_##n = {.bus = I2C_DT_SPEC_INST_GET(n)};    \
+	static const struct dht20_config am2301b_config_##n = {	\
+		.bus = I2C_DT_SPEC_INST_GET(n),	\
+		.model = DHT20_MODEL_AM2301B,	\
+	};	\
                                                                                                    \
 	SENSOR_DEVICE_DT_INST_DEFINE(n, dht20_init, NULL, &am2301b_data_##n, &am2301b_config_##n,  \
 				     POST_KERNEL, CONFIG_SENSOR_INIT_PRIORITY, &dht20_driver_api);
