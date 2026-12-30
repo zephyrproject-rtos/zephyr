@@ -1046,12 +1046,15 @@ out:
 	k_spin_unlock(&z_mm_lock, key);
 }
 
+/* Number of pages k_mem_update_flags() unmaps with one call */
+#define UPDATE_FLAGS_RUN 16
+
 int k_mem_update_flags(void *addr, size_t size, uint32_t flags)
 {
-	uintptr_t phys;
+	uintptr_t phys[UPDATE_FLAGS_RUN];
 	k_spinlock_key_t key;
-	size_t offset;
-	uint8_t *pos;
+	uint8_t *pos = addr;
+	size_t n, i, run;
 	int ret = 0;
 
 	k_mem_assert_virtual_region(addr, size);
@@ -1062,29 +1065,45 @@ int k_mem_update_flags(void *addr, size_t size, uint32_t flags)
 	 * We can achieve desired result without explicit architecture support
 	 * by unmapping and remapping the same physical memory using new flags.
 	 * The region need not be physically contiguous (e.g. from k_mem_map()),
-	 * so this is done one page at a time.
+	 * so the frame of each page is looked up. A few pages are unmapped at
+	 * a time, and each run of contiguous frames among them is mapped with
+	 * one call, to spare the architecture a call pair for every page.
 	 */
-	for (offset = 0; offset < size; offset += CONFIG_MMU_PAGE_SIZE) {
-		pos = (uint8_t *)addr + offset;
+	while (size != 0U) {
+		n = MIN(size / CONFIG_MMU_PAGE_SIZE, UPDATE_FLAGS_RUN);
 
-		ret = arch_page_phys_get(pos, &phys);
-		if (ret < 0) {
-			goto out;
+		for (i = 0; i < n; i++) {
+			ret = arch_page_phys_get(pos + (i * CONFIG_MMU_PAGE_SIZE), &phys[i]);
+			if (ret < 0) {
+				goto out;
+			}
 		}
 
 		/* TODO: detect and handle paged-out memory as well */
 
-		ret = arch_mem_unmap(pos, CONFIG_MMU_PAGE_SIZE);
+		ret = arch_mem_unmap(pos, n * CONFIG_MMU_PAGE_SIZE);
 		__ASSERT(ret == 0, "%s: arch_mem_unmap failed %d\n", __func__, ret);
 		if (ret != 0) {
 			goto out;
 		}
 
-		ret = arch_mem_map(pos, phys, CONFIG_MMU_PAGE_SIZE, flags);
-		__ASSERT(ret == 0, "%s: arch_mem_map failed %d\n", __func__, ret);
-		if (ret != 0) {
-			goto out;
+		for (i = 0; i < n; i += run) {
+			run = 1;
+			while (((i + run) < n) &&
+			       (phys[i + run] == (phys[i] + (run * CONFIG_MMU_PAGE_SIZE)))) {
+				run++;
+			}
+
+			ret = arch_mem_map(pos + (i * CONFIG_MMU_PAGE_SIZE), phys[i],
+					   run * CONFIG_MMU_PAGE_SIZE, flags);
+			__ASSERT(ret == 0, "%s: arch_mem_map failed %d\n", __func__, ret);
+			if (ret != 0) {
+				goto out;
+			}
 		}
+
+		pos += n * CONFIG_MMU_PAGE_SIZE;
+		size -= n * CONFIG_MMU_PAGE_SIZE;
 	}
 
 out:
