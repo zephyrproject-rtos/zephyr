@@ -47,7 +47,7 @@ static void lvgl_encoder_process_event(struct input_event *evt, void *user_data)
 
 int lvgl_encoder_input_init(const struct device *dev)
 {
-	return lvgl_input_register_driver(LV_INDEV_TYPE_ENCODER, dev);
+	return lvgl_input_register_driver(LV_INDEV_TYPE_ENCODER, dev, NULL);
 }
 
 #define BUTTON_CODE(inst)   DT_INST_PROP_OR(inst, button_input_code, -1)

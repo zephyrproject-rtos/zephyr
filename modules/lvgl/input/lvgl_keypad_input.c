@@ -52,7 +52,7 @@ static void lvgl_keypad_process_event(struct input_event *evt, void *user_data)
 
 int lvgl_keypad_input_init(const struct device *dev)
 {
-	return lvgl_input_register_driver(LV_INDEV_TYPE_KEYPAD, dev);
+	return lvgl_input_register_driver(LV_INDEV_TYPE_KEYPAD, dev, NULL);
 }
 
 #define ASSERT_PROPERTIES(inst)                                                                    \
