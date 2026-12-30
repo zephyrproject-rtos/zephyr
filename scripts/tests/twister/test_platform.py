@@ -72,7 +72,7 @@ simulation:
   exec: nsimdrv
 toolchain:
   - zephyr
-  - llvm
+  - host/llvm
 env:
   - dummynonexistentvar
 """,
@@ -92,7 +92,7 @@ env:
             'tier': 1,
             'type': 'unit',
             'simulators': [Simulator({'name': 'nsim', 'exec': 'nsimdrv'})],
-            'supported_toolchains': ['zephyr', 'llvm', 'cross-compile'],
+            'supported_toolchains': ['zephyr', 'host/llvm', 'cross-compile'],
             'env': ['dummynonexistentvar'],
             'env_satisfied': False
         },

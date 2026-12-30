@@ -518,7 +518,7 @@ structure in the main Zephyr tree: boards/<vendor>/<board_name>/""")
     coverage_group.add_argument("--gcov-tool", type=Path, default=None,
                      help="Path to the 'gcov' tool to use for code coverage reports. "
                           "By default it will be chosen in the following order:"
-                          " using ZEPHYR_TOOLCHAIN_VARIANT ('llvm': from LLVM_TOOLCHAIN_PATH),"
+                          " using ZEPHYR_TOOLCHAIN_VARIANT ('host/llvm': from LLVM_TOOLCHAIN_PATH),"
                           " gcov installed on the host - for 'native' or 'unit' platform types,"
                           " using ZEPHYR_SDK_INSTALL_DIR.")
 

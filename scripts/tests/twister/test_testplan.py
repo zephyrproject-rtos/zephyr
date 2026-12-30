@@ -726,7 +726,7 @@ def test_testplan_parse_build_toolchains_default(tmp_path):
 
 TESTDATA_TOOLCHAINS = [
     # testsuite integration_toolchains win over everything else
-    (['zephyr', 'llvm'], ['host/gnu'], None, 'arm', ['zephyr', 'llvm']),
+    (['zephyr/gnu', 'zephyr/llvm'], ['host/gnu'], None, 'arm', ['zephyr/gnu', 'zephyr/llvm']),
     # platform build_toolchains multiply the builds
     ([], ['host/gnu', 'host/llvm'], None, 'posix', ['host/gnu', 'host/llvm']),
     # posix/unit platforms default to a single host toolchain
