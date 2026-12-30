@@ -6,7 +6,6 @@ simulation:
 arch: x86
 toolchain:
   - zephyr
-  - llvm
 testing:
   default: true
   only_tags:
