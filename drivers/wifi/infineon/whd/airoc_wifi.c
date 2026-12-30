@@ -106,7 +106,7 @@ static struct airoc_wifi_data airoc_wifi_data = {0};
 PINCTRL_DT_INST_DEFINE(0);
 #endif
 
-static struct airoc_wifi_config airoc_wifi_config = {
+static struct airoc_wifi_config airoc_wifi_cfg = {
 #if defined(CONFIG_AIROC_WIFI_BUS_SDIO)
 	.bus_dev.bus_sdio = DEVICE_DT_GET(DT_INST_PARENT(0)),
 #elif defined(CONFIG_AIROC_WIFI_BUS_SPI)
@@ -2567,14 +2567,14 @@ static DEVICE_API(wifi_native, airoc_api) = {
 };
 
 #ifndef CONFIG_WIFI_NM_WPA_SUPPLICANT
-NET_DEVICE_DT_INST_DEFINE(0, airoc_init, NULL, &airoc_wifi_data, &airoc_wifi_config,
+NET_DEVICE_DT_INST_DEFINE(0, airoc_init, NULL, &airoc_wifi_data, &airoc_wifi_cfg,
 			  CONFIG_WIFI_INIT_PRIORITY, &airoc_api, ETHERNET_L2,
 			  NET_L2_GET_CTX_TYPE(ETHERNET_L2), NET_ETH_MTU);
 
 CONNECTIVITY_WIFI_MGMT_BIND(Z_DEVICE_DT_DEV_ID(DT_DRV_INST(0)));
 #else
 NET_DEVICE_INIT_INSTANCE(airoc_wifi_sta, "wlan0", 0, airoc_init, NULL, &airoc_wifi_data,
-			 &airoc_wifi_config, CONFIG_WIFI_INIT_PRIORITY, &airoc_api, ETHERNET_L2,
+			 &airoc_wifi_cfg, CONFIG_WIFI_INIT_PRIORITY, &airoc_api, ETHERNET_L2,
 			 NET_L2_GET_CTX_TYPE(ETHERNET_L2), NET_ETH_MTU)
 
 CONNECTIVITY_WIFI_MGMT_BIND(airoc_wifi_sta);
