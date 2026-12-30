@@ -1,0 +1,15 @@
+common:
+  tags:
+    - kernel
+    - scheduler
+  ignore_faults: true
+  integration_platforms:
+    - qemu_cortex_m3
+    - qemu_x86
+tests:
+  kernel.fatal.isr_wait.sem:
+    extra_configs:
+      - CONFIG_TEST_ISR_WAIT_SEM=y
+  kernel.fatal.isr_wait.mutex:
+    extra_configs:
+      - CONFIG_TEST_ISR_WAIT_MUTEX=y
