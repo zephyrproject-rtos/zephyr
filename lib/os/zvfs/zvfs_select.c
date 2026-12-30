@@ -23,7 +23,8 @@
 	bit_mask = 1UL << b_idx; \
 	}
 
-int zvfs_poll_internal(struct zvfs_pollfd *fds, int nfds, k_timeout_t timeout);
+int zvfs_poll_internal(struct zvfs_pollfd *fds, int nfds, k_timeout_t timeout, bool restart,
+		       const struct k_sig_set *mask);
 
 void ZVFS_FD_ZERO(struct zvfs_fd_set *set)
 {
@@ -144,7 +145,9 @@ int z_impl_zvfs_select(int nfds, struct zvfs_fd_set *ZRESTRICT readfds,
 		poll_timeout = timespec_to_timeout(timeout, NULL);
 	}
 
-	res = zvfs_poll_internal(pfds, num_pfds, poll_timeout);
+	res = zvfs_poll_internal(pfds, num_pfds, poll_timeout,
+				 IS_ENABLED(CONFIG_ZVFS_SELECT_RESTART),
+				 (const struct k_sig_set *)sigmask);
 	if (res == -1) {
 		return -1;
 	}
@@ -224,6 +227,7 @@ static int z_vrfy_zvfs_select(int nfds, struct zvfs_fd_set *ZRESTRICT readfds,
 {
 	struct zvfs_fd_set *readfds_copy = NULL, *writefds_copy = NULL, *exceptfds_copy = NULL;
 	struct timespec *to = NULL;
+	struct k_sig_set mask;
 	int ret = -1;
 
 	if (readfds) {
@@ -259,6 +263,27 @@ static int z_vrfy_zvfs_select(int nfds, struct zvfs_fd_set *ZRESTRICT readfds,
 			errno = ENOMEM;
 			goto out;
 		}
+	}
+
+	/*
+	 * Walk every bit the implementation would poll (it scans the whole
+	 * bitset, not just nfds): an in-use fd without a K_OBJ_FILE grant
+	 * faults; an fd naming no open file proceeds and yields EBADF.
+	 */
+	for (int fd = 0; fd < (int)ZVFS_FD_SETSIZE; fd++) {
+		if ((readfds_copy != NULL && ZVFS_FD_ISSET(fd, readfds_copy)) ||
+		    (writefds_copy != NULL && ZVFS_FD_ISSET(fd, writefds_copy)) ||
+		    (exceptfds_copy != NULL && ZVFS_FD_ISSET(fd, exceptfds_copy))) {
+			(void)zvfs_fd_syscall_verify(fd);
+		}
+	}
+
+	if (sigmask != NULL) {
+		if (k_usermode_from_copy(&mask, sigmask, sizeof(mask)) != 0) {
+			errno = EFAULT;
+			goto out;
+		}
+		sigmask = &mask;
 	}
 
 	ret = z_impl_zvfs_select(nfds, readfds_copy, writefds_copy, exceptfds_copy, to, sigmask);

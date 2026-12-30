@@ -29,6 +29,8 @@ LOG_MODULE_REGISTER(net_tcp, CONFIG_NET_TCP_LOG_LEVEL);
 #include "tcp_internal.h"
 #include "pmtu.h"
 
+#include <kernel_internal.h>
+
 #define ACK_DELAY K_MSEC(CONFIG_NET_TCP_ACK_DELAY)
 #define ZWP_MAX_DELAY_MS 120000
 #define DUPLICATE_ACK_RETRANSMIT_TRHESHOLD 3
@@ -6049,7 +6051,36 @@ int net_tcp_connect(struct net_context *context,
 		goto out;
 	}
 
-	(void)k_sem_take(&conn->connect_sem, timeout);
+	ret = net_tcp_connect_wait(context, timeout);
+
+out:
+	NET_DBG("[%p] ret=%d", conn, ret);
+
+	return ret;
+}
+
+int net_tcp_connect_wait(struct net_context *context, k_timeout_t timeout)
+{
+	struct tcp *conn = context->tcp;
+	const k_timepoint_t end = z_sig_deadline(timeout);
+	unsigned long token;
+
+	while (true) {
+		bool interrupted = !z_sig_pend_begin(&token);
+
+		if (!interrupted) {
+			(void)k_sem_take(&conn->connect_sem, sys_timepoint_timeout(end));
+			interrupted = z_sig_pend_end(token);
+		}
+		if (!interrupted || conn->connect_done) {
+			break;
+		}
+		if (!z_sig_interrupted(token, IS_ENABLED(CONFIG_NET_SOCKETS_CONNECT_RESTART),
+				       end)) {
+			/* the handshake goes on: a later connect() reports its outcome */
+			return -EINTR;
+		}
+	}
 
 	if (!conn->connect_done) {
 		if (conn->in_connect) {
@@ -6057,20 +6088,12 @@ int net_tcp_connect(struct net_context *context,
 			tcp_conn_close(conn, -ETIMEDOUT);
 		}
 
-		if (conn->rst_received) {
-			ret = -ECONNREFUSED;
-		} else {
-			ret = -ETIMEDOUT;
-		}
-		goto out;
+		return conn->rst_received ? -ECONNREFUSED : -ETIMEDOUT;
 	}
 
 	conn->in_connect = false;
 
-out:
-	NET_DBG("[%p] ret=%d", conn, ret);
-
-	return ret;
+	return 0;
 }
 
 int net_tcp_accept(struct net_context *context, net_tcp_accept_cb_t cb,

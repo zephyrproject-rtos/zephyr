@@ -287,4 +287,11 @@ static inline bool z_is_idle_thread_object(const struct k_thread *thread)
 }
 
 
+#ifdef CONFIG_SIGNAL
+/* drop the thread-directed signals a thread object's previous occupant never claimed */
+void z_sig_thread_drop(struct k_thread *tid);
+/* a halting thread takes its alarm with it */
+void z_sig_thread_exit(struct k_thread *tid);
+#endif /* CONFIG_SIGNAL */
+
 #endif /* ZEPHYR_KERNEL_INCLUDE_THREAD_H_ */
