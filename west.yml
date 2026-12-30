@@ -240,7 +240,7 @@ manifest:
         - hal
     - name: hal_rpi_pico
       path: modules/hal/rpi_pico
-      revision: 2e9dbf14fa56e5907aefb07e8e75010ec5210946
+      revision: pull/21/head
       groups:
         - hal
     - name: hal_sifli
