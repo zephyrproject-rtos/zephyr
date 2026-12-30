@@ -371,7 +371,13 @@ class BinaryHandler(Handler):
             else:
                 target = "run"
 
-            command = [self.generator_cmd, "-C", self.get_default_domain_build_dir(), target]
+            domain_build_dir = self.get_default_domain_build_dir()
+            if self.pid_fn:
+                # The simulator writes its PID file where it runs, which with sysbuild is
+                # the build directory of the main image
+                self.pid_fn = os.path.join(domain_build_dir, os.path.basename(self.pid_fn))
+
+            command = [self.generator_cmd, "-C", domain_build_dir, target]
         elif self.instance.testsuite.type == "unit":
             assert self.binary, "Missing binary in unit testsuite."
             command = [self.binary]
