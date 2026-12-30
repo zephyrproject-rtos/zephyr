@@ -558,6 +558,9 @@ Devicetree
 * :dtcompatible:`gnss-nmea-generic` supports optional enable and reset GPIOs, with configurable
   reset pulse and wake-up delays.
 
+* :dtcompatible:`nxp,imx-pwm` submodules can use the prescaled clock of submodule 0
+  through ``nxp,aux-clock`` to generate lower PWM frequencies.
+
 * :dtcompatible:`zephyr,charger-gpio` supports charging and charge-complete status inputs,
   including chargers without a software-controlled enable pin.
 

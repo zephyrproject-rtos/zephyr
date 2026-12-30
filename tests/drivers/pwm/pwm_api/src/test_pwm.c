@@ -85,6 +85,24 @@ static int test_task(uint32_t port, uint32_t period, uint32_t pulse, uint8_t uni
 	return TC_PASS;
 }
 
+#if DT_NODE_HAS_PROP(DT_ALIAS(pwm_1), nxp_aux_clock)
+ZTEST(pwm_basic, test_mcux_aux_clock)
+{
+	const struct device *source = DEVICE_DT_GET(DT_PHANDLE(DT_ALIAS(pwm_1), nxp_aux_clock));
+	const struct device *pwm = DEVICE_DT_GET(DT_ALIAS(pwm_1));
+	uint64_t source_rate;
+	uint64_t rate;
+
+	zassert_true(device_is_ready(source));
+	zassert_true(device_is_ready(pwm));
+	zassert_ok(pwm_set_cycles(source, 0, 1000, 0, 0));
+	zassert_ok(pwm_get_cycles_per_sec(source, 0, &source_rate));
+	zassert_ok(pwm_get_cycles_per_sec(pwm, 0, &rate));
+	zassert_equal(rate, source_rate / DT_PROP(DT_ALIAS(pwm_1), nxp_prescaler));
+	zassert_ok(pwm_set(pwm, 0, PWM_MSEC(100), PWM_MSEC(50), 0));
+}
+#endif
+
 ZTEST_USER(pwm_basic, test_pwm_nsec)
 {
 	/* Period : Pulse (2000000 : 1000000), unit (nsec). Voltage : 1.65V */
