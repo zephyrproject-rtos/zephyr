@@ -76,6 +76,7 @@ static struct k_spinlock obj_lock;         /* kobj struct data */
 #ifdef CONFIG_DYNAMIC_OBJECTS
 extern uint8_t _thread_idx_map[CONFIG_MAX_THREAD_BYTES];
 #endif /* CONFIG_DYNAMIC_OBJECTS */
+static void clear_perms_cb_locked(struct k_object *ko, void *ctx_ptr);
 
 static void unref_check(struct k_object *ko, uintptr_t index, bool locked);
 
@@ -161,10 +162,9 @@ uint8_t *z_priv_stack_find(k_thread_stack_t *stack)
 #define DYN_OBJ_DATA_ALIGN_K_THREAD	(sizeof(void *))
 #endif /* ARCH_DYNAMIC_OBJ_K_THREAD_ALIGNMENT */
 
-#ifdef CONFIG_DYNAMIC_THREAD_STACK_SIZE
+#ifdef CONFIG_SYS_THREAD_STACK_SIZE
 #if defined(CONFIG_MPU_STACK_GUARD) || defined(CONFIG_PMP_STACK_GUARD)
-#define DYN_OBJ_DATA_ALIGN_K_THREAD_STACK \
-	Z_THREAD_STACK_OBJ_ALIGN(CONFIG_DYNAMIC_THREAD_STACK_SIZE)
+#define DYN_OBJ_DATA_ALIGN_K_THREAD_STACK Z_THREAD_STACK_OBJ_ALIGN(CONFIG_SYS_THREAD_STACK_SIZE)
 #else
 #define DYN_OBJ_DATA_ALIGN_K_THREAD_STACK \
 	Z_THREAD_STACK_OBJ_ALIGN(CONFIG_PRIVILEGED_STACK_SIZE)
@@ -172,7 +172,7 @@ uint8_t *z_priv_stack_find(k_thread_stack_t *stack)
 #else
 #define DYN_OBJ_DATA_ALIGN_K_THREAD_STACK \
 	Z_THREAD_STACK_OBJ_ALIGN(ARCH_STACK_PTR_ALIGN)
-#endif /* CONFIG_DYNAMIC_THREAD_STACK_SIZE */
+#endif /* CONFIG_SYS_THREAD_STACK_SIZE */
 
 #define DYN_OBJ_DATA_ALIGN		\
 	MAX(DYN_OBJ_DATA_ALIGN_K_THREAD, (sizeof(void *)))
@@ -184,6 +184,28 @@ struct dyn_obj {
 	/* The object itself */
 	void *data;
 };
+
+/* a thread or stack object is live from k_object_init() at creation until
+ * halt_thread() has finished with it (K_OBJ_FLAG_HALTING): never disposed before
+ */
+static inline bool kobj_live(const struct k_object *ko)
+{
+	return ((ko->type == K_OBJ_THREAD) || (ko->type == K_OBJ_THREAD_STACK_ELEMENT)) &&
+	       ((ko->flags & (K_OBJ_FLAG_INITIALIZED | K_OBJ_FLAG_HALTING)) != 0U);
+}
+
+static void kobj_free_data(struct dyn_obj *dyn);
+
+static inline bool kobj_referenced(const struct k_object *ko)
+{
+	for (int i = 0; i < K_OBJ_PERM_BYTES; i++) {
+		if (ko->perms[i] != 0U) {
+			return true;
+		}
+	}
+
+	return false;
+}
 
 extern struct k_object *z_object_gperf_find(const void *obj);
 extern void z_object_gperf_wordlist_foreach(_wordlist_cb_func_t func,
@@ -263,12 +285,14 @@ static struct dyn_obj *dyn_object_find(const void *obj)
 	return node;
 }
 
+#ifndef CONFIG_PROCESS
 static void clear_perms_cb(struct k_object *ko, void *ctx_ptr)
 {
 	uintptr_t id = (uintptr_t)ctx_ptr;
 
 	unref_check(ko, id, false);
 }
+#endif /* CONFIG_PROCESS */
 
 /**
  * @internal
@@ -300,7 +324,9 @@ static bool thread_idx_alloc(uintptr_t *tidx)
 		idx = find_lsb_set(_thread_idx_map[i]);
 
 		if (idx != 0) {
+#ifndef CONFIG_PROCESS
 			struct dyn_obj *obj, *next;
+#endif /* CONFIG_PROCESS */
 
 			*tidx = base + (idx - 1);
 
@@ -309,6 +335,7 @@ static bool thread_idx_alloc(uintptr_t *tidx)
 			 */
 			_thread_idx_map[i] &= ~(BIT(idx - 1));
 
+#ifndef CONFIG_PROCESS
 			/* Clear permission from all objects */
 
 			z_object_gperf_wordlist_foreach(clear_perms_cb, (void *)*tidx);
@@ -316,6 +343,7 @@ static bool thread_idx_alloc(uintptr_t *tidx)
 			SYS_DLIST_FOR_EACH_CONTAINER_SAFE(&obj_list, obj, next, dobj_list) {
 				clear_perms_cb(&obj->kobj, (void *)*tidx);
 			}
+#endif /* CONFIG_PROCESS */
 
 			ret = true;
 			break;
@@ -326,6 +354,17 @@ static bool thread_idx_alloc(uintptr_t *tidx)
 
 	k_spin_unlock(&lists_lock, key);
 	return ret;
+}
+
+/* Caller must hold lists_lock so two concurrent frees of thread indices within
+ * the same byte cannot lose a bit in the non-atomic |=.
+ */
+static void thread_idx_map_set(uintptr_t tidx)
+{
+	int base = tidx / NUM_BITS(_thread_idx_map[0]);
+	int offset = tidx % NUM_BITS(_thread_idx_map[0]);
+
+	_thread_idx_map[base] |= BIT(offset);
 }
 
 /**
@@ -340,24 +379,21 @@ static bool thread_idx_alloc(uintptr_t *tidx)
  **/
 static void thread_idx_free(uintptr_t tidx)
 {
+#ifndef CONFIG_PROCESS
 	struct dyn_obj *obj, *next;
+#endif /* CONFIG_PROCESS */
 
-	z_object_gperf_wordlist_foreach(clear_perms_cb, (void *)tidx);
-
-	/* Hold lists_lock so two concurrent k_object_free() calls on thread indices
-	 * within the same byte cannot lose a bit in the non-atomic |=.
-	 */
 	k_spinlock_key_t key = k_spin_lock(&lists_lock);
+
+#ifndef CONFIG_PROCESS
+	z_object_gperf_wordlist_foreach(clear_perms_cb, (void *)tidx);
 
 	SYS_DLIST_FOR_EACH_CONTAINER_SAFE(&obj_list, obj, next, dobj_list) {
 		clear_perms_cb(&obj->kobj, (void *)tidx);
 	}
+#endif /* CONFIG_PROCESS */
 
-	/* Figure out which bits to set in _thread_idx_map[] and set it. */
-	int base = tidx / NUM_BITS(_thread_idx_map[0]);
-	int offset = tidx % NUM_BITS(_thread_idx_map[0]);
-
-	_thread_idx_map[base] |= BIT(offset);
+	thread_idx_map_set(tidx);
 
 	k_spin_unlock(&lists_lock, key);
 }
@@ -389,8 +425,10 @@ static struct k_object *dynamic_object_create(enum k_objects otype, size_t align
 			return NULL;
 		}
 
-		dyn->data = z_thread_aligned_alloc(DYN_OBJ_DATA_ALIGN_K_THREAD_STACK,
-						     adjusted_size);
+		/* a power-of-two MPU needs the user stack aligned to its own size */
+		dyn->data = z_thread_aligned_alloc(
+			MAX(DYN_OBJ_DATA_ALIGN_K_THREAD_STACK, Z_THREAD_STACK_OBJ_ALIGN(size)),
+			adjusted_size);
 		if (dyn->data == NULL) {
 			k_free(dyn);
 			return NULL;
@@ -459,7 +497,7 @@ static struct k_object *dynamic_object_create(enum k_objects otype, size_t align
 
 	dyn->kobj.type = otype;
 	dyn->kobj.flags = 0;
-	(void)memset(dyn->kobj.perms, 0, CONFIG_MAX_THREAD_BYTES);
+	(void)memset(dyn->kobj.perms, 0, K_OBJ_PERM_BYTES);
 
 	k_spinlock_key_t key = k_spin_lock(&lists_lock);
 
@@ -498,6 +536,12 @@ static void *z_object_alloc(enum k_objects otype, size_t size)
 		return NULL;
 	}
 
+	if ((otype == K_OBJ_THREAD) || (otype == K_OBJ_THREAD_STACK_ELEMENT)) {
+		/* deferred disposals of dead threads come back first */
+		z_thread_graveyard_flush();
+	}
+	z_kobj_graveyard_flush();
+
 	switch (otype) {
 	case K_OBJ_THREAD:
 		if (!thread_idx_alloc(&tidx)) {
@@ -506,10 +550,10 @@ static void *z_object_alloc(enum k_objects otype, size_t size)
 		}
 		break;
 	/* The following are currently not allowed at all */
-#ifdef CONFIG_SYS_MUTEX_IMPL_K_MUTEX
-	case K_OBJ_SYS_MUTEX:  /* Lives in user memory */
-#endif                         /* CONFIG_SYS_MUTEX_IMPL_K_MUTEX */
-	case K_OBJ_NET_SOCKET: /* Indeterminate size */
+	case K_OBJ_NET_SOCKET:			/* Indeterminate size */
+#if defined(CONFIG_ZVFS_FDTABLE)
+	case K_OBJ_FILE:			/* Static fdtable slots only */
+#endif
 		LOG_ERR("forbidden object type '%s' requested",
 			otype_to_str(otype));
 		return NULL;
@@ -557,6 +601,7 @@ void k_object_free(void *obj)
 {
 	struct dyn_obj *dyn = NULL;
 	bool free_thread_idx = false;
+	bool release = false;
 	uintptr_t thread_idx = 0;
 
 	/* This function is intentionally not exposed to user mode.
@@ -573,12 +618,32 @@ void k_object_free(void *obj)
 	dyn = dyn_object_find_locked(obj);
 
 	if (dyn != NULL) {
+#ifdef CONFIG_PROCESS
+		if ((dyn->kobj.type == K_OBJ_PROCESS) &&
+		    (((struct k_process *)obj)->state != K_PROCESS_UNUSED)) {
+			/* a live or unreaped process record must not be freed;
+			 * its memory is reclaimed at reap
+			 */
+			k_spin_unlock(&lists_lock, key);
+			return;
+		}
+#endif /* CONFIG_PROCESS */
+		k_spinlock_key_t okey = k_spin_lock(&obj_lock);
+		bool live = kobj_live(&dyn->kobj);
+
+		k_spin_unlock(&obj_lock, okey);
+		if (live) {
+			/* a thread may still run on it: its halt collects it */
+			k_spin_unlock(&lists_lock, key);
+			return;
+		}
 		sys_dlist_remove(&dyn->dobj_list);
 
 		if (dyn->kobj.type == K_OBJ_THREAD) {
 			free_thread_idx = true;
 			thread_idx = dyn->kobj.data.thread_id;
 		}
+		release = (dyn->kobj.flags & K_OBJ_FLAG_OWNED) != 0U;
 	}
 	k_spin_unlock(&lists_lock, key);
 
@@ -591,34 +656,12 @@ void k_object_free(void *obj)
 	}
 
 	if (dyn != NULL) {
-#ifdef CONFIG_OBJ_CORE
-		if (dyn->kobj.type != K_OBJ_THREAD_STACK_ELEMENT) {
-			k_obj_core_evict_range(obj, obj_size_get(dyn->kobj.type));
+		if (release) {
+			z_kobj_owner_release(&dyn->kobj, false);
 		}
-#endif /* CONFIG_OBJ_CORE */
-#ifdef CONFIG_DYNAMIC_OBJECTS_FORCE_STACK_CACHED
-		/* We may have nudged the pointer to point to the cached area
-		 * in dynamic_object_create() when we first created the thread
-		 * stack object. So we need to restore the uncached one before
-		 * freeing it.
-		 */
-		if (dyn->kobj.type == K_OBJ_THREAD_STACK_ELEMENT) {
-			uint8_t *stack;
-
-			if (sys_cache_is_ptr_cached(dyn->data)) {
-				stack = sys_cache_uncached_ptr_get(dyn->data);
-			} else {
-				stack = dyn->data;
-			}
-
-			k_free(stack);
-		} else
-#endif /* CONFIG_DYNAMIC_OBJECTS_FORCE_STACK_CACHED */
-		{
-			k_free(dyn->data);
-		}
-		k_free(dyn);
+		kobj_free_data(dyn);
 	}
+	z_kobj_graveyard_flush();
 }
 
 struct k_object *k_object_find(const void *obj)
@@ -656,6 +699,71 @@ void k_object_wordlist_foreach(_wordlist_cb_func_t func, void *context)
 	}
 	k_spin_unlock(&lists_lock, key);
 }
+
+#ifdef CONFIG_MMU
+void *z_impl_k_object_map_size(enum k_objects otype, size_t size)
+{
+	switch (otype) {
+	case K_OBJ_THREAD_STACK_ELEMENT:
+		z_thread_graveyard_flush();
+		break;
+	default:
+		LOG_WRN_ONCE("%s() does not support object type '%s'",
+			     __func__, otype_to_str(otype));
+		return NULL;
+	}
+
+	struct dyn_obj *dyn;
+
+	dyn = z_thread_aligned_alloc(obj_align_get(otype), sizeof(struct dyn_obj));
+	if (dyn == NULL) {
+		return NULL;
+	}
+
+	size_t adjusted_size;
+
+	adjusted_size = ROUND_UP(STACK_ELEMENT_DATA_SIZE(size), CONFIG_MMU_PAGE_SIZE);
+	/* stacks must be pinned: a demand-paging fault on a thread stack is unrecoverable */
+	dyn->data = k_mem_map(adjusted_size, K_MEM_PERM_RW | K_MEM_MAP_LOCK);
+	if (dyn->data == NULL) {
+		k_free(dyn);
+		return NULL;
+	}
+
+#ifdef CONFIG_GEN_PRIV_STACKS
+	struct z_stack_data *stack_data =
+		(struct z_stack_data *)((uint8_t *)dyn->data + adjusted_size - sizeof(*stack_data));
+	stack_data->priv = (uint8_t *)dyn->data;
+	stack_data->size = adjusted_size;
+	dyn->kobj.data.stack_data = stack_data;
+#if defined(CONFIG_ARM_MPU) || defined(CONFIG_ARC_MPU) || defined(CONFIG_RISCV_PMP)
+	dyn->kobj.name = (void *)ROUND_UP(((uint8_t *)dyn->data + CONFIG_PRIVILEGED_STACK_SIZE),
+					  Z_THREAD_STACK_OBJ_ALIGN(size));
+#else
+	dyn->kobj.name = dyn->data;
+#endif /* CONFIG_ARM_MPU || CONFIG_ARC_MPU || CONFIG_RISCV_PMP */
+#else
+	dyn->kobj.name = dyn->data;
+	dyn->kobj.data.stack_size = adjusted_size;
+#endif /* CONFIG_GEN_PRIV_STACKS */
+
+	dyn->kobj.type = otype;
+	dyn->kobj.flags = K_OBJ_FLAG_MAP;
+	(void)memset(dyn->kobj.perms, 0, K_OBJ_PERM_BYTES);
+
+	K_SPINLOCK(&lists_lock) {
+		sys_dlist_append(&obj_list, &dyn->dobj_list);
+	}
+
+	/* The creator's reference first, as in z_object_alloc(): once K_OBJ_FLAG_ALLOC
+	 * is on, a permission sweep on another CPU collects an unreferenced object.
+	 */
+	k_thread_perms_set(&dyn->kobj, _current);
+	dyn->kobj.flags |= K_OBJ_FLAG_ALLOC;
+
+	return dyn->kobj.name;
+}
+#endif /* CONFIG_MMU */
 #endif /* CONFIG_DYNAMIC_OBJECTS */
 
 /* In the earlier linker-passes before we have the real generated
@@ -693,6 +801,15 @@ __weak void k_object_wordlist_foreach(_wordlist_cb_func_t func, void *context)
  */
 static int thread_index_get(struct k_thread *thread)
 {
+#ifdef CONFIG_PROCESS
+	struct k_process *proc = thread->process;
+
+	if ((proc == NULL) || (proc->perm_index < 0)) {
+		return PERM_INDEX_NONE;
+	}
+
+	return proc->perm_index;
+#else
 	struct k_object *ko;
 
 	ko = k_object_find(thread);
@@ -702,37 +819,143 @@ static int thread_index_get(struct k_thread *thread)
 	}
 
 	return ko->data.thread_id;
+#endif /* CONFIG_PROCESS */
 }
 
-/* Caller must hold lists_lock for the duration of this call so that the
- * sys_dlist_remove() below is mutually exclusive with concurrent
- * obj_list traversal in k_object_wordlist_foreach() on another CPU.
- *
- * Note: The 'locked' parameter in this function refers to the scheduler's
- * spinlock.
- */
-static void unref_check(struct k_object *ko, uintptr_t index, bool locked)
+#ifdef CONFIG_PROCESS
+static uint8_t process_idx_map[CONFIG_MAX_PROCESS_BYTES];
+
+int16_t z_process_perm_index_alloc(void)
 {
-	k_spinlock_key_t key = k_spin_lock(&obj_lock);
+	for (int i = 0; i < CONFIG_MAX_PROCESS_BYTES; i++) {
+		int bit = find_lsb_set((uint8_t)~process_idx_map[i]);
 
-	sys_bitfield_clear_bit((mem_addr_t)&ko->perms, index);
-
-#ifdef CONFIG_DYNAMIC_OBJECTS
-	if ((ko->flags & K_OBJ_FLAG_ALLOC) == 0U) {
-		/* skip unref check for static kernel object */
-		goto out;
+		if (bit != 0) {
+			process_idx_map[i] |= BIT(bit - 1);
+			return (int16_t)((i * BITS_PER_BYTE) + (bit - 1));
+		}
 	}
 
-	void *vko = ko;
+	return -1;
+}
 
-	struct dyn_obj *dyn = CONTAINER_OF(vko, struct dyn_obj, kobj);
+void z_process_perm_index_free(int16_t index)
+{
+	if (index >= 0) {
+		process_idx_map[index / BITS_PER_BYTE] &=
+			(uint8_t)~BIT((unsigned int)index % BITS_PER_BYTE);
+	}
+}
 
-	__ASSERT(IS_PTR_ALIGNED(dyn, struct dyn_obj), "unaligned z_object");
+static void perms_all_clear_index(int index);
 
-	for (int i = 0; i < CONFIG_MAX_THREAD_BYTES; i++) {
-		if (ko->perms[i] != 0U) {
-			goto out;
+void z_process_perms_all_clear(struct k_process *proc)
+{
+	perms_all_clear_index(proc->perm_index);
+}
+
+struct perm_inherit_ctx {
+	int parent_index;
+	int child_index;
+};
+
+static void perm_inherit_cb(struct k_object *ko, void *ctx_ptr)
+{
+	struct perm_inherit_ctx *ctx = ctx_ptr;
+
+	if (sys_bitfield_test_bit((mem_addr_t)&ko->perms, ctx->parent_index)) {
+		sys_bitfield_set_bit((mem_addr_t)&ko->perms, ctx->child_index);
+	}
+}
+
+void z_process_perms_inherit(struct k_process *parent, struct k_process *child)
+{
+	struct perm_inherit_ctx ctx = {
+		.parent_index = parent->perm_index,
+		.child_index = child->perm_index,
+	};
+
+	if ((ctx.parent_index >= 0) && (ctx.child_index >= 0)) {
+		k_object_wordlist_foreach(perm_inherit_cb, &ctx);
+	}
+}
+#endif /* CONFIG_PROCESS */
+
+/* the pool that drew an OWNED object releases its bookkeeping before the object goes */
+__weak void z_kobj_owner_release(struct k_object *ko, bool sched_locked)
+{
+	ARG_UNUSED(ko);
+	ARG_UNUSED(sched_locked);
+}
+
+#ifdef CONFIG_DYNAMIC_OBJECTS
+/* free what the allocator created, by origin: heap block or anonymous mapping */
+static void kobj_free_data(struct dyn_obj *dyn)
+{
+#ifdef CONFIG_OBJ_CORE
+	if (dyn->kobj.type != K_OBJ_THREAD_STACK_ELEMENT) {
+		k_obj_core_evict_range(dyn->kobj.name, obj_size_get(dyn->kobj.type));
+	}
+#endif /* CONFIG_OBJ_CORE */
+#ifdef CONFIG_DYNAMIC_OBJECTS_FORCE_STACK_CACHED
+	/* We may have nudged the pointer to point to the cached area
+	 * in dynamic_object_create() when we first created the thread
+	 * stack object. So we need to restore the uncached one before
+	 * freeing it.
+	 */
+	if (dyn->kobj.type == K_OBJ_THREAD_STACK_ELEMENT) {
+		uint8_t *stack;
+
+		if (sys_cache_is_ptr_cached(dyn->data)) {
+			stack = sys_cache_uncached_ptr_get(dyn->data);
+		} else {
+			stack = dyn->data;
 		}
+
+		k_free(stack);
+	} else
+#endif /* CONFIG_DYNAMIC_OBJECTS_FORCE_STACK_CACHED */
+#ifdef CONFIG_MMU
+	if ((dyn->kobj.flags & K_OBJ_FLAG_MAP) != 0) {
+		/* the data is a k_object_map_size() anonymous mapping, not heap */
+		size_t unmap_size;
+
+#ifdef CONFIG_GEN_PRIV_STACKS
+		unmap_size = dyn->kobj.data.stack_data->size;
+#else
+		unmap_size = dyn->kobj.data.stack_size;
+#endif /* CONFIG_GEN_PRIV_STACKS */
+		k_mem_unmap(dyn->data, unmap_size);
+	} else
+#endif /* CONFIG_MMU */
+	{
+		k_free(dyn->data);
+	}
+	k_free(dyn);
+}
+
+/* Caller holds obj_lock (and lists_lock when ko may be dynamic). An object that is
+ * not live and has no references is collected: its type cleanup runs here, a
+ * dynamic one is unlinked and its record returned for the caller to free once the
+ * locks are dropped, and *release says whether its pool must be told first.
+ */
+static struct dyn_obj *kobj_collect_locked(struct k_object *ko, bool sched_locked,
+					   bool *release)
+{
+	*release = false;
+
+	if (kobj_live(ko) || kobj_referenced(ko)) {
+		return NULL;
+	}
+
+	*release = (ko->flags & K_OBJ_FLAG_OWNED) != 0U;
+
+	if ((ko->flags & K_OBJ_FLAG_ALLOC) == 0U) {
+		/* static: nothing to free, the owner (if any) takes the slot back unbound */
+		if ((ko->flags & K_OBJ_FLAG_BOUND) != 0U) {
+			ko->flags &= ~K_OBJ_FLAG_BOUND;
+		}
+		return NULL;
 	}
 
 	/* This object has no more references. Some objects may have
@@ -747,14 +970,23 @@ static void unref_check(struct k_object *ko, uintptr_t index, bool locked)
 		 * for its flags and buffer, so only clean up initialized ones.
 		 */
 		if ((ko->flags & K_OBJ_FLAG_INITIALIZED) != 0U) {
-			(void)z_msgq_cleanup((struct k_msgq *)ko->name, locked);
+			(void)z_msgq_cleanup((struct k_msgq *)ko->name, sched_locked);
 		}
 		break;
 	case K_OBJ_STACK:
 		/* Same as K_OBJ_MSGQ */
 		if ((ko->flags & K_OBJ_FLAG_INITIALIZED) != 0U) {
-			(void)z_stack_cleanup((struct k_stack *)ko->name, locked);
+			(void)z_stack_cleanup((struct k_stack *)ko->name, sched_locked);
 		}
+		break;
+	case K_OBJ_THREAD:
+		/* thread_idx_free() cannot be used here: it takes lists_lock,
+		 * which the caller already holds, and its perm clearing would
+		 * re-enter this function. Only the bitmap update is needed;
+		 * thread_idx_alloc() clears the perms of the index it hands
+		 * out.
+		 */
+		thread_idx_map_set(ko->data.thread_id);
 		break;
 	case K_OBJ_TIMER:
 		/* k_timer_cleanup() does not check whether the timer has
@@ -763,7 +995,7 @@ static void unref_check(struct k_object *ko, uintptr_t index, bool locked)
 		 * explicitly here.
 		 */
 		if ((ko->flags & K_OBJ_FLAG_INITIALIZED) != 0U) {
-			(void)z_timer_cleanup((struct k_timer *)ko->name, locked);
+			(void)z_timer_cleanup((struct k_timer *)ko->name, sched_locked);
 		}
 		break;
 	default:
@@ -771,12 +1003,210 @@ static void unref_check(struct k_object *ko, uintptr_t index, bool locked)
 		break;
 	}
 
+	void *vko = ko;
+	struct dyn_obj *dyn = CONTAINER_OF(vko, struct dyn_obj, kobj);
+
+	__ASSERT(IS_PTR_ALIGNED(dyn, struct dyn_obj), "unaligned z_object");
+
 	sys_dlist_remove(&dyn->dobj_list);
-	k_free(dyn->data);
-	k_free(dyn);
-out:
+
+	return dyn;
+}
 #endif /* CONFIG_DYNAMIC_OBJECTS */
+
+#define KOBJ_UNREF_ALL  (-1)
+#define KOBJ_UNREF_NONE (-2)
+
+#ifdef CONFIG_DYNAMIC_OBJECTS
+/*
+ * Collected dynamic objects wait here for a lock-free context: the pool hook
+ * and the heap reach the scheduler lock, which may already be held, or held by
+ * another CPU that in turn waits for lists_lock (halt_thread() takes it).
+ * Protected by obj_lock; the record reuses its obj_list node.
+ */
+static sys_dlist_t kobj_graveyard = SYS_DLIST_STATIC_INIT(&kobj_graveyard);
+#endif /* CONFIG_DYNAMIC_OBJECTS */
+
+/* Drop one reference (index), every reference (KOBJ_UNREF_ALL) or none
+ * (KOBJ_UNREF_NONE: a collection pass), and collect the object when that leaves
+ * it unreferenced and not live. Caller holds lists_lock whenever ko may be a
+ * dynamic object. Nothing is freed here.
+ */
+static void kobj_unref(struct k_object *ko, int index, bool sched_locked)
+{
+	k_spinlock_key_t key = k_spin_lock(&obj_lock);
+
+	if (index == KOBJ_UNREF_ALL) {
+		(void)memset(ko->perms, 0, K_OBJ_PERM_BYTES);
+	} else if (index >= 0) {
+		sys_bitfield_clear_bit((mem_addr_t)&ko->perms, index);
+	}
+
+#ifdef CONFIG_DYNAMIC_OBJECTS
+	bool release;
+	struct dyn_obj *dyn = kobj_collect_locked(ko, sched_locked, &release);
+
+	if (dyn != NULL) {
+		sys_dlist_append(&kobj_graveyard, &dyn->dobj_list);
+	}
 	k_spin_unlock(&obj_lock, key);
+
+	if (release && (dyn == NULL)) {
+		/* a static pool entry: its owner only flips a bitmap bit */
+		z_kobj_owner_release(ko, sched_locked);
+	}
+#else
+	k_spin_unlock(&obj_lock, key);
+#endif /* CONFIG_DYNAMIC_OBJECTS */
+}
+
+/* release and free every collected dynamic object; no lock may be held */
+void z_kobj_graveyard_flush(void)
+{
+#ifdef CONFIG_DYNAMIC_OBJECTS
+	while (true) {
+		struct dyn_obj *dyn = NULL;
+		k_spinlock_key_t key = k_spin_lock(&obj_lock);
+		sys_dnode_t *node = sys_dlist_get(&kobj_graveyard);
+
+		if (node != NULL) {
+			dyn = CONTAINER_OF(node, struct dyn_obj, dobj_list);
+		}
+		k_spin_unlock(&obj_lock, key);
+		if (dyn == NULL) {
+			break;
+		}
+		if ((dyn->kobj.flags & K_OBJ_FLAG_OWNED) != 0U) {
+			z_kobj_owner_release(&dyn->kobj, false);
+		}
+		kobj_free_data(dyn);
+	}
+#endif /* CONFIG_DYNAMIC_OBJECTS */
+}
+
+static void unref_check(struct k_object *ko, uintptr_t index, bool sched_locked)
+{
+	kobj_unref(ko, (int)index, sched_locked);
+}
+
+static struct k_object *kobj_find_for_thread(const void *obj)
+{
+	return (obj != NULL) ? k_object_find(obj) : NULL;
+}
+
+void z_kobj_halt_begin(const void *obj)
+{
+	struct k_object *ko = kobj_find_for_thread(obj);
+
+	if (ko == NULL) {
+		return;
+	}
+
+	k_spinlock_key_t key = k_spin_lock(&obj_lock);
+
+	ko->flags = (ko->flags & ~K_OBJ_FLAG_INITIALIZED) | K_OBJ_FLAG_HALTING;
+	k_spin_unlock(&obj_lock, key);
+}
+
+/* the thread no longer runs on the object; nothing is collected here */
+void z_kobj_halt_clear(const void *obj)
+{
+	struct k_object *ko = kobj_find_for_thread(obj);
+
+	if (ko == NULL) {
+		return;
+	}
+
+	k_spinlock_key_t key = k_spin_lock(&obj_lock);
+
+	ko->flags &= ~K_OBJ_FLAG_HALTING;
+	k_spin_unlock(&obj_lock, key);
+}
+
+/* the dynamic-object list lock, when there is a dynamic-object list */
+static inline k_spinlock_key_t kobj_lists_lock(void)
+{
+#ifdef CONFIG_DYNAMIC_OBJECTS
+	return k_spin_lock(&lists_lock);
+#else
+	return (k_spinlock_key_t){0};
+#endif /* CONFIG_DYNAMIC_OBJECTS */
+}
+
+static inline void kobj_lists_unlock(k_spinlock_key_t key)
+{
+#ifdef CONFIG_DYNAMIC_OBJECTS
+	k_spin_unlock(&lists_lock, key);
+#else
+	ARG_UNUSED(key);
+#endif /* CONFIG_DYNAMIC_OBJECTS */
+}
+
+/* collect the object if nothing references it and it is no longer live */
+void z_kobj_collect(const void *obj, bool sched_locked)
+{
+	struct k_object *ko = kobj_find_for_thread(obj);
+
+	if (ko == NULL) {
+		return;
+	}
+
+	k_spinlock_key_t key = kobj_lists_lock();
+
+	kobj_unref(ko, KOBJ_UNREF_NONE, sched_locked);
+	kobj_lists_unlock(key);
+	if (!sched_locked) {
+		z_kobj_graveyard_flush();
+	}
+}
+
+/* the thread no longer runs on the object: collect it if nothing references it */
+void z_kobj_halt_end(const void *obj, bool sched_locked)
+{
+	z_kobj_halt_clear(obj);
+	z_kobj_collect(obj, sched_locked);
+}
+
+void z_kobj_bind_stack(const void *stack)
+{
+	struct k_object *ko = kobj_find_for_thread(stack);
+
+	if (ko == NULL) {
+		return;
+	}
+
+	k_spinlock_key_t key = k_spin_lock(&obj_lock);
+
+	ko->flags |= K_OBJ_FLAG_BOUND;
+	k_spin_unlock(&obj_lock, key);
+}
+
+/* an object whose lifetime the collector owns: dynamic, or drawn from a pool */
+static inline bool kobj_collectable(const struct k_object *ko)
+{
+	return (ko->flags & (K_OBJ_FLAG_ALLOC | K_OBJ_FLAG_OWNED)) != 0U;
+}
+
+/* A reap (join, detached death, process reap) ends every reference to the thread
+ * object, and to its stack when the stack is bound to it. An application's static
+ * object keeps its grants: it outlives the thread and is reused.
+ */
+void z_kobj_reap(struct k_thread *thread, bool sched_locked)
+{
+	struct k_object *sko = kobj_find_for_thread(thread->stack_obj);
+	struct k_object *ko = kobj_find_for_thread(thread);
+	k_spinlock_key_t key = kobj_lists_lock();
+
+	if ((sko != NULL) && ((sko->flags & K_OBJ_FLAG_BOUND) != 0U) && kobj_collectable(sko)) {
+		kobj_unref(sko, KOBJ_UNREF_ALL, sched_locked);
+	}
+	if ((ko != NULL) && kobj_collectable(ko)) {
+		kobj_unref(ko, KOBJ_UNREF_ALL, sched_locked);
+	}
+	kobj_lists_unlock(key);
+	if (!sched_locked) {
+		z_kobj_graveyard_flush();
+	}
 }
 
 static void wordlist_cb(struct k_object *ko, void *ctx_ptr)
@@ -824,6 +1254,7 @@ static void perms_clear_index(struct k_object *ko, int index)
 
 		unref_check(ko, index, false);
 		k_spin_unlock(&lists_lock, key);
+		z_kobj_graveyard_flush();
 #else
 		unref_check(ko, index, false);
 #endif /* CONFIG_DYNAMIC_OBJECTS */
@@ -882,7 +1313,12 @@ void k_thread_perms_clear(struct k_object *ko, struct k_thread *thread)
  */
 void k_thread_perms_all_clear(struct k_thread *thread)
 {
+#ifdef CONFIG_PROCESS
+	/* permissions belong to the process and are swept at reap */
+	ARG_UNUSED(thread);
+#else
 	perms_all_clear_index(thread_index_get(thread));
+#endif /* CONFIG_PROCESS */
 }
 
 static int thread_perms_test(struct k_object *ko)

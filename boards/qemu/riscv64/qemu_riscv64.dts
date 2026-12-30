@@ -57,3 +57,8 @@
 		status = "okay";
 	};
 };
+
+&{/cpus} {
+	mmu-type = "riscv,sv39";
+	riscv,privilege-modes = "m", "s", "u";
+};

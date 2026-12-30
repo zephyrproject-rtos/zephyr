@@ -31,25 +31,32 @@ void z_thread_user_init(struct k_thread *thread, k_thread_stack_t *stack, uint32
 	k_object_init(stack);
 	thread->syscall_frame = NULL;
 
-	/* Any given thread has access to itself */
+#ifndef CONFIG_PROCESS
+	/* Any given thread has access to itself and to its stack */
 	k_object_access_grant(thread, thread);
+	k_object_access_grant(stack, thread);
+#endif /* !CONFIG_PROCESS */
 }
 
 void z_thread_user_perms_init(struct k_thread *thread, struct k_thread *parent, uint32_t options)
 {
 	z_mem_domain_init_thread(thread, parent);
 
+#ifndef CONFIG_PROCESS
 	if ((options & K_INHERIT_PERMS) != 0U) {
 		k_thread_perms_inherit(parent, thread);
 	}
+#else
+	ARG_UNUSED(options);
+#endif /* !CONFIG_PROCESS */
 }
 
 void z_thread_user_exit(struct k_thread *thread)
 {
 	z_mem_domain_exit_thread(thread);
+	z_kobj_halt_begin(thread->stack_obj);
+	z_kobj_halt_begin(thread);
 	k_thread_perms_all_clear(thread);
-	k_object_uninit(thread->stack_obj);
-	k_object_uninit(thread);
 }
 
 void z_thread_user_dummy_init(struct k_thread *dummy_thread)

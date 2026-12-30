@@ -242,6 +242,164 @@ static int llext_prepare_et_dyn_image(struct llext_loader *ldr, struct llext *ex
 	return 0;
 }
 
+/*
+ * Calculate the minimum size and alignment that can satisfy MMU/MPU
+ * requirements for a range of program-accessible memory.
+ */
+static void llext_protected_alloc(uintptr_t *alloc, uintptr_t *align)
+{
+	if (IS_ENABLED(CONFIG_MMU)) {
+		/* MMU targets map memory in page-sized chunks. Round
+		 * the region to multiples of those.
+		 */
+		*alloc = ROUND_UP(*alloc, LLEXT_PAGE_SIZE);
+		*align = MAX(*align, LLEXT_PAGE_SIZE);
+	} else if (IS_ENABLED(CONFIG_USERSPACE)) {
+		if (IS_ENABLED(CONFIG_MPU_REQUIRES_POWER_OF_TWO_ALIGNMENT)) {
+			/* Some MPU architectures (ARMv7-M, older ARC) require regions
+			 * to be sized and aligned to the same power of two.
+			 */
+			uintptr_t block_sz = MAX(MAX(*alloc, *align),
+					       MAX(LLEXT_PAGE_SIZE, LLEXT_PMP_GRANULARITY));
+
+			block_sz = 1 << LOG2CEIL(block_sz); /* align to next power of two */
+			*alloc = block_sz;
+			*align = block_sz;
+		} else if (IS_ENABLED(CONFIG_ARM_MPU) || IS_ENABLED(CONFIG_ARC_MPU)) {
+			/* ARMv8-M and newer ARC MPUs use 32-byte alignment. */
+			*alloc = ROUND_UP(*alloc, LLEXT_PAGE_SIZE);
+			*align = MAX(*align, LLEXT_PAGE_SIZE);
+		} else if (IS_ENABLED(CONFIG_RISCV_PMP)) {
+			/* PMP ranges start and end on a granule */
+			*alloc = ROUND_UP(*alloc, LLEXT_PMP_GRANULARITY);
+			*align = MAX(*align, LLEXT_PMP_GRANULARITY);
+		} else if (IS_ENABLED(CONFIG_XTENSA_MPU)) {
+			*alloc = ROUND_UP(*alloc, LLEXT_PAGE_SIZE);
+			*align = MAX(*align, LLEXT_PAGE_SIZE);
+		}
+	}
+}
+
+#ifdef CONFIG_LLEXT_REGION_BLOCKS
+static enum llext_block llext_region_block(const elf_shdr_t *region)
+{
+	return (region->sh_flags & SHF_WRITE) ? LLEXT_BLOCK_RW : LLEXT_BLOCK_RX;
+}
+
+/*
+ * Lay the program regions out in two blocks, executable/read-only and
+ * writable, and allocate each block as one protected range.
+ */
+static int llext_alloc_blocks(struct llext_loader *ldr, struct llext *ext,
+			      const struct llext_load_param *ldr_parm)
+{
+	uintptr_t size[LLEXT_BLOCK_COUNT] = {0};
+	uintptr_t align[LLEXT_BLOCK_COUNT] = {0};
+	uintptr_t offset[LLEXT_MEM_PARTITIONS] = {0};
+
+	for (enum llext_mem mem_idx = 0; mem_idx < LLEXT_MEM_PARTITIONS; mem_idx++) {
+		elf_shdr_t *region = ldr->sects + mem_idx;
+		enum llext_block b = llext_region_block(region);
+		uintptr_t a = MAX(region->sh_addralign, 1);
+
+		if (region->sh_size == 0 || ext->mem[mem_idx] != NULL) {
+			continue;
+		}
+		offset[mem_idx] = ROUND_UP(size[b], a);
+		size[b] = offset[mem_idx] + region->sh_size;
+		align[b] = MAX(align[b], a);
+	}
+
+	ext->rw_extra_offset = 0;
+	ext->rw_extra_size = ldr_parm->rw_extra;
+	if (ldr_parm->rw_extra != 0) {
+		/* the caller's area follows the writable regions, pointer-aligned */
+		ext->rw_extra_offset = ROUND_UP(size[LLEXT_BLOCK_RW], sizeof(void *));
+		size[LLEXT_BLOCK_RW] = ext->rw_extra_offset + ldr_parm->rw_extra;
+		align[LLEXT_BLOCK_RW] = MAX(align[LLEXT_BLOCK_RW], sizeof(void *));
+	}
+
+	for (enum llext_block b = 0; b < LLEXT_BLOCK_COUNT; b++) {
+		if (size[b] == 0) {
+			continue;
+		}
+		llext_protected_alloc(&size[b], &align[b]);
+#ifdef CONFIG_LLEXT_HEAP_MEMBLK
+		size[b] = ROUND_UP(size[b], CONFIG_LLEXT_HEAP_MEMBLK_BLOCK_SIZE);
+#endif
+		if (b == LLEXT_BLOCK_RX) {
+			ext->blocks[b] = llext_aligned_alloc_instr(ext, align[b], size[b]);
+		} else {
+			ext->blocks[b] = llext_aligned_alloc_data(ext, align[b], size[b]);
+		}
+		if (ext->blocks[b] == NULL) {
+			LOG_ERR("Failed allocating %zd bytes %zd-aligned for block %d",
+				(size_t)size[b], (size_t)align[b], b);
+			return -ENOMEM;
+		}
+		ext->block_size[b] = size[b];
+		ext->alloc_size += size[b];
+		if ((b == LLEXT_BLOCK_RW) && (ldr_parm->rw_extra != 0)) {
+			memset((uint8_t *)ext->blocks[b] + ext->rw_extra_offset, 0,
+			       size[b] - ext->rw_extra_offset);
+		}
+#ifdef CONFIG_USERSPACE
+		{
+			/* one partition per block: TEXT stands for RX, DATA for RW */
+			bool rx = (b == LLEXT_BLOCK_RX);
+			struct k_mem_partition *part =
+				&ext->mem_parts[rx ? LLEXT_MEM_TEXT : LLEXT_MEM_DATA];
+
+			part->start = (uintptr_t)ext->blocks[b];
+			part->size = size[b];
+			part->attr = rx ? K_MEM_PARTITION_P_RX_U_RX : K_MEM_PARTITION_P_RW_U_RW;
+		}
+#endif
+		LOG_DBG("block %d: start %p, size %zd", b, ext->blocks[b], (size_t)size[b]);
+	}
+
+	for (enum llext_mem mem_idx = 0; mem_idx < LLEXT_MEM_PARTITIONS; mem_idx++) {
+		elf_shdr_t *region = ldr->sects + mem_idx;
+
+		if (region->sh_size == 0 || ext->mem[mem_idx] != NULL) {
+			continue;
+		}
+		ext->mem[mem_idx] = (uint8_t *)ext->blocks[llext_region_block(region)] +
+				    offset[mem_idx];
+		ext->mem_size[mem_idx] = region->sh_size;
+		ext->mem_on_heap[mem_idx] = false;
+	}
+
+	return 0;
+}
+
+static void llext_free_blocks(struct llext *ext)
+{
+	for (enum llext_block b = 0; b < LLEXT_BLOCK_COUNT; b++) {
+		if (ext->blocks[b] == NULL) {
+			continue;
+		}
+#ifdef CONFIG_MMU
+		if (ext->mmu_permissions_set && b == LLEXT_BLOCK_RX) {
+			k_mem_update_flags(ext->blocks[b], ext->block_size[b], K_MEM_PERM_RW);
+		}
+#endif
+		if (b == LLEXT_BLOCK_RX) {
+			llext_free_instr(ext, ext->blocks[b]);
+		} else {
+			llext_free_data(ext, ext->blocks[b]);
+		}
+		ext->blocks[b] = NULL;
+		ext->block_size[b] = 0;
+	}
+	for (enum llext_mem mem_idx = 0; mem_idx < LLEXT_MEM_PARTITIONS; mem_idx++) {
+		if (!ext->mem_on_heap[mem_idx]) {
+			ext->mem[mem_idx] = NULL;
+		}
+	}
+}
+#endif /* CONFIG_LLEXT_REGION_BLOCKS */
+
 static int llext_copy_region(struct llext_loader *ldr, struct llext *ext,
 			      enum llext_mem mem_idx, const struct llext_load_param *ldr_parm)
 {
@@ -268,44 +426,7 @@ static int llext_copy_region(struct llext_loader *ldr, struct llext *ext,
 	 * program-accessible data (not to string tables, for example).
 	 */
 	if (region->sh_flags & SHF_ALLOC) {
-		if (IS_ENABLED(CONFIG_MMU)) {
-			/* MMU targets map memory in page-sized chunks. Round
-			 * the region to multiples of those.
-			 */
-			region_alloc = ROUND_UP(region_alloc, LLEXT_PAGE_SIZE);
-			region_align = MAX(region_align, LLEXT_PAGE_SIZE);
-		} else if (IS_ENABLED(CONFIG_USERSPACE)) {
-			if (IS_ENABLED(CONFIG_MPU_REQUIRES_POWER_OF_TWO_ALIGNMENT)) {
-				/* Some MPU architectures (ARMv7-M, older ARC) require regions
-				 * to be sized and aligned to the same power of two.
-				 */
-				uintptr_t block_sz = max3(region_alloc, region_align,
-					MAX(LLEXT_PAGE_SIZE, LLEXT_PMP_GRANULARITY));
-
-				block_sz = 1 << LOG2CEIL(block_sz); /* align to next power of two */
-				region_alloc = block_sz;
-				region_align = block_sz;
-			} else if (IS_ENABLED(CONFIG_ARM_MPU) || IS_ENABLED(CONFIG_ARC_MPU)) {
-				/* ARMv8-M and newer ARC MPUs use 32-byte alignment. */
-				region_alloc = ROUND_UP(region_alloc, LLEXT_PAGE_SIZE);
-				region_align = MAX(region_align, LLEXT_PAGE_SIZE);
-			} else if (IS_ENABLED(CONFIG_RISCV_PMP)) {
-				/*
-				 * RISC-V PMP regions only need to be sized and
-				 * aligned to the PMP granularity; TOR matching
-				 * removes any power-of-two requirement.
-				 */
-				region_alloc = ROUND_UP(region_alloc, LLEXT_PMP_GRANULARITY);
-				region_align = MAX(region_align, LLEXT_PMP_GRANULARITY);
-			} else if (IS_ENABLED(CONFIG_XTENSA_MPU)) {
-				region_alloc = ROUND_UP(region_alloc, LLEXT_PAGE_SIZE);
-				region_align = MAX(region_align, LLEXT_PAGE_SIZE);
-			} else {
-				LOG_ERR("region %d: no memory protection alignment "
-					"rule for this architecture", mem_idx);
-				return -ENOTSUP;
-			}
-		}
+		llext_protected_alloc(&region_alloc, &region_align);
 	}
 
 	if (ldr->storage == LLEXT_STORAGE_WRITABLE ||           /* writable storage         */
@@ -461,7 +582,27 @@ int llext_copy_regions(struct llext_loader *ldr, struct llext *ext,
 		}
 	}
 
+#ifdef CONFIG_LLEXT_REGION_BLOCKS
+	if (!LLEXT_ET_DYN_IMAGE && !ldr_parm->pre_located) {
+		int ret = llext_alloc_blocks(ldr, ext, ldr_parm);
+
+		if (ret < 0) {
+			return ret;
+		}
+		for (enum llext_mem mem_idx = 0; mem_idx < LLEXT_MEM_PARTITIONS; mem_idx++) {
+			if (ext->mem[mem_idx] == NULL || ext->mem_on_heap[mem_idx]) {
+				continue;
+			}
+			ret = llext_write_region(ldr, ext, mem_idx);
+			if (ret < 0) {
+				return ret;
+			}
+		}
+	}
+#endif /* CONFIG_LLEXT_REGION_BLOCKS */
+
 	for (enum llext_mem mem_idx = 0; mem_idx < LLEXT_MEM_COUNT; mem_idx++) {
+		/* strings and block-placed regions have already been copied */
 		if (ext->mem[mem_idx] && !llext_ptr_in_dyn_image(ext, ext->mem[mem_idx])) {
 			continue;
 		}
@@ -642,10 +783,28 @@ int llext_mem_finalize(struct llext_loader *ldr, struct llext *ext,
 		}
 	}
 
+#if defined(CONFIG_MMU) && defined(CONFIG_LLEXT_REGION_BLOCKS)
+	if (!ldr_parm->pre_located && (ext->blocks[LLEXT_BLOCK_RX] != NULL)) {
+		void *addr = ext->blocks[LLEXT_BLOCK_RX];
+		size_t size = ext->block_size[LLEXT_BLOCK_RX];
+		int ret;
+
+		sys_cache_data_flush_range(addr, size);
+		ret = k_mem_update_flags(addr, size, K_MEM_PERM_EXEC);
+		if (ret != 0) {
+			LOG_ERR("Failed to update memory flags for the executable block: %d", ret);
+			return ret;
+		}
+		ext->mmu_permissions_set = true;
+		sys_cache_instr_invd_range(addr, size);
+	}
+#endif /* CONFIG_MMU && CONFIG_LLEXT_REGION_BLOCKS */
+
 	for (int i = 0; i < LLEXT_MEM_COUNT; ++i) {
 		void *addr = ext->mem[i];
 		size_t size = ext->mem_size[i];
-		bool update_perms = !ldr_parm->pre_located;
+		/* a region inside a block has the block's permissions */
+		bool update_perms = !ldr_parm->pre_located && ext->mem_on_heap[i];
 		uint32_t flags;
 
 		if (addr == NULL || size == 0 || llext_ptr_in_dyn_image(ext, addr)) {
@@ -732,9 +891,13 @@ int llext_mem_finalize(struct llext_loader *ldr, struct llext *ext,
 
 void llext_free_regions(struct llext *ext)
 {
+#ifdef CONFIG_LLEXT_REGION_BLOCKS
+	llext_free_blocks(ext);
+#endif /* CONFIG_LLEXT_REGION_BLOCKS */
+
 	for (int i = 0; i < LLEXT_MEM_COUNT; i++) {
 #ifdef CONFIG_MMU
-		if (ext->mmu_permissions_set && ext->mem_size[i] != 0 &&
+		if (ext->mmu_permissions_set && ext->mem_size[i] != 0 && ext->mem_on_heap[i] &&
 		    !llext_ptr_in_dyn_image(ext, ext->mem[i]) &&
 		    (i == LLEXT_MEM_TEXT || i == LLEXT_MEM_RODATA
 #ifdef CONFIG_LLEXT_VENEERS
@@ -791,12 +954,35 @@ int llext_add_domain(struct llext *ext, struct k_mem_domain *domain)
 	int ret = 0;
 
 	for (int i = 0; i < LLEXT_MEM_PARTITIONS; i++) {
-		if (ext->mem_size[i] == 0) {
+		if (ext->mem_parts[i].size == 0) {
 			continue;
 		}
 		ret = k_mem_domain_add_partition(domain, &ext->mem_parts[i]);
 		if (ret != 0) {
 			LOG_ERR("Failed adding memory partition %d to domain %p",
+				i, domain);
+			return ret;
+		}
+	}
+
+	return ret;
+#else
+	return -ENOSYS;
+#endif
+}
+
+int llext_remove_domain(struct llext *ext, struct k_mem_domain *domain)
+{
+#ifdef CONFIG_USERSPACE
+	int ret = 0;
+
+	for (int i = 0; i < LLEXT_MEM_PARTITIONS; i++) {
+		if (ext->mem_parts[i].size == 0) {
+			continue;
+		}
+		ret = k_mem_domain_remove_partition(domain, &ext->mem_parts[i]);
+		if (ret != 0) {
+			LOG_ERR("Failed removing memory partition %d from domain %p",
 				i, domain);
 			return ret;
 		}

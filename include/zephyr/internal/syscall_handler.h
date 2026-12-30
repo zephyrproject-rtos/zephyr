@@ -436,6 +436,30 @@ int k_usermode_string_copy(char *dst, const char *src, size_t maxlen);
 #define K_SYSCALL_MEMORY_SIZE_CHECK(ptr, size) \
 	(((uintptr_t)(ptr) + (size)) >= (uintptr_t)(ptr))
 
+#ifdef CONFIG_MEM_WRITE_FAULT_HOOK
+/* make the pages of [ptr, ptr + size) writable where a write fault would have */
+void z_syscall_memory_cow(const void *ptr, size_t size);
+#endif /* CONFIG_MEM_WRITE_FAULT_HOOK */
+
+/*
+ * A buffer the thread may write once its first write has been resolved, as a
+ * page copied on write is, passes as writable: the fault the thread's own
+ * store would take is taken for it before the check.
+ */
+static inline int z_syscall_buffer_validate(const void *ptr, size_t size, int write)
+{
+	int ret = arch_buffer_validate(ptr, size, write);
+
+#ifdef CONFIG_MEM_WRITE_FAULT_HOOK
+	if ((ret != 0) && write) {
+		z_syscall_memory_cow(ptr, size);
+		ret = arch_buffer_validate(ptr, size, write);
+	}
+#endif /* CONFIG_MEM_WRITE_FAULT_HOOK */
+
+	return ret;
+}
+
 /**
  * @brief Runtime check that a user thread has read and/or write permission to
  *        a memory area
@@ -457,7 +481,7 @@ int k_usermode_string_copy(char *dst, const char *src, size_t maxlen);
 #define K_SYSCALL_MEMORY(ptr, size, write) \
 	K_SYSCALL_VERIFY_MSG(K_SYSCALL_MEMORY_SIZE_CHECK(ptr, size) \
 			     && !Z_DETECT_POINTER_OVERFLOW(ptr, size) \
-			     && (arch_buffer_validate((void *)(ptr), (size), (write)) \
+			     && (z_syscall_buffer_validate((void *)(ptr), (size), (write)) \
 			     == 0), \
 			     "Memory region %p (size %zu) %s access denied", \
 			     (void *)(ptr), (size_t)(size), \
