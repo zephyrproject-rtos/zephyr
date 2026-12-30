@@ -25,6 +25,8 @@
 /** @brief Pin number mask */
 #define RX_PIN_NUM_MASK 0xf
 
+/** @brief Pin function selector: DAC */
+#define RX_PSEL_DAC               0x00
 /** @brief Pin function selector: high impedance, JTAG/SWD */
 #define RX_PSEL_HIZ_JTAG_SWD      0x00
 /** @brief Pin function selector: RTC input capture */
