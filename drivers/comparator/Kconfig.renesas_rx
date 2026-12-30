@@ -9,3 +9,11 @@ config COMPARATOR_RENESAS_RX_LVD
 	select PINCTRL
 	help
 	  Enable Comparator driver with Low Voltage Detection (LVD) feature for Renesas RX MCUs.
+
+config COMPARATOR_RENESAS_RX_PVD
+	bool "Renesas RX PVD"
+	default y
+	depends on DT_HAS_RENESAS_RX_PVD_ENABLED
+	select USE_RX_FSP_PVD
+	help
+	  Enable Renesas RX PVD Driver.
