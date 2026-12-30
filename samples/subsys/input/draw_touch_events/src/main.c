@@ -9,6 +9,7 @@
 #include <zephyr/device.h>
 #include <zephyr/input/input.h>
 #include <zephyr/drivers/display.h>
+#include <zephyr/sys/minmax.h>
 #include <zephyr/sys/util.h>
 
 LOG_MODULE_REGISTER(sample, LOG_LEVEL_INF);
@@ -124,15 +125,7 @@ static void fill_cross_buffer(size_t bpp)
 
 static int get_draw_position(int value, int upper_bound)
 {
-	if (value < CROSS_DIM / 2) {
-		return 0;
-	}
-
-	if (value + CROSS_DIM / 2 > upper_bound) {
-		return upper_bound - CROSS_DIM;
-	}
-
-	return value - CROSS_DIM / 2;
+	return clamp(value - CROSS_DIM / 2, 0, upper_bound - CROSS_DIM);
 }
 
 int main(void)
