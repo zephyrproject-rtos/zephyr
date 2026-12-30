@@ -158,7 +158,7 @@ void sys_trace_k_thread_sched_lock(void)
 	TRACING_STRING("%s\n", __func__);
 }
 
-void sys_port_trace_k_thread_sched_unlock(void)
+void sys_trace_k_thread_sched_unlock(void)
 {
 	TRACING_STRING("%s\n", __func__);
 }
