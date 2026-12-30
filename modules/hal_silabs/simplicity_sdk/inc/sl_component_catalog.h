@@ -29,7 +29,9 @@
 #define SL_CATALOG_POWER_MANAGER_PRESENT 1
 #define SL_CODE_COMPONENT_POWER_MANAGER  power_manager
 
-#if defined(CONFIG_SILABS_SISDK_RTCC)
+/* Use blocking restore when the Series 2 HFXO manager is unavailable. */
+#if defined(CONFIG_SILABS_SISDK_RTCC) || \
+	(defined(CONFIG_SOC_FAMILY_SILABS_S2) && !defined(CONFIG_SILABS_SISDK_HFXO_MANAGER))
 #define SL_CATALOG_POWER_MANAGER_DEEPSLEEP_BLOCKING_HFXO_RESTORE_PRESENT 1
 #endif
 
