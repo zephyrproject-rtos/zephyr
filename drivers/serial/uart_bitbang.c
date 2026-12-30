@@ -42,7 +42,7 @@ struct uart_bitbang_config {
 
 struct uart_bitbang_data {
 	/* Configuration */
-	struct uart_bitbang_config *config;
+	const struct uart_bitbang_config *config;
 	/* Error flags */
 	int err;
 	/* Tx state */
@@ -211,7 +211,7 @@ static void uart_bitbang_rx_callback(const struct device *dev, struct gpio_callb
 {
 	struct uart_bitbang_data *data =
 		CONTAINER_OF(cb, struct uart_bitbang_data, rx_gpio_cb_data);
-	struct uart_bitbang_config *config = data->config;
+	const struct uart_bitbang_config *config = data->config;
 	(void)pins;
 	int rc;
 
@@ -804,7 +804,7 @@ static int uart_bitbang_init(const struct device *dev)
 				     ? UART_CFG_FLOW_CTRL_RS485                                    \
 				     : UART_CFG_FLOW_CTRL_NONE,                                    \
 	};                                                                                         \
-	static struct uart_bitbang_config uart_bitbang_config_##index = {                          \
+	static const struct uart_bitbang_config uart_bitbang_config_##index = {                    \
 		.tx_gpio = GPIO_DT_SPEC_INST_GET_OR(index, tx_gpios, {0}),                         \
 		.rx_gpio = GPIO_DT_SPEC_INST_GET_OR(index, rx_gpios, {0}),                         \
 		.de_gpio = GPIO_DT_SPEC_INST_GET_OR(index, de_gpios, {0}),                         \
