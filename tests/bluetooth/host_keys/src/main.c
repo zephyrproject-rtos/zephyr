@@ -1234,3 +1234,73 @@ static ZTEST(bt_keys_limited_scan, test_id_del_waits_for_scan_end)
 		      extra_rl_removes - removes);
 }
 #endif /* CONFIG_BT_EXT_ADV && CONFIG_BT_OBSERVER */
+
+#if defined(CONFIG_BT_FILTER_ACCEPT_LIST)
+/* Resolving list updates during automatic connection establishment. The Controller does not allow
+ * them while it is initiating, so they have to wait until the initiator has stopped.
+ */
+
+static void *auto_connect_setup(void)
+{
+	int err;
+
+	err = bt_enable(NULL);
+	zassert_true(err == 0 || err == -EALREADY, "bt_enable failed (%d)", err);
+	zassert_ok(settings_load());
+
+	return NULL;
+}
+
+static void auto_connect_start(void)
+{
+	zassert_ok(bt_conn_le_create_auto(BT_CONN_LE_CREATE_CONN_AUTO, BT_LE_CONN_PARAM_DEFAULT),
+		   "Failed to start auto-connect");
+}
+
+/* A failed test must not leave its initiator running for the next one */
+static void auto_connect_after(void *fixture)
+{
+	int err;
+
+	ARG_UNUSED(fixture);
+
+	err = bt_conn_create_auto_stop();
+	zassert_true(err == 0 || err == -EINVAL, "Failed to stop auto-connect (%d)", err);
+}
+
+static void auto_connect_teardown(void *fixture)
+{
+	ARG_UNUSED(fixture);
+
+	zassert_ok(bt_disable(), "bt_disable() failed");
+}
+
+ZTEST_SUITE(bt_keys_auto_connect, NULL, auto_connect_setup, reset_key_pool, auto_connect_after,
+	    auto_connect_teardown);
+
+static ZTEST(bt_keys_auto_connect, test_id_updates_wait_for_auto_connect_end)
+{
+	struct bt_keys *keys = bt_keys_get_type(BT_KEYS_IRK, BT_ID_DEFAULT, &peer_extra);
+	uint8_t adds = extra_rl_adds;
+	uint8_t removes = extra_rl_removes;
+
+	zassert_not_null(keys, "No room for the peer's keys");
+
+	auto_connect_start();
+	bt_id_add(keys);
+	zexpect_equal(extra_rl_adds, adds, "The IRK was added while initiating");
+
+	zassert_ok(bt_conn_create_auto_stop(), "Failed to stop auto-connect");
+	auto_connect_start();
+	zexpect_equal(extra_rl_adds, adds + 1U, "%d adds after a restart", extra_rl_adds - adds);
+	zexpect_not_equal(keys->state & BT_KEYS_ID_ADDED, 0U, "The IRK was never added");
+
+	zassert_ok(bt_unpair(BT_ID_DEFAULT, &peer_extra));
+	zexpect_equal(extra_rl_removes, removes, "The IRK was removed while initiating");
+
+	zassert_ok(bt_conn_create_auto_stop(), "Failed to stop auto-connect");
+	auto_connect_start();
+	zexpect_equal(extra_rl_removes, removes + 1U, "%d removes after a restart",
+		      extra_rl_removes - removes);
+}
+#endif /* CONFIG_BT_FILTER_ACCEPT_LIST */
