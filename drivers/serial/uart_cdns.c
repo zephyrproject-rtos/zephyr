@@ -1157,7 +1157,7 @@ static DEVICE_API(uart, uart_cdns_driver_api) = {
 		    (.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(port),), ())
 
 #define UART_CDNS_DEV_CFG(port)                                                                    \
-	static struct uart_cdns_dev_config uart_cdns_dev_cfg_##port = {                            \
+	static const struct uart_cdns_dev_config uart_cdns_dev_cfg_##port = {                      \
 		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(port)),                                           \
 		.sys_clk_freq = DT_INST_PROP(port, clock_frequency),                               \
 		UART_CDNS_IRQ_CONF_FUNC_SET(port) UART_CDNS_PINCTRL_INIT(port)}
