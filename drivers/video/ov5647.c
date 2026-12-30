@@ -427,6 +427,14 @@ static int ov5647_set_stream(const struct device *dev, bool on, enum video_buf_t
 		return ret;
 	}
 
+	/*
+	 * The sensor finishes the current frame before it stops. A receiver that is set up again
+	 * during that time does not lock to the MIPI clock.
+	 */
+	if (!on && data->streaming) {
+		k_sleep(K_MSEC(DIV_ROUND_UP(MSEC_PER_SEC, data->frmrate)));
+	}
+
 	data->streaming = on;
 
 	return 0;
