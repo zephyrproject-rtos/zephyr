@@ -32,14 +32,6 @@ struct tca954x_channel_config {
 	bool has_enable;
 };
 
-static inline struct tca954x_root_data *
-get_root_data_from_channel(const struct device *dev)
-{
-	const struct tca954x_channel_config *channel_config = dev->config;
-
-	return channel_config->root->data;
-}
-
 static inline const struct tca954x_root_config *
 get_root_config_from_channel(const struct device *dev)
 {
@@ -74,18 +66,61 @@ static int tca954x_set_channel(const struct device *dev, uint8_t select_mask)
 	return res;
 }
 
+static int tca954x_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
+			    uint16_t addr);
+
+/*
+ * Get the I2C controller that a mux is on, directly or through channels of other muxes. Only the
+ * muxes of this driver are followed, any other device is taken for the controller.
+ */
+static const struct device *tca954x_get_controller(const struct device *root)
+{
+	const struct tca954x_root_config *config = root->config;
+
+	while (DEVICE_API_GET(i2c, config->i2c.bus)->transfer == tca954x_transfer) {
+		config = get_root_config_from_channel(config->i2c.bus);
+	}
+
+	return config->i2c.bus;
+}
+
+#define TCA954X_ROOT_DEV(node_id) DEVICE_DT_GET(node_id),
+
+/* All the muxes on a controller use the mutex of the first one in the list */
+static struct k_mutex *tca954x_get_bus_lock(const struct device *root)
+{
+	/* clang-format off */
+	static const struct device *const roots[] = {
+		DT_FOREACH_STATUS_OKAY(ti_tca9544a, TCA954X_ROOT_DEV)
+		DT_FOREACH_STATUS_OKAY(ti_tca9546a, TCA954X_ROOT_DEV)
+		DT_FOREACH_STATUS_OKAY(ti_tca9548a, TCA954X_ROOT_DEV)
+	};
+	/* clang-format on */
+	const struct device *controller = tca954x_get_controller(root);
+	struct tca954x_root_data *data = root->data;
+
+	ARRAY_FOR_EACH(roots, i) {
+		if (tca954x_get_controller(roots[i]) == controller) {
+			data = roots[i]->data;
+			break;
+		}
+	}
+
+	return &data->lock;
+}
+
 static int tca954x_transfer(const struct device *dev,
 			     struct i2c_msg *msgs,
 			     uint8_t num_msgs,
 			     uint16_t addr)
 {
-	struct tca954x_root_data *data = get_root_data_from_channel(dev);
 	const struct tca954x_root_config *config =
 			get_root_config_from_channel(dev);
 	const struct tca954x_channel_config *down_cfg = dev->config;
+	struct k_mutex *bus_lock = tca954x_get_bus_lock(down_cfg->root);
 	int res, disconnect_res;
 
-	res = k_mutex_lock(&data->lock, K_MSEC(5000));
+	res = k_mutex_lock(bus_lock, K_MSEC(5000));
 	if (res != 0) {
 		return res;
 	}
@@ -106,7 +141,7 @@ static int tca954x_transfer(const struct device *dev,
 	}
 
 end_trans:
-	k_mutex_unlock(&data->lock);
+	k_mutex_unlock(bus_lock);
 	return res;
 }
 
