@@ -478,6 +478,10 @@ Libraries / Subsystems
       longer report AP not found after every scan. Connect requests without a timeout are not
       affected. (:github:`127474`)
 
+    * The wpa_supplicant-based embedded WPA2-PSK SoftAP now uses CCMP for both pairwise and group
+      traffic. Clients that require TKIP for either cipher can no longer connect to this SoftAP.
+      (:github:`129398`)
+
     * Added an experimental native driver for the Infineon AIROC CYW43439 and CYW55500, enabled
       with :kconfig:option:`CONFIG_WIFI_AIROC_NATIVE`. It talks to the device over SDIO or gSPI
       itself instead of through the Wi-Fi Host Driver library, and is a station with open,
