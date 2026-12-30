@@ -1238,12 +1238,6 @@ static int le_ext_adv_param_set(struct bt_le_ext_adv *adv,
 		return err;
 	}
 
-	if (dir_adv) {
-		bt_addr_le_copy(&adv->target_addr, param->peer);
-	} else {
-		bt_addr_le_copy(&adv->target_addr, BT_ADDR_LE_ANY);
-	}
-
 	if (IS_ENABLED(CONFIG_BT_EXT_ADV_CODING_SELECTION) &&
 	    BT_FEAT_LE_ADV_CODING_SEL(bt_dev.le.features)) {
 		opcode = BT_HCI_OP_LE_SET_EXT_ADV_PARAM_V2;
@@ -1366,6 +1360,13 @@ static int le_ext_adv_param_set(struct bt_le_ext_adv *adv,
 
 	err = bt_hci_cmd_send_sync(opcode, net_buf_take_plain(&buf), &rsp);
 	if (err) {
+		/* The set keeps its old parameters, so it needs the address for them again */
+		if (atomic_test_bit(adv->flags, BT_ADV_PARAMS_SET)) {
+			if (bt_id_set_adv_own_addr(adv, adv->options, false, &own_addr_type) == 0) {
+				bt_id_save_adv_addr(adv, own_addr_type);
+			}
+		}
+
 		return err;
 	}
 
@@ -1384,6 +1385,12 @@ static int le_ext_adv_param_set(struct bt_le_ext_adv *adv,
 		if (err) {
 			return err;
 		}
+	}
+
+	if (dir_adv) {
+		bt_addr_le_copy(&adv->target_addr, param->peer);
+	} else {
+		bt_addr_le_copy(&adv->target_addr, BT_ADDR_LE_ANY);
 	}
 
 	adv->options = param->options;
