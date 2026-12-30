@@ -836,6 +836,8 @@ config MAIN_STACK_SIZE
 	default 2048 if PMP_STACK_GUARD
 
 config PRIVILEGED_STACK_SIZE
+	# page-rounded together with the guard page: less than a page wastes the rest of it
+	default 4096 if RISCV_MMU
 	default 2048 if 64BIT && ASSERT
 
 config IDLE_STACK_SIZE
@@ -985,6 +987,10 @@ config RISCV_FPU_INSN_VALIDATE
 	  instructions (like Vector instructions) might accidentally trigger
 	  an FP trap.
 
+config ARCH_SUPPORTS_USERSPACE_SIGNALS
+	bool
+	default y
+
 menu "RISC-V MMU Options"
 
 RISCV_MMU_TYPE_PROP := mmu-type
@@ -994,7 +1000,9 @@ RISCV_MMU_TYPE_SV48 := riscv,sv48
 
 config RISCV_MMU
 	bool "RISC-V MMU Support"
+	default y
 	depends on RISCV_PRIVILEGED
+	select ARCH_HAS_MEM_WRITE_FAULT
 	depends on RISCV_S_MODE
 	depends on 64BIT
 	depends on CPU_HAS_MMU

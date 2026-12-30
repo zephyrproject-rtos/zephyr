@@ -255,4 +255,20 @@ config ARM_VECTOR_TABLE_ITCM
 
 endchoice
 
+config ARCH_SUPPORTS_USERSPACE_SIGNALS
+	bool
+	default y
+
+config ARCH_HAS_SIGNAL_RESTART
+	bool
+	default y if USERSPACE
+
+config ARCH_HAS_SIGNAL_KILL
+	bool
+	default y if USERSPACE && ARMV7_M_ARMV8_M_MAINLINE && !USE_SWITCH
+
+config ARCH_HAS_SIGNAL_FAULT
+	bool
+	default y if USERSPACE && ARMV7_M_ARMV8_M_MAINLINE && !USE_SWITCH
+
 endmenu

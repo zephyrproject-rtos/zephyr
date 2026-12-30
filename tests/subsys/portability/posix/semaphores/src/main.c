@@ -20,7 +20,7 @@
 BUILD_ASSERT(WAIT_TIME_MS > 0, "WAIT_TIME_MS must be posistive");
 
 /* based on the current structure of this unit test */
-BUILD_ASSERT(CONFIG_DYNAMIC_THREAD_POOL_SIZE >= 2, "CONFIG_DYNAMIC_THREAD_POOL_SIZE must be >= 2");
+BUILD_ASSERT(CONFIG_SYS_THREAD_STACK_MIN >= 2, "CONFIG_SYS_THREAD_STACK_MIN must be >= 2");
 
 static void *child_func_sem_post(void *p1)
 {

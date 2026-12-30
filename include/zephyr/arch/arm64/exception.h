@@ -81,6 +81,29 @@ struct arch_esf {
 #endif
 } __aligned(16);
 
+struct arch_sig_ctx {
+#ifdef CONFIG_FRAME_POINTER
+	unsigned long fp; /* user frame pointer */
+#endif
+#ifdef CONFIG_ARM64_SAFE_EXCEPTION_STACK
+	unsigned long sp; /* user stack pointer */
+#endif
+	unsigned long lr; /* user link register */
+	unsigned long elr; /* syscall return address */
+	unsigned long spsr; /* user processor state: the condition flags */
+	unsigned long x0; /* syscall return value */
+	/*
+	 * Callee-saved registers of the interrupted context. The signal trampoline chain
+	 * clobbers them per the ABI, and k_sig_return() resumes the interrupted context
+	 * without unwinding the trampoline's frames, so they are captured at redirection
+	 * and restored on the k_sig_return() exit path.
+	 */
+	unsigned long x[10]; /* x19..x28 */
+	unsigned long x8; /* system call number */
+	unsigned long args[5]; /* x1..x5: system call arguments */
+	unsigned long x0_in; /* x0 the system call in progress was entered with */
+};
+
 #ifdef __cplusplus
 }
 #endif

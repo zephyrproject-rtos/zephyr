@@ -373,9 +373,16 @@ static inline void __ztest_set_test_phase(enum ztest_phase new_phase)
 {
 	z_impl___ztest_set_test_phase(new_phase);
 }
+
+void z_impl___ztest_set_failed_expectation(void);
+static inline void __ztest_set_failed_expectation(void)
+{
+	z_impl___ztest_set_failed_expectation();
+}
 #else
 __syscall void __ztest_set_test_result(enum ztest_result new_result);
 __syscall void __ztest_set_test_phase(enum ztest_phase new_phase);
+__syscall void __ztest_set_failed_expectation(void);
 #endif
 
 
