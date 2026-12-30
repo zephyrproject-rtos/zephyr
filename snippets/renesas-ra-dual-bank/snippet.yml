@@ -1,0 +1,23 @@
+name: renesas-ra-dual-bank
+description: |
+  Enables the Renesas RA Flash-HP code flash dual bank mode and describes each bank as its
+  own flash device with the MCUboot (boot_partition) and image (slot0_partition,
+  slot1_partition) partitions.
+append:
+  EXTRA_CONF_FILE: renesas-ra-dual-bank.conf
+boards:
+  /(ek_ra4l1|ek_ra4c1).*/:
+    append:
+      EXTRA_DTC_OVERLAY_FILE: bank-256k.overlay
+  /(ek_ra6m4|fpb_ra6e1).*/:
+    append:
+      EXTRA_DTC_OVERLAY_FILE: bank-512k.overlay
+  /ek_ra6m5.*/:
+    append:
+      EXTRA_DTC_OVERLAY_FILE: bank-1m.overlay
+  /fpb_ra8e1.*/:
+    append:
+      EXTRA_DTC_OVERLAY_FILE: bank-512k-ra8.overlay
+  /(ek_ra8m1|ek_ra8d1|aik_ra8d1|cpkcor_ra8d1b|mck_ra8t1).*/:
+    append:
+      EXTRA_DTC_OVERLAY_FILE: bank-992k-ra8.overlay
