@@ -434,9 +434,139 @@ void z_x86_fatal_error(unsigned int reason, const struct arch_esf *esf)
 	z_fatal_error(reason, esf);
 }
 
-FUNC_NORETURN void z_x86_unhandled_cpu_exception(uintptr_t vector,
-						 const struct arch_esf *esf)
+#ifdef CONFIG_SIGNAL_FAULT
+#define DR6_BS BIT(14)
+
+/* the debug status is sticky: read and reset it */
+static inline uintptr_t dr6_take(void)
 {
+	uintptr_t dr6;
+	uintptr_t reset = 0xffff0ff0U;
+
+	__asm__ volatile("mov %%dr6, %0; mov %1, %%dr6" : "=&r"(dr6) : "r"(reset));
+
+	return dr6;
+}
+
+/* the first unmasked exception raised, cleared so the handler can use the unit */
+static int fp_exception_code(uintptr_t vector)
+{
+	uint32_t raised;
+
+	if (vector == IV_SIMD_FP) {
+		uint32_t mxcsr;
+
+		__asm__ volatile("stmxcsr %0" : "=m"(mxcsr));
+		raised = mxcsr & ~(mxcsr >> 7) & 0x3fU;
+		mxcsr &= ~0x3fU;
+		__asm__ volatile("ldmxcsr %0" : : "m"(mxcsr));
+	} else {
+		uint16_t cw;
+		uint16_t sw;
+
+		__asm__ volatile("fnstcw %0; fnstsw %1; fnclex" : "=m"(cw), "=m"(sw));
+		raised = sw & ~cw & 0x3fU;
+	}
+
+	if ((raised & BIT(2)) != 0U) {
+		return K_FPE_FLTDIV;
+	} else if ((raised & BIT(3)) != 0U) {
+		return K_FPE_FLTOVF;
+	} else if ((raised & (BIT(1) | BIT(4))) != 0U) {
+		return K_FPE_FLTUND;
+	} else if ((raised & BIT(5)) != 0U) {
+		return K_FPE_FLTRES;
+	}
+
+	return K_FPE_FLTINV;
+}
+
+/* a fault taken in ring 3 generates the signal Linux generates for it */
+static bool user_fault_signal(struct arch_esf *esf, uintptr_t vector)
+{
+#ifdef CONFIG_X86_64
+	uintptr_t *ip = (uintptr_t *)&esf->rip;
+#else
+	uintptr_t *ip = (uintptr_t *)&esf->eip;
+#endif
+	void *addr = (void *)*ip;
+	int signo;
+	int code;
+
+	if ((esf->cs & 0x3U) != 0x3U) {
+		return false;
+	}
+
+	switch (vector) {
+	case IV_DIVIDE_ERROR:
+		signo = K_SIG_FPE;
+		code = K_FPE_INTDIV;
+		break;
+	case IV_DEBUG:
+		signo = K_SIG_TRAP;
+		code = ((dr6_take() & DR6_BS) != 0U) ? K_TRAP_TRACE : K_TRAP_BRKPT;
+		break;
+	case IV_BREAKPOINT:
+		signo = K_SIG_TRAP;
+		code = K_TRAP_BRKPT;
+		break;
+	case IV_X87_FPU_FP_ERROR:
+	case IV_SIMD_FP:
+		signo = K_SIG_FPE;
+		code = fp_exception_code(vector);
+		break;
+	case IV_INVALID_OPCODE:
+		signo = K_SIG_ILL;
+		code = K_ILL_ILLOPN;
+		break;
+	case IV_OVERFLOW:
+	case IV_BOUND_RANGE:
+	case IV_INVALID_TSS:
+	case IV_CTRL_PROTECTION_EXCEPTION:
+		signo = K_SIG_SEGV;
+		code = K_SEGV_ACCERR;
+		addr = NULL;
+		break;
+	case IV_GENERAL_PROTECTION:
+		signo = K_SIG_SEGV;
+		code = K_SEGV_ACCERR;
+		addr = NULL;
+		break;
+	case IV_SEGMENT_NOT_PRESENT:
+	case IV_STACK_FAULT:
+		signo = K_SIG_BUS;
+		code = K_BUS_ADRERR;
+		addr = NULL;
+		break;
+	case IV_ALIGNMENT_CHECK:
+		signo = K_SIG_BUS;
+		code = K_BUS_ADRALN;
+		break;
+	case IV_PAGE_FAULT:
+		signo = K_SIG_SEGV;
+		code = ((esf_get_code(esf) & PF_P) != 0U) ? K_SEGV_ACCERR : K_SEGV_MAPERR;
+		addr = z_x86_cr2_get();
+		break;
+	default:
+		return false;
+	}
+
+	if (!z_sig_fault(signo, code, addr)) {
+		return false;
+	}
+	*ip = (uintptr_t)z_sig_fault_entry;
+
+	return true;
+}
+#endif /* CONFIG_SIGNAL_FAULT */
+
+void z_x86_unhandled_cpu_exception(uintptr_t vector, const struct arch_esf *esf)
+{
+#ifdef CONFIG_SIGNAL_FAULT
+	if (user_fault_signal((struct arch_esf *)esf, vector)) {
+		return;
+	}
+#endif /* CONFIG_SIGNAL_FAULT */
 #ifdef CONFIG_EXCEPTION_DEBUG
 	log_exception(vector, esf_get_code(esf));
 #else
@@ -536,6 +666,11 @@ void z_x86_page_fault_handler(struct arch_esf *esf)
 #endif /* CONFIG_X86_64 */
 	}
 #endif
+#ifdef CONFIG_SIGNAL_FAULT
+	if (user_fault_signal(esf, IV_PAGE_FAULT)) {
+		return;
+	}
+#endif /* CONFIG_SIGNAL_FAULT */
 #ifdef CONFIG_EXCEPTION_DEBUG
 	dump_page_fault(esf);
 #endif

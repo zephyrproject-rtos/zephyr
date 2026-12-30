@@ -5,6 +5,7 @@
  */
 
 #include <inttypes.h>
+#include <zephyr/internal/syscall_handler.h>
 #include <zephyr/ztest.h>
 #include <zephyr/toolchain.h>
 #include <mmu.h>
@@ -869,6 +870,49 @@ ZTEST(mem_map_api, test_k_mem_map_user)
 #else
 	ztest_test_skip();
 #endif /* CONFIG_USERSPACE */
+}
+
+/**
+ * @brief Test that a mapped stack object is referenced by its creator at once
+ *
+ * @details
+ * k_object_map_size() hands the object to the kernel-object collector, which
+ * frees any dynamic object nothing references, on the next permission sweep
+ * from any CPU. The creator's permission therefore has to be in place by the
+ * time the object is collectable, not granted afterwards. Skipped without
+ * userspace or dynamic objects.
+ *
+ * Test steps:
+ * - Map a stack object with k_object_map_size().
+ * - Look it up and validate it for the calling thread.
+ * - Revoke the calling thread's access and look it up again.
+ *
+ * Expected result:
+ * - The object is collectable and valid for its creator right after the call.
+ * - It is gone once that last reference is dropped.
+ *
+ * @see k_object_map_size()
+ */
+ZTEST(mem_map_api, test_k_object_map_size)
+{
+#if defined(CONFIG_USERSPACE) && defined(CONFIG_DYNAMIC_OBJECTS)
+	k_thread_stack_t *stack;
+	struct k_object *ko;
+
+	k_thread_system_pool_assign(k_current_get());
+	stack = k_object_map_size(K_OBJ_THREAD_STACK_ELEMENT, CONFIG_MMU_PAGE_SIZE);
+	zassert_not_null(stack, "mapping a stack object failed");
+	ko = k_object_find(stack);
+	zassert_not_null(ko, "mapped stack object not found");
+	zassert_true((ko->flags & K_OBJ_FLAG_ALLOC) != 0U, "mapped stack object not collectable");
+	zassert_equal(k_object_validate(ko, K_OBJ_THREAD_STACK_ELEMENT, _OBJ_INIT_ANY), 0,
+		      "creator holds no reference to its mapped stack object");
+
+	k_object_access_revoke(stack, k_current_get());
+	zassert_is_null(k_object_find(stack), "unreferenced mapped stack object was kept");
+#else
+	ztest_test_skip();
+#endif /* CONFIG_USERSPACE && CONFIG_DYNAMIC_OBJECTS */
 }
 
 /* ztest main entry*/

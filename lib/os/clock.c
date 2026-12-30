@@ -19,6 +19,8 @@
 #include <zephyr/sys/timeutil.h>
 #include <zephyr/toolchain.h>
 
+#include <kernel_internal.h>
+
 /*
  * `k_uptime_get` returns a timestamp offset on an always increasing
  * value from the system start.  To support the `SYS_CLOCK_REALTIME`
@@ -179,6 +181,8 @@ int z_impl_sys_clock_nanosleep(int clock_id, int flags, const struct timespec *r
 	struct timespec duration = {0, 0};
 	const bool update_rmtp = rmtp != NULL;
 	const bool abstime = (flags & SYS_TIMER_ABSTIME) != 0;
+	const bool restart = IS_ENABLED(CONFIG_SYS_CLOCK_NANOSLEEP_RESTART) &&
+			     ((flags & SYS_TIMER_NO_RESTART) == 0);
 
 	if (!is_valid_clock_id(clock_id)) {
 		return -EINVAL;
@@ -210,10 +214,25 @@ int z_impl_sys_clock_nanosleep(int clock_id, int flags, const struct timespec *r
 		(void)timespec_add(&duration, &rem);
 	}
 
-	timeout = timespec_to_timeout(&duration, NULL);
-	end = sys_timepoint_calc(timeout);
+	end = z_sig_deadline(timespec_to_timeout(&duration, NULL));
+	timeout = sys_timepoint_timeout(end);
 	do {
-		(void)k_sleep(timeout);
+		unsigned long token;
+		bool interrupted;
+
+		if (!z_sig_pend_begin(&token)) {
+			interrupted = true;
+		} else {
+			int32_t left = k_sleep(timeout);
+
+			interrupted = z_sig_pend_end(token) && (left != 0);
+		}
+		if (interrupted && !z_sig_interrupted(token, restart, end)) {
+			if (update_rmtp) {
+				timespec_from_timeout(sys_timepoint_timeout(end), rmtp);
+			}
+			return -EINTR;
+		}
 		timeout = sys_timepoint_timeout(end);
 	} while (!K_TIMEOUT_EQ(timeout, K_NO_WAIT));
 
