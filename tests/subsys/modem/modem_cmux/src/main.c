@@ -430,6 +430,13 @@ static void test_modem_cmux_before(void *f)
 
 	/* Reset mock pipes */
 	modem_backend_mock_reset(&bus_mock);
+
+	/* Start each test at the same transmit buffer offset. The mock matches
+	 * transactions per write, and a frame that wraps around the end of the
+	 * buffer is written in two parts.
+	 */
+	ring_buf_reset(&cmux.transmit_rb);
+
 	cmux.state = MODEM_CMUX_STATE_CONNECTED;
 	cmux.flow_control_on = true;
 	k_event_set(&cmux.event, BIT(cmux.state));
