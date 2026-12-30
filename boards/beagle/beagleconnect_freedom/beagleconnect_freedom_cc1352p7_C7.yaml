@@ -16,4 +16,5 @@ supported:
   - adc
   - pwm
   - flash
+  - crypto
 vendor: beagle

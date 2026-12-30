@@ -27,6 +27,8 @@
 #define CRYPTO_DEV_COMPAT bflb_sec_eng_aes
 #elif DT_HAS_COMPAT_STATUS_OKAY(realtek_bee_aes)
 #define CRYPTO_DEV_COMPAT realtek_bee_aes
+#elif DT_HAS_COMPAT_STATUS_OKAY(ti_cc13xx_cc26xx_crypto)
+#define CRYPTO_DEV_COMPAT ti_cc13xx_cc26xx_crypto
 #elif CONFIG_CRYPTO_INFINEON_MXCRYPTOLITE
 #define CRYPTO_DEV_COMPAT infineon_mxcryptolite_crypto
 #elif CONFIG_CRYPTO_INFINEON_MXCRYPTO
