@@ -174,9 +174,9 @@ static uint8_t big_create(uint8_t big_handle, uint8_t adv_handle, uint8_t num_bi
 			return BT_HCI_ERR_INVALID_PARAM;
 		}
 
-		if (phy > (BT_HCI_LE_EXT_SCAN_PHY_1M |
-			   BT_HCI_LE_EXT_SCAN_PHY_2M |
-			   BT_HCI_LE_EXT_SCAN_PHY_CODED)) {
+		if ((phy == 0U) || (phy > (BT_HCI_LE_EXT_SCAN_PHY_1M |
+					   BT_HCI_LE_EXT_SCAN_PHY_2M |
+					   BT_HCI_LE_EXT_SCAN_PHY_CODED))) {
 			return BT_HCI_ERR_INVALID_PARAM;
 		}
 
@@ -319,6 +319,8 @@ static uint8_t big_create(uint8_t big_handle, uint8_t adv_handle, uint8_t num_bi
 	/* TODO: Move parameters to ULL if only accessed by ULL */
 	lll_adv_iso = &adv_iso->lll;
 	lll_adv_iso->handle = big_handle;
+	/* The Host can allow several PHYs, use the lowest of them for the BIG */
+	phy = LSB_GET(phy);
 	lll_adv_iso->phy = phy;
 	lll_adv_iso->phy_flags = PHY_FLAGS_S8;
 
