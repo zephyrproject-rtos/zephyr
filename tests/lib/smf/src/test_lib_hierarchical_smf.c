@@ -433,3 +433,63 @@ ZTEST(smf_tests, test_smf_hierarchical_instrumented_child_exit_terminate)
 
 	zassert_equal(error_log_count, 0);
 }
+
+/*
+ * Hierarchical test: transition after terminate in child exit
+ *
+ * Run 0..2 as in the child exit-terminate test above, then call
+ * smf_set_state() again from outside any action.  is_exit was cleared on
+ * the early return from smf_execute_all_exit_actions(), so no
+ * SMF_ERR_TRANSITION_IN_EXIT error is reported.
+ */
+ZTEST(smf_tests, test_smf_hierarchical_instrumented_child_exit_terminate_retry)
+{
+	run_fsm(STATE_A, EXIT);
+
+	reset_logs();
+	smf_set_state(SMF_CTX(&test_obj), &test_states[STATE_A]);
+
+	zassert_equal(error_log_count, 0);
+}
+
+static const struct smf_state self_states[];
+
+static enum smf_state_result self_state_run(void *obj)
+{
+	smf_set_state(SMF_CTX(obj), &self_states[0]);
+	return SMF_EVENT_HANDLED;
+}
+
+static void self_state_exit(void *obj)
+{
+	smf_set_terminate(SMF_CTX(obj), -1);
+}
+
+/* clang-format off */
+static const struct smf_state self_states[] = {
+	[0] = SMF_CREATE_STATE(NULL, self_state_run, self_state_exit, NULL, NULL),
+};
+/* clang-format on */
+
+/*
+ * Hierarchical test: terminate in self-transition exit
+ *
+ * The state transitions to itself, so its exit action runs in the
+ * self-transition path and terminates the machine.  Calling smf_set_state()
+ * again from outside any action must not report SMF_ERR_TRANSITION_IN_EXIT.
+ */
+ZTEST(smf_tests, test_smf_hierarchical_instrumented_self_exit_terminate_retry)
+{
+	static struct smf_ctx ctx;
+
+	reset_logs();
+	smf_set_initial(&ctx, &self_states[0]);
+	smf_set_hooks(&ctx, &test_hooks);
+
+	zassert_equal(smf_run_state(&ctx), -1, "Run should return the terminate value");
+
+	reset_logs();
+	smf_set_state(&ctx, &self_states[0]);
+
+	zassert_equal(error_log_count, 0);
+}
