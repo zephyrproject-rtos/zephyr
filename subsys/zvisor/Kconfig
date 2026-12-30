@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig ZVISOR
+	bool "ZVisor hypervisor [EXPERIMENTAL]"
+	depends on DT_HAS_ZEPHYR_ZVISOR_ENABLED
+	depends on ARCH_SUPPORTS_ZVISOR
+	depends on MULTITHREADING
+	depends on PREEMPT_ENABLED
+	depends on SYS_CLOCK_EXISTS
+	depends on CACHE_MANAGEMENT && DCACHE
+	depends on MMU
+	depends on SMP
+	depends on SCHED_CPU_MASK_PIN_ONLY
+	select EVENTS
+	select EXPERIMENTAL
+	help
+	  Run the virtual machines described in the devicetree. Each one has
+	  its own physical CPUs, RAM and devices.
+
+if ZVISOR
+
+config ZVISOR_VCPU_STACK_SIZE
+	int "Stack size of the virtual CPU threads"
+	default 4096
+	range 1024 65536
+	help
+	  Host kernel stack size in bytes for each virtual CPU thread.
+
+config ZVISOR_VCPU_THREAD_PRIORITY
+	int "Priority of the virtual CPU threads"
+	default 14
+	range 0 127
+	help
+	  Preemptible priority, limited to the lowest one of the kernel
+	  configuration.
+
+config ZVISOR_VCPU_STOP_TIMEOUT_MS
+	int "Time to wait for a virtual machine to stop, in milliseconds"
+	default 1000
+	range 1 60000
+	help
+	  Maximum time in milliseconds to wait for all virtual CPUs to exit
+	  the guest when stopping, resetting or destroying a virtual machine.
+
+module = ZVISOR
+module-str = ZVisor
+source "subsys/logging/Kconfig.template.log_config"
+
+endif # ZVISOR
