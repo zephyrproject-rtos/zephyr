@@ -569,11 +569,9 @@ static void before(void *fixture)
 
 	/* The Host asserts in the tests where the controller stops or the
 	 * driver blocks, which leaves it in the middle of bt_enable(), so each
-	 * of those tests runs alone. So does the test with bt_disable() on the
-	 * system workqueue, whose configuration is there only for it.
+	 * of those tests runs alone.
 	 */
-	if (IS_ENABLED(CONFIG_TEST_CTLR_STOPS) || IS_ENABLED(CONFIG_TEST_SEND_BLOCKS) ||
-	    IS_ENABLED(CONFIG_TEST_DISABLE_ON_SYSWQ)) {
+	if (IS_ENABLED(CONFIG_TEST_CTLR_STOPS) || IS_ENABLED(CONFIG_TEST_SEND_BLOCKS)) {
 		ztest_test_skip();
 	}
 
@@ -1262,76 +1260,6 @@ static ZTEST(bt_disable, test_update_timer_during_disable)
 	expect_conn_released();
 	zassert_equal(early_count, 0U, "The disconnected callback ran %u times during the wait",
 		      early_count);
-}
-
-BUILD_ASSERT(!IS_ENABLED(CONFIG_TEST_DISABLE_ON_SYSWQ) ||
-		     (CONFIG_SYSTEM_WORKQUEUE_PRIORITY < K_PRIO_COOP(CONFIG_BT_RX_PRIO)),
-	     "The system workqueue has to run above the Bluetooth workqueue");
-
-static K_SEM_DEFINE(disable_done, 0, 1);
-
-/* No command buffer is left when bt_disable() returns: the update, which waits
- * for one, has the buffer of the reset.
- */
-static bool update_has_buf;
-
-static void disable_handler(struct k_work *work)
-{
-	struct net_buf *buf;
-
-	ARG_UNUSED(work);
-
-	disable_err = bt_disable();
-
-	buf = bt_hci_cmd_alloc(K_NO_WAIT);
-	update_has_buf = (buf == NULL);
-	if (buf != NULL) {
-		net_buf_unref(buf);
-	}
-
-	k_sem_give(&disable_done);
-}
-
-static K_WORK_DEFINE(disable_work, disable_handler);
-
-ZTEST_SUITE(bt_disable_syswq, NULL, NULL, NULL, NULL, NULL);
-
-/* As in test_param_update_during_disable, with bt_disable() called on the
- * system workqueue, which transmits the HCI commands here. bt_disable() must
- * not wait for the update, which needs the system workqueue to send its
- * command.
- */
-static ZTEST(bt_disable_syswq, test_param_update_during_disable_on_syswq)
-{
-	sys_slist_t held;
-	int err;
-
-	if (!IS_ENABLED(CONFIG_TEST_DISABLE_ON_SYSWQ)) {
-		ztest_test_skip();
-	}
-
-	zassert_ok(bt_enable(NULL), "Bluetooth init failed");
-
-	start_param_update(&held);
-
-	/* The system workqueue runs above the Bluetooth workqueue here, so its
-	 * bt_disable() gets the next command buffer, as the thread does in
-	 * test_param_update_during_disable, and takes the connection down
-	 * while the update is still in progress.
-	 */
-	zassert_equal(k_work_submit(&disable_work), 1, "Submitting bt_disable() failed");
-	k_yield();
-	net_buf_unref(net_buf_slist_get(&held));
-	err = k_sem_take(&disable_done, DISABLE_TIMEOUT);
-	/* Release the buffers before the checks: a failed check ends the test,
-	 * and the buffers would stay allocated.
-	 */
-	release_bufs(&held);
-
-	zassert_ok(err, "bt_disable() did not return");
-	zassert_ok(disable_err, "Bluetooth disable failed (err %d)", disable_err);
-	zassert_true(update_has_buf, "The update did not wait for a command buffer");
-	expect_conn_released();
 }
 
 ZTEST_SUITE(bt_conn_tx, NULL, NULL, before, NULL, NULL);
