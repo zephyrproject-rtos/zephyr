@@ -215,6 +215,10 @@ int bt_id_set_adv_random_addr(struct bt_le_ext_adv *adv,
 
 	if (&adv->adv_addr.a != addr) {
 		bt_addr_le_copy_addr(&adv->adv_addr, addr, BT_ADDR_LE_RANDOM);
+		/* Callers that set an RPA mark it valid afterwards. The pending address, which
+		 * can be an RPA already marked valid, does not get here.
+		 */
+		atomic_clear_bit(adv->flags, BT_ADV_RPA_VALID);
 	}
 
 	if (IS_ENABLED(CONFIG_BT_DECISION_BASED_ADV_FILTERING) &&
@@ -2397,6 +2401,8 @@ void bt_id_save_adv_addr(struct bt_le_ext_adv *adv, uint8_t own_addr_type)
 		 * fallback address is recorded instead.
 		 */
 		bt_addr_le_copy(&adv->adv_addr, &bt_dev.id_addr[adv->id]);
+		/* The set no longer advertises with its RPA */
+		atomic_clear_bit(adv->flags, BT_ADV_RPA_VALID);
 		break;
 	case BT_HCI_OWN_ADDR_RANDOM:
 	case BT_HCI_OWN_ADDR_RPA_OR_RANDOM:
