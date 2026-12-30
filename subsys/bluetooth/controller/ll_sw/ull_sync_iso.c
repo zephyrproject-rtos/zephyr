@@ -78,6 +78,7 @@ static void lll_flush(void *param);
 static void stop_ticker(struct ll_sync_iso_set *sync_iso, ticker_op_func fp_op_func);
 static bool big_params_are_valid(const struct lll_sync_iso *lll);
 static bool big_matches_sync_create(const struct lll_sync_iso *lll, bool is_encrypted);
+static bool big_spacing_is_valid(const struct lll_sync_iso *lll);
 
 static memq_link_t link_lll_prepare;
 static struct mayfly mfy_lll_prepare = {0U, 0U, &link_lll_prepare, NULL, NULL};
@@ -505,7 +506,8 @@ void ull_sync_iso_setup(struct ll_sync_iso_set *sync_iso,
 	 * in its channel map.
 	 */
 	if (!big_params_are_valid(lll) ||
-	    !big_matches_sync_create(lll, (bi_size == PDU_BIG_INFO_ENCRYPTED_SIZE))) {
+	    !big_matches_sync_create(lll, (bi_size == PDU_BIG_INFO_ENCRYPTED_SIZE)) ||
+	    !big_spacing_is_valid(lll)) {
 		return;
 	}
 
@@ -1171,4 +1173,33 @@ static bool big_matches_sync_create(const struct lll_sync_iso *lll, bool is_encr
 	}
 
 	return true;
+}
+
+/* Check that the subevents of the BIG can be where Sub_Interval and
+ * BIS_Spacing put them. MPT is taken without a MIC and with the S=2 coding of
+ * the LE Coded PHY, which gives the shortest value that a broadcaster can
+ * have used.
+ */
+static bool big_spacing_is_valid(const struct lll_sync_iso *lll)
+{
+	uint32_t spacing_min_us;
+
+	/* Both are at least T_MSS_150 + MPT (Core 7.0 Vol 6 Part B 4.4.6.5) */
+	spacing_min_us = PDU_BIS_US(lll->max_pdu, 0U, lll->phy, PHY_FLAGS_S2) + EVENT_MSS_US;
+	if ((lll->sub_interval < spacing_min_us) || (lll->bis_spacing < spacing_min_us)) {
+		return false;
+	}
+
+	/* They give the sequential or the interleaved arrangement (4.4.6.4) */
+	if ((lll->bis_spacing < (lll->sub_interval * lll->nse)) &&
+	    (lll->sub_interval < (lll->bis_spacing * lll->num_bis))) {
+		return false;
+	}
+
+	/* The BIS subevents, which take BIG_Sync_Delay, are over T_MSS_150
+	 * before the next BIG anchor point (4.4.6.4).
+	 */
+	return ((((uint32_t)lll->num_bis - 1U) * lll->bis_spacing) +
+		(((uint32_t)lll->nse - 1U) * lll->sub_interval) + spacing_min_us) <=
+	       ((uint32_t)lll->iso_interval * PERIODIC_INT_UNIT_US);
 }
