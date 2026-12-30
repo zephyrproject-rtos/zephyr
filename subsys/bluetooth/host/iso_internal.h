@@ -56,6 +56,8 @@ enum {
 	 * Use this to prevent API calls from modifying the BIG while the event is being processed.
 	 */
 	BT_BIG_BUSY,
+	/* bt_iso_big_terminate() has been called for the BIG and has not failed */
+	BT_BIG_HOST_TERMINATING,
 
 	BT_BIG_NUM_FLAGS,
 };

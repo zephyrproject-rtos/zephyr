@@ -1331,9 +1331,18 @@ int bt_iso_big_create(struct bt_le_ext_adv *padv, struct bt_iso_big_create_param
  * This function cannot be called while in @ref bt_iso_big_cb.started, @ref bt_iso_big_cb.stopped,
  * @ref bt_iso_chan_ops.connected or @ref bt_iso_chan_ops.disconnected callbacks.
  *
+ * A BIG that is being created as a broadcaster cannot be terminated: this function returns -EBUSY
+ * until the BIG has been created, which @ref bt_iso_big_cb.started reports, or has failed to be
+ * created, which @ref bt_iso_big_cb.stopped reports.
+ *
  * @param big    Pointer to the BIG structure.
  *
- * @return 0 in case of success or negative value in case of error.
+ * @retval 0 Success.
+ * @retval -EINVAL @p big is NULL, or is not a BIG in use: it has stopped or was never created.
+ * @retval -EALREADY The BIG is already being terminated as a broadcaster.
+ * @retval -EBUSY The BIG is being created as a broadcaster, or the connected or disconnected
+ *                callback of one of its channels is being called.
+ * @return Other negative values in case of error.
  */
 int bt_iso_big_terminate(struct bt_iso_big *big);
 

@@ -637,7 +637,9 @@ void bt_iso_chan_set_state_debug(struct bt_iso_chan *chan, enum bt_iso_state sta
 		}
 		break;
 	case BT_ISO_STATE_CONNECTED:
-		if (chan->state != BT_ISO_STATE_CONNECTING) {
+		/* A BIS leaves disconnecting for this when terminating its BIG fails */
+		if (chan->state != BT_ISO_STATE_CONNECTING &&
+		    chan->state != BT_ISO_STATE_DISCONNECTING) {
 			LOG_WRN("%s()%d: invalid transition", func, line);
 		}
 		break;
@@ -3219,6 +3221,34 @@ static int hci_le_big_sync_term(uint8_t big_handle)
 	return err;
 }
 
+/* Restore the BISes of a BIG that was created when LE Terminate BIG failed to terminate it */
+static void big_restore_bis_connected_state(struct bt_iso_big *big)
+{
+	struct bt_iso_chan *bis;
+
+	bt_dev_lock();
+	k_sched_lock();
+
+	/* It is not set if bt_iso_reset() has ended the BIG meanwhile, which may be another one by
+	 * now
+	 */
+	if (atomic_test_and_clear_bit(big->flags, BT_BIG_HOST_TERMINATING)) {
+		SYS_SLIST_FOR_EACH_CONTAINER(&big->bis_channels, bis, node) {
+			bt_iso_chan_set_state(bis, BT_ISO_STATE_CONNECTED);
+
+			/* While disconnecting, the BIS may have left the list of connections with
+			 * data to send, with SDUs still queued
+			 */
+			if (iso_has_data(bis->iso)) {
+				bt_conn_data_ready(bis->iso);
+			}
+		}
+	}
+
+	k_sched_unlock();
+	bt_dev_unlock();
+}
+
 int bt_iso_big_terminate(struct bt_iso_big *big)
 {
 	enum bt_iso_chan_type type;
@@ -3234,7 +3264,7 @@ int bt_iso_big_terminate(struct bt_iso_big *big)
 	/* Controller events such as BIG Sync Lost tear the BIG down on the RX workqueue. That
 	 * path does not take the host lock (bt_dev_lock()) and relies on cooperative scheduling:
 	 * hold the scheduler lock as well, so that it cannot preempt a preemptible caller
-	 * between the checks and the reads below.
+	 * between the checks below and marking the BIG as being terminated.
 	 */
 	bt_dev_lock();
 	k_sched_lock();
@@ -3253,11 +3283,39 @@ int bt_iso_big_terminate(struct bt_iso_big *big)
 		return -EBUSY;
 	}
 
+	if (atomic_test_bit(big->flags, BT_BIG_HOST_TERMINATING)) {
+		k_sched_unlock();
+		bt_dev_unlock();
+		LOG_DBG("BIG %p is already being terminated", big);
+		return -EALREADY;
+	}
+
+	if (atomic_test_bit(big->flags, BT_BIG_PENDING)) {
+		/* The controller is creating the BIG, which takes a bounded time and does not
+		 * depend on any other device. The BIG can be terminated once LE Create BIG
+		 * Complete has been handled.
+		 */
+		k_sched_unlock();
+		bt_dev_unlock();
+		LOG_DBG("BIG %p is being created", big);
+		return -EBUSY;
+	}
+
 	bis = SYS_SLIST_PEEK_HEAD_CONTAINER(&big->bis_channels, bis, node);
 	__ASSERT(bis != NULL, "bis was NULL");
 
 	big_handle = big->handle;
 	type = bis->iso->iso.info.type;
+
+	if (IS_ENABLED(CONFIG_BT_ISO_BROADCASTER) && type == BT_ISO_CHAN_TYPE_BROADCASTER) {
+		/* Before the command, as LE BIG Terminate may be handled, and free the BIG, before
+		 * the command has returned
+		 */
+		atomic_set_bit(big->flags, BT_BIG_HOST_TERMINATING);
+		SYS_SLIST_FOR_EACH_CONTAINER(&big->bis_channels, bis, node) {
+			bt_iso_chan_set_state(bis, BT_ISO_STATE_DISCONNECTING);
+		}
+	}
 
 	k_sched_unlock();
 	bt_dev_unlock();
@@ -3265,13 +3323,11 @@ int bt_iso_big_terminate(struct bt_iso_big *big)
 	if (IS_ENABLED(CONFIG_BT_ISO_BROADCASTER) && type == BT_ISO_CHAN_TYPE_BROADCASTER) {
 		err = hci_le_terminate_big(big_handle);
 
-		/* Wait for BT_HCI_EVT_LE_BIG_TERMINATE before cleaning up
-		 * the BIG in hci_le_big_terminate
+		/* On success LE BIG Terminate cleans up the BIG, and may have done so already:
+		 * the BIG may be another one by now
 		 */
-		if (!err) {
-			SYS_SLIST_FOR_EACH_CONTAINER(&big->bis_channels, bis, node) {
-				bt_iso_chan_set_state(bis, BT_ISO_STATE_DISCONNECTING);
-			}
+		if (err != 0) {
+			big_restore_bis_connected_state(big);
 		}
 	} else if (IS_ENABLED(CONFIG_BT_ISO_SYNC_RECEIVER) &&
 		   type == BT_ISO_CHAN_TYPE_SYNC_RECEIVER) {
