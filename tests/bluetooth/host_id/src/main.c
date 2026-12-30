@@ -237,6 +237,21 @@ static void le_set_random_address(struct net_buf *buf, struct net_buf **evt, uin
 	generic_success(buf, evt, len, opcode);
 }
 
+/* Makes the Controller refuse new advertising parameters */
+static bool adv_param_failure;
+
+static void le_set_ext_adv_param(struct net_buf *buf, struct net_buf **evt, uint8_t len,
+				 uint16_t opcode)
+{
+	struct bt_hci_rp_le_set_ext_adv_param *rp;
+
+	ARG_UNUSED(buf);
+
+	rp = cmd_complete(evt, len, opcode);
+	rp->status = adv_param_failure ? BT_HCI_ERR_UNSPECIFIED : BT_HCI_ERR_SUCCESS;
+	rp->tx_power = 0;
+}
+
 static const struct cmd_handler cmds[] = {
 	{
 		BT_HCI_OP_READ_LOCAL_FEATURES,
@@ -292,6 +307,11 @@ static const struct cmd_handler cmds[] = {
 		BT_HCI_OP_LE_SET_SCAN_ENABLE,
 		sizeof(struct bt_hci_evt_cc_status),
 		le_set_scan_enable,
+	},
+	{
+		BT_HCI_OP_LE_SET_EXT_ADV_PARAM,
+		sizeof(struct bt_hci_rp_le_set_ext_adv_param),
+		le_set_ext_adv_param,
 	},
 };
 
@@ -798,6 +818,65 @@ static ZTEST(bt_id_public_api, test_reset_irk_invalidates_cached_rpa)
 	zassert_ok(bt_le_ext_adv_delete(adv), "Failed to delete the new advertising set");
 }
 #endif /* defined(CONFIG_BT_RPA_SHARING) */
+
+#if defined(CONFIG_BT_EXT_ADV)
+static ZTEST(bt_id_public_api, test_adv_param_update_back_to_rpa)
+{
+	bt_addr_le_t addr = test_addr(0x4AU);
+	const struct {
+		uint8_t id_addr_type;
+		uint32_t options;
+	} updates[] = {
+		{BT_ADDR_LE_RANDOM, BT_LE_ADV_OPT_USE_IDENTITY},
+		{BT_ADDR_LE_PUBLIC, BT_LE_ADV_OPT_USE_IDENTITY},
+		{BT_ADDR_LE_RANDOM, BT_LE_ADV_OPT_USE_NRPA},
+	};
+	int id;
+
+	id = bt_id_create(&addr, NULL);
+	zassert_equal(id, 1, "Failed to create a second identity");
+
+	ARRAY_FOR_EACH_PTR(updates, update) {
+		struct bt_le_adv_param param = *BT_LE_EXT_ADV_NCONN;
+		struct bt_le_adv_param refused;
+		struct bt_le_ext_adv_info info;
+		struct bt_le_ext_adv *adv;
+
+		/* bt_id_create() takes no public address for a second identity */
+		bt_dev.id_addr[id].type = update->id_addr_type;
+
+		param.id = (uint8_t)id;
+		zassert_ok(bt_le_ext_adv_create(&param, NULL, &adv), "Failed to create the set");
+		/* info.addr points to the current address of the set */
+		zassert_ok(bt_le_ext_adv_get_info(adv, &info), "Failed to get the set info");
+
+		param.options |= update->options;
+		zexpect_ok(bt_le_ext_adv_update_param(adv, &param), "Failed to leave the RPA");
+		zexpect_false(bt_addr_le_is_rpa(info.addr), "The set still uses an RPA");
+
+		param.options &= ~update->options;
+		refused = param;
+		refused.options |= BT_LE_ADV_OPT_DIR_MODE_LOW_DUTY;
+		refused.peer = &addr;
+		adv_param_failure = true;
+		zexpect_equal(bt_le_ext_adv_update_param(adv, &refused), -EIO,
+			      "The Controller did not refuse the update");
+		adv_param_failure = false;
+		zexpect_true(bt_addr_le_eq(&adv->target_addr, BT_ADDR_LE_ANY),
+			     "The set has the peer of a refused update");
+		zexpect_false(bt_addr_le_is_rpa(info.addr),
+			      "RPA after a refused update, identity address type %u, options 0x%x",
+			      update->id_addr_type, update->options);
+
+		zexpect_ok(bt_le_ext_adv_update_param(adv, &param), "Failed to go back to an RPA");
+		zexpect_true(bt_addr_le_is_rpa(info.addr),
+			     "No RPA after identity address type %u, options 0x%x",
+			     update->id_addr_type, update->options);
+
+		zassert_ok(bt_le_ext_adv_delete(adv), "Failed to delete the set");
+	}
+}
+#endif /* defined(CONFIG_BT_EXT_ADV) */
 
 static ZTEST(bt_id_public_api, test_reset_irk_rejects_random_failure)
 {
