@@ -1,4 +1,4 @@
-/* uart_h5.c - UART based Bluetooth driver */
+/* Three-wire (H:5) UART based Bluetooth driver */
 
 /*
  * Copyright (c) 2015-2016 Intel Corporation
