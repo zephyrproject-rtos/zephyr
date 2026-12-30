@@ -297,7 +297,8 @@ static int i2c_rz_riic_transfer(const struct device *dev, struct i2c_msg *msgs, 
 	err = config->fsp_api->slaveAddressSet(data->fsp_ctrl, addr, addr_mode);
 	if (err != FSP_SUCCESS) {
 		LOG_ERR("Failed to set target address");
-		return -EIO;
+		ret = -EIO;
+		goto RELEASE_BUS;
 	}
 
 	/* Process input `msgs`. */
