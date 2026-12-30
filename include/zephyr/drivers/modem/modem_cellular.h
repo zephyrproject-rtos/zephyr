@@ -297,6 +297,15 @@ struct modem_cellular_config_scripts {
 };
 
 /**
+ * @name Cellular modem vendor quirks
+ * @brief Flags for @c quirks of @ref modem_cellular_vendor_config_common, describing behaviour
+ * of a modem that departs from what the driver otherwise expects.
+ * @{
+ */
+
+/** @} */
+
+/**
  * @brief Vendor-specific common cellular modem configuration.
  *
  * Define one constant object for each modem variant. The referenced scripts and unsolicited-match
@@ -346,6 +355,8 @@ struct modem_cellular_vendor_config_common {
 	uint16_t shutdown_time_ms;
 	/** Force autostart regardless of the devicetree @c autostarts property. */
 	bool force_autostart;
+	/** Non-standard modem behaviour, a combination of the MODEM_CELLULAR_QUIRK_ flags. */
+	uint32_t quirks;
 };
 
 /**
