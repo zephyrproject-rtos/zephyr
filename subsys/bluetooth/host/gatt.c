@@ -500,16 +500,32 @@ static struct gatt_sc_cfg *find_sc_cfg(uint8_t id, const bt_addr_le_t *addr)
 
 static void sc_store(struct gatt_sc_cfg *cfg)
 {
+	/* The entry can change while the settings are written */
+	const struct gatt_sc_cfg stored = *cfg;
 	int err;
 
-	err = bt_settings_store_sc(cfg->id, &cfg->peer, &cfg->data, sizeof(cfg->data));
+	err = bt_settings_store_sc(stored.id, &stored.peer, &stored.data, sizeof(stored.data));
 	if (err) {
 		LOG_ERR("failed to store SC (err %d)", err);
 		return;
 	}
 
-	LOG_DBG("stored SC for %s (0x%04x-0x%04x)", bt_addr_le_str(&cfg->peer), cfg->data.start,
-		cfg->data.end);
+	/* bt_unpair() can clear the peer (bt_gatt_clear_sc()) and delete its
+	 * settings while they are being stored: delete them again so that they
+	 * do not outlive the bond.
+	 */
+	if (find_sc_cfg(stored.id, &stored.peer) == NULL) {
+		err = bt_settings_delete_sc(stored.id, &stored.peer);
+		if (err) {
+			LOG_ERR("failed to delete SC (err %d)", err);
+		}
+
+		LOG_DBG("SC for %s cleared while being stored", bt_addr_le_str(&stored.peer));
+		return;
+	}
+
+	LOG_DBG("stored SC for %s (0x%04x-0x%04x)", bt_addr_le_str(&stored.peer), stored.data.start,
+		stored.data.end);
 }
 
 static void clear_sc_cfg(struct gatt_sc_cfg *cfg)
@@ -521,24 +537,29 @@ static int bt_gatt_clear_sc(uint8_t id, const bt_addr_le_t *addr)
 {
 
 	struct gatt_sc_cfg *cfg;
+	bt_addr_le_t peer;
 
 	cfg = find_sc_cfg(id, (bt_addr_le_t *)addr);
 	if (!cfg) {
 		return 0;
 	}
 
+	/* Clear the entry before deleting its setting, so that a store of the
+	 * entry that completes meanwhile deletes it again (see sc_store())
+	 */
+	bt_addr_le_copy(&peer, &cfg->peer);
+	clear_sc_cfg(cfg);
+
 	if (IS_ENABLED(CONFIG_BT_SETTINGS)) {
 		int err;
 
-		err = bt_settings_delete_sc(cfg->id, &cfg->peer);
+		err = bt_settings_delete_sc(id, &peer);
 		if (err) {
 			LOG_ERR("failed to delete SC (err %d)", err);
 		} else {
-			LOG_DBG("deleted SC for %s", bt_addr_le_str(&cfg->peer));
+			LOG_DBG("deleted SC for %s", bt_addr_le_str(&peer));
 		}
 	}
-
-	clear_sc_cfg(cfg);
 
 	return 0;
 }
