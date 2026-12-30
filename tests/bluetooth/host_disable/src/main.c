@@ -146,6 +146,14 @@ static void le_read_local_features(struct net_buf *buf, struct net_buf **evt, ui
 	rp->status = BT_HCI_ERR_SUCCESS;
 	(void)memset(rp->features, 0, sizeof(rp->features));
 	rp->features[0] = BIT(BT_LE_FEAT_BIT_CONN_PARAM_REQ);
+
+	/* Without extended advertising, so that connections are made as in the
+	 * other scenarios
+	 */
+	if (IS_ENABLED(CONFIG_BT_PER_ADV_SYNC)) {
+		rp->features[BT_LE_FEAT_BIT_PER_ADV / 8U] |= BIT(BT_LE_FEAT_BIT_PER_ADV % 8U);
+		rp->features[BT_LE_FEAT_BIT_PAST_RECV / 8U] |= BIT(BT_LE_FEAT_BIT_PAST_RECV % 8U);
+	}
 }
 
 static void le_read_buffer_size(struct net_buf *buf, struct net_buf **evt, uint8_t len,
@@ -407,6 +415,21 @@ static void remote_features_rsp(const struct device *dev, const struct net_buf *
 	bt_hci_recv(dev, evt);
 }
 
+/* The command that the controller responds to only after 100 ms, if any */
+static uint16_t slow_opcode;
+
+static void slow_rsp_handler(struct k_work *work)
+{
+	struct net_buf *evt = NULL;
+
+	ARG_UNUSED(work);
+
+	generic_success(NULL, &evt, GENERIC_RP_SIZE, slow_opcode);
+	bt_hci_recv(DEVICE_DT_GET(DT_DRV_INST(0)), evt);
+}
+
+static K_WORK_DELAYABLE_DEFINE(slow_rsp_work, slow_rsp_handler);
+
 static void cmd_handle(const struct device *dev, struct net_buf *cmd)
 {
 	struct net_buf *evt = NULL;
@@ -436,6 +459,11 @@ static void cmd_handle(const struct device *dev, struct net_buf *cmd)
 			(void)k_work_schedule(&disconnect_rsp_work, disconnect_rsp_delay);
 		}
 
+		return;
+	}
+
+	if (opcode == slow_opcode) {
+		(void)k_work_schedule(&slow_rsp_work, K_MSEC(100));
 		return;
 	}
 
@@ -1569,6 +1597,338 @@ static ZTEST(bt_host_ncp, test_length_mismatch_reported)
 	bt_conn_unref(test_conn);
 	test_conn = NULL;
 }
+#if defined(CONFIG_BT_PER_ADV_SYNC_TRANSFER_RECEIVER)
+#define TEST_SYNC_HANDLE 0x0001U
+
+static const struct bt_le_per_adv_sync_param sync_param = {
+	.addr.type = BT_ADDR_LE_RANDOM,
+	.addr.a.val = {0x01U, 0x02U, 0x03U, 0x04U, 0x05U, 0xc6U},
+	.sid = 1U,
+	.timeout = BT_GAP_PER_ADV_MAX_TIMEOUT,
+};
+
+static struct bt_le_per_adv_sync *app_sync;
+
+/* What app_sync and the last synced callback had then */
+static struct bt_le_per_adv_sync *synced_app_sync;
+static struct bt_le_per_adv_sync *synced_sync;
+static bool synced_recv_enabled;
+static K_SEM_DEFINE(synced_sem, 0, 1);
+
+static K_SEM_DEFINE(term_sem, 0, K_SEM_MAX_LIMIT);
+static bool term_recreates;
+static int term_recreate_err;
+
+static void synced_cb(struct bt_le_per_adv_sync *sync, struct bt_le_per_adv_sync_synced_info *info)
+{
+	synced_sync = sync;
+	synced_app_sync = app_sync;
+	synced_recv_enabled = info->recv_enabled;
+	k_sem_give(&synced_sem);
+}
+
+static void term_cb(struct bt_le_per_adv_sync *sync,
+		    const struct bt_le_per_adv_sync_term_info *info)
+{
+	ARG_UNUSED(sync);
+	ARG_UNUSED(info);
+
+	if (term_recreates) {
+		term_recreate_err = bt_le_per_adv_sync_create(&sync_param, &app_sync);
+	}
+
+	k_sem_give(&term_sem);
+}
+
+/* Send an LE event of the controller, with evt_len octets of parameters */
+static void le_event(uint8_t subevent, const void *evt, size_t evt_len)
+{
+	struct bt_hci_evt_le_meta_event *meta;
+	struct net_buf *buf;
+
+	buf = bt_buf_get_evt(BT_HCI_EVT_LE_META_EVENT, false, K_FOREVER);
+	evt_create(buf, BT_HCI_EVT_LE_META_EVENT, sizeof(*meta) + evt_len);
+	meta = net_buf_add(buf, sizeof(*meta));
+	meta->subevent = subevent;
+	net_buf_add_mem(buf, evt, evt_len);
+	bt_hci_recv(DEVICE_DT_GET(DT_DRV_INST(0)), buf);
+}
+
+static void sync_established(void)
+{
+	const struct bt_hci_evt_le_per_adv_sync_established evt = {
+		.handle = sys_cpu_to_le16(TEST_SYNC_HANDLE),
+		.sid = sync_param.sid,
+		.adv_addr = sync_param.addr,
+		.phy = BT_HCI_LE_PHY_1M,
+		.interval = sys_cpu_to_le16(BT_HCI_LE_PER_ADV_INTERVAL_MIN),
+	};
+
+	le_event(BT_HCI_EVT_LE_PER_ADV_SYNC_ESTABLISHED, &evt, sizeof(evt));
+	zassert_ok(k_sem_take(&synced_sem, K_SECONDS(1)), "The sync was not established");
+}
+
+static void sync_lost(void)
+{
+	const struct bt_hci_evt_le_per_adv_sync_lost evt = {
+		.handle = sys_cpu_to_le16(TEST_SYNC_HANDLE),
+	};
+
+	le_event(BT_HCI_EVT_LE_PER_ADV_SYNC_LOST, &evt, sizeof(evt));
+	zassert_ok(k_sem_take(&term_sem, K_SECONDS(1)), "The sync was not terminated");
+}
+
+static int app_create(void)
+{
+	return bt_le_per_adv_sync_create(&sync_param, &app_sync);
+}
+
+static int app_delete(void)
+{
+	return bt_le_per_adv_sync_delete(app_sync);
+}
+
+static int app_recv_disable(void)
+{
+	return bt_le_per_adv_sync_recv_disable(app_sync);
+}
+
+/* An application thread that makes one call. The test thread is cooperative, so
+ * the application thread runs only while the test thread waits.
+ */
+static K_THREAD_STACK_DEFINE(sync_app_stack,
+			     CONFIG_ZTEST_STACK_SIZE + CONFIG_TEST_EXTRA_STACK_SIZE);
+static struct k_thread app_thread;
+static bool app_started;
+static int app_err;
+
+static void app_entry(void *p1, void *p2, void *p3)
+{
+	int (*call)(void) = p1;
+
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	app_err = call();
+}
+
+/* Return once the call waits */
+static void app_start(int (*call)(void))
+{
+	app_err = -EINPROGRESS;
+	app_started = true;
+	k_thread_create(&app_thread, sync_app_stack, K_THREAD_STACK_SIZEOF(sync_app_stack),
+			app_entry, call, NULL, NULL, K_LOWEST_APPLICATION_THREAD_PRIO, 0,
+			K_NO_WAIT);
+	k_sleep(K_MSEC(10));
+	zassert_equal(app_err, -EINPROGRESS, "The call has returned (%d)", app_err);
+}
+
+static int app_join(void)
+{
+	zassert_ok(k_thread_join(&app_thread, K_SECONDS(1)), "The call did not return");
+
+	return app_err;
+}
+
+static void *per_adv_sync_setup(void)
+{
+	static struct bt_le_per_adv_sync_cb cb = {
+		.synced = synced_cb,
+		.term = term_cb,
+	};
+
+	zassert_ok(bt_le_per_adv_sync_cb_register(&cb), "Failed to register the callbacks");
+
+	return NULL;
+}
+
+static void per_adv_sync_before(void *fixture)
+{
+	before(fixture);
+	app_sync = NULL;
+	term_recreates = false;
+	k_sem_reset(&synced_sem);
+	k_sem_reset(&term_sem);
+}
+
+/* bt_disable() ends the syncs, so each test starts without any */
+static void per_adv_sync_after(void *fixture)
+{
+	ARG_UNUSED(fixture);
+
+	slow_opcode = 0U;
+
+	if (app_started) {
+		k_thread_abort(&app_thread);
+		app_started = false;
+	}
+
+	if (bt_is_ready()) {
+		zassert_ok(bt_disable(), "Bluetooth disable failed");
+	}
+}
+
+ZTEST_SUITE(bt_per_adv_sync, NULL, per_adv_sync_setup, per_adv_sync_before, per_adv_sync_after,
+	    NULL);
+
+/* bt_disable() deletes the sync that an application thread is creating. The call
+ * returns once Bluetooth is enabled again. It leaves nothing behind that would
+ * keep the next sync from being created.
+ */
+static ZTEST(bt_per_adv_sync, test_create_across_disable)
+{
+	int err;
+
+	slow_opcode = BT_HCI_OP_LE_PER_ADV_CREATE_SYNC;
+	app_start(app_create);
+
+	/* The reset waits for the response to the command */
+	zassert_ok(bt_disable(), "Bluetooth disable failed");
+	slow_opcode = 0U;
+	zassert_ok(bt_enable(NULL), "Bluetooth init after a disable failed");
+	zassert_equal(app_err, -EINPROGRESS, "The call has returned (%d)", app_err);
+
+	err = app_join();
+	zexpect_equal(err, -ECANCELED, "Creating the first sync gave %d", err);
+
+	err = app_create();
+	zassert_ok(err, "Creating a sync after bt_enable() failed (%d)", err);
+	sync_established();
+}
+
+/* The application waits for a command buffer to delete a sync, until Bluetooth has
+ * been disabled and enabled again and a new sync has the same object.
+ */
+static ZTEST(bt_per_adv_sync, test_delete_waiting_for_buffer)
+{
+	struct bt_le_per_adv_sync *sync;
+	struct net_buf *buf;
+	sys_slist_t held;
+
+	zassert_ok(app_create(), "Creating the sync failed");
+	sync_established();
+
+	sys_slist_init(&held);
+	buf = bt_hci_cmd_alloc(K_NO_WAIT);
+	while (buf != NULL) {
+		net_buf_slist_put(&held, buf);
+		buf = bt_hci_cmd_alloc(K_NO_WAIT);
+	}
+
+	app_start(app_delete);
+
+	/* The first buffer goes to the application thread, which does not run yet */
+	release_bufs(&held);
+
+	zassert_ok(bt_disable(), "Bluetooth disable failed");
+	zassert_ok(bt_enable(NULL), "Bluetooth init after a disable failed");
+	zassert_ok(bt_le_per_adv_sync_create(&sync_param, &sync), "Creating a sync failed");
+	sync_established();
+	zassert_equal_ptr(sync, app_sync, "The new sync has another object");
+	zassert_equal(app_err, -EINPROGRESS, "The call has returned (%d)", app_err);
+
+	zexpect_ok(app_join(), "Deleting the old sync failed (%d)", app_err);
+	zexpect_equal(k_sem_count_get(&term_sem), 0U, "The new sync was terminated");
+}
+
+/* A sync is lost while the command that disables its reports is under way. The
+ * command still succeeds, as when the controller has given the handle to another
+ * sync. A new sync in the same object keeps its reports.
+ */
+static ZTEST(bt_per_adv_sync, test_recv_disable_across_lost)
+{
+	struct bt_le_per_adv_sync *sync;
+	int err;
+
+	zassert_ok(app_create(), "Creating the sync failed");
+	sync_established();
+
+	slow_opcode = BT_HCI_OP_LE_SET_PER_ADV_RECV_ENABLE;
+	app_start(app_recv_disable);
+	sync_lost();
+
+	/* This waits for the response to the command */
+	zassert_true(k_work_delayable_is_pending(&slow_rsp_work), "The command is not under way");
+	zassert_ok(bt_le_per_adv_sync_create(&sync_param, &sync), "Creating a sync failed");
+	zassert_equal_ptr(sync, app_sync, "The new sync has another object");
+	zassert_ok(app_join(), "Disabling the reports failed (%d)", app_err);
+	slow_opcode = 0U;
+	sync_established();
+
+	err = bt_le_per_adv_sync_recv_enable(sync);
+	zexpect_equal(err, -EALREADY, "Enabling the reports gave %d", err);
+}
+
+/* The synced callback finds the sync where the application wants it, also when it
+ * runs before the call that creates the sync has returned.
+ */
+static ZTEST(bt_per_adv_sync, test_synced_before_create_returns)
+{
+	struct k_work_sync work_sync;
+
+	slow_opcode = BT_HCI_OP_LE_PER_ADV_CREATE_SYNC;
+	app_start(app_create);
+	(void)k_work_flush_delayable(&slow_rsp_work, &work_sync);
+	sync_established();
+
+	zexpect_not_null(synced_app_sync, "The sync was not stored yet");
+	zexpect_equal_ptr(synced_app_sync, synced_sync, "Another sync was stored");
+	zexpect_ok(app_join(), "Creating the sync failed (%d)", app_err);
+}
+
+/* The term callback can create the sync again, with room for only one */
+static ZTEST(bt_per_adv_sync, test_recreate_in_term_callback)
+{
+	BUILD_ASSERT(CONFIG_BT_PER_ADV_SYNC_MAX == 1);
+
+	zassert_ok(app_create(), "Creating the sync failed");
+	sync_established();
+
+	term_recreates = true;
+	sync_lost();
+	zassert_ok(term_recreate_err, "Creating the sync again failed (%d)", term_recreate_err);
+	sync_established();
+	zexpect_equal_ptr(synced_sync, app_sync, "Another sync was established");
+}
+
+/* The reports of a sync that is transferred with the reports disabled can be
+ * enabled. They are disabled by the default mode that the connection was created
+ * with, which a later default does not change.
+ */
+static ZTEST(bt_per_adv_sync, test_past_recv_enable)
+{
+	const struct bt_le_per_adv_sync_transfer_param no_reports = {
+		.timeout = BT_GAP_PER_ADV_MAX_TIMEOUT,
+		.options = BT_LE_PER_ADV_SYNC_TRANSFER_OPT_REPORTING_INITIALLY_DISABLED,
+	};
+	const struct bt_le_per_adv_sync_transfer_param reports = {
+		.timeout = BT_GAP_PER_ADV_MAX_TIMEOUT,
+	};
+	const struct bt_hci_evt_le_past_received evt = {
+		.conn_handle = sys_cpu_to_le16(TEST_CONN_HANDLE),
+		.sync_handle = sys_cpu_to_le16(TEST_SYNC_HANDLE),
+		.adv_sid = sync_param.sid,
+		.addr = sync_param.addr,
+		.phy = BT_HCI_LE_PHY_1M,
+		.interval = sys_cpu_to_le16(BT_HCI_LE_PER_ADV_INTERVAL_MIN),
+	};
+	int err;
+
+	zassert_ok(bt_le_per_adv_sync_transfer_subscribe(NULL, &no_reports), "Subscribing failed");
+	connect_as_peripheral();
+	zassert_ok(bt_le_per_adv_sync_transfer_subscribe(NULL, &reports), "Subscribing failed");
+
+	le_event(BT_HCI_EVT_LE_PAST_RECEIVED, &evt, sizeof(evt));
+	zassert_ok(k_sem_take(&synced_sem, K_SECONDS(1)), "No sync was transferred");
+	zexpect_false(synced_recv_enabled, "Reports are enabled for the transferred sync");
+
+	err = bt_le_per_adv_sync_recv_enable(synced_sync);
+	zexpect_ok(err, "Enabling the reports failed (%d)", err);
+
+	bt_conn_drop(&test_conn);
+}
+#endif /* CONFIG_BT_PER_ADV_SYNC_TRANSFER_RECEIVER */
 #endif /* CONFIG_BT_PERIPHERAL && CONFIG_BT_GATT_CLIENT */
 
 #if defined(CONFIG_BT_OBSERVER)
