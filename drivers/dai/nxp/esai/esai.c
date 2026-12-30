@@ -824,7 +824,7 @@ static struct esai_data esai_data_##inst = {				\
 									\
 PM_DEVICE_DT_INST_DEFINE(inst, esai_pm_action);				\
 									\
-DEVICE_DT_INST_DEFINE(inst, &esai_init, PM_DEVICE_DT_INST_GET(inst),	\
+DEVICE_DT_INST_DEFINE(inst, esai_init, PM_DEVICE_DT_INST_GET(inst),	\
 		      &esai_data_##inst, &esai_config_##inst,		\
 		      POST_KERNEL, CONFIG_DAI_INIT_PRIORITY,		\
 		      &esai_api);					\

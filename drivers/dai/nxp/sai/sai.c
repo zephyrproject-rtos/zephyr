@@ -1033,7 +1033,7 @@ static struct sai_data sai_data_##inst = {					\
 										\
 PM_DEVICE_DT_INST_DEFINE(inst, sai_pm_action);					\
 										\
-DEVICE_DT_INST_DEFINE(inst, &sai_init, PM_DEVICE_DT_INST_GET(inst),		\
+DEVICE_DT_INST_DEFINE(inst, sai_init, PM_DEVICE_DT_INST_GET(inst),		\
 		      &sai_data_##inst, &sai_config_##inst,			\
 		      POST_KERNEL, CONFIG_DAI_INIT_PRIORITY,			\
 		      &sai_api);						\

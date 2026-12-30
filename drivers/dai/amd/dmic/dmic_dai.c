@@ -267,7 +267,7 @@ static int acp_dmic_dai_init(const struct device *dev)
 	static struct acp_dmic_dai_pdata acp_dmic_dai_pdata_##inst = {                             \
 		.priv_data = &acp_dai_dmic_cfg_##inst,                                             \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(inst, &acp_dmic_dai_init, NULL, &acp_dmic_dai_pdata_##inst,          \
+	DEVICE_DT_INST_DEFINE(inst, acp_dmic_dai_init, NULL, &acp_dmic_dai_pdata_##inst,           \
 			      &acp_dai_dmic_cfg_##inst, POST_KERNEL, CONFIG_DAI_INIT_PRIORITY,     \
 			      &dai_acpdmic_ops);
 
