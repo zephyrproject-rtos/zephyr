@@ -1125,7 +1125,9 @@ class TestPlan:
                 if integration_mode:
                     platform_scope = _integration_platforms
                 else:
-                    platform_scope = platforms + _integration_platforms
+                    # A platform in both lists must be visited once only, or
+                    # platform_key filters it as already covered by itself.
+                    platform_scope = list(dict.fromkeys(platforms + _integration_platforms))
             else:
                 platform_scope = platforms
 
