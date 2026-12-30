@@ -116,6 +116,33 @@ config MMU_PAGE_SIZE
 	  Size of memory pages. Varies per MMU but 4K is common. For MMUs that
 	  support multiple page sizes, put the smallest one here.
 
+config MEM_BUS_FAULT_HOOK
+	bool
+	depends on SIGNAL_FAULT
+	help
+	  Ask z_mem_bus_fault() whether a user-mode fault on a mapped address
+	  is a bus error (K_SIG_BUS, K_BUS_ADRERR) rather than a segmentation
+	  fault: the address lies in a mapping but has nothing behind it.
+	  Selected by the subsystem that provides the hook.
+
+config MEM_WRITE_FAULT_HOOK
+	bool
+	depends on ARCH_HAS_MEM_WRITE_FAULT
+	help
+	  Route write faults on present, write-protected pages through
+	  z_mem_write_fault() before they become fatal errors, so a subsystem
+	  can track modifications to pages it manages. Selected by the
+	  subsystem that provides the hook.
+
+config MEM_PAGE_REMAP
+	bool
+	depends on ARCH_HAS_MEM_PAGE_REMAP
+	help
+	  Let a subsystem point single pages of a memory domain at page frames
+	  of its own with arch_mem_domain_page_remap(), and reserve kernel
+	  virtual address space to map frames at with z_mem_virt_reserve().
+	  Selected by the subsystem that needs it.
+
 menuconfig DEMAND_PAGING
 	bool "Demand paging [EXPERIMENTAL]"
 	depends on ARCH_HAS_DEMAND_PAGING

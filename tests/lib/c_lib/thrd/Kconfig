@@ -1,0 +1,22 @@
+# Copyright (c) 2026, Friedt Professional Engineering Services, Inc
+# SPDX-License-Identifier: Apache-2.0
+
+# Options specific to clock.c / test_realtime
+
+config SYS_THREAD_STACK_MIN_ADD_TEST
+	def_int 2
+	help
+	  This option is mainly intended to allow us to verify that the specified minimum number
+	  of stacks are in fact statically allocated and available to the application.
+	  CMake (rather than Kconfig) outputs the guaranteed minimum value as SYS_THREAD_STACK_MIN
+	  (rather than CONFIG_SYS_THREAD_STACK_MIN) for technical reasons.
+
+config SYS_THREAD_THREAD_MIN_ADD_TEST
+	def_int 2
+	help
+	  This option is mainly intended to allow us to verify that the specified minimum number
+	  of threads are in fact statically allocated and available to the application.
+	  CMake (rather than Kconfig) outputs the guaranteed minimum value as SYS_THREAD_THREAD_MIN
+	  (rather than CONFIG_SYS_THREAD_THREAD_MIN) for technical reasons.
+
+source "Kconfig.zephyr"

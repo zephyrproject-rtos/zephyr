@@ -1114,6 +1114,100 @@ out:
  * @retval -EINVAL if invalid parameters are supplied
  * @retval -EFAULT if errors encountered when updating page tables
  */
+#if defined(CONFIG_USERSPACE) && !defined(CONFIG_X86_COMMON_PAGE_TABLE) && \
+	(defined(CONFIG_PROCESS_VM) || defined(CONFIG_MEM_PAGE_REMAP))
+/* the frame an entry at any level maps the page to, or 0 when not mapped */
+static uintptr_t entry_page_phys(pentry_t *ptables, uint8_t *page)
+{
+	pentry_t val;
+	int level;
+
+	pentry_get(&level, &val, ptables, page);
+	if ((val & MMU_P) == 0U) {
+		return 0U;
+	}
+	return (val & paging_levels[level].mask) +
+	       ((uintptr_t)page & (get_entry_scope(level) - 1U));
+}
+
+/*
+ * A page the domain points at a frame of its own, not the kernel's one, is its own: a
+ * user page, since that is what the clone and page remap make, and what a reset of the
+ * region leaves behind is not (reset_pte() keeps the frame, so the entry is copied from
+ * the kernel's instead; see reset_domain_own_page()).
+ */
+static bool page_is_domain_own(pentry_t *ptables, uint8_t *page)
+{
+	pentry_t val;
+	int level;
+
+	pentry_get(&level, &val, ptables, page);
+	if (((val & MMU_P) == 0U) || ((val & MMU_US) == 0U)) {
+		return false;
+	}
+	return entry_page_phys(ptables, page) != entry_page_phys(z_x86_kernel_ptables, page);
+}
+
+/* the domain's entry for a page of its own becomes the kernel's entry, present or not */
+static int reset_domain_own_page(pentry_t *ptables, uint8_t *page, uint32_t options)
+{
+	pentry_t kval;
+	int level;
+
+	pentry_get(&level, &kval, z_x86_kernel_ptables, page);
+	if (((kval & MMU_P) == 0U) || (level != PTE_LEVEL)) {
+		kval = 0U;
+	}
+	return page_map_set(ptables, page, kval, NULL, MASK_ALL, options & ~OPTION_RESET);
+}
+
+/* a reset page by page: the domain's own pages take the kernel's entry, the rest its perms */
+static int reset_region_pages(pentry_t *ptables, void *start, size_t size, pentry_t flags,
+			      uint32_t options)
+{
+	int ret = 0;
+
+	for (size_t off = 0; off < size; off += CONFIG_MMU_PAGE_SIZE) {
+		uint8_t *page = (uint8_t *)start + off;
+		int ret2;
+
+		if (page_is_domain_own(ptables, page)) {
+			ret2 = reset_domain_own_page(ptables, page, options);
+		} else {
+			ret2 = range_map_ptables(ptables, page, 0, CONFIG_MMU_PAGE_SIZE, flags,
+						 MASK_PERM, options);
+		}
+		if (ret2 != 0) {
+			ret = ret2;
+		}
+	}
+	return ret;
+}
+
+static int range_map_domain(pentry_t *ptables, void *virt, uintptr_t phys, size_t size,
+			    pentry_t entry_flags, pentry_t mask, uint32_t options)
+{
+	int ret = 0;
+
+	for (size_t off = 0; off < size; off += CONFIG_MMU_PAGE_SIZE) {
+		uint8_t *page = (uint8_t *)virt + off;
+		int ret2;
+
+		if (page_is_domain_own(ptables, page)) {
+			continue;
+		}
+		ret2 = range_map_ptables(ptables, page, phys + off, CONFIG_MMU_PAGE_SIZE,
+					 entry_flags, mask, options);
+		if (ret2 != 0) {
+			ret = ret2;
+		}
+	}
+	return ret;
+}
+#else
+#define range_map_domain range_map_ptables
+#endif
+
 static int range_map(void *virt, uintptr_t phys, size_t size,
 		     pentry_t entry_flags, pentry_t mask, uint32_t options)
 {
@@ -1153,9 +1247,9 @@ static int range_map(void *virt, uintptr_t phys, size_t size,
 		struct arch_mem_domain *domain =
 			CONTAINER_OF(node, struct arch_mem_domain, node);
 
-		ret2 = range_map_ptables(domain->ptables, virt, phys, size,
-					 entry_flags, mask,
-					 options | OPTION_USER);
+		ret2 = range_map_domain(domain->ptables, virt, phys, size,
+					entry_flags, mask,
+					options | OPTION_USER);
 		if (ret2 != 0) {
 			ret = ret2;
 		}
@@ -1558,6 +1652,18 @@ int arch_mem_domain_partition_add(struct k_mem_domain *domain,
 	return apply_region(ptn->start, ptn->size, ptn->attr);
 }
 
+#ifdef CONFIG_MEM_WRITE_FAULT_HOOK
+int arch_mem_domain_page_attr_set(struct k_mem_domain *domain, void *virt, size_t size,
+				  k_mem_partition_attr_t attr)
+{
+	if (domain != current_domain) {
+		return 0;
+	}
+
+	return apply_region((uintptr_t)virt, size, attr);
+}
+#endif /* CONFIG_MEM_WRITE_FAULT_HOOK */
+
 /* Rest of the APIs don't need to do anything */
 int arch_mem_domain_thread_add(struct k_thread *thread)
 {
@@ -1695,8 +1801,15 @@ static int region_map_update(pentry_t *ptables, void *start,
 	}
 
 	key = k_spin_lock(&x86_mmu_lock);
-	ret = range_map_ptables(ptables, start, 0, size, flags, MASK_PERM,
-				options);
+#if defined(CONFIG_PROCESS_VM) || defined(CONFIG_MEM_PAGE_REMAP)
+	if (reset) {
+		ret = reset_region_pages(ptables, start, size, flags, options);
+	} else {
+		ret = range_map_ptables(ptables, start, 0, size, flags, MASK_PERM, options);
+	}
+#else
+	ret = range_map_ptables(ptables, start, 0, size, flags, MASK_PERM, options);
+#endif
 	k_spin_unlock(&x86_mmu_lock, key);
 
 #ifdef CONFIG_SMP
@@ -1794,6 +1907,50 @@ int arch_mem_domain_init(struct k_mem_domain *domain)
 	return ret;
 }
 
+#ifdef CONFIG_PROCESS_VM
+/*
+ * Repoint the mappings of [virt, virt+size) in @a domain at fresh physical
+ * memory starting at @a phys, preserving each page's existing permission
+ * flags. The domain is not live on any CPU when this runs (a forking child
+ * before its first start), so no TLB shootdown is required.
+ */
+int z_mem_domain_clone_remap(struct k_mem_domain *domain, void *virt, size_t size, uintptr_t phys)
+{
+	const pentry_t addr_mask = paging_levels[PTE_LEVEL].mask;
+	int ret = 0;
+
+	CHECKIF((((uintptr_t)virt | size) % CONFIG_MMU_PAGE_SIZE) != 0U) {
+		return -EINVAL;
+	}
+
+	K_SPINLOCK(&x86_mmu_lock) {
+		for (size_t off = 0; off < size; off += CONFIG_MMU_PAGE_SIZE) {
+			uint8_t *page = (uint8_t *)virt + off;
+			pentry_t old_val;
+			pentry_t new_val;
+			int level;
+
+			pentry_get(&level, &old_val, domain->arch.ptables, page);
+			if ((level != PTE_LEVEL) || ((old_val & MMU_P) == 0U)) {
+				ret = -EFAULT;
+				break;
+			}
+
+			/* keep the flag bits, swap only the physical address */
+			new_val = (old_val & ~addr_mask) | ((phys + off) & addr_mask);
+
+			ret = page_map_set(domain->arch.ptables, page, new_val, NULL, addr_mask,
+					   0U);
+			if (ret != 0) {
+				break;
+			}
+		}
+	}
+
+	return ret;
+}
+#endif /* CONFIG_PROCESS_VM */
+
 int arch_mem_domain_partition_remove(struct k_mem_domain *domain,
 				     uint32_t partition_id)
 {
@@ -1839,6 +1996,46 @@ int arch_mem_domain_partition_add(struct k_mem_domain *domain,
 	return apply_region(domain->arch.ptables, (void *)partition->start,
 			    partition->size, partition->attr | MMU_P);
 }
+
+#ifdef CONFIG_MEM_WRITE_FAULT_HOOK
+int arch_mem_domain_page_attr_set(struct k_mem_domain *domain, void *virt, size_t size,
+				  k_mem_partition_attr_t attr)
+{
+	int ret = apply_region(domain->arch.ptables, virt, size, attr | MMU_P);
+	uint8_t *pos;
+
+	/* the domain's tables need not be the active ones: flush the pages regardless */
+	for (pos = virt; pos < ((uint8_t *)virt + size); pos += CONFIG_MMU_PAGE_SIZE) {
+		tlb_flush_page(pos);
+	}
+
+	return ret;
+}
+#endif /* CONFIG_MEM_WRITE_FAULT_HOOK */
+
+#ifdef CONFIG_MEM_PAGE_REMAP
+int arch_mem_domain_page_remap(struct k_mem_domain *domain, void *virt, uintptr_t phys,
+			       k_mem_partition_attr_t attr)
+{
+	pentry_t entry = (pentry_t)phys | attr | MMU_P;
+	int ret;
+
+	CHECKIF((((uintptr_t)virt | phys) % CONFIG_MMU_PAGE_SIZE) != 0U) {
+		return -EINVAL;
+	}
+
+	/* the whole entry, address included; flushed locally and on the other CPUs */
+	K_SPINLOCK(&x86_mmu_lock) {
+		ret = page_map_set(domain->arch.ptables, virt, entry, NULL, MASK_ALL,
+				   OPTION_USER | OPTION_FLUSH);
+	}
+#ifdef CONFIG_SMP
+	tlb_shootdown();
+#endif
+
+	return ret;
+}
+#endif /* CONFIG_MEM_PAGE_REMAP */
 
 /* Invoked from memory domain API calls, as well as during thread creation */
 int arch_mem_domain_thread_add(struct k_thread *thread)
@@ -2001,7 +2198,8 @@ int arch_page_phys_get(void *virt, uintptr_t *phys)
 	__ASSERT(POINTER_TO_UINT(virt) % CONFIG_MMU_PAGE_SIZE == 0U,
 		 "unaligned address %p to %s", virt, __func__);
 
-	pentry_get(&level, &pte, z_x86_page_tables_get(), virt);
+	/* the kernel's view: a domain's private remaps of a kernel address are not */
+	pentry_get(&level, &pte, z_x86_kernel_ptables, virt);
 
 	if ((pte & MMU_P) != 0) {
 		if (phys != NULL) {

@@ -241,7 +241,8 @@ static int shm_close(void *obj)
 	struct shm_obj *shm = obj;
 
 	k_mutex_lock(&shm_lock, K_FOREVER);
-	shm->refs -= (shm->refs > 0) ? 1 : 0;
+	/* called once, when the last descriptor of the object is closed */
+	shm->refs = 0;
 	if (shm->unlinked && (shm->refs == 0)) {
 		shm_obj_remove(shm);
 	}

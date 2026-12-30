@@ -215,11 +215,16 @@ config WAIT_AT_RESET_VECTOR
 
 config ARM64_SAFE_EXCEPTION_STACK
 	bool
+	default y if SIGNAL && USERSPACE
 	help
 	  The safe exception stack is used for checking whether the kernel stack
 	  overflows during the exception happens from EL1. This stack is not
 	  used for user stack overflow checking, because kernel stack support
 	  the checking work.
+
+config ARCH_SUPPORTS_USERSPACE_SIGNALS
+	bool
+	default y
 
 config ARM64_SAFE_EXCEPTION_STACK_SIZE
 	int "The stack size of the safe exception stack"
@@ -271,6 +276,8 @@ config ARMV8_A
 	select ATOMIC_OPERATIONS_BUILTIN
 	select CPU_HAS_MMU
 	select ARCH_HAS_USERSPACE if ARM_MMU
+	select ARCH_HAS_PROCESS_VM if ARM_MMU
+	select ARCH_HAS_FORK_RESUME if ARM_MMU
 	select ARCH_HAS_NOCACHE_MEMORY_SUPPORT if ARM_MMU
 	select ARCH_HAS_EXECUTABLE_PAGE_BIT if ARM_MMU
 	help
@@ -293,6 +300,8 @@ config ARMV9_A
 	select ATOMIC_OPERATIONS_BUILTIN
 	select CPU_HAS_MMU
 	select ARCH_HAS_USERSPACE if ARM_MMU
+	select ARCH_HAS_PROCESS_VM if ARM_MMU
+	select ARCH_HAS_FORK_RESUME if ARM_MMU
 	select ARCH_HAS_NOCACHE_MEMORY_SUPPORT if ARM_MMU
 	select ARCH_HAS_EXECUTABLE_PAGE_BIT if ARM_MMU
 	imply ARM64_SVE if FPU_SHARING
@@ -341,6 +350,8 @@ config ARM_MMU
 	default n if CPU_AARCH64_CORTEX_R
 	default y
 	select MMU
+	select ARCH_HAS_MEM_WRITE_FAULT
+	select ARCH_HAS_MEM_PAGE_REMAP
 	select SRAM_REGION_PERMISSIONS
 	select ARCH_MEM_DOMAIN_SYNCHRONOUS_API if USERSPACE
 	select ARCH_MEM_DOMAIN_DATA if USERSPACE

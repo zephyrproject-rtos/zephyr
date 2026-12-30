@@ -70,7 +70,7 @@ def generate_initialized_array64(sym, section_data, section_addr, thread_entry):
     # First four bytes have the number of members of the array
     nmemb = int.from_bytes(section_data[offset : offset + 4], "little")
     if nmemb == 0:
-        # CONFIG_DYNAMIC_THREAD_POOL_SIZE can be zero - in which case isn't
+        # CONFIG_SYS_THREAD_STACK_MIN can be zero - in which case isn't
         # used. To allow the static initialization, we make the corresponding shadow stack
         # have one item. Here, we recognize it by having 0 members. But we already
         # wasted the space for this. Sigh...

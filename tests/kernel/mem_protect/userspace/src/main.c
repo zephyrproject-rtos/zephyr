@@ -383,6 +383,28 @@ ZTEST_USER(userspace, test_userspace_disable_mmu_mpu)
 	zassert_unreachable("Disable MMU/MPU did not fault");
 }
 
+#ifdef CONFIG_RISCV
+/**
+ * @brief Test that a breakpoint in user mode is a fault
+ *
+ * @details A supervisor-mode kernel raises its own exceptions with ebreak;
+ * the same instruction from a user thread must not reach that path with a
+ * reason of the thread's choosing.
+ *
+ * @ingroup kernel_memprotect_tests
+ */
+ZTEST_USER(userspace, test_user_ebreak)
+{
+	register unsigned long t0 __asm__("t0") = RV_ECALL_RUNTIME_EXCEPT;
+	register unsigned long a0 __asm__("a0") = K_ERR_KERNEL_PANIC;
+
+	set_fault(K_ERR_CPU_EXCEPTION);
+
+	__asm__ volatile("ebreak" : : "r"(t0), "r"(a0) : "memory");
+	zassert_unreachable("ebreak did not fault");
+}
+#endif /* CONFIG_RISCV */
+
 /**
  * @brief Verify that user mode cannot read kernel RAM.
  *
