@@ -1130,6 +1130,18 @@ static void expect_conn_released(void)
 	zassert_equal(count, 0U, "%u connections are left", count);
 }
 
+static void hold_cmd_bufs(sys_slist_t *held)
+{
+	struct net_buf *buf;
+
+	sys_slist_init(held);
+	buf = bt_hci_cmd_alloc(K_NO_WAIT);
+	while (buf != NULL) {
+		net_buf_slist_put(held, buf);
+		buf = bt_hci_cmd_alloc(K_NO_WAIT);
+	}
+}
+
 /* Connect, and have the Host start a parameter update that waits for a command
  * buffer: the test takes all of them, onto @p held.
  */
@@ -1157,12 +1169,7 @@ static void start_param_update(sys_slist_t *held)
 	/* With every command buffer taken, the update that the Host starts after
 	 * the timeout waits for one.
 	 */
-	sys_slist_init(held);
-	buf = bt_hci_cmd_alloc(K_NO_WAIT);
-	while (buf != NULL) {
-		net_buf_slist_put(held, buf);
-		buf = bt_hci_cmd_alloc(K_NO_WAIT);
-	}
+	hold_cmd_bufs(held);
 
 	/* Past the timeout the Host starts the update, which then waits */
 	(void)k_sleep(K_MSEC(CONFIG_BT_CONN_PARAM_UPDATE_TIMEOUT + 1));
@@ -1502,6 +1509,31 @@ static void expect_host_ncp(uint16_t handle, uint16_t count)
 }
 
 ZTEST_SUITE(bt_host_ncp, NULL, NULL, before, NULL, NULL);
+
+/* The Host must be able to return ACL credits even when every ordinary
+ * command buffer is in use.
+ */
+static ZTEST(bt_host_ncp, test_no_command_buffers)
+{
+	const uint8_t data = 0U;
+	sys_slist_t held;
+
+	if (IS_ENABLED(CONFIG_TEST_DRIVER_NO_CLOSE) ||
+	    !IS_ENABLED(CONFIG_BT_HCI_ACL_FLOW_CONTROL)) {
+		ztest_test_skip();
+	}
+
+	connect_as_peripheral();
+	host_ncp_reset();
+	hold_cmd_bufs(&held);
+
+	l2cap_pdu_recv(TEST_UNKNOWN_CID, &data, sizeof(data));
+	expect_host_ncp(TEST_CONN_HANDLE, 1U);
+
+	release_bufs(&held);
+	zassert_ok(bt_disable(), "Bluetooth disable failed");
+	bt_conn_drop(&test_conn);
+}
 
 /* A received packet that is dropped before the Host has looked up its
  * connection is reported for none, and in particular not for the first

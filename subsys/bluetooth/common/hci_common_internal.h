@@ -35,9 +35,9 @@ BUILD_ASSERT((CONFIG_BT_BUF_CMD_TX_COUNT == CONFIG_BT_CTLR_HCI_NUM_CMD_PKT_MAX),
 #endif /* !CONFIG_BT_HCI_RAW */
 
 #if defined(CONFIG_BT_HCI_ACL_FLOW_CONTROL)
-/* When Controller to Host data flow control is supported in Host plus Controller build, or
- * Host-only build, then we need additional BT_BUF_ACL_RX_COUNT number of HCI command buffers for
- * enqueuing Host Number of Completed Packets command.
+/* Each packet advertised in Host Buffer Size can require a separate
+ * Host Number Of Completed Packets command before the transport releases
+ * any of the previous commands.
  *
  * Host keeps the first, and subsequent, Rx buffers (that comes from the driver) for each connection
  * to do re-assembly into, up to the L2CAP SDU length required number of Rx buffers.
@@ -70,18 +70,16 @@ BUILD_ASSERT((CONFIG_BT_BUF_CMD_TX_COUNT == CONFIG_BT_CTLR_HCI_NUM_CMD_PKT_MAX),
 #define BT_BUF_HCI_EVT_RX_COUNT          1
 #define BT_BUF_HCI_ACL_RX_COUNT          (BT_BUF_RX_COUNT - BT_BUF_HCI_EVT_RX_COUNT - \
 					  BT_BUF_ACL_RX_COUNT_EXTRA)
-#define BT_BUF_CMD_TX_HOST_NUM_CMPLT_PKT (BT_BUF_HCI_ACL_RX_COUNT)
+#endif /* CONFIG_BT_HCI_ACL_FLOW_CONTROL */
 
-#else /* !CONFIG_BT_HCI_ACL_FLOW_CONTROL */
-#define BT_BUF_CMD_TX_HOST_NUM_CMPLT_PKT 0
-#endif /* !CONFIG_BT_HCI_ACL_FLOW_CONTROL */
-
-/* Based on Host + Controller, Host-only or Controller-only; Calculate the HCI Command Tx count. */
+#if defined(CONFIG_BT_HCI_RAW) && defined(CONFIG_BT_HCI_ACL_FLOW_CONTROL)
+#define BT_BUF_CMD_TX_COUNT (CONFIG_BT_BUF_CMD_TX_COUNT + BT_BUF_HCI_ACL_RX_COUNT)
+#else
 #define BT_BUF_CMD_TX_COUNT (CONFIG_BT_BUF_CMD_TX_COUNT + \
-			     BT_BUF_CMD_TX_HOST_NUM_CMPLT_PKT + \
 			     BT_BUF_CMD_TX_REMOTE_VERSION + \
 			     BT_BUF_CMD_TX_AUTO_PHY_UPDATE + \
 			     BT_BUF_CMD_TX_AUTO_DATA_LEN_UPDATE)
+#endif
 
 #elif defined(CONFIG_BT_HCI_ACL_FLOW_CONTROL)
 /* When Controller to Host data flow control is supported in the Controller-only build, ensure
@@ -100,3 +98,14 @@ BUILD_ASSERT(IS_ENABLED(CONFIG_BT_CTLR_HCI_NUM_CMD_PKT_MAX),
 #define BT_BUF_CMD_TX_COUNT     (BT_BUF_RX_COUNT + CONFIG_BT_CTLR_HCI_NUM_CMD_PKT_MAX)
 
 #endif /* CONFIG_BT_HCI_ACL_FLOW_CONTROL */
+
+#if defined(CONFIG_BT_HCI_ACL_FLOW_CONTROL) && !defined(CONFIG_BT_HCI_RAW)
+#define BT_BUF_HOST_NCP_COUNT                                                                      \
+	(BT_BUF_HCI_ACL_RX_COUNT +                                                                 \
+	 COND_CODE_1(CONFIG_BT_HCI_SCO_FLOW_CONTROL, (CONFIG_BT_SCO_RX_BUF_COUNT), (0)))
+
+/* The Host reports one handle at a time. */
+#define BT_BUF_HOST_NCP_SIZE                                                                       \
+	BT_BUF_CMD_SIZE(sizeof(struct bt_hci_cp_host_num_completed_packets) +                      \
+			sizeof(struct bt_hci_handle_count))
+#endif

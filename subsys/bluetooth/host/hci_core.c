@@ -413,6 +413,10 @@ static void hci_cmd_pool_destroy(struct net_buf *buf)
 
 NET_BUF_POOL_FIXED_DEFINE(hci_cmd_pool, BT_BUF_CMD_TX_COUNT, CMD_BUF_SIZE, 0, HCI_CMD_POOL_DESTROY);
 
+#if defined(CONFIG_BT_HCI_ACL_FLOW_CONTROL)
+NET_BUF_POOL_FIXED_DEFINE(host_ncp_pool, BT_BUF_HOST_NCP_COUNT, BT_BUF_HOST_NCP_SIZE, 0, NULL);
+#endif
+
 struct event_handler {
 	uint8_t event;
 	uint8_t min_len;
@@ -476,34 +480,6 @@ static void handle_vs_event(uint8_t event, struct net_buf *buf,
 	}
 
 	/* Other possible errors are handled by handle_event_common function */
-}
-
-void bt_send_one_host_num_completed_packets(uint16_t handle)
-{
-	if (!IS_ENABLED(CONFIG_BT_HCI_ACL_FLOW_CONTROL)) {
-		ARG_UNUSED(handle);
-		return;
-	}
-
-	struct bt_hci_cp_host_num_completed_packets *cp;
-	struct bt_hci_handle_count *hc;
-	struct net_buf *buf;
-	int err;
-
-	LOG_DBG("Reporting completed packet for handle %u", handle);
-
-	buf = bt_hci_cmd_alloc(K_FOREVER);
-	BT_ASSERT_MSG(buf, "Unable to alloc for Host NCP");
-
-	cp = net_buf_add(buf, sizeof(*cp));
-	cp->num_handles = 1;
-
-	hc = net_buf_add(buf, sizeof(*hc));
-	hc->handle = sys_cpu_to_le16(handle);
-	hc->count  = sys_cpu_to_le16(1);
-
-	err = bt_hci_cmd_send(BT_HCI_OP_HOST_NUM_COMPLETED_PACKETS, net_buf_take_plain(&buf));
-	BT_ASSERT_MSG(err == 0, "Unable to send Host NCP (err %d)", err);
 }
 
 #if defined(CONFIG_BT_TESTING)
@@ -572,12 +548,13 @@ void bt_hci_host_num_completed_packets(struct net_buf *buf, enum bt_buf_type typ
 
 	LOG_DBG("Reporting completed packet for handle %u", handle);
 
-	buf = bt_hci_cmd_alloc(K_FOREVER);
-	if (!buf) {
-		LOG_ERR("Unable to allocate new HCI command");
+	buf = net_buf_alloc(&host_ncp_pool, K_FOREVER);
+	if (buf == NULL) {
+		LOG_ERR("Unable to allocate Host NCP buffer");
 		return;
 	}
 
+	net_buf_reserve(buf, BT_HCI_PKT_CMD_HDR_SIZE);
 	cp = net_buf_add(buf, sizeof(*cp));
 	cp->num_handles = 1;
 
@@ -1289,10 +1266,8 @@ int bt_hci_cmd_send(uint16_t opcode, struct net_buf *buf)
 		return err;
 	}
 
-	cmd(buf)->opcode = opcode;
-
-	/* Host Number of Completed Packets can ignore the ncmd value
-	 * and does not generate any cmd complete/status events.
+	/* Host Number of Completed Packets bypasses command flow control.
+	 * Its dedicated buffers have no entry in cmd_data.
 	 */
 	if (opcode == BT_HCI_OP_HOST_NUM_COMPLETED_PACKETS) {
 		err = bt_send(buf);
@@ -1303,6 +1278,8 @@ int bt_hci_cmd_send(uint16_t opcode, struct net_buf *buf)
 
 		return err;
 	}
+
+	cmd(buf)->opcode = opcode;
 
 	if (!cmd_tx_queue_put(buf)) {
 		net_buf_unref(buf);
