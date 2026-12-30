@@ -102,6 +102,10 @@
 	status = "okay";
 };
 
+&crypto {
+	status = "okay";
+};
+
 &gpio0 {
 	status = "okay";
 };
