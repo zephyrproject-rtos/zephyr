@@ -104,7 +104,7 @@ int mpipe_structure_copy_field(const struct mpipe_structure *src, struct mpipe_s
 	return mpipe_structure_append_value(dst, field_id, value);
 }
 
-int mpipe_structure_init_fields(struct mpipe_structure *structure, uint8_t media_type_id, ...)
+int mpipe_structure_init_fields(struct mpipe_structure *structure, uint32_t media_type_id, ...)
 {
 	va_list args;
 	struct mpipe_value value;
@@ -112,7 +112,12 @@ int mpipe_structure_init_fields(struct mpipe_structure *structure, uint8_t media
 	uint32_t field_id;
 	int ret;
 
-	ret = mpipe_structure_init(structure, media_type_id);
+	/* Checked before the narrowing cast, or 256 would pass as media type 0 */
+	if (media_type_id > UINT8_MAX) {
+		return -EINVAL;
+	}
+
+	ret = mpipe_structure_init(structure, (uint8_t)media_type_id);
 	if (ret != 0) {
 		return ret;
 	}

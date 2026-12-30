@@ -247,7 +247,7 @@ int mpipe_structure_init(struct mpipe_structure *structure, uint8_t media_type_i
  * @retval -ENOSPC The list holds more fields than
  *         @kconfig{CONFIG_MPIPE_STRUCTURE_MAX_FIELDS}
  */
-int mpipe_structure_init_fields(struct mpipe_structure *structure, uint8_t media_type_id, ...);
+int mpipe_structure_init_fields(struct mpipe_structure *structure, uint32_t media_type_id, ...);
 
 /**
  * @brief Initialize a structure that constrains nothing.
