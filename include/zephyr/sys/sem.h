@@ -126,7 +126,43 @@ int sys_sem_give(struct sys_sem *sem);
  * @retval -ETIMEDOUT Waiting period timed out.
  * @retval -EACCES Caller does not have enough access.
  */
+#if defined(CONFIG_USERSPACE) || defined(__DOXYGEN__)
 int sys_sem_take(struct sys_sem *sem, k_timeout_t timeout);
+#else
+static ALWAYS_INLINE int sys_sem_take(struct sys_sem *sem, k_timeout_t timeout)
+{
+	int ret = k_sem_take(&sem->kernel_sem, timeout);
+
+	return ((ret == -EAGAIN) || (ret == -EBUSY)) ? -ETIMEDOUT : ret;
+}
+#endif
+
+/**
+ * @brief Take a sys_sem, unless a signal ends the wait.
+ *
+ * As sys_sem_take(), except that a signal queued to the calling thread while it waits, which
+ * the thread does not block, ends the wait with -EINTR. After the handler of one installed with
+ * K_SIG_SA_RESTART the wait goes on instead: always without a timeout, and with one, to its
+ * original deadline, unless CONFIG_SYS_SEM_TAKE_RESTART is disabled.
+ *
+ * @param sem Address of the sys_sem.
+ * @param timeout Waiting period to take the sys_sem,
+ *                or one of the special values K_NO_WAIT and K_FOREVER.
+ *
+ * @retval 0 sys_sem taken.
+ * @retval -EINVAL Parameter address not recognized.
+ * @retval -ETIMEDOUT Waiting period timed out.
+ * @retval -EINTR A signal ended the wait.
+ * @retval -EACCES Caller does not have enough access.
+ */
+#if defined(CONFIG_SIGNAL) || defined(__DOXYGEN__)
+int sys_sem_take_interruptible(struct sys_sem *sem, k_timeout_t timeout);
+#else
+static ALWAYS_INLINE int sys_sem_take_interruptible(struct sys_sem *sem, k_timeout_t timeout)
+{
+	return sys_sem_take(sem, timeout);
+}
+#endif
 
 /**
  * @brief Get sys_sem's value
@@ -137,7 +173,27 @@ int sys_sem_take(struct sys_sem *sem, k_timeout_t timeout);
  *
  * @return Current value of sys_sem.
  */
+#if defined(CONFIG_USERSPACE) || defined(__DOXYGEN__)
 unsigned int sys_sem_count_get(struct sys_sem *sem);
+#else
+static inline unsigned int sys_sem_count_get(struct sys_sem *sem)
+{
+	return k_sem_count_get(&sem->kernel_sem);
+}
+#endif
+
+/**
+ * @brief Check whether any thread is blocked taking @a sem.
+ *
+ * The answer is a snapshot: it may already be stale by the time the caller
+ * acts on it, so it is a hint (e.g. for POSIX `sem_destroy()` `EBUSY`
+ * detection) rather than a synchronization primitive.
+ *
+ * @param sem Address of the sys_sem.
+ *
+ * @return true if at least one thread was blocked taking @a sem.
+ */
+bool sys_sem_has_waiters(struct sys_sem *sem);
 
 /**
  * @cond INTERNAL_HIDDEN

@@ -1,0 +1,202 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/**
+ * @file
+ * @brief ZVFS file descriptor table internals
+ */
+
+#ifndef ZEPHYR_INCLUDE_SYS_INTERNAL_FDTABLE_PRIV_H_
+#define ZEPHYR_INCLUDE_SYS_INTERNAL_FDTABLE_PRIV_H_
+
+#include <zephyr/kernel.h>
+#include <zephyr/sys/atomic.h>
+#include <stdio.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+struct fd_op_vtable;
+
+struct fd_entry {
+	/** I/O object behind the description */
+	void *obj;
+	/** Operations of the I/O object */
+	const struct fd_op_vtable *vtable;
+	/** Number of descriptors that refer to the description; 0 when it is free */
+	atomic_t refcount;
+	/** Serializes operations on the description */
+	struct k_mutex lock;
+	/** Condition variable for waiters on the description, used with @c lock */
+	struct k_condvar cond;
+	/** File offset, shared by every descriptor of the description */
+	size_t offset;
+	/** Object type, as ZVFS_MODE_* bits */
+	uint32_t mode;
+	uint8_t fd_flags;
+};
+
+
+/**
+ * @brief Get the open file description of a descriptor.
+ *
+ * @param fd File descriptor.
+ *
+ * @return The description, or NULL with errno set to EBADF when @p fd is out of range or not
+ *         open.
+ */
+struct fd_entry *zvfs_fd_entry_get(int fd);
+
+/**
+ * @brief Get the open file description of a descriptor for a system call handler.
+ *
+ * As zvfs_fd_entry_get(). In a system call made from user mode, the calling thread must also
+ * have access to the description; otherwise the kernel oopses.
+ *
+ * @param fd File descriptor.
+ *
+ * @return The description, or NULL with errno set to EBADF when @p fd is out of range or not
+ *         open.
+ */
+struct fd_entry *zvfs_fd_syscall_verify(int fd);
+
+/**
+ * @brief Count the references to an I/O object.
+ *
+ * @param obj I/O object.
+ *
+ * @return The number of descriptors, and with @kconfig{CONFIG_ZVFS_MMAP} of memory mappings,
+ *         that refer to @p obj; 0 when @p obj is NULL.
+ */
+int zvfs_fd_obj_refcount(void *obj);
+
+/**
+ * @brief Set the file offset of an open file description.
+ *
+ * @param entry Open file description.
+ * @param offset New offset.
+ */
+void zvfs_fd_offset_set(struct fd_entry *entry, size_t offset);
+
+/** zvfs_poll_prepare_fd() armed *pev with the fd's wait condition(s) */
+#define ZVFS_POLL_PREPARED 0
+/** zvfs_poll_prepare_fd() found the fd ready without waiting */
+#define ZVFS_POLL_READY    1
+
+struct k_poll_event;
+struct zvfs_pollfd;
+
+/**
+ * @brief Prepare a descriptor for polling.
+ *
+ * @param pfd Poll descriptor.
+ * @param pev Pointer to the next poll event; advanced past the events armed.
+ * @param pev_end End of the poll event array.
+ *
+ * @retval ZVFS_POLL_PREPARED The wait conditions of the descriptor are armed in @p pev.
+ * @retval ZVFS_POLL_READY The descriptor is ready without waiting.
+ * @retval -EBADF The descriptor is not open.
+ * @return Another negative errno value from the object's poll prepare operation.
+ */
+int zvfs_poll_prepare_fd(struct zvfs_pollfd *pfd, struct k_poll_event **pev,
+			 struct k_poll_event *pev_end);
+
+/**
+ * @brief Update the returned events of a polled descriptor.
+ *
+ * Sets ZVFS_POLLNVAL in the returned events of a descriptor that is not open.
+ *
+ * @param pfd Poll descriptor; its @c revents is updated.
+ * @param pev Pointer to the next poll event; advanced past the events consumed.
+ *
+ * @return 0 on success, or a negative errno value from the object's poll update operation.
+ */
+int zvfs_poll_update_fd(struct zvfs_pollfd *pfd, struct k_poll_event **pev);
+
+/**
+ * @brief Tell whether an object type supports I/O at an explicit offset.
+ *
+ * @param mode Object type, as ZVFS_MODE_* bits.
+ *
+ * @return true for regular files and shared memory objects, false otherwise.
+ */
+bool supports_pread_pwrite(uint32_t mode);
+
+/**
+ * @brief Read from or write to a descriptor without taking the lock of its description.
+ *
+ * @param fd File descriptor.
+ * @param buf Buffer to read into or write from.
+ * @param sz Number of bytes to transfer.
+ * @param is_write true to write, false to read.
+ * @param from_offset Explicit offset, or NULL to use and advance the file offset.
+ *
+ * @return The number of bytes transferred, or -1 on error (errno is set): EBADF for a
+ *         descriptor that is not open, ENOTSUP for an explicit offset on an object that does
+ *         not support one, EIO for an object without the operation.
+ */
+int zvfs_rw_unlocked(int fd, void *buf, size_t sz, bool is_write, const size_t *from_offset);
+
+/**
+ * @brief Lock the open file description behind a stream.
+ *
+ * @param file Stream.
+ * @param timeout How long to wait for the lock.
+ *
+ * @return The result of k_mutex_lock() on the description's lock, or -1 when @p file has no
+ *         open descriptor.
+ */
+int zvfs_lock_file(FILE *file, k_timeout_t timeout);
+
+/**
+ * @brief Unlock the open file description behind a stream.
+ *
+ * @param file Stream.
+ *
+ * @return The result of k_mutex_unlock() on the description's lock, or -1 when @p file has no
+ *         open descriptor.
+ */
+int zvfs_unlock_file(FILE *file);
+
+/**
+ * @brief Read a character from a stream without taking the lock of its description.
+ *
+ * @param stream Stream.
+ *
+ * @return The character read, or EOF when none could be read.
+ */
+int zvfs_getc_unlocked(FILE *stream);
+
+/**
+ * @brief Write a character to a stream without taking the lock of its description.
+ *
+ * @param c Character to write.
+ * @param stream Stream.
+ *
+ * @return @p c, or EOF when it could not be written.
+ */
+int zvfs_putc_unlocked(int c, FILE *stream);
+
+/**
+ * @brief Get, set or clear a record lock on a regular file.
+ *
+ * @param entry Open file description of the file.
+ * @param cmd ZVFS_F_GETLK, ZVFS_F_SETLK or ZVFS_F_SETLKW.
+ * @param lock Lock description; ZVFS_F_GETLK overwrites it with the conflicting lock, or sets
+ *             its type to ZVFS_F_UNLCK when there is none.
+ *
+ * @return 0 on success, or -1 on error (errno is set): EINVAL for an invalid argument or lock
+ *         description, EOPNOTSUPP for an object that is not a regular file, EBADF for a
+ *         directory, ENOLCK when no more locks can be recorded, EAGAIN when ZVFS_F_SETLK
+ *         meets a conflicting lock, EINTR when a signal interrupts ZVFS_F_SETLKW.
+ */
+int zvfs_record_lock_fcntl(struct fd_entry *entry, int cmd, struct zvfs_flock *lock);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* ZEPHYR_INCLUDE_SYS_INTERNAL_FDTABLE_PRIV_H_ */

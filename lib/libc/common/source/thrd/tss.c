@@ -8,16 +8,13 @@
 #include <threads.h>
 
 #include <zephyr/kernel.h>
-#include <zephyr/posix/pthread.h>
 
 int tss_create(tss_t *key, tss_dtor_t destructor)
 {
-	switch (pthread_key_create(key, destructor)) {
+	switch (k_thread_key_create((void **)key, (k_thread_key_destructor_t)destructor)) {
 	case 0:
 		return thrd_success;
-	case EAGAIN:
-		return thrd_busy;
-	case ENOMEM:
+	case -ENOMEM:
 		return thrd_nomem;
 	default:
 		return thrd_error;
@@ -26,15 +23,21 @@ int tss_create(tss_t *key, tss_dtor_t destructor)
 
 void *tss_get(tss_t key)
 {
-	return pthread_getspecific(key);
+	void *value = NULL;
+
+	if (k_thread_getspecific(key, &value) == 0) {
+		return value;
+	}
+
+	return NULL;
 }
 
 int tss_set(tss_t key, void *val)
 {
-	switch (pthread_setspecific(key, val)) {
+	switch (k_thread_setspecific(key, val)) {
 	case 0:
 		return thrd_success;
-	case ENOMEM:
+	case -ENOMEM:
 		return thrd_nomem;
 	default:
 		return thrd_error;
@@ -43,5 +46,5 @@ int tss_set(tss_t key, void *val)
 
 void tss_delete(tss_t key)
 {
-	(void)pthread_key_delete(key);
+	(void)k_thread_key_delete(key);
 }

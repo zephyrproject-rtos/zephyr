@@ -29,6 +29,82 @@ import os
 import re
 import sys
 
+# Syscall lists for signal and cancellation handling in generated wrappers.
+#
+# These lists are subject to change until the API has stabilized.
+#
+# Deferred cancellation is checked at cancellation-point entry (before the syscall
+# may block) via z_syscall_cancel_check(). Other pending signals are drained after
+# the syscall completes via z_syscall_sig_check() (kernel direct path) or arch
+# z_sig_handle() on userspace return. A wait a signal interrupts makes its call fail
+# with EINTR, or restarts it (z_sig_interrupted()): a kernel thread's wait site waits
+# again, a user thread's frame re-enters the call.
+#
+# See also
+# https://pubs.opengroup.org/onlinepubs/9799919799/functions/V2_chap02.html#tag_16_09_05_02
+
+# Syscalls that must never run z_syscall_sig_check() post-return (signal delivery
+# internals + console output that must not be interrupted).
+signal_exclude_list = {
+    "k_mem_slab_free",  # used by z_sig_handle()
+    "k_poll_signal_raise",  # used by k_sig_queue()
+    "k_sig_action",  # used by z_sig_trampoline(); skipped in arch userspace.S
+    "k_sig_current",  # used by z_sig_trampoline()
+    "k_sig_return",  # used by z_sig_trampoline()
+    "k_uptime_ticks",  # reading the clock is async-signal-safe, like clock_gettime()
+    "k_str_out",  # avoid interference with uart output
+    "uart_poll_out",  # avoid interference with uart output
+}
+
+# POSIX non-cancellation points (deferred cancel must not act at entry).
+not_cancellation_points = {
+    "k_futex_wait",  # primitive; callers that are cancellation points test first
+    "k_futex_wake",  # like sem_post(), pthread_cond_signal(), pthread_mutex_unlock()
+    "k_mutex_lock",  # like pthread_mutex_lock()
+    "k_mutex_unlock",  # like pthread_mutex_unlock()
+    "z_sys_mutex_kernel_lock",
+    "z_sys_mutex_kernel_unlock",
+    "z_sys_mutex_kernel_destroy",
+    "k_sem_give",  # like sem_post()
+    "k_sig_action",  # like sigaction(); in both lists
+    "k_sig_mask",  # like pthread_sigmask(), sigprocmask()
+    "k_sig_alarm",  # like alarm()
+    "k_sig_delivered",  # like sigpending(); a query, not a wait
+    "k_sig_pending",  # like pthread_sigpending(), sigpending()
+    "k_sig_queue",  # like pthread_kill(), kill(), and sigqueue()
+    "k_thread_cancel",  # like pthread_cancel()
+    "k_thread_priority_set",  # like pthread_setschedparam()
+    "k_timer_start",  # like timer_settime()
+    "k_timer_status_get",  # like timer_gettime()
+    "k_uptime_ticks",  # like clock_gettime()
+    "k_wakeup",  # like pthread_kill()
+    "k_yield",  # like sched_yield() (or pthread_yield() which is non-standard)
+    "k_thread_key_create",  # like pthread_key_create()
+    "k_thread_key_delete",  # like pthread_key_delete()
+    "k_thread_qspecific",  # like pthread_getspecific()
+    "k_thread_specific_count",  # used by k_thread_exit()
+    "k_thread_setspecific",  # like pthread_setspecific()
+    "k_thread_cleanup_pop_entry",  # like pthread_cleanup_pop()
+    "k_thread_cleanup_push",  # like pthread_cleanup_push()
+    "k_thread_result_get",  # used by k_thread_exit()
+    "k_thread_result_set",  # used by k_thread_exit()
+    "k_thread_cancel_qstate",  # like pthread_setcancelstate()
+    "k_thread_cancel_qtype",  # like pthread_setcanceltype()
+}
+
+
+def is_excluded_from_signal_check(func: str) -> bool:
+    return func in signal_exclude_list
+
+
+def is_cancellation_point(func: str) -> bool:
+    return func not in not_cancellation_points and func not in signal_exclude_list
+
+
+def needs_pre_cancel_check(func: str) -> bool:
+    return is_cancellation_point(func) and func != "k_thread_testcancel"
+
+
 # Some kernel headers cannot include automated tracing without causing unintended recursion or
 # other serious issues.
 # These headers typically already have very specific tracing hooks for all relevant things
@@ -247,7 +323,9 @@ def wrapper_defs(func_name, func_type, args, fn, userspace_only):
         wrap += f"extern {func_type} z_impl_{func_name}({decl_arglist});\n"
         wrap += "\n"
 
-    wrap += f"static inline {func_type} {func_name}({decl_arglist})\n"
+    # Variadic wrappers cannot be inlined; the rest follow Z_SYSCALL_INLINE.
+    inline_kw = "inline" if any(argtype == "va_list" for argtype, _ in args) else "Z_SYSCALL_INLINE"
+    wrap += f"static {inline_kw} {func_type} {func_name}({decl_arglist})\n"
     wrap += "{\n"
     if not userspace_only:
         wrap += "#ifdef CONFIG_USERSPACE\n"
@@ -259,14 +337,18 @@ def wrapper_defs(func_name, func_type, args, fn, userspace_only):
     valist_args = []
     for argnum, (argtype, argname) in enumerate(args):
         split = need_split(argtype)
-        decl = union_decl(argtype, split)
-        wrap += f"\t\t{decl} parm{argnum}"
-        if argtype != "va_list":
-            wrap += f" = {{ .val = {argname} }};\n"
+        if argtype == "va_list":
+            # A va_list is an array or a struct on some ABIs (x86_64, arm64),
+            # wider than a register: a copy lives on the caller's stack and
+            # its address crosses the trap.
+            wrap += "\t\t" + f"va_list parm{argnum}_va;\n"
+            wrap += "\t\t" + f"va_copy(parm{argnum}_va, {argname});\n"
+            wrap += "\t\t" + f"union {{ uintptr_t x; va_list *val; }} parm{argnum}"
+            wrap += f" = {{ .val = &parm{argnum}_va }};\n"
+            valist_args.append(f"parm{argnum}_va")
         else:
-            # va_list objects are ... peculiar.
-            wrap += ";\n" + "\t\t" + f"va_copy(parm{argnum}.val, {argname});\n"
-            valist_args.append(f"parm{argnum}.val")
+            decl = union_decl(argtype, split)
+            wrap += f"\t\t{decl} parm{argnum} = {{ .val = {argname} }};\n"
         if split:
             mrsh_args.append(f"parm{argnum}.split.lo")
             mrsh_args.append(f"parm{argnum}.split.hi")
@@ -281,6 +363,23 @@ def wrapper_defs(func_name, func_type, args, fn, userspace_only):
         wrap += "\t\t\t" + (",\n\t\t\t".join(mrsh_args[5:])) + "\n"
         wrap += "\t\t" + "};\n"
         mrsh_args[5:] = ["(uintptr_t) &more"]
+
+    # Deferred cancellation is actuated at cancellation-point entry, before the
+    # syscall may block. For user threads the actuation comes from invoking the
+    # K_THREAD_TESTCANCEL syscall here (the in-kernel z_syscall_cancel_check() on
+    # the direct path below is never reached from the userspace trap branch).
+    # Save the marshalled arguments first: on x86_64 the invoke0 path does not
+    # preserve argument registers.
+    if needs_pre_cancel_check(func_name):
+        saved_args = []
+        for i, arg in enumerate(mrsh_args):
+            wrap += "\t\t" + f"volatile uintptr_t syscall_arg{i} = {arg};\n"
+            saved_args.append(f"syscall_arg{i}")
+        mrsh_args = saved_args
+        wrap += "\t\t" + "#ifdef CONFIG_THREAD_CANCEL\n"
+        wrap += "\t\t" + "(void) arch_syscall_invoke0(K_SYSCALL_K_THREAD_TESTCANCEL);\n"
+        wrap += "\t\t" + "compiler_barrier();\n"
+        wrap += "\t\t" + "#endif\n"
 
     invoke_args = ", ".join(mrsh_args + [syscall_id])
     invoke = f"arch_syscall_invoke{len(mrsh_args)}({invoke_args})"
@@ -312,9 +411,19 @@ def wrapper_defs(func_name, func_type, args, fn, userspace_only):
         # context.
         impl_arglist = ", ".join([argrec[1] for argrec in args])
         impl_call = f"z_impl_{func_name}({impl_arglist})"
+        if needs_pre_cancel_check(func_name):
+            wrap += "\t" + "z_syscall_cancel_check();\n"
         wrap += "\t" + "compiler_barrier();\n"
-        ret = "return " if func_type != "void" else ""
-        wrap += "\t" + f"{ret}{impl_call};\n"
+        if func_type == "void":
+            wrap += "\t" + f"{impl_call};\n"
+            if not is_excluded_from_signal_check(func_name):
+                wrap += "\t" + "z_syscall_sig_check();\n"
+            wrap += "\t" + "return;\n"
+        else:
+            wrap += "\t" + f"{func_type} ret = {impl_call};\n"
+            if not is_excluded_from_signal_check(func_name):
+                wrap += "\t" + "z_syscall_sig_check();\n"
+            wrap += "\t" + "return ret;\n"
 
     wrap += "}\n"
 
@@ -391,10 +500,23 @@ def marshall_defs(func_name, func_type, args):
         )
 
     argnum = 0
+    out_args = []
+    va_end_calls = ""
     for i, (argtype, split) in enumerate(vrfy_parms):
+        rval = mrsh_rval(argnum, nmrsh)
+        if argtype == "va_list":
+            # the caller's copy is read by address (see wrapper_defs)
+            mrsh += "\t" + f"union {{ uintptr_t x; va_list *val; }} parm{i};\n"
+            mrsh += "\t" + f"parm{i}.x = {rval};\n"
+            mrsh += "\t" + f"K_OOPS(K_SYSCALL_MEMORY_READ(parm{i}.val, sizeof(va_list)));\n"
+            mrsh += "\t" + f"va_list parm{i}_va;\n"
+            mrsh += "\t" + f"va_copy(parm{i}_va, *parm{i}.val);\n"
+            out_args.append(f"parm{i}_va")
+            va_end_calls += "\t" + f"va_end(parm{i}_va);\n"
+            argnum += 1
+            continue
         decl = union_decl(argtype, split)
         mrsh += f"\t{decl} parm{i};\n"
-        rval = mrsh_rval(argnum, nmrsh)
         if split:
             mrsh += "\t" + f"parm{i}.split.lo = {rval};\n"
             argnum += 1
@@ -402,18 +524,20 @@ def marshall_defs(func_name, func_type, args):
             mrsh += "\t" + f"parm{i}.split.hi = {rval};\n"
         else:
             mrsh += "\t" + f"parm{i}.x = {rval};\n"
+        out_args.append(f"parm{i}.val")
         argnum += 1
 
     # Finally, invoke the verify function
-    out_args = ", ".join([f"parm{i}.val" for i in range(len(args))])
-    vrfy_call = f"z_vrfy_{func_name}({out_args})"
+    vrfy_call = f"z_vrfy_{func_name}({', '.join(out_args)})"
 
     if func_type == "void":
         mrsh += "\t" + f"{vrfy_call};\n"
+        mrsh += va_end_calls
         mrsh += "\t" + "_current->syscall_frame = NULL;\n"
         mrsh += "\t" + "return 0;\n"
     else:
         mrsh += "\t" + f"{func_type} ret = {vrfy_call};\n"
+        mrsh += va_end_calls
 
         if need_split(func_type):
             rval = mrsh_rval(nmrsh - 1, nmrsh)
