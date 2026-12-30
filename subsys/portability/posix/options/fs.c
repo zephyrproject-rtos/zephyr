@@ -17,6 +17,7 @@
 #include <zephyr/posix/sys/stat.h>
 #include <zephyr/posix/fcntl.h>
 #include <zephyr/fs/fs.h>
+#include <zephyr/sys/zvfs_fs.h>
 
 BUILD_ASSERT(PATH_MAX >= MAX_FILE_NAME, "PATH_MAX is less than MAX_FILE_NAME");
 
@@ -247,5 +248,5 @@ FUNC_ALIAS(fstat, _fstat, int);
  */
 int rmdir(const char *path)
 {
-	return unlink(path);
+	return zvfs_rmdir(path);
 }

@@ -27,6 +27,21 @@
 
 #include <kernel_offsets.h>
 
+#if defined(CONFIG_SYSCALL_RETURN_HOOK) && defined(CONFIG_USERSPACE)
+GEN_ABSOLUTE_SYM(__thread_sig_user_s_OFFSET,
+		 offsetof(struct k_thread, base.sig.user.s));
+GEN_ABSOLUTE_SYM(__thread_sig_user_a0_OFFSET,
+		 offsetof(struct k_thread, base.sig.user.a0));
+GEN_ABSOLUTE_SYM(__thread_sig_user_a0_in_OFFSET,
+		 offsetof(struct k_thread, base.sig.user.a0_in));
+GEN_ABSOLUTE_SYM(__thread_sig_user_t0_OFFSET,
+		 offsetof(struct k_thread, base.sig.user.t0));
+#endif
+
+#if defined(CONFIG_SIGNAL) && defined(CONFIG_USERSPACE)
+GEN_ABSOLUTE_SYM(__thread_sig_killed_OFFSET, offsetof(struct k_thread, base.sig.killed));
+#endif
+
 /* struct _callee_saved member offsets */
 GEN_OFFSET_SYM(_callee_saved_t, sp);
 GEN_OFFSET_SYM(_callee_saved_t, ra);
@@ -90,6 +105,12 @@ GEN_OFFSET_SYM(_thread_arch_t, exception_depth);
 
 #ifdef CONFIG_RISCV_MMU
 GEN_OFFSET_SYM(_thread_arch_t, satp);
+#ifdef CONFIG_RISCV_MMU_KERNEL_VIEW
+GEN_OFFSET_SYM(_thread_arch_t, ksatp);
+#endif /* CONFIG_RISCV_MMU_KERNEL_VIEW */
+#ifdef CONFIG_PROCESS_VM
+GEN_ABSOLUTE_SYM(__thread_fork_s_OFFSET, offsetof(struct k_thread, arch.fork_s));
+#endif /* CONFIG_PROCESS_VM */
 #endif
 
 /* esf member offsets */

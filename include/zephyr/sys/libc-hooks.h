@@ -40,6 +40,9 @@ __syscall int zephyr_fputc(int c, FILE * stream);
 
 __syscall size_t zephyr_fwrite(const void *ZRESTRICT ptr, size_t size,
 				size_t nitems, FILE *ZRESTRICT stream);
+
+__syscall size_t zephyr_fread(void *ZRESTRICT ptr, size_t size, size_t nitems,
+			      FILE *ZRESTRICT stream);
 #endif
 
 #endif /* CONFIG_NEWLIB_LIBC */
@@ -117,6 +120,21 @@ extern struct k_mem_partition z_libc_partition;
  */
 uintptr_t z_libc_heap_end(void);
 #endif /* CONFIG_COMMON_LIBC_MALLOC && CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE != 0 */
+
+/**
+ * @brief An image process is about to enter its main()
+ *
+ * Called by the process leader trampoline with the vectors the process was
+ * entered with, before main(); publishes the environment in the image's
+ * environ, when it exports one, and records what the C library's per-process
+ * state needs of the vectors.
+ *
+ * @param argc Argument count
+ * @param argv Argument vector
+ * @param envp Environment vector
+ * @param image_environ The image's environ variable, or NULL
+ */
+void z_process_state_start(int argc, char **argv, char **envp, char ***image_environ);
 
 #ifdef __cplusplus
 }

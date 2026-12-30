@@ -56,6 +56,13 @@ config FILE_SYSTEM_MAX_FILE_NAME
 	  supported by a file system may result in memory access
 	  violations.
 
+config FS_DIRENT_EXT
+	bool "Report file timestamps in struct fs_dirent"
+	help
+	  Extend struct fs_dirent with access and modification timestamps.
+	  File systems that record timestamps fill them in fs_stat() and
+	  fs_readdir() results; others leave them zero.
+
 config FILE_SYSTEM_INIT_PRIORITY
 	int "File system initialization priority"
 	default 99
@@ -124,6 +131,15 @@ config FILE_SYSTEM_GETATTR
 	bool "Allow to query file attributes"
 	help
 	  Enables function fs_getattr that can be used to query file and directory attributes.
+
+config FILE_SYSTEM_PAGE_LENDING
+	bool
+	depends on MMU
+	help
+	  fs_page() hands out the page a file system keeps a file's bytes in,
+	  so a cache of mapped files maps it in place instead of a copy of it.
+	  File systems that keep their files in memory implement it; for the
+	  others the call reports -ENOTSUP.
 
 config FUSE_FS_ACCESS
 	bool "FUSE based access to file system partitions"
@@ -213,6 +229,7 @@ rsource "Kconfig.littlefs"
 rsource "ext2/Kconfig"
 rsource "fuse_client/Kconfig"
 rsource "virtiofs/Kconfig"
+rsource "tmpfs/Kconfig"
 
 endif # FILE_SYSTEM_LIB_LINK
 

@@ -23,7 +23,8 @@ extern "C" {
 
 /* No in-tree file system supports name longer than 255 characters */
 #if (CONFIG_FILE_SYSTEM_LITTLEFS || CONFIG_FAT_FILESYSTEM_ELM ||	\
-	CONFIG_FILE_SYSTEM_EXT2) && (CONFIG_FILE_SYSTEM_MAX_FILE_NAME > 255)
+	CONFIG_FILE_SYSTEM_EXT2 || CONFIG_FILE_SYSTEM_TMPFS) &&	\
+	(CONFIG_FILE_SYSTEM_MAX_FILE_NAME > 255)
 #error "Max allowed CONFIG_FILE_SYSTEM_MAX_FILE_NAME is 255 characters, when any in-tree FS enabled"
 #endif
 
@@ -61,6 +62,10 @@ extern "C" {
 #endif
 
 #if !defined(MAX_FILE_NAME) && defined(CONFIG_FILE_SYSTEM_RPMSGFS)
+#define MAX_FILE_NAME 255
+#endif
+
+#if !defined(MAX_FILE_NAME) && defined(CONFIG_FILE_SYSTEM_TMPFS)
 #define MAX_FILE_NAME 255
 #endif
 

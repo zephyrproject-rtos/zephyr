@@ -2024,6 +2024,12 @@ ZVFS
   the opened file to the default file operations, which
   :kconfig:option:`CONFIG_ZVFS_DEFAULT_FILE_VMETHODS` provides along with ``zvfs_open()``.
 
+* :kconfig:option:`CONFIG_ZVFS_DEFAULT_FILE_VMETHODS` and the functions ``zvfs_read_vmeth()``,
+  ``zvfs_write_vmeth()``, ``zvfs_close_vmeth()`` and ``zvfs_ioctl_vmeth()`` are deprecated.
+  :kconfig:option:`CONFIG_ZVFS_FS` provides ``zvfs_open()`` and binds the opened file to file
+  operations of its own; the object behind such a descriptor is no longer a
+  ``struct fs_file_t``.
+
 Tools
 *****
 

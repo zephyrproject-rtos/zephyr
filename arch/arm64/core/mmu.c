@@ -632,6 +632,10 @@ static uint64_t private_attrs_mask(uint64_t private_desc)
  * permissions, and false when the caller wants to strip private mappings
  * and revert the range to the global entries (see reset_map()).
  */
+/* a source with nothing mapped, for a range the kernel has no table for anymore */
+static const uint64_t empty_xlat_table[Ln_XLAT_NUM_ENTRIES]
+	__aligned(Ln_XLAT_NUM_ENTRIES * sizeof(uint64_t));
+
 static int globalize_table(uint64_t *dst_table, uint64_t *src_table, uintptr_t virt, size_t size,
 			   unsigned int level, bool preserve_private)
 {
@@ -656,7 +660,14 @@ static int globalize_table(uint64_t *dst_table, uint64_t *src_table, uintptr_t v
 		    is_table_desc(dst_table[i], level)) {
 			uint64_t *subtable = pte_desc_table(dst_table[i]);
 
-			if (!del_mapping(subtable, virt, step, level + 1)) {
+			if (preserve_private) {
+				/* leaf by leaf: the domain's own pages stay (below) */
+				ret = globalize_table(subtable, (uint64_t *)empty_xlat_table, virt,
+						      step, level + 1, true);
+				if (ret) {
+					return ret;
+				}
+			} else if (!del_mapping(subtable, virt, step, level + 1)) {
 				return -ENOMEM;
 			}
 			if (is_table_unused(subtable)) {
@@ -714,6 +725,12 @@ static int globalize_table(uint64_t *dst_table, uint64_t *src_table, uintptr_t v
 		 * writable; a genuinely read-only private mapping keeps its
 		 * RO bit even after the kernel dirties the global entry.
 		 */
+		/* a page the domain points at a frame of its own is not the kernel's to change */
+		if (preserve_private && !is_free_desc(dst_table[i]) &&
+		    !is_table_desc(dst_table[i], level) && ((dst_table[i] & PTE_SW_OWN) != 0U)) {
+			continue;
+		}
+
 		uint64_t mask = private_attrs_mask(dst_table[i]);
 
 		if (preserve_private && !is_free_desc(src_table[i]) &&
@@ -791,6 +808,7 @@ static uint64_t get_region_desc(uint32_t attrs)
 
 	/* NS bit for security memory access from secure state */
 	desc |= (attrs & MT_NS) ? PTE_BLOCK_DESC_NS : 0;
+	desc |= (attrs & MT_OWN) ? PTE_SW_OWN : 0;
 
 	/*
 	 * AP bits for EL0 / ELh Data access permission
@@ -1305,6 +1323,35 @@ void z_arm64_mm_init(bool is_primary_core)
 	enable_mmu_el1(&kernel_ptables, flags);
 }
 
+/*
+ * The TLBI VAE1 address field is VA[55:12] regardless of the
+ * translation granule (ARM ARM), so the operand is always
+ * virt >> TLBI_VA_SHIFT, not virt >> PAGE_SIZE_SHIFT.
+ */
+#define TLBI_VA_SHIFT 12
+
+/*
+ * Invalidate one virtual address from the TLB across every ASID (TLBI
+ * VAAE1{IS}). Domain page tables are allocated ASIDs from 1 up and
+ * their entries are non-global, so a single-ASID VAE1 would leave
+ * stale translations behind in domains that already touched the page.
+ */
+static inline __maybe_unused void invalidate_tlb_page(uintptr_t virt)
+{
+#ifdef CONFIG_SMP
+	/* Use IS variant to broadcast to all CPUs in Inner Shareable domain */
+	__asm__ volatile("dsb ishst; tlbi vaae1is, %0; dsb ish; isb"
+			 :
+			 : "r"(virt >> TLBI_VA_SHIFT)
+			 : "memory");
+#else
+	__asm__ volatile("dsb ishst; tlbi vaae1, %0; dsb ish; isb"
+			 :
+			 : "r"(virt >> TLBI_VA_SHIFT)
+			 : "memory");
+#endif
+}
+
 static int sync_domains(uintptr_t virt, size_t size, const char *name)
 {
 	int result = 0;
@@ -1444,26 +1491,38 @@ int arch_mem_unmap(void *addr, size_t size)
 	return ret;
 }
 
+/* the kernel's view: a domain's private remaps of a kernel address are not */
+/* the frame @a ptables map @a va to, when they map it */
+static bool table_page_phys(struct arm_mmu_ptables *ptables, uintptr_t va, uintptr_t *phys)
+{
+	uint64_t *table = ptables->base_xlat_table;
+
+	for (unsigned int level = BASE_XLAT_LEVEL; level <= XLAT_LAST_LEVEL; level++) {
+		uint64_t desc = table[XLAT_TABLE_VA_IDX(va, level)];
+
+		if (is_table_desc(desc, level)) {
+			table = pte_desc_table(desc);
+			continue;
+		}
+		if ((desc & PTE_DESC_TYPE_MASK) == PTE_INVALID_DESC) {
+			return false;
+		}
+		if (phys != NULL) {
+			uintptr_t level_mask = BIT64(LEVEL_TO_VA_SIZE_SHIFT(level)) - 1U;
+
+			*phys = (desc & PTE_PHYSADDR_MASK & ~level_mask) | (va & level_mask);
+		}
+		return true;
+	}
+
+	return false;
+}
+
 int arch_page_phys_get(void *virt, uintptr_t *phys)
 {
-	uint64_t par;
-	int key;
-
-	key = arch_irq_lock();
-	__asm__ volatile ("at S1E1R, %0" : : "r" (virt));
-	barrier_isync_fence_full();
-	par = read_par_el1();
-	arch_irq_unlock(key);
-
-	if (par & BIT(0)) {
-		return -EFAULT;
-	}
-
-	if (phys) {
-		*phys = par & GENMASK64(47, 12);
-	}
-	return 0;
+	return table_page_phys(&kernel_ptables, (uintptr_t)virt, phys) ? 0 : -EFAULT;
 }
+
 
 size_t arch_virt_region_align(uintptr_t phys, size_t size)
 {
@@ -1682,7 +1741,6 @@ static int private_map(struct arm_mmu_ptables *ptables, const char *name,
 	ret = remap_mapping(ptables->base_xlat_table, virt, size, attr_desc,
 			    BASE_XLAT_LEVEL);
 	k_spin_unlock(&xlat_lock, key);
-
 	invalidate_tlb_all();
 
 	return ret;
@@ -1694,11 +1752,43 @@ static int reset_map(struct arm_mmu_ptables *ptables, const char *name,
 	int ret;
 
 	ret = globalize_page_range(ptables, &kernel_ptables, addr, size, name, false);
-	__ASSERT(ret == 0, "globalize_page_range() returned %d", ret);
 	invalidate_tlb_all();
 
 	return ret;
 }
+
+#ifdef CONFIG_PROCESS_VM
+/*
+ * Repoint the mappings of [virt, virt+size) in @a domain at fresh physical
+ * memory starting at @a phys, as writable user memory. private_map()
+ * privatizes the leaf translation tables first, so the remap is local to
+ * this domain (unlike a raw entry rewrite). The domain is not live on any
+ * CPU when this runs (a forking child before its first start).
+ */
+int z_mem_domain_clone_remap(struct k_mem_domain *domain, void *virt, size_t size, uintptr_t phys)
+{
+	struct arm_mmu_ptables *ptables = &domain->arch.ptables;
+	int ret;
+
+	if ((((uintptr_t)virt | size | phys) % CONFIG_MMU_PAGE_SIZE) != 0U) {
+		return -EINVAL;
+	}
+
+	/*
+	 * Privatize the leaf tables, then point them at the copy: unlike
+	 * private_map(), which keeps the kernel's output addresses. Both take
+	 * xlat_lock internally.
+	 */
+	ret = privatize_page_range(ptables, &kernel_ptables, (uintptr_t)virt, size, "vm-clone");
+	if (ret == 0) {
+		ret = add_map(ptables, "vm-clone", phys, (uintptr_t)virt, size,
+			      MT_P_RW_U_RW | MT_NORMAL | MT_NG | MT_OWN);
+	}
+	invalidate_tlb_all();
+
+	return ret;
+}
+#endif /* CONFIG_PROCESS_VM */
 
 int arch_mem_domain_partition_add(struct k_mem_domain *domain,
 				  uint32_t partition_id)
@@ -1719,6 +1809,73 @@ int arch_mem_domain_partition_remove(struct k_mem_domain *domain,
 	return reset_map(domain_ptables, "partition removal",
 			 ptn->start, ptn->size);
 }
+
+#ifdef CONFIG_MEM_WRITE_FAULT_HOOK
+/* does the domain map the page at a frame of its own (MT_OWN)? */
+static bool table_page_own(struct arm_mmu_ptables *ptables, uintptr_t va)
+{
+	uint64_t *table = ptables->base_xlat_table;
+
+	for (unsigned int level = BASE_XLAT_LEVEL; level <= XLAT_LAST_LEVEL; level++) {
+		uint64_t desc = table[XLAT_TABLE_VA_IDX(va, level)];
+
+		if (is_table_desc(desc, level)) {
+			table = pte_desc_table(desc);
+			continue;
+		}
+		return ((desc & PTE_DESC_TYPE_MASK) != PTE_INVALID_DESC) &&
+		       ((desc & PTE_SW_OWN) != 0U);
+	}
+	return false;
+}
+
+int arch_mem_domain_page_attr_set(struct k_mem_domain *domain, void *virt, size_t size,
+				  k_mem_partition_attr_t attr)
+{
+	struct arm_mmu_ptables *domain_ptables = &domain->arch.ptables;
+	uintptr_t va = (uintptr_t)virt;
+	const uintptr_t end = va + size;
+	int ret = 0;
+
+	/*
+	 * private_map() keeps each page's output address: the domain's own frame
+	 * when the page was remapped, which keeps its own mark.
+	 */
+	for (; (va < end) && (ret == 0); va += CONFIG_MMU_PAGE_SIZE) {
+		uint32_t own = table_page_own(domain_ptables, va) ? MT_OWN : 0U;
+
+		ret = private_map(domain_ptables, "page attr", va, CONFIG_MMU_PAGE_SIZE,
+				  attr.attrs | MT_NORMAL | own);
+	}
+
+	return ret;
+}
+#endif /* CONFIG_MEM_WRITE_FAULT_HOOK */
+
+#ifdef CONFIG_MEM_PAGE_REMAP
+int arch_mem_domain_page_remap(struct k_mem_domain *domain, void *virt, uintptr_t phys,
+			       k_mem_partition_attr_t attr)
+{
+	struct arm_mmu_ptables *domain_ptables = &domain->arch.ptables;
+	uintptr_t va = (uintptr_t)virt;
+	int ret;
+
+	if (((va | phys) % CONFIG_MMU_PAGE_SIZE) != 0U) {
+		return -EINVAL;
+	}
+
+	/* a private leaf table, then the new descriptor over the old one; one page flushed */
+	ret = privatize_page_range(domain_ptables, &kernel_ptables, va, CONFIG_MMU_PAGE_SIZE,
+				   "page remap");
+	if (ret == 0) {
+		ret = add_map(domain_ptables, "page remap", phys, va, CONFIG_MMU_PAGE_SIZE,
+			      attr.attrs | MT_NORMAL | MT_NG | MT_OWN);
+		invalidate_tlb_page(va);
+	}
+
+	return ret;
+}
+#endif /* CONFIG_MEM_PAGE_REMAP */
 
 static int map_thread_stack(struct k_thread *thread,
 			    struct arm_mmu_ptables *ptables)
@@ -1841,35 +1998,6 @@ void z_arm64_swap_mem_domains(struct k_thread *incoming)
 #endif /* CONFIG_USERSPACE */
 
 #ifdef CONFIG_DEMAND_PAGING
-/*
- * The TLBI VAE1 address field is VA[55:12] regardless of the
- * translation granule (ARM ARM), so the operand is always
- * virt >> TLBI_VA_SHIFT, not virt >> PAGE_SIZE_SHIFT.
- */
-#define TLBI_VA_SHIFT 12
-
-/*
- * Invalidate one virtual address from the TLB across every ASID (TLBI
- * VAAE1{IS}). Domain page tables are allocated ASIDs from 1 up and
- * their entries are non-global, so a single-ASID VAE1 would leave
- * stale translations behind in domains that already touched the page.
- */
-static inline void invalidate_tlb_page(uintptr_t virt)
-{
-#ifdef CONFIG_SMP
-	/* Use IS variant to broadcast to all CPUs in Inner Shareable domain */
-	__asm__ volatile("dsb ishst; tlbi vaae1is, %0; dsb ish; isb"
-			 :
-			 : "r"(virt >> TLBI_VA_SHIFT)
-			 : "memory");
-#else
-	__asm__ volatile("dsb ishst; tlbi vaae1, %0; dsb ish; isb"
-			 :
-			 : "r"(virt >> TLBI_VA_SHIFT)
-			 : "memory");
-#endif
-}
-
 static uint64_t *get_pte_location(struct arm_mmu_ptables *ptables,
 				  uintptr_t virt)
 {

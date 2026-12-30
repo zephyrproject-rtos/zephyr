@@ -44,6 +44,44 @@ where
 
 
 
+tmpfs
+*****
+
+:kconfig:option:`CONFIG_FILE_SYSTEM_TMPFS` provides ``FS_TMPFS``, a file system
+that lives entirely in pages mapped on demand: its nodes, the contents of its
+files and its own bookkeeping come from :c:func:`k_mem_map` on targets with an
+MMU and from page-aligned heap blocks elsewhere, one
+:kconfig:option:`CONFIG_TMPFS_PAGE_SIZE` at a time. No device is involved: a
+mount starts empty and unmounting releases every page. Files and directories
+are supported; a page is only allocated for a part of a file that has been
+written, so a sparse file costs what it holds. A mount needs nothing
+but a mount point:
+
+.. code-block:: c
+
+	static struct fs_mount_t tmp = {
+		.type = FS_TMPFS,
+		.mnt_point = "/tmp",
+	};
+
+Such a mount may hold :kconfig:option:`CONFIG_TMPFS_DEFAULT_SIZE_PERCENT` percent
+of the memory its pages come from, its nodes included: by default half of the page
+frames free when it is mounted, or all of the system heap without an MMU. A
+``struct fs_tmpfs`` as the mount's ``fs_data`` gives it a size of its own; each
+mount has its own bound, reported by :c:func:`fs_statvfs`:
+
+.. code-block:: c
+
+	static struct fs_tmpfs run_opts = {
+		.size = 256 * 1024,
+	};
+
+	static struct fs_mount_t run = {
+		.type = FS_TMPFS,
+		.mnt_point = "/run",
+		.fs_data = &run_opts,
+	};
+
 Samples
 *******
 

@@ -14,10 +14,13 @@
 #ifndef ZEPHYR_INCLUDE_FS_FS_H_
 #define ZEPHYR_INCLUDE_FS_FS_H_
 
+#include <errno.h>
 #include <sys/types.h>
+#include <time.h>
 
 #include <zephyr/sys/dlist.h>
 #include <zephyr/fs/fs_interface.h>
+#include <zephyr/toolchain.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -75,6 +78,9 @@ enum {
 
 	/** Identifier for in-tree Native Simulator mount file system. */
 	FS_NATIVE_MOUNT,
+
+	/** Identifier for in-tree tmpfs, a file system in anonymously mapped pages. */
+	FS_TMPFS,
 
 	/** Base identifier for external file systems. */
 	FS_TYPE_EXTERNAL_BASE,
@@ -138,6 +144,21 @@ struct fs_dirent {
 	char name[MAX_FILE_NAME + 1];
 	/** Size of file (0 if directory). */
 	size_t size;
+#if defined(CONFIG_FS_DIRENT_EXT) || defined(__DOXYGEN__)
+	/**
+	 * Time of last access, zero when the file system does not record it.
+	 *
+	 * @kconfig_dep{CONFIG_FS_DIRENT_EXT}
+	 */
+	struct timespec atime;
+	/**
+	 * Time of last modification, zero when the file system does not
+	 * record it.
+	 *
+	 * @kconfig_dep{CONFIG_FS_DIRENT_EXT}
+	 */
+	struct timespec mtime;
+#endif
 };
 
 /**
@@ -215,6 +236,18 @@ struct fs_attr {
 /** Seek from the end of file */
 #define FS_SEEK_END	2
 #endif
+/**
+ * @}
+ */
+
+/**
+ * @name fs_utime() nanoseconds markers
+ * @{
+ */
+/** Set the timestamp to the current time */
+#define FS_UTIME_NOW  -1
+/** Leave the timestamp unchanged */
+#define FS_UTIME_OMIT -2
 /**
  * @}
  */
@@ -491,6 +524,40 @@ off_t fs_tell(struct fs_file_t *zfp);
  */
 int fs_truncate(struct fs_file_t *zfp, off_t length);
 
+#if defined(CONFIG_FILE_SYSTEM_PAGE_LENDING) || defined(__DOXYGEN__)
+/**
+ * @brief The file system's own page that holds a byte of an open file
+ *
+ * For a cache of mapped files to map in place. The page stays the file's
+ * while the file is open and at least @p off + 1 bytes long.
+ *
+ * @kconfig_dep{CONFIG_FILE_SYSTEM_PAGE_LENDING}
+ *
+ * @param zfp Pointer to the file object
+ * @param off Offset in the file, a multiple of the MMU page size
+ * @param create Allocate a page of zeros where the file has a hole
+ * @param page The page's address
+ *
+ * @retval 0 on success;
+ * @retval -EBADF when invoked on zfp that represents unopened/closed file;
+ * @retval -ENOENT when the file has a hole at @p off and @p create is false;
+ * @retval -ENXIO when @p off is at or past the end of the file;
+ * @retval -ENOTSUP when the file system keeps no pages of its own;
+ * @retval <0 an other negative errno code on error.
+ */
+int fs_page(struct fs_file_t *zfp, off_t off, bool create, void **page);
+#else
+static inline int fs_page(struct fs_file_t *zfp, off_t off, bool create, void **page)
+{
+	ARG_UNUSED(zfp);
+	ARG_UNUSED(off);
+	ARG_UNUSED(create);
+	ARG_UNUSED(page);
+
+	return -ENOTSUP;
+}
+#endif /* CONFIG_FILE_SYSTEM_PAGE_LENDING */
+
 /**
  * @brief Flush cached write data buffers of an open file
  *
@@ -561,6 +628,20 @@ int fs_opendir(struct fs_dir_t *zdp, const char *path);
  * @retval <0 a negative errno code on error.
  */
 int fs_readdir(struct fs_dir_t *zdp, struct fs_dirent *entry);
+
+/**
+ * @brief Directory rewind
+ *
+ * Resets an open directory so that the next fs_readdir() returns the first
+ * directory entry again.
+ *
+ * @param zdp Pointer to the directory object
+ *
+ * @retval 0 on success;
+ * @retval -ENOTSUP when not implemented by underlying file system driver;
+ * @retval <0 a negative errno code on error.
+ */
+int fs_rewinddir(struct fs_dir_t *zdp);
 
 /**
  * @brief Directory close
@@ -706,6 +787,41 @@ int fs_statvfs(const char *path, struct fs_statvfs *stat);
  * @retval <0 another negative errno code on error.
  */
 int fs_normalize_path(const char *path, char *buf, size_t len);
+
+/**
+ * @brief Get the mount flags of the file system containing a path
+ *
+ * @param path Path to the file or directory
+ * @param flags Destination for the mount's FS_MOUNT_FLAG_* bits
+ *
+ * @retval 0 on success;
+ * @retval -EINVAL when a bad file name is given;
+ * @retval -ENOENT when no mount point contains @p path.
+ */
+int fs_mount_flags(const char *path, uint8_t *flags);
+
+/**
+ * @brief Set file or directory timestamps
+ *
+ * Sets the access and modification times of the file or directory named by
+ * @p path. A timestamp whose nanoseconds are @ref FS_UTIME_NOW is set to the
+ * current time as reported by @ref SYS_CLOCK_REALTIME, and one whose
+ * nanoseconds are @ref FS_UTIME_OMIT is left as it is: the file system skips it
+ * under its own lock, so a concurrent update of that timestamp is not undone.
+ *
+ * @param path Path to the file or directory
+ * @param times Access time in <tt>times[0]</tt> and modification time in
+ * <tt>times[1]</tt>, or NULL to set both to the current time.
+ *
+ * @retval 0 on success;
+ * @retval -EINVAL when a bad file name or a nanoseconds value that is neither
+ * a marker nor below one second is given;
+ * @retval -ENOENT when no such file or directory is found;
+ * @retval -EROFS when the file system is read-only;
+ * @retval -ENOTSUP when not implemented by underlying file system driver;
+ * @retval <0 a negative errno code on error.
+ */
+int fs_utime(const char *path, const struct timespec times[2]);
 
 /**
  * @brief Create fresh file system

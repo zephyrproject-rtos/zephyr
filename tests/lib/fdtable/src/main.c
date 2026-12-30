@@ -1,6 +1,5 @@
 /*
- * Copyright (c) 2019 Intel Corporation
- *
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -132,6 +131,89 @@ ZTEST(fdtable, test_zvfs_free_fd)
 	int *obj = zvfs_get_fd_obj_and_vtable(fd, &vtable, NULL);
 
 	zassert_equal_ptr(obj, NULL, "obj is not NULL after freeing");
+}
+
+static int dup2_obj_old;
+static int dup2_obj_new;
+static int dup2_close_calls;
+
+static int dup2_close_fail(void *obj)
+{
+	ARG_UNUSED(obj);
+
+	dup2_close_calls++;
+	errno = EIO;
+	return -1;
+}
+
+static const struct fd_op_vtable dup2_failing_close_vtable = {
+	.close = dup2_close_fail,
+};
+
+/* newfd refers to what oldfd does */
+static void zvfs_dup2_expect_shared(int newfd)
+{
+	const struct fd_op_vtable *vtable = NULL;
+
+	zassert_equal_ptr(zvfs_get_fd_obj_and_vtable(newfd, &vtable, NULL), &dup2_obj_old);
+	zassert_equal_ptr(vtable, &fd_vtable);
+}
+
+static void zvfs_dup2_unused(int oldfd)
+{
+	int newfd = zvfs_reserve_fd();
+
+	zassert_true(newfd >= 0);
+	zvfs_free_fd(newfd);
+
+	zassert_equal(zvfs_dup2(oldfd, newfd), newfd);
+	zvfs_dup2_expect_shared(newfd);
+	zvfs_free_fd(newfd);
+}
+
+/* the close of the descriptor dup2() replaces fails, and released it all the same */
+static void zvfs_dup2_close_fails(int oldfd)
+{
+	int newfd = zvfs_alloc_fd(&dup2_obj_new, &dup2_failing_close_vtable);
+
+	zassert_true(newfd >= 0);
+	dup2_close_calls = 0;
+
+	zassert_equal(zvfs_dup2(oldfd, newfd), newfd);
+	zassert_equal(dup2_close_calls, 1);
+	zvfs_dup2_expect_shared(newfd);
+	zvfs_free_fd(newfd);
+}
+
+static void zvfs_dup2_bad_descriptors(int oldfd)
+{
+	int fd = zvfs_reserve_fd();
+
+	zassert_true(fd >= 0);
+	zvfs_free_fd(fd);
+
+	errno = 0;
+	zassert_equal(zvfs_dup2(fd, oldfd), -1);
+	zassert_equal(errno, EBADF);
+
+	errno = 0;
+	zassert_equal(zvfs_dup2(oldfd, -1), -1);
+	zassert_equal(errno, EBADF);
+
+	zassert_equal(zvfs_dup2(oldfd, oldfd), oldfd);
+}
+
+ZTEST(fdtable, test_zvfs_dup2)
+{
+	int oldfd = zvfs_alloc_fd(&dup2_obj_old, &fd_vtable);
+
+	zassert_true(oldfd >= 0);
+
+	zvfs_dup2_unused(oldfd);
+	zvfs_dup2_close_fails(oldfd);
+	zvfs_dup2_bad_descriptors(oldfd);
+
+	zvfs_free_fd(oldfd);
 }
 
 static void test_cb(void *p1, void *p2, void *p3)

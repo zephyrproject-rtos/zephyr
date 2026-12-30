@@ -1,0 +1,156 @@
+common:
+  ignore_faults: true
+  tags:
+    - zvfs
+    - fatfs
+  modules:
+    - fatfs
+  min_ram: 128
+  platform_key:
+    - arch
+    - simulation
+tests:
+  libraries.zvfs_mmap: {}
+  libraries.zvfs_mmap.userspace:
+    filter: CONFIG_ARCH_HAS_USERSPACE
+    tags: userspace
+    platform_exclude:
+      # 8-region MPU: one domain slot is left for mappings, the suite holds several at once
+      - mps2/an385
+    extra_configs:
+      - CONFIG_TEST_USERSPACE=y
+      - CONFIG_USERSPACE=y
+  libraries.zvfs_mmap.signal:
+    filter: CONFIG_ARCH_HAS_SIGNAL_FAULT
+    tags: userspace
+    platform_exclude:
+      # 8-region MPU: one domain slot is left for mappings, the suite holds several at once
+      - mps2/an385
+    extra_configs:
+      - CONFIG_TEST_USERSPACE=y
+      - CONFIG_USERSPACE=y
+      - CONFIG_SIGNAL=y
+      - CONFIG_SIGNAL_ACTION_DB_SIZE=2
+  libraries.zvfs_mmap.demand_paging:
+    # locking tells resident pages from evictable ones only here
+    platform_allow:
+      - qemu_x86
+    extra_configs:
+      - CONFIG_TEST_USERSPACE=y
+      - CONFIG_USERSPACE=y
+      - CONFIG_DEMAND_PAGING=y
+      - CONFIG_BACKING_STORE_RAM=y
+      - CONFIG_BACKING_STORE_RAM_PAGES=24
+  libraries.zvfs_mmap.process:
+    extra_configs:
+      - CONFIG_PROCESS=y
+      - CONFIG_SYS_PROCESS=y
+      - CONFIG_ZVFS_RLIMIT_AS=y
+  libraries.zvfs_mmap.process.userspace:
+    filter: CONFIG_ARCH_HAS_USERSPACE
+    tags: userspace
+    platform_exclude:
+      - mps2/an385
+    extra_configs:
+      - CONFIG_TEST_USERSPACE=y
+      - CONFIG_USERSPACE=y
+      - CONFIG_PROCESS=y
+      - CONFIG_SYS_PROCESS=y
+      - CONFIG_ZVFS_RLIMIT_AS=y
+      - CONFIG_MAX_THREAD_BYTES=3
+  libraries.zvfs_mmap.process.vm:
+    # the fork test: a child with a copy of the address space
+    filter: CONFIG_ARCH_HAS_PROCESS_VM
+    tags: userspace
+    platform_allow:
+      - qemu_x86_64
+      - qemu_cortex_a53
+      - qemu_riscv64
+    extra_configs:
+      - CONFIG_TEST_USERSPACE=y
+      - CONFIG_USERSPACE=y
+      - CONFIG_PROCESS=y
+      - CONFIG_SYS_PROCESS=y
+      - CONFIG_PROCESS_VM=y
+      - CONFIG_CURRENT_THREAD_USE_TLS=n
+      - CONFIG_MAX_THREAD_BYTES=3
+      # the forked child's leader and stack come from the pools
+      - CONFIG_SYS_THREAD_THREAD_MIN=2
+      - CONFIG_SYS_THREAD_STACK_MIN=2
+      # the copied writable memory of the test process
+      - CONFIG_HEAP_MEM_POOL_SIZE=131072
+      # PROCESS_VM needs the kernel on the process's page tables
+      - platform:qemu_x86_64/atom:CONFIG_X86_KPTI=n
+  libraries.zvfs_mmap.page_cache:
+    # file mappings share the file's pages; the kernel places mappings for a process
+    filter: CONFIG_ARCH_HAS_MEM_PAGE_REMAP
+    platform_allow:
+      - qemu_x86_64
+      - qemu_cortex_a53
+      - qemu_riscv64
+    extra_configs:
+      - CONFIG_ZVFS_PAGE_CACHE=y
+      - CONFIG_FILE_SYSTEM_TMPFS=y
+      - CONFIG_PROCESS=y
+      - CONFIG_SYS_PROCESS=y
+      - CONFIG_ZVFS_MMAP_PLACED=y
+      - CONFIG_ZVFS_MMAP_FIXED=y
+      - platform:qemu_x86_64/atom:CONFIG_X86_KPTI=n
+  libraries.zvfs_mmap.page_cache.retain:
+    # a file's pages outlive its last mapping, until the file changes or goes
+    filter: CONFIG_ARCH_HAS_MEM_PAGE_REMAP
+    platform_allow:
+      - qemu_x86_64
+      - qemu_cortex_a53
+      - qemu_riscv64
+    extra_configs:
+      - CONFIG_ZVFS_PAGE_CACHE=y
+      - CONFIG_FILE_SYSTEM_TMPFS=y
+      - CONFIG_ZVFS_PAGE_CACHE_RETAIN=y
+      - platform:qemu_x86_64/atom:CONFIG_X86_KPTI=n
+  libraries.zvfs_mmap.page_cache.userspace:
+    filter: CONFIG_ARCH_HAS_MEM_PAGE_REMAP and CONFIG_ARCH_HAS_SIGNAL_FAULT
+    tags: userspace
+    platform_allow:
+      - qemu_x86_64
+      - qemu_cortex_a53
+      - qemu_riscv64
+    extra_configs:
+      - CONFIG_ZVFS_PAGE_CACHE=y
+      - CONFIG_FILE_SYSTEM_TMPFS=y
+      - CONFIG_PROCESS=y
+      - CONFIG_SYS_PROCESS=y
+      - CONFIG_ZVFS_MMAP_PLACED=y
+      - CONFIG_ZVFS_MMAP_FIXED=y
+      - CONFIG_TEST_USERSPACE=y
+      - CONFIG_USERSPACE=y
+      - CONFIG_SIGNAL=y
+      - CONFIG_SIGNAL_ACTION_DB_SIZE=2
+      - platform:qemu_x86_64/atom:CONFIG_X86_KPTI=n
+  libraries.zvfs_mmap.page_cache.process.vm:
+    # the fork test: the pages of private mappings are shared until written; placed
+    # mappings on the one page-remap configuration of RISC-V
+    filter: CONFIG_ARCH_HAS_PROCESS_VM and CONFIG_ARCH_HAS_MEM_PAGE_REMAP
+    tags: userspace
+    platform_allow:
+      - qemu_x86_64
+      - qemu_cortex_a53
+      - qemu_riscv64
+    extra_configs:
+      - CONFIG_ZVFS_PAGE_CACHE=y
+      - CONFIG_FILE_SYSTEM_TMPFS=y
+      - CONFIG_ZVFS_MMAP_PLACED=y
+      - CONFIG_ZVFS_MMAP_FIXED=y
+      - CONFIG_TEST_USERSPACE=y
+      - CONFIG_USERSPACE=y
+      - CONFIG_PROCESS=y
+      - CONFIG_SYS_PROCESS=y
+      - CONFIG_PROCESS_VM=y
+      - CONFIG_CURRENT_THREAD_USE_TLS=n
+      - CONFIG_MAX_THREAD_BYTES=3
+      - CONFIG_SYS_THREAD_THREAD_MIN=2
+      - CONFIG_SYS_THREAD_STACK_MIN=2
+      - CONFIG_HEAP_MEM_POOL_SIZE=131072
+      - platform:qemu_x86_64/atom:CONFIG_X86_KPTI=n
+      # the kernel view of the test's own domain and the private leaf tables of its copies
+      - platform:qemu_riscv64/qemu_virt_riscv64:CONFIG_MAX_XLAT_TABLES=48

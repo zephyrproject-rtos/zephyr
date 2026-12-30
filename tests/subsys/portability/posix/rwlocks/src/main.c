@@ -12,7 +12,7 @@
 #include <zephyr/ztest.h>
 
 #define N_THR 3
-BUILD_ASSERT(N_THR <= CONFIG_DYNAMIC_THREAD_POOL_SIZE, "Insufficient number of dynamic threads");
+BUILD_ASSERT(N_THR <= CONFIG_SYS_THREAD_STACK_MIN, "Insufficient number of dynamic threads");
 
 LOG_MODULE_REGISTER(posix_rwlock_test);
 

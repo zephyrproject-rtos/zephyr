@@ -20,3 +20,8 @@ zephyr_library_sources_ifdef(CONFIG_IRQ_OFFLOAD		intel64/irq_offload.c)
 zephyr_library_sources_ifdef(CONFIG_USERSPACE	intel64/userspace.S)
 zephyr_library_sources_ifdef(CONFIG_THREAD_LOCAL_STORAGE	intel64/tls.c)
 zephyr_library_sources_ifdef(CONFIG_DEBUG_COREDUMP	intel64/coredump.c)
+
+if(CONFIG_SYSCALL_RETURN_HOOK AND CONFIG_USERSPACE)
+  zephyr_library_sources(intel64/signal.c)
+endif()
+zephyr_library_sources_ifdef(CONFIG_ARCH_HAS_STACK_JUMP intel64/stack_jump.S)

@@ -13,6 +13,8 @@
 #ifndef ZEPHYR_INCLUDE_FS_FS_SYS_H_
 #define ZEPHYR_INCLUDE_FS_FS_SYS_H_
 
+#include <time.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -126,6 +128,14 @@ struct fs_file_system_t {
 	 * @return 0 on success, negative errno code on fail.
 	 */
 	int (*closedir)(struct fs_dir_t *dirp);
+	/**
+	 * Resets an open directory to its first entry. Optional; when NULL,
+	 * fs_rewinddir() reports -ENOTSUP.
+	 *
+	 * @param dirp Directory to rewind.
+	 * @return 0 on success, negative errno code on fail.
+	 */
+	int (*rewinddir)(struct fs_dir_t *dirp);
 	/** @} */
 
 	/**
@@ -203,6 +213,32 @@ struct fs_file_system_t {
 	 * @return 0 on success, negative errno code on fail.
 	 */
 	int (*getattr)(struct fs_mount_t *mountp, const char *path, struct fs_attr *attr);
+#endif
+	/**
+	 * Sets file or directory access and modification times. Optional;
+	 * when NULL, fs_utime() reports -ENOTSUP.
+	 *
+	 * @param mountp Mount point.
+	 * @param name Path to the file or directory.
+	 * @param times Access time in times[0], modification time in times[1];
+	 *              a timestamp whose nanoseconds are FS_UTIME_OMIT is left
+	 *              unchanged.
+	 * @return 0 on success, negative errno code on fail.
+	 */
+	int (*utime)(struct fs_mount_t *mountp, const char *name,
+					const struct timespec times[2]);
+#if defined(CONFIG_FILE_SYSTEM_PAGE_LENDING) || defined(__DOXYGEN__)
+	/**
+	 * The file system's own page that holds a byte of an open file.
+	 *
+	 * @param filp File object.
+	 * @param off Offset in the file, a multiple of the MMU page size.
+	 * @param create Allocate a page of zeros where the file has a hole.
+	 * @param page The page's address, the file's while it is open and at
+	 *        least @p off + 1 bytes long.
+	 * @return 0 on success, negative errno code on fail.
+	 */
+	int (*page)(struct fs_file_t *filp, off_t off, bool create, void **page);
 #endif
 #if defined(CONFIG_FILE_SYSTEM_GC) || defined(__DOXYGEN__)
 	/**
