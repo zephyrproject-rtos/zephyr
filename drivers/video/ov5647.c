@@ -39,11 +39,10 @@ LOG_MODULE_REGISTER(video_ov5647, CONFIG_VIDEO_LOG_LEVEL);
 #define OV5647_VBLANK_MIN		24
 
 /*
- * The PLL is left in its power-on configuration, where the pixel rate is a fixed multiple of
- * XVCLK. Datasheet table 2-1 gives 15 fps at full resolution, which with the power-on HTS and VTS
- * is the 80 MHz that this ratio yields from the nominal 24 MHz input clock.
+ * Bits per second over both data lanes. The PLL divides XVCLK by 3 (0x3037) and multiplies it by
+ * 105 (0x3036), both at power-on. Each lane then runs at half of that (OV5647_SYS_CLK_DIV_2).
  */
-#define OV5647_PIXEL_RATE(clk)		((clk) * 10 / 3)
+#define OV5647_PLL_CLK(clk)		((clk) / 3 * 105)
 #define OV5647_INPUT_CLK_MIN		MHZ(6)
 #define OV5647_INPUT_CLK_MAX		MHZ(27)
 
@@ -64,6 +63,10 @@ LOG_MODULE_REGISTER(video_ov5647, CONFIG_VIDEO_LOG_LEVEL);
 #define OV5647_MIPI_EN			BIT(2)
 #define OV5647_SC_PLL_CTRL0		OV5647_REG8(0x3034)
 #define OV5647_MIPI_BIT_MODE		GENMASK(3, 0)
+#define OV5647_SC_PLL_CTRL1		OV5647_REG8(0x3035)
+#define OV5647_SYS_CLK_DIV_2		0x21
+#define OV5647_SRB_CTRL			OV5647_REG8(0x3106)
+#define OV5647_SCLK_DIV_2		0xf5
 #define OV5647_EXPOSURE			OV5647_REG24(0x3500)
 #define OV5647_EXPOSURE_MAX		GENMASK(19, 0)
 #define OV5647_EXPOSURE_DEFAULT		0x20
@@ -102,7 +105,7 @@ struct ov5647_config {
 #if DT_ANY_INST_HAS_PROP_STATUS_OKAY(pwdn_gpios)
 	struct gpio_dt_spec pwdn_gpio;
 #endif
-	uint32_t pixel_rate;
+	uint32_t pll_clk;
 };
 
 struct ov5647_ctrls {
@@ -126,6 +129,9 @@ struct ov5647_data {
 
 static const struct video_reg ov5647_init_regs[] = {
 	{OV5647_SC_MIPI_PHY, OV5647_MIPI_PAD_ENABLE},
+	/* The two data lanes send nothing with the power-on dividers. */
+	{OV5647_SC_PLL_CTRL1, OV5647_SYS_CLK_DIV_2},
+	{OV5647_SRB_CTRL, OV5647_SCLK_DIV_2},
 	/* Drive the frame length from TIMING_VTS instead of letting the AEC stretch it */
 	{OV5647_MANUAL_CTRL, OV5647_MANUAL_CTRL_VTS},
 	{OV5647_VTS_DIFF, 0},
@@ -154,11 +160,17 @@ static const struct video_format_cap ov5647_fmts[] = {
 /* Frame rates from datasheet table 2-1, plus a slower one usable at any resolution */
 static const uint32_t ov5647_framerates[] = {10, 15, 30, 45, 60, 90, 120};
 
-static uint32_t ov5647_frmrate_to_vts(const struct device *dev, uint32_t frmrate)
+static uint32_t ov5647_pixel_rate(const struct device *dev, uint32_t pixelformat)
 {
 	const struct ov5647_config *cfg = dev->config;
 
-	return cfg->pixel_rate / (OV5647_HTS * frmrate);
+	return cfg->pll_clk / video_bits_per_pixel(pixelformat);
+}
+
+static uint32_t ov5647_frmrate_to_vts(const struct device *dev, uint32_t pixelformat,
+				      uint32_t frmrate)
+{
+	return ov5647_pixel_rate(dev, pixelformat) / (OV5647_HTS * frmrate);
 }
 
 static int ov5647_set_window(const struct device *dev, uint32_t width, uint32_t height)
@@ -185,7 +197,7 @@ static int ov5647_enum_frmival(const struct device *dev, struct video_frmival_en
 	}
 
 	/* A frame rate is only reachable if its frame length still covers the read-out */
-	if (ov5647_frmrate_to_vts(dev, ov5647_framerates[fie->index]) <
+	if (ov5647_frmrate_to_vts(dev, fie->format->pixelformat, ov5647_framerates[fie->index]) <
 	    fie->format->height + OV5647_VBLANK_MIN) {
 		return -EINVAL;
 	}
@@ -214,7 +226,8 @@ static int ov5647_set_frmival(const struct device *dev, struct video_frmival *fr
 	}
 
 	ret = video_write_cci_reg(&cfg->i2c, OV5647_TIMING_VTS_REG,
-				  ov5647_frmrate_to_vts(dev, ov5647_framerates[fie.index]));
+				  ov5647_frmrate_to_vts(dev, data->fmt.pixelformat,
+							ov5647_framerates[fie.index]));
 	if (ret < 0) {
 		return ret;
 	}
@@ -276,6 +289,7 @@ static int ov5647_set_fmt(const struct device *dev, struct video_format *fmt)
 	}
 
 	data->fmt = *fmt;
+	data->ctrls.pixel_rate.val64 = ov5647_pixel_rate(dev, fmt->pixelformat);
 
 	/* The reachable frame rates depend on the height that was just programmed */
 	return ov5647_set_frmival(dev, &frmival);
@@ -452,7 +466,6 @@ static const char *const ov5647_test_pattern_menu[] = {
 
 static int ov5647_init_ctrls(const struct device *dev)
 {
-	const struct ov5647_config *cfg = dev->config;
 	struct ov5647_data *data = dev->data;
 	struct ov5647_ctrls *ctrls = &data->ctrls;
 	/* Registration order: the gain auto-cluster needs auto_gain and gain next to each other */
@@ -477,9 +490,9 @@ static int ov5647_init_ctrls(const struct device *dev)
 						  .menu = ov5647_test_pattern_menu};
 	ctrls->pixel_rate = (struct video_ctrl){
 		.id = VIDEO_CID_PIXEL_RATE,
-		.range = {.min64 = cfg->pixel_rate,
-			  .max64 = cfg->pixel_rate,
-			  .def64 = cfg->pixel_rate},
+		.range = {.min64 = ov5647_pixel_rate(dev, VIDEO_PIX_FMT_SBGGR10P),
+			  .max64 = ov5647_pixel_rate(dev, VIDEO_PIX_FMT_SBGGR8),
+			  .def64 = ov5647_pixel_rate(dev, data->fmt.pixelformat)},
 	};
 
 	for (size_t i = 0; i < ARRAY_SIZE(all); i++) {
@@ -594,7 +607,7 @@ static int ov5647_init(const struct device *dev)
 	static const struct ov5647_config ov5647_cfg_##n = {                                       \
 		.i2c = I2C_DT_SPEC_INST_GET(n),                                                    \
 		OV5647_GET_PWDN_GPIO(n)                                                            \
-		.pixel_rate = OV5647_PIXEL_RATE(OV5647_INPUT_CLK(n)),                              \
+		.pll_clk = OV5647_PLL_CLK(OV5647_INPUT_CLK(n)),                                    \
 	};                                                                                         \
                                                                                                    \
 	DEVICE_DT_INST_DEFINE(n, ov5647_init, NULL, &ov5647_data_##n, &ov5647_cfg_##n,             \
