@@ -777,6 +777,8 @@ static int encode_frame(struct stm32_venc_data *data)
 	data->frame_nb++;
 
 out:
+	/* The coded frame keeps the capture time of the frame it was coded from */
+	output->timestamp = input->timestamp;
 	k_fifo_put(&data->in_fifo_out, input);
 	k_fifo_put(&data->out_fifo_out, output);
 
