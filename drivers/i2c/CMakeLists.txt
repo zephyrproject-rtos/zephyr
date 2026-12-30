@@ -67,6 +67,7 @@ zephyr_library_sources_ifdef(CONFIG_I2C_MCUX i2c_mcux.c)
 zephyr_library_sources_ifdef(CONFIG_I2C_MCUX_FLEXCOMM i2c_mcux_flexcomm.c)
 zephyr_library_sources_ifdef(CONFIG_I2C_MSPM0 i2c_mspm0.c)
 zephyr_library_sources_ifdef(CONFIG_I2C_NIOS2 i2c_nios2.c)
+zephyr_library_sources_ifdef(CONFIG_I2C_NPCM i2c_npcm.c)
 
 zephyr_library_sources_ifdef(CONFIG_I2C_NPCX_DMA_DRIVEN
   i2c_npcx_controller.c

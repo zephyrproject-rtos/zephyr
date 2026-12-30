@@ -1,0 +1,54 @@
+# Copyright (c) 2024 Nuvoton Technology Corporation.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Nuvoton NPCM SMBus/I2C module.
+
+  The module works as a controller and as a target with up to 10 addresses. Some
+  modules can be routed to one of two pin pairs, pinctrl-0 selects the pair.
+
+compatible: "nuvoton,npcm-i2c"
+
+include: [i2c-controller.yaml, pinctrl-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  clocks:
+    required: true
+
+  clock-frequency:
+    required: true
+
+  pinctrl-0:
+    required: true
+
+  pinctrl-names:
+    required: true
+
+  scl-low-timeout-ms:
+    type: int
+    min: 1
+    max: 255
+    description: |
+      Longest cumulative time SCL may be held low within one transaction, in
+      milliseconds (SMBus tTIMEOUT is 25 to 35 ms). A hardware detector of the
+      module measures it, in the controller and in the target role. When the
+      limit is exceeded the driver resets the module, which releases a bus
+      that this module holds and drops the transaction. The detector is not
+      used when the property is absent.
+
+  transaction-timeout-ms:
+    type: int
+    min: 1
+    max: 255
+    description: |
+      Longest time from START to STOP, in milliseconds. A hardware detector of
+      the module measures it, in the controller and in the target role. When
+      the limit is exceeded the driver resets the module, which releases a bus
+      that this module holds and drops the transaction. The detector is not
+      used when the property is absent.
