@@ -207,14 +207,14 @@ class Platform:
           # MWDT compiler / linker options in corresponding SoC file in Zephyr, so these targets
           # can't be built with ARC MWDT toolchain ("arcmwdt" option) by Zephyr build system Instead
           # for 'arc' we rely on 'toolchain' option in board yaml configuration.
-          "arm": ["zephyr", "gnuarmemb", "armclang", "llvm"],
+          "arm": ["zephyr", "gnuarmemb", "armclang"],
           "arm64": ["zephyr", "cross-compile"],
           "mips": ["zephyr"],
           "openrisc": ["zephyr"],
           "riscv": ["zephyr", "cross-compile"],
-          "posix": ["host", "llvm"],
+          "posix": ["host"],
           "sparc": ["zephyr"],
-          "x86": ["zephyr", "llvm"],
+          "x86": ["zephyr"],
           # Xtensa is not listed on purpose, since there is no single toolchain
           # that is supported on all board targets for xtensa.
         }
