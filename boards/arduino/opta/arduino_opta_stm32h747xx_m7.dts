@@ -60,11 +60,6 @@ zephyr_udc0: &usbotg_fs {
 	status = "okay";
 };
 
-&clk_hsi48 {
-	/* HSI48 required for USB */
-	status = "okay";
-};
-
 &pll {
 	div-m = <5>;
 	mul-n = <160>;
