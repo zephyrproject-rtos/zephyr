@@ -122,7 +122,7 @@ static uint8_t modbus_ascii_get_lrc(uint8_t *src, size_t length)
 
 	while (length-- > 0) {
 		/* Add the data byte to LRC, increment data pointer. */
-		if (hex2bin(pblock, 2, &tmp, sizeof(tmp)) != sizeof(tmp)) {
+		if (hex2bin((const char *)pblock, 2, &tmp, sizeof(tmp)) != sizeof(tmp)) {
 			return 0;
 		}
 
@@ -140,7 +140,7 @@ static uint8_t modbus_ascii_get_lrc(uint8_t *src, size_t length)
 static int modbus_ascii_rx_adu(struct modbus_context *ctx)
 {
 	struct modbus_serial_config *cfg = ctx->cfg;
-	uint8_t *pmsg;
+	const char *pmsg;
 	uint8_t *prx_data;
 	uint16_t rx_size;
 	uint8_t frame_lrc;
@@ -169,7 +169,7 @@ static int modbus_ascii_rx_adu(struct modbus_context *ctx)
 	/* Take away for the ':', CR, and LF */
 	rx_size -= 3;
 	/* Point past the ':' to the address. */
-	pmsg = &cfg->uart_buf[1];
+	pmsg = (const char *)&cfg->uart_buf[1];
 
 	hex2bin(pmsg, 2, &ctx->rx_adu.unit_id, 1);
 	pmsg += 2;
@@ -215,9 +215,9 @@ static uint8_t *modbus_ascii_bin2hex(uint8_t value, uint8_t *pbuf)
 	uint8_t u_nibble = (value >> 4) & 0x0F;
 	uint8_t l_nibble = value & 0x0F;
 
-	hex2char(u_nibble, pbuf);
+	hex2char(u_nibble, (char *)pbuf);
 	pbuf++;
-	hex2char(l_nibble, pbuf);
+	hex2char(l_nibble, (char *)pbuf);
 	pbuf++;
 
 	return pbuf;
