@@ -1,0 +1,11 @@
+# Copyright (c) 2026 Mateusz Wójcik
+# SPDX-License-Identifier: Apache-2.0
+
+config DISPLAY_NV3007
+	bool "NV3007 display driver"
+	default y
+	depends on DT_HAS_NEWVISION_NV3007_ENABLED
+	select MIPI_DBI
+	help
+	  Enable the driver for the NewVision NV3007 LCD controller on a 4-wire
+	  MIPI DBI Type C (SPI) bus.
