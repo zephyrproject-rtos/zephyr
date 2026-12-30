@@ -201,7 +201,7 @@ static const struct dai_nxp_micfil_config dai_nxp_micfil_config_##inst = {	\
 	.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(inst),				\
 };										\
 										\
-DEVICE_DT_INST_DEFINE(inst, &micfil_init, NULL,					\
+DEVICE_DT_INST_DEFINE(inst, micfil_init, NULL,					\
 	      &dai_nxp_micfil_data_##inst, &dai_nxp_micfil_config_##inst,	\
 	      POST_KERNEL, CONFIG_DAI_INIT_PRIORITY,				\
 	      &dai_nxp_micfil_ops);						\

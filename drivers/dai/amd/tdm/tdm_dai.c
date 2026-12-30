@@ -285,7 +285,7 @@ static int acp_tdm_dai_init(const struct device *dev)
 		.rx_props   = &acp_rx_props_##inst,                                         \
 		.acp_params = &acp_params_##inst,                                           \
 	};                                                                                \
-	DEVICE_DT_INST_DEFINE(inst, &acp_tdm_dai_init, NULL, NULL,                       \
+	DEVICE_DT_INST_DEFINE(inst, acp_tdm_dai_init, NULL, NULL,                       \
 			      &acp_tdm_cfg_##inst, POST_KERNEL,                              \
 			      CONFIG_DAI_INIT_PRIORITY, &acp_tdm_dai_driver_ops);
 

@@ -185,7 +185,7 @@ static int amd_dai_acp_sdw_init(const struct device *dev)
 	static struct acp_dai_pdata acp_dai_sdw_pdata_##inst = {                                   \
 		.priv_data = &acp_dai_sdw_config_##inst,                                           \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(inst, &amd_dai_acp_sdw_init, NULL, &acp_dai_sdw_pdata_##inst,        \
+	DEVICE_DT_INST_DEFINE(inst, amd_dai_acp_sdw_init, NULL, &acp_dai_sdw_pdata_##inst,         \
 			      &dai_acp_sdw_config_##inst, POST_KERNEL, CONFIG_DAI_INIT_PRIORITY,   \
 			      &acp_sdwdai_driver_ops)
 DT_INST_FOREACH_STATUS_OKAY(AMD_DAI_ACP_SDW_INIT);
