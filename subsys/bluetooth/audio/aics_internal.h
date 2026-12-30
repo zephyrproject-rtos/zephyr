@@ -112,6 +112,7 @@ struct bt_aics_server {
 	struct bt_aics_state state;
 	struct bt_aics_gain_settings gain_settings;
 	bool initialized;
+	bool cb_pending; /* callback pending */
 	uint8_t type;
 	uint8_t status;
 	struct bt_aics *inst;

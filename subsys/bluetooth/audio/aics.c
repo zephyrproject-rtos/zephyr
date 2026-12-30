@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2020 Bose Corporation
- * Copyright (c) 2020 Nordic Semiconductor ASA
+ * Copyright (c) 2020-2026 Nordic Semiconductor ASA
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -573,6 +573,13 @@ static ssize_t aics_control_write(struct bt_aics *inst, const void *buf, uint16_
 	return len;
 }
 
+static void clear_cb_pending(struct bt_aics *inst)
+{
+	bt_audio_mutex_lock_forever(&aics_mutex);
+	inst->srv.cb_pending = false;
+	bt_audio_mutex_unlock(&aics_mutex);
+}
+
 #if defined(CONFIG_BT_AICS)
 static ssize_t write_aics_control(struct bt_conn *conn, const struct bt_gatt_attr *attr,
 				  const void *buf, uint16_t len, uint16_t offset, uint8_t flags)
@@ -582,27 +589,38 @@ static ssize_t write_aics_control(struct bt_conn *conn, const struct bt_gatt_att
 	bool state_change = false;
 	uint8_t gain_mode = 0U;
 	uint8_t mute = 0U;
+	bool has_callback;
 	int8_t gain = 0;
 	ssize_t ret;
 
-	ARG_UNUSED(conn);
 	ARG_UNUSED(flags);
 
 	bt_audio_mutex_lock_forever(&aics_mutex);
 
+	has_callback = inst->srv.cb != NULL && inst->srv.cb->state != NULL;
+	if (has_callback && inst->srv.cb_pending) {
+		LOG_DBG("Remote write on inst %p rejected for conn %p because callback is pending",
+			inst, conn);
+		bt_audio_mutex_unlock(&aics_mutex);
+
+		return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
+	}
+
 	ret = aics_control_write(inst, buf, len, offset, &state_change);
 
-	if (state_change && inst->srv.cb != NULL && inst->srv.cb->state != NULL) {
+	if (state_change && has_callback) {
 		state_cb = inst->srv.cb->state;
 		gain = inst->srv.state.gain;
 		mute = inst->srv.state.mute;
 		gain_mode = inst->srv.state.gain_mode;
+		inst->srv.cb_pending = true;
 	}
 
 	bt_audio_mutex_unlock(&aics_mutex);
 
 	if (state_cb != NULL) {
 		state_cb(inst, 0, gain, mute, gain_mode);
+		clear_cb_pending(inst);
 	}
 
 	return ret;
@@ -657,6 +675,7 @@ static ssize_t write_description(struct bt_conn *conn,
 	bt_aics_description_cb description_cb = NULL;
 	char description[sizeof(inst->srv.description)];
 	bool state_change = false;
+	bool has_callback;
 	ssize_t ret;
 
 	ARG_UNUSED(conn);
@@ -664,17 +683,28 @@ static ssize_t write_description(struct bt_conn *conn,
 
 	bt_audio_mutex_lock_forever(&aics_mutex);
 
+	has_callback = inst->srv.cb != NULL && inst->srv.cb->description != NULL;
+	if (has_callback && inst->srv.cb_pending) {
+		LOG_DBG("Remote write on inst %p rejected for conn %p because callback is pending",
+			inst, conn);
+		bt_audio_mutex_unlock(&aics_mutex);
+
+		return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
+	}
+
 	ret = aics_description_write(inst, buf, len, offset, &state_change);
 
-	if (state_change && inst->srv.cb != NULL && inst->srv.cb->description != NULL) {
+	if (state_change && has_callback) {
 		description_cb = inst->srv.cb->description;
 		(void)strcpy(description, inst->srv.description);
+		inst->srv.cb_pending = true;
 	}
 
 	bt_audio_mutex_unlock(&aics_mutex);
 
 	if (description_cb != NULL) {
 		description_cb(inst, 0, description);
+		clear_cb_pending(inst);
 	}
 
 	return ret;
@@ -688,25 +718,36 @@ static int aics_local_control_write(struct bt_aics *inst, struct bt_aics_gain_co
 	bool state_change = false;
 	uint8_t gain_mode = 0U;
 	uint8_t mute = 0U;
+	bool has_callback;
 	int8_t gain = 0;
 	ssize_t ret;
 
 	bt_audio_mutex_lock_forever(&aics_mutex);
 
+	has_callback = inst->srv.cb != NULL && inst->srv.cb->state != NULL;
+	if (has_callback && inst->srv.cb_pending) {
+		LOG_DBG("Local write on inst %p rejected because callback is pending", inst);
+		bt_audio_mutex_unlock(&aics_mutex);
+
+		return -EBUSY;
+	}
+
 	cp->cp.counter = inst->srv.state.change_counter;
 	ret = aics_control_write(inst, cp, len, 0U, &state_change);
 
-	if (state_change && inst->srv.cb != NULL && inst->srv.cb->state != NULL) {
+	if (state_change && has_callback) {
 		state_cb = inst->srv.cb->state;
 		gain = inst->srv.state.gain;
 		mute = inst->srv.state.mute;
 		gain_mode = inst->srv.state.gain_mode;
+		inst->srv.cb_pending = true;
 	}
 
 	bt_audio_mutex_unlock(&aics_mutex);
 
 	if (state_cb != NULL) {
 		state_cb(inst, 0, gain, mute, gain_mode);
+		clear_cb_pending(inst);
 	}
 
 	if (ret < 0) {
@@ -912,6 +953,7 @@ struct bt_aics *bt_aics_free_instance_get(void)
 int bt_aics_deactivate(struct bt_aics *inst)
 {
 	bt_aics_status_cb status_cb = NULL;
+	bool has_callback;
 
 	if (!inst) {
 		LOG_DBG("NULL instance");
@@ -924,14 +966,23 @@ int bt_aics_deactivate(struct bt_aics *inst)
 
 	bt_audio_mutex_lock_forever(&aics_mutex);
 
+	has_callback = inst->srv.cb != NULL && inst->srv.cb->status != NULL;
+	if (has_callback && inst->srv.cb_pending) {
+		LOG_DBG("Local write on inst %p rejected because callback is pending", inst);
+		bt_audio_mutex_unlock(&aics_mutex);
+
+		return -EBUSY;
+	}
+
 	if (inst->srv.status == BT_AICS_STATUS_ACTIVE) {
 		inst->srv.status = BT_AICS_STATUS_INACTIVE;
 		LOG_DBG("Instance %p: Status was set to inactive", inst);
 
 		value_changed(inst, AICS_NOTIFY_STATUS);
 
-		if (inst->srv.cb && inst->srv.cb->status) {
+		if (has_callback) {
 			status_cb = inst->srv.cb->status;
+			inst->srv.cb_pending = true;
 		} else {
 			LOG_DBG("Callback not registered for instance %p", inst);
 		}
@@ -941,6 +992,7 @@ int bt_aics_deactivate(struct bt_aics *inst)
 
 	if (status_cb != NULL) {
 		status_cb(inst, 0, false);
+		clear_cb_pending(inst);
 	}
 
 	return 0;
@@ -949,6 +1001,7 @@ int bt_aics_deactivate(struct bt_aics *inst)
 int bt_aics_activate(struct bt_aics *inst)
 {
 	bt_aics_status_cb status_cb = NULL;
+	bool has_callback;
 
 	if (!inst) {
 		LOG_DBG("NULL instance");
@@ -961,14 +1014,23 @@ int bt_aics_activate(struct bt_aics *inst)
 
 	bt_audio_mutex_lock_forever(&aics_mutex);
 
+	has_callback = inst->srv.cb != NULL && inst->srv.cb->status != NULL;
+	if (has_callback && inst->srv.cb_pending) {
+		LOG_DBG("Local write on inst %p rejected because callback is pending", inst);
+		bt_audio_mutex_unlock(&aics_mutex);
+
+		return -EBUSY;
+	}
+
 	if (inst->srv.status == BT_AICS_STATUS_INACTIVE) {
 		inst->srv.status = BT_AICS_STATUS_ACTIVE;
 		LOG_DBG("Instance %p: Status was set to active", inst);
 
 		value_changed(inst, AICS_NOTIFY_STATUS);
 
-		if (inst->srv.cb && inst->srv.cb->status) {
+		if (has_callback) {
 			status_cb = inst->srv.cb->status;
+			inst->srv.cb_pending = true;
 		} else {
 			LOG_DBG("Callback not registered for instance %p", inst);
 		}
@@ -978,6 +1040,7 @@ int bt_aics_activate(struct bt_aics *inst)
 
 	if (status_cb != NULL) {
 		status_cb(inst, 0, true);
+		clear_cb_pending(inst);
 	}
 
 	return 0;
@@ -1030,16 +1093,26 @@ int bt_aics_state_get(struct bt_aics *inst)
 	} else if (IS_ENABLED(CONFIG_BT_AICS) && !inst->client_instance) {
 		bt_aics_state_cb state_cb = NULL;
 		uint8_t gain_mode = 0U;
+		bool has_callback;
 		uint8_t mute = 0U;
 		int8_t gain = 0;
 
 		bt_audio_mutex_lock_forever(&aics_mutex);
 
-		if (inst->srv.cb && inst->srv.cb->state) {
+		has_callback = inst->srv.cb != NULL && inst->srv.cb->state != NULL;
+		if (has_callback && inst->srv.cb_pending) {
+			LOG_DBG("Local read on inst %p rejected because callback is pending", inst);
+			bt_audio_mutex_unlock(&aics_mutex);
+
+			return -EBUSY;
+		}
+
+		if (has_callback) {
 			state_cb = inst->srv.cb->state;
 			gain = inst->srv.state.gain;
 			mute = inst->srv.state.mute;
 			gain_mode = inst->srv.state.gain_mode;
+			inst->srv.cb_pending = true;
 		} else {
 			LOG_DBG("Callback not registered for instance %p", inst);
 		}
@@ -1048,6 +1121,7 @@ int bt_aics_state_get(struct bt_aics *inst)
 
 		if (state_cb != NULL) {
 			state_cb(inst, 0, gain, mute, gain_mode);
+			clear_cb_pending(inst);
 		}
 
 		return 0;
@@ -1070,14 +1144,24 @@ int bt_aics_gain_setting_get(struct bt_aics *inst)
 		int8_t minimum = 0;
 		int8_t maximum = 0;
 		uint8_t units = 0U;
+		bool has_callback;
 
 		bt_audio_mutex_lock_forever(&aics_mutex);
 
-		if (inst->srv.cb && inst->srv.cb->gain_setting) {
+		has_callback = inst->srv.cb != NULL && inst->srv.cb->gain_setting != NULL;
+		if (has_callback && inst->srv.cb_pending) {
+			LOG_DBG("Local read on inst %p rejected because callback is pending", inst);
+			bt_audio_mutex_unlock(&aics_mutex);
+
+			return -EBUSY;
+		}
+
+		if (has_callback) {
 			setting_cb = inst->srv.cb->gain_setting;
 			units = inst->srv.gain_settings.units;
 			minimum = inst->srv.gain_settings.minimum;
 			maximum = inst->srv.gain_settings.maximum;
+			inst->srv.cb_pending = true;
 		} else {
 			LOG_DBG("Callback not registered for instance %p", inst);
 		}
@@ -1086,6 +1170,7 @@ int bt_aics_gain_setting_get(struct bt_aics *inst)
 
 		if (setting_cb != NULL) {
 			setting_cb(inst, 0, units, minimum, maximum);
+			clear_cb_pending(inst);
 		}
 
 		return 0;
@@ -1106,12 +1191,22 @@ int bt_aics_type_get(struct bt_aics *inst)
 	} else if (IS_ENABLED(CONFIG_BT_AICS) && !inst->client_instance) {
 		bt_aics_type_cb type_cb = NULL;
 		uint8_t type = 0U;
+		bool has_callback;
 
 		bt_audio_mutex_lock_forever(&aics_mutex);
 
-		if (inst->srv.cb && inst->srv.cb->type) {
+		has_callback = inst->srv.cb != NULL && inst->srv.cb->type != NULL;
+		if (has_callback && inst->srv.cb_pending) {
+			LOG_DBG("Local read on inst %p rejected because callback is pending", inst);
+			bt_audio_mutex_unlock(&aics_mutex);
+
+			return -EBUSY;
+		}
+
+		if (has_callback) {
 			type_cb = inst->srv.cb->type;
 			type = inst->srv.type;
+			inst->srv.cb_pending = true;
 		} else {
 			LOG_DBG("Callback not registered for instance %p", inst);
 		}
@@ -1120,6 +1215,7 @@ int bt_aics_type_get(struct bt_aics *inst)
 
 		if (type_cb != NULL) {
 			type_cb(inst, 0, type);
+			clear_cb_pending(inst);
 		}
 
 		return 0;
@@ -1140,12 +1236,22 @@ int bt_aics_status_get(struct bt_aics *inst)
 	} else if (IS_ENABLED(CONFIG_BT_AICS) && !inst->client_instance) {
 		bt_aics_status_cb status_cb = NULL;
 		bool active = false;
+		bool has_callback;
 
 		bt_audio_mutex_lock_forever(&aics_mutex);
 
-		if (inst->srv.cb && inst->srv.cb->status) {
+		has_callback = inst->srv.cb != NULL && inst->srv.cb->status != NULL;
+		if (has_callback && inst->srv.cb_pending) {
+			LOG_DBG("Local read on inst %p rejected because callback is pending", inst);
+			bt_audio_mutex_unlock(&aics_mutex);
+
+			return -EBUSY;
+		}
+
+		if (has_callback) {
 			status_cb = inst->srv.cb->status;
 			active = inst->srv.status == BT_AICS_STATUS_ACTIVE;
+			inst->srv.cb_pending = true;
 		} else {
 			LOG_DBG("Callback not registered for instance %p", inst);
 		}
@@ -1154,6 +1260,7 @@ int bt_aics_status_get(struct bt_aics *inst)
 
 		if (status_cb != NULL) {
 			status_cb(inst, 0, active);
+			clear_cb_pending(inst);
 		}
 
 		return 0;
@@ -1292,12 +1399,22 @@ int bt_aics_description_get(struct bt_aics *inst)
 	} else if (IS_ENABLED(CONFIG_BT_AICS) && !inst->client_instance) {
 		bt_aics_description_cb description_cb = NULL;
 		char description[sizeof(inst->srv.description)];
+		bool has_callback;
 
 		bt_audio_mutex_lock_forever(&aics_mutex);
 
-		if (inst->srv.cb && inst->srv.cb->description) {
+		has_callback = inst->srv.cb != NULL && inst->srv.cb->description != NULL;
+		if (has_callback && inst->srv.cb_pending) {
+			LOG_DBG("Local read on inst %p rejected because callback is pending", inst);
+			bt_audio_mutex_unlock(&aics_mutex);
+
+			return -EBUSY;
+		}
+
+		if (has_callback) {
 			description_cb = inst->srv.cb->description;
 			(void)strcpy(description, inst->srv.description);
+			inst->srv.cb_pending = true;
 		} else {
 			LOG_DBG("Callback not registered for instance %p", inst);
 		}
@@ -1306,6 +1423,7 @@ int bt_aics_description_get(struct bt_aics *inst)
 
 		if (description_cb != NULL) {
 			description_cb(inst, 0, description);
+			clear_cb_pending(inst);
 		}
 
 		return 0;
@@ -1332,22 +1450,34 @@ int bt_aics_description_set(struct bt_aics *inst, const char *description)
 		bt_aics_description_cb description_cb = NULL;
 		char desc[BT_AICS_DESC_BUF_SIZE];
 		bool state_change = false;
+		bool has_callback;
 		ssize_t ret;
 
 		bt_audio_mutex_lock_forever(&aics_mutex);
 
+		has_callback = inst->srv.cb != NULL && inst->srv.cb->description != NULL;
+		if (has_callback && inst->srv.cb_pending) {
+			LOG_DBG("Local write on inst %p rejected because callback is pending",
+				inst);
+			bt_audio_mutex_unlock(&aics_mutex);
+
+			return -EBUSY;
+		}
+
 		ret = aics_description_write(inst, description, strlen(description), 0U,
 					     &state_change);
 
-		if (state_change && inst->srv.cb != NULL && inst->srv.cb->description != NULL) {
+		if (state_change && has_callback) {
 			description_cb = inst->srv.cb->description;
 			(void)strcpy(desc, inst->srv.description);
+			inst->srv.cb_pending = true;
 		}
 
 		bt_audio_mutex_unlock(&aics_mutex);
 
 		if (description_cb != NULL) {
 			description_cb(inst, 0, desc);
+			clear_cb_pending(inst);
 		}
 
 		return ret < 0 ? (int)ret : 0;
