@@ -83,6 +83,12 @@ that mutex.
     to a priority level that is at or lower than the priority of the idle
     thread disables it.
 
+    :kconfig:option:`CONFIG_MUTEX_PRIORITY_INHERITANCE` tells whether
+    priority inheritance is compiled in, and can be set to ``n`` to leave
+    it out. An application that relies on priority inheritance can set the
+    option to ``y`` in its configuration; the build then fails when the
+    ceiling disables priority inheritance.
+
 A thread's priority prior to any mutex-related boost is saved on the thread
 itself the first time it is raised, and each mutex it holds is tracked in a
 per-thread list. Each time a higher priority thread waits on a mutex, the
@@ -201,6 +207,7 @@ Configuration Options
 Related configuration options:
 
 * :kconfig:option:`CONFIG_PRIORITY_CEILING`
+* :kconfig:option:`CONFIG_MUTEX_PRIORITY_INHERITANCE`
 * :kconfig:option:`CONFIG_MUTEX_VALIDATE`
 
 API Reference

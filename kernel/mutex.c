@@ -61,6 +61,17 @@
 #include <zephyr/llext/symbol.h>
 LOG_MODULE_DECLARE(os, CONFIG_KERNEL_LOG_LEVEL);
 
+#ifdef CONFIG_MUTEX_PRIORITY_INHERITANCE
+/*
+ * A ceiling at or below the priority of the idle thread leaves no priority
+ * an owner could be raised to. CONFIG_MUTEX_PRIORITY_INHERITANCE defaults to
+ * n in that case; fail the build of a configuration that asks for both.
+ */
+BUILD_ASSERT(CONFIG_PRIORITY_CEILING < CONFIG_NUM_PREEMPT_PRIORITIES,
+	     "CONFIG_MUTEX_PRIORITY_INHERITANCE needs a CONFIG_PRIORITY_CEILING "
+	     "below CONFIG_NUM_PREEMPT_PRIORITIES");
+#endif /* CONFIG_MUTEX_PRIORITY_INHERITANCE */
+
 /*
  * We use a global spinlock rather than a per-object lock because the
  * priority-inheritance chain walk, the held-mutexes recalculation, the
@@ -98,7 +109,7 @@ static int mutex_init(struct k_mutex *mutex, bool refuse_if_owned)
 	mutex->magic = K_MUTEX_MAGIC;
 #endif
 
-#if Z_MUTEX_PI_ENABLED
+#ifdef CONFIG_MUTEX_PRIORITY_INHERITANCE
 	mutex->held_node.next = NULL;
 #endif
 
@@ -151,7 +162,7 @@ static inline int z_vrfy_k_mutex_init(struct k_mutex *mutex)
 #include <zephyr/syscalls/k_mutex_init_mrsh.c>
 #endif /* CONFIG_USERSPACE */
 
-#if Z_MUTEX_PI_ENABLED
+#ifdef CONFIG_MUTEX_PRIORITY_INHERITANCE
 /*
  * Upper bound on ownership-chain walk hops. This is a bound on walk cost
  * under mutex_lock, not a real limit on chain length -- equal-priority
@@ -210,7 +221,7 @@ static int32_t held_mutexes_highest_waiter_prio(struct k_thread *thread,
 }
 #endif
 
-#if Z_MUTEX_PI_ENABLED && defined(CONFIG_SYS_CLOCK_EXISTS)
+#if defined(CONFIG_MUTEX_PRIORITY_INHERITANCE) && defined(CONFIG_SYS_CLOCK_EXISTS)
 /* Timeout handler for a thread pended on a mutex */
 static void mutex_pend_timeout(struct _timeout *timeout)
 {
@@ -242,7 +253,7 @@ static void mutex_pend_timeout(struct _timeout *timeout)
 	}
 	k_spin_unlock(&mutex_lock, key);
 }
-#endif /* Z_MUTEX_PI_ENABLED && CONFIG_SYS_CLOCK_EXISTS */
+#endif /* CONFIG_MUTEX_PRIORITY_INHERITANCE && CONFIG_SYS_CLOCK_EXISTS */
 
 int z_impl_k_mutex_lock(struct k_mutex *mutex, k_timeout_t timeout)
 {
@@ -268,7 +279,7 @@ int z_impl_k_mutex_lock(struct k_mutex *mutex, k_timeout_t timeout)
 		mutex->lock_count++;
 		mutex->owner = _current;
 
-#if Z_MUTEX_PI_ENABLED
+#ifdef CONFIG_MUTEX_PRIORITY_INHERITANCE
 		LOG_DBG("%p took mutex %p, count: %d, orig prio: %d",
 			_current, mutex, mutex->lock_count,
 			_current->orig_prio);
@@ -286,7 +297,7 @@ int z_impl_k_mutex_lock(struct k_mutex *mutex, k_timeout_t timeout)
 #else
 		LOG_DBG("%p took mutex %p, count: %d",
 			_current, mutex, mutex->lock_count);
-#endif /* Z_MUTEX_PI_ENABLED */
+#endif /* CONFIG_MUTEX_PRIORITY_INHERITANCE */
 
 		k_spin_unlock(&mutex_lock, key);
 
@@ -305,7 +316,7 @@ int z_impl_k_mutex_lock(struct k_mutex *mutex, k_timeout_t timeout)
 
 	SYS_PORT_TRACING_OBJ_FUNC_BLOCKING(k_mutex, lock, mutex, timeout);
 
-#if Z_MUTEX_PI_ENABLED
+#ifdef CONFIG_MUTEX_PRIORITY_INHERITANCE
 	/* Record the mutex this thread is blocking on for priority inheritance. */
 	_current->mutex_pended_on = mutex;
 
@@ -383,22 +394,22 @@ int z_impl_k_mutex_lock(struct k_mutex *mutex, k_timeout_t timeout)
 			chain_owner = chain_mutex->owner;
 		}
 	}
-#endif /* Z_MUTEX_PI_ENABLED */
+#endif /* CONFIG_MUTEX_PRIORITY_INHERITANCE */
 
-#if Z_MUTEX_PI_ENABLED && defined(CONFIG_SYS_CLOCK_EXISTS)
+#if defined(CONFIG_MUTEX_PRIORITY_INHERITANCE) && defined(CONFIG_SYS_CLOCK_EXISTS)
 	got_mutex =
 		z_pend_curr_handler(&mutex_lock, key, &mutex->wait_q, timeout, mutex_pend_timeout);
 #else
 	got_mutex =
 		z_pend_curr_handler(&mutex_lock, key, &mutex->wait_q, timeout, z_thread_timeout);
-#endif /* Z_MUTEX_PI_ENABLED && CONFIG_SYS_CLOCK_EXISTS */
+#endif /* CONFIG_MUTEX_PRIORITY_INHERITANCE && CONFIG_SYS_CLOCK_EXISTS */
 
 	LOG_DBG("on mutex %p got_mutex value: %d", mutex, got_mutex);
 
 	LOG_DBG("%p got mutex %p (y/n): %c", _current, mutex,
 		got_mutex ? 'y' : 'n');
 
-#if Z_MUTEX_PI_ENABLED
+#ifdef CONFIG_MUTEX_PRIORITY_INHERITANCE
 	if (got_mutex == 0) {
 		SYS_PORT_TRACING_OBJ_FUNC_EXIT(k_mutex, lock, mutex, timeout, 0);
 		return 0;
@@ -417,7 +428,7 @@ int z_impl_k_mutex_lock(struct k_mutex *mutex, k_timeout_t timeout)
 	SYS_PORT_TRACING_OBJ_FUNC_EXIT(k_mutex, lock, mutex, timeout, got_mutex);
 
 	return got_mutex;
-#endif /* Z_MUTEX_PI_ENABLED */
+#endif /* CONFIG_MUTEX_PRIORITY_INHERITANCE */
 }
 
 #ifdef CONFIG_USERSPACE
@@ -481,7 +492,7 @@ int z_impl_k_mutex_unlock(struct k_mutex *mutex)
 
 	k_spinlock_key_t key = k_spin_lock(&mutex_lock);
 
-#if Z_MUTEX_PI_ENABLED
+#ifdef CONFIG_MUTEX_PRIORITY_INHERITANCE
 	/* Remove this mutex from the owner's list of held mutexes */
 	(void)sys_slist_find_and_remove(&_current->held_mutexes, &mutex->held_node);
 
@@ -512,7 +523,7 @@ int z_impl_k_mutex_unlock(struct k_mutex *mutex)
 			 * waiter since the wait queue is priority-based: no need to
 			 * adjust its priority
 			 */
-#if Z_MUTEX_PI_ENABLED
+#ifdef CONFIG_MUTEX_PRIORITY_INHERITANCE
 			if (sys_slist_is_empty(&new_owner->held_mutexes)) {
 				new_owner->orig_prio = new_owner->base.prio;
 			}

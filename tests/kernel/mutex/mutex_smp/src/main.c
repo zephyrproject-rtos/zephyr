@@ -74,7 +74,7 @@ static void t_waiter_fn(void *p1, void *p2, void *p3)
  */
 ZTEST(mutex_smp, test_cross_cpu_priority_boost)
 {
-#if Z_MUTEX_PI_ENABLED
+#ifdef CONFIG_MUTEX_PRIORITY_INHERITANCE
 	int spins_before;
 
 	atomic_set(&stop_owner, 0);
@@ -115,7 +115,7 @@ ZTEST(mutex_smp, test_cross_cpu_priority_boost)
 	k_thread_join(&t_waiter, K_FOREVER);
 #else
 	ztest_test_skip();
-#endif /* Z_MUTEX_PI_ENABLED */
+#endif /* CONFIG_MUTEX_PRIORITY_INHERITANCE */
 }
 
 ZTEST_SUITE(mutex_smp, NULL, NULL, NULL, NULL, NULL);

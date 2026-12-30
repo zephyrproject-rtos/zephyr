@@ -3786,10 +3786,10 @@ struct k_mutex {
 	/** Current lock count */
 	uint32_t lock_count;
 
-#if Z_MUTEX_PI_ENABLED
+#ifdef CONFIG_MUTEX_PRIORITY_INHERITANCE
 	/** Node for linking this mutex into the owner thread's held_mutexes list */
 	sys_snode_t held_node;
-#endif /* Z_MUTEX_PI_ENABLED */
+#endif /* CONFIG_MUTEX_PRIORITY_INHERITANCE */
 
 #ifdef CONFIG_OBJ_CORE_MUTEX
 	struct k_obj_core obj_core;
@@ -3806,7 +3806,7 @@ struct k_mutex {
 /**
  * @cond INTERNAL_HIDDEN
  */
-#if Z_MUTEX_PI_ENABLED
+#ifdef CONFIG_MUTEX_PRIORITY_INHERITANCE
 #define Z_MUTEX_HELD_NODE_INIT	.held_node = {NULL},
 #else
 #define Z_MUTEX_HELD_NODE_INIT
