@@ -380,7 +380,7 @@ static DEVICE_API(espi_saf, espi_taf_nxp_driver_api) = {
 		.flash_dev = DEVICE_DT_GET(DT_INST_PHANDLE(n, flash_dev)),	\
 	};									\
 										\
-	DEVICE_DT_INST_DEFINE(n, &espi_taf_nxp_init, NULL,			\
+	DEVICE_DT_INST_DEFINE(n, espi_taf_nxp_init, NULL,			\
 			      &espi_taf_nxp_data_##n,				\
 			      &espi_taf_nxp_config_##n,				\
 			      POST_KERNEL,					\
