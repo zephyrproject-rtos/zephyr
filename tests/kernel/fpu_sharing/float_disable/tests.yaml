@@ -38,7 +38,8 @@ tests:
     integration_platforms:
       - qemu_x86
     toolchain_exclude:
-      - llvm
+      - host/llvm
+      - zephyr/llvm
       - oneApi
   kernel.fpu_sharing.float_disable.x86.sse:
     extra_args: CONF_FILE=prj_x86.conf
