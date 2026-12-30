@@ -1342,7 +1342,7 @@ static int wait(int sock, int timeout, int event)
 				return -optval;
 			}
 
-			return -EIO;
+			return (errno == EBADF) ? -EINTR : -EIO;
 		}
 	}
 
@@ -1367,6 +1367,7 @@ static int wait_for_reason(int sock, int timeout, int reason)
 
 struct tls_unlock_state {
 	struct k_mutex *lock;
+	struct zvfs_fd_ref *ref;
 	uint32_t generation;
 	int sock;
 };
@@ -1376,12 +1377,17 @@ static void tls_unlock(struct tls_context *ctx, struct tls_unlock_state *state)
 	state->lock = ctx->lock;
 	state->generation = tls_context_generation[ARRAY_INDEX(tls_contexts, ctx)];
 	state->sock = ctx->sock;
+	state->ref = zvfs_fd_get(state->sock);
 
 	(void)k_mutex_unlock(state->lock);
 }
 
 static bool tls_relock(struct tls_context *ctx, const struct tls_unlock_state *state)
 {
+	if (state->ref != NULL) {
+		zvfs_fd_put(state->ref);
+	}
+
 	(void)k_mutex_lock(state->lock, K_FOREVER);
 
 	return state->generation != tls_context_generation[ARRAY_INDEX(tls_contexts, ctx)];

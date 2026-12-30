@@ -1488,6 +1488,154 @@ static void test_prepare_tls_listener(struct net_sockaddr_in6 *s_saddr)
 		   "getsockname() failed (%d)", errno);
 }
 
+static K_THREAD_STACK_DEFINE(caller_stack, STOPPER_STACK_SIZE);
+static struct k_thread caller_thread;
+static int caller_ret;
+static int caller_errno;
+
+static void caller_accept(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	caller_ret = zsock_accept(POINTER_TO_INT(p1), NULL, NULL);
+	caller_errno = errno;
+}
+
+static void caller_recv(void *p1, void *p2, void *p3)
+{
+	uint8_t rx_buf;
+
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	caller_ret = zsock_recv(POINTER_TO_INT(p1), &rx_buf, sizeof(rx_buf), 0);
+	caller_errno = errno;
+}
+
+static void stopper_close_and_listen(void *p1, void *p2, void *p3)
+{
+	struct net_sockaddr_in6 addr;
+
+	stopper_close(p1, p2, p3);
+
+	prepare_sock_tcp_v6(MY_IPV6_ADDR, ANY_PORT, &reopened_sock, &addr);
+	test_bind(reopened_sock, (struct net_sockaddr *)&addr, sizeof(addr));
+	test_listen(reopened_sock);
+}
+
+static void test_close_before_transport_wait(int *sock, k_thread_entry_t call)
+{
+	const struct fd_op_vtable *vtable;
+	struct k_mutex *lock;
+	int ret;
+
+	zassert_not_null(zvfs_get_fd_obj_and_vtable(*sock, &vtable, &lock));
+	zassert_ok(k_mutex_lock(lock, K_FOREVER));
+
+	(void)k_thread_create(&caller_thread, caller_stack, K_THREAD_STACK_SIZEOF(caller_stack),
+			      call, INT_TO_POINTER(*sock), NULL, NULL,
+			      CONFIG_ZTEST_THREAD_PRIORITY + 1, 0, K_NO_WAIT);
+	k_msleep(10);
+	zassert_ok(k_mutex_unlock(lock));
+	zassert_equal_ptr(lock->owner, &caller_thread, "the call did not wait for the lock");
+
+	test_start_stopper_at(stopper_close_and_listen, sock, STOPPER_PRIORITY);
+	test_join_stopper();
+
+	ret = k_thread_join(&caller_thread, K_SECONDS(1));
+	if (ret != 0) {
+		k_thread_abort(&caller_thread);
+	}
+	zassert_ok(ret, "the call waits on the new listener, fd %d", reopened_sock);
+	zexpect_equal(caller_ret, -1, "the call returned %d", caller_ret);
+	zexpect_equal(caller_errno, EINTR, "Unexpected errno value: %d", caller_errno);
+}
+
+ZTEST(net_socket_tls, test_close_before_accept_waits)
+{
+	struct net_sockaddr_in6 s_saddr;
+
+	if (arch_num_cpus() > 1) {
+		ztest_test_skip();
+	}
+
+	test_prepare_tls_listener(&s_saddr);
+
+	test_close_before_transport_wait(&s_sock, caller_accept);
+
+	k_sleep(TCP_TEARDOWN_TIMEOUT);
+}
+
+ZTEST(net_socket_tls, test_close_before_recv_waits)
+{
+	if (arch_num_cpus() > 1) {
+		ztest_test_skip();
+	}
+
+	test_prepare_tls_connection(NET_AF_INET6);
+
+	test_close_before_transport_wait(&new_sock, caller_recv);
+
+	test_sockets_close();
+
+	k_sleep(TCP_TEARDOWN_TIMEOUT);
+}
+
+static int test_transport_of(int sock)
+{
+	struct net_sockaddr_in6 peer, addr;
+	net_socklen_t len = sizeof(peer);
+
+	zassert_ok(zsock_getpeername(sock, (struct net_sockaddr *)&peer, &len));
+	for (int i = 0; i < ZVFS_OPEN_SIZE; i++) {
+		len = sizeof(addr);
+		if (i != sock && zsock_getpeername(i, (struct net_sockaddr *)&addr, &len) == 0 &&
+		    addr.sin6_port == peer.sin6_port) {
+			return i;
+		}
+	}
+
+	return -1;
+}
+
+ZTEST(net_socket_tls, test_transport_closed_while_recv_waits)
+{
+	int prio = k_thread_priority_get(k_current_get());
+	int transport;
+	int ret;
+
+	if (arch_num_cpus() > 1) {
+		ztest_test_skip();
+	}
+
+	test_prepare_tls_connection(NET_AF_INET6);
+	transport = test_transport_of(new_sock);
+	zassert_true(transport >= 0, "transport not found");
+
+	(void)k_thread_create(&caller_thread, caller_stack, K_THREAD_STACK_SIZEOF(caller_stack),
+			      caller_recv, INT_TO_POINTER(new_sock), NULL, NULL,
+			      K_PRIO_PREEMPT(7), 0, K_NO_WAIT);
+	k_msleep(10);
+	k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(8));
+	ret = zsock_close(transport);
+	k_thread_priority_set(k_current_get(), prio);
+	zassert_ok(ret, "close() failed");
+	ret = k_thread_join(&caller_thread, K_SECONDS(1));
+	if (ret != 0) {
+		k_thread_abort(&caller_thread);
+	}
+	zassert_ok(ret, "recv() still waits");
+	zexpect_equal(caller_ret, -1, "recv() returned %d", caller_ret);
+	zexpect_equal(caller_errno, EINTR, "Unexpected errno value: %d", caller_errno);
+
+	(void)zsock_close(new_sock);
+	new_sock = -1;
+	test_sockets_close();
+
+	k_sleep(TCP_TEARDOWN_TIMEOUT);
+}
+
 ZTEST(net_socket_tls, test_close_while_accept_new_socket)
 {
 	struct net_sockaddr_in6 s_saddr;

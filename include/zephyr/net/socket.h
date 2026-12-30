@@ -522,6 +522,13 @@ __syscall int zsock_socketpair(int family, int type, int proto, int *sv);
  * This function is also exposed as `close()`
  * if @kconfig{CONFIG_POSIX_API} is defined (in which case it
  * may conflict with generic POSIX `close()` function).
+ *
+ * To stop a thread blocked in a socket call, close the socket and join the
+ * thread. The thread must not use the closed descriptor again, as its number
+ * may belong to a new socket by then. k_thread_abort() does not let the call
+ * return, so the file descriptor the call holds is leaked, and its lock stays
+ * taken if the thread held it. Abort the thread only if the call does not
+ * return after the close.
  */
 __syscall int zsock_close(int sock);
 
