@@ -1,5 +1,4 @@
 common:
-  toolchain_exclude: llvm
   arch_allow:
     - arm
     - posix
