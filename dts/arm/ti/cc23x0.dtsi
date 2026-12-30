@@ -78,6 +78,7 @@
 		flash_controller: flash-controller@40021000 {
 			compatible = "ti,cc23x0-flash-controller";
 			reg = <0x40021000 0x408>;
+			ranges;
 			#address-cells = <1>;
 			#size-cells = <1>;
 
@@ -86,6 +87,8 @@
 				compatible = "soc-nv-flash";
 				erase-block-size = <DT_SIZE_K(2)>;
 				write-block-size = <0x10>;
+				#address-cells = <1>;
+				#size-cells = <1>;
 			};
 
 			/* CCFG flash sector */

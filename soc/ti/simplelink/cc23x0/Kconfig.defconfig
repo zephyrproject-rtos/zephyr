@@ -7,28 +7,51 @@
 
 if SOC_SERIES_CC23X0
 
-config SYS_CLOCK_HW_CYCLES_PER_SEC
+configdefault SYS_CLOCK_HW_CYCLES_PER_SEC
 	default $(dt_node_int_prop_int,/cpus/cpu@0,clock-frequency)
 
 if CC23X0_RTC_TIMER
-	config SYS_CLOCK_HW_CYCLES_PER_SEC
-		default 32768
 
-	config SYS_CLOCK_TICKS_PER_SEC
-		default 125375
+configdefault SYS_CLOCK_HW_CYCLES_PER_SEC
+	default 32768
+
+configdefault SYS_CLOCK_TICKS_PER_SEC
+	default 125375
 endif
+
 if CC23X0_SYSTIM_TIMER
-	config SYS_CLOCK_HW_CYCLES_PER_SEC
-		default 48000000
 
-	config SYS_CLOCK_TICKS_PER_SEC
-		default 1000
+configdefault SYS_CLOCK_HW_CYCLES_PER_SEC
+	default 48000000
+
+configdefault SYS_CLOCK_TICKS_PER_SEC
+	default 1000
 endif
 
-config NUM_IRQS
+configdefault NUM_IRQS
 	default 19
 
-config BUILD_OUTPUT_BIN
+configdefault BUILD_OUTPUT_BIN
 	default n
+
+if SOC_CC2340R53
+
+if PM
+
+# Power management requires an increased idle task stack size because of
+# the stack usage introduced by "pm_state_set".
+configdefault IDLE_STACK_SIZE
+	default 320
+
+endif # PM
+
+if SPI
+
+configdefault SPI_CC23X0_DMA_DRIVEN
+	default y
+
+endif # SPI
+
+endif # SOC_CC2340R53
 
 endif
