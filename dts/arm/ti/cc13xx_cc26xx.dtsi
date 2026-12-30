@@ -160,6 +160,13 @@
 			status = "disabled";
 		};
 
+		crypto: crypto@40024000 {
+			compatible = "ti,cc13xx-cc26xx-crypto";
+			reg = <0x40024000 0x800>;
+			interrupts = <23 0>;
+			status = "disabled";
+		};
+
 		trng: random@40028000 {
 			compatible = "ti,cc13xx-cc26xx-trng";
 			reg = <0x40028000 0x2000>;
