@@ -636,6 +636,21 @@
 				width = <320>;
 				height = <480>;
 			};
+
+			test_mipi_dbi_nv3007: nv3007@30 {
+				compatible = "newvision,nv3007";
+				reg = <0x30>;
+				mipi-max-frequency = <20000000>;
+				mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+				width = <142>;
+				height = <428>;
+				x-offset = <12>;
+				pixel-format = "rgb565x";
+				init-sequence = [ff 01 a5 a0 03 2b 24 00 ff 01 00];
+				rotation = <90>;
+				display-inversion;
+				red-blue-swap;
+			};
 		};
 
 		test_mipi_dbi_xfr_16bit_write_only {
