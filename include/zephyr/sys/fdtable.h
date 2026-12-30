@@ -28,13 +28,60 @@
 #define ZVFS_O_RDONLY 00
 #define ZVFS_O_WRONLY 01
 #define ZVFS_O_RDWR   02
+/** Mask of the access mode bits of the open flags */
 
 #define ZVFS_O_EXCL     0x0800
 #define ZVFS_O_NONBLOCK 0x4000
 
+/** Open flag: open the path as a directory */
+#define ZVFS_O_DIRECTORY 0x80000
+
 #define ZVFS_F_DUPFD 0
+/** zvfs_fcntl() command: get the descriptor flags */
+#define ZVFS_F_GETFD 1
+/** zvfs_fcntl() command: set the descriptor flags */
+#define ZVFS_F_SETFD 2
 #define ZVFS_F_GETFL 3
 #define ZVFS_F_SETFL 4
+/** zvfs_fcntl() command: get the record lock that conflicts with the one described */
+#define ZVFS_F_GETLK 5
+/** zvfs_fcntl() command: set or clear a record lock without waiting */
+#define ZVFS_F_SETLK 6
+/** zvfs_fcntl() command: set or clear a record lock, waiting while another conflicts */
+#define ZVFS_F_SETLKW 7
+/** zvfs_fcntl() command: as ZVFS_F_DUPFD, with ZVFS_FD_CLOEXEC set on the new descriptor */
+#define ZVFS_F_DUPFD_CLOEXEC 10
+
+/** Descriptor flag: close the descriptor when its process enters a new image */
+#define ZVFS_FD_CLOEXEC 1
+
+/** Record lock type: shared (read) lock */
+#define ZVFS_F_RDLCK 1
+/** Record lock type: exclusive (write) lock */
+#define ZVFS_F_WRLCK 2
+/** Record lock type: unlock */
+#define ZVFS_F_UNLCK 3
+
+/** Offset origin: the start of the file */
+#define ZVFS_SEEK_SET 0
+/** Offset origin: the current offset */
+#define ZVFS_SEEK_CUR 1
+/** Offset origin: the end of the file */
+#define ZVFS_SEEK_END 2
+
+/** POSIX record-lock description; layout matches @c struct flock. */
+struct zvfs_flock {
+	/** Lock type: ZVFS_F_RDLCK, ZVFS_F_WRLCK or ZVFS_F_UNLCK */
+	short l_type;
+	/** Origin of @c l_start: ZVFS_SEEK_SET, ZVFS_SEEK_CUR or ZVFS_SEEK_END */
+	short l_whence;
+	/** Offset of the first byte of the range, from @c l_whence */
+	uint64_t l_start;
+	/** Length of the range in bytes; 0 extends it to the end of the file */
+	uint64_t l_len;
+	/** Numeric ID of the process that holds the lock ZVFS_F_GETLK reports */
+	int l_pid;
+};
 
 /* File mode bits */
 #define ZVFS_MODE_IFMT   0170000
@@ -50,12 +97,51 @@
 #define ZVFS_MODE_IFLNK  0120000
 #define ZVFS_MODE_IFSOCK 0140000
 
+/** Mode bits: read, write and execute by the owner */
+#define ZVFS_S_IRWXU 00700
+/** Mode bit: read by the owner */
+#define ZVFS_S_IRUSR 00400
+/** Mode bit: write by the owner */
+#define ZVFS_S_IWUSR 00200
+/** Mode bit: execute or search by the owner */
+#define ZVFS_S_IXUSR 00100
+/** Mode bits: read, write and execute by the group */
+#define ZVFS_S_IRWXG 00070
+/** Mode bit: read by the group */
+#define ZVFS_S_IRGRP 00040
+/** Mode bit: write by the group */
+#define ZVFS_S_IWGRP 00020
+/** Mode bit: execute or search by the group */
+#define ZVFS_S_IXGRP 00010
+/** Mode bits: read, write and execute by others */
+#define ZVFS_S_IRWXO 00007
+/** Mode bit: read by others */
+#define ZVFS_S_IROTH 00004
+/** Mode bit: write by others */
+#define ZVFS_S_IWOTH 00002
+/** Mode bit: execute or search by others */
+#define ZVFS_S_IXOTH 00001
+/** Mode bit: set-user-ID on execution */
+#define ZVFS_S_ISUID 04000
+/** Mode bit: set-group-ID on execution */
+#define ZVFS_S_ISGID 02000
+/** Mode bit: restricted deletion (sticky) */
+#define ZVFS_S_ISVTX 01000
+
 #define ZVFS_POLLIN   BIT(0)
 #define ZVFS_POLLPRI  BIT(1)
 #define ZVFS_POLLOUT  BIT(2)
 #define ZVFS_POLLERR  BIT(3)
 #define ZVFS_POLLHUP  BIT(4)
 #define ZVFS_POLLNVAL BIT(5)
+/** Poll event: normal data may be read */
+#define ZVFS_POLLRDNORM BIT(6)
+/** Poll event: normal data may be written; same as ZVFS_POLLOUT */
+#define ZVFS_POLLWRNORM ZVFS_POLLOUT
+/** Poll event: priority band data may be read */
+#define ZVFS_POLLRDBAND BIT(7)
+/** Poll event: priority band data may be written */
+#define ZVFS_POLLWRBAND BIT(8)
 
 /* FIXME: use k_off_t and k_ssize_t to avoid the POSIX->Zephyr->POSIX dependency cycle */
 #ifdef CONFIG_NEWLIB_LIBC
@@ -265,11 +351,9 @@ static inline int zvfs_fdtable_call_ioctl(const struct fd_op_vtable *vtable, voi
 /**
  * Structure for result of the ZFD_IOCTL_STAT ioctl call.
  * Contains fields for all currently supported details. Defined to avoid POSIX dependency.
+ *
+ * Declared in @ref zvfs.h (see struct zvfs_stat).
  */
-struct zvfs_stat {
-	off_t size;
-	uint32_t mode;
-};
 
 struct zvfs_pollfd {
 	int fd;
@@ -277,6 +361,20 @@ struct zvfs_pollfd {
 	short revents;
 };
 
+/**
+ * @brief Wait for events on file descriptors
+ *
+ * @param fds The descriptors and the events to wait for; the events that occurred are written
+ *            to each entry's @c revents
+ * @param nfds Number of entries in @a fds
+ * @param poll_timeout Timeout in milliseconds, or a negative value to wait without one
+ *
+ * @retval >0 Number of entries with events
+ * @retval 0 The timeout expired
+ * @retval -1 On error, with errno set: EINTR when a caught signal interrupted the wait. After
+ *            a handler installed with @c K_SIG_SA_RESTART the wait goes on to its original
+ *            timeout instead, unless @kconfig{CONFIG_ZVFS_POLL_RESTART} is disabled.
+ */
 __syscall int zvfs_poll(struct zvfs_pollfd *fds, int nfds, int poll_timeout);
 
 struct zvfs_fd_set {
@@ -295,6 +393,25 @@ int ZVFS_FD_ISSET(int fd, struct zvfs_fd_set *fdset);
 void ZVFS_FD_SET(int fd, struct zvfs_fd_set *fdset);
 void ZVFS_FD_ZERO(struct zvfs_fd_set *fdset);
 
+/**
+ * @brief Wait for file descriptors to become ready
+ *
+ * @param nfds One more than the highest descriptor in the sets
+ * @param readfds Descriptors to wait for input on, or NULL; the ready ones on return
+ * @param writefds Descriptors to wait for output on, or NULL; the ready ones on return
+ * @param errorfds Descriptors to wait for exceptional conditions on, or NULL; the ready ones on
+ *                 return
+ * @param timeout Timeout, or NULL to wait without one
+ * @param sigmask Signal mask (a struct k_sig_set) in force during the wait, or NULL to keep
+ *                the caller's. The caller's mask is back on return; when a signal the wait let
+ *                through ends it, once that signal's handler has run.
+ *
+ * @retval >0 Number of ready descriptors
+ * @retval 0 The timeout expired
+ * @retval -1 On error, with errno set: EINTR when a caught signal interrupted the wait. After
+ *            a handler installed with @c K_SIG_SA_RESTART the wait goes on to its original
+ *            timeout instead, unless @kconfig{CONFIG_ZVFS_SELECT_RESTART} is disabled.
+ */
 __syscall int zvfs_select(int nfds, struct zvfs_fd_set *ZRESTRICT readfds,
 			  struct zvfs_fd_set *ZRESTRICT writefds,
 			  struct zvfs_fd_set *ZRESTRICT errorfds,
@@ -318,7 +435,15 @@ enum {
 	ZFD_IOCTL_SET_LOCK,
 	ZFD_IOCTL_STAT,
 	ZFD_IOCTL_TRUNCATE,
+	/** Set the access and modification times: (const struct timespec times[2]) */
+	ZFD_IOCTL_UTIME,
 	ZFD_IOCTL_MMAP,
+	/** Statistics of the file system that holds the object: (struct zvfs_statvfs *buf) */
+	ZFD_IOCTL_STATVFS,
+	/** Read the next directory entry: (struct zvfs_dirent *ent); 1 at the end */
+	ZFD_IOCTL_READDIR,
+	/** Return a directory to its first entry; no argument */
+	ZFD_IOCTL_REWINDDIR,
 
 	/* Codes above 0x5400 and below 0x5500 are reserved for termios, FIO, etc */
 	/** Get the number of bytes available to read */
@@ -423,94 +548,33 @@ static inline int zvfs_fdtable_call_poll_offload(const struct fd_op_vtable *vtab
 	return ret;
 }
 
-/**
- * @brief Open a file with a given name.
- *
- * Available with @kconfig{CONFIG_ZVFS_DEFAULT_FILE_VMETHODS}.
- *
- * @param name Name of the file
- * @param flags File access mode and creation flags (``ZVFS_O_*``), as for open()
- * @param mode File mode for a file created with ``ZVFS_O_CREAT``. Unused, as Zephyr file
- *             systems do not store file permissions.
- *
- * @return Index of newly created file descriptor on success, -1 on error with errno set.
- */
-int zvfs_open(const char *name, int flags, int mode);
-
-/**
- * @brief Get information about file.
- *
- * @param fd File descriptor index
- * @param buf Pointer to result structure
- *
- * @return 0 on success, -1 with errno set on error.
- */
-int zvfs_fstat(int fd, struct zvfs_stat *buf);
-
-/**
- * @brief Close file.
- *
- * @param fd File descriptor index
- *
- * @return 0 on success, -1 with errno set on error.
- */
-int zvfs_close(int fd);
-
-/**
- * @brief Read bytes from file.
- *
- * @param fd File descriptor index
- * @param buf Destination buffer
- * @param sz Number of bytes to read
- * @param from_offset Pointer to variable specifying starting position;
- * current offset will be used if NULL
- *
- * @return Number of bytes read successfully, or -1 with errno set on failure
- */
-ssize_t zvfs_read(int fd, void *buf, size_t sz, const size_t *from_offset);
-
-/**
- * @brief Write bytes to file.
- *
- * @param fd File descriptor index
- * @param buf Source buffer
- * @param sz Number of bytes to write
- * @param from_offset Pointer to variable specifying starting position;
- * current offset will be used if NULL
- *
- * @return Number of bytes written successfully, or -1 with errno set on failure
- */
-ssize_t zvfs_write(int fd, const void *buf, size_t sz, const size_t *from_offset);
-
 #ifdef CONFIG_ZVFS_DEFAULT_FILE_VMETHODS
-int zvfs_ioctl_vmeth(void *obj, unsigned int request, va_list args);
-int zvfs_close_vmeth(void *obj);
-ssize_t zvfs_write_vmeth(void *obj, const void *buffer, size_t count);
-ssize_t zvfs_read_vmeth(void *obj, void *buffer, size_t count);
+__deprecated int zvfs_ioctl_vmeth(void *obj, unsigned int request, va_list args);
+__deprecated int zvfs_close_vmeth(void *obj);
+__deprecated ssize_t zvfs_write_vmeth(void *obj, const void *buffer, size_t count);
+__deprecated ssize_t zvfs_read_vmeth(void *obj, void *buffer, size_t count);
 #endif
 
+#if defined(CONFIG_ZTEST) && defined(CONFIG_USERSPACE)
 /**
- * @brief Delete file or directory.
+ * @brief Return the kernel object backing a file descriptor slot (tests only).
  *
- * @param path Path or name of file to be removed.
+ * Each static @c fd_entry in the fd table is registered as @c K_OBJ_FILE for
+ * userspace permission checks. Tests use this to validate object metadata
+ * without reaching into @c fdtable.c.
  *
- * @return 0 on success, -1 with errno set on error.
+ * @param fd File descriptor index.
+ * @return Pointer to the slot's @c fd_entry, or NULL if @p fd is out of range.
  */
-int zvfs_unlink(const char *path);
-
-/**
- * @brief Rename file or directory, moving it if necessary.
- *
- * @param old Current name
- * @param newp Target name
- *
- * @return 0 on success, -1 with errno set on error.
- */
-int zvfs_rename(const char *old, const char *newp);
+void *zvfs_test_fd_entry_kobj(int fd);
+#endif
 
 #ifdef __cplusplus
 }
 #endif
+
+#include <zephyr/sys/zvfs.h>
+#include <zephyr/sys/internal/fdtable_priv.h>
 
 #include <zephyr/syscalls/fdtable.h>
 

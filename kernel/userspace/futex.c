@@ -6,6 +6,7 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/spinlock.h>
+#include <kernel_internal.h>
 #include <zephyr/internal/syscall_handler.h>
 #include <zephyr/init.h>
 #include <ksched.h>
@@ -89,6 +90,7 @@ static void futex_post_walk_op(int status, void *data)
 		(void)z_try_abort_thread_timeout(thread);
 		arch_thread_return_value_set(thread, 0);
 		z_sched_wake_thread_locked(thread);
+		(void)atomic_dec(&walk_data->futex->waiters);
 		walk_data->woken++;
 
 		thread = next;
@@ -100,7 +102,7 @@ static int futex_wake_one_walk_op(struct k_thread *thread, void *data)
 	struct futex_walk_data *walk_data = data;
 
 	/* Ignore threads waiting on different futexes */
-	if (thread->futex_pointer == walk_data->futex) {
+	if (thread->base.swap_data == (void *)walk_data->futex) {
 		/* Find the highest priority thread */
 		if (walk_data->head == NULL ||
 		    z_is_prio_higher(thread->base.prio, walk_data->head->base.prio)) {
@@ -120,7 +122,7 @@ static int futex_wake_all_walk_op(struct k_thread *thread, void *data)
 	struct futex_walk_data *walk_data = data;
 
 	/* Ignore threads waiting on different futexes */
-	if (thread->futex_pointer == walk_data->futex) {
+	if (thread->base.swap_data == (void *)walk_data->futex) {
 #ifndef CONFIG_WAITQ_SCALABLE
 		/*
 		 * Note: z_sched_wake_thread_locked() is safe
@@ -130,6 +132,7 @@ static int futex_wake_all_walk_op(struct k_thread *thread, void *data)
 		(void)z_try_abort_thread_timeout(thread);
 		arch_thread_return_value_set(thread, 0);
 		z_sched_wake_thread_locked(thread);
+		(void)atomic_dec(&walk_data->futex->waiters);
 		walk_data->woken++;
 #else  /* !CONFIG_WAITQ_SCALABLE */
 		thread->next_wake_link = walk_data->head;
@@ -174,6 +177,7 @@ int z_impl_k_futex_wake(struct k_futex *futex, bool wake_all)
 	return walk_data.woken;
 }
 
+#ifdef CONFIG_USERSPACE
 static inline int z_vrfy_k_futex_wake(struct k_futex *futex, bool wake_all)
 {
 	if (K_SYSCALL_MEMORY_WRITE(futex, sizeof(struct k_futex)) != 0) {
@@ -183,6 +187,7 @@ static inline int z_vrfy_k_futex_wake(struct k_futex *futex, bool wake_all)
 	return z_impl_k_futex_wake(futex, wake_all);
 }
 #include <zephyr/syscalls/k_futex_wake_mrsh.c>
+#endif
 
 int z_impl_k_futex_wait(struct k_futex *futex, atomic_val_t expected, k_timeout_t timeout)
 {
@@ -191,27 +196,36 @@ int z_impl_k_futex_wait(struct k_futex *futex, atomic_val_t expected, k_timeout_
 
 	key = k_spin_lock(&futex_lock);
 
+	/* counted before the compare, so a waker that sees zero knows the value check follows */
+	(void)atomic_inc(&futex->waiters);
+
 	if (atomic_get(&futex->val) != expected) {
+		(void)atomic_dec(&futex->waiters);
 		k_spin_unlock(&futex_lock, key);
 		return -EAGAIN;
 	}
 
 	/*
-	 * Store futex pointer we are waiting on, so that it can be used to filter
-	 * futexes when walking the wait queue
+	 * Record the futex we are waiting on in swap_data, so that it can be used
+	 * to filter futexes when walking the wait queue
 	 */
-	_current->futex_pointer = futex;
+	_current->base.swap_data = futex;
 #ifdef CONFIG_WAITQ_SCALABLE
 	_current->next_wake_link = NULL;
 #endif /* CONFIG_WAITQ_SCALABLE */
 	ret = z_pend_curr(&futex_lock, key, &futex_wait_q, timeout);
-	if (ret == -EAGAIN) {
-		ret = -ETIMEDOUT;
+	if ((ret == -EAGAIN) || (ret == -EINTR)) {
+		/* timed out or interrupted: nobody unpended us, so nobody decremented for us */
+		(void)atomic_dec(&futex->waiters);
+		if (ret == -EAGAIN) {
+			ret = -ETIMEDOUT;
+		}
 	}
 
 	return ret;
 }
 
+#ifdef CONFIG_USERSPACE
 static inline int z_vrfy_k_futex_wait(struct k_futex *futex, atomic_val_t expected,
 				      k_timeout_t timeout)
 {
@@ -222,3 +236,42 @@ static inline int z_vrfy_k_futex_wait(struct k_futex *futex, atomic_val_t expect
 	return z_impl_k_futex_wait(futex, expected, timeout);
 }
 #include <zephyr/syscalls/k_futex_wait_mrsh.c>
+#endif
+
+int z_impl_k_futex_wait_interruptible(struct k_futex *futex, atomic_val_t expected,
+				      k_timeout_t timeout, bool restart)
+{
+	const k_timepoint_t end = z_sig_deadline(timeout);
+	int ret;
+
+	while (true) {
+		unsigned long token;
+
+		if (!z_sig_pend_begin(&token)) {
+			ret = -EINTR;
+		} else {
+			ret = z_impl_k_futex_wait(futex, expected, sys_timepoint_timeout(end));
+			(void)z_sig_pend_end(token);
+		}
+		if ((ret == -EINTR) && z_sig_interrupted(token, restart, end)) {
+			/* a kernel thread's handler ran: wait again */
+			continue;
+		}
+		break;
+	}
+
+	return ret;
+}
+
+#ifdef CONFIG_USERSPACE
+static inline int z_vrfy_k_futex_wait_interruptible(struct k_futex *futex, atomic_val_t expected,
+						    k_timeout_t timeout, bool restart)
+{
+	if (K_SYSCALL_MEMORY_WRITE(futex, sizeof(struct k_futex)) != 0) {
+		return -EACCES;
+	}
+
+	return z_impl_k_futex_wait_interruptible(futex, expected, timeout, restart);
+}
+#include <zephyr/syscalls/k_futex_wait_interruptible_mrsh.c>
+#endif

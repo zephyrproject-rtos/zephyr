@@ -8,6 +8,7 @@ menuconfig POSIX_FILE_SYSTEM
 	select FILE_SYSTEM
 	select ZVFS
 	select ZVFS_FDTABLE
+	select ZVFS_FS
 	help
 	  This enables POSIX style file system related APIs.
 
