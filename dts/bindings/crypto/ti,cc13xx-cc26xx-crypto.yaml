@@ -1,0 +1,20 @@
+# Copyright (c) 2026 BeagleBoard.org Foundation
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  TI CC13xx/CC26xx crypto engine.
+
+  The CRYPTO module contains an AES engine with 128, 192 and 256-bit key
+  support and a SHA-2 hash engine. It has an internal key store and its own
+  bus-master DMA, so no external DMA controller is needed.
+
+compatible: "ti,cc13xx-cc26xx-crypto"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true

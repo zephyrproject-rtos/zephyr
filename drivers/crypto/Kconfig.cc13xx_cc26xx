@@ -1,0 +1,26 @@
+# TI CC13xx/CC26xx crypto engine configuration options
+
+# Copyright (c) 2026 BeagleBoard.org Foundation
+# SPDX-License-Identifier: Apache-2.0
+
+config CRYPTO_CC13XX_CC26XX
+	bool "TI CC13xx/CC26xx crypto engine driver"
+	default y
+	depends on DT_HAS_TI_CC13XX_CC26XX_CRYPTO_ENABLED
+	help
+	  Enable the TI CC13xx/CC26xx crypto engine driver.
+	  Only AES is currently implemented, with 128, 192 and 256-bit keys
+	  and the following modes:
+	  - ECB (Electronic Code Book)
+	  - CBC (Cipher Block Chaining)
+	  - CTR (Counter)
+
+if CRYPTO_CC13XX_CC26XX
+
+config CRYPTO_CC13XX_CC26XX_TIMEOUT_MS
+	int "Operation timeout in milliseconds"
+	default 100
+	help
+	  Maximum time to wait for the crypto engine to complete a DMA transfer.
+
+endif # CRYPTO_CC13XX_CC26XX
