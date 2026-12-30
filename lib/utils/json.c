@@ -576,12 +576,17 @@ static int decode_uint32(const struct json_token *token, uint32_t *num)
 {
 	char *endptr;
 	char prev_end;
+	unsigned long value;
+
+	if (*token->start == '-') {
+		return -ERANGE;
+	}
 
 	prev_end = *token->end;
 	*token->end = '\0';
 
 	errno = 0;
-	*num = strtoul(token->start, &endptr, 10);
+	value = strtoul(token->start, &endptr, 10);
 
 	*token->end = prev_end;
 
@@ -592,6 +597,11 @@ static int decode_uint32(const struct json_token *token, uint32_t *num)
 	if (endptr != token->end) {
 		return -EINVAL;
 	}
+
+	if (value > UINT32_MAX) {
+		return -ERANGE;
+	}
+	*num = value;
 
 	return 0;
 }
@@ -624,6 +634,10 @@ static int decode_uint64(const struct json_token *token, uint64_t *num)
 {
 	char *endptr;
 	char prev_end;
+
+	if (*token->start == '-') {
+		return -ERANGE;
+	}
 
 	prev_end = *token->end;
 	*token->end = '\0';
