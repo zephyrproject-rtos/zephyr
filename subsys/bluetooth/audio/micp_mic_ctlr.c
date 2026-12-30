@@ -246,8 +246,18 @@ static void micp_mic_ctlr_aics_discover_cb(struct bt_aics *inst, int err)
 	}
 
 	if (err == 0) {
-		/* Continue discovery of included services */
-		err = bt_gatt_discover(mic_ctlr->conn, &mic_ctlr->discover_params);
+		struct bt_gatt_discover_params *params = &mic_ctlr->discover_params;
+
+		/* micp_discover_include_func() left the start handle at the include. If the
+		 * include is the last attribute of the service, nothing is left to discover.
+		 */
+		if (params->start_handle == params->end_handle) {
+			micp_mic_ctlr_discover_complete(mic_ctlr, 0);
+		} else {
+			/* Continue discovery of included services after the include */
+			params->start_handle++;
+			err = bt_gatt_discover(mic_ctlr->conn, params);
+		}
 	}
 
 	if (err != 0) {
@@ -348,10 +358,10 @@ static uint8_t micp_discover_include_func(
 				.end_handle = include->end_handle,
 			};
 
-			/* Update discover params so we can continue where we
-			 * left off after bt_aics_discover
+			/* Update discover params so we can continue after the
+			 * include once bt_aics_discover() is done
 			 */
-			mic_ctlr->discover_params.start_handle = attr->handle + 1;
+			mic_ctlr->discover_params.start_handle = attr->handle;
 
 			inst_idx = mic_ctlr->aics_inst_cnt++;
 			err = bt_aics_discover(conn, mic_ctlr->aics[inst_idx],
@@ -466,6 +476,14 @@ static uint8_t primary_discover_func(struct bt_conn *conn,
 		int err;
 
 		LOG_DBG("Primary discover complete");
+
+		if (attr->handle == prim_service->end_handle) {
+			LOG_WRN("MICS without characteristics");
+			micp_mic_ctlr_discover_complete(mic_ctlr, -EBADMSG);
+
+			return BT_GATT_ITER_STOP;
+		}
+
 		mic_ctlr->start_handle = attr->handle + 1;
 		mic_ctlr->end_handle = prim_service->end_handle;
 

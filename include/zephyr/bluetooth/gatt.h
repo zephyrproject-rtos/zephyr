@@ -2300,6 +2300,10 @@ struct bt_gatt_subscribe_params {
  *
  *  @retval -EBUSY if @p params.ccc_handle is 0 and @kconfig{CONFIG_BT_GATT_AUTO_DISCOVER_CCC} is
  *  enabled and discovery for the @p params is already in progress.
+ *
+ *  @retval -EINVAL No Client Characteristic Configuration descriptor can belong to the value:
+ *  @p params.value_handle is the last handle (0xFFFF), or the descriptor is discovered
+ *  automatically and @p params.end_handle is not after @p params.value_handle.
  */
 int bt_gatt_subscribe(struct bt_conn *conn,
 		      struct bt_gatt_subscribe_params *params);

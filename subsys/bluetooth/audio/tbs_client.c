@@ -1592,6 +1592,14 @@ static uint8_t discover_func(struct bt_conn *conn,
 
 	if (attr == NULL) {
 #if defined(CONFIG_BT_TBS_CLIENT_CCID)
+		/* The CCID is mandatory, so a server without one is invalid */
+		if (current_inst->ccid_handle == 0U) {
+			LOG_WRN("No CCID in instance %u", tbs_index(conn, current_inst));
+			tbs_client_discover_complete(conn, -EBADMSG);
+
+			return BT_GATT_ITER_STOP;
+		}
+
 		/* Read the CCID as the last part of discovering a TBS instance */
 		tbs_client_disc_read_ccid(conn);
 #else
@@ -1838,6 +1846,13 @@ static uint8_t primary_discover_tbs_cb(struct bt_conn *conn, const struct bt_gat
 
 		prim_service = (struct bt_gatt_service_val *)attr->user_data;
 
+		if (attr->handle == prim_service->end_handle) {
+			LOG_WRN("TBS without characteristics");
+			tbs_client_discover_complete(conn, -EBADMSG);
+
+			return BT_GATT_ITER_STOP;
+		}
+
 		srv_inst->current_inst = &srv_inst->tbs_insts[srv_inst->inst_cnt++];
 		srv_inst->current_inst->start_handle = attr->handle + 1;
 		srv_inst->current_inst->end_handle = prim_service->end_handle;
@@ -1887,6 +1902,13 @@ static uint8_t primary_discover_gtbs_cb(struct bt_conn *conn, const struct bt_ga
 		LOG_DBG("[ATTRIBUTE] handle 0x%04X", attr->handle);
 
 		prim_service = (struct bt_gatt_service_val *)attr->user_data;
+
+		if (attr->handle == prim_service->end_handle) {
+			LOG_WRN("GTBS without characteristics");
+			tbs_client_discover_complete(conn, -EBADMSG);
+
+			return BT_GATT_ITER_STOP;
+		}
 
 		srv_inst->current_inst = &srv_inst->gtbs_inst;
 		srv_inst->current_inst->start_handle = attr->handle + 1;
@@ -1984,6 +2006,11 @@ int bt_tbs_client_originate_call(struct bt_conn *conn, uint8_t inst_index,
 
 	inst = tbs_inst_by_index(conn, inst_index);
 	if (inst == NULL) {
+		return -EINVAL;
+	}
+
+	if (inst->call_cp_sub_params.value_handle == 0U) {
+		LOG_DBG("Handle not set");
 		return -EINVAL;
 	}
 
