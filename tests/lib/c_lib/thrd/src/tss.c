@@ -11,13 +11,13 @@
 
 #include <zephyr/ztest.h>
 
-static tss_t key;
-static int32_t destroyed_values[2];
-static const int32_t forty_two = FORTY_TWO;
-static const int32_t seventy_three = SEVENTY_THREE;
+static ZTEST_BMEM tss_t key;
+static ZTEST_BMEM int32_t destroyed_values[2];
 
-static thrd_t thread1;
-static thrd_t thread2;
+static ZTEST_BMEM thrd_t thread1;
+static ZTEST_BMEM thrd_t thread2;
+static ZTEST_BMEM int32_t forty_two;
+static ZTEST_BMEM int32_t seventy_three;
 
 static void destroy_fn(void *arg)
 {
@@ -35,15 +35,9 @@ static void destroy_fn(void *arg)
 	}
 }
 
-ZTEST(libc_tss, test_tss_create_delete)
+ZTEST_USER(libc_tss, test_tss_create_delete)
 {
-	/* degenerate test cases */
-	if (false) {
-		/* pthread_key_create() has not been hardened against this */
-		zassert_equal(thrd_error, tss_create(NULL, NULL));
-		zassert_equal(thrd_error, tss_create(NULL, destroy_fn));
-	}
-	tss_delete(BIOS_FOOD);
+	tss_delete((tss_t)BIOS_FOOD);
 
 	/* happy path tested in before() / after() */
 }
@@ -60,15 +54,17 @@ static int thread_fn(void *arg)
 }
 
 /* test out separate threads doing tss_get() / tss_set() */
-ZTEST(libc_tss, test_tss_get_set)
+ZTEST_USER(libc_tss, test_tss_get_set)
 {
 	int res1 = BIOS_FOOD;
 	int res2 = BIOS_FOOD;
 
-	/* degenerate test cases */
-	zassert_is_null(tss_get(BIOS_FOOD));
-	zassert_not_equal(thrd_success, tss_set(FORTY_TWO, (void *)BIOS_FOOD));
-	zassert_is_null(tss_get(FORTY_TWO));
+	forty_two = FORTY_TWO;
+	seventy_three = SEVENTY_THREE;
+
+	zassert_is_null(tss_get((tss_t)BIOS_FOOD));
+	zassert_not_equal(thrd_success, tss_set((tss_t)FORTY_TWO, (void *)BIOS_FOOD));
+	zassert_is_null(tss_get((tss_t)FORTY_TWO));
 
 	zassert_equal(thrd_success, thrd_create(&thread1, thread_fn, (void *)&forty_two));
 	zassert_equal(thrd_success, thrd_create(&thread2, thread_fn, (void *)&seventy_three));

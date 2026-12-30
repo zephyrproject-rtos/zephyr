@@ -13,6 +13,9 @@
 
 /* Exports */
 GTEXT(z_x86_syscall_entry_stub)
+#ifdef CONFIG_PROCESS_VM
+GTEXT(z_x86_fork_resume)
+#endif
 GTEXT(z_x86_userspace_enter)
 GTEXT(arch_user_string_nlen)
 GTEXT(z_x86_user_string_nlen_fault_start)
@@ -21,6 +24,10 @@ GTEXT(z_x86_user_string_nlen_fixup)
 
 /* Imports */
 GDATA(_k_syscall_table)
+
+#if defined(CONFIG_SYSCALL_RETURN_HOOK)
+GTEXT(z_sig_handle)
+#endif
 
 #ifdef CONFIG_X86_KPTI
 /* Switch from the shadow to the kernel page table, switch to the interrupted
@@ -213,12 +220,96 @@ _id_ok:
 	xor	%edi, %edi
 	mov	_k_syscall_table(%edi, %esi, 4), %ebx
 
+#ifdef CONFIG_PROCESS_VM
+	/* The pushed argument slots already bank the caller's registers; ESI
+	 * (the syscall id register) is the one live value fork needs that has
+	 * no slot, so stash it per-thread for the child's resume context.
+	 */
+	movl	$_kernel, %eax
+	movl	_kernel_offset_to_current(%eax), %eax
+	movl	%esi, _thread_offset_to_fork_esi(%eax)
+#endif /* CONFIG_PROCESS_VM */
+
 	/* Run the handler, which is some entry in _k_syscall_table */
 	call	*%ebx
 
+#if defined(CONFIG_SYSCALL_RETURN_HOOK)
+	cmp	$K_SYSCALL_K_SIG_ACTION, %esi
+	je	_skip_z_sig_handle
+	cmp	$K_SYSCALL_K_SIG_CURRENT, %esi
+	je	_skip_z_sig_handle
+	cmp	$K_SYSCALL_K_SIG_RETURN, %esi
+	je	_do_sig_restore
+
+	/* Save syscall return value in thread arch storage */
+	movl	$_kernel, %edx
+	movl	_kernel_offset_to_current(%edx), %edx
+	movl	%eax, _thread_offset_to_sig_eax(%edx)
+
+	/* Pass privileged syscall frame pointer to z_sig_handle() */
+	push	24(%esp)
+	call	z_sig_handle
+	add	$4, %esp
+	test	%eax, %eax
+	jz	_do_sig_return
+
+	/*
+	 * z_sig_handle() redirected the return path into the signal trampoline. The trampoline
+	 * chain clobbers the registers the interrupted context expects preserved across the
+	 * syscall, and k_sig_return() resumes the interrupted context without unwinding, so
+	 * capture them now: EDX, ECX, EBX, and EDI from this syscall's argument slots (the
+	 * exit path below reloads them from there), and EBP and ESI still in-register.
+	 */
+	movl	$_kernel, %edx
+	movl	_kernel_offset_to_current(%edx), %edx
+	movl	4(%esp), %ecx
+	movl	%ecx, (__thread_sig_user_s_OFFSET + 0)(%edx)
+	movl	8(%esp), %ecx
+	movl	%ecx, (__thread_sig_user_s_OFFSET + 4)(%edx)
+	movl	12(%esp), %ecx
+	movl	%ecx, (__thread_sig_user_s_OFFSET + 8)(%edx)
+	movl	16(%esp), %ecx
+	movl	%ecx, (__thread_sig_user_s_OFFSET + 12)(%edx)
+	movl	%ebp, (__thread_sig_user_s_OFFSET + 16)(%edx)
+	movl	%esi, (__thread_sig_user_s_OFFSET + 20)(%edx)
+	jmp	_do_sig_return
+
+_do_sig_restore:
+	/*
+	 * Restore the registers captured when the trampoline was entered: write EDX, ECX,
+	 * EBX, and EDI into this syscall's argument slots so the exit path below pops the
+	 * captured values, and reload EBP and ESI directly.
+	 */
+	movl	$_kernel, %edx
+	movl	_kernel_offset_to_current(%edx), %edx
+	movl	(__thread_sig_user_s_OFFSET + 0)(%edx), %ecx
+	movl	%ecx, 4(%esp)
+	movl	(__thread_sig_user_s_OFFSET + 4)(%edx), %ecx
+	movl	%ecx, 8(%esp)
+	movl	(__thread_sig_user_s_OFFSET + 8)(%edx), %ecx
+	movl	%ecx, 12(%esp)
+	movl	(__thread_sig_user_s_OFFSET + 12)(%edx), %ecx
+	movl	%ecx, 16(%esp)
+	movl	(__thread_sig_user_s_OFFSET + 16)(%edx), %ebp
+	movl	(__thread_sig_user_s_OFFSET + 20)(%edx), %esi
+
+_do_sig_return:
+	/* Restore syscall return value from thread arch storage */
+	movl	$_kernel, %edx
+	movl	_kernel_offset_to_current(%edx), %edx
+	movl	_thread_offset_to_sig_eax(%edx), %eax
+
+_skip_z_sig_handle:
+#endif
+
 	/* EAX now contains return value. Pop or xor everything else to prevent
 	 * information leak from kernel mode.
+	 *
+	 * Entered by z_x86_fork_resume() with ESP at a staged frame and EAX
+	 * holding the child's return value.
 	 */
+.global z_x86_syscall_exit
+z_x86_syscall_exit:
 	pop	%edx		/* old arg1 value, discard it */
 	pop	%edx
 	pop	%ecx
@@ -238,6 +329,32 @@ _bad_syscall:
 	mov	$K_SYSCALL_BAD, %esi
 	jmp	_id_ok
 
+
+#ifdef CONFIG_PROCESS_VM
+/*
+ * FUNC_NORETURN void z_x86_fork_resume(void *frame)
+ *
+ * Enter user mode resuming a fork-copied syscall frame: the child returns
+ * from the fork syscall its parent made, with EAX = 0. The frame was staged
+ * at the top of this thread's privilege stack by arch_fork_frame_init(), in
+ * the exact layout the syscall exit path unwinds (argument slots, ssf slot,
+ * then the iret frame). EBP is preserved in-register by the exit path, and
+ * ESI holds the syscall id per the calling convention, so both are loaded
+ * here from the staged state.
+ */
+SECTION_FUNC(TEXT, z_x86_fork_resume)
+	cli
+	movl	4(%esp), %esp
+
+	/* user EBP from its argument slot; ESI from the per-thread stash */
+	movl	20(%esp), %ebp
+	movl	$_kernel, %eax
+	movl	_kernel_offset_to_current(%eax), %eax
+	movl	_thread_offset_to_fork_esi(%eax), %esi
+
+	xor	%eax, %eax	/* the child's fork returns 0 */
+	jmp	z_x86_syscall_exit
+#endif /* CONFIG_PROCESS_VM */
 
 /*
  * size_t arch_user_string_nlen(const char *s, size_t maxsize, int *err_arg)
@@ -353,3 +470,15 @@ SECTION_FUNC(TEXT, z_x86_userspace_enter)
 
 	/* We will land in z_thread_entry() in user mode after this */
 	KPTI_IRET_USER
+
+#ifdef CONFIG_SIGNAL
+/*
+ * A thread that faulted or was killed in user mode resumes here, in user mode. Nothing touches
+ * the stack: the fault may have been on it.
+ */
+GTEXT(z_sig_fault_entry)
+SECTION_FUNC(TEXT, z_sig_fault_entry)
+	movl	$K_SYSCALL_K_SIG_FAULT, %esi
+	int	$0x80
+	jmp	z_sig_fault_entry
+#endif /* CONFIG_SIGNAL */

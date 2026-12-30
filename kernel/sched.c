@@ -23,6 +23,7 @@
 #include <zephyr/sys/atomic.h>
 #include <zephyr/sys/math_extras.h>
 #include <zephyr/timing/timing.h>
+#include <zephyr/sys/thread.h>
 #include <zephyr/sys/util.h>
 #include <metairq.h>
 #include <run_q.h>
@@ -166,6 +167,32 @@ void z_yield_testing_only(void)
  * (aborting _current will not return, obviously), which may be after
  * a context switch.
  */
+void z_sched_kick(struct k_thread *thread)
+{
+#if defined(CONFIG_SMP) && defined(CONFIG_SCHED_IPI_SUPPORTED)
+	K_SPINLOCK(&_sched_spinlock) {
+		struct _cpu *cpu = z_smp_thread_active_elsewhere(thread);
+
+		if (cpu != NULL) {
+#ifdef CONFIG_ARCH_HAS_DIRECTED_IPIS
+			arch_sched_directed_ipi(IPI_CPU_MASK(cpu->id));
+#else
+			arch_sched_broadcast_ipi();
+#endif /* CONFIG_ARCH_HAS_DIRECTED_IPIS */
+		}
+	}
+#else
+	ARG_UNUSED(thread);
+#endif /* CONFIG_SMP && CONFIG_SCHED_IPI_SUPPORTED */
+}
+
+void z_sched_kick_all(void)
+{
+#if defined(CONFIG_SMP) && defined(CONFIG_SCHED_IPI_SUPPORTED)
+	arch_sched_broadcast_ipi();
+#endif /* CONFIG_SMP && CONFIG_SCHED_IPI_SUPPORTED */
+}
+
 void z_thread_halt(struct k_thread *thread, k_spinlock_key_t key,
 					bool terminate)
 {
@@ -286,6 +313,12 @@ static void pend_locked(struct k_thread *thread, _wait_q_t *wait_q, k_timeout_t 
 #ifdef CONFIG_KERNEL_COHERENCE
 	__ASSERT_NO_MSG(wait_q == NULL || sys_cache_is_mem_coherent(wait_q));
 #endif /* CONFIG_KERNEL_COHERENCE */
+#ifdef CONFIG_SIGNAL
+	if (thread->base.sig.pend_interruptible && thread->base.sig.pend_interrupted) {
+		/* a signal arrived first: the pend returns -EINTR without waiting */
+		return;
+	}
+#endif /* CONFIG_SIGNAL */
 	add_to_waitq_locked(thread, wait_q);
 	(void)z_add_thread_timeout(thread, handler, timeout);
 }
@@ -307,6 +340,58 @@ void z_unpend_thread_no_timeout(struct k_thread *thread)
 		}
 	}
 }
+
+/* the result of the current thread's pend, -EINTR when a signal cut it short */
+static inline int z_pend_result(int swap_rc)
+{
+#ifdef CONFIG_SIGNAL
+	if (_current->base.sig.pend_interrupted) {
+		return -EINTR;
+	}
+#endif /* CONFIG_SIGNAL */
+	return swap_rc;
+}
+
+#ifdef CONFIG_SIGNAL
+void z_sched_sig_interrupt(struct k_thread *thread)
+{
+	k_spinlock_key_t key = z_sched_spinlock_lock();
+	bool wake = false;
+
+	if ((thread->base.thread_state & (_THREAD_DEAD | _THREAD_ABORTING)) == 0U) {
+		if (thread->base.sig.pend_interruptible) {
+			thread->base.sig.pend_interrupted = true;
+		}
+		if (thread->base.pended_on != NULL) {
+			if (thread->base.sig.pend_interruptible) {
+				(void)z_try_abort_thread_timeout(thread);
+				unpend_thread_no_timeout(thread);
+				arch_thread_return_value_set(thread, -EINTR);
+				wake = true;
+			}
+		} else if (z_is_thread_sleeping(thread)) {
+			/* k_sleep() returns the time left; the sleeper looks for the signal */
+			(void)z_try_abort_thread_timeout(thread);
+			z_mark_thread_as_not_sleeping(thread);
+			wake = true;
+		}
+	}
+	if (wake) {
+		ready_thread(thread);
+	}
+	/* a runnable target runs before a sender of its priority resumes, as under Linux */
+	if ((thread != _current) && (wake || z_is_thread_queued(thread)) && !arch_is_in_isr() &&
+	    thread_is_preemptible(_current) && (z_sched_prio_cmp(_current, thread) == 0)) {
+		move_current_to_end_of_prio_q();
+		wake = true;
+	}
+	if (wake) {
+		z_reschedule_locked(key);
+	} else {
+		z_sched_spinlock_unlock(key);
+	}
+}
+#endif /* CONFIG_SIGNAL */
 
 void z_sched_wake_thread_locked(struct k_thread *thread)
 {
@@ -386,13 +471,29 @@ ALWAYS_INLINE int z_pend_curr_handler(struct k_spinlock *lock, k_spinlock_key_t 
 	(void) z_sched_spinlock_lock();
 	pend_locked(_current, wait_q, timeout, handler);
 	k_spin_release(lock);
-	return z_swap_locked(key);
+	return z_pend_result(z_swap_locked(key));
 }
 
 int z_pend_curr(struct k_spinlock *lock, k_spinlock_key_t key, _wait_q_t *wait_q,
 		k_timeout_t timeout)
 {
 	return z_pend_curr_handler(lock, key, wait_q, timeout, z_thread_timeout);
+}
+
+int z_sched_waitq_pend_if(_wait_q_t *wait_q, k_timeout_t timeout, atomic_t *gen,
+			  atomic_val_t expected)
+{
+#if defined(CONFIG_TIMESLICING) && defined(CONFIG_SWAP_NONATOMIC)
+	pending_current = _current;
+#endif /* CONFIG_TIMESLICING && CONFIG_SWAP_NONATOMIC */
+	k_spinlock_key_t key = k_spin_lock(&_sched_spinlock);
+
+	if (atomic_get(gen) != expected) {
+		k_spin_unlock(&_sched_spinlock, key);
+		return 1;
+	}
+	pend_locked(_current, wait_q, timeout, z_thread_timeout);
+	return z_pend_result(z_swap(&_sched_spinlock, key));
 }
 
 struct k_thread *z_unpend1_no_timeout(_wait_q_t *wait_q)
@@ -648,6 +749,12 @@ static void halt_thread(struct k_thread *thread, uint8_t new_state, k_spinlock_k
 		}
 
 		if (new_state == _THREAD_DEAD) {
+#ifdef CONFIG_THREAD_CANCEL
+			/* a cancellation request that never actuated is retired with the thread */
+			if (atomic_cas(&thread->base.cancel_pending, 1, 0)) {
+				atomic_dec(&z_syscall_work_pending);
+			}
+#endif /* CONFIG_THREAD_CANCEL */
 			if (thread->base.pended_on != NULL) {
 				unpend_thread_no_timeout(thread);
 			}
@@ -711,7 +818,19 @@ static void halt_thread(struct k_thread *thread, uint8_t new_state, k_spinlock_k
 
 		SYS_PORT_TRACING_FUNC(k_thread, sched_abort, thread);
 
+		/* a detached thread's death is its last use; a pinned leader stays for reap */
+#ifdef CONFIG_THREAD_DETACH
+		bool reap = k_thread_is_detached(thread) && !z_process_leader_pinned(thread);
+#else
+		bool reap = false;
+#endif /* CONFIG_THREAD_DETACH */
+		/* halting on its own stack (decided before _current may be dummified) */
+		bool self = (thread == _current);
+
 		z_thread_release(thread);
+#ifdef CONFIG_PROCESS
+		z_process_exit_thread(thread);
+#endif /* CONFIG_PROCESS */
 
 		/* Do this "set _current to dummy" step last so that
 		 * subsystems above can rely on _current being
@@ -747,11 +866,28 @@ static void halt_thread(struct k_thread *thread, uint8_t new_state, k_spinlock_k
 		 * thread_halt_spin()).
 		 */
 		z_smp_clear_halting(thread);
+
+		z_thread_retire(thread, self, reap);
 	}
 }
 
 void z_sched_halt_thread_locked(struct k_thread *thread, uint8_t new_state, k_spinlock_key_t *key)
 	ALIAS_OF(halt_thread);
+
+void z_thread_halt_cancel(struct k_thread *thread)
+{
+#ifdef CONFIG_SMP
+	if ((thread->base.thread_state & _THREAD_SUSPENDING) == 0U) {
+		return;
+	}
+	barrier_dmem_fence_full(); /* Other cpus spin on this locklessly! */
+	thread->base.thread_state &= ~_THREAD_SUSPENDING;
+	z_smp_halt_queue_wake(thread);
+	update_cache(1);
+#else
+	ARG_UNUSED(thread);
+#endif /* CONFIG_SMP */
+}
 
 void z_thread_suspend_current(struct k_thread *thread)
 {

@@ -61,4 +61,27 @@ GEN_OFFSET_SYM(x86_cpuboot_t, sp);
 GEN_OFFSET_SYM(x86_cpuboot_t, stack_size);
 GEN_ABSOLUTE_SYM(__X86_CPUBOOT_SIZEOF, sizeof(x86_cpuboot_t));
 
+#ifdef CONFIG_USERSPACE
+/* the save frame every system call pushes, read back by the return hook and by a fork */
+GEN_OFFSET_STRUCT(x86_ssf, rsp);
+GEN_OFFSET_STRUCT(x86_ssf, rdi);
+GEN_OFFSET_STRUCT(x86_ssf, rax);
+GEN_OFFSET_STRUCT(x86_ssf, r15);
+GEN_OFFSET_STRUCT(x86_ssf, r14);
+GEN_OFFSET_STRUCT(x86_ssf, r13);
+GEN_OFFSET_STRUCT(x86_ssf, r12);
+GEN_OFFSET_STRUCT(x86_ssf, rbp);
+GEN_OFFSET_STRUCT(x86_ssf, rbx);
+GEN_OFFSET_STRUCT(x86_ssf, syscall_id);
+GEN_ABSOLUTE_SYM(__X86_SSF_SIZEOF, sizeof(struct x86_ssf));
+
+#ifdef CONFIG_SYSCALL_RETURN_HOOK
+GEN_ABSOLUTE_SYM(__thread_sig_user_s_OFFSET,
+		 offsetof(struct k_thread, base.sig.user.s));
+#endif /* CONFIG_SYSCALL_RETURN_HOOK */
+#ifdef CONFIG_SIGNAL
+GEN_ABSOLUTE_SYM(__thread_sig_killed_OFFSET, offsetof(struct k_thread, base.sig.killed));
+#endif /* CONFIG_SIGNAL */
+#endif /* CONFIG_USERSPACE */
+
 #endif /* _X86_OFFSETS_INC_ */

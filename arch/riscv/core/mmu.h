@@ -81,6 +81,8 @@
 
 /* RISC-V supports multiple page sizes; starting with 4KB base pages */
 #define PAGE_SIZE_SHIFT 12U
+/* <limits.h> may define PAGE_SIZE as well */
+#undef PAGE_SIZE
 #define PAGE_SIZE       BIT(PAGE_SIZE_SHIFT)
 #define PAGE_MASK       (PAGE_SIZE - 1)
 

@@ -33,6 +33,26 @@ config NET_SOCKETS_CONNECT_TIMEOUT
 	  API call will timeout if we have not received SYN-ACK from
 	  peer.
 
+config NET_SOCKETS_CONNECT_RESTART
+	bool "Restart zsock_connect() after a handler"
+	depends on SIGNAL
+	default y
+	help
+	  A zsock_connect() a caught signal interrupts restarts when its handler,
+	  installed with K_SIG_SA_RESTART, returns: it goes on waiting for the
+	  connection it started. Disabled, it fails with errno EINTR after any
+	  handler, and the connection is established asynchronously.
+
+config NET_SOCKETS_TIMEOUT_RESTART
+	bool "Restart a socket wait that has a timeout after a handler"
+	depends on SIGNAL
+	default y
+	help
+	  A socket call that waits under a receive timeout, which a caught signal
+	  interrupts, restarts when its handler, installed with K_SIG_SA_RESTART,
+	  returns, and keeps its original deadline. Disabled, it fails with errno
+	  EINTR after any handler. A wait without a timeout restarts either way.
+
 config NET_SOCKETS_DNS_TIMEOUT
 	int "Timeout value in milliseconds for DNS queries"
 	default 2000

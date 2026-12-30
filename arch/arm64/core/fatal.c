@@ -23,6 +23,7 @@
 #include <zephyr/sys/poweroff.h>
 #include <kernel_arch_func.h>
 #include <kernel_arch_interface.h>
+#include <kernel_internal.h>
 #include <zephyr/arch/exception.h>
 
 #include "paging.h"
@@ -493,6 +494,23 @@ static bool is_bti_violation(uint64_t esr)
  * PAC authentication failures typically manifest as FPAC exceptions
  * with Exception Class (EC) 0x1c.
  */
+#ifdef CONFIG_MEM_WRITE_FAULT_HOOK
+/* a data abort caused by a write to a page the translation table protects */
+static bool is_write_permission_fault(uint64_t esr)
+{
+	uint64_t ec = GET_ESR_EC(esr);
+	uint64_t iss = GET_ESR_ISS(esr);
+
+	/* data abort from a lower or the current exception level */
+	if ((ec != 0x24) && (ec != 0x25)) {
+		return false;
+	}
+
+	/* WnR set and a permission fault status code (0b0011LL) */
+	return ((iss & BIT(6)) != 0) && ((iss & 0x3c) == 0x0c);
+}
+#endif /* CONFIG_MEM_WRITE_FAULT_HOOK */
+
 static bool is_pac_failure(uint64_t esr, uint64_t far)
 {
 #ifdef CONFIG_ARM_PAC
@@ -608,12 +626,93 @@ static void dump_ptable_walk(uintptr_t addr)
 }
 #endif
 
+#ifdef CONFIG_SIGNAL_FAULT
+/* PSTATE.BTYPE: the resume in z_sig_fault_entry() is not a branch */
+#define SPSR_BTYPE_MASK (3ULL << 10)
+
+/* a fault taken at EL0 generates the signal Linux generates for it */
+static bool user_fault_signal(struct arch_esf *esf, uint64_t esr, uint64_t far)
+{
+	int signo = K_SIG_SEGV;
+	int code;
+	void *addr = (void *)far;
+	uint64_t fsc = esr & 0x3fULL;
+
+	switch (GET_ESR_EC(esr)) {
+	case 0x20: /* instruction abort */
+	case 0x24: /* data abort */
+		if (fsc == 0x21U) {
+			signo = K_SIG_BUS;
+			code = K_BUS_ADRALN;
+		} else if (fsc == 0x10U) {
+			signo = K_SIG_BUS;
+			code = K_BUS_OBJERR;
+		} else {
+			/* address size and translation faults: nothing mapped there */
+			code = (fsc < 0x08U) ? K_SEGV_MAPERR : K_SEGV_ACCERR;
+		}
+		break;
+	case 0x22: /* PC alignment */
+		signo = K_SIG_BUS;
+		code = K_BUS_ADRALN;
+		break;
+	case 0x26: /* SP alignment */
+		signo = K_SIG_BUS;
+		code = K_BUS_ADRALN;
+		addr = (void *)read_sp_el0();
+		break;
+	case 0x00: /* unknown reason: an undefined instruction */
+	case 0x0d: /* branch target identification */
+	case 0x18: /* trapped system register access */
+		signo = K_SIG_ILL;
+		code = K_ILL_ILLOPC;
+		addr = (void *)esf->elr;
+		break;
+	case 0x0e: /* illegal execution state */
+		signo = K_SIG_ILL;
+		code = K_ILL_ILLOPN;
+		addr = (void *)esf->elr;
+		break;
+	case 0x15: /* an SVC that is not a system call */
+		signo = K_SIG_ILL;
+		code = K_ILL_ILLTRP;
+		addr = (void *)esf->elr;
+		break;
+	case 0x2c: /* trapped floating-point exception */
+		signo = K_SIG_FPE;
+		code = K_FPE_FLTINV;
+		addr = (void *)esf->elr;
+		break;
+	case 0x3c: /* BRK */
+		signo = K_SIG_TRAP;
+		code = K_TRAP_BRKPT;
+		addr = (void *)esf->elr;
+		break;
+	default:
+		return false;
+	}
+
+	if (!z_sig_fault(signo, code, addr)) {
+		return false;
+	}
+
+	esf->elr = (uint64_t)(uintptr_t)z_sig_fault_entry;
+	esf->spsr &= ~SPSR_BTYPE_MASK;
+
+	return true;
+}
+#endif /* CONFIG_SIGNAL_FAULT */
+
 static void arm64_fatal_error(unsigned int reason, struct arch_esf *esf, bool allow_demand_paging)
 {
 	uint64_t esr = 0;
 	uint64_t elr = 0;
 	uint64_t far = 0;
 	uint64_t el;
+#ifdef CONFIG_SIGNAL_FAULT
+	/* the stack overflow check below may turn a fault into K_ERR_STACK_CHK_FAIL */
+	bool cpu_fault = (reason == K_ERR_CPU_EXCEPTION);
+#endif /* CONFIG_SIGNAL_FAULT */
 
 	if (reason != K_ERR_SPURIOUS_IRQ) {
 		el = read_currentel();
@@ -647,10 +746,24 @@ static void arm64_fatal_error(unsigned int reason, struct arch_esf *esf, bool al
 			reason = K_ERR_CPU_EXCEPTION;
 		}
 
+#ifdef CONFIG_MEM_WRITE_FAULT_HOOK
+		if (allow_demand_paging && (reason != K_ERR_STACK_CHK_FAIL) &&
+		    is_write_permission_fault(esr) && z_mem_write_fault((void *)far)) {
+			return;
+		}
+#endif /* CONFIG_MEM_WRITE_FAULT_HOOK */
+
 		if (IS_ENABLED(CONFIG_DEMAND_PAGING) && allow_demand_paging &&
 		    reason != K_ERR_STACK_CHK_FAIL && z_arm64_do_demand_paging(esf, esr, far)) {
 			return;
 		}
+
+#ifdef CONFIG_SIGNAL_FAULT
+		if (cpu_fault && (esf != NULL) && ((esf->spsr & SPSR_MODE_MASK) == 0U) &&
+		    user_fault_signal(esf, esr, far)) {
+			return;
+		}
+#endif /* CONFIG_SIGNAL_FAULT */
 
 		if (GET_EL(el) != MODE_EL0) {
 #ifdef CONFIG_EXCEPTION_DEBUG
