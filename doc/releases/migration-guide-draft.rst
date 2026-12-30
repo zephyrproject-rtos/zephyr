@@ -1443,6 +1443,15 @@ W1
   should update their ``include:`` statements accordingly; the old files are kept as thin
   includes of the new ones for compatibility.
 
+Watchdog
+========
+
+* :dtcompatible:`st,stm32-window-watchdog` now applies ``window.min`` of
+  :c:struct:`wdt_timeout_cfg`, which it previously ignored. A feed earlier than ``window.min``
+  after the previous one resets the MCU. Applications that set a non-zero ``window.min`` without
+  respecting it must set it to ``0``. :c:func:`wdt_install_timeout` now returns ``-EBUSY`` once
+  :c:func:`wdt_setup` has enabled the watchdog. (:github:`68572`)
+
 Wi-Fi
 =====
 

@@ -83,41 +83,40 @@ LOG_MODULE_REGISTER(wdt_wwdg_stm32);
 #define ABS_DIFF_UINT(a, b)  ((a) > (b) ? (a) - (b) : (b) - (a))
 #define WWDG_TIMEOUT_ERROR_MARGIN(__TIMEOUT__)   (__TIMEOUT__ / 10)
 #define IS_WWDG_TIMEOUT(__TIMEOUT_GOLDEN__, __TIMEOUT__)  \
-	ABS_DIFF_UINT(__TIMEOUT__, __TIMEOUT_GOLDEN__) < \
-	WWDG_TIMEOUT_ERROR_MARGIN(__TIMEOUT_GOLDEN__)
+	(ABS_DIFF_UINT(__TIMEOUT__, __TIMEOUT_GOLDEN__) < \
+	 WWDG_TIMEOUT_ERROR_MARGIN(__TIMEOUT_GOLDEN__))
 
 static void wwdg_stm32_irq_config(const struct device *dev);
 
-static uint32_t wwdg_stm32_get_pclk(const struct device *dev)
+static int wwdg_stm32_get_pclk(const struct device *dev, uint32_t *pclk)
 {
 	const struct device *const clk = DEVICE_DT_GET(STM32_CLOCK_CONTROL_NODE);
 	const struct wwdg_stm32_config *cfg = WWDG_STM32_CFG(dev);
-	uint32_t pclk_rate;
 
-	if (clock_control_get_rate(clk, (clock_control_subsys_t) &cfg->pclken,
-			       &pclk_rate) < 0) {
+	if ((clock_control_get_rate(clk, (clock_control_subsys_t)&cfg->pclken,
+				    pclk) < 0) ||
+	    (*pclk == 0U)) {
 		LOG_ERR("Failed call clock_control_get_rate");
 		return -EIO;
 	}
 
-	return pclk_rate;
+	return 0;
 }
 
 /**
  * @brief Calculates the timeout in microseconds.
  *
- * @param dev Pointer to device structure.
+ * @param pclk The WWDG bus clock rate in Hz.
  * @param prescaler_exp The prescaler exponent value(Base 2).
  * @param counter The counter value.
  * @return The timeout calculated in microseconds.
  */
-static uint32_t wwdg_stm32_get_timeout(const struct device *dev,
+static uint32_t wwdg_stm32_get_timeout(uint32_t pclk,
 				       uint32_t prescaler_exp,
 				       uint32_t counter)
 {
-	uint32_t pclk = wwdg_stm32_get_pclk(dev);
 	uint32_t ticks = (counter & 0x3FU) + 1U;
-	uint64_t divider = WWDG_INTERNAL_DIVIDER << prescaler_exp;
+	uint64_t divider = (uint64_t)WWDG_INTERNAL_DIVIDER << prescaler_exp;
 	uint64_t num = (uint64_t)ticks * divider * (uint64_t)USEC_PER_SEC;
 	uint64_t time_us64 = num / (uint64_t)pclk;
 
@@ -127,39 +126,71 @@ static uint32_t wwdg_stm32_get_timeout(const struct device *dev,
 }
 
 /**
- * @brief Calculates prescaler & counter values.
+ * @brief Converts a duration in microseconds to WWDG ticks, rounded up.
  *
- * @param dev Pointer to device structure.
- * @param timeout Timeout value in microseconds.
+ * @param pclk The WWDG bus clock rate in Hz.
+ * @param time_us Duration in microseconds.
+ * @param prescaler_exp The prescaler exponent value(Base 2).
+ * @return The number of WWDG ticks.
+ */
+static uint64_t wwdg_stm32_us_to_ticks(uint32_t pclk, uint32_t time_us,
+				       uint32_t prescaler_exp)
+{
+	uint64_t divider = (uint64_t)WWDG_INTERNAL_DIVIDER << prescaler_exp;
+	uint64_t num = (uint64_t)time_us * (uint64_t)pclk;
+	uint64_t den = (uint64_t)USEC_PER_SEC * divider;
+
+	return DIV_ROUND_UP(num, den);
+}
+
+/**
+ * @brief Calculates prescaler, counter, and window values.
+ *
+ * Selects the smallest prescaler that can represent @p max_timeout, then
+ * derives the down-counting window value for @p min_timeout using the same
+ * prescaler. A feed is rejected with a reset while counter > window, and
+ * accepted once counter <= window (including counter == WWDG_COUNTER_MIN).
+ *
+ * @param pclk The WWDG bus clock rate in Hz.
+ * @param max_timeout Maximum timeout value in microseconds.
+ * @param min_timeout Minimum feed window time in microseconds.
  * @param prescaler_exp Pointer to prescaler exponent value(Base 2).
  * @param counter Pointer to counter value.
+ * @param window Pointer to window value.
+ * @retval 0 On success.
+ * @retval -EINVAL If @p min_timeout leaves no tick to feed before reset.
  */
-static void wwdg_stm32_convert_timeout(const struct device *dev,
-				       uint32_t timeout,
-				       uint32_t *prescaler_exp,
-				       uint32_t *counter)
+static int wwdg_stm32_convert_timeout(uint32_t pclk,
+				      uint32_t max_timeout,
+				      uint32_t min_timeout,
+				      uint32_t *prescaler_exp,
+				      uint32_t *counter,
+				      uint32_t *window)
 {
-	uint32_t pclk = wwdg_stm32_get_pclk(dev);
-	uint32_t psc_exp;
-	uint32_t count;
+	uint64_t min_ticks;
 
-	for (psc_exp = 0U; psc_exp <= WWDG_PRESCALER_EXPONENT_MAX; psc_exp++) {
-		uint32_t divider = WWDG_INTERNAL_DIVIDER << psc_exp;
-		uint64_t num = (uint64_t)timeout * (uint64_t)pclk;
-		uint64_t den = (uint64_t)USEC_PER_SEC * (uint64_t)divider;
+	/* Default to max possible value if max_timeout exceeds hardware limit */
+	*counter = WWDG_COUNTER_MAX;
+	*prescaler_exp = WWDG_PRESCALER_EXPONENT_MAX;
 
-		count = (num / den) + WWDG_RESET_LIMIT;
+	for (uint32_t psc_exp = 0U; psc_exp <= WWDG_PRESCALER_EXPONENT_MAX; psc_exp++) {
+		uint64_t max_ticks = wwdg_stm32_us_to_ticks(pclk, max_timeout, psc_exp);
 
-		if (count <= WWDG_COUNTER_MAX) {
-			*counter = count;
+		if (IN_RANGE(max_ticks, 1U, WWDG_COUNTER_MAX - WWDG_COUNTER_MIN + 1U)) {
+			*counter = WWDG_COUNTER_MIN + (uint32_t)max_ticks - 1U;
 			*prescaler_exp = psc_exp;
-			return;
+			break;
 		}
 	}
 
-	/* timeout longer than wwdg can provide, set to max possible value */
-	*counter = WWDG_COUNTER_MAX;
-	*prescaler_exp = WWDG_PRESCALER_EXPONENT_MAX;
+	min_ticks = wwdg_stm32_us_to_ticks(pclk, min_timeout, *prescaler_exp);
+	if (min_ticks > (*counter - WWDG_COUNTER_MIN)) {
+		return -EINVAL;
+	}
+
+	*window = *counter - (uint32_t)min_ticks;
+
+	return 0;
 }
 
 static int wwdg_stm32_setup(const struct device *dev, uint8_t options)
@@ -218,26 +249,54 @@ static int wwdg_stm32_install_timeout(const struct device *dev,
 
 	struct wwdg_stm32_data *data = WWDG_STM32_DATA(dev);
 	WWDG_TypeDef *wwdg = WWDG_STM32_STRUCT(dev);
-	uint32_t timeout = config->window.max * USEC_PER_MSEC;
+	uint32_t pclk;
+	uint32_t timeout_max;
+	uint32_t timeout_min;
 	uint32_t calculated_timeout;
 	uint32_t prescaler_exp = 0U;
 	uint32_t counter = 0U;
+	uint32_t window = 0U;
+	int ret;
+
+	if (LL_WWDG_IsEnabled(wwdg)) {
+		return -EBUSY;
+	}
+
+	if ((config->window.max > (UINT32_MAX / USEC_PER_MSEC)) ||
+	    (config->window.min > (UINT32_MAX / USEC_PER_MSEC)) ||
+	    (config->window.min >= config->window.max)) {
+		return -EINVAL;
+	}
+
+	ret = wwdg_stm32_get_pclk(dev, &pclk);
+	if (ret < 0) {
+		return ret;
+	}
+
+	timeout_max = config->window.max * USEC_PER_MSEC;
+	timeout_min = config->window.min * USEC_PER_MSEC;
+
+	ret = wwdg_stm32_convert_timeout(pclk, timeout_max, timeout_min,
+					 &prescaler_exp, &counter, &window);
+	if (ret < 0) {
+		return ret;
+	}
+
+	calculated_timeout = wwdg_stm32_get_timeout(pclk, prescaler_exp, counter);
+
+	LOG_DBG("prescaler: %d", (1 << prescaler_exp));
+	LOG_DBG("Desired WDT: %d us", timeout_max);
+	LOG_DBG("Set WDT:     %d us", calculated_timeout);
+	LOG_DBG("Window min:  %d us (reg 0x%x)", timeout_min, window);
+
+	if (!(IN_RANGE(counter, WWDG_COUNTER_MIN, WWDG_COUNTER_MAX) &&
+	      IS_WWDG_TIMEOUT(timeout_max, calculated_timeout))) {
+		/* One of the parameters provided is invalid */
+		return -EINVAL;
+	}
 
 	if (config->callback != NULL) {
 		data->callback = config->callback;
-	}
-
-	wwdg_stm32_convert_timeout(dev, timeout, &prescaler_exp, &counter);
-	calculated_timeout = wwdg_stm32_get_timeout(dev, prescaler_exp, counter);
-
-	LOG_DBG("prescaler: %d", (1 << prescaler_exp));
-	LOG_DBG("Desired WDT: %d us", timeout);
-	LOG_DBG("Set WDT:     %d us", calculated_timeout);
-
-	if (!(IN_RANGE(counter, WWDG_COUNTER_MIN, WWDG_COUNTER_MAX) &&
-	      IS_WWDG_TIMEOUT(timeout, calculated_timeout))) {
-		/* One of the parameters provided is invalid */
-		return -EINVAL;
 	}
 
 	data->counter = counter;
@@ -247,10 +306,8 @@ static int wwdg_stm32_install_timeout(const struct device *dev,
 	LL_WWDG_SetPrescaler(wwdg,
 		(prescaler_exp << WWDG_PRESCALER_POS) & WWDG_PRESCALER_MASK);
 
-	/* Set window the same as the counter to be able to feed the WWDG almost
-	 * immediately
-	 */
-	LL_WWDG_SetWindow(wwdg, counter);
+	/* Set window to enforce window.min (equals counter when window.min == 0) */
+	LL_WWDG_SetWindow(wwdg, window);
 	LL_WWDG_SetCounter(wwdg, counter);
 
 	return 0;
