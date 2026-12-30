@@ -19,7 +19,7 @@
 #include <zephyr/ztest.h>
 
 #include "host/conn_internal.h"
-#include "host/classic/l2cap_br_interface.h"
+#include "host/classic/l2cap_br_internal.h"
 
 #define SIG_CID      0x0001U
 #define CONNLESS_CID 0x0002U
@@ -253,6 +253,35 @@ ZTEST(l2cap_br_sig, test_echo_rsp)
 		zassert_equal(rec->count, 1);
 		check(rec, 0, 0, "pq");
 	}
+}
+
+/* A peer that rejects the Information Request ends the exchange of information. The
+ * signaling channel stays connected, without a request sent for it.
+ */
+ZTEST(l2cap_br_sig, test_info_req_rejected)
+{
+	struct net_buf *buf = l2cap_pdu(SIG_CID);
+	struct net_buf *req;
+
+	/* The Information Request is the first PDU of a new link */
+	bt_l2cap_br_disconnected(conn);
+	bt_l2cap_br_connected(conn);
+
+	req = SYS_SLIST_PEEK_HEAD_CONTAINER(&sig_chan()->_pdu_tx_queue, req, node);
+	zassert_not_null(req);
+	/* L2CAP header, then the signaling header code and identifier */
+	zassert_equal(req->data[4], BT_L2CAP_INFO_REQ, "code 0x%02x", req->data[4]);
+
+	(void)net_buf_add_u8(buf, BT_L2CAP_CMD_REJECT);
+	(void)net_buf_add_u8(buf, req->data[5]);
+	net_buf_add_le16(buf, sizeof(struct bt_l2cap_cmd_reject));
+	net_buf_add_le16(buf, BT_L2CAP_REJ_NOT_UNDERSTOOD);
+	send_pdu(buf);
+
+	zassert_equal(sig_chan()->state, BT_L2CAP_CONNECTED, "state %d", sig_chan()->state);
+	zassert_equal(sig_chan()->ident, 0U, "ident %u", sig_chan()->ident);
+	zassert_equal_ptr(sys_slist_peek_tail(&sig_chan()->_pdu_tx_queue), &req->node,
+			  "Another PDU was sent");
 }
 
 /* Each connectionless callback sees the whole data, although the other one consumes it */
