@@ -109,6 +109,19 @@ static inline uint32_t dma_rpi_pico_channel_irq(const struct device *dev, uint32
 	return 1;
 }
 
+static inline uint32_t dma_rpi_pico_channel_get_transfer_count(const struct device *dev,
+							       uint32_t channel)
+{
+	const struct dma_rpi_pico_config *cfg = dev->config;
+	uint32_t count = ((dma_hw_t *)cfg->reg)->ch[channel].transfer_count;
+
+#if defined(DMA_CH0_TRANS_COUNT_COUNT_BITS)
+	count &= DMA_CH0_TRANS_COUNT_COUNT_BITS;
+#endif
+
+	return count;
+}
+
 /*
  * API functions
  */
@@ -304,9 +317,10 @@ static int dma_rpi_pico_get_status(const struct device *dev, uint32_t ch, struct
 		return -EINVAL;
 	}
 
-	stat->pending_length = 0;
-	stat->dir = data->channels[ch].direction;
 	stat->busy = dma_channel_is_busy(ch);
+	stat->pending_length = dma_rpi_pico_channel_get_transfer_count(dev, ch) *
+			       data->channels[ch].source_data_size;
+	stat->dir = data->channels[ch].direction;
 
 	return 0;
 }
