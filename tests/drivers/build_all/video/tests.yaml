@@ -12,7 +12,7 @@ tests:
       - gpio
       - i2c
     integration_toolchains:
-      - host/gcc
+      - host/gnu
       - host/llvm
   drivers.video.spi.build:
     extra_args: DTC_OVERLAY_FILE="spi_devices.overlay"
@@ -25,7 +25,7 @@ tests:
       - gpio
       - spi
     integration_toolchains:
-      - host/gcc
+      - host/gnu
       - host/llvm
   drivers.video.mcux_csi.build:
     platform_allow:
