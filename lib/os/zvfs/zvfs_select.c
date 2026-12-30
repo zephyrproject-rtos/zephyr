@@ -23,7 +23,7 @@
 	bit_mask = 1UL << b_idx; \
 	}
 
-int zvfs_poll_internal(struct zvfs_pollfd *fds, int nfds, k_timeout_t timeout);
+int zvfs_poll_internal(struct zvfs_pollfd *fds, int nfds, k_timeout_t timeout, bool restart);
 
 void ZVFS_FD_ZERO(struct zvfs_fd_set *set)
 {
@@ -144,7 +144,7 @@ int z_impl_zvfs_select(int nfds, struct zvfs_fd_set *ZRESTRICT readfds,
 		poll_timeout = timespec_to_timeout(timeout, NULL);
 	}
 
-	res = zvfs_poll_internal(pfds, num_pfds, poll_timeout);
+	res = zvfs_poll_internal(pfds, num_pfds, poll_timeout, IS_ENABLED(CONFIG_ZVFS_SELECT_RESTART));
 	if (res == -1) {
 		return -1;
 	}

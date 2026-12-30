@@ -250,7 +250,10 @@ FUNC_NORETURN void arch_user_mode_enter(k_thread_entry_t user_entry,
 	 * is not created with K_USER, so thread_add skips the stack mapping.
 	 * This call is idempotent for threads already mapped via thread_add.
 	 */
-	z_riscv_mmu_map_user_stack(_current);
+	if (z_riscv_mmu_map_user_stack(_current) != 0) {
+		/* no page table left for the stack: user mode is unreachable */
+		k_thread_abort(_current);
+	}
 
 	/*
 	 * Switch to domain SATP and SRET into user mode via the helper

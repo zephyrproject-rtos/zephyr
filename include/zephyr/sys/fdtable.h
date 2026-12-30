@@ -28,13 +28,16 @@
 #define ZVFS_O_RDONLY 00
 #define ZVFS_O_WRONLY 01
 #define ZVFS_O_RDWR   02
+/** Mask of the access mode bits of the open flags */
 
 #define ZVFS_O_EXCL     0x0800
 #define ZVFS_O_NONBLOCK 0x4000
 
 #define ZVFS_F_DUPFD 0
+/** zvfs_fcntl() command: get the descriptor flags */
 #define ZVFS_F_GETFL 3
 #define ZVFS_F_SETFL 4
+/** zvfs_fcntl() command: get the record lock that conflicts with the one described */
 
 /* File mode bits */
 #define ZVFS_MODE_IFMT   0170000
@@ -50,12 +53,51 @@
 #define ZVFS_MODE_IFLNK  0120000
 #define ZVFS_MODE_IFSOCK 0140000
 
+/** Mode bits: read, write and execute by the owner */
+#define ZVFS_S_IRWXU 00700
+/** Mode bit: read by the owner */
+#define ZVFS_S_IRUSR 00400
+/** Mode bit: write by the owner */
+#define ZVFS_S_IWUSR 00200
+/** Mode bit: execute or search by the owner */
+#define ZVFS_S_IXUSR 00100
+/** Mode bits: read, write and execute by the group */
+#define ZVFS_S_IRWXG 00070
+/** Mode bit: read by the group */
+#define ZVFS_S_IRGRP 00040
+/** Mode bit: write by the group */
+#define ZVFS_S_IWGRP 00020
+/** Mode bit: execute or search by the group */
+#define ZVFS_S_IXGRP 00010
+/** Mode bits: read, write and execute by others */
+#define ZVFS_S_IRWXO 00007
+/** Mode bit: read by others */
+#define ZVFS_S_IROTH 00004
+/** Mode bit: write by others */
+#define ZVFS_S_IWOTH 00002
+/** Mode bit: execute or search by others */
+#define ZVFS_S_IXOTH 00001
+/** Mode bit: set-user-ID on execution */
+#define ZVFS_S_ISUID 04000
+/** Mode bit: set-group-ID on execution */
+#define ZVFS_S_ISGID 02000
+/** Mode bit: restricted deletion (sticky) */
+#define ZVFS_S_ISVTX 01000
+
 #define ZVFS_POLLIN   BIT(0)
 #define ZVFS_POLLPRI  BIT(1)
 #define ZVFS_POLLOUT  BIT(2)
 #define ZVFS_POLLERR  BIT(3)
 #define ZVFS_POLLHUP  BIT(4)
 #define ZVFS_POLLNVAL BIT(5)
+/** Poll event: normal data may be read */
+#define ZVFS_POLLRDNORM BIT(6)
+/** Poll event: normal data may be written; same as ZVFS_POLLOUT */
+#define ZVFS_POLLWRNORM ZVFS_POLLOUT
+/** Poll event: priority band data may be read */
+#define ZVFS_POLLRDBAND BIT(7)
+/** Poll event: priority band data may be written */
+#define ZVFS_POLLWRBAND BIT(8)
 
 /* FIXME: use k_off_t and k_ssize_t to avoid the POSIX->Zephyr->POSIX dependency cycle */
 #ifdef CONFIG_NEWLIB_LIBC
@@ -277,6 +319,20 @@ struct zvfs_pollfd {
 	short revents;
 };
 
+/**
+ * @brief Wait for events on file descriptors
+ *
+ * @param fds The descriptors and the events to wait for; the events that occurred are written
+ *            to each entry's @c revents
+ * @param nfds Number of entries in @a fds
+ * @param poll_timeout Timeout in milliseconds, or a negative value to wait without one
+ *
+ * @retval >0 Number of entries with events
+ * @retval 0 The timeout expired
+ * @retval -1 On error, with errno set: EINTR when a caught signal interrupted the wait. After
+ *            a handler installed with @c K_SIG_SA_RESTART the wait goes on to its original
+ *            timeout instead, unless @kconfig{CONFIG_ZVFS_POLL_RESTART} is disabled.
+ */
 __syscall int zvfs_poll(struct zvfs_pollfd *fds, int nfds, int poll_timeout);
 
 struct zvfs_fd_set {
@@ -295,6 +351,23 @@ int ZVFS_FD_ISSET(int fd, struct zvfs_fd_set *fdset);
 void ZVFS_FD_SET(int fd, struct zvfs_fd_set *fdset);
 void ZVFS_FD_ZERO(struct zvfs_fd_set *fdset);
 
+/**
+ * @brief Wait for file descriptors to become ready
+ *
+ * @param nfds One more than the highest descriptor in the sets
+ * @param readfds Descriptors to wait for input on, or NULL; the ready ones on return
+ * @param writefds Descriptors to wait for output on, or NULL; the ready ones on return
+ * @param errorfds Descriptors to wait for exceptional conditions on, or NULL; the ready ones on
+ *                 return
+ * @param timeout Timeout, or NULL to wait without one
+ * @param sigmask Unused
+ *
+ * @retval >0 Number of ready descriptors
+ * @retval 0 The timeout expired
+ * @retval -1 On error, with errno set: EINTR when a caught signal interrupted the wait. After
+ *            a handler installed with @c K_SIG_SA_RESTART the wait goes on to its original
+ *            timeout instead, unless @kconfig{CONFIG_ZVFS_SELECT_RESTART} is disabled.
+ */
 __syscall int zvfs_select(int nfds, struct zvfs_fd_set *ZRESTRICT readfds,
 			  struct zvfs_fd_set *ZRESTRICT writefds,
 			  struct zvfs_fd_set *ZRESTRICT errorfds,

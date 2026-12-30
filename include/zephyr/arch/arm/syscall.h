@@ -64,7 +64,7 @@ static inline uintptr_t arch_syscall_invoke6(uintptr_t arg1, uintptr_t arg2,
 			 : [svid] "i" (_SVC_CALL_SYSTEM_CALL),
 			   "r" (ret), "r" (r1), "r" (r2), "r" (r3),
 			   "r" (r4), "r" (r5)
-			 : "r8", "memory", "ip");
+			 : "r8", "memory", "ip", "cc");
 
 	return ret;
 }
@@ -87,7 +87,7 @@ static inline uintptr_t arch_syscall_invoke5(uintptr_t arg1, uintptr_t arg2,
 			 : [svid] "i" (_SVC_CALL_SYSTEM_CALL),
 			   "r" (ret), "r" (r1), "r" (r2), "r" (r3),
 			   "r" (r4)
-			 : "r8", "memory", "ip");
+			 : "r8", "memory", "ip", "cc");
 
 	return ret;
 }
@@ -107,7 +107,7 @@ static inline uintptr_t arch_syscall_invoke4(uintptr_t arg1, uintptr_t arg2,
 			 : "=r"(ret), "=r"(r1), "=r"(r2), "=r"(r3), "+r" (r6)
 			 : [svid] "i" (_SVC_CALL_SYSTEM_CALL),
 			   "r" (ret), "r" (r1), "r" (r2), "r" (r3)
-			 : "r8", "memory", "ip");
+			 : "r8", "memory", "ip", "cc");
 
 	return ret;
 }
@@ -126,7 +126,7 @@ static inline uintptr_t arch_syscall_invoke3(uintptr_t arg1, uintptr_t arg2,
 			 : "=r"(ret), "=r"(r1), "=r"(r2), "+r" (r6)
 			 : [svid] "i" (_SVC_CALL_SYSTEM_CALL),
 			   "r" (ret), "r" (r1), "r" (r2)
-			 : "r8", "memory", "r3", "ip");
+			 : "r8", "memory", "r3", "ip", "cc");
 
 	return ret;
 }
@@ -143,7 +143,7 @@ static inline uintptr_t arch_syscall_invoke2(uintptr_t arg1, uintptr_t arg2,
 			 : "=r"(ret), "=r"(r1), "+r" (r6)
 			 : [svid] "i" (_SVC_CALL_SYSTEM_CALL),
 			   "r" (ret), "r" (r1)
-			 : "r8", "memory", "r2", "r3", "ip");
+			 : "r8", "memory", "r2", "r3", "ip", "cc");
 
 	return ret;
 }
@@ -159,7 +159,7 @@ static inline uintptr_t arch_syscall_invoke1(uintptr_t arg1,
 			 : "=r"(ret), "+r" (r6)
 			 : [svid] "i" (_SVC_CALL_SYSTEM_CALL),
 			   "r" (ret)
-			 : "r8", "memory", "r1", "r2", "r3", "ip");
+			 : "r8", "memory", "r1", "r2", "r3", "ip", "cc");
 	return ret;
 }
 
@@ -173,7 +173,7 @@ static inline uintptr_t arch_syscall_invoke0(uintptr_t call_id)
 			 : "=r"(ret), "+r" (r6)
 			 : [svid] "i" (_SVC_CALL_SYSTEM_CALL),
 			   "r" (ret)
-			 : "r8", "memory", "r1", "r2", "r3", "ip");
+			 : "r8", "memory", "r1", "r2", "r3", "ip", "cc");
 
 	return ret;
 }
