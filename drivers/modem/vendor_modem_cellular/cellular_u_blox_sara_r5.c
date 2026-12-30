@@ -76,7 +76,7 @@ static const struct modem_cellular_vendor_config_common u_blox_sara_r5_vendor = 
 	.reset_pulse_duration_ms = 100,
 	.startup_time_ms = 1500,
 	.shutdown_time_ms = 13000,
-	.force_autostart = true,
+	.quirks = MODEM_CELLULAR_QUIRK_FORCE_AUTOSTART,
 };
 
 #define MODEM_CELLULAR_DEVICE_U_BLOX_SARA_R5(inst)                                                 \

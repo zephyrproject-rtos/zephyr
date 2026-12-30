@@ -75,7 +75,7 @@ static const struct modem_cellular_vendor_config_common nrf91_sm_vendor = {
 	.startup_time_ms = 2000,
 	.shutdown_time_ms = 100,
 	.cmux_disconnect_timeout_ms = 500,
-	.force_autostart = true,
+	.quirks = MODEM_CELLULAR_QUIRK_FORCE_AUTOSTART,
 };
 
 #define MODEM_CELLULAR_DEVICE_NORDIC_NRF91_SM_V2(inst)                                             \

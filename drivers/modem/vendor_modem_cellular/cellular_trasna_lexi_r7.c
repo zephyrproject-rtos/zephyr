@@ -77,7 +77,7 @@ static const struct modem_cellular_vendor_config_common trasna_lexi_r7_vendor = 
 	.reset_pulse_duration_ms = 600,
 	.startup_time_ms = 10000,
 	.shutdown_time_ms = 5000,
-	.force_autostart = true,
+	.quirks = MODEM_CELLULAR_QUIRK_FORCE_AUTOSTART,
 };
 
 #define MODEM_CELLULAR_DEVICE_TRASNA_LEXI_R7(inst)                                                 \

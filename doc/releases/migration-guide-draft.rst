@@ -979,6 +979,10 @@ Modem
   :c:macro:`MODEM_CELLULAR_COMMON_BAUDRATE_CHAT_SCRIPT` to define the standard baudrate script.
   (:github:`122583`)
 
+* Cellular modem: the ``force_autostart`` field of
+  :c:struct:`modem_cellular_vendor_config_common` has been removed. Vendor drivers that set it
+  must set :c:macro:`MODEM_CELLULAR_QUIRK_FORCE_AUTOSTART` in its ``quirks`` field instead.
+
 NXP
 ===
 

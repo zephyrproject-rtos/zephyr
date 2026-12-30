@@ -65,7 +65,7 @@ static const struct modem_cellular_vendor_config_common sqn_gm02s_vendor = {
 	.reset_pulse_duration_ms = 100,
 	.startup_time_ms = 2000,
 	.shutdown_time_ms = 5000,
-	.force_autostart = true,
+	.quirks = MODEM_CELLULAR_QUIRK_FORCE_AUTOSTART,
 };
 
 #define MODEM_CELLULAR_DEVICE_SQN_GM02S(inst)                                                      \
