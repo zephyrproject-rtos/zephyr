@@ -46,6 +46,14 @@ LOG_MODULE_REGISTER(gpio_pca_series);
 /* The delay is doubled up to this one while the reads keep failing */
 #define PCA_INT_RETRY_MAX_MS 1000U
 
+/*
+ * Limit for an input that keeps changing: after this many reads in a row, wait
+ * between the reads. Reads are in a row if less than PCA_INT_IDLE_MS is between them.
+ */
+#define PCA_INT_BURST   8U
+#define PCA_INT_GAP_MS  2U
+#define PCA_INT_IDLE_MS 50U
+
 /**
  * @brief part number definition.
  */
@@ -219,6 +227,8 @@ struct gpio_pca_series_data {
 	sys_slist_t callbacks;        /** port pin callbacks list */
 	struct k_work_delayable int_work; /** worker that fire callbacks */
 	uint32_t int_retry_ms;            /** delay after the next failed read */
+	uint32_t int_last_ms;             /** uptime after the last read by int_work */
+	uint32_t int_burst;               /** number of reads in a row by int_work */
 #endif
 };
 
@@ -1858,6 +1868,17 @@ out:
 	return ret;
 }
 
+/** Time until int_work may read the inputs */
+static k_timeout_t gpio_pca_series_interrupt_wait(const struct gpio_pca_series_data *data)
+{
+	uint32_t elapsed_ms = k_uptime_get_32() - data->int_last_ms;
+
+	if (data->int_burst < PCA_INT_BURST || elapsed_ms >= PCA_INT_GAP_MS) {
+		return K_NO_WAIT;
+	}
+	return K_MSEC(PCA_INT_GAP_MS - elapsed_ms);
+}
+
 static void gpio_pca_series_interrupt_dispatch(const struct device *dev, bool extended)
 {
 	const struct gpio_pca_series_config *cfg = dev->config;
@@ -1865,7 +1886,16 @@ static void gpio_pca_series_interrupt_dispatch(const struct device *dev, bool ex
 	bool serviced = false;
 	bool pending = false;
 	uint32_t delay_ms = 0U;
+	k_timeout_t wait = gpio_pca_series_interrupt_wait(data);
 	int ret;
+
+	if (!K_TIMEOUT_EQ(wait, K_NO_WAIT)) {
+		k_work_schedule(&data->int_work, wait);
+		return;
+	}
+	if (k_uptime_get_32() - data->int_last_ms >= PCA_INT_IDLE_MS) {
+		data->int_burst = 0U;
+	}
 
 	/*
 	 * Service segments even before their init has completed. A pending
@@ -1884,6 +1914,9 @@ static void gpio_pca_series_interrupt_dispatch(const struct device *dev, bool ex
 			pending = true;
 		}
 	}
+
+	data->int_last_ms = k_uptime_get_32();
+	data->int_burst = MIN(data->int_burst + 1U, PCA_INT_BURST);
 
 	ret = gpio_pin_get_dt(&cfg->gpio_int);
 	if (ret < 0) {
@@ -1938,7 +1971,7 @@ static void gpio_pca_series_gpio_int_handler(const struct device *dev,
 	struct gpio_pca_series_data *data =
 		CONTAINER_OF(gpio_cb, struct gpio_pca_series_data, gpio_cb);
 
-	k_work_reschedule(&data->int_work, K_NO_WAIT);
+	k_work_reschedule(&data->int_work, gpio_pca_series_interrupt_wait(data));
 }
 
 #endif /* CONFIG_GPIO_PCA_SERIES_INTERRUPT */
