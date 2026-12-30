@@ -839,7 +839,7 @@ static DEVICE_API(flash, flash_mcux_xspi_api) = {
 		.flash_size = DT_INST_PROP(n, size),	\
 		FLASH_MCUX_XSPI_LAYOUT(n)	\
 	};	\
-	DEVICE_DT_INST_DEFINE(n, &flash_mcux_xspi_init, NULL, &flash_mcux_xspi_data_##n,	\
+	DEVICE_DT_INST_DEFINE(n, flash_mcux_xspi_init, NULL, &flash_mcux_xspi_data_##n,	\
 				&flash_mcux_xspi_config_##n, POST_KERNEL,	\
 				CONFIG_FLASH_INIT_PRIORITY, &flash_mcux_xspi_api);
 

@@ -1393,6 +1393,6 @@ static struct flash_max32_spixf_nor_data flash_max32_spixf_nor_dev_data = {
 	.qspi_write_cmd = DT_WRITEOC_PROP_OR(0, SPI_NOR_CMD_PP_1_4_4),
 };
 
-DEVICE_DT_INST_DEFINE(0, &flash_max32_spixf_nor_init, NULL, &flash_max32_spixf_nor_dev_data,
+DEVICE_DT_INST_DEFINE(0, flash_max32_spixf_nor_init, NULL, &flash_max32_spixf_nor_dev_data,
 		      &flash_max32_spixf_nor_cfg, POST_KERNEL, CONFIG_FLASH_INIT_PRIORITY,
 		      &flash_max32_spixf_nor_driver_api);

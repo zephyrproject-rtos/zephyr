@@ -977,7 +977,7 @@ static DEVICE_API(flash, flash_andes_qspi_api) = {
 		};							\
 									\
 	DEVICE_DT_INST_DEFINE(n,					\
-			&flash_andes_qspi_init,				\
+			flash_andes_qspi_init,				\
 			NULL,						\
 			&flash_andes_qspi_data_##n,			\
 			&flash_andes_qspi_config_##n,			\

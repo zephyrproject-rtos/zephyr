@@ -1230,7 +1230,7 @@ static DEVICE_API(flash, spi_nand_api) = {
 	static struct spi_nand_data spi_nand_##idx##_data;                                         \
                                                                                                    \
 	PM_DEVICE_DT_INST_DEFINE(idx, spi_nand_pm_control);                                        \
-	DEVICE_DT_INST_DEFINE(idx, &spi_nand_init, PM_DEVICE_DT_INST_GET(idx),                     \
+	DEVICE_DT_INST_DEFINE(idx, spi_nand_init, PM_DEVICE_DT_INST_GET(idx),                      \
 			      &spi_nand_##idx##_data, &spi_nand_##idx##_config, POST_KERNEL,       \
 			      CONFIG_SPI_NAND_INIT_PRIORITY, &spi_nand_api);
 
