@@ -1,0 +1,88 @@
+# Copyright (c) 2026 Mateusz Wójcik
+# SPDX-License-Identifier: Apache-2.0
+
+title: NewVision NV3007 LCD controller
+
+description: |
+  NewVision NV3007 LCD controller on a 4-wire MIPI DBI Type C (SPI) bus. The
+  frame memory has 168 columns and 428 rows, and panels show a part of it.
+
+compatible: "newvision,nv3007"
+
+include: [mipi-dbi-spi-device.yaml, lcd-controller.yaml]
+
+properties:
+  pixel-format:
+    enum:
+      - "rgb565x"
+
+  init-sequence:
+    type: uint8-array
+    required: true
+    description: |
+      Panel voltages, timing and gamma, from the panel vendor. Each command is
+      the command byte, the number of parameters and the parameters.
+
+  x-offset:
+    type: int
+    default: 0
+    description: First frame memory column that is visible on the panel.
+
+  y-offset:
+    type: int
+    default: 0
+    description: First frame memory row that is visible on the panel.
+
+  rotation:
+    type: int
+    default: 0
+    enum: [0, 90, 180, 270]
+    description: |
+      Initial clockwise rotation in degrees. The width, height, x-offset and
+      y-offset properties describe the panel before this rotation is applied.
+
+  display-inversion:
+    type: boolean
+    description: Display inversion mode. Every bit is inverted from the frame memory to
+      the display.
+
+  red-blue-swap:
+    type: boolean
+    description: Panel controller expects BGR color channel order (not byte-order) instead of RGB.
+
+examples:
+  - |
+    /* 2.79" 142x428 panel, init-sequence from Arduino_GFX (Arduino_NV3007.h) */
+    nv3007@0 {
+        compatible = "newvision,nv3007";
+        reg = <0>;
+        mipi-max-frequency = <20000000>;
+        mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+        width = <142>;
+        height = <428>;
+        x-offset = <12>;
+        pixel-format = "rgb565x";
+        init-sequence = [
+            ff 01 a5  9a 01 08  9b 01 08  9c 01 b0  9d 01 16  9e 01 c4
+            8f 02 55 04  84 01 90  83 01 7b  85 01 33  60 01 00
+            70 01 00  61 01 02  71 01 02  62 01 04  72 01 04  6c 01 29
+            7c 01 29  6d 01 31  7d 01 31  6e 01 0f  7e 01 0f  66 01 21
+            76 01 21  68 01 3a  78 01 3a  63 01 07  73 01 07  64 01 05
+            74 01 05  65 01 02  75 01 02  67 01 23  77 01 23  69 01 08
+            79 01 08  6a 01 13  7a 01 13  6b 01 13  7b 01 13  6f 01 00
+            7f 01 00  50 01 00  52 01 d6  53 01 08  54 01 08  55 01 1e
+            56 01 1c  a0 03 2b 24 00  a1 01 87  a2 01 86  a5 01 00
+            a6 01 00  a7 01 00  a8 01 36  a9 01 7e  aa 01 7e  b9 01 85
+            ba 01 84  bb 01 83  bc 01 82  bd 01 81  be 01 80  bf 01 01
+            c0 01 02  c1 01 00  c2 01 00  c3 01 00  c4 01 33  c5 01 7e
+            c6 01 7e  c8 02 33 33  c9 01 68  ca 01 69  cb 01 6a
+            cc 01 6b  cd 02 33 33  ce 01 6c  cf 01 6d  d0 01 6e
+            d1 01 6f  ab 02 03 67  ac 02 03 6b  ad 02 03 68
+            ae 02 03 6c  b3 01 00  b4 01 00  b5 01 00  b6 01 32
+            b7 01 7e  b8 01 7e  e0 01 00  e1 02 03 0f  e2 01 04
+            e3 01 01  e4 01 0e  e5 01 01  e6 01 19  e7 01 10  e8 01 10
+            ea 01 12  eb 01 d0  ec 01 04  ed 01 07  ee 01 07  ef 01 09
+            f0 01 d0  f1 01 0e  f9 01 17  f2 04 2c 1b 0b 20  e9 01 29
+            ec 01 04  35 01 00  44 02 00 10  46 01 10  ff 01 00
+        ];
+    };
