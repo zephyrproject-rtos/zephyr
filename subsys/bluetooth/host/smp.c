@@ -142,6 +142,7 @@ enum {
 	SMP_FLAG_BR_CONNECTED,	/* if BR/EDR channel is connected */
 	SMP_FLAG_BR_PAIR,	/* if should start BR/EDR pairing */
 	SMP_FLAG_CT2,		/* if should use H7 for keys derivation */
+	SMP_FLAG_BR_IRK,	/* if the peer's IRK was received over BR/EDR */
 
 	/* Total number of flags - must be at the end */
 	SMP_NUM_FLAGS,
@@ -273,6 +274,9 @@ struct bt_smp_br {
 
 	/* Encryption Key Size used for connection */
 	uint8_t 			enc_key_size;
+
+	/* The peer's IRK, stored in its LE key entry when the pairing completes */
+	uint8_t			irk[16];
 
 	/* The channel this context is associated with.
 	 * This marks the beginning of the part of the structure that will not
@@ -747,6 +751,7 @@ static void smp_sent_work(struct k_work *work)
 
 #if defined(CONFIG_BT_CLASSIC)
 static void smp_pairing_br_complete(struct bt_smp_br *smp, uint8_t status);
+static void smp_br_resolve_le_conns(const struct bt_smp_br *smp, struct bt_keys *keys);
 
 static void smp_br_sent_process(struct bt_smp_br *smp)
 {
@@ -1064,6 +1069,26 @@ static void smp_br_id_add_replace(struct bt_keys *keys)
 	bt_id_add(keys);
 }
 
+/* Runs when the pairing completes: one that fails leaves the IRK of an earlier
+ * bond as it was.
+ */
+static void smp_br_store_irk(struct bt_smp_br *smp, const bt_addr_le_t *addr)
+{
+	struct bt_keys *keys;
+
+	keys = bt_keys_get_addr(smp->chan.chan.conn->id, addr);
+	if (keys == NULL) {
+		LOG_ERR("Unable to get keys for %s", bt_addr_le_str(addr));
+		return;
+	}
+
+	(void)memcpy(keys->irk.val, smp->irk, sizeof(keys->irk.val));
+	bt_keys_add_type(keys, BT_KEYS_IRK);
+
+	/* For an LE connection created since the identity address arrived */
+	smp_br_resolve_le_conns(smp, keys);
+}
+
 static void smp_pairing_br_complete(struct bt_smp_br *smp, uint8_t status)
 {
 	struct bt_conn *conn = smp->chan.chan.conn;
@@ -1076,6 +1101,11 @@ static void smp_pairing_br_complete(struct bt_smp_br *smp, uint8_t status)
 	 * and is of public type.
 	 */
 	bt_addr_le_copy_addr(&addr, &conn->br.dst, BT_ADDR_LE_PUBLIC);
+
+	if ((status == 0U) && atomic_test_bit(smp->flags, SMP_FLAG_BR_IRK)) {
+		smp_br_store_irk(smp, &addr);
+	}
+
 	keys = bt_keys_find_addr(conn->id, &addr);
 
 	if (status) {
@@ -1598,7 +1628,6 @@ static uint8_t smp_br_ident_info(struct bt_smp_br *smp, struct net_buf *buf)
 {
 	struct bt_smp_ident_info *req = (void *)buf->data;
 	struct bt_conn *conn = smp->chan.chan.conn;
-	struct bt_keys *keys;
 	bt_addr_le_t addr;
 
 	LOG_DBG("");
@@ -1611,22 +1640,28 @@ static uint8_t smp_br_ident_info(struct bt_smp_br *smp, struct net_buf *buf)
 	 */
 	bt_addr_le_copy_addr(&addr, &conn->br.dst, BT_ADDR_LE_PUBLIC);
 
-	keys = bt_keys_get_type(BT_KEYS_IRK, conn->id, &addr);
-	if (!keys) {
+	/* The IRK is stored when the pairing completes, but needs an entry then */
+	if (bt_keys_get_addr(conn->id, &addr) == NULL) {
 		LOG_ERR("Unable to get keys for %s", bt_addr_le_str(&addr));
 		return BT_SMP_ERR_UNSPECIFIED;
 	}
 
-	memcpy(keys->irk.val, req->irk, sizeof(keys->irk.val));
+	(void)memcpy(smp->irk, req->irk, sizeof(smp->irk));
 
 	atomic_set_bit(smp->allowed_cmds, BT_SMP_CMD_IDENT_ADDR_INFO);
 
 	return 0;
 }
 
+struct irk_match {
+	const uint8_t *irk;
+	struct bt_keys *keys;
+};
+
 static void convert_to_id_on_irk_match(struct bt_conn *conn, void *data)
 {
-	struct bt_keys *keys = data;
+	const struct irk_match *match = data;
+	struct bt_keys *keys = match->keys;
 
 	/* A disconnected object, which the application can keep, holds no keys */
 	if (conn->state == BT_CONN_DISCONNECTED) {
@@ -1637,7 +1672,7 @@ static void convert_to_id_on_irk_match(struct bt_conn *conn, void *data)
 		return;
 	}
 
-	if (bt_addr_matches_irk(&conn->le.dst.a, keys->irk.val)) {
+	if (bt_addr_matches_irk(&conn->le.dst.a, match->irk)) {
 		/* An object being set up finds the keys once connected, and a failed attempt
 		 * has no teardown that would clear them.
 		 */
@@ -1653,6 +1688,17 @@ static void convert_to_id_on_irk_match(struct bt_conn *conn, void *data)
 		bt_addr_copy(&keys->irk.rpa, &conn->le.dst.a);
 		bt_addr_le_copy(&conn->le.dst, &keys->addr);
 	}
+}
+
+/* Check the LE connections that have an RPA matched with the peer's IRK */
+static void smp_br_resolve_le_conns(const struct bt_smp_br *smp, struct bt_keys *keys)
+{
+	struct irk_match match = {
+		.irk = smp->irk,
+		.keys = keys,
+	};
+
+	bt_conn_foreach(BT_CONN_TYPE_LE, convert_to_id_on_irk_match, &match);
 }
 
 static uint8_t smp_br_ident_addr_info(struct bt_smp_br *smp,
@@ -1679,10 +1725,11 @@ static uint8_t smp_br_ident_addr_info(struct bt_smp_br *smp,
 
 	smp->remote_dist &= ~BT_SMP_DIST_ID_KEY;
 
-	/* Check the BLE connections that has RPA matched with this IRK */
-	keys = bt_keys_get_type(BT_KEYS_IRK, conn->id, &addr);
+	atomic_set_bit(smp->flags, SMP_FLAG_BR_IRK);
+
+	keys = bt_keys_get_addr(conn->id, &addr);
 	if (keys) {
-		bt_conn_foreach(BT_CONN_TYPE_LE, convert_to_id_on_irk_match, keys);
+		smp_br_resolve_le_conns(smp, keys);
 	} else {
 		LOG_ERR("Unable to get keys for %s", bt_addr_le_str(&addr));
 	}
