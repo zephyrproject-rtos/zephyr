@@ -253,6 +253,10 @@ type: unit
 arch: arm
 vendor: vendor3
 sysbuild: True
+testing:
+  renode:
+    uart: sysbus.uart1
+    resc: p3.resc
 variants:
   p3/s2/c1:
     testing:
@@ -260,6 +264,8 @@ variants:
   p3@B/s2/c1:
     testing:
       timeout_multiplier: 3.14159
+      renode:
+        uart: sysbus.uart2
 """,
         'm0/soc/zephyr/soc.yml': """\
 family:
@@ -286,6 +292,9 @@ variants:
   p1e1/s1/v1:
     testing:
       default: True
+      renode:
+        uart: sysbus.uart0
+        resc: p1e1_s1_v1.resc
 """,
         'm1/boards/zephyr/p1e2/board.yml': """\
 board:
@@ -422,6 +431,8 @@ board:
             # m0/boards/zephyr/p1/twister.yaml (base)
             # m1/boards/zephyr/p1e1/twister.yaml (variant)
             'default': True,
+            'uart': 'sysbus.uart0',
+            'resc': 'p1e1_s1_v1.resc',
             'arch': 'x86',
             'type': 'native',
         },
@@ -484,6 +495,8 @@ board:
             # m0/boards/arm/p3/twister.yaml (base + variant)
             'sysbuild': True,
             'timeout_multiplier': 2.71828,
+            'uart': 'sysbus.uart1',
+            'resc': 'p3.resc',
             'arch': 'arm',
             'type': 'unit',
         },
@@ -499,6 +512,8 @@ board:
             # m0/boards/arm/p3/twister.yaml (base + variant)
             'sysbuild': True,
             'timeout_multiplier': 3.14159,
+            'uart': 'sysbus.uart2',
+            'resc': 'p3.resc',
             'arch': 'arm',
             'type': 'unit',
         },
@@ -514,6 +529,8 @@ board:
             # m0/boards/arm/p3/twister.yaml (base)
             # m2/boards/misc/twister.yaml (variant)
             'sysbuild': False,
+            'uart': 'sysbus.uart1',
+            'resc': 'p3.resc',
             'arch': 'arm',
             'type': 'unit',
         },
@@ -528,6 +545,8 @@ board:
             'revision_format': 'letter',
             # m0/boards/arm/p3/twister.yaml (base)
             'sysbuild': True,
+            'uart': 'sysbus.uart1',
+            'resc': 'p3.resc',
             'arch': 'arm',
             'type': 'unit',
         },
