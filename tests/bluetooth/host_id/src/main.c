@@ -324,6 +324,11 @@ static bool opened_with_public_addr;
 
 static int driver_open(const struct device *dev)
 {
+	/* Opening the transport restarts the Controller */
+	adv_enabled = false;
+	scan_enabled = false;
+	bt_addr_copy(&random_addr, BT_ADDR_ANY);
+
 	if (IS_ENABLED(CONFIG_BT_HCI_SET_PUBLIC_ADDR)) {
 		const bt_addr_t *addr = bt_hci_get_public_addr(dev);
 
@@ -892,6 +897,34 @@ static ZTEST(bt_id_public_api, test_reset_irk_rejects_active_roles)
 	err = bt_id_reset_irk(BT_ID_DEFAULT, NULL);
 	zassert_ok(err, "IRK reset failed after active roles stopped");
 }
+
+#if defined(CONFIG_BT_CENTRAL)
+/* The test driver has the no-reset quirk, so no HCI Reset clears the Host's state */
+static ZTEST(bt_id_public_api, test_disable_ends_initiator_and_rpa)
+{
+	bt_addr_le_t remote = test_addr(0x4AU);
+
+	/* The second round initiates after a disable that ended an initiator */
+	for (size_t i = 0U; i < 2U; i++) {
+		struct bt_conn *conn = NULL;
+		int err;
+
+		err = bt_conn_le_create(&remote, BT_CONN_LE_CREATE_CONN, BT_LE_CONN_PARAM_DEFAULT,
+					&conn);
+		zexpect_ok(err, "Initiating in round %zu gave %d", i, err);
+		if (conn != NULL) {
+			bt_conn_unref(conn);
+		}
+
+		zassert_ok(bt_disable(), "Bluetooth disable failed");
+		zassert_ok(bt_enable(NULL), "Bluetooth re-init failed");
+
+		zexpect_ok(bt_le_scan_start(BT_LE_SCAN_ACTIVE, NULL), "Failed to start scanning");
+		zexpect_true(BT_ADDR_IS_RPA(&random_addr), "The scanner has no RPA");
+		zexpect_ok(bt_le_scan_stop(), "Failed to stop scanning");
+	}
+}
+#endif /* defined(CONFIG_BT_CENTRAL) */
 
 #if defined(CONFIG_BT_BROADCASTER) &&                                                              \
 	(!defined(CONFIG_BT_EXT_ADV) || defined(CONFIG_BT_EXT_ADV_LEGACY_SUPPORT))
