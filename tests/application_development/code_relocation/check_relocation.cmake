@@ -7,7 +7,7 @@ if(directives MATCHES "\\$<")
 endif()
 
 set(expected
-  "\nSRAM2:COPY:${TEST_SOURCE_DIR}/src/test_file4.c;${TEST_SOURCE_DIR}/src/test_file5.c,"
+  "\n${RELOC_REGION}:COPY:${TEST_SOURCE_DIR}/src/test_file4.c;${TEST_SOURCE_DIR}/src/test_file5.c,"
 )
 string(FIND "${directives}" "${expected}" position)
 if(position EQUAL -1)

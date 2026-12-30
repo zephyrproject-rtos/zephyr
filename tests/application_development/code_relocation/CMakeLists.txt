@@ -11,10 +11,23 @@ cmake_file_api(QUERY API_VERSION 1 CODEMODEL 2)
 FILE(GLOB app_sources src/*.c)
 target_sources(app PRIVATE ${app_sources})
 
+if(CONFIG_TEST_RELOCATE_TO_DEFAULT_RAM)
+  set(RELOC_REGION RAM)
+else()
+  set(RELOC_REGION SRAM2)
+endif()
+
+if(CONFIG_TEST_RELOCATE_NOINIT_TO_EXTMEM)
+  set(NOINIT_REGION EXTMEM)
+else()
+  set(NOINIT_REGION ${RELOC_REGION})
+endif()
+
 add_custom_target(check_relocation_metadata
   COMMAND "${CMAKE_COMMAND}"
     "-DBUILD_DIR=${CMAKE_BINARY_DIR}"
     "-DRELOCATION_DICT=${ZEPHYR_BINARY_DIR}/relocation_dict.txt"
+    "-DRELOC_REGION=${RELOC_REGION}"
     "-DTEST_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/check_relocation.cmake"
   COMMENT "Checking code relocation metadata"
@@ -28,16 +41,17 @@ if(CONFIG_BOARD_QEMU_XTENSA)
 endif()
 
 # Code relocation feature
-zephyr_code_relocate(FILES src/test_file1.c ${SRAM2_PHDR} LOCATION SRAM2)
+zephyr_code_relocate(FILES src/test_file1.c ${SRAM2_PHDR} LOCATION ${RELOC_REGION})
 
-zephyr_code_relocate(FILES ${CMAKE_CURRENT_SOURCE_DIR}/src/test_file2.c ${RAM_PHDR} LOCATION RAM FILTER ".*sram")
+zephyr_code_relocate(FILES ${CMAKE_CURRENT_SOURCE_DIR}/src/test_file2.c ${RAM_PHDR} LOCATION RAM
+                     FILTER "^\\.text\\..*sram$")
 
 # Add custom library that we can relocate code for
 add_subdirectory(test_lib)
 target_link_libraries(app PUBLIC test_lib)
 target_include_directories(app PUBLIC ${CMAKE_CURRENT_LIST_DIR}/test_lib)
 # Relocate library code
-zephyr_code_relocate(LIBRARY test_lib LOCATION SRAM2)
+zephyr_code_relocate(LIBRARY test_lib LOCATION ${RELOC_REGION})
 
 # Forward a generator expression through multiple target properties.
 set(reloc_files src/test_file4.c src/test_file5.c)
@@ -50,17 +64,21 @@ target_sources(forwarded_relocation_sources INTERFACE
   "$<TARGET_PROPERTY:relocation_sources,INTERFACE_SOURCES>"
 )
 zephyr_code_relocate(
-  FILES "$<TARGET_PROPERTY:forwarded_relocation_sources,INTERFACE_SOURCES>" LOCATION SRAM2
+  FILES "$<TARGET_PROPERTY:forwarded_relocation_sources,INTERFACE_SOURCES>" LOCATION ${RELOC_REGION}
 )
 
-zephyr_code_relocate(FILES src/test_file3.c LOCATION SRAM2_LITERAL)
-zephyr_code_relocate(FILES src/test_file3.c LOCATION SRAM2_TEXT)
+zephyr_code_relocate(FILES src/test_file3.c LOCATION ${RELOC_REGION}_LITERAL)
+zephyr_code_relocate(FILES src/test_file3.c LOCATION ${RELOC_REGION}_TEXT)
 zephyr_code_relocate(FILES src/test_file3.c LOCATION RAM_DATA)
-zephyr_code_relocate(FILES src/test_file3.c LOCATION SRAM2_BSS)
+zephyr_code_relocate(FILES src/test_file3.c LOCATION ${RELOC_REGION}_BSS)
+
+zephyr_code_relocate(FILES src/test_file6.c LOCATION ${NOINIT_REGION}_NOINIT)
 
 # Test NOKEEP support. Placing both KEEP and NOKEEP symbols in the same location
 # (this and test_file2.c in RAM) should work fine.
 zephyr_code_relocate(FILES ${ZEPHYR_BASE}/kernel/sem.c ${RAM_PHDR} LOCATION RAM NOKEEP)
+
+zephyr_code_relocate_ifdef(CONFIG_TEST_RELOCATE_TO_DEFAULT_RAM FILES src/main.c LOCATION RAM_TEXT)
 
 if(CONFIG_RELOCATE_TO_ITCM)
 zephyr_code_relocate(FILES ${ZEPHYR_BASE}/lib/libc/minimal/source/string/string.c
