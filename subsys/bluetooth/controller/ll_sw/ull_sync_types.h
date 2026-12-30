@@ -134,6 +134,12 @@ struct ll_sync_iso_set {
 	 */
 	uint8_t is_estab_generated: 1;
 
+	/* Set when the BIG sync has failed to be established or has been lost, and
+	 * its ticker is being stopped. The done events of the radio events that
+	 * were in the pipeline are then ignored.
+	 */
+	uint8_t is_ended: 1;
+
 	/* node rx to generate the BIG Sync Established. It is not used if the
 	 * synchronization times out or is cancelled, the one below is.
 	 */

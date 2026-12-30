@@ -179,6 +179,7 @@ uint8_t ll_big_sync_create(uint8_t big_handle, uint16_t sync_handle,
 	sync_iso->timeout_reload = 0U;
 	sync_iso->timeout_expire = 0U;
 	sync_iso->is_estab_generated = 0U;
+	sync_iso->is_ended = 0U;
 
 	/* Setup the periodic sync to establish ISO sync */
 	node_rx->hdr.link = link_sync_estab;
@@ -726,6 +727,20 @@ void ull_sync_iso_estab_done(struct node_rx_event_done *done)
 	/* Get reference to ULL context */
 	sync_iso = CONTAINER_OF(done->param, struct ll_sync_iso_set, ull);
 
+	/* Ignore the events that were in the pipeline when the BIG sync ended */
+	if (sync_iso->is_ended != 0U) {
+		return;
+	}
+
+	/* An event prepared before the BIG Sync Established was generated can still
+	 * fail, the BIG sync that was reported established is then lost.
+	 */
+	if ((sync_iso->is_estab_generated != 0U) && (done->extra.estab_failed != 0U)) {
+		ull_sync_iso_done_terminate(done);
+
+		return;
+	}
+
 	/* Generate the BIG Sync Established only once, an event prepared before
 	 * it was generated is not to use its rx node again.
 	 */
@@ -773,6 +788,11 @@ void ull_sync_iso_done(struct node_rx_event_done *done)
 	sync_iso = CONTAINER_OF(done->param, struct ll_sync_iso_set, ull);
 	lll = &sync_iso->lll;
 
+	/* Ignore the events that were in the pipeline when the BIG sync ended */
+	if (sync_iso->is_ended != 0U) {
+		return;
+	}
+
 	/* Events elapsed used in timeout checks below */
 	latency_event = lll->latency_event;
 
@@ -781,6 +801,7 @@ void ull_sync_iso_done(struct node_rx_event_done *done)
 		/* Stop Sync ISO Ticker directly. Establishment failure has been
 		 * notified.
 		 */
+		sync_iso->is_ended = 1U;
 		stop_ticker(sync_iso, NULL);
 		return;
 	}
@@ -870,6 +891,13 @@ void ull_sync_iso_done_terminate(struct node_rx_event_done *done)
 	/* Get reference to ULL context */
 	sync_iso = CONTAINER_OF(done->param, struct ll_sync_iso_set, ull);
 	lll = &sync_iso->lll;
+
+	/* Ignore the events that were in the pipeline when the BIG sync ended */
+	if (sync_iso->is_ended != 0U) {
+		return;
+	}
+
+	sync_iso->is_ended = 1U;
 
 	/* Populate the Sync Lost which will be enqueued in disabled_cb */
 	rx = (void *)&sync_iso->node_rx_lost;
@@ -1000,6 +1028,8 @@ static struct node_rx_pdu *sync_iso_create_cancel(struct ll_sync_iso_set *sync_i
 static void timeout_cleanup(struct ll_sync_iso_set *sync_iso)
 {
 	struct node_rx_pdu *rx;
+
+	sync_iso->is_ended = 1U;
 
 	/* Populate the Sync Lost which will be enqueued in disabled_cb */
 	rx = (void *)&sync_iso->node_rx_lost;
