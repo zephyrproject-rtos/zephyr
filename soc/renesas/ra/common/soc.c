@@ -23,6 +23,9 @@ void soc_early_init_hook(void)
 #if defined(CONFIG_ICACHE)
 	/* Invalidate I-Cache after initializing the .ram_from_flash section. */
 	sys_cache_instr_invd_all();
+
+	/* With CONFIG_INIT_ARCH_HW_AT_BOOT, the reset code disables the I-Cache. */
+	sys_cache_instr_enable();
 #endif /* CONFIG_ICACHE */
 }
 
