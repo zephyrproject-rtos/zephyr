@@ -14,6 +14,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/pm/policy.h>
+#include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/util.h>
 
 #include <driverlib/aes.h>
@@ -39,6 +40,9 @@ BUILD_ASSERT(DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT) == 1, "Only one crypto insta
 
 /* The DMA length registers are 16 bits wide */
 #define CRYPTO_CC13XX_MAX_DMA_LEN UINT16_MAX
+
+/* GCM uses a 96-bit nonce followed by a 32-bit block counter */
+#define CRYPTO_CC13XX_GCM_NONCE_LEN 12U
 
 #define CRYPTO_CC13XX_IRQ_ALL                                                                      \
 	(AES_DMA_IN_DONE | AES_RESULT_RDY | AES_DMA_BUS_ERR | AES_KEY_ST_WR_ERR | AES_KEY_ST_RD_ERR)
@@ -188,7 +192,7 @@ static void crypto_cc13xx_set_iv(const uint8_t *iv)
 
 /*
  * Run the payload DMA (in -> out) and wait for the AES engine to report that
- * the result is available.
+ * the result is available. in_len may be zero for CCM with AAD only.
  */
 static int crypto_cc13xx_run(const struct device *dev, const uint8_t *in, uint8_t *out,
 			     uint32_t len)
@@ -409,6 +413,124 @@ static int crypto_cc13xx_ctr(struct cipher_ctx *ctx, struct cipher_pkt *pkt, uin
 	return ret;
 }
 
+static void crypto_cc13xx_ccm_setup(struct cipher_ctx *ctx, const uint8_t *nonce, bool encrypt)
+{
+	uint16_t nonce_len = ctx->mode_params.ccm_info.nonce_len;
+
+	AESWriteCCMInitializationVector(nonce, nonce_len);
+	AESConfigureCCMCtrl(nonce_len, ctx->mode_params.ccm_info.tag_len, encrypt);
+}
+
+static void crypto_cc13xx_gcm_setup(const uint8_t *nonce, bool encrypt)
+{
+	uint8_t iv[AES_BLOCK_SIZE];
+
+	/* Initial counter block is nonce || 1 */
+	memcpy(iv, nonce, CRYPTO_CC13XX_GCM_NONCE_LEN);
+	sys_put_be32(1U, &iv[CRYPTO_CC13XX_GCM_NONCE_LEN]);
+	crypto_cc13xx_set_iv(iv);
+
+	/* The engine derives the GHASH key and the encrypted Y0 on its own */
+	AESSetCtrl(CRYPTO_AESCTL_GCM_M | CRYPTO_AESCTL_CTR | CRYPTO_AESCTL_CTR_WIDTH_32_BIT |
+		   CRYPTO_AESCTL_SAVE_CONTEXT | (encrypt ? CRYPTO_AESCTL_DIR : 0));
+}
+
+/* CCM and GCM share the same flow and only differ in the IV and AESCTL */
+static int crypto_cc13xx_aead(struct cipher_ctx *ctx, struct cipher_aead_pkt *aead_op,
+			      uint8_t *nonce, bool encrypt)
+{
+	bool gcm = (ctx->ops.cipher_mode == CRYPTO_CIPHER_MODE_GCM);
+	const struct device *dev = ctx->device;
+	struct cipher_pkt *pkt = aead_op->pkt;
+	uint16_t tag_len =
+		gcm ? ctx->mode_params.gcm_info.tag_len : ctx->mode_params.ccm_info.tag_len;
+	uint8_t tag[AES_TAG_LENGTH_BYTES];
+	uint8_t diff = 0;
+	int ret;
+
+	if (pkt->in_len < 0 || pkt->in_len > CRYPTO_CC13XX_MAX_DMA_LEN ||
+	    aead_op->ad_len > CRYPTO_CC13XX_MAX_DMA_LEN ||
+	    (pkt->in_len == 0 && aead_op->ad_len == 0)) {
+		LOG_ERR("Invalid input length");
+		return -EINVAL;
+	}
+
+	if (pkt->out_buf_max < pkt->in_len) {
+		LOG_ERR("Output buffer too small");
+		return -EINVAL;
+	}
+
+	crypto_cc13xx_acquire(dev);
+
+	ret = crypto_cc13xx_load_key(ctx);
+	if (ret != 0) {
+		goto out;
+	}
+
+	if (gcm) {
+		crypto_cc13xx_gcm_setup(nonce, encrypt);
+	} else {
+		crypto_cc13xx_ccm_setup(ctx, nonce, encrypt);
+	}
+
+	AESSetDataLength(pkt->in_len);
+	AESSetAuthLength(aead_op->ad_len);
+
+	if (aead_op->ad_len != 0U) {
+		/* AAD is short, poll for DMA_IN_DONE with the NVIC line masked */
+		AESStartDMAOperation(aead_op->ad, aead_op->ad_len, NULL, 0);
+		if (AESWaitForIRQFlags(AES_DMA_IN_DONE | AES_DMA_BUS_ERR) & AES_DMA_BUS_ERR) {
+			LOG_ERR("AES DMA bus error (AAD)");
+			crypto_cc13xx_reset();
+			ret = -EIO;
+			goto out;
+		}
+	}
+
+	ret = crypto_cc13xx_run(dev, pkt->in_buf, pkt->out_buf, pkt->in_len);
+	if (ret != 0) {
+		goto out;
+	}
+
+	/* Waits for SAVED_CONTEXT_RDY, enabled by SAVE_CONTEXT in AESCTL */
+	AESReadTag(tag, tag_len);
+
+	if (encrypt) {
+		memcpy(aead_op->tag, tag, tag_len);
+	} else {
+		/* Constant time tag comparison */
+		for (uint16_t i = 0; i < tag_len; i++) {
+			diff |= tag[i] ^ aead_op->tag[i];
+		}
+
+		if (diff != 0U) {
+			LOG_ERR("Invalid tag");
+			memset(pkt->out_buf, 0, pkt->in_len);
+			ret = -EINVAL;
+			goto out;
+		}
+	}
+
+	pkt->out_len = pkt->in_len;
+
+out:
+	crypto_cc13xx_release(dev);
+
+	return ret;
+}
+
+static int crypto_cc13xx_aead_encrypt(struct cipher_ctx *ctx, struct cipher_aead_pkt *aead_op,
+				      uint8_t *nonce)
+{
+	return crypto_cc13xx_aead(ctx, aead_op, nonce, true);
+}
+
+static int crypto_cc13xx_aead_decrypt(struct cipher_ctx *ctx, struct cipher_aead_pkt *aead_op,
+				      uint8_t *nonce)
+{
+	return crypto_cc13xx_aead(ctx, aead_op, nonce, false);
+}
+
 static int crypto_cc13xx_session_setup(const struct device *dev, struct cipher_ctx *ctx,
 				       enum cipher_algo algo, enum cipher_mode mode,
 				       enum cipher_op op_type)
@@ -449,6 +571,43 @@ static int crypto_cc13xx_session_setup(const struct device *dev, struct cipher_c
 		/* CTR decryption is the same operation as encryption */
 		ctx->ops.ctr_crypt_hndlr = crypto_cc13xx_ctr;
 		break;
+	case CRYPTO_CIPHER_MODE_CCM: {
+		uint16_t nonce_len = ctx->mode_params.ccm_info.nonce_len;
+		uint16_t tag_len = ctx->mode_params.ccm_info.tag_len;
+
+		if (nonce_len < 7U || nonce_len > 13U) {
+			LOG_ERR("Unsupported CCM nonce length %u", nonce_len);
+			return -EINVAL;
+		}
+
+		if (tag_len < 4U || tag_len > 16U || (tag_len % 2U) != 0U) {
+			LOG_ERR("Unsupported CCM tag length %u", tag_len);
+			return -EINVAL;
+		}
+
+		ctx->ops.ccm_crypt_hndlr =
+			encrypt ? crypto_cc13xx_aead_encrypt : crypto_cc13xx_aead_decrypt;
+		break;
+	}
+	case CRYPTO_CIPHER_MODE_GCM: {
+		uint16_t nonce_len = ctx->mode_params.gcm_info.nonce_len;
+		uint16_t tag_len = ctx->mode_params.gcm_info.tag_len;
+
+		if (nonce_len != CRYPTO_CC13XX_GCM_NONCE_LEN) {
+			LOG_ERR("Unsupported GCM nonce length %u", nonce_len);
+			return -EINVAL;
+		}
+
+		/* Tag lengths allowed by NIST SP 800-38D */
+		if (tag_len != 4U && tag_len != 8U && (tag_len < 12U || tag_len > 16U)) {
+			LOG_ERR("Unsupported GCM tag length %u", tag_len);
+			return -EINVAL;
+		}
+
+		ctx->ops.gcm_crypt_hndlr =
+			encrypt ? crypto_cc13xx_aead_encrypt : crypto_cc13xx_aead_decrypt;
+		break;
+	}
 	default:
 		LOG_ERR("Unsupported mode");
 		return -ENOTSUP;
