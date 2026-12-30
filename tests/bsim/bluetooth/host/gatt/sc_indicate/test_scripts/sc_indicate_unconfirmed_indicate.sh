@@ -4,7 +4,7 @@
 #
 # The link to a bonded client drops before it confirms the Service Changed
 # indication for a database change. The client must stay change-unaware, and
-# get the indication again when it reconnects and encrypts.
+# get the indication again when it reconnects.
 set -eu
 
 source ${ZEPHYR_BASE}/tests/bsim/sh_common.source

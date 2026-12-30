@@ -23,7 +23,6 @@
 #include "bs_bt_utils.h"
 #include "sc_common.h"
 
-DEFINE_FLAG_STATIC(flag_encrypted);
 DEFINE_FLAG_STATIC(flag_read);
 DEFINE_FLAG_STATIC(flag_written);
 
@@ -76,14 +75,6 @@ static void connected(struct bt_conn *conn, uint8_t err)
 		/* Queued before any indication on this link can be confirmed */
 		read_name(conn);
 	}
-}
-
-static void security_changed(struct bt_conn *conn, bt_security_t level,
-			     enum bt_security_err err)
-{
-	TEST_ASSERT(err == BT_SECURITY_ERR_SUCCESS, "Security failed (err %d)", err);
-
-	SET_FLAG(flag_encrypted);
 }
 
 /* Register a service, and drop the link right after the Service Changed
@@ -163,7 +154,6 @@ static void client_setup(void)
 {
 	static struct bt_conn_cb conn_cb = {
 		.connected = connected,
-		.security_changed = security_changed,
 	};
 	int err;
 
@@ -174,7 +164,7 @@ static void client_setup(void)
 
 	sc_connect();
 	enable_robust_caching();
-	sc_subscribe();
+	(void)sc_subscribe();
 	name_handle = sc_discover(BT_UUID_GAP_DEVICE_NAME);
 	sc_bond();
 }
@@ -185,14 +175,11 @@ void client_unconfirmed_indicate(void)
 	sc_wait_disconnected();
 	sc_wait_count(1);
 
-	/* Nothing is indicated before encryption, as no range was saved */
+	/* The range was kept, and is indicated when the client connects */
+	read_on_connect = true;
 	sc_connect();
-	read_name(get_g_conn());
 	expect_read(BT_ATT_ERR_DB_OUT_OF_SYNC);
-
-	UNSET_FLAG(flag_encrypted);
-	set_security(BT_SECURITY_L2);
-	WAIT_FOR_FLAG(flag_encrypted);
+	read_on_connect = false;
 	sc_wait_count(2);
 
 	read_name(get_g_conn());

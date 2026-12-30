@@ -20,6 +20,14 @@ extern void server_unconfirmed_indicate(void);
 extern void client_unconfirmed_indicate(void);
 extern void server_unconfirmed_restore(void);
 extern void client_unconfirmed_restore(void);
+extern void server_keep_drop(void);
+extern void client_keep_drop(void);
+extern void server_keep_no_request(void);
+extern void client_keep_no_request(void);
+extern void server_keep_no_request_unbonded(void);
+extern void client_keep_no_request_unbonded(void);
+extern void server_keep_restore(void);
+extern void client_keep_restore(void);
 
 static const struct bst_test_instance test_to_add[] = {
 	{
@@ -92,6 +100,52 @@ static const struct bst_test_instance test_to_add[] = {
 		.test_descr = "With robust caching, stay change-unaware until the restored "
 			      "Service Changed indication is confirmed.",
 		.test_main_f = client_unconfirmed_restore,
+	},
+	{
+		.test_id = "server_keep_drop",
+		.test_descr = "Drop the link right after the Service Changed indication for a new "
+			      "service is sent.",
+		.test_main_f = server_keep_drop,
+	},
+	{
+		.test_id = "client_keep_drop",
+		.test_descr = "Without robust caching, get the full range at the next connection, "
+			      "once.",
+		.test_main_f = client_keep_drop,
+	},
+	{
+		.test_id = "server_keep_no_request",
+		.test_descr = "Fail to send the Service Changed indication, as all ATT requests "
+			      "are busy.",
+		.test_main_f = server_keep_no_request,
+	},
+	{
+		.test_id = "client_keep_no_request",
+		.test_descr = "Write the Service Changed CCC again, then get the range at the next "
+			      "connection.",
+		.test_main_f = client_keep_no_request,
+	},
+	{
+		.test_id = "server_keep_no_request_unbonded",
+		.test_descr = "The same with a client that does not bond. Store no setting for it.",
+		.test_main_f = server_keep_no_request_unbonded,
+	},
+	{
+		.test_id = "client_keep_no_request_unbonded",
+		.test_descr = "Pair without bonding, and get the range when the link is encrypted.",
+		.test_main_f = client_keep_no_request_unbonded,
+	},
+	{
+		.test_id = "server_keep_restore",
+		.test_descr = "Change the database while the restored Service Changed indication "
+			      "waits for its confirmation.",
+		.test_main_f = server_keep_restore,
+	},
+	{
+		.test_id = "client_keep_restore",
+		.test_descr = "Hold the confirmation of the restored range, and get the new "
+			      "change at the next connection.",
+		.test_main_f = client_keep_restore,
 	},
 	BSTEST_END_MARKER,
 };

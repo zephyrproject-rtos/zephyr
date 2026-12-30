@@ -15,6 +15,11 @@
 #include <zephyr/bluetooth/uuid.h>
 #include <zephyr/sys/atomic.h>
 
+/* Handle of the service the server registers, so that the client can check the
+ * ranges it gets
+ */
+#define SC_NEW_SVC_HANDLE 0x0100
+
 /* Enable Bluetooth, load the settings and register the pairing callbacks */
 void sc_setup(void);
 
@@ -33,19 +38,32 @@ void sc_wait_disconnected(void);
 /* Server: wait for the client to subscribe to Service Changed */
 void sc_wait_subscribed(void);
 
-/* Server: register a service */
+/* Server: register a service at SC_NEW_SVC_HANDLE, or unregister it */
 void sc_register_service(void);
+void sc_unregister_service(void);
 
 /* Client: the value handle of the first characteristic of this type */
 uint16_t sc_discover(const struct bt_uuid *uuid);
 
-/* Client: subscribe to Service Changed, counting the indications */
-void sc_subscribe(void);
+/* Client: subscribe to Service Changed, counting the indications. Returns the
+ * handle of the CCC.
+ */
+uint16_t sc_subscribe(void);
+
+/* Client: if set, called for each Service Changed indication before it is
+ * confirmed
+ */
+extern void (*sc_indicated_hook)(void);
 
 /* Client: pair at security level 2, and check that a bond is created */
 void sc_bond(void);
 
 /* Client: wait up to 5 seconds for this many Service Changed indications */
 void sc_wait_count(atomic_val_t count);
+
+/* Client: check the number of Service Changed indications, and the range of the
+ * last one
+ */
+void sc_expect(atomic_val_t count, uint16_t start, uint16_t end);
 
 #endif /* SC_COMMON_H_ */

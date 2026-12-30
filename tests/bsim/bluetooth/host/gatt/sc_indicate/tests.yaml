@@ -18,6 +18,10 @@ tests:
         - test_scripts/sc_indicate_unconfirmed_indicate.sh
         - test_scripts/sc_indicate_unconfirmed_restore.sh
         - test_scripts/sc_indicate_encrypt.sh
+        - test_scripts/sc_indicate_keep_drop.sh
+        - test_scripts/sc_indicate_keep_no_request.sh
+        - test_scripts/sc_indicate_keep_no_request_unbonded.sh
+        - test_scripts/sc_indicate_keep_restore.sh
   bluetooth.host.gatt.sc_indicate_privacy:
     extra_args:
       - EXTRA_CONF_FILE=overlay-privacy.conf
@@ -27,3 +31,11 @@ tests:
       tests_scripts:
         - test_scripts/sc_indicate_privacy.sh
         - test_scripts/sc_indicate_reboot_privacy.sh
+  bluetooth.host.gatt.sc_indicate_privacy_no_settings:
+    extra_args:
+      - EXTRA_CONF_FILE=overlay-privacy-no-settings.conf
+    harness_config:
+      fixture: bsim_multi_test
+      bsim_exe_name: tests_bsim_bluetooth_host_gatt_sc_indicate_overlay-privacy-no-settings_conf
+      tests_scripts:
+        - test_scripts/sc_indicate_keep_no_request_privacy.sh

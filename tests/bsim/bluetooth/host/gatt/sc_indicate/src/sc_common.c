@@ -26,7 +26,12 @@ LOG_MODULE_REGISTER(test_sc_common, LOG_LEVEL_INF);
 
 DEFINE_FLAG_STATIC(flag_done);
 
+#define SC_MAX 4
+
+void (*sc_indicated_hook)(void);
+
 static atomic_t sc_count;
+static uint16_t sc_ranges[SC_MAX][2];
 static uint16_t found_handle;
 
 static struct bt_gatt_attr new_attrs[] = {
@@ -99,8 +104,17 @@ void sc_register_service(void)
 {
 	int err;
 
+	new_attrs[0].handle = SC_NEW_SVC_HANDLE;
 	err = bt_gatt_service_register(&new_svc);
 	TEST_ASSERT(err == 0, "bt_gatt_service_register failed (%d)", err);
+}
+
+void sc_unregister_service(void)
+{
+	int err;
+
+	err = bt_gatt_service_unregister(&new_svc);
+	TEST_ASSERT(err == 0, "bt_gatt_service_unregister failed (%d)", err);
 }
 
 static uint8_t discover_cb(struct bt_conn *conn, const struct bt_gatt_attr *attr,
@@ -139,14 +153,24 @@ uint16_t sc_discover(const struct bt_uuid *uuid)
 static uint8_t sc_indicated(struct bt_conn *conn, struct bt_gatt_subscribe_params *params,
 			    const void *data, uint16_t length)
 {
+	atomic_val_t n;
+
 	if (data == NULL) {
 		return BT_GATT_ITER_CONTINUE;
 	}
 
 	TEST_ASSERT(length == 4U, "Service Changed length %u", length);
-	LOG_INF("Service Changed 0x%04x-0x%04x", sys_get_le16(data),
-		sys_get_le16((const uint8_t *)data + 2));
-	atomic_inc(&sc_count);
+
+	n = atomic_inc(&sc_count);
+	TEST_ASSERT(n < SC_MAX, "Too many Service Changed indications");
+	sc_ranges[n][0] = sys_get_le16(data);
+	sc_ranges[n][1] = sys_get_le16((const uint8_t *)data + 2);
+	LOG_INF("Service Changed 0x%04x-0x%04x", sc_ranges[n][0], sc_ranges[n][1]);
+
+	if (sc_indicated_hook != NULL) {
+		/* The confirmation is sent when this returns */
+		sc_indicated_hook();
+	}
 
 	return BT_GATT_ITER_CONTINUE;
 }
@@ -158,7 +182,7 @@ static void subscribed(struct bt_conn *conn, uint8_t err, struct bt_gatt_subscri
 	SET_FLAG(flag_done);
 }
 
-void sc_subscribe(void)
+uint16_t sc_subscribe(void)
 {
 	static struct bt_gatt_discover_params disc_params;
 	static struct bt_gatt_subscribe_params params;
@@ -176,6 +200,9 @@ void sc_subscribe(void)
 	err = bt_gatt_subscribe(get_g_conn(), &params);
 	TEST_ASSERT(err == 0, "bt_gatt_subscribe failed (%d)", err);
 	WAIT_FOR_FLAG(flag_done);
+	TEST_ASSERT(params.ccc_handle != 0U, "No CCC handle");
+
+	return params.ccc_handle;
 }
 
 void sc_bond(void)
@@ -194,4 +221,16 @@ void sc_wait_count(atomic_val_t count)
 
 	TEST_ASSERT(atomic_get(&sc_count) == count, "%ld Service Changed indications, expected %ld",
 		    atomic_get(&sc_count), count);
+}
+
+void sc_expect(atomic_val_t count, uint16_t start, uint16_t end)
+{
+	TEST_ASSERT(atomic_get(&sc_count) == count, "%ld Service Changed indications, expected %ld",
+		    atomic_get(&sc_count), count);
+
+	if (count > 0) {
+		TEST_ASSERT(sc_ranges[count - 1][0] == start && sc_ranges[count - 1][1] == end,
+			    "Service Changed 0x%04x-0x%04x, expected 0x%04x-0x%04x",
+			    sc_ranges[count - 1][0], sc_ranges[count - 1][1], start, end);
+	}
 }
