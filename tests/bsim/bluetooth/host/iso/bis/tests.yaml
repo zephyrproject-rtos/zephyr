@@ -24,3 +24,5 @@ tests:
       tests_scripts:
         - tests_scripts/bis.sh
         - tests_scripts/bis_big_sync_term.sh
+        - tests_scripts/bis_big_sync_term_sweep.sh
+        - tests_scripts/bis_big_sync_term_sweep_two.sh

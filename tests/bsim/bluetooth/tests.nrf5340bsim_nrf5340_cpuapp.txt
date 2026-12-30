@@ -13,6 +13,8 @@ tests/bsim/bluetooth/audio/
 tests/bsim/bluetooth/host/gatt/notify_stress/
 tests/bsim/bluetooth/host/iso/bis/tests_scripts/bis.sh
 tests/bsim/bluetooth/host/iso/bis/tests_scripts/bis_big_sync_term.sh
+tests/bsim/bluetooth/host/iso/bis/tests_scripts/bis_big_sync_term_sweep.sh
+tests/bsim/bluetooth/host/iso/bis/tests_scripts/bis_big_sync_term_sweep_two.sh
 tests/bsim/bluetooth/host/misc/hfc/
 tests/bsim/bluetooth/host/misc/hfc_multilink/
 tests/bsim/bluetooth/host/privacy/peripheral
