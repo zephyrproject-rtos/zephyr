@@ -13,6 +13,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/spinlock.h>
 #include <zephyr/sys/atomic.h>
+#include <zephyr/sys/util.h>
 #include <soc.h>
 #include <errno.h>
 
@@ -44,6 +45,8 @@ LOG_MODULE_REGISTER(renesas_ra_video_ceu, CONFIG_VIDEO_LOG_LEVEL);
 #define VIDEO_RA_CEU_DEFAULT_START_X         0U
 #define VIDEO_RA_CEU_DEFAULT_START_Y         0U
 #define VIDEO_RA_CEU_DEFAULT_BYTES_PER_PIXEL 2U
+
+#define VIDEO_RA_CEU_STOP_TIMEOUT_US 1000U
 
 struct video_renesas_ra_ceu_config {
 	void (*irq_config_func)(const struct device *dev);
@@ -139,6 +142,31 @@ static void video_renesas_ra_ceu_callback(capture_callback_args_t *p_args)
 	}
 }
 
+static int video_renesas_ra_ceu_release_buffer(struct video_renesas_ra_ceu_data *data,
+					       uint32_t timeout_us)
+{
+	struct video_buffer *vbuf;
+
+	if (!WAIT_FOR((R_CEU->CAPSR & (R_CEU_CAPSR_CPKIL_Msk | R_CEU_CAPSR_CE_Msk)) == 0U &&
+			      (R_CEU->CSTSR & R_CEU_CSTSR_CPTON_Msk) == 0U,
+		      timeout_us, k_busy_wait(1U))) {
+		return -EIO;
+	}
+
+	K_SPINLOCK(&data->lock) {
+		vbuf = data->streaming ? NULL : data->vbuf;
+		if (vbuf != NULL) {
+			data->vbuf = NULL;
+		}
+	}
+
+	if (vbuf != NULL) {
+		k_fifo_put(&data->fifo_out, vbuf);
+	}
+
+	return 0;
+}
+
 static int video_renesas_ra_ceu_get_format(const struct device *dev, struct video_format *fmt)
 {
 	const struct video_renesas_ra_ceu_config *config = dev->config;
@@ -225,6 +253,8 @@ static int video_renesas_ra_ceu_stop(const struct device *dev, enum video_buf_ty
 	const struct video_renesas_ra_ceu_config *config = dev->config;
 	struct video_renesas_ra_ceu_data *data = dev->data;
 	bool streaming;
+	uint32_t timeout_us = 0U;
+	int release_ret;
 	int ret = 0;
 
 	/* Serialize shutdown with capture restarts in enqueue and the ISR. */
@@ -243,9 +273,16 @@ static int video_renesas_ra_ceu_stop(const struct device *dev, enum video_buf_ty
 
 	if (streaming) {
 		R_CEU->CAPSR = R_CEU_CAPSR_CPKIL_Msk;
+		timeout_us = VIDEO_RA_CEU_STOP_TIMEOUT_US;
 	}
 
-	return ret;
+	/* Later stops and the automatic flush only recheck whether the CEU is idle. */
+	release_ret = video_renesas_ra_ceu_release_buffer(data, timeout_us);
+	if (streaming && release_ret < 0) {
+		LOG_ERR("Timed out stopping CEU capture");
+	}
+
+	return (ret < 0) ? ret : release_ret;
 }
 
 static int video_renesas_ra_ceu_start(const struct device *dev, enum video_buf_type type)
@@ -355,14 +392,6 @@ static int video_renesas_ra_ceu_flush(const struct device *dev, bool cancel)
 		}
 
 		ret = video_renesas_ra_ceu_stop(dev, VIDEO_BUF_TYPE_OUTPUT, false);
-		K_SPINLOCK(&data->lock) {
-			vbuf = data->vbuf;
-			data->vbuf = NULL;
-		}
-		if (vbuf != NULL) {
-			k_fifo_put(&data->fifo_out, vbuf);
-		}
-
 		while ((vbuf = k_fifo_get(&data->fifo_in, K_NO_WAIT)) != NULL) {
 			k_fifo_put(&data->fifo_out, vbuf);
 		}
