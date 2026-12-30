@@ -17,3 +17,12 @@ tests:
       - demo_board_3
     tags: test_integration
     build_only: true
+  test_integration.check_platform_key:
+    platform_key:
+      - arch
+    platform_allow:
+      - demo_board_1
+    integration_platforms:
+      - demo_board_1
+    tags: test_integration
+    build_only: true

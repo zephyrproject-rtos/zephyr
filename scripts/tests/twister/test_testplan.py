@@ -325,6 +325,9 @@ def test_integration_platforms_scope(class_testplan, test_data,
 # which is x86 and not a default platform; demo_board_1 and demo_board_3 are arm
 # and default. check_scope_and_integration_platforms adds
 # integration_platforms: [demo_board_3] to that.
+#
+# check_platform_key declares platform_key: [arch] and allows demo_board_1 only,
+# which is both a default and an integration platform: it must be selected.
 @pytest.mark.parametrize("scenario, options, config, expected_platforms", [
     ('check_platform_scope', {}, {}, {'demo_board_2'}),
     ('check_platform_scope', {'all': True}, {}, {'demo_board_2'}),
@@ -344,10 +347,11 @@ def test_integration_platforms_scope(class_testplan, test_data,
     ('check_scope_and_integration_platforms', {'integration': True}, {}, {'demo_board_3'}),
     ('check_scope_and_integration_platforms', {},
      {'options': {'integration_mode': ['test_integration.']}}, {'demo_board_3'}),
+    ('check_platform_key', {}, {}, {'demo_board_1'}),
 ], ids=[
     "default", "all", "integration", "platform", "arch", "platform_filter",
     "integration_arch", "config_default_platforms", "config_no_increased_scope",
-    "both_default", "both_integration", "both_integration_mode",
+    "both_default", "both_integration", "both_integration_mode", "platform_key",
 ])
 def test_platform_scope(class_testplan, test_data, scenario, options, config, expected_platforms):
     plan = class_testplan
