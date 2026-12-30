@@ -14,6 +14,7 @@
 #include <zephyr/sys/byteorder.h>
 
 #define TIMEOUT_SYNC_CREATE K_SECONDS(10)
+#define TIMEOUT_BIG_STOPPED K_SECONDS(10)
 #define NAME_LEN            30
 
 #define BT_LE_SCAN_CUSTOM BT_LE_SCAN_PARAM(BT_LE_SCAN_TYPE_ACTIVE, \
@@ -39,6 +40,7 @@ static K_SEM_DEFINE(sem_per_sync_lost, 0, 1);
 static K_SEM_DEFINE(sem_per_big_info, 0, 1);
 static K_SEM_DEFINE(sem_big_sync, 0, BIS_ISO_CHAN_COUNT);
 static K_SEM_DEFINE(sem_big_sync_lost, 0, BIS_ISO_CHAN_COUNT);
+static K_SEM_DEFINE(sem_big_stopped, 0, 1);
 
 /* The devicetree node identifier for the "led0" alias. */
 #define LED0_NODE DT_ALIAS(led0)
@@ -250,6 +252,17 @@ static struct bt_iso_chan_ops iso_ops = {
 	.disconnected	= iso_disconnected,
 };
 
+static void big_stopped(struct bt_iso_big *big, uint8_t reason)
+{
+	printk("BIG %p stopped with reason 0x%02x\n", big, reason);
+
+	k_sem_give(&sem_big_stopped);
+}
+
+static struct bt_iso_big_cb big_callbacks = {
+	.stopped = big_stopped,
+};
+
 static struct bt_iso_chan_io_qos iso_rx_qos[BIS_ISO_CHAN_COUNT];
 
 static struct bt_iso_chan_qos bis_iso_qos[] = {
@@ -285,6 +298,7 @@ static void reset_semaphores(void)
 	k_sem_reset(&sem_per_big_info);
 	k_sem_reset(&sem_big_sync);
 	k_sem_reset(&sem_big_sync_lost);
+	k_sem_reset(&sem_big_stopped);
 }
 
 int main(void)
@@ -332,6 +346,14 @@ int main(void)
 	printk("Periodic Advertising callbacks register...");
 	bt_le_per_adv_sync_cb_register(&sync_callbacks);
 	printk("Success.\n");
+
+	printk("BIG callbacks register...");
+	err = bt_iso_big_register_cb(&big_callbacks);
+	if (err != 0) {
+		printk("failed (err %d)\n", err);
+		return 0;
+	}
+	printk("success.\n");
 
 	do {
 		reset_semaphores();
@@ -421,6 +443,13 @@ int main(void)
 		printk("Periodic sync established.\n");
 
 big_sync_create:
+		/* A BIG sync terminated before it was reported established may have
+		 * given these semaphores
+		 */
+		k_sem_reset(&sem_big_sync);
+		k_sem_reset(&sem_big_sync_lost);
+		k_sem_reset(&sem_big_stopped);
+
 		printk("Create BIG Sync...\n");
 		err = bt_iso_big_sync(sync, &big_sync_param, &big);
 		if (err) {
@@ -447,6 +476,16 @@ big_sync_create:
 				return 0;
 			}
 			printk("done.\n");
+
+			/* The BIG and its channels stay in use until it has stopped,
+			 * which can be after bt_iso_big_terminate() has returned.
+			 */
+			printk("Waiting for BIG to stop...\n");
+			err = k_sem_take(&sem_big_stopped, TIMEOUT_BIG_STOPPED);
+			if (err != 0) {
+				printk("failed (err %d)\n", err);
+				return 0;
+			}
 
 			goto per_sync_lost_check;
 		}
