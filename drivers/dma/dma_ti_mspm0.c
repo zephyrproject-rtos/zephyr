@@ -27,6 +27,7 @@ LOG_MODULE_REGISTER(ti_mspm0_dma, CONFIG_DMA_LOG_LEVEL);
 /* DMA register offsets */
 #define DMA_MSPM0_CPU_INT_IIDX   0x1020
 #define DMA_MSPM0_CPU_INT_IMASK  0x1028
+#define DMA_MSPM0_CPU_INT_ICLR   0x1048
 #define DMA_MSPM0_DMAPRIO        0x1100
 #define DMA_MSPM0_DMATCTL(n)     (0x1110 + ((n) * 0x4))
 #define DMA_MSPM0_DMACTL(n)      (0x1200 + ((n) * 0x10))
@@ -454,13 +455,17 @@ static int dma_ti_mspm0_stop(const struct device *dev, const uint32_t channel)
 {
 	const struct dma_ti_mspm0_config *cfg = dev->config;
 	struct dma_ti_mspm0_data *data = dev->data;
+	k_spinlock_key_t key;
 
 	if (channel >= cfg->dma_max_channels) {
 		return -EINVAL;
 	}
 
+	key = k_spin_lock(&data->lock);
 	sys_clear_bits(cfg->base + DMA_MSPM0_DMACTL(channel), DMA_MSPM0_CTL_DMAEN);
+	sys_write32(BIT(channel), cfg->base + DMA_MSPM0_CPU_INT_ICLR);
 	data->ch_data[channel].busy = false;
+	k_spin_unlock(&data->lock, key);
 
 	return 0;
 }
