@@ -183,7 +183,7 @@ static DEVICE_API(bt_hci, siwx91x_api) = {
 };
 
 #define HCI_DEVICE_INIT(inst)                                                                      \
-	static struct hci_config hci_config_##inst = {                                             \
+	static const struct hci_config hci_config_##inst = {                                       \
 		.common = BT_DT_HCI_DRIVER_CONFIG_INST_GET(inst),                                  \
 		.nwp_dev = DEVICE_DT_GET(DT_INST_PARENT(inst))                                     \
 	};                                                                                         \
