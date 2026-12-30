@@ -143,7 +143,7 @@ static int disk_sdmmc_init(const struct device *dev)
 	static struct sdmmc_data sdmmc_data_##n;                                \
 										\
 	DEVICE_DT_INST_DEFINE(n,						\
-			&disk_sdmmc_init,					\
+			disk_sdmmc_init,					\
 			NULL,							\
 			&sdmmc_data_##n,					\
 			&sdmmc_config_##n,					\
