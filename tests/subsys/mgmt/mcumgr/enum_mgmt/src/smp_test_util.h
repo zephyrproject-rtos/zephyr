@@ -28,4 +28,8 @@ bool create_enum_mgmt_single_packet(zcbor_state_t *zse, uint8_t *buffer, uint8_t
 bool create_enum_mgmt_details_packet(zcbor_state_t *zse, uint8_t *buffer, uint8_t *output_buffer,
 				     uint16_t *buffer_size, uint16_t *groups, uint8_t groups_size);
 
+/* Function for creating an enum_mgmt details command from a raw CBOR payload */
+void create_enum_mgmt_details_raw_packet(const uint8_t *payload, uint16_t payload_size,
+					 uint8_t *output_buffer, uint16_t *buffer_size);
+
 #endif

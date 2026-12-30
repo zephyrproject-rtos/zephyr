@@ -768,6 +768,74 @@ ZTEST(enum_mgmt, test_details_extra)
 	cleanup_test(NULL);
 }
 
+static void send_malformed_details_packet(const uint8_t *payload, uint16_t payload_size)
+{
+	uint8_t buffer_out[OUTPUT_BUFFER_SIZE];
+	uint16_t buffer_size;
+	zcbor_state_t zsd[ZCBOR_HISTORY_ARRAY_SIZE] = {0};
+	bool ok;
+	bool received;
+	struct smp_hdr *header;
+	size_t decoded = 0;
+	uint32_t rc = 0;
+
+	struct zcbor_map_decode_key_val output_decode[] = {
+		ZCBOR_MAP_DECODE_KEY_DECODER("rc", zcbor_uint32_decode, &rc),
+	};
+
+	memset(buffer_out, 0, sizeof(buffer_out));
+	create_enum_mgmt_details_raw_packet(payload, payload_size, buffer_out, &buffer_size);
+
+	/* Enable dummy SMP backend and ready for usage */
+	smp_dummy_enable();
+	smp_dummy_clear_state();
+
+	/* Send query command to dummy SMP backend */
+	(void)smp_dummy_tx_pkt(buffer_out, buffer_size);
+	smp_dummy_add_data();
+
+	/* Wait for a short duration to see if response has been received */
+	received = smp_dummy_wait_for_data(SMP_RESPONSE_WAIT_TIME);
+	zassert_true(received, "Expected to receive data but timed out");
+
+	/* Retrieve response buffer */
+	nb = smp_dummy_get_outgoing();
+	smp_dummy_disable();
+
+	/* Check response is as expected */
+	header = net_buf_pull_mem(nb, sizeof(struct smp_hdr));
+
+	zassert_equal(header->nh_op, MGMT_OP_READ_RSP, "SMP header operation mismatch");
+	zassert_equal(header->nh_id, ENUM_MGMT_ID_DETAILS, "SMP header command ID mismatch");
+
+	/* Get the response value to compare */
+	zcbor_new_decode_state(zsd, 5, nb->data, nb->len, 1, NULL, 0);
+	ok = zcbor_map_decode_bulk(zsd, output_decode, ARRAY_SIZE(output_decode), &decoded) == 0;
+	zassert_true(ok, "Expected decode to be successful");
+	zassert_equal(decoded, 1, "Expected to receive 1 decoded zcbor element");
+	zassert_equal(rc, MGMT_ERR_EINVAL, "Expected invalid argument error");
+
+	zassert_false(enum_valid_got, "Did not expect callback to have ran");
+
+	/* Clean up test */
+	cleanup_test(NULL);
+}
+
+ZTEST(enum_mgmt, test_details_malformed_groups)
+{
+	/* {"groups": [1, ...]}, list declares 2 entries but the payload ends after 1 */
+	static const uint8_t truncated_list[] = {
+		0xa1, 0x66, 'g', 'r', 'o', 'u', 'p', 's', 0x82, 0x01,
+	};
+	/* {"groups": [_ 1, ...]}, indefinite length list without a break byte */
+	static const uint8_t unterminated_list[] = {
+		0xa1, 0x66, 'g', 'r', 'o', 'u', 'p', 's', 0x9f, 0x01,
+	};
+
+	send_malformed_details_packet(truncated_list, sizeof(truncated_list));
+	send_malformed_details_packet(unterminated_list, sizeof(unterminated_list));
+}
+
 static enum mgmt_cb_return mgmt_event_cmd_callback(uint32_t event, enum mgmt_cb_return prev_status,
 						   int32_t *rc, uint16_t *group, bool *abort_more,
 						   void *data, size_t data_size)
