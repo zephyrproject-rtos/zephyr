@@ -58,7 +58,7 @@ tests:
       - native_sim
       - native_sim/native/64
     integration_toolchains:
-      - host
-      - llvm
+      - host/gnu
+      - host/llvm
     extra_configs:
       - CONFIG_PICOLIBC=y
