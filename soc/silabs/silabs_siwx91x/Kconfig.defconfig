@@ -48,6 +48,9 @@ if SILABS_SIWX91X_NWP
 configdefault MAIN_STACK_SIZE
 	default 2048
 
+configdefault BT_LONG_WQ_STACK_SIZE
+	default 4096
+
 config NUM_PREEMPT_PRIORITIES
 	default 56
 
