@@ -1766,6 +1766,8 @@ void ll_rx_mem_release(void **node_rx)
 
 				break;
 			}
+
+			ull_sync_iso_estab_release(rx_free->rx_ftr.param, rx_free);
 		}
 		/* Pass through */
 
