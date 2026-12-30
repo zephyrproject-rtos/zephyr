@@ -77,6 +77,7 @@ static void disabled_cb(void *param);
 static void lll_flush(void *param);
 static void stop_ticker(struct ll_sync_iso_set *sync_iso, ticker_op_func fp_op_func);
 static bool big_params_are_valid(const struct lll_sync_iso *lll);
+static bool big_matches_sync_create(const struct lll_sync_iso *lll, bool is_encrypted);
 
 static memq_link_t link_lll_prepare;
 static struct mayfly mfy_lll_prepare = {0U, 0U, &link_lll_prepare, NULL, NULL};
@@ -503,7 +504,8 @@ void ull_sync_iso_setup(struct ll_sync_iso_set *sync_iso,
 	 * sync stays pending, as it does for a BIGInfo with too few channels
 	 * in its channel map.
 	 */
-	if (!big_params_are_valid(lll)) {
+	if (!big_params_are_valid(lll) ||
+	    !big_matches_sync_create(lll, (bi_size == PDU_BIG_INFO_ENCRYPTED_SIZE))) {
 		return;
 	}
 
@@ -1145,4 +1147,28 @@ static bool big_params_are_valid(const struct lll_sync_iso *lll)
 	       ((lll->framing != 0U) ||
 		IN_RANGE(((uint32_t)lll->iso_interval * PERIODIC_INT_UNIT_US), lll->sdu_interval,
 			 (lll->bn * lll->sdu_interval)));
+}
+
+/* Check that the BIG has the encryption and the BISes that the Host asked for.
+ * ll_big_sync_create() checks them against the BIGInfo that was received
+ * before the command, which need not be the one that starts the BIG sync.
+ */
+static bool big_matches_sync_create(const struct lll_sync_iso *lll, bool is_encrypted)
+{
+	if ((lll->enc != 0U) != is_encrypted) {
+		return false;
+	}
+
+	for (uint8_t i = 0U; i < lll->stream_count; i++) {
+		const struct lll_sync_iso_stream *stream;
+
+		stream = ull_sync_iso_stream_get(lll->stream_handle[i]);
+		LL_ASSERT_DBG(stream);
+
+		if (stream->bis_index > lll->num_bis) {
+			return false;
+		}
+	}
+
+	return true;
 }
