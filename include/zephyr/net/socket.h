@@ -526,9 +526,9 @@ __syscall int zsock_socketpair(int family, int type, int proto, int *sv);
  * To stop a thread blocked in a socket call, close the socket and join the
  * thread. The thread must not use the closed descriptor again, as its number
  * may belong to a new socket by then. k_thread_abort() does not let the call
- * return, so the file descriptor the call holds is leaked, and its lock stays
- * taken if the thread held it. Abort the thread only if the call does not
- * return after the close.
+ * return, so the file descriptor the call holds is leaked, as is the network
+ * context if it holds one, and the descriptor's lock stays taken if the thread
+ * held it. Abort the thread only if the call does not return after the close.
  */
 __syscall int zsock_close(int sock);
 

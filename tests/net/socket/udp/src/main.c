@@ -6417,6 +6417,461 @@ ZTEST(net_socket_udp, test_v6_rebinding)
 	test_rebinding_common(NET_AF_INET6);
 }
 
+#define CLOSE_READERS 2
+
+static K_THREAD_STACK_ARRAY_DEFINE(close_reader_stack, CLOSE_READERS, 2048);
+static struct k_thread close_reader_thread[CLOSE_READERS];
+static bool close_reader_created[CLOSE_READERS];
+static K_SEM_DEFINE(close_reader_started, 0, CLOSE_READERS);
+static volatile bool close_reader_done[CLOSE_READERS];
+static volatile int close_reader_ret[CLOSE_READERS];
+static volatile int close_reader_errno[CLOSE_READERS];
+
+static void close_reader(void *p1, void *p2, void *p3)
+{
+	int i = POINTER_TO_INT(p2);
+	char buf[sizeof(TEST_STR_SMALL)];
+
+	k_sem_give(&close_reader_started);
+	if (POINTER_TO_INT(p3) != 0) {
+		close_reader_ret[i] = zvfs_read(POINTER_TO_INT(p1), buf, sizeof(buf), NULL);
+	} else {
+		close_reader_ret[i] = zsock_recv(POINTER_TO_INT(p1), buf, sizeof(buf), 0);
+	}
+	close_reader_errno[i] = errno;
+	close_reader_done[i] = true;
+}
+
+static void start_close_reader(int i, int sock, bool use_read)
+{
+	char state[32];
+
+	close_reader_done[i] = false;
+	close_reader_created[i] = true;
+	k_thread_create(&close_reader_thread[i], close_reader_stack[i],
+			K_THREAD_STACK_SIZEOF(close_reader_stack[i]), close_reader,
+			INT_TO_POINTER(sock), INT_TO_POINTER(i), INT_TO_POINTER(use_read),
+			K_PRIO_PREEMPT(9), 0, K_NO_WAIT);
+	zexpect_ok(k_sem_take(&close_reader_started, K_NO_WAIT), "reader %d did not start", i);
+	zexpect_not_null(strstr(k_thread_state_str(&close_reader_thread[i], state, sizeof(state)),
+				"pending"),
+			 "reader %d is not blocked: %s", i, state);
+}
+
+static void join_close_reader(int i)
+{
+	zassert_ok(k_thread_join(&close_reader_thread[i], K_SECONDS(1)),
+		   "reader %d did not return", i);
+	close_reader_created[i] = false;
+	zassert_equal(close_reader_ret[i], -1, "reader on a closed socket returned %d",
+		      close_reader_ret[i]);
+	zassert_equal(close_reader_errno[i], EINTR, "wrong errno %d", close_reader_errno[i]);
+}
+
+static void close_during_read_then_reuse(bool use_read)
+{
+	struct zsock_timeval optval = { .tv_sec = 1 };
+	int prio = k_thread_priority_get(k_current_get());
+	struct net_sockaddr_in addr_a, addr_b, addr_c;
+	char buf[sizeof(TEST_STR_SMALL)];
+	int sock_a, sock_b, sock_c;
+	void *ctx_a, *ctx_b;
+	int rv;
+
+	if (arch_num_cpus() > 1) {
+		ztest_test_skip();
+	}
+
+	prepare_sock_udp_v4(MY_IPV4_ADDR, SERVER_PORT, &sock_a, &addr_a);
+	rv = zsock_bind(sock_a, (struct net_sockaddr *)&addr_a, sizeof(addr_a));
+	zassert_equal(rv, 0, "bind failed (%d)", errno);
+	ctx_a = zvfs_get_fd_obj(sock_a, NULL, 0);
+	zassert_not_null(ctx_a, "no context for socket A");
+
+	k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(10));
+	start_close_reader(0, sock_a, use_read);
+
+	k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(8));
+	zassert_equal(zsock_close(sock_a), 0, "close failed (%d)", errno);
+	prepare_sock_udp_v4(MY_IPV4_ADDR, SERVER_PORT, &sock_b, &addr_b);
+	ctx_b = zvfs_get_fd_obj(sock_b, NULL, 0);
+	rv = zsock_bind(sock_b, (struct net_sockaddr *)&addr_b, sizeof(addr_b));
+	zassert_false(close_reader_done[0], "reader ran between close() and bind()");
+	zassert_equal(rv, 0, "bind to the port of the closed socket failed (%d)", errno);
+	zassert_not_equal(sock_b, sock_a, "socket B got fd %d, which the reader still holds",
+			  sock_b);
+	zassert_not_equal(ctx_b, ctx_a, "socket B got context %p, which the reader still waits on",
+			  ctx_b);
+
+	k_thread_priority_set(k_current_get(), prio);
+	join_close_reader(0);
+
+	rv = zsock_setsockopt(sock_b, ZSOCK_SOL_SOCKET, ZSOCK_SO_RCVTIMEO, &optval,
+			      sizeof(optval));
+	zassert_equal(rv, 0, "setsockopt failed (%d)", errno);
+	prepare_sock_udp_v4(MY_IPV4_ADDR, ANY_PORT, &sock_c, &addr_c);
+	rv = zsock_sendto(sock_c, TEST_STR_SMALL, STRLEN(TEST_STR_SMALL), 0,
+			  (struct net_sockaddr *)&addr_b, sizeof(addr_b));
+	zassert_equal(rv, STRLEN(TEST_STR_SMALL), "sendto failed (%d)", errno);
+	rv = zsock_recv(sock_b, buf, sizeof(buf), 0);
+	zassert_equal(rv, STRLEN(TEST_STR_SMALL), "recv() on socket B failed (%d)", errno);
+	zassert_mem_equal(buf, TEST_STR_SMALL, STRLEN(TEST_STR_SMALL), "wrong data");
+
+	zassert_equal(zsock_close(sock_b), 0, "close failed");
+	zassert_equal(zsock_close(sock_c), 0, "close failed");
+}
+
+ZTEST(net_socket_udp, test_close_during_recv_then_reuse)
+{
+	close_during_read_then_reuse(false);
+}
+
+ZTEST(net_socket_udp, test_close_during_read_then_reuse)
+{
+	close_during_read_then_reuse(true);
+}
+
+ZTEST(net_socket_udp, test_close_before_wait_gets_ebadf)
+{
+	int prio = k_thread_priority_get(k_current_get());
+	const struct fd_op_vtable *vtable;
+	struct net_sockaddr_in addr_a;
+	struct k_mutex *lock;
+	int sock_a;
+	int rv;
+
+	if (arch_num_cpus() > 1) {
+		ztest_test_skip();
+	}
+
+	prepare_sock_udp_v4(MY_IPV4_ADDR, SERVER_PORT, &sock_a, &addr_a);
+	rv = zsock_bind(sock_a, (struct net_sockaddr *)&addr_a, sizeof(addr_a));
+	zassert_equal(rv, 0, "bind failed (%d)", errno);
+	zassert_not_null(zvfs_get_fd_obj_and_vtable(sock_a, &vtable, &lock), "no context");
+
+	k_mutex_lock(lock, K_FOREVER);
+	k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(10));
+	start_close_reader(0, sock_a, false);
+
+	zexpect_equal(zsock_close(sock_a), 0, "close failed (%d)", errno);
+	zexpect_false(close_reader_done[0], "reader ran before close() returned");
+	k_mutex_unlock(lock);
+
+	k_thread_priority_set(k_current_get(), prio);
+	zassert_ok(k_thread_join(&close_reader_thread[0], K_SECONDS(1)),
+		   "reader waits on a closed socket");
+	close_reader_created[0] = false;
+	zassert_equal(close_reader_ret[0], -1, "reader on a closed socket returned %d",
+		      close_reader_ret[0]);
+	zassert_equal(close_reader_errno[0], EBADF, "wrong errno %d", close_reader_errno[0]);
+}
+
+ZTEST(net_socket_udp, test_close_as_recv_times_out)
+{
+	struct zsock_timeval optval = { .tv_usec = 100 * USEC_PER_MSEC };
+	int prio = k_thread_priority_get(k_current_get());
+	const struct fd_op_vtable *vtable;
+	struct net_sockaddr_in addr_a;
+	struct k_mutex *lock;
+	int sock_a;
+	int rv;
+
+	if (arch_num_cpus() > 1) {
+		ztest_test_skip();
+	}
+
+	prepare_sock_udp_v4(MY_IPV4_ADDR, SERVER_PORT, &sock_a, &addr_a);
+	rv = zsock_bind(sock_a, (struct net_sockaddr *)&addr_a, sizeof(addr_a));
+	zassert_equal(rv, 0, "bind failed (%d)", errno);
+	rv = zsock_setsockopt(sock_a, ZSOCK_SOL_SOCKET, ZSOCK_SO_RCVTIMEO, &optval,
+			      sizeof(optval));
+	zassert_equal(rv, 0, "setsockopt failed (%d)", errno);
+	zassert_not_null(zvfs_get_fd_obj_and_vtable(sock_a, &vtable, &lock), "no context");
+
+	k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(10));
+	start_close_reader(0, sock_a, false);
+
+	zassert_ok(k_mutex_lock(lock, K_FOREVER));
+	(void)k_msleep(200);
+	zexpect_false(close_reader_done[0], "reader returned while its fd was locked");
+	zexpect_equal(zsock_close(sock_a), 0, "close failed (%d)", errno);
+	zassert_ok(k_mutex_unlock(lock));
+
+	k_thread_priority_set(k_current_get(), prio);
+	join_close_reader(0);
+}
+
+static K_THREAD_STACK_DEFINE(close_helper_stack, 2048);
+static struct k_thread close_helper_thread;
+static bool close_helper_created;
+static net_context_recv_cb_t close_recv_cb;
+
+static void start_close_helper(k_thread_entry_t entry, void *p1, int prio)
+{
+	char state[32];
+
+	close_helper_created = true;
+	k_thread_create(&close_helper_thread, close_helper_stack,
+			K_THREAD_STACK_SIZEOF(close_helper_stack), entry, p1, NULL, NULL,
+			K_PRIO_PREEMPT(prio), 0, K_NO_WAIT);
+	zassert_is_null(strstr(k_thread_state_str(&close_helper_thread, state, sizeof(state)),
+			       "dead"),
+			"helper did not block");
+}
+
+static void stop_close_helper(void)
+{
+	if (close_helper_created) {
+		if (k_thread_join(&close_helper_thread, K_SECONDS(1)) != 0) {
+			k_thread_abort(&close_helper_thread);
+		}
+		close_helper_created = false;
+	}
+}
+
+static void deliver_error(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	close_recv_cb(p1, NULL, NULL, NULL, -ECONNREFUSED, NULL);
+}
+
+ZTEST(net_socket_udp, test_close_drops_queued_driver_error)
+{
+	int prio = k_thread_priority_get(k_current_get());
+	const struct fd_op_vtable *vtable;
+	struct net_sockaddr_in addr;
+	struct net_context *ctx;
+	struct k_mutex *lock;
+	int sock;
+	int rv;
+
+	if (arch_num_cpus() > 1) {
+		ztest_test_skip();
+	}
+
+	prepare_sock_udp_v4(MY_IPV4_ADDR, SERVER_PORT, &sock, &addr);
+	rv = zsock_bind(sock, (struct net_sockaddr *)&addr, sizeof(addr));
+	zassert_equal(rv, 0, "bind failed (%d)", errno);
+	ctx = zvfs_get_fd_obj_and_vtable(sock, &vtable, &lock);
+	zassert_not_null(ctx, "no context");
+	close_recv_cb = ctx->recv_cb;
+	zassert_not_null(close_recv_cb, "no receive callback");
+
+	k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(10));
+	start_close_reader(0, sock, false);
+
+	zassert_ok(k_mutex_lock(lock, K_FOREVER));
+	start_close_helper(deliver_error, ctx, 8);
+	zexpect_equal(zsock_close(sock), 0, "close failed (%d)", errno);
+	zassert_ok(k_mutex_unlock(lock));
+
+	k_thread_priority_set(k_current_get(), prio);
+	stop_close_helper();
+	join_close_reader(0);
+}
+
+static void check_callback_after_reuse(int type, int proto)
+{
+	struct zsock_pollfd pfd = {.events = ZSOCK_POLLIN};
+	const struct fd_op_vtable *vtable;
+	struct net_sockaddr_in addr;
+	struct net_sockaddr_in addr_c;
+	struct zvfs_fd_ref *ref;
+	struct k_mutex *lock;
+	void *ctx;
+	int sock_a;
+	int sock_c;
+	int rv;
+
+	if (arch_num_cpus() > 1) {
+		ztest_test_skip();
+	}
+
+	k_msleep(10);
+	prepare_sock_udp_v4(MY_IPV4_ADDR, SERVER_PORT, &sock_a, &addr);
+	rv = zsock_bind(sock_a, (struct net_sockaddr *)&addr, sizeof(addr));
+	zassert_equal(rv, 0, "bind failed (%d)", errno);
+	prepare_sock_udp_v4(MY_IPV4_ADDR, ANY_PORT, &sock_c, &addr_c);
+	ctx = zvfs_get_fd_obj_and_vtable(sock_a, &vtable, &lock);
+	zassert_not_null(ctx, "no context");
+	ref = zvfs_fd_get(sock_a);
+	zassert_not_null(ref, "fd not held");
+
+	zassert_ok(k_mutex_lock(lock, K_FOREVER));
+	rv = zsock_sendto(sock_c, TEST_STR_SMALL, STRLEN(TEST_STR_SMALL), 0,
+			  (struct net_sockaddr *)&addr, sizeof(addr));
+	k_msleep(10);
+	zexpect_equal(rv, STRLEN(TEST_STR_SMALL), "sendto failed (%d)", errno);
+	zexpect_equal(zsock_close(sock_a), 0, "close failed (%d)", errno);
+
+	pfd.fd = zsock_socket(NET_AF_INET, type, proto);
+	zexpect_true(pfd.fd >= 0, "socket failed (%d)", errno);
+	zexpect_equal_ptr(zvfs_get_fd_obj(pfd.fd, NULL, 0), ctx, "context not reused");
+	if (type == NET_SOCK_STREAM) {
+		rv = zsock_bind(pfd.fd, (struct net_sockaddr *)&addr, sizeof(addr));
+		zexpect_equal(rv, 0, "bind failed (%d)", errno);
+		zexpect_equal(zsock_listen(pfd.fd, 1), 0, "listen failed (%d)", errno);
+	}
+	zassert_ok(k_mutex_unlock(lock));
+	zvfs_fd_put(ref);
+	k_msleep(10);
+
+	rv = zsock_poll(&pfd, 1, 0);
+	zexpect_equal(rv, 0, "the new socket got the packet of the closed one");
+	if (rv != 0) {
+		k_fifo_init(&((struct net_context *)ctx)->recv_q);
+	}
+
+	zassert_equal(zsock_close(pfd.fd), 0, "close failed");
+	zassert_equal(zsock_close(sock_c), 0, "close failed");
+}
+
+ZTEST(net_socket_udp, test_packet_of_closed_socket_not_on_new_socket)
+{
+	check_callback_after_reuse(NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+}
+
+ZTEST(net_socket_udp, test_packet_of_closed_socket_not_on_new_listener)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP);
+
+	check_callback_after_reuse(NET_SOCK_STREAM, NET_IPPROTO_TCP);
+}
+
+static volatile ssize_t close_send_ret;
+static volatile int close_send_errno;
+
+static void close_sender(void *p1, void *p2, void *p3)
+{
+	struct net_sockaddr_in addr = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(SERVER_PORT),
+		.sin_addr = NET_INADDR_LOOPBACK_INIT,
+	};
+
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	close_send_ret = zsock_sendto(POINTER_TO_INT(p1), TEST_STR_SMALL, STRLEN(TEST_STR_SMALL),
+				      0, (struct net_sockaddr *)&addr, sizeof(addr));
+	close_send_errno = errno;
+}
+
+ZTEST(net_socket_udp, test_close_during_send_then_reuse)
+{
+	int prio = k_thread_priority_get(k_current_get());
+	struct net_pkt *pkts[CONFIG_NET_PKT_TX_COUNT];
+	const struct fd_op_vtable *vtable;
+	struct net_sockaddr_in addr;
+	struct k_mutex *lock;
+	int sock_a, sock_b;
+	int count;
+
+	if (arch_num_cpus() > 1) {
+		ztest_test_skip();
+	}
+
+	prepare_sock_udp_v4(MY_IPV4_ADDR, ANY_PORT, &sock_a, &addr);
+
+	for (count = 0; count < ARRAY_SIZE(pkts); count++) {
+		pkts[count] = net_pkt_alloc(K_NO_WAIT);
+		if (pkts[count] == NULL) {
+			break;
+		}
+	}
+
+	k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(8));
+	start_close_helper(close_sender, INT_TO_POINTER(sock_a), 9);
+	k_msleep(50);
+
+	zexpect_equal(zsock_close(sock_a), 0, "close failed (%d)", errno);
+	prepare_sock_udp_v4(MY_IPV4_ADDR, ANY_PORT, &sock_b, &addr);
+	while (count > 0) {
+		count--;
+		net_pkt_unref(pkts[count]);
+	}
+
+	zexpect_ok(k_thread_join(&close_helper_thread, K_SECONDS(5)), "sendto() did not return");
+	k_thread_priority_set(k_current_get(), prio);
+	stop_close_helper();
+	zexpect_equal(close_send_ret, -1, "sendto() on a closed socket returned %zd",
+		      close_send_ret);
+	zexpect_equal(close_send_errno, EBADF, "wrong errno %d", close_send_errno);
+
+	zassert_not_null(zvfs_get_fd_obj_and_vtable(sock_b, &vtable, &lock), "no context");
+	zassert_is_null(lock->owner, "sendto() left the new socket locked");
+	zassert_equal(zsock_close(sock_b), 0, "close failed (%d)", errno);
+}
+
+ZTEST(net_socket_udp, test_close_during_send_with_blocked_recv)
+{
+	int prio = k_thread_priority_get(k_current_get());
+	struct net_pkt *pkts[CONFIG_NET_PKT_TX_COUNT];
+	struct net_sockaddr_in addr;
+	bool asleep = false;
+	char state[32];
+	int count;
+	int sock;
+
+	if (arch_num_cpus() > 1) {
+		ztest_test_skip();
+	}
+
+	prepare_sock_udp_v4(MY_IPV4_ADDR, ANY_PORT, &sock, &addr);
+	zassert_ok(zsock_bind(sock, (struct net_sockaddr *)&addr, sizeof(addr)),
+		   "bind failed (%d)", errno);
+
+	k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(10));
+	start_close_reader(0, sock, false);
+	k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(8));
+	k_thread_priority_set(&close_reader_thread[0], K_PRIO_PREEMPT(10));
+
+	for (count = 0; count < ARRAY_SIZE(pkts); count++) {
+		pkts[count] = net_pkt_alloc(K_NO_WAIT);
+		if (pkts[count] == NULL) {
+			break;
+		}
+	}
+	start_close_helper(close_sender, INT_TO_POINTER(sock), 9);
+	for (int i = 0; (i < 3 * MSEC_PER_SEC) && !asleep; i++) {
+		k_msleep(1);
+		asleep = strstr(k_thread_state_str(&close_helper_thread, state, sizeof(state)),
+				"sleeping") != NULL;
+	}
+	zexpect_true(asleep, "sendto() does not wait for buffers");
+
+	zexpect_equal(zsock_close(sock), 0, "close failed (%d)", errno);
+	while (count > 0) {
+		count--;
+		net_pkt_unref(pkts[count]);
+	}
+	k_busy_wait(200 * USEC_PER_MSEC);
+	zexpect_false(close_reader_done[0], "the reader ran before the sender");
+
+	zexpect_ok(k_thread_join(&close_helper_thread, K_SECONDS(5)), "sendto() did not return");
+	k_thread_priority_set(k_current_get(), prio);
+	stop_close_helper();
+	zexpect_equal(close_send_ret, -1, "sendto() on a closed socket returned %zd",
+		      close_send_ret);
+	zexpect_equal(close_send_errno, EBADF, "wrong errno %d", close_send_errno);
+	join_close_reader(0);
+}
+
+static void stop_close_readers(k_timeout_t timeout)
+{
+	for (int i = 0; i < CLOSE_READERS; i++) {
+		if (close_reader_created[i]) {
+			if (k_thread_join(&close_reader_thread[i], timeout) != 0) {
+				k_thread_abort(&close_reader_thread[i]);
+			}
+			close_reader_created[i] = false;
+		}
+	}
+	k_sem_reset(&close_reader_started);
+}
+
 static void after(void *arg)
 {
 	ARG_UNUSED(arg);
@@ -6426,6 +6881,9 @@ static void after(void *arg)
 	for (int i = 0; i < ZVFS_OPEN_SIZE; ++i) {
 		(void)zsock_close(i);
 	}
+
+	stop_close_helper();
+	stop_close_readers(K_SECONDS(1));
 }
 
 static void *setup(void)
@@ -6631,10 +7089,13 @@ static int close_ret;
 
 static void close_thread_fn(void *p1, void *p2, void *p3)
 {
-	ARG_UNUSED(p2);
 	ARG_UNUSED(p3);
 
-	close_ret = zsock_close(POINTER_TO_INT(p1));
+	if (POINTER_TO_INT(p2) != 0) {
+		close_ret = zsock_shutdown(POINTER_TO_INT(p1), ZSOCK_SHUT_RD);
+	} else {
+		close_ret = zsock_close(POINTER_TO_INT(p1));
+	}
 }
 
 /* Close a socket while a multicast packet is being delivered to it. The
@@ -6644,11 +7105,13 @@ static void close_thread_fn(void *p1, void *p2, void *p3)
  * A deadlock leaves the stack wedged, so this runs in its own suite, after
  * the others, and leaves the sockets open when it fails.
  */
-ZTEST(net_socket_udp_close, test_v4_mcast_close_during_delivery)
+static void mcast_close_during_delivery(bool blocked_reader, bool use_shutdown)
 {
+	int prio = k_thread_priority_get(k_current_get());
 	struct net_sockaddr_in bind_addr = { 0 };
 	struct net_sockaddr_in mcast_addr = { 0 };
 	struct net_ip_mreqn mreqn = { 0 };
+	char buf[sizeof(TEST_STR_SMALL)];
 	struct net_context *ctx;
 	struct k_mem_slab *rx;
 	struct k_mem_slab *tx;
@@ -6658,6 +7121,10 @@ ZTEST(net_socket_udp_close, test_v4_mcast_close_during_delivery)
 	int send_sock;
 	int recv_sock;
 	int ret;
+
+	if (blocked_reader && arch_num_cpus() > 1) {
+		ztest_test_skip();
+	}
 
 	memcpy(&mreqn.imr_multiaddr, &my_mcast_addr2, sizeof(mreqn.imr_multiaddr));
 	mreqn.imr_ifindex = net_if_get_by_iface(eth_iface);
@@ -6694,6 +7161,12 @@ ZTEST(net_socket_udp_close, test_v4_mcast_close_during_delivery)
 	ctx = zvfs_get_fd_obj(recv_sock, NULL, 0);
 	zassert_not_null(ctx, "No context for socket %d", recv_sock);
 
+	if (blocked_reader) {
+		k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(10));
+		start_close_reader(0, recv_sock, false);
+		k_thread_priority_set(k_current_get(), prio);
+	}
+
 	/* The looped back copy is cloned from the TX packet, so check both
 	 * pools.
 	 */
@@ -6709,7 +7182,7 @@ ZTEST(net_socket_udp_close, test_v4_mcast_close_during_delivery)
 
 	k_thread_create(&close_thread, close_thread_stack,
 			K_THREAD_STACK_SIZEOF(close_thread_stack), close_thread_fn,
-			INT_TO_POINTER(recv_sock), NULL, NULL,
+			INT_TO_POINTER(recv_sock), INT_TO_POINTER(use_shutdown), NULL,
 			K_LOWEST_APPLICATION_THREAD_PRIO, 0, K_NO_WAIT);
 	k_msleep(10);
 
@@ -6731,6 +7204,15 @@ ZTEST(net_socket_udp_close, test_v4_mcast_close_during_delivery)
 	zassert_ok(ret, "close() deadlocked with multicast delivery");
 	zassert_ok(close_ret, "Cannot close socket");
 
+	if (use_shutdown) {
+		ret = zsock_recv(recv_sock, buf, sizeof(buf), ZSOCK_MSG_DONTWAIT);
+		zassert_true(ret <= 0, "recv() after shutdown() returned %d", ret);
+	}
+
+	if (blocked_reader) {
+		join_close_reader(0);
+	}
+
 	ret = zsock_close(send_sock);
 	zassert_ok(ret, "Cannot close socket (%d)", -errno);
 
@@ -6741,6 +7223,33 @@ ZTEST(net_socket_udp_close, test_v4_mcast_close_during_delivery)
 	zassert_equal(k_mem_slab_num_free_get(tx), tx_free,
 		      "TX packet leaked (%u free, expected %u)",
 		      k_mem_slab_num_free_get(tx), tx_free);
+
+	if (use_shutdown) {
+		ret = zsock_close(recv_sock);
+		zassert_ok(ret, "Cannot close socket (%d)", -errno);
+	}
 }
 
-ZTEST_SUITE(net_socket_udp_close, NULL, setup, NULL, NULL, NULL);
+ZTEST(net_socket_udp_close, test_v4_mcast_close_during_delivery)
+{
+	mcast_close_during_delivery(false, false);
+}
+
+ZTEST(net_socket_udp_close, test_v4_mcast_close_during_delivery_blocked_reader)
+{
+	mcast_close_during_delivery(true, false);
+}
+
+ZTEST(net_socket_udp_close, test_v4_mcast_shutdown_during_delivery)
+{
+	mcast_close_during_delivery(false, true);
+}
+
+static void close_after(void *arg)
+{
+	ARG_UNUSED(arg);
+
+	stop_close_readers(K_NO_WAIT);
+}
+
+ZTEST_SUITE(net_socket_udp_close, NULL, setup, NULL, close_after, NULL);

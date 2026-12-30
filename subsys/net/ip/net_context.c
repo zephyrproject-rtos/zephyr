@@ -172,7 +172,7 @@ static inline bool is_in_tcp_time_wait_state(struct net_context *context)
 	if (net_context_get_type(context) == NET_SOCK_STREAM) {
 		const struct tcp *tcp_conn = context->tcp;
 
-		if (net_tcp_get_state(tcp_conn) == TCP_TIME_WAIT) {
+		if (tcp_conn != NULL && net_tcp_get_state(tcp_conn) == TCP_TIME_WAIT) {
 			return true;
 		}
 	}
@@ -688,14 +688,8 @@ int net_context_ref(struct net_context *context)
 	return old_rc + 1;
 }
 
-int net_context_unref(struct net_context *context)
+static void context_release_port(struct net_context *context)
 {
-	int old_rc = atomic_dec(&context->refcount);
-
-	if (old_rc != 1) {
-		return old_rc - 1;
-	}
-
 #if defined(CONFIG_NET_UDP_OPTIONS_DPLPMTUD)
 	/* Stop any DPLPMTUD prober/responder before the context is released.
 	 * The prober arms a k_work_delayable embedded in the context; if it is
@@ -707,8 +701,6 @@ int net_context_unref(struct net_context *context)
 	(void)net_context_set_udp_dplpmtud(context, false);
 #endif /* CONFIG_NET_UDP_OPTIONS_DPLPMTUD */
 
-	k_mutex_lock(&context->lock, K_FOREVER);
-
 	if (context->conn_handler) {
 		if (IS_ENABLED(CONFIG_NET_TCP) || IS_ENABLED(CONFIG_NET_UDP) ||
 		    IS_ENABLED(CONFIG_NET_SOCKETS_CAN) ||
@@ -719,6 +711,20 @@ int net_context_unref(struct net_context *context)
 		context->conn_handler = NULL;
 	}
 
+	context->flags &= ~NET_CONTEXT_LOCAL_ADDR_SET;
+}
+
+int net_context_unref(struct net_context *context)
+{
+	int old_rc = atomic_dec(&context->refcount);
+
+	if (old_rc != 1) {
+		return old_rc - 1;
+	}
+
+	k_mutex_lock(&context->lock, K_FOREVER);
+
+	context_release_port(context);
 	net_context_set_state(context, NET_CONTEXT_UNCONNECTED);
 
 	k_mutex_unlock(&context->lock);
@@ -769,7 +775,9 @@ int net_context_put(struct net_context *context)
 	context->send_cb = NULL;
 
 	/* net_tcp_put() will handle decrementing refcount on stack's behalf */
-	net_tcp_put(context, false);
+	if (net_tcp_put(context, false) < 0) {
+		context_release_port(context);
+	}
 
 	k_mutex_unlock(&context->lock);
 
