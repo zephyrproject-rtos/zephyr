@@ -60,6 +60,9 @@ configdefault PMP_NO_LOCK_GLOBAL
 configdefault MAIN_STACK_SIZE
 	default 2048
 
+configdefault LOG_PROCESS_THREAD_STACK_SIZE
+	default 2048 if !NO_OPTIMIZATIONS
+
 endif # SOC_SERIES_ESP32S31
 
 if SOC_ESP32S31_LPCORE
