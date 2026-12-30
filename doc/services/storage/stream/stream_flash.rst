@@ -22,7 +22,8 @@ Persistent stream write progress
 Some stream write operations, such as DFU operations, may run for a long time.
 When performing such long running operations it can be useful to be able to save
 the stream write progress to persistent storage so that the operation can resume
-at the same point after an unexpected interruption.
+at the same point, or at the start of the same flash page, after an unexpected
+interruption.
 
 The Stream Flash module offers an API for loading, saving and clearing stream
 write progress to persistent storage using the :ref:`Settings <settings_api>`

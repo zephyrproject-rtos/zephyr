@@ -2009,6 +2009,14 @@ Shell
   ``-ENOEXEC`` instead of ``SHELL_CMD_HELP_PRINTED`` (1). The help is still printed. Update code
   that checks the return value of :c:func:`shell_execute_cmd` for this case.
 
+Stream Flash
+============
+
+* With :kconfig:option:`CONFIG_STREAM_FLASH_ERASE`, :c:func:`stream_flash_progress_load` now moves
+  progress that ends inside a flash page back to the start of that page. After the load, an
+  application must continue with the data at the offset returned by
+  :c:func:`stream_flash_bytes_written`, not at an offset that it saved itself.
+
 Task Watchdog
 =============
 
