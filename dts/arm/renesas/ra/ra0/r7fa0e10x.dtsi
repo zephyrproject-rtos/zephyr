@@ -10,6 +10,9 @@
 /delete-node/ &i2c01;
 /delete-node/ &i2c10;
 /delete-node/ &i2c21;
+/delete-node/ &spi01;
+/delete-node/ &spi10;
+/delete-node/ &spi21;
 
 / {
 	soc {

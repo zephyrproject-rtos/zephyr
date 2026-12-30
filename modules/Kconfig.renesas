@@ -95,6 +95,11 @@ config USE_RA_FSP_SAU_I2C
 	help
 	  Enable RA FSP SAU I2C driver
 
+config USE_RA_FSP_SAU_SPI
+	bool
+	help
+	  Enable RA FSP SAU SPI driver
+
 if USE_RA_FSP_SCE
 
 config HAS_RENESAS_RA_RSIP_E11A

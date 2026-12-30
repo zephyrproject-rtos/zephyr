@@ -99,3 +99,13 @@
 	pinctrl-names = "default";
 	status = "okay";
 };
+
+&spi00 {
+	pinctrl-0 = <&spi00_default>;
+	pinctrl-names = "default";
+};
+
+&spi20 {
+	pinctrl-0 = <&spi20_default>;
+	pinctrl-names = "default";
+};
