@@ -200,13 +200,12 @@ static int video_renesas_ra_ceu_set_stream(const struct device *dev, bool enable
 		ret = video_stream_stop(config->source_dev, type);
 		if (ret < 0) {
 			LOG_DBG("Failed to stop source device stream");
-			return -EIO;
 		}
 
 		video_renesas_ra_ceu_capture_stop();
 		atomic_clear(&data->streaming);
 
-		return 0;
+		return ret;
 	}
 
 	if (atomic_get(&data->streaming)) {
@@ -332,10 +331,11 @@ static int video_renesas_ra_ceu_flush(const struct device *dev, bool cancel)
 {
 	struct video_renesas_ra_ceu_data *data = dev->data;
 	struct video_buffer *vbuf;
+	int ret = 0;
 
 	if (cancel) {
 		if (atomic_cas(&data->streaming, 1, 0)) {
-			video_renesas_ra_ceu_set_stream(dev, false, VIDEO_BUF_TYPE_OUTPUT);
+			ret = video_renesas_ra_ceu_set_stream(dev, false, VIDEO_BUF_TYPE_OUTPUT);
 		}
 
 		vbuf = atomic_ptr_get(&data->vbuf);
@@ -348,8 +348,10 @@ static int video_renesas_ra_ceu_flush(const struct device *dev, bool cancel)
 		}
 
 #ifdef CONFIG_POLL
-		if (data->signal) {
-			k_poll_signal_raise(data->signal, VIDEO_BUF_ABORTED);
+		if (data->signal != NULL) {
+			int result = (ret < 0) ? VIDEO_BUF_ERROR : VIDEO_BUF_ABORTED;
+
+			k_poll_signal_raise(data->signal, result);
 		}
 #endif
 
@@ -359,7 +361,7 @@ static int video_renesas_ra_ceu_flush(const struct device *dev, bool cancel)
 		}
 	}
 
-	return 0;
+	return ret;
 }
 
 #ifdef CONFIG_POLL
