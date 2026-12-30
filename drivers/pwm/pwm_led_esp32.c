@@ -76,7 +76,7 @@ struct pwm_ledc_esp32_config {
 static struct pwm_ledc_esp32_channel_config *get_channel_config(const struct device *dev,
 								int channel_id)
 {
-	struct pwm_ledc_esp32_config *config = (struct pwm_ledc_esp32_config *)dev->config;
+	const struct pwm_ledc_esp32_config *config = dev->config;
 
 	for (uint8_t i = 0; i < config->channel_len; i++) {
 		if (config->channel_config[i].idx == channel_id) {
@@ -636,7 +636,7 @@ PINCTRL_DT_INST_DEFINE(0);
 static struct pwm_ledc_esp32_channel_config channel_config[] = {
 	DT_INST_FOREACH_CHILD(0, CHANNEL_CONFIG)};
 
-static struct pwm_ledc_esp32_config pwm_ledc_esp32_cfg = {
+static const struct pwm_ledc_esp32_config pwm_ledc_esp32_cfg = {
 	.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(0),
 	.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(0)),
 	.clock_subsys = (clock_control_subsys_t)DT_INST_CLOCKS_CELL(0, offset),
