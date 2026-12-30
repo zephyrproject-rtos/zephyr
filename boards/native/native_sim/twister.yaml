@@ -6,7 +6,6 @@ ram: 65536
 flash: 65536
 toolchain:
   - host
-  - llvm
 supported:
   - can
   - counter
