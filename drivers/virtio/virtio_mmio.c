@@ -77,8 +77,9 @@ static void virtio_mmio_write_addr64(const struct device *dev, uint32_t offset_l
 #endif /* CONFIG_64BIT */
 }
 
-static void virtio_mmio_isr(const struct device *dev)
+static void virtio_mmio_isr(const void *arg)
 {
+	const struct device *dev = arg;
 	struct virtio_mmio_data *data = dev->data;
 	k_spinlock_key_t key = k_spin_lock(&data->isr_lock);
 	const uint32_t isr_status = virtio_mmio_read32(dev, VIRTIO_MMIO_INTERRUPT_STATUS);
