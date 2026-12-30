@@ -93,7 +93,7 @@ static int tisci_pd_init(const struct device *dev)
 }
 
 #define TISCI_PD_DEVICE_DEFINE(inst)                                                               \
-	static struct power_domain power_domain_data_##inst = {                                    \
+	static const struct power_domain power_domain_data_##inst = {                              \
 		.devid = DT_INST_PROP(inst, tisci_device_id),                                      \
 		.mode = DT_INST_ENUM_IDX(inst, tisci_device_mode),                                 \
 	};                                                                                         \
