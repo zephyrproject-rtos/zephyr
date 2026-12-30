@@ -106,7 +106,7 @@ static struct airoc_wifi_data airoc_wifi_data = {0};
 PINCTRL_DT_INST_DEFINE(0);
 #endif
 
-static struct airoc_wifi_config airoc_wifi_cfg = {
+static const struct airoc_wifi_config airoc_wifi_cfg = {
 #if defined(CONFIG_AIROC_WIFI_BUS_SDIO)
 	.bus_dev.bus_sdio = DEVICE_DT_GET(DT_INST_PARENT(0)),
 #elif defined(CONFIG_AIROC_WIFI_BUS_SPI)
