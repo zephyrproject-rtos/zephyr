@@ -2559,9 +2559,9 @@ static DEVICE_API(i3c, dw_i3c_api) = {
 			.common.primary_controller_da = DT_INST_PROP_OR(n, primary_controller_da, 0x00),)) \
 		I3C_DW_PINCTRL_INIT(n)};                                                           \
 	PM_DEVICE_DT_INST_DEFINE(n, dw_i3c_pm_action);                                             \
-	DEVICE_DT_INST_DEFINE(n, dw_i3c_init, PM_DEVICE_DT_INST_GET(n), &dw_i3c_data_##n,          \
-			      &dw_i3c_cfg_##n, POST_KERNEL, CONFIG_I3C_CONTROLLER_INIT_PRIORITY,   \
-			      &dw_i3c_api);
+	I3C_CONTROLLER_DT_INST_DEFINE(n, dw_i3c_init, PM_DEVICE_DT_INST_GET(n), &dw_i3c_data_##n,  \
+				      &dw_i3c_cfg_##n, POST_KERNEL,                                \
+				      CONFIG_I3C_CONTROLLER_INIT_PRIORITY, &dw_i3c_api);
 
 #define DT_DRV_COMPAT snps_designware_i3c
 DT_INST_FOREACH_STATUS_OKAY(DEFINE_DEVICE_FN);

@@ -1964,6 +1964,7 @@ Documentation Infrastructure:
     - include/zephyr/drivers/i3c/
     - doc/hardware/peripherals/i3c.rst
     - tests/drivers/build_all/i3c/
+    - tests/drivers/i3c/
   labels:
     - "area: I3C"
   tests:

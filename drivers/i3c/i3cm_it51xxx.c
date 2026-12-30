@@ -1677,8 +1677,8 @@ static DEVICE_API(i3c, it51xxx_i3cm_api) = {
 		.common.ctrl_config.scl.i3c = DT_INST_PROP_OR(n, i3c_scl_hz, 0),                   \
 		.common.ctrl_config.scl.i2c = DT_INST_PROP_OR(n, i2c_scl_hz, 0),                   \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(n, it51xxx_i3cm_init, NULL, &i3c_data_##n, &i3c_config_##n,          \
-			      POST_KERNEL, CONFIG_I3C_CONTROLLER_INIT_PRIORITY,                    \
-			      &it51xxx_i3cm_api);
+	I3C_CONTROLLER_DT_INST_DEFINE(n, it51xxx_i3cm_init, NULL, &i3c_data_##n, &i3c_config_##n,  \
+				      POST_KERNEL, CONFIG_I3C_CONTROLLER_INIT_PRIORITY,            \
+				      &it51xxx_i3cm_api);
 
 DT_INST_FOREACH_STATUS_OKAY(IT51XXX_I3CM_INIT)
