@@ -33,11 +33,85 @@ static void screen_event_cb(lv_event_t *e)
 
 static void report_pointer(int32_t x, int32_t y, bool pressed)
 {
+	zassert_ok(input_report_abs(NULL, INPUT_ABS_MT_SLOT, 0));
 	zassert_ok(input_report_abs(NULL, INPUT_ABS_X, x));
 	zassert_ok(input_report_abs(NULL, INPUT_ABS_Y, y));
 	zassert_ok(input_report_key(NULL, INPUT_BTN_TOUCH, pressed));
 	zassert_ok(input_sync(NULL));
 }
+
+#if LV_USE_GESTURE_RECOGNITION && CONFIG_LV_Z_POINTER_INPUT
+struct gesture_event_counts {
+	uint8_t recognized;
+	uint8_t ended;
+};
+
+static void gesture_event_cb(lv_event_t *event)
+{
+	struct gesture_event_counts *counts = lv_event_get_user_data(event);
+
+	if (lv_event_get_gesture_type(event) != LV_INDEV_GESTURE_PINCH) {
+		return;
+	}
+
+	switch (lv_event_get_gesture_state(event, LV_INDEV_GESTURE_PINCH)) {
+	case LV_INDEV_GESTURE_STATE_RECOGNIZED:
+		counts->recognized++;
+		break;
+	case LV_INDEV_GESTURE_STATE_ENDED:
+		counts->ended++;
+		break;
+	default:
+		break;
+	}
+}
+
+static void report_touch_scan(const int32_t x[2], bool pressed)
+{
+	for (uint8_t i = 0U; i < 2U; i++) {
+		zassert_ok(input_report_abs(NULL, INPUT_ABS_MT_SLOT, i));
+		zassert_ok(input_report_abs(NULL, INPUT_ABS_X, x[i]));
+		zassert_ok(input_report_abs(NULL, INPUT_ABS_Y, 100));
+		zassert_ok(input_report_key(NULL, INPUT_BTN_TOUCH, pressed));
+	}
+	zassert_ok(input_sync(NULL));
+}
+
+ZTEST(lvgl_input, test_pointer_pinch_gesture)
+{
+	static const int32_t start_x[2] = {60, 140};
+	static const int32_t spread_x[2] = {20, 180};
+	static struct gesture_event_counts counts;
+	lv_indev_t *indev = lvgl_input_get_indev(pointer);
+
+	counts = (struct gesture_event_counts){0};
+	zassert_not_null(indev);
+	lv_indev_add_event_cb(indev, gesture_event_cb, LV_EVENT_GESTURE, &counts);
+
+	report_touch_scan(start_x, true);
+	lv_indev_read(indev);
+	report_touch_scan(spread_x, true);
+	lv_indev_read(indev);
+	lv_indev_read(indev);
+
+	zassert_true(counts.recognized > 0U, "Pinch recognition event was not sent");
+
+	report_touch_scan(spread_x, false);
+	lv_indev_read(indev);
+	zassert_true(counts.ended > 0U, "Pinch end event was not sent");
+	lv_indev_read(indev);
+
+	report_touch_scan(start_x, true);
+	lv_indev_read(indev);
+	report_touch_scan(spread_x, true);
+	lv_indev_read(indev);
+	zassert_true(counts.recognized > 1U, "A second pinch was not recognized");
+
+	report_touch_scan(spread_x, false);
+	lv_indev_read(indev);
+	zassert_true(counts.ended > 1U, "A second pinch end event was not sent");
+}
+#endif /* LV_USE_GESTURE_RECOGNITION && CONFIG_LV_Z_POINTER_INPUT */
 
 /* Let LVGL process everything that is queued */
 static void read_pointer(void)
@@ -105,7 +179,13 @@ static void lvgl_input_before(void *fixture)
 
 	/* Start each test with an empty queue and the pointer released */
 	read_pointer();
+#if LV_USE_GESTURE_RECOGNITION && CONFIG_LV_Z_POINTER_INPUT
+	static const int32_t pos[2] = {0, 0};
+
+	report_touch_scan(pos, false);
+#else
 	report_pointer(0, 0, false);
+#endif
 	read_pointer();
 
 	pressed_count = 0;

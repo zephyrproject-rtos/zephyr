@@ -10,3 +10,11 @@ tests:
       - native_sim
     integration_platforms:
       - native_sim
+  libraries.gui.lvgl.input.gestures:
+    extra_configs:
+      - CONFIG_LV_USE_GESTURE_RECOGNITION=y
+    platform_allow:
+      - native_sim/native/64
+      - native_sim
+    integration_platforms:
+      - native_sim
