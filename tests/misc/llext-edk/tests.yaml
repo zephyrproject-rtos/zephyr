@@ -6,5 +6,7 @@ tests:
       - edk
     platform_allow:
       - qemu_cortex_r5
-    toolchain_exclude: llvm
+    toolchain_exclude:
+      - host/llvm
+      - zephyr/llvm
     timeout: 120 # See #85662
