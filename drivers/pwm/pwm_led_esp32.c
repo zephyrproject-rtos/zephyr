@@ -636,7 +636,7 @@ PINCTRL_DT_INST_DEFINE(0);
 static struct pwm_ledc_esp32_channel_config channel_config[] = {
 	DT_INST_FOREACH_CHILD(0, CHANNEL_CONFIG)};
 
-static struct pwm_ledc_esp32_config pwm_ledc_esp32_config = {
+static struct pwm_ledc_esp32_config pwm_ledc_esp32_cfg = {
 	.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(0),
 	.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(0)),
 	.clock_subsys = (clock_control_subsys_t)DT_INST_CLOCKS_CELL(0, offset),
@@ -654,5 +654,5 @@ static struct pwm_ledc_esp32_data pwm_ledc_esp32_data = {
 PM_DEVICE_DT_INST_DEFINE(0, pwm_led_esp32_pm_action);
 
 DEVICE_DT_INST_DEFINE(0, pwm_led_esp32_init, PM_DEVICE_DT_INST_GET(0), &pwm_ledc_esp32_data,
-		      &pwm_ledc_esp32_config, POST_KERNEL, CONFIG_PWM_INIT_PRIORITY,
+		      &pwm_ledc_esp32_cfg, POST_KERNEL, CONFIG_PWM_INIT_PRIORITY,
 		      &pwm_led_esp32_api);
