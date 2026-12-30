@@ -177,6 +177,8 @@ static const struct modem_cellular_vendor_config_common nrf93m1_vendor = {
 	.cmux_disconnect_timeout_ms = 3000,
 	.startup_time_ms = 5000,
 	.shutdown_time_ms = 1000,
+	/* AT+CSQ is not implemented */
+	.quirks = MODEM_CELLULAR_QUIRK_RSSI_NOT_SUPPORTED,
 };
 
 #define MODEM_CELLULAR_DEVICE_NORDIC_NRF93M1(inst)                                                 \
