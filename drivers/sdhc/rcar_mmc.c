@@ -253,6 +253,11 @@ static int rcar_mmc_poll_reg_flags_check_err(const struct device *dev, unsigned 
 		timeout_us -= MMC_POLL_FLAGS_ONE_CYCLE_TIMEOUT_US;
 	}
 
+	/* Response end and access end can also signal an error. */
+	if (check_errors) {
+		return rcar_mmc_check_errors(dev);
+	}
+
 	return 0;
 }
 
