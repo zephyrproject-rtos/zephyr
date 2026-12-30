@@ -133,6 +133,32 @@ static void convert_Vx_to_Zx(struct z_arm64_fp_context *context)
 #define USE_SVE(t) false
 #endif
 
+#ifdef CONFIG_ZVISOR_ARM64
+/* Guest FP context currently resident on each physical CPU (mutually exclusive with fpu_owner) */
+static struct z_arm64_fp_context *fpu_guest_owner[CONFIG_MP_MAX_NUM_CPUS];
+
+static void flush_local_guest_fpu(void)
+{
+	unsigned int cpu = _current_cpu->id;
+	struct z_arm64_fp_context *guest = fpu_guest_owner[cpu];
+
+	if (guest != NULL) {
+		uint64_t cpacr = z_arm64_fpu_access_read();
+
+		z_arm64_fpu_access_write(cpacr | CPACR_EL1_FPEN);
+		barrier_isync_fence_full();
+		z_arm64_fpu_save(guest);
+		/* Reset guest FP control/status so host ISRs do not inherit guest rounding mode */
+		write_sysreg(0, fpcr);
+		write_sysreg(0, fpsr);
+		barrier_dsync_fence_full();
+		fpu_guest_owner[cpu] = NULL;
+		z_arm64_fpu_access_write(cpacr & ~(CPACR_EL1_FPEN | CPACR_EL1_ZEN));
+		barrier_isync_fence_full();
+	}
+}
+#endif
+
 /*
  * Flush FPU content and disable access.
  * This is called locally and also from z_arm64_flush_fpu_ipi_handler().
@@ -142,6 +168,10 @@ void arch_flush_local_fpu(void)
 	__ASSERT(read_daif() & DAIF_IRQ_BIT, "must be called with IRQs disabled");
 
 	struct k_thread *owner = atomic_ptr_get(&_current_cpu->arch.fpu_owner);
+
+#ifdef CONFIG_ZVISOR_ARM64
+	flush_local_guest_fpu();
+#endif
 
 	if (owner != NULL) {
 		uint64_t cpacr = z_arm64_fpu_access_read();
@@ -347,6 +377,18 @@ void z_arm64_fpu_trap(struct arch_esf *esf, uint32_t exception_class)
 		atomic_ptr_clear(&_current_cpu->arch.fpu_owner);
 	}
 
+#ifdef CONFIG_ZVISOR_ARM64
+	struct z_arm64_fp_context *guest = fpu_guest_owner[_current_cpu->id];
+
+	if (guest != NULL) {
+		z_arm64_fpu_save(guest);
+		write_sysreg(0, fpcr);
+		write_sysreg(0, fpsr);
+		barrier_dsync_fence_full();
+		fpu_guest_owner[_current_cpu->id] = NULL;
+	}
+#endif
+
 	if (IS_ENABLED(CONFIG_ARM64_SVE) && exception_class == 0x19 &&
 	    !(cpacr & CPACR_EL1_ZEN)) {
 		/* SVE trap - also enable SVE access */
@@ -508,3 +550,50 @@ int arch_float_enable(struct k_thread *thread, unsigned int options)
 	/* floats always gets enabled automatically at the moment */
 	return 0;
 }
+
+#ifdef CONFIG_ZVISOR_ARM64
+void z_arm64_fpu_guest_prepare(struct z_arm64_fp_context *guest)
+{
+	unsigned int cpu;
+	uint64_t cpacr;
+
+	__ASSERT((read_daif() & DAIF_IRQ_BIT) != 0U, "must be called with IRQs disabled");
+
+	cpu = _current_cpu->id;
+	if (fpu_guest_owner[cpu] == guest) {
+		return;
+	}
+
+	arch_flush_local_fpu();
+
+	cpacr = z_arm64_fpu_access_read();
+	z_arm64_fpu_access_write(cpacr | CPACR_EL1_FPEN);
+	barrier_isync_fence_full();
+
+	z_arm64_fpu_restore(guest);
+	fpu_guest_owner[cpu] = guest;
+
+	z_arm64_fpu_access_write(cpacr & ~(CPACR_EL1_FPEN | CPACR_EL1_ZEN));
+	barrier_isync_fence_full();
+}
+
+void z_arm64_fpu_guest_discard(struct z_arm64_fp_context *guest)
+{
+	unsigned int cpu;
+
+	__ASSERT((read_daif() & DAIF_IRQ_BIT) != 0U, "must be called with IRQs disabled");
+
+	cpu = _current_cpu->id;
+	if (fpu_guest_owner[cpu] == guest) {
+		uint64_t cpacr = z_arm64_fpu_access_read();
+
+		z_arm64_fpu_access_write(cpacr | CPACR_EL1_FPEN);
+		barrier_isync_fence_full();
+		write_sysreg(0, fpcr);
+		write_sysreg(0, fpsr);
+		fpu_guest_owner[cpu] = NULL;
+		z_arm64_fpu_access_write(cpacr & ~(CPACR_EL1_FPEN | CPACR_EL1_ZEN));
+		barrier_isync_fence_full();
+	}
+}
+#endif

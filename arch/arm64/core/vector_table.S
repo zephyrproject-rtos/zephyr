@@ -227,6 +227,15 @@ SECTION_SUBSEC_FUNC(exc_vector_table,_vector_table_section,_vector_table)
 	b	z_arm64_serror
 	.cfi_endproc
 
+#ifdef CONFIG_ZVISOR_ARM64
+	/* Lower EL, AArch64 then AArch32: return to z_arm64_vcpu_enter() */
+	.irp	reason, 0, 1, 2, 3, 0, 1, 2, 3
+	.align 7
+	stp	x0, x1, [sp, #-16]!
+	mov	x1, #\reason
+	b	z_arm64_vcpu_exit
+	.endr
+#else
 	/* Lower EL using AArch64 / Synchronous */
 	.align 7
 	z_arm64_enter_exc x0, x1, el0
@@ -268,6 +277,7 @@ SECTION_SUBSEC_FUNC(exc_vector_table,_vector_table_section,_vector_table)
 	/* Lower EL using AArch32 / SError */
 	.align 7
 	b	.
+#endif /* CONFIG_ZVISOR_ARM64 */
 
 #if defined(CONFIG_DEBUG_COREDUMP_SMP_FREEZE_CPUS) && defined(CONFIG_EXTRA_EXCEPTION_INFO)
 /*

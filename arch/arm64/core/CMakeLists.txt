@@ -91,6 +91,7 @@ if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
 endif()
 
 add_subdirectory_ifdef(CONFIG_XEN xen)
+add_subdirectory_ifdef(CONFIG_ZVISOR_ARM64 zvisor)
 
 if(CONFIG_GEN_SW_ISR_TABLE)
   if(CONFIG_DYNAMIC_INTERRUPTS)

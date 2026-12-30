@@ -76,9 +76,20 @@ void arch_flush_local_fpu(void);
 void arch_flush_fpu_ipi(unsigned int cpu);
 #endif
 
+struct z_arm64_fp_context;
+void z_arm64_fpu_guest_prepare(struct z_arm64_fp_context *guest);
+void z_arm64_fpu_guest_discard(struct z_arm64_fp_context *guest);
+
 #ifdef CONFIG_ARM64_SAFE_EXCEPTION_STACK
 void z_arm64_safe_exception_stack_init(void);
 #endif
+
+#ifdef CONFIG_SMP
+int z_arm64_cpu_id_get(uint64_t mpidr);
+#endif
+
+void z_arm64_zvisor_cpu_probe(void);
+void z_arm64_zvisor_ipi(unsigned int cpu);
 
 #ifdef CONFIG_DEBUG_COREDUMP_SMP_FREEZE_CPUS
 /*

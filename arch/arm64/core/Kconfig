@@ -539,5 +539,6 @@ config ARM64_RNG
 	  extension.
 
 source "arch/arm64/core/Kconfig.pmu"
+source "arch/arm64/core/zvisor/Kconfig"
 
 endif # CPU_CORTEX_A || CPU_AARCH64_CORTEX_R
