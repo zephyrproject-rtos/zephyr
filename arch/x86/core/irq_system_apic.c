@@ -29,7 +29,7 @@
 
 static ALWAYS_INLINE bool is_ioapic_irq(unsigned int irq)
 {
-	return irq < z_loapic_irq_base();
+	return IS_ENABLED(CONFIG_IOAPIC) && (irq < z_loapic_irq_base());
 }
 
 /**
