@@ -77,7 +77,12 @@ LOG_MODULE_REGISTER(can_renesas_ra, CONFIG_CAN_LOG_LEVEL);
 					      * storage                                            \
 					      */
 
+#if BSP_FEATURE_CANFD_NUM_CHANNELS > 1
+/* The channels share one module: channel 1 gets its own RX FIFO */
+#define CANFD_CFG_RX_FIFO1 CANFD_CFG_RX_FIFO0
+#else
 #define CANFD_CFG_RX_FIFO1 (0U << R_CANFD_CFDRFCC_RFE_Pos) /* RX FIFO Disable */
+#endif
 
 #define CANFD_CFG_RXFIFO {CANFD_CFG_RX_FIFO0, CANFD_CFG_RX_FIFO1}
 
@@ -289,6 +294,8 @@ static void set_afl_rule(const struct device *dev, const struct can_filter *filt
 {
 	struct can_renesas_ra_data *data = dev->data;
 	canfd_afl_entry_t *afl = (canfd_afl_entry_t *)&data->fsp_canfd_extend.p_afl[afl_offset];
+	uint32_t chan_idx = CAN_RENESAS_RA_CHANNEL_IDX(data->fsp_can_cfg.channel);
+	canfd_rx_fifo_t rx_fifo = (chan_idx == 0U) ? CANFD_RX_FIFO_0 : CANFD_RX_FIFO_1;
 
 	*afl = (canfd_afl_entry_t){.id = {.id = filter->id,
 #ifndef CONFIG_CAN_ACCEPT_RTR
@@ -308,7 +315,7 @@ static void set_afl_rule(const struct device *dev, const struct can_filter *filt
 					    .mask_id_mode = ((filter->flags & CAN_FILTER_IDE) != 0)
 								    ? CAN_ID_MODE_EXTENDED
 								    : CAN_ID_MODE_STANDARD},
-				   .destination = {.fifo_select_flags = CANFD_RX_FIFO_0}};
+				   .destination = {.fifo_select_flags = rx_fifo}};
 
 	if (data->common.started) {
 		update_afl_rule(dev, afl_offset);
