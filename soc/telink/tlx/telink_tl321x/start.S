@@ -75,42 +75,6 @@ start:
 	li     t0, (1 << 8) | (1 << 6)
 	csrs   NDS_MMISC_CTL, t0
 
-#ifdef CONFIG_TELINK_TLX_MATTER_RETENTION_LAYOUT
-_RAMCODE_BLE_INIT:
-	la     t1, _RAMCODE_BLE_LMA_START
-	la     t2, _RAMCODE_BLE_VMA_START
-	la     t3, _RAMCODE_BLE_VMA_END
-_RAMCODE_BLE_INIT_BEGIN:
-	bleu   t3, t2, _RAM_DLM_INIT
-	lw     t0, 0(t1)
-	sw     t0, 0(t2)
-	addi   t1, t1, 4
-	addi   t2, t2, 4
-	j      _RAMCODE_BLE_INIT_BEGIN
-
-_RAM_DLM_INIT:
-	la     t1, _RAM_DLM_DATA_LMA_START
-	la     t2, _RAM_DLM_DATA_VMA_START
-	la     t3, _RAM_DLM_DATA_VMA_END
-_RAM_DLM_BEGIN:
-	bleu   t3, t2, _RAM_DLM_BSS_INIT
-	lw     t0, 0(t1)
-	sw     t0, 0(t2)
-	addi   t1, t1, 4
-	addi   t2, t2, 4
-	j      _RAM_DLM_BEGIN
-
-_RAM_DLM_BSS_INIT:
-	lui    t0, 0
-	la     t2, _RAM_DLM_BSS_VMA_START
-	la     t3, _RAM_DLM_BSS_VMA_END
-_ZERO_DLM_BSS_BEGIN:
-	bleu   t3, t2, _RETENTION_RESET_INIT
-	sw     t0, 0(t2)
-	addi   t2, t2, 4
-	j      _ZERO_DLM_BSS_BEGIN
-#endif
-
 _RETENTION_RESET_INIT:
 	la     t1, _RETENTION_RESET_LMA_START
 	la     t2, _RETENTION_RESET_VMA_START
@@ -312,7 +276,7 @@ _RESTORE:
 #if (CONFIG_BT_TLX || CONFIG_IEEE802154_TELINK_TLX)
 .global soc_reset_hook
 soc_reset_hook:
-	li t0, 0x79000
+	li t0, 0x80000
 	mv     sp, t0
 	addi sp, sp, -16
 	sw   ra, 0(sp)
