@@ -39,3 +39,8 @@
 &rng {
 	status = "okay";
 };
+
+/* RNG kernel clock, enabled by the M7 */
+&clk_hsi48 {
+	status = "okay";
+};
