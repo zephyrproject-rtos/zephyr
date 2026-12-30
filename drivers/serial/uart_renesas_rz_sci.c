@@ -104,9 +104,8 @@ static void uart_rz_sci_poll_out(const struct device *dev, unsigned char c)
 
 	struct uart_rz_sci_data *data = dev->data;
 	R_SCI0_Type *reg = data->fsp_ctrl->p_reg;
-	uint8_t key;
+	unsigned int key = irq_lock();
 
-	key = irq_lock();
 	while (!reg->CSR_b.TDRE) {
 		;
 	}
