@@ -117,7 +117,7 @@ static int att_request(uint8_t op, const void *data, uint16_t len)
 		return -ENOMEM;
 	}
 
-	buf = bt_att_create_pdu(g_conn, op, len);
+	buf = bt_att_create_pdu(g_conn, op, len, BT_ATT_CHAN_OPT_NONE);
 	if (buf == NULL) {
 		bt_att_req_free(req);
 

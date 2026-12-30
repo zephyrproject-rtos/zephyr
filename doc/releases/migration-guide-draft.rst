@@ -1515,6 +1515,10 @@ Bluetooth HCI
 Bluetooth Host
 ==============
 
+* :c:func:`bt_gatt_notify_multiple` now requires every element in ``params`` to specify the same
+  valid ``chan_opt`` and returns ``-EINVAL`` otherwise. Previously, only the first element's
+  ``chan_opt`` was used for all elements and differing values in subsequent elements were ignored.
+
 * GATT notifications and indications with a ``NULL`` connection now attempt every eligible
   subscriber even when a send fails. They return 0 when at least one send is accepted, the
   first send error when all attempts fail, or ``-ENOTCONN`` when none is attempted (note that

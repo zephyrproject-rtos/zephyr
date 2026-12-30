@@ -2,8 +2,8 @@
 # Copyright (c) 2026 Silicon Laboratories Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-# An indication restricted to UATT that exceeds the UATT ATT_MTU must not
-# hold up the indication queued after it.
+# An indication restricted to UATT that exceeds the UATT ATT_MTU must be
+# rejected immediately and not hold up a subsequent indication.
 
 set -eu
 

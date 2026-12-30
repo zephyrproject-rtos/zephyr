@@ -126,7 +126,8 @@ static int prepare_write(struct prep_write *pw)
 	req->func = prep_write_rsp;
 	req->user_data = pw;
 
-	req->buf = bt_att_create_pdu(conn, BT_ATT_OP_PREPARE_WRITE_REQ, sizeof(*req_pdu) + pw->len);
+	req->buf = bt_att_create_pdu(conn, BT_ATT_OP_PREPARE_WRITE_REQ, sizeof(*req_pdu) + pw->len,
+				     BT_ATT_CHAN_OPT_UNENHANCED_ONLY);
 	TEST_ASSERT(req->buf != NULL, "Failed to allocate ATT PDU");
 	bt_att_set_tx_meta_data(req->buf, NULL, NULL, BT_ATT_CHAN_OPT_UNENHANCED_ONLY);
 
@@ -171,7 +172,8 @@ static int execute_write(uint8_t flags)
 
 	req->func = execute_write_rsp;
 
-	req->buf = bt_att_create_pdu(conn, BT_ATT_OP_EXEC_WRITE_REQ, sizeof(*req_pdu));
+	req->buf = bt_att_create_pdu(conn, BT_ATT_OP_EXEC_WRITE_REQ, sizeof(*req_pdu),
+				     BT_ATT_CHAN_OPT_UNENHANCED_ONLY);
 	TEST_ASSERT(req->buf != NULL, "Failed to allocate ATT PDU");
 	bt_att_set_tx_meta_data(req->buf, NULL, NULL, BT_ATT_CHAN_OPT_UNENHANCED_ONLY);
 

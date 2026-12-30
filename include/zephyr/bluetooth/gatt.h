@@ -1916,9 +1916,9 @@ int bt_gatt_notify_cb(struct bt_conn *conn,
  *  The GATT Server will send a single ATT_MULTIPLE_HANDLE_VALUE_NTF PDU
  *  containing all the notifications passed to this API.
  *
- *  All `params` must have the same `func` and `user_data` (due to
- *  implementation limitation). But `func(user_data)` will be invoked for each
- *  parameter.
+ *  All `params` must have the same `func`, `user_data`, and (when
+ *  `CONFIG_BT_EATT` is enabled) `chan_opt` (due to implementation limitation).
+ *  But `func(user_data)` will be invoked for each parameter.
  *
  *  As this API may block to wait for Bluetooth Host resources, it is not
  *  recommended to call it from a cooperative thread or a Bluetooth callback.
@@ -1950,12 +1950,13 @@ int bt_gatt_notify_cb(struct bt_conn *conn,
  *  @retval -EINVAL
  *    - One of the attribute handles is invalid.
  *    - Only one parameter was passed. This API expects 2 or more.
- *    - Not all `func` were equal or not all `user_data` were equal.
+ *    - Not all `func`, `user_data`, or `chan_opt` were equal.
+ *    - One of the parameters has an invalid `chan_opt`.
  *    - One of the characteristics is not notifiable.
  *    - An UUID was passed in one of the parameters.
  *  @retval -ERANGE
  *    - The notifications cannot all fit in a single ATT_MULTIPLE_HANDLE_VALUE_NTF.
- *    - They exceed the MTU of all open ATT bearers.
+ *    - They exceed the MTU of all open ATT bearers matching `chan_opt`.
  *  @retval -EPERM
  *    The connection has a lower security level than required by one of the
  *    attributes.
