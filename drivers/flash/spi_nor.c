@@ -1981,7 +1981,7 @@ static DEVICE_API(flash, spi_nor_api) = {
 	WAIT_READY_TIMEOUT_DEFINE(idx)						\
 	GENERATE_CONFIG_STRUCT(idx)						\
 	static struct spi_nor_data spi_nor_##idx##_data;			\
-	DEVICE_DT_INST_DEFINE(idx, &spi_nor_init, PM_DEVICE_DT_INST_GET(idx),	\
+	DEVICE_DT_INST_DEFINE(idx, spi_nor_init, PM_DEVICE_DT_INST_GET(idx),	\
 			&spi_nor_##idx##_data, &spi_nor_##idx##_config,		\
 			POST_KERNEL, CONFIG_SPI_NOR_INIT_PRIORITY, &spi_nor_api);
 

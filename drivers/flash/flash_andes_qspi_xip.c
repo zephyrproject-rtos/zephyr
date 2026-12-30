@@ -833,7 +833,7 @@ static DEVICE_API(flash, flash_andes_qspi_xip_api) = {
                                                                                                    \
 	static struct flash_andes_qspi_xip_data flash_andes_qspi_xip_data_##n;                     \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &flash_andes_qspi_xip_init, NULL, &flash_andes_qspi_xip_data_##n, \
+	DEVICE_DT_INST_DEFINE(n, flash_andes_qspi_xip_init, NULL, &flash_andes_qspi_xip_data_##n,  \
 			      &flash_andes_qspi_xip_config_##n, POST_KERNEL,                       \
 			      CONFIG_FLASH_ANDES_QSPI_INIT_PRIORITY, &flash_andes_qspi_xip_api);
 
