@@ -96,6 +96,30 @@ jobs:
         run: |
           pip install -r scripts/requirements-actions.txt --require-hashes
 
+      - name: Install RH850 toolchain and QEMU (DNM)
+        if: github.event_name == 'pull_request'
+        run: |
+          TC_URL=https://github.com/linumiz/rh850-gcc-toolchain/releases/download/v1.2.0/v850-elf-toolchain-linux-x86_64.tar.gz
+          TC_SHA256=a2194a060295008a2bd67db0e24c1cda8a795eba832b49b3f1d4cbb64cb242bd
+          QEMU_URL=https://github.com/linumiz/qemu-rh850/releases/download/rh850-v1.2.0/qemu-rh850-linux-x86_64.tar.gz
+          QEMU_SHA256=1e1d3d5d3a365ec24047e9128b11df09fdfddb2b385aa4c77dc45253aa448f6b
+          SUDO=""
+          if [ "$(id -u)" != "0" ]; then
+            SUDO=sudo
+          fi
+          wget -q -O ${RUNNER_TEMP}/rh850-tc.tar.gz ${TC_URL}
+          echo "${TC_SHA256}  ${RUNNER_TEMP}/rh850-tc.tar.gz" | sha256sum -c -
+          wget -q -O ${RUNNER_TEMP}/rh850-qemu.tar.gz ${QEMU_URL}
+          echo "${QEMU_SHA256}  ${RUNNER_TEMP}/rh850-qemu.tar.gz" | sha256sum -c -
+          ${SUDO} mkdir -p /opt/toolchains/v850-elf /opt/qemu-rh850
+          ${SUDO} tar -xzf ${RUNNER_TEMP}/rh850-tc.tar.gz -C /opt/toolchains/v850-elf
+          ${SUDO} tar -xzf ${RUNNER_TEMP}/rh850-qemu.tar.gz -C /opt/qemu-rh850
+          rm -f ${RUNNER_TEMP}/rh850-tc.tar.gz ${RUNNER_TEMP}/rh850-qemu.tar.gz
+          /opt/toolchains/v850-elf/bin/v850-elf-gcc --version
+          /opt/qemu-rh850/bin/qemu-system-rh850 --version
+          echo "RH850_TOOLCHAIN_PATH=/opt/toolchains/v850-elf" >> ${GITHUB_ENV}
+          echo "/opt/qemu-rh850/bin" >> ${GITHUB_PATH}
+
       - name: Generate Test Plan with Twister
         if: github.event_name == 'pull_request'
         id: test-plan
@@ -234,6 +258,30 @@ jobs:
           git config --global http.version HTTP/1.1
           west update
           make everything -s -j 8
+
+      - name: Install RH850 toolchain and QEMU (DNM)
+        if: github.event_name == 'pull_request'
+        run: |
+          TC_URL=https://github.com/linumiz/rh850-gcc-toolchain/releases/download/v1.2.0/v850-elf-toolchain-linux-x86_64.tar.gz
+          TC_SHA256=a2194a060295008a2bd67db0e24c1cda8a795eba832b49b3f1d4cbb64cb242bd
+          QEMU_URL=https://github.com/linumiz/qemu-rh850/releases/download/rh850-v1.2.0/qemu-rh850-linux-x86_64.tar.gz
+          QEMU_SHA256=1e1d3d5d3a365ec24047e9128b11df09fdfddb2b385aa4c77dc45253aa448f6b
+          SUDO=""
+          if [ "$(id -u)" != "0" ]; then
+            SUDO=sudo
+          fi
+          wget -q -O ${RUNNER_TEMP}/rh850-tc.tar.gz ${TC_URL}
+          echo "${TC_SHA256}  ${RUNNER_TEMP}/rh850-tc.tar.gz" | sha256sum -c -
+          wget -q -O ${RUNNER_TEMP}/rh850-qemu.tar.gz ${QEMU_URL}
+          echo "${QEMU_SHA256}  ${RUNNER_TEMP}/rh850-qemu.tar.gz" | sha256sum -c -
+          ${SUDO} mkdir -p /opt/toolchains/v850-elf /opt/qemu-rh850
+          ${SUDO} tar -xzf ${RUNNER_TEMP}/rh850-tc.tar.gz -C /opt/toolchains/v850-elf
+          ${SUDO} tar -xzf ${RUNNER_TEMP}/rh850-qemu.tar.gz -C /opt/qemu-rh850
+          rm -f ${RUNNER_TEMP}/rh850-tc.tar.gz ${RUNNER_TEMP}/rh850-qemu.tar.gz
+          /opt/toolchains/v850-elf/bin/v850-elf-gcc --version
+          /opt/qemu-rh850/bin/qemu-system-rh850 --version
+          echo "RH850_TOOLCHAIN_PATH=/opt/toolchains/v850-elf" >> ${GITHUB_ENV}
+          echo "/opt/qemu-rh850/bin" >> ${GITHUB_PATH}
 
       - name: Download Test Plan
         if: github.event_name == 'pull_request' && needs.twister-build-prep.outputs.testplan == 'true'
