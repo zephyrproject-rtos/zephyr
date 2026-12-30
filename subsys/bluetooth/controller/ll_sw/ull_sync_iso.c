@@ -293,17 +293,29 @@ uint8_t ll_big_sync_terminate(uint8_t big_handle, void **rx)
 	k_sem_take(&sem, K_FOREVER);
 	sync_iso->flush_sem = NULL;
 
-	/* Release what was allocated to generate the BIG Sync Established, if it
-	 * has not been generated. The ticker has been stopped and the done events
-	 * of its radio events have been processed, hence the flag will not change
-	 * here.
+	/* BIGInfo has been received but the BIG Sync Established has not been
+	 * generated: the synchronization is still pending, generate the BIG
+	 * Sync Established with the reason that it was cancelled by the Host.
+	 * The ticker has been stopped and the done events of its radio events
+	 * have been processed, hence the flag will not change here.
 	 */
 	if (sync_iso->is_estab_generated == 0U) {
-		struct node_rx_pdu *node_rx = sync_iso->node_rx_estab;
+		*rx = sync_iso_create_cancel(sync_iso);
 
-		sync_iso->node_rx_estab = NULL;
-		ll_rx_link_release(node_rx->hdr.link);
-		ll_rx_release(node_rx);
+		return BT_HCI_ERR_SUCCESS;
+	}
+
+	/* The BIG Sync Established has been generated, but has not been sent to
+	 * the Host, for which the synchronization is pending as well: send it with
+	 * the same reason. The resources are released after that, refer to
+	 * ll_rx_mem_release().
+	 */
+	if (sync_iso->node_rx_estab != NULL) {
+		struct node_rx_sync_iso *se = (void *)sync_iso->node_rx_estab->pdu;
+
+		se->status = BT_HCI_ERR_OP_CANCELLED_BY_HOST;
+
+		return BT_HCI_ERR_SUCCESS;
 	}
 
 	/* Release resources */

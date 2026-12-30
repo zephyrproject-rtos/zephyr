@@ -1758,16 +1758,18 @@ void ll_rx_mem_release(void **node_rx)
 #if defined(CONFIG_BT_CTLR_SYNC_ISO)
 		case NODE_RX_TYPE_SYNC_ISO:
 		{
+			struct ll_sync_iso_set *sync_iso = (void *)rx_free->rx_ftr.param;
 			struct node_rx_sync_iso *se =
 				(void *)rx_free->pdu;
 
 			if (!se->status) {
+				sync_iso->node_rx_estab = NULL;
 				ll_rx_release(rx_free);
 
 				break;
 			}
 
-			ull_sync_iso_estab_release(rx_free->rx_ftr.param, rx_free);
+			ull_sync_iso_estab_release(sync_iso, rx_free);
 		}
 		/* Pass through */
 

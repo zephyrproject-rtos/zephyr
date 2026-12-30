@@ -56,6 +56,8 @@ enum {
 	 * Use this to prevent API calls from modifying the BIG while the event is being processed.
 	 */
 	BT_BIG_BUSY,
+	/* bt_iso_big_terminate() has been called for the BIG and has not failed */
+	BT_BIG_HOST_TERMINATING,
 
 	BT_BIG_NUM_FLAGS,
 };
@@ -69,6 +71,15 @@ struct bt_iso_big {
 
 	/** The BIG handle */
 	uint8_t handle;
+
+	/** The thread whose bt_iso_big_terminate() has not got the response to its command yet
+	 *
+	 * While set, a BIG sync that an HCI event ends stays allocated, without BISes, so that
+	 * neither the BIG nor its handle is given to another BIG that the command would terminate.
+	 * It is a thread and not a flag, because by the time the thread resumes the BIG may be
+	 * another one, which another thread is terminating.
+	 */
+	k_tid_t terminating_thread;
 
 	ATOMIC_DEFINE(flags, BT_BIG_NUM_FLAGS);
 };

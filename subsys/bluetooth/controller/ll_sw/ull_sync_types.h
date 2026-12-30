@@ -140,8 +140,9 @@ struct ll_sync_iso_set {
 	 */
 	uint8_t is_ended: 1;
 
-	/* node rx to generate the BIG Sync Established. It is not used if the
-	 * synchronization times out or is cancelled, the one below is.
+	/* node rx to generate the BIG Sync Established, NULL once it has been
+	 * released. It is not used if the synchronization times out or is
+	 * cancelled before the event is generated, the one below is.
 	 */
 	struct node_rx_pdu *node_rx_estab;
 
