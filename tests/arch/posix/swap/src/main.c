@@ -30,12 +30,24 @@ K_THREAD_STACK_DEFINE(t_stack, CONFIG_ARCH_POSIX_RECOMMENDED_STACK_SIZE);
 K_THREAD_STACK_DEFINE(l_stack, CONFIG_ARCH_POSIX_RECOMMENDED_STACK_SIZE);
 
 static int take_ret = 1; /* anything but zero */
+static bool check_irq_exit;
+static bool h_swap_locked;
+
+void sys_trace_thread_switched_in_user(void)
+{
+	if (check_irq_exit) {
+		check_irq_exit = false;
+		h_swap_locked = !arch_cpu_irqs_are_enabled();
+	}
+}
 
 /* Readies H, whose priority is above T's, from interrupt context. */
 static void h_isr(const void *arg)
 {
 	ARG_UNUSED(arg);
 
+	/* The next switch is to H on interrupt exit. */
+	check_irq_exit = true;
 	k_sem_give(&s_h);
 }
 
@@ -100,6 +112,10 @@ static void l_entry(void *p1, void *p2, void *p3)
  * readies the higher-priority H, which causes it to be scheduled right away,
  * and therefore during the ISR exit, T's arch_swap() is re-entered.
  * The value stored when s_t was given must still be returned.
+ *
+ * The ISR also arms the thread switch hook to sample the IRQ lock state
+ * when arch_swap() switches from T to H on interrupt exit. Interrupts
+ * must be locked at that point.
  */
 ZTEST(arch_posix_swap, test_swap_keeps_waker_value)
 {
@@ -110,6 +126,7 @@ ZTEST(arch_posix_swap, test_swap_keeps_waker_value)
 
 	zassert_equal(k_sem_take(&t_finished, K_SECONDS(2)), 0,
 		      "test threads did not complete");
+	zassert_true(h_swap_locked, "IRQs enabled during switch to H on IRQ exit");
 	zassert_equal(take_ret, 0,
 		      "arch_swap() overwrote the waker's value: %d", take_ret);
 	zassert_equal(k_sem_take(&l_finished, K_SECONDS(2)), 0,
