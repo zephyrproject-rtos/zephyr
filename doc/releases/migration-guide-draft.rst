@@ -1435,6 +1435,10 @@ Bluetooth Host
   Established event, as Core Specification Vol 4, Part E, Section 7.8.107 requires. With a
   controller that does not send the event, the BIG stays in use until :c:func:`bt_disable`.
 
+* :c:func:`bt_iso_big_sync` now returns ``-EALREADY`` for a periodic advertising sync that is
+  already used by another BIG sync. That includes one whose ``stopped`` callback has been called
+  while :c:func:`bt_iso_big_terminate` was terminating it, until that function has returned.
+
 * :c:func:`bt_conn_auth_cb_register` now returns ``-EEXIST`` when the callbacks structure passed is
   already the registered one. ``-EALREADY`` is still returned when another callbacks structure is
   registered. (:github:`124803`)

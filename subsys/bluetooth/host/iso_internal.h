@@ -72,6 +72,9 @@ struct bt_iso_big {
 	/** The BIG handle */
 	uint8_t handle;
 
+	/** The PA sync that the BIG sync was created with. It may have been deleted since. */
+	const struct bt_le_per_adv_sync *sync;
+
 	/** The thread whose bt_iso_big_terminate() has not got the response to its command yet
 	 *
 	 * While set, a BIG sync that an HCI event ends stays allocated, without BISes, so that

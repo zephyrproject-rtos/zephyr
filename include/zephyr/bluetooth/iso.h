@@ -1343,7 +1343,8 @@ int bt_iso_big_create(struct bt_le_ext_adv *padv, struct bt_iso_big_create_param
  * If the controller loses the synchronization of a receiver while this function is terminating it,
  * the BIG stops with the reason that the controller reports, and this function returns an error. A
  * BIG created from that @ref bt_iso_big_cb.stopped callback gets another BIG handle than the one
- * that this function is terminating, or fails with -ENOMEM if no other BIG is free.
+ * that this function is terminating, or fails with -ENOMEM if no other BIG is free. A BIG sync with
+ * the same periodic advertising sync fails with -EALREADY until this function has returned.
  *
  * @param big    Pointer to the BIG structure.
  *
@@ -1359,11 +1360,17 @@ int bt_iso_big_terminate(struct bt_iso_big *big);
 /**
  * @brief Creates a BIG as a receiver
  *
+ * Only one BIG at a time can be synchronized to with a periodic advertising sync object.
+ *
  * @param[in] sync     Pointer to the periodic advertising sync object the BIGInfo was received on.
  * @param[in] param    The parameters used to create and enable the BIG sync.
  * @param[out] out_big Broadcast Isochronous Group object on success.
  *
- * @return 0 in case of success or negative value in case of error.
+ * @retval 0 Success.
+ * @retval -EALREADY A BIG created with @p sync is still in use, or is still being terminated by
+ *                   bt_iso_big_terminate() after its @ref bt_iso_big_cb.stopped callback, or one of
+ *                   the channels is already in use.
+ * @return Other negative values in case of error.
  */
 int bt_iso_big_sync(struct bt_le_per_adv_sync *sync, struct bt_iso_big_sync_param *param,
 		    struct bt_iso_big **out_big);

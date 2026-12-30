@@ -3648,11 +3648,38 @@ int bt_iso_big_sync(struct bt_le_per_adv_sync *sync, struct bt_iso_big_sync_para
 		}
 	}
 
+	/* Hold the host lock until the BIG and the PA sync refer to each other, so that only one of
+	 * two threads that create a BIG sync with the same PA sync passes the check below.
+	 */
+	bt_dev_lock();
+
+	/* LE BIG Create Sync is not allowed for a BIG that the controller is synchronized to
+	 * already. That can also be one that has stopped and is kept for bt_iso_big_terminate(),
+	 * whose command the controller may not have got yet.
+	 *
+	 * Both pointers are compared, because either object may have been reused: the BIG for
+	 * another BIG, or the PA sync, which the application can delete while it stays synchronized
+	 * to the BIG, for another PA sync.
+	 */
+	if (sync->big != NULL && sync->big->sync == sync) {
+		LOG_DBG("PA sync %p is already used by BIG %p", sync, sync->big);
+		bt_dev_unlock();
+
+		return -EALREADY;
+	}
+
 	big = get_free_big();
 
 	if (!big) {
+		bt_dev_unlock();
+
 		return -ENOMEM;
 	}
+
+	big->sync = sync;
+	sync->big = big;
+
+	bt_dev_unlock();
 
 	bitfield_copy = param->bis_bitfield;
 	bis_channels = param->bis_channels;
