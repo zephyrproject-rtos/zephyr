@@ -966,7 +966,7 @@ config NXP_WIFI_FW_VDLLV2
 
 config NXP_WIFI_AUTO_NULL_TX
 	bool "Auto send null frame"
-	default y if NXP_RW610 || NXP_IW610
+	default y if NXP_RW610 || NXP_IW61X || NXP_IW610
 	help
 	  This option is to support sending null frame in period for CSI.
 
