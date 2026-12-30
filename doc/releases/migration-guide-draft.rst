@@ -1879,6 +1879,31 @@ Networking
   :c:func:`net_dhcpv4_add_option_callback` must enable
   :kconfig:option:`CONFIG_NET_DHCPV4_OPTION_CALLBACKS` explicitly. (:github:`129926`)
 
+* A call on a file descriptor now holds it until the call returns: its number is not reused before
+  that, even after :c:func:`zsock_close` returned. This covers the socket calls, read(), write(),
+  lseek(), fstat(), fsync(), ftruncate(), fcntl(), ioctl(), :c:func:`zvfs_eventfd_read` and
+  :c:func:`zvfs_eventfd_write`. poll() holds nothing, as before. A recv() blocked on a native IP
+  socket without TLS or on a CAN socket, and an accept() blocked on a native IP socket or waiting
+  for a connection on a TLS listener also hold the network context, unless the interface is
+  IP-offloaded. A call on a TLS or DTLS socket that waits for its underlying socket, such as recv()
+  or accept(), also holds the descriptor of that socket.
+
+  A call that is still blocked when the descriptor is closed keeps the descriptor, and the network
+  context if it holds one, until it returns. A socket() right after :c:func:`zsock_close` can thus
+  fail when no other descriptor or context is free. Let the call return first, or raise
+  :kconfig:option:`CONFIG_ZVFS_OPEN_MAX` or :kconfig:option:`CONFIG_NET_MAX_CONTEXTS`.
+  :c:func:`zsock_close` does not wake a call on a TLS socket that is just about to wait or that waits
+  to write, as before, but that call now keeps the descriptors of both sockets while it hangs.
+
+  To stop a thread blocked in such a recv() or accept(), close the socket, then join the thread, and
+  abort it with :c:func:`k_thread_abort` only if the call does not return. The thread must not use
+  the closed descriptor again, as its number may belong to a new socket by then. Whether
+  :c:func:`zsock_close` wakes a call on an offloaded socket depends on the driver.
+
+  A thread aborted inside a call leaks what the call holds. That is at least the descriptor, also
+  for a blocked send(), read(), write(), :c:func:`zvfs_eventfd_read` or
+  :c:func:`zvfs_eventfd_write`.
+
 Ethernet
 ========
 
