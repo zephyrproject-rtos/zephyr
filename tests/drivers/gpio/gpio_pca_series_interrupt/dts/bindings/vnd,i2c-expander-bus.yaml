@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: I2C controller with simulated PCA9554 GPIO expanders
+
+compatible: "vnd,i2c-expander-bus"
+
+include: i2c-controller.yaml
