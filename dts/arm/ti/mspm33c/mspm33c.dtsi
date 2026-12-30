@@ -26,24 +26,32 @@
 				compatible = "zephyr,power-state";
 				power-state-name = "runtime-idle";
 				substate-id = <1>;
+				exit-latency-us = <2>; /* 1.6us */
+				min-residency-us = <5000>;
 			};
 
 			stop: stop {
 				compatible = "zephyr,power-state";
 				power-state-name = "suspend-to-idle";
 				substate-id = <1>;
+				exit-latency-us = <26>; /* 25.3us */
+				min-residency-us = <7500>;
 			};
 
 			stdby0: standby0 {
 				compatible = "zephyr,power-state";
 				power-state-name = "standby";
 				substate-id = <1>;
+				exit-latency-us = <27>; /* 26.6us */
+				min-residency-us = <10000>;
 			};
 
 			stdby1: standby1 {
 				compatible = "zephyr,power-state";
 				power-state-name = "standby";
 				substate-id = <2>;
+				exit-latency-us = <27>; /* 26.8us */
+				min-residency-us = <10000>;
 			};
 		};
 	};
