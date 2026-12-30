@@ -7065,6 +7065,12 @@ int bt_disable(void)
 	/* If random address was set up - clear it */
 	bt_addr_copy(&bt_dev.random_addr, BT_ADDR_ANY);
 
+	/* With the no-reset quirk, hci_reset_complete() has not cleared the
+	 * flags. The scanner, the initiator and the RPA that they stand for
+	 * have ended with the transport.
+	 */
+	(void)atomic_and(bt_dev.flags, (atomic_val_t)BT_DEV_PERSISTENT_FLAGS);
+
 	bt_monitor_send(BT_MONITOR_CLOSE_INDEX, NULL, 0);
 
 	atomic_clear_bit(bt_dev.flags, BT_DEV_DISABLING);
