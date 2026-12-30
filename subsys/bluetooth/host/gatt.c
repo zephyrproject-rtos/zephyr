@@ -618,6 +618,13 @@ static void sc_save(uint8_t id, const bt_addr_le_t *peer, uint16_t start, uint16
 		bt_addr_le_copy(&cfg->peer, peer);
 	}
 
+	if (start == 0U && end == 0U) {
+		/* The peer subscribed: keep the range saved for it, if any */
+		if (cfg->data.start != 0U || cfg->data.end != 0U) {
+			return;
+		}
+	}
+
 	/* Check if there is any change stored */
 	if (!(cfg->data.start || cfg->data.end)) {
 		cfg->data.start = start;
@@ -1516,8 +1523,14 @@ static void bt_gatt_identity_resolved(struct bt_conn *conn, const bt_addr_le_t *
 
 			if ((sc_id != NULL) && (sc_id != sc)) {
 				if (sc->data.start != 0U || sc->data.end != 0U) {
-					(void)update_range(&sc_id->data.start, &sc_id->data.end,
-							   sc->data.start, sc->data.end);
+					/* An empty range is (0, 0): do not merge with it */
+					if (sc_id->data.start == 0U && sc_id->data.end == 0U) {
+						sc_id->data = sc->data;
+					} else {
+						(void)update_range(&sc_id->data.start,
+								   &sc_id->data.end,
+								   sc->data.start, sc->data.end);
+					}
 				}
 				clear_sc_cfg(sc);
 				sc = sc_id;
