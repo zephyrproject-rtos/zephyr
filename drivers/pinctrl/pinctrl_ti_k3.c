@@ -38,7 +38,7 @@ static int pinctrl_ti_k3_init(const struct device *dev)
 
 #define PINCTRL_TI_K3_INIT(n)                                                                      \
 	static struct pinctrl_ti_k3_data pinctrl_ti_k3_data_##n;                                   \
-	static struct pinctrl_ti_k3_cfg pinctrl_ti_k3_cfg_##n = {                                  \
+	static const struct pinctrl_ti_k3_cfg pinctrl_ti_k3_cfg_##n = {                            \
 		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(n)),                                              \
 	};                                                                                         \
 	DEVICE_DT_INST_DEFINE(n, pinctrl_ti_k3_init, NULL, &pinctrl_ti_k3_data_##n,                \
