@@ -10,6 +10,8 @@ tests:
       - nrf5340dk/nrf5340/cpuapp
       - nrf54h20dk/nrf54h20/cpuapp
       - nrf54h20dk/nrf54h20/cpuppr
+      - rpi_pico2/rp2350a/hazard3_0
+      - rpi_pico2/rp2350a/m33_0
       - rzg2l_smarc/r9a07g044l23gbg/cm33
       - rzg2lc_smarc/r9a07g044c22gbg/cm33
       - rzg2ul_smarc/r9a07g043u11gbg/cm33
@@ -17,6 +19,8 @@ tests:
       - rzv2l_smarc/r9a07g054l23gbg/cm33
     integration_platforms:
       - nrf54h20dk/nrf54h20/cpuapp
+      - rpi_pico2/rp2350a/hazard3_0
+      - rpi_pico2/rp2350a/m33_0
 
   drivers.mbox.mbox_error_cases.nrf54l:
     platform_allow:
