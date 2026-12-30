@@ -68,8 +68,8 @@ or a dedicated power IC. Multiple devices can be powered from the same source,
 and this grouping of devices is typically called a "power domain".
 
 Placing devices on power domains can be done for a variety of reasons,
-including to enable devices with high power consumption in low power mode to be
-completely turned off when not in use.
+including turning off unused devices with high power consumption when entering
+low power mode.
 
 Implementation guidelines
 *************************
