@@ -1822,12 +1822,20 @@ static void sc_process(struct k_work *work)
 	sc->params.chan_opt = BT_ATT_CHAN_OPT_NONE;
 #endif /* CONFIG_BT_EATT */
 
+	/* Saving the range for a peer that the indication cannot be sent to can
+	 * block. A change made meanwhile must wait for this indication, not run
+	 * this work again, so mark it pending before sending.
+	 */
+	atomic_set_bit(sc->flags, SC_INDICATE_PENDING);
+
 	if (bt_gatt_indicate(NULL, &sc->params)) {
 		/* No connections to indicate */
-		return;
-	}
+		atomic_clear_bit(sc->flags, SC_INDICATE_PENDING);
 
-	atomic_set_bit(sc->flags, SC_INDICATE_PENDING);
+		if (atomic_test_bit(sc->flags, SC_RANGE_CHANGED)) {
+			sc_work_submit(SC_TIMEOUT);
+		}
+	}
 }
 #endif /* defined(CONFIG_BT_GATT_SERVICE_CHANGED) */
 
