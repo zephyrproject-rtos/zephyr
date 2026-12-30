@@ -1,0 +1,43 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Instantiate the MIPI DBI panels of the display build_all test on native_sim
+ * emulated buses: the SPI hosts on SPI emulation controllers, each its own so
+ * that their chip selects do not clash, and all GPIOs on the GPIO emulator.
+ */
+
+#include <zephyr/dt-bindings/pwm/pwm.h>
+
+#define MIPI_DBI_PANELS_SPI spi0
+#define MIPI_DBI_PANELS_SPI_16BIT spi_emul_16bit
+#define MIPI_DBI_PANELS_GPIO gpio0
+#define MIPI_DBI_PANELS_HX8353E_PWMS &fake_pwm 0 PWM_MSEC(20)
+#include <mipi_dbi_panels.dtsi>
+
+/ {
+	chosen {
+		/delete-property/ zephyr,display;
+	};
+
+	fake_pwm: fake-pwm {
+		compatible = "zephyr,fake-pwm";
+		#pwm-cells = <2>;
+		frequency = <10000000>;
+		status = "okay";
+	};
+
+	spi_emul_16bit: spi@1200 {
+		compatible = "zephyr,spi-emul-controller";
+		reg = <0x1200 4>;
+		clock-frequency = <50000000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "okay";
+	};
+};
+
+&sdl_dc {
+	status = "disabled";
+};

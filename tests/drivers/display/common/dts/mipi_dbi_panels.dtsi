@@ -1,0 +1,709 @@
+/*
+ * Copyright (c) 2026 RASNA
+ * Copyright (c) 2022, Kumar Gala <galak@kernel.org>
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * MIPI DBI panel controllers shared by the display build_all test and the
+ * display runtime tests, so that the same devicetree configuration is both
+ * build- and run-tested.
+ *
+ * The including overlay must define, before including this file:
+ * - MIPI_DBI_PANELS_SPI: label of the SPI controller of the test_mipi_dbi host
+ * - MIPI_DBI_PANELS_SPI_16BIT: label of the SPI controller of the
+ *   test_mipi_dbi_xfr_16bit_write_only host
+ * - MIPI_DBI_PANELS_GPIO: label of a GPIO controller with at least 30 pins
+ * - MIPI_DBI_PANELS_HX8353E_PWMS: pwms property value of the hx8353e PWM node
+ *
+ * MIPI_DBI_PANELS_GPIO pins 0 to 9 are left to the SPI controllers' chip
+ * selects. The hosts use pins 10 to 13 and 16 to 28, and the hx8353e
+ * backlight pin 15. The panels' "busy when active" inputs are on pin 14 and
+ * their "ready when active" ones on pin 29, so that runtime tests can drive
+ * each to the level that lets the drivers proceed.
+ */
+
+#ifndef MIPI_DBI_PANELS_SPI
+#error "MIPI_DBI_PANELS_SPI must be defined before including mipi_dbi_panels.dtsi"
+#endif
+#ifndef MIPI_DBI_PANELS_SPI_16BIT
+#error "MIPI_DBI_PANELS_SPI_16BIT must be defined before including mipi_dbi_panels.dtsi"
+#endif
+#ifndef MIPI_DBI_PANELS_GPIO
+#error "MIPI_DBI_PANELS_GPIO must be defined before including mipi_dbi_panels.dtsi"
+#endif
+#ifndef MIPI_DBI_PANELS_HX8353E_PWMS
+#error "MIPI_DBI_PANELS_HX8353E_PWMS must be defined before including mipi_dbi_panels.dtsi"
+#endif
+
+#include <zephyr/dt-bindings/display/panel.h>
+#include <zephyr/dt-bindings/mipi_dbi/mipi_dbi.h>
+#include <zephyr/dt-bindings/pwm/pwm.h>
+
+/ {
+	test_mipi_dbi: test_mipi_dbi {
+		compatible = "zephyr,mipi-dbi-spi";
+		dc-gpios = <&MIPI_DBI_PANELS_GPIO 10 0>;
+		reset-gpios = <&MIPI_DBI_PANELS_GPIO 11 0>;
+		spi-dev = <&MIPI_DBI_PANELS_SPI>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "okay";
+
+		test_mipi_dbi_ili9342c: ili9342c@0 {
+			compatible = "ilitek,ili9342c";
+			reg = <0x0>;
+			mipi-max-frequency = <25000000>;
+			pixel-format = "rgb565";
+			rotation = <270>;
+			width = <320>;
+			height = <240>;
+		};
+
+		test_mipi_dbi_st7796s: st7796s@1 {
+			compatible = "sitronix,st7796s";
+			reg = <0x1>;
+			mipi-max-frequency = <25000000>;
+			height = <320>;
+			width = <480>;
+			/* Use dummy values for PCG and NGC,
+			 * As this won't drive a real panel
+			 */
+			pgc = [f0 06 0b 07 06 05 2e 33 47 3a 17 16 2e 31];
+			ngc = [f0 09 0d 09 08 23 2e 33 46 38 13 13 2c 32];
+		};
+
+		test_mipi_dbi_st7735r: st7735t@2 {
+			compatible = "sitronix,st7735r";
+			reg = <0x2>;
+			mipi-max-frequency = <250000000>;
+			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+			/* Arbitrary values */
+			x-offset = <0>;
+			y-offset = <0>;
+			gamctrp1 = [10 0e 02 03 0e 07 02 07 0a 12 27 37 00 0d 0e 10];
+			gamctrn1 = [10 0e 03 03 0f 06 02 08 0a 13 26 36 00 0d 0e 10];
+			width = <160>;
+			height = <128>;
+		};
+
+		test_st7789v: st7789v@3 {
+			compatible = "sitronix,st7789v";
+			reg = <0x3>;
+			mipi-max-frequency = <25000000>;
+
+			width = <128>;
+			height = <128>;
+			/* Arbiratry values */
+			x-offset = <0>;
+			y-offset = <0>;
+			vcom = <0x28>;
+			gctrl = <0x35>;
+			vrhs = <0x10>;
+			vdvs = <0x20>;
+			mdac = <0x00>;
+			gamma = <0x01>;
+			pixel-format = "rgb565";
+			lcm = <0x0c>;
+			porch-param = [0c 0c 00 33 33];
+			cmd2en-param = [5a 69 02 00];
+			pwctrl1-param = [a4 a1];
+			pvgam-param = [d0 00 02 07 0a 28 32 44 42 06 0e 12 14 17];
+			nvgam-param = [d0 00 02 07 0a 28 31 54 47 0e 1c 17 1b 1e];
+			ram-param = [00 e0];
+			rgb-param = [40 02 14];
+			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+		};
+
+		test_mipi_dbi_ssd1680: ssd1680@4 {
+			compatible = "gooddisplay,gdey0213b74", "solomon,ssd1680";
+			reg = <0x4>;
+			mipi-max-frequency = <4000000>;
+			width = <250>;
+			height = <122>;
+			busy-gpios = <&MIPI_DBI_PANELS_GPIO 14 0>;
+			ram-ping-pong-mode2;
+		};
+
+		test_uc8176_waveshare_epaper_gdew042t2: uc8176@5 {
+			compatible = "ultrachip,uc8176";
+			reg = <0x5>;
+			mipi-max-frequency = <4000000>;
+			width = <400>;
+			height = <300>;
+			busy-gpios = <&MIPI_DBI_PANELS_GPIO 14 0>;
+
+			/* Arbitrary settings */
+			softstart = [17 17 17];
+
+			full {
+				pwr = [03 00 26 26 09];
+				cdi = <0xd7>;
+				tcon = <0x22>;
+			};
+		};
+
+		test_spi_gc9x01x: gc9x01x@6 {
+			compatible = "galaxycore,gc9x01x";
+			reg = <0x6>;
+			mipi-max-frequency = <100000000>;
+			pixel-format = "rgb565";
+
+			width = <240>;
+			height = <240>;
+		};
+
+		test_spi_ssd1327: ssd1327@7 {
+			compatible = "solomon,ssd1327";
+			reg = <0x7>;
+			mipi-max-frequency = <100000000>;
+			width = <128>;
+			height = <128>;
+			oscillator-freq = <0>;
+			display-offset = <0>;
+			start-line = <0>;
+			multiplex-ratio = <0>;
+			prechargep = <0>;
+			remap-value = <0>;
+			phase-length = <0>;
+			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+		};
+
+		test_mipi_dbi_ssd1322: ssd1322@9 {
+			compatible = "solomon,ssd1322";
+			reg = <0x9>;
+			mipi-max-frequency = <16000000>;
+			width = <128>;
+			height = <64>;
+			column-offset = <0>;
+			oscillator-freq = <0>;
+			precharge-voltage = <0>;
+			vcomh-voltage = <0>;
+			mux-ratio = <0>;
+			phase-length = <0>;
+			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+			grayscale-table = [34 38 3a 40 48 50 58 60 68 70 78 80 96 a0 aa];
+			grayscale-enhancement-lg;
+			external-vsl;
+		};
+
+		test_mipi_dbi_st75256: st75256@a {
+			compatible = "sitronix,st75256";
+			reg = <0xa>;
+			mipi-max-frequency = <10000000>;
+			width = <256>;
+			height = <128>;
+			booster-frequency = <0>;
+			bias-ratio = <0>;
+			flip-configuration = <0>;
+			duty = <0>;
+			light-grey = <0>;
+			dark-grey = <0>;
+			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+		};
+
+		test_mipi_dbi_ssd1320: ssd1320@b {
+			compatible = "solomon,ssd1320";
+			reg = <0xb>;
+			mipi-max-frequency = <10000000>;
+			width = <160>;
+			height = <160>;
+			oscillator-freq = <0x0>;
+			multiplex-ratio = <0>;
+			display-offset = <0>;
+			start-line = <0>;
+			remap-value = <0>;
+			precharge-voltage = <0>;
+			phase-length = <0>;
+			vcomh-voltage = <0>;
+			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+		};
+
+		test_mipi_dbi_sh1122: sh1122@c {
+			compatible = "sinowealth,sh1122";
+			reg = <0xc>;
+			mipi-max-frequency = <10000000>;
+			width = <256>;
+			height = <64>;
+			oscillator-freq = <0>;
+			multiplex-ratio = <0>;
+			display-offset = <0>;
+			start-line = <0>;
+			low-voltage = <0>;
+			dc-dc = <0>;
+			precharge-voltage = <0>;
+			phase-length = <0>;
+			vcomh-voltage = <0>;
+			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+		};
+
+		test_mipi_dbi_ssd1331: ssd1331@d {
+			compatible = "solomon,ssd1331";
+			reg = <0xd>;
+			mipi-max-frequency = <10000000>;
+			width = <96>;
+			height = <64>;
+			display-offset = <0x0>;
+			start-line = <0x0>;
+			phase-length = <0x0>;
+			oscillator-freq = <0x0>;
+			multiplex-ratio = <0x0>;
+			precharge-time-a = <0x0>;
+			precharge-time-b = <0x0>;
+			precharge-time-c = <0x0>;
+			precharge-voltage = <0x0>;
+			vcomh-voltage = <0x0>;
+			current-att = <0x0>;
+			remap-value = <0x0>;
+			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+		};
+
+		test_mipi_dbi_ssd1351: ssd1351@e {
+			compatible = "solomon,ssd1351";
+			reg = <0xe>;
+			mipi-max-frequency = <10000000>;
+			width = <128>;
+			height = <128>;
+			oscillator-freq = <0x0>;
+			display-offset = <0x0>;
+			multiplex-ratio = <0x0>;
+			phase-length = <0x0>;
+			vcomh-voltage = <0x0>;
+			current-att = <0x0>;
+			precharge-time = <0x0>;
+			start-line = <0>;
+			precharge-voltage = <0x0>;
+			remap-value = <0x0>;
+			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+		};
+
+		test_mipi_dbi_ssd1363: ssd1363@f {
+			compatible = "solomon,ssd1363";
+			reg = <0xf>;
+			mipi-max-frequency = <100000000>;
+			width = <256>;
+			height = <128>;
+			precharge-period = <0x0>;
+			remap-value = <0x0000>;
+			oscillator-freq = <0x0>;
+			display-offset = <0x0>;
+			column-offset = <0>;
+			start-line = <0>;
+			multiplex-ratio = <0>;
+			phase-length = <0x0>;
+			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+		};
+
+		test_mipi_dbi_ssd1357: ssd1357@10 {
+			compatible = "solomon,ssd1357";
+			reg = <0x10>;
+			mipi-max-frequency = <10000000>;
+			width = <128>;
+			height = <128>;
+			oscillator-freq = <0x0>;
+			display-offset = <0x0>;
+			multiplex-ratio = <0x0>;
+			phase-length = <0x0>;
+			vcomh-voltage = <0x0>;
+			current-att = <0x0>;
+			precharge-time = <0x0>;
+			start-line = <0>;
+			precharge-voltage = <0x0>;
+			remap-value = <0x0>;
+			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+		};
+
+		test_gooddisplay_epaper_gdew029i6fd: uc8151d@11 {
+			compatible = "ultrachip,uc8151d";
+			reg = <0x11>;
+			mipi-max-frequency = <4000000>;
+			width = <128>;
+			height = <296>;
+			busy-gpios = <&MIPI_DBI_PANELS_GPIO 14 0>;
+			status = "okay";
+
+			full {
+				/* Override CDI / VCOM for full refresh */
+				cdi = <0x17>;
+				vdcs = <0x08>;
+			};
+
+			partial {
+				/* Exercise CDI override path for partial refresh */
+				cdi = <0x17>;
+			};
+		};
+
+		test_mipi_dbi_st7305: st7305@12 {
+			compatible = "sitronix,st7305";
+			reg = <0x12>;
+			mipi-max-frequency = <10000000>;
+			width = <168>;
+			height = <384>;
+			start-line = <0>;
+			start-column = <48>;
+			nvm-load = [17 02];
+			gate-voltages = [11 04];
+			vsh = [41 41 41 41];
+			vsl = [19 19 19 19];
+			vshn = [41 41 41 41];
+			vsln = [19 19 19 19];
+			osc-settings = <0xa6>;
+			framerate = <0x5>;
+			multiplex-ratio = <0x64>;
+			source-voltage = <0x0>;
+			remap-value = <0x40>;
+			panel-settings = <0x29>;
+			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+		};
+
+		test_mipi_dbi_st7306: st7306@13 {
+			compatible = "sitronix,st7306";
+			reg = <0x13>;
+			mipi-max-frequency = <10000000>;
+			width = <312>;
+			height = <400>;
+			start-line = <0>;
+			start-column = <216>;
+			nvm-load = [17 02];
+			gate-voltages = [11 04];
+			vsh = [41 41 41 41];
+			vsl = [19 19 19 19];
+			vshn = [41 41 41 41];
+			vsln = [19 19 19 19];
+			osc-settings = <0x80>;
+			framerate = <0x05>;
+			multiplex-ratio = <0x64>;
+			source-voltage = <0x0>;
+			remap-value = <0x4>;
+			panel-settings = <0x29>;
+			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+		};
+
+		test_mipi_dbi_st7567: st7567@14 {
+			compatible = "sitronix,st7567";
+			reg = <0x14>;
+			mipi-max-frequency = <1000000>;
+			width = <128>;
+			height = <64>;
+			column-offset = <0>;
+			line-offset = <0>;
+			regulation-ratio = <7>;
+			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+		};
+
+		test_spi_ssd1325: ssd1325@15 {
+			compatible = "solomon,ssd1325";
+			reg = <0x15>;
+			mipi-max-frequency = <20000000>;
+			width = <128>;
+			height = <64>;
+			precharge-voltage = <0x10>;
+			remap-value = <0x50>;
+			oscillator-freq = <0x91>;
+			display-offset = <0x4c>;
+			start-line = <0>;
+			multiplex-ratio = <0x3f>;
+			phase-length = <0x22>;
+			vcomh-voltage = <0x2>;
+			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+			grayscale-table = [02 02 02 02 02 02 02 02 03 04 05 06 07 07 07];
+		};
+
+		ac057tc1: ac057tc1@16 {
+			compatible = "eink,ac057tc1";
+			reg = <0x16>;
+			mipi-max-frequency = <2000000>;
+			width = <600>;
+			height = <448>;
+			busy-gpios = <&MIPI_DBI_PANELS_GPIO 29 0>;
+
+			color-palette {
+				compatible = "zephyr,panel-color-palette";
+				colors = <ARGB8888(52, 50, 67, 255)
+					  ARGB8888(172, 172, 171, 255)
+					  ARGB8888(50, 104, 74, 255)
+					  ARGB8888(61, 67, 100, 255)
+					  ARGB8888(139, 65, 70, 255)
+					  ARGB8888(173, 156, 65, 255)
+					  ARGB8888(157, 92, 71, 255)>;
+			};
+		};
+
+		test_mipi_dbi_ili9163c: ili9163c@17 {
+			compatible = "ilitek,ili9163c";
+			reg = <0x17>;
+			mipi-max-frequency = <25000000>;
+			pixel-format = "rgb565";
+			rotation = <270>;
+			width = <128>;
+			height = <160>;
+		};
+
+		test_spi_st7586s: st7586s@18 {
+			compatible = "sitronix,st7586s";
+			reg = <0x18>;
+			mipi-max-frequency = <10000000>;
+			width = <384>;
+			height = <160>;
+			duty = <159>;
+			framerate = <24>;
+			start-line = <0>;
+			display-offset = <0x0>;
+			bias-ratio = <2>;
+			flip-configuration = <0>;
+			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+		};
+
+		test_mipi_dbi_ssd1683: ssd1683@19 {
+			compatible = "solomon,ssd1683";
+			reg = <0x19>;
+			mipi-max-frequency = <4000000>;
+			width = <300>;
+			height = <400>;
+			busy-gpios = <&MIPI_DBI_PANELS_GPIO 14 0>;
+		};
+
+		test_mipi_dbi_tr230s: tr230s@1a {
+			compatible = "tdo,tr230s";
+			reg = <0x1a>;
+			width = <480>;
+			height = <960>;
+			wait-gpios = <&MIPI_DBI_PANELS_GPIO 29 0>;
+			initial-brightness = <128>;
+		};
+
+		test_mipi_dbi_ssd1677: ssd1677@1b {
+			compatible = "solomon,ssd1677";
+			reg = <0x1b>;
+			mipi-max-frequency = <4000000>;
+			width = <480>;
+			height = <800>;
+			busy-gpios = <&MIPI_DBI_PANELS_GPIO 14 0>;
+			gdo-flags = <0x02>;
+			v-mirror;
+		};
+
+		test_mipi_dbi_ed2208_gca: ed2208_gca@25 {
+			compatible = "eink,ed2208-gca";
+			reg = <0x25>;
+			mipi-max-frequency = <4000000>;
+			width = <800>;
+			height = <480>;
+			busy-gpios = <&MIPI_DBI_PANELS_GPIO 29 0>;
+
+			color-palette {
+				compatible = "zephyr,panel-color-palette";
+				colors = <ARGB8888(0,   0,   0,   255) /* 0x00 = Black */
+					  ARGB8888(245, 245, 240, 255) /* 0x01 = White */
+					  ARGB8888(230, 200, 40,  255) /* 0x02 = Yellow */
+					  ARGB8888(196, 50,  58,  255) /* 0x03 = Red */
+					  PANEL_COLOR_PALETTE_NULL /* 0x04 = Unused */
+					  ARGB8888(40,  85,  180, 255) /* 0x05 = Blue */
+					  ARGB8888(60,  140, 75,  255) /* 0x06 = Green */>;
+			};
+		};
+
+		test_uc8253_waveshare_epaper_hat_sku22698: uc8253@28 {
+			compatible = "ultrachip,uc8253";
+			reg = <0x28>;
+			mipi-max-frequency = <4000000>;
+			width = <240>;
+			height = <360>;
+			busy-gpios = <&MIPI_DBI_PANELS_GPIO 14 0>;
+			softstart = [37 3d 3d];
+
+			status = "okay";
+
+			full {
+				pwr = [03 10 3f 3f 03];
+				cdi = <0x17>;
+				tcon = <0x22>;
+				pll = <0x09>;
+				vdcs = <0x07>;
+			};
+		};
+
+		test_uc8253_gdey037t03_gray: uc8253@29 {
+			compatible = "ultrachip,uc8253";
+			reg = <0x29>;
+			mipi-max-frequency = <10000000>;
+			width = <240>;
+			height = <416>;
+			busy-gpios = <&MIPI_DBI_PANELS_GPIO 14 0>;
+			grayscale;
+			gray-level-planes = <0 2 1 3>;
+
+			status = "okay";
+
+			gray {
+				cdi = <0x97>;
+				ccset = <0x02>;
+				tsset = <0x5a>;
+			};
+		};
+
+		test_mipi_dbi_pcd8544: pcd8544@2a {
+			compatible = "philips,pcd8544";
+			reg = <0x2a>;
+			mipi-max-frequency = <4000000>;
+			width = <84>;
+			height = <48>;
+			bias = <3>;
+			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+		};
+
+		test_mipi_dbi_rm67162: rm67162@2b {
+			compatible = "raydium,rm67162";
+			reg = <0x2b>;
+			init-sequence = "e1918am3.a";
+			mipi-max-frequency = <40000000>;
+			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+			width = <240>;
+			height = <536>;
+			rotation = <90>;
+			pixel-format = "rgb565x";
+			te-mode = "MIPI_DBI_TE_RISING_EDGE";
+		};
+
+		test_mipi_dbi_st7306_rbw: st7306@2c {
+			compatible = "sitronix,st7306";
+			reg = <0x2c>;
+			mipi-max-frequency = <10000000>;
+			width = <312>;
+			height = <400>;
+			start-line = <0>;
+			start-column = <30>;
+			nvm-load = [17 02];
+			gate-voltages = [12 0a];
+			vsh = [73 3e 3c 3c];
+			vsl = [00 21 23 23];
+			vshn = [50 5c 5a 5a];
+			vsln = [50 35 37 37];
+			osc-settings = <0xa6>;
+			framerate = <0x05>;
+			multiplex-ratio = <0x64>;
+			source-voltage = <0x0>;
+			remap-value = <0x4>;
+			panel-settings = <0x29>;
+			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+			hpm-gate-waveform = [e5 f6 17 77 77 77 77 77 77 71];
+			mono-color = <1>;
+			color-mode = "RBW";
+
+			color-palette {
+				compatible = "zephyr,panel-color-palette";
+				colors = <ARGB8888(200, 200, 200, 255)
+					  ARGB8888(128, 0, 0, 255)
+					  ARGB8888(165, 200, 200, 255)
+					  ARGB8888(0, 0, 0, 255)>;
+			};
+		};
+
+		test_mipi_dbi_ili9340: ili9340@2d {
+			compatible = "ilitek,ili9340";
+			reg = <0x2d>;
+			mipi-max-frequency = <25000000>;
+			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+			pixel-format = "rgb565x";
+			rotation = <90>;
+			width = <320>;
+			height = <240>;
+			display-inversion;
+			red-blue-swap;
+		};
+
+		test_mipi_dbi_ili9341: ili9341@2e {
+			compatible = "ilitek,ili9341";
+			reg = <0x2e>;
+			mipi-max-frequency = <25000000>;
+			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+			pixel-format = "rgb565";
+			rotation = <180>;
+			width = <240>;
+			height = <320>;
+		};
+
+		test_mipi_dbi_ili9488: ili9488@2f {
+			compatible = "ilitek,ili9488";
+			reg = <0x2f>;
+			mipi-max-frequency = <25000000>;
+			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+			pixel-format = "bgr24";
+			rotation = <0>;
+			width = <320>;
+			height = <480>;
+		};
+	};
+
+	test_mipi_dbi_xfr_16bit_write_only: test_mipi_dbi_xfr_16bit_write_only {
+		compatible = "zephyr,mipi-dbi-spi";
+		dc-gpios = <&MIPI_DBI_PANELS_GPIO 12 0>;
+		reset-gpios = <&MIPI_DBI_PANELS_GPIO 13 0>;
+		spi-dev = <&MIPI_DBI_PANELS_SPI_16BIT>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		xfr-min-bits = "MIPI_DBI_SPI_XFR_16BIT";
+		write-only;
+		status = "okay";
+
+		test_mipi_dbi_xfr_16bit_ili9342c: ili9342c@0 {
+			compatible = "ilitek,ili9342c";
+			reg = <0x0>;
+			mipi-max-frequency = <25000000>;
+			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+			pixel-format = "rgb565";
+			rotation = <270>;
+			width = <320>;
+			height = <240>;
+		};
+
+		test_mipi_dbi_xfr_16bit_ili163c: ili9163c@1 {
+			compatible = "ilitek,ili9163c";
+			reg = <0x1>;
+			mipi-max-frequency = <25000000>;
+			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+			pixel-format = "rgb565";
+			rotation = <270>;
+			width = <128>;
+			height = <160>;
+		};
+	};
+
+	test_mipi_dbi_bitbang: test_mipi_dbi_bitbang {
+		compatible = "zephyr,mipi-dbi-bitbang";
+		dc-gpios = <&MIPI_DBI_PANELS_GPIO 16 0>;
+		reset-gpios = <&MIPI_DBI_PANELS_GPIO 17 0>;
+		cs-gpios = <&MIPI_DBI_PANELS_GPIO 18 0>;
+		wr-gpios = <&MIPI_DBI_PANELS_GPIO 19 0>;
+		rd-gpios = <&MIPI_DBI_PANELS_GPIO 20 0>;
+		data-gpios = <&MIPI_DBI_PANELS_GPIO 21 0>, <&MIPI_DBI_PANELS_GPIO 22 0>,
+			     <&MIPI_DBI_PANELS_GPIO 23 0>, <&MIPI_DBI_PANELS_GPIO 24 0>,
+			     <&MIPI_DBI_PANELS_GPIO 25 0>, <&MIPI_DBI_PANELS_GPIO 26 0>,
+			     <&MIPI_DBI_PANELS_GPIO 27 0>, <&MIPI_DBI_PANELS_GPIO 28 0>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "okay";
+
+		test_mipi_dbi_hx8353e: hx8353e@0 {
+			compatible = "himax,hx8353e";
+			reg = <0x0>;
+			mipi-max-frequency = <15000000>;
+			mipi-mode = "MIPI_DBI_MODE_8080_BUS_8_BIT";
+			width = <132>;
+			height = <128>;
+			rotation = <90>;
+			backlight-gpios = <&MIPI_DBI_PANELS_GPIO 15 0>;
+		};
+
+		test_mipi_dbi_hx8353e_pwm: hx8353e@1 {
+			compatible = "himax,hx8353e";
+			reg = <0x1>;
+			mipi-max-frequency = <15000000>;
+			mipi-mode = "MIPI_DBI_MODE_8080_BUS_8_BIT";
+			width = <132>;
+			height = <128>;
+			rotation = <0>;
+			pwms = <MIPI_DBI_PANELS_HX8353E_PWMS>;
+		};
+	};
+};
