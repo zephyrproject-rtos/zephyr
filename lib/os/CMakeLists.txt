@@ -12,6 +12,11 @@ zephyr_sources(
   printk.c
   )
 
+if(CONFIG_SIGNAL AND NOT CONFIG_USERSPACE)
+  # the futex form of sys_sem, and its interruptible take, live in kernel/userspace/sem.c
+  zephyr_sources(sem.c)
+endif()
+
 if(CONFIG_ZVFS)
   if(CONFIG_ZVFS_EVENTFD)
     if(CONFIG_ZVFS_EVENTFD_IGNORE_MIN)

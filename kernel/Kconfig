@@ -208,6 +208,120 @@ config THREAD_ABORT_NEED_CLEANUP
 	  k_thread_abort(_current) is called, as the cleanup cannot be
 	  running in the current thread stack.
 
+config THREAD_RESULT
+	bool "Thread result"
+	help
+	  Say 'Y' here to support a thread result or "return value".
+
+config THREAD_SPECIFIC_STORAGE
+	bool "Thread specific storage (TSS)"
+	help
+	  Say 'Y' here to support thread-specific storage. That feature allows the
+	  application to add and remove thread-specific values at runtime, in contrast to
+	  thread-local storage (TLS) which requires values be annotated `__thread` at
+	  compile time. TSS can also be used to emulated TLS on systems which lack hardware TLS
+	  support.
+
+if THREAD_SPECIFIC_STORAGE
+
+config THREAD_SPECIFIC_STORAGE_KEYS_MAX
+	int "Maximum number of thread-specific storage keys"
+	default 1
+	help
+	  Adjust this number based on the maximum number of thread-specific storage keys
+	  that will be needed for the application.
+
+config THREAD_SPECIFIC_STORAGE_DESTRUCTOR_ITERATIONS
+	int "Number of destructor passes at thread exit"
+	default 4
+	range 1 256
+	help
+	  A thread that exits runs the destructors of its remaining values in passes, each
+	  visiting the values stored when it started, since a destructor may store a value
+	  again. After this many passes any values still stored are dropped without calling
+	  their destructors. POSIX sets the minimum at 4 (_POSIX_THREAD_DESTRUCTOR_ITERATIONS).
+
+endif
+
+config THREAD_CANCEL_SIGNAL_NUMBER
+	int "Thread cancellation signal number"
+	def_int 32
+	help
+	  The signal number reserved for thread cancellation, K_SIG_CANCEL. Cancellation
+	  itself does not use the signal queue; k_thread_cancel() sets a flag the target
+	  acts on. The number is kept so that a runtime speaking the Linux ABI can queue
+	  it to a thread as an explicit cancellation request: an installed handler runs,
+	  and the default action cancels the thread.
+
+	  This signal number is intentionally chosen to be compabile with Linux' usage of
+	  K_SIG_RTMIN for cancellation.
+
+	  The signal number may be defined regardless of whether CONFIG_THREAD_CANCEL is
+	  enabled.
+
+config SYSCALL_RETURN_HOOK
+	bool
+	help
+	  Run deferred work for a thread when it returns from a system call. A user
+	  thread is redirected through a trampoline that runs in its own mode and
+	  comes back through k_sig_return(); a kernel-mode caller runs the work after
+	  the call. Selected by the features that need it: thread cancellation and
+	  signals.
+
+config THREAD_CANCEL
+	bool "Thread cancellation"
+	depends on !USERSPACE || ARCH_SUPPORTS_USERSPACE_SIGNALS
+	select THREAD_RESULT
+	select SYSCALL_RETURN_HOOK
+	help
+	  Say 'Y' here to support thread cancellation. Thread cancellation differs from
+	  thread abort in that it allows the target thread to perform cleanup operations,
+	  possibly set a return value, and terminate at a cancellation point.
+
+if THREAD_CANCEL
+
+config THREAD_CANCEL_TLS
+	bool "Mirror the pending-cancellation flag in thread-local storage"
+	default y
+	depends on THREAD_LOCAL_STORAGE
+	help
+	  Keep a copy of each thread's pending-cancellation flag in its thread-local
+	  storage, where the thread can read it without a system call. Cancellation
+	  points test the copy first and only enter the kernel when it is set, so a
+	  wait that is not being cancelled costs no extra system call. The kernel's
+	  own flag stays authoritative: a thread that overwrites its copy only delays
+	  its own cancellation until its next system call.
+
+config SIGNAL_SET_SIZE_MIN_THREAD_CANCEL
+	int
+	depends on SIGNAL
+	default 34
+	help
+	  This option represents the number of signals required for thread cancellation. While
+	  thread cancellation itself only requires one specific signal number, it is a fixed
+	  value, so there may be more signals in the set aside from just the bare minmimum
+	  required by ISO C.
+
+	  When enabled, this option ensures the value of SIGNAL_SET_SIZE is at least
+	  CONFIG_THREAD_CANCEL_SIGNAL_NUMBER + 2 (Linux NPTL: reserve 32 cancel, 33 reserved).
+
+endif # THREAD_CANCEL
+
+config THREAD_CLEANUP
+	bool "Thread cleanup"
+	depends on THREAD_CANCEL
+	help
+	  Say 'Y' here to support thread cleanup routines via k_thread_cleanup_push() and
+	  k_thread_cleanup_pop(). Cleanup routines are executed when a cancellation request is
+	  delivered to the thread at a cancellation point, not when k_thread_cancel() returns.
+
+config THREAD_DETACH
+	bool "Detached threads"
+	help
+	  Say 'Y' here to support detached threads. Detached threads are not joinable and
+	  terminate only by running to completion, being aborted, receiving a terminal signal,
+	  or exiting.
+
 config THREAD_CUSTOM_DATA
 	bool "Thread custom data"
 	help
@@ -635,6 +749,45 @@ endmenu
 
 menu "Other Kernel Object Options"
 
+config CONDVAR_OPTIONS
+	bool "Support optional condition variable features"
+	# absolute deadlines are armed as absolute kernel timeouts, in one conversion
+	select TIMEOUT_64BIT
+	help
+	  Say 'Y' here to support condition variable options such as those required for clock-based
+	  waiting.
+
+config MUTEX_OPTIONS
+	bool "Support optional mutex features"
+	help
+	  Say 'Y' here to support mutex options such as those required for non-recursive,
+	  and error-checking mutex types.
+
+	  This option is not required to support recursive mutexes, which are the default
+	  type in Zephyr.
+
+config MUTEX_NONRECURSIVE
+	bool "Nonrecursive mutexes"
+	depends on MUTEX_OPTIONS
+	default y
+	help
+	  Say 'Y' here to enable nonrecursive (normal) mutex types. When enabled,
+	  mutexes can be configured as error-checking or nonrecursive (normal).
+
+	  This option is required to support the standard C, C++, and POSIX threading models.
+
+config MUTEX_ERRORCHECK
+	bool "Error-check mutexes"
+	depends on MUTEX_OPTIONS
+	depends on MUTEX_NONRECURSIVE
+	default y
+	help
+	  Say 'Y' here to support errorcheck mutex types. When enabled, error-check mutexes will
+	  detect when a thread already holds a mutex and attempts to reacquire it (i.e. will
+	  avoid deadlocks).
+
+	  This option is required to support the standard C, C++, and POSIX threading models.
+
 config POLL
 	bool "Async I/O Framework"
 	help
@@ -649,6 +802,94 @@ config MEM_SLAB_POINTER_VALIDATE
 	help
 	  This enables additional runtime checks to validate the memory slab
 	  pointer during when allocating or freeing a memory slab.
+
+config SIGNAL
+	bool "Signal support"
+	depends on !USERSPACE || (USERSPACE && ARCH_SUPPORTS_USERSPACE_SIGNALS)
+	select EXPERIMENTAL
+	select POLL
+	select SYSCALL_RETURN_HOOK
+	# a handler delivered to user mode resumes the interrupted context from what the
+	# arch saved of it: the frame pointer register is then never a general one
+	select FRAME_POINTER if USERSPACE
+	help
+	  Select 'y' here to support signals.
+
+config SIGNAL_TARGET
+	bool
+	help
+	  Stored references to the threads that notifications signal. A
+	  reference ends with its thread, or passes to another thread of the
+	  thread's process, so that a notification never reaches through a
+	  thread object that is gone.
+
+if SIGNAL
+
+config SIGNAL_SET_SIZE_MIN_ISOC
+	def_int 15
+	help
+	  This option represents the signal set size required by ISO C. Those signals are,
+	  specifically, SIGABRT, SIGFPE, SIGILL, SIGINT, SIGSEGV, and SIGTERM. A signal set is
+	  indexed by signal number, and SIGTERM (15) is the highest of them.
+
+	  When enabled, this option ensures the value of SIGNAL_SET_SIZE is at least 15.
+
+config SIGNAL_ACTION_DB_SIZE
+	int "Signal action database size"
+	range 0 4096
+	default MP_MAX_NUM_CPUS if SMP
+	default 0
+	help
+	  This is the maximum number of custom signal handlers that can be installed by all
+	  threads combined.
+	  If subsystems specify SIGNAL_ACTION_DB_SIZE_MIN_* options, the maximum of all
+	  individual options will be evaluated and compared to the SIGNAL_ACTION_DB_SIZE option. If
+	  the value is greater than the SIGNAL_ACTION_DB_SIZE option, then the signal action
+	  database size will be assigned the new value.
+
+config SIGNAL_FAULT
+	bool "Faults of user threads generate signals"
+	depends on USERSPACE && ARCH_HAS_SIGNAL_FAULT
+	default y
+	help
+	  A memory, instruction or arithmetic fault taken by a user-mode thread generates
+	  K_SIG_SEGV, K_SIG_BUS, K_SIG_ILL, K_SIG_FPE or K_SIG_TRAP for that thread instead of
+	  a fatal error. A handler the thread can take runs on it; otherwise the default action
+	  terminates the thread's process, which its parent sees as killed by that signal. A
+	  thread of a kernel-reserved process without a handler keeps the fatal-error path.
+
+config SIGNAL_TIMEDWAIT_RESTART
+	bool "Restart k_sig_timedwait() after a handler"
+	default y
+	help
+	  A k_sig_timedwait() a caught signal interrupts restarts when its handler,
+	  installed with K_SIG_SA_RESTART, returns, and keeps its original deadline.
+	  Disabled, it fails with -EINTR after any handler. A wait for an empty set,
+	  which only waits for a handler to run, always fails with -EINTR.
+
+config SIGNAL_QUEUE_SIZE
+	int "Signal queue size"
+	range 1 256
+	default MP_MAX_NUM_CPUS if SMP
+	default 1
+	help
+	  Size of kernel signal queue.
+
+module := SIGNAL
+module-str = k_sig
+source "subsys/logging/Kconfig.template.log_config"
+
+endif # SIGNAL
+
+# defined outside of the SIGNAL block to ensure struct k_sig_set is always well-defined
+config SIGNAL_SET_SIZE
+	int "Maximum number of signals"
+	default 0
+	help
+	  Maximum number of signals that can be represented in a struct k_sigset.
+	  If subsystems specify SIGNAL_SET_SIZE_MIN_* options, the maximum of all individual options
+	  will be evaluated and compared to the SIGNAL_SET_SIZE option. If the value is greater than
+	  the SIGNAL_SET_SIZE option, then the signal set size will be assigned the new value.
 
 config MEM_SLAB_TRACE_MAX_UTILIZATION
 	bool "Getting maximum slab utilization"
@@ -734,6 +975,12 @@ config ARCH_HAS_THREAD_NAME_HOOK
 	help
 	  The architecture provides a hook to handle thread name changes beyond
 	  just storing it in the kernel structure.
+
+config ARCH_HAS_SIGNAL_TRAMPOLINE
+	bool
+	help
+	  The architecture provides its own signal trampoline implementation
+	  via arch_sig_trampoline().
 
 config SYS_CLOCK_TICKS_PER_SEC
 	int "System tick frequency (in ticks/second)"

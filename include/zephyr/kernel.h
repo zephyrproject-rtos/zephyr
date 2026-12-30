@@ -418,6 +418,32 @@ void k_thread_foreach_unlocked_filter_by_cpu(unsigned int cpu,
  */
 #define K_SSE_REGS (BIT(15))
 
+/**
+ * @brief Asynchronous cancellation for thread
+ *
+ * This option indicates that the thread may be cancelled asynchronously.
+ *
+ * @note Asynchronous cancellation is not yet implemented. All thread cancellation is deferred.
+ */
+#define K_CANCEL_ASYNC (BIT(9))
+
+/**
+ * @brief Cancellation disabled for thread
+ *
+ * This option indicates that cancellation requests stay pending until the thread enables
+ * cancellation again with @ref k_thread_cancel_setstate.
+ */
+#define K_CANCEL_DISABLED (BIT(10))
+
+/**
+ * @brief Detached thread
+ *
+ * This option indicates that the thread is detached. Detached threads
+ * are not joinable. This option has no effect if @kconfig{CONFIG_THREAD_DETACH}
+ * is not enabled.
+ */
+#define K_DETACHED (BIT(8))
+
 /* end - thread options */
 
 #if !defined(_ASMLANGUAGE)
@@ -445,7 +471,7 @@ void k_thread_foreach_unlocked_filter_by_cpu(unsigned int cpu,
  *
  * @see @kconfig{CONFIG_DYNAMIC_THREAD}
  */
-__syscall k_thread_stack_t *k_thread_stack_alloc(size_t size, int flags);
+__syscall k_thread_stack_t *k_thread_stack_alloc(size_t size, uint32_t flags);
 
 /**
  * @brief Free a dynamically allocated thread stack.
@@ -518,6 +544,48 @@ __syscall k_tid_t k_thread_create(struct k_thread *new_thread,
 				  k_thread_entry_t entry,
 				  void *p1, void *p2, void *p3,
 				  int prio, uint32_t options, k_timeout_t delay);
+
+#if defined(CONFIG_THREAD_RESULT) || defined(__DOXYGEN__)
+/**
+ * @brief Set the result of the currently running thread.
+ *
+ * Zephyr threads do not natively support a result ("return value") since the
+ * @ref k_thread_entry_t is a void function. Until that function signature is changed, this API
+ * allows a thread to manually set the result of the currently running thread to @p result.
+ *
+ * The result can then be retrieved by other threads using @ref k_thread_rejoin.
+ *
+ * @param[in] result Pointer value to set as the thread's result.
+ *
+ * @see @kconfig{CONFIG_THREAD_RESULT}
+ */
+__syscall void k_thread_result_set(void *result);
+
+static inline void z_impl_k_thread_result_set(void *result)
+{
+	atomic_set(&_current->base.result, (atomic_val_t)result);
+}
+
+/**
+ * @cond INTERNAL_HIDDEN
+ */
+/*
+ * This function should not be used directly. It is only temporarily required until
+ * `k_thread_entry_t` can be updated to return `void *` so that
+ * `k_thread_exit(entry(p1, p2, p3))` can be used for graceful thread termination in
+ * thread_entry.c. Production code should use always `k_thread_rejoin()` to obtain
+ * the result of a thread.
+ */
+__syscall void *k_thread_result_get(void);
+
+static inline void *z_impl_k_thread_result_get(void)
+{
+	return (void *)atomic_get(&_current->base.result);
+}
+/**
+ * INTERNAL_HIDDEN @endcond
+ */
+#endif
 
 /**
  * @brief Drop a thread's privileges permanently to user mode
@@ -744,6 +812,60 @@ void k_thread_system_pool_assign(struct k_thread *thread);
  *                  is the caller
  */
 __syscall int k_thread_join(struct k_thread *thread, k_timeout_t timeout);
+
+/**
+ * @brief Sleep until a thread exits, saving the thread's result
+ *
+ * The caller will be put to sleep until the target thread exits, either due
+ * to being aborted, self-exiting, or taking a fatal error. This API returns
+ * immediately if the thread isn't running.
+ *
+ * This API may only be called from ISRs with a K_NO_WAIT timeout,
+ * where it can be useful as a predicate to detect when a thread has
+ * aborted.
+ *
+ * This API is slightly different than @ref k_thread_join in that it also
+ * saves the target thread's result (return value) in @p result if
+ * @kconfig{CONFIG_THREAD_RESULT} is enabled.
+ *
+ * @note If @kconfig{CONFIG_THREAD_RESULT} is not enabled, the @p result
+ * parameter is ignored, and this function behaves identically to
+ * @ref k_thread_join.
+ *
+ * @param thread Thread to wait to exit
+ * @param result Pointer to location to store the thread's result.
+ * @param timeout upper bound time to wait for the thread to exit.
+ * @retval 0 success, target thread has exited or wasn't running
+ * @retval -EBUSY returned without waiting
+ * @retval -EAGAIN waiting period timed out
+ * @retval -EDEADLK target thread is joining on the caller, or target thread
+ *                  is the caller
+ */
+__syscall int k_thread_rejoin(struct k_thread *thread, void **result, k_timeout_t timeout);
+
+#if defined(CONFIG_THREAD_DETACH) || defined(__DOXYGEN__)
+/**
+ * @brief Detach a thread.
+ *
+ * A detached thread cannot be joined.
+ *
+ * @param thread Thread to detach.
+ * @retval 0 success
+ * @retval -EINVAL thread is already detached
+ */
+__syscall int k_thread_detach(struct k_thread *thread);
+
+/**
+ * @brief Check whether a thread is detached.
+ *
+ * @param thread Thread to check.
+ * @retval true thread is detached
+ * @retval false thread is joinable
+ */
+__syscall bool k_thread_is_detached(struct k_thread *thread);
+#endif /* defined(CONFIG_THREAD_DETACH) || defined(__DOXYGEN__) */
+
+
 
 /**
  * @brief Cause the current thread to busy wait.
@@ -2780,7 +2902,6 @@ __syscall void *k_queue_peek_tail(struct k_queue *queue);
 
 /** @} */
 
-#ifdef CONFIG_USERSPACE
 /**
  * @brief futex structure
  *
@@ -2788,7 +2909,8 @@ __syscall void *k_queue_peek_tail(struct k_queue *queue);
  * to minimize kernel involvement. Uncontended operation relies
  * only on atomic access to shared memory. k_futex live in user
  * memory so that any address can be used as long as the thread
- * has access to the underlying memory.
+ * has access to the underlying memory. Futexes do not require
+ * @kconfig{CONFIG_USERSPACE}.
  */
 struct k_futex {
 	/**
@@ -2797,6 +2919,14 @@ struct k_futex {
 	 * k_futex_wait().
 	 */
 	atomic_t val;
+	/**
+	 * Threads currently blocked on the futex: incremented before a thread
+	 * blocks and decremented by whoever unblocks it (a waker, or the thread
+	 * itself on timeout), so a woken thread never touches the futex again.
+	 * Callers zero-initialize it and may read it as a hint, e.g. to skip a
+	 * wake-up when nobody is waiting.
+	 */
+	atomic_t waiters;
 };
 
 /**
@@ -2826,6 +2956,31 @@ struct k_futex {
 __syscall int k_futex_wait(struct k_futex *futex, atomic_val_t expected, k_timeout_t timeout);
 
 /**
+ * @brief Pend the current thread on a futex, unless a signal ends the wait
+ *
+ * As k_futex_wait(), except that a signal queued to the calling thread while it waits, which
+ * the thread does not block, ends the wait with -EINTR. With @a restart, the wait goes on to
+ * its original deadline once the handler of a signal installed with @ref K_SIG_SA_RESTART has
+ * run.
+ *
+ * @param futex Address of the futex.
+ * @param expected Expected value of the futex, if it is different the caller
+ *		   will not wait on it.
+ * @param timeout Waiting period on the futex, or one of the special values
+ *                K_NO_WAIT or K_FOREVER.
+ * @param restart Whether the wait goes on after a handler installed with @ref K_SIG_SA_RESTART.
+ * @retval -EACCES Caller does not have write access to futex address.
+ * @retval -EAGAIN If the futex value did not match the expected parameter.
+ * @retval -ETIMEDOUT Thread woke up due to timeout and not a futex wakeup.
+ * @retval -EINTR A signal ended the wait.
+ * @retval 0 if the caller went to sleep and was woken up. The caller
+ *	     should check the futex's value on wakeup to determine if it needs
+ *	     to block again.
+ */
+__syscall int k_futex_wait_interruptible(struct k_futex *futex, atomic_t expected,
+					 k_timeout_t timeout, bool restart);
+
+/**
  * @brief Wake one/all threads pending on a futex
  *
  * Wake up the highest priority thread pending on the supplied futex, or
@@ -2841,7 +2996,6 @@ __syscall int k_futex_wait(struct k_futex *futex, atomic_val_t expected, k_timeo
 __syscall int k_futex_wake(struct k_futex *futex, bool wake_all);
 
 /** @} */
-#endif
 
 /**
  * @defgroup event_apis Event APIs
@@ -3566,6 +3720,27 @@ struct k_lifo {
 	lap_ret; \
 	})
 
+/** Mask to isolate mutex type from other mutex flags */
+#define K_MUTEX_TYPE_MASK BIT_MASK(3)
+
+/** Extract mutex type from @p opts */
+#define K_MUTEX_TYPE(opts) ((opts) & K_MUTEX_TYPE_MASK)
+
+/** Mutex option for recursive locking */
+#define K_MUTEX_RECURSIVE 0
+
+/** Mutex option for normal (non-recursive) locking */
+#define K_MUTEX_NORMAL 1
+
+/** Mutex option for error checking */
+#define K_MUTEX_ERRORCHECK 2
+
+/**
+ * Mutex option for priority inheritance: always in effect for a k_mutex, selects the
+ * kernel-backed implementation of a sys_mutex.
+ */
+#define K_MUTEX_PRIO_INHERIT BIT(3)
+
 /**
  * @brief Get an element from a LIFO queue.
  *
@@ -3786,6 +3961,11 @@ struct k_mutex {
 	/** Current lock count */
 	uint32_t lock_count;
 
+#if defined(CONFIG_MUTEX_OPTIONS) || defined(__DOXYGEN__)
+	/** Mutex options */
+	uint32_t options;
+#endif
+
 #if Z_MUTEX_PI_ENABLED
 	/** Node for linking this mutex into the owner thread's held_mutexes list */
 	sys_snode_t held_node;
@@ -3820,14 +4000,17 @@ struct k_mutex {
 #define Z_MUTEX_MAGIC_INIT
 #endif
 
-#define Z_MUTEX_INITIALIZER(obj) \
+#define Z_MUTEX_INITIALIZER_EXT(obj, opts) \
 	{ \
 	.wait_q = Z_WAIT_Q_INIT(&(obj).wait_q), \
 	.owner = NULL, \
 	.lock_count = 0, \
+	COND_CODE_1(CONFIG_MUTEX_OPTIONS, (.options = (opts),), ()) \
 	Z_MUTEX_HELD_NODE_INIT \
 	Z_MUTEX_MAGIC_INIT \
 	}
+
+#define Z_MUTEX_INITIALIZER(obj) Z_MUTEX_INITIALIZER_EXT(obj, K_MUTEX_RECURSIVE)
 /**
  * INTERNAL_HIDDEN @endcond
  */
@@ -3844,6 +4027,28 @@ struct k_mutex {
 #define K_MUTEX_DEFINE(name) \
 	STRUCT_SECTION_ITERABLE(k_mutex, name) = \
 		Z_MUTEX_INITIALIZER(name)
+
+#if defined(CONFIG_MUTEX_OPTIONS) || defined(__DOXYGEN__)
+/**
+ * @brief Statically define and initialize a mutex, with options.
+ *
+ * The mutex can be accessed outside the module where it is defined using:
+ *
+ * @code extern struct k_mutex <name>; @endcode
+ *
+ * @param name Name of the mutex.
+ * @param opts Options for mutex initialization.
+ */
+#define K_MUTEX_DEFINE_EXT(name, opts)                                                             \
+	STRUCT_SECTION_ITERABLE(k_mutex, name) = Z_MUTEX_INITIALIZER_EXT(name, opts);              \
+	BUILD_ASSERT((K_MUTEX_TYPE(opts) != K_MUTEX_NORMAL) ||                                     \
+		     IS_ENABLED(CONFIG_MUTEX_NONRECURSIVE));                                       \
+	BUILD_ASSERT((K_MUTEX_TYPE(opts) != K_MUTEX_ERRORCHECK) ||                                 \
+		     IS_ENABLED(CONFIG_MUTEX_ERRORCHECK));                                         \
+	BUILD_ASSERT((K_MUTEX_TYPE(opts) == K_MUTEX_RECURSIVE) ||                                  \
+		     (K_MUTEX_TYPE(opts) == K_MUTEX_NORMAL) ||                                     \
+		     K_MUTEX_TYPE(opts) == K_MUTEX_ERRORCHECK)
+#endif
 
 /**
  * @brief Initialize a mutex.
@@ -3867,6 +4072,25 @@ struct k_mutex {
  */
 __syscall int k_mutex_init(struct k_mutex *mutex);
 
+#ifdef CONFIG_MUTEX_OPTIONS
+/**
+ * @brief Initialize a mutex with options.
+ *
+ * This routine initializes a mutex object, prior to its first use.
+ *
+ * The main difference between this and @ref k_mutex_init is that this routine
+ * allows the caller to specify options for the mutex, such as
+ * @ref K_MUTEX_RECURSIVE.
+ *
+ * Upon completion, the mutex is available and does not have an owner.
+ *
+ * @param mutex Address of the mutex.
+ * @param options Options for mutex initialization.
+ *
+ * @retval 0 Mutex object created
+ */
+__syscall int k_mutex_init_ext(struct k_mutex *mutex, uint32_t options);
+#endif /* CONFIG_MUTEX_OPTIONS */
 
 /**
  * @brief Lock a mutex.
@@ -3937,6 +4161,9 @@ struct k_condvar {
 #ifdef CONFIG_OBJ_CORE_CONDVAR
 	struct k_obj_core  obj_core;
 #endif
+#ifdef CONFIG_CONDVAR_OPTIONS
+	uint32_t options;
+#endif
 /**
  * INTERNAL_HIDDEN @endcond
  */
@@ -3966,6 +4193,71 @@ struct k_condvar {
  * @retval 0 Condition variable created successfully
  */
 __syscall int k_condvar_init(struct k_condvar *condvar);
+
+#ifdef CONFIG_CONDVAR_OPTIONS
+/**
+ * @brief Initialize a condition variable with options.
+ *
+ * This routine initializes a condition variable object, prior to its first use.
+ *
+ * @param condvar Address of the condition variable.
+ * @param options Options for condition variable initialization.
+ *
+ * Currently, valid options include:
+ * - @ref SYS_CLOCK_REALTIME
+ * - @ref SYS_CLOCK_MONOTONIC
+ *
+ * @retval 0 Condition variable object created
+ * @retval -EINVAL Invalid options
+ */
+__syscall int k_condvar_init_ext(struct k_condvar *condvar, uint32_t options);
+
+/**
+ * @brief Waits on the condition variable releasing the mutex lock until an absolute time.
+ *
+ * Atomically releases the currently owned mutex, blocks the current thread
+ * waiting on the condition variable specified by @a condvar,
+ * and finally acquires the mutex again.
+ *
+ * The waiting thread unblocks only after another thread calls
+ * @ref k_condvar_signal, or @ref k_condvar_broadcast with the same condition variable.
+ *
+ * This call measures @a abstime against the clock specified via the `options` parameter in
+ * @ref k_condvar_init_ext.
+ *
+ * @param condvar pointer to a @ref k_condvar structure
+ * @param mutex Address of the mutex.
+ * @param abstime Absolute timepoint to wait until
+ *
+ * @retval 0 On success
+ * @retval -ETIMEDOUT The absolute timepoint has passed.
+ */
+__syscall int k_condvar_timedwait(struct k_condvar *condvar, struct k_mutex *mutex,
+	const struct timespec *abstime);
+
+/**
+ * @brief Waits on the condition variable releasing the mutex lock until an absolute time.
+ *
+ * Atomically releases the currently owned mutex, blocks the current thread
+ * waiting on the condition variable specified by @a condvar,
+ * and finally acquires the mutex again.
+ *
+ * The waiting thread unblocks only after another thread calls
+ * @ref k_condvar_signal, or @ref k_condvar_broadcast with the same condition variable.
+ *
+ * This call measures @a abstime against the clock specified via the @a clock_id parameter.
+ *
+ * @param condvar pointer to a @ref k_condvar structure
+ * @param mutex Address of the mutex.
+ * @param clock_id Clock to wait on.
+ * @param abstime Absolute timepoint to wait until on the specified clock.
+ *
+ * @retval 0 On success
+ * @retval -ETIMEDOUT The absolute timepoint has passed.
+ */
+__syscall int k_condvar_clockwait(struct k_condvar *condvar, struct k_mutex *mutex,
+	uint32_t clock_id, const struct timespec *abstime);
+#endif /* CONFIG_CONDVAR_OPTIONS */
 
 /**
  * @brief Signals one thread that is pending on the condition variable
@@ -4017,6 +4309,23 @@ __syscall int k_condvar_wait(struct k_condvar *condvar, struct k_mutex *mutex,
 #define K_CONDVAR_DEFINE(name)                                                 \
 	STRUCT_SECTION_ITERABLE(k_condvar, name) =                             \
 		Z_CONDVAR_INITIALIZER(name)
+
+#if defined(CONFIG_CONDVAR_OPTIONS) || defined(__DOXYGEN__)
+/**
+ * @brief Statically define and initialize a condition variable, with options.
+ *
+ * The condition variable can be accessed outside the module where it is defined using:
+ *
+ * @code extern struct k_condvar <name>; @endcode
+ *
+ * @param name Name of the mutex.
+ * @param opts Options for condition variable initialization.
+ */
+#define K_CONDVAR_DEFINE_EXT(name, opts)                                                   \
+	STRUCT_SECTION_ITERABLE(k_condvar, name) = Z_CONDVAR_INITIALIZER_EXT(name, opts);  \
+	BUILD_ASSERT(((opts) == SYS_CLOCK_REALTIME) || ((opts) == SYS_CLOCK_MONOTONIC))
+#endif
+
 /**
  * @}
  */
@@ -7670,6 +7979,650 @@ void k_sys_runtime_stats_enable(void);
  * threads.
  */
 void k_sys_runtime_stats_disable(void);
+
+#if defined(CONFIG_SIGNAL) || defined(__DOXYGEN__)
+
+/**
+ * @addtogroup k_sig_apis
+ * @{
+ */
+
+/**
+ * @brief Examine or change the signal action for the calling thread.
+ *
+ * @param sig the signal for which the action should be examined or changed.
+ * @param act the new action for the signal (may be NULL).
+ * @param oact the old action for the signal (may be NULL).
+ *
+ * @retval 0 on success.
+ * @return -EINVAL if @a sig is invalid.
+ */
+__syscall int k_sig_action(int sig, const struct k_sig_action *act, struct k_sig_action *oact);
+
+/**
+ * @brief Add the signal @a sig to the signal set @a set.
+ *
+ * @param set the set to which @a sig should be added.
+ * @param sig the signal which should be added to @a set.
+ *
+ * @retval 0 on success.
+ * @return -EINVAL if @a sig is invalid.
+ */
+int k_sig_addset(struct k_sig_set *set, int sig);
+
+/**
+ * @brief Remove the signal @a sig from signal set @a set.
+ *
+ * @param set the set from which @a sig should be removed.
+ * @param sig the signal which should be removed from @a set.
+ *
+ * @retval 0 on success.
+ * @return -EINVAL if @a sig is invalid.
+ */
+int k_sig_delset(struct k_sig_set *set, int sig);
+
+/**
+ * @brief Check if signal @a sig is part of signal set @a set.
+ *
+ * @param set the set to check.
+ * @param sig the signal which should be checked.
+ *
+ * @retval 0 if @a sig is not part of @a set.
+ * @retval 1 if @a sig is part of @a set.
+ * @return -EINVAL if @a sig is invalid.
+ */
+int k_sig_ismember(const struct k_sig_set *set, int sig);
+
+/**
+ * @brief Initialize a signal set with the set of all signals.
+ *
+ * @param set signal set to initialize.
+ *
+ * @retval 0 on success.
+ * @return -EINVAL if @a set is invalid.
+ */
+int k_sig_fillset(struct k_sig_set *set);
+
+/**
+ * @brief Initialize a signal set as empty.
+ *
+ * @param set signal set to initialize.
+ *
+ * @retval 0 on success.
+ * @return -EINVAL if @a set is invalid.
+ */
+int k_sig_emptyset(struct k_sig_set *set);
+
+/**
+ * @brief Test if a signal set is empty.
+ *
+ * @param set signal set to test.
+ *
+ * @return true when @p set is empty, otherwise false. on success.
+ */
+static inline bool k_sig_setisempty(const struct k_sig_set *set)
+{
+	ARRAY_FOR_EACH(set->sig, i) {
+		if (set->sig[i] == 0) {
+			continue;
+		}
+
+		return false;
+	}
+
+	return true;
+}
+
+/**
+ * @brief Manipulate the signal mask of the calling thread.
+ *
+ * The parameter @a how may be specified as @ref K_SIG_BLOCK, @ref K_SIG_UNBLOCK, or
+ * @ref K_SIG_SETMASK. If @a how is @ref K_SIG_BLOCK, then the signals in @a set are added to the
+ * signal mask of the calling thread. If @a how is @ref K_SIG_UNBLOCK, then the signals in @a set
+ * are removed from the signal mask of the calling thread. If @a how is @ref K_SIG_SETMASK, then
+ * the signals in @a set replace the current signal mask of the calling thread.
+ *
+ * @param how how to manipulate the set
+ * @param set the set to manipulate
+ * @param[out] oset the resulting set
+ * @retval 0 on success
+ * @retval -EINVAL for invalid values of @a how
+ */
+__syscall int k_sig_mask(int how, const struct k_sig_set *set, struct k_sig_set *oset);
+
+/**
+ * @brief Abandon the signal handler in progress
+ *
+ * Signal handlers run one at a time: the kernel keeps the interrupted context of the handler in
+ * progress and delivers no further signal to the thread until that handler returns. A handler
+ * that leaves by a non-local jump instead of returning calls this to end its delivery, so that
+ * later signals are delivered. When @a mask is not NULL it also becomes the calling thread's
+ * signal mask, as ``siglongjmp()`` requires; otherwise the mask is left as it is.
+ *
+ * @param mask the signal mask to install, or NULL to leave the mask alone
+ * @retval 0 on success
+ */
+__syscall int k_sig_abandon(const struct k_sig_set *mask);
+
+/**
+ * @brief Get the set of pending signals for the calling thread.
+ *
+ * @param[out] set the set of pending signals for the calling thread.
+ * @retval 0 on success
+ * @retval -EINVAL for invalid values of @a set
+ * @retval -EFAULT if called from ISR context
+ */
+__syscall int k_sig_pending(struct k_sig_set *set);
+
+/**
+ * @brief Get the number of signals delivered to the calling thread.
+ *
+ * The count includes every signal whose action was to invoke a handler in the calling thread,
+ * over the lifetime of the thread. Signals that were ignored or discarded are not counted.
+ *
+ * Sampling the count before and after a blocking operation reveals whether a signal handler ran
+ * in the interim, without any additional bookkeeping shared between the handler and the waiter.
+ *
+ * @return the number of signals delivered to the calling thread.
+ */
+__syscall unsigned long k_sig_delivered(void);
+
+/**
+ * @brief Arm or disarm the alarm signal.
+ *
+ * Arms a single system-wide alarm that queues @ref K_SIG_ALRM to the calling thread after
+ * @a timeout has elapsed. A previously armed alarm is cancelled, whether it targeted the
+ * calling thread or another. Passing @ref K_FOREVER disarms without re-arming.
+ *
+ * @param timeout time until the alarm signal is generated, or @ref K_FOREVER to disarm.
+ * @return the number of ticks that remained on the previously armed alarm, or 0 if none.
+ */
+__syscall k_ticks_t k_sig_alarm(k_timeout_t timeout);
+
+/**
+ * @brief Queue a signal for process ID @a pid.
+ *
+ * Queue the signal @a signo for process ID @a pid with value @a value.
+ *
+ * This function is safe to call in ISR context.
+ *
+ * @param pid the process ID for which to queue the signal.
+ * @param signo the signal number to queue.
+ * @param value the value associated with the signal.
+ *
+ * @retval 0 on success.
+ * @retval -EAGAIN if there were insufficient resources available.
+ * @retval -EINVAL if @a signo is invalid.
+ * @return -EPERM if the calling thread lacks permissions to signal the process with id @a pid.
+ * @return -ESRCH if a process with id @a pid does not exist.
+ * @return -EWOULDBLOCK if called from ISR context and the operation would block.
+ */
+__syscall int k_sig_queue(k_pid_t pid, int signo, union k_sig_val value);
+
+/**
+ * @brief Wait for any signal in @a set for a maximum duration specified by @a timeout.
+ *
+ * Wait for any signal in @a set to be delivered to the calling thread.
+ *
+ * If the @a timeout parameter is specified as @ref K_NO_WAIT, this call does not block. If it is
+ * specified as @ref K_FOREVER, this call blocks indefinitely. At this time, absolute
+ * timeouts are not supported and are treated as invalid.
+ *
+ * If a signal is received and the @a info parameter is non-NULL, then it will be populated with
+ * additional information about the received signal.
+ *
+ * @param set set of signals to wait for.
+ * @param[out] info pointer to a location in which to store signal-related information. May be
+ * `NULL`.
+ * @param timeout maximum time to wait for a signal in @a set to be delivered.
+ *
+ * @retval >0 the number of the accepted signal.
+ * @retval -EINVAL if an invalid argument was provided.
+ * @retval -EAGAIN if no signal in @a set was received within the specified @a timeout.
+ * @retval -EINTR if a caught signal outside @a set interrupted the wait. After a handler
+ *         installed with @ref K_SIG_SA_RESTART the wait goes on to its original timeout instead,
+ *         unless @kconfig{CONFIG_SIGNAL_TIMEDWAIT_RESTART} is disabled or @a set is empty.
+ */
+__syscall int k_sig_timedwait(const struct k_sig_set *set, struct k_sig_info *info,
+			      k_timeout_t timeout);
+
+/**
+ * @}
+ */
+
+#endif /* CONFIG_SIGNAL */
+
+#if defined(CONFIG_SYSCALL_RETURN_HOOK) && defined(CONFIG_USERSPACE)
+/** @cond INTERNAL_HIDDEN */
+/*
+ * The signal handler trampoline's own, z_sig_trampoline(): the signal being handled, its action
+ * and the context the handler is entered with. Not for application code.
+ */
+__syscall void k_sig_current(struct k_sig_info *info, struct k_sig_action *action,
+			     struct k_sig_ucontext *uc);
+
+/*
+ * The signal handler trampoline's own: the handler returned, and the mask of the context it was
+ * entered with, as the handler left it, is the thread's again. Not for application code.
+ */
+__syscall void k_sig_return(const struct k_sig_ucontext *uc);
+
+#ifdef CONFIG_USERSPACE
+/*
+ * Used exclusively by z_sig_fault_entry(), where a user thread that faulted or was killed
+ * resumes: delivers the signal the fault generated, or ends the process with it or the kill.
+ */
+__syscall void k_sig_fault(void);
+#endif /* CONFIG_USERSPACE */
+/** @endcond */
+#endif
+#if defined(CONFIG_THREAD_CANCEL) || defined(__DOXYGEN__)
+/**
+ * @defgroup k_thread_cancel_apis Thread Cancellation APIs
+ * @ingroup thread_apis
+ * @{
+ */
+
+/** The result of a cancelled thread */
+#define K_THREAD_CANCELLED INT_TO_POINTER(-1)
+
+/**
+ * @brief Request cancellation of a thread.
+ *
+ * Request that target thread @p tid is cancelled. This function records a sticky
+ * cancellation request and is not itself a cancellation point. If the target thread has
+ * cancellation enabled, it is terminated at the next cancellation point (deferred
+ * cancellation) or via the cancellation signal (asynchronous cancellation). If thread
+ * cancellation is disabled for @p tid, then the cancellation request remains pending until
+ * thread cancellation is re-enabled.
+ *
+ * Cancelling a thread is different than aborting a thread (@ref k_thread_abort). A cancelled
+ * thread is a cooperative mechanism that allows a thread to be cancelled at a specific point in
+ * its execution. A cancelled thread is expected to run any internal cleanup handlers, whereas
+ * an aborted thread is terminated immediately without any cleanup.
+ *
+ * If @kconfig{CONFIG_THREAD_RESULT} is enabled, the result of a cancelled thread will be set to
+ * @ref K_THREAD_CANCELLED.
+ *
+ * @param tid Thread ID of the thread to cancel.
+ *
+ * @retval 0 on success.
+ * @retval -EPERM if the calling thread does not have permission to cancel @p tid.
+ * @retval -ESRCH if @p tid does not represent a valid thread.
+ */
+__syscall int k_thread_cancel(k_tid_t tid);
+
+/**
+ * @cond INTERNAL_HIDDEN
+ */
+/** @brief underlying system call for @ref k_thread_cancel_getstate and @ref
+ * k_thread_cancel_setstate
+ */
+__syscall void k_thread_cancel_qstate(bool *new_state, bool *old_state);
+
+/** @brief underlying system call for @ref k_thread_cancel_gettype and @ref
+ * k_thread_cancel_settype
+ */
+__syscall void k_thread_cancel_qtype(bool *new_type, bool *old_type);
+/**
+ * INTERNAL_HIDDEN @endcond
+ */
+
+/**
+ * @brief Get the cancellation state of the current thread.
+ *
+ * @retval true if the thread has cancellation enabled.
+ * @retval false if the thread has cancellation disabled.
+ */
+static inline bool k_thread_cancel_getstate(void)
+{
+	bool enabled = true;
+
+	k_thread_cancel_qstate(NULL, &enabled);
+
+	return enabled;
+}
+
+/**
+ * @brief Set the cancellation state of the current thread.
+ *
+ * @param enabled true to enable cancellation, false to disable cancellation.
+ *
+ * @note If the current thread has a pending cancellation request and this call re-enables
+ * cancellation, the thread does not return from this call.
+ */
+static inline void k_thread_cancel_setstate(bool enabled)
+{
+	k_thread_cancel_qstate(&enabled, NULL);
+}
+
+/**
+ * @brief Get the cancellation type of the current thread.
+ *
+ * @retval true if the thread has asynchronous cancellation enabled.
+ * @retval false if the thread has deferred cancellation enabled.
+ *
+ * @note Asynchronous cancellation is not yet implemented. All thread cancellation is deferred.
+ */
+static inline bool k_thread_cancel_gettype(void)
+{
+	bool async = true;
+
+	k_thread_cancel_qtype(NULL, &async);
+
+	return async;
+}
+
+/**
+ * @brief Set the cancellation type of the current thread.
+ *
+ * @param async true to enable asynchronous cancellation, false to enable deferred cancellation.
+ *
+ * @note Asynchronous cancellation is not yet implemented. All thread cancellation is deferred.
+ */
+static inline void k_thread_cancel_settype(bool async)
+{
+	k_thread_cancel_qtype(&async, NULL);
+}
+
+/**
+ * @brief Test for a pending cancellation request and act on it.
+ *
+ * This function is a cancellation point. It does not queue a cancellation request. If a
+ * cancellation request is pending and cancellation is enabled for the current thread, then
+ * this call does not return.
+ */
+__syscall void k_thread_testcancel(void);
+
+#ifdef CONFIG_THREAD_CANCEL_TLS
+extern Z_THREAD_LOCAL atomic_t z_tls_cancel_pending;
+#endif
+
+/**
+ * @brief Test whether a cancellation request may be pending for the current thread.
+ *
+ * A cheap, possibly conservative test: when it returns false no cancellation request is
+ * pending, so a cancellation point may skip @ref k_thread_testcancel. When it returns true a
+ * request may be pending and the caller should invoke @ref k_thread_testcancel to act on it.
+ * Without @kconfig{CONFIG_THREAD_CANCEL_TLS} it always returns true.
+ *
+ * @return false if no cancellation request is pending, true otherwise.
+ */
+static inline bool k_thread_cancel_may_be_pending(void)
+{
+#ifdef CONFIG_THREAD_CANCEL_TLS
+	return *(volatile atomic_t *)&z_tls_cancel_pending != 0;
+#else
+	return true;
+#endif
+}
+
+
+/**
+ * @}
+ */
+
+#endif /* CONFIG_THREAD_CANCEL */
+
+#if defined(CONFIG_THREAD_RESULT) || defined(__DOXYGEN__)
+/**
+ * @brief Terminate the current thread gracefully and set its result.
+ *
+ * Executing this function terminates the current thread gracefully, in the same way that a
+ * cancelled thread is terminated: cancellation is disabled, the result is recorded, and the
+ * thread's cleanup handlers and thread-specific storage destructors run in the calling
+ * thread's own context and privilege level before it is aborted.
+ *
+ * This function does not return.
+ *
+ * @param result The result to set for the current thread.
+ *
+ * @note @kconfig{CONFIG_THREAD_RESULT} must be set for this function to be available.
+ * Cancellation is disabled first only when @kconfig{CONFIG_THREAD_CANCEL} is enabled.
+ */
+FUNC_NORETURN void k_thread_exit(void *result);
+#endif
+
+/**
+ * @defgroup k_thread_cleanup_apis Thread Cleanup APIs
+ * @ingroup thread_apis
+ * @{
+ */
+
+/**
+ * @brief Thread cleanup handler function type.
+ *
+ * @param arg Argument given to @ref k_thread_cleanup_push with the handler.
+ */
+typedef void (*k_thread_cleanup_handler_t)(void *arg);
+
+#if defined(CONFIG_THREAD_CLEANUP) || defined(__DOXYGEN__)
+/**
+ * @brief Push a thread cleanup handler onto the calling thread's cleanup stack.
+ *
+ * Most callers will use this via the @ref K_THREAD_CLEANUP_PUSH macro. The @p cleanup parameter
+ * must point to an array of `void *` that is at least 3 elements in size.
+ *
+ * @param cleanup Pointer to the cleanup handler structure.
+ * @param routine Function pointer to the cleanup routine.
+ * @param arg Argument to pass to the cleanup routine.
+ */
+__syscall void k_thread_cleanup_push(void **cleanup, k_thread_cleanup_handler_t routine, void *arg);
+
+/**
+ * @brief Pop a thread cleanup handler from the calling thread's cleanup stack without running it.
+ *
+ * @param[out] routine The popped cleanup routine.
+ * @param[out] arg The argument registered with @p routine.
+ *
+ * @return true if a cleanup handler was popped, false if the cleanup stack was empty.
+ */
+__syscall bool k_thread_cleanup_pop_entry(k_thread_cleanup_handler_t *routine, void **arg);
+
+/**
+ * @brief Pop a thread cleanup handler from the calling thread's cleanup stack.
+ *
+ * The routine runs in the calling thread's own context and privilege level.
+ *
+ * @param execute If non-zero, the cleanup routine is executed.
+ *
+ * @return true if a cleanup handler was popped, false if the cleanup stack was empty.
+ */
+static inline bool k_thread_cleanup_pop(int execute)
+{
+	k_thread_cleanup_handler_t routine;
+	void *arg;
+
+	if (!k_thread_cleanup_pop_entry(&routine, &arg)) {
+		return false;
+	}
+
+	if (execute != 0) {
+		routine(arg);
+	}
+
+	return true;
+}
+
+/**
+ * @brief Push a cleanup handler onto the calling thread's stack.
+ *
+ * Cleanup handlers have the signature below.
+ *
+ * @code{.c}
+ * void cleanup_handler(void *arg);
+ * void *arg = (void *)0x42;
+ *
+ * K_THREAD_CLEANUP_PUSH(cleanup_handler, arg);
+ * .. additional code ..
+ * K_THREAD_CLEANUP_POP(1);
+ * @endcode
+ *
+ * @param routine Function pointer to the cleanup routine.
+ * @param arg Argument to pass to the cleanup routine.
+ *
+ * @note This macro must be followed by a matching call to @ref K_THREAD_CLEANUP_POP in the same
+ * lexical scope.
+ */
+#define K_THREAD_CLEANUP_PUSH(routine, arg)                                                        \
+	do /* enforce '{'-like behaviour */ {                                                      \
+		void *cleanup[3];                                                                  \
+	k_thread_cleanup_push(cleanup, routine, arg)
+
+/**
+ * @brief Pop and optionally execute a cleanup handler from the calling thread's stack.
+ *
+ * @param execute If non-zero, the cleanup routine is executed.
+ *
+ * @note This macro must be preceded by a matching call to @ref K_THREAD_CLEANUP_PUSH in the same
+ * lexical scope.
+ */
+#define K_THREAD_CLEANUP_POP(execute)                                                              \
+	k_thread_cleanup_pop(execute);                                                             \
+	} /* enforce '}'-like behaviour */                                                         \
+	while (0)
+
+#endif /* CONFIG_THREAD_CLEANUP */
+
+/**
+ * @}
+ */
+
+/**
+ * @defgroup k_thread_specific_storage_apis Thread-Specific Storage APIs
+ * @ingroup thread_apis
+ * @{
+ */
+
+/**
+ * @brief Destructor type for the thread-specific storage values associated with a given key.
+ *
+ * @param value Value to destroy.
+ */
+typedef void (*k_thread_key_destructor_t)(void *value);
+
+#if defined(CONFIG_THREAD_SPECIFIC_STORAGE) || defined(__DOXYGEN__)
+/**
+ * @brief Wildcard key selector for thread-specific storage queries.
+ *
+ * Used with @ref k_thread_qspecific and @ref k_thread_key_delete to match any stored key.
+ */
+#define K_THREAD_KEY_ANY ((void *)(-1))
+
+/**
+ * @brief Create a thread-specific storage key.
+ *
+ * Create a thread-specific storage key and optionally associate a destructor with it.
+ *
+ * Destructors are only called during graceful thread termination (when the thread runs to
+ * completion, when @ref k_thread_exit is called, or when a pending cancellation request is
+ * delivered at a cancellation point). They are not called synchronously from
+ * @ref k_thread_cancel. A destructor is only called for a non-NULL value. Each pass over the
+ * values visits those stored when it started, so a destructor may store a value again, and
+ * after @kconfig{CONFIG_THREAD_SPECIFIC_STORAGE_DESTRUCTOR_ITERATIONS} passes any value still
+ * stored is dropped without its destructor.
+ *
+ * @param[out] key Pointer to location where the created key is stored.
+ * @param dtor Optional destructor for values associated with this key.
+ *
+ * @retval 0 on success.
+ * @retval -ENOMEM if no keys are available.
+ */
+__syscall int k_thread_key_create(void **key, k_thread_key_destructor_t dtor);
+
+/**
+ * @brief Delete a thread-specific storage key.
+ *
+ * Values still associated with @p key by any thread are dropped and their destructor is not
+ * called, neither here nor when those threads exit.
+ *
+ * @param key Key to delete.
+ *
+ * @retval 0 on success.
+ * @retval -EINVAL if @p key is invalid.
+ * @retval -ENOENT if @p key is @ref K_THREAD_KEY_ANY and no thread-specific values are stored.
+ */
+__syscall int k_thread_key_delete(void *key);
+
+/**
+ * @brief Set a thread-specific value for the calling thread.
+ *
+ * @param key Key identifying the thread-specific value.
+ * @param value Value to associate with @p key.
+ *
+ * @retval 0 on success.
+ * @retval -EINVAL if @p key is invalid.
+ * @retval -ENOMEM if memory for a new key/value association cannot be allocated.
+ */
+__syscall int k_thread_setspecific(void *key, void *value);
+
+/**
+ * @brief Query a thread-specific value from the calling thread.
+ *
+ * If @p key points to a valid key for which there is an associated thread-specific value, then
+ * the value is written to the memory location pointed to by @p value. The key-value pair remains
+ * associated for the calling thread.
+ *
+ * If @p key points to @ref K_THREAD_KEY_ANY, then any available entry is selected and the
+ * associated key-value pair is removed from thread-specific storage for the calling thread.
+ *
+ * @param[in,out] key On input, Pointer to the key selector. On success, the key associated with @p
+ * value.
+ * @param[out] value Pointer to where the value associated with @p key is stored.
+ * @param[out] dtor Pointer to where the destructor associated with the removed value is stored.
+ *
+ * @retval 0 on success.
+ * @retval -EINVAL if @p key is invalid, or if @p *key has no association in the calling thread.
+ * @retval -ENOENT if @p key is @ref K_THREAD_KEY_ANY and the calling thread has no stored values.
+ */
+__syscall int k_thread_qspecific(void **key, void **value, k_thread_key_destructor_t *dtor);
+
+/**
+ * @brief Remove and return any thread-specific value from the calling thread.
+ *
+ * Convenience wrapper for k_thread_qspecific() with @ref K_THREAD_KEY_ANY.
+ *
+ * @param[in,out] key Pointer to where the key associated with @p value is stored.
+ * @param[out] value Pointer to where the value associated with @p key is stored.
+ * @param[out] dtor Pointer to where the destructor associated with the removed value is stored.
+ *
+ * @retval 0 on success.
+ * @retval -ENOENT if the calling thread has no stored values.
+ */
+static inline int k_thread_popspecific(void **key, void **value, k_thread_key_destructor_t *dtor)
+{
+	*key = K_THREAD_KEY_ANY;
+	return k_thread_qspecific(key, value, dtor);
+}
+
+/**
+ * @brief Count the thread-specific values stored by the calling thread.
+ *
+ * @return The number of key-value associations the calling thread holds.
+ */
+__syscall size_t k_thread_specific_count(void);
+
+/**
+ * @brief Get a thread-specific value for a specific key.
+ *
+ * @param key Key identifying the thread-specific value.
+ * @param[out] value Pointer to where the value associated with @p key is stored.
+ *
+ * @retval 0 on success.
+ * @retval -EINVAL if @p key is invalid, or if @p key has no association in the calling thread.
+ */
+static inline int k_thread_getspecific(void *key, void **value)
+{
+	__maybe_unused k_thread_key_destructor_t dtor;
+
+	return k_thread_qspecific(&key, value, &dtor);
+}
+
+#endif /* CONFIG_THREAD_SPECIFIC_STORAGE */
+
+/**
+ * @}
+ */
 
 #ifdef __cplusplus
 }
