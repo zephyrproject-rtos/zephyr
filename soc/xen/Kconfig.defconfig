@@ -14,7 +14,7 @@ config SYS_CLOCK_HW_CYCLES_PER_SEC
 config KERNEL_VM_SIZE
 	default 0x2000000
 
-endif # SOC_XENVM
+endif # SOC_XENVM_CORTEX_A72
 
 if SOC_XENVM_RISCV64
 
@@ -26,3 +26,14 @@ config SYS_CLOCK_HW_CYCLES_PER_SEC
 	default $(dt_node_int_prop_int,/cpus,timebase-frequency)
 
 endif # SOC_XENVM_RISCV64
+
+if SOC_XENVM_X86_64
+
+config APIC_TIMER_IRQ
+	default 0
+
+config SYS_CLOCK_HW_CYCLES_PER_SEC
+	# Xen emulates a 10 ns APIC bus cycle.
+	default 100000000 if APIC_TIMER
+
+endif # SOC_XENVM_X86_64

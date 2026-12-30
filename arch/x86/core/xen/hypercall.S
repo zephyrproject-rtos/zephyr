@@ -4,6 +4,7 @@
  */
 
 #include <xen/public/xen.h>
+#include <xen/public/elfnote.h>
 #define XEN_ERRNO(name, value) .equ XEN_##name, value
 #include <xen/public/errno.h>
 
@@ -24,6 +25,14 @@ SECTION_FUNC(TEXT, HYPERVISOR_##hypercall)	\
 	ret;					\
 2:	movq $-XEN_ENOSYS, %rax;		\
 	ret
+
+/* Xen enters Zephyr's existing 32-bit protected-mode entry point. */
+.pushsection .note.Xen, "a", @note
+	.balign 4
+	.long 4, 4, XEN_ELFNOTE_PHYS32_ENTRY
+	.asciz "Xen"
+	.long __start32
+.popsection
 
 HYPERCALL(console_io);
 HYPERCALL(grant_table_op);

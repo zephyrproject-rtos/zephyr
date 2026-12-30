@@ -72,7 +72,9 @@
 /* Locore must be addressable by real mode and so cannot extend past 64K.
  * Skip reserved stuff in the first page
  */
+#ifndef LOCORE_BASE
 #define LOCORE_BASE         0x1000
+#endif
 #define LOCORE_SIZE         (0x10000 - LOCORE_BASE)
 
 #if PHYS_RAM_ADDR != CONFIG_KERNEL_VM_BASE
