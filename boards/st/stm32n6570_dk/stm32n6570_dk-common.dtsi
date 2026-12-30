@@ -262,7 +262,7 @@
 
 &ic16 {
 	pll-src = <4>;
-	ic-div = <60>;
+	ic-div = <48>;
 	status = "okay";
 };
 
