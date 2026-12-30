@@ -17,6 +17,7 @@
 #include <kernel_internal.h>
 #include <inttypes.h>
 #include <zephyr/arch/exception.h>
+#include <zephyr/arch/arm/arm-m-switch.h>
 #include <zephyr/arch/common/exc_handle.h>
 #include <zephyr/linker/linker-defs.h>
 #include <zephyr/logging/log.h>
@@ -1072,6 +1073,112 @@ static inline struct arch_esf *get_esf(uint32_t msp, uint32_t psp, uint32_t exc_
 	return ptr_esf;
 }
 
+#ifdef CONFIG_SIGNAL_FAULT
+static bool user_fault_is_bkpt(const struct arch_esf *esf)
+{
+	uintptr_t const pc = esf->basic.pc;
+
+	/* read only from the image's own code, which is mapped while the handler runs */
+	if (((pc & 1U) != 0U) || (pc < (uintptr_t)__text_region_start) ||
+	    ((pc + sizeof(uint16_t)) > (uintptr_t)__text_region_end)) {
+		return false;
+	}
+
+	return (*(const uint16_t *)pc & 0xFF00U) == 0xBE00U;
+}
+
+/*
+ * A fault an unprivileged thread takes generates the signal Linux generates for it. The thread
+ * resumes in the z_sig_fault_entry() stub, whose system call runs the handler or ends the
+ * thread. A fault with no valid exception frame (a stacking error) keeps the fatal-error path.
+ */
+static bool user_fault_signal(struct arch_esf *esf, uint32_t exc_return, bool nested_exc)
+{
+	uint32_t const cfsr = SCB->CFSR;
+	uint32_t const hfsr = SCB->HFSR;
+	uint32_t stack_errors = SCB_CFSR_MSTKERR_Msk | SCB_CFSR_MUNSTKERR_Msk |
+				SCB_CFSR_STKERR_Msk | SCB_CFSR_UNSTKERR_Msk;
+	void *addr = (void *)esf->basic.pc;
+	int signo;
+	int code;
+
+#if defined(CONFIG_ARMV7_M_ARMV8_M_FP)
+	stack_errors |= SCB_CFSR_MLSPERR_Msk | SCB_CFSR_LSPERR_Msk;
+#endif /* CONFIG_ARMV7_M_ARMV8_M_FP */
+#if defined(CONFIG_ARMV8_M_MAINLINE)
+	stack_errors |= SCB_CFSR_STKOF_Msk;
+#endif /* CONFIG_ARMV8_M_MAINLINE */
+
+	if (nested_exc || ((exc_return & EXC_RETURN_SPSEL_Msk) != EXC_RETURN_SPSEL_PROCESS) ||
+	    ((__get_CONTROL() & CONTROL_nPRIV_Msk) == 0U) || ((cfsr & stack_errors) != 0U)) {
+		return false;
+	}
+
+	if ((cfsr & SCB_CFSR_DACCVIOL_Msk) != 0U) {
+		signo = K_SIG_SEGV;
+		code = K_SEGV_ACCERR;
+		addr = ((cfsr & SCB_CFSR_MMARVALID_Msk) != 0U) ? (void *)SCB->MMFAR : NULL;
+	} else if ((cfsr & SCB_CFSR_IACCVIOL_Msk) != 0U) {
+		signo = K_SIG_SEGV;
+		code = K_SEGV_ACCERR;
+	} else if ((cfsr & SCB_CFSR_PRECISERR_Msk) != 0U) {
+		signo = K_SIG_BUS;
+		code = K_BUS_ADRERR;
+		addr = ((cfsr & SCB_CFSR_BFARVALID_Msk) != 0U) ? (void *)SCB->BFAR : NULL;
+	} else if ((cfsr & SCB_CFSR_IBUSERR_Msk) != 0U) {
+		signo = K_SIG_BUS;
+		code = K_BUS_ADRERR;
+	} else if ((cfsr & SCB_CFSR_IMPRECISERR_Msk) != 0U) {
+		/* the stacked PC is past the access that failed */
+		signo = K_SIG_BUS;
+		code = K_BUS_ADRERR;
+		addr = NULL;
+	} else if ((cfsr & SCB_CFSR_UNALIGNED_Msk) != 0U) {
+		signo = K_SIG_BUS;
+		code = K_BUS_ADRALN;
+		addr = NULL;
+	} else if ((cfsr & SCB_CFSR_DIVBYZERO_Msk) != 0U) {
+		signo = K_SIG_FPE;
+		code = K_FPE_INTDIV;
+	} else if ((cfsr & SCB_CFSR_UNDEFINSTR_Msk) != 0U) {
+		signo = K_SIG_ILL;
+		code = K_ILL_ILLOPC;
+	} else if ((cfsr & SCB_CFSR_NOCP_Msk) != 0U) {
+		signo = K_SIG_ILL;
+		code = K_ILL_COPROC;
+	} else if ((cfsr & (SCB_CFSR_INVSTATE_Msk | SCB_CFSR_INVPC_Msk)) != 0U) {
+		signo = K_SIG_ILL;
+		code = K_ILL_ILLOPN;
+	} else if (((hfsr & SCB_HFSR_DEBUGEVT_Msk) != 0U) ||
+		   ((cfsr == 0U) && ((hfsr & SCB_HFSR_FORCED_Msk) != 0U) &&
+		    user_fault_is_bkpt(esf))) {
+		/*
+		 * A BKPT with neither halting debug nor the DebugMonitor enabled escalates to a
+		 * HardFault. QEMU reports it with HFSR.FORCED alone, so the instruction tells.
+		 */
+		signo = K_SIG_TRAP;
+		code = K_TRAP_BRKPT;
+	} else {
+		return false;
+	}
+
+	if (!z_sig_fault(signo, code, addr)) {
+		return false;
+	}
+
+	/* the status bits are write-one-to-clear */
+	SCB->CFSR = cfsr;
+	SCB->HFSR = hfsr;
+	SCB->DFSR = SCB->DFSR;
+
+	/* resume in Thumb state, outside any IT block, at the stub */
+	esf->basic.pc = (uint32_t)z_sig_fault_entry & ~1U;
+	esf->basic.xpsr = (esf->basic.xpsr & ~0x0600FC00U) | BIT(24);
+
+	return true;
+}
+#endif /* CONFIG_SIGNAL_FAULT */
+
 /**
  *
  * @brief ARM Fault handler
@@ -1161,6 +1268,12 @@ void z_arm_fault(uint32_t msp, uint32_t psp, uint32_t exc_return, _callee_saved_
 #endif /* CONFIG_EXTRA_EXCEPTION_INFO && CONFIG_ARMV7_M_ARMV8_M_MAINLINE */
 
 	z_arm_set_fault_sp(esf, exc_return);
+
+#ifdef CONFIG_SIGNAL_FAULT
+	if (!context.non_secure_esf && user_fault_signal(esf, exc_return, nested_exc)) {
+		return;
+	}
+#endif /* CONFIG_SIGNAL_FAULT */
 
 	reason = fault_handle(esf, fault, &recoverable, context.non_secure_esf);
 	if (recoverable) {

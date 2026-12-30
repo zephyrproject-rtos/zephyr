@@ -17,8 +17,7 @@ menuconfig WIFI_ESP32
 	# to be enabled
 	select PSA_CRYPTO
 	select THREAD_STACK_INFO
-	select DYNAMIC_THREAD
-	select DYNAMIC_THREAD_ALLOC
+	select SYS_THREAD
 	select WIFI_HAS_2_4_GHZ
 	select WIFI_HAS_5_GHZ if SOC_FAMILY_ESPRESSIF_WIFI_SUPPORT_5G
 	help
@@ -27,6 +26,9 @@ menuconfig WIFI_ESP32
 	  stuff.
 
 if WIFI_ESP32
+
+configdefault SYS_THREAD_STACK_MAX
+	default 8
 
 config HEAP_MEM_POOL_ADD_SIZE_ESP_WIFI
 	int
