@@ -136,14 +136,23 @@ static int mcux_igpio_configure(const struct device *dev,
 		/* PDRV/SNVS/LPSR type register layout */
 		if (((flags & GPIO_PULL_UP) != 0) || ((flags & GPIO_PULL_DOWN) != 0)) {
 			reg &= ~IOMUXC_SW_PAD_CTL_PAD_PULL_MASK;
-			if (((flags & GPIO_PULL_UP) != 0)) {
-				reg |= IOMUXC_SW_PAD_CTL_PAD_PULL(0x1U);
+			if (config->pin_muxes[cfg_idx].pdrv_mux) {
+				/* PDRV has a PULL field: 1 is pull-up, 2 is pull-down */
+				reg |= IOMUXC_SW_PAD_CTL_PAD_PULL(
+					((flags & GPIO_PULL_UP) != 0) ? 0x1U : 0x2U);
 			} else {
-				reg |= IOMUXC_SW_PAD_CTL_PAD_PULL(0x2U);
+				/* SNVS/LPSR have PUE and PUS bits, as GPIO_AD pins */
+				reg |= IOMUXC_SW_PAD_CTL_PAD_PUE_MASK;
+				if ((flags & GPIO_PULL_UP) != 0) {
+					reg |= IOMUXC_SW_PAD_CTL_PAD_PUS_MASK;
+				}
 			}
-		} else {
+		} else if (config->pin_muxes[cfg_idx].pdrv_mux) {
 			/* Set pin to no pull */
 			reg |= IOMUXC_SW_PAD_CTL_PAD_PULL_MASK;
+		} else {
+			/* Set pin to highz */
+			reg &= ~IOMUXC_SW_PAD_CTL_PAD_PUE_MASK;
 		}
 		/* PDRV/SNVS/LPSR reg have different ODE bits */
 		if (config->pin_muxes[cfg_idx].pdrv_mux) {
