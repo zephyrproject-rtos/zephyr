@@ -1008,9 +1008,9 @@ NXP
   Old file                  New file(s)
   ========================  ========================================
   ``nxp_mcxw70.dtsi``        ``nxp_mcxw70ac.dtsi``, plus new
-                             ``nxp_mcxw70aa.dtsi``/``nxp_mcxw70ad.dtsi``
+                             ``nxp_mcxw70ad.dtsi``
   ``nxp_mcxw70_ns.dtsi``     ``nxp_mcxw70ac_ns.dtsi``, plus new
-                             ``nxp_mcxw70aa_ns.dtsi``/``nxp_mcxw70ad_ns.dtsi``
+                             ``nxp_mcxw70ad_ns.dtsi``
   ``nxp_mcxw71.dtsi``        ``nxp_mcxw716c.dtsi``, plus new
                              ``nxp_mcxw716a.dtsi``
   ``nxp_mcxw72.dtsi``        ``nxp_mcxw727c.dtsi`` (no rev/package
@@ -1018,7 +1018,7 @@ NXP
                              headers, so they are not represented)
   ========================  ========================================
 
-  The new MCXW70AA/MCXW70AD/MCXW716A parts and their ``_ns`` composers omit the FlexCAN node that
+  The new MCXW70AD/MCXW716A parts and their ``_ns`` composers omit the FlexCAN node that
   MCXW70AC/MCXW716C have, confirmed via HAL COMMON.h: ``CAN_0_BASE``/``CAN0_BASE`` and the CAN
   interrupt vector entry are absent for these order codes. No other peripheral or memory difference
   exists between the parts in each family.

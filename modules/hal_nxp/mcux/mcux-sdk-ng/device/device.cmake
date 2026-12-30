@@ -4,6 +4,11 @@
 
 string(TOUPPER ${CONFIG_SOC} MCUX_DEVICE)
 
+# MCXW70AD shares Zephyr SoC support with MCXW70AC but has its own HAL device folder.
+if(CONFIG_SOC_PART_NUMBER_MCXW70ADMFT)
+  set(MCUX_DEVICE MCXW70AD)
+endif()
+
 # Find the folder in mcux-sdk/devices that matches the device name
 message(STATUS "Looking for device ${MCUX_DEVICE} in ${SdkRootDirPath}/devices/")
 
