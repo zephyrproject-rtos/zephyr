@@ -41,6 +41,11 @@ LOG_MODULE_REGISTER(gpio_pca_series);
 
 #define PCA_REG_INVALID (0xff)
 
+/* Delay before the inputs are read again, see gpio_pca_series_interrupt_dispatch() */
+#define PCA_INT_RETRY_MS     10U
+/* The delay is doubled up to this one while the reads keep failing */
+#define PCA_INT_RETRY_MAX_MS 1000U
+
 /**
  * @brief part number definition.
  */
@@ -212,7 +217,8 @@ struct gpio_pca_series_data {
 	const struct device *self;    /** Self-reference to the driver instance */
 	struct gpio_callback gpio_cb; /** gpio_int ISR callback */
 	sys_slist_t callbacks;        /** port pin callbacks list */
-	struct k_work int_work;       /** worker that fire callbacks */
+	struct k_work_delayable int_work; /** worker that fire callbacks */
+	uint32_t int_retry_ms;            /** delay after the next failed read */
 #endif
 };
 
@@ -1078,8 +1084,9 @@ out:
 
 #ifdef CONFIG_GPIO_PCA_SERIES_INTERRUPT
 /** Forward declaration */
-static inline int gpio_pca_series_interrupt_handler_standard(const struct device *dev,
-							     gpio_port_value_t *input_value);
+static int gpio_pca_series_interrupt_handler_standard(const struct device *dev,
+						      gpio_port_value_t *input_value,
+						      bool *serviced);
 #endif /* CONFIG_GPIO_PCA_SERIES_INTERRUPT */
 
 /**
@@ -1295,7 +1302,7 @@ static int gpio_pca_series_port_read_standard(
 	LOG_DBG("dev %s standard_read", dev->name);
 
 #ifdef CONFIG_GPIO_PCA_SERIES_INTERRUPT
-	ret = gpio_pca_series_interrupt_handler_standard(dev, value);
+	ret = gpio_pca_series_interrupt_handler_standard(dev, value, NULL);
 	ARG_UNUSED(input_data);
 #else
 	k_sem_take(gpio_pca_series_lock(dev), K_FOREVER);
@@ -1710,7 +1717,8 @@ static int gpio_pca_series_manage_callback(const struct device *dev,
 }
 
 static int gpio_pca_series_interrupt_handler_standard(const struct device *dev,
-						      gpio_port_value_t *input_value)
+						      gpio_port_value_t *input_value,
+						      bool *serviced)
 {
 	struct gpio_pca_series_data *data = dev->data;
 	int ret = 0;
@@ -1766,6 +1774,10 @@ static int gpio_pca_series_interrupt_handler_standard(const struct device *dev,
 	gpio_pca_series_reg_cache_mini_get(dev)->input_old = input;
 #endif /* CONFIG_GPIO_PCA_SERIES_CACHE_ALL */
 
+	if (serviced != NULL && input != input_old) {
+		*serviced = true;
+	}
+
 	/** check if any interrupt enabled */
 	if ((!int_rise) && (!int_fall)) {
 		goto out;
@@ -1792,7 +1804,7 @@ out:
 	return ret;
 }
 
-static void gpio_pca_series_interrupt_handler_extended(const struct device *dev)
+static int gpio_pca_series_interrupt_handler_extended(const struct device *dev, bool *serviced)
 {
 	const struct gpio_pca_series_config *cfg = dev->config;
 	struct gpio_pca_series_data *data = dev->data;
@@ -1811,7 +1823,7 @@ static void gpio_pca_series_interrupt_handler_extended(const struct device *dev)
 
 	if ((cfg->part_cfg->flags & check_flags) != check_flags) {
 		LOG_ERR("unsupported device trying to read gpio with extended api");
-		return;
+		return -ENOTSUP;
 	}
 #else
 	ARG_UNUSED(cfg);
@@ -1839,49 +1851,68 @@ out:
 	k_sem_give(gpio_pca_series_lock(dev));
 
 	if ((ret == 0) && (int_status)) {
+		*serviced = true;
 		int_status = sys_le32_to_cpu(int_status);
 		gpio_fire_callbacks(&data->callbacks, dev, int_status);
 	}
+	return ret;
 }
 
 static void gpio_pca_series_interrupt_dispatch(const struct device *dev, bool extended)
 {
 	const struct gpio_pca_series_config *cfg = dev->config;
 	struct gpio_pca_series_data *data = dev->data;
+	bool serviced = false;
+	bool pending = false;
+	uint32_t delay_ms = 0U;
+	int ret;
 
 	/*
 	 * Service segments even before their init has completed. A pending
-	 * interrupt that is not acknowledged keeps the INT line asserted, so the
-	 * extended worker would resubmit itself and starve the init thread. The
+	 * interrupt that is not acknowledged keeps the INT line asserted. The
 	 * I2C bus, the shared lock and the segment data are already available.
 	 */
 	for (size_t i = 0U; i <= cfg->segment_count; i++) {
 		const struct device *window = i == 0U ? dev : cfg->segments[i - 1U];
 
 		if (extended) {
-			gpio_pca_series_interrupt_handler_extended(window);
+			ret = gpio_pca_series_interrupt_handler_extended(window, &serviced);
 		} else {
-			gpio_pca_series_interrupt_handler_standard(window, NULL);
+			ret = gpio_pca_series_interrupt_handler_standard(window, NULL, &serviced);
+		}
+		if (ret != 0) {
+			pending = true;
 		}
 	}
 
-	if (extended && cfg->gpio_int.port != NULL) {
-		int ret = gpio_pin_get_dt(&cfg->gpio_int);
+	ret = gpio_pin_get_dt(&cfg->gpio_int);
+	if (ret < 0) {
+		LOG_ERR("interrupt pin read failed: %d", ret);
+	}
 
-		if (ret < 0) {
-			LOG_ERR("interrupt pin read failed: %d", ret);
-		} else if (ret == 1) {
-			k_work_submit(&data->int_work);
-		} else {
-			/* ret == 0: interrupt line deasserted */
+	/*
+	 * There is no other edge while the INT line stays asserted, so read again.
+	 * Wait before that if this read failed or found nothing: the bus may not
+	 * recover, or another device may hold a shared line. An edge ends the wait.
+	 */
+	if (pending) {
+		delay_ms = data->int_retry_ms;
+		data->int_retry_ms = MIN(2U * delay_ms, PCA_INT_RETRY_MAX_MS);
+	} else {
+		data->int_retry_ms = PCA_INT_RETRY_MS;
+		if (!serviced) {
+			delay_ms = PCA_INT_RETRY_MS;
 		}
+	}
+	if (pending || ret != 0) {
+		k_work_schedule(&data->int_work, K_MSEC(delay_ms));
 	}
 }
 
 static void gpio_pca_series_interrupt_worker_standard(struct k_work *work)
 {
-	struct gpio_pca_series_data *data =
-		CONTAINER_OF(work, struct gpio_pca_series_data, int_work);
+	struct gpio_pca_series_data *data = CONTAINER_OF(k_work_delayable_from_work(work),
+							 struct gpio_pca_series_data, int_work);
 	const struct device *dev = data->self;
 
 	gpio_pca_series_interrupt_dispatch(dev, false);
@@ -1889,8 +1920,8 @@ static void gpio_pca_series_interrupt_worker_standard(struct k_work *work)
 
 static void gpio_pca_series_interrupt_worker_extended(struct k_work *work)
 {
-	struct gpio_pca_series_data *data =
-		CONTAINER_OF(work, struct gpio_pca_series_data, int_work);
+	struct gpio_pca_series_data *data = CONTAINER_OF(k_work_delayable_from_work(work),
+							 struct gpio_pca_series_data, int_work);
 	const struct device *dev = data->self;
 
 	gpio_pca_series_interrupt_dispatch(dev, true);
@@ -1907,7 +1938,7 @@ static void gpio_pca_series_gpio_int_handler(const struct device *dev,
 	struct gpio_pca_series_data *data =
 		CONTAINER_OF(gpio_cb, struct gpio_pca_series_data, gpio_cb);
 
-	k_work_submit(&data->int_work);
+	k_work_reschedule(&data->int_work, K_NO_WAIT);
 }
 
 #endif /* CONFIG_GPIO_PCA_SERIES_INTERRUPT */
@@ -2067,14 +2098,15 @@ static int gpio_pca_series_init(const struct device *dev)
 	}
 	/** save dev pointer */
 	data->self = dev;
+	data->int_retry_ms = PCA_INT_RETRY_MS;
 
 	/** check the flags and init work obj */
 	const uint8_t check_flags = (PCA_HAS_LATCH | PCA_HAS_INT_MASK | PCA_HAS_INT_EXTEND);
 
 	if ((cfg->part_cfg->flags & check_flags) == check_flags) {
-		k_work_init(&data->int_work, gpio_pca_series_interrupt_worker_extended);
+		k_work_init_delayable(&data->int_work, gpio_pca_series_interrupt_worker_extended);
 	} else {
-		k_work_init(&data->int_work, gpio_pca_series_interrupt_worker_standard);
+		k_work_init_delayable(&data->int_work, gpio_pca_series_interrupt_worker_standard);
 	}
 
 	/** Interrupt pin connected, enable interrupt */
@@ -2099,6 +2131,14 @@ static int gpio_pca_series_init(const struct device *dev)
 				   BIT(cfg->gpio_int.pin));
 
 		ret = gpio_add_callback(cfg->gpio_int.port, &data->gpio_cb);
+		if (ret) {
+			goto out;
+		}
+
+		/* There is no edge if INT is already asserted */
+		if (gpio_pin_get_dt(&cfg->gpio_int) != 0) {
+			k_work_schedule(&data->int_work, K_NO_WAIT);
+		}
 	} else {
 		LOG_WRN("pca interrupt enabled w/o int-gpios configured in dts");
 	}
