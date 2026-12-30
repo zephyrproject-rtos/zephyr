@@ -78,8 +78,13 @@ static uint32_t lptim_clock_freq = CONFIG_STM32_LPTIM_CLOCK;
 /* The prescaler given by the DTS and to apply to the lptim_clock_freq */
 static uint32_t lptim_clock_presc = DT_PROP(LPTIM_SYSTIMER_NODE, st_prescaler);
 
-/* Minimum nb of clock cycles to have to set autoreload register correctly */
-#define LPTIM_GUARD_VALUE 2
+/* Minimum nb of clock cycles to have to set autoreload register correctly.
+ * With 2 cycles the ARR write can land between the match of the old value
+ * and the interrupt, which then reads the new ARR and announces too many
+ * ticks (a sleep returns early). One more cycle covers CNT moving between
+ * the guard check and the ARR write.
+ */
+#define LPTIM_GUARD_VALUE 4
 
 /* A 32bit value cannot exceed 0xFFFFFFFF/LPTIM_TIMEBASE counting cycles.
  * This is for example about of 65000 x 2000ms when clocked by LSI
