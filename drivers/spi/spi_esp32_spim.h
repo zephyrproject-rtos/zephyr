@@ -85,6 +85,7 @@ struct spi_esp32_data {
 	size_t tx_prefill_len;
 	/* Chunk on the wire, completed by spi_esp32_transfer_finish() */
 	bool chunk_active;
+	bool chunk_dma;
 	bool chunk_packed;
 	uint8_t *chunk_tx_temp;
 	uint8_t *chunk_rx_temp;
