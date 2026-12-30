@@ -256,7 +256,7 @@ default for the Twister ``--gcov-tool`` argument default:
 +-----------+-----------------------+
 | host      | ``gcov``              |
 +-----------+-----------------------+
-| llvm      | ``llvm-cov gcov``     |
+| host/llvm | ``llvm-cov gcov``     |
 +-----------+-----------------------+
 | zephyr    | ``gcov``              |
 +-----------+-----------------------+
