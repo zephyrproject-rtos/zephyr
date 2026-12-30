@@ -32,6 +32,9 @@ LOG_MODULE_REGISTER(video_ov5647, CONFIG_VIDEO_LOG_LEVEL);
  * ISP crops back off using the offsets at 0x3810..0x3813 left at their power-on values.
  */
 #define OV5647_WINDOW_MARGIN		8
+/* Power-on ISP offsets at 0x3810..0x3813. They count output pixels, so they grow with the scale */
+#define OV5647_ISP_X_OFFSET		4
+#define OV5647_ISP_Y_OFFSET		2
 
 /* Line length, kept at its power-on value whatever the output size is */
 #define OV5647_HTS			2700
@@ -85,6 +88,9 @@ LOG_MODULE_REGISTER(video_ov5647, CONFIG_VIDEO_LOG_LEVEL);
 #define OV5647_TIMING_Y_OUTPUT_SIZE	OV5647_REG16(0x380a)
 #define OV5647_TIMING_HTS_REG		OV5647_REG16(0x380c)
 #define OV5647_TIMING_VTS_REG		OV5647_REG16(0x380e)
+#define OV5647_TIMING_X_INC		OV5647_REG8(0x3814)
+#define OV5647_TIMING_Y_INC		OV5647_REG8(0x3815)
+#define OV5647_TC_BINNING		BIT(0)
 #define OV5647_TIMING_TC_REG20		OV5647_REG8(0x3820)
 #define OV5647_TC_REG20_VFLIP		(BIT(2) | BIT(1))
 #define OV5647_TIMING_TC_REG21		OV5647_REG8(0x3821)
@@ -138,6 +144,53 @@ static const struct video_reg ov5647_init_regs[] = {
 	{OV5647_TIMING_HTS_REG, OV5647_HTS},
 };
 
+/*
+ * Mostly not in the datasheet. The undocumented values are those of the 1920x1080 and 800x640 modes
+ * in Espressif's esp_cam_sensor (Apache-2.0). Without them, images have vertical stripes, and wrong
+ * colors when binned. They only work as a set.
+ */
+static const struct video_reg ov5647_analog_regs[] = {
+	{OV5647_REG8(0x3600), 0x37},
+	{OV5647_REG8(0x3620), 0x64},
+	{OV5647_REG8(0x3621), 0xe0},
+	{OV5647_REG8(0x3630), 0x2e},
+	{OV5647_REG8(0x3632), 0xe2},
+	{OV5647_REG8(0x3633), 0x23},
+	{OV5647_REG8(0x3634), 0x44},
+	{OV5647_REG8(0x3636), 0x06},
+	{OV5647_REG8(0x3703), 0x5a},
+	{OV5647_REG8(0x3704), 0xa0},
+	{OV5647_REG8(0x3705), 0x1a},
+	{OV5647_REG8(0x3708), 0x64},
+	{OV5647_REG8(0x370b), 0x60},
+	{OV5647_REG8(0x370c), 0x03},
+	{OV5647_REG8(0x3715), 0x78},
+	{OV5647_REG8(0x3717), 0x01},
+	{OV5647_REG8(0x3731), 0x02},
+	{OV5647_REG8(0x3f01), 0x0a},
+	{OV5647_REG8(0x3f05), 0x02},
+	{OV5647_REG8(0x3f06), 0x10},
+	/* Highest gain of the automatic exposure: 15.5x instead of 7.75x */
+	{OV5647_REG16(0x3a18), 0x00f8},
+	/* Black level */
+	{OV5647_REG8(0x4000), 0x09},
+	{OV5647_REG8(0x4001), 0x02},
+	{OV5647_REG8(0x4004), 0x02},
+	{OV5647_REG8(0x5a00), 0x08},
+};
+
+static const struct video_reg ov5647_analog_full_regs[] = {
+	{OV5647_REG8(0x3612), 0x5b},
+	{OV5647_REG8(0x3618), 0x04},
+	{OV5647_REG8(0x3709), 0x12},
+};
+
+static const struct video_reg ov5647_analog_binned_regs[] = {
+	{OV5647_REG8(0x3612), 0x59},
+	{OV5647_REG8(0x3618), 0x00},
+	{OV5647_REG8(0x3709), 0x52},
+};
+
 enum ov5647_fmt_id {
 	OV5647_FMT_SBGGR8,
 	OV5647_FMT_SBGGR10P,
@@ -146,13 +199,13 @@ enum ov5647_fmt_id {
 static const struct video_format_cap ov5647_fmts[] = {
 	[OV5647_FMT_SBGGR8] = {
 		.pixelformat = VIDEO_PIX_FMT_SBGGR8,
-		.width_min = 4, .width_max = OV5647_FULL_WIDTH, .width_step = 4,
-		.height_min = 4, .height_max = OV5647_FULL_HEIGHT, .height_step = 4,
+		.width_min = 16, .width_max = OV5647_FULL_WIDTH, .width_step = 4,
+		.height_min = 16, .height_max = OV5647_FULL_HEIGHT, .height_step = 4,
 	},
 	[OV5647_FMT_SBGGR10P] = {
 		.pixelformat = VIDEO_PIX_FMT_SBGGR10P,
-		.width_min = 4, .width_max = OV5647_FULL_WIDTH, .width_step = 4,
-		.height_min = 4, .height_max = OV5647_FULL_HEIGHT, .height_step = 4,
+		.width_min = 16, .width_max = OV5647_FULL_WIDTH, .width_step = 4,
+		.height_min = 16, .height_max = OV5647_FULL_HEIGHT, .height_step = 4,
 	},
 	{0},
 };
@@ -176,16 +229,57 @@ static uint32_t ov5647_frmrate_to_vts(const struct device *dev, uint32_t pixelfo
 static int ov5647_set_window(const struct device *dev, uint32_t width, uint32_t height)
 {
 	const struct ov5647_config *cfg = dev->config;
-	uint32_t x_start = OV5647_X_ADDR_START + (OV5647_FULL_WIDTH - width) / 2;
-	uint32_t y_start = OV5647_Y_ADDR_START + (OV5647_FULL_HEIGHT - height) / 2;
+	uint32_t scale = 1;
+	/* Odd and even pixel increments, which add up to twice the scale */
+	uint32_t inc = 0x11;
+
+	/* Bin and skip pixels when the window fits, to keep the field of view */
+	if (width * 4 <= OV5647_FULL_WIDTH && height * 4 <= OV5647_FULL_HEIGHT) {
+		scale = 4;
+		inc = 0x35;
+	} else if (width * 2 <= OV5647_FULL_WIDTH && height * 2 <= OV5647_FULL_HEIGHT) {
+		scale = 2;
+		inc = 0x31;
+	}
+
+	uint32_t binning = scale > 1 ? OV5647_TC_BINNING : 0;
+	/* Too small a margin leaves the last output columns without image data */
+	uint32_t x_margin = 2 * OV5647_ISP_X_OFFSET * scale;
+	uint32_t y_margin = MAX(OV5647_WINDOW_MARGIN, 2 * OV5647_ISP_Y_OFFSET * scale);
+	uint32_t x_start = OV5647_X_ADDR_START + (OV5647_FULL_WIDTH - width * scale) / 2 -
+			   OV5647_ISP_X_OFFSET * (scale - 1);
+	uint32_t y_start = OV5647_Y_ADDR_START + (OV5647_FULL_HEIGHT - height * scale) / 2 -
+			   OV5647_ISP_Y_OFFSET * (scale - 1);
 	const struct video_reg regs[] = {
 		{OV5647_TIMING_X_ADDR_START, x_start},
 		{OV5647_TIMING_Y_ADDR_START, y_start},
-		{OV5647_TIMING_X_ADDR_END, x_start + width + OV5647_WINDOW_MARGIN - 1},
-		{OV5647_TIMING_Y_ADDR_END, y_start + height + OV5647_WINDOW_MARGIN - 1},
+		{OV5647_TIMING_X_ADDR_END, x_start + width * scale + x_margin - 1},
+		{OV5647_TIMING_Y_ADDR_END, y_start + height * scale + y_margin - 1},
 		{OV5647_TIMING_X_OUTPUT_SIZE, width},
 		{OV5647_TIMING_Y_OUTPUT_SIZE, height},
+		{OV5647_TIMING_X_INC, inc},
+		{OV5647_TIMING_Y_INC, inc},
 	};
+	int ret;
+
+	BUILD_ASSERT(ARRAY_SIZE(ov5647_analog_full_regs) == ARRAY_SIZE(ov5647_analog_binned_regs));
+	ret = video_write_cci_multiregs(&cfg->i2c,
+					scale > 1 ? ov5647_analog_binned_regs
+						  : ov5647_analog_full_regs,
+					ARRAY_SIZE(ov5647_analog_full_regs));
+	if (ret < 0) {
+		return ret;
+	}
+
+	ret = video_modify_cci_reg(&cfg->i2c, OV5647_TIMING_TC_REG20, OV5647_TC_BINNING, binning);
+	if (ret < 0) {
+		return ret;
+	}
+
+	ret = video_modify_cci_reg(&cfg->i2c, OV5647_TIMING_TC_REG21, OV5647_TC_BINNING, binning);
+	if (ret < 0) {
+		return ret;
+	}
 
 	return video_write_cci_multiregs(&cfg->i2c, regs, ARRAY_SIZE(regs));
 }
@@ -562,6 +656,12 @@ static int ov5647_init(const struct device *dev)
 
 	ret = video_write_cci_multiregs(&cfg->i2c, ov5647_init_regs,
 					ARRAY_SIZE(ov5647_init_regs));
+	if (ret < 0) {
+		return ret;
+	}
+
+	ret = video_write_cci_multiregs(&cfg->i2c, ov5647_analog_regs,
+					ARRAY_SIZE(ov5647_analog_regs));
 	if (ret < 0) {
 		return ret;
 	}
