@@ -86,7 +86,8 @@ tests:
       - kernel
     timeout: 600
     toolchain_exclude:
-      - llvm
+      - host/llvm
+      - zephyr/llvm
       - oneApi
   kernel.fpu_sharing.generic.x86.sse:
     extra_args: CONF_FILE=prj_x86.conf
