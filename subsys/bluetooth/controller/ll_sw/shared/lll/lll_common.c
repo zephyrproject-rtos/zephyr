@@ -270,9 +270,14 @@ void lll_scan_prepare_connect_req(struct lll_scan *lll, struct pdu_adv *pdu_tx,
 	} else {
 		uint32_t win_offset_us = conn_win_offset_us;
 
-		while ((win_offset_us & ((uint32_t)1 << 31)) ||
-		       (win_offset_us < conn_offset_us)) {
-			win_offset_us += conn_interval_us;
+		/* The offset can be as far in the past as one interval of
+		 * another central connection. Add the connection intervals
+		 * needed in one step: one at a time can take longer than the
+		 * time left before the CONNECT_IND.
+		 */
+		if (((win_offset_us & BIT(31)) != 0U) || (win_offset_us < conn_offset_us)) {
+			win_offset_us += DIV_ROUND_UP(conn_offset_us - win_offset_us,
+						      conn_interval_us) * conn_interval_us;
 		}
 
 		*conn_space_us = win_offset_us;
