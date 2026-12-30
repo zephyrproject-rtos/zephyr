@@ -1451,7 +1451,7 @@ static int gatt_store_ccc(uint8_t id, const bt_addr_le_t *addr)
 #endif /* CONFIG_BT_SETTINGS */
 
 
-#if defined(CONFIG_BT_SETTINGS) && defined(CONFIG_BT_SMP)
+#if defined(CONFIG_BT_SMP)
 /** Struct used to store both the id and the random address of a device when replacing
  * random addresses in the ccc attribute's cfg array with the device's id address after
  * pairing complete.
@@ -1495,10 +1495,13 @@ static void bt_gatt_identity_resolved(struct bt_conn *conn, const bt_addr_le_t *
 	};
 	bool is_bonded = gatt_conn_bonded(conn);
 
+	/* Also without CONFIG_BT_SETTINGS, so that the configurations are found
+	 * for the peer later
+	 */
 	bt_gatt_foreach_attr(0x0001, 0xffff, convert_to_id_on_match, &user_data);
 
 	/* Store the ccc */
-	if (is_bonded) {
+	if (IS_ENABLED(CONFIG_BT_SETTINGS) && is_bonded) {
 		gatt_store_ccc(conn->id, gatt_conn_dst(conn));
 	}
 
@@ -1507,7 +1510,7 @@ static void bt_gatt_identity_resolved(struct bt_conn *conn, const bt_addr_le_t *
 
 	if (cfg) {
 		bt_addr_le_copy(&cfg->peer, id_addr);
-		if (is_bonded) {
+		if (IS_ENABLED(CONFIG_BT_SETTINGS) && is_bonded) {
 			bt_gatt_store_cf(conn->id, gatt_conn_dst(conn));
 		}
 	}
@@ -1538,13 +1541,15 @@ static void bt_gatt_identity_resolved(struct bt_conn *conn, const bt_addr_le_t *
 				bt_addr_le_copy(&sc->peer, id_addr);
 			}
 
-			if (is_bonded) {
+			if (IS_ENABLED(CONFIG_BT_SETTINGS) && is_bonded) {
 				sc_store(sc);
 			}
 		}
 	}
 }
+#endif /* CONFIG_BT_SMP */
 
+#if defined(CONFIG_BT_SETTINGS) && defined(CONFIG_BT_SMP)
 static void bt_gatt_pairing_complete(struct bt_conn *conn, bool bonded)
 {
 	/* Pairings over BR/EDR are reported too. Without the ATT bearer GATT
@@ -1936,7 +1941,7 @@ static void gatt_store_ccc_cf(uint8_t id, const bt_addr_le_t *peer_addr)
 	}
 }
 
-#if defined(CONFIG_BT_SETTINGS) && defined(CONFIG_BT_SMP)
+#if defined(CONFIG_BT_SMP)
 BT_CONN_CB_DEFINE(gatt_conn_cb) = {
 	/* Also update the address of CCC or CF writes that happened before the
 	 * identity resolution. Note that to increase security in the future, we
@@ -1945,7 +1950,7 @@ BT_CONN_CB_DEFINE(gatt_conn_cb) = {
 	 */
 	.identity_resolved = bt_gatt_identity_resolved,
 };
-#endif /* CONFIG_BT_SETTINGS && CONFIG_BT_SMP */
+#endif /* CONFIG_BT_SMP */
 
 static void bt_gatt_service_init(void)
 {
