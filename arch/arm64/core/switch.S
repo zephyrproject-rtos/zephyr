@@ -37,20 +37,23 @@ SECTION_FUNC(TEXT, z_arm64_context_switch)
 	mrs	x4, sp_el0
 #endif
 
-	stp	x19, x20, [x1, #_thread_offset_to_callee_saved_x19_x20]
-	stp	x21, x22, [x1, #_thread_offset_to_callee_saved_x21_x22]
-	stp	x23, x24, [x1, #_thread_offset_to_callee_saved_x23_x24]
-	stp	x25, x26, [x1, #_thread_offset_to_callee_saved_x25_x26]
-	stp	x27, x28, [x1, #_thread_offset_to_callee_saved_x27_x28]
+	/* the thread object may hold callee_saved beyond a load/store pair offset */
+	add	x3, x1, #___thread_t_callee_saved_OFFSET
+	stp	x19, x20, [x3, #___callee_saved_t_x19_x20_OFFSET]
+	stp	x21, x22, [x3, #___callee_saved_t_x21_x22_OFFSET]
+	stp	x23, x24, [x3, #___callee_saved_t_x23_x24_OFFSET]
+	stp	x25, x26, [x3, #___callee_saved_t_x25_x26_OFFSET]
+	stp	x27, x28, [x3, #___callee_saved_t_x27_x28_OFFSET]
 #ifndef CONFIG_ARM64_SAFE_EXCEPTION_STACK
-	stp	x29, x4,  [x1, #_thread_offset_to_callee_saved_x29_sp_el0]
+	stp	x29, x4,  [x3, #___callee_saved_t_x29_sp_el0_OFFSET]
 #else
-	str	x29,      [x1, #_thread_offset_to_callee_saved_x29_sp_el0]
+	str	x29,      [x3, #___callee_saved_t_x29_sp_el0_OFFSET]
 #endif
 
 	/* Save the current SP_ELx and return address */
 	mov	x4, sp
-	stp	x4, lr, [x1, #_thread_offset_to_callee_saved_sp_elx_lr]
+	add	x5, x1, #_thread_offset_to_callee_saved_sp_elx_lr
+	stp	x4, lr, [x5]
 
 	/* save current thread's exception depth */
 	mrs	x4, tpidrro_el0
@@ -86,6 +89,25 @@ SECTION_FUNC(TEXT, z_arm64_context_switch)
 	ldp	x0, x1, [sp], #16
 #endif
 
+#if defined(CONFIG_USERSPACE) || defined(CONFIG_ARM64_STACK_PROTECTION)
+	/*
+	 * Switch page tables before touching the incoming thread's stack: a
+	 * domain may map a stack page at a frame of its own (a fork child's
+	 * copy of its parent's), so nothing is stored through the outgoing
+	 * tables to be loaded back through the incoming ones. The outgoing
+	 * thread's callee-saved registers are saved already: three of them
+	 * carry what the call clobbers. The call runs on the outgoing
+	 * thread's stack, so it comes before old->switch_handle is updated.
+	 */
+	mov	x19, lr
+	mov	x20, x0
+	mov	x21, x1
+	bl	z_arm64_swap_mem_domains
+	mov	x0, x20
+	mov	x1, x21
+	mov	lr, x19
+#endif
+
 #ifdef CONFIG_SMP
 	/* Write barrier: ensure all preceding writes are executed
 	* before writing the switch handle
@@ -109,22 +131,25 @@ SECTION_FUNC(TEXT, z_arm64_context_switch)
 	msr	tpidr_el0, x2
 #endif
 
-	ldp	x19, x20, [x0, #_thread_offset_to_callee_saved_x19_x20]
-	ldp	x21, x22, [x0, #_thread_offset_to_callee_saved_x21_x22]
-	ldp	x23, x24, [x0, #_thread_offset_to_callee_saved_x23_x24]
-	ldp	x25, x26, [x0, #_thread_offset_to_callee_saved_x25_x26]
-	ldp	x27, x28, [x0, #_thread_offset_to_callee_saved_x27_x28]
+	/* the thread object may hold callee_saved beyond a load/store pair offset */
+	add	x3, x0, #___thread_t_callee_saved_OFFSET
+	ldp	x19, x20, [x3, #___callee_saved_t_x19_x20_OFFSET]
+	ldp	x21, x22, [x3, #___callee_saved_t_x21_x22_OFFSET]
+	ldp	x23, x24, [x3, #___callee_saved_t_x23_x24_OFFSET]
+	ldp	x25, x26, [x3, #___callee_saved_t_x25_x26_OFFSET]
+	ldp	x27, x28, [x3, #___callee_saved_t_x27_x28_OFFSET]
 #ifndef CONFIG_ARM64_SAFE_EXCEPTION_STACK
-	ldp	x29, x4,  [x0, #_thread_offset_to_callee_saved_x29_sp_el0]
+	ldp	x29, x4,  [x3, #___callee_saved_t_x29_sp_el0_OFFSET]
 
 	/* Restore SP_EL0 */
 	msr	sp_el0, x4
 #else
-	ldr	x29,      [x0, #_thread_offset_to_callee_saved_x29_sp_el0]
+	ldr	x29,      [x3, #___callee_saved_t_x29_sp_el0_OFFSET]
 #endif
 
 	/* Restore SP_EL1 and return address */
-	ldp	x4, lr, [x0, #_thread_offset_to_callee_saved_sp_elx_lr]
+	add	x5, x0, #_thread_offset_to_callee_saved_sp_elx_lr
+	ldp	x4, lr, [x5]
 	mov	sp, x4
 
 #if defined(CONFIG_ARM64_SAFE_EXCEPTION_STACK)
@@ -134,11 +159,6 @@ SECTION_FUNC(TEXT, z_arm64_context_switch)
 	str	x2, [x4, #_cpu_offset_to_current_stack_limit]
 #endif
 
-#if defined(CONFIG_USERSPACE) || defined(CONFIG_ARM64_STACK_PROTECTION)
-	str     lr, [sp, #-16]!
-	bl      z_arm64_swap_mem_domains
-	ldr     lr, [sp], #16
-#endif
 
 #ifdef CONFIG_INSTRUMENT_THREAD_SWITCHING
 	str	lr, [sp, #-16]!

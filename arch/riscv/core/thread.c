@@ -149,6 +149,9 @@ void arch_new_thread(struct k_thread *thread, k_thread_stack_t *stack,
 
 #ifdef CONFIG_RISCV_MMU
 	thread->arch.satp = z_riscv_kernel_satp();
+#ifdef CONFIG_PROCESS_VM
+	thread->arch.ksatp = thread->arch.satp;
+#endif /* CONFIG_PROCESS_VM */
 #endif
 
 #ifdef CONFIG_RISCV_MMU_STACK_GUARD
@@ -168,31 +171,13 @@ void arch_new_thread(struct k_thread *thread, k_thread_stack_t *stack,
  * The conversion is one way, and threads which transition to user mode do
  * not transition back later, unless they are doing system calls.
  */
-FUNC_NORETURN void arch_user_mode_enter(k_thread_entry_t user_entry,
-					void *p1, void *p2, void *p3)
+/* the mode switch shared by the first entry and a restart */
+static FUNC_NORETURN void riscv_user_mode_enter(k_thread_entry_t user_entry, void *p1,
+						void *p2, void *p3,
+						unsigned long top_of_priv_stack)
 {
-	unsigned long top_of_user_stack, top_of_priv_stack;
+	unsigned long top_of_user_stack;
 	unsigned long status;
-
-	/* Set up privileged stack */
-#ifdef CONFIG_GEN_PRIV_STACKS
-	_current->arch.priv_stack_start =
-			(unsigned long)z_priv_stack_find(_current->stack_obj);
-	/* remove the stack guard from the main stack */
-	_current->stack_info.start -= K_THREAD_STACK_RESERVED;
-	_current->stack_info.size += K_THREAD_STACK_RESERVED;
-#else
-	_current->arch.priv_stack_start = (unsigned long)_current->stack_obj;
-#endif /* CONFIG_GEN_PRIV_STACKS */
-	top_of_priv_stack = Z_STACK_PTR_ALIGN(_current->arch.priv_stack_start +
-					      K_KERNEL_STACK_RESERVED +
-					      CONFIG_PRIVILEGED_STACK_SIZE);
-
-#ifdef CONFIG_INIT_STACKS
-	/* Initialize the privileged stack, leaving its guard area untouched */
-	(void)memset((void *)(_current->arch.priv_stack_start + K_KERNEL_STACK_RESERVED), 0xaa,
-		     top_of_priv_stack - _current->arch.priv_stack_start - K_KERNEL_STACK_RESERVED);
-#endif /* CONFIG_INIT_STACKS */
 
 	top_of_user_stack = Z_STACK_PTR_ALIGN(
 				_current->stack_info.start +
@@ -250,7 +235,10 @@ FUNC_NORETURN void arch_user_mode_enter(k_thread_entry_t user_entry,
 	 * is not created with K_USER, so thread_add skips the stack mapping.
 	 * This call is idempotent for threads already mapped via thread_add.
 	 */
-	z_riscv_mmu_map_user_stack(_current);
+	if (z_riscv_mmu_map_user_stack(_current) != 0) {
+		/* no page table left for the stack: user mode is unreachable */
+		k_thread_abort(_current);
+	}
 
 	/*
 	 * Switch to domain SATP and SRET into user mode via the helper
@@ -282,6 +270,44 @@ FUNC_NORETURN void arch_user_mode_enter(k_thread_entry_t user_entry,
 #endif /* CONFIG_RISCV_MMU */
 
 	CODE_UNREACHABLE;
+}
+
+FUNC_NORETURN void arch_user_mode_enter(k_thread_entry_t user_entry,
+					void *p1, void *p2, void *p3)
+{
+	unsigned long top_of_priv_stack;
+
+	/* Set up privileged stack */
+#ifdef CONFIG_GEN_PRIV_STACKS
+	_current->arch.priv_stack_start =
+			(unsigned long)z_priv_stack_find(_current->stack_obj);
+	/* remove the stack guard from the main stack */
+	_current->stack_info.start -= K_THREAD_STACK_RESERVED;
+	_current->stack_info.size += K_THREAD_STACK_RESERVED;
+#else
+	_current->arch.priv_stack_start = (unsigned long)_current->stack_obj;
+#endif /* CONFIG_GEN_PRIV_STACKS */
+	top_of_priv_stack = Z_STACK_PTR_ALIGN(_current->arch.priv_stack_start +
+					      K_KERNEL_STACK_RESERVED +
+					      CONFIG_PRIVILEGED_STACK_SIZE);
+
+#ifdef CONFIG_INIT_STACKS
+	/* Initialize the privileged stack, leaving its guard area untouched */
+	(void)memset((void *)(_current->arch.priv_stack_start + K_KERNEL_STACK_RESERVED), 0xaa,
+		     top_of_priv_stack - _current->arch.priv_stack_start - K_KERNEL_STACK_RESERVED);
+#endif /* CONFIG_INIT_STACKS */
+
+	riscv_user_mode_enter(user_entry, p1, p2, p3, top_of_priv_stack);
+}
+
+FUNC_NORETURN void arch_user_mode_restart(k_thread_entry_t user_entry, void *p1, void *p2, void *p3)
+{
+	/* a user thread in a system call: the privileged stack was set up on the first entry */
+	unsigned long top_of_priv_stack = Z_STACK_PTR_ALIGN(_current->arch.priv_stack_start +
+							    K_KERNEL_STACK_RESERVED +
+							    CONFIG_PRIVILEGED_STACK_SIZE);
+
+	riscv_user_mode_enter(user_entry, p1, p2, p3, top_of_priv_stack);
 }
 
 int arch_thread_priv_stack_space_get(const struct k_thread *thread, size_t *stack_size,
@@ -398,3 +424,49 @@ int arch_coprocessors_disable(struct k_thread *thread)
 	return -ENOTSUP;
 #endif
 }
+
+#ifdef CONFIG_PROCESS_VM
+/*
+ * A forked child resumes through the exception exit path on a copy of the
+ * parent's syscall frame, staged where a live user trap would build it: at
+ * the top of the child's privilege stack.  The parent's callee-saved
+ * registers, banked at syscall entry, seed the child's; a0 reads 0, the
+ * child's fork() return.
+ */
+void *arch_fork_frame_init(struct k_thread *child, void *parent_ssf)
+{
+	const struct arch_esf *pesf = parent_ssf;
+	struct arch_esf *esf;
+	unsigned long top;
+
+	child->arch.priv_stack_start = (unsigned long)child->stack_obj;
+	top = Z_STACK_PTR_ALIGN(child->arch.priv_stack_start + K_KERNEL_STACK_RESERVED +
+				CONFIG_PRIVILEGED_STACK_SIZE);
+	esf = Z_STACK_PTR_TO_FRAME(struct arch_esf, top);
+
+	*esf = *pesf;
+	esf->a0 = 0;
+	(void)memcpy(child->arch.fork_s, _current->arch.fork_s, sizeof(child->arch.fork_s));
+
+	return esf;
+}
+
+uintptr_t arch_syscall_frame_sp(const void *ssf)
+{
+	return ((const struct arch_esf *)ssf)->sp;
+}
+
+FUNC_NORETURN void arch_fork_resume(void *frame)
+{
+	extern FUNC_NORETURN void z_riscv_fork_resume(struct arch_esf *esf,
+						       const unsigned long *s);
+#ifdef CONFIG_INIT_STACKS
+	uintptr_t bottom = _current->arch.priv_stack_start + K_KERNEL_STACK_RESERVED;
+
+	/* the privilege stack below the staged frame, as arch_user_mode_enter() would */
+	(void)memset((void *)bottom, 0xaa, (uintptr_t)frame - bottom);
+#endif /* CONFIG_INIT_STACKS */
+
+	z_riscv_fork_resume(frame, _current->arch.fork_s);
+}
+#endif /* CONFIG_PROCESS_VM */
