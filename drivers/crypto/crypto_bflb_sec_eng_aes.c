@@ -30,8 +30,8 @@ LOG_MODULE_REGISTER(crypto_bflb_aes, CONFIG_CRYPTO_LOG_LEVEL);
 
 /* AES key size values (for MODE field) */
 #define BFLB_AES_KEY_128 0
-#define BFLB_AES_KEY_192 1
-#define BFLB_AES_KEY_256 2
+#define BFLB_AES_KEY_192 2
+#define BFLB_AES_KEY_256 1
 
 /*
  * HAL register offsets are relative to SEC_ENG_BASE. The DT node provides a
