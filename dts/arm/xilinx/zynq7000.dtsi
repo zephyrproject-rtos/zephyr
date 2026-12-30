@@ -217,6 +217,72 @@
 			status = "disabled";
 		};
 
+		ttc0: timer@f8001000 {
+			compatible = "xlnx,ttc";
+			reg = <0xf8001000 0x1000>;
+			timer-width = <16>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+
+			ttc0_timer0: counter@0 {
+				compatible = "xlnx,ttc-counter";
+				reg = <0>;
+				interrupts = <GIC_SPI 10 IRQ_TYPE_LEVEL
+					      IRQ_DEFAULT_PRIORITY>;
+				status = "disabled";
+			};
+
+			ttc0_timer1: counter@1 {
+				compatible = "xlnx,ttc-counter";
+				reg = <1>;
+				interrupts = <GIC_SPI 11 IRQ_TYPE_LEVEL
+					      IRQ_DEFAULT_PRIORITY>;
+				status = "disabled";
+			};
+
+			ttc0_timer2: counter@2 {
+				compatible = "xlnx,ttc-counter";
+				reg = <2>;
+				interrupts = <GIC_SPI 12 IRQ_TYPE_LEVEL
+					      IRQ_DEFAULT_PRIORITY>;
+				status = "disabled";
+			};
+		};
+
+		ttc1: timer@f8002000 {
+			compatible = "xlnx,ttc";
+			reg = <0xf8002000 0x1000>;
+			timer-width = <16>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+
+			ttc1_timer0: counter@0 {
+				compatible = "xlnx,ttc-counter";
+				reg = <0>;
+				interrupts = <GIC_SPI 37 IRQ_TYPE_LEVEL
+					      IRQ_DEFAULT_PRIORITY>;
+				status = "disabled";
+			};
+
+			ttc1_timer1: counter@1 {
+				compatible = "xlnx,ttc-counter";
+				reg = <1>;
+				interrupts = <GIC_SPI 38 IRQ_TYPE_LEVEL
+					      IRQ_DEFAULT_PRIORITY>;
+				status = "disabled";
+			};
+
+			ttc1_timer2: counter@2 {
+				compatible = "xlnx,ttc-counter";
+				reg = <2>;
+				interrupts = <GIC_SPI 39 IRQ_TYPE_LEVEL
+					      IRQ_DEFAULT_PRIORITY>;
+				status = "disabled";
+			};
+		};
+
 		arch_timer: timer@f8f00200 {
 			compatible = "arm,armv8-timer";
 			reg = <0xf8f00200 0x1c>;
