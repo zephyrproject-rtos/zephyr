@@ -24,23 +24,31 @@ tests:
       - lp_mspm0g3507
       - lp_mspm0g3519
       - lp_mspm0l2228
+      - lp_mspm33c321a
     integration_platforms:
       - lp_mspm0g3519
       - lp_mspm0l2228
+      - lp_mspm33c321a
     extra_args:
       - platform:lp_mspm0:EXTRA_CONF_FILE=boards/lp_mspm0.conf
       - platform:lp_mspm0:EXTRA_DTC_OVERLAY_FILE=boards/lp_mspm0.overlay;boards/lp_mspm0_policy0.overlay
+      - platform:lp_mspm33:EXTRA_CONF_FILE=boards/lp_mspm33.conf
+      - platform:lp_mspm33:EXTRA_DTC_OVERLAY_FILE=boards/lp_mspm33.overlay;boards/lp_mspm33_policy0.overlay
   pm.system_timer_lpm.ti.policy1:
     platform_allow:
       - lp_mspm0g3507
       - lp_mspm0g3519
       - lp_mspm0l2228
+      - lp_mspm33c321a
     integration_platforms:
       - lp_mspm0g3519
       - lp_mspm0l2228
+      - lp_mspm33c321a
     extra_args:
       - platform:lp_mspm0:EXTRA_CONF_FILE=boards/lp_mspm0.conf
       - platform:lp_mspm0:EXTRA_DTC_OVERLAY_FILE=boards/lp_mspm0.overlay;boards/lp_mspm0_policy1.overlay
+      - platform:lp_mspm33:EXTRA_CONF_FILE=boards/lp_mspm33.conf
+      - platform:lp_mspm33:EXTRA_DTC_OVERLAY_FILE=boards/lp_mspm33.overlay;boards/lp_mspm33_policy1.overlay
   pm.system_timer_lpm.ti.policy2:
     platform_allow:
       - lp_mspm0g3507
