@@ -8130,7 +8130,7 @@ no_ext_hdr:
 		bi = (void *)&acad[PDU_ADV_DATA_HEADER_DATA_OFFSET];
 
 		/* Do not report if phy is invalid or unsupported */
-		phy = (bi->chm_phy[4] >> 5);
+		phy = PDU_BIG_INFO_PHY_GET(bi);
 		if ((phy > EXT_ADV_AUX_PHY_LE_CODED) ||
 			(!IS_ENABLED(CONFIG_BT_CTLR_PHY_CODED) &&
 			 (phy == EXT_ADV_AUX_PHY_LE_CODED))) {
@@ -8170,7 +8170,7 @@ no_ext_hdr:
 		sys_put_le24(PDU_BIG_INFO_SDU_INTERVAL_GET(bi),
 			sep->sdu_interval);
 		sep->max_sdu = sys_cpu_to_le16(PDU_BIG_INFO_MAX_SDU_GET(bi));
-		sep->phy = HCI_AUX_PHY_TO_HCI_PHY(bi->chm_phy[4] >> 5);
+		sep->phy = HCI_AUX_PHY_TO_HCI_PHY(phy);
 		sep->framing = PDU_BIG_INFO_FRAMING_GET(bi);
 		if (bi_size == (PDU_BIG_INFO_ENCRYPTED_SIZE + 1)) {
 			sep->encryption = 1U;

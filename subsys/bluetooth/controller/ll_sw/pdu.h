@@ -1174,6 +1174,8 @@ struct pdu_big_info {
 	util_get_bits(&(bi)->sdu_packed[0], 0, 20)
 #define PDU_BIG_INFO_MAX_SDU_GET(bi) \
 	util_get_bits(&(bi)->sdu_packed[2], 4, 12)
+#define PDU_BIG_INFO_PHY_GET(bi) \
+	util_get_bits(&(bi)->chm_phy[4], 5, 3)
 #define PDU_BIG_INFO_FRAMING_GET(bi) \
 	util_get_bits(&(bi)->payload_count_framing[4], 7, 1)
 
