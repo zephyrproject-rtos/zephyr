@@ -38,7 +38,7 @@ ssize_t z_impl_hwinfo_get_device_id(uint8_t *buffer, size_t length)
 	/* Words: CHIP_INFO, PACKAGE_SEL, DEVICE_ID, WAFER_ID */
 	uint32_t words[4];
 
-	int n = get_sys_info(words, ARRAY_SIZE(words), SYS_INFO_CHIP_INFO);
+	__maybe_unused int n = get_sys_info(words, ARRAY_SIZE(words), SYS_INFO_CHIP_INFO);
 	/* CHIP_INFO returns 4 words */
 	__ASSERT(n == ARRAY_SIZE(words), "Failed to get chip info");
 
