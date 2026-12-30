@@ -5744,6 +5744,18 @@ static void l2cap_br_reject_rsp(struct bt_l2cap_br *l2cap, uint8_t ident, struct
 		return;
 	}
 
+	/* The signaling channel holds the identifier of the pending Information Request.
+	 * A reject ends the exchange like an unsuccessful Information Response.
+	 */
+	if (ident == l2cap->chan.ident) {
+		LOG_WRN("INFO REQ rejected");
+		atomic_clear_bit(l2cap->chan.flags, L2CAP_FLAG_SIG_INFO_PENDING);
+		(void)k_work_cancel_delayable(&l2cap->chan.rtx_work);
+		atomic_set_bit(l2cap->chan.flags, L2CAP_FLAG_SIG_INFO_DONE);
+		l2cap->chan.ident = 0U;
+		return;
+	}
+
 	do {
 		chan = bt_l2cap_br_lookup_ident(conn, ident);
 		if (chan != NULL) {
