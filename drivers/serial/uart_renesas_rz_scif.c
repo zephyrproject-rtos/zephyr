@@ -72,9 +72,7 @@ static void uart_rz_scif_poll_out(const struct device *dev, unsigned char c)
 
 	struct uart_rz_scif_data *data = dev->data;
 	R_SCIFA0_Type *reg = data->fsp_ctrl->p_reg;
-	uint8_t key;
-
-	key = irq_lock();
+	unsigned int key = irq_lock();
 
 	while (!reg->FSR_b.TDFE) {
 	}
