@@ -119,6 +119,16 @@ config XEN_EVENTS
 	help
 	  Xen event channels driver.
 
+config XEN_EVTCHN_IRQ_PRIORITY
+	int "Xen event channel interrupt priority"
+	depends on XEN_EVENTS && X86_64
+	range 0 13
+	default 4
+	help
+	  Interrupt priority for Xen event channel upcalls.
+	  This option is only available on x86-64. On other architectures,
+	  use the interrupts property of the xen,xen devicetree node.
+
 config XEN_FLASK
 	bool "XSM FLASK driver"
 	help
