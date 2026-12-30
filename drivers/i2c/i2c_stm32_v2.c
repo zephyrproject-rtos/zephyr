@@ -917,10 +917,10 @@ static int i2c_stm32_irq_prepare_start(const struct device *dev, struct i2c_msg 
 	if ((msg->flags & I2C_MSG_RW_MASK) == I2C_MSG_WRITE) {
 		*cr2 &= ~I2C_CR2_RD_WRN;
 
-		/* If using DMA, prepare first byte in TX buffer before transfer start as a
+		/* Prepare first byte in TX buffer before transfer start as a
 		 * workaround for errata: "Transmission stalled after first byte transfer"
 		 */
-		if (using_dma(data) && data->current.len > 0U) {
+		if (data->current.len > 0U) {
 			LL_I2C_TransmitData8(regs, *data->current.buf);
 			data->current.len--;
 			data->current.buf++;
