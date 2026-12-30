@@ -87,6 +87,12 @@ properties:
             items:
               type: string
         additionalProperties: false
+      kernel:
+        type: object
+        properties:
+          system-workqueue-stack-size:
+            type: string
+        additionalProperties: false
       llext-edk:
         type: object
         properties:
