@@ -538,6 +538,13 @@ int bt_goep_transport_l2cap_server_register(struct bt_goep_transport_l2cap_serve
 		return -EEXIST;
 	}
 
+	/* L2CAP sets the level of an incoming channel from its server, not from the channel that
+	 * goep_l2cap_accept() returns.
+	 */
+	if (server->l2cap.sec_level < BT_SECURITY_L2) {
+		server->l2cap.sec_level = BT_SECURITY_L2;
+	}
+
 	server->l2cap.accept = goep_l2cap_accept;
 	err = bt_l2cap_br_server_register(&server->l2cap);
 	if (err != 0) {

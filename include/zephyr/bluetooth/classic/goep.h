@@ -351,7 +351,8 @@ struct bt_goep_transport_l2cap_server {
 	 *  however), Or give a value `0` to make the psm be auto-allocated when
 	 *  @ref bt_goep_transport_l2cap_server_register is called.
 	 *  The @ref bt_l2cap_server::sec_level is used to require minimum security level for l2cap
-	 *  server.
+	 *  server. A level below @ref BT_SECURITY_L2 is raised to @ref BT_SECURITY_L2 when
+	 *  @ref bt_goep_transport_l2cap_server_register is called.
 	 *  The @ref bt_l2cap_server::accept should be not used by GOEP application, and instead
 	 *  the @ref bt_goep_transport_l2cap_server::accept will be used.
 	 */
