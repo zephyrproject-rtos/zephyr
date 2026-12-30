@@ -11,6 +11,9 @@ platforms:
     native_sim:
       - host/gnu
       - host/llvm
+    native_sim/native/64:
+      - host/gnu
+      - host/llvm
 levels:
   - name: smoke
     description: >
