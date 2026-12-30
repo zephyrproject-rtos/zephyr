@@ -4065,7 +4065,9 @@ static int tls_poll_handshake_revents(struct tls_context *ctx, short events, sho
 /* Tags of the k_poll_event of a socket that poll() prepared to wait for a
  * handshake deferred by accept(), saying which event of the underlying socket
  * it waits for, so that ztls_poll_update_ctx() reads the event back the same
- * way. The event of any other TLS socket is tagged 0.
+ * way. The event of any other TLS socket is tagged 0, or ZSOCK_POLL_TAG_ERROR
+ * when its underlying socket has an error pending. These values and
+ * ZSOCK_POLL_TAG_ERROR, in sockets_internal.h, must stay different.
  */
 #define TLS_POLL_TAG_HANDSHAKE_IN  1
 #define TLS_POLL_TAG_HANDSHAKE_OUT 2
@@ -4232,7 +4234,7 @@ static int ztls_poll_prepare_ctx(struct tls_context *ctx,
 
 	ret = zvfs_fdtable_call_ioctl(vtable, obj, ZFD_IOCTL_POLL_PREPARE,
 				      pfd, pev, pev_end);
-	if (*pev != first) {
+	if ((*pev != first) && (first->tag != ZSOCK_POLL_TAG_ERROR)) {
 		first->tag = 0;
 	}
 
