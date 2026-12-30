@@ -17,6 +17,9 @@ DECLARE_FLAG(flag_pairing_complete);
 DECLARE_FLAG(flag_bonded);
 DECLARE_FLAG(flag_not_bonded);
 
+/* Entries that the server has for CCC values waiting to be stored */
+#define DELAYED_STORE_ENTRIES (CONFIG_BT_MAX_PAIRED + CONFIG_BT_MAX_CONN)
+
 void scan_connect_to_first_result(void);
 struct bt_conn *get_g_conn(void);
 void clear_g_conn(void);

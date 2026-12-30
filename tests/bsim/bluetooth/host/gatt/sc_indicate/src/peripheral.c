@@ -92,6 +92,86 @@ void peripheral_reboot_indicate(void)
 	TEST_PASS("PASS");
 }
 
+static int count_record(const char *key, size_t len, settings_read_cb read_cb, void *cb_arg,
+			void *param)
+{
+	size_t *count = param;
+
+	ARGS_UNUSED(key, len, read_cb, cb_arg);
+
+	(*count)++;
+
+	return 0;
+}
+
+static size_t stored_ccc_count(void)
+{
+	size_t count = 0U;
+	int err;
+
+	err = settings_load_subtree_direct("bt/ccc", count_record, &count);
+	TEST_ASSERT(err == 0, "Loading bt/ccc failed (%d)", err);
+
+	return count;
+}
+
+void peripheral_delayed_store(void)
+{
+	/*
+	 * test goal: check that the CCC value of a client is stored after the
+	 * bonds of earlier connections moved to the identity address and were
+	 * deleted while their CCC values were waiting to be stored
+	 */
+
+	struct bt_conn_auth_info_cb auth_info_cb = {
+		.pairing_failed = pairing_failed,
+		.pairing_complete = pairing_complete,
+	};
+	struct bt_le_ext_adv *adv = NULL;
+	int err;
+
+	err = bt_enable(NULL);
+	TEST_ASSERT(err == 0, "bt_enable failed (%d)", err);
+
+	err = bt_conn_auth_info_cb_register(&auth_info_cb);
+	TEST_ASSERT(err == 0, "bt_conn_auth_info_cb_register failed (%d)", err);
+
+	err = settings_load();
+	TEST_ASSERT(err == 0, "settings_load failed (%d)", err);
+
+	create_adv(&adv);
+
+	for (size_t i = 0U; i < DELAYED_STORE_ENTRIES; i++) {
+		start_adv(adv);
+		wait_connected();
+		TAKE_FLAG(flag_bonded);
+
+		/* The identity address resolution stores what was written before it */
+		TEST_ASSERT(stored_ccc_count() == 1U, "CCC not written during the pairing");
+
+		err = bt_unpair(BT_ID_DEFAULT, BT_ADDR_LE_ANY);
+		TEST_ASSERT(err == 0, "bt_unpair failed (%d)", err);
+
+		wait_disconnected();
+		clear_g_conn();
+	}
+
+	start_adv(adv);
+	wait_connected();
+	TAKE_FLAG(flag_bonded);
+	TEST_ASSERT(stored_ccc_count() == 0U, "CCC written during the pairing");
+
+	/* The client writes its CCC now, and the connection stays up: only the delayed
+	 * store can store the value
+	 */
+	TEST_ASSERT(WAIT_FOR(stored_ccc_count() == 1U,
+			     2U * CONFIG_BT_SETTINGS_DELAYED_STORE_MS * USEC_PER_MSEC,
+			     (void)k_sleep(K_MSEC(100))),
+		    "CCC not stored");
+
+	TEST_PASS_AND_EXIT("PASS");
+}
+
 void peripheral(void)
 {
 	/*

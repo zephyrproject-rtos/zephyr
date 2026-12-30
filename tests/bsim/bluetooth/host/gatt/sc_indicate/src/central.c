@@ -299,6 +299,63 @@ void central(void)
 	TEST_PASS("PASS");
 }
 
+void central_delayed_store(void)
+{
+	static struct bt_conn_auth_info_cb auth_info_cb = {
+		.pairing_failed = pairing_failed,
+		.pairing_complete = pairing_complete,
+	};
+	int err;
+
+	err = bt_enable(NULL);
+	TEST_ASSERT(err == 0, "bt_enable failed (%d)", err);
+
+	err = bt_conn_auth_info_cb_register(&auth_info_cb);
+	TEST_ASSERT(err == 0, "bt_conn_auth_info_cb_register failed (%d)", err);
+
+	err = settings_load();
+	TEST_ASSERT(err == 0, "settings_load failed (%d)", err);
+
+	gatt_handles[SC] = SC_VALUE_HANDLE;
+	gatt_handles[CCC] = SC_CCC_HANDLE;
+
+	for (size_t i = 0U; i < DELAYED_STORE_ENTRIES; i++) {
+		scan_connect_to_first_result();
+		wait_connected();
+
+		/* Subscribe when the link is encrypted but the server does not have the
+		 * identity address yet
+		 */
+		set_security(BT_SECURITY_L2);
+		while (bt_conn_get_security(get_g_conn()) < BT_SECURITY_L2) {
+			/* Shorter than the connection interval */
+			(void)k_sleep(K_MSEC(1));
+		}
+		subscribe();
+		UNSET_FLAG(flag_subscribed);
+		TAKE_FLAG(flag_bonded);
+
+		wait_disconnected();
+		clear_g_conn();
+
+		err = bt_unpair(BT_ID_DEFAULT, BT_ADDR_LE_ANY);
+		TEST_ASSERT(err == 0, "bt_unpair failed (%d)", err);
+
+#if defined(CONFIG_BT_PRIVACY)
+		/* Wait for the RPA to rotate, so that the server sees a new address */
+		(void)k_sleep(K_SECONDS(CONFIG_BT_RPA_TIMEOUT + 1));
+#endif
+	}
+
+	scan_connect_to_first_result();
+	wait_connected();
+	set_security(BT_SECURITY_L2);
+	TAKE_FLAG(flag_bonded);
+	subscribe();
+
+	TEST_PASS("PASS");
+}
+
 void central_reserved_bit(void)
 {
 	/* A server ignores a Reserved bit that a client sets anyway (Core 6.3,

@@ -15,6 +15,8 @@ extern void central_reboot_subscribe_bond(void);
 extern void central_reboot_resubscribe(void);
 extern void peripheral_reboot_bond(void);
 extern void peripheral_reboot_indicate(void);
+extern void central_delayed_store(void);
+extern void peripheral_delayed_store(void);
 
 static const struct bst_test_instance test_to_add[] = {
 	{
@@ -57,6 +59,18 @@ static const struct bst_test_instance test_to_add[] = {
 			      "disconnected, then advertise so it can reconnect and receive the "
 			      "Service Changed indication.",
 		.test_main_f = peripheral_reboot_indicate,
+	},
+	{
+		.test_id = "central_delayed_store",
+		.test_descr = "Subscribe to Service Changed before the server has the identity "
+			      "address, on several connections, then once after bonding.",
+		.test_main_f = central_delayed_store,
+	},
+	{
+		.test_id = "peripheral_delayed_store",
+		.test_descr = "Delete each bond while the CCC of the client waits to be stored, "
+			      "then expect the CCC of the last client to be stored.",
+		.test_main_f = peripheral_delayed_store,
 	},
 	BSTEST_END_MARKER,
 };
