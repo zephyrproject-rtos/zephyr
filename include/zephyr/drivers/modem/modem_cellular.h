@@ -306,6 +306,14 @@ struct modem_cellular_config_scripts {
 /** @brief The modem is started at boot regardless of the devicetree @c autostarts property. */
 #define MODEM_CELLULAR_QUIRK_FORCE_AUTOSTART BIT(0)
 
+/**
+ * @brief The modem does not report the RSSI.
+ *
+ * E.g. AT+CSQ is not implemented. Requests for @ref CELLULAR_SIGNAL_RSSI fail with -ENOTSUP
+ * without querying the modem.
+ */
+#define MODEM_CELLULAR_QUIRK_RSSI_NOT_SUPPORTED BIT(1)
+
 /** @} */
 
 /**

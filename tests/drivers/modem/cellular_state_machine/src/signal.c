@@ -11,6 +11,7 @@
 #include <zephyr/ztest.h>
 
 static const struct device *const modem = DEVICE_DT_GET(DT_ALIAS(modem));
+static const struct device *const modem_no_rssi = DEVICE_DT_GET(DT_NODELABEL(modem_no_rssi));
 
 static K_THREAD_STACK_DEFINE(signal_stack, 1024);
 static struct k_thread signal_thread;
@@ -25,12 +26,12 @@ static void signal_entry(void *arg1, void *arg2, void *arg3)
 					 &signal_value);
 }
 
-/* Query @p type from a separate thread, as the query blocks until the modem answers */
-static void start_get_signal(enum cellular_signal_type type)
+/* Query @p type of @p dev from a separate thread, as the query blocks until the modem answers */
+static void start_get_signal(const struct device *dev, enum cellular_signal_type type)
 {
 	signal_ret = -EINPROGRESS;
 	k_thread_create(&signal_thread, signal_stack, K_THREAD_STACK_SIZEOF(signal_stack),
-			signal_entry, (void *)modem, INT_TO_POINTER(type), NULL,
+			signal_entry, (void *)dev, INT_TO_POINTER(type), NULL,
 			CONFIG_ZTEST_THREAD_PRIORITY - 1, 0, K_NO_WAIT);
 }
 
@@ -41,14 +42,21 @@ static int finish_get_signal(void)
 	return signal_ret;
 }
 
-/* Query @p type, answering the command @p cmd with @p response */
-static int get_signal(enum cellular_signal_type type, const char *cmd, const char *response)
+/* Query @p type of @p dev, answering the command @p cmd with @p response */
+static int get_signal_dev(const struct device *dev, enum cellular_signal_type type,
+			  const char *cmd, const char *response)
 {
-	start_get_signal(type);
+	start_get_signal(dev, type);
 	expect_line(TEST_BACKEND_PIPE_DLCI1, cmd);
 	test_backend_respond(TEST_BACKEND_PIPE_DLCI1, response);
 	ok(TEST_BACKEND_PIPE_DLCI1);
 	return finish_get_signal();
+}
+
+/* Query @p type of the default modem, answering the command @p cmd with @p response */
+static int get_signal(enum cellular_signal_type type, const char *cmd, const char *response)
+{
+	return get_signal_dev(modem, type, cmd, response);
 }
 
 /* Boot to link up. Each query then runs well inside the first periodic interval, so the
@@ -109,6 +117,24 @@ ZTEST(modem_cellular_signal, test_not_registered)
 	advance_to(modem, BOOT_AWAIT_APN);
 	zassert_equal(-ENODATA, cellular_get_signal(modem, CELLULAR_SIGNAL_RSSI, &value));
 	expect_no_line(K_MSEC(100));
+}
+
+/* A modem without RSSI support is not queried for it, in any state */
+ZTEST(modem_cellular_signal, test_rssi_not_supported)
+{
+	int16_t value;
+
+	modem_restart(modem_no_rssi);
+	zassert_equal(-ENOTSUP, cellular_get_signal(modem_no_rssi, CELLULAR_SIGNAL_RSSI, &value));
+
+	advance_to(modem_no_rssi, BOOT_LINK_UP);
+	zassert_equal(-ENOTSUP, cellular_get_signal(modem_no_rssi, CELLULAR_SIGNAL_RSSI, &value));
+	expect_no_line(K_MSEC(100));
+
+	/* RSRP and RSRQ are still queried */
+	zassert_ok(get_signal_dev(modem_no_rssi, CELLULAR_SIGNAL_RSRP, "AT+CESQ",
+				  "+CESQ: 99,99,255,255,20,50\r"));
+	zassert_equal(-90, signal_value, "RSRP %d dBm", signal_value);
 }
 
 static void signal_after(void *fixture)

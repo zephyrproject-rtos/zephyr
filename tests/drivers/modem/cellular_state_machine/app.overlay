@@ -354,6 +354,21 @@
 		};
 	};
 
+	modem_uart_no_rssi: uart-emul-no-rssi {
+		compatible = "zephyr,uart-emul";
+		current-speed = <115200>;
+		rx-fifo-size = <4096>;
+		tx-fifo-size = <4096>;
+		status = "okay";
+
+		modem_no_rssi: modem {
+			compatible = "zephyr,modem-cellular-test";
+			rssi-not-supported;
+			target-baudrate = <921600>;
+			status = "okay";
+		};
+	};
+
 	aliases {
 		modem = &modem;
 	};
