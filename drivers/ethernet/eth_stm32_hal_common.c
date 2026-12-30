@@ -100,6 +100,19 @@ static int eth_initialize(const struct device *dev)
 	ETH_HandleTypeDef *heth = &dev_data->heth;
 	int ret = 0;
 
+	/* Not statically initialized, to keep the device data in .bss */
+	heth->Instance = cfg->regs;
+	heth->Init.MediaInterface = cfg->media_interface;
+#if defined(CONFIG_ETH_STM32_HAL_API_V1)
+	heth->Init.RxMode = ETH_RXINTERRUPT_MODE;
+	heth->Init.ChecksumMode = IS_ENABLED(CONFIG_ETH_STM32_HW_CHECKSUM)
+					  ? ETH_CHECKSUM_BY_HARDWARE
+					  : ETH_CHECKSUM_BY_SOFTWARE;
+#endif /* CONFIG_ETH_STM32_HAL_API_V1 */
+#if DT_HAS_COMPAT_STATUS_OKAY(st_stm32mp13_ethernet)
+	heth->Init.ClockSelection = cfg->clock_selection;
+#endif /* DT_HAS_COMPAT_STATUS_OKAY(st_stm32mp13_ethernet) */
+
 	/* Set up gated and source clocks */
 	for (size_t n = 0; n < cfg->pclken_cnt; n++) {
 		ret = clock_control_on(DEVICE_DT_GET(STM32_CLOCK_CONTROL_NODE),
@@ -332,6 +345,9 @@ static DEVICE_API(ethernet, eth_api) = {
 
 #define ETH_STM32_HAL_COMMON_CFG_DEFN(n)                                                           \
 	static const struct eth_stm32_hal_dev_cfg eth##n##_config = {                              \
+		.regs = (ETH_TypeDef *)DT_INST_REG_ADDR(n),                                        \
+		.media_interface = STM32_ETH_PHY_MODE(n),                                          \
+		ETH_STM32_HAL_COMMON_CLOCK_SELECTION(n)                                            \
 		.config_func = eth##n##_irq_config,                                                \
 		.pclken = eth##n##_pclken,                                                         \
 		.pclken_cnt = DT_NUM_CLOCKS(DT_DRV_INST(n)),                                       \
@@ -357,28 +373,13 @@ static DEVICE_API(ethernet, eth_api) = {
 
 #if DT_HAS_COMPAT_STATUS_OKAY(st_stm32mp13_ethernet)
 #define ETH_STM32_HAL_COMMON_CLOCK_SELECTION(inst)                                                 \
-	.ClockSelection = (DT_INST_PROP(inst, st_ext_phyclk) ? HAL_ETH_REF_CLK_RCC                 \
-							     : HAL_ETH_REF_CLK_RX_CLK_PIN),
+	.clock_selection = (DT_INST_PROP(inst, st_ext_phyclk) ? HAL_ETH_REF_CLK_RCC                \
+							      : HAL_ETH_REF_CLK_RX_CLK_PIN),
 #else
 #define ETH_STM32_HAL_COMMON_CLOCK_SELECTION(inst)
 #endif
 
-#define ETH_STM32_HAL_COMMON_DATA_DEFN(n)                                                          \
-	static struct eth_stm32_hal_dev_data eth##n##_data = {                                     \
-		.heth = {                                                                          \
-			.Instance = (ETH_TypeDef *)DT_INST_REG_ADDR(n),                            \
-			.Init = {                                                                  \
-				IF_ENABLED(CONFIG_ETH_STM32_HAL_API_V1,                            \
-					(.RxMode = ETH_RXINTERRUPT_MODE,                           \
-					 .ChecksumMode =                                           \
-						IS_ENABLED(CONFIG_ETH_STM32_HW_CHECKSUM) ?         \
-						ETH_CHECKSUM_BY_HARDWARE :                         \
-						ETH_CHECKSUM_BY_SOFTWARE,))                        \
-				.MediaInterface = STM32_ETH_PHY_MODE(n),                           \
-				ETH_STM32_HAL_COMMON_CLOCK_SELECTION(n)                            \
-			},                                                                         \
-		},                                                                                 \
-	}
+#define ETH_STM32_HAL_COMMON_DATA_DEFN(n) static struct eth_stm32_hal_dev_data eth##n##_data
 
 #define ETH_STM32_HAL_COMMON_DT_INST_DEFN(n)                                                       \
 	ETH_NET_DEVICE_DT_INST_DEFINE(n, eth_initialize, NULL, &eth##n##_data, &eth##n##_config,   \

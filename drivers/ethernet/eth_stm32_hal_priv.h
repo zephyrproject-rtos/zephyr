@@ -129,6 +129,11 @@ struct eth_stm32_dma_desc {
 
 /* Device constant configuration parameters */
 struct eth_stm32_hal_dev_cfg {
+	ETH_TypeDef *regs;
+	uint32_t media_interface;
+#if DT_HAS_COMPAT_STATUS_OKAY(st_stm32mp13_ethernet)
+	ETH_ClkSrcTypeDef clock_selection;
+#endif /* DT_HAS_COMPAT_STATUS_OKAY(st_stm32mp13_ethernet) */
 	void (*config_func)(void);
 	const struct stm32_pclken *pclken;
 	uint8_t pclken_cnt;
