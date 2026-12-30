@@ -5500,6 +5500,9 @@ Nuvoton Numicro Numaker Platforms:
     - drivers/*/*numicro*
     - drivers/*/*numaker*
     - drivers/*/*/*numaker*
+    - dts/arm/nuvoton/cm303*.dtsi
+    - include/zephyr/dt-bindings/clock/numaker_cm303x_clock.h
+    - include/zephyr/dt-bindings/reset/numaker_cm303x_reset.h
   labels:
     - "platform: Nuvoton Numicro Numaker"
 
