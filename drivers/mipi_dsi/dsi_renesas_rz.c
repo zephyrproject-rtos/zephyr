@@ -336,7 +336,7 @@ BUILD_ASSERT(IS_EMPTY(LCD_TIMINGS_NODE) == false,
 			R_MIPI_DSI_SQCH1IER_RXAKE_Msk,                                             \
 	};                                                                                         \
                                                                                                    \
-	static struct mipi_dsi_renesas_rz_config rz_config_##id = {                                \
+	static const struct mipi_dsi_renesas_rz_config rz_config_##id = {                          \
 		DEVICE_MMIO_NAMED_ROM_INIT_BY_NAME(dphy, DT_DRV_INST(id)),                         \
 		DEVICE_MMIO_NAMED_ROM_INIT_BY_NAME(link, DT_DRV_INST(id)),                         \
 		.irq_configure = mipi_dsi_rz_configure_func_##id,                                  \
