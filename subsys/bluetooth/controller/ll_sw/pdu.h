@@ -1146,6 +1146,8 @@ struct pdu_big_info {
 #define PDU_BIG_INFO_CLEARTEXT_SIZE offsetof(struct pdu_big_info, giv)
 #define PDU_BIG_INFO_ENCRYPTED_SIZE sizeof(struct pdu_big_info)
 #define PDU_BIG_BN_MAX              0x07
+#define PDU_BIG_IRC_MAX             0x0FU
+#define PDU_BIG_NSE_MAX             0x1FU
 #define PDU_BIG_PAYLOAD_COUNT_MAX   28
 
 #define PDU_BIG_INFO_OFFS_GET(bi) \

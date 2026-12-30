@@ -225,7 +225,7 @@ static uint8_t big_create(uint8_t big_handle, uint8_t adv_handle, uint8_t num_bi
 				return BT_HCI_ERR_INVALID_PARAM;
 			}
 
-			if (rtn > 0x0F) {
+			if (rtn > 0x1E) {
 				return BT_HCI_ERR_INVALID_PARAM;
 			}
 		}
@@ -356,6 +356,8 @@ static uint8_t big_create(uint8_t big_handle, uint8_t adv_handle, uint8_t num_bi
 
 		lll_adv_iso->bn = bn_event;
 		lll_adv_iso->iso_interval = iso_interval_us / PERIODIC_INT_UNIT_US;
+
+		rtn = ull_adv_iso_rtn_limit(rtn, lll_adv_iso->bn);
 	}
 
 	/* Calculate max available ISO event spacing */
@@ -1225,6 +1227,7 @@ static uint8_t ptc_calc(const struct lll_adv_iso *lll, uint32_t event_spacing,
 			 * ACL Peripheral role active in the BAP Broadcast Audio Sink device.
 			 */
 			ptc = MIN(ptc, (lll->bn * BT_CTLR_ADV_ISO_PTO_GROUP_COUNT));
+			ptc = ull_adv_iso_ptc_limit(ptc, nse, lll->bn);
 		}
 
 		/* FIXME: Do not remember why ptc is 4 bits, it should be 5 bits as ptc is a

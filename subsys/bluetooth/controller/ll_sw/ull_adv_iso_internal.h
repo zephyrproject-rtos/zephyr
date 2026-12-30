@@ -80,6 +80,39 @@ static inline uint32_t ull_adv_iso_interval_calc(uint32_t sdu_interval_us, uint1
 }
 
 /**
+ * @brief Limit RTN to what the IRC and the NSE of a BIG can hold.
+ *
+ * IRC is RTN + 1, and the IRC x BN subevents are part of the NSE subevents.
+ *
+ * @param rtn RTN that the Host recommends.
+ * @param bn BN, at least 1.
+ *
+ * @return RTN to use.
+ */
+static inline uint8_t ull_adv_iso_rtn_limit(uint8_t rtn, uint8_t bn)
+{
+	const uint8_t irc_max = MIN(PDU_BIG_IRC_MAX, PDU_BIG_NSE_MAX / bn);
+
+	return MIN(rtn, irc_max - 1U);
+}
+
+/**
+ * @brief Limit the extra pre-transmission subevents to what NSE can hold.
+ *
+ * @param ptc Pre-transmission subevents per BIS that there is time for.
+ * @param nse Subevents per BIS without pre-transmissions.
+ * @param bn BN, at least 1.
+ *
+ * @return Pre-transmission subevents per BIS to use, a multiple of BN if ptc is.
+ */
+static inline uint8_t ull_adv_iso_ptc_limit(uint8_t ptc, uint8_t nse, uint8_t bn)
+{
+	const uint8_t nse_left = (nse < PDU_BIG_NSE_MAX) ? (PDU_BIG_NSE_MAX - nse) : 0U;
+
+	return MIN(ptc, (nse_left / bn) * bn);
+}
+
+/**
  * @brief Whether to spend one repetition on a pre-transmission.
  *
  * When there is no room for extra pre-transmission subevents, one repetition
