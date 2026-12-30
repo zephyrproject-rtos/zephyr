@@ -1,0 +1,68 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	i2c-mux-bus {
+		compatible = "vnd,i2c-mux-bus";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		tca9546a@70 {
+			compatible = "ti,tca9546a";
+			reg = <0x70>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			i2c-mux-idle-disconnect;
+
+			ch_70: mux_i2c@0 {
+				reg = <0>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+			};
+		};
+
+		tca9544a@71 {
+			compatible = "ti,tca9544a";
+			reg = <0x71>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			i2c-mux-idle-disconnect;
+
+			ch_71: mux_i2c@0 {
+				reg = <0>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+			};
+		};
+
+		/* Only the nested mux has a target, so this one can stay connected */
+		tca9548a@72 {
+			compatible = "ti,tca9548a";
+			reg = <0x72>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			mux_i2c@0 {
+				reg = <0>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				mux_nested: tca9546a@73 {
+					compatible = "ti,tca9546a";
+					reg = <0x73>;
+					#address-cells = <1>;
+					#size-cells = <0>;
+					i2c-mux-idle-disconnect;
+
+					ch_nested: mux_i2c@0 {
+						reg = <0>;
+						#address-cells = <1>;
+						#size-cells = <0>;
+					};
+				};
+			};
+		};
+	};
+};

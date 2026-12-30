@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: I2C controller with simulated TCA954x muxes and targets behind them
+
+compatible: "vnd,i2c-mux-bus"
+
+include: i2c-controller.yaml
