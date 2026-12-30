@@ -380,6 +380,12 @@ int bt_enable(bt_ready_cb_t cb);
  * That is, the application shall not re-register them when
  * the Bluetooth subsystem is re-enabled later.
  *
+ * No callback reports the end of advertising, scanning or BR/EDR discovery. Advertising sets,
+ * with their periodic advertising, and periodic advertising syncs are deleted: pointers to them
+ * are no longer valid, also if resetting the controller or closing the HCI transport fails.
+ * After bt_enable() the application has to create its advertising sets and syncs again and to
+ * start again what it still needs.
+ *
  * Close and release HCI resources. Result is architecture dependent.
  *
  * If the HCI driver fails to close its transport, the error is returned with
@@ -1433,7 +1439,8 @@ int bt_le_adv_stop(void);
  * @brief Create advertising set.
  *
  * Create an instance of an independent advertising set with its own parameters and data.
- * The advertising set remains valid until deleted with @ref bt_le_ext_adv_delete.
+ * The advertising set remains valid until deleted with @ref bt_le_ext_adv_delete or by
+ * @ref bt_disable.
  * Advertising parameters can be updated with @ref bt_le_ext_adv_update_param, and advertising
  * can be started with @ref bt_le_ext_adv_start.
  *
@@ -1671,9 +1678,9 @@ struct bt_le_ext_adv_info {
 	 *  succeeded, and reads as @ref BT_ADDR_LE_ANY before that.
 	 *
 	 *  The pointer is valid for as long as the advertising set object
-	 *  itself, i.e. until bt_le_ext_adv_delete(), and tracks the set
-	 *  across reconfiguration and private address rotation. Copy the
-	 *  address if it is needed beyond that.
+	 *  itself, i.e. until bt_le_ext_adv_delete() or bt_disable(), and
+	 *  tracks the set across reconfiguration and private address
+	 *  rotation. Copy the address if it is needed beyond that.
 	 *
 	 *  @note If the set was configured to let the controller resolve the
 	 *  address against its resolving list, the controller may substitute a
@@ -1825,8 +1832,8 @@ int bt_le_per_adv_set_subevent_data(const struct bt_le_ext_adv *adv, uint8_t num
  *
  * Once periodic advertising has been enabled, it will continue advertising
  * until @ref bt_le_per_adv_stop function has been called, or if the advertising set
- * is deleted by @ref bt_le_ext_adv_delete function. Calling @ref bt_le_ext_adv_stop function
- * will not stop the periodic advertising.
+ * is deleted by @ref bt_le_ext_adv_delete or @ref bt_disable. Calling
+ * @ref bt_le_ext_adv_stop function will not stop the periodic advertising.
  *
  * @param adv      Advertising set object.
  *
@@ -2240,8 +2247,9 @@ struct bt_le_per_adv_sync *bt_le_per_adv_sync_lookup_addr(const bt_addr_le_t *ad
  * disabled or extended scan shall be enabled.
  *
  * This function does not timeout, and will continue to look for an advertiser until it either
- * finds it or @ref bt_le_per_adv_sync_delete is called. It is thus suggested to implement a timeout
- * when using this, if it is expected to find the advertiser within a reasonable timeframe.
+ * finds it, or @ref bt_le_per_adv_sync_delete or @ref bt_disable is called. It is thus suggested
+ * to implement a timeout when using this, if it is expected to find the advertiser within a
+ * reasonable timeframe.
  *
  * @param[in]  param     Periodic advertising sync parameters.
  * @param[out] out_sync  Periodic advertising sync object on.
