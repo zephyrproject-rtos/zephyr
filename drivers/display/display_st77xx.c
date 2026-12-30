@@ -81,6 +81,11 @@ struct st77xx_config {
 	struct st77xx_sequence suspend;
 };
 
+struct st77xx_data {
+	/* Size of a pixel of the current format, in bytes */
+	uint8_t pixel_size;
+};
+
 static void st77xx_release(const struct device *dev)
 {
 	const struct st77xx_config *config = dev->config;
@@ -148,7 +153,8 @@ static int st77xx_write(const struct device *dev, const uint16_t x, const uint16
 			const struct display_buffer_descriptor *desc, const void *buf)
 {
 	const struct st77xx_config *config = dev->config;
-	size_t pixel_size = DISPLAY_BITS_PER_PIXEL(config->pixel_format) / BITS_PER_BYTE;
+	const struct st77xx_data *data = dev->data;
+	size_t pixel_size = data->pixel_size;
 	size_t row_stride = desc->pitch * pixel_size;
 	const uint8_t *chunk = buf;
 	struct display_buffer_descriptor mipi_desc = {0};
@@ -492,10 +498,15 @@ static DEVICE_API(display, st77xx_api) = {
 	.resume = ST77XX_CMD_SEQUENCE(_chip##_resume_##inst),					\
 	.suspend = ST77XX_CMD_SEQUENCE(_chip##_suspend_##inst)
 
-#define ST77XX_DEVICE_DEFINE(inst, _config)							\
+#define ST77XX_DEVICE_DEFINE(_chip, inst, _pixel_format)					\
+	static struct st77xx_data _chip##_data_##inst = {					\
+		.pixel_size = DISPLAY_BITS_PER_PIXEL(_pixel_format) / BITS_PER_BYTE,		\
+	};											\
+												\
 	PM_DEVICE_DT_INST_DEFINE(inst, st77xx_pm_action);					\
-	DEVICE_DT_INST_DEFINE(inst, st77xx_init, PM_DEVICE_DT_INST_GET(inst), NULL, _config,	\
-			      POST_KERNEL, CONFIG_DISPLAY_INIT_PRIORITY, &st77xx_api)
+	DEVICE_DT_INST_DEFINE(inst, st77xx_init, PM_DEVICE_DT_INST_GET(inst),			\
+			      &_chip##_data_##inst, &_chip##_config_##inst, POST_KERNEL,	\
+			      CONFIG_DISPLAY_INIT_PRIORITY, &st77xx_api)
 
 /* ST7735R and ST7735S */
 #define ST7735R_INVERSION(inst)									\
@@ -565,7 +576,7 @@ static DEVICE_API(display, st77xx_api) = {
 		ST77XX_CONFIG_TABLES(st7735r, inst),						\
 	};											\
 												\
-	ST77XX_DEVICE_DEFINE(inst, &st7735r_config_##inst);
+	ST77XX_DEVICE_DEFINE(st7735r, inst, ST7735R_PIXEL_FORMAT(inst));
 
 /* ST7789V */
 #define ST7789V_INVERSION(inst)									\
@@ -640,7 +651,7 @@ static DEVICE_API(display, st77xx_api) = {
 		ST77XX_CONFIG_TABLES(st7789v, inst),						\
 	};											\
 												\
-	ST77XX_DEVICE_DEFINE(inst, &st7789v_config_##inst);
+	ST77XX_DEVICE_DEFINE(st7789v, inst, PIX_FMT_DT_INST(inst));
 
 /* ST7796S */
 #define ST7796S_INVERSION(n) (DT_INST_PROP(n, display_inversion) || DT_INST_PROP(n, color_invert))
@@ -737,7 +748,7 @@ static DEVICE_API(display, st77xx_api) = {
 		ST77XX_CONFIG_TABLES(st7796s, n),						\
 	};											\
 												\
-	ST77XX_DEVICE_DEFINE(n, &st7796s_config_##n);
+	ST77XX_DEVICE_DEFINE(st7796s, n, ST7796S_PIXEL_FORMAT(n));
 
 #undef DT_DRV_COMPAT
 #define DT_DRV_COMPAT sitronix_st7735r
