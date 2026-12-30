@@ -29,4 +29,7 @@
 #define LIBC_BSS	K_APP_BMEM(z_libc_partition)
 #define LIBC_DATA	K_APP_DMEM(z_libc_partition)
 
+/* a lock whose acquisition and release do nothing, for a stream its user serializes */
+extern struct __lock z_picolibc_lock_none;
+
 #endif /* _PICOLIBC_HOOKS_H_ */

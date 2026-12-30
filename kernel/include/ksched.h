@@ -165,6 +165,17 @@ void move_current_to_end_of_prio_q(void);
 void z_thread_halt(struct k_thread *thread, k_spinlock_key_t key, bool terminate);
 
 /**
+ * @brief Withdraw a suspend of a running thread that it has not taken yet
+ *
+ * A thread running on another CPU is suspended at its next scheduling point; until then the
+ * thread that asked waits for it. The suspend is cancelled and the waiting thread released;
+ * nothing happens when no suspend is in flight. Called with the scheduler lock held.
+ *
+ * @param thread the thread, usually the caller itself
+ */
+void z_thread_halt_cancel(struct k_thread *thread);
+
+/**
  * @brief Ready a thread while the scheduler spinlock is already held.
  *
  * Equivalent to the internal ready_thread() helper. Callers must hold the
@@ -373,6 +384,28 @@ static ALWAYS_INLINE struct k_thread *z_unpend_first_thread_locked(_wait_q_t *wa
  * @retval true If a thread was woken up
  * @retval false If the wait_q was empty
  */
+/**
+ * Wakes the specified thread.
+ *
+ * Given a specific thread, wake it up. This routine assumes that the given
+ * thread is not on the timeout queue.
+ *
+ * @warning Caller must hold _sched_spinlock when calling this function!
+ *
+ * @param thread Given thread to wake up.
+ *
+ */
+void z_sched_wake_thread_locked(struct k_thread *thread);
+
+/*
+ * Pend the current thread on @a wait_q under the scheduler lock alone, unless
+ * *gen no longer equals @a expected (returns 1: the condition may have changed,
+ * rescan). For waiters whose wakers run in the thread-halt path and thus
+ * already hold the scheduler lock when taking the condition lock.
+ */
+int z_sched_waitq_pend_if(_wait_q_t *wait_q, k_timeout_t timeout, atomic_t *gen,
+			  atomic_val_t expected);
+
 static ALWAYS_INLINE bool z_sched_wake(_wait_q_t *wait_q, int swap_retval, void *swap_data)
 {
 	struct k_thread *thread;

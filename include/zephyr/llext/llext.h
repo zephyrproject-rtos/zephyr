@@ -67,6 +67,13 @@ enum llext_mem {
 /* Number of memory partitions used by LLEXT */
 #define LLEXT_MEM_PARTITIONS (LLEXT_MEM_BSS+1)
 
+/** Allocation blocks of an extension with @kconfig{CONFIG_LLEXT_REGION_BLOCKS} */
+enum llext_block {
+	LLEXT_BLOCK_RX,		/**< Executable code and read-only data */
+	LLEXT_BLOCK_RW,		/**< Initialized and uninitialized data */
+	LLEXT_BLOCK_COUNT,	/**< Number of blocks */
+};
+
 #ifdef CONFIG_LLEXT_RODATA_NO_RELOC
 /* Section name for read-only data kept in flash */
 #define LLEXT_SECT_RODATA_NO_RELOC llext.rodata.noreloc
@@ -134,6 +141,17 @@ struct llext {
 
 	/** Size of each stored region */
 	size_t mem_size[LLEXT_MEM_COUNT];
+
+#ifdef CONFIG_LLEXT_REGION_BLOCKS
+	/** Blocks holding the program regions, see @ref llext_block */
+	void *blocks[LLEXT_BLOCK_COUNT];
+	/** Size of each block */
+	size_t block_size[LLEXT_BLOCK_COUNT];
+	/** Offset in the RW block of the extra area requested at load */
+	size_t rw_extra_offset;
+	/** Size of that area, 0 when none was requested */
+	size_t rw_extra_size;
+#endif
 
 	/** Total llext allocation size */
 	size_t alloc_size;
@@ -209,6 +227,13 @@ static inline unsigned int llext_section_count(const struct llext *ext)
 struct llext_load_param {
 	/** Perform local relocation */
 	bool relocate_local;
+
+	/**
+	 * Extra writable bytes to append to the extension's RW block, for the
+	 * loader's caller (@kconfig{CONFIG_LLEXT_REGION_BLOCKS}); found at
+	 * @c rw_extra_offset into the block, zeroed.
+	 */
+	size_t rw_extra;
 
 	/**
 	 * Use the virtual symbol addresses from the ELF, not addresses within
@@ -409,6 +434,16 @@ int llext_call_fn(struct llext *ext, const char *sym_name);
  * @retval -ENOSYS Option @kconfig{CONFIG_USERSPACE} is not enabled or supported
  */
 int llext_add_domain(struct llext *ext, struct k_mem_domain *domain);
+
+/**
+ * @brief Remove the known memory partitions of the extension from a memory domain
+ *
+ * @param[in] ext Extension to remove partitions from
+ * @param[in] domain Memory domain to remove partitions from
+ * @returns 0 on success, or a negative error code.
+ * @retval -ENOSYS Option @kconfig{CONFIG_USERSPACE} is not enabled or supported.
+ */
+int llext_remove_domain(struct llext *ext, struct k_mem_domain *domain);
 
 /**
  * @brief Architecture specific opcode update function

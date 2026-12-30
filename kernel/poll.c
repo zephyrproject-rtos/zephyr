@@ -573,6 +573,26 @@ void z_vrfy_k_poll_signal_check(struct k_poll_signal *sig,
 #include <zephyr/syscalls/k_poll_signal_check_mrsh.c>
 #endif /* CONFIG_USERSPACE */
 
+void z_poll_signal_raise_all(struct k_poll_signal *sig, int result)
+{
+	k_spinlock_key_t key = k_spin_lock(&poll_lock);
+	struct k_poll_event *poll_event;
+	bool woke = false;
+
+	sig->result = result;
+	sig->signaled = 1U;
+
+	while ((poll_event = (struct k_poll_event *)sys_dlist_get(&sig->poll_events)) != NULL) {
+		(void)signal_poll_event(poll_event, K_POLL_STATE_SIGNALED);
+		woke = true;
+	}
+	if (woke) {
+		z_reschedule(&poll_lock, key);
+	} else {
+		k_spin_unlock(&poll_lock, key);
+	}
+}
+
 int z_impl_k_poll_signal_raise(struct k_poll_signal *sig, int result)
 {
 	k_spinlock_key_t key = k_spin_lock(&poll_lock);

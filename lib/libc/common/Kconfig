@@ -104,12 +104,20 @@ config COMMON_LIBC_STRNLEN
 	help
 	  common implementation of strnlen().
 
+config COMMON_LIBC_SIGNAL
+	bool
+	help
+	  Common implementation of the ISO C <signal.h> functions signal() and raise(), and of the
+	  SIGABRT behaviour of abort(), in terms of the kernel k_sig_* API. Selected by each C
+	  library that relies on it; without it those functions come from the C library, where they
+	  have no way to reach Zephyr threads.
+
 config COMMON_LIBC_THRD
 	bool "C11 <threads.h> API support"
-	depends on DYNAMIC_THREAD
-	# Note: the POSIX_API dependency is only necessary until common elements
-	# of C11 threads and POSIX API can be abstracted out to a common library.
-	depends on POSIX_API
+	depends on SYS_THREAD
+	select THREAD_DETACH
+	select THREAD_RESULT
+	select THREAD_SPECIFIC_STORAGE
 	default y
 	help
 	  Common implementation of C11 <threads.h> API.
@@ -119,6 +127,28 @@ config COMMON_LIBC_REMOVE
 	default y if FILE_SYSTEM
 	help
 	  Common implementation of remove().
+
+config COMMON_LIBC_FCLOSE
+	bool "Common C library fclose"
+	depends on !SEMIHOST
+	depends on ZVFS && FILE_SYSTEM
+	default y
+	help
+	  Common implementation of fclose() for ZVFS-backed C libraries. It flushes the stream and
+	  closes the underlying file descriptor (via zvfs_close()), which returns the FILE object to
+	  the statically-allocated ZVFS FILE store.
+
+config COMMON_LIBC_FOPEN
+	bool "Common C library fopen"
+	depends on !SEMIHOST
+	depends on ZVFS && FILE_SYSTEM
+	select ZVFS_RESERVE_STDIO_FDS
+	default y
+	help
+	  Common implementation of fopen()/freopen() for ZVFS-backed C libraries. It opens the named
+	  file via zvfs_open() (ZVFS path open, not the POSIX_FILE_SYSTEM option group) and binds a
+	  C library FILE to the descriptor with zvfs_libc_fdopen(), whose storage comes from the
+	  statically-allocated ZVFS FILE store (no dynamic allocation).
 
 config LIBC_ERRNO
 	bool
@@ -142,3 +172,33 @@ config ERRNO_IN_TLS
 	help
 	  Use thread local storage to store errno instead of storing it in
 	  the kernel thread struct. This avoids a syscall if userspace is enabled.
+
+config COMMON_LIBC_UNDERSCORE_EXIT
+	bool "Common C library _exit()"
+	default y if PROCESS
+	help
+	  Common implementation of _exit(). With CONFIG_PROCESS it terminates
+	  the calling thread's process via k_exit(); otherwise it reports and
+	  halts, as the per-C-library stubs do. Overrides the weak picolibc and
+	  newlib stubs and replaces the minimal libc stub.
+
+config COMMON_LIBC_EXIT
+	bool "Common C library exit() and atexit()"
+	depends on MINIMAL_LIBC || PICOLIBC
+	default y
+	help
+	  Common implementation of exit() and atexit(): registered handlers run
+	  in reverse registration order, then _exit() terminates the program.
+	  For picolibc this replaces the prebuilt library's exit path, whose
+	  atexit() registers handlers into a stub, so the ISO C exit sequence
+	  is observable. Deviation from ISO C: open streams are not flushed and
+	  functions registered via the fini-array mechanism do not run.
+
+config COMMON_LIBC_ATEXIT_MAX
+	int "Maximum number of atexit() registrations"
+	depends on COMMON_LIBC_EXIT
+	range 1 4096
+	default 32
+	help
+	  Maximum number of handlers that can be registered with atexit().
+	  ISO C requires support for at least 32 registrations.

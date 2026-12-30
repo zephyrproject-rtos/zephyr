@@ -438,6 +438,173 @@ static void free_page_frame_list_init(void)
 	sys_sflist_init(&free_page_frame_list);
 }
 
+#if defined(CONFIG_PROCESS_VM) || defined(CONFIG_MEM_PAGE_REMAP)
+/*
+ * Page frames with no kernel mapping: the kernel reaches them through a
+ * transient window, a memory domain through its own tables, and they return
+ * to the free list when their owner frees them.
+ */
+int z_mem_frames_alloc(sys_sflist_t *frames, size_t count)
+{
+	k_spinlock_key_t key = k_spin_lock(&z_mm_lock);
+	size_t n;
+
+	for (n = 0; n < count; n++) {
+		struct k_mem_page_frame *pf = free_page_frame_list_get();
+
+		if (pf == NULL) {
+			break;
+		}
+		/* never an eviction candidate */
+		k_mem_page_frame_set(pf, K_MEM_PAGE_FRAME_PINNED);
+		sys_sfnode_init(&pf->node, 0);
+		sys_sflist_append(frames, &pf->node);
+	}
+	k_spin_unlock(&z_mm_lock, key);
+
+	if (n < count) {
+		z_mem_frames_free(frames);
+		return -ENOMEM;
+	}
+
+	return 0;
+}
+
+void z_mem_frames_free(sys_sflist_t *frames)
+{
+	k_spinlock_key_t key = k_spin_lock(&z_mm_lock);
+	sys_sfnode_t *node;
+
+	while ((node = sys_sflist_get(frames)) != NULL) {
+		struct k_mem_page_frame *pf = CONTAINER_OF(node, struct k_mem_page_frame, node);
+
+		pf->va_and_flags = 0;
+		free_page_frame_list_put(pf);
+	}
+	k_spin_unlock(&z_mm_lock, key);
+}
+
+int z_mem_frames_copy_in(sys_sflist_t *frames, const void *src, size_t size)
+{
+	size_t span = ROUND_UP(size, CONFIG_MMU_PAGE_SIZE);
+	k_spinlock_key_t key;
+	sys_sfnode_t *node;
+	uint8_t *window;
+	size_t off = 0;
+	int ret = 0;
+
+	/* one window for the whole copy: one unmap, one TLB and domain sync */
+	key = k_spin_lock(&z_mm_lock);
+	window = virt_region_alloc(span, CONFIG_MMU_PAGE_SIZE);
+	k_spin_unlock(&z_mm_lock, key);
+	if (window == NULL) {
+		return -ENOMEM;
+	}
+
+	/* frames leave the free list in address order: map contiguous runs at once */
+	{
+		uintptr_t run_phys = 0;
+		size_t run = 0;
+
+		SYS_SFLIST_FOR_EACH_NODE(frames, node) {
+			uintptr_t phys = k_mem_page_frame_to_phys(
+				CONTAINER_OF(node, struct k_mem_page_frame, node));
+
+			if ((run != 0) && (phys != run_phys + run)) {
+				ret = arch_mem_map(window + off, run_phys, run, K_MEM_PERM_RW);
+				if (ret != 0) {
+					break;
+				}
+				off += run;
+				run = 0;
+			}
+			if (run == 0) {
+				run_phys = phys;
+			}
+			run += CONFIG_MMU_PAGE_SIZE;
+		}
+		if ((ret == 0) && (run != 0)) {
+			ret = arch_mem_map(window + off, run_phys, run, K_MEM_PERM_RW);
+			if (ret == 0) {
+				off += run;
+			}
+		}
+	}
+	if (ret == 0) {
+		memcpy(window, src, size);
+	}
+	if (off > 0) {
+		int unmap_ret = arch_mem_unmap(window, off);
+
+		ret = (ret != 0) ? ret : unmap_ret;
+	}
+
+	key = k_spin_lock(&z_mm_lock);
+	virt_region_free(window, span);
+	k_spin_unlock(&z_mm_lock, key);
+
+	return ret;
+}
+#endif /* CONFIG_PROCESS_VM || CONFIG_MEM_PAGE_REMAP */
+
+#ifdef CONFIG_MEM_PAGE_REMAP
+void *z_mem_virt_reserve(size_t size)
+{
+	uint8_t *region;
+	size_t total_size;
+	k_spinlock_key_t key;
+	int ret;
+
+	if ((size == 0U) || ((size % CONFIG_MMU_PAGE_SIZE) != 0U) ||
+	    size_add_overflow(size, CONFIG_MMU_PAGE_SIZE * 2, &total_size)) {
+		return NULL;
+	}
+
+	key = k_spin_lock(&z_mm_lock);
+	region = virt_region_alloc(total_size, CONFIG_MMU_PAGE_SIZE);
+	if (region != NULL) {
+		/* the guard pages fault; the pages between them are the caller's to map */
+		ret = arch_mem_unmap(region, CONFIG_MMU_PAGE_SIZE);
+		if (ret == 0) {
+			ret = arch_mem_unmap(region + CONFIG_MMU_PAGE_SIZE + size,
+					     CONFIG_MMU_PAGE_SIZE);
+		}
+		__ASSERT(ret == 0, "%s: arch_mem_unmap() returned %d", __func__, ret);
+		if (ret != 0) {
+			/* a guard page may still be mapped somewhere: the region is lost */
+			region = NULL;
+		}
+	}
+	k_spin_unlock(&z_mm_lock, key);
+
+	return (region != NULL) ? region + CONFIG_MMU_PAGE_SIZE : NULL;
+}
+
+void z_mem_virt_release(void *addr, size_t size)
+{
+	uint8_t *region = (uint8_t *)addr - CONFIG_MMU_PAGE_SIZE;
+	k_spinlock_key_t key;
+
+	k_mem_assert_virtual_region(region, size + CONFIG_MMU_PAGE_SIZE * 2);
+
+	key = k_spin_lock(&z_mm_lock);
+	virt_region_free(region, size + CONFIG_MMU_PAGE_SIZE * 2);
+	k_spin_unlock(&z_mm_lock, key);
+}
+#endif /* CONFIG_MEM_PAGE_REMAP */
+
+#if defined(CONFIG_MEM_WRITE_FAULT_HOOK) && defined(CONFIG_USERSPACE)
+void z_syscall_memory_cow(const void *ptr, size_t size)
+{
+	uintptr_t start = ROUND_DOWN((uintptr_t)ptr, CONFIG_MMU_PAGE_SIZE);
+	uintptr_t end = ROUND_UP((uintptr_t)ptr + size, CONFIG_MMU_PAGE_SIZE);
+
+	for (uintptr_t page = start; page < end; page += CONFIG_MMU_PAGE_SIZE) {
+		(void)z_mem_write_fault((void *)page);
+	}
+}
+#endif /* CONFIG_MEM_WRITE_FAULT_HOOK && CONFIG_USERSPACE */
+
 static void page_frame_free_locked(struct k_mem_page_frame *pf)
 {
 	pf->va_and_flags = 0;
@@ -573,7 +740,6 @@ static int map_anon_page(void *addr, uint32_t flags, bool *recovered)
 
 	phys = k_mem_page_frame_to_phys(pf);
 	ret = arch_mem_map(addr, phys, CONFIG_MMU_PAGE_SIZE, flags);
-	__ASSERT(ret == 0, "%s: arch_mem_map failed %d\n", __func__, ret);
 	if (ret != 0) {
 #ifdef CONFIG_USERSPACE
 		/* The mapping above may have already succeeded in some
@@ -867,7 +1033,6 @@ void *k_mem_map_phys_guard(uintptr_t phys, size_t size, uint32_t flags, bool is_
 						   uninit ? ARCH_UNPAGED_ANON_UNINIT
 							  : ARCH_UNPAGED_ANON_ZERO,
 						   CONFIG_MMU_PAGE_SIZE, flags);
-				__ASSERT(ret == 0, "%s: arch_mem_map failed %d\n", __func__, ret);
 				if (ret != 0) {
 					size_t unmap_sz = pos - dst;
 
@@ -930,7 +1095,6 @@ void *k_mem_map_phys_guard(uintptr_t phys, size_t size, uint32_t flags, bool is_
 	} else {
 		/* Mapping known physical memory. */
 		ret = arch_mem_map(dst, phys, size, flags);
-		__ASSERT(ret == 0, "%s: arch_mem_map failed %d\n", __func__, ret);
 		if (ret != 0) {
 			/* Clean up any partial mapping left behind. */
 			ret = arch_mem_unmap(dst, size);

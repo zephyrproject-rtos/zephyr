@@ -581,9 +581,9 @@ has joined, and then frees the dynamically allocated thread stack.
     k_tid_t my_tid;
     void *my_stack_area;
 
-    my_stack_area = k_thread_stack_alloc(CONFIG_DYNAMIC_THREAD_STACK_SIZE);
+    my_stack_area = k_thread_stack_alloc(CONFIG_SYS_THREAD_STACK_SIZE);
     my_tid = k_thread_create(&my_thread_data, my_stack_area,
-                              CONFIG_DYNAMIC_THREAD_STACK_SIZE,
+                              CONFIG_SYS_THREAD_STACK_SIZE,
                               my_entry_point,
                               NULL, NULL, NULL,
                               MY_PRIORITY, 0, K_NO_WAIT);

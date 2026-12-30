@@ -5,6 +5,7 @@
  */
 
 #include <inttypes.h>
+#include <zephyr/internal/syscall_handler.h>
 #include <zephyr/ztest.h>
 #include <zephyr/toolchain.h>
 #include <mmu.h>
@@ -562,6 +563,55 @@ ZTEST(mem_map_api, test_k_mem_update_flags_noncontig)
 }
 
 /**
+ * Test that k_mem_update_flags() keeps every page of a multi-page anonymous
+ * mapping on its own frame: the frames k_mem_map() hands out are not
+ * physically contiguous, so a remap that resolved only the first page would
+ * point the rest at foreign memory.
+ */
+ZTEST(mem_map_api, test_k_mem_update_flags)
+{
+	const size_t pages = 4;
+	const size_t size = pages * CONFIG_MMU_PAGE_SIZE;
+	uint8_t *mapped;
+	uintptr_t phys[4];
+
+	expect_fault = false;
+
+	mapped = k_mem_map(size, K_MEM_PERM_RW | K_MEM_MAP_LOCK);
+	zassert_not_null(mapped, "failed to map memory");
+
+	for (size_t i = 0; i < pages; i++) {
+		zassert_ok(arch_page_phys_get(mapped + i * CONFIG_MMU_PAGE_SIZE, &phys[i]));
+		(void)memset(mapped + i * CONFIG_MMU_PAGE_SIZE, 'A' + i, CONFIG_MMU_PAGE_SIZE);
+	}
+	if (IS_ENABLED(CONFIG_DCACHE)) {
+		sys_cache_data_flush_and_invd_range((void *)mapped, size);
+	}
+
+	/* read-only: every page keeps its frame and its contents */
+	zassert_ok(k_mem_update_flags(mapped, size, 0));
+	for (size_t i = 0; i < pages; i++) {
+		uintptr_t now;
+
+		zassert_ok(arch_page_phys_get(mapped + i * CONFIG_MMU_PAGE_SIZE, &now));
+		zassert_equal(now, phys[i], "page %zu moved from 0x%lx to 0x%lx", i, phys[i], now);
+		zassert_equal(mapped[i * CONFIG_MMU_PAGE_SIZE], 'A' + i,
+			      "page %zu reads 0x%02x", i, mapped[i * CONFIG_MMU_PAGE_SIZE]);
+		zassert_equal(mapped[(i + 1) * CONFIG_MMU_PAGE_SIZE - 1], 'A' + i,
+			      "page %zu tail reads 0x%02x", i,
+			      mapped[(i + 1) * CONFIG_MMU_PAGE_SIZE - 1]);
+	}
+
+	/* and back to read-write: the last page is writable again */
+	zassert_ok(k_mem_update_flags(mapped, size, K_MEM_PERM_RW));
+	mapped[size - 1] = 'Z';
+	zassert_equal(mapped[size - 1], 'Z');
+
+	k_mem_unmap(mapped, size);
+}
+
+/**
+ * Test that the "before" guard page is in place for k_mem_map().
  * @brief Verify that k_mem_map() places a guard page before the mapping.
  *
  * @ingroup kernel_memprotect_tests
@@ -869,6 +919,49 @@ ZTEST(mem_map_api, test_k_mem_map_user)
 #else
 	ztest_test_skip();
 #endif /* CONFIG_USERSPACE */
+}
+
+/**
+ * @brief Test that a mapped stack object is referenced by its creator at once
+ *
+ * @details
+ * k_object_map_size() hands the object to the kernel-object collector, which
+ * frees any dynamic object nothing references, on the next permission sweep
+ * from any CPU. The creator's permission therefore has to be in place by the
+ * time the object is collectable, not granted afterwards. Skipped without
+ * userspace or dynamic objects.
+ *
+ * Test steps:
+ * - Map a stack object with k_object_map_size().
+ * - Look it up and validate it for the calling thread.
+ * - Revoke the calling thread's access and look it up again.
+ *
+ * Expected result:
+ * - The object is collectable and valid for its creator right after the call.
+ * - It is gone once that last reference is dropped.
+ *
+ * @see k_object_map_size()
+ */
+ZTEST(mem_map_api, test_k_object_map_size)
+{
+#if defined(CONFIG_USERSPACE) && defined(CONFIG_DYNAMIC_OBJECTS)
+	k_thread_stack_t *stack;
+	struct k_object *ko;
+
+	k_thread_system_pool_assign(k_current_get());
+	stack = k_object_map_size(K_OBJ_THREAD_STACK_ELEMENT, CONFIG_MMU_PAGE_SIZE);
+	zassert_not_null(stack, "mapping a stack object failed");
+	ko = k_object_find(stack);
+	zassert_not_null(ko, "mapped stack object not found");
+	zassert_true((ko->flags & K_OBJ_FLAG_ALLOC) != 0U, "mapped stack object not collectable");
+	zassert_equal(k_object_validate(ko, K_OBJ_THREAD_STACK_ELEMENT, _OBJ_INIT_ANY), 0,
+		      "creator holds no reference to its mapped stack object");
+
+	k_object_access_revoke(stack, k_current_get());
+	zassert_is_null(k_object_find(stack), "unreferenced mapped stack object was kept");
+#else
+	ztest_test_skip();
+#endif /* CONFIG_USERSPACE && CONFIG_DYNAMIC_OBJECTS */
 }
 
 /* ztest main entry*/

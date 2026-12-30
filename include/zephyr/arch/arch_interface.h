@@ -1135,6 +1135,24 @@ FUNC_NORETURN void arch_user_mode_enter(k_thread_entry_t user_entry,
 					void *p1, void *p2, void *p3);
 
 /**
+ * Re-enter user mode on a fresh user stack.
+ *
+ * Like arch_user_mode_enter(), for a thread that already runs in user mode
+ * and is executing a system call: the user stack pointer is reset to its
+ * initial value and execution transfers to @a user_entry in user mode. The
+ * privileged stack and any one-time adjustments made on the first entry are
+ * left as they are. The default implementation calls arch_user_mode_enter(),
+ * which is correct where that function makes no such adjustments.
+ *
+ * @param user_entry Entry point to start executing as a user thread
+ * @param p1 1st parameter to user thread
+ * @param p2 2nd parameter to user thread
+ * @param p3 3rd parameter to user thread
+ */
+FUNC_NORETURN void arch_user_mode_restart(k_thread_entry_t user_entry,
+					  void *p1, void *p2, void *p3);
+
+/**
  * @brief Induce a kernel oops that appears to come from a specific location
  *
  * Normally, k_oops() generates an exception that appears to come from the
@@ -1665,6 +1683,62 @@ void arch_stack_walk(stack_trace_callback_fn callback_fn, void *cookie,
 		     const struct k_thread *thread, const struct arch_esf *esf);
 
 /** @} */
+
+#if (defined(CONFIG_SYSCALL_RETURN_HOOK) && defined(CONFIG_USERSPACE)) || defined(__DOXYGEN__)
+/**
+ * @brief Arch specific Signal handling APIs
+ * @defgroup sig_api_arch Arch specific Signal Handling APIs
+ * @ingroup arch-interface
+ *
+ * Some architecture-specific components are necessary to signals for userspace threads
+ * since doing so involves a context switch.
+ *
+ * @{
+ */
+
+/**
+ * @brief Architecture-specific hook to prepare for a userspace thread signal handler
+ *
+ * @param thread The thread about to run the signal handler
+ * @param arg Pointer to architecture-specific details.
+ */
+void arch_sig_pre(struct k_thread *thread, void *arg);
+
+/**
+ * @brief Architecture-specific signal trampoline entry point
+ */
+void arch_sig_trampoline(void);
+
+/**
+ * @brief Architecture-specific hook to return from a userspace thread signal handler
+ *
+ * @param thread The thread about to run the signal handler
+ * @param arg Pointer to architecture-specific details
+ */
+void arch_sig_post(struct k_thread *thread, void *arg);
+
+/**
+ * @brief Architecture-specific hook to restart an interrupted system call
+ *
+ * Called at the return of the system call whose frame @a arg is, before @ref arch_sig_pre when a
+ * handler is to run first. The frame resumes on the instruction that entered the system call,
+ * with the call number and arguments it was entered with, so the thread issues the call again.
+ * Present when the architecture selects @kconfig{CONFIG_ARCH_HAS_SIGNAL_RESTART}.
+ *
+ * @param thread The thread whose system call restarts
+ * @param arg Pointer to architecture-specific details
+ */
+void arch_sig_restart(struct k_thread *thread, void *arg);
+
+/**
+ * sig_api_arch
+ * @}
+ */
+
+#endif /* (defined(CONFIG_SYSCALL_RETURN_HOOK) && defined(CONFIG_USERSPACE)) ||
+	* defined(__DOXYGEN__)
+	*/
+
 
 #ifdef __cplusplus
 }

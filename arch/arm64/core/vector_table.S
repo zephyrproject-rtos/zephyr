@@ -385,6 +385,22 @@ z_arm64_exit_exc_fpu_done:
 	.cfi_offset 29, (___esf_t_fp_OFFSET - ___esf_t_SIZEOF)
 #endif
 
+#if defined(CONFIG_USERSPACE) && defined(CONFIG_SIGNAL)
+	/* a killed thread returning to EL0 resumes in z_sig_fault_entry(), not as a branch */
+	ldr	x0, [sp, ___esf_t_spsr_elr_OFFSET]
+	tst	x0, #SPSR_MODE_MASK
+	b.ne	8f
+	get_cpu	x1
+	ldr	x1, [x1, #___cpu_t_current_OFFSET]
+	ldr	x2, =__thread_sig_killed_OFFSET
+	ldrb	w2, [x1, x2]
+	cbz	w2, 8f
+	bic	x0, x0, #(3 << 10)
+	ldr	x1, =z_sig_fault_entry
+	stp	x0, x1, [sp, ___esf_t_spsr_elr_OFFSET]
+8:
+#endif /* CONFIG_USERSPACE && CONFIG_SIGNAL */
+
 	ldp	x0, x1, [sp, ___esf_t_spsr_elr_OFFSET]
 	msr	spsr_el1, x0
 	msr	elr_el1, x1

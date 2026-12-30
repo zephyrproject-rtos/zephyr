@@ -44,10 +44,15 @@ void qsort(void *base, size_t nmemb, size_t size,
 #define EXIT_SUCCESS 0
 #define EXIT_FAILURE 1
 FUNC_NORETURN void _exit(int status);
+#ifdef CONFIG_COMMON_LIBC_EXIT
+int atexit(void (*func)(void));
+FUNC_NORETURN void exit(int status);
+#else
 FUNC_NORETURN static inline void exit(int status)
 {
 	_exit(status);
 }
+#endif /* CONFIG_COMMON_LIBC_EXIT */
 FUNC_NORETURN void abort(void);
 
 #ifdef CONFIG_MINIMAL_LIBC_RAND

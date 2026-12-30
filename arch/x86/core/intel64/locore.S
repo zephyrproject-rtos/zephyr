@@ -25,11 +25,11 @@
 /* Long mode, no-execute, syscall */
 #define EFER_BITS (X86_EFER_MSR_LME | X86_EFER_MSR_NXE | X86_EFER_MSR_SCE)
 
-/* Paging, write-protect */
-#define CR0_BITS (CR0_PG | CR0_WP)
+/* Paging, write-protect, native x87 errors */
+#define CR0_BITS (CR0_PG | CR0_WP | CR0_NE)
 
 /* PAE, SSE */
-#define CR4_BITS (CR4_PAE | CR4_OSFXSR)
+#define CR4_BITS (CR4_PAE | CR4_OSFXSR | CR4_OSXMMEXCPT)
 
 .macro set_efer
 	movl $X86_EFER_MSR, %ecx
@@ -542,7 +542,19 @@ __sh_stk_done:
 #else
 	pushq $X86_KERNEL_CS			/* CS */
 #endif
+#if defined(CONFIG_USERSPACE) && defined(CONFIG_SIGNAL)
+	/* a killed thread resuming in user mode resumes in z_sig_fault_entry() */
+	testb $0x3, _thread_offset_to_cs(%rdi)
+	jz 2f
+	cmpb $0, __thread_sig_killed_OFFSET(%rdi)
+	jz 2f
+	leaq z_sig_fault_entry(%rip), %rax
+	pushq %rax				/* RIP */
+	jmp 3f
+2:
+#endif /* CONFIG_USERSPACE && CONFIG_SIGNAL */
 	pushq _thread_offset_to_rip(%rdi)	/* RIP */
+3:
 
 #ifdef CONFIG_ASSERT
 	/* Poison the old thread's saved RIP pointer with a
@@ -617,8 +629,8 @@ __sh_stk_done:
 
 /*
  * When we arrive at 'except' from one of the EXCEPT(X) stubs,
- * we're on the exception stack with irqs unlocked (or the trampoline stack
- * with irqs locked if KPTI is enabled) and it contains:
+ * we're on the exception stack (or the trampoline stack if KPTI is enabled)
+ * with irqs locked, and it contains:
  *
  *   SS
  *   RSP
@@ -670,22 +682,6 @@ except: /*
 	pushq 8(%r11)	/* Vector */
 	pushq (%r11)	/* Stashed R11 */
 	movq $0, (%r11) /* Cover our tracks */
-
-	/*
-	 * The exception frame is fully built, but interrupts may only be
-	 * re-enabled if they were enabled in the interrupted context.
-	 * Kernel code holding the IRQ lock must not be preempted by an
-	 * interrupt taken while the exception is being serviced. This
-	 * matches the 32-bit x86 policy (see _exception_enter in
-	 * ia32/excstub.S).
-	 *
-	 * In the transplanted frame RFLAGS is at offset 40(%rsp), and
-	 * the IF bit is bit 1 of its second byte.
-	 */
-	testb $0x2, 41(%rsp)
-	jz 2f
-	sti
-2:
 #endif /* CONFIG_X86_KPTI */
 #endif /* CONFIG_USERSPACE */
 
@@ -1152,21 +1148,17 @@ IRQ(248); IRQ(249); IRQ(250); IRQ(251); IRQ(252); IRQ(253); IRQ(254); IRQ(255)
  * IDT.
  */
 
-/* Descriptor type. Traps don't implicitly disable interrupts. User variants
- * can be invoked by software running in user mode (ring 3).
+/* Descriptor type. User variants can be invoked by software running in
+ * user mode (ring 3).
  *
- * For KPTI everything lands on the trampoline stack and we must get off of
- * it before re-enabling interrupts; use interrupt gates for everything.
+ * Exceptions use interrupt gates too: an exception runs on a stack of its
+ * CPU, which a thread switched out in the middle of one would leave to the
+ * next exception taken there.
  */
 #define INTR		0x8e
 #define USER_INTR	0xee
-#ifdef CONFIG_X86_KPTI
 #define TRAP		INTR
-#define USER_TRAP	UINTR
-#else
-#define TRAP		0x8f
-#define USER_TRAP	0xef
-#endif
+#define USER_TRAP	USER_INTR
 
 #define IDT(nr, type, ist) \
 	.word vector_ ## nr, X86_KERNEL_CS; \
@@ -1197,8 +1189,8 @@ IRQ(248); IRQ(249); IRQ(250); IRQ(251); IRQ(252); IRQ(253); IRQ(254); IRQ(255)
 .align 16
 idt:
 	IDT(  0, TRAP, EXC_STACK); IDT(  1, TRAP, EXC_STACK)
-	IDT(  2, TRAP, NMI_STACK); IDT(  3, TRAP, EXC_STACK)
-	IDT(  4, TRAP, EXC_STACK); IDT(  5, TRAP, EXC_STACK)
+	IDT(  2, TRAP, NMI_STACK); IDT(  3, USER_TRAP, EXC_STACK)
+	IDT(  4, USER_TRAP, EXC_STACK); IDT(  5, TRAP, EXC_STACK)
 	IDT(  6, TRAP, EXC_STACK); IDT(  7, TRAP, EXC_STACK)
 	IDT(  8, TRAP, BAD_STACK); IDT(  9, TRAP, EXC_STACK)
 	IDT( 10, TRAP, EXC_STACK); IDT( 11, TRAP, EXC_STACK)

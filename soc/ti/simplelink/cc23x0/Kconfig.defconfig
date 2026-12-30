@@ -31,4 +31,7 @@ config NUM_IRQS
 config BUILD_OUTPUT_BIN
 	default n
 
+configdefault SYS_THREAD_STACK_MAX
+	default 8
+
 endif

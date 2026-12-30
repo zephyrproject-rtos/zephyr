@@ -55,6 +55,10 @@ if((CONFIG_MP_MAX_NUM_CPUS GREATER 1) OR (CONFIG_SMP))
   zephyr_library_sources(smp.c)
 endif()
 
+if(CONFIG_SYSCALL_RETURN_HOOK AND CONFIG_USERSPACE)
+  zephyr_library_sources(signal.c)
+endif()
+
 zephyr_cc_option_ifdef(CONFIG_USERSPACE -mno-outline-atomics)
 zephyr_cc_option_ifdef(CONFIG_FRAME_POINTER -mno-omit-leaf-frame-pointer)
 
@@ -99,3 +103,4 @@ if(CONFIG_GEN_SW_ISR_TABLE)
     zephyr_linker_sources(RODATA swi_tables.ld)
   endif()
 endif()
+zephyr_library_sources_ifdef(CONFIG_ARCH_HAS_STACK_JUMP stack_jump.S)

@@ -13,6 +13,8 @@
 #include <zephyr/sys/fdtable.h>
 #include <zephyr/sys/math_extras.h>
 
+#include <kernel_internal.h>
+
 #define ZVFS_EFD_IN_USE    0x1
 #define ZVFS_EFD_FLAGS_SET (ZVFS_EFD_SEMAPHORE | ZVFS_EFD_NONBLOCK)
 
@@ -322,6 +324,7 @@ static ssize_t zvfs_eventfd_rw_op(void *obj, void *buf, size_t sz,
 	struct zvfs_eventfd *efd = obj;
 	struct k_mutex *lock = NULL;
 	struct k_condvar *cond = NULL;
+	unsigned long token;
 
 	if (sz < sizeof(zvfs_eventfd_t)) {
 		errno = EINVAL;
@@ -393,9 +396,19 @@ static ssize_t zvfs_eventfd_rw_op(void *obj, void *buf, size_t sz,
 		/* do not hold a spinlock when taking a mutex */
 		k_spin_unlock(&efd->lock, key);
 
-		/* wait for a write or close */
-		err = k_condvar_wait(cond, lock, K_FOREVER);
-		__ASSERT(err == 0, "k_condvar_wait() failed: %d", err);
+		/* wait for a write or close; a signal ends the wait */
+		if (z_sig_pend_begin(&token)) {
+			err = k_condvar_wait(cond, lock, K_FOREVER);
+			/* interrupted for a signal another thread took: wait again */
+			__ASSERT((err == 0) || (err == -EINTR), "k_condvar_wait() failed: %d", err);
+			if (!z_sig_pend_end(token)) {
+				continue;
+			}
+		}
+		if (!z_sig_interrupted(token, true, sys_timepoint_calc(K_FOREVER))) {
+			errno = EINTR;
+			return -1;
+		}
 	}
 
 unlock:
