@@ -519,6 +519,12 @@ void bt_conn_set_state(struct bt_conn *conn, bt_conn_state_t state);
 
 void bt_conn_connected(struct bt_conn *conn);
 
+/* Disconnect a new BR/EDR link that the Host does not accept, and tell the
+ * application. The connection is in BT_CONN_INITIATING with its handle set, the
+ * caller handles the event in the RX context and keeps its reference.
+ */
+void bt_conn_br_refuse(struct bt_conn *conn, uint8_t reason);
+
 void bt_conn_role_changed(struct bt_conn *conn, uint8_t status);
 
 int bt_conn_le_conn_update(struct bt_conn *conn,
