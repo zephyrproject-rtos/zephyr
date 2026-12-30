@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 
 from zspdx.licenses import get_license_ids
 from zspdx.model import (
+    NOASSERTION,
     ComponentPurpose,
     ExternalReferenceType,
     SBOMComponent,
@@ -40,6 +41,15 @@ class SPDX2Serializer:
         self.document_refs = {}  # document_name -> DocumentRef ID
         self.document_hashes = {}  # document_name -> SHA1 hash
         self.document_created_timestamps = {}  # document_name -> SPDX Created timestamp
+
+    @staticmethod
+    def _format_copyright_text(copyright_text: str) -> str:
+        """Format copyright text for SPDX 2.x tag-value output."""
+        if not copyright_text:
+            return NOASSERTION
+        if copyright_text in (NOASSERTION, "NONE"):
+            return copyright_text
+        return f"<text>\n{copyright_text}\n</text>"
 
     def serialize(self, output_dir):
         """Serialize SBOMGraph to SPDX 2.x format files."""
@@ -293,7 +303,7 @@ PackageName: {package_name}
 SPDXID: {spdx_id}
 PackageLicenseConcluded: {component.concluded_license}
 PackageLicenseDeclared: {component.declared_license}
-PackageCopyrightText: {component.copyright_text}
+PackageCopyrightText: {self._format_copyright_text(component.copyright_text)}
 """)
 
         # PrimaryPackagePurpose is only available in SPDX 2.3 and later
@@ -367,7 +377,7 @@ FileChecksum: SHA1: {file_obj.hashes.get('SHA1', '')}
             for lic in file_obj.license_info_in_file:
                 f.write(f"LicenseInfoInFile: {lic}\n")
 
-        f.write(f"FileCopyrightText: {file_obj.copyright_text}\n")
+        f.write(f"FileCopyrightText: {self._format_copyright_text(file_obj.copyright_text)}\n")
 
         blob = file_obj.metadata.get("blob")
         if blob:
