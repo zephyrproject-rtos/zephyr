@@ -618,6 +618,7 @@ radxa	Radxa
 raidsonic	RaidSonic Technology GmbH
 rakwireless	RAKwireless Technology Limited
 ralink	Mediatek/Ralink Technology Corp.
+ramcu	RA Eco Studio
 ramtron	Ramtron International
 raspberrypi	Raspberry Pi Foundation
 raydium	Raydium Semiconductor Corp.
