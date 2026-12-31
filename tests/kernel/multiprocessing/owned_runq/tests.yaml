@@ -22,3 +22,8 @@ tests:
       - CONFIG_SCHED_CPU_MASK_PIN_ONLY=y
       - CONFIG_SMP_CPU_OWNED_RUNQ=y
       - CONFIG_SPIN_VALIDATE=y
+  kernel.multiprocessing.owned_runq.balanced:
+    extra_configs:
+      - CONFIG_SCHED_CPU_MASK_DEFAULT_SINGLE_CPU=y
+      - CONFIG_SMP_CPU_OWNED_RUNQ=y
+      - CONFIG_SPIN_VALIDATE=y

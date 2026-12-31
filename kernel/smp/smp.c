@@ -261,6 +261,9 @@ void z_smp_init(void)
 		}
 		z_init_cpu(i);
 		start_cpu(i, NULL);
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ_LOAD_BALANCE
+		z_owned_boot_secondary(i);
+#endif
 	}
 
 	/* Let loose those CPUs so they can start scheduling

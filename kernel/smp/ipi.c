@@ -144,6 +144,12 @@ atomic_val_t ipi_mask_create(struct k_thread *thread)
 		return (CONFIG_MP_MAX_NUM_CPUS > 1) ? IPI_ALL_CPUS_MASK : 0;
 	}
 
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ_LOAD_BALANCE
+	if (z_owned_idle_wake(thread)) {
+		return 0;
+	}
+#endif
+
 	uint32_t  ipi_mask = 0;
 	uint32_t  num_cpus = (uint32_t)arch_num_cpus();
 	uint32_t  id = _current_cpu->id;

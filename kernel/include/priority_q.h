@@ -16,7 +16,7 @@
 #define _priq_run_add		z_priq_simple_add
 #define _priq_run_remove	z_priq_simple_remove
 #define _priq_run_yield         z_priq_simple_yield
-# if defined(CONFIG_SCHED_CPU_MASK) && !defined(CONFIG_SCHED_CPU_MASK_PIN_ONLY)
+#if defined(CONFIG_SCHED_CPU_MASK) && !defined(CONFIG_SCHED_PER_CPU_RUNQ)
 #  define _priq_run_best	z_priq_simple_mask_best
 # else
 #  define _priq_run_best	z_priq_simple_best
@@ -27,7 +27,7 @@
 #define _priq_run_add		z_priq_rb_add
 #define _priq_run_remove	z_priq_rb_remove
 #define _priq_run_yield         z_priq_rb_yield
-# if defined(CONFIG_SCHED_CPU_MASK) && !defined(CONFIG_SCHED_CPU_MASK_PIN_ONLY)
+#if defined(CONFIG_SCHED_CPU_MASK) && !defined(CONFIG_SCHED_PER_CPU_RUNQ)
 #  define _priq_run_best	z_priq_rb_mask_best
 # else
 #  define _priq_run_best	z_priq_rb_best
@@ -38,7 +38,7 @@
 #define _priq_run_add		z_priq_mq_add
 #define _priq_run_remove	z_priq_mq_remove
 #define _priq_run_yield         z_priq_mq_yield
-# if defined(CONFIG_SCHED_CPU_MASK) && !defined(CONFIG_SCHED_CPU_MASK_PIN_ONLY)
+#if defined(CONFIG_SCHED_CPU_MASK) && !defined(CONFIG_SCHED_PER_CPU_RUNQ)
 #  define _priq_run_best	z_priq_mq_mask_best
 # else
 #  define _priq_run_best	z_priq_mq_best

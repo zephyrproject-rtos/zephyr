@@ -8,7 +8,7 @@
 #include <zephyr/sys/atomic.h>
 #include <zephyr/ztest.h>
 
-#define BURST_SIZE 8U
+#define BURST_SIZE 20U
 #define GATE       BURST_SIZE
 #define LIMIT      K_SECONDS(5)
 
@@ -18,6 +18,8 @@ static K_SEM_DEFINE(ready, 0, 1);
 static K_SEM_DEFINE(token, 0, BURST_SIZE);
 static atomic_t release;
 static atomic_t completions;
+static atomic_t masked;
+static bool hold_ipis;
 static uint32_t remote_cpu;
 static k_timeout_t wait_time;
 static bool created[ARRAY_SIZE(threads)];
@@ -51,6 +53,16 @@ static void gate(void *arg, void *unused1, void *unused2)
 	k_yield();
 	remote_cpu = arch_proc_id();
 	k_sem_give(&ready);
+	if (hold_ipis) {
+		unsigned int key = arch_irq_lock();
+
+		atomic_set(&masked, 1);
+		while (!atomic_get(&release)) {
+			arch_spin_relax();
+		}
+		arch_irq_unlock(key);
+		return;
+	}
 	while (atomic_get(&release) == 0) {
 		arch_nop();
 	}
@@ -204,6 +216,28 @@ ZTEST(owned_runq, test_remote_wakeup_burst)
 	}
 }
 
+ZTEST(owned_runq, test_control_during_saturation)
+{
+	hold_ipis = true;
+	atomic_clear(&masked);
+	start_waiters(BURST_SIZE, K_FOREVER);
+	zassert_true(WAIT_FOR(atomic_get(&masked), 1000000, arch_nop()));
+	/* No consumer can run. Cancel one ring entry and suspend an overflow
+	 * entry before allowing the peer to drain more than one batch.
+	 */
+	wake_waiters(BURST_SIZE);
+	k_thread_abort(&threads[0]);
+	k_thread_suspend(&threads[BURST_SIZE - 1U]);
+	k_thread_resume(&threads[BURST_SIZE - 1U]);
+	open_gate();
+	for (size_t i = 1; i < BURST_SIZE; i++) {
+		zassert_ok(k_thread_join(&threads[i], LIMIT));
+		zassert_ok(results[i].status);
+		zassert_equal(results[i].cpu, remote_cpu);
+	}
+	zassert_equal(atomic_get(&completions), BURST_SIZE - 1U);
+}
+
 ZTEST(owned_runq, test_join_reuse)
 {
 	/* Reinitialize the same stack immediately after each remote exit. */
@@ -224,6 +258,7 @@ static void cleanup(void *fixture)
 	}
 	k_sem_reset(&ready);
 	k_sem_reset(&token);
+	hold_ipis = false;
 }
 
 ZTEST_SUITE(owned_runq, NULL, NULL, NULL, cleanup, NULL);

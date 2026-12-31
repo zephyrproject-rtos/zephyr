@@ -107,11 +107,11 @@ config SCHED_CPU_MASK_PIN_ONLY
 
 # Queue storage is independent of the affinity mask API.
 config SCHED_PER_CPU_RUNQ
-	def_bool SCHED_CPU_MASK_PIN_ONLY
+	def_bool SCHED_CPU_MASK_PIN_ONLY || SMP_CPU_OWNED_RUNQ
 
 config SMP_CPU_OWNED_RUNQ
 	bool "CPU-owned run queues [EXPERIMENTAL]"
-	depends on SCHED_CPU_MASK_PIN_ONLY && SCHED_IPI_SUPPORTED
+	depends on SCHED_IPI_SUPPORTED
 	depends on !IPI_OPTIMIZE_IDLE
 	depends on MP_MAX_NUM_CPUS >= 2 && MP_MAX_NUM_CPUS <= 8
 	select EXPERIMENTAL
@@ -120,6 +120,21 @@ config SMP_CPU_OWNED_RUNQ
 	  wakeups are delivered through statically allocated queues and IPIs.
 	  Local dispatch uses a per-CPU guard; shared wait and lifecycle
 	  transitions still require interprocessor synchronization.
+	  Unless threads are pinned, distribute ready work on wakeup and
+	  rebalance on dispatch when an eligible CPU becomes available.
+
+config SMP_CPU_OWNED_RUNQ_LOAD_BALANCE
+	def_bool SMP_CPU_OWNED_RUNQ && !SCHED_CPU_MASK_PIN_ONLY
+	help
+	  Balance CPU-owned queues on scheduling events. Honor CPU affinity
+	  when enabled; without CPU masks all online CPUs are eligible.
+
+config SMP_CPU_OWNED_RUNQ_TEST
+	bool "Collect CPU-owned run queue test counters"
+	depends on SMP_CPU_OWNED_RUNQ && ZTEST
+	help
+	  Collect per-CPU counters for testing dispatch and remote transfers.
+	  This adds instrumentation to the scheduler and IPI handler.
 
 config SCHED_CPU_MASK_DEFAULT_SINGLE_CPU
 	bool "Default new threads to a single CPU"

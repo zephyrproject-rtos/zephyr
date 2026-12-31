@@ -112,6 +112,9 @@ struct _thread_base {
 	sys_dnode_t owned_node;
 	uint8_t runq_cpu;
 	uint8_t runq_state;
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ_LOAD_BALANCE
+	uint8_t runq_origin;
+#endif
 #endif
 
 #endif /* CONFIG_SMP */

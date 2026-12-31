@@ -81,7 +81,13 @@ static ALWAYS_INLINE struct k_thread *next_up(void)
 
 		/* Ties only switch if state says we yielded */
 		if ((cmp > 0) || ((cmp == 0) && !_current_cpu->swap_ok)) {
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ_LOAD_BALANCE
+			if (!z_owned_displace(thread)) {
+				thread = _current;
+			}
+#else
 			thread = _current;
+#endif
 		}
 
 		if (!should_preempt(thread, _current_cpu->swap_ok)) {
@@ -190,7 +196,7 @@ void *z_get_next_switch_handle(void *interrupted)
 			 * will not return into it.
 			 */
 			if (z_is_thread_queued(old_thread)) {
-#ifdef CONFIG_SCHED_IPI_CASCADE
+#if defined(CONFIG_SCHED_IPI_CASCADE) && !defined(CONFIG_SMP_CPU_OWNED_RUNQ_LOAD_BALANCE)
 				if ((new_thread->base.cpu_mask != CPU_MASK_ALL) &&
 				    (old_thread->base.cpu_mask != cpu_mask_bit(cpu_id))) {
 					flag_ipi(ipi_mask_create(old_thread));
