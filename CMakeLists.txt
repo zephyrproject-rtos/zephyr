@@ -1857,6 +1857,10 @@ endif()
 if(CONFIG_BUILD_OUTPUT_BIN)
   get_property(elfconvert_formats TARGET bintools PROPERTY elfconvert_formats)
   if(binary IN_LIST elfconvert_formats)
+    # Separate memory regions can leave large gaps in a flat binary.
+    get_property(bin_remove GLOBAL PROPERTY extra_bin_remove_sections)
+    list(TRANSFORM bin_remove PREPEND "$<TARGET_PROPERTY:bintools,elfconvert_flag_section_remove>")
+
     list(APPEND
       post_build_commands
       COMMAND $<TARGET_PROPERTY:bintools,elfconvert_command>
@@ -1864,6 +1868,7 @@ if(CONFIG_BUILD_OUTPUT_BIN)
               ${gap_fill}
               $<TARGET_PROPERTY:bintools,elfconvert_flag_outtarget>binary
               ${remove_sections_argument_list}
+              ${bin_remove}
               $<TARGET_PROPERTY:bintools,elfconvert_flag_infile>${KERNEL_ELF_NAME}
               $<TARGET_PROPERTY:bintools,elfconvert_flag_outfile>${KERNEL_BIN_NAME}
               $<TARGET_PROPERTY:bintools,elfconvert_flag_final>
