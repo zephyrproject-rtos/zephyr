@@ -579,4 +579,9 @@ config USE_RX_FSP_MRAM
 	help
 	  Enable RX FSP MRAM driver
 
+config USE_RX_FSP_XSPI_CONTROLLER
+	bool
+	help
+	  Enable RX FSP XSPI controller driver
+
 endif # HAS_RENESAS_RX_FSP

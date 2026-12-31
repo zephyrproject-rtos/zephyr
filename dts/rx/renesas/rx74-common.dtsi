@@ -544,6 +544,28 @@
 			};
 		};
 
+		xspi0: xspi@87868000 {
+			compatible = "renesas,rx-xspi";
+			reg = <0x87868000 0x19c>, <0x20000000 DT_SIZE_M(512)>;
+			ranges = <0x00000000 0x20000000 DT_SIZE_M(512)>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			unit = <0>;
+			clocks = <&octaspiclk MSTPB 16>;
+			status = "disabled";
+		};
+
+		xspi1: xspi@87868400 {
+			compatible = "renesas,rx-xspi";
+			reg = <0x87868400 0x19c>, <0x40000000 DT_SIZE_M(512)>;
+			ranges = <0x00000000 0x40000000 DT_SIZE_M(512)>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			unit = <1>;
+			clocks = <&octaspiclk MSTPB 17>;
+			status = "disabled";
+		};
+
 		ioport0: gpio@87c00000 {
 			compatible = "renesas,rx-gpio-ioport";
 			reg = <0x87c00000 0x20>;
