@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <limits.h>
 #include <stddef.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -13,6 +14,8 @@
 #include <errno.h>
 
 #include "edtt_driver.h"
+#include <soc.h>
+#include <zephyr/irq.h>
 #include <zephyr/kernel.h>
 #include "posix_native_task.h"
 
@@ -21,6 +24,8 @@
 #include "bs_oswrap.h"
 #include "bs_pc_base_fifo_user.h"
 #include "bsim_args_runner.h"
+#include "bs_dynargs.h"
+#include "phy_sync_ctrl.h"
 
 /* Recheck if something arrived from the EDTT every 5ms */
 #define EDTT_IF_RECHECK_DELTA 5 /* ms */
@@ -37,6 +42,34 @@ int edtt_mode_enabled;
  * this simulated device. If false, we just continue running
  */
 static int edtt_autoshutdown;
+static unsigned int edtt_wake_peer = UINT_MAX;
+static K_SEM_DEFINE(edtt_input, 0, 1);
+
+#if defined(CONFIG_SOC_SERIES_BSIM_NRF52X)
+static void edtt_input_isr(const void *arg)
+{
+	ARG_UNUSED(arg);
+	k_sem_give(&edtt_input);
+}
+#endif
+
+static void edtt_register_args(void)
+{
+	static bs_args_struct_t args[] = {
+		{
+			.option = "edtt-wake-peer",
+			.name = "device",
+			.type = 'u',
+			.dest = &edtt_wake_peer,
+			.descript = "Use wakeable EDTT transport",
+		},
+		ARG_TABLE_ENDMARKER
+	};
+
+	bs_add_extra_dynargs(args);
+}
+
+NATIVE_TASK(edtt_register_args, PRE_BOOT_1, 10);
 
 #define TO_DEVICE 0
 #define TO_EDTT   1
@@ -55,9 +88,26 @@ bool edtt_start(void)
 	}
 
 	edptd_create_fifo_if();
+	phy_sync_ctrl_set_max_resync_offset(EDTT_SIMU_RESYNC_TIME_WITH_EDTT);
 
-	extern void tm_set_phy_max_resync_offset(uint64_t offset_in_us);
-	tm_set_phy_max_resync_offset(EDTT_SIMU_RESYNC_TIME_WITH_EDTT);
+	if (edtt_wake_peer != UINT_MAX) {
+#if defined(CONFIG_SOC_SERIES_BSIM_NRF52X)
+		int ret;
+
+		IRQ_CONNECT(SWI5_EGU5_IRQn, 2, edtt_input_isr, NULL, 0);
+		irq_enable(SWI5_EGU5_IRQn);
+
+		ret = phy_sync_ctrl_sideband_register(fifo[TO_DEVICE],
+						    CONFIG_NATIVE_SIMULATOR_MCU_N,
+						    SWI5_EGU5_IRQn);
+		if (ret != 0) {
+			bs_trace_error_line("Wakeable EDTT requires WAITV2\n");
+		}
+#else
+		bs_trace_error_line("Wakeable EDTT requires nrf52_bsim\n");
+#endif
+	}
+
 	return true;
 }
 
@@ -109,10 +159,17 @@ int edtt_read(uint8_t *ptr, size_t size, int flags)
 			read += received_bytes;
 		} else {
 			if (flags & EDTTT_BLOCK) {
-				bs_trace_raw_time(9, "EDTT: No enough data yet,"
-						"sleeping for %i ms\n",
-						EDTT_IF_RECHECK_DELTA);
-				k_sleep(K_MSEC(EDTT_IF_RECHECK_DELTA));
+				if (edtt_wake_peer != UINT_MAX) {
+					int err;
+
+					phy_sync_ctrl_sideband_wait();
+					err = k_sem_take(&edtt_input, K_FOREVER);
+					if (err != 0) {
+						return -1;
+					}
+				} else {
+					k_sleep(K_MSEC(EDTT_IF_RECHECK_DELTA));
+				}
 			} else {
 				bs_trace_raw_time(9, "EDTT: No enough data yet,"
 						"returning\n");
@@ -137,6 +194,10 @@ int edtt_write(uint8_t *ptr, size_t size, int flags)
 	}
 	bs_trace_raw_time(9, "EDTT: Asked to write %i bytes\n", size);
 
+	if (edtt_wake_peer != UINT_MAX) {
+		phy_sync_ctrl_sideband_prepare_send();
+	}
+
 	if (write(fifo[TO_EDTT], ptr, size) != size) {
 		if (errno == EPIPE) {
 			bs_trace_error_line("EDTT IF suddenly closed by other "
@@ -148,6 +209,11 @@ int edtt_write(uint8_t *ptr, size_t size, int flags)
 		}
 		bs_trace_error_line("EDTT IF: Unexpected error on write\n");
 	}
+
+	if (edtt_wake_peer != UINT_MAX) {
+		phy_sync_ctrl_sideband_wake(edtt_wake_peer);
+	}
+
 	return size;
 }
 
@@ -221,6 +287,10 @@ static void edptd_create_fifo_if(void)
 
 static void edttd_clean_up(void)
 {
+	if (edtt_wake_peer != UINT_MAX) {
+		phy_sync_ctrl_sideband_unregister();
+	}
+
 	for (int dir = TO_DEVICE ; dir <= TO_EDTT ; dir++) {
 		if (fifo_path[dir]) {
 			if (fifo[dir] != -1) {

@@ -7,6 +7,8 @@
 
 #include <stddef.h>
 #include <stdbool.h>
+#include <errno.h>
+#include <poll.h>
 #include "bs_cmd_line.h"
 #include "bs_dynargs.h"
 #include "bs_utils.h"
@@ -17,6 +19,9 @@
 #include "NRF_HWLowL.h"
 #include "xo_if.h"
 #include "bsim_args_runner.h"
+#include "bs_pc_base_types.h"
+#include "irq_ctrl.h"
+#include "phy_sync_ctrl.h"
 
 /* By default every second we will inform the Phy simulator about our timing */
 #define BSIM_DEFAULT_PHY_MAX_RESYNC_OFFSET 1000000
@@ -31,6 +36,10 @@ static struct {
 
 static bs_time_t phy_sync_ctrl_event_timer = TIME_NEVER;
 static bs_time_t last_resync_time;
+
+#ifdef PB_WAITV2_WAKEABLE
+static void psc_sideband_check(bs_time_t event_time);
+#endif
 
 static void psc_program_next_event(void)
 {
@@ -55,6 +64,9 @@ static void phy_sync_ctrl_event_reached(void)
 
 	hwll_sync_time_with_phy(last_resync_time);
 	psc_program_next_event();
+#ifdef PB_WAITV2_WAKEABLE
+	psc_sideband_check(last_resync_time);
+#endif
 }
 
 NSI_HW_EVENT(phy_sync_ctrl_event_timer, phy_sync_ctrl_event_reached, 900);
@@ -93,6 +105,180 @@ void phy_sync_ctrl_set_max_resync_offset(bs_time_t max_resync_offset)
 void tm_set_phy_max_resync_offset(bs_time_t offset_in_us)
 {
 	phy_sync_ctrl_set_max_resync_offset(offset_in_us);
+}
+
+#ifdef PB_WAITV2_WAKEABLE
+/* Match the lead time used for the regular PHY synchronization wait. */
+#define PHY_REQUEST_LEAD_US 2U
+
+static struct {
+	int fd;
+	uint32_t cpu;
+	uint32_t irq;
+	bool waiting;
+} sideband = { .fd = -1 };
+
+static bs_time_t sideband_timer = TIME_NEVER;
+
+static bool psc_sideband_ready(void)
+{
+	struct pollfd input = { .fd = sideband.fd, .events = POLLIN };
+	int ret;
+
+	if (!sideband.waiting) {
+		return false;
+	}
+
+	do {
+		ret = poll(&input, 1, 0);
+	} while (ret < 0 && errno == EINTR);
+
+	if (ret < 0 || (input.revents & POLLNVAL) != 0) {
+		bs_trace_error_time_line("Checking sideband input failed\n");
+	}
+
+	return (input.revents & (POLLIN | POLLHUP | POLLERR)) != 0;
+}
+
+static void psc_sideband_schedule(bs_time_t event_time)
+{
+	sideband_timer = event_time;
+	nsi_hws_find_next_event();
+}
+
+static void psc_sideband_check(bs_time_t event_time)
+{
+	if (sideband_timer == TIME_NEVER && psc_sideband_ready()) {
+		psc_sideband_schedule(event_time);
+	}
+}
+
+static void psc_sideband_event(void)
+{
+	sideband_timer = TIME_NEVER;
+
+	if (psc_sideband_ready()) {
+		sideband.waiting = false;
+		hw_irq_ctrl_raise_im(sideband.cpu, sideband.irq);
+	}
+}
+
+/* Let the transport run before the radio abort reevaluation at this time. */
+NSI_HW_EVENT(sideband_timer, psc_sideband_event, 899);
+
+static void psc_sideband_align(void)
+{
+	bs_time_t now = nsi_hws_get_time();
+	bs_time_t phy_time = hwll_phy_time_from_dev(now);
+
+	if (hwll_get_last_phy_time() < phy_time) {
+		hwll_wait_for_phy_simu_time(phy_time);
+		phy_sync_ctrl_set_last_phy_sync_time(now);
+	}
+}
+
+static void psc_before_event(void)
+{
+	if (!sideband.waiting || sideband_timer != TIME_NEVER) {
+		return;
+	}
+
+	bs_time_t now = nsi_hws_get_time();
+	bs_time_t phy_time = hwll_dev_time_from_phy(hwll_get_last_phy_time());
+
+	/* A radio continuation can be due at a future local time. */
+	if (phy_time >= now) {
+		psc_sideband_check(phy_time);
+		if (sideband_timer != TIME_NEVER) {
+			return;
+		}
+	}
+
+	if (hwll_radio_response_pending()) {
+		return;
+	}
+
+	bs_time_t next =
+		nsi_hws_get_next_event_time_excluding(&phy_sync_ctrl_event_timer);
+
+	if (next <= now || (next != TIME_NEVER &&
+	    (next - now <= PHY_REQUEST_LEAD_US ||
+	     (sync_args.max_resync_offset != TIME_NEVER &&
+	      next - now < sync_args.max_resync_offset)))) {
+		return;
+	}
+
+	bs_time_t deadline = next == TIME_NEVER ? TIME_NEVER :
+			     hwll_phy_time_from_dev(next - PHY_REQUEST_LEAD_US);
+
+	psc_sideband_align();
+	if (psc_sideband_ready()) {
+		phy_time = hwll_dev_time_from_phy(hwll_get_last_phy_time());
+		psc_sideband_schedule(BS_MAX(now, phy_time));
+		return;
+	}
+
+	if (deadline <= hwll_get_last_phy_time()) {
+		return;
+	}
+
+	bs_time_t end = hwll_dev_time_from_phy(hwll_wait_wakeable(deadline));
+
+	last_resync_time = end > now ? end : now;
+	psc_program_next_event();
+
+	/* Advance to the end of the wait even when it expired without input. */
+	psc_sideband_schedule(last_resync_time);
+}
+#endif
+
+int phy_sync_ctrl_sideband_register(int fd, uint32_t cpu, uint32_t irq)
+{
+#ifdef PB_WAITV2_WAKEABLE
+	hwll_enable_radio_wake();
+	sideband.fd = fd;
+	sideband.cpu = cpu;
+	sideband.irq = irq;
+	nsi_hws_set_before_event_hook(psc_before_event);
+	return 0;
+#else
+	return -ENOTSUP;
+#endif
+}
+
+void phy_sync_ctrl_sideband_unregister(void)
+{
+#ifdef PB_WAITV2_WAKEABLE
+	sideband.fd = -1;
+	sideband.waiting = false;
+	sideband_timer = TIME_NEVER;
+	nsi_hws_set_before_event_hook(NULL);
+	nsi_hws_find_next_event();
+#endif
+}
+
+void phy_sync_ctrl_sideband_wait(void)
+{
+#ifdef PB_WAITV2_WAKEABLE
+	sideband.waiting = true;
+	psc_sideband_check(nsi_hws_get_time());
+#endif
+}
+
+void phy_sync_ctrl_sideband_prepare_send(void)
+{
+#ifdef PB_WAITV2_WAKEABLE
+	if (!hwll_radio_response_pending()) {
+		psc_sideband_align();
+	}
+#endif
+}
+
+void phy_sync_ctrl_sideband_wake(uint32_t device)
+{
+#ifdef PB_WAITV2_WAKEABLE
+	hwll_send_wake(device);
+#endif
 }
 
 static double tmp_start_of;

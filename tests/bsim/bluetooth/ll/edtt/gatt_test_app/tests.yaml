@@ -18,5 +18,5 @@ tests:
     extra_args:
       CONF_FILE=prj_llcp.conf
     required_applications:
-      - application: bluetooth.controller.edtt.hci_test_app.dut
+      - application: bluetooth.controller.edtt.hci_test_app.tst
         path: ../hci_test_app

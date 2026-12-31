@@ -29,6 +29,8 @@ void nsi_hws_one_event(void);
 void nsi_hws_set_end_of_time(uint64_t new_end_of_time);
 void nsi_hws_find_next_event(void);
 uint64_t nsi_hws_get_next_event_time(void);
+uint64_t nsi_hws_get_next_event_time_excluding(const uint64_t *excluded);
+void nsi_hws_set_before_event_hook(void (*hook)(void));
 
 #ifdef __cplusplus
 }
