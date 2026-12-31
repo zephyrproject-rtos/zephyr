@@ -529,24 +529,61 @@ static bool db_hash_is_valid(void)
 }
 
 /* A Service Changed confirmation makes a robust caching client change-aware
- * only once every indication queued to the connection has completed, see
- * sc_aware_check()
+ * only if the indications that it confirmed cover every database change, see
+ * sc_aware_check(). The changes are counted by db_hash.db_generation, which
+ * skips 0: generation 0 means that an indication covers none.
  */
 static struct {
 	/* Indications queued to the connection that have not completed */
 	uint8_t count;
+	/* Latest generation that those cover, or 0 if one of them covers none
+	 * and no full range was queued after it
+	 */
+	atomic_val_t gen;
 } sc_conn[CONFIG_BT_MAX_CONN];
 
-/* Called before an indication is queued to conn */
-static void sc_conn_queue(struct bt_conn *conn)
+/* Generation covered by the last dispatched range, and so by the ranges saved
+ * for the peers that were not connected then
+ */
+static atomic_val_t sc_covered_gen;
+/* Generation covered by the range being dispatched */
+static atomic_val_t sc_dispatch_gen;
+/* Whether the range being dispatched is the full range */
+static bool sc_dispatch_full;
+
+/* Generations are compared within half of their range */
+static bool gen_newer(atomic_val_t a, atomic_val_t b)
 {
-	sc_conn[bt_conn_index(conn)].count++;
+	unsigned long delta = (unsigned long)a - (unsigned long)b;
+
+	return delta != 0UL && delta <= LONG_MAX;
 }
 
-/* Called if queueing fails */
-static void sc_conn_unqueue(struct bt_conn *conn)
+/* Called before an indication is queued to conn, returns what to pass to
+ * sc_conn_unqueue() if queueing fails. A generation of 0 is unknown: only a
+ * full range covers the changes before it, a narrower range does not.
+ */
+static atomic_val_t sc_conn_queue(struct bt_conn *conn, atomic_val_t covered, bool full)
 {
-	sc_conn[bt_conn_index(conn)].count--;
+	uint8_t index = bt_conn_index(conn);
+	atomic_val_t prev = sc_conn[index].gen;
+
+	if ((sc_conn[index].count == 0U) || (covered == 0) || (prev == 0 && full) ||
+	    (prev != 0 && gen_newer(covered, prev))) {
+		sc_conn[index].gen = covered;
+	}
+
+	sc_conn[index].count++;
+
+	return prev;
+}
+
+static void sc_conn_unqueue(struct bt_conn *conn, atomic_val_t prev)
+{
+	uint8_t index = bt_conn_index(conn);
+
+	sc_conn[index].count--;
+	sc_conn[index].gen = prev;
 }
 
 /* Called for every completion, returns whether none is left */
@@ -1364,6 +1401,8 @@ static void do_db_hash(void)
 			if (atomic_get(&db_hash.db_generation) == hash_generation) {
 				(void)k_work_cancel_delayable(&gatt_sc.work);
 				atomic_clear_bit(gatt_sc.flags, SC_RANGE_CHANGED);
+				/* The saved ranges cover every change */
+				sc_covered_gen = hash_generation;
 			}
 			k_sched_unlock();
 
@@ -1378,7 +1417,10 @@ static void do_db_hash(void)
 		 * Indicate Service Changed to all bonded devices for the full
 		 * database range to invalidate client-side cache and force
 		 * discovery on reconnect.
+		 * Until that is sent, no confirmation covers every change.
 		 */
+		k_sched_lock();
+		sc_covered_gen = 0;
 		sc_indicate(0x0001, 0xffff);
 
 		/* Hash did not match, so all peers are change-unaware from here
@@ -1391,6 +1433,7 @@ static void do_db_hash(void)
 				set_change_aware_no_store(cfg, false);
 			}
 		}
+		k_sched_unlock();
 
 		atomic_set_bit(gatt_sc.flags, DB_HASH_STORE);
 
@@ -1901,12 +1944,13 @@ static void sc_range_add(uint16_t start, uint16_t end)
  * The client receives and confirms a Handle Value Indication
  * for the Service Changed characteristic
  *
- * Not while another indication is queued to the connection, or while a range
- * that could not be sent is saved for the peer: the indications that the
- * client confirmed do not cover those.
+ * Only if the indications that the client confirmed cover every change of the
+ * database: none is left to complete, they cover the current generation, and
+ * no range that could not be sent is saved for the peer.
  */
 static void sc_aware_check(struct bt_conn *conn, uint8_t err, bool drained)
 {
+	uint8_t index = bt_conn_index(conn);
 	struct gatt_sc_cfg *sc;
 	struct gatt_cf_cfg *cfg;
 
@@ -1914,15 +1958,24 @@ static void sc_aware_check(struct bt_conn *conn, uint8_t err, bool drained)
 		return;
 	}
 
+	/* A database change takes its generation and sets its range under the
+	 * host lock
+	 */
+	bt_dev_lock();
+
 	sc = find_sc_cfg(conn->id, gatt_conn_dst(conn));
 
-	if ((sc != NULL) && (sc->data.start == 0U) && (sc->data.end == 0U) &&
+	if ((sc_conn[index].gen != 0) &&
+	    (sc_conn[index].gen == atomic_get(&db_hash.db_generation)) &&
+	    (sc != NULL) && (sc->data.start == 0U) && (sc->data.end == 0U) &&
 	    bt_att_fixed_chan_only(conn)) {
 		cfg = find_cf_cfg(conn);
 		if (cfg && CF_ROBUST_CACHING(cfg)) {
 			set_change_aware(cfg, true);
 		}
 	}
+
+	bt_dev_unlock();
 }
 #endif /* CONFIG_BT_GATT_CACHING */
 
@@ -1993,7 +2046,9 @@ static void sc_process(struct k_work *work)
 	bool keep;
 	int err;
 
-	/* Start the dispatch under the host lock, see sc_indicate_rsp() */
+	/* A database change takes its generation and sets its range under the
+	 * host lock: take the range and its generation together
+	 */
 	bt_dev_lock();
 
 	/* Nothing can be sent while the host is not ready, and while the
@@ -2019,6 +2074,13 @@ static void sc_process(struct k_work *work)
 	atomic_clear_bit(sc->flags, SC_RANGE_CHANGED);
 	sc->start = 0U;
 	sc->end = 0U;
+
+#if defined(CONFIG_BT_GATT_CACHING)
+	sc_dispatch_gen = atomic_get(&db_hash.db_generation);
+
+	sc_dispatch_full = (start == BT_ATT_FIRST_ATTRIBUTE_HANDLE) &&
+			   (end == BT_ATT_LAST_ATTRIBUTE_HANDLE);
+#endif /* CONFIG_BT_GATT_CACHING */
 
 	/* Only used while sending: the responses come to sc_indicate_rsp() */
 	params.attr = &_1_gatt_svc.attrs[2];
@@ -2047,6 +2109,13 @@ static void sc_process(struct k_work *work)
 	 */
 	keep = !data.sc_visited || atomic_test_bit(sc->flags, SC_WAIT_SETTINGS) ||
 	       !bt_is_ready();
+
+#if defined(CONFIG_BT_GATT_CACHING)
+	/* The range is now saved for the peers that are not connected */
+	if (!keep) {
+		sc_covered_gen = sc_dispatch_gen;
+	}
+#endif /* CONFIG_BT_GATT_CACHING */
 
 	bt_dev_lock();
 
@@ -2374,7 +2443,12 @@ static void db_changed(void)
 	struct bt_conn *conn;
 	int i;
 
-	(void)atomic_inc(&db_hash.db_generation);
+	/* Skip 0, see sc_conn. Changes are made under the host lock. */
+	if (atomic_get(&db_hash.db_generation) == -1) {
+		atomic_set(&db_hash.db_generation, 1);
+	} else {
+		(void)atomic_inc(&db_hash.db_generation);
+	}
 
 	if (IS_ENABLED(CONFIG_BT_LONG_WQ)) {
 		bt_long_wq_reschedule(&db_hash.work, DB_HASH_TIMEOUT);
@@ -3941,8 +4015,10 @@ static uint8_t notify_cb(const struct bt_gatt_attr *attr, uint16_t handle,
 		if ((data->type == BT_GATT_CCC_INDICATE) &&
 		    (cfg->value & BT_GATT_CCC_INDICATE)) {
 #if defined(CONFIG_BT_GATT_CACHING)
+			atomic_val_t prev = 0;
+
 			if (own_sc) {
-				sc_conn_queue(conn);
+				prev = sc_conn_queue(conn, sc_dispatch_gen, sc_dispatch_full);
 			}
 #endif /* CONFIG_BT_GATT_CACHING */
 
@@ -3961,7 +4037,7 @@ static uint8_t notify_cb(const struct bt_gatt_attr *attr, uint16_t handle,
 			} else if (sc) {
 #if defined(CONFIG_BT_GATT_CACHING)
 				if (own_sc) {
-					sc_conn_unqueue(conn);
+					sc_conn_unqueue(conn, prev);
 				}
 #endif /* CONFIG_BT_GATT_CACHING */
 				notify_sc_keep(data, id, &peer);
@@ -4563,6 +4639,9 @@ static void sc_restore(struct bt_conn *conn)
 {
 	struct gatt_sc_cfg *cfg;
 	uint8_t index;
+#if defined(CONFIG_BT_GATT_CACHING)
+	atomic_val_t prev;
+#endif /* CONFIG_BT_GATT_CACHING */
 
 	cfg = find_sc_cfg(conn->id, gatt_conn_dst(conn));
 	if (!cfg) {
@@ -4598,12 +4677,13 @@ static void sc_restore(struct bt_conn *conn)
 	sc_restore_params[index].len = sizeof(sc_range[index]);
 
 #if defined(CONFIG_BT_GATT_CACHING)
-	sc_conn_queue(conn);
+	/* The saved range covers what was dispatched until now */
+	prev = sc_conn_queue(conn, sc_covered_gen, false);
 #endif /* CONFIG_BT_GATT_CACHING */
 
 	if (bt_gatt_indicate(conn, &sc_restore_params[index])) {
 #if defined(CONFIG_BT_GATT_CACHING)
-		sc_conn_unqueue(conn);
+		sc_conn_unqueue(conn, prev);
 #endif /* CONFIG_BT_GATT_CACHING */
 		sc_restore_target[index] = NULL;
 		atomic_clear_bit(sc_restore_pending, index);
