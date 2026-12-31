@@ -1,0 +1,7 @@
+/*
+ * Copyright (c) 2026 David Paul-Beier
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include "zedboard.dts"

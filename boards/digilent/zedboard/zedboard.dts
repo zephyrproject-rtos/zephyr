@@ -34,16 +34,28 @@
 		#address-cells = <1>;
 		#size-cells = <0>;
 
+		/*
+		 * CPU 1 waits in the boot ROM until an entry address is
+		 * written to 0xfffffff0 and an event is sent.
+		 */
 		cpu0: cpu@0 {
 			compatible = "arm,cortex-a9";
 			reg = <0>;
 			device_type = "cpu";
+			i-cache-line-size = <32>;
+			d-cache-line-size = <32>;
+			enable-method = "spin-table";
+			cpu-release-addr = <0 0xfffffff0>;
 		};
 
 		cpu1: cpu@1 {
 			compatible = "arm,cortex-a9";
 			reg = <1>;
 			device_type = "cpu";
+			i-cache-line-size = <32>;
+			d-cache-line-size = <32>;
+			enable-method = "spin-table";
+			cpu-release-addr = <0 0xfffffff0>;
 		};
 	};
 
