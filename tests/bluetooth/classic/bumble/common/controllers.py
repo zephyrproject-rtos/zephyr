@@ -11,11 +11,35 @@ import sys
 
 import bumble.logging
 from bt_sim_controller import bt_sim_controller as Controller
+from bumble.core import PhysicalTransport
 from bumble.link import LocalLink
 from bumble.transport import open_transport
 from bumble.transport.tcp_server import open_tcp_server_transport_with_socket
 
 logger = logging.getLogger(__name__)
+
+
+class sim_link(LocalLink):
+    """Bumble's link, with the source address of LE data that the receiver knows.
+
+    Bumble gives the random address of the sender as the source of LE data, while
+    the receiver knows the connection by the address it was made with: the public
+    address of a device that uses its public address.
+    """
+
+    def send_acl_data(self, sender_controller, destination_address, transport, data):
+        connection = None
+        if transport == PhysicalTransport.LE:
+            connection = sender_controller.le_connections.get(destination_address)
+        if connection is None:
+            super().send_acl_data(sender_controller, destination_address, transport, data)
+            return
+
+        destination = self.find_le_controller(destination_address)
+        if destination is not None:
+            asyncio.get_running_loop().call_soon(
+                destination.on_link_acl_data, connection.self_address, transport, data
+            )
 
 
 def generate_unique_bd_address(existing_addresses: set) -> str:
@@ -148,7 +172,7 @@ async def async_sim_controllers():
         )
         return
 
-    link = LocalLink()
+    link = sim_link()
     transports: list = []
     controllers: list = []
     bd_addresses: set = set()
