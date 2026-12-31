@@ -119,6 +119,9 @@ struct esp32_wifi_runtime {
 	atomic_t connect_seq;
 	struct k_work_delayable connect_retry_work;
 	struct k_work_delayable connect_timeout_work;
+	/* Connected event waiting for the link to settle. */
+	struct k_work_delayable sta_settle_work;
+	bool sta_settle_pending;
 	bool ap_config_busy;
 	bool ap_running;
 	struct k_mutex send_lock;
@@ -215,6 +218,7 @@ enum esp32_wifi_internal_event_id {
 	ESP32_WIFI_EVENT_AP_CONFIG_BEGIN,
 	ESP32_WIFI_EVENT_AP_CONFIG_DONE,
 	ESP32_WIFI_EVENT_AP_CONFIG_FAILED,
+	ESP32_WIFI_EVENT_STA_SETTLED,
 	ESP32_WIFI_EVENT_CONNECT_RETRY,
 	ESP32_WIFI_EVENT_CONNECT_TIMEOUT,
 	ESP32_WIFI_EVENT_CONNECT_CANCEL,
@@ -729,6 +733,24 @@ static void esp_wifi_handle_sta_bss_rssi_low_event(void *event_data)
 }
 #endif /* CONFIG_ESP32_WIFI_SIGNAL_CHANGE_EVENT */
 
+/* An access point may drop data sent right after the key handshake, such as
+ * the first DHCP message, so the connected event is taken up
+ * CONFIG_ESP32_WIFI_STA_LINK_UP_DELAY_MS after the library posts it.
+ */
+static void esp32_wifi_sta_settle_work(struct k_work *work)
+{
+	if (esp32_wifi_post_internal_event(ESP32_WIFI_EVENT_STA_SETTLED) != 0) {
+		(void)k_work_reschedule(k_work_delayable_from_work(work),
+					K_MSEC(ESP32_WIFI_EVENT_REPOST_MS));
+	}
+}
+
+static void esp32_wifi_sta_settle_cancel(void)
+{
+	(void)k_work_cancel_delayable(&esp32_data.sta_settle_work);
+	esp32_data.sta_settle_pending = false;
+}
+
 #if defined(CONFIG_ESP32_WIFI_WNM_SUPPORT)
 static void esp32_wifi_handle_connect_retry(void);
 
@@ -1001,6 +1023,19 @@ static void esp_wifi_handle_sta_connect_event(void *event_data)
 #else
 	wifi_mgmt_raise_connect_result_event(esp32_wifi_iface, WIFI_STATUS_CONN_SUCCESS);
 #endif
+}
+
+/* Takes up a waiting connected event. Returns true if there was one. */
+static bool esp32_wifi_sta_settle_finish(void)
+{
+	if (!esp32_data.sta_settle_pending) {
+		return false;
+	}
+
+	esp32_wifi_sta_settle_cancel();
+	esp_wifi_handle_sta_connect_event(NULL);
+
+	return true;
 }
 
 /* A transition the supplicant drives itself, which it reconnects from on its
@@ -1616,6 +1651,12 @@ void esp_wifi_event_handler(const char *event_base, int32_t event_id, void *even
 		switch (event_id) {
 #if defined(CONFIG_ESP32_WIFI_WNM_SUPPORT)
 		case ESP32_WIFI_EVENT_ROAM_TIMEOUT:
+			/* The transition completed, the link is settling. */
+			if (esp32_data.state == ESP32_STA_ROAMING) {
+				if (esp32_wifi_sta_settle_finish()) {
+					break;
+				}
+			}
 			esp32_wifi_handle_roam_timeout();
 			break;
 #endif
@@ -1624,6 +1665,9 @@ void esp_wifi_event_handler(const char *event_base, int32_t event_id, void *even
 			esp32_wifi_handle_rssi_recover();
 			break;
 #endif
+		case ESP32_WIFI_EVENT_STA_SETTLED:
+			(void)esp32_wifi_sta_settle_finish();
+			break;
 		case ESP32_WIFI_EVENT_AP_CONFIG_BEGIN:
 			ap_data->ap_config_busy = true;
 			break;
@@ -1641,6 +1685,13 @@ void esp_wifi_event_handler(const char *event_base, int32_t event_id, void *even
 			esp32_wifi_handle_connect_retry();
 			break;
 		case ESP32_WIFI_EVENT_CONNECT_TIMEOUT:
+			/* Connected in time, the link is settling. */
+			if (esp32_data.state == ESP32_STA_CONNECTING &&
+			    !esp32_data.connect_auto) {
+				if (esp32_wifi_sta_settle_finish()) {
+					break;
+				}
+			}
 			esp32_wifi_handle_connect_timeout();
 			break;
 		case ESP32_WIFI_EVENT_CONNECT_CANCEL:
@@ -1659,6 +1710,7 @@ void esp_wifi_event_handler(const char *event_base, int32_t event_id, void *even
 		k_sem_give(&esp32_sta_started_sem);
 		break;
 	case WIFI_EVENT_STA_STOP:
+		esp32_wifi_sta_settle_cancel();
 		if (esp32_data.state == ESP32_STA_DISCONNECTING) {
 			esp32_wifi_connect_abort_done(ESP32_STA_STOPPED);
 		} else if (esp32_data.state == ESP32_STA_CONNECTING) {
@@ -1685,9 +1737,16 @@ void esp_wifi_event_handler(const char *event_base, int32_t event_id, void *even
 		net_if_dormant_on(esp32_wifi_iface);
 		break;
 	case WIFI_EVENT_STA_CONNECTED:
-		esp_wifi_handle_sta_connect_event(event_data);
+		if (CONFIG_ESP32_WIFI_STA_LINK_UP_DELAY_MS == 0) {
+			esp_wifi_handle_sta_connect_event(event_data);
+			break;
+		}
+		esp32_data.sta_settle_pending = true;
+		(void)k_work_reschedule(&esp32_data.sta_settle_work,
+					K_MSEC(CONFIG_ESP32_WIFI_STA_LINK_UP_DELAY_MS));
 		break;
 	case WIFI_EVENT_STA_DISCONNECTED:
+		esp32_wifi_sta_settle_cancel();
 		esp_wifi_handle_sta_disconnect_event(event_data);
 		break;
 #if defined(CONFIG_ESP32_WIFI_SIGNAL_CHANGE_EVENT)
@@ -2913,6 +2972,7 @@ static int esp32_wifi_dev_init(const struct device *dev)
 	k_sem_init(&esp32_data.tx_done_sem, 0, 1);
 	k_work_init_delayable(&esp32_data.connect_retry_work, esp32_wifi_connect_retry_work);
 	k_work_init_delayable(&esp32_data.connect_timeout_work, esp32_wifi_connect_timeout_work);
+	k_work_init_delayable(&esp32_data.sta_settle_work, esp32_wifi_sta_settle_work);
 #if defined(CONFIG_ESP32_WIFI_RRM_SUPPORT)
 	esp32_data.enable_11k = true;
 #endif
