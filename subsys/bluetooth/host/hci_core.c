@@ -4858,6 +4858,7 @@ int bt_enable(bt_ready_cb_t cb)
 
 int bt_disable(void)
 {
+	struct net_buf *buf;
 	int err;
 
 	if (atomic_test_and_set_bit(bt_dev.flags, BT_DEV_DISABLE)) {
@@ -4922,7 +4923,21 @@ int bt_disable(void)
 #if defined(CONFIG_BT_RECV_WORKQ_BT)
 	/* Abort RX thread */
 	k_thread_abort(&bt_workq.thread);
+
+	/* The thread may not have got to rx_work. bt_enable() starts the workqueue
+	 * with nothing queued, and work that is marked as queued is not queued again.
+	 */
+	k_work_init(&rx_work, rx_work_handler);
 #endif
+
+	/* The closed transport delivers nothing more. What is still queued is not for
+	 * the RX work to handle now, or after the next bt_enable().
+	 */
+	buf = net_buf_slist_get(&bt_dev.rx_queue);
+	while (buf != NULL) {
+		net_buf_unref(buf);
+		buf = net_buf_slist_get(&bt_dev.rx_queue);
+	}
 
 	/* Some functions rely on checking this bitfield */
 	memset(bt_dev.supported_commands, 0x00, sizeof(bt_dev.supported_commands));
