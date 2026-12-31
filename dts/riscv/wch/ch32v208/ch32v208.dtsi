@@ -60,3 +60,7 @@
 &cpu0 {
 	clock-frequency = <DT_FREQ_M(120)>;
 };
+
+&usb0 {
+	interrupts = <59>;
+};
