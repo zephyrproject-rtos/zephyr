@@ -318,6 +318,12 @@ void k_thread_foreach_unlocked_filter_by_cpu(unsigned int cpu,
 /*
  * Thread user options. May be needed by assembly code. Common part uses low
  * bits, arch-specific use high bits.
+ *
+ *   bits  0-4   common options (K_ESSENTIAL ... K_CALLBACK_STATE)
+ *   bit   5     reserved for kernel use (K_THREAD_OPTIONS_RESERVED)
+ *   bits  6-12  unassigned, available for new options
+ *   bits 13-15  architecture-specific options (K_DSP_REGS, K_AGU_REGS,
+ *               K_SSE_REGS)
  */
 
 /**
@@ -371,6 +377,18 @@ void k_thread_foreach_unlocked_filter_by_cpu(unsigned int cpu,
  * Effectively it serves as a tiny bit of zero-overhead TLS data.
  */
 #define K_CALLBACK_STATE (BIT(4))
+
+/**
+ * @brief Thread options reserved for kernel use
+ *
+ * @details
+ * Mask of the thread option bits that only the kernel may set. Passing any of
+ * them to k_thread_create() fails an assertion and is rejected for user mode
+ * threads; passing them to the static thread definition macros fails the
+ * build. The value of this mask may change in future releases should the
+ * kernel need to reserve additional bits.
+ */
+#define K_THREAD_OPTIONS_RESERVED (BIT(5))
 
 /**
  * @cond INTERNAL_HIDDEN
@@ -998,6 +1016,8 @@ struct _static_thread_data {
 #define Z_THREAD_COMMON_DEFINE(name, stack_size,			\
 			       entry, p1, p2, p3,			\
 			       prio, options, delay)			\
+	BUILD_ASSERT(((options) & K_THREAD_OPTIONS_RESERVED) == 0U,	\
+		     "options of thread " #name " use bits reserved for the kernel"); \
 	struct k_thread _k_thread_obj_##name;				\
 	const STRUCT_SECTION_ITERABLE(_static_thread_data,		\
 				_k_thread_data_##name) =		\

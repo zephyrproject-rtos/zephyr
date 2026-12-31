@@ -98,9 +98,6 @@ struct _thread_base {
 	uint8_t thread_state;
 
 #ifdef CONFIG_SMP
-	/* True for the per-CPU idle threads */
-	uint8_t is_idle;
-
 	/* Identify CPU on which thread is (or was last) executing */
 	uint8_t cpu;
 

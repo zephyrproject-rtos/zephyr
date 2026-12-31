@@ -12,6 +12,11 @@
 #include <kernel_internal.h>
 #include <timeout_q.h>
 
+/* Thread option marking a per-CPU idle thread, set only by the kernel at boot */
+#define K_IDLE_THREAD (BIT(5))
+
+BUILD_ASSERT((K_IDLE_THREAD & ~K_THREAD_OPTIONS_RESERVED) == 0U,
+	     "K_IDLE_THREAD must be within K_THREAD_OPTIONS_RESERVED");
 
 #define Z_STATE_STR_DUMMY       "dummy"
 #define Z_STATE_STR_PENDING     "pending"
@@ -268,19 +273,10 @@ static ALWAYS_INLINE bool should_preempt(const struct k_thread *thread,
 }
 
 
-static inline bool z_is_idle_thread_entry(k_thread_entry_t entry_point)
-{
-	return entry_point == idle;
-}
-
 static inline bool z_is_idle_thread_object(const struct k_thread *thread)
 {
 #ifdef CONFIG_MULTITHREADING
-#ifdef CONFIG_SMP
-	return thread->base.is_idle;
-#else
-	return thread == &z_idle_threads[0];
-#endif /* CONFIG_SMP */
+	return (thread->base.user_options & K_IDLE_THREAD) != 0U;
 #else
 	return false;
 #endif /* CONFIG_MULTITHREADING */
