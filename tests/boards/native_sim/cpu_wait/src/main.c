@@ -13,6 +13,48 @@
 #include <zephyr/irq.h>
 #include "board_soc.h"
 
+#define TEST_IRQ 31U /* Unused on native_sim. */
+
+static volatile bool irq_handled;
+
+static void test_isr(const void *arg)
+{
+	ARG_UNUSED(arg);
+	irq_handled = true;
+}
+
+/* A pending IRQ must wake the CPU without waiting for the next timer tick. */
+static void check_idle_pending_irq(bool atomic)
+{
+	IRQ_CONNECT(TEST_IRQ, 1, test_isr, NULL, 0);
+	irq_enable(TEST_IRQ);
+	irq_handled = false;
+
+	unsigned int key = irq_lock();
+	uint64_t start = posix_get_hw_cycle();
+
+	k_irq_set_pending(TEST_IRQ);
+	if (atomic) {
+		k_cpu_atomic_idle(key);
+	} else {
+		k_cpu_idle();
+	}
+	irq_disable(TEST_IRQ);
+
+	zassert_true(irq_handled);
+	zassert_equal(posix_get_hw_cycle(), start, "CPU slept after handling the pending IRQ");
+}
+
+ZTEST(native_cpu_hold, test_atomic_idle_pending_irq)
+{
+	check_idle_pending_irq(true);
+}
+
+ZTEST(native_cpu_hold, test_idle_pending_irq)
+{
+	check_idle_pending_irq(false);
+}
+
 /**
  * @brief Basic test of the POSIX arch k_busy_wait() and cpu_hold()
  * functions

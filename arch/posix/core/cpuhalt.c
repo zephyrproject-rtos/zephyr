@@ -38,8 +38,8 @@ void arch_cpu_idle(void)
 #if defined(CONFIG_SYS_IDLE_HOOKS)
 	sys_trace_idle();
 #endif
-	posix_irq_full_unlock();
-	posix_halt_cpu();
+	/* The idle thread always returns with interrupts enabled. */
+	posix_atomic_halt_cpu(0U);
 }
 
 void arch_cpu_atomic_idle(unsigned int key)
