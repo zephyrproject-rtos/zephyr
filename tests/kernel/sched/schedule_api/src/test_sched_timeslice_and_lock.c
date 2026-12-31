@@ -643,6 +643,112 @@ ZTEST(threads_scheduling_1cpu, test_sched_coop_kept_on_abort_other_thread)
 	check_halt_keeps_cpu(false, true);
 }
 
+/* A thread that the scheduler must not switch out makes a higher priority
+ * thread ready, sets the priority of that thread to the value it already has
+ * and is interrupted. The higher priority thread runs only once the caller
+ * lets it.
+ */
+static void check_prio_set_keeps_cpu(bool lock)
+{
+	static struct k_sem sem;
+	static bool waiter_ran;
+	int prio = lock ? K_PRIO_PREEMPT(5) : K_PRIO_COOP(5);
+	bool preempted;
+	bool released;
+
+	old_prio = k_thread_priority_get(k_current_get());
+	k_thread_priority_set(k_current_get(), prio);
+	k_sem_init(&sem, 0, 1);
+	waiter_ran = false;
+
+	k_thread_create(&tthread[0], tstacks[0], STACK_SIZE, halt_waiter_entry, &sem, &waiter_ran,
+			NULL, prio - 1, 0, K_NO_WAIT);
+	/* let the thread block */
+	k_msleep(10);
+
+	if (lock) {
+		k_sched_lock();
+	}
+	k_sem_give(&sem);
+	k_thread_priority_set(&tthread[0], prio - 1);
+	/* an interrupt ends with a pass through the scheduler */
+	irq_offload(halt_interrupt, NULL);
+	preempted = waiter_ran;
+
+	if (lock) {
+		k_sched_unlock();
+	} else {
+		k_yield();
+	}
+	released = waiter_ran;
+
+	/* restore environment */
+	k_thread_abort(&tthread[0]);
+	k_thread_priority_set(k_current_get(), old_prio);
+
+	zassert_false(preempted, "a higher priority thread ran after k_thread_priority_set()");
+	zassert_true(released, "the higher priority thread did not run");
+}
+
+/**
+ * @brief Verify that setting a thread's priority keeps the scheduler locked.
+ *
+ * @details
+ * A thread that holds the scheduler lock keeps its CPU when a higher
+ * priority thread becomes ready. Setting the priority of that thread must not
+ * end that: the lock still applies at the next interrupt.
+ *
+ * Test steps:
+ * - Create a higher priority thread that waits for a semaphore.
+ * - Lock the scheduler and give the semaphore.
+ * - Set the priority of the higher priority thread to the value it already has
+ *   and take an interrupt.
+ * - Unlock the scheduler.
+ *
+ * Expected result:
+ * - The higher priority thread does not run before k_sched_unlock(), and runs
+ *   after it.
+ *
+ * @see k_sched_lock()
+ * @see k_sched_unlock()
+ * @see k_thread_priority_set()
+ *
+ * @ingroup tests_kernel_sched
+ */
+ZTEST(threads_scheduling_1cpu, test_sched_lock_kept_on_priority_set)
+{
+	check_prio_set_keeps_cpu(true);
+}
+
+/**
+ * @brief Verify that setting a thread's priority does not preempt a cooperative thread.
+ *
+ * @details
+ * A cooperative thread keeps its CPU when a higher priority thread becomes
+ * ready. Setting the priority of that thread must not end that: the
+ * cooperative thread is not switched out by the call or at the next interrupt.
+ *
+ * Test steps:
+ * - Create a higher priority thread that waits for a semaphore.
+ * - Give the semaphore from a cooperative thread.
+ * - Set the priority of the higher priority thread to the value it already has
+ *   and take an interrupt.
+ * - Yield.
+ *
+ * Expected result:
+ * - The higher priority thread does not run before k_yield(), and runs
+ *   after it.
+ *
+ * @see k_thread_priority_set()
+ * @see k_yield()
+ *
+ * @ingroup tests_kernel_sched
+ */
+ZTEST(threads_scheduling_1cpu, test_sched_coop_kept_on_priority_set)
+{
+	check_prio_set_keeps_cpu(false);
+}
+
 /**
  * @brief validate k_wakeup() in some corner scenario
  * @details trigger a timer and after expiration of timer
