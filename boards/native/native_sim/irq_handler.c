@@ -21,6 +21,7 @@
 #include "irq_handler.h"
 #include "board_soc.h"
 #include "nsi_cpu_if.h"
+#include "posix_guest_stack.h"
 
 typedef void (*normal_irq_f_ptr)(const void *);
 typedef int (*direct_irq_f_ptr)(void);
@@ -56,37 +57,15 @@ static inline void vector_to_irq(int irq_nbr, int *may_swap)
 	sys_trace_isr_exit();
 }
 
-/**
- * When an interrupt is raised, this function is called to handle it and, if
- * needed, swap to a re-enabled thread
- *
- * Note that even that this function is executing in a Zephyr thread,  it is
- * effectively the model of the interrupt controller passing context to the IRQ
- * handler and therefore its priority handling
- */
-void posix_irq_handler(void)
-{
-	uint64_t irq_lock;
+struct irq_dispatch {
 	int irq_nbr;
-	static int may_swap;
+	int *may_swap;
+};
 
-	irq_lock = hw_irq_ctrl_get_current_lock();
-
-	if (irq_lock) {
-		/* "spurious" wakes can happen with interrupts locked */
-		return;
-	}
-
-	irq_nbr = hw_irq_ctrl_get_highest_prio_irq();
-
-	if (irq_nbr == -1) {
-		/* This is a phony interrupt during a busy wait, no need for more */
-		return;
-	}
-
-	if (_kernel.cpus[0].nested == 0) {
-		may_swap = 0;
-	}
+static void dispatch_pending_irqs(void *arg)
+{
+	struct irq_dispatch *dispatch = arg;
+	int irq_nbr = dispatch->irq_nbr;
 
 	_kernel.cpus[0].nested++;
 
@@ -98,20 +77,66 @@ void posix_irq_handler(void)
 		hw_irq_ctrl_clear_irq(irq_nbr);
 
 		currently_running_irq = irq_nbr;
-		vector_to_irq(irq_nbr, &may_swap);
+		vector_to_irq(irq_nbr, dispatch->may_swap);
 		currently_running_irq = last_running_irq;
 
 		hw_irq_ctrl_set_cur_prio(last_current_running_prio);
 	} while ((irq_nbr = hw_irq_ctrl_get_highest_prio_irq()) != -1);
 
 	_kernel.cpus[0].nested--;
+}
+
+static void dispatch_on_irq_stack(void *arg)
+{
+	posix_run_on_guest_stack(K_KERNEL_STACK_BUFFER(z_interrupt_stacks[0]),
+				 K_KERNEL_STACK_SIZEOF(z_interrupt_stacks[0]),
+				 dispatch_pending_irqs, arg);
+}
+
+/**
+ * Dispatch pending interrupts and reschedule from the interrupted thread's
+ * stack once the outermost interrupt has returned.
+ */
+void posix_irq_handler(void)
+{
+	uint64_t irq_lock;
+	static int may_swap;
+	struct irq_dispatch dispatch = {.may_swap = &may_swap};
+	bool outermost = _kernel.cpus[0].nested == 0;
+
+	irq_lock = hw_irq_ctrl_get_current_lock();
+
+	if (irq_lock) {
+		/* "spurious" wakes can happen with interrupts locked */
+		return;
+	}
+
+	dispatch.irq_nbr = hw_irq_ctrl_get_highest_prio_irq();
+
+	if (dispatch.irq_nbr == -1) {
+		/* This is a phony interrupt during a busy wait, no need for more */
+		return;
+	}
+
+	if (outermost) {
+		may_swap = 0;
+	}
+
+	if (IS_ENABLED(CONFIG_ARCH_POSIX_USE_GUEST_STACK) && outermost) {
+		/* Start the interrupt bridge from the pthread stack so ISR host calls
+		 * return to that stack as well.
+		 */
+		posix_call_on_host_stack(dispatch_on_irq_stack, &dispatch);
+	} else {
+		dispatch_pending_irqs(&dispatch);
+	}
 
 	/* Call swap if all the following is true:
 	 * 1) may_swap was enabled
 	 * 2) We are not nesting irq_handler calls (interrupts)
 	 * 3) Next thread to run in the ready queue is not this thread
 	 */
-	if (may_swap
+	if (outermost && may_swap != 0
 		&& (hw_irq_ctrl_get_cur_prio() == 256)
 		&& (_kernel.ready_q.cache) && (_kernel.ready_q.cache != _current)) {
 

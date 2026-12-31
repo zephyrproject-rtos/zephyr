@@ -33,7 +33,7 @@ int nsi_exit_inner(int exit_code);
  *            Note that other components may have requested a different
  *            exit code which may have precedence if it was !=0
  */
-NSI_FUNC_NORETURN void nsi_exit(int exit_code);
+__hostcall NSI_FUNC_NORETURN void nsi_exit(int exit_code);
 
 #ifdef __cplusplus
 }

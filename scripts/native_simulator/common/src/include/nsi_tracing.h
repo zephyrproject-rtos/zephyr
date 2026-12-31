@@ -25,9 +25,9 @@ extern "C" {
 NSI_FUNC_NORETURN void nsi_print_error_and_exit(const char *format, ...);
 void nsi_print_warning(const char *format, ...);
 void nsi_print_trace(const char *format, ...);
-NSI_FUNC_NORETURN void nsi_vprint_error_and_exit(const char *format, va_list vargs);
-void nsi_vprint_warning(const char *format, va_list vargs);
-void nsi_vprint_trace(const char *format, va_list vargs);
+__hostcall NSI_FUNC_NORETURN void nsi_vprint_error_and_exit(const char *format, va_list vargs);
+__hostcall void nsi_vprint_warning(const char *format, va_list vargs);
+__hostcall void nsi_vprint_trace(const char *format, va_list vargs);
 
 /*
  * @brief Is the tracing backend connected to a ptty/terminal or not

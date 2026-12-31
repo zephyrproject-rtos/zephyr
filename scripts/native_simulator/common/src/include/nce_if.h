@@ -6,6 +6,8 @@
 #ifndef NSI_COMMON_SRC_INCL_NCE_IF_H
 #define NSI_COMMON_SRC_INCL_NCE_IF_H
 
+#include "nsi_utils.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -21,7 +23,7 @@ extern "C" {
 void *nce_init(void);
 void nce_terminate(void *this);
 void nce_boot_cpu(void *this, void (*start_routine)(void));
-void nce_halt_cpu(void *this);
+__hostcall void nce_halt_cpu(void *this);
 void nce_wake_cpu(void *this);
 int nce_is_cpu_running(void *this);
 

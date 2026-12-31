@@ -43,6 +43,10 @@ Libraries / Subsystems
 
 * Architectures
 
+  * The native simulator can run threads and interrupt handlers on their
+    respective Zephyr stacks. Applications can measure thread stack use
+    independently of simulated interrupt handlers and bridged host calls.
+
   * arm64: the x19-x28 callee-saved registers are now captured in the exception
     stack frame on the paths that may dump or unwind it (synchronous faults,
     SError, kernel oops and syscall entry) and are included in the coredump
