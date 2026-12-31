@@ -68,7 +68,7 @@ struct k_thread wait_thread_data;
  */
 static void wait_thread_entry(void *a, void *b, void *c)
 {
-	static const struct device *dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_crc));
+	const struct device *const dev = crc_get_default_device();
 
 	uint8_t data[8] = {0x0A, 0x2B, 0x4C, 0x6D, 0x8E, 0x49, 0x00, 0xC4};
 
@@ -100,7 +100,7 @@ ZTEST(crc, test_crc_8)
 	ztest_test_skip();
 #endif
 
-	static const struct device *dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_crc));
+	const struct device *const dev = crc_get_default_device();
 
 	uint8_t data[8] = {0x0A, 0x2B, 0x4C, 0x6D, 0x8E, 0x49, 0x00, 0xC4};
 
@@ -132,7 +132,7 @@ ZTEST(crc, test_crc_16)
 	ztest_test_skip();
 #endif
 
-	static const struct device *dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_crc));
+	const struct device *const dev = crc_get_default_device();
 
 	uint8_t data[8] = {0x0A, 0x2B, 0x4C, 0x6D, 0x8E, 0x49, 0x00, 0xC4};
 
@@ -162,7 +162,7 @@ ZTEST(crc, test_crc_16_ccitt)
 	ztest_test_skip();
 #endif
 
-	static const struct device *dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_crc));
+	const struct device *const dev = crc_get_default_device();
 
 	uint8_t data[8] = {0x0A, 0x2B, 0x4C, 0x6D, 0x8E, 0x49, 0x00, 0xC4};
 
@@ -192,7 +192,7 @@ ZTEST(crc, test_crc_16_itu_t)
 	ztest_test_skip();
 #endif
 
-	static const struct device *dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_crc));
+	const struct device *const dev = crc_get_default_device();
 
 	uint8_t data[8] = {0x0A, 0x2B, 0x4C, 0x6D, 0x8E, 0x49, 0x00, 0xC4};
 
@@ -222,7 +222,7 @@ ZTEST(crc, test_crc_32_c)
 	ztest_test_skip();
 #endif
 
-	static const struct device *dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_crc));
+	const struct device *const dev = crc_get_default_device();
 
 	uint8_t data[8] = {0x0A, 0x2B, 0x4C, 0x6D, 0x8E, 0x49, 0x00, 0xC4};
 
@@ -252,7 +252,7 @@ ZTEST(crc, test_crc_32_ieee)
 	ztest_test_skip();
 #endif
 
-	static const struct device *dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_crc));
+	const struct device *const dev = crc_get_default_device();
 
 	uint8_t data[8] = {0x0A, 0x2B, 0x4C, 0x6D, 0x8E, 0x49, 0x00, 0xC4};
 	struct crc_ctx ctx = {
@@ -280,7 +280,7 @@ ZTEST(crc, test_crc_32_mpeg2)
 	ztest_test_skip();
 #endif
 
-	static const struct device *dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_crc));
+	const struct device *const dev = crc_get_default_device();
 
 	uint8_t data[8] = {0x0A, 0x2B, 0x4C, 0x6D, 0x8E, 0x49, 0x00, 0xC4};
 	struct crc_ctx ctx = {
@@ -308,7 +308,7 @@ ZTEST(crc, test_crc_8_remain_3)
 	ztest_test_skip();
 #endif
 
-	static const struct device *dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_crc));
+	const struct device *const dev = crc_get_default_device();
 
 	uint8_t data[11] = {0x0A, 0x2B, 0x4C, 0x6D, 0x8E, 0x49, 0x00, 0xC4, 0x3D, 0x4D, 0x51};
 
@@ -337,7 +337,7 @@ ZTEST(crc, test_crc_16_remain_1)
 	ztest_test_skip();
 #endif
 
-	static const struct device *dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_crc));
+	const struct device *const dev = crc_get_default_device();
 
 	uint8_t data[9] = {0x0A, 0x2B, 0x4C, 0x6D, 0x8E, 0x49, 0x00, 0xC4, 0x3D};
 
@@ -367,7 +367,7 @@ ZTEST(crc, test_crc_16_ccitt_remain_2)
 	ztest_test_skip();
 #endif
 
-	static const struct device *dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_crc));
+	const struct device *const dev = crc_get_default_device();
 
 	uint8_t data[10] = {0x0A, 0x2B, 0x4C, 0x6D, 0x8E, 0x49, 0x00, 0xC4, 0xFF, 0xA0};
 
@@ -390,7 +390,7 @@ ZTEST(crc, test_crc_16_ccitt_remain_2)
  */
 ZTEST(crc, test_discontinuous_buf)
 {
-	static const struct device *dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_crc));
+	const struct device *const dev = crc_get_default_device();
 
 	uint8_t data1[5] = {0x0A, 0x2B, 0x4C, 0x6D, 0x8E};
 	uint8_t data2[5] = {0x49, 0x00, 0xC4, 0x3B, 0x78};
@@ -418,7 +418,7 @@ ZTEST(crc, test_discontinuous_buf)
 ZTEST(crc, test_crc_threadsafe)
 {
 
-	static const struct device *dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_crc));
+	const struct device *const dev = crc_get_default_device();
 
 	uint8_t data[11] = {0x0A, 0x2B, 0x4C, 0x6D, 0x8E, 0x49, 0x00, 0xC4, 0x3D, 0x4D, 0x51};
 
