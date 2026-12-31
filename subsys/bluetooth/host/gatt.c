@@ -1858,6 +1858,38 @@ static void sc_range_add(uint16_t start, uint16_t end)
 	(void)update_range(&gatt_sc.start, &gatt_sc.end, start, end);
 }
 
+#if defined(CONFIG_BT_GATT_CACHING)
+/* BLUETOOTH CORE SPECIFICATION Version 5.3 | Vol 3, Part G page 1476:
+ * 2.5.2.1 Robust Caching
+ * ... a change-unaware connected client using exactly one ATT bearer
+ * becomes change-aware when ...
+ * The client receives and confirms a Handle Value Indication
+ * for the Service Changed characteristic
+ *
+ * Not while a range that could not be sent is saved for the peer: the
+ * indications that the client confirmed do not cover it.
+ */
+static void sc_aware_check(struct bt_conn *conn, uint8_t err)
+{
+	struct gatt_sc_cfg *sc;
+	struct gatt_cf_cfg *cfg;
+
+	if (err != BT_ATT_ERR_SUCCESS) {
+		return;
+	}
+
+	sc = find_sc_cfg(conn->id, gatt_conn_dst(conn));
+
+	if ((sc != NULL) && (sc->data.start == 0U) && (sc->data.end == 0U) &&
+	    bt_att_fixed_chan_only(conn)) {
+		cfg = find_cf_cfg(conn);
+		if (cfg && CF_ROBUST_CACHING(cfg)) {
+			set_change_aware(cfg, true);
+		}
+	}
+}
+#endif /* CONFIG_BT_GATT_CACHING */
+
 static uint8_t att_err_from_int(int err);
 
 /* Response to the Service Changed indication of sc_process(). It does not use
@@ -1871,9 +1903,6 @@ static void sc_indicate_rsp(struct bt_conn *conn, int att_err, const void *pdu, 
 	uint32_t dispatch = (uint32_t)((uintptr_t)user_data >> 1);
 	uint8_t err = att_err_from_int(att_err);
 	bool current;
-#if defined(CONFIG_BT_GATT_CACHING)
-	struct gatt_cf_cfg *cfg;
-#endif
 
 	ARG_UNUSED(pdu);
 	ARG_UNUSED(length);
@@ -1906,19 +1935,7 @@ static void sc_indicate_rsp(struct bt_conn *conn, int att_err, const void *pdu, 
 	}
 
 #if defined(CONFIG_BT_GATT_CACHING)
-	/* BLUETOOTH CORE SPECIFICATION Version 5.3 | Vol 3, Part G page 1476:
-	 * 2.5.2.1 Robust Caching
-	 * ... a change-unaware connected client using exactly one ATT bearer
-	 * becomes change-aware when ...
-	 * The client receives and confirms a Handle Value Indication
-	 * for the Service Changed characteristic
-	 */
-	if (err == BT_ATT_ERR_SUCCESS && bt_att_fixed_chan_only(conn)) {
-		cfg = find_cf_cfg(conn);
-		if (cfg && CF_ROBUST_CACHING(cfg)) {
-			set_change_aware(cfg, true);
-		}
-	}
+	sc_aware_check(conn, err);
 #endif /* CONFIG_BT_GATT_CACHING */
 }
 
@@ -4467,31 +4484,11 @@ static void sc_restore_rsp(struct bt_conn *conn,
 {
 	uint8_t index = bt_conn_index(conn);
 	struct gatt_sc_cfg *target = sc_restore_target[index];
-#if defined(CONFIG_BT_GATT_CACHING)
-	struct gatt_cf_cfg *cfg;
-#endif
 
 	LOG_DBG("err 0x%02x", err);
 
 	sc_restore_target[index] = NULL;
 	atomic_clear_bit(sc_restore_pending, index);
-
-#if defined(CONFIG_BT_GATT_CACHING)
-	/* BLUETOOTH CORE SPECIFICATION Version 5.3 | Vol 3, Part G page 1476:
-	 * 2.5.2.1 Robust Caching
-	 * ... a change-unaware connected client using exactly one ATT bearer
-	 * becomes change-aware when ...
-	 * The client receives and confirms a Handle Value Indication
-	 * for the Service Changed characteristic
-	 */
-
-	if (err == BT_ATT_ERR_SUCCESS && bt_att_fixed_chan_only(conn)) {
-		cfg = find_cf_cfg(conn);
-		if (cfg && CF_ROBUST_CACHING(cfg)) {
-			set_change_aware(cfg, true);
-		}
-	}
-#endif /* CONFIG_BT_GATT_CACHING */
 
 	/* Clear the saved range only if nothing was added to it since it was
 	 * sent, otherwise keep it for the next connection.
@@ -4500,6 +4497,10 @@ static void sc_restore_rsp(struct bt_conn *conn,
 	    target == find_sc_cfg(conn->id, gatt_conn_dst(conn))) {
 		sc_reset(target);
 	}
+
+#if defined(CONFIG_BT_GATT_CACHING)
+	sc_aware_check(conn, err);
+#endif /* CONFIG_BT_GATT_CACHING */
 }
 
 static struct bt_gatt_indicate_params sc_restore_params[CONFIG_BT_MAX_CONN];
