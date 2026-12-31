@@ -527,6 +527,41 @@ static bool db_hash_is_valid(void)
 {
 	return atomic_get(&db_hash.hash_generation) == atomic_get(&db_hash.db_generation);
 }
+
+/* A Service Changed confirmation makes a robust caching client change-aware
+ * only once every indication queued to the connection has completed, see
+ * sc_aware_check()
+ */
+static struct {
+	/* Indications queued to the connection that have not completed */
+	uint8_t count;
+} sc_conn[CONFIG_BT_MAX_CONN];
+
+/* Called before an indication is queued to conn */
+static void sc_conn_queue(struct bt_conn *conn)
+{
+	sc_conn[bt_conn_index(conn)].count++;
+}
+
+/* Called if queueing fails */
+static void sc_conn_unqueue(struct bt_conn *conn)
+{
+	sc_conn[bt_conn_index(conn)].count--;
+}
+
+/* Called for every completion, returns whether none is left */
+static bool sc_conn_complete(struct bt_conn *conn)
+{
+	uint8_t index = bt_conn_index(conn);
+
+	__ASSERT(sc_conn[index].count > 0U, "No Service Changed indication queued");
+
+	if (sc_conn[index].count > 0U) {
+		sc_conn[index].count--;
+	}
+
+	return sc_conn[index].count == 0U;
+}
 #endif
 
 static struct gatt_sc_cfg *find_sc_cfg(uint8_t id, const bt_addr_le_t *addr)
@@ -1866,15 +1901,16 @@ static void sc_range_add(uint16_t start, uint16_t end)
  * The client receives and confirms a Handle Value Indication
  * for the Service Changed characteristic
  *
- * Not while a range that could not be sent is saved for the peer: the
- * indications that the client confirmed do not cover it.
+ * Not while another indication is queued to the connection, or while a range
+ * that could not be sent is saved for the peer: the indications that the
+ * client confirmed do not cover those.
  */
-static void sc_aware_check(struct bt_conn *conn, uint8_t err)
+static void sc_aware_check(struct bt_conn *conn, uint8_t err, bool drained)
 {
 	struct gatt_sc_cfg *sc;
 	struct gatt_cf_cfg *cfg;
 
-	if (err != BT_ATT_ERR_SUCCESS) {
+	if (err != BT_ATT_ERR_SUCCESS || !drained) {
 		return;
 	}
 
@@ -1903,6 +1939,9 @@ static void sc_indicate_rsp(struct bt_conn *conn, int att_err, const void *pdu, 
 	uint32_t dispatch = (uint32_t)((uintptr_t)user_data >> 1);
 	uint8_t err = att_err_from_int(att_err);
 	bool current;
+#if defined(CONFIG_BT_GATT_CACHING)
+	bool drained = sc_conn_complete(conn);
+#endif
 
 	ARG_UNUSED(pdu);
 	ARG_UNUSED(length);
@@ -1935,7 +1974,7 @@ static void sc_indicate_rsp(struct bt_conn *conn, int att_err, const void *pdu, 
 	}
 
 #if defined(CONFIG_BT_GATT_CACHING)
-	sc_aware_check(conn, err);
+	sc_aware_check(conn, err, drained);
 #endif /* CONFIG_BT_GATT_CACHING */
 }
 
@@ -3901,6 +3940,12 @@ static uint8_t notify_cb(const struct bt_gatt_attr *attr, uint16_t handle,
 		 */
 		if ((data->type == BT_GATT_CCC_INDICATE) &&
 		    (cfg->value & BT_GATT_CCC_INDICATE)) {
+#if defined(CONFIG_BT_GATT_CACHING)
+			if (own_sc) {
+				sc_conn_queue(conn);
+			}
+#endif /* CONFIG_BT_GATT_CACHING */
+
 			if (own_sc) {
 				err = gatt_indicate_sc(conn, data->handle, data->ind_params);
 			} else {
@@ -3914,6 +3959,11 @@ static uint8_t notify_cb(const struct bt_gatt_attr *attr, uint16_t handle,
 					data->ind_params->_ref++;
 				}
 			} else if (sc) {
+#if defined(CONFIG_BT_GATT_CACHING)
+				if (own_sc) {
+					sc_conn_unqueue(conn);
+				}
+#endif /* CONFIG_BT_GATT_CACHING */
 				notify_sc_keep(data, id, &peer);
 			}
 		} else if ((data->type == BT_GATT_CCC_NOTIFY) &&
@@ -4484,6 +4534,9 @@ static void sc_restore_rsp(struct bt_conn *conn,
 {
 	uint8_t index = bt_conn_index(conn);
 	struct gatt_sc_cfg *target = sc_restore_target[index];
+#if defined(CONFIG_BT_GATT_CACHING)
+	bool drained = sc_conn_complete(conn);
+#endif
 
 	LOG_DBG("err 0x%02x", err);
 
@@ -4499,7 +4552,7 @@ static void sc_restore_rsp(struct bt_conn *conn,
 	}
 
 #if defined(CONFIG_BT_GATT_CACHING)
-	sc_aware_check(conn, err);
+	sc_aware_check(conn, err, drained);
 #endif /* CONFIG_BT_GATT_CACHING */
 }
 
@@ -4544,7 +4597,14 @@ static void sc_restore(struct bt_conn *conn)
 	sc_restore_params[index].data = &sc_range[index][0];
 	sc_restore_params[index].len = sizeof(sc_range[index]);
 
+#if defined(CONFIG_BT_GATT_CACHING)
+	sc_conn_queue(conn);
+#endif /* CONFIG_BT_GATT_CACHING */
+
 	if (bt_gatt_indicate(conn, &sc_restore_params[index])) {
+#if defined(CONFIG_BT_GATT_CACHING)
+		sc_conn_unqueue(conn);
+#endif /* CONFIG_BT_GATT_CACHING */
 		sc_restore_target[index] = NULL;
 		atomic_clear_bit(sc_restore_pending, index);
 		LOG_ERR("SC restore indication failed");
@@ -8402,6 +8462,12 @@ int bt_gatt_clear(uint8_t id, const bt_addr_le_t *addr)
 void bt_gatt_disconnected(struct bt_conn *conn)
 {
 	LOG_DBG("conn %p", conn);
+
+#if defined(CONFIG_BT_GATT_CACHING)
+	/* ATT completes every queued indication before this */
+	__ASSERT(sc_conn[bt_conn_index(conn)].count == 0U,
+		 "Service Changed indications not completed");
+#endif /* CONFIG_BT_GATT_CACHING */
 
 	bt_gatt_foreach_attr(0x0001, 0xffff, disconnected_cb, conn);
 
