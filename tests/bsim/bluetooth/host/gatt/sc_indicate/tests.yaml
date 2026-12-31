@@ -22,6 +22,9 @@ tests:
         - test_scripts/sc_indicate_keep_no_request.sh
         - test_scripts/sc_indicate_keep_no_request_unbonded.sh
         - test_scripts/sc_indicate_keep_restore.sh
+        - test_scripts/sc_indicate_disabled.sh
+        - test_scripts/sc_indicate_disabled_preset_id.sh
+        - test_scripts/sc_indicate_disabled_change_before.sh
   bluetooth.host.gatt.sc_indicate_privacy:
     extra_args:
       - EXTRA_CONF_FILE=overlay-privacy.conf

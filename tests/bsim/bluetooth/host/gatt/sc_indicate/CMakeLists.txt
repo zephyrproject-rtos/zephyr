@@ -23,6 +23,7 @@ target_sources(app PRIVATE
   src/sc_common.c
   src/unconfirmed.c
   src/keep.c
+  src/disabled.c
 )
 
 zephyr_include_directories(

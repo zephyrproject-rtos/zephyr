@@ -28,6 +28,10 @@ extern void server_keep_no_request_unbonded(void);
 extern void client_keep_no_request_unbonded(void);
 extern void server_keep_restore(void);
 extern void client_keep_restore(void);
+extern void server_disabled(void);
+extern void server_disabled_preset_id(void);
+extern void server_disabled_change_before(void);
+extern void client_disabled(void);
 
 static const struct bst_test_instance test_to_add[] = {
 	{
@@ -146,6 +150,28 @@ static const struct bst_test_instance test_to_add[] = {
 		.test_descr = "Hold the confirmation of the restored range, and get the new "
 			      "change at the next connection.",
 		.test_main_f = client_keep_restore,
+	},
+	{
+		.test_id = "server_disabled",
+		.test_descr = "Change the database while Bluetooth is disabled.",
+		.test_main_f = server_disabled,
+	},
+	{
+		.test_id = "server_disabled_preset_id",
+		.test_descr = "Change the database while Bluetooth is disabled, and enable it "
+			      "with its identity before loading the settings.",
+		.test_main_f = server_disabled_preset_id,
+	},
+	{
+		.test_id = "server_disabled_change_before",
+		.test_descr = "Change the database just before disabling Bluetooth, and enable "
+			      "it with its identity before loading the settings.",
+		.test_main_f = server_disabled_change_before,
+	},
+	{
+		.test_id = "client_disabled",
+		.test_descr = "Get the change once the server is enabled again.",
+		.test_main_f = client_disabled,
 	},
 	BSTEST_END_MARKER,
 };
