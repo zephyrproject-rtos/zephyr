@@ -77,6 +77,13 @@ Supported Features
 
 .. zephyr:board-supported-hw::
 
+.. note::
+
+   The on-board CAN-FD transceiver (U10, TJA1042T/3) connects to CANFD1 (P609/P610/P611) through
+   solder bridges E33 (STB), E34 (RXD), and E35 (TXD), which are open by default. Close E33, E34,
+   and E35 to communicate over an external CAN bus via header J33. Internal loopback mode works
+   without closing these bridges.
+
 Programming and Debugging
 *************************
 

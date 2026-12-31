@@ -1,0 +1,28 @@
+# Copyright (c) 2026 Renesas Electronics Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+description: Renesas RA CANFD Full channel
+
+compatible: "renesas,ra-canfd-full"
+
+include: [can-fd-controller.yaml, pinctrl-device.yaml]
+
+properties:
+  interrupts:
+    required: true
+
+  clocks:
+    required: true
+
+  channel:
+    type: int
+    required: true
+
+  rx-max-filters:
+    type: int
+    min: 0
+    max: 128
+    description: |
+      Maximum number of RX filters for this channel. Each filter uses one AFL
+      entry. The channels divide the AFL of the module, so the sum for all
+      channels must not exceed afl-max-rules of the parent node.

@@ -13,4 +13,5 @@ supported:
   - crc
   - watchdog
   - counter
+  - can
 vendor: renesas

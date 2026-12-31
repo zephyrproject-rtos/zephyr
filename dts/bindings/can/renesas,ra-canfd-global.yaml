@@ -1,7 +1,7 @@
 # Copyright (c) 2024 Renesas Electronics Corporation
 # SPDX-License-Identifier: Apache-2.0
 
-description: Renesas RA CANFD controller global
+description: Renesas RA CANFD Lite controller global
 
 compatible: "renesas,ra-canfd-global"
 
@@ -23,3 +23,14 @@ properties:
     type: int
     description: |
       Specifies the Data Link Layer clock limit on this device: DLL clock frequency < dll-max-freq.
+
+  afl-max-rules:
+    type: int
+    required: true
+    min: 16
+    max: 32
+    description: |
+      Number of acceptance filter list (AFL) entries in one CANFD Lite module.
+      Each RX filter uses one entry. The hardware fixes this number, for example
+      16 on RA8M1 and 32 on RA4E2, so the SoC devicetree sets it and boards must
+      not change it.

@@ -4,7 +4,7 @@
 config CAN_RENESAS_RA_CANFD
 	bool "Renesas RA CANFD driver"
 	default y
-	depends on DT_HAS_RENESAS_RA_CANFD_ENABLED
+	depends on DT_HAS_RENESAS_RA_CANFD_ENABLED || DT_HAS_RENESAS_RA_CANFD_FULL_ENABLED
 	select USE_RA_FSP_CANFD
 	select PINCTRL
 	help

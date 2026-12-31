@@ -14,8 +14,6 @@
 
 LOG_MODULE_REGISTER(can_renesas_ra, CONFIG_CAN_LOG_LEVEL);
 
-#define DT_DRV_COMPAT renesas_ra_canfd
-
 #define CAN_RENESAS_RA_TIMING_MAX                                                                  \
 	{                                                                                          \
 		.sjw = 128,                                                                        \
@@ -77,7 +75,12 @@ LOG_MODULE_REGISTER(can_renesas_ra, CONFIG_CAN_LOG_LEVEL);
 					      * storage                                            \
 					      */
 
+#if BSP_FEATURE_CANFD_NUM_CHANNELS > 1
+/* The channels share one module: channel 1 gets its own RX FIFO */
+#define CANFD_CFG_RX_FIFO1 CANFD_CFG_RX_FIFO0
+#else
 #define CANFD_CFG_RX_FIFO1 (0U << R_CANFD_CFDRFCC_RFE_Pos) /* RX FIFO Disable */
+#endif
 
 #define CANFD_CFG_RXFIFO {CANFD_CFG_RX_FIFO0, CANFD_CFG_RX_FIFO1}
 
@@ -132,6 +135,17 @@ LOG_MODULE_REGISTER(can_renesas_ra, CONFIG_CAN_LOG_LEVEL);
 /* Keycode to enable/disable accessing to AFL entry */
 #define CFDGAFLIGNCTR_KEY_CODE (0xC4UL)
 
+/* Channel index within its CANFD instance */
+#if BSP_FEATURE_CANFD_NUM_INSTANCES > 1
+#define CAN_RENESAS_RA_CHANNEL_IDX(channel) (0U)
+#else
+#define CAN_RENESAS_RA_CHANNEL_IDX(channel) (channel)
+#endif
+
+/* Per-channel AFL rule count from r_canfd_cfg.h */
+#define CAN_RENESAS_RA_AFL_RULE_NUM(channel)                                                       \
+	(((channel) == 0) ? CANFD_CFG_AFL_CH0_RULE_NUM : CANFD_CFG_AFL_CH1_RULE_NUM)
+
 /* Default Dataphase bitrate configuration in case classic mode is enabled */
 static const can_bit_timing_cfg_t classic_can_data_timing_default = {
 	.baud_rate_prescaler = 1,
@@ -140,11 +154,29 @@ static const can_bit_timing_cfg_t classic_can_data_timing_default = {
 	.synchronization_jump_width = 1,
 };
 
+#ifdef CONFIG_CAN_FD_MODE
+struct can_renesas_ra_opclk_limit {
+	uint32_t max_nominal_bitrate;
+	uint32_t max_data_bitrate;
+	uint32_t op_min_freq;
+};
+#endif
+
+struct can_renesas_ra_variant {
+	bool is_lite;
+	uint32_t op_min_freq;
+#ifdef CONFIG_CAN_FD_MODE
+	const struct can_renesas_ra_opclk_limit *fd_limits;
+	size_t fd_limit_count;
+#endif
+};
+
 struct can_renesas_ra_global_cfg {
 	const struct device *op_clk;
 	const struct device *ram_clk;
 	const struct clock_control_ra_subsys_cfg op_subsys;
 	const struct clock_control_ra_subsys_cfg ram_subsys;
+	const struct can_renesas_ra_variant *variant;
 	const unsigned int dll_min_freq;
 	const unsigned int dll_max_freq;
 	void (*irq_configure)(void);
@@ -152,6 +184,7 @@ struct can_renesas_ra_global_cfg {
 
 struct can_renesas_ra_global_data {
 	canfd_global_cfg_t fsp_canfd_global_cfg;
+	struct k_mutex mutex;
 };
 
 struct can_renesas_ra_filter {
@@ -236,11 +269,49 @@ static inline int get_free_filter_id(const struct device *dev)
 	return -ENOSPC;
 }
 
+static void update_afl_rule(const struct device *dev, uint32_t afl_offset)
+{
+	const struct can_renesas_ra_cfg *cfg = dev->config;
+	struct can_renesas_ra_global_data *global_data = cfg->global_dev->data;
+	struct can_renesas_ra_data *data = dev->data;
+	R_CANFD_Type *reg = data->fsp_canfd_ctrl.p_reg;
+	uint32_t chan_idx = CAN_RENESAS_RA_CHANNEL_IDX(data->fsp_can_cfg.channel);
+	uint32_t afl_entry = afl_offset + ((chan_idx == 1U) ? CANFD_CFG_AFL_CH0_RULE_NUM : 0U);
+
+	k_mutex_lock(&global_data->mutex, K_FOREVER);
+
+	/* Ignore AFL entry which will be changed */
+#if BSP_FEATURE_CANFD_LITE
+	reg->CFDGAFLIGNENT_b.IRN = afl_offset;
+#else
+	reg->CFDGAFLIGNENT = (chan_idx << R_CANFD_CFDGAFLIGNENT_ICN_Pos) |
+			     (afl_offset << R_CANFD_CFDGAFLIGNENT_IRN_Pos);
+#endif
+	reg->CFDGAFLIGNCTR = ((CFDGAFLIGNCTR_KEY_CODE << R_CANFD_CFDGAFLIGNCTR_KEY_Pos) |
+			      BIT(R_CANFD_CFDGAFLIGNCTR_IREN_Pos));
+
+	/* Select AFL page (16 entries per page) and unlock AFL entry access */
+	reg->CFDGAFLECTR = (afl_entry >> 4) | R_CANFD_CFDGAFLECTR_AFLDAE_Msk;
+
+	/* Write AFL configuration */
+	reg->CFDGAFL[afl_entry & 0xFU] =
+		*(const R_CANFD_CFDGAFL_Type *)&data->fsp_canfd_extend.p_afl[afl_offset];
+	reg->CFDGAFL[afl_entry & 0xFU].P0_b.GAFLIFL0 = data->fsp_can_cfg.channel & 1U;
+
+	/* Lock AFL entry access */
+	reg->CFDGAFLECTR = 0U;
+	reg->CFDGAFLIGNCTR = ((CFDGAFLIGNCTR_KEY_CODE << R_CANFD_CFDGAFLIGNCTR_KEY_Pos));
+
+	k_mutex_unlock(&global_data->mutex);
+}
+
 static void set_afl_rule(const struct device *dev, const struct can_filter *filter,
 			 uint32_t afl_offset)
 {
 	struct can_renesas_ra_data *data = dev->data;
 	canfd_afl_entry_t *afl = (canfd_afl_entry_t *)&data->fsp_canfd_extend.p_afl[afl_offset];
+	uint32_t chan_idx = CAN_RENESAS_RA_CHANNEL_IDX(data->fsp_can_cfg.channel);
+	canfd_rx_fifo_t rx_fifo = (chan_idx == 0U) ? CANFD_RX_FIFO_0 : CANFD_RX_FIFO_1;
 
 	*afl = (canfd_afl_entry_t){.id = {.id = filter->id,
 #ifndef CONFIG_CAN_ACCEPT_RTR
@@ -260,25 +331,10 @@ static void set_afl_rule(const struct device *dev, const struct can_filter *filt
 					    .mask_id_mode = ((filter->flags & CAN_FILTER_IDE) != 0)
 								    ? CAN_ID_MODE_EXTENDED
 								    : CAN_ID_MODE_STANDARD},
-				   .destination = {.fifo_select_flags = CANFD_RX_FIFO_0}};
+				   .destination = {.fifo_select_flags = rx_fifo}};
 
 	if (data->common.started) {
-		/* These steps help update AFL rules while CAN module running */
-		canfd_instance_ctrl_t *p_ctrl = &data->fsp_canfd_ctrl;
-		R_CANFD_Type *reg = p_ctrl->p_reg;
-
-		/* Ignore AFL entry which will be changed */
-		reg->CFDGAFLIGNENT_b.IRN = afl_offset;
-		reg->CFDGAFLIGNCTR = ((CFDGAFLIGNCTR_KEY_CODE << R_CANFD_CFDGAFLIGNCTR_KEY_Pos) |
-				      BIT(R_CANFD_CFDGAFLIGNCTR_IREN_Pos));
-		reg->CFDGAFLECTR_b.AFLDAE = 1;
-
-		/* Write AFL configuration */
-		reg->CFDGAFL[afl_offset] = *(R_CANFD_CFDGAFL_Type *)afl;
-
-		/* Lock AFL entry access */
-		reg->CFDGAFLECTR_b.AFLDAE = 0;
-		reg->CFDGAFLIGNCTR = ((CFDGAFLIGNCTR_KEY_CODE << R_CANFD_CFDGAFLIGNCTR_KEY_Pos));
+		update_afl_rule(dev, afl_offset);
 	}
 }
 
@@ -294,22 +350,7 @@ static void remove_afl_rule(const struct device *dev, uint32_t afl_offset)
 			 .mask_id_mode = CAN_ID_MODE_EXTENDED}};
 
 	if (data->common.started) {
-		/* These steps help update AFL rules while CAN module running */
-		canfd_instance_ctrl_t *p_ctrl = &data->fsp_canfd_ctrl;
-		R_CANFD_Type *reg = p_ctrl->p_reg;
-
-		/* Ignore AFL entry which will be changed */
-		reg->CFDGAFLIGNENT_b.IRN = afl_offset;
-		reg->CFDGAFLIGNCTR = ((CFDGAFLIGNCTR_KEY_CODE << R_CANFD_CFDGAFLIGNCTR_KEY_Pos) |
-				      BIT(R_CANFD_CFDGAFLIGNCTR_IREN_Pos));
-		reg->CFDGAFLECTR_b.AFLDAE = 1;
-
-		/* Change configurations for AFL entry */
-		reg->CFDGAFL[afl_offset] = *(R_CANFD_CFDGAFL_Type *)(afl);
-
-		/* Lock AFL entry access */
-		reg->CFDGAFLECTR_b.AFLDAE = 0;
-		reg->CFDGAFLIGNCTR = ((CFDGAFLIGNCTR_KEY_CODE << R_CANFD_CFDGAFLIGNCTR_KEY_Pos));
+		update_afl_rule(dev, afl_offset);
 	}
 }
 
@@ -319,27 +360,29 @@ static int recover_bus(const struct device *dev, k_timeout_t timeout)
 	struct can_renesas_ra_data *data = dev->data;
 	canfd_instance_ctrl_t *p_ctrl = &data->fsp_canfd_ctrl;
 	R_CANFD_Type *reg = p_ctrl->p_reg;
-	uint32_t cfdcnctr = reg->CFDC->CTR;
+	uint32_t chan_idx = CAN_RENESAS_RA_CHANNEL_IDX(data->fsp_can_cfg.channel);
+	uint32_t cfdcnctr = reg->CFDC[chan_idx].CTR;
 	int ret = 0;
 
-	if (reg->CFDC->ERFL_b.BOEF == 0) {
+	if (reg->CFDC[chan_idx].ERFL_b.BOEF == 0) {
 		/* Channel bus-off entry not detected */
 		goto end;
 	}
 
-	reg->CFDC->CTR_b.BOM = 0x00; /* Switch to Normal Bus-Off mode (comply with ISO 11898-1) */
-	reg->CFDC->CTR_b.RTBO = 1;   /* Force channel state to return from bus-off */
+	/* Switch to Normal Bus-Off mode (comply with ISO 11898-1) */
+	reg->CFDC[chan_idx].CTR_b.BOM = 0x00;
+	reg->CFDC[chan_idx].CTR_b.RTBO = 1; /* Force channel state to return from bus-off */
 
 	int64_t start_ticks = k_uptime_ticks();
 
-	while (reg->CFDC->ERFL_b.BORF == 0) {
+	while (reg->CFDC[chan_idx].ERFL_b.BORF == 0) {
 		if ((k_uptime_ticks() - start_ticks) > timeout.ticks) {
 			ret = -EAGAIN;
 			goto end;
 		}
 	}
 end:
-	reg->CFDC->CTR = cfdcnctr; /* Restore channel configuration */
+	reg->CFDC[chan_idx].CTR = cfdcnctr; /* Restore channel configuration */
 	return ret;
 }
 #endif
@@ -439,11 +482,84 @@ static int can_renesas_ra_get_capabilities(const struct device *dev, can_mode_t 
 	return 0;
 }
 
+#ifdef CONFIG_CAN_FD_MODE
+static uint32_t can_renesas_ra_calc_bitrate(uint32_t dll_rate, const can_bit_timing_cfg_t *timing)
+{
+	uint32_t tq = 1U + timing->time_segment_1 + timing->time_segment_2;
+	uint32_t divisor = timing->baud_rate_prescaler * tq;
+
+	return DIV_ROUND_UP(dll_rate, divisor);
+}
+
+static uint32_t can_renesas_ra_get_fd_op_min_freq(const struct can_renesas_ra_variant *variant,
+						  uint32_t dll_rate,
+						  const can_bit_timing_cfg_t *bit_timing,
+						  const can_bit_timing_cfg_t *data_timing)
+{
+	uint32_t nominal_bitrate = can_renesas_ra_calc_bitrate(dll_rate, bit_timing);
+	uint32_t data_bitrate = can_renesas_ra_calc_bitrate(dll_rate, data_timing);
+
+	for (size_t i = 0U; i < variant->fd_limit_count; i++) {
+		if ((nominal_bitrate <= variant->fd_limits[i].max_nominal_bitrate) &&
+		    (data_bitrate <= variant->fd_limits[i].max_data_bitrate)) {
+			return variant->fd_limits[i].op_min_freq;
+		}
+	}
+
+	return variant->fd_limits[variant->fd_limit_count - 1U].op_min_freq;
+}
+#endif /* CONFIG_CAN_FD_MODE */
+
+static int can_renesas_ra_check_opclk(const struct device *dev)
+{
+	const struct can_renesas_ra_cfg *cfg = dev->config;
+	const struct can_renesas_ra_global_cfg *global_cfg = cfg->global_dev->config;
+	const struct can_renesas_ra_variant *variant = global_cfg->variant;
+	uint32_t op_min_freq = variant->op_min_freq;
+	uint32_t op_rate;
+	int ret;
+
+	ret = clock_control_get_rate(global_cfg->op_clk,
+				     (clock_control_subsys_t)&global_cfg->op_subsys, &op_rate);
+	if (ret < 0) {
+		return -EIO;
+	}
+
+#ifdef CONFIG_CAN_FD_MODE
+	struct can_renesas_ra_data *data = dev->data;
+
+	if ((data->common.mode & CAN_MODE_FD) != 0U) {
+		uint32_t dll_rate;
+
+		ret = clock_control_get_rate(cfg->dll_clk, (clock_control_subsys_t)&cfg->dll_subsys,
+					     &dll_rate);
+		if (ret < 0) {
+			return -EIO;
+		}
+
+		op_min_freq = can_renesas_ra_get_fd_op_min_freq(
+			variant, dll_rate, &data->bit_timing, &data->data_timing);
+	}
+#endif
+
+	if (op_rate < op_min_freq) {
+		LOG_ERR("%s frequency (%u Hz) must be at least %u Hz for current mode/bitrate",
+			global_cfg->op_clk->name, (unsigned int)op_rate, (unsigned int)op_min_freq);
+		return -EIO;
+	}
+
+	return 0;
+}
+
 static int can_renesas_ra_start(const struct device *dev)
 {
+	const struct can_renesas_ra_cfg *cfg = dev->config;
+	const struct can_renesas_ra_global_cfg *global_cfg = cfg->global_dev->config;
+	struct can_renesas_ra_global_data *global_data = cfg->global_dev->data;
 	struct can_renesas_ra_data *data = dev->data;
 	const can_api_t *can_api = data->fsp_can.p_api;
 	const struct device *transceiver_dev = can_get_transceiver(dev);
+	bool rxf_disabled = false;
 	int ret = 0;
 
 	if (!device_is_ready(dev)) {
@@ -454,6 +570,11 @@ static int can_renesas_ra_start(const struct device *dev)
 
 	if (data->common.started) {
 		ret = -EALREADY;
+		goto end;
+	}
+
+	ret = can_renesas_ra_check_opclk(dev);
+	if (ret != 0) {
 		goto end;
 	}
 
@@ -468,8 +589,20 @@ static int can_renesas_ra_start(const struct device *dev)
 						 ? &data->data_timing
 						 : &classic_can_data_timing_default);
 
+	k_mutex_lock(&global_data->mutex, K_FOREVER);
+
 	if (data->fsp_canfd_ctrl.open != 0) {
+		if (!global_cfg->variant->is_lite) {
+			/* Mask shared RX FIFO IRQ while close/open clears gp_ctrl[ch] */
+			irq_disable(VECTOR_NUMBER_CAN_RXF);
+			rxf_disabled = true;
+		}
+
 		if (FSP_SUCCESS != can_api->close(data->fsp_can.p_ctrl)) {
+			if (rxf_disabled) {
+				irq_enable(VECTOR_NUMBER_CAN_RXF);
+			}
+			k_mutex_unlock(&global_data->mutex);
 			LOG_DBG("CAN close failed");
 			ret = -EIO;
 			goto end;
@@ -477,10 +610,20 @@ static int can_renesas_ra_start(const struct device *dev)
 	}
 
 	if (FSP_SUCCESS != can_api->open(data->fsp_can.p_ctrl, data->fsp_can.p_cfg)) {
+		if (rxf_disabled) {
+			irq_enable(VECTOR_NUMBER_CAN_RXF);
+		}
+		k_mutex_unlock(&global_data->mutex);
 		LOG_DBG("CAN open failed");
 		ret = -EIO;
 		goto end;
 	}
+
+	if (rxf_disabled) {
+		irq_enable(VECTOR_NUMBER_CAN_RXF);
+	}
+
+	k_mutex_unlock(&global_data->mutex);
 
 	if ((data->common.mode & CAN_MODE_LOOPBACK) != 0) {
 		if (FSP_SUCCESS != can_api->modeTransition(data->fsp_can.p_ctrl,
@@ -817,19 +960,20 @@ static int can_renesas_ra_state_change_callbacks_enabled(const struct device *de
 {
 	struct can_renesas_ra_data *data = dev->data;
 	canfd_instance_ctrl_t *p_ctrl = data->fsp_can.p_ctrl;
+	uint32_t chan_idx = CAN_RENESAS_RA_CHANNEL_IDX(data->fsp_can_cfg.channel);
 	int key = irq_lock();
 
 	k_mutex_lock(&data->inst_mutex, K_FOREVER);
 
 	if (enabled) {
 		/* Enable state change interrupt */
-		p_ctrl->p_reg->CFDC->CTR |= (uint32_t)CANFD_CFG_ERR_IRQ;
+		p_ctrl->p_reg->CFDC[chan_idx].CTR |= (uint32_t)CANFD_CFG_ERR_IRQ;
 	} else {
 		/* Disable state change interrupt */
-		p_ctrl->p_reg->CFDC->CTR &= (uint32_t)~CANFD_CFG_ERR_IRQ;
+		p_ctrl->p_reg->CFDC[chan_idx].CTR &= (uint32_t)~CANFD_CFG_ERR_IRQ;
 
 		/* Clear error flags */
-		p_ctrl->p_reg->CFDC->ERFL &=
+		p_ctrl->p_reg->CFDC[chan_idx].ERFL &=
 			~(BIT(R_CANFD_CFDC_ERFL_BOEF_Pos) | BIT(R_CANFD_CFDC_ERFL_EWF_Pos) |
 			  BIT(R_CANFD_CFDC_ERFL_EPF_Pos) | BIT(R_CANFD_CFDC_ERFL_BORF_Pos));
 	}
@@ -990,17 +1134,6 @@ static inline int can_renesas_module_clock_init(const struct device *dev)
 		return -ENOTSUP;
 	}
 
-	/* Clock constraint: refer to '34.1.2 Clock restriction' - RA8M1 MCU group HWM */
-	/*
-	 * Operation clock rate must be at least 40Mhz in case CANFD mode.
-	 * Otherwise, it must be at least 32MHz.
-	 */
-	if (IS_ENABLED(CONFIG_CAN_FD_MODE) ? op_rate < MHZ(40) : op_rate < MHZ(32)) {
-		LOG_ERR("%s frequency should be at least %d", global_cfg->op_clk->name,
-			IS_ENABLED(CONFIG_CAN_FD_MODE) ? MHZ(40) : MHZ(32));
-		return -ENOTSUP;
-	}
-
 	/*
 	 * (RAM clock rate / 2) >= DLL rate
 	 * (CANFD operation clock rate) >= DLL rate
@@ -1059,7 +1192,10 @@ static int can_renesas_ra_init(const struct device *dev)
 static int can_renesas_ra_global_init(const struct device *dev)
 {
 	const struct can_renesas_ra_global_cfg *cfg = dev->config;
+	struct can_renesas_ra_global_data *data = dev->data;
 	int ret;
+
+	k_mutex_init(&data->mutex);
 
 	ret = clock_control_on(cfg->op_clk, (clock_control_subsys_t)&cfg->op_subsys);
 	if (ret < 0) {
@@ -1103,7 +1239,51 @@ static DEVICE_API(can, can_renesas_ra_driver_api) = {
 #endif /* CONFIG_CAN_FD_MODE */
 };
 
-#define CAN_RENESAS_RA_GLOBAL_DEFINE(id)                                                           \
+#if DT_HAS_COMPAT_STATUS_OKAY(renesas_ra_canfd_global)
+BUILD_ASSERT(BSP_FEATURE_CANFD_LITE == 1UL, "renesas,ra-canfd-global requires a CANFD Lite MCU");
+
+#ifdef CONFIG_CAN_FD_MODE
+/* Clock restriction limits for CANFD Lite (CANFD_B) */
+static const struct can_renesas_ra_opclk_limit can_renesas_ra_lite_fd_limits[] = {
+	{.max_nominal_bitrate = 500000U, .max_data_bitrate = 5000000U, .op_min_freq = MHZ(32)},
+	{.max_nominal_bitrate = 1000000U, .max_data_bitrate = 8000000U, .op_min_freq = MHZ(40)},
+};
+#endif
+
+static const struct can_renesas_ra_variant can_renesas_ra_lite_variant = {
+	.is_lite = true,
+	.op_min_freq = MHZ(32),
+#ifdef CONFIG_CAN_FD_MODE
+	.fd_limits = can_renesas_ra_lite_fd_limits,
+	.fd_limit_count = ARRAY_SIZE(can_renesas_ra_lite_fd_limits),
+#endif
+};
+#endif
+
+#if DT_HAS_COMPAT_STATUS_OKAY(renesas_ra_canfd_full_global)
+BUILD_ASSERT(BSP_FEATURE_CANFD_LITE == 0UL,
+	     "renesas,ra-canfd-full-global requires a CANFD Full MCU");
+
+#ifdef CONFIG_CAN_FD_MODE
+/* Clock restriction limits for CANFD Full (e.g. RA6M5) */
+static const struct can_renesas_ra_opclk_limit can_renesas_ra_full_fd_limits[] = {
+	{.max_nominal_bitrate = 1000000U, .max_data_bitrate = 2000000U, .op_min_freq = MHZ(20)},
+	{.max_nominal_bitrate = 1000000U, .max_data_bitrate = 5000000U, .op_min_freq = MHZ(28)},
+	{.max_nominal_bitrate = 1000000U, .max_data_bitrate = 8000000U, .op_min_freq = MHZ(32)},
+};
+#endif
+
+static const struct can_renesas_ra_variant can_renesas_ra_full_variant = {
+	.is_lite = false,
+	.op_min_freq = MHZ(16),
+#ifdef CONFIG_CAN_FD_MODE
+	.fd_limits = can_renesas_ra_full_fd_limits,
+	.fd_limit_count = ARRAY_SIZE(can_renesas_ra_full_fd_limits),
+#endif
+};
+#endif
+
+#define CAN_RENESAS_RA_GLOBAL_DEFINE(id, variant_cfg)                                              \
 	static void can_renesas_ra_global_irq_configure##id(void)                                  \
 	{                                                                                          \
 		R_ICU->IELSR_b[VECTOR_NUMBER_CAN_GLERR].IELS = BSP_PRV_IELS_ENUM(EVENT_CAN_GLERR); \
@@ -1144,6 +1324,7 @@ static DEVICE_API(can, can_renesas_ra_driver_api) = {
 				.mstp = DT_CLOCKS_CELL_BY_NAME(id, ramclk, mstp),                  \
 				.stop_bit = DT_CLOCKS_CELL_BY_NAME(id, ramclk, stop_bit),          \
 			},                                                                         \
+		.variant = (variant_cfg),                                                          \
 		.dll_min_freq = DT_PROP_OR(id, dll_min_freq, 0),                                   \
 		.dll_max_freq = DT_PROP_OR(id, dll_max_freq, UINT_MAX),                            \
 		.irq_configure = can_renesas_ra_global_irq_configure##id,                          \
@@ -1153,13 +1334,19 @@ static DEVICE_API(can, can_renesas_ra_driver_api) = {
 			 &can_renesas_ra_global_cfg##id, PRE_KERNEL_2, CONFIG_CAN_INIT_PRIORITY,   \
 			 NULL)
 
-DT_FOREACH_STATUS_OKAY(renesas_ra_canfd_global, CAN_RENESAS_RA_GLOBAL_DEFINE)
+DT_FOREACH_STATUS_OKAY_VARGS(renesas_ra_canfd_global, CAN_RENESAS_RA_GLOBAL_DEFINE,
+			     &can_renesas_ra_lite_variant)
+DT_FOREACH_STATUS_OKAY_VARGS(renesas_ra_canfd_full_global, CAN_RENESAS_RA_GLOBAL_DEFINE,
+			     &can_renesas_ra_full_variant)
 
 #define EVENT_CAN_COMFRX(channel) BSP_PRV_IELS_ENUM(CONCAT(EVENT_CAN, channel, _COMFRX))
 #define EVENT_CAN_TX(channel)     BSP_PRV_IELS_ENUM(CONCAT(EVENT_CAN, channel, _TX))
 #define EVENT_CAN_CHERR(channel)  BSP_PRV_IELS_ENUM(CONCAT(EVENT_CAN, channel, _CHERR))
 
 #define CAN_RENESAS_RA_INIT(index)                                                                 \
+	BUILD_ASSERT(DT_INST_PROP(index, rx_max_filters) ==                                        \
+			     CAN_RENESAS_RA_AFL_RULE_NUM(DT_INST_PROP(index, channel)),            \
+		     "rx-max-filters must be set on a node labeled canfd<channel>");               \
 	PINCTRL_DT_INST_DEFINE(index);                                                             \
 	static canfd_afl_entry_t canfd_afl##index[DT_INST_PROP(index, rx_max_filters)];            \
 	struct can_renesas_ra_filter                                                               \
@@ -1235,4 +1422,28 @@ DT_FOREACH_STATUS_OKAY(renesas_ra_canfd_global, CAN_RENESAS_RA_GLOBAL_DEFINE)
 				  &can_renesas_ra_cfg##index, POST_KERNEL,                         \
 				  CONFIG_CAN_INIT_PRIORITY, &can_renesas_ra_driver_api);
 
-DT_INST_FOREACH_STATUS_OKAY(CAN_RENESAS_RA_INIT)
+/* CANFD Lite: each channel has its own AFL */
+#define CAN_RENESAS_RA_LITE_INIT(index)                                                            \
+	BUILD_ASSERT(DT_NODE_HAS_COMPAT(DT_INST_PARENT(index), renesas_ra_canfd_global),           \
+		     "renesas,ra-canfd requires a renesas,ra-canfd-global parent");                \
+	BUILD_ASSERT(DT_INST_PROP(index, rx_max_filters) <=                                        \
+			     DT_PROP(DT_INST_PARENT(index), afl_max_rules),                        \
+		     "rx-max-filters exceeds afl-max-rules");                                      \
+	CAN_RENESAS_RA_INIT(index)
+
+/* CANFD Full: the channels divide the AFL of the module */
+#define CAN_RENESAS_RA_FULL_INIT(index)                                                            \
+	BUILD_ASSERT(DT_NODE_HAS_COMPAT(DT_INST_PARENT(index), renesas_ra_canfd_full_global),      \
+		     "renesas,ra-canfd-full requires a renesas,ra-canfd-full-global parent");      \
+	BUILD_ASSERT(CANFD_CFG_AFL_CH0_RULE_NUM + CANFD_CFG_AFL_CH1_RULE_NUM <=                    \
+			     DT_PROP(DT_INST_PARENT(index), afl_max_rules),                        \
+		     "Total rx-max-filters exceeds afl-max-rules");                                \
+	CAN_RENESAS_RA_INIT(index)
+
+#define DT_DRV_COMPAT renesas_ra_canfd
+DT_INST_FOREACH_STATUS_OKAY(CAN_RENESAS_RA_LITE_INIT)
+#undef DT_DRV_COMPAT
+
+#define DT_DRV_COMPAT renesas_ra_canfd_full
+DT_INST_FOREACH_STATUS_OKAY(CAN_RENESAS_RA_FULL_INIT)
+#undef DT_DRV_COMPAT
