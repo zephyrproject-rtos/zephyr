@@ -520,7 +520,7 @@ static int adc_rza2m_init(const struct device *dev)
 
 #define ADC_RZA2M_INIT(idx)                                                                        \
 	PINCTRL_DT_INST_DEFINE(idx);                                                               \
-	uint32_t clock_subsys##n = DT_INST_CLOCKS_CELL(idx, clk_id);                               \
+	static uint32_t adc_clock_subsys_##idx = DT_INST_CLOCKS_CELL(idx, clk_id);                 \
 	static DEVICE_API(adc, adc_rza2m_api_##idx) = {                                            \
 		.channel_setup = adc_rza2m_channel_setup,                                          \
 		.read = adc_rza2m_read,                                                            \
@@ -530,7 +530,7 @@ static int adc_rza2m_init(const struct device *dev)
 	static struct adc_rza2m_config adc_rza2m_config_##idx = {                                  \
 		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(idx)),                                            \
 		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(idx)),                              \
-		.clock_subsys = (clock_control_subsys_t)(&clock_subsys##n),                        \
+		.clock_subsys = &adc_clock_subsys_##idx,                                           \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(idx),                                       \
 		.regs = rza2m_regs,                                                                \
 		.channel_available_mask = DT_INST_PROP(idx, channel_available_mask),               \
