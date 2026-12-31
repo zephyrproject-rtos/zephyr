@@ -4482,6 +4482,7 @@ static void gatt_sub_remove(struct bt_conn *conn, struct gatt_sub *sub,
 		sub_iter_skip(params);
 		/* Remove subscription from the list*/
 		sys_slist_remove(&sub->list, prev, &params->node);
+		atomic_clear_bit(params->flags, BT_GATT_SUBSCRIBE_FLAG_WAIT_PENDING);
 		/* Notify removal */
 		params->notify(conn, params, NULL, 0);
 	}
@@ -6483,12 +6484,193 @@ int bt_gatt_write(struct bt_conn *conn, struct bt_gatt_write_params *params)
 			     BT_ATT_OP_WRITE_REQ, len, BT_ATT_CHAN_OPT(params));
 }
 
+static bool gatt_sub_covers(const struct bt_gatt_subscribe_params *cover,
+			    const struct bt_gatt_subscribe_params *params)
+{
+	return cover->value_handle == params->value_handle &&
+	       (cover->value & params->value) == params->value;
+}
+
+/* Returns the first subscription of the value handle waiting for a CCC write */
+static struct bt_gatt_subscribe_params *gatt_sub_find_waiter(struct gatt_sub *sub,
+							     uint16_t value_handle)
+{
+	struct bt_gatt_subscribe_params *tmp;
+
+	SYS_SLIST_FOR_EACH_CONTAINER(&sub->list, tmp, node) {
+		if (tmp->value_handle == value_handle &&
+		    atomic_test_bit(tmp->flags, BT_GATT_SUBSCRIBE_FLAG_WAIT_PENDING)) {
+			return tmp;
+		}
+	}
+
+	return NULL;
+}
+
+/* Returns the first subscription of the value handle waiting for a CCC write
+ * that the given CCC value covers.
+ */
+static struct bt_gatt_subscribe_params *gatt_sub_find_covered_waiter(struct gatt_sub *sub,
+								     uint16_t value_handle,
+								     uint16_t value)
+{
+	struct bt_gatt_subscribe_params *tmp;
+
+	SYS_SLIST_FOR_EACH_CONTAINER(&sub->list, tmp, node) {
+		if (tmp->value_handle == value_handle && (value & tmp->value) == tmp->value &&
+		    atomic_test_bit(tmp->flags, BT_GATT_SUBSCRIBE_FLAG_WAIT_PENDING)) {
+			return tmp;
+		}
+	}
+
+	return NULL;
+}
+
+/* Returns the subscription covering params whose CCC write has completed */
+static struct bt_gatt_subscribe_params *gatt_sub_find_confirmed_cover(
+	struct gatt_sub *sub, const struct bt_gatt_subscribe_params *params)
+{
+	struct bt_gatt_subscribe_params *tmp;
+
+	SYS_SLIST_FOR_EACH_CONTAINER(&sub->list, tmp, node) {
+		if (tmp == params || !gatt_sub_covers(tmp, params)) {
+			continue;
+		}
+
+		if (!atomic_test_bit(tmp->flags, BT_GATT_SUBSCRIBE_FLAG_WRITE_PENDING) &&
+		    !atomic_test_bit(tmp->flags, BT_GATT_SUBSCRIBE_FLAG_WAIT_PENDING)) {
+			return tmp;
+		}
+	}
+
+	return NULL;
+}
+
+static bool gatt_sub_has_pending_write(struct gatt_sub *sub, uint16_t value_handle)
+{
+	struct bt_gatt_subscribe_params *tmp;
+
+	SYS_SLIST_FOR_EACH_CONTAINER(&sub->list, tmp, node) {
+		if (tmp->value_handle == value_handle &&
+		    atomic_test_bit(tmp->flags, BT_GATT_SUBSCRIBE_FLAG_WRITE_PENDING)) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/* Counts the subscriptions of the value handle waiting for a CCC write that
+ * params covers.
+ */
+static size_t gatt_sub_cover_count(struct gatt_sub *sub, uint16_t value_handle,
+				   const struct bt_gatt_subscribe_params *params)
+{
+	struct bt_gatt_subscribe_params *tmp;
+	size_t count = 0;
+
+	SYS_SLIST_FOR_EACH_CONTAINER(&sub->list, tmp, node) {
+		if (tmp == params || tmp->value_handle != value_handle ||
+		    !atomic_test_bit(tmp->flags, BT_GATT_SUBSCRIBE_FLAG_WAIT_PENDING)) {
+			continue;
+		}
+
+		if ((params->value & tmp->value) == tmp->value) {
+			count++;
+		}
+	}
+
+	return count;
+}
+
+/* Completes a waiting subscription with success */
+static void gatt_sub_succeed(struct bt_conn *conn, struct bt_gatt_subscribe_params *waiter)
+{
+	atomic_clear_bit(waiter->flags, BT_GATT_SUBSCRIBE_FLAG_WAIT_PENDING);
+
+	if (waiter->subscribe != NULL) {
+		waiter->subscribe(conn, BT_ATT_ERR_SUCCESS, waiter);
+	}
+}
+
+/* Removes a subscription whose CCC write failed and reports the error */
+static void gatt_sub_fail(struct bt_conn *conn, struct bt_gatt_subscribe_params *params,
+			  uint8_t att_err)
+{
+	struct gatt_sub *sub;
+
+	atomic_clear_bit(params->flags, BT_GATT_SUBSCRIBE_FLAG_WRITE_PENDING);
+	atomic_clear_bit(params->flags, BT_GATT_SUBSCRIBE_FLAG_WAIT_PENDING);
+
+	sub_iter_skip(params);
+	sub = gatt_sub_find(conn);
+	if (sub != NULL) {
+		(void)sys_slist_find_and_remove(&sub->list, &params->node);
+	}
+
+	if (params->subscribe != NULL) {
+		params->subscribe(conn, att_err, params);
+	}
+
+	/* The callback may have subscribed the params again */
+	if (gatt_sub_find_params(conn, params) == NULL) {
+		params->notify(conn, params, NULL, 0);
+	}
+}
+
+/* Completes the subscriptions waiting for a CCC write that set the value */
+static void gatt_sub_complete_waiters(struct bt_conn *conn, uint16_t value_handle,
+				      uint16_t value)
+{
+	struct bt_gatt_subscribe_params *waiter;
+	struct gatt_sub *sub;
+
+	for (;;) {
+		sub = gatt_sub_find(conn);
+		if (sub == NULL) {
+			return;
+		}
+
+		waiter = gatt_sub_find_covered_waiter(sub, value_handle, value);
+		if (waiter == NULL) {
+			return;
+		}
+
+		gatt_sub_succeed(conn, waiter);
+	}
+}
+
+/* Fails the subscriptions waiting for a CCC write that cannot resolve */
+static void gatt_sub_fail_waiters(struct bt_conn *conn, uint16_t value_handle, uint8_t att_err)
+{
+	struct bt_gatt_subscribe_params *waiter;
+	struct gatt_sub *sub;
+
+	for (;;) {
+		sub = gatt_sub_find(conn);
+		if (sub == NULL) {
+			return;
+		}
+
+		waiter = gatt_sub_find_waiter(sub, value_handle);
+		if (waiter == NULL) {
+			return;
+		}
+
+		gatt_sub_fail(conn, waiter, att_err);
+	}
+}
+
+static void gatt_sub_promote_waiters(struct bt_conn *conn, uint16_t value_handle);
+
 static void gatt_write_ccc_rsp(struct bt_conn *conn, int err,
 			       const void *pdu, uint16_t length,
 			       void *user_data)
 {
 	struct bt_gatt_subscribe_params *params = user_data;
 	struct gatt_sub *sub;
+	uint16_t value_handle;
+	uint16_t value;
 	uint8_t att_err;
 
 	LOG_DBG("err %d", err);
@@ -6501,29 +6683,36 @@ static void gatt_write_ccc_rsp(struct bt_conn *conn, int err,
 
 	atomic_clear_bit(params->flags, BT_GATT_SUBSCRIBE_FLAG_WRITE_PENDING);
 
-	/* if write to CCC failed we remove subscription and notify app */
-	if (err) {
-		sys_snode_t *node, *tmp, *prev;
+	value_handle = params->value_handle;
+	value = params->value;
 
-		att_err = att_err_from_int(err);
-
-		if (params->subscribe) {
-			params->subscribe(conn, att_err, params);
-		}
-
-		prev = NULL;
-
-		SYS_SLIST_FOR_EACH_NODE_SAFE(&sub->list, node, tmp) {
-			if (node == &params->node) {
-				gatt_sub_remove(conn, sub, prev, params);
-				break;
-			}
-			prev = node;
-		}
-	} else {
+	if (err == 0) {
 		if (params->subscribe != NULL) {
 			params->subscribe(conn, BT_ATT_ERR_SUCCESS, params);
 		}
+
+		gatt_sub_complete_waiters(conn, value_handle, value);
+		gatt_sub_promote_waiters(conn, value_handle);
+
+		return;
+	}
+
+	att_err = att_err_from_int(err);
+
+	/* Unlink before the callbacks: a subscription from the error callback
+	 * must not see this one as covering.
+	 */
+	gatt_sub_fail(conn, params, att_err);
+
+	if (err == -ECONNRESET || conn->state != BT_CONN_CONNECTED) {
+		gatt_sub_fail_waiters(conn, value_handle, att_err);
+	} else {
+		gatt_sub_promote_waiters(conn, value_handle);
+	}
+
+	sub = gatt_sub_find(conn);
+	if (sub != NULL && gatt_sub_is_empty(sub)) {
+		gatt_sub_free(sub);
 	}
 }
 
@@ -6557,6 +6746,8 @@ static void gatt_write_ccc_encode(struct net_buf *buf, struct bt_gatt_subscribe_
 	net_buf_add_le16(buf, value);
 
 	atomic_set_bit(params->flags, BT_GATT_SUBSCRIBE_FLAG_WRITE_PENDING);
+	/* Its own write completes it, so it no longer waits for another */
+	atomic_clear_bit(params->flags, BT_GATT_SUBSCRIBE_FLAG_WAIT_PENDING);
 }
 
 static int gatt_write_ccc_buf(struct net_buf *buf, size_t len, void *user_data)
@@ -6628,6 +6819,14 @@ static int gatt_write_ccc_revalidate(struct bt_conn *conn, void *params)
 	return (gatt_sub_add(conn) != NULL) ? 0 : -ENOMEM;
 }
 
+/* A promoted subscription may be removed while the write waits for the host
+ * lock. Returns -ENOENT so that the caller does not touch the params again.
+ */
+static int gatt_write_ccc_linked_revalidate(struct bt_conn *conn, void *params)
+{
+	return (gatt_sub_find_params(conn, params) != NULL) ? 0 : -ENOENT;
+}
+
 static int gatt_write_ccc(struct bt_conn *conn,
 			  struct bt_gatt_subscribe_params *params,
 			  bt_att_func_t rsp, gatt_req_revalidate_t revalidate)
@@ -6643,6 +6842,75 @@ static int gatt_write_ccc(struct bt_conn *conn,
 
 	return gatt_req_send_revalidated(conn, rsp, params, gatt_write_ccc_buf, BT_ATT_OP_WRITE_REQ,
 					 len, BT_ATT_CHAN_OPT(params), revalidate);
+}
+
+/* A CCC write of the value handle failed or was cancelled. Start a write for
+ * the subscriptions waiting for it that no confirmed subscription covers.
+ */
+static void gatt_sub_promote_waiters(struct bt_conn *conn, uint16_t value_handle)
+{
+	struct bt_gatt_subscribe_params *waiter;
+	struct bt_gatt_subscribe_params *leader;
+	struct bt_gatt_subscribe_params *tmp;
+	struct gatt_sub *sub;
+	size_t best;
+	int err;
+
+	for (;;) {
+		sub = gatt_sub_find(conn);
+		if (sub == NULL) {
+			return;
+		}
+
+		waiter = gatt_sub_find_waiter(sub, value_handle);
+		if (waiter == NULL) {
+			return;
+		}
+
+		if (gatt_sub_has_pending_write(sub, value_handle)) {
+			/* Another subscription already has a CCC write in flight */
+			return;
+		}
+
+		if (gatt_sub_find_confirmed_cover(sub, waiter) != NULL) {
+			gatt_sub_succeed(conn, waiter);
+			continue;
+		}
+
+		/* Let the waiter covering the most others go first, so that its
+		 * response completes as many of them as possible.
+		 */
+		leader = waiter;
+		best = gatt_sub_cover_count(sub, value_handle, leader);
+		SYS_SLIST_FOR_EACH_CONTAINER(&sub->list, tmp, node) {
+			size_t count;
+
+			if (tmp->value_handle != value_handle ||
+			    !atomic_test_bit(tmp->flags, BT_GATT_SUBSCRIBE_FLAG_WAIT_PENDING)) {
+				continue;
+			}
+
+			count = gatt_sub_cover_count(sub, value_handle, tmp);
+			if (count > best) {
+				best = count;
+				leader = tmp;
+			}
+		}
+
+		atomic_clear_bit(leader->flags, BT_GATT_SUBSCRIBE_FLAG_WAIT_PENDING);
+
+		err = gatt_write_ccc(conn, leader, gatt_write_ccc_rsp,
+				     gatt_write_ccc_linked_revalidate);
+		if (err == -ENOENT) {
+			/* The subscription was removed while waiting for the lock */
+			continue;
+		} else if (err != 0) {
+			gatt_sub_fail(conn, leader, att_err_from_int(err));
+			continue;
+		}
+
+		return;
+	}
 }
 
 #if defined(CONFIG_BT_GATT_AUTO_DISCOVER_CCC)
@@ -6710,7 +6978,8 @@ static int gatt_subscribe(struct bt_conn *conn, struct bt_gatt_subscribe_params 
 {
 	struct gatt_sub *sub;
 	struct bt_gatt_subscribe_params *tmp;
-	bool has_subscription = false;
+	struct bt_gatt_subscribe_params *cover = NULL;
+	struct bt_gatt_subscribe_params *pending = NULL;
 
 	__ASSERT(conn, "invalid parameters\n");
 	__ASSERT(params && params->notify,  "invalid parameters\n");
@@ -6761,15 +7030,21 @@ static int gatt_subscribe(struct bt_conn *conn, struct bt_gatt_subscribe_params 
 			return -EALREADY;
 		}
 
-		/* Check if another subscription exists */
-		if (tmp->value_handle == params->value_handle &&
-		    tmp->value >= params->value) {
-			has_subscription = true;
+		/* Check if another subscription covers the requested CCC value */
+		if (!gatt_sub_covers(tmp, params)) {
+			continue;
+		}
+
+		if (atomic_test_bit(tmp->flags, BT_GATT_SUBSCRIBE_FLAG_WRITE_PENDING) ||
+		    atomic_test_bit(tmp->flags, BT_GATT_SUBSCRIBE_FLAG_WAIT_PENDING)) {
+			pending = tmp;
+		} else {
+			cover = tmp;
 		}
 	}
 
 	/* Skip write if already subscribed */
-	if (!has_subscription) {
+	if (cover == NULL && pending == NULL) {
 		int err;
 
 #if defined(CONFIG_BT_GATT_AUTO_DISCOVER_CCC)
@@ -6783,6 +7058,8 @@ static int gatt_subscribe(struct bt_conn *conn, struct bt_gatt_subscribe_params 
 		sub = gatt_sub_find(conn);
 
 		if (err) {
+			atomic_clear_bit(params->flags, BT_GATT_SUBSCRIBE_FLAG_WRITE_PENDING);
+
 			if (sub != NULL) {
 				gatt_sub_remove(conn, sub, NULL, NULL);
 			}
@@ -6796,6 +7073,29 @@ static int gatt_subscribe(struct bt_conn *conn, struct bt_gatt_subscribe_params 
 	 * reported to send notification before reply to CCC write.
 	 */
 	sys_slist_prepend(&sub->list, &params->node);
+
+	if (cover != NULL) {
+#if defined(CONFIG_BT_GATT_AUTO_DISCOVER_CCC)
+		if (params->ccc_handle == BT_GATT_AUTO_DISCOVER_CCC_HANDLE) {
+			params->ccc_handle = cover->ccc_handle;
+		}
+#endif
+		if (params->subscribe != NULL) {
+			params->subscribe(conn, BT_ATT_ERR_SUCCESS, params);
+		}
+
+		return 0;
+	}
+
+	if (pending != NULL) {
+		/* Wait for the CCC write of the covering subscription to resolve */
+		atomic_set_bit(params->flags, BT_GATT_SUBSCRIBE_FLAG_WAIT_PENDING);
+#if defined(CONFIG_BT_GATT_AUTO_DISCOVER_CCC)
+		if (params->ccc_handle == BT_GATT_AUTO_DISCOVER_CCC_HANDLE) {
+			params->ccc_handle = pending->ccc_handle;
+		}
+#endif
+	}
 
 	return 0;
 }
@@ -6857,6 +7157,8 @@ static int gatt_unsubscribe(struct bt_conn *conn, struct bt_gatt_subscribe_param
 {
 	struct gatt_sub *sub;
 	struct bt_gatt_subscribe_params *tmp;
+	uint16_t value_handle;
+	bool write_pending = false;
 	bool has_subscription = false;
 
 	__ASSERT(conn, "invalid parameters\n");
@@ -6870,6 +7172,8 @@ static int gatt_unsubscribe(struct bt_conn *conn, struct bt_gatt_subscribe_param
 	if (sub == NULL) {
 		return -EINVAL;
 	}
+
+	value_handle = params->value_handle;
 
 	/* Cancel any in-flight CCC write silently: its completion shares this
 	 * params and must not run once we unsubscribe. gatt_cancel() drops the
@@ -6886,12 +7190,12 @@ static int gatt_unsubscribe(struct bt_conn *conn, struct bt_gatt_subscribe_param
 			return -EINVAL;
 		}
 
-		atomic_clear_bit(params->flags, BT_GATT_SUBSCRIBE_FLAG_WRITE_PENDING);
+		write_pending = true;
 	}
 
 	/* Check if there still remains any other subscription */
 	SYS_SLIST_FOR_EACH_CONTAINER(&sub->list, tmp, node) {
-		if (tmp != params && tmp->value_handle == params->value_handle) {
+		if (tmp != params && tmp->value_handle == value_handle) {
 			has_subscription = true;
 		}
 	}
@@ -6903,6 +7207,14 @@ static int gatt_unsubscribe(struct bt_conn *conn, struct bt_gatt_subscribe_param
 		if (err == -EALREADY) {
 			has_subscription = true;
 		} else if (err != 0) {
+			if (write_pending) {
+				atomic_clear_bit(params->flags,
+						 BT_GATT_SUBSCRIBE_FLAG_WRITE_PENDING);
+			}
+
+			/* The write is cancelled and cannot resolve the waiters */
+			gatt_sub_fail_waiters(conn, value_handle, BT_ATT_ERR_UNLIKELY);
+
 			return err;
 		} else {
 			params->value = 0x0000;
@@ -6912,10 +7224,19 @@ static int gatt_unsubscribe(struct bt_conn *conn, struct bt_gatt_subscribe_param
 		sub = gatt_sub_find_params(conn, params);
 	}
 
+	if (write_pending) {
+		atomic_clear_bit(params->flags, BT_GATT_SUBSCRIBE_FLAG_WRITE_PENDING);
+	}
+
 	sub_iter_skip(params);
 	sys_slist_find_and_remove(&sub->list, &params->node);
+	atomic_clear_bit(params->flags, BT_GATT_SUBSCRIBE_FLAG_WAIT_PENDING);
 
-	if (gatt_sub_is_empty(sub)) {
+	/* The subscriptions that waited for this one's CCC write need their own */
+	gatt_sub_promote_waiters(conn, value_handle);
+
+	sub = gatt_sub_find(conn);
+	if (sub != NULL && gatt_sub_is_empty(sub)) {
 		gatt_sub_free(sub);
 	}
 
@@ -7997,6 +8318,8 @@ static void bt_gatt_clear_subscriptions(uint8_t id, const bt_addr_le_t *addr)
 				gatt_cancel(conn, params, false);
 			}
 		}
+
+		atomic_clear_bit(params->flags, BT_GATT_SUBSCRIBE_FLAG_WAIT_PENDING);
 
 		params->notify(NULL, params, NULL, 0);
 	}
