@@ -4262,25 +4262,33 @@ MIDI:
     - titouanc
   files:
     - boards/shields/olimex_shield_midi/
+    - doc/services/connectivity/midi/
     - doc/services/connectivity/usb/device_next/api/usbd_midi2.rst
+    - dts/bindings/midi/
     - dts/bindings/usb/zephyr,midi2-device.yaml
     - include/zephyr/audio/midi.h
     - include/zephyr/audio/midi1_ump.h
+    - include/zephyr/midi/
     - include/zephyr/net/midi2.h
     - include/zephyr/usb/class/usbd_midi2.h
     - lib/midi2/
     - samples/net/midi2/
+    - samples/subsys/midi/
     - samples/subsys/usb/midi/
+    - subsys/midi/
     - subsys/net/lib/midi2/
     - subsys/usb/device_next/class/Kconfig.midi2
     - subsys/usb/device_next/class/usbd_midi2.c
     - tests/lib/midi2/
+    - tests/subsys/midi/
   labels:
     - "area: MIDI"
   tests:
     - libraries.midi2
     - sample.net.midi2
+    - sample.subsys.midi
     - sample.usb.usb_device_next.midi
+    - subsys.midi
 
 MIPS arch:
   status: odd fixes
