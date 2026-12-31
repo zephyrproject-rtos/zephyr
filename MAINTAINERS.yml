@@ -290,6 +290,7 @@ ARM Platforms:
     - boards/arm/v2m_*/
     - boards/arm/fvp_base*/
     - boards/qemu/cortex_a53/
+    - boards/qemu/cortex_a7/
     - boards/qemu/kvm_arm64/
     - soc/arm/mps*/
     - soc/arm/musca/
@@ -297,8 +298,10 @@ ARM Platforms:
     - soc/arm/designstart/
     - soc/arm/fvp_aemv8*/
     - soc/arm/qemu_cortex_a53/
+    - soc/arm/qemu_cortex_a7/
     - soc/arm/qemu_virt_arm64/
     - dts/arm/armv*.dtsi
+    - dts/arm/qemu/qemu-virt-a7.dtsi
     - dts/arm64/fvp/
     - dts/arm64/qemu/
     - dts/bindings/arm/arm*.yaml
