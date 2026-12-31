@@ -32,7 +32,7 @@
 
 		user_button: button-1 {
 			label = "User SW7";
-			gpios = <&gpio13 0 GPIO_ACTIVE_LOW>;
+			gpios = <&gpio13 0 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
 			zephyr,code = <INPUT_KEY_0>;
 		};
 	};
