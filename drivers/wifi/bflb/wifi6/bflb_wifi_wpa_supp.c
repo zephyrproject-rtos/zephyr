@@ -384,6 +384,8 @@ static void assoc_resp_work_handler(struct k_work *work)
 	struct bflb_supp_ctx *ctx = CONTAINER_OF(work, struct bflb_supp_ctx, assoc_work);
 	union wpa_event_data event;
 
+	ctx->local_disconnect = false;
+
 	if (ctx->supp_drv_if_ctx == NULL || ctx->supp_cb.assoc_resp == NULL) {
 		return;
 	}
@@ -405,6 +407,19 @@ static void assoc_resp_work_handler(struct k_work *work)
 	ctx->supp_cb.assoc_resp(ctx->supp_drv_if_ctx, &event, WLAN_STATUS_SUCCESS);
 }
 
+static void connect_work_connect_failed(struct bflb_supp_ctx *ctx)
+{
+	union wpa_event_data event = {0};
+
+	if (ctx->supp_drv_if_ctx == NULL || ctx->supp_cb.assoc_resp == NULL) {
+		return;
+	}
+
+	event.assoc_reject.bssid = ctx->assoc_bssid;
+	event.assoc_reject.status_code = WLAN_STATUS_UNSPECIFIED_FAILURE;
+	ctx->supp_cb.assoc_resp(ctx->supp_drv_if_ctx, &event, WLAN_STATUS_UNSPECIFIED_FAILURE);
+}
+
 static void connect_work_handler(struct k_work *work)
 {
 	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
@@ -422,13 +437,7 @@ static void connect_work_handler(struct k_work *work)
 			LOG_ERR("Connect aborted: blob stuck scanning");
 			mbedtls_platform_zeroize(ctx->connect_params.password,
 						 sizeof(ctx->connect_params.password));
-			if (ctx->supp_drv_if_ctx != NULL && ctx->supp_cb.assoc_resp != NULL) {
-				union wpa_event_data event;
-
-				memset(&event, 0, sizeof(event));
-				ctx->supp_cb.assoc_resp(ctx->supp_drv_if_ctx, &event,
-							WLAN_STATUS_UNSPECIFIED_FAILURE);
-			}
+			connect_work_connect_failed(ctx);
 			return;
 		}
 		LOG_DBG("Blob still scanning, retrying connect in 100ms");
@@ -445,13 +454,7 @@ static void connect_work_handler(struct k_work *work)
 				 sizeof(ctx->connect_params.password));
 	if (ret != 0) {
 		LOG_ERR("wl80211_sta_connect failed: %d", ret);
-		if (ctx->supp_drv_if_ctx != NULL && ctx->supp_cb.assoc_resp != NULL) {
-			union wpa_event_data event;
-
-			memset(&event, 0, sizeof(event));
-			ctx->supp_cb.assoc_resp(ctx->supp_drv_if_ctx, &event,
-						WLAN_STATUS_UNSPECIFIED_FAILURE);
-		}
+		connect_work_connect_failed(ctx);
 		return;
 	}
 	LOG_DBG("wl80211_sta_connect submitted");
@@ -539,9 +542,16 @@ static void bridge_sta_connect(wifi_connect_parm_t *parm)
 static void bridge_sta_disconnected_cb(uint8_t reason_code)
 {
 	struct bflb_supp_ctx *ctx = &g_supp_ctx;
+	struct ieee80211_mgmt mgmt = {0};
 	union wpa_event_data event;
 
 	LOG_DBG("disconnect: reason=%u", reason_code);
+
+	/* Do not report an expected disconnection that hostap already reported */
+	if (ctx->local_disconnect) {
+		ctx->local_disconnect = false;
+		return;
+	}
 
 	if (ctx->supp_drv_if_ctx == NULL || ctx->supp_cb.deauth == NULL) {
 		return;
@@ -552,9 +562,14 @@ static void bridge_sta_disconnected_cb(uint8_t reason_code)
 		return;
 	}
 
+	/* hostap reads the BSSID from the frame, and copies the address from the event */
+	memcpy(mgmt.sa, ctx->assoc_bssid, ETH_ALEN);
+	memcpy(mgmt.bssid, ctx->assoc_bssid, ETH_ALEN);
+
 	memset(&event, 0, sizeof(event));
+	event.deauth_info.addr = mgmt.sa;
 	event.deauth_info.reason_code = reason_code;
-	ctx->supp_cb.deauth(ctx->supp_drv_if_ctx, &event, NULL);
+	ctx->supp_cb.deauth(ctx->supp_drv_if_ctx, &event, &mgmt);
 }
 
 /* Return 1 = "handled" so the blob's internal supplicant doesn't also process it */
@@ -910,15 +925,11 @@ static int bflb_wpa_supp_associate(void *if_priv, struct wpa_driver_associate_pa
 		conn.bssid[4], conn.bssid[5], conn.channel, conn.auth_type, conn.mfp,
 		params->key_mgmt_suite, wl80211_glb.connecting);
 
-	/* Defer the actual wl80211_sta_connect() call. The blob's scan PHY
-	 * state needs time to return to idle after the preceding hostap scan;
-	 * calling connect immediately triggers an internal join-scan that
-	 * asserts in ke_msg_send -> scan_set_channel_request.
-	 */
+	/* Connect from the work queue: it waits for the blob to finish scanning */
 	memcpy(&ctx->connect_params, &conn, sizeof(conn));
 	ctx->connect_retries = 0;
 	ctx->connect_cancelled = false;
-	k_work_reschedule(&ctx->connect_work, K_MSEC(BFLB_CONNECT_WORK_DELAY_MS));
+	k_work_reschedule(&ctx->connect_work, K_NO_WAIT);
 
 	return 0;
 }
@@ -937,6 +948,7 @@ static int bflb_wpa_supp_deauthenticate(void *if_priv, const char *addr, unsigne
 		bflb_send_external_auth_rsp(WLAN_STATUS_UNSPECIFIED_FAILURE);
 	}
 	if (ctx != NULL) {
+		ctx->local_disconnect = wl80211_glb.associated != 0;
 		ctx->connect_cancelled = true;
 		k_work_cancel_delayable(&ctx->connect_work);
 	}

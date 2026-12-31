@@ -277,7 +277,7 @@ static void handle_disconnect_event(struct bflb_wifi_dev *wdev, int value)
 	}
 
 	net_if_carrier_off(wdev->iface);
-	wifi_mgmt_raise_disconnect_result_event(wdev->iface, reason_code);
+	/* hostap raises the disconnect event */
 }
 
 static void event_work_handler(struct k_work *work)

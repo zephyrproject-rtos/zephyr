@@ -36,6 +36,7 @@ struct bflb_supp_ctx {
 	struct wl80211_connect_params connect_params;
 	uint8_t connect_retries;
 	bool connect_cancelled;
+	bool local_disconnect;
 
 	uint16_t assoc_freq;
 
