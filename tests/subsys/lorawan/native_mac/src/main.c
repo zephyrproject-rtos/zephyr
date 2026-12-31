@@ -19,6 +19,14 @@
 #define CID_LINK_CHECK		0x02
 #define CID_DEVICE_TIME		0x0d
 #define CID_LINK_ADR		0x03
+#define CID_DEV_STATUS		0x06
+
+/* RadioStatus holds the SNR in six signed bits, so it spans -32 to 31 */
+#define DEV_STATUS_SNR_MASK	0x3f
+#define DEV_STATUS_SNR_MIN	0x20
+#define DEV_STATUS_SNR_MAX	0x1f
+#define DEV_STATUS_NO_BATTERY	0xff
+#define DEV_STATUS_STUB_BATTERY	142
 
 /* LinkADRAns status bits */
 #define LINK_ADR_ANS_CH_MASK	BIT(0)
@@ -196,6 +204,18 @@ static void stub_dr_changed(enum lorawan_datarate dr)
 	dr_changed_last = dr;
 }
 
+static void feed_dev_status(int8_t snr)
+{
+	uint8_t fopts[] = {CID_DEV_STATUS};
+
+	(void)mac_cmd_process_dl_fopts(&ctx, fopts, sizeof(fopts), snr);
+}
+
+static uint8_t stub_battery_level(void)
+{
+	return DEV_STATUS_STUB_BATTERY;
+}
+
 /* Put the context on the ADR band with every channel switched on */
 static void use_adr_region(void)
 {
@@ -220,8 +240,9 @@ static void before(void *unused)
 	ctx.mac.nb_trans = 1;
 	dr_changed_calls = 0;
 	dr_changed_last = LORAWAN_DR_0;
-	/* The registration outlives the context, so clear it too. */
+	/* The registrations outlive the context, so clear them too. */
 	lorawan_register_dr_changed_callback(NULL);
+	mac_cmd_set_battery_level_cb(NULL);
 }
 
 ZTEST(lorawan_native_mac, test_tx_param_setup_sets_dwell)
@@ -775,6 +796,138 @@ ZTEST(lorawan_native_mac, test_a_truncated_link_adr_req_is_dropped)
 
 	zassert_equal(ctx.current_dr, 0);
 	zassert_equal(mac_cmd_build_ul_fopts(&ctx, ul, sizeof(ul)), 0);
+}
+
+/*
+ * TS001 5.5: the answer carries the battery level the application reports
+ * and the ratio of the frame that asked for it.
+ */
+ZTEST(lorawan_native_mac, test_dev_status_answers_with_battery_and_snr)
+{
+	uint8_t fopts[LWAN_MAX_FOPTS_LEN];
+
+	mac_cmd_set_battery_level_cb(stub_battery_level);
+	feed_dev_status(7);
+
+	zassert_true(ctx.mac.dev_status_ans_pending);
+	zassert_equal(mac_cmd_next_ul_fopts_len(&ctx), 3);
+	zassert_equal(mac_cmd_build_ul_fopts(&ctx, fopts, sizeof(fopts)), 3);
+	zassert_equal(fopts[0], CID_DEV_STATUS);
+	zassert_equal(fopts[1], DEV_STATUS_STUB_BATTERY);
+	zassert_equal(fopts[2], 7);
+}
+
+/* The public API promises 255 when the application registers no callback. */
+ZTEST(lorawan_native_mac, test_dev_status_reports_no_battery_without_a_callback)
+{
+	uint8_t fopts[LWAN_MAX_FOPTS_LEN];
+
+	feed_dev_status(0);
+
+	zassert_equal(mac_cmd_build_ul_fopts(&ctx, fopts, sizeof(fopts)), 3);
+	zassert_equal(fopts[1], DEV_STATUS_NO_BATTERY);
+}
+
+/*
+ * A link outside the range the field can hold reports the nearest value
+ * it can rather than wrapping into the wrong sign.
+ */
+ZTEST(lorawan_native_mac, test_dev_status_clamps_the_snr_to_six_bits)
+{
+	uint8_t fopts[LWAN_MAX_FOPTS_LEN];
+
+	feed_dev_status(40);
+	zassert_equal(mac_cmd_build_ul_fopts(&ctx, fopts, sizeof(fopts)), 3);
+	zassert_equal(fopts[2], DEV_STATUS_SNR_MAX);
+	mac_cmd_commit_ul_fopts(&ctx);
+
+	feed_dev_status(-40);
+	zassert_equal(mac_cmd_build_ul_fopts(&ctx, fopts, sizeof(fopts)), 3);
+	zassert_equal(fopts[2], DEV_STATUS_SNR_MIN);
+}
+
+/* A negative ratio fills the field in two's complement, leaving RFU clear. */
+ZTEST(lorawan_native_mac, test_dev_status_reports_a_negative_snr)
+{
+	uint8_t fopts[LWAN_MAX_FOPTS_LEN];
+
+	feed_dev_status(-1);
+
+	zassert_equal(mac_cmd_build_ul_fopts(&ctx, fopts, sizeof(fopts)), 3);
+	zassert_equal(fopts[2], DEV_STATUS_SNR_MASK);
+}
+
+/*
+ * The command leaves the downlink parameters alone, so unlike a
+ * TxParamSetupAns the answer goes out once.
+ */
+ZTEST(lorawan_native_mac, test_dev_status_answers_once)
+{
+	uint8_t fopts[LWAN_MAX_FOPTS_LEN];
+
+	feed_dev_status(3);
+
+	zassert_equal(mac_cmd_build_ul_fopts(&ctx, fopts, sizeof(fopts)), 3);
+	mac_cmd_commit_ul_fopts(&ctx);
+
+	zassert_false(ctx.mac.dev_status_ans_pending);
+	zassert_equal(mac_cmd_next_ul_fopts_len(&ctx), 0);
+	zassert_equal(mac_cmd_build_ul_fopts(&ctx, fopts, sizeof(fopts)), 0);
+}
+
+/*
+ * Only the answers that steer the downlink are dropped when a downlink
+ * arrives, so one still owed rides the next uplink.
+ */
+ZTEST(lorawan_native_mac, test_dev_status_is_not_cleared_by_a_downlink)
+{
+	feed_dev_status(3);
+	mac_cmd_dl_received(&ctx);
+
+	zassert_true(ctx.mac.dev_status_ans_pending);
+}
+
+/* A frame that never left the radio leaves the answer owed. */
+ZTEST(lorawan_native_mac, test_dev_status_survives_a_failed_uplink)
+{
+	uint8_t fopts[LWAN_MAX_FOPTS_LEN];
+
+	feed_dev_status(3);
+
+	zassert_equal(mac_cmd_build_ul_fopts(&ctx, fopts, sizeof(fopts)), 3);
+	zassert_true(ctx.mac.dev_status_ans_pending);
+	zassert_equal(mac_cmd_build_ul_fopts(&ctx, fopts, sizeof(fopts)), 3);
+	zassert_equal(fopts[2], 3);
+}
+
+/*
+ * The answer reports the ratio of the frame that asked, so a downlink
+ * arriving afterwards without a request of its own must not move it.
+ */
+ZTEST(lorawan_native_mac, test_dev_status_keeps_the_snr_of_the_frame_that_asked)
+{
+	uint8_t tx_param[] = {CID_TX_PARAM_SETUP, TX_PARAM_UL_DWELL | 5U};
+	uint8_t fopts[LWAN_MAX_FOPTS_LEN];
+
+	feed_dev_status(9);
+	(void)mac_cmd_process_dl_fopts(&ctx, tx_param, sizeof(tx_param), -20);
+
+	zassert_equal(mac_cmd_build_ul_fopts(&ctx, fopts, sizeof(fopts)), 4);
+	zassert_equal(fopts[0], CID_TX_PARAM_SETUP);
+	zassert_equal(fopts[1], CID_DEV_STATUS);
+	zassert_equal(fopts[3], 9);
+}
+
+/* FOpts truncates at a whole command, so a buffer too small drops it. */
+ZTEST(lorawan_native_mac, test_dev_status_is_dropped_when_fopts_is_full)
+{
+	uint8_t fopts[LWAN_MAX_FOPTS_LEN];
+
+	feed_dev_status(5);
+
+	zassert_equal(mac_cmd_build_ul_fopts(&ctx, fopts, 2), 0);
+	zassert_true(ctx.mac.dev_status_ans_pending);
+	zassert_equal(mac_cmd_build_ul_fopts(&ctx, fopts, 3), 3);
 }
 
 ZTEST_SUITE(lorawan_native_mac, NULL, NULL, before, NULL, NULL);
