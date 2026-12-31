@@ -15,6 +15,9 @@
 
 void z_sched_init(void)
 {
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+	z_owned_init();
+#endif
 #ifdef CONFIG_SCHED_PER_CPU_RUNQ
 	for (int i = 0; i < CONFIG_MP_MAX_NUM_CPUS; i++) {
 		_priq_run_init(&_kernel.cpus[i].ready_q.runq);

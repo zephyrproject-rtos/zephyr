@@ -314,6 +314,15 @@ static ALWAYS_INLINE void unpend_thread_no_timeout(struct k_thread *thread)
 	thread->base.pended_on = NULL;
 }
 
+static ALWAYS_INLINE void unpend_waiter_locked(struct k_thread *thread)
+{
+	unpend_thread_no_timeout(thread);
+	/* An in-flight timeout handler is blocked on the scheduler lock.
+	 * Mark it superseded so it cannot wake a subsequent wait.
+	 */
+	(void)z_try_abort_thread_timeout(thread);
+}
+
 /*
  * Pick the best-priority waiter from @p wait_q, unpend it, and abort any
  * timeout it had pending. Returns the thread, or NULL if the wait_q was
@@ -335,14 +344,7 @@ static ALWAYS_INLINE struct k_thread *z_unpend_first_thread_locked(_wait_q_t *wa
 	struct k_thread *thread = _priq_wait_best(&wait_q->waitq);
 
 	if (unlikely(thread != NULL)) {
-		unpend_thread_no_timeout(thread);
-		/* Abort the thread's timeout. If its handler is in flight on
-		 * another CPU it is blocked on the sched lock; the abort flags
-		 * it superseded, and z_thread_timeout() bails on that flag when
-		 * it finally runs -- so it won't wake the thread from whatever
-		 * it has since re-pended on. We don't wait for it here.
-		 */
-		(void)z_try_abort_thread_timeout(thread);
+		unpend_waiter_locked(thread);
 	}
 	return thread;
 }
@@ -378,13 +380,26 @@ static ALWAYS_INLINE bool z_sched_wake(_wait_q_t *wait_q, int swap_retval, void 
 	struct k_thread *thread;
 	bool ret = false;
 
-	LOCK_SCHED_SPINLOCK {
+	Z_WAKE_SPINLOCK
+	{
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+		thread = _priq_wait_best(&wait_q->waitq);
+#else
 		thread = z_unpend_first_thread_locked(wait_q);
+#endif
 		if (thread != NULL) {
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+			unsigned int guard = z_owned_guard_waiter(thread);
+
+			unpend_waiter_locked(thread);
+#endif
 			z_thread_return_value_set_with_data(thread,
 							    swap_retval,
 							    swap_data);
 			z_sched_ready_locked(thread);
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+			z_owned_release_waiter(guard);
+#endif
 			ret = true;
 		}
 	}

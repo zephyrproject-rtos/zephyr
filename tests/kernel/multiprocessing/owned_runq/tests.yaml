@@ -17,3 +17,8 @@ tests:
   kernel.multiprocessing.owned_runq.pin_only:
     extra_configs:
       - CONFIG_SCHED_CPU_MASK_PIN_ONLY=y
+  kernel.multiprocessing.owned_runq.owned:
+    extra_configs:
+      - CONFIG_SCHED_CPU_MASK_PIN_ONLY=y
+      - CONFIG_SMP_CPU_OWNED_RUNQ=y
+      - CONFIG_SPIN_VALIDATE=y

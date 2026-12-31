@@ -53,7 +53,11 @@ static ALWAYS_INLINE void runq_add(struct k_thread *thread)
 	__ASSERT_NO_MSG(!z_is_idle_thread_object(thread));
 	__ASSERT_NO_MSG(!is_thread_dummy(thread));
 
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+	z_owned_add(thread);
+#else
 	_priq_run_add(thread_runq(thread), thread);
+#endif
 }
 
 static ALWAYS_INLINE void runq_remove(struct k_thread *thread)
@@ -61,7 +65,20 @@ static ALWAYS_INLINE void runq_remove(struct k_thread *thread)
 	__ASSERT_NO_MSG(!z_is_idle_thread_object(thread));
 	__ASSERT_NO_MSG(!is_thread_dummy(thread));
 
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+	z_owned_remove(thread);
+#else
 	_priq_run_remove(thread_runq(thread), thread);
+#endif
+}
+
+static ALWAYS_INLINE void runq_requeue(struct k_thread *thread)
+{
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+	z_owned_requeue(thread);
+#else
+	runq_add(thread);
+#endif
 }
 
 static ALWAYS_INLINE void runq_yield(void)

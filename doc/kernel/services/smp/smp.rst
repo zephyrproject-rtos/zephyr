@@ -25,6 +25,44 @@ this to a smaller (but obviously not larger) number for special
 purposes (e.g. for testing, or to reserve a physical CPU for running
 non-Zephyr code).
 
+.. _smp_cpu_owned_runq:
+
+CPU-owned run queues
+********************
+
+With :kconfig:option:`CONFIG_SMP_CPU_OWNED_RUNQ`, only the owning CPU changes
+the priority index of its run queue. Inspired by DragonFly BSD's approach
+to CPU-local scheduling, this experimental implementation uses Zephyr's
+own scheduling and interprocessor communication primitives.
+
+Enable :kconfig:option:`CONFIG_SCHED_CPU_MASK` and
+:kconfig:option:`CONFIG_SCHED_CPU_MASK_PIN_ONLY` and pin each worker before
+starting it. The option requires scheduling IPIs and two to eight CPUs.
+It is incompatible with :kconfig:option:`CONFIG_IPI_OPTIMIZE_IDLE`.
+The default scheduler is unchanged.
+
+Remote wakeups use a FIFO for each ordered pair of CPUs. Each FIFO holds
+four pointers and spills into a list embedded in the waiting threads.
+An IPI notifies the destination, which processes up to 16 notifications
+per dispatch and requests another interrupt if work remains. A stop request
+does not wait for FIFO space. The owner acknowledges it before a remote
+abort or suspend returns.
+
+Local selection and switch-out use a per-CPU guard with interrupts masked.
+The scheduler lock still protects wait queues, timeout cancellation and
+wake results. Blocking the current thread normally needs only its own
+CPU guard. Waking one waiter with a single allowed CPU needs only that
+guard if it matches the last CPU to run the waiter. A changed destination,
+remote priority changes and pending stop processing use all
+guards in ascending CPU order.
+
+Placement checks affinity before insertion, so selection does not scan
+for an eligible thread. The simple scheduler uses its priority list
+directly and reinserts only threads whose priorities changed remotely.
+The tree and multi-queue schedulers rebuild a stale index from a separate
+membership list before dispatch. Independent dispatch does not guarantee
+lower latency.
+
 Synchronization
 ***************
 

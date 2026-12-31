@@ -122,11 +122,20 @@ ZTEST(smp_abort, test_smp_thread_abort_deadlock)
 
 	for (i = 0; i < NUM_THREADS; i++) {
 
-		k_thread_create(&thread[i], thread_stack[i],
-				STACK_SIZE, thread_entry,
-				(void *)(uintptr_t)i, &isr_args[i], NULL,
-				priority - 1, 0, K_NO_WAIT);
+		k_thread_create(&thread[i], thread_stack[i], STACK_SIZE, thread_entry,
+				(void *)(uintptr_t)i, &isr_args[i], NULL, priority - 1, 0,
+				IS_ENABLED(CONFIG_SCHED_CPU_MASK_PIN_ONLY) ? K_FOREVER : K_NO_WAIT);
+#ifdef CONFIG_SCHED_CPU_MASK_PIN_ONLY
+		zassert_ok(k_thread_cpu_pin(&thread[i], i));
+#endif
 	}
+
+#ifdef CONFIG_SCHED_CPU_MASK_PIN_ONLY
+	/* Start the local worker last: its ISR waits for every peer. */
+	for (i = NUM_THREADS; i > 0; i--) {
+		k_thread_start(&thread[i - 1U]);
+	}
+#endif
 
 	for (i = 0; i < NUM_THREADS; i++) {
 		k_thread_join(&thread[i], K_FOREVER);

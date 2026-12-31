@@ -649,6 +649,10 @@ Other notable changes
 
 * Kernel
 
+  * SMP applications can experiment with :ref:`smp_cpu_owned_runq` to let
+    each CPU select its next thread independently and receive remote
+    wakeups through interprocessor notifications.
+
   * Threads can be created pinned to CPU 0 by default instead of being allowed on all CPUs, with
     :kconfig:option:`CONFIG_SCHED_CPU_MASK_DEFAULT_SINGLE_CPU`. A thread's mask can be widened with
     :c:func:`k_thread_cpu_mask_enable` while it is not runnable (before it is started, or while

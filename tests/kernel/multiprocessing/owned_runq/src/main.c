@@ -204,6 +204,15 @@ ZTEST(owned_runq, test_remote_wakeup_burst)
 	}
 }
 
+ZTEST(owned_runq, test_join_reuse)
+{
+	/* Reinitialize the same stack immediately after each remote exit. */
+	for (size_t i = 0; i < 128U; i++) {
+		close_gate(0U);
+		open_gate();
+	}
+}
+
 static void cleanup(void *fixture)
 {
 	atomic_set(&release, 1);

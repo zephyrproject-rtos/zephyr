@@ -180,6 +180,11 @@ void z_thread_halt(struct k_thread *thread, k_spinlock_key_t key,
 
 	struct _cpu *cpu = z_smp_thread_active_elsewhere(thread);
 
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+	if (cpu == NULL) {
+		cpu = z_owned_halt_target(thread);
+	}
+#endif
 	if (cpu != NULL) {
 		z_smp_halt_remote(thread, cpu, key, terminate);
 	} else {
@@ -233,7 +238,11 @@ static void reschedule(struct k_spinlock *lock, k_spinlock_key_t key)
 		(void)z_swap(lock, key);
 	} else {
 		signal_pending_ipi();
-		k_spin_unlock(lock, key);
+		if (IS_ENABLED(CONFIG_SMP_CPU_OWNED_RUNQ) && z_is_sched_spinlock(lock)) {
+			z_sched_spinlock_unlock(key);
+		} else {
+			k_spin_unlock(lock, key);
+		}
 	}
 }
 
@@ -253,11 +262,19 @@ void z_sched_lock_reschedule(k_spinlock_key_t key)
 
 void z_sched_yield(void)
 {
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+	unsigned int key = arch_irq_lock();
+
+	/* SMP keeps the running thread outside the queue until switch-out. */
+	update_cache(1);
+	(void)do_swap(key, NULL, true);
+#else
 	k_spinlock_key_t key = z_sched_spinlock_lock();
 
 	runq_yield();
 	update_cache(1);
 	(void)z_swap_locked(key);
+#endif
 }
 
 /* The scheduler's spinlock must be held */
@@ -383,7 +400,11 @@ ALWAYS_INLINE int z_pend_curr_handler(struct k_spinlock *lock, k_spinlock_key_t 
 	 * API that doesn't expect to be called with scheduler lock
 	 * held.
 	 */
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+	z_owned_pend_lock();
+#else
 	(void) z_sched_spinlock_lock();
+#endif
 	pend_locked(_current, wait_q, timeout, handler);
 	k_spin_release(lock);
 	return z_swap_locked(key);
@@ -528,10 +549,10 @@ static ALWAYS_INLINE int swap_switch(unsigned int key, bool release_global_lock)
 		void *newsh = new_thread->switch_handle;
 
 		z_smp_switch_handle_clear(new_thread);
-		z_sched_spinlock_release();
+		z_dispatch_release();
 		arch_switch(newsh, &old_thread->switch_handle);
 	} else {
-		z_sched_spinlock_release();
+		z_dispatch_release();
 	}
 
 	if (release_global_lock) {

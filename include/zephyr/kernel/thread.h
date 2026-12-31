@@ -107,6 +107,13 @@ struct _thread_base {
 	/* Recursive count of irq_lock() calls */
 	uint8_t global_lock_count;
 
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+	/* Inbox entry or local membership, independent of the priority backend. */
+	sys_dnode_t owned_node;
+	uint8_t runq_cpu;
+	uint8_t runq_state;
+#endif
+
 #endif /* CONFIG_SMP */
 
 #ifdef CONFIG_SCHED_CPU_MASK

@@ -128,6 +128,9 @@ struct k_thread *ipi_idle_reserved_take(void)
 void flag_ipi(uint32_t ipi_mask)
 {
 #if defined(CONFIG_SCHED_IPI_SUPPORTED)
+	if (IS_ENABLED(CONFIG_SMP_CPU_OWNED_RUNQ) && ipi_mask == 0U) {
+		return;
+	}
 	if (arch_num_cpus() > 1) {
 		atomic_or(&_kernel.pending_ipi, (atomic_val_t)ipi_mask);
 	}
@@ -244,6 +247,12 @@ void signal_pending_ipi(void)
 	 */
 
 #if defined(CONFIG_SCHED_IPI_SUPPORTED)
+	/* A concurrent publisher has its own drain. Never clear a bit
+	 * based on this snapshot; only the atomic drain consumes it.
+	 */
+	if (IS_ENABLED(CONFIG_SMP_CPU_OWNED_RUNQ) && atomic_get(&_kernel.pending_ipi) == 0) {
+		return;
+	}
 	if (arch_num_cpus() > 1) {
 		uint32_t self_bit = BIT(_current_cpu->id);
 		uint32_t cpu_bitmap;
@@ -357,6 +366,9 @@ void z_sched_ipi(void)
 	 */
 	z_fatal_ipi();
 
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+	z_owned_notify();
+#endif
 #ifdef CONFIG_TRACE_SCHED_IPI
 	z_trace_sched_ipi();
 #endif /* CONFIG_TRACE_SCHED_IPI */
