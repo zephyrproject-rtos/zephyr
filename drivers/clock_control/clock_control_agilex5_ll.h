@@ -32,8 +32,6 @@ extern uintptr_t clkctrl_base;
 #define CLKCTRL_INTRSTK				0x1C
 #define CLKCTRL_INTRRAW				0x20
 
-#define CLKCTRL(x)				(CLKCTRL_BASE_ADDR + CLKCTRL_##_reg)
-
 /* Clock manager/control main PLL group register offsets */
 #define CLKCTRL_MAINPLL_OFFSET			0x24
 #define CLKCTRL_MAINPLL_EN			0x00
