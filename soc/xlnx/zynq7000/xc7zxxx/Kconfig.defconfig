@@ -5,8 +5,13 @@
 
 if SOC_SERIES_XC7ZXXX
 
-# Zephyr does not support SMP on aarch32 yet, so we default to 1 CPU core
+# One core unless the board or application enables SMP
 config MP_MAX_NUM_CPUS
+	default 2 if SMP
 	default 1
+
+# CPU 1 waits in the boot ROM until it is released (spin-table)
+config PM_CPU_OPS
+	default y if SMP
 
 endif # SOC_SERIES_XC7ZXXX
