@@ -126,7 +126,7 @@ static int ifx_cat1_peri_clock_init(const struct device *dev)
 	{                                                                                          \
 		return ifx_cat1_peri_clock_init(dev);                                              \
 	}                                                                                          \
-	DEVICE_DT_INST_DEFINE(n, &ifx_cat1_peri_clock_init_##n, NULL,                              \
+	DEVICE_DT_INST_DEFINE(n, ifx_cat1_peri_clock_init_##n, NULL,                               \
 		&ifx_cat1_peri_clock##n##_data, NULL, PRE_KERNEL_1,                                \
 		CONFIG_CLOCK_CONTROL_INIT_PRIORITY, NULL);
 

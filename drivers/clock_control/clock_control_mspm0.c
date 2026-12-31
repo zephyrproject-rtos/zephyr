@@ -1952,6 +1952,6 @@ static const struct clock_mspm0_config clock_mspm0_cfg = {
 #endif
 };
 
-DEVICE_DT_DEFINE(DT_NODELABEL(ckm), &clock_mspm0_init, NULL, NULL, &clock_mspm0_cfg,
+DEVICE_DT_DEFINE(DT_NODELABEL(ckm), clock_mspm0_init, NULL, NULL, &clock_mspm0_cfg,
 		 PRE_KERNEL_1, CONFIG_CLOCK_CONTROL_INIT_PRIORITY,
 		 &clock_mspm0_driver_api);
