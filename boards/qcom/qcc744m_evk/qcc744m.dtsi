@@ -5,6 +5,7 @@
  */
 
 #include <bflb/bl618.dtsi>
+#include <bflb/bl61x_em_32kb_wifi.dtsi>
 #include "qcc744m-pinctrl.dtsi"
 
 / {
@@ -18,6 +19,12 @@
 		zephyr,sram = &all_ram;
 		zephyr,console = &uart0;
 		zephyr,shell-uart = &uart0;
+		zephyr,entropy = &sec_eng_trng;
+		zephyr,bt-hci = &bt_hci_bflb;
+	};
+
+	aliases {
+		watchdog0 = &wdt0;
 	};
 };
 
@@ -101,5 +108,29 @@
 };
 
 &gpio0 {
+	status = "okay";
+};
+
+&gpio1 {
+	status = "okay";
+};
+
+&sec_eng_aes {
+	status = "okay";
+};
+
+&sec_eng_sha {
+	status = "okay";
+};
+
+&sec_eng_trng {
+	status = "okay";
+};
+
+&bt_hci_bflb {
+	status = "okay";
+};
+
+&wifi0 {
 	status = "okay";
 };

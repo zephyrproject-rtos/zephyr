@@ -7,11 +7,11 @@ name: QCC744M Evaluation Kit
 type: mcu
 arch: riscv
 ram: 320
+flash: 1536
 toolchain:
   - zephyr
 testing:
   ignore_tags:
-    - net
     - bluetooth
 supported:
   - gpio
@@ -21,4 +21,7 @@ supported:
   - i2c
   - spi
   - flash
+  - entropy
+  - crypto
+  - netif:wifi
 vendor: qcom
