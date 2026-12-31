@@ -60,6 +60,17 @@
 			status = "disabled";
 		};
 
+		spi0: spi@20000 {
+			compatible = "shakti,sspi";
+			reg = <0x20000 0x100>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			clock-frequency = <DT_FREQ_M(40)>;
+			interrupt-parent = <&plic>;
+			interrupts = <34 1>;
+			status = "disabled";
+		};
+
 		clint: clint@2000000 {
 			compatible = "sifive,clint0";
 			reg = <0x2000000 0x10000>;
