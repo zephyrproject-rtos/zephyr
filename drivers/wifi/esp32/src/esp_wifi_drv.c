@@ -123,6 +123,11 @@ struct esp32_wifi_runtime {
 	bool ap_running;
 	struct k_mutex send_lock;
 	struct k_sem tx_done_sem;
+	/* Station power save: what wakes the modem up while it is enabled, and
+	 * the listen interval that the next connection is made with
+	 */
+	enum wifi_ps_wakeup_mode ps_wakeup_mode;
+	uint16_t ps_listen_interval;
 	/* Received frames dropped because no net_pkt/net_buf was free, since
 	 * boot or the last Wi-Fi statistics reset
 	 */
@@ -2156,6 +2161,8 @@ static int esp32_wifi_connect_locked(struct net_if *iface, struct wifi_connect_r
 	wifi_config.sta.ft_enabled = params->ft_used;
 #endif
 
+	wifi_config.sta.listen_interval = data->ps_listen_interval;
+
 	ret = esp_wifi_set_config(ESP_IF_WIFI_STA, &wifi_config);
 	if (ret) {
 		LOG_ERR("Failed to set Wi-Fi configuration (%d)", ret);
@@ -2597,54 +2604,77 @@ static int esp32_wifi_status(const struct device *dev __unused,
 	return 0;
 }
 
+static wifi_ps_type_t esp32_wifi_ps_type(enum wifi_ps_wakeup_mode wakeup_mode)
+{
+	return (wakeup_mode == WIFI_PS_WAKEUP_MODE_LISTEN_INTERVAL) ? WIFI_PS_MAX_MODEM
+								     : WIFI_PS_MIN_MODEM;
+}
+
 static int esp32_wifi_set_power_save(const struct device *dev __unused,
 				     struct net_if *iface __unused,
 				     struct wifi_ps_params *params)
 {
-	wifi_config_t config;
+	struct esp32_wifi_runtime *data = &esp32_data;
+	wifi_ps_type_t type;
 	wifi_mode_t mode;
 	esp_err_t rc;
 
 	rc = esp_wifi_get_mode(&mode);
 	if (rc != ESP_OK) {
 		LOG_ERR("Failed to get Wi-Fi mode, error: %d", rc);
+		params->fail_reason = WIFI_PS_PARAM_FAIL_CMD_EXEC_FAIL;
 		return -EIO;
 	}
 
-	if (mode == ESP32_WIFI_MODE_AP || mode == ESP32_WIFI_MODE_NULL) {
+	if (mode == ESP32_WIFI_MODE_AP) {
 		LOG_ERR("Power save not supported in current Wi-Fi mode: %d", mode);
+		params->fail_reason = WIFI_PS_PARAM_FAIL_OPERATION_NOT_SUPPORTED;
 		return -ENOTSUP;
 	}
 
-	if (params->enabled == WIFI_PS_DISABLED) {
-		rc = esp_wifi_set_ps(WIFI_PS_NONE);
-		if (rc != ESP_OK) {
-			LOG_ERR("Failed to disable power save, error: %d", rc);
-			return -EIO;
+	rc = esp_wifi_get_ps(&type);
+	if (rc != ESP_OK) {
+		LOG_ERR("Failed to get power save mode, error: %d", rc);
+		params->fail_reason = WIFI_PS_PARAM_FAIL_CMD_EXEC_FAIL;
+		return -EIO;
+	}
+
+	switch (params->type) {
+	case WIFI_PS_PARAM_STATE:
+		type = (params->enabled == WIFI_PS_ENABLED)
+			       ? esp32_wifi_ps_type(data->ps_wakeup_mode)
+			       : WIFI_PS_NONE;
+		break;
+	case WIFI_PS_PARAM_WAKEUP_MODE:
+		if (type == WIFI_PS_NONE) {
+			data->ps_wakeup_mode = params->wakeup_mode;
+			return 0;
 		}
+		type = esp32_wifi_ps_type(params->wakeup_mode);
+		break;
+	case WIFI_PS_PARAM_LISTEN_INTERVAL:
+		/* The library takes it when a connection is made */
+		data->ps_listen_interval = params->listen_interval;
 		return 0;
+	case WIFI_PS_PARAM_MODE:
+		if (params->mode == WIFI_PS_MODE_LEGACY) {
+			return 0;
+		}
+		__fallthrough;
+	default:
+		params->fail_reason = WIFI_PS_PARAM_FAIL_OPERATION_NOT_SUPPORTED;
+		return -ENOTSUP;
 	}
 
-	rc = esp_wifi_get_config(ESP_IF_WIFI_STA, &config);
-
+	rc = esp_wifi_set_ps(type);
 	if (rc != ESP_OK) {
-		LOG_ERR("Failed to get ESP WiFi config, error: %d", rc);
+		LOG_ERR("Failed to set power save mode %d, error: %d", type, rc);
+		params->fail_reason = WIFI_PS_PARAM_FAIL_CMD_EXEC_FAIL;
 		return -EIO;
 	}
 
-	config.sta.listen_interval = params->listen_interval;
-	rc = esp_wifi_set_config(ESP_IF_WIFI_STA, &config);
-
-	if (rc != ESP_OK) {
-		LOG_ERR("Failed to set ESP WiFi config, error: %d", rc);
-		return -EINVAL;
-	}
-
-	rc = esp_wifi_set_ps(WIFI_PS_MAX_MODEM);
-
-	if (rc != ESP_OK) {
-		LOG_ERR("Failed to set ESP power save max modem mode, error: %d", rc);
-		return -EIO;
+	if (params->type == WIFI_PS_PARAM_WAKEUP_MODE) {
+		data->ps_wakeup_mode = params->wakeup_mode;
 	}
 
 	return 0;
@@ -2768,6 +2798,9 @@ static int esp32_wifi_pm_action(const struct device *dev, enum pm_device_action 
 
 	return 0;
 }
+
+/* What the library uses for a listen interval of 0 */
+#define ESP32_WIFI_LISTEN_INTERVAL_DEFAULT 3
 
 #if defined(CONFIG_ESP32_WIFI_STA_POWER_SAVE_NONE)
 #define ESP32_WIFI_STA_PS_TYPE WIFI_PS_NONE
@@ -2950,6 +2983,11 @@ static int esp32_wifi_dev_init(const struct device *dev)
 		LOG_ERR("Unable to start the Wi-Fi: %d", ret);
 		return -EIO;
 	}
+
+	esp32_data.ps_wakeup_mode = (ESP32_WIFI_STA_PS_TYPE == WIFI_PS_MAX_MODEM)
+					   ? WIFI_PS_WAKEUP_MODE_LISTEN_INTERVAL
+					   : WIFI_PS_WAKEUP_MODE_DTIM;
+	esp32_data.ps_listen_interval = ESP32_WIFI_LISTEN_INTERVAL_DEFAULT;
 
 	ret = esp_wifi_set_ps(ESP32_WIFI_STA_PS_TYPE);
 	if (ret != ESP_OK) {
