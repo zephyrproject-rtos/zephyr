@@ -5,7 +5,7 @@
 
 config ARM64_PMUV3
 	bool "ARMv8-A PMUv3 support"
-	depends on ARM64 && ARCH_HAS_PMU
+	depends on ARM64 && ARCH_HAS_PMU && !ARM64_KERNEL_EL2
 	help
 	  Enable support for ARM Performance Monitoring Unit (PMU).
 	  The PMU provides hardware performance counters for monitoring

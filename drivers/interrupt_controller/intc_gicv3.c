@@ -613,6 +613,18 @@ static void gicv3_cpuif_init(void)
 		__ASSERT_NO_MSG(icc_sre & ICC_SRE_ELx_SRE_BIT);
 	}
 
+#ifdef CONFIG_ARM64_KERNEL_EL2
+	/*
+	 * Firmware may hand over EL2 with ICC_CTLR_EL1.EOImode=1. Force
+	 * EOImode=0 so ICC_EOIR1_EL1 both drops priority and deactivates
+	 * physical interrupts for the standalone EL2 kernel.
+	 */
+	uint64_t icc_ctlr = read_sysreg(ICC_CTLR_EL1) & ~ICC_CTLR_EL1_EOI_MODE;
+
+	write_sysreg(icc_ctlr, ICC_CTLR_EL1);
+	barrier_isync_fence_full();
+#endif
+
 	write_sysreg(GIC_IDLE_PRIO, ICC_PMR_EL1);
 
 	/* Allow group1 interrupts */

@@ -18,9 +18,15 @@
 extern "C" {
 #endif
 
+#ifdef CONFIG_ARM64_KERNEL_EL2
+#define ARM_ARCH_TIMER_IRQ   ARM_TIMER_HYP_IRQ
+#define ARM_ARCH_TIMER_PRIO  ARM_TIMER_HYP_PRIO
+#define ARM_ARCH_TIMER_FLAGS ARM_TIMER_HYP_FLAGS
+#else
 #define ARM_ARCH_TIMER_IRQ	ARM_TIMER_VIRTUAL_IRQ
 #define ARM_ARCH_TIMER_PRIO	ARM_TIMER_VIRTUAL_PRIO
 #define ARM_ARCH_TIMER_FLAGS	ARM_TIMER_VIRTUAL_FLAGS
+#endif
 
 static ALWAYS_INLINE void arm_arch_timer_init(void)
 {
@@ -35,42 +41,66 @@ static ALWAYS_INLINE void arm_arch_timer_init(void)
 
 static ALWAYS_INLINE void arm_arch_timer_set_compare(uint64_t val)
 {
+#ifdef CONFIG_ARM64_KERNEL_EL2
+	write_cnthp_cval_el2(val);
+#else
 	write_cntv_cval_el0(val);
+#endif
 }
 
 static ALWAYS_INLINE void arm_arch_timer_enable(unsigned char enable)
 {
-	uint64_t cntv_ctl;
+	uint64_t cnt_ctl;
 
-	cntv_ctl = read_cntv_ctl_el0();
+#ifdef CONFIG_ARM64_KERNEL_EL2
+	cnt_ctl = read_cnthp_ctl_el2();
+#else
+	cnt_ctl = read_cntv_ctl_el0();
+#endif
 
 	if (enable) {
-		cntv_ctl |= CNTV_CTL_ENABLE_BIT;
+		cnt_ctl |= CNTV_CTL_ENABLE_BIT;
 	} else {
-		cntv_ctl &= ~CNTV_CTL_ENABLE_BIT;
+		cnt_ctl &= ~CNTV_CTL_ENABLE_BIT;
 	}
 
-	write_cntv_ctl_el0(cntv_ctl);
+#ifdef CONFIG_ARM64_KERNEL_EL2
+	write_cnthp_ctl_el2(cnt_ctl);
+#else
+	write_cntv_ctl_el0(cnt_ctl);
+#endif
 }
 
 static ALWAYS_INLINE void arm_arch_timer_set_irq_mask(bool mask)
 {
-	uint64_t cntv_ctl;
+	uint64_t cnt_ctl;
 
-	cntv_ctl = read_cntv_ctl_el0();
+#ifdef CONFIG_ARM64_KERNEL_EL2
+	cnt_ctl = read_cnthp_ctl_el2();
+#else
+	cnt_ctl = read_cntv_ctl_el0();
+#endif
 
 	if (mask) {
-		cntv_ctl |= CNTV_CTL_IMASK_BIT;
+		cnt_ctl |= CNTV_CTL_IMASK_BIT;
 	} else {
-		cntv_ctl &= ~CNTV_CTL_IMASK_BIT;
+		cnt_ctl &= ~CNTV_CTL_IMASK_BIT;
 	}
 
-	write_cntv_ctl_el0(cntv_ctl);
+#ifdef CONFIG_ARM64_KERNEL_EL2
+	write_cnthp_ctl_el2(cnt_ctl);
+#else
+	write_cntv_ctl_el0(cnt_ctl);
+#endif
 }
 
 static ALWAYS_INLINE uint64_t arm_arch_timer_count(void)
 {
+#ifdef CONFIG_ARM64_KERNEL_EL2
+	return read_cntpct_el0();
+#else
 	return read_cntvct_el0();
+#endif
 }
 
 #ifdef __cplusplus

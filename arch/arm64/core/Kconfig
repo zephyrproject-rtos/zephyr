@@ -29,7 +29,7 @@ config CPU_CORTEX_A
 	select ARCH_SUPPORTS_COREDUMP_STACK_PTR if !SMP
 	select ARCH_SUPPORTS_COREDUMP_SMP_FREEZE if SMP && SYS_CLOCK_EXISTS && \
 		!ARM_CUSTOM_INTERRUPT_CONTROLLER
-	select ARCH_HAS_GDBSTUB if !SMP
+	select ARCH_HAS_GDBSTUB if !SMP && !ARM64_KERNEL_EL2
 	select EXTRA_EXCEPTION_INFO if GDBSTUB
 	imply FPU
 	imply FPU_SHARING
@@ -215,11 +215,13 @@ config WAIT_AT_RESET_VECTOR
 
 config ARM64_SAFE_EXCEPTION_STACK
 	bool
+	depends on !ARM64_KERNEL_EL2
 	help
 	  The safe exception stack is used for checking whether the kernel stack
 	  overflows during the exception happens from EL1. This stack is not
 	  used for user stack overflow checking, because kernel stack support
-	  the checking work.
+	  the checking work. It is not supported with ARM64_KERNEL_EL2, whose
+	  exception entry uses SP_EL2 instead of the EL1 safe stack path.
 
 config ARM64_SAFE_EXCEPTION_STACK_SIZE
 	int "The stack size of the safe exception stack"
@@ -242,6 +244,7 @@ config ARM64_STACK_PROTECTION
 	bool
 	default y if HW_STACK_PROTECTION
 	depends on ARM_MPU
+	depends on !ARM64_KERNEL_EL2
 	select THREAD_STACK_INFO
 	select ARM64_SAFE_EXCEPTION_STACK
 	help
@@ -270,7 +273,7 @@ config ARMV8_A
 	bool
 	select ATOMIC_OPERATIONS_BUILTIN
 	select CPU_HAS_MMU
-	select ARCH_HAS_USERSPACE if ARM_MMU
+	select ARCH_HAS_USERSPACE if ARM_MMU && !ARM64_KERNEL_EL2
 	select ARCH_HAS_NOCACHE_MEMORY_SUPPORT if ARM_MMU
 	select ARCH_HAS_EXECUTABLE_PAGE_BIT if ARM_MMU
 	help
@@ -292,7 +295,7 @@ config ARMV9_A
 	bool
 	select ATOMIC_OPERATIONS_BUILTIN
 	select CPU_HAS_MMU
-	select ARCH_HAS_USERSPACE if ARM_MMU
+	select ARCH_HAS_USERSPACE if ARM_MMU && !ARM64_KERNEL_EL2
 	select ARCH_HAS_NOCACHE_MEMORY_SUPPORT if ARM_MMU
 	select ARCH_HAS_EXECUTABLE_PAGE_BIT if ARM_MMU
 	imply ARM64_SVE if FPU_SHARING
@@ -358,6 +361,27 @@ config ARM64_SET_VMPIDR_EL2
 	  This is the value returned by EL1 reads of MPIDR_EL1.
 	  This register may already be set by bootloader at the EL2 stage, if
 	  not, Zephyr should set it.
+
+config ARM64_KERNEL_EL2_SUPPORTED
+	bool
+	help
+	  The platform boot contract guarantees that all participating CPUs enter
+	  at Non-secure EL2 (or at an exception level from which the reset path
+	  can enter Non-secure EL2) and support an effective HCR_EL2.E2H=0 state.
+	  Platforms must select this before enabling ARM64_KERNEL_EL2.
+
+config ARM64_KERNEL_EL2
+	bool "Run Zephyr kernel at Non-secure non-VHE EL2 [EXPERIMENTAL]"
+	depends on ARM64_KERNEL_EL2_SUPPORTED
+	depends on ARM_MMU
+	depends on CPU_CORTEX_A
+	depends on MMU_PAGE_SIZE = 0x1000
+	select EXPERIMENTAL
+	help
+	  Keep the Zephyr kernel executing at Non-secure non-VHE EL2 (E2H=0)
+	  after reset instead of dropping to EL1. The kernel uses a single
+	  privilege translation regime without EL0 userspace support, and does
+	  not enable Stage-2 translation or any hypervisor subsystem by itself.
 
 if ARM_MMU
 
@@ -500,7 +524,7 @@ config ARM64_BOOT_DISABLE_DCACHE
 
 config ARM64_SVE
 	bool "Scalable Vector Extension (SVE) support"
-	depends on ARMV9_A
+	depends on ARMV9_A && !ARM64_KERNEL_EL2
 	help
 	  Enable support for ARM64 Scalable Vector Extension (SVE).
 	  This allows threads to use SVE/SVE2 instructions and automatically
