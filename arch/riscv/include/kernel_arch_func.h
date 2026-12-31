@@ -183,6 +183,7 @@ int z_irq_do_offload(void);
 void arch_flush_local_fpu(void);
 void arch_flush_fpu_ipi(unsigned int cpu);
 void z_riscv_fpu_flush_thread(struct k_thread *thread);
+void z_riscv_fpu_drop_thread(struct k_thread *thread);
 #endif
 
 #ifndef CONFIG_MULTITHREADING

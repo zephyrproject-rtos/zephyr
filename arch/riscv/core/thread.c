@@ -391,7 +391,8 @@ int arch_coprocessors_disable(struct k_thread *thread)
 #endif
 
 #ifdef CONFIG_FPU_SHARING
-	return arch_float_disable(thread);
+	z_riscv_fpu_drop_thread(thread);
+	return 0;
 #elif defined(CONFIG_RISCV_HAS_CUSTOM_THREAD_CONTEXT)
 	return 0;
 #else

@@ -107,7 +107,7 @@ void arch_spin_relax(void)
 		 * arch_flush_local_fpu() directly. Use the helper that
 		 * flushes the FPU context without altering thread options.
 		 */
-		z_riscv_fpu_flush_thread(_current_cpu->arch.fpu_owner);
+		z_riscv_fpu_flush_thread(atomic_ptr_get(&_current_cpu->arch.fpu_owner));
 	}
 }
 #endif /* CONFIG_FPU_SHARING */
