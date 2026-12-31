@@ -31,6 +31,7 @@ struct lwan_ctx lwan_ctx = {
 	.channel_count = LWAN_MAX_CHANNELS,
 	.current_dr = LORAWAN_DR_0,
 	.conf_tries = 1,
+	.mac.nb_trans = 1,
 	.dl_callbacks = SYS_SLIST_STATIC_INIT(&lwan_ctx.dl_callbacks),
 };
 
@@ -108,6 +109,7 @@ void lorawan_stop(void)
 	lwan_ctx.channel_count = LWAN_MAX_CHANNELS;
 	lwan_ctx.current_dr = LORAWAN_DR_0;
 	lwan_ctx.conf_tries = 1;
+	lwan_ctx.mac.nb_trans = 1;
 	sys_slist_init(&lwan_ctx.dl_callbacks);
 
 	(void)lorawan_native_init();
@@ -204,9 +206,7 @@ int lorawan_join(const struct lorawan_join_config *config)
 	if (ret == 0) {
 		LOG_INF("Successfully joined network");
 
-		if (api_state.dr_changed_cb != NULL) {
-			api_state.dr_changed_cb(lwan_ctx.current_dr);
-		}
+		lwan_notify_dr_changed(lwan_ctx.current_dr);
 	} else {
 		LOG_WRN("Join failed: %d", ret);
 	}
@@ -415,6 +415,13 @@ void lorawan_register_battery_level_callback(lorawan_battery_level_cb_t cb)
 void lorawan_register_downlink_callback(struct lorawan_downlink_cb *cb)
 {
 	sys_slist_append(&lwan_ctx.dl_callbacks, &cb->node);
+}
+
+void lwan_notify_dr_changed(enum lorawan_datarate dr)
+{
+	if (api_state.dr_changed_cb != NULL) {
+		api_state.dr_changed_cb(dr);
+	}
 }
 
 void lorawan_register_dr_changed_callback(lorawan_dr_changed_cb_t cb)

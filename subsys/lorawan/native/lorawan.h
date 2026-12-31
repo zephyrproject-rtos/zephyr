@@ -58,6 +58,10 @@ struct lwan_mac_state {
 	bool adr_enabled;
 	/* Current TX power index (0 = region max; set by LinkADRReq) */
 	uint8_t tx_power_idx;
+	/* Times an unconfirmed uplink repeats, as the Redundancy field of a
+	 * LinkADRReq last set it. One until a request says otherwise.
+	 */
+	uint8_t nb_trans;
 
 	/* Dwell time limits in force, as last set by TxParamSetupReq.
 	 * Regions that cap neither leave both clear.
@@ -73,6 +77,14 @@ struct lwan_mac_state {
 	 * Class A downlink arrives (TS001 5.8)
 	 */
 	bool tx_param_setup_ans_pending;
+
+	/* UL: LinkADRAns bytes still owed, one for each LinkADRReq in the
+	 * block the network sent, all carrying link_adr_ans_status
+	 */
+	uint8_t link_adr_ans_pending;
+	uint8_t link_adr_ans_status;
+	/* UL: how many of them the last build call put in the frame */
+	uint8_t ul_built_link_adr_ans;
 
 	/* UL: a LinkCheckReq is queued and should ride on the next uplink */
 	bool link_check_pending;
@@ -137,6 +149,13 @@ struct lwan_ctx {
 	 */
 	struct k_spinlock published_lock;
 };
+
+/**
+ * @brief Report the datarate now in use to the application.
+ *
+ * @param dr Datarate the session has moved to.
+ */
+void lwan_notify_dr_changed(enum lorawan_datarate dr);
 
 #ifdef __cplusplus
 }

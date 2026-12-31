@@ -734,10 +734,20 @@ static uint32_t send_rx1_delay_ms(const struct lwan_session *sess)
 	return (sess->rx_delay == 0 ? 1 : sess->rx_delay) * 1000U;
 }
 
+/*
+ * A confirmed frame repeats until it is acknowledged, which the
+ * application caps. An unconfirmed one repeats as many times as the
+ * network's last LinkADRReq asked for (TS001 5.2), stopping early on any
+ * downlink.
+ */
 static uint8_t send_try_count(const struct lwan_ctx *ctx,
 			      const struct lwan_send_req *req)
 {
-	return req->type == LORAWAN_MSG_CONFIRMED ? ctx->conf_tries : 1;
+	if (req->type == LORAWAN_MSG_CONFIRMED) {
+		return ctx->conf_tries;
+	}
+
+	return MAX(ctx->mac.nb_trans, 1);
 }
 
 static void send_state_init(struct send_state *state, struct lwan_ctx *ctx,
@@ -843,8 +853,18 @@ static int send_handle_attempt_result(const struct send_state *state,
 	}
 
 	if (state->req->type != LORAWAN_MSG_CONFIRMED) {
-		/* Unconfirmed: no downlink is normal */
-		return 0;
+		if (ret == 0) {
+			/* A downlink ends the repetitions early */
+			return 0;
+		}
+
+		if (attempt + 1 >= state->tries) {
+			return 0;
+		}
+
+		send_retry_backoff(state);
+
+		return SEND_ATTEMPT_RETRY;
 	}
 
 	if (state->tx_ctx.ack_received) {
@@ -898,6 +918,7 @@ static int send_attempts(struct lwan_ctx *ctx, struct send_state *state)
 		}
 	}
 
+	/* Only a confirmed frame runs out of attempts without succeeding */
 	return -ETIMEDOUT;
 }
 
