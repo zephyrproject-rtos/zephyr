@@ -47,6 +47,9 @@
 
 #include "test_common.h"
 
+BUILD_ASSERT(IS_ENABLED(CONFIG_BT_BAP_UNICAST) == IS_ENABLED(CONFIG_BT_BAP_UNICAST_CLIENT),
+	     "Only the client scenario should enable BAP unicast");
+
 DEFINE_FFF_GLOBALS;
 
 static void mock_init_rule_before(const struct ztest_unit_test *test, void *fixture)
