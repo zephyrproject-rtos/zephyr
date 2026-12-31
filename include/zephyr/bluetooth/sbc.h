@@ -15,6 +15,10 @@
 #include "oi_codec_sbc.h"
 #include "oi_status.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /** @brief SBC channel mode */
 enum __packed sbc_ch_mode {
 	/** Mono channel */
@@ -137,4 +141,9 @@ int sbc_setup_decoder(struct sbc_decoder *decoder);
  */
 int sbc_decode(struct sbc_decoder *decoder, const void **in_data, uint32_t *in_size,
 		void *out_data, uint32_t *out_size);
+
+#ifdef __cplusplus
+}
+#endif
+
 #endif /* ZEPHYR_INCLUDE_BLUETOOTH_SBC_H_ */
