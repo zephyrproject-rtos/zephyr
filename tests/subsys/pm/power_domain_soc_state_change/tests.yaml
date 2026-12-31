@@ -1,4 +1,4 @@
-# Copyright 2025 NXP
+# Copyright 2025-2026 NXP
 # SPDX-License-Identifier: Apache-2.0
 
 tests:
@@ -7,4 +7,55 @@ tests:
       - native_sim
     integration_platforms:
       - native_sim
+    testcases:
+      - power_domain_soc_state_change_1cpu.power_domain_soc_state_change
+    tags: pm
+  pm.power_domain_soc_state_change.veto:
+    platform_allow: &veto_platforms
+      - native_sim
+      - qemu_cortex_m3
+    integration_platforms: &veto_integration_platforms
+      - native_sim
+    extra_args: &veto_extra_args
+      - EXTRA_CONF_FILE=veto.conf
+      - EXTRA_DTC_OVERLAY_FILE=veto.overlay
+    testcases: &veto_testcases
+      - power_domain_veto.active_runtime_child_allows_unlisted_state
+      - power_domain_veto.active_runtime_child_vetoes
+      - power_domain_veto.busy_and_wakeup_enabled_children_veto
+      - power_domain_veto.domain_keeps_system_pm_ownership
+      - power_domain_veto.idle_children_can_cycle_without_changing_owners
+      - power_domain_veto.pending_runtime_suspend_vetoes
+      - power_domain_veto.runtime_owner_sees_turn_on_failure
+      - power_domain_veto.turn_off_failure_does_not_stop_transition
+      - power_domain_veto.unsupported_system_suspend_vetoes_without_notifications
+    tags: pm
+  pm.power_domain_soc_state_change.veto.runtime_auto:
+    platform_allow: *veto_platforms
+    integration_platforms: *veto_integration_platforms
+    extra_args: *veto_extra_args
+    extra_configs:
+      - CONFIG_PM_DEVICE_RUNTIME_DEFAULT_ENABLE=y
+    testcases: *veto_testcases
+    tags: pm
+  pm.power_domain_soc_state_change.veto.system_only:
+    platform_allow: *veto_platforms
+    integration_platforms: *veto_integration_platforms
+    extra_args: *veto_extra_args
+    extra_configs:
+      - CONFIG_PM_DEVICE_RUNTIME=n
+      - CONFIG_PM_DEVICE_RUNTIME_ASYNC=n
+    testcases:
+      - power_domain_veto.idle_children_can_cycle_without_changing_owners
+      - power_domain_veto.turn_off_failure_does_not_stop_transition
+      - power_domain_veto.unsupported_system_suspend_vetoes_without_notifications
+    tags: pm
+  pm.power_domain_soc_state_change.veto.runtime_only:
+    platform_allow: *veto_platforms
+    integration_platforms: *veto_integration_platforms
+    extra_args: *veto_extra_args
+    extra_configs:
+      - CONFIG_PM_DEVICE_SYSTEM_MANAGED=n
+    testcases:
+      - power_domain_veto.runtime_domain_available_without_system_sweep
     tags: pm

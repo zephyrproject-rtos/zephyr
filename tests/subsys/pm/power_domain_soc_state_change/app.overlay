@@ -1,5 +1,5 @@
 /*
- * Copyright 2025 NXP
+ * Copyright 2025-2026 NXP
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -41,6 +41,6 @@
 	};
 };
 
-&cpu0 {
+&{/cpus/cpu@0} {
 	cpu-power-states = <&state0 &state1 &state2>;
 };
