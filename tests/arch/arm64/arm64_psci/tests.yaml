@@ -7,3 +7,19 @@ tests:
       - drivers
       - userspace
     filter: CONFIG_PM_CPU_OPS_PSCI
+
+  arch.arm64.psci.armv8r:
+    build_only: true
+    platform_allow:
+      - fvp_baser_aemv8r/fvp_aemv8r_aarch64/smp
+    integration_toolchains:
+      - zephyr/gnu
+      - zephyr/llvm
+    tags:
+      - arm64
+      - psci
+      - drivers
+      - userspace
+    extra_configs:
+      - CONFIG_SOC_FVP_AEMV8R_SIMULATE_CPU_PM=n
+      - CONFIG_PM_CPU_OPS_PSCI=y

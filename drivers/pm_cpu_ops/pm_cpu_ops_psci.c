@@ -2,6 +2,7 @@
  * Copyright 2020 Carlo Caione <ccaione@baylibre.com>
  *
  * Copyright (c) 2023, Intel Corporation.
+ * Copyright 2026 Arm Limited and/or its affiliates <open-source-office@arm.com>
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -139,10 +140,10 @@ int pm_system_reset(unsigned char reset_type)
 
 }
 
-static unsigned long __invoke_psci_fn_hvc(unsigned long function_id,
-					  unsigned long arg0,
-					  unsigned long arg1,
-					  unsigned long arg2)
+static inline unsigned long __invoke_psci_fn_hvc(unsigned long function_id,
+						 unsigned long arg0,
+						 unsigned long arg1,
+						 unsigned long arg2)
 {
 	struct arm_smccc_res res;
 
@@ -150,10 +151,10 @@ static unsigned long __invoke_psci_fn_hvc(unsigned long function_id,
 	return res.a0;
 }
 
-static unsigned long __invoke_psci_fn_smc(unsigned long function_id,
-					  unsigned long arg0,
-					  unsigned long arg1,
-					  unsigned long arg2)
+static inline unsigned long __invoke_psci_fn_smc(unsigned long function_id,
+						 unsigned long arg0,
+						 unsigned long arg1,
+						 unsigned long arg2)
 {
 	struct arm_smccc_res res;
 
@@ -164,24 +165,6 @@ static unsigned long __invoke_psci_fn_smc(unsigned long function_id,
 static uint32_t psci_get_version(void)
 {
 	return psci_data.invoke_psci_fn(PSCI_0_2_FN_PSCI_VERSION, 0, 0, 0);
-}
-
-static int set_conduit_method(const struct device *dev)
-{
-	const struct psci_config_t *dev_config = (const struct psci_config_t *)dev->config;
-
-	if (!strcmp("hvc", dev_config->method)) {
-		psci_data.conduit = SMCCC_CONDUIT_HVC;
-		psci_data.invoke_psci_fn = __invoke_psci_fn_hvc;
-	} else if (!strcmp("smc", dev_config->method)) {
-		psci_data.conduit = SMCCC_CONDUIT_SMC;
-		psci_data.invoke_psci_fn = __invoke_psci_fn_smc;
-	} else {
-		LOG_ERR("Invalid conduit method");
-		return -EINVAL;
-	}
-
-	return 0;
 }
 
 static int psci_detect(void)
@@ -209,14 +192,15 @@ uint32_t psci_version(void)
 
 static int psci_init(const struct device *dev)
 {
-	psci_data.conduit = SMCCC_CONDUIT_NONE;
+	const struct psci_config_t *config = dev->config;
 
-	if (set_conduit_method(dev)) {
-		return -ENOTSUP;
-	}
+	psci_data.conduit = config->conduit;
+	psci_data.invoke_psci_fn = config->invoke_psci_fn;
 
 	return psci_detect();
 }
+
+#define PSCI_USE_HVC(inst) DT_INST_ENUM_HAS_VALUE(inst, method, hvc)
 
 /**
  * Each PSCI interface versions have different DT compatible strings like arm,psci-0.2,
@@ -224,18 +208,16 @@ static int psci_init(const struct device *dev)
  * the below mentioned DT method where we need to #undef the default version arm,psci-0.2
  * and #define the required version like arm,psci-1.0 or arm,psci-1.1.
  */
-#define PSCI_DEFINE(inst, ver)						\
-	static const struct psci_config_t psci_config_##inst##ver = {	\
-		.method = DT_PROP(DT_DRV_INST(inst), method)		\
-	};								\
-	DEVICE_DT_INST_DEFINE(inst,					\
-			&psci_init,					\
-			NULL,						\
-			&psci_data,					\
-			&psci_config_##inst##ver,				\
-			PRE_KERNEL_1,					\
-			CONFIG_KERNEL_INIT_PRIORITY_DEVICE,		\
-			NULL);
+#define PSCI_DEFINE(inst, ver)                                                                     \
+	BUILD_ASSERT(!IS_ENABLED(CONFIG_ARMV8_R) || PSCI_USE_HVC(inst),                            \
+		     "Armv8-R only supports the HVC method for PSCI");                             \
+	static const struct psci_config_t psci_config_##inst##ver = {                              \
+		.conduit = PSCI_USE_HVC(inst) ? SMCCC_CONDUIT_HVC : SMCCC_CONDUIT_SMC,             \
+		.invoke_psci_fn =                                                                  \
+			PSCI_USE_HVC(inst) ? __invoke_psci_fn_hvc : __invoke_psci_fn_smc,          \
+	};                                                                                         \
+	DEVICE_DT_INST_DEFINE(inst, &psci_init, NULL, &psci_data, &psci_config_##inst##ver,        \
+			      PRE_KERNEL_1, CONFIG_KERNEL_INIT_PRIORITY_DEVICE, NULL);
 
 #define PSCI_0_2_INIT(n) PSCI_DEFINE(n, PSCI_0_2)
 #undef DT_DRV_COMPAT
