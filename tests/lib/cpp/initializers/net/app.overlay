@@ -1,0 +1,22 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	dsa-switch {
+		compatible = "vnd,dsa-switch";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		port@0 {
+			compatible = "zephyr,dsa-port";
+			reg = <0>;
+		};
+
+		port@1 {
+			compatible = "zephyr,dsa-port";
+			reg = <1>;
+		};
+	};
+};

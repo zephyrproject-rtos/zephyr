@@ -1143,7 +1143,7 @@ enum ethernet_hw_caps net_eth_get_hw_capabilities(struct net_if *iface)
 static inline enum dsa_port_type net_eth_get_dsa_port_type(struct net_if *iface)
 {
 #if defined(CONFIG_NET_DSA)
-	struct ethernet_context *eth_ctx = net_if_l2_data(iface);
+	struct ethernet_context *eth_ctx = (struct ethernet_context *)net_if_l2_data(iface);
 
 	NET_ASSERT(eth_ctx != NULL);
 
