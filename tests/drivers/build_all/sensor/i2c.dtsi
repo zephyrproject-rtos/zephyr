@@ -1842,3 +1842,9 @@ test_i2c_mis2du12: mis2du12@eb {
 	accel-range = <MIS2DU12_DT_FS_16G>;
 	accel-odr = <MIS2DU12_DT_ODR_AT_800Hz>;
 };
+
+test_i2c_sths34pf80: sths34pf80@ec {
+	compatible = "st,sths34pf80";
+	reg = <0xec>;
+	int-gpios = <&test_gpio 0 0>;
+};
