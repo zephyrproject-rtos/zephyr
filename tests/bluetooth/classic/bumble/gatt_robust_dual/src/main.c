@@ -33,6 +33,11 @@ LOG_MODULE_REGISTER(test_gatt_robust_dual, LOG_LEVEL_DBG);
 #define CMD_REGISTER_A 'A'
 #define CMD_REGISTER_B 'B'
 #define CMD_REGISTER_C 'C'
+#define CMD_REGISTER_D 'D'
+/* Sent by reading the trigger characteristic, which a change-unaware client
+ * can do with a Read By Type over all handles
+ */
+#define CMD_REGISTER_E 'E'
 
 static bt_addr_t peer_addr;
 
@@ -117,6 +122,8 @@ static void *bt_setup(void)
 
 static struct bt_uuid_128 control_uuid =
 	BT_UUID_INIT_128(BT_UUID_128_ENCODE(0x2e3f0d3a, 0x5c64, 0x4c1e, 0x9d0b, 0x6a8f2b4c1d01));
+static struct bt_uuid_128 trigger_uuid =
+	BT_UUID_INIT_128(BT_UUID_128_ENCODE(0x2e3f0d3a, 0x5c64, 0x4c1e, 0x9d0b, 0x6a8f2b4c1d02));
 static struct bt_uuid_128 control_svc_uuid =
 	BT_UUID_INIT_128(BT_UUID_128_ENCODE(0x2e3f0d3a, 0x5c64, 0x4c1e, 0x9d0b, 0x6a8f2b4c1d00));
 
@@ -134,10 +141,23 @@ static ssize_t write_control(struct bt_conn *conn, const struct bt_gatt_attr *at
 	return len;
 }
 
+static ssize_t read_trigger(struct bt_conn *conn, const struct bt_gatt_attr *attr, void *buf,
+			    uint16_t len, uint16_t offset)
+{
+	static const uint8_t value = CMD_REGISTER_E;
+
+	cmd = value;
+	k_sem_give(&cmd_sem);
+
+	return bt_gatt_attr_read(conn, attr, buf, len, offset, &value, sizeof(value));
+}
+
 BT_GATT_SERVICE_DEFINE(control_svc,
 	BT_GATT_PRIMARY_SERVICE(&control_svc_uuid),
 	BT_GATT_CHARACTERISTIC(&control_uuid.uuid, BT_GATT_CHRC_WRITE, BT_GATT_PERM_WRITE, NULL,
 			       write_control, NULL),
+	BT_GATT_CHARACTERISTIC(&trigger_uuid.uuid, BT_GATT_CHRC_READ, BT_GATT_PERM_READ,
+			       read_trigger, NULL, NULL),
 );
 
 static struct bt_gatt_attr attrs_a[] = {
@@ -152,9 +172,19 @@ static struct bt_gatt_attr attrs_c[] = {
 	BT_GATT_PRIMARY_SERVICE(BT_UUID_DECLARE_16(0xfff2)),
 };
 
+static struct bt_gatt_attr attrs_d[] = {
+	BT_GATT_PRIMARY_SERVICE(BT_UUID_DECLARE_16(0xfff3)),
+};
+
+static struct bt_gatt_attr attrs_e[] = {
+	BT_GATT_PRIMARY_SERVICE(BT_UUID_DECLARE_16(0xfff4)),
+};
+
 static struct bt_gatt_service svc_a = BT_GATT_SERVICE(attrs_a);
 static struct bt_gatt_service svc_b = BT_GATT_SERVICE(attrs_b);
 static struct bt_gatt_service svc_c = BT_GATT_SERVICE(attrs_c);
+static struct bt_gatt_service svc_d = BT_GATT_SERVICE(attrs_d);
+static struct bt_gatt_service svc_e = BT_GATT_SERVICE(attrs_e);
 
 static void register_on_command(uint8_t expected, struct bt_gatt_service *svc)
 {
@@ -184,6 +214,8 @@ ZTEST(gatt_server, test_01_dual)
 	register_on_command(CMD_REGISTER_A, &svc_a);
 	register_on_command(CMD_REGISTER_B, &svc_b);
 	register_on_command(CMD_REGISTER_C, &svc_c);
+	register_on_command(CMD_REGISTER_D, &svc_d);
+	register_on_command(CMD_REGISTER_E, &svc_e);
 
 	err = k_sem_take(&br_disconnected_sem, K_SECONDS(60));
 	zassert_equal(err, 0, "The client did not disconnect BR/EDR (err %d)", err);
@@ -355,19 +387,23 @@ static void subscribed(struct bt_conn *conn, uint8_t err, struct bt_gatt_subscri
 	k_sem_give(&done_sem);
 }
 
+static void wait_indicated(void)
+{
+	int err;
+
+	err = k_sem_take(&indicated_sem, TIMEOUT);
+	zassert_equal(err, 0, "No Service Changed indication (err %d)", err);
+	zassert_equal(indicated_conn, le_conn, "Service Changed not indicated on LE");
+}
+
 /* Change the server database, and wait for the Service Changed indication on
  * LE to be confirmed
  */
 static void change(uint16_t control, uint8_t command)
 {
-	int err;
-
 	k_sem_reset(&indicated_sem);
 	write(control, command);
-
-	err = k_sem_take(&indicated_sem, TIMEOUT);
-	zassert_equal(err, 0, "No Service Changed indication (err %d)", err);
-	zassert_equal(indicated_conn, le_conn, "Service Changed not indicated on LE");
+	wait_indicated();
 }
 
 ZTEST(gatt_client, test_01_dual)
@@ -428,6 +464,26 @@ ZTEST(gatt_client, test_01_dual)
 
 	change(control, CMD_REGISTER_C);
 	recover(br_conn, le_conn);
+
+	/* After the recovery, a change lets each bearer send Database Out Of
+	 * Sync again, also the one whose error came before the recovery
+	 */
+	change(control, CMD_REGISTER_D);
+	expect_read(br_conn, BT_ATT_ERR_DB_OUT_OF_SYNC);
+	expect_read(le_conn, BT_ATT_ERR_DB_OUT_OF_SYNC);
+
+	/* Before any recovery, with the error sent on both bearers, a change
+	 * lets each send it again
+	 */
+	k_sem_reset(&indicated_sem);
+	(void)expect_read_type(le_conn, &trigger_uuid.uuid);
+	wait_indicated();
+	expect_read(br_conn, BT_ATT_ERR_DB_OUT_OF_SYNC);
+	expect_read(le_conn, BT_ATT_ERR_DB_OUT_OF_SYNC);
+
+	zassert_equal(expect_read_type(le_conn, BT_UUID_GATT_DB_HASH), 16U, "No Database Hash");
+	expect_read(br_conn, BT_ATT_ERR_SUCCESS);
+	expect_read(le_conn, BT_ATT_ERR_SUCCESS);
 
 	err = bt_conn_disconnect(br_conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
 	zassert_equal(err, 0, "Failed to disconnect BR/EDR (err %d)", err);
