@@ -32,4 +32,28 @@ config RENESAS_PN_PACKAGE_TYPE
 	  4 -> NE: QFN 48 pins
 	  5 -> NH: QFN 32 pins
 
+choice RENESAS_RA_LVD0_THRESHOLD
+	prompt "LVD0 voltage detection threshold"
+	default RENESAS_RA_LVD0_DISABLE
+	help
+	  Detection voltage of the voltage monitor 0 reset. The setting is
+	  written to the OFS1 option-setting memory.
+
+config RENESAS_RA_LVD0_DISABLE
+	bool "Disabled"
+
+config RENESAS_RA_LVD0_2940MV
+	bool "2.94 V"
+	depends on SOC_SERIES_RA4T1
+
+config RENESAS_RA_LVD0_2870MV
+	bool "2.87 V"
+	depends on SOC_SERIES_RA4T1
+
+config RENESAS_RA_LVD0_2800MV
+	bool "2.80 V"
+	depends on SOC_SERIES_RA4T1
+
+endchoice
+
 endif # SOC_SERIES_RA4T1

@@ -14,3 +14,31 @@ config SOC_SERIES_RA4W1
 	select XIP
 	select GPIO_RA_HAS_VBTICTLR
 	select SOC_RA_DYNAMIC_INTERRUPT_NUMBER
+
+if SOC_SERIES_RA4W1
+
+choice RENESAS_RA_LVD0_THRESHOLD
+	prompt "LVD0 voltage detection threshold"
+	default RENESAS_RA_LVD0_DISABLE
+	help
+	  Detection voltage of the voltage monitor 0 reset. The setting is
+	  written to the OFS1 option-setting memory.
+
+config RENESAS_RA_LVD0_DISABLE
+	bool "Disabled"
+
+config RENESAS_RA_LVD0_2850MV
+	bool "2.85 V"
+	depends on SOC_SERIES_RA4W1
+
+config RENESAS_RA_LVD0_2530MV
+	bool "2.53 V"
+	depends on SOC_SERIES_RA4W1
+
+config RENESAS_RA_LVD0_1900MV
+	bool "1.90 V"
+	depends on SOC_SERIES_RA4W1
+
+endchoice
+
+endif # SOC_SERIES_RA4W1
