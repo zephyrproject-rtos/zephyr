@@ -768,6 +768,13 @@ GPIO
   ``GPIO_INT_WAKEUP`` must enable :kconfig:option:`CONFIG_WUC`,
   otherwise the interrupt configuration returns ``-ENOTSUP``.
 
+* On i.MX RT11xx SoCs, the :dtcompatible:`nxp,imx-gpio` driver now applies the requested pull to
+  LPSR and SNVS pads (``GPIO12``, ``GPIO13`` and the LPSR pins of ``GPIO6``). Previously a pin
+  configured without a pull flag got the internal pull-up, ``GPIO_PULL_UP`` enabled the pull-down
+  and ``GPIO_PULL_DOWN`` disabled the pull. Inputs on these pads that relied on the internal
+  pull-up, such as a button without an external resistor, must now set ``GPIO_PULL_UP`` in their
+  devicetree GPIO flags or in the call to :c:func:`gpio_pin_configure`.
+
 Hardware Information
 ====================
 
