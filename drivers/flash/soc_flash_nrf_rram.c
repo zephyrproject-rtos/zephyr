@@ -242,6 +242,16 @@ __weak void nrf_flash_sync_set_delay(uint32_t delay_us)
 }
 #endif /* CONFIG_SOC_FLASH_NRF_THROTTLING */
 
+void nrf_flash_sync_driver_lock(void)
+{
+	(void)SYNC_LOCK();
+}
+
+void nrf_flash_sync_driver_unlock(void)
+{
+	SYNC_UNLOCK();
+}
+
 #endif /* !CONFIG_SOC_FLASH_NRF_RADIO_SYNC_NONE */
 
 /* Internal write workhorse. Callers (flash_nrf_rram_write /

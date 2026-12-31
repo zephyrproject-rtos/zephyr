@@ -175,6 +175,35 @@ int nrf_flash_sync_exe(struct flash_op_desc *op_desc);
  */
 
 /**
+ * @defgroup nrf_flash_sync_driver Flash driver synchronization API
+ *
+ * These functions are implemented by the flash driver and used by the
+ * Controller to serialize shutdown with flash operations.
+ * @{
+ */
+
+/**
+ * Lock the flash driver.
+ *
+ * Waits for the write or erase in progress,
+ * if any, to be done, and keeps new writes and erases from starting until
+ * @ref nrf_flash_sync_driver_unlock() is called. Used when the sync backend
+ * stops, so that no write or erase uses the backend in the meantime.
+ *
+ * Must be called from thread context.
+ */
+void nrf_flash_sync_driver_lock(void);
+
+/**
+ * Unlock the flash driver locked by @ref nrf_flash_sync_driver_lock().
+ */
+void nrf_flash_sync_driver_unlock(void);
+
+/**
+ * @}
+ */
+
+/**
  * @defgroup nrf_flash_sync_timing sync timing backend API
  * @ingroup nrf_flash_sync
  * @{

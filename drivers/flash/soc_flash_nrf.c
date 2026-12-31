@@ -368,6 +368,16 @@ static int write_synchronously(off_t addr, const void *data, size_t len)
 	return nrf_flash_sync_exe(&flash_op_desc);
 }
 
+void nrf_flash_sync_driver_lock(void)
+{
+	SYNC_LOCK();
+}
+
+void nrf_flash_sync_driver_unlock(void)
+{
+	SYNC_UNLOCK();
+}
+
 #endif /* !CONFIG_SOC_FLASH_NRF_RADIO_SYNC_NONE */
 
 static int erase_op(void *context)

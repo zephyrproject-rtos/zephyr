@@ -21,6 +21,10 @@ config SOC_FLASH_NRF_RADIO_SYNC_TICKER
 	  Enable synchronization between flash memory driver and radio using
 	  Bluetooth LE LL controller ticker API.
 
+	  bt_disable() waits for a flash write or erase in progress to finish
+	  before it stops the controller. For a large write or erase, this can
+	  take several seconds.
+
 config SOC_FLASH_NRF_RADIO_SYNC_NONE
 	bool "none"
 	help
