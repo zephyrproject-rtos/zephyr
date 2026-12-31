@@ -335,6 +335,7 @@ static void subscribe(struct bt_gatt_subscribe_params *params, uint16_t value_ha
 static void test_main(void)
 {
 	static struct bt_gatt_subscribe_params notify_params;
+	static struct bt_gatt_subscribe_params notify_params2;
 	static struct bt_gatt_subscribe_params indicate_params;
 	int err;
 
@@ -364,6 +365,24 @@ static void test_main(void)
 	subscribe(&notify_params, notify_chrc_value_handle, notify_ccc_handle,
 		  BT_GATT_CCC_NOTIFY);
 	WAIT_FOR_FLAG(flag_notified);
+
+	/* A second subscription to the same value handle is covered by the
+	 * active one: no CCC write is made, and the completion arrives anyway.
+	 */
+	notify_params2.ccc_handle = notify_ccc_handle;
+	notify_params2.value_handle = notify_chrc_value_handle;
+	notify_params2.value = BT_GATT_CCC_NOTIFY;
+	notify_params2.subscribe = subscribed_cb;
+	notify_params2.notify = notify_func;
+
+	UNSET_FLAG(flag_subscribed);
+
+	err = bt_gatt_subscribe(g_conn, &notify_params2);
+	if (err != 0) {
+		TEST_FAIL("bt_gatt_subscribe failed: %d", err);
+	}
+
+	WAIT_FOR_FLAG(flag_subscribed);
 
 	subscribe(&indicate_params, indicate_chrc_value_handle, indicate_ccc_handle,
 		  BT_GATT_CCC_INDICATE);
