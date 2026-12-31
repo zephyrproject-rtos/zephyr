@@ -38,7 +38,7 @@ config LOG_SIMPLE_MSG_OPTIMIZE
 config LOG_SIMPLE_MSG_COMPRESS
 	bool "Compress simple messages"
 	depends on LOG_SIMPLE_MSG_OPTIMIZE
-	depends on LOG_MODE_DEFERRED && !LOG_SPEED
+	depends on (LOG_MODE_DEFERRED && !LOG_SPEED) || LOG_FRONTEND_ONLY
 	depends on !LOG_USE_TAGGED_ARGUMENTS
 	depends on !XTENSA # xtensa requires 16 byte alignment of the logging message
 	select LOG_FMT_SECTION
@@ -144,7 +144,7 @@ config LOG_FAILURE_REPORT_PERIOD
 
 config LOG_DOMAIN_NAME
 	string "Domain name"
-	default ""
+	default "cpu0"
 
 if LOG_MULTIDOMAIN
 
