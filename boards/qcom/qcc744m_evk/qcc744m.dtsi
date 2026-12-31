@@ -26,7 +26,7 @@
 };
 
 &clk_flash {
-	divider = <2>;
+	divider = <1>;
 };
 
 &sf_ctrl {
@@ -38,6 +38,9 @@
 	reg = <0xa0000000 0x800000>;
 	ranges = <0x0 0xa0000000 0x800000>;
 
+	pinctrl-0 = <&sf2_default>;
+	pinctrl-names = "default";
+
 	gt25q64a: flash@0 {
 		compatible = "bflb,sf-flash", "soc-nv-flash";
 		reg = <0 0x800000>;
@@ -47,9 +50,18 @@
 		write-block-size = <4>;
 		erase-block-size = <DT_SIZE_K(4)>;
 
-		spi-bus-mode = <2>;
+		spi-bus-mode = <4>;
 		sf-pad = <2>;
 		use-sfdp;
+		jedec-id = [c4 60 17];
+		rx-clock-invert;
+		wrap-mode = <3>;
+		wrap-length = <128>;
+
+		/* Reset enable, reset, volatile write enable, set pin drive */
+		initialization-sequence = <0x66 0x0 0x0 0x99 0x0 0x0 0x50 0x0 0x0 0x11 0x40 0x1>;
+		/* Write status register cycle times */
+		initialization-sequence-delays = <0 100 0 100>;
 
 		partitions {
 			ranges;
