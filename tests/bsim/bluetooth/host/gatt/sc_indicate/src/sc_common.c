@@ -288,6 +288,11 @@ static struct bt_gatt_subscribe_params sub_params;
 
 uint16_t sc_subscribe(void)
 {
+	return sc_subscribe_value(BT_GATT_CCC_INDICATE);
+}
+
+uint16_t sc_subscribe_value(uint16_t value)
+{
 	static struct bt_gatt_discover_params disc_params;
 	struct bt_gatt_subscribe_params *params = &sub_params;
 	int err;
@@ -296,7 +301,7 @@ uint16_t sc_subscribe(void)
 	params->ccc_handle = 0U;
 	params->end_handle = BT_ATT_LAST_ATTRIBUTE_HANDLE;
 	params->disc_params = &disc_params;
-	params->value = BT_GATT_CCC_INDICATE;
+	params->value = value;
 	params->notify = sc_indicated;
 	params->subscribe = subscribed;
 

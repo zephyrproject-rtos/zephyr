@@ -32,6 +32,10 @@ tests:
         - test_scripts/sc_indicate_aware_boot_match.sh
         - test_scripts/sc_indicate_aware_boot_fast.sh
         - test_scripts/sc_indicate_aware_boot_fast_early.sh
+        - test_scripts/sc_indicate_aware_missing.sh
+        - test_scripts/sc_indicate_aware_missing_pending.sh
+        - test_scripts/sc_indicate_aware_encrypt_pending.sh
+        - test_scripts/sc_indicate_aware_encrypt_held.sh
   bluetooth.host.gatt.sc_indicate_privacy:
     extra_args:
       - EXTRA_CONF_FILE=overlay-privacy.conf
@@ -59,3 +63,14 @@ tests:
         - test_scripts/sc_indicate_aware_two.sh
         - test_scripts/sc_indicate_aware_stale.sh
         - test_scripts/sc_indicate_aware_eatt.sh
+        - test_scripts/sc_indicate_aware_encrypt.sh
+        - test_scripts/sc_indicate_aware_encrypt_fail.sh
+        - test_scripts/sc_indicate_aware_encrypt_unconfirmed.sh
+  bluetooth.host.gatt.sc_indicate_no_enforce:
+    extra_args:
+      - EXTRA_CONF_FILE=overlay-no-enforce.conf
+    harness_config:
+      fixture: bsim_multi_test
+      bsim_exe_name: tests_bsim_bluetooth_host_gatt_sc_indicate_overlay-no-enforce_conf
+      tests_scripts:
+        - test_scripts/sc_indicate_aware_encrypt_reserved.sh

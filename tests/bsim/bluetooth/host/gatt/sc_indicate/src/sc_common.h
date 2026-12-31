@@ -55,6 +55,9 @@ uint16_t sc_discover(const struct bt_uuid *uuid);
  */
 uint16_t sc_subscribe(void);
 
+/* As sc_subscribe(), writing value to the CCC */
+uint16_t sc_subscribe_value(uint16_t value);
+
 /* Client: tell the server that this client uses robust caching */
 void sc_enable_robust_caching(void);
 

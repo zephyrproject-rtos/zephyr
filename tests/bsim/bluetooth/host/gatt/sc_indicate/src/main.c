@@ -55,8 +55,25 @@ extern void server_aware_boot_fast(void);
 extern void client_aware_boot_fast(void);
 extern void server_aware_boot_fast_early(void);
 extern void client_aware_boot_fast_early(void);
+extern void server_aware_missing_1(void);
+extern void server_aware_missing(void);
+extern void client_aware_missing(void);
+extern void server_aware_missing_pending(void);
+extern void client_aware_missing_pending(void);
+extern void server_aware_encrypt_pending(void);
+extern void client_aware_encrypt_pending(void);
+extern void server_aware_encrypt_held(void);
+extern void client_aware_encrypt_held(void);
+extern void server_aware_encrypt_reserved(void);
+extern void client_aware_encrypt_reserved(void);
+extern void server_aware_encrypt_unconfirmed(void);
+extern void client_aware_encrypt_unconfirmed(void);
 extern void server_aware_eatt(void);
 extern void client_aware_eatt(void);
+extern void server_aware_encrypt(void);
+extern void client_aware_encrypt(void);
+extern void server_aware_encrypt_fail(void);
+extern void client_aware_encrypt_fail(void);
 
 static const struct bst_test_instance test_to_add[] = {
 	{
@@ -310,6 +327,67 @@ static const struct bst_test_instance test_to_add[] = {
 		.test_descr = "Client of server_aware_boot_fast_early.",
 		.test_main_f = client_aware_boot_fast_early,
 	},
+	{
+		.test_id = "server_aware_missing_1",
+		.test_descr = "Bond the client, then delete its saved range from the settings.",
+		.test_main_f = server_aware_missing_1,
+	},
+	{
+		.test_id = "server_aware_missing",
+		.test_descr = "Send the full range to a change-unaware client with no "
+			      "Service Changed entry when it encrypts.",
+		.test_main_f = server_aware_missing,
+	},
+	{
+		.test_id = "client_aware_missing",
+		.test_descr = "Encrypt while change-unaware with no Service Changed entry.",
+		.test_main_f = client_aware_missing,
+	},
+	{
+		.test_id = "server_aware_missing_pending",
+		.test_descr = "Queue the full range at encryption behind a held indication "
+			      "for a client with no Service Changed entry.",
+		.test_main_f = server_aware_missing_pending,
+	},
+	{
+		.test_id = "client_aware_missing_pending",
+		.test_descr = "Hold an indication while encrypting with no Service Changed "
+			      "entry.",
+		.test_main_f = client_aware_missing_pending,
+	},
+	{
+		.test_id = "server_aware_encrypt_pending",
+		.test_descr = "Queue no full range at encryption behind a held indication "
+			      "that covers the database.",
+		.test_main_f = server_aware_encrypt_pending,
+	},
+	{
+		.test_id = "client_aware_encrypt_pending",
+		.test_descr = "Hold the indication of a change while encrypting.",
+		.test_main_f = client_aware_encrypt_pending,
+	},
+	{
+		.test_id = "server_aware_encrypt_held",
+		.test_descr = "Send the full range at encryption while a change is held back "
+			      "from dispatch.",
+		.test_main_f = server_aware_encrypt_held,
+	},
+	{
+		.test_id = "client_aware_encrypt_held",
+		.test_descr = "Encrypt while a change is held back.",
+		.test_main_f = client_aware_encrypt_held,
+	},
+	{
+		.test_id = "server_aware_encrypt_reserved",
+		.test_descr = "Send no Service Changed at encryption to a client with only a "
+			      "Reserved CCC bit.",
+		.test_main_f = server_aware_encrypt_reserved,
+	},
+	{
+		.test_id = "client_aware_encrypt_reserved",
+		.test_descr = "Set a Reserved bit only in the Service Changed CCC.",
+		.test_main_f = client_aware_encrypt_reserved,
+	},
 #if defined(CONFIG_BT_EATT)
 	{
 		.test_id = "server_aware_eatt",
@@ -320,6 +398,37 @@ static const struct bst_test_instance test_to_add[] = {
 		.test_id = "client_aware_eatt",
 		.test_descr = "Close the EATT bearer of a held indication.",
 		.test_main_f = client_aware_eatt,
+	},
+	{
+		.test_id = "server_aware_encrypt",
+		.test_descr = "Send the full range to a change-unaware client with no range "
+			      "saved when it encrypts.",
+		.test_main_f = server_aware_encrypt,
+	},
+	{
+		.test_id = "client_aware_encrypt",
+		.test_descr = "Encrypt while change-unaware with no range saved.",
+		.test_main_f = client_aware_encrypt,
+	},
+	{
+		.test_id = "server_aware_encrypt_fail",
+		.test_descr = "Keep the full range that cannot be sent at encryption.",
+		.test_main_f = server_aware_encrypt_fail,
+	},
+	{
+		.test_id = "client_aware_encrypt_fail",
+		.test_descr = "Get the full range kept at encryption on the next connection.",
+		.test_main_f = client_aware_encrypt_fail,
+	},
+	{
+		.test_id = "server_aware_encrypt_unconfirmed",
+		.test_descr = "Keep the full range that is not confirmed.",
+		.test_main_f = server_aware_encrypt_unconfirmed,
+	},
+	{
+		.test_id = "client_aware_encrypt_unconfirmed",
+		.test_descr = "Disconnect without confirming the full range.",
+		.test_main_f = client_aware_encrypt_unconfirmed,
 	},
 #endif /* CONFIG_BT_EATT */
 	BSTEST_END_MARKER,

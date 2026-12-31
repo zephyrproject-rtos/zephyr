@@ -8,6 +8,7 @@
  * made before it. A confirmation of an older indication is not enough.
  */
 
+#include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -28,6 +29,7 @@
 #include "babblekit/testcase.h"
 #include "host/att_internal.h"
 #include "host/gatt_internal.h"
+#include "host/settings.h"
 
 #include "bs_bt_utils.h"
 #include "sc_common.h"
@@ -515,6 +517,193 @@ void server_aware_boot_1(void)
 	TEST_PASS_AND_EXIT("Server done");
 }
 
+/* Wait for the server to handle the encryption, which may queue Service
+ * Changed work, then check that no dispatch was made to all peers for it
+ */
+static void expect_no_dispatch_since(atomic_val_t n)
+{
+	while (bt_conn_get_security(get_g_conn()) < BT_SECURITY_L2) {
+		k_sleep(K_MSEC(1));
+	}
+
+	k_sleep(K_MSEC(200));
+	TEST_ASSERT(atomic_get(&dispatch_count) - dispatch_base == n,
+		    "Service Changed dispatched to all peers at encryption");
+}
+
+static void expect_no_dispatch(void)
+{
+	expect_no_dispatch_since(0);
+}
+
+/* The client bonds, then connects again without encrypting the link */
+static void server_reconnected_unencrypted(void)
+{
+	setup();
+	TEST_ASSERT(bk_sync_init() == 0, "Failed to open backchannel");
+	wait_bonded_client();
+	sc_wait_disconnected();
+
+	start_dispatch_count();
+	sc_advertise();
+	bk_sync_wait();
+	TEST_ASSERT(bt_conn_get_security(get_g_conn()) < BT_SECURITY_L2, "Link encrypted");
+}
+
+/* The client holds the indication of A when it encrypts the link: that covers
+ * the current database, so no full range is queued behind it
+ */
+void server_aware_encrypt_pending(void)
+{
+	server_reconnected_unencrypted();
+
+	sc_register_service();
+	wait_dispatch(1, 1);
+
+	/* The client holds A and encrypted */
+	bk_sync_wait();
+	expect_no_dispatch_since(1);
+	expect_unaware(get_g_conn());
+	bk_sync_send();
+
+	wait_aware(get_g_conn());
+	bk_sync_send();
+	sc_wait_disconnected();
+	TEST_ASSERT(atomic_get(&dispatch_count) - dispatch_base == 1, "Service Changed dispatched");
+
+	TEST_PASS_AND_EXIT("Server done");
+}
+
+/* A is held back from being dispatched when the client encrypts the link:
+ * the full range covers A, and confirming it makes the client change-aware
+ */
+void server_aware_encrypt_held(void)
+{
+	server_reconnected_unencrypted();
+
+	atomic_set(&sc_hold, 1);
+	sc_register_service();
+	k_sleep(K_MSEC(200));
+	expect_unaware(get_g_conn());
+	bk_sync_send();
+
+	/* The client encrypted and holds the full range */
+	bk_sync_wait();
+	expect_no_dispatch();
+	expect_unaware(get_g_conn());
+	bk_sync_send();
+
+	wait_aware(get_g_conn());
+	bk_sync_send();
+	sc_wait_disconnected();
+
+	atomic_set(&sc_hold, 0);
+	bt_testing_gatt_sc_release();
+
+	TEST_PASS_AND_EXIT("Server done");
+}
+
+/* The client set only a Reserved bit in the Service Changed CCC. It does not
+ * get Service Changed when it encrypts, even with the subscription not
+ * enforced.
+ */
+void server_aware_encrypt_reserved(void)
+{
+	setup();
+	sc_advertise();
+	WAIT_FOR_FLAG(flag_bonded);
+	sc_wait_disconnected();
+
+	sc_register_service();
+	k_sleep(K_SECONDS(1));
+
+	sc_advertise();
+	sc_wait_disconnected();
+
+	TEST_PASS_AND_EXIT("Server done");
+}
+
+/* As server_aware_boot_1, then delete the range saved for the client from the
+ * settings, as for a bond made before it was stored with the subscription
+ */
+void server_aware_missing_1(void)
+{
+	bt_addr_le_t peer;
+	int err;
+
+	setup();
+	wait_bonded_client();
+	sc_wait_disconnected();
+
+	sc_register_service();
+	k_sleep(K_SECONDS(1));
+
+	sc_bonded_peer(&peer);
+#if defined(CONFIG_BT_SETTINGS)
+	err = bt_settings_delete_sc(BT_ID_DEFAULT, &peer);
+#else
+	err = -ENOTSUP;
+#endif /* CONFIG_BT_SETTINGS */
+	TEST_ASSERT(err == 0, "Deleting the saved range failed (err %d)", err);
+
+	TEST_PASS_AND_EXIT("Server done");
+}
+
+/* Second boot with A, so the stored hash matches. The client is
+ * change-unaware with no Service Changed entry: when it encrypts, the full
+ * range is sent to it, and confirming it makes the client change-aware.
+ */
+void server_aware_missing(void)
+{
+	sc_register_service();
+	setup();
+	TEST_ASSERT(bk_sync_init() == 0, "Failed to open backchannel");
+	start_dispatch_count();
+
+	/* The client encrypted and holds the full range */
+	sc_advertise();
+	bk_sync_wait();
+	expect_no_dispatch();
+	expect_unaware(get_g_conn());
+	bk_sync_send();
+
+	wait_aware(get_g_conn());
+	bk_sync_send();
+	sc_wait_disconnected();
+
+	TEST_PASS_AND_EXIT("Server done");
+}
+
+/* As server_aware_missing, but the client holds the indication of B when it
+ * encrypts the link. B covers the current database, but without a Service
+ * Changed entry its confirmation cannot make the client change-aware, and it
+ * does not cover A: the full range is still queued behind it.
+ */
+void server_aware_missing_pending(void)
+{
+	sc_register_service();
+	setup();
+	TEST_ASSERT(bk_sync_init() == 0, "Failed to open backchannel");
+	start_dispatch_count();
+
+	sc_advertise();
+	bk_sync_wait();
+	register_svc_b();
+	wait_dispatch(1, 1);
+
+	/* The client holds B and encrypted */
+	bk_sync_wait();
+	expect_no_dispatch_since(1);
+	expect_unaware(get_g_conn());
+	bk_sync_send();
+
+	wait_aware(get_g_conn());
+	bk_sync_send();
+	sc_wait_disconnected();
+
+	TEST_PASS_AND_EXIT("Server done");
+}
+
 /* Second boot without A: the stored hash does not match, and the full range is
  * indicated. The client must stay change-unaware until it confirms that.
  */
@@ -683,6 +872,115 @@ void server_aware_eatt(void)
 
 	TEST_PASS_AND_EXIT("Server done");
 }
+/* The client confirms A on its EATT bearer, which does not make it
+ * change-aware, then disconnects without reading the database hash: it is
+ * change-unaware with no range saved
+ */
+static void server_unaware_empty(void)
+{
+	setup();
+	TEST_ASSERT(bk_sync_init() == 0, "Failed to open backchannel");
+	wait_bonded_client();
+
+	/* The client connected an EATT bearer */
+	bk_sync_wait();
+
+	sc_register_service();
+	wait_dispatch(1, 1);
+
+	/* The client confirmed A on the EATT bearer */
+	bk_sync_wait();
+	expect_unaware(get_g_conn());
+	sc_wait_disconnected();
+
+	start_dispatch_count();
+	sc_advertise();
+
+	/* The client got nothing at connection */
+	bk_sync_wait();
+	expect_unaware(get_g_conn());
+}
+
+/* A change-unaware client with no range saved encrypts the link: the full
+ * range is sent to it only, and confirming it makes the client change-aware
+ */
+void server_aware_encrypt(void)
+{
+	server_unaware_empty();
+	bk_sync_send();
+
+	/* The client encrypted and holds the full range */
+	bk_sync_wait();
+	expect_no_dispatch();
+	expect_unaware(get_g_conn());
+	bk_sync_send();
+
+	wait_aware(get_g_conn());
+	bk_sync_send();
+	sc_wait_disconnected();
+
+	TEST_PASS_AND_EXIT("Server done");
+}
+
+/* As server_aware_encrypt, but the full range cannot be sent: it is kept for
+ * the next connection
+ */
+void server_aware_encrypt_fail(void)
+{
+	server_unaware_empty();
+
+	/* Take all ATT requests, so the full range cannot be sent */
+	sc_hold_requests(0U);
+	bk_sync_send();
+
+	/* The client encrypted */
+	bk_sync_wait();
+	expect_no_dispatch();
+	sc_release_requests();
+	expect_unaware(get_g_conn());
+	bk_sync_send();
+	sc_wait_disconnected();
+
+	/* The client holds the full range indicated at connection */
+	sc_advertise();
+	bk_sync_wait();
+	TEST_ASSERT(atomic_get(&dispatch_count) == dispatch_base, "Service Changed dispatched");
+	expect_unaware(get_g_conn());
+	bk_sync_send();
+
+	wait_aware(get_g_conn());
+	bk_sync_send();
+	sc_wait_disconnected();
+
+	TEST_PASS_AND_EXIT("Server done");
+}
+/* As server_aware_encrypt, but the client disconnects without confirming the
+ * full range: it is kept for the next connection
+ */
+void server_aware_encrypt_unconfirmed(void)
+{
+	server_unaware_empty();
+	bk_sync_send();
+
+	/* The client encrypted and holds the full range */
+	bk_sync_wait();
+	expect_no_dispatch();
+	bk_sync_send();
+	sc_wait_disconnected();
+
+	/* The client holds the full range indicated at connection */
+	sc_advertise();
+	bk_sync_wait();
+	TEST_ASSERT(atomic_get(&dispatch_count) == dispatch_base, "Service Changed dispatched");
+	expect_unaware(get_g_conn());
+	bk_sync_send();
+
+	wait_aware(get_g_conn());
+	bk_sync_send();
+	sc_wait_disconnected();
+
+	TEST_PASS_AND_EXIT("Server done");
+}
 #endif /* CONFIG_BT_EATT */
 
 /* Client */
@@ -709,6 +1007,44 @@ static void send_held_confirm(void)
 
 	err = bt_testing_att_send_held_confirm();
 	TEST_ASSERT(err == 0, "Sending the held confirmation failed (err %d)", err);
+}
+
+/* Wait for the confirmation of an indication to be held back */
+static void wait_held(void)
+{
+	WAIT_FOR_FLAG_TIMEOUT(flag_held, K_SECONDS(5));
+	TEST_ASSERT(IS_FLAG_SET(flag_held), "No Service Changed indication");
+}
+
+static void encrypt(void)
+{
+	set_security(BT_SECURITY_L2);
+
+	while (bt_conn_get_security(get_g_conn()) < BT_SECURITY_L2) {
+		k_sleep(K_MSEC(1));
+	}
+}
+
+/* Confirm the held full range, then check that the server sees the client
+ * change-aware
+ */
+static void confirm_full(atomic_val_t count)
+{
+	wait_held();
+	sc_expect(count, BT_ATT_FIRST_ATTRIBUTE_HANDLE, BT_ATT_LAST_ATTRIBUTE_HANDLE);
+	bk_sync_send();
+
+	/* The server saw the client still change-unaware */
+	bk_sync_wait();
+	send_held_confirm();
+
+	/* The server saw the client become change-aware */
+	bk_sync_wait();
+	sc_read_name(get_g_conn());
+	sc_expect_read(BT_ATT_ERR_SUCCESS);
+
+	TEST_PASS("Client done");
+	sc_disconnect();
 }
 
 /* Connect again: the server must still see the client as change-unaware */
@@ -845,6 +1181,127 @@ void client_aware_boot_1(void)
 	sc_disconnect();
 
 	TEST_PASS("Client done");
+}
+
+/* Nothing is indicated at connection, then the full range when encrypting */
+void client_aware_missing(void)
+{
+	setup();
+	TEST_ASSERT(bk_sync_init() == 0, "Failed to open backchannel");
+	sc_resubscribe();
+
+	sc_connect();
+	k_sleep(K_MSEC(500));
+	sc_expect(0, 0U, 0U);
+
+	hold_next_confirm();
+	encrypt();
+	confirm_full(1);
+}
+
+/* The client bonds, then connects again without encrypting the link. With
+ * hold, the confirmation of the next indication is held back.
+ */
+static void client_reconnect_unencrypted(bool hold)
+{
+	setup();
+	TEST_ASSERT(bk_sync_init() == 0, "Failed to open backchannel");
+	bond();
+	sc_disconnect();
+
+	k_sleep(K_MSEC(500));
+	sc_connect();
+
+	if (hold) {
+		hold_next_confirm();
+	}
+
+	bk_sync_send();
+}
+
+void client_aware_encrypt_pending(void)
+{
+	client_reconnect_unencrypted(true);
+	wait_held();
+	sc_expect(1, SC_NEW_SVC_HANDLE, SC_NEW_SVC_HANDLE);
+	encrypt();
+	bk_sync_send();
+
+	/* The server saw the client still change-unaware */
+	bk_sync_wait();
+	send_held_confirm();
+
+	/* The server saw the client become change-aware. Nothing was queued
+	 * behind A.
+	 */
+	bk_sync_wait();
+	sc_read_name(get_g_conn());
+	sc_expect_read(BT_ATT_ERR_SUCCESS);
+	k_sleep(K_MSEC(500));
+	sc_expect(1, SC_NEW_SVC_HANDLE, SC_NEW_SVC_HANDLE);
+
+	TEST_PASS("Client done");
+	sc_disconnect();
+}
+
+void client_aware_encrypt_held(void)
+{
+	client_reconnect_unencrypted(false);
+
+	/* The server registered A and holds it back */
+	bk_sync_wait();
+	hold_next_confirm();
+	encrypt();
+	confirm_full(1);
+}
+
+void client_aware_encrypt_reserved(void)
+{
+	setup();
+	sc_connect();
+	sc_enable_robust_caching();
+	(void)sc_subscribe_value(BIT(2));
+	sc_bond();
+	sc_disconnect();
+
+	/* The server changes the database meanwhile */
+	k_sleep(K_SECONDS(1));
+	sc_connect();
+	encrypt();
+	k_sleep(K_SECONDS(1));
+	sc_expect(0, 0U, 0U);
+
+	TEST_PASS("Client done");
+	sc_disconnect();
+}
+
+void client_aware_missing_pending(void)
+{
+	setup();
+	TEST_ASSERT(bk_sync_init() == 0, "Failed to open backchannel");
+	sc_resubscribe();
+
+	sc_connect();
+	hold_next_confirm();
+	bk_sync_send();
+
+	wait_held();
+	sc_expect(1, SVC_B_HANDLE, SVC_B_HANDLE);
+	encrypt();
+	bk_sync_send();
+
+	/* The server saw the client still change-unaware */
+	bk_sync_wait();
+	send_held_confirm();
+
+	/* The server saw the client become change-aware, after the full range */
+	bk_sync_wait();
+	sc_expect(2, BT_ATT_FIRST_ATTRIBUTE_HANDLE, BT_ATT_LAST_ATTRIBUTE_HANDLE);
+	sc_read_name(get_g_conn());
+	sc_expect_read(BT_ATT_ERR_SUCCESS);
+
+	TEST_PASS("Client done");
+	sc_disconnect();
 }
 
 /* Hold the confirmation of the range restored at connection */
@@ -1109,5 +1566,87 @@ void client_aware_eatt(void)
 
 	TEST_PASS("Client done");
 	sc_disconnect();
+}
+/* See server_unaware_empty() */
+static void client_unaware_empty(void)
+{
+	int err;
+
+	setup();
+	TEST_ASSERT(bk_sync_init() == 0, "Failed to open backchannel");
+	bond();
+
+	err = bt_eatt_connect(get_g_conn(), 1);
+	TEST_ASSERT(err == 0, "Connecting EATT failed (err %d)", err);
+
+	while (bt_eatt_count(get_g_conn()) < 1U) {
+		k_sleep(K_MSEC(10));
+	}
+
+	bk_sync_send();
+
+	/* The server sends on the newest bearer first */
+	sc_wait_count(1);
+	sc_expect(1, SC_NEW_SVC_HANDLE, SC_NEW_SVC_HANDLE);
+	k_sleep(K_MSEC(100));
+	bk_sync_send();
+	sc_disconnect();
+
+	/* Connect again on the fixed bearer only, without encryption */
+	k_sleep(K_MSEC(500));
+	sc_connect();
+	k_sleep(K_MSEC(500));
+	sc_expect(1, SC_NEW_SVC_HANDLE, SC_NEW_SVC_HANDLE);
+	bk_sync_send();
+}
+
+void client_aware_encrypt(void)
+{
+	client_unaware_empty();
+
+	bk_sync_wait();
+	hold_next_confirm();
+	encrypt();
+	confirm_full(2);
+}
+
+void client_aware_encrypt_fail(void)
+{
+	client_unaware_empty();
+
+	/* The server took its ATT requests */
+	bk_sync_wait();
+	encrypt();
+	bk_sync_send();
+
+	bk_sync_wait();
+	sc_expect(1, SC_NEW_SVC_HANDLE, SC_NEW_SVC_HANDLE);
+	sc_disconnect();
+
+	/* The range kept for the client is indicated at connection */
+	k_sleep(K_MSEC(500));
+	hold_next_confirm();
+	sc_connect();
+	confirm_full(2);
+}
+void client_aware_encrypt_unconfirmed(void)
+{
+	client_unaware_empty();
+
+	bk_sync_wait();
+	hold_next_confirm();
+	encrypt();
+	wait_held();
+	sc_expect(2, BT_ATT_FIRST_ATTRIBUTE_HANDLE, BT_ATT_LAST_ATTRIBUTE_HANDLE);
+	bk_sync_send();
+
+	/* Disconnect without confirming it */
+	bk_sync_wait();
+	sc_disconnect();
+
+	k_sleep(K_MSEC(500));
+	hold_next_confirm();
+	sc_connect();
+	confirm_full(3);
 }
 #endif /* CONFIG_BT_EATT */
