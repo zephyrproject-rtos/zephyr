@@ -17,6 +17,10 @@
 /**
  * Driver specific channels. Values are reported in volts. The on-die
  * temperature is available as SENSOR_CHAN_DIE_TEMP (degrees Celsius).
+ *
+ * Every channel has alarm thresholds, set with SENSOR_ATTR_UPPER_THRESH and
+ * SENSOR_ATTR_LOWER_THRESH in the same unit. For SENSOR_CHAN_DIE_TEMP the
+ * lower threshold is the temperature at which the alarm resets.
  */
 enum sensor_channel_zynq7000_xadc {
 	/** PL core supply (VCCINT, ~1.0 V) */
