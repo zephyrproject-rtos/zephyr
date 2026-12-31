@@ -1,0 +1,72 @@
+# SPDX-FileCopyrightText: Copyright Felipe Neves <ryukokki.felipe@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - kernel
+    - smp
+  filter: >-
+    CONFIG_MP_MAX_NUM_CPUS > 1 and CONFIG_SCHED_IPI_SUPPORTED and
+    CONFIG_SRAM_SIZE >= 2048
+tests:
+  kernel.multiprocessing.workloads.shared:
+    platform_allow: &platforms
+      - qemu_cortex_a53/qemu_cortex_a53/smp
+      - qemu_riscv64/qemu_virt_riscv64/smp
+      - qemu_x86_64
+    integration_platforms: *platforms
+    extra_configs:
+      - CONFIG_SMP_CPU_OWNED_RUNQ=n
+      - CONFIG_SCHED_CPU_MASK_PIN_ONLY=n
+  kernel.multiprocessing.workloads.owned:
+    platform_allow: *platforms
+    integration_platforms: *platforms
+    extra_configs:
+      - CONFIG_SMP_CPU_OWNED_RUNQ=y
+      - CONFIG_SCHED_CPU_MASK_PIN_ONLY=n
+  kernel.multiprocessing.workloads.pin_only:
+    platform_allow: *platforms
+    integration_platforms: *platforms
+    extra_configs:
+      - CONFIG_SMP_CPU_OWNED_RUNQ=n
+      - CONFIG_SCHED_CPU_MASK_PIN_ONLY=y
+  kernel.multiprocessing.workloads.owned_pin:
+    platform_allow: *platforms
+    integration_platforms: *platforms
+    extra_configs:
+      - CONFIG_SMP_CPU_OWNED_RUNQ=y
+      - CONFIG_SCHED_CPU_MASK_PIN_ONLY=y
+  kernel.multiprocessing.workloads.shared_four:
+    platform_allow: &arm
+      - qemu_cortex_a53/qemu_cortex_a53/smp
+    integration_platforms: *arm
+    extra_dtc_overlay_files: &overlay
+      - ${ZEPHYR_BASE}/tests/kernel/multiprocessing/smp/boards/qemu_cortex_a53_qemu_cortex_a53_smp.overlay
+    extra_configs:
+      - CONFIG_MP_MAX_NUM_CPUS=4
+      - CONFIG_SMP_CPU_OWNED_RUNQ=n
+      - CONFIG_SCHED_CPU_MASK_PIN_ONLY=n
+  kernel.multiprocessing.workloads.owned_four:
+    platform_allow: *arm
+    integration_platforms: *arm
+    extra_dtc_overlay_files: *overlay
+    extra_configs:
+      - CONFIG_MP_MAX_NUM_CPUS=4
+      - CONFIG_SMP_CPU_OWNED_RUNQ=y
+      - CONFIG_SCHED_CPU_MASK_PIN_ONLY=n
+  kernel.multiprocessing.workloads.pin_only_four:
+    platform_allow: *arm
+    integration_platforms: *arm
+    extra_dtc_overlay_files: *overlay
+    extra_configs:
+      - CONFIG_MP_MAX_NUM_CPUS=4
+      - CONFIG_SMP_CPU_OWNED_RUNQ=n
+      - CONFIG_SCHED_CPU_MASK_PIN_ONLY=y
+  kernel.multiprocessing.workloads.owned_pin_four:
+    platform_allow: *arm
+    integration_platforms: *arm
+    extra_dtc_overlay_files: *overlay
+    extra_configs:
+      - CONFIG_MP_MAX_NUM_CPUS=4
+      - CONFIG_SMP_CPU_OWNED_RUNQ=y
+      - CONFIG_SCHED_CPU_MASK_PIN_ONLY=y
