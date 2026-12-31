@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import subprocess
 import sys
 import textwrap
 from pathlib import Path
@@ -716,10 +717,36 @@ class TestDirectTestStrategy:
         calls, _ = strategy.analyze(
             [
                 "tests/kernel/sched/src/main.c",
-                "tests/kernel/sched/testcase.yaml",
+                "tests/kernel/sched/prj.conf",
             ]
         )
         assert len(calls) == 1  # same root -> merged
+
+    def test_changed_manifests_check_duplicates_once(self, tmp_path):
+        self._make_tree(tmp_path)
+        sample_dir = tmp_path / "samples" / "hello_world"
+        sample_dir.mkdir(parents=True)
+        (sample_dir / "tests.yaml").write_text("tests:\n  sample.hello: {}\n")
+        strategy = tp.DirectTestStrategy(zephyr_base=tmp_path)
+        calls, _ = strategy.analyze(
+            ["tests/kernel/sched/testcase.yaml", "samples/hello_world/tests.yaml"]
+        )
+        calls = tp.Orchestrator._batch_calls(calls)
+        executor = tp.TwisterExecutor(tmp_path)
+
+        with mock.patch("subprocess.run") as run:
+            run.return_value = subprocess.CompletedProcess([], 1, None, "Duplicate test suite")
+            with pytest.raises(tp.TwisterExecutionError):
+                executor.execute(calls[0])
+            run.return_value = subprocess.CompletedProcess([], 0, None, "")
+            assert executor.execute(calls[0]) == []
+
+        cmd = run.call_args.args[0]
+        assert "--list-tests" in cmd
+        assert "--save-tests" not in cmd
+        assert [cmd[i + 1] for i, arg in enumerate(cmd) if arg == "-T"] == ["tests", "samples"]
+        assert len(calls) == 2
+        assert set(calls[1].testsuite_roots) == {"tests/kernel/sched", "samples/hello_world"}
 
     def test_no_yaml_marker_returns_no_call(self, tmp_path):
         lost_dir = tmp_path / "tests" / "no_yaml"
