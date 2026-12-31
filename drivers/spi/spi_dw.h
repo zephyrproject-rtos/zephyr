@@ -65,6 +65,7 @@ struct spi_dw_config {
 struct spi_dw_data {
 	DEVICE_MMIO_RAM;
 	struct spi_context ctx;
+	uint32_t clock_frequency; /* input clock rate used for BAUDR */
 #if !DT_ANY_INST_PROP_STATUS_OKAY(aux_reg)
 	uint32_t version;	/* ssi comp version */
 #endif
@@ -233,6 +234,8 @@ __maybe_unused static int reg_test_bit(uint8_t bit, mm_reg_t addr, uint32_t off)
 #define DW_SPI_CTRLR0_TMOD_EEPROM	(3 << DW_SPI_CTRLR0_TMOD_SHIFT)
 #define DW_SPI_CTRLR0_TMOD_RESET	(3 << DW_SPI_CTRLR0_TMOD_SHIFT)
 
+/* Minimum data frame size, in bits, supported by the SSI */
+#define DW_SPI_MIN_DFS                  (4U)
 #define DW_SPI_CTRLR0_DFS_16(__bpw)	((__bpw) - 1)
 #define DW_SPI_CTRLR0_DFS_32(__bpw)	(((__bpw) - 1) << 16)
 

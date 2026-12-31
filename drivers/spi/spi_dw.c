@@ -79,6 +79,16 @@ out:
 		}
 	}
 
+#ifdef CONFIG_SPI_ASYNC
+	/*
+	 * An asynchronous transfer keeps the device busy until it completes.
+	 * Clear it before spi_context_complete() releases the context lock.
+	 */
+	if (ctx->asynchronous) {
+		pm_device_busy_clear(dev);
+	}
+#endif /* CONFIG_SPI_ASYNC */
+
 	LOG_DBG("SPI transaction completed %s error",
 		    error ? "with" : "without");
 
@@ -187,10 +197,61 @@ static void pull_data(const struct device *dev)
 	}
 }
 
-static int spi_dw_validate_config(const struct device *dev,
-				  const struct spi_config *config)
+/*
+ * Return the current rate of the SSI input clock. Prefer the clock
+ * controller, which reports the live rate when the source clock is changed
+ * at runtime, and fall back to the static devicetree clock-frequency when
+ * there is no clock controller or it cannot report the rate.
+ */
+static uint32_t spi_dw_get_clock_rate(const struct device *dev)
 {
 	const struct spi_dw_config *info = dev->config;
+
+#if defined(CONFIG_CLOCK_CONTROL)
+	if (info->clk_dev != NULL) {
+		uint32_t rate = 0U;
+		int err = clock_control_get_rate(info->clk_dev, info->clk_id, &rate);
+
+		if ((err == 0) && (rate != 0U)) {
+			return rate;
+		}
+
+		LOG_DBG("(%s): Using clock-frequency, get_rate returned %d", dev->name, err);
+	}
+#endif
+
+	return info->clock_frequency;
+}
+
+/*
+ * Compute the BAUDR clock divider for the requested bus frequency. Round the
+ * divider up so the bus never runs faster than requested, and round it up to
+ * an even value since the hardware ignores bit 0 of SCKDV. Use 64-bit math
+ * so the rounding cannot overflow.
+ */
+static int spi_dw_compute_baudr(uint32_t clock_hz, uint32_t frequency, uint32_t *baudr)
+{
+	uint64_t sckdv;
+
+	if ((frequency == 0U) || (frequency > (clock_hz / DW_SPI_MIN_SCKDIV))) {
+		return -EINVAL;
+	}
+
+	sckdv = DIV_ROUND_UP((uint64_t)clock_hz, (uint64_t)frequency);
+	if (sckdv > DW_SPI_MAX_SCKDIV) {
+		return -EINVAL;
+	}
+
+	*baudr = ROUND_UP((uint32_t)sckdv, 2U);
+
+	return 0;
+}
+
+static int spi_dw_validate_config(const struct device *dev, const struct spi_config *config,
+				  uint32_t clock_hz)
+{
+	const struct spi_dw_config *info = dev->config;
+	uint32_t word_size = SPI_WORD_SIZE_GET(config->operation);
 
 	if (config->operation & SPI_HALF_DUPLEX) {
 		LOG_ERR("Half-duplex not supported");
@@ -227,9 +288,9 @@ static int spi_dw_validate_config(const struct device *dev,
 		return -EINVAL;
 	}
 
-	if (info->max_xfer_size < SPI_WORD_SIZE_GET(config->operation)) {
-		LOG_ERR("Max xfer size is %u, word size of %u not allowed",
-			info->max_xfer_size, SPI_WORD_SIZE_GET(config->operation));
+	if ((word_size < DW_SPI_MIN_DFS) || (word_size > info->max_xfer_size)) {
+		LOG_ERR("Word size %u out of supported range [%u, %u]", word_size, DW_SPI_MIN_DFS,
+			info->max_xfer_size);
 		return -ENOTSUP;
 	}
 
@@ -242,8 +303,9 @@ static int spi_dw_validate_config(const struct device *dev,
 	/* return error if the expected bus frequency is
 	 * greater than half of the input core clock frequency
 	 */
-	if (config->frequency > (info->clock_frequency / DW_SPI_MIN_SCKDIV)) {
-		LOG_ERR("(%s): Invalid bus frequency", dev->name);
+	if (config->frequency > (clock_hz / DW_SPI_MIN_SCKDIV)) {
+		LOG_ERR("(%s): Invalid bus frequency %u Hz for clock %u Hz", dev->name,
+			config->frequency, clock_hz);
 		return -EINVAL;
 	}
 
@@ -255,19 +317,62 @@ static int spi_dw_configure(const struct device *dev,
 			    const struct spi_config *config)
 {
 	const struct spi_dw_config *info = dev->config;
+	bool peripheral = IS_ENABLED(CONFIG_SPI_PERIPHERAL) &&
+			  ((config->operation & SPI_OP_MODE_PERIPHERAL) != 0U);
+	uint32_t clock_hz;
+	uint32_t baudr = 0U;
 	uint32_t ctrlr0 = 0U;
 	int ret;
 
 	LOG_DBG("%p (prev %p)", config, spi->ctx.config);
 
 	if (spi_context_configured(&spi->ctx, config)) {
-		/* Nothing to do */
+		if (peripheral) {
+			/* Nothing to do */
+			return 0;
+		}
+
+		clock_hz = spi_dw_get_clock_rate(dev);
+		if (clock_hz == spi->clock_frequency) {
+			/* Nothing to do */
+			return 0;
+		}
+
+		/*
+		 * The input clock rate changed since the last configuration,
+		 * so only the clock divider needs to be updated. The SSI is
+		 * already disabled by the caller.
+		 */
+		ret = spi_dw_compute_baudr(clock_hz, config->frequency, &baudr);
+		if (ret != 0) {
+			LOG_ERR("(%s): Invalid bus frequency %u Hz for clock %u Hz", dev->name,
+				config->frequency, clock_hz);
+			return ret;
+		}
+
+		write_baudr(dev, baudr);
+		spi->clock_frequency = clock_hz;
+
+		LOG_DBG("Input clock changed to %uHz: freq %uHz (div = %u)", clock_hz,
+			config->frequency, baudr);
+
 		return 0;
 	}
 
-	ret = spi_dw_validate_config(dev, config);
+	clock_hz = spi_dw_get_clock_rate(dev);
+
+	ret = spi_dw_validate_config(dev, config, clock_hz);
 	if (ret != 0) {
 		return ret;
+	}
+
+	if (!peripheral) {
+		ret = spi_dw_compute_baudr(clock_hz, config->frequency, &baudr);
+		if (ret != 0) {
+			LOG_ERR("(%s): Invalid bus frequency %u Hz for clock %u Hz", dev->name,
+				config->frequency, clock_hz);
+			return ret;
+		}
 	}
 
 	/* Word size */
@@ -329,8 +434,8 @@ static int spi_dw_configure(const struct device *dev,
 
 	if (!spi_dw_is_peripheral(spi)) {
 		/* Baud rate and peripheral select, for controller only */
-		write_baudr(dev, SPI_DW_CLK_DIVIDER(info->clock_frequency,
-						    config->frequency));
+		write_baudr(dev, baudr);
+		spi->clock_frequency = clock_hz;
 	}
 
 	if (spi_dw_is_peripheral(spi)) {
@@ -348,19 +453,13 @@ static int spi_dw_configure(const struct device *dev,
 				SPI_FRAME_FORMAT_TI) ? "TI" : "Motorola");
 	} else {
 		LOG_DBG("Installed controller config %p: freq %uHz (div = %u),"
-				" ws/dfs %u/%u, mode %u/%u/%u, frf %s, peripheral %u",
-				config, config->frequency,
-				SPI_DW_CLK_DIVIDER(info->clock_frequency, config->frequency),
-				SPI_WORD_SIZE_GET(config->operation), spi->dfs,
-				(SPI_MODE_GET(config->operation) &
-				SPI_MODE_CPOL) ? 1 : 0,
-				(SPI_MODE_GET(config->operation) &
-				SPI_MODE_CPHA) ? 1 : 0,
-				(SPI_MODE_GET(config->operation) &
-				SPI_MODE_LOOP) ? 1 : 0,
-				(config->operation &
-				SPI_FRAME_FORMAT_TI) ? "TI" : "Motorola",
-				config->peripheral);
+			" ws/dfs %u/%u, mode %u/%u/%u, frf %s, peripheral %u",
+			config, config->frequency, baudr, SPI_WORD_SIZE_GET(config->operation),
+			spi->dfs, (SPI_MODE_GET(config->operation) & SPI_MODE_CPOL) ? 1 : 0,
+			(SPI_MODE_GET(config->operation) & SPI_MODE_CPHA) ? 1 : 0,
+			(SPI_MODE_GET(config->operation) & SPI_MODE_LOOP) ? 1 : 0,
+			(config->operation & SPI_FRAME_FORMAT_TI) ? "TI" : "Motorola",
+			config->peripheral);
 	}
 
 	return 0;
@@ -435,13 +534,9 @@ static int transceive(const struct device *dev,
 
 	spi_context_lock(&spi->ctx, asynchronous, cb, userdata, config);
 
-	clear_bit_ssienr(dev);
+	pm_device_busy_set(dev);
 
-#ifdef CONFIG_PM_DEVICE
-	if (!pm_device_is_busy(dev)) {
-		pm_device_busy_set(dev);
-	}
-#endif /* CONFIG_PM_DEVICE */
+	clear_bit_ssienr(dev);
 
 	/* Configure */
 	ret = spi_dw_configure(dev, spi, config);
@@ -569,9 +664,16 @@ static int transceive(const struct device *dev,
 #endif /* CONFIG_SPI_PERIPHERAL */
 
 out:
-	spi_context_release(&spi->ctx, ret);
+	/*
+	 * Clear the busy flag while still holding the context lock, so it
+	 * cannot clear the flag set by the next owner. A started asynchronous
+	 * transfer stays busy until completed().
+	 */
+	if (!asynchronous || (ret < 0)) {
+		pm_device_busy_clear(dev);
+	}
 
-	pm_device_busy_clear(dev);
+	spi_context_release(&spi->ctx, ret);
 
 	return ret;
 }
@@ -667,31 +769,33 @@ static DEVICE_API(spi, dw_spi_api) = {
 	.release = spi_dw_release,
 };
 
-int spi_dw_init(const struct device *dev)
+static int spi_dw_turn_on(const struct device *dev)
 {
-	DEVICE_DT_INST_ASSUME_ANY(dev);
-
-	int err;
 	const struct spi_dw_config *info = dev->config;
 	struct spi_dw_data *spi = dev->data;
+	int err;
+
+	ARG_UNUSED(info);
+	ARG_UNUSED(spi);
+	ARG_UNUSED(err);
 
 #ifdef CONFIG_PINCTRL
-	pinctrl_apply_state(info->pcfg, PINCTRL_STATE_DEFAULT);
+	err = pinctrl_apply_state(info->pcfg, PINCTRL_STATE_DEFAULT);
+	if ((err < 0) && (err != -ENOENT)) {
+		LOG_ERR("Failed to apply the default pin state (%d)", err);
+		return err;
+	}
 #endif
 
 #if defined(CONFIG_CLOCK_CONTROL)
-	if (info->clk_dev) {
+	if (info->clk_dev != NULL) {
 		err = clock_control_on(info->clk_dev, info->clk_id);
-		if (err < 0) {
-			LOG_ERR("Failed to enable the clock");
+		if ((err < 0) && (err != -EALREADY) && (err != -ENOSYS) && (err != -ENOTSUP)) {
+			LOG_ERR("Failed to enable the clock (%d)", err);
 			return err;
 		}
 	}
 #endif
-
-	DEVICE_MMIO_MAP(dev, K_MEM_CACHE_NONE);
-
-	info->config_func();
 
 	/* Masking interrupt and making sure controller is disabled */
 	write_imr(dev, DW_SPI_IMR_MASK);
@@ -705,7 +809,68 @@ int spi_dw_init(const struct device *dev)
 		spi->version & 0xff);
 #endif
 
-	LOG_DBG("Designware SPI driver initialized on device: %p", dev);
+	return 0;
+}
+
+static int spi_dw_turn_off(const struct device *dev)
+{
+	const struct spi_dw_config *info = dev->config;
+	struct spi_dw_data *spi = dev->data;
+	int err;
+
+	ARG_UNUSED(info);
+	ARG_UNUSED(err);
+
+	/* The registers are lost, so the next transfer must reconfigure */
+	spi->ctx.config = NULL;
+
+#if defined(CONFIG_CLOCK_CONTROL)
+	if (info->clk_dev != NULL) {
+		err = clock_control_off(info->clk_dev, info->clk_id);
+		if ((err < 0) && (err != -EALREADY) && (err != -ENOSYS) && (err != -ENOTSUP)) {
+			LOG_ERR("Failed to disable the clock (%d)", err);
+			return err;
+		}
+	}
+#endif
+
+#ifdef CONFIG_PINCTRL
+	err = pinctrl_apply_state(info->pcfg, PINCTRL_STATE_SLEEP);
+	if ((err < 0) && (err != -ENOENT)) {
+		LOG_ERR("Failed to apply the sleep pin state (%d)", err);
+		return err;
+	}
+#endif
+
+	return 0;
+}
+
+static int spi_dw_pm_action(const struct device *dev, enum pm_device_action action)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	switch (action) {
+	case PM_DEVICE_ACTION_SUSPEND:
+	case PM_DEVICE_ACTION_RESUME:
+		return 0;
+	case PM_DEVICE_ACTION_TURN_ON:
+		return spi_dw_turn_on(dev);
+	case PM_DEVICE_ACTION_TURN_OFF:
+		return spi_dw_turn_off(dev);
+	default:
+		return -ENOTSUP;
+	}
+}
+
+int spi_dw_init(const struct device *dev)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	int err;
+	const struct spi_dw_config *info = dev->config;
+	struct spi_dw_data *spi = dev->data;
+
+	DEVICE_MMIO_MAP(dev, K_MEM_CACHE_NONE);
 
 	err = spi_context_cs_configure_all(&spi->ctx);
 	if (err < 0) {
@@ -713,6 +878,17 @@ int spi_dw_init(const struct device *dev)
 	}
 
 	spi_context_unlock_unconditionally(&spi->ctx);
+
+	/* Bring up the hardware, which also masks its interrupts */
+	err = pm_device_driver_init(dev, spi_dw_pm_action);
+	if (err < 0) {
+		return err;
+	}
+
+	/* Connect and enable the interrupts once they are masked */
+	info->config_func();
+
+	LOG_DBG("Designware SPI driver initialized on device: %p", dev);
 
 	return 0;
 }
@@ -782,7 +958,7 @@ COND_CODE_1(IS_EQ(DT_NUM_IRQS(DT_DRV_INST(inst)), 1),              \
 
 #if defined(CONFIG_CLOCK_CONTROL)
 #define CLOCK_DW_CONFIG(n)                                                             \
-	IF_ENABLED(DT_INST_NODE_HAS_PROP(0, clocks),                                   \
+	IF_ENABLED(DT_INST_NODE_HAS_PROP(n, clocks),                                   \
 		   (.clk_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n)),                  \
 		    .clk_id = (clock_control_subsys_t)DT_INST_CLOCKS_CELL(n, clkid),))
 #else
@@ -821,9 +997,10 @@ COND_CODE_1(IS_EQ(DT_NUM_IRQS(DT_DRV_INST(inst)), 1),              \
 			.test_bit_func = reg_test_bit,))                                    \
 		CLOCK_DW_CONFIG(inst)                                                      \
 	};                                                                                  \
+	PM_DEVICE_DT_INST_DEFINE(inst, spi_dw_pm_action);                                   \
 	SPI_DEVICE_DT_INST_DEFINE(inst,                                                     \
 		spi_dw_init,                                                                \
-		NULL,                                                                       \
+		PM_DEVICE_DT_INST_GET(inst),                                                \
 		&spi_dw_data_##inst,                                                        \
 		&spi_dw_config_##inst,                                                      \
 		POST_KERNEL,                                                                \
