@@ -73,6 +73,10 @@ static inline bool is_condition_met(struct k_poll_event *event, uint32_t *state)
 			*state = K_POLL_STATE_FIFO_DATA_AVAILABLE;
 			return true;
 		}
+		if (event->queue->poll_cancelled) {
+			*state = K_POLL_STATE_CANCELLED;
+			return true;
+		}
 		break;
 	case K_POLL_TYPE_SIGNAL:
 		if (event->signal->signaled != 0U) {

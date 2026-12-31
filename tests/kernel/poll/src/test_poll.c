@@ -746,7 +746,7 @@ static void cancel_poll_waiter_thread(void *p1, void *p2, void *p3)
 	waiter->rc = k_poll(&waiter->event, 1, K_MSEC(CANCEL_POLL_TIMEOUT_MS));
 }
 
-ZTEST(poll_api, test_poll_cancel_wakes_every_waiter)
+static void check_cancel_wakes_every_waiter(void (*cancel)(struct k_queue *queue))
 {
 	k_fifo_init(&cancel_all_fifo);
 
@@ -759,7 +759,7 @@ ZTEST(poll_api, test_poll_cancel_wakes_every_waiter)
 	}
 
 	(void)k_sleep(K_MSEC(CANCEL_POLL_SETTLE_MS));
-	k_fifo_cancel_wait(&cancel_all_fifo);
+	cancel(&cancel_all_fifo._queue);
 
 	for (size_t i = 0; i < ARRAY_SIZE(cancel_poll_threads); i++) {
 		zassert_equal(k_thread_join(&cancel_poll_threads[i], K_FOREVER), 0);
@@ -770,6 +770,48 @@ ZTEST(poll_api, test_poll_cancel_wakes_every_waiter)
 		zassert_equal(cancel_poll_waiters[i].event.state, K_POLL_STATE_CANCELLED,
 			      "waiter %zu", i);
 	}
+}
+
+ZTEST(poll_api, test_poll_cancel_wakes_every_waiter)
+{
+	check_cancel_wakes_every_waiter(k_queue_cancel_wait);
+	check_cancel_wakes_every_waiter(k_queue_cancel_poll);
+}
+
+static K_FIFO_DEFINE(cancel_poll_fifo);
+
+ZTEST(poll_api, test_poll_cancel_poll_is_kept)
+{
+	static struct fifo_msg msg;
+	struct k_poll_event event;
+
+	k_fifo_cancel_wait(&cancel_poll_fifo);
+	k_poll_event_init(&event, K_POLL_TYPE_FIFO_DATA_AVAILABLE, K_POLL_MODE_NOTIFY_ONLY,
+			  &cancel_poll_fifo);
+	zassert_equal(k_poll(&event, 1, K_MSEC(CANCEL_POLL_SETTLE_MS)), -EAGAIN);
+
+	k_fifo_cancel_poll(&cancel_poll_fifo);
+
+	for (int i = 0; i < 2; i++) {
+		event.state = K_POLL_STATE_NOT_READY;
+		zassert_ok(k_poll(&event, 1, K_MSEC(CANCEL_POLL_TIMEOUT_MS)));
+		zassert_equal(event.state, K_POLL_STATE_CANCELLED);
+	}
+
+	k_fifo_put(&cancel_poll_fifo, &msg);
+	event.state = K_POLL_STATE_NOT_READY;
+	zassert_ok(k_poll(&event, 1, K_NO_WAIT));
+	zassert_equal(event.state, K_POLL_STATE_FIFO_DATA_AVAILABLE);
+
+	zassert_equal_ptr(k_fifo_get(&cancel_poll_fifo, K_NO_WAIT), &msg);
+	event.state = K_POLL_STATE_NOT_READY;
+	zassert_ok(k_poll(&event, 1, K_NO_WAIT));
+	zassert_equal(event.state, K_POLL_STATE_CANCELLED);
+
+	k_fifo_init(&cancel_poll_fifo);
+	event.state = K_POLL_STATE_NOT_READY;
+	zassert_equal(k_poll(&event, 1, K_NO_WAIT), -EAGAIN);
+	zassert_equal(event.state, K_POLL_STATE_NOT_READY);
 }
 
 struct cancel_work_poll {
@@ -820,6 +862,28 @@ ZTEST(poll_api, test_poll_cancel_submits_every_work_poll)
 		zassert_equal(cancel_work_polls[i].event.state, K_POLL_STATE_CANCELLED,
 			      "item %zu", i);
 	}
+}
+
+ZTEST(poll_api, test_poll_cancel_poll_submits_later_work_poll)
+{
+	struct cancel_work_poll *item = &cancel_work_polls[0];
+	int rc;
+
+	k_fifo_init(&cancel_all_fifo);
+	k_fifo_cancel_poll(&cancel_all_fifo);
+
+	item->result = -EINVAL;
+	zassert_ok(k_sem_init(&item->done, 0, 1));
+	k_work_poll_init(&item->work, cancel_work_poll_handler);
+	k_poll_event_init(&item->event, K_POLL_TYPE_FIFO_DATA_AVAILABLE, K_POLL_MODE_NOTIFY_ONLY,
+			  &cancel_all_fifo);
+	zassert_ok(k_work_poll_submit(&item->work, &item->event, 1,
+				      K_MSEC(CANCEL_POLL_TIMEOUT_MS)));
+
+	rc = k_sem_take(&item->done, K_MSEC(CANCEL_POLL_WAIT_MS));
+	zassert_ok(rc);
+	zassert_ok(item->result);
+	zassert_equal(item->event.state, K_POLL_STATE_CANCELLED);
 }
 
 /* verify multiple pollers */

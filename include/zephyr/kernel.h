@@ -41,7 +41,7 @@ BUILD_ASSERT(sizeof(intptr_t) == sizeof(long));
  * @brief Kernel APIs
  * @defgroup kernel_apis Kernel APIs
  * @since 1.0
- * @version 1.0.0
+ * @version 1.1.0
  * @{
  * @}
  */
@@ -2360,6 +2360,10 @@ struct k_queue {
 
 	Z_DECL_POLL_EVENT
 
+#ifdef CONFIG_POLL
+	bool poll_cancelled;
+#endif
+
 #ifdef CONFIG_OBJ_CORE_QUEUE
 	struct k_obj_core  obj_core;
 #endif
@@ -2393,9 +2397,9 @@ struct k_queue {
  * Only the entry points declared as system calls may be called from a user
  * thread: k_queue_init(), k_queue_cancel_wait(), k_queue_alloc_append(),
  * k_queue_alloc_prepend(), k_queue_get(), k_queue_is_empty(),
- * k_queue_peek_head() and k_queue_peek_tail(). k_queue_append() and the other
- * list, removal and duplicate-check entry points execute in supervisor mode
- * only and are not available across the boundary.
+ * k_queue_peek_head() and k_queue_peek_tail(). k_queue_cancel_poll(),
+ * k_queue_append() and the other list, removal and duplicate-check entry points
+ * execute in supervisor mode only and are not available across the boundary.
  *
  * The data pointer crosses the system call boundary unchecked in both
  * directions. The allocating variants store it in a kernel-allocated link node
@@ -2437,6 +2441,31 @@ __syscall void k_queue_init(struct k_queue *queue);
  * @param queue Address of the queue.
  */
 __syscall void k_queue_cancel_wait(struct k_queue *queue);
+
+/**
+ * @brief Cancel polling on a queue until it is initialized again.
+ *
+ * Every k_poll() call and k_work_poll item waiting on @a queue is woken as by
+ * k_queue_cancel_wait(). From then on k_poll() does not wait on @a queue: it
+ * returns 0 at once, with the event in the K_POLL_STATE_DATA_AVAILABLE state
+ * while @a queue holds data and in the K_POLL_STATE_CANCELLED state otherwise.
+ * In the same way k_work_poll_submit() submits its work item at once. Only
+ * k_queue_init() ends this.
+ *
+ * Use it for a condition that lasts, such as the end of the data, so that a
+ * thread that is about to call k_poll() does not miss it. k_queue_get() is not
+ * affected.
+ *
+ * @note This function is not a system call, so it can only be called in
+ *       supervisor mode.
+ *
+ * @kconfig_dep{CONFIG_POLL}
+ *
+ * @isr_ok
+ *
+ * @param queue Address of the queue.
+ */
+void k_queue_cancel_poll(struct k_queue *queue);
 
 /**
  * @brief Append an element to the end of a queue.
@@ -3150,10 +3179,11 @@ struct k_fifo {
  * with k_object_access_grant() is the underlying @ref k_queue, not the wrapper.
  * The macros that expand to a system call are callable from a user thread:
  * k_fifo_init(), k_fifo_cancel_wait(), k_fifo_alloc_put(), k_fifo_get(),
- * k_fifo_is_empty(), k_fifo_peek_head() and k_fifo_peek_tail(). k_fifo_put(),
- * k_fifo_put_list() and k_fifo_put_slist() expand to k_queue_append(),
- * k_queue_append_list() and k_queue_merge_slist(), none of which is a system
- * call, so those three stay in supervisor mode.
+ * k_fifo_is_empty(), k_fifo_peek_head() and k_fifo_peek_tail().
+ * k_fifo_cancel_poll(), k_fifo_put(), k_fifo_put_list() and k_fifo_put_slist()
+ * expand to k_queue_cancel_poll(), k_queue_append(), k_queue_append_list() and
+ * k_queue_merge_slist(), none of which is a system call, so those four stay in
+ * supervisor mode.
  */
 
 /**
@@ -3197,6 +3227,21 @@ struct k_fifo {
 	k_queue_cancel_wait(&(fifo)->_queue); \
 	SYS_PORT_TRACING_OBJ_FUNC_EXIT(k_fifo, cancel_wait, fifo); \
 	})
+
+/**
+ * @brief Cancel polling on a FIFO queue until it is initialized again.
+ *
+ * This routine wakes every k_poll() call and k_work_poll item waiting on
+ * @a fifo and keeps later ones from waiting on it, until k_fifo_init(). See
+ * k_queue_cancel_poll().
+ *
+ * @kconfig_dep{CONFIG_POLL}
+ *
+ * @isr_ok
+ *
+ * @param fifo Address of the FIFO queue.
+ */
+#define k_fifo_cancel_poll(fifo) k_queue_cancel_poll(&(fifo)->_queue)
 
 /**
  * @brief Add an element to a FIFO queue.
@@ -7359,10 +7404,13 @@ void k_poll_event_init(struct k_poll_event *event, uint32_t type,
  * @param timeout Waiting period for an event to be ready,
  *                or one of the special values K_NO_WAIT and K_FOREVER.
  *
- * @retval 0 One or more events are ready.
+ * @retval 0 One or more events are ready. An event on a queue that was cancelled
+ *         with k_queue_cancel_poll() before the call is ready too: its state is
+ *         K_POLL_STATE_CANCELLED if the queue is empty.
  * @retval -EAGAIN Waiting period timed out.
- * @retval -EINTR Polling has been interrupted, e.g. with
- *         k_queue_cancel_wait(). All output events are still set and valid,
+ * @retval -EINTR Polling has been interrupted while waiting, e.g. with
+ *         k_queue_cancel_wait() or k_queue_cancel_poll().
+ *         All output events are still set and valid,
  *         cancelled event(s) will be set to K_POLL_STATE_CANCELLED. In other
  *         words, -EINTR status means that at least one of output events is
  *         K_POLL_STATE_CANCELLED.
