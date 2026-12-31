@@ -2680,6 +2680,29 @@ static int esp32_wifi_set_power_save(const struct device *dev __unused,
 	return 0;
 }
 
+static int esp32_wifi_get_power_save_config(const struct device *dev __unused,
+					    struct net_if *iface __unused,
+					    struct wifi_ps_config *config)
+{
+	struct esp32_wifi_runtime *data = &esp32_data;
+	wifi_ps_type_t type;
+	esp_err_t rc;
+
+	rc = esp_wifi_get_ps(&type);
+	if (rc != ESP_OK) {
+		LOG_ERR("Failed to get power save mode, error: %d", rc);
+		return -EIO;
+	}
+
+	config->ps_params.enabled = (type == WIFI_PS_NONE) ? WIFI_PS_DISABLED : WIFI_PS_ENABLED;
+	config->ps_params.mode = WIFI_PS_MODE_LEGACY;
+	config->ps_params.wakeup_mode = data->ps_wakeup_mode;
+	config->ps_params.listen_interval = data->ps_listen_interval;
+	config->ps_params.exit_strategy = WIFI_PS_EXIT_CUSTOM_ALGO;
+
+	return 0;
+}
+
 static void esp32_wifi_init(struct net_if *iface)
 {
 #if defined(CONFIG_ESP32_WIFI_AP_STA_MODE)
@@ -3184,6 +3207,7 @@ static const struct wifi_mgmt_ops esp32_wifi_mgmt = {
 	.ap_disable = esp32_wifi_ap_disable,
 	.iface_status = esp32_wifi_status,
 	.set_power_save = esp32_wifi_set_power_save,
+	.get_power_save_config = esp32_wifi_get_power_save_config,
 	.reg_domain = esp32_wifi_reg_domain,
 #if defined(CONFIG_ESP32_WIFI_RRM_SUPPORT)
 	.cfg_11k = esp32_wifi_11k_cfg,
