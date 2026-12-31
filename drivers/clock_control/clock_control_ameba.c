@@ -165,5 +165,5 @@ static DEVICE_API(clock_control, ameba_clock_driver_api) = {
 	.get_status = ameba_clock_get_status,
 };
 
-DEVICE_DT_INST_DEFINE(0, &ameba_clock_init, NULL, NULL, NULL, PRE_KERNEL_1,
+DEVICE_DT_INST_DEFINE(0, ameba_clock_init, NULL, NULL, NULL, PRE_KERNEL_1,
 		      CONFIG_CLOCK_CONTROL_INIT_PRIORITY, &ameba_clock_driver_api);

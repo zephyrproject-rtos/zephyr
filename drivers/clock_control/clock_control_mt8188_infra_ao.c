@@ -213,7 +213,7 @@ static DEVICE_API(clock_control, clk_ctrl_mtk_infra_ao_driver_api) = {
 		.enable_is_set = false,                                                            \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &clk_ctrl_mtk_init, NULL, &clk_ctrl_mtk_infra_ao_data_##n,        \
+	DEVICE_DT_INST_DEFINE(n, clk_ctrl_mtk_init, NULL, &clk_ctrl_mtk_infra_ao_data_##n,         \
 			      &clk_ctrl_mtk_infra_ao_config_##n, PRE_KERNEL_1,                     \
 			      CONFIG_CLOCK_CONTROL_INIT_PRIORITY,                                  \
 			      &clk_ctrl_mtk_infra_ao_driver_api);

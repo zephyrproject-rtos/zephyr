@@ -969,7 +969,7 @@ hal_status_t HAL_RCC_HSE_CSSCallback(void)
  * so that RCC init runs just after SoC init.
  */
 DEVICE_DT_INST_DEFINE(0,
-		      &stm32_clock_control_init,
+		      stm32_clock_control_init,
 		      NULL, NULL, NULL,
 		      PRE_KERNEL_1,
 		      CONFIG_CLOCK_CONTROL_INIT_PRIORITY,
