@@ -27,6 +27,7 @@ tests:
       - power_domain_veto.idle_children_can_cycle_without_changing_owners
       - power_domain_veto.pending_runtime_suspend_vetoes
       - power_domain_veto.runtime_owner_sees_turn_on_failure
+      - power_domain_veto.system_child_not_resumed_after_turn_on_failure
       - power_domain_veto.turn_off_failure_does_not_stop_transition
       - power_domain_veto.unsupported_system_suspend_vetoes_without_notifications
     tags: pm
@@ -47,6 +48,7 @@ tests:
       - CONFIG_PM_DEVICE_RUNTIME_ASYNC=n
     testcases:
       - power_domain_veto.idle_children_can_cycle_without_changing_owners
+      - power_domain_veto.system_child_not_resumed_after_turn_on_failure
       - power_domain_veto.turn_off_failure_does_not_stop_transition
       - power_domain_veto.unsupported_system_suspend_vetoes_without_notifications
     tags: pm

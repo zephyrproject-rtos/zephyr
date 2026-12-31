@@ -255,6 +255,24 @@ ZTEST(power_domain_veto, test_turn_off_failure_does_not_stop_transition)
 
 	check_child_cycles();
 }
+
+ZTEST(power_domain_veto, test_system_child_not_resumed_after_turn_on_failure)
+{
+	enum pm_device_state state;
+
+	system_data.turn_on_error = -EIO;
+	try_state(PM_STATE_STANDBY, 1);
+	system_data.turn_on_error = 0;
+
+	zassert_ok(pm_device_state_get(system_child, &state));
+	zexpect_equal(system_data.count, 3, "RESUME ran after failed TURN_ON");
+	zexpect_equal(state, PM_DEVICE_STATE_SUSPENDED);
+
+	if (state == PM_DEVICE_STATE_SUSPENDED) {
+		try_state(PM_STATE_STANDBY, 1);
+		zassert_ok(pm_device_action_run(system_child, PM_DEVICE_ACTION_RESUME));
+	}
+}
 #else
 ZTEST(power_domain_veto, test_runtime_domain_available_without_system_sweep)
 {

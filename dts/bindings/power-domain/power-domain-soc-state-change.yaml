@@ -31,6 +31,8 @@ properties:
       TURN_OFF and TURN_ON notify the children of power loss and restoration;
       their callbacks do not veto the transition. Any fallible preparation
       required for power loss belongs in the SUSPEND callback.
+      A failed TURN_ON other than -ENOTSUP leaves a system-managed child
+      suspended instead of resuming it.
 
       This property has no effect when CONFIG_PM_DEVICE_SYSTEM_MANAGED is
       disabled. Use it only for states that run the system-managed Device PM

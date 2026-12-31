@@ -73,6 +73,11 @@ void pm_resume_devices(void)
 		const struct device *dev = TYPE_SECTION_START(pm_device_slots)[i];
 		int ret;
 
+		if (atomic_test_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_TURN_ON_FAILED)) {
+			LOG_WRN("Skipping resume of %s after failed power up", dev->name);
+			continue;
+		}
+
 		ret = pm_device_action_run(dev, PM_DEVICE_ACTION_RESUME);
 		if (ret < 0) {
 			LOG_WRN("Failed to resume device %s (%d)", dev->name, ret);
