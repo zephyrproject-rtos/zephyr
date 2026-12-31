@@ -212,7 +212,7 @@ static DEVICE_API(dac, dac_samd5x_driver_api) = {
 		.diff_mode = SAMD5X_DAC_DIFF_MODE(n), \
 		.channel_cfg = {DT_INST_FOREACH_CHILD_STATUS_OKAY_SEP(n, CHANNEL_CFG_DEF, (,))}, \
 	}; \
-	DEVICE_DT_INST_DEFINE(n, &dac_samd5x_init, NULL, &dac_samd5x_data_##n, \
+	DEVICE_DT_INST_DEFINE(n, dac_samd5x_init, NULL, &dac_samd5x_data_##n, \
 			      &dac_samd5x_cfg_##n, POST_KERNEL, CONFIG_DAC_INIT_PRIORITY, \
 			      &dac_samd5x_driver_api)
 
