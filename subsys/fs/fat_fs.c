@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 #include <zephyr/kernel.h>
@@ -517,6 +518,32 @@ static int fatfs_getattr(struct fs_mount_t *mountp, const char *path, struct fs_
 }
 #endif /* CONFIG_FILE_SYSTEM_GETATTR */
 
+#if defined(CONFIG_FS_FATFS_MOUNT_MKFS) ||                                                         \
+	(defined(CONFIG_FILE_SYSTEM_MKFS) && defined(CONFIG_FS_FATFS_MKFS))
+static FRESULT fatfs_format(const char *path, const MKFS_PARM *cfg)
+{
+	static const MKFS_PARM def_cfg = {
+		.fmt = FM_ANY | FM_SFD,
+		.n_fat = 1,
+		.align = 0, /* Query the disk for block alignment */
+		.n_root = CONFIG_FS_FATFS_MAX_ROOT_ENTRIES,
+		.au_size = 0, /* Let FatFs choose the cluster size */
+	};
+	const MKFS_PARM *opt = cfg != NULL ? cfg : &def_cfg;
+	uint8_t work[FF_MAX_SS] __aligned(FATFS_WORKBUF_ALIGNMENT);
+	FRESULT res;
+
+	res = f_mkfs(path, opt, work, sizeof(work));
+	if (res == FR_MKFS_ABORTED) {
+		LOG_ERR("FAT volume %s may be too small for this format "
+			"(n_root=%u, au_size=%" PRIu32 ")",
+			path, opt->n_root, opt->au_size);
+	}
+
+	return res;
+}
+#endif
+
 static int fatfs_mount(struct fs_mount_t *mountp)
 {
 	FRESULT res;
@@ -531,16 +558,7 @@ static int fatfs_mount(struct fs_mount_t *mountp)
 	/* If no file system found then create one */
 	if (res == FR_NO_FILESYSTEM &&
 	    (mountp->flags & FS_MOUNT_FLAG_NO_FORMAT) == 0) {
-		uint8_t work[FF_MAX_SS] __aligned(FATFS_WORKBUF_ALIGNMENT);
-		MKFS_PARM mkfs_opt = {
-			.fmt = FM_ANY | FM_SFD,	/* Any suitable FAT */
-			.n_fat = 1,		/* One FAT fs table */
-			.align = 0,		/* Get sector size via diskio query */
-			.n_root = CONFIG_FS_FATFS_MAX_ROOT_ENTRIES,
-			.au_size = 0		/* Auto calculate cluster size */
-		};
-
-		res = f_mkfs(translate_path(mountp->mnt_point), &mkfs_opt, work, sizeof(work));
+		res = fatfs_format(translate_path(mountp->mnt_point), NULL);
 		if (res == FR_OK) {
 			res = f_mount((FATFS *)mountp->fs_data,
 					translate_path(mountp->mnt_point), 1);
@@ -580,27 +598,9 @@ static int fatfs_unmount(struct fs_mount_t *mountp)
 
 #if defined(CONFIG_FILE_SYSTEM_MKFS) && defined(CONFIG_FS_FATFS_MKFS)
 
-static MKFS_PARM def_cfg = {
-	.fmt = FM_ANY | FM_SFD,	/* Any suitable FAT */
-	.n_fat = 1,		/* One FAT fs table */
-	.align = 0,		/* Get sector size via diskio query */
-	.n_root = CONFIG_FS_FATFS_MAX_ROOT_ENTRIES,
-	.au_size = 0		/* Auto calculate cluster size */
-};
-
 static int fatfs_mkfs(uintptr_t dev_id, void *cfg, int flags)
 {
-	FRESULT res;
-	uint8_t work[FF_MAX_SS] __aligned(FATFS_WORKBUF_ALIGNMENT);
-	MKFS_PARM *mkfs_opt = &def_cfg;
-
-	if (cfg != NULL) {
-		mkfs_opt = (MKFS_PARM *)cfg;
-	}
-
-	res = f_mkfs((char *)dev_id, mkfs_opt, work, sizeof(work));
-
-	return translate_error(res);
+	return translate_error(fatfs_format((const char *)dev_id, cfg));
 }
 
 #endif /* CONFIG_FILE_SYSTEM_MKFS && FS_FATFS_MKFS */
