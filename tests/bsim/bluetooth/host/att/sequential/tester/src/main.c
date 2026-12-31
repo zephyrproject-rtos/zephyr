@@ -45,12 +45,15 @@ LOG_MODULE_REGISTER(bt_tinyhost, LOG_LEVEL_INF);
 #define BT_ATT_OP_EXEC_WRITE_REQ    0x18U
 #define BT_ATT_OP_EXEC_WRITE_RSP    0x19U
 #define BT_ATT_FLAG_CANCEL          0x00U
+#define BT_ATT_OP_READ_TYPE_REQ     0x08U
+#define BT_ATT_OP_READ_TYPE_RSP     0x09U
 
 DEFINE_FLAG_STATIC(is_connected);
 DEFINE_FLAG_STATIC(flag_data_length_updated);
 DEFINE_FLAG_STATIC(flag_handle);
 DEFINE_FLAG_STATIC(flag_write_ack);
 DEFINE_FLAG_STATIC(flag_indication_ack);
+DEFINE_FLAG_STATIC(flag_read_type_done);
 
 static uint16_t server_write_handle;
 
@@ -211,6 +214,25 @@ static void handle_att_write(struct net_buf *buf)
 	send_write_rsp();
 }
 
+static void handle_att_read_type_req(struct net_buf *buf)
+{
+	uint16_t start_handle = net_buf_pull_le16(buf);
+	uint16_t end_handle = net_buf_pull_le16(buf);
+	struct net_buf *rsp;
+
+	LOG_INF("Got read by type for 0x%04x-0x%04x", start_handle, end_handle);
+
+	rsp = alloc_l2cap_pdu();
+	(void)net_buf_add_u8(rsp, BT_ATT_OP_READ_TYPE_RSP);
+	/* A single entry whose handle is invalid */
+	(void)net_buf_add_u8(rsp, 3U);
+	net_buf_add_le16(rsp, 0x0000U);
+	(void)net_buf_add_u8(rsp, 0x00U);
+	send_l2cap_packet(rsp, BT_L2CAP_CID_ATT);
+
+	SET_FLAG(flag_read_type_done);
+}
+
 /* Long writes the DUT cancelled */
 static atomic_t cancelled_writes;
 
@@ -263,6 +285,9 @@ static void handle_att(struct net_buf *buf)
 		return;
 	case BT_ATT_OP_WRITE_REQ:
 		handle_att_write(buf);
+		return;
+	case BT_ATT_OP_READ_TYPE_REQ:
+		handle_att_read_type_req(buf);
 		return;
 	case BT_ATT_OP_PREPARE_WRITE_REQ:
 		handle_att_prepare_write(buf);
@@ -697,6 +722,20 @@ void test_procedure_1(void)
 	TEST_PASS("Tester done");
 }
 
+void test_procedure_2(void)
+{
+	init_tinyhost();
+
+	start_adv();
+	WAIT_FOR_FLAG(is_connected);
+	LOG_INF("connected");
+
+	/* The invalid handle response is sent when the DUT reads by UUID */
+	WAIT_FOR_FLAG(flag_read_type_done);
+
+	TEST_PASS("Tester done");
+}
+
 static const struct bst_test_instance test_to_add[] = {
 	{
 		.test_id = "tester",
@@ -705,6 +744,10 @@ static const struct bst_test_instance test_to_add[] = {
 	{
 		.test_id = "tester_long_write_echo",
 		.test_main_f = test_procedure_1,
+	},
+	{
+		.test_id = "tester_read_by_uuid_invalid_handle",
+		.test_main_f = test_procedure_2,
 	},
 	BSTEST_END_MARKER,
 };

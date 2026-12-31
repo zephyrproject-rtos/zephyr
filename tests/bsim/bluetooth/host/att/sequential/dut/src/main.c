@@ -28,6 +28,7 @@ DEFINE_FLAG_STATIC(is_connected);
 DEFINE_FLAG_STATIC(is_subscribed);
 DEFINE_FLAG_STATIC(flag_data_length_updated);
 DEFINE_FLAG_STATIC(flag_long_write_done);
+DEFINE_FLAG_STATIC(flag_read_done);
 
 static atomic_t nwrites;
 static atomic_t indications;
@@ -374,6 +375,65 @@ void test_procedure_1(void)
 	TEST_PASS("DUT done");
 }
 
+static uint8_t read_by_uuid_err;
+
+static uint8_t read_by_uuid_done(struct bt_conn *conn, uint8_t err,
+				 struct bt_gatt_read_params *params,
+				 const void *data, uint16_t length)
+{
+	ARG_UNUSED(conn);
+	ARG_UNUSED(params);
+	ARG_UNUSED(data);
+	ARG_UNUSED(length);
+
+	read_by_uuid_err = err;
+	SET_FLAG(flag_read_done);
+
+	return BT_GATT_ITER_STOP;
+}
+
+void test_procedure_2(void)
+{
+	static const struct bt_uuid_16 uuid = BT_UUID_INIT_16(0x2a00);
+	static struct bt_gatt_read_params params;
+	int err;
+
+	err = bt_enable(NULL);
+	TEST_ASSERT(err == 0, "Can't enable Bluetooth (err %d)", err);
+
+	/* Test purpose:
+	 * Core v7.0 Vol 3 Part G 4.8.3 Read Using Characteristic UUID
+	 *
+	 * A response entry whose handle is 0x0000 is invalid. The read must
+	 * still be completed with an error, as the API promises a callback for
+	 * every accepted request, rather than being dropped silently.
+	 *
+	 * Test procedure:
+	 * - dut: read by UUID; tester: reply with an entry carrying handle 0
+	 *
+	 * [verdict]
+	 * - the read callback receives BT_ATT_ERR_INVALID_PDU
+	 */
+	connect();
+
+	params.func = read_by_uuid_done;
+	params.handle_count = 0U;
+	params.by_uuid.start_handle = BT_ATT_FIRST_ATTRIBUTE_HANDLE;
+	params.by_uuid.end_handle = BT_ATT_LAST_ATTRIBUTE_HANDLE;
+	params.by_uuid.uuid = &uuid.uuid;
+
+	UNSET_FLAG(flag_read_done);
+	err = bt_gatt_read(dconn, &params);
+	TEST_ASSERT(err == 0, "Failed to start the read (err %d)", err);
+
+	WAIT_FOR_FLAG(flag_read_done);
+	TEST_ASSERT(read_by_uuid_err == BT_ATT_ERR_INVALID_PDU,
+		    "Read reported 0x%02x, want 0x%02x", read_by_uuid_err,
+		    BT_ATT_ERR_INVALID_PDU);
+
+	TEST_PASS("DUT done");
+}
+
 static const struct bst_test_instance test_to_add[] = {
 	{
 		.test_id = "dut",
@@ -382,6 +442,10 @@ static const struct bst_test_instance test_to_add[] = {
 	{
 		.test_id = "dut_long_write_echo",
 		.test_main_f = test_procedure_1,
+	},
+	{
+		.test_id = "dut_read_by_uuid_invalid_handle",
+		.test_main_f = test_procedure_2,
 	},
 	BSTEST_END_MARKER,
 };
