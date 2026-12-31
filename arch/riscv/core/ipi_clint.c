@@ -7,6 +7,7 @@
 #include <zephyr/kernel.h>
 #include <kernel_arch_interface.h>
 #include <ipi.h>
+#include <zephyr/arch/riscv/mmode_access.h>
 
 #define CLINT_NODE DT_NODELABEL(clint)
 #if !DT_NODE_EXISTS(CLINT_NODE)
@@ -14,6 +15,15 @@
 #endif
 #define MSIP_BASE DT_REG_ADDR_RAW(CLINT_NODE)
 #define MSIP(hartid) ((volatile uint32_t *)MSIP_BASE)[hartid]
+
+static ALWAYS_INLINE void msip_write(unsigned long hartid, uint32_t value)
+{
+	/* MSIP may ignore writes made with less than M-mode privilege */
+	unsigned long key = z_riscv_mmode_access_begin();
+
+	MSIP(hartid) = value;
+	z_riscv_mmode_access_end(key);
+}
 
 static atomic_val_t cpu_pending_ipi[CONFIG_MP_MAX_NUM_CPUS];
 #define IPI_SCHED     0
@@ -28,7 +38,7 @@ void arch_sched_directed_ipi(uint32_t cpu_bitmap)
 	for (unsigned int i = 0; i < num_cpus; i++) {
 		if ((i != id) && _kernel.cpus[i].arch.online && ((cpu_bitmap & BIT(i)) != 0)) {
 			atomic_set_bit(&cpu_pending_ipi[i], IPI_SCHED);
-			MSIP(_kernel.cpus[i].arch.hartid) = 1;
+			msip_write(_kernel.cpus[i].arch.hartid, 1);
 		}
 	}
 
@@ -39,7 +49,7 @@ void arch_sched_directed_ipi(uint32_t cpu_bitmap)
 void arch_flush_fpu_ipi(unsigned int cpu)
 {
 	atomic_set_bit(&cpu_pending_ipi[cpu], IPI_FPU_FLUSH);
-	MSIP(_kernel.cpus[cpu].arch.hartid) = 1;
+	msip_write(_kernel.cpus[cpu].arch.hartid, 1);
 }
 #endif /* CONFIG_FPU_SHARING */
 
@@ -47,7 +57,7 @@ static void sched_ipi_handler(const void *unused)
 {
 	ARG_UNUSED(unused);
 
-	MSIP(csr_read(mhartid)) = 0;
+	msip_write(csr_read(mhartid), 0);
 
 	atomic_val_t pending_ipi = atomic_clear(&cpu_pending_ipi[_current_cpu->id]);
 
