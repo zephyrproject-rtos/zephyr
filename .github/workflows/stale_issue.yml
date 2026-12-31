@@ -17,7 +17,7 @@ jobs:
       issues: write        # to comment on stale issues
 
     steps:
-    - uses: actions/stale@152511bf5665b908729a0a084621a998f239e366 # main
+    - uses: actions/stale@ec121ca3e788b11c50bc075404c40757da46c68b # main
       with:
         stale-pr-message: 'This pull request has been marked as stale because it has been open (more
           than) 30 days with no activity. Remove the stale label or add a comment saying that you
