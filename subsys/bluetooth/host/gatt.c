@@ -309,6 +309,17 @@ static bool gatt_peer_other_conn(const struct bt_conn *conn)
 #endif /* CONFIG_BT_ATT_BR */
 }
 
+#if defined(CONFIG_BT_GATT_CACHING)
+/* Whether the peer uses exactly one ATT bearer: no Enhanced ATT bearer, and no
+ * ATT bearer on the other transport of a dual-mode peer, which shares the
+ * change-aware state (Core v6.2 Vol 3 Part G 2.5.2.1)
+ */
+static bool gatt_peer_single_bearer(struct bt_conn *conn)
+{
+	return bt_att_fixed_chan_only(conn) && !gatt_peer_other_conn(conn);
+}
+#endif /* CONFIG_BT_GATT_CACHING */
+
 /* Persistent storage format for GATT CCC */
 struct ccc_store {
 	uint16_t handle;
@@ -1723,13 +1734,32 @@ static inline void sc_work_submit(k_timeout_t timeout)
 }
 
 #if defined(CONFIG_BT_GATT_SERVICE_CHANGED)
+#if defined(CONFIG_BT_GATT_CACHING)
+/* BLUETOOTH CORE SPECIFICATION Version 5.3 | Vol 3, Part G page 1476:
+ * 2.5.2.1 Robust Caching
+ * ... a change-unaware connected client using exactly one ATT bearer
+ * becomes change-aware when ...
+ * The client receives and confirms a Handle Value Indication
+ * for the Service Changed characteristic
+ */
+static void sc_confirmed(struct bt_conn *conn)
+{
+	struct gatt_cf_cfg *cfg;
+
+	if (!gatt_peer_single_bearer(conn)) {
+		return;
+	}
+
+	cfg = find_cf_cfg(conn);
+	if (cfg && CF_ROBUST_CACHING(cfg)) {
+		set_change_aware(cfg, true);
+	}
+}
+#endif /* CONFIG_BT_GATT_CACHING */
+
 static void sc_indicate_rsp(struct bt_conn *conn,
 			    struct bt_gatt_indicate_params *params, uint8_t err)
 {
-#if defined(CONFIG_BT_GATT_CACHING)
-	struct gatt_cf_cfg *cfg;
-#endif
-
 	LOG_DBG("err 0x%02x", err);
 
 	atomic_clear_bit(gatt_sc.flags, SC_INDICATE_PENDING);
@@ -1741,19 +1771,7 @@ static void sc_indicate_rsp(struct bt_conn *conn,
 	}
 
 #if defined(CONFIG_BT_GATT_CACHING)
-	/* BLUETOOTH CORE SPECIFICATION Version 5.3 | Vol 3, Part G page 1476:
-	 * 2.5.2.1 Robust Caching
-	 * ... a change-unaware connected client using exactly one ATT bearer
-	 * becomes change-aware when ...
-	 * The client receives and confirms a Handle Value Indication
-	 * for the Service Changed characteristic
-	 */
-	if (bt_att_fixed_chan_only(conn)) {
-		cfg = find_cf_cfg(conn);
-		if (cfg && CF_ROBUST_CACHING(cfg)) {
-			set_change_aware(cfg, true);
-		}
-	}
+	sc_confirmed(conn);
 #endif /* CONFIG_BT_GATT_CACHING */
 }
 
@@ -4135,27 +4153,10 @@ int bt_gatt_deferred_error_rsp(uint32_t id, int err)
 static void sc_restore_rsp(struct bt_conn *conn,
 			   struct bt_gatt_indicate_params *params, uint8_t err)
 {
-#if defined(CONFIG_BT_GATT_CACHING)
-	struct gatt_cf_cfg *cfg;
-#endif
-
 	LOG_DBG("err 0x%02x", err);
 
 #if defined(CONFIG_BT_GATT_CACHING)
-	/* BLUETOOTH CORE SPECIFICATION Version 5.3 | Vol 3, Part G page 1476:
-	 * 2.5.2.1 Robust Caching
-	 * ... a change-unaware connected client using exactly one ATT bearer
-	 * becomes change-aware when ...
-	 * The client receives and confirms a Handle Value Indication
-	 * for the Service Changed characteristic
-	 */
-
-	if (bt_att_fixed_chan_only(conn)) {
-		cfg = find_cf_cfg(conn);
-		if (cfg && CF_ROBUST_CACHING(cfg)) {
-			set_change_aware(cfg, true);
-		}
-	}
+	sc_confirmed(conn);
 #endif /* CONFIG_BT_GATT_CACHING */
 
 	if (!err && IS_ENABLED(CONFIG_BT_GATT_SERVICE_CHANGED)) {
@@ -7535,7 +7536,7 @@ bool bt_gatt_change_aware(struct bt_conn *conn, bool req)
 	 * set to Database Out Of Sync (0x12) and then the server receives
 	 * another ATT request from the client.
 	 */
-	if (bt_att_fixed_chan_only(conn) && bt_att_out_of_sync_sent_on_fixed(conn)) {
+	if (gatt_peer_single_bearer(conn) && bt_att_out_of_sync_sent_on_fixed(conn)) {
 		atomic_clear_bit(cfg->flags, CF_DB_HASH_READ);
 		bt_att_clear_out_of_sync_sent(conn);
 		set_change_aware(cfg, true);
