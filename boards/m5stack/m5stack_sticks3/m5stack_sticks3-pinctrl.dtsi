@@ -32,4 +32,15 @@
 			output-high;
 		};
 	};
+
+	spim2_default: spim2_default {
+		group1 {
+			pinmux = <SPIM2_SCLK_GPIO40>;
+		};
+
+		group2 {
+			pinmux = <SPIM2_MOSI_GPIO39>;
+			output-low;
+		};
+	};
 };

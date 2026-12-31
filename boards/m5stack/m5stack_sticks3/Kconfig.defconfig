@@ -1,0 +1,15 @@
+# M5Stack StickS3 board configuration
+# Copyright (c) 2026 Hsiu-Chi Tsai
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_M5STACK_STICKS3_ESP32S3_PROCPU
+
+# The LCD rail is switched by a GPIO of the M5PM1, so it comes up after that
+# GPIO controller and before the display.
+configdefault REGULATOR_FIXED_INIT_PRIORITY
+	default 83 if REGULATOR_FIXED
+
+configdefault DISPLAY_INIT_PRIORITY
+	default 85 if DISPLAY
+
+endif # BOARD_M5STACK_STICKS3_ESP32S3_PROCPU

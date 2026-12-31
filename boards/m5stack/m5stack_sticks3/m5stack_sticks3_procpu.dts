@@ -20,6 +20,7 @@
 		zephyr,shell-uart = &usb_serial;
 		zephyr,flash = &flash0;
 		zephyr,code-partition = &slot0_partition;
+		zephyr,display = &st7789v;
 	};
 
 	aliases {
@@ -42,6 +43,60 @@
 			label = "KEY2";
 			gpios = <&gpio0 12 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
 			zephyr,code = <INPUT_KEY_1>;
+		};
+	};
+
+	/* L3B rail, switched by the M5PM1 */
+	lcd_power: lcd-power {
+		compatible = "regulator-fixed";
+		regulator-name = "lcd_power";
+		enable-gpios = <&m5pm1_gpio 2 GPIO_ACTIVE_HIGH>;
+		regulator-boot-on;
+		startup-delay-us = <100000>;
+	};
+
+	lcd_backlight: lcd-backlight {
+		compatible = "regulator-fixed";
+		regulator-name = "lcd_backlight";
+		enable-gpios = <&gpio1 6 GPIO_ACTIVE_HIGH>; /* G38 */
+		regulator-boot-on;
+	};
+
+	mipi-dbi {
+		compatible = "zephyr,mipi-dbi-spi";
+		spi-dev = <&spi2>;
+		dc-gpios = <&gpio1 13 GPIO_ACTIVE_HIGH>;   /* G45 */
+		reset-gpios = <&gpio0 21 GPIO_ACTIVE_LOW>; /* G21 */
+		write-only;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		st7789v: st7789v@0 {
+			compatible = "sitronix,st7789v";
+			reg = <0>;
+			mipi-max-frequency = <40000000>;
+			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+
+			width = <135>;
+			height = <240>;
+			x-offset = <52>;
+			y-offset = <40>;
+			display-inversion;
+
+			vcom = <0x19>;
+			gctrl = <0x35>;
+			vrhs = <0x12>;
+			vdvs = <0x20>;
+			gamma = <0x01>;
+			pixel-format = "rgb565x";
+			lcm = <0x2c>;
+			porch-param = [0c 0c 00 33 33];
+			cmd2en-param = [5a 69 02 01];
+			pwctrl1-param = [a4 a1];
+			pvgam-param = [d0 04 0d 11 13 2b 3f 54 4c 18 0d 0b 1f 23];
+			nvgam-param = [d0 04 0c 11 13 2c 3f 44 51 2f 1f 1f 20 23];
+			ram-param = [00 e0];
+			rgb-param = [40 02 14];
 		};
 	};
 };
@@ -77,6 +132,27 @@
 		compatible = "bosch,bmi270";
 		reg = <0x68>;
 	};
+
+	m5pm1: pmic@6e {
+		compatible = "m5stack,m5pm1";
+		reg = <0x6e>;
+
+		m5pm1_gpio: gpio {
+			compatible = "m5stack,m5pm1-gpio";
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <5>;
+		};
+	};
+};
+
+&spi2 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	pinctrl-0 = <&spim2_default>;
+	pinctrl-names = "default";
+	cs-gpios = <&gpio1 9 GPIO_ACTIVE_LOW>; /* G41 */
+	status = "okay";
 };
 
 &gpio0 {
