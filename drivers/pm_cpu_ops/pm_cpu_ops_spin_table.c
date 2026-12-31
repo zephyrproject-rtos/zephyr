@@ -36,7 +36,7 @@ BUILD_ASSERT(ARRAY_SIZE(release_addr) == NUM_CPUS, "mpid_table/release_addr size
 
 int pm_cpu_on(unsigned long cpuid, uintptr_t entry_point)
 {
-	volatile uint64_t *release;
+	volatile uintptr_t *release;
 	uint8_t *release_vaddr;
 	uint64_t phys;
 
@@ -53,14 +53,15 @@ int pm_cpu_on(unsigned long cpuid, uintptr_t entry_point)
 			return -ENOTSUP;
 		}
 
-		k_mem_map_phys_bare(&release_vaddr, phys, sizeof(uint64_t),
+		k_mem_map_phys_bare(&release_vaddr, phys, sizeof(uintptr_t),
 				    K_MEM_PERM_RW | K_MEM_CACHE_NONE);
 
-		release = (volatile uint64_t *)release_vaddr;
+		/* A native word: 32-bit ARM boot code waits on 32 bits only */
+		release = (volatile uintptr_t *)release_vaddr;
 		*release = entry_point;
 
 		/* Unmap power controller registers */
-		k_mem_unmap_phys_bare(release_vaddr, sizeof(uint64_t));
+		k_mem_unmap_phys_bare(release_vaddr, sizeof(uintptr_t));
 
 		/* Ensure power-on request completes */
 		barrier_dsync_fence_full();
