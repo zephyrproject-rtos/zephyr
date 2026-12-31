@@ -488,7 +488,7 @@ static DEVICE_API(counter, counter_max32_driver_api) = {
 	};                                                                                         \
 	static struct max32_tmr_data max32_tmr_data##_num;                                         \
 	PM_DEVICE_DT_INST_DEFINE(_num, counter_max32_pm_action);                                   \
-	DEVICE_DT_INST_DEFINE(_num, &max32_counter_init, PM_DEVICE_DT_INST_GET(_num),              \
+	DEVICE_DT_INST_DEFINE(_num, max32_counter_init, PM_DEVICE_DT_INST_GET(_num),               \
 			      &max32_tmr_data##_num, &max32_tmr_config_##_num, PRE_KERNEL_1,       \
 			      CONFIG_COUNTER_INIT_PRIORITY, &counter_max32_driver_api);
 

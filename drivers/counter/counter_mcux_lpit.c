@@ -323,7 +323,7 @@ static DEVICE_API(counter, mcux_lpit_driver_api) = {
 	};                                                                                         \
                                                                                                    \
 	/* Init parent device in order to handle ISR and init. */                                  \
-	DEVICE_DT_INST_DEFINE(n, &mcux_lpit_init, NULL, NULL, &mcux_lpit_##n##_config,             \
+	DEVICE_DT_INST_DEFINE(n, mcux_lpit_init, NULL, NULL, &mcux_lpit_##n##_config,              \
 			      POST_KERNEL, CONFIG_COUNTER_INIT_PRIORITY, NULL);
 
 DT_INST_FOREACH_STATUS_OKAY(COUNTER_MCUX_LPIT_DEVICE_INIT)

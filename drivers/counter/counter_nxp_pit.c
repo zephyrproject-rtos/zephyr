@@ -366,7 +366,7 @@ static DEVICE_API(counter, nxp_pit_driver_api) = {
 	};											\
 												\
 	/* Init parent device in order to handle ISR and init. */				\
-	DEVICE_DT_INST_DEFINE(n, &nxp_pit_init, NULL,						\
+	DEVICE_DT_INST_DEFINE(n, nxp_pit_init, NULL,						\
 			NULL, &nxp_pit_##n##_config, POST_KERNEL,				\
 			CONFIG_COUNTER_INIT_PRIORITY, NULL);
 

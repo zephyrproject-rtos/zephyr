@@ -333,7 +333,7 @@ static DEVICE_API(counter, counter_rtc_max32_driver_api) = {
 		.irq_func = max32_rtc_irq_init_##_num,                                             \
 	};                                                                                         \
 	PM_DEVICE_DT_INST_DEFINE(_num, counter_max32_rtc_pm_action);                               \
-	DEVICE_DT_INST_DEFINE(_num, &rtc_max32_init, PM_DEVICE_DT_INST_GET(_num),                  \
+	DEVICE_DT_INST_DEFINE(_num, rtc_max32_init, PM_DEVICE_DT_INST_GET(_num),                   \
 			      &rtc_max32_data_##_num, &rtc_max32_config_##_num, PRE_KERNEL_1,      \
 			      CONFIG_COUNTER_INIT_PRIORITY, &counter_rtc_max32_driver_api);
 

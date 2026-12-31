@@ -318,7 +318,7 @@ static DEVICE_API(counter, rv3032_counter_api) = {
 		.freq = DT_INST_PROP_OR(inst, frequency, 4096),                                    \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(0, &rv3032_counter_init, NULL, &rv3032_counter_data_##inst,          \
+	DEVICE_DT_INST_DEFINE(0, rv3032_counter_init, NULL, &rv3032_counter_data_##inst,           \
 			      &rv3032_counter_config_##inst, POST_KERNEL,                          \
 			      CONFIG_COUNTER_MICROCRYSTAL_RV3032_INIT_PRIORITY,                    \
 			      &rv3032_counter_api);

@@ -257,7 +257,7 @@ static DEVICE_API(counter, rtc_cc23x0_api) = {
 												\
 	static struct counter_cc23x0_data cc23x0_data_##inst;					\
 												\
-	DEVICE_DT_INST_DEFINE(0, &counter_cc23x0_init, PM_DEVICE_DT_INST_GET(inst),		\
+	DEVICE_DT_INST_DEFINE(0, counter_cc23x0_init, PM_DEVICE_DT_INST_GET(inst),		\
 			      &cc23x0_data_##inst, &cc23x0_config_##inst, POST_KERNEL,		\
 			      CONFIG_COUNTER_INIT_PRIORITY, &rtc_cc23x0_api);
 

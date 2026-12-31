@@ -443,7 +443,7 @@ static DEVICE_API(counter, rv3028_counter_api) = {
                                                                                                    \
 	static struct rv3028_counter_data rv3028_counter_data_##inst;                              \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &rv3028_counter_init, NULL, &rv3028_counter_data_##inst,       \
+	DEVICE_DT_INST_DEFINE(inst, rv3028_counter_init, NULL, &rv3028_counter_data_##inst,        \
 			      &rv3028_counter_config_##inst, POST_KERNEL,                          \
 			      CONFIG_COUNTER_INIT_PRIORITY, &rv3028_counter_api);
 

@@ -292,7 +292,7 @@ static DEVICE_API(counter, counter_max32_wut_driver_api) = {
 	};                                                                                         \
 	static struct max32_wut_data max32_wut_data##_num;                                         \
 	PM_DEVICE_DT_INST_DEFINE(_num, counter_max32_wut_pm_action);                               \
-	DEVICE_DT_INST_DEFINE(_num, &counter_max32_wut_init, PM_DEVICE_DT_INST_GET(_num),          \
+	DEVICE_DT_INST_DEFINE(_num, counter_max32_wut_init, PM_DEVICE_DT_INST_GET(_num),           \
 			      &max32_wut_data##_num, &max32_wut_config_##_num, PRE_KERNEL_1,       \
 			      CONFIG_COUNTER_INIT_PRIORITY, &counter_max32_wut_driver_api);
 
