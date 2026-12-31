@@ -56,7 +56,7 @@ int lvgl_button_input_init(const struct device *dev)
 	const struct lvgl_button_input_config *cfg = dev->config;
 	int ret;
 
-	ret = lvgl_input_register_driver(LV_INDEV_TYPE_BUTTON, dev);
+	ret = lvgl_input_register_driver(LV_INDEV_TYPE_BUTTON, dev, NULL);
 	if (ret < 0) {
 		return ret;
 	}

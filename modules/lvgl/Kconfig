@@ -12,6 +12,13 @@ config LVGL
 
 if LVGL
 
+config LV_Z_USE_GESTURE_RECOGNITION
+	bool
+	select REQUIRES_FULL_LIBC
+	help
+	  Set when LVGL multi-touch gesture recognition is enabled. This requires
+	  full libc.
+
 config LV_Z_DRAW_BUF_ALIGN
 	int
 	default 0

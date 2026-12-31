@@ -78,7 +78,8 @@ static lv_display_t *lvgl_input_get_display(const struct device *dev)
 	return NULL;
 }
 
-int lvgl_input_register_driver(lv_indev_type_t indev_type, const struct device *dev)
+int lvgl_input_register_driver(lv_indev_type_t indev_type, const struct device *dev,
+			       lv_indev_read_cb_t read_cb)
 {
 	/* Ensure that `lvgl_common_input_data` remains the first member
 	 * of indev dedicated data
@@ -97,7 +98,7 @@ int lvgl_input_register_driver(lv_indev_type_t indev_type, const struct device *
 	}
 
 	lv_indev_set_type(common_data->indev, indev_type);
-	lv_indev_set_read_cb(common_data->indev, lvgl_input_read_cb);
+	lv_indev_set_read_cb(common_data->indev, read_cb != NULL ? read_cb : lvgl_input_read_cb);
 	lv_indev_set_user_data(common_data->indev, (void *)dev);
 
 	disp = lvgl_input_get_display(dev);

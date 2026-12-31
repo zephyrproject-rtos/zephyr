@@ -1,0 +1,21 @@
+sample:
+  description: LVGL multi-touch gesture playground
+  name: LVGL gestures
+common:
+  modules:
+    - lvgl
+  tags:
+    - samples
+    - display
+    - gui
+    - lvgl
+  harness: none
+tests:
+  sample.modules.lvgl.gestures.rk043fn66hs_ctg:
+    platform_allow: mimxrt1060_evk/mimxrt1062/qspi
+    extra_args: SHIELD=rk043fn66hs_ctg
+    extra_configs:
+      - CONFIG_INPUT_GT911_MAX_TOUCH_POINTS=2
+      - CONFIG_COMPILER_OPT="-Wno-error=double-promotion"
+    tags:
+      - shield

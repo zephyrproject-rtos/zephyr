@@ -22,79 +22,32 @@ struct lvgl_pointer_input_config {
 	bool invert_y;
 };
 
+/* LVGL gesture recognizers track two contacts, plain pointer input only needs one */
+#define LVGL_POINTER_MAX_TOUCHES (IS_ENABLED(CONFIG_LV_USE_GESTURE_RECOGNITION) ? 2 : 1)
+
+struct lvgl_pointer_touch {
+	lv_point_t point;
+	lv_indev_state_t state;
+};
+
+/* One touch per multi-touch slot, slot 0 drives the LVGL pointer */
+struct lvgl_pointer_event {
+	struct lvgl_pointer_touch touches[LVGL_POINTER_MAX_TOUCHES];
+};
+
 struct lvgl_pointer_input_data {
 	struct lvgl_common_input_data common_data;
-	uint32_t point_x;
-	uint32_t point_y;
+	struct lvgl_pointer_touch touches[LVGL_POINTER_MAX_TOUCHES];
+	struct lvgl_pointer_event previous_event;
+	int32_t slot;
 	bool dirty;
 };
 
-static void lvgl_pointer_process_event(struct input_event *evt, void *user_data)
+static void lvgl_pointer_transform_point(const struct lvgl_pointer_input_config *cfg,
+					 const struct display_capabilities *cap,
+					 const lv_point_t *raw_point, lv_point_t *point)
 {
-	const struct device *dev = user_data;
-	const struct lvgl_pointer_input_config *cfg = dev->config;
-	struct lvgl_pointer_input_data *data = dev->data;
-	lv_display_t *disp = lv_indev_get_display(data->common_data.indev);
-	struct lvgl_disp_data *disp_data = (struct lvgl_disp_data *)lv_display_get_user_data(disp);
-	struct display_capabilities *cap;
-	lv_point_t *point;
-
-	if (disp_data == NULL) {
-		LOG_WRN_ONCE("disp_data is NULL");
-		return;
-	}
-
-	cap = &disp_data->cap;
-	point = &data->common_data.pending_event.point;
-
-	switch (evt->type) {
-	case INPUT_EV_ABS:
-		switch (evt->code) {
-		case INPUT_ABS_X:
-			if (cfg->swap_xy) {
-				data->point_y = evt->value;
-			} else {
-				data->point_x = evt->value;
-			}
-			data->dirty = true;
-			break;
-		case INPUT_ABS_Y:
-			if (cfg->swap_xy) {
-				data->point_x = evt->value;
-			} else {
-				data->point_y = evt->value;
-			}
-			data->dirty = true;
-			break;
-		default:
-			break;
-		}
-		return;
-	case INPUT_EV_KEY:
-		switch (evt->code) {
-		case INPUT_BTN_TOUCH:
-		case INPUT_BTN_LEFT:
-			data->common_data.pending_event.pressed = evt->value != 0;
-			data->dirty = true;
-			break;
-		default:
-			break;
-		}
-		return;
-	case INPUT_EV_SYN:
-		if (evt->code != INPUT_SYN_REPORT || !data->dirty) {
-			return;
-		}
-		data->dirty = false;
-		break;
-	default:
-		return;
-	}
-
-	lv_point_t tmp_point = {
-		.x = data->point_x,
-		.y = data->point_y,
-	};
+	lv_point_t tmp_point = *raw_point;
 
 	if (cfg->invert_x) {
 		if (cap->current_orientation == DISPLAY_ORIENTATION_NORMAL ||
@@ -149,21 +102,143 @@ static void lvgl_pointer_process_event(struct input_event *evt, void *user_data)
 	} else if (point->y >= cap->y_resolution) {
 		point->y = cap->y_resolution - 1;
 	}
+}
 
-	if (k_msgq_put(cfg->common_config.event_msgq, &data->common_data.pending_event,
-		       K_NO_WAIT) != 0) {
-		LOG_WRN("Could not put input data into queue");
+static void lvgl_pointer_process_event(struct input_event *evt, void *user_data)
+{
+	const struct device *dev = user_data;
+	const struct lvgl_pointer_input_config *cfg = dev->config;
+	struct lvgl_pointer_input_data *data = dev->data;
+	lv_display_t *disp = lv_indev_get_display(data->common_data.indev);
+	struct lvgl_disp_data *disp_data = (struct lvgl_disp_data *)lv_display_get_user_data(disp);
+	struct lvgl_pointer_touch *touch;
+	struct lvgl_pointer_event event;
+
+	if (disp_data == NULL) {
+		LOG_WRN_ONCE("disp_data is NULL");
+		return;
 	}
+
+	if (evt->type == INPUT_EV_SYN) {
+		if (evt->code != INPUT_SYN_REPORT || !data->dirty) {
+			return;
+		}
+		data->dirty = false;
+
+		for (uint8_t i = 0U; i < LVGL_POINTER_MAX_TOUCHES; i++) {
+			lvgl_pointer_transform_point(cfg, &disp_data->cap, &data->touches[i].point,
+						     &event.touches[i].point);
+			event.touches[i].state = data->touches[i].state;
+		}
+
+		/* Every event holds the complete pointer state, so keep the newest one. */
+		if (k_msgq_put_overwrite(cfg->common_config.event_msgq, &event) != 0) {
+			LOG_WRN("Input queue full, discarded oldest event");
+		}
+		return;
+	}
+
+	if (evt->type == INPUT_EV_ABS && evt->code == INPUT_ABS_MT_SLOT) {
+		data->slot = evt->value;
+		return;
+	}
+
+	/* Contacts in slots beyond LVGL_POINTER_MAX_TOUCHES are ignored */
+	if (!IN_RANGE(data->slot, 0, LVGL_POINTER_MAX_TOUCHES - 1)) {
+		return;
+	}
+
+	touch = &data->touches[data->slot];
+
+	switch (evt->type) {
+	case INPUT_EV_ABS:
+		switch (evt->code) {
+		case INPUT_ABS_X:
+			if (cfg->swap_xy) {
+				touch->point.y = evt->value;
+			} else {
+				touch->point.x = evt->value;
+			}
+			data->dirty = true;
+			break;
+		case INPUT_ABS_Y:
+			if (cfg->swap_xy) {
+				touch->point.x = evt->value;
+			} else {
+				touch->point.y = evt->value;
+			}
+			data->dirty = true;
+			break;
+		default:
+			break;
+		}
+		break;
+	case INPUT_EV_KEY:
+		switch (evt->code) {
+		case INPUT_BTN_TOUCH:
+		case INPUT_BTN_LEFT:
+			touch->state =
+				evt->value != 0 ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+			data->dirty = true;
+			break;
+		default:
+			break;
+		}
+		break;
+	default:
+		break;
+	}
+}
+
+#ifdef CONFIG_LV_USE_GESTURE_RECOGNITION
+static void lvgl_pointer_process_gestures(lv_indev_t *indev, lv_indev_data_t *data,
+					  const struct lvgl_pointer_event *event)
+{
+	lv_indev_touch_data_t touches[LVGL_POINTER_MAX_TOUCHES];
+
+	for (uint8_t i = 0U; i < LVGL_POINTER_MAX_TOUCHES; i++) {
+		touches[i] = (lv_indev_touch_data_t){
+			.point = event->touches[i].point,
+			.state = event->touches[i].state,
+			.id = i,
+		};
+	}
+
+	lv_indev_gesture_recognizers_update(indev, touches, LVGL_POINTER_MAX_TOUCHES);
+	lv_indev_gesture_recognizers_set_data(indev, data);
+}
+#endif /* CONFIG_LV_USE_GESTURE_RECOGNITION */
+
+static void lvgl_pointer_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
+{
+	const struct device *dev = lv_indev_get_user_data(indev);
+	const struct lvgl_pointer_input_config *cfg = dev->config;
+	struct lvgl_pointer_input_data *pointer_data = dev->data;
+	struct lvgl_pointer_event *event = &pointer_data->previous_event;
+	int ret;
+
+	/* If the queue is empty, the previous event is reported again */
+	ret = k_msgq_get(cfg->common_config.event_msgq, event, K_NO_WAIT);
+
+#ifdef CONFIG_LV_USE_GESTURE_RECOGNITION
+	lvgl_pointer_process_gestures(indev, data, event);
+#endif /* CONFIG_LV_USE_GESTURE_RECOGNITION */
+
+	/* Set after the gesture data, which overwrites the state */
+	data->point = event->touches[0].point;
+	data->state = event->touches[0].state;
+	data->continue_reading = ret == 0 && k_msgq_num_used_get(cfg->common_config.event_msgq) > 0;
 }
 
 int lvgl_pointer_input_init(const struct device *dev)
 {
-	return lvgl_input_register_driver(LV_INDEV_TYPE_POINTER, dev);
+	return lvgl_input_register_driver(LV_INDEV_TYPE_POINTER, dev, lvgl_pointer_read_cb);
 }
 
 #define LVGL_POINTER_INPUT_DEFINE(inst)                                                            \
-	LVGL_INPUT_INST_DEFINE(inst, pointer, CONFIG_LV_Z_POINTER_INPUT_MSGQ_COUNT,                \
-			       lvgl_pointer_process_event);                                        \
+	LVGL_INPUT_DEFINE(LVGL_INPUT_DEVICE(inst), DEVICE_DT_INST_GET(inst), inst, pointer,        \
+			  struct lvgl_pointer_event, CONFIG_LV_Z_POINTER_INPUT_MSGQ_COUNT,         \
+			  lvgl_pointer_process_event);                                             \
 	static const struct lvgl_pointer_input_config lvgl_pointer_input_config_##inst = {         \
 		.common_config.event_msgq = &LVGL_INPUT_EVENT_MSGQ(inst, pointer),                 \
 		.common_config.display_dev =                                                       \
@@ -187,8 +262,8 @@ DT_INST_FOREACH_STATUS_OKAY(LVGL_POINTER_INPUT_DEFINE)
 DEVICE_DECLARE(LVGL_CHOSEN_TOUCH_POINTER_DEV_ID);
 
 LVGL_INPUT_DEFINE(CHOSEN_TOUCH_DEV, DEVICE_GET(LVGL_CHOSEN_TOUCH_POINTER_DEV_ID),
-		  LVGL_CHOSEN_TOUCH_POINTER_DEV_ID, pointer, CONFIG_LV_Z_POINTER_INPUT_MSGQ_COUNT,
-		  lvgl_pointer_process_event);
+		  LVGL_CHOSEN_TOUCH_POINTER_DEV_ID, pointer, struct lvgl_pointer_event,
+		  CONFIG_LV_Z_POINTER_INPUT_MSGQ_COUNT, lvgl_pointer_process_event);
 
 static const struct lvgl_pointer_input_config chosen_touch_pointer_config = {
 	.common_config.event_msgq =
