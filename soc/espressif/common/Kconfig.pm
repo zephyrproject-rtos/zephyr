@@ -51,7 +51,9 @@ config SOC_ESP32S3_PM_RESTORE_CACHE_TAGMEM_AFTER_LIGHT_SLEEP
 config SOC_FAMILY_ESPRESSIF_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP
 	bool "Power down digital peripherals in light sleep (EXPERIMENTAL)"
 	depends on SOC_FAMILY_ESPRESSIF_PM_SUPPORT_TOP_PD && SOC_FAMILY_ESPRESSIF_PAU_SUPPORTED
-	select SOC_FAMILY_ESPRESSIF_PM_POWER_DOWN_CPU_IN_LIGHT_SLEEP
+	depends on !(SOC_ESP32P4_REV_3_0 && SOC_FAMILY_ESPRESSIF_SPIRAM)
+	select SOC_FAMILY_ESPRESSIF_PM_POWER_DOWN_CPU_IN_LIGHT_SLEEP if !SOC_ESP32P4_REV_1_3
+	default y
 	help
 	  Allow the main digital (TOP) peripheral power domain to switch off
 	  in light sleep. The PAU and REGDMA hardware save and restore

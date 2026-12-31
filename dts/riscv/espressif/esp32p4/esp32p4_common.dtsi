@@ -735,7 +735,8 @@
 			clocks = <&clock ESP32_MODULE_MAX>;
 			interrupts = <LP_TIMER_REG0_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
 			interrupt-parent = <&intc>;
-			status = "disabled";
+			wakeup-source;
+			status = "okay";
 		};
 
 		touch: touch@50113000 {

@@ -270,5 +270,6 @@ tests:
       - esp32c3_devkitm
       - esp32c6_devkitc/esp32c6/hpcore
     extra_args:
-      - SNIPPET=espressif-pm
       - EXTRA_DTC_OVERLAY_FILE="boards/esp32_rtc_wdt.overlay"
+    extra_configs:
+      - CONFIG_PM=y

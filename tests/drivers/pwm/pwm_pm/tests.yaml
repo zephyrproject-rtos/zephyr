@@ -55,59 +55,21 @@ tests:
     extra_args:
       - platform:frdm_mcxe247:EXTRA_DTC_OVERLAY_FILE="boards/frdm_mcxe247_lptmr.overlay"
       - platform:frdm_mcxn947/mcxn947/cpu0:EXTRA_DTC_OVERLAY_FILE="boards/frdm_mcxn947_mcxn947_cpu0_lptmr.overlay"
-  drivers.pwm.pm.esp:
-    extra_dtc_overlay_files:
-      - boards/espressif.overlay
-    extra_args:
-      - SNIPPET=espressif-pm
-    platform_allow:
-      - esp32c5_devkitc/esp32c5/hpcore
-      - esp32c6_devkitc/esp32c6/hpcore
-      - esp32h2_devkitm
-    extra_configs:
-      - CONFIG_TEST_PWM_PM_LOW_POWER=y
-      - CONFIG_LOG=y
-      - CONFIG_SOC_LOG_LEVEL_DBG=y
-      - CONFIG_SOC_FAMILY_ESPRESSIF_PM_SLEEP_STATS=y
-  drivers.pwm.pm.esp.dual:
-    extra_dtc_overlay_files:
-      - boards/espressif_dual.overlay
-    extra_args:
-      - SNIPPET=espressif-pm
+  drivers.pwm.pm.low_power:
     platform_allow:
       - esp32_devkitc/esp32/procpu
-      - esp32s3_devkitc/esp32s3/procpu
-      - esp32p4x_function_ev_board/esp32p4/hpcore
-    extra_configs:
-      - CONFIG_TEST_PWM_PM_LOW_POWER=y
-      - CONFIG_LOG=y
-      - CONFIG_SOC_LOG_LEVEL_DBG=y
-      - CONFIG_SOC_FAMILY_ESPRESSIF_PM_SLEEP_STATS=y
-  drivers.pwm.pm.esp.periph_pd:
-    extra_dtc_overlay_files:
-      - boards/espressif.overlay
-    extra_args:
-      - SNIPPET=espressif-pm
-    platform_allow:
       - esp32c5_devkitc/esp32c5/hpcore
       - esp32c6_devkitc/esp32c6/hpcore
       - esp32h2_devkitm
-    extra_configs:
-      - CONFIG_TEST_PWM_PM_LOW_POWER=y
-      - CONFIG_LOG=y
-      - CONFIG_SOC_LOG_LEVEL_DBG=y
-      - CONFIG_SOC_FAMILY_ESPRESSIF_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP=y
-      - CONFIG_SOC_FAMILY_ESPRESSIF_PM_SLEEP_STATS=y
-  drivers.pwm.pm.esp.periph_pd.dual:
-    extra_dtc_overlay_files:
-      - boards/espressif_dual.overlay
-    extra_args:
-      - SNIPPET=espressif-pm
-    platform_allow:
       - esp32p4x_function_ev_board/esp32p4/hpcore
+      - esp32s3_devkitc/esp32s3/procpu
     extra_configs:
+      - CONFIG_PM=y
       - CONFIG_TEST_PWM_PM_LOW_POWER=y
-      - CONFIG_LOG=y
-      - CONFIG_SOC_LOG_LEVEL_DBG=y
-      - CONFIG_SOC_FAMILY_ESPRESSIF_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP=y
-      - CONFIG_SOC_FAMILY_ESPRESSIF_PM_SLEEP_STATS=y
+    extra_args:
+      - platform:esp32_devkitc/esp32/procpu:EXTRA_DTC_OVERLAY_FILE="boards/espressif_dual.overlay"
+      - platform:esp32c5_devkitc/esp32c5/hpcore:EXTRA_DTC_OVERLAY_FILE="boards/espressif.overlay"
+      - platform:esp32c6_devkitc/esp32c6/hpcore:EXTRA_DTC_OVERLAY_FILE="boards/espressif.overlay"
+      - platform:esp32h2_devkitm:EXTRA_DTC_OVERLAY_FILE="boards/espressif.overlay"
+      - platform:esp32p4x_function_ev_board/esp32p4/hpcore:EXTRA_DTC_OVERLAY_FILE="boards/espressif_dual.overlay"
+      - platform:esp32s3_devkitc/esp32s3/procpu:EXTRA_DTC_OVERLAY_FILE="boards/espressif_dual.overlay"

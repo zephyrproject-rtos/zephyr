@@ -111,7 +111,12 @@ static bool ESP32_PM_SLEEP_FN_ATTR rtc_wakeup_enable(enum pm_state state, bool e
 	 * Deep sleep: wakeup must be explicitly enabled by PM policy.
 	 */
 	if (state == PM_STATE_STANDBY) {
-		wakeup_allowed = pm_device_wakeup_is_capable(rtc_dev);
+		if (IS_ENABLED(CONFIG_PM_DEVICE)) {
+			wakeup_allowed = pm_device_wakeup_is_capable(rtc_dev);
+		} else {
+			wakeup_allowed = (DT_PROP_OR(DT_NODELABEL(rtc_timer),
+						     wakeup_source, 0) != 0);
+		}
 	} else {
 		wakeup_allowed = pm_device_wakeup_is_enabled(rtc_dev);
 	}

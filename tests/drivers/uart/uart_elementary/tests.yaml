@@ -62,10 +62,9 @@ tests:
       - sam_e54_xpro
     integration_platforms:
       - nrf54h20dk/nrf54h20/cpuapp
-  drivers.uart.uart_elementary.esp.pm:
+  drivers.uart.uart_elementary.pm:
     filter: CONFIG_SERIAL_SUPPORT_INTERRUPT
     extra_args:
-      - SNIPPET=espressif-pm
       - FILE_SUFFIX="pm"
     platform_allow:
       - esp32_devkitc/esp32/procpu
@@ -78,21 +77,6 @@ tests:
       - esp32s3_devkitc/esp32s3/procpu
     extra_configs:
       - CONFIG_PM=y
-      - CONFIG_PM_DEVICE=y
-  drivers.uart.uart_elementary.esp.pm.periph_pd:
-    filter: CONFIG_SERIAL_SUPPORT_INTERRUPT
-    extra_args:
-      - SNIPPET=espressif-pm
-      - FILE_SUFFIX="pm"
-    platform_allow:
-      - esp32c5_devkitc/esp32c5/hpcore
-      - esp32c6_devkitc/esp32c6/hpcore
-      - esp32h2_devkitm
-    extra_configs:
-      - CONFIG_PM=y
-      - CONFIG_PM_DEVICE=y
-      - CONFIG_SOC_FAMILY_ESPRESSIF_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP=y
-      - CONFIG_SOC_FAMILY_ESPRESSIF_SLEEP_POWER_DOWN_FLASH=y
   drivers.uart.uart_elementary.silabs.pm:
     filter: CONFIG_SERIAL_SUPPORT_INTERRUPT
     platform_allow:

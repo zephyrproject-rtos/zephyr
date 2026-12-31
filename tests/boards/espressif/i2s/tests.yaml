@@ -23,8 +23,8 @@ tests:
     harness: ztest
     harness_config:
       fixture: gpio_loopback
-    extra_args:
-      - SNIPPET=espressif-pm
+    extra_configs:
+      - CONFIG_PM=y
     platform_allow:
       - esp32_devkitc/esp32/procpu
       - esp32s2_devkitc
