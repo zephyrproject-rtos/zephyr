@@ -428,13 +428,30 @@ _xstack_call0_\@:
 	 * entry with the kernel ASID.  When the interrupted thread runs
 	 * again, both entries match, and the DTLB multi-hit is taken on
 	 * its stack, where the exception entry cannot save anything
-	 * either.  EXCINT_HANDLER does not touch that stack after
-	 * returning from here.
+	 * either.  For the same reason, write back that stack here, up
+	 * to the end stored by arch_cohere_stacks() in ZSR_FLUSH, as
+	 * DHWB refills the DTLB like a load.  EXCINT_HANDLER does not
+	 * touch that stack after returning from here.
 	 *
 	 * This keeps A0-A3 and clobbers A4-A15.
 	 */
 	SPILL_ALL_WINDOWS
-#endif
+
+#ifdef CONFIG_KERNEL_COHERENCE
+	movi a4, 0
+	xsr.ZSR_FLUSH a4
+	beqz a4, _xstack_noflush_\@
+
+	mov a5, a3
+
+_xstack_flushloop_\@:
+	dhwb a5, 0
+	addi a5, a5, XCHAL_DCACHE_LINESIZE
+	blt a5, a4, _xstack_flushloop_\@
+
+_xstack_noflush_\@:
+#endif /* CONFIG_KERNEL_COHERENCE */
+#endif /* CONFIG_XTENSA_MMU */
 
 	/* Need to switch page tables because the "next" handle
 	 * returned above is not the same handle as we started
@@ -653,12 +670,12 @@ _do_call_\@:
 	SPILL_ALL_WINDOWS
 #endif
 
-#if defined(CONFIG_KERNEL_COHERENCE) && defined(CONFIG_USERSPACE)
+#if defined(CONFIG_KERNEL_COHERENCE) && defined(CONFIG_USERSPACE) && \
+	!defined(CONFIG_XTENSA_MMU)
 
-	/* With userspace enabled, we need to swap page table via function calls
-	 * above after returning from syscall handler above in CROSS_STACK_CALL.
-	 * This means that the stack is being actively used, and so we need to
-	 * flush the cached data in stack.
+	/* With userspace enabled, arch_cohere_stacks() leaves the write-back
+	 * of the interrupted stack to us.  With the MMU, CROSS_STACK_CALL did
+	 * it before swapping page tables.
 	 */
 
 	movi a2, 0
@@ -677,7 +694,7 @@ _excint_flushloop_\@:
 	blt a3, a2, _excint_flushloop_\@
 
 _excint_noflush_\@:
-#endif /* CONFIG_KERNEL_COHERENCE && CONFIG_USERSPACE && !CONFIG_SCHED_CPU_MASK_PIN_ONLY */
+#endif /* CONFIG_KERNEL_COHERENCE && CONFIG_USERSPACE && !CONFIG_XTENSA_MMU */
 
 	/* Restore A1 stack pointer from "next" handle. */
 	mov a1, a6
