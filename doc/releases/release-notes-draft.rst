@@ -598,6 +598,8 @@ Other notable changes
   * ARM Cortex-A/R: with :kconfig:option:`CONFIG_USE_SWITCH`, ISRs run in SYS mode and nested
     interrupts use the interrupt stack, which fixes return address corruption by a nested IRQ
     (:github:`122601`).
+  * ARM Cortex-A: AArch32 now supports SMCCC ``SMC`` and ``HVC`` calls, so the PSCI driver
+    (:kconfig:option:`CONFIG_PM_CPU_OPS_PSCI`) can be used on these cores.
 
 * Boards
 
