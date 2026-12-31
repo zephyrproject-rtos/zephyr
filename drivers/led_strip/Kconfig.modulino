@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 config MODULINO_PIXELS
-	bool "Arduino Modulino Pixels"
+	bool "Arduino Modulino Pixels LED strip driver"
 	default y
 	depends on DT_HAS_ARDUINO_MODULINO_PIXELS_ENABLED
 	select I2C
