@@ -5905,8 +5905,9 @@ static void parse_read_by_uuid(struct bt_conn *conn,
 		handle = sys_le16_to_cpu(data->handle);
 
 		/* Handle 0 is invalid */
-		if (!handle) {
-			LOG_ERR("Invalid handle");
+		if (handle == 0U) {
+			LOG_WRN("Bad peer: ATT read-by-uuid rsp: invalid handle");
+			params->func(conn, BT_ATT_ERR_INVALID_PDU, params, NULL, 0);
 			return;
 		}
 
