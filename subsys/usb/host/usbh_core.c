@@ -13,6 +13,7 @@
 
 #include "usbh_class.h"
 #include "usbh_device.h"
+#include "usbh_host.h"
 #include "usbh_internal.h"
 
 #include <zephyr/logging/log.h>
@@ -71,15 +72,12 @@ static void dev_connected_handler(struct usbh_context *const ctx,
 	usbh_device_connect(ctx, udev);
 }
 
-static void dev_removed_handler(struct usbh_context *const ctx)
+void usbh_disconnect_root(struct usbh_context *const ctx)
 {
-	struct usb_device *udev = NULL;
+	struct usb_device *udev = usbh_device_get_root(ctx);
 
-	udev = usbh_device_get_root(ctx);
 	if (udev != NULL) {
 		usbh_device_disconnect(ctx, udev);
-	} else {
-		LOG_DBG("Spurious device removed event");
 	}
 }
 
@@ -110,7 +108,7 @@ static ALWAYS_INLINE int usbh_event_handler(struct usbh_context *const ctx,
 		dev_connected_handler(ctx, event);
 		break;
 	case UHC_EVT_DEV_REMOVED:
-		dev_removed_handler(ctx);
+		usbh_disconnect_root(ctx);
 		break;
 	case UHC_EVT_RESETED:
 		LOG_DBG("Bus reset");
@@ -147,7 +145,11 @@ static void usbh_bus_thread(void *p1, void *p2, void *p3)
 		k_msgq_get(&usbh_bus_msgq, &event, K_FOREVER);
 
 		uhs_ctx = (void *)uhc_get_event_ctx(event.dev);
-		usbh_event_handler(uhs_ctx, &event);
+		usbh_host_lock(uhs_ctx);
+		if (uhc_is_enabled(uhs_ctx->dev)) {
+			usbh_event_handler(uhs_ctx, &event);
+		}
+		usbh_host_unlock(uhs_ctx);
 	}
 }
 

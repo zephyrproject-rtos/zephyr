@@ -70,15 +70,19 @@ int usbh_disable(struct usbh_context *uhs_ctx)
 {
 	int ret;
 
+	usbh_host_lock(uhs_ctx);
+
 	if (!uhc_is_enabled(uhs_ctx->dev)) {
 		LOG_WRN("USB host controller is already disabled");
+		usbh_host_unlock(uhs_ctx);
 		return 0;
 	}
 
-	usbh_host_lock(uhs_ctx);
+	/* Class drivers may need the controller to dequeue transfers. */
+	usbh_disconnect_root(uhs_ctx);
 
 	ret = uhc_disable(uhs_ctx->dev);
-	if (ret) {
+	if (ret != 0) {
 		LOG_ERR("Failed to disable USB controller");
 	}
 
