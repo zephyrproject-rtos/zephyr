@@ -14,6 +14,7 @@ LOG_MODULE_REGISTER(net_test, CONFIG_NET_SOCKETS_LOG_LEVEL);
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/socket.h>
 #include <zephyr/net/tls_credentials.h>
+#include <zephyr/sys/fdtable.h>
 
 /* The BIO callbacks of a socket are needed to build a datagram that carries
  * two DTLS records.
@@ -3184,6 +3185,66 @@ ZTEST(net_socket_tls, test_poll_tls_pollin)
 	ret = zsock_recv(new_sock, rx_buf, sizeof(rx_buf), ZSOCK_MSG_DONTWAIT);
 	zassert_equal(ret, sizeof(TEST_STR_SMALL) - 1, "zsock_recv() failed");
 	zassert_mem_equal(rx_buf, TEST_STR_SMALL, ret, "Invalid data received");
+
+	test_sockets_close();
+
+	k_sleep(TCP_TEARDOWN_TIMEOUT);
+}
+
+static int poll_gap_prepare(void *obj, struct zvfs_pollfd *pfd, struct k_poll_event **pev,
+			    struct k_poll_event *pev_end)
+{
+	ARG_UNUSED(obj);
+	ARG_UNUSED(pfd);
+	ARG_UNUSED(pev);
+	ARG_UNUSED(pev_end);
+
+	test_close(c_sock);
+	c_sock = -1;
+	k_msleep(50);
+
+	return 0;
+}
+
+static int poll_gap_update(void *obj, struct zvfs_pollfd *pfd, struct k_poll_event **pev)
+{
+	ARG_UNUSED(obj);
+	ARG_UNUSED(pfd);
+	ARG_UNUSED(pev);
+
+	return 0;
+}
+
+static const struct fd_op_vtable poll_gap_vtable = {
+	.poll_prepare = poll_gap_prepare,
+	.poll_update = poll_gap_update,
+};
+
+ZTEST(net_socket_tls, test_poll_tls_eof_before_wait)
+{
+	struct zsock_pollfd fds[2] = {{.events = ZSOCK_POLLIN}, {.events = ZSOCK_POLLIN}};
+	int64_t start;
+	int took;
+	int obj;
+	int ret;
+
+	test_prepare_tls_connection(NET_AF_INET6);
+
+	mbedtls_ssl_set_bio(ztls_get_mbedtls_ssl_context(c_sock), NULL, NULL, NULL, NULL);
+
+	fds[0].fd = new_sock;
+	fds[1].fd = zvfs_alloc_fd(&obj, &poll_gap_vtable);
+	zassert_true(fds[1].fd >= 0, "no descriptor (%d)", errno);
+
+	start = k_uptime_get();
+	ret = zsock_poll(fds, ARRAY_SIZE(fds), 1000);
+	took = (int)(k_uptime_get() - start);
+	zvfs_free_fd(fds[1].fd);
+
+	zassert_true(took < 500, "poll() slept past the EOF (%d ms)", took);
+	zassert_equal(ret, 1, "poll() returned %d", ret);
+	zassert_equal(fds[0].revents, ZSOCK_POLLIN | ZSOCK_POLLHUP, "wrong revents 0x%x",
+		      fds[0].revents);
 
 	test_sockets_close();
 

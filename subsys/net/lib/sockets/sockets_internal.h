@@ -95,7 +95,11 @@ static inline bool sock_is_eof(struct net_context *ctx)
 	return sock_get_flag(ctx, SOCK_EOF) != 0U;
 }
 
-#define sock_set_eof(ctx) sock_set_flag(ctx, SOCK_EOF, SOCK_EOF)
+static inline void sock_set_eof(struct net_context *ctx)
+{
+	sock_set_flag(ctx, SOCK_EOF, SOCK_EOF);
+	k_fifo_cancel_poll(&ctx->recv_q);
+}
 
 static inline bool sock_is_nonblock(struct net_context *ctx)
 {
