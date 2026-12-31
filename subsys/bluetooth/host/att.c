@@ -3959,6 +3959,51 @@ static uint8_t att_notify(struct bt_att_chan *chan, struct net_buf *buf)
 	return 0;
 }
 
+#if defined(CONFIG_BT_TESTING)
+/* Bearer of the confirmation that a test holds back, see
+ * bt_testing_att_hold_confirm(). Accessed on the BT workqueue only.
+ */
+static struct bt_att_chan *held_confirm_chan;
+
+__weak bool bt_testing_att_hold_confirm(struct bt_conn *conn, uint16_t handle)
+{
+	ARG_UNUSED(conn);
+	ARG_UNUSED(handle);
+
+	return false;
+}
+
+static void held_confirm_send(struct k_work *work)
+{
+	struct bt_att_chan *chan = held_confirm_chan;
+	struct net_buf *buf;
+
+	ARG_UNUSED(work);
+
+	/* Cleared if the bearer was detached meanwhile */
+	if (chan == NULL) {
+		return;
+	}
+
+	held_confirm_chan = NULL;
+
+	buf = bt_att_chan_create_pdu(chan, BT_ATT_OP_CONFIRM, 0);
+	if (!buf) {
+		LOG_ERR("Unable to create confirm PDU");
+		return;
+	}
+
+	bt_att_chan_send_rsp(chan, buf);
+}
+
+static K_WORK_DEFINE(held_confirm_work, held_confirm_send);
+
+int bt_testing_att_send_held_confirm(void)
+{
+	return bt_work_submit(&held_confirm_work) < 0 ? -EIO : 0;
+}
+#endif /* CONFIG_BT_TESTING */
+
 static uint8_t att_indicate(struct bt_att_chan *chan, struct net_buf *buf)
 {
 	uint16_t handle;
@@ -3968,6 +4013,13 @@ static uint8_t att_indicate(struct bt_att_chan *chan, struct net_buf *buf)
 	LOG_DBG("chan %p handle 0x%04x", chan, handle);
 
 	bt_gatt_notification(chan->att->conn, handle, buf->data, buf->len);
+
+#if defined(CONFIG_BT_TESTING)
+	if (held_confirm_chan == NULL && bt_testing_att_hold_confirm(chan->att->conn, handle)) {
+		held_confirm_chan = chan;
+		return 0;
+	}
+#endif /* CONFIG_BT_TESTING */
 
 	buf = bt_att_chan_create_pdu(chan, BT_ATT_OP_CONFIRM, 0);
 	if (!buf) {
@@ -4692,6 +4744,12 @@ static void att_chan_detach(struct bt_att_chan *chan)
 	/* A deferred response cannot be sent on this bearer any more */
 	att_defer_drop(chan);
 #endif /* CONFIG_BT_GATT_DEFERRED_RSP */
+
+#if defined(CONFIG_BT_TESTING) && defined(CONFIG_BT_GATT_CLIENT)
+	if (held_confirm_chan == chan) {
+		held_confirm_chan = NULL;
+	}
+#endif /* CONFIG_BT_TESTING && CONFIG_BT_GATT_CLIENT */
 
 	bt_dev_lock();
 	chan->att = NULL;

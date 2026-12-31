@@ -22,7 +22,6 @@
 #include "babblekit/flags.h"
 #include "babblekit/sync.h"
 #include "babblekit/testcase.h"
-#include "host/att_internal.h"
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(test_sc_keep, LOG_LEVEL_INF);
@@ -30,7 +29,6 @@ LOG_MODULE_REGISTER(test_sc_keep, LOG_LEVEL_INF);
 #include "bs_bt_utils.h"
 #include "sc_common.h"
 
-DEFINE_FLAG_STATIC(flag_read);
 DEFINE_FLAG_STATIC(flag_written);
 
 /* The server drops the link this long after the database change. The Service
@@ -43,42 +41,6 @@ DEFINE_FLAG_STATIC(flag_written);
 #define SC_WORK_DELAY K_MSEC(100)
 
 static uint16_t ccc_handle;
-static uint8_t read_err;
-
-/* ATT requests the server holds, so that no other test is limited by them */
-static struct bt_att_req *held[CONFIG_BT_ATT_TX_COUNT];
-
-/* Take the ATT requests, leaving this many free */
-static void hold_requests(size_t left)
-{
-	size_t n = 0U;
-
-	while (n < ARRAY_SIZE(held)) {
-		held[n] = bt_att_req_alloc(K_NO_WAIT);
-		if (held[n] == NULL) {
-			break;
-		}
-
-		n++;
-	}
-
-	TEST_ASSERT(n == ARRAY_SIZE(held), "Only %zu ATT requests free", n);
-
-	for (size_t i = 0U; i < left; i++) {
-		bt_att_req_free(held[--n]);
-		held[n] = NULL;
-	}
-}
-
-static void release_requests(void)
-{
-	for (size_t i = 0U; i < ARRAY_SIZE(held); i++) {
-		if (held[i] != NULL) {
-			bt_att_req_free(held[i]);
-			held[i] = NULL;
-		}
-	}
-}
 
 /* Server */
 
@@ -115,10 +77,10 @@ void server_keep_no_request(void)
 	k_sleep(K_SECONDS(1));
 
 	/* Take all ATT requests, so the indication cannot be sent */
-	hold_requests(0U);
+	sc_hold_requests(0U);
 	sc_register_service();
 	k_sleep(SC_WORK_DELAY);
-	release_requests();
+	sc_release_requests();
 
 	sc_wait_disconnected();
 	sc_advertise();
@@ -163,10 +125,10 @@ void server_keep_no_request_unbonded(void)
 	sc_wait_subscribed();
 
 	/* Take all ATT requests, so the indication cannot be sent */
-	hold_requests(0U);
+	sc_hold_requests(0U);
 	sc_register_service();
 	k_sleep(SC_WORK_DELAY);
-	release_requests();
+	sc_release_requests();
 	bk_sync_send();
 
 	/* The client pairs, gets the range and confirms it */
@@ -178,38 +140,13 @@ void server_keep_no_request_unbonded(void)
 	TEST_PASS_AND_EXIT("Server done");
 }
 
-static uint8_t read_cb(struct bt_conn *conn, uint8_t err, struct bt_gatt_read_params *params,
-		       const void *data, uint16_t length)
-{
-	read_err = err;
-	SET_FLAG(flag_read);
-
-	return BT_GATT_ITER_STOP;
-}
-
 /* Read from the client. With one ATT request left, this waits until the client
  * has confirmed the restored indication.
  */
 static void read_client(void)
 {
-	static struct bt_gatt_read_params params;
-	const struct bt_gatt_attr *attr;
-	int err;
-
-	/* Both devices run the same image, so the handle is the same */
-	attr = bt_gatt_find_by_uuid(NULL, 0, BT_UUID_GAP_DEVICE_NAME);
-	TEST_ASSERT(attr != NULL, "No Device Name characteristic");
-
-	params.func = read_cb;
-	params.handle_count = 1;
-	params.single.handle = bt_gatt_attr_get_handle(attr);
-	params.single.offset = 0;
-
-	UNSET_FLAG(flag_read);
-	err = bt_gatt_read(get_g_conn(), &params);
-	TEST_ASSERT(err == 0, "bt_gatt_read failed (%d)", err);
-	WAIT_FOR_FLAG(flag_read);
-	TEST_ASSERT(read_err == 0, "Read returned 0x%02x", read_err);
+	sc_read_name(get_g_conn());
+	sc_expect_read(BT_ATT_ERR_SUCCESS);
 }
 
 void server_keep_restore(void)
@@ -226,7 +163,7 @@ void server_keep_restore(void)
 	 * ATT request left. The client holds its confirmation until told
 	 * otherwise.
 	 */
-	hold_requests(1U);
+	sc_hold_requests(1U);
 	sc_advertise();
 	bk_sync_wait();
 
@@ -238,7 +175,7 @@ void server_keep_restore(void)
 
 	bk_sync_send();
 	read_client();
-	release_requests();
+	sc_release_requests();
 	sc_disconnect();
 
 	sc_advertise();

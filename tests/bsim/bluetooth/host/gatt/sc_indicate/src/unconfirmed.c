@@ -23,9 +23,6 @@
 #include "bs_bt_utils.h"
 #include "sc_common.h"
 
-DEFINE_FLAG_STATIC(flag_read);
-DEFINE_FLAG_STATIC(flag_written);
-
 /* The server drops the link this long after a database change or a
  * reconnection. The Service Changed indication is queued 10 ms after a change,
  * or at once on reconnection, so it goes out no later than the request to
@@ -35,45 +32,12 @@ DEFINE_FLAG_STATIC(flag_written);
 #define DROP_DELAY K_MSEC(11)
 
 static bool read_on_connect;
-static uint16_t name_handle;
-static uint8_t read_err;
-
-static uint8_t read_cb(struct bt_conn *conn, uint8_t err, struct bt_gatt_read_params *params,
-		       const void *data, uint16_t length)
-{
-	read_err = err;
-	SET_FLAG(flag_read);
-
-	return BT_GATT_ITER_STOP;
-}
-
-static void read_name(struct bt_conn *conn)
-{
-	static struct bt_gatt_read_params params;
-	int err;
-
-	params.func = read_cb;
-	params.handle_count = 1;
-	params.single.handle = name_handle;
-	params.single.offset = 0;
-
-	UNSET_FLAG(flag_read);
-	err = bt_gatt_read(conn, &params);
-	TEST_ASSERT(err == 0, "bt_gatt_read failed (%d)", err);
-}
-
-static void expect_read(uint8_t expected)
-{
-	WAIT_FOR_FLAG(flag_read);
-	TEST_ASSERT(read_err == expected, "Read returned 0x%02x, expected 0x%02x", read_err,
-		    expected);
-}
 
 static void connected(struct bt_conn *conn, uint8_t err)
 {
 	if (err == 0 && read_on_connect) {
 		/* Queued before any indication on this link can be confirmed */
-		read_name(conn);
+		sc_read_name(conn);
 	}
 }
 
@@ -125,31 +89,6 @@ void server_unconfirmed_restore(void)
 	TEST_PASS_AND_EXIT("Server done");
 }
 
-static void written(struct bt_conn *conn, uint8_t err, struct bt_gatt_write_params *params)
-{
-	TEST_ASSERT(err == 0, "Write failed (err 0x%02x)", err);
-
-	SET_FLAG(flag_written);
-}
-
-static void enable_robust_caching(void)
-{
-	static const uint8_t value = BIT(0);
-	static struct bt_gatt_write_params params;
-	int err;
-
-	params.handle = sc_discover(BT_UUID_GATT_CLIENT_FEATURES);
-	params.offset = 0;
-	params.data = &value;
-	params.length = sizeof(value);
-	params.func = written;
-
-	UNSET_FLAG(flag_written);
-	err = bt_gatt_write(get_g_conn(), &params);
-	TEST_ASSERT(err == 0, "bt_gatt_write failed (%d)", err);
-	WAIT_FOR_FLAG(flag_written);
-}
-
 static void client_setup(void)
 {
 	static struct bt_conn_cb conn_cb = {
@@ -163,9 +102,8 @@ static void client_setup(void)
 	TEST_ASSERT(err == 0, "bt_conn_cb_register failed (%d)", err);
 
 	sc_connect();
-	enable_robust_caching();
+	sc_enable_robust_caching();
 	(void)sc_subscribe();
-	name_handle = sc_discover(BT_UUID_GAP_DEVICE_NAME);
 	sc_bond();
 }
 
@@ -178,12 +116,12 @@ void client_unconfirmed_indicate(void)
 	/* The range was kept, and is indicated when the client connects */
 	read_on_connect = true;
 	sc_connect();
-	expect_read(BT_ATT_ERR_DB_OUT_OF_SYNC);
+	sc_expect_read(BT_ATT_ERR_DB_OUT_OF_SYNC);
 	read_on_connect = false;
 	sc_wait_count(2);
 
-	read_name(get_g_conn());
-	expect_read(BT_ATT_ERR_SUCCESS);
+	sc_read_name(get_g_conn());
+	sc_expect_read(BT_ATT_ERR_SUCCESS);
 
 	TEST_PASS("Client done");
 	disconnect();
@@ -201,12 +139,12 @@ void client_unconfirmed_restore(void)
 
 	read_on_connect = true;
 	sc_connect();
-	expect_read(BT_ATT_ERR_DB_OUT_OF_SYNC);
+	sc_expect_read(BT_ATT_ERR_DB_OUT_OF_SYNC);
 	read_on_connect = false;
 	sc_wait_count(2);
 
-	read_name(get_g_conn());
-	expect_read(BT_ATT_ERR_SUCCESS);
+	sc_read_name(get_g_conn());
+	sc_expect_read(BT_ATT_ERR_SUCCESS);
 
 	TEST_PASS("Client done");
 	disconnect();

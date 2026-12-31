@@ -33,6 +33,31 @@ extern void server_disabled_preset_id(void);
 extern void server_disabled_change_before(void);
 extern void client_disabled(void);
 
+extern void server_aware_live(void);
+extern void client_aware_live(void);
+extern void server_aware_fail(void);
+extern void client_aware_fail(void);
+extern void server_aware_restore(void);
+extern void client_aware_restore(void);
+extern void server_aware_two(void);
+extern void client_aware_two_hold(void);
+extern void client_aware_two_fast(void);
+extern void server_aware_stale(void);
+extern void client_aware_stale_1(void);
+extern void client_aware_stale_2(void);
+extern void server_aware_boot_1(void);
+extern void client_aware_boot_1(void);
+extern void server_aware_boot_mismatch(void);
+extern void client_aware_boot_mismatch(void);
+extern void server_aware_boot_match(void);
+extern void client_aware_boot_match(void);
+extern void server_aware_boot_fast(void);
+extern void client_aware_boot_fast(void);
+extern void server_aware_boot_fast_early(void);
+extern void client_aware_boot_fast_early(void);
+extern void server_aware_eatt(void);
+extern void client_aware_eatt(void);
+
 static const struct bst_test_instance test_to_add[] = {
 	{
 		.test_id = "central",
@@ -173,6 +198,130 @@ static const struct bst_test_instance test_to_add[] = {
 		.test_descr = "Get the change once the server is enabled again.",
 		.test_main_f = client_disabled,
 	},
+	{
+		.test_id = "server_aware_live",
+		.test_descr = "Change the database again before the first change is confirmed.",
+		.test_main_f = server_aware_live,
+	},
+	{
+		.test_id = "client_aware_live",
+		.test_descr = "Hold the confirmation of the first change.",
+		.test_main_f = client_aware_live,
+	},
+	{
+		.test_id = "server_aware_fail",
+		.test_descr = "Fail to indicate a change, then indicate a later one.",
+		.test_main_f = server_aware_fail,
+	},
+	{
+		.test_id = "client_aware_fail",
+		.test_descr = "Confirm the indication of the later change.",
+		.test_main_f = client_aware_fail,
+	},
+	{
+		.test_id = "server_aware_restore",
+		.test_descr = "Fail to indicate a change while the restored indication waits.",
+		.test_main_f = server_aware_restore,
+	},
+	{
+		.test_id = "client_aware_restore",
+		.test_descr = "Hold the confirmation of the restored range.",
+		.test_main_f = client_aware_restore,
+	},
+	{
+		.test_id = "server_aware_two",
+		.test_descr = "Change the database while one of two clients holds a confirmation.",
+		.test_main_f = server_aware_two,
+	},
+	{
+		.test_id = "client_aware_two_hold",
+		.test_descr = "Confirm the first change after the second is queued.",
+		.test_main_f = client_aware_two_hold,
+	},
+	{
+		.test_id = "client_aware_two_fast",
+		.test_descr = "Confirm each indication at once, without bonding.",
+		.test_main_f = client_aware_two_fast,
+	},
+	{
+		.test_id = "server_aware_stale",
+		.test_descr = "Change the database while the previous change waits for a client.",
+		.test_main_f = server_aware_stale,
+	},
+	{
+		.test_id = "client_aware_stale_1",
+		.test_descr = "Confirm the first change late.",
+		.test_main_f = client_aware_stale_1,
+	},
+	{
+		.test_id = "client_aware_stale_2",
+		.test_descr = "Confirm the first change at once, hold the second.",
+		.test_main_f = client_aware_stale_2,
+	},
+	{
+		.test_id = "server_aware_boot_1",
+		.test_descr = "First boot: bond a robust caching client, then change the database.",
+		.test_main_f = server_aware_boot_1,
+	},
+	{
+		.test_id = "client_aware_boot_1",
+		.test_descr = "First boot: bond with robust caching.",
+		.test_main_f = client_aware_boot_1,
+	},
+	{
+		.test_id = "server_aware_boot_mismatch",
+		.test_descr = "Second boot with another database: indicate the full range.",
+		.test_main_f = server_aware_boot_mismatch,
+	},
+	{
+		.test_id = "client_aware_boot_mismatch",
+		.test_descr = "Hold the confirmation of the full range.",
+		.test_main_f = client_aware_boot_mismatch,
+	},
+	{
+		.test_id = "server_aware_boot_match",
+		.test_descr = "Second boot with the same database: indicate the saved range.",
+		.test_main_f = server_aware_boot_match,
+	},
+	{
+		.test_id = "client_aware_boot_match",
+		.test_descr = "Hold the confirmation of the saved range.",
+		.test_main_f = client_aware_boot_match,
+	},
+	{
+		.test_id = "server_aware_boot_fast",
+		.test_descr = "Second boot, another database: connect before the full "
+			      "range is sent.",
+		.test_main_f = server_aware_boot_fast,
+	},
+	{
+		.test_id = "client_aware_boot_fast",
+		.test_descr = "Confirm the saved range, then the full range queued behind it.",
+		.test_main_f = client_aware_boot_fast,
+	},
+	{
+		.test_id = "server_aware_boot_fast_early",
+		.test_descr = "As server_aware_boot_fast, the client confirms A before "
+			      "the full range is sent.",
+		.test_main_f = server_aware_boot_fast_early,
+	},
+	{
+		.test_id = "client_aware_boot_fast_early",
+		.test_descr = "Client of server_aware_boot_fast_early.",
+		.test_main_f = client_aware_boot_fast_early,
+	},
+#if defined(CONFIG_BT_EATT)
+	{
+		.test_id = "server_aware_eatt",
+		.test_descr = "Lose an indication with its EATT bearer.",
+		.test_main_f = server_aware_eatt,
+	},
+	{
+		.test_id = "client_aware_eatt",
+		.test_descr = "Close the EATT bearer of a held indication.",
+		.test_main_f = client_aware_eatt,
+	},
+#endif /* CONFIG_BT_EATT */
 	BSTEST_END_MARKER,
 };
 

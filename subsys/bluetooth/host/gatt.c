@@ -2034,6 +2034,23 @@ static void sc_indicate_rsp(struct bt_conn *conn, int att_err, const void *pdu, 
 static int gatt_indicate_common(struct bt_conn *conn, struct bt_gatt_indicate_params *params,
 				bool sc_own, struct notify_data *data_out);
 
+#if defined(CONFIG_BT_TESTING)
+__weak void bt_testing_gatt_sc_dispatch(uint8_t accepted)
+{
+	ARG_UNUSED(accepted);
+}
+
+__weak bool bt_testing_gatt_sc_hold(void)
+{
+	return false;
+}
+
+void bt_testing_gatt_sc_release(void)
+{
+	(void)bt_work_reschedule(&gatt_sc.work, K_NO_WAIT);
+}
+#endif /* CONFIG_BT_TESTING */
+
 static void sc_process(struct k_work *work)
 {
 	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
@@ -2045,6 +2062,12 @@ static void sc_process(struct k_work *work)
 	uint16_t end;
 	bool keep;
 	int err;
+
+#if defined(CONFIG_BT_TESTING)
+	if (bt_testing_gatt_sc_hold()) {
+		return;
+	}
+#endif /* CONFIG_BT_TESTING */
 
 	/* A database change takes its generation and sets its range under the
 	 * host lock: take the range and its generation together
@@ -2116,6 +2139,10 @@ static void sc_process(struct k_work *work)
 		sc_covered_gen = sc_dispatch_gen;
 	}
 #endif /* CONFIG_BT_GATT_CACHING */
+
+#if defined(CONFIG_BT_TESTING)
+	bt_testing_gatt_sc_dispatch(data.sc_accepted);
+#endif /* CONFIG_BT_TESTING */
 
 	bt_dev_lock();
 

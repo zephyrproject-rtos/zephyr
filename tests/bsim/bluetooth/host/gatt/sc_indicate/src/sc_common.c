@@ -17,6 +17,7 @@
 
 #include "babblekit/flags.h"
 #include "babblekit/testcase.h"
+#include "host/att_internal.h"
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(test_sc_common, LOG_LEVEL_INF);
@@ -25,6 +26,7 @@ LOG_MODULE_REGISTER(test_sc_common, LOG_LEVEL_INF);
 #include "sc_common.h"
 
 DEFINE_FLAG_STATIC(flag_done);
+DEFINE_FLAG_STATIC(flag_read);
 
 #define SC_MAX 4
 
@@ -33,6 +35,10 @@ void (*sc_indicated_hook)(void);
 static atomic_t sc_count;
 static uint16_t sc_ranges[SC_MAX][2];
 static uint16_t found_handle;
+static uint8_t read_err;
+
+/* ATT requests the server holds, so that no other test is limited by them */
+static struct bt_att_req *held[CONFIG_BT_ATT_TX_COUNT];
 
 static struct bt_gatt_attr new_attrs[] = {
 	BT_GATT_PRIMARY_SERVICE(BT_UUID_DECLARE_16(0xfff0)),
@@ -58,7 +64,7 @@ void sc_setup(void)
 	TEST_ASSERT(err == 0, "settings_load failed (%d)", err);
 }
 
-void sc_advertise(void)
+void sc_start_advertising(void)
 {
 	static struct bt_le_ext_adv *adv;
 
@@ -67,6 +73,11 @@ void sc_advertise(void)
 	}
 
 	start_adv(adv);
+}
+
+void sc_advertise(void)
+{
+	sc_start_advertising();
 	wait_connected();
 }
 
@@ -150,6 +161,97 @@ uint16_t sc_discover(const struct bt_uuid *uuid)
 	return found_handle;
 }
 
+static void written(struct bt_conn *conn, uint8_t err, struct bt_gatt_write_params *params)
+{
+	TEST_ASSERT(err == 0, "Write failed (err 0x%02x)", err);
+
+	SET_FLAG(flag_done);
+}
+
+void sc_enable_robust_caching(void)
+{
+	static const uint8_t value = BIT(0);
+	static struct bt_gatt_write_params params;
+	int err;
+
+	params.handle = sc_discover(BT_UUID_GATT_CLIENT_FEATURES);
+	params.offset = 0;
+	params.data = &value;
+	params.length = sizeof(value);
+	params.func = written;
+
+	UNSET_FLAG(flag_done);
+	err = bt_gatt_write(get_g_conn(), &params);
+	TEST_ASSERT(err == 0, "bt_gatt_write failed (%d)", err);
+	WAIT_FOR_FLAG(flag_done);
+}
+
+static uint8_t read_cb(struct bt_conn *conn, uint8_t err, struct bt_gatt_read_params *params,
+		       const void *data, uint16_t length)
+{
+	read_err = err;
+	SET_FLAG(flag_read);
+
+	return BT_GATT_ITER_STOP;
+}
+
+void sc_read_name(struct bt_conn *conn)
+{
+	static struct bt_gatt_read_params params;
+	const struct bt_gatt_attr *attr;
+	int err;
+
+	attr = bt_gatt_find_by_uuid(NULL, 0, BT_UUID_GAP_DEVICE_NAME);
+	TEST_ASSERT(attr != NULL, "No Device Name characteristic");
+
+	params.func = read_cb;
+	params.handle_count = 1;
+	params.single.handle = bt_gatt_attr_get_handle(attr);
+	params.single.offset = 0;
+
+	UNSET_FLAG(flag_read);
+	err = bt_gatt_read(conn, &params);
+	TEST_ASSERT(err == 0, "bt_gatt_read failed (%d)", err);
+}
+
+void sc_expect_read(uint8_t expected)
+{
+	WAIT_FOR_FLAG(flag_read);
+	TEST_ASSERT(read_err == expected, "Read returned 0x%02x, expected 0x%02x", read_err,
+		    expected);
+}
+
+void sc_hold_requests(size_t left)
+{
+	size_t n = 0U;
+
+	while (n < ARRAY_SIZE(held)) {
+		held[n] = bt_att_req_alloc(K_NO_WAIT);
+		if (held[n] == NULL) {
+			break;
+		}
+
+		n++;
+	}
+
+	TEST_ASSERT(n == ARRAY_SIZE(held), "Only %zu ATT requests free", n);
+
+	for (size_t i = 0U; i < left; i++) {
+		bt_att_req_free(held[--n]);
+		held[n] = NULL;
+	}
+}
+
+void sc_release_requests(void)
+{
+	for (size_t i = 0U; i < ARRAY_SIZE(held); i++) {
+		if (held[i] != NULL) {
+			bt_att_req_free(held[i]);
+			held[i] = NULL;
+		}
+	}
+}
+
 static uint8_t sc_indicated(struct bt_conn *conn, struct bt_gatt_subscribe_params *params,
 			    const void *data, uint16_t length)
 {
@@ -182,27 +284,62 @@ static void subscribed(struct bt_conn *conn, uint8_t err, struct bt_gatt_subscri
 	SET_FLAG(flag_done);
 }
 
+static struct bt_gatt_subscribe_params sub_params;
+
 uint16_t sc_subscribe(void)
 {
 	static struct bt_gatt_discover_params disc_params;
-	static struct bt_gatt_subscribe_params params;
+	struct bt_gatt_subscribe_params *params = &sub_params;
 	int err;
 
-	params.value_handle = sc_discover(BT_UUID_GATT_SC);
-	params.ccc_handle = 0U;
-	params.end_handle = BT_ATT_LAST_ATTRIBUTE_HANDLE;
-	params.disc_params = &disc_params;
-	params.value = BT_GATT_CCC_INDICATE;
-	params.notify = sc_indicated;
-	params.subscribe = subscribed;
+	params->value_handle = sc_discover(BT_UUID_GATT_SC);
+	params->ccc_handle = 0U;
+	params->end_handle = BT_ATT_LAST_ATTRIBUTE_HANDLE;
+	params->disc_params = &disc_params;
+	params->value = BT_GATT_CCC_INDICATE;
+	params->notify = sc_indicated;
+	params->subscribe = subscribed;
 
 	UNSET_FLAG(flag_done);
-	err = bt_gatt_subscribe(get_g_conn(), &params);
+	err = bt_gatt_subscribe(get_g_conn(), params);
 	TEST_ASSERT(err == 0, "bt_gatt_subscribe failed (%d)", err);
 	WAIT_FOR_FLAG(flag_done);
-	TEST_ASSERT(params.ccc_handle != 0U, "No CCC handle");
+	TEST_ASSERT(params->ccc_handle != 0U, "No CCC handle");
 
-	return params.ccc_handle;
+	return params->ccc_handle;
+}
+
+static void bond_addr_cb(const struct bt_bond_info *info, void *user_data)
+{
+	bt_addr_le_copy(user_data, &info->addr);
+}
+
+void sc_bonded_peer(bt_addr_le_t *peer)
+{
+	*peer = *BT_ADDR_LE_ANY;
+	bt_foreach_bond(BT_ID_DEFAULT, bond_addr_cb, peer);
+	TEST_ASSERT(!bt_addr_le_eq(peer, BT_ADDR_LE_ANY), "No bond restored");
+}
+
+void sc_resubscribe(void)
+{
+	const struct bt_gatt_attr *sc_attr;
+	bt_addr_le_t peer;
+	int err;
+
+	sc_bonded_peer(&peer);
+
+	/* Both devices run the same image, so the handles are the same */
+	sc_attr = bt_gatt_find_by_uuid(NULL, 0, BT_UUID_GATT_SC);
+	TEST_ASSERT(sc_attr != NULL, "No Service Changed characteristic");
+
+	sub_params.value_handle = bt_gatt_attr_get_handle(sc_attr);
+	sub_params.ccc_handle = sub_params.value_handle + 1U;
+	sub_params.value = BT_GATT_CCC_INDICATE;
+	sub_params.notify = sc_indicated;
+
+	err = bt_gatt_resubscribe(BT_ID_DEFAULT, &peer, &sub_params);
+	TEST_ASSERT(err == 0, "bt_gatt_resubscribe failed (%d)", err);
 }
 
 void sc_bond(void)
@@ -229,8 +366,14 @@ void sc_expect(atomic_val_t count, uint16_t start, uint16_t end)
 		    atomic_get(&sc_count), count);
 
 	if (count > 0) {
-		TEST_ASSERT(sc_ranges[count - 1][0] == start && sc_ranges[count - 1][1] == end,
-			    "Service Changed 0x%04x-0x%04x, expected 0x%04x-0x%04x",
-			    sc_ranges[count - 1][0], sc_ranges[count - 1][1], start, end);
+		sc_expect_range(count - 1, start, end);
 	}
+}
+
+void sc_expect_range(atomic_val_t index, uint16_t start, uint16_t end)
+{
+	TEST_ASSERT(index < atomic_get(&sc_count), "No Service Changed indication %ld", index);
+	TEST_ASSERT(sc_ranges[index][0] == start && sc_ranges[index][1] == end,
+		    "Service Changed 0x%04x-0x%04x, expected 0x%04x-0x%04x", sc_ranges[index][0],
+		    sc_ranges[index][1], start, end);
 }
