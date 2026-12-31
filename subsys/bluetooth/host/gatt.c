@@ -2083,10 +2083,33 @@ int bt_gatt_cb_unregister(struct bt_gatt_cb *cb)
 }
 
 #if defined(CONFIG_BT_GATT_DYNAMIC_DB)
+#if defined(CONFIG_BT_GATT_CACHING)
+/* Let every ATT bearer of the peer, on both transports of a dual-mode peer,
+ * send Database Out Of Sync again
+ */
+static void gatt_peer_clear_out_of_sync_sent(uint8_t id, const bt_addr_le_t *peer)
+{
+	struct bt_conn *conn;
+
+	conn = bt_conn_lookup_state_le(id, peer, BT_CONN_CONNECTED);
+	if (conn != NULL) {
+		bt_att_clear_out_of_sync_sent(conn);
+		bt_conn_unref(conn);
+	}
+
+#if defined(CONFIG_BT_ATT_BR)
+	conn = gatt_br_conn_lookup(id, peer);
+	if (conn != NULL) {
+		bt_att_clear_out_of_sync_sent(conn);
+		bt_conn_unref(conn);
+	}
+#endif /* CONFIG_BT_ATT_BR */
+}
+#endif /* CONFIG_BT_GATT_CACHING */
+
 static void db_changed(void)
 {
 #if defined(CONFIG_BT_GATT_CACHING)
-	struct bt_conn *conn;
 	int i;
 
 	(void)atomic_inc(&db_hash.db_generation);
@@ -2110,11 +2133,7 @@ static void db_changed(void)
 			 * becomes change-aware in which case the error response
 			 * shall be sent again.
 			 */
-			conn = gatt_conn_lookup(cfg->id, &cfg->peer);
-			if (conn) {
-				bt_att_clear_out_of_sync_sent(conn);
-				bt_conn_unref(conn);
-			}
+			gatt_peer_clear_out_of_sync_sent(cfg->id, &cfg->peer);
 
 			atomic_clear_bit(cfg->flags, CF_DB_HASH_READ);
 			set_change_aware(cfg, false);
