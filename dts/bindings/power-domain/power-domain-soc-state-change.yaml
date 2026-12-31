@@ -1,4 +1,4 @@
-# Copyright 2024-25 NXP
+# Copyright 2024-26 NXP
 # SPDX-License-Identifier: Apache-2.0
 
 description: |
@@ -18,6 +18,25 @@ properties:
       The registered devices will be turned off before the PM subsystem
       enters these PM states. The devices will be turned on after the
       PM subsystem exits these PM states.
+
+  require-suspended-children:
+    type: boolean
+    description: |
+      Leave child suspend and resume to System PM or Runtime PM. For a state
+      matched by onoff-power-states, veto the transition if a ready direct
+      child with Device PM is neither suspended nor off, is busy, is enabled
+      as a wake source, or has an outstanding Runtime PM reference.
+
+      Use this only for children that tolerate losing power when suspended.
+      TURN_OFF and TURN_ON notify the children of power loss and restoration;
+      their callbacks do not veto the transition. Any fallible preparation
+      required for power loss belongs in the SUSPEND callback.
+
+      This property has no effect when CONFIG_PM_DEVICE_SYSTEM_MANAGED is
+      disabled. Use it only for states that run the system-managed Device PM
+      sweep. The domain must be suspended after its system-managed children
+      and resumed before them. In this mode, the domain remains system-managed
+      even when Runtime PM is enabled by default.
 
   "#power-domain-cells":
     const: 0
