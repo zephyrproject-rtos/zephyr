@@ -15,6 +15,8 @@
 #include <zephyr/bluetooth/hci.h>
 #include <zephyr/bluetooth/hci_raw.h>
 #include <zephyr/bluetooth/hci_types.h>
+#include <zephyr/bluetooth/att.h>
+#include <zephyr/bluetooth/gatt.h>
 
 #include "common/hci_common_internal.h"
 #include "common/bt_str.h"
@@ -47,6 +49,9 @@ LOG_MODULE_REGISTER(bt_tinyhost, LOG_LEVEL_INF);
 #define BT_ATT_FLAG_CANCEL          0x00U
 #define BT_ATT_OP_READ_TYPE_REQ     0x08U
 #define BT_ATT_OP_READ_TYPE_RSP     0x09U
+#define BT_ATT_OP_ERROR_RSP         0x01U
+
+#define CCC_HANDLE (HVX_HANDLE + 1U)
 
 DEFINE_FLAG_STATIC(is_connected);
 DEFINE_FLAG_STATIC(flag_data_length_updated);
@@ -54,8 +59,23 @@ DEFINE_FLAG_STATIC(flag_handle);
 DEFINE_FLAG_STATIC(flag_write_ack);
 DEFINE_FLAG_STATIC(flag_indication_ack);
 DEFINE_FLAG_STATIC(flag_read_type_done);
+DEFINE_FLAG_STATIC(flag_ccc_write);
+DEFINE_FLAG_STATIC(flag_ccc_notify_write);
 
 static uint16_t server_write_handle;
+
+enum ccc_write_mode {
+	/* Reply to every write with a Write Response */
+	CCC_WRITE_MODE_ACK,
+	/* Delay the reply to the first write, then accept it */
+	CCC_WRITE_MODE_DELAY,
+	/* Reject the first write, accept the second one */
+	CCC_WRITE_MODE_REJECT_FIRST,
+};
+
+static enum ccc_write_mode ccc_write_mode = CCC_WRITE_MODE_ACK;
+static atomic_t ccc_writes;
+static uint16_t ccc_value;
 
 static K_FIFO_DEFINE(rx_queue);
 
@@ -204,14 +224,61 @@ static void send_write_rsp(void)
 	send_l2cap_packet(buf, BT_L2CAP_CID_ATT);
 }
 
+static void send_error_rsp(uint8_t req_op, uint16_t handle, uint8_t err)
+{
+	struct net_buf *buf = alloc_l2cap_pdu();
+
+	net_buf_add_u8(buf, BT_ATT_OP_ERROR_RSP);
+	net_buf_add_u8(buf, req_op);
+	net_buf_add_le16(buf, handle);
+	net_buf_add_u8(buf, err);
+	send_l2cap_packet(buf, BT_L2CAP_CID_ATT);
+}
+
 static void handle_att_write(struct net_buf *buf)
 {
 	uint16_t handle = net_buf_pull_le16(buf);
+	bool ccc = handle == CCC_HANDLE && buf->len >= sizeof(uint16_t);
+	uint16_t value = 0U;
+	int writes = 0;
 
 	LOG_INF("Got write for 0x%04x len %d", handle, buf->len);
 	LOG_HEXDUMP_DBG(buf->data, buf->len, "payload");
 
+	if (ccc) {
+		value = net_buf_pull_le16(buf);
+		ccc_value = value;
+		atomic_inc(&ccc_writes);
+		writes = atomic_get(&ccc_writes);
+
+		LOG_INF("Got CCC write #%d value 0x%04x", writes, value);
+
+		if (ccc_write_mode == CCC_WRITE_MODE_REJECT_FIRST && writes == 1) {
+			k_sleep(K_MSEC(20));
+			send_error_rsp(BT_ATT_OP_WRITE_REQ, handle,
+				       BT_ATT_ERR_WRITE_NOT_PERMITTED);
+			return;
+		}
+
+		if (ccc_write_mode == CCC_WRITE_MODE_DELAY) {
+			k_sleep(K_MSEC(20));
+		}
+	}
+
 	send_write_rsp();
+
+	if (!ccc) {
+		return;
+	}
+
+	if ((ccc_write_mode == CCC_WRITE_MODE_DELAY && writes == 1) ||
+	    (ccc_write_mode == CCC_WRITE_MODE_REJECT_FIRST && writes == 2)) {
+		SET_FLAG(flag_ccc_write);
+	}
+
+	if (value == BT_GATT_CCC_NOTIFY) {
+		SET_FLAG(flag_ccc_notify_write);
+	}
 }
 
 static void handle_att_read_type_req(struct net_buf *buf)
@@ -736,6 +803,56 @@ void test_procedure_2(void)
 	TEST_PASS("Tester done");
 }
 
+void test_procedure_3(void)
+{
+	ccc_write_mode = CCC_WRITE_MODE_DELAY;
+
+	init_tinyhost();
+
+	start_adv();
+	WAIT_FOR_FLAG(is_connected);
+	LOG_INF("connected");
+
+	/* The DUT issues its second subscription before the reply arrives */
+	WAIT_FOR_FLAG(flag_ccc_write);
+
+	TEST_PASS("Tester done");
+}
+
+void test_procedure_4(void)
+{
+	ccc_write_mode = CCC_WRITE_MODE_REJECT_FIRST;
+
+	init_tinyhost();
+
+	start_adv();
+	WAIT_FOR_FLAG(is_connected);
+	LOG_INF("connected");
+
+	/* The first CCC write is rejected; the promoted subscription writes again */
+	WAIT_FOR_FLAG(flag_ccc_write);
+
+	TEST_ASSERT(ccc_value == BT_GATT_CCC_NOTIFY, "Unexpected CCC value 0x%04x", ccc_value);
+
+	TEST_PASS("Tester done");
+}
+
+void test_procedure_5(void)
+{
+	ccc_write_mode = CCC_WRITE_MODE_ACK;
+
+	init_tinyhost();
+
+	start_adv();
+	WAIT_FOR_FLAG(is_connected);
+	LOG_INF("connected");
+
+	/* The covering write is cancelled; the promoted one carries B's value */
+	WAIT_FOR_FLAG(flag_ccc_notify_write);
+
+	TEST_PASS("Tester done");
+}
+
 static const struct bst_test_instance test_to_add[] = {
 	{
 		.test_id = "tester",
@@ -748,6 +865,18 @@ static const struct bst_test_instance test_to_add[] = {
 	{
 		.test_id = "tester_read_by_uuid_invalid_handle",
 		.test_main_f = test_procedure_2,
+	},
+	{
+		.test_id = "tester_covered_subscribe_pending",
+		.test_main_f = test_procedure_3,
+	},
+	{
+		.test_id = "tester_covered_subscribe_rejected",
+		.test_main_f = test_procedure_4,
+	},
+	{
+		.test_id = "tester_covered_subscribe_unsub",
+		.test_main_f = test_procedure_5,
 	},
 	BSTEST_END_MARKER,
 };
