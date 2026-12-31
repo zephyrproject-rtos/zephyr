@@ -45,6 +45,7 @@
 #include "bflb_wifi_scan.h"
 #include "bflb_wifi_mgmt.h"
 #include "bflb_wifi_wpa_supp.h"
+#include "bflb_wifi_ap.h"
 
 LOG_MODULE_REGISTER(bflb_wifi, CONFIG_WIFI_LOG_LEVEL);
 
@@ -314,13 +315,6 @@ static void event_work_handler(struct k_work *work)
 			LOG_DBG("AP started");
 			wdev->ap_enabled = true;
 			net_if_carrier_on(wdev->iface);
-			if (wdev->ap_security == WIFI_SECURITY_TYPE_NONE) {
-				int i;
-
-				for (i = 0; i < ARRAY_SIZE(wl80211_glb.aid_list); i++) {
-					wl80211_mac_ctrl_port(i, 1);
-				}
-			}
 			break;
 
 		case WL80211_EVT_AP_STOPPED:
@@ -330,21 +324,16 @@ static void event_work_handler(struct k_work *work)
 			break;
 
 		case WL80211_EVT_AP_STA_ADDED:
-			break;
-
-		case WL80211_EVT_AP_STA_DEL: {
-			struct wifi_ap_sta_info sta_info = {0};
-			bool valid_sta;
-
-			memcpy(sta_info.mac, evt.mac, WIFI_MAC_ADDR_LEN);
-			sta_info.mac_length = WIFI_MAC_ADDR_LEN;
-			valid_sta = !net_eth_is_addr_unspecified(
-					(struct net_eth_addr *)sta_info.mac);
-			if (valid_sta) {
-				wifi_mgmt_raise_ap_sta_disconnected_event(wdev->iface, &sta_info);
+			if (wdev->ap_security == WIFI_SECURITY_TYPE_NONE) {
+				bflb_ap_open_sta_added(evt.value);
 			}
 			break;
-		}
+
+		case WL80211_EVT_AP_STA_DEL:
+			if (wdev->ap_security == WIFI_SECURITY_TYPE_NONE) {
+				bflb_ap_open_sta_removed(evt.mac);
+			}
+			break;
 
 		default:
 			LOG_DBG("Unhandled event %d", evt.code);

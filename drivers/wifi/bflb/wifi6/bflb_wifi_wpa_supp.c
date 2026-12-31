@@ -127,17 +127,24 @@ void bflb_wifi_eapol_input(uint8_t vif_type, uint8_t *payload, size_t len);
 
 static K_WORK_DELAYABLE_DEFINE(sae_complete_work, sae_complete_work_handler);
 struct bflb_supp_ctx g_supp_ctx;
-uint8_t bflb_aid_list_find_sta(const uint8_t *mac)
-{
-	int i;
 
-	for (i = 0; i < ARRAY_SIZE(wl80211_glb.aid_list); i++) {
-		if (wl80211_glb.aid_list[i].used &&
-		    memcmp(wl80211_glb.aid_list[i].mac, mac, ETH_ALEN) == 0) {
-			return wl80211_glb.aid_list[i].sta_idx;
+struct aid_list_entry *bflb_aid_list_find(const uint8_t *mac)
+{
+	for (int i = 0; i < ARRAY_SIZE(wl80211_glb.aid_list); i++) {
+		struct aid_list_entry *aid = &wl80211_glb.aid_list[i];
+
+		if (aid->used && memcmp(aid->mac, mac, ETH_ALEN) == 0) {
+			return aid;
 		}
 	}
-	return STA_IDX_INVALID;
+	return NULL;
+}
+
+uint8_t bflb_aid_list_find_sta(const uint8_t *mac)
+{
+	const struct aid_list_entry *aid = bflb_aid_list_find(mac);
+
+	return aid != NULL ? aid->sta_idx : STA_IDX_INVALID;
 }
 
 static uint32_t cipher_to_rsn_oui(wifi_cipher_type_t c)
@@ -974,7 +981,8 @@ static int bflb_wpa_supp_set_key(void *if_priv, const unsigned char *ifname, enu
 			if (vif_idx == WL80211_VIF_AP && addr != NULL) {
 				sta_idx = bflb_aid_list_find_sta(addr);
 				if (sta_idx == STA_IDX_INVALID) {
-					sta_idx = bflb_ap_find_sta(addr);
+					/* Already removed */
+					return 0;
 				}
 			} else {
 				sta_idx = ctx->sta_idx;
@@ -1036,8 +1044,9 @@ static int bflb_wpa_supp_set_key(void *if_priv, const unsigned char *ifname, enu
 	if (pairwise) {
 		if (vif_idx == WL80211_VIF_AP && addr != NULL) {
 			sta_idx = bflb_aid_list_find_sta(addr);
+			/* Check we didn't lose the station during handshake */
 			if (sta_idx == STA_IDX_INVALID) {
-				sta_idx = bflb_ap_find_sta(addr);
+				return -ENOENT;
 			}
 		} else {
 			sta_idx = ctx->sta_idx;
@@ -1097,9 +1106,6 @@ static int bflb_wpa_supp_set_supp_port(void *if_priv, int authorized, char *bssi
 		if (bssid != NULL) {
 			uint8_t idx = bflb_aid_list_find_sta((const uint8_t *)bssid);
 
-			if (idx == STA_IDX_INVALID) {
-				idx = bflb_ap_find_sta((const uint8_t *)bssid);
-			}
 			if (idx != STA_IDX_INVALID) {
 				wl80211_mac_ctrl_port(idx, authorized);
 			}
@@ -1120,7 +1126,10 @@ static int bflb_wpa_supp_set_supp_port(void *if_priv, int authorized, char *bssi
 
 	LOG_DBG("set_supp_port: authorized=%d sta_idx=%u (real=%u)", authorized, ctx->sta_idx,
 		real_sta);
-	wl80211_mac_ctrl_port(real_sta, authorized);
+	/* On open networks the blob opens the port itself, and asserts on a second request */
+	if (!ctx->open_network) {
+		wl80211_mac_ctrl_port(real_sta, authorized);
+	}
 
 	if (authorized != 0) {
 		wl80211_glb.link_up = 1;
@@ -1523,7 +1532,6 @@ void bflb_wpa_supp_sta_connected_event(void)
 	struct bflb_supp_ctx *ctx = &g_supp_ctx;
 
 	if (ctx->open_network) {
-		ctx->open_network = false;
 		LOG_DBG("open network connected, sending assoc_resp");
 		k_work_submit(&ctx->assoc_work);
 	}

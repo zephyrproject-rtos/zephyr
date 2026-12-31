@@ -62,6 +62,9 @@ struct zep_wpa_supp_dev_ops;
 
 extern const struct zep_wpa_supp_dev_ops bflb_wpa_supp_ops;
 
+/* Look up a connected AP station by address, NULL if there is none */
+struct aid_list_entry *bflb_aid_list_find(const uint8_t *mac);
+/* Same, returns its MAC station index or STA_IDX_INVALID */
 uint8_t bflb_aid_list_find_sta(const uint8_t *mac);
 
 void bflb_wpa_supp_register_wpa_cbs(void);

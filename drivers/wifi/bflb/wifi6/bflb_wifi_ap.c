@@ -49,14 +49,15 @@ LOG_MODULE_DECLARE(bflb_wifi, CONFIG_WIFI_LOG_LEVEL);
 
 #include "bflb_wifi_blob_api.h"
 
-#define BFLB_AP_MAX_STA         8
-#define BFLB_DEFAULT_MAX_DBM    20
-#define BFLB_DEFAULT_BEACON_TU  100
-#define BFLB_DEFAULT_AP_CHANNEL 6
+#define BFLB_AP_IDLE_TIME_UNIT_S	5
+#define BFLB_AP_MAX_STA			8
+#define BFLB_DEFAULT_MAX_DBM		20
+#define BFLB_DEFAULT_BEACON_TU		100
+#define BFLB_DEFAULT_AP_CHANNEL		6
 
+/* Per station context handed to the blob as wpa_sm. The MAC station index is only in aid_list. */
 struct bflb_ap_sta_ctx {
 	uint8_t mac[ETH_ALEN];
-	uint8_t sta_idx;
 	uint8_t wpa_ie[MAX_ASSOC_IE_LEN];
 	uint8_t wpa_ie_len;
 	bool in_use;
@@ -64,16 +65,14 @@ struct bflb_ap_sta_ctx {
 
 static struct bflb_ap_sta_ctx ap_sta_table[BFLB_AP_MAX_STA];
 
-uint8_t bflb_ap_find_sta(const uint8_t *mac)
+static struct bflb_ap_sta_ctx *ap_sta_find(const uint8_t *mac)
 {
-	int i;
-
-	for (i = 0; i < BFLB_AP_MAX_STA; i++) {
+	for (int i = 0; i < ARRAY_SIZE(ap_sta_table); i++) {
 		if (ap_sta_table[i].in_use && memcmp(ap_sta_table[i].mac, mac, ETH_ALEN) == 0) {
-			return ap_sta_table[i].sta_idx;
+			return &ap_sta_table[i];
 		}
 	}
-	return STA_IDX_INVALID;
+	return NULL;
 }
 
 /* AP bridge callbacks (struct wpa_funcs) */
@@ -145,23 +144,23 @@ void bflb_ap_bridge_sta_associated(void *wpa_sm, uint8_t sta_idx)
 {
 	struct bflb_ap_sta_ctx *sta = wpa_sm;
 	struct bflb_supp_ctx *ctx = &g_supp_ctx;
+	struct aid_list_entry *aid;
 	struct zep_drv_if_ctx *drv_ctx;
 	union wpa_event_data event;
 
 	if (sta == NULL) {
 		return;
 	}
-	sta->sta_idx = sta_idx;
 
-	if (sta_idx < ARRAY_SIZE(wl80211_glb.aid_list)) {
-		struct aid_list_entry *aid = &wl80211_glb.aid_list[sta_idx];
-
-		memcpy(aid->mac, sta->mac, ETH_ALEN);
-		aid->wpa_sm = sta;
-		aid->used = 1;
-		aid->sta_idx = sta_idx;
-		aid->last_seq_ctrl = 0;
+	/* The slot number is unrelated to the MAC station index */
+	aid = bflb_aid_list_find(sta->mac);
+	if (aid == NULL) {
+		LOG_ERR("AP sta %u associated without an aid_list entry", sta_idx);
+		return;
 	}
+	aid->wpa_sm = sta;
+	aid->sta_idx = sta_idx;
+	aid->last_seq_ctrl = 0;
 
 	drv_ctx = ctx->supp_drv_if_ctx;
 	if (drv_ctx == NULL || drv_ctx->supp_if_ctx == NULL) {
@@ -186,6 +185,7 @@ bool bflb_ap_bridge_remove(void *sm)
 {
 	struct bflb_ap_sta_ctx *sta = sm;
 	struct bflb_supp_ctx *ctx = &g_supp_ctx;
+	struct aid_list_entry *aid;
 	struct zep_drv_if_ctx *drv_ctx;
 	union wpa_event_data event;
 
@@ -193,12 +193,18 @@ bool bflb_ap_bridge_remove(void *sm)
 		return true;
 	}
 
-	LOG_DBG("AP bridge remove: sta=%u mac=%02x:%02x:%02x:%02x:%02x:%02x", sta->sta_idx,
-		sta->mac[0], sta->mac[1], sta->mac[2], sta->mac[3], sta->mac[4], sta->mac[5]);
+	LOG_DBG("AP bridge remove: mac=%02x:%02x:%02x:%02x:%02x:%02x", sta->mac[0], sta->mac[1],
+		sta->mac[2], sta->mac[3], sta->mac[4], sta->mac[5]);
 
-	if (sta->sta_idx < ARRAY_SIZE(wl80211_glb.aid_list)) {
-		wl80211_glb.aid_list[sta->sta_idx].used = 0;
+	/*
+	 * The blob is already removing this station. Clear both entries before notifying hostap: it
+	 * can preempt us and call bflb_sta_remove(), which must not find the station anymore.
+	 */
+	aid = bflb_aid_list_find(sta->mac);
+	if (aid != NULL) {
+		aid->used = 0;
 	}
+	sta->in_use = false;
 
 	drv_ctx = ctx->supp_drv_if_ctx;
 	if (drv_ctx != NULL && drv_ctx->supp_if_ctx != NULL) {
@@ -208,8 +214,32 @@ bool bflb_ap_bridge_remove(void *sm)
 		wpa_supplicant_event_wrapper(drv_ctx->supp_if_ctx, EVENT_DISASSOC, &event);
 	}
 
-	sta->in_use = false;
 	return true;
+}
+
+/* On open networks the blob does not call the join and associated callbacks, only posts events */
+void bflb_ap_open_sta_added(uint8_t sta_idx)
+{
+	void *sta = NULL;
+
+	for (int i = 0; i < ARRAY_SIZE(wl80211_glb.aid_list); i++) {
+		struct aid_list_entry *aid = &wl80211_glb.aid_list[i];
+
+		if (!aid->used || aid->sta_idx != sta_idx) {
+			continue;
+		}
+
+		if (ap_sta_find(aid->mac) == NULL &&
+		    bflb_ap_bridge_join(&sta, aid->mac, NULL, 0)) {
+			bflb_ap_bridge_sta_associated(sta, sta_idx);
+		}
+		return;
+	}
+}
+
+void bflb_ap_open_sta_removed(const uint8_t *mac)
+{
+	bflb_ap_bridge_remove(ap_sta_find(mac));
 }
 
 bool bflb_ap_bridge_rx_eapol(void *hapd_data, void *sm, uint8_t *data, size_t data_len)
@@ -305,9 +335,6 @@ int bflb_sta_set_flags(void *if_priv, const u8 *addr, unsigned int total_flags,
 	if (flags_or & WPA_STA_AUTHORIZED) {
 		uint8_t idx = bflb_aid_list_find_sta(addr);
 
-		if (idx == STA_IDX_INVALID) {
-			idx = bflb_ap_find_sta(addr);
-		}
 		if (idx != STA_IDX_INVALID) {
 			struct me_set_control_port_req *req;
 
@@ -381,7 +408,6 @@ int bflb_sta_add(void *if_priv, struct hostapd_sta_add_params *params)
 
 int bflb_sta_remove(void *if_priv, const u8 *addr)
 {
-	struct me_sta_del_req *req;
 	uint8_t sta_idx;
 
 	ARG_UNUSED(if_priv);
@@ -392,21 +418,16 @@ int bflb_sta_remove(void *if_priv, const u8 *addr)
 
 	sta_idx = bflb_aid_list_find_sta(addr);
 	if (sta_idx == STA_IDX_INVALID) {
-		sta_idx = bflb_ap_find_sta(addr);
-	}
-	if (sta_idx == STA_IDX_INVALID) {
 		return 0;
 	}
 
-	req = ke_msg_alloc(ME_STA_DEL_REQ, TASK_ME, TASK_API, sizeof(*req));
-	if (req == NULL) {
-		return -ENOMEM;
+	/* Do not send a ME_STA_DEL_REQ message, this is already tracked and requesting deletion
+	 * triggers a double delete which corrupts the sta list.
+	 */
+	if (wl80211_ap_deauth_sta(sta_idx, WLAN_REASON_DEAUTH_LEAVING) != 0) {
+		return -EIO;
 	}
 
-	req->sta_idx = sta_idx;
-	req->tdls_sta = false;
-
-	ke_msg_send(req);
 	return 0;
 }
 
@@ -482,6 +503,12 @@ int bflb_wpa_supp_init_ap(void *if_priv, struct wpa_driver_associate_params *par
 		LOG_ERR("wl80211_ap_start failed: %d", ret);
 		return -EIO;
 	}
+
+	wl80211_ap_set_max_idle_time(DIV_ROUND_UP(CONFIG_WIFI_MGMT_AP_STA_INACTIVITY_TIMEOUT,
+						  BFLB_AP_IDLE_TIME_UNIT_S));
+
+	wl80211_ap_set_max_sta_count(MIN(CONFIG_WIFI_MGMT_AP_MAX_NUM_STA,
+					 ARRAY_SIZE(wl80211_glb.aid_list)));
 
 	if (wpa_s != NULL) {
 		wpa_s->own_addr[0] |= ETH_ADDR_LOCAL_ADMIN_BIT;
