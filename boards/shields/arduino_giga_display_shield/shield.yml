@@ -4,3 +4,5 @@ shield:
   vendor: arduino
   supported_features:
     - display
+  supported_boards:
+    - arduino_giga_r1/stm32h747xx/m7

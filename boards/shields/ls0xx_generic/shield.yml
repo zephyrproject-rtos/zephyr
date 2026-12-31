@@ -4,3 +4,6 @@ shield:
   vendor: sharp
   supported_features:
     - display
+  supported_boards:
+    - frdm_k22f/mk22f51212
+    - nrf52840dk/nrf52840

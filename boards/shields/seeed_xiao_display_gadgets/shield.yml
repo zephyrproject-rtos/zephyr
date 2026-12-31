@@ -7,6 +7,9 @@ shields:
       - display
       - input
       - sensor
+    supported_boards:
+      - xiao_nrf52840_plus/nrf52840
+      - xiao_nrf52840_plus/nrf52840/sense
 
   - name: seeed_xiao_display_1_14
     full_name: XIAO 1.14" IPS Display
@@ -16,6 +19,9 @@ shields:
       - display
       - input
       - sensor
+    supported_boards:
+      - xiao_nrf52840_plus/nrf52840
+      - xiao_nrf52840_plus/nrf52840/sense
 
   - name: seeed_xiao_display_1_47
     full_name: XIAO 1.47" IPS Touch Display
@@ -26,3 +32,6 @@ shields:
       - input
       - sdhc
       - sensor
+    supported_boards:
+      - xiao_nrf52840_plus/nrf52840
+      - xiao_nrf52840_plus/nrf52840/sense

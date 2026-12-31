@@ -12,7 +12,6 @@ common:
     - lvgl
     - gui
   harness_config: &lvgl_demos_harness_config
-    fixture: fixture_display
     type: one_line
     regex:
       - >-

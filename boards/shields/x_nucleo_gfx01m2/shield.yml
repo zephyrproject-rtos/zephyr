@@ -4,3 +4,5 @@ shield:
   vendor: st
   supported_features:
     - display
+  supported_boards:
+    - nucleo_g071rb/stm32g071xx

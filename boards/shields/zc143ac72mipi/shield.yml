@@ -4,3 +4,5 @@ shields:
     vendor: nxp
     supported_features:
       - display
+    supported_boards:
+      - mimxrt700_evk/mimxrt798s/cm33_cpu0

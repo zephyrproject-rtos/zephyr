@@ -5,3 +5,5 @@ shield:
   supported_features:
     - input
     - display
+  supported_boards:
+    - rza3m_ek/r9a07g066m04gbg

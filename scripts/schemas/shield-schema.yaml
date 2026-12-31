@@ -29,6 +29,11 @@ $defs:
         items:
           type: string
           description: A hardware feature the shield supports (see dts/bindings/binding-types.txt)
+      supported_boards:
+        type: array
+        items:
+          type: string
+          description: A fully-qualified board target the shield is known to work with
     required:
       - name
       - full_name

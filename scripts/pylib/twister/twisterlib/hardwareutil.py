@@ -19,15 +19,24 @@ logger = logging.getLogger('twister')
 class HardwareReservationManager:
     """Manages hardware reservations for test execution."""
 
-    def __init__(self, hwm: HardwareMap, platform: str, harness_config: HarnessConfig):
+    def __init__(
+        self,
+        hwm: HardwareMap,
+        platform: str,
+        harness_config: HarnessConfig,
+        required_shields: list[str] | None = None,
+    ):
         self.hwm = hwm
         self.platform = platform
         self.harness_config = harness_config
+        self.required_shields = required_shields or []
         self.reserved_duts: list[DUT] = []
 
     def reserve_duts(self) -> None:
         """Reserve devices for the test instance."""
-        matched_duts = self._get_matched_duts(self.platform, self.harness_config.fixture)
+        matched_duts = self._get_matched_duts(
+            self.platform, self.harness_config.fixture, shields=self.required_shields
+        )
 
         if not self.harness_config.required_devices:
             dut = self.reserve_dut(matched_duts)
@@ -72,7 +81,10 @@ class HardwareReservationManager:
     def is_runnable(self) -> bool:
         """Check if the required devices for the test instance are available."""
         matched_duts = self._get_matched_duts(
-            self.platform, self.harness_config.fixture, raise_exception=False
+            self.platform,
+            self.harness_config.fixture,
+            shields=self.required_shields,
+            raise_exception=False,
         )
         if not matched_duts:
             return False
@@ -102,6 +114,7 @@ class HardwareReservationManager:
         self,
         platform: str,
         fixture: list[str] | None = None,
+        shields: list[str] | None = None,
         exclude_dev_ids: set[str] | None = None,
         fixtures_params: dict | None = None,
         raise_exception: bool = True,
@@ -114,6 +127,8 @@ class HardwareReservationManager:
             if not fixture and d.run_with_fixture_only:
                 continue
             if fixture and not all(f in (f.split(sep=':')[0] for f in d.fixtures) for f in fixture):
+                continue
+            if shields and not set(shields).issubset(d.shields):
                 continue
             matched_duts.append(d)
 
@@ -135,6 +150,8 @@ class HardwareReservationManager:
             msg = f"No device - {platform=}"
             if fixture:
                 msg += f" {fixture=}"
+            if shields:
+                msg += f" {shields=}"
             logger.error(msg)
             raise TwisterException(msg)
         return matched_duts

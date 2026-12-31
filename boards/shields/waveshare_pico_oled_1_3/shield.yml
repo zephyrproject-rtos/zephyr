@@ -5,3 +5,9 @@ shield:
   supported_features:
     - display
     - input
+  supported_boards:
+    - pico_plus2/rp2350b/m33_0
+    - rpi_pico/rp2040
+    - rpi_pico2/rp2350a/m33_0
+    - w5500_evb_pico/rp2040
+    - w5500_evb_pico2/rp2350a/m33_0

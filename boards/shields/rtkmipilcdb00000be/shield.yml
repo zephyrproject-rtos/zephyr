@@ -5,3 +5,7 @@ shield:
   supported_features:
     - input
     - display
+  supported_boards:
+    - aik_ra8d1/r7fa8d1bhecbd
+    - ek_ra8d1/r7fa8d1bhecbd
+    - ek_ra8p1/r7ka8p1kflcac/cm85
