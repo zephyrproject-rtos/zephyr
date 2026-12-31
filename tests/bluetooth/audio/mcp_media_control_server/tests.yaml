@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - bluetooth
+    - bluetooth_audio
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim
+
+tests:
+  bluetooth.audio.mcp_media_control_server.test_default: {}
+  bluetooth.audio.mcp_media_control_server.test_objects:
+    extra_configs:
+      - CONFIG_BT_OTS=y
+      - CONFIG_BT_OTS_SECONDARY_SVC=y
+      - CONFIG_BT_OTS_MAX_OBJ_CNT=48
+      - CONFIG_BT_MCP_MEDIA_CONTROL_SERVER_OBJECTS=y
+      - CONFIG_BT_MCP_MEDIA_CONTROL_SERVER_MAX_OBJ_SIZE=600
