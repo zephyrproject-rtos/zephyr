@@ -35,6 +35,15 @@ LOG_MODULE_REGISTER(test, CONFIG_SAMPLE_MODULE_LOG_LEVEL);
 #define LOG_COMPRESSED_MSG_LEN(args_cnt)                                             \
 	ROUND_UP(LOG_COMPRESSED_MSG_LEN_UNALIGN(args_cnt), Z_LOG_MSG_ALIGNMENT)
 
+/** Calculate the length of the arguments in a log message.
+ *
+ * A tagged argument is preceded by its tag and there is one more tag after the last argument.
+ */
+#define LOG_MSG_ARGS_LEN(args_cnt)                                                                 \
+	(IS_ENABLED(CONFIG_LOG_USE_TAGGED_ARGUMENTS)                                               \
+		 ? (2 * (args_cnt) * ROUND_UP(sizeof(int), VA_STACK_ALIGN(int)) + sizeof(int))     \
+		 : ((args_cnt) * sizeof(int)))
+
 /** Calculate the length of a log message. It does not include the hexdump data length.
  *
  * It supports the case where a single %s argument is used.
@@ -49,9 +58,8 @@ LOG_MODULE_REGISTER(test, CONFIG_SAMPLE_MODULE_LOG_LEVEL);
 	LOG_COMPRESSED_MSG_LEN(args_cnt) : \
 	(ROUND_UP(offsetof(struct log_msg, data) + \
 	 sizeof(struct cbprintf_package_hdr_ext) + \
-	 (IS_ENABLED(CONFIG_LOG_USE_TAGGED_ARGUMENTS) ? (args_cnt) * sizeof(int) : 0) + \
 	 (IS_ENABLED(CONFIG_LOG_MSG_APPEND_RO_STRING_LOC) ? 1 : 0) + \
-	 ((args_cnt) * sizeof(int)) + \
+	 LOG_MSG_ARGS_LEN(args_cnt) + \
 	 COND_CODE_1(str_arg, \
 		((linker_is_in_rodata(__VA_ARGS__) ? 0 : sizeof(__VA_ARGS__) + 1)), (0)), \
 	 CBPRINTF_PACKAGE_ALIGNMENT)))
