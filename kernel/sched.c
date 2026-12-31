@@ -463,7 +463,10 @@ bool z_thread_prio_set(struct k_thread *thread, int prio)
 				}
 			}
 
-			update_cache(1);
+			/* Changing a priority is not a request to yield: it must
+			 * not preempt a cooperative or scheduler-locked _current.
+			 */
+			update_cache(0);
 		} else if (z_is_thread_pending(thread)) {
 			/* Thread is pending, remove it from the waitq
 			 * and reinsert it with the new priority to avoid
