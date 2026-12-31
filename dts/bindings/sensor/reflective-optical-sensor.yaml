@@ -1,0 +1,52 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Reflective optical sensor with a light emitter and a phototransistor.
+  The emitter of the phototransistor is grounded and the collector is
+  pulled up through a resistor. The voltage drop across the resistor
+  determines the collector current. An optional comparator provides
+  a digital proximity indication.
+
+compatible: "reflective-optical-sensor"
+
+include: sensor-device.yaml
+
+properties:
+  io-channels:
+    required: true
+    min-len: 1
+    max-len: 1
+    description: Single-ended ADC channel connected to the phototransistor collector.
+
+  pullup-ohm:
+    type: int
+    required: true
+    min: 1
+    description: Collector pull-up resistance in ohms.
+
+  pullup-uv:
+    type: int
+    required: true
+    min: 1
+    description: Supply voltage at the top of the pull-up resistor in microvolts.
+
+  int-gpios:
+    type: phandle-array
+    max-len: 1
+    description: |
+      Comparator output. Set the GPIO polarity so that the active level
+      indicates a nearby object. Both edges signal a change in proximity.
+
+  emitter-gpios:
+    type: phandle-array
+    max-len: 1
+    description: |
+      GPIO that enables the light emitter when active. Omit this property
+      if the emitter is powered directly from the sensor supply.
+
+  power-on-sample-delay-us:
+    type: int
+    description: |
+      Settling time in microseconds after power or the light emitter is
+      enabled. Omit if the circuit is ready for sampling immediately.
