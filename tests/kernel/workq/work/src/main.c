@@ -1874,6 +1874,77 @@ ZTEST(work_1cpu, test_workq_1cpu_immed_schedule)
 	zassert_equal(rc, 0);
 }
 
+/* Return value of the call made by the caller thread, and the number of
+ * handler invocations it saw right after that call.
+ */
+static int immed_res;
+static int immed_count;
+
+static void immed_schedule_entry(void *arg1, void *arg2, void *arg3)
+{
+	ARG_UNUSED(arg1);
+	ARG_UNUSED(arg2);
+	ARG_UNUSED(arg3);
+
+	immed_res = k_work_schedule_for_queue(&coophi_queue, &dwork, K_NO_WAIT);
+	immed_count = coophi_counter();
+}
+
+/* Run @a entry in a preemptible thread and check that the handler ran on the
+ * higher priority cooperative queue before the call in @a entry returned.
+ */
+static void check_immed_from_preempt_thread(k_thread_entry_t entry)
+{
+	static K_THREAD_STACK_DEFINE(caller_stack, STACK_SIZE);
+	static struct k_thread caller;
+	k_tid_t tid;
+	int rc;
+
+	/* Reset state and use the non-blocking handler */
+	reset_counters();
+	k_work_init_delayable(&dwork, counter_handler);
+
+	/* The caller runs once this cooperative thread blocks in the join. */
+	tid = k_thread_create(&caller, caller_stack, K_THREAD_STACK_SIZEOF(caller_stack),
+			      entry, NULL, NULL, NULL, PREEMPT_PRIORITY, 0, K_NO_WAIT);
+	rc = k_thread_join(tid, K_FOREVER);
+	zassert_equal(rc, 0);
+
+	/* Flush the sync state from completion first, so that a failure below
+	 * does not affect the next test.
+	 */
+	rc = k_sem_take(&sync_sem, DELAY_TIMEOUT);
+	zassert_equal(rc, 0);
+
+	zassert_equal(immed_res, 1);
+	zassert_equal(immed_count, 1, "handler ran %d times before the call returned",
+		      immed_count);
+}
+
+/**
+ * @brief Verify scheduling with no delay switches to a higher priority queue.
+ *
+ * @details
+ * Scheduling with K_NO_WAIT is equivalent to submitting the item, which is a
+ * reschedule point: a queue thread of higher priority than a preemptible caller
+ * must run before the call returns, not at some later reschedule point.
+ *
+ * Test steps:
+ * - Schedule an idle delayable item with K_NO_WAIT from a preemptible thread,
+ *   on the cooperative queue.
+ * - Sample, right after the call returns, how often the handler ran.
+ *
+ * Expected result:
+ * - The handler has run once by the time the call returns.
+ *
+ * @ingroup kernel_workqueue_tests
+ * @see k_work_schedule_for_queue()
+ */
+ZTEST(work_1cpu, test_workq_1cpu_immed_schedule_preempt)
+{
+	check_immed_from_preempt_thread(immed_schedule_entry);
+}
+
 /**
  * @brief Verify rescheduling replaces a delayable item's pending delay and
  * queue.
@@ -2054,6 +2125,38 @@ ZTEST(work_1cpu, test_workq_1cpu_immed_reschedule)
 	/* Wait for preempt to drain */
 	rc = k_work_queue_drain(&preempt_queue, false);
 	zassert_equal(rc, 1);
+}
+
+static void immed_reschedule_entry(void *arg1, void *arg2, void *arg3)
+{
+	ARG_UNUSED(arg1);
+	ARG_UNUSED(arg2);
+	ARG_UNUSED(arg3);
+
+	immed_res = k_work_reschedule_for_queue(&coophi_queue, &dwork, K_NO_WAIT);
+	immed_count = coophi_counter();
+}
+
+/**
+ * @brief Verify rescheduling with no delay switches to a higher priority queue.
+ *
+ * @details
+ * Same as the schedule case, for k_work_reschedule_for_queue().
+ *
+ * Test steps:
+ * - Reschedule an idle delayable item with K_NO_WAIT from a preemptible thread,
+ *   on the cooperative queue.
+ * - Sample, right after the call returns, how often the handler ran.
+ *
+ * Expected result:
+ * - The handler has run once by the time the call returns.
+ *
+ * @ingroup kernel_workqueue_tests
+ * @see k_work_reschedule_for_queue()
+ */
+ZTEST(work_1cpu, test_workq_1cpu_immed_reschedule_preempt)
+{
+	check_immed_from_preempt_thread(immed_reschedule_entry);
 }
 
 /* Test no-yield behavior, returns true if and only if work queue priority is
