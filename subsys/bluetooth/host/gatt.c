@@ -452,6 +452,7 @@ enum {
 	SC_RANGE_CHANGED,    /* SC range changed */
 	SC_INDICATE_PENDING, /* SC indicate pending */
 	SC_LOAD,	     /* SC has been loaded from settings */
+	SC_WAIT_SETTINGS,    /* Waiting for the bonds to be loaded from settings */
 
 	DB_HASH_LOAD,        /* Database hash loaded from settings. */
 	DB_HASH_LOAD_PROC,   /* DB hash loaded from settings has been processed. */
@@ -1809,6 +1810,25 @@ static inline void sc_work_submit(k_timeout_t timeout)
 }
 
 #if defined(CONFIG_BT_GATT_SERVICE_CHANGED)
+/* Whether the range waiting to be indicated can be sent now */
+static bool sc_can_send(void)
+{
+	return !atomic_test_bit(gatt_sc.flags, SC_INDICATE_PENDING) &&
+	       !atomic_test_bit(gatt_sc.flags, SC_WAIT_SETTINGS) && bt_is_ready();
+}
+
+/* Add a range to the one waiting to be indicated */
+static void sc_range_add(uint16_t start, uint16_t end)
+{
+	if (!atomic_test_and_set_bit(gatt_sc.flags, SC_RANGE_CHANGED)) {
+		gatt_sc.start = start;
+		gatt_sc.end = end;
+		return;
+	}
+
+	(void)update_range(&gatt_sc.start, &gatt_sc.end, start, end);
+}
+
 static void sc_indicate_rsp(struct bt_conn *conn,
 			    struct bt_gatt_indicate_params *params, uint8_t err)
 {
@@ -1830,7 +1850,7 @@ static void sc_indicate_rsp(struct bt_conn *conn,
 	atomic_clear_bit(gatt_sc.flags, SC_INDICATE_PENDING);
 
 	/* Check if there is new change in the meantime */
-	if (atomic_test_bit(gatt_sc.flags, SC_RANGE_CHANGED)) {
+	if (atomic_test_bit(gatt_sc.flags, SC_RANGE_CHANGED) && sc_can_send()) {
 		/* Reschedule without any delay since it is waiting already */
 		sc_work_submit(K_NO_WAIT);
 	}
@@ -1857,12 +1877,25 @@ static void sc_process(struct k_work *work)
 	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
 	struct gatt_sc *sc = CONTAINER_OF(dwork, struct gatt_sc, work);
 	uint16_t sc_range[2];
+	uint16_t start;
+	uint16_t end;
+	int err;
 
-	__ASSERT(!atomic_test_bit(sc->flags, SC_INDICATE_PENDING),
-		 "Indicate already pending");
+	/* Nothing can be sent while the host is not ready, and while the
+	 * Bluetooth settings are loaded again after bt_disable() the bonded
+	 * peers are not known, so the range could not be saved for them.
+	 * Keep it until bt_gatt_ready() or sc_commit(). Rescheduling does
+	 * not take back work that is already queued, so this can also run
+	 * while an indication is pending, or with no range.
+	 */
+	if (!sc_can_send() || !atomic_test_bit(sc->flags, SC_RANGE_CHANGED)) {
+		return;
+	}
 
 	LOG_DBG("start 0x%04x end 0x%04x", sc->start, sc->end);
 
+	start = sc->start;
+	end = sc->end;
 	sc_range[0] = sys_cpu_to_le16(sc->start);
 	sc_range[1] = sys_cpu_to_le16(sc->end);
 
@@ -1884,16 +1917,48 @@ static void sc_process(struct k_work *work)
 	 */
 	atomic_set_bit(sc->flags, SC_INDICATE_PENDING);
 
-	if (bt_gatt_indicate(NULL, &sc->params)) {
+	err = bt_gatt_indicate(NULL, &sc->params);
+	if (err) {
 		/* No connections to indicate */
 		atomic_clear_bit(sc->flags, SC_INDICATE_PENDING);
 
-		if (atomic_test_bit(sc->flags, SC_RANGE_CHANGED)) {
+		/* Bluetooth was disabled meanwhile: keep the range. The peers
+		 * that it was saved for get the same range again, which does
+		 * not change what they have.
+		 */
+		if (err == -EAGAIN || atomic_test_bit(sc->flags, SC_WAIT_SETTINGS) ||
+		    !bt_is_ready()) {
+			sc_range_add(start, end);
+		}
+
+		if (atomic_test_bit(sc->flags, SC_RANGE_CHANGED) && sc_can_send()) {
 			sc_work_submit(SC_TIMEOUT);
 		}
 	}
 }
 #endif /* defined(CONFIG_BT_GATT_SERVICE_CHANGED) */
+
+void bt_gatt_ready(void)
+{
+#if defined(CONFIG_BT_GATT_SERVICE_CHANGED)
+	/* Send a range that was kept while the host was not ready */
+	if (atomic_test_bit(gatt_flags, GATT_INITIALIZED) &&
+	    atomic_test_bit(gatt_sc.flags, SC_RANGE_CHANGED) && sc_can_send()) {
+		sc_work_submit(K_NO_WAIT);
+	}
+#endif /* CONFIG_BT_GATT_SERVICE_CHANGED */
+}
+
+void bt_gatt_disable(void)
+{
+#if defined(CONFIG_BT_GATT_SERVICE_CHANGED) && defined(CONFIG_BT_SETTINGS)
+	/* The keys of the bonded peers are reset, and they are known again
+	 * only once the Bluetooth settings are loaded. Until then a change
+	 * cannot be saved for them, so wait for it as at the first start.
+	 */
+	atomic_set_bit(gatt_sc.flags, SC_WAIT_SETTINGS);
+#endif /* CONFIG_BT_GATT_SERVICE_CHANGED && CONFIG_BT_SETTINGS */
+}
 
 static void clear_ccc_cfg(struct bt_gatt_ccc_cfg *cfg)
 {
@@ -2077,7 +2142,7 @@ void bt_gatt_init(void)
 		/* Make sure to not send SC indications until SC
 		 * settings are loaded
 		 */
-		atomic_set_bit(gatt_sc.flags, SC_INDICATE_PENDING);
+		atomic_set_bit(gatt_sc.flags, SC_WAIT_SETTINGS);
 	}
 #endif /* defined(CONFIG_BT_GATT_SERVICE_CHANGED) */
 
@@ -2139,8 +2204,8 @@ static void sc_indicate(uint16_t start, uint16_t end)
 	}
 
 submit:
-	if (atomic_test_bit(gatt_sc.flags, SC_INDICATE_PENDING)) {
-		LOG_DBG("indicate pending, waiting until complete...");
+	if (!sc_can_send()) {
+		LOG_DBG("indicate pending or not ready, waiting...");
 		return;
 	}
 
@@ -7869,9 +7934,13 @@ static int sc_set(const char *name, size_t len_rd, settings_read_cb read_cb,
 static int sc_commit(void)
 {
 	atomic_set_bit(gatt_sc.flags, SC_LOAD);
-	atomic_clear_bit(gatt_sc.flags, SC_INDICATE_PENDING);
 
-	if (atomic_test_bit(gatt_sc.flags, SC_RANGE_CHANGED)) {
+	/* The bonds are loaded only once the host is ready, see bt_enable() */
+	if (bt_is_ready()) {
+		atomic_clear_bit(gatt_sc.flags, SC_WAIT_SETTINGS);
+	}
+
+	if (atomic_test_bit(gatt_sc.flags, SC_RANGE_CHANGED) && sc_can_send()) {
 		/* Schedule SC indication since the range has changed */
 		sc_work_submit(SC_TIMEOUT);
 	}
