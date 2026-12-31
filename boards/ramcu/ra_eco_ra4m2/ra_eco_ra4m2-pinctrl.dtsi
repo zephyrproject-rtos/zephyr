@@ -1,0 +1,105 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2027 Free SAS
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Author: Vincent Jardin <vjardin@free.fr>
+ */
+
+&pinctrl {
+	sci0_default: sci0_default {
+		group1 {
+			/* MISO MOSI SCK */
+			psels = <RA_PSEL(RA_PSEL_SCI_0, 4, 10)>,
+				<RA_PSEL(RA_PSEL_SCI_0, 4, 11)>,
+				<RA_PSEL(RA_PSEL_SCI_0, 4, 12)>;
+		};
+	};
+
+	sci2_default: sci2_default {
+		group1 {
+			/* SDA SCL */
+			psels = <RA_PSEL(RA_PSEL_SCI_2, 1, 12)>,
+				<RA_PSEL(RA_PSEL_SCI_2, 1, 13)>;
+			drive-strength = "medium";
+			drive-open-drain;
+		};
+	};
+
+	sci3_default: sci3_default {
+		group1 {
+			/* SDA SCL */
+			psels = <RA_PSEL(RA_PSEL_SCI_3, 4, 9)>,
+				<RA_PSEL(RA_PSEL_SCI_3, 4, 8)>;
+			drive-strength = "medium";
+			drive-open-drain;
+		};
+	};
+
+	sci9_default: sci9_default {
+		group1 {
+			/* TX RX */
+			psels = <RA_PSEL(RA_PSEL_SCI_9, 1, 9)>,
+				<RA_PSEL(RA_PSEL_SCI_9, 1, 10)>;
+		};
+	};
+
+	adc0_default: adc0_default {
+		group1 {
+			/* AN000 AN001 AN003 AN007 AN012 AN013 */
+			psels = <RA_PSEL(RA_PSEL_ADC, 0, 0)>,
+				<RA_PSEL(RA_PSEL_ADC, 0, 1)>,
+				<RA_PSEL(RA_PSEL_ADC, 0, 3)>,
+				<RA_PSEL(RA_PSEL_ADC, 0, 7)>,
+				<RA_PSEL(RA_PSEL_ADC, 0, 14)>,
+				<RA_PSEL(RA_PSEL_ADC, 0, 15)>;
+			renesas,analog-enable;
+		};
+	};
+
+	dac0_default: dac0_default {
+		group1 {
+			/* DA0 */
+			psels = <RA_PSEL(RA_PSEL_DAC, 0, 14)>;
+			renesas,analog-enable;
+		};
+	};
+
+	dac1_default: dac1_default {
+		group1 {
+			/* DA1 */
+			psels = <RA_PSEL(RA_PSEL_DAC, 0, 15)>;
+			renesas,analog-enable;
+		};
+	};
+
+	pwm1_default: pwm1_default {
+		group1 {
+			/* GTIOC1A */
+			psels = <RA_PSEL(RA_PSEL_GPT1, 4, 5)>;
+		};
+	};
+
+	pwm3_default: pwm3_default {
+		group1 {
+			/* GTIOC3B */
+			psels = <RA_PSEL(RA_PSEL_GPT1, 4, 4)>;
+		};
+	};
+
+	ctsu_default: ctsu_default {
+		group1 {
+			/* TSCAP TS11 TS12 */
+			psels = <RA_PSEL(RA_PSEL_CTSU, 2, 7)>,
+				<RA_PSEL(RA_PSEL_CTSU, 4, 15)>,
+				<RA_PSEL(RA_PSEL_CTSU, 7, 8)>;
+		};
+	};
+
+	usbfs_default: usbfs_default {
+		group1 {
+			/* USB_VBUS */
+			psels = <RA_PSEL(RA_PSEL_USBFS, 4, 7)>;
+			drive-strength = "high";
+		};
+	};
+};

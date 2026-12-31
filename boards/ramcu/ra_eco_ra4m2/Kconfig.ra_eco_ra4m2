@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: Copyright (c) 2027 Free SAS
+# SPDX-License-Identifier: Apache-2.0
+#
+# Author: Vincent Jardin <vjardin@free.fr>
+
+config BOARD_RA_ECO_RA4M2
+	select SOC_R7FA4M2AD3CFP

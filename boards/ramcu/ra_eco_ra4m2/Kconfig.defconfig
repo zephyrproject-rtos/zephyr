@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Copyright (c) 2027 Free SAS
+# SPDX-License-Identifier: Apache-2.0
+#
+# Author: Vincent Jardin <vjardin@free.fr>
+
+if INPUT_RENESAS_RA_CTSU && !INPUT_RENESAS_RA_QE_TOUCH_CFG
+
+# Touch pads TS1 and TS2
+config INPUT_RENESAS_RA_CTSU_NUM_SELF_ELEMENTS
+	default 2
+
+endif # INPUT_RENESAS_RA_CTSU && !INPUT_RENESAS_RA_QE_TOUCH_CFG
+
+# With the DTC, the driver of i2c2 and i2c3 fails after a NACK, and a bus scan never ends
+configdefault I2C_RENESAS_RA_SCI_DTC
+	default n
