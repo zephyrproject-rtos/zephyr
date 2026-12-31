@@ -123,7 +123,7 @@ struct bt_audio_codec_octets_per_codec_frame {
 		/* Use HCI data path as default, can be overwritten by application */              \
 		.path_id = BT_ISO_DATA_PATH_HCI,                                                   \
 		.ctlr_transcode = false,                                                           \
-		COND_CODE_1(IS_ENABLED(CONFIG_BT_BAP_UNICAST),                                     \
+		COND_CODE_1(IS_ENABLED(CONFIG_BT_AUDIO_UNICAST),                                   \
 			    (.target_latency = BT_AUDIO_CODEC_CFG_TARGET_LATENCY_BALANCED,         \
 			     .target_phy = BT_AUDIO_CODEC_CFG_TARGET_PHY_2M,),                     \
 			    ())                                                                    \
@@ -240,7 +240,7 @@ struct bt_audio_codec_cfg {
 	 * BT_HCI_CODING_FORMAT_TRANSPARENT if false, else uses the @ref bt_audio_codec_cfg.id.
 	 */
 	bool ctlr_transcode;
-#if defined(CONFIG_BT_BAP_UNICAST) || defined(__DOXYGEN__)
+#if defined(CONFIG_BT_AUDIO_UNICAST) || defined(__DOXYGEN__)
 	/** Target latency
 	 *
 	 * Unused for broadcast streams.
@@ -251,7 +251,7 @@ struct bt_audio_codec_cfg {
 	 * Unused for broadcast streams.
 	 */
 	enum bt_audio_codec_cfg_target_phy target_phy;
-#endif /* CONFIG_BT_BAP_UNICAST */
+#endif /* CONFIG_BT_AUDIO_UNICAST */
 	/** Codec ID */
 	uint8_t  id;
 	/** Codec Company ID */
