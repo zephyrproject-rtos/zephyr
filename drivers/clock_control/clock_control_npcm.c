@@ -316,7 +316,7 @@ static DEVICE_API(clock_control, npcm_clock_control_api) = {
 static int npcm_clock_control_init(const struct device *dev)
 {
 	struct cdcg_reg *const priv = (struct cdcg_reg *)(DRV_CONFIG(dev)->base_cdcg);
-	const struct freq_multiplier_t *freq_p;
+	const struct freq_multiplier_t *freq_p = NULL;
 	int i;
 
 	for (i = 0; i < ARRAY_SIZE(freq_multiplier); i++) {
