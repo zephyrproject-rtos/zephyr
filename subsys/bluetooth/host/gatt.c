@@ -464,14 +464,43 @@ enum {
 
 #if defined(CONFIG_BT_GATT_SERVICE_CHANGED)
 static struct gatt_sc {
-	struct bt_gatt_indicate_params params;
 	uint16_t start;
 	uint16_t end;
 	struct k_work_delayable work;
 
 	ATOMIC_DEFINE(flags, SC_NUM_FLAGS);
+	/* Number of the last dispatch of sc_process(). Its responses carry it, so
+	 * that one of an older dispatch does not end the pending one.
+	 */
+	uint32_t dispatch;
 } gatt_sc;
+
+/* Parameters that bt_gatt_cancel() looks for, see gatt_indicate_sc() */
+BUILD_ASSERT(__alignof__(struct bt_gatt_exchange_params) > 1 &&
+	     __alignof__(struct bt_gatt_discover_params) > 1 &&
+	     __alignof__(struct bt_gatt_read_params) > 1 &&
+	     __alignof__(struct bt_gatt_write_params) > 1 &&
+	     __alignof__(struct bt_gatt_subscribe_params) > 1,
+	     "Service Changed tokens must not match parameter addresses");
 #endif /* defined(CONFIG_BT_GATT_SERVICE_CHANGED) */
+
+struct notify_data {
+	const struct bt_gatt_attr *attr;
+	uint16_t handle;
+	int err;
+	uint16_t type;
+	/* Connections that the Service Changed indication of sc_process() was
+	 * queued to, and whether its configurations were visited
+	 */
+	uint8_t sc_accepted;
+	bool sc_visited;
+	/* The indication is the Service Changed one of sc_process() */
+	bool sc_own;
+	union {
+		struct bt_gatt_notify_params *nfy_params;
+		struct bt_gatt_indicate_params *ind_params;
+	};
+};
 
 #if defined(CONFIG_BT_GATT_CACHING)
 static struct {
@@ -1829,17 +1858,30 @@ static void sc_range_add(uint16_t start, uint16_t end)
 	(void)update_range(&gatt_sc.start, &gatt_sc.end, start, end);
 }
 
-static void sc_indicate_rsp(struct bt_conn *conn,
-			    struct bt_gatt_indicate_params *params, uint8_t err)
+static uint8_t att_err_from_int(int err);
+
+/* Response to the Service Changed indication of sc_process(). It does not use
+ * shared indication parameters, as a dispatch can start before all responses
+ * to the previous one have come.
+ */
+static void sc_indicate_rsp(struct bt_conn *conn, int att_err, const void *pdu, uint16_t length,
+			    void *user_data)
 {
+	/* See gatt_indicate_sc() */
+	uint32_t dispatch = (uint32_t)((uintptr_t)user_data >> 1);
+	uint8_t err = att_err_from_int(att_err);
+	bool current;
 #if defined(CONFIG_BT_GATT_CACHING)
 	struct gatt_cf_cfg *cfg;
 #endif
 
-	LOG_DBG("err 0x%02x", err);
+	ARG_UNUSED(pdu);
+	ARG_UNUSED(length);
+
+	LOG_DBG("err 0x%02x dispatch %u", err, dispatch);
 
 	if (err != BT_ATT_ERR_SUCCESS) {
-		/* The range is not kept with the shared parameters, and another
+		/* The response does not carry the range, and another
 		 * indication may have been sent since. Ask the peer to discover
 		 * everything again at its next connection.
 		 */
@@ -1847,10 +1889,18 @@ static void sc_indicate_rsp(struct bt_conn *conn,
 			BT_ATT_LAST_ATTRIBUTE_HANDLE);
 	}
 
-	atomic_clear_bit(gatt_sc.flags, SC_INDICATE_PENDING);
+	/* The first response to the last dispatch ends it. sc_process() starts a
+	 * dispatch under the host lock.
+	 */
+	bt_dev_lock();
+	current = (dispatch == gatt_sc.dispatch);
+	if (current) {
+		atomic_clear_bit(gatt_sc.flags, SC_INDICATE_PENDING);
+	}
+	bt_dev_unlock();
 
 	/* Check if there is new change in the meantime */
-	if (atomic_test_bit(gatt_sc.flags, SC_RANGE_CHANGED) && sc_can_send()) {
+	if (current && atomic_test_bit(gatt_sc.flags, SC_RANGE_CHANGED) && sc_can_send()) {
 		/* Reschedule without any delay since it is waiting already */
 		sc_work_submit(K_NO_WAIT);
 	}
@@ -1872,14 +1922,23 @@ static void sc_indicate_rsp(struct bt_conn *conn,
 #endif /* CONFIG_BT_GATT_CACHING */
 }
 
+static int gatt_indicate_common(struct bt_conn *conn, struct bt_gatt_indicate_params *params,
+				bool sc_own, struct notify_data *data_out);
+
 static void sc_process(struct k_work *work)
 {
 	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
 	struct gatt_sc *sc = CONTAINER_OF(dwork, struct gatt_sc, work);
+	struct bt_gatt_indicate_params params = {0};
+	struct notify_data data;
 	uint16_t sc_range[2];
 	uint16_t start;
 	uint16_t end;
+	bool keep;
 	int err;
+
+	/* Start the dispatch under the host lock, see sc_indicate_rsp() */
+	bt_dev_lock();
 
 	/* Nothing can be sent while the host is not ready, and while the
 	 * Bluetooth settings are loaded again after bt_disable() the bonded
@@ -1889,26 +1948,28 @@ static void sc_process(struct k_work *work)
 	 * while an indication is pending, or with no range.
 	 */
 	if (!sc_can_send() || !atomic_test_bit(sc->flags, SC_RANGE_CHANGED)) {
+		bt_dev_unlock();
 		return;
 	}
 
-	LOG_DBG("start 0x%04x end 0x%04x", sc->start, sc->end);
-
 	start = sc->start;
 	end = sc->end;
-	sc_range[0] = sys_cpu_to_le16(sc->start);
-	sc_range[1] = sys_cpu_to_le16(sc->end);
+
+	LOG_DBG("start 0x%04x end 0x%04x", start, end);
+
+	sc_range[0] = sys_cpu_to_le16(start);
+	sc_range[1] = sys_cpu_to_le16(end);
 
 	atomic_clear_bit(sc->flags, SC_RANGE_CHANGED);
 	sc->start = 0U;
 	sc->end = 0U;
 
-	sc->params.attr = &_1_gatt_svc.attrs[2];
-	sc->params.func = sc_indicate_rsp;
-	sc->params.data = &sc_range[0];
-	sc->params.len = sizeof(sc_range);
+	/* Only used while sending: the responses come to sc_indicate_rsp() */
+	params.attr = &_1_gatt_svc.attrs[2];
+	params.data = &sc_range[0];
+	params.len = sizeof(sc_range);
 #if defined(CONFIG_BT_EATT)
-	sc->params.chan_opt = BT_ATT_CHAN_OPT_NONE;
+	params.chan_opt = BT_ATT_CHAN_OPT_NONE;
 #endif /* CONFIG_BT_EATT */
 
 	/* Saving the range for a peer that the indication cannot be sent to can
@@ -1916,24 +1977,42 @@ static void sc_process(struct k_work *work)
 	 * this work again, so mark it pending before sending.
 	 */
 	atomic_set_bit(sc->flags, SC_INDICATE_PENDING);
+	/* 31 bits, so that it survives the token of gatt_indicate_sc() */
+	sc->dispatch = (sc->dispatch + 1U) & (UINT32_MAX >> 1);
 
-	err = bt_gatt_indicate(NULL, &sc->params);
-	if (err) {
-		/* No connections to indicate */
+	bt_dev_unlock();
+
+	err = gatt_indicate_common(NULL, &params, true, &data);
+
+	/* Keep the range if it was not processed, as the host was not ready,
+	 * or if Bluetooth was disabled meanwhile, as the bonded peers that it
+	 * was saved for may not keep it. These get the same range again, which
+	 * does not change what they have.
+	 */
+	keep = !data.sc_visited || atomic_test_bit(sc->flags, SC_WAIT_SETTINGS) ||
+	       !bt_is_ready();
+
+	bt_dev_lock();
+
+	if (keep) {
+		sc_range_add(start, end);
+	}
+
+	if (data.sc_accepted == 0U) {
 		atomic_clear_bit(sc->flags, SC_INDICATE_PENDING);
+	}
 
-		/* Bluetooth was disabled meanwhile: keep the range. The peers
-		 * that it was saved for get the same range again, which does
-		 * not change what they have.
-		 */
-		if (err == -EAGAIN || atomic_test_bit(sc->flags, SC_WAIT_SETTINGS) ||
-		    !bt_is_ready()) {
-			sc_range_add(start, end);
-		}
+	bt_dev_unlock();
 
-		if (atomic_test_bit(sc->flags, SC_RANGE_CHANGED) && sc_can_send()) {
-			sc_work_submit(SC_TIMEOUT);
-		}
+	if (data.sc_accepted > 0U) {
+		/* Wait for the responses */
+		return;
+	}
+
+	LOG_DBG("No indication sent (err %d)", err);
+
+	if (atomic_test_bit(sc->flags, SC_RANGE_CHANGED) && sc_can_send()) {
+		sc_work_submit(SC_TIMEOUT);
 	}
 }
 #endif /* defined(CONFIG_BT_GATT_SERVICE_CHANGED) */
@@ -3164,17 +3243,6 @@ ssize_t bt_gatt_attr_read_cpf(struct bt_conn *conn,
 				 sizeof(value));
 }
 
-struct notify_data {
-	const struct bt_gatt_attr *attr;
-	uint16_t handle;
-	int err;
-	uint16_t type;
-	union {
-		struct bt_gatt_notify_params *nfy_params;
-		struct bt_gatt_indicate_params *ind_params;
-	};
-};
-
 #if defined(CONFIG_BT_GATT_NOTIFY_MULTIPLE)
 
 /* Pending notification batch of each connection. The notifying threads, the
@@ -3592,8 +3660,10 @@ static int gatt_req_send(struct bt_conn *conn, bt_att_func_t func, void *params,
 }
 #endif
 
-static int gatt_indicate(struct bt_conn *conn, uint16_t handle,
-			 struct bt_gatt_indicate_params *params)
+/* Send an indication. The response goes to func with user_data. */
+static int gatt_indicate_send(struct bt_conn *conn, uint16_t handle,
+			      struct bt_gatt_indicate_params *params, bt_att_func_t func,
+			      void *user_data, bool sc)
 {
 	struct net_buf *buf;
 	struct bt_att_indicate *ind;
@@ -3607,9 +3677,7 @@ static int gatt_indicate(struct bt_conn *conn, uint16_t handle,
 	 * notifications and indications to such a client until it becomes
 	 * change-aware.
 	 */
-	if (!(params->func && (params->func == sc_indicate_rsp ||
-	    params->func == sc_restore_rsp)) &&
-	    !bt_gatt_change_aware(conn, false)) {
+	if (!sc && !bt_gatt_change_aware(conn, false)) {
 		return -EAGAIN;
 	}
 #endif
@@ -3638,8 +3706,7 @@ static int gatt_indicate(struct bt_conn *conn, uint16_t handle,
 
 	len = sizeof(*ind) + params->len;
 
-	req = gatt_req_alloc(gatt_indicate_rsp, params, NULL,
-			     BT_ATT_OP_INDICATE, len);
+	req = gatt_req_alloc(func, user_data, NULL, BT_ATT_OP_INDICATE, len);
 	if (!req) {
 		return -ENOMEM;
 	}
@@ -3669,6 +3736,40 @@ static int gatt_indicate(struct bt_conn *conn, uint16_t handle,
 	return err;
 }
 
+#if defined(CONFIG_BT_GATT_SERVICE_CHANGED)
+static void sc_restore_rsp(struct bt_conn *conn, struct bt_gatt_indicate_params *params,
+			   uint8_t err);
+#endif /* CONFIG_BT_GATT_SERVICE_CHANGED */
+
+static int gatt_indicate(struct bt_conn *conn, uint16_t handle,
+			 struct bt_gatt_indicate_params *params)
+{
+	bool sc = false;
+
+#if defined(CONFIG_BT_GATT_SERVICE_CHANGED)
+	sc = (params->func == sc_restore_rsp);
+#endif /* CONFIG_BT_GATT_SERVICE_CHANGED */
+
+	return gatt_indicate_send(conn, handle, params, gatt_indicate_rsp, params, sc);
+}
+
+/* The Service Changed indication of sc_process(): the response carries the
+ * number of the dispatch, not the parameters. The number is made odd, so that
+ * it never matches the aligned address of parameters that bt_gatt_cancel()
+ * looks for.
+ */
+static int gatt_indicate_sc(struct bt_conn *conn, uint16_t handle,
+			    struct bt_gatt_indicate_params *params)
+{
+#if defined(CONFIG_BT_GATT_SERVICE_CHANGED)
+	uintptr_t token = ((uintptr_t)gatt_sc.dispatch << 1) | 1U;
+
+	return gatt_indicate_send(conn, handle, params, sc_indicate_rsp, (void *)token, true);
+#else
+	return gatt_indicate(conn, handle, params);
+#endif /* CONFIG_BT_GATT_SERVICE_CHANGED */
+}
+
 /* Keep the range of a Service Changed indication that could not be sent to a
  * subscribed peer, for its next connection
  */
@@ -3685,6 +3786,7 @@ static uint8_t notify_cb(const struct bt_gatt_attr *attr, uint16_t handle,
 	struct notify_data *data = user_data;
 	struct bt_gatt_ccc_managed_user_data *ccc;
 	bool attempted = false;
+	bool own_sc = false;
 	bool sc;
 	size_t i;
 
@@ -3695,6 +3797,12 @@ static uint8_t notify_cb(const struct bt_gatt_attr *attr, uint16_t handle,
 	ccc = attr->user_data;
 	sc = IS_ENABLED(CONFIG_BT_GATT_SERVICE_CHANGED) && ccc == &sc_ccc &&
 	     data->type == BT_GATT_CCC_INDICATE;
+#if defined(CONFIG_BT_GATT_SERVICE_CHANGED)
+	own_sc = sc && data->sc_own;
+	if (own_sc) {
+		data->sc_visited = true;
+	}
+#endif /* CONFIG_BT_GATT_SERVICE_CHANGED */
 
 	/* Save Service Changed data if peer is not connected */
 	if (IS_ENABLED(CONFIG_BT_GATT_SERVICE_CHANGED) && ccc == &sc_ccc) {
@@ -3776,9 +3884,18 @@ static uint8_t notify_cb(const struct bt_gatt_attr *attr, uint16_t handle,
 		 */
 		if ((data->type == BT_GATT_CCC_INDICATE) &&
 		    (cfg->value & BT_GATT_CCC_INDICATE)) {
-			err = gatt_indicate(conn, data->handle, data->ind_params);
+			if (own_sc) {
+				err = gatt_indicate_sc(conn, data->handle, data->ind_params);
+			} else {
+				err = gatt_indicate(conn, data->handle, data->ind_params);
+			}
+
 			if (err == 0) {
-				data->ind_params->_ref++;
+				if (own_sc) {
+					data->sc_accepted++;
+				} else {
+					data->ind_params->_ref++;
+				}
 			} else if (sc) {
 				notify_sc_keep(data, id, &peer);
 			}
@@ -4113,10 +4230,13 @@ int bt_gatt_notify_multiple(struct bt_conn *conn,
 }
 #endif /* CONFIG_BT_GATT_NOTIFY_MULTIPLE */
 
-int bt_gatt_indicate(struct bt_conn *conn,
-		     struct bt_gatt_indicate_params *params)
+static int gatt_indicate_common(struct bt_conn *conn, struct bt_gatt_indicate_params *params,
+				bool sc_own, struct notify_data *data_out)
 {
 	struct notify_data data;
+
+	data_out->sc_accepted = 0U;
+	data_out->sc_visited = false;
 
 	__ASSERT(params, "invalid parameters\n");
 	__ASSERT(params->attr || params->uuid, "invalid parameters\n");
@@ -4172,12 +4292,26 @@ int bt_gatt_indicate(struct bt_conn *conn,
 	data.err = -ENOTCONN;
 	data.type = BT_GATT_CCC_INDICATE;
 	data.ind_params = params;
+	data.sc_accepted = 0U;
+	data.sc_visited = false;
+	data.sc_own = sc_own;
 
 	params->_ref = 0;
 	bt_gatt_foreach_attr_type(data.handle, 0xffff, BT_UUID_GATT_CCC, NULL,
 				  1, notify_cb, &data);
 
+	data_out->sc_accepted = data.sc_accepted;
+	data_out->sc_visited = data.sc_visited;
+
 	return data.err;
+}
+
+int bt_gatt_indicate(struct bt_conn *conn,
+		     struct bt_gatt_indicate_params *params)
+{
+	struct notify_data data;
+
+	return gatt_indicate_common(conn, params, false, &data);
 }
 
 uint16_t bt_gatt_get_mtu(struct bt_conn *conn)
@@ -8267,6 +8401,7 @@ int bt_gatt_clear(uint8_t id, const bt_addr_le_t *addr)
 void bt_gatt_disconnected(struct bt_conn *conn)
 {
 	LOG_DBG("conn %p", conn);
+
 	bt_gatt_foreach_attr(0x0001, 0xffff, disconnected_cb, conn);
 
 #if defined(CONFIG_BT_GATT_NOTIFY_MULTIPLE)
