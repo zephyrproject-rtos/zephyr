@@ -141,7 +141,9 @@ int websocket_connect(int http_sock, struct websocket_request *req,
  * @param payload Websocket data to send.
  * @param payload_len Length of the data to be sent.
  * @param opcode Operation code (text, binary, ping, pong, close)
- * @param mask Mask the data, see @rfc{6455} for details
+ * @param mask Mask the data, see @rfc{6455} for details. Only clients mask, so
+ *        this needs @kconfig{CONFIG_WEBSOCKET_CLIENT}; without it, the function
+ *        returns -ENOTSUP.
  * @param final Is this final message for this message send. If final == false,
  *        then the first message must have valid opcode and subsequent messages
  *        must have opcode WEBSOCKET_OPCODE_CONTINUE. If final == true and this
@@ -231,7 +233,7 @@ int websocket_unregister(int ws_sock);
 
 /** @cond INTERNAL_HIDDEN */
 
-#if defined(CONFIG_WEBSOCKET_CLIENT)
+#if defined(CONFIG_WEBSOCKET)
 void websocket_init(void);
 #else
 static inline void websocket_init(void)

@@ -20,7 +20,7 @@ config WEBSOCKET
 	help
 	  Helper symbol for generic Websocket support.
 
-if WEBSOCKET_CLIENT
+if WEBSOCKET
 
 config WEBSOCKET_MAX_CONTEXTS
 	int "Max number of websockets to allocate"
@@ -31,6 +31,7 @@ config WEBSOCKET_MAX_CONTEXTS
 
 config WEBSOCKET_DEDICATED_HEAP
 	bool "Use a dedicated heap for websockets"
+	depends on WEBSOCKET_CLIENT
 	help
 	  Use a dedicated heap for websocket-internal allocations.
 
@@ -43,7 +44,7 @@ config WEBSOCKET_DEDICATED_HEAP_SIZE
 
 config HEAP_MEM_POOL_ADD_SIZE_WEBSOCKET
 	int "Kernel heap size that the websocket library adds"
-	depends on !WEBSOCKET_DEDICATED_HEAP
+	depends on WEBSOCKET_CLIENT && !WEBSOCKET_DEDICATED_HEAP
 	default 1500
 	help
 	  Kernel heap size (in bytes) that the websocket library adds. A

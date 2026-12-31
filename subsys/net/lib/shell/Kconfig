@@ -226,9 +226,9 @@ config NET_SHELL_VLAN_SUPPORTED
 	depends on NET_SHELL_SHOW_DISABLED_COMMANDS || NET_VLAN
 
 config NET_SHELL_WEBSOCKET_SUPPORTED
-	bool "Websocket client status"
+	bool "Websocket status"
 	default y
-	depends on NET_SHELL_SHOW_DISABLED_COMMANDS || WEBSOCKET_CLIENT
+	depends on NET_SHELL_SHOW_DISABLED_COMMANDS || WEBSOCKET
 
 config NET_SHELL_QBV_SUPPORTED
 	bool "Qbv Shell"

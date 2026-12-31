@@ -101,7 +101,8 @@ The following net-shell commands are implemented:
    "net vlan", "Show Ethernet virtual LAN information. Only available if
    :kconfig:option:`CONFIG_NET_VLAN` is set."
    "net websocket", "Print websocket information. Only available if
-   :kconfig:option:`CONFIG_WEBSOCKET_CLIENT` is set."
+   :kconfig:option:`CONFIG_WEBSOCKET_CLIENT` or
+   :kconfig:option:`CONFIG_HTTP_SERVER_WEBSOCKET` is set."
    "net wg", "Show WireGuard VPN information and setup VPNs. Only available if
    :kconfig:option:`CONFIG_WIREGUARD` is set."
 

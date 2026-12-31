@@ -16,7 +16,7 @@ LOG_MODULE_DECLARE(net_shell);
 
 #include <zephyr/sys/fdtable.h>
 
-#if defined(CONFIG_WEBSOCKET_CLIENT)
+#if defined(CONFIG_WEBSOCKET)
 
 #include "websocket/websocket_internal.h"
 
@@ -52,11 +52,11 @@ static void websocket_context_cb(struct websocket_context *context,
 
 	(*count)++;
 }
-#endif /* CONFIG_WEBSOCKET_CLIENT */
+#endif /* CONFIG_WEBSOCKET */
 
 static int cmd_net_websocket(const struct shell *sh, size_t argc, char *argv[])
 {
-#if defined(CONFIG_WEBSOCKET_CLIENT)
+#if defined(CONFIG_WEBSOCKET)
 	struct net_shell_user_data user_data;
 	int count = 0;
 
@@ -72,9 +72,10 @@ static int cmd_net_websocket(const struct shell *sh, size_t argc, char *argv[])
 		PR("No connections\n");
 	}
 #else
-	PR_INFO("Set %s to enable %s support.\n", "CONFIG_WEBSOCKET_CLIENT",
+	PR_INFO("Set %s to enable %s support.\n",
+		"CONFIG_WEBSOCKET_CLIENT or CONFIG_HTTP_SERVER_WEBSOCKET",
 		"Websocket");
-#endif /* CONFIG_WEBSOCKET_CLIENT */
+#endif /* CONFIG_WEBSOCKET */
 
 	return 0;
 }

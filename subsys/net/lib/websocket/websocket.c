@@ -168,6 +168,7 @@ static struct websocket_context *websocket_find(int real_sock)
 	return ctx;
 }
 
+#if defined(CONFIG_WEBSOCKET_CLIENT)
 static int response_cb(struct http_response *rsp,
 		       enum http_final_call final_data,
 		       void *user_data)
@@ -470,6 +471,7 @@ out:
 	websocket_context_unref(ctx);
 	return ret;
 }
+#endif /* CONFIG_WEBSOCKET_CLIENT */
 
 int websocket_disconnect(int ws_sock)
 {
@@ -853,6 +855,10 @@ int websocket_send_msg(int ws_sock, const uint8_t *payload, size_t payload_len,
 		return -EINVAL;
 	}
 
+	if (mask && !IS_ENABLED(CONFIG_WEBSOCKET_CLIENT)) {
+		return -ENOTSUP;
+	}
+
 	ctx = zvfs_get_fd_obj(ws_sock, NULL, 0);
 	if (ctx == NULL) {
 		return -EBADF;
@@ -915,7 +921,7 @@ int websocket_send_msg(int ws_sock, const uint8_t *payload, size_t payload_len,
 	}
 
 	/* Add masking value if needed */
-	if (mask) {
+	if (IS_ENABLED(CONFIG_WEBSOCKET_CLIENT) && mask) {
 		int i;
 
 		ctx->masking_value = sys_rand32_get();
@@ -962,7 +968,7 @@ quit:
 	k_mutex_unlock(&ctx->send_lock);
 #endif /* !defined(CONFIG_NET_TEST) */
 
-	if (data_to_send != payload) {
+	if (IS_ENABLED(CONFIG_WEBSOCKET_CLIENT) && data_to_send != payload) {
 		websocket_free(data_to_send);
 	}
 

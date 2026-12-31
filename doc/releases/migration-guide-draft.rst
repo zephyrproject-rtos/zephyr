@@ -1868,11 +1868,25 @@ Networking
   that option alone. One that sets no :kconfig:option:`CONFIG_HEAP_MEM_POOL_SIZE` and enables
   nothing else that adds to the kernel heap now has none, and code that calls ``k_malloc()``
   regardless fails to link. Such applications need to set
-  :kconfig:option:`CONFIG_HEAP_MEM_POOL_SIZE`. The websocket library declares its own need: without
+  :kconfig:option:`CONFIG_HEAP_MEM_POOL_SIZE`. The websocket client declares its own need: without
   :kconfig:option:`CONFIG_WEBSOCKET_DEDICATED_HEAP`, it adds
   :kconfig:option:`CONFIG_HEAP_MEM_POOL_ADD_SIZE_WEBSOCKET` (1500 bytes by default) to the kernel
   heap. An application that sets :kconfig:option:`CONFIG_HEAP_MEM_POOL_SIZE` below the new sum of
   the declared needs gets a CMake warning, and its kernel heap gets the sum.
+
+* :kconfig:option:`CONFIG_HTTP_SERVER_WEBSOCKET` no longer selects
+  :kconfig:option:`CONFIG_WEBSOCKET_CLIENT`, as a server does not need the kernel heap that the
+  client uses to mask its frames. Applications that enable the server and also call
+  :c:func:`websocket_connect`, directly or through a library such as MQTT, must enable
+  :kconfig:option:`CONFIG_WEBSOCKET_CLIENT` themselves, otherwise they fail to link. Without it,
+  :c:func:`websocket_send_msg` returns ``-ENOTSUP`` if asked to mask a frame. The websocket client
+  also selected :kconfig:option:`CONFIG_HTTP_CLIENT`, which in turn enabled
+  :kconfig:option:`CONFIG_DNS_RESOLVER` if the network shell was enabled. Servers that use either
+  of them must now enable it themselves. :kconfig:option:`CONFIG_WEBSOCKET_DEDICATED_HEAP`,
+  :kconfig:option:`CONFIG_WEBSOCKET_DEDICATED_HEAP_SIZE` and
+  :kconfig:option:`CONFIG_HEAP_MEM_POOL_ADD_SIZE_WEBSOCKET` now depend on
+  :kconfig:option:`CONFIG_WEBSOCKET_CLIENT`. Server-only applications that set them get a Kconfig
+  warning and should remove them.
 
 * :kconfig:option:`CONFIG_NET_DHCPV4_MAX_REQUESTED_OPTIONS` now counts only the options added
   with :c:func:`net_dhcpv4_add_option_callback`, on top of the options the DHCPv4 client always
