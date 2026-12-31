@@ -44,6 +44,12 @@ which includes some Kconfig extensions:
           default y
       endif # BAR
 
+- In a ``help`` block, ``$(name)`` expands to the value of the Kconfig
+  preprocessor variable ``name`` when the block is parsed. This lets a
+  template describe each instance using the same variables as its prompt.
+  References to undefined variables and direct calls to preprocessor
+  functions remain literal.
+
 - Environment variables in ``source`` statements are expanded directly, meaning
   no "bounce" symbols with ``option env="ENV_VAR"`` need to be defined.
 

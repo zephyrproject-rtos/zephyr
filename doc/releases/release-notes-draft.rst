@@ -626,6 +626,11 @@ Other notable changes
     predictable at build time and allowing initialization without a system heap. See the
     :ref:`migration guide <migration_4.6>` for capacity sizing and heap configuration changes.
 
+* Kconfig
+
+  * :ref:`Kconfig templates <kconfig_extensions>` can use preprocessor variables in help text.
+    Tools such as menuconfig now show the instance name in descriptions that use ``$(module)``.
+
 * Kernel
 
   * Threads can be created pinned to CPU 0 by default instead of being allowed on all CPUs, with

@@ -3387,6 +3387,14 @@ class Kconfig(object):
 
         self.linenr += len_(lines)
         node.help = "".join(lines).rstrip()
+        if "$(" in node.help:
+            # Only substitute variables defined in Kconfig. Help text can
+            # also contain literal shell commands and environment references.
+            def expand_var(match):
+                var = self.variables.get(match[1])
+                return var.expanded_value if var is not None else match[0]
+
+            node.help = re.sub(r"\$\(([A-Za-z0-9_-]+)\)", expand_var, node.help)
         if line:
             self._line_after_help(line)
 
