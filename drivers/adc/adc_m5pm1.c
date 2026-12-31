@@ -139,6 +139,10 @@ static int adc_m5pm1_channel_setup(const struct device *dev,
 		return -EINVAL;
 	}
 
+	if (channel_cfg->differential) {
+		return -ENOTSUP;
+	}
+
 	if (channel_cfg->gain != ADC_GAIN_1) {
 		return -ENOTSUP;
 	}
