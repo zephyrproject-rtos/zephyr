@@ -1,9 +1,19 @@
+common:
+  tags:
+    - drivers
+    - dac
 tests:
   drivers.dac.emul:
-    tags:
-      - drivers
-      - dac
     platform_allow:
       - native_sim
     integration_platforms:
       - native_sim
+  drivers.dac.emul.userspace:
+    tags:
+      - userspace
+    extra_configs:
+      - CONFIG_TEST_USERSPACE=y
+    platform_allow:
+      - qemu_x86
+    integration_platforms:
+      - qemu_x86

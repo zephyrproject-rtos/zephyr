@@ -32,6 +32,9 @@ static void *dac_emul_setup(void)
 	zassert_true(device_is_ready(dac_emul_unconfigured), "DAC emulator 1 not ready");
 	zassert_true(device_is_ready(dac_emul_many), "DAC emulator many not ready");
 
+	k_object_access_grant(dac_emul_many, k_current_get());
+	k_object_access_grant(dac_no_readback, k_current_get());
+
 	return NULL;
 }
 
@@ -242,7 +245,7 @@ ZTEST(dac_emul_tests, test_read_value_null_pointer)
 	zassert_equal(ret, -EINVAL, "NULL pointer should return -EINVAL");
 }
 
-ZTEST(dac_emul_tests, test_read_value_dt)
+ZTEST_USER(dac_emul_tests, test_read_value_dt)
 {
 	uint32_t value;
 
@@ -255,7 +258,7 @@ ZTEST(dac_emul_tests, test_read_value_dt)
 	zassert_equal(value, 1000);
 }
 
-ZTEST(dac_emul_tests, test_read_value_not_supported)
+ZTEST_USER(dac_emul_tests, test_read_value_not_supported)
 {
 	uint32_t value;
 
