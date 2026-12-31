@@ -155,6 +155,8 @@ tests:
       - hexagon
     platform_exclude:
       - qemu_x86_tiny/atom       # See #105603
+      - qemu_hexagon/qemu_hexagon_virt     # CI QEMU page-cross TLB miss loop
+      - qemu_hexagon/qemu_hexagon_virt/smp # CI QEMU page-cross TLB miss loop
     filter: CONFIG_MMU or CONFIG_RISCV_PMP
     integration_platforms:
       - qemu_cortex_a53         # ARM Cortex-A53 (ARMv8-A ISA)
