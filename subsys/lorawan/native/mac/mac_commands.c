@@ -20,6 +20,8 @@ LOG_MODULE_DECLARE(lorawan_native_mac, CONFIG_LORAWAN_LOG_LEVEL);
 /* LinkADRReq carries four payload bytes, its answer a status byte */
 #define MAC_CMD_LINK_ADR_REQ_LEN	5
 #define MAC_CMD_LINK_ADR_ANS_LEN	2
+/* DevStatusReq has no payload, its answer two bytes behind the CID */
+#define MAC_CMD_DEV_STATUS_ANS_LEN	3
 
 /* DataRate, TXPower and NbTrans all take this value to mean "leave the
  * parameter where it is" (TS001 5.2).
@@ -48,6 +50,13 @@ LOG_MODULE_DECLARE(lorawan_native_mac, CONFIG_LORAWAN_LOG_LEVEL);
 
 /* The DeviceTimeAns fractional second counts in 1/256 s increments */
 #define MAC_CMD_DEVICE_TIME_FRAC_HZ	256
+
+/* RadioStatus holds the SNR as a signed six-bit field (TS001 5.5) */
+#define MAC_CMD_DEV_STATUS_SNR_MASK	0x3fU
+#define MAC_CMD_DEV_STATUS_SNR_MIN	(-32)
+#define MAC_CMD_DEV_STATUS_SNR_MAX	31
+/* Battery level the answer reports when the application supplies none */
+#define MAC_CMD_DEV_STATUS_NO_BATTERY	0xffU
 
 /* Downlink command payload lengths in bytes, excluding the CID */
 struct mac_dl_cmd_info {
@@ -79,10 +88,16 @@ static const struct mac_dl_cmd_info dl_cmd_table[] = {
 };
 
 static lorawan_link_check_ans_cb_t link_check_cb;
+static lorawan_battery_level_cb_t battery_level_cb;
 
 void mac_cmd_set_link_check_cb(lorawan_link_check_ans_cb_t cb)
 {
 	link_check_cb = cb;
+}
+
+void mac_cmd_set_battery_level_cb(lorawan_battery_level_cb_t cb)
+{
+	battery_level_cb = cb;
 }
 
 static void mac_cmd_handle_link_check_ans(struct lwan_ctx *ctx,
@@ -388,7 +403,21 @@ static void mac_cmd_handle_tx_param_setup(struct lwan_ctx *ctx, uint8_t param)
 		ctx->mac.ul_dwell_time, ctx->mac.dl_dwell_time, ctx->mac.max_eirp_dbm);
 }
 
-uint8_t mac_cmd_process_dl_fopts(struct lwan_ctx *ctx, const uint8_t *fopts, size_t fopts_len)
+/*
+ * The answer reports the ratio of the frame that asked, so a later
+ * downlink carrying no request must not move it.
+ */
+static void mac_cmd_handle_dev_status_req(struct lwan_ctx *ctx, int8_t snr)
+{
+	ctx->mac.dev_status_snr = CLAMP(snr, MAC_CMD_DEV_STATUS_SNR_MIN,
+					MAC_CMD_DEV_STATUS_SNR_MAX);
+	ctx->mac.dev_status_ans_pending = true;
+
+	LOG_INF("DevStatusReq: snr=%d dB", ctx->mac.dev_status_snr);
+}
+
+uint8_t mac_cmd_process_dl_fopts(struct lwan_ctx *ctx, const uint8_t *fopts, size_t fopts_len,
+				 int8_t snr)
 {
 	bool adr_block_seen = false;
 	uint8_t dl_flags = 0;
@@ -425,6 +454,9 @@ uint8_t mac_cmd_process_dl_fopts(struct lwan_ctx *ctx, const uint8_t *fopts, siz
 		case MAC_CMD_TX_PARAM_SETUP:
 			mac_cmd_handle_tx_param_setup(ctx, fopts[pos + 1]);
 			break;
+		case MAC_CMD_DEV_STATUS:
+			mac_cmd_handle_dev_status_req(ctx, snr);
+			break;
 		case MAC_CMD_DEVICE_TIME:
 			mac_cmd_handle_device_time_ans(ctx, &fopts[pos + 1]);
 			dl_flags |= LORAWAN_TIME_UPDATED;
@@ -454,6 +486,11 @@ size_t mac_cmd_next_ul_fopts_len(const struct lwan_ctx *ctx)
 	if (ctx->mac.tx_param_setup_ans_pending &&
 	    pos + MAC_CMD_TX_PARAM_SETUP_ANS_LEN <= LWAN_MAX_FOPTS_LEN) {
 		pos += MAC_CMD_TX_PARAM_SETUP_ANS_LEN;
+	}
+
+	if (ctx->mac.dev_status_ans_pending &&
+	    pos + MAC_CMD_DEV_STATUS_ANS_LEN <= LWAN_MAX_FOPTS_LEN) {
+		pos += MAC_CMD_DEV_STATUS_ANS_LEN;
 	}
 
 	if (ctx->mac.link_check_pending &&
@@ -490,6 +527,7 @@ size_t mac_cmd_build_ul_fopts(struct lwan_ctx *ctx,
 	ctx->mac.ul_built_link_check_req = false;
 	ctx->mac.ul_built_device_time_req = false;
 	ctx->mac.ul_built_link_adr_ans = 0;
+	ctx->mac.ul_built_dev_status_ans = false;
 
 	/* An answer the server is waiting for goes out ahead of a request. */
 	for (uint8_t i = 0; i < ctx->mac.link_adr_ans_pending; i++) {
@@ -504,6 +542,14 @@ size_t mac_cmd_build_ul_fopts(struct lwan_ctx *ctx,
 	if (ctx->mac.tx_param_setup_ans_pending &&
 	    pos + MAC_CMD_TX_PARAM_SETUP_ANS_LEN <= max_len) {
 		buf[pos++] = MAC_CMD_TX_PARAM_SETUP;
+	}
+
+	if (ctx->mac.dev_status_ans_pending && pos + MAC_CMD_DEV_STATUS_ANS_LEN <= max_len) {
+		buf[pos++] = MAC_CMD_DEV_STATUS;
+		buf[pos++] = battery_level_cb != NULL ? battery_level_cb()
+						      : MAC_CMD_DEV_STATUS_NO_BATTERY;
+		buf[pos++] = (uint8_t)ctx->mac.dev_status_snr & MAC_CMD_DEV_STATUS_SNR_MASK;
+		ctx->mac.ul_built_dev_status_ans = true;
 	}
 
 	if (ctx->mac.link_check_pending &&
@@ -525,6 +571,11 @@ void mac_cmd_commit_ul_fopts(struct lwan_ctx *ctx)
 	if (ctx->mac.ul_built_link_adr_ans > 0) {
 		ctx->mac.link_adr_ans_pending -= ctx->mac.ul_built_link_adr_ans;
 		ctx->mac.ul_built_link_adr_ans = 0;
+	}
+
+	if (ctx->mac.ul_built_dev_status_ans) {
+		ctx->mac.dev_status_ans_pending = false;
+		ctx->mac.ul_built_dev_status_ans = false;
 	}
 
 	if (ctx->mac.ul_built_link_check_req) {

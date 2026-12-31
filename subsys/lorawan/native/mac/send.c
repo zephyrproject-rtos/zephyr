@@ -400,7 +400,7 @@ static int mac_dispatch_dl_payload(struct lwan_ctx *ctx,
 static int mac_process_dl_mac_payload(struct lwan_ctx *ctx,
 				      struct dl_frame_info *frame_info,
 				      const struct dl_payload_info *payload,
-				      const uint8_t *rx_buf)
+				      int8_t snr, const uint8_t *rx_buf)
 {
 	uint8_t mac_payload[MAX_RX_BUF_SIZE];
 	int ret;
@@ -418,7 +418,7 @@ static int mac_process_dl_mac_payload(struct lwan_ctx *ctx,
 	LOG_DBG("Port-0 MAC commands: len=%zu fcnt=%u",
 		payload->len, frame_info->fcnt_down);
 
-	frame_info->flags |= mac_cmd_process_dl_fopts(ctx, mac_payload, payload->len);
+	frame_info->flags |= mac_cmd_process_dl_fopts(ctx, mac_payload, payload->len, snr);
 
 	return 0;
 }
@@ -627,11 +627,11 @@ static int mac_parse_downlink(struct lwan_ctx *ctx, const uint8_t *rx_buf,
 	mac_cmd_dl_received(ctx);
 
 	frame_info.flags |= mac_cmd_process_dl_fopts(
-		ctx, &rx_buf[sizeof(struct lorawan_pkt_data_header)], frame_info.fopts_len);
+		ctx, &rx_buf[sizeof(struct lorawan_pkt_data_header)], frame_info.fopts_len, snr);
 
 	if (has_payload && payload.port == 0) {
 		ret = mac_process_dl_mac_payload(ctx, &frame_info, &payload,
-						 rx_buf);
+						 snr, rx_buf);
 		if (ret != 0) {
 			return ret;
 		}

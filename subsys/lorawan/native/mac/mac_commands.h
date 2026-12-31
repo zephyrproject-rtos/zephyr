@@ -124,10 +124,13 @@ void mac_cmd_dl_received(struct lwan_ctx *ctx);
  * @param ctx Stack context.
  * @param fopts FOpts bytes from the downlink frame.
  * @param fopts_len Length of @p fopts in bytes.
+ * @param snr Signal-to-noise ratio of the frame in dB, which a
+ *            DevStatusReq asks the device to report back.
  * @return The @ref lorawan_dl_flags bits the commands raised, which the
  *         frame reports to the application.
  */
-uint8_t mac_cmd_process_dl_fopts(struct lwan_ctx *ctx, const uint8_t *fopts, size_t fopts_len);
+uint8_t mac_cmd_process_dl_fopts(struct lwan_ctx *ctx, const uint8_t *fopts, size_t fopts_len,
+				 int8_t snr);
 
 /**
  * @brief Register the application's LinkCheckAns callback.
@@ -136,6 +139,14 @@ uint8_t mac_cmd_process_dl_fopts(struct lwan_ctx *ctx, const uint8_t *fopts, siz
  *           LinkCheckAns is received; NULL clears the registration.
  */
 void mac_cmd_set_link_check_cb(lorawan_link_check_ans_cb_t cb);
+
+/**
+ * @brief Register the application's battery level callback.
+ *
+ * @param cb Callback returning the level a DevStatusAns reports; NULL
+ *           clears the registration and the answer reports 255.
+ */
+void mac_cmd_set_battery_level_cb(lorawan_battery_level_cb_t cb);
 
 /**
  * @brief Deliver any pending LinkCheckAns to the registered callback.

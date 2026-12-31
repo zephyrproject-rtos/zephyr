@@ -23,7 +23,6 @@ LOG_MODULE_REGISTER(lorawan_native, CONFIG_LORAWAN_LOG_LEVEL);
 #define LWAN_MAX_CONF_TRIES		15
 
 static struct {
-	lorawan_battery_level_cb_t battery_cb;
 	lorawan_dr_changed_cb_t dr_changed_cb;
 } api_state;
 
@@ -409,7 +408,7 @@ int lorawan_set_channels_mask(uint16_t *channels_mask,
 
 void lorawan_register_battery_level_callback(lorawan_battery_level_cb_t cb)
 {
-	api_state.battery_cb = cb;
+	mac_cmd_set_battery_level_cb(cb);
 }
 
 void lorawan_register_downlink_callback(struct lorawan_downlink_cb *cb)

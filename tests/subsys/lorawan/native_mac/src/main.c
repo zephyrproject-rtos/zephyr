@@ -155,7 +155,7 @@ static void feed(uint8_t param)
 {
 	uint8_t fopts[] = {CID_TX_PARAM_SETUP, param};
 
-	(void)mac_cmd_process_dl_fopts(&ctx, fopts, sizeof(fopts));
+	(void)mac_cmd_process_dl_fopts(&ctx, fopts, sizeof(fopts), 0);
 }
 
 static void feed_device_time(uint32_t seconds, uint8_t frac)
@@ -164,7 +164,7 @@ static void feed_device_time(uint32_t seconds, uint8_t frac)
 
 	sys_put_le32(seconds, &fopts[1]);
 
-	(void)mac_cmd_process_dl_fopts(&ctx, fopts, sizeof(fopts));
+	(void)mac_cmd_process_dl_fopts(&ctx, fopts, sizeof(fopts), 0);
 }
 
 /* Fill one LinkADRReq into @p out, which holds five bytes */
@@ -184,7 +184,7 @@ static void feed_link_adr(uint8_t dr, uint8_t power, uint16_t ch_mask, uint8_t c
 
 	put_link_adr(fopts, dr, power, ch_mask, ch_mask_cntl, nb_trans);
 
-	(void)mac_cmd_process_dl_fopts(&ctx, fopts, sizeof(fopts));
+	(void)mac_cmd_process_dl_fopts(&ctx, fopts, sizeof(fopts), 0);
 }
 
 static unsigned int dr_changed_calls;
@@ -471,7 +471,7 @@ ZTEST(lorawan_native_mac, test_a_truncated_device_time_ans_is_dropped)
 {
 	uint8_t fopts[] = {CID_DEVICE_TIME, 0, 0, 0, 0};
 
-	zassert_equal(mac_cmd_process_dl_fopts(&ctx, fopts, sizeof(fopts)), 0);
+	zassert_equal(mac_cmd_process_dl_fopts(&ctx, fopts, sizeof(fopts), 0), 0);
 
 	zassert_false(ctx.mac.device_time_valid);
 }
@@ -482,9 +482,9 @@ ZTEST(lorawan_native_mac, test_the_answer_reports_the_time_update)
 	uint8_t time_ans[] = {CID_DEVICE_TIME, 0, 0, 0, 0, 0};
 	uint8_t tx_param[] = {CID_TX_PARAM_SETUP, TX_PARAM_UL_DWELL | 5U};
 
-	zassert_equal(mac_cmd_process_dl_fopts(&ctx, time_ans, sizeof(time_ans)),
+	zassert_equal(mac_cmd_process_dl_fopts(&ctx, time_ans, sizeof(time_ans), 0),
 		      LORAWAN_TIME_UPDATED);
-	zassert_equal(mac_cmd_process_dl_fopts(&ctx, tx_param, sizeof(tx_param)), 0);
+	zassert_equal(mac_cmd_process_dl_fopts(&ctx, tx_param, sizeof(tx_param), 0), 0);
 }
 
 ZTEST(lorawan_native_mac, test_device_time_req_rides_the_next_uplink)
@@ -622,7 +622,7 @@ ZTEST(lorawan_native_mac, test_a_refused_block_puts_the_channels_back)
 	put_link_adr(&fopts[0], 2, 2, 0x0003, 0, 1);
 	put_link_adr(&fopts[5], 2, 2, 0x000f, 7, 1);
 
-	(void)mac_cmd_process_dl_fopts(&ctx, fopts, sizeof(fopts));
+	(void)mac_cmd_process_dl_fopts(&ctx, fopts, sizeof(fopts), 0);
 
 	for (size_t i = 0; i < ADR_REGION_CHANNELS; i++) {
 		zassert_true(ctx.channels[i].enabled, "channel %zu stayed off", i);
@@ -638,7 +638,7 @@ ZTEST(lorawan_native_mac, test_a_block_takes_the_last_datarate_and_every_mask)
 	put_link_adr(&fopts[0], 1, 1, 0x0003, 0, 1);
 	put_link_adr(&fopts[5], 5, 4, 0x0009, 0, 3);
 
-	(void)mac_cmd_process_dl_fopts(&ctx, fopts, sizeof(fopts));
+	(void)mac_cmd_process_dl_fopts(&ctx, fopts, sizeof(fopts), 0);
 
 	zassert_equal(ctx.current_dr, 5);
 	zassert_equal(ctx.mac.tx_power_idx, 4);
@@ -696,7 +696,7 @@ ZTEST(lorawan_native_mac, test_a_block_answers_once_per_request)
 		put_link_adr(&fopts[i * 5], 2, 2, 0x000f, 0, 1);
 	}
 
-	(void)mac_cmd_process_dl_fopts(&ctx, fopts, sizeof(fopts));
+	(void)mac_cmd_process_dl_fopts(&ctx, fopts, sizeof(fopts), 0);
 
 	zassert_equal(mac_cmd_build_ul_fopts(&ctx, ul, sizeof(ul)), 6);
 	for (size_t i = 0; i < 3; i++) {
@@ -719,7 +719,7 @@ ZTEST(lorawan_native_mac, test_a_second_block_in_one_frame_is_dropped)
 	fopts[7] = 0;
 	put_link_adr(&fopts[8], 5, 5, 0x0001, 0, 2);
 
-	(void)mac_cmd_process_dl_fopts(&ctx, fopts, sizeof(fopts));
+	(void)mac_cmd_process_dl_fopts(&ctx, fopts, sizeof(fopts), 0);
 
 	zassert_equal(ctx.current_dr, 2, "the dropped block was applied");
 	zassert_equal(ctx.mac.nb_trans, 1);
@@ -771,7 +771,7 @@ ZTEST(lorawan_native_mac, test_a_truncated_link_adr_req_is_dropped)
 
 	use_adr_region();
 
-	(void)mac_cmd_process_dl_fopts(&ctx, fopts, sizeof(fopts));
+	(void)mac_cmd_process_dl_fopts(&ctx, fopts, sizeof(fopts), 0);
 
 	zassert_equal(ctx.current_dr, 0);
 	zassert_equal(mac_cmd_build_ul_fopts(&ctx, ul, sizeof(ul)), 0);
