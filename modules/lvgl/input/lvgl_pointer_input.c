@@ -150,9 +150,12 @@ static void lvgl_pointer_process_event(struct input_event *evt, void *user_data)
 		point->y = cap->y_resolution - 1;
 	}
 
-	if (k_msgq_put(cfg->common_config.event_msgq, &data->common_data.pending_event,
-		       K_NO_WAIT) != 0) {
-		LOG_WRN("Could not put input data into queue");
+	/* Every event holds the complete pointer state, so the newest one is the one to keep:
+	 * discarding it could lose the final release.
+	 */
+	if (k_msgq_put_overwrite(cfg->common_config.event_msgq,
+				 &data->common_data.pending_event) != 0) {
+		LOG_WRN("Input queue full, discarded oldest event");
 	}
 }
 
