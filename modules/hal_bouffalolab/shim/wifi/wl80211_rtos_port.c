@@ -5,6 +5,7 @@
  */
 
 #include <zephyr/kernel.h>
+#include <zephyr/kernel/dedicated_workq.h>
 #include <zephyr/irq.h>
 #include <zephyr/logging/log.h>
 
@@ -25,18 +26,24 @@ struct evt_work {
 
 extern unsigned int timeouts_handler(void);
 
+K_DEDICATED_WORK_QUEUE_DECLARE(bflb_wl80211, BFLB_WL80211);
+K_DEDICATED_WORK_QUEUE_DEFINE(bflb_wl80211, BFLB_WL80211);
+
 /* Single-thread only: blob calls rtos_lock/unlock from macsw task, never ISR. */
 static unsigned int rtos_lock_key;
 
-static void timeout_timer_handler(struct k_timer *timer);
-static K_TIMER_DEFINE(wl80211_timeout_timer, timeout_timer_handler, NULL);
+static void timeout_work_handler(struct k_work *work);
+static K_WORK_DELAYABLE_DEFINE(timeout_work, timeout_work_handler);
 
-static void timeout_timer_handler(struct k_timer *timer)
+static void timeout_work_handler(struct k_work *work)
 {
-	unsigned int next_ms = timeouts_handler();
+	const unsigned int next_ms = timeouts_handler();
 
+	ARG_UNUSED(work);
+
+	/* Scheduling keeps a deadline already set by a callback */
 	if (next_ms > 0) {
-		k_timer_start(timer, K_MSEC(next_ms), K_NO_WAIT);
+		bflb_wl80211_work_schedule(&timeout_work, K_MSEC(next_ms));
 	}
 }
 
@@ -143,7 +150,7 @@ void rtos_timeouts_init(void)
 
 void rtos_timeouts_start(unsigned int delay)
 {
-	k_timer_start(&wl80211_timeout_timer, K_MSEC(delay), K_NO_WAIT);
+	bflb_wl80211_work_reschedule(&timeout_work, K_MSEC(delay));
 }
 
 void rtos_start_evt_task(void (*handler)(void))
