@@ -1,0 +1,28 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+title: Baochip bao1x GPIO port
+
+description: |
+  One of ports A to F of the GPIO of the Baochip bao1x, a child of the node
+  of the IOX. Its address is the number of the port, 0 for port A.
+
+  A pin has a pull-up but no pull-down, and is push-pull. The eight
+  interrupts of the IOX are shared by the pins of all ports: an interrupt at
+  one edge or at a level takes one of them and an interrupt at both edges
+  takes two.
+
+compatible: "baochip,bao1x-gpio"
+
+include: [gpio-controller.yaml, base.yaml]
+
+properties:
+  reg:
+    required: true
+
+  "#gpio-cells":
+    const: 2
+
+gpio-cells:
+  - pin
+  - flags
