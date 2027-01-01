@@ -1092,13 +1092,14 @@
 			#address-cells = <1>;
 			#size-cells = <0>;
 			clock-frequency = <2000000>;
-			ce-gpios = <&test_gpio 0 0>;
 			status = "okay";
 
 			test_chipone_co5300: co5300@0 {
 				compatible = "chipone,co5300";
 				reg = <0>;
+				ce-gpio = <&test_gpio 0 0>;
 				mspi-max-frequency = <30000000>;
+				/* CO5300 requires 10 ns for both CE setup and hold. */
 				pixel-format = "rgb565x";
 				width = <466>;
 				height = <466>;

@@ -3,6 +3,10 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/mspi/mspi.h>
+
 / {
 	aliases {
 		mspi0 = &mspi0;
@@ -10,10 +14,22 @@
 };
 
 &mspi0 {
+	ce-gpios = <&gpio0 5 GPIO_ACTIVE_LOW>, <&gpio0 6 GPIO_ACTIVE_LOW>;
+
 	mspi_device: mspi_device@0 {
 		compatible = "zephyr,emul-device-mspi";
 		reg = <0x0>;
+		mspi-ce = <0 MSPI_CE_HIGH>;
 		mspi-max-frequency = <48000000>;
+		memory-boundary = <0>;
+		mspi-ce-timing = <MSPI_CE_TIMING_64(2000, 2000, 10000000000, 10)>; /* 10 ms */
 		status = "okay";
+	};
+
+	mspi_device@1 {
+		compatible = "zephyr,emul-device-mspi";
+		reg = <1>;
+		ce-gpio = <&gpio0 7 GPIO_ACTIVE_HIGH>;
+		mspi-max-frequency = <48000000>;
 	};
 };

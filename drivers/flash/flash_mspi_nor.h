@@ -183,7 +183,6 @@ struct flash_mspi_nor_data {
 	struct jesd216_erase_type erase_types[JESD216_NUM_ERASE_TYPES];
 	struct flash_mspi_nor_cmd_info cmd_info;
 	struct flash_mspi_nor_switch_info switch_info;
-	const struct mspi_dev_cfg *last_applied_cfg;
 #if defined(WITH_DPD)
 	uint32_t enter_dpd_cycle;
 #endif
@@ -202,6 +201,13 @@ struct flash_mspi_nor_data {
 	struct mspi_dev_cfg mspi_dev_read_cfg;
 	const struct mspi_dev_cfg *write_cfg;
 	struct mspi_dev_cfg mspi_dev_write_cfg;
+	/*
+	 * Complete configuration currently programmed into the controller.
+	 * Partial updates are merged into it, so it always describes the whole
+	 * device rather than only the fields of the last call.
+	 */
+	struct mspi_dev_cfg applied_cfg;
+	bool applied_cfg_valid;
 };
 
 #ifdef __cplusplus

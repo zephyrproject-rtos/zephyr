@@ -30,9 +30,10 @@ description: |
     that is a device that requests 0 on a controller without clock-frequency,
     there are no waits and the GPIO accesses alone set the rate.
 
-  - The maximum CE active time of a device (time_to_break) is not enforced. CE
-    stays asserted for a whole packet; a packet is never interrupted to
-    release and reassert CE, however long it takes.
+  - GPIO CE setup and hold times are rounded up to whole microseconds.
+    Setup applies when CE is asserted and hold applies before it is released.
+    Nonzero minimum inactive and maximum active times are rejected with
+    -ENOTSUP.
 
   - The memory boundary of a device (mem_boundary) is not enforced. A packet
     that crosses the boundary is not split, so the device driver has to issue
@@ -77,7 +78,6 @@ examples:
                    <&gpio3 9 GPIO_ACTIVE_HIGH>,
                    <&gpio3 10 (GPIO_ACTIVE_HIGH | GPIO_PULL_UP)>,
                    <&gpio3 11 (GPIO_ACTIVE_HIGH | GPIO_PULL_UP)>;
-        ce-gpios = <&gpio3 0 GPIO_ACTIVE_LOW>;
         clock-frequency = <DT_FREQ_K(250)>;
 
         flash@0 {
@@ -90,6 +90,6 @@ examples:
             mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
             mspi-cpp-mode = "MSPI_CPP_MODE_0";
             mspi-endian = "MSPI_BIG_ENDIAN";
-            mspi-ce-polarity = "MSPI_CE_ACTIVE_LOW";
+            ce-gpio = <&gpio3 0 GPIO_ACTIVE_LOW>;
         };
     };

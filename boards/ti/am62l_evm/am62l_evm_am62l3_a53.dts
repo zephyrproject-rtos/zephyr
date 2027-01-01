@@ -7,6 +7,7 @@
 /dts-v1/;
 
 #include <ti/am62l3_a53.dtsi>
+#include <zephyr/dt-bindings/mspi/mspi.h>
 #include "am62l_evm_am62l3_a53-pinctrl.dtsi"
 
 / {
@@ -251,14 +252,18 @@
 		size = <DT_SIZE_M(512)>; /* 512 Mbits(64 MB) - input in Bits */
 		erase-block-size = <DT_SIZE_K(256)>;
 		mspi-max-frequency = <DT_FREQ_M(25)>;
+		/* S28HS512T mode 0 requires 5 ns setup at SPI startup, 4 ns in octal
+		 * mode and 4 ns hold in both modes. CE high time is 10 ns after
+		 * reads and 50 ns after program, erase or octal CRC register reads.
+		 * An aborted command needs 20 ns in SPI and 50 ns in octal mode.
+		 */
 		mspi-io-mode = "MSPI_IO_MODE_OCTAL";
 		mspi-endian = "MSPI_LITTLE_ENDIAN";
 		mspi-data-rate = "MSPI_DATA_RATE_DUAL";
 		address-length = "ADDR_4_BYTE";
 		command-length = "INSTR_2_BYTE";
-		mspi-hardware-ce-num = <0>;
+		mspi-ce = <0 MSPI_CE_LOW>;
 		mspi-cpp-mode = "MSPI_CPP_MODE_0";
-		mspi-ce-polarity = "MSPI_CE_ACTIVE_LOW";
 		initial-soft-reset;
 		t-reset-recovery = <90000>; /* 90us */
 		#address-cells = <1>;

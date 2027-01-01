@@ -14,13 +14,6 @@ properties:
   mspi-data-rate:
     required: true
 
-  mspi-hardware-ce-num:
-    type: int
-    required: true
-    description: |
-      It can be only CE0 or CE1,
-      but there could be multiple of CE0 or CE1 for a controller
-
   rx-dummy:
     required: true
 

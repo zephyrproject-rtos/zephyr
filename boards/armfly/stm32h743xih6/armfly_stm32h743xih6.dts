@@ -11,6 +11,7 @@
 #include <zephyr/dt-bindings/memory-attr/memory-attr-arm.h>
 #include <zephyr/dt-bindings/pwm/pwm.h>
 #include <zephyr/dt-bindings/memory-controller/stm32-fmc-nor-psram.h>
+#include <zephyr/dt-bindings/mspi/mspi.h>
 
 / {
 	compatible = "armfly,stm32h743xih6";
@@ -292,9 +293,12 @@
 			    19 f7 4d ff e9 70 f9 a5];
 		sfdp-ff84 = [ff 0a 00 fe 21 ff dc ff];
 		mspi-max-frequency = <DT_FREQ_M(50)>;
+		/* W25Q256JV requires 3 ns setup and hold. CE high time is 10 ns
+		 * after reads (tSHSL1) and 50 ns after erase, program or write (tSHSL2).
+		 */
 		mspi-io-mode = "MSPI_IO_MODE_QUAD_1_1_4";
 		mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
-		mspi-hardware-ce-num = <0>;
+		mspi-ce = <0 MSPI_CE_LOW>;
 		use-4byte-addressing;
 		status = "okay";
 	};

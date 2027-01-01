@@ -72,36 +72,46 @@ struct mspi_emul_data {
  * @param dev_id Pointer to the device ID structure from a device.
  * @return 0 The device is on this MSPI bus.
  * @return -ENODEV The device is not on this MSPI bus.
+ * @return -EINVAL The device has an invalid CE mode or polarity.
  */
 static inline int mspi_verify_device(const struct device *controller,
 				     const struct mspi_dev_id *dev_id)
 {
 	const struct mspi_emul_data *data = controller->data;
-	int device_index = data->mspicfg.num_periph;
-	int ret = 0;
+	const struct gpio_dt_spec *gpio = &dev_id->ce.ce_gpio;
+	const uint16_t idx = dev_id->dev_idx;
 
-	if (data->mspicfg.num_ce_gpios != 0) {
-		for (int i = 0; i < data->mspicfg.num_periph; i++) {
-			if (dev_id->ce.port == data->mspicfg.ce_group[i].port &&
-			    dev_id->ce.pin == data->mspicfg.ce_group[i].pin &&
-			    dev_id->ce.dt_flags == data->mspicfg.ce_group[i].dt_flags) {
-				device_index = i;
-			}
-		}
+	if (idx >= data->mspicfg.num_periph) {
+		LOG_ERR("%u, invalid device ID.", __LINE__);
+		return -ENODEV;
+	}
 
-		if (device_index >= data->mspicfg.num_periph ||
-		    device_index != dev_id->dev_idx) {
-			LOG_ERR("%u, invalid device ID.", __LINE__);
-			return -ENODEV;
-		}
-	} else {
-		if (dev_id->dev_idx >= data->mspicfg.num_periph) {
+	if (idx < data->mspicfg.num_ce_gpios) {
+		const struct gpio_dt_spec *ce = &data->mspicfg.ce_group[idx];
+
+		/* Slots without a GPIO use only the device index for identification. */
+		if (ce->port != NULL &&
+		    (ce->port != gpio->port || ce->pin != gpio->pin ||
+		     ce->dt_flags != gpio->dt_flags)) {
 			LOG_ERR("%u, invalid device ID.", __LINE__);
 			return -ENODEV;
 		}
 	}
 
-	return ret;
+	if (dev_id->ce.ce_mode == MSPI_CE_MODE_HARDWARE) {
+		if (dev_id->ce.ce_polarity != MSPI_CE_ACTIVE_LOW &&
+		    dev_id->ce.ce_polarity != MSPI_CE_ACTIVE_HIGH) {
+			return -EINVAL;
+		}
+	} else if (dev_id->ce.ce_mode == MSPI_CE_MODE_GPIO) {
+		if (dev_id->ce.ce_gpio.port == NULL) {
+			return -EINVAL;
+		}
+	} else {
+		return -EINVAL;
+	}
+
+	return 0;
 }
 
 /**
@@ -209,10 +219,6 @@ static inline int mspi_dev_cfg_check_save(const struct device *controller,
 {
 	struct mspi_emul_data *data = controller->data;
 
-	if (param_mask & MSPI_DEVICE_CONFIG_CE_NUM) {
-		data->dev_cfg.ce_num = dev_cfg->ce_num;
-	}
-
 	if (param_mask & MSPI_DEVICE_CONFIG_FREQUENCY) {
 		if (dev_cfg->freq > MSPI_MAX_FREQ) {
 			LOG_ERR("%u, freq is too large.", __LINE__);
@@ -253,14 +259,6 @@ static inline int mspi_dev_cfg_check_save(const struct device *controller,
 		data->dev_cfg.endian = dev_cfg->endian;
 	}
 
-	if (param_mask & MSPI_DEVICE_CONFIG_CE_POL) {
-		if (dev_cfg->ce_polarity > MSPI_CE_ACTIVE_HIGH) {
-			LOG_ERR("%u, Invalid ce_polarity.", __LINE__);
-			return -EINVAL;
-		}
-		data->dev_cfg.ce_polarity = dev_cfg->ce_polarity;
-	}
-
 	if (param_mask & MSPI_DEVICE_CONFIG_DQS) {
 		if (dev_cfg->dqs_enable && !data->mspicfg.dqs_support) {
 			LOG_ERR("%u, DQS mode not supported.", __LINE__);
@@ -297,8 +295,8 @@ static inline int mspi_dev_cfg_check_save(const struct device *controller,
 		data->dev_cfg.mem_boundary = dev_cfg->mem_boundary;
 	}
 
-	if (param_mask & MSPI_DEVICE_CONFIG_BREAK_TIME) {
-		data->dev_cfg.time_to_break = dev_cfg->time_to_break;
+	if (param_mask & MSPI_DEVICE_CONFIG_CE_TIMING) {
+		data->dev_cfg.ce_timing = dev_cfg->ce_timing;
 	}
 
 	return 0;
@@ -466,8 +464,7 @@ static int mspi_emul_config(const struct mspi_dt_spec *spec)
 		return -ENOTSUP;
 	}
 
-	if (config->num_ce_gpios != 0 &&
-	    config->num_ce_gpios != config->num_periph) {
+	if (config->num_ce_gpios > config->num_periph) {
 		LOG_ERR("%u, Invalid number of ce_gpios.", __LINE__);
 		return -EINVAL;
 	}
@@ -518,7 +515,16 @@ static int mspi_emul_dev_config(const struct device *controller,
 	struct mspi_emul_data *data = controller->data;
 	int ret = 0;
 
+	if (param_mask == MSPI_DEVICE_CONFIG_NONE) {
+		return dev_id != NULL && data->dev_id == dev_id ? 0 : -ESTALE;
+	}
+
 	if (data->dev_id != dev_id) {
+		if (param_mask != MSPI_DEVICE_CONFIG_ALL) {
+			LOG_ERR("%u, must configure all parameters for new device.", __LINE__);
+			return -EINVAL;
+		}
+
 		if (k_mutex_lock(&data->lock, K_MSEC(CONFIG_MSPI_COMPLETION_TIMEOUT_TOLERANCE))) {
 			LOG_ERR("%u, Failed to access controller.", __LINE__);
 			return -EBUSY;
@@ -533,31 +539,14 @@ static int mspi_emul_dev_config(const struct device *controller,
 	while (mspi_is_inp(controller)) {
 	}
 
-	if (param_mask == MSPI_DEVICE_CONFIG_NONE &&
-	    !data->mspicfg.sw_multi_periph) {
-		/* Do nothing except obtaining the controller lock */
-	} else if (param_mask < MSPI_DEVICE_CONFIG_ALL) {
-		if (data->dev_id != dev_id) {
-			/* MSPI_DEVICE_CONFIG_ALL should be used */
-			LOG_ERR("%u, config failed, must be the same device.", __LINE__);
-			ret = -ENOTSUP;
-			goto e_return;
-		}
-		ret = mspi_dev_cfg_check_save(controller, param_mask, dev_cfg);
-		if (ret) {
-			goto e_return;
-		}
-	} else if (param_mask == MSPI_DEVICE_CONFIG_ALL) {
-		ret = mspi_dev_cfg_check_save(controller, param_mask, dev_cfg);
-		if (ret) {
-			goto e_return;
-		}
-		if (data->dev_id != dev_id) {
-			/* Conduct device switching */
-		}
-	} else {
+	if (param_mask & ~MSPI_DEVICE_CONFIG_ALL) {
 		LOG_ERR("%u, Invalid param_mask.", __LINE__);
 		ret = -EINVAL;
+		goto e_return;
+	}
+
+	ret = mspi_dev_cfg_check_save(controller, param_mask, dev_cfg);
+	if (ret) {
 		goto e_return;
 	}
 
@@ -565,6 +554,7 @@ static int mspi_emul_dev_config(const struct device *controller,
 	return ret;
 
 e_return:
+	data->dev_id = NULL;
 	k_mutex_unlock(&data->lock);
 	return ret;
 }
@@ -681,8 +671,8 @@ static int mspi_emul_get_channel_status(const struct device *controller, uint8_t
 		return -EBUSY;
 	}
 
-	k_mutex_unlock(&data->lock);
 	data->dev_id = NULL;
+	k_mutex_unlock(&data->lock);
 
 	return 0;
 }
@@ -893,7 +883,6 @@ static DEVICE_API(emul_mspi, emul_driver_api) = {
 		.mspicfg.re_init       = false,                                                   \
 		.dev_id                = 0,                                                       \
 		.lock                  = Z_MUTEX_INITIALIZER(mspi_emul_data_##n.lock),            \
-		.dev_cfg               = {0},                                                     \
 		.memmap_cfg            = {0},                                                     \
 		.scramble_cfg          = {0},                                                     \
 		.cbs                   = {0},                                                     \

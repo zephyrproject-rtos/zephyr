@@ -11,6 +11,7 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/mspi.h>
+#include <zephyr/drivers/mspi/mspi_helper.h>
 #if CONFIG_SOC_FAMILY_AMBIQ
 #include "mspi_ambiq.h"
 typedef struct mspi_ambiq_timing_cfg mspi_timing_cfg;
@@ -138,24 +139,21 @@ static int memc_mspi_aps6404l_command_read(const struct device *psram, uint8_t c
 }
 
 #if CONFIG_PM_DEVICE
-static void acquire(const struct device *psram)
+static int acquire(const struct device *psram)
 {
 	const struct memc_mspi_aps6404l_config *cfg = psram->config;
 	struct memc_mspi_aps6404l_data *data = psram->data;
+	int ret;
 
 	k_sem_take(&data->lock, K_FOREVER);
 
-	if (cfg->sw_multi_periph) {
-		while (mspi_dev_config(cfg->bus, &cfg->dev_id,
-				       MSPI_DEVICE_CONFIG_ALL, &data->dev_cfg)) {
-			;
-		}
-	} else {
-		while (mspi_dev_config(cfg->bus, &cfg->dev_id,
-				       MSPI_DEVICE_CONFIG_NONE, NULL)) {
-			;
-		}
+	ret = mspi_device_acquire(cfg->bus, &cfg->dev_id, cfg->sw_multi_periph, &data->dev_cfg);
+	if (ret < 0) {
+		LOG_ERR("Failed to obtain the MSPI bus: %d", ret);
+		k_sem_give(&data->lock);
 	}
+
+	return ret;
 }
 #endif /* CONFIG_PM_DEVICE */
 
@@ -254,15 +252,23 @@ static int memc_mspi_aps6404l_half_sleep_exit(const struct device *psram)
 
 static int memc_mspi_aps6404l_pm_action(const struct device *psram, enum pm_device_action action)
 {
+	int ret;
+
 	switch (action) {
 	case PM_DEVICE_ACTION_RESUME:
-		acquire(psram);
+		ret = acquire(psram);
+		if (ret < 0) {
+			return ret;
+		}
 		memc_mspi_aps6404l_half_sleep_exit(psram);
 		release(psram);
 		break;
 
 	case PM_DEVICE_ACTION_SUSPEND:
-		acquire(psram);
+		ret = acquire(psram);
+		if (ret < 0) {
+			return ret;
+		}
 		memc_mspi_aps6404l_half_sleep_enter(psram);
 		release(psram);
 		break;
@@ -387,13 +393,11 @@ static int memc_mspi_aps6404l_init(const struct device *psram)
 
 #define MSPI_DEVICE_CONFIG_SERIAL(n)                                                              \
 	{                                                                                         \
-		.ce_num             = DT_INST_PROP(n, mspi_hardware_ce_num),                      \
 		.freq               = MIN(12000000, DT_INST_PROP(n, mspi_max_frequency)),         \
 		.io_mode            = MSPI_IO_MODE_SINGLE,                                        \
 		.data_rate          = MSPI_DATA_RATE_SINGLE,                                      \
 		.cpp                = MSPI_CPP_MODE_0,                                            \
 		.endian             = MSPI_XFER_LITTLE_ENDIAN,                                    \
-		.ce_polarity        = MSPI_CE_ACTIVE_LOW,                                         \
 		.dqs_enable         = false,                                                      \
 		.rx_dummy           = 8,                                                          \
 		.tx_dummy           = 0,                                                          \
@@ -401,19 +405,17 @@ static int memc_mspi_aps6404l_init(const struct device *psram)
 		.write_cmd          = APS6404L_WRITE,                                             \
 		.cmd_length         = 1,                                                          \
 		.addr_length        = 3,                                                          \
-		.mem_boundary       = 1024,                                                       \
-		.time_to_break      = 8,                                                          \
+		.mem_boundary       = DT_INST_PROP_OR(n, memory_boundary, 0),                     \
+		.ce_timing          = MSPI_DEVICE_CE_MINIMA_DT_INST(n),                          \
 	}
 
 #define MSPI_DEVICE_CONFIG_QUAD(n)                                                                \
 	{                                                                                         \
-		.ce_num             = DT_INST_PROP(n, mspi_hardware_ce_num),                      \
 		.freq               = MIN(24000000, DT_INST_PROP(n, mspi_max_frequency)),         \
 		.io_mode            = MSPI_IO_MODE_QUAD,                                          \
 		.data_rate          = MSPI_DATA_RATE_SINGLE,                                      \
 		.cpp                = MSPI_CPP_MODE_0,                                            \
 		.endian             = MSPI_XFER_LITTLE_ENDIAN,                                    \
-		.ce_polarity        = MSPI_CE_ACTIVE_LOW,                                         \
 		.dqs_enable         = false,                                                      \
 		.rx_dummy           = 6,                                                          \
 		.tx_dummy           = 0,                                                          \
@@ -421,8 +423,8 @@ static int memc_mspi_aps6404l_init(const struct device *psram)
 		.write_cmd          = APS6404L_QUAD_WRITE,                                        \
 		.cmd_length         = 1,                                                          \
 		.addr_length        = 3,                                                          \
-		.mem_boundary       = 1024,                                                       \
-		.time_to_break      = 4,                                                          \
+		.mem_boundary       = DT_INST_PROP_OR(n, memory_boundary, 0),                     \
+		.ce_timing          = MSPI_DEVICE_CE_MINIMA_DT_INST(n),                          \
 	}
 
 #define MSPI_TIMING_CONFIG(n)                                                                     \

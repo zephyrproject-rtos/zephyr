@@ -86,17 +86,13 @@ struct qmspi_io_decode {
 /* struct mspi_dev_cfg members we don't need
  * enum mspi_data_rate data_rate  HW is MSPI_DATE_RATE_SINGLE (can't do DDR)
  * enum mspi_endian endian        HW is MSPI_XFER_BIG_ENDIAN only
- * enum mspi_ce_polarity ce_polarity We can change polarity but it requires changing
- *                                   it in device tree for CE pin(s).
- *                                   Driver will not support this.
- *                                   Always is MSPI_CE_ACTIVE_LOW
  * bool dqs_enable HW does not support DQS operations
  */
 struct mspi_xec_dev_cfg {
 	uint32_t read_cmd;
 	uint32_t write_cmd;
 	uint32_t mem_boundary;
-	uint32_t time_to_break;
+	struct mspi_ce_timing ce_timing;
 	struct qmspi_io_decode iom;
 	uint16_t freq_div;
 	uint16_t rx_dummy;
@@ -104,14 +100,12 @@ struct mspi_xec_dev_cfg {
 	uint8_t cpp;
 	uint8_t cmd_len;
 	uint8_t adr_len;
-	uint8_t ce_num;
 	bool valid;
 };
 
 /* QMSPI hardware exposes two HW chip selects (CS0, CS1). The driver caches one
  * mspi_xec_dev_cfg per slot, indexed by dev_id->dev_idx, so partial dev_config
- * updates (and dev_id-only reselection via MSPI_DEVICE_CONFIG_NONE) restore
- * the right HW state when the application switches devices.
+ * updates restore the right HW state when the application switches devices.
  */
 #define XEC_QSPI_MAX_PERIPH 2
 
@@ -467,19 +461,6 @@ static uint8_t cpp_to_mode_bits(enum mspi_cpp_mode cpp, uint32_t freq_hz)
  * mspi_mchp_xec_dev_cfg_save below SonarQube's cognitive-complexity threshold.
  */
 
-static int save_ce_num(struct mspi_xec_xdat *xdat, struct mspi_xec_dev_cfg *xdcfg,
-		       enum mspi_dev_cfg_mask mask, const struct mspi_dev_cfg *dev_cfg)
-{
-	if ((mask & MSPI_DEVICE_CONFIG_CE_NUM) == 0) {
-		return 0;
-	}
-	if (dev_cfg->ce_num >= xdat->active_mspicfg.num_periph) {
-		return -ENOTSUP;
-	}
-	xdcfg->ce_num = dev_cfg->ce_num;
-	return 0;
-}
-
 static int save_freq(struct mspi_xec_xdat *xdat, struct mspi_xec_dev_cfg *xdcfg,
 		     enum mspi_dev_cfg_mask mask, const struct mspi_dev_cfg *dev_cfg)
 {
@@ -578,8 +559,17 @@ static void save_scalar_fields(struct mspi_xec_dev_cfg *xdcfg, enum mspi_dev_cfg
 	if ((mask & MSPI_DEVICE_CONFIG_MEM_BOUND) != 0) {
 		xdcfg->mem_boundary = dev_cfg->mem_boundary;
 	}
-	if ((mask & MSPI_DEVICE_CONFIG_BREAK_TIME) != 0) {
-		xdcfg->time_to_break = dev_cfg->time_to_break;
+	if ((mask & MSPI_DEVICE_CONFIG_CE_TIMING) != 0U) {
+		const struct mspi_ce_timing *timing = &dev_cfg->ce_timing;
+
+		/* TODO: Verify the CS timing clock and field encodings before
+		 * programming per-device delays in apply_dev_config().
+		 */
+		if (timing->t_ce_setup || timing->t_ce_hold || timing->t_ce_min_inact ||
+		    timing->t_ce_max_act) {
+			LOG_WRN_ONCE("Requested CE timing is not applied");
+		}
+		xdcfg->ce_timing = *timing;
 	}
 }
 
@@ -605,10 +595,6 @@ static int mspi_mchp_xec_dev_cfg_save(const struct device *ctrl, const struct ms
 
 	xdcfg = &xdat->dev_cfgs[dev_id->dev_idx];
 
-	rc = save_ce_num(xdat, xdcfg, param_mask, dev_cfg);
-	if (rc != 0) {
-		return rc;
-	}
 	rc = save_freq(xdat, xdcfg, param_mask, dev_cfg);
 	if (rc != 0) {
 		return rc;
@@ -645,10 +631,7 @@ static int mspi_mchp_xec_dev_cfg_save(const struct device *ctrl, const struct ms
 	return 0;
 }
 
-/* Apply the currently-selected device's cached cfg (CKDIV / CPP / CS_SEL) to
- * the controller MODE register. xdat->dev_id must already point at the device
- * to apply.
- */
+/* Apply the cached CKDIV and CPP with the hardware CE from the selected device ID. */
 static void apply_dev_config(const struct device *ctrl)
 {
 	const struct mspi_xec_xcfg *xcfg = ctrl->config;
@@ -667,7 +650,7 @@ static void apply_dev_config(const struct device *ctrl)
 
 	qmode |= XEC_QSPI_MODE_CK_DIV_SET((uint32_t)xdcfg->freq_div);
 	qmode |= ((((uint32_t)xdcfg->cpp) << XEC_QSPI_MODE_CP_POS) & XEC_QSPI_MODE_CP_MSK);
-	qmode |= (((uint32_t)xdcfg->ce_num << XEC_QSPI_MODE_CS_SEL_POS) & XEC_QSPI_MODE_CS_SEL_MSK);
+	qmode |= XEC_QSPI_MODE_CS_SEL_SET(xdat->dev_id->ce.ce_num);
 	qmode |= BIT(XEC_QSPI_MODE_ACTV_POS);
 
 	QW32(xcfg, XEC_QSPI_MODE_OFS, qmode);
@@ -685,9 +668,8 @@ static void apply_dev_config(const struct device *ctrl)
  * Implement session-style locking: on a new device selection, take the cfg lock
  * and keep it held on success. The session ends when the application
  * calls get_channel_status (see api_mspi_mchp_xec_qmspi_get_chs), which
- * clears dev_id and releases the cfg lock. dev_config for the same
- * dev_id (partial update or NONE re-select) does not re-acquire — the
- * caller already owns the session.
+ * clears dev_id and releases the cfg lock. A request with
+ * MSPI_DEVICE_CONFIG_NONE only checks the held ID and controller state.
  */
 static int api_mspi_mchp_xec_qmspi_dev_cfg(const struct device *ctrl,
 					   const struct mspi_dev_id *dev_id,
@@ -702,7 +684,17 @@ static int api_mspi_mchp_xec_qmspi_dev_cfg(const struct device *ctrl,
 		return -EPERM;
 	}
 
+	if (param_mask == MSPI_DEVICE_CONFIG_NONE &&
+	    (xdat->dev_id == NULL || xdat->dev_id != dev_id)) {
+		return -ESTALE;
+	}
+
 	if (xdat->dev_id != dev_id) {
+		if (param_mask != MSPI_DEVICE_CONFIG_ALL) {
+			LOG_ERR("must configure all parameters for new device");
+			return -EINVAL;
+		}
+
 #ifdef CONFIG_MULTITHREADING
 		rc = k_mutex_lock(&xdat->lock, K_FOREVER);
 #else
@@ -725,6 +717,10 @@ static int api_mspi_mchp_xec_qmspi_dev_cfg(const struct device *ctrl,
 		goto exit_dev_cfg;
 	}
 
+	if (param_mask == MSPI_DEVICE_CONFIG_NONE) {
+		return 0;
+	}
+
 	if ((xdat->active_mspicfg.num_periph >= 2) &&
 	    (xdat->active_mspicfg.sw_multi_periph == false)) {
 		rc = -EINVAL;
@@ -737,21 +733,12 @@ static int api_mspi_mchp_xec_qmspi_dev_cfg(const struct device *ctrl,
 		goto exit_dev_cfg;
 	}
 
-	/* Re-select a previously-configured device. */
-	if (param_mask == MSPI_DEVICE_CONFIG_NONE) {
-		if (xdat->dev_cfgs[dev_id->dev_idx].valid == false) {
-			rc = -EPERM;
-			goto exit_dev_cfg;
-		}
-		xdat->dev_id = dev_id;
-		apply_dev_config(ctrl);
-		return 0;
+	if (dev_id->ce.ce_mode != MSPI_CE_MODE_HARDWARE ||
+	    dev_id->ce.ce_polarity != MSPI_CE_ACTIVE_LOW ||
+	    dev_id->ce.ce_num >= xdat->active_mspicfg.num_periph) {
+		rc = -ENOTSUP;
+		goto exit_dev_cfg;
 	}
-
-	/* Set dev_id BEFORE save/apply so dev_cfg_save writes to the right slot
-	 * and apply_dev_config reads it back.
-	 */
-	xdat->dev_id = dev_id;
 
 	rc = mspi_mchp_xec_dev_cfg_save(ctrl, dev_id, param_mask, cfg);
 	if (rc != 0) {
@@ -759,6 +746,7 @@ static int api_mspi_mchp_xec_qmspi_dev_cfg(const struct device *ctrl,
 		goto exit_dev_cfg;
 	}
 
+	xdat->dev_id = dev_id;
 	apply_dev_config(ctrl);
 	return 0;
 
@@ -775,9 +763,7 @@ exit_dev_cfg:
 }
 
 /* Release the current session. Waits for any in-flight transfer, releases
- * the cfg mutex, and clears dev_id. The per-slot dev_cfgs[i].valid flag is
- * preserved so a follow-up dev_config(dev_id, NONE) still cheaply re-selects
- * that device.
+ * the cfg mutex, and clears dev_id.
  *
  * Must be called from the same thread that owns the cfg mutex (the thread
  * that did the dev_config on this dev_id). If called from a different thread,
@@ -1697,7 +1683,10 @@ static void async_tmout_work_handler(struct k_work *work)
 	while (QR32(hw, XEC_QSPI_MODE_OFS) & BIT(XEC_QSPI_MODE_SRST_POS)) {
 		/* spin; reset is fast */
 	}
-	apply_dev_config(xdat->ctrl);
+	/* apply_dev_config() dereferences dev_id, which is NULL once released. */
+	if (xdat->dev_id != NULL) {
+		apply_dev_config(xdat->ctrl);
+	}
 	(void)soc_ecia_girq_status_clear(MCHP_XEC_ECIA_GIRQ(hw->girq_enc),
 					 MCHP_XEC_ECIA_GIRQ_POS(hw->girq_enc));
 

@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <zephyr/dt-bindings/mspi/mspi.h>
+
 /* Replace the quadspi by a "st,stm32-qspi-controller" compatible */
 /delete-node/ &quadspi;
 
@@ -38,9 +40,12 @@
 				size = <DT_SIZE_M(128)>; /* 128 Mbits */
 
 				mspi-max-frequency = <DT_FREQ_M((72))>;
+				/* AT25SF128A (U8) requires 5 ns setup and hold
+				 * and 20 ns between commands.
+				 */
 				mspi-io-mode = "MSPI_IO_MODE_SINGLE";
 				mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
-				mspi-hardware-ce-num = <0>;
+				mspi-ce = <0 MSPI_CE_LOW>;
 				read-command = <0x0b>;
 				write-command = <0x02>;
 				command-length = "INSTR_1_BYTE";

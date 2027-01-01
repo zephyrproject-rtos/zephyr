@@ -10,6 +10,7 @@
  * target DTS including this file.
  */
 
+#include <zephyr/dt-bindings/mspi/mspi.h>
 #include "nrf7120dk_common.dtsi"
 
 / {
@@ -246,12 +247,14 @@ zephyr_uhc0: &usbhs {
 		t-reset-pulse = <10000>;
 		t-reset-recovery = <35000>;
 		mspi-max-frequency = <DT_FREQ_M(64)>;
+		/* MX25U25645G requires 3 ns setup and hold. CE high time is 7 ns
+		 * between reads and 30 ns from write, erase or program to status read.
+		 */
 		mspi-io-mode = "MSPI_IO_MODE_QUAD_1_1_4";
 		mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
-		mspi-hardware-ce-num = <1>;
+		mspi-ce = <0 MSPI_CE_LOW>;
 		mspi-cpp-mode = "MSPI_CPP_MODE_0";
 		mspi-endian = "MSPI_BIG_ENDIAN";
-		mspi-ce-polarity = "MSPI_CE_ACTIVE_LOW";
 		status = "disabled";
 	};
 };
@@ -267,7 +270,7 @@ zephyr_uhc0: &usbhs {
 		mspi-max-frequency = <DT_FREQ_M(104)>;
 		mspi-io-mode = "MSPI_IO_MODE_QUAD";
 		mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
-		mspi-hardware-ce-num = <0>;
+		mspi-ce = <0 MSPI_CE_LOW>;
 		mspi-endian = "MSPI_BIG_ENDIAN";
 		command-length = "INSTR_1_BYTE";
 		address-length = "ADDR_3_BYTE";
@@ -275,7 +278,11 @@ zephyr_uhc0: &usbhs {
 		tx-dummy = <0>;
 		read-command = <0xeb>;
 		write-command = <0x38>;
-		ce-break-config = <1024 4>;
+		/* IS66WVS8M8F requires tCSP 3 ns and tCPH one SCK period.
+		 * The 4 us active limit applies up to 85 degrees C.
+		 */
+		memory-boundary = <1024>;
+		mspi-ce-timing = <0 0 0 4>;
 		status = "disabled";
 	};
 };

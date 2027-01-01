@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <zephyr/dt-bindings/mspi/mspi.h>
+
 / {
 	aliases {
 		dev0 = &mspi_dummy;
@@ -31,8 +33,7 @@
 		mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
 		mspi-cpp-mode = "MSPI_CPP_MODE_0";
 		mspi-endian = "MSPI_BIG_ENDIAN";
-		mspi-ce-polarity = "MSPI_CE_ACTIVE_LOW";
-		mspi-hardware-ce-num = <1>;
+		mspi-ce = <0 MSPI_CE_LOW>;
 		command-length = "INSTR_1_BYTE";
 		address-length = "ADDR_1_BYTE";
 	};

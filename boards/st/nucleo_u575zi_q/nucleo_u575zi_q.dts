@@ -6,6 +6,7 @@
 
 /dts-v1/;
 #include "nucleo_u575zi_q-common.dtsi"
+#include <zephyr/dt-bindings/mspi/mspi.h>
 
 / {
 	compatible = "st,stm32u575zi-nucleo-q";
@@ -98,6 +99,7 @@
 		compatible = "st,nor", "mxicy,mx25u", "jedec,nor";
 		reg = <0>;
 		mspi-max-frequency = <DT_FREQ_M(50)>;
+		mspi-ce = <0 MSPI_CE_LOW>;
 		st,mem-type = "macronix";
 
 		status = "disabled";

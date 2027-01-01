@@ -43,6 +43,7 @@ struct xip_ctrl {
 struct mspi_dw_data {
 	DEVICE_MMIO_RAM;
 	const struct mspi_dev_id *dev_id;
+	struct mspi_ce ce;
 	uint32_t packets_done;
 	uint8_t *buf_pos;
 	const uint8_t *buf_end;
@@ -54,7 +55,7 @@ struct mspi_dw_data {
 
 	/* Software auto-CE-break. */
 	uint32_t mem_boundary;
-	uint32_t time_to_break;
+	uint32_t t_ce_max_act;
 	uint32_t max_clocks_per_ce;
 
 	/* Active sub-packet fed to start_next_packet(). */
@@ -131,7 +132,6 @@ struct mspi_dw_config {
 #endif
 	void *vendor_specific_data;
 	DECLARE_REG_ACCESS();
-	bool sw_multi_periph;
 	enum mspi_op_mode op_mode;
 };
 
@@ -845,23 +845,67 @@ static bool apply_xip_addr_length(const struct mspi_dw_data *dev_data,
 }
 #endif /* defined(CONFIG_MSPI_MEMMAP) */
 
+static int validate_ce(const struct mspi_ce *ce)
+{
+	switch (ce->ce_mode) {
+	case MSPI_CE_MODE_HARDWARE:
+		if (ce->ce_polarity != MSPI_CE_ACTIVE_LOW) {
+			LOG_ERR("Only active low hardware CE is supported");
+			return -ENOTSUP;
+		}
+		break;
+	case MSPI_CE_MODE_GPIO:
+		if (ce->ce_gpio.port == NULL) {
+			return -EINVAL;
+		}
+		if (!gpio_is_ready_dt(&ce->ce_gpio)) {
+			return -ENODEV;
+		}
+		break;
+	default:
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
+static int apply_ce(struct mspi_dw_data *dev_data)
+{
+	const struct mspi_ce *ce = &dev_data->dev_id->ce;
+	const struct gpio_dt_spec *gpio = &ce->ce_gpio;
+	const struct gpio_dt_spec *prev = &dev_data->ce.ce_gpio;
+
+	if (ce->ce_mode == MSPI_CE_MODE_GPIO &&
+	    (dev_data->ce.ce_mode != MSPI_CE_MODE_GPIO || gpio->port != prev->port ||
+	     gpio->pin != prev->pin || gpio->dt_flags != prev->dt_flags)) {
+		int rc = gpio_pin_configure_dt(gpio, GPIO_OUTPUT_INACTIVE);
+
+		if (rc < 0) {
+			return rc;
+		}
+	}
+
+	if (dev_data->ce.ce_mode != ce->ce_mode) {
+		/* Discard both the old requirement and its cached clock budget. */
+		dev_data->t_ce_max_act = 0U;
+		dev_data->max_clocks_per_ce = 0U;
+	}
+
+	dev_data->ce = *ce;
+	return 0;
+}
+
 static int _api_dev_config(const struct device *dev,
 			   const enum mspi_dev_cfg_mask param_mask,
 			   const struct mspi_dev_cfg *cfg)
 {
 	const struct mspi_dw_config *dev_config = dev->config;
 	struct mspi_dw_data *dev_data = dev->data;
+	int rc;
 
 	if (param_mask & MSPI_DEVICE_CONFIG_ENDIAN) {
 		if (cfg->endian != MSPI_XFER_BIG_ENDIAN) {
 			LOG_ERR("Only big endian transfers are supported.");
-			return -ENOTSUP;
-		}
-	}
-
-	if (param_mask & MSPI_DEVICE_CONFIG_CE_POL) {
-		if (cfg->ce_polarity != MSPI_CE_ACTIVE_LOW) {
-			LOG_ERR("Only active low CE is supported.");
 			return -ENOTSUP;
 		}
 	}
@@ -872,10 +916,6 @@ static int _api_dev_config(const struct device *dev,
 			return -EINVAL;
 		}
 		dev_data->mem_boundary = cfg->mem_boundary;
-	}
-
-	if (param_mask & MSPI_DEVICE_CONFIG_BREAK_TIME) {
-		dev_data->time_to_break = cfg->time_to_break;
 	}
 
 	if (param_mask & MSPI_DEVICE_CONFIG_IO_MODE) {
@@ -1011,15 +1051,31 @@ static int _api_dev_config(const struct device *dev,
 		dev_data->spi_ctrlr0 |= SPI_CTRLR0_CLK_STRETCH_EN_BIT;
 	}
 
+	rc = apply_ce(dev_data);
+	if (rc < 0) {
+		return rc;
+	}
+
+	if ((param_mask & MSPI_DEVICE_CONFIG_CE_TIMING) != 0U) {
+		const struct mspi_ce_timing *timing = &cfg->ce_timing;
+
+		dev_data->t_ce_max_act = timing->t_ce_max_act;
+		/* TODO: Map t_ce_min_inact to CSMINHIGH on verified SPICTRLR1 revisions. */
+		if (timing->t_ce_setup || timing->t_ce_hold || timing->t_ce_min_inact) {
+			LOG_WRN_ONCE("%s driver leaves CE setup, hold and inactive times unchanged",
+				     dev->name);
+		}
+	}
+
 	/* Precompute max clock cycles per CE assertion from tCEM budget. */
-	if (dev_data->time_to_break && dev_data->baudr) {
+	if (dev_data->t_ce_max_act && dev_data->baudr) {
 		uint32_t freq_hz = dev_config->clock_frequency / dev_data->baudr;
 
 		/*
-		 * Convert time_to_break (us) to clock cycles.
+		 * Convert t_ce_max_act (us) to clock cycles.
 		 */
 		uint32_t max_clocks = (uint32_t)(
-			((uint64_t)dev_data->time_to_break * freq_hz) /
+			((uint64_t)dev_data->t_ce_max_act * freq_hz) /
 			USEC_PER_SEC);
 
 		dev_data->max_clocks_per_ce = MAX(max_clocks, 1U);
@@ -1037,11 +1093,31 @@ static int api_dev_config(const struct device *dev,
 			  const enum mspi_dev_cfg_mask param_mask,
 			  const struct mspi_dev_cfg *cfg)
 {
-	const struct mspi_dw_config *dev_config = dev->config;
 	struct mspi_dw_data *dev_data = dev->data;
 	int rc;
 
+	if (dev_id == NULL) {
+		return -EINVAL;
+	}
+
+	/* Validate the fixed device identity before touching session state so a
+	 * rejected device leaves any held or retained configuration intact.
+	 */
+	rc = validate_ce(&dev_id->ce);
+	if (rc < 0) {
+		return rc;
+	}
+
+	if (param_mask == MSPI_DEVICE_CONFIG_NONE) {
+		return dev_id == dev_data->dev_id ? 0 : -ESTALE;
+	}
+
 	if (dev_id != dev_data->dev_id) {
+		if (param_mask != MSPI_DEVICE_CONFIG_ALL) {
+			LOG_ERR("must configure all parameters for new device");
+			return -EINVAL;
+		}
+
 #if defined(CONFIG_MULTITHREADING)
 		rc = k_sem_take(&dev_data->cfg_lock,
 				K_MSEC(CONFIG_MSPI_COMPLETION_TIMEOUT_TOLERANCE));
@@ -1063,11 +1139,6 @@ static int api_dev_config(const struct device *dev,
 #if defined(CONFIG_MULTITHREADING)
 		memset(dev_data->cbs, 0, sizeof(dev_data->cbs));
 #endif
-	}
-
-	if (param_mask == MSPI_DEVICE_CONFIG_NONE &&
-	    !dev_config->sw_multi_periph) {
-		return 0;
 	}
 
 #if defined(CONFIG_MULTITHREADING)
@@ -1271,8 +1342,8 @@ static int start_next_packet(const struct device *dev)
 					     rx_fifo_threshold));
 	}
 
-	if (dev_data->dev_id->ce.port) {
-		rc = gpio_pin_set_dt(&dev_data->dev_id->ce, 1);
+	if (dev_data->ce.ce_mode == MSPI_CE_MODE_GPIO) {
+		rc = gpio_pin_set_dt(&dev_data->ce.ce_gpio, 1);
 		if (rc < 0) {
 			LOG_ERR("Failed to activate CE line (%d)", rc);
 			return rc;
@@ -1451,7 +1522,7 @@ static int start_next_packet(const struct device *dev)
 	}
 #endif
 
-	/* Write SER to start transfer */
+	/* DesignWare uses the device index for SER, including GPIO-selected transfers. */
 	write_ser(dev, BIT(dev_data->dev_id->dev_idx));
 
 #if defined(CONFIG_MULTITHREADING)
@@ -1577,7 +1648,7 @@ static int run_one_packet(const struct device *dev, const struct mspi_xfer_packe
 			avail_clocks = dev_data->max_clocks_per_ce - overhead_clocks;
 		} else {
 			LOG_WRN("tCEM overhead (%u clocks) exceeds budget "
-				"(%u clocks); time_to_break is too small",
+				"(%u clocks); t_ce_max_act is too small",
 				overhead_clocks, dev_data->max_clocks_per_ce);
 			avail_clocks = 1U;
 		}
@@ -1683,11 +1754,11 @@ static int finalize_packet(const struct device *dev, int rc)
 	/* Clear SER */
 	write_ser(dev, 0);
 
-	if (dev_data->dev_id->ce.port) {
+	if (dev_data->ce.ce_mode == MSPI_CE_MODE_GPIO) {
 		int rc2;
 
 		/* Do not use `rc` to not overwrite potential packet error. */
-		rc2 = gpio_pin_set_dt(&dev_data->dev_id->ce, 0);
+		rc2 = gpio_pin_set_dt(&dev_data->ce.ce_gpio, 0);
 		if (rc2 < 0) {
 			LOG_ERR("Failed to deactivate CE line (%d)", rc2);
 			return rc2;
@@ -1932,6 +2003,11 @@ static int _api_xip_config(const struct device *dev,
 		}
 
 		return 0;
+	}
+
+	/* Memory-mapped accesses cannot assert a GPIO. */
+	if (dev_data->ce.ce_mode != MSPI_CE_MODE_HARDWARE) {
+		return -ENOTSUP;
 	}
 
 	if (!dev_data->xip_enabled) {
@@ -2233,13 +2309,10 @@ static DEVICE_API(mspi, drv_api) = {
 
 #define MSPI_DW_DT_INST_PROP(inst, prop) .prop = DT_INST_PROP(inst, prop)
 
-#define FOREACH_CE_GPIOS_ELEM(inst)					\
-	DT_INST_FOREACH_PROP_ELEM_SEP(inst, ce_gpios,			\
-				      GPIO_DT_SPEC_GET_BY_IDX, (,))
-#define MSPI_DW_CE_GPIOS(inst)						\
-	.ce_gpios = (const struct gpio_dt_spec [])			\
-		{ FOREACH_CE_GPIOS_ELEM(inst) },			\
-	.ce_gpios_len = DT_INST_PROP_LEN(inst, ce_gpios)
+/* Only software-controlled CE pins need GPIO initialization. */
+#define DW_CE_GPIO(node_id)						\
+	IF_ENABLED(MSPI_USE_CE_GPIO(node_id),				\
+		   (MSPI_DEV_CE_GPIOS_DT_SPEC_GET(node_id),))
 
 #define TX_FIFO_DEPTH(inst) DT_INST_PROP(inst, fifo_depth)
 #define RX_FIFO_DEPTH(inst) DT_INST_PROP_OR(inst, rx_fifo_depth,	\
@@ -2274,6 +2347,9 @@ static DEVICE_API(mspi, drv_api) = {
 		LISTIFY(DT_INST_NUM_IRQS(inst),				\
 			MSPI_DW_INST_IRQ, (;), inst);			\
 	}								\
+	static const struct gpio_dt_spec ce_gpios##inst[] = {		\
+		DT_INST_FOREACH_CHILD_STATUS_OKAY(inst, DW_CE_GPIO)	\
+	};								\
 	static struct mspi_dw_data dev##inst##_data;			\
 	static const struct mspi_dw_config dev##inst##_config = {	\
 		MSPI_DW_MMIO_ROM_INIT(DT_DRV_INST(inst)),		\
@@ -2282,14 +2358,12 @@ static DEVICE_API(mspi, drv_api) = {
 		.clock_frequency = MSPI_DW_CLOCK_FREQUENCY(inst),	\
 	IF_ENABLED(CONFIG_PINCTRL,					\
 		(.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(inst),))	\
-	IF_ENABLED(DT_INST_NODE_HAS_PROP(inst, ce_gpios),		\
-		(MSPI_DW_CE_GPIOS(inst),))				\
+		.ce_gpios = ce_gpios##inst,				\
+		.ce_gpios_len = ARRAY_SIZE(ce_gpios##inst),		\
 		MSPI_DW_FIFO_PROPS(inst),				\
 	IF_ENABLED(CONFIG_MSPI_DMA, (MSPI_DW_DMA_DATA_LEVELS(inst),))	\
 		.vendor_specific_data = VENDOR_SPECIFIC_DATA_GET(inst),	\
 		DEFINE_REG_ACCESS(inst)					\
-		.sw_multi_periph =					\
-			DT_INST_PROP(inst, software_multiperipheral),	\
 		.op_mode = DT_INST_STRING_TOKEN(inst, op_mode),		\
 	};								\
 	DEVICE_DT_INST_DEFINE(inst,					\

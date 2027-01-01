@@ -359,8 +359,22 @@ static int mspi_nxp_qspi_dev_config(const struct device *dev,
 				const enum mspi_dev_cfg_mask param_mask,
 				const struct mspi_dev_cfg *cfg)
 {
-	const struct mspi_nxp_qspi_config *qspi_cfg = dev->config;
 	struct mspi_nxp_qspi_data *data = dev->data;
+
+	if (param_mask == MSPI_DEVICE_CONFIG_NONE) {
+		return (data->dev_id != NULL && data->dev_id == dev_id) ? 0 : -ESTALE;
+	}
+
+	if (data->dev_id != dev_id && param_mask != MSPI_DEVICE_CONFIG_ALL) {
+		LOG_ERR("must configure all parameters for new device");
+		return -EINVAL;
+	}
+
+	/* Only flash A1 is mapped by mspi_nxp_qspi_config(). */
+	if (dev_id->ce.ce_mode != MSPI_CE_MODE_HARDWARE || dev_id->ce.ce_num != 0U ||
+	    dev_id->ce.ce_polarity != MSPI_CE_ACTIVE_LOW) {
+		return -ENOTSUP;
+	}
 
 	if (param_mask & MSPI_DEVICE_CONFIG_IO_MODE) {
 		switch (cfg->io_mode) {
@@ -402,13 +416,6 @@ static int mspi_nxp_qspi_dev_config(const struct device *dev,
 		data->dev_id = dev_id;
 	}
 
-	/* Single-peripheral fast path, acquire the bus without reconfiguring.
-	 * Multi-peripheral switching is not implemented in this driver.
-	 */
-	if (param_mask == MSPI_DEVICE_CONFIG_NONE && (!qspi_cfg->mspicfg.sw_multi_periph)) {
-		return 0;
-	}
-
 	if (param_mask & MSPI_DEVICE_CONFIG_IO_MODE) {
 		data->dev_cfg.io_mode = cfg->io_mode;
 	}
@@ -427,12 +434,6 @@ static int mspi_nxp_qspi_dev_config(const struct device *dev,
 	}
 	if (param_mask & MSPI_DEVICE_CONFIG_ENDIAN) {
 		data->dev_cfg.endian = cfg->endian;
-	}
-	if (param_mask & MSPI_DEVICE_CONFIG_CE_NUM) {
-		data->dev_cfg.ce_num = cfg->ce_num;
-	}
-	if (param_mask & MSPI_DEVICE_CONFIG_CE_POL) {
-		data->dev_cfg.ce_polarity = cfg->ce_polarity;
 	}
 	if (param_mask & MSPI_DEVICE_CONFIG_DQS) {
 		data->dev_cfg.dqs_enable = cfg->dqs_enable;
@@ -458,8 +459,15 @@ static int mspi_nxp_qspi_dev_config(const struct device *dev,
 	if (param_mask & MSPI_DEVICE_CONFIG_MEM_BOUND) {
 		data->dev_cfg.mem_boundary = cfg->mem_boundary;
 	}
-	if (param_mask & MSPI_DEVICE_CONFIG_BREAK_TIME) {
-		data->dev_cfg.time_to_break = cfg->time_to_break;
+	if ((param_mask & MSPI_DEVICE_CONFIG_CE_TIMING) != 0U) {
+		const struct mspi_ce_timing *timing = &cfg->ce_timing;
+
+		data->dev_cfg.ce_timing = *timing;
+		/* TODO: Map setup and hold to TCSS/TCSH after checking SCK and field limits. */
+		if (timing->t_ce_setup != 0U || timing->t_ce_hold != 0U ||
+		    timing->t_ce_min_inact != 0U || timing->t_ce_max_act != 0U) {
+			LOG_WRN_ONCE("QuadSPI driver leaves CE timing unchanged");
+		}
 	}
 
 	return 0;

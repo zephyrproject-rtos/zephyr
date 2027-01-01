@@ -19,7 +19,9 @@
 #include <zephyr/types.h>
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
+#include <zephyr/devicetree.h>
 #include <zephyr/drivers/gpio.h>
+#include <zephyr/drivers/mspi/devicetree.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -29,8 +31,15 @@ extern "C" {
  * @brief Interfaces for Multi-bit Serial Peripheral Interface (MSPI)
  *        controllers.
  * @defgroup mspi_interface MSPI
+ *
+ * Applications normally use the peripheral driver's subsystem API. The
+ * peripheral driver implements the device protocol and serializes operations
+ * on that device. The controller driver implements the MSPI API and manages
+ * access to the bus across devices. Direct MSPI callers must also handle the
+ * peripheral driver's responsibilities.
+ *
  * @since 3.7
- * @version 0.10.0
+ * @version 0.11.0
  * @ingroup io_interfaces
  * @{
  */
@@ -110,11 +119,19 @@ enum mspi_endian {
 };
 
 /**
- * @brief MSPI chip enable polarity
+ * @brief MSPI chip enable polarity, using the GPIO active-level encoding.
  */
 enum mspi_ce_polarity {
-	MSPI_CE_ACTIVE_LOW          = 0,
-	MSPI_CE_ACTIVE_HIGH         = 1,
+	MSPI_CE_ACTIVE_LOW          = GPIO_ACTIVE_LOW,
+	MSPI_CE_ACTIVE_HIGH         = GPIO_ACTIVE_HIGH,
+};
+
+/** @brief How the controller selects an MSPI device. */
+enum mspi_ce_mode {
+	/** The controller drives a dedicated CE output. */
+	MSPI_CE_MODE_HARDWARE       = 0,
+	/** Software drives the device CE GPIO. */
+	MSPI_CE_MODE_GPIO,
 };
 
 /**
@@ -186,14 +203,13 @@ enum mspi_xfer_direction {
  * @brief MSPI controller device specific configuration mask
  */
 enum mspi_dev_cfg_mask {
-	MSPI_DEVICE_CONFIG_NONE         = 0,
-	MSPI_DEVICE_CONFIG_CE_NUM       = BIT(0),
+	MSPI_DEVICE_CONFIG_NONE         = 0, /**< Reuse the current configuration. */
 	MSPI_DEVICE_CONFIG_FREQUENCY    = BIT(1),
 	MSPI_DEVICE_CONFIG_IO_MODE      = BIT(2),
 	MSPI_DEVICE_CONFIG_DATA_RATE    = BIT(3),
 	MSPI_DEVICE_CONFIG_CPP          = BIT(4),
 	MSPI_DEVICE_CONFIG_ENDIAN       = BIT(5),
-	MSPI_DEVICE_CONFIG_CE_POL       = BIT(6),
+	MSPI_DEVICE_CONFIG_CE_TIMING    = BIT(6), /**< Update all CE timing parameters. */
 	MSPI_DEVICE_CONFIG_DQS          = BIT(7),
 	MSPI_DEVICE_CONFIG_RX_DUMMY     = BIT(8),
 	MSPI_DEVICE_CONFIG_TX_DUMMY     = BIT(9),
@@ -202,8 +218,7 @@ enum mspi_dev_cfg_mask {
 	MSPI_DEVICE_CONFIG_CMD_LEN      = BIT(12),
 	MSPI_DEVICE_CONFIG_ADDR_LEN     = BIT(13),
 	MSPI_DEVICE_CONFIG_MEM_BOUND    = BIT(14),
-	MSPI_DEVICE_CONFIG_BREAK_TIME   = BIT(15),
-	MSPI_DEVICE_CONFIG_ALL          = BIT_MASK(16),
+	MSPI_DEVICE_CONFIG_ALL          = GENMASK(14, 1), /**< Required to change CE selection. */
 };
 
 /**
@@ -237,15 +252,31 @@ struct mspi_timing_cfg {
 #endif
 };
 
+/** @brief Chip enable selection and optional GPIO identity. */
+struct mspi_ce {
+	/** Selects hardware or software control of CE. */
+	enum mspi_ce_mode       ce_mode;
+	/** Controller CE output in hardware mode. */
+	uint8_t                 ce_num;
+	/** Active level in hardware mode. */
+	enum mspi_ce_polarity   ce_polarity;
+	/** GPIO driven in software mode, or used for identification in hardware mode. */
+	struct gpio_dt_spec     ce_gpio;
+};
+
 /**
  * @brief MSPI device ID
- * The controller can identify its devices and determine whether the access is
- * allowed in a multiple device scheme.
+ *
+ * The device index and CE selection are fixed for the lifetime of the device.
+ * Use the same ID object for all calls in a controller session. Controllers
+ * that support reacquisition with @ref MSPI_DEVICE_CONFIG_NONE retain the ID
+ * pointer across releases. Keep the ID valid until another device is configured
+ * or the controller is reinitialized.
  */
 struct mspi_dev_id {
-	/** @brief device gpio ce */
-	struct gpio_dt_spec     ce;
-	/** @brief device index on DT */
+	/** @brief CE selection and optional GPIO identity for this device. */
+	struct mspi_ce          ce;
+	/** @brief Device index from the devicetree reg property. */
 	uint16_t                dev_idx;
 };
 
@@ -264,7 +295,7 @@ struct mspi_cfg {
 	/** @brief Software managed multi peripheral enable */
 	bool                    sw_multi_periph;
 	/** @brief GPIO chip select lines (optional) */
-	struct gpio_dt_spec     *ce_group;
+	struct gpio_dt_spec    *ce_group;
 	/** @brief GPIO chip-select line numbers (optional) */
 	uint32_t                num_ce_gpios;
 	/** @brief Peripheral number from 0 to host controller peripheral limit. */
@@ -280,17 +311,69 @@ struct mspi_cfg {
  */
 struct mspi_dt_spec {
 	/** @brief MSPI bus */
-	const struct device     *bus;
+	const struct device    *bus;
 	/** @brief MSPI hardware specific configuration */
 	struct mspi_cfg         config;
 };
+
+/** @cond INTERNAL_HIDDEN */
+/* All users of mspi_dev_cfg must agree on each field's width. */
+#define Z_MSPI_CE_CHECK_WIDTH(node_id, get_delay)                                                 \
+	COND_CODE_1(DT_ON_BUS(node_id, mspi),                                                     \
+		    (|| (DT_NODE_HAS_STATUS_OKAY(DT_BUS(node_id)) &&                              \
+			 get_delay(node_id) > UINT32_MAX)), ())
+
+#define Z_MSPI_CE_WIDE(get_delay)                                                                 \
+	(IS_ENABLED(CONFIG_MSPI_CE_TIMING_64BIT) ||                                               \
+	 (0 DT_FOREACH_STATUS_OKAY_NODE_VARGS(Z_MSPI_CE_CHECK_WIDTH, get_delay)))
+/** @endcond */
+
+/**
+ * @brief Chip enable timing requirements of an MSPI device.
+ *
+ * The fields follow the order of the @c mspi-ce-timing devicetree cells so the
+ * two representations stay easy to compare. A zero value for any field
+ * indicates that the controller should disable the corresponding timing.
+ * Each field is independent. Support depends on the controller and transfer
+ * mode. Round minimum delays up to the available resolution.
+ * A driver may warn and retain fixed timings.
+ *
+ * Hardware and GPIO CE use the same units. A change of CE requires
+ * @ref MSPI_DEVICE_CONFIG_ALL, which includes the new device's timing.
+ *
+ * Each minimum uses 32 bits unless an enabled device needs a larger value
+ * or @kconfig{CONFIG_MSPI_CE_TIMING_64BIT} is enabled.
+ */
+struct mspi_ce_timing {
+	/** Minimum time in picoseconds from CE assertion to the first clock edge. */
+#if Z_MSPI_CE_WIDE(MSPI_CE_SETUP_DT)
+	uint64_t t_ce_setup;
+#else
+	uint32_t t_ce_setup;
+#endif
+	/** Minimum time in picoseconds from the last clock edge to CE deassertion. */
+#if Z_MSPI_CE_WIDE(MSPI_CE_HOLD_DT)
+	uint64_t t_ce_hold;
+#else
+	uint32_t t_ce_hold;
+#endif
+	/** Minimum time in picoseconds between deassertion and the next assertion. */
+#if Z_MSPI_CE_WIDE(MSPI_CE_MIN_INACTIVE_DT)
+	uint64_t t_ce_min_inact;
+#else
+	uint32_t t_ce_min_inact;
+#endif
+	/** Maximum active time in microseconds before a transfer must be split. */
+	uint32_t t_ce_max_act;
+};
+
+#undef Z_MSPI_CE_WIDE
+#undef Z_MSPI_CE_CHECK_WIDTH
 
 /**
  * @brief MSPI controller device specific configuration
  */
 struct mspi_dev_cfg {
-	/** @brief Configure CE0 or CE1 or more */
-	uint8_t                 ce_num;
 	/** @brief Configure frequency */
 	uint32_t                freq;
 	/** @brief Configure I/O mode */
@@ -301,8 +384,6 @@ struct mspi_dev_cfg {
 	enum mspi_cpp_mode      cpp;
 	/** @brief Configure transfer endian */
 	enum mspi_endian        endian;
-	/** @brief Configure chip enable polarity */
-	enum mspi_ce_polarity   ce_polarity;
 	/** @brief Configure DQS mode */
 	bool                    dqs_enable;
 	/** @brief Configure number of clock cycles between
@@ -323,8 +404,8 @@ struct mspi_dev_cfg {
 	uint8_t                 addr_length;
 	/** @brief Configure memory boundary    */
 	uint32_t                mem_boundary;
-	/** @brief Configure the time to break up a transfer into 2 */
-	uint32_t                time_to_break;
+	/** @brief Device CE timing requirements. */
+	struct mspi_ce_timing   ce_timing;
 };
 
 /**
@@ -366,29 +447,6 @@ struct mspi_scramble_cfg {
  */
 
 /**
- * @brief MSPI Chip Select control structure
- *
- * This can be used to control a CE line via a GPIO line, instead of
- * using the controller inner CE logic.
- *
- */
-struct mspi_ce_control {
-	/**
-	 * @brief GPIO devicetree specification of CE GPIO.
-	 * The device pointer can be set to NULL to fully inhibit CE control if
-	 * necessary. The GPIO flags GPIO_ACTIVE_LOW/GPIO_ACTIVE_HIGH should be
-	 * the same as in MSPI configuration.
-	 */
-	struct gpio_dt_spec         gpio;
-	/**
-	 * @brief Delay to wait.
-	 * In microseconds before starting the
-	 * transmission and before releasing the CE line.
-	 */
-	uint32_t                    delay;
-};
-
-/**
  * @brief MSPI peripheral xfer packet format
  */
 struct mspi_xfer_packet {
@@ -426,8 +484,6 @@ struct mspi_xfer {
 	uint8_t                     addr_length;
 	/** @brief  Hold CE active after xfer    */
 	bool                        hold_ce;
-	/** @brief  Software CE control          */
-	struct mspi_ce_control      ce_sw_ctrl;
 	/** @brief  MSPI transfer priority       */
 	enum mspi_xfer_priority     priority;
 	/** @brief  Transfer packets             */
@@ -620,14 +676,29 @@ static inline int z_impl_mspi_config(const struct mspi_dt_spec *spec)
 /**
  * @brief Configure an MSPI controller with device specific parameters.
  *
- * This routine provides a generic interface to override MSPI controller
- * device specific settings that should be derived from device datasheets.
+ * The peripheral driver serializes access to the device from this call
+ * through the transfers and bus release with mspi_get_channel_status().
+ * A controller may treat calls with the same @p dev_id as part of one
+ * operation, even when they come from different threads.
  *
- * With @see mspi_dev_id defined as the device index and CE GPIO from device
- * tree, the API supports multiple devices on the same controller instance.
- * It is up to the controller driver implementation whether to support device
- * switching either by software or by hardware or not at all. If by software,
- * the switching should be done in this API's implementation.
+ * To change the CE selected by @p dev_id, use @ref MSPI_DEVICE_CONFIG_ALL
+ * with the complete settings in @p cfg, even if the settings are identical.
+ * A supported partial mask may be used only when the selected CE is unchanged.
+ * @ref MSPI_DEVICE_CONFIG_NONE leaves the selection and settings unchanged
+ * while @p dev_id holds the bus.
+ *
+ * When software multiperipheral switching is enabled, the peripheral driver
+ * must use @ref MSPI_DEVICE_CONFIG_ALL to reacquire the bus. Otherwise it
+ * passes @ref MSPI_DEVICE_CONFIG_NONE with the same ID object it acquired with.
+ *
+ * A controller returns -ESTALE for @ref MSPI_DEVICE_CONFIG_NONE only when
+ * @p dev_id is not the device it has configured. While a peripheral driver
+ * holds the bus it also owns the device lock, so no other device can
+ * reconfigure the controller in between. -ESTALE therefore means the caller
+ * was not holding the bus, or used a different ID object than the one it
+ * acquired with. It is a caller error, not a state to recover from.
+ *
+ * Controllers that support software switching select the device in this call.
  * The implementation may also support individual parameter configurations
  * specified by @see mspi_dev_cfg_mask.
  * The settings within @see mspi_dev_cfg don't typically change once the mode
@@ -636,13 +707,17 @@ static inline int z_impl_mspi_config(const struct mspi_dt_spec *spec)
  *
  * @param controller Pointer to the device structure for the driver instance.
  * @param dev_id Pointer to the device ID structure from a device.
- * @param param_mask Macro definition of what to be configured in cfg.
- * @param cfg The device runtime configuration for the MSPI controller.
+ * @param param_mask Fields of @p cfg to apply.
+ * @param cfg Device settings, or NULL for @ref MSPI_DEVICE_CONFIG_NONE.
  *
  * @retval 0 If successful.
  * @retval -EIO General input / output error, failed to configure device.
- * @retval -EINVAL invalid capabilities, failed to configure device.
+ * @retval -EINVAL invalid capabilities, failed to configure device, or a
+ *         partial @p param_mask was used while changing the selected device.
  * @retval -ENOTSUP capability not supported by MSPI peripheral.
+ * @retval -ESTALE @ref MSPI_DEVICE_CONFIG_NONE was used but @p dev_id is not
+ *         the device the controller has configured. The caller was not holding
+ *         the bus, or used a different ID object than it acquired with.
  */
 __syscall int mspi_dev_config(const struct device *controller,
 			      const struct mspi_dev_id *dev_id,
@@ -658,15 +733,16 @@ static inline int z_impl_mspi_dev_config(const struct device *controller,
 }
 
 /**
- * @brief Query to see if it a channel is ready.
+ * @brief Check channel status and release the bus when ready.
  *
- * This routine allows to check if logical channel is ready before use.
- * Note that queries for channels not supported will always return false.
+ * After completing the transfers for one operation, the peripheral driver
+ * calls this function before allowing another caller to use the device.
  *
  * @param controller Pointer to the device structure for the driver instance.
  * @param ch the MSPI channel for which status is to be retrieved.
  *
- * @retval 0 If MSPI channel is ready.
+ * @retval 0 The channel is ready.
+ * @retval -EBUSY The channel is busy.
  */
 __syscall int mspi_get_channel_status(const struct device *controller, uint8_t ch);
 
@@ -925,8 +1001,6 @@ static inline int mspi_register_callback(const struct device *controller,
 #ifdef __cplusplus
 }
 #endif
-
-#include <zephyr/drivers/mspi/devicetree.h>
 
 /**
  * @addtogroup mspi_util

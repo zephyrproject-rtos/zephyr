@@ -11,6 +11,7 @@
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/emul.h>
 #include <zephyr/drivers/mspi.h>
+#include <zephyr/drivers/mspi/mspi_helper.h>
 #include <zephyr/drivers/mspi_emul.h>
 #include <zephyr/drivers/flash.h>
 #include "spi_nor.h"
@@ -54,24 +55,23 @@ struct flash_mspi_emul_device_data {
  * Acquire the device lock.
  *
  * @param flash MSPI emulation flash device.
+ * @return 0 on success, or a negative error code from the controller.
  */
-static void acquire(const struct device *flash)
+static int acquire(const struct device *flash)
 {
 	const struct flash_mspi_emul_device_config *cfg = flash->config;
 	struct flash_mspi_emul_device_data *data = flash->data;
+	int ret;
 
 	k_sem_take(&data->lock, K_FOREVER);
-	if (cfg->sw_multi_periph) {
-		while (mspi_dev_config(data->bus, &cfg->dev_id,
-				       MSPI_DEVICE_CONFIG_ALL, &data->dev_cfg)) {
-			;
-		}
-	} else {
-		while (mspi_dev_config(data->bus, &cfg->dev_id,
-				       MSPI_DEVICE_CONFIG_NONE, NULL)) {
-			;
-		}
+
+	ret = mspi_device_acquire(data->bus, &cfg->dev_id, cfg->sw_multi_periph, &data->dev_cfg);
+	if (ret < 0) {
+		LOG_ERR("Failed to obtain the MSPI bus: %d", ret);
+		k_sem_give(&data->lock);
 	}
+
+	return ret;
 }
 
 /**
@@ -150,16 +150,22 @@ static int flash_mspi_emul_erase(const struct device *flash, off_t offset, size_
 	const size_t num_blocks = size / SPI_NOR_BLOCK_SIZE;
 
 	int i;
+	int ret;
 
-	acquire(flash);
+	ret = acquire(flash);
+	if (ret < 0) {
+		return ret;
+	}
 
 	if (offset % SPI_NOR_SECTOR_SIZE) {
 		LOG_ERR("Invalid offset");
+		release(flash);
 		return -EINVAL;
 	}
 
 	if (size % SPI_NOR_SECTOR_SIZE) {
 		LOG_ERR("Invalid size");
+		release(flash);
 		return -EINVAL;
 	}
 
@@ -207,7 +213,10 @@ static int flash_mspi_emul_write(const struct device *flash, off_t offset,
 	uint8_t *src = (uint8_t *)wdata;
 	int i;
 
-	acquire(flash);
+	ret = acquire(flash);
+	if (ret < 0) {
+		return ret;
+	}
 
 	data->xfer.async               = false;
 	data->xfer.xfer_mode           = MSPI_DMA;
@@ -239,7 +248,8 @@ static int flash_mspi_emul_write(const struct device *flash, off_t offset,
 				      (const struct mspi_xfer *)&data->xfer);
 		if (ret) {
 			LOG_ERR("%u, MSPI write transaction failed with code: %d", __LINE__, ret);
-			return -EIO;
+			ret = -EIO;
+			break;
 		}
 
 		/* emulate flash write busy wait */
@@ -274,7 +284,10 @@ static int flash_mspi_emul_read(const struct device *flash, off_t offset,
 
 	int ret;
 
-	acquire(flash);
+	ret = acquire(flash);
+	if (ret < 0) {
+		return ret;
+	}
 
 	data->packet.dir               = MSPI_RX;
 	data->packet.cmd               = data->dev_cfg.read_cmd;
@@ -298,7 +311,7 @@ static int flash_mspi_emul_read(const struct device *flash, off_t offset,
 	ret = mspi_transceive(data->bus, &cfg->dev_id, (const struct mspi_xfer *)&data->xfer);
 	if (ret) {
 		LOG_ERR("%u, MSPI read transaction failed with code: %d", __LINE__, ret);
-		return -EIO;
+		ret = -EIO;
 	}
 
 	release(flash);

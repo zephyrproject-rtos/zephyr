@@ -29,14 +29,15 @@
 			   <&gpioc 2 GPIO_ACTIVE_HIGH>, <&gpiod 13 GPIO_ACTIVE_HIGH>,
 			   <&gpioh 2 GPIO_ACTIVE_HIGH>, <&gpioh 3 GPIO_ACTIVE_HIGH>,
 			   <&gpiog 9 GPIO_ACTIVE_HIGH>, <&gpioc 0 GPIO_ACTIVE_HIGH>;
-		ce-gpios = <&gpiog 6 GPIO_ACTIVE_LOW>;
 		clock-frequency = <DT_FREQ_K(250)>;
 		status = "okay";
 
 		mspi_device: mspi_device@0 {
 			compatible = "zephyr,emul-device-mspi";
 			reg = <0x0>;
+			ce-gpio = <&gpiog 6 GPIO_ACTIVE_LOW>;
 			mspi-max-frequency = <DT_FREQ_K(250)>;
+			mspi-ce-timing = <2250 1000001 0 0>;
 			status = "okay";
 		};
 	};

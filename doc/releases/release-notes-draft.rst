@@ -549,6 +549,14 @@ Libraries / Subsystems
 Devicetree
 **********
 
+* MSPI now configures :ref:`chip enable selection <mspi-ce-selection>` and
+  :ref:`timing <mspi-ce-timing>` per device. Use ``mspi-ce`` to request a hardware
+  output and ``ce-gpio`` to describe the device's CE pin. Devices can still inherit
+  a GPIO from the controller. The ``mspi-ce-timing`` property groups setup, hold,
+  minimum inactive and maximum active times. The bitbang driver supports independent
+  GPIO setup and hold delays. Transfers can still request that CE remain asserted
+  with ``hold_ce``.
+
 * New ``var-uint64`` binding property type for variable-length unsigned integers of up to 64
   bits, encoded as one cell (32-bit) or two cells (64-bit, high word first) and read with a scalar
   ``DT_PROP`` macro.

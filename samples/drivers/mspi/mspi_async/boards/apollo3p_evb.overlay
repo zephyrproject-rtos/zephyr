@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <zephyr/dt-bindings/mspi/mspi.h>
+
 / {
 	aliases {
 		dev0 = &aps6404l;
@@ -38,7 +40,7 @@
 		mspi-max-frequency = <48000000>;
 		mspi-io-mode = "MSPI_IO_MODE_QUAD";
 		mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
-		mspi-hardware-ce-num = <0>;
+		mspi-ce = <0 MSPI_CE_LOW>;
 		read-command = <0xeb>;
 		write-command = <0x38>;
 		command-length = "INSTR_1_BYTE";
@@ -46,7 +48,9 @@
 		rx-dummy = <6>;
 		tx-dummy = <0>;
 		memmap-config = <1 0 0 0>;
-		ce-break-config = <1024 3>;
+		/* APS6404L requires tCSP 2.5 ns, tCHD 3 ns and tCPH 18 ns. */
+		memory-boundary = <1024>;
+		mspi-ce-timing = <0 0 0 3>;
 		ambiq,timing-config-mask = <3>;
 		ambiq,timing-config = <0 6 0 0 0 0 0 0>;
 		status = "okay";

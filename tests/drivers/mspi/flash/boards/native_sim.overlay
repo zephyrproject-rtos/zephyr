@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <zephyr/dt-bindings/mspi/mspi.h>
+
 / {
 	aliases {
 		mspi0 = &mspi0;
@@ -23,7 +25,7 @@
 		mspi-max-frequency = <48000000>;
 		mspi-io-mode = "MSPI_IO_MODE_QUAD";
 		mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
-		mspi-hardware-ce-num = <0>;
+		mspi-ce = <0 MSPI_CE_LOW>;
 		read-command = <0x0b>;
 		write-command = <0x02>;
 		command-length = "INSTR_1_BYTE";
@@ -40,7 +42,7 @@
 		mspi-max-frequency = <96000000>;
 		mspi-io-mode = "MSPI_IO_MODE_OCTAL";
 		mspi-data-rate = "MSPI_DATA_RATE_DUAL";
-		mspi-hardware-ce-num = <1>;
+		mspi-ce = <1 MSPI_CE_LOW>;
 		mspi-dqs-enable;
 		read-command = <0x20>;
 		write-command = <0xaa>;
@@ -49,7 +51,15 @@
 		rx-dummy = <6>;
 		tx-dummy = <5>;
 		memmap-config = <1 0 0 0>;
-		ce-break-config = <1024 4>;
+		memory-boundary = <1024>;
+		/*
+		 * A NOR flash bounds CE by the transfer length rather than by
+		 * active time, so the limit is zero. The minima are not zero so the
+		 * test covers the delay path: 5 ns setup and 3 ns hold are the
+		 * MX25LM51245G numbers, and the 50 ns inactive time covers its
+		 * longest CE high time between status reads.
+		 */
+		mspi-ce-timing = <5000 3000 50000 0>;
 		status = "okay";
 	};
 };

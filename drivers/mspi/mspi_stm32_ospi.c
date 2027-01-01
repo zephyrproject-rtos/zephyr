@@ -723,8 +723,15 @@ void mspi_stm32_ospi_set_cfg(struct mspi_stm32_data *data, const enum mspi_dev_c
 		data->dev_cfg.mem_boundary = dev_cfg->mem_boundary;
 	}
 
-	if ((param_mask & MSPI_DEVICE_CONFIG_BREAK_TIME) != 0) {
-		data->dev_cfg.time_to_break = dev_cfg->time_to_break;
+	if ((param_mask & MSPI_DEVICE_CONFIG_CE_TIMING) != 0U) {
+		const struct mspi_ce_timing *timing = &dev_cfg->ce_timing;
+
+		data->dev_cfg.ce_timing = *timing;
+		/* TODO: Apply CE timing after verifying CSHT and REFRESH clocks and limits. */
+		if (timing->t_ce_setup != 0U || timing->t_ce_hold != 0U ||
+		    timing->t_ce_min_inact != 0U || timing->t_ce_max_act != 0U) {
+			LOG_WRN_ONCE("OSPI driver leaves CE timing unchanged");
+		}
 	}
 }
 /**
@@ -742,10 +749,6 @@ static int mspi_stm32_ospi_dev_cfg_save(const struct device *controller,
 {
 	const struct mspi_stm32_conf *cfg = controller->config;
 	struct mspi_stm32_data *data = controller->data;
-
-	if ((param_mask & MSPI_DEVICE_CONFIG_CE_NUM) != 0) {
-		data->dev_cfg.ce_num = dev_cfg->ce_num;
-	}
 
 	if ((param_mask & MSPI_DEVICE_CONFIG_FREQUENCY) != 0) {
 		if (dev_cfg->freq > cfg->mspicfg.max_freq) {
@@ -787,14 +790,6 @@ static int mspi_stm32_ospi_dev_cfg_save(const struct device *controller,
 		data->dev_cfg.endian = dev_cfg->endian;
 	}
 
-	if ((param_mask & MSPI_DEVICE_CONFIG_CE_POL) != 0) {
-		if (dev_cfg->ce_polarity > MSPI_CE_ACTIVE_HIGH) {
-			LOG_ERR("%u, Invalid ce_polarity.", __LINE__);
-			return -EINVAL;
-		}
-		data->dev_cfg.ce_polarity = dev_cfg->ce_polarity;
-	}
-
 	if ((param_mask & MSPI_DEVICE_CONFIG_DQS) != 0) {
 		if (dev_cfg->dqs_enable && !cfg->mspicfg.dqs_support) {
 			LOG_ERR("%u, DQS mode not supported.", __LINE__);
@@ -825,12 +820,21 @@ static int mspi_stm32_ospi_dev_config(const struct device *controller,
 				      const enum mspi_dev_cfg_mask param_mask,
 				      const struct mspi_dev_cfg *dev_cfg)
 {
-	const struct mspi_stm32_conf *cfg = controller->config;
 	struct mspi_stm32_data *data = controller->data;
 	int ret = 0;
 	bool locked = false;
 
+	if (param_mask == MSPI_DEVICE_CONFIG_NONE &&
+	    (data->dev_id == NULL || data->dev_id != dev_id)) {
+		return -ESTALE;
+	}
+
 	if (data->dev_id != dev_id) {
+		if (param_mask != MSPI_DEVICE_CONFIG_ALL) {
+			LOG_ERR("must configure all parameters for new device");
+			return -EINVAL;
+		}
+
 		/* The controller lock is taken here and kept for the whole
 		 * session, until the device releases it through
 		 * mspi_get_channel_status().
@@ -848,15 +852,20 @@ static int mspi_stm32_ospi_dev_config(const struct device *controller,
 		goto e_return;
 	}
 
+	if (param_mask == MSPI_DEVICE_CONFIG_NONE) {
+		return 0;
+	}
+
+	ret = mspi_stm32_validate_ce(&dev_id->ce);
+	if (ret != 0) {
+		goto e_return;
+	}
+
 	/*
 	 * The SFDP is able to change the addr_length 4bytes or 3bytes
 	 * this is reflected by the serial_cfg
 	 */
 	data->dev_id = dev_id;
-
-	if (param_mask == MSPI_DEVICE_CONFIG_NONE && !cfg->mspicfg.sw_multi_periph) {
-		return 0;
-	}
 
 	/* Go on with other parameters if supported */
 	if (mspi_stm32_ospi_dev_cfg_save(controller, param_mask, dev_cfg) != 0) {
@@ -1598,7 +1607,6 @@ static int mspi_stm32_ospi_pm_action(const struct device *dev, enum pm_device_ac
 		.memmap_base_addr = DT_INST_REG_ADDR_BY_IDX(index, 1),                             \
 		.lock = Z_MUTEX_INITIALIZER(mspi_stm32_dev_data_##index.lock),                     \
 		.sync = Z_SEM_INITIALIZER(mspi_stm32_dev_data_##index.sync, 0, 1),                 \
-		.dev_cfg = {0},                                                                    \
 		.memmap_cfg = {0},                                                                 \
 		.ctx.lock = Z_SEM_INITIALIZER(mspi_stm32_dev_data_##index.ctx.lock, 0, 1),         \
 		OSPI_DMA_CHANNEL(DT_DRV_INST(index), tx_rx)                                        \

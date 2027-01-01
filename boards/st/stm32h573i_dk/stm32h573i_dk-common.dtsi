@@ -12,6 +12,7 @@
 #include <zephyr/dt-bindings/memory-attr/memory-attr-arm.h>
 #include <zephyr/dt-bindings/memory-controller/stm32-fmc-nor-psram.h>
 #include <zephyr/dt-bindings/mipi_dbi/mipi_dbi.h>
+#include <zephyr/dt-bindings/mspi/mspi.h>
 
 / {
 	compatible = "st,stm32h573i-dk";
@@ -373,9 +374,13 @@
 		write-command = <0x12ed>;
 		rx-dummy = <20>;
 		mspi-max-frequency = <DT_FREQ_M(50)>;
+		/* MX25LM51245G requires 4.5 ns setup and 3 ns hold. CE high time is
+		 * 10 ns between reads and 40 ns from write, erase or program
+		 * to status read.
+		 */
 		mspi-io-mode = "MSPI_IO_MODE_OCTAL";
 		mspi-data-rate = "MSPI_DATA_RATE_DUAL";
-		mspi-hardware-ce-num = <0>;
+		mspi-ce = <0 MSPI_CE_LOW>;
 		command-length = "INSTR_2_BYTE";
 
 		/* external flash mapping */

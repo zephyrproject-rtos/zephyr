@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <zephyr/dt-bindings/mspi/mspi.h>
+
 / {
 	aliases {
 		mspi0 = &mspi1;
@@ -25,6 +27,7 @@
 	mspi_device: mspi_device@0 {
 		compatible = "zephyr,emul-device-mspi";
 		reg = <0x0>;
+		mspi-ce = <0 MSPI_CE_LOW>;
 		mspi-max-frequency = <48000000>;
 		status = "okay";
 	};

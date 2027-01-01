@@ -12,6 +12,7 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/mspi.h>
+#include <zephyr/drivers/mspi/mspi_helper.h>
 #if CONFIG_SOC_FAMILY_AMBIQ
 #include "mspi_ambiq.h"
 typedef struct mspi_ambiq_timing_cfg mspi_timing_cfg;
@@ -173,24 +174,22 @@ static int flash_mspi_atxp032_command_read(const struct device *flash, uint8_t c
 	return ret;
 }
 
-static void acquire(const struct device *flash)
+static int acquire(const struct device *flash)
 {
 	const struct flash_mspi_atxp032_config *cfg = flash->config;
 	struct flash_mspi_atxp032_data *data = flash->data;
+	int rc;
 
 	k_sem_take(&data->lock, K_FOREVER);
 
-	if (cfg->sw_multi_periph) {
-		while (mspi_dev_config(cfg->bus, &cfg->dev_id,
-				       MSPI_DEVICE_CONFIG_ALL, &data->dev_cfg)) {
-			;
-		}
-	} else {
-		while (mspi_dev_config(cfg->bus, &cfg->dev_id,
-				       MSPI_DEVICE_CONFIG_NONE, NULL)) {
-			;
-		}
+	rc = mspi_device_acquire(cfg->bus, &cfg->dev_id,
+				 cfg->sw_multi_periph, &data->dev_cfg);
+	if (rc < 0) {
+		LOG_ERR("Failed to obtain the MSPI bus: %d", rc);
+		k_sem_give(&data->lock);
 	}
+
+	return rc;
 }
 
 static void release(const struct device *flash)
@@ -401,7 +400,10 @@ static int flash_mspi_atxp032_read(const struct device *flash, off_t offset, voi
 
 	int ret;
 
-	acquire(flash);
+	ret = acquire(flash);
+	if (ret < 0) {
+		return ret;
+	}
 
 	data->packet.dir              = MSPI_RX;
 	data->packet.cmd              = data->dev_cfg.read_cmd;
@@ -426,7 +428,7 @@ static int flash_mspi_atxp032_read(const struct device *flash, off_t offset, voi
 	ret = mspi_transceive(cfg->bus, &cfg->dev_id, (const struct mspi_xfer *)&data->trans);
 	if (ret) {
 		LOG_ERR("MSPI read transaction failed with code: %d/%u", ret, __LINE__);
-		return -EIO;
+		ret = -EIO;
 	}
 
 	release(flash);
@@ -441,39 +443,41 @@ static int flash_mspi_atxp032_write(const struct device *flash, off_t offset, co
 	uint8_t *src = (uint8_t *)wdata;
 	int i;
 
-	acquire(flash);
-
-	while (len) {
-		/* If the offset isn't a multiple of the NOR page size, we first need
-		 * to write the remaining part that fits, otherwise the write could
-		 * be wrapped around within the same page
-		 */
-		i = MIN(SPI_NOR_PAGE_SIZE - (offset % SPI_NOR_PAGE_SIZE), len);
-
-		ret = flash_mspi_atxp032_write_enable(flash);
-		if (ret) {
-			return ret;
-		}
-
-		ret = flash_mspi_atxp032_page_program(flash, offset, src, i);
-		if (ret) {
-			return ret;
-		}
-
-		ret = flash_mspi_atxp032_busy_wait(flash);
-		if (ret) {
-			return ret;
-		}
-
-		src += i;
-		offset += i;
-		len -= i;
-	}
-
-	ret = flash_mspi_atxp032_write_disable(flash);
-	if (ret) {
+	ret = acquire(flash);
+	if (ret < 0) {
 		return ret;
 	}
+
+	do {
+		while (len) {
+			/* If the offset isn't a multiple of the NOR page size, we first
+			 * need to write the remaining part that fits, otherwise the
+			 * write could be wrapped around within the same page
+			 */
+			i = MIN(SPI_NOR_PAGE_SIZE - (offset % SPI_NOR_PAGE_SIZE), len);
+
+			ret = flash_mspi_atxp032_write_enable(flash);
+			if (ret) {
+				break;
+			}
+
+			ret = flash_mspi_atxp032_page_program(flash, offset, src, i);
+			if (ret) {
+				break;
+			}
+
+			ret = flash_mspi_atxp032_busy_wait(flash);
+			if (ret) {
+				break;
+			}
+
+			src += i;
+			offset += i;
+			len -= i;
+		}
+
+		ret = flash_mspi_atxp032_write_disable(flash);
+	} while (0);
 
 	release(flash);
 
@@ -489,8 +493,6 @@ static int flash_mspi_atxp032_erase(const struct device *flash, off_t offset, si
 
 	int i;
 
-	acquire(flash);
-
 	if (offset % SPI_NOR_SECTOR_SIZE) {
 		LOG_ERR("Invalid offset");
 		return -EINVAL;
@@ -501,81 +503,88 @@ static int flash_mspi_atxp032_erase(const struct device *flash, off_t offset, si
 		return -EINVAL;
 	}
 
-	if ((offset == 0) && (size == cfg->mem_size)) {
-		ret = flash_mspi_atxp032_write_enable(flash);
-		if (ret) {
-			return ret;
-		}
-
-		ret = flash_mspi_atxp032_erase_chip(flash);
-		if (ret) {
-			return ret;
-		}
-
-		ret = flash_mspi_atxp032_busy_wait(flash);
-		if (ret) {
-			return ret;
-		}
-
-	} else if ((0 == (offset % SPI_NOR_BLOCK_SIZE)) && (0 == (size % SPI_NOR_BLOCK_SIZE))) {
-		for (i = 0; i < num_blocks; i++) {
-			ret = flash_mspi_atxp032_write_enable(flash);
-			if (ret) {
-				return ret;
-			}
-
-			ret = flash_mspi_atxp032_unprotect_sector(flash, offset);
-			if (ret) {
-				return ret;
-			}
-
-			ret = flash_mspi_atxp032_write_enable(flash);
-			if (ret) {
-				return ret;
-			}
-
-			ret = flash_mspi_atxp032_erase_block(flash, offset);
-			if (ret) {
-				return ret;
-			}
-
-			ret = flash_mspi_atxp032_busy_wait(flash);
-			if (ret) {
-				return ret;
-			}
-
-			offset += SPI_NOR_BLOCK_SIZE;
-		}
-	} else {
-		for (i = 0; i < num_sectors; i++) {
-			ret = flash_mspi_atxp032_write_enable(flash);
-			if (ret) {
-				return ret;
-			}
-
-			ret = flash_mspi_atxp032_unprotect_sector(flash, offset);
-			if (ret) {
-				return ret;
-			}
-
-			ret = flash_mspi_atxp032_write_enable(flash);
-			if (ret) {
-				return ret;
-			}
-
-			ret = flash_mspi_atxp032_erase_sector(flash, offset);
-			if (ret) {
-				return ret;
-			}
-
-			ret = flash_mspi_atxp032_busy_wait(flash);
-			if (ret) {
-				return ret;
-			}
-
-			offset += SPI_NOR_SECTOR_SIZE;
-		}
+	ret = acquire(flash);
+	if (ret < 0) {
+		return ret;
 	}
+
+	do {
+		if ((offset == 0) && (size == cfg->mem_size)) {
+			ret = flash_mspi_atxp032_write_enable(flash);
+			if (ret) {
+				break;
+			}
+
+			ret = flash_mspi_atxp032_erase_chip(flash);
+			if (ret) {
+				break;
+			}
+
+			ret = flash_mspi_atxp032_busy_wait(flash);
+			if (ret) {
+				break;
+			}
+		} else if ((0 == (offset % SPI_NOR_BLOCK_SIZE)) &&
+			   (0 == (size % SPI_NOR_BLOCK_SIZE))) {
+			for (i = 0; i < num_blocks; i++) {
+				ret = flash_mspi_atxp032_write_enable(flash);
+				if (ret) {
+					break;
+				}
+
+				ret = flash_mspi_atxp032_unprotect_sector(flash, offset);
+				if (ret) {
+					break;
+				}
+
+				ret = flash_mspi_atxp032_write_enable(flash);
+				if (ret) {
+					break;
+				}
+
+				ret = flash_mspi_atxp032_erase_block(flash, offset);
+				if (ret) {
+					break;
+				}
+
+				ret = flash_mspi_atxp032_busy_wait(flash);
+				if (ret) {
+					break;
+				}
+
+				offset += SPI_NOR_BLOCK_SIZE;
+			}
+		} else {
+			for (i = 0; i < num_sectors; i++) {
+				ret = flash_mspi_atxp032_write_enable(flash);
+				if (ret) {
+					break;
+				}
+
+				ret = flash_mspi_atxp032_unprotect_sector(flash, offset);
+				if (ret) {
+					break;
+				}
+
+				ret = flash_mspi_atxp032_write_enable(flash);
+				if (ret) {
+					break;
+				}
+
+				ret = flash_mspi_atxp032_erase_sector(flash, offset);
+				if (ret) {
+					break;
+				}
+
+				ret = flash_mspi_atxp032_busy_wait(flash);
+				if (ret) {
+					break;
+				}
+
+				offset += SPI_NOR_SECTOR_SIZE;
+			}
+		}
+	} while (0);
 
 	release(flash);
 
@@ -719,7 +728,10 @@ static int flash_mspi_atxp032_read_sfdp(const struct device *flash, off_t addr, 
 	struct flash_mspi_atxp032_data *data = flash->data;
 	int ret;
 
-	acquire(flash);
+	ret = acquire(flash);
+	if (ret < 0) {
+		return ret;
+	}
 
 	data->packet.dir              = MSPI_RX;
 	data->packet.cmd              = 0x5A;
@@ -745,7 +757,7 @@ static int flash_mspi_atxp032_read_sfdp(const struct device *flash, off_t addr, 
 
 	if (ret) {
 		LOG_ERR("MSPI read transaction failed with code: %d/%u", ret, __LINE__);
-		return -EIO;
+		ret = -EIO;
 	}
 
 	release(flash);
@@ -763,15 +775,23 @@ static int flash_mspi_atxp032_read_jedec_id(const struct device *flash, uint8_t 
 #if defined(CONFIG_PM_DEVICE)
 static int flash_mspi_atxp032_pm_action(const struct device *flash, enum pm_device_action action)
 {
+	int ret;
+
 	switch (action) {
 	case PM_DEVICE_ACTION_RESUME:
-		acquire(flash);
+		ret = acquire(flash);
+		if (ret < 0) {
+			return ret;
+		}
 
 		release(flash);
 		break;
 
 	case PM_DEVICE_ACTION_SUSPEND:
-		acquire(flash);
+		ret = acquire(flash);
+		if (ret < 0) {
+			return ret;
+		}
 
 		release(flash);
 		break;
@@ -800,13 +820,11 @@ static DEVICE_API(flash, flash_mspi_atxp032_api) = {
 
 #define MSPI_DEVICE_CONFIG_SERIAL(n)                                                              \
 	{                                                                                         \
-		.ce_num             = DT_INST_PROP(n, mspi_hardware_ce_num),                      \
 		.freq               = 12000000,                                                   \
 		.io_mode            = MSPI_IO_MODE_SINGLE,                                        \
 		.data_rate          = MSPI_DATA_RATE_SINGLE,                                      \
 		.cpp                = MSPI_CPP_MODE_0,                                            \
 		.endian             = MSPI_XFER_LITTLE_ENDIAN,                                    \
-		.ce_polarity        = MSPI_CE_ACTIVE_LOW,                                         \
 		.dqs_enable         = false,                                                      \
 		.rx_dummy           = 8,                                                          \
 		.tx_dummy           = 0,                                                          \
@@ -815,7 +833,7 @@ static DEVICE_API(flash, flash_mspi_atxp032_api) = {
 		.cmd_length         = 1,                                                          \
 		.addr_length        = 4,                                                          \
 		.mem_boundary       = 0,                                                          \
-		.time_to_break      = 0,                                                          \
+		.ce_timing          = MSPI_DEVICE_CE_TIMING_DT_INST(n),                           \
 	}
 
 #define MSPI_TIMING_CONFIG(n)                                                                     \

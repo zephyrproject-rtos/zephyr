@@ -6,7 +6,7 @@
  * MEMC driver for ISSI IS66/67WV Serial PSRAM family over MSPI.
  * Covers both wrapped burst (WVS) and continuous (WVR) variants.
  * Both share the same SPI/QPI SDR command set — burst behavior is
- * controlled by the DT ce-break-config property.
+ * controlled by memory-boundary and the maximum active time in mspi-ce-timing.
  */
 
 #define DT_DRV_COMPAT is66wv
@@ -16,6 +16,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/drivers/mspi.h>
+#include <zephyr/drivers/mspi/mspi_helper.h>
 #include <zephyr/drivers/memc.h>
 
 LOG_MODULE_REGISTER(memc_mspi_is66wv, CONFIG_MEMC_LOG_LEVEL);
@@ -136,23 +137,21 @@ static int memc_mspi_is66wv_command_read(const struct device *psram, uint8_t cmd
 	return 0;
 }
 
-static void acquire(const struct device *psram)
+static int acquire(const struct device *psram)
 {
 	const struct memc_mspi_is66wv_config *cfg = psram->config;
 	struct memc_mspi_is66wv_data *data = psram->data;
+	int ret;
 
 	k_sem_take(&data->lock, K_FOREVER);
 
-	if (cfg->sw_multi_periph) {
-		while (mspi_dev_config(cfg->bus, &cfg->dev_id, MSPI_DEVICE_CONFIG_ALL,
-				       &data->dev_cfg)) {
-			k_yield();
-		}
-	} else {
-		while (mspi_dev_config(cfg->bus, &cfg->dev_id, MSPI_DEVICE_CONFIG_NONE, NULL)) {
-			k_yield();
-		}
+	ret = mspi_device_acquire(cfg->bus, &cfg->dev_id, cfg->sw_multi_periph, &data->dev_cfg);
+	if (ret < 0) {
+		LOG_ERR("Failed to obtain the MSPI bus: %d", ret);
+		k_sem_give(&data->lock);
 	}
+
+	return ret;
 }
 
 static void release(const struct device *psram)
@@ -255,7 +254,10 @@ static int memc_mspi_is66wv_read(const struct device *dev, uint32_t addr, uint8_
 	struct memc_mspi_is66wv_data *data = dev->data;
 	int ret;
 
-	acquire(dev);
+	ret = acquire(dev);
+	if (ret < 0) {
+		return ret;
+	}
 
 	data->packet.dir = MSPI_RX;
 	data->packet.cmd = data->dev_cfg.read_cmd;
@@ -291,7 +293,10 @@ static int memc_mspi_is66wv_write(const struct device *dev, uint32_t addr, const
 	struct memc_mspi_is66wv_data *data = dev->data;
 	int ret;
 
-	acquire(dev);
+	ret = acquire(dev);
+	if (ret < 0) {
+		return ret;
+	}
 
 	data->packet.dir = MSPI_TX;
 	data->packet.cmd = data->dev_cfg.write_cmd;
@@ -332,7 +337,10 @@ static int memc_mspi_is66wv_read_id(const struct device *dev, uint8_t *id, size_
 {
 	int ret;
 
-	acquire(dev);
+	ret = acquire(dev);
+	if (ret < 0) {
+		return ret;
+	}
 
 	/*
 	 * IS66WV READ_ID returns 2 bytes: [0] = MF_ID, [1] = KGD.
@@ -459,14 +467,12 @@ static int memc_mspi_is66wv_init(const struct device *psram)
 
 #define MSPI_DEVICE_CONFIG_INIT(n)                                                                 \
 	{                                                                                          \
-		.ce_num                 = DT_INST_PROP(n, mspi_hardware_ce_num),                   \
 		.freq                   = 12000000,                                                \
 		.io_mode                = MSPI_IO_MODE_SINGLE,                                     \
 		.data_rate              = MSPI_DATA_RATE_SINGLE,                                   \
 		.cpp                    = MSPI_CPP_MODE_0,                                         \
 		.endian                 = DT_ENUM_IDX_OR(DT_DRV_INST(n), mspi_endian,              \
 							 MSPI_XFER_BIG_ENDIAN),                    \
-		.ce_polarity            = MSPI_CE_ACTIVE_LOW,                                      \
 		.dqs_enable             = false,                                                   \
 		.rx_dummy               = 8,                                                       \
 		.tx_dummy               = 0,                                                       \
@@ -475,7 +481,7 @@ static int memc_mspi_is66wv_init(const struct device *psram)
 		.cmd_length             = 1,                                                       \
 		.addr_length            = 3,                                                       \
 		.mem_boundary           = 0,                                                       \
-		.time_to_break          = 0,                                                       \
+		.ce_timing              = MSPI_DEVICE_CE_MINIMA_DT_INST(n),                       \
 	}
 
 #define MEMC_MSPI_IS66WV(n)                                                                        \

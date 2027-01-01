@@ -12,6 +12,7 @@
 #include <zephyr/cache.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/mspi.h>
+#include <zephyr/drivers/mspi/mspi_helper.h>
 #include <zephyr/pm/device_runtime.h>
 #include "memc_mspi_aps_z8.h"
 #if CONFIG_SOC_FAMILY_AMBIQ
@@ -217,24 +218,21 @@ static int memc_mspi_aps_z8_exit_command_mode(const struct device *psram)
 	return 0;
 }
 
-static void acquire(const struct device *psram)
+static int acquire(const struct device *psram)
 {
 	const struct memc_mspi_aps_z8_config *cfg = psram->config;
 	struct memc_mspi_aps_z8_data *data = psram->data;
+	int ret;
 
 	k_sem_take(&data->lock, K_FOREVER);
 
-	if (cfg->sw_multi_periph) {
-		while (mspi_dev_config(cfg->bus, &cfg->dev_id,
-				       MSPI_DEVICE_CONFIG_ALL, &data->dev_cfg)) {
-			;
-		}
-	} else {
-		while (mspi_dev_config(cfg->bus, &cfg->dev_id,
-				       MSPI_DEVICE_CONFIG_NONE, NULL)) {
-			;
-		}
+	ret = mspi_device_acquire(cfg->bus, &cfg->dev_id, cfg->sw_multi_periph, &data->dev_cfg);
+	if (ret < 0) {
+		LOG_ERR("Failed to obtain the MSPI bus: %d", ret);
+		k_sem_give(&data->lock);
 	}
+
+	return ret;
 }
 #endif /* CONFIG_PM_DEVICE */
 
@@ -458,7 +456,11 @@ static int memc_mspi_aps_z8_pm_action(const struct device *psram, enum pm_device
 	switch (action) {
 	case PM_DEVICE_ACTION_RESUME:
 		if (data->regs.MR1_b.ULP) {
-			acquire(psram);
+			int ret = acquire(psram);
+
+			if (ret < 0) {
+				return ret;
+			}
 			memc_mspi_aps_z8_half_sleep_exit(psram);
 		}
 		break;
@@ -634,13 +636,11 @@ static int memc_mspi_aps_z8_init(const struct device *psram)
 
 #define MSPI_DEVICE_CONFIG_OCTAL(n)                                                               \
 	{                                                                                         \
-		.ce_num             = DT_INST_PROP(n, mspi_hardware_ce_num),                      \
 		.freq               = 24000000,                                                   \
 		.io_mode            = MSPI_IO_MODE_OCTAL,                                         \
 		.data_rate          = MSPI_DATA_RATE_S_D_D,                                       \
 		.cpp                = MSPI_CPP_MODE_0,                                            \
 		.endian             = MSPI_XFER_LITTLE_ENDIAN,                                    \
-		.ce_polarity        = MSPI_CE_ACTIVE_LOW,                                         \
 		.dqs_enable         = DT_INST_PROP(n, mspi_dqs_enable),                           \
 		.rx_dummy           = MEMC_MSPI_APS_Z8_RX_DUMMY_DEFAULT,                          \
 		.tx_dummy           = MEMC_MSPI_APS_Z8_TX_DUMMY_DEFAULT,                          \
@@ -648,8 +648,8 @@ static int memc_mspi_aps_z8_init(const struct device *psram)
 		.write_cmd          = APS_Z8_LINEAR_BURST_WRITE,                                  \
 		.cmd_length         = MEMC_MSPI_APS_Z8_CMD_LENGTH_DEFAULT,                        \
 		.addr_length        = MEMC_MSPI_APS_Z8_ADDR_LENGTH_DEFAULT,                       \
-		.mem_boundary       = 1024,                                                       \
-		.time_to_break      = 4,                                                          \
+		.mem_boundary       = DT_INST_PROP_OR(n, memory_boundary, 0),                     \
+		.ce_timing          = MSPI_DEVICE_CE_MINIMA_DT_INST(n),                          \
 	}
 
 #define MSPI_TIMING_CONFIG(n)                                                   \
