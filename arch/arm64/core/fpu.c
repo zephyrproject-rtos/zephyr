@@ -134,6 +134,36 @@ static void convert_Vx_to_Zx(struct z_arm64_fp_context *context)
 #endif
 
 /*
+ * Set in fpu_owner while the FPU content is being saved to the owner's
+ * struct k_thread. Other CPUs must not clear fpu_owner while it is set.
+ */
+#define FPU_OWNER_SAVING 1UL
+
+static struct k_thread *fpu_owner_of(unsigned int cpu)
+{
+	uintptr_t owner = (uintptr_t)atomic_ptr_get(&_kernel.cpus[cpu].arch.fpu_owner);
+
+	return (struct k_thread *)(owner & ~FPU_OWNER_SAVING);
+}
+
+/*
+ * Mark the FPU context of this CPU as being saved and return its owner.
+ * Returns NULL if there is nothing to save.
+ */
+static struct k_thread *claim_fpu_owner(void)
+{
+	atomic_ptr_t *slot = &_current_cpu->arch.fpu_owner;
+	uintptr_t owner = (uintptr_t)atomic_ptr_get(slot);
+
+	if (owner == 0 || (owner & FPU_OWNER_SAVING) != 0 ||
+	    !atomic_ptr_cas(slot, (void *)owner, (void *)(owner | FPU_OWNER_SAVING))) {
+		return NULL;
+	}
+
+	return (struct k_thread *)owner;
+}
+
+/*
  * Flush FPU content and disable access.
  * This is called locally and also from z_arm64_flush_fpu_ipi_handler().
  */
@@ -141,7 +171,7 @@ void arch_flush_local_fpu(void)
 {
 	__ASSERT(read_daif() & DAIF_IRQ_BIT, "must be called with IRQs disabled");
 
-	struct k_thread *owner = atomic_ptr_get(&_current_cpu->arch.fpu_owner);
+	struct k_thread *owner = claim_fpu_owner();
 
 	if (owner != NULL) {
 		uint64_t cpacr = read_cpacr_el1();
@@ -186,7 +216,7 @@ static void flush_owned_fpu(struct k_thread *thread)
 	unsigned int num_cpus = arch_num_cpus();
 
 	for (i = 0; i < num_cpus; i++) {
-		if (atomic_ptr_get(&_kernel.cpus[i].arch.fpu_owner) != thread) {
+		if (fpu_owner_of(i) != thread) {
 			continue;
 		}
 		/* we found it live on CPU i */
@@ -211,7 +241,7 @@ static void flush_owned_fpu(struct k_thread *thread)
 			 */
 			if (thread == _current) {
 				arch_flush_local_fpu();
-				while (atomic_ptr_get(&_kernel.cpus[i].arch.fpu_owner) == thread) {
+				while (fpu_owner_of(i) == thread) {
 					barrier_dsync_fence_full();
 				}
 			}
@@ -323,7 +353,7 @@ void z_arm64_fpu_trap(struct arch_esf *esf, uint32_t exception_class)
 
 	DBG_PC("trap entry", esf->elr);
 
-	struct k_thread *owner = atomic_ptr_get(&_current_cpu->arch.fpu_owner);
+	struct k_thread *owner = claim_fpu_owner();
 	uint64_t cpacr = read_cpacr_el1();
 
 	/* turn on FPU access */
@@ -355,12 +385,17 @@ void z_arm64_fpu_trap(struct arch_esf *esf, uint32_t exception_class)
 		barrier_isync_fence_full();
 	}
 
-	if (arch_exception_depth() > 1) {
+	if (arch_exception_depth() > 1 ||
+	    (_current->base.thread_state & _THREAD_DEAD) != 0U) {
 		/*
-		 * We were already in exception when the FPU access trap.
-		 * We give it access and prevent any further IRQ recursion
-		 * by disabling IRQs as we wouldn't be able to preserve the
-		 * interrupted exception's FPU context.
+		 * We were already in exception when the FPU access trap,
+		 * or _current is dead. We give it access and prevent any
+		 * further IRQ recursion by disabling IRQs as we wouldn't be
+		 * able to preserve the interrupted exception's FPU context.
+		 *
+		 * A dead _current still runs until it is switched out. It
+		 * must not become the owner again as its struct k_thread
+		 * may be reused after that.
 		 */
 		esf->spsr |= DAIF_IRQ_BIT;
 		return;
@@ -478,6 +513,37 @@ void z_arm64_fpu_exit_exc(void)
 void z_arm64_fpu_thread_context_switch(void)
 {
 	fpu_access_update(0);
+}
+
+/*
+ * Drop the FPU content of an aborted thread without saving it.
+ *
+ * If another CPU is already saving it, wait until it is done as the
+ * struct k_thread may be reused once we return. The other CPU has IRQs
+ * disabled and takes no lock while saving, so this can't deadlock.
+ */
+void z_arm64_fpu_discard(struct k_thread *thread)
+{
+	unsigned int key = arch_irq_lock();
+	unsigned int num_cpus = arch_num_cpus();
+
+	for (unsigned int i = 0; i < num_cpus; i++) {
+		if (fpu_owner_of(i) != thread) {
+			continue;
+		}
+
+		if (i == _current_cpu->id) {
+			/* this also disables FPU access */
+			arch_flush_local_fpu();
+		} else if (!atomic_ptr_cas(&_kernel.cpus[i].arch.fpu_owner, thread, NULL)) {
+			while (fpu_owner_of(i) == thread) {
+				barrier_dsync_fence_full();
+			}
+		}
+		break;
+	}
+
+	arch_irq_unlock(key);
 }
 
 int arch_float_disable(struct k_thread *thread)
